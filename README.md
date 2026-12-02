@@ -38,3 +38,7 @@ node tools/verify-sim.mjs
 | `Space` | Pause / unpause |
 | `T` / `H` / `B` | Tech Tree / Jump to HQ / Jump to latest alert |
 | `1`–`9` (`Ctrl` + `1`–`9`) | Recall (assign) control groups |
+
+## License
+
+MIT — see [LICENSE](LICENSE).
