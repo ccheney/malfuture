@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +19,10 @@ const MIME = {
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
 };
 
 const server = http.createServer(async (req, res) => {
@@ -37,13 +42,88 @@ const server = http.createServer(async (req, res) => {
       res.end('Not found');
       return;
     }
+
     const ext = path.extname(absPath).toLowerCase();
-    const data = await fs.readFile(absPath);
-    res.writeHead(200, {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
+    const contentType = MIME[ext] || 'application/octet-stream';
+    const baseHeaders = {
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
+    };
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
+      if (!match) {
+        res.writeHead(416, {
+          ...baseHeaders,
+          'Content-Range': `bytes */${stat.size}`,
+        });
+        res.end();
+        return;
+      }
+
+      const rawStart = match[1];
+      const rawEnd = match[2];
+      let start = 0;
+      let end = stat.size - 1;
+
+      if (rawStart === '' && rawEnd !== '') {
+        const suffixLen = Number(rawEnd);
+        if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+          res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${stat.size}` });
+          res.end();
+          return;
+        }
+        start = Math.max(0, stat.size - suffixLen);
+        end = stat.size - 1;
+      } else {
+        start = rawStart === '' ? 0 : Number(rawStart);
+        end = rawEnd === '' ? stat.size - 1 : Number(rawEnd);
+      }
+
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start < 0 ||
+        start >= stat.size ||
+        end < start
+      ) {
+        res.writeHead(416, {
+          ...baseHeaders,
+          'Content-Range': `bytes */${stat.size}`,
+        });
+        res.end();
+        return;
+      }
+
+      end = Math.min(end, stat.size - 1);
+      const chunkSize = end - start + 1;
+
+      res.writeHead(206, {
+        ...baseHeaders,
+        'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+        'Content-Length': String(chunkSize),
+      });
+
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      createReadStream(absPath, { start, end }).pipe(res);
+      return;
+    }
+
+    res.writeHead(200, {
+      ...baseHeaders,
+      'Content-Length': String(stat.size),
     });
-    res.end(data);
+
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    createReadStream(absPath).pipe(res);
   } catch (err) {
     res.writeHead(500);
     res.end(String(err));

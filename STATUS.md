@@ -13,6 +13,7 @@
 - [x] **Phase 2**: Core Foundation (`tools/serve.mjs`, `src/engine/math.js`, `src/assets/palette.js`, `src/game/config.js`) + 4 Parallel Builder Subagents
 - [x] **Phase 3**: Droid Conversion + Headless Sim Verification (14/14 pass) + Live Browser QA + Round 1 Critic Loop
 - [x] **Phase 4**: Round 2 Targeted Fixes + Round 3 Moebius Visual Overhaul & Deep 3-Tier RTS Tech Tree + Final Verification & Critic Sign-Off
+- [x] **Phase 5**: Adaptive Custom Soundtrack Integration (`assets/music/*.mp3`, `src/engine/music.js`, HUD music controls, HTTP Range streaming in `tools/serve.mjs`)
 
 ---
 
@@ -77,6 +78,12 @@
   - Final Visual & Style Critic: **8.2 / 10 — PASS**.
   - Final Gameplay, Tech Tree & Performance Critic: **8 / 10 — PASS**.
   - Post-critic polish applied: fixed Gunship hover `wy`/ground shadow alignment, added Fog-of-War popup culling and explored-building picking guard, added inked highway/bridge deck seams & lane markings, and synced powered-off Silo storage handling.
+
+### Phase 5 — Adaptive Soundtrack & HTTP Range Streaming
+- **Custom Tracks Integrated (`assets/music/*.mp3`)**: Transcoded 9 custom `.wav` compositions (`Rustbasin Drift`, `Causeway Neon`, `Voltaic Bloom`, `Scrapyard Siege`, `Chasm Crossfire`, `Chain Detonation`, `Ironbloom Foundry`, `Blast-Plate Advance`, `Glassbone Resonance`) to 192 kbps MP3; pre-wired `prism-overdrive` slot (`available: false`, falling back to active map battle theme until `Prism Overdrive.wav` is supplied).
+- **Server (`tools/serve.mjs`)**: Added audio MIME types (`.mp3`, `.wav`, `.ogg`, `.m4a`) and HTTP `Range` (`206 Partial Content`) streaming.
+- **Music Engine & HUD (`src/engine/music.js`, `src/main.js`, `src/ui/hud.js`, `src/ui/dialogs.js`, `src/game/input.js`)**: Dual-deck equal-power crossfading, menu faction previews, calm/battle hysteresis triggered by combat cues, `MUS [N]` mute button, mode badge (`MENU`/`CALM`/`BATTLE`), track title pill, and `⏭` skip button.
+- **Verification**: `verify-sim.mjs` **22/22 PASS**, HTTP `200`/`206` verified, live Chromium verified menu/ambient/battle/next-track/mute at **60 FPS** with **0 console/page errors**.
 
 ---
 

@@ -251,7 +251,14 @@ body {
   font-size: 10px;
 }
 
-/* Commander Powers Strip */
+/* Commander Powers + Soundtrack Sub-Strip */
+.sub-strip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .powers-bar {
   display: flex;
   align-items: center;
@@ -259,6 +266,58 @@ body {
   padding: 4px 8px;
   background: linear-gradient(180deg, #242c38 0%, #171c24 100%);
   clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+
+.music-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: linear-gradient(180deg, #242c38 0%, #171c24 100%);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+
+.music-mode-badge {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border: 1.5px solid var(--ink);
+  background: var(--viridian);
+  color: var(--ink);
+}
+
+.music-mode-badge.menu {
+  background: var(--amber);
+  color: var(--ink);
+}
+
+.music-mode-badge.battle {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.music-mode-badge.muted {
+  background: var(--steel-deep);
+  color: #8c98a8;
+}
+
+.music-track-title {
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: var(--chalk);
+  max-width: 155px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.music-next-btn {
+  padding: 1px 6px;
+  font-size: 10px;
+  line-height: 1.2;
 }
 
 .powers-label {

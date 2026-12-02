@@ -18,6 +18,7 @@ export class InputController {
     isModalOpen,
     onTogglePause,
     onToggleMute,
+    onToggleMusic,
     onOpenHelp,
     onOpenTechTree,
     onJumpToAlert,
@@ -34,6 +35,7 @@ export class InputController {
     this.isModalOpen = isModalOpen || (() => false);
     this.onTogglePause = onTogglePause || (() => {});
     this.onToggleMute = onToggleMute || (() => {});
+    this.onToggleMusic = onToggleMusic || (() => {});
     this.onOpenHelp = onOpenHelp || (() => {});
     this.onOpenTechTree = onOpenTechTree || (() => {});
     this.onJumpToAlert = onJumpToAlert || (() => {});
@@ -934,6 +936,9 @@ export class InputController {
         break;
       case 'KeyM':
         this.onToggleMute();
+        break;
+      case 'KeyN':
+        this.onToggleMusic();
         break;
       case 'F1':
         e.preventDefault();

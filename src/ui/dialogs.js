@@ -14,11 +14,12 @@ import {
 import { EMBLEM_SVGS } from './hud.js';
 
 export class DialogsController {
-  constructor({ onDeploy, onPauseChange, onReplay, onUiClick } = {}) {
+  constructor({ onDeploy, onPauseChange, onReplay, onUiClick, onFactionPreview } = {}) {
     this.onDeploy = onDeploy || (() => {});
     this.onPauseChange = onPauseChange || (() => {});
     this.onReplay = onReplay || (() => {});
     this.onUiClick = onUiClick || (() => {});
+    this.onFactionPreview = onFactionPreview || (() => {});
 
     this.skirmishDialog = document.getElementById('skirmish-dialog');
     this.skirmishForm = document.getElementById('skirmish-form');
@@ -52,6 +53,14 @@ export class DialogsController {
           this.onDeploy(this.getSkirmishOptions());
         } else {
           this.onPauseChange(this._wasPausedBeforeModal);
+        }
+      });
+    }
+
+    if (this.skirmishForm) {
+      this.skirmishForm.addEventListener('change', (e) => {
+        if (e.target && e.target.name === 'faction') {
+          this.onFactionPreview(e.target.value);
         }
       });
     }

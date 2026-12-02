@@ -6,6 +6,7 @@
 import { createGL, uploadMesh } from './engine/gl.js';
 import { ComicRenderer } from './engine/renderer.js';
 import { AudioEngine } from './engine/audio.js';
+import { MusicEngine } from './engine/music.js';
 import { Camera } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
 import { SIM_DT, UNITS, POWERS } from './game/config.js';
@@ -31,6 +32,15 @@ function main() {
   const models = createModelLibrary(gl, uploadMesh);
   const renderer = new ComicRenderer(gameCanvas, models);
   const audio = new AudioEngine();
+  const music = new MusicEngine();
+  const unlockAudio = () => {
+    audio.unlock();
+    music.unlock();
+  };
+  const onFirstGesture = () => unlockAudio();
+  window.addEventListener('pointerdown', onFirstGesture, { once: true, capture: true });
+  window.addEventListener('keydown', onFirstGesture, { once: true, capture: true });
+
   const camera = new Camera({
     aspect: (gameCanvas.clientWidth || window.innerWidth) / Math.max(1, gameCanvas.clientHeight || window.innerHeight),
   });
@@ -58,6 +68,7 @@ function main() {
     paused: true,
     simSpeed: 1,
     muted: false,
+    musicMuted: false,
     showDebug: false,
   };
 
@@ -94,9 +105,23 @@ function main() {
   };
 
   const toggleMute = () => {
+    unlockAudio();
     uiState.muted = !uiState.muted;
     audio.setMuted(uiState.muted);
     if (!uiState.muted) audio.playClick();
+  };
+
+  const toggleMusicMute = () => {
+    unlockAudio();
+    uiState.musicMuted = !uiState.musicMuted;
+    music.setMuted(uiState.musicMuted);
+    audio.playClick();
+  };
+
+  const nextMusicTrack = () => {
+    unlockAudio();
+    music.nextTrack();
+    audio.playClick();
   };
 
   const jumpToAlert = () => {
@@ -208,16 +233,26 @@ function main() {
     camera.jumpTo(startX, startZ, true);
 
     setPaused(Boolean(opts.startPaused));
+    music.setContext({
+      mode: opts.startPaused ? 'menu' : 'ambient',
+      mapId,
+      factionId: faction,
+      immediate: Boolean(opts.immediateAudio),
+    });
   };
 
   const dialogs = new DialogsController({
     onDeploy: (opts) => {
-      audio.unlock();
+      unlockAudio();
       startSkirmish({ ...opts, startPaused: false });
     },
     onReplay: (opts) => {
-      audio.unlock();
+      unlockAudio();
       startSkirmish({ ...opts, startPaused: false });
+    },
+    onFactionPreview: (faction) => {
+      unlockAudio();
+      music.previewFaction(faction);
     },
     onPauseChange: (paused) => setPaused(paused),
     onUiClick: () => audio.playClick(),
@@ -257,6 +292,8 @@ function main() {
     },
     onTogglePause: togglePause,
     onToggleMute: toggleMute,
+    onToggleMusic: toggleMusicMute,
+    onNextTrack: nextMusicTrack,
     onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
     onOpenMenu: () => dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: uiState.paused }),
     onToggleRepairMode: () => {
@@ -293,7 +330,7 @@ function main() {
     },
     onProductionClick: (kind, type, event) => {
       if (!sim) return;
-      audio.unlock();
+      unlockAudio();
       const team = sim.teams[0];
       if (!team) return;
 
@@ -455,6 +492,8 @@ function main() {
     isModalOpen: () => dialogs.isAnyModalOpen(),
     onTogglePause: togglePause,
     onToggleMute: toggleMute,
+    onToggleMusic: toggleMusicMute,
+    onNextTrack: nextMusicTrack,
     onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
     onOpenTechTree: openTechTree,
     onJumpToAlert: jumpToAlert,
@@ -500,23 +539,29 @@ function main() {
         lastAudioSeq = seq;
 
         switch (ev.type) {
-          case 'explosion':
-            audio.playExplosion(Boolean(ev.big || (ev.radius || 0) >= 2.5));
+          case 'explosion': {
+            const big = Boolean(ev.big || (ev.radius || 0) >= 2.5);
+            audio.playExplosion(big);
+            music.notifyCombat(big ? 3.2 : 1.4, big);
             break;
+          }
           case 'voltaic':
           case 'voltaic_burst':
           case 'crystalDetonate':
           case 'catalyst':
           case 'catalyst_strike':
             audio.playCrystalDetonate();
+            music.notifyCombat(4.5, true);
             break;
           case 'shot':
           case 'muzzle':
             audio.playShot(ev.projectile || ev.kind || 'tracer');
+            music.notifyCombat(0.45, false);
             break;
           case 'prism':
           case 'beam':
             audio.playShot('prism');
+            music.notifyCombat(0.45, false);
             break;
           case 'harvest':
           case 'harvest_spark':
@@ -546,6 +591,7 @@ function main() {
           case 'alert':
             if (ev.team == null || ev.team === 0) {
               audio.playAlert();
+              music.notifyCombat(3.5, true);
               handledAlert = true;
             }
             break;
@@ -569,7 +615,14 @@ function main() {
       if (latest.time > lastAlertTime) {
         lastAlertTime = latest.time;
         audio.playAlert();
+        if (latest.type === 'attack' || latest.kind === 'attack') {
+          music.notifyCombat(3.5, true);
+        }
       }
+    }
+
+    if ((sim.projectiles?.length || 0) >= 4) {
+      music.notifyCombat(0.35, false);
     }
   };
 
@@ -579,6 +632,15 @@ function main() {
       ...metrics,
       ...(typeof renderer.getStats === 'function' ? renderer.getStats() : {}),
     }),
+    getMusicState: () => music.getState(),
+    triggerBattleMusic: () => {
+      unlockAudio();
+      music.notifyCombat(8, true);
+    },
+    nextMusicTrack: () => {
+      unlockAudio();
+      music.nextTrack();
+    },
     getStateSummary: () => {
       if (!sim) return null;
       const t0 = sim.teams[0];
@@ -634,6 +696,7 @@ function main() {
     syncCanvasSize();
     input.update(rawDt);
     camera.update(rawDt);
+    music.update(rawDt);
 
     metrics.camX = camera.targetX;
     metrics.camZ = camera.targetZ;
@@ -652,6 +715,7 @@ function main() {
 
     if (sim && sim.gameOver && !endgameShown) {
       endgameShown = true;
+      music.setContext({ mode: 'ambient' });
       const st = sim.stats?.[0] || {};
       dialogs.openEndgame({
         victory: sim.winner === 0,
@@ -691,7 +755,7 @@ function main() {
 
       renderer.render(sim, camera, renderUiState, timeSec, alpha);
       minimap.render(sim, camera, sim.time ?? timeSec);
-      hud.update(sim, uiState, metrics);
+      hud.update(sim, uiState, metrics, music.getState());
       hud.renderOverlay(sim, camera, uiState, timeSec);
     }
     metrics.renderMs = performance.now() - renderT0;

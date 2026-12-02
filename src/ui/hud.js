@@ -84,6 +84,10 @@ export class HUDController {
     this.btnSpeed = document.getElementById('btn-speed');
     this.btnPause = document.getElementById('btn-pause');
     this.btnMute = document.getElementById('btn-mute');
+    this.btnMusic = document.getElementById('btn-music');
+    this.btnMusicNext = document.getElementById('btn-music-next');
+    this.musicModeBadge = document.getElementById('music-mode-badge');
+    this.musicTrackTitle = document.getElementById('music-track-title');
     this.btnHelp = document.getElementById('btn-help');
     this.btnMenu = document.getElementById('btn-menu');
 
@@ -185,6 +189,8 @@ export class HUDController {
     this.btnSpeed?.addEventListener('click', () => this.cb.onCycleSpeed?.());
     this.btnPause?.addEventListener('click', () => this.cb.onTogglePause?.());
     this.btnMute?.addEventListener('click', () => this.cb.onToggleMute?.());
+    this.btnMusic?.addEventListener('click', () => this.cb.onToggleMusic?.());
+    this.btnMusicNext?.addEventListener('click', () => this.cb.onNextTrack?.());
     this.btnHelp?.addEventListener('click', () => this.cb.onOpenHelp?.());
     this.btnMenu?.addEventListener('click', () => this.cb.onOpenMenu?.());
 
@@ -327,12 +333,12 @@ export class HUDController {
     }
   }
 
-  update(sim, uiState, metrics = {}) {
+  update(sim, uiState, metrics = {}, musicState = null) {
     if (!sim) return;
     const playerTeam = sim.playerTeam ?? 0;
     const team = sim.teams?.[playerTeam] || sim.players?.[playerTeam] || {};
 
-    this._updateTacticalStrip(sim, uiState);
+    this._updateTacticalStrip(sim, uiState, musicState);
     this._updateCommanderPowers(sim, team, uiState);
     this._updateEconomyAndPower(sim, team);
     this._updateProductionCards(sim, team, uiState);
@@ -397,7 +403,7 @@ export class HUDController {
     syncPowerBtn(this.btnPowerCatalyst, this.powerCatalystStatus, 'catalyst_strike', 'catalyst', 'CANNON REQ');
   }
 
-  _updateTacticalStrip(sim, uiState) {
+  _updateTacticalStrip(sim, uiState, musicState = null) {
     const t = Math.max(0, Math.floor(sim.time || 0));
     const mm = String(Math.floor(t / 60)).padStart(2, '0');
     const ss = String(t % 60).padStart(2, '0');
@@ -425,6 +431,27 @@ export class HUDController {
       const muted = Boolean(uiState.muted);
       this.btnMute.textContent = muted ? 'MUTED' : 'SFX';
       this.btnMute.setAttribute('aria-pressed', String(muted));
+    }
+    if (this.btnMusic) {
+      const musicMuted = Boolean(uiState.musicMuted ?? musicState?.muted);
+      this.btnMusic.textContent = musicMuted ? 'MUS OFF' : 'MUS';
+      this.btnMusic.setAttribute('aria-pressed', String(musicMuted));
+    }
+    if (musicState && this.musicModeBadge && this.musicTrackTitle) {
+      const musicMuted = Boolean(uiState.musicMuted ?? musicState.muted);
+      const modeLabel = musicMuted
+        ? 'MUTED'
+        : musicState.mode === 'battle'
+          ? 'BATTLE'
+          : musicState.mode === 'menu'
+            ? 'MENU'
+            : 'CALM';
+      this.musicModeBadge.textContent = modeLabel;
+      this.musicModeBadge.className = `music-mode-badge ${musicMuted ? 'muted' : musicState.mode || 'ambient'}`;
+      this.musicTrackTitle.textContent = (musicState.title || 'OFFLINE').toUpperCase();
+      this.musicTrackTitle.title = musicState.bpm
+        ? `${musicState.title} (${musicState.bpm} BPM — ${musicState.tag || 'Postflesh OST'})`
+        : musicState.title || 'Soundtrack';
     }
   }
 

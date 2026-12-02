@@ -28,25 +28,34 @@
           <button type="button" id="btn-tech" class="comic-btn strip-btn" title="Open Tech Tree (T)">TECH [T]</button>
           <button type="button" id="btn-speed" class="comic-btn strip-btn" title="Cycle Simulation Speed">1×</button>
           <button type="button" id="btn-pause" class="comic-btn strip-btn" title="Pause / Resume (P)" aria-pressed="false">PAUSE</button>
-          <button type="button" id="btn-mute" class="comic-btn strip-btn" title="Toggle Audio (M)" aria-pressed="false">SFX</button>
+          <button type="button" id="btn-mute" class="comic-btn strip-btn" title="Toggle SFX Audio (M)" aria-pressed="false">SFX</button>
+          <button type="button" id="btn-music" class="comic-btn strip-btn" title="Toggle Soundtrack Music (N)" aria-pressed="false">MUS</button>
           <button type="button" id="btn-help" class="comic-btn strip-btn" title="Field Manual (F1)">?</button>
           <button type="button" id="btn-menu" class="comic-btn strip-btn accent" title="Skirmish Setup / Menu">MENU</button>
         </div>
       </header>
 
-      <!-- Commander Powers Strip -->
-      <div id="powers-bar" class="comic-panel powers-bar" role="region" aria-label="Commander Powers">
-        <span class="powers-label">POWERS</span>
-        <button type="button" id="btn-power-recon" class="comic-btn power-btn locked" title="Recon Sweep (V) — Requires Radar Uplink">
-          <span class="power-key">V</span>
-          <span class="power-name">RECON SWEEP</span>
-          <span id="power-recon-status" class="power-status">RADAR REQ</span>
-        </button>
-        <button type="button" id="btn-power-catalyst" class="comic-btn power-btn locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
-          <span class="power-key">C</span>
-          <span class="power-name">CATALYST STRIKE</span>
-          <span id="power-catalyst-status" class="power-status">CANNON REQ</span>
-        </button>
+      <!-- Commander Powers + Soundtrack Strip -->
+      <div class="sub-strip-row">
+        <div id="powers-bar" class="comic-panel powers-bar" role="region" aria-label="Commander Powers">
+          <span class="powers-label">POWERS</span>
+          <button type="button" id="btn-power-recon" class="comic-btn power-btn locked" title="Recon Sweep (V) — Requires Radar Uplink">
+            <span class="power-key">V</span>
+            <span class="power-name">RECON SWEEP</span>
+            <span id="power-recon-status" class="power-status">RADAR REQ</span>
+          </button>
+          <button type="button" id="btn-power-catalyst" class="comic-btn power-btn locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
+            <span class="power-key">C</span>
+            <span class="power-name">CATALYST STRIKE</span>
+            <span id="power-catalyst-status" class="power-status">CANNON REQ</span>
+          </button>
+        </div>
+
+        <div id="music-pill" class="comic-panel music-pill" role="region" aria-label="Soundtrack">
+          <span id="music-mode-badge" class="music-mode-badge">CALM</span>
+          <span id="music-track-title" class="music-track-title" title="Active Soundtrack">RUSTBASIN DRIFT</span>
+          <button type="button" id="btn-music-next" class="comic-btn music-next-btn" title="Next Soundtrack Track" aria-label="Next Soundtrack Track">⏭</button>
+        </div>
       </div>
 
       <!-- Placement / Cursor Mode Banner -->
@@ -323,7 +332,7 @@
               <div><dt>1–5 / Ctrl+1–5</dt><dd>Recall control group (2× to center) / Assign group</dd></div>
               <div><dt>A / S / V / C</dt><dd>Attack-Move / Stop / Recon Sweep / Catalyst Strike</dd></div>
               <div><dt>I / F2 / T / H</dt><dd>Jump Harvester / All Combat / Tech Tree / Home Yard</dd></div>
-              <div><dt>Space / P / M / F</dt><dd>Jump to Alert / Pause / Mute SFX / Debug Telemetry</dd></div>
+              <div><dt>Space / P / M / N / F</dt><dd>Jump Alert / Pause / Mute SFX / Mute Music / Debug</dd></div>
             </dl>
           </section>
 
