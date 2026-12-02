@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://malfuture.cheney.dev/sitemap.xml

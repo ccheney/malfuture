@@ -1,0 +1,26 @@
+{
+  "name": "MALFUTURE — Cyberpunk WebGL2 RTS",
+  "short_name": "MALFUTURE",
+  "description": "Command Ironbloom, Glassbone, or the Chitin Covenant in a browser-based WebGL2 cyberpunk real-time strategy game with destructible megacities and 2-6 player P2P multiplayer.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0b1018",
+  "theme_color": "#0d141f",
+  "categories": ["games", "strategy"],
+  "icons": [
+    {
+      "src": "/assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
