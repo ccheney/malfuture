@@ -490,10 +490,11 @@ const MAX_RECENT_PER_MOOD = 6;
 let _memoryRecentTracks = [];
 
 export class MusicEngine {
-  constructor({ volume = 0.50, masterVolume = 0.85, crossfadeSec = 2.0 } = {}) {
+  constructor({ volume = 0.50, masterVolume = 0.85, crossfadeSec = 2.0, battleExitCrossfadeSec = 1.0 } = {}) {
     this.volume = volume;
     this.masterVolume = masterVolume;
     this.crossfadeSec = crossfadeSec;
+    this.battleExitCrossfadeSec = battleExitCrossfadeSec;
     this.muted = false;
     this.pauseMuted = false;
     this.unlocked = false;
@@ -794,7 +795,7 @@ export class MusicEngine {
 
   notifyCombat(weight = 1, urgent = false) {
     if (this.mode === 'menu') return;
-    this.combatHeat = Math.min(12, this.combatHeat + weight);
+    this.combatHeat = Math.min(8.5, this.combatHeat + weight);
     if (urgent) {
       this.combatHeat = Math.max(this.combatHeat, 6.0);
       this.sustainedCombatSec = Math.max(this.sustainedCombatSec, 1.8);
@@ -834,19 +835,20 @@ export class MusicEngine {
 
     // Combat intensity hysteresis during active gameplay
     if (this.mode === 'ambient' || this.mode === 'battle') {
-      this.combatHeat = Math.max(0, this.combatHeat - dt * 0.85);
+      const decayRate = this.mode === 'battle' ? 2.6 : 0.95;
+      this.combatHeat = Math.max(0, this.combatHeat - dt * decayRate);
       if (this.combatHeat >= 3.2) {
         this.sustainedCombatSec += dt;
         this.calmSec = 0;
       } else {
         this.calmSec += dt;
-        this.sustainedCombatSec = Math.max(0, this.sustainedCombatSec - dt * 1.5);
+        this.sustainedCombatSec = Math.max(0, this.sustainedCombatSec - dt * 1.8);
       }
 
       if (this.mode === 'ambient' && (this.sustainedCombatSec >= 1.6 || this.combatHeat >= 6.0)) {
         this._transitionMode('battle');
-      } else if (this.mode === 'battle' && this.calmSec >= 13.5 && this.combatHeat < 0.8) {
-        this._transitionMode('ambient');
+      } else if (this.mode === 'battle' && this.calmSec >= 3.0 && this.combatHeat < 0.8) {
+        this._transitionMode('ambient', this.battleExitCrossfadeSec);
       }
     }
 
@@ -885,7 +887,7 @@ export class MusicEngine {
     }
   }
 
-  _transitionMode(newMode) {
+  _transitionMode(newMode, fadeDurationSec = null) {
     if (newMode === this.mode) return;
     this.mode = newMode;
     this.sustainedCombatSec = 0;
@@ -894,7 +896,7 @@ export class MusicEngine {
     const bag = this._resetShuffleBag(newMode);
     const targetId = bag[0];
     if (targetId && targetId !== this._currentTrackId) {
-      this._switchToTrack(targetId, false);
+      this._switchToTrack(targetId, false, false, fadeDurationSec);
     }
   }
 
@@ -937,7 +939,7 @@ export class MusicEngine {
     this._switchToTrack(bag[0], immediate, true);
   }
 
-  _switchToTrack(trackId, immediate = false, forceReplay = false) {
+  _switchToTrack(trackId, immediate = false, forceReplay = false, fadeDurationSec = null) {
     const track = TRACK_MAP[trackId];
     if (!track || track.available === false) return;
     if (!forceReplay && this._currentTrackId === trackId && !this._pendingStart) {
@@ -953,10 +955,10 @@ export class MusicEngine {
       return;
     }
     this._pendingStart = false;
-    this._playTrackOnAlternateDeck(trackId, immediate);
+    this._playTrackOnAlternateDeck(trackId, immediate, fadeDurationSec);
   }
 
-  _playTrackOnAlternateDeck(trackId, immediate = false) {
+  _playTrackOnAlternateDeck(trackId, immediate = false, fadeDurationSec = null) {
     const track = TRACK_MAP[trackId];
     if (!track || track.available === false) return;
 
@@ -1001,7 +1003,7 @@ export class MusicEngine {
       this._fade = {
         active: true,
         elapsed: 0,
-        duration: Math.max(0.4, this.crossfadeSec),
+        duration: Math.max(0.4, Number.isFinite(fadeDurationSec) ? fadeDurationSec : this.crossfadeSec),
         fromIdx,
         toIdx,
       };

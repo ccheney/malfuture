@@ -2531,5 +2531,75 @@ test('Road buildability & 40 prop mesh integrity: structures place cleanly on BI
   }
 });
 
+test('MusicEngine battle music persists briefly across reload gaps then fades out quickly once combat ends', () => {
+  const prevAudio = globalThis.Audio;
+  class MockAudio {
+    constructor() {
+      this.dataset = {};
+      this.readyState = 0;
+      this.currentTime = 0;
+      this.duration = NaN;
+      this.paused = true;
+      this.ended = false;
+      this.error = null;
+      this.src = '';
+      this.volume = 1;
+      this._listeners = new Map();
+    }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+      this._listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) {
+      this._listeners.get(type)?.delete(fn);
+    }
+    pause() { this.paused = true; }
+    play() { this.paused = false; return Promise.resolve(); }
+    load() {}
+  }
+
+  globalThis.Audio = MockAudio;
+  let eng = null;
+  try {
+    eng = new MusicEngine();
+    eng.unlock();
+    eng.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+
+    const deckA = eng._decks[eng._activeIdx];
+    deckA.readyState = 4;
+    deckA.duration = 200;
+    deckA.paused = false;
+    deckA._ready = true;
+
+    // Escalate to max combat heat
+    eng.notifyCombat(12, true);
+    eng.update(0.1);
+    assert.equal(eng.getState().mode, 'battle');
+    const battleDeck = eng._decks[eng._activeIdx];
+    battleDeck.readyState = 4;
+    battleDeck.duration = 200;
+    battleDeck.paused = false;
+    battleDeck._ready = true;
+
+    // 2.5s quiet lull (e.g. reload cycle) must NOT prematurely drop out of battle mode
+    for (let i = 0; i < 10; i++) eng.update(0.25);
+    assert.equal(eng.getState().mode, 'battle', 'Battle music should ride over brief 2.5s reload gaps');
+
+    // After 5.5s total quiet, battle mode transitions back to ambient with a fast <= 1.2s exit fade
+    for (let i = 0; i < 12; i++) eng.update(0.25);
+    assert.equal(eng.getState().mode, 'ambient', 'Battle music should transition to ambient within ~5.5s after combat ends');
+    assert.equal(eng.getState().crossfading, true, 'Transition should begin an exit crossfade when decks are ready');
+    assert.ok(eng._fade.duration <= 1.2, `Expected fast battle-exit crossfade <= 1.2s, got ${eng._fade.duration}`);
+
+    // Finish the crossfade within 1.1s
+    for (let i = 0; i < 5; i++) eng.update(0.22);
+    assert.equal(eng.getState().crossfading, false, 'Battle-to-ambient fade should complete cleanly within 1.1s');
+  } finally {
+    eng?._clearErrorRetryTimer?.();
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
