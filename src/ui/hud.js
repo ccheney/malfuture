@@ -5,7 +5,7 @@
  */
 import { BUILDINGS, BUILDING_ORDER, UNITS, UNIT_ORDER } from '../game/config.js';
 import { PALETTE } from '../assets/palette.js';
-import { clamp, projectToScreen } from '../engine/math.js';
+import { TILE_SIZE, clamp, projectToScreen } from '../engine/math.js';
 
 const POWER_SEGMENT_COUNT = 24;
 
@@ -16,23 +16,23 @@ const TAB_SVGS = {
 };
 
 const EMBLEM_SVGS = {
-  yard: `<svg viewBox="0 0 64 64"><rect x="10" y="28" width="44" height="24" fill="#6f7c8c" stroke="#111318" stroke-width="3"/><polygon points="16,28 24,14 40,14 48,28" fill="#e8b339" stroke="#111318" stroke-width="3"/><path d="M40 14 L52 6 L56 12" fill="none" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><circle cx="26" cy="21" r="4" fill="#3ce86e" stroke="#111318" stroke-width="2"/><rect x="24" y="38" width="16" height="14" fill="#222933" stroke="#111318" stroke-width="2.5"/></svg>`,
-  power: `<svg viewBox="0 0 64 64"><rect x="10" y="26" width="44" height="26" fill="#5b6878" stroke="#111318" stroke-width="3"/><rect x="16" y="12" width="12" height="16" fill="#9c9b8f" stroke="#111318" stroke-width="2.5"/><rect x="36" y="12" width="12" height="16" fill="#9c9b8f" stroke="#111318" stroke-width="2.5"/><polygon points="35,28 24,42 31,42 29,52 41,38 34,38" fill="#a8ff4a" stroke="#111318" stroke-width="2" stroke-linejoin="round"/></svg>`,
-  refinery: `<svg viewBox="0 0 64 64"><rect x="8" y="30" width="48" height="22" fill="#778494" stroke="#111318" stroke-width="3"/><rect x="14" y="14" width="14" height="18" fill="#e25236" stroke="#111318" stroke-width="2.5"/><rect x="34" y="18" width="16" height="14" fill="#e8b339" stroke="#111318" stroke-width="2.5"/><polygon points="20,40 30,40 34,52 16,52" fill="#3ce86e" stroke="#111318" stroke-width="2"/><rect x="40" y="36" width="12" height="16" fill="#181d25" stroke="#111318" stroke-width="2"/></svg>`,
-  silo: `<svg viewBox="0 0 64 64"><rect x="12" y="24" width="16" height="28" rx="4" fill="#778494" stroke="#111318" stroke-width="3"/><rect x="36" y="24" width="16" height="28" rx="4" fill="#778494" stroke="#111318" stroke-width="3"/><ellipse cx="20" cy="24" rx="8" ry="4" fill="#a8ff4a" stroke="#111318" stroke-width="2.5"/><ellipse cx="44" cy="24" rx="8" ry="4" fill="#2cf6ff" stroke="#111318" stroke-width="2.5"/><rect x="26" y="36" width="12" height="10" fill="#465362" stroke="#111318" stroke-width="2"/></svg>`,
-  droidbay: `<svg viewBox="0 0 64 64"><polygon points="10,48 16,20 48,20 54,48" fill="#637080" stroke="#111318" stroke-width="3"/><path d="M14 20 L14 10 L50 10 L50 20" fill="none" stroke="#e25236" stroke-width="3.5" stroke-linejoin="round"/><rect x="22" y="31" width="20" height="17" fill="#181d25" stroke="#111318" stroke-width="2.5"/><rect x="24" y="24" width="16" height="5" fill="#2cf6ff" stroke="#111318" stroke-width="2"/><line x1="14" y1="46" x2="50" y2="46" stroke="#f5c438" stroke-width="3"/></svg>`,
-  factory: `<svg viewBox="0 0 64 64"><rect x="8" y="26" width="48" height="26" fill="#5e6b7a" stroke="#111318" stroke-width="3"/><polygon points="10,26 22,14 34,26 44,14 54,26" fill="#e8b339" stroke="#111318" stroke-width="2.5"/><rect x="18" y="36" width="28" height="16" fill="#181d25" stroke="#111318" stroke-width="2.5"/><path d="M22 44h20" stroke="#e25236" stroke-width="3" stroke-dasharray="4 3"/></svg>`,
-  tech: `<svg viewBox="0 0 64 64"><polygon points="20,52 26,20 38,20 44,52" fill="#687687" stroke="#111318" stroke-width="3"/><polygon points="29,20 32,6 35,20" fill="#dfd7c3" stroke="#111318" stroke-width="2.5"/><ellipse cx="32" cy="18" rx="18" ry="5" fill="none" stroke="#2cf6ff" stroke-width="3"/><circle cx="32" cy="18" r="3.5" fill="#c6ffff" stroke="#111318" stroke-width="2"/></svg>`,
-  turret: `<svg viewBox="0 0 64 64"><polygon points="16,52 20,34 44,34 48,52" fill="#5e6b7a" stroke="#111318" stroke-width="3"/><rect x="20" y="20" width="24" height="16" rx="4" fill="#e8b339" stroke="#111318" stroke-width="2.5"/><line x1="42" y1="24" x2="58" y2="20" stroke="#dfd7c3" stroke-width="4" stroke-linecap="round"/><line x1="42" y1="30" x2="58" y2="26" stroke="#dfd7c3" stroke-width="4" stroke-linecap="round"/></svg>`,
-  obelisk: `<svg viewBox="0 0 64 64"><polygon points="18,54 26,18 38,18 46,54" fill="#394452" stroke="#111318" stroke-width="3"/><polygon points="27,18 32,6 37,18" fill="#2cf6ff" stroke="#111318" stroke-width="2.5"/><polygon points="28,38 32,24 36,38" fill="#c6ffff"/><path d="M32 6 L48 16 L40 24" fill="none" stroke="#2cf6ff" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+  yard: `<svg viewBox="0 0 64 64"><polygon points="8,38 32,26 56,38 32,50" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,38 32,50 32,56 8,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,50 56,38 56,44 32,56" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,32 32,20 48,32 32,40" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M18 31 L32 21 L46 31" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="24,25 32,16 40,25 32,30" fill="#e8b339" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M36 18 L52 8 L56 14" fill="none" stroke="#dfd7c3" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="23" r="3" fill="#3ce86e" stroke="#111318" stroke-width="1.8"/><polygon points="24,46 32,50 32,55 24,51" fill="#181d25" stroke="#111318" stroke-width="1.8"/></svg>`,
+  power: `<svg viewBox="0 0 64 64"><polygon points="8,40 32,28 56,40 32,54" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,40 32,54 32,58 8,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,54 56,40 56,44 32,58" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M15 36 L17 16 L29 16 L31 34 Z" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="23" cy="16" rx="6" ry="3" fill="#222933" stroke="#dfd7c3" stroke-width="2"/><path d="M33 34 L35 14 L47 14 L49 36 Z" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="41" cy="14" rx="6" ry="3" fill="#222933" stroke="#dfd7c3" stroke-width="2"/><line x1="16" y1="26" x2="30" y2="26" stroke="#e8b339" stroke-width="2.5"/><line x1="34" y1="24" x2="48" y2="24" stroke="#e8b339" stroke-width="2.5"/><polygon points="33,31 25,42 31,42 29,51 39,39 33,39" fill="#a8ff4a" stroke="#111318" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  refinery: `<svg viewBox="0 0 64 64"><polygon points="6,41 30,27 58,41 34,55" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="6,41 34,55 34,59 6,45" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="34,55 58,41 58,45 34,59" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,36 26,26 42,34 26,44" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,36 26,44 26,50 10,42" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M12 35 L26 27 L40 34" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><path d="M15 28 L15 11 L25 11 L25 26 Z" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="20" cy="11" rx="5" ry="2.4" fill="#e25236" stroke="#111318" stroke-width="2"/><polygon points="36,38 52,30 52,44 36,52" fill="#181d25" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><polygon points="40,42 44,34 48,40 44,46" fill="#a8ff4a" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><path d="M25 20 L38 20 L38 30" fill="none" stroke="#e8b339" stroke-width="2.5" stroke-linejoin="round"/></svg>`,
+  silo: `<svg viewBox="0 0 64 64"><polygon points="8,42 32,30 56,42 32,56" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,42 32,56 32,59 8,45" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,56 56,42 56,45 32,59" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M13 21 L13 42 A9 4.5 0 0 0 31 42 L31 21 Z" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="22" cy="21" rx="9" ry="4.5" fill="#6f7c8c" stroke="#111318" stroke-width="2.5"/><path d="M15 20 A8 3.6 0 0 1 29 20" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><rect x="19" y="27" width="6" height="12" rx="2" fill="#a8ff4a" stroke="#111318" stroke-width="1.8"/><path d="M34 24 L34 45 A9 4.5 0 0 0 52 45 L52 24 Z" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="43" cy="24" rx="9" ry="4.5" fill="#6f7c8c" stroke="#111318" stroke-width="2.5"/><path d="M36 23 A8 3.6 0 0 1 50 23" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><rect x="40" y="30" width="6" height="12" rx="2" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><path d="M27 30 L38 33" stroke="#e8b339" stroke-width="3" stroke-linecap="round"/></svg>`,
+  droidbay: `<svg viewBox="0 0 64 64"><polygon points="8,42 32,28 56,42 32,56" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,41 16,22 32,14 48,22 54,41 32,52" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,14 48,22 54,41 32,52" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,22 32,14 48,22 32,30" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M18 22 L32 15 L46 22" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="22,33 32,38 32,50 22,45" fill="#181d25" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><polygon points="32,38 42,33 42,45 32,50" fill="#111318" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M13 24 L13 11 L51 11 L51 24" fill="none" stroke="#e25236" stroke-width="3" stroke-linejoin="round"/><rect x="26" y="21" width="12" height="4" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><line x1="23" y1="47" x2="31" y2="51" stroke="#e8b339" stroke-width="2.2"/></svg>`,
+  factory: `<svg viewBox="0 0 64 64"><polygon points="6,41 30,27 58,41 34,55" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="6,41 34,55 34,58 6,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="34,55 58,41 58,44 34,58" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,38 10,23 22,16 32,22 32,16 44,10 54,18 54,39 34,51" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="34,51 54,39 54,18 34,29" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,23 22,16 32,22 20,29" fill="#6f7c8c" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><polygon points="22,29 32,22 44,10 54,18 34,29" fill="#6f7c8c" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 23 L22 17 M34 28 L52 18" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="14,32 30,41 30,50 14,41" fill="#181d25" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><line x1="15" y1="30" x2="29" y2="38" stroke="#e8b339" stroke-width="2.5"/><path d="M38 35 L48 29 M38 40 L48 34" stroke="#e25236" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  tech: `<svg viewBox="0 0 64 64"><polygon points="10,44 32,32 54,44 32,57" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,44 32,57 32,60 10,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,57 54,44 54,47 32,60" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,45 27,22 32,19 32,50" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,50 32,19 37,22 44,45" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="29,21 32,5 35,21" fill="#dfd7c3" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><ellipse cx="32" cy="18" rx="18" ry="5.5" fill="none" stroke="#111318" stroke-width="4.5"/><ellipse cx="32" cy="18" rx="18" ry="5.5" fill="none" stroke="#2cf6ff" stroke-width="2.2"/><circle cx="32" cy="18" r="3.5" fill="#c6ffff" stroke="#111318" stroke-width="1.8"/><path d="M18 46 L23 36 M46 46 L41 36" stroke="#e25236" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+  turret: `<svg viewBox="0 0 64 64"><polygon points="12,44 32,33 52,44 32,56" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,44 32,56 32,59 12,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,56 52,44 52,47 32,59" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="17,42 22,30 42,30 47,42 32,50" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,25 32,18 44,25 42,34 32,38 22,34" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 25 L32 19 L42 25" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><path d="M23 31 L32 35 L41 31" fill="none" stroke="#e8b339" stroke-width="2.4"/><line x1="39" y1="22" x2="57" y2="14" stroke="#111318" stroke-width="6" stroke-linecap="round"/><line x1="39" y1="22" x2="57" y2="14" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><line x1="42" y1="28" x2="59" y2="20" stroke="#111318" stroke-width="6" stroke-linecap="round"/><line x1="42" y1="28" x2="59" y2="20" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><circle cx="31" cy="27" r="2.2" fill="#e25236" stroke="#111318" stroke-width="1.4"/></svg>`,
+  obelisk: `<svg viewBox="0 0 64 64"><polygon points="12,46 32,35 52,46 32,58" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,46 32,58 32,60 12,48" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,58 52,46 52,48 32,60" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,46 27,18 32,15 32,52" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,52 32,15 37,18 44,46" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="32" y1="16" x2="32" y2="51" stroke="#dfd7c3" stroke-width="1.5"/><polygon points="27,18 32,5 37,18 32,22" fill="#2cf6ff" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><polygon points="29,16 32,8 35,16" fill="#c6ffff"/><path d="M32 6 L48 14 L41 21 L52 26" fill="none" stroke="#2cf6ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 
-  harvester: `<svg viewBox="0 0 64 64"><rect x="12" y="24" width="32" height="20" rx="3" fill="#e8b339" stroke="#111318" stroke-width="3"/><polygon points="44,28 54,32 54,44 44,44" fill="#dfd7c3" stroke="#111318" stroke-width="2.5"/><polygon points="16,24 22,16 32,16 36,24" fill="#a8ff4a" stroke="#111318" stroke-width="2.5"/><path d="M52 38l8-4v12l-8-4z" fill="#e25236" stroke="#111318" stroke-width="2"/><circle cx="20" cy="46" r="6" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="40" cy="46" r="6" fill="#222933" stroke="#111318" stroke-width="2.5"/></svg>`,
-  droid: `<svg viewBox="0 0 64 64"><rect x="20" y="9" width="20" height="14" rx="2" fill="#465362" stroke="#111318" stroke-width="3"/><rect x="24" y="13" width="14" height="5" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="17,24 43,24 40,42 20,42" fill="#e25236" stroke="#111318" stroke-width="3" stroke-linejoin="round"/><path d="M23 42 L19 56 M37 42 L41 56" stroke="#465362" stroke-width="5" stroke-linecap="round"/><line x1="38" y1="30" x2="57" y2="26" stroke="#dfd7c3" stroke-width="4.5" stroke-linecap="round"/></svg>`,
-  purge: `<svg viewBox="0 0 64 64"><path d="M20 22 A11 11 0 0 1 42 22 Z" fill="#465362" stroke="#111318" stroke-width="3"/><circle cx="32" cy="17" r="4.5" fill="#a8ff4a" stroke="#111318" stroke-width="2"/><rect x="17" y="23" width="28" height="20" rx="4" fill="#2b9bf0" stroke="#111318" stroke-width="3"/><rect x="10" y="22" width="7" height="17" rx="2" fill="#3ce86e" stroke="#111318" stroke-width="2.5"/><path d="M24 43 L21 56 M38 43 L41 56" stroke="#2b3646" stroke-width="5" stroke-linecap="round"/><line x1="38" y1="32" x2="57" y2="30" stroke="#a8ff4a" stroke-width="4.5" stroke-linecap="round"/></svg>`,
-  scout: `<svg viewBox="0 0 64 64"><polygon points="10,40 18,26 42,26 54,36 52,42 10,42" fill="#e8b339" stroke="#111318" stroke-width="3" stroke-linejoin="round"/><rect x="24" y="18" width="14" height="8" fill="#e25236" stroke="#111318" stroke-width="2.5"/><line x1="38" y1="21" x2="54" y2="18" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><circle cx="20" cy="44" r="6.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="44" cy="44" r="6.5" fill="#222933" stroke="#111318" stroke-width="2.5"/></svg>`,
-  tank: `<svg viewBox="0 0 64 64"><rect x="10" y="34" width="44" height="14" rx="5" fill="#394452" stroke="#111318" stroke-width="3"/><polygon points="14,34 20,24 44,24 50,34" fill="#e25236" stroke="#111318" stroke-width="3"/><rect x="22" y="16" width="20" height="10" fill="#e8b339" stroke="#111318" stroke-width="2.5"/><line x1="42" y1="20" x2="60" y2="18" stroke="#dfd7c3" stroke-width="4.5" stroke-linecap="round"/></svg>`,
-  siege: `<svg viewBox="0 0 64 64"><polygon points="18,28 24,14 42,14 48,28 38,36 22,36" fill="#e25236" stroke="#111318" stroke-width="3"/><line x1="40" y1="16" x2="58" y2="6" stroke="#dfd7c3" stroke-width="5" stroke-linecap="round"/><path d="M24 36 L18 54 M40 36 L46 54" stroke="#9c9b8f" stroke-width="5" stroke-linecap="round"/><path d="M13 54h10M41 54h10" stroke="#111318" stroke-width="4" stroke-linecap="round"/></svg>`,
-  squad: `<svg viewBox="0 0 64 64"><circle cx="22" cy="20" r="6" fill="#e8b339" stroke="#111318" stroke-width="2.5"/><circle cx="42" cy="20" r="6" fill="#e8b339" stroke="#111318" stroke-width="2.5"/><circle cx="32" cy="26" r="7" fill="#dfd7c3" stroke="#111318" stroke-width="2.5"/><path d="M14 48 L18 32 L46 32 L50 48 Z" fill="#e25236" stroke="#111318" stroke-width="3"/></svg>`,
+  harvester: `<svg viewBox="0 0 64 64"><polygon points="11,34 27,24 44,32 28,42" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="11,34 28,42 28,48 11,40" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,42 44,32 44,40 28,48" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,28 24,22 33,26 25,32" fill="#a8ff4a" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><polygon points="34,26 44,21 53,27 53,38 43,43 34,37" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M36 26 L44 22 L51 27" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="40,28 50,28 50,33 40,33" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="48,40 58,36 58,45 48,47" fill="#e25236" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><line x1="44" y1="36" x2="52" y2="34" stroke="#e8b339" stroke-width="2.5" stroke-linecap="round"/><circle cx="19" cy="44" r="5.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="19" cy="44" r="2" fill="#6f7c8c"/><circle cx="33" cy="48" r="5.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="33" cy="48" r="2" fill="#6f7c8c"/><circle cx="46" cy="45" r="5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="46" cy="45" r="1.8" fill="#6f7c8c"/></svg>`,
+  droid: `<svg viewBox="0 0 64 64"><polygon points="21,11 32,7 41,11 40,22 22,22" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M23 11 L32 8 L39 11" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><rect x="25" y="14" width="13" height="4.5" rx="1" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="16,24 44,24 41,42 20,42" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="15,24 23,24 21,33 14,31" fill="#e25236" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><polygon points="36,24 45,24 46,32 38,33" fill="#5b6878" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 42 L20 56 M37 42 L42 56" stroke="#111318" stroke-width="7" stroke-linecap="round"/><path d="M24 42 L20 56 M37 42 L42 56" stroke="#5b6878" stroke-width="3.8" stroke-linecap="round"/><line x1="30" y1="33" x2="57" y2="25" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="30" y1="33" x2="57" y2="25" stroke="#dfd7c3" stroke-width="3.2" stroke-linecap="round"/><line x1="46" y1="28" x2="56" y2="25" stroke="#e8b339" stroke-width="2" stroke-linecap="round"/></svg>`,
+  purge: `<svg viewBox="0 0 64 64"><rect x="10" y="21" width="10" height="19" rx="3" fill="#3ce86e" stroke="#111318" stroke-width="2.5"/><line x1="12" y1="26" x2="18" y2="26" stroke="#dfd7c3" stroke-width="1.5"/><path d="M21 22 A11 11 0 0 1 43 22 Z" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><path d="M24 17 A8 7 0 0 1 39 16" fill="none" stroke="#dfd7c3" stroke-width="1.5"/><circle cx="33" cy="17" r="4.2" fill="#a8ff4a" stroke="#111318" stroke-width="1.8"/><polygon points="19,23 44,23 42,43 21,43" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="25" y="27" width="12" height="8" rx="1.5" fill="#5b6878" stroke="#111318" stroke-width="1.8"/><path d="M25 43 L22 56 M38 43 L42 56" stroke="#111318" stroke-width="7" stroke-linecap="round"/><path d="M25 43 L22 56 M38 43 L42 56" stroke="#465362" stroke-width="3.8" stroke-linecap="round"/><line x1="33" y1="34" x2="57" y2="30" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="33" y1="34" x2="57" y2="30" stroke="#a8ff4a" stroke-width="3" stroke-linecap="round"/></svg>`,
+  scout: `<svg viewBox="0 0 64 64"><polygon points="11,38 26,28 50,30 56,37 40,45 14,43" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,30 28,20 40,21 44,30" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M21 29 L28 21 L39 22" fill="none" stroke="#dfd7c3" stroke-width="1.8"/><polygon points="44,32 54,34 52,39 43,38" fill="#e8b339" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><rect x="29" y="16" width="10" height="6" fill="#e25236" stroke="#111318" stroke-width="2"/><line x1="38" y1="18" x2="54" y2="14" stroke="#111318" stroke-width="5" stroke-linecap="round"/><line x1="38" y1="18" x2="54" y2="14" stroke="#dfd7c3" stroke-width="2.4" stroke-linecap="round"/><circle cx="19" cy="43" r="6.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="19" cy="43" r="2.3" fill="#6f7c8c"/><circle cx="43" cy="45" r="6.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="43" cy="45" r="2.3" fill="#6f7c8c"/></svg>`,
+  tank: `<svg viewBox="0 0 64 64"><polygon points="8,41 26,31 54,35 36,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,41 36,48 36,53 8,46" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="36,48 54,35 54,41 36,53" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,35 28,25 50,29 36,40" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,35 36,40 36,44 12,39" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="15" y1="35" x2="35" y2="39" stroke="#e25236" stroke-width="2.2"/><polygon points="20,25 31,18 43,21 38,29 24,29" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 25 L31 19 L41 21" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><circle cx="30" cy="23" r="2.6" fill="#e8b339" stroke="#111318" stroke-width="1.5"/><line x1="39" y1="23" x2="59" y2="15" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="39" y1="23" x2="59" y2="15" stroke="#dfd7c3" stroke-width="3.2" stroke-linecap="round"/></svg>`,
+  siege: `<svg viewBox="0 0 64 64"><polygon points="15,29 28,18 45,21 44,34 26,38 15,34" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,18 45,21 44,29 26,28" fill="#6f7c8c" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M18 28 L28 19 L43 22" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="17,29 26,31 25,36 16,34" fill="#e25236" stroke="#111318" stroke-width="1.8"/><rect x="33" y="14" width="7" height="5" fill="#e8b339" stroke="#111318" stroke-width="1.8"/><line x1="38" y1="20" x2="58" y2="7" stroke="#111318" stroke-width="7.5" stroke-linecap="round"/><line x1="38" y1="20" x2="58" y2="7" stroke="#dfd7c3" stroke-width="3.8" stroke-linecap="round"/><path d="M23 36 L16 46 L21 55 M38 35 L46 45 L42 55" fill="none" stroke="#111318" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 36 L16 46 L21 55 M38 35 L46 45 L42 55" fill="none" stroke="#465362" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 55h12M37 55h12" stroke="#111318" stroke-width="4" stroke-linecap="round"/></svg>`,
+  squad: `<svg viewBox="0 0 64 64"><circle cx="22" cy="20" r="6" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><circle cx="42" cy="20" r="6" fill="#465362" stroke="#111318" stroke-width="2.5"/><circle cx="32" cy="25" r="7" fill="#6f7c8c" stroke="#111318" stroke-width="2.5"/><path d="M28 22 L36 22" stroke="#2cf6ff" stroke-width="2.5"/><path d="M14 48 L18 32 L46 32 L50 48 Z" fill="#e25236" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M19 33 L45 33" stroke="#dfd7c3" stroke-width="1.5"/></svg>`,
 };
 
 export class HUDController {
@@ -97,6 +97,7 @@ export class HUDController {
     this.cmdRally = document.getElementById('cmd-rally');
 
     this._lastInspectorKey = '';
+    this._lastSquadKey = '';
 
     this._initStaticChrome();
     this._bindEvents();
@@ -328,12 +329,27 @@ export class HUDController {
       this.powerReadoutEl.textContent = `${produced}/${consumed}`;
     }
 
-    // Power meter bar fill: balance ratio mapped so 100% surplus = full green, equal = 50% amber, deficit = red
-    const balance = produced - consumed;
-    const norm = consumed === 0
-      ? 1.0
-      : clamp(0.5 + balance / Math.max(100, consumed * 1.5), 0.08, 1.0);
-    const litCount = Math.round(norm * POWER_SEGMENT_COUNT);
+    // Positive grid (produced >= consumed) maps to 62%..100% (green); low-power maps < 55% (amber/red only)
+    let litCount;
+    if (produced >= consumed) {
+      if (produced === 0 && consumed === 0) {
+        litCount = 0;
+      } else if (consumed === 0) {
+        litCount = POWER_SEGMENT_COUNT;
+      } else {
+        const baseGreen = Math.round(POWER_SEGMENT_COUNT * 0.62);
+        const surplusRatio = clamp((produced - consumed) / Math.max(40, consumed), 0, 1);
+        litCount = clamp(
+          baseGreen + Math.round((POWER_SEGMENT_COUNT - baseGreen) * surplusRatio),
+          baseGreen,
+          POWER_SEGMENT_COUNT
+        );
+      }
+    } else {
+      const maxBrownout = Math.floor(POWER_SEGMENT_COUNT * 0.55) - 1;
+      const deficitRatio = produced / Math.max(1, consumed);
+      litCount = clamp(Math.round(deficitRatio * maxBrownout), produced > 0 ? 2 : 1, maxBrownout);
+    }
 
     for (let i = 0; i < this._powerSegNodes.length; i++) {
       const seg = this._powerSegNodes[i];
@@ -476,6 +492,7 @@ export class HUDController {
     if (!ids.length) {
       this.inspectorCard.hidden = true;
       this._lastInspectorKey = '';
+      this._lastSquadKey = '';
       return;
     }
 
@@ -493,6 +510,8 @@ export class HUDController {
     const entities = selectedUnits.length > 0 ? selectedUnits : selectedBuildings;
     if (!entities.length) {
       this.inspectorCard.hidden = true;
+      this._lastInspectorKey = '';
+      this._lastSquadKey = '';
       return;
     }
 
@@ -520,13 +539,15 @@ export class HUDController {
     let totalMaxHp = 0;
     let totalKills = 0;
     let anyRad = false;
+    let anyCorrosion = false;
     let anyLowPower = false;
 
     for (const e of entities) {
       totalHp += Math.max(0, e.hp || 0);
       totalMaxHp += Math.max(1, e.maxHp || def?.hp || 100);
       totalKills += e.kills || 0;
-      if (e.takingRad || e.takingRadDamage || e.radExposure > 0) anyRad = true;
+      if (e.takingRad || e.takingRadDamage || e.radExposure > 0 || e.irradiated) anyRad = true;
+      if (e.corroding || (e.corrosion ?? 0) > 0) anyCorrosion = true;
       if (e.lowPower || e.powered === false) anyLowPower = true;
     }
 
@@ -551,26 +572,41 @@ export class HUDController {
 
     this.inspectorKills.hidden = totalKills <= 0;
     this.inspectorKills.textContent = `KILLS ${totalKills}`;
-    this.inspectorRad.hidden = !anyRad;
+    this.inspectorRad.hidden = !(anyRad || anyCorrosion);
+    if (anyRad && anyCorrosion) {
+      this.inspectorRad.textContent = 'RAD / CORROSION';
+    } else if (anyCorrosion) {
+      this.inspectorRad.textContent = 'CORROSION';
+    } else if (anyRad) {
+      this.inspectorRad.textContent = 'RAD HAZARD';
+    }
     this.inspectorPower.hidden = !anyLowPower;
 
-    // Multi-select squad chip summary
+    // Multi-select squad chip summary (cached by summary key so DOM isn't rebuilt at 60 FPS)
     if (multi) {
       const counts = new Map();
       for (const e of entities) {
         counts.set(e.type, (counts.get(e.type) || 0) + 1);
       }
-      this.inspectorSquadStrip.hidden = false;
-      this.inspectorSquadStrip.replaceChildren();
+      let squadKey = '';
       for (const [type, cnt] of counts) {
-        const chip = document.createElement('span');
-        chip.className = 'squad-chip';
-        const short = (UNITS[type]?.short || BUILDINGS[type]?.short || type).toUpperCase();
-        chip.textContent = `${cnt}× ${short}`;
-        this.inspectorSquadStrip.appendChild(chip);
+        squadKey += `${type}:${cnt}|`;
+      }
+      this.inspectorSquadStrip.hidden = false;
+      if (squadKey !== this._lastSquadKey) {
+        this._lastSquadKey = squadKey;
+        this.inspectorSquadStrip.replaceChildren();
+        for (const [type, cnt] of counts) {
+          const chip = document.createElement('span');
+          chip.className = 'squad-chip';
+          const short = (UNITS[type]?.short || BUILDINGS[type]?.short || type).toUpperCase();
+          chip.textContent = `${cnt}× ${short}`;
+          this.inspectorSquadStrip.appendChild(chip);
+        }
       }
     } else {
       this.inspectorSquadStrip.hidden = true;
+      this._lastSquadKey = '';
     }
 
     const playerTeam = sim.playerTeam ?? 0;
@@ -663,31 +699,60 @@ export class HUDController {
   _drawEntityOverlays(ctx, sim, uiState, viewProj, w, h) {
     const selectedSet = new Set(uiState.selectedIds || []);
     const groupLookup = uiState.unitToGroup || new Map();
+    const playerTeam = sim.playerTeam ?? 0;
 
     // Draw control group badges & micro HP bars for selected / damaged units
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0) continue;
+      const wx = u.wx ?? u.x ?? 0;
+      const wz = u.wz ?? u.z ?? 0;
+      if (u.team !== playerTeam && sim.fog) {
+        const visible = typeof sim.fog.isWorldVisible === 'function'
+          ? sim.fog.isWorldVisible(wx, wz)
+          : true;
+        if (!visible) continue;
+      }
+
       const isSelected = selectedSet.has(u.id);
       const groupNum = groupLookup.get(u.id);
       const maxHp = u.maxHp || UNITS[u.type]?.hp || 100;
       const damaged = u.hp < maxHp * 0.99;
-      if (!isSelected && !groupNum && !damaged) continue;
+      const hasRad = Boolean(u.takingRad || u.takingRadDamage || u.irradiated || u.corroding || (u.corrosion ?? 0) > 0);
+      if (!isSelected && !groupNum && !damaged && !hasRad) continue;
 
-      const wx = u.wx ?? u.x ?? 0;
       const wy = (u.wy ?? u.y ?? 0) + 1.8;
-      const wz = u.wz ?? u.z ?? 0;
       const scr = projectToScreen(wx, wy, wz, viewProj, w, h);
       if (!scr || !scr.visible) continue;
 
-      if (isSelected || damaged) {
+      if (isSelected || damaged || hasRad) {
         const bw = u.type === 'harvester' || u.type === 'siege' ? 34 : 26;
         const bx = Math.round(scr.x - bw / 2);
         const by = Math.round(scr.y - 12);
         const ratio = clamp(u.hp / maxHp, 0, 1);
         ctx.fillStyle = '#111318';
         ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
-        ctx.fillStyle = ratio > 0.55 ? '#8bff54' : ratio > 0.25 ? '#f5c438' : '#ff463d';
+        if (u.team !== playerTeam) {
+          ctx.fillStyle = '#e25236';
+        } else {
+          ctx.fillStyle = ratio > 0.55 ? '#8bff54' : ratio > 0.25 ? '#f5c438' : '#ff463d';
+        }
         ctx.fillRect(bx, by, Math.round(bw * ratio), 4);
+
+        if (hasRad) {
+          const rx = bx + bw + 5;
+          const ry = by + 2;
+          ctx.fillStyle = '#a8ff4a';
+          ctx.strokeStyle = '#111318';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(rx, ry - 4);
+          ctx.lineTo(rx + 4, ry);
+          ctx.lineTo(rx, ry + 4);
+          ctx.lineTo(rx - 4, ry);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
       }
 
       if (groupNum) {
@@ -706,9 +771,31 @@ export class HUDController {
       }
     }
 
-    // Selected building health bar + rally line
+    // Selected / damaged building health bar + rally line
     for (const b of sim.buildings || []) {
       if (!b || b.dead || b.hp <= 0) continue;
+      if (b.team !== playerTeam && sim.fog) {
+        const btx = b.tx ?? Math.floor((b.wx ?? b.x ?? 0) / TILE_SIZE);
+        const btz = b.tz ?? Math.floor((b.wz ?? b.z ?? 0) / TILE_SIZE);
+        const bwTiles = b.w ?? 2;
+        const bhTiles = b.h ?? 2;
+        let explored = true;
+        if (typeof sim.fog.isFootprintExplored === 'function') {
+          explored = sim.fog.isFootprintExplored(btx, btz, bwTiles, bhTiles);
+        } else if (typeof sim.fog.isExplored === 'function') {
+          explored = false;
+          for (let dz = 0; dz < bhTiles && !explored; dz++) {
+            for (let dx = 0; dx < bwTiles; dx++) {
+              if (sim.fog.isExplored(btx + dx, btz + dz)) {
+                explored = true;
+                break;
+              }
+            }
+          }
+        }
+        if (!explored) continue;
+      }
+
       const isSelected = selectedSet.has(b.id);
       const maxHp = b.maxHp || BUILDINGS[b.type]?.hp || 500;
       const damaged = b.hp < maxHp * 0.99;
@@ -725,12 +812,16 @@ export class HUDController {
         const ratio = clamp(b.hp / maxHp, 0, 1);
         ctx.fillStyle = '#111318';
         ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
-        ctx.fillStyle = ratio > 0.55 ? '#8bff54' : ratio > 0.25 ? '#f5c438' : '#ff463d';
+        if (b.team !== playerTeam) {
+          ctx.fillStyle = '#e25236';
+        } else {
+          ctx.fillStyle = ratio > 0.55 ? '#8bff54' : ratio > 0.25 ? '#f5c438' : '#ff463d';
+        }
         ctx.fillRect(bx, by, Math.round(bw * ratio), 5);
       }
 
       const rally = b.rallyPoint || b.rally;
-      if (isSelected && rally) {
+      if (isSelected && b.team === playerTeam && rally) {
         const startScr = projectToScreen(wx, b.y ?? b.wy ?? 0.4, wz, viewProj, w, h);
         const endScr = projectToScreen(rally.x ?? rally.wx, 0.3, rally.z ?? rally.wz, viewProj, w, h);
         if (startScr && endScr) {

@@ -78,9 +78,7 @@ function main() {
   };
 
   // Track audio triggers across sim ticks
-  let lastEffectCount = 0;
-  let lastBeamCount = 0;
-  let lastPopupCount = 0;
+  let lastAudioSeq = 0;
   let lastAlertTime = -1;
   let lastReadyBuilding = null;
 
@@ -144,9 +142,7 @@ function main() {
 
     endgameShown = false;
     accumulator = 0;
-    lastEffectCount = 0;
-    lastBeamCount = 0;
-    lastPopupCount = 0;
+    lastAudioSeq = 0;
     lastAlertTime = -1;
     lastReadyBuilding = null;
 
@@ -218,11 +214,14 @@ function main() {
     },
     onCancelActiveQueue: () => {
       if (!sim) return;
-      const cat = hud.activeTab === 'structures' ? 'building' : hud.activeTab === 'droids' ? 'droid' : 'vehicle';
-      if (cat === 'building' && uiState.placement.active) {
+      if (uiState.placement.active) {
         uiState.placement.active = false;
         uiState.placement.type = null;
+        sim.cancelProduction(0, 'building', 0);
+        audio.playClick();
+        return;
       }
+      const cat = hud.activeTab === 'structures' ? 'building' : hud.activeTab === 'droids' ? 'droid' : 'vehicle';
       if (sim.cancelProduction(0, cat, 0)) {
         audio.playClick();
       }
@@ -243,6 +242,7 @@ function main() {
             tz: Math.floor(camera.targetZ / TILE_SIZE),
             valid: false,
           };
+          input.refreshPlacement?.();
           audio.playClick();
           return;
         }
@@ -349,50 +349,80 @@ function main() {
   // Audio cue observer per frame
   const dispatchAudioCues = () => {
     if (!sim) return;
+    let handledBuildComplete = false;
+    let handledAlert = false;
+
+    if (Array.isArray(sim.audioEvents)) {
+      for (let i = 0; i < sim.audioEvents.length; i++) {
+        const ev = sim.audioEvents[i];
+        if (!ev) continue;
+        const seq = ev.seq ?? (i + 1);
+        if (seq <= lastAudioSeq) continue;
+        lastAudioSeq = seq;
+
+        switch (ev.type) {
+          case 'explosion':
+            audio.playExplosion(Boolean(ev.big || (ev.radius || 0) >= 2.5));
+            break;
+          case 'voltaic':
+          case 'voltaic_burst':
+          case 'crystalDetonate':
+            audio.playCrystalDetonate();
+            break;
+          case 'shot':
+          case 'muzzle':
+            audio.playShot(ev.projectile || ev.kind || 'tracer');
+            break;
+          case 'prism':
+          case 'beam':
+            audio.playShot('prism');
+            break;
+          case 'harvest':
+          case 'harvest_spark':
+            if (ev.team == null || ev.team === 0) audio.playHarvestCrunch();
+            break;
+          case 'unload':
+            if (ev.team == null || ev.team === 0) audio.playUnload();
+            break;
+          case 'build_complete':
+          case 'buildComplete':
+            if (ev.team == null || ev.team === 0) {
+              audio.playBuildComplete();
+              handledBuildComplete = true;
+            }
+            break;
+          case 'buildStart':
+            if (ev.team == null || ev.team === 0) audio.playBuildStart();
+            break;
+          case 'attack_alert':
+          case 'alert':
+            if (ev.team == null || ev.team === 0) {
+              audio.playAlert();
+              handledAlert = true;
+            }
+            break;
+          case 'click':
+            audio.playClick();
+            break;
+          default:
+            break;
+        }
+      }
+    }
+
     const team = sim.teams[0];
-    if (team && team.readyBuilding && team.readyBuilding !== lastReadyBuilding) {
+    if (!handledBuildComplete && team && team.readyBuilding && team.readyBuilding !== lastReadyBuilding) {
       audio.playBuildComplete();
     }
     lastReadyBuilding = team ? team.readyBuilding : null;
 
-    if (sim.alerts && sim.alerts.length > 0) {
+    if (!handledAlert && sim.alerts && sim.alerts.length > 0) {
       const latest = sim.alerts[sim.alerts.length - 1];
       if (latest.time > lastAlertTime) {
         lastAlertTime = latest.time;
         audio.playAlert();
       }
     }
-
-    if (sim.effects.length > lastEffectCount) {
-      for (let i = lastEffectCount; i < sim.effects.length; i++) {
-        const fx = sim.effects[i];
-        if (fx.type === 'explosion') {
-          audio.playExplosion((fx.radius || 1) >= 2.5);
-        } else if (fx.type === 'voltaic') {
-          audio.playCrystalDetonate();
-        } else if (fx.type === 'muzzle') {
-          audio.playShot(fx.projectile || 'tracer');
-        } else if (fx.type === 'harvest') {
-          audio.playHarvestCrunch();
-        }
-      }
-    }
-    lastEffectCount = sim.effects.length;
-
-    if (sim.beams.length > lastBeamCount) {
-      audio.playShot('prism');
-    }
-    lastBeamCount = sim.beams.length;
-
-    if (sim.popups.length > lastPopupCount) {
-      for (let i = lastPopupCount; i < sim.popups.length; i++) {
-        if (sim.popups[i].team === 0 && sim.popups[i].text?.startsWith('+$')) {
-          audio.playUnload();
-          break;
-        }
-      }
-    }
-    lastPopupCount = sim.popups.length;
   };
 
   // Expose QA & Inspection API on window.__POSTFLESH__
@@ -512,7 +542,7 @@ function main() {
       const alpha = uiState.paused ? 1 : clamp(accumulator / SIM_DT, 0, 1);
 
       renderer.render(sim, camera, renderUiState, timeSec, alpha);
-      minimap.render(sim, camera, sim.time || timeSec);
+      minimap.render(sim, camera, sim.time ?? timeSec);
       hud.update(sim, uiState, metrics);
       hud.renderOverlay(sim, camera, uiState, timeSec);
     }

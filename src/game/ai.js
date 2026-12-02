@@ -19,6 +19,7 @@ export class AICommander {
     this.thinkInterval = this.difficulty === 'brutal' ? 0.45 : 0.75;
     this.thinkTimer = 0.2;
     this.waveTimer = 0;
+    this.stagingTicks = 0;
 
     this.targetHarvesters = this.difficulty === 'brutal' ? 3 : 2;
     this.waveSize = this.difficulty === 'brutal' ? 6 : 5;
@@ -49,7 +50,7 @@ export class AICommander {
     this.handleBuildingQueue(teamState, myBuildings);
     this.handleUnitProduction(teamState, myBuildings, myUnits);
     this.handleDefense(myBuildings, myUnits);
-    this.handleAttackWaves(myUnits);
+    this.handleAttackWaves(myBuildings, myUnits);
   }
 
   hasBuilding(myBuildings, type) {
@@ -299,22 +300,82 @@ export class AICommander {
     }
   }
 
-  handleAttackWaves(myUnits) {
+  handleAttackWaves(myBuildings, myUnits) {
+    const gracePeriod = this.difficulty === 'brutal' ? 50 : 75;
+    if (this.sim.time < gracePeriod) {
+      this.waveTimer = 0;
+      return;
+    }
+
     const idleAttackers = [];
+    let rallyingHeavy = 0;
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
       if (u.type === 'harvester' || !u.weapon) continue;
       if (this.activeDefendingIds.has(u.id)) continue;
       if (u.state === 'IDLE') {
         idleAttackers.push(u);
+      } else if (u.state === 'ATTACK_MOVE' && u.type !== 'scout') {
+        rallyingHeavy++;
       }
     }
 
+    // Reserve 2 defenders closest to base as home garrison
+    const garrisonReserve = 2;
+    if (idleAttackers.length <= garrisonReserve) return;
+
+    const anchor = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
+    const homeX = anchor ? anchor.x : (this.team === 1 ? 134 : 24);
+    const homeZ = anchor ? anchor.z : (this.team === 1 ? 24 : 134);
+
+    // Sort furthest from home first so the 2 closest to home stay as garrison
+    idleAttackers.sort(
+      (a, b) => Math.hypot(b.x - homeX, b.z - homeZ) - Math.hypot(a.x - homeX, a.z - homeZ)
+    );
+    const squad = idleAttackers.slice(0, idleAttackers.length - garrisonReserve);
+
+    const hasHeavyOrDroid = squad.some(
+      (u) => u.type === 'tank' || u.type === 'siege' || u.type === 'droid' || u.type === 'purge'
+    );
+    if (!hasHeavyOrDroid && this.waveTimer < this.waveMaxInterval * 1.5) {
+      return;
+    }
+
+    // Wait briefly for slow droids/tanks finishing their rally walk to join the squad
+    if (rallyingHeavy > 0 && squad.length < this.waveSize + 2 && this.waveTimer < this.waveMaxInterval) {
+      return;
+    }
+
     const ready =
-      idleAttackers.length >= this.waveSize ||
-      (this.waveTimer >= this.waveMaxInterval && idleAttackers.length >= 3);
+      squad.length >= this.waveSize ||
+      (this.waveTimer >= this.waveMaxInterval && squad.length >= 3);
 
     if (!ready) return;
+
+    // Ensure squad cohesion before advancing so fast scouts don't run ahead solo
+    const anchorUnits = squad.filter((u) => u.type !== 'scout');
+    const centerPool = anchorUnits.length > 0 ? anchorUnits : squad;
+    let cx = 0;
+    let cz = 0;
+    for (let i = 0; i < centerPool.length; i++) {
+      cx += centerPool[i].x;
+      cz += centerPool[i].z;
+    }
+    cx /= centerPool.length;
+    cz /= centerPool.length;
+
+    let maxSpread = 0;
+    for (let i = 0; i < squad.length; i++) {
+      const d = Math.hypot(squad[i].x - cx, squad[i].z - cz);
+      if (d > maxSpread) maxSpread = d;
+    }
+
+    if (maxSpread > 10.0 && this.stagingTicks < 10) {
+      this.stagingTicks++;
+      this.sim.issueMove(squad.map((u) => u.id), cx, cz, { attackMove: true });
+      return;
+    }
+    this.stagingTicks = 0;
 
     const enemyBuildings = this.sim.buildings.filter((b) => b.team !== this.team && b.hp > 0);
     const enemyHarvesters = this.sim.units.filter(
@@ -326,12 +387,10 @@ export class AICommander {
       target = enemyHarvesters[0];
     } else if (enemyBuildings.length > 0) {
       // Pick closest enemy building to center of attack group
-      const ax = idleAttackers[0].x;
-      const az = idleAttackers[0].z;
       let bestD = Infinity;
       for (let i = 0; i < enemyBuildings.length; i++) {
         const b = enemyBuildings[i];
-        const d = Math.hypot(b.x - ax, b.z - az);
+        const d = Math.hypot(b.x - cx, b.z - cz);
         if (d < bestD) {
           bestD = d;
           target = b;
@@ -341,7 +400,7 @@ export class AICommander {
 
     if (!target) return;
     this.waveTimer = 0;
-    const ids = idleAttackers.map((u) => u.id);
+    const ids = squad.map((u) => u.id);
     this.sim.issueMove(ids, target.x, target.z, { attackMove: true });
   }
 }

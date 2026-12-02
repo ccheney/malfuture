@@ -19,12 +19,14 @@ export class FogOfWar {
     const N = size * size;
     this.grid = new Uint8Array(N);
     this.texData = new Uint8Array(N * 4);
+    this.version = 1;
     this.syncTexData();
   }
 
   reset() {
     this.grid.fill(FOG_UNEXPLORED);
     this.syncTexData();
+    this.version++;
   }
 
   revealCircle(centerTx, centerTz, radiusTiles) {
@@ -84,6 +86,7 @@ export class FogOfWar {
     }
 
     this.syncTexData();
+    this.version++;
   }
 
   syncTexData() {
@@ -113,8 +116,23 @@ export class FogOfWar {
   }
 
   isWorldVisible(wx, wz) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
     const tx = clamp(Math.floor(wx / TILE_SIZE), 0, this.size - 1);
     const tz = clamp(Math.floor(wz / TILE_SIZE), 0, this.size - 1);
     return this.grid[tz * this.size + tx] === FOG_VISIBLE;
+  }
+
+  isFootprintExplored(tx, tz, w = 1, h = 1) {
+    const minX = Math.max(0, Math.floor(tx));
+    const maxX = Math.min(this.size - 1, Math.floor(tx + w - 1));
+    const minZ = Math.max(0, Math.floor(tz));
+    const maxZ = Math.min(this.size - 1, Math.floor(tz + h - 1));
+    for (let z = minZ; z <= maxZ; z++) {
+      const row = z * this.size;
+      for (let x = minX; x <= maxX; x++) {
+        if (this.grid[row + x] >= FOG_EXPLORED) return true;
+      }
+    }
+    return false;
   }
 }

@@ -61,6 +61,8 @@ export class CrystalSim {
     this.spreadAccum = 0;
     this.seepTimer = 0;
     this.totalHarvested = 0;
+    this.version = 0;
+    this.corrosionAlertCooldown = 0;
 
     this.rootTexData = new Uint8Array(N * 4);
     this._instanceBuffer = new Float32Array(MAX_CRYSTAL_INSTANCES * CRYSTAL_INSTANCE_STRIDE);
@@ -96,6 +98,8 @@ export class CrystalSim {
           const d = Math.hypot(dx, dz);
           if (d <= 3.2) {
             const idx = tz * MAP_SIZE + tx;
+            const biome = map.biomes[idx];
+            if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) continue;
             this.roots[idx] = Math.max(this.roots[idx], clamp(0.8 - d * 0.18, 0.2, 0.95));
             if (!this.rootVariant[idx]) this.rootVariant[idx] = node.variant;
           }
@@ -178,22 +182,22 @@ export class CrystalSim {
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
         const idx = tz * MAP_SIZE + tx;
-        const root = clamp(this.roots[idx], 0, 1);
-        const amt = this.amount[idx];
-        const v = this.variant[idx] || this.rootVariant[idx] || CRYSTAL_VIRIDIAN;
-
-        // Root texture RGBA
-        const texOff = idx * 4;
-        if (v === CRYSTAL_VOLTAIC) {
-          this.rootTexData[texOff] = Math.round(44 * root);
-          this.rootTexData[texOff + 1] = Math.round(246 * root);
-          this.rootTexData[texOff + 2] = Math.round(255 * root);
-        } else {
-          this.rootTexData[texOff] = Math.round(96 * root);
-          this.rootTexData[texOff + 1] = Math.round(255 * root);
-          this.rootTexData[texOff + 2] = Math.round(80 * root);
+        const biome = this.map.biomes[idx];
+        let root = clamp(this.roots[idx], 0, 1);
+        if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) {
+          root = 0;
+          this.roots[idx] = 0;
         }
-        this.rootTexData[texOff + 3] = Math.round(root * 255);
+        const amt = this.amount[idx];
+        const rv = this.variant[idx] || this.rootVariant[idx] || CRYSTAL_VIRIDIAN;
+
+        // Root texture RGBA matching TERRAIN_CEL_FS: R=Viridian, G=Voltaic, B=Moisture, A=255
+        const texOff = idx * 4;
+        const rootByte = clamp(Math.round(root * 255), 0, 255);
+        this.rootTexData[texOff] = rv === CRYSTAL_VIRIDIAN ? rootByte : 0;
+        this.rootTexData[texOff + 1] = rv === CRYSTAL_VOLTAIC ? rootByte : 0;
+        this.rootTexData[texOff + 2] = clamp(Math.round((this.map.moisture[idx] || 0) * 255), 0, 255);
+        this.rootTexData[texOff + 3] = 255;
 
         if (amt > 0 && this.variant[idx] !== CRYSTAL_NONE && count < MAX_CRYSTAL_INSTANCES) {
           const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.38;
@@ -228,6 +232,7 @@ export class CrystalSim {
 
     this.instanceCount = count;
     this.instanceData = this._instanceBuffer.subarray(0, count * CRYSTAL_INSTANCE_STRIDE);
+    this.version++;
   }
 }
 
@@ -335,6 +340,9 @@ export function detonateCrystal(tx, tz, power = 1.0, sim) {
     }
 
     // Visual & lighting FX
+    if (detonatedCount === 1 && typeof sim.pushAudioEvent === 'function') {
+      sim.pushAudioEvent('voltaic_burst', { x: wx, z: wz, radius });
+    }
     if (sim.effects) {
       sim.effects.push({
         type: 'voltaic_burst',
@@ -499,8 +507,11 @@ export function updateCrystalSim(sim, dt) {
           if (dist > 3.2) continue;
 
           const idx = tz * MAP_SIZE + tx;
-          cs.roots[idx] = Math.min(1.0, cs.roots[idx] + 0.42);
-          cs.rootVariant[idx] = node.variant;
+          const biome = map.biomes[idx];
+          if (biome !== BIOME.CONCRETE && biome !== BIOME.ASPHALT) {
+            cs.roots[idx] = Math.min(1.0, cs.roots[idx] + 0.42);
+            cs.rootVariant[idx] = node.variant;
+          }
 
           if (dist <= 2.6 && cs.canTileGrowCrystal(tx, tz, buildingGrid)) {
             if (cs.amount[idx] === 0) {
@@ -517,33 +528,63 @@ export function updateCrystalSim(sim, dt) {
   }
 
   // 4. Radiation hazard DPS on unshielded units standing on dense crystal tiles
-  if (sim.units) {
-    for (let i = sim.units.length - 1; i >= 0; i--) {
-      const u = sim.units[i];
-      if (!u || u.hp <= 0) continue;
-      u.takingRad = false;
-      if (u.radResist >= 1.0) continue;
+  applyEnvironmentalHazards(sim, dt);
 
-      const { tx, tz } = map.worldToTile(u.x, u.z);
-      const idx = tz * MAP_SIZE + tx;
-      const amt = cs.amount[idx];
-      if (amt >= 20 && cs.variant[idx] !== CRYSTAL_NONE) {
-        const baseDps = cs.variant[idx] === CRYSTAL_VOLTAIC
-          ? CRYSTAL_CONFIG.voltaicRadDps
-          : CRYSTAL_CONFIG.viridianRadDps;
-        const dps = baseDps * (1.0 - (u.radResist || 0));
-        if (dps > 0) {
-          u.takingRad = true;
-          if (typeof sim.damageUnit === 'function') {
-            sim.damageUnit(u, dps * dt, null, { isRadiation: true });
-          } else {
-            u.hp = Math.max(0, u.hp - dps * dt);
+  // 5. Rebuild GPU-ready root texture & instanced crystal array
+  cs.rebuildRenderData();
+}
+
+/**
+ * Applies Vitrix radiation / corrosion damage to unshielded units standing on dense crystals,
+ * emitting a throttled 'CORROSION!' warning for friendly units.
+ */
+export function applyEnvironmentalHazards(sim, dt) {
+  if (!sim || !sim.crystalSim || !sim.map || !sim.units || dt <= 0) return;
+  const cs = sim.crystalSim;
+  const map = sim.map;
+  cs.corrosionAlertCooldown = Math.max(0, (cs.corrosionAlertCooldown || 0) - dt);
+
+  for (let i = sim.units.length - 1; i >= 0; i--) {
+    const u = sim.units[i];
+    if (!u || u.hp <= 0) continue;
+    const wasTakingRad = Boolean(u.takingRad);
+    u.takingRad = false;
+    if (u.radResist >= 1.0) continue;
+
+    const { tx, tz } = map.worldToTile(u.x, u.z);
+    const idx = tz * MAP_SIZE + tx;
+    const amt = cs.amount[idx];
+    if (amt >= 20 && cs.variant[idx] !== CRYSTAL_NONE) {
+      const baseDps = cs.variant[idx] === CRYSTAL_VOLTAIC
+        ? CRYSTAL_CONFIG.voltaicRadDps
+        : CRYSTAL_CONFIG.viridianRadDps;
+      const dps = baseDps * (1.0 - (u.radResist || 0));
+      if (dps > 0) {
+        u.takingRad = true;
+        if (u.team === 0 && cs.corrosionAlertCooldown <= 0) {
+          cs.corrosionAlertCooldown = 4.0;
+          if (sim.popups) {
+            sim.popups.push({
+              text: 'CORROSION!',
+              x: u.x,
+              y: (u.y ?? map.getHeightAtWorld(u.x, u.z)) + 2.2,
+              z: u.z,
+              team: 0,
+              color: '#a8ff4a',
+              life: 1.4,
+              maxLife: 1.4,
+            });
           }
+          if (typeof sim.pushAlert === 'function') {
+            sim.pushAlert('corrosion', 'CORROSION! Unit taking Vitrix radiation!', u.x, u.z, 0);
+          }
+        }
+        if (typeof sim.damageUnit === 'function') {
+          sim.damageUnit(u, dps * dt, null, { isRadiation: true });
+        } else {
+          u.hp = Math.max(0, u.hp - dps * dt);
         }
       }
     }
   }
-
-  // 5. Rebuild GPU-ready root texture & instanced crystal array
-  cs.rebuildRenderData();
 }

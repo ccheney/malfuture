@@ -51,23 +51,23 @@ export function createHatchTexture(gl, size = 256) {
   const grainSampler = makePeriodicGrid(64, 9012);
 
   const tau = Math.PI * 2;
-  const diagFreq = 28; // integer cycles per tile -> zero seams
-  const dotFreq = 22;
+  const diagFreq = 13; // integer cycles per tile -> zero seams, crisp at RTS camera height
+  const dotFreq = 12;
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const wobble = (wobbleSampler(u, v) - 0.5) * 0.28;
+      const wobble = (wobbleSampler(u, v) - 0.5) * 0.24;
       const grain = grainSampler(u, v);
 
-      // Primary 45-degree diagonal pen hatching
+      // Primary 45-degree diagonal pen hatching (bolder ink strokes for RTS readability)
       const p1 = Math.sin(tau * diagFreq * (u + v) + wobble * tau);
-      const line1 = clamp((p1 + 0.35) * 3.0, 0, 1);
+      const line1 = clamp((p1 + 0.18) * 3.6, 0, 1);
 
-      // Secondary -45-degree cross-hatch slightly offset in frequency
+      // Secondary -45-degree cross-hatch
       const p2 = Math.sin(tau * diagFreq * (u - v) - wobble * tau * 0.8);
-      const line2 = clamp((p2 + 0.48) * 3.2, 0, 1);
+      const line2 = clamp((p2 + 0.30) * 3.6, 0, 1);
       const cross = Math.min(line1, line2);
 
       // Ben-Day halftone dot lattice (rotated 45 deg via u+v / u-v)
@@ -76,7 +76,7 @@ export function createHatchTexture(gl, size = 256) {
       const dx = hu - 0.5;
       const dy = hv - 0.5;
       const dist = Math.hypot(dx, dy);
-      const halftone = clamp((dist - 0.24) * 8.0, 0, 1);
+      const halftone = clamp((dist - 0.28) * 8.0, 0, 1);
 
       const idx = (y * size + x) * 4;
       data[idx] = Math.round(line1 * 255);

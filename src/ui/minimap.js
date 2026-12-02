@@ -36,11 +36,22 @@ export class MinimapController {
     this._terrainCtx = this._terrainCanvas.getContext('2d');
     this._terrainMapId = null;
 
+    this._crystalCanvas = document.createElement('canvas');
+    this._crystalCanvas.width = MAP_SIZE;
+    this._crystalCanvas.height = MAP_SIZE;
+    this._crystalCtx = this._crystalCanvas.getContext('2d');
+    this._crystalImage = this._crystalCtx.createImageData(MAP_SIZE, MAP_SIZE);
+    this._lastCrystalSim = null;
+    this._lastCrystalVer = null;
+    this._lastCrystalFogVer = null;
+
     this._fogCanvas = document.createElement('canvas');
     this._fogCanvas.width = MAP_SIZE;
     this._fogCanvas.height = MAP_SIZE;
     this._fogCtx = this._fogCanvas.getContext('2d');
     this._fogImage = this._fogCtx.createImageData(MAP_SIZE, MAP_SIZE);
+    this._lastFogSim = null;
+    this._lastFogVer = null;
 
     this._draggingLeft = false;
     this._bindEvents();
@@ -91,10 +102,15 @@ export class MinimapController {
 
   invalidateTerrain() {
     this._terrainMapId = null;
+    this._lastCrystalSim = null;
+    this._lastCrystalVer = null;
+    this._lastCrystalFogVer = null;
+    this._lastFogSim = null;
+    this._lastFogVer = null;
   }
 
   _bakeTerrain(sim) {
-    const mapKey = sim.mapId || sim.mapName || sim.seed || 'default';
+    const mapKey = sim.map?.id || sim.mapId || sim.mapName || sim.seed || 'default';
     if (this._terrainMapId === mapKey && sim._minimapDirty !== true) return;
     this._terrainMapId = mapKey;
     sim._minimapDirty = false;
@@ -144,8 +160,6 @@ export class MinimapController {
     const ctx = this.ctx;
     const W = this.canvas.width;
     const H = this.canvas.height;
-    const scaleX = W / MAP_SIZE;
-    const scaleY = H / MAP_SIZE;
     const playerTeam = sim.playerTeam ?? 0;
 
     this._bakeTerrain(sim);
@@ -155,45 +169,77 @@ export class MinimapController {
     ctx.drawImage(this._terrainCanvas, 0, 0, W, H);
 
     const fog = this._getFogArray(sim, playerTeam);
+    const fogVer = sim.fog?.version ?? sim.fogOfWar?.version;
 
-    // Vitrix crystal concentrations
+    // Vitrix crystal concentrations (cached offscreen by crystalSim.version & fog.version)
     const crystals = sim.crystalSim || sim.crystals;
     const crystalAmount = crystals?.amount || sim.crystalAmount;
     const crystalVariant = crystals?.variant || crystals?.type || sim.crystalVariant || sim.crystalType;
     if (crystalAmount) {
-      for (let tz = 0; tz < MAP_SIZE; tz++) {
-        for (let tx = 0; tx < MAP_SIZE; tx++) {
-          const idx = tz * MAP_SIZE + tx;
-          const amt = crystalAmount[idx];
-          if (amt <= 0) continue;
-          if (fog && fog[idx] === 0) continue;
-          const v = crystalVariant ? crystalVariant[idx] : 1;
+      const crystalVer = crystals?.version;
+      const canSkipCrystals =
+        crystalVer !== undefined &&
+        (fog ? fogVer !== undefined : true) &&
+        this._lastCrystalSim === sim &&
+        this._lastCrystalVer === crystalVer &&
+        this._lastCrystalFogVer === fogVer;
+
+      if (!canSkipCrystals) {
+        const cData = this._crystalImage.data;
+        for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+          const p = i * 4;
+          const amt = crystalAmount[i];
+          if (amt <= 0 || (fog && fog[i] === 0)) {
+            cData[p + 3] = 0;
+            continue;
+          }
+          const v = crystalVariant ? crystalVariant[i] : 1;
           const isVoltaic = v === 2 || v === 'voltaic';
-          ctx.fillStyle = isVoltaic
-            ? (amt > 60 ? '#c6ffff' : '#2cf6ff')
-            : (amt > 60 ? '#a8ff4a' : '#3ce86e');
-          ctx.fillRect(
-            Math.floor(tx * scaleX),
-            Math.floor(tz * scaleY),
-            Math.max(2, Math.ceil(scaleX)),
-            Math.max(2, Math.ceil(scaleY))
-          );
+          if (isVoltaic) {
+            if (amt > 60) {
+              cData[p] = 198; cData[p + 1] = 255; cData[p + 2] = 255;
+            } else {
+              cData[p] = 44; cData[p + 1] = 246; cData[p + 2] = 255;
+            }
+          } else if (amt > 60) {
+            cData[p] = 168; cData[p + 1] = 255; cData[p + 2] = 74;
+          } else {
+            cData[p] = 60; cData[p + 1] = 232; cData[p + 2] = 110;
+          }
+          cData[p + 3] = 255;
         }
+        this._crystalCtx.putImageData(this._crystalImage, 0, 0);
+        this._lastCrystalSim = sim;
+        this._lastCrystalVer = crystalVer;
+        this._lastCrystalFogVer = fogVer;
       }
+
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this._crystalCanvas, 0, 0, W, H);
     }
 
-    // Fog of War overlay
+    // Fog of War overlay (cached offscreen by fog.version)
     if (fog) {
-      const fData = this._fogImage.data;
-      for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
-        const vis = fog[i];
-        const p = i * 4;
-        fData[p] = 13;
-        fData[p + 1] = 16;
-        fData[p + 2] = 22;
-        fData[p + 3] = vis === 0 ? 235 : vis === 1 ? 125 : 0;
+      const canSkipFog =
+        fogVer !== undefined &&
+        this._lastFogSim === sim &&
+        this._lastFogVer === fogVer;
+
+      if (!canSkipFog) {
+        const fData = this._fogImage.data;
+        for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+          const vis = fog[i];
+          const p = i * 4;
+          fData[p] = 13;
+          fData[p + 1] = 16;
+          fData[p + 2] = 22;
+          fData[p + 3] = vis === 0 ? 235 : vis === 1 ? 125 : 0;
+        }
+        this._fogCtx.putImageData(this._fogImage, 0, 0);
+        this._lastFogSim = sim;
+        this._lastFogVer = fogVer;
       }
-      this._fogCtx.putImageData(this._fogImage, 0, 0);
+
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(this._fogCanvas, 0, 0, W, H);
     }

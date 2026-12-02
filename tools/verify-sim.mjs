@@ -152,10 +152,35 @@ test('Crystal root spread, sprouting, and 2.2x moisture acceleration', () => {
   }
   assert.ok(cs.amount[20 * MAP_SIZE + 21] > 0, 'Dry neighbor should sprout after roots > 0.45');
 
-  // Verify buffers
+  // Verify buffers, version, semantic rootTexData channels, and concrete/asphalt root suppression
+  assert.ok(cs.version > 1, 'CrystalSim.version must increment on rebuildRenderData');
   assert.equal(cs.rootTexData.length, MAP_SIZE * MAP_SIZE * 4);
   assert.equal(cs.instanceData.length, cs.instanceCount * CRYSTAL_INSTANCE_STRIDE);
   assertAllFinite(cs.instanceData, 'crystal.instanceData');
+
+  const virOff = (55 * MAP_SIZE + 56) * 4;
+  assert.ok(cs.rootTexData[virOff] > 0, 'Viridian root must pack into R channel');
+  assert.equal(cs.rootTexData[virOff + 1], 0, 'Viridian tile must have G === 0');
+  assert.equal(cs.rootTexData[virOff + 2], Math.round(0.85 * 255), 'Moisture must pack into B channel');
+  assert.equal(cs.rootTexData[virOff + 3], 255, 'rootTexData A channel must be 255');
+
+  // Verify Voltaic packs into G channel and concrete/asphalt stays 0
+  map.biomes[25 * MAP_SIZE + 25] = BIOME.CONCRETE;
+  map.biomes[25 * MAP_SIZE + 26] = BIOME.ASPHALT;
+  cs.roots[25 * MAP_SIZE + 25] = 0.9;
+  cs.roots[25 * MAP_SIZE + 26] = 0.9;
+  cs.roots[26 * MAP_SIZE + 26] = 0.8;
+  cs.rootVariant[26 * MAP_SIZE + 26] = CRYSTAL_VOLTAIC;
+  const prevVer = cs.version;
+  cs.rebuildRenderData();
+  assert.equal(cs.version, prevVer + 1, 'rebuildRenderData must increment version');
+  assert.equal(cs.roots[25 * MAP_SIZE + 25], 0, 'Roots must clamp to 0 on BIOME.CONCRETE');
+  assert.equal(cs.roots[25 * MAP_SIZE + 26], 0, 'Roots must clamp to 0 on BIOME.ASPHALT');
+  assert.equal(cs.rootTexData[(25 * MAP_SIZE + 25) * 4], 0);
+  const volOff = (26 * MAP_SIZE + 26) * 4;
+  assert.equal(cs.rootTexData[volOff], 0, 'Voltaic root must have R === 0');
+  assert.ok(cs.rootTexData[volOff + 1] > 180, 'Voltaic root must pack into G channel');
+  assert.equal(cs.rootTexData[volOff + 3], 255);
 });
 
 // 3. Seep Node Regrowth & Harvest Values
@@ -199,14 +224,22 @@ test('Vitrix corrosion damages unshielded Enforcer Droids while Purge Droids & H
   const startEnforcerHp = enforcer.hp;
   const startPurgeHp = purge.hp;
 
+  let sawCorrosionPopup = false;
   for (let i = 0; i < 40; i++) {
     sim.step(SIM_DT);
+    if (sim.popups.some((p) => p.text === 'CORROSION!')) sawCorrosionPopup = true;
   }
 
   assert.ok(enforcer.hp < startEnforcerHp, 'Unshielded Enforcer Droid must take Vitrix corrosion DPS on dense crystals');
   assert.equal(enforcer.takingRad, true);
   assert.equal(purge.hp, startPurgeHp, 'Purge Droid must be 100% immune to Vitrix corrosion');
   assert.equal(purge.takingRad, false);
+  assert.ok(sawCorrosionPopup, 'Friendly unit corrosion must emit CORROSION! popup');
+  assert.equal(
+    sim.alerts.filter((a) => a.type === 'corrosion').length,
+    1,
+    'Corrosion alert must be throttled per 4s'
+  );
 });
 
 // 5. Voltaic Chain Detonation
@@ -246,17 +279,41 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
   assert.ok(harv, 'Team 0 must start with a Bulk Harvester');
 
   const statesSeen = new Set();
+  let dockedClose = false;
   for (let i = 0; i < 600; i++) {
     statesSeen.add(harv.state);
     sim.step(SIM_DT);
+    if (harv.state === HARV_STATE.UNLOADING) {
+      const ref = sim.buildings.find((b) => b.id === harv.targetRefineryId);
+      const dockX = ref.x + 1.38;
+      const dockZ = ref.z + (ref.h * TILE_SIZE) * 0.5 + 1.0;
+      if (Math.hypot(harv.x - dockX, harv.z - dockZ) <= 1.3) dockedClose = true;
+    }
     if (sim.teams[0].credits > 500) break;
   }
 
   assert.ok(statesSeen.has(HARV_STATE.MOVE_TO_CRYSTAL), 'Harvester should move to crystal');
   assert.ok(statesSeen.has(HARV_STATE.HARVESTING), 'Harvester should harvest');
+  assert.ok(dockedClose, 'Harvester must dock at Refinery right-front ramp within 1.25');
   assert.ok(harv.scoopPhase > 0, 'Harvester scoopPhase should animate');
   assert.ok(sim.stats[0].harvested > 0, 'Team 0 harvested stats should increase');
   assert.ok(sim.teams[0].credits > 500, `Expected credits > 500 after unload, got ${sim.teams[0].credits}`);
+  assert.ok(sim.audioEvents.some((e) => e.type === 'harvest_spark'), 'Should push harvest_spark audioEvent');
+  assert.ok(sim.audioEvents.some((e) => e.type === 'unload'), 'Should push unload audioEvent');
+
+  // Verify explicit refineryId in issueReturnCargo and partial overflow Silos alert
+  const ref2 = sim.placeBuilding(0, 'refinery', 5, 66, { free: true, instant: true });
+  assert.ok(ref2);
+  sim.issueReturnCargo([harv.id], ref2.id);
+  assert.equal(harv.targetRefineryId, ref2.id, 'issueReturnCargo must honor explicit refineryId');
+
+  sim.teams[0].credits = sim.teams[0].storageCap - 25;
+  const added = sim.depositCredits(0, 100, ref2.x, ref2.z);
+  assert.equal(added, 25);
+  assert.ok(
+    sim.alerts.some((a) => a.type === 'storage' && a.message.includes('Silos needed!')),
+    'Partial storage overflow must trigger Silos needed! alert'
+  );
 });
 
 // 7. Building Placement, Low-Power Slowdown, Production, Sell/Repair
@@ -350,20 +407,32 @@ test('A* pathfinding prevents diagonal corner cutting and falls back to nearest 
 // 9. Fog of War Transitions
 test('Fog of War transitions between 0=unexplored, 1=explored, 2=visible', () => {
   const fog = new FogOfWar(MAP_SIZE);
+  const v0 = fog.version;
   const u = { id: 1, team: 0, type: 'scout', x: 20 * TILE_SIZE, z: 20 * TILE_SIZE, hp: 100, sight: 6 };
   fog.update([u], [], 0);
+  assert.equal(fog.version, v0 + 1, 'FogOfWar.version must increment on update');
   assert.equal(fog.getVisibility(20, 20), FOG_VISIBLE);
+  assert.equal(fog.isWorldVisible(20 * TILE_SIZE + 0.5, 20 * TILE_SIZE + 0.5), true);
+  assert.equal(fog.isWorldVisible(70 * TILE_SIZE, 70 * TILE_SIZE), false);
   assert.equal(fog.getVisibility(70, 70), FOG_UNEXPLORED);
+  assert.equal(fog.isFootprintExplored(19, 19, 3, 3), true);
+  assert.equal(fog.isFootprintExplored(68, 68, 3, 3), false);
 
   // Move scout far away -> old tile becomes explored (1), new tile becomes visible (2)
   u.x = 60 * TILE_SIZE;
   u.z = 60 * TILE_SIZE;
   fog.update([u], [], 0);
+  assert.equal(fog.version, v0 + 2);
   assert.equal(fog.getVisibility(20, 20), FOG_EXPLORED);
+  assert.equal(fog.isFootprintExplored(19, 19, 2, 2), true);
   assert.equal(fog.getVisibility(60, 60), FOG_VISIBLE);
   assert.equal(fog.texData[(20 * MAP_SIZE + 20) * 4], 115);
   assert.equal(fog.texData[(60 * MAP_SIZE + 60) * 4], 255);
   assert.equal(fog.texData[(5 * MAP_SIZE + 5) * 4], 0);
+
+  fog.reset();
+  assert.equal(fog.version, v0 + 3, 'FogOfWar.version must increment on reset');
+  assert.equal(fog.isFootprintExplored(19, 19, 2, 2), false);
 });
 
 // 10. Combat, Prism Beams, Kills & Victory
@@ -389,15 +458,65 @@ test('Combat targeting, projectiles, Prism Obelisk beams, and victory detection'
 
   let sawBeam = false;
   let sawProj = false;
+  let sawHitFlash = false;
   for (let i = 0; i < 120; i++) {
     sim.step(SIM_DT);
     if (sim.beams.length > 0) sawBeam = true;
-    if (sim.projectiles.length > 0) sawProj = true;
+    if (sim.projectiles.length > 0) {
+      sawProj = true;
+      assert.ok(Number.isFinite(sim.projectiles[0].prevX), 'Projectile prevX must be snapshotted');
+    }
+    if (enemyTank.hitFlash > 0) sawHitFlash = true;
     if (enemyTank.hp <= 0) break;
   }
   assert.ok(sawBeam, 'Prism Obelisk must fire instant beam');
   assert.ok(sawProj, 'Tank must fire shell projectile');
+  assert.ok(sawHitFlash, 'Damaged unit must trigger hitFlash');
   assert.ok(enemyTank.hp <= 0, 'Enemy tank must be destroyed by combined fire');
+  assert.ok((friendlyTank.kills || 0) + (obelisk.kills || 0) >= 1, 'Killer entity must increment .kills');
+  assert.ok(Number.isFinite(friendlyTank.prevX) && Number.isFinite(obelisk.buildProgress), 'prevX & buildProgress populated');
+
+  // Verify attack alert type='attack' and monotonic audioEvents
+  sim.damageUnit(friendlyTank, 10);
+  assert.equal(friendlyTank.hitFlash, 1.0);
+  assert.ok(sim.alerts.some((a) => a.type === 'attack' && a.message === 'UNDER ATTACK!'));
+  assert.ok(sim.audioEvents.length <= 64 && sim.audioEvents.some((e) => e.type === 'prism'));
+  for (let i = 1; i < sim.audioEvents.length; i++) {
+    assert.ok(sim.audioEvents[i].seq > sim.audioEvents[i - 1].seq, 'audioEvents seq must be strictly monotonic');
+  }
+
+  // Verify Purge Droid chem does NOT detonate Voltaic crystals, while Tank shell DOES
+  const vTile = { tx: 36, tz: 36 };
+  const vIdx = vTile.tz * MAP_SIZE + vTile.tx;
+  sim.map.walkGrid[vIdx] = 1;
+  sim.map.biomes[vIdx] = BIOME.DIRT;
+  sim.crystalSim.amount[vIdx] = 60;
+  sim.crystalSim.variant[vIdx] = CRYSTAL_VOLTAIC;
+  const vWorld = sim.map.tileToWorld(vTile.tx, vTile.tz);
+  sim._detonateProjectile({
+    type: 'chem',
+    team: 0,
+    attackerId: friendlyTank.id,
+    targetId: null,
+    tx: vWorld.x,
+    ty: 0,
+    tz: vWorld.z,
+    damage: 24,
+    splash: 1.6,
+  });
+  assert.equal(sim.crystalSim.amount[vIdx], 60, 'Purge chem splash must NOT detonate Voltaic crystal');
+  sim._detonateProjectile({
+    type: 'shell',
+    team: 0,
+    attackerId: friendlyTank.id,
+    targetId: null,
+    tx: vWorld.x,
+    ty: 0,
+    tz: vWorld.z,
+    damage: 90,
+    splash: 1.6,
+  });
+  assert.equal(sim.crystalSim.amount[vIdx], 0, 'Tank shell splash MUST detonate Voltaic crystal');
 
   // Destroy all team 1 buildings -> team 0 wins
   for (const b of sim.buildings) {
@@ -424,6 +543,13 @@ test('2400-tick AI skirmish: economy, expansion, waves, and zero NaNs', () => {
 
   for (let t = 0; t < 2400; t++) {
     sim.step(SIM_DT);
+    if (t === 800) {
+      // At 40s (inside 50s brutal grace period), AI must not have launched an early solo rush
+      const earlyRushers = sim.units.filter(
+        (u) => u.team === 1 && u.type !== 'harvester' && Math.hypot(u.x - 134, u.z - 24) > 25
+      );
+      assert.equal(earlyRushers.length, 0, 'AI must respect opening grace period before rushing');
+    }
     if (sim.gameOver) break;
   }
 

@@ -92,11 +92,15 @@ vec3 computeComicLighting(
   vec3 color = mix(darkTone, midTone, midBand);
   color = mix(color, highTone, highBand);
 
+  // Dramatic comic ground & cast shadows using cool shadow tint
+  float inShadow = 1.0 - shadow;
+  color = mix(color, darkTone * 1.08, inShadow * 0.72);
+
   // World-projected comic cross-hatching in shadowed bands (prevents camera-pan swim)
-  vec2 hatchUv = worldPos.xz * 0.26 + vec2(worldPos.y * 0.22, -worldPos.y * 0.22);
+  vec2 hatchUv = worldPos.xz * 0.16 + vec2(worldPos.y * 0.16, -worldPos.y * 0.16);
   vec4 hatch = texture(uHatchTex, hatchUv);
 
-  float shadowWeight = (1.0 - midBand) * clamp(0.45 + specHatch * 0.55, 0.35, 1.0);
+  float shadowWeight = clamp((1.0 - midBand) * clamp(0.45 + specHatch * 0.55, 0.35, 1.0) + inShadow * 0.55, 0.0, 1.0);
   float deepShadowWeight = (1.0 - smoothstep(-0.22, -0.06, lit)) * clamp(0.35 + specHatch * 0.5, 0.3, 0.9);
   float inkMask = mix(1.0, hatch.r, shadowWeight * 0.65);
   inkMask = min(inkMask, mix(1.0, hatch.g, deepShadowWeight * 0.72));
@@ -238,24 +242,53 @@ void main() {
   vec4 rootSample = texture(uRootTex, mapUv);
 
   // Subtle comic surface texture without harsh zebra noise
-  float grit = (noiseA.r - 0.5) * 0.12 + (noiseB.a - 0.5) * 0.05;
+  float grit = (noiseA.r - 0.5) * 0.08 + (noiseB.a - 0.5) * 0.04;
   vec3 albedo = clamp(vColor * (1.0 + grit), 0.0, 1.0);
 
-  // Creeping subterranean Vitrix root veins in soil (R=viridian, G=voltaic, B=moisture)
+  // Surface type encoded in vFlags.z: 0.0 = natural dirt/marsh/cliff, 1.0 = concrete, 2.0 = asphalt
+  float isNatural = 1.0 - step(0.5, vFlags.z);
+
+  if (vFlags.z > 0.5 && vFlags.z < 1.5) {
+    // Crisp thin comic concrete panel joint lines (6m slabs)
+    vec2 panelUv = fract(vWorldPos.xz / 6.0);
+    vec2 panelDist = min(panelUv, 1.0 - panelUv);
+    float joint = 1.0 - smoothstep(0.010, 0.024, min(panelDist.x, panelDist.y));
+    albedo = mix(albedo, albedo * 0.62, joint * 0.85);
+  } else if (vFlags.z < 0.5) {
+    if (vWorldNormal.y < 0.82) {
+      // Dark rock contour lines on steep cliffs
+      float cliffWeight = smoothstep(0.82, 0.68, vWorldNormal.y);
+      float contourFrac = fract(vWorldPos.y * 1.15 + noiseA.r * 0.35);
+      float contourLine = 1.0 - smoothstep(0.05, 0.13, min(contourFrac, 1.0 - contourFrac));
+      albedo = mix(albedo, uInkColor * 1.35, contourLine * cliffWeight * 0.65);
+    } else if (vFlags.x < 0.1) {
+      // Subtle stepped comic brushwork patches on dirt/marsh
+      float brushNoise = noiseA.r * 0.65 + noiseB.r * 0.35;
+      float brushHigh = smoothstep(0.56, 0.60, brushNoise);
+      float brushLow = smoothstep(0.56, 0.60, 1.0 - brushNoise);
+      albedo = clamp(albedo * (1.0 + (brushHigh - brushLow) * 0.065), 0.0, 1.0);
+    }
+  }
+
+  // Creeping subterranean Vitrix root veins in soil (R=viridianRoot, G=voltaicRoot, B=moisture)
   float viridianRoot = rootSample.r;
   float voltaicRoot = rootSample.g;
   float moisture = rootSample.b;
 
-  float veinPattern = max(noiseA.g * 0.85, noiseB.b * 0.92);
-  float virMask = smoothstep(0.10, 0.45, viridianRoot) * smoothstep(0.32, 0.72, veinPattern);
-  float volMask = smoothstep(0.10, 0.45, voltaicRoot) * smoothstep(0.30, 0.70, veinPattern);
+  // Tightened hairline root fissures, suppressed on concrete/asphalt
+  float vein = smoothstep(0.56, 0.86, max(noiseA.g * 0.85, noiseB.b * 0.92));
+  float virMask = smoothstep(0.10, 0.45, viridianRoot) * vein * isNatural;
+  float volMask = smoothstep(0.10, 0.45, voltaicRoot) * vein * isNatural;
 
   // Moist valley soil darkens slightly into rich toxic hue
-  albedo = mix(albedo, albedo * vec3(0.76, 0.92, 0.82), moisture * 0.45);
+  albedo = mix(albedo, albedo * vec3(0.76, 0.92, 0.82), moisture * 0.45 * isNatural);
 
   float pulse = 0.78 + 0.22 * sin(uTime * 2.8 + vWorldPos.x * 0.4 + vWorldPos.z * 0.4);
-  vec3 virGlow = vec3(0.42, 1.0, 0.30) * virMask * 0.9 * pulse;
-  vec3 volGlow = vec3(0.17, 0.96, 1.0) * volMask * 1.05 * pulse;
+  float virIntensity = min(virMask * 0.55 * pulse, 0.55);
+  float volIntensity = min(volMask * 0.55 * pulse, 0.55);
+  vec3 virGlow = vec3(0.42, 1.0, 0.30) * virIntensity;
+  vec3 volGlow = vec3(0.17, 0.96, 1.0) * volIntensity;
+  vec3 rootGlow = min(virGlow + volGlow, vec3(0.55));
 
   vec2 fogMasks;
   vec3 litColor = computeComicLighting(albedo, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
@@ -264,7 +297,7 @@ void main() {
   float seepEmissive = vFlags.x * (0.78 + 0.22 * sin(uTime * 2.2 + noiseA.r * 6.283));
   vec3 seepColor = vColor * seepEmissive;
 
-  vec3 totalGlow = (virGlow + volGlow + seepColor) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  vec3 totalGlow = (rootGlow + seepColor) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   litColor += totalGlow * 0.85;
 
   vec3 viewN = normalize(vViewNormal);
@@ -364,7 +397,12 @@ void main() {
 
   // Emissive lights, neon signage, visors, obelisk charge flare
   float emissiveAmt = vFlags.x * uEmissiveBoost;
-  vec3 emissiveColor = baseColor * emissiveAmt;
+  vec3 emissiveColor = vec3(0.0);
+  if (vFlags.x > 0.1) {
+    vec3 satEmissive = baseColor * clamp(emissiveAmt, 0.85, 1.35);
+    litColor = mix(litColor, satEmissive, clamp(emissiveAmt * 0.52, 0.0, 0.82));
+    emissiveColor = baseColor * min(emissiveAmt, 1.45);
+  }
 
   // Construction blueprint scanline effect when uBuildProgress < 0.99
   if (uBuildProgress < 0.99) {
@@ -381,10 +419,17 @@ void main() {
     emissiveColor += flashCol * (uHitFlash * 0.85);
   }
 
-  // Respect Fog of War on emissives
+  // Respect Fog of War on emissives, hit flashes, and construction scanlines
   float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
-  litColor += emissiveColor * fogVis * 0.75;
   vec3 outGlow = emissiveColor * fogVis;
+  litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35, 0.0, 0.45) * fogVis);
+  litColor = mix(uInkColor, litColor, fogMasks.x);
+
+  // Hue-preserving normalization so bright greens never clip R/G independently to canary yellow in RGBA8
+  float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
+  litColor /= maxLit;
+  float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
+  outGlow /= maxGlow;
 
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
@@ -470,52 +515,66 @@ layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
 void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 L = normalize(uSunDir);
+  vec3 V = normalize(-vViewPos);
+  vec3 viewN = normalize(vViewNormal);
+  float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+
+  // Rocky base (vFlags.x < 0.1): preserve vColor (dark terracotta/asphalt) with comic cel lighting
+  if (vFlags.x < 0.1) {
+    vec2 baseFog;
+    vec3 baseLit = computeComicLighting(vColor, vWorldPos, N, vViewPos, vFlags.y, baseFog);
+    outColor = vec4(baseLit, 1.0);
+    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId);
+    outEmissive = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+
+  // Translucent/emissive crystal shards (vFlags.x >= 0.1):
   // Viridian (#a8ff4a / #3ce86e / #0f8c54) vs Voltaic (#c6ffff / #2cf6ff / #0c7da6)
-  vec3 virDeep = vec3(0.059, 0.549, 0.329);
   vec3 virMid  = vec3(0.235, 0.910, 0.431);
   vec3 virCore = vec3(0.659, 1.000, 0.290);
 
-  vec3 volDeep = vec3(0.047, 0.490, 0.651);
   vec3 volMid  = vec3(0.173, 0.965, 1.000);
   vec3 volCore = vec3(0.776, 1.000, 1.000);
 
   float isVoltaic = step(0.5, vType);
-  vec3 deepCol = mix(virDeep, volDeep, isVoltaic);
   vec3 midCol  = mix(virMid,  volMid,  isVoltaic);
   vec3 coreCol = mix(virCore, volCore, isVoltaic);
 
-  // Faceted height & normal cel highlight
+  // Crisp 3-step self-luminous faceted shading with NO dark ink cross-hatching or shadow tint
   float hGrad = clamp(vLocalY * 0.55 + 0.25, 0.0, 1.0);
-  vec3 N = normalize(vWorldNormal);
-  vec3 L = normalize(uSunDir);
-  float facet = smoothstep(0.15, 0.65, dot(N, L) * 0.5 + 0.5);
+  float ndotl = dot(N, L) * 0.5 + 0.5;
+  float facetLight = ndotl * 0.65 + hGrad * 0.35;
 
-  vec3 baseCol = mix(deepCol, midCol, smoothstep(0.1, 0.55, hGrad));
-  baseCol = mix(baseCol, coreCol, smoothstep(0.55, 0.95, hGrad * 0.6 + facet * 0.5));
+  float stepMid  = smoothstep(0.36, 0.44, facetLight);
+  float stepHigh = smoothstep(0.68, 0.76, facetLight);
 
-  // Subtle breathing pulse
-  float pulse = 0.82 + 0.18 * sin(uTime * 2.4 + vPhase);
+  vec3 shardCol = mix(midCol * 0.68, midCol, stepMid);
+  shardCol = mix(shardCol, coreCol, stepHigh);
 
-  vec2 fogMasks;
-  vec3 litColor = computeComicLighting(baseCol, vWorldPos, N, vViewPos, 0.75, fogMasks);
-
-  // Fresnel edge + core facet pop for crystalline look
-  vec3 V = normalize(-vViewPos);
-  vec3 viewN = normalize(vViewNormal);
+  // Fresnel rim pop for crystalline edges
   float rim = pow(clamp(1.0 - abs(dot(viewN, V)), 0.0, 1.0), 2.2);
-  float facetPop = smoothstep(0.65, 0.85, dot(N, normalize(L + vec3(0.0, 0.8, 0.0))));
+  shardCol = mix(shardCol, coreCol, rim * 0.55);
 
-  float emissiveScale = (0.72 + 0.45 * hGrad + 0.45 * rim + 0.35 * facetPop) * pulse;
-  vec3 glow = mix(midCol, coreCol, 0.6 + 0.4 * rim) * emissiveScale;
+  float pulse = 0.86 + 0.14 * sin(uTime * 2.4 + vPhase);
 
-  float fogVis = fogMasks.x * mix(0.28, 1.0, fogMasks.y);
-  litColor = mix(litColor, coreCol * 1.15, clamp(emissiveScale * 0.42, 0.0, 0.72) * fogVis);
+  // Raise explored fog floor for crystals to 0.55
+  vec2 fogMasks = sampleFogMasks(vWorldPos);
+  float fogFloor = mix(0.55, 1.0, fogMasks.y);
+  vec3 litColor = mix(uInkColor, shardCol * fogFloor, fogMasks.x);
 
-  float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+  vec3 glow = mix(midCol * 0.55, coreCol * 0.85, stepHigh * 0.6 + rim * 0.4) * pulse * fogMasks.x * fogFloor;
+
+  float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
+  litColor /= maxLit;
+  float maxGlow = max(1.0, max(glow.r, max(glow.g, glow.b)));
+  glow /= maxGlow;
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId);
-  outEmissive = vec4(glow * fogVis, 1.0);
+  outEmissive = vec4(glow, 1.0);
 }
 `;
 

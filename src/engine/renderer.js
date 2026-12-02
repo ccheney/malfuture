@@ -16,7 +16,6 @@ import {
   lerpAngle,
   Mat4,
   Vec3,
-  SeededRNG,
 } from './math.js';
 import { PALETTE } from '../assets/palette.js';
 import { BUILDINGS, UNITS } from '../game/config.js';
@@ -115,7 +114,7 @@ export class ComicRenderer {
     this.ignoreFog = false;
 
     // Sun lighting constants
-    this.sunDir = Vec3.normalize(new Float32Array(3), [0.52, 0.84, 0.34]);
+    this.sunDir = Vec3.normalize(new Float32Array(3), [0.65, 0.68, 0.34]);
     this.sunColor = new Float32Array(PALETTE.sunLight);
     this.skyAmbient = new Float32Array(PALETTE.skyAmbient);
     this.shadowTint = new Float32Array(PALETTE.shadowTint);
@@ -127,6 +126,9 @@ export class ComicRenderer {
     this._invPivotMat = Mat4.create();
     this._localPartMat = Mat4.create();
     this._worldPartMat = Mat4.create();
+    this._tmpMatA = Mat4.create();
+    this._tmpMatB = Mat4.create();
+    this._tmpMatC = Mat4.create();
     this._normalMat = new Float32Array(9);
     this._lightView = Mat4.create();
     this._lightProj = Mat4.create();
@@ -207,6 +209,12 @@ export class ComicRenderer {
     this._ownsTerrainMesh = false;
     this.staticProps = [];
     this.modelLibrary = null;
+    this._lastFogVersion = -1;
+    this._lastRootVersion = -1;
+    this._lastCrystalVersion = -1;
+    this._lastFogRef = null;
+    this._lastRootRef = null;
+    this._lastCrystalRef = null;
     if (modelLibrary) {
       this.setModelLibrary(modelLibrary);
     }
@@ -490,7 +498,19 @@ export class ComicRenderer {
       this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this._rootPixels = new Uint8Array(size * size * 4);
       this._fogPixels = new Uint8Array(size * size * 4);
+      for (let i = 0; i < size * size; i++) {
+        this._fogPixels[i * 4] = 255;
+        this._fogPixels[i * 4 + 3] = 255;
+      }
+      this._uploadMapTex(this.fogTex, this._fogPixels, size, size);
     }
+
+    this._lastFogVersion = -1;
+    this._lastRootVersion = -1;
+    this._lastCrystalVersion = -1;
+    this._lastFogRef = null;
+    this._lastRootRef = null;
+    this._lastCrystalRef = null;
 
     if (map?.terrainMesh) {
       if (map.terrainMesh.vao) {
@@ -571,7 +591,6 @@ export class ComicRenderer {
     const tileCount = size * size;
     const vertices = new Float32Array(tileCount * 4 * VERTEX_STRIDE_FLOATS);
     const indices = new Uint32Array(tileCount * 6);
-    const rng = new SeededRNG(2084);
 
     let vCursor = 0;
     let iCursor = 0;
@@ -592,12 +611,11 @@ export class ComicRenderer {
         const maxH = Math.max(h00, h10, h01, h11);
         const isCliff = kind === 'cliff' || maxH - minH > 0.42;
 
-        let baseCol = TILE_COLOR_MAP[kind] || PALETTE.terrain.dirt;
         let emissive = 0.0;
         let specHatch = 0.28;
+        let surfaceType = 0.0;
 
         if (isCliff) {
-          baseCol = PALETTE.terrain.cliff;
           specHatch = 0.55;
         } else if (kind === 'seep') {
           emissive = 0.85;
@@ -605,16 +623,12 @@ export class ComicRenderer {
         } else if (kind === 'marsh') {
           specHatch = 0.2;
         } else if (kind === 'concrete') {
-          baseCol = rng.next() > 0.72 ? PALETTE.terrain.concreteLight : PALETTE.terrain.concrete;
           specHatch = 0.18;
-        } else if (kind === 'dirt') {
-          baseCol = rng.next() > 0.68 ? PALETTE.terrain.dirtDark : PALETTE.terrain.dirt;
+          surfaceType = 1.0;
+        } else if (kind === 'asphalt') {
+          specHatch = 0.22;
+          surfaceType = 2.0;
         }
-
-        const tintVar = 0.96 + rng.next() * 0.08;
-        const cr = clamp(baseCol[0] * tintVar, 0, 1);
-        const cg = clamp(baseCol[1] * tintVar, 0, 1);
-        const cb = clamp(baseCol[2] * tintVar, 0, 1);
 
         // Compute flat face normal for cliffs so Sobel highlights ridges sharply
         let fnx = 0, fny = 1, fnz = 0;
@@ -649,6 +663,35 @@ export class ComicRenderer {
           const ny = isCliff ? fny : cornerN[nOff + 1];
           const nz = isCliff ? fnz : cornerN[nOff + 2];
 
+          // Continuous macro variation from world (wx, wz) coordinates (no 2m tile checkerboard)
+          const wtx = px / TILE_SIZE;
+          const wtz = pz / TILE_SIZE;
+          const macro = Math.sin(wtx * 0.22) * Math.cos(wtz * 0.24);
+          let cr, cg, cb;
+          if (isCliff) {
+            const cCol = PALETTE.terrain.cliff;
+            const m = 0.94 + macro * 0.07;
+            cr = clamp(cCol[0] * m, 0, 1);
+            cg = clamp(cCol[1] * m, 0, 1);
+            cb = clamp(cCol[2] * m, 0, 1);
+          } else if (kind === 'concrete') {
+            const t = clamp(0.22 + macro * 0.22, 0, 1);
+            cr = clamp(lerp(PALETTE.terrain.concrete[0], PALETTE.terrain.concreteLight[0], t), 0, 1);
+            cg = clamp(lerp(PALETTE.terrain.concrete[1], PALETTE.terrain.concreteLight[1], t), 0, 1);
+            cb = clamp(lerp(PALETTE.terrain.concrete[2], PALETTE.terrain.concreteLight[2], t), 0, 1);
+          } else if (kind === 'dirt') {
+            const t = clamp(0.32 + macro * 0.28 + 0.10 * Math.sin((wtx + wtz) * 0.14), 0, 1);
+            cr = clamp(lerp(PALETTE.terrain.dirt[0], PALETTE.terrain.dirtDark[0], t), 0, 1);
+            cg = clamp(lerp(PALETTE.terrain.dirt[1], PALETTE.terrain.dirtDark[1], t), 0, 1);
+            cb = clamp(lerp(PALETTE.terrain.dirt[2], PALETTE.terrain.dirtDark[2], t), 0, 1);
+          } else {
+            const baseCol = TILE_COLOR_MAP[kind] || PALETTE.terrain.dirt;
+            const m = 0.96 + macro * 0.05;
+            cr = clamp(baseCol[0] * m, 0, 1);
+            cg = clamp(baseCol[1] * m, 0, 1);
+            cb = clamp(baseCol[2] * m, 0, 1);
+          }
+
           vertices[vCursor++] = px;
           vertices[vCursor++] = py;
           vertices[vCursor++] = pz;
@@ -662,7 +705,7 @@ export class ComicRenderer {
           vertices[vCursor++] = cb;
           vertices[vCursor++] = emissive;
           vertices[vCursor++] = specHatch;
-          vertices[vCursor++] = 0.0;
+          vertices[vCursor++] = surfaceType;
         }
 
         // Counter-clockwise winding looking from +Y: (0, 3, 2), (0, 2, 1)
@@ -690,28 +733,46 @@ export class ComicRenderer {
     const size = this.mapSize;
     const total = size * size;
 
-    // Update Fog of War texture (direct fast path for FogOfWar.texData)
-    if (sim?.fog?.texData && sim.fog.texData.length >= total * 4) {
-      this._uploadMapTex(this.fogTex, sim.fog.texData, size, size);
-    } else {
-      const fogArr = sim?.fog?.grid || sim?.fog || sim?.fogOfWar || sim?.playerFog;
-      if (fogArr && fogArr.length >= total) {
-        const pix = this._fogPixels;
-        for (let i = 0; i < total; i++) {
-          const f = fogArr[i];
-          const val = f >= 2 ? 255 : f === 1 ? 128 : 0;
-          const p = i * 4;
-          pix[p] = val;
-          pix[p + 1] = val;
-          pix[p + 2] = val;
-          pix[p + 3] = 255;
+    // Update Fog of War texture only when sim.fog.version changes (or version is undefined)
+    const fogObj = sim?.fog || null;
+    const fogVersion = fogObj?.version;
+    const fogDirty = fogObj !== this._lastFogRef || fogVersion === undefined || fogVersion !== this._lastFogVersion;
+    if (fogDirty) {
+      if (fogObj?.texData && fogObj.texData.length >= total * 4) {
+        this._uploadMapTex(this.fogTex, fogObj.texData, size, size);
+      } else {
+        const fogArr = fogObj?.grid || fogObj || sim?.fogOfWar || sim?.playerFog;
+        if (fogArr && fogArr.length >= total) {
+          const pix = this._fogPixels;
+          for (let i = 0; i < total; i++) {
+            const f = fogArr[i];
+            const val = f >= 2 ? 255 : f === 1 ? 128 : 0;
+            const p = i * 4;
+            pix[p] = val;
+            pix[p + 1] = val;
+            pix[p + 2] = val;
+            pix[p + 3] = 255;
+          }
+          this._uploadMapTex(this.fogTex, pix, size, size);
         }
-        this._uploadMapTex(this.fogTex, pix, size, size);
+      }
+      this._lastFogRef = fogObj;
+      if (fogVersion !== undefined) {
+        this._lastFogVersion = fogVersion;
       }
     }
 
-    // Update Vitrix root veins & moisture texture (direct fast path for CrystalSim.rootTexData)
-    const cSys = sim?.crystalSim || sim?.crystals || sim?.map || this.map;
+    // Update Vitrix root veins & moisture texture only when crystalSim.version changes (or version is undefined)
+    const cSys = sim?.crystalSim || sim?.crystals || sim?.map || this.map || null;
+    const rootVersion = cSys?.version;
+    const rootDirty = cSys !== this._lastRootRef || rootVersion === undefined || rootVersion !== this._lastRootVersion;
+    if (!rootDirty) return;
+
+    this._lastRootRef = cSys;
+    if (rootVersion !== undefined) {
+      this._lastRootVersion = rootVersion;
+    }
+
     if (cSys?.rootTexData && cSys.rootTexData.length >= total * 4) {
       this._uploadMapTex(this.rootTex, cSys.rootTexData, size, size);
       return;
@@ -751,13 +812,23 @@ export class ComicRenderer {
   }
 
   _gatherCrystalInstances(sim, time) {
+    const cSys = sim?.crystalSim || sim?.crystals || sim?.crystalGrid || this.map?.crystals || null;
+    const crystalVersion = cSys?.version;
+    if (
+      cSys &&
+      cSys === this._lastCrystalRef &&
+      crystalVersion !== undefined &&
+      crystalVersion === this._lastCrystalVersion
+    ) {
+      return;
+    }
+
     const virData = this.crystalInstData;
     const volData = this._voltaicInstData;
     const splitVoltaicMesh = Boolean(this._voltaicMesh && this._voltaicMesh !== this._viridianMesh);
     let virCount = 0;
     let volCount = 0;
     const size = this.mapSize;
-    const cSys = sim?.crystalSim || sim?.crystals || sim?.crystalGrid || this.map?.crystals;
 
     const pushCrystal = (wx, wy, wz, scale, yaw, phase, typeFloat, objSlot) => {
       const targetVol = splitVoltaicMesh && typeFloat > 0.5;
@@ -851,6 +922,31 @@ export class ComicRenderer {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, volData.subarray(0, volCount * 8));
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+    this._lastCrystalRef = cSys;
+    if (crystalVersion !== undefined) {
+      this._lastCrystalVersion = crystalVersion;
+    }
+  }
+
+  _isWorldVisible(sim, wx, wz) {
+    return this.ignoreFog || !sim?.fog?.isWorldVisible || sim.fog.isWorldVisible(wx, wz);
+  }
+
+  _isBuildingExplored(sim, tx, tz, w, h) {
+    if (this.ignoreFog || !sim?.fog) return true;
+    if (typeof sim.fog.isFootprintExplored === 'function') {
+      return sim.fog.isFootprintExplored(tx, tz, w, h);
+    }
+    if (typeof sim.fog.isExplored === 'function') {
+      for (let dz = 0; dz < h; dz++) {
+        for (let dx = 0; dx < w; dx++) {
+          if (sim.fog.isExplored(tx + dx, tz + dz)) return true;
+        }
+      }
+      return false;
+    }
+    return true;
   }
 
   _gatherPointLights(sim, camera) {
@@ -876,7 +972,7 @@ export class ComicRenderer {
     const simLights = sim?.lights || [];
     for (let i = 0; i < simLights.length && count < MAX_POINT_LIGHTS; i++) {
       const l = simLights[i];
-      if (!l) continue;
+      if (!l || !this._isWorldVisible(sim, l.x, l.z)) continue;
       const fade = clamp((l.life ?? 1) / Math.max(0.01, l.maxLife ?? 1), 0, 1);
       pushLight(
         l.x, l.y ?? 1.2, l.z,
@@ -892,6 +988,7 @@ export class ComicRenderer {
       if (!fx) continue;
       const kind = fx.kind || fx.type;
       if (kind === 'explosion' || kind === 'crystalDetonate' || kind === 'voltaic_burst' || kind === 'voltaic' || kind === 'prism' || fx.light) {
+        if (!this._isWorldVisible(sim, fx.x, fx.z)) continue;
         const life = fx.life ?? 1.0;
         const maxLife = fx.maxLife ?? 1.0;
         const fade = clamp(life / Math.max(0.01, maxLife), 0, 1);
@@ -1092,9 +1189,14 @@ export class ComicRenderer {
           rx = -0.05 + Math.sin(time * Math.PI * 2 * 4.5) * 0.2;
         }
       } else if (role === 'cargo') {
-        const cap = entity.cargoCapacity || entity.cargoCap || UNITS.harvester.cargoCapacity || 35;
-        const frac = clamp((entity.cargo || 0) / cap, 0, 1);
-        sy = Math.max(0.05, frac);
+        const cargoAmt = entity.cargo || 0;
+        if (cargoAmt <= 0) {
+          sy = 0;
+        } else {
+          const cap = entity.cargoCapacity || entity.cargoCap || UNITS.harvester.cargoCapacity || 35;
+          const frac = clamp(cargoAmt / cap, 0, 1);
+          sy = Math.max(0.05, frac);
+        }
       } else if (role === 'turret') {
         ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
       } else if (role === 'barrel') {
@@ -1117,9 +1219,9 @@ export class ComicRenderer {
         const pPivot = parentPart.pivot || [0, 0, 0];
         const pYaw = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
         // Apply parent's rotation around parent pivot, and child pivot is local relative to parent pivot in models.js
-        const tmpA = Mat4.create();
-        const tmpB = Mat4.create();
-        const tmpC = Mat4.create();
+        const tmpA = this._tmpMatA;
+        const tmpB = this._tmpMatB;
+        const tmpC = this._tmpMatC;
         Mat4.fromTRS(tmpA, pPivot[0], pPivot[1], pPivot[2], 0, pYaw, 0, 1, 1, 1);
         Mat4.fromTRS(tmpB, pivot[0], pivot[1], pivot[2], rx, ry, rz, sx, sy, sz);
         Mat4.multiply(tmpC, tmpA, tmpB);
@@ -1169,8 +1271,12 @@ export class ComicRenderer {
       const def = BUILDINGS[b.type] || { w: 2, h: 2 };
       const bw = b.w ?? def.w;
       const bh = b.h ?? def.h;
-      const wx = b.x ?? ((b.tx + bw * 0.5) * TILE_SIZE);
-      const wz = b.z ?? ((b.tz + bh * 0.5) * TILE_SIZE);
+      const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - bw * 0.5);
+      const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - bh * 0.5);
+      if (b.team !== 0 && !this._isBuildingExplored(sim, btx, btz, bw, bh)) continue;
+
+      const wx = b.x ?? ((btx + bw * 0.5) * TILE_SIZE);
+      const wz = b.z ?? ((btz + bh * 0.5) * TILE_SIZE);
       const wy = b.y ?? this.sampleTerrainHeight(wx, wz);
       const buildProg = b.buildProgress ?? (b.built === false ? 0.5 : 1.0);
       const scaleY = buildProg < 1.0 ? 0.25 + 0.75 * buildProg : 1.0;
@@ -1205,6 +1311,7 @@ export class ComicRenderer {
 
       const wx = lerp(u.prevX ?? u.x, u.x, alpha);
       const wz = lerp(u.prevZ ?? u.z, u.z, alpha);
+      if (u.team !== 0 && !this._isWorldVisible(sim, wx, wz)) continue;
       const wy = u.y ?? this.sampleTerrainHeight(wx, wz);
       const yaw = lerpAngle(u.prevYaw ?? u.yaw ?? 0, u.yaw ?? 0, alpha);
       const faction = u.faction || sim?.teams?.[u.team]?.faction || (u.team === 1 ? 'glassbone' : 'ironbloom');
@@ -1318,6 +1425,7 @@ export class ComicRenderer {
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
         if (!part.vao || !part.indexCount) continue;
+        if (!item.isBuilding && part.role === 'cargo' && (item.entity.cargo || 0) <= 0) continue;
         this._computePartMatrix(
           this._worldPartMat,
           this._modelMat,
@@ -1336,23 +1444,7 @@ export class ComicRenderer {
       }
     }
 
-    // Instanced crystals cast shadows
-    const drawShadowCrystalBatch = (mesh, instCount) => {
-      if (instCount <= 0 || !mesh) return;
-      const instVao = this._crystalVaos.get(mesh);
-      if (!instVao) return;
-      const sProg = this.programs.shadowInstanced;
-      gl.useProgram(sProg);
-      gl.uniformMatrix4fv(sProg._uniforms.uLightViewProj, false, this._lightViewProj);
-      gl.bindVertexArray(instVao);
-      gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, instCount);
-      this._stats.drawCalls++;
-      this._stats.triangles += (mesh.indexCount / 3) * instCount;
-    };
-    drawShadowCrystalBatch(this._viridianMesh, this.viridianInstCount);
-    if (this._voltaicMesh && this._voltaicMesh !== this._viridianMesh) {
-      drawShadowCrystalBatch(this._voltaicMesh, this.voltaicInstCount);
-    }
+    // Skip instanced crystal shadow casting so translucent/emissive crystal clusters don't turn pitch black
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1418,6 +1510,7 @@ export class ComicRenderer {
         for (let p = 0; p < parts.length; p++) {
           const part = parts[p];
           if (!part.vao || !part.indexCount) continue;
+          if (!item.isBuilding && part.role === 'cargo' && (item.entity.cargo || 0) <= 0) continue;
 
           this._computePartMatrix(
             this._worldPartMat,
@@ -1722,6 +1815,9 @@ export class ComicRenderer {
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
       const ux = lerp(u.prevX ?? u.x, u.x, alpha);
       const uz = lerp(u.prevZ ?? u.z, u.z, alpha);
+      const visible = this._isWorldVisible(sim, ux, uz);
+      if (u.team !== 0 && !visible) continue;
+
       const uy = u.y ?? this.sampleTerrainHeight(ux, uz);
       const rad = (u.radius ?? UNITS[u.type]?.radius ?? 0.65) + 0.3;
 
@@ -1730,8 +1826,8 @@ export class ComicRenderer {
         this._pushSelectionBrackets(ux, uy, uz, rad, rad, col, 0.95);
       }
 
-      // Vitrix corrosion hazard ring beneath unshielded droids taking crystal damage
-      if (u.irradiated) {
+      // Vitrix corrosion hazard ring beneath unshielded droids taking crystal damage (skip if in fog)
+      if (u.irradiated && visible) {
         const pulse = 0.55 + 0.45 * Math.sin(time * 8.0 + i);
         const r = rad * (1.1 + 0.15 * pulse);
         this._pushFxQuad(
@@ -1794,6 +1890,7 @@ export class ComicRenderer {
       const px = lerp(p.prevX ?? p.x, p.x, alpha);
       const py = lerp(p.prevY ?? p.y ?? 0.8, p.y ?? 0.8, alpha);
       const pz = lerp(p.prevZ ?? p.z, p.z, alpha);
+      if (!this._isWorldVisible(sim, px, pz)) continue;
 
       if (pKind === 'chem') {
         this._pushBillboardQuad(px, py, pz, 0.34, 0.34, camera, PALETTE.vitrix.viridianCore, 1.2, 0.95, 1.0);
@@ -1817,6 +1914,7 @@ export class ComicRenderer {
     for (let i = 0; i < beams.length; i++) {
       const bm = beams[i];
       if (!bm) continue;
+      if (!this._isWorldVisible(sim, bm.x0, bm.z0) && !this._isWorldVisible(sim, bm.x1, bm.z1)) continue;
       const fade = clamp((bm.life ?? 0.25) / Math.max(0.01, bm.maxLife ?? 0.25), 0, 1);
       const ax = bm.x0, ay = bm.y0, az = bm.z0;
       const bx = bm.x1, by = bm.y1, bz = bm.z1;
@@ -1847,11 +1945,12 @@ export class ComicRenderer {
 
       if (fxKind === 'prism' || fxKind === 'beam') {
         const ax = fx.x1 ?? fx.x0 ?? fx.x;
-        const ay = fx.y1 ?? fx.y0 ?? (this.sampleTerrainHeight(ax, fx.z1 ?? fx.z0 ?? fx.z) + 2.2);
         const az = fx.z1 ?? fx.z0 ?? fx.z;
         const bx = fx.x2 ?? fx.tx ?? ax;
-        const by = fx.y2 ?? (this.sampleTerrainHeight(bx, fx.z2 ?? fx.tz ?? az) + 0.8);
         const bz = fx.z2 ?? fx.tz ?? az;
+        if (!this._isWorldVisible(sim, ax, az) && !this._isWorldVisible(sim, bx, bz)) continue;
+        const ay = fx.y1 ?? fx.y0 ?? (this.sampleTerrainHeight(ax, az) + 2.2);
+        const by = fx.y2 ?? (this.sampleTerrainHeight(bx, bz) + 0.8);
 
         const segs = 7;
         let prevX = ax, prevY = ay, prevZ = az;
@@ -1865,52 +1964,65 @@ export class ComicRenderer {
           this._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.08 * fade, PALETTE.vitrix.voltaicCore, 2.2, 0.98 * fade, 0);
           prevX = nx; prevY = ny; prevZ = nz;
         }
-      } else if (fxKind === 'ripple' || fxKind === 'ring' || fxKind === 'build_slam') {
-        const r = (fx.radius || 1.6) * (0.4 + 0.8 * t);
-        const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.1;
-        const col = fx.color || (fx.attack ? PALETTE.fx.attackRed : fxKind === 'build_slam' ? PALETTE.factions.ironbloom.secondary : PALETTE.fx.selectGreen);
-        this._pushFxQuad(
-          [fx.x - r, y, fx.z - r],
-          [fx.x + r, y, fx.z - r],
-          [fx.x + r, y, fx.z + r],
-          [fx.x - r, y, fx.z + r],
-          col,
-          1.1,
-          fade,
-          3.0,
-          1,
-        );
-      } else if (fxKind === 'smoke' || fxKind === 'spore') {
-        const col = fxKind === 'spore' ? PALETTE.vitrix.viridianMid : PALETTE.fx.smoke;
-        const r = (fx.size || 0.7) * (0.7 + t * 0.9);
-        this._pushBillboardQuad(fx.x, fx.y ?? 1.0, fx.z, r, r, camera, col, fxKind === 'spore' ? 0.5 : 0.0, fade * 0.85, 2.0);
-      } else if (fxKind === 'explosion' || fxKind === 'crystalDetonate' || fxKind === 'voltaic_burst' || fxKind === 'voltaic' || fxKind === 'burst') {
-        const isVol = fxKind === 'crystalDetonate' || fxKind === 'voltaic_burst' || fxKind === 'voltaic';
-        const coreCol = isVol ? PALETTE.vitrix.voltaicCore : PALETTE.fx.explosionCore;
-        const outerCol = isVol ? PALETTE.vitrix.voltaicMid : PALETTE.fx.explosionOrange;
-        const r = (fx.radius || (fx.big ? 3.2 : 1.6)) * (0.35 + 0.85 * Math.sin(t * Math.PI * 0.5));
-        const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.6;
-        this._pushBillboardQuad(fx.x, y, fx.z, r, r, camera, outerCol, 1.5, fade * 0.9, 1.0);
-        this._pushBillboardQuad(fx.x, y + 0.15, fx.z, r * 0.55, r * 0.55, camera, coreCol, 2.0, fade, 1.0);
-        this._pushFxQuad(
-          [fx.x - r * 1.15, y - 0.45, fx.z - r * 1.15],
-          [fx.x + r * 1.15, y - 0.45, fx.z - r * 1.15],
-          [fx.x + r * 1.15, y - 0.45, fx.z + r * 1.15],
-          [fx.x - r * 1.15, y - 0.45, fx.z + r * 1.15],
-          outerCol,
-          1.2,
-          fade * 0.85,
-          3.0,
-          0,
-        );
-      } else if (fxKind === 'harvest') {
+      } else if (fxKind === 'harvest' || fxKind === 'harvest_spark') {
+        if (!this._isWorldVisible(sim, fx.x, fx.z) && (fx.tx === undefined || !this._isWorldVisible(sim, fx.tx, fx.tz))) continue;
         const col = fx.variant === 2 ? PALETTE.vitrix.voltaicCore : PALETTE.vitrix.viridianCore;
         const r = (fx.size || 0.35) * (0.6 + 0.6 * fade);
-        this._pushBillboardQuad(fx.x, fx.y ?? 0.8, fx.z, r, r, camera, col, 1.6, fade, 1.0);
+        if (fxKind === 'harvest_spark' && fx.tx !== undefined && fx.tz !== undefined) {
+          const sx = lerp(fx.x, fx.tx, t);
+          const sz = lerp(fx.z, fx.tz, t);
+          const ty = this.sampleTerrainHeight(fx.tx, fx.tz) + 0.75;
+          const sy = lerp(fx.y ?? 0.6, ty, t);
+          this._pushBillboardQuad(sx, sy, sz, r * 0.9, r * 0.9, camera, col, 1.8, fade, 1.0);
+          this._pushGroundLine(fx.x, fx.y ?? 0.6, fx.z, sx, sy, sz, 0.06 * fade, col, 1.5, 0.75 * fade, 0);
+        } else {
+          this._pushBillboardQuad(fx.x, fx.y ?? 0.8, fx.z, r, r, camera, col, 1.6, fade, 1.0);
+        }
       } else {
-        const col = fx.color || PALETTE.fx.explosionCore;
-        const r = fx.size || 0.25;
-        this._pushBillboardQuad(fx.x, fx.y ?? 0.6, fx.z, r, r, camera, col, 1.4, fade, 1.0);
+        if (!this._isWorldVisible(sim, fx.x, fx.z)) continue;
+        if (fxKind === 'ripple' || fxKind === 'ring' || fxKind === 'build_slam') {
+          const r = (fx.radius || 1.6) * (0.4 + 0.8 * t);
+          const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.1;
+          const col = fx.color || (fx.attack ? PALETTE.fx.attackRed : fxKind === 'build_slam' ? PALETTE.factions.ironbloom.secondary : PALETTE.fx.selectGreen);
+          this._pushFxQuad(
+            [fx.x - r, y, fx.z - r],
+            [fx.x + r, y, fx.z - r],
+            [fx.x + r, y, fx.z + r],
+            [fx.x - r, y, fx.z + r],
+            col,
+            1.1,
+            fade,
+            3.0,
+            1,
+          );
+        } else if (fxKind === 'smoke' || fxKind === 'spore') {
+          const col = fxKind === 'spore' ? PALETTE.vitrix.viridianMid : PALETTE.fx.smoke;
+          const r = (fx.size || 0.7) * (0.7 + t * 0.9);
+          this._pushBillboardQuad(fx.x, fx.y ?? 1.0, fx.z, r, r, camera, col, fxKind === 'spore' ? 0.5 : 0.0, fade * 0.85, 2.0);
+        } else if (fxKind === 'explosion' || fxKind === 'crystalDetonate' || fxKind === 'voltaic_burst' || fxKind === 'voltaic' || fxKind === 'burst') {
+          const isVol = fxKind === 'crystalDetonate' || fxKind === 'voltaic_burst' || fxKind === 'voltaic';
+          const coreCol = isVol ? PALETTE.vitrix.voltaicCore : PALETTE.fx.explosionCore;
+          const outerCol = isVol ? PALETTE.vitrix.voltaicMid : PALETTE.fx.explosionOrange;
+          const r = (fx.radius || (fx.big ? 3.2 : 1.6)) * (0.35 + 0.85 * Math.sin(t * Math.PI * 0.5));
+          const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.6;
+          this._pushBillboardQuad(fx.x, y, fx.z, r, r, camera, outerCol, 1.5, fade * 0.9, 1.0);
+          this._pushBillboardQuad(fx.x, y + 0.15, fx.z, r * 0.55, r * 0.55, camera, coreCol, 2.0, fade, 1.0);
+          this._pushFxQuad(
+            [fx.x - r * 1.15, y - 0.45, fx.z - r * 1.15],
+            [fx.x + r * 1.15, y - 0.45, fx.z - r * 1.15],
+            [fx.x + r * 1.15, y - 0.45, fx.z + r * 1.15],
+            [fx.x - r * 1.15, y - 0.45, fx.z + r * 1.15],
+            outerCol,
+            1.2,
+            fade * 0.85,
+            3.0,
+            0,
+          );
+        } else {
+          const col = fx.color || PALETTE.fx.explosionCore;
+          const r = fx.size || 0.25;
+          this._pushBillboardQuad(fx.x, fx.y ?? 0.6, fx.z, r, r, camera, col, 1.4, fade, 1.0);
+        }
       }
     }
 

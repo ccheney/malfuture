@@ -98,6 +98,8 @@ export class Simulation {
     this.popups = [];
     this.alerts = [];
     this.lights = [];
+    this.audioEvents = [];
+    this.nextAudioSeq = 1;
 
     this.stats = [
       { harvested: 0, earned: 0, unitsBuilt: 0, unitsLost: 0, buildingsBuilt: 0, kills: 0 },
@@ -190,26 +192,43 @@ export class Simulation {
     const ts = this.teams[team];
     if (!ts || amount <= 0) return 0;
     const room = Math.max(0, ts.storageCap - ts.credits);
-    const added = Math.min(room, Math.round(amount));
+    const wanted = Math.round(amount);
+    const added = Math.min(room, wanted);
     ts.credits += added;
     this.stats[team].earned += added;
 
-    if (added > 0 && worldX !== undefined && worldZ !== undefined) {
-      const wy = this.map.getHeightAtWorld(worldX, worldZ) + 3.2;
-      this.popups.push({
-        text: `+$${added}`,
-        x: worldX,
-        y: wy,
-        z: worldZ,
-        team,
-        color: '#a8ff4a',
-        life: 1.5,
-        maxLife: 1.5,
-      });
-    } else if (room <= 0 && team === 0) {
+    if (added > 0) {
+      if (worldX !== undefined && worldZ !== undefined) {
+        const wy = this.map.getHeightAtWorld(worldX, worldZ) + 3.2;
+        this.popups.push({
+          text: `+$${added}`,
+          x: worldX,
+          y: wy,
+          z: worldZ,
+          team,
+          color: '#a8ff4a',
+          life: 1.5,
+          maxLife: 1.5,
+        });
+      }
+      this.pushAudioEvent('unload', { x: worldX || 0, z: worldZ || 0, amount: added, team });
+    }
+    if (added < wanted && team === 0) {
       this.pushAlert('storage', 'Silos needed! Credit storage full.', worldX || 0, worldZ || 0, team);
     }
     return added;
+  }
+
+  pushAudioEvent(type, data = {}) {
+    this.audioEvents.push({
+      seq: this.nextAudioSeq++,
+      type,
+      time: this.time,
+      ...data,
+    });
+    if (this.audioEvents.length > 64) {
+      this.audioEvents.splice(0, this.audioEvents.length - 64);
+    }
   }
 
   pushAlert(type, message, x = 0, z = 0, team = 0) {
@@ -227,6 +246,9 @@ export class Simulation {
       time: this.time,
       life: 4.0,
     });
+    if (type === 'attack') {
+      this.pushAudioEvent('attack_alert', { x, z, team, message });
+    }
   }
 
   canPlaceBuilding(team, type, tx, tz) {
@@ -347,7 +369,10 @@ export class Simulation {
       cooldown: 0,
       recoil: 0,
       charge: 0,
+      hitFlash: 0,
+      kills: 0,
       buildAnim: instant ? 1.0 : 0.05,
+      buildProgress: instant ? 1.0 : 0.05,
       repairing: false,
       unloading: false,
       animPhase: this.rng.range(0, Math.PI * 2),
@@ -514,11 +539,16 @@ export class Simulation {
       x: sx,
       y: sy,
       z: sz,
+      prevX: sx,
+      prevZ: sz,
       vx: 0,
       vz: 0,
       yaw,
+      prevYaw: yaw,
       turretYaw: yaw,
       roll: 0,
+      hitFlash: 0,
+      kills: 0,
       hp: maxHp,
       maxHp,
       speed: def.speed * faction.speedMult,
@@ -633,11 +663,15 @@ export class Simulation {
     }
   }
 
-  issueReturnCargo(unitIds) {
+  issueReturnCargo(unitIds, refineryId = null) {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    const explicitRef = refineryId != null
+      ? this.buildings.find((b) => b.id === refineryId && b.hp > 0 && b.type === 'refinery')
+      : null;
     for (let i = 0; i < ids.length; i++) {
       const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && item.type === 'harvester');
       if (!u) continue;
+      u.targetRefineryId = explicitRef && explicitRef.team === u.team ? explicitRef.id : null;
       u.state = HARV_STATE.RETURN_REFINERY;
       u.path = [];
     }
@@ -692,6 +726,29 @@ export class Simulation {
     const stepDt = typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : SIM_DT;
     if (this.gameOver) return;
 
+    // Snapshot previous transforms for 60 FPS render interpolation & decay hit flashes
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u) continue;
+      u.prevX = u.x;
+      u.prevZ = u.z;
+      u.prevYaw = u.yaw;
+      u.hitFlash = Math.max(0, (u.hitFlash || 0) - stepDt * 6);
+    }
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (!p) continue;
+      p.prevX = p.x;
+      p.prevY = p.y;
+      p.prevZ = p.z;
+    }
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b) continue;
+      b.hitFlash = Math.max(0, (b.hitFlash || 0) - stepDt * 6);
+      b.buildProgress = b.buildAnim ?? 1.0;
+    }
+
     this.tick++;
     this.time += stepDt;
 
@@ -727,6 +784,7 @@ export class Simulation {
         if (item.progress >= item.buildTime) {
           ts.readyBuilding = item.type;
           ts.queues.building.shift();
+          this.pushAudioEvent('build_complete', { type: item.type, team: t });
           if (t === 0) {
             const yard = this.buildings.find((b) => b.team === 0 && b.type === 'yard');
             this.pushAlert('ready', `${BUILDINGS[item.type].name} ready to place`, yard?.x || 24, yard?.z || 134, 0);
@@ -767,6 +825,7 @@ export class Simulation {
       if (b.buildAnim < 1.0) {
         b.buildAnim = Math.min(1.0, b.buildAnim + dt / 1.0);
       }
+      b.buildProgress = b.buildAnim ?? 1.0;
 
       b.animPhase += dt;
       b.recoil *= Math.exp(-dt * 12);
@@ -869,13 +928,19 @@ export class Simulation {
     if (u.state === 'MOVING') {
       const arrived = this._followPath(u, dt);
       if (arrived) {
-        u.state = u.cargo >= u.cargoCapacity ? HARV_STATE.RETURN_REFINERY : HARV_STATE.SEEK_CRYSTAL;
+        if (u.cargo >= u.cargoCapacity) {
+          u.targetRefineryId = null;
+          u.state = HARV_STATE.RETURN_REFINERY;
+        } else {
+          u.state = HARV_STATE.SEEK_CRYSTAL;
+        }
       }
       return;
     }
 
     if (u.state === HARV_STATE.SEEK_CRYSTAL) {
       if (u.cargo >= u.cargoCapacity) {
+        u.targetRefineryId = null;
         u.state = HARV_STATE.RETURN_REFINERY;
         u.path = [];
         return;
@@ -928,6 +993,7 @@ export class Simulation {
 
     if (u.state === HARV_STATE.HARVESTING) {
       if (u.cargo >= u.cargoCapacity) {
+        u.targetRefineryId = null;
         u.state = HARV_STATE.RETURN_REFINERY;
         u.path = [];
         return;
@@ -947,7 +1013,12 @@ export class Simulation {
           }
           tc = adj;
         } else {
-          u.state = u.cargo >= u.cargoCapacity * 0.7 ? HARV_STATE.RETURN_REFINERY : HARV_STATE.SEEK_CRYSTAL;
+          if (u.cargo >= u.cargoCapacity * 0.7) {
+            u.targetRefineryId = null;
+            u.state = HARV_STATE.RETURN_REFINERY;
+          } else {
+            u.state = HARV_STATE.SEEK_CRYSTAL;
+          }
           u.path = [];
           return;
         }
@@ -993,9 +1064,11 @@ export class Simulation {
           life: 0.3,
           maxLife: 0.3,
         });
+        this.pushAudioEvent('harvest_spark', { x: w.x, z: w.z, team: u.team });
       }
 
       if (u.cargo >= u.cargoCapacity) {
+        u.targetRefineryId = null;
         u.state = HARV_STATE.RETURN_REFINERY;
         u.path = [];
       }
@@ -1003,14 +1076,17 @@ export class Simulation {
     }
 
     if (u.state === HARV_STATE.RETURN_REFINERY) {
-      const ref = this._findNearestRefinery(u);
+      const ref = (u.targetRefineryId != null
+        ? this.buildings.find((b) => b.id === u.targetRefineryId && b.team === u.team && b.hp > 0 && b.type === 'refinery')
+        : null) || this._findNearestRefinery(u);
       if (!ref) return;
       u.targetRefineryId = ref.id;
 
-      const dockX = ref.x;
-      const dockZ = clamp(ref.z + (ref.h * TILE_SIZE) * 0.5 + 1.3, 1.5, WORLD_SIZE - 1.5);
+      // Align with Refinery's right-front asphalt docking ramp
+      const dockX = clamp(ref.x + 1.38, 1.5, WORLD_SIZE - 1.5);
+      const dockZ = clamp(ref.z + (ref.h * TILE_SIZE) * 0.5 + 1.0, 1.5, WORLD_SIZE - 1.5);
       const dist = Math.hypot(dockX - u.x, dockZ - u.z);
-      if (dist <= 2.3) {
+      if (dist <= 1.25) {
         u.path = [];
         u.state = HARV_STATE.UNLOADING;
         u.unloadTimer = 0;
@@ -1021,10 +1097,13 @@ export class Simulation {
         u.path = this.pathfinder.findPathWorld(u.x, u.z, dockX, dockZ);
       }
       const arrived = this._followPath(u, dt);
-      if (arrived || Math.hypot(dockX - u.x, dockZ - u.z) <= 2.6) {
+      const postDist = Math.hypot(dockX - u.x, dockZ - u.z);
+      if (postDist <= 1.25 || (arrived && postDist <= 2.2)) {
         u.path = [];
         u.state = HARV_STATE.UNLOADING;
         u.unloadTimer = 0;
+      } else if (arrived && this.pathfinder.isWorldWalkable(dockX, dockZ)) {
+        u.path = [{ x: dockX, z: dockZ }];
       } else if (u.stuckTimer > 3.5) {
         u.path = this.pathfinder.findPathWorld(u.x, u.z, dockX, dockZ);
         u.stuckTimer = 0;
@@ -1040,8 +1119,8 @@ export class Simulation {
       }
 
       ref.unloading = true;
-      const faceYaw = Math.atan2(ref.x - u.x, ref.z - u.z);
-      u.yaw = lerpAngle(u.yaw, faceYaw, clamp(u.turnRate * dt, 0, 1));
+      u.yaw = lerpAngle(u.yaw, Math.PI, clamp(u.turnRate * dt, 0, 1));
+      u.turretYaw = u.yaw;
       u.unloadTimer += dt;
 
       if (u.unloadTimer >= u.unloadTime) {
@@ -1360,8 +1439,11 @@ export class Simulation {
       if (weapon.splash > 0) {
         this._applySplash(target.x, target.z, weapon.splash, dmg * 0.5, attacker, target.id);
       }
+      this.pushAudioEvent('prism', { x: mx, z: mz, tx: target.x, tz: target.z, team: attacker.team });
       return;
     }
+
+    this.pushAudioEvent('muzzle', { x: mx, z: mz, projectile: weapon.projectile, team: attacker.team });
 
     const dx = target.x - mx;
     const dz = target.z - mz;
@@ -1376,6 +1458,9 @@ export class Simulation {
       x: mx,
       y: muzzleY,
       z: mz,
+      prevX: mx,
+      prevY: muzzleY,
+      prevZ: mz,
       startX: mx,
       startY: muzzleY,
       startZ: mz,
@@ -1434,7 +1519,7 @@ export class Simulation {
       this._applySplash(p.tx, p.tz, p.splash, p.damage * 0.75, attacker, target?.id, p);
 
       // Heavy explosive shells & mortars can detonate Voltaic crystals!
-      if (p.type === 'shell' || p.type === 'mortar' || p.splash >= 1.2) {
+      if (p.type === 'shell' || p.type === 'mortar') {
         const tile = this.map.worldToTile(p.tx, p.tz);
         const rTiles = Math.ceil(p.splash / TILE_SIZE);
         for (let dz = -rTiles; dz <= rTiles; dz++) {
@@ -1451,15 +1536,20 @@ export class Simulation {
       }
     }
 
+    const isExplosion = p.type === 'mortar' || p.type === 'shell';
+    const fxRadius = Math.max(0.8, p.splash || 0.8);
     this.effects.push({
-      type: p.type === 'mortar' || p.type === 'shell' ? 'explosion' : p.type === 'chem' ? 'chem_splash' : 'impact',
+      type: isExplosion ? 'explosion' : p.type === 'chem' ? 'chem_splash' : 'impact',
       x: p.tx,
       y: this.map.getHeightAtWorld(p.tx, p.tz) + 0.4,
       z: p.tz,
-      radius: Math.max(0.8, p.splash || 0.8),
-      life: p.type === 'mortar' || p.type === 'shell' ? 0.5 : 0.25,
-      maxLife: p.type === 'mortar' || p.type === 'shell' ? 0.5 : 0.25,
+      radius: fxRadius,
+      life: isExplosion ? 0.5 : 0.25,
+      maxLife: isExplosion ? 0.5 : 0.25,
     });
+    if (isExplosion) {
+      this.pushAudioEvent('explosion', { x: p.tx, z: p.tz, radius: fxRadius, big: p.type === 'mortar' });
+    }
   }
 
   _applyWeaponDamage(target, baseDmg, weaponInfo, attacker) {
@@ -1502,8 +1592,11 @@ export class Simulation {
   damageUnit(unit, amount, attacker = null, meta = {}) {
     if (!unit || unit.hp <= 0 || amount <= 0) return;
     unit.hp -= amount;
+    if (!meta.isRadiation) {
+      unit.hitFlash = 1.0;
+    }
     if (unit.team === 0 && !meta.isRadiation) {
-      this.pushAlert('under_attack', 'Unit under attack!', unit.x, unit.z, 0);
+      this.pushAlert('attack', 'UNDER ATTACK!', unit.x, unit.z, 0);
     }
     if (unit.hp <= 0) {
       unit.hp = 0;
@@ -1514,8 +1607,9 @@ export class Simulation {
   damageBuilding(building, amount, attacker = null) {
     if (!building || building.hp <= 0 || amount <= 0) return;
     building.hp -= amount;
+    building.hitFlash = 1.0;
     if (building.team === 0) {
-      this.pushAlert('base_attack', `${BUILDINGS[building.type]?.name || 'Base'} under attack!`, building.x, building.z, 0);
+      this.pushAlert('attack', 'BASE UNDER ATTACK!', building.x, building.z, 0);
     }
     if (building.hp <= 0) {
       building.hp = 0;
@@ -1529,6 +1623,7 @@ export class Simulation {
     this.stats[unit.team].unitsLost++;
     if (attacker && attacker.team !== undefined && attacker.team !== unit.team) {
       this.stats[attacker.team].kills++;
+      attacker.kills = (attacker.kills || 0) + 1;
     }
 
     this.effects.push({
@@ -1542,6 +1637,7 @@ export class Simulation {
     });
 
     if (unit.category === 'vehicle') {
+      this.pushAudioEvent('explosion', { x: unit.x, z: unit.z, radius: 2.4, big: false });
       this.lights.push({
         x: unit.x,
         y: unit.y + 1.5,
@@ -1567,17 +1663,20 @@ export class Simulation {
     building._deadHandled = true;
     if (attacker && attacker.team !== undefined && attacker.team !== building.team) {
       this.stats[attacker.team].kills++;
+      attacker.kills = (attacker.kills || 0) + 1;
     }
 
+    const expRadius = Math.max(building.w, building.h) * 1.6;
     this.effects.push({
       type: 'explosion',
       x: building.x,
       y: building.y + 1.4,
       z: building.z,
-      radius: Math.max(building.w, building.h) * 1.6,
+      radius: expRadius,
       life: 0.9,
       maxLife: 0.9,
     });
+    this.pushAudioEvent('explosion', { x: building.x, z: building.z, radius: expRadius, big: true });
     this.lights.push({
       x: building.x,
       y: building.y + 2.2,
@@ -1637,6 +1736,7 @@ export class Simulation {
       life: 0.65,
       maxLife: 0.65,
     });
+    this.pushAudioEvent('voltaic_burst', { x: wx, z: wz, radius });
   }
 
   _cleanupDead() {
