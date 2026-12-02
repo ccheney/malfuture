@@ -21,6 +21,7 @@ export class InputController {
     onToggleMusic,
     onOpenHelp,
     onOpenTechTree,
+    onOpenSettings,
     onJumpToAlert,
     onJumpToHarvester,
     onSelectAllArmy,
@@ -38,6 +39,7 @@ export class InputController {
     this.onToggleMusic = onToggleMusic || (() => {});
     this.onOpenHelp = onOpenHelp || (() => {});
     this.onOpenTechTree = onOpenTechTree || (() => {});
+    this.onOpenSettings = onOpenSettings || (() => {});
     this.onJumpToAlert = onJumpToAlert || (() => {});
     this.onJumpToHarvester = onJumpToHarvester || (() => {});
     this.onSelectAllArmy = onSelectAllArmy || (() => {});
@@ -46,6 +48,7 @@ export class InputController {
 
     this.keysDown = new Set();
     this.edgeScrollEnabled = false;
+    this.panSpeedMult = 1.0;
     this.pointerClientX = 0;
     this.pointerClientY = 0;
     this.pointerInside = false;
@@ -426,6 +429,10 @@ export class InputController {
       this._issuePatrolAtPointer();
       return;
     }
+    if (this.uiState.mode === 'emp_shockwave') {
+      this._castPowerAtPointer('emp_shockwave');
+      return;
+    }
     if (this.uiState.mode === 'recon') {
       this._castPowerAtPointer('recon_sweep');
       return;
@@ -474,7 +481,7 @@ export class InputController {
       this._selectAllVisibleOfType(sim, hit.type);
       this._lastClickTime = 0;
       this._lastClickEntityId = null;
-      this.audio?.playClick?.();
+      this.audio?.playSelect?.() ?? this.audio?.playClick?.();
       return;
     }
 
@@ -498,7 +505,7 @@ export class InputController {
     } else {
       this.uiState.selectedIds = [hit.id];
     }
-    this.audio?.playClick?.();
+    this.audio?.playSelect?.() ?? this.audio?.playClick?.();
   }
 
   _finishMarqueeSelection(shiftKey) {
@@ -538,7 +545,7 @@ export class InputController {
       } else {
         this.uiState.selectedIds = ids;
       }
-      this.audio?.playClick?.();
+      this.audio?.playSelect?.() ?? this.audio?.playClick?.();
     } else if (!shiftKey) {
       this.uiState.selectedIds = [];
     }
@@ -624,7 +631,7 @@ export class InputController {
         sim.issueAttack?.(fallbackIds, enemy.id);
       }
       this._pushMarker(enemy.x ?? enemy.wx ?? 0, enemy.z ?? enemy.wz ?? 0, 'attack');
-      this.audio?.playClick?.();
+      this.audio?.playOrder?.('attack') ?? this.audio?.playClick?.();
       return;
     }
 
@@ -643,7 +650,7 @@ export class InputController {
           sim.issueMove?.(engIds, damagedAllyB.x, damagedAllyB.z, { targetId: damagedAllyB.id, engineerAction: 'repair' });
         }
         this._pushMarker(damagedAllyB.x ?? 0, damagedAllyB.z ?? 0, 'harvest');
-        this.audio?.playClick?.();
+        this.audio?.playOrder?.('move') ?? this.audio?.playClick?.();
         return;
       }
     }
@@ -664,7 +671,7 @@ export class InputController {
           sim.issueMove?.(harvIds, friendlyRef.x, friendlyRef.z, { returnCargo: true, targetId: friendlyRef.id });
         }
         this._pushMarker(friendlyRef.x ?? 0, friendlyRef.z ?? 0, 'harvest');
-        this.audio?.playClick?.();
+        this.audio?.playOrder?.('move') ?? this.audio?.playClick?.();
         return;
       }
     }
@@ -686,7 +693,7 @@ export class InputController {
           sim.issueMove?.(nonHarvIds, world.wx, world.wz, { attackMove: false });
         }
         this._pushMarker((crystalTile.tx + 0.5) * TILE_SIZE, (crystalTile.tz + 0.5) * TILE_SIZE, 'harvest');
-        this.audio?.playClick?.();
+        this.audio?.playOrder?.('move') ?? this.audio?.playClick?.();
         return;
       }
     }
@@ -697,7 +704,7 @@ export class InputController {
     const attackMove = Boolean(e.ctrlKey);
     sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove, queue });
     this._pushMarker(world.wx, world.wz, attackMove ? 'attack' : queue ? 'patrol' : 'move');
-    this.audio?.playClick?.();
+    this.audio?.playOrder?.(attackMove ? 'attack' : 'move') ?? this.audio?.playClick?.();
   }
 
   _findCrystalNearWorld(sim, wx, wz) {
@@ -911,6 +918,9 @@ export class InputController {
       case 'KeyI':
         this.onJumpToHarvester();
         break;
+      case 'KeyX':
+        this.onActivatePower('emp_shockwave');
+        break;
       case 'KeyV':
         this.onActivatePower('recon_sweep');
         break;
@@ -920,12 +930,18 @@ export class InputController {
       case 'KeyT':
         this.onOpenTechTree();
         break;
+      case 'KeyO':
+        this.onOpenSettings();
+        break;
       case 'F2':
         e.preventDefault();
         this.onSelectAllArmy();
         break;
       case 'Space':
         e.preventDefault();
+        this.onTogglePause();
+        break;
+      case 'KeyB':
         this.onJumpToAlert();
         break;
       case 'KeyF':
@@ -1056,7 +1072,7 @@ export class InputController {
 
     if (forward !== 0 || right !== 0) {
       const len = Math.hypot(forward, right) || 1;
-      const panSpeed = 34 * dt;
+      const panSpeed = 34 * (this.panSpeedMult || 1.0) * dt;
       const fx = right / len;
       const fz = -forward / len;
       if (typeof this.camera.panBy === 'function') {

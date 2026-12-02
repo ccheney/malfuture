@@ -11,57 +11,34 @@
     <canvas id="game-canvas"></canvas>
     <canvas id="ui-overlay"></canvas>
 
-    <!-- Top-Left Tactical HUD Stack -->
+    <!-- Zone 1: Top-Left Status Bar -->
     <div id="top-left-hud" class="top-left-hud">
-      <!-- Top-Left Compact Tactical Strip -->
-      <header id="tactical-strip" class="comic-panel" aria-label="Tactical Status Bar">
+      <header id="tactical-strip" class="comic-panel hud-status-bar" aria-label="Tactical Status Bar">
         <div class="strip-brand">POSTFLESH</div>
         <div class="strip-divider" aria-hidden="true"></div>
         <div id="match-clock" class="strip-clock" title="Match Time">00:00</div>
-        <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Space)">
+        <div id="orbital-status-pill" class="orbital-pill" title="Orbital Satellite Telemetry Sweep (clears Fog of War on pass)">
+          <span class="orbital-dot" aria-hidden="true"></span>
+          <span id="orbital-status-text">SAT ORBIT</span>
+        </div>
+        <span id="dev-mode-pill" class="dev-pill" hidden title="Dev Mode Active: All Tech Tree unlocks normally, all builds/research are FREE ($0)">FREE BUILD</span>
+        <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Click or B)">
           <span class="alert-dot" aria-hidden="true"></span>
           <span id="alert-text">ALL SYSTEMS NOMINAL</span>
         </button>
-        <div class="strip-controls">
-          <button type="button" id="btn-harv" class="comic-btn strip-btn" title="Cycle & Jump to Harvester (I)">HARV [I]</button>
-          <button type="button" id="btn-army" class="comic-btn strip-btn" title="Select All Combat Units (F2)">ARMY [F2]</button>
-          <button type="button" id="btn-tech" class="comic-btn strip-btn" title="Open Tech Tree (T)">TECH [T]</button>
-          <button type="button" id="btn-speed" class="comic-btn strip-btn" title="Cycle Simulation Speed">1×</button>
-          <button type="button" id="btn-pause" class="comic-btn strip-btn" title="Pause / Resume (P)" aria-pressed="false">PAUSE</button>
-          <button type="button" id="btn-mute" class="comic-btn strip-btn" title="Toggle SFX Audio (M)" aria-pressed="false">SFX</button>
-          <button type="button" id="btn-music" class="comic-btn strip-btn" title="Toggle Soundtrack Music (N)" aria-pressed="false">MUS</button>
-          <button type="button" id="btn-help" class="comic-btn strip-btn" title="Field Manual (F1)">?</button>
-          <button type="button" id="btn-menu" class="comic-btn strip-btn accent" title="Skirmish Setup / Menu">MENU</button>
-        </div>
       </header>
-
-      <!-- Commander Powers + Soundtrack Strip -->
-      <div class="sub-strip-row">
-        <div id="powers-bar" class="comic-panel powers-bar" role="region" aria-label="Commander Powers">
-          <span class="powers-label">POWERS</span>
-          <button type="button" id="btn-power-recon" class="comic-btn power-btn locked" title="Recon Sweep (V) — Requires Radar Uplink">
-            <span class="power-key">V</span>
-            <span class="power-name">RECON SWEEP</span>
-            <span id="power-recon-status" class="power-status">RADAR REQ</span>
-          </button>
-          <button type="button" id="btn-power-catalyst" class="comic-btn power-btn locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
-            <span class="power-key">C</span>
-            <span class="power-name">CATALYST STRIKE</span>
-            <span id="power-catalyst-status" class="power-status">CANNON REQ</span>
-          </button>
-        </div>
-
-        <div id="music-pill" class="comic-panel music-pill" role="region" aria-label="Soundtrack">
-          <span id="music-mode-badge" class="music-mode-badge">CALM</span>
-          <span id="music-track-title" class="music-track-title" title="Active Soundtrack">RUSTBASIN DRIFT</span>
-          <button type="button" id="btn-music-next" class="comic-btn music-next-btn" title="Next Soundtrack Track" aria-label="Next Soundtrack Track">⏭</button>
-        </div>
-      </div>
 
       <!-- Placement / Cursor Mode Banner -->
       <div id="mode-banner" class="mode-banner" hidden>
         <span id="mode-banner-text">PLACEMENT MODE</span>
         <span class="mode-banner-hint">Left-click to confirm · Right-click or Esc to cancel</span>
+      </div>
+
+      <!-- In-Match Pause Status Banner -->
+      <div id="pause-banner" class="pause-banner" hidden role="status" aria-live="polite">
+        <span class="pause-dot" aria-hidden="true"></span>
+        <span>SIMULATION PAUSED · MUSIC MUTED</span>
+        <span class="pause-hint">PRESS SPACE TO RESUME</span>
       </div>
 
       <!-- Debug Stats Overlay (toggled via F) -->
@@ -71,70 +48,128 @@
       </aside>
     </div>
 
-    <!-- Bottom-Left Selected Unit / Building Inspector Card -->
-    <section id="inspector-card" class="comic-panel inspector-card" aria-label="Selected Unit Inspector" hidden>
-      <div class="inspector-emblem-box" id="inspector-emblem" aria-hidden="true"></div>
-      <div class="inspector-body">
-        <div class="inspector-header">
-          <div class="inspector-title-wrap">
-            <h2 id="inspector-name">UNIT</h2>
-            <span id="inspector-sub" class="inspector-sub">READY</span>
+    <!-- Zone 2: Top-Right Soundtrack & Global System Bar -->
+    <div id="hud-system-bar" class="hud-system-bar">
+      <div id="music-pill" class="comic-panel music-pill" role="region" aria-label="Soundtrack">
+        <span id="music-mode-badge" class="music-mode-badge">CALM</span>
+        <span id="music-title" class="music-track-title" title="Active Soundtrack">RUSTBASIN DRIFT</span>
+        <button type="button" id="btn-music-next" class="comic-btn music-next-btn" title="Next Soundtrack Track" aria-label="Next Soundtrack Track">⏭</button>
+      </div>
+
+      <div class="comic-panel system-controls" role="group" aria-label="System &amp; Audio Controls">
+        <button type="button" id="btn-tech" class="comic-btn strip-btn" title="Open Tech Tree (T)">TECH [T]</button>
+        <button type="button" id="btn-speed" class="comic-btn strip-btn" title="Cycle Simulation Speed">1×</button>
+        <button type="button" id="btn-pause" class="comic-btn strip-btn" title="Pause / Resume &amp; Mute Music (Space / P)" aria-pressed="false">PAUSE</button>
+        <button type="button" id="btn-mute" class="comic-btn strip-btn" title="Toggle SFX Audio (M)" aria-pressed="false">SFX</button>
+        <button type="button" id="btn-music" class="comic-btn strip-btn" title="Toggle Soundtrack Music (N)" aria-pressed="false">MUS</button>
+        <button type="button" id="btn-settings" class="comic-btn strip-btn" title="Audio &amp; Game Settings (O)">⚙</button>
+        <button type="button" id="btn-help" class="comic-btn strip-btn" title="Field Manual (F1)">?</button>
+        <button type="button" id="btn-menu" class="comic-btn strip-btn accent" title="Skirmish Setup / Menu">MENU</button>
+      </div>
+    </div>
+
+    <!-- Zone 3: Bottom-Left Tactical Dock + Selected Inspector Stack -->
+    <div id="bottom-left-stack" class="bottom-left-stack">
+      <section id="inspector-card" class="comic-panel inspector-card" aria-label="Selected Unit Inspector" hidden>
+        <div class="inspector-emblem-box" id="inspector-emblem" aria-hidden="true"></div>
+        <div class="inspector-body">
+          <div class="inspector-header">
+            <div class="inspector-title-wrap">
+              <h2 id="inspector-name">UNIT</h2>
+              <span id="inspector-sub" class="inspector-sub">READY</span>
+            </div>
+            <div class="inspector-badges">
+              <span id="inspector-vet" class="badge badge-vet" hidden>★ VETERAN</span>
+              <span id="inspector-kills" class="badge badge-kills" hidden>KILLS 0</span>
+              <span id="inspector-rad" class="badge badge-rad" hidden>RAD HAZARD</span>
+              <span id="inspector-emp" class="badge badge-emp" hidden>EMP STUNNED</span>
+              <span id="inspector-power" class="badge badge-power" hidden>LOW POWER</span>
+            </div>
           </div>
-          <div class="inspector-badges">
-            <span id="inspector-vet" class="badge badge-vet" hidden>★ VETERAN</span>
-            <span id="inspector-kills" class="badge badge-kills" hidden>KILLS 0</span>
-            <span id="inspector-rad" class="badge badge-rad" hidden>RAD HAZARD</span>
-            <span id="inspector-power" class="badge badge-power" hidden>LOW POWER</span>
+
+          <div class="bar-row">
+            <span class="bar-label">HP</span>
+            <div class="bar-track" aria-label="Health">
+              <div id="inspector-hp-fill" class="bar-fill hp-fill"></div>
+            </div>
+            <span id="inspector-hp-text" class="bar-value">0 / 0</span>
+          </div>
+
+          <div id="inspector-cargo-row" class="bar-row" hidden>
+            <span class="bar-label">VITRIX</span>
+            <div class="bar-track" aria-label="Harvester Cargo">
+              <div id="inspector-cargo-fill" class="bar-fill cargo-fill"></div>
+            </div>
+            <span id="inspector-cargo-text" class="bar-value">0 / 35</span>
+          </div>
+
+          <div id="inspector-hint" class="inspector-hint" hidden>SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS</div>
+
+          <div id="inspector-squad-strip" class="squad-strip" hidden></div>
+
+          <div class="inspector-actions">
+            <button type="button" id="cmd-attack-move" class="comic-btn cmd-btn" title="Attack-Move (A)">
+              <span class="cmd-key">A</span> ATK-MOVE
+            </button>
+            <button type="button" id="cmd-patrol" class="comic-btn cmd-btn" title="Patrol Route" hidden>
+              PATROL
+            </button>
+            <button type="button" id="cmd-stop" class="comic-btn cmd-btn" title="Stop (S)">
+              <span class="cmd-key">S</span> STOP
+            </button>
+            <div id="stance-group" class="stance-group" role="group" aria-label="Combat Stance" hidden>
+              <button type="button" id="cmd-stance-agg" class="comic-btn stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue & engage freely" aria-pressed="true">AGG</button>
+              <button type="button" id="cmd-stance-grd" class="comic-btn stance-btn" data-stance="guard" title="Guard Stance — Defend nearby zone" aria-pressed="false">GRD</button>
+              <button type="button" id="cmd-stance-hld" class="comic-btn stance-btn" data-stance="hold" title="Hold Ground — Never chase" aria-pressed="false">HLD</button>
+            </div>
+            <button type="button" id="cmd-return" class="comic-btn cmd-btn" title="Return Cargo to Refinery" hidden>
+              UNLOAD
+            </button>
+            <button type="button" id="cmd-rally" class="comic-btn cmd-btn" title="Set Rally Point" hidden>
+              RALLY
+            </button>
+            <button type="button" id="cmd-power-toggle" class="comic-btn cmd-btn" title="Toggle Structure Power On/Off" aria-pressed="false" hidden>
+              POWER ON
+            </button>
           </div>
         </div>
+      </section>
 
-        <div class="bar-row">
-          <span class="bar-label">HP</span>
-          <div class="bar-track" aria-label="Health">
-            <div id="inspector-hp-fill" class="bar-fill hp-fill"></div>
-          </div>
-          <span id="inspector-hp-text" class="bar-value">0 / 0</span>
+      <div id="tactical-dock" class="tactical-dock">
+        <div id="quick-select-bar" class="comic-panel quick-select-bar" role="group" aria-label="Quick Selection">
+          <button type="button" id="btn-home" class="comic-btn dock-btn" title="Jump to Construction Yard (H)">HQ [H]</button>
+          <button type="button" id="btn-harv" class="comic-btn dock-btn" title="Cycle &amp; Jump to Harvester (I)">
+            <span>HARV [I]</span>
+            <span id="harv-count" class="dock-count">1</span>
+          </button>
+          <button type="button" id="btn-army" class="comic-btn dock-btn" title="Select All Combat Units (F2)">
+            <span>ARMY [F2]</span>
+            <span id="army-count" class="dock-count">0</span>
+          </button>
         </div>
 
-        <div id="inspector-cargo-row" class="bar-row" hidden>
-          <span class="bar-label">VITRIX</span>
-          <div class="bar-track" aria-label="Harvester Cargo">
-            <div id="inspector-cargo-fill" class="bar-fill cargo-fill"></div>
-          </div>
-          <span id="inspector-cargo-text" class="bar-value">0 / 35</span>
-        </div>
-
-        <div id="inspector-hint" class="inspector-hint" hidden>SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS</div>
-
-        <div id="inspector-squad-strip" class="squad-strip" hidden></div>
-
-        <div class="inspector-actions">
-          <button type="button" id="cmd-attack-move" class="comic-btn cmd-btn" title="Attack-Move (A)">
-            <span class="cmd-key">A</span> ATK-MOVE
+        <div id="powers-bar" class="comic-panel powers-bar" role="region" aria-label="Commander Powers">
+          <button type="button" id="btn-power-emp" class="comic-btn power-btn locked" title="EMP Shockwave (X) — Requires EMP Pylon; detonates micro-drones &amp; stuns tech">
+            <span class="power-key">X</span>
+            <span class="power-name">EMP SHOCKWAVE</span>
+            <span id="power-emp-status" class="power-status">EMP REQ</span>
           </button>
-          <button type="button" id="cmd-patrol" class="comic-btn cmd-btn" title="Patrol Route" hidden>
-            PATROL
+          <button type="button" id="btn-power-recon" class="comic-btn power-btn locked" title="Recon Sweep (V) — Requires Radar Uplink">
+            <span class="power-key">V</span>
+            <span class="power-name">RECON SWEEP</span>
+            <span id="power-recon-status" class="power-status">RADAR REQ</span>
           </button>
-          <button type="button" id="cmd-stop" class="comic-btn cmd-btn" title="Stop (S)">
-            <span class="cmd-key">S</span> STOP
-          </button>
-          <div id="stance-group" class="stance-group" role="group" aria-label="Combat Stance" hidden>
-            <button type="button" id="cmd-stance-agg" class="comic-btn stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue & engage freely" aria-pressed="true">AGG</button>
-            <button type="button" id="cmd-stance-grd" class="comic-btn stance-btn" data-stance="guard" title="Guard Stance — Defend nearby zone" aria-pressed="false">GRD</button>
-            <button type="button" id="cmd-stance-hld" class="comic-btn stance-btn" data-stance="hold" title="Hold Ground — Never chase" aria-pressed="false">HLD</button>
-          </div>
-          <button type="button" id="cmd-return" class="comic-btn cmd-btn" title="Return Cargo to Refinery" hidden>
-            UNLOAD
-          </button>
-          <button type="button" id="cmd-rally" class="comic-btn cmd-btn" title="Set Rally Point" hidden>
-            RALLY
-          </button>
-          <button type="button" id="cmd-power-toggle" class="comic-btn cmd-btn" title="Toggle Structure Power On/Off" aria-pressed="false" hidden>
-            POWER ON
+          <button type="button" id="btn-power-catalyst" class="comic-btn power-btn danger locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
+            <span class="power-key">C</span>
+            <span class="power-name">CATALYST STRIKE</span>
+            <span id="power-catalyst-status" class="power-status">CANNON REQ</span>
           </button>
         </div>
       </div>
-    </section>
+    </div>
+
+    <!-- Hover / Focus Production Stats Info Card -->
+    <aside id="build-info-card" class="comic-panel build-info-card" popover="hint" role="tooltip" aria-hidden="true"></aside>
 
     <!-- Right-Hand 260px Command Sidebar -->
     <aside id="command-sidebar" aria-label="Command Sidebar">
@@ -154,15 +189,20 @@
         <!-- Halftone Header + Glowing Credits + Storage -->
         <div class="sidebar-header halftone-bg">
           <div class="credits-frame">
-            <div class="credits-row">
-              <span class="credits-currency">$</span>
-              <span id="credits-value" class="credits-value">02,400</span>
+            <div class="credits-row" title="Vitrix Credits (mined from Vitrix Bio-Mineral Reefs)">
+              <span class="credits-currency">VTX</span>
+              <span id="credits-value" class="credits-value">02,600</span>
+            </div>
+            <div class="alloy-row" title="Salvage Alloy (orbital tether trickle, Alloy Smelters, and Salvage Relays)">
+              <span class="alloy-badge">ALLOY</span>
+              <span id="alloy-value" class="alloy-value">0,500</span>
+              <span id="alloy-rate" class="alloy-rate">+2.5/s</span>
             </div>
             <div class="storage-row">
               <div class="storage-track" title="Vitrix Credit Storage">
                 <div id="storage-fill" class="storage-fill"></div>
               </div>
-              <span id="storage-text" class="storage-text">2400/2000</span>
+              <span id="storage-text" class="storage-text">2600/2000</span>
             </div>
           </div>
           <div id="low-power-banner" class="low-power-banner" hidden>LOW POWER — 50% OUTPUT</div>
@@ -217,87 +257,148 @@
   </div>
 
   <!-- Skirmish Setup Modal -->
-  <dialog id="skirmish-dialog" class="comic-dialog" aria-labelledby="skirmish-title">
+  <dialog id="skirmish-dialog" class="comic-dialog skirmish-dialog" aria-labelledby="skirmish-title">
     <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg">
+      <div class="dialog-banner halftone-bg compact-banner">
         <div class="banner-kicker">ORBITAL SILO FRACTURE // +50Y</div>
         <h1 id="skirmish-title" class="comic-title">POSTFLESH</h1>
         <p class="banner-sub">VITRIX EXTRACTION &amp; TACTICAL WARFARE</p>
       </div>
 
-      <form id="skirmish-form" method="dialog" class="dialog-body">
-        <fieldset class="setup-group">
-          <legend>SELECT FACTION</legend>
-          <div class="option-grid two-col">
-            <label class="option-card faction-ironbloom">
-              <input type="radio" name="faction" value="ironbloom" checked>
-              <span class="option-card-inner">
-                <span class="option-header">
-                  <span class="faction-swatch ironbloom"></span>
-                  <strong>IRONBLOOM SYNDICATE</strong>
-                </span>
-                <span class="option-desc">Armored blast-plate unionists. +15% unit &amp; building HP, +5% firepower.</span>
-              </span>
-            </label>
-            <label class="option-card faction-glassbone">
-              <input type="radio" name="faction" value="glassbone">
-              <span class="option-card-inner">
-                <span class="option-header">
-                  <span class="faction-swatch glassbone"></span>
-                  <strong>GLASSBONE COLLECTIVE</strong>
-                </span>
-                <span class="option-desc">Hyper-mobile prism runners. +15% unit speed &amp; +20% harvest speed.</span>
-              </span>
-            </label>
-          </div>
-        </fieldset>
+      <form id="skirmish-form" method="dialog" class="dialog-body skirmish-body">
+        <div class="skirmish-grid">
+          <div class="skirmish-col">
+            <fieldset class="setup-group">
+              <legend>SELECT FACTION</legend>
+              <div class="option-grid two-col">
+                <label class="option-card faction-ironbloom">
+                  <input type="radio" name="faction" value="ironbloom" checked>
+                  <span class="option-card-inner">
+                    <span class="option-header">
+                      <span class="faction-swatch ironbloom"></span>
+                      <strong>IRONBLOOM SYNDICATE</strong>
+                    </span>
+                    <span class="option-desc">Armored blast-plate unionists. +15% unit &amp; building HP, +5% firepower.</span>
+                  </span>
+                </label>
+                <label class="option-card faction-glassbone">
+                  <input type="radio" name="faction" value="glassbone">
+                  <span class="option-card-inner">
+                    <span class="option-header">
+                      <span class="faction-swatch glassbone"></span>
+                      <strong>GLASSBONE COLLECTIVE</strong>
+                    </span>
+                    <span class="option-desc">Hyper-mobile prism runners. +15% unit speed &amp; +20% harvest speed.</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
 
-        <fieldset class="setup-group">
-          <legend>THEATER MAP (80×80)</legend>
-          <div class="option-grid three-col">
-            <label class="option-card">
-              <input type="radio" name="map" value="rustbasin" checked>
-              <span class="option-card-inner">
-                <strong>RUSTBASIN GULCH</strong>
-                <span class="option-desc">Twin plateaus flanking a toxic marsh &amp; acid-seep valley.</span>
-              </span>
-            </label>
-            <label class="option-card">
-              <input type="radio" name="map" value="bridgehead">
-              <span class="option-card-inner">
-                <strong>ACID BRIDGEHEAD</strong>
-                <span class="option-desc">Highway causeways spanning a glowing Vitrix chasm.</span>
-              </span>
-            </label>
-            <label class="option-card">
-              <input type="radio" name="map" value="caldera">
-              <span class="option-card-inner">
-                <strong>TWIN SEEP CALDERA</strong>
-                <span class="option-desc">Contested terraces around a volatile Voltaic crater.</span>
-              </span>
-            </label>
-          </div>
-        </fieldset>
+            <fieldset class="setup-group">
+              <legend>THEATER MAP (144×144)</legend>
+              <div class="option-grid three-col">
+                <label class="option-card">
+                  <input type="radio" name="map" value="rustbasin" checked>
+                  <span class="option-card-inner">
+                    <strong>RUSTBASIN GULCH</strong>
+                    <span class="option-desc">Terracotta ridges flanking an acid-seep valley.</span>
+                  </span>
+                </label>
+                <label class="option-card">
+                  <input type="radio" name="map" value="bridgehead">
+                  <span class="option-card-inner">
+                    <strong>ACID BRIDGEHEAD</strong>
+                    <span class="option-desc">Highway causeways over a glowing Vitrix chasm.</span>
+                  </span>
+                </label>
+                <label class="option-card">
+                  <input type="radio" name="map" value="caldera">
+                  <span class="option-card-inner">
+                    <strong>TWIN SEEP CALDERA</strong>
+                    <span class="option-desc">Terraces ringing a volatile molten crater.</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
 
-        <fieldset class="setup-group">
-          <legend>AI OPPONENT</legend>
-          <div class="option-grid two-col">
-            <label class="option-card compact">
-              <input type="radio" name="difficulty" value="normal" checked>
-              <span class="option-card-inner">
-                <strong>NORMAL</strong>
-                <span class="option-desc">Balanced expansion &amp; raid waves.</span>
-              </span>
-            </label>
-            <label class="option-card compact">
-              <input type="radio" name="difficulty" value="brutal">
-              <span class="option-card-inner">
-                <strong>BRUTAL</strong>
-                <span class="option-desc">Aggressive crystal control &amp; flanking armor.</span>
-              </span>
-            </label>
+            <fieldset class="setup-group">
+              <legend>AI OPPONENT</legend>
+              <div class="option-grid two-col">
+                <label class="option-card compact">
+                  <input type="radio" name="difficulty" value="normal" checked>
+                  <span class="option-card-inner">
+                    <strong>NORMAL</strong>
+                    <span class="option-desc">Balanced expansion &amp; raid waves.</span>
+                  </span>
+                </label>
+                <label class="option-card compact">
+                  <input type="radio" name="difficulty" value="brutal">
+                  <span class="option-card-inner">
+                    <strong>BRUTAL</strong>
+                    <span class="option-desc">Aggressive resource control &amp; flanking armor.</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
           </div>
-        </fieldset>
+
+          <div class="skirmish-col">
+            <fieldset class="setup-group menu-settings-group">
+              <legend>GLOBAL SETTINGS &amp; MODE</legend>
+
+              <div class="setting-row">
+                <label for="menu-master-vol" class="setting-label">
+                  <span>MASTER VOLUME</span>
+                  <output id="menu-val-master-vol" for="menu-master-vol" class="setting-val">85%</output>
+                </label>
+                <input type="range" id="menu-master-vol" class="pf-slider" min="0" max="100" step="1" value="85">
+              </div>
+
+              <div class="setting-row">
+                <label for="menu-sfx-vol" class="setting-label">
+                  <span>SFX VOLUME</span>
+                  <output id="menu-val-sfx-vol" for="menu-sfx-vol" class="setting-val">80%</output>
+                </label>
+                <input type="range" id="menu-sfx-vol" class="pf-slider" min="0" max="100" step="1" value="80">
+              </div>
+
+              <div class="setting-row">
+                <label for="menu-music-vol" class="setting-label">
+                  <span>MUSIC VOLUME</span>
+                  <output id="menu-val-music-vol" for="menu-music-vol" class="setting-val">50%</output>
+                </label>
+                <input type="range" id="menu-music-vol" class="pf-slider" min="0" max="100" step="1" value="50">
+              </div>
+
+              <div class="setting-switch-row">
+                <span class="switch-label">GRAPHICS QUALITY</span>
+                <div id="menu-quality" class="quality-group" role="group" aria-label="Menu Graphics Quality">
+                  <button type="button" class="comic-btn quality-btn" data-quality="low">LOW</button>
+                  <button type="button" class="comic-btn quality-btn" data-quality="medium">MED</button>
+                  <button type="button" class="comic-btn quality-btn active" data-quality="high">HIGH</button>
+                </div>
+              </div>
+
+              <div class="setting-switch-row">
+                <label for="menu-outlines" class="switch-label">COMIC INK OUTLINES</label>
+                <input type="checkbox" switch id="menu-outlines" class="pf-switch" checked>
+              </div>
+              <div class="setting-switch-row">
+                <label for="menu-shadows" class="switch-label">DYNAMIC SHADOWS</label>
+                <input type="checkbox" switch id="menu-shadows" class="pf-switch" checked>
+              </div>
+              <div class="setting-switch-row">
+                <label for="menu-bloom" class="switch-label">NEON BLOOM GLOW</label>
+                <input type="checkbox" switch id="menu-bloom" class="pf-switch" checked>
+              </div>
+
+              <div class="setting-switch-row dev-switch-row">
+                <label for="menu-dev-mode" class="switch-label dev-label">DEV MODE (FREE &amp; INSTANT)</label>
+                <input type="checkbox" switch id="menu-dev-mode" class="pf-switch">
+              </div>
+            </fieldset>
+          </div>
+        </div>
 
         <div class="dialog-actions">
           <button type="submit" id="btn-resume-skirmish" value="cancel" class="comic-btn dialog-btn secondary" hidden>RESUME BATTLE</button>
@@ -330,27 +431,26 @@
               <div><dt>WASD / Arrows</dt><dd>Pan tactical camera (or Middle-Mouse drag)</dd></div>
               <div><dt>Wheel / Q E / R</dt><dd>Zoom height / Nudge yaw ±20° / Reset yaw</dd></div>
               <div><dt>1–5 / Ctrl+1–5</dt><dd>Recall control group (2× to center) / Assign group</dd></div>
-              <div><dt>A / S / V / C</dt><dd>Attack-Move / Stop / Recon Sweep / Catalyst Strike</dd></div>
+              <div><dt>A / S / X / V / C</dt><dd>Attack-Move / Stop / EMP Shockwave / Recon Sweep / Catalyst Strike</dd></div>
               <div><dt>I / F2 / T / H</dt><dd>Jump Harvester / All Combat / Tech Tree / Home Yard</dd></div>
-              <div><dt>Space / P / M / N / F</dt><dd>Jump Alert / Pause / Mute SFX / Mute Music / Debug</dd></div>
+              <div><dt>Space / P / B / M / N / O / F</dt><dd>Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug</dd></div>
             </dl>
           </section>
 
           <section class="help-block">
-            <h2>VITRIX ECOLOGY</h2>
+            <h2>VITRIX, ALLOY &amp; ORBITAL SAT</h2>
             <ul class="manual-notes">
-              <li><strong class="viridian">Viridian Vitrix ($14/unit):</strong> Standard crystal bloom. Underground roots spread before surface spires erupt; spreads 2.2× faster near toxic marsh &amp; acid seeps.</li>
-              <li><strong class="voltaic">Voltaic Vitrix ($26/unit):</strong> Rare cyan crystal. High yield, heavy radiation, and <strong>chain-detonates</strong> under explosive fire!</li>
-              <li><strong>Vitrix Corrosion:</strong> Unshielded Enforcer Droids corrode inside crystal fields. Use <em>Purge Droids</em> or armored vehicles.</li>
-              <li><strong>Storage &amp; Power:</strong> Build <em>Crystal Silos</em> to expand credit cap and <em>Turbine Plants</em> to avoid 50% low-power slowdown.</li>
+              <li><strong class="viridian">Viridian Reefs ($14/unit):</strong> Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via Refineries.</li>
+              <li><strong class="voltaic">Voltaic Slag-Vents ($26/unit):</strong> Conductive fumaroles with heavy radiation that <strong>chain-detonate</strong> under explosive fire.</li>
+              <li><strong>Salvage Alloy:</strong> Advanced tech &amp; vehicles require <em>Alloy</em> from your Yard tether, <em>Alloy Smelters</em>, combat wreckage, and capturing field <em>Salvage Relays</em>.</li>
+              <li><strong>Orbital Telemetry Pass:</strong> Your orbiting satellite sweeps the theater periodically, clearing Fog of War along its ground track.</li>
             </ul>
-            <h2>UNIT COUNTERS</h2>
+            <h2>FUTURE WARFARE COUNTERS</h2>
             <ul class="manual-notes">
-              <li><strong>Enforcer Droid:</strong> Agile pulse-carbine droid; corrodes in Vitrix fields.</li>
-              <li><strong>Purge Droid:</strong> Rad-hardened chem-sprayer droid; excels vs droids &amp; bases.</li>
-              <li><strong>Recon Buggy:</strong> High-speed scout &amp; harvester raider.</li>
-              <li><strong>Scrapper Tank:</strong> Core armor; shells can trigger Voltaic chains.</li>
-              <li><strong>Siege Strider:</strong> Long-range mortar artillery vs bases &amp; turrets.</li>
+              <li><strong>Swarm Hive / Carrier:</strong> Launches rocket-armed micro-drones; countered cleanly by <em>EMP Pylons</em> &amp; <em>EMP Disruptors</em>.</li>
+              <li><strong>EMP Disruptor &amp; Shockwave [X]:</strong> Vaporizes airborne drones and stuns enemy robotics.</li>
+              <li><strong>Maglev Rail-Tank:</strong> High-velocity kinetic slug pierces heavy armor across long sightlines.</li>
+              <li><strong>Sat-Link &amp; Palantir Mesh:</strong> Lab research expanding sight, target brackets &amp; drone autonomy.</li>
             </ul>
           </section>
         </div>
@@ -361,12 +461,12 @@
     </div>
   </dialog>
 
-  <!-- Interactive Tech Tree Modal -->
+  <!-- Interactive Node-Graph Tech Tree Modal -->
   <dialog id="tech-dialog" class="comic-dialog tech-dialog" closedby="any" aria-labelledby="tech-title">
     <div class="dialog-chrome">
       <div class="dialog-banner halftone-bg compact">
         <div>
-          <div class="banner-kicker">COMMAND PROGRESSION MATRIX</div>
+          <div class="banner-kicker">COMMAND PROGRESSION MATRIX // DAG TELEMETRY</div>
           <h1 id="tech-title" class="comic-title sm">VITRIX TECH TREE</h1>
         </div>
         <form method="dialog">
@@ -374,14 +474,139 @@
         </form>
       </div>
       <div class="dialog-body tech-body">
-        <div class="tech-legend" aria-label="Status Legend">
-          <span class="tech-pill owned">OWNED / DONE ✓</span>
-          <span class="tech-pill available">AVAILABLE</span>
-          <span class="tech-pill locked">LOCKED</span>
+        <div class="tech-toolbar">
+          <div id="tech-filter-bar" class="tech-filter-bar" role="group" aria-label="Filter Tech Nodes">
+            <button type="button" class="comic-btn tech-filter-btn active" data-filter="all" aria-pressed="true">ALL (29)</button>
+            <button type="button" class="comic-btn tech-filter-btn" data-filter="building" aria-pressed="false">STRUCTURES</button>
+            <button type="button" class="comic-btn tech-filter-btn" data-filter="research" aria-pressed="false">RESEARCH</button>
+            <button type="button" class="comic-btn tech-filter-btn" data-filter="power" aria-pressed="false">POWERS</button>
+          </div>
+          <div class="tech-legend" aria-label="Status Legend">
+            <span class="tech-pill owned">OWNED / DONE ✓</span>
+            <span class="tech-pill active-q">IN QUEUE</span>
+            <span class="tech-pill available">AVAILABLE</span>
+            <span class="tech-pill locked">LOCKED</span>
+            <span class="tech-pan-hint">Drag canvas · Hover or click node to trace dependencies</span>
+          </div>
         </div>
-        <div id="tech-tree-container" class="tech-tree-container"></div>
+
+        <div id="tech-tree-viewport" class="tech-tree-viewport">
+          <div id="tech-tree-container" class="tech-tree-container"></div>
+        </div>
+
+        <div id="tech-inspector" class="tech-inspector" aria-live="polite"></div>
+
         <form method="dialog" class="dialog-actions">
           <button type="submit" value="close" class="comic-btn dialog-btn primary">RETURN TO COMMAND</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Global Audio & Game Settings Modal -->
+  <dialog id="settings-dialog" class="comic-dialog settings-dialog" closedby="any" aria-labelledby="settings-title">
+    <div class="dialog-chrome">
+      <div class="dialog-banner halftone-bg compact">
+        <div>
+          <div class="banner-kicker">COMMAND CONSOLE PREFERENCES</div>
+          <h1 id="settings-title" class="comic-title sm">SYSTEM SETTINGS</h1>
+        </div>
+        <form method="dialog">
+          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Settings" autofocus>✕</button>
+        </form>
+      </div>
+      <div class="dialog-body settings-body">
+        <div class="settings-grid">
+          <section class="help-block settings-block">
+            <h2>AUDIO MIXER</h2>
+            <div class="setting-row">
+              <label for="set-master-vol" class="setting-label">
+                <span>MASTER VOLUME</span>
+                <output id="val-master-vol" for="set-master-vol" class="setting-val">85%</output>
+              </label>
+              <input type="range" id="set-master-vol" class="pf-slider" min="0" max="100" step="1" value="85">
+            </div>
+            <div class="setting-row">
+              <label for="set-sfx-vol" class="setting-label">
+                <span>SFX EFFECTS</span>
+                <output id="val-sfx-vol" for="set-sfx-vol" class="setting-val">80%</output>
+              </label>
+              <input type="range" id="set-sfx-vol" class="pf-slider" min="0" max="100" step="1" value="80">
+            </div>
+            <div class="setting-row">
+              <label for="set-music-vol" class="setting-label">
+                <span>SOUNDTRACK MUSIC</span>
+                <output id="val-music-vol" for="set-music-vol" class="setting-val">50%</output>
+              </label>
+              <input type="range" id="set-music-vol" class="pf-slider" min="0" max="100" step="1" value="50">
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-sfx-mute" class="switch-label">MUTE SFX AUDIO</label>
+              <input type="checkbox" switch id="set-sfx-mute" class="pf-switch">
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-music-mute" class="switch-label">MUTE MUSIC</label>
+              <input type="checkbox" switch id="set-music-mute" class="pf-switch">
+            </div>
+            <div class="setting-btn-row">
+              <button type="button" id="btn-test-sfx" class="comic-btn strip-btn">TEST SFX</button>
+              <button type="button" id="btn-settings-next-track" class="comic-btn strip-btn">NEXT TRACK</button>
+            </div>
+          </section>
+
+          <section class="help-block settings-block">
+            <h2>GRAPHICS, SIM &amp; DEV MODE</h2>
+            <div class="setting-switch-row">
+              <span class="switch-label">GRAPHICS QUALITY</span>
+              <div id="set-quality" class="quality-group" role="group" aria-label="Graphics Quality">
+                <button type="button" class="comic-btn quality-btn" data-quality="low">LOW</button>
+                <button type="button" class="comic-btn quality-btn" data-quality="medium">MED</button>
+                <button type="button" class="comic-btn quality-btn active" data-quality="high">HIGH</button>
+              </div>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-outlines" class="switch-label">COMIC INK OUTLINES</label>
+              <input type="checkbox" switch id="set-outlines" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-shadows" class="switch-label">DYNAMIC SHADOWS</label>
+              <input type="checkbox" switch id="set-shadows" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-bloom" class="switch-label">NEON BLOOM GLOW</label>
+              <input type="checkbox" switch id="set-bloom" class="pf-switch" checked>
+            </div>
+            <div class="setting-row">
+              <label for="set-pan-speed" class="setting-label">
+                <span>CAMERA PAN SPEED</span>
+                <output id="val-pan-speed" for="set-pan-speed" class="setting-val">100%</output>
+              </label>
+              <input type="range" id="set-pan-speed" class="pf-slider" min="50" max="200" step="5" value="100">
+            </div>
+            <div class="setting-switch-row">
+              <span class="switch-label">SIMULATION SPEED</span>
+              <button type="button" id="set-sim-speed" class="comic-btn strip-btn">1×</button>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-edge-scroll" class="switch-label">VIEWPORT EDGE PANNING</label>
+              <input type="checkbox" switch id="set-edge-scroll" class="pf-switch">
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-show-debug" class="switch-label">TELEMETRY HUD OVERLAY</label>
+              <input type="checkbox" switch id="set-show-debug" class="pf-switch">
+            </div>
+            <div class="setting-switch-row dev-switch-row">
+              <label for="set-dev-mode" class="switch-label dev-label">DEV MODE (FREE &amp; INSTANT)</label>
+              <input type="checkbox" switch id="set-dev-mode" class="pf-switch">
+            </div>
+            <div class="setting-btn-row">
+              <button type="button" id="btn-settings-reset" class="comic-btn strip-btn danger-btn">RESET DEFAULTS</button>
+            </div>
+          </section>
+        </div>
+
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="close" class="comic-btn dialog-btn primary">APPLY &amp; CLOSE</button>
         </form>
       </div>
     </div>

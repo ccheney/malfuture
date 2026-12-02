@@ -8,6 +8,7 @@ import {
   MAP_SIZE,
   WORLD_SIZE,
   clamp,
+  lerp,
   angleDiff,
   lerpAngle,
   SeededRNG,
@@ -15,8 +16,11 @@ import {
 import {
   SIM_DT,
   STARTING_CREDITS,
+  STARTING_ALLOY,
   BASE_STORAGE,
   BUILD_RADIUS_TILES,
+  BASE_ALLOY_TRICKLE,
+  SALVAGE_RELAY_RATE,
   FACTIONS,
   BUILDINGS,
   UNITS,
@@ -53,6 +57,8 @@ function createTeamState(id, factionId) {
     id,
     faction,
     credits: STARTING_CREDITS,
+    alloy: STARTING_ALLOY,
+    alloyIncome: BASE_ALLOY_TRICKLE,
     storageCap: BASE_STORAGE,
     powerProduced: 0,
     powerConsumed: 0,
@@ -62,6 +68,7 @@ function createTeamState(id, factionId) {
     research: new Set(),
     powerCooldowns: {
       recon_sweep: 0,
+      emp_shockwave: 0,
       catalyst_strike: 0,
     },
     queues: {
@@ -82,8 +89,10 @@ export class Simulation {
       difficulty = 'normal',
       seed = 1337,
       enableAI = true,
+      devMode = false,
     } = options;
 
+    this.devMode = Boolean(devMode);
     this.seed = seed >>> 0;
     this.rng = new SeededRNG(this.seed);
     this.tick = 0;
@@ -113,9 +122,43 @@ export class Simulation {
     this.audioEvents = [];
     this.nextAudioSeq = 1;
 
+    // Neutral map Salvage Relays (captured by ground/air presence to generate Alloy/s)
+    this.salvageNodes = (this.map.salvageNodes || []).map((n, idx) => {
+      const w = this.map.tileToWorld(n.tx, n.tz);
+      return {
+        id: idx + 1,
+        tx: n.tx,
+        tz: n.tz,
+        x: w.x,
+        y: this.map.getHeightAtWorld(w.x, w.z),
+        z: w.z,
+        owner: -1,
+        captureTeam: -1,
+        captureProgress: 0,
+        animPhase: (idx * 1.37) % (Math.PI * 2),
+      };
+    });
+
+    // Orbiting LEO Space Infrastructure Sweep (clears Fog of War on periodic orbital passes)
+    this.orbitalSat = {
+      active: true,
+      passIndex: 0,
+      progress: 0.14,
+      passDuration: 28,
+      gapDuration: 16,
+      gapTimer: 0,
+      radiusTiles: 22,
+      startX: 16,
+      startZ: WORLD_SIZE - 16,
+      endX: WORLD_SIZE - 16,
+      endZ: 16,
+      x: lerp(16, WORLD_SIZE - 16, 0.14),
+      z: lerp(WORLD_SIZE - 16, 16, 0.14),
+    };
+
     this.stats = [
-      { harvested: 0, earned: 0, unitsBuilt: 0, unitsLost: 0, buildingsBuilt: 0, kills: 0 },
-      { harvested: 0, earned: 0, unitsBuilt: 0, unitsLost: 0, buildingsBuilt: 0, kills: 0 },
+      { harvested: 0, earned: 0, alloyEarned: 0, unitsBuilt: 0, unitsLost: 0, buildingsBuilt: 0, kills: 0 },
+      { harvested: 0, earned: 0, alloyEarned: 0, unitsBuilt: 0, unitsLost: 0, buildingsBuilt: 0, kills: 0 },
     ];
 
     this.winner = null;
@@ -157,10 +200,10 @@ export class Simulation {
     this.fog.update(this, 0);
     const spawn0 = this.map.spawns?.[0];
     if (spawn0) {
-      // Reveal 18-tile radius around Team 0's spawn
-      this.fog.revealCircle(spawn0.tx + 0.5, spawn0.tz + 0.5, 18);
+      // Reveal 20-tile radius around Team 0's spawn
+      this.fog.revealCircle(spawn0.tx + 0.5, spawn0.tz + 0.5, 20);
 
-      // Reveal nearest riverbank crystal field
+      // Reveal nearest bio-mineral Vitrix field
       let bestCrystal = null;
       let bestDist = Infinity;
       for (let i = 0; i < this.map.initialCrystals.length; i++) {
@@ -172,8 +215,28 @@ export class Simulation {
         }
       }
       if (bestCrystal) {
-        this.fog.revealCircle(bestCrystal.tx + 0.5, bestCrystal.tz + 0.5, 9);
+        this.fog.revealCircle(bestCrystal.tx + 0.5, bestCrystal.tz + 0.5, 10);
       }
+
+      // Reveal nearest Salvage Relay
+      let bestSalvage = null;
+      let bestSalvageDist = Infinity;
+      for (let i = 0; i < this.salvageNodes.length; i++) {
+        const s = this.salvageNodes[i];
+        const d = Math.hypot(s.tx - spawn0.tx, s.tz - spawn0.tz);
+        if (d < bestSalvageDist) {
+          bestSalvageDist = d;
+          bestSalvage = s;
+        }
+      }
+      if (bestSalvage) {
+        this.fog.revealCircle(bestSalvage.tx + 0.5, bestSalvage.tz + 0.5, 9);
+      }
+
+      if (this.orbitalSat?.active) {
+        this.fog.revealCircle(this.orbitalSat.x / TILE_SIZE, this.orbitalSat.z / TILE_SIZE, this.orbitalSat.radiusTiles);
+      }
+
       this.fog.syncTexData();
       this.fog.version++;
     }
@@ -181,18 +244,26 @@ export class Simulation {
 
   _updateFog() {
     this.fog.update(this, 0);
+    let extraReveal = false;
+
+    if (this.orbitalSat?.active) {
+      const satR = this.teams[0]?.research?.has('upg_sat_optics') ? 30 : (this.orbitalSat.radiusTiles || 22);
+      this.fog.revealCircle(this.orbitalSat.x / TILE_SIZE, this.orbitalSat.z / TILE_SIZE, satR);
+      extraReveal = true;
+    }
+
     if (this.reconZones.length > 0) {
-      let revealed = false;
       for (let i = 0; i < this.reconZones.length; i++) {
         const rz = this.reconZones[i];
         if (rz.team !== 0 || rz.life <= 0) continue;
         this.fog.revealCircle(rz.tx + 0.5, rz.tz + 0.5, rz.radiusTiles);
-        revealed = true;
+        extraReveal = true;
       }
-      if (revealed) {
-        this.fog.syncTexData();
-        this.fog.version++;
-      }
+    }
+
+    if (extraReveal) {
+      this.fog.syncTexData();
+      this.fog.version++;
     }
   }
 
@@ -359,12 +430,20 @@ export class Simulation {
     return true;
   }
 
+  setDevMode(enabled) {
+    this.devMode = Boolean(enabled);
+  }
+
+  isFreeBuild(team) {
+    return this.devMode && team === 0;
+  }
+
   placeBuilding(team, type, tx, tz, options = {}) {
     const def = BUILDINGS[type];
     if (!def) return null;
     const ts = this.teams[team];
     const free = !!options.free;
-    const instant = !!options.instant;
+    const instant = !!options.instant || this.isFreeBuild(team);
 
     if (this.buildings.some((b) => b.team === team && b.hp > 0)) {
       if (!this.canPlaceBuilding(team, type, tx, tz)) return null;
@@ -375,11 +454,14 @@ export class Simulation {
     const fromReady = ts.readyBuilding === type;
     if (!free && !fromReady) {
       if (!this.hasPrereqs(team, def.prereq)) return null;
-      if (ts.credits < def.cost) return null;
-      ts.credits -= def.cost;
+      if (!this.isFreeBuild(team)) {
+        if (ts.credits < def.cost) return null;
+        ts.credits -= def.cost;
+      }
     }
     if (fromReady) {
       ts.readyBuilding = null;
+      ts.readyBuildingFree = false;
     }
 
     const faction = this.getFaction(team);
@@ -400,7 +482,7 @@ export class Simulation {
       }
     }
 
-    const sightBonus = ts.research.has('upg_sensors') ? 3 : 0;
+    const sightBonus = (ts.research.has('upg_sensors') ? 3 : 0) + (ts.research.has('upg_sat_optics') ? 4 : 0);
 
     const building = {
       id: this.nextEntityId++,
@@ -425,6 +507,7 @@ export class Simulation {
       recoil: 0,
       charge: 0,
       hitFlash: 0,
+      empTimer: 0,
       kills: 0,
       buildAnim: instant ? 1.0 : 0.05,
       buildProgress: instant ? 1.0 : 0.05,
@@ -483,13 +566,17 @@ export class Simulation {
   canQueueProduction(team, category, type) {
     const ts = this.teams[team];
     if (!ts) return false;
+    const freeBuild = this.isFreeBuild(team);
 
     if (category === 'building') {
       const def = BUILDINGS[type];
       if (!def || !def.buildable) return false;
       if (ts.readyBuilding || ts.queues.building.length > 0) return false;
       if (!this.hasPrereqs(team, def.prereq)) return false;
-      if (ts.credits < def.cost) return false;
+      if (!freeBuild) {
+        if (ts.credits < def.cost) return false;
+        if ((ts.alloy ?? 0) < (def.alloyCost || 0)) return false;
+      }
       return true;
     }
 
@@ -497,7 +584,10 @@ export class Simulation {
     if (!def || def.category !== category) return false;
     if (ts.queues[category].length >= 5) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
-    if (ts.credits < def.cost) return false;
+    if (!freeBuild) {
+      if (ts.credits < def.cost) return false;
+      if ((ts.alloy ?? 0) < (def.alloyCost || 0)) return false;
+    }
     return true;
   }
 
@@ -505,10 +595,41 @@ export class Simulation {
     if (!this.canQueueProduction(team, category, type)) return false;
     const ts = this.teams[team];
     const def = category === 'building' ? BUILDINGS[type] : UNITS[type];
-    ts.credits -= def.cost;
+    const freeBuild = this.isFreeBuild(team);
+    const creditCost = freeBuild ? 0 : def.cost;
+    const alloyCost = freeBuild ? 0 : (def.alloyCost || 0);
+    ts.credits -= creditCost;
+    ts.alloy -= alloyCost;
+
+    if (freeBuild) {
+      if (category === 'building') {
+        ts.readyBuilding = type;
+        ts.readyBuildingFree = true;
+        this.pushAudioEvent('build_complete', { type, team });
+        return true;
+      }
+      const trainerType = def?.trainer || (category === 'droid' ? 'droidbay' : 'factory');
+      const trainer =
+        this.buildings.find((b) => b.team === team && b.hp > 0 && !b.poweredOff && b.type === trainerType)
+        || this.buildings.find((b) => b.team === team && b.hp > 0 && b.type === trainerType);
+      if (trainer) {
+        const exitTile = def?.flying ? null : this.findExitTileNearBuilding(trainer);
+        const exitWorld = exitTile
+          ? this.map.tileToWorld(exitTile.tx, exitTile.tz)
+          : { x: trainer.x, z: trainer.z + (def?.flying ? 0 : trainer.h) };
+        const unit = this.spawnUnit(team, type, exitWorld.x, exitWorld.z, trainer.turretYaw);
+        if (unit && unit.type !== 'harvester' && trainer.rallyPoint) {
+          this.issueMove([unit.id], trainer.rallyPoint.x, trainer.rallyPoint.z, { attackMove: true });
+        }
+        this.pushAudioEvent('unit_ready', { type, team });
+        return true;
+      }
+    }
+
     ts.queues[category].push({
       type,
-      cost: def.cost,
+      cost: creditCost,
+      alloyCost,
       progress: 0,
       buildTime: def.buildTime,
     });
@@ -520,14 +641,21 @@ export class Simulation {
     if (!ts) return false;
     if (category === 'building' && ts.readyBuilding && ts.queues.building.length === 0) {
       const def = BUILDINGS[ts.readyBuilding];
-      if (def) ts.credits += def.cost;
+      if (def && !ts.readyBuildingFree && !this.isFreeBuild(team)) {
+        ts.credits += def.cost;
+        ts.alloy += def.alloyCost || 0;
+      }
       ts.readyBuilding = null;
+      ts.readyBuildingFree = false;
       return true;
     }
     const q = ts.queues[category];
     if (!q || index < 0 || index >= q.length) return false;
     const [removed] = q.splice(index, 1);
-    if (removed) ts.credits += removed.cost;
+    if (removed) {
+      ts.credits += removed.cost;
+      ts.alloy += removed.alloyCost || 0;
+    }
     return true;
   }
 
@@ -539,7 +667,10 @@ export class Simulation {
     if (ts.queues.research.some((r) => r.id === researchId || r.type === researchId)) return false;
     if (ts.queues.research.length >= 6) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
-    if (ts.credits < def.cost) return false;
+    if (!this.isFreeBuild(team)) {
+      if (ts.credits < def.cost) return false;
+      if ((ts.alloy ?? 0) < (def.alloyCost || 0)) return false;
+    }
     return true;
   }
 
@@ -547,11 +678,28 @@ export class Simulation {
     if (!this.canQueueResearch(team, researchId)) return false;
     const ts = this.teams[team];
     const def = RESEARCH[researchId];
-    ts.credits -= def.cost;
+    const freeBuild = this.isFreeBuild(team);
+    const creditCost = freeBuild ? 0 : def.cost;
+    const alloyCost = freeBuild ? 0 : (def.alloyCost || 0);
+    ts.credits -= creditCost;
+    ts.alloy -= alloyCost;
+
+    if (freeBuild) {
+      ts.research.add(researchId);
+      this._applyResearchBonuses(team, researchId);
+      this.pushAudioEvent('research_complete', { id: researchId, team });
+      if (team === 0) {
+        const yard = this.buildings.find((b) => b.team === 0 && b.hp > 0);
+        this.pushAlert('research', `${def?.name || researchId} complete!`, yard?.x || 24, yard?.z || 134, 0);
+      }
+      return true;
+    }
+
     ts.queues.research.push({
       id: researchId,
       type: researchId,
-      cost: def.cost,
+      cost: creditCost,
+      alloyCost,
       progress: 0,
       buildTime: def.buildTime,
     });
@@ -564,7 +712,10 @@ export class Simulation {
     const q = ts.queues.research;
     if (!q || index < 0 || index >= q.length) return false;
     const [removed] = q.splice(index, 1);
-    if (removed) ts.credits += removed.cost;
+    if (removed) {
+      ts.credits += removed.cost;
+      ts.alloy += removed.alloyCost || 0;
+    }
     return true;
   }
 
@@ -585,7 +736,7 @@ export class Simulation {
     }
     u.maxHp = newMax;
 
-    u.sight = def.sight + (ts.research.has('upg_sensors') ? 3 : 0);
+    u.sight = def.sight + (ts.research.has('upg_sensors') ? 3 : 0) + (ts.research.has('upg_sat_optics') ? 4 : 0);
 
     if (u.category === 'droid' && ts.research.has('upg_rad_shield')) {
       u.radResist = Math.min(1.0, def.radResist + 0.75);
@@ -611,12 +762,13 @@ export class Simulation {
       }
     }
 
-    if (researchId === 'upg_sensors') {
+    if (researchId === 'upg_sensors' || researchId === 'upg_sat_optics') {
+      const bonus = (ts.research.has('upg_sensors') ? 3 : 0) + (ts.research.has('upg_sat_optics') ? 4 : 0);
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
         if (b && b.team === team && b.hp > 0) {
           const def = BUILDINGS[b.type];
-          if (def) b.sight = def.sight + 3;
+          if (def) b.sight = def.sight + bonus;
         }
       }
       if (team === 0) this._updateFog();
@@ -707,6 +859,86 @@ export class Simulation {
       });
       this.pushAudioEvent('recon_sweep', { x: gx, z: gz, team });
       if (team === 0) this._updateFog();
+      return true;
+    }
+
+    if (powerId === 'emp_shockwave') {
+      const hasEmpTower = this.buildings.some(
+        (b) => b.team === team && b.hp > 0 && b.type === 'emptower' && !b.poweredOff
+      );
+      if (!hasEmpTower) return false;
+
+      const cd = ts.research.has('upg_swarm_ai') ? def.reducedCooldown : def.cooldown;
+      ts.powerCooldowns.emp_shockwave = cd;
+      const radius = def.radius || 10.5;
+      const baseDmg = def.damage || 85;
+      const empDur = def.empDuration || 5.0;
+      const gy = this.map.getHeightAtWorld(gx, gz);
+
+      const launcher = this.buildings.find(
+        (b) => b.team === team && b.hp > 0 && b.type === 'emptower' && !b.poweredOff
+      );
+
+      const killedSwarms = this._interceptProjectilesInRadius(gx, gz, radius + 2.0, team);
+
+      for (let i = this.units.length - 1; i >= 0; i--) {
+        const u = this.units[i];
+        if (!u || u.hp <= 0 || u.team === team) continue;
+        const d = Math.hypot(u.x - gx, u.z - gz);
+        if (d <= radius + (u.radius || 0.5)) {
+          u.empTimer = Math.max(u.empTimer || 0, empDur);
+          const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
+          const mult = u.flying ? 2.2 : u.category === 'droid' ? 1.5 : 1.0;
+          this.damageUnit(u, baseDmg * mult * falloff, launcher);
+        }
+      }
+      for (let i = this.buildings.length - 1; i >= 0; i--) {
+        const b = this.buildings[i];
+        if (!b || b.hp <= 0 || b.team === team) continue;
+        const bRadius = Math.max(b.w, b.h) * 0.8;
+        const d = Math.hypot(b.x - gx, b.z - gz);
+        if (d <= radius + bRadius) {
+          b.empTimer = Math.max(b.empTimer || 0, empDur * 0.8);
+          const falloff = 1.0 - 0.35 * clamp(d / (radius + bRadius), 0, 1);
+          this.damageBuilding(b, baseDmg * 0.55 * falloff, launcher);
+        }
+      }
+
+      this.effects.push({
+        type: 'emp_dome',
+        x: gx,
+        y: gy + 0.35,
+        z: gz,
+        radius,
+        life: 0.9,
+        maxLife: 0.9,
+      });
+      this.lights.push({
+        x: gx,
+        y: gy + 3.0,
+        z: gz,
+        r: 0.32,
+        g: 0.85,
+        b: 1.0,
+        intensity: 4.2,
+        radius: radius * 1.4,
+        life: 0.32,
+        maxLife: 0.32,
+      });
+      if (killedSwarms > 0) {
+        this.popups.push({
+          text: `EMP INTERCEPT ×${killedSwarms}`,
+          x: gx,
+          y: gy + 2.6,
+          z: gz,
+          team,
+          color: '#2cf6ff',
+          life: 1.3,
+          maxLife: 1.3,
+        });
+      }
+      this.pushAudioEvent('emp_shockwave', { x: gx, z: gz, team, big: true });
+      this.pushAlert('power', 'EMP SHOCKWAVE DEPLOYED!', gx, gz, team);
       return true;
     }
 
@@ -875,7 +1107,7 @@ export class Simulation {
     const sy = this.map.getHeightAtWorld(sx, sz) + hoverHeight;
     const armorMult = type !== 'harvester' && ts?.research?.has('upg_armor_hp') ? 1.2 : 1.0;
     const maxHp = Math.round(def.hp * faction.hpMult * armorMult);
-    const sightBonus = ts?.research?.has('upg_sensors') ? 3 : 0;
+    const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
     const radResist = def.category === 'droid' && ts?.research?.has('upg_rad_shield')
       ? Math.min(1.0, def.radResist + 0.75)
       : def.radResist;
@@ -889,6 +1121,8 @@ export class Simulation {
       team,
       flying,
       hoverHeight,
+      maglev: !!def.maglev,
+      hoverOffset: def.hoverOffset || 0,
       isEngineer: !!def.isEngineer,
       x: sx,
       y: sy,
@@ -902,6 +1136,7 @@ export class Simulation {
       turretYaw: yaw,
       roll: 0,
       hitFlash: 0,
+      empTimer: 0,
       kills: 0,
       vetRank: 0,
       hp: maxHp,
@@ -1203,6 +1438,7 @@ export class Simulation {
       u.prevZ = u.z;
       u.prevYaw = u.yaw;
       u.hitFlash = Math.max(0, (u.hitFlash || 0) - stepDt * 6);
+      u.empTimer = Math.max(0, (u.empTimer || 0) - stepDt);
     }
     for (let i = 0; i < this.projectiles.length; i++) {
       const p = this.projectiles[i];
@@ -1215,6 +1451,7 @@ export class Simulation {
       const b = this.buildings[i];
       if (!b) continue;
       b.hitFlash = Math.max(0, (b.hitFlash || 0) - stepDt * 6);
+      b.empTimer = Math.max(0, (b.empTimer || 0) - stepDt);
       b.buildProgress = b.buildAnim ?? 1.0;
     }
 
@@ -1225,6 +1462,7 @@ export class Simulation {
     for (let t = 0; t < 2; t++) {
       const cds = this.teams[t].powerCooldowns;
       cds.recon_sweep = Math.max(0, cds.recon_sweep - stepDt);
+      cds.emp_shockwave = Math.max(0, (cds.emp_shockwave || 0) - stepDt);
       cds.catalyst_strike = Math.max(0, cds.catalyst_strike - stepDt);
     }
     for (let i = this.reconZones.length - 1; i >= 0; i--) {
@@ -1234,6 +1472,8 @@ export class Simulation {
       }
     }
 
+    this._updateOrbitalSatellite(stepDt);
+    this._updateSalvageAndAlloy(stepDt);
     this._updateProduction(stepDt);
     this._updateBuildings(stepDt);
 
@@ -1252,6 +1492,136 @@ export class Simulation {
     }
 
     this._checkVictory();
+  }
+
+  _updateOrbitalSatellite(dt) {
+    const sat = this.orbitalSat;
+    if (!sat) return;
+    const hasSatLink = this.teams[0]?.research?.has('upg_sat_optics');
+    const lanes = [
+      [16, WORLD_SIZE - 16, WORLD_SIZE - 16, 16],
+      [WORLD_SIZE * 0.14, WORLD_SIZE * 0.62, WORLD_SIZE * 0.68, WORLD_SIZE * 0.10],
+      [WORLD_SIZE * 0.34, WORLD_SIZE * 0.90, WORLD_SIZE * 0.88, WORLD_SIZE * 0.36],
+    ];
+
+    if (sat.active) {
+      sat.progress += dt / Math.max(4, sat.passDuration);
+      if (sat.progress >= 1.0) {
+        sat.active = false;
+        sat.progress = 0;
+        sat.gapTimer = hasSatLink ? 8.0 : sat.gapDuration;
+      } else {
+        sat.x = lerp(sat.startX, sat.endX, sat.progress);
+        sat.z = lerp(sat.startZ, sat.endZ, sat.progress);
+      }
+    } else {
+      sat.gapTimer = Math.max(0, sat.gapTimer - dt);
+      if (sat.gapTimer <= 0) {
+        sat.passIndex = (sat.passIndex + 1) % lanes.length;
+        const lane = lanes[sat.passIndex];
+        sat.startX = lane[0];
+        sat.startZ = lane[1];
+        sat.endX = lane[2];
+        sat.endZ = lane[3];
+        sat.x = sat.startX;
+        sat.z = sat.startZ;
+        sat.progress = 0;
+        sat.active = true;
+      }
+    }
+  }
+
+  _updateSalvageAndAlloy(dt) {
+    // 1. Update neutral/contested Salvage Relay capture points
+    for (let i = 0; i < this.salvageNodes.length; i++) {
+      const node = this.salvageNodes[i];
+      node.animPhase = (node.animPhase || 0) + dt * 1.4;
+      let t0Count = 0;
+      let t1Count = 0;
+      for (let ui = 0; ui < this.units.length; ui++) {
+        const u = this.units[ui];
+        if (!u || u.hp <= 0) continue;
+        if (Math.hypot(u.x - node.x, u.z - node.z) <= 7.5) {
+          if (u.team === 0) t0Count++;
+          else if (u.team === 1) t1Count++;
+        }
+      }
+
+      if (t0Count > 0 && t1Count === 0 && node.owner !== 0) {
+        if (node.captureTeam !== 0) {
+          node.captureTeam = 0;
+          node.captureProgress = 0;
+        }
+        node.captureProgress = Math.min(1, node.captureProgress + dt / 3.5);
+        if (node.captureProgress >= 1) {
+          node.owner = 0;
+          node.captureProgress = 0;
+          node.captureTeam = -1;
+          this.popups.push({
+            text: 'SALVAGE RELAY CAPTURED!',
+            x: node.x,
+            y: node.y + 3.4,
+            z: node.z,
+            team: 0,
+            color: '#f5c438',
+            life: 1.8,
+            maxLife: 1.8,
+          });
+          this.pushAlert('capture', 'SALVAGE RELAY ONLINE (+8 ALLOY/s)', node.x, node.z, 0);
+          this.pushAudioEvent('capture', { x: node.x, z: node.z, team: 0 });
+        }
+      } else if (t1Count > 0 && t0Count === 0 && node.owner !== 1) {
+        if (node.captureTeam !== 1) {
+          node.captureTeam = 1;
+          node.captureProgress = 0;
+        }
+        node.captureProgress = Math.min(1, node.captureProgress + dt / 3.5);
+        if (node.captureProgress >= 1) {
+          node.owner = 1;
+          node.captureProgress = 0;
+          node.captureTeam = -1;
+          this.popups.push({
+            text: 'RELAY LOST',
+            x: node.x,
+            y: node.y + 3.4,
+            z: node.z,
+            team: 1,
+            color: '#ff463d',
+            life: 1.8,
+            maxLife: 1.8,
+          });
+        }
+      } else if (t0Count === 0 && t1Count === 0 && node.captureProgress > 0) {
+        node.captureProgress = Math.max(0, node.captureProgress - dt * 0.25);
+        if (node.captureProgress <= 0) node.captureTeam = -1;
+      }
+    }
+
+    // 2. Accumulate per-second Alloy income from Yard orbital tether, Alloy Smelters & Salvage Relays
+    for (let t = 0; t < 2; t++) {
+      const ts = this.teams[t];
+      let rate = 0;
+      let hasYard = false;
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (!b || b.hp <= 0 || b.team !== t || b.poweredOff) continue;
+        if (b.type === 'yard') hasYard = true;
+        const bDef = BUILDINGS[b.type];
+        if (bDef?.alloyRate) {
+          rate += bDef.alloyRate * (ts.lowPower ? 0.5 : 1.0);
+        }
+      }
+      if (hasYard) rate += BASE_ALLOY_TRICKLE;
+      for (let i = 0; i < this.salvageNodes.length; i++) {
+        if (this.salvageNodes[i].owner === t) {
+          rate += SALVAGE_RELAY_RATE;
+        }
+      }
+      ts.alloyIncome = rate;
+      const gained = rate * dt;
+      ts.alloy = (ts.alloy ?? 0) + gained;
+      if (this.stats[t]) this.stats[t].alloyEarned = (this.stats[t].alloyEarned || 0) + gained;
+    }
   }
 
   _updateProduction(dt) {
@@ -1350,8 +1720,10 @@ export class Simulation {
       // Building self-repair
       if (b.repairing && b.hp < b.maxHp) {
         const ts = this.teams[b.team];
-        if (ts.credits > 0) {
-          const heal = Math.min(b.maxHp - b.hp, 25 * dt);
+        const heal = Math.min(b.maxHp - b.hp, 25 * dt);
+        if (this.isFreeBuild(b.team)) {
+          b.hp += heal;
+        } else if (ts.credits > 0) {
           const def = BUILDINGS[b.type];
           const repairCost = (heal / b.maxHp) * (def?.cost || 500) * 0.35;
           if (ts.credits >= repairCost) {
@@ -1404,27 +1776,48 @@ export class Simulation {
         }
       }
 
-      // Defensive structures (Turret, SAM Site & Prism Obelisk)
+      // Defensive structures (Turret, SAM, Hive Pod, EMP Pylon & Prism Obelisk)
       if (b.weapon) {
         if (b.poweredOff || (b.requiresPower && ts.lowPower)) {
           b.charge = Math.max(0, b.charge - dt * 1.5);
           continue;
         }
 
+        const empRate = (b.empTimer || 0) > 0 ? 0.35 : 1.0;
         const obeliskMult = b.type === 'obelisk' && ts.research.has('upg_power_grid') ? 1.2 : 1.0;
-        const effectiveCd = b.weapon.cooldown / obeliskMult;
-        b.cooldown = Math.max(0, b.cooldown - dt * ts.powerFactor);
+        const aiRateMult = ts.research.has('upg_ai_telemetry') ? 1.2 : 1.0;
+        const effectiveCd = b.weapon.cooldown / (obeliskMult * aiRateMult);
+        b.cooldown = Math.max(0, b.cooldown - dt * ts.powerFactor * empRate);
         if (b.requiresPower) {
           b.charge = clamp(1.0 - b.cooldown / effectiveCd, 0, 1);
         }
 
-        const target = this._findBestTarget(b.x, b.z, b.team, b.weapon.range, b.weapon);
+        if ((b.empTimer || 0) > 1.5) continue;
+
+        const effRange = this._getEffectiveRange(b.team, b.weapon);
+        const target = this._findBestTarget(b.x, b.z, b.team, effRange, b.weapon);
+
+        // Active EMP Pylon also auto-pulses if hostile swarm/missile projectiles enter range
+        let incomingSwarm = null;
+        if (!target && b.weapon.interceptsSwarms && b.cooldown <= 0) {
+          incomingSwarm = this.projectiles.find(
+            (p) =>
+              p &&
+              p.team !== b.team &&
+              p.interceptable &&
+              Math.hypot(p.x - b.x, p.z - b.z) <= effRange
+          );
+        }
+
         if (target) {
           const targetYaw = Math.atan2(target.x - b.x, target.z - b.z);
           b.turretYaw = lerpAngle(b.turretYaw, targetYaw, clamp(6.0 * dt, 0, 1));
-          if (b.cooldown <= 0 && Math.abs(angleDiff(b.turretYaw, targetYaw)) < 0.45) {
+          const isOmni = b.weapon.projectile === 'emp_pulse' || b.weapon.projectile === 'swarm';
+          if (b.cooldown <= 0 && (isOmni || Math.abs(angleDiff(b.turretYaw, targetYaw)) < 0.45)) {
             this._fireWeapon(b, b.weapon, target);
           }
+        } else if (incomingSwarm) {
+          this._fireWeapon(b, b.weapon, incomingSwarm);
         }
       }
     }
@@ -1438,7 +1831,7 @@ export class Simulation {
       const u = this.units[i];
       if (!u || u.hp <= 0) continue;
 
-      u.cooldown = Math.max(0, u.cooldown - dt);
+      u.cooldown = Math.max(0, u.cooldown - dt * ((u.empTimer || 0) > 0 ? 0.35 : 1.0));
       u.recoil *= Math.exp(-dt * 12);
 
       // Harvester self-repair + Elite Veterancy regen
@@ -1924,15 +2317,16 @@ export class Simulation {
     }
 
     // 2. Auto-acquire enemy when IDLE or ATTACK_MOVE based on stance
+    const effWeaponRange = weapon ? this._getEffectiveRange(u.team, weapon) : 0;
     if (!target && weapon && (u.state === 'IDLE' || u.state === 'ATTACK_MOVE')) {
       let scanRange;
       if (stance === 'hold') {
-        scanRange = weapon.range;
+        scanRange = effWeaponRange;
       } else if (stance === 'guard') {
-        scanRange = weapon.range * 1.4;
+        scanRange = effWeaponRange * 1.4;
       } else {
         // aggressive: actively engages threats in sight
-        scanRange = Math.max(u.sight || 8, weapon.range + 4.0);
+        scanRange = Math.max(u.sight || 8, effWeaponRange + 4.0);
       }
 
       if (stance === 'guard' && u.guardAnchor && u.state === 'IDLE') {
@@ -1949,7 +2343,7 @@ export class Simulation {
         this._advanceWaypointOrPatrol(u);
       }
       if (weapon) {
-        const opp = this._findBestTarget(u.x, u.z, u.team, weapon.range, weapon);
+        const opp = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon);
         if (opp) this._aimAndFire(u, opp, dt);
         else u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
       }
@@ -1960,7 +2354,7 @@ export class Simulation {
     if (target && weapon) {
       const dist = Math.hypot(target.x - u.x, target.z - u.z);
       const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : (target.radius || 0.5);
-      const effectiveRange = weapon.range + targetRadius;
+      const effectiveRange = effWeaponRange + targetRadius;
 
       if (stance === 'hold' && dist > effectiveRange) {
         // 'hold' never chases out of weapon range
@@ -1969,7 +2363,7 @@ export class Simulation {
         if (u.state === 'ATTACKING') u.state = 'IDLE';
       } else if (stance === 'guard' && u.guardAnchor && dist > effectiveRange && u.state !== 'ATTACKING') {
         const anchorDist = Math.hypot(target.x - u.guardAnchor.x, target.z - u.guardAnchor.z);
-        if (anchorDist > weapon.range * 1.4 + targetRadius) {
+        if (anchorDist > effWeaponRange * 1.4 + targetRadius) {
           target = null;
         }
       }
@@ -1979,7 +2373,7 @@ export class Simulation {
     if (target && weapon) {
       const dist = Math.hypot(target.x - u.x, target.z - u.z);
       const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : (target.radius || 0.5);
-      const effectiveRange = weapon.range + targetRadius;
+      const effectiveRange = effWeaponRange + targetRadius;
 
       if (dist > effectiveRange) {
         if (stance === 'guard' && !u.guardAnchor) {
@@ -2049,10 +2443,11 @@ export class Simulation {
       u.yaw = lerpAngle(u.yaw, targetYaw, clamp(u.turnRate * dt, 0, 1));
     }
 
-    if (!canFire) return;
+    if (!canFire || (u.empTimer || 0) > 1.5) return;
     const dist = Math.hypot(target.x - u.x, target.z - u.z);
     const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : (target.radius || 0.5);
-    if (dist <= u.weapon.range + targetRadius && u.cooldown <= 0 && Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.4) {
+    const effRange = this._getEffectiveRange(u.team, u.weapon);
+    if (dist <= effRange + targetRadius && u.cooldown <= 0 && Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.4) {
       this._fireWeapon(u, u.weapon, target);
     }
   }
@@ -2090,7 +2485,8 @@ export class Simulation {
     const angVel = angleDiff(prevYaw, u.yaw) / dt;
     u.roll = clamp(angVel * 0.15, -0.18, 0.18);
 
-    const stepDist = Math.min(dist, u.speed * dt);
+    const empSpeedMult = (u.empTimer || 0) > 0 ? 0.35 : 1.0;
+    const stepDist = Math.min(dist, u.speed * empSpeedMult * dt);
     const dirX = dx / dist;
     const dirZ = dz / dist;
     const nx = clamp(u.x + dirX * stepDist, 1.0, WORLD_SIZE - 1.0);
@@ -2162,13 +2558,42 @@ export class Simulation {
     return best;
   }
 
+  _getEffectiveRange(team, weapon) {
+    if (!weapon) return 0;
+    const ts = this.teams[team];
+    return weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0);
+  }
+
+  _interceptProjectilesInRadius(wx, wz, radius, friendlyTeam) {
+    let killed = 0;
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      if (!p || p.team === friendlyTeam || !p.interceptable) continue;
+      if (Math.hypot(p.x - wx, p.z - wz) <= radius) {
+        this.effects.push({
+          type: 'emp_zap',
+          x: p.x,
+          y: p.y ?? 1.5,
+          z: p.z,
+          radius: 1.1,
+          life: 0.35,
+          maxLife: 0.35,
+        });
+        this.projectiles.splice(i, 1);
+        killed++;
+      }
+    }
+    return killed;
+  }
+
   _fireWeapon(attacker, weapon, target) {
     const ts = this.teams[attacker.team];
     const obeliskRateMult =
       attacker.kind === 'building' && attacker.type === 'obelisk' && ts?.research?.has('upg_power_grid')
         ? 1.2
         : 1.0;
-    attacker.cooldown = weapon.cooldown / obeliskRateMult;
+    const aiRateMult = ts?.research?.has('upg_ai_telemetry') ? 1.2 : 1.0;
+    attacker.cooldown = weapon.cooldown / (obeliskRateMult * aiRateMult);
     attacker.recoil = -0.35;
 
     const faction = this.getFaction(attacker.team);
@@ -2192,9 +2617,111 @@ export class Simulation {
       maxLife: 0.12,
     });
 
+    // Aegis EMP Pylon microwave dome: intercepts hostile swarms/missiles & EMP-stuns machines in radius
+    if (weapon.projectile === 'emp_pulse') {
+      const pulseR = this._getEffectiveRange(attacker.team, weapon);
+      const gy = this.map.getHeightAtWorld(attacker.x, attacker.z);
+      const killed = this._interceptProjectilesInRadius(attacker.x, attacker.z, pulseR, attacker.team);
+
+      for (let i = this.units.length - 1; i >= 0; i--) {
+        const u = this.units[i];
+        if (!u || u.hp <= 0 || u.team === attacker.team) continue;
+        const d = Math.hypot(u.x - attacker.x, u.z - attacker.z);
+        if (d <= pulseR + (u.radius || 0.5)) {
+          u.empTimer = Math.max(u.empTimer || 0, weapon.empDuration || 3.5);
+          this._applyWeaponDamage(u, dmg, weapon, attacker);
+        }
+      }
+
+      this.effects.push({
+        type: 'emp_dome',
+        x: attacker.x,
+        y: gy + 0.35,
+        z: attacker.z,
+        radius: pulseR,
+        life: 0.65,
+        maxLife: 0.65,
+      });
+      this.lights.push({
+        x: attacker.x,
+        y: attacker.y + 3.0,
+        z: attacker.z,
+        r: 0.28,
+        g: 0.88,
+        b: 1.0,
+        intensity: 3.4,
+        radius: pulseR * 1.2,
+        life: 0.24,
+        maxLife: 0.24,
+      });
+      if (killed > 0) {
+        this.popups.push({
+          text: `SWARM DOWN ×${killed}`,
+          x: attacker.x,
+          y: attacker.y + 3.4,
+          z: attacker.z,
+          team: attacker.team,
+          color: '#2cf6ff',
+          life: 1.2,
+          maxLife: 1.2,
+        });
+      }
+      this.pushAudioEvent('emp_pulse', { x: attacker.x, z: attacker.z, team: attacker.team, big: false });
+      return;
+    }
+
+    // Maglev Rail-Tank hypersonic rail beam
+    if (weapon.projectile === 'rail') {
+      const ty = target.y + (target.flying ? 0.1 : 0.8);
+      this.beams.push({
+        kind: 'rail',
+        x0: mx,
+        y0: muzzleY + 0.15,
+        z0: mz,
+        x1: target.x,
+        y1: ty,
+        z1: target.z,
+        team: attacker.team,
+        life: 0.36,
+        maxLife: 0.36,
+      });
+      this.lights.push({
+        x: mx,
+        y: muzzleY + 0.5,
+        z: mz,
+        r: 0.35,
+        g: 0.96,
+        b: 1.0,
+        intensity: 3.2,
+        radius: 10.0,
+        life: 0.16,
+        maxLife: 0.16,
+      });
+      this._applyWeaponDamage(target, dmg, weapon, attacker);
+      if (weapon.splash > 0) {
+        this._applySplash(target.x, target.z, weapon.splash, dmg * 0.55, attacker, target.id, weapon);
+        const tile = this.map.worldToTile(target.x, target.z);
+        const rTiles = Math.ceil(weapon.splash / TILE_SIZE);
+        for (let dz = -rTiles; dz <= rTiles; dz++) {
+          for (let dx = -rTiles; dx <= rTiles; dx++) {
+            const cx = tile.tx + dx;
+            const cz = tile.tz + dz;
+            if (!this.map.inBounds(cx, cz)) continue;
+            const idx = cz * MAP_SIZE + cx;
+            if (this.crystalSim.variant[idx] === CRYSTAL_VOLTAIC && this.crystalSim.amount[idx] > 0) {
+              detonateCrystal(cx, cz, 1.15, this);
+            }
+          }
+        }
+      }
+      this.pushAudioEvent('rail', { x: mx, z: mz, tx: target.x, tz: target.z, team: attacker.team });
+      return;
+    }
+
     if (weapon.projectile === 'prism') {
       const ty = target.y + 1.0;
       this.beams.push({
+        kind: 'prism',
         x0: mx,
         y0: muzzleY + 1.1,
         z0: mz,
@@ -2225,6 +2752,63 @@ export class Simulation {
       return;
     }
 
+    // Autonomous Loitering Drone Swarm Salvo (massive swarming cloud)
+    if (weapon.projectile === 'swarm') {
+      const hasSwarmUpgrade = Boolean(ts?.research?.has('upg_swarm_ai'));
+      const count = (weapon.salvoCount || 8) + (hasSwarmUpgrade ? 4 : 0);
+      const swarmSpeed = (weapon.speed || 20) * (hasSwarmUpgrade ? 1.3 : 1.0);
+      const swarmSplash = (weapon.splash || 1.25) * (hasSwarmUpgrade ? 1.3 : 1.0);
+      this.pushAudioEvent('swarm', { x: mx, z: mz, team: attacker.team });
+
+      for (let s = 0; s < count; s++) {
+        const ringAng = (s / count) * Math.PI * 2;
+        const jx = Math.cos(ringAng) * (0.45 + (s % 3) * 0.25);
+        const jz = Math.sin(ringAng) * (0.45 + (s % 2) * 0.25);
+        const startX = clamp(mx + jx, 0.5, WORLD_SIZE - 0.5);
+        const startZ = clamp(mz + jz, 0.5, WORLD_SIZE - 0.5);
+        const startY = muzzleY + 0.45 + (s % 4) * 0.22;
+        const dx = target.x - startX;
+        const dz = target.z - startZ;
+        const dist = Math.hypot(dx, dz) || 1;
+        const travelTime = Math.max(0.22, dist / swarmSpeed) + (s % 5) * 0.055;
+
+        this.projectiles.push({
+          type: 'swarm',
+          team: attacker.team,
+          attackerId: attacker.id,
+          fromPurge: false,
+          interceptable: true,
+          targetId: target.id,
+          x: startX,
+          y: startY,
+          z: startZ,
+          prevX: startX,
+          prevY: startY,
+          prevZ: startZ,
+          startX,
+          startY,
+          startZ,
+          tx: target.x,
+          ty: target.y + (target.flying ? 0.1 : 0.6),
+          tz: target.z,
+          speed: swarmSpeed,
+          progress: 0,
+          duration: travelTime,
+          weavePhase: s * 1.37 + this.rng.range(0, 1.5),
+          weaveAmp: 1.7 + (s % 3) * 0.65,
+          liftHeight: 2.5 + (s % 4) * 0.55,
+          damage: dmg,
+          splash: swarmSplash,
+          canHitAir: !!weapon.canHitAir,
+          bonusVsAir: weapon.bonusVsAir || 1.0,
+          bonusVsVehicle: weapon.bonusVsVehicle || 1.0,
+          bonusVsDroid: weapon.bonusVsDroid || 1.0,
+          bonusVsBuilding: weapon.bonusVsBuilding || 1.0,
+        });
+      }
+      return;
+    }
+
     this.pushAudioEvent('muzzle', { x: mx, z: mz, projectile: weapon.projectile, team: attacker.team });
 
     const dx = target.x - mx;
@@ -2237,6 +2821,7 @@ export class Simulation {
       team: attacker.team,
       attackerId: attacker.id,
       fromPurge: attacker.kind === 'unit' && attacker.type === 'purge',
+      interceptable: weapon.projectile === 'missile',
       targetId: target.id,
       x: mx,
       y: muzzleY,
@@ -2255,6 +2840,7 @@ export class Simulation {
       duration: Math.max(0.05, travelTime),
       damage: dmg,
       splash: weapon.splash || 0,
+      empDuration: weapon.empDuration || 0,
       canHitAir: !!weapon.canHitAir,
       bonusVsAir: weapon.bonusVsAir || 1.0,
       bonusVsVehicle: weapon.bonusVsVehicle || 1.0,
@@ -2266,6 +2852,7 @@ export class Simulation {
   _updateProjectiles(dt) {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      if (!p) continue;
       if (p.type !== 'mortar' && p.targetId) {
         const tgt = this.findEntityById(p.targetId);
         if (tgt && tgt.hp > 0) {
@@ -2277,21 +2864,40 @@ export class Simulation {
 
       p.progress += dt / p.duration;
       const t = clamp(p.progress, 0, 1);
-      p.x = p.startX + (p.tx - p.startX) * t;
-      p.z = p.startZ + (p.tz - p.startZ) * t;
-      const arc =
-        p.type === 'mortar'
-          ? Math.sin(t * Math.PI) * 5.5
-          : p.type === 'shell'
-          ? Math.sin(t * Math.PI) * 0.7
-          : p.type === 'missile'
-          ? Math.sin(t * Math.PI) * 0.55
-          : 0;
-      p.y = p.startY + (p.ty - p.startY) * t + arc;
+      if (p.type === 'swarm') {
+        const dx = p.tx - p.startX;
+        const dz = p.tz - p.startZ;
+        const len = Math.hypot(dx, dz) || 1;
+        const px = -dz / len;
+        const pz = dx / len;
+        const env = Math.sin(t * Math.PI);
+        const weave = Math.sin(t * Math.PI * 3.0 + (p.weavePhase || 0)) * (p.weaveAmp || 1.4) * env;
+        p.x = p.startX + dx * t + px * weave;
+        p.z = p.startZ + dz * t + pz * weave;
+        p.y = p.startY + (p.ty - p.startY) * t + env * (p.liftHeight || 2.6);
+      } else {
+        p.x = p.startX + (p.tx - p.startX) * t;
+        p.z = p.startZ + (p.tz - p.startZ) * t;
+        const arc =
+          p.type === 'mortar'
+            ? Math.sin(t * Math.PI) * 5.5
+            : p.type === 'shell'
+            ? Math.sin(t * Math.PI) * 0.7
+            : p.type === 'missile'
+            ? Math.sin(t * Math.PI) * 0.55
+            : 0;
+        p.y = p.startY + (p.ty - p.startY) * t + arc;
+      }
 
       if (p.progress >= 1.0) {
         this._detonateProjectile(p);
-        this.projectiles.splice(i, 1);
+        // Check bounds because _detonateProjectile on EMP can splice projectiles
+        if (i < this.projectiles.length && this.projectiles[i] === p) {
+          this.projectiles.splice(i, 1);
+        } else {
+          const idx = this.projectiles.indexOf(p);
+          if (idx >= 0) this.projectiles.splice(idx, 1);
+        }
       }
     }
   }
@@ -2304,7 +2910,40 @@ export class Simulation {
       const d = Math.hypot(target.x - p.tx, target.z - p.tz);
       if (d <= 2.2) {
         this._applyWeaponDamage(target, p.damage, p, attacker);
+        if (p.empDuration > 0 && target.kind === 'unit') {
+          target.empTimer = Math.max(target.empTimer || 0, p.empDuration);
+        }
       }
+    }
+
+    if (p.type === 'emp') {
+      const empR = Math.max(2.6, p.splash || 3.2);
+      const empDur = p.empDuration || 3.0;
+      this._interceptProjectilesInRadius(p.tx, p.tz, empR + 1.5, p.team);
+      for (let i = 0; i < this.units.length; i++) {
+        const u = this.units[i];
+        if (!u || u.hp <= 0 || u.team === p.team) continue;
+        if (Math.hypot(u.x - p.tx, u.z - p.tz) <= empR + (u.radius || 0.5)) {
+          u.empTimer = Math.max(u.empTimer || 0, empDur);
+        }
+      }
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (!b || b.hp <= 0 || b.team === p.team) continue;
+        if (Math.hypot(b.x - p.tx, b.z - p.tz) <= empR + Math.max(b.w, b.h) * 0.6) {
+          b.empTimer = Math.max(b.empTimer || 0, empDur * 0.7);
+        }
+      }
+      this.effects.push({
+        type: 'emp_dome',
+        x: p.tx,
+        y: p.ty ?? this.map.getHeightAtWorld(p.tx, p.tz) + 0.35,
+        z: p.tz,
+        radius: empR,
+        life: 0.48,
+        maxLife: 0.48,
+      });
+      this.pushAudioEvent('emp_pulse', { x: p.tx, z: p.tz, team: p.team, big: false });
     }
 
     if (p.splash > 0) {
@@ -2353,11 +2992,13 @@ export class Simulation {
       if (changed) this.crystalSim.rebuildRenderData();
     }
 
-    const isExplosion = p.type === 'mortar' || p.type === 'shell' || p.type === 'missile';
+    const isExplosion = p.type === 'mortar' || p.type === 'shell' || p.type === 'missile' || p.type === 'swarm';
     const fxRadius = Math.max(0.8, p.splash || 0.8);
     this.effects.push({
       type: isExplosion
         ? 'explosion'
+        : p.type === 'emp'
+        ? 'emp_zap'
         : p.type === 'chem'
         ? 'chem_splash'
         : p.type === 'flame'
@@ -2471,6 +3112,20 @@ export class Simulation {
     });
 
     if (unit.category === 'vehicle') {
+      if (attacker && attacker.team !== undefined && attacker.team !== unit.team && this.teams[attacker.team]) {
+        const wreckAlloy = unit.type === 'siege' || unit.type === 'railgun' ? 35 : 18;
+        this.teams[attacker.team].alloy = (this.teams[attacker.team].alloy ?? 0) + wreckAlloy;
+        this.popups.push({
+          text: `+${wreckAlloy} ALLOY`,
+          x: unit.x,
+          y: unit.y + 2.0,
+          z: unit.z,
+          team: attacker.team,
+          color: '#f5c438',
+          life: 1.1,
+          maxLife: 1.1,
+        });
+      }
       this.pushAudioEvent('explosion', { x: unit.x, z: unit.z, radius: 2.4, big: false });
       this.lights.push({
         x: unit.x,
@@ -2527,6 +3182,20 @@ export class Simulation {
     });
 
     const def = BUILDINGS[building.type];
+    if (attacker && attacker.team !== undefined && attacker.team !== building.team && this.teams[attacker.team]) {
+      const salvageAlloy = def?.tier >= 3 ? 45 : 25;
+      this.teams[attacker.team].alloy = (this.teams[attacker.team].alloy ?? 0) + salvageAlloy;
+      this.popups.push({
+        text: `+${salvageAlloy} ALLOY`,
+        x: building.x,
+        y: building.y + 3.0,
+        z: building.z,
+        team: attacker.team,
+        color: '#f5c438',
+        life: 1.3,
+        maxLife: 1.3,
+      });
+    }
     if (def?.volatileOnDeath) {
       this._scatterCrystalBurst(building.x, building.z, CRYSTAL_VOLTAIC, 5, 45);
     }

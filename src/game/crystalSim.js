@@ -16,7 +16,7 @@ export const CRYSTAL_NONE = 0;
 export const CRYSTAL_VIRIDIAN = 1;
 export const CRYSTAL_VOLTAIC = 2;
 
-export const MAX_CRYSTAL_INSTANCES = 4096;
+export const MAX_CRYSTAL_INSTANCES = 8192;
 export const CRYSTAL_INSTANCE_STRIDE = 8; // wx, wy, wz, scale, yaw, phase, variant, objectId
 
 const DIRS_8 = [

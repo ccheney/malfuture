@@ -78,6 +78,59 @@ function main() {
   let endgameShown = false;
   let accumulator = 0;
 
+  const SETTINGS_KEY = 'postflesh.settings.v1';
+  const DEFAULT_SETTINGS = {
+    masterVol: 0.85,
+    sfxVol: 0.80,
+    musicVol: 0.50,
+    sfxMuted: false,
+    musicMuted: false,
+    panSpeed: 1.0,
+    edgeScroll: false,
+    simSpeed: 1,
+    showDebug: false,
+    quality: 'high',
+    outlines: true,
+    shadows: true,
+    bloom: true,
+    devMode: false,
+  };
+
+  const loadSettings = () => {
+    try {
+      const raw = window.localStorage?.getItem(SETTINGS_KEY);
+      if (!raw) return { ...DEFAULT_SETTINGS };
+      const parsed = JSON.parse(raw);
+      return {
+        masterVol: clamp(Number(parsed.masterVol ?? DEFAULT_SETTINGS.masterVol), 0, 1),
+        sfxVol: clamp(Number(parsed.sfxVol ?? DEFAULT_SETTINGS.sfxVol), 0, 1),
+        musicVol: clamp(Number(parsed.musicVol ?? DEFAULT_SETTINGS.musicVol), 0, 1),
+        sfxMuted: Boolean(parsed.sfxMuted),
+        musicMuted: Boolean(parsed.musicMuted),
+        panSpeed: clamp(Number(parsed.panSpeed ?? DEFAULT_SETTINGS.panSpeed), 0.5, 2.0),
+        edgeScroll: Boolean(parsed.edgeScroll),
+        simSpeed: parsed.simSpeed === 2 ? 2 : 1,
+        showDebug: Boolean(parsed.showDebug),
+        quality: ['low', 'medium', 'high'].includes(parsed.quality) ? parsed.quality : 'high',
+        outlines: parsed.outlines !== undefined ? Boolean(parsed.outlines) : true,
+        shadows: parsed.shadows !== undefined ? Boolean(parsed.shadows) : true,
+        bloom: parsed.bloom !== undefined ? Boolean(parsed.bloom) : true,
+        devMode: Boolean(parsed.devMode),
+      };
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
+  };
+
+  let settings = loadSettings();
+  const saveSettings = () => {
+    try {
+      window.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch {
+      // Ignore storage quota / private mode failures
+    }
+  };
+
   // Performance metrics
   const metrics = {
     fps: 60,
@@ -93,10 +146,56 @@ function main() {
   let lastAlertTime = -1;
   let lastReadyBuilding = null;
   let harvCycleIdx = 0;
+  let dialogsRef = null;
+  let inputRef = null;
+
+  const applySettings = (patch = {}) => {
+    settings = {
+      ...settings,
+      ...patch,
+      masterVol: clamp(Number(patch.masterVol ?? settings.masterVol), 0, 1),
+      sfxVol: clamp(Number(patch.sfxVol ?? settings.sfxVol), 0, 1),
+      musicVol: clamp(Number(patch.musicVol ?? settings.musicVol), 0, 1),
+      panSpeed: clamp(Number(patch.panSpeed ?? settings.panSpeed), 0.5, 2.0),
+      simSpeed: (patch.simSpeed ?? settings.simSpeed) === 2 ? 2 : 1,
+      quality: ['low', 'medium', 'high'].includes(patch.quality) ? patch.quality : settings.quality,
+      outlines: patch.outlines !== undefined ? Boolean(patch.outlines) : Boolean(settings.outlines),
+      shadows: patch.shadows !== undefined ? Boolean(patch.shadows) : Boolean(settings.shadows),
+      bloom: patch.bloom !== undefined ? Boolean(patch.bloom) : Boolean(settings.bloom),
+      devMode: patch.devMode !== undefined ? Boolean(patch.devMode) : Boolean(settings.devMode),
+    };
+    uiState.muted = Boolean(settings.sfxMuted);
+    uiState.musicMuted = Boolean(settings.musicMuted);
+    uiState.simSpeed = settings.simSpeed;
+    uiState.showDebug = Boolean(settings.showDebug);
+    audio.setMasterVolume(settings.masterVol);
+    audio.setVolume(settings.sfxVol);
+    audio.setMuted(uiState.muted);
+    music.setMasterVolume(settings.masterVol);
+    music.setVolume(settings.musicVol);
+    music.setMuted(uiState.musicMuted);
+    renderer.setGraphicsOptions({
+      quality: settings.quality,
+      outlines: settings.outlines,
+      shadows: settings.shadows,
+      bloom: settings.bloom,
+    });
+    if (inputRef) {
+      inputRef.panSpeedMult = settings.panSpeed;
+      inputRef.edgeScrollEnabled = Boolean(settings.edgeScroll);
+    }
+    if (sim) {
+      sim.speed = uiState.simSpeed;
+      sim.setDevMode?.(settings.devMode);
+    }
+    dialogsRef?.applySettingsToUI(settings);
+    saveSettings();
+  };
 
   const setPaused = (paused) => {
     uiState.paused = Boolean(paused);
     if (sim) sim.paused = uiState.paused;
+    music.setPauseMuted(uiState.paused);
   };
 
   const togglePause = () => {
@@ -106,21 +205,40 @@ function main() {
 
   const toggleMute = () => {
     unlockAudio();
-    uiState.muted = !uiState.muted;
-    audio.setMuted(uiState.muted);
+    applySettings({ sfxMuted: !uiState.muted });
     if (!uiState.muted) audio.playClick();
   };
 
   const toggleMusicMute = () => {
     unlockAudio();
-    uiState.musicMuted = !uiState.musicMuted;
-    music.setMuted(uiState.musicMuted);
+    applySettings({ musicMuted: !uiState.musicMuted });
+    audio.playClick();
+  };
+
+  const cycleSpeed = () => {
+    applySettings({ simSpeed: uiState.simSpeed === 1 ? 2 : 1 });
     audio.playClick();
   };
 
   const nextMusicTrack = () => {
     unlockAudio();
     music.nextTrack();
+    audio.playClick();
+  };
+
+  const jumpToHomeYard = () => {
+    if (!sim) return;
+    const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === 0 && b.type === 'yard');
+    const spawn = sim.map?.spawns?.[0];
+    const x = yard ? yard.x : spawn ? (spawn.tx + 0.5) * TILE_SIZE : WORLD_SIZE * 0.2;
+    const z = yard ? yard.z : spawn ? (spawn.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.8;
+    if (yard) uiState.selectedIds = [yard.id];
+    camera.jumpTo(x, z);
+    audio.playClick();
+  };
+
+  const openSettingsModal = () => {
+    dialogsRef?.openSettings(settings, { currentlyPaused: uiState.paused });
     audio.playClick();
   };
 
@@ -178,7 +296,12 @@ function main() {
       : team.powerCooldowns?.[powerId] ?? team.powers?.[powerId]?.cooldown ?? 0;
 
     if (!unlocked || powerBlocked || cd > 0.05) return;
-    const modeKey = powerId === 'catalyst_strike' ? 'catalyst' : 'recon';
+    const modeKey =
+      powerId === 'catalyst_strike'
+        ? 'catalyst'
+        : powerId === 'emp_shockwave'
+          ? 'emp_shockwave'
+          : 'recon';
     uiState.placement.active = false;
     uiState.mode = uiState.mode === modeKey ? 'normal' : modeKey;
     audio.playClick();
@@ -200,6 +323,7 @@ function main() {
       difficulty,
       seed: opts.seed ?? 1337,
       enableAI: false,
+      devMode: Boolean(opts.devMode ?? settings.devMode),
     });
     ai = new AICommander(sim, 1, difficulty);
     sim.ai = ai;
@@ -241,6 +365,78 @@ function main() {
     });
   };
 
+  const triggerProductionClick = (kind, type, event = null) => {
+    if (!sim) return;
+    unlockAudio();
+    const team = sim.teams[0];
+    if (!team) return;
+
+    if (kind === 'power') {
+      activatePower(type);
+      return;
+    }
+
+    if (kind === 'building') {
+      if (
+        sim.isFreeBuild?.(0)
+        && team.readyBuilding
+        && team.readyBuilding !== type
+        && sim.hasPrereqs(0, BUILDINGS[type]?.prereq)
+      ) {
+        sim.cancelProduction(0, 'building', 0);
+      }
+      const enterPlacement = () => {
+        uiState.mode = 'normal';
+        uiState.placement = {
+          active: true,
+          type,
+          tx: Math.floor(camera.targetX / TILE_SIZE),
+          tz: Math.floor(camera.targetZ / TILE_SIZE),
+          valid: false,
+        };
+        inputRef?.refreshPlacement?.();
+        audio.playClick();
+      };
+      if (team.readyBuilding === type) {
+        enterPlacement();
+        return;
+      }
+      if (sim.canQueueProduction(0, 'building', type)) {
+        sim.queueProduction(0, 'building', type);
+        if (team.readyBuilding === type) {
+          enterPlacement();
+        } else {
+          audio.playBuildStart();
+        }
+      }
+    } else if (kind === 'research') {
+      if (typeof sim.queueResearch === 'function') {
+        const can = typeof sim.canQueueResearch === 'function' ? sim.canQueueResearch(0, type) : true;
+        if (can && sim.queueResearch(0, type) !== false) {
+          audio.playBuildStart();
+        }
+      } else if (sim.canQueueProduction(0, 'research', type)) {
+        sim.queueProduction(0, 'research', type);
+        audio.playBuildStart();
+      }
+    } else {
+      const def = UNITS[type];
+      const cat = def?.category || 'droid';
+      const batch = event?.shiftKey ? 5 : 1;
+      let queued = 0;
+      for (let i = 0; i < batch; i++) {
+        if (sim.canQueueProduction(0, cat, type)) {
+          if (sim.queueProduction(0, cat, type) !== false) queued++;
+        } else {
+          break;
+        }
+      }
+      if (queued > 0) {
+        audio.playBuildStart();
+      }
+    }
+  };
+
   const dialogs = new DialogsController({
     onDeploy: (opts) => {
       unlockAudio();
@@ -256,7 +452,22 @@ function main() {
     },
     onPauseChange: (paused) => setPaused(paused),
     onUiClick: () => audio.playClick(),
+    onSettingsChange: (patch) => applySettings(patch),
+    onTestSfx: () => {
+      unlockAudio();
+      audio.playTestPing();
+    },
+    onNextTrack: nextMusicTrack,
+    onCycleSpeed: cycleSpeed,
+    onResetSettings: () => applySettings({ ...DEFAULT_SETTINGS }),
+    onTechAction: (kind, id) => {
+      if (dialogsRef) dialogsRef._wasPausedBeforeModal = false;
+      dialogsRef?.closeAll();
+      setPaused(false);
+      triggerProductionClick(kind, id);
+    },
   });
+  dialogsRef = dialogs;
 
   const minimap = new MinimapController(minimapCanvas, {
     onPanCamera: (wx, wz) => camera.jumpTo(wx, wz),
@@ -281,21 +492,20 @@ function main() {
 
   const hud = new HUDController(overlayCanvas, {
     onUiClick: () => audio.playClick(),
+    onJumpHome: jumpToHomeYard,
     onJumpToAlert: jumpToAlert,
     onJumpToHarvester: jumpToHarvester,
     onSelectAllArmy: selectAllArmy,
     onOpenTechTree: openTechTree,
+    onOpenSettings: openSettingsModal,
     onActivatePower: activatePower,
-    onCycleSpeed: () => {
-      uiState.simSpeed = uiState.simSpeed === 1 ? 2 : 1;
-      audio.playClick();
-    },
+    onCycleSpeed: cycleSpeed,
     onTogglePause: togglePause,
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
     onNextTrack: nextMusicTrack,
     onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
-    onOpenMenu: () => dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: uiState.paused }),
+    onOpenMenu: () => dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: uiState.paused, settings }),
     onToggleRepairMode: () => {
       uiState.placement.active = false;
       uiState.mode = uiState.mode === 'repair' ? 'normal' : 'repair';
@@ -328,57 +538,7 @@ function main() {
         audio.playClick();
       }
     },
-    onProductionClick: (kind, type, event) => {
-      if (!sim) return;
-      unlockAudio();
-      const team = sim.teams[0];
-      if (!team) return;
-
-      if (kind === 'building') {
-        if (team.readyBuilding === type) {
-          uiState.mode = 'normal';
-          uiState.placement = {
-            active: true,
-            type,
-            tx: Math.floor(camera.targetX / TILE_SIZE),
-            tz: Math.floor(camera.targetZ / TILE_SIZE),
-            valid: false,
-          };
-          input.refreshPlacement?.();
-          audio.playClick();
-          return;
-        }
-        if (sim.canQueueProduction(0, 'building', type)) {
-          sim.queueProduction(0, 'building', type);
-          audio.playBuildStart();
-        }
-      } else if (kind === 'research') {
-        if (typeof sim.queueResearch === 'function') {
-          const can = typeof sim.canQueueResearch === 'function' ? sim.canQueueResearch(0, type) : true;
-          if (can && sim.queueResearch(0, type) !== false) {
-            audio.playBuildStart();
-          }
-        } else if (sim.canQueueProduction(0, 'research', type)) {
-          sim.queueProduction(0, 'research', type);
-          audio.playBuildStart();
-        }
-      } else {
-        const def = UNITS[type];
-        const cat = def?.category || 'droid';
-        const batch = event?.shiftKey ? 5 : 1;
-        let queued = 0;
-        for (let i = 0; i < batch; i++) {
-          if (sim.canQueueProduction(0, cat, type)) {
-            if (sim.queueProduction(0, cat, type) !== false) queued++;
-          } else {
-            break;
-          }
-        }
-        if (queued > 0) {
-          audio.playBuildStart();
-        }
-      }
-    },
+    onProductionClick: (kind, type, event) => triggerProductionClick(kind, type, event),
     onProductionRightClick: (kind, type) => {
       if (!sim) return;
       const team = sim.teams[0];
@@ -496,20 +656,28 @@ function main() {
     onNextTrack: nextMusicTrack,
     onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
     onOpenTechTree: openTechTree,
+    onOpenSettings: openSettingsModal,
     onJumpToAlert: jumpToAlert,
     onJumpToHarvester: jumpToHarvester,
     onSelectAllArmy: selectAllArmy,
     onActivatePower: activatePower,
     onModeChange: () => {},
   });
+  inputRef = input;
+  applySettings();
 
-  // Resize WebGL canvas cleanly to device pixel ratio
+  // Resize WebGL canvas cleanly based on Graphics Quality DPR
   const syncCanvasSize = () => {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const baseDpr = window.devicePixelRatio || 1;
+    const dpr = settings.quality === 'low'
+      ? 0.75
+      : settings.quality === 'medium'
+        ? Math.min(baseDpr, 1.0)
+        : Math.min(baseDpr, 2.0);
     const w = Math.max(1, gameCanvas.clientWidth);
     const h = Math.max(1, gameCanvas.clientHeight);
-    const pw = Math.round(w * dpr);
-    const ph = Math.round(h * dpr);
+    const pw = Math.max(1, Math.round(w * dpr));
+    const ph = Math.max(1, Math.round(h * dpr));
     if (gameCanvas.width !== pw || gameCanvas.height !== ph) {
       gameCanvas.width = pw;
       gameCanvas.height = ph;
@@ -522,7 +690,7 @@ function main() {
   // Initialize background match and open Skirmish Setup modal
   startSkirmish({ ...currentMatchOpts, startPaused: true });
   syncCanvasSize();
-  dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
+  dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
 
   // Audio cue observer per frame
   const dispatchAudioCues = () => {
@@ -562,6 +730,19 @@ function main() {
           case 'beam':
             audio.playShot('prism');
             music.notifyCombat(0.45, false);
+            break;
+          case 'rail':
+            audio.playShot('rail');
+            music.notifyCombat(1.2, false);
+            break;
+          case 'swarm':
+            audio.playShot('swarm');
+            music.notifyCombat(0.7, false);
+            break;
+          case 'emp_shockwave':
+          case 'emp_pulse':
+            audio.playEmpShockwave(Boolean(ev.big));
+            music.notifyCombat(ev.big ? 3.5 : 1.5, Boolean(ev.big));
             break;
           case 'harvest':
           case 'harvest_spark':
@@ -655,10 +836,13 @@ function main() {
         player: {
           faction: t0.faction,
           credits: Math.floor(t0.credits),
+          alloy: Math.floor(t0.alloy ?? 0),
+          alloyIncome: Number((t0.alloyIncome ?? 0).toFixed(2)),
           storageCap: t0.storageCap,
           powerProduced: t0.powerProduced,
           powerConsumed: t0.powerConsumed,
           lowPower: t0.lowPower,
+          devMode: Boolean(sim.devMode),
           readyBuilding: t0.readyBuilding,
           buildings: sim.buildings.filter((b) => b.team === 0 && b.hp > 0).length,
           units: sim.units.filter((u) => u.team === 0 && u.hp > 0).length,
@@ -666,17 +850,28 @@ function main() {
         ai: {
           faction: t1.faction,
           credits: Math.floor(t1.credits),
+          alloy: Math.floor(t1.alloy ?? 0),
           buildings: sim.buildings.filter((b) => b.team === 1 && b.hp > 0).length,
           units: sim.units.filter((u) => u.team === 1 && u.hp > 0).length,
         },
+        orbitalSat: sim.orbitalSat ? { ...sim.orbitalSat } : null,
         selectedIds: [...uiState.selectedIds],
       };
     },
+    getSim: () => sim,
+    getSettings: () => ({ ...settings }),
+    applySettings,
+    openSettings: openSettingsModal,
     jumpCamera: (wx, wz) => camera.jumpTo(wx, wz, true),
     startSkirmish: (opts = {}) => {
+      if (opts.devMode !== undefined) {
+        applySettings({ devMode: Boolean(opts.devMode) });
+      }
+      dialogs._wasPausedBeforeModal = false;
       dialogs.closeAll();
       dialogs.hasActiveMatch = true;
       startSkirmish({ ...opts, startPaused: false });
+      setPaused(false);
     },
   };
 

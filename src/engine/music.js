@@ -126,10 +126,12 @@ export const SOUNDTRACK_CATALOG = {
 export const TRACK_MAP = SOUNDTRACK_CATALOG.tracks;
 
 export class MusicEngine {
-  constructor({ volume = 0.38, crossfadeSec = 2.0 } = {}) {
+  constructor({ volume = 0.50, masterVolume = 0.85, crossfadeSec = 2.0 } = {}) {
     this.volume = volume;
+    this.masterVolume = masterVolume;
     this.crossfadeSec = crossfadeSec;
     this.muted = false;
+    this.pauseMuted = false;
     this.unlocked = false;
 
     this.mode = 'menu'; // 'menu' | 'ambient' | 'battle'
@@ -222,7 +224,7 @@ export class MusicEngine {
       this._playTrackOnAlternateDeck(this._currentTrackId, true);
     } else {
       const deck = this._decks[this._activeIdx];
-      if (deck && deck.paused && deck.src && !this.muted) {
+      if (deck && deck.paused && deck.src && !this.isEffectivelyMuted()) {
         this._safePlay(deck);
       }
     }
@@ -230,9 +232,11 @@ export class MusicEngine {
 
   setContext({ mode, mapId, factionId, immediate = false } = {}) {
     let changed = false;
+    let modeChanged = false;
     if (mode && mode !== this.mode) {
       this.mode = mode;
       changed = true;
+      modeChanged = true;
     }
     if (mapId && mapId !== this.mapId) {
       this.mapId = mapId;
@@ -247,6 +251,10 @@ export class MusicEngine {
       this.combatHeat = 0;
       this.sustainedCombatSec = 0;
       this.calmSec = 0;
+    }
+
+    if (modeChanged) {
+      this._applyDeckVolumes();
     }
 
     if (!changed) return;
@@ -284,6 +292,15 @@ export class MusicEngine {
     this._advanceTrack(false);
   }
 
+  isEffectivelyMuted() {
+    return this.muted || (this.pauseMuted && this.mode !== 'menu');
+  }
+
+  setPauseMuted(paused) {
+    this.pauseMuted = Boolean(paused);
+    this._applyDeckVolumes();
+  }
+
   setMuted(muted) {
     this.muted = Boolean(muted);
     this._applyDeckVolumes();
@@ -291,6 +308,11 @@ export class MusicEngine {
 
   setVolume(vol) {
     this.volume = Math.max(0, Math.min(1, Number(vol) || 0));
+    this._applyDeckVolumes();
+  }
+
+  setMasterVolume(vol) {
+    this.masterVolume = Math.max(0, Math.min(1, Number(vol) || 0));
     this._applyDeckVolumes();
   }
 
@@ -418,7 +440,7 @@ export class MusicEngine {
         fromDeck.volume = 0;
         fromDeck.pause();
       }
-      toDeck.volume = this.muted ? 0 : this.volume;
+      toDeck.volume = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume;
     } else {
       toDeck.volume = 0;
       this._fade = {
@@ -447,7 +469,7 @@ export class MusicEngine {
   }
 
   _applyDeckVolumes() {
-    const targetVol = this.muted ? 0 : this.volume;
+    const targetVol = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume;
     if (!this._fade.active) {
       const activeDeck = this._decks[this._activeIdx];
       const otherDeck = this._decks[1 - this._activeIdx];
@@ -472,7 +494,10 @@ export class MusicEngine {
     return {
       unlocked: this.unlocked,
       muted: this.muted,
+      pauseMuted: this.pauseMuted,
+      effectivelyMuted: this.isEffectivelyMuted(),
       volume: this.volume,
+      masterVolume: this.masterVolume,
       mode: this.mode,
       mapId: this.mapId,
       factionId: this.factionId,

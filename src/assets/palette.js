@@ -23,17 +23,17 @@ export const PALETTE = {
   skyAmbient: [0.38, 0.45, 0.54],
 
   terrain: {
-    dirt: hexToRgb('#cc7047'),       // Warm Moebius terracotta
-    dirtDark: hexToRgb('#9b5235'),
-    sandstone: hexToRgb('#d4a274'),  // Ochre cliff ledges
-    concrete: hexToRgb('#98968a'),
-    concreteLight: hexToRgb('#bcb7a4'),
-    asphalt: hexToRgb('#4a5360'),
-    marsh: hexToRgb('#2d5948'),
+    dirt: hexToRgb('#9d6146'),       // Weathered ochre-sienna wasteland earth
+    dirtDark: hexToRgb('#744533'),
+    sandstone: hexToRgb('#c89368'),  // Ochre cliff ledges
+    concrete: hexToRgb('#505964'),   // Dark cyberpunk ferro-slate industrial base
+    concreteLight: hexToRgb('#616c78'),
+    asphalt: hexToRgb('#343c47'),
+    marsh: hexToRgb('#2d5444'),
     seep: hexToRgb('#86db63'),       // Luminous chartreuse river water
     seepMint: hexToRgb('#aef288'),   // Bright mint river highlight
-    cliff: hexToRgb('#784c3c'),
-    megacity: hexToRgb('#3c4b5c'),
+    cliff: hexToRgb('#6e483a'),
+    megacity: hexToRgb('#323f4f'),
   },
 
   metal: {

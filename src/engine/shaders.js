@@ -27,12 +27,14 @@ uniform sampler2D uPanelInkTex;
 uniform float uMapWorldSize;
 uniform float uIgnoreFog;
 uniform float uTime;
+uniform float uShadowEnabled;
 
 uniform int uPointLightCount;
 uniform vec4 uPointLightPosRad[8];
 uniform vec4 uPointLightColor[8];
 
 float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {
+  if (uShadowEnabled < 0.5) return 1.0;
   float ndotl = max(dot(worldNormal, normalize(uSunDir)), 0.0);
   vec3 offsetPos = worldPos + worldNormal * (0.045 + 0.075 * (1.0 - ndotl));
   vec4 lightClip = uLightViewProj * vec4(offsetPos, 1.0);
@@ -259,6 +261,9 @@ in vec3 vFlags;
 uniform mat4 uView;
 uniform sampler2D uNoiseTex;
 uniform sampler2D uRootTex;
+uniform sampler2D uBiomeTex;
+uniform float uShowPlacementGrid;
+uniform vec2 uPlacementCenter;
 
 ${COMMON_LIGHTING_GLSL}
 
@@ -270,137 +275,138 @@ void main() {
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
-  vec4 noiseA = texture(uNoiseTex, vWorldPos.xz * 0.055);
-  vec4 noiseB = texture(uNoiseTex, vWorldPos.xz * 0.16);
+  vec4 noiseA = texture(uNoiseTex, vWorldPos.xz * 0.042);
+  vec4 noiseB = texture(uNoiseTex, vWorldPos.xz * 0.145);
   vec4 rootSample = texture(uRootTex, mapUv);
 
-  // ---- Luminous Acid-Green River Water (BIOME.SEEP: vFlags.x > 0.35) ----
-  if (vFlags.x > 0.35) {
-    vec2 wUv1 = vWorldPos.xz * 0.065 + vec2(uTime * 0.045, uTime * 0.020);
-    vec2 wUv2 = vWorldPos.xz * 0.115 + vec2(-uTime * 0.028, uTime * 0.046);
-    float w1 = texture(uPanelInkTex, wUv1).b;
-    float w2 = texture(uPanelInkTex, wUv2).b;
-    float waveField = w1 * 0.56 + w2 * 0.44;
+  // Domain-warped organic splat lookup (completely removes 2m square grid staircases)
+  vec2 organicWarp = (vec2(noiseA.r, noiseA.g) - 0.5) * 0.022 + (vec2(noiseB.r, noiseB.g) - 0.5) * 0.009;
+  vec4 splatOrg = texture(uBiomeTex, clamp(mapUv + organicWarp, 0.002, 0.998));
+  vec4 splatSoft = texture(uBiomeTex, clamp(mapUv + organicWarp * 0.45, 0.002, 0.998));
 
-    float rippleBand = abs(fract(waveField * 3.1) - 0.5) * 2.0;
-    float rippleLine = 1.0 - smoothstep(0.04, 0.14, rippleBand);
-    float crestMask = smoothstep(0.60, 0.82, waveField);
+  float waterMask = smoothstep(0.42, 0.58, splatOrg.r);
+  float shoreWetMask = smoothstep(0.14, 0.46, splatOrg.r);
+  float marshMask = smoothstep(0.18, 0.72, splatOrg.g + (noiseA.b - 0.5) * 0.24);
+  float concreteMask = smoothstep(0.26, 0.74, splatSoft.b + (noiseB.r - 0.5) * 0.22);
+  float asphaltMask = smoothstep(0.28, 0.74, splatSoft.a + (noiseB.g - 0.5) * 0.16);
+  float urbanSurfaceMask = clamp(max(concreteMask, asphaltMask), 0.0, 1.0);
+  float isNatural = 1.0 - urbanSurfaceMask * 0.85;
 
-    float shoreSlope = smoothstep(0.992, 0.91, vWorldNormal.y);
-    float shoreEdge = max(shoreSlope, smoothstep(0.75, 0.38, vFlags.x));
-    float shoreFoam = smoothstep(0.32, 0.72, shoreEdge + (noiseB.r - 0.5) * 0.28);
+  // Natural soil + sandstone strata + marsh moss + weathered concrete + asphalt blends
+  float brushNoise = noiseA.r * 0.65 + noiseB.r * 0.35;
+  float brushHigh = smoothstep(0.50, 0.70, brushNoise);
+  float brushLow = smoothstep(0.50, 0.70, 1.0 - brushNoise);
 
-    vec3 seepBase = vec3(0.525, 0.859, 0.388); // #86db63
-    vec3 seepMint = vec3(0.682, 0.949, 0.533); // #aef288
-    vec3 oliveInk = vec3(0.14, 0.31, 0.14);
+  vec3 dirtWarm = vec3(0.616, 0.380, 0.275);
+  vec3 dirtDeep = vec3(0.455, 0.271, 0.200);
+  vec3 marshCol = vec3(0.185, 0.335, 0.255);
+  vec3 mossTint = vec3(0.275, 0.455, 0.215);
+  vec3 concreteCol = mix(vec3(0.305, 0.342, 0.385), vec3(0.375, 0.415, 0.460), noiseA.b * 0.6 + noiseB.b * 0.4);
+  vec3 asphaltCol = mix(vec3(0.195, 0.225, 0.268), vec3(0.245, 0.275, 0.320), noiseB.g * 0.5);
 
-    vec3 waterCol = mix(seepBase, seepMint, crestMask * 0.62 + shoreFoam * 0.78);
-    waterCol = mix(waterCol, oliveInk, rippleLine * 0.50 * (1.0 - shoreFoam * 0.7));
+  vec3 landAlbedo = mix(dirtDeep, dirtWarm, clamp(brushNoise * 0.9 + 0.1, 0.0, 1.0));
+  landAlbedo = mix(landAlbedo, vColor, 0.28);
+  landAlbedo = mix(landAlbedo, marshCol, marshMask * 0.86);
+  landAlbedo = mix(landAlbedo, mossTint, marshMask * brushHigh * 0.36);
 
-    float wShadow = sampleShadowPCF(vWorldPos, vWorldNormal);
-    waterCol *= mix(0.84, 1.05, wShadow);
-
-    vec2 fogMasks = sampleFogMasks(vWorldPos);
-    waterCol = applyExploredTwilight(waterCol, fogMasks.y);
-    waterCol = applyAtmosphericHaze(waterCol, vViewPos);
-    waterCol = mix(uInkColor, waterCol, fogMasks.x);
-
-    float pulse = 0.84 + 0.16 * sin(uTime * 2.2 + noiseA.r * 6.283);
-    vec3 riverGlow = mix(seepBase * 0.38, seepMint * 0.65, crestMask * 0.5 + shoreFoam * 0.5);
-    riverGlow *= pulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
-
-    outColor = vec4(clamp(waterCol, 0.0, 1.0), 1.0);
-    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
-    outEmissive = vec4(riverGlow, 1.0);
-    return;
+  // Subtle cliff strata on steeper rocky faces
+  if (vWorldNormal.y < 0.84) {
+    float ledgeMask = smoothstep(0.62, 0.84, vWorldNormal.y);
+    vec3 sandstone = vec3(0.75, 0.56, 0.40);
+    landAlbedo = mix(landAlbedo, sandstone, ledgeMask * 0.46);
+    float cliffWeight = smoothstep(0.84, 0.62, vWorldNormal.y);
+    float contourFrac = fract(vWorldPos.y * 1.25 + noiseA.r * 0.45);
+    float contourLine = 1.0 - smoothstep(0.04, 0.12, min(contourFrac, 1.0 - contourFrac));
+    landAlbedo = mix(landAlbedo, uInkColor * 1.32, contourLine * cliffWeight * 0.56);
   }
 
-  vec4 panelTex = texture(uPanelInkTex, vWorldPos.xz * 0.11);
-  vec4 panelDetail = texture(uPanelInkTex, vWorldPos.xz * 0.24);
+  // Organic concrete plaza & worn asphalt highways (zero rectangular checkerboard seams)
+  landAlbedo = mix(landAlbedo, concreteCol, concreteMask * 0.92);
+  float centerLine = 1.0 - smoothstep(0.06, 0.14, abs(fract((vWorldPos.x + vWorldPos.z) * 0.0625) - 0.5));
+  float diagDash = step(0.55, fract((vWorldPos.x - vWorldPos.z) * 0.25)) * centerLine * asphaltMask;
+  vec3 roadPainted = mix(asphaltCol, vec3(0.72, 0.66, 0.46), diagDash * 0.22);
+  landAlbedo = mix(landAlbedo, roadPainted, asphaltMask * 0.95);
 
-  // Warm Moebius brush & grit variation
-  float grit = (noiseA.r - 0.5) * 0.075 + (noiseB.a - 0.5) * 0.035;
-  vec3 albedo = clamp(vColor * (1.0 + grit) * mix(0.93, 1.07, panelTex.a), 0.0, 1.0);
+  // Damp muddy-moss bank collar before river water
+  landAlbedo = mix(landAlbedo, vec3(0.18, 0.27, 0.20), shoreWetMask * 0.52);
+  landAlbedo = clamp(landAlbedo * (1.0 + (brushHigh - brushLow) * 0.045), 0.0, 1.0);
 
-  // Surface type encoded in vFlags.z: 0.0 = natural dirt/marsh/cliff, 1.0 = concrete, 2.0 = asphalt
-  float isNatural = 1.0 - step(0.5, vFlags.z);
-
-  if (vFlags.z > 0.5 && vFlags.z < 1.5) {
-    // Crisp concrete expansion joints (6m slabs) + organic hairline fractures & dry stipple
-    vec2 panelUv = fract(vWorldPos.xz / 6.0);
-    vec2 panelDist = min(panelUv, 1.0 - panelUv);
-    float joint = 1.0 - smoothstep(0.010, 0.024, min(panelDist.x, panelDist.y));
-    albedo = mix(albedo, uInkColor * 1.45, joint * 0.52);
-    albedo = mix(albedo, albedo * 0.72, (1.0 - panelTex.g) * 0.42);
-  } else if (vFlags.z >= 1.5) {
-    // Industrial asphalt bridge/highway deck seams, subtle shoulder curbs, and stipple wear
-    vec2 deckUv = fract(vWorldPos.xz / 4.0);
-    vec2 deckDist = min(deckUv, 1.0 - deckUv);
-    float deckJoint = 1.0 - smoothstep(0.010, 0.025, min(deckDist.x, deckDist.y));
-    float diagDash = step(0.55, fract((vWorldPos.x - vWorldPos.z) * 0.25)) *
-      (1.0 - smoothstep(0.08, 0.16, abs(fract((vWorldPos.x + vWorldPos.z) * 0.0625) - 0.5)));
-    albedo = mix(albedo, uInkColor * 1.38, deckJoint * 0.45);
-    albedo = mix(albedo, vec3(0.84, 0.78, 0.58), diagDash * 0.28);
-    albedo = mix(albedo, albedo * 0.76, (1.0 - panelDetail.g) * 0.35);
-  } else {
-    if (vWorldNormal.y < 0.84) {
-      // Ochre sandstone cliff ledges + hand-inked rock strata lines + fracture cracks
-      float ledgeMask = smoothstep(0.64, 0.84, vWorldNormal.y);
-      vec3 sandstone = vec3(0.831, 0.635, 0.455); // #d4a274
-      albedo = mix(albedo, sandstone, ledgeMask * 0.48);
-
-      float cliffWeight = smoothstep(0.84, 0.64, vWorldNormal.y);
-      float contourFrac = fract(vWorldPos.y * 1.25 + noiseA.r * 0.42);
-      float contourLine = 1.0 - smoothstep(0.04, 0.12, min(contourFrac, 1.0 - contourFrac));
-      albedo = mix(albedo, uInkColor * 1.32, contourLine * cliffWeight * 0.68);
-      albedo = mix(albedo, uInkColor * 1.45, (1.0 - panelTex.g) * 0.34);
-    } else {
-      // Natural flat terrain: mossy forest-floor stipple vs warm terracotta dirt
-      float isMarsh = smoothstep(0.98, 1.06, vColor.g / max(vColor.r, 0.01));
-      float brushNoise = noiseA.r * 0.65 + noiseB.r * 0.35;
-      float brushHigh = smoothstep(0.54, 0.60, brushNoise);
-      float brushLow = smoothstep(0.54, 0.60, 1.0 - brushNoise);
-      albedo = clamp(albedo * (1.0 + (brushHigh - brushLow) * 0.075), 0.0, 1.0);
-
-      // Mossy olive floor stipple on marsh vs dry terracotta stipple/cracks on dirt
-      vec3 mossTint = vec3(0.298, 0.486, 0.231); // #4c7c3b
-      albedo = mix(albedo, mossTint, isMarsh * brushHigh * 0.42);
-      float stippleDark = 1.0 - panelDetail.g;
-      albedo = mix(albedo, uInkColor * 1.45, stippleDark * mix(0.28, 0.22, isMarsh));
-    }
-  }
-
-  // Creeping subterranean Vitrix root veins in soil (R=viridianRoot, G=voltaicRoot, B=moisture)
+  // Subterranean Vitrix bio-mineral soil staining & capillary veins (R=std, G=volatile, B=moisture)
   float viridianRoot = rootSample.r;
   float voltaicRoot = rootSample.g;
   float moisture = rootSample.b;
 
-  float vein = smoothstep(0.60, 0.88, max(noiseA.g * 0.85, noiseB.b * 0.92));
-  float virMask = smoothstep(0.10, 0.45, viridianRoot) * vein * isNatural;
-  float volMask = smoothstep(0.10, 0.45, voltaicRoot) * vein * isNatural;
+  float stainVir = smoothstep(0.06, 0.52, viridianRoot) * isNatural;
+  float stainVol = smoothstep(0.06, 0.52, voltaicRoot) * isNatural;
+  vec3 virSoil = vec3(0.24, 0.21, 0.16);
+  vec3 volSoil = vec3(0.16, 0.15, 0.22);
+  landAlbedo = mix(landAlbedo, virSoil, stainVir * 0.50);
+  landAlbedo = mix(landAlbedo, volSoil, stainVol * 0.55);
+  landAlbedo = mix(landAlbedo, landAlbedo * vec3(0.84, 0.88, 0.82), moisture * 0.35 * isNatural);
 
-  albedo = mix(albedo, albedo * vec3(0.76, 0.92, 0.82), moisture * 0.45 * isNatural);
+  float vein = smoothstep(0.68, 0.92, max(noiseA.g * 0.85, noiseB.b * 0.92));
+  float virMask = smoothstep(0.16, 0.54, viridianRoot) * vein * isNatural;
+  float volMask = smoothstep(0.16, 0.54, voltaicRoot) * vein * isNatural;
 
-  float pulse = 0.78 + 0.22 * sin(uTime * 2.8 + vWorldPos.x * 0.4 + vWorldPos.z * 0.4);
-  float virIntensity = min(virMask * 0.48 * pulse, 0.48);
-  float volIntensity = min(volMask * 0.52 * pulse, 0.52);
-  vec3 virGlow = vec3(0.18, 0.92, 0.36) * virIntensity;
-  vec3 volGlow = vec3(0.14, 0.90, 0.98) * volIntensity;
-  vec3 rootGlow = min(virGlow + volGlow, vec3(0.48));
+  float pulse = 0.78 + 0.22 * sin(uTime * 2.2 + vWorldPos.x * 0.4 + vWorldPos.z * 0.4);
+  float virIntensity = min(virMask * 0.22 * pulse, 0.24);
+  float volIntensity = min(volMask * 0.34 * pulse, 0.36);
+  vec3 virGlow = vec3(0.68, 0.46, 0.20) * virIntensity;
+  vec3 volGlow = vec3(0.62, 0.28, 0.74) * volIntensity;
+  vec3 rootGlow = min(virGlow + volGlow, vec3(0.40));
 
   vec2 fogMasks;
-  vec3 litColor = computeComicLighting(albedo, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
+  vec3 litLand = computeComicLighting(landAlbedo, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
 
-  vec3 totalGlow = rootGlow * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
-  // Tint soil beneath glowing root fissures toward emerald/cyan so terracotta doesn't shift yellow
-  float veinBlend = clamp(max(virMask, volMask) * 0.55, 0.0, 0.65) * fogMasks.x;
-  litColor = mix(litColor, totalGlow * 1.15, veinBlend);
-  litColor += totalGlow * 0.45;
+  vec3 landGlow = rootGlow * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  float veinBlend = clamp(max(virMask, volMask) * 0.48, 0.0, 0.58) * fogMasks.x;
+  litLand = mix(litLand, landGlow * 1.1, veinBlend);
+  litLand += landGlow * 0.38;
 
-  outColor = vec4(clamp(litColor, 0.0, 1.0), 1.0);
+  // Animated organic luminous acid-green river water seamlessly blended along curved shorelines
+  vec2 wUv1 = vWorldPos.xz * 0.065 + vec2(uTime * 0.045, uTime * 0.020);
+  vec2 wUv2 = vWorldPos.xz * 0.115 + vec2(-uTime * 0.028, uTime * 0.046);
+  float w1 = texture(uPanelInkTex, wUv1).b;
+  float w2 = texture(uPanelInkTex, wUv2).b;
+  float waveField = w1 * 0.56 + w2 * 0.44;
+  float rippleBand = abs(fract(waveField * 3.1) - 0.5) * 2.0;
+  float rippleLine = 1.0 - smoothstep(0.04, 0.14, rippleBand);
+  float crestMask = smoothstep(0.60, 0.82, waveField);
+  float shoreFoam = smoothstep(0.74, 0.44, splatOrg.r + (noiseB.r - 0.5) * 0.18) * waterMask;
+
+  vec3 seepBase = vec3(0.525, 0.859, 0.388);
+  vec3 seepMint = vec3(0.682, 0.949, 0.533);
+  vec3 oliveInk = vec3(0.14, 0.31, 0.14);
+
+  vec3 waterCol = mix(seepBase, seepMint, crestMask * 0.62 + shoreFoam * 0.78);
+  waterCol = mix(waterCol, oliveInk, rippleLine * 0.50 * (1.0 - shoreFoam * 0.7));
+  float wShadow = sampleShadowPCF(vWorldPos, vWorldNormal);
+  waterCol *= mix(0.84, 1.05, wShadow);
+  waterCol = applyExploredTwilight(waterCol, fogMasks.y);
+  waterCol = applyAtmosphericHaze(waterCol, vViewPos);
+  waterCol = mix(uInkColor, waterCol, fogMasks.x);
+
+  float waterPulse = 0.84 + 0.16 * sin(uTime * 2.2 + noiseA.r * 6.283);
+  vec3 riverGlow = mix(seepBase * 0.38, seepMint * 0.65, crestMask * 0.5 + shoreFoam * 0.5);
+  riverGlow *= waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+
+  vec3 finalTerrain = mix(litLand, waterCol, waterMask);
+  vec3 finalEmissive = mix(landGlow, riverGlow, waterMask);
+
+  // Holographic cyan grid rendered ONLY when placing a structure
+  if (uShowPlacementGrid > 0.5) {
+    float distToPlace = length(vWorldPos.xz - uPlacementCenter);
+    float gridFade = smoothstep(20.0, 5.0, distToPlace);
+    vec2 gridUv = fract(vWorldPos.xz / 2.0);
+    vec2 gridDist = min(gridUv, 1.0 - gridUv);
+    float gLine = 1.0 - smoothstep(0.025, 0.055, min(gridDist.x, gridDist.y));
+    finalTerrain = mix(finalTerrain, vec3(0.18, 0.92, 1.0), gLine * gridFade * 0.55);
+  }
+
+  outColor = vec4(clamp(finalTerrain, 0.0, 1.0), 1.0);
   // objectId = 0.0 strictly for terrain so flat ground has zero Sobel zebra noise
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
-  outEmissive = vec4(totalGlow, 1.0);
+  outEmissive = vec4(finalEmissive, 1.0);
 }
 `;
 
@@ -750,48 +756,66 @@ void main() {
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
 
-  // Rocky base (vFlags.x < 0.1): preserve vColor (dark terracotta/asphalt) with comic cel lighting
+  // Host rock slabs (vFlags.x < 0.1): varied earthy geological strata, flush with ground (no pedestal coaster outline)
   if (vFlags.x < 0.1) {
+    float toneSeed = fract(vPhase * 0.6180339);
+    vec3 rockTint = mix(vec3(0.92, 0.88, 0.84), vec3(1.10, 1.02, 0.94), toneSeed);
     vec2 baseFog;
-    vec3 baseLit = computeComicLighting(vColor, vWorldPos, N, vViewPos, vFlags.y, baseFog);
+    vec3 baseLit = computeComicLighting(clamp(vColor * rockTint, 0.0, 1.0), vWorldPos, N, vViewPos, vFlags.y, baseFog);
+    float edgeId = vLocalY > 0.36 ? vObjectId : 0.0;
     outColor = vec4(baseLit, 1.0);
-    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId);
+    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, edgeId);
     outEmissive = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
 
-  // Translucent/emissive crystal shards (vFlags.x >= 0.1):
-  vec3 virMid  = vec3(0.235, 0.910, 0.431);
-  vec3 virCore = vec3(0.659, 1.000, 0.290);
+  // Natural varied mineral ore seams (vFlags.x >= 0.1)
+  float oreSeed = fract(vPhase * 0.754877 + vWorldPos.x * 0.03 + vWorldPos.z * 0.02);
+  vec3 stdAmber    = vec3(0.84, 0.56, 0.22);
+  vec3 stdVerdigris = vec3(0.30, 0.66, 0.52);
+  vec3 stdBronze   = vec3(0.76, 0.62, 0.28);
+  vec3 stdOlive    = vec3(0.46, 0.62, 0.26);
+  vec3 stdMid = oreSeed < 0.34
+    ? mix(stdAmber, stdVerdigris, oreSeed / 0.34)
+    : oreSeed < 0.68
+      ? mix(stdVerdigris, stdBronze, (oreSeed - 0.34) / 0.34)
+      : mix(stdBronze, stdOlive, (oreSeed - 0.68) / 0.32);
+  vec3 stdCore = min(stdMid * 1.32 + vec3(0.12), vec3(1.0));
 
-  vec3 volMid  = vec3(0.173, 0.965, 1.000);
-  vec3 volCore = vec3(0.776, 1.000, 1.000);
+  vec3 volCoral   = vec3(0.90, 0.34, 0.50);
+  vec3 volViolet  = vec3(0.46, 0.44, 0.96);
+  vec3 volCyan    = vec3(0.32, 0.82, 0.90);
+  vec3 volMid = oreSeed < 0.5
+    ? mix(volCoral, volViolet, oreSeed * 2.0)
+    : mix(volViolet, volCyan, (oreSeed - 0.5) * 2.0);
+  vec3 volCore = min(volMid * 1.38 + vec3(0.15), vec3(1.0));
 
   float isVoltaic = step(0.5, vType);
-  vec3 midCol  = mix(virMid,  volMid,  isVoltaic);
-  vec3 coreCol = mix(virCore, volCore, isVoltaic);
+  vec3 midCol  = mix(stdMid,  volMid,  isVoltaic);
+  vec3 coreCol = mix(stdCore, volCore, isVoltaic);
 
   float hGrad = clamp(vLocalY * 0.55 + 0.25, 0.0, 1.0);
   float ndotl = dot(N, L) * 0.5 + 0.5;
   float facetLight = ndotl * 0.65 + hGrad * 0.35;
 
-  float stepMid  = smoothstep(0.36, 0.44, facetLight);
-  float stepHigh = smoothstep(0.68, 0.76, facetLight);
+  float stepMid  = smoothstep(0.34, 0.44, facetLight);
+  float stepHigh = smoothstep(0.66, 0.76, facetLight);
 
-  vec3 shardCol = mix(midCol * 0.68, midCol, stepMid);
-  shardCol = mix(shardCol, coreCol, stepHigh);
+  vec3 shardCol = mix(midCol * 0.56, midCol, stepMid);
+  shardCol = mix(shardCol, coreCol, stepHigh * 0.72);
 
-  float rim = pow(clamp(1.0 - abs(dot(viewN, V)), 0.0, 1.0), 2.2);
-  shardCol = mix(shardCol, coreCol, rim * 0.55);
+  float rim = pow(clamp(1.0 - abs(dot(viewN, V)), 0.0, 1.0), 2.4);
+  shardCol = mix(shardCol, coreCol, rim * 0.28);
 
-  float pulse = 0.86 + 0.14 * sin(uTime * 2.4 + vPhase);
+  float pulse = 0.88 + 0.12 * sin(uTime * 2.0 + vPhase);
 
   vec2 fogMasks = sampleFogMasks(vWorldPos);
-  float fogFloor = mix(0.55, 1.0, fogMasks.y);
+  float fogFloor = mix(0.50, 1.0, fogMasks.y);
   vec3 mistShard = applyAtmosphericHaze(shardCol * fogFloor, vViewPos);
   vec3 litColor = mix(uInkColor, mistShard, fogMasks.x);
 
-  vec3 glow = mix(midCol * 0.55, coreCol * 0.85, stepHigh * 0.6 + rim * 0.4) * pulse * fogMasks.x * fogFloor;
+  float glowStrength = mix(0.38, 0.68, isVoltaic);
+  vec3 glow = mix(midCol * 0.24, coreCol * 0.55, stepHigh * 0.6 + rim * 0.4) * glowStrength * pulse * fogMasks.x * fogFloor;
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
@@ -850,6 +874,7 @@ uniform sampler2D uEmissiveTex;
 uniform vec2 uResolution;
 uniform vec3 uInkColor;
 uniform float uBloomStrength;
+uniform float uOutlineStrength;
 
 out vec4 outColor;
 
@@ -907,19 +932,19 @@ void main() {
   idDiff = max(idDiff, abs(sMR.w - centerId));
   float idEdge = smoothstep(0.002, 0.004, idDiff);
 
-  // Terrain noise suppression: objectId == 0.0 keeps flat ground spotless while cliff ridges ink crisply
+  // Terrain noise suppression: objectId == 0.0 keeps smooth ground & curved banks free of tile staircases
   float isTerrain = 1.0 - step(0.002, centerId);
-  float depthThreshLow = mix(0.011, 0.020, isTerrain);
-  float depthThreshHigh = mix(0.030, 0.050, isTerrain);
-  float normalThreshLow = mix(0.38, 0.94, isTerrain);
-  float normalThreshHigh = mix(0.88, 1.65, isTerrain);
+  float depthThreshLow = mix(0.011, 0.042, isTerrain);
+  float depthThreshHigh = mix(0.030, 0.095, isTerrain);
+  float normalThreshLow = mix(0.38, 1.48, isTerrain);
+  float normalThreshHigh = mix(0.88, 2.35, isTerrain);
 
   float relDepthEdge = smoothstep(depthThreshLow, depthThreshHigh, depthGrad / max(centerDepth, 0.05));
   float normalEdge = smoothstep(normalThreshLow, normalThreshHigh, normalGrad);
 
   float distFade = smoothstep(0.96, 0.48, centerDepth);
   float edge = max(idEdge, max(relDepthEdge, normalEdge) * distFade);
-  edge = clamp(edge, 0.0, 0.94);
+  edge = clamp(edge, 0.0, 0.94) * uOutlineStrength;
 
   vec3 inked = mix(baseColor, uInkColor, edge);
 

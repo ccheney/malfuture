@@ -38,6 +38,12 @@ const M = {
   foliageOlive: { color: PALETTE.foliage.olive, specHatch: 0.0, emissive: 0.0, factionMask: 0.0 },
   foliageMid: { color: PALETTE.foliage.mid, specHatch: 0.0, emissive: 0.0, factionMask: 0.0 },
   foliageDeep: { color: PALETTE.foliage.deep, specHatch: 0.0, emissive: 0.0, factionMask: 0.0 },
+  mossDark: { color: hexToRgb('#2a452b'), specHatch: 0.0, emissive: 0.0, factionMask: 0.0 },
+  mossMid: { color: hexToRgb('#466e38'), specHatch: 0.0, emissive: 0.0, factionMask: 0.0 },
+  basalt: { color: hexToRgb('#262d36'), specHatch: 0.18, emissive: 0.0, factionMask: 0.0 },
+  copper: { color: hexToRgb('#c86d42'), specHatch: 0.7, emissive: 0.0, factionMask: 0.0 },
+  sporeCap: { color: PALETTE.vitrix.viridianMid, specHatch: 0.4, emissive: 0.68, factionMask: 0.0 },
+  slagGlow: { color: PALETTE.vitrix.voltaicMid, specHatch: 0.55, emissive: 0.88, factionMask: 0.0 },
 };
 
 const PAD_H = 0.18;
@@ -496,6 +502,67 @@ function buildSilo() {
   }, { w: 2, h: 2 });
 }
 
+function buildExtractor() {
+  const body = new MeshBuilder();
+  const y0 = addConcretePad(body, 2, 2);
+
+  // Heavy industrial scrap smelter hall
+  body.addBeveledBox(-0.36, y0 + 0.56, 0.08, 1.85, 1.12, 2.25, 0.06, M.gunmetal);
+  body.addBeveledBox(0.76, y0 + 0.44, 0.34, 1.05, 0.88, 1.48, 0.05, M.faction1);
+  // Molten amber furnace crucible & glowing core window
+  body.addPrism(0.78, y0 + 1.04, -0.48, 8, 0.62, 0.72, 0.56, M.steel);
+  body.addCylinder(0.78, y0 + 1.24, -0.48, 0.38, 0.44, 0.28, 10, M.amberGlow);
+  addSlitWindow(body, -0.36, y0 + 0.68, 1.22, 1.05, 0.22, 0.06, M.amberGlow, 0);
+  // Twin smokestacks & feed pipe rack
+  body.addCylinder(-0.88, y0 + 1.56, -0.62, 0.16, 0.22, 1.05, 8, M.steel);
+  body.addCylinder(-0.88, y0 + 2.08, -0.62, 0.19, 0.19, 0.12, 8, M.rust);
+  addPipeBundle(body, 0.22, y0 + 0.15, y0 + 1.15, -1.08, 3, 0.048, 0.14, 'x', M.steel);
+  addHazardStrip(body, 0.76, y0 + 0.16, 1.12, 0.96, 0.18, 0.08, 4, 'x');
+  addPadMossCorners(body, 2, 2, y0, 412);
+
+  const ringPivot = [0.78, y0 + 1.45, -0.48];
+  const ring = new MeshBuilder();
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    ring.addBeveledBox(Math.cos(a) * 0.54, 0, Math.sin(a) * 0.54, 0.24, 0.12, 0.10, 0.02, {
+      ...M.amberGlow, rot: [0, -a + Math.PI * 0.5, 0],
+    });
+  }
+
+  return makeModel('extractor', {
+    body: makePart(body),
+    ring: makePart(ring, ringPivot),
+  }, { w: 2, h: 2 });
+}
+
+function buildSalvageNode() {
+  const body = new MeshBuilder();
+  body.addPrism(0, 0.12, 0, 8, 1.24, 1.45, 0.24, M.asphalt);
+  body.addPrism(0, 0.34, 0, 6, 0.78, 0.96, 0.22, M.gunmetal);
+  body.addCylinder(0, 0.95, 0, 0.18, 0.30, 1.05, 8, M.steel);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    body.addBox(Math.cos(a) * 0.64, 0.52, Math.sin(a) * 0.64, 0.16, 0.62, 0.28, {
+      ...M.faction1, rot: [0.3, -a + Math.PI * 0.5, 0],
+    });
+  }
+
+  const ringPivot = [0, 1.56, 0];
+  const ring = new MeshBuilder();
+  ring.addCylinder(0, 0, 0, 0.26, 0.26, 0.16, 10, M.faction2);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    ring.addBeveledBox(Math.cos(a) * 0.56, 0.08, Math.sin(a) * 0.56, 0.22, 0.10, 0.09, 0.02, {
+      ...M.amberGlow, rot: [0, -a + Math.PI * 0.5, 0],
+    });
+  }
+
+  return makeModel('salvageNode', {
+    body: makePart(body),
+    ring: makePart(ring, ringPivot),
+  }, { w: 1, h: 1 });
+}
+
 function buildDroidBay() {
   const body = new MeshBuilder();
   const y0 = addConcretePad(body, 2, 2);
@@ -804,6 +871,88 @@ function buildTech() {
   return makeModel('tech', {
     body: makePart(body),
     ring: makePart(ring, ringPivot),
+  }, { w: 2, h: 2 });
+}
+
+function buildHive() {
+  const body = new MeshBuilder();
+  const y0 = addConcretePad(body, 2, 2);
+
+  body.addPrism(0, y0 + 0.38, 0, 6, 1.38, 1.62, 0.76, M.gunmetal);
+  addHazardStrip(body, 0, y0 + 0.18, 1.56, 1.65, 0.22, 0.08, 6, 'x');
+  addSlitWindow(body, 0, y0 + 0.46, 1.50, 0.72, 0.14, 0.06, M.amberGlow, 0);
+  addPipeBundle(body, -1.48, y0 + 0.10, y0 + 0.85, 0, 3, 0.045, 0.14, 'z', M.steel);
+  addPipeBundle(body, 1.48, y0 + 0.10, y0 + 0.85, 0, 3, 0.045, 0.14, 'z', M.steel);
+  body.addCylinder(0, y0 + 0.80, 0, 0.92, 1.02, 0.14, 12, M.steel);
+  addPadMossCorners(body, 2, 2, y0, 1501);
+
+  const turretPivot = [0, y0 + 0.88, 0];
+  const turret = new MeshBuilder();
+  turret.addBeveledBox(0, 0.26, 0, 1.18, 0.44, 1.24, 0.06, M.gunmetal);
+  turret.addBeveledBox(0, 0.52, -0.18, 0.84, 0.18, 0.72, 0.04, M.faction1);
+  // Tilted 3x2 VLS autonomous micro-drone tube racks
+  for (let row = 0; row < 2; row++) {
+    for (let col = -1; col <= 1; col++) {
+      const lx = col * 0.30;
+      const lz = 0.08 + row * 0.28;
+      turret.addCylinder(lx, 0.62 + row * 0.06, lz, 0.11, 0.11, 0.42, 8, { ...M.steel, rot: [0.35, 0, 0] });
+      turret.addCylinder(lx, 0.78 + row * 0.06, lz + 0.10, 0.075, 0.075, 0.08, 8, { ...M.amberGlow, rot: [0.35, 0, 0] });
+    }
+  }
+  // Micro-radar sensor pod on hive roof
+  turret.addCylinder(-0.34, 0.68, -0.34, 0.14, 0.16, 0.16, 8, M.chalk);
+  turret.addCylinder(-0.34, 0.80, -0.34, 0.09, 0.09, 0.08, 8, M.cyanGlow);
+
+  return makeModel('hive', {
+    body: makePart(body),
+    turret: makePart(turret, turretPivot),
+  }, { w: 2, h: 2 });
+}
+
+function buildEmpTower() {
+  const body = new MeshBuilder();
+  const y0 = addConcretePad(body, 2, 2);
+
+  // Heavy industrial phased-array base pedestal
+  body.addPrism(0, y0 + 0.34, 0, 8, 1.32, 1.56, 0.68, M.gunmetal);
+  body.addPrism(0, y0 + 0.82, 0, 8, 0.96, 1.18, 0.28, M.steel);
+  addHazardStrip(body, 0, y0 + 0.18, 1.48, 1.32, 0.20, 0.08, 6, 'x');
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    body.addBox(ca * 1.16, y0 + 0.56, sa * 1.16, 0.28, 1.12, 0.48, {
+      ...M.faction1, rot: [0.22, -a + Math.PI * 0.5, 0],
+    });
+    body.addPipe([[ca * 1.34, y0 + 0.22, sa * 1.34], [ca * 0.72, y0 + 1.45, sa * 0.72]], 0.065, 6, M.cyanSoft);
+  }
+
+  // Central high-voltage Leonidas emitter mast + tiered copper waveguide rings
+  body.addCylinder(0, y0 + 1.88, 0, 0.26, 0.42, 1.95, 10, M.steel);
+  for (let r = 0; r < 3; r++) {
+    const ry = y0 + 1.35 + r * 0.52;
+    const rad = 0.66 - r * 0.11;
+    body.addCylinder(0, ry, 0, rad, rad, 0.11, 14, M.copper);
+    body.addCylinder(0, ry + 0.09, 0, rad * 0.82, rad * 0.82, 0.06, 12, M.cyanGlow);
+  }
+  addPadMossCorners(body, 2, 2, y0, 1502);
+
+  // Rotating phased-array microwave dome spire
+  const spirePivot = [0, y0 + 2.86, 0];
+  const spire = new MeshBuilder();
+  spire.addPrism(0, 0.22, 0, 8, 0.34, 0.48, 0.34, M.chalk);
+  spire.addCylinder(0, 0.48, 0, 0.22, 0.26, 0.22, 10, M.cyanGlow);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    spire.addBox(Math.cos(a) * 0.42, 0.26, Math.sin(a) * 0.42, 0.14, 0.44, 0.22, {
+      ...M.copper, rot: [0, -a, 0],
+    });
+  }
+
+  return makeModel('emptower', {
+    body: makePart(body),
+    spire: makePart(spire, spirePivot),
   }, { w: 2, h: 2 });
 }
 
@@ -1526,51 +1675,175 @@ function buildGunship() {
   }, { radius: 0.78 });
 }
 
+function buildSwarmer() {
+  const S = 1.16;
+  const dy = -0.035;
+  const body = new MeshBuilder();
+  body.addTrackAssembly(-0.52, 0.22 + dy, 0, 1.66, 0.44, 0.28, {
+    fenderFactionMask: 1.0,
+    fenderColor: PALETTE.factions.ironbloom.primary,
+  });
+  body.addTrackAssembly(0.52, 0.22 + dy, 0, 1.66, 0.44, 0.28, {
+    fenderFactionMask: 1.0,
+    fenderColor: PALETTE.factions.ironbloom.primary,
+  });
+
+  body.addBeveledBox(0, 0.36 + dy, 0.02, 0.86, 0.32, 1.44, 0.06, M.gunmetal);
+  body.addBeveledBox(0, 0.48 + dy, 0.56, 0.68, 0.24, 0.38, 0.04, M.chalk);
+  body.addBox(0, 0.50 + dy, 0.73, 0.52, 0.11, 0.06, M.cyanGlow);
+  body.addBox(-0.36, 0.44 + dy, 0.22, 0.12, 0.12, 0.82, M.faction1);
+  body.addBox(0.36, 0.44 + dy, 0.22, 0.12, 0.12, 0.82, M.faction1);
+
+  const turretPivot = scalePivot([0, 0.56 + dy, -0.16], S);
+  const turret = new MeshBuilder();
+  turret.addBeveledBox(0, 0.18, 0, 0.76, 0.24, 0.78, 0.04, M.steel);
+  turret.addBeveledBox(0, 0.36, -0.06, 0.72, 0.28, 0.66, 0.05, { ...M.gunmetal, rot: [0.36, 0, 0] });
+  turret.addBox(0, 0.46, 0.06, 0.68, 0.08, 0.42, { ...M.faction2, rot: [0.36, 0, 0] });
+  for (const col of [-0.22, 0, 0.22]) {
+    for (const row of [-0.08, 0.14]) {
+      turret.addCylinder(col, 0.42 + row * 0.4, 0.18 + row * 0.45, 0.065, 0.065, 0.32, 7, {
+        ...M.amberGlow, rot: [0.36, 0, 0],
+      });
+    }
+  }
+
+  return makeModel('swarmer', {
+    body: makePart(scaleBuilder(body, S)),
+    turret: makePart(scaleBuilder(turret, S), turretPivot),
+  }, { radius: 0.84 });
+}
+
+function buildEmpWalker() {
+  const S = 1.15;
+  const body = new MeshBuilder();
+  body.addTrackAssembly(-0.50, 0.22, 0, 1.52, 0.42, 0.28, {
+    fenderFactionMask: 1.0,
+    fenderColor: PALETTE.factions.ironbloom.primary,
+  });
+  body.addTrackAssembly(0.50, 0.22, 0, 1.52, 0.42, 0.28, {
+    fenderFactionMask: 1.0,
+    fenderColor: PALETTE.factions.ironbloom.primary,
+  });
+
+  body.addBeveledBox(0, 0.36, 0, 0.84, 0.34, 1.32, 0.06, M.chalk);
+  body.addBeveledBox(0, 0.56, 0.34, 0.64, 0.24, 0.54, 0.04, M.gunmetal);
+  body.addBox(0, 0.58, 0.60, 0.48, 0.10, 0.06, M.cyanGlow);
+  body.addBox(-0.34, 0.48, -0.32, 0.18, 0.26, 0.48, M.copper);
+  body.addBox(0.34, 0.48, -0.32, 0.18, 0.26, 0.48, M.copper);
+
+  const turretPivot = scalePivot([0, 0.68, -0.08], S);
+  const turret = new MeshBuilder();
+  turret.addCylinder(0, 0.18, 0, 0.26, 0.32, 0.34, 10, M.gunmetal);
+  turret.addCylinder(0, 0.44, 0, 0.16, 0.20, 0.36, 10, M.copper);
+  turret.addCylinder(0, 0.66, 0, 0.24, 0.24, 0.16, 12, M.cyanGlow);
+  // Phased microwave emitter paddles
+  turret.addBeveledBox(0, 0.48, 0.24, 0.64, 0.38, 0.14, 0.04, { ...M.faction1, rot: [-0.22, 0, 0] });
+  turret.addBox(0, 0.48, 0.31, 0.50, 0.24, 0.05, { ...M.cyanGlow, rot: [-0.22, 0, 0] });
+
+  return makeModel('empwalker', {
+    body: makePart(scaleBuilder(body, S)),
+    turret: makePart(scaleBuilder(turret, S), turretPivot),
+  }, { radius: 0.80 });
+}
+
+function buildRailgun() {
+  const S = 1.18;
+  const body = new MeshBuilder();
+  // Sleek low-hovering maglev chassis with angled armor skirts & cyan levitation thrusters
+  body.addBeveledBox(0, 0.24, 0, 1.12, 0.24, 1.72, 0.06, M.gunmetal);
+  body.addBeveledBox(-0.56, 0.18, 0, 0.26, 0.22, 1.56, 0.04, M.faction1);
+  body.addBeveledBox(0.56, 0.18, 0, 0.26, 0.22, 1.56, 0.04, M.faction1);
+  // Maglev under-pad cyan glow strips
+  for (const sx of [-0.54, 0.54]) {
+    body.addBox(sx, 0.04, 0.42, 0.22, 0.06, 0.48, M.cyanGlow);
+    body.addBox(sx, 0.04, -0.42, 0.22, 0.06, 0.48, M.cyanGlow);
+  }
+  body.addBeveledBox(0, 0.38, 0.56, 0.72, 0.18, 0.54, 0.04, { ...M.chalk, rot: [0.22, 0, 0] });
+  body.addBox(0, 0.40, 0.82, 0.46, 0.07, 0.06, M.cyanGlow);
+
+  const turretPivot = scalePivot([0, 0.42, -0.08], S);
+  const turret = new MeshBuilder();
+  turret.addPrism(0, 0.16, -0.04, 4, 0.38, 0.54, 0.30, { ...M.gunmetal, aspectX: 1.05, aspectZ: 1.35 });
+  turret.addBeveledBox(0, 0.24, -0.34, 0.56, 0.22, 0.36, 0.04, M.faction2);
+  turret.addBox(0, 0.32, -0.18, 0.26, 0.12, 0.32, M.cyanGlow);
+
+  // Twin parallel electromagnetic accelerator rails
+  const barrelPivot = scalePivot([0, 0.18, 0.38], S);
+  const barrel = new MeshBuilder();
+  for (const bx of [-0.11, 0.11]) {
+    barrel.addBox(bx, 0, 0.62, 0.07, 0.12, 1.24, M.steel);
+    barrel.addBox(bx, 0.07, 0.66, 0.05, 0.04, 1.12, M.cyanGlow);
+  }
+  barrel.addBox(0, 0, 0.32, 0.32, 0.14, 0.22, M.faction1);
+  barrel.addBox(0, 0, 0.86, 0.30, 0.13, 0.14, M.gunmetal);
+
+  return makeModel('railgun', {
+    body: makePart(scaleBuilder(body, S)),
+    turret: makePart(scaleBuilder(turret, S), turretPivot),
+    barrel: makePart(scaleBuilder(barrel, S), barrelPivot, 'turret'),
+  }, { radius: 0.88 });
+}
+
 /* ============================================================================
- * VITRIX CRYSTALS & 6 LUSH ENVIRONMENTAL PROPS
+ * TERRAIN-BLENDED VITRIX BIO-MINERAL REEFS & 13 CYBERPUNK / FAUNA PROPS
  * ==========================================================================*/
 
 function buildCrystals() {
+  // 1. Standard Vitrix Ore Outcrop: asymmetrical, terrain-harmonized rock strata flush with soil (NO pedestals)
   const viridian = new MeshBuilder();
-  viridian.addPrism(0, 0.06, 0, 7, 0.72, 0.88, 0.12, M.cliff);
-  viridian.addCrystalCluster(0, 0.06, 0, 11, 0.78, 1.48, {
-    seed: 101,
-    coreColor: PALETTE.vitrix.viridianCore,
-    midColor: PALETTE.vitrix.viridianMid,
-    deepColor: PALETTE.vitrix.viridianDeep,
-    emissive: 1.25,
-    tiltSpread: 0.52,
-  });
+  const rockSlabs = [
+    [-0.20, 0.02, 0.14, 0.98, 0.36, 0.72, [0.16, 0.35, -0.14], M.sandstone],
+    [0.28, 0.00, -0.18, 0.86, 0.32, 0.66, [-0.18, 1.12, 0.19], M.terracotta],
+    [-0.10, 0.06, -0.34, 0.70, 0.30, 0.56, [0.22, -0.65, 0.12], M.cliff],
+    [0.40, -0.05, 0.28, 0.64, 0.26, 0.50, [-0.14, 2.05, -0.22], M.mossMid],
+    [-0.50, -0.07, -0.08, 0.54, 0.24, 0.46, [0.12, 0.85, 0.28], M.mossDark],
+  ];
+  for (const [x, y, z, sx, sy, sz, rot, mat] of rockSlabs) {
+    viridian.addBeveledBox(x, y, z, sx, sy, sz, 0.08, { ...mat, rot });
+  }
+  // Larger asymmetrical raw mineral ore veins emerging naturally through rock crevices
+  const oreSeams = [
+    [-0.04, 0.18, 0.04, 0.52, 0.28, 0.22, [0.24, 0.48, -0.18]],
+    [0.22, 0.14, 0.10, 0.42, 0.24, 0.19, [-0.28, 1.34, 0.22]],
+    [-0.26, 0.16, -0.18, 0.36, 0.24, 0.18, [0.32, -0.78, 0.16]],
+    [0.08, 0.12, -0.26, 0.30, 0.20, 0.16, [-0.18, 2.15, -0.24]],
+  ];
+  for (const [x, y, z, sx, sy, sz, rot] of oreSeams) {
+    viridian.addBeveledBox(x, y, z, sx, sy, sz, 0.04, { ...M.sporeCap, rot });
+  }
 
+  // 2. Volatile Vitrix Geothermal Fissure: fractured basalt/slate crust with vivid magma-mineral veins
   const voltaic = new MeshBuilder();
-  voltaic.addPrism(0, 0.06, 0, 7, 0.70, 0.88, 0.12, M.asphalt);
-  voltaic.addCrystalCluster(0, 0.06, 0, 12, 0.76, 1.85, {
-    seed: 202,
-    coreColor: PALETTE.vitrix.voltaicCore,
-    midColor: PALETTE.vitrix.voltaicMid,
-    deepColor: PALETTE.vitrix.voltaicDeep,
-    emissive: 1.48,
-    tiltSpread: 0.62,
-  });
+  const volRocks = [
+    [-0.16, 0.02, 0.16, 0.90, 0.38, 0.66, [0.20, 0.52, -0.16], M.cliff],
+    [0.28, 0.01, -0.14, 0.82, 0.35, 0.62, [-0.22, 1.48, 0.18], M.asphalt],
+    [-0.08, 0.05, -0.32, 0.66, 0.32, 0.52, [0.18, -0.92, 0.22], M.basalt],
+    [0.22, -0.04, 0.34, 0.58, 0.26, 0.48, [-0.16, 2.35, -0.18], M.cliff],
+  ];
+  for (const [x, y, z, sx, sy, sz, rot, mat] of volRocks) {
+    voltaic.addBeveledBox(x, y, z, sx, sy, sz, 0.07, { ...mat, rot });
+  }
+  const volSeams = [
+    [0.02, 0.17, 0.02, 0.56, 0.26, 0.21, [0.18, 0.68, -0.20]],
+    [-0.24, 0.18, 0.12, 0.38, 0.28, 0.17, [-0.24, 1.82, 0.14]],
+    [0.20, 0.15, -0.20, 0.36, 0.24, 0.17, [0.28, -0.52, 0.22]],
+    [-0.04, 0.12, 0.24, 0.28, 0.21, 0.15, [-0.20, 2.40, -0.15]],
+  ];
+  for (const [x, y, z, sx, sy, sz, rot] of volSeams) {
+    voltaic.addBeveledBox(x, y, z, sx, sy, sz, 0.04, { ...M.slagGlow, rot });
+  }
 
+  // 3. Subsided Geothermal Mineral Sinkhole (Seep Node)
   const seep = new MeshBuilder();
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    seep.addBeveledBox(Math.cos(a) * 0.76, 0.10, Math.sin(a) * 0.76, 0.44, 0.22, 0.34, 0.04, {
-      ...M.cliff, rot: [0.18, -a, 0],
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + (i % 2) * 0.24;
+    const rad = 0.72 + (i % 3) * 0.09;
+    seep.addBeveledBox(Math.cos(a) * rad, 0.04, Math.sin(a) * rad, 0.56, 0.24, 0.42, 0.05, {
+      ...(i % 2 === 0 ? M.cliff : M.basalt), rot: [0.22, -a + 0.15, (i % 2 === 0 ? 0.12 : -0.14)],
     });
   }
-  seep.addCylinder(0, 0.05, 0, 0.72, 0.76, 0.08, 12, {
-    color: PALETTE.vitrix.viridianCore, emissive: 1.38, specHatch: 0.25,
-  });
-  seep.addCrystalCluster(0, 0.06, 0, 5, 0.62, 0.65, {
-    seed: 303,
-    coreColor: PALETTE.vitrix.viridianCore,
-    midColor: PALETTE.vitrix.viridianMid,
-    deepColor: PALETTE.vitrix.viridianDeep,
-    emissive: 1.35,
-    tiltSpread: 0.65,
-  });
+  seep.addBeveledBox(0.04, 0.04, -0.04, 0.88, 0.08, 0.74, 0.03, { ...M.slagGlow, rot: [0.02, 0.4, -0.02] });
+  seep.addBeveledBox(-0.18, 0.10, 0.22, 0.36, 0.18, 0.28, 0.04, { ...M.mossDark, rot: [0.14, 0.7, -0.1] });
 
   return {
     viridian: makeModel('viridian', { body: makePart(viridian) }),
@@ -1664,6 +1937,200 @@ function buildProps() {
   rockCrag.addPrism(0.44, 0.32, -0.22, 5, 0.24, 0.42, 0.42, M.terracotta);
   addFoliageCluster(rockCrag, 0.32, 0.52, 0.22, 0.26, { seed: 808, puffCount: 4, squash: 0.72 });
 
+  // 7. industrialComplex: Multi-tier red/ochre/slate cyberpunk factory block (ref_user_rts_valley.jpg)
+  const industrialComplex = new MeshBuilder();
+  industrialComplex.addBeveledBox(0, 0.14, 0, 2.35, 0.28, 2.15, 0.06, M.concrete);
+  industrialComplex.addBeveledBox(-0.22, 1.02, -0.10, 1.65, 1.50, 1.55, 0.07, M.megacity);
+  industrialComplex.addBeveledBox(0.54, 1.38, 0.18, 0.96, 2.20, 1.15, 0.07, M.rust);
+  industrialComplex.addBeveledBox(-0.32, 1.82, 0.42, 0.86, 0.74, 0.92, 0.06, M.faction2Matte);
+  addSlitWindow(industrialComplex, -0.32, 1.86, 0.90, 0.58, 0.22, 0.06, M.cyanGlow, 0);
+  addSlitWindow(industrialComplex, 0.54, 1.62, 0.78, 0.46, 0.16, 0.06, M.redNeon, 0);
+  addPipeBundle(industrialComplex, -1.06, 0.24, 2.45, -0.15, 4, 0.048, 0.13, 'z', M.steel);
+  industrialComplex.addCylinder(0.62, 2.78, -0.26, 0.14, 0.18, 0.68, 8, M.gunmetal);
+  addFoliageCluster(industrialComplex, -0.64, 1.92, -0.44, 0.44, { seed: 901, puffCount: 5, squash: 0.75 });
+  addFoliageCluster(industrialComplex, 0.68, 0.44, 0.76, 0.34, { seed: 902, puffCount: 4, squash: 0.72 });
+
+  // 8. ruinedOverpass: Cracked concrete viaduct pier & broken steel highway girder stub
+  const ruinedOverpass = new MeshBuilder();
+  ruinedOverpass.addBeveledBox(0, 0.14, 0, 1.65, 0.28, 1.10, 0.05, M.concrete);
+  ruinedOverpass.addBeveledBox(-0.42, 0.96, 0, 0.44, 1.48, 0.64, 0.04, M.pad);
+  ruinedOverpass.addBeveledBox(0.42, 0.96, 0, 0.44, 1.48, 0.64, 0.04, M.pad);
+  ruinedOverpass.addBeveledBox(0, 1.76, 0.06, 2.25, 0.24, 0.98, 0.04, { ...M.asphalt, rot: [0, 0, -0.06] });
+  addHazardStrip(ruinedOverpass, 0, 1.66, 0.56, 1.85, 0.14, 0.06, 7, 'x');
+  addFoliageCluster(ruinedOverpass, -0.58, 1.92, 0.12, 0.34, { seed: 903, puffCount: 4, squash: 0.72 });
+
+  // 9. holoBillboard: Tall industrial gantry holding glowing yellow-amber/cyan screen (ref_user_megacity.jpg)
+  const holoBillboard = new MeshBuilder();
+  holoBillboard.addBeveledBox(0, 0.14, 0, 1.35, 0.28, 0.92, 0.04, M.concrete);
+  holoBillboard.addBox(-0.42, 1.35, 0, 0.16, 2.25, 0.18, M.steel);
+  holoBillboard.addBox(0.42, 1.35, 0, 0.16, 2.25, 0.18, M.steel);
+  holoBillboard.addBeveledBox(0, 2.15, 0.08, 1.78, 1.12, 0.22, 0.05, M.gunmetal);
+  holoBillboard.addBox(0, 2.15, 0.20, 1.48, 0.86, 0.04, M.yellowScreen);
+  holoBillboard.addBox(-0.24, 2.24, 0.23, 0.68, 0.14, 0.03, M.cyanGlow);
+  holoBillboard.addBox(0.18, 1.94, 0.23, 0.82, 0.12, 0.03, M.redNeon);
+  holoBillboard.addCylinder(0.58, 2.95, 0, 0.025, 0.038, 0.55, 6, M.steel);
+
+  // 10. cyberCrateCluster: Roadside cargo containers, hazard drums & beacon relay
+  const cyberCrateCluster = new MeshBuilder();
+  cyberCrateCluster.addBeveledBox(-0.24, 0.30, 0, 1.05, 0.56, 0.62, 0.04, M.megacity);
+  cyberCrateCluster.addBeveledBox(0.32, 0.24, 0.22, 0.52, 0.44, 0.48, 0.04, M.chalk);
+  cyberCrateCluster.addBox(-0.24, 0.30, 0.32, 0.88, 0.12, 0.04, M.faction2Matte);
+  cyberCrateCluster.addCylinder(0.48, 0.22, -0.24, 0.14, 0.14, 0.42, 8, M.rust);
+  cyberCrateCluster.addCylinder(0.22, 0.22, -0.30, 0.14, 0.14, 0.42, 8, M.gunmetal);
+  cyberCrateCluster.addCylinder(-0.62, 0.62, 0.22, 0.035, 0.04, 1.15, 6, M.steel);
+  cyberCrateCluster.addBox(-0.62, 1.22, 0.22, 0.10, 0.10, 0.10, M.amberGlow);
+
+  // 11. acidIslet: Mossy sandstone islet emerging inside the luminous acid river (ref_user_rts_valley.jpg)
+  const acidIslet = new MeshBuilder();
+  acidIslet.addPrism(0, 0.18, 0, 7, 0.74, 0.96, 0.46, M.mossDark);
+  acidIslet.addPrism(-0.10, 0.42, 0.08, 6, 0.48, 0.66, 0.26, M.sandstone);
+  addFoliageCluster(acidIslet, 0.08, 0.52, -0.06, 0.42, { seed: 904, puffCount: 5, squash: 0.65 });
+
+  // 12. sporeFern: Overgrown alien-jungle tiered flora & marsh reeds
+  const sporeFern = new MeshBuilder();
+  sporeFern.addPrism(0, 0.12, 0, 6, 0.34, 0.46, 0.24, M.mossDark);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    sporeFern.addBox(Math.cos(a) * 0.32, 0.28, Math.sin(a) * 0.32, 0.18, 0.06, 0.52, {
+      ...(i % 2 === 0 ? M.foliageSun : M.foliageOlive),
+      rot: [0.42, -a, 0],
+    });
+  }
+  sporeFern.addCylinder(0, 0.42, 0, 0.07, 0.11, 0.38, 6, M.mossMid);
+  sporeFern.addCylinder(0, 0.62, 0, 0.12, 0.08, 0.12, 7, M.sporeCap);
+
+  // 13. skyDrone: Floating high-altitude derelict megacity hover-pod (y = 5.6..7.2)
+  const skyDrone = new MeshBuilder();
+  const skyY = 6.2;
+  skyDrone.addBeveledBox(0, skyY, 0, 0.98, 0.54, 1.38, 0.10, M.megacity);
+  skyDrone.addBeveledBox(0, skyY + 0.18, -0.08, 0.68, 0.28, 0.94, 0.06, M.chalk);
+  skyDrone.addBox(0, skyY, 0.70, 0.62, 0.16, 0.08, M.cyanGlow);
+  for (const sx of [-0.62, 0.62]) {
+    skyDrone.addCylinder(sx, skyY - 0.08, 0, 0.24, 0.28, 0.36, 8, M.gunmetal);
+    skyDrone.addCylinder(sx, skyY - 0.28, 0, 0.18, 0.14, 0.10, 8, M.cyanGlow);
+  }
+
+  // 14. cyberSpire: Tall tiered neon skyscraper with glowing window bands, holo-ring & spire
+  const cyberSpire = new MeshBuilder();
+  cyberSpire.addBeveledBox(0, 0.30, 0, 2.35, 0.60, 2.35, 0.08, M.asphalt);
+  cyberSpire.addBeveledBox(0, 3.0, 0, 1.88, 5.2, 1.88, 0.10, M.megacity);
+  cyberSpire.addBeveledBox(0, 6.4, 0, 1.38, 2.4, 1.38, 0.08, M.steel);
+  cyberSpire.addBeveledBox(0, 7.8, 0, 0.92, 1.1, 0.92, 0.06, M.gunmetal);
+  // Illuminated cyber window bands & holo signage strip
+  for (const wy of [1.8, 3.0, 4.2, 5.2, 6.4]) {
+    const bw = wy > 5.8 ? 1.44 : 1.94;
+    cyberSpire.addBox(0, wy, 0, bw, 0.14, bw, wy === 4.2 ? M.redNeon : wy === 3.0 ? M.yellowScreen : M.cyanGlow);
+  }
+  cyberSpire.addCylinder(0, 8.9, 0, 0.05, 0.12, 1.7, 6, M.steel);
+  cyberSpire.addBox(0, 9.8, 0, 0.16, 0.16, 0.16, M.cyanGlow);
+  cyberSpire.addBeveledBox(0.85, 1.2, 0.96, 0.45, 2.1, 0.25, 0.04, M.copper);
+  addFoliageCluster(cyberSpire, -0.78, 0.55, 0.78, 0.34, { seed: 905, puffCount: 4, squash: 0.7 });
+
+  // 15. habBlock: Dense brutalist cyberpunk residential/server tenement with stacked decks, pipes & terrace greenery
+  const habBlock = new MeshBuilder();
+  habBlock.addBeveledBox(0, 0.20, 0, 2.55, 0.40, 2.10, 0.06, M.concrete);
+  habBlock.addBeveledBox(0, 1.95, 0, 2.25, 3.25, 1.82, 0.08, M.megacity);
+  habBlock.addBeveledBox(0.24, 3.95, -0.10, 1.55, 1.20, 1.38, 0.06, M.gunmetal);
+  // Glowing hab-unit window slits & street-side neon canopy
+  for (const hy of [1.1, 1.8, 2.5, 3.2]) {
+    habBlock.addBox(-0.46, hy, 0.93, 0.72, 0.14, 0.05, hy === 1.8 ? M.amberGlow : M.cyanGlow);
+    habBlock.addBox(0.52, hy, 0.93, 0.58, 0.14, 0.05, hy === 2.5 ? M.redNeon : M.yellowScreen);
+  }
+  habBlock.addBox(0, 0.85, 1.04, 1.95, 0.22, 0.26, M.cyanSoft);
+  habBlock.addBeveledBox(-0.62, 3.72, 0.42, 0.52, 0.44, 0.48, 0.04, M.steel);
+  habBlock.addCylinder(0.45, 4.78, 0.22, 0.06, 0.08, 0.75, 6, M.rust);
+  addPipeBundle(habBlock, -1.14, 0.38, 3.45, -0.25, 3, 0.045, 0.12, 'z', M.steel);
+  addPipeBundle(habBlock, 1.14, 0.38, 2.95, 0.15, 3, 0.042, 0.11, 'z', M.gunmetal);
+  addFoliageCluster(habBlock, -0.68, 3.92, -0.45, 0.44, { seed: 910, puffCount: 5, squash: 0.72 });
+  addFoliageCluster(habBlock, 0.82, 0.54, 0.78, 0.38, { seed: 911, puffCount: 4, squash: 0.70 });
+
+  // 16. arcologyBlock: Wide cantilevered corporate complex with glowing atrium, twin roof pylons & draped foliage
+  const arcologyBlock = new MeshBuilder();
+  arcologyBlock.addBeveledBox(0, 0.24, 0, 2.95, 0.48, 2.35, 0.08, M.asphalt);
+  arcologyBlock.addBeveledBox(-0.22, 1.65, 0, 2.20, 2.45, 1.92, 0.08, M.steel);
+  arcologyBlock.addBeveledBox(0.58, 2.25, 0, 1.48, 3.30, 1.68, 0.08, M.megacity);
+  arcologyBlock.addBox(0.18, 1.85, 0.97, 2.35, 0.24, 0.06, M.cyanGlow);
+  arcologyBlock.addBox(0.58, 3.25, 0.86, 1.24, 0.18, 0.06, M.amberGlow);
+  arcologyBlock.addBox(-0.78, 3.05, -0.40, 0.28, 0.90, 0.28, M.gunmetal);
+  arcologyBlock.addBox(0.88, 4.10, -0.35, 0.26, 1.05, 0.26, M.gunmetal);
+  arcologyBlock.addBox(0.88, 4.68, -0.35, 0.18, 0.14, 0.18, M.redNeon);
+  addPipeBundle(arcologyBlock, -1.32, 0.46, 2.75, 0.20, 4, 0.048, 0.12, 'z', M.gunmetal);
+  addFoliageCluster(arcologyBlock, -0.48, 3.02, 0.36, 0.52, { seed: 912, puffCount: 5, squash: 0.74 });
+  addFoliageCluster(arcologyBlock, 1.15, 0.58, 0.84, 0.42, { seed: 913, puffCount: 4, squash: 0.72 });
+
+  // 17. megaplexBlock: Wide 3-tower interlocking cyberpunk compound block with skybridge & giant monitor
+  const megaplexBlock = new MeshBuilder();
+  megaplexBlock.addBeveledBox(0, 0.28, 0, 5.45, 0.56, 4.25, 0.10, M.asphalt);
+  // Left brutalist core + exterior pipe stack
+  megaplexBlock.addBeveledBox(-1.45, 2.35, 0.18, 2.05, 3.85, 2.65, 0.09, M.megacity);
+  megaplexBlock.addBeveledBox(-1.55, 4.65, -0.10, 1.48, 1.10, 1.85, 0.07, M.gunmetal);
+  // Center stepped tower with oversized yellow monitor billboard
+  megaplexBlock.addBeveledBox(0.15, 3.25, -0.35, 2.15, 5.65, 2.40, 0.10, M.gunmetal);
+  megaplexBlock.addBeveledBox(0.15, 6.20, -0.35, 1.55, 0.95, 1.70, 0.07, M.steel);
+  megaplexBlock.addBeveledBox(0.15, 5.20, 1.02, 1.52, 1.02, 0.30, 0.05, M.steel);
+  megaplexBlock.addBox(0.15, 5.20, 1.18, 1.24, 0.76, 0.06, M.yellowScreen);
+  // Right lower hab wing & elevated skybridge linking left & right wings
+  megaplexBlock.addBeveledBox(1.75, 1.95, 0.48, 1.68, 3.05, 2.30, 0.08, M.steel);
+  megaplexBlock.addBeveledBox(-0.10, 2.45, 1.25, 3.45, 0.48, 0.82, 0.05, M.megacity);
+  addSlitWindow(megaplexBlock, -0.10, 2.48, 1.68, 2.85, 0.16, 0.06, M.cyanGlow, 0);
+  addSlitWindow(megaplexBlock, -1.45, 3.15, 1.52, 1.35, 0.18, 0.06, M.amberGlow, 0);
+  addSlitWindow(megaplexBlock, 1.75, 2.35, 1.65, 1.12, 0.16, 0.06, M.redNeon, 0);
+  addSlitWindow(megaplexBlock, 1.75, 1.45, 1.65, 1.12, 0.14, 0.06, M.yellowScreen, 0);
+  addPipeBundle(megaplexBlock, -2.52, 0.52, 4.10, 0.18, 4, 0.055, 0.14, 'z', M.steel);
+  addPipeBundle(megaplexBlock, 2.62, 0.52, 3.30, 0.35, 3, 0.052, 0.13, 'z', M.rust);
+  megaplexBlock.addCylinder(-0.18, 7.15, -0.45, 0.04, 0.07, 1.15, 6, M.steel);
+  megaplexBlock.addCylinder(0.45, 7.02, -0.25, 0.035, 0.055, 0.90, 6, M.steel);
+  addFoliageCluster(megaplexBlock, -1.75, 4.42, 0.88, 0.58, { seed: 914, puffCount: 6, squash: 0.74 });
+  addFoliageCluster(megaplexBlock, 1.75, 3.62, 0.55, 0.52, { seed: 915, puffCount: 5, squash: 0.74 });
+  addFoliageCluster(megaplexBlock, -2.25, 0.68, 1.55, 0.48, { seed: 916, puffCount: 5, squash: 0.70 });
+
+  // 18. skylineCitadel: Towering twin-spire corporate megastructure connected by elevated steel sky-gantry
+  const skylineCitadel = new MeshBuilder();
+  skylineCitadel.addBeveledBox(0, 0.32, 0, 4.75, 0.64, 3.95, 0.10, M.asphalt);
+  // Brutalist podium + rust/ochre lower annex
+  skylineCitadel.addBeveledBox(-0.35, 1.55, 0, 3.75, 1.95, 3.10, 0.09, M.megacity);
+  skylineCitadel.addBeveledBox(1.35, 1.45, 0.92, 1.58, 1.75, 1.48, 0.07, M.rust);
+  skylineCitadel.addBeveledBox(1.35, 2.55, 1.12, 1.18, 0.82, 1.12, 0.06, M.faction2Matte);
+  // West main spire (tallest) & East secondary spire
+  skylineCitadel.addBeveledBox(-1.05, 5.25, -0.15, 1.85, 5.80, 1.95, 0.10, M.gunmetal);
+  skylineCitadel.addBeveledBox(-1.05, 8.65, -0.15, 1.25, 1.45, 1.35, 0.07, M.steel);
+  skylineCitadel.addBeveledBox(1.10, 4.55, -0.35, 1.65, 4.45, 1.75, 0.09, M.megacity);
+  skylineCitadel.addBeveledBox(1.10, 7.15, -0.35, 1.12, 1.05, 1.18, 0.06, M.gunmetal);
+  // Elevated sky-gantry linking both spires
+  skylineCitadel.addBeveledBox(0.02, 5.35, -0.25, 2.25, 0.56, 0.92, 0.05, M.steel);
+  skylineCitadel.addBox(0.02, 5.35, 0.23, 1.75, 0.18, 0.06, M.cyanGlow);
+  for (const sy of [3.4, 4.7, 6.2, 7.4]) {
+    skylineCitadel.addBox(-1.05, sy, 0, 1.92, 0.16, 2.02, sy === 6.2 ? M.redNeon : M.cyanGlow);
+  }
+  for (const sy of [3.2, 4.5, 5.9]) {
+    skylineCitadel.addBox(1.10, sy, -0.35, 1.72, 0.14, 1.82, sy === 4.5 ? M.yellowScreen : M.amberGlow);
+  }
+  skylineCitadel.addCylinder(-1.05, 9.95, -0.15, 0.05, 0.11, 1.35, 6, M.steel);
+  skylineCitadel.addBox(-1.05, 10.65, -0.15, 0.18, 0.18, 0.18, M.redNeon);
+  addPipeBundle(skylineCitadel, -2.04, 0.62, 7.20, 0.10, 4, 0.055, 0.14, 'z', M.steel);
+  addFoliageCluster(skylineCitadel, -1.65, 2.68, 1.15, 0.56, { seed: 917, puffCount: 5, squash: 0.75 });
+  addFoliageCluster(skylineCitadel, 1.25, 7.75, -0.20, 0.44, { seed: 918, puffCount: 4, squash: 0.72 });
+
+  // 19. urbanCanopyBlock: Terraced ochre/rust/slate industrial-hab block with heavy overgrown valley greenery
+  const urbanCanopyBlock = new MeshBuilder();
+  urbanCanopyBlock.addBeveledBox(0, 0.24, 0, 5.10, 0.48, 4.10, 0.09, M.concrete);
+  urbanCanopyBlock.addBeveledBox(-0.68, 1.65, -0.15, 3.15, 2.45, 3.10, 0.09, M.megacity);
+  urbanCanopyBlock.addBeveledBox(1.35, 2.15, 0.10, 1.75, 3.45, 2.55, 0.09, M.rust);
+  // Signature cantilevered ochre/yellow control deck (inspired by valley reference)
+  addCantileverCabin(urbanCanopyBlock, 1.20, 2.75, 1.62, 1.65, 1.15, 1.10, M.faction2Matte, M.cyanGlow, '+z');
+  // Upper utility deck & red beacon tower
+  urbanCanopyBlock.addBeveledBox(-0.75, 3.48, -0.35, 2.05, 1.45, 1.85, 0.07, M.steel);
+  urbanCanopyBlock.addBeveledBox(1.35, 4.35, -0.15, 1.22, 1.15, 1.38, 0.06, M.gunmetal);
+  addSlitWindow(urbanCanopyBlock, -0.75, 3.52, 0.60, 1.38, 0.22, 0.06, M.amberGlow, 0);
+  addSlitWindow(urbanCanopyBlock, -0.72, 1.75, 1.42, 2.10, 0.20, 0.06, M.yellowScreen, 0);
+  addPipeBundle(urbanCanopyBlock, -2.28, 0.48, 3.10, -0.35, 4, 0.052, 0.13, 'z', M.steel);
+  addPipeBundle(urbanCanopyBlock, 2.26, 0.48, 3.80, 0.05, 3, 0.050, 0.12, 'z', M.gunmetal);
+  // Lush draped foliage cascading over lower and upper terraces
+  addFoliageCluster(urbanCanopyBlock, -1.65, 2.98, 0.72, 0.68, { seed: 919, puffCount: 6, squash: 0.76 });
+  addFoliageCluster(urbanCanopyBlock, -0.18, 4.32, -0.25, 0.56, { seed: 920, puffCount: 5, squash: 0.74 });
+  addFoliageCluster(urbanCanopyBlock, 0.45, 0.72, 1.55, 0.62, { seed: 921, puffCount: 6, squash: 0.70 });
+  addFoliageCluster(urbanCanopyBlock, -1.95, 0.70, 1.42, 0.54, { seed: 922, puffCount: 5, squash: 0.70 });
+
   return {
     treeCluster: makeModel('treeCluster', { body: makePart(treeCluster) }),
     bushMoss: makeModel('bushMoss', { body: makePart(bushMoss) }),
@@ -1671,6 +2138,19 @@ function buildProps() {
     neonSign: makeModel('neonSign', { body: makePart(neonSign) }),
     pipeBridge: makeModel('pipeBridge', { body: makePart(pipeBridge) }),
     rockCrag: makeModel('rockCrag', { body: makePart(rockCrag) }),
+    industrialComplex: makeModel('industrialComplex', { body: makePart(industrialComplex) }),
+    ruinedOverpass: makeModel('ruinedOverpass', { body: makePart(ruinedOverpass) }),
+    holoBillboard: makeModel('holoBillboard', { body: makePart(holoBillboard) }),
+    cyberCrateCluster: makeModel('cyberCrateCluster', { body: makePart(cyberCrateCluster) }),
+    acidIslet: makeModel('acidIslet', { body: makePart(acidIslet) }),
+    sporeFern: makeModel('sporeFern', { body: makePart(sporeFern) }),
+    skyDrone: makeModel('skyDrone', { body: makePart(skyDrone) }),
+    cyberSpire: makeModel('cyberSpire', { body: makePart(cyberSpire) }),
+    habBlock: makeModel('habBlock', { body: makePart(habBlock) }),
+    arcologyBlock: makeModel('arcologyBlock', { body: makePart(arcologyBlock) }),
+    megaplexBlock: makeModel('megaplexBlock', { body: makePart(megaplexBlock) }),
+    skylineCitadel: makeModel('skylineCitadel', { body: makePart(skylineCitadel) }),
+    urbanCanopyBlock: makeModel('urbanCanopyBlock', { body: makePart(urbanCanopyBlock) }),
   };
 }
 
@@ -1681,11 +2161,15 @@ export function buildCpuModels() {
       power: buildPower(),
       refinery: buildRefinery(),
       silo: buildSilo(),
+      extractor: buildExtractor(),
+      salvageNode: buildSalvageNode(),
       droidbay: buildDroidBay(),
       factory: buildFactory(),
       radar: buildRadar(),
       repairbay: buildRepairBay(),
       sam: buildSam(),
+      hive: buildHive(),
+      emptower: buildEmpTower(),
       tech: buildTech(),
       helipad: buildHelipad(),
       turret: buildTurret(),
@@ -1701,7 +2185,10 @@ export function buildCpuModels() {
       scout: buildScout(),
       flamer: buildFlamer(),
       tank: buildTank(),
+      swarmer: buildSwarmer(),
+      empwalker: buildEmpWalker(),
       siege: buildSiege(),
+      railgun: buildRailgun(),
       gunship: buildGunship(),
     },
     crystals: buildCrystals(),

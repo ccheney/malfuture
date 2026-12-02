@@ -313,6 +313,29 @@ export class MinimapController {
       ctx.fillRect(px - r, py - r, r * 2, r * 2);
     }
 
+    // Map Salvage Relays
+    const salvageNodes = sim.salvageNodes || [];
+    for (const sn of salvageNodes) {
+      if (!sn) continue;
+      if (fog && fog[clamp(sn.tz, 0, MAP_SIZE - 1) * MAP_SIZE + clamp(sn.tx, 0, MAP_SIZE - 1)] < 1) continue;
+      const sx = (sn.x / WORLD_SIZE) * W;
+      const sy = (sn.z / WORLD_SIZE) * H;
+      const d = 4.2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - d);
+      ctx.lineTo(sx + d, sy);
+      ctx.lineTo(sx, sy + d);
+      ctx.lineTo(sx - d, sy);
+      ctx.closePath();
+      ctx.strokeStyle = '#111318';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.fillStyle = sn.owner === 0 ? '#a8ff4a' : sn.owner === 1 ? '#ff463d' : '#f5c438';
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Pulsing cyan Recon Sweep zones
     const reconZones = sim.reconZones || [];
     for (const z of reconZones) {
@@ -344,6 +367,43 @@ export class MinimapController {
       ctx.beginPath();
       ctx.arc(rx, ry, pr * (0.25 + 0.75 * pulse), 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Orbiting LEO Satellite Ground-Track & Footprint
+    const sat = sim.orbitalSat;
+    if (sat && sat.active) {
+      const x0 = (sat.startX / WORLD_SIZE) * W;
+      const y0 = (sat.startZ / WORLD_SIZE) * H;
+      const x1 = (sat.endX / WORLD_SIZE) * W;
+      const y1 = (sat.endZ / WORLD_SIZE) * H;
+      const sx = (sat.x / WORLD_SIZE) * W;
+      const sy = (sat.z / WORLD_SIZE) * H;
+      const worldR = ((sim.teams?.[playerTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles) || 22) * TILE_SIZE;
+      const pr = Math.max(8, (worldR / WORLD_SIZE) * W);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(44, 246, 255, 0.38)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = 'rgba(44, 246, 255, 0.12)';
+      ctx.strokeStyle = '#2cf6ff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, pr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#c6ffff';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 

@@ -14,13 +14,14 @@
 - [x] **Phase 3**: Droid Conversion + Headless Sim Verification (14/14 pass) + Live Browser QA + Round 1 Critic Loop
 - [x] **Phase 4**: Round 2 Targeted Fixes + Round 3 Moebius Visual Overhaul & Deep 3-Tier RTS Tech Tree + Final Verification & Critic Sign-Off
 - [x] **Phase 5**: Adaptive Custom Soundtrack Integration (`assets/music/*.mp3`, `src/engine/music.js`, HUD music controls, HTTP Range streaming in `tools/serve.mjs`)
+- [x] **Phase 6**: 144×144 Theater Overhaul, Future Warfare Arsenal, Multi-Resource Salvage Alloy + Orbital Satellite Sweeps, Organic Blended Terrain, Ultra-Dense Interlocking Megacity, RimWorld/Factorio DAG Tech Tree, Cyberpunk Tactical OS HUD & Instant Dev Mode
 
 ---
 
 ## Locked Architecture & Conventions
 
-- **Coordinate System**: Right-handed Y-up (`X` East, `Y` Up, `Z` South). `TILE_SIZE = 2.0`. Map = `80 × 80` tiles (`160 × 160` world units).
-- **Camera**: ~48° pitch, 45° yaw, 34° FOV classic RTS perspective (`Q`/`E` ±20° yaw nudge, `R` reset, clamped height `22..58`).
+- **Coordinate System**: Right-handed Y-up (`X` East, `Y` Up, `Z` South). `TILE_SIZE = 2.0`. Map = `144 × 144` tiles (`288 × 288` world units).
+- **Camera**: ~48° pitch, 45° yaw, 34° FOV classic RTS perspective (`Q`/`E` ±20° yaw nudge, `R` reset, height `22..72`, `far = 300`).
 - **Art Palette**:
   - Ink outlines: `#111318`
   - Terrain: Terracotta `#c4734d`, Concrete `#9c9b8f`, Asphalt `#4d5662`, Toxic Marsh `#2d5948`, Acid Seep `#72c85c`
@@ -84,6 +85,25 @@
 - **Server (`tools/serve.mjs`)**: Added audio MIME types (`.mp3`, `.wav`, `.ogg`, `.m4a`) and HTTP `Range` (`206 Partial Content`) streaming.
 - **Music Engine & HUD (`src/engine/music.js`, `src/main.js`, `src/ui/hud.js`, `src/ui/dialogs.js`, `src/game/input.js`)**: Dual-deck equal-power crossfading, menu faction previews, calm/battle hysteresis triggered by combat cues, `MUS [N]` mute button, mode badge (`MENU`/`CALM`/`BATTLE`), track title pill, and `⏭` skip button.
 - **Verification**: `verify-sim.mjs` **22/22 PASS**, HTTP `200`/`206` verified, live Chromium verified menu/ambient/battle/next-track/mute at **60 FPS** with **0 console/page errors**.
+
+---
+
+### Phase 6 — 144×144 Megacity Theater, Future Warfare, Organic Terrain & Cyberpunk Tactical OS HUD
+- **Futuristic Tech Tree & Swarms (`src/game/config.js`, `src/game/simulation.js`, `src/game/ai.js`, `src/assets/models.js`, `src/engine/renderer.js`)**:
+  - Expanded to 18 buildings, 13 units, 9 research upgrades (`upg_sat_optics`, `upg_ai_telemetry`, `upg_swarm_ai`), and 3 Commander Powers (`[X] EMP Shockwave`, `[V] Recon Sweep`, `[C] Catalyst Strike`).
+  - **Swarm Hive & Hive Carrier**: Salvos of 8–12 swarm clusters × 16 orbiting micro-drones per cluster (128–192+ visible darting drones with halo FX), countered by **Aegis EMP Pylon**, **Aegis Disruptor**, and `[X] EMP Shockwave`.
+  - **Maglev Rail-Tank**: Hovering hypersonic kinetic railgun tank piercing heavy armor and triggering Voltaic blasts.
+- **Large Theater, Salvage Alloy Economy & Orbital Satellite Pass (`src/engine/math.js`, `src/game/mapGen.js`, `src/game/simulation.js`)**:
+  - Expanded maps to `144×144` (`288×288` world units) with dual resources (**Vitrix** credits + **Salvage Alloy** from Yard orbital tether `+2.5/s`, **Alloy Smelters** `+4.5/s`, 6 neutral capturable **Salvage Relays** `+8.0/s`, and wreckage recovery) plus periodic **Orbital Satellite** 3-lane fog sweeps.
+- **Organic Blended Terrain, Varied Vitrix Outcrops & Ultra-Dense Megacity (`src/game/mapGen.js`, `src/engine/renderer.js`, `src/engine/shaders.js`, `src/assets/models.js`)**:
+  - Added smooth non-cliff vertex normals, 3×3-blurred `biomeTex` splat texture, and domain-warped shader blending in `TERRAIN_CEL_FS` with raised terrain Sobel thresholds — eliminating square tile edges and zig-zag outlines while restricting the cyan grid to cursor placement mode only.
+  - Replaced Vitrix pedestals with terrain-embedded multi-hued asymmetrical rock strata & ore seams.
+  - Added 3 compound megastructures (`megaplexBlock`, `skylineCitadel`, `urbanCanopyBlock`) across 19 hardware-instanced prop types (~2,200 props/map with 4-tile tactical avenues).
+- **Cyberpunk Tactical OS HUD, Node-Graph Tech Tree, Settings, Audio & Controls (`index.html`, `styles/hud.css`, `src/ui/dialogs.js`, `src/ui/hud.js`, `src/engine/music.js`, `src/engine/audio.js`, `src/game/input.js`, `src/main.js`)**:
+  - Redesigned HUD into dark-obsidian translucent glass with zero overlap at `1280×720`, hover/focus `<aside popover="hint">` build info cards, full Menu & In-Game Settings (`masterVol`, `sfxVol`, `musicVol` defaulting to `50%`, Graphics Quality / Outlines / Shadows / Bloom, `Dev Mode` for `$0` instant build while still gating on normal Tech Tree prerequisites), `Space` pause toggle (with automatic in-match music muting & pause banner), and an interactive RimWorld/Factorio-style 29-node SVG Bezier DAG Tech Tree (`TECH [T]`) with dependency tracing and direct build/research actions.
+- **Verification**:
+  - `node --check` + `node tools/verify-sim.mjs`: **25 passed, 0 failed**.
+  - Live headless Chromium (`agent-browser --session postflesh`, `1280×720`): **60.0 FPS**, **0.6–0.8ms renderMs**, **93 drawCalls**, `hasFloatRT1: true`, **0 console/page errors**.
 
 ---
 

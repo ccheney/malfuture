@@ -21,10 +21,10 @@ export const CAMERA_DEFAULTS = {
   yawNudgeMaxDeg: 20,
   fovDeg: 34,
   minHeight: 22,
-  maxHeight: 58,
-  defaultHeight: 38,
+  maxHeight: 72,
+  defaultHeight: 42,
   near: 1.0,
-  far: 240.0,
+  far: 300.0,
   damping: 14.0,
 };
 
