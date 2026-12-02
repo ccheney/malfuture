@@ -16,7 +16,7 @@ export const CRYSTAL_NONE = 0;
 export const CRYSTAL_VIRIDIAN = 1;
 export const CRYSTAL_VOLTAIC = 2;
 
-export const MAX_CRYSTAL_INSTANCES = 8192;
+export const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
 export const CRYSTAL_INSTANCE_STRIDE = 8; // wx, wy, wz, scale, yaw, phase, variant, objectId
 
 const DIRS_8 = [
@@ -111,16 +111,47 @@ export class CrystalSim {
       }
     }
 
+    // Bound organic crystal spread to genuine Vitrix fields around seep nodes & initial veins
+    this.fieldMask = new Uint8Array(N);
+    if (map.seepNodes.length > 0) {
+      const markDisc = (cx, cz, radius) => {
+        const rCeil = Math.ceil(radius);
+        const r2 = radius * radius;
+        for (let dz = -rCeil; dz <= rCeil; dz++) {
+          const tz = cz + dz;
+          if (tz < 0 || tz >= MAP_SIZE) continue;
+          for (let dx = -rCeil; dx <= rCeil; dx++) {
+            if (dx * dx + dz * dz > r2) continue;
+            const tx = cx + dx;
+            if (tx < 0 || tx >= MAP_SIZE) continue;
+            this.fieldMask[tz * MAP_SIZE + tx] = 1;
+          }
+        }
+      };
+      for (const node of map.seepNodes) {
+        markDisc(node.tx, node.tz, 10.5);
+      }
+      for (const c of map.initialCrystals) {
+        if (map.inBounds(c.tx, c.tz)) markDisc(c.tx, c.tz, 2.5);
+      }
+    } else {
+      this.fieldMask.fill(1);
+    }
+
     this.rebuildRenderData();
   }
 
-  canTileGrowCrystal(tx, tz, buildingGrid = null) {
+  canTileGrowCrystal(tx, tz, buildingGrid = null, propGrid = null, ignoreFieldMask = false) {
     if (!this.map.inBounds(tx, tz)) return false;
     const idx = tz * MAP_SIZE + tx;
     if (this.map.walkGrid[idx] !== 1) return false;
     const biome = this.map.biomes[idx];
     if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) return false;
     if (buildingGrid && buildingGrid[idx]) return false;
+    if (propGrid && propGrid[idx]) return false;
+    if (!ignoreFieldMask && this.fieldMask && this.map.seepNodes.length > 0 && this.fieldMask[idx] === 0) {
+      return false;
+    }
     return true;
   }
 
@@ -274,13 +305,14 @@ export function detonateCrystal(tx, tz, power = 1.0, sim) {
   if (cs.amount[startIdx] <= 0) return 0;
 
   // Heavy blast on Viridian crystal seeds 1 small nearby sprout
+  const propGrid = sim.pathfinder ? sim.pathfinder.propGrid : null;
   if (cs.variant[startIdx] === CRYSTAL_VIRIDIAN) {
     if (power >= 1.2) {
       const buildingGrid = sim.pathfinder ? sim.pathfinder.buildingGrid : null;
       for (const [dx, dz] of DIRS_8) {
         const nx = tx + dx;
         const nz = tz + dz;
-        if (!cs.canTileGrowCrystal(nx, nz, buildingGrid)) continue;
+        if (!cs.canTileGrowCrystal(nx, nz, buildingGrid, propGrid, true)) continue;
         const nIdx = nz * MAP_SIZE + nx;
         if (cs.amount[nIdx] === 0) {
           cs.roots[nIdx] = Math.max(cs.roots[nIdx], 0.55);
@@ -407,7 +439,7 @@ export function detonateCrystal(tx, tz, power = 1.0, sim) {
       if (cs.variant[nIdx] === CRYSTAL_VOLTAIC && cs.amount[nIdx] > 0 && !visited.has(nIdx)) {
         visited.add(nIdx);
         queue.push([nx, nz]);
-      } else if (!seededOne && cs.amount[nIdx] === 0 && !visited.has(nIdx) && cs.canTileGrowCrystal(nx, nz, buildingGrid)) {
+      } else if (!seededOne && cs.amount[nIdx] === 0 && !visited.has(nIdx) && cs.canTileGrowCrystal(nx, nz, buildingGrid, propGrid, true)) {
         cs.roots[nIdx] = Math.max(cs.roots[nIdx], 0.5);
         cs.amount[nIdx] = 8;
         cs.variant[nIdx] = CRYSTAL_VIRIDIAN;
@@ -431,6 +463,7 @@ export function updateCrystalSim(sim, dt) {
   const cs = sim.crystalSim;
   const map = sim.map;
   const buildingGrid = sim.pathfinder ? sim.pathfinder.buildingGrid : null;
+  const propGrid = sim.pathfinder ? sim.pathfinder.propGrid : null;
   const N = MAP_SIZE * MAP_SIZE;
 
   // Always apply radiation / Chitin regen hazards at full 20 Hz
@@ -483,6 +516,15 @@ export function updateCrystalSim(sim, dt) {
         const idx = rowOff + tx;
         const amt = amount[idx];
         if (amt <= 0) continue;
+        if ((propGrid && propGrid[idx]) || (buildingGrid && buildingGrid[idx])) {
+          amount[idx] = 0;
+          amountFrac[idx] = 0;
+          variant[idx] = CRYSTAL_NONE;
+          growthScale[idx] = 0;
+          roots[idx] = 0;
+          needsRebuild = true;
+          continue;
+        }
 
         const v = variant[idx];
         const variantMult = v === CRYSTAL_VOLTAIC ? 0.65 : 1.0;
@@ -515,7 +557,7 @@ export function updateCrystalSim(sim, dt) {
           const nz = tz + dz;
           if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
           const nIdx = nz * MAP_SIZE + nx;
-          if (!cs.canTileGrowCrystal(nx, nz, buildingGrid)) continue;
+          if (!cs.canTileGrowCrystal(nx, nz, buildingGrid, propGrid)) continue;
 
           const nMoistMult = getMoistureFactor(moisture[nIdx]);
           const deltaRoot = emitStrength * weight * nMoistMult;
@@ -568,12 +610,12 @@ export function updateCrystalSim(sim, dt) {
 
           const idx = tz * MAP_SIZE + tx;
           const biome = map.biomes[idx];
-          if (biome !== BIOME.CONCRETE && biome !== BIOME.ASPHALT && !(buildingGrid && buildingGrid[idx])) {
+          if (biome !== BIOME.CONCRETE && biome !== BIOME.ASPHALT && !(buildingGrid && buildingGrid[idx]) && !(propGrid && propGrid[idx])) {
             cs.roots[idx] = Math.min(1.0, cs.roots[idx] + 0.42);
             cs.rootVariant[idx] = node.variant;
           }
 
-          if (dist <= 2.6 && cs.canTileGrowCrystal(tx, tz, buildingGrid)) {
+          if (dist <= 2.6 && cs.canTileGrowCrystal(tx, tz, buildingGrid, propGrid)) {
             if (cs.amount[idx] === 0) {
               cs.amount[idx] = 18;
               cs.variant[idx] = node.variant;

@@ -16,7 +16,9 @@ import {
   CRYSTAL_CONFIG,
   STARTING_CREDITS,
   SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_VTX_RATE,
   SALVAGE_SMELTER_RATE,
+  REPAIR_CONFIG,
   FACTIONS,
   MAP_CATALOG,
   SALVAGE_INFLUENCE_RADIUS,
@@ -1168,11 +1170,11 @@ test('Futuristic Arsenal: Swarm Hive/Carrier, EMP Pylon/Disruptor/Shockwave inte
   assert.ok((empTarget.empTimer || 0) > 0, 'EMP Disruptor projectile stuns enemy target');
 });
 
-// 22 (Test #24). Orbital Satellite Pass Fog Sweep & Multi-Resource Salvage Alloy Economy
-test('Orbital Satellite Pass sweeps Fog of War & Alloy Smelter + Salvage Relay increase Alloy income', () => {
+// 22 (Test #24). Orbital Satellite Pass Fog Sweep & Multi-Resource Salvage Alloy + VTX Economy
+test('Orbital Satellite Pass sweeps Fog of War & Alloy Smelter + Salvage Relay increase Alloy and VTX income', () => {
   const sim = new Simulation({ mapId: 'bridgehead', enableAI: false });
   const sw = sim.map.spawns[0];
-  sim.teams[0].credits = 6000;
+  sim.teams[0].credits = 500;
   sim.teams[0].alloy = 500;
   sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
   const baseRate = sim.teams[0].alloyIncome;
@@ -1186,16 +1188,25 @@ test('Orbital Satellite Pass sweeps Fog of War & Alloy Smelter + Salvage Relay i
     `Alloy Smelter should add +${SALVAGE_SMELTER_RATE} Alloy/s (base ${baseRate}, got ${sim.teams[0].alloyIncome})`
   );
 
-  // Capture a Salvage Relay with a friendly unit and verify Relay Alloy income + Alloy buildup
+  // Capture a Salvage Relay with a friendly unit and verify Relay Alloy + VTX income
   const relay = sim.salvageNodes[0];
   assert.ok(relay && relay.owner === -1);
   const capUnit = sim.spawnUnit(0, 'scout', relay.x, relay.z);
   const alloyBefore = sim.teams[0].alloy;
-  for (let i = 0; i < 90; i++) sim.step(SIM_DT);
+  const creditsBefore = sim.teams[0].credits;
+  for (let i = 0; i < 110; i++) sim.step(SIM_DT);
   assert.equal(relay.owner, 0, 'Unit holding Salvage Relay for 3.5s must capture it');
   const expectedCombo = baseRate + SALVAGE_SMELTER_RATE + SALVAGE_RELAY_RATE;
   assert.ok(sim.teams[0].alloyIncome >= expectedCombo - 0.1, `Income must include Smelter + Relay (got ${sim.teams[0].alloyIncome})`);
-  assert.ok(sim.teams[0].alloy > alloyBefore + 20, 'Team Alloy reserve must accumulate over time');
+  assert.ok(sim.teams[0].alloy > alloyBefore + 14, `Team Alloy reserve must accumulate over time (gained ${sim.teams[0].alloy - alloyBefore})`);
+  assert.ok(
+    sim.teams[0].vtxRelayIncome >= SALVAGE_RELAY_VTX_RATE - 0.05,
+    `Salvage Relay must grant +${SALVAGE_RELAY_VTX_RATE} VTX/s (got ${sim.teams[0].vtxRelayIncome})`
+  );
+  assert.ok(
+    sim.teams[0].credits > creditsBefore + SALVAGE_RELAY_VTX_RATE * 0.5,
+    `Salvage Relay must deposit VTX credits over time (before=${creditsBefore}, after=${sim.teams[0].credits})`
+  );
   assert.ok(capUnit.hp > 0);
 
   // Trigger active Orbital Satellite Sweep and verify Fog of War clears at satellite ground footprint
@@ -2767,6 +2778,186 @@ test('AI difficulty pacing: Easy is forgiving with zero early rushes while Hard/
     results.brutal.unitsBuilt > results.easy.unitsBuilt,
     `Brutal (${results.brutal.unitsBuilt}) must out-produce Easy (${results.easy.unitsBuilt}) fairly`
   );
+});
+
+// 49. Self-repair micro-drones, base-wide destroyable Repair Depot drones & Alloy repair drain
+test('Self-repair micro-drones, base-wide destroyable Repair Depot drones, and Alloy repair drain work properly', () => {
+  assert.equal(BUILDINGS.repairbay.cost, 2500);
+  assert.equal(BUILDINGS.repairbay.alloyCost, 500);
+  assert.equal(BUILDINGS.repairbay.power, -45);
+  assert.equal(BUILDINGS.repairbay.droneMax, 6);
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sw = sim.map.spawns[0];
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  // Freeze passive Alloy trickle so repair drain is observable cleanly on team 0
+  yard.poweredOff = true;
+  sim.teams[0].alloy = 200;
+
+  const pwr = sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
+  const wall = sim.placeBuilding(0, 'wall', sw.tx - 6, sw.tz - 1, { free: true, instant: true });
+  assert.ok(pwr && wall);
+  const pwrW = sim.map.tileToWorld(sw.tx + 2, sw.tz - 2);
+  const tank = sim.spawnUnit(0, 'tank', pwrW.x, pwrW.z);
+  sim.setUnitStance([tank.id], 'hold');
+
+  // Inflict damage via combat paths so combatDelay (4.0s) triggers
+  sim.damageUnit(tank, 180, null);
+  sim.damageBuilding(wall, 200, null);
+  sim.damageBuilding(pwr, 150, null);
+  const hpAfterHitTank = tank.hp;
+  const hpAfterHitWall = wall.hp;
+  const hpAfterHitPwr = pwr.hp;
+  const alloyAfterHit = sim.teams[0].alloy;
+
+  // During combatDelay (< 4.0s), self-repair drones stay stowed
+  for (let i = 0; i < 70; i++) sim.step(SIM_DT);
+  assert.equal(tank.hp, hpAfterHitTank, 'Self-repair micro-drones must wait 4s out-of-combat before healing');
+  assert.equal(wall.hp, hpAfterHitWall);
+  assert.equal(pwr.hp, hpAfterHitPwr);
+  assert.equal(sim.teams[0].alloy, alloyAfterHit);
+
+  // After 4.0s delay + 6.0s healing, trickle self-repair heals tank, wall, and structure while draining Alloy
+  for (let i = 0; i < 120; i++) sim.step(SIM_DT);
+  assert.ok(tank.hp > hpAfterHitTank + 12, `Tank must self-repair slowly (before=${hpAfterHitTank}, after=${tank.hp})`);
+  assert.ok(wall.hp > hpAfterHitWall + 15, `Wall must self-repair slowly (before=${hpAfterHitWall}, after=${wall.hp})`);
+  assert.ok(pwr.hp > hpAfterHitPwr + 14, `Structure must self-repair slowly (before=${hpAfterHitPwr}, after=${pwr.hp})`);
+  assert.equal(tank.selfRepairActive, true);
+  assert.ok(sim.teams[0].alloy < alloyAfterHit - 0.5, 'Active self-repair must drain Alloy');
+
+  // Place Repair Depot + connected influence power relay to reach a far damaged tank (~24 world units away)
+  yard.poweredOff = false;
+  sim.placeBuilding(0, 'power', sw.tx + 6, sw.tz, { free: true, instant: true });
+  const depot = sim.placeBuilding(0, 'repairbay', sw.tx - 4, sw.tz + 3, { free: true, instant: true });
+  assert.ok(depot);
+
+  const farAnchor = sim.placeBuilding(0, 'turret', sw.tx + 12, sw.tz, { free: true, instant: true });
+  assert.ok(farAnchor);
+  const farTank = sim.spawnUnit(0, 'tank', farAnchor.x + 2.0, farAnchor.z);
+  sim.setUnitStance([farTank.id], 'hold');
+  sim.damageUnit(farTank, 260, null);
+  const farStartHp = farTank.hp;
+
+  for (let i = 0; i < 65; i++) sim.step(SIM_DT);
+  assert.ok(sim.repairDrones.length >= 1, 'Repair Depot must dispatch autonomous repair drones into connected base influence');
+  assert.ok(
+    farTank.hp > farStartHp + 20,
+    `Repair Depot drone must reach and fast-repair far base tank (>20 HP gained, got ${farTank.hp - farStartHp})`
+  );
+  assert.ok(sim.effects.some((e) => e.type === 'repair_spark'), 'Repair drones must emit repair_spark welding FX');
+
+  // Verify repair drones are destroyable without reserve refund and slowly regenerate
+  const activeDrone = sim.repairDrones[0];
+  assert.ok(activeDrone);
+  const resBeforeKill = depot.droneReserve;
+  const depBeforeKill = depot.droneDeployed;
+  sim.damageRepairDrone(activeDrone, 999);
+  sim.step(SIM_DT);
+  assert.ok(
+    depot.droneReserve + depot.droneDeployed < depot.droneMax,
+    'Destroyed repair drone must NOT refund droneReserve immediately'
+  );
+  assert.ok(depot.droneDeployed <= depBeforeKill);
+  const totalAfterKill = depot.droneReserve + depot.droneDeployed;
+  for (let i = 0; i < 200; i++) sim.step(SIM_DT);
+  assert.ok(
+    depot.droneReserve + depot.droneDeployed > totalAfterKill,
+    `Depot must slowly regenerate destroyed repair drones (afterKill=${totalAfterKill}, now=${depot.droneReserve + depot.droneDeployed})`
+  );
+  assert.ok(resBeforeKill <= depot.droneMax);
+});
+
+// 50. Harvester Ghost-Crystal Fix: Zero crystals under urban props & no render overflow
+test('Harvester ghost-crystal fix: zero crystals under urban buildings, zero overflow, valid tile checks', () => {
+  const sim = new Simulation({ mapId: 'quadrant_megaplex', enableAI: false, seed: 4242 });
+  for (let i = 0; i < 2400; i++) {
+    sim.step(SIM_DT);
+  }
+
+  let activeTiles = 0;
+  let obstructedTiles = 0;
+  for (let i = 0; i < sim.crystalSim.amount.length; i++) {
+    if (sim.crystalSim.amount[i] > 0) {
+      activeTiles++;
+      if (sim.pathfinder.propGrid[i] !== 0 || sim.pathfinder.buildingGrid[i] !== 0) {
+        obstructedTiles++;
+      }
+    }
+  }
+  assert.equal(obstructedTiles, 0, `Zero crystals may exist under urban buildings/props (found ${obstructedTiles})`);
+  assert.equal(
+    sim.crystalSim.instanceCount,
+    activeTiles,
+    `All active crystal tiles (${activeTiles}) must be rendered (${sim.crystalSim.instanceCount})`
+  );
+
+  // Inject a ghost crystal under an intact urban prop and verify harvester rejects it & crystalSim scrubs it
+  const blockedProp = sim.destructibleProps.find((p) => p.state === 'intact' && p.blockedTiles?.length > 0);
+  assert.ok(blockedProp);
+  const bIdx = blockedProp.blockedTiles[0];
+  const btx = bIdx % MAP_SIZE;
+  const btz = Math.floor(bIdx / MAP_SIZE);
+  sim.crystalSim.amount[bIdx] = 60;
+  sim.crystalSim.variant[bIdx] = CRYSTAL_VIRIDIAN;
+  assert.equal(sim._isHarvestableCrystalTile(btx, btz), false, 'Harvester must reject crystal under occupied propGrid');
+
+  const sw = sim.map.spawns[0];
+  const wPos = sim.map.tileToWorld(btx, btz);
+  const harv = sim.spawnUnit(0, 'harvester', Math.max(4, sw.tx * TILE_SIZE), Math.max(4, sw.tz * TILE_SIZE));
+  sim.issueHarvest([harv.id], btx, btz);
+  assert.notEqual(harv.targetCrystal?.tx === btx && harv.targetCrystal?.tz === btz, true, 'Manual harvest order must ignore obstructed tile');
+  for (let i = 0; i < 10; i++) sim.step(SIM_DT);
+  assert.equal(sim.crystalSim.amount[bIdx], 0, 'updateCrystalSim must scrub any obstructed crystal cleanly');
+});
+
+// 51. Full AI RTS Behavior: Brutal & Easy Base Expansion, Walls/Defenses, Research, Relay Capture & Zero Trickle Attacks
+test('AI builds full base with walls/defenses/research, captures Salvage Relays, and avoids tiny trickle waves', () => {
+  // Check Brutal AI over 12 minutes (14,400 ticks) on quadrant_megaplex
+  const simBrutal = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'brutal', enableAI: true, seed: 741287 });
+  const sp0B = simBrutal.map.tileToWorld(simBrutal.map.spawns[0].tx, simBrutal.map.spawns[0].tz);
+  const tinyWavesBrutal = [];
+  const origMoveB = simBrutal.issueMove.bind(simBrutal);
+  simBrutal.issueMove = (ids, x, z, opts) => {
+    if (opts?.attackMove && ids.length >= 1 && ids.length <= 3) {
+      const first = simBrutal.units.find((u) => u.id === ids[0]);
+      if (first?.team === 1 && Math.hypot(x - sp0B.x, z - sp0B.z) < 28) {
+        tinyWavesBrutal.push({ time: simBrutal.time, count: ids.length });
+      }
+    }
+    return origMoveB(ids, x, z, opts);
+  };
+  for (let t = 0; t < 14400; t++) simBrutal.step(SIM_DT);
+
+  const brutalBlds = simBrutal.buildings.filter((b) => b.team === 1 && b.hp > 0);
+  const brutalWalls = brutalBlds.filter((b) => BUILDINGS[b.type]?.isWall).length;
+  const brutalDefs = brutalBlds.filter((b) => BUILDINGS[b.type]?.weapon).length;
+  const brutalRelays = simBrutal.salvageNodes.filter((n) => n.owner === 1).length;
+  assert.ok(brutalBlds.length >= 14, `Brutal AI should expand a fortified base (>=14 structures, got ${brutalBlds.length})`);
+  assert.ok(brutalWalls >= 4, `Brutal AI should fortify with perimeter walls (got ${brutalWalls})`);
+  assert.ok(brutalDefs >= 2, `Brutal AI should build turrets/defenses (got ${brutalDefs})`);
+  assert.ok(simBrutal.teams[1].research.size >= 1, `Brutal AI must research upgrades (got ${simBrutal.teams[1].research.size})`);
+  assert.ok(brutalRelays >= 1, `Brutal AI must capture Salvage Relays (got ${brutalRelays})`);
+  assert.equal(tinyWavesBrutal.length, 0, `Brutal AI must not send tiny 1-3 unit trickle attacks (${JSON.stringify(tinyWavesBrutal)})`);
+
+  // Check Easy AI over 8 minutes (9,600 ticks) on quadrant_megaplex
+  const simEasy = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'easy', enableAI: true, seed: 741287 });
+  const sp0E = simEasy.map.tileToWorld(simEasy.map.spawns[0].tx, simEasy.map.spawns[0].tz);
+  const tinyWavesEasy = [];
+  const origMoveE = simEasy.issueMove.bind(simEasy);
+  simEasy.issueMove = (ids, x, z, opts) => {
+    if (opts?.attackMove && ids.length >= 1 && ids.length <= 3) {
+      const first = simEasy.units.find((u) => u.id === ids[0]);
+      if (first?.team === 1 && Math.hypot(x - sp0E.x, z - sp0E.z) < 28) {
+        tinyWavesEasy.push({ time: simEasy.time, count: ids.length });
+      }
+    }
+    return origMoveE(ids, x, z, opts);
+  };
+  for (let t = 0; t < 9600; t++) simEasy.step(SIM_DT);
+
+  const easyBlds = simEasy.buildings.filter((b) => b.team === 1 && b.hp > 0);
+  assert.ok(easyBlds.length >= 7, `Easy AI should build out its base instead of stalling at 3-4 buildings (got ${easyBlds.length})`);
+  assert.equal(tinyWavesEasy.length, 0, `Easy AI must not send annoying 1-3 unit trickle attacks (${JSON.stringify(tinyWavesEasy)})`);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

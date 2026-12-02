@@ -22,6 +22,8 @@ import {
   BUILD_RADIUS_TILES,
   BASE_ALLOY_TRICKLE,
   SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_VTX_RATE,
+  REPAIR_CONFIG,
   FACTIONS,
   FACTION_ORDER,
   AI_DIFFICULTIES,
@@ -149,6 +151,8 @@ function createTeamState(id, factionId, meta = {}) {
     credits: startCredits,
     alloy: STARTING_ALLOY,
     alloyIncome: BASE_ALLOY_TRICKLE,
+    alloyDrain: 0,
+    vtxRelayIncome: 0,
     baseStorage,
     storageCap: baseStorage,
     powerProduced: 0,
@@ -329,6 +333,8 @@ export class Simulation {
     this.projectiles = [];
     this.activeSwarms = [];
     this._nextSwarmId = 1;
+    this.repairDrones = [];
+    this._influenceVersion = 1;
     this.beams = [];
     this.effects = [];
     this.popups = [];
@@ -979,7 +985,40 @@ export class Simulation {
     }
 
     this.pathfinder.updatePropObstacles(this.destructibleProps);
+    this._scrubObstructedCrystals();
     this.propsVersion++;
+  }
+
+  _scrubObstructedCrystals() {
+    if (!this.crystalSim || !this.pathfinder) return;
+    const cs = this.crystalSim;
+    const propGrid = this.pathfinder.propGrid;
+    const buildingGrid = this.pathfinder.buildingGrid;
+    let changed = false;
+    for (let i = 0; i < cs.amount.length; i++) {
+      if ((propGrid && propGrid[i]) || (buildingGrid && buildingGrid[i])) {
+        if (cs.amount[i] > 0 || cs.roots[i] > 0) {
+          cs.amount[i] = 0;
+          cs.amountFrac[i] = 0;
+          cs.variant[i] = CRYSTAL_NONE;
+          cs.growthScale[i] = 0;
+          cs.roots[i] = 0;
+          cs.rootVariant[i] = 0;
+          changed = true;
+        }
+      }
+    }
+    if (changed) cs.rebuildRenderData();
+  }
+
+  _isHarvestableCrystalTile(tx, tz) {
+    if (!this.map.inBounds(tx, tz)) return false;
+    const idx = tz * MAP_SIZE + tx;
+    if (this.crystalSim.amount[idx] <= 0 || this.crystalSim.variant[idx] === CRYSTAL_NONE) return false;
+    if (this.map.walkGrid[idx] !== 1) return false;
+    if (this.pathfinder?.buildingGrid?.[idx]) return false;
+    if (this.pathfinder?.propGrid?.[idx]) return false;
+    return true;
   }
 
   damageProp(prop, amount, attacker = null) {
@@ -2974,10 +3013,14 @@ export class Simulation {
       droneReserve: droneMax,
       droneDeployed: 0,
       droneRegenRate: hasDrones ? (def.droneRegenRate ?? 3.5) : 0,
-      droneSortieSize: hasDrones ? (def.droneSortieSize ?? 18) : 0,
+      droneSortieSize: hasDrones ? (def.droneSortieSize ?? (type === 'repairbay' ? 1 : 18)) : 0,
       droneLossMin: hasDrones ? (def.droneLossMin ?? 0.22) : 0,
       droneLossMax: hasDrones ? (def.droneLossMax ?? 0.35) : 0,
       repairing: false,
+      selfRepairCooldown: 0,
+      selfRepairActive: false,
+      _prevHp: initialHp,
+      dispatchCooldown: 0,
       unloading: false,
       sparkTimer: 0,
       animPhase: this.rng.range(0, Math.PI * 2),
@@ -3002,6 +3045,7 @@ export class Simulation {
     }
     this.stats[team].buildingsBuilt++;
     this.recalculateEconomy();
+    this._influenceVersion = (this._influenceVersion || 0) + 1;
     if (instant && team === this.localTeam) this._rebuildInfluenceField();
 
     if (instant && def.spawnsHarvester) {
@@ -3613,11 +3657,12 @@ export class Simulation {
 
       // Seed fresh volatile Voltaic crystals around impact
       let seeded = 0;
+      const propGrid = this.pathfinder ? this.pathfinder.propGrid : null;
       for (let dz = -2; dz <= 2 && seeded < 6; dz++) {
         for (let dx = -2; dx <= 2 && seeded < 6; dx++) {
           const cx = center.tx + dx;
           const cz = center.tz + dz;
-          if (!this.crystalSim.canTileGrowCrystal(cx, cz, this.pathfinder.buildingGrid)) continue;
+          if (!this.crystalSim.canTileGrowCrystal(cx, cz, this.pathfinder.buildingGrid, propGrid, true)) continue;
           const idx = cz * MAP_SIZE + cx;
           this.crystalSim.roots[idx] = Math.max(this.crystalSim.roots[idx], 0.85);
           if (this.crystalSim.amount[idx] === 0) {
@@ -4048,6 +4093,9 @@ export class Simulation {
       harvestRate: def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1.0) : 0,
       unloadTime: def.unloadTime || 1.6,
       selfRepair: def.selfRepair || 0,
+      selfRepairCooldown: 0,
+      selfRepairActive: false,
+      _prevHp: maxHp,
       cargo: 0,
       cargoValue: 0,
       cargoViridian: 0,
@@ -4215,7 +4263,7 @@ export class Simulation {
         continue;
       }
       if (!u.weapon) continue;
-      if (target.kind === 'unit' && target.flying && !u.weapon.canHitAir) continue;
+      if (target.flying && !u.weapon.canHitAir) continue;
 
       u.waypoints = [];
       u.patrolPoints = [];
@@ -4233,7 +4281,7 @@ export class Simulation {
     for (let i = 0; i < ids.length; i++) {
       const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && item.type === 'harvester');
       if (!u) continue;
-      if (this.map.inBounds(tx, tz) && this.crystalSim.amount[tz * MAP_SIZE + tx] > 0) {
+      if (this._isHarvestableCrystalTile(tx, tz)) {
         u.targetCrystal = { tx, tz };
         const w = this.map.tileToWorld(tx, tz);
         u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
@@ -4294,6 +4342,9 @@ export class Simulation {
     for (let i = 0; i < this.buildings.length; i++) {
       if (this.buildings[i].id === id) return this.buildings[i];
     }
+    for (let i = 0; i < this.repairDrones.length; i++) {
+      if (this.repairDrones[i].id === id) return this.repairDrones[i];
+    }
     return null;
   }
 
@@ -4340,8 +4391,21 @@ export class Simulation {
       }
     }
 
+    for (let i = 0; i < this.repairDrones.length; i++) {
+      const d = this.repairDrones[i];
+      if (!d) continue;
+      d.prevX = d.x;
+      d.prevY = d.y;
+      d.prevZ = d.z;
+      d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
+      d.empTimer = Math.max(0, (d.empTimer || 0) - stepDt);
+    }
+
     this.tick++;
     this.time += stepDt;
+    for (let t = 0; t < this.teams.length; t++) {
+      if (this.teams[t]) this.teams[t].alloyDrain = 0;
+    }
     this._updateEnvironment(stepDt);
 
     // Tick commander power cooldowns and active recon zones
@@ -4371,6 +4435,7 @@ export class Simulation {
     this._updateUnits(stepDt);
     this._updateProjectiles(stepDt);
     this._updateActiveSwarms(stepDt);
+    this._updateRepairDrones(stepDt);
     this._updateCollapsingProps(stepDt);
     this._updateAmbientCity(stepDt);
     updateCrystalSim(this, stepDt);
@@ -4524,7 +4589,7 @@ export class Simulation {
               life: 1.8,
               maxLife: 1.8,
             });
-            this.pushAlert('capture', 'SALVAGE RELAY ONLINE (+8 ALLOY/s)', node.x, node.z, 0);
+            this.pushAlert('capture', `SALVAGE RELAY ONLINE (+${SALVAGE_RELAY_RATE} ALLOY/s, +${SALVAGE_RELAY_VTX_RATE} VTX/s)`, node.x, node.z, 0);
             this.pushAudioEvent('capture', { x: node.x, z: node.z, team: 0 });
           } else if (prevOwner === 0) {
             this.popups.push({
@@ -4538,6 +4603,7 @@ export class Simulation {
               maxLife: 1.8,
             });
           }
+          this._influenceVersion = (this._influenceVersion || 0) + 1;
         }
       } else if (soleTeam === -1 && node.captureProgress > 0) {
         node.captureProgress = Math.max(0, node.captureProgress - dt * 0.25);
@@ -4545,11 +4611,12 @@ export class Simulation {
       }
     }
 
-    // 2. Accumulate per-second Alloy income from Yard orbital tether, Alloy Smelters & Salvage Relays
+    // 2. Accumulate per-second Alloy & VTX income from Yard orbital tether, Alloy Smelters & Salvage Relays
     for (let t = 0; t < this.teams.length; t++) {
       const ts = this.teams[t];
       if (!ts || ts.defeated) continue;
       let rate = 0;
+      let relayCount = 0;
       let hasYard = false;
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
@@ -4564,12 +4631,24 @@ export class Simulation {
       for (let i = 0; i < this.salvageNodes.length; i++) {
         if (this.salvageNodes[i].owner === t) {
           rate += SALVAGE_RELAY_RATE;
+          relayCount++;
         }
       }
       ts.alloyIncome = rate;
       const gained = rate * dt;
       ts.alloy = (ts.alloy ?? 0) + gained;
       if (this.stats[t]) this.stats[t].alloyEarned = (this.stats[t].alloyEarned || 0) + gained;
+
+      const vtxRate = relayCount * SALVAGE_RELAY_VTX_RATE;
+      ts.vtxRelayIncome = vtxRate;
+      if (vtxRate > 0) {
+        const capRoom = Math.max(0, (ts.storageCap || BASE_STORAGE) - ts.credits);
+        const vtxGain = Math.min(capRoom, vtxRate * dt);
+        if (vtxGain > 0) {
+          ts.credits += vtxGain;
+          if (this.stats[t]) this.stats[t].earned = (this.stats[t].earned || 0) + vtxGain;
+        }
+      }
     }
   }
 
@@ -4712,6 +4791,7 @@ export class Simulation {
             maxLife: 0.45,
           });
           this.recalculateEconomy();
+          this._influenceVersion = (this._influenceVersion || 0) + 1;
           if (b.team === this.localTeam) this._rebuildInfluenceField();
           this.pushAudioEvent('build_complete', { type: b.type, team: b.team, x: b.x, z: b.z });
           const bFaction = this._getTeamFactionId(b.team);
@@ -4780,18 +4860,26 @@ export class Simulation {
         b.gateOpen = clamp((b.gateOpen || 0) + (shouldOpen ? 1 : -1) * dt * 4.5, 0, 1);
       }
 
-      // Regenerate ONLY destroyed drones in Hive Pod magazine
+      // Regenerate ONLY destroyed drones in Hive Pod / Repair Depot magazines
       if (b.droneMax > 0 && !b.poweredOff && b.droneRegenRate > 0) {
         const deployed = b.droneDeployed || 0;
         const reserve = b.droneReserve || 0;
         const missing = Math.max(0, b.droneMax - reserve - deployed);
         if (missing > 0) {
+          const pwrMult = b.requiresPower && ts.lowPower ? 0.5 : 1.0;
           const maxCap = Math.max(0, b.droneMax - deployed);
-          b.droneReserve = Math.min(maxCap, reserve + Math.min(missing, b.droneRegenRate * dt));
+          b.droneReserve = Math.min(maxCap, reserve + Math.min(missing, b.droneRegenRate * pwrMult * dt));
         }
       }
 
-      // Building self-repair
+      // Built-in self-repair micro-drones on structures & walls (after 4s out-of-combat delay, costs Alloy)
+      if (b.hp < (b._prevHp ?? b.hp)) {
+        b.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
+        b.selfRepairActive = false;
+      }
+      b.selfRepairCooldown = Math.max(0, (b.selfRepairCooldown || 0) - dt);
+
+      // Building self-repair (manual wrench toggle, uses credits)
       if (b.repairing && b.hp < b.maxHp) {
         const heal = Math.min(b.maxHp - b.hp, 25 * dt);
         if (this.isFreeBuild(b.team)) {
@@ -4812,49 +4900,65 @@ export class Simulation {
         b.repairing = false;
       }
 
-      // Repair Depot auto-heals friendly damaged units within 4.8 world units at 24 HP/s when powered
+      if (b.hp < b.maxHp && b.selfRepairCooldown <= 0) {
+        const selfRate = wallDef?.isWall ? REPAIR_CONFIG.wallSelfRate : REPAIR_CONFIG.structureSelfRate;
+        const wantHeal = Math.min(b.maxHp - b.hp, selfRate * dt);
+        const actualHeal = this._consumeRepairAlloy(b.team, wantHeal, REPAIR_CONFIG.selfAlloyPerHp, dt);
+        if (actualHeal > 0) {
+          b.hp = Math.min(b.maxHp, b.hp + actualHeal);
+          b.selfRepairActive = true;
+        } else {
+          b.selfRepairActive = false;
+        }
+      } else {
+        b.selfRepairActive = false;
+      }
+      b._prevHp = b.hp;
+
+      // Repair Depot dispatches autonomous destroyable repair drones across connected base area of influence
       if (b.type === 'repairbay') {
-        b.sparkTimer = Math.max(0, (b.sparkTimer || 0) - dt);
-        const online = !b.poweredOff && !ts.lowPower;
-        if (online) {
-          const def = BUILDINGS.repairbay;
-          const healR = def.healRadius || 4.8;
-          const healRate = def.healRate || 24;
-          let healedAny = false;
-          let sparkTarget = null;
-          for (let ui = 0; ui < this.units.length; ui++) {
-            const u = this.units[ui];
-            if (!u || u.hp <= 0 || !this.isAllyTeam(b.team, u.team) || u.hp >= u.maxHp) continue;
-            if (Math.hypot(u.x - b.x, u.z - b.z) <= healR) {
-              u.hp = Math.min(u.maxHp, u.hp + healRate * dt);
-              healedAny = true;
-              if (!sparkTarget) sparkTarget = u;
-            }
-          }
-          // Repair Depot also maintains nearby friendly fortifications & defenses within 10 tiles (+18 HP/s)
-          const fortHealR = 20.0;
-          for (let bi = 0; bi < this.buildings.length; bi++) {
-            const fb = this.buildings[bi];
-            if (!fb || fb.hp <= 0 || fb.hp >= fb.maxHp || !this.isAllyTeam(b.team, fb.team)) continue;
-            const fDef = BUILDINGS[fb.type];
-            if (!fDef?.isWall && !fDef?.weapon) continue;
-            if (Math.hypot(fb.x - b.x, fb.z - b.z) <= fortHealR) {
-              fb.hp = Math.min(fb.maxHp, fb.hp + 18.0 * dt);
-              healedAny = true;
-              if (!sparkTarget) sparkTarget = fb;
-            }
-          }
-          if (healedAny && b.sparkTimer <= 0 && sparkTarget) {
-            b.sparkTimer = 0.35;
-            this.pushEffect({
-              type: 'repair_spark',
-              x: sparkTarget.x,
-              y: sparkTarget.y + 0.8,
-              z: sparkTarget.z,
-              bx: b.x,
-              bz: b.z,
-              life: 0.3,
-              maxLife: 0.3,
+        b.dispatchCooldown = Math.max(0, (b.dispatchCooldown || 0) - dt);
+        const online = !b.poweredOff && !ts.lowPower && (b.empTimer || 0) <= 1.5;
+        const canFund = this.isFreeBuild(b.team) || (ts.alloy ?? 0) > 0.25;
+        if (online && canFund && Math.floor(b.droneReserve || 0) >= 1 && b.dispatchCooldown <= 0) {
+          const target = this._findRepairDroneTarget(b, null);
+          if (target) {
+            const def = BUILDINGS.repairbay;
+            const droneHp = def.droneHp || 65;
+            const hoverH = def.droneHoverHeight || 2.4;
+            b.droneReserve = Math.max(0, (b.droneReserve || 0) - 1);
+            b.droneDeployed = (b.droneDeployed || 0) + 1;
+            b.dispatchCooldown = 0.18;
+            this.repairDrones.push({
+              id: this.nextEntityId++,
+              kind: 'repair_drone',
+              team: b.team,
+              depotId: b.id,
+              targetId: target.id,
+              targetKind: target.kind,
+              x: b.x,
+              y: b.y + hoverH,
+              z: b.z,
+              prevX: b.x,
+              prevY: b.y + hoverH,
+              prevZ: b.z,
+              yaw: 0,
+              hp: droneHp,
+              maxHp: droneHp,
+              speed: def.droneSpeed || 18,
+              healRate: def.healRate || 26,
+              hoverHeight: hoverH,
+              radius: 0.45,
+              flying: true,
+              hitFlash: 0,
+              empTimer: 0,
+              phase: 'outbound',
+              sparkTimer: 0,
+              orbitPhase: this.rng.range(0, Math.PI * 2),
+              beamActive: false,
+              beamX: target.x,
+              beamY: target.y + 0.8,
+              beamZ: target.z,
             });
           }
         }
@@ -4932,6 +5036,12 @@ export class Simulation {
       }
 
       // Harvester self-repair + Elite Veterancy regen
+      if (u.hp < (u._prevHp ?? u.hp)) {
+        u.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
+        u.selfRepairActive = false;
+      }
+      u.selfRepairCooldown = Math.max(0, (u.selfRepairCooldown || 0) - dt);
+
       if (u.selfRepair > 0 && u.hp < u.maxHp) {
         u.hp = Math.min(u.maxHp, u.hp + u.selfRepair * dt);
       }
@@ -4939,6 +5049,21 @@ export class Simulation {
       if (vetRegen > 0 && u.hp < u.maxHp) {
         u.hp = Math.min(u.maxHp, u.hp + vetRegen * dt);
       }
+
+      // Built-in vehicle self-repair micro-drones (slow trickle out of combat, drains Alloy)
+      if (u.category === 'vehicle' && u.hp < u.maxHp && u.selfRepairCooldown <= 0) {
+        const wantHeal = Math.min(u.maxHp - u.hp, REPAIR_CONFIG.vehicleSelfRate * dt);
+        const actualHeal = this._consumeRepairAlloy(u.team, wantHeal, REPAIR_CONFIG.selfAlloyPerHp, dt);
+        if (actualHeal > 0) {
+          u.hp = Math.min(u.maxHp, u.hp + actualHeal);
+          u.selfRepairActive = true;
+        } else {
+          u.selfRepairActive = false;
+        }
+      } else {
+        u.selfRepairActive = false;
+      }
+      u._prevHp = u.hp;
 
       if (u.type === 'harvester') {
         this._updateHarvester(u, dt);
@@ -5196,7 +5321,8 @@ export class Simulation {
         return;
       }
       const { tx, tz } = u.targetCrystal;
-      if (this.crystalSim.amount[tz * MAP_SIZE + tx] <= 0) {
+      if (!this._isHarvestableCrystalTile(tx, tz)) {
+        u.targetCrystal = null;
         u.state = HARV_STATE.SEEK_CRYSTAL;
         return;
       }
@@ -5229,7 +5355,7 @@ export class Simulation {
       }
 
       let tc = u.targetCrystal;
-      if (!tc || this.crystalSim.amount[tc.tz * MAP_SIZE + tc.tx] <= 0) {
+      if (!tc || !this._isHarvestableCrystalTile(tc.tx, tc.tz)) {
         const adj = this._findAdjacentCrystal(u);
         if (adj) {
           u.targetCrystal = adj;
@@ -5253,6 +5379,11 @@ export class Simulation {
       }
 
       const w = this.map.tileToWorld(tc.tx, tc.tz);
+      if (Math.hypot(w.x - u.x, w.z - u.z) > 2.8) {
+        u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
+        u.state = u.path.length > 0 ? HARV_STATE.MOVE_TO_CRYSTAL : HARV_STATE.SEEK_CRYSTAL;
+        return;
+      }
       const faceYaw = Math.atan2(w.x - u.x, w.z - u.z);
       u.yaw = lerpAngle(u.yaw, faceYaw, clamp(u.turnRate * dt, 0, 1));
       u.turretYaw = u.yaw;
@@ -5380,6 +5511,7 @@ export class Simulation {
         const idx = tz * MAP_SIZE + tx;
         const amt = this.crystalSim.amount[idx];
         if (amt <= 0) continue;
+        if (!this._isHarvestableCrystalTile(tx, tz)) continue;
         if (u.badCrystalCooldown.has(idx)) continue;
 
         const wx = (tx + 0.5) * TILE_SIZE;
@@ -5405,13 +5537,11 @@ export class Simulation {
       for (let dx = -3; dx <= 3; dx++) {
         const tx = cx + dx;
         const tz = cz + dz;
-        if (!this.map.inBounds(tx, tz)) continue;
-        if (this.crystalSim.amount[tz * MAP_SIZE + tx] > 0) {
-          const d = Math.hypot(dx, dz);
-          if (d < bestDist) {
-            bestDist = d;
-            best = { tx, tz };
-          }
+        if (!this._isHarvestableCrystalTile(tx, tz)) continue;
+        const d = Math.hypot(dx, dz);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { tx, tz };
         }
       }
     }
@@ -5484,7 +5614,7 @@ export class Simulation {
 
     // 1. Validate explicit attack target
     let target = u.attackTargetId ? this.findEntityById(u.attackTargetId) : null;
-    if (target && (target.hp <= 0 || (target.kind === 'unit' && target.flying && !weapon?.canHitAir))) {
+    if (target && (target.hp <= 0 || (target.flying && !weapon?.canHitAir))) {
       u.attackTargetId = null;
       target = null;
     }
@@ -5761,6 +5891,21 @@ export class Simulation {
       }
     }
 
+    if (canHitAir && this.repairDrones && this.repairDrones.length > 0) {
+      for (let i = 0; i < this.repairDrones.length; i++) {
+        const d = this.repairDrones[i];
+        if (!d || d.hp <= 0 || !this.isEnemyTeam(team, d.team)) continue;
+        const dist = Math.hypot(d.x - x, d.z - z);
+        if (dist <= maxRange + (d.radius || 0.45)) {
+          const score = dist + 3.0;
+          if (score < bestScore) {
+            bestScore = score;
+            best = d;
+          }
+        }
+      }
+    }
+
     return best;
   }
 
@@ -5829,6 +5974,14 @@ export class Simulation {
           launcher.droneDeployed = Math.max(0, (launcher.droneDeployed || 0) - (s.maxCount || s.count || 0));
         }
         this.activeSwarms.splice(i, 1);
+        killed++;
+      }
+    }
+    for (let i = this.repairDrones.length - 1; i >= 0; i--) {
+      const d = this.repairDrones[i];
+      if (!d || d.hp <= 0 || !this.isEnemyTeam(friendlyTeam, d.team)) continue;
+      if (Math.hypot(d.x - wx, d.z - wz) <= radius + 1.0) {
+        this.damageRepairDrone(d, 120, null);
         killed++;
       }
     }
@@ -6365,6 +6518,323 @@ export class Simulation {
     }
   }
 
+  _consumeRepairAlloy(team, hpToHeal, alloyPerHp, dt) {
+    if (!Number.isFinite(hpToHeal) || hpToHeal <= 0) return 0;
+    if (this.isFreeBuild(team)) return hpToHeal;
+    const ts = this.teams[team];
+    if (!ts || (ts.alloy ?? 0) <= 0) return 0;
+    const ratePerHp = alloyPerHp > 0 ? alloyPerHp : 0;
+    if (ratePerHp <= 0) return hpToHeal;
+    const fullCost = hpToHeal * ratePerHp;
+    let actualHeal = hpToHeal;
+    let cost = fullCost;
+    if (ts.alloy < fullCost) {
+      actualHeal = ts.alloy / ratePerHp;
+      cost = ts.alloy;
+    }
+    ts.alloy = Math.max(0, ts.alloy - cost);
+    ts.alloyDrain = (ts.alloyDrain || 0) + cost / Math.max(dt, 0.001);
+    return actualHeal;
+  }
+
+  _getDepotInfluenceSources(depot) {
+    if (!depot) return [];
+    const curVer = this._influenceVersion || 0;
+    if (depot._infSources && depot._infVer === curVer && this.tick - (depot._infTick || -999) < 20) {
+      return depot._infSources;
+    }
+    const all = this.getInfluenceSources(depot.team);
+    const seedRadius = Math.max(depot.w || 2, depot.h || 2) * TILE_SIZE * 0.5;
+    const visited = new Uint8Array(all.length);
+    const queue = [];
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i];
+      if (Math.hypot(s.x - depot.x, s.z - depot.z) <= s.radiusWorld + seedRadius + 1.0) {
+        visited[i] = 1;
+        queue.push(s);
+      }
+    }
+    const connected = [];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      connected.push(cur);
+      for (let i = 0; i < all.length; i++) {
+        if (visited[i]) continue;
+        const cand = all[i];
+        if (Math.hypot(cand.x - cur.x, cand.z - cur.z) <= cur.radiusWorld + cand.radiusWorld + 2.0) {
+          visited[i] = 1;
+          queue.push(cand);
+        }
+      }
+    }
+    depot._infSources = connected;
+    depot._infTick = this.tick;
+    depot._infVer = curVer;
+    return connected;
+  }
+
+  isEntityInDepotInfluence(depot, entity) {
+    if (!depot || !entity) return false;
+    const healR = BUILDINGS.repairbay?.healRadius || 28.0;
+    if (Math.hypot(entity.x - depot.x, entity.z - depot.z) <= healR) return true;
+    const pad = entity.kind === 'building'
+      ? Math.max(entity.w || 1, entity.h || 1) * TILE_SIZE * 0.5
+      : (entity.radius || 0.6);
+    const sources = this._getDepotInfluenceSources(depot);
+    for (let i = 0; i < sources.length; i++) {
+      const src = sources[i];
+      if (Math.hypot(entity.x - src.x, entity.z - src.z) <= src.radiusWorld + pad) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _findRepairDroneTarget(depot, nearEntity = null) {
+    if (!depot) return null;
+    const counts = new Map();
+    for (let i = 0; i < this.repairDrones.length; i++) {
+      const rd = this.repairDrones[i];
+      if (!rd || rd.hp <= 0 || rd.phase === 'returning' || rd.targetId == null) continue;
+      counts.set(rd.targetId, (counts.get(rd.targetId) || 0) + 1);
+    }
+
+    const refX = nearEntity ? nearEntity.x : depot.x;
+    const refZ = nearEntity ? nearEntity.z : depot.z;
+    const maxDist = nearEntity ? 35.0 : Infinity;
+
+    let bestUnserved = null;
+    let bestUnservedScore = Infinity;
+    let bestSecond = null;
+    let bestSecondScore = Infinity;
+
+    const consider = (ent) => {
+      if (!ent || ent.hp <= 0 || ent.hp >= ent.maxHp) return;
+      if (!this.isAllyTeam(depot.team, ent.team)) return;
+      if (ent.kind === 'building' && (ent.buildProgress ?? 1.0) < 1.0) return;
+      const dist = Math.hypot(ent.x - refX, ent.z - refZ);
+      if (dist > maxDist) return;
+      if (!this.isEntityInDepotInfluence(depot, ent)) return;
+
+      const assigned = counts.get(ent.id) || 0;
+      const hpFrac = ent.hp / Math.max(1, ent.maxHp);
+      if (assigned >= 2) return;
+      if (assigned === 1 && hpFrac >= 0.75) return;
+
+      const kindBias = ent.kind === 'unit' ? (ent.category === 'vehicle' ? -6.0 : -2.0) : -3.5;
+      const score = dist * 0.6 + hpFrac * 24.0 + kindBias;
+      if (assigned === 0) {
+        if (score < bestUnservedScore) {
+          bestUnservedScore = score;
+          bestUnserved = ent;
+        }
+      } else if (score < bestSecondScore) {
+        bestSecondScore = score;
+        bestSecond = ent;
+      }
+    };
+
+    for (let i = 0; i < this.units.length; i++) consider(this.units[i]);
+    for (let i = 0; i < this.buildings.length; i++) consider(this.buildings[i]);
+    return bestUnserved || bestSecond;
+  }
+
+  damageRepairDrone(drone, amount, attacker = null) {
+    if (!drone || drone.hp <= 0 || amount <= 0) return;
+    drone.hp -= amount;
+    drone.hitFlash = 1.0;
+    if (drone.hp <= 0) {
+      drone.hp = 0;
+      this.killRepairDrone(drone, attacker);
+    }
+  }
+
+  killRepairDrone(drone, attacker = null) {
+    if (!drone || drone._deadHandled) return;
+    drone._deadHandled = true;
+    drone.hp = 0;
+    const depot = this.buildings.find((b) => b.id === drone.depotId && b.hp > 0);
+    if (depot) {
+      // Do NOT refund droneReserve on destruction so the depot must slowly regenerate lost drones
+      depot.droneDeployed = Math.max(0, (depot.droneDeployed || 0) - 1);
+    }
+    this.pushEffect({
+      type: 'impact',
+      blastProfile: 'cyber_droid',
+      x: drone.x,
+      y: drone.y,
+      z: drone.z,
+      radius: 1.0,
+      life: 0.35,
+      maxLife: 0.35,
+    });
+    if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, drone.team)) {
+      this.stats[attacker.team].kills++;
+      attacker.kills = (attacker.kills || 0) + 1;
+      if (attacker.kind === 'unit') {
+        this._checkVeterancy(attacker);
+      }
+    }
+  }
+
+  _updateRepairDrones(dt) {
+    if (!this.repairDrones || this.repairDrones.length === 0) return;
+    const def = BUILDINGS.repairbay || {};
+    const depotMap = new Map();
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (b && b.hp > 0 && b.type === 'repairbay') depotMap.set(b.id, b);
+    }
+
+    for (let i = this.repairDrones.length - 1; i >= 0; i--) {
+      const d = this.repairDrones[i];
+      if (!d || d.hp <= 0 || d._deadHandled) {
+        this.repairDrones.splice(i, 1);
+        continue;
+      }
+      const depot = depotMap.get(d.depotId);
+      if (!depot) {
+        this.killRepairDrone(d, null);
+        this.repairDrones.splice(i, 1);
+        continue;
+      }
+
+      const ts = this.teams[d.team];
+      const depotOnline = !depot.poweredOff && !ts?.lowPower && (depot.empTimer || 0) <= 1.5;
+      const canFund = this.isFreeBuild(d.team) || (ts?.alloy ?? 0) > 0.01;
+      if (!depotOnline || !canFund) {
+        d.phase = 'returning';
+        d.beamActive = false;
+      }
+
+      d.sparkTimer = Math.max(0, (d.sparkTimer || 0) - dt);
+      const empSpeedMult = (d.empTimer || 0) > 0 ? 0.35 : 1.0;
+
+      if (d.phase !== 'returning') {
+        let tgt = d.targetId != null ? this.findEntityById(d.targetId) : null;
+        const tgtValid =
+          tgt &&
+          tgt.hp > 0 &&
+          tgt.hp < tgt.maxHp &&
+          this.isAllyTeam(d.team, tgt.team) &&
+          (tgt.kind !== 'building' || (tgt.buildProgress ?? 1.0) >= 1.0) &&
+          this.isEntityInDepotInfluence(depot, tgt);
+
+        if (!tgtValid) {
+          const nextTgt = this._findRepairDroneTarget(depot, { x: d.x, z: d.z });
+          if (nextTgt) {
+            tgt = nextTgt;
+            d.targetId = nextTgt.id;
+            d.targetKind = nextTgt.kind;
+            d.phase = 'outbound';
+          } else {
+            d.phase = 'returning';
+            d.beamActive = false;
+            tgt = null;
+          }
+        }
+
+        if (tgt) {
+          const baseDesiredR =
+            tgt.kind === 'building'
+              ? Math.max(tgt.w || 1, tgt.h || 1) * TILE_SIZE * 0.45 + 0.9
+              : (tgt.radius || 0.7) + 0.9;
+          const dx = tgt.x - d.x;
+          const dz = tgt.z - d.z;
+          const dist = Math.hypot(dx, dz);
+          const hoverH = d.hoverHeight || def.droneHoverHeight || 2.4;
+          const tgtGround = tgt.y ?? this.map.getHeightAtWorld(tgt.x, tgt.z);
+
+          if (dist <= baseDesiredR + 1.6) {
+            d.phase = 'repairing';
+            d.orbitPhase = (d.orbitPhase || 0) + dt * 2.1;
+            const ox = tgt.x + Math.cos(d.orbitPhase) * baseDesiredR;
+            const oz = tgt.z + Math.sin(d.orbitPhase) * baseDesiredR;
+            const stepMax = (d.speed || 18) * empSpeedMult * dt;
+            const odx = ox - d.x;
+            const odz = oz - d.z;
+            const odist = Math.hypot(odx, odz);
+            if (odist > 0.001) {
+              const s = Math.min(odist, stepMax);
+              d.x += (odx / odist) * s;
+              d.z += (odz / odist) * s;
+              d.yaw = Math.atan2(tgt.x - d.x, tgt.z - d.z);
+            }
+            const desiredY = tgtGround + hoverH + Math.sin(d.orbitPhase * 1.7) * 0.16;
+            d.y = lerp(d.y, desiredY, clamp(dt * 8.0, 0, 1));
+
+            if ((d.empTimer || 0) <= 1.5) {
+              const healRate = d.healRate || def.healRate || 26;
+              const wantHeal = Math.min(tgt.maxHp - tgt.hp, healRate * dt);
+              const healed = this._consumeRepairAlloy(d.team, wantHeal, REPAIR_CONFIG.depotAlloyPerHp, dt);
+              if (healed > 0) {
+                tgt.hp = Math.min(tgt.maxHp, tgt.hp + healed);
+                d.beamActive = true;
+                d.beamX = tgt.x;
+                d.beamY = tgtGround + (tgt.kind === 'building' ? 1.15 : 0.65);
+                d.beamZ = tgt.z;
+                if (d.sparkTimer <= 0) {
+                  d.sparkTimer = 0.32;
+                  this.pushEffect({
+                    type: 'repair_spark',
+                    x: d.x,
+                    y: d.y,
+                    z: d.z,
+                    tx: d.beamX,
+                    ty: d.beamY,
+                    tz: d.beamZ,
+                    life: 0.28,
+                    maxLife: 0.28,
+                  });
+                }
+              } else {
+                d.beamActive = false;
+                d.phase = 'returning';
+              }
+            } else {
+              d.beamActive = false;
+            }
+          } else {
+            d.phase = 'outbound';
+            d.beamActive = false;
+            const step = Math.min(dist, (d.speed || 18) * empSpeedMult * dt);
+            if (dist > 0.001) {
+              d.x += (dx / dist) * step;
+              d.z += (dz / dist) * step;
+              d.yaw = Math.atan2(dx, dz);
+            }
+            const gY = this.map.getHeightAtWorld(d.x, d.z);
+            const desiredY = Math.max(gY, tgtGround) + hoverH;
+            d.y = lerp(d.y, desiredY, clamp(dt * 8.0, 0, 1));
+          }
+          continue;
+        }
+      }
+
+      // phase === 'returning': return to parent Repair Depot & redock (+1 reserve)
+      d.beamActive = false;
+      const dx = depot.x - d.x;
+      const dz = depot.z - d.z;
+      const dist = Math.hypot(dx, dz);
+      const step = Math.min(dist, (d.speed || 18) * empSpeedMult * dt);
+      if (dist > 0.001) {
+        d.x += (dx / dist) * step;
+        d.z += (dz / dist) * step;
+        d.yaw = Math.atan2(dx, dz);
+      }
+      const groundY = this.map.getHeightAtWorld(d.x, d.z);
+      const desiredY = Math.max(groundY, depot.y) + (d.hoverHeight || def.droneHoverHeight || 2.4);
+      d.y = lerp(d.y, desiredY, clamp(dt * 8.0, 0, 1));
+
+      if (dist < 1.5) {
+        depot.droneDeployed = Math.max(0, (depot.droneDeployed || 0) - 1);
+        const cap = Math.max(0, (depot.droneMax || 6) - depot.droneDeployed);
+        depot.droneReserve = Math.min(cap, (depot.droneReserve || 0) + 1);
+        this.repairDrones.splice(i, 1);
+      }
+    }
+  }
+
   _detonateProjectile(p) {
     const attacker = this.findEntityById(p.attackerId);
     const target = this.findEntityById(p.targetId);
@@ -6542,6 +7012,11 @@ export class Simulation {
       }
       return;
     }
+    if (target.kind === 'repair_drone') {
+      const mult = weaponInfo?.bonusVsAir || 1.0;
+      this.damageRepairDrone(target, baseDmg * mult, attacker);
+      return;
+    }
     let mult = 1.0;
     if (target.kind === 'unit') {
       if (target.flying && weaponInfo?.bonusVsAir) {
@@ -6586,6 +7061,18 @@ export class Simulation {
         this._applyWeaponDamage(b, splashDmg * falloff, weaponInfo, attacker);
       }
     }
+    if (canHitAir && this.repairDrones && this.repairDrones.length > 0) {
+      for (let i = 0; i < this.repairDrones.length; i++) {
+        const dr = this.repairDrones[i];
+        if (!dr || dr.hp <= 0 || dr.id === excludeId) continue;
+        if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, dr.team)) continue;
+        const d = Math.hypot(dr.x - wx, dr.z - wz);
+        if (d <= radius + (dr.radius || 0.45)) {
+          const falloff = 1.0 - 0.5 * clamp(d / (radius + (dr.radius || 0.45)), 0, 1);
+          this._applyWeaponDamage(dr, splashDmg * falloff, weaponInfo, attacker);
+        }
+      }
+    }
     this._damageNearbyProps(wx, wz, radius + 0.6, splashDmg * 0.9, attacker);
     this._damageGroundTrafficInRadius(wx, wz, radius + 1.0, splashDmg);
     if (splashDmg >= 15) {
@@ -6600,6 +7087,8 @@ export class Simulation {
       finalAmount *= 0.70; // -30% damage behind friendly fortress walls/gates
     }
     unit.hp -= finalAmount;
+    unit.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
+    unit.selfRepairActive = false;
     if (!meta.isRadiation) {
       unit.hitFlash = 1.0;
     }
@@ -6635,6 +7124,8 @@ export class Simulation {
       finalAmount *= armorMult * tierMult;
     }
     building.hp -= finalAmount;
+    building.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
+    building.selfRepairActive = false;
     building.hitFlash = 1.0;
     const lt = this.localTeam ?? 0;
     if (building.team === lt) {
@@ -6864,11 +7355,12 @@ export class Simulation {
     this._alertCivilians(wx, wz, 18);
 
     let placed = 0;
+    const propGrid = this.pathfinder ? this.pathfinder.propGrid : null;
     for (let dz = -2; dz <= 2 && placed < count; dz++) {
       for (let dx = -2; dx <= 2 && placed < count; dx++) {
         const tx = center.tx + dx;
         const tz = center.tz + dz;
-        if (!this.crystalSim.canTileGrowCrystal(tx, tz, this.pathfinder.buildingGrid)) continue;
+        if (!this.crystalSim.canTileGrowCrystal(tx, tz, this.pathfinder.buildingGrid, propGrid, true)) continue;
         const idx = tz * MAP_SIZE + tx;
         this.crystalSim.roots[idx] = Math.max(this.crystalSim.roots[idx], 0.65);
         if (this.crystalSim.amount[idx] === 0) {
@@ -6909,6 +7401,7 @@ export class Simulation {
       this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
       this._updateWallConnections();
       this.recalculateEconomy();
+      this._influenceVersion = (this._influenceVersion || 0) + 1;
     }
 
     for (let i = this.units.length - 1; i >= 0; i--) {
@@ -7003,6 +7496,9 @@ export class Simulation {
         droneDeployed: b.droneDeployed || 0,
         poweredOff: Boolean(b.poweredOff),
         repairing: Boolean(b.repairing),
+        selfRepairCooldown: b.selfRepairCooldown || 0,
+        selfRepairActive: Boolean(b.selfRepairActive),
+        dispatchCooldown: b.dispatchCooldown || 0,
         rallyPoint: b.rallyPoint ? { x: b.rallyPoint.x, z: b.rallyPoint.z } : null,
         queue: null,
         trainingProgress: 0,
@@ -7032,6 +7528,8 @@ export class Simulation {
         droneMax: u.droneMax || 0,
         droneReserve: u.droneReserve || 0,
         droneDeployed: u.droneDeployed || 0,
+        selfRepairCooldown: u.selfRepairCooldown || 0,
+        selfRepairActive: Boolean(u.selfRepairActive),
         cargo: u.cargo || 0,
         cargoValue: u.cargoValue || 0,
         cargoViridian: u.cargoViridian || 0,
@@ -7085,6 +7583,7 @@ export class Simulation {
       buildings,
       units,
       activeSwarms: this.activeSwarms.map((s) => ({ ...s })),
+      repairDrones: this.repairDrones.map((d) => ({ ...d })),
       salvageNodes,
       destroyedPropIds,
       rubblePiles: this.rubblePiles.map((r) => ({ ...r })),
@@ -7170,6 +7669,7 @@ export class Simulation {
     this.units.length = 0;
     this.projectiles.length = 0;
     this.activeSwarms.length = 0;
+    this.repairDrones.length = 0;
     this.beams.length = 0;
     this.effects.length = 0;
     this.popups.length = 0;
@@ -7210,6 +7710,7 @@ export class Simulation {
       }
     }
     this.pathfinder.updatePropObstacles(this.destructibleProps);
+    this._scrubObstructedCrystals();
     this.propsVersion++;
     this.propsDirty = true;
 
@@ -7300,10 +7801,14 @@ export class Simulation {
           droneReserve: sb.droneReserve !== undefined ? sb.droneReserve : droneMax,
           droneDeployed: sb.droneDeployed || 0,
           droneRegenRate: hasDrones ? (def.droneRegenRate ?? 3.5) : 0,
-          droneSortieSize: hasDrones ? (def.droneSortieSize ?? 18) : 0,
+          droneSortieSize: hasDrones ? (def.droneSortieSize ?? (sb.type === 'repairbay' ? 1 : 18)) : 0,
           droneLossMin: hasDrones ? (def.droneLossMin ?? 0.22) : 0,
           droneLossMax: hasDrones ? (def.droneLossMax ?? 0.35) : 0,
           repairing: Boolean(sb.repairing),
+          selfRepairCooldown: sb.selfRepairCooldown || 0,
+          selfRepairActive: Boolean(sb.selfRepairActive),
+          _prevHp: sb.hp,
+          dispatchCooldown: sb.dispatchCooldown || 0,
           unloading: false,
           sparkTimer: 0,
           animPhase: (sb.id * 0.73) % (Math.PI * 2),
@@ -7340,6 +7845,9 @@ export class Simulation {
         if (su.droneMax > 0) u.droneMax = su.droneMax;
         if (su.droneReserve !== undefined) u.droneReserve = su.droneReserve;
         if (su.droneDeployed !== undefined) u.droneDeployed = su.droneDeployed;
+        u.selfRepairCooldown = su.selfRepairCooldown || 0;
+        u.selfRepairActive = Boolean(su.selfRepairActive);
+        u._prevHp = u.hp;
         u.cargo = su.cargo || 0;
         u.cargoValue = su.cargoValue || 0;
         u.cargoViridian = su.cargoViridian || 0;
@@ -7356,7 +7864,7 @@ export class Simulation {
     }
     this.nextEntityId = maxId;
 
-    // 7b. Restore active returning drone swarms
+    // 7b. Restore active returning drone swarms & repair drones
     if (Array.isArray(snap.activeSwarms)) {
       let maxSwarmId = this._nextSwarmId || 1;
       for (let i = 0; i < snap.activeSwarms.length; i++) {
@@ -7367,6 +7875,15 @@ export class Simulation {
       }
       this._nextSwarmId = maxSwarmId;
     }
+    if (Array.isArray(snap.repairDrones)) {
+      for (let i = 0; i < snap.repairDrones.length; i++) {
+        const rd = snap.repairDrones[i];
+        if (!rd) continue;
+        this.repairDrones.push({ ...rd });
+        if ((rd.id || 0) >= this.nextEntityId) this.nextEntityId = rd.id + 1;
+      }
+    }
+    this._influenceVersion = (this._influenceVersion || 0) + 1;
 
     // 8. Restore persistent rubble & wreckage
     this.rubblePiles = Array.isArray(snap.rubblePiles) ? snap.rubblePiles.map((r) => ({ ...r })) : [];
@@ -7632,6 +8149,8 @@ export class Simulation {
       credits: Math.round(t.credits),
       alloy: Math.round(t.alloy),
       alloyIncome: r1(t.alloyIncome),
+      alloyDrain: r1(t.alloyDrain),
+      vtxRelayIncome: r1(t.vtxRelayIncome),
       storageCap: t.storageCap,
       powerProduced: t.powerProduced,
       powerConsumed: t.powerConsumed,
@@ -7674,6 +8193,7 @@ export class Simulation {
         r1(u.empTimer || 0),
         Math.round(u.droneReserve || 0),
         u.droneMax || 0,
+        u.selfRepairActive ? 1 : 0,
       ]);
     }
 
@@ -7710,6 +8230,7 @@ export class Simulation {
         b.wallTier || 1,
         b.wallMask || 0,
         Math.round((b.gateOpen || 0) * 100) / 100,
+        b.selfRepairActive ? 1 : 0,
       ]);
     }
 
@@ -7730,6 +8251,28 @@ export class Simulation {
         s.maxCount,
         s.phase,
         s.launcherId ?? null,
+      ]);
+    }
+
+    const repairDrones = [];
+    for (let i = 0; i < this.repairDrones.length; i++) {
+      const d = this.repairDrones[i];
+      if (!d || d.hp <= 0) continue;
+      repairDrones.push([
+        d.id,
+        d.team,
+        d.depotId,
+        r2(d.x),
+        r2(d.y),
+        r2(d.z),
+        r2(d.yaw),
+        Math.round(d.hp),
+        Math.round(d.maxHp),
+        d.phase,
+        d.beamActive ? 1 : 0,
+        r2(d.beamX),
+        r2(d.beamY),
+        r2(d.beamZ),
       ]);
     }
 
@@ -7784,6 +8327,7 @@ export class Simulation {
       units,
       buildings,
       activeSwarms,
+      repairDrones,
       salvageNodes,
       orbitalSats,
       orbitalSat,
@@ -7813,6 +8357,8 @@ export class Simulation {
         ts.credits = st.credits ?? ts.credits;
         ts.alloy = st.alloy ?? ts.alloy;
         ts.alloyIncome = st.alloyIncome ?? ts.alloyIncome;
+        ts.alloyDrain = st.alloyDrain ?? 0;
+        ts.vtxRelayIncome = st.vtxRelayIncome ?? 0;
         ts.storageCap = st.storageCap ?? ts.storageCap;
         ts.powerProduced = st.powerProduced ?? ts.powerProduced;
         ts.powerConsumed = st.powerConsumed ?? ts.powerConsumed;
@@ -7895,6 +8441,7 @@ export class Simulation {
         const empTimer = row[14] || 0;
         const droneReserve = row[15];
         const droneMax = row[16];
+        const selfRepairActive = Boolean(row[17]);
 
         seenUnitIds.add(id);
         let u = existingById.get(id);
@@ -7912,6 +8459,7 @@ export class Simulation {
           u.kills = kills;
           u.vetRank = vetRank;
           u.empTimer = empTimer;
+          u.selfRepairActive = selfRepairActive;
           if (droneReserve !== undefined) u.droneReserve = droneReserve;
           if (droneMax !== undefined) u.droneMax = droneMax;
           u._netX = x;
@@ -7938,6 +8486,7 @@ export class Simulation {
             u.kills = kills;
             u.vetRank = vetRank;
             u.empTimer = empTimer;
+            u.selfRepairActive = selfRepairActive;
             if (droneReserve !== undefined) u.droneReserve = droneReserve;
             if (droneMax !== undefined) u.droneMax = droneMax;
             u._netX = x;
@@ -7984,6 +8533,7 @@ export class Simulation {
         const wallTier = row[15] || 1;
         const wallMask = row[16] || 0;
         const gateOpen = row[17] || 0;
+        const selfRepairActive = Boolean(row[18]);
 
         seenBldIds.add(id);
         const existing = existingBld.get(id);
@@ -8009,6 +8559,7 @@ export class Simulation {
           existing.turretYaw = turretYaw;
           existing.poweredOff = poweredOff;
           existing.repairing = repairing;
+          existing.selfRepairActive = selfRepairActive;
           existing.wallTier = wallTier;
           existing.wallMask = wallMask;
           existing.gateOpen = gateOpen;
@@ -8077,6 +8628,7 @@ export class Simulation {
             droneReserve: droneReserve ?? (def.droneMax || 0),
             droneDeployed: 0,
             repairing,
+            selfRepairActive,
             unloading: false,
             sparkTimer: 0,
             animPhase: (id * 0.73) % (Math.PI * 2),
@@ -8163,6 +8715,78 @@ export class Simulation {
         }
       }
       this.activeSwarms = nextSwarms;
+    }
+
+    // 3c. Reconcile active repair drones by ID
+    if (Array.isArray(snap.repairDrones)) {
+      const existingDrones = new Map();
+      for (let i = 0; i < this.repairDrones.length; i++) {
+        existingDrones.set(this.repairDrones[i].id, this.repairDrones[i]);
+      }
+      const nextDrones = [];
+      for (let i = 0; i < snap.repairDrones.length; i++) {
+        const row = snap.repairDrones[i];
+        const id = row[0];
+        const team = row[1];
+        const depotId = row[2];
+        const x = row[3];
+        const y = row[4];
+        const z = row[5];
+        const yaw = row[6] ?? 0;
+        const hp = row[7];
+        const maxHp = row[8];
+        const phase = row[9] || 'outbound';
+        const beamActive = Boolean(row[10]);
+        const beamX = row[11] ?? x;
+        const beamY = row[12] ?? y;
+        const beamZ = row[13] ?? z;
+        const existing = existingDrones.get(id);
+        if (existing) {
+          existing.team = team;
+          existing.depotId = depotId;
+          existing.hp = hp;
+          existing.maxHp = maxHp;
+          existing.phase = phase;
+          existing.beamActive = beamActive;
+          existing.beamX = beamX;
+          existing.beamY = beamY;
+          existing.beamZ = beamZ;
+          existing._netX = x;
+          existing._netY = y;
+          existing._netZ = z;
+          existing._netYaw = yaw;
+          nextDrones.push(existing);
+        } else {
+          nextDrones.push({
+            id,
+            kind: 'repair_drone',
+            team,
+            depotId,
+            x,
+            y,
+            z,
+            prevX: x,
+            prevY: y,
+            prevZ: z,
+            yaw,
+            hp,
+            maxHp,
+            radius: 0.45,
+            flying: true,
+            phase,
+            beamActive,
+            beamX,
+            beamY,
+            beamZ,
+            hitFlash: 0,
+            _netX: x,
+            _netY: y,
+            _netZ: z,
+            _netYaw: yaw,
+          });
+        }
+      }
+      this.repairDrones = nextDrones;
     }
 
     // 4. Sync Salvage Relays, Orbital Satellite & Recon Zones
@@ -8378,6 +9002,21 @@ export class Simulation {
         s.x = lerp(s.x, s._netX, alpha);
         s.y = lerp(s.y, s._netY ?? s.y, alpha);
         s.z = lerp(s.z, s._netZ, alpha);
+      }
+    }
+
+    for (let i = 0; i < this.repairDrones.length; i++) {
+      const d = this.repairDrones[i];
+      if (!d) continue;
+      d.prevX = d.x;
+      d.prevY = d.y;
+      d.prevZ = d.z;
+      d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
+      if (Number.isFinite(d._netX) && Number.isFinite(d._netZ)) {
+        d.x = lerp(d.x, d._netX, alpha);
+        d.y = lerp(d.y, d._netY ?? d.y, alpha);
+        d.z = lerp(d.z, d._netZ, alpha);
+        d.yaw = lerpAngle(d.yaw || 0, d._netYaw ?? d.yaw ?? 0, alpha);
       }
     }
 

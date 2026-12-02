@@ -58,7 +58,7 @@ import {
 } from './shaders.js';
 
 const SHADOW_RES = 2048;
-const MAX_CRYSTAL_INSTANCES = 8192;
+const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
 const MAX_POINT_LIGHTS = 8;
 const MAX_PARTICLES = 900;
 
@@ -4410,6 +4410,90 @@ export class ComicRenderer {
           }
         }
       }
+    }
+
+    // 2d. Autonomous Base Repair Depot Drones & Self-Repair Micro-Drones
+    const repairDrones = sim?.repairDrones || [];
+    for (let i = 0; i < repairDrones.length; i++) {
+      const dr = repairDrones[i];
+      if (!dr || dr.hp <= 0) continue;
+      const dx = lerp(dr.prevX ?? dr.x ?? 0, dr.x ?? 0, alpha);
+      const dz = lerp(dr.prevZ ?? dr.z ?? 0, dr.z ?? 0, alpha);
+      const fallbackY = this.sampleTerrainHeight(dx, dz) + (dr.hoverHeight || 2.4);
+      const dy = lerp(dr.prevY ?? dr.y ?? fallbackY, dr.y ?? fallbackY, alpha);
+      if (dx + 6 < fxMinX || dx - 6 > fxMaxX || dz + 6 < fxMinZ || dz - 6 > fxMaxZ) continue;
+      if (!this._isFriendlyTeam(sim, dr.team) && !this._isWorldVisible(sim, dx, dz)) continue;
+
+      const fName = sim?.teams?.[dr.team]?.faction || 'ironbloom';
+      const fPal = this._getFactionFxPalette(fName);
+      const yaw = dr.yaw || 0;
+      const fwdX = Math.sin(yaw);
+      const fwdZ = Math.cos(yaw);
+      const rightX = fwdZ;
+      const rightZ = -fwdX;
+
+      if (dr.phase !== 'repairing') {
+        this._pushGroundLine(
+          dx - fwdX * 0.65, dy, dz - fwdZ * 0.65,
+          dx, dy, dz,
+          0.05, PALETTE.fx.selectGreen, 1.5, 0.72, 0,
+        );
+      }
+
+      // Ink chassis + glowing repair core + twin rotor pods
+      this._pushBillboardQuad(dx, dy, dz, 0.38, 0.38, camera, PALETTE.ink, 0.0, 0.96, 5.0);
+      this._pushBillboardQuad(dx, dy + 0.04, dz, 0.24, 0.24, camera, fPal.core || PALETTE.fx.selectGreen, 1.9, 0.95, 1.0);
+      const podOff = 0.24;
+      const rotSpin = Math.sin(time * 26.0 + i * 1.7) * 0.06;
+      this._pushBillboardQuad(dx + rightX * podOff, dy + 0.06 + rotSpin, dz + rightZ * podOff, 0.16, 0.16, camera, PALETTE.ink, 0.0, 0.92, 5.0);
+      this._pushBillboardQuad(dx - rightX * podOff, dy + 0.06 - rotSpin, dz - rightZ * podOff, 0.16, 0.16, camera, PALETTE.ink, 0.0, 0.92, 5.0);
+      this._pushBillboardQuad(dx + rightX * podOff, dy + 0.08 + rotSpin, dz + rightZ * podOff, 0.10, 0.10, camera, PALETTE.fx.selectGreen, 1.7, 0.92, 1.0);
+      this._pushBillboardQuad(dx - rightX * podOff, dy + 0.08 - rotSpin, dz - rightZ * podOff, 0.10, 0.10, camera, PALETTE.fx.gold, 1.7, 0.92, 1.0);
+
+      // Active emerald/gold plasma welding arc when repairing
+      if (dr.beamActive && dr.beamX !== undefined && dr.beamZ !== undefined) {
+        const bx = dr.beamX;
+        const by = dr.beamY ?? this.sampleTerrainHeight(bx, dr.beamZ) + 0.8;
+        const bz = dr.beamZ;
+        this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.085, PALETTE.fx.selectGreen, 1.9, 0.9, 0);
+        this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.036, PALETTE.fx.gold, 2.3, 0.98, 0);
+        const pulse = 0.30 + 0.12 * Math.sin(time * 22.0 + i * 2.1);
+        this._pushBillboardQuad(bx, by, bz, pulse, pulse, camera, PALETTE.fx.selectGreen, 2.1, 0.92, 1.0);
+      }
+    }
+
+    // Orbiting built-in self-repair micro-drones on actively trickle-repairing units & buildings
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || !u.selfRepairActive || u.hp <= 0) continue;
+      const ux = lerp(u.prevX ?? u.x, u.x, alpha);
+      const uz = lerp(u.prevZ ?? u.z, u.z, alpha);
+      if (ux + 3 < fxMinX || ux - 3 > fxMaxX || uz + 3 < fxMinZ || uz - 3 > fxMaxZ) continue;
+      if (!this._isFriendlyTeam(sim, u.team) && !this._isWorldVisible(sim, ux, uz)) continue;
+      const uy = (u.y ?? this.sampleTerrainHeight(ux, uz)) + (u.flying ? 0.5 : 0.95);
+      const ang = time * 4.4 + (u.id || i) * 1.9;
+      const rad = (u.radius || 0.7) + 0.55;
+      const mx = ux + Math.cos(ang) * rad;
+      const mz = uz + Math.sin(ang) * rad;
+      const my = uy + 0.45 + Math.sin(ang * 2.1) * 0.14;
+      this._pushBillboardQuad(mx, my, mz, 0.17, 0.17, camera, PALETTE.ink, 0.0, 0.92, 5.0);
+      this._pushBillboardQuad(mx, my + 0.02, mz, 0.10, 0.10, camera, PALETTE.fx.selectGreen, 1.9, 0.92, 1.0);
+      this._pushGroundLine(mx, my, mz, ux, uy - 0.15, uz, 0.032, PALETTE.fx.gold, 1.6, 0.72, 0);
+    }
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || !b.selfRepairActive || b.hp <= 0) continue;
+      if (b.x + 6 < fxMinX || b.x - 6 > fxMaxX || b.z + 6 < fxMinZ || b.z - 6 > fxMaxZ) continue;
+      if (!this._isFriendlyTeam(sim, b.team) && !this._isWorldVisible(sim, b.x, b.z)) continue;
+      const by = (b.y ?? this.sampleTerrainHeight(b.x, b.z)) + 1.4;
+      const ang = time * 3.2 + (b.id || i) * 2.3;
+      const rad = Math.max(b.w || 1, b.h || 1) * TILE_SIZE * 0.48 + 0.55;
+      const mx = b.x + Math.cos(ang) * rad;
+      const mz = b.z + Math.sin(ang) * rad;
+      const my = by + 0.8 + Math.sin(ang * 1.9) * 0.2;
+      this._pushBillboardQuad(mx, my, mz, 0.19, 0.19, camera, PALETTE.ink, 0.0, 0.92, 5.0);
+      this._pushBillboardQuad(mx, my + 0.02, mz, 0.11, 0.11, camera, PALETTE.fx.selectGreen, 1.9, 0.92, 1.0);
+      this._pushGroundLine(mx, my, mz, b.x, by, b.z, 0.035, PALETTE.fx.gold, 1.6, 0.72, 0);
     }
 
     // 2d. 3D Battlefield Tactical Radar Alert Ping Markers (sim.alertPings)

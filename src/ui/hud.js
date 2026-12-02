@@ -13,6 +13,9 @@ import {
   RESEARCH_ORDER,
   POWERS,
   VETERANCY,
+  SALVAGE_SMELTER_RATE,
+  SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_VTX_RATE,
   getDefName,
   getDefShort,
   getDefDesc,
@@ -895,7 +898,8 @@ export class HUDController {
     const bonuses = [];
     if (kind === 'building') {
       if (def.spawnsHarvester) bonuses.push('Includes 1 free Bulk Harvester on completion.');
-      if (def.id === 'extractor') bonuses.push('+4.5 Alloy/s continuous trickle & salvage boost.');
+      if (def.id === 'extractor') bonuses.push(`+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`);
+      if (def.id === 'repairbay') bonuses.push(`Maintains ${def.droneMax || 6} destroyable base-wide repair drones (26 HP/s each, drains Alloy; lost drones regenerate).`);
       if (def.id === 'hive') bonuses.push('Launches autonomous 3-drone rocket salvos over range 17.');
       if (def.id === 'emptower') bonuses.push('Intercepts enemy drone swarms & unlocks [X] EMP Shockwave.');
       if (def.id === 'radar') bonuses.push('Reveals tactical Minimap & unlocks [V] Recon Sweep.');
@@ -1176,6 +1180,8 @@ export class HUDController {
     const storage = Math.max(1, Math.floor(team.storageCap ?? team.storage ?? 1500));
     const alloy = Math.floor(team.alloy ?? 0);
     const alloyRate = team.alloyIncome ?? 0;
+    const alloyDrain = team.alloyDrain ?? 0;
+    const alloyNet = alloyRate - alloyDrain;
 
     if (this.creditsEl) {
       const cStr = String(credits).padStart(5, '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -1185,7 +1191,12 @@ export class HUDController {
       this._setText('alloy', this.alloyEl, String(alloy).toLocaleString());
     }
     if (this.alloyRateEl) {
-      this._setText('alloyRate', this.alloyRateEl, `+${alloyRate.toFixed(1)}/s`);
+      const sign = alloyNet >= 0 ? '+' : '';
+      this._setText('alloyRate', this.alloyRateEl, `${sign}${alloyNet.toFixed(1)}/s`);
+      this.alloyRateEl.style.color = alloyDrain > 0.05 ? (alloyNet < 0 ? '#ff6b4a' : '#f5c438') : '';
+      this.alloyRateEl.title = alloyDrain > 0.05
+        ? `Income +${alloyRate.toFixed(1)}/s | Repair Drain -${alloyDrain.toFixed(1)}/s`
+        : `Alloy Income +${alloyRate.toFixed(1)}/s (+${SALVAGE_RELAY_RATE} Alloy & +${SALVAGE_RELAY_VTX_RATE} VTX per Salvage Relay)`;
     }
     if (this.storageFillEl) {
       const pct = clamp((credits / storage) * 100, 0, 100);
@@ -1575,20 +1586,37 @@ export class HUDController {
       this.inspectorCargoRow.hidden = true;
     }
 
-    // Drone Reserve Bar (Drone Carrier `swarmer` & Drone Hive `hive`)
+    // Drone Reserve Bar (Drone Carrier `swarmer`, Drone Hive `hive`, & Repair Depot `repairbay`)
     if (this.inspectorDroneRow) {
-      const droneEnt = !multi && (primary.type === 'swarmer' || primary.type === 'hive') ? primary : null;
+      const droneEnt =
+        !multi && (primary.type === 'swarmer' || primary.type === 'hive' || primary.type === 'repairbay')
+          ? primary
+          : null;
       if (droneEnt && (droneEnt.droneMax || def?.droneMax)) {
-        const dMax = Math.max(1, Math.round(droneEnt.droneMax ?? def?.droneMax ?? (primary.type === 'swarmer' ? 120 : 80)));
+        const dMax = Math.max(
+          1,
+          Math.round(
+            droneEnt.droneMax ??
+              def?.droneMax ??
+              (primary.type === 'swarmer' ? 120 : primary.type === 'repairbay' ? 6 : 80)
+          )
+        );
         const dRes = clamp(Math.floor(droneEnt.droneReserve ?? dMax), 0, dMax);
         const dDep = Math.max(0, Math.round(droneEnt.droneDeployed ?? 0));
-        const regen = droneEnt.droneRegenRate ?? def?.droneRegenRate ?? (primary.type === 'swarmer' ? 4.5 : 3.5);
+        const regen =
+          droneEnt.droneRegenRate ??
+          def?.droneRegenRate ??
+          (primary.type === 'swarmer' ? 4.5 : primary.type === 'repairbay' ? 0.14 : 3.5);
         const ratio = clamp(dRes / dMax, 0, 1);
         this.inspectorDroneRow.hidden = false;
         this.inspectorDroneFill.style.width = `${(ratio * 100).toFixed(1)}%`;
         this.inspectorDroneFill.style.background =
-          ratio < 0.2 ? 'linear-gradient(90deg,#e25236,#ff8b4a)' : 'linear-gradient(90deg,#1eb8e6,#54f7ff)';
-        const extra = dDep > 0 ? ` · ${dDep} OUT` : dRes < dMax ? ` +${regen.toFixed(1)}/s` : '';
+          ratio < 0.2
+            ? 'linear-gradient(90deg,#e25236,#ff8b4a)'
+            : primary.type === 'repairbay'
+              ? 'linear-gradient(90deg,#39d872,#8bff54)'
+              : 'linear-gradient(90deg,#1eb8e6,#54f7ff)';
+        const extra = dDep > 0 ? ` · ${dDep} OUT` : dRes < dMax ? ` +${regen.toFixed(2)}/s` : '';
         this.inspectorDroneText.textContent = `${dRes}/${dMax}${extra}`;
       } else {
         this.inspectorDroneRow.hidden = true;
@@ -2120,8 +2148,11 @@ export class HUDController {
       const maxHp = b.maxHp || BUILDINGS[b.type]?.hp || 500;
       const damaged = b.hp < maxHp * 0.99;
       const isConstructing = b.buildProgress !== undefined && b.buildProgress < 1.0;
-      const isHive = !isConstructing && b.type === 'hive' && (b.droneMax || BUILDINGS.hive?.droneMax);
-      const hiveMax = isHive ? (b.droneMax ?? BUILDINGS.hive?.droneMax ?? 80) : 0;
+      const isHive =
+        !isConstructing &&
+        (b.type === 'hive' || b.type === 'repairbay') &&
+        (b.droneMax || BUILDINGS[b.type]?.droneMax);
+      const hiveMax = isHive ? (b.droneMax ?? BUILDINGS[b.type]?.droneMax ?? (b.type === 'repairbay' ? 6 : 80)) : 0;
       const hiveRes = isHive ? Math.floor(b.droneReserve ?? hiveMax) : 0;
       const showHiveDrones = isHive && (isSelected || hiveRes < hiveMax);
       if (!isSelected && !damaged && !isConstructing && !showHiveDrones) continue;
@@ -2175,9 +2206,10 @@ export class HUDController {
           if (showHiveDrones && hiveMax > 0) {
             const dRatio = clamp(hiveRes / hiveMax, 0, 1);
             const dy = by + 7;
+            const isRepDepot = b.type === 'repairbay';
             ctx.fillStyle = '#111318';
             ctx.fillRect(bx - 1, dy - 1, bw + 2, 5);
-            ctx.fillStyle = dRatio < 0.2 ? '#ff6b3d' : '#3ef7ff';
+            ctx.fillStyle = dRatio < 0.2 ? '#ff6b3d' : isRepDepot ? '#8bff54' : '#3ef7ff';
             ctx.fillRect(bx, dy, Math.round(bw * dRatio), 3);
             if (isSelected || dRatio < 0.99) {
               ctx.save();
@@ -2186,9 +2218,9 @@ export class HUDController {
               ctx.textBaseline = 'top';
               ctx.lineWidth = 2.6;
               ctx.strokeStyle = '#111318';
-              const dLabel = `DRONES ${hiveRes}/${hiveMax}`;
+              const dLabel = isRepDepot ? `REPAIR ${hiveRes}/${hiveMax}` : `DRONES ${hiveRes}/${hiveMax}`;
               ctx.strokeText(dLabel, scr.x, dy + 5);
-              ctx.fillStyle = dRatio < 0.2 ? '#ff8b5c' : '#9cf8ff';
+              ctx.fillStyle = dRatio < 0.2 ? '#ff8b5c' : isRepDepot ? '#a8ff7a' : '#9cf8ff';
               ctx.fillText(dLabel, scr.x, dy + 5);
               ctx.restore();
             }
@@ -2225,6 +2257,24 @@ export class HUDController {
           ctx.restore();
         }
       }
+    }
+
+    // Floating HP bars above damaged destroyable Repair Depot Drones
+    const repDrones = sim.repairDrones || [];
+    for (let i = 0; i < repDrones.length; i++) {
+      const dr = repDrones[i];
+      if (!dr || dr.hp <= 0 || dr.hp >= (dr.maxHp || 65)) continue;
+      if (dr.team !== playerTeam && !isVisibleWorld(dr.x, dr.z)) continue;
+      const scr = projectToScreen(dr.x, (dr.y || 2.4) + 0.55, dr.z, viewProj, w, h);
+      if (!scr || !scr.visible) continue;
+      const bw = 18;
+      const bx = Math.round(scr.x - bw / 2);
+      const by = Math.round(scr.y - 6);
+      const ratio = clamp(dr.hp / Math.max(1, dr.maxHp || 65), 0, 1);
+      ctx.fillStyle = '#111318';
+      ctx.fillRect(bx - 1, by - 1, bw + 2, 4);
+      ctx.fillStyle = dr.team === playerTeam ? '#8bff54' : '#e25236';
+      ctx.fillRect(bx, by, Math.round(bw * ratio), 2);
     }
   }
 
