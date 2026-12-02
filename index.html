@@ -11,35 +11,56 @@
     <canvas id="game-canvas"></canvas>
     <canvas id="ui-overlay"></canvas>
 
-    <!-- Top-Left Compact Tactical Strip -->
-    <header id="tactical-strip" class="comic-panel" aria-label="Tactical Status Bar">
-      <div class="strip-brand">POSTFLESH</div>
-      <div class="strip-divider" aria-hidden="true"></div>
-      <div id="match-clock" class="strip-clock" title="Match Time">00:00</div>
-      <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Space)">
-        <span class="alert-dot" aria-hidden="true"></span>
-        <span id="alert-text">ALL SYSTEMS NOMINAL</span>
-      </button>
-      <div class="strip-controls">
-        <button type="button" id="btn-speed" class="comic-btn strip-btn" title="Cycle Simulation Speed">1×</button>
-        <button type="button" id="btn-pause" class="comic-btn strip-btn" title="Pause / Resume (P)" aria-pressed="false">PAUSE</button>
-        <button type="button" id="btn-mute" class="comic-btn strip-btn" title="Toggle Audio (M)" aria-pressed="false">SFX</button>
-        <button type="button" id="btn-help" class="comic-btn strip-btn" title="Field Manual (F1)">?</button>
-        <button type="button" id="btn-menu" class="comic-btn strip-btn accent" title="Skirmish Setup / Menu">MENU</button>
+    <!-- Top-Left Tactical HUD Stack -->
+    <div id="top-left-hud" class="top-left-hud">
+      <!-- Top-Left Compact Tactical Strip -->
+      <header id="tactical-strip" class="comic-panel" aria-label="Tactical Status Bar">
+        <div class="strip-brand">POSTFLESH</div>
+        <div class="strip-divider" aria-hidden="true"></div>
+        <div id="match-clock" class="strip-clock" title="Match Time">00:00</div>
+        <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Space)">
+          <span class="alert-dot" aria-hidden="true"></span>
+          <span id="alert-text">ALL SYSTEMS NOMINAL</span>
+        </button>
+        <div class="strip-controls">
+          <button type="button" id="btn-harv" class="comic-btn strip-btn" title="Cycle & Jump to Harvester (I)">HARV [I]</button>
+          <button type="button" id="btn-army" class="comic-btn strip-btn" title="Select All Combat Units (F2)">ARMY [F2]</button>
+          <button type="button" id="btn-tech" class="comic-btn strip-btn" title="Open Tech Tree (T)">TECH [T]</button>
+          <button type="button" id="btn-speed" class="comic-btn strip-btn" title="Cycle Simulation Speed">1×</button>
+          <button type="button" id="btn-pause" class="comic-btn strip-btn" title="Pause / Resume (P)" aria-pressed="false">PAUSE</button>
+          <button type="button" id="btn-mute" class="comic-btn strip-btn" title="Toggle Audio (M)" aria-pressed="false">SFX</button>
+          <button type="button" id="btn-help" class="comic-btn strip-btn" title="Field Manual (F1)">?</button>
+          <button type="button" id="btn-menu" class="comic-btn strip-btn accent" title="Skirmish Setup / Menu">MENU</button>
+        </div>
+      </header>
+
+      <!-- Commander Powers Strip -->
+      <div id="powers-bar" class="comic-panel powers-bar" role="region" aria-label="Commander Powers">
+        <span class="powers-label">POWERS</span>
+        <button type="button" id="btn-power-recon" class="comic-btn power-btn locked" title="Recon Sweep (V) — Requires Radar Uplink">
+          <span class="power-key">V</span>
+          <span class="power-name">RECON SWEEP</span>
+          <span id="power-recon-status" class="power-status">RADAR REQ</span>
+        </button>
+        <button type="button" id="btn-power-catalyst" class="comic-btn power-btn locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
+          <span class="power-key">C</span>
+          <span class="power-name">CATALYST STRIKE</span>
+          <span id="power-catalyst-status" class="power-status">CANNON REQ</span>
+        </button>
       </div>
-    </header>
 
-    <!-- Placement / Cursor Mode Banner -->
-    <div id="mode-banner" class="mode-banner" hidden>
-      <span id="mode-banner-text">PLACEMENT MODE</span>
-      <span class="mode-banner-hint">Left-click to confirm · Right-click or Esc to cancel</span>
+      <!-- Placement / Cursor Mode Banner -->
+      <div id="mode-banner" class="mode-banner" hidden>
+        <span id="mode-banner-text">PLACEMENT MODE</span>
+        <span class="mode-banner-hint">Left-click to confirm · Right-click or Esc to cancel</span>
+      </div>
+
+      <!-- Debug Stats Overlay (toggled via F) -->
+      <aside id="debug-panel" class="comic-panel debug-panel" hidden aria-label="Debug Metrics">
+        <div class="debug-title">TELEMETRY</div>
+        <pre id="debug-text"></pre>
+      </aside>
     </div>
-
-    <!-- Debug Stats Overlay (toggled via F) -->
-    <aside id="debug-panel" class="comic-panel debug-panel" hidden aria-label="Debug Metrics">
-      <div class="debug-title">TELEMETRY</div>
-      <pre id="debug-text"></pre>
-    </aside>
 
     <!-- Bottom-Left Selected Unit / Building Inspector Card -->
     <section id="inspector-card" class="comic-panel inspector-card" aria-label="Selected Unit Inspector" hidden>
@@ -51,6 +72,7 @@
             <span id="inspector-sub" class="inspector-sub">READY</span>
           </div>
           <div class="inspector-badges">
+            <span id="inspector-vet" class="badge badge-vet" hidden>★ VETERAN</span>
             <span id="inspector-kills" class="badge badge-kills" hidden>KILLS 0</span>
             <span id="inspector-rad" class="badge badge-rad" hidden>RAD HAZARD</span>
             <span id="inspector-power" class="badge badge-power" hidden>LOW POWER</span>
@@ -73,20 +95,33 @@
           <span id="inspector-cargo-text" class="bar-value">0 / 35</span>
         </div>
 
+        <div id="inspector-hint" class="inspector-hint" hidden>SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS</div>
+
         <div id="inspector-squad-strip" class="squad-strip" hidden></div>
 
         <div class="inspector-actions">
           <button type="button" id="cmd-attack-move" class="comic-btn cmd-btn" title="Attack-Move (A)">
             <span class="cmd-key">A</span> ATK-MOVE
           </button>
+          <button type="button" id="cmd-patrol" class="comic-btn cmd-btn" title="Patrol Route" hidden>
+            PATROL
+          </button>
           <button type="button" id="cmd-stop" class="comic-btn cmd-btn" title="Stop (S)">
             <span class="cmd-key">S</span> STOP
           </button>
+          <div id="stance-group" class="stance-group" role="group" aria-label="Combat Stance" hidden>
+            <button type="button" id="cmd-stance-agg" class="comic-btn stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue & engage freely" aria-pressed="true">AGG</button>
+            <button type="button" id="cmd-stance-grd" class="comic-btn stance-btn" data-stance="guard" title="Guard Stance — Defend nearby zone" aria-pressed="false">GRD</button>
+            <button type="button" id="cmd-stance-hld" class="comic-btn stance-btn" data-stance="hold" title="Hold Ground — Never chase" aria-pressed="false">HLD</button>
+          </div>
           <button type="button" id="cmd-return" class="comic-btn cmd-btn" title="Return Cargo to Refinery" hidden>
             UNLOAD
           </button>
           <button type="button" id="cmd-rally" class="comic-btn cmd-btn" title="Set Rally Point" hidden>
             RALLY
+          </button>
+          <button type="button" id="cmd-power-toggle" class="comic-btn cmd-btn" title="Toggle Structure Power On/Off" aria-pressed="false" hidden>
+            POWER ON
           </button>
         </div>
       </div>
@@ -133,7 +168,7 @@
           <div class="minimap-corner br" aria-hidden="true"></div>
         </div>
 
-        <!-- 3 Build Tabs -->
+        <!-- 4 Build Tabs -->
         <nav class="build-tabs" aria-label="Production Categories">
           <button type="button" class="build-tab active" data-tab="structures" aria-pressed="true">
             <span class="tab-icon" id="tab-icon-structures" aria-hidden="true"></span>
@@ -146,6 +181,10 @@
           <button type="button" class="build-tab" data-tab="vehicles" aria-pressed="false">
             <span class="tab-icon" id="tab-icon-vehicles" aria-hidden="true"></span>
             <span class="tab-label">VEHICLES</span>
+          </button>
+          <button type="button" class="build-tab" data-tab="research" aria-pressed="false">
+            <span class="tab-icon" id="tab-icon-research" aria-hidden="true"></span>
+            <span class="tab-label">RESEARCH</span>
           </button>
         </nav>
 
@@ -276,12 +315,15 @@
               <div><dt>Left-Click / Drag</dt><dd>Select unit, building, or marquee box</dd></div>
               <div><dt>Double-Click</dt><dd>Select all visible units of same type</dd></div>
               <div><dt>Shift + Click</dt><dd>Add or remove from selection</dd></div>
-              <div><dt>Right-Click</dt><dd>Smart Order: Move / Attack / Harvest / Unload / Rally</dd></div>
+              <div><dt>Right-Click</dt><dd>Smart Order: Move / Attack / Capture / Harvest / Rally</dd></div>
+              <div><dt>Shift + Right-Click</dt><dd>Queue movement waypoints</dd></div>
+              <div><dt>Shift + Build Click</dt><dd>Queue 5× Droids or Vehicles</dd></div>
               <div><dt>WASD / Arrows</dt><dd>Pan tactical camera (or Middle-Mouse drag)</dd></div>
               <div><dt>Wheel / Q E / R</dt><dd>Zoom height / Nudge yaw ±20° / Reset yaw</dd></div>
               <div><dt>1–5 / Ctrl+1–5</dt><dd>Recall control group (2× to center) / Assign group</dd></div>
-              <div><dt>A / S / H / Space</dt><dd>Attack-Move / Stop / Home Yard / Jump to Alert</dd></div>
-              <div><dt>P / M / F</dt><dd>Pause / Mute SFX / Debug Telemetry</dd></div>
+              <div><dt>A / S / V / C</dt><dd>Attack-Move / Stop / Recon Sweep / Catalyst Strike</dd></div>
+              <div><dt>I / F2 / T / H</dt><dd>Jump Harvester / All Combat / Tech Tree / Home Yard</dd></div>
+              <div><dt>Space / P / M / F</dt><dd>Jump to Alert / Pause / Mute SFX / Debug Telemetry</dd></div>
             </dl>
           </section>
 
@@ -305,6 +347,32 @@
         </div>
         <form method="dialog" class="dialog-actions">
           <button type="submit" value="close" class="comic-btn dialog-btn primary" autofocus>RETURN TO COMMAND</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Interactive Tech Tree Modal -->
+  <dialog id="tech-dialog" class="comic-dialog tech-dialog" closedby="any" aria-labelledby="tech-title">
+    <div class="dialog-chrome">
+      <div class="dialog-banner halftone-bg compact">
+        <div>
+          <div class="banner-kicker">COMMAND PROGRESSION MATRIX</div>
+          <h1 id="tech-title" class="comic-title sm">VITRIX TECH TREE</h1>
+        </div>
+        <form method="dialog">
+          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Tech Tree" autofocus>✕</button>
+        </form>
+      </div>
+      <div class="dialog-body tech-body">
+        <div class="tech-legend" aria-label="Status Legend">
+          <span class="tech-pill owned">OWNED / DONE ✓</span>
+          <span class="tech-pill available">AVAILABLE</span>
+          <span class="tech-pill locked">LOCKED</span>
+        </div>
+        <div id="tech-tree-container" class="tech-tree-container"></div>
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="close" class="comic-btn dialog-btn primary">RETURN TO COMMAND</button>
         </form>
       </div>
     </div>

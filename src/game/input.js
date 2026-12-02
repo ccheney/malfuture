@@ -19,7 +19,11 @@ export class InputController {
     onTogglePause,
     onToggleMute,
     onOpenHelp,
+    onOpenTechTree,
     onJumpToAlert,
+    onJumpToHarvester,
+    onSelectAllArmy,
+    onActivatePower,
     onModeChange,
   }) {
     this.canvas = canvas;
@@ -31,7 +35,11 @@ export class InputController {
     this.onTogglePause = onTogglePause || (() => {});
     this.onToggleMute = onToggleMute || (() => {});
     this.onOpenHelp = onOpenHelp || (() => {});
+    this.onOpenTechTree = onOpenTechTree || (() => {});
     this.onJumpToAlert = onJumpToAlert || (() => {});
+    this.onJumpToHarvester = onJumpToHarvester || (() => {});
+    this.onSelectAllArmy = onSelectAllArmy || (() => {});
+    this.onActivatePower = onActivatePower || (() => {});
     this.onModeChange = onModeChange || (() => {});
 
     this.keysDown = new Set();
@@ -330,6 +338,40 @@ export class InputController {
     this.onModeChange();
   }
 
+  _issuePatrolAtPointer() {
+    const sim = this.getSim();
+    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+    if (sim && world) {
+      const unitIds = this._getSelectedFriendlyUnitIds(sim);
+      if (unitIds.length > 0) {
+        if (typeof sim.issuePatrol === 'function') {
+          sim.issuePatrol(unitIds, world.wx, world.wz);
+        } else {
+          sim.issueMove?.(unitIds, world.wx, world.wz, { patrol: true });
+        }
+        this._pushMarker(world.wx, world.wz, 'patrol');
+        this.audio?.playClick?.();
+      }
+    }
+    this.uiState.mode = 'normal';
+    this.onModeChange();
+  }
+
+  _castPowerAtPointer(powerId) {
+    const sim = this.getSim();
+    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+    if (sim && world) {
+      const playerTeam = sim.playerTeam ?? 0;
+      const ok = sim.castPower?.(playerTeam, powerId, world.wx, world.wz);
+      if (ok !== false) {
+        this._pushMarker(world.wx, world.wz, powerId === 'catalyst_strike' ? 'catalyst' : 'recon');
+        this.audio?.playClick?.();
+      }
+    }
+    this.uiState.mode = 'normal';
+    this.onModeChange();
+  }
+
   _issueRallyAtPointer() {
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
@@ -376,6 +418,18 @@ export class InputController {
     }
     if (this.uiState.mode === 'attackMove') {
       this._issueAttackMoveAtPointer();
+      return;
+    }
+    if (this.uiState.mode === 'patrol') {
+      this._issuePatrolAtPointer();
+      return;
+    }
+    if (this.uiState.mode === 'recon') {
+      this._castPowerAtPointer('recon_sweep');
+      return;
+    }
+    if (this.uiState.mode === 'catalyst') {
+      this._castPowerAtPointer('catalyst_strike');
       return;
     }
     if (this.uiState.mode === 'rally') {
@@ -462,7 +516,8 @@ export class InputController {
     const picked = [];
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
-      const scr = projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + 0.6, u.z ?? u.wz ?? 0, this.camera.viewProj, w, h);
+      const yOff = UNITS[u.type]?.flying ? 2.4 : 0.6;
+      const scr = projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + yOff, u.z ?? u.wz ?? 0, this.camera.viewProj, w, h);
       if (!scr || !scr.visible) continue;
       if (scr.x >= minX && scr.x <= maxX && scr.y >= minY && scr.y <= maxY) {
         picked.push(u);
@@ -495,7 +550,8 @@ export class InputController {
     const ids = [];
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam || u.type !== unitType) continue;
-      const scr = projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + 0.6, u.z ?? u.wz ?? 0, this.camera.viewProj, w, h);
+      const yOff = UNITS[u.type]?.flying ? 2.4 : 0.6;
+      const scr = projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + yOff, u.z ?? u.wz ?? 0, this.camera.viewProj, w, h);
       if (scr && scr.visible && scr.x >= 0 && scr.x <= w && scr.y >= 0 && scr.y <= h) {
         ids.push(u.id);
       }
@@ -541,18 +597,53 @@ export class InputController {
       return;
     }
 
-    // 1. Check enemy unit or enemy building under cursor -> Attack
+    const engIds = selectedUnits.filter((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer).map((u) => u.id);
+
+    // 1. Check enemy unit or enemy building under cursor -> Attack (or Engineer Capture)
     const enemyUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY, (u) => u.team !== playerTeam);
     const enemyBuilding = enemyUnit ? null : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, (b) => b.team !== playerTeam);
     const enemy = enemyUnit || enemyBuilding;
 
     if (enemy) {
-      const combatIds = selectedUnits.filter((u) => u.type !== 'harvester').map((u) => u.id);
-      const ids = combatIds.length > 0 ? combatIds : selectedUnits.map((u) => u.id);
-      sim.issueAttack?.(ids, enemy.id);
+      if (enemyBuilding && engIds.length > 0) {
+        if (typeof sim.issueEngineerAction === 'function') {
+          sim.issueEngineerAction(engIds, enemyBuilding.id);
+        } else {
+          sim.issueMove?.(engIds, enemyBuilding.x, enemyBuilding.z, { targetId: enemyBuilding.id, engineerAction: 'capture' });
+        }
+      }
+      const combatIds = selectedUnits
+        .filter((u) => u.type !== 'harvester' && u.type !== 'engineer' && !UNITS[u.type]?.isEngineer)
+        .map((u) => u.id);
+      if (combatIds.length > 0) {
+        sim.issueAttack?.(combatIds, enemy.id);
+      } else if (!enemyBuilding) {
+        const fallbackIds = selectedUnits.map((u) => u.id);
+        sim.issueAttack?.(fallbackIds, enemy.id);
+      }
       this._pushMarker(enemy.x ?? enemy.wx ?? 0, enemy.z ?? enemy.wz ?? 0, 'attack');
       this.audio?.playClick?.();
       return;
+    }
+
+    // 1b. Check friendly damaged building if Sapper Droid (engineer) is selected -> Engineer Repair
+    if (engIds.length > 0) {
+      const damagedAllyB = this._pickBuildingAtScreen(
+        sim,
+        this.pointerClientX,
+        this.pointerClientY,
+        (b) => b.team === playerTeam && b.hp < (b.maxHp || BUILDINGS[b.type]?.hp || b.hp)
+      );
+      if (damagedAllyB) {
+        if (typeof sim.issueEngineerAction === 'function') {
+          sim.issueEngineerAction(engIds, damagedAllyB.id);
+        } else {
+          sim.issueMove?.(engIds, damagedAllyB.x, damagedAllyB.z, { targetId: damagedAllyB.id, engineerAction: 'repair' });
+        }
+        this._pushMarker(damagedAllyB.x ?? 0, damagedAllyB.z ?? 0, 'harvest');
+        this.audio?.playClick?.();
+        return;
+      }
     }
 
     // 2. Check friendly Refinery if Harvester is selected -> Return Cargo
@@ -598,10 +689,12 @@ export class InputController {
       }
     }
 
-    // 4. Default ground move
+    // 4. Default ground move (Shift+Right-Click queues waypoints)
     const unitIds = selectedUnits.map((u) => u.id);
-    sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove: Boolean(e.ctrlKey) });
-    this._pushMarker(world.wx, world.wz, e.ctrlKey ? 'attack' : 'move');
+    const queue = Boolean(e.shiftKey);
+    const attackMove = Boolean(e.ctrlKey);
+    sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove, queue });
+    this._pushMarker(world.wx, world.wz, attackMove ? 'attack' : queue ? 'patrol' : 'move');
     this.audio?.playClick?.();
   }
 
@@ -644,9 +737,10 @@ export class InputController {
         const tz = clamp(Math.floor((u.z ?? u.wz ?? 0) / TILE_SIZE), 0, MAP_SIZE - 1);
         if (sim.fog.grid[tz * MAP_SIZE + tx] < 2) continue;
       }
-      const scr = projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + 0.65, u.z ?? u.wz ?? 0, this.camera.viewProj, w, h);
+      const yOff = UNITS[u.type]?.flying ? 2.4 : 0.65;
+      const scr = projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + yOff, u.z ?? u.wz ?? 0, this.camera.viewProj, w, h);
       if (!scr || !scr.visible) continue;
-      const hitR = u.type === 'harvester' || u.type === 'siege' || u.type === 'tank' ? 24 : 18;
+      const hitR = u.type === 'harvester' || u.type === 'siege' || u.type === 'tank' || u.type === 'gunship' ? 24 : 18;
       const dist = Math.hypot(scr.x - sx, scr.y - sy);
       if (dist <= hitR && dist < bestScore) {
         bestScore = dist;
@@ -673,6 +767,14 @@ export class InputController {
     for (const b of sim.buildings || []) {
       if (!b || b.dead || b.hp <= 0) continue;
       if (filterFn && !filterFn(b)) continue;
+      if (b.team !== (sim.playerTeam ?? 0) && sim.fog) {
+        const explored = typeof sim.fog.isFootprintExplored === 'function'
+          ? sim.fog.isFootprintExplored(b.tx, b.tz, b.w ?? 2, b.h ?? 2)
+          : typeof sim.fog.isExplored === 'function'
+            ? sim.fog.isExplored(b.tx, b.tz)
+            : true;
+        if (!explored) continue;
+      }
 
       const bw = (b.w ?? 2) * TILE_SIZE * 0.52;
       const bh = (b.h ?? 2) * TILE_SIZE * 0.52;
@@ -735,7 +837,7 @@ export class InputController {
     }
     const idSet = new Set(buildingIds);
     for (const b of sim.buildings || []) {
-      if (b && idSet.has(b.id) && (b.type === 'droidbay' || b.type === 'factory')) {
+      if (b && idSet.has(b.id) && BUILDINGS[b.type]?.trains) {
         b.rallyPoint = { x: wx, z: wz };
       }
     }
@@ -803,6 +905,22 @@ export class InputController {
       }
       case 'KeyH':
         this._centerOnHomeYard(sim);
+        break;
+      case 'KeyI':
+        this.onJumpToHarvester();
+        break;
+      case 'KeyV':
+        this.onActivatePower('recon_sweep');
+        break;
+      case 'KeyC':
+        this.onActivatePower('catalyst_strike');
+        break;
+      case 'KeyT':
+        this.onOpenTechTree();
+        break;
+      case 'F2':
+        e.preventDefault();
+        this.onSelectAllArmy();
         break;
       case 'Space':
         e.preventDefault();

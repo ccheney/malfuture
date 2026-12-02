@@ -76,10 +76,10 @@
     <span class="brand">POSTFLESH // MESH LAB</span>
     <label>Category
       <select id="category-select">
-        <option value="buildings">Buildings (9)</option>
-        <option value="units">Units (6)</option>
+        <option value="buildings">Buildings (14)</option>
+        <option value="units">Units (10)</option>
         <option value="crystals">Crystals (3)</option>
-        <option value="props">Props (4)</option>
+        <option value="props">Props (6)</option>
       </select>
     </label>
     <label>Model
@@ -331,6 +331,12 @@
     const floorMesh = uploadMesh(gl, floorMb.build());
     const library = createModelLibrary(gl, uploadMesh);
 
+    const catLabels = { buildings: 'Buildings', units: 'Units', crystals: 'Crystals', props: 'Props' };
+    for (const opt of document.getElementById('category-select').options) {
+      const count = Object.keys(library[opt.value] || {}).length;
+      opt.textContent = `${catLabels[opt.value] || opt.value} (${count})`;
+    }
+
     // FBO with Color + NormalDepth MRT
     let fbo = null, colorTex = null, normTex = null, depthRb = null;
     let fboW = 0, fboH = 0;
@@ -407,8 +413,9 @@
       if (!group[state.modelId]) state.modelId = ids[0];
       modelSelect.value = state.modelId;
       // Auto-adjust zoom comfortably for category
-      const defaultZoom = state.category === 'buildings' ? 9.8
+      const defaultZoom = state.category === 'buildings' ? 10.2
         : state.category === 'units' ? 4.2
+        : state.category === 'props' ? 5.4
         : 4.0;
       setZoom(defaultZoom);
       updateHud();
@@ -535,6 +542,9 @@
           rx = Math.sin(t * 5.0) * 0.20 - 0.05;
         } else if (partName === 'cargo' && modelId === 'harvester') {
           sy = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 1.2));
+        } else if (partName === 'beacon') {
+          const p = 1.0 + 0.14 * Math.sin(t * 6.0);
+          sx = sy = sz = p;
         } else if (partName === 'legL') {
           rx = Math.sin(t * 5.0) * 0.42;
         } else if (partName === 'legR') {
@@ -582,7 +592,9 @@
       }
       ensureFBO(w, h);
 
-      const targetY = state.category === 'buildings' ? 0.9 : 0.55;
+      const targetY = state.category === 'buildings' ? 1.15
+        : state.modelId === 'megaTower' ? 1.65
+        : 0.55;
       const camX = Math.cos(state.pitch) * Math.sin(state.yaw) * state.zoom;
       const camY = targetY + Math.sin(state.pitch) * state.zoom;
       const camZ = Math.cos(state.pitch) * Math.cos(state.yaw) * state.zoom;

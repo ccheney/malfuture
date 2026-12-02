@@ -8,7 +8,7 @@ import { ComicRenderer } from './engine/renderer.js';
 import { AudioEngine } from './engine/audio.js';
 import { Camera } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
-import { SIM_DT, UNITS } from './game/config.js';
+import { SIM_DT, UNITS, POWERS } from './game/config.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { Simulation } from './game/simulation.js';
 import { AICommander } from './game/ai.js';
@@ -81,6 +81,7 @@ function main() {
   let lastAudioSeq = 0;
   let lastAlertTime = -1;
   let lastReadyBuilding = null;
+  let harvCycleIdx = 0;
 
   const setPaused = (paused) => {
     uiState.paused = Boolean(paused);
@@ -105,6 +106,57 @@ function main() {
       camera.jumpTo(latest.x ?? WORLD_SIZE * 0.5, latest.z ?? WORLD_SIZE * 0.5);
       audio.playClick();
     }
+  };
+
+  const jumpToHarvester = () => {
+    if (!sim) return;
+    const harvs = sim.units.filter((u) => u && !u.dead && u.hp > 0 && u.team === 0 && u.type === 'harvester');
+    if (harvs.length === 0) return;
+    const harv = harvs[harvCycleIdx % harvs.length];
+    harvCycleIdx = (harvCycleIdx + 1) % harvs.length;
+    uiState.selectedIds = [harv.id];
+    camera.jumpTo(harv.x ?? harv.wx ?? WORLD_SIZE * 0.5, harv.z ?? harv.wz ?? WORLD_SIZE * 0.5);
+    audio.playClick();
+  };
+
+  const selectAllArmy = () => {
+    if (!sim) return;
+    const ids = sim.units
+      .filter((u) => u && !u.dead && u.hp > 0 && u.team === 0 && Boolean(UNITS[u.type]?.weapon))
+      .map((u) => u.id);
+    if (ids.length > 0) {
+      uiState.selectedIds = ids;
+      audio.playClick();
+    }
+  };
+
+  const openTechTree = () => {
+    dialogs.openTechTree(sim, { currentlyPaused: uiState.paused });
+    audio.playClick();
+  };
+
+  const activatePower = (powerId) => {
+    if (!sim) return;
+    const def = POWERS[powerId];
+    if (!def) return;
+    const team = sim.teams?.[0];
+    if (!team) return;
+
+    const ownedActive = new Set();
+    for (const b of sim.buildings || []) {
+      if (b && !b.dead && b.hp > 0 && b.team === 0 && !b.poweredOff) ownedActive.add(b.type);
+    }
+    const unlocked = (def.prereq || []).every((p) => ownedActive.has(p));
+    const powerBlocked = powerId === 'catalyst_strike' && Boolean(team.lowPower);
+    const cd = typeof sim.getPowerCooldown === 'function'
+      ? sim.getPowerCooldown(0, powerId)
+      : team.powerCooldowns?.[powerId] ?? team.powers?.[powerId]?.cooldown ?? 0;
+
+    if (!unlocked || powerBlocked || cd > 0.05) return;
+    const modeKey = powerId === 'catalyst_strike' ? 'catalyst' : 'recon';
+    uiState.placement.active = false;
+    uiState.mode = uiState.mode === modeKey ? 'normal' : modeKey;
+    audio.playClick();
   };
 
   const startSkirmish = (opts = {}) => {
@@ -145,6 +197,7 @@ function main() {
     lastAudioSeq = 0;
     lastAlertTime = -1;
     lastReadyBuilding = null;
+    harvCycleIdx = 0;
 
     // Center camera on player Construction Yard
     const spawn = sim.map?.spawns?.[0];
@@ -172,18 +225,18 @@ function main() {
 
   const minimap = new MinimapController(minimapCanvas, {
     onPanCamera: (wx, wz) => camera.jumpTo(wx, wz),
-    onIssueMove: (wx, wz) => {
+    onIssueMove: (wx, wz, queue = false) => {
       if (!sim) return;
       const selectedUnits = sim.units.filter(
         (u) => u && u.hp > 0 && u.team === 0 && uiState.selectedIds.includes(u.id)
       );
       if (selectedUnits.length > 0) {
-        sim.issueMove(selectedUnits.map((u) => u.id), wx, wz, { attackMove: false });
+        sim.issueMove(selectedUnits.map((u) => u.id), wx, wz, { attackMove: false, queue });
         uiState.orderMarkers.push({
           wx,
           wy: sim.map?.getHeightAtWorld?.(wx, wz) ?? 0.2,
           wz,
-          kind: 'move',
+          kind: queue ? 'patrol' : 'move',
           bornAt: performance.now() * 0.001,
         });
         audio.playClick();
@@ -194,6 +247,10 @@ function main() {
   const hud = new HUDController(overlayCanvas, {
     onUiClick: () => audio.playClick(),
     onJumpToAlert: jumpToAlert,
+    onJumpToHarvester: jumpToHarvester,
+    onSelectAllArmy: selectAllArmy,
+    onOpenTechTree: openTechTree,
+    onActivatePower: activatePower,
     onCycleSpeed: () => {
       uiState.simSpeed = uiState.simSpeed === 1 ? 2 : 1;
       audio.playClick();
@@ -221,12 +278,20 @@ function main() {
         audio.playClick();
         return;
       }
+      if (hud.activeTab === 'research') {
+        if (typeof sim.cancelResearch === 'function') {
+          if (sim.cancelResearch(0, 0)) audio.playClick();
+        } else if (sim.cancelProduction(0, 'research', 0)) {
+          audio.playClick();
+        }
+        return;
+      }
       const cat = hud.activeTab === 'structures' ? 'building' : hud.activeTab === 'droids' ? 'droid' : 'vehicle';
       if (sim.cancelProduction(0, cat, 0)) {
         audio.playClick();
       }
     },
-    onProductionClick: (kind, type) => {
+    onProductionClick: (kind, type, event) => {
       if (!sim) return;
       audio.unlock();
       const team = sim.teams[0];
@@ -250,11 +315,29 @@ function main() {
           sim.queueProduction(0, 'building', type);
           audio.playBuildStart();
         }
+      } else if (kind === 'research') {
+        if (typeof sim.queueResearch === 'function') {
+          const can = typeof sim.canQueueResearch === 'function' ? sim.canQueueResearch(0, type) : true;
+          if (can && sim.queueResearch(0, type) !== false) {
+            audio.playBuildStart();
+          }
+        } else if (sim.canQueueProduction(0, 'research', type)) {
+          sim.queueProduction(0, 'research', type);
+          audio.playBuildStart();
+        }
       } else {
         const def = UNITS[type];
         const cat = def?.category || 'droid';
-        if (sim.canQueueProduction(0, cat, type)) {
-          sim.queueProduction(0, cat, type);
+        const batch = event?.shiftKey ? 5 : 1;
+        let queued = 0;
+        for (let i = 0; i < batch; i++) {
+          if (sim.canQueueProduction(0, cat, type)) {
+            if (sim.queueProduction(0, cat, type) !== false) queued++;
+          } else {
+            break;
+          }
+        }
+        if (queued > 0) {
           audio.playBuildStart();
         }
       }
@@ -263,6 +346,18 @@ function main() {
       if (!sim) return;
       const team = sim.teams[0];
       if (!team) return;
+      if (kind === 'research') {
+        const rq = team.queues?.research || team.researchQueue || [];
+        for (let i = rq.length - 1; i >= 0; i--) {
+          if ((rq[i].type || rq[i].id || rq[i]) === type) {
+            if (typeof sim.cancelResearch === 'function') sim.cancelResearch(0, i);
+            else sim.cancelProduction(0, 'research', i);
+            audio.playClick();
+            break;
+          }
+        }
+        return;
+      }
       const cat = kind === 'building' ? 'building' : UNITS[type]?.category || 'droid';
       if (cat === 'building' && team.readyBuilding === type) {
         uiState.placement.active = false;
@@ -285,6 +380,11 @@ function main() {
       uiState.mode = uiState.mode === 'attackMove' ? 'normal' : 'attackMove';
       audio.playClick();
     },
+    onCommandPatrol: () => {
+      uiState.placement.active = false;
+      uiState.mode = uiState.mode === 'patrol' ? 'normal' : 'patrol';
+      audio.playClick();
+    },
     onCommandStop: () => {
       if (!sim) return;
       const ids = sim.units
@@ -294,6 +394,22 @@ function main() {
         sim.issueStop(ids);
         audio.playClick();
       }
+    },
+    onCommandStance: (stance) => {
+      if (!sim) return;
+      const units = sim.units.filter(
+        (u) => u && u.hp > 0 && u.team === 0 && Boolean(UNITS[u.type]?.weapon) && uiState.selectedIds.includes(u.id)
+      );
+      if (units.length === 0) return;
+      const ids = units.map((u) => u.id);
+      if (typeof sim.setUnitStance === 'function') {
+        sim.setUnitStance(ids, stance);
+      } else if (typeof sim.setStance === 'function') {
+        sim.setStance(ids, stance);
+      } else {
+        for (const u of units) u.stance = stance;
+      }
+      audio.playClick();
     },
     onCommandReturnCargo: () => {
       if (!sim) return;
@@ -310,6 +426,25 @@ function main() {
       uiState.mode = uiState.mode === 'rally' ? 'normal' : 'rally';
       audio.playClick();
     },
+    onCommandPowerToggle: () => {
+      if (!sim) return;
+      const bIds = sim.buildings
+        .filter((b) => b && b.hp > 0 && b.team === 0 && uiState.selectedIds.includes(b.id))
+        .map((b) => b.id);
+      if (bIds.length === 0) return;
+      for (const bId of bIds) {
+        if (typeof sim.toggleBuildingPower === 'function') {
+          sim.toggleBuildingPower(0, bId);
+        } else {
+          const b = sim.buildings.find((item) => item.id === bId);
+          if (b) b.powerDisabled = !b.powerDisabled;
+        }
+      }
+      if (typeof sim.toggleBuildingPower !== 'function') {
+        sim.recalculateEconomy?.();
+      }
+      audio.playClick();
+    },
   });
 
   const input = new InputController(gameCanvas, {
@@ -321,7 +456,11 @@ function main() {
     onTogglePause: togglePause,
     onToggleMute: toggleMute,
     onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
+    onOpenTechTree: openTechTree,
     onJumpToAlert: jumpToAlert,
+    onJumpToHarvester: jumpToHarvester,
+    onSelectAllArmy: selectAllArmy,
+    onActivatePower: activatePower,
     onModeChange: () => {},
   });
 
@@ -367,6 +506,8 @@ function main() {
           case 'voltaic':
           case 'voltaic_burst':
           case 'crystalDetonate':
+          case 'catalyst':
+          case 'catalyst_strike':
             audio.playCrystalDetonate();
             break;
           case 'shot':
@@ -386,10 +527,17 @@ function main() {
             break;
           case 'build_complete':
           case 'buildComplete':
+          case 'research_complete':
+          case 'capture':
+          case 'promote':
             if (ev.team == null || ev.team === 0) {
               audio.playBuildComplete();
               handledBuildComplete = true;
             }
+            break;
+          case 'recon':
+          case 'recon_sweep':
+            if (ev.team == null || ev.team === 0) audio.playBuildStart();
             break;
           case 'buildStart':
             if (ev.team == null || ev.team === 0) audio.playBuildStart();

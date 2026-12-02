@@ -23,6 +23,7 @@ import {
   VERTEX_STRIDE_FLOATS,
   createGL,
   compileProgram,
+  bindVertexLayout,
   uploadMesh,
   destroyMesh,
   createDynamicBuffer,
@@ -42,6 +43,8 @@ import {
   TERRAIN_CEL_FS,
   MESH_CEL_VS,
   MESH_CEL_FS,
+  PROP_INSTANCED_VS,
+  PROP_INSTANCED_FS,
   CRYSTAL_INSTANCED_VS,
   CRYSTAL_INSTANCED_FS,
   FULLSCREEN_VS,
@@ -119,6 +122,8 @@ export class ComicRenderer {
     this.skyAmbient = new Float32Array(PALETTE.skyAmbient);
     this.shadowTint = new Float32Array(PALETTE.shadowTint);
     this.inkColor = new Float32Array(PALETTE.ink);
+    this.fogExploredTint = new Float32Array(PALETTE.fogExploredTint);
+    this.hazeColor = new Float32Array(PALETTE.haze);
 
     // Scratch matrices
     this._modelMat = Mat4.create();
@@ -148,6 +153,7 @@ export class ComicRenderer {
       shadowInstanced: compileProgram(gl, SHADOW_INSTANCED_VS, SHADOW_DEPTH_FS),
       terrainCel: compileProgram(gl, TERRAIN_CEL_VS, TERRAIN_CEL_FS),
       meshCel: compileProgram(gl, MESH_CEL_VS, MESH_CEL_FS),
+      propInstanced: compileProgram(gl, PROP_INSTANCED_VS, PROP_INSTANCED_FS),
       crystalInstanced: compileProgram(gl, CRYSTAL_INSTANCED_VS, CRYSTAL_INSTANCED_FS),
       bloomBlur: compileProgram(gl, FULLSCREEN_VS, BLOOM_BLUR_FS),
       composite: compileProgram(gl, FULLSCREEN_VS, COMPOSITE_FS),
@@ -208,6 +214,7 @@ export class ComicRenderer {
     this.terrainMesh = null;
     this._ownsTerrainMesh = false;
     this.staticProps = [];
+    this._propBatches = [];
     this.modelLibrary = null;
     this._lastFogVersion = -1;
     this._lastRootVersion = -1;
@@ -298,6 +305,7 @@ export class ComicRenderer {
     }
 
     this._setupCrystalInstancing();
+    this._rebuildPropBatches();
   }
 
   _extractPrimaryMesh(entry) {
@@ -312,8 +320,37 @@ export class ComicRenderer {
     return entry.vao ? entry : null;
   }
 
-  _setupCrystalInstancing() {
+  _createInstancedVao(mesh, instVbo) {
     const gl = this.gl;
+    if (!mesh || !mesh.vao) return null;
+    const instVao = gl.createVertexArray();
+    gl.bindVertexArray(instVao);
+
+    if (mesh.vbo) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+      bindVertexLayout(gl);
+    }
+
+    if (mesh.ebo) {
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ebo);
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 32, 0);
+    gl.vertexAttribDivisor(5, 1);
+
+    gl.enableVertexAttribArray(6);
+    gl.vertexAttribPointer(6, 4, gl.FLOAT, false, 32, 16);
+    gl.vertexAttribDivisor(6, 1);
+
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    return instVao;
+  }
+
+  _setupCrystalInstancing() {
     const crystals = this.modelLibrary?.crystals;
     if (!crystals) return;
 
@@ -322,47 +359,103 @@ export class ComicRenderer {
 
     const attachInstanceAttrs = (mesh, instVbo) => {
       if (!mesh || !mesh.vao || this._crystalVaos.has(mesh)) return;
-      const instVao = gl.createVertexArray();
-      gl.bindVertexArray(instVao);
-
-      if (mesh.vbo) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
-        gl.enableVertexAttribArray(0);
-        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 0);
-        gl.enableVertexAttribArray(1);
-        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 12);
-        gl.enableVertexAttribArray(2);
-        gl.vertexAttribPointer(2, 2, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 24);
-        gl.enableVertexAttribArray(3);
-        gl.vertexAttribPointer(3, 3, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 32);
-        gl.enableVertexAttribArray(4);
-        gl.vertexAttribPointer(4, 3, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 44);
-      }
-
-      if (mesh.ebo) {
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ebo);
-      }
-
-      gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
-      gl.enableVertexAttribArray(5);
-      gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 32, 0);
-      gl.vertexAttribDivisor(5, 1);
-
-      gl.enableVertexAttribArray(6);
-      gl.vertexAttribPointer(6, 4, gl.FLOAT, false, 32, 16);
-      gl.vertexAttribDivisor(6, 1);
-
-      gl.bindVertexArray(null);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-
-      this._crystalVaos.set(mesh, instVao);
+      const instVao = this._createInstancedVao(mesh, instVbo);
+      if (instVao) this._crystalVaos.set(mesh, instVao);
     };
 
     if (vir) attachInstanceAttrs(vir, this._crystalInstVbo);
     if (vol) attachInstanceAttrs(vol, vol === vir ? this._crystalInstVbo : this._voltaicInstVbo);
     this._viridianMesh = vir;
     this._voltaicMesh = vol;
+  }
+
+  _disposePropBatches() {
+    const gl = this.gl;
+    for (let i = 0; i < this._propBatches.length; i++) {
+      const batch = this._propBatches[i];
+      if (batch.vbo) gl.deleteBuffer(batch.vbo);
+      for (let p = 0; p < batch.parts.length; p++) {
+        if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+      }
+    }
+    this._propBatches = [];
+  }
+
+  _rebuildPropBatches() {
+    this._disposePropBatches();
+    const gl = this.gl;
+    const propModels = this.modelLibrary?.props;
+    if (!propModels || !this.staticProps || this.staticProps.length === 0) return;
+
+    const groups = new Map();
+    const fallbackType = propModels.rockCrag ? 'rockCrag' : propModels.ruin ? 'ruin' : Object.keys(propModels)[0];
+    if (!fallbackType) return;
+
+    for (let i = 0; i < this.staticProps.length; i++) {
+      const p = this.staticProps[i];
+      if (!p) continue;
+      const resolvedType = propModels[p.type] ? p.type : fallbackType;
+      let list = groups.get(resolvedType);
+      if (!list) {
+        list = [];
+        groups.set(resolvedType, list);
+      }
+      list.push(p);
+    }
+
+    let objCounter = 40;
+    for (const [type, list] of groups.entries()) {
+      const pm = propModels[type];
+      if (!pm || list.length === 0) continue;
+      const rawParts = Array.isArray(pm.parts) ? pm.parts : [pm];
+      const validParts = rawParts.filter((part) => part && part.vao && part.indexCount > 0);
+      if (validParts.length === 0) continue;
+
+      const instData = new Float32Array(list.length * 8);
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        const wx = p.x ?? 0;
+        const wz = p.z ?? 0;
+        const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
+        const scale = p.scale ?? 1.0;
+        const yaw = p.yaw ?? 0;
+        const seed = p.seed ?? ((i * 0.61803398875 + wx * 0.13 + wz * 0.07) % 100);
+        const o = i * 8;
+        instData[o] = wx;
+        instData[o + 1] = wy;
+        instData[o + 2] = wz;
+        instData[o + 3] = scale;
+        instData[o + 4] = yaw;
+        instData[o + 5] = seed;
+        instData[o + 6] = 0.0;
+        instData[o + 7] = encodeObjectId(objCounter++);
+      }
+
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, instData, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+      const parts = [];
+      for (let k = 0; k < validParts.length; k++) {
+        const vao = this._createInstancedVao(validParts[k], vbo);
+        if (vao) {
+          parts.push({ mesh: validParts[k], vao });
+        }
+      }
+
+      if (parts.length > 0) {
+        this._propBatches.push({
+          type,
+          count: list.length,
+          vbo,
+          parts,
+          castShadow: type !== 'bushMoss',
+        });
+      } else {
+        gl.deleteBuffer(vbo);
+      }
+    }
   }
 
   _initShadowMap() {
@@ -526,8 +619,9 @@ export class ComicRenderer {
       this._ownsTerrainMesh = true;
     }
 
-    // Cache static map props
+    // Cache static map props & build per-prop-type hardware instance VBOs
     this.staticProps = Array.isArray(map?.props) ? map.props : [];
+    this._rebuildPropBatches();
   }
 
   /**
@@ -987,22 +1081,38 @@ export class ComicRenderer {
       const fx = effects[i];
       if (!fx) continue;
       const kind = fx.kind || fx.type;
-      if (kind === 'explosion' || kind === 'crystalDetonate' || kind === 'voltaic_burst' || kind === 'voltaic' || kind === 'prism' || fx.light) {
+      if (
+        kind === 'explosion' ||
+        kind === 'crystalDetonate' ||
+        kind === 'voltaic_burst' ||
+        kind === 'voltaic' ||
+        kind === 'prism' ||
+        kind === 'catalyst_beam' ||
+        kind === 'capture' ||
+        fx.light
+      ) {
         if (!this._isWorldVisible(sim, fx.x, fx.z)) continue;
         const life = fx.life ?? 1.0;
         const maxLife = fx.maxLife ?? 1.0;
         const fade = clamp(life / Math.max(0.01, maxLife), 0, 1);
-        const isVoltaic = kind === 'crystalDetonate' || kind === 'voltaic_burst' || kind === 'voltaic' || kind === 'prism';
+        const isVoltaic =
+          kind === 'crystalDetonate' ||
+          kind === 'voltaic_burst' ||
+          kind === 'voltaic' ||
+          kind === 'prism' ||
+          kind === 'catalyst_beam' ||
+          kind === 'capture';
         const c = isVoltaic ? PALETTE.vitrix.voltaicGlow : PALETTE.fx.explosionOrange;
+        const isCatalyst = kind === 'catalyst_beam';
         pushLight(
           fx.x,
-          (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 1.2,
+          (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + (isCatalyst ? 3.5 : 1.2),
           fx.z,
-          fx.radius ?? (fx.big ? 11.0 : 7.0),
+          isCatalyst ? (fx.radius ?? 14.0) * 1.4 : (fx.radius ?? (fx.big ? 11.0 : 7.0)),
           c[0],
           c[1],
           c[2],
-          fade * (fx.big ? 2.2 : 1.4),
+          fade * (isCatalyst ? 3.2 : fx.big ? 2.2 : 1.4),
         );
       }
     }
@@ -1030,7 +1140,7 @@ export class ComicRenderer {
       for (let i = 0; i < candidates.length && count < MAX_POINT_LIGHTS; i++) {
         const k = candidates[i];
         const c = k.type > 0.5 ? PALETTE.vitrix.voltaicGlow : PALETTE.vitrix.viridianGlow;
-        pushLight(k.wx, k.wy + 1.0, k.wz, 6.8 + k.scale * 2.5, c[0], c[1], c[2], 0.85 * k.scale);
+        pushLight(k.wx, k.wy + 1.0, k.wz, 6.2 + k.scale * 2.2, c[0], c[1], c[2], 0.38 * k.scale);
       }
     };
     addCrystalLights(this._voltaicInstData, this.voltaicInstCount);
@@ -1074,6 +1184,8 @@ export class ComicRenderer {
     if (u.uSkyAmbient) gl.uniform3fv(u.uSkyAmbient, this.skyAmbient);
     if (u.uShadowTint) gl.uniform3fv(u.uShadowTint, this.shadowTint);
     if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.inkColor);
+    if (u.uFogExploredTint) gl.uniform3fv(u.uFogExploredTint, this.fogExploredTint);
+    if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, this.hazeColor);
     if (u.uCameraPos) gl.uniform3fv(u.uCameraPos, camera.eye);
 
     if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, this.mapWorldSize);
@@ -1099,6 +1211,10 @@ export class ComicRenderer {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.fogTex);
     if (u.uFogTex) gl.uniform1i(u.uFogTex, 2);
+
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.procTex.panelInkTex);
+    if (u.uPanelInkTex) gl.uniform1i(u.uPanelInkTex, 3);
   }
 
   _computeNormalMat3(m) {
@@ -1138,24 +1254,25 @@ export class ComicRenderer {
 
     if (isBuilding) {
       const teamState = sim?.teams?.[entity.team];
+      const poweredOff = Boolean(entity.poweredOff);
       const lowPower = entity.lowPower || teamState?.lowPower || sim?.lowPower?.[entity.faction];
-      const powerMult = lowPower ? 0.35 : 1.0;
+      const powerMult = poweredOff ? 0.0 : lowPower ? 0.35 : 1.0;
 
       if (role === 'radar' || role === 'dish') {
-        ry = time * 0.8;
+        ry = poweredOff ? 0 : time * 0.8 * powerMult;
       } else if (role === 'crane') {
-        const active = entity.active || (teamState?.queues?.building?.length > 0 || teamState?.queues?.vehicle?.length > 0);
+        const active = !poweredOff && (entity.active || (teamState?.queues?.building?.length > 0 || teamState?.queues?.vehicle?.length > 0));
         ry = active ? Math.sin(time * 1.4) * 0.35 : 0;
       } else if (role === 'turbine') {
         ry = time * 3.8 * powerMult;
       } else if (role === 'ring' || role === 'holo') {
-        ry = -time * 1.6 * powerMult;
-        ty = Math.sin(time * 2.0) * 0.15;
+        ry = poweredOff ? 0 : -time * 1.6 * powerMult;
+        ty = poweredOff ? 0 : Math.sin(time * 2.0) * 0.15;
       } else if (role === 'beacon') {
-        const pulse = entity.unloading ? 1.0 + 0.15 * Math.sin(time * 8.0) : 1.0;
+        const pulse = !poweredOff && entity.unloading ? 1.0 + 0.15 * Math.sin(time * 8.0) : 1.0;
         sx = pulse; sy = pulse; sz = pulse;
       } else if (role === 'crusher') {
-        ry = entity.unloading ? time * 5.2 : time * 0.8;
+        ry = poweredOff ? 0 : (entity.unloading ? time * 5.2 : time * 0.8);
       } else if (role === 'cargo' && entity.type === 'silo') {
         const cap = Math.max(1, teamState?.storageCap || 1500);
         const fill = clamp((teamState?.credits || 500) / cap, 0.15, 1.0);
@@ -1166,8 +1283,8 @@ export class ComicRenderer {
         if (!part.parent) ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
         tz = entity.recoil ? entity.recoil * 0.7 : 0;
       } else if (role === 'spire' || role === 'crystal') {
-        const charge = entity.charge || 0;
-        ry = time * (0.9 + charge * 4.5);
+        const charge = poweredOff ? 0 : (entity.charge || 0);
+        ry = poweredOff ? 0 : time * (0.9 + charge * 4.5);
         ty = charge * 0.25;
       }
     } else {
@@ -1295,7 +1412,7 @@ export class ComicRenderer {
         sz: 1,
         objectId: encodeObjectId(objCounter++),
         factionColors: getFactionColors(faction),
-        emissiveBoost: b.type === 'obelisk' ? 1.0 + (b.charge || 0) * 1.5 : 1.0,
+        emissiveBoost: b.poweredOff ? 0.08 : (b.type === 'obelisk' ? 1.0 + (b.charge || 0) * 1.5 : 1.0),
         buildProgress: buildProg,
         hitFlash: b.hitFlash || 0,
       });
@@ -1312,7 +1429,14 @@ export class ComicRenderer {
       const wx = lerp(u.prevX ?? u.x, u.x, alpha);
       const wz = lerp(u.prevZ ?? u.z, u.z, alpha);
       if (u.team !== 0 && !this._isWorldVisible(sim, wx, wz)) continue;
-      const wy = u.y ?? this.sampleTerrainHeight(wx, wz);
+      let wy = this.sampleTerrainHeight(wx, wz);
+      const isFlying = Boolean(u.flying || UNITS[u.type]?.flying);
+      if (isFlying) {
+        const hoverH = u.hoverHeight ?? UNITS[u.type]?.hoverHeight ?? 3.8;
+        wy += hoverH + Math.sin(time * 4 + (u.id || i)) * 0.14;
+      } else if (u.y !== undefined) {
+        wy = u.y;
+      }
       const yaw = lerpAngle(u.prevYaw ?? u.yaw ?? 0, u.yaw ?? 0, alpha);
       const faction = u.faction || sim?.teams?.[u.team]?.faction || (u.team === 1 ? 'glassbone' : 'ironbloom');
 
@@ -1370,35 +1494,38 @@ export class ComicRenderer {
       }
     }
 
-    // Static Map Props
-    const propModels = this.modelLibrary?.props || {};
-    for (let i = 0; i < this.staticProps.length; i++) {
-      const p = this.staticProps[i];
-      if (!p) continue;
-      const pm = propModels[p.type] || propModels.ruin;
-      if (!pm) continue;
-      const parts = pm.parts || [pm];
-      const wx = p.x ?? 0;
-      const wz = p.z ?? 0;
-      const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
-      const sc = p.scale ?? 1.0;
-      drawList.push({
-        entity: p,
-        model: { parts },
-        isBuilding: false,
-        wx,
-        wy,
-        wz,
-        yaw: p.yaw || 0,
-        sx: sc,
-        sy: sc,
-        sz: sc,
-        objectId: encodeObjectId(objCounter++),
-        factionColors: getFactionColors('ironbloom'),
-        emissiveBoost: 1.0,
-        buildProgress: 1.0,
-        hitFlash: 0,
-      });
+    // Dynamic / Preview Props (static map.props are hardware-instanced via _propBatches)
+    const previewProps = sim?.previewProp ? [sim.previewProp] : sim?.dynamicProps || [];
+    if (previewProps.length > 0) {
+      const propModels = this.modelLibrary?.props || {};
+      for (let i = 0; i < previewProps.length; i++) {
+        const p = previewProps[i];
+        if (!p) continue;
+        const pm = propModels[p.type] || propModels.rockCrag || propModels.ruin;
+        if (!pm) continue;
+        const parts = Array.isArray(pm.parts) ? pm.parts : [pm];
+        const wx = p.x ?? 0;
+        const wz = p.z ?? 0;
+        const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
+        const sc = p.scale ?? 1.0;
+        drawList.push({
+          entity: p,
+          model: { parts },
+          isBuilding: false,
+          wx,
+          wy,
+          wz,
+          yaw: p.yaw || 0,
+          sx: sc,
+          sy: sc,
+          sz: sc,
+          objectId: encodeObjectId(objCounter++),
+          factionColors: getFactionColors('ironbloom'),
+          emissiveBoost: 1.0,
+          buildProgress: 1.0,
+          hitFlash: 0,
+        });
+      }
     }
 
     return drawList;
@@ -1444,6 +1571,25 @@ export class ComicRenderer {
       }
     }
 
+    // Instanced static environment props (skip tiny bushMoss to keep shadow pass super fast)
+    if (this._propBatches.length > 0) {
+      const iProg = this.programs.shadowInstanced;
+      gl.useProgram(iProg);
+      gl.uniformMatrix4fv(iProg._uniforms.uLightViewProj, false, this._lightViewProj);
+
+      for (let i = 0; i < this._propBatches.length; i++) {
+        const batch = this._propBatches[i];
+        if (!batch.castShadow || batch.count <= 0) continue;
+        for (let p = 0; p < batch.parts.length; p++) {
+          const part = batch.parts[p];
+          gl.bindVertexArray(part.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, batch.count);
+          this._stats.drawCalls++;
+          this._stats.triangles += (part.mesh.indexCount / 3) * batch.count;
+        }
+      }
+    }
+
     // Skip instanced crystal shadow casting so translucent/emissive crystal clusters don't turn pitch black
 
     gl.bindVertexArray(null);
@@ -1473,13 +1619,13 @@ export class ComicRenderer {
       gl.useProgram(tProg);
       this._bindCommonLightingUniforms(tProg, camera, time);
 
-      gl.activeTexture(gl.TEXTURE3);
-      gl.bindTexture(gl.TEXTURE_2D, this.procTex.noiseTex);
-      if (tProg._uniforms.uNoiseTex) gl.uniform1i(tProg._uniforms.uNoiseTex, 3);
-
       gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.procTex.noiseTex);
+      if (tProg._uniforms.uNoiseTex) gl.uniform1i(tProg._uniforms.uNoiseTex, 4);
+
+      gl.activeTexture(gl.TEXTURE5);
       gl.bindTexture(gl.TEXTURE_2D, this.rootTex);
-      if (tProg._uniforms.uRootTex) gl.uniform1i(tProg._uniforms.uRootTex, 4);
+      if (tProg._uniforms.uRootTex) gl.uniform1i(tProg._uniforms.uRootTex, 5);
 
       gl.bindVertexArray(this.terrainMesh.vao);
       gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
@@ -1542,7 +1688,26 @@ export class ComicRenderer {
       }
     }
 
-    // 3. Instanced Vitrix Crystals (Viridian + Voltaic)
+    // 3. Hardware-Instanced Environment Props (~6 draw calls for 400+ trees, bushes, towers, signs, pipes, rocks)
+    if (this._propBatches.length > 0) {
+      const pProg = this.programs.propInstanced;
+      gl.useProgram(pProg);
+      this._bindCommonLightingUniforms(pProg, camera, time);
+
+      for (let i = 0; i < this._propBatches.length; i++) {
+        const batch = this._propBatches[i];
+        if (batch.count <= 0) continue;
+        for (let p = 0; p < batch.parts.length; p++) {
+          const part = batch.parts[p];
+          gl.bindVertexArray(part.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, batch.count);
+          this._stats.drawCalls++;
+          this._stats.triangles += (part.mesh.indexCount / 3) * batch.count;
+        }
+      }
+    }
+
+    // 4. Instanced Vitrix Crystals (Viridian + Voltaic)
     const drawCrystalBatch = (mesh, instCount) => {
       if (instCount <= 0 || !mesh) return;
       const instVao = this._crystalVaos.get(mesh);
@@ -1735,6 +1900,89 @@ export class ComicRenderer {
     );
   }
 
+  _pushVerticalColumn(cx, baseY, cz, height, halfW, camera, col, emissive, alpha) {
+    const v = camera.view;
+    const rx = v[0];
+    const rz = v[8];
+    const hLen = Math.hypot(rx, rz) || 1;
+    const hx = (rx / hLen) * halfW;
+    const hz = (rz / hLen) * halfW;
+    this._pushFxQuad(
+      [cx - hx, baseY, cz - hz],
+      [cx + hx, baseY, cz + hz],
+      [cx + hx, baseY + height, cz + hz],
+      [cx - hx, baseY + height, cz - hz],
+      col,
+      emissive,
+      alpha,
+      6.0,
+      0,
+    );
+  }
+
+  _pushDashedGroundPath(startX, startZ, rawPoints, col, closeLoop = false) {
+    if (!Array.isArray(rawPoints) || rawPoints.length === 0) return;
+    const pts = [];
+    for (let i = 0; i < rawPoints.length; i++) {
+      const pt = rawPoints[i];
+      if (!pt) continue;
+      if (Array.isArray(pt)) pts.push([pt[0], pt[1]]);
+      else if (pt.x !== undefined && pt.z !== undefined) pts.push([pt.x, pt.z]);
+      else if (pt.wx !== undefined && pt.wz !== undefined) pts.push([pt.wx, pt.wz]);
+      else if (pt.tx !== undefined && pt.tz !== undefined) {
+        pts.push([(pt.tx + 0.5) * TILE_SIZE, (pt.tz + 0.5) * TILE_SIZE]);
+      }
+    }
+    if (pts.length === 0) return;
+
+    const dashLen = 0.65;
+    const gapLen = 0.45;
+    const stepLen = dashLen + gapLen;
+    let prevX = startX;
+    let prevZ = startZ;
+
+    const drawSeg = (ax, az, bx, bz) => {
+      const dx = bx - ax;
+      const dz = bz - az;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.08) return;
+      for (let d = 0; d < len; d += stepLen) {
+        const t0 = d / len;
+        const t1 = Math.min(1.0, (d + dashLen) / len);
+        const sx0 = lerp(ax, bx, t0);
+        const sz0 = lerp(az, bz, t0);
+        const sx1 = lerp(ax, bx, t1);
+        const sz1 = lerp(az, bz, t1);
+        const sy0 = this.sampleTerrainHeight(sx0, sz0) + 0.14;
+        const sy1 = this.sampleTerrainHeight(sx1, sz1) + 0.14;
+        this._pushGroundLine(sx0, sy0, sz0, sx1, sy1, sz1, 0.065, col, 1.0, 0.88, 1);
+      }
+    };
+
+    for (let i = 0; i < pts.length; i++) {
+      const [nx, nz] = pts[i];
+      drawSeg(prevX, prevZ, nx, nz);
+      const ny = this.sampleTerrainHeight(nx, nz) + 0.14;
+      const r = 0.42;
+      this._pushFxQuad(
+        [nx - r, ny, nz - r],
+        [nx + r, ny, nz - r],
+        [nx + r, ny, nz + r],
+        [nx - r, ny, nz + r],
+        col,
+        1.1,
+        0.9,
+        3.0,
+        1,
+      );
+      prevX = nx;
+      prevZ = nz;
+    }
+    if (closeLoop && pts.length >= 2) {
+      drawSeg(prevX, prevZ, pts[0][0], pts[0][1]);
+    }
+  }
+
   _pushSelectionBrackets(cx, cy, cz, halfW, halfD, col, alpha = 0.95) {
     const cornerLen = Math.min(halfW, halfD) * 0.45;
     const lw = 0.08;
@@ -1818,12 +2066,51 @@ export class ComicRenderer {
       const visible = this._isWorldVisible(sim, ux, uz);
       if (u.team !== 0 && !visible) continue;
 
-      const uy = u.y ?? this.sampleTerrainHeight(ux, uz);
+      const groundY = this.sampleTerrainHeight(ux, uz);
+      const isFlying = Boolean(u.flying || UNITS[u.type]?.flying);
+      const uy = isFlying ? groundY : (u.y ?? groundY);
       const rad = (u.radius ?? UNITS[u.type]?.radius ?? 0.65) + 0.3;
+      const isSelected = Boolean(u.selected || (selectedSet && selectedSet.has(u.id)));
 
-      if (u.selected || (selectedSet && selectedSet.has(u.id))) {
+      // Crisp dark-ink oval drop shadow & hover ring beneath flying gunships (on terrain)
+      if (isFlying) {
+        const sw = rad * 1.05;
+        const sd = rad * 0.82;
+        const sy = groundY + 0.05;
+        this._pushFxQuad(
+          [ux - sw, sy, uz - sd],
+          [ux + sw, sy, uz - sd],
+          [ux + sw, sy, uz + sd],
+          [ux - sw, sy, uz + sd],
+          PALETTE.ink,
+          0.0,
+          0.46,
+          5.0,
+          0,
+        );
+        const hr = rad * 1.12;
+        this._pushFxQuad(
+          [ux - hr, sy + 0.02, uz - hr],
+          [ux + hr, sy + 0.02, uz - hr],
+          [ux + hr, sy + 0.02, uz + hr],
+          [ux - hr, sy + 0.02, uz + hr],
+          PALETTE.vitrix.voltaicMid,
+          0.9,
+          0.32,
+          3.0,
+          0,
+        );
+      }
+
+      if (isSelected) {
         const col = u.type === 'harvester' ? PALETTE.fx.harvestCyan : PALETTE.fx.selectGreen;
         this._pushSelectionBrackets(ux, uy, uz, rad, rad, col, 0.95);
+        if (u.waypoints?.length) {
+          this._pushDashedGroundPath(ux, uz, u.waypoints, PALETTE.fx.harvestCyan, false);
+        }
+        if (u.patrolPoints?.length) {
+          this._pushDashedGroundPath(ux, uz, u.patrolPoints, PALETTE.fx.gold, true);
+        }
       }
 
       // Vitrix corrosion hazard ring beneath unshielded droids taking crystal damage (skip if in fog)
@@ -1894,6 +2181,28 @@ export class ComicRenderer {
 
       if (pKind === 'chem') {
         this._pushBillboardQuad(px, py, pz, 0.34, 0.34, camera, PALETTE.vitrix.viridianCore, 1.2, 0.95, 1.0);
+      } else if (pKind === 'missile') {
+        const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : (p.x - (p.prevX ?? p.x)));
+        const vy = p.vy ?? (p.ty !== undefined ? p.ty - py : (p.y - (p.prevY ?? py)));
+        const vz = p.vz ?? (p.tz !== undefined ? p.tz - p.z : (p.z - (p.prevZ ?? p.z)));
+        const vLen = Math.hypot(vx, vy, vz) || 1;
+        const dx = vx / vLen;
+        const dy = vy / vLen;
+        const dz = vz / vLen;
+        this._pushGroundLine(px - dx * 0.95, py - dy * 0.95, pz - dz * 0.95, px, py, pz, 0.11, PALETTE.fx.explosionOrange, 1.6, 0.98, 0);
+        this._pushBillboardQuad(px, py, pz, 0.24, 0.24, camera, PALETTE.fx.explosionCore, 1.8, 1.0, 1.0);
+        this._pushBillboardQuad(px - dx * 0.85, py - dy * 0.85, pz - dz * 0.85, 0.30, 0.30, camera, PALETTE.fx.smoke, 0.0, 0.72, 2.0);
+        this._pushBillboardQuad(px - dx * 1.55, py - dy * 1.55, pz - dz * 1.55, 0.38, 0.38, camera, PALETTE.fx.smoke, 0.0, 0.45, 2.0);
+      } else if (pKind === 'flame') {
+        const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : 0);
+        const vz = p.vz ?? (p.tz !== undefined ? p.tz - p.z : 0);
+        const vLen = Math.hypot(vx, vz) || 1;
+        const dx = vx / vLen;
+        const dz = vz / vLen;
+        const wobble = Math.sin(time * 28 + i * 2.1) * 0.14;
+        this._pushBillboardQuad(px - dx * 0.5, py, pz - dz * 0.5, 0.48, 0.48, camera, PALETTE.vitrix.viridianCore, 1.4, 0.65, 1.0);
+        this._pushBillboardQuad(px + wobble, py + 0.06, pz - wobble, 0.42, 0.42, camera, PALETTE.fx.explosionOrange, 1.7, 0.92, 1.0);
+        this._pushBillboardQuad(px + dx * 0.2, py + 0.1, pz + dz * 0.2, 0.24, 0.24, camera, PALETTE.fx.explosionCore, 2.0, 0.95, 1.0);
       } else if (pKind === 'mortar' || pKind === 'shell') {
         const col = pKind === 'mortar' ? PALETTE.fx.explosionOrange : PALETTE.fx.explosionCore;
         this._pushBillboardQuad(px, py, pz, 0.32, 0.32, camera, col, 1.4, 1.0, 1.0);
@@ -1980,7 +2289,59 @@ export class ComicRenderer {
         }
       } else {
         if (!this._isWorldVisible(sim, fx.x, fx.z)) continue;
-        if (fxKind === 'ripple' || fxKind === 'ring' || fxKind === 'build_slam') {
+        if (fxKind === 'catalyst_beam') {
+          const baseY = fx.y ?? this.sampleTerrainHeight(fx.x, fx.z);
+          const radius = fx.radius || 7.5;
+          const beamFade = clamp(fade * 1.15, 0, 1);
+          // Massive orbital cyan/green Vitrix column
+          this._pushVerticalColumn(fx.x, baseY, fx.z, 42.0, 2.8 * beamFade, camera, PALETTE.vitrix.viridianMid, 1.6, 0.62 * beamFade);
+          this._pushVerticalColumn(fx.x, baseY, fx.z, 42.0, 1.55 * beamFade, camera, PALETTE.vitrix.voltaicMid, 2.0, 0.85 * beamFade);
+          this._pushVerticalColumn(fx.x, baseY, fx.z, 42.0, 0.72 * beamFade, camera, PALETTE.vitrix.voltaicCore, 2.4, 0.98 * beamFade);
+          // Ground impact flash + expanding comic starburst ring
+          const ringR = radius * (0.25 + 1.05 * t);
+          const innerR = ringR * 0.62;
+          const gy = baseY + 0.14;
+          this._pushBillboardQuad(fx.x, baseY + 0.9, fx.z, 3.2 * beamFade, 3.2 * beamFade, camera, PALETTE.vitrix.voltaicCore, 2.2, beamFade, 1.0);
+          this._pushFxQuad([fx.x - ringR, gy, fx.z - ringR], [fx.x + ringR, gy, fx.z - ringR], [fx.x + ringR, gy, fx.z + ringR], [fx.x - ringR, gy, fx.z + ringR], PALETTE.vitrix.voltaicCore, 1.8, fade, 3.0, 1);
+          this._pushFxQuad([fx.x - innerR, gy + 0.02, fx.z - innerR], [fx.x + innerR, gy + 0.02, fx.z - innerR], [fx.x + innerR, gy + 0.02, fx.z + innerR], [fx.x - innerR, gy + 0.02, fx.z + innerR], PALETTE.vitrix.viridianCore, 1.5, fade * 0.85, 3.0, 1);
+          for (let ray = 0; ray < 8; ray++) {
+            const ang = (ray / 8) * Math.PI * 2 + t * 0.4;
+            const r0 = ringR * 0.25;
+            const r1 = ringR * 1.15;
+            this._pushGroundLine(
+              fx.x + Math.cos(ang) * r0, gy + 0.03, fx.z + Math.sin(ang) * r0,
+              fx.x + Math.cos(ang) * r1, gy + 0.03, fx.z + Math.sin(ang) * r1,
+              0.18 * fade, PALETTE.vitrix.voltaicCore, 1.8, fade * 0.9, 1,
+            );
+          }
+        } else if (fxKind === 'recon_ring') {
+          const r = (fx.radius || 24.0) * (0.15 + 0.9 * t);
+          const rInner = r * 0.68;
+          const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.16;
+          this._pushFxQuad([fx.x - r, y, fx.z - r], [fx.x + r, y, fx.z - r], [fx.x + r, y, fx.z + r], [fx.x - r, y, fx.z + r], PALETTE.vitrix.voltaicMid, 1.6, fade * 0.92, 3.0, 1);
+          this._pushFxQuad([fx.x - rInner, y + 0.02, fx.z - rInner], [fx.x + rInner, y + 0.02, fx.z - rInner], [fx.x + rInner, y + 0.02, fx.z + rInner], [fx.x - rInner, y + 0.02, fx.z + rInner], PALETTE.vitrix.voltaicCore, 1.4, fade * 0.55, 3.0, 1);
+        } else if (fxKind === 'repair_spark') {
+          const baseY = fx.y ?? this.sampleTerrainHeight(fx.x, fx.z) + 0.9;
+          if (fx.tx !== undefined && fx.tz !== undefined) {
+            const ty = fx.ty ?? this.sampleTerrainHeight(fx.tx, fx.tz) + 0.8;
+            this._pushGroundLine(fx.x, baseY, fx.z, fx.tx, ty, fx.tz, 0.07 * fade, PALETTE.fx.gold, 1.6, fade * 0.9, 0);
+            this._pushBillboardQuad(fx.tx, ty, fx.tz, 0.45 * fade, 0.45 * fade, camera, PALETTE.fx.selectGreen, 1.8, fade, 1.0);
+            this._pushBillboardQuad(fx.tx + Math.sin(time * 25 + i) * 0.25, ty + 0.2, fx.tz + Math.cos(time * 22 + i) * 0.25, 0.28 * fade, 0.28 * fade, camera, PALETTE.fx.gold, 2.0, fade, 1.0);
+          } else {
+            for (let sp = 0; sp < 3; sp++) {
+              const ang = time * 8.0 + sp * 2.1 + i;
+              const rad = 0.35 + t * 0.75;
+              const col = sp % 2 === 0 ? PALETTE.fx.gold : PALETTE.fx.selectGreen;
+              this._pushBillboardQuad(fx.x + Math.cos(ang) * rad, baseY + t * 0.6, fx.z + Math.sin(ang) * rad, 0.26 * fade, 0.26 * fade, camera, col, 1.8, fade, 1.0);
+            }
+          }
+        } else if (fxKind === 'capture') {
+          const r = (fx.radius || 2.8) * (0.45 + 0.8 * t);
+          const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.14;
+          const liftY = y + t * 2.4;
+          this._pushFxQuad([fx.x - r, y, fx.z - r], [fx.x + r, y, fx.z - r], [fx.x + r, y, fx.z + r], [fx.x - r, y, fx.z + r], PALETTE.vitrix.voltaicMid, 1.7, fade, 3.0, 1);
+          this._pushFxQuad([fx.x - r * 0.8, liftY, fx.z - r * 0.8], [fx.x + r * 0.8, liftY, fx.z - r * 0.8], [fx.x + r * 0.8, liftY, fx.z + r * 0.8], [fx.x - r * 0.8, liftY, fx.z + r * 0.8], PALETTE.vitrix.voltaicCore, 2.0, fade * 0.9, 3.0, 1);
+        } else if (fxKind === 'ripple' || fxKind === 'ring' || fxKind === 'build_slam') {
           const r = (fx.radius || 1.6) * (0.4 + 0.8 * t);
           const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.1;
           const col = fx.color || (fx.attack ? PALETTE.fx.attackRed : fxKind === 'build_slam' ? PALETTE.factions.ironbloom.secondary : PALETTE.fx.selectGreen);
@@ -2154,6 +2515,7 @@ export class ComicRenderer {
 
   dispose() {
     const gl = this.gl;
+    this._disposePropBatches();
     this._disposeRenderTargets();
     if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
     if (this.shadowDepthTex) gl.deleteTexture(this.shadowDepthTex);
@@ -2220,9 +2582,16 @@ export function createPreviewRenderer(canvas, modelLibrary) {
       renderer.resize(w, h);
     },
     renderModel(key, faction = 'ironbloom', time = 0, options = {}) {
-      const dist = options.distance ?? 13.5;
+      const dist = options.distance ?? (key === 'megaTower' ? 20.0 : 13.5);
       const pitch = options.pitch ?? 0.48;
       const yaw = options.yaw ?? time * 0.55;
+
+      const isBuilding = Boolean(BUILDINGS[key] || modelLibrary?.buildings?.[key]);
+      const isUnit = Boolean(UNITS[key] || modelLibrary?.units?.[key]);
+      const isProp = Boolean(modelLibrary?.props?.[key]);
+      const isFlying = Boolean(UNITS[key]?.flying);
+
+      target[1] = key === 'megaTower' ? 3.2 : isFlying ? 2.0 : 1.2;
 
       eye[0] = target[0] + Math.sin(yaw) * Math.cos(pitch) * dist;
       eye[1] = target[1] + Math.sin(pitch) * dist;
@@ -2232,19 +2601,18 @@ export function createPreviewRenderer(canvas, modelLibrary) {
       Mat4.multiply(viewProj, proj, view);
       Mat4.invert(invViewProj, viewProj);
 
-      const isBuilding = Boolean(BUILDINGS[key]);
-      const isUnit = Boolean(UNITS[key]);
       const sim = {
         buildings: isBuilding
-          ? [{ id: 1, type: key, faction, x: 16, z: 16, y: 0, yaw: 0, built: true, buildProgress: 1, active: true, charge: 0.5 }]
+          ? [{ id: 1, type: key, faction, x: 16, z: 16, y: 0, yaw: 0, built: true, buildProgress: 1, active: true, charge: 0.5, poweredOff: Boolean(options.poweredOff) }]
           : [],
         units: isUnit
-          ? [{ id: 1, type: key, faction, x: 16, z: 16, y: 0, yaw: 0, state: options.state || 'idle', cargo: 20, cargoCap: 35, walkPhase: time * 5.0, moving: Boolean(options.moving) }]
+          ? [{ id: 1, type: key, faction, x: 16, z: 16, y: 0, yaw: 0, state: options.state || 'idle', cargo: 20, cargoCap: 35, walkPhase: time * 5.0, moving: Boolean(options.moving), flying: isFlying, hoverHeight: isFlying ? 1.6 : 0 }]
           : [],
         crystals: key === 'viridian' || key === 'voltaic'
           ? [{ x: 16, z: 16, y: 0, amount: 95, type: key, scale: 1.25 }]
           : [],
         seeps: key === 'seep' ? [{ x: 16, z: 16, y: 0 }] : [],
+        previewProp: isProp ? { type: key, x: 16, z: 16, y: 0, yaw: 0, scale: 1.0 } : null,
       };
 
       renderer.render(sim, previewCam, null, time, 1);

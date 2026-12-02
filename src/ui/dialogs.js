@@ -1,7 +1,17 @@
 /**
- * Native <dialog> controller for Skirmish Setup, Field Manual, and Endgame Debrief.
+ * Native <dialog> controller for Skirmish Setup, Field Manual, Tech Tree, and Endgame Debrief.
  * Follows modern-web-guidance <dialog> accessibility & scroll containment practices.
  */
+import {
+  BUILDINGS,
+  BUILDING_ORDER,
+  UNITS,
+  UNIT_ORDER,
+  RESEARCH,
+  RESEARCH_ORDER,
+  POWERS,
+} from '../game/config.js';
+import { EMBLEM_SVGS } from './hud.js';
 
 export class DialogsController {
   constructor({ onDeploy, onPauseChange, onReplay, onUiClick } = {}) {
@@ -15,6 +25,8 @@ export class DialogsController {
     this.btnResumeSkirmish = document.getElementById('btn-resume-skirmish');
 
     this.helpDialog = document.getElementById('help-dialog');
+    this.techDialog = document.getElementById('tech-dialog');
+    this.techTreeContainer = document.getElementById('tech-tree-container');
 
     this.endgameDialog = document.getElementById('endgame-dialog');
     this.endgameKicker = document.getElementById('endgame-kicker');
@@ -48,6 +60,17 @@ export class DialogsController {
       this.helpDialog.addEventListener('close', () => {
         const _rv = this.helpDialog.returnValue;
         this.helpDialog.returnValue = '';
+        this.onUiClick();
+        if (!this.isAnyModalOpen()) {
+          this.onPauseChange(this._wasPausedBeforeModal);
+        }
+      });
+    }
+
+    if (this.techDialog) {
+      this.techDialog.addEventListener('close', () => {
+        const _rv = this.techDialog.returnValue;
+        this.techDialog.returnValue = '';
         this.onUiClick();
         if (!this.isAnyModalOpen()) {
           this.onPauseChange(this._wasPausedBeforeModal);
@@ -94,6 +117,7 @@ export class DialogsController {
     return Boolean(
       (this.skirmishDialog && this.skirmishDialog.open) ||
       (this.helpDialog && this.helpDialog.open) ||
+      (this.techDialog && this.techDialog.open) ||
       (this.endgameDialog && this.endgameDialog.open)
     );
   }
@@ -144,6 +168,196 @@ export class DialogsController {
     this.helpDialog.showModal();
   }
 
+  openTechTree(sim, { currentlyPaused = false } = {}) {
+    if (!this.techDialog || this.techDialog.open) return;
+    this._wasPausedBeforeModal = currentlyPaused;
+    this._renderTechTree(sim);
+    this.onPauseChange(true);
+    this.techDialog.showModal();
+    if (this.techTreeContainer) {
+      this.techTreeContainer.scrollTop = 0;
+    }
+  }
+
+  _renderTechTree(sim) {
+    if (!this.techTreeContainer) return;
+    this.techTreeContainer.replaceChildren();
+
+    const playerTeam = sim?.playerTeam ?? 0;
+    const team = sim?.teams?.[playerTeam] || sim?.players?.[playerTeam] || {};
+    const ownedBuildings = new Set();
+    for (const b of sim?.buildings || []) {
+      if (b && !b.dead && b.hp > 0 && b.team === playerTeam) {
+        ownedBuildings.add(b.type);
+      }
+    }
+
+    const isResearchDone = (id) => {
+      if (sim && typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
+      const r = team.research || team.upgrades || team.completedResearch;
+      if (!r) return false;
+      if (r instanceof Set) return r.has(id);
+      if (Array.isArray(r)) return r.includes(id);
+      return Boolean(r[id]);
+    };
+
+    const tiers = [
+      { tier: 1, title: 'TIER 1 — FOUNDATION & SKIRMISH', sub: 'Core economy, droids & perimeter defense' },
+      { tier: 2, title: 'TIER 2 — ARMOR, SENSORS & SUPPORT', sub: 'Foundry vehicles, Radar uplink & SAM defense' },
+      { tier: 3, title: 'TIER 3 — APEX RESONANCE & ORBITAL', sub: 'VTOL gunships, Striders, Obelisk & Catalyst Cannon' },
+    ];
+
+    const getPrereqTier = (prereq = []) => {
+      let maxT = 1;
+      for (const p of prereq) {
+        const t = BUILDINGS[p]?.tier || 1;
+        if (t > maxT) maxT = t;
+      }
+      return maxT;
+    };
+
+    const formatPrereqs = (prereq = []) => {
+      if (!prereq.length) return 'BASE CORE';
+      return prereq.map((p) => BUILDINGS[p]?.short || p.toUpperCase()).join(' + ');
+    };
+
+    const buildNode = ({ id, name, kindLabel, desc, prereq, cost, status, statusText }) => {
+      const card = document.createElement('div');
+      card.className = `tech-node ${status}`;
+
+      const icon = document.createElement('div');
+      icon.className = 'tech-node-icon';
+      icon.innerHTML = EMBLEM_SVGS[id] || '';
+
+      const info = document.createElement('div');
+      info.className = 'tech-node-info';
+
+      const top = document.createElement('div');
+      top.className = 'tech-node-top';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'tech-node-name';
+      nameEl.textContent = name;
+      const kindEl = document.createElement('span');
+      kindEl.className = 'tech-node-kind';
+      kindEl.textContent = cost ? `${kindLabel} · $${cost}` : kindLabel;
+      top.append(nameEl, kindEl);
+
+      const descEl = document.createElement('div');
+      descEl.className = 'tech-node-desc';
+      descEl.textContent = desc;
+
+      const meta = document.createElement('div');
+      meta.className = 'tech-node-meta';
+      const prereqEl = document.createElement('span');
+      prereqEl.className = 'tech-node-prereq';
+      prereqEl.textContent = `REQ: ${formatPrereqs(prereq)}`;
+      const badgeEl = document.createElement('span');
+      badgeEl.className = `tech-node-badge ${status}`;
+      badgeEl.textContent = statusText;
+      meta.append(prereqEl, badgeEl);
+
+      info.append(top, descEl, meta);
+      card.append(icon, info);
+      return card;
+    };
+
+    const allBuildings = ['yard', ...BUILDING_ORDER];
+
+    for (const tInfo of tiers) {
+      const block = document.createElement('section');
+      block.className = 'tech-tier-block';
+
+      const header = document.createElement('div');
+      header.className = 'tech-tier-header';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'tech-tier-title';
+      titleEl.textContent = tInfo.title;
+      const subEl = document.createElement('span');
+      subEl.className = 'tech-tier-sub';
+      subEl.textContent = tInfo.sub;
+      header.append(titleEl, subEl);
+
+      const grid = document.createElement('div');
+      grid.className = 'tech-node-grid';
+
+      for (const bId of allBuildings) {
+        const b = BUILDINGS[bId];
+        if (!b || b.tier !== tInfo.tier) continue;
+        const owned = ownedBuildings.has(b.id);
+        const prereqsMet = (b.prereq || []).every((p) => ownedBuildings.has(p));
+        const status = owned ? 'owned' : prereqsMet ? 'available' : 'locked';
+        const statusText = owned ? 'OWNED' : prereqsMet ? 'AVAILABLE' : 'LOCKED';
+        grid.appendChild(buildNode({
+          id: b.id,
+          name: b.name,
+          kindLabel: 'BLDG',
+          desc: b.desc,
+          prereq: b.prereq,
+          cost: b.cost,
+          status,
+          statusText,
+        }));
+      }
+
+      for (const uId of UNIT_ORDER) {
+        const u = UNITS[uId];
+        if (!u || u.tier !== tInfo.tier) continue;
+        const prereqsMet = (u.prereq || []).every((p) => ownedBuildings.has(p));
+        const status = prereqsMet ? 'available' : 'locked';
+        const statusText = prereqsMet ? 'AVAILABLE' : 'LOCKED';
+        grid.appendChild(buildNode({
+          id: u.id,
+          name: u.name,
+          kindLabel: u.flying ? 'AIR' : u.category === 'droid' ? 'DROID' : 'VEH',
+          desc: u.desc,
+          prereq: u.prereq,
+          cost: u.cost,
+          status,
+          statusText,
+        }));
+      }
+
+      for (const rId of RESEARCH_ORDER) {
+        const r = RESEARCH[rId];
+        if (!r || getPrereqTier(r.prereq) !== tInfo.tier) continue;
+        const done = isResearchDone(r.id);
+        const prereqsMet = (r.prereq || []).every((p) => ownedBuildings.has(p));
+        const status = done ? 'owned' : prereqsMet ? 'available' : 'locked';
+        const statusText = done ? 'DONE ✓' : prereqsMet ? 'AVAILABLE' : 'LOCKED';
+        grid.appendChild(buildNode({
+          id: r.id,
+          name: r.name,
+          kindLabel: 'TECH',
+          desc: r.desc,
+          prereq: r.prereq,
+          cost: r.cost,
+          status,
+          statusText,
+        }));
+      }
+
+      for (const p of Object.values(POWERS)) {
+        if (getPrereqTier(p.prereq) !== tInfo.tier) continue;
+        const unlocked = (p.prereq || []).every((req) => ownedBuildings.has(req));
+        const status = unlocked ? 'owned' : 'locked';
+        const statusText = unlocked ? 'UNLOCKED' : 'LOCKED';
+        grid.appendChild(buildNode({
+          id: p.id,
+          name: p.name,
+          kindLabel: 'POWER',
+          desc: p.desc,
+          prereq: p.prereq,
+          cost: 0,
+          status,
+          statusText,
+        }));
+      }
+
+      block.append(header, grid);
+      this.techTreeContainer.appendChild(block);
+    }
+  }
+
   openEndgame({ victory, reason, stats = {} }) {
     if (!this.endgameDialog || this.endgameDialog.open) return;
     this.onPauseChange(true);
@@ -191,7 +405,7 @@ export class DialogsController {
   }
 
   closeAll() {
-    for (const d of [this.skirmishDialog, this.helpDialog, this.endgameDialog]) {
+    for (const d of [this.skirmishDialog, this.helpDialog, this.techDialog, this.endgameDialog]) {
       if (d && d.open) d.close('');
     }
   }

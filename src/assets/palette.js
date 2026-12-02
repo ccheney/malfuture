@@ -1,5 +1,6 @@
 /**
- * Locked Borderlands / Moebius / Ligne-Claire Cyberpunk Palette.
+ * Locked Moebius / Ligne-Claire / Borderlands Cyberpunk Palette.
+ * Tuned directly against the user's valley & overgrown megacity references.
  */
 
 export function hexToRgb(hex) {
@@ -16,24 +17,29 @@ export const PALETTE = {
   inkHex: '#111318',
   ink: hexToRgb('#111318'),
   shadowTint: hexToRgb('#1c2436'),
-  sunLight: [1.0, 0.95, 0.86],
-  skyAmbient: [0.36, 0.43, 0.52],
+  fogExploredTint: hexToRgb('#1c2a34'),
+  haze: hexToRgb('#9cc6b4'), // Pale sunlit-mint horizon mist
+  sunLight: [1.0, 0.94, 0.84],
+  skyAmbient: [0.38, 0.45, 0.54],
 
   terrain: {
-    dirt: hexToRgb('#c4734d'),
-    dirtDark: hexToRgb('#9d583a'),
-    concrete: hexToRgb('#9c9b8f'),
-    concreteLight: hexToRgb('#bbb6a4'),
-    asphalt: hexToRgb('#4d5662'),
+    dirt: hexToRgb('#cc7047'),       // Warm Moebius terracotta
+    dirtDark: hexToRgb('#9b5235'),
+    sandstone: hexToRgb('#d4a274'),  // Ochre cliff ledges
+    concrete: hexToRgb('#98968a'),
+    concreteLight: hexToRgb('#bcb7a4'),
+    asphalt: hexToRgb('#4a5360'),
     marsh: hexToRgb('#2d5948'),
-    seep: hexToRgb('#72c85c'),
-    cliff: hexToRgb('#6c493b'),
+    seep: hexToRgb('#86db63'),       // Luminous chartreuse river water
+    seepMint: hexToRgb('#aef288'),   // Bright mint river highlight
+    cliff: hexToRgb('#784c3c'),
+    megacity: hexToRgb('#3c4b5c'),
   },
 
   metal: {
     gunmetal: hexToRgb('#465362'),
     deepSteel: hexToRgb('#2a333f'),
-    chalk: hexToRgb('#dfd7c3'),
+    chalk: hexToRgb('#e4dcc8'),      // Weathered chalk-white industrial rover/armor
     rust: hexToRgb('#b35238'),
   },
 
@@ -41,10 +47,10 @@ export const PALETTE = {
     ironbloom: {
       primaryHex: '#e25236',
       secondaryHex: '#e8b339',
-      accentHex: '#dfd7c3',
+      accentHex: '#e4dcc8',
       primary: hexToRgb('#e25236'),
       secondary: hexToRgb('#e8b339'),
-      accent: hexToRgb('#dfd7c3'),
+      accent: hexToRgb('#e4dcc8'),
     },
     glassbone: {
       primaryHex: '#2b9bf0',
@@ -69,7 +75,10 @@ export const PALETTE = {
   },
 
   foliage: {
-    olive: hexToRgb('#598643'),
+    sunlit: hexToRgb('#78a848'),
+    olive: hexToRgb('#4c7c3b'),
+    mid: hexToRgb('#325930'),
+    deep: hexToRgb('#182e24'),
     darkLeaf: hexToRgb('#26452e'),
   },
 
@@ -80,5 +89,6 @@ export const PALETTE = {
     selectGreen: hexToRgb('#8bff54'),
     attackRed: hexToRgb('#ff463d'),
     harvestCyan: hexToRgb('#3ef7ff'),
+    gold: hexToRgb('#f5c438'),
   },
 };

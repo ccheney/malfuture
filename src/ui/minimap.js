@@ -68,7 +68,7 @@ export class MinimapController {
         this.onPanCamera(wx, wz);
       } else if (e.button === 2) {
         const { wx, wz } = this._eventToWorld(e);
-        this.onIssueMove(wx, wz);
+        this.onIssueMove(wx, wz, Boolean(e.shiftKey));
       }
     });
 
@@ -286,11 +286,65 @@ export class MinimapController {
 
       const px = (wx / WORLD_SIZE) * W;
       const py = (wz / WORLD_SIZE) * H;
+      if (u.type === 'gunship') {
+        const d = 3.8;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(px, py - d);
+        ctx.lineTo(px + d, py);
+        ctx.lineTo(px, py + d);
+        ctx.lineTo(px - d, py);
+        ctx.closePath();
+        ctx.strokeStyle = '#111318';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.fillStyle = u.team === playerTeam ? '#2cf6ff' : this._teamColorHex(sim, u.team);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(px - 0.8, py - 0.8, 1.6, 1.6);
+        ctx.restore();
+        continue;
+      }
+
       const r = u.type === 'harvester' ? 2.5 : 2.0;
       ctx.fillStyle = '#111318';
       ctx.fillRect(px - r - 1, py - r - 1, (r + 1) * 2, (r + 1) * 2);
       ctx.fillStyle = u.type === 'harvester' && u.team === playerTeam ? '#f5c438' : this._teamColorHex(sim, u.team);
       ctx.fillRect(px - r, py - r, r * 2, r * 2);
+    }
+
+    // Pulsing cyan Recon Sweep zones
+    const reconZones = sim.reconZones || [];
+    for (const z of reconZones) {
+      if (!z || (z.life != null && z.life <= 0)) continue;
+      if (z.team != null && z.team !== playerTeam) continue;
+      const rx = ((z.x ?? z.wx ?? 0) / WORLD_SIZE) * W;
+      const ry = ((z.z ?? z.wz ?? 0) / WORLD_SIZE) * H;
+      const worldR = z.radius ?? ((z.radiusTiles ?? 13) * TILE_SIZE);
+      const pr = Math.max(6, (worldR / WORLD_SIZE) * W);
+      const pulse = (timeSec * 0.85) % 1;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(44, 246, 255, 0.14)';
+      ctx.beginPath();
+      ctx.arc(rx, ry, pr, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#2cf6ff';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(rx, ry, pr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.globalAlpha = 1 - pulse;
+      ctx.strokeStyle = '#c6ffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(rx, ry, pr * (0.25 + 0.75 * pulse), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Alert ping rings

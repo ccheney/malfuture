@@ -200,8 +200,8 @@ export class CrystalSim {
         this.rootTexData[texOff + 3] = 255;
 
         if (amt > 0 && this.variant[idx] !== CRYSTAL_NONE && count < MAX_CRYSTAL_INSTANCES) {
-          const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.38;
-          const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.38;
+          const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.95;
+          const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.95;
           const wx = (tx + 0.5) * TILE_SIZE + jitterX;
           const wz = (tz + 0.5) * TILE_SIZE + jitterZ;
           const wy = this.map.getHeightAtWorld(wx, wz);

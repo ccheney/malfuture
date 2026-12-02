@@ -108,14 +108,12 @@ for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
 // 2. Crystal Spread & 2.2x Moisture Boost
 test('Crystal root spread, sprouting, and 2.2x moisture acceleration', () => {
   const map = generateMap('caldera');
-  // Clear moisture & crystals for clean controlled comparison
   map.moisture.fill(0.0);
   map.biomes.fill(BIOME.DIRT);
   map.walkGrid.fill(1);
   map.initialCrystals.length = 0;
   map.seepNodes.length = 0;
 
-  // Dry patch at (20, 20), Moist patch at (55, 55)
   map.initialCrystals.push({ tx: 20, tz: 20, amount: 80, variant: CRYSTAL_VIRIDIAN });
   map.initialCrystals.push({ tx: 55, tz: 55, amount: 80, variant: CRYSTAL_VIRIDIAN });
 
@@ -129,7 +127,6 @@ test('Crystal root spread, sprouting, and 2.2x moisture acceleration', () => {
   const cs = createCrystalSim(map);
   const simMock = { map, crystalSim: cs, units: [], buildings: [], effects: [], lights: [] };
 
-  // Step 1.0 second (before either sprouts) -> moist root density must be ~2.2x dry root density
   for (let i = 0; i < 20; i++) {
     updateCrystalSim(simMock, SIM_DT);
   }
@@ -139,20 +136,17 @@ test('Crystal root spread, sprouting, and 2.2x moisture acceleration', () => {
   const ratio = moistRoot / (dryRoot || 1e-6);
   assert.ok(ratio > 2.05 && ratio < 2.35, `Expected ~2.2x moisture ratio, got ${ratio.toFixed(2)}`);
 
-  // Step 2.0 more seconds -> moist neighbor crosses 0.45 and sprouts first
   for (let i = 0; i < 40; i++) {
     updateCrystalSim(simMock, SIM_DT);
   }
   assert.ok(cs.amount[55 * MAP_SIZE + 56] > 0, 'Moist neighbor should have sprouted');
   assert.equal(cs.amount[20 * MAP_SIZE + 21], 0, 'Dry neighbor should not have sprouted yet at 3.0s');
 
-  // Step 5 more seconds -> dry neighbor also crosses 0.45 and sprouts
   for (let i = 0; i < 100; i++) {
     updateCrystalSim(simMock, SIM_DT);
   }
   assert.ok(cs.amount[20 * MAP_SIZE + 21] > 0, 'Dry neighbor should sprout after roots > 0.45');
 
-  // Verify buffers, version, semantic rootTexData channels, and concrete/asphalt root suppression
   assert.ok(cs.version > 1, 'CrystalSim.version must increment on rebuildRenderData');
   assert.equal(cs.rootTexData.length, MAP_SIZE * MAP_SIZE * 4);
   assert.equal(cs.instanceData.length, cs.instanceCount * CRYSTAL_INSTANCE_STRIDE);
@@ -164,7 +158,6 @@ test('Crystal root spread, sprouting, and 2.2x moisture acceleration', () => {
   assert.equal(cs.rootTexData[virOff + 2], Math.round(0.85 * 255), 'Moisture must pack into B channel');
   assert.equal(cs.rootTexData[virOff + 3], 255, 'rootTexData A channel must be 255');
 
-  // Verify Voltaic packs into G channel and concrete/asphalt stays 0
   map.biomes[25 * MAP_SIZE + 25] = BIOME.CONCRETE;
   map.biomes[25 * MAP_SIZE + 26] = BIOME.ASPHALT;
   cs.roots[25 * MAP_SIZE + 25] = 0.9;
@@ -189,7 +182,6 @@ test('Harvest tile payout & 18s Seep Node regrowth after depletion', () => {
   const node = sim.map.seepNodes[0];
   const idx = node.tz * MAP_SIZE + node.tx;
 
-  // Force node tile walkable dirt so it can regrow directly
   sim.map.walkGrid[idx] = 1;
   sim.map.biomes[idx] = BIOME.DIRT;
   sim.crystalSim.amount[idx] = 40;
@@ -201,7 +193,6 @@ test('Harvest tile payout & 18s Seep Node regrowth after depletion', () => {
   assert.equal(hRes.value, 40 * CRYSTAL_CONFIG.voltaicValue);
   assert.equal(sim.crystalSim.amount[idx], 0);
 
-  // Advance 18.5 seconds (370 ticks) to trigger seep pulse
   for (let i = 0; i < 370; i++) {
     sim.step(SIM_DT);
   }
@@ -301,7 +292,6 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
   assert.ok(sim.audioEvents.some((e) => e.type === 'harvest_spark'), 'Should push harvest_spark audioEvent');
   assert.ok(sim.audioEvents.some((e) => e.type === 'unload'), 'Should push unload audioEvent');
 
-  // Verify explicit refineryId in issueReturnCargo and partial overflow Silos alert
   const ref2 = sim.placeBuilding(0, 'refinery', 5, 66, { free: true, instant: true });
   assert.ok(ref2);
   sim.issueReturnCargo([harv.id], ref2.id);
@@ -319,19 +309,15 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
 // 7. Building Placement, Low-Power Slowdown, Production, Sell/Repair
 test('Building placement validation, production queues, low-power slowdown, sell/repair', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
-  // Team 0 starts with healthy positive power (yard +40, refinery -35 -> +5)
   assert.equal(sim.teams[0].lowPower, false);
   assert.equal(sim.teams[0].powerFactor, 1.0);
 
-  // Invalid placements: out of bounds, out of build radius, overlap existing yard
   assert.equal(sim.canPlaceBuilding(0, 'power', -1, 0), false);
   assert.equal(sim.canPlaceBuilding(0, 'power', 40, 40), false);
   assert.equal(sim.canPlaceBuilding(0, 'power', 11, 66), false);
 
-  // Valid placement on SW concrete near yard (yard is 11..13, 66..68)
   assert.equal(sim.canPlaceBuilding(0, 'power', 8, 66), true);
 
-  // Queue & complete Power Plant at 100% power (6s = 120 ticks)
   assert.equal(sim.queueProduction(0, 'building', 'power'), true);
   for (let i = 0; i < 100; i++) sim.step(SIM_DT);
   assert.equal(sim.teams[0].readyBuilding, null, 'Should not finish at 5s');
@@ -343,16 +329,14 @@ test('Building placement validation, production queues, low-power slowdown, sell
   assert.equal(sim.teams[0].lowPower, false, 'Power plant keeps positive power grid');
   assert.equal(sim.teams[0].powerFactor, 1.0);
 
-  // Place Droid Assembly (requires power) & fabricate Enforcer Droid at 100% power
   const droidbay = sim.placeBuilding(0, 'droidbay', 8, 69);
   assert.ok(droidbay, 'Droid Assembly should place cleanly');
   const prevUnits = sim.units.filter((u) => u.team === 0 && u.type === 'droid').length;
   assert.equal(sim.queueProduction(0, 'droid', 'droid'), true);
-  for (let i = 0; i < 75; i++) sim.step(SIM_DT); // 3.75s > 3.5s
+  for (let i = 0; i < 75; i++) sim.step(SIM_DT);
   const postUnits = sim.units.filter((u) => u.team === 0 && u.type === 'droid').length;
   assert.equal(postUnits, prevUnits + 1, 'Droid Assembly should spawn Enforcer Droid after buildTime');
 
-  // Trigger low power (powerProduced 140 vs consumed 35+20+40+50+60=205) and verify 50% slowdown
   sim.placeBuilding(0, 'factory', 5, 66, { free: true, instant: true });
   sim.placeBuilding(0, 'tech', 14, 71, { free: true, instant: true });
   sim.placeBuilding(0, 'obelisk', 10, 62, { free: true, instant: true });
@@ -360,12 +344,11 @@ test('Building placement validation, production queues, low-power slowdown, sell
   assert.equal(sim.teams[0].powerFactor, 0.5);
   const slowUnitsBefore = sim.units.filter((u) => u.team === 0 && u.type === 'droid').length;
   assert.equal(sim.queueProduction(0, 'droid', 'droid'), true);
-  for (let i = 0; i < 80; i++) sim.step(SIM_DT); // 4.0s (< 7.0s needed under low power)
+  for (let i = 0; i < 80; i++) sim.step(SIM_DT);
   assert.equal(sim.units.filter((u) => u.team === 0 && u.type === 'droid').length, slowUnitsBefore, 'Low power must slow droid fabrication');
-  for (let i = 0; i < 80; i++) sim.step(SIM_DT); // 8.0s (> 7.0s)
+  for (let i = 0; i < 80; i++) sim.step(SIM_DT);
   assert.equal(sim.units.filter((u) => u.team === 0 && u.type === 'droid').length, slowUnitsBefore + 1, 'Droid finishes after 2x buildTime under low power');
 
-  // Test repair & sell
   powerBld.hp -= 100;
   sim.repairBuilding(0, powerBld.id);
   for (let i = 0; i < 40; i++) sim.step(SIM_DT);
@@ -380,7 +363,6 @@ test('Building placement validation, production queues, low-power slowdown, sell
 test('A* pathfinding prevents diagonal corner cutting and falls back to nearest walkable', () => {
   const map = generateMap('caldera');
   map.walkGrid.fill(1);
-  // Create a diagonal barrier at (20,20) and (21,21) -> must NOT cut diagonally from (20,21) to (21,20)
   map.walkGrid[20 * MAP_SIZE + 20] = 0;
   map.walkGrid[21 * MAP_SIZE + 21] = 0;
 
@@ -396,7 +378,6 @@ test('A* pathfinding prevents diagonal corner cutting and falls back to nearest 
     }
   }
 
-  // Nearest walkable fallback when goal is blocked
   map.walkGrid[30 * MAP_SIZE + 30] = 0;
   const fallback = pf.findPath(25, 30, 30, 30);
   assert.ok(fallback.length > 0, 'Blocked goal should fall back to nearest walkable tile');
@@ -418,7 +399,6 @@ test('Fog of War transitions between 0=unexplored, 1=explored, 2=visible', () =>
   assert.equal(fog.isFootprintExplored(19, 19, 3, 3), true);
   assert.equal(fog.isFootprintExplored(68, 68, 3, 3), false);
 
-  // Move scout far away -> old tile becomes explored (1), new tile becomes visible (2)
   u.x = 60 * TILE_SIZE;
   u.z = 60 * TILE_SIZE;
   fog.update([u], [], 0);
@@ -438,7 +418,6 @@ test('Fog of War transitions between 0=unexplored, 1=explored, 2=visible', () =>
 // 10. Combat, Prism Beams, Kills & Victory
 test('Combat targeting, projectiles, Prism Obelisk beams, and victory detection', () => {
   const sim = new Simulation({ mapId: 'caldera', enableAI: false });
-  // Place 1 power plant first (insufficient for refinery+tech+obelisk -> tests low-power obelisk offline)
   sim.placeBuilding(0, 'power', 8, 66, { free: true, instant: true });
   sim.placeBuilding(0, 'tech', 8, 69, { free: true, instant: true });
   const obelisk = sim.placeBuilding(0, 'obelisk', 15, 63, { free: true, instant: true });
@@ -449,7 +428,6 @@ test('Combat targeting, projectiles, Prism Obelisk beams, and victory detection'
   for (let i = 0; i < 20; i++) sim.step(SIM_DT);
   assert.equal(sim.beams.length, 0, 'Obelisk must stay offline during low power');
 
-  // Add second power plant to bring grid online
   sim.placeBuilding(0, 'power', 5, 66, { free: true, instant: true });
   assert.equal(sim.teams[0].lowPower, false, '2 power plants bring grid online');
 
@@ -476,7 +454,6 @@ test('Combat targeting, projectiles, Prism Obelisk beams, and victory detection'
   assert.ok((friendlyTank.kills || 0) + (obelisk.kills || 0) >= 1, 'Killer entity must increment .kills');
   assert.ok(Number.isFinite(friendlyTank.prevX) && Number.isFinite(obelisk.buildProgress), 'prevX & buildProgress populated');
 
-  // Verify attack alert type='attack' and monotonic audioEvents
   sim.damageUnit(friendlyTank, 10);
   assert.equal(friendlyTank.hitFlash, 1.0);
   assert.ok(sim.alerts.some((a) => a.type === 'attack' && a.message === 'UNDER ATTACK!'));
@@ -485,7 +462,6 @@ test('Combat targeting, projectiles, Prism Obelisk beams, and victory detection'
     assert.ok(sim.audioEvents[i].seq > sim.audioEvents[i - 1].seq, 'audioEvents seq must be strictly monotonic');
   }
 
-  // Verify Purge Droid chem does NOT detonate Voltaic crystals, while Tank shell DOES
   const vTile = { tx: 36, tz: 36 };
   const vIdx = vTile.tz * MAP_SIZE + vTile.tx;
   sim.map.walkGrid[vIdx] = 1;
@@ -518,7 +494,6 @@ test('Combat targeting, projectiles, Prism Obelisk beams, and victory detection'
   });
   assert.equal(sim.crystalSim.amount[vIdx], 0, 'Tank shell splash MUST detonate Voltaic crystal');
 
-  // Destroy all team 1 buildings -> team 0 wins
   for (const b of sim.buildings) {
     if (b.team === 1) b.hp = 0;
   }
@@ -538,13 +513,11 @@ test('2400-tick AI skirmish: economy, expansion, waves, and zero NaNs', () => {
     enableAI: true,
   });
 
-  // Also give player a power plant so player base stays active during 2400 ticks
   sim.placeBuilding(0, 'power', 8, 66);
 
   for (let t = 0; t < 2400; t++) {
     sim.step(SIM_DT);
     if (t === 800) {
-      // At 40s (inside 50s brutal grace period), AI must not have launched an early solo rush
       const earlyRushers = sim.units.filter(
         (u) => u.team === 1 && u.type !== 'harvester' && Math.hypot(u.x - 134, u.z - 24) > 25
       );
@@ -553,7 +526,6 @@ test('2400-tick AI skirmish: economy, expansion, waves, and zero NaNs', () => {
     if (sim.gameOver) break;
   }
 
-  // Check zero NaNs across all entities and buffers
   for (const u of sim.units) {
     assertAllFinite([u.x, u.y, u.z, u.yaw, u.turretYaw, u.hp, u.roll, u.scoopPhase], `unit(${u.id})`);
   }
@@ -566,7 +538,6 @@ test('2400-tick AI skirmish: economy, expansion, waves, and zero NaNs', () => {
   assertAllFinite(sim.crystalSim.roots, 'crystalSim.roots');
   assertAllFinite(sim.crystalSim.instanceData, 'crystalSim.instanceData');
 
-  // Verify AI expanded base, trained units, and harvested credits
   assert.ok(sim.stats[1].buildingsBuilt >= 4, `AI should build structures (got ${sim.stats[1].buildingsBuilt})`);
   assert.ok(sim.stats[1].unitsBuilt >= 6, `AI should produce units (got ${sim.stats[1].unitsBuilt})`);
   assert.ok(sim.stats[1].harvested > 30, `AI should harvest crystals (got ${sim.stats[1].harvested})`);
@@ -594,7 +565,6 @@ test('Deterministic 20Hz simulation & loaded Harvester explosion', () => {
     assert.equal(simA.units[i].hp, simB.units[i].hp);
   }
 
-  // Loaded harvester explosion scatters crystals and damages nearby enemy
   const harv = simA.units.find((u) => u.team === 0 && u.type === 'harvester');
   harv.cargo = 30;
   harv.cargoVariant = CRYSTAL_VOLTAIC;
@@ -603,6 +573,396 @@ test('Deterministic 20Hz simulation & loaded Harvester explosion', () => {
   simA.damageUnit(harv, 9999);
   simA.step(SIM_DT);
   assert.ok(raider.hp < raiderHp, 'Loaded harvester death must blast nearby units');
+});
+
+// ============================================================================
+// ROUND 3 DEEP RTS SYSTEMS & MAP OVERHAUL VERIFICATION
+// ============================================================================
+
+// 13. Lush Overgrown Map Overhaul & Opening Reconnaissance Vista
+test('Lush overgrown map props (360-440), 11x11 concrete pads, clear 14x14 build zones, and Opening Vista', () => {
+  const allowedProps = new Set(['treeCluster', 'bushMoss', 'megaTower', 'neonSign', 'pipeBridge', 'rockCrag']);
+
+  for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
+    const map = generateMap(mapId);
+    assert.ok(
+      map.props.length >= 360 && map.props.length <= 440,
+      `${mapId}: expected 360-440 props, got ${map.props.length}`
+    );
+
+    const seenTypes = new Set();
+    const crystalIdxSet = new Set(map.initialCrystals.map((c) => c.tz * MAP_SIZE + c.tx));
+
+    for (const p of map.props) {
+      assert.ok(allowedProps.has(p.type), `Invalid prop type: ${p.type}`);
+      seenTypes.add(p.type);
+      assertAllFinite([p.x, p.y, p.z, p.yaw, p.scale], `${mapId}.prop(${p.type})`);
+
+      const tile = map.worldToTile(p.x, p.z);
+      const idx = tile.tz * MAP_SIZE + tile.tx;
+      assert.notEqual(map.biomes[idx], BIOME.ASPHALT, `${mapId}: prop must not block asphalt road`);
+      assert.notEqual(map.biomes[idx], BIOME.CONCRETE, `${mapId}: prop must not sit on concrete pad`);
+      assert.ok(!crystalIdxSet.has(idx), `${mapId}: prop must not cover crystal tile`);
+
+      const inSwZone = tile.tx >= 5 && tile.tx <= 18 && tile.tz >= 60 && tile.tz <= 73;
+      const inNeZone = tile.tx >= 61 && tile.tx <= 74 && tile.tz >= 6 && tile.tz <= 19;
+      assert.ok(!inSwZone && !inNeZone, `${mapId}: prop at (${tile.tx},${tile.tz}) must stay clear of 14x14 spawn build zones`);
+    }
+    assert.equal(seenTypes.size, 6, `${mapId}: all 6 prop categories must be represented`);
+
+    // Verify concrete pads are 11x11 (not 23x23), while 14x14 spawn zone remains walkable & buildable
+    let swConcrete = 0;
+    for (let tz = 60; tz <= 73; tz++) {
+      for (let tx = 5; tx <= 18; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        assert.equal(map.walkGrid[idx], 1, `${mapId}: 14x14 spawn zone must be walkable`);
+        assert.equal(map.buildGrid[idx], 1, `${mapId}: 14x14 spawn zone must be buildable`);
+        if (map.biomes[idx] === BIOME.CONCRETE) swConcrete++;
+      }
+    }
+    assert.equal(swConcrete, 121, `${mapId}: concrete pad around SW spawn should be 11x11 (121 tiles)`);
+  }
+
+  // Opening Reconnaissance Vista: 18-tile radius around Team 0 spawn + nearest crystal field revealed
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const spawn0 = sim.map.spawns[0];
+  assert.equal(sim.fog.getVisibility(spawn0.tx + 15, spawn0.tz - 5), FOG_VISIBLE);
+  assert.equal(sim.fog.getVisibility(24, 58), FOG_VISIBLE, 'Nearest riverbank crystal field must be revealed on init');
+});
+
+// 14. Research Queue & Live Upgrade Bonuses
+test('Research queue, cancellation refund, and all 6 live upgrade bonuses', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', playerFaction: 'glassbone', enableAI: false });
+  sim.teams[0].credits = 8000;
+  sim.placeBuilding(0, 'power', 8, 66, { free: true, instant: true });
+  sim.placeBuilding(0, 'power', 5, 66, { free: true, instant: true });
+  sim.placeBuilding(0, 'droidbay', 8, 69, { free: true, instant: true });
+  sim.placeBuilding(0, 'factory', 5, 69, { free: true, instant: true });
+  sim.placeBuilding(0, 'radar', 14, 69, { free: true, instant: true });
+  sim.placeBuilding(0, 'tech', 14, 71, { free: true, instant: true });
+  const obelisk = sim.placeBuilding(0, 'obelisk', 10, 62, { free: true, instant: true });
+
+  const droid = sim.spawnUnit(0, 'droid', 24, 130);
+  const tank = sim.spawnUnit(0, 'tank', 26, 130);
+  const harv = sim.units.find((u) => u.team === 0 && u.type === 'harvester');
+  const basePower = sim.teams[0].powerProduced;
+  const baseTankMaxHp = tank.maxHp;
+  const baseHarvRate = harv.harvestRate;
+  const baseHarvCap = harv.cargoCapacity;
+  const baseSight = tank.sight;
+
+  // Queue and cancel research refunds credits
+  const credBefore = sim.teams[0].credits;
+  assert.equal(sim.queueResearch(0, 'upg_rad_shield'), true);
+  assert.equal(sim.canQueueResearch(0, 'upg_rad_shield'), false, 'Cannot duplicate queued research');
+  assert.equal(sim.cancelResearch(0, 0), true);
+  assert.equal(sim.teams[0].credits, credBefore, 'Cancel research must refund full cost');
+
+  // Queue all 6 upgrades
+  const allUpgrades = ['upg_rad_shield', 'upg_harv_boost', 'upg_armor_hp', 'upg_voltaic_ammo', 'upg_sensors', 'upg_power_grid'];
+  for (const id of allUpgrades) {
+    assert.equal(sim.queueResearch(0, id), true, `Should queue ${id}`);
+  }
+
+  for (let i = 0; i < 1800; i++) sim.step(SIM_DT);
+  for (const id of allUpgrades) {
+    assert.equal(sim.teams[0].research.has(id), true, `${id} should be researched`);
+  }
+
+  // Verify live bonuses
+  assert.equal(droid.radResist, 0.75, 'upg_rad_shield grants +0.75 radResist on droids');
+  assert.ok(Math.abs(harv.harvestRate - baseHarvRate * 1.35) < 0.01, 'upg_harv_boost +35% harvestRate');
+  assert.equal(harv.cargoCapacity, baseHarvCap + 15, 'upg_harv_boost +15 cargoCapacity');
+  assert.equal(tank.maxHp, Math.round(baseTankMaxHp * 1.2), 'upg_armor_hp +20% maxHp on combat units');
+  assert.equal(tank.sight, baseSight + 3, 'upg_sensors +3 sight range');
+  assert.equal(obelisk.sight, BUILDINGS.obelisk.sight + 3, 'upg_sensors +3 sight on buildings');
+  assert.equal(sim.teams[0].powerProduced, Math.round(basePower * 1.3), 'upg_power_grid +30% Yard/Turbine power');
+
+  // Verify upg_voltaic_ammo (+25% dmg) & upg_power_grid (+20% Obelisk fire rate)
+  const dummy = sim.spawnUnit(1, 'siege', obelisk.x + 5, obelisk.z);
+  const dummyStartHp = dummy.hp;
+  sim._fireWeapon(tank, tank.weapon, dummy);
+  assert.equal(sim.projectiles[sim.projectiles.length - 1].damage, UNITS.tank.weapon.damage * 1.25);
+  sim._fireWeapon(obelisk, obelisk.weapon, dummy);
+  assert.ok(Math.abs(obelisk.cooldown - BUILDINGS.obelisk.weapon.cooldown / 1.2) < 1e-4, 'Obelisk fires 20% faster');
+  assert.ok(dummy.hp < dummyStartHp);
+});
+
+// 15. Veterancy Promotion (2 kills -> Rank 1, 5 kills -> Rank 2 + 3 HP/s regen)
+test('Veterancy promotion at 2 and 5 kills, PROMOTED ★! popup, promote audioEvent, and Elite regen', () => {
+  const sim = new Simulation({ mapId: 'caldera', playerFaction: 'glassbone', enableAI: false });
+  const tank = sim.spawnUnit(0, 'tank', 20, 140);
+  const baseMaxHp = tank.maxHp;
+
+  for (let k = 1; k <= 5; k++) {
+    const victim = sim.spawnUnit(1, 'droid', 22 + k, 140);
+    sim.damageUnit(victim, 9999, tank);
+    if (k === 2) {
+      assert.equal(tank.vetRank, 1, 'Rank 1 at 2 kills');
+      assert.equal(tank.maxHp, Math.round(baseMaxHp * 1.15), '+15% HP at Rank 1');
+    }
+  }
+
+  assert.equal(tank.kills, 5);
+  assert.equal(tank.vetRank, 2, 'Rank 2 at 5 kills');
+  assert.equal(tank.maxHp, Math.round(baseMaxHp * 1.30), '+30% HP at Rank 2');
+  assert.ok(sim.popups.some((p) => p.text === 'PROMOTED ★!' && p.color === '#f5c438'), 'Gold PROMOTED ★! popup emitted');
+  assert.ok(sim.audioEvents.some((e) => e.type === 'promote'), 'promote audioEvent emitted');
+
+  // Verify Elite 3 HP/s regen
+  tank.hp -= 30;
+  const damagedHp = tank.hp;
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT); // 2 seconds -> +6 HP
+  assert.ok(tank.hp >= damagedHp + 5.8, `Elite must regen at 3 HP/s (went from ${damagedHp} to ${tank.hp})`);
+});
+
+// 16. Combat Stances (hold/guard/aggressive), Queued Waypoints & Patrol
+test('Combat stances (hold, guard, aggressive), queued waypoints, and patrol loop', () => {
+  const sim = new Simulation({ mapId: 'caldera', enableAI: false });
+  // Hold stance: never chases out of weapon range
+  const holdTank = sim.spawnUnit(0, 'tank', 40, 40);
+  sim.setUnitStance([holdTank.id], 'hold');
+  const farEnemy = sim.spawnUnit(1, 'droid', 62, 40); // dist 22 > tank range 11
+  for (let i = 0; i < 30; i++) sim.step(SIM_DT);
+  assert.equal(Math.hypot(holdTank.x - 40, holdTank.z - 40) < 0.5, true, 'Hold unit must not chase out of weapon range');
+  farEnemy.hp = 0;
+
+  // Guard stance: chases within 1.4x range then returns
+  const guardTank = sim.spawnUnit(0, 'tank', 40, 60);
+  sim.setUnitStance([guardTank.id], 'guard');
+  const midEnemy = sim.spawnUnit(1, 'droid', 54, 60); // dist 14 <= 11 * 1.4 = 15.4
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT);
+  assert.ok(guardTank.x > 40.5, 'Guard unit should step out to engage threat within 1.4x range');
+  midEnemy.hp = 0;
+  for (let i = 0; i < 80; i++) sim.step(SIM_DT);
+  assert.ok(Math.hypot(guardTank.x - 40, guardTank.z - 60) < 2.0, 'Guard unit must return to guard anchor');
+
+  // Queued waypoints
+  const scout = sim.spawnUnit(0, 'scout', 60, 60);
+  sim.issueMove([scout.id], 68, 60);
+  sim.issueMove([scout.id], 68, 68, { queue: true });
+  assert.equal(scout.waypoints.length, 1);
+  for (let i = 0; i < 120; i++) sim.step(SIM_DT);
+  assert.ok(Math.hypot(scout.x - 68, scout.z - 68) < 2.5, 'Unit must traverse queued waypoints sequentially');
+
+  // Patrol loop
+  const patrolDroid = sim.spawnUnit(0, 'droid', 80, 60);
+  sim.issuePatrol([patrolDroid.id], 80, 60, 92, 60);
+  assert.equal(patrolDroid.patrolPoints.length, 2);
+  let reachedB = false;
+  let returnedA = false;
+  for (let i = 0; i < 200; i++) {
+    sim.step(SIM_DT);
+    if (patrolDroid.x > 90) reachedB = true;
+    if (reachedB && patrolDroid.x < 82) {
+      returnedA = true;
+      break;
+    }
+  }
+  assert.ok(reachedB && returnedA, 'Patrol unit must shuttle between A and B');
+});
+
+// 17. Sapper Engineer Capture/Repair & Repair Depot Auto-Heal
+test('Repair Depot heals nearby units (repair_spark) & Sapper Droid repairs and captures enemy buildings', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.placeBuilding(0, 'power', 8, 66, { free: true, instant: true });
+  sim.placeBuilding(0, 'power', 5, 66, { free: true, instant: true });
+  const depot = sim.placeBuilding(0, 'repairbay', 8, 69, { free: true, instant: true });
+  assert.ok(depot);
+
+  const hurtTank = sim.spawnUnit(0, 'tank', depot.x + 2.5, depot.z);
+  hurtTank.hp = 200;
+  for (let i = 0; i < 25; i++) sim.step(SIM_DT);
+  assert.ok(hurtTank.hp >= 228, `Repair Depot should heal at 24 HP/s (got ${hurtTank.hp})`);
+  assert.ok(sim.effects.some((e) => e.type === 'repair_spark'), 'Repair Depot must emit repair_spark FX');
+
+  // Engineer repairs friendly building
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  yard.hp = yard.maxHp - 100;
+  const engRepair = sim.spawnUnit(0, 'engineer', yard.x - 4, yard.z);
+  sim.issueEngineerAction([engRepair.id], yard.id);
+  for (let i = 0; i < 60; i++) sim.step(SIM_DT);
+  assert.ok(yard.hp > yard.maxHp - 100, 'Sapper Droid must repair friendly building');
+
+  // Engineer captures enemy building
+  const enemyRef = sim.buildings.find((b) => b.team === 1 && b.type === 'refinery');
+  const engCapture = sim.spawnUnit(0, 'engineer', enemyRef.x - 5, enemyRef.z);
+  sim.issueEngineerAction([engCapture.id], enemyRef.id);
+  for (let i = 0; i < 80; i++) {
+    sim.step(SIM_DT);
+    if (enemyRef.team === 0) break;
+  }
+  assert.equal(enemyRef.team, 0, 'Sapper Droid must capture enemy building on contact (range 2.4)');
+  assert.ok(engCapture.hp <= 0, 'Sapper Droid is consumed on capture');
+  assert.ok(sim.alerts.some((a) => a.type === 'capture' && a.message === 'STRUCTURE CAPTURED!'));
+});
+
+// 18. Flying Gunship over River/Cliff, SAM Anti-Air, Flamer & Purge Crystal Suppression
+test('Flying Gunship traverses rivers/cliffs, SAM/Rocket anti-air vs Tank ground-only, and Purge chem reduction', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.placeBuilding(0, 'power', 8, 66, { free: true, instant: true });
+  sim.placeBuilding(0, 'power', 5, 66, { free: true, instant: true });
+  sim.placeBuilding(0, 'tech', 14, 71, { free: true, instant: true });
+  const helipad = sim.placeBuilding(0, 'helipad', 8, 69, { free: true, instant: true });
+  assert.ok(helipad);
+
+  // Train gunship from helipad
+  assert.equal(sim.queueProduction(0, 'vehicle', 'gunship'), true);
+  for (let i = 0; i < 220; i++) sim.step(SIM_DT);
+  const gunship = sim.units.find((u) => u.team === 0 && u.type === 'gunship');
+  assert.ok(gunship, 'Helipad must train Wasp Gunship');
+  assert.equal(gunship.flying, true);
+
+  // Move gunship directly across impassable BIOME.SEEP river at (40, 40) -> (78, 78)
+  const seepTile = { tx: 26, tz: 52 }; // On rustbasin tributary seep (walkGrid === 0)
+  assert.equal(sim.map.walkGrid[seepTile.tz * MAP_SIZE + seepTile.tx], 0);
+  const seepWorld = sim.map.tileToWorld(seepTile.tx, seepTile.tz);
+  sim.issueMove([gunship.id], seepWorld.x, seepWorld.z);
+  for (let i = 0; i < 120; i++) sim.step(SIM_DT);
+  assert.ok(Math.hypot(gunship.x - seepWorld.x, gunship.z - seepWorld.z) < 2.0, 'Gunship must fly directly over walkGrid===0 river');
+  assert.ok(gunship.y >= sim.map.getHeightAtWorld(gunship.x, gunship.z) + 3.5, 'Gunship hovers at hoverHeight 3.8');
+
+  // Ground-only enemy Tank cannot target Gunship; enemy SAM Site CAN target Gunship
+  const enemyTank = sim.spawnUnit(1, 'tank', gunship.x + 4, gunship.z);
+  const hpBeforeTank = gunship.hp;
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT);
+  assert.equal(gunship.hp, hpBeforeTank, 'Ground-only Tank (canHitAir: false) must NOT hit flying Gunship');
+  enemyTank.hp = 0;
+
+  sim.placeBuilding(1, 'power', 62, 15, { free: true, instant: true });
+  const enemySam = sim.placeBuilding(1, 'sam', 64, 15, { free: true, instant: true });
+  assert.ok(enemySam, 'Enemy SAM Site must place');
+  assert.equal(sim.teams[1].lowPower, false, 'Team 1 power must be online for SAM Site');
+  const gunshipNearSam = sim.spawnUnit(0, 'gunship', enemySam.x + 5, enemySam.z);
+  const hpBeforeSam = gunshipNearSam.hp;
+  let sawMissile = false;
+  for (let i = 0; i < 50; i++) {
+    sim.step(SIM_DT);
+    if (sim.projectiles.some((p) => p.type === 'missile')) sawMissile = true;
+  }
+  assert.ok(sawMissile, 'SAM Site must fire missile projectiles');
+  assert.ok(gunshipNearSam.hp < hpBeforeSam, 'SAM Site (canHitAir: true) must hit flying Gunship with missiles');
+
+  // Arc-Rocket Droid fires missiles with bonusVsAir & Flamer fires flame with bonusVsDroid
+  const rocketDroid = sim.spawnUnit(0, 'rocket', 40, 120);
+  const enemyGunship = sim.spawnUnit(1, 'gunship', 45, 120);
+  const gunHpBefore = enemyGunship.hp;
+  sim.issueAttack([rocketDroid.id], enemyGunship.id);
+  for (let i = 0; i < 30; i++) sim.step(SIM_DT);
+  assert.ok(enemyGunship.hp < gunHpBefore, 'Arc-Rocket Droid must hit flying Gunship');
+
+  const flamer = sim.spawnUnit(0, 'flamer', 40, 100);
+  const enemyInf = sim.spawnUnit(1, 'droid', 44, 100);
+  sim.issueAttack([flamer.id], enemyInf.id);
+  let sawFlame = false;
+  for (let i = 0; i < 20; i++) {
+    sim.step(SIM_DT);
+    if (sim.projectiles.some((p) => p.type === 'flame')) sawFlame = true;
+  }
+  assert.ok(sawFlame, 'Thermite Crawler must fire flame projectiles');
+
+  // Purge Droid chem splash reduces crystal density by 4
+  const cTile = { tx: 36, tz: 36 };
+  const cIdx = cTile.tz * MAP_SIZE + cTile.tx;
+  sim.map.walkGrid[cIdx] = 1;
+  sim.map.biomes[cIdx] = BIOME.DIRT;
+  sim.crystalSim.amount[cIdx] = 50;
+  sim.crystalSim.variant[cIdx] = CRYSTAL_VIRIDIAN;
+  const cWorld = sim.map.tileToWorld(cTile.tx, cTile.tz);
+  const purge = sim.spawnUnit(0, 'purge', cWorld.x - 3, cWorld.z);
+  const targetEnemy = sim.spawnUnit(1, 'droid', cWorld.x, cWorld.z);
+  sim.issueAttack([purge.id], targetEnemy.id);
+  for (let i = 0; i < 30; i++) sim.step(SIM_DT);
+  assert.ok(sim.crystalSim.amount[cIdx] <= 46, `Purge chem splash should reduce crystal density (got ${sim.crystalSim.amount[cIdx]})`);
+});
+
+// 19. Building Power Toggle
+test('Building power toggle cuts power consumption to 0 and disables firing & healing', () => {
+  const sim = new Simulation({ mapId: 'caldera', enableAI: false });
+  // Remove starting escort units so only turret can target the test enemy
+  sim.units = sim.units.filter((u) => u.type === 'harvester');
+  sim.placeBuilding(0, 'power', 8, 66, { free: true, instant: true });
+  const turret = sim.placeBuilding(0, 'turret', 15, 63, { free: true, instant: true });
+  const depot = sim.placeBuilding(0, 'repairbay', 8, 69, { free: true, instant: true });
+  const consumedOnline = sim.teams[0].powerConsumed;
+
+  // Power off turret & depot
+  assert.equal(sim.toggleBuildingPower(0, turret.id), true);
+  assert.equal(sim.toggleBuildingPower(0, depot.id), true);
+  assert.equal(
+    sim.teams[0].powerConsumed,
+    consumedOnline - Math.abs(BUILDINGS.turret.power) - Math.abs(BUILDINGS.repairbay.power),
+    'Powered-off buildings must consume 0 power'
+  );
+
+  const enemy = sim.spawnUnit(1, 'droid', turret.x + 5, turret.z);
+  const hurtTank = sim.spawnUnit(0, 'tank', depot.x + 2, depot.z);
+  hurtTank.hp = 200;
+  for (let i = 0; i < 30; i++) sim.step(SIM_DT);
+  assert.equal(enemy.hp, enemy.maxHp, 'Powered-off turret must not fire');
+  assert.equal(hurtTank.hp, 200, 'Powered-off repair depot must not heal');
+
+  // Toggle back on
+  assert.equal(sim.toggleBuildingPower(0, turret.id), false);
+  for (let i = 0; i < 30; i++) sim.step(SIM_DT);
+  assert.ok(enemy.hp < enemy.maxHp, 'Re-powered turret resumes firing');
+});
+
+// 20. Commander Powers: Recon Sweep & Catalyst Strike
+test('Commander Powers: Recon Sweep fog reveal/cooldown & Catalyst Strike beam/damage/Voltaic seeding', () => {
+  const sim = new Simulation({ mapId: 'caldera', enableAI: false });
+  sim.placeBuilding(0, 'power', 8, 66, { free: true, instant: true });
+  sim.placeBuilding(0, 'power', 5, 66, { free: true, instant: true });
+  sim.placeBuilding(0, 'power', 5, 69, { free: true, instant: true });
+  const radar = sim.placeBuilding(0, 'radar', 14, 69, { free: true, instant: true });
+  const tech = sim.placeBuilding(0, 'tech', 14, 71, { free: true, instant: true });
+  const superw = sim.placeBuilding(0, 'superweapon', 8, 69, { free: true, instant: true });
+  assert.ok(radar && tech && superw);
+  assert.equal(sim.teams[0].lowPower, false);
+
+  // Recon Sweep on deep unexplored tile (60, 60) -> world (121, 121)
+  assert.equal(sim.fog.isWorldVisible(121, 121), false);
+  assert.equal(sim.castPower(0, 'recon_sweep', 121, 121), true);
+  assert.equal(sim.teams[0].powerCooldowns.recon_sweep, 35);
+  assert.equal(sim.reconZones.length, 1);
+  assert.equal(sim.fog.isWorldVisible(121, 121), true, 'Recon Sweep must reveal Fog of War');
+  assert.ok(sim.effects.some((e) => e.type === 'recon_ring'), 'Recon Sweep must emit recon_ring FX');
+  assert.equal(sim.castPower(0, 'recon_sweep', 121, 121), false, 'Cannot cast while on cooldown');
+
+  // Verify upg_sensors reduces Recon Sweep cooldown to 22s
+  sim.teams[0].powerCooldowns.recon_sweep = 0;
+  sim.teams[0].research.add('upg_sensors');
+  assert.equal(sim.castPower(0, 'recon_sweep', 100, 100), true);
+  assert.equal(sim.teams[0].powerCooldowns.recon_sweep, 22, 'upg_sensors reduces Recon cooldown to 22s');
+
+  // Catalyst Strike on cluster of enemies & Voltaic crystals
+  const strikeX = 80, strikeZ = 120;
+  const vTile = sim.map.worldToTile(strikeX, strikeZ);
+  const vIdx = vTile.tz * MAP_SIZE + vTile.tx;
+  sim.map.walkGrid[vIdx] = 1;
+  sim.map.biomes[vIdx] = BIOME.DIRT;
+  sim.crystalSim.amount[vIdx] = 70;
+  sim.crystalSim.variant[vIdx] = CRYSTAL_VOLTAIC;
+
+  const targetTank = sim.spawnUnit(1, 'tank', strikeX, strikeZ);
+  const startTankHp = targetTank.hp;
+  assert.equal(sim.castPower(0, 'catalyst_strike', strikeX, strikeZ), true);
+  assert.equal(sim.teams[0].powerCooldowns.catalyst_strike, 90);
+  assert.ok(sim.effects.some((e) => e.type === 'catalyst_beam'), 'Catalyst Strike must emit catalyst_beam FX');
+  assert.ok(targetTank.hp <= startTankHp - 420, `Catalyst Strike must deal 420 AoE damage (remaining ${targetTank.hp})`);
+  assert.equal(sim.crystalSim.amount[vIdx], 0, 'Existing Voltaic crystal must detonate on Catalyst Strike');
+
+  // Verify fresh volatile Voltaic crystals were seeded nearby
+  let seededVoltaic = 0;
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      const idx = (vTile.tz + dz) * MAP_SIZE + (vTile.tx + dx);
+      if (sim.crystalSim.variant[idx] === CRYSTAL_VOLTAIC && sim.crystalSim.amount[idx] > 0) {
+        seededVoltaic++;
+      }
+    }
+  }
+  assert.ok(seededVoltaic >= 1, 'Catalyst Strike must seed volatile Voltaic crystals');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

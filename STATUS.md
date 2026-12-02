@@ -12,7 +12,7 @@
 - [x] **Phase 1**: Research, Locked References & Design Bible (`STATUS.md`, `docs/RESEARCH.md`, `docs/DESIGN_BIBLE.md`, `docs/MOTION_SPEC.md`, `docs/references/`)
 - [x] **Phase 2**: Core Foundation (`tools/serve.mjs`, `src/engine/math.js`, `src/assets/palette.js`, `src/game/config.js`) + 4 Parallel Builder Subagents
 - [x] **Phase 3**: Droid Conversion + Headless Sim Verification (14/14 pass) + Live Browser QA + Round 1 Critic Loop
-- [ ] **Phase 4**: Round 2 Targeted Fixes, Polish & Final Verification
+- [x] **Phase 4**: Round 2 Targeted Fixes + Round 3 Moebius Visual Overhaul & Deep 3-Tier RTS Tech Tree + Final Verification & Critic Sign-Off
 
 ---
 
@@ -65,3 +65,27 @@
   - HIGH-2: Fog of War leaks in `hud.js`, `renderer.js`, and `MESH_CEL_FS`.
   - HIGH-3: Missing `prevX/prevZ/prevYaw` snapshots (20 Hz stutter), `buildAnim` vs `buildProgress` mismatch, `hitFlash` unset, `under_attack` vs `attack` alert styling, `voltaic_burst`/`harvest_spark` audio mismatch, `attacker.kills` unset.
   - MED-4..9: AI early ~25s solo Scout rush, `y=0` raycast offset on `y=2` plateaus, `KeyA`/`KeyS` panning lock, Harvester Refinery dock offset & overflow alert, Power Meter color range & Cancel button tab lock, dirty-flag optimization for `FogOfWar`/`CrystalSim`/minimap/squad-chips.
+
+### Round 2 & Round 3 — Moebius Overhaul, 3-Tier RTS Tech Tree & Final Sign-Off
+- **Round 2 Fixes (`3f5cfe9`)**: Resolved every Round 1 Visual & Gameplay High/Medium defect (`verify-sim.mjs` 14/14 pass).
+- **Round 3 Overhaul**:
+  - **Moebius / Ligne-Claire Visuals**: Added `panelInkTex` (512×512 metal panel seams, concrete/stone fractures, water ripples, brush texture), triplanar mesh ink lines, luminous animated chartreuse/mint acid-green river water, organic terracotta & cliff strata, atmospheric mint depth haze, hardware-instanced lush environment props (`treeCluster`, `bushMoss`, `megaTower`, `neonSign`, `pipeBridge`, `rockCrag`), and weathered chalk-white Bulk Harvester cab.
+  - **Deep 3-Tier RTS Tech Tree**: Expanded to 14 structures (`yard` + 13 buildable), 10 units (`droid`, `rocket`, `engineer`, `purge`, `harvester`, `scout`, `flamer`, `tank`, `siege`, flying `gunship`), 6 research upgrades (`RESEARCH` tab), 2 Commander Powers (`Recon Sweep [V]`, `Catalyst Strike [C]`), Veterancy ranks, Stances (`AGG`/`GRD`/`HLD`), Patrol, Shift-waypoints, Sapper capture, Repair Depot auto-heal, Building Power toggle, and Interactive Tech Tree modal (`TECH [T]`).
+- **Final Verification**:
+  - `node tools/verify-sim.mjs`: **22 passed, 0 failed**.
+  - Live Browser (`agent-browser --session postflesh`): **59.98 FPS**, **0.5–0.7ms renderMs**, **61–67 drawCalls**, `hasFloatRT1: true`, **0 console/page errors**.
+  - Final Visual & Style Critic: **8.2 / 10 — PASS**.
+  - Final Gameplay, Tech Tree & Performance Critic: **8 / 10 — PASS**.
+  - Post-critic polish applied: fixed Gunship hover `wy`/ground shadow alignment, added Fog-of-War popup culling and explored-building picking guard, added inked highway/bridge deck seams & lane markings, and synced powered-off Silo storage handling.
+
+---
+
+## How to Run
+```bash
+node tools/serve.mjs
+# Open http://127.0.0.1:4173/ (or http://127.0.0.1:4173/tools/mesh-preview.html for 3D Mesh Lab)
+```
+Verify headless simulation anytime:
+```bash
+node tools/verify-sim.mjs
+```

@@ -1,14 +1,24 @@
 /**
  * Skirmish AI Commander ('normal' | 'brutal'):
- * - Economy & power grid management
- * - Base expansion & tech progression
- * - Balanced unit production (enforcer droids, purge droids, scouts, tanks, siege, harvesters)
- * - Base defense & harvester protection
- * - Periodic coordinated attack waves
+ * - Economy, storage & power grid management
+ * - Full 3-tier base expansion (radar, repairbay, sam, helipad, superweapon)
+ * - Research upgrade progression (upg_rad_shield, upg_armor_hp, upg_voltaic_ammo, etc.)
+ * - Mixed-arms unit production (droids, rocket, purge, harvesters, scouts, flamer, tank, siege, gunship)
+ * - Periodic Recon Sweep & Catalyst Strike commander powers
+ * - Base defense & coordinated attack waves
  */
 
-import { MAP_SIZE, TILE_SIZE } from '../engine/math.js';
+import { MAP_SIZE } from '../engine/math.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from './config.js';
+
+const AI_RESEARCH_PRIORITY = [
+  'upg_rad_shield',
+  'upg_armor_hp',
+  'upg_voltaic_ammo',
+  'upg_sensors',
+  'upg_harv_boost',
+  'upg_power_grid',
+];
 
 export class AICommander {
   constructor(sim, team = 1, difficulty = 'normal') {
@@ -24,7 +34,8 @@ export class AICommander {
     this.targetHarvesters = this.difficulty === 'brutal' ? 3 : 2;
     this.waveSize = this.difficulty === 'brutal' ? 6 : 5;
     this.waveMaxInterval = this.difficulty === 'brutal' ? 30 : 45;
-    this.maxTurrets = this.difficulty === 'brutal' ? 5 : 3;
+    this.maxTurrets = this.difficulty === 'brutal' ? 4 : 3;
+    this.maxSam = this.difficulty === 'brutal' ? 2 : 1;
     this.maxObelisks = this.difficulty === 'brutal' ? 2 : 1;
     this.maxRefineries = 2;
 
@@ -48,7 +59,9 @@ export class AICommander {
 
     this.handleBuildingPlacement(teamState, myBuildings);
     this.handleBuildingQueue(teamState, myBuildings);
+    this.handleResearch(teamState);
     this.handleUnitProduction(teamState, myBuildings, myUnits);
+    this.handlePowers(teamState, myBuildings);
     this.handleDefense(myBuildings, myUnits);
     this.handleAttackWaves(myBuildings, myUnits);
   }
@@ -70,9 +83,9 @@ export class AICommander {
     const type = teamState.readyBuilding;
     const spot = this.findBuildSpot(type, myBuildings);
     if (spot) {
-      this.sim.placeBuilding(this.team, type, spot.tx, spot.tz);
+      const placed = this.sim.placeBuilding(this.team, type, spot.tx, spot.tz);
+      if (placed) myBuildings.push(placed);
     } else {
-      // Cancel if completely out of space so queue isn't permanently deadlocked
       teamState.readyBuilding = null;
     }
   }
@@ -85,9 +98,8 @@ export class AICommander {
 
     const cx = anchor.tx + Math.floor(anchor.w / 2);
     const cz = anchor.tz + Math.floor(anchor.h / 2);
-    const isDefense = type === 'turret' || type === 'obelisk';
+    const isDefense = type === 'turret' || type === 'sam' || type === 'obelisk';
 
-    // Map center direction to place defenses toward the front lines
     const mapMid = MAP_SIZE * 0.5;
     const dirX = Math.sign(mapMid - cx);
     const dirZ = Math.sign(mapMid - cz);
@@ -104,16 +116,13 @@ export class AICommander {
         const dist = Math.hypot(dx, dz);
         let score = dist;
 
-        // Encourage slight spacing between non-defense buildings so harvesters don't jam
         const hasPadMargin = this.hasOneTileMargin(tx, tz, def.w, def.h);
         if (!hasPadMargin) score += 4.5;
 
         if (isDefense) {
-          // Prefer forward edge facing center (40,40)
           const forwardDot = dx * dirX + dz * dirZ;
           score = Math.abs(dist - 8) - forwardDot * 0.6;
         } else if (type === 'refinery') {
-          // Prefer outer side closer to valley crystals
           score = Math.abs(dist - 5.5) - (dx * dirX + dz * dirZ) * 0.25;
         }
 
@@ -146,15 +155,21 @@ export class AICommander {
     const powerMargin = teamState.powerProduced - teamState.powerConsumed;
     const hasDroidBay = this.hasBuilding(myBuildings, 'droidbay');
     const hasFactory = this.hasBuilding(myBuildings, 'factory');
+    const hasRadar = this.hasBuilding(myBuildings, 'radar');
+    const hasRepairBay = this.hasBuilding(myBuildings, 'repairbay');
     const hasTech = this.hasBuilding(myBuildings, 'tech');
+    const hasHelipad = this.hasBuilding(myBuildings, 'helipad');
+    const hasSuperweapon = this.hasBuilding(myBuildings, 'superweapon');
+
     const refCount = this.countBuildings(myBuildings, 'refinery');
     const siloCount = this.countBuildings(myBuildings, 'silo');
     const turretCount = this.countBuildings(myBuildings, 'turret');
+    const samCount = this.countBuildings(myBuildings, 'sam');
     const obeliskCount = this.countBuildings(myBuildings, 'obelisk');
 
     let desired = null;
 
-    if (powerMargin < 35 || teamState.lowPower) {
+    if (powerMargin < 45 || teamState.lowPower) {
       desired = 'power';
     } else if (!hasDroidBay) {
       desired = 'droidbay';
@@ -162,18 +177,28 @@ export class AICommander {
       desired = 'refinery';
     } else if (!hasFactory) {
       desired = 'factory';
+    } else if (!hasRadar) {
+      desired = 'radar';
     } else if (teamState.credits >= teamState.storageCap * 0.85 && siloCount < 2) {
       desired = 'silo';
     } else if (turretCount < 2) {
       desired = 'turret';
     } else if (refCount < this.maxRefineries && teamState.credits >= 900) {
       desired = 'refinery';
+    } else if (!hasRepairBay && teamState.credits >= 700) {
+      desired = 'repairbay';
+    } else if (hasRadar && samCount < this.maxSam) {
+      desired = 'sam';
     } else if (!hasTech) {
       desired = 'tech';
+    } else if (hasTech && !hasHelipad) {
+      desired = 'helipad';
     } else if (turretCount < this.maxTurrets) {
       desired = 'turret';
     } else if (hasTech && obeliskCount < this.maxObelisks) {
       desired = 'obelisk';
+    } else if (hasTech && !hasSuperweapon && teamState.credits >= 2200) {
+      desired = 'superweapon';
     }
 
     if (desired && this.sim.canQueueProduction(this.team, 'building', desired)) {
@@ -181,43 +206,68 @@ export class AICommander {
     }
   }
 
+  handleResearch(teamState) {
+    if (!teamState.queues?.research || teamState.queues.research.length > 0) return;
+    for (let i = 0; i < AI_RESEARCH_PRIORITY.length; i++) {
+      const id = AI_RESEARCH_PRIORITY[i];
+      if (this.sim.canQueueResearch(this.team, id)) {
+        this.sim.queueResearch(this.team, id);
+        break;
+      }
+    }
+  }
+
   handleUnitProduction(teamState, myBuildings, myUnits) {
     const hasDroidBay = this.hasBuilding(myBuildings, 'droidbay');
     const hasFactory = this.hasBuilding(myBuildings, 'factory');
+    const hasHelipad = this.hasBuilding(myBuildings, 'helipad');
     const hasTech = this.hasBuilding(myBuildings, 'tech');
 
     let harvCount = 0;
     let droidCount = 0;
+    let rocketCount = 0;
     let purgeCount = 0;
     let scoutCount = 0;
+    let flamerCount = 0;
     let tankCount = 0;
     let siegeCount = 0;
+    let gunshipCount = 0;
 
     for (let i = 0; i < myUnits.length; i++) {
       const t = myUnits[i].type;
       if (t === 'harvester') harvCount++;
       else if (t === 'droid') droidCount++;
+      else if (t === 'rocket') rocketCount++;
       else if (t === 'purge') purgeCount++;
       else if (t === 'scout') scoutCount++;
+      else if (t === 'flamer') flamerCount++;
       else if (t === 'tank') tankCount++;
       else if (t === 'siege') siegeCount++;
+      else if (t === 'gunship') gunshipCount++;
     }
 
-    // Emergency harvester reserve
     const needHarvesterUrgently = hasFactory && harvCount === 0;
 
-    if (hasFactory && teamState.queues.vehicle.length === 0) {
+    if ((hasFactory || hasHelipad) && teamState.queues.vehicle.length === 0) {
       let vehType = null;
-      if (harvCount < this.targetHarvesters && (harvCount === 0 || tankCount >= 1)) {
+      if (hasFactory && harvCount < this.targetHarvesters && (harvCount === 0 || tankCount + flamerCount >= 1)) {
         vehType = 'harvester';
-      } else if (hasTech && siegeCount < 2 && teamState.credits >= 1150) {
+      } else if (hasHelipad && gunshipCount < (this.difficulty === 'brutal' ? 3 : 2) && teamState.credits >= 900) {
+        vehType = 'gunship';
+      } else if (hasFactory && hasTech && siegeCount < 2 && teamState.credits >= 1150) {
         vehType = 'siege';
-      } else if (tankCount < 4 || this.sim.rng.next() < 0.7) {
+      } else if (hasFactory && flamerCount < 2 && teamState.credits >= 580) {
+        vehType = 'flamer';
+      } else if (hasFactory && (tankCount < 4 || this.sim.rng.next() < 0.55)) {
         vehType = 'tank';
-      } else if (scoutCount < 3) {
+      } else if (hasFactory && scoutCount < 2) {
         vehType = 'scout';
-      } else {
+      } else if (hasHelipad && teamState.credits >= 900 && this.sim.rng.next() < 0.35) {
+        vehType = 'gunship';
+      } else if (hasFactory) {
         vehType = 'tank';
+      } else if (hasHelipad) {
+        vehType = 'gunship';
       }
 
       if (vehType && this.sim.canQueueProduction(this.team, 'vehicle', vehType)) {
@@ -227,16 +277,49 @@ export class AICommander {
 
     if (hasDroidBay && teamState.queues.droid.length === 0 && !needHarvesterUrgently) {
       let droidType = null;
-      if (hasTech && purgeCount < 4 && teamState.credits >= 320) {
+      if (hasTech && purgeCount < 3 && teamState.credits >= 320) {
         droidType = 'purge';
-      } else if (droidCount < 6) {
+      } else if (rocketCount < 3) {
+        droidType = 'rocket';
+      } else if (droidCount < 5) {
         droidType = 'droid';
+      } else if (rocketCount < 5) {
+        droidType = 'rocket';
       } else if (hasTech && purgeCount < 6) {
         droidType = 'purge';
       }
 
       if (droidType && this.sim.canQueueProduction(this.team, 'droid', droidType)) {
         this.sim.queueProduction(this.team, 'droid', droidType);
+      }
+    }
+  }
+
+  handlePowers(teamState, myBuildings) {
+    if (!teamState.powerCooldowns) return;
+
+    if (
+      this.hasBuilding(myBuildings, 'radar') &&
+      teamState.powerCooldowns.recon_sweep <= 0 &&
+      this.sim.time >= 18
+    ) {
+      const enemyBld = this.sim.buildings.find((b) => b.team !== this.team && b.hp > 0);
+      const tx = enemyBld ? enemyBld.x : 80;
+      const tz = enemyBld ? enemyBld.z : 80;
+      this.sim.castPower(this.team, 'recon_sweep', tx, tz);
+    }
+
+    if (
+      this.hasBuilding(myBuildings, 'superweapon') &&
+      !teamState.lowPower &&
+      teamState.powerCooldowns.catalyst_strike <= 0 &&
+      this.sim.time >= 75
+    ) {
+      const enemyTarget =
+        this.sim.buildings.find((b) => b.team !== this.team && b.hp > 0 && b.type !== 'yard') ||
+        this.sim.buildings.find((b) => b.team !== this.team && b.hp > 0);
+      if (enemyTarget) {
+        this.sim.castPower(this.team, 'catalyst_strike', enemyTarget.x, enemyTarget.z);
       }
     }
   }
@@ -251,7 +334,6 @@ export class AICommander {
     let threat = null;
     let bestThreatDist = Infinity;
 
-    // Check threats near buildings
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       for (let j = 0; j < myBuildings.length; j++) {
@@ -264,7 +346,6 @@ export class AICommander {
       }
     }
 
-    // Check threats near harvesters
     if (!threat) {
       for (let i = 0; i < myUnits.length; i++) {
         const h = myUnits[i];
@@ -289,6 +370,7 @@ export class AICommander {
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
       if (u.type === 'harvester' || !u.weapon) continue;
+      if (threat.flying && !u.weapon.canHitAir) continue;
       if (u.state === 'IDLE' || this.activeDefendingIds.has(u.id)) {
         defenders.push(u.id);
         this.activeDefendingIds.add(u.id);
@@ -320,7 +402,6 @@ export class AICommander {
       }
     }
 
-    // Reserve 2 defenders closest to base as home garrison
     const garrisonReserve = 2;
     if (idleAttackers.length <= garrisonReserve) return;
 
@@ -328,20 +409,25 @@ export class AICommander {
     const homeX = anchor ? anchor.x : (this.team === 1 ? 134 : 24);
     const homeZ = anchor ? anchor.z : (this.team === 1 ? 24 : 134);
 
-    // Sort furthest from home first so the 2 closest to home stay as garrison
     idleAttackers.sort(
       (a, b) => Math.hypot(b.x - homeX, b.z - homeZ) - Math.hypot(a.x - homeX, a.z - homeZ)
     );
     const squad = idleAttackers.slice(0, idleAttackers.length - garrisonReserve);
 
     const hasHeavyOrDroid = squad.some(
-      (u) => u.type === 'tank' || u.type === 'siege' || u.type === 'droid' || u.type === 'purge'
+      (u) =>
+        u.type === 'tank' ||
+        u.type === 'siege' ||
+        u.type === 'flamer' ||
+        u.type === 'gunship' ||
+        u.type === 'droid' ||
+        u.type === 'rocket' ||
+        u.type === 'purge'
     );
     if (!hasHeavyOrDroid && this.waveTimer < this.waveMaxInterval * 1.5) {
       return;
     }
 
-    // Wait briefly for slow droids/tanks finishing their rally walk to join the squad
     if (rallyingHeavy > 0 && squad.length < this.waveSize + 2 && this.waveTimer < this.waveMaxInterval) {
       return;
     }
@@ -352,8 +438,7 @@ export class AICommander {
 
     if (!ready) return;
 
-    // Ensure squad cohesion before advancing so fast scouts don't run ahead solo
-    const anchorUnits = squad.filter((u) => u.type !== 'scout');
+    const anchorUnits = squad.filter((u) => u.type !== 'scout' && !u.flying);
     const centerPool = anchorUnits.length > 0 ? anchorUnits : squad;
     let cx = 0;
     let cz = 0;
@@ -386,7 +471,6 @@ export class AICommander {
     if (enemyHarvesters.length > 0 && this.sim.rng.next() < 0.3) {
       target = enemyHarvesters[0];
     } else if (enemyBuildings.length > 0) {
-      // Pick closest enemy building to center of attack group
       let bestD = Infinity;
       for (let i = 0; i < enemyBuildings.length; i++) {
         const b = enemyBuildings[i];
