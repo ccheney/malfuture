@@ -280,6 +280,8 @@ export class DialogsController {
     this.setOutlines = document.getElementById('set-outlines');
     this.setShadows = document.getElementById('set-shadows');
     this.setBloom = document.getElementById('set-bloom');
+    this.setDayNight = document.getElementById('set-day-night');
+    this.setWeather = document.getElementById('set-weather');
     this.setDevMode = document.getElementById('set-dev-mode');
 
     // Mirrored Menu Screen Controls
@@ -339,7 +341,7 @@ export class DialogsController {
         seed: procDefaults.seed ?? 1337,
         seedText: String(procDefaults.seed ?? 1337),
       },
-      startingCredits: procDefaults.startingCredits || 3000,
+      startingCredits: procDefaults.startingCredits || 1800,
       slots: Array.from({ length: 6 }, (_, i) => ({
         slotIndex: i,
         isHuman: i === 0,
@@ -455,6 +457,8 @@ export class DialogsController {
     bindSwitch(this.setOutlines, 'outlines');
     bindSwitch(this.setShadows, 'shadows');
     bindSwitch(this.setBloom, 'bloom');
+    bindSwitch(this.setDayNight, 'dayNightEnabled');
+    bindSwitch(this.setWeather, 'weatherEnabled');
     bindSwitch(this.setDevMode, 'devMode');
     bindSwitch(this.menuOutlines, 'outlines');
     bindSwitch(this.menuShadows, 'shadows');
@@ -793,7 +797,7 @@ export class DialogsController {
         waterLevel: this.lobbyState.procedural.waterLevel || 'rivers',
         seed,
       },
-      startingCredits: this.lobbyState.startingCredits || 3000,
+      startingCredits: this.lobbyState.startingCredits || 1800,
       devMode: Boolean(this.menuDevMode?.checked ?? this._lastSettings.devMode ?? false),
       playerCount,
     };
@@ -1856,6 +1860,8 @@ export class DialogsController {
     syncChk(this.setOutlines, settings.outlines);
     syncChk(this.setShadows, settings.shadows);
     syncChk(this.setBloom, settings.bloom);
+    syncChk(this.setDayNight, settings.dayNightEnabled);
+    syncChk(this.setWeather, settings.weatherEnabled);
     syncChk(this.setDevMode, settings.devMode);
     syncChk(this.menuOutlines, settings.outlines);
     syncChk(this.menuShadows, settings.shadows);
@@ -1975,7 +1981,7 @@ export class DialogsController {
       },
       playerFaction,
       aiFaction,
-      startingCredits: this.lobbyState.startingCredits || 3000,
+      startingCredits: this.lobbyState.startingCredits || 1800,
       slots: resolvedSlots,
       devMode,
       // Backward-compatible legacy aliases
@@ -2185,6 +2191,7 @@ export class DialogsController {
 
       { id: 'power', col: 1, row: 1.4, kind: 'building' },
       { id: 'refinery', col: 1, row: 5.2, kind: 'building' },
+      { id: 'wall', col: 1, row: 7.6, kind: 'building' },
 
       { id: 'droidbay', col: 2, row: 1.4, kind: 'building', unlocks: ['ENFORCER', 'ROCKET'] },
       { id: 'silo', col: 2, row: 3.4, kind: 'building' },
@@ -2195,6 +2202,8 @@ export class DialogsController {
       { id: 'upg_rad_shield', col: 3, row: 1.5, kind: 'research' },
       { id: 'radar', col: 3, row: 2.7, kind: 'building', unlocks: ['SAPPER', '+SWARMER', '+DISRUPTOR'] },
       { id: 'repairbay', col: 3, row: 6.4, kind: 'building' },
+      { id: 'wallturret', col: 3, row: 7.6, kind: 'building' },
+      { id: 'upg_wall_t2', col: 3, row: 8.7, kind: 'research' },
 
       { id: 'emptower', col: 4, row: 0.0, kind: 'building' },
       { id: 'upg_sensors', col: 4, row: 1.0, kind: 'research' },
@@ -2213,7 +2222,8 @@ export class DialogsController {
       { id: 'upg_voltaic_ammo', col: 5, row: 4.9, kind: 'research' },
       { id: 'upg_swarm_ai', col: 5, row: 6.0, kind: 'research' },
       { id: 'upg_power_grid', col: 5, row: 7.1, kind: 'research' },
-      { id: 'superweapon', col: 5, row: 8.2, kind: 'building' },
+      { id: 'superweapon', col: 5, row: 8.1, kind: 'building' },
+      { id: 'upg_wall_t3', col: 5, row: 9.2, kind: 'research' },
 
       { id: 'catalyst_strike', col: 6, row: 8.2, kind: 'power' },
     ];
@@ -2225,7 +2235,7 @@ export class DialogsController {
     const rowStep = 84;
     const padX = 18;
     const headerH = 44;
-    const maxRow = 8.2;
+    const maxRow = 9.2;
 
     const totalW = padX * 2 + eras.length * colW + (eras.length - 1) * colGap;
     const totalH = headerH + (maxRow + 1) * rowStep + 22;
@@ -2266,7 +2276,7 @@ export class DialogsController {
       const x = padX + spec.col * (colW + colGap);
       const y = headerH + spec.row * rowStep;
       const prereq = def.prereq || [];
-      const prereqsMet = prereq.every((p) => ownedBuildings.has(p));
+      const prereqsMet = prereq.every((p) => ownedBuildings.has(p) || isResearchDone(p));
 
       let status = 'locked';
       let statusLabel = 'LOCKED';

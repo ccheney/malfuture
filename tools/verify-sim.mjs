@@ -7,7 +7,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
-import { SIM_DT, BUILDINGS, UNITS, CRYSTAL_CONFIG, STARTING_CREDITS, FACTIONS, MAP_CATALOG, SALVAGE_INFLUENCE_RADIUS, getDefName, getDefShort, getDefDesc } from '../src/game/config.js';
+import {
+  SIM_DT,
+  BUILDINGS,
+  UNITS,
+  RESEARCH,
+  AI_DIFFICULTIES,
+  CRYSTAL_CONFIG,
+  STARTING_CREDITS,
+  SALVAGE_RELAY_RATE,
+  SALVAGE_SMELTER_RATE,
+  FACTIONS,
+  MAP_CATALOG,
+  SALVAGE_INFLUENCE_RADIUS,
+  getDefName,
+  getDefShort,
+  getDefDesc,
+} from '../src/game/config.js';
 import { generateMap, generateProceduralMap, getSpawnZoneBounds, buildTerrainMesh, deformTerrainVertices, BIOME, TERRAIN_VERTEX_STRIDE } from '../src/game/mapGen.js';
 import { SOUNDTRACK_CATALOG, MusicEngine } from '../src/engine/music.js';
 import { VOICE_CUES } from '../src/engine/audio.js';
@@ -908,7 +924,7 @@ test('Flying Gunship traverses rivers/cliffs, SAM/Rocket anti-air vs Tank ground
 
   // Train gunship from helipad
   assert.equal(sim.queueProduction(0, 'vehicle', 'gunship'), true);
-  for (let i = 0; i < 280; i++) sim.step(SIM_DT);
+  for (let i = 0; i < 320; i++) sim.step(SIM_DT);
   const gunship = sim.units.find((u) => u.team === 0 && u.type === 'gunship');
   assert.ok(gunship, 'Helipad must train Wasp Gunship');
   assert.equal(gunship.flying, true);
@@ -1145,24 +1161,25 @@ test('Orbital Satellite Pass sweeps Fog of War & Alloy Smelter + Salvage Relay i
   sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
   const baseRate = sim.teams[0].alloyIncome;
 
-  // Build Alloy Smelter (extractor) and step 1 tick to update alloyIncome (+4.5/s)
+  // Build Alloy Smelter (extractor) and step 1 tick to update alloyIncome (+SALVAGE_SMELTER_RATE)
   const smelter = sim.placeBuilding(0, 'extractor', sw.tx - 4, sw.tz + 2, { free: true, instant: true });
   assert.ok(smelter);
   sim.step(SIM_DT);
   assert.ok(
-    Math.abs(sim.teams[0].alloyIncome - (baseRate + 4.5)) < 0.05,
-    `Alloy Smelter should add +4.5 Alloy/s (base ${baseRate}, got ${sim.teams[0].alloyIncome})`
+    Math.abs(sim.teams[0].alloyIncome - (baseRate + SALVAGE_SMELTER_RATE)) < 0.05,
+    `Alloy Smelter should add +${SALVAGE_SMELTER_RATE} Alloy/s (base ${baseRate}, got ${sim.teams[0].alloyIncome})`
   );
 
-  // Capture a Salvage Relay with a friendly unit and verify +8.0 Alloy/s income + Alloy buildup
+  // Capture a Salvage Relay with a friendly unit and verify Relay Alloy income + Alloy buildup
   const relay = sim.salvageNodes[0];
   assert.ok(relay && relay.owner === -1);
   const capUnit = sim.spawnUnit(0, 'scout', relay.x, relay.z);
   const alloyBefore = sim.teams[0].alloy;
   for (let i = 0; i < 90; i++) sim.step(SIM_DT);
   assert.equal(relay.owner, 0, 'Unit holding Salvage Relay for 3.5s must capture it');
-  assert.ok(sim.teams[0].alloyIncome >= baseRate + 12.4, `Income must include Smelter + Relay (got ${sim.teams[0].alloyIncome})`);
-  assert.ok(sim.teams[0].alloy > alloyBefore + 25, 'Team Alloy reserve must accumulate over time');
+  const expectedCombo = baseRate + SALVAGE_SMELTER_RATE + SALVAGE_RELAY_RATE;
+  assert.ok(sim.teams[0].alloyIncome >= expectedCombo - 0.1, `Income must include Smelter + Relay (got ${sim.teams[0].alloyIncome})`);
+  assert.ok(sim.teams[0].alloy > alloyBefore + 20, 'Team Alloy reserve must accumulate over time');
   assert.ok(capUnit.hp > 0);
 
   // Trigger active Orbital Satellite Sweep and verify Fog of War clears at satellite ground footprint
@@ -1747,8 +1764,8 @@ test('42-track OST catalog (28 ambient incl. 13 beatless + 14 battle), all 3 fac
 //          SAVE/RESTORE, RADAR ALERTS + 30 VOICES, AND P2P MULTIPLAYER SYNC
 // ============================================================================
 
-// 31 (Test #33). 51 Bespoke Faction Buildings + 39 Non-Humanoid Faction Units + Debris Meshes
-test('51 faction buildings (17x3), 39 non-humanoid faction units (13x3), and debris meshes: 0 NaNs & distinct geometry per faction', () => {
+// 31 (Test #33). 57 Bespoke Faction Buildings + 39 Non-Humanoid Faction Units + Debris Meshes
+test('57 faction buildings (19x3), 39 non-humanoid faction units (13x3), and debris meshes: 0 NaNs & distinct geometry per faction', () => {
   const lib = buildCpuModels();
   assert.ok(lib.buildingsByFaction && lib.unitsByFaction, 'Model library must export buildingsByFaction & unitsByFaction');
   assert.ok(lib.debris?.rubbleMound && lib.debris?.unitWreck, 'Model library must export debris.rubbleMound & debris.unitWreck');
@@ -1756,7 +1773,7 @@ test('51 faction buildings (17x3), 39 non-humanoid faction units (13x3), and deb
   const factions = ['ironbloom', 'glassbone', 'chitin'];
   const buildingTypes = Object.keys(BUILDINGS);
   const unitTypes = Object.keys(UNITS);
-  assert.equal(buildingTypes.length, 17);
+  assert.equal(buildingTypes.length, 19);
   assert.equal(unitTypes.length, 13);
 
   const countModelVerts = (model) => {
@@ -1782,7 +1799,7 @@ test('51 faction buildings (17x3), 39 non-humanoid faction units (13x3), and deb
     }
     assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
   }
-  assert.equal(bldCount, 51, 'All 51 faction buildings validated');
+  assert.equal(bldCount, 57, 'All 57 faction buildings validated');
 
   let unitCount = 0;
   for (const uType of unitTypes) {
@@ -2256,6 +2273,202 @@ test('Ironbloom Syndicate Cybertruck naming helpers and 3D origami mesh validati
     ibScout.parts.body.mesh.vertices.length,
     gbScout.parts.body.mesh.vertices.length,
     'Ironbloom Cybertruck hull vertex count must differ from Glassbone Recon Buggy'
+  );
+});
+
+// 39 (Test #41). Vitrix Crystal Buildability, Zero Damage, Regrowth Blocking & P2P Event Sync
+test('Vitrix crystal buildability: builds cleanly over Viridian & Voltaic tiles, clears footprint, blocks 18s regrowth & syncs clearCrystal net event', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].credits = 8000;
+  const sw = sim.map.spawns[0];
+  const tx = sw.tx - 4;
+  const tz = sw.tz - 1;
+
+  // Seed both Viridian and Voltaic crystals across the 2x2 footprint
+  const idx0 = tz * MAP_SIZE + tx;
+  const idx1 = tz * MAP_SIZE + (tx + 1);
+  sim.crystalSim.amount[idx0] = 85;
+  sim.crystalSim.variant[idx0] = CRYSTAL_VIRIDIAN;
+  sim.crystalSim.amount[idx1] = 90;
+  sim.crystalSim.variant[idx1] = CRYSTAL_VOLTAIC;
+  sim.crystalSim.roots[idx0] = 0.8;
+
+  assert.equal(sim.canPlaceBuilding(0, 'power', tx, tz), true, 'Crystals must never block building placement');
+  assert.equal(sim.getPlacementFailureReason(0, 'power', tx, tz), null);
+
+  const prevNetEvCount = sim._netEvents.length;
+  const pwr = sim.placeBuilding(0, 'power', tx, tz, { instant: true });
+  assert.ok(pwr, 'Building should place directly on top of Viridian & Voltaic crystal tiles');
+  assert.equal(pwr.hp, pwr.maxHp, 'Clearing Voltaic/Viridian crystals under footprint must deal zero damage');
+  assert.equal(sim.crystalSim.amount[idx0], 0, 'Viridian tile under building must be cleared');
+  assert.equal(sim.crystalSim.amount[idx1], 0, 'Voltaic tile under building must be cleared');
+  assert.ok(
+    sim._netEvents.slice(prevNetEvCount).some((ev) => ev.k === 'clearCrystal'),
+    'Host must broadcast clearCrystal net event for P2P client sync'
+  );
+
+  // Place a Seep regrowth seed inside the building footprint & confirm 19s passes with zero regrowth under building
+  sim.map.seepNodes.push({ tx, tz, variant: CRYSTAL_VIRIDIAN });
+  for (let i = 0; i < 380; i++) sim.step(SIM_DT);
+  assert.equal(sim.crystalSim.amount[idx0], 0, 'Vitrix seep regrowth must never regrow underneath an intact building');
+});
+
+// 40 (Test #42). Economy Rebalance + Multi-Tier Faction Walls & Wall Turrets + T2/T3 Upgrades
+test('Economy rebalance, multi-tier faction walls (conn mask, armor, Chitin regen), wall turret combat & T2/T3 upgrades', () => {
+  assert.equal(STARTING_CREDITS, 1800, 'Rebalanced starting credits must equal $1,800');
+  assert.ok(UNITS.harvester.harvestRate < 5.5, 'Harvester harvest rate must be slowed down from original high rate');
+  assert.equal(getDefName(BUILDINGS.wall, 'ironbloom'), 'Blast Wall');
+  assert.equal(getDefName(BUILDINGS.wall, 'glassbone'), 'Prism Barrier');
+  assert.equal(getDefName(BUILDINGS.wall, 'chitin'), 'Carapace Rampart');
+  assert.equal(getDefName(BUILDINGS.wallturret, 'ironbloom'), 'Bastion Gun-Wall');
+
+  const sim = new Simulation({ mapId: 'rustbasin', playerFaction: 'ironbloom', aiFaction: 'glassbone', enableAI: false });
+  sim.teams[0].credits = 9000;
+  sim.teams[0].alloy = 4000;
+  const sw = sim.map.spawns[0];
+
+  sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
+  sim.placeBuilding(0, 'power', sw.tx - 7, sw.tz + 2, { free: true, instant: true });
+  sim.placeBuilding(0, 'droidbay', sw.tx - 4, sw.tz + 2, { free: true, instant: true });
+  sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
+  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
+
+  // Place connected 1x1 wall corner + wall turret
+  const wx = sw.tx + 2;
+  const wz = sw.tz - 1;
+  const wCenter = sim.placeBuilding(0, 'wall', wx, wz, { instant: true });
+  const wEast = sim.placeBuilding(0, 'wallturret', wx + 1, wz, { instant: true });
+  const wSouth = sim.placeBuilding(0, 'wall', wx, wz + 1, { instant: true });
+  assert.ok(wCenter && wEast && wSouth, 'Wall and wall turret segments must place on adjacent 1x1 tiles');
+  assert.equal(wCenter.wallMask & 2, 2, 'Center wall must connect East to adjacent wallturret');
+  assert.equal(wCenter.wallMask & 4, 4, 'Center wall must connect South to adjacent wall');
+  assert.equal(wEast.wallMask & 8, 8, 'East wallturret must connect West to center wall');
+  assert.equal(wCenter.wallTier, 1, 'Initial walls start at Tier 1');
+
+  // Destroy south wall -> center wall mask updates cleanly
+  sim.damageBuilding(wSouth, 99999);
+  sim.step(SIM_DT);
+  assert.equal(wCenter.wallMask & 4, 0, 'Destroying South wall clears South connection bit on neighbor');
+
+  // Verify Wall Turret acquires and fires at nearby enemy
+  const enemy = sim.spawnUnit(1, 'droid', (wx + 3.5) * TILE_SIZE, wz * TILE_SIZE);
+  const startHp = enemy.hp;
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT);
+  assert.ok(enemy.hp < startHp, 'Wall turret must acquire and damage nearby enemies');
+
+  // Research Tier 2 and Tier 3 Wall Fortifications (existing walls upgrade automatically)
+  const t1MaxHp = wCenter.maxHp;
+  assert.equal(sim.queueResearch(0, 'upg_wall_t2'), true);
+  for (let i = 0; i < 360; i++) sim.step(SIM_DT);
+  assert.equal(sim.teams[0].research.has('upg_wall_t2'), true, 'T2 wall upgrade completes');
+  assert.equal(wCenter.wallTier, 2, 'Existing Blast Wall promotes to Tier 2');
+  assert.ok(wCenter.maxHp > t1MaxHp * 1.5, 'T2 wall gains +65% max HP');
+
+  assert.equal(sim.queueResearch(0, 'upg_wall_t3'), true);
+  for (let i = 0; i < 440; i++) sim.step(SIM_DT);
+  assert.equal(sim.teams[0].research.has('upg_wall_t3'), true, 'T3 wall upgrade completes');
+  assert.equal(wCenter.wallTier, 3, 'Existing Blast Wall promotes to Tier 3');
+  assert.ok(wCenter.maxHp > t1MaxHp * 2.3, 'T3 wall gains Citadel HP');
+
+  // Verify T3 wall self-repairs
+  wCenter.hp = wCenter.maxHp - 50;
+  const hpAfterHit = wCenter.hp;
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT);
+  assert.ok(wCenter.hp > hpAfterHit, 'Tier 3 Citadel wall self-repairs passively');
+
+  // Verify Chitin wall passive regen at T1
+  const chitinSim = new Simulation({ mapId: 'rustbasin', playerFaction: 'chitin', enableAI: false });
+  const csw = chitinSim.map.spawns[0];
+  const chWall = chitinSim.placeBuilding(0, 'wall', csw.tx + 2, csw.tz - 1, { free: true, instant: true });
+  assert.ok(chWall);
+  chWall.hp = chWall.maxHp - 30;
+  const chStartHp = chWall.hp;
+  for (let i = 0; i < 40; i++) chitinSim.step(SIM_DT);
+  assert.ok(chWall.hp > chStartHp, 'Chitin bio-carapace walls regenerate passively even at Tier 1');
+});
+
+// 41 (Test #43). Fair Zero-Cheat Fog-of-War AI
+test('Fair zero-cheat Fog-of-War AI: 1.0x income/build rates on all difficulties, zero stipends, and strictly scout-gated intel', () => {
+  for (const [diff, cfg] of Object.entries(AI_DIFFICULTIES)) {
+    assert.equal(cfg.incomeMult, 1.0, `Difficulty ${diff} must have zero income cheat (1.0)`);
+    assert.equal(cfg.buildRateMult, 1.0, `Difficulty ${diff} must have zero build-speed cheat (1.0)`);
+  }
+
+  const sim = new Simulation({ mapId: 'rustbasin', difficulty: 'brutal', enableAI: true });
+  const aiCtrl = sim.aiControllers.find((c) => c.team === 1);
+  assert.ok(aiCtrl, 'Team 1 AI controller must exist');
+  assert.equal(aiCtrl.incomeMult, 1.0);
+  assert.equal(aiCtrl.buildRateMult, 1.0);
+  assert.equal(aiCtrl.knownEnemyBuildings.size, 0, 'AI starts with zero fog-of-war knowledge of enemy buildings');
+  assert.equal(aiCtrl.knownEnemyUnits.size, 0, 'AI starts with zero fog-of-war knowledge of enemy units');
+
+  // Step 5 seconds and confirm team 1 received zero cheat credit stipends
+  const startCredits = sim.teams[1].credits;
+  for (let i = 0; i < 100; i++) sim.step(SIM_DT);
+  assert.ok(sim.teams[1].credits <= startCredits, 'Fair AI receives zero free credit stipends');
+  assert.equal(aiCtrl.knownEnemyBuildings.size, 0, 'Without scouting player base, AI still has zero enemy building intel');
+
+  // Move a team 1 scout into player spawn sight -> intel updates legitimately through Fog of War
+  const swWorld = sim.map.tileToWorld(sim.map.spawns[0].tx, sim.map.spawns[0].tz);
+  sim.spawnUnit(1, 'scout', swWorld.x + 4, swWorld.z);
+  for (let i = 0; i < 30; i++) sim.step(SIM_DT);
+  assert.ok(aiCtrl.knownEnemyBuildings.size >= 1, 'Scout entering enemy sight discovers enemy buildings via team fog');
+});
+
+// 42 (Test #44). Dynamic Weather, Day/Night Toggles, Snow Tracks & Windstorm Airborne Crashes
+test('Dynamic Weather & Day/Night toggles, snow accumulation + snowTrackGrid carving, and windstorm airborne deflection & crashes', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sw = sim.map.spawns[0];
+
+  // Toggle Day/Night & Weather off -> locks cleanly to clear daytime
+  sim.setTimeOfDay(0.04);
+  sim.setDayNightEnabled(false);
+  assert.equal(sim.dayNight.enabled, false);
+  for (let i = 0; i < 120; i++) sim.step(SIM_DT);
+  assert.ok(Math.abs(sim.dayNight.timeOfDay - 0.28) < 0.08, 'Disabling Day/Night settles cleanly toward daytime');
+
+  sim.setWeather('blizzard', { instant: true });
+  assert.equal(sim.weather.type, 'blizzard');
+  assert.ok(sim.weather.snowDepth > 0.9, 'Instant blizzard builds full snow depth');
+
+  // Drive a tank across snow -> stamps snowTrackGrid & increments snowTrackVersion
+  const tank = sim.spawnUnit(0, 'tank', (sw.tx + 2) * TILE_SIZE, sw.tz * TILE_SIZE);
+  const startVer = sim.snowTrackVersion;
+  sim.issueMove([tank.id], (sw.tx + 8) * TILE_SIZE, sw.tz * TILE_SIZE);
+  for (let i = 0; i < 50; i++) sim.step(SIM_DT);
+  let stampedCells = 0;
+  for (let i = 0; i < sim.snowTrackGrid.length; i++) {
+    if (sim.snowTrackGrid[i] > 0) stampedCells++;
+  }
+  assert.ok(stampedCells > 0, 'Ground vehicles moving across snow must carve tracks into snowTrackGrid');
+  assert.ok(sim.snowTrackVersion > startVer, 'Carving snow tracks increments snowTrackVersion for GPU upload');
+
+  // Turn weather off -> reverts smoothly to clear
+  sim.setWeatherEnabled(false);
+  assert.equal(sim.weather.enabled, false);
+  assert.equal(sim.weather.type, 'clear', 'Disabling weather forces clear conditions');
+
+  // Enable windstorm & force gunship drift directly into a tall obstacle building -> crashes!
+  sim.setWeatherEnabled(true);
+  sim.setWeather('windstorm', { instant: true });
+  sim.weather.windAngle = 0; // Blow strictly +X
+  sim.weather.windSpeed = 16;
+  sim.weather.windX = 16;
+  sim.weather.windZ = 0;
+
+  const tech = sim.placeBuilding(0, 'tech', sw.tx - 4, sw.tz - 2, { free: true, instant: true });
+  assert.ok(tech);
+  const gunship = sim.spawnUnit(0, 'gunship', tech.x - 1.6, tech.z);
+  const gStartX = gunship.x;
+  let sawWindRoll = false;
+  for (let i = 0; i < 100 && gunship.hp > 0; i++) {
+    sim.step(SIM_DT);
+    if (Math.abs(gunship.windRoll || 0) > 0.001) sawWindRoll = true;
+  }
+  assert.ok(sawWindRoll || gunship.hp <= 0, 'Windstorm must buffet airborne Gunship with visible windRoll');
+  assert.ok(
+    gunship.hp <= 0 && (sim.popups.some((p) => p.text === 'WIND CRASH!') || gunship.x > gStartX),
+    'Severe wind pushing Gunship into a tall building destroys it with WIND CRASH!'
   );
 });
 

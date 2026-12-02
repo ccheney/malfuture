@@ -256,6 +256,25 @@ export class ComicRenderer {
     this.fogTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.biomeTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.influenceTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.snowTrackSize = 256;
+    this.snowTrackTex = createTexture2D(
+      gl,
+      this.snowTrackSize,
+      this.snowTrackSize,
+      gl.R8,
+      gl.RED,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array(this.snowTrackSize * this.snowTrackSize),
+      {
+        minFilter: gl.LINEAR,
+        magFilter: gl.LINEAR,
+        wrapS: gl.CLAMP_TO_EDGE,
+        wrapT: gl.CLAMP_TO_EDGE,
+      },
+    );
+    this._lastSnowTrackVersion = -1;
+    this._envUniforms = { snow: 0, wetness: 0, night: 0, lightning: 0 };
+    this._baseSunDir = Vec3.normalize(new Float32Array(3), [0.65, 0.68, 0.34]);
     this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._biomePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
@@ -317,6 +336,7 @@ export class ComicRenderer {
     this._lastPropsVersion = -1;
     this._lastTerrainVersion = -1;
     this._lastCraterTexVersion = -1;
+    this._lastSnowTrackVersion = -1;
     this._lastInfluenceSim = null;
     this._lastCraterHeatRefresh = -10;
     this._lastFogRef = null;
@@ -1286,6 +1306,7 @@ export class ComicRenderer {
     this._lastPropsVersion = -1;
     this._lastTerrainVersion = -1;
     this._lastCraterTexVersion = -1;
+    this._lastSnowTrackVersion = -1;
     this._lastInfluenceSim = null;
     this._lastCraterHeatRefresh = -10;
     this._lastFogRef = null;
@@ -1679,7 +1700,10 @@ export class ComicRenderer {
     const cSys = sim?.crystalSim || sim?.crystals || sim?.map || this.map || null;
     const rootVersion = cSys?.renderVersion !== undefined ? cSys.renderVersion : cSys?.version;
     const rootDirty = cSys !== this._lastRootRef || rootVersion === undefined || rootVersion !== this._lastRootVersion;
-    if (!rootDirty) return;
+    if (!rootDirty) {
+      this._updateSnowTrackTexture(sim);
+      return;
+    }
 
     this._lastRootRef = cSys;
     if (rootVersion !== undefined) {
@@ -1688,6 +1712,7 @@ export class ComicRenderer {
 
     if (cSys?.rootTexData && cSys.rootTexData.length >= total * 4) {
       this._uploadMapTex(this.rootTex, cSys.rootTexData, size, size);
+      this._updateSnowTrackTexture(sim);
       return;
     }
 
@@ -1722,6 +1747,21 @@ export class ComicRenderer {
       rPix[p + 3] = 255;
     }
     this._uploadMapTex(this.rootTex, rPix, size, size);
+    this._updateSnowTrackTexture(sim);
+  }
+
+  _updateSnowTrackTexture(sim) {
+    const grid = sim?.snowTrackGrid;
+    if (!grid || !this.snowTrackTex) return;
+    const ver = sim.snowTrackVersion ?? 0;
+    if (ver === this._lastSnowTrackVersion) return;
+    this._lastSnowTrackVersion = ver;
+    const sz = sim.snowTrackSize || this.snowTrackSize || 256;
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.snowTrackTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sz, sz, gl.RED, gl.UNSIGNED_BYTE, grid);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   }
 
   _gatherCrystalInstances(sim, time) {
@@ -2031,6 +2071,86 @@ export class ComicRenderer {
     Mat4.multiply(this._lightViewProj, this._lightProj, this._lightView);
   }
 
+  _updateEnvironmentLighting(sim) {
+    const dn = sim?.dayNight;
+    const t = dn && dn.enabled !== false ? (dn.timeOfDay ?? 0.28) : 0.28;
+    const w = sim?.weather;
+    const wEnabled = w && w.enabled !== false;
+
+    const elev = Math.cos((t - 0.35) * Math.PI * 2);
+    // Night blend: 0 during bright day (t ~ 0.28), smooth ramp to 1 at dusk/midnight/predawn (e.g. t=0.04 -> 1.0)
+    const night = clamp((-elev + 0.16) / 0.52, 0, 1);
+    const nightSmooth = night * night * (3 - 2 * night);
+    // Dawn/Dusk twilight warmth around solar horizon crossing (elev ~ 0)
+    const twilight = clamp(1 - Math.abs(elev) / 0.42, 0, 1) * (1 - nightSmooth * 0.45);
+
+    // Sun sweeps East -> Overhead -> West during day; moonlight holds high directional key at night
+    const sunAz = (t - 0.35) * Math.PI * 2;
+    const dayX = 0.65 * Math.cos(sunAz * 0.65) + 0.22 * Math.sin(sunAz);
+    const dayY = Math.max(0.32, 0.36 + 0.46 * Math.max(0, elev));
+    const dayZ = 0.34;
+    const nightX = -0.45;
+    const nightY = 0.72;
+    const nightZ = 0.52;
+    this.sunDir[0] = lerp(dayX, nightX, nightSmooth);
+    this.sunDir[1] = lerp(dayY, nightY, nightSmooth);
+    this.sunDir[2] = lerp(dayZ, nightZ, nightSmooth);
+    Vec3.normalize(this.sunDir, this.sunDir);
+
+    const overcast = wEnabled
+      ? clamp((w.precipIntensity || 0) * 0.45 + (w.type === 'windstorm' ? 0.22 : 0), 0, 0.62)
+      : 0;
+    const baseSun = PALETTE.sunLight;
+    const baseAmb = PALETTE.skyAmbient;
+    const baseShad = PALETTE.shadowTint;
+    const baseHaze = PALETTE.haze;
+
+    // Warm dawn/dusk sun -> cool moonlight at night
+    let sr = lerp(baseSun[0], 0.26, nightSmooth) + twilight * 0.24;
+    let sg = lerp(baseSun[1], 0.36, nightSmooth) - twilight * 0.04;
+    let sb = lerp(baseSun[2], 0.58, nightSmooth) - twilight * 0.22;
+    const sunDim = 1.0 - overcast * 0.48;
+    this.sunColor[0] = clamp(sr * sunDim, 0.12, 1.35);
+    this.sunColor[1] = clamp(sg * sunDim, 0.14, 1.35);
+    this.sunColor[2] = clamp(sb * lerp(sunDim, 1.0, 0.25), 0.18, 1.35);
+
+    this.skyAmbient[0] = lerp(baseAmb[0], 0.15, nightSmooth) * (1.0 - overcast * 0.25);
+    this.skyAmbient[1] = lerp(baseAmb[1], 0.21, nightSmooth) * (1.0 - overcast * 0.20);
+    this.skyAmbient[2] = lerp(baseAmb[2], 0.36, nightSmooth);
+
+    this.shadowTint[0] = lerp(baseShad[0], 0.16, nightSmooth);
+    this.shadowTint[1] = lerp(baseShad[1], 0.20, nightSmooth);
+    this.shadowTint[2] = lerp(baseShad[2], 0.32, nightSmooth);
+
+    const snowHazeBoost = (wEnabled ? (w.snowDepth || 0) : 0) * 0.18 * (1 - nightSmooth * 0.7);
+    this.hazeColor[0] = clamp(lerp(baseHaze[0], 0.06, nightSmooth) + snowHazeBoost, 0, 1);
+    this.hazeColor[1] = clamp(lerp(baseHaze[1], 0.09, nightSmooth) + snowHazeBoost, 0, 1);
+    this.hazeColor[2] = clamp(lerp(baseHaze[2], 0.17, nightSmooth) + snowHazeBoost * 1.15, 0, 1);
+
+    this._envUniforms.snow = wEnabled ? (w.snowDepth || 0) : (w?.snowDepth || 0);
+    this._envUniforms.wetness = wEnabled ? (w.wetness || 0) : (w?.wetness || 0);
+    this._envUniforms.night = nightSmooth;
+    this._envUniforms.lightning = wEnabled ? (w.lightningFlash || 0) : 0;
+  }
+
+  _shouldSkipPart(part, entity, isBuilding) {
+    if (!part || !part.vao || !part.indexCount) return true;
+    const role = part.role || 'body';
+    if (!isBuilding) {
+      if (role === 'cargo' && (entity?.cargo || 0) <= 0) return true;
+      return false;
+    }
+    const mask = entity?.wallMask || 0;
+    const tier = entity?.wallTier || 1;
+    if (role === 'connN' && !(mask & 1)) return true;
+    if (role === 'connE' && !(mask & 2)) return true;
+    if (role === 'connS' && !(mask & 4)) return true;
+    if (role === 'connW' && !(mask & 8)) return true;
+    if (role === 'tier2' && tier < 2) return true;
+    if (role === 'tier3' && tier < 3) return true;
+    return false;
+  }
+
   _bindCommonLightingUniforms(program, camera, time) {
     const gl = this.gl;
     const u = program._uniforms;
@@ -2052,6 +2172,10 @@ export class ComicRenderer {
     if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.ignoreFog ? 1.0 : 0.0);
     if (u.uTime) gl.uniform1f(u.uTime, time);
     if (u.uShadowEnabled) gl.uniform1f(u.uShadowEnabled, this.graphics.shadows ? 1.0 : 0.0);
+    if (u.uWeatherSnow) gl.uniform1f(u.uWeatherSnow, this._envUniforms.snow);
+    if (u.uWeatherWetness) gl.uniform1f(u.uWeatherWetness, this._envUniforms.wetness);
+    if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
+    if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
 
     if (u.uPointLightCount) gl.uniform1i(u.uPointLightCount, this._pointLightCount);
     if (u['uPointLightPosRad[0]'] || u.uPointLightPosRad) {
@@ -2163,6 +2287,7 @@ export class ComicRenderer {
         } else if (moving && (entity.type === 'droid' || entity.type === 'purge')) {
           ty = Math.abs(Math.sin(walkPhase)) * 0.06;
         }
+        if (entity.windRoll) rz += entity.windRoll;
       } else if (role === 'jaw' || role === 'scoop') {
         if (stateStr === 'harvesting') {
           rx = -0.05 + Math.sin(time * Math.PI * 2 * 4.5) * 0.2;
@@ -2492,8 +2617,7 @@ export class ComicRenderer {
       const parts = item.model.parts;
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
-        if (!part.vao || !part.indexCount) continue;
-        if (!item.isBuilding && part.role === 'cargo' && (item.entity.cargo || 0) <= 0) continue;
+        if (this._shouldSkipPart(part, item.entity, item.isBuilding)) continue;
         this._computePartMatrix(
           this._worldPartMat,
           this._modelMat,
@@ -2613,6 +2737,12 @@ export class ComicRenderer {
       gl.bindTexture(gl.TEXTURE_2D, this.influenceTex);
       if (tProg._uniforms.uInfluenceTex) gl.uniform1i(tProg._uniforms.uInfluenceTex, 7);
 
+      if (this.snowTrackTex) {
+        gl.activeTexture(gl.TEXTURE8);
+        gl.bindTexture(gl.TEXTURE_2D, this.snowTrackTex);
+        if (tProg._uniforms.uSnowTrackTex) gl.uniform1i(tProg._uniforms.uSnowTrackTex, 8);
+      }
+
       let showInfluence = 0.0;
       const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
       if (showGrid) {
@@ -2661,12 +2791,17 @@ export class ComicRenderer {
         gl.uniform1f(u.uHitFlash, item.hitFlash);
         gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
         gl.uniform1f(u.uBuildProgress, item.buildProgress);
+        if (u.uEntitySnow) {
+          const snowAmt = item.isBuilding
+            ? (item.buildProgress >= 0.99 ? (item.entity?.snowCover ?? this._envUniforms.snow * 0.92) : 0.0)
+            : (item.entity?.snowCover ?? (item.entity?.flying ? 0.0 : this._envUniforms.snow * 0.5));
+          gl.uniform1f(u.uEntitySnow, clamp(snowAmt, 0, 1));
+        }
 
         const parts = item.model.parts;
         for (let p = 0; p < parts.length; p++) {
           const part = parts[p];
-          if (!part.vao || !part.indexCount) continue;
-          if (!item.isBuilding && part.role === 'cargo' && (item.entity.cargo || 0) <= 0) continue;
+          if (this._shouldSkipPart(part, item.entity, item.isBuilding)) continue;
 
           this._computePartMatrix(
             this._worldPartMat,
@@ -2849,6 +2984,7 @@ export class ComicRenderer {
     gl.uniform3fv(u.uInkColor, this.inkColor);
     gl.uniform1f(u.uBloomStrength, this.graphics.bloom ? 0.92 : 0.0);
     if (u.uOutlineStrength) gl.uniform1f(u.uOutlineStrength, this.graphics.outlines ? 1.0 : 0.0);
+    if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     this._stats.drawCalls++;
@@ -4657,6 +4793,9 @@ export class ComicRenderer {
     // 4c. Pooled Battlefield Physics Particles (sparks, tumbling debris/shards, smoke, dust, embers)
     this._renderPooledParticles(sim, camera);
 
+    // 4d. 3D Volumetric Precipitation & Wind Streaks (rain, downpour, snow, blizzard, windstorm)
+    this._drawWeatherParticles(sim, camera, time);
+
     // 5. Salvage Relay Ground Rings + Active Orbital Pass Footprint + UI Ripples
     const salvageList = sim?.salvageNodes || [];
     for (let i = 0; i < salvageList.length; i++) {
@@ -4802,6 +4941,148 @@ export class ComicRenderer {
   /**
    * Render a full battlefield frame from sim state, camera, and UI overlay state.
    */
+  _drawWeatherParticles(sim, camera, time) {
+    const w = sim?.weather;
+    if (!w || w.enabled === false) return;
+    const type = w.type || 'clear';
+    if (type === 'clear') return;
+
+    const precip = clamp(w.precipIntensity ?? (type === 'windstorm' ? 0.35 : 0.7), 0, 1);
+    const windSpeed = w.windSpeed ?? 2.0;
+    if (precip < 0.02 && type !== 'windstorm') return;
+
+    const cx = camera.targetX ?? 80;
+    const cz = camera.targetZ ?? 80;
+    const span = 64.0;
+    const halfSpan = span * 0.5;
+    const baseY = this.sampleTerrainHeight(cx, cz);
+
+    const isRain = type === 'rain' || type === 'downpour';
+    const isSnow = type === 'snow' || type === 'blizzard';
+    const isWind = type === 'windstorm';
+
+    const hash01 = (n) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    };
+
+    const wx = w.windX || 0.25;
+    const wz = w.windZ || 0.15;
+
+    if (isRain) {
+      const count = type === 'downpour' ? 240 : 115;
+      const fallSpd = type === 'downpour' ? 28.0 : 21.0;
+      const skyH = 22.0;
+      const streakH = type === 'downpour' ? 1.55 : 1.05;
+      const col = type === 'downpour' ? [0.72, 0.88, 1.0] : [0.68, 0.84, 0.98];
+      const streakAlpha = type === 'downpour' ? 0.62 : 0.44;
+      const slantX = (wx * 0.085) || 0.14;
+      const slantZ = (wz * 0.085) || 0.08;
+
+      for (let i = 0; i < count; i++) {
+        const h1 = hash01(i * 3.1 + 1.0);
+        const h2 = hash01(i * 5.7 + 2.0);
+        const h3 = hash01(i * 9.3 + 4.0);
+        const driftX = h1 * span + wx * 0.55 * time;
+        const driftZ = h2 * span + wz * 0.55 * time;
+        const px = cx + ((((driftX - cx + halfSpan) % span) + span) % span) - halfSpan;
+        const pz = cz + ((((driftZ - cz + halfSpan) % span) + span) % span) - halfSpan;
+        const phase = (time * (fallSpd / skyH) + h3) % 1.0;
+        const py = baseY + (1.0 - phase) * skyH;
+
+        this._pushGroundLine(
+          px, py + streakH, pz,
+          px + slantX, py, pz + slantZ,
+          0.026,
+          col,
+          0.35,
+          streakAlpha * precip,
+          0,
+        );
+
+        // Downpour surface splash rings on a deterministic subset hitting terrain
+        if (type === 'downpour' && i < 48 && phase > 0.92) {
+          const gy = this.sampleTerrainHeight(px, pz) + 0.06;
+          const r = 0.22 + ((phase - 0.92) / 0.08) * 0.35;
+          this._pushFxQuad(
+            [px - r, gy, pz - r],
+            [px + r, gy, pz - r],
+            [px + r, gy, pz + r],
+            [px - r, gy, pz + r],
+            col,
+            0.4,
+            0.38 * precip,
+            3.0,
+            0,
+          );
+        }
+      }
+    } else if (isSnow) {
+      const count = type === 'blizzard' ? 260 : 135;
+      const fallSpd = type === 'blizzard' ? 6.8 : 2.9;
+      const skyH = 19.0;
+      const col = [0.92, 0.96, 1.0];
+      const windPush = type === 'blizzard' ? 0.95 : 0.42;
+
+      for (let i = 0; i < count; i++) {
+        const h1 = hash01(i * 2.9 + 7.0);
+        const h2 = hash01(i * 4.3 + 11.0);
+        const h3 = hash01(i * 7.1 + 19.0);
+        const swirl = Math.sin(time * 2.2 + i * 1.7) * (type === 'blizzard' ? 1.4 : 0.7);
+        const driftX = h1 * span + wx * windPush * time + swirl;
+        const driftZ = h2 * span + wz * windPush * time + Math.cos(time * 1.9 + i) * 0.6;
+        const px = cx + ((((driftX - cx + halfSpan) % span) + span) % span) - halfSpan;
+        const pz = cz + ((((driftZ - cz + halfSpan) % span) + span) % span) - halfSpan;
+        const phase = (time * (fallSpd / skyH) + h3) % 1.0;
+        const py = baseY + (1.0 - phase) * skyH;
+        const sz = (0.09 + (i % 4) * 0.032) * (type === 'blizzard' ? 1.2 : 1.0);
+
+        this._pushBillboardQuad(
+          px,
+          py,
+          pz,
+          sz,
+          sz,
+          camera,
+          col,
+          0.35,
+          (type === 'blizzard' ? 0.85 : 0.72) * precip,
+          1.0,
+        );
+      }
+    }
+
+    // Wind shear ribbons for windstorms & blizzards
+    if (isWind || type === 'blizzard') {
+      const count = isWind ? 90 : 48;
+      const col = isWind ? [0.78, 0.72, 0.62] : [0.88, 0.93, 0.98];
+      const lenScale = clamp(windSpeed * 0.22, 1.4, 4.2);
+      const wLen = Math.hypot(wx, wz) || 1;
+      const dirX = (wx / wLen) * lenScale;
+      const dirZ = (wz / wLen) * lenScale;
+
+      for (let i = 0; i < count; i++) {
+        const h1 = hash01(i * 6.1 + 31.0);
+        const h2 = hash01(i * 8.3 + 37.0);
+        const h3 = hash01(i * 3.7 + 41.0);
+        const driftX = h1 * span + wx * 1.35 * time;
+        const driftZ = h2 * span + wz * 1.35 * time;
+        const px = cx + ((((driftX - cx + halfSpan) % span) + span) % span) - halfSpan;
+        const pz = cz + ((((driftZ - cz + halfSpan) % span) + span) % span) - halfSpan;
+        const py = this.sampleTerrainHeight(px, pz) + 0.6 + h3 * 7.5;
+        this._pushGroundLine(
+          px, py, pz,
+          px + dirX, py - 0.15, pz + dirZ,
+          isWind ? 0.045 : 0.038,
+          col,
+          0.25,
+          isWind ? 0.34 : 0.42,
+          0,
+        );
+      }
+    }
+  }
+
   render(sim, camera, uiState = null, time = 0, alpha = 1) {
     this._stats.drawCalls = 0;
     this._stats.triangles = 0;
@@ -4811,6 +5092,7 @@ export class ComicRenderer {
     this._lastRenderTime = time;
 
     camera.setAspect(this.width, this.height);
+    this._updateEnvironmentLighting(sim);
 
     const camBounds = this._computeAmbientCullBounds(camera);
     const sSpan = 52.0;
@@ -5006,11 +5288,13 @@ export class ComicRenderer {
         cargoCapacity: 35,
         built: true,
         buildProgress: 1.0,
+        wallMask: (id === 'wall' || id === 'wallturret') ? (2 | 8) : 0,
+        wallTier: 1,
       };
       const parts = model.parts;
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
-        if (!part.vao || !part.indexCount) continue;
+        if (this._shouldSkipPart(part, dummyEntity, isBuilding)) continue;
         this._computePartMatrix(partWorld, baseIdentity, part, dummyEntity, isBuilding, 0.35, null, parts);
         gl.uniformMatrix4fv(u.uModel, false, partWorld);
         gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(partWorld));
@@ -5095,6 +5379,7 @@ export class ComicRenderer {
     if (this.fogTex) gl.deleteTexture(this.fogTex);
     if (this.biomeTex) gl.deleteTexture(this.biomeTex);
     if (this.influenceTex) gl.deleteTexture(this.influenceTex);
+    if (this.snowTrackTex) gl.deleteTexture(this.snowTrackTex);
     if (this._crystalInstVbo) gl.deleteBuffer(this._crystalInstVbo);
     if (this._voltaicInstVbo) gl.deleteBuffer(this._voltaicInstVbo);
     for (const vao of this._crystalVaos.values()) {

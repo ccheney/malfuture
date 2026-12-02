@@ -123,6 +123,10 @@
           <span class="orbital-dot" aria-hidden="true"></span>
           <span id="orbital-status-text">SAT ORBIT</span>
         </div>
+        <div id="env-status-pill" class="env-pill" title="Current Time of Day & Weather Conditions">
+          <span id="env-status-icon" class="env-icon" aria-hidden="true">☀</span>
+          <span id="env-status-text">DAY · CLEAR</span>
+        </div>
         <span id="dev-mode-pill" class="dev-pill" hidden title="Dev Mode Active: All Tech Tree unlocks normally, all builds/research are FREE ($0)">FREE BUILD</span>
         <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Click or B)">
           <span class="alert-dot" aria-hidden="true"></span>
@@ -622,10 +626,10 @@
                 <div class="lobby-credits-block">
                   <span class="lobby-opt-label">STARTING CREDITS</span>
                   <div id="lobby-credits-group" class="lobby-seg-group" role="group" aria-label="Starting Credits">
-                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="1500" aria-pressed="false">$1,500</button>
-                    <button type="button" class="comic-btn lobby-seg-btn active" data-credits="3000" aria-pressed="true">$3,000</button>
-                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="6000" aria-pressed="false">$6,000</button>
-                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="12000" aria-pressed="false">$12,000</button>
+                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="1200" aria-pressed="false">$1,200</button>
+                    <button type="button" class="comic-btn lobby-seg-btn active" data-credits="1800" aria-pressed="true">$1,800</button>
+                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="3500" aria-pressed="false">$3,500</button>
+                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="8000" aria-pressed="false">$8,000</button>
                   </div>
                 </div>
 
@@ -823,6 +827,14 @@
             <div class="setting-switch-row">
               <label for="set-bloom" class="switch-label">NEON BLOOM GLOW</label>
               <input type="checkbox" switch id="set-bloom" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-day-night" class="switch-label">DAY / NIGHT CYCLE</label>
+              <input type="checkbox" switch id="set-day-night" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-weather" class="switch-label">DYNAMIC WEATHER</label>
+              <input type="checkbox" switch id="set-weather" class="pf-switch" checked>
             </div>
             <div class="setting-row">
               <label for="set-pan-speed" class="setting-label">

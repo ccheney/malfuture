@@ -14,11 +14,12 @@ export const FOG_EXPLORED = 1;
 export const FOG_VISIBLE = 2;
 
 export class FogOfWar {
-  constructor(size = MAP_SIZE) {
+  constructor(size = MAP_SIZE, opts = {}) {
     this.size = size;
     const N = size * size;
     this.grid = new Uint8Array(N);
-    this.texData = new Uint8Array(N * 4);
+    this._trackTexture = opts?.trackTexture !== false;
+    this.texData = this._trackTexture ? new Uint8Array(N * 4) : null;
     this.version = 1;
     this.syncTexData();
   }
@@ -90,6 +91,7 @@ export class FogOfWar {
   }
 
   syncTexData() {
+    if (!this._trackTexture || !this.texData) return;
     const N = this.grid.length;
     for (let i = 0; i < N; i++) {
       const state = this.grid[i];
@@ -120,6 +122,13 @@ export class FogOfWar {
     const tx = clamp(Math.floor(wx / TILE_SIZE), 0, this.size - 1);
     const tz = clamp(Math.floor(wz / TILE_SIZE), 0, this.size - 1);
     return this.grid[tz * this.size + tx] === FOG_VISIBLE;
+  }
+
+  isWorldExplored(wx, wz) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, this.size - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, this.size - 1);
+    return this.grid[tz * this.size + tx] >= FOG_EXPLORED;
   }
 
   isFootprintExplored(tx, tz, w = 1, h = 1) {

@@ -107,6 +107,9 @@ export class HUDController {
     this.armyCountEl = document.getElementById('army-count');
     this.orbitalPillEl = document.getElementById('orbital-status-pill');
     this.orbitalTextEl = document.getElementById('orbital-status-text');
+    this.envPillEl = document.getElementById('env-status-pill');
+    this.envIconEl = document.getElementById('env-status-icon');
+    this.envTextEl = document.getElementById('env-status-text');
     this.devModePill = document.getElementById('dev-mode-pill');
     this.btnTech = document.getElementById('btn-tech');
     this.btnSpeed = document.getElementById('btn-speed');
@@ -1024,6 +1027,40 @@ export class HUDController {
         : `SAT PASS ${Math.max(1, Math.ceil(sat.gapTimer || 0))}s`;
       this._setText('satText', this.orbitalTextEl, satTxt);
     }
+    if (this.envPillEl && this.envTextEl) {
+      const dn = sim.dayNight;
+      const w = sim.weather;
+      const t = dn && dn.enabled !== false ? (dn.timeOfDay ?? 0.28) : 0.28;
+      const elev = Math.cos((t - 0.35) * Math.PI * 2);
+      const todLabel = dn && dn.enabled === false
+        ? 'DAY(LOCK)'
+        : elev < -0.18
+          ? 'NIGHT'
+          : elev < 0.25
+            ? (t < 0.35 ? 'DAWN' : 'DUSK')
+            : 'DAY';
+      const wType = w && w.enabled === false ? 'OFF' : String(w?.type || 'clear').toUpperCase();
+      const icon = wType === 'SNOW' || wType === 'BLIZZARD'
+        ? '❄'
+        : wType === 'RAIN' || wType === 'DOWNPOUR'
+          ? '⛈'
+          : wType === 'WINDSTORM'
+            ? '〰'
+            : todLabel === 'NIGHT'
+              ? '☾'
+              : '☀';
+      this._setText('envIcon', this.envIconEl, icon);
+      this._setText('envText', this.envTextEl, `${todLabel} · ${wType}`);
+      const isNight = todLabel === 'NIGHT';
+      const isSnow = wType === 'SNOW' || wType === 'BLIZZARD';
+      const isStorm = wType === 'RAIN' || wType === 'DOWNPOUR' || wType === 'WINDSTORM';
+      if (this._domCache.envCls !== `${isNight}|${isSnow}|${isStorm}`) {
+        this._domCache.envCls = `${isNight}|${isSnow}|${isStorm}`;
+        this.envPillEl.classList.toggle('is-night', isNight);
+        this.envPillEl.classList.toggle('is-snow', isSnow);
+        this.envPillEl.classList.toggle('is-storm', isStorm);
+      }
+    }
     this._setHidden('devPill', this.devModePill, !Boolean(sim.devMode));
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
@@ -1280,7 +1317,7 @@ export class HUDController {
     for (const entry of this._cards.values()) {
       const { btn, nameEl, progress, readyTag, doneTag, queueBadge, costEl, def, kind } = entry;
       const cardShort = getDefShort(def, localFactionId);
-      const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p));
+      const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p) || isResearchDone(p));
       const alloy = team.alloy ?? 0;
       const effCost = kind === 'research'
         ? def.cost
@@ -1377,11 +1414,14 @@ export class HUDController {
     if (this.modeBanner && this.modeBannerText) {
       let bannerText = null;
       if (placing) {
+        const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+        const localFaction = sim?.teams?.[localTeam]?.faction || 'ironbloom';
         const bDef = BUILDINGS[uiState.placement.type];
-        const bName = bDef?.name || uiState.placement.type;
+        const bName = getDefName(bDef, localFaction) || uiState.placement.type;
+        const bShort = getDefShort(bDef, localFaction) || bName;
         if (!uiState.placement.valid && typeof sim?.getPlacementFailureReason === 'function') {
           const reason = sim.getPlacementFailureReason(
-            sim.localTeam ?? sim.playerTeam ?? 0,
+            localTeam,
             uiState.placement.type,
             uiState.placement.tx,
             uiState.placement.tz,
@@ -1389,15 +1429,16 @@ export class HUDController {
           const REASON_LABELS = {
             OUT_OF_INFLUENCE: 'OUTSIDE BASE INFLUENCE ZONE',
             BLOCKED_BY_PROP: 'DEMOLISH CITY BUILDING FIRST',
-            BLOCKED_CRYSTAL: 'CLEAR VITRIX CRYSTALS FIRST',
             BLOCKED_TERRAIN: 'UNBUILDABLE TERRAIN / ROAD',
             BLOCKED_ENTITY: 'BLOCKED BY UNIT OR STRUCTURE',
           };
           bannerText = REASON_LABELS[reason]
-            ? `${bDef?.short || bName} — ${REASON_LABELS[reason]}`
+            ? `${bShort} — ${REASON_LABELS[reason]}`
             : `DEPLOY: ${bName}`;
         } else {
-          bannerText = `DEPLOY: ${bName}`;
+          bannerText = bDef?.continuousPlace
+            ? `PAINT: ${bName} (CLICK & DRAG · R-CLICK EXIT)`
+            : `DEPLOY: ${bName}`;
         }
       } else if (mode === 'attackMove') {
         bannerText = 'ATTACK-MOVE TARGET';
@@ -1695,13 +1736,15 @@ export class HUDController {
 
   _formatEntityState(entity, isBuilding) {
     if (isBuilding) {
+      const def = BUILDINGS[entity.type];
+      const tierPrefix = def?.isWall ? `TIER ${entity.wallTier || 1} · ` : '';
       if (entity.buildProgress !== undefined && entity.buildProgress < 1.0) {
-        return `CONSTRUCTING ${Math.round(clamp(entity.buildProgress, 0, 1) * 100)}%`;
+        return `${tierPrefix}CONSTRUCTING ${Math.round(clamp(entity.buildProgress, 0, 1) * 100)}%`;
       }
-      if (entity.powerDisabled || entity.poweredOff) return 'POWERED DOWN';
-      if (entity.repairing) return 'REPAIRING';
-      if (entity.lowPower) return 'OFFLINE — LOW POWER';
-      return 'OPERATIONAL';
+      if (entity.powerDisabled || entity.poweredOff) return `${tierPrefix}POWERED DOWN`;
+      if (entity.repairing) return `${tierPrefix}REPAIRING`;
+      if (entity.lowPower) return `${tierPrefix}OFFLINE — LOW POWER`;
+      return `${tierPrefix}OPERATIONAL`;
     }
     const state = String(entity.state || 'idle').replace(/_/g, ' ').toUpperCase();
     return state;

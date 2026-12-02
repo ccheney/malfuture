@@ -28,6 +28,10 @@ uniform float uMapWorldSize;
 uniform float uIgnoreFog;
 uniform float uTime;
 uniform float uShadowEnabled;
+uniform float uWeatherSnow;
+uniform float uWeatherWetness;
+uniform float uWeatherNight;
+uniform float uWeatherLightning;
 
 uniform int uPointLightCount;
 uniform vec4 uPointLightPosRad[8];
@@ -263,6 +267,7 @@ uniform sampler2D uNoiseTex;
 uniform sampler2D uRootTex;
 uniform sampler2D uBiomeTex;
 uniform sampler2D uInfluenceTex;
+uniform sampler2D uSnowTrackTex;
 uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
 uniform float uShowInfluence;
@@ -438,11 +443,33 @@ void main() {
   landAlbedo = mix(landAlbedo, curbConcrete, curbLip * 0.82);
 
   // Zero neon curb bloom; only an ultra-subtle faint glint on intersection center ring
-  vec3 roadGlow = subtleCyan * (jSubtleRing * 0.07 + jSubtleDot * 0.08) * craterDarken;
+  vec3 roadGlow = subtleCyan * (jSubtleRing * 0.07 + jSubtleDot * 0.08) * craterDarken * (1.0 + uWeatherNight * 0.75);
 
   // Damp muddy-moss bank collar before river water
   landAlbedo = mix(landAlbedo, vec3(0.18, 0.27, 0.20), shoreWetMask * 0.52);
   landAlbedo = clamp(landAlbedo * (1.0 + (brushHigh - brushLow) * 0.045), 0.0, 1.0);
+
+  // Dynamic snow accumulation + carved vehicle/infantry tracks
+  float snowFinal = 0.0;
+  if (uWeatherSnow > 0.005) {
+    float snowTrack = texture(uSnowTrackTex, mapUv).r;
+    float snowCover = clamp(
+      uWeatherSnow * smoothstep(0.45, 0.85, vWorldNormal.y) * (0.72 + 0.28 * noiseA.r) * (1.0 - waterMask) * (1.0 - cHeat * 0.85),
+      0.0,
+      0.96
+    );
+    snowFinal = snowCover * (1.0 - snowTrack * 0.78);
+    vec3 snowCol = vec3(0.88, 0.93, 0.98);
+    vec3 trackSlate = vec3(0.42, 0.48, 0.56);
+    landAlbedo = mix(landAlbedo, trackSlate, snowCover * snowTrack * 0.72);
+    landAlbedo = mix(landAlbedo, snowCol, snowFinal);
+  }
+
+  // Rain wetness surface darkening
+  if (uWeatherWetness > 0.005) {
+    float wetFactor = uWeatherWetness * (1.0 - snowFinal) * (1.0 - waterMask);
+    landAlbedo *= mix(1.0, 0.78, wetFactor);
+  }
 
   // Dramatic 3D blast crater shading: dark cavity AO, charred soot halo, radial rim fractures & hot slag core
   float pitAO = 0.0;
@@ -504,6 +531,18 @@ void main() {
 
   vec2 fogMasks;
   vec3 litLand = computeComicLighting(landAlbedo, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
+
+  // Rain wet specular glint + lightning sky flash lift on ground
+  if (uWeatherWetness > 0.01) {
+    vec3 wn = normalize(vWorldNormal);
+    vec3 wv = normalize(uCameraPos - vWorldPos);
+    vec3 wh = normalize(normalize(uSunDir) + wv);
+    float wetGlint = smoothstep(0.76, 0.90, max(dot(wn, wh), 0.0)) * (0.45 + 0.55 * asphaltMask) * (1.0 - snowFinal) * fogMasks.x;
+    litLand += vec3(0.72, 0.86, 0.98) * (wetGlint * uWeatherWetness * 0.28);
+  }
+  if (uWeatherLightning > 0.01) {
+    litLand += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.22 * fogMasks.x);
+  }
 
   // Strong dark cavity ambient occlusion inside deep blasted crater bowls
   if (pitAO > 0.01) {
@@ -658,6 +697,7 @@ uniform vec3 uTint;
 uniform float uHitFlash;
 uniform float uEmissiveBoost;
 uniform float uBuildProgress;
+uniform float uEntitySnow;
 
 ${COMMON_LIGHTING_GLSL}
 
@@ -688,11 +728,33 @@ void main() {
     baseColor = mix(baseColor, uInkColor, seamMask * 0.68);
   }
 
+  // Upward-facing snow accumulation & rain wetness on buildings and units
+  if (vFlags.x < 0.2) {
+    if (uEntitySnow > 0.005) {
+      float upSnow = smoothstep(0.35, 0.78, vWorldNormal.y) * clamp(uEntitySnow * 0.88, 0.0, 0.88);
+      baseColor = mix(baseColor, vec3(0.88, 0.93, 0.98), upSnow);
+    }
+    if (uWeatherWetness > 0.005) {
+      baseColor *= mix(1.0, 0.84, uWeatherWetness * (1.0 - clamp(uEntitySnow, 0.0, 1.0)));
+    }
+  }
+
   vec2 fogMasks;
   vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
 
-  // Emissive lights, neon signage, visors, obelisk charge flare (dims cleanly when poweredOff)
-  float emissiveAmt = vFlags.x * uEmissiveBoost;
+  if (uWeatherWetness > 0.01 && vFlags.x < 0.2) {
+    vec3 wv = normalize(uCameraPos - vWorldPos);
+    vec3 wh = normalize(normalize(uSunDir) + wv);
+    float wetRim = smoothstep(0.74, 0.88, max(dot(normalize(vWorldNormal), wh), 0.0)) * fogMasks.x;
+    litColor += vec3(0.74, 0.88, 1.0) * (wetRim * uWeatherWetness * 0.24);
+  }
+  if (uWeatherLightning > 0.01) {
+    litColor += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.18 * fogMasks.x);
+  }
+
+  // Emissive lights, neon signage, visors, obelisk charge flare (dims cleanly when poweredOff, pops at night)
+  float nightBoost = 1.0 + uWeatherNight * 0.95;
+  float emissiveAmt = vFlags.x * uEmissiveBoost * nightBoost;
   vec3 emissiveColor = vec3(0.0);
   if (vFlags.x > 0.1) {
     if (uEmissiveBoost < 0.25) {
@@ -884,16 +946,31 @@ void main() {
     baseColor *= mix(0.89, 1.11, seedRand);
   }
 
+  // Snow accumulation on rooftops, trees & rocks + rain wetness
+  if (vFlags.x < 0.2) {
+    float propSnow = 0.0;
+    if (uWeatherSnow > 0.005) {
+      propSnow = smoothstep(0.40, 0.82, vWorldNormal.y) * clamp(uWeatherSnow * 0.90, 0.0, 0.90);
+      baseColor = mix(baseColor, vec3(0.88, 0.93, 0.98), propSnow);
+    }
+    if (uWeatherWetness > 0.005) {
+      baseColor *= mix(1.0, 0.82, uWeatherWetness * (1.0 - propSnow));
+    }
+  }
+
   vec2 fogMasks;
   vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
+  if (uWeatherLightning > 0.01) {
+    litColor += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.16 * fogMasks.x);
+  }
 
   vec3 emissiveColor = vec3(0.0);
   if (vFlags.x > 0.1) {
     float flicker = 0.84 + 0.16 * sin(uTime * (1.8 + seedRand * 3.5) + vWorldPos.y * 1.9 + vSeed * 23.0);
-    float emissiveAmt = vFlags.x * flicker;
-    vec3 satEmissive = baseColor * clamp(emissiveAmt, 0.85, 1.35);
-    litColor = mix(litColor, satEmissive, clamp(emissiveAmt * 0.52, 0.0, 0.82));
-    emissiveColor = baseColor * min(emissiveAmt, 1.45);
+    float emissiveAmt = vFlags.x * flicker * (1.0 + uWeatherNight * 1.15);
+    vec3 satEmissive = baseColor * clamp(emissiveAmt, 0.85, 1.65);
+    litColor = mix(litColor, satEmissive, clamp(emissiveAmt * 0.52, 0.0, 0.86));
+    emissiveColor = baseColor * min(emissiveAmt, 1.85);
   }
 
   float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
@@ -1115,6 +1192,7 @@ uniform vec2 uResolution;
 uniform vec3 uInkColor;
 uniform float uBloomStrength;
 uniform float uOutlineStrength;
+uniform float uWeatherLightning;
 
 out vec4 outColor;
 
@@ -1192,6 +1270,9 @@ void main() {
   vec3 bloom = texture(uBloomTex, vUv).rgb * uBloomStrength;
   vec3 sharpEmissive = texture(uEmissiveTex, vUv).rgb * 0.24;
   vec3 finalCol = inked + (bloom + sharpEmissive) * mix(1.0, 0.45, edge);
+  if (uWeatherLightning > 0.01) {
+    finalCol += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.14);
+  }
 
   // Subtle warm Moebius comic paper tone & crisp S-curve contrast
   vec3 sCurve = finalCol * finalCol * (3.0 - 2.0 * finalCol);

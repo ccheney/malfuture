@@ -63,6 +63,8 @@ export class InputController {
     this.pointerClientX = 0;
     this.pointerClientY = 0;
     this.pointerInside = false;
+    this._wallPainting = false;
+    this._lastWallTileKey = '';
 
     this._leftDown = false;
     this._leftStartX = 0;
@@ -193,6 +195,9 @@ export class InputController {
 
       if (this.uiState.placement.active) {
         this._updatePlacementPreview();
+        if (this._wallPainting) {
+          this._tryPlaceContinuousWall();
+        }
       } else if (this.uiState.mode === 'attackMove') {
         this._updateAttackMoveHover();
       } else if (this.uiState.hoverPropId != null) {
@@ -203,6 +208,15 @@ export class InputController {
     const endPointer = (e) => {
       if (this._midDragging && (e.button === 1 || e.button === 0)) {
         this._midDragging = false;
+        if (this.canvas.hasPointerCapture?.(e.pointerId)) {
+          this.canvas.releasePointerCapture(e.pointerId);
+        }
+        return;
+      }
+
+      if (e.button === 0 && this._wallPainting) {
+        this._wallPainting = false;
+        this._lastWallTileKey = '';
         if (this.canvas.hasPointerCapture?.(e.pointerId)) {
           this.canvas.releasePointerCapture(e.pointerId);
         }
@@ -402,6 +416,31 @@ export class InputController {
       : true;
   }
 
+  _tryPlaceContinuousWall() {
+    const sim = this.getSim();
+    const p = this.uiState.placement;
+    if (!sim || !p.active) return false;
+    const key = `${p.tx},${p.tz}`;
+    if (key === this._lastWallTileKey) return false;
+    this._lastWallTileKey = key;
+    if (!p.valid) return false;
+
+    const playerTeam = this._getLocalTeam(sim);
+    let placed = false;
+    if (this._dispatch('placeBuilding', { type: p.type, tx: p.tx, tz: p.tz })) {
+      placed = true;
+    } else if (typeof sim.placeBuilding === 'function') {
+      placed = sim.placeBuilding(playerTeam, p.type, p.tx, p.tz) !== null;
+    }
+    if (placed) {
+      this.audio?.playBuildComplete?.() ?? this.audio?.playClick?.();
+      this._updatePlacementPreview();
+      this.onModeChange();
+      return true;
+    }
+    return false;
+  }
+
   _confirmPlacement() {
     const sim = this.getSim();
     const p = this.uiState.placement;
@@ -572,6 +611,15 @@ export class InputController {
 
   _handleLeftDown(e) {
     if (this.uiState.placement.active) {
+      const def = BUILDINGS[this.uiState.placement.type];
+      if (def?.continuousPlace) {
+        this._wallPainting = true;
+        this._lastWallTileKey = '';
+        this.canvas.setPointerCapture?.(e.pointerId);
+        this._updatePlacementPreview();
+        this._tryPlaceContinuousWall();
+        return;
+      }
       this._confirmPlacement();
       return;
     }

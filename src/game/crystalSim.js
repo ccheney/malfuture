@@ -568,7 +568,7 @@ export function updateCrystalSim(sim, dt) {
 
           const idx = tz * MAP_SIZE + tx;
           const biome = map.biomes[idx];
-          if (biome !== BIOME.CONCRETE && biome !== BIOME.ASPHALT) {
+          if (biome !== BIOME.CONCRETE && biome !== BIOME.ASPHALT && !(buildingGrid && buildingGrid[idx])) {
             cs.roots[idx] = Math.min(1.0, cs.roots[idx] + 0.42);
             cs.rootVariant[idx] = node.variant;
           }

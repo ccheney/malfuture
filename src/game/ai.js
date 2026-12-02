@@ -1,42 +1,46 @@
 /**
- * Skirmish AI Commander ('easy' | 'normal' | 'hard' | 'brutal'):
- * - Multi-team (2..6 players) & alliance-aware target selection
- * - Economy, storage & power grid management scaled by AI_DIFFICULTIES
- * - Full 3-tier base expansion (radar, repairbay, sam, hive, emptower, helipad, superweapon)
- * - Research upgrade progression & faction-specific personalities (Chitin bio-swarm!)
- * - Mixed-arms unit production, commander powers, base defense & coordinated attack waves
+ * Fair, Non-Cheating Skirmish AI Commander ('easy' | 'normal' | 'hard' | 'brutal'):
+ * - Zero resource stipends and zero production speed cheats (1.0x income & build rates across all difficulties)
+ * - Strictly reads its own team's Fog of War (`sim.updateTeamFog(this.team)`) + scouted intel memory
+ * - Active scouting & Salvage Relay capture across unexplored sectors
+ * - Economy expansion (multiple Harvesters, Refineries, Alloy Smelters), faction multi-tier walls + wall turrets
+ * - Counter-composition vs observed threats, repair-depot retreat micro & coordinated attack waves
  */
 
-import { MAP_SIZE, WORLD_SIZE } from '../engine/math.js';
+import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../engine/math.js';
 import {
   AI_DIFFICULTIES,
   BUILDINGS,
+  UNITS,
   BUILD_RADIUS_TILES,
   SALVAGE_INFLUENCE_RADIUS,
 } from './config.js';
 
 const AI_RESEARCH_PRIORITY = [
-  'upg_rad_shield',
+  'upg_harv_boost',
   'upg_armor_hp',
+  'upg_wall_t2',
+  'upg_rad_shield',
   'upg_sat_optics',
   'upg_voltaic_ammo',
   'upg_sensors',
   'upg_ai_telemetry',
   'upg_swarm_ai',
-  'upg_harv_boost',
   'upg_power_grid',
+  'upg_wall_t3',
 ];
 
-// Chitin Covenant is inherently Vitrix-immune, so it prioritizes swarm & economy upgrades first.
 const CHITIN_RESEARCH_PRIORITY = [
   'upg_harv_boost',
   'upg_swarm_ai',
   'upg_armor_hp',
+  'upg_wall_t2',
   'upg_voltaic_ammo',
   'upg_ai_telemetry',
   'upg_sat_optics',
   'upg_sensors',
   'upg_power_grid',
+  'upg_wall_t3',
   'upg_rad_shield',
 ];
 
@@ -51,34 +55,44 @@ export class AICommander {
     this.difficulty = AI_DIFFICULTIES[rawDifficulty] ? rawDifficulty : 'normal';
     this.diffConfig = AI_DIFFICULTIES[this.difficulty];
 
-    this.incomeMult = this.diffConfig.incomeMult;
-    this.buildRateMult = this.diffConfig.buildRateMult;
+    // Fair play: 1.0x economy & build speed on every difficulty
+    this.incomeMult = 1.0;
+    this.buildRateMult = 1.0;
     this.waveScale = this.diffConfig.waveScale;
 
     this.thinkInterval = this.diffConfig.thinkInterval;
-    // Stagger initial think offset per team so 6-player matches spread AI work smoothly
+    this.scoutInterval = this.diffConfig.scoutInterval ?? 24;
     this.thinkTimer = ((this.team % 6) * 0.13) % Math.max(0.2, this.thinkInterval);
     this.waveTimer = 0;
+    this.scoutTimer = 0;
     this.stagingTicks = 0;
 
-    this.targetHarvesters =
-      this.difficulty === 'easy' ? 1
-      : this.difficulty === 'normal' ? 2
-      : 3;
+    this.targetHarvesters = this.diffConfig.targetHarvesters ?? (this.difficulty === 'easy' ? 1 : this.difficulty === 'normal' ? 2 : 3);
+    this.maxRefineries = this.diffConfig.maxRefineries ?? (this.difficulty === 'easy' ? 1 : this.difficulty === 'brutal' ? 3 : 2);
+    this.maxWalls = this.diffConfig.maxWalls ?? 0;
+    this.maxWallTurrets = this.diffConfig.maxWallTurrets ?? 0;
+    this.usesCounters = Boolean(this.diffConfig.usesCounters);
+    this.usesRetreatMicro = Boolean(this.diffConfig.usesRetreatMicro);
+    this.capturesRelays = Boolean(this.diffConfig.capturesRelays);
+
     this.waveSize = Math.max(3, Math.round(5 * this.waveScale));
     this.waveMaxInterval = Math.max(24, Math.round(45 / Math.sqrt(this.waveScale)));
-    this.maxTurrets = Math.max(1, Math.round(3 * this.waveScale));
+    this.maxTurrets = Math.max(1, Math.round(2.5 * this.waveScale));
     this.maxSam = Math.max(1, Math.round(1.2 * this.waveScale));
     this.maxObelisks = this.difficulty === 'easy' ? 0 : Math.max(1, Math.round(1.2 * this.waveScale));
     this.maxHives = Math.max(1, Math.round(1.2 * this.waveScale));
-    this.maxRefineries =
-      this.difficulty === 'easy' ? 1
-      : this.difficulty === 'brutal' ? 3
-      : 2;
+
+    // Fog-of-War bounded military intelligence (only populated when spotted in live vision)
+    this.knownEnemyBuildings = new Map();
+    this.knownEnemyUnits = new Map();
+    this.observedThreats = { air: 0, swarm: 0, heavy: 0, walls: 0 };
 
     this.activeDefendingIds = new Set();
+    this.scoutingUnitIds = new Set();
+    this.retreatingUnitIds = new Set();
     this._scanStamp = new Uint32Array(MAP_SIZE * MAP_SIZE);
     this._scanId = 0;
+    this._exploreLandmarks = null;
   }
 
   isEnemy(otherTeam) {
@@ -108,40 +122,163 @@ export class AICommander {
     return this.getFactionId(teamState) === 'chitin';
   }
 
-  applyDifficultyScaling(teamState, dt) {
-    if (!teamState || teamState.simAppliesDifficultyMults) return;
+  // Retained as no-op for API compatibility — AI never receives resource or speed cheats.
+  applyDifficultyScaling() {}
 
-    // Economy stipend scaling for Hard / Brutal (Normal = 1.0x, Easy handled via conservative expansion & slower build rate)
-    if (this.incomeMult > 1.0) {
-      const extraFactor = this.incomeMult - 1.0;
-      const creditBonus = extraFactor * 18.0 * dt;
-      const cap = teamState.storageCap || 2000;
-      if (teamState.credits < cap) {
-        teamState.credits = Math.min(cap, teamState.credits + creditBonus);
+  _getGracePeriodSec(teamState) {
+    const chitin = this.isChitin(teamState);
+    const baseGrace =
+      this.difficulty === 'easy' ? 105
+      : this.difficulty === 'normal' ? 75
+      : this.difficulty === 'hard' ? 58
+      : 46;
+    return chitin ? Math.max(44, Math.round(baseGrace * 0.85)) : baseGrace;
+  }
+
+  _refreshIntel() {
+    const fog = typeof this.sim.updateTeamFog === 'function'
+      ? this.sim.updateTeamFog(this.team)
+      : this.sim.fog;
+    if (!fog) return null;
+
+    const now = this.sim.time || 0;
+    const visibleEnemyBuildings = new Set();
+    const aliveBuildingById = new Map();
+
+    for (let i = 0; i < this.sim.buildings.length; i++) {
+      const b = this.sim.buildings[i];
+      if (!b || b.hp <= 0 || !this.isEnemy(b.team)) continue;
+      aliveBuildingById.set(b.id, b);
+      if (fog.isWorldVisible(b.x, b.z)) {
+        visibleEnemyBuildings.add(b.id);
+        this.knownEnemyBuildings.set(b.id, {
+          id: b.id,
+          type: b.type,
+          team: b.team,
+          x: b.x,
+          z: b.z,
+          lastSeen: now,
+        });
       }
-      teamState.alloy = (teamState.alloy ?? 0) + extraFactor * 2.5 * dt;
     }
 
-    // Production speed scaling across active queues without double-completing items
-    if (this.buildRateMult !== 1.0 && teamState.queues) {
-      const pf = teamState.powerFactor ?? 1.0;
-      const delta = (this.buildRateMult - 1.0) * dt * pf;
-      const queueNames = ['building', 'droid', 'vehicle', 'research'];
-      for (let i = 0; i < queueNames.length; i++) {
-        const q = teamState.queues[queueNames[i]];
-        if (!q || q.length === 0) continue;
-        const item = q[0];
-        if (!item || typeof item.progress !== 'number' || typeof item.buildTime !== 'number') continue;
-        if (delta > 0) {
-          const capProgress = Math.max(0, item.buildTime - 0.01);
-          if (item.progress < capProgress) {
-            item.progress = Math.min(capProgress, item.progress + delta);
-          }
-        } else {
-          item.progress = Math.max(0, item.progress + delta);
+    // Prune scouted buildings once we have live vision confirming they were destroyed/sold
+    for (const [id, rec] of this.knownEnemyBuildings.entries()) {
+      if (visibleEnemyBuildings.has(id)) continue;
+      if (fog.isWorldVisible(rec.x, rec.z)) {
+        const stillThere = aliveBuildingById.get(id);
+        if (!stillThere || stillThere.hp <= 0) {
+          this.knownEnemyBuildings.delete(id);
         }
       }
     }
+
+    const counts = { air: 0, swarm: 0, heavy: 0, walls: 0 };
+    for (const rec of this.knownEnemyBuildings.values()) {
+      if (rec.type === 'helipad') counts.air += 2;
+      if (rec.type === 'hive') counts.swarm += 2;
+      if (rec.type === 'wall' || rec.type === 'wallturret') counts.walls++;
+    }
+
+    for (const [id, rec] of this.knownEnemyUnits.entries()) {
+      if (now - rec.lastSeen > 14.0 || fog.isWorldVisible(rec.x, rec.z)) {
+        this.knownEnemyUnits.delete(id);
+      }
+    }
+
+    for (let i = 0; i < this.sim.units.length; i++) {
+      const u = this.sim.units[i];
+      if (!u || u.hp <= 0 || !this.isEnemy(u.team)) continue;
+      if (!fog.isWorldVisible(u.x, u.z)) continue;
+      this.knownEnemyUnits.set(u.id, {
+        id: u.id,
+        type: u.type,
+        team: u.team,
+        x: u.x,
+        z: u.z,
+        flying: Boolean(u.flying),
+        lastSeen: now,
+      });
+      if (u.flying || u.type === 'gunship') counts.air++;
+      if (u.type === 'swarmer') counts.swarm++;
+      if (u.type === 'tank' || u.type === 'siege' || u.type === 'railgun') counts.heavy++;
+    }
+
+    this.observedThreats = counts;
+    return fog;
+  }
+
+  _ensureExploreLandmarks(homeX, homeZ) {
+    if (this._exploreLandmarks) return this._exploreLandmarks;
+    const list = [];
+    const seen = new Set();
+    const pushPoint = (wx, wz, kind) => {
+      const rx = Math.round(wx / 4) * 4;
+      const rz = Math.round(wz / 4) * 4;
+      const key = `${rx},${rz}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({ x: wx, z: wz, kind });
+    };
+
+    const margin = 20;
+    const mid = WORLD_SIZE * 0.5;
+    // Static map geometry landmarks only (never queries live enemy positions)
+    pushPoint(mid, mid, 'center');
+    const corners = [
+      [margin, margin],
+      [WORLD_SIZE - margin, margin],
+      [margin, WORLD_SIZE - margin],
+      [WORLD_SIZE - margin, WORLD_SIZE - margin],
+      [mid, margin + 8],
+      [mid, WORLD_SIZE - margin - 8],
+      [margin + 8, mid],
+      [WORLD_SIZE - margin - 8, mid],
+    ];
+    for (let i = 0; i < corners.length; i++) {
+      const [cx, cz] = corners[i];
+      if (Math.hypot(cx - homeX, cz - homeZ) > 36) {
+        pushPoint(cx, cz, 'sector');
+      }
+    }
+    if (Array.isArray(this.sim.salvageNodes)) {
+      for (let i = 0; i < this.sim.salvageNodes.length; i++) {
+        const sn = this.sim.salvageNodes[i];
+        if (sn) pushPoint(sn.x, sn.z, 'relay');
+      }
+    }
+
+    // Order further sectors after closer mid/relay targets so early scouts fan outward naturally
+    list.sort((a, b) => Math.hypot(b.x - homeX, b.z - homeZ) - Math.hypot(a.x - homeX, a.z - homeZ));
+    this._exploreLandmarks = list;
+    return list;
+  }
+
+  _pickUnexploredSector(fog, homeX, homeZ, preferRelay = false) {
+    const landmarks = this._ensureExploreLandmarks(homeX, homeZ);
+    const candidates = [];
+    for (let i = 0; i < landmarks.length; i++) {
+      const pt = landmarks[i];
+      if (!fog || !fog.isWorldExplored(pt.x, pt.z)) {
+        candidates.push(pt);
+      }
+    }
+    if (candidates.length > 0) {
+      if (preferRelay) {
+        const relay = candidates.find((c) => c.kind === 'relay');
+        if (relay) return relay;
+      }
+      return candidates[this.sim.rng.int(0, Math.min(2, candidates.length - 1))];
+    }
+    if (Array.isArray(this.sim.salvageNodes) && this.capturesRelays) {
+      const unclaimed = this.sim.salvageNodes.filter(
+        (n) => n.owner !== this.team && (n.owner < 0 || this.isEnemy(n.owner))
+      );
+      if (unclaimed.length > 0) {
+        return unclaimed[this.sim.rng.int(0, unclaimed.length - 1)];
+      }
+    }
+    return landmarks.length > 0 ? landmarks[this.sim.rng.int(0, landmarks.length - 1)] : null;
   }
 
   update(dt) {
@@ -150,10 +287,9 @@ export class AICommander {
     const teamState = this.sim.teams?.[this.team];
     if (!teamState || teamState.defeated) return;
 
-    this.applyDifficultyScaling(teamState, dt);
-
     this.thinkTimer += dt;
     this.waveTimer += dt;
+    this.scoutTimer += dt;
     if (this.thinkTimer < this.thinkInterval) return;
     this.thinkTimer = 0;
 
@@ -161,14 +297,25 @@ export class AICommander {
     if (myBuildings.length === 0) return;
 
     const myUnits = this.sim.units.filter((u) => u.team === this.team && u.hp > 0);
+    const fog = this._refreshIntel();
+
+    const combatUnitCount = myUnits.filter((u) => u.type !== 'harvester').length;
+    const prioritizeEarlyUnits = this.hasBuilding(myBuildings, 'droidbay') && combatUnitCount < 6;
 
     this.handleBuildingPlacement(teamState, myBuildings);
-    this.handleBuildingQueue(teamState, myBuildings);
+    if (prioritizeEarlyUnits) {
+      this.handleUnitProduction(teamState, myBuildings, myUnits);
+      this.handleBuildingQueue(teamState, myBuildings);
+    } else {
+      this.handleBuildingQueue(teamState, myBuildings);
+      this.handleUnitProduction(teamState, myBuildings, myUnits);
+    }
     this.handleResearch(teamState);
-    this.handleUnitProduction(teamState, myBuildings, myUnits);
-    this.handlePowers(teamState, myBuildings);
-    this.handleDefense(myBuildings, myUnits);
-    this.handleAttackWaves(teamState, myBuildings, myUnits);
+    this.handlePowers(teamState, myBuildings, fog);
+    this.handleDefense(myBuildings, myUnits, fog);
+    this.handleRetreatMicro(myBuildings, myUnits);
+    this.handleScouting(teamState, myBuildings, myUnits, fog);
+    this.handleAttackWaves(teamState, myBuildings, myUnits, fog);
   }
 
   hasBuilding(myBuildings, type) {
@@ -256,6 +403,28 @@ export class AICommander {
     return anchors;
   }
 
+  _footprintHasCrystals(tx, tz, w, h) {
+    const amt = this.sim.crystalSim?.amount;
+    if (!amt) return false;
+    for (let dz = 0; dz < h; dz++) {
+      const rowOff = (tz + dz) * MAP_SIZE;
+      for (let dx = 0; dx < w; dx++) {
+        if (amt[rowOff + tx + dx] > 0) return true;
+      }
+    }
+    return false;
+  }
+
+  _adjacentWallCount(myBuildings, tx, tz) {
+    let count = 0;
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (!BUILDINGS[b.type]?.isWall) continue;
+      if (Math.abs(b.tx - tx) + Math.abs(b.tz - tz) === 1) count++;
+    }
+    return count;
+  }
+
   findBuildSpot(type, myBuildings) {
     const def = BUILDINGS[type];
     if (!def) return null;
@@ -264,6 +433,7 @@ export class AICommander {
 
     const homeCx = yard.tx + Math.floor((yard.w || 1) / 2);
     const homeCz = yard.tz + Math.floor((yard.h || 1) / 2);
+    const isWall = Boolean(def.isWall);
     const isDefense = type === 'turret' || type === 'sam' || type === 'obelisk' || type === 'hive' || type === 'emptower';
     const isExpansionRefinery = type === 'refinery' && this.countBuildings(myBuildings, 'refinery') >= 1;
 
@@ -274,7 +444,6 @@ export class AICommander {
     const anchors = this._getInfluenceAnchors(myBuildings);
     if (anchors.length === 0) return null;
 
-    // Order anchors so Yard is checked first for core base, and Salvage Relays / forward structures for outposts
     anchors.sort((a, b) => {
       if (isDefense || isExpansionRefinery) {
         if (a.isSalvage !== b.isSalvage) return a.isSalvage ? -1 : 1;
@@ -284,7 +453,6 @@ export class AICommander {
       return Math.hypot(a.tx - homeCx, a.tz - homeCz) - Math.hypot(b.tx - homeCx, b.tz - homeCz);
     });
 
-    // Advance dedupe stamp (wrap safely)
     this._scanId = (this._scanId + 1) >>> 0;
     if (this._scanId === 0) {
       this._scanStamp.fill(0);
@@ -302,7 +470,6 @@ export class AICommander {
       const rad = Math.ceil(anchor.radiusTiles || BUILD_RADIUS_TILES);
       const radSq = (rad + 0.5) * (rad + 0.5);
 
-      // Count nearby existing defenses around a Salvage Relay so AI fortifies captured relays without over-stacking
       let relayDefenseCount = 0;
       if (anchor.isSalvage && isDefense) {
         for (let bi = 0; bi < myBuildings.length; bi++) {
@@ -339,24 +506,28 @@ export class AICommander {
           const forwardDotLocal = dx * dirX + dz * dirZ;
 
           let score = distHome;
-          if (!this.hasOneTileMargin(tx, tz, def.w, def.h)) score += 4.5;
+          if (!isWall && !this.hasOneTileMargin(tx, tz, def.w, def.h)) score += 4.5;
+          // Preserve harvestable Vitrix crystals whenever clear build ground exists
+          if (this._footprintHasCrystals(tx, tz, def.w, def.h)) score += 10.0;
 
-          if (isDefense) {
+          if (isWall) {
+            const adj = this._adjacentWallCount(myBuildings, tx, tz);
+            score = Math.abs(distHome - 9.0) * 1.4 - forwardDotHome * 0.65 - adj * 5.2;
+            if (adj >= 2) score += 2.5; // Encourage extending lines rather than blobs
+          } else if (isDefense) {
             if (anchor.isSalvage && relayDefenseCount < 2) {
-              // Fortify captured forward Salvage Relays along the perimeter
-              score = Math.abs(distAnchor - 5.0) - forwardDotLocal * 0.45 - 4.0;
+              score = Math.abs(distAnchor - 5.0) - forwardDotLocal * 0.45 - 4.0 + (score - distHome);
             } else {
-              score = Math.abs(distHome - 10.0) - forwardDotHome * 0.55;
+              score = Math.abs(distHome - 10.0) - forwardDotHome * 0.55 + (score - distHome);
             }
           } else if (type === 'refinery') {
             if (anchor.isSalvage && isExpansionRefinery) {
-              score = Math.abs(distAnchor - 5.0) - 3.0;
+              score = Math.abs(distAnchor - 5.0) - 3.0 + (score - distHome);
             } else {
-              score = Math.abs(distHome - 6.0) - forwardDotHome * 0.25;
+              score = Math.abs(distHome - 6.0) - forwardDotHome * 0.25 + (score - distHome);
             }
           } else if (anchor.isSalvage) {
-            // Keep non-outpost tech/power buildings closer to main base unless main base is full
-            score = distHome + 8.0;
+            score = distHome + 8.0 + (score - distHome);
           }
 
           if (score < bestScore) {
@@ -388,8 +559,12 @@ export class AICommander {
 
     const chitin = this.isChitin(teamState);
     const easy = this.difficulty === 'easy';
+    const costMult = chitin ? 0.85 : 1.0;
 
-    const powerMargin = teamState.powerProduced - teamState.powerConsumed;
+    const pendingPower = myBuildings
+      .filter((b) => b.type === 'power' && (b.buildProgress ?? 1.0) < 1.0)
+      .reduce((acc, b) => acc + (BUILDINGS[b.type]?.power || 100), 0);
+    const powerMargin = (teamState.powerProduced + pendingPower) - teamState.powerConsumed;
     const hasDroidBay = this.hasBuilding(myBuildings, 'droidbay');
     const hasFactory = this.hasBuilding(myBuildings, 'factory');
     const hasRadar = this.hasBuilding(myBuildings, 'radar');
@@ -401,6 +576,8 @@ export class AICommander {
     const refCount = this.countBuildings(myBuildings, 'refinery');
     const extractorCount = this.countBuildings(myBuildings, 'extractor');
     const siloCount = this.countBuildings(myBuildings, 'silo');
+    const wallCount = this.countBuildings(myBuildings, 'wall');
+    const wallTurretCount = this.countBuildings(myBuildings, 'wallturret');
     const turretCount = this.countBuildings(myBuildings, 'turret');
     const samCount = this.countBuildings(myBuildings, 'sam');
     const hiveCount = this.countBuildings(myBuildings, 'hive');
@@ -409,38 +586,46 @@ export class AICommander {
 
     const desiredRefineries = chitin ? Math.min(3, this.maxRefineries + 1) : this.maxRefineries;
     const desiredHives = chitin ? Math.max(2, Math.round(2 * this.waveScale)) : this.maxHives;
+    const needAntiAir = this.usesCounters && this.observedThreats.air > 0;
+    const needEmp = this.usesCounters && (this.observedThreats.swarm > 0 || this.observedThreats.air >= 2);
 
     let desired = null;
 
-    if (powerMargin < 45 || teamState.lowPower) {
+    if (powerMargin < 35 || (teamState.lowPower && pendingPower === 0)) {
       desired = 'power';
     } else if (!hasDroidBay) {
       desired = 'droidbay';
     } else if (refCount < 1) {
       desired = 'refinery';
-    } else if (chitin && refCount < Math.min(2, desiredRefineries) && teamState.credits >= 720) {
-      // Chitin expands Vitrix harvesting early to fuel constant bio-swarm waves
-      desired = 'refinery';
-    } else if (extractorCount < 1 && teamState.credits >= 480) {
-      desired = 'extractor';
     } else if (!hasFactory) {
       desired = 'factory';
+    } else if (extractorCount < 1 && teamState.credits >= Math.round(BUILDINGS.extractor.cost * costMult)) {
+      desired = 'extractor';
+    } else if (refCount < Math.min(2, desiredRefineries) && teamState.credits >= Math.round(BUILDINGS.refinery.cost * costMult)) {
+      desired = 'refinery';
     } else if (!hasRadar) {
       desired = 'radar';
     } else if (teamState.credits >= teamState.storageCap * 0.85 && siloCount < 2) {
       desired = 'silo';
-    } else if (chitin && hasFactory && hasRadar && hiveCount < desiredHives && teamState.credits >= 640) {
-      // Chitin rushes Swarm Hive Turrets ahead of conventional fortifications
+    } else if (this.maxWalls > 0 && wallCount < this.maxWalls && teamState.credits >= Math.round(BUILDINGS.wall.cost * costMult)) {
+      desired = 'wall';
+    } else if (this.maxWallTurrets > 0 && wallCount >= 2 && hasDroidBay && wallTurretCount < this.maxWallTurrets) {
+      desired = 'wallturret';
+    } else if (chitin && hasFactory && hasRadar && hiveCount < desiredHives && teamState.credits >= Math.round(BUILDINGS.hive.cost * costMult)) {
       desired = 'hive';
     } else if (turretCount < Math.min(2, this.maxTurrets)) {
       desired = 'turret';
-    } else if (refCount < desiredRefineries && teamState.credits >= (chitin ? 765 : 900)) {
-      desired = 'refinery';
-    } else if (!hasRepairBay && !easy && teamState.credits >= 700) {
-      desired = 'repairbay';
-    } else if (hasRadar && empCount < 1 && !easy && teamState.credits >= 700) {
+    } else if (hasRadar && needEmp && empCount < 1) {
       desired = 'emptower';
-    } else if (hasFactory && hasRadar && hiveCount < desiredHives && teamState.credits >= 750) {
+    } else if (hasRadar && needAntiAir && samCount < this.maxSam + 1) {
+      desired = 'sam';
+    } else if (refCount < desiredRefineries && teamState.credits >= Math.round(BUILDINGS.refinery.cost * costMult)) {
+      desired = 'refinery';
+    } else if (!hasRepairBay && !easy && teamState.credits >= Math.round(BUILDINGS.repairbay.cost * costMult)) {
+      desired = 'repairbay';
+    } else if (hasRadar && empCount < 1 && !easy) {
+      desired = 'emptower';
+    } else if (hasFactory && hasRadar && hiveCount < desiredHives) {
       desired = 'hive';
     } else if (hasRadar && samCount < this.maxSam) {
       desired = 'sam';
@@ -452,7 +637,7 @@ export class AICommander {
       desired = 'turret';
     } else if (hasTech && obeliskCount < this.maxObelisks) {
       desired = 'obelisk';
-    } else if (hasTech && !hasSuperweapon && !easy && teamState.credits >= (chitin ? 1870 : 2200)) {
+    } else if (hasTech && !hasSuperweapon && !easy && teamState.credits >= Math.round(BUILDINGS.superweapon.cost * costMult)) {
       desired = 'superweapon';
     }
 
@@ -514,10 +699,11 @@ export class AICommander {
     const desiredHarvesters = chitin ? Math.min(4, this.targetHarvesters + 1) : this.targetHarvesters;
     const needHarvesterUrgently = hasFactory && harvCount === 0;
     const scale = this.waveScale;
+    const costMult = chitin ? 0.85 : 1.0;
 
-    // Easy AI maintains a light credit reserve so it does not spam nonstop
-    const easyReserve = this.difficulty === 'easy' ? 350 : 0;
+    const easyReserve = this.difficulty === 'easy' ? 400 : 0;
     const availCredits = Math.max(0, teamState.credits - easyReserve);
+    const obs = this.usesCounters ? this.observedThreats : { air: 0, swarm: 0, heavy: 0, walls: 0 };
 
     if ((hasFactory || hasHelipad) && teamState.queues.vehicle.length === 0) {
       let vehType = null;
@@ -525,32 +711,35 @@ export class AICommander {
       const swarmerCap = chitin ? Math.max(3, Math.round(3 * scale)) : Math.max(1, Math.round(2 * scale));
       const flamerCap = chitin ? Math.max(2, Math.round(2.5 * scale)) : Math.max(1, Math.round(2 * scale));
       const railCap = Math.max(1, Math.round(2 * scale));
-      const siegeCap = Math.max(1, Math.round(2 * scale));
+      const siegeCap = Math.max(1, Math.round(2 * scale)) + (obs.walls >= 2 ? 1 : 0);
 
-      if (hasFactory && harvCount < desiredHarvesters && (harvCount === 0 || tankCount + flamerCount + swarmerCount >= 1)) {
+      if (hasFactory && harvCount < desiredHarvesters && (harvCount === 0 || scoutCount + tankCount + droidCount >= 2)) {
         vehType = 'harvester';
-      } else if (chitin && hasFactory && hasRadar && swarmerCount < swarmerCap && availCredits >= 680) {
-        // Chitin leans heavily into Hive Carriers (swarmer) for aerial/ground drone saturation
-        vehType = 'swarmer';
-      } else if (hasHelipad && gunshipCount < gunshipCap && availCredits >= (chitin ? 765 : 900)) {
-        vehType = 'gunship';
-      } else if (hasFactory && hasTech && railgunCount < railCap && availCredits >= (chitin ? 1060 : 1250)) {
-        vehType = 'railgun';
-      } else if (hasFactory && hasRadar && empWalkerCount < Math.max(1, Math.round(1.6 * scale)) && availCredits >= (chitin ? 610 : 720)) {
-        vehType = 'empwalker';
-      } else if (hasFactory && hasRadar && swarmerCount < swarmerCap && availCredits >= (chitin ? 700 : 820)) {
-        vehType = 'swarmer';
-      } else if (hasFactory && hasTech && siegeCount < siegeCap && availCredits >= (chitin ? 980 : 1150)) {
-        vehType = 'siege';
-      } else if (hasFactory && flamerCount < flamerCap && availCredits >= (chitin ? 490 : 580)) {
-        vehType = 'flamer';
-      } else if (chitin && hasFactory && scoutCount < Math.max(2, Math.round(3 * scale)) && this.sim.rng.next() < 0.45) {
+      } else if (hasFactory && scoutCount < 1 && availCredits >= Math.round(UNITS.scout.cost * costMult)) {
         vehType = 'scout';
-      } else if (hasFactory && (tankCount < Math.max(3, Math.round(4 * scale)) || this.sim.rng.next() < 0.55)) {
+      } else if (obs.swarm > 0 && hasFactory && hasRadar && empWalkerCount < 2 && availCredits >= Math.round(UNITS.empwalker.cost * costMult)) {
+        vehType = 'empwalker';
+      } else if (obs.walls >= 2 && hasFactory && hasTech && siegeCount < siegeCap && availCredits >= Math.round(UNITS.siege.cost * costMult)) {
+        vehType = 'siege';
+      } else if (chitin && hasFactory && hasRadar && swarmerCount < swarmerCap && availCredits >= Math.round(UNITS.swarmer.cost * costMult)) {
+        vehType = 'swarmer';
+      } else if (hasHelipad && gunshipCount < gunshipCap && availCredits >= Math.round(UNITS.gunship.cost * costMult)) {
+        vehType = 'gunship';
+      } else if (hasFactory && hasTech && railgunCount < railCap && availCredits >= Math.round(UNITS.railgun.cost * costMult)) {
+        vehType = 'railgun';
+      } else if (hasFactory && hasRadar && empWalkerCount < Math.max(1, Math.round(1.4 * scale)) && availCredits >= Math.round(UNITS.empwalker.cost * costMult)) {
+        vehType = 'empwalker';
+      } else if (hasFactory && hasRadar && swarmerCount < swarmerCap && availCredits >= Math.round(UNITS.swarmer.cost * costMult)) {
+        vehType = 'swarmer';
+      } else if (hasFactory && hasTech && siegeCount < siegeCap && availCredits >= Math.round(UNITS.siege.cost * costMult)) {
+        vehType = 'siege';
+      } else if (hasFactory && flamerCount < flamerCap && availCredits >= Math.round(UNITS.flamer.cost * costMult)) {
+        vehType = 'flamer';
+      } else if (hasFactory && (tankCount < Math.max(3, Math.round(4 * scale)) || this.sim.rng.next() < 0.6)) {
         vehType = 'tank';
       } else if (hasFactory && scoutCount < 2) {
         vehType = 'scout';
-      } else if (hasHelipad && availCredits >= (chitin ? 765 : 900) && this.sim.rng.next() < 0.35) {
+      } else if (hasHelipad && availCredits >= Math.round(UNITS.gunship.cost * costMult) && this.sim.rng.next() < 0.35) {
         vehType = 'gunship';
       } else if (hasFactory) {
         vehType = chitin && hasRadar && this.sim.rng.next() < 0.4 ? 'swarmer' : 'tank';
@@ -568,12 +757,13 @@ export class AICommander {
       const purgeTargetEarly = chitin ? Math.max(4, Math.round(4 * scale)) : Math.max(2, Math.round(3 * scale));
       const purgeCap = chitin ? Math.max(6, Math.round(7 * scale)) : Math.max(4, Math.round(6 * scale));
       const droidCap = chitin ? Math.max(6, Math.round(8 * scale)) : Math.max(4, Math.round(5 * scale));
-      const rocketCap = chitin ? Math.max(4, Math.round(6 * scale)) : Math.max(3, Math.round(5 * scale));
+      const rocketCap = (obs.air > 0 ? 2 : 0) + (chitin ? Math.max(4, Math.round(6 * scale)) : Math.max(3, Math.round(5 * scale)));
 
-      if (hasTech && purgeCount < purgeTargetEarly && availCredits >= (chitin ? 270 : 320)) {
+      if (hasTech && purgeCount < purgeTargetEarly && availCredits >= Math.round(UNITS.purge.cost * costMult)) {
         droidType = 'purge';
+      } else if (obs.air > 0 && rocketCount < rocketCap) {
+        droidType = 'rocket';
       } else if (chitin && droidCount < Math.max(4, Math.round(5 * scale))) {
-        // Chitin opens fast with swarming Enforcer Droids that heal on Vitrix fields
         droidType = 'droid';
       } else if (rocketCount < Math.max(2, Math.round(3 * scale))) {
         droidType = 'rocket';
@@ -591,7 +781,7 @@ export class AICommander {
     }
   }
 
-  handlePowers(teamState, myBuildings) {
+  handlePowers(teamState, myBuildings, fog) {
     if (!teamState.powerCooldowns) return;
 
     const anchor = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
@@ -603,9 +793,10 @@ export class AICommander {
       teamState.powerCooldowns.recon_sweep <= 0 &&
       this.sim.time >= 18
     ) {
-      const enemyBld = this._findNearestEnemyBuilding(homeX, homeZ);
-      const tx = enemyBld ? enemyBld.x : WORLD_SIZE * 0.5;
-      const tz = enemyBld ? enemyBld.z : WORLD_SIZE * 0.5;
+      // Cast Sat-Scan legitimately at unexplored sectors or contested Salvage Relays
+      const reconTarget = this._pickUnexploredSector(fog, homeX, homeZ, true);
+      const tx = reconTarget ? reconTarget.x : WORLD_SIZE * 0.5;
+      const tz = reconTarget ? reconTarget.z : WORLD_SIZE * 0.5;
       this.sim.castPower(this.team, 'recon_sweep', tx, tz);
     }
 
@@ -613,16 +804,16 @@ export class AICommander {
       this.hasBuilding(myBuildings, 'emptower') &&
       (teamState.powerCooldowns.emp_shockwave || 0) <= 0
     ) {
+      // Target ONLY visible high-value threats
       let targetUnit = null;
       let bestDist = Infinity;
-      for (let i = 0; i < this.sim.units.length; i++) {
-        const u = this.sim.units[i];
-        if (!this.isEnemy(u.team) || u.hp <= 0) continue;
-        if (!u.flying && u.type !== 'swarmer' && u.type !== 'railgun') continue;
-        const d = Math.hypot(u.x - homeX, u.z - homeZ);
+      for (const rec of this.knownEnemyUnits.values()) {
+        if (!rec.flying && rec.type !== 'swarmer' && rec.type !== 'railgun') continue;
+        if (fog && !fog.isWorldVisible(rec.x, rec.z)) continue;
+        const d = Math.hypot(rec.x - homeX, rec.z - homeZ);
         if (d < bestDist) {
           bestDist = d;
-          targetUnit = u;
+          targetUnit = rec;
         }
       }
       if (targetUnit) {
@@ -634,36 +825,28 @@ export class AICommander {
       this.hasBuilding(myBuildings, 'superweapon') &&
       !teamState.lowPower &&
       teamState.powerCooldowns.catalyst_strike <= 0 &&
-      this.sim.time >= 75
+      this.sim.time >= 75 &&
+      this.knownEnemyBuildings.size > 0
     ) {
-      const enemyTarget =
-        this._findNearestEnemyBuilding(homeX, homeZ, true) ||
-        this._findNearestEnemyBuilding(homeX, homeZ, false);
-      if (enemyTarget) {
-        this.sim.castPower(this.team, 'catalyst_strike', enemyTarget.x, enemyTarget.z);
+      // Target ONLY previously scouted enemy buildings
+      let best = null;
+      let bestScore = -Infinity;
+      for (const rec of this.knownEnemyBuildings.values()) {
+        const val = rec.type === 'superweapon' ? 40 : rec.type === 'tech' ? 30 : rec.type === 'factory' ? 25 : 10;
+        const distPen = Math.hypot(rec.x - homeX, rec.z - homeZ) * 0.1;
+        if (val - distPen > bestScore) {
+          bestScore = val - distPen;
+          best = rec;
+        }
+      }
+      if (best) {
+        this.sim.castPower(this.team, 'catalyst_strike', best.x, best.z);
       }
     }
   }
 
-  _findNearestEnemyBuilding(refX, refZ, excludeYard = false) {
-    let best = null;
-    let bestDist = Infinity;
-    for (let i = 0; i < this.sim.buildings.length; i++) {
-      const b = this.sim.buildings[i];
-      if (!this.isEnemy(b.team) || b.hp <= 0) continue;
-      if (excludeYard && b.type === 'yard') continue;
-      const d = Math.hypot(b.x - refX, b.z - refZ);
-      if (d < bestDist) {
-        bestDist = d;
-        best = b;
-      }
-    }
-    return best;
-  }
-
-  handleDefense(myBuildings, myUnits) {
-    const enemies = this.sim.units.filter((u) => this.isEnemy(u.team) && u.hp > 0);
-    if (enemies.length === 0) {
+  handleDefense(myBuildings, myUnits, fog) {
+    if (this.knownEnemyUnits.size === 0) {
       this.activeDefendingIds.clear();
       return;
     }
@@ -671,8 +854,8 @@ export class AICommander {
     let threat = null;
     let bestThreatDist = Infinity;
 
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
+    for (const e of this.knownEnemyUnits.values()) {
+      if (fog && !fog.isWorldVisible(e.x, e.z)) continue;
       for (let j = 0; j < myBuildings.length; j++) {
         const b = myBuildings[j];
         const d = Math.hypot(e.x - b.x, e.z - b.z);
@@ -687,8 +870,8 @@ export class AICommander {
       for (let i = 0; i < myUnits.length; i++) {
         const h = myUnits[i];
         if (h.type !== 'harvester') continue;
-        for (let j = 0; j < enemies.length; j++) {
-          const e = enemies[j];
+        for (const e of this.knownEnemyUnits.values()) {
+          if (fog && !fog.isWorldVisible(e.x, e.z)) continue;
           const d = Math.hypot(e.x - h.x, e.z - h.z);
           if (d < 16 && d < bestThreatDist) {
             bestThreatDist = d;
@@ -707,6 +890,7 @@ export class AICommander {
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
       if (u.type === 'harvester' || !u.weapon) continue;
+      if (this.retreatingUnitIds.has(u.id)) continue;
       if (threat.flying && !u.weapon.canHitAir) continue;
       if (u.state === 'IDLE' || this.activeDefendingIds.has(u.id)) {
         defenders.push(u.id);
@@ -719,14 +903,63 @@ export class AICommander {
     }
   }
 
-  handleAttackWaves(teamState, myBuildings, myUnits) {
+  handleRetreatMicro(myBuildings, myUnits) {
+    if (!this.usesRetreatMicro) return;
+    const depot = myBuildings.find(
+      (b) => b.type === 'repairbay' && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff
+    );
+    if (!depot) {
+      this.retreatingUnitIds.clear();
+      return;
+    }
+    for (let i = 0; i < myUnits.length; i++) {
+      const u = myUnits[i];
+      if (!u || u.category !== 'vehicle' || u.type === 'harvester' || u.flying) continue;
+      const frac = u.hp / Math.max(1, u.maxHp);
+      if (this.retreatingUnitIds.has(u.id)) {
+        if (frac >= 0.78) {
+          this.retreatingUnitIds.delete(u.id);
+        }
+      } else if (frac < 0.35 && u.type !== 'scout') {
+        this.retreatingUnitIds.add(u.id);
+        this.activeDefendingIds.delete(u.id);
+        this.sim.issueMove([u.id], depot.x, depot.z, { attackMove: false });
+      }
+    }
+  }
+
+  handleScouting(teamState, myBuildings, myUnits, fog) {
+    // Respect early opening grace period before dispatching forward scouts
+    if (this.sim.time < this._getGracePeriodSec(teamState)) {
+      this.scoutTimer = 0;
+      return;
+    }
+    if (this.scoutTimer < this.scoutInterval) return;
+
+    const anchor = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
+    const homeX = anchor ? anchor.x : WORLD_SIZE * 0.5;
+    const homeZ = anchor ? anchor.z : WORLD_SIZE * 0.5;
+
+    let candidate = myUnits.find(
+      (u) => u.type === 'scout' && u.state === 'IDLE' && !this.activeDefendingIds.has(u.id)
+    );
+    if (!candidate && this.difficulty !== 'easy' && myUnits.length >= 4) {
+      candidate = myUnits.find(
+        (u) => u.type === 'droid' && u.state === 'IDLE' && !this.activeDefendingIds.has(u.id)
+      );
+    }
+    if (!candidate) return;
+
+    const pt = this._pickUnexploredSector(fog, homeX, homeZ, this.capturesRelays);
+    if (!pt) return;
+    this.scoutTimer = 0;
+    this.scoutingUnitIds.add(candidate.id);
+    this.sim.issueMove([candidate.id], pt.x, pt.z, { attackMove: true });
+  }
+
+  handleAttackWaves(teamState, myBuildings, myUnits, fog) {
     const chitin = this.isChitin(teamState);
-    const baseGrace =
-      this.difficulty === 'easy' ? 105
-      : this.difficulty === 'normal' ? 75
-      : this.difficulty === 'hard' ? 60
-      : 48;
-    const gracePeriod = chitin ? Math.round(baseGrace * 0.76) : baseGrace;
+    const gracePeriod = this._getGracePeriodSec(teamState);
 
     if (this.sim.time < gracePeriod) {
       this.waveTimer = 0;
@@ -738,7 +971,7 @@ export class AICommander {
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
       if (u.type === 'harvester' || !u.weapon) continue;
-      if (this.activeDefendingIds.has(u.id)) continue;
+      if (this.activeDefendingIds.has(u.id) || this.retreatingUnitIds.has(u.id)) continue;
       if (u.state === 'IDLE') {
         idleAttackers.push(u);
       } else if (u.state === 'ATTACK_MOVE' && u.type !== 'scout') {
@@ -823,38 +1056,38 @@ export class AICommander {
     }
     this.stagingTicks = 0;
 
-    const enemyBuildings = this.sim.buildings.filter((b) => this.isEnemy(b.team) && b.hp > 0);
-    const enemyHarvesters = this.sim.units.filter(
-      (u) => this.isEnemy(u.team) && u.hp > 0 && u.type === 'harvester'
-    );
+    // Select targets ONLY from Fog-of-War known/visible intel (or explore if enemy base is still unspotted)
+    const knownHarvesters = [];
+    for (const rec of this.knownEnemyUnits.values()) {
+      if (rec.type === 'harvester') knownHarvesters.push(rec);
+    }
 
     let target = null;
-    const harvRaidChance = chitin ? 0.45 : 0.30;
+    const harvRaidChance = chitin ? 0.42 : 0.28;
 
-    if (enemyHarvesters.length > 0 && this.sim.rng.next() < harvRaidChance) {
-      // Pick closest hostile harvester so multi-player FFA raids stay spatially natural
+    if (knownHarvesters.length > 0 && this.sim.rng.next() < harvRaidChance) {
       let bestD = Infinity;
-      for (let i = 0; i < enemyHarvesters.length; i++) {
-        const h = enemyHarvesters[i];
+      for (let i = 0; i < knownHarvesters.length; i++) {
+        const h = knownHarvesters[i];
         const d = Math.hypot(h.x - cx, h.z - cz);
         if (d < bestD) {
           bestD = d;
           target = h;
         }
       }
-    } else if (chitin && this.sim.salvageNodes?.length && this.sim.rng.next() < 0.22) {
-      // Chitin aggressively contests map control & Vitrix expansion relays
-      const unclaimed = this.sim.salvageNodes.filter((n) => n.owner !== this.team && (n.owner < 0 || this.isEnemy(n.owner)));
+    } else if (this.capturesRelays && this.sim.salvageNodes?.length && this.sim.rng.next() < (chitin ? 0.28 : 0.18)) {
+      const unclaimed = this.sim.salvageNodes.filter(
+        (n) => n.owner !== this.team && (n.owner < 0 || this.isEnemy(n.owner))
+      );
       if (unclaimed.length > 0) {
         unclaimed.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
         target = unclaimed[0];
       }
     }
 
-    if (!target && enemyBuildings.length > 0) {
+    if (!target && this.knownEnemyBuildings.size > 0) {
       let bestD = Infinity;
-      for (let i = 0; i < enemyBuildings.length; i++) {
-        const b = enemyBuildings[i];
+      for (const b of this.knownEnemyBuildings.values()) {
         const d = Math.hypot(b.x - cx, b.z - cz);
         if (d < bestD) {
           bestD = d;
@@ -863,28 +1096,20 @@ export class AICommander {
       }
     }
 
-    if (!target) {
-      const enemyUnits = this.sim.units.filter((u) => this.isEnemy(u.team) && u.hp > 0);
-      if (enemyUnits.length > 0) {
-        let bestD = Infinity;
-        for (let i = 0; i < enemyUnits.length; i++) {
-          const u = enemyUnits[i];
-          const d = Math.hypot(u.x - cx, u.z - cz);
-          if (d < bestD) {
-            bestD = d;
-            target = u;
-          }
+    if (!target && this.knownEnemyUnits.size > 0) {
+      let bestD = Infinity;
+      for (const u of this.knownEnemyUnits.values()) {
+        const d = Math.hypot(u.x - cx, u.z - cz);
+        if (d < bestD) {
+          bestD = d;
+          target = u;
         }
       }
     }
 
-    // Occasionally contest a neutral or enemy-held Salvage Relay
-    if (!target && this.sim.salvageNodes?.length) {
-      const unclaimed = this.sim.salvageNodes.filter((n) => n.owner !== this.team && (n.owner < 0 || this.isEnemy(n.owner)));
-      if (unclaimed.length > 0) {
-        unclaimed.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
-        target = unclaimed[0];
-      }
+    // Legitimate search-and-destroy into unexplored map sectors / Salvage Relays when enemy hasn't been spotted yet
+    if (!target) {
+      target = this._pickUnexploredSector(fog, homeX, homeZ, this.capturesRelays);
     }
 
     if (!target) return;

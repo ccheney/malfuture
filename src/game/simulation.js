@@ -37,6 +37,7 @@ import {
   createCrystalSim,
   updateCrystalSim,
   detonateCrystal,
+  CRYSTAL_NONE,
   CRYSTAL_VIRIDIAN,
   CRYSTAL_VOLTAIC,
 } from './crystalSim.js';
@@ -207,6 +208,37 @@ export class Simulation {
     this.crystalSim = createCrystalSim(this.map, this.rng);
     this.pathfinder = new Pathfinder(this.map);
     this.fog = new FogOfWar(this.map.size);
+    this.teamFogs = [];
+
+    // Dynamic Day/Night cycle & multi-state Weather simulation (both toggleable in Settings)
+    this.dayNight = {
+      enabled: options.dayNightEnabled !== false,
+      timeOfDay: Number.isFinite(options.timeOfDay) ? ((options.timeOfDay % 1) + 1) % 1 : 0.28,
+      cycleDurationSec: 240,
+    };
+    this.weather = {
+      enabled: options.weatherEnabled !== false,
+      type: 'clear',
+      targetType: 'clear',
+      transitionTimer: 68,
+      intensity: 0,
+      precipIntensity: 0,
+      snowDepth: 0,
+      wetness: 0,
+      windAngle: 0.65,
+      windSpeed: 1.4,
+      windX: 1.1,
+      windZ: 0.85,
+      gustPhase: 0,
+      lightningFlash: 0,
+      lightningCooldown: 6,
+    };
+    this.snowTrackSize = 256;
+    this.snowTrackGrid = new Uint8Array(this.snowTrackSize * this.snowTrackSize);
+    this.snowTrackVersion = 1;
+    this._snowTrackDirty = false;
+    this._snowTrackUploadAccum = 0;
+    this._snowTrackDecayAccum = 0;
 
     const resolveFaction = (raw, fallbackIdx) => {
       if (raw === 'random') {
@@ -395,7 +427,13 @@ export class Simulation {
     this._initAmbientCity();
     this.recalculateEconomy();
     this._rebuildInfluenceField();
+    this.teamFogs = this.teams.map((_, ti) => (
+      ti === (this.localTeam ?? 0)
+        ? this.fog
+        : new FogOfWar(this.map.size, { trackTexture: false })
+    ));
     this._revealOpeningVista();
+    this._updateWallConnections();
     this._prevLocalLowPower = Boolean(this.teams[this.localTeam ?? 0]?.lowPower);
     this._simInitialized = true;
 
@@ -1938,6 +1976,67 @@ export class Simulation {
       this.fog.syncTexData();
       this.fog.version++;
     }
+
+    // Initialize fair per-team Fog of War for AI & non-local teams around their own spawn
+    for (let t = 0; t < this.teams.length; t++) {
+      if (t === lt) continue;
+      const tFog = this.teamFogs?.[t];
+      if (!tFog) continue;
+      tFog.update(this, t);
+      const sp = this.map.spawns?.[t];
+      if (sp) tFog.revealCircle(sp.tx + 0.5, sp.tz + 0.5, 16);
+      tFog.version++;
+    }
+  }
+
+  getTeamFog(teamId = 0) {
+    if (teamId === (this.localTeam ?? 0)) return this.fog;
+    return this.teamFogs?.[teamId] || this.fog;
+  }
+
+  updateTeamFog(teamId = 0) {
+    const lt = this.localTeam ?? 0;
+    if (teamId === lt) {
+      this._updateFog();
+      return this.fog;
+    }
+    const tFog = this.teamFogs?.[teamId];
+    if (!tFog) return this.fog;
+
+    const N = tFog.grid.length;
+    for (let i = 0; i < N; i++) {
+      if (tFog.grid[i] === 2) tFog.grid[i] = 1;
+    }
+
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0 || !this.isAllyTeam(teamId, b.team)) continue;
+      const sight = b.sight || BUILDINGS[b.type]?.sight || 8;
+      tFog.revealCircle(b.tx + b.w * 0.5, b.tz + b.h * 0.5, sight);
+    }
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || u.hp <= 0 || !this.isAllyTeam(teamId, u.team)) continue;
+      const sight = u.sight || UNITS[u.type]?.sight || 8;
+      tFog.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
+    }
+    if (this.orbitalSats && this.orbitalSats.length > 0) {
+      for (let t = 0; t < this.orbitalSats.length; t++) {
+        const sat = this.orbitalSats[t];
+        if (!sat || !sat.active || !this.isAllyTeam(teamId, t)) continue;
+        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 30 : (sat.radiusTiles || 22);
+        tFog.revealCircle(sat.x / TILE_SIZE, sat.z / TILE_SIZE, satR);
+      }
+    }
+    if (this.reconZones.length > 0) {
+      for (let i = 0; i < this.reconZones.length; i++) {
+        const rz = this.reconZones[i];
+        if (rz.life <= 0 || !this.isAllyTeam(teamId, rz.team)) continue;
+        tFog.revealCircle(rz.tx + 0.5, rz.tz + 0.5, rz.radiusTiles);
+      }
+    }
+    tFog.version++;
+    return tFog;
   }
 
   _updateFog() {
@@ -2031,14 +2130,68 @@ export class Simulation {
 
   hasPrereqs(team, prereqs) {
     if (!prereqs || prereqs.length === 0) return true;
+    const ts = this.teams[team];
     for (let i = 0; i < prereqs.length; i++) {
       const req = prereqs[i];
+      if (RESEARCH[req]) {
+        if (!ts?.research?.has(req)) return false;
+        continue;
+      }
       const has = this.buildings.some(
         (b) => b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === req
       );
       if (!has) return false;
     }
     return true;
+  }
+
+  getWallTier(team) {
+    const ts = this.teams[team];
+    if (ts?.research?.has('upg_wall_t3')) return 3;
+    if (ts?.research?.has('upg_wall_t2')) return 2;
+    return 1;
+  }
+
+  _applyWallTierStats(b, tier) {
+    if (!b) return;
+    const def = BUILDINGS[b.type];
+    if (!def || !def.isWall) return;
+    const faction = this.getFaction(b.team);
+    const tierHpMult = tier >= 3 ? 2.45 : tier === 2 ? 1.65 : 1.0;
+    const oldMax = b.maxHp || Math.round(def.hp * faction.hpMult);
+    const newMax = Math.round(def.hp * faction.hpMult * tierHpMult);
+    b.wallTier = tier;
+    if (newMax > oldMax) {
+      b.hp = Math.min(newMax, (b.hp || oldMax) + (newMax - oldMax));
+    } else if ((b.hp || 0) > newMax) {
+      b.hp = newMax;
+    }
+    b.maxHp = newMax;
+
+    if (b.type === 'wallturret' && def.weapon && b.weapon) {
+      const tierDmgMult = tier >= 3 ? 1.4 : tier === 2 ? 1.2 : 1.0;
+      const rangeBonus = tier >= 3 ? 3.0 : tier === 2 ? 1.5 : 0;
+      b.weapon.damage = Math.round(def.weapon.damage * tierDmgMult);
+      b.weapon.range = def.weapon.range + rangeBonus;
+    }
+  }
+
+  _updateWallConnections() {
+    const wallMap = new Map();
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0) continue;
+      if (!BUILDINGS[b.type]?.isWall) continue;
+      wallMap.set(`${b.team}:${b.tx},${b.tz}`, b);
+    }
+    for (const b of wallMap.values()) {
+      let mask = 0;
+      if (wallMap.has(`${b.team}:${b.tx},${b.tz - 1}`)) mask |= 1; // North (-Z)
+      if (wallMap.has(`${b.team}:${b.tx + 1},${b.tz}`)) mask |= 2; // East (+X)
+      if (wallMap.has(`${b.team}:${b.tx},${b.tz + 1}`)) mask |= 4; // South (+Z)
+      if (wallMap.has(`${b.team}:${b.tx - 1},${b.tz}`)) mask |= 8; // West (-X)
+      b.wallMask = mask;
+    }
   }
 
   canAffordBuilding(team, type) {
@@ -2092,6 +2245,7 @@ export class Simulation {
 
     this.buildings.splice(idx, 1);
     this.pathfinder.updateBuildingObstacles(this.buildings);
+    this._updateWallConnections();
     this.recalculateEconomy();
     if (team === this.localTeam) this._rebuildInfluenceField();
     this._checkVictory();
@@ -2397,7 +2551,6 @@ export class Simulation {
     }
 
     let blockedByProp = false;
-    let blockedByCrystal = false;
     let blockedByEntity = false;
     let blockedByTerrain = false;
 
@@ -2408,13 +2561,11 @@ export class Simulation {
         const idx = cz * MAP_SIZE + cx;
         if (this.pathfinder.buildingGrid[idx] !== 0) blockedByEntity = true;
         if (this.pathfinder.propGrid[idx] !== 0) blockedByProp = true;
-        if (this.crystalSim.amount[idx] > 0) blockedByCrystal = true;
         if (this.map.buildGrid[idx] !== 1) blockedByTerrain = true;
       }
     }
 
     if (blockedByProp) return 'BLOCKED_BY_PROP';
-    if (blockedByCrystal) return 'BLOCKED_CRYSTAL';
     if (blockedByEntity) return 'BLOCKED_ENTITY';
     if (blockedByTerrain) return 'BLOCKED_TERRAIN';
 
@@ -2435,6 +2586,33 @@ export class Simulation {
 
   canPlaceBuilding(team, type, tx, tz) {
     return this.getPlacementFailureReason(team, type, tx, tz) === null;
+  }
+
+  clearCrystalsInArea(tx, tz, w, h) {
+    if (!this.crystalSim) return false;
+    const cs = this.crystalSim;
+    let cleared = false;
+    for (let dz = 0; dz < h; dz++) {
+      for (let dx = 0; dx < w; dx++) {
+        const cx = tx + dx;
+        const cz = tz + dz;
+        if (!this.map.inBounds(cx, cz)) continue;
+        const idx = cz * MAP_SIZE + cx;
+        if (cs.amount[idx] > 0 || cs.roots[idx] > 0) {
+          cs.amount[idx] = 0;
+          cs.amountFrac[idx] = 0;
+          cs.variant[idx] = CRYSTAL_NONE;
+          cs.growthScale[idx] = 0;
+          cs.roots[idx] = 0;
+          cs.rootVariant[idx] = CRYSTAL_NONE;
+          cleared = true;
+        }
+      }
+    }
+    if (cleared) {
+      cs.rebuildRenderData();
+    }
+    return cleared;
   }
 
   setDevMode(enabled) {
@@ -2542,6 +2720,11 @@ export class Simulation {
       this.propsDirty = true;
     }
 
+    // Auto-clear Vitrix crystals & roots inside footprint cleanly without detonation
+    if (this.clearCrystalsInArea(tx, tz, def.w, def.h)) {
+      this._recordNetEvent({ k: 'clearCrystal', tx, tz, w: def.w, h: def.h });
+    }
+
     if (typeof this.map.flattenCraterArea === 'function') {
       const flatBounds = this.map.flattenCraterArea(tx, tz, def.w, def.h);
       if (flatBounds) {
@@ -2642,6 +2825,8 @@ export class Simulation {
       buildDuration,
       buildAnim: initialProgress,
       buildProgress: initialProgress,
+      wallTier: def.isWall ? this.getWallTier(team) : 1,
+      wallMask: 0,
       _paidCredits: paidCredits,
       _paidAlloy: paidAlloy,
       droneMax,
@@ -2663,8 +2848,17 @@ export class Simulation {
         : null,
     };
 
+    if (def.isWall) {
+      const wTier = this.getWallTier(team);
+      this._applyWallTierStats(building, wTier);
+      building.hp = instant ? building.maxHp : Math.max(25, Math.round(building.maxHp * 0.15));
+    }
+
     this.buildings.push(building);
     this.pathfinder.setBuildingFootprint(tx, tz, def.w, def.h, 1);
+    if (def.isWall) {
+      this._updateWallConnections();
+    }
     this.stats[team].buildingsBuilt++;
     this.recalculateEconomy();
     if (instant && team === this.localTeam) this._rebuildInfluenceField();
@@ -2986,6 +3180,32 @@ export class Simulation {
     if (researchId === 'upg_power_grid') {
       this.recalculateEconomy();
     }
+
+    if (researchId === 'upg_wall_t2' || researchId === 'upg_wall_t3') {
+      const newTier = this.getWallTier(team);
+      let sampleBld = null;
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (!b || b.team !== team || b.hp <= 0) continue;
+        if (b.type === 'yard') sampleBld = b;
+        if (BUILDINGS[b.type]?.isWall) {
+          this._applyWallTierStats(b, newTier);
+          if (!sampleBld) sampleBld = b;
+        }
+      }
+      if (sampleBld && team === (this.localTeam ?? 0)) {
+        this.popups.push({
+          text: newTier >= 3 ? 'CITADEL WALLS T3!' : 'WALLS TIER 2!',
+          x: sampleBld.x,
+          y: (sampleBld.y ?? 0) + 3.2,
+          z: sampleBld.z,
+          team,
+          color: '#f5c438',
+          life: 1.8,
+          maxLife: 1.8,
+        });
+      }
+    }
   }
 
   _checkVeterancy(unit) {
@@ -3298,10 +3518,281 @@ export class Simulation {
 
     this.buildings.splice(idx, 1);
     this.pathfinder.updateBuildingObstacles(this.buildings);
+    this._updateWallConnections();
     this.recalculateEconomy();
     if (team === this.localTeam) this._rebuildInfluenceField();
     this._checkVictory();
     return true;
+  }
+
+  setDayNightEnabled(enabled) {
+    if (!this.dayNight) return;
+    this.dayNight.enabled = Boolean(enabled);
+  }
+
+  setTimeOfDay(timeOfDay) {
+    if (!this.dayNight || !Number.isFinite(timeOfDay)) return;
+    this.dayNight.timeOfDay = ((timeOfDay % 1) + 1) % 1;
+  }
+
+  setWeatherEnabled(enabled) {
+    if (!this.weather) return;
+    this.weather.enabled = Boolean(enabled);
+    if (!this.weather.enabled) {
+      this.weather.targetType = 'clear';
+      this.weather.type = 'clear';
+    }
+  }
+
+  setWeather(type, { instant = false } = {}) {
+    if (!this.weather) return;
+    const valid = new Set(['clear', 'rain', 'downpour', 'snow', 'blizzard', 'windstorm']);
+    const next = valid.has(type) ? type : 'clear';
+    this.weather.targetType = next;
+    this.weather.type = next;
+    this.weather.transitionTimer = 72;
+    if (next === 'windstorm' || next === 'blizzard') {
+      this.weather.windAngle = ((this.rng.next() * Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    }
+    if (instant) {
+      this.weather.precipIntensity = next === 'downpour' || next === 'blizzard' ? 1.0 : next === 'rain' || next === 'snow' ? 0.65 : next === 'windstorm' ? 0.35 : 0.0;
+      this.weather.snowDepth = next === 'blizzard' ? 1.0 : next === 'snow' ? 0.72 : 0.0;
+      this.weather.wetness = next === 'downpour' ? 1.0 : next === 'rain' ? 0.72 : 0.0;
+      const targetWind =
+        next === 'windstorm' ? 14.5 :
+        next === 'blizzard' ? 12.2 :
+        next === 'downpour' ? 7.8 :
+        next === 'snow' ? 3.8 :
+        next === 'rain' ? 4.2 : 1.4;
+      this.weather.windSpeed = targetWind;
+      this.weather.windX = Math.cos(this.weather.windAngle) * targetWind;
+      this.weather.windZ = Math.sin(this.weather.windAngle) * targetWind;
+      this.weather.intensity = Math.max(this.weather.precipIntensity, next === 'windstorm' ? 0.85 : 0);
+      if (this.weather.snowDepth < 0.02 && this.snowTrackGrid) {
+        this.snowTrackGrid.fill(0);
+        this.snowTrackVersion++;
+      }
+    }
+  }
+
+  _updateEnvironment(dt) {
+    if (this.dayNight) {
+      if (this.dayNight.enabled) {
+        this.dayNight.timeOfDay = (this.dayNight.timeOfDay + dt / Math.max(30, this.dayNight.cycleDurationSec || 240)) % 1.0;
+      } else {
+        // Settle smoothly toward bright midday tactical lighting (0.28)
+        let diff = 0.28 - this.dayNight.timeOfDay;
+        if (diff > 0.5) diff -= 1.0;
+        if (diff < -0.5) diff += 1.0;
+        this.dayNight.timeOfDay = ((this.dayNight.timeOfDay + diff * Math.min(1, dt * 1.4)) % 1 + 1) % 1;
+      }
+    }
+
+    const w = this.weather;
+    if (!w) return;
+
+    if (w.enabled) {
+      w.transitionTimer -= dt;
+      if (w.transitionTimer <= 0) {
+        const prev = w.targetType || w.type;
+        const pool = ['clear', 'clear', 'rain', 'downpour', 'snow', 'blizzard', 'windstorm'];
+        let next = pool[this.rng.int(0, pool.length - 1)];
+        if (next === prev) next = next === 'clear' ? 'rain' : 'clear';
+        w.targetType = next;
+        w.type = next;
+        w.transitionTimer = 60 + this.rng.range(0, 35);
+        w.windAngle = (w.windAngle + this.rng.range(-1.1, 1.1) + Math.PI * 2) % (Math.PI * 2);
+      }
+    } else {
+      w.targetType = 'clear';
+      w.type = 'clear';
+    }
+
+    const tgt = w.enabled ? (w.targetType || 'clear') : 'clear';
+    const targetPrecip =
+      tgt === 'downpour' || tgt === 'blizzard' ? 1.0 :
+      tgt === 'rain' || tgt === 'snow' ? 0.65 :
+      tgt === 'windstorm' ? 0.32 : 0.0;
+    const targetSnow = tgt === 'blizzard' ? 1.0 : tgt === 'snow' ? 0.78 : 0.0;
+    const targetWet = tgt === 'downpour' ? 1.0 : tgt === 'rain' ? 0.72 : 0.0;
+    const targetWind =
+      tgt === 'windstorm' ? 14.5 :
+      tgt === 'blizzard' ? 12.2 :
+      tgt === 'downpour' ? 7.8 :
+      tgt === 'rain' ? 4.2 :
+      tgt === 'snow' ? 3.8 : 1.4;
+
+    const rate = Math.min(1, dt * 0.45);
+    w.precipIntensity = lerp(w.precipIntensity, targetPrecip, rate);
+    w.intensity = Math.max(w.precipIntensity, tgt === 'windstorm' ? 0.85 : 0);
+
+    // Snow accumulates noticeably but realistically and melts under rain/sun
+    if (targetSnow > w.snowDepth) {
+      w.snowDepth = Math.min(targetSnow, w.snowDepth + (tgt === 'blizzard' ? 0.065 : 0.04) * dt);
+    } else {
+      const meltSpeed = (tgt === 'rain' || tgt === 'downpour') ? 0.09 : 0.045;
+      w.snowDepth = Math.max(0, w.snowDepth - meltSpeed * dt);
+    }
+
+    if (targetWet > w.wetness) {
+      w.wetness = Math.min(targetWet, w.wetness + (tgt === 'downpour' ? 0.14 : 0.08) * dt);
+    } else {
+      w.wetness = Math.max(0, w.wetness - 0.035 * dt);
+    }
+
+    w.gustPhase = (w.gustPhase || 0) + dt * (tgt === 'windstorm' || tgt === 'blizzard' ? 1.65 : 0.8);
+    const gustMult = 1.0 + Math.sin(w.gustPhase) * (tgt === 'windstorm' || tgt === 'blizzard' ? 0.28 : 0.12);
+    w.windSpeed = lerp(w.windSpeed, targetWind * gustMult, Math.min(1, dt * 0.85));
+    w.windX = Math.cos(w.windAngle) * w.windSpeed;
+    w.windZ = Math.sin(w.windAngle) * w.windSpeed;
+
+    // Lightning flashes during downpours
+    w.lightningFlash = Math.max(0, (w.lightningFlash || 0) - dt * 2.8);
+    if (w.enabled && tgt === 'downpour') {
+      w.lightningCooldown = (w.lightningCooldown || 0) - dt;
+      if (w.lightningCooldown <= 0) {
+        w.lightningCooldown = 5.5 + this.rng.range(0, 9.5);
+        w.lightningFlash = 1.0;
+      }
+    }
+
+    // Fill/clear snow tracks smoothly over time
+    if (this.snowTrackGrid) {
+      if (w.snowDepth < 0.02) {
+        if (this._snowTrackHasAny) {
+          this.snowTrackGrid.fill(0);
+          this._snowTrackHasAny = false;
+          this._snowTrackDirty = true;
+        }
+      } else if (tgt === 'snow' || tgt === 'blizzard') {
+        this._snowTrackDecayAccum += dt;
+        if (this._snowTrackDecayAccum >= 1.2) {
+          this._snowTrackDecayAccum = 0;
+          const decay = tgt === 'blizzard' ? 28 : 14;
+          let changed = false;
+          for (let i = 0; i < this.snowTrackGrid.length; i++) {
+            const v = this.snowTrackGrid[i];
+            if (v > 0) {
+              this.snowTrackGrid[i] = Math.max(0, v - decay);
+              changed = true;
+            }
+          }
+          if (changed) this._snowTrackDirty = true;
+        }
+      }
+      this._snowTrackUploadAccum += dt;
+      if (this._snowTrackDirty && this._snowTrackUploadAccum >= 0.2) {
+        this._snowTrackDirty = false;
+        this._snowTrackUploadAccum = 0;
+        this.snowTrackVersion++;
+      }
+    }
+  }
+
+  _stampSnowTrack(u) {
+    if (!this.snowTrackGrid || !this.weather || this.weather.snowDepth <= 0.08 || u.flying) return;
+    const sz = this.snowTrackSize || 256;
+    const stampPoint = (wx, wz, val) => {
+      const gx = clamp(Math.floor((wx / WORLD_SIZE) * sz), 0, sz - 1);
+      const gz = clamp(Math.floor((wz / WORLD_SIZE) * sz), 0, sz - 1);
+      const idx = gz * sz + gx;
+      if (this.snowTrackGrid[idx] < val) {
+        this.snowTrackGrid[idx] = val;
+        this._snowTrackHasAny = true;
+        this._snowTrackDirty = true;
+      }
+    };
+    const rx = Math.cos(u.yaw || 0);
+    const rz = -Math.sin(u.yaw || 0);
+    if (u.category === 'droid') {
+      stampPoint(u.x, u.z, 210);
+    } else {
+      const halfAxle = Math.max(0.28, (u.radius || 0.7) * 0.56);
+      stampPoint(u.x - rx * halfAxle, u.z - rz * halfAxle, 255);
+      stampPoint(u.x + rx * halfAxle, u.z + rz * halfAxle, 255);
+    }
+  }
+
+  _applyWindToFlyingUnit(u, dt) {
+    if (!u || !u.flying || u.hp <= 0) return;
+    const w = this.weather;
+    if (!w || !w.enabled || w.windSpeed < 5.5) {
+      u.windRoll = (u.windRoll || 0) * Math.exp(-dt * 6);
+      return;
+    }
+    const excess = Math.max(0, w.windSpeed - 5.2);
+    const turb = 0.8 + 0.35 * Math.sin(this.time * 2.4 + u.id * 1.7);
+    const pushScale = (excess * 0.42 * turb);
+    const dirLen = Math.hypot(w.windX, w.windZ) || 1;
+    const ux = w.windX / dirLen;
+    const uz = w.windZ / dirLen;
+    const perpX = -uz;
+    const perpZ = ux;
+    const sway = Math.sin(this.time * 3.1 + u.id * 2.3) * excess * 0.14;
+
+    const nx = clamp(u.x + (ux * pushScale + perpX * sway) * dt, 1.0, WORLD_SIZE - 1.0);
+    const nz = clamp(u.z + (uz * pushScale + perpZ * sway) * dt, 1.0, WORLD_SIZE - 1.0);
+    u.x = nx;
+    u.z = nz;
+    u.y = this.map.getHeightAtWorld(u.x, u.z) + (u.hoverHeight || 3.8);
+    u.windRoll = clamp(Math.sin(this.time * 4.5 + u.id) * excess * 0.045, -0.35, 0.35);
+
+    // Extreme windstorm / blizzard gusts can slam aircraft into tall megacity towers or base buildings
+    if (w.windSpeed >= 10.5) {
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (!b || b.hp <= 0) continue;
+        const def = BUILDINGS[b.type];
+        if (def?.isWall) continue; // Tall structures catch aircraft
+        const hitR = Math.max(b.w || 2, b.h || 2) * TILE_SIZE * 0.42 + (u.radius || 0.7) * 0.5;
+        if (Math.hypot(u.x - b.x, u.z - b.z) < hitR) {
+          this.popups.push({
+            text: 'WIND CRASH!',
+            x: u.x,
+            y: u.y + 1.4,
+            z: u.z,
+            team: u.team,
+            color: '#ff5d6c',
+            life: 1.5,
+            maxLife: 1.5,
+          });
+          this.damageBuilding(b, 45, null);
+          this.damageUnit(u, u.maxHp + 500, null);
+          return;
+        }
+      }
+
+      if (this._propHash) {
+        const pcx = Math.floor(u.x / PROP_HASH_CELL);
+        const pcz = Math.floor(u.z / PROP_HASH_CELL);
+        for (let cz = pcz - 1; cz <= pcz + 1; cz++) {
+          for (let cx = pcx - 1; cx <= pcx + 1; cx++) {
+            const bucket = this._propHash.get(propBucketKey(cx, cz));
+            if (!bucket) continue;
+            for (let i = 0; i < bucket.length; i++) {
+              const p = bucket[i];
+              if (!p || p.state !== 'intact' || (p.maxHp || 0) < 250) continue;
+              const hitR = (p.radius || 1.2) + (u.radius || 0.7) * 0.45;
+              if (Math.hypot(u.x - p.x, u.z - p.z) < hitR) {
+                this.popups.push({
+                  text: 'WIND CRASH!',
+                  x: u.x,
+                  y: u.y + 1.4,
+                  z: u.z,
+                  team: u.team,
+                  color: '#ff5d6c',
+                  life: 1.5,
+                  maxLife: 1.5,
+                });
+                this.damageProp(p, 55, null);
+                this.damageUnit(u, u.maxHp + 500, null);
+                return;
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   repairBuilding(team, buildingId) {
@@ -3367,6 +3858,8 @@ export class Simulation {
       prevYaw: yaw,
       turretYaw: yaw,
       roll: 0,
+      windRoll: 0,
+      snowCover: 0,
       hitFlash: 0,
       empTimer: 0,
       kills: 0,
@@ -3706,6 +4199,7 @@ export class Simulation {
 
     this.tick++;
     this.time += stepDt;
+    this._updateEnvironment(stepDt);
 
     // Tick commander power cooldowns and active recon zones
     for (let t = 0; t < this.teams.length; t++) {
@@ -4051,7 +4545,8 @@ export class Simulation {
       if (curProg < 1.0) {
         const dur = Math.max(0.2, b.buildDuration || 6.0);
         const powerMult = ts?.lowPower ? 0.55 : 1.0;
-        const nextProg = Math.min(1.0, curProg + (dt / dur) * powerMult);
+        let nextProg = Math.min(1.0, curProg + (dt / dur) * powerMult);
+        if (nextProg >= 0.9999) nextProg = 1.0;
         const deltaProg = nextProg - curProg;
         b.buildProgress = nextProg;
         b.buildAnim = nextProg;
@@ -4109,6 +4604,19 @@ export class Simulation {
         }
       } else if (b.constructing) {
         b.constructing = false;
+      }
+
+      // Passive self-repair on Chitin Ramparts (+6 HP/s) & Citadel Tier 3 Walls (+10 HP/s)
+      const wallDef = BUILDINGS[b.type];
+      if (wallDef?.isWall && b.hp < b.maxHp) {
+        const wallFactionId = this._getTeamFactionId(b.team);
+        const wallRegenRate = Math.min(
+          14.0,
+          (wallFactionId === 'chitin' ? 6.0 : 0) + ((b.wallTier || 1) >= 3 ? 10.0 : 0)
+        );
+        if (wallRegenRate > 0) {
+          b.hp = Math.min(b.maxHp, b.hp + wallRegenRate * dt);
+        }
       }
 
       // Regenerate ONLY destroyed drones in Hive Pod magazine
@@ -4264,6 +4772,28 @@ export class Simulation {
         this._updateEngineer(u, dt);
       } else {
         this._updateCombatUnit(u, dt);
+      }
+
+      if (u.hp > 0 && u.flying) {
+        this._applyWindToFlyingUnit(u, dt);
+      }
+
+      // Update per-unit snow accumulation & carve ground tracks in snow
+      if (u.hp > 0) {
+        const w = this.weather;
+        const snowDepth = w?.snowDepth || 0;
+        const movedDist = Math.hypot(u.x - (u.prevX ?? u.x), u.z - (u.prevZ ?? u.z));
+        if (!u.flying && snowDepth > 0.08 && movedDist > 0.14) {
+          this._stampSnowTrack(u);
+        }
+        if (snowDepth > 0.01 && !u.flying) {
+          const moving = movedDist > 0.04;
+          const targetSnow = moving ? snowDepth * 0.34 : snowDepth;
+          const accel = moving ? 0.35 : 0.06;
+          u.snowCover = lerp(u.snowCover || 0, targetSnow, Math.min(1, dt * accel));
+        } else {
+          u.snowCover = Math.max(0, (u.snowCover || 0) - dt * (u.flying ? 0.45 : 0.15));
+        }
       }
 
       if (u.hp > 0) {
@@ -5832,7 +6362,7 @@ export class Simulation {
     if (target.kind === 'unit') {
       this.damageUnit(target, dmg, attacker);
     } else {
-      this.damageBuilding(target, dmg, attacker);
+      this.damageBuilding(target, dmg, attacker, { projectile: weaponInfo?.projectile });
     }
   }
 
@@ -5886,9 +6416,17 @@ export class Simulation {
     }
   }
 
-  damageBuilding(building, amount, attacker = null) {
+  damageBuilding(building, amount, attacker = null, meta = null) {
     if (!building || building.hp <= 0 || amount <= 0) return;
-    building.hp -= amount;
+    let finalAmount = amount;
+    if (BUILDINGS[building.type]?.isWall) {
+      const proj = meta?.projectile || attacker?.weapon?.projectile || '';
+      const lightMult = (proj === 'tracer' || proj === 'chem' || proj === 'swarm') ? 0.65 : 0.85;
+      const tier = building.wallTier || 1;
+      const tierMult = tier >= 3 ? 0.72 : tier === 2 ? 0.82 : 1.0;
+      finalAmount *= lightMult * tierMult;
+    }
+    building.hp -= finalAmount;
     building.hitFlash = 1.0;
     const lt = this.localTeam ?? 0;
     if (building.team === lt) {
@@ -6161,6 +6699,7 @@ export class Simulation {
     }
     if (buildingsRemoved) {
       this.pathfinder.updateBuildingObstacles(this.buildings);
+      this._updateWallConnections();
       this.recalculateEconomy();
     }
 
@@ -6261,6 +6800,8 @@ export class Simulation {
         trainingProgress: 0,
         turretYaw: b.turretYaw ?? 0,
         kills: b.kills || 0,
+        wallTier: b.wallTier || 1,
+        wallMask: b.wallMask || 0,
       });
     }
 
@@ -6342,6 +6883,8 @@ export class Simulation {
       craters: (this._craterHistory || []).map((c) => ({ ...c })),
       crystals,
       orbitalSats: (this.orbitalSats || []).map(({ lanes, ...rest }) => ({ ...rest })),
+      dayNight: this.dayNight ? { ...this.dayNight } : null,
+      weather: this.weather ? { ...this.weather } : null,
       explored: encodeBytes(exploredBytes),
     };
   }
@@ -6538,6 +7081,8 @@ export class Simulation {
           buildDuration: sb.buildDuration || Math.max(1.5, def.buildTime || 6),
           buildAnim: prog,
           buildProgress: prog,
+          wallTier: sb.wallTier || (def.isWall ? this.getWallTier(sb.team) : 1),
+          wallMask: sb.wallMask || 0,
           _paidCredits: sb.paidCredits ?? null,
           _paidAlloy: sb.paidAlloy ?? null,
           droneMax,
@@ -6671,8 +7216,16 @@ export class Simulation {
       this.ai = this.aiControllers[0] || null;
     }
 
+    if (snap.dayNight && this.dayNight) {
+      Object.assign(this.dayNight, snap.dayNight);
+    }
+    if (snap.weather && this.weather) {
+      Object.assign(this.weather, snap.weather);
+    }
+
     this.terrainFullDirty = true;
     this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
+    this._updateWallConnections();
     this.recalculateEconomy();
     this._rebuildInfluenceField();
     this._rebuildUnitSpatialGrid();
@@ -6943,6 +7496,8 @@ export class Simulation {
         b.repairing ? 1 : 0,
         Math.round(b.droneReserve || 0),
         b.droneMax || 0,
+        b.wallTier || 1,
+        b.wallMask || 0,
       ]);
     }
 
@@ -7021,6 +7576,8 @@ export class Simulation {
       orbitalSats,
       orbitalSat,
       reconZones,
+      dayNight: this.dayNight ? { enabled: this.dayNight.enabled, timeOfDay: r2(this.dayNight.timeOfDay) } : null,
+      weather: this.weather ? { ...this.weather } : null,
       events,
     };
   }
@@ -7212,6 +7769,8 @@ export class Simulation {
         const repairing = Boolean(row[12]);
         const droneReserve = row[13];
         const droneMax = row[14];
+        const wallTier = row[15] || 1;
+        const wallMask = row[16] || 0;
 
         seenBldIds.add(id);
         const existing = existingBld.get(id);
@@ -7237,6 +7796,8 @@ export class Simulation {
           existing.turretYaw = turretYaw;
           existing.poweredOff = poweredOff;
           existing.repairing = repairing;
+          existing.wallTier = wallTier;
+          existing.wallMask = wallMask;
           if (droneReserve !== undefined) existing.droneReserve = droneReserve;
           if (droneMax !== undefined) existing.droneMax = droneMax;
           if (wasConstructing && buildProgress >= 1.0 && team === this.localTeam) {
@@ -7294,6 +7855,8 @@ export class Simulation {
             constructing: buildProgress < 1.0,
             buildAnim: buildProgress,
             buildProgress,
+            wallTier,
+            wallMask,
             droneMax: droneMax ?? (def.droneMax || 0),
             droneReserve: droneReserve ?? (def.droneMax || 0),
             droneDeployed: 0,
@@ -7319,6 +7882,7 @@ export class Simulation {
 
     if (buildingsChanged) {
       this.pathfinder.updateBuildingObstacles(this.buildings);
+      this._updateWallConnections();
     }
 
     // 3b. Reconcile live returning drone swarms by ID
@@ -7431,6 +7995,14 @@ export class Simulation {
       this.orbitalSat.progress = snap.orbitalSat.progress;
     }
 
+    if (snap.dayNight && this.dayNight) {
+      if (snap.dayNight.enabled !== undefined) this.dayNight.enabled = Boolean(snap.dayNight.enabled);
+      if (Number.isFinite(snap.dayNight.timeOfDay)) this.dayNight.timeOfDay = snap.dayNight.timeOfDay;
+    }
+    if (snap.weather && this.weather) {
+      Object.assign(this.weather, snap.weather);
+    }
+
     if (Array.isArray(snap.reconZones)) {
       this.reconZones = snap.reconZones.map((rz) => ({ ...rz }));
     }
@@ -7469,6 +8041,8 @@ export class Simulation {
           }
         } else if (ev.k === 'crater') {
           this.createCrater(ev.wx, ev.wz, ev.radius, ev.depth);
+        } else if (ev.k === 'clearCrystal') {
+          this.clearCrystalsInArea(ev.tx, ev.tz, ev.w, ev.h);
         } else if (ev.k === 'flat') {
           if (typeof this.map.flattenCraterArea === 'function') {
             const fb = this.map.flattenCraterArea(ev.tx, ev.tz, ev.w, ev.h);

@@ -1,6 +1,6 @@
 /**
  * Bespoke Cyberpunk Faction-Unique 3D Building Library for POSTFLESH.
- * 51 distinct architectural silhouettes: 17 buildings x 3 factions
+ * 57 distinct architectural silhouettes: 19 buildings x 3 factions
  *   - ironbloom : Brutalist heavy cyber-industrial foundry / Cyberdyne mega-complex
  *   - glassbone : Stealth-faceted F-117 / Anduril corporate arcology with cyan holo-rings
  *   - chitin    : Bio-cybernetic exoskeleton / Vitrix hive-tech with orchid-violet & acid-chartreuse crystals
@@ -663,14 +663,126 @@ export function buildFactionBuildings(helpers) {
       }, { w: 3, h: 3 });
     })();
 
+    // Helper for Ironbloom directional wall spans (seamless +-1.04 tile welding)
+    function makeIronConnParts(y0, wallHeight) {
+      const dirs = [
+        ['connN', 0, -0.72, false],
+        ['connE', 0.72, 0, true],
+        ['connS', 0, 0.72, false],
+        ['connW', -0.72, 0, true],
+      ];
+      const out = {};
+      for (const [key, cx, cz, alongX] of dirs) {
+        const mb = new MeshBuilder();
+        const wMain = alongX ? 0.66 : 0.72;
+        const dMain = alongX ? 0.72 : 0.66;
+        mb.addBeveledBox(cx, y0 + 0.14, cz, alongX ? 0.68 : 0.92, 0.28, alongX ? 0.92 : 0.68, 0.04, FM.ironDark);
+        mb.addBox(cx, y0 + wallHeight * 0.5 + 0.10, cz, wMain, wallHeight, dMain, M.gunmetal);
+        mb.addBox(cx, y0 + wallHeight + 0.18, cz, alongX ? 0.68 : 0.80, 0.14, alongX ? 0.80 : 0.68, M.steel);
+        mb.addBox(cx, y0 + 0.34, cz, alongX ? 0.66 : 0.78, 0.10, alongX ? 0.78 : 0.66, M.faction1);
+        out[key] = makePart(mb);
+      }
+      return out;
+    }
+
+    // 18. wall (1x1) — Ironbloom Heavy Ribbed Steel Blast Wall (3 tiers)
+    const wall = (() => {
+      const body = new MeshBuilder();
+      const y0 = addIronPad(body, 1, 1);
+      body.addBeveledBox(0, y0 + 0.72, 0, 1.04, 1.44, 1.04, 0.08, FM.ironDark);
+      body.addBox(0, y0 + 0.82, 0, 0.90, 1.24, 0.90, M.gunmetal);
+      body.addBox(0, y0 + 1.50, 0, 1.06, 0.16, 1.06, M.steel);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          body.addBox(sx * 0.44, y0 + 0.76, sz * 0.44, 0.22, 1.48, 0.22, M.faction1);
+        }
+      }
+      addHazardBar(body, 0, y0 + 0.22, 0.53, 0.76, 0.14, 0.05, 4, 'x');
+      addHazardBar(body, 0, y0 + 0.22, -0.53, 0.76, 0.14, 0.05, 4, 'x');
+
+      const tier2 = new MeshBuilder();
+      tier2.addBeveledBox(0, y0 + 1.66, 0, 1.18, 0.26, 1.18, 0.05, FM.ironDark);
+      for (const s of [-0.38, 0.38]) {
+        tier2.addBox(s, y0 + 1.88, -0.44, 0.24, 0.22, 0.18, M.steel);
+        tier2.addBox(s, y0 + 1.88, 0.44, 0.24, 0.22, 0.18, M.steel);
+      }
+      tier2.addBox(0, y0 + 0.96, 0, 1.16, 0.28, 1.16, M.steel);
+
+      const tier3 = new MeshBuilder();
+      tier3.addBox(0, y0 + 1.98, 0, 0.92, 0.18, 0.92, FM.furnaceGlow);
+      tier3.addBox(0, y0 + 2.12, 0, 0.62, 0.14, 0.62, M.steel);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          tier3.addBox(sx * 0.52, y0 + 1.40, sz * 0.52, 0.18, 0.86, 0.18, M.faction2);
+        }
+      }
+
+      const conns = makeIronConnParts(y0, 1.24);
+      return makeModel('wall', {
+        body: makePart(body),
+        ...conns,
+        tier2: makePart(tier2),
+        tier3: makePart(tier3),
+      }, { w: 1, h: 1 });
+    })();
+
+    // 19. wallturret (1x1) — Ironbloom Twin-Autocannon Blast Bastion
+    const wallturret = (() => {
+      const body = new MeshBuilder();
+      const y0 = addIronPad(body, 1, 1);
+      body.addBeveledBox(0, y0 + 0.72, 0, 1.14, 1.44, 1.14, 0.08, FM.ironDark);
+      body.addBox(0, y0 + 0.84, 0, 1.00, 1.26, 1.00, M.gunmetal);
+      body.addCylinder(0, y0 + 1.54, 0, 0.56, 0.62, 0.18, 10, M.steel);
+      addSlitWindow(body, 0, y0 + 0.96, 0.53, 0.42, 0.10, 0.05, FM.furnaceGlow, 0);
+
+      const tier2 = new MeshBuilder();
+      tier2.addCylinder(0, y0 + 1.62, 0, 0.66, 0.70, 0.14, 10, M.faction1);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          tier2.addBox(sx * 0.54, y0 + 0.88, sz * 0.54, 0.24, 1.18, 0.24, M.steel);
+        }
+      }
+
+      const tier3 = new MeshBuilder();
+      tier3.addCylinder(0, y0 + 1.72, 0, 0.70, 0.72, 0.09, 10, FM.furnaceGlow);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          tier3.addBox(sx * 0.56, y0 + 1.52, sz * 0.56, 0.14, 0.36, 0.14, M.faction2);
+        }
+      }
+
+      const wt = new MeshBuilder();
+      wt.addPrism(0, 0.20, -0.04, 8, 0.44, 0.50, 0.38, M.gunmetal);
+      wt.addBox(0, 0.28, -0.34, 0.52, 0.24, 0.26, FM.ironDark);
+      wt.addBox(0.24, 0.40, 0.04, 0.14, 0.10, 0.14, FM.furnaceGlow);
+
+      const barrel = new MeshBuilder();
+      for (const bx of [-0.14, 0.14]) {
+        barrel.addCylinder(bx, 0, 0.20, 0.055, 0.065, 0.40, 7, { ...M.steel, axis: 'z' });
+        barrel.addCylinder(bx, 0, 0.56, 0.04, 0.045, 0.42, 7, { ...FM.ironDark, axis: 'z' });
+        barrel.addCylinder(bx, 0, 0.78, 0.06, 0.05, 0.09, 7, { ...M.faction1, axis: 'z' });
+      }
+
+      const conns = makeIronConnParts(y0, 1.18);
+      return makeModel('wallturret', {
+        body: makePart(body),
+        ...conns,
+        tier2: makePart(tier2),
+        tier3: makePart(tier3),
+        turret: makePart(wt, [0, y0 + 1.66, 0]),
+        barrel: makePart(barrel, [0, 0.20, 0.28], 'turret'),
+      }, { w: 1, h: 1 });
+    })();
+
     return {
       yard, power, refinery, silo, extractor, droidbay, factory, radar,
       repairbay, tech, helipad, turret, hive, emptower, sam, obelisk, superweapon,
+      wall, wallturret,
     };
   }
 
   /* ==========================================================================
-   * 2. GLASSBONE COLLECTIVE — Stealth-Faceted Anduril / Corporate Arcology (17)
+   * 2. GLASSBONE COLLECTIVE — Stealth-Faceted Anduril / Corporate Arcology (19)
    * ========================================================================*/
   function buildGlassbone() {
     // 1. yard (3x3) — Sweeping split-wing F-117 stealth corporate command arcology
@@ -1109,14 +1221,99 @@ export function buildFactionBuildings(helpers) {
       }, { w: 3, h: 3 });
     })();
 
+    function makeGlassConnParts(y0, wallHeight) {
+      const dirs = [
+        ['connN', 0, -0.72, false],
+        ['connE', 0.72, 0, true],
+        ['connS', 0, 0.72, false],
+        ['connW', -0.72, 0, true],
+      ];
+      const out = {};
+      for (const [key, cx, cz, alongX] of dirs) {
+        const mb = new MeshBuilder();
+        mb.addBox(cx, y0 + 0.12, cz, alongX ? 0.68 : 0.76, 0.24, alongX ? 0.76 : 0.68, FM.obsidian);
+        mb.addBox(cx, y0 + wallHeight * 0.5 + 0.12, cz, alongX ? 0.66 : 0.56, wallHeight, alongX ? 0.56 : 0.66, FM.chromeWhite);
+        mb.addBox(cx, y0 + wallHeight + 0.18, cz, alongX ? 0.68 : 0.24, 0.10, alongX ? 0.24 : 0.68, FM.holoCyan);
+        out[key] = makePart(mb);
+      }
+      return out;
+    }
+
+    // 18. wall (1x1) — Glassbone Ceramic Aegis & Laser Fence Barrier (3 tiers)
+    const wall = (() => {
+      const body = new MeshBuilder();
+      const y0 = addStealthPad(body, 1, 1);
+      body.addPrism(0, y0 + 0.68, 0, 6, 0.54, 0.68, 1.36, FM.stealthSlate);
+      body.addPrism(0, y0 + 0.88, 0, 6, 0.42, 0.54, 1.12, FM.chromeWhite);
+      body.addPrism(0, y0 + 1.50, 0, 6, 0.34, 0.46, 0.14, FM.holoCyan);
+      body.addBox(0, y0 + 0.72, 0, 0.82, 0.18, 0.82, M.faction1);
+
+      const tier2 = new MeshBuilder();
+      tier2.addBox(0, y0 + 1.24, 0, 1.06, 0.20, 1.06, FM.obsidian);
+      for (const a of [0.25, 0.75, 1.25, 1.75]) {
+        const ang = a * Math.PI;
+        tier2.addBox(Math.cos(ang) * 0.48, y0 + 1.62, Math.sin(ang) * 0.48, 0.16, 0.38, 0.16, FM.chromeWhite);
+      }
+
+      const tier3 = new MeshBuilder();
+      tier3.addPrism(0, y0 + 1.94, 0, 6, 0.22, 0.34, 0.36, FM.holoIce);
+      tier3.addBox(0, y0 + 1.72, 0, 1.12, 0.08, 1.12, FM.holoCyan);
+
+      const conns = makeGlassConnParts(y0, 1.16);
+      return makeModel('wall', {
+        body: makePart(body),
+        ...conns,
+        tier2: makePart(tier2),
+        tier3: makePart(tier3),
+      }, { w: 1, h: 1 });
+    })();
+
+    // 19. wallturret (1x1) — Glassbone Twin-Rail Sentinel Pylon
+    const wallturret = (() => {
+      const body = new MeshBuilder();
+      const y0 = addStealthPad(body, 1, 1);
+      body.addPrism(0, y0 + 0.70, 0, 6, 0.60, 0.74, 1.40, FM.obsidian);
+      body.addPrism(0, y0 + 0.94, 0, 6, 0.48, 0.60, 1.12, FM.chromeWhite);
+      body.addCylinder(0, y0 + 1.54, 0, 0.50, 0.56, 0.14, 10, FM.holoCyan);
+
+      const tier2 = new MeshBuilder();
+      tier2.addBox(0, y0 + 1.18, 0, 1.12, 0.18, 1.12, FM.stealthSlate);
+      tier2.addCylinder(0, y0 + 1.62, 0, 0.58, 0.62, 0.10, 10, M.faction1);
+
+      const tier3 = new MeshBuilder();
+      tier3.addCylinder(0, y0 + 1.72, 0, 0.66, 0.68, 0.08, 10, FM.holoIce);
+
+      const wt = new MeshBuilder();
+      wt.addPrism(0, 0.22, -0.02, 4, 0.38, 0.52, 0.40, { ...FM.chromeWhite, aspectX: 0.92, aspectZ: 1.32 });
+      wt.addBox(0, 0.30, -0.26, 0.46, 0.18, 0.28, FM.obsidian);
+      wt.addBox(0, 0.44, 0.04, 0.18, 0.08, 0.22, FM.holoCyan);
+
+      const barrel = new MeshBuilder();
+      for (const bx of [-0.14, 0.14]) {
+        barrel.addBox(bx, 0, 0.44, 0.075, 0.085, 0.86, FM.chromeWhite);
+        barrel.addBox(bx, 0.02, 0.48, 0.036, 0.036, 0.80, FM.holoCyan);
+      }
+
+      const conns = makeGlassConnParts(y0, 1.12);
+      return makeModel('wallturret', {
+        body: makePart(body),
+        ...conns,
+        tier2: makePart(tier2),
+        tier3: makePart(tier3),
+        turret: makePart(wt, [0, y0 + 1.64, 0]),
+        barrel: makePart(barrel, [0, 0.22, 0.22], 'turret'),
+      }, { w: 1, h: 1 });
+    })();
+
     return {
       yard, power, refinery, silo, extractor, droidbay, factory, radar,
       repairbay, tech, helipad, turret, hive, emptower, sam, obelisk, superweapon,
+      wall, wallturret,
     };
   }
 
   /* ==========================================================================
-   * 3. CHITIN COVENANT — Bio-Cybernetic Exoskeleton / Vitrix Hive-Tech (17)
+   * 3. CHITIN COVENANT — Bio-Cybernetic Exoskeleton / Vitrix Hive-Tech (19)
    * ========================================================================*/
   function buildChitin() {
     // 1. yard (3x3) — Towering Brood Nexus Hive-Citadel
@@ -1611,9 +1808,101 @@ export function buildFactionBuildings(helpers) {
       }, { w: 3, h: 3 });
     })();
 
+    function makeChitinConnParts(y0, wallHeight) {
+      const dirs = [
+        ['connN', 0, -0.72, false],
+        ['connE', 0.72, 0, true],
+        ['connS', 0, 0.72, false],
+        ['connW', -0.72, 0, true],
+      ];
+      const out = {};
+      for (const [key, cx, cz, alongX] of dirs) {
+        const mb = new MeshBuilder();
+        mb.addBox(cx, y0 + 0.14, cz, alongX ? 0.68 : 0.76, 0.28, alongX ? 0.76 : 0.68, FM.carapace);
+        mb.addBox(cx, y0 + wallHeight * 0.5 + 0.14, cz, alongX ? 0.66 : 0.60, wallHeight, alongX ? 0.60 : 0.66, FM.chitinPlate);
+        mb.addBox(cx, y0 + wallHeight + 0.18, cz, alongX ? 0.64 : 0.22, 0.14, alongX ? 0.22 : 0.64, FM.acidGlow);
+        out[key] = makePart(mb);
+      }
+      return out;
+    }
+
+    // 18. wall (1x1) — Chitin Ribbed Exoskeleton Spine Wall (3 tiers, passive regen)
+    const wall = (() => {
+      const body = new MeshBuilder();
+      const y0 = addChitinPad(body, 1, 1);
+      body.addPrism(0, y0 + 0.68, 0, 7, 0.58, 0.70, 1.36, FM.carapace);
+      body.addPrism(0, y0 + 0.96, 0, 7, 0.44, 0.56, 1.06, FM.chitinPlate);
+      body.addPrism(0, y0 + 1.56, 0, 6, 0.28, 0.42, 0.24, FM.orchidGlow);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+        body.addBox(Math.cos(a) * 0.48, y0 + 0.82, Math.sin(a) * 0.48, 0.18, 1.24, 0.22, {
+          ...FM.bioBone, rot: [0.18, -a + Math.PI * 0.5, 0],
+        });
+      }
+
+      const tier2 = new MeshBuilder();
+      tier2.addPrism(0, y0 + 1.26, 0, 7, 0.54, 0.66, 0.26, FM.bioBone);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        tier2.addPrism(Math.cos(a) * 0.44, y0 + 1.66, Math.sin(a) * 0.44, 5, 0.04, 0.14, 0.42, FM.acidGlow);
+      }
+
+      const tier3 = new MeshBuilder();
+      tier3.addCrystalCluster(0, y0 + 1.72, 0, 5, 0.24, 0.56, {
+        seed: 713,
+        coreColor: [0.74, 1.0, 0.38],
+        midColor: [0.78, 0.26, 1.0],
+        deepColor: [0.34, 0.12, 0.54],
+        emissive: 1.45,
+        tiltSpread: 0.28,
+      });
+
+      const conns = makeChitinConnParts(y0, 1.14);
+      return makeModel('wall', {
+        body: makePart(body),
+        ...conns,
+        tier2: makePart(tier2),
+        tier3: makePart(tier3),
+      }, { w: 1, h: 1 });
+    })();
+
+    // 19. wallturret (1x1) — Chitin Venom-Spine Turret Node
+    const wallturret = (() => {
+      const body = new MeshBuilder();
+      const y0 = addChitinPad(body, 1, 1);
+      body.addPrism(0, y0 + 0.68, 0, 7, 0.62, 0.74, 1.36, FM.carapace);
+      body.addPrism(0, y0 + 0.96, 0, 7, 0.48, 0.60, 1.08, FM.chitinPlate);
+      body.addCylinder(0, y0 + 1.54, 0, 0.46, 0.52, 0.16, 8, FM.orchidGlow);
+
+      const tier2 = new MeshBuilder();
+      tier2.addPrism(0, y0 + 1.24, 0, 7, 0.60, 0.70, 0.22, FM.bioBone);
+
+      const tier3 = new MeshBuilder();
+      tier3.addCylinder(0, y0 + 1.66, 0, 0.56, 0.58, 0.12, 8, FM.acidGlow);
+
+      const wt = new MeshBuilder();
+      wt.addPrism(0, 0.22, -0.02, 6, 0.40, 0.52, 0.42, FM.chitinPlate);
+      wt.addPrism(0, 0.34, -0.18, 5, 0.24, 0.32, 0.28, FM.orchidGlow);
+
+      const barrel = new MeshBuilder();
+      barrel.addCylinder(0, 0, 0.44, 0.08, 0.14, 0.78, 7, { ...FM.bioBone, axis: 'z' });
+      barrel.addCylinder(0, 0.02, 0.80, 0.10, 0.06, 0.14, 7, { ...FM.acidGlow, axis: 'z' });
+
+      const conns = makeChitinConnParts(y0, 1.12);
+      return makeModel('wallturret', {
+        body: makePart(body),
+        ...conns,
+        tier2: makePart(tier2),
+        tier3: makePart(tier3),
+        turret: makePart(wt, [0, y0 + 1.64, 0]),
+        barrel: makePart(barrel, [0, 0.22, 0.24], 'turret'),
+      }, { w: 1, h: 1 });
+    })();
+
     return {
       yard, power, refinery, silo, extractor, droidbay, factory, radar,
       repairbay, tech, helipad, turret, hive, emptower, sam, obelisk, superweapon,
+      wall, wallturret,
     };
   }
 

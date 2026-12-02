@@ -153,7 +153,7 @@ function main() {
     faction: 'ironbloom',
     aiFaction: 'glassbone',
     difficulty: 'normal',
-    startingCredits: 3000,
+    startingCredits: 1800,
     procedural: {
       enabled: false,
       players: 2,
@@ -185,6 +185,8 @@ function main() {
     outlines: true,
     shadows: true,
     bloom: true,
+    dayNightEnabled: true,
+    weatherEnabled: true,
     devMode: false,
   };
 
@@ -207,6 +209,8 @@ function main() {
         outlines: parsed.outlines !== undefined ? Boolean(parsed.outlines) : true,
         shadows: parsed.shadows !== undefined ? Boolean(parsed.shadows) : true,
         bloom: parsed.bloom !== undefined ? Boolean(parsed.bloom) : true,
+        dayNightEnabled: parsed.dayNightEnabled !== undefined ? Boolean(parsed.dayNightEnabled) : true,
+        weatherEnabled: parsed.weatherEnabled !== undefined ? Boolean(parsed.weatherEnabled) : true,
         devMode: Boolean(parsed.devMode),
       };
     } catch {
@@ -254,6 +258,8 @@ function main() {
       outlines: patch.outlines !== undefined ? Boolean(patch.outlines) : Boolean(settings.outlines),
       shadows: patch.shadows !== undefined ? Boolean(patch.shadows) : Boolean(settings.shadows),
       bloom: patch.bloom !== undefined ? Boolean(patch.bloom) : Boolean(settings.bloom),
+      dayNightEnabled: patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(settings.dayNightEnabled),
+      weatherEnabled: patch.weatherEnabled !== undefined ? Boolean(patch.weatherEnabled) : Boolean(settings.weatherEnabled),
       devMode: patch.devMode !== undefined ? Boolean(patch.devMode) : Boolean(settings.devMode),
     };
     uiState.muted = Boolean(settings.sfxMuted);
@@ -279,6 +285,8 @@ function main() {
     if (sim) {
       sim.speed = uiState.simSpeed;
       sim.setDevMode?.(settings.devMode);
+      sim.setDayNightEnabled?.(settings.dayNightEnabled);
+      sim.setWeatherEnabled?.(settings.weatherEnabled);
     }
     dialogsRef?.applySettingsToUI(settings);
     saveSettings();
@@ -466,6 +474,8 @@ function main() {
     const map = generateMap(mapId, mapSeed, procedural || undefined);
     sim = new Simulation(map, {
       ...matchConfig,
+      dayNightEnabled: settings.dayNightEnabled,
+      weatherEnabled: settings.weatherEnabled,
       enableAI: !isNetClient,
       localTeam,
       isNetClient,
@@ -1656,6 +1666,16 @@ function main() {
     getSim: () => sim,
     getSettings: () => ({ ...settings }),
     applySettings,
+    setWeather: (type, opts = {}) => sim?.setWeather?.(type, opts) ?? false,
+    setTimeOfDay: (t) => sim?.setTimeOfDay?.(t) ?? false,
+    setDayNightEnabled: (v) => {
+      applySettings({ dayNightEnabled: Boolean(v) });
+      return Boolean(v);
+    },
+    setWeatherEnabled: (v) => {
+      applySettings({ weatherEnabled: Boolean(v) });
+      return Boolean(v);
+    },
     openSettings: openSettingsModal,
     jumpCamera: (wx, wz) => camera.jumpTo(wx, wz, true),
     pauseForViewport: () => {
