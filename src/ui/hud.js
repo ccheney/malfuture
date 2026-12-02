@@ -666,11 +666,13 @@ export class HUDController {
       const spd = uiState.simSpeed || sim.speed || 1;
       this.btnSpeed.textContent = `${spd}×`;
       this.btnSpeed.classList.toggle('active', spd > 1);
+      this.btnSpeed.setAttribute('aria-pressed', String(spd > 1));
     }
     if (this.btnPause) {
       const paused = Boolean(uiState.paused || sim.paused);
-      this.btnPause.textContent = paused ? 'RESUME' : 'PAUSE';
+      this.btnPause.classList.toggle('is-paused', paused);
       this.btnPause.setAttribute('aria-pressed', String(paused));
+      this.btnPause.setAttribute('aria-label', paused ? 'Resume Simulation' : 'Pause Simulation');
     }
     if (this.pauseBanner) {
       const paused = Boolean(uiState.paused || sim.paused);
@@ -679,13 +681,15 @@ export class HUDController {
     }
     if (this.btnMute) {
       const muted = Boolean(uiState.muted);
-      this.btnMute.textContent = muted ? 'MUTED' : 'SFX';
+      this.btnMute.classList.toggle('is-muted', muted);
       this.btnMute.setAttribute('aria-pressed', String(muted));
+      this.btnMute.setAttribute('aria-label', muted ? 'Unmute SFX Audio' : 'Mute SFX Audio');
     }
     if (this.btnMusic) {
       const musicMuted = Boolean(uiState.musicMuted ?? musicState?.muted);
-      this.btnMusic.textContent = musicMuted ? 'MUS OFF' : 'MUS';
+      this.btnMusic.classList.toggle('is-muted', musicMuted);
       this.btnMusic.setAttribute('aria-pressed', String(musicMuted));
+      this.btnMusic.setAttribute('aria-label', musicMuted ? 'Unmute Soundtrack Music' : 'Mute Soundtrack Music');
     }
     if (musicState && this.musicModeBadge && this.musicTrackTitle) {
       const userMuted = Boolean(uiState.musicMuted ?? musicState.muted);

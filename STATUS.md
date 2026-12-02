@@ -15,6 +15,7 @@
 - [x] **Phase 4**: Round 2 Targeted Fixes + Round 3 Moebius Visual Overhaul & Deep 3-Tier RTS Tech Tree + Final Verification & Critic Sign-Off
 - [x] **Phase 5**: Adaptive Custom Soundtrack Integration (`assets/music/*.mp3`, `src/engine/music.js`, HUD music controls, HTTP Range streaming in `tools/serve.mjs`)
 - [x] **Phase 6**: 144×144 Theater Overhaul, Future Warfare Arsenal, Multi-Resource Salvage Alloy + Orbital Satellite Sweeps, Organic Blended Terrain, Ultra-Dense Interlocking Megacity, RimWorld/Factorio DAG Tech Tree, Cyberpunk Tactical OS HUD & Instant Dev Mode
+- [x] **Phase 7**: ElevenLabs SFX v3 Studio Audio (72 clips, 4-variation shuffle & anti-stacking), 3D Camera Spatialization (zoom + distance + yaw pan + air low-pass), Priority-First 9-Track Music Rotation & Logical Zero-Shift HUD
 
 ---
 
@@ -104,6 +105,22 @@
 - **Verification**:
   - `node --check` + `node tools/verify-sim.mjs`: **25 passed, 0 failed**.
   - Live headless Chromium (`agent-browser --session postflesh`, `1280×720`): **60.0 FPS**, **0.6–0.8ms renderMs**, **93 drawCalls**, `hasFloatRT1: true`, **0 console/page errors**.
+
+### Phase 7 — Studio SFX Varieties, 3D Spatial Audio, Full Soundtrack Rotation & Zero-Shift HUD
+- **ElevenLabs SFX v3 Studio Library (`assets/sfx/*.mp3`, 72 files)**:
+  - Generated 24 core sound effects via ElevenLabs `eleven_text_to_sound_v3`, plus 3 extra variations each for 16 frequent UI, harvesting, weapon, and explosion cues (48 additional files = 72 `.mp3` clips total, all 25.9–46.4 KB).
+- **Audio Engine Overhaul (`src/engine/audio.js`)**:
+  - Preloads & decodes all 72 `.mp3` buffers with procedural synthesis fallback while loading/headless.
+  - Added no-repeat variant shuffling (`_pickVariant`), per-SFX concurrency caps (`harvest: maxConcurrent = 1` with `0.35s` post-end quiet gap; UI/commander cues `1`; combat/explosions `2`), and a global `12`-voice cap (`_canPlayVoice`) so SFX never loop or stack awkwardly.
+  - Added true 3D camera spatialization (`_spatialParams` + `_routeGain`): responds to camera zoom height (`22..72`), horizontal distance from center-screen focus with strict offscreen culling (`harvest` beyond `36` units), camera-yaw stereo panning, and distance low-pass air absorption (`14500 Hz -> 1600 Hz`).
+- **Priority-First Full Soundtrack Rotation (`src/engine/music.js`)**:
+  - `_resolvePool()` prioritizes active map and faction tracks first, then cycles cleanly through all remaining same-mood and complementary-mood available tracks across the 9-track catalog (both on auto-advance and `⏭`).
+- **Logical HUD Clustering & Zero Layout Shift (`index.html`, `src/ui/hud.js`, `styles/hud.css`)**:
+  - Grouped simulation time controls (`#match-clock`, `#btn-pause`, `#btn-speed`) inside `#tactical-strip`, separated the Audio Pod (`#music-pill`: badge, track title, `⏭`, `#btn-music`, `#btn-mute`) from the System Pod (`#btn-settings`, `#btn-help`, `#btn-menu`), and docked `#btn-tech` (`TECH TREE [T]`) inside `#command-sidebar` above the Build/Research tabs.
+  - Replaced text-swapping labels on toggle buttons with fixed-size SVG icon buttons (`.hud-icon-btn`, `.hud-speed-btn`, `.hud-menu-btn`) and fixed widths on `#music-mode-badge` (`52px`) and `#music-title` (`118px`).
+- **Verification**:
+  - `node --check` + `node tools/verify-sim.mjs`: **25 passed, 0 failed**.
+  - Live Chromium (`1280×720`): `72/72` decoded SFX buffers across `24/24` keys, 0 consecutive variant repeats across 40 picks, back-to-back `harvest` stacking blocked, 3D zoom/distance/pan/air-filter attenuation verified, 9-track priority-first rotation verified, `0px` HUD layout shift across all toggles, `0` zone overlaps, and `0` console/page errors.
 
 ---
 

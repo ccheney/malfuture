@@ -187,31 +187,37 @@ export class MusicEngine {
     const mapCfg = SOUNDTRACK_CATALOG.maps[mapId] || SOUNDTRACK_CATALOG.maps.rustbasin;
     const facCfg = SOUNDTRACK_CATALOG.factions[factionId] || SOUNDTRACK_CATALOG.factions.ironbloom;
 
-    let candidates = [];
+    let priority = [];
     if (mode === 'menu') {
-      candidates = [facCfg.ambient, mapCfg.ambient];
+      priority = [facCfg.ambient, mapCfg.ambient];
     } else if (mode === 'battle') {
-      candidates = [mapCfg.battle, facCfg.battle];
+      priority = [mapCfg.battle, facCfg.battle];
     } else {
-      candidates = [mapCfg.ambient, facCfg.ambient];
+      priority = [mapCfg.ambient, facCfg.ambient];
     }
 
     const available = [];
-    for (const id of candidates) {
+    const pushIfAvail = (id) => {
       const t = TRACK_MAP[id];
       if (t && t.available !== false && !available.includes(id)) {
         available.push(id);
       }
+    };
+
+    // 1. Active faction/map priority tracks first
+    for (const id of priority) pushIfAvail(id);
+
+    // 2. Remaining available tracks matching current mood
+    const targetMood = mode === 'battle' ? 'battle' : 'ambient';
+    for (const t of Object.values(TRACK_MAP)) {
+      if (t.mood === targetMood) pushIfAvail(t.id);
     }
 
-    if (available.length === 0) {
-      for (const t of Object.values(TRACK_MAP)) {
-        if (t.available !== false) {
-          available.push(t.id);
-          break;
-        }
-      }
+    // 3. Remaining available tracks across the rest of the soundtrack catalog
+    for (const t of Object.values(TRACK_MAP)) {
+      pushIfAvail(t.id);
     }
+
     return available;
   }
 
@@ -382,14 +388,14 @@ export class MusicEngine {
     if (pool.length === 0) return;
 
     if (pool.length === 1) {
-      // Single-track pool (e.g. menu or Glassbone battle fallback): replay cleanly on alternate deck
       const targetId = pool[0];
       this._poolIndex = 0;
       this._switchToTrack(targetId, immediate, true);
       return;
     }
 
-    this._poolIndex = (this._poolIndex + 1) % pool.length;
+    const curIdx = pool.indexOf(this._currentTrackId);
+    this._poolIndex = curIdx >= 0 ? (curIdx + 1) % pool.length : (this._poolIndex + 1) % pool.length;
     const targetId = pool[this._poolIndex];
     this._switchToTrack(targetId, immediate, true);
   }

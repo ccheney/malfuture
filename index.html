@@ -11,12 +11,25 @@
     <canvas id="game-canvas"></canvas>
     <canvas id="ui-overlay"></canvas>
 
-    <!-- Zone 1: Top-Left Status Bar -->
+    <!-- Zone 1: Top-Left Status & Time Controls -->
     <div id="top-left-hud" class="top-left-hud">
       <header id="tactical-strip" class="comic-panel hud-status-bar" aria-label="Tactical Status Bar">
         <div class="strip-brand">POSTFLESH</div>
         <div class="strip-divider" aria-hidden="true"></div>
-        <div id="match-clock" class="strip-clock" title="Match Time">00:00</div>
+        <div class="time-cluster" role="group" aria-label="Simulation Time Controls">
+          <div id="match-clock" class="strip-clock" title="Match Time">00:00</div>
+          <button type="button" id="btn-pause" class="comic-btn hud-icon-btn" title="Pause / Resume &amp; Mute Music (Space / P)" aria-label="Pause Simulation" aria-pressed="false">
+            <svg class="icon-pause" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <rect x="3" y="2.5" width="3.5" height="11" rx="0.8" fill="currentColor"/>
+              <rect x="9.5" y="2.5" width="3.5" height="11" rx="0.8" fill="currentColor"/>
+            </svg>
+            <svg class="icon-play" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <polygon points="4,2.2 13.5,8 4,13.8" fill="currentColor"/>
+            </svg>
+          </button>
+          <button type="button" id="btn-speed" class="comic-btn hud-speed-btn" title="Cycle Simulation Speed" aria-pressed="false">1×</button>
+        </div>
+        <div class="strip-divider" aria-hidden="true"></div>
         <div id="orbital-status-pill" class="orbital-pill" title="Orbital Satellite Telemetry Sweep (clears Fog of War on pass)">
           <span class="orbital-dot" aria-hidden="true"></span>
           <span id="orbital-status-text">SAT ORBIT</span>
@@ -48,23 +61,49 @@
       </aside>
     </div>
 
-    <!-- Zone 2: Top-Right Soundtrack & Global System Bar -->
+    <!-- Zone 2: Top-Right Audio Pod & System Menu Pod -->
     <div id="hud-system-bar" class="hud-system-bar">
-      <div id="music-pill" class="comic-panel music-pill" role="region" aria-label="Soundtrack">
+      <div id="music-pill" class="comic-panel music-pill" role="region" aria-label="Audio and Soundtrack">
         <span id="music-mode-badge" class="music-mode-badge">CALM</span>
         <span id="music-title" class="music-track-title" title="Active Soundtrack">RUSTBASIN DRIFT</span>
-        <button type="button" id="btn-music-next" class="comic-btn music-next-btn" title="Next Soundtrack Track" aria-label="Next Soundtrack Track">⏭</button>
+        <button type="button" id="btn-music-next" class="comic-btn hud-icon-btn" title="Next Soundtrack Track" aria-label="Next Soundtrack Track">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <polygon points="2.5,3 9.5,8 2.5,13" fill="currentColor"/>
+            <rect x="11" y="3" width="2.4" height="10" rx="0.5" fill="currentColor"/>
+          </svg>
+        </button>
+        <div class="audio-pod-divider" aria-hidden="true"></div>
+        <button type="button" id="btn-music" class="comic-btn hud-icon-btn" title="Toggle Soundtrack Music (N)" aria-label="Mute Soundtrack Music" aria-pressed="false">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <path d="M6 12.2V4.2l7-1.7v8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="4.5" cy="12.4" r="1.9" fill="currentColor"/>
+            <circle cx="11.5" cy="10.8" r="1.9" fill="currentColor"/>
+            <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff4757" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-mute" class="comic-btn hud-icon-btn" title="Toggle SFX Audio (M)" aria-label="Mute SFX Audio" aria-pressed="false">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <polygon points="2.5,6 5.5,6 9.5,2.8 9.5,13.2 5.5,10 2.5,10" fill="currentColor"/>
+            <path class="sfx-waves" d="M11.6 5.2a3.8 3.8 0 0 1 0 5.6M13.5 3.6a6.1 6.1 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff4757" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
       </div>
 
-      <div class="comic-panel system-controls" role="group" aria-label="System &amp; Audio Controls">
-        <button type="button" id="btn-tech" class="comic-btn strip-btn" title="Open Tech Tree (T)">TECH [T]</button>
-        <button type="button" id="btn-speed" class="comic-btn strip-btn" title="Cycle Simulation Speed">1×</button>
-        <button type="button" id="btn-pause" class="comic-btn strip-btn" title="Pause / Resume &amp; Mute Music (Space / P)" aria-pressed="false">PAUSE</button>
-        <button type="button" id="btn-mute" class="comic-btn strip-btn" title="Toggle SFX Audio (M)" aria-pressed="false">SFX</button>
-        <button type="button" id="btn-music" class="comic-btn strip-btn" title="Toggle Soundtrack Music (N)" aria-pressed="false">MUS</button>
-        <button type="button" id="btn-settings" class="comic-btn strip-btn" title="Audio &amp; Game Settings (O)">⚙</button>
-        <button type="button" id="btn-help" class="comic-btn strip-btn" title="Field Manual (F1)">?</button>
-        <button type="button" id="btn-menu" class="comic-btn strip-btn accent" title="Skirmish Setup / Menu">MENU</button>
+      <div class="comic-panel system-controls" role="group" aria-label="System Screens">
+        <button type="button" id="btn-settings" class="comic-btn hud-icon-btn" title="Audio &amp; Game Settings (O)" aria-label="System Settings">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-help" class="comic-btn hud-icon-btn" title="Field Manual (F1)" aria-label="Field Manual">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <path d="M5.6 5.7a2.5 2.5 0 1 1 4.1 1.9c-.8.6-1.4 1.1-1.4 2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="8.3" cy="12.7" r="1.1" fill="currentColor"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-menu" class="comic-btn accent hud-menu-btn" title="Skirmish Setup / Menu">MENU</button>
       </div>
     </div>
 
@@ -216,6 +255,20 @@
           <div class="minimap-corner bl" aria-hidden="true"></div>
           <div class="minimap-corner br" aria-hidden="true"></div>
         </div>
+
+        <!-- Tech Progression Shortcut (belongs with Build & Research Console) -->
+        <button type="button" id="btn-tech" class="comic-btn sidebar-tech-btn" title="Open Command Progression Tech Tree (T)">
+          <span class="sidebar-tech-left">
+            <svg viewBox="0 0 18 14" width="16" height="12" aria-hidden="true">
+              <circle cx="3" cy="7" r="2" fill="currentColor"/>
+              <circle cx="14" cy="3" r="2" fill="currentColor"/>
+              <circle cx="14" cy="11" r="2" fill="currentColor"/>
+              <path d="M5 7h3l4-4M8 7l4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <span>TECH TREE</span>
+          </span>
+          <span class="cmd-key">T</span>
+        </button>
 
         <!-- 4 Build Tabs -->
         <nav class="build-tabs" aria-label="Production Categories">
