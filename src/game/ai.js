@@ -61,11 +61,24 @@ export class AICommander {
     this.waveScale = this.diffConfig.waveScale;
 
     this.thinkInterval = this.diffConfig.thinkInterval;
+    this.openingDelaySec = this.diffConfig.openingDelaySec ?? 0;
+    this.unitProdCooldown = this.diffConfig.unitProdCooldown ?? 0;
+    this.maxCombatUnits = this.diffConfig.maxCombatUnits ?? 50;
+    this.minEarlyDefenders = this.diffConfig.minEarlyDefenders ?? 4;
     this.scoutInterval = this.diffConfig.scoutInterval ?? 24;
+    this.waveCooldownSec = this.diffConfig.waveCooldownSec ?? 45;
+    this.allowEarlyHarass = Boolean(this.diffConfig.allowEarlyHarass);
+    this.harvRaidChance = this.diffConfig.harvRaidChance ?? 0.28;
+    this.usesPowers = this.diffConfig.usesPowers !== false;
+    this.allowFactoryAfterSec = this.diffConfig.allowFactoryAfterSec ?? 0;
+    this.allowTech = this.diffConfig.allowTech !== false;
+
     this.thinkTimer = ((this.team % 6) * 0.13) % Math.max(0.2, this.thinkInterval);
+    this.unitProdTimer = 0;
     this.waveTimer = 0;
     this.scoutTimer = 0;
     this.stagingTicks = 0;
+    this._savingForBuilding = null;
 
     this.targetHarvesters = this.diffConfig.targetHarvesters ?? (this.difficulty === 'easy' ? 1 : this.difficulty === 'normal' ? 2 : 3);
     this.maxRefineries = this.diffConfig.maxRefineries ?? (this.difficulty === 'easy' ? 1 : this.difficulty === 'brutal' ? 3 : 2);
@@ -75,11 +88,11 @@ export class AICommander {
     this.usesRetreatMicro = Boolean(this.diffConfig.usesRetreatMicro);
     this.capturesRelays = Boolean(this.diffConfig.capturesRelays);
 
-    this.waveSize = Math.max(3, Math.round(5 * this.waveScale));
-    this.waveMaxInterval = Math.max(24, Math.round(45 / Math.sqrt(this.waveScale)));
-    this.maxTurrets = Math.max(1, Math.round(2.5 * this.waveScale));
+    this.waveSize = this.difficulty === 'easy' ? 3 : this.difficulty === 'normal' ? 4 : this.difficulty === 'hard' ? 5 : 6;
+    this.waveMaxInterval = this.waveCooldownSec;
+    this.maxTurrets = this.diffConfig.maxTurrets ?? Math.max(1, Math.round(2.5 * this.waveScale));
     this.maxSam = Math.max(1, Math.round(1.2 * this.waveScale));
-    this.maxObelisks = this.difficulty === 'easy' ? 0 : Math.max(1, Math.round(1.2 * this.waveScale));
+    this.maxObelisks = !this.allowTech ? 0 : Math.max(1, Math.round(1.2 * this.waveScale));
     this.maxHives = Math.max(1, Math.round(1.2 * this.waveScale));
 
     // Fog-of-War bounded military intelligence (only populated when spotted in live vision)
@@ -127,21 +140,23 @@ export class AICommander {
 
   _getScoutGraceSec(teamState) {
     const chitin = this.isChitin(teamState);
-    const baseScout =
-      this.difficulty === 'easy' ? 60
-      : this.difficulty === 'normal' ? 44
+    const baseScout = this.diffConfig.scoutGraceSec ?? (
+      this.difficulty === 'easy' ? 120
+      : this.difficulty === 'normal' ? 55
       : this.difficulty === 'hard' ? 42
-      : 41;
+      : 41
+    );
     return chitin ? Math.max(41, Math.round(baseScout * 0.95)) : baseScout;
   }
 
   _getGracePeriodSec(teamState) {
     const chitin = this.isChitin(teamState);
-    const baseGrace =
-      this.difficulty === 'easy' ? 90
-      : this.difficulty === 'normal' ? 60
-      : this.difficulty === 'hard' ? 48
-      : 42;
+    const baseGrace = this.diffConfig.attackGraceSec ?? (
+      this.difficulty === 'easy' ? 210
+      : this.difficulty === 'normal' ? 110
+      : this.difficulty === 'hard' ? 68
+      : 44
+    );
     return chitin ? Math.max(41, Math.round(baseGrace * 0.95)) : baseGrace;
   }
 
@@ -298,6 +313,7 @@ export class AICommander {
     if (!teamState || teamState.defeated) return;
 
     this.thinkTimer += dt;
+    this.unitProdTimer += dt;
     this.waveTimer += dt;
     this.scoutTimer += dt;
     if (this.thinkTimer < this.thinkInterval) return;
@@ -309,15 +325,22 @@ export class AICommander {
     const myUnits = this.sim.units.filter((u) => u.team === this.team && u.hp > 0);
     const fog = this._refreshIntel();
 
+    // Respect human-like opening pause on Easy / Normal before starting production
+    if ((this.sim.time || 0) < this.openingDelaySec) {
+      this.handleDefense(myBuildings, myUnits, fog);
+      return;
+    }
+
     const combatUnitCount = myUnits.filter((u) => u.type !== 'harvester').length;
-    const prioritizeEarlyUnits = this.hasBuilding(myBuildings, 'droidbay') && combatUnitCount < 6;
+    const harvUnitCount = myUnits.length - combatUnitCount;
+    const prioritizeEarlyUnits = this.hasBuilding(myBuildings, 'droidbay') && combatUnitCount < this.minEarlyDefenders;
 
     this.handleBuildingPlacement(teamState, myBuildings);
     if (prioritizeEarlyUnits) {
       this.handleUnitProduction(teamState, myBuildings, myUnits);
-      this.handleBuildingQueue(teamState, myBuildings);
+      this.handleBuildingQueue(teamState, myBuildings, harvUnitCount, combatUnitCount);
     } else {
-      this.handleBuildingQueue(teamState, myBuildings);
+      this.handleBuildingQueue(teamState, myBuildings, harvUnitCount, combatUnitCount);
       this.handleUnitProduction(teamState, myBuildings, myUnits);
     }
     this.handleResearch(teamState);
@@ -563,7 +586,7 @@ export class AICommander {
     return true;
   }
 
-  handleBuildingQueue(teamState, myBuildings) {
+  handleBuildingQueue(teamState, myBuildings, harvUnitCount = 1, combatUnitCount = 0) {
     if (teamState.readyBuilding || teamState.queues.building.length > 0) return;
     if (!this.hasBuilding(myBuildings, 'yard')) return;
 
@@ -608,13 +631,13 @@ export class AICommander {
       desired = 'droidbay';
     } else if (refCount < 1) {
       desired = 'refinery';
-    } else if (!hasFactory) {
+    } else if (!hasFactory && (this.sim.time || 0) >= this.allowFactoryAfterSec) {
       desired = 'factory';
     } else if (extractorCount < 1 && teamState.credits >= Math.round(BUILDINGS.extractor.cost * costMult)) {
       desired = 'extractor';
     } else if (refCount < Math.min(2, desiredRefineries) && teamState.credits >= Math.round(BUILDINGS.refinery.cost * costMult)) {
       desired = 'refinery';
-    } else if (!hasRadar) {
+    } else if (!hasRadar && (this.difficulty !== 'easy' || this.sim.time > 210)) {
       desired = 'radar';
     } else if (teamState.credits >= teamState.storageCap * 0.85 && siloCount < 2) {
       desired = 'silo';
@@ -642,20 +665,38 @@ export class AICommander {
       desired = 'hive';
     } else if (hasRadar && samCount < this.maxSam) {
       desired = 'sam';
-    } else if (!hasTech && (!easy || this.sim.time > 180)) {
+    } else if (this.allowTech && !hasTech) {
       desired = 'tech';
-    } else if (hasTech && !hasHelipad && !easy) {
+    } else if (this.allowTech && hasTech && !hasHelipad && !easy) {
       desired = 'helipad';
     } else if (turretCount < this.maxTurrets) {
       desired = 'turret';
-    } else if (hasTech && obeliskCount < this.maxObelisks) {
+    } else if (this.allowTech && hasTech && obeliskCount < this.maxObelisks) {
       desired = 'obelisk';
-    } else if (hasTech && !hasSuperweapon && !easy && teamState.credits >= Math.round(BUILDINGS.superweapon.cost * costMult)) {
+    } else if (this.allowTech && hasTech && !hasSuperweapon && !easy && teamState.credits >= Math.round(BUILDINGS.superweapon.cost * costMult)) {
       desired = 'superweapon';
     }
 
-    if (desired && this.sim.canQueueProduction(this.team, 'building', desired)) {
+    const macroSavingTypes = new Set(['power', 'droidbay', 'refinery', 'factory', 'extractor', 'radar', 'tech']);
+    const needHarv2First = hasFactory && this.targetHarvesters >= 2 && harvUnitCount < 2;
+    const canQueueDesired = desired && !(needHarv2First && desired !== 'power' && desired !== 'droidbay');
+    if (canQueueDesired && this.sim.canQueueProduction(this.team, 'building', desired)) {
+      this._savingForBuilding = null;
       this.sim.queueProduction(this.team, 'building', desired);
+    } else if (desired && macroSavingTypes.has(desired) && !needHarv2First) {
+      const bDef = BUILDINGS[desired];
+      const coreEarly = desired === 'power' || desired === 'droidbay' || desired === 'factory' || (desired === 'refinery' && refCount < 1);
+      if (bDef && this.sim.hasPrereqs(this.team, bDef.prereq) && (coreEarly || combatUnitCount >= 5)) {
+        this._savingForBuilding = {
+          type: desired,
+          credits: Math.round(bDef.cost * costMult),
+          alloy: Math.round((bDef.alloyCost || 0) * costMult),
+        };
+      } else {
+        this._savingForBuilding = null;
+      }
+    } else {
+      this._savingForBuilding = null;
     }
   }
 
@@ -711,12 +752,55 @@ export class AICommander {
 
     const desiredHarvesters = chitin ? Math.min(4, this.targetHarvesters + 1) : this.targetHarvesters;
     const needHarvesterUrgently = hasFactory && harvCount === 0;
+    const combatCount = myUnits.length - harvCount;
     const scale = this.waveScale;
     const costMult = chitin ? 0.85 : 1.0;
 
-    const easyReserve = this.difficulty === 'easy' ? 400 : 0;
-    const availCredits = Math.max(0, teamState.credits - easyReserve);
+    if (combatCount >= this.maxCombatUnits && !needHarvesterUrgently) {
+      return;
+    }
+
+    if (
+      this.unitProdCooldown > 0 &&
+      this.unitProdTimer < this.unitProdCooldown &&
+      !needHarvesterUrgently &&
+      this.activeDefendingIds.size === 0
+    ) {
+      return;
+    }
+
+    // Reserve credits & alloy while saving for a priority macro tech building once basic garrison exists
+    const isSavingForBuilding =
+      this._savingForBuilding &&
+      !needHarvesterUrgently &&
+      this.activeDefendingIds.size === 0 &&
+      combatCount >= this.minEarlyDefenders;
+
+    const easyReserve = this.difficulty === 'easy' ? 500 : 0;
+    const buildingCreditReserve = isSavingForBuilding ? this._savingForBuilding.credits : 0;
+    const buildingAlloyReserve = isSavingForBuilding ? (this._savingForBuilding.alloy || 0) : 0;
+    const availCredits = Math.max(0, teamState.credits - Math.max(easyReserve, buildingCreditReserve));
+    const availAlloy = Math.max(0, (teamState.alloy ?? 0) - buildingAlloyReserve);
     const obs = this.usesCounters ? this.observedThreats : { air: 0, swarm: 0, heavy: 0, walls: 0 };
+
+    let queuedAny = false;
+    const tryQueueUnit = (cat, uType) => {
+      if (!uType) return false;
+      const uDef = UNITS[uType];
+      if (!uDef) return false;
+      if (uType !== 'harvester') {
+        const effC = Math.round(uDef.cost * costMult);
+        const effA = Math.round((uDef.alloyCost || 0) * costMult);
+        if (availCredits < effC || availAlloy < effA) return false;
+      }
+      if (this.sim.canQueueProduction(this.team, cat, uType)) {
+        if (this.sim.queueProduction(this.team, cat, uType)) {
+          queuedAny = true;
+          return true;
+        }
+      }
+      return false;
+    };
 
     if ((hasFactory || hasHelipad) && teamState.queues.vehicle.length === 0) {
       let vehType = null;
@@ -725,6 +809,7 @@ export class AICommander {
       const flamerCap = chitin ? Math.max(2, Math.round(2.5 * scale)) : Math.max(1, Math.round(2 * scale));
       const railCap = Math.max(1, Math.round(2 * scale));
       const siegeCap = Math.max(1, Math.round(2 * scale)) + (obs.walls >= 2 ? 1 : 0);
+      const tankCap = this.difficulty === 'easy' ? 2 : Math.max(3, Math.round(4 * scale));
 
       if (hasFactory && harvCount < desiredHarvesters && (harvCount === 0 || scoutCount + tankCount + droidCount >= 2)) {
         vehType = 'harvester';
@@ -748,29 +833,28 @@ export class AICommander {
         vehType = 'siege';
       } else if (hasFactory && flamerCount < flamerCap && availCredits >= Math.round(UNITS.flamer.cost * costMult)) {
         vehType = 'flamer';
-      } else if (hasFactory && (tankCount < Math.max(3, Math.round(4 * scale)) || this.sim.rng.next() < 0.6)) {
+      } else if (hasFactory && (tankCount < tankCap || (this.difficulty !== 'easy' && this.sim.rng.next() < 0.6))) {
         vehType = 'tank';
       } else if (hasFactory && scoutCount < 2) {
         vehType = 'scout';
       } else if (hasHelipad && availCredits >= Math.round(UNITS.gunship.cost * costMult) && this.sim.rng.next() < 0.35) {
         vehType = 'gunship';
-      } else if (hasFactory) {
+      } else if (hasFactory && this.difficulty !== 'easy') {
         vehType = chitin && hasRadar && this.sim.rng.next() < 0.4 ? 'swarmer' : 'tank';
-      } else if (hasHelipad) {
+      } else if (hasHelipad && this.difficulty !== 'easy') {
         vehType = 'gunship';
       }
 
-      if (vehType && this.sim.canQueueProduction(this.team, 'vehicle', vehType)) {
-        this.sim.queueProduction(this.team, 'vehicle', vehType);
-      }
+      tryQueueUnit('vehicle', vehType);
     }
 
-    if (hasDroidBay && teamState.queues.droid.length === 0 && !needHarvesterUrgently) {
+    if (hasDroidBay && teamState.queues.droid.length === 0 && !needHarvesterUrgently && combatCount < this.maxCombatUnits) {
       let droidType = null;
-      const purgeTargetEarly = chitin ? Math.max(4, Math.round(4 * scale)) : Math.max(2, Math.round(3 * scale));
-      const purgeCap = chitin ? Math.max(6, Math.round(7 * scale)) : Math.max(4, Math.round(6 * scale));
-      const droidCap = chitin ? Math.max(6, Math.round(8 * scale)) : Math.max(4, Math.round(5 * scale));
-      const rocketCap = (obs.air > 0 ? 2 : 0) + (chitin ? Math.max(4, Math.round(6 * scale)) : Math.max(3, Math.round(5 * scale)));
+      const easy = this.difficulty === 'easy';
+      const purgeTargetEarly = easy ? 0 : chitin ? Math.max(4, Math.round(4 * scale)) : Math.max(2, Math.round(3 * scale));
+      const purgeCap = easy ? 0 : chitin ? Math.max(6, Math.round(7 * scale)) : Math.max(4, Math.round(6 * scale));
+      const droidCap = easy ? 4 : chitin ? Math.max(6, Math.round(8 * scale)) : Math.max(4, Math.round(5 * scale));
+      const rocketCap = easy ? 2 : (obs.air > 0 ? 2 : 0) + (chitin ? Math.max(4, Math.round(6 * scale)) : Math.max(3, Math.round(5 * scale)));
 
       if (hasTech && purgeCount < purgeTargetEarly && availCredits >= Math.round(UNITS.purge.cost * costMult)) {
         droidType = 'purge';
@@ -778,7 +862,7 @@ export class AICommander {
         droidType = 'rocket';
       } else if (chitin && droidCount < Math.max(4, Math.round(5 * scale))) {
         droidType = 'droid';
-      } else if (rocketCount < Math.max(2, Math.round(3 * scale))) {
+      } else if (rocketCount < (easy ? 1 : Math.max(2, Math.round(3 * scale)))) {
         droidType = 'rocket';
       } else if (droidCount < droidCap) {
         droidType = 'droid';
@@ -788,14 +872,16 @@ export class AICommander {
         droidType = 'purge';
       }
 
-      if (droidType && this.sim.canQueueProduction(this.team, 'droid', droidType)) {
-        this.sim.queueProduction(this.team, 'droid', droidType);
-      }
+      tryQueueUnit('droid', droidType);
+    }
+
+    if (queuedAny) {
+      this.unitProdTimer = 0;
     }
   }
 
   handlePowers(teamState, myBuildings, fog) {
-    if (!teamState.powerCooldowns) return;
+    if (!this.usesPowers || !teamState.powerCooldowns) return;
 
     const anchor = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
     const homeX = anchor ? anchor.x : WORLD_SIZE * 0.5;
@@ -992,7 +1078,7 @@ export class AICommander {
       }
     }
 
-    const garrisonReserve = chitin ? 1 : 2;
+    const garrisonReserve = (this.difficulty === 'easy' || idleAttackers.length >= 6) ? (chitin ? 1 : 2) : 1;
     if (idleAttackers.length <= garrisonReserve) return;
 
     const anchor = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
@@ -1011,12 +1097,15 @@ export class AICommander {
     idleAttackers.sort(
       (a, b) => Math.hypot(b.x - homeX, b.z - homeZ) - Math.hypot(a.x - homeX, a.z - homeZ)
     );
-    const squad = idleAttackers.slice(0, idleAttackers.length - garrisonReserve);
+    let squad = idleAttackers.slice(0, idleAttackers.length - garrisonReserve);
+    if (this.difficulty === 'easy' && squad.length > 4) {
+      squad = squad.slice(0, 4);
+    }
 
     const effectiveWaveSize = chitin ? this.waveSize + 1 : this.waveSize;
     const effectiveWaveInterval = chitin
-      ? Math.max(18, Math.round(this.waveMaxInterval * 0.78))
-      : this.waveMaxInterval;
+      ? Math.max(18, Math.round(this.waveCooldownSec * 0.85))
+      : this.waveCooldownSec;
 
     const hasHeavyOrDroid = squad.some(
       (u) =>
@@ -1046,15 +1135,17 @@ export class AICommander {
     }
 
     const earlyHarassReady =
+      this.allowEarlyHarass &&
       this.sim.time >= gracePeriod &&
       this.sim.time < gracePeriod + 55 &&
       squad.length >= 2 &&
       (knownHarvesters.length > 0 || this.knownEnemyBuildings.size > 0);
 
-    const ready =
-      earlyHarassReady ||
-      squad.length >= effectiveWaveSize ||
-      (this.waveTimer >= effectiveWaveInterval && squad.length >= 3);
+    // Prevent back-to-back wave spam on Easy by requiring waveCooldownSec between waves
+    const minSpacing = this.difficulty === 'easy' ? effectiveWaveInterval : 14;
+    const spacedReady = this.waveTimer >= minSpacing && squad.length >= effectiveWaveSize;
+    const timerReady = this.waveTimer >= effectiveWaveInterval && squad.length >= 3;
+    const ready = earlyHarassReady || spacedReady || timerReady;
 
     if (!ready) return;
 
@@ -1083,7 +1174,7 @@ export class AICommander {
     this.stagingTicks = 0;
 
     let target = null;
-    const harvRaidChance = chitin ? 0.42 : 0.28;
+    const harvRaidChance = chitin ? Math.max(this.harvRaidChance, 0.35) : this.harvRaidChance;
 
     if (knownHarvesters.length > 0 && this.sim.rng.next() < harvRaidChance) {
       let bestD = Infinity;
