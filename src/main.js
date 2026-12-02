@@ -1289,6 +1289,7 @@ function main() {
 
   // Resize WebGL canvas cleanly based on Graphics Quality DPR
   const syncCanvasSize = () => {
+    if (gameCanvas.clientWidth < 2 || gameCanvas.clientHeight < 2) return;
     const baseDpr = window.devicePixelRatio || 1;
     const dpr = settings.quality === 'low'
       ? 0.75
@@ -1657,6 +1658,9 @@ function main() {
     applySettings,
     openSettings: openSettingsModal,
     jumpCamera: (wx, wz) => camera.jumpTo(wx, wz, true),
+    pauseForViewport: () => {
+      if (sim && !uiState.paused) setPaused(true);
+    },
     saveAutosave,
     getAutosaveSummary,
     resumeAutosave,
@@ -1813,8 +1817,80 @@ function main() {
   requestAnimationFrame(frame);
 }
 
+const MOBILE_GATE_QUERY = '(max-width: 960px), (pointer: coarse) and (max-height: 540px)';
+
+function initApp() {
+  const mobileGate = document.getElementById('mobile-gate');
+  const urlEl = document.getElementById('mobile-url-text');
+  const copyBtn = document.getElementById('mobile-copy-btn');
+
+  if (urlEl) {
+    const path = window.location.pathname !== '/' ? window.location.pathname : '';
+    const displayUrl = `${window.location.host}${path}${window.location.search || ''}`;
+    urlEl.textContent = displayUrl || 'malfuture.cheney.dev';
+  }
+
+  let copyResetTimer = null;
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async () => {
+      const targetUrl = window.location.href;
+      let copied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(targetUrl);
+          copied = true;
+        }
+      } catch {
+        // Fallback below handles insecure contexts or restricted clipboard permissions
+      }
+      if (!copied) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = targetUrl;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand('copy');
+          document.body.removeChild(ta);
+        } catch {
+          copied = false;
+        }
+      }
+      copyBtn.textContent = copied ? 'COPIED — OPEN ON DESKTOP' : 'COPY FROM URL BAR ABOVE';
+      if (copyResetTimer) clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(() => {
+        copyBtn.textContent = 'COPY DESKTOP LINK';
+      }, 2500);
+    });
+  }
+
+  const mq = window.matchMedia(MOBILE_GATE_QUERY);
+  let gameBooted = false;
+
+  const syncGateState = (matches) => {
+    if (mobileGate) {
+      mobileGate.setAttribute('aria-hidden', matches ? 'false' : 'true');
+    }
+    if (!matches && !gameBooted) {
+      gameBooted = true;
+      main();
+    } else if (matches && gameBooted) {
+      window.__POSTFLESH__?.pauseForViewport?.();
+    }
+  };
+
+  syncGateState(mq.matches);
+  if (typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', (e) => syncGateState(e.matches));
+  } else if (typeof mq.addListener === 'function') {
+    mq.addListener((e) => syncGateState(e.matches));
+  }
+}
+
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', main, { once: true });
+  document.addEventListener('DOMContentLoaded', initApp, { once: true });
 } else {
-  main();
+  initApp();
 }

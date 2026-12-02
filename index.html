@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>MALFUTURE — Cyberpunk WebGL2 Real-Time Strategy</title>
   <meta name="description" content="Command Ironbloom, Glassbone, or the Chitin Covenant in MALFUTURE — a browser-based WebGL2 cyberpunk RTS featuring destructible megacities, 2–6 player peer-to-peer multiplayer, procedural maps, and a 42-track adaptive soundtrack.">
   <meta name="keywords" content="MALFUTURE, cyberpunk RTS, WebGL2 game, browser RTS, real-time strategy, peer-to-peer multiplayer, WebRTC RTS, procedural maps, indie strategy game">
@@ -71,6 +71,31 @@
   <link rel="stylesheet" href="./styles/hud.css">
 </head>
 <body>
+  <!-- Mobile / Narrow Viewport Desktop-Redirect Gate -->
+  <section id="mobile-gate" class="mobile-gate" aria-labelledby="mobile-gate-title" aria-hidden="true">
+    <div class="comic-panel mobile-gate-card">
+      <div class="mobile-gate-hero">
+        <img class="mobile-gate-art" src="./assets/og-image.png" alt="MALFUTURE cyberpunk megacity battle artwork" width="1200" height="630">
+        <div class="mobile-gate-scrim" aria-hidden="true"></div>
+      </div>
+      <div class="mobile-gate-body">
+        <div class="banner-kicker">DESKTOP COMMAND REQUIRED</div>
+        <h1 id="mobile-gate-title" class="mobile-gate-title">MALFUTURE</h1>
+        <p class="mobile-gate-copy">MALFUTURE is a WebGL2 real-time strategy game built for desktop screens (960px+) with mouse box-select and keyboard tactical hotkeys.</p>
+        <div class="mobile-gate-specs" aria-label="Recommended Desktop Requirements">
+          <span class="mobile-spec-pill">DESKTOP 960PX+</span>
+          <span class="mobile-spec-pill">MOUSE + KEYBOARD</span>
+          <span class="mobile-spec-pill">WEBGL2 BROWSER</span>
+        </div>
+        <div class="mobile-url-box">
+          <span class="mobile-url-label">OPEN ON DESKTOP</span>
+          <code id="mobile-url-text" class="mobile-url-text">malfuture.cheney.dev</code>
+        </div>
+        <button type="button" id="mobile-copy-btn" class="comic-btn dialog-btn primary mobile-copy-btn">COPY DESKTOP LINK</button>
+      </div>
+    </div>
+  </section>
+
   <div id="app">
     <canvas id="game-canvas"></canvas>
     <canvas id="ui-overlay"></canvas>

@@ -3985,3 +3985,153 @@ dialog::backdrop {
     align-items: flex-start;
   }
 }
+
+/* =========================================================
+   Mobile / Narrow Screen Desktop Redirect Gate
+   ========================================================= */
+.mobile-gate {
+  display: none;
+}
+
+.mobile-gate-card {
+  max-inline-size: 460px;
+  inline-size: 100%;
+  min-block-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-mid);
+  background: linear-gradient(180deg, var(--panel-top), var(--panel-bot));
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(44, 246, 255, 0.14);
+}
+
+.mobile-gate-hero {
+  position: relative;
+  border-bottom: 1px solid var(--line-dim);
+  background: var(--void);
+}
+
+.mobile-gate-art {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 1200 / 630;
+  object-fit: cover;
+}
+
+.mobile-gate-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 40%, rgba(11, 17, 26, 0.92) 100%);
+  pointer-events: none;
+}
+
+.mobile-gate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px 22px;
+}
+
+.mobile-gate-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 1rem + 4vw, 2.4rem);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  text-wrap: balance;
+  color: #f4f8ff;
+  text-shadow: 0 2px 14px rgba(44, 246, 255, 0.25);
+}
+
+.mobile-gate-copy {
+  margin: 0;
+  font-size: clamp(0.875rem, 0.82rem + 0.4vw, 0.98rem);
+  line-height: 1.5;
+  color: var(--chalk);
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+.mobile-gate-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mobile-spec-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.08);
+  border: 1px solid rgba(44, 246, 255, 0.34);
+  padding: 4px 8px;
+}
+
+.mobile-url-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  background: var(--steel-deep);
+  border: 1px solid var(--line-dim);
+}
+
+.mobile-url-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--amber);
+}
+
+.mobile-url-text {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--chalk);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.mobile-copy-btn {
+  inline-size: 100%;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  justify-content: center;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+@media (max-width: 960px), (pointer: coarse) and (max-height: 540px) {
+  html,
+  body {
+    height: auto;
+    min-block-size: 100dvh;
+    overflow-y: auto;
+    overflow-wrap: break-word;
+  }
+
+  #app,
+  dialog.comic-dialog,
+  dialog.comic-dialog[open] {
+    display: none !important;
+  }
+
+  .mobile-gate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 100dvh;
+    padding:
+      max(20px, env(safe-area-inset-top, 0px))
+      max(16px, env(safe-area-inset-right, 0px))
+      max(24px, env(safe-area-inset-bottom, 0px))
+      max(16px, env(safe-area-inset-left, 0px));
+    background:
+      radial-gradient(circle at 50% 15%, rgba(44, 246, 255, 0.14), transparent 55%),
+      radial-gradient(circle at 80% 85%, rgba(232, 76, 61, 0.10), transparent 50%),
+      var(--void);
+  }
+}
