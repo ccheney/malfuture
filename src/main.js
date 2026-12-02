@@ -709,7 +709,7 @@ function main() {
         switch (ev.type) {
           case 'explosion': {
             const big = Boolean(ev.big || (ev.radius || 0) >= 2.5);
-            audio.playExplosion(big);
+            audio.playExplosion(big, ev.x, ev.z);
             music.notifyCombat(big ? 3.2 : 1.4, big);
             break;
           }
@@ -718,52 +718,60 @@ function main() {
           case 'crystalDetonate':
           case 'catalyst':
           case 'catalyst_strike':
-            audio.playCrystalDetonate();
+            audio.playCrystalDetonate(ev.x, ev.z);
             music.notifyCombat(4.5, true);
             break;
           case 'shot':
           case 'muzzle':
-            audio.playShot(ev.projectile || ev.kind || 'tracer');
+            audio.playShot(ev.projectile || ev.kind || 'tracer', ev.x, ev.z);
             music.notifyCombat(0.45, false);
             break;
           case 'prism':
           case 'beam':
-            audio.playShot('prism');
+            audio.playShot('prism', ev.x, ev.z);
             music.notifyCombat(0.45, false);
             break;
           case 'rail':
-            audio.playShot('rail');
+            audio.playShot('rail', ev.x, ev.z);
             music.notifyCombat(1.2, false);
             break;
           case 'swarm':
-            audio.playShot('swarm');
+            audio.playShot('swarm', ev.x, ev.z);
             music.notifyCombat(0.7, false);
             break;
           case 'emp_shockwave':
           case 'emp_pulse':
-            audio.playEmpShockwave(Boolean(ev.big));
+            audio.playEmpShockwave(Boolean(ev.big), ev.x, ev.z);
             music.notifyCombat(ev.big ? 3.5 : 1.5, Boolean(ev.big));
             break;
           case 'harvest':
           case 'harvest_spark':
-            if (ev.team == null || ev.team === 0) audio.playHarvestCrunch();
+            if (ev.team == null || ev.team === 0) audio.playHarvestCrunch(ev.x, ev.z);
             break;
           case 'unload':
-            if (ev.team == null || ev.team === 0) audio.playUnload();
+            if (ev.team == null || ev.team === 0) audio.playUnload(ev.x, ev.z);
             break;
           case 'build_complete':
           case 'buildComplete':
-          case 'research_complete':
-          case 'capture':
-          case 'promote':
             if (ev.team == null || ev.team === 0) {
               audio.playBuildComplete();
               handledBuildComplete = true;
             }
             break;
+          case 'research_complete':
+            if (ev.team == null || ev.team === 0) {
+              audio.playResearchComplete();
+            }
+            break;
+          case 'capture':
+          case 'promote':
+            if (ev.team == null || ev.team === 0) {
+              audio.playPromote();
+            }
+            break;
           case 'recon':
           case 'recon_sweep':
-            if (ev.team == null || ev.team === 0) audio.playBuildStart();
+            if (ev.team == null || ev.team === 0) audio.playReconSweep();
             break;
           case 'buildStart':
             if (ev.team == null || ev.team === 0) audio.playBuildStart();
@@ -891,6 +899,7 @@ function main() {
     syncCanvasSize();
     input.update(rawDt);
     camera.update(rawDt);
+    audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
     music.update(rawDt);
 
     metrics.camX = camera.targetX;
