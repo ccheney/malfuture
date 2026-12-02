@@ -50,6 +50,8 @@ import {
   CRYSTAL_INSTANCED_FS,
   FULLSCREEN_VS,
   BLOOM_BLUR_FS,
+  RT_GI_FS,
+  RT_BLUR_FS,
   COMPOSITE_FS,
   FX_OVERLAY_VS,
   FX_OVERLAY_FS,
@@ -202,6 +204,7 @@ export class ComicRenderer {
       shadows: true,
       outlines: true,
       bloom: true,
+      rayTracing: true,
     };
 
     // Sun lighting constants
@@ -244,6 +247,8 @@ export class ComicRenderer {
       propInstanced: compileProgram(gl, PROP_INSTANCED_VS, PROP_INSTANCED_FS),
       crystalInstanced: compileProgram(gl, CRYSTAL_INSTANCED_VS, CRYSTAL_INSTANCED_FS),
       bloomBlur: compileProgram(gl, FULLSCREEN_VS, BLOOM_BLUR_FS),
+      rtGi: compileProgram(gl, FULLSCREEN_VS, RT_GI_FS),
+      rtBlur: compileProgram(gl, FULLSCREEN_VS, RT_BLUR_FS),
       composite: compileProgram(gl, FULLSCREEN_VS, COMPOSITE_FS),
       fxOverlay: compileProgram(gl, FX_OVERLAY_VS, FX_OVERLAY_FS),
     };
@@ -1161,6 +1166,13 @@ export class ComicRenderer {
       gl.deleteTexture(this.bloom.texB);
       this.bloom = null;
     }
+    if (this.rtgi) {
+      gl.deleteFramebuffer(this.rtgi.fboA);
+      gl.deleteFramebuffer(this.rtgi.fboB);
+      gl.deleteTexture(this.rtgi.texA);
+      gl.deleteTexture(this.rtgi.texB);
+      this.rtgi = null;
+    }
   }
 
   _initRenderTargets(w, h) {
@@ -1214,6 +1226,22 @@ export class ComicRenderer {
     const fboB = createFramebuffer(gl, { colorAttachments: [texB] });
 
     this.bloom = { fboA, fboB, texA, texB, width: bw, height: bh };
+
+    const rtTexA = createTexture2D(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+      wrapS: gl.CLAMP_TO_EDGE,
+      wrapT: gl.CLAMP_TO_EDGE,
+    });
+    const rtTexB = createTexture2D(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+      wrapS: gl.CLAMP_TO_EDGE,
+      wrapT: gl.CLAMP_TO_EDGE,
+    });
+    const rtFboA = createFramebuffer(gl, { colorAttachments: [rtTexA] });
+    const rtFboB = createFramebuffer(gl, { colorAttachments: [rtTexB] });
+    this.rtgi = { fboA: rtFboA, fboB: rtFboB, texA: rtTexA, texB: rtTexB, width: bw, height: bh };
   }
 
   resize(w, h) {
@@ -2951,6 +2979,69 @@ export class ComicRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
+  _drawRayTracePass(time) {
+    const gl = this.gl;
+    const rt = this.rtgi;
+    if (!rt) return;
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(this.quad.vao);
+
+    // Pass 1: Half-res Screen-Space Ray-Traced Neon GI & Reflections -> rt.fboA
+    const giProg = this.programs.rtGi;
+    const giU = giProg._uniforms;
+    gl.useProgram(giProg);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fboA);
+    gl.viewport(0, 0, rt.width, rt.height);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt0);
+    gl.uniform1i(giU.uColorTex, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
+    gl.uniform1i(giU.uNormalDepthIdTex, 1);
+
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt2);
+    gl.uniform1i(giU.uEmissiveTex, 2);
+
+    if (giU.uResolution) gl.uniform2f(giU.uResolution, rt.width, rt.height);
+    if (giU.uTime) gl.uniform1f(giU.uTime, time);
+    if (giU.uWeatherNight) gl.uniform1f(giU.uWeatherNight, this._envUniforms.night);
+    if (giU.uWeatherWetness) gl.uniform1f(giU.uWeatherWetness, this._envUniforms.wetness);
+    if (giU.uWeatherSnow) gl.uniform1f(giU.uWeatherSnow, this._envUniforms.snow);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // Pass 2 & 3: Separable depth-aware bilateral denoiser (rt.texA -> rt.fboB -> rt.fboA)
+    const bProg = this.programs.rtBlur;
+    const bU = bProg._uniforms;
+    gl.useProgram(bProg);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
+    gl.uniform1i(bU.uNormalDepthIdTex, 1);
+    gl.uniform2f(bU.uTexelSize, 1 / rt.width, 1 / rt.height);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fboB);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, rt.texA);
+    gl.uniform1i(bU.uTex, 0);
+    gl.uniform2f(bU.uDirection, 1, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fboA);
+    gl.bindTexture(gl.TEXTURE_2D, rt.texB);
+    gl.uniform2f(bU.uDirection, 0, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    this._stats.drawCalls += 3;
+    this._stats.triangles += 6;
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
   _drawCompositePass() {
     const gl = this.gl;
     const prog = this.programs.composite;
@@ -2980,11 +3071,19 @@ export class ComicRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt2);
     gl.uniform1i(u.uEmissiveTex, 3);
 
+    if (this.rtgi && u.uRayTraceTex) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.rtgi.texA);
+      gl.uniform1i(u.uRayTraceTex, 4);
+    }
+
     gl.uniform2f(u.uResolution, this.width, this.height);
     gl.uniform3fv(u.uInkColor, this.inkColor);
     gl.uniform1f(u.uBloomStrength, this.graphics.bloom ? 0.92 : 0.0);
     if (u.uOutlineStrength) gl.uniform1f(u.uOutlineStrength, this.graphics.outlines ? 1.0 : 0.0);
     if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
+    if (u.uRayTraceStrength) gl.uniform1f(u.uRayTraceStrength, this.graphics.rayTracing ? 1.0 : 0.0);
+    if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     this._stats.drawCalls++;
@@ -5129,6 +5228,9 @@ export class ComicRenderer {
     this._drawGBufferPass(drawList, sim, camera, time, uiState);
     if (this.graphics.bloom) {
       this._drawBloomPass();
+    }
+    if (this.graphics.rayTracing && this.rtgi) {
+      this._drawRayTracePass(time);
     }
     this._drawCompositePass();
 

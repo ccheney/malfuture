@@ -88,6 +88,9 @@ const PROP_SPECS = {
   skylineCitadel:   { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
   urbanCanopyBlock: { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
   pyramidZiggurat:  { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
+  holoMall:         { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
+  skybridgeTwin:    { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
+  corpPyramid:      { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
 
   // Tall towers (1x1 footprint)
   cyberSpire:       { hp: 300, radius: 1.75, footprint: 1, explosive: false },
@@ -98,6 +101,8 @@ const PROP_SPECS = {
   megaTower:        { hp: 300, radius: 1.75, footprint: 1, explosive: false },
   cantileverPlaza:  { hp: 300, radius: 1.75, footprint: 1, explosive: false },
   commsRelayTower:  { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  neoPagoda:        { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  serverVault:      { hp: 300, radius: 1.75, footprint: 1, explosive: false },
 
   // Medium structures (1x1 footprint)
   habBlock:         { hp: 230, radius: 1.65, footprint: 1, explosive: false },
@@ -105,6 +110,9 @@ const PROP_SPECS = {
   domeConservatory: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
   transitArcade:    { hp: 230, radius: 1.65, footprint: 1, explosive: false },
   ruinedOverpass:   { hp: 230, radius: 1.65, footprint: 1, explosive: false },
+  ramenArcade:      { hp: 230, radius: 1.65, footprint: 1, explosive: false },
+  neonBillboardStack: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
+  monorailGantry:   { hp: 230, radius: 1.65, footprint: 1, explosive: false },
 
   // Explosive industrial & vehicles
   refinerySiloBlock: { hp: 220, radius: 1.7,  footprint: 1, explosive: true },

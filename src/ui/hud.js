@@ -1429,7 +1429,7 @@ export class HUDController {
           const REASON_LABELS = {
             OUT_OF_INFLUENCE: 'OUTSIDE BASE INFLUENCE ZONE',
             BLOCKED_BY_PROP: 'DEMOLISH CITY BUILDING FIRST',
-            BLOCKED_TERRAIN: 'UNBUILDABLE TERRAIN / ROAD',
+            BLOCKED_TERRAIN: 'UNBUILDABLE TERRAIN',
             BLOCKED_ENTITY: 'BLOCKED BY UNIT OR STRUCTURE',
           };
           bannerText = REASON_LABELS[reason]

@@ -153,7 +153,7 @@ function main() {
     faction: 'ironbloom',
     aiFaction: 'glassbone',
     difficulty: 'normal',
-    startingCredits: 1800,
+    startingCredits: 1500,
     procedural: {
       enabled: false,
       players: 2,
@@ -185,6 +185,7 @@ function main() {
     outlines: true,
     shadows: true,
     bloom: true,
+    rayTracing: true,
     dayNightEnabled: true,
     weatherEnabled: true,
     devMode: false,
@@ -209,6 +210,7 @@ function main() {
         outlines: parsed.outlines !== undefined ? Boolean(parsed.outlines) : true,
         shadows: parsed.shadows !== undefined ? Boolean(parsed.shadows) : true,
         bloom: parsed.bloom !== undefined ? Boolean(parsed.bloom) : true,
+        rayTracing: parsed.rayTracing !== undefined ? Boolean(parsed.rayTracing) : true,
         dayNightEnabled: parsed.dayNightEnabled !== undefined ? Boolean(parsed.dayNightEnabled) : true,
         weatherEnabled: parsed.weatherEnabled !== undefined ? Boolean(parsed.weatherEnabled) : true,
         devMode: Boolean(parsed.devMode),
@@ -258,6 +260,7 @@ function main() {
       outlines: patch.outlines !== undefined ? Boolean(patch.outlines) : Boolean(settings.outlines),
       shadows: patch.shadows !== undefined ? Boolean(patch.shadows) : Boolean(settings.shadows),
       bloom: patch.bloom !== undefined ? Boolean(patch.bloom) : Boolean(settings.bloom),
+      rayTracing: patch.rayTracing !== undefined ? Boolean(patch.rayTracing) : Boolean(settings.rayTracing),
       dayNightEnabled: patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(settings.dayNightEnabled),
       weatherEnabled: patch.weatherEnabled !== undefined ? Boolean(patch.weatherEnabled) : Boolean(settings.weatherEnabled),
       devMode: patch.devMode !== undefined ? Boolean(patch.devMode) : Boolean(settings.devMode),
@@ -277,6 +280,7 @@ function main() {
       outlines: settings.outlines,
       shadows: settings.shadows,
       bloom: settings.bloom,
+      rayTracing: settings.rayTracing,
     });
     if (inputRef) {
       inputRef.panSpeedMult = settings.panSpeed;

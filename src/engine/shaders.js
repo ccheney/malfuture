@@ -355,9 +355,13 @@ void main() {
     landAlbedo = mix(landAlbedo, uInkColor * 1.32, contourLine * cliffWeight * 0.54);
   }
 
-  // Weathered industrial concrete base pads & subtle concrete slab expansion seams on urban pavement
+  // Weathered industrial concrete base pads, district plaza tones, sidewalk subway grates & slab seams
+  vec2 blockCell = floor(vWorldPos.xz / 44.0);
+  float blockTone = fract(sin(dot(blockCell, vec2(41.3, 97.7))) * 43758.5453);
+  concreteCol = mix(concreteCol, concreteCol * vec3(0.84, 0.90, 1.06), blockTone * 0.45);
   landAlbedo = mix(landAlbedo, concreteCol, concreteMask * 0.86);
   float urbanPaveMask = clamp(max(concreteMask, isUrbanPavement) * (1.0 - asphaltMask) * (1.0 - waterMask) * (1.0 - marshMask), 0.0, 1.0);
+  vec3 grateGlow = vec3(0.0);
   if (urbanPaveMask > 0.02) {
     vec2 slabCell = floor(vWorldPos.xz * 0.25);
     float slabHash = fract(sin(dot(slabCell, vec2(127.1, 311.7))) * 43758.5453);
@@ -368,8 +372,20 @@ void main() {
     vec2 subEdge = min(subUv, 1.0 - subUv);
     float subSeam = (1.0 - smoothstep(0.008, 0.024, min(subEdge.x, subEdge.y))) * 0.42;
     float paveSeam = clamp(max(slabSeam, subSeam), 0.0, 1.0) * urbanPaveMask * craterDarken;
-    landAlbedo *= mix(1.0, 0.96 + slabHash * 0.08, urbanPaveMask * 0.72);
-    landAlbedo = mix(landAlbedo, uInkColor * 1.45, paveSeam * 0.30);
+    landAlbedo *= mix(1.0, 0.94 + slabHash * 0.12, urbanPaveMask * 0.78);
+    landAlbedo = mix(landAlbedo, uInkColor * 1.45, paveSeam * 0.34);
+
+    // Recessed cyberpunk sidewalk utility / subway ventilation grates with subtle under-glow
+    if (slabHash > 0.88) {
+      vec2 gLocal = abs(slabUv - vec2(0.5));
+      float inGrate = (1.0 - smoothstep(0.18, 0.22, max(gLocal.x, gLocal.y))) * urbanPaveMask * craterDarken;
+      float slatBar = step(0.45, fract(slabUv.x * 16.0));
+      landAlbedo = mix(landAlbedo, uInkColor * 1.25, inGrate * slatBar * 0.65);
+      if (slabHash > 0.955) {
+        vec3 subCol = slabHash > 0.978 ? vec3(0.18, 0.88, 1.0) : vec3(1.0, 0.58, 0.18);
+        grateGlow += subCol * (inGrate * (1.0 - slatBar) * (0.28 + uWeatherNight * 0.72));
+      }
+    }
   }
 
   // Clean Blade-Runner / Akira dark asphalt avenues with exact linear lane markings & subtle intersections
@@ -410,7 +426,7 @@ void main() {
     * smoothstep(0.32, 0.42, fract(roadLatCoord * 1.65))
     * (1.0 - smoothstep(0.64, 0.74, fract(roadLatCoord * 1.65)));
 
-  // Razor-thin dashed amber centerline & subtle weathered white outer shoulder line
+  // Razor-thin dashed amber centerline, subtle weathered shoulder line & glowing cyber cat's-eye studs
   float straightClean = straightRoad * (1.0 - crosswalkZone);
   float dashPhase = fract(roadLong * 0.22);
   float centerDash = smoothstep(0.14, 0.045, centerDist)
@@ -418,6 +434,10 @@ void main() {
     * (1.0 - smoothstep(0.60, 0.66, dashPhase))
     * straightClean;
   float shoulderLine = smoothstep(0.095, 0.03, abs(centerDist - 1.46)) * straightClean;
+  float studCycle = fract(roadLong * 0.28);
+  float catEye = smoothstep(0.08, 0.02, abs(studCycle - 0.5))
+    * smoothstep(0.10, 0.03, abs(centerDist - 1.44))
+    * straightClean * craterDarken;
 
   // Ultra-subtle intersection center locator ring (clean dark asphalt, zero loud bars)
   float cNE = texture(uBiomeTex, clamp(mapUv + vec2( tileUv * 1.45, -tileUv * 1.45), 0.002, 0.998)).a;
@@ -442,8 +462,11 @@ void main() {
   landAlbedo = mix(landAlbedo, roadPainted, asphaltMask * 0.97);
   landAlbedo = mix(landAlbedo, curbConcrete, curbLip * 0.82);
 
-  // Zero neon curb bloom; only an ultra-subtle faint glint on intersection center ring
-  vec3 roadGlow = subtleCyan * (jSubtleRing * 0.07 + jSubtleDot * 0.08) * craterDarken * (1.0 + uWeatherNight * 0.75);
+  // Subtle cyber intersection locator ring + recessed avenue cat's-eye & sidewalk vent glow
+  vec3 studGlowCol = mix(vec3(0.22, 0.86, 1.0), vec3(1.0, 0.68, 0.22), step(0.5, fract(roadLong * 0.04)));
+  vec3 roadGlow = subtleCyan * (jSubtleRing * 0.14 + jSubtleDot * 0.16) * craterDarken * (1.0 + uWeatherNight * 0.85)
+    + studGlowCol * (catEye * (0.14 + uWeatherNight * 0.42))
+    + grateGlow;
 
   // Damp muddy-moss bank collar before river water
   landAlbedo = mix(landAlbedo, vec3(0.18, 0.27, 0.20), shoreWetMask * 0.52);
@@ -927,8 +950,11 @@ void main() {
   float seedRand = fract(sin(vSeed * 12.9898) * 43758.5453);
   vec3 baseColor = vColor;
 
+  vec3 pHull = baseColor;
+  vec3 pTrim = baseColor;
+  vec3 pNeonA = vec3(0.18, 0.94, 1.00);
+  vec3 pNeonB = vec3(1.00, 0.66, 0.18);
   if (vStyleIdx >= -0.5 && vFlags.z > 0.5) {
-    vec3 pHull, pTrim, pNeonA, pNeonB;
     resolveBuildingPalette(int(floor(vStyleIdx + 0.5)), pHull, pTrim, pNeonA, pNeonB);
     if (vFlags.z < 1.5) baseColor = pHull * mix(0.90, 1.10, seedRand);
     else if (vFlags.z < 2.5) baseColor = pTrim * mix(0.90, 1.10, seedRand);
@@ -936,7 +962,70 @@ void main() {
     else baseColor = pNeonB;
   }
 
-  if (vFlags.y > 0.15 && vFlags.x < 0.15) {
+  // Procedural multi-floor cyberpunk facade window grids (office blocks, ribbon towers, Kowloon habs, corporate slits)
+  vec3 windowGlow = vec3(0.0);
+  float windowMask = 0.0;
+  vec3 absLN = abs(normalize(vLocalNormal));
+  if (
+    vStyleIdx >= -0.5 &&
+    vFlags.x < 0.15 &&
+    vFlags.z > 0.5 &&
+    vFlags.z < 2.5 &&
+    abs(vWorldNormal.y) < 0.30 &&
+    max(absLN.x, absLN.z) > 0.65 &&
+    vLocalPos.y > 0.42
+  ) {
+    float facadeU = absLN.x > absLN.z ? vLocalPos.z : vLocalPos.x;
+    float facadeV = vLocalPos.y;
+    int winStyle = int(mod(floor(vStyleIdx + 0.5) + floor(seedRand * 4.0), 4.0));
+
+    float colScale = winStyle == 1 ? 1.85 : (winStyle == 2 ? 4.2 : (winStyle == 3 ? 2.4 : 3.2));
+    float rowScale = winStyle == 1 ? 2.6 : (winStyle == 2 ? 3.4 : (winStyle == 3 ? 1.8 : 2.8));
+    vec2 winUv = vec2(facadeU * colScale, facadeV * rowScale);
+    vec2 cell = floor(winUv);
+    vec2 fUv = fract(winUv);
+
+    vec2 frameMin = winStyle == 1 ? vec2(0.08, 0.24) : (winStyle == 3 ? vec2(0.24, 0.14) : vec2(0.18, 0.22));
+    float inPane = step(frameMin.x, fUv.x) * step(fUv.x, 1.0 - frameMin.x)
+      * step(frameMin.y, fUv.y) * step(fUv.y, 1.0 - frameMin.y);
+
+    if (inPane > 0.5) {
+      float faceSide = absLN.x > absLN.z ? (vLocalNormal.x > 0.0 ? 11.0 : 23.0) : (vLocalNormal.z > 0.0 ? 37.0 : 53.0);
+      float cellHash = fract(sin(dot(cell, vec2(127.1, 311.7)) + vSeed * 19.3 + faceSide) * 43758.5453);
+      float colorHash = fract(cellHash * 7.13 + seedRand * 3.7);
+
+      // Street-level ground lobby windows slightly warmer/busier
+      float lobbyBonus = vLocalPos.y < 0.85 ? 0.18 : 0.0;
+      float occThresh = clamp(mix(0.36, 0.70, uWeatherNight) + lobbyBonus, 0.0, 0.90);
+
+      // Subtle slow room-switch toggle on only ~4% of occupied rooms (zero strobe)
+      float isToggleRoom = step(0.955, fract(cellHash * 17.3));
+      float switchWave = smoothstep(0.35, 0.58, sin(uTime * 0.22 + cellHash * 41.0));
+      float isLit = cellHash < occThresh ? (1.0 - isToggleRoom * 0.85 * switchWave) : 0.0;
+
+      // Realistic cyberpunk interior tones + ~22% district neon accent rooms
+      vec3 warmGold = vec3(1.00, 0.76, 0.38);
+      vec3 warmIvory = vec3(1.00, 0.91, 0.76);
+      vec3 coolFluoro = vec3(0.74, 0.94, 1.00);
+      vec3 roomCol = colorHash < 0.38
+        ? warmGold
+        : colorHash < 0.64
+          ? warmIvory
+          : colorHash < 0.80
+            ? coolFluoro
+            : (colorHash < 0.90 ? pNeonA : pNeonB);
+
+      // Subtle top-down blind shade inside lit glass vs dark tinted unlit glass
+      float paneGrad = mix(0.76, 1.08, fUv.y);
+      vec3 darkGlass = uInkColor * 1.15 + vec3(0.04, 0.07, 0.11);
+      baseColor = mix(darkGlass, roomCol * paneGrad, isLit);
+      windowMask = isLit;
+      float wInt = mix(0.45, 1.18, uWeatherNight) * (0.85 + 0.30 * fract(cellHash * 3.9));
+      windowGlow = roomCol * paneGrad * (isLit * wInt);
+    }
+  }
+
+  if (windowMask < 0.1 && vFlags.y > 0.15 && vFlags.x < 0.15) {
     float brushVar;
     float panelInk = sampleTriplanarPanelInk(vLocalPos, vLocalNormal, brushVar);
     baseColor *= mix(0.93, 1.05, brushVar);
@@ -964,13 +1053,22 @@ void main() {
     litColor += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.16 * fogMasks.x);
   }
 
-  vec3 emissiveColor = vec3(0.0);
+  vec3 emissiveColor = windowGlow;
+  if (windowMask > 0.1) {
+    litColor = mix(litColor, min(windowGlow * 1.12, vec3(1.0)), 0.78);
+  }
   if (vFlags.x > 0.1) {
-    float flicker = 0.84 + 0.16 * sin(uTime * (1.8 + seedRand * 3.5) + vWorldPos.y * 1.9 + vSeed * 23.0);
-    float emissiveAmt = vFlags.x * flicker * (1.0 + uWeatherNight * 1.15);
+    // Mostly rock-steady cyberpunk neon; ~8% of signs exhibit a subtle ballast dip every ~7-15s
+    float signHash = fract(vSeed * 13.7 + floor(vLocalPos.y * 1.1 + 0.5) * 2.9);
+    float steadyHum = 0.96 + 0.04 * sin(uTime * 1.6 + vSeed * 23.0);
+    float dipWave = sin(uTime * 0.62 + signHash * 31.0);
+    float ballastDip = signHash > 0.92
+      ? mix(0.28, 1.0, smoothstep(-0.88, -0.74, dipWave))
+      : 1.0;
+    float emissiveAmt = vFlags.x * steadyHum * ballastDip * (1.0 + uWeatherNight * 1.15);
     vec3 satEmissive = baseColor * clamp(emissiveAmt, 0.85, 1.65);
     litColor = mix(litColor, satEmissive, clamp(emissiveAmt * 0.52, 0.0, 0.86));
-    emissiveColor = baseColor * min(emissiveAmt, 1.85);
+    emissiveColor += baseColor * min(emissiveAmt, 1.85);
   }
 
   float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
@@ -1179,6 +1277,153 @@ void main() {
 }
 `;
 
+export const RT_GI_FS = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+
+uniform sampler2D uColorTex;
+uniform sampler2D uNormalDepthIdTex;
+uniform sampler2D uEmissiveTex;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uWeatherNight;
+uniform float uWeatherWetness;
+uniform float uWeatherSnow;
+
+out vec4 outColor;
+
+vec3 decodeViewNormal(vec2 enc) {
+  vec2 xy = enc * 2.0 - 1.0;
+  float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
+  return normalize(vec3(xy, z));
+}
+
+float ignHash(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+void main() {
+  vec4 centerG = texture(uNormalDepthIdTex, vUv);
+  float centerD = centerG.z;
+  float centerId = centerG.w;
+  if (centerD > 0.985) {
+    outColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+
+  vec3 viewN = decodeViewNormal(centerG.xy);
+  float isTerrain = 1.0 - step(0.002, centerId);
+  vec2 invRes = 1.0 / max(uResolution, vec2(1.0));
+  float baseAngle = ignHash(floor(gl_FragCoord.xy)) * 6.2831853;
+
+  // 8 golden-angle screen-space rays x 5 depth-aware steps -> indirect neon bounce GI
+  vec3 giAccum = vec3(0.0);
+  float weightSum = 0.0;
+  float radiusPx = mix(86.0, 34.0, smoothstep(0.08, 0.62, centerD));
+
+  for (int r = 0; r < 8; r++) {
+    float ang = baseAngle + float(r) * 2.3999632;
+    vec2 dir = vec2(cos(ang), sin(ang));
+    for (int s = 1; s <= 5; s++) {
+      float t = (float(s) - 0.35) / 5.0;
+      float distPx = t * t * radiusPx + 4.0;
+      vec2 sUv = vUv + dir * (distPx * invRes);
+      if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) continue;
+
+      vec4 sg = texture(uNormalDepthIdTex, sUv);
+      float sDepth = sg.z;
+      float dDelta = sDepth - centerD;
+      // Depth-aware occlusion weighting: reject far background sky/chasm bleed
+      float depthWeight = exp(-abs(dDelta) * 26.0);
+      float elevBias = dDelta < 0.01 ? 1.15 : 0.72;
+      float falloff = 1.0 / (1.0 + t * t * 3.8);
+
+      vec3 sEmissive = texture(uEmissiveTex, sUv).rgb;
+      vec3 sAlbedo = texture(uColorTex, sUv).rgb;
+      vec3 bounce = sEmissive * 1.15 + sAlbedo * 0.14;
+
+      float w = depthWeight * elevBias * falloff;
+      giAccum += bounce * w;
+      weightSum += w;
+    }
+  }
+
+  vec3 indirectGI = giAccum / max(weightSum, 1.0);
+  vec3 centerAlbedo = texture(uColorTex, vUv).rgb;
+  indirectGI *= mix(vec3(0.75) + centerAlbedo * 0.45, vec3(0.95, 1.0, 1.04), 0.55);
+
+  // 6-step Screen-Space Reflection (SSR) on flat urban streets & wet surfaces
+  vec3 ssrAccum = vec3(0.0);
+  if (isTerrain > 0.5 && viewN.y > 0.18) {
+    vec2 ssrDir = normalize(vec2(viewN.x * 0.42, 0.85));
+    float reflStrength = (0.18 + uWeatherWetness * 0.58 + uWeatherNight * 0.24) * (1.0 - uWeatherSnow * 0.78);
+    float ssrWeight = 0.0;
+    for (int k = 1; k <= 6; k++) {
+      float kt = float(k) / 6.0;
+      vec2 rUv = vUv + ssrDir * ((10.0 + kt * 72.0) * invRes);
+      if (rUv.x < 0.002 || rUv.x > 0.998 || rUv.y < 0.002 || rUv.y > 0.998) continue;
+      vec4 rg = texture(uNormalDepthIdTex, rUv);
+      if (rg.w > 0.002 && rg.z <= centerD + 0.045) {
+        vec3 rEmit = texture(uEmissiveTex, rUv).rgb;
+        vec3 rCol = texture(uColorTex, rUv).rgb * 0.35 + rEmit;
+        float rw = (1.0 - kt * 0.75) * exp(-abs(rg.z - centerD) * 16.0);
+        ssrAccum += rCol * rw;
+        ssrWeight += rw;
+      }
+    }
+    if (ssrWeight > 0.01) {
+      ssrAccum = (ssrAccum / ssrWeight) * reflStrength;
+    }
+  }
+
+  vec3 totalRT = (indirectGI * mix(0.68, 1.28, uWeatherNight) + ssrAccum) * 0.5;
+  outColor = vec4(clamp(totalRT, 0.0, 1.0), 1.0);
+}
+`;
+
+export const RT_BLUR_FS = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+
+uniform sampler2D uTex;
+uniform sampler2D uNormalDepthIdTex;
+uniform vec2 uTexelSize;
+uniform vec2 uDirection;
+
+out vec4 outColor;
+
+void main() {
+  vec4 c0 = texture(uNormalDepthIdTex, vUv);
+  float d0 = c0.z;
+  float id0 = c0.w;
+  float weights[3];
+  weights[0] = 0.32;
+  weights[1] = 0.24;
+  weights[2] = 0.10;
+
+  vec3 accum = texture(uTex, vUv).rgb * weights[0];
+  float wSum = weights[0];
+  vec2 stepUv = uTexelSize * uDirection * 1.5;
+
+  for (int i = 1; i <= 2; i++) {
+    float fi = float(i);
+    for (int s = -1; s <= 1; s += 2) {
+      vec2 suv = clamp(vUv + stepUv * (fi * float(s)), 0.002, 0.998);
+      vec4 cs = texture(uNormalDepthIdTex, suv);
+      float sameSurface = 1.0 - step(0.002, abs(cs.w - id0)) * 0.65;
+      float depthProx = exp(-abs(cs.z - d0) * 38.0);
+      float w = weights[i] * sameSurface * depthProx;
+      accum += texture(uTex, suv).rgb * w;
+      wSum += w;
+    }
+  }
+
+  outColor = vec4(accum / max(wSum, 0.001), 1.0);
+}
+`;
+
 export const COMPOSITE_FS = /* glsl */ `#version 300 es
 precision highp float;
 
@@ -1188,11 +1433,14 @@ uniform sampler2D uColorTex;
 uniform sampler2D uNormalDepthIdTex;
 uniform sampler2D uBloomTex;
 uniform sampler2D uEmissiveTex;
+uniform sampler2D uRayTraceTex;
 uniform vec2 uResolution;
 uniform vec3 uInkColor;
 uniform float uBloomStrength;
 uniform float uOutlineStrength;
 uniform float uWeatherLightning;
+uniform float uRayTraceStrength;
+uniform float uWeatherNight;
 
 out vec4 outColor;
 
@@ -1266,10 +1514,16 @@ void main() {
 
   vec3 inked = mix(baseColor, uInkColor, edge);
 
-  // Selective bloom over inked cel scene
+  // Selective bloom + Screen-Space Ray-Traced Neon GI & Reflections over inked cel scene
   vec3 bloom = texture(uBloomTex, vUv).rgb * uBloomStrength;
   vec3 sharpEmissive = texture(uEmissiveTex, vUv).rgb * 0.24;
   vec3 finalCol = inked + (bloom + sharpEmissive) * mix(1.0, 0.45, edge);
+  if (uRayTraceStrength > 0.01) {
+    vec3 rtSample = texture(uRayTraceTex, vUv).rgb * 2.0;
+    float giBoost = uRayTraceStrength * mix(0.55, 1.08, uWeatherNight) * mix(1.0, 0.32, edge);
+    finalCol += rtSample * giBoost;
+    finalCol = finalCol / (vec3(1.0) + max(vec3(0.0), finalCol - vec3(0.85)) * 0.35);
+  }
   if (uWeatherLightning > 0.01) {
     finalCol += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.14);
   }

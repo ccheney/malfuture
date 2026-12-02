@@ -613,7 +613,7 @@ test('Deterministic 20Hz simulation & loaded Harvester explosion', () => {
 // ============================================================================
 
 // 13. Dense Cyberpunk Urban Map Overhaul, Salvage Relays & Opening Reconnaissance Vista
-test('Ultra-dense cyberpunk map props (3000-4800, all 32 types, >=2400 urban structures), 6 Salvage Relays, 11x11 concrete pads, clear 14x14 build zones, and Opening Vista', () => {
+test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban structures), 6 Salvage Relays, 11x11 concrete pads, clear 14x14 build zones, and Opening Vista', () => {
   const allowedProps = new Set([
     'treeCluster',
     'bushMoss',
@@ -647,6 +647,14 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 32 types, >=2400 urban str
     'acidIslet',
     'skyDrone',
     'rockCrag',
+    'neoPagoda',
+    'holoMall',
+    'skybridgeTwin',
+    'ramenArcade',
+    'corpPyramid',
+    'neonBillboardStack',
+    'monorailGantry',
+    'serverVault',
   ]);
   const urbanTypes = new Set([
     'megaTower',
@@ -676,6 +684,14 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 32 types, >=2400 urban str
     'streetLamp',
     'parkedCar',
     'skyDrone',
+    'neoPagoda',
+    'holoMall',
+    'skybridgeTwin',
+    'ramenArcade',
+    'corpPyramid',
+    'neonBillboardStack',
+    'monorailGantry',
+    'serverVault',
   ]);
 
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
@@ -711,7 +727,7 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 32 types, >=2400 urban str
       const inNeZone = tile.tx >= ne.tx - 6 && tile.tx <= ne.tx + 7 && tile.tz >= ne.tz - 6 && tile.tz <= ne.tz + 7;
       assert.ok(!inSwZone && !inNeZone, `${mapId}: prop at (${tile.tx},${tile.tz}) must stay clear of 14x14 spawn build zones`);
     }
-    assert.equal(seenTypes.size, 32, `${mapId}: all 32 prop categories must be represented (saw ${seenTypes.size})`);
+    assert.equal(seenTypes.size, 40, `${mapId}: all 40 prop categories must be represented (saw ${seenTypes.size})`);
     assert.ok(urbanCount >= 2400, `${mapId}: expected >= 2400 urban cyberpunk structures, got ${urbanCount}`);
 
     // Verify concrete pads are 11x11 (not 23x23), while 14x14 spawn zone remains walkable & buildable
@@ -1536,7 +1552,7 @@ test('All 12 pre-built maps (3x2P, 3x3P, 3x4P, 3x6P): spawn counts, A* connectiv
         );
       }
     }
-    assert.equal(seenTypes.size, 32, `${entry.id}: expected all 32 prop types, got ${seenTypes.size}`);
+    assert.equal(seenTypes.size, 40, `${entry.id}: expected all 40 prop types, got ${seenTypes.size}`);
 
     // All spawns connected via A* with propGrid active
     const pf = new Pathfinder(map);
@@ -2315,7 +2331,8 @@ test('Vitrix crystal buildability: builds cleanly over Viridian & Voltaic tiles,
 
 // 40 (Test #42). Economy Rebalance + Multi-Tier Faction Walls & Wall Turrets + T2/T3 Upgrades
 test('Economy rebalance, multi-tier faction walls (conn mask, armor, Chitin regen), wall turret combat & T2/T3 upgrades', () => {
-  assert.equal(STARTING_CREDITS, 1800, 'Rebalanced starting credits must equal $1,800');
+  assert.equal(STARTING_CREDITS, 1500, 'Rebalanced starting credits must equal $1,500');
+  assert.ok(BUILDINGS.factory.cost >= 2000 && BUILDINGS.tech.cost >= 2500, 'Mid/late-tier building prices must enforce base expansion');
   assert.ok(UNITS.harvester.harvestRate < 5.5, 'Harvester harvest rate must be slowed down from original high rate');
   assert.equal(getDefName(BUILDINGS.wall, 'ironbloom'), 'Blast Wall');
   assert.equal(getDefName(BUILDINGS.wall, 'glassbone'), 'Prism Barrier');
@@ -2470,6 +2487,48 @@ test('Dynamic Weather & Day/Night toggles, snow accumulation + snowTrackGrid car
     gunship.hp <= 0 && (sim.popups.some((p) => p.text === 'WIND CRASH!') || gunship.x > gStartX),
     'Severe wind pushing Gunship into a tall building destroys it with WIND CRASH!'
   );
+});
+
+// 43 (Test #45). Road Buildability & 40 Cyberpunk Prop Mesh Integrity
+test('Road buildability & 40 prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
+  const lib = buildCpuModels();
+  const propKeys = Object.keys(lib.props || {});
+  assert.equal(propKeys.length, 40, `Expected 40 cyberpunk city prop models, got ${propKeys.length}`);
+  for (const key of propKeys) {
+    const mesh = lib.props[key]?.parts?.body?.mesh;
+    assert.ok(mesh && mesh.vertices?.length > 0 && mesh.indices?.length > 0, `Prop ${key} must have valid geometry`);
+    assertAllFinite(mesh.vertices, `props.${key}.vertices`);
+  }
+
+  const sim = new Simulation({ mapId: 'quadrant_megaplex', enableAI: false });
+  sim.teams[0].credits = 9000;
+  sim.teams[0].alloy = 2000;
+  const sw = sim.map.spawns[0];
+
+  // Find a BIOME.ASPHALT road tile inside player base influence zone (outside blocked props)
+  let roadSpot = null;
+  for (let dz = -14; dz <= 14 && !roadSpot; dz++) {
+    for (let dx = -14; dx <= 14 && !roadSpot; dx++) {
+      const tx = sw.tx + dx;
+      const tz = sw.tz + dz;
+      if (!sim.map.inBounds(tx, tz)) continue;
+      const idx = tz * MAP_SIZE + tx;
+      if (sim.map.biomes[idx] !== BIOME.ASPHALT) continue;
+      assert.equal(sim.map.buildGrid[idx], 1, 'Asphalt road tiles must be marked buildable');
+      if (sim.canPlaceBuilding(0, 'wall', tx, tz)) {
+        roadSpot = { tx, tz };
+      }
+    }
+  }
+  assert.ok(roadSpot, 'Must find a buildable BIOME.ASPHALT road tile inside base influence');
+  const roadWall = sim.placeBuilding(0, 'wall', roadSpot.tx, roadSpot.tz, { instant: true });
+  assert.ok(roadWall, 'Players must be able to place structures/walls directly onto roads');
+
+  // Verify ground traffic and simulation step 40 ticks cleanly without NaNs
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT);
+  for (const car of sim.groundTraffic || []) {
+    assertAllFinite([car.x, car.y, car.z, car.yaw], 'groundTraffic');
+  }
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

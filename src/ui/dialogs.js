@@ -280,6 +280,7 @@ export class DialogsController {
     this.setOutlines = document.getElementById('set-outlines');
     this.setShadows = document.getElementById('set-shadows');
     this.setBloom = document.getElementById('set-bloom');
+    this.setRayTracing = document.getElementById('set-raytracing');
     this.setDayNight = document.getElementById('set-day-night');
     this.setWeather = document.getElementById('set-weather');
     this.setDevMode = document.getElementById('set-dev-mode');
@@ -341,7 +342,7 @@ export class DialogsController {
         seed: procDefaults.seed ?? 1337,
         seedText: String(procDefaults.seed ?? 1337),
       },
-      startingCredits: procDefaults.startingCredits || 1800,
+      startingCredits: procDefaults.startingCredits || 1500,
       slots: Array.from({ length: 6 }, (_, i) => ({
         slotIndex: i,
         isHuman: i === 0,
@@ -457,6 +458,7 @@ export class DialogsController {
     bindSwitch(this.setOutlines, 'outlines');
     bindSwitch(this.setShadows, 'shadows');
     bindSwitch(this.setBloom, 'bloom');
+    bindSwitch(this.setRayTracing, 'rayTracing');
     bindSwitch(this.setDayNight, 'dayNightEnabled');
     bindSwitch(this.setWeather, 'weatherEnabled');
     bindSwitch(this.setDevMode, 'devMode');
@@ -797,7 +799,7 @@ export class DialogsController {
         waterLevel: this.lobbyState.procedural.waterLevel || 'rivers',
         seed,
       },
-      startingCredits: this.lobbyState.startingCredits || 1800,
+      startingCredits: this.lobbyState.startingCredits || 1500,
       devMode: Boolean(this.menuDevMode?.checked ?? this._lastSettings.devMode ?? false),
       playerCount,
     };
@@ -1860,6 +1862,7 @@ export class DialogsController {
     syncChk(this.setOutlines, settings.outlines);
     syncChk(this.setShadows, settings.shadows);
     syncChk(this.setBloom, settings.bloom);
+    syncChk(this.setRayTracing, settings.rayTracing);
     syncChk(this.setDayNight, settings.dayNightEnabled);
     syncChk(this.setWeather, settings.weatherEnabled);
     syncChk(this.setDevMode, settings.devMode);
@@ -1981,7 +1984,7 @@ export class DialogsController {
       },
       playerFaction,
       aiFaction,
-      startingCredits: this.lobbyState.startingCredits || 1800,
+      startingCredits: this.lobbyState.startingCredits || 1500,
       slots: resolvedSlots,
       devMode,
       // Backward-compatible legacy aliases

@@ -147,7 +147,7 @@ function paintAsphaltPolyline(points, halfWidth, biomes, heights, walkGrid, buil
             }
           }
           walkGrid[idx] = 1;
-          buildGrid[idx] = 0;
+          buildGrid[idx] = 1;
         }
       }
     }
@@ -181,7 +181,7 @@ function paintCityRoadGrid(biomes, heights, walkGrid, buildGrid, spawns, seepNod
     biomes[idx] = BIOME.ASPHALT;
     heights[idx] = 0.08;
     walkGrid[idx] = 1;
-    buildGrid[idx] = 0;
+    buildGrid[idx] = 1;
   };
 
   for (let g = 0; g < gridLines.length; g++) {
@@ -218,7 +218,7 @@ function paintSpawnSpokesAndRing(spawns, halfWidth, biomes, heights, walkGrid, b
     paintDisk(biomes, cx, cz, centerRadius, BIOME.ASPHALT);
     paintDisk(heights, cx, cz, centerRadius, targetHeight);
     paintDisk(walkGrid, cx, cz, centerRadius, 1);
-    paintDisk(buildGrid, cx, cz, centerRadius, 0);
+    paintDisk(buildGrid, cx, cz, centerRadius, 1);
   }
   // Radial spokes from every spawn to center
   for (let i = 0; i < spawns.length; i++) {
@@ -561,6 +561,14 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
     'cantileverPlaza',
     'commsRelayTower',
     'transitArcade',
+    'neoPagoda',
+    'holoMall',
+    'skybridgeTwin',
+    'ramenArcade',
+    'corpPyramid',
+    'neonBillboardStack',
+    'monorailGantry',
+    'serverVault',
     'cyberFence',
     'streetLamp',
     'parkedCar',
@@ -749,6 +757,14 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
       ['refinerySiloBlock', sw.tx - 8, sw.tz + 10],
       ['commsRelayTower', sw.tx + 13, sw.tz - 9],
       ['transitArcade', sw.tx + 8, sw.tz - 3],
+      ['neoPagoda', sw.tx + 11, sw.tz - 5],
+      ['holoMall', sw.tx + 14, sw.tz + 3],
+      ['skybridgeTwin', sw.tx - 9, sw.tz + 8],
+      ['ramenArcade', sw.tx + 7, sw.tz + 4],
+      ['corpPyramid', sw.tx - 13, sw.tz - 6],
+      ['neonBillboardStack', sw.tx + 6, sw.tz - 9],
+      ['monorailGantry', sw.tx + 9, sw.tz + 2],
+      ['serverVault', sw.tx - 10, sw.tz + 11],
       ['pyramidZiggurat', ne.tx - 9, ne.tz + 12],
       ['vertSignTower', ne.tx + 11, ne.tz + 10],
       ['hexArcology', ne.tx - 10, ne.tz - 5],
@@ -804,6 +820,14 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
       ['streetLamp', 8, -3],
       ['cyberFence', 8, 2],
       ['parkedCar', 9, -6],
+      ['neoPagoda', 11, 5],
+      ['ramenArcade', 8, 6],
+      ['neonBillboardStack', 9, -8],
+      ['monorailGantry', -9, -4],
+      ['serverVault', -10, 6],
+      ['holoMall', 13, -5],
+      ['skybridgeTwin', -12, 10],
+      ['corpPyramid', 12, 8],
     ];
     for (let si = 0; si < spawns.length; si++) {
       const s = spawns[si];
@@ -884,25 +908,33 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
     }
   };
 
-  // 1. Dense Interlocking Cyberpunk Megacity Skyline & 17 Architectural Styles
-  addUrbanPool('pyramidZiggurat', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, dirtScatterTiles], 48, 8.5, 1.0, 1.45);
-  addUrbanPool('hexArcology', [outerRidgeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 65, 6.2, 1.0, 1.50);
-  addUrbanPool('neonShantyStack', [roadsideTiles, riverbankTiles, baseRimTiles, dirtScatterTiles], 95, 4.4, 1.0, 1.48);
-  addUrbanPool('dataMonolith', [outerRidgeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 72, 5.5, 1.0, 1.52);
-  addUrbanPool('domeConservatory', [riverbankTiles, baseRimTiles, cliffRimTiles, dirtScatterTiles], 45, 7.5, 1.0, 1.40);
-  addUrbanPool('vertSignTower', [roadsideTiles, cliffRimTiles, outerRidgeTiles, dirtScatterTiles], 85, 4.8, 1.0, 1.55);
-  addUrbanPool('refinerySiloBlock', [cliffRimTiles, dirtScatterTiles, outerRidgeTiles, roadsideTiles], 55, 6.8, 1.0, 1.42);
-  addUrbanPool('cantileverPlaza', [roadsideTiles, cliffRimTiles, baseRimTiles, dirtScatterTiles], 62, 6.4, 1.0, 1.42);
-  addUrbanPool('commsRelayTower', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, dirtScatterTiles], 52, 7.2, 1.0, 1.48);
-  addUrbanPool('transitArcade', [roadsideTiles, baseRimTiles, dirtScatterTiles], 58, 6.6, 1.0, 1.40);
-  addUrbanPool('megaplexBlock', [outerRidgeTiles, cliffRimTiles, roadsideTiles, cliffSlopeTiles, dirtScatterTiles], 55, 6.8, 1.05, 1.50);
-  addUrbanPool('skylineCitadel', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 45, 7.6, 1.05, 1.58);
-  addUrbanPool('urbanCanopyBlock', [riverbankTiles, cliffRimTiles, roadsideTiles, baseRimTiles, dirtScatterTiles], 58, 6.5, 1.05, 1.48);
-  addUrbanPool('cyberSpire', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 72, 5.2, 1.05, 1.55);
-  addUrbanPool('habBlock', [roadsideTiles, cliffRimTiles, outerRidgeTiles, baseRimTiles, dirtScatterTiles], 95, 4.4, 1.0, 1.48);
-  addUrbanPool('arcologyBlock', [outerRidgeTiles, cliffRimTiles, roadsideTiles, cliffSlopeTiles, dirtScatterTiles], 65, 5.8, 1.0, 1.45);
-  addUrbanPool('megaTower', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 68, 5.4, 1.05, 1.62);
-  addUrbanPool('industrialComplex', [cliffRimTiles, roadsideTiles, outerRidgeTiles, dirtScatterTiles], 62, 5.8, 1.0, 1.48);
+  // 1. Dense Interlocking Cyberpunk Megacity Skyline & 25 Architectural Styles
+  addUrbanPool('pyramidZiggurat', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, dirtScatterTiles], 42, 8.5, 1.0, 1.45);
+  addUrbanPool('hexArcology', [outerRidgeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 54, 6.2, 1.0, 1.50);
+  addUrbanPool('neonShantyStack', [roadsideTiles, riverbankTiles, baseRimTiles, dirtScatterTiles], 80, 4.4, 1.0, 1.48);
+  addUrbanPool('dataMonolith', [outerRidgeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 60, 5.5, 1.0, 1.52);
+  addUrbanPool('domeConservatory', [riverbankTiles, baseRimTiles, cliffRimTiles, dirtScatterTiles], 38, 7.5, 1.0, 1.40);
+  addUrbanPool('vertSignTower', [roadsideTiles, cliffRimTiles, outerRidgeTiles, dirtScatterTiles], 72, 4.8, 1.0, 1.55);
+  addUrbanPool('refinerySiloBlock', [cliffRimTiles, dirtScatterTiles, outerRidgeTiles, roadsideTiles], 46, 6.8, 1.0, 1.42);
+  addUrbanPool('cantileverPlaza', [roadsideTiles, cliffRimTiles, baseRimTiles, dirtScatterTiles], 52, 6.4, 1.0, 1.42);
+  addUrbanPool('commsRelayTower', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, dirtScatterTiles], 44, 7.2, 1.0, 1.48);
+  addUrbanPool('transitArcade', [roadsideTiles, baseRimTiles, dirtScatterTiles], 48, 6.6, 1.0, 1.40);
+  addUrbanPool('neoPagoda', [roadsideTiles, riverbankTiles, cliffRimTiles, outerRidgeTiles, dirtScatterTiles], 52, 5.8, 1.0, 1.46);
+  addUrbanPool('holoMall', [roadsideTiles, outerRidgeTiles, cliffRimTiles, dirtScatterTiles], 40, 7.8, 1.0, 1.45);
+  addUrbanPool('skybridgeTwin', [outerRidgeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 38, 8.2, 1.0, 1.48);
+  addUrbanPool('ramenArcade', [roadsideTiles, baseRimTiles, riverbankTiles, dirtScatterTiles], 68, 4.5, 0.98, 1.38);
+  addUrbanPool('corpPyramid', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, dirtScatterTiles], 36, 8.5, 1.02, 1.50);
+  addUrbanPool('neonBillboardStack', [roadsideTiles, baseRimTiles, cliffRimTiles, dirtScatterTiles], 60, 4.8, 0.96, 1.38);
+  addUrbanPool('monorailGantry', [roadsideTiles, cliffRimTiles, baseRimTiles, dirtScatterTiles], 46, 5.8, 0.98, 1.36);
+  addUrbanPool('serverVault', [outerRidgeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 50, 5.6, 1.0, 1.46);
+  addUrbanPool('megaplexBlock', [outerRidgeTiles, cliffRimTiles, roadsideTiles, cliffSlopeTiles, dirtScatterTiles], 45, 6.8, 1.05, 1.50);
+  addUrbanPool('skylineCitadel', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 38, 7.6, 1.05, 1.58);
+  addUrbanPool('urbanCanopyBlock', [riverbankTiles, cliffRimTiles, roadsideTiles, baseRimTiles, dirtScatterTiles], 46, 6.5, 1.05, 1.48);
+  addUrbanPool('cyberSpire', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 60, 5.2, 1.05, 1.55);
+  addUrbanPool('habBlock', [roadsideTiles, cliffRimTiles, outerRidgeTiles, baseRimTiles, dirtScatterTiles], 76, 4.4, 1.0, 1.48);
+  addUrbanPool('arcologyBlock', [outerRidgeTiles, cliffRimTiles, roadsideTiles, cliffSlopeTiles, dirtScatterTiles], 54, 5.8, 1.0, 1.45);
+  addUrbanPool('megaTower', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 56, 5.4, 1.05, 1.62);
+  addUrbanPool('industrialComplex', [cliffRimTiles, roadsideTiles, outerRidgeTiles, dirtScatterTiles], 50, 5.8, 1.0, 1.48);
 
   // 2. Dense Urban Infrastructure & Street Hardware
   addUrbanPool('ruinedOverpass', [roadsideTiles, cliffRimTiles, dirtScatterTiles], 48, 6.8, 1.0, 1.38, false);
@@ -1005,23 +1037,24 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   //    while preserving 2-tile cross-alleys & flanking gaps so zero giant empty gray city squares remain.
   const districtPools = [
     // 0: Corporate Megatower Core
-    ['megaTower', 'cyberSpire', 'skylineCitadel', 'dataMonolith', 'vertSignTower', 'hexArcology', 'cantileverPlaza', 'megaplexBlock'],
+    ['megaTower', 'cyberSpire', 'skylineCitadel', 'dataMonolith', 'skybridgeTwin', 'corpPyramid', 'serverVault', 'holoMall'],
     // 1: Arcology & Canopy Terraces
-    ['arcologyBlock', 'hexArcology', 'urbanCanopyBlock', 'domeConservatory', 'pyramidZiggurat', 'cantileverPlaza', 'habBlock', 'vertSignTower'],
+    ['arcologyBlock', 'hexArcology', 'urbanCanopyBlock', 'domeConservatory', 'pyramidZiggurat', 'neoPagoda', 'cantileverPlaza', 'habBlock'],
     // 2: High-Density Neon Residential & Transit
-    ['neonShantyStack', 'habBlock', 'transitArcade', 'vertSignTower', 'cantileverPlaza', 'megaplexBlock', 'cyberSpire', 'dataMonolith'],
-    // 3: Heavy Industrial & Refinery Annex
-    ['industrialComplex', 'refinerySiloBlock', 'commsRelayTower', 'megaplexBlock', 'arcologyBlock', 'habBlock', 'pipeBridge', 'ruinedOverpass'],
+    ['neonShantyStack', 'habBlock', 'ramenArcade', 'transitArcade', 'vertSignTower', 'neonBillboardStack', 'monorailGantry', 'holoMall'],
+    // 3: Heavy Industrial & Server Vault Annex
+    ['industrialComplex', 'refinerySiloBlock', 'commsRelayTower', 'serverVault', 'monorailGantry', 'megaplexBlock', 'pipeBridge', 'ruinedOverpass'],
   ];
   const perimeterPools = [
-    'habBlock', 'neonShantyStack', 'transitArcade', 'vertSignTower',
-    'cantileverPlaza', 'urbanCanopyBlock', 'industrialComplex', 'holoBillboard', 'neonSign',
+    'habBlock', 'neonShantyStack', 'ramenArcade', 'transitArcade', 'vertSignTower',
+    'neonBillboardStack', 'neoPagoda', 'monorailGantry', 'cantileverPlaza', 'holoBillboard', 'neonSign',
   ];
   const urbanFillerPool = [
-    'neonShantyStack', 'vertSignTower', 'habBlock', 'hexArcology',
-    'dataMonolith', 'cantileverPlaza', 'transitArcade', 'domeConservatory',
-    'refinerySiloBlock', 'commsRelayTower', 'pyramidZiggurat', 'megaplexBlock',
-    'urbanCanopyBlock', 'cyberSpire', 'skylineCitadel', 'arcologyBlock', 'megaTower', 'industrialComplex',
+    'neonShantyStack', 'vertSignTower', 'habBlock', 'ramenArcade', 'neoPagoda', 'neonBillboardStack',
+    'monorailGantry', 'serverVault', 'hexArcology', 'dataMonolith', 'cantileverPlaza', 'transitArcade',
+    'domeConservatory', 'refinerySiloBlock', 'commsRelayTower', 'pyramidZiggurat', 'corpPyramid',
+    'skybridgeTwin', 'holoMall', 'megaplexBlock', 'urbanCanopyBlock', 'cyberSpire', 'skylineCitadel',
+    'arcologyBlock', 'megaTower', 'industrialComplex',
   ];
 
   const hasPropInBox = (x0, z0, x1, z1) => {
