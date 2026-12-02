@@ -354,22 +354,9 @@ export class Simulation {
       };
     });
 
-    // Orbiting LEO Space Infrastructure Sweep (clears Fog of War on periodic orbital passes)
-    this.orbitalSat = {
-      active: true,
-      passIndex: 0,
-      progress: 0.14,
-      passDuration: 28,
-      gapDuration: 16,
-      gapTimer: 0,
-      radiusTiles: 22,
-      startX: 16,
-      startZ: WORLD_SIZE - 16,
-      endX: WORLD_SIZE - 16,
-      endZ: 16,
-      x: lerp(16, WORLD_SIZE - 16, 0.14),
-      z: lerp(WORLD_SIZE - 16, 16, 0.14),
-    };
+    // Per-team Orbiting LEO Space Infrastructure Sweep (each commander owns an independent radar starting near their own frontier)
+    this.orbitalSats = this.teams.map((_, ti) => this._createTeamOrbitalSat(ti));
+    this.orbitalSat = this.orbitalSats[this.localTeam] || this.orbitalSats[0];
 
     this.stats = this.teams.map(() => ({
       harvested: 0,
@@ -1943,8 +1930,9 @@ export class Simulation {
         this.fog.revealCircle(bestSalvage.tx + 0.5, bestSalvage.tz + 0.5, 9);
       }
 
-      if (this.orbitalSat?.active) {
-        this.fog.revealCircle(this.orbitalSat.x / TILE_SIZE, this.orbitalSat.z / TILE_SIZE, this.orbitalSat.radiusTiles);
+      const localSat = this.orbitalSats?.[lt] || this.orbitalSat;
+      if (localSat?.active) {
+        this.fog.revealCircle(localSat.x / TILE_SIZE, localSat.z / TILE_SIZE, localSat.radiusTiles);
       }
 
       this.fog.syncTexData();
@@ -1973,7 +1961,15 @@ export class Simulation {
       extraReveal = true;
     }
 
-    if (this.orbitalSat?.active) {
+    if (this.orbitalSats && this.orbitalSats.length > 0) {
+      for (let t = 0; t < this.orbitalSats.length; t++) {
+        const sat = this.orbitalSats[t];
+        if (!sat || !sat.active || !this.isAllyTeam(lt, t)) continue;
+        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 30 : (sat.radiusTiles || 22);
+        this.fog.revealCircle(sat.x / TILE_SIZE, sat.z / TILE_SIZE, satR);
+        extraReveal = true;
+      }
+    } else if (this.orbitalSat?.active) {
       const satR = this.teams[lt]?.research?.has('upg_sat_optics') ? 30 : (this.orbitalSat.radiusTiles || 22);
       this.fog.revealCircle(this.orbitalSat.x / TILE_SIZE, this.orbitalSat.z / TILE_SIZE, satR);
       extraReveal = true;
@@ -3755,41 +3751,95 @@ export class Simulation {
     this._checkVictory();
   }
 
-  _updateOrbitalSatellite(dt) {
-    const sat = this.orbitalSat;
-    if (!sat) return;
-    const hasSatLink = this.teams[0]?.research?.has('upg_sat_optics');
-    const lanes = [
-      [16, WORLD_SIZE - 16, WORLD_SIZE - 16, 16],
-      [WORLD_SIZE * 0.14, WORLD_SIZE * 0.62, WORLD_SIZE * 0.68, WORLD_SIZE * 0.10],
-      [WORLD_SIZE * 0.34, WORLD_SIZE * 0.90, WORLD_SIZE * 0.88, WORLD_SIZE * 0.36],
-    ];
+  _buildTeamOrbitalLanes(teamIndex) {
+    const spawn = this.map?.spawns?.[teamIndex];
+    const cx = WORLD_SIZE * 0.5;
+    const cz = WORLD_SIZE * 0.5;
+    const sx = spawn ? (spawn.tx + 0.5) * TILE_SIZE : 16;
+    const sz = spawn ? (spawn.tz + 0.5) * TILE_SIZE : WORLD_SIZE - 16;
+    const vx = cx - sx;
+    const vz = cz - sz;
+    const len = Math.hypot(vx, vz);
+    const dirX = len > 1 ? vx / len : Math.SQRT1_2;
+    const dirZ = len > 1 ? vz / len : -Math.SQRT1_2;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const cl = (v) => clamp(v, 16, WORLD_SIZE - 16);
 
-    if (sat.active) {
-      sat.progress += dt / Math.max(4, sat.passDuration);
-      if (sat.progress >= 1.0) {
-        sat.active = false;
-        sat.progress = 0;
-        sat.gapTimer = hasSatLink ? 8.0 : sat.gapDuration;
+    return [
+      // Lane 0: starts just ahead of own base frontier and sweeps toward neutral center
+      [cl(sx + dirX * 10), cl(sz + dirZ * 10), cl(cx + dirX * 24), cl(cz + dirZ * 24)],
+      // Lane 1: left flank sweep across contested mid-map
+      [cl(cx - perpX * 52 - dirX * 52), cl(cz - perpZ * 52 - dirZ * 52), cl(cx - perpX * 22 + dirX * 58), cl(cz - perpZ * 22 + dirZ * 58)],
+      // Lane 2: right flank sweep across contested mid-map
+      [cl(cx + perpX * 52 - dirX * 52), cl(cz + perpZ * 52 - dirZ * 52), cl(cx + perpX * 22 + dirX * 58), cl(cz + perpZ * 22 + dirZ * 58)],
+      // Lane 3: deep recon sweep across far sector
+      [cl(cx - perpX * 32 + dirX * 28), cl(cz - perpZ * 32 + dirZ * 28), cl(cx + perpX * 32 + dirX * 82), cl(cz + perpZ * 32 + dirZ * 82)],
+    ];
+  }
+
+  _createTeamOrbitalSat(teamIndex) {
+    const lanes = this._buildTeamOrbitalLanes(teamIndex);
+    const lane = lanes[0];
+    const initProgress = 0.08;
+    return {
+      team: teamIndex,
+      active: true,
+      passIndex: 0,
+      progress: initProgress,
+      passDuration: 28,
+      gapDuration: 16,
+      gapTimer: 0,
+      radiusTiles: 22,
+      lanes,
+      startX: lane[0],
+      startZ: lane[1],
+      endX: lane[2],
+      endZ: lane[3],
+      x: lerp(lane[0], lane[2], initProgress),
+      z: lerp(lane[1], lane[3], initProgress),
+    };
+  }
+
+  _updateOrbitalSatellite(dt) {
+    const sats = this.orbitalSats;
+    if (!sats || sats.length === 0) return;
+
+    for (let t = 0; t < sats.length; t++) {
+      const sat = sats[t];
+      if (!sat) continue;
+      const hasSatLink = this.teams[t]?.research?.has('upg_sat_optics');
+      const lanes = sat.lanes && sat.lanes.length > 0 ? sat.lanes : this._buildTeamOrbitalLanes(t);
+
+      if (sat.active) {
+        sat.progress += dt / Math.max(4, sat.passDuration || 28);
+        if (sat.progress >= 1.0) {
+          sat.active = false;
+          sat.progress = 0;
+          sat.gapTimer = hasSatLink ? 8.0 : (sat.gapDuration || 16);
+        } else {
+          sat.x = lerp(sat.startX, sat.endX, sat.progress);
+          sat.z = lerp(sat.startZ, sat.endZ, sat.progress);
+        }
       } else {
-        sat.x = lerp(sat.startX, sat.endX, sat.progress);
-        sat.z = lerp(sat.startZ, sat.endZ, sat.progress);
-      }
-    } else {
-      sat.gapTimer = Math.max(0, sat.gapTimer - dt);
-      if (sat.gapTimer <= 0) {
-        sat.passIndex = (sat.passIndex + 1) % lanes.length;
-        const lane = lanes[sat.passIndex];
-        sat.startX = lane[0];
-        sat.startZ = lane[1];
-        sat.endX = lane[2];
-        sat.endZ = lane[3];
-        sat.x = sat.startX;
-        sat.z = sat.startZ;
-        sat.progress = 0;
-        sat.active = true;
+        sat.gapTimer = Math.max(0, sat.gapTimer - dt);
+        if (sat.gapTimer <= 0) {
+          sat.passIndex = (sat.passIndex + 1) % lanes.length;
+          const lane = lanes[sat.passIndex];
+          sat.startX = lane[0];
+          sat.startZ = lane[1];
+          sat.endX = lane[2];
+          sat.endZ = lane[3];
+          sat.x = sat.startX;
+          sat.z = sat.startZ;
+          sat.progress = 0;
+          sat.active = true;
+        }
       }
     }
+
+    const lt = this.localTeam ?? 0;
+    this.orbitalSat = sats[lt] || sats[0] || null;
   }
 
   _updateSalvageAndAlloy(dt) {
@@ -6291,6 +6341,7 @@ export class Simulation {
       wreckage: this.wreckage.map((w) => ({ ...w })),
       craters: (this._craterHistory || []).map((c) => ({ ...c })),
       crystals,
+      orbitalSats: (this.orbitalSats || []).map(({ lanes, ...rest }) => ({ ...rest })),
       explored: encodeBytes(exploredBytes),
     };
   }
@@ -6588,7 +6639,18 @@ export class Simulation {
       this.crystalSim.rebuildRenderData();
     }
 
-    // 10. Restore explored Fog of War & refresh live vision
+    // 10. Restore per-team orbital radar satellites, explored Fog of War & refresh live vision
+    if (Array.isArray(snap.orbitalSats) && snap.orbitalSats.length > 0) {
+      this.orbitalSats = this.teams.map((_, ti) => {
+        const base = this._createTeamOrbitalSat(ti);
+        const saved = snap.orbitalSats[ti];
+        return saved ? { ...base, ...saved, team: ti, lanes: base.lanes } : base;
+      });
+    } else {
+      this.orbitalSats = this.teams.map((_, ti) => this._createTeamOrbitalSat(ti));
+    }
+    this.orbitalSat = this.orbitalSats[this.localTeam ?? 0] || this.orbitalSats[0] || null;
+
     this.fog.reset();
     const expBytes = decodeBytes(snap.explored);
     if (expBytes && expBytes.length === this.fog.grid.length) {
@@ -6905,7 +6967,21 @@ export class Simulation {
     }
 
     const salvageNodes = this.salvageNodes.map((n) => [n.id, n.owner, n.captureTeam, r2(n.captureProgress)]);
-    const orbitalSat = this.orbitalSat
+    const orbitalSats = (this.orbitalSats || []).map((sat, ti) => ({
+      team: sat.team ?? ti,
+      active: Boolean(sat.active),
+      x: r1(sat.x),
+      z: r1(sat.z),
+      startX: r1(sat.startX),
+      startZ: r1(sat.startZ),
+      endX: r1(sat.endX),
+      endZ: r1(sat.endZ),
+      progress: r2(sat.progress),
+      passIndex: sat.passIndex ?? 0,
+      gapTimer: r1(sat.gapTimer ?? 0),
+      radiusTiles: sat.radiusTiles ?? 22,
+    }));
+    const orbitalSat = orbitalSats[0] || (this.orbitalSat
       ? {
           active: Boolean(this.orbitalSat.active),
           x: r1(this.orbitalSat.x),
@@ -6913,7 +6989,7 @@ export class Simulation {
           progress: r2(this.orbitalSat.progress),
           radiusTiles: this.orbitalSat.radiusTiles,
         }
-      : null;
+      : null);
     const reconZones = this.reconZones.map((rz) => ({
       team: rz.team,
       x: r1(rz.x),
@@ -6942,6 +7018,7 @@ export class Simulation {
       buildings,
       activeSwarms,
       salvageNodes,
+      orbitalSats,
       orbitalSat,
       reconZones,
       events,
@@ -7329,7 +7406,25 @@ export class Simulation {
       this._rebuildInfluenceField();
     }
 
-    if (snap.orbitalSat && this.orbitalSat) {
+    if (Array.isArray(snap.orbitalSats) && this.orbitalSats) {
+      for (let t = 0; t < snap.orbitalSats.length; t++) {
+        const srcSat = snap.orbitalSats[t];
+        const dstSat = this.orbitalSats[t];
+        if (!srcSat || !dstSat) continue;
+        dstSat.active = Boolean(srcSat.active);
+        dstSat.x = srcSat.x;
+        dstSat.z = srcSat.z;
+        if (Number.isFinite(srcSat.startX)) dstSat.startX = srcSat.startX;
+        if (Number.isFinite(srcSat.startZ)) dstSat.startZ = srcSat.startZ;
+        if (Number.isFinite(srcSat.endX)) dstSat.endX = srcSat.endX;
+        if (Number.isFinite(srcSat.endZ)) dstSat.endZ = srcSat.endZ;
+        if (Number.isFinite(srcSat.progress)) dstSat.progress = srcSat.progress;
+        if (Number.isFinite(srcSat.passIndex)) dstSat.passIndex = srcSat.passIndex;
+        if (Number.isFinite(srcSat.gapTimer)) dstSat.gapTimer = srcSat.gapTimer;
+        if (Number.isFinite(srcSat.radiusTiles)) dstSat.radiusTiles = srcSat.radiusTiles;
+      }
+      this.orbitalSat = this.orbitalSats[lt] || this.orbitalSats[0] || this.orbitalSat;
+    } else if (snap.orbitalSat && this.orbitalSat && lt === 0) {
       this.orbitalSat.active = Boolean(snap.orbitalSat.active);
       this.orbitalSat.x = snap.orbitalSat.x;
       this.orbitalSat.z = snap.orbitalSat.z;

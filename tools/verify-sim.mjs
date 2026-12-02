@@ -2070,6 +2070,25 @@ test('P2P room codes/tokens and Host <-> Guest executeNetCommand, packNetSnapsho
   assert.equal(guestSim.aiControllers.length, 0, 'Guest net client creates 0 AI controllers');
   assert.equal(guestSim.localTeam, 1);
 
+  // Per-team independent orbital radar satellites & opening Fog of War privacy
+  assert.ok(Array.isArray(hostSim.orbitalSats) && hostSim.orbitalSats.length === 2, 'Host must initialize 2 independent orbitalSats');
+  assert.ok(Array.isArray(guestSim.orbitalSats) && guestSim.orbitalSats.length === 2, 'Guest must initialize 2 independent orbitalSats');
+  const distSatStart = Math.hypot(hostSim.orbitalSat.x - guestSim.orbitalSat.x, hostSim.orbitalSat.z - guestSim.orbitalSat.z);
+  assert.ok(distSatStart > 40, `Host and Guest orbitalSats must start at distinct base frontiers (dist=${distSatStart.toFixed(1)})`);
+
+  const hYard0 = hostSim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const hYard1 = hostSim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  assert.ok(
+    Math.hypot(hostSim.orbitalSat.x - hYard1.x, hostSim.orbitalSat.z - hYard1.z) > 40,
+    'Host orbitalSat must NOT start on top of Guest base'
+  );
+  assert.ok(
+    Math.hypot(guestSim.orbitalSat.x - hYard0.x, guestSim.orbitalSat.z - hYard0.z) > 40,
+    'Guest orbitalSat must NOT start on top of Host base'
+  );
+  assert.equal(hostSim.fog.isWorldVisible(hYard1.x, hYard1.z), false, 'Host must NOT have live Fog vision of Guest yard at t=0');
+  assert.equal(guestSim.fog.isWorldVisible(hYard0.x, hYard0.z), false, 'Guest must NOT have live Fog vision of Host yard at t=0');
+
   // Guest commands Team 1 unit via Host executeNetCommand; cannot command Team 0 unit
   const p0Unit = hostSim.units.find((u) => u.team === 0 && u.type === 'droid');
   const p1Unit = hostSim.units.find((u) => u.team === 1 && u.type === 'droid');
@@ -2080,13 +2099,19 @@ test('P2P room codes/tokens and Host <-> Guest executeNetCommand, packNetSnapsho
   assert.ok(Math.abs(p0Unit.x - p0StartX) < 0.2, 'Team 1 net command must NOT move Team 0 unit');
   assert.ok(Math.hypot(p1Unit.x - p1StartX, 0) > 0.5, 'Team 1 net command MUST move Team 1 unit');
 
-  // Host packs snapshot -> Guest applies & steps smoothly
+  // Host packs snapshot -> Guest applies & steps smoothly, keeping own localTeam orbitalSat distinct
   const snap = hostSim.packNetSnapshot(0);
   assert.ok(snap && snap.units.length >= 4 && snap.buildings.length >= 4);
+  assert.ok(Array.isArray(snap.orbitalSats) && snap.orbitalSats.length === 2, 'Snapshot must carry per-team orbitalSats');
   guestSim.applyNetSnapshot(snap);
   for (let i = 0; i < 10; i++) guestSim.stepNetClient(SIM_DT);
   const guestP1 = guestSim.units.find((u) => u.id === p1Unit.id);
   assert.ok(guestP1 && Math.hypot(guestP1.x - p1Unit.x, guestP1.z - p1Unit.z) < 1.5, 'Guest unit must sync & interpolate toward Host state');
+  assert.ok(
+    Math.hypot(guestSim.orbitalSat.x - hostSim.orbitalSat.x, guestSim.orbitalSat.z - hostSim.orbitalSat.z) > 40,
+    'After snapshot sync, Guest orbitalSat must track Team 1 own satellite rather than Team 0'
+  );
+  assert.equal(guestSim.fog.isWorldVisible(hYard0.x, hYard0.z), false, 'After snapshot sync, Guest must still NOT see Host yard');
 
   // Mid-match Guest disconnect AI takeover
   hostSim.enableAIForTeam(1, 'normal');
