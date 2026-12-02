@@ -13,6 +13,9 @@ import {
   RESEARCH_ORDER,
   POWERS,
   VETERANCY,
+  getDefName,
+  getDefShort,
+  getDefDesc,
 } from '../game/config.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { TILE_SIZE, clamp, projectToScreen } from '../engine/math.js';
@@ -50,7 +53,7 @@ export const EMBLEM_SVGS = {
   rocket: `<svg viewBox="0 0 64 64"><polygon points="10,43 22,36 48,38 54,46 40,54 14,51" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,36 28,28 46,30 48,40 22,42" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="22" y="13" width="24" height="17" rx="2.5" fill="#e25236" stroke="#111318" stroke-width="2.5"/><circle cx="29" cy="19" r="2.6" fill="#f5c438" stroke="#111318" stroke-width="1.3"/><circle cx="39" cy="19" r="2.6" fill="#f5c438" stroke="#111318" stroke-width="1.3"/><circle cx="29" cy="25" r="2.6" fill="#2cf6ff" stroke="#111318" stroke-width="1.3"/><circle cx="39" cy="25" r="2.6" fill="#2cf6ff" stroke="#111318" stroke-width="1.3"/><rect x="44" y="31" width="7" height="4" fill="#ff463d" stroke="#111318" stroke-width="1.4"/></svg>`,
   engineer: `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="31" rx="21" ry="7" fill="none" stroke="#111318" stroke-width="4.5"/><ellipse cx="32" cy="31" rx="21" ry="7" fill="none" stroke="#2cf6ff" stroke-width="2.2"/><polygon points="19,27 32,19 45,27 42,39 22,39" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="28" r="5" fill="#f5c438" stroke="#111318" stroke-width="2"/><path d="M22 38 L14 52 M42 38 L50 52 M28 39 L26 54 M36 39 L38 54" stroke="#111318" stroke-width="4.8" stroke-linecap="round"/><path d="M22 38 L14 52 M42 38 L50 52" stroke="#dfd7c3" stroke-width="2.2" stroke-linecap="round"/><path d="M43 32 L56 26" stroke="#111318" stroke-width="5" stroke-linecap="round"/><circle cx="57" cy="25" r="3.4" fill="#2cf6ff" stroke="#111318" stroke-width="1.5"/></svg>`,
   purge: `<svg viewBox="0 0 64 64"><polygon points="9,42 22,34 50,36 55,46 38,54 12,50" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="14,35 28,24 46,27 49,39 20,41" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="14" y="21" width="10" height="14" rx="3" fill="#a8ff4a" stroke="#111318" stroke-width="2.2"/><rect x="26" y="18" width="14" height="11" rx="2" fill="#5b6878" stroke="#111318" stroke-width="2.3"/><line x1="38" y1="23" x2="58" y2="18" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="38" y1="23" x2="58" y2="18" stroke="#a8ff4a" stroke-width="3" stroke-linecap="round"/><line x1="39" y1="29" x2="58" y2="25" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="39" y1="29" x2="58" y2="25" stroke="#ff6b2b" stroke-width="3" stroke-linecap="round"/></svg>`,
-  scout: `<svg viewBox="0 0 64 64"><polygon points="11,38 26,28 50,30 56,37 40,45 14,43" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,30 28,20 40,21 44,30" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M21 29 L28 21 L39 22" fill="none" stroke="#dfd7c3" stroke-width="1.8"/><polygon points="44,32 54,34 52,39 43,38" fill="#e8b339" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><rect x="29" y="16" width="10" height="6" fill="#e25236" stroke="#111318" stroke-width="2"/><line x1="38" y1="18" x2="54" y2="14" stroke="#111318" stroke-width="5" stroke-linecap="round"/><line x1="38" y1="18" x2="54" y2="14" stroke="#dfd7c3" stroke-width="2.4" stroke-linecap="round"/><circle cx="19" cy="43" r="6.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="19" cy="43" r="2.3" fill="#6f7c8c"/><circle cx="43" cy="45" r="6.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="43" cy="45" r="2.3" fill="#6f7c8c"/></svg>`,
+  scout: `<svg viewBox="0 0 64 64"><polygon points="7,39 16,29 33,18 55,29 57,39 39,46 12,44" fill="#cfdbe6" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="21,28 33,20 44,27 25,31" fill="#1c2432" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><line x1="46" y1="31" x2="56" y2="33" stroke="#2cf6ff" stroke-width="2.6" stroke-linecap="round"/><line x1="8" y1="35" x2="15" y2="33" stroke="#ff384c" stroke-width="2.4" stroke-linecap="round"/><rect x="20" y="16" width="10" height="5" fill="#465362" stroke="#111318" stroke-width="1.8"/><line x1="29" y1="18" x2="45" y2="14" stroke="#111318" stroke-width="4.5" stroke-linecap="round"/><line x1="29" y1="18" x2="45" y2="14" stroke="#e25236" stroke-width="2.2" stroke-linecap="round"/><circle cx="18" cy="43" r="6.5" fill="#181d25" stroke="#111318" stroke-width="2.5"/><circle cx="18" cy="43" r="2.5" fill="#e8b339"/><circle cx="43" cy="44" r="6.5" fill="#181d25" stroke="#111318" stroke-width="2.5"/><circle cx="43" cy="44" r="2.5" fill="#e8b339"/></svg>`,
   flamer: `<svg viewBox="0 0 64 64"><polygon points="9,40 27,30 51,35 35,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="9,40 35,48 35,53 9,45" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="14,35 28,26 47,30 34,40" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="15" y="21" width="10" height="13" rx="4" fill="#e25236" stroke="#111318" stroke-width="2.2"/><rect x="25" y="22" width="10" height="13" rx="4" fill="#f5c438" stroke="#111318" stroke-width="2.2"/><line x1="36" y1="28" x2="53" y2="23" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="36" y1="28" x2="53" y2="23" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><path d="M53 23 C57 18, 62 21, 59 26 C57 29, 54 27, 53 23 Z" fill="#ff6b2b" stroke="#111318" stroke-width="1.6"/></svg>`,
   tank: `<svg viewBox="0 0 64 64"><polygon points="8,41 26,31 54,35 36,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,41 36,48 36,53 8,46" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="36,48 54,35 54,41 36,53" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,35 28,25 50,29 36,40" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,35 36,40 36,44 12,39" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="15" y1="35" x2="35" y2="39" stroke="#e25236" stroke-width="2.2"/><polygon points="20,25 31,18 43,21 38,29 24,29" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 25 L31 19 L41 21" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><circle cx="30" cy="23" r="2.6" fill="#e8b339" stroke="#111318" stroke-width="1.5"/><line x1="39" y1="23" x2="59" y2="15" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="39" y1="23" x2="59" y2="15" stroke="#dfd7c3" stroke-width="3.2" stroke-linecap="round"/></svg>`,
   siege: `<svg viewBox="0 0 64 64"><polygon points="15,29 28,18 45,21 44,34 26,38 15,34" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,18 45,21 44,29 26,28" fill="#6f7c8c" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M18 28 L28 19 L43 22" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="17,29 26,31 25,36 16,34" fill="#e25236" stroke="#111318" stroke-width="1.8"/><rect x="33" y="14" width="7" height="5" fill="#e8b339" stroke="#111318" stroke-width="1.8"/><line x1="38" y1="20" x2="58" y2="7" stroke="#111318" stroke-width="7.5" stroke-linecap="round"/><line x1="38" y1="20" x2="58" y2="7" stroke="#dfd7c3" stroke-width="3.8" stroke-linecap="round"/><path d="M23 36 L16 46 L21 55 M38 35 L46 45 L42 55" fill="none" stroke="#111318" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 36 L16 46 L21 55 M38 35 L46 45 L42 55" fill="none" stroke="#465362" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 55h12M37 55h12" stroke="#111318" stroke-width="4" stroke-linecap="round"/></svg>`,
@@ -703,7 +706,8 @@ export class HUDController {
 
       const nameEl = document.createElement('div');
       nameEl.className = 'prod-name';
-      nameEl.textContent = def.short || def.name;
+      const activeFactionId = this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction || 'ironbloom';
+      nameEl.textContent = getDefShort(def, activeFactionId);
 
       const meta = document.createElement('div');
       meta.className = 'prod-meta';
@@ -749,6 +753,7 @@ export class HUDController {
       this._cards.set(`${kind}:${def.id}`, {
         btn,
         art,
+        nameEl,
         progress,
         readyTag,
         doneTag,
@@ -928,7 +933,7 @@ export class HUDController {
 
     card.innerHTML = `
       <div class="info-card-head">
-        <h3 class="info-card-title">${def.name}</h3>
+        <h3 class="info-card-title">${getDefName(def, factionDef?.id || team.faction || 'ironbloom')}</h3>
         <span class="info-card-tier">${tierText}</span>
       </div>
       <div class="info-card-costs">
@@ -937,7 +942,7 @@ export class HUDController {
         ${pwrChip}
         <span class="info-cost-chip time">${freeBuild ? 'INSTANT' : `${def.buildTime}s`}</span>
       </div>
-      <p class="info-card-desc">${def.desc || ''}</p>
+      <p class="info-card-desc">${getDefDesc(def, factionDef?.id || team.faction || 'ironbloom')}</p>
       ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
       ${bonuses.length ? `<div class="info-card-bonus">${bonuses.join(' · ')}</div>` : ''}
       <div class="info-card-req ${prereqsMet ? '' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
@@ -1270,9 +1275,11 @@ export class HUDController {
     };
 
     const freeBuild = Boolean(sim.devMode);
-    const factionCostMult = FACTIONS[team.faction || 'ironbloom']?.costMult ?? 1.0;
+    const localFactionId = team.faction || team.factionId || 'ironbloom';
+    const factionCostMult = FACTIONS[localFactionId]?.costMult ?? 1.0;
     for (const entry of this._cards.values()) {
-      const { btn, progress, readyTag, doneTag, queueBadge, costEl, def, kind } = entry;
+      const { btn, nameEl, progress, readyTag, doneTag, queueBadge, costEl, def, kind } = entry;
+      const cardShort = getDefShort(def, localFactionId);
       const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p));
       const alloy = team.alloy ?? 0;
       const effCost = kind === 'research'
@@ -1321,10 +1328,11 @@ export class HUDController {
       const pctStr = `${isDone ? 0 : pct.toFixed(1)}%`;
       const unaff = !affordable && !isReady && !isDone && count === 0;
       const isPlacingCard = kind === 'building' && placingType === def.id;
-      const stateKey = `${prereqsMet ? 1 : 0}|${isDone ? 1 : 0}|${isReady ? 1 : 0}|${isPlacingCard ? 1 : 0}|${unaff ? 1 : 0}|${count}|${costText}|${pctStr}`;
+      const stateKey = `${prereqsMet ? 1 : 0}|${isDone ? 1 : 0}|${isReady ? 1 : 0}|${isPlacingCard ? 1 : 0}|${unaff ? 1 : 0}|${count}|${costText}|${pctStr}|${cardShort}`;
       if (entry._lastStateKey === stateKey) continue;
       entry._lastStateKey = stateKey;
 
+      if (nameEl) nameEl.textContent = cardShort;
       costEl.textContent = costText;
       btn.disabled = !prereqsMet || isDone;
       btn.classList.toggle('locked', !prereqsMet && !isDone);
@@ -1476,7 +1484,7 @@ export class HUDController {
           ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
           : `ALLY · P${primary.team + 1} ${ownerFaction}`;
     } else {
-      this.inspectorName.textContent = (def?.name || primary.type).toUpperCase();
+      this.inspectorName.textContent = (getDefName(def, ownerTeam?.faction) || primary.type).toUpperCase();
       this.inspectorSub.textContent = isOwn
         ? this._formatEntityState(primary, isBuilding)
         : isEnemy
@@ -1587,7 +1595,7 @@ export class HUDController {
         for (const [type, cnt] of counts) {
           const chip = document.createElement('span');
           chip.className = 'squad-chip';
-          const short = (UNITS[type]?.short || BUILDINGS[type]?.short || type).toUpperCase();
+          const short = (getDefShort(UNITS[type] || BUILDINGS[type], ownerTeam?.faction) || type).toUpperCase();
           chip.textContent = `${cnt}× ${short}`;
           this.inspectorSquadStrip.appendChild(chip);
         }

@@ -18,6 +18,9 @@ import {
   RESEARCH,
   RESEARCH_ORDER,
   POWERS,
+  getDefName,
+  getDefShort,
+  getDefDesc,
 } from '../game/config.js';
 import { TEAM_COLORS, getTeamColor } from '../assets/palette.js';
 import { generateMap, BIOME } from '../game/mapGen.js';
@@ -2143,7 +2146,7 @@ export class DialogsController {
     if (!this.techTreeContainer) return;
     this.techTreeContainer.replaceChildren();
 
-    const playerTeam = sim?.playerTeam ?? 0;
+    const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     const team = sim?.teams?.[playerTeam] || sim?.players?.[playerTeam] || {};
     const freeBuild = Boolean(sim?.devMode && playerTeam === 0);
     const ownedBuildings = new Set();
@@ -2176,6 +2179,7 @@ export class DialogsController {
       { col: 6, title: '07 // ORBITAL STRIKE', sub: 'Superweapon' },
     ];
 
+    const activeFaction = sim?.teams?.[playerTeam]?.faction || this.skirmishConfig?.playerFaction || 'ironbloom';
     const layoutRows = [
       { id: 'yard', col: 0, row: 3.6, kind: 'building' },
 
@@ -2185,7 +2189,7 @@ export class DialogsController {
       { id: 'droidbay', col: 2, row: 1.4, kind: 'building', unlocks: ['ENFORCER', 'ROCKET'] },
       { id: 'silo', col: 2, row: 3.4, kind: 'building' },
       { id: 'extractor', col: 2, row: 4.8, kind: 'building' },
-      { id: 'factory', col: 2, row: 6.4, kind: 'building', unlocks: ['HARV', 'BUGGY', 'THERMITE', 'TANK'] },
+      { id: 'factory', col: 2, row: 6.4, kind: 'building', unlocks: ['HARV', getDefShort(UNITS.scout, activeFaction), 'THERMITE', 'TANK'] },
 
       { id: 'turret', col: 3, row: 0.4, kind: 'building' },
       { id: 'upg_rad_shield', col: 3, row: 1.5, kind: 'research' },
@@ -2409,20 +2413,23 @@ export class DialogsController {
         || (kind === 'research' && typeof sim.canQueueResearch === 'function' && sim.canQueueResearch(playerTeam, n.id))
         || (kind === 'power' && n.prereqsMet)
       );
+      const dShort = getDefShort(def, activeFaction);
+      const dName = getDefName(def, activeFaction);
+      const dDesc = getDefDesc(def, activeFaction);
       const actLabel = kind === 'building'
-        ? (team.readyBuilding === n.id ? 'PLACE STRUCTURE' : `BUILD ${def.short || def.name}`)
+        ? (team.readyBuilding === n.id ? 'PLACE STRUCTURE' : `BUILD ${dShort}`)
         : kind === 'research'
-          ? `RESEARCH ${def.short || def.name}`
-          : `ARM ${def.short || def.name}`;
+          ? `RESEARCH ${dShort}`
+          : `ARM ${dShort}`;
 
       this.techInspector.innerHTML = `
         <div class="tech-insp-left">
           <div class="tech-insp-head">
-            <span class="tech-insp-title">${def.name}</span>
+            <span class="tech-insp-title">${dName}</span>
             <span class="tech-node-badge ${status}">${statusLabel}</span>
             <span class="tech-insp-cost">${costText}${pwrText}${timeText}</span>
           </div>
-          <p class="tech-insp-desc">${def.desc || ''}</p>
+          <p class="tech-insp-desc">${dDesc}</p>
           ${unitBadges}
         </div>
         <div class="tech-insp-right">
@@ -2502,7 +2509,7 @@ export class DialogsController {
       top.className = 'tech-node-top';
       const nameEl = document.createElement('span');
       nameEl.className = 'tech-node-name';
-      nameEl.textContent = n.def.short || n.def.name;
+      nameEl.textContent = getDefShort(n.def, activeFaction);
       const badgeEl = document.createElement('span');
       badgeEl.className = `tech-node-badge ${n.status}`;
       badgeEl.textContent = n.statusLabel;

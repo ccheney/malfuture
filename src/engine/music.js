@@ -517,6 +517,11 @@ export class MusicEngine {
     }
     this._pendingStart = true;
 
+    this._loadSeq = 0;
+    this._lastErrorAdvanceAt = 0;
+    this._consecutiveErrors = 0;
+    this._errorRetryTimer = null;
+
     this._decks = [this._createDeck(0), this._createDeck(1)];
     this._activeIdx = 0;
     this._fade = {
@@ -528,27 +533,80 @@ export class MusicEngine {
     };
   }
 
+  _clearErrorRetryTimer() {
+    if (this._errorRetryTimer !== null) {
+      clearTimeout(this._errorRetryTimer);
+      this._errorRetryTimer = null;
+    }
+  }
+
   _createDeck(idx) {
     const audio = new Audio();
     audio.preload = 'auto';
     audio.loop = false;
     audio.volume = 0;
-    audio.crossOrigin = 'anonymous';
+    audio._loadSeq = 0;
+    audio._ready = false;
+    audio._expectedTrackId = null;
+
+    const markReady = () => {
+      if (
+        audio._loadSeq === this._loadSeq &&
+        audio.dataset?.trackId &&
+        audio.dataset.trackId === audio._expectedTrackId
+      ) {
+        audio._ready = true;
+        this._consecutiveErrors = 0;
+      }
+    };
+
+    audio.addEventListener('loadedmetadata', markReady);
+    audio.addEventListener('canplay', markReady);
 
     audio.addEventListener('ended', () => {
-      if (this._activeIdx === idx && !this._fade.active) {
+      if (
+        this._activeIdx === idx &&
+        !this._fade.active &&
+        audio._ready &&
+        audio._loadSeq === this._loadSeq &&
+        audio.dataset?.trackId === this._currentTrackId &&
+        audio.currentTime > 1.0
+      ) {
         this._advanceTrack(false);
       }
     });
 
     audio.addEventListener('error', () => {
-      const failedId = audio.dataset.trackId;
-      if (failedId && TRACK_MAP[failedId]) {
+      const errCode = audio.error?.code;
+      if (
+        audio._loadSeq !== this._loadSeq ||
+        this._activeIdx !== idx ||
+        !audio.src ||
+        errCode === 1
+      ) {
+        return;
+      }
+
+      const failedId = audio.dataset?.trackId;
+      if (errCode === 4 && failedId && TRACK_MAP[failedId]) {
         TRACK_MAP[failedId].available = false;
       }
-      if (this._activeIdx === idx) {
-        this._ensureValidTrack(false);
+
+      this._consecutiveErrors++;
+      if (this._consecutiveErrors > 3) {
+        this._clearErrorRetryTimer();
+        return;
       }
+
+      this._clearErrorRetryTimer();
+      this._lastErrorAdvanceAt = Date.now();
+      const expectedSeq = this._loadSeq;
+      this._errorRetryTimer = setTimeout(() => {
+        this._errorRetryTimer = null;
+        if (this._loadSeq === expectedSeq) {
+          this._ensureValidTrack(false);
+        }
+      }, 1200);
     });
 
     return audio;
@@ -812,7 +870,13 @@ export class MusicEngine {
       this.unlocked &&
       !this._fade.active &&
       activeDeck &&
+      activeDeck._ready === true &&
+      activeDeck._loadSeq === this._loadSeq &&
+      activeDeck.dataset?.trackId === this._currentTrackId &&
+      (activeDeck.readyState ?? 0) >= 2 &&
       !activeDeck.paused &&
+      !activeDeck.ended &&
+      activeDeck.currentTime > 2.0 &&
       Number.isFinite(activeDeck.duration) &&
       activeDeck.duration > 6 &&
       activeDeck.currentTime >= activeDeck.duration - (this.crossfadeSec + 0.6)
@@ -824,6 +888,9 @@ export class MusicEngine {
   _transitionMode(newMode) {
     if (newMode === this.mode) return;
     this.mode = newMode;
+    this.sustainedCombatSec = 0;
+    this.calmSec = 0;
+    this._clearErrorRetryTimer();
     const bag = this._resetShuffleBag(newMode);
     const targetId = bag[0];
     if (targetId && targetId !== this._currentTrackId) {
@@ -878,6 +945,7 @@ export class MusicEngine {
       if (deck && !deck.paused) return;
     }
 
+    this._clearErrorRetryTimer();
     this._currentTrackId = trackId;
     this._recordRecentTrack(trackId);
     if (!this.unlocked) {
@@ -892,18 +960,35 @@ export class MusicEngine {
     const track = TRACK_MAP[trackId];
     if (!track || track.available === false) return;
 
+    this._clearErrorRetryTimer();
+
     const fromIdx = this._activeIdx;
     const toIdx = 1 - fromIdx;
     const fromDeck = this._decks[fromIdx];
     const toDeck = this._decks[toIdx];
 
-    toDeck.dataset.trackId = trackId;
+    const fromPlaying = Boolean(
+      fromDeck &&
+      fromDeck._ready &&
+      (fromDeck.readyState ?? 0) >= 2 &&
+      !fromDeck.paused &&
+      !fromDeck.ended &&
+      fromDeck.src
+    );
+
+    const seq = ++this._loadSeq;
+    toDeck._loadSeq = seq;
+    toDeck._ready = false;
+    toDeck._expectedTrackId = trackId;
+    if (toDeck.dataset) toDeck.dataset.trackId = trackId;
+
+    try { toDeck.pause(); } catch {}
     toDeck.src = track.url;
-    toDeck.currentTime = 0;
+    try { toDeck.currentTime = 0; } catch {}
+    try { toDeck.load?.(); } catch {}
 
     this._activeIdx = toIdx;
 
-    const fromPlaying = fromDeck && !fromDeck.paused && fromDeck.src;
     if (immediate || !fromPlaying) {
       this._fade.active = false;
       if (fromDeck) {
@@ -929,12 +1014,17 @@ export class MusicEngine {
     try {
       const p = deck.play();
       if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          this._pendingStart = true;
+        p.catch((err) => {
+          if (err && err.name === 'AbortError') return;
+          if (!err || err.name === 'NotAllowedError') {
+            this._pendingStart = true;
+          }
         });
       }
-    } catch {
-      this._pendingStart = true;
+    } catch (err) {
+      if (!err || err.name !== 'AbortError') {
+        this._pendingStart = true;
+      }
     }
   }
 

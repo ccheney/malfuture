@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
-import { SIM_DT, BUILDINGS, UNITS, CRYSTAL_CONFIG, STARTING_CREDITS, FACTIONS, MAP_CATALOG, SALVAGE_INFLUENCE_RADIUS } from '../src/game/config.js';
+import { SIM_DT, BUILDINGS, UNITS, CRYSTAL_CONFIG, STARTING_CREDITS, FACTIONS, MAP_CATALOG, SALVAGE_INFLUENCE_RADIUS, getDefName, getDefShort, getDefDesc } from '../src/game/config.js';
 import { generateMap, generateProceduralMap, getSpawnZoneBounds, buildTerrainMesh, deformTerrainVertices, BIOME, TERRAIN_VERTEX_STRIDE } from '../src/game/mapGen.js';
 import { SOUNDTRACK_CATALOG, MusicEngine } from '../src/engine/music.js';
 import { VOICE_CUES } from '../src/engine/audio.js';
@@ -2116,6 +2116,147 @@ test('P2P room codes/tokens and Host <-> Guest executeNetCommand, packNetSnapsho
   // Mid-match Guest disconnect AI takeover
   hostSim.enableAIForTeam(1, 'normal');
   assert.equal(hostSim.aiControllers.length, 1, 'enableAIForTeam must attach AIController for disconnected guest');
+});
+
+// 37 (Test #39). MusicEngine post-battle deck reuse & error-cascade guard
+test('MusicEngine post-battle deck reuse, stale currentTime, and error-cascade guard', () => {
+  const prevAudio = globalThis.Audio;
+  class MockAudio {
+    constructor() {
+      this.dataset = {};
+      this.readyState = 0;
+      this.currentTime = 0;
+      this.duration = NaN;
+      this.paused = true;
+      this.ended = false;
+      this.error = null;
+      this.src = '';
+      this.volume = 1;
+      this._listeners = new Map();
+    }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+      this._listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) {
+      this._listeners.get(type)?.delete(fn);
+    }
+    emit(type) {
+      const set = this._listeners.get(type);
+      if (!set) return;
+      for (const fn of set) fn();
+    }
+    pause() { this.paused = true; }
+    play() { this.paused = false; return Promise.resolve(); }
+    load() {}
+  }
+
+  globalThis.Audio = MockAudio;
+  let eng = null;
+  try {
+    eng = new MusicEngine();
+    eng.unlock();
+    eng.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+
+    const deckA = eng._decks[eng._activeIdx];
+    deckA.readyState = 4;
+    deckA.duration = 200;
+    deckA.currentTime = 50;
+    deckA.emit('loadedmetadata');
+    deckA.emit('canplay');
+
+    // Enter battle mode and mark battle deck ready near end of track
+    eng.notifyCombat(10, true);
+    eng.update(0.1);
+    assert.equal(eng.getState().mode, 'battle');
+    for (let i = 0; i < 10; i++) eng.update(0.25);
+
+    const battleDeck = eng._decks[eng._activeIdx];
+    battleDeck.readyState = 4;
+    battleDeck.duration = 200;
+    battleDeck.currentTime = 198;
+    battleDeck.emit('loadedmetadata');
+    battleDeck.emit('canplay');
+
+    // Transition back to ambient as occurs once combat calms down (reuses deck before metadata finishes loading)
+    eng.combatHeat = 0;
+    eng.sustainedCombatSec = 0;
+    eng.calmSec = 14;
+    eng._transitionMode('ambient');
+    assert.equal(eng.getState().mode, 'ambient');
+    const ambientId = eng.getState().trackId;
+    const ambientDeck = eng._decks[eng._activeIdx];
+    const inactiveDeck = eng._decks[1 - eng._activeIdx];
+
+    // Simulate stale browser deck values on newly active ambient deck BEFORE loadedmetadata fires
+    ambientDeck.readyState = 0;
+    ambientDeck.currentTime = 198;
+    ambientDeck.duration = 200;
+    ambientDeck.paused = false;
+    assert.equal(ambientDeck._ready, false);
+
+    for (let i = 0; i < 150; i++) {
+      eng.update(1 / 60);
+    }
+    assert.equal(eng.getState().trackId, ambientId, 'Unready deck with stale currentTime must not cascade tracks');
+
+    // Premature ended/error events on unready or stale decks must not cascade or poison catalog
+    ambientDeck.emit('ended');
+    assert.equal(eng.getState().trackId, ambientId, 'Unready deck ended event must not advance track');
+
+    ambientDeck.error = { code: 1 };
+    ambientDeck.emit('error');
+    inactiveDeck.error = { code: 4 };
+    inactiveDeck.emit('error');
+    assert.notEqual(SOUNDTRACK_CATALOG.tracks[ambientId].available, false, 'MEDIA_ERR_ABORTED and stale deck errors must not poison track');
+    assert.equal(eng.getState().trackId, ambientId, 'Ignored errors must keep current trackId unchanged');
+
+    // Simulate normal ready playback reaching the crossfade lead window
+    ambientDeck.readyState = 4;
+    ambientDeck.duration = 200;
+    ambientDeck.currentTime = 198;
+    ambientDeck.emit('loadedmetadata');
+    ambientDeck.emit('canplay');
+    eng.update(1 / 60);
+    assert.notEqual(eng.getState().trackId, ambientId, 'Ready deck reaching crossfade window must advance cleanly once');
+  } finally {
+    eng?._clearErrorRetryTimer?.();
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
+});
+
+// 38 (Test #40). Ironbloom Syndicate Cybertruck naming & 3D mesh validation
+test('Ironbloom Syndicate Cybertruck naming helpers and 3D origami mesh validation', () => {
+  assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
+  assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
+  assert.ok(getDefDesc(UNITS.scout, 'ironbloom').toLowerCase().includes('stainless-steel wedge'));
+  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Recon Buggy');
+
+  const lib = buildCpuModels();
+  const ibScout = getUnitModel(lib, 'scout', 'ironbloom');
+  const gbScout = getUnitModel(lib, 'scout', 'glassbone');
+  assert.ok(ibScout && ibScout.parts, 'Ironbloom scout model must exist');
+
+  for (const partName of ['body', 'turret', 'barrel']) {
+    const part = ibScout.parts[partName];
+    const mesh = part?.mesh;
+    const vCount = mesh?.vertexCount ?? (mesh?.vertices ? mesh.vertices.length / 14 : 0);
+    const iCount = mesh?.indexCount ?? (mesh?.indices ? mesh.indices.length : 0);
+    assert.ok(mesh && vCount > 0 && iCount > 0, `Cybertruck part "${partName}" must have geometry`);
+    assertAllFinite(mesh.vertices, `ironbloom.scout.${partName}.vertices`);
+    for (let v = 0; v < vCount; v++) {
+      const off = v * 14;
+      const nLen = Math.hypot(mesh.vertices[off + 3], mesh.vertices[off + 4], mesh.vertices[off + 5]);
+      assert.ok(Math.abs(nLen - 1.0) < 1e-2, `Cybertruck ${partName} normal must be unit length (got ${nLen})`);
+    }
+  }
+  assert.notEqual(
+    ibScout.parts.body.mesh.vertices.length,
+    gbScout.parts.body.mesh.vertices.length,
+    'Ironbloom Cybertruck hull vertex count must differ from Glassbone Recon Buggy'
+  );
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

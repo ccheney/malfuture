@@ -407,46 +407,139 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
   }
 
   function buildIronbloomScout() {
-    // Low Armored Cyber-Buggy with roll-cage & twin roof minigun
+    // Ironbloom Cybertruck War-Rig: angular stainless-steel origami wedge exoskeleton + full-width LED bars + bed RWS twin autocannon
     const body = new MeshBuilder();
-    for (const [wx, wz] of [[-0.54, 0.54], [0.54, 0.54], [-0.58, -0.50], [0.58, -0.50]]) {
-      addWheel(body, wx, 0.24, wz, 0.24, 0.20, MAT.faction2);
+    const hw = 0.49;
+
+    // 4 chunky off-road aero-hub tires & steel axles
+    for (const [wx, wz] of [[-0.52, 0.58], [0.52, 0.58], [-0.52, -0.56], [0.52, -0.56]]) {
+      addWheel(body, wx, 0.25, wz, 0.25, 0.21, MAT.faction2);
     }
-    body.addBox(0, 0.24, 0.54, 1.02, 0.08, 0.09, MAT.steel);
-    body.addBox(0, 0.24, -0.50, 1.08, 0.08, 0.09, MAT.steel);
-    // Low-slung armored wedge chassis
-    body.addBeveledBox(0, 0.36, 0.02, 0.78, 0.24, 1.44, 0.04, MAT.gunmetal);
-    body.addBox(0, 0.48, 0.48, 0.66, 0.16, 0.52, { ...MAT.faction1, rot: [0.22, 0, 0] });
-    // Armored front bull-bar & dual amber headlamps
-    body.addBox(0, 0.36, 0.80, 0.74, 0.18, 0.08, MAT.steel);
-    body.addBox(-0.24, 0.40, 0.77, 0.14, 0.07, 0.06, MAT.amberGlow);
-    body.addBox(0.24, 0.40, 0.77, 0.14, 0.07, 0.06, MAT.amberGlow);
-    // Rear turbo engine deck & roll-cage
-    body.addBeveledBox(0, 0.52, -0.46, 0.82, 0.24, 0.46, 0.04, MAT.faction1);
-    body.addBox(0, 0.56, -0.70, 0.52, 0.10, 0.06, MAT.redNeon);
-    body.addPipe([[-0.32, 0.46, 0.26], [-0.28, 0.82, -0.02], [-0.30, 0.52, -0.48]], 0.036, 5, MAT.steel);
-    body.addPipe([[0.32, 0.46, 0.26], [0.28, 0.82, -0.02], [0.30, 0.52, -0.48]], 0.036, 5, MAT.steel);
-    body.addBox(0, 0.82, -0.02, 0.58, 0.06, 0.16, MAT.steel);
-    body.addCylinder(-0.30, 0.90, -0.62, 0.014, 0.02, 0.62, 5, MAT.steel);
+    body.addBox(0, 0.25, 0.58, 1.00, 0.08, 0.10, MAT.gunmetal);
+    body.addBox(0, 0.25, -0.56, 1.00, 0.08, 0.10, MAT.gunmetal);
 
-    const turretPivot = [0, 0.84, -0.04];
+    // Lower dark armored rocker sill & rugged bumpers
+    body.addBox(0, 0.24, 0.0, 0.94, 0.10, 1.88, MAT.recess);
+    body.addBeveledBox(0, 0.28, 0.96, 1.00, 0.14, 0.12, 0.02, MAT.gunmetal);
+    body.addBeveledBox(0, 0.28, -0.96, 1.00, 0.14, 0.12, 0.02, MAT.gunmetal);
+
+    // Angular stainless-steel Cybertruck exoskeleton (true 5-vertex wedge profile in Y/Z)
+    const hullMat = MAT.chalk;
+    const roofPeakZ = 0.02;
+    const roofPeakY = 0.96;
+    const frontZ = 0.94;
+    const rearZ = -0.94;
+    const bellyY = 0.26;
+    const noseY = 0.52;
+    const tailY = 0.64;
+
+    // Bottom belly, vertical nose, sloped hood/windshield, sloped fastback vault, vertical tailgate
+    body.addQuad(
+      [-hw, bellyY, rearZ], [hw, bellyY, rearZ], [hw, bellyY, frontZ], [-hw, bellyY, frontZ],
+      MAT.recess, [0, -1, 0],
+    );
+    body.addQuad(
+      [-hw, bellyY, frontZ], [hw, bellyY, frontZ], [hw, noseY, frontZ], [-hw, noseY, frontZ],
+      MAT.steel, [0, 0, 1],
+    );
+    body.addQuad(
+      [-hw, noseY, frontZ], [hw, noseY, frontZ], [hw, roofPeakY, roofPeakZ], [-hw, roofPeakY, roofPeakZ],
+      hullMat, [0, 0.92, 0.44],
+    );
+    body.addQuad(
+      [-hw, roofPeakY, roofPeakZ], [hw, roofPeakY, roofPeakZ], [hw, tailY, rearZ], [-hw, tailY, rearZ],
+      hullMat, [0, 0.96, -0.32],
+    );
+    body.addQuad(
+      [-hw, bellyY, rearZ], [hw, bellyY, rearZ], [hw, tailY, rearZ], [-hw, tailY, rearZ],
+      MAT.steel, [0, 0, -1],
+    );
+
+    // Flat origami left/right body flanks + smoked angular cabin glass + faction trim plates
+    for (const s of [-1, 1]) {
+      const x = s * hw;
+      const hint = [s, 0, 0];
+      const pFrontBot = [x, bellyY, frontZ];
+      const pFrontTop = [x, noseY, frontZ];
+      const pPeak = [x, roofPeakY, roofPeakZ];
+      const pRearTop = [x, tailY, rearZ];
+      const pRearBot = [x, bellyY, rearZ];
+      body.addTriangle(pFrontBot, pFrontTop, pPeak, null, null, null, hullMat, hint);
+      body.addTriangle(pFrontBot, pPeak, pRearTop, null, null, null, hullMat, hint);
+      body.addTriangle(pFrontBot, pRearTop, pRearBot, null, null, null, hullMat, hint);
+
+      // Angular smoked-glass cabin side window inlay
+      const wx = s * (hw + 0.008);
+      body.addTriangle(
+        [wx, 0.62, 0.48],
+        [wx, 0.90, 0.02],
+        [wx, 0.66, -0.44],
+        null, null, null, MAT.obsidian, hint,
+      );
+
+      // Lower-door Ironbloom faction stripe + trapezoidal off-road wheel arch flares
+      body.addBox(s * (hw + 0.01), 0.34, 0.01, 0.03, 0.12, 0.64, MAT.faction1);
+      for (const wz of [0.58, -0.56]) {
+        body.addBox(s * 0.51, 0.51, wz, 0.14, 0.06, 0.30, MAT.recess);
+        body.addBox(s * 0.51, 0.42, wz + 0.21, 0.14, 0.06, 0.22, { ...MAT.recess, rot: [0.82, 0, 0] });
+        body.addBox(s * 0.51, 0.42, wz - 0.21, 0.14, 0.06, 0.22, { ...MAT.recess, rot: [-0.82, 0, 0] });
+      }
+    }
+
+    // Raked front windshield glass panel & armored rear tonneau bed vault
+    const wsTopY = noseY + (roofPeakY - noseY) * 0.90;
+    const wsTopZ = frontZ + (roofPeakZ - frontZ) * 0.90;
+    const wsBotY = noseY + (roofPeakY - noseY) * 0.44;
+    const wsBotZ = frontZ + (roofPeakZ - frontZ) * 0.44;
+    const wg = hw * 0.84;
+    body.addQuad(
+      [-wg, wsBotY + 0.012, wsBotZ + 0.008],
+      [wg, wsBotY + 0.012, wsBotZ + 0.008],
+      [wg, wsTopY + 0.012, wsTopZ + 0.008],
+      [-wg, wsTopY + 0.012, wsTopZ + 0.008],
+      MAT.obsidian, [0, 0.92, 0.44],
+    );
+
+    const tvTopY = roofPeakY + (tailY - roofPeakY) * 0.22;
+    const tvTopZ = roofPeakZ + (rearZ - roofPeakZ) * 0.22;
+    const tvBotY = roofPeakY + (tailY - roofPeakY) * 0.92;
+    const tvBotZ = roofPeakZ + (rearZ - roofPeakZ) * 0.92;
+    const tg = hw * 0.82;
+    body.addQuad(
+      [-tg, tvTopY + 0.015, tvTopZ - 0.005],
+      [tg, tvTopY + 0.015, tvTopZ - 0.005],
+      [tg, tvBotY + 0.015, tvBotZ - 0.005],
+      [-tg, tvBotY + 0.015, tvBotZ - 0.005],
+      MAT.gunmetal, [0, 0.96, -0.32],
+    );
+
+    // Signature full-width front white-cyan LED lightbar & rear full-width red LED taillight bar
+    body.addBox(0, noseY - 0.015, frontZ + 0.018, hw * 1.96, 0.055, 0.04, MAT.cyanGlow);
+    body.addBox(0, tailY - 0.025, rearZ - 0.018, hw * 1.96, 0.055, 0.04, MAT.redNeon);
+
+    // Rugged rear vault-mounted tactical whip antenna
+    body.addCylinder(-0.36, 0.98, -0.82, 0.014, 0.02, 0.56, 5, MAT.steel);
+
+    // Vault-mounted Remote Weapon Station (RWS) twin autocannon turret (clears y=0.96 roof peak cleanly)
+    const turretPivot = [0, 0.83, -0.36];
     const turret = new MeshBuilder();
-    turret.addCylinder(0, 0.05, 0, 0.16, 0.18, 0.10, 6, MAT.gunmetal);
-    turret.addBox(0, 0.14, 0.02, 0.24, 0.14, 0.30, MAT.steel);
-    turret.addBox(-0.16, 0.14, -0.02, 0.10, 0.12, 0.18, MAT.faction2);
+    turret.addCylinder(0, 0.04, 0, 0.16, 0.19, 0.09, 6, MAT.gunmetal);
+    turret.addBeveledBox(0, 0.13, 0.0, 0.28, 0.14, 0.32, 0.02, MAT.steel);
+    turret.addBox(-0.17, 0.14, -0.02, 0.10, 0.12, 0.20, MAT.faction2);
+    turret.addBox(0.14, 0.20, 0.06, 0.08, 0.06, 0.08, MAT.amberGlow);
 
-    const barrelPivot = [0, 0.14, 0.18];
+    const barrelPivot = [0, 0.15, 0.16];
     const barrel = new MeshBuilder();
     for (const bx of [-0.07, 0.07]) {
-      barrel.addCylinder(bx, 0, 0.24, 0.032, 0.038, 0.48, 6, { ...MAT.steel, axis: 'z' });
-      barrel.addCylinder(bx, 0, 0.48, 0.042, 0.042, 0.07, 6, { ...MAT.faction1, axis: 'z' });
+      barrel.addCylinder(bx, 0, 0.26, 0.032, 0.038, 0.52, 6, { ...MAT.steel, axis: 'z' });
+      barrel.addCylinder(bx, 0, 0.52, 0.044, 0.044, 0.08, 6, { ...MAT.faction1, axis: 'z' });
     }
 
     return makeModel('scout', {
       body: makePart(body),
       turret: makePart(turret, turretPivot),
       barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.62, faction: 'ironbloom' });
+    }, { radius: 0.65, faction: 'ironbloom' });
   }
 
   function buildIronbloomFlamer() {

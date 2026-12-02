@@ -640,6 +640,13 @@ export const UNITS = {
     id: 'scout',
     name: 'Recon Buggy',
     short: 'BUGGY',
+    factionNames: {
+      ironbloom: {
+        name: 'Cybertruck',
+        short: 'CYBERTRUCK',
+        desc: 'Armored stainless-steel wedge recon rig with bed-mounted twin autocannon. Fast flanker and Salvage Relay capturer.',
+      },
+    },
     tier: 2,
     category: 'vehicle',
     prereq: ['factory'],
@@ -1223,3 +1230,18 @@ export const PROCEDURAL_OPTIONS = {
     seed: 1337,
   },
 };
+
+export function getDefName(def, factionId = null) {
+  if (!def) return '';
+  return def.factionNames?.[factionId]?.name || def.name || def.id || '';
+}
+
+export function getDefShort(def, factionId = null) {
+  if (!def) return '';
+  return def.factionNames?.[factionId]?.short || def.short || getDefName(def, factionId);
+}
+
+export function getDefDesc(def, factionId = null) {
+  if (!def) return '';
+  return def.factionNames?.[factionId]?.desc || def.desc || '';
+}
