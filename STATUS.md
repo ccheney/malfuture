@@ -10,8 +10,8 @@
 
 - [x] **Phase 0**: Workspace setup & FAL MCP check (`fal` returned `balance_exhausted`; pivoted to built-in `image-generator` per plan)
 - [x] **Phase 1**: Research, Locked References & Design Bible (`STATUS.md`, `docs/RESEARCH.md`, `docs/DESIGN_BIBLE.md`, `docs/MOTION_SPEC.md`, `docs/references/`)
-- [ ] **Phase 2**: Core Foundation (`tools/serve.mjs`, `src/engine/math.js`, `src/assets/palette.js`, `src/game/config.js`) + 4 Parallel Builder Subagents
-- [ ] **Phase 3**: Integration + Headless Sim Verification + Live Browser QA + Round 1 Critic Loop
+- [x] **Phase 2**: Core Foundation (`tools/serve.mjs`, `src/engine/math.js`, `src/assets/palette.js`, `src/game/config.js`) + 4 Parallel Builder Subagents
+- [x] **Phase 3**: Droid Conversion + Headless Sim Verification (14/14 pass) + Live Browser QA + Round 1 Critic Loop
 - [ ] **Phase 4**: Round 2 Targeted Fixes, Polish & Final Verification
 
 ---
@@ -42,9 +42,26 @@
 | REF-G2 | `docs/references/ref_units_sheet.png` | 6 unit silhouettes across both factions | Locked |
 | REF-G3 | `docs/references/ref_buildings_sheet.png` | 9 building silhouettes on concrete pads | Locked |
 | REF-G4 | `docs/references/ref_hud_vfx.png` | Right-hand comic sidebar HUD & crystal/combat VFX | Locked |
+| REF-G5 | `docs/references/ref_droids_sheet.png` | Enforcer Droid, Purge Droid, and Droid Assembly robotic designs | Locked |
 
 ---
 
 ## Round Log
 
-*(Updated after Round 1 & Round 2 verification and critic reviews.)*
+### Round 1 — Baseline & Specialist Critics
+- **Headless Sim (`node tools/verify-sim.mjs`)**: 14 passed, 0 failed.
+- **Browser Telemetry**: `60.0 FPS`, `0.80ms renderMs`, `155 drawCalls`, `1001 crystalInstances`, `hasFloatRT1: true`, 0 console/page errors.
+- **Visual & Style Critic (4.5/10)**:
+  - HIGH-1: `crystalSim.js` `rootTexData` packed RGB color instead of semantic `(viridian, voltaic, moisture)` weights expected by `TERRAIN_CEL_FS` → clipped white-cyan ground glow + dark/black crystals in Fog + green hex coaster base.
+  - HIGH-2: `M.greenGlow` (`#a8ff4a` at `emissive: 1.35`) clamped to canary yellow in `RGBA8` RT0/RT2.
+  - HIGH-3: Per-tile random `concreteLight`/`dirtDark` created blocky 2m checkerboard terrain.
+  - HIGH-4: Overhead sun (`57°`) + `computeComicLighting` `midBand` prevented ground shadows from entering dark cel/hatching band.
+  - HIGH-5: Enforcer/Purge Droids & Harvester too small/dark at 45° RTS height `38`.
+  - HIGH-6: `buildDroidBay` side buttresses detached from sloped prism walls; missing assembly arm.
+  - HIGH-7: Enemy HP bars & corrosion rings rendered through black unexplored Fog of War.
+  - MED-8..12: Giant yellow Refinery hopper, uniform red Harvester, mipmapped hatching at RTS height, power bar zero green at `40/35`, flat SVG cards, thin Yard gantry braces.
+- **Gameplay, Motion & Performance Critic (4.5/10)**:
+  - HIGH-1: `input.js` `_handleLeftDown` returned early in `placement`/special modes without setting `_leftDown = true`, breaking left-click placement confirmation & special cursors.
+  - HIGH-2: Fog of War leaks in `hud.js`, `renderer.js`, and `MESH_CEL_FS`.
+  - HIGH-3: Missing `prevX/prevZ/prevYaw` snapshots (20 Hz stutter), `buildAnim` vs `buildProgress` mismatch, `hitFlash` unset, `under_attack` vs `attack` alert styling, `voltaic_burst`/`harvest_spark` audio mismatch, `attacker.kills` unset.
+  - MED-4..9: AI early ~25s solo Scout rush, `y=0` raycast offset on `y=2` plateaus, `KeyA`/`KeyS` panning lock, Harvester Refinery dock offset & overflow alert, Power Meter color range & Cancel button tab lock, dirty-flag optimization for `FogOfWar`/`CrystalSim`/minimap/squad-chips.

@@ -32,25 +32,25 @@ Starting Resources: `$2,400` credits, `1 × Construction Yard`, `1 × Refinery`,
 
 | Key | Name | Footprint | Cost | Build (s) | HP | Power | Sight | Prereq | Role / Notes |
 |---|---|---|---|---|---|---|---|---|---|
-| `yard` | Construction Yard | `3×3` | `—` | `—` | `1800` | `+20` | `10` | `—` | Core hub; provides `14`-tile build radius |
+| `yard` | Construction Yard | `3×3` | `—` | `—` | `1800` | `+40` | `10` | `—` | Core hub; provides `14`-tile build radius |
 | `power` | Turbine Plant | `2×2` | `300` | `6` | `650` | `+100` | `7` | `yard` | Supplies grid power; low power slows production/defenses 50% |
 | `refinery` | Vitrix Refinery | `3×2` | `900` | `11` | `1100` | `-35` | `9` | `yard` | Processes Vitrix into credits (+`1500` storage); includes 1 free Harvester on build! |
 | `silo` | Containment Silo | `2×2` | `250` | `5` | `500` | `-10` | `6` | `refinery` | Adds `+1500` credit storage; explodes into crystals if destroyed |
-| `barracks` | Shock Barracks | `2×2` | `450` | `8` | `800` | `-20` | `8` | `power` | Trains `infantry` and `hazmat` |
+| `droidbay` | Droid Assembly | `2×2` | `450` | `8` | `800` | `-20` | `8` | `power` | Fabricates `droid` (Enforcer Droid) and `purge` (Purge Droid) |
 | `factory` | War Foundry | `3×2` | `1000` | `12` | `1200` | `-40` | `9` | `refinery` | Produces `harvester`, `scout`, `tank`, `siege` |
-| `tech` | Resonance Spire | `2×2` | `1100` | `13` | `900` | `-50` | `11` | `factory` | Unlocks `hazmat`, `siege`, and `obelisk`; boosts radar clarity |
-| `turret` | Flak Bunker | `1×1` | `400` | `6` | `550` | `-15` | `10` | `barracks` | Twin autocannon defense (`22` dmg, range `11`, `0.7s` cd) |
+| `tech` | Resonance Spire | `2×2` | `1100` | `13` | `900` | `-50` | `11` | `factory` | Unlocks `purge`, `siege`, and `obelisk`; boosts radar clarity |
+| `turret` | Flak Bunker | `1×1` | `400` | `6` | `550` | `-15` | `10` | `droidbay` | Twin autocannon defense (`22` dmg, range `11`, `0.7s` cd) |
 | `obelisk` | Prism Obelisk | `1×1` | `950` | `11` | `750` | `-60` | `12` | `tech` | Heavy defense beam (`115` dmg, range `14`, `2.6s` cd; offline when low power) |
 
 ---
 
-## 4. Units (6 Classes)
+## 4. Units (6 Classes — Droids & Combat Vehicles)
 
 | Key | Name | Prereq | Cost | Build (s) | HP | Speed | Range | Damage / Role | Rad Resist |
 |---|---|---|---|---|---|---|---|---|---|
 | `harvester` | Bulk Harvester | `factory` | `750` | `9` | `850` | `4.6` | `—` | Carries `35` crystal units (`$490–$910`/load); self-repairs slowly; explodes if full | `100%` |
-| `infantry` | Riot Trooper | `barracks` | `150` | `3.5` | `140` | `4.4` | `7.5` | `14` dmg (`0.65s` cd), fast pulse rifle, strong vs infantry, vulnerable to Vitrix rads | `0%` |
-| `hazmat` | Hazmat Cleanser | `tech` | `320` | `5.5` | `230` | `4.2` | `7.0` | `24` chemical splash dmg (`0.85s` cd), **100% Vitrix immune**, bonus vs infantry & structures | `100%` |
+| `droid` | Enforcer Droid | `droidbay` | `150` | `3.5` | `140` | `4.4` | `7.5` | `14` dmg (`0.65s` cd), agile pulse-carbine robot; exposed servos corrode in Vitrix | `0%` |
+| `purge` | Purge Droid | `tech` | `320` | `5.5` | `230` | `4.2` | `7.0` | `24` chemical splash dmg (`0.85s` cd), **100% Vitrix immune** sealed decon robot | `100%` |
 | `scout` | Recon Buggy | `factory` | `350` | `5.5` | `260` | `8.2` | `8.5` | `18` dmg (`0.55s` cd), fast flanker & harvester raider | `70%` |
 | `tank` | Scrapper Tank | `factory` | `680` | `8.5` | `580` | `5.0` | `9.5` | `58` shell dmg (`1.45s` cd, splash `1.2`), backbone armor; can trigger Voltaic blasts | `85%` |
 | `siege` | Siege Strider | `tech` | `1150` | `12.5` | `760` | `3.6` | `15.5` | `95` mortar splash (`2.5s` cd, splash `2.8`), long-range base & field breaker | `90%` |

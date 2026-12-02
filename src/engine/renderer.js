@@ -1,0 +1,2144 @@
+/**
+ * ComicRenderer — Zero-dependency WebGL2 MRT + Shadow Map + Bloom + Sobel Ink Pipeline.
+ *
+ * G-Buffer Layout:
+ *   RT0 (RGBA8)                 : 3-step cel-shaded albedo + cross-hatching + 2048 shadow PCF + 8 point lights + Fog of War
+ *   RT1 (RGBA16F or RGBA8 fallback): View normal (N.xy * 0.5 + 0.5), linear depth (dist/160), objectId
+ *   RT2 (RGBA8)                 : Selective emissive glow (crystals, neon, beacons, obelisks, acid seeps)
+ */
+
+import {
+  TILE_SIZE,
+  MAP_SIZE,
+  WORLD_SIZE,
+  clamp,
+  lerp,
+  lerpAngle,
+  Mat4,
+  Vec3,
+  SeededRNG,
+} from './math.js';
+import { PALETTE } from '../assets/palette.js';
+import { BUILDINGS, UNITS } from '../game/config.js';
+import {
+  VERTEX_STRIDE_FLOATS,
+  createGL,
+  compileProgram,
+  uploadMesh,
+  destroyMesh,
+  createDynamicBuffer,
+  createFullscreenQuad,
+  createTexture2D,
+  createFramebuffer,
+} from './gl.js';
+import {
+  createProceduralTextures,
+  createMapDataTexture,
+} from './proceduralTextures.js';
+import {
+  SHADOW_DEPTH_VS,
+  SHADOW_DEPTH_FS,
+  SHADOW_INSTANCED_VS,
+  TERRAIN_CEL_VS,
+  TERRAIN_CEL_FS,
+  MESH_CEL_VS,
+  MESH_CEL_FS,
+  CRYSTAL_INSTANCED_VS,
+  CRYSTAL_INSTANCED_FS,
+  FULLSCREEN_VS,
+  BLOOM_BLUR_FS,
+  COMPOSITE_FS,
+  FX_OVERLAY_VS,
+  FX_OVERLAY_FS,
+} from './shaders.js';
+
+const SHADOW_RES = 2048;
+const MAX_CRYSTAL_INSTANCES = 4096;
+const MAX_POINT_LIGHTS = 8;
+
+const TILE_COLOR_MAP = {
+  0: PALETTE.terrain.dirt,
+  1: PALETTE.terrain.concrete,
+  2: PALETTE.terrain.asphalt,
+  3: PALETTE.terrain.marsh,
+  4: PALETTE.terrain.seep,
+  5: PALETTE.terrain.cliff,
+  dirt: PALETTE.terrain.dirt,
+  dirtDark: PALETTE.terrain.dirtDark,
+  concrete: PALETTE.terrain.concrete,
+  concreteLight: PALETTE.terrain.concreteLight,
+  asphalt: PALETTE.terrain.asphalt,
+  marsh: PALETTE.terrain.marsh,
+  seep: PALETTE.terrain.seep,
+  cliff: PALETTE.terrain.cliff,
+};
+
+function normalizeTileKind(tile) {
+  if (typeof tile === 'string') return tile;
+  switch (tile) {
+    case 1: return 'concrete';
+    case 2: return 'asphalt';
+    case 3: return 'marsh';
+    case 4: return 'seep';
+    case 5: return 'cliff';
+    default: return 'dirt';
+  }
+}
+
+function getFactionColors(faction) {
+  const f = PALETTE.factions[faction] || PALETTE.factions.ironbloom;
+  return {
+    primary: f.primary,
+    secondary: f.secondary,
+    accent: f.accent,
+  };
+}
+
+/**
+ * Normalize an encoded integer entity id into (0, 1] suitable for both RGBA16F and RGBA8 RT1.
+ * Strictly > 0.0 (terrain reserves 0.0).
+ */
+function encodeObjectId(index) {
+  const slot = 1 + (index % 254);
+  return slot / 255.0;
+}
+
+export class ComicRenderer {
+  constructor(canvas, modelLibrary = null) {
+    this.canvas = canvas;
+    this.gl = createGL(canvas);
+    const gl = this.gl;
+
+    this.hasFloatRT1 = Boolean(gl._caps?.colorBufferFloat);
+    this.width = Math.max(1, canvas.width || canvas.clientWidth || 1280);
+    this.height = Math.max(1, canvas.height || canvas.clientHeight || 720);
+    this.ignoreFog = false;
+
+    // Sun lighting constants
+    this.sunDir = Vec3.normalize(new Float32Array(3), [0.52, 0.84, 0.34]);
+    this.sunColor = new Float32Array(PALETTE.sunLight);
+    this.skyAmbient = new Float32Array(PALETTE.skyAmbient);
+    this.shadowTint = new Float32Array(PALETTE.shadowTint);
+    this.inkColor = new Float32Array(PALETTE.ink);
+
+    // Scratch matrices
+    this._modelMat = Mat4.create();
+    this._partMat = Mat4.create();
+    this._invPivotMat = Mat4.create();
+    this._localPartMat = Mat4.create();
+    this._worldPartMat = Mat4.create();
+    this._normalMat = new Float32Array(9);
+    this._lightView = Mat4.create();
+    this._lightProj = Mat4.create();
+    this._lightViewProj = Mat4.create();
+    this._lightEye = new Float32Array(3);
+    this._lightTarget = new Float32Array(3);
+    this._lightUp = new Float32Array([0, 1, 0]);
+
+    // Dynamic point lights scratch
+    this._pointLightPosRad = new Float32Array(MAX_POINT_LIGHTS * 4);
+    this._pointLightColor = new Float32Array(MAX_POINT_LIGHTS * 4);
+    this._pointLightCount = 0;
+
+    // Compile all shader programs
+    this.programs = {
+      shadowDepth: compileProgram(gl, SHADOW_DEPTH_VS, SHADOW_DEPTH_FS),
+      shadowInstanced: compileProgram(gl, SHADOW_INSTANCED_VS, SHADOW_DEPTH_FS),
+      terrainCel: compileProgram(gl, TERRAIN_CEL_VS, TERRAIN_CEL_FS),
+      meshCel: compileProgram(gl, MESH_CEL_VS, MESH_CEL_FS),
+      crystalInstanced: compileProgram(gl, CRYSTAL_INSTANCED_VS, CRYSTAL_INSTANCED_FS),
+      bloomBlur: compileProgram(gl, FULLSCREEN_VS, BLOOM_BLUR_FS),
+      composite: compileProgram(gl, FULLSCREEN_VS, COMPOSITE_FS),
+      fxOverlay: compileProgram(gl, FX_OVERLAY_VS, FX_OVERLAY_FS),
+    };
+
+    // Procedural textures & map textures
+    this.procTex = createProceduralTextures(gl);
+    this.mapSize = MAP_SIZE;
+    this.mapWorldSize = WORLD_SIZE;
+    this.rootTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.fogTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
+    this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
+    // Default fog to fully visible until sim provides fog array
+    for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+      this._fogPixels[i * 4] = 255;
+      this._fogPixels[i * 4 + 3] = 255;
+    }
+    this._uploadMapTex(this.fogTex, this._fogPixels, MAP_SIZE, MAP_SIZE);
+
+    // Fullscreen quad & dynamic FX batch
+    this.quad = createFullscreenQuad(gl);
+    this.fxBatch = createDynamicBuffer(gl, 8192, 24576);
+    this._fxVerts = new Float32Array(8192 * VERTEX_STRIDE_FLOATS);
+    this._fxIndices = new Uint32Array(24576);
+    this._fxVertCount = 0;
+    this._fxIndexCount = 0;
+
+    // Shadow FBO (2048x2048)
+    this._initShadowMap();
+
+    // G-Buffer & Bloom FBOs
+    this.gbuffer = null;
+    this.bloom = null;
+    this._initRenderTargets(this.width, this.height);
+
+    // Crystal instancing data
+    this.crystalInstData = new Float32Array(MAX_CRYSTAL_INSTANCES * 8);
+    this.crystalInstCount = 0;
+    this._viridianMesh = null;
+    this._voltaicMesh = null;
+    this.viridianInstCount = 0;
+    this.voltaicInstCount = 0;
+    this._crystalInstVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._crystalInstVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this.crystalInstData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this._voltaicInstData = new Float32Array(MAX_CRYSTAL_INSTANCES * 8);
+    this._voltaicInstVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._voltaicInstVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this._voltaicInstData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this._crystalVaos = new Map();
+
+    // Map & model library
+    this.map = null;
+    this.terrainMesh = null;
+    this._ownsTerrainMesh = false;
+    this.staticProps = [];
+    this.modelLibrary = null;
+    if (modelLibrary) {
+      this.setModelLibrary(modelLibrary);
+    }
+
+    // Frame stats
+    this._stats = {
+      drawCalls: 0,
+      triangles: 0,
+      crystalInstances: 0,
+      pointLights: 0,
+      fxVertices: 0,
+      hasFloatRT1: this.hasFloatRT1,
+      resolution: [this.width, this.height],
+    };
+  }
+
+  /**
+   * Register/upload modelLibrary meshes (accepts either pre-uploaded VAOs or raw vertex/index arrays).
+   */
+  setModelLibrary(modelLibrary) {
+    this.modelLibrary = modelLibrary;
+    if (!modelLibrary) return;
+
+    const normalizeParts = (item) => {
+      if (!item) return null;
+      if (Array.isArray(item.parts)) {
+        const parts = item.parts.map((part) => {
+          const base = part.mesh ? { ...part, ...part.mesh } : part;
+          return base.vao ? base : { ...base, ...uploadMesh(this.gl, base) };
+        });
+        return { ...item, parts };
+      }
+      if (item.parts && typeof item.parts === 'object') {
+        const order = { body: 0, turret: 1, barrel: 2, scoop: 3, cargo: 4, radar: 5, crane: 6, ring: 7, beacon: 8, crystal: 9, legL: 10, legR: 11 };
+        const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
+        const parts = entries.map(([role, part]) => {
+          const rawMesh = part.mesh || part;
+          const uploaded = rawMesh.vao ? rawMesh : uploadMesh(this.gl, rawMesh);
+          return {
+            ...uploaded,
+            role,
+            pivot: part.pivot || [0, 0, 0],
+            parent: part.parent || null,
+          };
+        });
+        return { ...item, parts };
+      }
+      if (!item.vao && item.vertices && item.indices) {
+        return { ...item, ...uploadMesh(this.gl, item) };
+      }
+      return item;
+    };
+
+    const mergedModels = { ...(modelLibrary.models || {}) };
+    for (const groupKey of ['buildings', 'units']) {
+      if (modelLibrary[groupKey]) {
+        for (const [key, entry] of Object.entries(modelLibrary[groupKey])) {
+          mergedModels[key] = normalizeParts(entry);
+        }
+      }
+    }
+    for (const key of Object.keys(mergedModels)) {
+      mergedModels[key] = normalizeParts(mergedModels[key]);
+    }
+    modelLibrary.models = mergedModels;
+
+    if (modelLibrary.crystals) {
+      for (const key of Object.keys(modelLibrary.crystals)) {
+        const entry = modelLibrary.crystals[key];
+        if (Array.isArray(entry)) {
+          modelLibrary.crystals[key] = entry.map((m) => normalizeParts(m));
+        } else {
+          modelLibrary.crystals[key] = normalizeParts(entry);
+        }
+      }
+    }
+    if (modelLibrary.props) {
+      for (const key of Object.keys(modelLibrary.props)) {
+        modelLibrary.props[key] = normalizeParts(modelLibrary.props[key]);
+      }
+    }
+
+    this._setupCrystalInstancing();
+  }
+
+  _extractPrimaryMesh(entry) {
+    if (!entry) return null;
+    if (Array.isArray(entry)) {
+      return this._extractPrimaryMesh(entry[entry.length - 1]);
+    }
+    if (Array.isArray(entry.parts) && entry.parts.length > 0) {
+      return entry.parts[0];
+    }
+    if (entry.mesh?.vao) return entry.mesh;
+    return entry.vao ? entry : null;
+  }
+
+  _setupCrystalInstancing() {
+    const gl = this.gl;
+    const crystals = this.modelLibrary?.crystals;
+    if (!crystals) return;
+
+    const vir = this._extractPrimaryMesh(crystals.viridian);
+    const vol = this._extractPrimaryMesh(crystals.voltaic) || vir;
+
+    const attachInstanceAttrs = (mesh, instVbo) => {
+      if (!mesh || !mesh.vao || this._crystalVaos.has(mesh)) return;
+      const instVao = gl.createVertexArray();
+      gl.bindVertexArray(instVao);
+
+      if (mesh.vbo) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 0);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 12);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 2, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 24);
+        gl.enableVertexAttribArray(3);
+        gl.vertexAttribPointer(3, 3, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 32);
+        gl.enableVertexAttribArray(4);
+        gl.vertexAttribPointer(4, 3, gl.FLOAT, false, VERTEX_STRIDE_FLOATS * 4, 44);
+      }
+
+      if (mesh.ebo) {
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ebo);
+      }
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+      gl.enableVertexAttribArray(5);
+      gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribDivisor(5, 1);
+
+      gl.enableVertexAttribArray(6);
+      gl.vertexAttribPointer(6, 4, gl.FLOAT, false, 32, 16);
+      gl.vertexAttribDivisor(6, 1);
+
+      gl.bindVertexArray(null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+
+      this._crystalVaos.set(mesh, instVao);
+    };
+
+    if (vir) attachInstanceAttrs(vir, this._crystalInstVbo);
+    if (vol) attachInstanceAttrs(vol, vol === vir ? this._crystalInstVbo : this._voltaicInstVbo);
+    this._viridianMesh = vir;
+    this._voltaicMesh = vol;
+  }
+
+  _initShadowMap() {
+    const gl = this.gl;
+    this.shadowDepthTex = createTexture2D(
+      gl,
+      SHADOW_RES,
+      SHADOW_RES,
+      gl.DEPTH_COMPONENT24,
+      gl.DEPTH_COMPONENT,
+      gl.UNSIGNED_INT,
+      null,
+      {
+        minFilter: gl.NEAREST,
+        magFilter: gl.NEAREST,
+        wrapS: gl.CLAMP_TO_EDGE,
+        wrapT: gl.CLAMP_TO_EDGE,
+      },
+    );
+    this.shadowFbo = createFramebuffer(gl, {
+      colorAttachments: [],
+      depthAttachment: this.shadowDepthTex,
+    });
+  }
+
+  _disposeRenderTargets() {
+    const gl = this.gl;
+    if (this.gbuffer) {
+      gl.deleteFramebuffer(this.gbuffer.fbo);
+      gl.deleteTexture(this.gbuffer.rt0);
+      gl.deleteTexture(this.gbuffer.rt1);
+      gl.deleteTexture(this.gbuffer.rt2);
+      gl.deleteRenderbuffer(this.gbuffer.depthRbo);
+      this.gbuffer = null;
+    }
+    if (this.bloom) {
+      gl.deleteFramebuffer(this.bloom.fboA);
+      gl.deleteFramebuffer(this.bloom.fboB);
+      gl.deleteTexture(this.bloom.texA);
+      gl.deleteTexture(this.bloom.texB);
+      this.bloom = null;
+    }
+  }
+
+  _initRenderTargets(w, h) {
+    const gl = this.gl;
+    this._disposeRenderTargets();
+
+    const rt0 = createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+    });
+
+    // RT1: RGBA16F when EXT_color_buffer_float is available, else clean RGBA8 packed fallback
+    const rt1 = this.hasFloatRT1
+      ? createTexture2D(gl, w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, {
+          minFilter: gl.NEAREST,
+          magFilter: gl.NEAREST,
+        })
+      : createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+          minFilter: gl.NEAREST,
+          magFilter: gl.NEAREST,
+        });
+
+    const rt2 = createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+    });
+
+    const depthRbo = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depthRbo);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+
+    const gbufferFbo = createFramebuffer(gl, {
+      colorAttachments: [rt0, rt1, rt2],
+      depthRenderbuffer: depthRbo,
+    });
+
+    this.gbuffer = { fbo: gbufferFbo, rt0, rt1, rt2, depthRbo, width: w, height: h };
+
+    const bw = Math.max(1, Math.floor(w / 2));
+    const bh = Math.max(1, Math.floor(h / 2));
+    const texA = createTexture2D(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+    });
+    const texB = createTexture2D(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+    });
+    const fboA = createFramebuffer(gl, { colorAttachments: [texA] });
+    const fboB = createFramebuffer(gl, { colorAttachments: [texB] });
+
+    this.bloom = { fboA, fboB, texA, texB, width: bw, height: bh };
+  }
+
+  resize(w, h) {
+    const nextW = Math.max(1, Math.floor(w));
+    const nextH = Math.max(1, Math.floor(h));
+    if (nextW === this.width && nextH === this.height && this.gbuffer) {
+      return;
+    }
+    this.width = nextW;
+    this.height = nextH;
+    if (this.canvas.width !== nextW) this.canvas.width = nextW;
+    if (this.canvas.height !== nextH) this.canvas.height = nextH;
+    this._initRenderTargets(nextW, nextH);
+    this._stats.resolution = [nextW, nextH];
+  }
+
+  /**
+   * Initialize terrain geometry and static map props from map data.
+   */
+  initMap(map) {
+    const gl = this.gl;
+    this.map = map;
+
+    if (this._ownsTerrainMesh && this.terrainMesh) {
+      destroyMesh(gl, this.terrainMesh);
+      this.terrainMesh = null;
+      this._ownsTerrainMesh = false;
+    }
+
+    const size = map?.width || map?.size || MAP_SIZE;
+    this.mapSize = size;
+    this.mapWorldSize = size * TILE_SIZE;
+
+    if (size !== MAP_SIZE) {
+      gl.deleteTexture(this.rootTex);
+      gl.deleteTexture(this.fogTex);
+      this.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+      this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+      this._rootPixels = new Uint8Array(size * size * 4);
+      this._fogPixels = new Uint8Array(size * size * 4);
+    }
+
+    if (map?.terrainMesh) {
+      if (map.terrainMesh.vao) {
+        this.terrainMesh = map.terrainMesh;
+        this._ownsTerrainMesh = false;
+      } else {
+        this.terrainMesh = uploadMesh(gl, map.terrainMesh);
+        this._ownsTerrainMesh = true;
+      }
+    } else {
+      const built = this._buildTerrainMesh(map, size);
+      this.terrainMesh = uploadMesh(gl, built);
+      this._ownsTerrainMesh = true;
+    }
+
+    // Cache static map props
+    this.staticProps = Array.isArray(map?.props) ? map.props : [];
+  }
+
+  /**
+   * Sample terrain world elevation cleanly for entities, crystals, and ground FX.
+   */
+  sampleTerrainHeight(wx, wz) {
+    if (this.map && typeof this.map.getHeightAt === 'function') {
+      return this.map.getHeightAt(wx, wz);
+    }
+    const heights = this.map?.heights;
+    if (!heights) return 0;
+    const size = this.mapSize;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, size - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, size - 1);
+    return heights[tz * size + tx] || 0;
+  }
+
+  _buildTerrainMesh(map, size) {
+    const heights = map?.heights || null;
+    const tiles = map?.tiles || map?.biomes || null;
+
+    // Build shared (size + 1) x (size + 1) corner heights so terrain is 100% watertight
+    const vStride = size + 1;
+    const cornerH = new Float32Array(vStride * vStride);
+    const getTileH = (tx, tz) => {
+      if (!heights) return 0;
+      const cx = clamp(tx, 0, size - 1);
+      const cz = clamp(tz, 0, size - 1);
+      return heights[cz * size + cx] || 0;
+    };
+
+    for (let vz = 0; vz <= size; vz++) {
+      for (let vx = 0; vx <= size; vx++) {
+        const h00 = getTileH(vx - 1, vz - 1);
+        const h10 = getTileH(vx, vz - 1);
+        const h01 = getTileH(vx - 1, vz);
+        const h11 = getTileH(vx, vz);
+        cornerH[vz * vStride + vx] = (h00 + h10 + h01 + h11) * 0.25;
+      }
+    }
+
+    // Smooth vertex normals on continuous terrain so flat ground has zero Sobel seam artifacts
+    const cornerN = new Float32Array(vStride * vStride * 3);
+    for (let vz = 0; vz <= size; vz++) {
+      for (let vx = 0; vx <= size; vx++) {
+        const hL = cornerH[vz * vStride + Math.max(0, vx - 1)];
+        const hR = cornerH[vz * vStride + Math.min(size, vx + 1)];
+        const hD = cornerH[Math.max(0, vz - 1) * vStride + vx];
+        const hU = cornerH[Math.min(size, vz + 1) * vStride + vx];
+        const nx = (hL - hR) / (TILE_SIZE * 2);
+        const ny = 1.0;
+        const nz = (hD - hU) / (TILE_SIZE * 2);
+        const len = Math.hypot(nx, ny, nz) || 1;
+        const o = (vz * vStride + vx) * 3;
+        cornerN[o] = nx / len;
+        cornerN[o + 1] = ny / len;
+        cornerN[o + 2] = nz / len;
+      }
+    }
+
+    const tileCount = size * size;
+    const vertices = new Float32Array(tileCount * 4 * VERTEX_STRIDE_FLOATS);
+    const indices = new Uint32Array(tileCount * 6);
+    const rng = new SeededRNG(2084);
+
+    let vCursor = 0;
+    let iCursor = 0;
+    let baseVert = 0;
+
+    for (let tz = 0; tz < size; tz++) {
+      for (let tx = 0; tx < size; tx++) {
+        const idx = tz * size + tx;
+        const rawTile = tiles ? tiles[idx] : 0;
+        const kind = normalizeTileKind(rawTile);
+
+        const h00 = cornerH[tz * vStride + tx];
+        const h10 = cornerH[tz * vStride + (tx + 1)];
+        const h01 = cornerH[(tz + 1) * vStride + tx];
+        const h11 = cornerH[(tz + 1) * vStride + (tx + 1)];
+
+        const minH = Math.min(h00, h10, h01, h11);
+        const maxH = Math.max(h00, h10, h01, h11);
+        const isCliff = kind === 'cliff' || maxH - minH > 0.42;
+
+        let baseCol = TILE_COLOR_MAP[kind] || PALETTE.terrain.dirt;
+        let emissive = 0.0;
+        let specHatch = 0.28;
+
+        if (isCliff) {
+          baseCol = PALETTE.terrain.cliff;
+          specHatch = 0.55;
+        } else if (kind === 'seep') {
+          emissive = 0.85;
+          specHatch = 0.1;
+        } else if (kind === 'marsh') {
+          specHatch = 0.2;
+        } else if (kind === 'concrete') {
+          baseCol = rng.next() > 0.72 ? PALETTE.terrain.concreteLight : PALETTE.terrain.concrete;
+          specHatch = 0.18;
+        } else if (kind === 'dirt') {
+          baseCol = rng.next() > 0.68 ? PALETTE.terrain.dirtDark : PALETTE.terrain.dirt;
+        }
+
+        const tintVar = 0.96 + rng.next() * 0.08;
+        const cr = clamp(baseCol[0] * tintVar, 0, 1);
+        const cg = clamp(baseCol[1] * tintVar, 0, 1);
+        const cb = clamp(baseCol[2] * tintVar, 0, 1);
+
+        // Compute flat face normal for cliffs so Sobel highlights ridges sharply
+        let fnx = 0, fny = 1, fnz = 0;
+        if (isCliff) {
+          const ax = TILE_SIZE, ay = h10 - h00, az = 0;
+          const bx = 0, by = h01 - h00, bz = TILE_SIZE;
+          const cx = ay * bz - az * by;
+          const cy = az * bx - ax * bz;
+          const cz = ax * by - ay * bx;
+          const len = Math.hypot(cx, cy, cz) || 1;
+          fnx = cx / len;
+          fny = Math.abs(cy / len);
+          fnz = cz / len;
+        }
+
+        const x0 = tx * TILE_SIZE;
+        const x1 = x0 + TILE_SIZE;
+        const z0 = tz * TILE_SIZE;
+        const z1 = z0 + TILE_SIZE;
+
+        const corners = [
+          [x0, h00, z0, 0, 0, tz * vStride + tx],
+          [x1, h10, z0, 1, 0, tz * vStride + (tx + 1)],
+          [x1, h11, z1, 1, 1, (tz + 1) * vStride + (tx + 1)],
+          [x0, h01, z1, 0, 1, (tz + 1) * vStride + tx],
+        ];
+
+        for (let c = 0; c < 4; c++) {
+          const [px, py, pz, u, v, cIdx] = corners[c];
+          const nOff = cIdx * 3;
+          const nx = isCliff ? fnx : cornerN[nOff];
+          const ny = isCliff ? fny : cornerN[nOff + 1];
+          const nz = isCliff ? fnz : cornerN[nOff + 2];
+
+          vertices[vCursor++] = px;
+          vertices[vCursor++] = py;
+          vertices[vCursor++] = pz;
+          vertices[vCursor++] = nx;
+          vertices[vCursor++] = ny;
+          vertices[vCursor++] = nz;
+          vertices[vCursor++] = u;
+          vertices[vCursor++] = v;
+          vertices[vCursor++] = cr;
+          vertices[vCursor++] = cg;
+          vertices[vCursor++] = cb;
+          vertices[vCursor++] = emissive;
+          vertices[vCursor++] = specHatch;
+          vertices[vCursor++] = 0.0;
+        }
+
+        // Counter-clockwise winding looking from +Y: (0, 3, 2), (0, 2, 1)
+        indices[iCursor++] = baseVert;
+        indices[iCursor++] = baseVert + 3;
+        indices[iCursor++] = baseVert + 2;
+        indices[iCursor++] = baseVert;
+        indices[iCursor++] = baseVert + 2;
+        indices[iCursor++] = baseVert + 1;
+        baseVert += 4;
+      }
+    }
+
+    return { vertices, indices };
+  }
+
+  _uploadMapTex(tex, pixels, w, h) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  _updateMapDataTextures(sim) {
+    const size = this.mapSize;
+    const total = size * size;
+
+    // Update Fog of War texture (direct fast path for FogOfWar.texData)
+    if (sim?.fog?.texData && sim.fog.texData.length >= total * 4) {
+      this._uploadMapTex(this.fogTex, sim.fog.texData, size, size);
+    } else {
+      const fogArr = sim?.fog?.grid || sim?.fog || sim?.fogOfWar || sim?.playerFog;
+      if (fogArr && fogArr.length >= total) {
+        const pix = this._fogPixels;
+        for (let i = 0; i < total; i++) {
+          const f = fogArr[i];
+          const val = f >= 2 ? 255 : f === 1 ? 128 : 0;
+          const p = i * 4;
+          pix[p] = val;
+          pix[p + 1] = val;
+          pix[p + 2] = val;
+          pix[p + 3] = 255;
+        }
+        this._uploadMapTex(this.fogTex, pix, size, size);
+      }
+    }
+
+    // Update Vitrix root veins & moisture texture (direct fast path for CrystalSim.rootTexData)
+    const cSys = sim?.crystalSim || sim?.crystals || sim?.map || this.map;
+    if (cSys?.rootTexData && cSys.rootTexData.length >= total * 4) {
+      this._uploadMapTex(this.rootTex, cSys.rootTexData, size, size);
+      return;
+    }
+
+    const virRoots = cSys?.rootsViridian || cSys?.viridianRoots;
+    const volRoots = cSys?.rootsVoltaic || cSys?.voltaicRoots;
+    const sharedRoots = cSys?.roots;
+    const cTypes = cSys?.variant || cSys?.types || cSys?.crystalType;
+    const moisture = cSys?.moisture || this.map?.moisture;
+
+    const rPix = this._rootPixels;
+    for (let i = 0; i < total; i++) {
+      let rv = 0;
+      let rg = 0;
+      if (virRoots && volRoots) {
+        rv = virRoots[i] || 0;
+        rg = volRoots[i] || 0;
+      } else if (sharedRoots) {
+        const rVal = sharedRoots[i] || 0;
+        const t = cTypes ? cTypes[i] : 0;
+        if (t === 2 || t === 'voltaic') rg = rVal;
+        else rv = rVal;
+      }
+      const rByte = rv > 1.01 ? clamp(Math.round(rv), 0, 255) : clamp(Math.round(rv * 255), 0, 255);
+      const gByte = rg > 1.01 ? clamp(Math.round(rg), 0, 255) : clamp(Math.round(rg * 255), 0, 255);
+      const mVal = moisture ? moisture[i] || 0 : 0;
+      const bByte = mVal > 1.01 ? clamp(Math.round(mVal), 0, 255) : clamp(Math.round(mVal * 255), 0, 255);
+
+      const p = i * 4;
+      rPix[p] = rByte;
+      rPix[p + 1] = gByte;
+      rPix[p + 2] = bByte;
+      rPix[p + 3] = 255;
+    }
+    this._uploadMapTex(this.rootTex, rPix, size, size);
+  }
+
+  _gatherCrystalInstances(sim, time) {
+    const virData = this.crystalInstData;
+    const volData = this._voltaicInstData;
+    const splitVoltaicMesh = Boolean(this._voltaicMesh && this._voltaicMesh !== this._viridianMesh);
+    let virCount = 0;
+    let volCount = 0;
+    const size = this.mapSize;
+    const cSys = sim?.crystalSim || sim?.crystals || sim?.crystalGrid || this.map?.crystals;
+
+    const pushCrystal = (wx, wy, wz, scale, yaw, phase, typeFloat, objSlot) => {
+      const targetVol = splitVoltaicMesh && typeFloat > 0.5;
+      const buf = targetVol ? volData : virData;
+      const c = targetVol ? volCount : virCount;
+      if (c >= MAX_CRYSTAL_INSTANCES) return;
+      const o = c * 8;
+      buf[o] = wx;
+      buf[o + 1] = wy;
+      buf[o + 2] = wz;
+      buf[o + 3] = scale;
+      buf[o + 4] = yaw;
+      buf[o + 5] = phase;
+      buf[o + 6] = typeFloat;
+      buf[o + 7] = encodeObjectId(objSlot);
+      if (targetVol) volCount++;
+      else virCount++;
+    };
+
+    if (cSys && cSys.instanceData && typeof cSys.instanceCount === 'number') {
+      const src = cSys.instanceData;
+      const n = Math.min(cSys.instanceCount, MAX_CRYSTAL_INSTANCES);
+      for (let i = 0; i < n; i++) {
+        const s = i * 8;
+        const typeFloat = src[s + 6] >= 1.5 ? 1.0 : 0.0;
+        pushCrystal(
+          src[s], src[s + 1], src[s + 2], src[s + 3],
+          src[s + 4], src[s + 5], typeFloat, 180 + i,
+        );
+      }
+    } else if (Array.isArray(cSys)) {
+      for (let i = 0; i < cSys.length; i++) {
+        const c = cSys[i];
+        if (!c || (c.amount !== undefined && c.amount <= 0)) continue;
+        const wx = c.x ?? ((c.tx + 0.5) * TILE_SIZE);
+        const wz = c.z ?? ((c.tz + 0.5) * TILE_SIZE);
+        const wy = c.y ?? this.sampleTerrainHeight(wx, wz);
+        const amtNorm = c.amount !== undefined ? clamp(c.amount / 100, 0.15, 1.0) : 0.8;
+        const sprout = c.sproutScale ?? 1.0;
+        const scale = (c.scale ?? (0.42 + amtNorm * 0.78)) * sprout;
+        const yaw = c.yaw ?? ((i * 2.39996) % (Math.PI * 2));
+        const phase = c.phase ?? (i * 0.73);
+        const typeFloat = (c.type === 'voltaic' || c.type === 2) ? 1.0 : 0.0;
+        pushCrystal(wx, wy, wz, scale, yaw, phase, typeFloat, 180 + i);
+      }
+    } else if (cSys && (cSys.amount || cSys.amounts)) {
+      const amounts = cSys.amount || cSys.amounts;
+      const types = cSys.variant || cSys.type || cSys.types || cSys.crystalType;
+      const sproutTime = cSys.sproutTime;
+      for (let tz = 0; tz < size; tz++) {
+        for (let tx = 0; tx < size; tx++) {
+          const idx = tz * size + tx;
+          const amt = amounts[idx];
+          if (!amt || amt <= 0) continue;
+          const tVal = types ? types[idx] : 1;
+          const isVoltaic = tVal === 2 || tVal === 'voltaic' ? 1.0 : 0.0;
+
+          const hash = Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453;
+          const fractH = hash - Math.floor(hash);
+          const wx = (tx + 0.35 + fractH * 0.3) * TILE_SIZE;
+          const wz = (tz + 0.35 + ((fractH * 7.13) % 1) * 0.3) * TILE_SIZE;
+          const wy = this.sampleTerrainHeight(wx, wz);
+
+          const stage = amt >= 75 ? 1.0 : amt >= 50 ? 0.82 : amt >= 25 ? 0.64 : 0.44;
+          let sprout = 1.0;
+          if (sproutTime && sproutTime[idx] > 0) {
+            const age = Math.max(0, time - sproutTime[idx]);
+            if (age < 1.2) {
+              const p = age / 1.2;
+              sprout = 0.1 + 0.9 * (1 + Math.sin(p * Math.PI) * 0.18) * p;
+            }
+          }
+
+          const yaw = fractH * Math.PI * 2;
+          const phase = fractH * 6.283;
+          pushCrystal(wx, wy, wz, stage * sprout, yaw, phase, isVoltaic, 180 + idx);
+        }
+      }
+    }
+
+    this.viridianInstCount = virCount;
+    this.voltaicInstCount = volCount;
+    this.crystalInstCount = virCount + volCount;
+    const gl = this.gl;
+    if (virCount > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this._crystalInstVbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, virData.subarray(0, virCount * 8));
+    }
+    if (volCount > 0 && splitVoltaicMesh) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this._voltaicInstVbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, volData.subarray(0, volCount * 8));
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
+
+  _gatherPointLights(sim, camera) {
+    const posRad = this._pointLightPosRad;
+    const colInt = this._pointLightColor;
+    let count = 0;
+
+    const pushLight = (x, y, z, radius, r, g, b, intensity) => {
+      if (count >= MAX_POINT_LIGHTS) return;
+      const o = count * 4;
+      posRad[o] = x;
+      posRad[o + 1] = y;
+      posRad[o + 2] = z;
+      posRad[o + 3] = radius;
+      colInt[o] = r;
+      colInt[o + 1] = g;
+      colInt[o + 2] = b;
+      colInt[o + 3] = intensity;
+      count++;
+    };
+
+    // Priority 1: explicit simulation dynamic lights + active explosion/prism FX
+    const simLights = sim?.lights || [];
+    for (let i = 0; i < simLights.length && count < MAX_POINT_LIGHTS; i++) {
+      const l = simLights[i];
+      if (!l) continue;
+      const fade = clamp((l.life ?? 1) / Math.max(0.01, l.maxLife ?? 1), 0, 1);
+      pushLight(
+        l.x, l.y ?? 1.2, l.z,
+        l.radius ?? 9.0,
+        l.r ?? 0.5, l.g ?? 1.0, l.b ?? 0.6,
+        (l.intensity ?? 2.0) * fade,
+      );
+    }
+
+    const effects = sim?.effects || sim?.fx || [];
+    for (let i = 0; i < effects.length && count < MAX_POINT_LIGHTS; i++) {
+      const fx = effects[i];
+      if (!fx) continue;
+      const kind = fx.kind || fx.type;
+      if (kind === 'explosion' || kind === 'crystalDetonate' || kind === 'voltaic_burst' || kind === 'voltaic' || kind === 'prism' || fx.light) {
+        const life = fx.life ?? 1.0;
+        const maxLife = fx.maxLife ?? 1.0;
+        const fade = clamp(life / Math.max(0.01, maxLife), 0, 1);
+        const isVoltaic = kind === 'crystalDetonate' || kind === 'voltaic_burst' || kind === 'voltaic' || kind === 'prism';
+        const c = isVoltaic ? PALETTE.vitrix.voltaicGlow : PALETTE.fx.explosionOrange;
+        pushLight(
+          fx.x,
+          (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 1.2,
+          fx.z,
+          fx.radius ?? (fx.big ? 11.0 : 7.0),
+          c[0],
+          c[1],
+          c[2],
+          fade * (fx.big ? 2.2 : 1.4),
+        );
+      }
+    }
+
+    // Priority 2: brightest crystal clusters closest to camera target
+    const addCrystalLights = (buf, bufCount) => {
+      if (bufCount <= 0 || count >= MAX_POINT_LIGHTS) return;
+      const candidates = [];
+      const cx = camera.targetX;
+      const cz = camera.targetZ;
+      const step = Math.max(1, Math.floor(bufCount / 40));
+      for (let i = 0; i < bufCount; i += step) {
+        const o = i * 8;
+        const wx = buf[o];
+        const wy = buf[o + 1];
+        const wz = buf[o + 2];
+        const scale = buf[o + 3];
+        const type = buf[o + 6];
+        const d2 = (wx - cx) * (wx - cx) + (wz - cz) * (wz - cz);
+        if (d2 < 38 * 38) {
+          candidates.push({ wx, wy, wz, scale, type, score: d2 - scale * 40 });
+        }
+      }
+      candidates.sort((a, b) => a.score - b.score);
+      for (let i = 0; i < candidates.length && count < MAX_POINT_LIGHTS; i++) {
+        const k = candidates[i];
+        const c = k.type > 0.5 ? PALETTE.vitrix.voltaicGlow : PALETTE.vitrix.viridianGlow;
+        pushLight(k.wx, k.wy + 1.0, k.wz, 6.8 + k.scale * 2.5, c[0], c[1], c[2], 0.85 * k.scale);
+      }
+    };
+    addCrystalLights(this._voltaicInstData, this.voltaicInstCount);
+    addCrystalLights(this.crystalInstData, this.viridianInstCount);
+
+    this._pointLightCount = count;
+  }
+
+  _updateLightMatrix(camera) {
+    const halfSpan = 48.0;
+    const texelWorld = (halfSpan * 2.0) / SHADOW_RES;
+
+    // Snap target to shadow map texel grid to prevent shimmering when panning
+    const tx = Math.round(camera.targetX / texelWorld) * texelWorld;
+    const tz = Math.round(camera.targetZ / texelWorld) * texelWorld;
+
+    this._lightTarget[0] = tx;
+    this._lightTarget[1] = 0;
+    this._lightTarget[2] = tz;
+
+    const dist = 70.0;
+    this._lightEye[0] = tx + this.sunDir[0] * dist;
+    this._lightEye[1] = this.sunDir[1] * dist;
+    this._lightEye[2] = tz + this.sunDir[2] * dist;
+
+    Mat4.lookAt(this._lightView, this._lightEye, this._lightTarget, this._lightUp);
+    Mat4.ortho(this._lightProj, -halfSpan, halfSpan, -halfSpan, halfSpan, 5.0, 155.0);
+    Mat4.multiply(this._lightViewProj, this._lightProj, this._lightView);
+  }
+
+  _bindCommonLightingUniforms(program, camera, time) {
+    const gl = this.gl;
+    const u = program._uniforms;
+
+    if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+    if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera.view);
+    if (u.uLightViewProj) gl.uniformMatrix4fv(u.uLightViewProj, false, this._lightViewProj);
+
+    if (u.uSunDir) gl.uniform3fv(u.uSunDir, this.sunDir);
+    if (u.uSunColor) gl.uniform3fv(u.uSunColor, this.sunColor);
+    if (u.uSkyAmbient) gl.uniform3fv(u.uSkyAmbient, this.skyAmbient);
+    if (u.uShadowTint) gl.uniform3fv(u.uShadowTint, this.shadowTint);
+    if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.inkColor);
+    if (u.uCameraPos) gl.uniform3fv(u.uCameraPos, camera.eye);
+
+    if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, this.mapWorldSize);
+    if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.ignoreFog ? 1.0 : 0.0);
+    if (u.uTime) gl.uniform1f(u.uTime, time);
+
+    if (u.uPointLightCount) gl.uniform1i(u.uPointLightCount, this._pointLightCount);
+    if (u['uPointLightPosRad[0]'] || u.uPointLightPosRad) {
+      gl.uniform4fv(u['uPointLightPosRad[0]'] || u.uPointLightPosRad, this._pointLightPosRad);
+    }
+    if (u['uPointLightColor[0]'] || u.uPointLightColor) {
+      gl.uniform4fv(u['uPointLightColor[0]'] || u.uPointLightColor, this._pointLightColor);
+    }
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
+    if (u.uShadowMap) gl.uniform1i(u.uShadowMap, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.procTex.hatchTex);
+    if (u.uHatchTex) gl.uniform1i(u.uHatchTex, 1);
+
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.fogTex);
+    if (u.uFogTex) gl.uniform1i(u.uFogTex, 2);
+  }
+
+  _computeNormalMat3(m) {
+    // Upper-left 3x3 inverse transpose for uniform/non-uniform scaling
+    const a00 = m[0], a01 = m[1], a02 = m[2];
+    const a10 = m[4], a11 = m[5], a12 = m[6];
+    const a20 = m[8], a21 = m[9], a22 = m[10];
+
+    const b01 = a22 * a11 - a12 * a21;
+    const b11 = -a22 * a10 + a12 * a20;
+    const b21 = a21 * a10 - a11 * a20;
+    let det = a00 * b01 + a01 * b11 + a02 * b21;
+    if (!det) {
+      this._normalMat.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+      return this._normalMat;
+    }
+    det = 1.0 / det;
+    const out = this._normalMat;
+    out[0] = b01 * det;
+    out[1] = (-a22 * a01 + a02 * a21) * det;
+    out[2] = (a12 * a01 - a02 * a11) * det;
+    out[3] = b11 * det;
+    out[4] = (a22 * a00 - a02 * a20) * det;
+    out[5] = (-a12 * a00 + a02 * a10) * det;
+    out[6] = b21 * det;
+    out[7] = (-a21 * a00 + a01 * a20) * det;
+    out[8] = (a11 * a00 - a01 * a10) * det;
+    return out;
+  }
+
+  _computePartMatrix(out, parentMat, part, entity, isBuilding, time, sim, allParts = null) {
+    const role = part.role || 'body';
+    const pivot = part.pivot || [0, 0, 0];
+    let rx = 0, ry = 0, rz = 0;
+    let tx = 0, ty = 0, tz = 0;
+    let sx = 1, sy = 1, sz = 1;
+
+    if (isBuilding) {
+      const teamState = sim?.teams?.[entity.team];
+      const lowPower = entity.lowPower || teamState?.lowPower || sim?.lowPower?.[entity.faction];
+      const powerMult = lowPower ? 0.35 : 1.0;
+
+      if (role === 'radar' || role === 'dish') {
+        ry = time * 0.8;
+      } else if (role === 'crane') {
+        const active = entity.active || (teamState?.queues?.building?.length > 0 || teamState?.queues?.vehicle?.length > 0);
+        ry = active ? Math.sin(time * 1.4) * 0.35 : 0;
+      } else if (role === 'turbine') {
+        ry = time * 3.8 * powerMult;
+      } else if (role === 'ring' || role === 'holo') {
+        ry = -time * 1.6 * powerMult;
+        ty = Math.sin(time * 2.0) * 0.15;
+      } else if (role === 'beacon') {
+        const pulse = entity.unloading ? 1.0 + 0.15 * Math.sin(time * 8.0) : 1.0;
+        sx = pulse; sy = pulse; sz = pulse;
+      } else if (role === 'crusher') {
+        ry = entity.unloading ? time * 5.2 : time * 0.8;
+      } else if (role === 'cargo' && entity.type === 'silo') {
+        const cap = Math.max(1, teamState?.storageCap || 1500);
+        const fill = clamp((teamState?.credits || 500) / cap, 0.15, 1.0);
+        sy = fill;
+      } else if (role === 'turret' || role === 'head') {
+        ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+      } else if (role === 'barrel') {
+        if (!part.parent) ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+        tz = entity.recoil ? entity.recoil * 0.7 : 0;
+      } else if (role === 'spire' || role === 'crystal') {
+        const charge = entity.charge || 0;
+        ry = time * (0.9 + charge * 4.5);
+        ty = charge * 0.25;
+      }
+    } else {
+      const walkPhase = entity.walkPhase || 0;
+      const spd = Math.hypot(entity.vx || 0, entity.vz || 0);
+      const moving = entity.moving || spd > 0.2 || (entity.speedNow ?? 0) > 0.2;
+      const stateStr = String(entity.state || '').toLowerCase();
+
+      if (role === 'chassis' || role === 'body') {
+        if (entity.type === 'harvester' && moving) {
+          rx = Math.sin(time * 9.0) * 0.03;
+        } else if (entity.type === 'scout') {
+          rz = entity.roll ?? clamp((entity.angularVel || 0) * 0.15, -0.18, 0.18);
+        } else if (moving && (entity.type === 'droid' || entity.type === 'purge')) {
+          ty = Math.abs(Math.sin(walkPhase)) * 0.06;
+        }
+      } else if (role === 'jaw' || role === 'scoop') {
+        if (stateStr === 'harvesting') {
+          rx = -0.05 + Math.sin(time * Math.PI * 2 * 4.5) * 0.2;
+        }
+      } else if (role === 'cargo') {
+        const cap = entity.cargoCapacity || entity.cargoCap || UNITS.harvester.cargoCapacity || 35;
+        const frac = clamp((entity.cargo || 0) / cap, 0, 1);
+        sy = Math.max(0.05, frac);
+      } else if (role === 'turret') {
+        ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+      } else if (role === 'barrel') {
+        if (!part.parent) ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+        tz = entity.recoil ? entity.recoil : 0;
+      } else if (role === 'torso') {
+        ty = moving ? Math.abs(Math.sin(walkPhase)) * 0.12 : 0;
+        ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+      } else if (role === 'legL') {
+        rx = moving ? Math.sin(walkPhase) * 0.45 : 0;
+      } else if (role === 'legR') {
+        rx = moving ? -Math.sin(walkPhase) * 0.45 : 0;
+      }
+    }
+
+    let baseMat = parentMat;
+    if (part.parent && allParts) {
+      const parentPart = allParts.find((p) => p.role === part.parent);
+      if (parentPart) {
+        const pPivot = parentPart.pivot || [0, 0, 0];
+        const pYaw = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+        // Apply parent's rotation around parent pivot, and child pivot is local relative to parent pivot in models.js
+        const tmpA = Mat4.create();
+        const tmpB = Mat4.create();
+        const tmpC = Mat4.create();
+        Mat4.fromTRS(tmpA, pPivot[0], pPivot[1], pPivot[2], 0, pYaw, 0, 1, 1, 1);
+        Mat4.fromTRS(tmpB, pivot[0], pivot[1], pivot[2], rx, ry, rz, sx, sy, sz);
+        Mat4.multiply(tmpC, tmpA, tmpB);
+        Mat4.fromTRS(tmpA, -(pPivot[0] + pivot[0]), -(pPivot[1] + pivot[1]), -(pPivot[2] + pivot[2]), 0, 0, 0, 1, 1, 1);
+        Mat4.multiply(tmpB, tmpC, tmpA);
+        // Also apply recoil translation along turret's forward direction before un-pivoting
+        if (tz !== 0) {
+          Mat4.fromTRS(tmpA, pPivot[0], pPivot[1], pPivot[2], 0, pYaw, 0, 1, 1, 1);
+          Mat4.fromTRS(tmpC, pivot[0], pivot[1], pivot[2] + tz, rx, ry, rz, sx, sy, sz);
+          Mat4.multiply(tmpB, tmpA, tmpC);
+          Mat4.fromTRS(tmpA, -(pPivot[0] + pivot[0]), -(pPivot[1] + pivot[1]), -(pPivot[2] + pivot[2]), 0, 0, 0, 1, 1, 1);
+          Mat4.multiply(tmpC, tmpB, tmpA);
+          Mat4.multiply(out, parentMat, tmpC);
+        } else {
+          Mat4.multiply(out, parentMat, tmpB);
+        }
+        return;
+      }
+    }
+
+    if (rx === 0 && ry === 0 && rz === 0 && tx === 0 && ty === 0 && tz === 0 && sx === 1 && sy === 1 && sz === 1) {
+      out.set(baseMat);
+      return;
+    }
+
+    // Pivot transform: T(pivot + offset) * R * S * T(-pivot)
+    const [px, py, pz] = pivot;
+    Mat4.fromTRS(this._partMat, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
+    Mat4.fromTRS(this._invPivotMat, -px, -py, -pz, 0, 0, 0, 1, 1, 1);
+    Mat4.multiply(this._localPartMat, this._partMat, this._invPivotMat);
+    Mat4.multiply(out, baseMat, this._localPartMat);
+  }
+
+  _buildRenderables(sim, time, alpha) {
+    const drawList = [];
+    let objCounter = 1;
+    const models = this.modelLibrary?.models || {};
+
+    // Buildings
+    const buildings = sim?.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
+      const model = models[b.type];
+      if (!model || !model.parts) continue;
+
+      const def = BUILDINGS[b.type] || { w: 2, h: 2 };
+      const bw = b.w ?? def.w;
+      const bh = b.h ?? def.h;
+      const wx = b.x ?? ((b.tx + bw * 0.5) * TILE_SIZE);
+      const wz = b.z ?? ((b.tz + bh * 0.5) * TILE_SIZE);
+      const wy = b.y ?? this.sampleTerrainHeight(wx, wz);
+      const buildProg = b.buildProgress ?? (b.built === false ? 0.5 : 1.0);
+      const scaleY = buildProg < 1.0 ? 0.25 + 0.75 * buildProg : 1.0;
+
+      const faction = b.faction || sim?.teams?.[b.team]?.faction || (b.team === 1 ? 'glassbone' : 'ironbloom');
+      drawList.push({
+        entity: b,
+        model,
+        isBuilding: true,
+        wx,
+        wy,
+        wz,
+        yaw: b.yaw || 0,
+        sx: 1,
+        sy: scaleY,
+        sz: 1,
+        objectId: encodeObjectId(objCounter++),
+        factionColors: getFactionColors(faction),
+        emissiveBoost: b.type === 'obelisk' ? 1.0 + (b.charge || 0) * 1.5 : 1.0,
+        buildProgress: buildProg,
+        hitFlash: b.hitFlash || 0,
+      });
+    }
+
+    // Units
+    const units = sim?.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
+      const model = models[u.type];
+      if (!model || !model.parts) continue;
+
+      const wx = lerp(u.prevX ?? u.x, u.x, alpha);
+      const wz = lerp(u.prevZ ?? u.z, u.z, alpha);
+      const wy = u.y ?? this.sampleTerrainHeight(wx, wz);
+      const yaw = lerpAngle(u.prevYaw ?? u.yaw ?? 0, u.yaw ?? 0, alpha);
+      const faction = u.faction || sim?.teams?.[u.team]?.faction || (u.team === 1 ? 'glassbone' : 'ironbloom');
+
+      drawList.push({
+        entity: u,
+        model,
+        isBuilding: false,
+        wx,
+        wy,
+        wz,
+        yaw,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+        objectId: encodeObjectId(objCounter++),
+        factionColors: getFactionColors(faction),
+        emissiveBoost: 1.0,
+        buildProgress: 1.0,
+        hitFlash: u.hitFlash || 0,
+      });
+    }
+
+    // Seep Mother Nodes
+    const seeps = sim?.seeps || sim?.map?.seepNodes || sim?.map?.seeps || this.map?.seepNodes || this.map?.seeps || [];
+    const seepModel = this.modelLibrary?.crystals?.seep;
+    if (seepModel) {
+      const parts = seepModel.parts || [seepModel];
+      for (let i = 0; i < seeps.length; i++) {
+        const s = seeps[i];
+        if (!s) continue;
+        const wx = s.x ?? ((s.tx + 0.5) * TILE_SIZE);
+        const wz = s.z ?? ((s.tz + 0.5) * TILE_SIZE);
+        const wy = s.y ?? this.sampleTerrainHeight(wx, wz);
+        drawList.push({
+          entity: s,
+          model: { parts },
+          isBuilding: true,
+          wx,
+          wy,
+          wz,
+          yaw: s.yaw || 0,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+          objectId: encodeObjectId(objCounter++),
+          factionColors: {
+            primary: PALETTE.vitrix.voltaicMid,
+            secondary: PALETTE.vitrix.viridianCore,
+            accent: PALETTE.terrain.cliff,
+          },
+          emissiveBoost: 1.15 + 0.25 * Math.sin(time * 2.5 + i),
+          buildProgress: 1.0,
+          hitFlash: 0,
+        });
+      }
+    }
+
+    // Static Map Props
+    const propModels = this.modelLibrary?.props || {};
+    for (let i = 0; i < this.staticProps.length; i++) {
+      const p = this.staticProps[i];
+      if (!p) continue;
+      const pm = propModels[p.type] || propModels.ruin;
+      if (!pm) continue;
+      const parts = pm.parts || [pm];
+      const wx = p.x ?? 0;
+      const wz = p.z ?? 0;
+      const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
+      const sc = p.scale ?? 1.0;
+      drawList.push({
+        entity: p,
+        model: { parts },
+        isBuilding: false,
+        wx,
+        wy,
+        wz,
+        yaw: p.yaw || 0,
+        sx: sc,
+        sy: sc,
+        sz: sc,
+        objectId: encodeObjectId(objCounter++),
+        factionColors: getFactionColors('ironbloom'),
+        emissiveBoost: 1.0,
+        buildProgress: 1.0,
+        hitFlash: 0,
+      });
+    }
+
+    return drawList;
+  }
+
+  _drawShadowPass(drawList, sim, time) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+    gl.viewport(0, 0, SHADOW_RES, SHADOW_RES);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
+    const prog = this.programs.shadowDepth;
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(prog._uniforms.uLightViewProj, false, this._lightViewProj);
+
+    for (let i = 0; i < drawList.length; i++) {
+      const item = drawList[i];
+      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
+      const parts = item.model.parts;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        if (!part.vao || !part.indexCount) continue;
+        this._computePartMatrix(
+          this._worldPartMat,
+          this._modelMat,
+          part,
+          item.entity,
+          item.isBuilding,
+          time,
+          sim,
+          parts,
+        );
+        gl.uniformMatrix4fv(prog._uniforms.uModel, false, this._worldPartMat);
+        gl.bindVertexArray(part.vao);
+        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+        this._stats.drawCalls++;
+        this._stats.triangles += part.indexCount / 3;
+      }
+    }
+
+    // Instanced crystals cast shadows
+    const drawShadowCrystalBatch = (mesh, instCount) => {
+      if (instCount <= 0 || !mesh) return;
+      const instVao = this._crystalVaos.get(mesh);
+      if (!instVao) return;
+      const sProg = this.programs.shadowInstanced;
+      gl.useProgram(sProg);
+      gl.uniformMatrix4fv(sProg._uniforms.uLightViewProj, false, this._lightViewProj);
+      gl.bindVertexArray(instVao);
+      gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, instCount);
+      this._stats.drawCalls++;
+      this._stats.triangles += (mesh.indexCount / 3) * instCount;
+    };
+    drawShadowCrystalBatch(this._viridianMesh, this.viridianInstCount);
+    if (this._voltaicMesh && this._voltaicMesh !== this._viridianMesh) {
+      drawShadowCrystalBatch(this._voltaicMesh, this.voltaicInstCount);
+    }
+
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  _drawGBufferPass(drawList, sim, camera, time) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
+    gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
+
+    // Clear each MRT attachment cleanly
+    gl.clearBufferfv(gl.COLOR, 0, [PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);
+    gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 1.0, 0.0]);
+    gl.clearBufferfv(gl.COLOR, 2, [0.0, 0.0, 0.0, 1.0]);
+    gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
+    // 1. Terrain
+    if (this.terrainMesh && this.terrainMesh.vao) {
+      const tProg = this.programs.terrainCel;
+      gl.useProgram(tProg);
+      this._bindCommonLightingUniforms(tProg, camera, time);
+
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.procTex.noiseTex);
+      if (tProg._uniforms.uNoiseTex) gl.uniform1i(tProg._uniforms.uNoiseTex, 3);
+
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.rootTex);
+      if (tProg._uniforms.uRootTex) gl.uniform1i(tProg._uniforms.uRootTex, 4);
+
+      gl.bindVertexArray(this.terrainMesh.vao);
+      gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
+      this._stats.drawCalls++;
+      this._stats.triangles += this.terrainMesh.indexCount / 3;
+    }
+
+    // 2. Buildings, Units, Seeps, Props
+    if (drawList.length > 0) {
+      const mProg = this.programs.meshCel;
+      const u = mProg._uniforms;
+      gl.useProgram(mProg);
+      this._bindCommonLightingUniforms(mProg, camera, time);
+
+      for (let i = 0; i < drawList.length; i++) {
+        const item = drawList[i];
+        Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
+
+        gl.uniform1f(u.uObjectId, item.objectId);
+        gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
+        gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
+        gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
+        gl.uniform1f(u.uHitFlash, item.hitFlash);
+        gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
+        gl.uniform1f(u.uBuildProgress, item.buildProgress);
+
+        const parts = item.model.parts;
+        for (let p = 0; p < parts.length; p++) {
+          const part = parts[p];
+          if (!part.vao || !part.indexCount) continue;
+
+          this._computePartMatrix(
+            this._worldPartMat,
+            this._modelMat,
+            part,
+            item.entity,
+            item.isBuilding,
+            time,
+            sim,
+            parts,
+          );
+          gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
+          gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._worldPartMat));
+
+          // Cargo color override on Bulk Harvester rear cargo mesh
+          if (!item.isBuilding && part.role === 'cargo') {
+            const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
+            const cCol = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
+            gl.uniform3fv(u.uTint, cCol);
+          } else {
+            gl.uniform3f(u.uTint, 1, 1, 1);
+          }
+
+          gl.bindVertexArray(part.vao);
+          gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+          this._stats.drawCalls++;
+          this._stats.triangles += part.indexCount / 3;
+        }
+      }
+    }
+
+    // 3. Instanced Vitrix Crystals (Viridian + Voltaic)
+    const drawCrystalBatch = (mesh, instCount) => {
+      if (instCount <= 0 || !mesh) return;
+      const instVao = this._crystalVaos.get(mesh);
+      if (!instVao) return;
+      const cProg = this.programs.crystalInstanced;
+      gl.useProgram(cProg);
+      this._bindCommonLightingUniforms(cProg, camera, time);
+      gl.bindVertexArray(instVao);
+      gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, instCount);
+      this._stats.drawCalls++;
+      this._stats.triangles += (mesh.indexCount / 3) * instCount;
+    };
+    drawCrystalBatch(this._viridianMesh, this.viridianInstCount);
+    if (this._voltaicMesh && this._voltaicMesh !== this._viridianMesh) {
+      drawCrystalBatch(this._voltaicMesh, this.voltaicInstCount);
+    }
+
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  _drawBloomPass() {
+    const gl = this.gl;
+    const b = this.bloom;
+    const prog = this.programs.bloomBlur;
+    const u = prog._uniforms;
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gl.useProgram(prog);
+    gl.bindVertexArray(this.quad.vao);
+    gl.uniform2f(u.uTexelSize, 1 / b.width, 1 / b.height);
+
+    // Pass 1: Horizontal RT2 -> bloomA
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboA);
+    gl.viewport(0, 0, b.width, b.height);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt2);
+    gl.uniform1i(u.uTex, 0);
+    gl.uniform2f(u.uDirection, 1, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // Pass 2: Vertical bloomA -> bloomB
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboB);
+    gl.bindTexture(gl.TEXTURE_2D, b.texA);
+    gl.uniform2f(u.uDirection, 0, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // Pass 3 & 4: Soften wide glow radius
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboA);
+    gl.bindTexture(gl.TEXTURE_2D, b.texB);
+    gl.uniform2f(u.uDirection, 1.5, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboB);
+    gl.bindTexture(gl.TEXTURE_2D, b.texA);
+    gl.uniform2f(u.uDirection, 0, 1.5);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    this._stats.drawCalls += 4;
+    this._stats.triangles += 8;
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  _drawCompositePass() {
+    const gl = this.gl;
+    const prog = this.programs.composite;
+    const u = prog._uniforms;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+
+    gl.useProgram(prog);
+    gl.bindVertexArray(this.quad.vao);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt0);
+    gl.uniform1i(u.uColorTex, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
+    gl.uniform1i(u.uNormalDepthIdTex, 1);
+
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.bloom.texB);
+    gl.uniform1i(u.uBloomTex, 2);
+
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt2);
+    gl.uniform1i(u.uEmissiveTex, 3);
+
+    gl.uniform2f(u.uResolution, this.width, this.height);
+    gl.uniform3fv(u.uInkColor, this.inkColor);
+    gl.uniform1f(u.uBloomStrength, 0.92);
+
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    this._stats.drawCalls++;
+    this._stats.triangles += 2;
+    gl.bindVertexArray(null);
+  }
+
+  // ---- Dynamic FX Geometry Helpers ----
+
+  _ensureFxCapacity(extraVerts, extraIndices) {
+    if (this._fxVertCount + extraVerts > this._fxVerts.length / VERTEX_STRIDE_FLOATS) {
+      const next = new Float32Array(this._fxVerts.length * 2);
+      next.set(this._fxVerts);
+      this._fxVerts = next;
+    }
+    if (this._fxIndexCount + extraIndices > this._fxIndices.length) {
+      const next = new Uint32Array(this._fxIndices.length * 2);
+      next.set(this._fxIndices);
+      this._fxIndices = next;
+    }
+  }
+
+  _pushFxVert(x, y, z, u, v, r, g, b, emissive, alpha, mode, skipDepth = 0) {
+    const o = this._fxVertCount * VERTEX_STRIDE_FLOATS;
+    const arr = this._fxVerts;
+    arr[o] = x;
+    arr[o + 1] = y;
+    arr[o + 2] = z;
+    arr[o + 3] = skipDepth;
+    arr[o + 4] = 1;
+    arr[o + 5] = 0;
+    arr[o + 6] = u;
+    arr[o + 7] = v;
+    arr[o + 8] = r;
+    arr[o + 9] = g;
+    arr[o + 10] = b;
+    arr[o + 11] = emissive;
+    arr[o + 12] = alpha;
+    arr[o + 13] = mode;
+    return this._fxVertCount++;
+  }
+
+  _pushFxQuad(p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0) {
+    this._ensureFxCapacity(4, 6);
+    const v0 = this._pushFxVert(p0[0], p0[1], p0[2], 0, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth);
+    const v1 = this._pushFxVert(p1[0], p1[1], p1[2], 1, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth);
+    const v2 = this._pushFxVert(p2[0], p2[1], p2[2], 1, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth);
+    const v3 = this._pushFxVert(p3[0], p3[1], p3[2], 0, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth);
+    const idx = this._fxIndices;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v1;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v3;
+  }
+
+  _pushGroundLine(ax, ay, az, bx, by, bz, halfWidth, col, emissive, alpha, skipDepth = 0) {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz) || 1;
+    const px = (-dz / len) * halfWidth;
+    const pz = (dx / len) * halfWidth;
+    this._pushFxQuad(
+      [ax - px, ay, az - pz],
+      [ax + px, ay, az + pz],
+      [bx + px, by, bz + pz],
+      [bx - px, by, bz - pz],
+      col,
+      emissive,
+      alpha,
+      0.0,
+      skipDepth,
+    );
+  }
+
+  _pushBillboardQuad(cx, cy, cz, halfW, halfH, camera, col, emissive, alpha, mode) {
+    // Extract camera right & up vectors from view matrix rows
+    const v = camera.view;
+    const rx = v[0], ry = v[4], rz = v[8];
+    const ux = v[1], uy = v[5], uz = v[9];
+    this._pushFxQuad(
+      [cx - rx * halfW - ux * halfH, cy - ry * halfW - uy * halfH, cz - rz * halfW - uz * halfH],
+      [cx + rx * halfW - ux * halfH, cy + ry * halfW - uy * halfH, cz + rz * halfW - uz * halfH],
+      [cx + rx * halfW + ux * halfH, cy + ry * halfW + uy * halfH, cz + rz * halfW + uz * halfH],
+      [cx - rx * halfW + ux * halfH, cy - ry * halfW + uy * halfH, cz - rz * halfW + uz * halfH],
+      col,
+      emissive,
+      alpha,
+      mode,
+      0,
+    );
+  }
+
+  _pushSelectionBrackets(cx, cy, cz, halfW, halfD, col, alpha = 0.95) {
+    const cornerLen = Math.min(halfW, halfD) * 0.45;
+    const lw = 0.08;
+    const y = cy + 0.08;
+    const corners = [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const [sx, sz] = corners[i];
+      const vx = cx + sx * halfW;
+      const vz = cz + sz * halfD;
+      // Horizontal arm
+      this._pushGroundLine(vx, y, vz, vx - sx * cornerLen, y, vz, lw, col, 0.85, alpha, 0);
+      // Vertical arm
+      this._pushGroundLine(vx, y, vz, vx, y, vz - sz * cornerLen, lw, col, 0.85, alpha, 0);
+    }
+  }
+
+  _buildFxBatch(sim, camera, uiState, time, alpha) {
+    this._fxVertCount = 0;
+    this._fxIndexCount = 0;
+
+    const selectedSet = uiState?.selectedIds instanceof Set ? uiState.selectedIds : null;
+
+    // 1. Selection brackets (ref_hud_vfx.png corner bracket style) & Rally lines
+    const buildings = sim?.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
+      const isSelected = b.selected || (selectedSet && selectedSet.has(b.id));
+      if (!isSelected) continue;
+
+      const def = BUILDINGS[b.type] || { w: 2, h: 2 };
+      const bw = (b.w ?? def.w) * TILE_SIZE * 0.5 + 0.25;
+      const bd = (b.h ?? def.h) * TILE_SIZE * 0.5 + 0.25;
+      const bx = b.x ?? ((b.tx + (b.w ?? def.w) * 0.5) * TILE_SIZE);
+      const bz = b.z ?? ((b.tz + (b.h ?? def.h) * 0.5) * TILE_SIZE);
+      const by = b.y ?? this.sampleTerrainHeight(bx, bz);
+      this._pushSelectionBrackets(bx, by, bz, bw, bd, PALETTE.fx.selectGreen, 0.96);
+
+      // Rally line for Droid Assembly / War Foundry
+      if (b.rallyX !== undefined && b.rallyZ !== undefined) {
+        const ry = this.sampleTerrainHeight(b.rallyX, b.rallyZ) + 0.1;
+        const segments = 10;
+        for (let s = 0; s < segments; s += 2) {
+          const t0 = s / segments;
+          const t1 = (s + 1) / segments;
+          this._pushGroundLine(
+            lerp(bx, b.rallyX, t0), lerp(by + 0.2, ry, t0), lerp(bz, b.rallyZ, t0),
+            lerp(bx, b.rallyX, t1), lerp(by + 0.2, ry, t1), lerp(bz, b.rallyZ, t1),
+            0.07,
+            PALETTE.fx.harvestCyan,
+            0.9,
+            0.85,
+            1,
+          );
+        }
+        this._pushFxQuad(
+          [b.rallyX - 0.8, ry, b.rallyZ - 0.8],
+          [b.rallyX + 0.8, ry, b.rallyZ - 0.8],
+          [b.rallyX + 0.8, ry, b.rallyZ + 0.8],
+          [b.rallyX - 0.8, ry, b.rallyZ + 0.8],
+          PALETTE.fx.harvestCyan,
+          1.0,
+          0.95,
+          3.0,
+          1,
+        );
+      }
+    }
+
+    const units = sim?.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
+      const ux = lerp(u.prevX ?? u.x, u.x, alpha);
+      const uz = lerp(u.prevZ ?? u.z, u.z, alpha);
+      const uy = u.y ?? this.sampleTerrainHeight(ux, uz);
+      const rad = (u.radius ?? UNITS[u.type]?.radius ?? 0.65) + 0.3;
+
+      if (u.selected || (selectedSet && selectedSet.has(u.id))) {
+        const col = u.type === 'harvester' ? PALETTE.fx.harvestCyan : PALETTE.fx.selectGreen;
+        this._pushSelectionBrackets(ux, uy, uz, rad, rad, col, 0.95);
+      }
+
+      // Vitrix corrosion hazard ring beneath unshielded droids taking crystal damage
+      if (u.irradiated) {
+        const pulse = 0.55 + 0.45 * Math.sin(time * 8.0 + i);
+        const r = rad * (1.1 + 0.15 * pulse);
+        this._pushFxQuad(
+          [ux - r, uy + 0.06, uz - r],
+          [ux + r, uy + 0.06, uz - r],
+          [ux + r, uy + 0.06, uz + r],
+          [ux - r, uy + 0.06, uz + r],
+          PALETTE.vitrix.viridianCore,
+          1.1,
+          0.7 * pulse,
+          3.0,
+          0,
+        );
+      }
+    }
+
+    // 2. Building Placement Footprint Ghost (uiState.placement)
+    const placement = uiState?.placement;
+    if (placement && placement.tx !== undefined && placement.tz !== undefined) {
+      const def = BUILDINGS[placement.type] || { w: placement.w || 2, h: placement.h || 2 };
+      const pw = placement.w ?? def.w;
+      const ph = placement.h ?? def.h;
+      const validCol = PALETTE.fx.selectGreen;
+      const badCol = PALETTE.fx.attackRed;
+
+      for (let dz = 0; dz < ph; dz++) {
+        for (let dx = 0; dx < pw; dx++) {
+          const tx = placement.tx + dx;
+          const tz = placement.tz + dz;
+          const x0 = tx * TILE_SIZE + 0.06;
+          const x1 = (tx + 1) * TILE_SIZE - 0.06;
+          const z0 = tz * TILE_SIZE + 0.06;
+          const z1 = (tz + 1) * TILE_SIZE - 0.06;
+          const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.12;
+          const tileValid = placement.tileMask
+            ? Boolean(placement.tileMask[dz * pw + dx])
+            : Boolean(placement.valid);
+          const col = tileValid ? validCol : badCol;
+          this._pushFxQuad(
+            [x0, y, z0],
+            [x1, y, z0],
+            [x1, y, z1],
+            [x0, y, z1],
+            col,
+            0.85,
+            0.88,
+            4.0,
+            1,
+          );
+        }
+      }
+    }
+
+    // 3. Projectiles
+    const projectiles = sim?.projectiles || [];
+    for (let i = 0; i < projectiles.length; i++) {
+      const p = projectiles[i];
+      if (!p) continue;
+      const pKind = p.kind || p.type;
+      const px = lerp(p.prevX ?? p.x, p.x, alpha);
+      const py = lerp(p.prevY ?? p.y ?? 0.8, p.y ?? 0.8, alpha);
+      const pz = lerp(p.prevZ ?? p.z, p.z, alpha);
+
+      if (pKind === 'chem') {
+        this._pushBillboardQuad(px, py, pz, 0.34, 0.34, camera, PALETTE.vitrix.viridianCore, 1.2, 0.95, 1.0);
+      } else if (pKind === 'mortar' || pKind === 'shell') {
+        const col = pKind === 'mortar' ? PALETTE.fx.explosionOrange : PALETTE.fx.explosionCore;
+        this._pushBillboardQuad(px, py, pz, 0.32, 0.32, camera, col, 1.4, 1.0, 1.0);
+      } else {
+        // Tracer streak
+        const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : 0);
+        const vz = p.vz ?? (p.tz !== undefined ? p.tz - p.z : 0);
+        const vLen = Math.hypot(vx, vz) || 1;
+        const tail = 1.1;
+        const tx = px - (vx / vLen) * tail;
+        const tz = pz - (vz / vLen) * tail;
+        this._pushGroundLine(tx, py, tz, px, py, pz, 0.08, PALETTE.fx.explosionCore, 1.5, 0.98, 0);
+      }
+    }
+
+    // 3b. Instant Prism Obelisk & Harvester Scoop Beams
+    const beams = sim?.beams || [];
+    for (let i = 0; i < beams.length; i++) {
+      const bm = beams[i];
+      if (!bm) continue;
+      const fade = clamp((bm.life ?? 0.25) / Math.max(0.01, bm.maxLife ?? 0.25), 0, 1);
+      const ax = bm.x0, ay = bm.y0, az = bm.z0;
+      const bx = bm.x1, by = bm.y1, bz = bm.z1;
+      const segs = 7;
+      let prevX = ax, prevY = ay, prevZ = az;
+      for (let s = 1; s <= segs; s++) {
+        const frac = s / segs;
+        const jitter = s === segs ? 0 : 0.42 * Math.sin(time * 55 + s * 4.7 + i);
+        const nx = lerp(ax, bx, frac) + jitter;
+        const ny = lerp(ay, by, frac) + Math.cos(time * 48 + s * 3.1) * (s === segs ? 0 : 0.26);
+        const nz = lerp(az, bz, frac) - jitter * 0.7;
+        this._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.22 * fade, PALETTE.vitrix.voltaicMid, 1.8, 0.78 * fade, 0);
+        this._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.08 * fade, PALETTE.vitrix.voltaicCore, 2.2, 0.98 * fade, 0);
+        prevX = nx; prevY = ny; prevZ = nz;
+      }
+    }
+
+    // 4. FX / Beams / Particles / Ground Ripples
+    const effects = sim?.effects || sim?.fx || [];
+    for (let i = 0; i < effects.length; i++) {
+      const fx = effects[i];
+      if (!fx) continue;
+      const fxKind = fx.kind || fx.type;
+      const life = fx.life ?? 0.5;
+      const maxLife = fx.maxLife ?? 0.5;
+      const t = clamp(1.0 - life / Math.max(0.01, maxLife), 0, 1);
+      const fade = clamp(1.0 - t, 0, 1);
+
+      if (fxKind === 'prism' || fxKind === 'beam') {
+        const ax = fx.x1 ?? fx.x0 ?? fx.x;
+        const ay = fx.y1 ?? fx.y0 ?? (this.sampleTerrainHeight(ax, fx.z1 ?? fx.z0 ?? fx.z) + 2.2);
+        const az = fx.z1 ?? fx.z0 ?? fx.z;
+        const bx = fx.x2 ?? fx.tx ?? ax;
+        const by = fx.y2 ?? (this.sampleTerrainHeight(bx, fx.z2 ?? fx.tz ?? az) + 0.8);
+        const bz = fx.z2 ?? fx.tz ?? az;
+
+        const segs = 7;
+        let prevX = ax, prevY = ay, prevZ = az;
+        for (let s = 1; s <= segs; s++) {
+          const frac = s / segs;
+          const jitter = s === segs ? 0 : 0.45 * Math.sin(time * 55 + s * 4.7 + i);
+          const nx = lerp(ax, bx, frac) + jitter;
+          const ny = lerp(ay, by, frac) + Math.cos(time * 48 + s * 3.1) * (s === segs ? 0 : 0.28);
+          const nz = lerp(az, bz, frac) - jitter * 0.7;
+          this._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.24 * fade, PALETTE.vitrix.voltaicMid, 1.8, 0.78 * fade, 0);
+          this._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.08 * fade, PALETTE.vitrix.voltaicCore, 2.2, 0.98 * fade, 0);
+          prevX = nx; prevY = ny; prevZ = nz;
+        }
+      } else if (fxKind === 'ripple' || fxKind === 'ring' || fxKind === 'build_slam') {
+        const r = (fx.radius || 1.6) * (0.4 + 0.8 * t);
+        const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.1;
+        const col = fx.color || (fx.attack ? PALETTE.fx.attackRed : fxKind === 'build_slam' ? PALETTE.factions.ironbloom.secondary : PALETTE.fx.selectGreen);
+        this._pushFxQuad(
+          [fx.x - r, y, fx.z - r],
+          [fx.x + r, y, fx.z - r],
+          [fx.x + r, y, fx.z + r],
+          [fx.x - r, y, fx.z + r],
+          col,
+          1.1,
+          fade,
+          3.0,
+          1,
+        );
+      } else if (fxKind === 'smoke' || fxKind === 'spore') {
+        const col = fxKind === 'spore' ? PALETTE.vitrix.viridianMid : PALETTE.fx.smoke;
+        const r = (fx.size || 0.7) * (0.7 + t * 0.9);
+        this._pushBillboardQuad(fx.x, fx.y ?? 1.0, fx.z, r, r, camera, col, fxKind === 'spore' ? 0.5 : 0.0, fade * 0.85, 2.0);
+      } else if (fxKind === 'explosion' || fxKind === 'crystalDetonate' || fxKind === 'voltaic_burst' || fxKind === 'voltaic' || fxKind === 'burst') {
+        const isVol = fxKind === 'crystalDetonate' || fxKind === 'voltaic_burst' || fxKind === 'voltaic';
+        const coreCol = isVol ? PALETTE.vitrix.voltaicCore : PALETTE.fx.explosionCore;
+        const outerCol = isVol ? PALETTE.vitrix.voltaicMid : PALETTE.fx.explosionOrange;
+        const r = (fx.radius || (fx.big ? 3.2 : 1.6)) * (0.35 + 0.85 * Math.sin(t * Math.PI * 0.5));
+        const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.6;
+        this._pushBillboardQuad(fx.x, y, fx.z, r, r, camera, outerCol, 1.5, fade * 0.9, 1.0);
+        this._pushBillboardQuad(fx.x, y + 0.15, fx.z, r * 0.55, r * 0.55, camera, coreCol, 2.0, fade, 1.0);
+        this._pushFxQuad(
+          [fx.x - r * 1.15, y - 0.45, fx.z - r * 1.15],
+          [fx.x + r * 1.15, y - 0.45, fx.z - r * 1.15],
+          [fx.x + r * 1.15, y - 0.45, fx.z + r * 1.15],
+          [fx.x - r * 1.15, y - 0.45, fx.z + r * 1.15],
+          outerCol,
+          1.2,
+          fade * 0.85,
+          3.0,
+          0,
+        );
+      } else if (fxKind === 'harvest') {
+        const col = fx.variant === 2 ? PALETTE.vitrix.voltaicCore : PALETTE.vitrix.viridianCore;
+        const r = (fx.size || 0.35) * (0.6 + 0.6 * fade);
+        this._pushBillboardQuad(fx.x, fx.y ?? 0.8, fx.z, r, r, camera, col, 1.6, fade, 1.0);
+      } else {
+        const col = fx.color || PALETTE.fx.explosionCore;
+        const r = fx.size || 0.25;
+        this._pushBillboardQuad(fx.x, fx.y ?? 0.6, fx.z, r, r, camera, col, 1.4, fade, 1.0);
+      }
+    }
+
+    // 5. UI temporary ripples & order markers
+    const uiRipples = uiState?.ripples || [];
+    for (let i = 0; i < uiRipples.length; i++) {
+      const rp = uiRipples[i];
+      if (!rp) continue;
+      const age = time - (rp.startTime ?? time);
+      const dur = rp.duration ?? 0.55;
+      if (age < 0 || age > dur) continue;
+      const t = age / dur;
+      const fade = 1 - t;
+      const r = (rp.radius ?? 1.4) * (0.4 + 0.8 * t);
+      const y = this.sampleTerrainHeight(rp.x, rp.z) + 0.1;
+      const col = rp.color || PALETTE.fx.selectGreen;
+      this._pushFxQuad(
+        [rp.x - r, y, rp.z - r],
+        [rp.x + r, y, rp.z - r],
+        [rp.x + r, y, rp.z + r],
+        [rp.x - r, y, rp.z + r],
+        col,
+        1.1,
+        fade,
+        3.0,
+        1,
+      );
+    }
+    const orderMarkers = uiState?.orderMarkers || [];
+    for (let i = 0; i < orderMarkers.length; i++) {
+      const om = orderMarkers[i];
+      if (!om) continue;
+      const age = time - (om.bornAt ?? time);
+      const dur = 0.65;
+      if (age < 0 || age > dur) continue;
+      const t = age / dur;
+      const fade = 1 - t;
+      const r = 1.3 * (0.35 + 0.85 * t);
+      const y = (om.wy ?? this.sampleTerrainHeight(om.wx, om.wz)) + 0.12;
+      const col = om.kind === 'attack' ? PALETTE.fx.attackRed : om.kind === 'harvest' ? PALETTE.fx.harvestCyan : PALETTE.fx.selectGreen;
+      this._pushFxQuad(
+        [om.wx - r, y, om.wz - r],
+        [om.wx + r, y, om.wz - r],
+        [om.wx + r, y, om.wz + r],
+        [om.wx - r, y, om.wz + r],
+        col,
+        1.2,
+        fade,
+        3.0,
+        1,
+      );
+    }
+  }
+
+  _drawFxPass(camera) {
+    if (this._fxIndexCount === 0) return;
+    const gl = this.gl;
+
+    this.fxBatch.update(
+      this._fxVerts,
+      this._fxVertCount,
+      this._fxIndices,
+      this._fxIndexCount,
+    );
+
+    const prog = this.programs.fxOverlay;
+    const u = prog._uniforms;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+    gl.uniformMatrix4fv(u.uView, false, camera.view);
+    gl.uniform2f(u.uResolution, this.width, this.height);
+    gl.uniform3fv(u.uInkColor, this.inkColor);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
+    gl.uniform1i(u.uDepthTex, 0);
+
+    gl.bindVertexArray(this.fxBatch.vao);
+    gl.drawElements(gl.TRIANGLES, this._fxIndexCount, gl.UNSIGNED_INT, 0);
+
+    this._stats.drawCalls++;
+    this._stats.triangles += this._fxIndexCount / 3;
+    this._stats.fxVertices = this._fxVertCount;
+
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
+  }
+
+  /**
+   * Render a full battlefield frame from sim state, camera, and UI overlay state.
+   */
+  render(sim, camera, uiState = null, time = 0, alpha = 1) {
+    this._stats.drawCalls = 0;
+    this._stats.triangles = 0;
+    this._stats.fxVertices = 0;
+
+    camera.setAspect(this.width, this.height);
+
+    this._updateMapDataTextures(sim);
+    this._gatherCrystalInstances(sim, time);
+    this._gatherPointLights(sim, camera);
+    this._updateLightMatrix(camera);
+
+    this._stats.crystalInstances = this.crystalInstCount;
+    this._stats.pointLights = this._pointLightCount;
+
+    const drawList = this._buildRenderables(sim, time, alpha);
+
+    this._drawShadowPass(drawList, sim, time);
+    this._drawGBufferPass(drawList, sim, camera, time);
+    this._drawBloomPass();
+    this._drawCompositePass();
+
+    this._buildFxBatch(sim, camera, uiState, time, alpha);
+    this._drawFxPass(camera);
+  }
+
+  getStats() {
+    return { ...this._stats };
+  }
+
+  dispose() {
+    const gl = this.gl;
+    this._disposeRenderTargets();
+    if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
+    if (this.shadowDepthTex) gl.deleteTexture(this.shadowDepthTex);
+    if (this.rootTex) gl.deleteTexture(this.rootTex);
+    if (this.fogTex) gl.deleteTexture(this.fogTex);
+    if (this._crystalInstVbo) gl.deleteBuffer(this._crystalInstVbo);
+    if (this._voltaicInstVbo) gl.deleteBuffer(this._voltaicInstVbo);
+    for (const vao of this._crystalVaos.values()) {
+      gl.deleteVertexArray(vao);
+    }
+    this._crystalVaos.clear();
+    if (this._ownsTerrainMesh && this.terrainMesh) {
+      destroyMesh(gl, this.terrainMesh);
+    }
+    this.procTex.dispose();
+    this.quad.dispose();
+    this.fxBatch.dispose();
+    for (const prog of Object.values(this.programs)) {
+      gl.deleteProgram(prog);
+    }
+  }
+}
+
+/**
+ * Lightweight preview renderer for tools/mesh-preview.html.
+ * Renders a single unit, building, crystal, or prop on an orbital turntable
+ * using the full MRT + Sobel ink + cel-shading + bloom pipeline.
+ */
+export function createPreviewRenderer(canvas, modelLibrary) {
+  const renderer = new ComicRenderer(canvas, modelLibrary);
+  renderer.ignoreFog = true;
+
+  // Build a small concrete/dirt preview plinth (16x16 tiles centered at (80, 80))
+  const size = 16;
+  const tiles = new Array(size * size).fill('concrete');
+  const heights = new Float32Array(size * size);
+  renderer.initMap({ size, tiles, heights });
+
+  const view = Mat4.create();
+  const proj = Mat4.create();
+  const viewProj = Mat4.create();
+  const invViewProj = Mat4.create();
+  const eye = new Float32Array(3);
+  const target = new Float32Array([16, 1.2, 16]);
+  const up = new Float32Array([0, 1, 0]);
+
+  const previewCam = {
+    targetX: 16,
+    targetZ: 16,
+    eye,
+    view,
+    proj,
+    viewProj,
+    invViewProj,
+    setAspect(w, h) {
+      Mat4.perspective(this.proj, (34 * Math.PI) / 180, Math.max(0.1, w / Math.max(1, h)), 0.5, 160);
+    },
+  };
+
+  return {
+    gl: renderer.gl,
+    renderer,
+    resize(w, h) {
+      renderer.resize(w, h);
+    },
+    renderModel(key, faction = 'ironbloom', time = 0, options = {}) {
+      const dist = options.distance ?? 13.5;
+      const pitch = options.pitch ?? 0.48;
+      const yaw = options.yaw ?? time * 0.55;
+
+      eye[0] = target[0] + Math.sin(yaw) * Math.cos(pitch) * dist;
+      eye[1] = target[1] + Math.sin(pitch) * dist;
+      eye[2] = target[2] + Math.cos(yaw) * Math.cos(pitch) * dist;
+      Mat4.lookAt(view, eye, target, up);
+      previewCam.setAspect(renderer.width, renderer.height);
+      Mat4.multiply(viewProj, proj, view);
+      Mat4.invert(invViewProj, viewProj);
+
+      const isBuilding = Boolean(BUILDINGS[key]);
+      const isUnit = Boolean(UNITS[key]);
+      const sim = {
+        buildings: isBuilding
+          ? [{ id: 1, type: key, faction, x: 16, z: 16, y: 0, yaw: 0, built: true, buildProgress: 1, active: true, charge: 0.5 }]
+          : [],
+        units: isUnit
+          ? [{ id: 1, type: key, faction, x: 16, z: 16, y: 0, yaw: 0, state: options.state || 'idle', cargo: 20, cargoCap: 35, walkPhase: time * 5.0, moving: Boolean(options.moving) }]
+          : [],
+        crystals: key === 'viridian' || key === 'voltaic'
+          ? [{ x: 16, z: 16, y: 0, amount: 95, type: key, scale: 1.25 }]
+          : [],
+        seeps: key === 'seep' ? [{ x: 16, z: 16, y: 0 }] : [],
+      };
+
+      renderer.render(sim, previewCam, null, time, 1);
+    },
+    dispose() {
+      renderer.dispose();
+    },
+  };
+}

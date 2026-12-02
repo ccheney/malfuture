@@ -1,0 +1,855 @@
+/**
+ * Input Controller for POSTFLESH:
+ * - Left-click selection, double-click visible type select, Shift-click toggle, marquee drag
+ * - Context-sensitive right-click smart orders (Attack, Harvest, Return Cargo, Move, Set Rally)
+ * - Building placement snapping & validation
+ * - Camera pan (WASD / Arrows / Middle-mouse drag / optional edge-scroll), wheel zoom, Q/E/R yaw
+ * - Control groups 1..5 & Ctrl+1..5, hotkeys A/S/H/Space/F/P/M/Esc
+ */
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane, projectToScreen } from '../engine/math.js';
+import { BUILDINGS } from './config.js';
+
+export class InputController {
+  constructor(canvas, {
+    camera,
+    getSim,
+    uiState,
+    audio,
+    isModalOpen,
+    onTogglePause,
+    onToggleMute,
+    onOpenHelp,
+    onJumpToAlert,
+    onModeChange,
+  }) {
+    this.canvas = canvas;
+    this.camera = camera;
+    this.getSim = getSim;
+    this.uiState = uiState;
+    this.audio = audio;
+    this.isModalOpen = isModalOpen || (() => false);
+    this.onTogglePause = onTogglePause || (() => {});
+    this.onToggleMute = onToggleMute || (() => {});
+    this.onOpenHelp = onOpenHelp || (() => {});
+    this.onJumpToAlert = onJumpToAlert || (() => {});
+    this.onModeChange = onModeChange || (() => {});
+
+    this.keysDown = new Set();
+    this.edgeScrollEnabled = false;
+    this.pointerClientX = 0;
+    this.pointerClientY = 0;
+    this.pointerInside = false;
+
+    this._leftDown = false;
+    this._leftStartX = 0;
+    this._leftStartY = 0;
+    this._midDragging = false;
+    this._midLastX = 0;
+    this._midLastY = 0;
+
+    this._lastClickTime = 0;
+    this._lastClickEntityId = null;
+    this._lastGroupTapTime = 0;
+    this._lastGroupTapNum = 0;
+
+    this.groups = new Map(); // groupNum (1..5) -> Set<entityId>
+
+    this._bindEvents();
+  }
+
+  _bindEvents() {
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.canvas.addEventListener('pointerenter', () => {
+      this.pointerInside = true;
+    });
+    this.canvas.addEventListener('pointerleave', () => {
+      this.pointerInside = false;
+    });
+
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.isModalOpen()) return;
+      this.audio?.unlock?.();
+      this._updatePointerPos(e);
+
+      if (e.button === 1 || (e.button === 0 && e.altKey)) {
+        this._midDragging = true;
+        this._midLastX = e.clientX;
+        this._midLastY = e.clientY;
+        this.canvas.setPointerCapture?.(e.pointerId);
+        return;
+      }
+
+      if (e.button === 0) {
+        this._handleLeftDown(e);
+      } else if (e.button === 2) {
+        this._handleRightClick(e);
+      }
+    });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      this._updatePointerPos(e);
+      if (this.isModalOpen()) return;
+
+      if (this._midDragging) {
+        const dx = e.clientX - this._midLastX;
+        const dy = e.clientY - this._midLastY;
+        this._midLastX = e.clientX;
+        this._midLastY = e.clientY;
+        this._panByScreenDelta(dx, dy);
+        return;
+      }
+
+      if (this._leftDown && !this.uiState.placement.active && this.uiState.mode === 'normal') {
+        const dist = Math.hypot(e.clientX - this._leftStartX, e.clientY - this._leftStartY);
+        if (dist > 6) {
+          this.uiState.marquee.active = true;
+          this.uiState.marquee.x1 = this.pointerClientX;
+          this.uiState.marquee.y1 = this.pointerClientY;
+        }
+      }
+
+      if (this.uiState.placement.active) {
+        this._updatePlacementPreview();
+      }
+    });
+
+    const endPointer = (e) => {
+      if (this._midDragging && (e.button === 1 || e.button === 0)) {
+        this._midDragging = false;
+        if (this.canvas.hasPointerCapture?.(e.pointerId)) {
+          this.canvas.releasePointerCapture(e.pointerId);
+        }
+        return;
+      }
+
+      if (e.button === 0 && this._leftDown) {
+        this._leftDown = false;
+        if (this.canvas.hasPointerCapture?.(e.pointerId)) {
+          this.canvas.releasePointerCapture(e.pointerId);
+        }
+        if (this.uiState.marquee.active) {
+          this._finishMarqueeSelection(e.shiftKey);
+        } else {
+          this._finishLeftClick(e);
+        }
+      }
+    };
+
+    this.canvas.addEventListener('pointerup', endPointer);
+    this.canvas.addEventListener('pointercancel', endPointer);
+
+    this.canvas.addEventListener('wheel', (e) => {
+      if (this.isModalOpen()) return;
+      e.preventDefault();
+      if (typeof this.camera.zoomBy === 'function') {
+        this.camera.zoomBy(e.deltaY * 0.03);
+      } else if (typeof this.camera.zoom === 'function') {
+        this.camera.zoom(e.deltaY);
+      } else if (typeof this.camera.adjustHeight === 'function') {
+        this.camera.adjustHeight(e.deltaY * 0.03);
+      }
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => this._onKeyDown(e));
+    window.addEventListener('keyup', (e) => {
+      this.keysDown.delete(e.code);
+    });
+    window.addEventListener('blur', () => {
+      this.keysDown.clear();
+      this._leftDown = false;
+      this._midDragging = false;
+      this.uiState.marquee.active = false;
+    });
+  }
+
+  _updatePointerPos(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointerClientX = e.clientX - rect.left;
+    this.pointerClientY = e.clientY - rect.top;
+  }
+
+  _panByScreenDelta(dx, dy) {
+    const speedScale = (this.camera.height || this.camera.distance || 36) * 0.0022;
+    if (typeof this.camera.panBy === 'function') {
+      this.camera.panBy(-dx * speedScale, -dy * speedScale, false);
+    } else if (typeof this.camera.panScreen === 'function') {
+      this.camera.panScreen(-dx * speedScale, -dy * speedScale);
+    } else if (typeof this.camera.pan === 'function') {
+      const yaw = this.camera.yaw ?? Math.PI * 0.25;
+      const cos = Math.cos(yaw);
+      const sin = Math.sin(yaw);
+      const sx = -dx * speedScale;
+      const sz = -dy * speedScale;
+      this.camera.pan(sx * cos - sz * sin, sx * sin + sz * cos);
+    }
+  }
+
+  screenToWorld(sx, sy) {
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    if (typeof this.camera.screenToWorld === 'function') {
+      const res = this.camera.screenToWorld(sx, sy, w, h);
+      if (res) return { wx: res.x ?? res[0], wy: res.y ?? res[1] ?? 0, wz: res.z ?? res[2] };
+    }
+    if (!this.camera.invViewProj) return null;
+    const ndcX = (sx / w) * 2 - 1;
+    const ndcY = 1 - (sy / h) * 2;
+    const ray = unprojectRay(ndcX, ndcY, this.camera.invViewProj);
+    const hit = rayIntersectsPlane(ray, 0);
+    if (!hit) return null;
+    return { wx: hit[0], wy: hit[1], wz: hit[2] };
+  }
+
+  _updatePlacementPreview() {
+    const sim = this.getSim();
+    const p = this.uiState.placement;
+    if (!sim || !p.active) return;
+
+    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+    if (!world) {
+      p.valid = false;
+      return;
+    }
+    const def = BUILDINGS[p.type];
+    const bw = def?.w || 2;
+    const bh = def?.h || 2;
+    const tx = clamp(Math.floor(world.wx / TILE_SIZE - (bw - 1) * 0.5), 0, MAP_SIZE - bw);
+    const tz = clamp(Math.floor(world.wz / TILE_SIZE - (bh - 1) * 0.5), 0, MAP_SIZE - bh);
+    p.tx = tx;
+    p.tz = tz;
+    p.valid = typeof sim.canPlaceBuilding === 'function'
+      ? Boolean(sim.canPlaceBuilding(sim.playerTeam ?? 0, p.type, tx, tz))
+      : true;
+  }
+
+  _handleLeftDown(e) {
+    if (this.uiState.placement.active) {
+      this._updatePlacementPreview();
+      return;
+    }
+    if (this.uiState.mode !== 'normal') return;
+
+    this._leftDown = true;
+    this._leftStartX = e.clientX;
+    this._leftStartY = e.clientY;
+    this.uiState.marquee.active = false;
+    this.uiState.marquee.x0 = this.pointerClientX;
+    this.uiState.marquee.y0 = this.pointerClientY;
+    this.uiState.marquee.x1 = this.pointerClientX;
+    this.uiState.marquee.y1 = this.pointerClientY;
+    this.canvas.setPointerCapture?.(e.pointerId);
+  }
+
+  _finishLeftClick(e) {
+    const sim = this.getSim();
+    if (!sim) return;
+    const playerTeam = sim.playerTeam ?? 0;
+
+    // 1. Building placement
+    if (this.uiState.placement.active) {
+      this._updatePlacementPreview();
+      const p = this.uiState.placement;
+      if (p.valid && typeof sim.placeBuilding === 'function') {
+        const placed = sim.placeBuilding(playerTeam, p.type, p.tx, p.tz);
+        if (placed !== false) {
+          this.audio?.playBuildComplete?.() ?? this.audio?.playClick?.();
+          p.active = false;
+          p.type = null;
+          this.onModeChange();
+        }
+      } else {
+        this.audio?.playClick?.();
+      }
+      return;
+    }
+
+    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+
+    // 2. Attack-Move mode
+    if (this.uiState.mode === 'attackMove') {
+      if (world) {
+        const unitIds = this._getSelectedFriendlyUnitIds(sim);
+        if (unitIds.length > 0) {
+          sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove: true });
+          this._pushMarker(world.wx, world.wz, 'attack');
+          this.audio?.playClick?.();
+        }
+      }
+      this.uiState.mode = 'normal';
+      this.onModeChange();
+      return;
+    }
+
+    // 3. Rally mode
+    if (this.uiState.mode === 'rally') {
+      if (world) {
+        const bIds = this._getSelectedFriendlyBuildingIds(sim);
+        if (bIds.length > 0) {
+          this._setRally(sim, bIds, world.wx, world.wz);
+          this._pushMarker(world.wx, world.wz, 'rally');
+          this.audio?.playClick?.();
+        }
+      }
+      this.uiState.mode = 'normal';
+      this.onModeChange();
+      return;
+    }
+
+    // 4. Repair / Sell mode
+    if (this.uiState.mode === 'repair' || this.uiState.mode === 'sell') {
+      const hitB = this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, playerTeam);
+      if (hitB) {
+        if (this.uiState.mode === 'repair') {
+          if (typeof sim.repairBuilding === 'function') sim.repairBuilding(playerTeam, hitB.id);
+          else if (typeof sim.toggleRepair === 'function') sim.toggleRepair(hitB.id);
+          else hitB.repairing = !hitB.repairing;
+          this.audio?.playClick?.();
+        } else {
+          if (typeof sim.sellBuilding === 'function') sim.sellBuilding(playerTeam, hitB.id);
+          this.audio?.playUnload?.() ?? this.audio?.playClick?.();
+        }
+      }
+      return;
+    }
+
+    // 5. Normal selection (unit first, then building)
+    const hitUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY);
+    const hitBuilding = hitUnit ? null : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY);
+    const hit = hitUnit || hitBuilding;
+
+    const now = performance.now();
+    if (hit && hit.team === playerTeam && hitUnit && now - this._lastClickTime < 360 && this._lastClickEntityId === hit.id) {
+      // Double-click: select all visible friendly units of same type
+      this._selectAllVisibleOfType(sim, hit.type);
+      this._lastClickTime = 0;
+      this._lastClickEntityId = null;
+      this.audio?.playClick?.();
+      return;
+    }
+
+    this._lastClickTime = now;
+    this._lastClickEntityId = hit ? hit.id : null;
+
+    if (!hit) {
+      if (!e.shiftKey) {
+        this.uiState.selectedIds = [];
+      }
+      return;
+    }
+
+    if (e.shiftKey) {
+      const idx = this.uiState.selectedIds.indexOf(hit.id);
+      if (idx >= 0) {
+        this.uiState.selectedIds.splice(idx, 1);
+      } else {
+        this.uiState.selectedIds.push(hit.id);
+      }
+    } else {
+      this.uiState.selectedIds = [hit.id];
+    }
+    this.audio?.playClick?.();
+  }
+
+  _finishMarqueeSelection(shiftKey) {
+    const sim = this.getSim();
+    const m = this.uiState.marquee;
+    m.active = false;
+    if (!sim || !this.camera.viewProj) return;
+
+    const minX = Math.min(m.x0, m.x1);
+    const maxX = Math.max(m.x0, m.x1);
+    const minY = Math.min(m.y0, m.y1);
+    const maxY = Math.max(m.y0, m.y1);
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    const playerTeam = sim.playerTeam ?? 0;
+
+    const picked = [];
+    for (const u of sim.units || []) {
+      if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
+      const scr = projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + 0.6, u.z ?? u.wz ?? 0, this.camera.viewProj, w, h);
+      if (!scr || !scr.visible) continue;
+      if (scr.x >= minX && scr.x <= maxX && scr.y >= minY && scr.y <= maxY) {
+        picked.push(u);
+      }
+    }
+
+    // Prioritize combat units over harvesters if mixed? Keep all friendly units unless huge mix, or keep all units:
+    if (picked.length > 0) {
+      const combat = picked.filter((u) => u.type !== 'harvester');
+      const finalUnits = combat.length > 0 ? combat : picked;
+      const ids = finalUnits.map((u) => u.id);
+      if (shiftKey) {
+        const set = new Set(this.uiState.selectedIds);
+        for (const id of ids) set.add(id);
+        this.uiState.selectedIds = [...set];
+      } else {
+        this.uiState.selectedIds = ids;
+      }
+      this.audio?.playClick?.();
+    } else if (!shiftKey) {
+      this.uiState.selectedIds = [];
+    }
+  }
+
+  _selectAllVisibleOfType(sim, unitType) {
+    if (!this.camera.viewProj) return;
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    const playerTeam = sim.playerTeam ?? 0;
+    const ids = [];
+    for (const u of sim.units || []) {
+      if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam || u.type !== unitType) continue;
+      const scr = projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + 0.6, u.z ?? u.wz ?? 0, this.camera.viewProj, w, h);
+      if (scr && scr.visible && scr.x >= 0 && scr.x <= w && scr.y >= 0 && scr.y <= h) {
+        ids.push(u.id);
+      }
+    }
+    if (ids.length > 0) {
+      this.uiState.selectedIds = ids;
+    }
+  }
+
+  _handleRightClick(e) {
+    const sim = this.getSim();
+    if (!sim) return;
+    const playerTeam = sim.playerTeam ?? 0;
+
+    // Cancel placement or special cursor mode on right-click
+    if (this.uiState.placement.active) {
+      this.uiState.placement.active = false;
+      this.uiState.placement.type = null;
+      this.onModeChange();
+      this.audio?.playClick?.();
+      return;
+    }
+    if (this.uiState.mode !== 'normal') {
+      this.uiState.mode = 'normal';
+      this.onModeChange();
+      this.audio?.playClick?.();
+      return;
+    }
+
+    const selectedUnits = this._getSelectedFriendlyUnits(sim);
+    const selectedBuildings = this._getSelectedFriendlyBuildings(sim);
+
+    if (selectedUnits.length === 0) {
+      if (selectedBuildings.length > 0) {
+        const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+        if (world) {
+          const bIds = selectedBuildings.map((b) => b.id);
+          this._setRally(sim, bIds, world.wx, world.wz);
+          this._pushMarker(world.wx, world.wz, 'rally');
+          this.audio?.playClick?.();
+        }
+      }
+      return;
+    }
+
+    // 1. Check enemy unit or enemy building under cursor -> Attack
+    const enemyUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY, (u) => u.team !== playerTeam);
+    const enemyBuilding = enemyUnit ? null : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, (b) => b.team !== playerTeam);
+    const enemy = enemyUnit || enemyBuilding;
+
+    if (enemy) {
+      const combatIds = selectedUnits.filter((u) => u.type !== 'harvester').map((u) => u.id);
+      const ids = combatIds.length > 0 ? combatIds : selectedUnits.map((u) => u.id);
+      sim.issueAttack?.(ids, enemy.id);
+      this._pushMarker(enemy.x ?? enemy.wx ?? 0, enemy.z ?? enemy.wz ?? 0, 'attack');
+      this.audio?.playClick?.();
+      return;
+    }
+
+    // 2. Check friendly Refinery if Harvester is selected -> Return Cargo
+    const harvIds = selectedUnits.filter((u) => u.type === 'harvester').map((u) => u.id);
+    if (harvIds.length > 0) {
+      const friendlyRef = this._pickBuildingAtScreen(
+        sim,
+        this.pointerClientX,
+        this.pointerClientY,
+        (b) => b.team === playerTeam && b.type === 'refinery'
+      );
+      if (friendlyRef) {
+        if (typeof sim.issueReturnCargo === 'function') {
+          sim.issueReturnCargo(harvIds, friendlyRef.id);
+        } else {
+          sim.issueMove?.(harvIds, friendlyRef.x, friendlyRef.z, { returnCargo: true, targetId: friendlyRef.id });
+        }
+        this._pushMarker(friendlyRef.x ?? 0, friendlyRef.z ?? 0, 'harvest');
+        this.audio?.playClick?.();
+        return;
+      }
+    }
+
+    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+    if (!world) return;
+
+    // 3. Check Vitrix crystal tile if Harvester is selected -> Harvest
+    if (harvIds.length > 0) {
+      const crystalTile = this._findCrystalNearWorld(sim, world.wx, world.wz);
+      if (crystalTile) {
+        if (typeof sim.issueHarvest === 'function') {
+          sim.issueHarvest(harvIds, crystalTile.tx, crystalTile.tz);
+        } else {
+          sim.issueMove?.(harvIds, (crystalTile.tx + 0.5) * TILE_SIZE, (crystalTile.tz + 0.5) * TILE_SIZE);
+        }
+        const nonHarvIds = selectedUnits.filter((u) => u.type !== 'harvester').map((u) => u.id);
+        if (nonHarvIds.length > 0) {
+          sim.issueMove?.(nonHarvIds, world.wx, world.wz, { attackMove: false });
+        }
+        this._pushMarker((crystalTile.tx + 0.5) * TILE_SIZE, (crystalTile.tz + 0.5) * TILE_SIZE, 'harvest');
+        this.audio?.playClick?.();
+        return;
+      }
+    }
+
+    // 4. Default ground move
+    const unitIds = selectedUnits.map((u) => u.id);
+    sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove: Boolean(e.ctrlKey) });
+    this._pushMarker(world.wx, world.wz, e.ctrlKey ? 'attack' : 'move');
+    this.audio?.playClick?.();
+  }
+
+  _findCrystalNearWorld(sim, wx, wz) {
+    const amt = sim.crystalSim?.amount || sim.crystals?.amount || sim.crystalAmount;
+    if (!amt) return null;
+    const baseTx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const baseTz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    let best = null;
+    let bestD = Infinity;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = baseTx + dx;
+        const tz = baseTz + dz;
+        if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) continue;
+        if (amt[tz * MAP_SIZE + tx] > 0) {
+          const d = Math.hypot((tx + 0.5) * TILE_SIZE - wx, (tz + 0.5) * TILE_SIZE - wz);
+          if (d < bestD) {
+            bestD = d;
+            best = { tx, tz };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  _pickUnitAtScreen(sim, sx, sy, filterFn = null) {
+    if (!this.camera.viewProj) return null;
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    let best = null;
+    let bestScore = Infinity;
+
+    for (const u of sim.units || []) {
+      if (!u || u.dead || u.hp <= 0) continue;
+      if (filterFn && !filterFn(u)) continue;
+      if (u.team !== (sim.playerTeam ?? 0) && sim.fog?.grid) {
+        const tx = clamp(Math.floor((u.x ?? u.wx ?? 0) / TILE_SIZE), 0, MAP_SIZE - 1);
+        const tz = clamp(Math.floor((u.z ?? u.wz ?? 0) / TILE_SIZE), 0, MAP_SIZE - 1);
+        if (sim.fog.grid[tz * MAP_SIZE + tx] < 2) continue;
+      }
+      const scr = projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + 0.65, u.z ?? u.wz ?? 0, this.camera.viewProj, w, h);
+      if (!scr || !scr.visible) continue;
+      const hitR = u.type === 'harvester' || u.type === 'siege' || u.type === 'tank' ? 24 : 18;
+      const dist = Math.hypot(scr.x - sx, scr.y - sy);
+      if (dist <= hitR && dist < bestScore) {
+        bestScore = dist;
+        best = u;
+      }
+    }
+    return best;
+  }
+
+  _pickBuildingAtScreen(sim, sx, sy, teamOrFilter = null) {
+    const filterFn = typeof teamOrFilter === 'function'
+      ? teamOrFilter
+      : typeof teamOrFilter === 'number'
+        ? (b) => b.team === teamOrFilter
+        : null;
+
+    const world = this.screenToWorld(sx, sy);
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+
+    let best = null;
+    let bestDist = Infinity;
+
+    for (const b of sim.buildings || []) {
+      if (!b || b.dead || b.hp <= 0) continue;
+      if (filterFn && !filterFn(b)) continue;
+
+      const bw = (b.w ?? 2) * TILE_SIZE * 0.52;
+      const bh = (b.h ?? 2) * TILE_SIZE * 0.52;
+      const bx = b.x ?? b.wx ?? 0;
+      const bz = b.z ?? b.wz ?? 0;
+
+      if (world && Math.abs(world.wx - bx) <= bw && Math.abs(world.wz - bz) <= bh) {
+        return b;
+      }
+
+      if (this.camera.viewProj) {
+        const scr = projectToScreen(bx, (b.y ?? 0) + 1.2, bz, this.camera.viewProj, w, h);
+        if (scr && scr.visible) {
+          const d = Math.hypot(scr.x - sx, scr.y - sy);
+          const hitR = Math.max(24, (b.w ?? 2) * 14);
+          if (d <= hitR && d < bestDist) {
+            bestDist = d;
+            best = b;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  _getSelectedFriendlyUnits(sim) {
+    const playerTeam = sim.playerTeam ?? 0;
+    const set = new Set(this.uiState.selectedIds);
+    return (sim.units || []).filter((u) => u && !u.dead && u.hp > 0 && u.team === playerTeam && set.has(u.id));
+  }
+
+  _getSelectedFriendlyUnitIds(sim) {
+    return this._getSelectedFriendlyUnits(sim).map((u) => u.id);
+  }
+
+  _getSelectedFriendlyBuildings(sim) {
+    const playerTeam = sim.playerTeam ?? 0;
+    const set = new Set(this.uiState.selectedIds);
+    return (sim.buildings || []).filter((b) => b && !b.dead && b.hp > 0 && b.team === playerTeam && set.has(b.id));
+  }
+
+  _getSelectedFriendlyBuildingIds(sim) {
+    return this._getSelectedFriendlyBuildings(sim).map((b) => b.id);
+  }
+
+  _setRally(sim, buildingIds, wx, wz) {
+    if (typeof sim.setRallyPoint === 'function') {
+      for (const bId of buildingIds) {
+        sim.setRallyPoint(bId, wx, wz);
+      }
+      return;
+    }
+    const idSet = new Set(buildingIds);
+    for (const b of sim.buildings || []) {
+      if (b && idSet.has(b.id) && (b.type === 'droidbay' || b.type === 'factory')) {
+        b.rallyPoint = { x: wx, z: wz };
+      }
+    }
+  }
+
+  _pushMarker(wx, wz, kind) {
+    const sim = this.getSim();
+    const wy = sim?.map?.getHeightAtWorld?.(wx, wz) ?? 0.2;
+    this.uiState.orderMarkers.push({
+      wx,
+      wy: wy + 0.15,
+      wz,
+      kind,
+      bornAt: performance.now() * 0.001,
+    });
+  }
+
+  _onKeyDown(e) {
+    if (this.isModalOpen()) return;
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    this.keysDown.add(e.code);
+
+    const sim = this.getSim();
+    if (!sim) return;
+
+    // Control groups 1..5
+    if (e.code >= 'Digit1' && e.code <= 'Digit5') {
+      const num = Number(e.code.slice(-1));
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        this._assignGroup(sim, num);
+      } else {
+        this._recallGroup(sim, num);
+      }
+      return;
+    }
+
+    switch (e.code) {
+      case 'KeyQ':
+        this.camera.nudgeYaw?.(-Math.PI / 9);
+        break;
+      case 'KeyE':
+        this.camera.nudgeYaw?.(Math.PI / 9);
+        break;
+      case 'KeyR':
+        this.camera.resetYaw?.();
+        break;
+      case 'KeyA':
+        if (this._getSelectedFriendlyUnitIds(sim).length > 0) {
+          this.uiState.mode = this.uiState.mode === 'attackMove' ? 'normal' : 'attackMove';
+          this.onModeChange();
+        }
+        break;
+      case 'KeyS': {
+        const ids = this._getSelectedFriendlyUnitIds(sim);
+        if (ids.length > 0) {
+          sim.issueStop?.(ids);
+          this.audio?.playClick?.();
+        }
+        break;
+      }
+      case 'KeyH':
+        this._centerOnHomeYard(sim);
+        break;
+      case 'Space':
+        e.preventDefault();
+        this.onJumpToAlert();
+        break;
+      case 'KeyF':
+        this.uiState.showDebug = !this.uiState.showDebug;
+        break;
+      case 'KeyP':
+        this.onTogglePause();
+        break;
+      case 'KeyM':
+        this.onToggleMute();
+        break;
+      case 'F1':
+        e.preventDefault();
+        this.onOpenHelp();
+        break;
+      case 'Escape':
+        if (this.uiState.placement.active) {
+          this.uiState.placement.active = false;
+          this.uiState.placement.type = null;
+          this.onModeChange();
+        } else if (this.uiState.mode !== 'normal') {
+          this.uiState.mode = 'normal';
+          this.onModeChange();
+        } else {
+          this.uiState.selectedIds = [];
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  _assignGroup(sim, num) {
+    const ids = this._getSelectedFriendlyUnitIds(sim);
+    if (ids.length === 0) return;
+    // Remove these units from any previous group
+    for (const set of this.groups.values()) {
+      for (const id of ids) set.delete(id);
+    }
+    this.groups.set(num, new Set(ids));
+    this._syncGroupLookup();
+    this.audio?.playClick?.();
+  }
+
+  _recallGroup(sim, num) {
+    const set = this.groups.get(num);
+    if (!set || set.size === 0) return;
+    const aliveIds = [];
+    let sumX = 0;
+    let sumZ = 0;
+    let count = 0;
+    const playerTeam = sim.playerTeam ?? 0;
+
+    for (const u of sim.units || []) {
+      if (u && !u.dead && u.hp > 0 && u.team === playerTeam && set.has(u.id)) {
+        aliveIds.push(u.id);
+        sumX += u.x ?? u.wx ?? 0;
+        sumZ += u.z ?? u.wz ?? 0;
+        count++;
+      }
+    }
+
+    if (aliveIds.length === 0) {
+      this.groups.delete(num);
+      this._syncGroupLookup();
+      return;
+    }
+
+    this.uiState.selectedIds = aliveIds;
+    this.audio?.playClick?.();
+
+    const now = performance.now();
+    if (this._lastGroupTapNum === num && now - this._lastGroupTapTime < 350 && count > 0) {
+      this.camera.jumpTo?.(sumX / count, sumZ / count) ?? this.camera.focusOn?.(sumX / count, sumZ / count);
+      this._lastGroupTapTime = 0;
+    } else {
+      this._lastGroupTapNum = num;
+      this._lastGroupTapTime = now;
+    }
+  }
+
+  _syncGroupLookup() {
+    const map = new Map();
+    for (const [num, set] of this.groups.entries()) {
+      for (const id of set) map.set(id, num);
+    }
+    this.uiState.unitToGroup = map;
+  }
+
+  _centerOnHomeYard(sim) {
+    const playerTeam = sim.playerTeam ?? 0;
+    const myBuildings = (sim.buildings || []).filter((b) => b && !b.dead && b.hp > 0 && b.team === playerTeam);
+    const yard = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
+    if (!yard) return;
+    const wx = yard.x ?? yard.wx ?? WORLD_SIZE * 0.5;
+    const wz = yard.z ?? yard.wz ?? WORLD_SIZE * 0.5;
+    if (typeof this.camera.jumpTo === 'function') this.camera.jumpTo(wx, wz);
+    else if (typeof this.camera.focusOn === 'function') this.camera.focusOn(wx, wz);
+  }
+
+  update(dt) {
+    if (this.isModalOpen()) return;
+
+    let forward = 0;
+    let right = 0;
+    if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) forward += 1;
+    if (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown')) {
+      // S without selection or ArrowDown always pans; KeyS when units selected is Stop, so only ArrowDown or KeyS-pan?
+      // Wait: WASD pans! Note: S is both Stop and Back pan in RTS if overloaded, OR KeyS pans when no units or ArrowDown!
+      // Actually in C&C/StarCraft if S is Stop, ArrowDown pans and W/A/S/D only pans if A/S aren't unit hotkeys—wait: prompt explicitly lists:
+      // "Camera pan (WASD / Arrow keys / middle-mouse drag / edge-scroll optional toggle)" AND "`A` attack-move mode, `S` stop"!
+      // Let's keep Arrow keys always panning, and W/D always panning, while KeyS/KeyA pan when pressed continuously OR when no units selected!
+      if (this.keysDown.has('ArrowDown') || this.uiState.selectedIds.length === 0) forward -= 1;
+    }
+    if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) right += 1;
+    if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) {
+      if (this.keysDown.has('ArrowLeft') || this.uiState.selectedIds.length === 0) right -= 1;
+    }
+
+    if (this.edgeScrollEnabled && this.pointerInside) {
+      const margin = 18;
+      const w = this.canvas.clientWidth || 1;
+      const h = this.canvas.clientHeight || 1;
+      if (this.pointerClientX < margin) right -= 1;
+      else if (this.pointerClientX > w - margin) right += 1;
+      if (this.pointerClientY < margin) forward += 1;
+      else if (this.pointerClientY > h - margin) forward -= 1;
+    }
+
+    if (forward !== 0 || right !== 0) {
+      const len = Math.hypot(forward, right) || 1;
+      const panSpeed = 34 * dt;
+      const fx = right / len;
+      const fz = -forward / len;
+      if (typeof this.camera.panBy === 'function') {
+        this.camera.panBy(fx * panSpeed, fz * panSpeed, false);
+      } else if (typeof this.camera.panScreen === 'function') {
+        this.camera.panScreen(fx * panSpeed, fz * panSpeed);
+      } else if (typeof this.camera.pan === 'function') {
+        const yaw = this.camera.yaw ?? Math.PI * 0.25;
+        const cos = Math.cos(yaw);
+        const sin = Math.sin(yaw);
+        this.camera.pan((fx * cos - fz * sin) * panSpeed, (fx * sin + fz * cos) * panSpeed);
+      }
+    }
+
+    if (this.uiState.placement.active) {
+      this._updatePlacementPreview();
+    }
+  }
+}

@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>POSTFLESH — Vitrix Command</title>
+  <link rel="stylesheet" href="./styles/hud.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+    <canvas id="ui-overlay"></canvas>
+
+    <!-- Top-Left Compact Tactical Strip -->
+    <header id="tactical-strip" class="comic-panel" aria-label="Tactical Status Bar">
+      <div class="strip-brand">POSTFLESH</div>
+      <div class="strip-divider" aria-hidden="true"></div>
+      <div id="match-clock" class="strip-clock" title="Match Time">00:00</div>
+      <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Space)">
+        <span class="alert-dot" aria-hidden="true"></span>
+        <span id="alert-text">ALL SYSTEMS NOMINAL</span>
+      </button>
+      <div class="strip-controls">
+        <button type="button" id="btn-speed" class="comic-btn strip-btn" title="Cycle Simulation Speed">1×</button>
+        <button type="button" id="btn-pause" class="comic-btn strip-btn" title="Pause / Resume (P)" aria-pressed="false">PAUSE</button>
+        <button type="button" id="btn-mute" class="comic-btn strip-btn" title="Toggle Audio (M)" aria-pressed="false">SFX</button>
+        <button type="button" id="btn-help" class="comic-btn strip-btn" title="Field Manual (F1)">?</button>
+        <button type="button" id="btn-menu" class="comic-btn strip-btn accent" title="Skirmish Setup / Menu">MENU</button>
+      </div>
+    </header>
+
+    <!-- Placement / Cursor Mode Banner -->
+    <div id="mode-banner" class="mode-banner" hidden>
+      <span id="mode-banner-text">PLACEMENT MODE</span>
+      <span class="mode-banner-hint">Left-click to confirm · Right-click or Esc to cancel</span>
+    </div>
+
+    <!-- Debug Stats Overlay (toggled via F) -->
+    <aside id="debug-panel" class="comic-panel debug-panel" hidden aria-label="Debug Metrics">
+      <div class="debug-title">TELEMETRY</div>
+      <pre id="debug-text"></pre>
+    </aside>
+
+    <!-- Bottom-Left Selected Unit / Building Inspector Card -->
+    <section id="inspector-card" class="comic-panel inspector-card" aria-label="Selected Unit Inspector" hidden>
+      <div class="inspector-emblem-box" id="inspector-emblem" aria-hidden="true"></div>
+      <div class="inspector-body">
+        <div class="inspector-header">
+          <div class="inspector-title-wrap">
+            <h2 id="inspector-name">UNIT</h2>
+            <span id="inspector-sub" class="inspector-sub">READY</span>
+          </div>
+          <div class="inspector-badges">
+            <span id="inspector-kills" class="badge badge-kills" hidden>KILLS 0</span>
+            <span id="inspector-rad" class="badge badge-rad" hidden>RAD HAZARD</span>
+            <span id="inspector-power" class="badge badge-power" hidden>LOW POWER</span>
+          </div>
+        </div>
+
+        <div class="bar-row">
+          <span class="bar-label">HP</span>
+          <div class="bar-track" aria-label="Health">
+            <div id="inspector-hp-fill" class="bar-fill hp-fill"></div>
+          </div>
+          <span id="inspector-hp-text" class="bar-value">0 / 0</span>
+        </div>
+
+        <div id="inspector-cargo-row" class="bar-row" hidden>
+          <span class="bar-label">VITRIX</span>
+          <div class="bar-track" aria-label="Harvester Cargo">
+            <div id="inspector-cargo-fill" class="bar-fill cargo-fill"></div>
+          </div>
+          <span id="inspector-cargo-text" class="bar-value">0 / 35</span>
+        </div>
+
+        <div id="inspector-squad-strip" class="squad-strip" hidden></div>
+
+        <div class="inspector-actions">
+          <button type="button" id="cmd-attack-move" class="comic-btn cmd-btn" title="Attack-Move (A)">
+            <span class="cmd-key">A</span> ATK-MOVE
+          </button>
+          <button type="button" id="cmd-stop" class="comic-btn cmd-btn" title="Stop (S)">
+            <span class="cmd-key">S</span> STOP
+          </button>
+          <button type="button" id="cmd-return" class="comic-btn cmd-btn" title="Return Cargo to Refinery" hidden>
+            UNLOAD
+          </button>
+          <button type="button" id="cmd-rally" class="comic-btn cmd-btn" title="Set Rally Point" hidden>
+            RALLY
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right-Hand 260px Command Sidebar -->
+    <aside id="command-sidebar" aria-label="Command Sidebar">
+      <!-- Docked Vertical Power Meter (Left Edge Wing, matching ref_hud_vfx.png) -->
+      <div id="power-column" class="power-column" title="Grid Power Balance">
+        <div class="power-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16">
+            <polygon points="13,2 4,14 11,14 10,22 20,10 13,10" fill="#8bff54" stroke="#111318" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div id="power-segments" class="power-segments" aria-label="Power Meter"></div>
+        <div id="power-readout" class="power-readout">20/0</div>
+      </div>
+
+      <!-- Main 260px Sidebar Body -->
+      <div class="sidebar-shell">
+        <!-- Halftone Header + Glowing Credits + Storage -->
+        <div class="sidebar-header halftone-bg">
+          <div class="credits-frame">
+            <div class="credits-row">
+              <span class="credits-currency">$</span>
+              <span id="credits-value" class="credits-value">02,400</span>
+            </div>
+            <div class="storage-row">
+              <div class="storage-track" title="Vitrix Credit Storage">
+                <div id="storage-fill" class="storage-fill"></div>
+              </div>
+              <span id="storage-text" class="storage-text">2400/2000</span>
+            </div>
+          </div>
+          <div id="low-power-banner" class="low-power-banner" hidden>LOW POWER — 50% OUTPUT</div>
+        </div>
+
+        <!-- Interactive Tactical Minimap -->
+        <div class="minimap-frame">
+          <canvas id="minimap-canvas" width="228" height="228" aria-label="Battlefield Minimap"></canvas>
+          <div class="minimap-corner tl" aria-hidden="true"></div>
+          <div class="minimap-corner tr" aria-hidden="true"></div>
+          <div class="minimap-corner bl" aria-hidden="true"></div>
+          <div class="minimap-corner br" aria-hidden="true"></div>
+        </div>
+
+        <!-- 3 Build Tabs -->
+        <nav class="build-tabs" aria-label="Production Categories">
+          <button type="button" class="build-tab active" data-tab="structures" aria-pressed="true">
+            <span class="tab-icon" id="tab-icon-structures" aria-hidden="true"></span>
+            <span class="tab-label">STRUCTURES</span>
+          </button>
+          <button type="button" class="build-tab" data-tab="droids" aria-pressed="false">
+            <span class="tab-icon" id="tab-icon-droids" aria-hidden="true"></span>
+            <span class="tab-label">DROIDS</span>
+          </button>
+          <button type="button" class="build-tab" data-tab="vehicles" aria-pressed="false">
+            <span class="tab-icon" id="tab-icon-vehicles" aria-hidden="true"></span>
+            <span class="tab-label">VEHICLES</span>
+          </button>
+        </nav>
+
+        <!-- Production Grid -->
+        <div id="production-grid" class="production-grid" role="region" aria-label="Production Queue"></div>
+
+        <!-- Base Utility Actions: Repair / Sell / Cancel -->
+        <div class="sidebar-footer">
+          <button type="button" id="btn-repair" class="comic-btn util-btn" aria-pressed="false" title="Toggle Structure Repair Cursor">
+            <span class="util-icon" aria-hidden="true">🔧</span> REPAIR
+          </button>
+          <button type="button" id="btn-sell" class="comic-btn util-btn" aria-pressed="false" title="Toggle Structure Sell Cursor">
+            <span class="util-icon" aria-hidden="true">$</span> SELL
+          </button>
+          <button type="button" id="btn-cancel-build" class="comic-btn util-btn danger" title="Cancel Active Queue">
+            CANCEL
+          </button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Skirmish Setup Modal -->
+  <dialog id="skirmish-dialog" class="comic-dialog" aria-labelledby="skirmish-title">
+    <div class="dialog-chrome">
+      <div class="dialog-banner halftone-bg">
+        <div class="banner-kicker">ORBITAL SILO FRACTURE // +50Y</div>
+        <h1 id="skirmish-title" class="comic-title">POSTFLESH</h1>
+        <p class="banner-sub">VITRIX EXTRACTION &amp; TACTICAL WARFARE</p>
+      </div>
+
+      <form id="skirmish-form" method="dialog" class="dialog-body">
+        <fieldset class="setup-group">
+          <legend>SELECT FACTION</legend>
+          <div class="option-grid two-col">
+            <label class="option-card faction-ironbloom">
+              <input type="radio" name="faction" value="ironbloom" checked>
+              <span class="option-card-inner">
+                <span class="option-header">
+                  <span class="faction-swatch ironbloom"></span>
+                  <strong>IRONBLOOM SYNDICATE</strong>
+                </span>
+                <span class="option-desc">Armored blast-plate unionists. +15% unit &amp; building HP, +5% firepower.</span>
+              </span>
+            </label>
+            <label class="option-card faction-glassbone">
+              <input type="radio" name="faction" value="glassbone">
+              <span class="option-card-inner">
+                <span class="option-header">
+                  <span class="faction-swatch glassbone"></span>
+                  <strong>GLASSBONE COLLECTIVE</strong>
+                </span>
+                <span class="option-desc">Hyper-mobile prism runners. +15% unit speed &amp; +20% harvest speed.</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="setup-group">
+          <legend>THEATER MAP (80×80)</legend>
+          <div class="option-grid three-col">
+            <label class="option-card">
+              <input type="radio" name="map" value="rustbasin" checked>
+              <span class="option-card-inner">
+                <strong>RUSTBASIN GULCH</strong>
+                <span class="option-desc">Twin plateaus flanking a toxic marsh &amp; acid-seep valley.</span>
+              </span>
+            </label>
+            <label class="option-card">
+              <input type="radio" name="map" value="bridgehead">
+              <span class="option-card-inner">
+                <strong>ACID BRIDGEHEAD</strong>
+                <span class="option-desc">Highway causeways spanning a glowing Vitrix chasm.</span>
+              </span>
+            </label>
+            <label class="option-card">
+              <input type="radio" name="map" value="caldera">
+              <span class="option-card-inner">
+                <strong>TWIN SEEP CALDERA</strong>
+                <span class="option-desc">Contested terraces around a volatile Voltaic crater.</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="setup-group">
+          <legend>AI OPPONENT</legend>
+          <div class="option-grid two-col">
+            <label class="option-card compact">
+              <input type="radio" name="difficulty" value="normal" checked>
+              <span class="option-card-inner">
+                <strong>NORMAL</strong>
+                <span class="option-desc">Balanced expansion &amp; raid waves.</span>
+              </span>
+            </label>
+            <label class="option-card compact">
+              <input type="radio" name="difficulty" value="brutal">
+              <span class="option-card-inner">
+                <strong>BRUTAL</strong>
+                <span class="option-desc">Aggressive crystal control &amp; flanking armor.</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="dialog-actions">
+          <button type="submit" id="btn-resume-skirmish" value="cancel" class="comic-btn dialog-btn secondary" hidden>RESUME BATTLE</button>
+          <button type="submit" id="btn-deploy-skirmish" value="deploy" class="comic-btn dialog-btn primary" autofocus>DEPLOY COMMAND</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Field Manual / Help Modal -->
+  <dialog id="help-dialog" class="comic-dialog" closedby="any" aria-labelledby="help-title">
+    <div class="dialog-chrome">
+      <div class="dialog-banner halftone-bg compact">
+        <h1 id="help-title" class="comic-title sm">FIELD MANUAL</h1>
+        <form method="dialog">
+          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Field Manual">✕</button>
+        </form>
+      </div>
+      <div class="dialog-body help-body">
+        <div class="help-grid">
+          <section class="help-block">
+            <h2>CONTROLS &amp; HOTKEYS</h2>
+            <dl class="hotkey-list">
+              <div><dt>Left-Click / Drag</dt><dd>Select unit, building, or marquee box</dd></div>
+              <div><dt>Double-Click</dt><dd>Select all visible units of same type</dd></div>
+              <div><dt>Shift + Click</dt><dd>Add or remove from selection</dd></div>
+              <div><dt>Right-Click</dt><dd>Smart Order: Move / Attack / Harvest / Unload / Rally</dd></div>
+              <div><dt>WASD / Arrows</dt><dd>Pan tactical camera (or Middle-Mouse drag)</dd></div>
+              <div><dt>Wheel / Q E / R</dt><dd>Zoom height / Nudge yaw ±20° / Reset yaw</dd></div>
+              <div><dt>1–5 / Ctrl+1–5</dt><dd>Recall control group (2× to center) / Assign group</dd></div>
+              <div><dt>A / S / H / Space</dt><dd>Attack-Move / Stop / Home Yard / Jump to Alert</dd></div>
+              <div><dt>P / M / F</dt><dd>Pause / Mute SFX / Debug Telemetry</dd></div>
+            </dl>
+          </section>
+
+          <section class="help-block">
+            <h2>VITRIX ECOLOGY</h2>
+            <ul class="manual-notes">
+              <li><strong class="viridian">Viridian Vitrix ($14/unit):</strong> Standard crystal bloom. Underground roots spread before surface spires erupt; spreads 2.2× faster near toxic marsh &amp; acid seeps.</li>
+              <li><strong class="voltaic">Voltaic Vitrix ($26/unit):</strong> Rare cyan crystal. High yield, heavy radiation, and <strong>chain-detonates</strong> under explosive fire!</li>
+              <li><strong>Vitrix Corrosion:</strong> Unshielded Enforcer Droids corrode inside crystal fields. Use <em>Purge Droids</em> or armored vehicles.</li>
+              <li><strong>Storage &amp; Power:</strong> Build <em>Crystal Silos</em> to expand credit cap and <em>Turbine Plants</em> to avoid 50% low-power slowdown.</li>
+            </ul>
+            <h2>UNIT COUNTERS</h2>
+            <ul class="manual-notes">
+              <li><strong>Enforcer Droid:</strong> Agile pulse-carbine droid; corrodes in Vitrix fields.</li>
+              <li><strong>Purge Droid:</strong> Rad-hardened chem-sprayer droid; excels vs droids &amp; bases.</li>
+              <li><strong>Recon Buggy:</strong> High-speed scout &amp; harvester raider.</li>
+              <li><strong>Scrapper Tank:</strong> Core armor; shells can trigger Voltaic chains.</li>
+              <li><strong>Siege Strider:</strong> Long-range mortar artillery vs bases &amp; turrets.</li>
+            </ul>
+          </section>
+        </div>
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="close" class="comic-btn dialog-btn primary" autofocus>RETURN TO COMMAND</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Endgame Debrief Modal -->
+  <dialog id="endgame-dialog" class="comic-dialog" aria-labelledby="endgame-title">
+    <div class="dialog-chrome">
+      <div class="dialog-banner halftone-bg">
+        <div id="endgame-kicker" class="banner-kicker">OPERATION COMPLETE</div>
+        <h1 id="endgame-title" class="comic-title">VICTORY</h1>
+        <p id="endgame-subtitle" class="banner-sub">HOSTILE COMMAND NEUTRALIZED</p>
+      </div>
+      <div class="dialog-body">
+        <div id="endgame-stats" class="stats-grid"></div>
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="setup" class="comic-btn dialog-btn secondary">CHANGE SETUP</button>
+          <button type="submit" value="replay" class="comic-btn dialog-btn primary" autofocus>PLAY AGAIN</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

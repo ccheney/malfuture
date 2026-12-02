@@ -15,7 +15,7 @@ All unit, building, and crystal animations are procedural and driven determinist
 - **Scrapper Tank**: Independent turret yaw smoothly slews toward target (`turnRate * 1.8`); on shot fired, cannon barrel recoils `-0.35` world units along local Z and recovers via spring ease (`exp(-dt * 12)`), plus comic muzzle burst cone.
 - **Recon Buggy**: Roof turret tracks target; chassis tilts slightly into turns (`roll = clamp(angularVel * 0.15, -0.18, 0.18)`).
 - **Siege Strider**: Alternating bipedal leg stride (`sin(walkPhase) * 0.45 rad`) with heavy torso vertical stomp bob (`abs(sin(walkPhase)) * 0.12`).
-- **Riot Trooper & Hazmat Cleanser**: Crisp alternating leg swing + slight upper-body bob while moving; braced weapon aim pose when firing; green radiation hazard ring pulses beneath unshielded infantry taking Vitrix damage.
+- **Enforcer Droid & Purge Droid**: Crisp alternating mechanical leg piston swing + slight torso bob while marching; braced arm-carbine / dual-sprayer aim pose when firing; green Vitrix corrosion ring pulses beneath unshielded Enforcer Droids taking crystal damage.
 - **Autocannon Turret**: Smooth 360° head tracking + alternating barrel kickback.
 - **Prism Obelisk**: Top crystal spire rises/spins faster as `charge` approaches `1.0`, flaring bright cyan (`loc 2` emissive `> 1.5`) before snapping an instant jagged electric arc to the target!
 

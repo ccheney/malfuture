@@ -1,0 +1,416 @@
+/**
+ * Binary-Heap A* Pathfinding on 80x80 grid with:
+ * - Octile heuristic
+ * - Diagonal corner-cut prevention
+ * - Dynamic building obstacle grid
+ * - Nearest-walkable fallback when goal is blocked
+ * - Supercover line-of-sight path smoothing
+ * - Smooth local steering & unit separation
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+
+const SQRT2 = Math.SQRT2;
+const OCTILE_D = SQRT2 - 2.0;
+
+const NEIGHBORS = [
+  [1, 0, 1.0, false],
+  [-1, 0, 1.0, false],
+  [0, 1, 1.0, false],
+  [0, -1, 1.0, false],
+  [1, 1, SQRT2, true],
+  [-1, 1, SQRT2, true],
+  [1, -1, SQRT2, true],
+  [-1, -1, SQRT2, true],
+];
+
+class MinHeap {
+  constructor() {
+    this.nodes = [];
+    this.scores = [];
+  }
+  clear() {
+    this.nodes.length = 0;
+    this.scores.length = 0;
+  }
+  get size() {
+    return this.nodes.length;
+  }
+  push(node, score) {
+    let idx = this.nodes.length;
+    this.nodes.push(node);
+    this.scores.push(score);
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      if (this.scores[parent] <= score) break;
+      this.nodes[idx] = this.nodes[parent];
+      this.scores[idx] = this.scores[parent];
+      idx = parent;
+    }
+    this.nodes[idx] = node;
+    this.scores[idx] = score;
+  }
+  pop() {
+    const top = this.nodes[0];
+    const lastNode = this.nodes.pop();
+    const lastScore = this.scores.pop();
+    const len = this.nodes.length;
+    if (len > 0) {
+      let idx = 0;
+      while (true) {
+        const left = (idx << 1) + 1;
+        const right = left + 1;
+        let smallest = idx;
+        let smallestScore = lastScore;
+        if (left < len && this.scores[left] < smallestScore) {
+          smallest = left;
+          smallestScore = this.scores[left];
+        }
+        if (right < len && this.scores[right] < smallestScore) {
+          smallest = right;
+        }
+        if (smallest === idx) break;
+        this.nodes[idx] = this.nodes[smallest];
+        this.scores[idx] = this.scores[smallest];
+        idx = smallest;
+      }
+      this.nodes[idx] = lastNode;
+      this.scores[idx] = lastScore;
+    }
+    return top;
+  }
+}
+
+export function octileHeuristic(ax, az, bx, bz) {
+  const dx = Math.abs(bx - ax);
+  const dz = Math.abs(bz - az);
+  return dx + dz + OCTILE_D * (dx < dz ? dx : dz);
+}
+
+export class Pathfinder {
+  constructor(map) {
+    this.map = map;
+    const N = MAP_SIZE * MAP_SIZE;
+    this.buildingGrid = new Uint8Array(N);
+
+    // Pre-allocated A* scratch buffers (stamp-based, zero per-query allocations)
+    this._gScore = new Float32Array(N);
+    this._cameFrom = new Int32Array(N);
+    this._openStamp = new Uint32Array(N);
+    this._closedStamp = new Uint32Array(N);
+    this._stamp = 1;
+    this._heap = new MinHeap();
+  }
+
+  updateBuildingObstacles(buildings) {
+    this.buildingGrid.fill(0);
+    if (!buildings) return;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0) continue;
+      this.setBuildingFootprint(b.tx, b.tz, b.w, b.h, 1);
+    }
+  }
+
+  setBuildingFootprint(tx, tz, w, h, blocked = 1) {
+    for (let dz = 0; dz < h; dz++) {
+      for (let dx = 0; dx < w; dx++) {
+        const x = tx + dx;
+        const z = tz + dz;
+        if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
+          this.buildingGrid[z * MAP_SIZE + x] = blocked ? 1 : 0;
+        }
+      }
+    }
+  }
+
+  isTileWalkable(tx, tz) {
+    if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) return false;
+    const idx = tz * MAP_SIZE + tx;
+    return this.map.walkGrid[idx] === 1 && this.buildingGrid[idx] === 0;
+  }
+
+  isWorldWalkable(wx, wz) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
+    if (wx < 0 || wx >= WORLD_SIZE || wz < 0 || wz >= WORLD_SIZE) return false;
+    const tx = Math.floor(wx / TILE_SIZE);
+    const tz = Math.floor(wz / TILE_SIZE);
+    return this.isTileWalkable(tx, tz);
+  }
+
+  findNearestWalkable(tx, tz, maxRadius = 14, preferTowardsX = tx, preferTowardsZ = tz) {
+    const cx = clamp(tx, 0, MAP_SIZE - 1);
+    const cz = clamp(tz, 0, MAP_SIZE - 1);
+    if (this.isTileWalkable(cx, cz)) return { tx: cx, tz: cz };
+
+    let best = null;
+    let bestScore = Infinity;
+
+    for (let r = 1; r <= maxRadius; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const nx = cx + dx;
+          const nz = cz + dz;
+          if (!this.isTileWalkable(nx, nz)) continue;
+          const dGoal = Math.hypot(nx - cx, nz - cz);
+          const dStart = Math.hypot(nx - preferTowardsX, nz - preferTowardsZ);
+          const score = dGoal + dStart * 0.05;
+          if (score < bestScore) {
+            bestScore = score;
+            best = { tx: nx, tz: nz };
+          }
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  /**
+   * Supercover grid line-of-sight check that also blocks diagonal corner cuts.
+   */
+  hasLineOfSight(x0, z0, x1, z1) {
+    let cx = x0;
+    let cz = z0;
+    const dx = Math.abs(x1 - x0);
+    const dz = Math.abs(z1 - z0);
+    const sx = x0 < x1 ? 1 : -1;
+    const sz = z0 < z1 ? 1 : -1;
+    let err = dx - dz;
+
+    while (true) {
+      if (!this.isTileWalkable(cx, cz)) return false;
+      if (cx === x1 && cz === z1) return true;
+      const e2 = 2 * err;
+      let steppedX = false;
+      let steppedZ = false;
+      let nx = cx;
+      let nz = cz;
+      if (e2 > -dz) {
+        err -= dz;
+        nx += sx;
+        steppedX = true;
+      }
+      if (e2 < dx) {
+        err += dx;
+        nz += sz;
+        steppedZ = true;
+      }
+      // Check both orthogonal corners on diagonal or simultaneous steps
+      if (steppedX && steppedZ) {
+        if (!this.isTileWalkable(cx + sx, cz) || !this.isTileWalkable(cx, cz + sz)) {
+          return false;
+        }
+      } else if (steppedX && !this.isTileWalkable(nx, cz)) {
+        return false;
+      } else if (steppedZ && !this.isTileWalkable(cx, nz)) {
+        return false;
+      }
+      cx = nx;
+      cz = nz;
+    }
+  }
+
+  smoothTilePath(tilePath) {
+    if (!tilePath || tilePath.length <= 2) return tilePath;
+    const out = [tilePath[0]];
+    let anchor = 0;
+    while (anchor < tilePath.length - 1) {
+      let farthest = anchor + 1;
+      for (let probe = tilePath.length - 1; probe > anchor + 1; probe--) {
+        if (this.hasLineOfSight(tilePath[anchor].tx, tilePath[anchor].tz, tilePath[probe].tx, tilePath[probe].tz)) {
+          farthest = probe;
+          break;
+        }
+      }
+      out.push(tilePath[farthest]);
+      anchor = farthest;
+    }
+    return out;
+  }
+
+  /**
+   * Computes a tile path [{tx, tz}, ...] from (startTx, startTz) to (goalTx, goalTz).
+   * Returns [] if unreachable.
+   */
+  findPath(startTx, startTz, goalTx, goalTz, options = {}) {
+    const smooth = options.smooth !== false;
+    let sx = clamp(Math.round(startTx), 0, MAP_SIZE - 1);
+    let sz = clamp(Math.round(startTz), 0, MAP_SIZE - 1);
+    let gx = clamp(Math.round(goalTx), 0, MAP_SIZE - 1);
+    let gz = clamp(Math.round(goalTz), 0, MAP_SIZE - 1);
+
+    if (!this.isTileWalkable(sx, sz)) {
+      const nearestStart = this.findNearestWalkable(sx, sz, 6, gx, gz);
+      if (!nearestStart) return [];
+      sx = nearestStart.tx;
+      sz = nearestStart.tz;
+    }
+
+    if (!this.isTileWalkable(gx, gz)) {
+      const nearestGoal = this.findNearestWalkable(gx, gz, 14, sx, sz);
+      if (!nearestGoal) return [];
+      gx = nearestGoal.tx;
+      gz = nearestGoal.tz;
+    }
+
+    if (sx === gx && sz === gz) {
+      return [{ tx: gx, tz: gz }];
+    }
+
+    this._stamp = (this._stamp + 1) >>> 0;
+    if (this._stamp === 0) {
+      this._openStamp.fill(0);
+      this._closedStamp.fill(0);
+      this._stamp = 1;
+    }
+    const stamp = this._stamp;
+
+    const startIdx = sz * MAP_SIZE + sx;
+    const goalIdx = gz * MAP_SIZE + gx;
+
+    const heap = this._heap;
+    heap.clear();
+
+    this._gScore[startIdx] = 0;
+    this._cameFrom[startIdx] = -1;
+    this._openStamp[startIdx] = stamp;
+    heap.push(startIdx, octileHeuristic(sx, sz, gx, gz));
+
+    let found = false;
+    let closestIdx = startIdx;
+    let closestH = octileHeuristic(sx, sz, gx, gz);
+
+    while (heap.size > 0) {
+      const curIdx = heap.pop();
+      if (curIdx === goalIdx) {
+        found = true;
+        break;
+      }
+      if (this._closedStamp[curIdx] === stamp) continue;
+      this._closedStamp[curIdx] = stamp;
+
+      const cx = curIdx % MAP_SIZE;
+      const cz = (curIdx - cx) / MAP_SIZE;
+      const curG = this._gScore[curIdx];
+
+      for (let i = 0; i < NEIGHBORS.length; i++) {
+        const [dx, dz, cost, isDiag] = NEIGHBORS[i];
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
+
+        const nIdx = nz * MAP_SIZE + nx;
+        if (this._closedStamp[nIdx] === stamp) continue;
+
+        if (this.map.walkGrid[nIdx] !== 1 || this.buildingGrid[nIdx] !== 0) continue;
+
+        // Prevent diagonal corner cutting
+        if (isDiag) {
+          const adj1 = cz * MAP_SIZE + (cx + dx);
+          const adj2 = (cz + dz) * MAP_SIZE + cx;
+          if (
+            this.map.walkGrid[adj1] !== 1 ||
+            this.buildingGrid[adj1] !== 0 ||
+            this.map.walkGrid[adj2] !== 1 ||
+            this.buildingGrid[adj2] !== 0
+          ) {
+            continue;
+          }
+        }
+
+        const tentativeG = curG + cost;
+        if (this._openStamp[nIdx] !== stamp || tentativeG < this._gScore[nIdx]) {
+          this._cameFrom[nIdx] = curIdx;
+          this._gScore[nIdx] = tentativeG;
+          this._openStamp[nIdx] = stamp;
+          const h = octileHeuristic(nx, nz, gx, gz);
+          if (h < closestH) {
+            closestH = h;
+            closestIdx = nIdx;
+          }
+          heap.push(nIdx, tentativeG + h);
+        }
+      }
+    }
+
+    const endIdx = found ? goalIdx : (options.allowPartial ? closestIdx : -1);
+    if (endIdx < 0 || endIdx === startIdx) return [];
+
+    const reversed = [];
+    let trace = endIdx;
+    while (trace !== -1 && trace !== startIdx) {
+      const tx = trace % MAP_SIZE;
+      const tz = (trace - tx) / MAP_SIZE;
+      reversed.push({ tx, tz });
+      trace = this._cameFrom[trace];
+    }
+    reversed.push({ tx: sx, tz: sz });
+    reversed.reverse();
+
+    return smooth ? this.smoothTilePath(reversed) : reversed;
+  }
+
+  /**
+   * Returns world-space waypoints [{x, z}, ...] omitting the start tile.
+   */
+  findPathWorld(wx0, wz0, wx1, wz1, options = {}) {
+    const start = this.map.worldToTile(wx0, wz0);
+    const goal = this.map.worldToTile(wx1, wz1);
+    const tilePath = this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
+    if (tilePath.length === 0) return [];
+
+    const waypoints = [];
+    for (let i = 1; i < tilePath.length; i++) {
+      waypoints.push(this.map.tileToWorld(tilePath[i].tx, tilePath[i].tz));
+    }
+
+    // If the final goal tile was directly walkable, snap final waypoint to exact requested world coords
+    if (tilePath.length > 0) {
+      const last = tilePath[tilePath.length - 1];
+      if (last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkable(wx1, wz1)) {
+        if (waypoints.length === 0) {
+          waypoints.push({ x: clamp(wx1, 1, WORLD_SIZE - 1), z: clamp(wz1, 1, WORLD_SIZE - 1) });
+        } else {
+          waypoints[waypoints.length - 1] = {
+            x: clamp(wx1, 1, WORLD_SIZE - 1),
+            z: clamp(wz1, 1, WORLD_SIZE - 1),
+          };
+        }
+      }
+    }
+    return waypoints;
+  }
+}
+
+/**
+ * Computes smooth local separation steering vector { sx, sz } for `unit` against nearby units.
+ */
+export function computeSeparation(unit, units, strength = 2.6) {
+  let sx = 0;
+  let sz = 0;
+  const rA = unit.radius || 0.5;
+  for (let i = 0; i < units.length; i++) {
+    const other = units[i];
+    if (!other || other === unit || other.hp <= 0) continue;
+    const dx = unit.x - other.x;
+    const dz = unit.z - other.z;
+    const distSq = dx * dx + dz * dz;
+    const minDist = rA + (other.radius || 0.5) + 0.35;
+    if (distSq < minDist * minDist) {
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.001) {
+        const push = ((minDist - dist) / minDist) * strength;
+        sx += (dx / dist) * push;
+        sz += (dz / dist) * push;
+      } else {
+        // Deterministic fallback nudge if exactly overlapped
+        const angle = ((unit.id * 1.618) % 1) * Math.PI * 2;
+        sx += Math.cos(angle) * strength * 0.5;
+        sz += Math.sin(angle) * strength * 0.5;
+      }
+    }
+  }
+  return { sx, sz };
+}
