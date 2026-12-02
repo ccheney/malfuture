@@ -2133,27 +2133,27 @@ export class ComicRenderer {
     const baseShad = PALETTE.shadowTint;
     const baseHaze = PALETTE.haze;
 
-    // Warm dawn/dusk sun -> cool moonlight at night
-    let sr = lerp(baseSun[0], 0.26, nightSmooth) + twilight * 0.24;
-    let sg = lerp(baseSun[1], 0.36, nightSmooth) - twilight * 0.04;
-    let sb = lerp(baseSun[2], 0.58, nightSmooth) - twilight * 0.22;
+    // Warm dawn/dusk sun -> balanced nocturnal moonlight (non-icy)
+    let sr = lerp(baseSun[0], 0.35, nightSmooth) + twilight * 0.24;
+    let sg = lerp(baseSun[1], 0.40, nightSmooth) - twilight * 0.04;
+    let sb = lerp(baseSun[2], 0.52, nightSmooth) - twilight * 0.22;
     const sunDim = 1.0 - overcast * 0.48;
     this.sunColor[0] = clamp(sr * sunDim, 0.12, 1.35);
     this.sunColor[1] = clamp(sg * sunDim, 0.14, 1.35);
     this.sunColor[2] = clamp(sb * lerp(sunDim, 1.0, 0.25), 0.18, 1.35);
 
-    this.skyAmbient[0] = lerp(baseAmb[0], 0.15, nightSmooth) * (1.0 - overcast * 0.25);
-    this.skyAmbient[1] = lerp(baseAmb[1], 0.21, nightSmooth) * (1.0 - overcast * 0.20);
-    this.skyAmbient[2] = lerp(baseAmb[2], 0.36, nightSmooth);
+    this.skyAmbient[0] = clamp(lerp(baseAmb[0], 0.22, nightSmooth) * (1.0 - overcast * 0.25) + twilight * 0.10, 0, 1);
+    this.skyAmbient[1] = clamp(lerp(baseAmb[1], 0.25, nightSmooth) * (1.0 - overcast * 0.20) + twilight * 0.03, 0, 1);
+    this.skyAmbient[2] = clamp(lerp(baseAmb[2], 0.33, nightSmooth) - twilight * 0.04, 0, 1);
 
-    this.shadowTint[0] = lerp(baseShad[0], 0.16, nightSmooth);
-    this.shadowTint[1] = lerp(baseShad[1], 0.20, nightSmooth);
-    this.shadowTint[2] = lerp(baseShad[2], 0.32, nightSmooth);
+    this.shadowTint[0] = lerp(baseShad[0], 0.17, nightSmooth);
+    this.shadowTint[1] = lerp(baseShad[1], 0.19, nightSmooth);
+    this.shadowTint[2] = lerp(baseShad[2], 0.26, nightSmooth);
 
     const snowHazeBoost = (wEnabled ? (w.snowDepth || 0) : 0) * 0.18 * (1 - nightSmooth * 0.7);
-    this.hazeColor[0] = clamp(lerp(baseHaze[0], 0.06, nightSmooth) + snowHazeBoost, 0, 1);
-    this.hazeColor[1] = clamp(lerp(baseHaze[1], 0.09, nightSmooth) + snowHazeBoost, 0, 1);
-    this.hazeColor[2] = clamp(lerp(baseHaze[2], 0.17, nightSmooth) + snowHazeBoost * 1.15, 0, 1);
+    this.hazeColor[0] = clamp(lerp(baseHaze[0], 0.07, nightSmooth) + twilight * 0.14 + snowHazeBoost, 0, 1);
+    this.hazeColor[1] = clamp(lerp(baseHaze[1], 0.09, nightSmooth) + twilight * 0.05 + snowHazeBoost, 0, 1);
+    this.hazeColor[2] = clamp(lerp(baseHaze[2], 0.14, nightSmooth) + twilight * 0.01 + snowHazeBoost * 1.15, 0, 1);
 
     this._envUniforms.snow = wEnabled ? (w.snowDepth || 0) : (w?.snowDepth || 0);
     this._envUniforms.wetness = wEnabled ? (w.wetness || 0) : (w?.wetness || 0);
@@ -2300,6 +2300,10 @@ export class ComicRenderer {
         const charge = poweredOff ? 0 : (entity.charge || 0);
         ry = poweredOff ? 0 : time * (0.9 + charge * 4.5);
         ty = poweredOff ? 0 : charge * 0.25;
+      } else if (role === 'gateDoor') {
+        const open = clamp(entity.gateOpen || 0, 0, 1);
+        sy = Math.max(0.06, 1.0 - open * 0.94);
+        ty = -open * 0.56;
       }
     } else {
       const walkPhase = entity.walkPhase || 0;
@@ -2720,7 +2724,7 @@ export class ComicRenderer {
     // Clear each MRT attachment cleanly
     gl.clearBufferfv(gl.COLOR, 0, [PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);
     gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 1.0, 0.0]);
-    gl.clearBufferfv(gl.COLOR, 2, [0.0, 0.0, 0.0, 1.0]);
+    gl.clearBufferfv(gl.COLOR, 2, [0.0, 0.0, 0.0, 0.0]);
     gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
 
     gl.enable(gl.DEPTH_TEST);
@@ -4059,32 +4063,56 @@ export class ComicRenderer {
       const pw = placement.w ?? def.w;
       const ph = placement.h ?? def.h;
       const validCol = PALETTE.fx.selectGreen;
+      const bulldozeCol = [1.0, 0.78, 0.24];
       const badCol = PALETTE.fx.attackRed;
 
-      for (let dz = 0; dz < ph; dz++) {
-        for (let dx = 0; dx < pw; dx++) {
-          const tx = placement.tx + dx;
-          const tz = placement.tz + dz;
-          const x0 = tx * TILE_SIZE + 0.06;
-          const x1 = (tx + 1) * TILE_SIZE - 0.06;
-          const z0 = tz * TILE_SIZE + 0.06;
-          const z1 = (tz + 1) * TILE_SIZE - 0.06;
-          const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.12;
-          const tileValid = placement.tileMask
-            ? Boolean(placement.tileMask[dz * pw + dx])
-            : Boolean(placement.valid);
-          const col = tileValid ? validCol : badCol;
+      if (Array.isArray(placement.lineTiles) && placement.lineTiles.length > 0) {
+        for (let lt = 0; lt < placement.lineTiles.length; lt++) {
+          const item = placement.lineTiles[lt];
+          const x0 = item.tx * TILE_SIZE + 0.06;
+          const x1 = (item.tx + 1) * TILE_SIZE - 0.06;
+          const z0 = item.tz * TILE_SIZE + 0.06;
+          const z1 = (item.tz + 1) * TILE_SIZE - 0.06;
+          const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.14;
+          const col = !item.valid ? badCol : (item.willBulldoze ? bulldozeCol : validCol);
           this._pushFxQuad(
             [x0, y, z0],
             [x1, y, z0],
             [x1, y, z1],
             [x0, y, z1],
             col,
-            0.85,
-            0.88,
+            0.90,
+            0.90,
             4.0,
             1,
           );
+        }
+      } else {
+        for (let dz = 0; dz < ph; dz++) {
+          for (let dx = 0; dx < pw; dx++) {
+            const tx = placement.tx + dx;
+            const tz = placement.tz + dz;
+            const x0 = tx * TILE_SIZE + 0.06;
+            const x1 = (tx + 1) * TILE_SIZE - 0.06;
+            const z0 = tz * TILE_SIZE + 0.06;
+            const z1 = (tz + 1) * TILE_SIZE - 0.06;
+            const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.12;
+            const tileValid = placement.tileMask
+              ? Boolean(placement.tileMask[dz * pw + dx])
+              : Boolean(placement.valid);
+            const col = !tileValid ? badCol : (placement.willBulldoze ? bulldozeCol : validCol);
+            this._pushFxQuad(
+              [x0, y, z0],
+              [x1, y, z0],
+              [x1, y, z1],
+              [x0, y, z1],
+              col,
+              0.85,
+              0.88,
+              4.0,
+              1,
+            );
+          }
         }
       }
 
@@ -5390,7 +5418,7 @@ export class ComicRenderer {
         cargoCapacity: 35,
         built: true,
         buildProgress: 1.0,
-        wallMask: (id === 'wall' || id === 'wallturret') ? (2 | 8) : 0,
+        wallMask: (id === 'wall' || id === 'wallturret' || id === 'wallgate') ? (2 | 8) : 0,
         wallTier: 1,
       };
       const parts = model.parts;

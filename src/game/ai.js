@@ -125,14 +125,24 @@ export class AICommander {
   // Retained as no-op for API compatibility — AI never receives resource or speed cheats.
   applyDifficultyScaling() {}
 
+  _getScoutGraceSec(teamState) {
+    const chitin = this.isChitin(teamState);
+    const baseScout =
+      this.difficulty === 'easy' ? 60
+      : this.difficulty === 'normal' ? 44
+      : this.difficulty === 'hard' ? 42
+      : 41;
+    return chitin ? Math.max(41, Math.round(baseScout * 0.95)) : baseScout;
+  }
+
   _getGracePeriodSec(teamState) {
     const chitin = this.isChitin(teamState);
     const baseGrace =
-      this.difficulty === 'easy' ? 105
-      : this.difficulty === 'normal' ? 75
-      : this.difficulty === 'hard' ? 58
-      : 46;
-    return chitin ? Math.max(44, Math.round(baseGrace * 0.85)) : baseGrace;
+      this.difficulty === 'easy' ? 90
+      : this.difficulty === 'normal' ? 60
+      : this.difficulty === 'hard' ? 48
+      : 42;
+    return chitin ? Math.max(41, Math.round(baseGrace * 0.95)) : baseGrace;
   }
 
   _refreshIntel() {
@@ -577,6 +587,7 @@ export class AICommander {
     const extractorCount = this.countBuildings(myBuildings, 'extractor');
     const siloCount = this.countBuildings(myBuildings, 'silo');
     const wallCount = this.countBuildings(myBuildings, 'wall');
+    const wallGateCount = this.countBuildings(myBuildings, 'wallgate');
     const wallTurretCount = this.countBuildings(myBuildings, 'wallturret');
     const turretCount = this.countBuildings(myBuildings, 'turret');
     const samCount = this.countBuildings(myBuildings, 'sam');
@@ -609,7 +620,9 @@ export class AICommander {
       desired = 'silo';
     } else if (this.maxWalls > 0 && wallCount < this.maxWalls && teamState.credits >= Math.round(BUILDINGS.wall.cost * costMult)) {
       desired = 'wall';
-    } else if (this.maxWallTurrets > 0 && wallCount >= 2 && hasDroidBay && wallTurretCount < this.maxWallTurrets) {
+    } else if (this.maxWalls > 0 && wallCount >= 3 && wallGateCount < 1 && teamState.credits >= Math.round(BUILDINGS.wallgate.cost * costMult)) {
+      desired = 'wallgate';
+    } else if (this.maxWallTurrets > 0 && wallCount >= 2 && wallTurretCount < this.maxWallTurrets) {
       desired = 'wallturret';
     } else if (chitin && hasFactory && hasRadar && hiveCount < desiredHives && teamState.credits >= Math.round(BUILDINGS.hive.cost * costMult)) {
       desired = 'hive';
@@ -929,8 +942,8 @@ export class AICommander {
   }
 
   handleScouting(teamState, myBuildings, myUnits, fog) {
-    // Respect early opening grace period before dispatching forward scouts
-    if (this.sim.time < this._getGracePeriodSec(teamState)) {
+    // Respect early opening scout grace period before dispatching forward scouts
+    if (this.sim.time < this._getScoutGraceSec(teamState)) {
       this.scoutTimer = 0;
       return;
     }
@@ -1026,7 +1039,20 @@ export class AICommander {
       return;
     }
 
+    // Select targets ONLY from Fog-of-War known/visible intel (or explore if enemy base is still unspotted)
+    const knownHarvesters = [];
+    for (const rec of this.knownEnemyUnits.values()) {
+      if (rec.type === 'harvester') knownHarvesters.push(rec);
+    }
+
+    const earlyHarassReady =
+      this.sim.time >= gracePeriod &&
+      this.sim.time < gracePeriod + 55 &&
+      squad.length >= 2 &&
+      (knownHarvesters.length > 0 || this.knownEnemyBuildings.size > 0);
+
     const ready =
+      earlyHarassReady ||
       squad.length >= effectiveWaveSize ||
       (this.waveTimer >= effectiveWaveInterval && squad.length >= 3);
 
@@ -1055,12 +1081,6 @@ export class AICommander {
       return;
     }
     this.stagingTicks = 0;
-
-    // Select targets ONLY from Fog-of-War known/visible intel (or explore if enemy base is still unspotted)
-    const knownHarvesters = [];
-    for (const rec of this.knownEnemyUnits.values()) {
-      if (rec.type === 'harvester') knownHarvesters.push(rec);
-    }
 
     let target = null;
     const harvRaidChance = chitin ? 0.42 : 0.28;

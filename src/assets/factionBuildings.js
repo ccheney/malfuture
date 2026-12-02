@@ -774,10 +774,49 @@ export function buildFactionBuildings(helpers) {
       }, { w: 1, h: 1 });
     })();
 
+    // 20. wallgate (1x1) — Ironbloom Blast Gatehouse
+    const wallgate = (() => {
+      const body = new MeshBuilder();
+      const y0 = addIronPad(body, 1, 1);
+      // Twin heavily armored gatehouse bastions flanking the pass-through portal
+      for (const sx of [-1, 1]) {
+        body.addBeveledBox(sx * 0.72, y0 + 0.72, 0, 0.48, 1.44, 1.10, 0.06, FM.ironDark);
+        body.addBox(sx * 0.72, y0 + 0.80, 0, 0.36, 1.24, 0.96, M.gunmetal);
+        body.addBox(sx * 0.72, y0 + 1.48, 0, 0.42, 0.16, 1.02, M.steel);
+      }
+      // Overhead reinforced gatehouse bridge arch & status chevrons
+      body.addBeveledBox(0, y0 + 1.54, 0, 1.76, 0.34, 0.92, 0.05, FM.ironDark);
+      body.addBox(0, y0 + 1.74, 0, 1.46, 0.14, 0.74, M.steel);
+      addSlitWindow(body, 0, y0 + 1.56, 0.47, 0.72, 0.10, 0.05, FM.furnaceGlow, 0);
+      addSlitWindow(body, 0, y0 + 1.56, -0.47, 0.72, 0.10, 0.05, FM.furnaceGlow, 0);
+
+      // Retractable central blast door slab
+      const gateDoor = new MeshBuilder();
+      gateDoor.addBox(0, 0, 0, 0.94, 1.24, 0.42, M.gunmetal);
+      gateDoor.addBox(0, 0.12, 0, 0.86, 0.16, 0.48, M.faction1);
+      gateDoor.addBox(0, -0.22, 0, 0.86, 0.14, 0.48, M.steel);
+
+      const tier2 = new MeshBuilder();
+      for (const sx of [-1, 1]) {
+        tier2.addBox(sx * 0.72, y0 + 1.62, 0, 0.50, 0.24, 1.12, M.faction1);
+      }
+      const tier3 = new MeshBuilder();
+      tier3.addBox(0, y0 + 1.84, 0, 1.20, 0.10, 0.42, FM.furnaceGlow);
+
+      const conns = makeIronConnParts(y0, 1.18);
+      return makeModel('wallgate', {
+        body: makePart(body),
+        gateDoor: makePart(gateDoor, [0, y0 + 0.68, 0]),
+        ...conns,
+        tier2: makePart(tier2),
+        tier3: makePart(tier3),
+      }, { w: 1, h: 1 });
+    })();
+
     return {
       yard, power, refinery, silo, extractor, droidbay, factory, radar,
       repairbay, tech, helipad, turret, hive, emptower, sam, obelisk, superweapon,
-      wall, wallturret,
+      wall, wallturret, wallgate,
     };
   }
 
@@ -1305,10 +1344,42 @@ export function buildFactionBuildings(helpers) {
       }, { w: 1, h: 1 });
     })();
 
+    // 20. wallgate (1x1) — Glassbone Aegis Portal
+    const wallgate = (() => {
+      const body = new MeshBuilder();
+      const y0 = addStealthPad(body, 1, 1);
+      for (const sx of [-1, 1]) {
+        body.addPrism(sx * 0.72, y0 + 0.74, 0, 6, 0.28, 0.36, 1.48, FM.obsidian);
+        body.addBox(sx * 0.72, y0 + 0.90, 0, 0.32, 1.18, 0.76, FM.chromeWhite);
+        body.addBox(sx * 0.72, y0 + 1.46, 0, 0.22, 0.12, 0.82, FM.holoCyan);
+      }
+      body.addBox(0, y0 + 1.56, 0, 1.74, 0.28, 0.72, FM.obsidian);
+      body.addBox(0, y0 + 1.72, 0, 1.44, 0.10, 0.50, FM.holoCyan);
+
+      const gateDoor = new MeshBuilder();
+      gateDoor.addBox(0, 0, 0, 0.96, 1.24, 0.14, FM.holoCyan);
+      gateDoor.addBox(0, 0.18, 0, 0.90, 0.12, 0.22, FM.chromeWhite);
+      gateDoor.addBox(0, -0.22, 0, 0.90, 0.12, 0.22, FM.chromeWhite);
+
+      const tier2 = new MeshBuilder();
+      tier2.addBox(0, y0 + 1.70, 0, 1.64, 0.14, 0.84, FM.stealthSlate);
+      const tier3 = new MeshBuilder();
+      tier3.addBox(0, y0 + 1.82, 0, 1.24, 0.10, 0.32, FM.holoIce);
+
+      const conns = makeGlassConnParts(y0, 1.12);
+      return makeModel('wallgate', {
+        body: makePart(body),
+        gateDoor: makePart(gateDoor, [0, y0 + 0.68, 0]),
+        ...conns,
+        tier2: makePart(tier2),
+        tier3: makePart(tier3),
+      }, { w: 1, h: 1 });
+    })();
+
     return {
       yard, power, refinery, silo, extractor, droidbay, factory, radar,
       repairbay, tech, helipad, turret, hive, emptower, sam, obelisk, superweapon,
-      wall, wallturret,
+      wall, wallturret, wallgate,
     };
   }
 
@@ -1899,10 +1970,42 @@ export function buildFactionBuildings(helpers) {
       }, { w: 1, h: 1 });
     })();
 
+    // 20. wallgate (1x1) — Chitin Carapace Maw-Gate
+    const wallgate = (() => {
+      const body = new MeshBuilder();
+      const y0 = addChitinPad(body, 1, 1);
+      for (const sx of [-1, 1]) {
+        body.addPrism(sx * 0.72, y0 + 0.72, 0, 7, 0.30, 0.38, 1.44, FM.carapace);
+        body.addPrism(sx * 0.72, y0 + 1.10, 0, 6, 0.24, 0.30, 0.86, FM.chitinPlate);
+        body.addCone(sx * 0.72, y0 + 1.62, 0, 0.16, 0.40, 6, FM.bioBone);
+      }
+      body.addBox(0, y0 + 1.54, 0, 1.72, 0.30, 0.76, FM.carapace);
+      body.addBox(0, y0 + 1.70, 0, 1.32, 0.12, 0.44, FM.orchidGlow);
+
+      const gateDoor = new MeshBuilder();
+      gateDoor.addBox(0, 0, 0, 0.92, 1.20, 0.28, FM.chitinPlate);
+      gateDoor.addBox(0, 0.08, 0, 0.84, 0.14, 0.34, FM.acidGlow);
+      gateDoor.addBox(0, -0.24, 0, 0.84, 0.14, 0.34, FM.bioBone);
+
+      const tier2 = new MeshBuilder();
+      tier2.addBox(0, y0 + 1.68, 0, 1.56, 0.14, 0.88, FM.bioBone);
+      const tier3 = new MeshBuilder();
+      tier3.addBox(0, y0 + 1.82, 0, 1.16, 0.10, 0.32, FM.acidGlow);
+
+      const conns = makeChitinConnParts(y0, 1.12);
+      return makeModel('wallgate', {
+        body: makePart(body),
+        gateDoor: makePart(gateDoor, [0, y0 + 0.66, 0]),
+        ...conns,
+        tier2: makePart(tier2),
+        tier3: makePart(tier3),
+      }, { w: 1, h: 1 });
+    })();
+
     return {
       yard, power, refinery, silo, extractor, droidbay, factory, radar,
       repairbay, tech, helipad, turret, hive, emptower, sam, obelisk, superweapon,
-      wall, wallturret,
+      wall, wallturret, wallgate,
     };
   }
 

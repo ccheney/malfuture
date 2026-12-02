@@ -196,7 +196,7 @@ export class InputController {
       if (this.uiState.placement.active) {
         this._updatePlacementPreview();
         if (this._wallPainting) {
-          this._tryPlaceContinuousWall();
+          this._updateWallDragLine();
         }
       } else if (this.uiState.mode === 'attackMove') {
         this._updateAttackMoveHover();
@@ -217,6 +217,7 @@ export class InputController {
       if (e.button === 0 && this._wallPainting) {
         this._wallPainting = false;
         this._lastWallTileKey = '';
+        this._commitWallDragLine();
         if (this.canvas.hasPointerCapture?.(e.pointerId)) {
           this.canvas.releasePointerCapture(e.pointerId);
         }
@@ -411,9 +412,144 @@ export class InputController {
     const tz = clamp(Math.floor(world.wz / TILE_SIZE - (bh - 1) * 0.5), 0, MAP_SIZE - bh);
     p.tx = tx;
     p.tz = tz;
+    const localTeam = this._getLocalTeam(sim);
     p.valid = typeof sim.canPlaceBuilding === 'function'
-      ? Boolean(sim.canPlaceBuilding(this._getLocalTeam(sim), p.type, tx, tz))
+      ? Boolean(sim.canPlaceBuilding(localTeam, p.type, tx, tz))
       : true;
+    p.willBulldoze = typeof sim.willBulldozeProps === 'function'
+      ? Boolean(sim.willBulldozeProps(tx, tz, bw, bh))
+      : false;
+  }
+
+  _updateWallDragLine() {
+    const sim = this.getSim();
+    const p = this.uiState.placement;
+    if (!sim || !p.active || !this._wallPainting) return;
+    const sx = this._wallDragStartTx ?? p.tx;
+    const sz = this._wallDragStartTz ?? p.tz;
+    const ex = p.tx;
+    const ez = p.tz;
+    const dxTotal = ex - sx;
+    const dzTotal = ez - sz;
+    const horizFirst = Math.abs(dxTotal) >= Math.abs(dzTotal);
+
+    const coords = [];
+    const seen = new Set();
+    const pushTile = (tx, tz) => {
+      const k = `${tx},${tz}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      coords.push([tx, tz]);
+    };
+
+    const stepAlong = (x0, z0, x1, z1) => {
+      let cx = x0;
+      let cz = z0;
+      pushTile(cx, cz);
+      while (cx !== x1) {
+        cx += Math.sign(x1 - cx);
+        pushTile(cx, cz);
+      }
+      while (cz !== z1) {
+        cz += Math.sign(z1 - cz);
+        pushTile(cx, cz);
+      }
+    };
+
+    if (horizFirst) {
+      stepAlong(sx, sz, ex, sz);
+      stepAlong(ex, sz, ex, ez);
+    } else {
+      stepAlong(sx, sz, sx, ez);
+      stepAlong(sx, ez, ex, ez);
+    }
+
+    const playerTeam = this._getLocalTeam(sim);
+    const def = BUILDINGS[p.type];
+    const unitCost = typeof sim.getEffectiveCost === 'function'
+      ? sim.getEffectiveCost(playerTeam, def?.cost || 0)
+      : (def?.cost || 0);
+    const unitAlloy = typeof sim.getEffectiveCost === 'function'
+      ? sim.getEffectiveCost(playerTeam, def?.alloyCost || 0)
+      : (def?.alloyCost || 0);
+    const ts = sim.teams?.[playerTeam];
+    const freeBuild = typeof sim.isFreeBuild === 'function' ? sim.isFreeBuild(playerTeam) : false;
+    let remCredits = ts?.credits ?? 0;
+    let remAlloy = ts?.alloy ?? 0;
+
+    const lineTiles = [];
+    let validCount = 0;
+    let totalCost = 0;
+    let totalAlloy = 0;
+
+    for (let i = 0; i < coords.length; i++) {
+      const [tx, tz] = coords[i];
+      const canPlace = typeof sim.canPlaceBuilding === 'function'
+        ? Boolean(sim.canPlaceBuilding(playerTeam, p.type, tx, tz))
+        : true;
+      const upgradeWall = typeof sim.getWallReplacementTarget === 'function'
+        ? sim.getWallReplacementTarget(playerTeam, p.type, tx, tz)
+        : null;
+      const refund = (upgradeWall && !freeBuild) ? Math.max(0, upgradeWall._paidCredits || 0) : 0;
+      const netCost = Math.max(0, unitCost - refund);
+      const canAfford = freeBuild || (remCredits >= netCost && remAlloy >= unitAlloy);
+      const valid = canPlace && canAfford;
+      if (valid) {
+        validCount++;
+        totalCost += netCost;
+        totalAlloy += unitAlloy;
+        if (!freeBuild) {
+          remCredits -= netCost;
+          remAlloy -= unitAlloy;
+        }
+      }
+      const willBulldoze = typeof sim.willBulldozeProps === 'function'
+        ? Boolean(sim.willBulldozeProps(tx, tz, 1, 1))
+        : false;
+      lineTiles.push({ tx, tz, valid, willBulldoze });
+    }
+
+    p.lineTiles = lineTiles;
+    p.lineCount = validCount;
+    p.lineCost = totalCost;
+    p.lineAlloy = totalAlloy;
+  }
+
+  _commitWallDragLine() {
+    const sim = this.getSim();
+    const p = this.uiState.placement;
+    if (!sim || !p.active) return false;
+    const tiles = Array.isArray(p.lineTiles) && p.lineTiles.length > 0
+      ? p.lineTiles
+      : [{ tx: p.tx, tz: p.tz, valid: p.valid }];
+    const playerTeam = this._getLocalTeam(sim);
+    let anyPlaced = false;
+
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i];
+      if (!tile.valid) continue;
+      let ok = false;
+      if (this._dispatch('placeBuilding', { type: p.type, tx: tile.tx, tz: tile.tz })) {
+        ok = true;
+      } else if (typeof sim.placeBuilding === 'function') {
+        ok = sim.placeBuilding(playerTeam, p.type, tile.tx, tile.tz) !== null;
+      }
+      if (ok) anyPlaced = true;
+    }
+
+    p.lineTiles = null;
+    p.lineCount = 0;
+    p.lineCost = 0;
+    p.lineAlloy = 0;
+
+    if (anyPlaced) {
+      this.audio?.playBuildComplete?.() ?? this.audio?.playClick?.();
+      this._updatePlacementPreview();
+      this.onModeChange();
+    } else {
+      this.audio?.playClick?.();
+    }
+    return anyPlaced;
   }
 
   _tryPlaceContinuousWall() {
@@ -614,10 +750,14 @@ export class InputController {
       const def = BUILDINGS[this.uiState.placement.type];
       if (def?.continuousPlace) {
         this._wallPainting = true;
+        this._wallDragStartTx = this.uiState.placement.tx;
+        this._wallDragStartTz = this.uiState.placement.tz;
         this._lastWallTileKey = '';
         this.canvas.setPointerCapture?.(e.pointerId);
         this._updatePlacementPreview();
-        this._tryPlaceContinuousWall();
+        this._wallDragStartTx = this.uiState.placement.tx;
+        this._wallDragStartTz = this.uiState.placement.tz;
+        this._updateWallDragLine();
         return;
       }
       this._confirmPlacement();
@@ -779,6 +919,9 @@ export class InputController {
 
     // Cancel placement or special cursor mode on right-click
     if (this.uiState.placement.active) {
+      this._wallPainting = false;
+      this.uiState.placement.lineTiles = null;
+      this.uiState.placement.lineCount = 0;
       this.uiState.placement.active = false;
       this.uiState.placement.type = null;
       this.onModeChange();

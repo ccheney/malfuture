@@ -285,6 +285,7 @@ void main() {
   vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
   vec4 noiseA = texture(uNoiseTex, vWorldPos.xz * 0.042);
   vec4 noiseB = texture(uNoiseTex, vWorldPos.xz * 0.145);
+  vec4 noiseC = texture(uNoiseTex, vWorldPos.xz * 0.52);
   vec4 rootSample = texture(uRootTex, mapUv);
   vec4 infSample = texture(uInfluenceTex, mapUv);
 
@@ -337,10 +338,10 @@ void main() {
   vec3 marshCol = vec3(0.185, 0.335, 0.255);
   vec3 mossTint = vec3(0.275, 0.455, 0.215);
   vec3 concreteCol = mix(vec3(0.325, 0.362, 0.405), vec3(0.395, 0.435, 0.480), noiseA.b * 0.6 + noiseB.b * 0.4) * mix(0.42, 1.0, craterDarken);
-  vec3 asphaltCol = mix(vec3(0.110, 0.125, 0.150), vec3(0.148, 0.165, 0.192), noiseB.g * 0.6 + noiseA.b * 0.2) * mix(0.42, 1.0, craterDarken);
+  vec3 asphaltCol = mix(vec3(0.145, 0.158, 0.180), vec3(0.195, 0.210, 0.236), noiseB.g * 0.55 + noiseC.r * 0.45) * mix(0.42, 1.0, craterDarken);
 
   // Preserve vertex-baked cyberpunk urban pavement, natural terracotta dirt, and charred crater soot
-  vec3 landAlbedo = vColor * (0.94 + brushNoise * 0.12);
+  vec3 landAlbedo = vColor * (0.94 + brushNoise * 0.12 + (noiseC.r - 0.5) * 0.10 * isNatural);
   landAlbedo = mix(landAlbedo, marshCol * mix(0.45, 1.0, craterDarken), marshMask * 0.78);
   landAlbedo = mix(landAlbedo, mossTint * mix(0.45, 1.0, craterDarken), marshMask * brushHigh * 0.34);
 
@@ -372,8 +373,8 @@ void main() {
     vec2 subEdge = min(subUv, 1.0 - subUv);
     float subSeam = (1.0 - smoothstep(0.008, 0.024, min(subEdge.x, subEdge.y))) * 0.42;
     float paveSeam = clamp(max(slabSeam, subSeam), 0.0, 1.0) * urbanPaveMask * craterDarken;
-    landAlbedo *= mix(1.0, 0.94 + slabHash * 0.12, urbanPaveMask * 0.78);
-    landAlbedo = mix(landAlbedo, uInkColor * 1.45, paveSeam * 0.34);
+    landAlbedo *= mix(1.0, 0.92 + slabHash * 0.14 + (noiseC.g - 0.5) * 0.08, urbanPaveMask * 0.80);
+    landAlbedo = mix(landAlbedo, uInkColor * 1.45, paveSeam * 0.40);
 
     // Recessed cyberpunk sidewalk utility / subway ventilation grates with subtle under-glow
     if (slabHash > 0.88) {
@@ -454,9 +455,10 @@ void main() {
   vec3 curbConcrete = vec3(0.24, 0.27, 0.31) * mix(0.45, 1.0, craterDarken);
   vec3 subtleCyan = vec3(0.16, 0.62, 0.72);
 
-  vec3 roadPainted = asphaltCol * (1.0 - tireTrack * 0.16);
-  roadPainted = mix(roadPainted, roadAmber, centerDash * 0.58 * craterDarken);
-  roadPainted = mix(roadPainted, roadWhite, clamp(shoulderLine * 0.26 + crosswalkTicks * 0.36, 0.0, 0.45) * craterDarken);
+  float tarSeam = smoothstep(0.84, 0.94, noiseB.b) * asphaltMask * craterDarken;
+  vec3 roadPainted = asphaltCol * (1.0 - tireTrack * 0.18 - tarSeam * 0.24);
+  roadPainted = mix(roadPainted, roadAmber, centerDash * 0.68 * craterDarken);
+  roadPainted = mix(roadPainted, roadWhite, clamp(shoulderLine * 0.34 + crosswalkTicks * 0.44, 0.0, 0.52) * craterDarken);
   roadPainted = mix(roadPainted, subtleCyan, clamp(jSubtleRing * 0.18 + jSubtleDot * 0.20, 0.0, 0.22) * craterDarken);
 
   landAlbedo = mix(landAlbedo, roadPainted, asphaltMask * 0.97);
@@ -482,16 +484,25 @@ void main() {
       0.96
     );
     snowFinal = snowCover * (1.0 - snowTrack * 0.78);
-    vec3 snowCol = vec3(0.88, 0.93, 0.98);
+    vec3 snowCol = vec3(0.88, 0.93, 0.98) * (0.96 + noiseC.r * 0.07);
     vec3 trackSlate = vec3(0.42, 0.48, 0.56);
     landAlbedo = mix(landAlbedo, trackSlate, snowCover * snowTrack * 0.72);
     landAlbedo = mix(landAlbedo, snowCol, snowFinal);
   }
 
-  // Rain wetness surface darkening
+  // Organic world-space rain puddles on flat urban pavement/asphalt (no uniform ice/glass coat)
+  float puddleMask = 0.0;
   if (uWeatherWetness > 0.005) {
+    float pField = noiseA.b * 0.56 + noiseB.r * 0.44;
+    puddleMask = smoothstep(0.56, 0.69, pField)
+      * (0.50 + 0.50 * asphaltMask)
+      * urbanSurfaceMask
+      * smoothstep(0.92, 0.98, vWorldNormal.y)
+      * (1.0 - snowFinal) * (1.0 - waterMask) * (1.0 - smoothstep(0.18, 0.85, cDepth))
+      * smoothstep(0.08, 0.68, uWeatherWetness);
     float wetFactor = uWeatherWetness * (1.0 - snowFinal) * (1.0 - waterMask);
-    landAlbedo *= mix(1.0, 0.78, wetFactor);
+    landAlbedo *= mix(1.0, 0.87, wetFactor);
+    landAlbedo *= mix(1.0, 0.76, puddleMask);
   }
 
   // Dramatic 3D blast crater shading: dark cavity AO, charred soot halo, radial rim fractures & hot slag core
@@ -555,13 +566,24 @@ void main() {
   vec2 fogMasks;
   vec3 litLand = computeComicLighting(landAlbedo, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
 
-  // Rain wet specular glint + lightning sky flash lift on ground
+  // Localized rain puddle specular & raindrop ripples + faint matte damp sheen on asphalt
   if (uWeatherWetness > 0.01) {
     vec3 wn = normalize(vWorldNormal);
     vec3 wv = normalize(uCameraPos - vWorldPos);
     vec3 wh = normalize(normalize(uSunDir) + wv);
-    float wetGlint = smoothstep(0.76, 0.90, max(dot(wn, wh), 0.0)) * (0.45 + 0.55 * asphaltMask) * (1.0 - snowFinal) * fogMasks.x;
-    litLand += vec3(0.72, 0.86, 0.98) * (wetGlint * uWeatherWetness * 0.28);
+    if (puddleMask > 0.02) {
+      vec2 rpCell = floor(vWorldPos.xz * 1.15);
+      vec2 rpFrac = fract(vWorldPos.xz * 1.15) - 0.5;
+      float rpHash = fract(sin(dot(rpCell, vec2(127.1, 311.7))) * 43758.5453);
+      float rpT = fract(uTime * 0.85 + rpHash);
+      float rpRing = 1.0 - smoothstep(0.02, 0.07, abs(length(rpFrac) - rpT * 0.44));
+      float rippleHighlight = rpRing * (1.0 - rpT) * puddleMask * uWeatherWetness * fogMasks.x;
+      float puddleSpec = smoothstep(0.78, 0.92, max(dot(wn, wh), 0.0)) * puddleMask * fogMasks.x;
+      litLand += (uSunColor * 0.55 + vec3(0.32, 0.40, 0.50)) * (puddleSpec * 0.24 + rippleHighlight * 0.16);
+    } else {
+      float dampGlint = smoothstep(0.84, 0.94, max(dot(wn, wh), 0.0)) * asphaltMask * (1.0 - snowFinal) * (1.0 - waterMask) * fogMasks.x;
+      litLand += vec3(0.55, 0.64, 0.76) * (dampGlint * uWeatherWetness * 0.05);
+    }
   }
   if (uWeatherLightning > 0.01) {
     litLand += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.22 * fogMasks.x);
@@ -649,10 +671,11 @@ void main() {
     finalTerrain = mix(finalTerrain, vec3(0.18, 0.92, 1.0), gLine * gridFade * 0.55);
   }
 
+  float terrainReflectMask = clamp(puddleMask * 0.78 + waterMask * 0.30, 0.0, 0.85) * fogMasks.x;
   outColor = vec4(clamp(finalTerrain, 0.0, 1.0), 1.0);
   // objectId = 0.0 strictly for terrain so flat ground has zero Sobel zebra noise
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
-  outEmissive = vec4(finalEmissive, 1.0);
+  outEmissive = vec4(finalEmissive, terrainReflectMask);
 }
 `;
 
@@ -822,7 +845,7 @@ void main() {
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, uObjectId);
-  outEmissive = vec4(outGlow, 1.0);
+  outEmissive = vec4(outGlow, 0.0);
 }
 `;
 
@@ -1086,7 +1109,7 @@ void main() {
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId);
-  outEmissive = vec4(outGlow, 1.0);
+  outEmissive = vec4(outGlow, 0.0);
 }
 `;
 
@@ -1180,7 +1203,7 @@ void main() {
     float edgeId = vLocalY > 0.36 ? vObjectId : 0.0;
     outColor = vec4(baseLit, 1.0);
     outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, edgeId);
-    outEmissive = vec4(0.0, 0.0, 0.0, 1.0);
+    outEmissive = vec4(0.0, 0.0, 0.0, 0.0);
     return;
   }
 
@@ -1239,7 +1262,7 @@ void main() {
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId);
-  outEmissive = vec4(glow, 1.0);
+  outEmissive = vec4(glow, 0.0);
 }
 `;
 
@@ -1314,13 +1337,14 @@ void main() {
 
   vec3 viewN = decodeViewNormal(centerG.xy);
   float isTerrain = 1.0 - step(0.002, centerId);
+  float surfaceReflect = texture(uEmissiveTex, vUv).a;
   vec2 invRes = 1.0 / max(uResolution, vec2(1.0));
   float baseAngle = ignHash(floor(gl_FragCoord.xy)) * 6.2831853;
 
-  // 8 golden-angle screen-space rays x 5 depth-aware steps -> indirect neon bounce GI
+  // 8 golden-angle screen-space rays x 5 depth-aware steps -> localized indirect neon bounce GI
   vec3 giAccum = vec3(0.0);
   float weightSum = 0.0;
-  float radiusPx = mix(86.0, 34.0, smoothstep(0.08, 0.62, centerD));
+  float radiusPx = mix(52.0, 20.0, smoothstep(0.08, 0.62, centerD));
 
   for (int r = 0; r < 8; r++) {
     float ang = baseAngle + float(r) * 2.3999632;
@@ -1341,7 +1365,7 @@ void main() {
 
       vec3 sEmissive = texture(uEmissiveTex, sUv).rgb;
       vec3 sAlbedo = texture(uColorTex, sUv).rgb;
-      vec3 bounce = sEmissive * 1.15 + sAlbedo * 0.14;
+      vec3 bounce = sEmissive * 1.10 + sAlbedo * 0.025;
 
       float w = depthWeight * elevBias * falloff;
       giAccum += bounce * w;
@@ -1349,35 +1373,30 @@ void main() {
     }
   }
 
-  vec3 indirectGI = giAccum / max(weightSum, 1.0);
+  vec3 indirectGI = giAccum / max(weightSum, 7.5);
   vec3 centerAlbedo = texture(uColorTex, vUv).rgb;
-  indirectGI *= mix(vec3(0.75) + centerAlbedo * 0.45, vec3(0.95, 1.0, 1.04), 0.55);
+  indirectGI *= mix(vec3(0.30), centerAlbedo * 1.25, 0.62);
 
-  // 6-step Screen-Space Reflection (SSR) on flat urban streets & wet surfaces
+  // Localized emissive-only puddle shimmer (no solid mirror reflections on dry asphalt/concrete)
   vec3 ssrAccum = vec3(0.0);
-  if (isTerrain > 0.5 && viewN.y > 0.18) {
+  if (isTerrain > 0.5 && surfaceReflect > 0.04 && viewN.y > 0.25) {
     vec2 ssrDir = normalize(vec2(viewN.x * 0.42, 0.85));
-    float reflStrength = (0.18 + uWeatherWetness * 0.58 + uWeatherNight * 0.24) * (1.0 - uWeatherSnow * 0.78);
-    float ssrWeight = 0.0;
-    for (int k = 1; k <= 6; k++) {
-      float kt = float(k) / 6.0;
-      vec2 rUv = vUv + ssrDir * ((10.0 + kt * 72.0) * invRes);
+    for (int k = 1; k <= 5; k++) {
+      float kt = float(k) / 5.0;
+      float jitter = (ignHash(floor(gl_FragCoord.xy) + vec2(float(k) * 7.3, float(k) * 13.7)) - 0.5) * 3.5;
+      vec2 rUv = vUv + ssrDir * ((6.0 + kt * 26.0 + jitter) * invRes);
       if (rUv.x < 0.002 || rUv.x > 0.998 || rUv.y < 0.002 || rUv.y > 0.998) continue;
       vec4 rg = texture(uNormalDepthIdTex, rUv);
       if (rg.w > 0.002 && rg.z <= centerD + 0.045) {
         vec3 rEmit = texture(uEmissiveTex, rUv).rgb;
-        vec3 rCol = texture(uColorTex, rUv).rgb * 0.35 + rEmit;
-        float rw = (1.0 - kt * 0.75) * exp(-abs(rg.z - centerD) * 16.0);
-        ssrAccum += rCol * rw;
-        ssrWeight += rw;
+        float rw = (1.0 - kt * 0.72) * exp(-abs(rg.z - centerD) * 18.0);
+        ssrAccum += rEmit * rw;
       }
     }
-    if (ssrWeight > 0.01) {
-      ssrAccum = (ssrAccum / ssrWeight) * reflStrength;
-    }
+    ssrAccum = (ssrAccum / 3.8) * surfaceReflect * (0.28 + uWeatherNight * 0.26) * (1.0 - uWeatherSnow * 0.85);
   }
 
-  vec3 totalRT = (indirectGI * mix(0.68, 1.28, uWeatherNight) + ssrAccum) * 0.5;
+  vec3 totalRT = (indirectGI * mix(0.62, 1.12, uWeatherNight) + ssrAccum) * 0.5;
   outColor = vec4(clamp(totalRT, 0.0, 1.0), 1.0);
 }
 `;
@@ -1520,7 +1539,7 @@ void main() {
   vec3 finalCol = inked + (bloom + sharpEmissive) * mix(1.0, 0.45, edge);
   if (uRayTraceStrength > 0.01) {
     vec3 rtSample = texture(uRayTraceTex, vUv).rgb * 2.0;
-    float giBoost = uRayTraceStrength * mix(0.55, 1.08, uWeatherNight) * mix(1.0, 0.32, edge);
+    float giBoost = uRayTraceStrength * mix(0.42, 0.76, uWeatherNight) * mix(1.0, 0.28, edge);
     finalCol += rtSample * giBoost;
     finalCol = finalCol / (vec3(1.0) + max(vec3(0.0), finalCol - vec3(0.85)) * 0.35);
   }

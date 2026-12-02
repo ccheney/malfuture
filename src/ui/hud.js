@@ -1815,6 +1815,29 @@ export class HUDController {
       ctx.strokeRect(x, y, bw, bh);
     }
 
+    // Wall-line drag placement cost & segment readout
+    const pl = uiState?.placement;
+    if (pl?.active && Array.isArray(pl.lineTiles) && pl.lineTiles.length >= 1) {
+      const segs = pl.lineCount || 0;
+      const costText = pl.lineAlloy > 0
+        ? `$${pl.lineCost || 0} + ${pl.lineAlloy} ALLOY`
+        : `$${pl.lineCost || 0}`;
+      const label = `WALL LINE: ${segs} SEGMENT${segs === 1 ? '' : 'S'} · ${costText}`;
+      ctx.font = '700 12px "Chakra Petch", "JetBrains Mono", monospace';
+      const tw = ctx.measureText(label).width;
+      const pw = tw + 24;
+      const px = Math.round((w - pw) * 0.5);
+      const py = Math.max(54, h - 94);
+      ctx.fillStyle = 'rgba(10, 15, 24, 0.88)';
+      ctx.fillRect(px, py, pw, 28);
+      ctx.strokeStyle = segs > 0 ? '#3df2b8' : '#ff5a52';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px, py, pw, 28);
+      ctx.fillStyle = segs > 0 ? '#b8fff0' : '#ffb8b2';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, px + 12, py + 14);
+    }
+
     ctx.restore();
   }
 

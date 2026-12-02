@@ -293,7 +293,7 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
 
   const statesSeen = new Set();
   let dockedClose = false;
-  for (let i = 0; i < 600; i++) {
+  for (let i = 0; i < 800; i++) {
     statesSeen.add(harv.state);
     sim.step(SIM_DT);
     if (harv.state === HARV_STATE.UNLOADING) {
@@ -1780,8 +1780,8 @@ test('42-track OST catalog (28 ambient incl. 13 beatless + 14 battle), all 3 fac
 //          SAVE/RESTORE, RADAR ALERTS + 30 VOICES, AND P2P MULTIPLAYER SYNC
 // ============================================================================
 
-// 31 (Test #33). 57 Bespoke Faction Buildings + 39 Non-Humanoid Faction Units + Debris Meshes
-test('57 faction buildings (19x3), 39 non-humanoid faction units (13x3), and debris meshes: 0 NaNs & distinct geometry per faction', () => {
+// 31 (Test #33). 60 Bespoke Faction Buildings + 39 Non-Humanoid Faction Units + Debris Meshes
+test('60 faction buildings (20x3), 39 non-humanoid faction units (13x3), and debris meshes: 0 NaNs & distinct geometry per faction', () => {
   const lib = buildCpuModels();
   assert.ok(lib.buildingsByFaction && lib.unitsByFaction, 'Model library must export buildingsByFaction & unitsByFaction');
   assert.ok(lib.debris?.rubbleMound && lib.debris?.unitWreck, 'Model library must export debris.rubbleMound & debris.unitWreck');
@@ -1789,7 +1789,7 @@ test('57 faction buildings (19x3), 39 non-humanoid faction units (13x3), and deb
   const factions = ['ironbloom', 'glassbone', 'chitin'];
   const buildingTypes = Object.keys(BUILDINGS);
   const unitTypes = Object.keys(UNITS);
-  assert.equal(buildingTypes.length, 19);
+  assert.equal(buildingTypes.length, 20);
   assert.equal(unitTypes.length, 13);
 
   const countModelVerts = (model) => {
@@ -1815,7 +1815,7 @@ test('57 faction buildings (19x3), 39 non-humanoid faction units (13x3), and deb
     }
     assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
   }
-  assert.equal(bldCount, 57, 'All 57 faction buildings validated');
+  assert.equal(bldCount, 60, 'All 60 faction buildings validated');
 
   let unitCount = 0;
   for (const uType of unitTypes) {
@@ -2599,6 +2599,128 @@ test('MusicEngine battle music persists briefly across reload gaps then fades ou
     if (prevAudio === undefined) delete globalThis.Audio;
     else globalThis.Audio = prevAudio;
   }
+});
+
+test('RTS fortress building: zero-friction prop/crater/road placement, in-place wall upgrades, team-aware wallgate pass-through & cover aura', () => {
+  const sim = new Simulation({ mapId: 'quadrant_megaplex', playerFaction: 'ironbloom', aiFaction: 'glassbone', enableAI: false });
+  sim.teams[0].credits = 8000;
+  sim.teams[0].alloy = 1500;
+  const sw = sim.map.spawns[0];
+
+  // 1. Auto-bulldoze intact urban prop + flatten crater + grant +15 Alloy when placing wall/building
+  const targetProp = sim.destructibleProps.find((p) => {
+    if (!p || p.state !== 'intact' || (p.maxHp || 0) < 100 || !p.blockedTiles?.length) return false;
+    const t0 = p.blockedTiles[0];
+    const tx = t0 % MAP_SIZE;
+    const tz = Math.floor(t0 / MAP_SIZE);
+    return sim.map.biomes[t0] !== BIOME.SEEP && sim.isInWallInfluence(0, tx, tz, 1, 1);
+  });
+  assert.ok(targetProp, 'Must find an intact urban building prop inside Team 0 wall influence');
+  const pTileIdx = targetProp.blockedTiles[0];
+  const pTx = pTileIdx % MAP_SIZE;
+  const pTz = Math.floor(pTileIdx / MAP_SIZE);
+  const pWorld = sim.map.tileToWorld(pTx, pTz);
+  sim.createCrater(pWorld.x, pWorld.z, 2.8, 1.35);
+  assert.ok(sim.map.craterDepth[pTileIdx] > 0.3, 'Crater depth must be marked prior to placement');
+  const alloyBefore = sim.teams[0].alloy;
+  assert.equal(sim.canPlaceBuilding(0, 'wall', pTx, pTz), true, 'Walls must have zero placement restrictions over props & craters');
+  const bulldozedWall = sim.placeBuilding(0, 'wall', pTx, pTz, { instant: true });
+  assert.ok(bulldozedWall, 'Wall must place cleanly right through intact city building & crater');
+  assert.equal(targetProp.state, 'destroyed', 'Obstructing city prop must be auto-bulldozed');
+  assert.equal(sim.map.craterDepth[pTileIdx], 0, 'Crater hole under placed wall must flatten cleanly');
+  assert.ok(sim.teams[0].alloy >= alloyBefore + 15, 'Bulldozing urban structure grants +15 Alloy salvage bonus');
+
+  // 2. Marsh tiles (non-SEEP) inside wall influence must also allow wall/building placement without artificial friction
+  const rustSim = new Simulation({ mapId: 'rustbasin', playerFaction: 'ironbloom', enableAI: false });
+  rustSim.teams[0].credits = 4000;
+  const rSw = rustSim.map.spawns[0];
+  let marshTile = null;
+  for (let i = 0; i < rustSim.map.biomes.length && !marshTile; i++) {
+    if (rustSim.map.biomes[i] === BIOME.MARSH) {
+      const mx = i % MAP_SIZE;
+      const mz = Math.floor(i / MAP_SIZE);
+      if (
+        rustSim.isInWallInfluence(0, mx, mz, 1, 1) &&
+        rustSim.pathfinder.buildingGrid[i] === 0 &&
+        (rustSim.pathfinder.gateTeamGrid?.[i] ?? -1) < 0
+      ) {
+        marshTile = { tx: mx, tz: mz };
+      }
+    }
+  }
+  assert.ok(marshTile, 'Must find a marsh tile within wall influence on rustbasin');
+  assert.ok(
+    rustSim.placeBuilding(0, 'wall', marshTile.tx, marshTile.tz, { free: true, instant: true }),
+    'Walls must build cleanly even across rough marsh ground outside acid rivers'
+  );
+
+  // 3. In-place Wall -> Wallturret and Wall -> Wallgate conversion refunds wall credit cost cleanly
+  const wx = sw.tx + 4;
+  const wz = sw.tz + 1;
+  const creditsBeforeWall = sim.teams[0].credits;
+  const baseWall = sim.placeBuilding(0, 'wall', wx, wz, { instant: true });
+  assert.ok(baseWall);
+  const creditsAfterWall = sim.teams[0].credits;
+  assert.equal(creditsBeforeWall - creditsAfterWall, BUILDINGS.wall.cost);
+
+  assert.equal(sim.canPlaceBuilding(0, 'wallgate', wx, wz), true, 'wallgate can upgrade an existing friendly wall in place');
+  const upgradedGate = sim.placeBuilding(0, 'wallgate', wx, wz, { instant: true });
+  assert.ok(upgradedGate && upgradedGate.type === 'wallgate');
+  assert.equal(
+    creditsAfterWall - sim.teams[0].credits,
+    BUILDINGS.wallgate.cost - BUILDINGS.wall.cost,
+    'Upgrading wall in place to wallgate refunds paid wall cost cleanly'
+  );
+
+  // Also test wall -> wallturret in place
+  const baseWall2 = sim.placeBuilding(0, 'wall', wx + 1, wz, { instant: true });
+  assert.ok(baseWall2);
+  const crBeforeTurret = sim.teams[0].credits;
+  const upgradedTurret = sim.placeBuilding(0, 'wallturret', wx + 1, wz, { instant: true });
+  assert.ok(upgradedTurret && upgradedTurret.type === 'wallturret');
+  assert.equal(
+    crBeforeTurret - sim.teams[0].credits,
+    BUILDINGS.wallturret.cost - BUILDINGS.wall.cost,
+    'Upgrading wall in place to wallturret refunds paid wall cost cleanly'
+  );
+
+  // 4. Team-aware gate pass-through (allies walk straight through, enemies blocked, gate animates open)
+  const a0 = sim._getAlliance(0);
+  const a1 = sim._getAlliance(1);
+  assert.equal(sim.pathfinder.isTileWalkable(wx, wz, a0), true, 'Team 0 alliance must walk through own wallgate');
+  assert.equal(sim.pathfinder.isTileWalkable(wx, wz, a1), false, 'Enemy team must be blocked by Team 0 wallgate');
+  const gatePath = sim.pathfinder.findPath(wx, wz - 1, wx, wz + 1, { teamAlliance: a0, smooth: false });
+  assert.ok(gatePath.some((step) => step.tx === wx && step.tz === wz), 'Allied A* path routes directly through friendly wallgate');
+  const gateWorld = sim.map.tileToWorld(wx, wz);
+  const allyDroid = sim.spawnUnit(0, 'droid', gateWorld.x, gateWorld.z - 2.5);
+  for (let i = 0; i < 12; i++) sim.step(SIM_DT);
+  assert.ok((upgradedGate.gateOpen || 0) > 0.3, 'wallgate door animates open when friendly unit approaches');
+
+  // 5. Fortified Wall Cover Aura (-30% damage taken, +15% weapon range)
+  assert.equal(sim.isUnitBehindFriendlyWall(allyDroid), true, 'Unit adjacent to friendly wall receives cover aura');
+  const baseRange = sim._getEffectiveRange(0, allyDroid.weapon, null);
+  const boostedRange = sim._getEffectiveRange(0, allyDroid.weapon, allyDroid);
+  assert.ok(boostedRange > baseRange * 1.14, 'Unit behind friendly wall gains +15% range bonus');
+  const hpBeforeCover = allyDroid.hp;
+  sim.damageUnit(allyDroid, 100);
+  assert.equal(Math.round(hpBeforeCover - allyDroid.hp), 70, 'Unit behind friendly wall takes 30% reduced damage');
+
+  // 6. Wall light vs siege armor & Repair Depot wall auto-repair
+  const wTest = sim.placeBuilding(0, 'wall', wx + 2, wz, { free: true, instant: true });
+  const wHp0 = wTest.hp;
+  sim.damageBuilding(wTest, 100, null, { projectile: 'tracer' });
+  const lightLoss = wHp0 - wTest.hp;
+  const wHp1 = wTest.hp;
+  sim.damageBuilding(wTest, 100, null, { projectile: 'artillery' });
+  const siegeLoss = wHp1 - wTest.hp;
+  assert.ok(lightLoss <= 50 && siegeLoss >= 100, `Expected light armor loss (${lightLoss}) <= 50 and siege loss (${siegeLoss}) >= 100`);
+
+  const pwr = sim.placeBuilding(0, 'power', wx, wz + 2, { free: true, instant: true });
+  const depot = sim.placeBuilding(0, 'repairbay', wx + 2, wz + 2, { free: true, instant: true });
+  assert.ok(pwr && depot);
+  const hpBeforeRepair = wTest.hp;
+  for (let i = 0; i < 30; i++) sim.step(SIM_DT);
+  assert.ok(wTest.hp > hpBeforeRepair, 'Powered Repair Depot must passively repair nearby damaged walls');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

@@ -644,6 +644,10 @@ export class Simulation {
     });
   }
 
+  _getAlliance(team) {
+    return this.teams?.[team]?.allianceTeam ?? team ?? -1;
+  }
+
   _unlockDemolishedTiles(tiles) {
     if (!Array.isArray(tiles) || tiles.length === 0) return;
     const salvageNodes = this.map.salvageNodes || [];
@@ -652,7 +656,7 @@ export class Simulation {
       if (idx < 0 || idx >= MAP_SIZE * MAP_SIZE) continue;
       if (this.map.walkGrid[idx] !== 1) continue;
       const biome = this.map.biomes[idx];
-      if (biome === BIOME.SEEP || biome === BIOME.ASPHALT || biome === BIOME.CLIFF) continue;
+      if (biome === BIOME.SEEP || biome === BIOME.CLIFF) continue;
       const tx = idx % MAP_SIZE;
       const tz = (idx - tx) / MAP_SIZE;
       let onSalvagePad = false;
@@ -2165,7 +2169,7 @@ export class Simulation {
     const def = BUILDINGS[b.type];
     if (!def || !def.isWall) return;
     const faction = this.getFaction(b.team);
-    const tierHpMult = tier >= 3 ? 2.45 : tier === 2 ? 1.65 : 1.0;
+    const tierHpMult = tier >= 3 ? 2.60 : tier === 2 ? 1.75 : 1.0;
     const oldMax = b.maxHp || Math.round(def.hp * faction.hpMult);
     const newMax = Math.round(def.hp * faction.hpMult * tierHpMult);
     b.wallTier = tier;
@@ -2252,7 +2256,7 @@ export class Simulation {
     }
 
     this.buildings.splice(idx, 1);
-    this.pathfinder.updateBuildingObstacles(this.buildings);
+    this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
     this._updateWallConnections();
     this.recalculateEconomy();
     if (team === this.localTeam) this._rebuildInfluenceField();
@@ -2547,6 +2551,43 @@ export class Simulation {
     }
   }
 
+  isInWallInfluence(team, tx, tz, w = 1, h = 1) {
+    if (this.isInBuildInfluence(team, tx, tz, w, h)) return true;
+    const cx = tx + w * 0.5;
+    const cz = tz + h * 0.5;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0 || b.team !== team || (b.buildProgress ?? 1.0) < 1.0) continue;
+      if (Math.hypot(cx - (b.tx + b.w * 0.5), cz - (b.tz + b.h * 0.5)) <= 28) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  getWallReplacementTarget(team, type, tx, tz) {
+    if (type !== 'wallturret' && type !== 'wallgate') return null;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (b && b.hp > 0 && b.team === team && b.type === 'wall' && b.tx === tx && b.tz === tz) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  willBulldozeProps(tx, tz, w = 1, h = 1) {
+    for (let dz = 0; dz < h; dz++) {
+      for (let dx = 0; dx < w; dx++) {
+        const cx = tx + dx;
+        const cz = tz + dz;
+        if (!this.map.inBounds(cx, cz)) continue;
+        if (this.pathfinder.propGrid[cz * MAP_SIZE + cx] !== 0) return true;
+      }
+    }
+    return false;
+  }
+
   getPlacementFailureReason(team, type, tx, tz) {
     const def = BUILDINGS[type];
     if (!def) return 'BLOCKED_TERRAIN';
@@ -2554,11 +2595,15 @@ export class Simulation {
       return 'BLOCKED_TERRAIN';
     }
 
-    if (!this.isInBuildInfluence(team, tx, tz, def.w, def.h)) {
+    const inRange = def.isWall
+      ? this.isInWallInfluence(team, tx, tz, def.w, def.h)
+      : this.isInBuildInfluence(team, tx, tz, def.w, def.h);
+    if (!inRange) {
       return 'OUT_OF_INFLUENCE';
     }
 
-    let blockedByProp = false;
+    const wallUpgradeTarget = this.getWallReplacementTarget(team, type, tx, tz);
+    const salvageNodes = this.map.salvageNodes || [];
     let blockedByEntity = false;
     let blockedByTerrain = false;
 
@@ -2567,13 +2612,30 @@ export class Simulation {
         const cx = tx + dx;
         const cz = tz + dz;
         const idx = cz * MAP_SIZE + cx;
-        if (this.pathfinder.buildingGrid[idx] !== 0) blockedByEntity = true;
-        if (this.pathfinder.propGrid[idx] !== 0) blockedByProp = true;
-        if (this.map.buildGrid[idx] !== 1) blockedByTerrain = true;
+        const biome = this.map.biomes[idx];
+        const hasGate = this.pathfinder.gateTeamGrid ? this.pathfinder.gateTeamGrid[idx] >= 0 : false;
+        const hasBuilding = this.pathfinder.buildingGrid[idx] !== 0 || hasGate;
+
+        if (hasBuilding && (!wallUpgradeTarget || hasGate)) {
+          blockedByEntity = true;
+        }
+        if (biome === BIOME.SEEP) {
+          blockedByTerrain = true;
+        } else if (!def.isWall && biome === BIOME.CLIFF && this.map.walkGrid[idx] === 0 && this.pathfinder.propGrid[idx] === 0) {
+          blockedByTerrain = true;
+        }
+        if (!def.isWall) {
+          for (let s = 0; s < salvageNodes.length; s++) {
+            const sn = salvageNodes[s];
+            if (Math.abs(cx - sn.tx) <= 1 && Math.abs(cz - sn.tz) <= 1) {
+              blockedByEntity = true;
+              break;
+            }
+          }
+        }
       }
     }
 
-    if (blockedByProp) return 'BLOCKED_BY_PROP';
     if (blockedByEntity) return 'BLOCKED_ENTITY';
     if (blockedByTerrain) return 'BLOCKED_TERRAIN';
 
@@ -2640,6 +2702,7 @@ export class Simulation {
     const fromAIReady = fromReady && Boolean(ts._readyFromAI);
     const instant = !!options.instant || (fromReady && !fromAIReady);
 
+    const upgradeWall = this.getWallReplacementTarget(team, type, tx, tz);
     if (this.buildings.some((b) => b.team === team && b.hp > 0)) {
       if (!this.canPlaceBuilding(team, type, tx, tz)) return null;
     } else {
@@ -2648,19 +2711,41 @@ export class Simulation {
 
     let paidCredits = 0;
     let paidAlloy = 0;
+    const wallCreditRefund = (upgradeWall && !free && !fromReady && !this.isFreeBuild(team))
+      ? Math.max(0, upgradeWall._paidCredits || 0)
+      : 0;
     if (!free && !fromReady) {
       if (!this.hasPrereqs(team, def.prereq)) return null;
       if (!this.isFreeBuild(team)) {
         const effCost = this.getEffectiveCost(team, def.cost);
+        const netCreditCost = Math.max(0, effCost - wallCreditRefund);
         const effAlloy = this.getEffectiveCost(team, def.alloyCost || 0);
-        if (ts.credits < effCost || (ts.alloy ?? 0) < effAlloy) {
+        if (ts.credits < netCreditCost || (ts.alloy ?? 0) < effAlloy) {
           this._emitInsufficientFunds(team);
           return null;
         }
-        ts.credits -= effCost;
+        ts.credits -= netCreditCost;
         ts.alloy = (ts.alloy ?? 0) - effAlloy;
         paidCredits = effCost;
         paidAlloy = effAlloy;
+      }
+    }
+    if (upgradeWall) {
+      const wIdx = this.buildings.indexOf(upgradeWall);
+      if (wIdx >= 0) {
+        this.buildings.splice(wIdx, 1);
+      }
+      if (wallCreditRefund > 0) {
+        this.popups.push({
+          text: `UPGRADE -$${Math.max(0, paidCredits - wallCreditRefund)}`,
+          x: (tx + 0.5) * TILE_SIZE,
+          y: 2.4,
+          z: (tz + 0.5) * TILE_SIZE,
+          team,
+          color: '#e8b339',
+          life: 1.2,
+          maxLife: 1.2,
+        });
       }
     }
     if (fromReady) {
@@ -2699,26 +2784,58 @@ export class Simulation {
     }
     if (wreckRemoved) this.wreckageVersion++;
 
-    // Crush tiny street furniture props inside footprint
-    const minPcx = Math.floor((clearMinX - 2) / PROP_HASH_CELL);
-    const maxPcx = Math.floor((clearMaxX + 2) / PROP_HASH_CELL);
-    const minPcz = Math.floor((clearMinZ - 2) / PROP_HASH_CELL);
-    const maxPcz = Math.floor((clearMaxZ + 2) / PROP_HASH_CELL);
+    // Auto-bulldoze ALL obstructing props & city buildings inside footprint (walls & buildings alike)
+    const fpTileSet = new Set();
+    for (let dz = 0; dz < def.h; dz++) {
+      for (let dx = 0; dx < def.w; dx++) {
+        const cx = tx + dx;
+        const cz = tz + dz;
+        if (!this.map.inBounds(cx, cz)) continue;
+        const idx = cz * MAP_SIZE + cx;
+        fpTileSet.add(idx);
+        if (this.map.biomes[idx] !== BIOME.SEEP) {
+          this.map.walkGrid[idx] = 1;
+          this.map.buildGrid[idx] = 1;
+        }
+      }
+    }
+
+    const minPcx = Math.floor((clearMinX - 4) / PROP_HASH_CELL);
+    const maxPcx = Math.floor((clearMaxX + 4) / PROP_HASH_CELL);
+    const minPcz = Math.floor((clearMinZ - 4) / PROP_HASH_CELL);
+    const maxPcz = Math.floor((clearMaxZ + 4) / PROP_HASH_CELL);
     let crushedAnyProp = false;
+    let urbanSalvageCount = 0;
     for (let cz = minPcz; cz <= maxPcz; cz++) {
       for (let cx = minPcx; cx <= maxPcx; cx++) {
         const bucket = this._propHash.get(propBucketKey(cx, cz));
         if (!bucket) continue;
         for (let i = 0; i < bucket.length; i++) {
           const p = bucket[i];
-          if (!p || p.state !== 'intact' || !CRUSHABLE_STREET_PROPS.has(p.type)) continue;
-          if (p.x >= clearMinX && p.x <= clearMaxX && p.z >= clearMinZ && p.z <= clearMaxZ) {
-            p.state = 'destroyed';
-            p.hp = 0;
-            p.scale = 0.0;
-            p.blocksPath = false;
-            this.pathfinder.clearPropTiles(p.blockedTiles);
-            crushedAnyProp = true;
+          if (!p || p.state !== 'intact') continue;
+          const inWorldBox = p.x >= clearMinX && p.x <= clearMaxX && p.z >= clearMinZ && p.z <= clearMaxZ;
+          const overlapsFootprintTile = Array.isArray(p.blockedTiles) && p.blockedTiles.some((tIdx) => fpTileSet.has(tIdx));
+          if (!inWorldBox && !overlapsFootprintTile) continue;
+
+          const wasUrbanBuilding = !CRUSHABLE_STREET_PROPS.has(p.type) && (p.maxHp || 0) >= 100;
+          p.state = 'destroyed';
+          p.hp = 0;
+          p.scale = 0.0;
+          p.blocksPath = false;
+          this.pathfinder.clearPropTiles(p.blockedTiles);
+          this._unlockDemolishedTiles(p.blockedTiles);
+          crushedAnyProp = true;
+          if (wasUrbanBuilding) {
+            urbanSalvageCount++;
+            this.pushEffect({
+              type: 'dust_puff',
+              x: p.x,
+              y: p.y + 0.6,
+              z: p.z,
+              radius: 2.2,
+              life: 0.45,
+              maxLife: 0.45,
+            });
           }
         }
       }
@@ -2726,6 +2843,20 @@ export class Simulation {
     if (crushedAnyProp) {
       this.propsVersion++;
       this.propsDirty = true;
+      if (urbanSalvageCount > 0 && ts) {
+        const bonusAlloy = Math.min(45, urbanSalvageCount * 15);
+        ts.alloy = (ts.alloy ?? 0) + bonusAlloy;
+        this.popups.push({
+          text: `+${bonusAlloy} ALLOY`,
+          x: (tx + def.w * 0.5) * TILE_SIZE,
+          y: 2.6,
+          z: (tz + def.h * 0.5) * TILE_SIZE,
+          team,
+          color: '#7ef0ff',
+          life: 1.3,
+          maxLife: 1.3,
+        });
+      }
     }
 
     // Auto-clear Vitrix crystals & roots inside footprint cleanly without detonation
@@ -2809,6 +2940,7 @@ export class Simulation {
       kind: 'building',
       type,
       team,
+      allianceTeam: this._getAlliance(team),
       tx,
       tz,
       w: def.w,
@@ -2835,6 +2967,7 @@ export class Simulation {
       buildProgress: initialProgress,
       wallTier: def.isWall ? this.getWallTier(team) : 1,
       wallMask: 0,
+      gateOpen: 0,
       _paidCredits: paidCredits,
       _paidAlloy: paidAlloy,
       droneMax,
@@ -2863,7 +2996,7 @@ export class Simulation {
     }
 
     this.buildings.push(building);
-    this.pathfinder.setBuildingFootprint(tx, tz, def.w, def.h, 1);
+    this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
     if (def.isWall) {
       this._updateWallConnections();
     }
@@ -2906,11 +3039,12 @@ export class Simulation {
     for (let dz = 0; dz < b.h; dz++) candidates.push([b.tx + b.w, b.tz + dz]);
     for (let dz = 0; dz < b.h; dz++) candidates.push([b.tx - 1, b.tz + dz]);
 
+    const alliance = this._getAlliance(b.team);
     for (let i = 0; i < candidates.length; i++) {
       const [cx, cz] = candidates[i];
-      if (this.pathfinder.isTileWalkable(cx, cz)) return { tx: cx, tz: cz };
+      if (this.pathfinder.isTileWalkable(cx, cz, alliance)) return { tx: cx, tz: cz };
     }
-    return this.pathfinder.findNearestWalkable(b.tx + Math.floor(b.w / 2), b.tz + b.h, 6);
+    return this.pathfinder.findNearestWalkable(b.tx + Math.floor(b.w / 2), b.tz + b.h, 6, b.tx, b.tz, alliance);
   }
 
   canQueueProduction(team, category, type) {
@@ -3525,7 +3659,7 @@ export class Simulation {
     });
 
     this.buildings.splice(idx, 1);
-    this.pathfinder.updateBuildingObstacles(this.buildings);
+    this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
     this._updateWallConnections();
     this.recalculateEconomy();
     if (team === this.localTeam) this._rebuildInfluenceField();
@@ -3820,9 +3954,10 @@ export class Simulation {
 
     let sx = clamp(wx, 1.0, WORLD_SIZE - 1.0);
     let sz = clamp(wz, 1.0, WORLD_SIZE - 1.0);
-    if (!flying && !this.pathfinder.isWorldWalkable(sx, sz)) {
+    const alliance = this._getAlliance(team);
+    if (!flying && !this.pathfinder.isWorldWalkable(sx, sz, alliance)) {
       const t = this.map.worldToTile(sx, sz);
-      const safe = this.pathfinder.findNearestWalkable(t.tx, t.tz, 8);
+      const safe = this.pathfinder.findNearestWalkable(t.tx, t.tz, 8, t.tx, t.tz, alliance);
       if (safe) {
         const w = this.map.tileToWorld(safe.tx, safe.tz);
         sx = w.x;
@@ -3936,7 +4071,7 @@ export class Simulation {
 
   _computePathForUnit(u, tx, tz) {
     if (u.flying) return [{ x: tx, z: tz }];
-    const path = this.pathfinder.findPathWorld(u.x, u.z, tx, tz);
+    const path = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, { teamAlliance: this._getAlliance(u.team) });
     return path.length > 0 ? path : [{ x: tx, z: tz }];
   }
 
@@ -4101,7 +4236,7 @@ export class Simulation {
       if (this.map.inBounds(tx, tz) && this.crystalSim.amount[tz * MAP_SIZE + tx] > 0) {
         u.targetCrystal = { tx, tz };
         const w = this.map.tileToWorld(tx, tz);
-        u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z);
+        u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
         u.state = HARV_STATE.MOVE_TO_CRYSTAL;
       } else {
         u.state = HARV_STATE.SEEK_CRYSTAL;
@@ -4614,17 +4749,35 @@ export class Simulation {
         b.constructing = false;
       }
 
-      // Passive self-repair on Chitin Ramparts (+6 HP/s) & Citadel Tier 3 Walls (+10 HP/s)
+      // Passive self-repair on Chitin Ramparts/Maw-Gates (+6 HP/s) & Citadel Tier 3 Walls (+14 HP/s)
       const wallDef = BUILDINGS[b.type];
       if (wallDef?.isWall && b.hp < b.maxHp) {
         const wallFactionId = this._getTeamFactionId(b.team);
         const wallRegenRate = Math.min(
-          14.0,
-          (wallFactionId === 'chitin' ? 6.0 : 0) + ((b.wallTier || 1) >= 3 ? 10.0 : 0)
+          16.0,
+          (wallFactionId === 'chitin' ? 6.0 : 0) + ((b.wallTier || 1) >= 3 ? 14.0 : 0)
         );
         if (wallRegenRate > 0) {
           b.hp = Math.min(b.maxHp, b.hp + wallRegenRate * dt);
         }
+      }
+
+      // Fortress Gate automatic ally pass-through door animation
+      if (wallDef?.isGate) {
+        let allyNear = false;
+        let enemyNear = false;
+        for (let ui = 0; ui < this.units.length; ui++) {
+          const u = this.units[ui];
+          if (!u || u.hp <= 0 || u.flying) continue;
+          const d = Math.hypot(u.x - b.x, u.z - b.z);
+          if (this.isAllyTeam(b.team, u.team)) {
+            if (d <= 4.8) allyNear = true;
+          } else if (this.isEnemyTeam(b.team, u.team)) {
+            if (d <= 4.2) enemyNear = true;
+          }
+        }
+        const shouldOpen = allyNear && !enemyNear;
+        b.gateOpen = clamp((b.gateOpen || 0) + (shouldOpen ? 1 : -1) * dt * 4.5, 0, 1);
       }
 
       // Regenerate ONLY destroyed drones in Hive Pod magazine
@@ -4676,6 +4829,19 @@ export class Simulation {
               u.hp = Math.min(u.maxHp, u.hp + healRate * dt);
               healedAny = true;
               if (!sparkTarget) sparkTarget = u;
+            }
+          }
+          // Repair Depot also maintains nearby friendly fortifications & defenses within 10 tiles (+18 HP/s)
+          const fortHealR = 20.0;
+          for (let bi = 0; bi < this.buildings.length; bi++) {
+            const fb = this.buildings[bi];
+            if (!fb || fb.hp <= 0 || fb.hp >= fb.maxHp || !this.isAllyTeam(b.team, fb.team)) continue;
+            const fDef = BUILDINGS[fb.type];
+            if (!fDef?.isWall && !fDef?.weapon) continue;
+            if (Math.hypot(fb.x - b.x, fb.z - b.z) <= fortHealR) {
+              fb.hp = Math.min(fb.maxHp, fb.hp + 18.0 * dt);
+              healedAny = true;
+              if (!sparkTarget) sparkTarget = fb;
             }
           }
           if (healedAny && b.sparkTimer <= 0 && sparkTarget) {
@@ -4821,7 +4987,7 @@ export class Simulation {
       if (sx !== 0 || sz !== 0) {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
-        if (this.pathfinder.isWorldWalkable(nextX, nextZ)) {
+        if (this.pathfinder.isWorldWalkable(nextX, nextZ, this._getAlliance(u.team))) {
           u.x = nextX;
           u.z = nextZ;
           u.y = this.map.getHeightAtWorld(u.x, u.z);
@@ -4929,7 +5095,7 @@ export class Simulation {
         target.cooldown = 0;
         u.engineerTargetId = null;
 
-        this.pathfinder.updateBuildingObstacles(this.buildings);
+        this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
         this.recalculateEconomy();
         if (prevTeam === this.localTeam || u.team === this.localTeam) {
           this._rebuildInfluenceField();
@@ -5012,7 +5178,7 @@ export class Simulation {
       if (target) {
         u.targetCrystal = target;
         const w = this.map.tileToWorld(target.tx, target.tz);
-        const path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z);
+        const path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
         if (path.length > 0) {
           u.path = path;
           u.state = HARV_STATE.MOVE_TO_CRYSTAL;
@@ -5069,7 +5235,7 @@ export class Simulation {
           u.targetCrystal = adj;
           const w = this.map.tileToWorld(adj.tx, adj.tz);
           if (Math.hypot(w.x - u.x, w.z - u.z) > 2.4) {
-            u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z);
+            u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
             u.state = HARV_STATE.MOVE_TO_CRYSTAL;
             return;
           }
@@ -5154,8 +5320,9 @@ export class Simulation {
         return;
       }
 
+      const harvAlliance = this._getAlliance(u.team);
       if (u.path.length === 0) {
-        u.path = this.pathfinder.findPathWorld(u.x, u.z, dockX, dockZ);
+        u.path = this.pathfinder.findPathWorld(u.x, u.z, dockX, dockZ, { teamAlliance: harvAlliance });
       }
       const arrived = this._followPath(u, dt);
       const postDist = Math.hypot(dockX - u.x, dockZ - u.z);
@@ -5163,10 +5330,10 @@ export class Simulation {
         u.path = [];
         u.state = HARV_STATE.UNLOADING;
         u.unloadTimer = 0;
-      } else if (arrived && this.pathfinder.isWorldWalkable(dockX, dockZ)) {
+      } else if (arrived && this.pathfinder.isWorldWalkable(dockX, dockZ, harvAlliance)) {
         u.path = [{ x: dockX, z: dockZ }];
       } else if (u.stuckTimer > 3.5) {
-        u.path = this.pathfinder.findPathWorld(u.x, u.z, dockX, dockZ);
+        u.path = this.pathfinder.findPathWorld(u.x, u.z, dockX, dockZ, { teamAlliance: harvAlliance });
         u.stuckTimer = 0;
       }
       return;
@@ -5281,7 +5448,7 @@ export class Simulation {
       }
       const dist = Math.hypot(prop.x - u.x, prop.z - u.z);
       const propRad = prop.radius || 1.2;
-      const effRange = this._getEffectiveRange(u.team, weapon) + propRad;
+      const effRange = this._getEffectiveRange(u.team, weapon, u) + propRad;
       const targetYaw = Math.atan2(prop.x - u.x, prop.z - u.z);
 
       if (dist > effRange) {
@@ -5323,7 +5490,7 @@ export class Simulation {
     }
 
     // 2. Auto-acquire enemy when IDLE or ATTACK_MOVE based on stance
-    const effWeaponRange = weapon ? this._getEffectiveRange(u.team, weapon) : 0;
+    const effWeaponRange = weapon ? this._getEffectiveRange(u.team, weapon, u) : 0;
     if (!target && weapon && (u.state === 'IDLE' || u.state === 'ATTACK_MOVE')) {
       let scanRange;
       if (stance === 'hold') {
@@ -5452,7 +5619,7 @@ export class Simulation {
     if (!canFire || (u.empTimer || 0) > 1.5) return;
     const dist = Math.hypot(target.x - u.x, target.z - u.z);
     const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : (target.radius || 0.5);
-    const effRange = this._getEffectiveRange(u.team, u.weapon);
+    const effRange = this._getEffectiveRange(u.team, u.weapon, u);
     if (dist <= effRange + targetRadius && u.cooldown <= 0 && Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.4) {
       this._fireWeapon(u, u.weapon, target);
     }
@@ -5506,6 +5673,7 @@ export class Simulation {
     const nx = clamp(u.x + dirX * stepDist, 1.0, WORLD_SIZE - 1.0);
     const nz = clamp(u.z + dirZ * stepDist, 1.0, WORLD_SIZE - 1.0);
 
+    const alliance = this._getAlliance(u.team);
     if (u.flying) {
       // Flying Gunships soar smoothly over rivers, cliffs, and structures
       u.vx = (nx - u.x) / dt;
@@ -5513,16 +5681,16 @@ export class Simulation {
       u.x = nx;
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + u.hoverHeight;
-    } else if (this.pathfinder.isWorldWalkable(nx, nz)) {
+    } else if (this.pathfinder.isWorldWalkable(nx, nz, alliance)) {
       u.vx = (nx - u.x) / dt;
       u.vz = (nz - u.z) / dt;
       u.x = nx;
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z);
-    } else if (this.pathfinder.isWorldWalkable(nx, u.z)) {
+    } else if (this.pathfinder.isWorldWalkable(nx, u.z, alliance)) {
       u.x = nx;
       u.y = this.map.getHeightAtWorld(u.x, u.z);
-    } else if (this.pathfinder.isWorldWalkable(u.x, nz)) {
+    } else if (this.pathfinder.isWorldWalkable(u.x, nz, alliance)) {
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z);
     } else {
@@ -5596,10 +5764,30 @@ export class Simulation {
     return best;
   }
 
-  _getEffectiveRange(team, weapon) {
+  isUnitBehindFriendlyWall(unit) {
+    if (!unit || unit.flying) return false;
+    const ux = unit.x;
+    const uz = unit.z;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+      if (!BUILDINGS[b.type]?.isWall) continue;
+      if (!this.isAllyTeam(unit.team, b.team)) continue;
+      const dx = ux - b.x;
+      const dz = uz - b.z;
+      if (dx * dx + dz * dz <= 20.25) return true; // <= 4.5 world units (~2.25 tiles)
+    }
+    return false;
+  }
+
+  _getEffectiveRange(team, weapon, unit = null) {
     if (!weapon) return 0;
     const ts = this.teams[team];
-    return weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0);
+    let r = weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0);
+    if (unit && this.isUnitBehindFriendlyWall(unit)) {
+      r *= 1.15;
+    }
+    return r;
   }
 
   _interceptProjectilesInRadius(wx, wz, radius, friendlyTeam) {
@@ -6407,7 +6595,11 @@ export class Simulation {
 
   damageUnit(unit, amount, attacker = null, meta = {}) {
     if (!unit || unit.hp <= 0 || amount <= 0) return;
-    unit.hp -= amount;
+    let finalAmount = amount;
+    if (!meta.isRadiation && this.isUnitBehindFriendlyWall(unit)) {
+      finalAmount *= 0.70; // -30% damage behind friendly fortress walls/gates
+    }
+    unit.hp -= finalAmount;
     if (!meta.isRadiation) {
       unit.hitFlash = 1.0;
     }
@@ -6429,10 +6621,18 @@ export class Simulation {
     let finalAmount = amount;
     if (BUILDINGS[building.type]?.isWall) {
       const proj = meta?.projectile || attacker?.weapon?.projectile || '';
-      const lightMult = (proj === 'tracer' || proj === 'chem' || proj === 'swarm') ? 0.65 : 0.85;
+      const attackerType = attacker?.type || '';
+      const isSiegeHit =
+        proj === 'artillery' ||
+        proj === 'rail' ||
+        proj === 'catalyst' ||
+        attackerType === 'siege' ||
+        attackerType === 'railgun';
+      const isLightHit = proj === 'tracer' || proj === 'chem' || proj === 'swarm' || proj === 'laser';
+      const armorMult = isSiegeHit ? 1.15 : isLightHit ? 0.45 : 0.70;
       const tier = building.wallTier || 1;
-      const tierMult = tier >= 3 ? 0.72 : tier === 2 ? 0.82 : 1.0;
-      finalAmount *= lightMult * tierMult;
+      const tierMult = tier >= 3 ? 0.68 : tier === 2 ? 0.80 : 1.0;
+      finalAmount *= armorMult * tierMult;
     }
     building.hp -= finalAmount;
     building.hitFlash = 1.0;
@@ -6706,7 +6906,7 @@ export class Simulation {
       }
     }
     if (buildingsRemoved) {
-      this.pathfinder.updateBuildingObstacles(this.buildings);
+      this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
       this._updateWallConnections();
       this.recalculateEconomy();
     }
@@ -6810,6 +7010,7 @@ export class Simulation {
         kills: b.kills || 0,
         wallTier: b.wallTier || 1,
         wallMask: b.wallMask || 0,
+        gateOpen: b.gateOpen || 0,
       });
     }
 
@@ -7091,6 +7292,8 @@ export class Simulation {
           buildProgress: prog,
           wallTier: sb.wallTier || (def.isWall ? this.getWallTier(sb.team) : 1),
           wallMask: sb.wallMask || 0,
+          gateOpen: sb.gateOpen || 0,
+          allianceTeam: this._getAlliance(sb.team),
           _paidCredits: sb.paidCredits ?? null,
           _paidAlloy: sb.paidAlloy ?? null,
           droneMax,
@@ -7107,9 +7310,9 @@ export class Simulation {
           rallyPoint: sb.rallyPoint ? { x: sb.rallyPoint.x, z: sb.rallyPoint.z } : null,
         };
         this.buildings.push(building);
-        this.pathfinder.setBuildingFootprint(sb.tx, sb.tz, def.w, def.h, 1);
         if (sb.id >= maxId) maxId = sb.id + 1;
       }
+      this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
     }
 
     // 7. Recreate exact units
@@ -7506,6 +7709,7 @@ export class Simulation {
         b.droneMax || 0,
         b.wallTier || 1,
         b.wallMask || 0,
+        Math.round((b.gateOpen || 0) * 100) / 100,
       ]);
     }
 
@@ -7779,6 +7983,7 @@ export class Simulation {
         const droneMax = row[14];
         const wallTier = row[15] || 1;
         const wallMask = row[16] || 0;
+        const gateOpen = row[17] || 0;
 
         seenBldIds.add(id);
         const existing = existingBld.get(id);
@@ -7806,6 +8011,7 @@ export class Simulation {
           existing.repairing = repairing;
           existing.wallTier = wallTier;
           existing.wallMask = wallMask;
+          existing.gateOpen = gateOpen;
           if (droneReserve !== undefined) existing.droneReserve = droneReserve;
           if (droneMax !== undefined) existing.droneMax = droneMax;
           if (wasConstructing && buildProgress >= 1.0 && team === this.localTeam) {
@@ -7865,6 +8071,8 @@ export class Simulation {
             buildProgress,
             wallTier,
             wallMask,
+            gateOpen,
+            allianceTeam: this._getAlliance(team),
             droneMax: droneMax ?? (def.droneMax || 0),
             droneReserve: droneReserve ?? (def.droneMax || 0),
             droneDeployed: 0,
@@ -7889,7 +8097,7 @@ export class Simulation {
     }
 
     if (buildingsChanged) {
-      this.pathfinder.updateBuildingObstacles(this.buildings);
+      this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
       this._updateWallConnections();
     }
 
