@@ -94,36 +94,400 @@ export const SOUNDTRACK_CATALOG = {
       bpm: 142,
       mood: 'battle',
       tag: 'Glassbone Battle',
-      available: false,
+      available: true,
+    },
+    'dust-orbit': {
+      id: 'dust-orbit',
+      title: 'Dust Orbit',
+      url: './assets/music/dust-orbit.mp3',
+      bpm: 74,
+      mood: 'ambient',
+      tag: 'Orbital Drift',
+      available: true,
+    },
+    'vitrix-nocturne': {
+      id: 'vitrix-nocturne',
+      title: 'Vitrix Nocturne',
+      url: './assets/music/vitrix-nocturne.mp3',
+      bpm: 80,
+      mood: 'ambient',
+      tag: 'Crystal Fog',
+      available: true,
+    },
+    'slag-rain': {
+      id: 'slag-rain',
+      title: 'Slag Rain',
+      url: './assets/music/slag-rain.mp3',
+      bpm: 86,
+      mood: 'ambient',
+      tag: 'Megacity Mist',
+      available: true,
+    },
+    'sublevel-haze': {
+      id: 'sublevel-haze',
+      title: 'Sublevel Haze',
+      url: './assets/music/sublevel-haze.mp3',
+      bpm: 90,
+      mood: 'ambient',
+      tag: 'Foundry Quiet',
+      available: true,
+    },
+    'amber-relay': {
+      id: 'amber-relay',
+      title: 'Amber Relay',
+      url: './assets/music/amber-relay.mp3',
+      bpm: 94,
+      mood: 'ambient',
+      tag: 'Frontier Signal',
+      available: true,
+    },
+    'crawler-crush': {
+      id: 'crawler-crush',
+      title: 'Crawler Crush',
+      url: './assets/music/crawler-crush.mp3',
+      bpm: 118,
+      mood: 'battle',
+      tag: 'Heavy Armor',
+      available: true,
+    },
+    'railgun-protocol': {
+      id: 'railgun-protocol',
+      title: 'Railgun Protocol',
+      url: './assets/music/railgun-protocol.mp3',
+      bpm: 136,
+      mood: 'battle',
+      tag: 'Hypersonic Assault',
+      available: true,
+    },
+    'swarm-blackout': {
+      id: 'swarm-blackout',
+      title: 'Swarm Blackout',
+      url: './assets/music/swarm-blackout.mp3',
+      bpm: 146,
+      mood: 'battle',
+      tag: 'Drone Swarm',
+      available: true,
+    },
+    'meltdown-foundry': {
+      id: 'meltdown-foundry',
+      title: 'Meltdown Foundry',
+      url: './assets/music/meltdown-foundry.mp3',
+      bpm: 126,
+      mood: 'battle',
+      tag: 'Siege Escalation',
+      available: true,
+    },
+    'mycelial-drift': {
+      id: 'mycelial-drift',
+      title: 'Mycelial Drift',
+      url: './assets/music/mycelial-drift.mp3',
+      bpm: 84,
+      mood: 'ambient',
+      tag: 'Chitin Command',
+      available: true,
+    },
+    'neon-underpass': {
+      id: 'neon-underpass',
+      title: 'Neon Underpass',
+      url: './assets/music/neon-underpass.mp3',
+      bpm: 76,
+      mood: 'ambient',
+      tag: 'Night Sector',
+      available: true,
+    },
+    'chrome-horizon': {
+      id: 'chrome-horizon',
+      title: 'Chrome Horizon',
+      url: './assets/music/chrome-horizon.mp3',
+      bpm: 88,
+      mood: 'ambient',
+      tag: 'Skyline Calm',
+      available: true,
+    },
+    'acid-harbor': {
+      id: 'acid-harbor',
+      title: 'Acid Harbor',
+      url: './assets/music/acid-harbor.mp3',
+      bpm: 92,
+      mood: 'ambient',
+      tag: 'Toxic Docks',
+      available: true,
+    },
+    'ghost-frequency': {
+      id: 'ghost-frequency',
+      title: 'Ghost Frequency',
+      url: './assets/music/ghost-frequency.mp3',
+      bpm: 78,
+      mood: 'ambient',
+      tag: 'Dead Channel',
+      available: true,
+    },
+    'chitin-stampede': {
+      id: 'chitin-stampede',
+      title: 'Chitin Stampede',
+      url: './assets/music/chitin-stampede.mp3',
+      bpm: 144,
+      mood: 'battle',
+      tag: 'Chitin Battle',
+      available: true,
+    },
+    'obsidian-breaker': {
+      id: 'obsidian-breaker',
+      title: 'Obsidian Breaker',
+      url: './assets/music/obsidian-breaker.mp3',
+      bpm: 122,
+      mood: 'battle',
+      tag: 'Siege Line',
+      available: true,
+    },
+    'orbital-burn': {
+      id: 'orbital-burn',
+      title: 'Orbital Burn',
+      url: './assets/music/orbital-burn.mp3',
+      bpm: 138,
+      mood: 'battle',
+      tag: 'Orbital Strike',
+      available: true,
+    },
+    'voltage-riot': {
+      id: 'voltage-riot',
+      title: 'Voltage Riot',
+      url: './assets/music/voltage-riot.mp3',
+      bpm: 132,
+      mood: 'battle',
+      tag: 'Street Warfare',
+      available: true,
+    },
+    'megaplex-zero': {
+      id: 'megaplex-zero',
+      title: 'Megaplex Zero',
+      url: './assets/music/megaplex-zero.mp3',
+      bpm: 148,
+      mood: 'battle',
+      tag: 'Total War',
+      available: true,
+    },
+    'skyline-mist': {
+      id: 'skyline-mist',
+      title: 'Skyline Mist',
+      url: './assets/music/skyline-mist.mp3',
+      bpm: 64,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Pure Ambient',
+      available: true,
+    },
+    'vitrix-wind': {
+      id: 'vitrix-wind',
+      title: 'Vitrix Wind',
+      url: './assets/music/vitrix-wind.mp3',
+      bpm: 60,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Crystal Drift',
+      available: true,
+    },
+    'solitude-tower': {
+      id: 'solitude-tower',
+      title: 'Solitude Tower',
+      url: './assets/music/solitude-tower.mp3',
+      bpm: 62,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Noir Drone',
+      available: true,
+    },
+    'neon-fog': {
+      id: 'neon-fog',
+      title: 'Neon Fog',
+      url: './assets/music/neon-fog.mp3',
+      bpm: 58,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Rain Wash',
+      available: true,
+    },
+    'glass-atrium': {
+      id: 'glass-atrium',
+      title: 'Glass Atrium',
+      url: './assets/music/glass-atrium.mp3',
+      bpm: 60,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Crystal Air',
+      available: true,
+    },
+    'rust-twilight': {
+      id: 'rust-twilight',
+      title: 'Rust Twilight',
+      url: './assets/music/rust-twilight.mp3',
+      bpm: 56,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Dusk Horizon',
+      available: true,
+    },
+    'orbital-drift': {
+      id: 'orbital-drift',
+      title: 'Orbital Drift',
+      url: './assets/music/orbital-drift.mp3',
+      bpm: 54,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Zero-G Calm',
+      available: true,
+    },
+    'spore-canopy': {
+      id: 'spore-canopy',
+      title: 'Spore Canopy',
+      url: './assets/music/spore-canopy.mp3',
+      bpm: 62,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Bio Glow',
+      available: true,
+    },
+    'rain-on-chrome': {
+      id: 'rain-on-chrome',
+      title: 'Rain on Chrome',
+      url: './assets/music/rain-on-chrome.mp3',
+      bpm: 60,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Midnight Rain',
+      available: true,
+    },
+    'quiet-foundry': {
+      id: 'quiet-foundry',
+      title: 'Quiet Foundry',
+      url: './assets/music/quiet-foundry.mp3',
+      bpm: 55,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'After Hours',
+      available: true,
+    },
+    'amber-dusk': {
+      id: 'amber-dusk',
+      title: 'Amber Dusk',
+      url: './assets/music/amber-dusk.mp3',
+      bpm: 58,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Golden Haze',
+      available: true,
+    },
+    'cyber-sanctuary': {
+      id: 'cyber-sanctuary',
+      title: 'Cyber Sanctuary',
+      url: './assets/music/cyber-sanctuary.mp3',
+      bpm: 62,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Inner Calm',
+      available: true,
+    },
+    'distant-spire': {
+      id: 'distant-spire',
+      title: 'Distant Spire',
+      url: './assets/music/distant-spire.mp3',
+      bpm: 52,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Deep Horizon',
+      available: true,
     },
   },
   maps: {
+    // 2P maps
     rustbasin: {
       ambient: 'rustbasin-drift',
+      beatless: 'rust-twilight',
       battle: 'scrapyard-siege',
     },
     bridgehead: {
       ambient: 'causeway-neon',
+      beatless: 'neon-fog',
       battle: 'chasm-crossfire',
     },
     caldera: {
       ambient: 'voltaic-bloom',
+      beatless: 'amber-dusk',
       battle: 'chain-detonation',
+    },
+    // 3P maps
+    triad_foundry: {
+      ambient: 'sublevel-haze',
+      beatless: 'quiet-foundry',
+      battle: 'meltdown-foundry',
+    },
+    hex_crossing: {
+      ambient: 'amber-relay',
+      beatless: 'glass-atrium',
+      battle: 'railgun-protocol',
+    },
+    slag_delta: {
+      ambient: 'slag-rain',
+      beatless: 'rain-on-chrome',
+      battle: 'crawler-crush',
+    },
+    // 4P maps
+    quadrant_megaplex: {
+      ambient: 'neon-underpass',
+      beatless: 'skyline-mist',
+      battle: 'megaplex-zero',
+    },
+    fourway_overpass: {
+      ambient: 'chrome-horizon',
+      beatless: 'solitude-tower',
+      battle: 'voltage-riot',
+    },
+    vitrix_basin: {
+      ambient: 'vitrix-nocturne',
+      beatless: 'vitrix-wind',
+      battle: 'swarm-blackout',
+    },
+    // 6P maps
+    six_sector_ring: {
+      ambient: 'dust-orbit',
+      beatless: 'orbital-drift',
+      battle: 'orbital-burn',
+    },
+    spire_citadel_hex: {
+      ambient: 'ghost-frequency',
+      beatless: 'distant-spire',
+      battle: 'obsidian-breaker',
+    },
+    grand_causeway: {
+      ambient: 'acid-harbor',
+      beatless: 'rain-on-chrome',
+      battle: 'railgun-protocol',
     },
   },
   factions: {
     ironbloom: {
       ambient: 'ironbloom-foundry',
+      beatless: 'quiet-foundry',
       battle: 'blast-plate-advance',
     },
     glassbone: {
       ambient: 'glassbone-resonance',
+      beatless: 'cyber-sanctuary',
       battle: 'prism-overdrive',
+    },
+    chitin: {
+      ambient: 'mycelial-drift',
+      beatless: 'spore-canopy',
+      battle: 'chitin-stampede',
     },
   },
 };
 
 export const TRACK_MAP = SOUNDTRACK_CATALOG.tracks;
+
+const RECENT_STORAGE_KEY = 'malfuture_music_recent_v1';
+const MAX_RECENT_PER_MOOD = 6;
+let _memoryRecentTracks = [];
 
 export class MusicEngine {
   constructor({ volume = 0.50, masterVolume = 0.85, crossfadeSec = 2.0 } = {}) {
@@ -136,14 +500,21 @@ export class MusicEngine {
 
     this.mode = 'menu'; // 'menu' | 'ambient' | 'battle'
     this.mapId = 'rustbasin';
+    this.mapSeed = '';
     this.factionId = 'ironbloom';
 
     this.combatHeat = 0;
     this.sustainedCombatSec = 0;
     this.calmSec = 0;
 
+    this._shuffleBag = [];
     this._poolIndex = 0;
-    this._currentTrackId = this._resolvePool()[0] || 'ironbloom-foundry';
+    this._currentTrackId = null;
+    this._resetShuffleBag(this.mode);
+    this._currentTrackId = this._shuffleBag[0] || 'ironbloom-foundry';
+    if (this._currentTrackId) {
+      this._recordRecentTrack(this._currentTrackId);
+    }
     this._pendingStart = true;
 
     this._decks = [this._createDeck(0), this._createDeck(1)];
@@ -183,42 +554,106 @@ export class MusicEngine {
     return audio;
   }
 
-  _resolvePool(mode = this.mode, mapId = this.mapId, factionId = this.factionId) {
-    const mapCfg = SOUNDTRACK_CATALOG.maps[mapId] || SOUNDTRACK_CATALOG.maps.rustbasin;
-    const facCfg = SOUNDTRACK_CATALOG.factions[factionId] || SOUNDTRACK_CATALOG.factions.ironbloom;
-
-    let priority = [];
-    if (mode === 'menu') {
-      priority = [facCfg.ambient, mapCfg.ambient];
-    } else if (mode === 'battle') {
-      priority = [mapCfg.battle, facCfg.battle];
-    } else {
-      priority = [mapCfg.ambient, facCfg.ambient];
+  _fisherYatesShuffle(items) {
+    const arr = items.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
     }
+    return arr;
+  }
 
-    const available = [];
-    const pushIfAvail = (id) => {
-      const t = TRACK_MAP[id];
-      if (t && t.available !== false && !available.includes(id)) {
-        available.push(id);
+  _trimRecentByMood(list) {
+    const counts = { ambient: 0, battle: 0 };
+    const keptRev = [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const id = list[i];
+      const track = TRACK_MAP[id];
+      if (!track) continue;
+      const mood = track.mood === 'battle' ? 'battle' : 'ambient';
+      if (counts[mood] < MAX_RECENT_PER_MOOD) {
+        counts[mood]++;
+        keptRev.push(id);
       }
-    };
+    }
+    return keptRev.reverse();
+  }
 
-    // 1. Active faction/map priority tracks first
-    for (const id of priority) pushIfAvail(id);
+  _loadRecentTracks() {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        const raw = localStorage.getItem(RECENT_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const valid = parsed.filter((id) => typeof id === 'string' && Boolean(TRACK_MAP[id]));
+            return this._trimRecentByMood(valid);
+          }
+        }
+        return [];
+      }
+    } catch {
+      // Ignore storage read errors (private browsing / sandboxed iframes)
+    }
+    return this._trimRecentByMood(_memoryRecentTracks);
+  }
 
-    // 2. Remaining available tracks matching current mood
+  _recordRecentTrack(trackId) {
+    if (!trackId || !TRACK_MAP[trackId]) return;
+    const recent = this._loadRecentTracks().filter((id) => id !== trackId);
+    recent.push(trackId);
+    const trimmed = this._trimRecentByMood(recent);
+    _memoryRecentTracks = trimmed.slice();
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(trimmed));
+      }
+    } catch {
+      // Ignore storage write errors (quota / private browsing)
+    }
+  }
+
+  _resolvePool(mode = this.mode) {
     const targetMood = mode === 'battle' ? 'battle' : 'ambient';
-    for (const t of Object.values(TRACK_MAP)) {
-      if (t.mood === targetMood) pushIfAvail(t.id);
+    const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
+    const moodAvail = allAvail.filter((t) => t.mood === targetMood);
+    const eligibleIds = (moodAvail.length > 0 ? moodAvail : allAvail).map((t) => t.id);
+
+    if (eligibleIds.length <= 1) {
+      return eligibleIds;
     }
 
-    // 3. Remaining available tracks across the rest of the soundtrack catalog
-    for (const t of Object.values(TRACK_MAP)) {
-      pushIfAvail(t.id);
+    const recentSet = new Set(this._loadRecentTracks());
+    if (this._currentTrackId) {
+      recentSet.add(this._currentTrackId);
     }
 
-    return available;
+    const fresh = [];
+    const recentlyPlayed = [];
+    for (const id of eligibleIds) {
+      if (recentSet.has(id)) {
+        recentlyPlayed.push(id);
+      } else {
+        fresh.push(id);
+      }
+    }
+
+    const shuffledFresh = this._fisherYatesShuffle(fresh);
+    const shuffledRecent = this._fisherYatesShuffle(recentlyPlayed);
+
+    // Exclude recently played tracks from the opening picks until all tracks have been heard
+    if (shuffledFresh.length > 0) {
+      return [...shuffledFresh, ...shuffledRecent];
+    }
+    return shuffledRecent;
+  }
+
+  _resetShuffleBag(mode = this.mode) {
+    this._shuffleBag = this._resolvePool(mode);
+    this._poolIndex = 0;
+    return this._shuffleBag;
   }
 
   unlock() {
@@ -236,9 +671,12 @@ export class MusicEngine {
     }
   }
 
-  setContext({ mode, mapId, factionId, immediate = false } = {}) {
+  setContext({ mode, mapId, mapSeed, factionId, immediate = false } = {}) {
+    const prevMode = this.mode;
     let changed = false;
     let modeChanged = false;
+    const isMatchStart = mapId !== undefined || mapSeed !== undefined;
+
     if (mode && mode !== this.mode) {
       this.mode = mode;
       changed = true;
@@ -247,6 +685,13 @@ export class MusicEngine {
     if (mapId && mapId !== this.mapId) {
       this.mapId = mapId;
       changed = true;
+    }
+    if (mapSeed !== undefined) {
+      const nextSeed = String(mapSeed ?? '');
+      if (nextSeed !== this.mapSeed) {
+        this.mapSeed = nextSeed;
+        changed = true;
+      }
     }
     if (factionId && factionId !== this.factionId) {
       this.factionId = factionId;
@@ -263,11 +708,15 @@ export class MusicEngine {
       this._applyDeckVolumes();
     }
 
-    if (!changed) return;
+    if (!changed && !isMatchStart) return;
 
-    const pool = this._resolvePool();
-    this._poolIndex = 0;
-    const targetId = pool[0];
+    // On initial locked boot in menu mode, keep the fresh track already shuffled in constructor
+    if (this._pendingStart && !this.unlocked && !modeChanged && prevMode === 'menu' && this.mode === 'menu') {
+      return;
+    }
+
+    const bag = this._resetShuffleBag(this.mode);
+    const targetId = bag[0];
     if (targetId && targetId !== this._currentTrackId) {
       this._switchToTrack(targetId, immediate);
     }
@@ -275,11 +724,11 @@ export class MusicEngine {
 
   previewFaction(factionId) {
     if (!factionId || !SOUNDTRACK_CATALOG.factions[factionId]) return;
+    const changed = factionId !== this.factionId;
     this.factionId = factionId;
-    if (this.mode !== 'menu') return;
-    const pool = this._resolvePool('menu', this.mapId, factionId);
-    this._poolIndex = 0;
-    const targetId = pool[0];
+    if (this.mode !== 'menu' || !changed) return;
+    const bag = this._resetShuffleBag('menu');
+    const targetId = bag[0];
     if (targetId && targetId !== this._currentTrackId) {
       this._switchToTrack(targetId, false);
     }
@@ -375,36 +824,50 @@ export class MusicEngine {
   _transitionMode(newMode) {
     if (newMode === this.mode) return;
     this.mode = newMode;
-    const pool = this._resolvePool();
-    this._poolIndex = 0;
-    const targetId = pool[0];
+    const bag = this._resetShuffleBag(newMode);
+    const targetId = bag[0];
     if (targetId && targetId !== this._currentTrackId) {
       this._switchToTrack(targetId, false);
     }
   }
 
   _advanceTrack(immediate = false) {
-    const pool = this._resolvePool();
-    if (pool.length === 0) return;
+    // Prune any unavailable tracks from the active shuffle bag
+    this._shuffleBag = this._shuffleBag.filter((id) => {
+      const t = TRACK_MAP[id];
+      return Boolean(t && t.available !== false);
+    });
 
-    if (pool.length === 1) {
-      const targetId = pool[0];
+    if (this._shuffleBag.length === 0) {
+      this._resetShuffleBag(this.mode);
+    }
+    if (this._shuffleBag.length === 0) return;
+
+    if (this._shuffleBag.length === 1) {
       this._poolIndex = 0;
-      this._switchToTrack(targetId, immediate, true);
+      this._switchToTrack(this._shuffleBag[0], immediate, true);
       return;
     }
 
-    const curIdx = pool.indexOf(this._currentTrackId);
-    this._poolIndex = curIdx >= 0 ? (curIdx + 1) % pool.length : (this._poolIndex + 1) % pool.length;
-    const targetId = pool[this._poolIndex];
+    const curIdx = this._shuffleBag.indexOf(this._currentTrackId);
+    const nextIdx = curIdx >= 0 ? curIdx + 1 : this._poolIndex + 1;
+    if (nextIdx >= this._shuffleBag.length) {
+      // Completed full shuffle bag without repeats; build a fresh bag avoiding recent tracks
+      this._resetShuffleBag(this.mode);
+      this._poolIndex = 0;
+    } else {
+      this._poolIndex = nextIdx;
+    }
+
+    const targetId = this._shuffleBag[this._poolIndex];
     this._switchToTrack(targetId, immediate, true);
   }
 
   _ensureValidTrack(immediate = false) {
-    const pool = this._resolvePool();
-    if (pool.length === 0) return;
+    const bag = this._resetShuffleBag(this.mode);
+    if (bag.length === 0) return;
     this._poolIndex = 0;
-    this._switchToTrack(pool[0], immediate, true);
+    this._switchToTrack(bag[0], immediate, true);
   }
 
   _switchToTrack(trackId, immediate = false, forceReplay = false) {
@@ -416,6 +879,7 @@ export class MusicEngine {
     }
 
     this._currentTrackId = trackId;
+    this._recordRecentTrack(trackId);
     if (!this.unlocked) {
       this._pendingStart = true;
       return;

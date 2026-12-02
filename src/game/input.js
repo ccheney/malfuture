@@ -9,6 +9,12 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane, projectToScreen } from '../engine/math.js';
 import { BUILDINGS, UNITS } from './config.js';
 
+const META_CODES = new Set(['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight']);
+const PAN_CODES = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+]);
+
 export class InputController {
   constructor(canvas, {
     camera,
@@ -27,6 +33,8 @@ export class InputController {
     onSelectAllArmy,
     onActivatePower,
     onModeChange,
+    dispatchCommand,
+    onToggleChat,
   }) {
     this.canvas = canvas;
     this.camera = camera;
@@ -40,11 +48,14 @@ export class InputController {
     this.onOpenHelp = onOpenHelp || (() => {});
     this.onOpenTechTree = onOpenTechTree || (() => {});
     this.onOpenSettings = onOpenSettings || (() => {});
+    this._hasCustomJumpToAlert = typeof onJumpToAlert === 'function';
     this.onJumpToAlert = onJumpToAlert || (() => {});
     this.onJumpToHarvester = onJumpToHarvester || (() => {});
     this.onSelectAllArmy = onSelectAllArmy || (() => {});
     this.onActivatePower = onActivatePower || (() => {});
     this.onModeChange = onModeChange || (() => {});
+    this.dispatchCommand = typeof dispatchCommand === 'function' ? dispatchCommand : null;
+    this.onToggleChat = typeof onToggleChat === 'function' ? onToggleChat : null;
 
     this.keysDown = new Set();
     this.edgeScrollEnabled = false;
@@ -70,19 +81,73 @@ export class InputController {
     this._bindEvents();
   }
 
+  _getLocalTeam(sim) {
+    return sim?.localTeam ?? sim?.playerTeam ?? 0;
+  }
+
+  _getLocalFaction(sim) {
+    const localTeam = this._getLocalTeam(sim);
+    return sim?.getFaction?.(localTeam)?.id || sim?.teams?.[localTeam]?.faction || 'ironbloom';
+  }
+
+  _jumpToAlertOrHome(sim) {
+    if (this._hasCustomJumpToAlert) {
+      this.onJumpToAlert();
+      return;
+    }
+    const ping = sim?.getLatestAlertPing?.();
+    if (ping && Number.isFinite(ping.wx ?? ping.x) && Number.isFinite(ping.wz ?? ping.z)) {
+      const wx = ping.wx ?? ping.x;
+      const wz = ping.wz ?? ping.z;
+      if (typeof this.camera.jumpTo === 'function') this.camera.jumpTo(wx, wz);
+      else if (typeof this.camera.focusOn === 'function') this.camera.focusOn(wx, wz);
+      this.audio?.playClick?.();
+      return;
+    }
+    this._centerOnHomeYard(sim);
+  }
+
+  _dispatch(cmd, payload) {
+    return typeof this.dispatchCommand === 'function' ? Boolean(this.dispatchCommand(cmd, payload)) : false;
+  }
+
+  resetInputState() {
+    this.keysDown.clear();
+    this.pointerInside = false;
+    this._leftDown = false;
+    this._midDragging = false;
+    if (this.uiState?.marquee) {
+      this.uiState.marquee.active = false;
+    }
+    this._clearPropHover();
+  }
+
   _bindEvents() {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.canvas.addEventListener('pointerenter', () => {
-      this.pointerInside = true;
+      this.pointerInside = !this.isModalOpen();
     });
     this.canvas.addEventListener('pointerleave', () => {
       this.pointerInside = false;
+      this._clearPropHover();
+    });
+    document.documentElement?.addEventListener('mouseleave', () => {
+      this.pointerInside = false;
+      this._clearPropHover();
+    });
+    window.addEventListener('pointerleave', () => {
+      this.pointerInside = false;
+      this._clearPropHover();
     });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.isModalOpen()) return;
+      if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+        document.activeElement.blur?.();
+      }
       this.audio?.unlock?.();
+      this.pointerInside = true;
       this._updatePointerPos(e);
 
       if (e.button === 1 || (e.button === 0 && e.altKey)) {
@@ -102,7 +167,11 @@ export class InputController {
 
     this.canvas.addEventListener('pointermove', (e) => {
       this._updatePointerPos(e);
-      if (this.isModalOpen()) return;
+      if (this.isModalOpen()) {
+        this.pointerInside = false;
+        return;
+      }
+      this.pointerInside = true;
 
       if (this._midDragging) {
         const dx = e.clientX - this._midLastX;
@@ -124,6 +193,10 @@ export class InputController {
 
       if (this.uiState.placement.active) {
         this._updatePlacementPreview();
+      } else if (this.uiState.mode === 'attackMove') {
+        this._updateAttackMoveHover();
+      } else if (this.uiState.hoverPropId != null) {
+        this._clearPropHover();
       }
     });
 
@@ -164,15 +237,35 @@ export class InputController {
       }
     }, { passive: false });
 
+    // Ironclad guard against Chrome/macOS two-finger horizontal swipe Back/Forward navigation
+    window.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaX) <= 0) return;
+      if (e.target && typeof e.target.closest === 'function') {
+        if (e.target.closest('.tech-tree-viewport, .lobby-tablist')) return;
+      }
+      e.preventDefault();
+    }, { passive: false });
+
     window.addEventListener('keydown', (e) => this._onKeyDown(e));
+    // Capture-phase keyup so stopPropagation() anywhere can never swallow a key release
     window.addEventListener('keyup', (e) => {
-      this.keysDown.delete(e.code);
+      if (META_CODES.has(e.code)) {
+        this.keysDown.clear();
+      } else {
+        this.keysDown.delete(e.code);
+      }
+    }, true);
+
+    const handleReset = () => this.resetInputState();
+    window.addEventListener('blur', handleReset);
+    window.addEventListener('pagehide', handleReset);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.resetInputState();
     });
-    window.addEventListener('blur', () => {
-      this.keysDown.clear();
-      this._leftDown = false;
-      this._midDragging = false;
-      this.uiState.marquee.active = false;
+    window.addEventListener('contextmenu', (e) => {
+      if (!e.defaultPrevented) {
+        this.resetInputState();
+      }
     });
   }
 
@@ -246,7 +339,7 @@ export class InputController {
     const def = BUILDINGS[p.type];
     const bw = def?.w || 2;
     const bh = def?.h || 2;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
     const canPlace = (tx, tz) =>
       typeof sim.canPlaceBuilding === 'function'
         ? Boolean(sim.canPlaceBuilding(playerTeam, p.type, tx, tz))
@@ -305,7 +398,7 @@ export class InputController {
     p.tx = tx;
     p.tz = tz;
     p.valid = typeof sim.canPlaceBuilding === 'function'
-      ? Boolean(sim.canPlaceBuilding(sim.playerTeam ?? 0, p.type, tx, tz))
+      ? Boolean(sim.canPlaceBuilding(this._getLocalTeam(sim), p.type, tx, tz))
       : true;
   }
 
@@ -313,19 +406,60 @@ export class InputController {
     const sim = this.getSim();
     const p = this.uiState.placement;
     if (!sim || !p.active) return;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
     this._updatePlacementPreview();
-    if (p.valid && typeof sim.placeBuilding === 'function') {
-      const placed = sim.placeBuilding(playerTeam, p.type, p.tx, p.tz);
-      if (placed !== false) {
+    if (p.valid) {
+      if (this._dispatch('placeBuilding', { type: p.type, tx: p.tx, tz: p.tz })) {
         this.audio?.playBuildComplete?.() ?? this.audio?.playClick?.();
         p.active = false;
         p.type = null;
         this.onModeChange();
         return;
       }
+      if (typeof sim.placeBuilding === 'function') {
+        const placed = sim.placeBuilding(playerTeam, p.type, p.tx, p.tz);
+        if (placed !== false) {
+          this.audio?.playBuildComplete?.() ?? this.audio?.playClick?.();
+          p.active = false;
+          p.type = null;
+          this.onModeChange();
+          return;
+        }
+      }
     }
     this.audio?.playClick?.();
+  }
+
+  _clearPropHover() {
+    this.uiState.hoverPropId = null;
+    if (this.canvas.style.cursor) {
+      this.canvas.style.cursor = '';
+    }
+  }
+
+  _updateAttackMoveHover() {
+    const sim = this.getSim();
+    if (!sim || typeof sim.pickDestructibleProp !== 'function') {
+      this._clearPropHover();
+      return;
+    }
+    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+    const prop = world ? sim.pickDestructibleProp(world.wx, world.wz, 2.6) : null;
+    if (prop) {
+      this.uiState.hoverPropId = prop.propId;
+      this.canvas.style.cursor = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'24\' height=\'24\' viewBox=\'0 0 24 24\'%3E%3Ccircle cx=\'12\' cy=\'12\' r=\'7\' fill=\'none\' stroke=\'%23ff4757\' stroke-width=\'2\'/%3E%3Cpath d=\'M12 2v5M12 17v5M2 12h5M17 12h5\' stroke=\'%23ff4757\' stroke-width=\'2\' stroke-linecap=\'round\'/%3E%3Ccircle cx=\'12\' cy=\'12\' r=\'1.6\' fill=\'%23ffbe2e\'/%3E%3C/svg%3E") 12 12, crosshair';
+    } else {
+      this._clearPropHover();
+    }
+  }
+
+  _getSelectedCombatUnitIds(sim) {
+    return this._getSelectedFriendlyUnits(sim)
+      .filter((u) => {
+        const def = UNITS[u.type];
+        return def ? Boolean(def.weapon) : (u.type !== 'harvester' && u.type !== 'engineer');
+      })
+      .map((u) => u.id);
   }
 
   _issueAttackMoveAtPointer() {
@@ -334,11 +468,24 @@ export class InputController {
     if (sim && world) {
       const unitIds = this._getSelectedFriendlyUnitIds(sim);
       if (unitIds.length > 0) {
-        sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove: true });
-        this._pushMarker(world.wx, world.wz, 'attack');
-        this.audio?.playClick?.();
+        const combatIds = this._getSelectedCombatUnitIds(sim);
+        const prop = combatIds.length > 0 ? sim.pickDestructibleProp?.(world.wx, world.wz, 2.6) : null;
+        if (prop) {
+          if (!this._dispatch('attackProp', { unitIds: combatIds, propId: prop.propId })) {
+            sim.issueAttackProp?.(combatIds, prop.propId);
+          }
+          this._pushMarker(prop.x ?? world.wx, prop.z ?? world.wz, 'attack');
+          this.audio?.playOrder?.('attack', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
+        } else {
+          if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, attackMove: true })) {
+            sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove: true });
+          }
+          this._pushMarker(world.wx, world.wz, 'attack');
+          this.audio?.playOrder?.('attack', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
+        }
       }
     }
+    this._clearPropHover();
     this.uiState.mode = 'normal';
     this.onModeChange();
   }
@@ -349,10 +496,12 @@ export class InputController {
     if (sim && world) {
       const unitIds = this._getSelectedFriendlyUnitIds(sim);
       if (unitIds.length > 0) {
-        if (typeof sim.issuePatrol === 'function') {
-          sim.issuePatrol(unitIds, world.wx, world.wz);
-        } else {
-          sim.issueMove?.(unitIds, world.wx, world.wz, { patrol: true });
+        if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, patrol: true })) {
+          if (typeof sim.issuePatrol === 'function') {
+            sim.issuePatrol(unitIds, world.wx, world.wz);
+          } else {
+            sim.issueMove?.(unitIds, world.wx, world.wz, { patrol: true });
+          }
         }
         this._pushMarker(world.wx, world.wz, 'patrol');
         this.audio?.playClick?.();
@@ -366,8 +515,9 @@ export class InputController {
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     if (sim && world) {
-      const playerTeam = sim.playerTeam ?? 0;
-      const ok = sim.castPower?.(playerTeam, powerId, world.wx, world.wz);
+      const playerTeam = this._getLocalTeam(sim);
+      const routed = this._dispatch('usePower', { powerId, wx: world.wx, wz: world.wz });
+      const ok = routed ? true : sim.castPower?.(playerTeam, powerId, world.wx, world.wz);
       if (ok !== false) {
         this._pushMarker(world.wx, world.wz, powerId === 'catalyst_strike' ? 'catalyst' : 'recon');
         this.audio?.playClick?.();
@@ -395,12 +545,14 @@ export class InputController {
   _repairAtPointer() {
     const sim = this.getSim();
     if (!sim) return;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
     const hitB = this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, playerTeam);
     if (hitB) {
-      if (typeof sim.repairBuilding === 'function') sim.repairBuilding(playerTeam, hitB.id);
-      else if (typeof sim.toggleRepair === 'function') sim.toggleRepair(hitB.id);
-      else hitB.repairing = !hitB.repairing;
+      if (!this._dispatch('repairBuilding', { buildingId: hitB.id })) {
+        if (typeof sim.repairBuilding === 'function') sim.repairBuilding(playerTeam, hitB.id);
+        else if (typeof sim.toggleRepair === 'function') sim.toggleRepair(hitB.id);
+        else hitB.repairing = !hitB.repairing;
+      }
       this.audio?.playClick?.();
     }
   }
@@ -408,10 +560,12 @@ export class InputController {
   _sellAtPointer() {
     const sim = this.getSim();
     if (!sim) return;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
     const hitB = this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, playerTeam);
     if (hitB) {
-      if (typeof sim.sellBuilding === 'function') sim.sellBuilding(playerTeam, hitB.id);
+      if (!this._dispatch('sellBuilding', { buildingId: hitB.id })) {
+        if (typeof sim.sellBuilding === 'function') sim.sellBuilding(playerTeam, hitB.id);
+      }
       this.audio?.playUnload?.() ?? this.audio?.playClick?.();
     }
   }
@@ -468,7 +622,7 @@ export class InputController {
   _finishLeftClick(e) {
     const sim = this.getSim();
     if (!sim) return;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
 
     // Normal selection (unit first, then building)
     const hitUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY);
@@ -481,7 +635,7 @@ export class InputController {
       this._selectAllVisibleOfType(sim, hit.type);
       this._lastClickTime = 0;
       this._lastClickEntityId = null;
-      this.audio?.playSelect?.() ?? this.audio?.playClick?.();
+      this.audio?.playSelect?.(this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
       return;
     }
 
@@ -505,7 +659,7 @@ export class InputController {
     } else {
       this.uiState.selectedIds = [hit.id];
     }
-    this.audio?.playSelect?.() ?? this.audio?.playClick?.();
+    this.audio?.playSelect?.(this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
   }
 
   _finishMarqueeSelection(shiftKey) {
@@ -520,7 +674,7 @@ export class InputController {
     const maxY = Math.max(m.y0, m.y1);
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
 
     const picked = [];
     for (const u of sim.units || []) {
@@ -545,7 +699,7 @@ export class InputController {
       } else {
         this.uiState.selectedIds = ids;
       }
-      this.audio?.playSelect?.() ?? this.audio?.playClick?.();
+      this.audio?.playSelect?.(this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
     } else if (!shiftKey) {
       this.uiState.selectedIds = [];
     }
@@ -555,7 +709,7 @@ export class InputController {
     if (!this.camera.viewProj) return;
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
     const ids = [];
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam || u.type !== unitType) continue;
@@ -573,7 +727,7 @@ export class InputController {
   _handleRightClick(e) {
     const sim = this.getSim();
     if (!sim) return;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
 
     // Cancel placement or special cursor mode on right-click
     if (this.uiState.placement.active) {
@@ -584,6 +738,7 @@ export class InputController {
       return;
     }
     if (this.uiState.mode !== 'normal') {
+      this._clearPropHover();
       this.uiState.mode = 'normal';
       this.onModeChange();
       this.audio?.playClick?.();
@@ -609,29 +764,36 @@ export class InputController {
     const engIds = selectedUnits.filter((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer).map((u) => u.id);
 
     // 1. Check enemy unit or enemy building under cursor -> Attack (or Engineer Capture)
-    const enemyUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY, (u) => u.team !== playerTeam);
-    const enemyBuilding = enemyUnit ? null : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, (b) => b.team !== playerTeam);
+    const isEnemy = (t) => (typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(playerTeam, t) : t !== playerTeam);
+    const enemyUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY, (u) => isEnemy(u.team));
+    const enemyBuilding = enemyUnit ? null : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, (b) => isEnemy(b.team));
     const enemy = enemyUnit || enemyBuilding;
 
     if (enemy) {
       if (enemyBuilding && engIds.length > 0) {
-        if (typeof sim.issueEngineerAction === 'function') {
-          sim.issueEngineerAction(engIds, enemyBuilding.id);
-        } else {
-          sim.issueMove?.(engIds, enemyBuilding.x, enemyBuilding.z, { targetId: enemyBuilding.id, engineerAction: 'capture' });
+        if (!this._dispatch('attackTarget', { unitIds: engIds, targetId: enemyBuilding.id, engineerAction: 'capture' })) {
+          if (typeof sim.issueEngineerAction === 'function') {
+            sim.issueEngineerAction(engIds, enemyBuilding.id);
+          } else {
+            sim.issueMove?.(engIds, enemyBuilding.x, enemyBuilding.z, { targetId: enemyBuilding.id, engineerAction: 'capture' });
+          }
         }
       }
       const combatIds = selectedUnits
         .filter((u) => u.type !== 'harvester' && u.type !== 'engineer' && !UNITS[u.type]?.isEngineer)
         .map((u) => u.id);
       if (combatIds.length > 0) {
-        sim.issueAttack?.(combatIds, enemy.id);
+        if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: enemy.id })) {
+          sim.issueAttack?.(combatIds, enemy.id);
+        }
       } else if (!enemyBuilding) {
         const fallbackIds = selectedUnits.map((u) => u.id);
-        sim.issueAttack?.(fallbackIds, enemy.id);
+        if (!this._dispatch('attackTarget', { unitIds: fallbackIds, targetId: enemy.id })) {
+          sim.issueAttack?.(fallbackIds, enemy.id);
+        }
       }
       this._pushMarker(enemy.x ?? enemy.wx ?? 0, enemy.z ?? enemy.wz ?? 0, 'attack');
-      this.audio?.playOrder?.('attack') ?? this.audio?.playClick?.();
+      this.audio?.playOrder?.('attack', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
       return;
     }
 
@@ -644,13 +806,15 @@ export class InputController {
         (b) => b.team === playerTeam && b.hp < (b.maxHp || BUILDINGS[b.type]?.hp || b.hp)
       );
       if (damagedAllyB) {
-        if (typeof sim.issueEngineerAction === 'function') {
-          sim.issueEngineerAction(engIds, damagedAllyB.id);
-        } else {
-          sim.issueMove?.(engIds, damagedAllyB.x, damagedAllyB.z, { targetId: damagedAllyB.id, engineerAction: 'repair' });
+        if (!this._dispatch('attackTarget', { unitIds: engIds, targetId: damagedAllyB.id, engineerAction: 'repair' })) {
+          if (typeof sim.issueEngineerAction === 'function') {
+            sim.issueEngineerAction(engIds, damagedAllyB.id);
+          } else {
+            sim.issueMove?.(engIds, damagedAllyB.x, damagedAllyB.z, { targetId: damagedAllyB.id, engineerAction: 'repair' });
+          }
         }
         this._pushMarker(damagedAllyB.x ?? 0, damagedAllyB.z ?? 0, 'harvest');
-        this.audio?.playOrder?.('move') ?? this.audio?.playClick?.();
+        this.audio?.playOrder?.('move', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
         return;
       }
     }
@@ -665,13 +829,15 @@ export class InputController {
         (b) => b.team === playerTeam && b.type === 'refinery'
       );
       if (friendlyRef) {
-        if (typeof sim.issueReturnCargo === 'function') {
-          sim.issueReturnCargo(harvIds, friendlyRef.id);
-        } else {
-          sim.issueMove?.(harvIds, friendlyRef.x, friendlyRef.z, { returnCargo: true, targetId: friendlyRef.id });
+        if (!this._dispatch('move', { unitIds: harvIds, wx: friendlyRef.x, wz: friendlyRef.z, returnCargo: true, targetId: friendlyRef.id })) {
+          if (typeof sim.issueReturnCargo === 'function') {
+            sim.issueReturnCargo(harvIds, friendlyRef.id);
+          } else {
+            sim.issueMove?.(harvIds, friendlyRef.x, friendlyRef.z, { returnCargo: true, targetId: friendlyRef.id });
+          }
         }
         this._pushMarker(friendlyRef.x ?? 0, friendlyRef.z ?? 0, 'harvest');
-        this.audio?.playOrder?.('move') ?? this.audio?.playClick?.();
+        this.audio?.playOrder?.('move', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
         return;
       }
     }
@@ -683,17 +849,35 @@ export class InputController {
     if (harvIds.length > 0) {
       const crystalTile = this._findCrystalNearWorld(sim, world.wx, world.wz);
       if (crystalTile) {
-        if (typeof sim.issueHarvest === 'function') {
-          sim.issueHarvest(harvIds, crystalTile.tx, crystalTile.tz);
-        } else {
-          sim.issueMove?.(harvIds, (crystalTile.tx + 0.5) * TILE_SIZE, (crystalTile.tz + 0.5) * TILE_SIZE);
+        if (!this._dispatch('harvest', { unitIds: harvIds, tx: crystalTile.tx, tz: crystalTile.tz })) {
+          if (typeof sim.issueHarvest === 'function') {
+            sim.issueHarvest(harvIds, crystalTile.tx, crystalTile.tz);
+          } else {
+            sim.issueMove?.(harvIds, (crystalTile.tx + 0.5) * TILE_SIZE, (crystalTile.tz + 0.5) * TILE_SIZE);
+          }
         }
         const nonHarvIds = selectedUnits.filter((u) => u.type !== 'harvester').map((u) => u.id);
         if (nonHarvIds.length > 0) {
-          sim.issueMove?.(nonHarvIds, world.wx, world.wz, { attackMove: false });
+          if (!this._dispatch('move', { unitIds: nonHarvIds, wx: world.wx, wz: world.wz, attackMove: false })) {
+            sim.issueMove?.(nonHarvIds, world.wx, world.wz, { attackMove: false });
+          }
         }
         this._pushMarker((crystalTile.tx + 0.5) * TILE_SIZE, (crystalTile.tz + 0.5) * TILE_SIZE, 'harvest');
-        this.audio?.playOrder?.('move') ?? this.audio?.playClick?.();
+        this.audio?.playOrder?.('move', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
+        return;
+      }
+    }
+
+    // 3b. Force-fire demolish intact destructible city building (direct Right-Click or Ctrl+Right-Click with combat units)
+    const combatIds = this._getSelectedCombatUnitIds(sim);
+    if (combatIds.length > 0 && typeof sim.pickDestructibleProp === 'function') {
+      const prop = sim.pickDestructibleProp(world.wx, world.wz, 2.6);
+      if (prop) {
+        if (!this._dispatch('attackProp', { unitIds: combatIds, propId: prop.propId })) {
+          sim.issueAttackProp?.(combatIds, prop.propId);
+        }
+        this._pushMarker(prop.x ?? world.wx, prop.z ?? world.wz, 'attack');
+        this.audio?.playOrder?.('attack', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
         return;
       }
     }
@@ -702,9 +886,11 @@ export class InputController {
     const unitIds = selectedUnits.map((u) => u.id);
     const queue = Boolean(e.shiftKey);
     const attackMove = Boolean(e.ctrlKey);
-    sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove, queue });
+    if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, attackMove, queue })) {
+      sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove, queue });
+    }
     this._pushMarker(world.wx, world.wz, attackMove ? 'attack' : queue ? 'patrol' : 'move');
-    this.audio?.playOrder?.(attackMove ? 'attack' : 'move') ?? this.audio?.playClick?.();
+    this.audio?.playOrder?.(attackMove ? 'attack' : 'move', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
   }
 
   _findCrystalNearWorld(sim, wx, wz) {
@@ -738,10 +924,12 @@ export class InputController {
     let best = null;
     let bestScore = Infinity;
 
+    const localTeam = this._getLocalTeam(sim);
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0) continue;
       if (filterFn && !filterFn(u)) continue;
-      if (u.team !== (sim.playerTeam ?? 0) && sim.fog?.grid) {
+      const isHostile = typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(localTeam, u.team) : u.team !== localTeam;
+      if (isHostile && sim.fog?.grid) {
         const tx = clamp(Math.floor((u.x ?? u.wx ?? 0) / TILE_SIZE), 0, MAP_SIZE - 1);
         const tz = clamp(Math.floor((u.z ?? u.wz ?? 0) / TILE_SIZE), 0, MAP_SIZE - 1);
         if (sim.fog.grid[tz * MAP_SIZE + tx] < 2) continue;
@@ -773,10 +961,12 @@ export class InputController {
     let best = null;
     let bestDist = Infinity;
 
+    const localTeam = this._getLocalTeam(sim);
     for (const b of sim.buildings || []) {
       if (!b || b.dead || b.hp <= 0) continue;
       if (filterFn && !filterFn(b)) continue;
-      if (b.team !== (sim.playerTeam ?? 0) && sim.fog) {
+      const isHostile = typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(localTeam, b.team) : b.team !== localTeam;
+      if (isHostile && sim.fog) {
         const explored = typeof sim.fog.isFootprintExplored === 'function'
           ? sim.fog.isFootprintExplored(b.tx, b.tz, b.w ?? 2, b.h ?? 2)
           : typeof sim.fog.isExplored === 'function'
@@ -818,7 +1008,7 @@ export class InputController {
   }
 
   _getSelectedFriendlyUnits(sim) {
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
     const set = new Set(this.uiState.selectedIds);
     return (sim.units || []).filter((u) => u && !u.dead && u.hp > 0 && u.team === playerTeam && set.has(u.id));
   }
@@ -828,7 +1018,7 @@ export class InputController {
   }
 
   _getSelectedFriendlyBuildings(sim) {
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
     const set = new Set(this.uiState.selectedIds);
     return (sim.buildings || []).filter((b) => b && !b.dead && b.hp > 0 && b.team === playerTeam && set.has(b.id));
   }
@@ -838,6 +1028,7 @@ export class InputController {
   }
 
   _setRally(sim, buildingIds, wx, wz) {
+    if (this._dispatch('setRally', { buildingIds, wx, wz })) return;
     if (typeof sim.setRallyPoint === 'function') {
       for (const bId of buildingIds) {
         sim.setRallyPoint(bId, wx, wz);
@@ -865,11 +1056,25 @@ export class InputController {
   }
 
   _onKeyDown(e) {
-    if (this.isModalOpen()) return;
+    // macOS swallows letter keyup events while Meta/Cmd is held — always clear keysDown immediately
+    if (META_CODES.has(e.code)) {
+      this.keysDown.clear();
+      return;
+    }
+    if (this.isModalOpen()) {
+      this.keysDown.clear();
+      return;
+    }
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-    this.keysDown.add(e.code);
+    const hasModifier = Boolean(e.metaKey || e.ctrlKey || e.altKey);
+    if (!hasModifier) {
+      if (PAN_CODES.has(e.code)) {
+        e.preventDefault();
+      }
+      this.keysDown.add(e.code);
+    }
 
     const sim = this.getSim();
     if (!sim) return;
@@ -886,6 +1091,9 @@ export class InputController {
       return;
     }
 
+    // Do not trigger single-key combat/camera hotkeys during browser shortcuts (Cmd/Ctrl/Alt + key)
+    if (hasModifier) return;
+
     switch (e.code) {
       case 'KeyQ':
         this.camera.nudgeYaw?.(-Math.PI / 9);
@@ -896,22 +1104,32 @@ export class InputController {
       case 'KeyR':
         this.camera.resetYaw?.();
         break;
-      case 'KeyA':
+      case 'KeyG':
         if (this.hasCombatSelection(sim)) {
           this.uiState.mode = this.uiState.mode === 'attackMove' ? 'normal' : 'attackMove';
+          if (this.uiState.mode === 'attackMove') this._updateAttackMoveHover();
+          else this._clearPropHover();
           this.onModeChange();
         }
         break;
-      case 'KeyS': {
+      case 'KeyZ': {
         if (this.hasCombatSelection(sim)) {
           const ids = this._getSelectedFriendlyUnitIds(sim);
           if (ids.length > 0) {
-            sim.issueStop?.(ids);
+            if (!this._dispatch('stop', { unitIds: ids })) {
+              sim.issueStop?.(ids);
+            }
             this.audio?.playClick?.();
           }
         }
         break;
       }
+      case 'Enter':
+        if (this.onToggleChat) {
+          e.preventDefault();
+          this.onToggleChat();
+        }
+        break;
       case 'KeyH':
         this._centerOnHomeYard(sim);
         break;
@@ -939,10 +1157,10 @@ export class InputController {
         break;
       case 'Space':
         e.preventDefault();
-        this.onTogglePause();
+        this.onTogglePause?.();
         break;
       case 'KeyB':
-        this.onJumpToAlert();
+        this._jumpToAlertOrHome(sim);
         break;
       case 'KeyF':
         this.uiState.showDebug = !this.uiState.showDebug;
@@ -966,6 +1184,7 @@ export class InputController {
           this.uiState.placement.type = null;
           this.onModeChange();
         } else if (this.uiState.mode !== 'normal') {
+          this._clearPropHover();
           this.uiState.mode = 'normal';
           this.onModeChange();
         } else {
@@ -996,7 +1215,7 @@ export class InputController {
     let sumX = 0;
     let sumZ = 0;
     let count = 0;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
 
     for (const u of sim.units || []) {
       if (u && !u.dead && u.hp > 0 && u.team === playerTeam && set.has(u.id)) {
@@ -1035,7 +1254,7 @@ export class InputController {
   }
 
   _centerOnHomeYard(sim) {
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = this._getLocalTeam(sim);
     const myBuildings = (sim.buildings || []).filter((b) => b && !b.dead && b.hp > 0 && b.team === playerTeam);
     const yard = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
     if (!yard) return;
@@ -1046,19 +1265,19 @@ export class InputController {
   }
 
   update(dt) {
-    if (this.isModalOpen()) return;
+    if (this.isModalOpen()) {
+      if (this.keysDown.size > 0 || this.pointerInside || this._leftDown || this._midDragging) {
+        this.resetInputState();
+      }
+      return;
+    }
 
-    const combatSelected = this.hasCombatSelection();
     let forward = 0;
     let right = 0;
     if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) forward += 1;
-    if (this.keysDown.has('ArrowDown') || (this.keysDown.has('KeyS') && !combatSelected)) {
-      forward -= 1;
-    }
+    if (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown')) forward -= 1;
     if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) right += 1;
-    if (this.keysDown.has('ArrowLeft') || (this.keysDown.has('KeyA') && !combatSelected)) {
-      right -= 1;
-    }
+    if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) right -= 1;
 
     if (this.edgeScrollEnabled && this.pointerInside) {
       const margin = 18;

@@ -92,6 +92,7 @@ export class Pathfinder {
     this.map = map;
     const N = MAP_SIZE * MAP_SIZE;
     this.buildingGrid = new Uint8Array(N);
+    this.propGrid = new Uint8Array(N);
 
     // Pre-allocated A* scratch buffers (stamp-based, zero per-query allocations)
     this._gScore = new Float32Array(N);
@@ -112,6 +113,33 @@ export class Pathfinder {
     }
   }
 
+  updatePropObstacles(props) {
+    this.propGrid.fill(0);
+    if (!props) return;
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p || p.state === 'destroyed' || !p.blocksPath || !Array.isArray(p.blockedTiles)) continue;
+      for (let j = 0; j < p.blockedTiles.length; j++) {
+        const t = p.blockedTiles[j];
+        const idx = typeof t === 'number' ? t : (t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1);
+        if (idx >= 0 && idx < this.propGrid.length) {
+          this.propGrid[idx] = 1;
+        }
+      }
+    }
+  }
+
+  clearPropTiles(tiles) {
+    if (!Array.isArray(tiles)) return;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const idx = typeof t === 'number' ? t : (t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1);
+      if (idx >= 0 && idx < this.propGrid.length) {
+        this.propGrid[idx] = 0;
+      }
+    }
+  }
+
   setBuildingFootprint(tx, tz, w, h, blocked = 1) {
     for (let dz = 0; dz < h; dz++) {
       for (let dx = 0; dx < w; dx++) {
@@ -127,7 +155,7 @@ export class Pathfinder {
   isTileWalkable(tx, tz) {
     if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) return false;
     const idx = tz * MAP_SIZE + tx;
-    return this.map.walkGrid[idx] === 1 && this.buildingGrid[idx] === 0;
+    return this.map.walkGrid[idx] === 1 && this.buildingGrid[idx] === 0 && this.propGrid[idx] === 0;
   }
 
   isWorldWalkable(wx, wz) {
@@ -304,7 +332,7 @@ export class Pathfinder {
         const nIdx = nz * MAP_SIZE + nx;
         if (this._closedStamp[nIdx] === stamp) continue;
 
-        if (this.map.walkGrid[nIdx] !== 1 || this.buildingGrid[nIdx] !== 0) continue;
+        if (this.map.walkGrid[nIdx] !== 1 || this.buildingGrid[nIdx] !== 0 || this.propGrid[nIdx] !== 0) continue;
 
         // Prevent diagonal corner cutting
         if (isDiag) {
@@ -313,8 +341,10 @@ export class Pathfinder {
           if (
             this.map.walkGrid[adj1] !== 1 ||
             this.buildingGrid[adj1] !== 0 ||
+            this.propGrid[adj1] !== 0 ||
             this.map.walkGrid[adj2] !== 1 ||
-            this.buildingGrid[adj2] !== 0
+            this.buildingGrid[adj2] !== 0 ||
+            this.propGrid[adj2] !== 0
           ) {
             continue;
           }

@@ -1,4 +1,4 @@
-# POSTFLESH — Global Project Status & Decision Log
+# MALFUTURE (formerly POSTFLESH) — Global Project Status & Decision Log
 
 **Genre**: Cyberpunk Comic-Book / Graphic-Novel Real-Time Strategy (RTS)  
 **Platform**: Zero-dependency Browser WebGL2 + ES Modules + Web Audio API  
@@ -16,6 +16,7 @@
 - [x] **Phase 5**: Adaptive Custom Soundtrack Integration (`assets/music/*.mp3`, `src/engine/music.js`, HUD music controls, HTTP Range streaming in `tools/serve.mjs`)
 - [x] **Phase 6**: 144×144 Theater Overhaul, Future Warfare Arsenal, Multi-Resource Salvage Alloy + Orbital Satellite Sweeps, Organic Blended Terrain, Ultra-Dense Interlocking Megacity, RimWorld/Factorio DAG Tech Tree, Cyberpunk Tactical OS HUD & Instant Dev Mode
 - [x] **Phase 7**: ElevenLabs SFX v3 Studio Audio (72 clips, 4-variation shuffle & anti-stacking), 3D Camera Spatialization (zoom + distance + yaw pan + air low-pass), Priority-First 9-Track Music Rotation & Logical Zero-Shift HUD
+- [x] **Phase 8**: **MALFUTURE** Living Cyberpunk Megacity Overhaul, Destructible City & Deep 3D Craters, 10× Miniature Traffic & Multi-Altitude Skyways, Tactical Phosphor Radar, 3rd Faction (**Chitin Covenant**) + **90 Bespoke Faction 3D Models** (51 buildings + 39 non-humanoid units) & Live 3D Icon Baker, **12 Pre-Built Maps + Procedural Generator**, 6-Player Custom Skirmish Lobby & **Zero-Backend WebRTC P2P Multiplayer**, On-Ground Laser Construction & Returning Finite-Ammo Drone Swarms, **42-Track True-Shuffle OST + 30 ElevenLabs Robotic Vocoder Voice Lines**, Auto-Save/Resume + Navigation Guard, and Zero-Fidelity-Loss Performance Pass (`38/38` PASS, `60.0 FPS`)
 
 ---
 
@@ -121,6 +122,41 @@
 - **Verification**:
   - `node --check` + `node tools/verify-sim.mjs`: **25 passed, 0 failed**.
   - Live Chromium (`1280×720`): `72/72` decoded SFX buffers across `24/24` keys, 0 consecutive variant repeats across 40 picks, back-to-back `harvest` stacking blocked, 3D zoom/distance/pan/air-filter attenuation verified, 9-track priority-first rotation verified, `0px` HUD layout shift across all toggles, `0` zone overlaps, and `0` console/page errors.
+
+### Phase 8 — MALFUTURE Living Megacity, 3-Faction 3D Overhaul, 6P Maps, WebRTC P2P Multiplayer, Studio Audio & Performance Pass
+- **Living Destructible Cyberpunk Megacity (`src/game/mapGen.js`, `src/game/pathfinding.js`, `src/game/simulation.js`, `src/engine/shaders.js`, `src/engine/renderer.js`)**:
+  - Dense curb-hugging city blocks (`3,594–4,053` props across all 32 static prop types, zero 6×6 vacant city blocks) + tightened 2–3 tile Blade-Runner dark charcoal wet-asphalt streets with subtle concrete curbs, thin muted-amber centerlines, and clean intersections.
+  - **Destructible City Buildings, Deep Sculpted 3D Craters & Persistent Rubble/Wreckage**: Solid urban buildings block `pathfinder.propGrid`, accept force-fire demolition (`G` / Right-Click), collapse into persistent instanced `debris.rubbleMound` / `debris.unitWreck` + deep sculpted 3D blast craters (with radial cracks, upturned rim & slag core), unlock `map.buildGrid` for expansion, and auto-clear + `flattenCraterArea` on construction.
+  - **10× Miniature Living Traffic**: `720` tiny flying hover-cars across 3 altitude skyway tiers (`y = 1.6..8.6`) with slim Blade-Runner light trails, `680` two-way lane-offset miniature ground cars with O(1) unit yielding, and `480` strolling/panicking sidewalk commuters (`0.0685 ms/tick`).
+  - **Tactical Phosphor Radar & Alert Pings**: Procedural single-radius clockwise phosphor sweep wedge + dashed/solid range rings + compass ticks + enemy contact ping blips on both 3D ground and minimap, plus `sim.alertPings` (`[B]` Jump-to-Alert; `Space` reserved strictly for Pause/Unpause).
+- **3 Factions, 90 Bespoke 3D Models & Live 3D Icon Baker (`src/assets/factionBuildings.js`, `src/assets/factionUnits.js`, `src/assets/models.js`, `src/engine/renderer.js`)**:
+  - Added 3rd playable faction **Chitin Covenant** (`#c842ff` / `#9eff38`, Vitrix immunity, `+6 HP/s` crystal regeneration with `bio_spark`, `0.85×` cost / `1.28×` build / `1.25×` harvest) with distinct bio-swarm AI.
+  - Authored **51 faction-unique buildings** (`17 × 3`) and **39 non-humanoid future-warfare faction units** (`13 × 3`: Ironbloom quadruped K-9 / Cyberdyne T-1 / HK-Tanks, Glassbone stealth hover-blades / DARPA striders / arcologies, Chitin mantis stalkers / brood carriers / bio-titans) with pivot-local part animation and a live WebGL2 `96×96` **3D Cel-Shaded Isometric Icon Baker** (`bakeFactionIcons`).
+- **On-Ground Construction, Growing Base Influence & Returning Drone Swarms (`src/game/config.js`, `src/game/simulation.js`, `src/engine/shaders.js`, `src/engine/renderer.js`, `src/ui/hud.js`)**:
+  - Place-foundation-first on-ground construction (`0 -> 1.0`, faction-themed holographic laser scaffolding + scan plane + `BUILDING %` bar + `cancelConstruction` 75% refund).
+  - Unified GPU `uInfluenceTex` outer-perimeter **Base Influence Frontier** (per-building `influenceRadius` + captured Salvage Relays `SALVAGE_INFLUENCE_RADIUS = 10`) with Ghost Expansion Ring and exact placement failure reasons.
+  - Finite regenerating returning Drone Swarms (`swarmer: 120`, `hive: 80`, `outbound -> attacking [22–35% attrition] -> returning -> redock`, lost-only regen, `DRONES X/Y` micro-bars).
+- **12 Pre-Built Maps + Procedural Generator, 6P Lobby, Auto-Save & Zero-Backend WebRTC P2P (`src/game/mapGen.js`, `src/net/p2p.js`, `src/net/netSync.js`, `src/ui/dialogs.js`, `src/game/input.js`, `src/main.js`)**:
+  - Expanded to **12 pre-built maps** (`3×2P`, `3×3P`, `3×4P`, `3×6P`) + **Procedural Map Generator** (`2/3/4/6P`, 4 themes, resource/urban/water sliders, `< 3 ms` `previewOnly: true` lobby preview), full 2–6 player alliances & shared vision.
+  - Added **Zero-Backend WebRTC P2P Multiplayer** (`MALF-XXXX` room codes, triple-layer WebTorrent WSS + `BroadcastChannel` + manual SDP tokens, Host-Star 12 Hz snapshots, 16 validated commands, `?join=` deep-links, lobby & in-game chat, mid-match AI takeover).
+  - Added automatic `localStorage` match Auto-Save & Instant Resume (`malfuture_autosave_v1`), Chrome horizontal-swipe & `beforeunload`/`popstate` navigation guards, and macOS stuck-WASD Meta/blur input fix.
+- **Audio & Music Suite (`assets/music/*.mp3`, `assets/sfx/voices/*/*.mp3`, `src/engine/music.js`, `src/engine/audio.js`)**:
+  - **42-Track OST** (28 ambient including 13 pure beatless + 14 battle) with true Fisher-Yates shuffle and cross-reload `malfuture_music_recent_v1` anti-repeat memory.
+  - **30 ElevenLabs Faction Voice Lines** (10 tactical cues × 3 factions) processed through a **3-level per-faction Robotic Vocoder DSP chain** alongside **72 ElevenLabs SFX v3 variations** and faction-tuned acoustic profiles.
+- **Zero-Fidelity-Loss Performance Pass & Verification (`38/38` PASS, 0 Console/Page/WebGL Errors)**:
+  - `node --check` across all `src/**/*.js` + `tools/verify-sim.mjs` and `node tools/verify-sim.mjs`: **38 passed, 0 failed**.
+  - Live headless Chromium (`1280×720`): verified `MALFUTURE` solo/MP lobby (`overflowY: 0`), 3-faction baked 3D icons (`16/16` each), Auto-Save -> Reload -> Resume, and live 2-tab WebRTC P2P match (`Host localTeam=0` <-> `Guest localTeam=1`, `1ms` RTT, live command + snapshot sync, 0 errors).
+
+| 180-Frame Heavy 6P Battle Metric (`six_sector_ring`) | Baseline (`#53`) | After Optimizations | Delta |
+|---|---:|---:|---:|
+| **Avg / Min FPS** | `60.00 / 59.52` | **`60.00 / 59.52`** | Locked 60 FPS |
+| **Rendered Triangles (Avg / Peak)** | `8.49M / 8.73M` | **`2.96M / 2.99M`** (`1.55M` normal) | **-65.1% / -65.8%** |
+| **`sim.step` (Avg / Max Spike)** | `2.232 / 11.300 ms` | **`0.937 / 3.400 ms`** | **-58.0% / -69.9%** |
+| **Crystal Sim + Cleanup (ms/tick)** | `1.152 ms` | **`0.217 ms`** | **-81.2%** |
+| **`_updateUnits` (ms/tick)** | `0.702 ms` | **`0.288 ms`** | **-59.0%** |
+| **FX Vertices (Avg / Peak)** | `16,667 / 30,284` | **`9,886 / 12,456`** | **-40.7% / -58.9%** |
+| **JS Heap Size** | `93.6 MB` | **`65.4 MB`** | **-30.1%** |
+| **Lobby Procedural Preview** | `22.1 ms` (`35.6 ms` w/ mesh) | **`2.45 ms`** (`previewOnly`) | **-88.9%** |
 
 ---
 

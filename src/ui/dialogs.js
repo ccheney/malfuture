@@ -1,8 +1,16 @@
 /**
- * Native <dialog> controller for Skirmish Setup, Field Manual, Tech Tree, and Endgame Debrief.
- * Follows modern-web-guidance <dialog> accessibility & scroll containment practices.
+ * Native <dialog> controller for the Custom Skirmish & Procedural Map Lobby,
+ * Field Manual, Interactive Node-Graph Tech Tree, System Settings, and Endgame Debrief.
+ * Follows modern-web-guidance <dialog>, tabs, and customizable <select> best practices.
  */
 import {
+  FACTIONS,
+  FACTION_ORDER,
+  AI_DIFFICULTIES,
+  AI_DIFFICULTY_ORDER,
+  MAP_CATALOG,
+  MAPS,
+  PROCEDURAL_OPTIONS,
   BUILDINGS,
   BUILDING_ORDER,
   UNITS,
@@ -11,11 +19,107 @@ import {
   RESEARCH_ORDER,
   POWERS,
 } from '../game/config.js';
+import { TEAM_COLORS, getTeamColor } from '../assets/palette.js';
+import { generateMap, BIOME } from '../game/mapGen.js';
+import { MAP_SIZE } from '../engine/math.js';
 import { EMBLEM_SVGS } from './hud.js';
+
+const DEFAULT_SLOT_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'ironbloom', 'glassbone', 'chitin'];
+
+const FACTION_BRIEF_META = {
+  ironbloom: {
+    color: '#e25236',
+    secondary: '#e8b339',
+    role: 'HEAVY ARMOR & SIEGE',
+    chips: [
+      { label: '+15% HP', accent: 'ironbloom' },
+      { label: '+5% FIREPOWER', accent: 'ironbloom' },
+      { label: 'BLAST-PLATE DOCTRINE', accent: 'neutral' },
+    ],
+  },
+  glassbone: {
+    color: '#2b9bf0',
+    secondary: '#f5c438',
+    role: 'PRISM TECH & MOBILITY',
+    chips: [
+      { label: '+15% SPEED', accent: 'glassbone' },
+      { label: '+20% HARVEST', accent: 'glassbone' },
+      { label: 'EMP / PRISM RUNNERS', accent: 'neutral' },
+    ],
+  },
+  chitin: {
+    color: '#c842ff',
+    secondary: '#9eff38',
+    role: 'VITRIX BIO-SWARM',
+    chips: [
+      { label: '-15% COST · +28% BUILD', accent: 'chitin' },
+      { label: '+25% HARVEST', accent: 'chitin' },
+      { label: 'VITRIX IMMUNE · +6 HP/S', accent: 'viridian' },
+    ],
+  },
+  random: {
+    color: '#2cf6ff',
+    secondary: '#f5b93b',
+    role: 'ADAPTIVE COMMAND',
+    chips: [
+      { label: 'IRONBLOOM', accent: 'ironbloom' },
+      { label: 'GLASSBONE', accent: 'glassbone' },
+      { label: 'CHITIN', accent: 'chitin' },
+    ],
+  },
+};
+
+const THEME_LABELS = Object.fromEntries(
+  (PROCEDURAL_OPTIONS?.themes || []).map((t) => [t.id, t.label])
+);
+
+const RESOURCE_LABELS = Object.fromEntries(
+  (PROCEDURAL_OPTIONS?.resources || []).map((r) => [r.id, r.label])
+);
+
+const URBAN_LABELS = Object.fromEntries(
+  (PROCEDURAL_OPTIONS?.urbanDensity || []).map((u) => [u.id, u.label])
+);
+
+const WATER_LABELS = Object.fromEntries(
+  (PROCEDURAL_OPTIONS?.waterLevel || []).map((w) => [w.id, w.label])
+);
+
+function parseSeedValue(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return 1337;
+  if (/^\d+$/.test(s)) {
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) && n > 0 ? (n % 2147483647) : 1337;
+  }
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return (h % 999999) + 1;
+}
+
+function mulberry32(seed) {
+  let a = (seed >>> 0) || 1337;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function resolveFaction(rawFaction) {
+  if (rawFaction && FACTIONS[rawFaction]) return rawFaction;
+  const pool = FACTION_ORDER?.length ? FACTION_ORDER : ['ironbloom', 'glassbone', 'chitin'];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 
 export class DialogsController {
   constructor({
     onDeploy,
+    onStartSkirmish,
     onPauseChange,
     onReplay,
     onUiClick,
@@ -26,8 +130,23 @@ export class DialogsController {
     onCycleSpeed,
     onResetSettings,
     onTechAction,
+    onResumeAutosave,
+    onDiscardAutosave,
+    onHostMultiplayer,
+    onJoinMultiplayer,
+    onLeaveMultiplayer,
+    onMultiplayerLobbyConfigChange,
+    onMultiplayerHostSlotChange,
+    onMultiplayerMySlotChange,
+    onMultiplayerChat,
+    onMultiplayerLaunch,
+    onManualCreateOffer,
+    onManualAcceptOffer,
+    onManualCompleteAnswer,
   } = {}) {
-    this.onDeploy = onDeploy || (() => {});
+    const deployHandler = onStartSkirmish || onDeploy || (() => {});
+    this.onDeploy = deployHandler;
+    this.onStartSkirmish = deployHandler;
     this.onPauseChange = onPauseChange || (() => {});
     this.onReplay = onReplay || (() => {});
     this.onUiClick = onUiClick || (() => {});
@@ -38,11 +157,98 @@ export class DialogsController {
     this.onCycleSpeed = onCycleSpeed || (() => {});
     this.onResetSettings = onResetSettings || (() => {});
     this.onTechAction = onTechAction || (() => {});
+    this.onResumeAutosave = onResumeAutosave || (() => {});
+    this.onDiscardAutosave = onDiscardAutosave || (() => {});
+    this.onHostMultiplayer = onHostMultiplayer || (() => {});
+    this.onJoinMultiplayer = onJoinMultiplayer || (() => {});
+    this.onLeaveMultiplayer = onLeaveMultiplayer || (() => {});
+    this.onMultiplayerLobbyConfigChange = onMultiplayerLobbyConfigChange || (() => {});
+    this.onMultiplayerHostSlotChange = onMultiplayerHostSlotChange || (() => {});
+    this.onMultiplayerMySlotChange = onMultiplayerMySlotChange || (() => {});
+    this.onMultiplayerChat = onMultiplayerChat || (() => {});
+    this.onMultiplayerLaunch = onMultiplayerLaunch || (() => {});
+    this.onManualCreateOffer = onManualCreateOffer || (() => {});
+    this.onManualAcceptOffer = onManualAcceptOffer || (() => {});
+    this.onManualCompleteAnswer = onManualCompleteAnswer || (() => {});
 
+    // Skirmish & Custom Match Lobby refs
     this.skirmishDialog = document.getElementById('skirmish-dialog');
+    this.mainMenu = document.getElementById('main-menu');
     this.skirmishForm = document.getElementById('skirmish-form');
     this.btnResumeSkirmish = document.getElementById('btn-resume-skirmish');
+    this.btnDeploySkirmish = document.getElementById('btn-deploy-skirmish');
+    this.btnLobbySettings = document.getElementById('btn-lobby-settings');
+    this.btnLobbyHelp = document.getElementById('btn-lobby-help');
 
+    this.lobbyModeToggle = document.getElementById('lobby-mode-toggle');
+    this.lobbyTheaterPanel = document.querySelector('.lobby-theater-panel');
+    this.lobbyOptionsPanel = document.querySelector('.lobby-options-panel');
+
+    this.autosaveBanner = document.getElementById('autosave-banner');
+    this.autosaveBannerText = document.getElementById('autosave-banner-text');
+    this.btnResumeAutosave = document.getElementById('btn-resume-autosave');
+    this.btnDiscardAutosave = document.getElementById('btn-discard-autosave');
+
+    // Multiplayer (P2P) refs
+    this.mpBar = document.getElementById('mp-bar');
+    this.mpOfflineCard = document.getElementById('mp-offline-card');
+    this.mpLiveBar = document.getElementById('mp-live-bar');
+    this.mpCallsignInput = document.getElementById('mp-callsign');
+    this.mpRoomInput = document.getElementById('mp-room-input');
+    this.btnMpHost = document.getElementById('btn-mp-host');
+    this.btnMpJoin = document.getElementById('btn-mp-join');
+    this.btnMpSdpToggle = document.getElementById('btn-mp-sdp-toggle');
+    this.btnMpSdpToggleLive = document.getElementById('btn-mp-sdp-toggle-live');
+    this.mpSdpDrawer = document.getElementById('mp-sdp-drawer');
+    this.mpRoomCodeBadge = document.getElementById('mp-room-code-badge');
+    this.btnMpCopyCode = document.getElementById('btn-mp-copy-code');
+    this.btnMpCopyLink = document.getElementById('btn-mp-copy-link');
+    this.mpStatusPill = document.getElementById('mp-status-pill');
+    this.btnMpLeave = document.getElementById('btn-mp-leave');
+    this.btnMpManualOffer = document.getElementById('btn-mp-manual-offer');
+    this.mpManualOfferOut = document.getElementById('mp-manual-offer-out');
+    this.mpManualOfferIn = document.getElementById('mp-manual-offer-in');
+    this.btnMpManualAccept = document.getElementById('btn-mp-manual-accept');
+    this.mpManualAnswerOut = document.getElementById('mp-manual-answer-out');
+    this.mpManualAnswerIn = document.getElementById('mp-manual-answer-in');
+    this.btnMpManualComplete = document.getElementById('btn-mp-manual-complete');
+    this.mpChatPanel = document.getElementById('mp-chat-panel');
+    this.mpChatLog = document.getElementById('mp-chat-log');
+    this.mpChatInput = document.getElementById('mp-chat-input');
+    this.btnMpChatSend = document.getElementById('btn-mp-chat-send');
+    this.mpOfflineHint = document.getElementById('mp-offline-hint');
+    this.mpGuestWaitLabel = document.getElementById('mp-guest-wait-label');
+    this.btnMpReady = document.getElementById('btn-mp-ready');
+    this.btnMpLaunch = document.getElementById('btn-mp-launch');
+
+    this.lobbySummaryPill = document.getElementById('lobby-summary-pill');
+    this.lobbyMapTabs = document.getElementById('lobby-map-tabs');
+    this.lobbyPrebuiltPanel = document.getElementById('lobby-prebuilt-panel');
+    this.lobbyProceduralPanel = document.getElementById('lobby-procedural-panel');
+    this.lobbyMapCards = document.getElementById('lobby-map-cards');
+    this.lobbyPreviewCanvas = document.getElementById('lobby-map-preview');
+    this.lobbyPreviewBadge = document.getElementById('lobby-preview-badge');
+    this.lobbyPreviewName = document.getElementById('lobby-preview-name');
+    this.lobbyPreviewTag = document.getElementById('lobby-preview-tag');
+    this.lobbyPreviewDesc = document.getElementById('lobby-preview-desc');
+    this.lobbyPreviewSpecs = document.getElementById('lobby-preview-specs');
+    this.lobbySpawnLegend = document.getElementById('lobby-spawn-legend');
+
+    this.procPlayersGroup = document.getElementById('proc-players-group');
+    this.procTheme = document.getElementById('proc-theme');
+    this.procResources = document.getElementById('proc-resources');
+    this.procUrban = document.getElementById('proc-urban');
+    this.procWater = document.getElementById('proc-water');
+    this.procSeed = document.getElementById('proc-seed');
+    this.btnProcRandomize = document.getElementById('btn-proc-randomize');
+
+    this.lobbyRosterCount = document.getElementById('lobby-roster-count');
+    this.lobbyTeamPresets = document.getElementById('lobby-team-presets');
+    this.lobbyRosterList = document.getElementById('lobby-roster-list');
+    this.lobbyFactionBrief = document.getElementById('lobby-faction-brief');
+    this.lobbyCreditsGroup = document.getElementById('lobby-credits-group');
+
+    // Other Modals
     this.helpDialog = document.getElementById('help-dialog');
     this.techDialog = document.getElementById('tech-dialog');
     this.techTreeViewport = document.getElementById('tech-tree-viewport');
@@ -51,6 +257,7 @@ export class DialogsController {
     this.techFilterBar = document.getElementById('tech-filter-bar');
     this._techFilter = 'all';
     this._techSelectedId = 'yard';
+    this._factionIcons = null;
     this.settingsDialog = document.getElementById('settings-dialog');
 
     this.setMasterVol = document.getElementById('set-master-vol');
@@ -72,7 +279,7 @@ export class DialogsController {
     this.setBloom = document.getElementById('set-bloom');
     this.setDevMode = document.getElementById('set-dev-mode');
 
-    // Mirrored Menu Screen Settings controls
+    // Mirrored Menu Screen Controls
     this.menuMasterVol = document.getElementById('menu-master-vol');
     this.menuValMasterVol = document.getElementById('menu-val-master-vol');
     this.menuSfxVol = document.getElementById('menu-sfx-vol');
@@ -97,11 +304,74 @@ export class DialogsController {
 
     this.hasActiveMatch = false;
     this._wasPausedBeforeModal = false;
+    this._lastSettings = {};
+    this._previewCacheKey = null;
+    this._previewMap = null;
+    this._previewOffscreen = null;
+    this._previewDebounceTimer = null;
+    this._autosaveSummary = null;
+    this._lobbyMode = 'solo'; // 'solo' | 'multiplayer'
+    this.mpState = {
+      role: 'offline', // 'offline' | 'host' | 'guest'
+      roomCode: '',
+      localTeam: -1,
+      localPeerId: null,
+      status: 'offline',
+      rttMs: 0,
+      peerCount: 0,
+      slots: [],
+    };
+
+    const procDefaults = PROCEDURAL_OPTIONS?.defaults || {};
+    this.lobbyState = {
+      category: '2',
+      mapId: 'rustbasin',
+      procedural: {
+        enabled: false,
+        players: procDefaults.players || 2,
+        theme: procDefaults.theme || 'megacity',
+        resources: procDefaults.resources || 'standard',
+        urbanDensity: procDefaults.urbanDensity || 'standard',
+        waterLevel: procDefaults.waterLevel || 'rivers',
+        seed: procDefaults.seed ?? 1337,
+        seedText: String(procDefaults.seed ?? 1337),
+      },
+      startingCredits: procDefaults.startingCredits || 3000,
+      slots: Array.from({ length: 6 }, (_, i) => ({
+        slotIndex: i,
+        isHuman: i === 0,
+        faction: DEFAULT_SLOT_FACTIONS[i],
+        difficulty: 'normal',
+        allianceTeam: i + 1,
+        colorIndex: i,
+      })),
+    };
 
     this._installSwitchFallback();
     this._bindEvents();
+    this._bindLobbyEvents();
     this._bindTechGraphControls();
     this._installClosedByFallback();
+    this._renderLobbyAll();
+  }
+
+  _getActivePlayerCount() {
+    if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+      return this.lobbyState.procedural.players || 2;
+    }
+    const meta = MAPS[this.lobbyState.mapId];
+    return meta?.players > 0 ? meta.players : 2;
+  }
+
+  _getAllianceModeLabel(slots) {
+    const teamCounts = new Map();
+    for (const s of slots) {
+      teamCounts.set(s.allianceTeam, (teamCounts.get(s.allianceTeam) || 0) + 1);
+    }
+    const counts = [...teamCounts.values()].sort((a, b) => b - a);
+    if (counts.length <= 1) return 'CO-OP';
+    if (counts.length === slots.length) return slots.length === 2 ? '1v1' : `${slots.length}P FFA`;
+    return counts.join('v');
   }
 
   _bindEvents() {
@@ -112,24 +382,16 @@ export class DialogsController {
         if (rv === 'deploy') {
           this.hasActiveMatch = true;
           this.onUiClick();
-          this.onDeploy(this.getSkirmishOptions());
+          const cfg = this.getSkirmishOptions();
+          this.onDeploy(cfg);
         } else {
           this.onPauseChange(this._wasPausedBeforeModal);
         }
       });
     }
 
-    if (this.skirmishForm) {
-      this.skirmishForm.addEventListener('change', (e) => {
-        if (e.target && e.target.name === 'faction') {
-          this.onFactionPreview(e.target.value);
-        }
-      });
-    }
-
     if (this.helpDialog) {
       this.helpDialog.addEventListener('close', () => {
-        const _rv = this.helpDialog.returnValue;
         this.helpDialog.returnValue = '';
         this.onUiClick();
         if (!this.isAnyModalOpen()) {
@@ -140,7 +402,6 @@ export class DialogsController {
 
     if (this.techDialog) {
       this.techDialog.addEventListener('close', () => {
-        const _rv = this.techDialog.returnValue;
         this.techDialog.returnValue = '';
         this.onUiClick();
         if (!this.isAnyModalOpen()) {
@@ -239,6 +500,1313 @@ export class DialogsController {
     }
   }
 
+  _bindLobbyEvents() {
+    // Category tablist (click + arrow-key roving focus per WAI-ARIA / modern-web-guidance tabs)
+    if (this.lobbyMapTabs) {
+      const getTabs = () => [...this.lobbyMapTabs.querySelectorAll('[role="tab"]')];
+      this.lobbyMapTabs.addEventListener('click', (e) => {
+        const tab = e.target.closest('[role="tab"]');
+        if (!tab) return;
+        this._selectMapCategory(tab.dataset.category || '2');
+        this.onUiClick();
+      });
+      this.lobbyMapTabs.addEventListener('keydown', (e) => {
+        const tabs = getTabs();
+        const idx = tabs.indexOf(document.activeElement);
+        if (idx === -1) return;
+        let next = -1;
+        if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = tabs.length - 1;
+        if (next >= 0) {
+          e.preventDefault();
+          tabs[next].focus();
+          this._selectMapCategory(tabs[next].dataset.category || '2');
+          this.onUiClick();
+        }
+      });
+    }
+
+    // Procedural player count segmented buttons (debounced preview redraw)
+    if (this.procPlayersGroup) {
+      this.procPlayersGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-players]');
+        if (!btn) return;
+        const p = Number(btn.dataset.players);
+        if (![2, 3, 4, 6].includes(p)) return;
+        this.lobbyState.procedural.players = p;
+        this._resetTeamsToFFA(p);
+        this._renderProceduralControls();
+        this._renderRoster();
+        this._renderSummaryPill();
+        this._schedulePreviewRender(40);
+        this._notifyMpHostConfig();
+        this.onUiClick();
+      });
+    }
+
+    // Procedural selects & seed input (40ms debounce for buttery 60 FPS scrubbing)
+    const onProcSelect = (el, key) => {
+      if (!el) return;
+      el.addEventListener('change', () => {
+        this.lobbyState.procedural[key] = el.value;
+        this._renderSummaryPill();
+        this._schedulePreviewRender(40);
+        this._notifyMpHostConfig();
+        this.onUiClick();
+      });
+    };
+    onProcSelect(this.procTheme, 'theme');
+    onProcSelect(this.procResources, 'resources');
+    onProcSelect(this.procUrban, 'urbanDensity');
+    onProcSelect(this.procWater, 'waterLevel');
+
+    if (this.procSeed) {
+      this.procSeed.addEventListener('input', () => {
+        this.lobbyState.procedural.seedText = this.procSeed.value;
+        this.lobbyState.procedural.seed = parseSeedValue(this.procSeed.value);
+        this._renderSummaryPill();
+        this._schedulePreviewRender(40);
+        this._notifyMpHostConfig();
+      });
+    }
+
+    if (this.btnProcRandomize) {
+      this.btnProcRandomize.addEventListener('click', () => {
+        const nextSeed = 10000 + Math.floor(Math.random() * 899999);
+        this.lobbyState.procedural.seed = nextSeed;
+        this.lobbyState.procedural.seedText = String(nextSeed);
+        if (this.procSeed) this.procSeed.value = String(nextSeed);
+        this._renderSummaryPill();
+        this._schedulePreviewRender(40);
+        this._notifyMpHostConfig();
+        this.onUiClick();
+      });
+    }
+
+    // Starting credits segmented buttons
+    if (this.lobbyCreditsGroup) {
+      this.lobbyCreditsGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-credits]');
+        if (!btn) return;
+        const credits = Number(btn.dataset.credits);
+        if (!Number.isFinite(credits) || credits <= 0) return;
+        this.lobbyState.startingCredits = credits;
+        this._renderCreditsGroup();
+        this._renderSummaryPill();
+        this._notifyMpHostConfig();
+        this.onUiClick();
+      });
+    }
+
+    // Team quick presets
+    if (this.lobbyTeamPresets) {
+      this.lobbyTeamPresets.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-preset]');
+        if (!btn) return;
+        const preset = btn.dataset.preset;
+        const count = this._getActivePlayerCount();
+        this._applyTeamPreset(preset, count);
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
+          for (let i = 0; i < count; i++) {
+            this.onMultiplayerHostSlotChange(i, { allianceTeam: this.lobbyState.slots[i].allianceTeam });
+          }
+        }
+        this._renderRoster();
+        this._renderMapPreview();
+        this._renderSummaryPill();
+        this.onUiClick();
+      });
+    }
+
+    // Lobby Settings & Field Manual buttons (stacked native <dialog> modals)
+    this.btnLobbySettings?.addEventListener('click', () => {
+      this.onUiClick();
+      this.openSettings(this._lastSettings, { currentlyPaused: true });
+    });
+
+    this.btnLobbyHelp?.addEventListener('click', () => {
+      this.onUiClick();
+      this.openHelp({ currentlyPaused: true });
+    });
+
+    this.btnResumeAutosave?.addEventListener('click', () => {
+      this.hasActiveMatch = true;
+      this.onUiClick();
+      this.onResumeAutosave();
+    });
+
+    this.btnDiscardAutosave?.addEventListener('click', () => {
+      this.onUiClick();
+      this.setAutosaveInfo(null);
+      this.onDiscardAutosave();
+    });
+
+    // Top-level Lobby Mode Toggle (SOLO SKIRMISH | MULTIPLAYER (P2P))
+    if (this.lobbyModeToggle) {
+      this.lobbyModeToggle.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-mode]');
+        if (!btn) return;
+        this.setLobbyMode(btn.dataset.mode === 'multiplayer' ? 'multiplayer' : 'solo');
+        this.onUiClick();
+      });
+    }
+
+    // Multiplayer Host / Join / Leave / Copy / SDP / Chat / Launch / Ready
+    const getCallsign = () => (this.mpCallsignInput?.value || 'Commander').trim() || 'Commander';
+    const flashCopied = (btn, origText) => {
+      if (!btn) return;
+      const prev = origText || btn.textContent;
+      btn.textContent = 'COPIED ✓';
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => { btn.textContent = prev; }, 1200);
+    };
+    const copyText = (text, btn, origText) => {
+      if (!text) return;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+      flashCopied(btn, origText);
+    };
+
+    this.btnMpHost?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onHostMultiplayer(getCallsign(), this._buildMpLobbyConfig());
+    });
+
+    this.btnMpJoin?.addEventListener('click', () => {
+      const rawCode = (this.mpRoomInput?.value || '').trim().toUpperCase();
+      if (!rawCode) {
+        this.mpRoomInput?.focus();
+        return;
+      }
+      this.onUiClick();
+      this.onJoinMultiplayer(rawCode, getCallsign());
+    });
+
+    this.mpRoomInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.btnMpJoin?.click();
+      }
+    });
+
+    this.btnMpLeave?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onLeaveMultiplayer();
+    });
+
+    const toggleSdp = () => {
+      if (!this.mpSdpDrawer) return;
+      const nextHidden = !this.mpSdpDrawer.hidden;
+      this.mpSdpDrawer.hidden = nextHidden;
+      const expanded = String(!nextHidden);
+      this.btnMpSdpToggle?.setAttribute('aria-expanded', expanded);
+      this.btnMpSdpToggleLive?.setAttribute('aria-expanded', expanded);
+      this.onUiClick();
+    };
+    this.btnMpSdpToggle?.addEventListener('click', toggleSdp);
+    this.btnMpSdpToggleLive?.addEventListener('click', toggleSdp);
+
+    this.mpRoomCodeBadge?.addEventListener('click', () => {
+      if (!this.mpState.roomCode) return;
+      this.onUiClick();
+      copyText(this.mpState.roomCode, this.btnMpCopyCode, 'COPY CODE');
+    });
+    this.btnMpCopyCode?.addEventListener('click', () => {
+      if (!this.mpState.roomCode) return;
+      this.onUiClick();
+      copyText(this.mpState.roomCode, this.btnMpCopyCode, 'COPY CODE');
+    });
+    this.btnMpCopyLink?.addEventListener('click', () => {
+      if (!this.mpState.roomCode) return;
+      const url = `${window.location.origin}${window.location.pathname}?join=${encodeURIComponent(this.mpState.roomCode)}`;
+      this.onUiClick();
+      copyText(url, this.btnMpCopyLink, 'COPY INVITE LINK');
+    });
+
+    this.btnMpManualOffer?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onManualCreateOffer(getCallsign());
+    });
+    this.btnMpManualAccept?.addEventListener('click', () => {
+      const tok = (this.mpManualOfferIn?.value || '').trim();
+      if (!tok) return;
+      this.onUiClick();
+      this.onManualAcceptOffer(tok, getCallsign());
+    });
+    this.btnMpManualComplete?.addEventListener('click', () => {
+      const tok = (this.mpManualAnswerIn?.value || '').trim();
+      if (!tok) return;
+      this.onUiClick();
+      this.onManualCompleteAnswer(tok);
+    });
+
+    const sendChat = () => {
+      const text = (this.mpChatInput?.value || '').trim();
+      if (!text) return;
+      this.mpChatInput.value = '';
+      this.onMultiplayerChat(text, 'all');
+    };
+    this.btnMpChatSend?.addEventListener('click', sendChat);
+    this.mpChatInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendChat();
+      }
+    });
+
+    this.btnMpLaunch?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onMultiplayerLaunch(this.getSkirmishOptions());
+    });
+
+    this.btnMpReady?.addEventListener('click', () => {
+      const mySlot = this.mpState.slots[this.mpState.localTeam];
+      const nextReady = !(mySlot?.ready);
+      this.onUiClick();
+      this.onMultiplayerMySlotChange({ ready: nextReady });
+    });
+
+    // Propagate devMode change to MP host lobby config when hosting
+    this.menuDevMode?.addEventListener('change', () => {
+      this._notifyMpHostConfig();
+    });
+  }
+
+  _buildMpLobbyConfig() {
+    const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
+    const playerCount = this._getActivePlayerCount();
+    const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
+    return {
+      mapId: isProc ? 'procedural' : (this.lobbyState.mapId || 'rustbasin'),
+      procedural: {
+        enabled: isProc,
+        players: playerCount,
+        theme: this.lobbyState.procedural.theme || 'megacity',
+        resources: this.lobbyState.procedural.resources || 'standard',
+        urbanDensity: this.lobbyState.procedural.urbanDensity || 'standard',
+        waterLevel: this.lobbyState.procedural.waterLevel || 'rivers',
+        seed,
+      },
+      startingCredits: this.lobbyState.startingCredits || 3000,
+      devMode: Boolean(this.menuDevMode?.checked ?? this._lastSettings.devMode ?? false),
+      playerCount,
+    };
+  }
+
+  _notifyMpHostConfig() {
+    if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
+      this.onMultiplayerLobbyConfigChange(this._buildMpLobbyConfig());
+    }
+  }
+
+  setLobbyMode(mode = 'solo') {
+    this._lobbyMode = mode === 'multiplayer' ? 'multiplayer' : 'solo';
+    this._renderMultiplayerChrome();
+    this._renderRoster();
+    this._renderSummaryPill();
+  }
+
+  openMultiplayerJoin(code = '') {
+    this.setLobbyMode('multiplayer');
+    if (this.mpRoomInput && code) {
+      this.mpRoomInput.value = String(code).trim().toUpperCase();
+    }
+    this.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings: this._lastSettings });
+    if (code) {
+      this.btnMpJoin?.focus();
+    } else {
+      this.mpRoomInput?.focus();
+    }
+  }
+
+  setManualOfferToken(tok) {
+    if (this.mpSdpDrawer) this.mpSdpDrawer.hidden = false;
+    if (this.mpManualOfferOut) {
+      this.mpManualOfferOut.value = String(tok || '');
+      this.mpManualOfferOut.focus();
+      this.mpManualOfferOut.select?.();
+    }
+  }
+
+  setManualAnswerToken(tok) {
+    if (this.mpSdpDrawer) this.mpSdpDrawer.hidden = false;
+    if (this.mpManualAnswerOut) {
+      this.mpManualAnswerOut.value = String(tok || '');
+      this.mpManualAnswerOut.focus();
+      this.mpManualAnswerOut.select?.();
+    }
+  }
+
+  appendMultiplayerChat(msg) {
+    if (!this.mpChatLog || !msg) return;
+    const line = document.createElement('div');
+    const isSystem = msg.scope === 'system' || !msg.senderName;
+    line.className = `mp-chat-line${isSystem ? ' is-system' : ''}`;
+    if (isSystem) {
+      line.textContent = `[SYS] ${msg.text || ''}`;
+    } else {
+      const sender = document.createElement('span');
+      sender.className = 'mp-chat-sender';
+      sender.textContent = `${msg.senderName}:`;
+      const body = document.createElement('span');
+      body.textContent = msg.text || '';
+      line.append(sender, body);
+    }
+    this.mpChatLog.appendChild(line);
+    while (this.mpChatLog.children.length > 80) {
+      this.mpChatLog.firstElementChild?.remove();
+    }
+    this.mpChatLog.scrollTop = this.mpChatLog.scrollHeight;
+  }
+
+  syncMultiplayerState(state = {}) {
+    if (!state || typeof state !== 'object') return;
+    const lobby = state.lobbyState && typeof state.lobbyState === 'object' ? state.lobbyState : state;
+
+    if (state.role) this.mpState.role = state.role;
+    if (state.roomCode !== undefined || lobby.roomCode !== undefined) {
+      this.mpState.roomCode = String(state.roomCode ?? lobby.roomCode ?? '');
+    }
+    if (state.localTeam !== undefined) this.mpState.localTeam = Number(state.localTeam);
+    if (state.localPeerId !== undefined) this.mpState.localPeerId = state.localPeerId;
+    if (state.status !== undefined) this.mpState.status = String(state.status);
+    if (state.rttMs !== undefined) this.mpState.rttMs = Math.round(Number(state.rttMs) || 0);
+    if (state.peerCount !== undefined) this.mpState.peerCount = Number(state.peerCount) || 0;
+    if (Array.isArray(lobby.slots)) {
+      this.mpState.slots = lobby.slots.map((s, idx) => ({
+        slotIndex: s.slotIndex ?? idx,
+        type: s.type || (idx === 0 ? 'human' : 'ai'),
+        peerId: s.peerId || null,
+        name: s.name || (s.type === 'human' ? `Player ${idx + 1}` : s.type === 'open' ? 'Open Slot' : s.type === 'closed' ? 'Closed' : `AI Commander ${idx + 1}`),
+        faction: s.faction || DEFAULT_SLOT_FACTIONS[idx % 6],
+        allianceTeam: Number(s.allianceTeam) || (idx + 1),
+        aiDifficulty: s.aiDifficulty || s.difficulty || 'normal',
+        ready: Boolean(s.ready),
+        colorIndex: s.colorIndex ?? idx,
+      }));
+    }
+
+    // If entering host/guest role, ensure multiplayer tab is active
+    if (this.mpState.role === 'host' || this.mpState.role === 'guest') {
+      this._lobbyMode = 'multiplayer';
+    }
+
+    // Sync map, procedural, credits, devMode from authoritative lobby state
+    if (lobby.mapId) {
+      if (lobby.mapId === 'procedural' || lobby.procedural?.enabled) {
+        this.lobbyState.mapId = 'procedural';
+        this.lobbyState.category = 'procedural';
+        this.lobbyState.procedural.enabled = true;
+      } else if (MAPS[lobby.mapId]) {
+        this.lobbyState.mapId = lobby.mapId;
+        this.lobbyState.category = String(MAPS[lobby.mapId].players || 2);
+        this.lobbyState.procedural.enabled = false;
+      }
+    }
+    if (lobby.procedural && typeof lobby.procedural === 'object') {
+      const p = lobby.procedural;
+      if (p.players && [2, 3, 4, 6].includes(Number(p.players))) this.lobbyState.procedural.players = Number(p.players);
+      if (p.theme) this.lobbyState.procedural.theme = p.theme;
+      if (p.resources) this.lobbyState.procedural.resources = p.resources;
+      if (p.urbanDensity) this.lobbyState.procedural.urbanDensity = p.urbanDensity;
+      if (p.waterLevel) this.lobbyState.procedural.waterLevel = p.waterLevel;
+      if (p.seed != null) {
+        this.lobbyState.procedural.seed = parseSeedValue(p.seed);
+        this.lobbyState.procedural.seedText = String(p.seed);
+      }
+    }
+    if (lobby.startingCredits && Number.isFinite(Number(lobby.startingCredits))) {
+      this.lobbyState.startingCredits = Number(lobby.startingCredits);
+    }
+    if (lobby.devMode !== undefined && this.menuDevMode) {
+      this.menuDevMode.checked = Boolean(lobby.devMode);
+    }
+
+    this._renderLobbyAll();
+  }
+
+  _renderMultiplayerChrome() {
+    const isMp = this._lobbyMode === 'multiplayer';
+    const role = this.mpState.role || 'offline';
+    const isOnline = isMp && (role === 'host' || role === 'guest');
+    const isHost = isMp && role === 'host';
+    const isGuest = isMp && role === 'guest';
+
+    // Mode tab toggle states
+    if (this.lobbyModeToggle) {
+      for (const btn of this.lobbyModeToggle.querySelectorAll('[data-mode]')) {
+        const selected = btn.dataset.mode === this._lobbyMode;
+        btn.setAttribute('aria-selected', String(selected));
+        btn.tabIndex = selected ? 0 : -1;
+      }
+    }
+
+    // Autosave banner only in solo mode so 1280x720 height stays crisp
+    if (this.autosaveBanner) {
+      this.autosaveBanner.hidden = isMp || !this._autosaveSummary;
+    }
+
+    // Multiplayer bar & offline/live sub-rows
+    if (this.mpBar) this.mpBar.hidden = !isMp;
+    if (this.mpOfflineCard) this.mpOfflineCard.hidden = isOnline;
+    if (this.mpLiveBar) this.mpLiveBar.hidden = !isOnline;
+
+    if (isOnline) {
+      const code = this.mpState.roomCode || 'MALF-XXXX';
+      if (this.mpRoomCodeBadge) this.mpRoomCodeBadge.textContent = code;
+      const slots = this.mpState.slots.length ? this.mpState.slots : this.lobbyState.slots.slice(0, this._getActivePlayerCount());
+      const humanCount = slots.filter((s) => s.type === 'human').length || Math.max(1, (this.mpState.peerCount || 0) + 1);
+      const maxSlots = slots.length || this._getActivePlayerCount();
+      const pingPart = this.mpState.rttMs > 0 ? ` · ${this.mpState.rttMs}ms` : '';
+      if (this.mpStatusPill) {
+        this.mpStatusPill.textContent = isHost
+          ? `HOSTING · ${humanCount}/${maxSlots}${pingPart}`
+          : `JOINED · ${humanCount}/${maxSlots}${pingPart}`;
+      }
+    }
+
+    // Guest read-only styling on map & match option panels
+    this.lobbyTheaterPanel?.classList.toggle('is-readonly', isGuest);
+    this.lobbyOptionsPanel?.classList.toggle('is-readonly', isGuest);
+
+    // Swap Faction Brief <-> Live Lobby Chat when online in Multiplayer
+    if (this.lobbyFactionBrief) this.lobbyFactionBrief.hidden = isOnline;
+    if (this.mpChatPanel) this.mpChatPanel.hidden = !isOnline;
+
+    // Action footer buttons
+    if (this.btnDeploySkirmish) this.btnDeploySkirmish.hidden = isMp;
+    if (this.mpOfflineHint) this.mpOfflineHint.hidden = !(isMp && !isOnline);
+    if (this.btnMpLaunch) this.btnMpLaunch.hidden = !isHost;
+    if (this.btnMpReady) {
+      this.btnMpReady.hidden = !isGuest;
+      if (isGuest) {
+        const mySlot = this.mpState.slots[this.mpState.localTeam];
+        const ready = Boolean(mySlot?.ready);
+        this.btnMpReady.textContent = ready ? '✓ READY (UNREADY)' : 'READY UP';
+        this.btnMpReady.classList.toggle('active', ready);
+        this.btnMpReady.setAttribute('aria-pressed', String(ready));
+      }
+    }
+    if (this.mpGuestWaitLabel) this.mpGuestWaitLabel.hidden = !isGuest;
+  }
+
+  _selectMapCategory(cat) {
+    const prevCount = this._getActivePlayerCount();
+    this.lobbyState.category = String(cat);
+    if (cat === 'procedural') {
+      this.lobbyState.procedural.enabled = true;
+      this.lobbyState.mapId = 'procedural';
+    } else {
+      const targetPlayers = Number(cat) || 2;
+      this.lobbyState.procedural.enabled = false;
+      const mapsForCount = MAP_CATALOG.filter((m) => m.players === targetPlayers);
+      const currentValid = mapsForCount.some((m) => m.id === this.lobbyState.mapId);
+      if (!currentValid && mapsForCount.length > 0) {
+        this.lobbyState.mapId = mapsForCount[0].id;
+      }
+    }
+    const nextCount = this._getActivePlayerCount();
+    if (nextCount !== prevCount) {
+      this._resetTeamsToFFA(nextCount);
+    }
+    this._renderLobbyAll();
+    this._notifyMpHostConfig();
+  }
+
+  _resetTeamsToFFA(count) {
+    for (let i = 0; i < Math.min(count, this.lobbyState.slots.length); i++) {
+      this.lobbyState.slots[i].allianceTeam = i + 1;
+    }
+  }
+
+  _applyTeamPreset(preset, count) {
+    const slots = this.lobbyState.slots;
+    if (preset === 'ffa') {
+      this._resetTeamsToFFA(count);
+    } else if (preset === '2v1' && count === 3) {
+      slots[0].allianceTeam = 1;
+      slots[1].allianceTeam = 1;
+      slots[2].allianceTeam = 2;
+    } else if (preset === '2v2' && count === 4) {
+      slots[0].allianceTeam = 1;
+      slots[1].allianceTeam = 1;
+      slots[2].allianceTeam = 2;
+      slots[3].allianceTeam = 2;
+    } else if (preset === '3v3' && count === 6) {
+      for (let i = 0; i < 6; i++) slots[i].allianceTeam = i < 3 ? 1 : 2;
+    } else if (preset === '2v2v2' && count === 6) {
+      for (let i = 0; i < 6; i++) slots[i].allianceTeam = Math.floor(i / 2) + 1;
+    }
+  }
+
+  _renderLobbyAll() {
+    this._renderMultiplayerChrome();
+    this._renderMapTabs();
+    this._renderMapCards();
+    this._renderProceduralControls();
+    this._renderRoster();
+    this._renderFactionBrief();
+    this._renderCreditsGroup();
+    this._renderMapPreview();
+    this._renderSummaryPill();
+  }
+
+  _renderMapTabs() {
+    if (!this.lobbyMapTabs) return;
+    const cat = this.lobbyState.category;
+    let activeTabId = 'tab-map-2p';
+    for (const tab of this.lobbyMapTabs.querySelectorAll('[role="tab"]')) {
+      const selected = tab.dataset.category === cat;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected) activeTabId = tab.id;
+    }
+    const isProc = cat === 'procedural';
+    if (this.lobbyPrebuiltPanel) {
+      this.lobbyPrebuiltPanel.hidden = isProc;
+      if (!isProc) this.lobbyPrebuiltPanel.setAttribute('aria-labelledby', activeTabId);
+    }
+    if (this.lobbyProceduralPanel) {
+      this.lobbyProceduralPanel.hidden = !isProc;
+    }
+  }
+
+  _renderMapCards() {
+    if (!this.lobbyMapCards || this.lobbyState.category === 'procedural') return;
+    const targetPlayers = Number(this.lobbyState.category) || 2;
+    const maps = MAP_CATALOG.filter((m) => m.players === targetPlayers);
+    this.lobbyMapCards.replaceChildren();
+
+    for (const m of maps) {
+      const selected = m.id === this.lobbyState.mapId;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `lobby-map-card${selected ? ' selected' : ''}`;
+      btn.dataset.mapId = m.id;
+      btn.setAttribute('aria-pressed', String(selected));
+
+      const themeLabel = THEME_LABELS[m.theme] || m.theme;
+      btn.innerHTML = `
+        <div class="lobby-map-card-top">
+          <strong class="lobby-map-card-name">${m.name}</strong>
+          <div class="lobby-map-card-badges">
+            <span class="lobby-map-theme-chip theme-${m.theme}">${themeLabel}</span>
+            <span class="lobby-tag-chip">${m.tag || `${m.players}P`}</span>
+          </div>
+        </div>
+        <span class="lobby-map-card-desc">${m.desc || m.subtitle || ''}</span>
+      `;
+      btn.addEventListener('click', () => {
+        this.lobbyState.mapId = m.id;
+        this.lobbyState.procedural.enabled = false;
+        this._renderMapCards();
+        this._renderMapPreview();
+        this._renderSummaryPill();
+        this._notifyMpHostConfig();
+        this.onUiClick();
+      });
+      this.lobbyMapCards.appendChild(btn);
+    }
+  }
+
+  _renderProceduralControls() {
+    const proc = this.lobbyState.procedural;
+    if (this.procPlayersGroup) {
+      for (const btn of this.procPlayersGroup.querySelectorAll('[data-players]')) {
+        const active = Number(btn.dataset.players) === proc.players;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.procTheme) this.procTheme.value = proc.theme;
+    if (this.procResources) this.procResources.value = proc.resources;
+    if (this.procUrban) this.procUrban.value = proc.urbanDensity;
+    if (this.procWater) this.procWater.value = proc.waterLevel;
+    if (this.procSeed && document.activeElement !== this.procSeed) {
+      this.procSeed.value = proc.seedText ?? String(proc.seed);
+    }
+  }
+
+  _renderCreditsGroup() {
+    if (!this.lobbyCreditsGroup) return;
+    for (const btn of this.lobbyCreditsGroup.querySelectorAll('[data-credits]')) {
+      const active = Number(btn.dataset.credits) === this.lobbyState.startingCredits;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  _renderTeamPresets(count, activeSlots) {
+    if (!this.lobbyTeamPresets) return;
+    this.lobbyTeamPresets.replaceChildren();
+    const presets = count === 2
+      ? []
+      : count === 3
+        ? [{ id: 'ffa', label: 'FFA' }, { id: '2v1', label: '2v1' }]
+        : count === 4
+          ? [{ id: 'ffa', label: 'FFA' }, { id: '2v2', label: '2v2' }]
+          : [{ id: 'ffa', label: 'FFA' }, { id: '3v3', label: '3v3' }, { id: '2v2v2', label: '2v2v2' }];
+
+    const modeLabel = this._getAllianceModeLabel(activeSlots);
+    for (const p of presets) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'comic-btn lobby-preset-btn';
+      btn.dataset.preset = p.id;
+      const isMatch = (p.id === 'ffa' && modeLabel.includes('FFA')) || modeLabel === p.label;
+      btn.classList.toggle('active', isMatch);
+      btn.setAttribute('aria-pressed', String(isMatch));
+      btn.textContent = p.label;
+      this.lobbyTeamPresets.appendChild(btn);
+    }
+  }
+
+  _renderRoster() {
+    if (!this.lobbyRosterList) return;
+    if (this._lobbyMode === 'multiplayer' && (this.mpState.role === 'host' || this.mpState.role === 'guest') && this.mpState.slots.length > 0) {
+      this._renderMultiplayerRoster();
+      return;
+    }
+    const count = this._getActivePlayerCount();
+    const activeSlots = this.lobbyState.slots.slice(0, count);
+
+    if (this.lobbyRosterCount) {
+      this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(activeSlots)}`;
+    }
+    this._renderTeamPresets(count, activeSlots);
+
+    this.lobbyRosterList.replaceChildren();
+    this.lobbyRosterList.dataset.count = String(count);
+
+    for (let i = 0; i < count; i++) {
+      const slot = activeSlots[i];
+      const tc = getTeamColor(slot.colorIndex);
+      const row = document.createElement('div');
+      row.className = `lobby-slot-row${slot.isHuman ? ' is-human' : ''}`;
+      row.dataset.slotIndex = String(i);
+
+      // Column 1: Slot identity + Team color swatch
+      const idCell = document.createElement('div');
+      idCell.className = 'lobby-slot-identity';
+      idCell.innerHTML = `
+        <span class="lobby-slot-swatch" style="--slot-color:${tc.primaryHex};--slot-glow:${tc.glowHex}" title="${tc.name}">
+          <span>${i + 1}</span>
+        </span>
+        <div class="lobby-slot-labels">
+          <span class="lobby-slot-title">${slot.isHuman ? 'COMMANDER — YOU' : `AI COMMANDER ${i + 1}`}</span>
+          <span class="lobby-slot-sub">${slot.isHuman ? 'LOCAL HUMAN' : tc.name.toUpperCase()}</span>
+        </div>
+      `;
+
+      // Column 2: Faction selector
+      const factionSel = document.createElement('select');
+      factionSel.className = 'lobby-select lobby-slot-faction';
+      factionSel.name = `slotFaction_${i}`;
+      factionSel.setAttribute('aria-label', slot.isHuman ? 'Your Faction' : `AI ${i + 1} Faction`);
+      const factionOpts = [
+        { value: 'ironbloom', label: 'Ironbloom Syndicate' },
+        { value: 'glassbone', label: 'Glassbone Collective' },
+        { value: 'chitin', label: 'Chitin Covenant' },
+        { value: 'random', label: 'Random Faction' },
+      ];
+      for (const fo of factionOpts) {
+        const opt = document.createElement('option');
+        opt.value = fo.value;
+        opt.textContent = fo.label;
+        if (slot.faction === fo.value) opt.selected = true;
+        factionSel.appendChild(opt);
+      }
+      factionSel.addEventListener('change', () => {
+        slot.faction = factionSel.value;
+        if (slot.isHuman) {
+          this._renderFactionBrief();
+          if (slot.faction !== 'random') {
+            this.onFactionPreview(slot.faction);
+          }
+        }
+        this._renderMapPreview();
+        this._renderSummaryPill();
+        this.onUiClick();
+      });
+
+      // Column 3: Difficulty (Human badge for Slot 1, select for AI)
+      let diffCell;
+      if (slot.isHuman) {
+        diffCell = document.createElement('div');
+        diffCell.className = 'lobby-human-pill';
+        diffCell.textContent = 'HUMAN';
+      } else {
+        diffCell = document.createElement('select');
+        diffCell.className = 'lobby-select lobby-slot-diff';
+        diffCell.name = `slotDifficulty_${i}`;
+        diffCell.setAttribute('aria-label', `AI ${i + 1} Difficulty`);
+        for (const dId of AI_DIFFICULTY_ORDER) {
+          const d = AI_DIFFICULTIES[dId];
+          const opt = document.createElement('option');
+          opt.value = d.id;
+          opt.textContent = d.label;
+          if (slot.difficulty === d.id) opt.selected = true;
+          diffCell.appendChild(opt);
+        }
+        diffCell.addEventListener('change', () => {
+          slot.difficulty = diffCell.value;
+          this.onUiClick();
+        });
+      }
+
+      // Column 4: Alliance Team selector (Team 1..6)
+      const teamSel = document.createElement('select');
+      teamSel.className = 'lobby-select lobby-slot-team';
+      teamSel.name = `slotTeam_${i}`;
+      teamSel.setAttribute('aria-label', `Slot ${i + 1} Alliance Team`);
+      for (let t = 1; t <= 6; t++) {
+        const opt = document.createElement('option');
+        opt.value = String(t);
+        opt.textContent = `Team ${t}`;
+        if (slot.allianceTeam === t) opt.selected = true;
+        teamSel.appendChild(opt);
+      }
+      teamSel.addEventListener('change', () => {
+        slot.allianceTeam = Number(teamSel.value) || (i + 1);
+        this._renderTeamPresets(count, this.lobbyState.slots.slice(0, count));
+        if (this.lobbyRosterCount) {
+          this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(this.lobbyState.slots.slice(0, count))}`;
+        }
+        this._renderMapPreview();
+        this._renderSummaryPill();
+        this.onUiClick();
+      });
+
+      row.append(idCell, factionSel, diffCell, teamSel);
+      this.lobbyRosterList.appendChild(row);
+    }
+  }
+
+  _renderMultiplayerRoster() {
+    const slots = this.mpState.slots;
+    const count = slots.length;
+    const isHost = this.mpState.role === 'host';
+    const localTeam = this.mpState.localTeam;
+
+    if (this.lobbyRosterCount) {
+      this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(slots)}`;
+    }
+    if (isHost) {
+      this._renderTeamPresets(count, slots);
+    } else if (this.lobbyTeamPresets) {
+      this.lobbyTeamPresets.replaceChildren();
+    }
+
+    this.lobbyRosterList.replaceChildren();
+    this.lobbyRosterList.dataset.count = String(count);
+
+    const factionOpts = [
+      { value: 'ironbloom', label: 'Ironbloom Syndicate' },
+      { value: 'glassbone', label: 'Glassbone Collective' },
+      { value: 'chitin', label: 'Chitin Covenant' },
+      { value: 'random', label: 'Random Faction' },
+    ];
+    const factionLabel = (v) => factionOpts.find((o) => o.value === v)?.label || 'Random';
+
+    for (let i = 0; i < count; i++) {
+      const slot = slots[i];
+      const tc = getTeamColor(slot.colorIndex ?? i);
+      const isMe = i === localTeam;
+      const isHumanPeer = slot.type === 'human';
+      const isAI = slot.type === 'ai';
+      const row = document.createElement('div');
+      row.className = `lobby-slot-row${isMe ? ' is-human' : ''}`;
+      row.dataset.slotIndex = String(i);
+
+      // Column 1: Slot identity + Peer name / Ready state
+      const idCell = document.createElement('div');
+      idCell.className = 'lobby-slot-identity';
+      const titleText = isHumanPeer
+        ? `${slot.name || `Player ${i + 1}`}${isMe ? ' (YOU)' : ''}`
+        : slot.type === 'open'
+          ? 'OPEN SLOT'
+          : slot.type === 'closed'
+            ? 'CLOSED'
+            : `AI COMMANDER ${i + 1}`;
+      const subText = isHumanPeer
+        ? (i === 0 ? 'ROOM HOST' : (slot.ready ? '✓ READY' : 'CONNECTED'))
+        : slot.type === 'open'
+          ? 'AWAITING PEER'
+          : slot.type === 'closed'
+            ? 'DISABLED'
+            : tc.name.toUpperCase();
+      idCell.innerHTML = `
+        <span class="lobby-slot-swatch" style="--slot-color:${tc.primaryHex};--slot-glow:${tc.glowHex}" title="${tc.name}">
+          <span>${i + 1}</span>
+        </span>
+        <div class="lobby-slot-labels">
+          <span class="lobby-slot-title">${titleText}</span>
+          <span class="lobby-slot-sub">${subText}</span>
+        </div>
+      `;
+
+      // Column 2: Faction selector (editable for own slot, or Host editing AI slots)
+      let factionCell;
+      const canEditFaction = isMe || (isHost && isAI);
+      if (canEditFaction) {
+        factionCell = document.createElement('select');
+        factionCell.className = 'lobby-select lobby-slot-faction';
+        factionCell.name = `mpFaction_${i}`;
+        for (const fo of factionOpts) {
+          const opt = document.createElement('option');
+          opt.value = fo.value;
+          opt.textContent = fo.label;
+          if (slot.faction === fo.value) opt.selected = true;
+          factionCell.appendChild(opt);
+        }
+        factionCell.addEventListener('change', () => {
+          const nextFaction = factionCell.value;
+          if (isMe && !isHost) {
+            this.onMultiplayerMySlotChange({ faction: nextFaction });
+          } else if (isHost) {
+            this.onMultiplayerHostSlotChange(i, { faction: nextFaction });
+          }
+          if (isMe && nextFaction !== 'random') this.onFactionPreview(nextFaction);
+          this.onUiClick();
+        });
+      } else {
+        factionCell = document.createElement('div');
+        factionCell.className = `mp-slot-badge${slot.type === 'open' ? ' is-open' : ''}`;
+        factionCell.textContent = slot.type === 'open' ? 'OPEN FOR JOIN' : slot.type === 'closed' ? '—' : factionLabel(slot.faction);
+      }
+
+      // Column 3: Slot Type / AI Difficulty / Ready Toggle
+      let midCell;
+      if (isHost && !isHumanPeer) {
+        midCell = document.createElement('select');
+        midCell.className = 'lobby-select lobby-slot-diff';
+        midCell.name = `mpSlotType_${i}`;
+        const opts = [
+          { value: 'open', label: 'Open Slot' },
+          { value: 'ai:easy', label: 'AI · Easy' },
+          { value: 'ai:normal', label: 'AI · Normal' },
+          { value: 'ai:hard', label: 'AI · Hard' },
+          { value: 'ai:brutal', label: 'AI · Brutal' },
+          { value: 'closed', label: 'Closed' },
+        ];
+        const curVal = isAI ? `ai:${slot.aiDifficulty || 'normal'}` : slot.type;
+        for (const o of opts) {
+          const opt = document.createElement('option');
+          opt.value = o.value;
+          opt.textContent = o.label;
+          if (curVal === o.value) opt.selected = true;
+          midCell.appendChild(opt);
+        }
+        midCell.addEventListener('change', () => {
+          const val = midCell.value;
+          if (val.startsWith('ai:')) {
+            this.onMultiplayerHostSlotChange(i, { type: 'ai', aiDifficulty: val.slice(3) });
+          } else {
+            this.onMultiplayerHostSlotChange(i, { type: val });
+          }
+          this.onUiClick();
+        });
+      } else if (isMe && !isHost) {
+        midCell = document.createElement('button');
+        midCell.type = 'button';
+        midCell.className = `comic-btn mp-ready-inline-btn${slot.ready ? ' is-ready' : ''}`;
+        midCell.textContent = slot.ready ? '✓ READY' : 'READY?';
+        midCell.setAttribute('aria-pressed', String(Boolean(slot.ready)));
+        midCell.addEventListener('click', () => {
+          this.onUiClick();
+          this.onMultiplayerMySlotChange({ ready: !slot.ready });
+        });
+      } else {
+        midCell = document.createElement('div');
+        const cls = i === 0 ? ' is-host' : (isHumanPeer && slot.ready) ? ' is-ready' : slot.type === 'open' ? ' is-open' : '';
+        midCell.className = `mp-slot-badge${cls}`;
+        midCell.textContent = i === 0
+          ? 'HOST'
+          : isHumanPeer
+            ? (slot.ready ? '✓ READY' : 'NOT READY')
+            : isAI
+              ? `AI · ${(AI_DIFFICULTIES[slot.aiDifficulty]?.label || 'Normal').toUpperCase()}`
+              : slot.type.toUpperCase();
+      }
+
+      // Column 4: Alliance Team selector (editable for own slot or Host)
+      let teamCell;
+      const canEditTeam = (isMe || (isHost && slot.type !== 'closed'));
+      if (canEditTeam && slot.type !== 'closed') {
+        teamCell = document.createElement('select');
+        teamCell.className = 'lobby-select lobby-slot-team';
+        teamCell.name = `mpTeam_${i}`;
+        for (let t = 1; t <= 6; t++) {
+          const opt = document.createElement('option');
+          opt.value = String(t);
+          opt.textContent = `Team ${t}`;
+          if (slot.allianceTeam === t) opt.selected = true;
+          teamCell.appendChild(opt);
+        }
+        teamCell.addEventListener('change', () => {
+          const teamNum = Number(teamCell.value) || (i + 1);
+          if (isMe && !isHost) {
+            this.onMultiplayerMySlotChange({ allianceTeam: teamNum });
+          } else if (isHost) {
+            this.onMultiplayerHostSlotChange(i, { allianceTeam: teamNum });
+          }
+          this.onUiClick();
+        });
+      } else {
+        teamCell = document.createElement('div');
+        teamCell.className = 'mp-slot-badge';
+        teamCell.textContent = slot.type === 'closed' ? '—' : `Team ${slot.allianceTeam || (i + 1)}`;
+      }
+
+      row.append(idCell, factionCell, midCell, teamCell);
+      this.lobbyRosterList.appendChild(row);
+    }
+  }
+
+  _renderFactionBrief() {
+    if (!this.lobbyFactionBrief) return;
+    const raw = this.lobbyState.slots[0]?.faction || 'ironbloom';
+    const meta = FACTION_BRIEF_META[raw] || FACTION_BRIEF_META.ironbloom;
+    const fDef = FACTIONS[raw];
+    const title = fDef ? fDef.name.toUpperCase() : 'RANDOM DOCTRINE';
+    const desc = fDef
+      ? fDef.tagline
+      : 'Assigns Ironbloom heavy armor, Glassbone prism mobility, or Chitin Vitrix-healing swarm at orbital drop.';
+
+    const chipsHtml = meta.chips
+      .map((c) => `<span class="faction-brief-chip accent-${c.accent}">${c.label}</span>`)
+      .join('');
+
+    this.lobbyFactionBrief.style.setProperty('--brief-accent', meta.color);
+    this.lobbyFactionBrief.innerHTML = `
+      <div class="faction-brief-top">
+        <div class="faction-brief-id">
+          <span class="faction-swatch ${raw}" style="background:${meta.color}"></span>
+          <strong class="faction-brief-name">${title}</strong>
+          <span class="faction-brief-role">${meta.role}</span>
+        </div>
+        <div class="faction-brief-chips">${chipsHtml}</div>
+      </div>
+      <p class="faction-brief-desc">${desc}</p>
+    `;
+  }
+
+  _renderSummaryPill() {
+    if (!this.lobbySummaryPill) return;
+    const count = this._getActivePlayerCount();
+    const activeSlots = this.lobbyState.slots.slice(0, count);
+    const mode = this._getAllianceModeLabel(activeSlots);
+    const isProc = this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural';
+    const mapLabel = isProc
+      ? `${(THEME_LABELS[this.lobbyState.procedural.theme] || 'MEGACITY').toUpperCase()} #${this.lobbyState.procedural.seed}`
+      : (MAPS[this.lobbyState.mapId]?.name || 'RUSTBASIN GULCH').toUpperCase();
+    const creditsStr = `$${this.lobbyState.startingCredits.toLocaleString()}`;
+    this.lobbySummaryPill.textContent = `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`;
+  }
+
+  _getPreviewSpawnCoords(layout, playerCount) {
+    if (layout === 'hex_causeway') {
+      return [
+        [0.14, 0.20],
+        [0.14, 0.50],
+        [0.14, 0.80],
+        [0.86, 0.20],
+        [0.86, 0.50],
+        [0.86, 0.80],
+      ].slice(0, playerCount);
+    }
+    if (playerCount === 2) {
+      return [[0.16, 0.84], [0.84, 0.16]];
+    }
+    if (playerCount === 3) {
+      return [[0.18, 0.80], [0.82, 0.80], [0.50, 0.16]];
+    }
+    if (playerCount === 4) {
+      return [[0.16, 0.84], [0.84, 0.16], [0.16, 0.16], [0.84, 0.84]];
+    }
+    // 6P symmetrical hex perimeter
+    const pts = [];
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI * 5) / 6 - (i * Math.PI) / 3;
+      pts.push([0.5 + Math.cos(ang) * 0.36, 0.5 + Math.sin(ang) * 0.36]);
+    }
+    return pts;
+  }
+
+  _schedulePreviewRender(delayMs = 40) {
+    if (this._previewDebounceTimer) {
+      clearTimeout(this._previewDebounceTimer);
+      this._previewDebounceTimer = null;
+    }
+    this._previewDebounceTimer = setTimeout(() => {
+      this._previewDebounceTimer = null;
+      this._renderMapPreview();
+    }, delayMs);
+  }
+
+  _bakePreviewTerrain(map, theme) {
+    if (!this._previewOffscreen) {
+      this._previewOffscreen = document.createElement('canvas');
+      this._previewOffscreen.width = MAP_SIZE;
+      this._previewOffscreen.height = MAP_SIZE;
+    }
+    const octx = this._previewOffscreen.getContext('2d');
+    if (!octx || !map?.biomes) return;
+
+    const img = octx.createImageData(MAP_SIZE, MAP_SIZE);
+    const data = img.data;
+    const biomes = map.biomes;
+    const heights = map.heights;
+    const moisture = map.moisture;
+
+    // Theme-aware dry dirt/pavement & cliff colors matching the 3D terrain aesthetic
+    const themeGround = {
+      megacity: { dry: [56, 65, 79], moist: [72, 66, 62], cliff: [62, 68, 82] },
+      wasteland: { dry: [132, 86, 62], moist: [104, 76, 54], cliff: [102, 67, 50] },
+      acid_marsh: { dry: [62, 74, 70], moist: [44, 82, 66], cliff: [64, 62, 58] },
+      voltaic_caldera: { dry: [58, 59, 72], moist: [46, 68, 84], cliff: [74, 56, 62] },
+    }[theme] || { dry: [64, 72, 84], moist: [120, 78, 58], cliff: [90, 62, 50] };
+
+    for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+      const b = biomes[i];
+      const h = heights ? heights[i] : 0;
+      const m = moisture ? moisture[i] : 0;
+      let r = 64;
+      let g = 72;
+      let bl = 84;
+
+      if (b === BIOME.DIRT) {
+        const wetT = Math.max(0, Math.min(1, (m - 0.35) / 0.45));
+        r = themeGround.dry[0] + (themeGround.moist[0] - themeGround.dry[0]) * wetT;
+        g = themeGround.dry[1] + (themeGround.moist[1] - themeGround.dry[1]) * wetT;
+        bl = themeGround.dry[2] + (themeGround.moist[2] - themeGround.dry[2]) * wetT;
+      } else if (b === BIOME.CONCRETE) {
+        r = 114; g = 123; bl = 136;
+      } else if (b === BIOME.ASPHALT) {
+        r = 38; g = 45; bl = 56;
+      } else if (b === BIOME.MARSH) {
+        r = 40; g = 84; bl = 66;
+      } else if (b === BIOME.SEEP) {
+        r = 124; g = 224; bl = 102;
+      } else if (b === BIOME.CLIFF) {
+        r = themeGround.cliff[0]; g = themeGround.cliff[1]; bl = themeGround.cliff[2];
+      }
+
+      // Subtle relief shading from terrain elevation
+      const shade = 0.88 + Math.max(-0.18, Math.min(0.28, h * 0.08));
+      const p = i * 4;
+      data[p] = Math.max(0, Math.min(255, Math.round(r * shade)));
+      data[p + 1] = Math.max(0, Math.min(255, Math.round(g * shade)));
+      data[p + 2] = Math.max(0, Math.min(255, Math.round(bl * shade)));
+      data[p + 3] = 255;
+    }
+
+    octx.putImageData(img, 0, 0);
+
+    // Paint initial Vitrix crystal fields (Viridian & Voltaic)
+    if (Array.isArray(map.initialCrystals)) {
+      for (const c of map.initialCrystals) {
+        if (!c) continue;
+        const isVoltaic = c.type === 'voltaic' || c.kind === 'voltaic' || c.voltaic;
+        octx.fillStyle = isVoltaic ? '#2cf6ff' : '#7ef77c';
+        octx.fillRect(c.tx - 1, c.tz - 1, 2, 2);
+      }
+    }
+
+    // Paint neutral Salvage Relay markers
+    if (Array.isArray(map.salvageNodes)) {
+      octx.fillStyle = '#f5b93b';
+      for (const sn of map.salvageNodes) {
+        if (!sn) continue;
+        octx.fillRect(sn.tx - 1, sn.tz - 1, 3, 3);
+      }
+    }
+  }
+
+  _renderMapPreview() {
+    if (this._previewDebounceTimer) {
+      clearTimeout(this._previewDebounceTimer);
+      this._previewDebounceTimer = null;
+    }
+
+    const isProc = this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural';
+    const mapMeta = MAPS[this.lobbyState.mapId] || MAPS.rustbasin;
+    const proc = this.lobbyState.procedural;
+    const playerCount = this._getActivePlayerCount();
+    const theme = isProc ? proc.theme : (mapMeta.theme || 'wasteland');
+    const layout = isProc ? 'procedural' : (mapMeta.layout || 'diagonal_river');
+    const resources = isProc ? proc.resources : 'standard';
+    const urbanDensity = isProc ? proc.urbanDensity : (theme === 'megacity' ? 'dense' : 'standard');
+    const waterLevel = isProc
+      ? proc.waterLevel
+      : (theme === 'acid_marsh' || layout.includes('river') || layout.includes('chasm') || layout.includes('delta') || layout.includes('cross') || layout.includes('causeway') ? 'rivers' : 'dry');
+    const seed = isProc ? parseSeedValue(proc.seedText ?? proc.seed) : parseSeedValue(mapMeta.id);
+
+    // Update intel text & spec badges alongside canvas
+    if (this.lobbyPreviewBadge) {
+      this.lobbyPreviewBadge.textContent = `${playerCount}P · ${(THEME_LABELS[theme] || theme).toUpperCase()}`;
+    }
+    if (this.lobbyPreviewName) {
+      this.lobbyPreviewName.textContent = isProc ? `PROCEDURAL SECTOR #${seed}` : mapMeta.name.toUpperCase();
+    }
+    if (this.lobbyPreviewTag) {
+      this.lobbyPreviewTag.textContent = isProc ? 'SEEDED GEN' : (mapMeta.tag || `${playerCount}P MAP`).toUpperCase();
+    }
+    if (this.lobbyPreviewDesc) {
+      const themeObj = (PROCEDURAL_OPTIONS?.themes || []).find((t) => t.id === theme);
+      this.lobbyPreviewDesc.textContent = isProc
+        ? (themeObj?.desc || mapMeta.desc)
+        : (mapMeta.desc || mapMeta.subtitle || '');
+    }
+
+    if (this.lobbyPreviewSpecs) {
+      const specs = [
+        ['BIOME', THEME_LABELS[theme] || theme],
+        ['VITRIX', RESOURCE_LABELS[resources] || 'Standard'],
+        ['URBAN', URBAN_LABELS[urbanDensity] || 'Standard'],
+        ['HYDRO', isProc ? (WATER_LABELS[waterLevel] || waterLevel) : (layout.replace(/_/g, ' ').toUpperCase())],
+      ];
+      this.lobbyPreviewSpecs.innerHTML = specs
+        .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)
+        .join('');
+    }
+
+    const activeSlots = this.lobbyState.slots.slice(0, playerCount);
+    if (this.lobbySpawnLegend) {
+      this.lobbySpawnLegend.innerHTML = activeSlots
+        .map((s, idx) => {
+          const tc = getTeamColor(s.colorIndex);
+          const fShort = s.faction === 'random' ? 'RND' : (FACTIONS[s.faction]?.shortName?.slice(0, 3) || 'CMD');
+          return `<span class="spawn-leg-pill" title="Slot ${idx + 1} · Team ${s.allianceTeam}"><i style="background:${tc.primaryHex}"></i>${idx + 1}:${fShort}·T${s.allianceTeam}</span>`;
+        })
+        .join('');
+    }
+
+    // Draw fast previewOnly map onto #lobby-map-preview
+    const canvas = this.lobbyPreviewCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const cacheKey = isProc
+      ? `proc:${playerCount}:${theme}:${resources}:${urbanDensity}:${waterLevel}:${seed}`
+      : `map:${mapMeta.id}`;
+
+    if (this._previewCacheKey !== cacheKey || !this._previewMap) {
+      const previewMap = isProc
+        ? generateMap('procedural', seed, {
+            players: playerCount,
+            theme,
+            resources,
+            urbanDensity,
+            waterLevel,
+            seed,
+            previewOnly: true,
+          })
+        : generateMap(mapMeta.id, undefined, { previewOnly: true });
+      this._previewMap = previewMap;
+      this._previewCacheKey = cacheKey;
+      this._bakePreviewTerrain(previewMap, theme);
+    }
+
+    const previewMap = this._previewMap;
+    ctx.clearRect(0, 0, W, H);
+    if (this._previewOffscreen) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this._previewOffscreen, 0, 0, W, H);
+    }
+
+    // Subtle glowing crystal halo pass on top of scaled terrain
+    if (Array.isArray(previewMap?.initialCrystals)) {
+      const sx = W / MAP_SIZE;
+      const sy = H / MAP_SIZE;
+      for (let i = 0; i < previewMap.initialCrystals.length; i += 2) {
+        const c = previewMap.initialCrystals[i];
+        if (!c) continue;
+        const isVoltaic = c.type === 'voltaic' || c.kind === 'voltaic' || c.voltaic;
+        ctx.fillStyle = isVoltaic ? 'rgba(44, 246, 255, 0.24)' : 'rgba(126, 247, 124, 0.20)';
+        ctx.beginPath();
+        ctx.arc((c.tx + 0.5) * sx, (c.tz + 0.5) * sy, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Tactical Radar Grid Overlay
+    ctx.strokeStyle = 'rgba(44, 246, 255, 0.10)';
+    ctx.lineWidth = 1;
+    for (let g = 1; g < 6; g++) {
+      const pos = Math.round((W * g) / 6) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(pos, 0);
+      ctx.lineTo(pos, H);
+      ctx.moveTo(0, pos);
+      ctx.lineTo(W, pos);
+      ctx.stroke();
+    }
+
+    // Numbered Color-Coded Spawn Markers (1..N) using authoritative map.spawns
+    const spawns = Array.isArray(previewMap?.spawns) && previewMap.spawns.length >= playerCount
+      ? previewMap.spawns.slice(0, playerCount).map((sp) => [(sp.tx + 0.5) / MAP_SIZE, (sp.tz + 0.5) / MAP_SIZE])
+      : this._getPreviewSpawnCoords(layout, playerCount);
+
+    const isFFA = this._getAllianceModeLabel(activeSlots).includes('FFA') || playerCount === 2;
+    for (let i = 0; i < spawns.length; i++) {
+      const [nx, ny] = spawns[i];
+      const slot = activeSlots[i] || { colorIndex: i, allianceTeam: i + 1, isHuman: i === 0 };
+      const tc = getTeamColor(slot.colorIndex);
+      const px = Math.round(nx * W);
+      const py = Math.round(ny * H);
+
+      // Glow halo
+      ctx.fillStyle = tc.primaryHex;
+      ctx.globalAlpha = 0.28;
+      ctx.beginPath();
+      ctx.arc(px, py, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Player 1 targeting ring
+      if (slot.isHuman) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(px, py, 12.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Main numbered badge
+      ctx.fillStyle = tc.primaryHex;
+      ctx.beginPath();
+      ctx.arc(px, py, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#070b11';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.fillStyle = '#070b11';
+      ctx.font = '800 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(i + 1), px, py + 0.5);
+
+      // Alliance team mini-tag when playing team matches (2v2 / 3v3 / 2v1)
+      if (!isFFA) {
+        const tagX = px + 6 > W - 18 ? px - 21 : px + 6;
+        const tagY = py - 14 < 2 ? py + 4 : py - 14;
+        ctx.fillStyle = 'rgba(7, 11, 17, 0.9)';
+        ctx.fillRect(tagX, tagY, 15, 10);
+        ctx.fillStyle = '#f5b93b';
+        ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillText(`T${slot.allianceTeam}`, tagX + 7.5, tagY + 5.5);
+      }
+    }
+  }
+
   _syncSlider(el, outEl, suffix = '%') {
     if (!el) return;
     el.style.setProperty('--attr-min', el.min || '0');
@@ -257,6 +1825,7 @@ export class DialogsController {
   }
 
   applySettingsToUI(settings = {}) {
+    this._lastSettings = { ...this._lastSettings, ...settings };
     const syncRange = (el, outEl, ratio) => {
       if (!el || ratio == null) return;
       el.value = String(Math.round(ratio * 100));
@@ -308,7 +1877,9 @@ export class DialogsController {
 
   openSettings(settings = {}, { currentlyPaused = false } = {}) {
     if (!this.settingsDialog || this.settingsDialog.open) return;
-    this._wasPausedBeforeModal = currentlyPaused;
+    if (!this.skirmishDialog?.open) {
+      this._wasPausedBeforeModal = currentlyPaused;
+    }
     this.applySettingsToUI(settings);
     this.onPauseChange(true);
     this.settingsDialog.showModal();
@@ -345,33 +1916,135 @@ export class DialogsController {
     );
   }
 
-  getSkirmishOptions() {
-    const form = this.skirmishForm;
-    if (!form) {
-      return { faction: 'ironbloom', map: 'rustbasin', difficulty: 'normal' };
+  isOpen() {
+    return this.isAnyModalOpen();
+  }
+
+  setAutosaveInfo(summary) {
+    this._autosaveSummary = summary && typeof summary === 'object' ? summary : null;
+    if (!this.autosaveBanner) return;
+    if (!this._autosaveSummary) {
+      this.autosaveBanner.hidden = true;
+      return;
     }
-    const data = new FormData(form);
+    const mapLabel = String(this._autosaveSummary.mapName || this._autosaveSummary.mapId || 'SKIRMISH').toUpperCase();
+    const clock = formatClock(this._autosaveSummary.elapsedSec ?? this._autosaveSummary.duration ?? 0);
+    const bldgs = Number.isFinite(Number(this._autosaveSummary.buildings)) ? Number(this._autosaveSummary.buildings) : 0;
+    const units = Number.isFinite(Number(this._autosaveSummary.units)) ? Number(this._autosaveSummary.units) : 0;
+    if (this.autosaveBannerText) {
+      this.autosaveBannerText.textContent = `SAVED MATCH FOUND — ${mapLabel} · ${clock} · ${bldgs} BLDG · ${units} UNITS`;
+    }
+    this.autosaveBanner.hidden = this._lobbyMode === 'multiplayer';
+  }
+
+  /**
+   * Builds the full backward-compatible matchConfig payload for Simulation & main.js.
+   */
+  getSkirmishOptions() {
+    const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
+    const mapId = isProc ? 'procedural' : (this.lobbyState.mapId || 'rustbasin');
+    const playerCount = this._getActivePlayerCount();
+    const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
+
+    const resolvedSlots = this.lobbyState.slots.slice(0, playerCount).map((s, idx) => ({
+      slotIndex: idx,
+      isHuman: idx === 0,
+      faction: resolveFaction(s.faction),
+      difficulty: idx === 0 ? 'normal' : (AI_DIFFICULTIES[s.difficulty] ? s.difficulty : 'normal'),
+      allianceTeam: Math.max(1, Math.min(6, Number(s.allianceTeam) || (idx + 1))),
+      colorIndex: s.colorIndex ?? idx,
+    }));
+
+    const playerFaction = resolvedSlots[0]?.faction || 'ironbloom';
+    const aiFaction = resolvedSlots[1]?.faction || (playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom');
+    const devMode = Boolean(this.menuDevMode?.checked ?? this._lastSettings.devMode ?? false);
+
     return {
-      faction: String(data.get('faction') || 'ironbloom'),
-      map: String(data.get('map') || 'rustbasin'),
-      difficulty: String(data.get('difficulty') || 'normal'),
+      mapId,
+      procedural: {
+        enabled: isProc,
+        players: playerCount,
+        theme: this.lobbyState.procedural.theme || 'megacity',
+        resources: this.lobbyState.procedural.resources || 'standard',
+        urbanDensity: this.lobbyState.procedural.urbanDensity || 'standard',
+        waterLevel: this.lobbyState.procedural.waterLevel || 'rivers',
+        seed,
+      },
+      playerFaction,
+      aiFaction,
+      startingCredits: this.lobbyState.startingCredits || 3000,
+      slots: resolvedSlots,
+      devMode,
+      // Backward-compatible legacy aliases
+      map: mapId,
+      faction: playerFaction,
+      difficulty: resolvedSlots[1]?.difficulty || 'normal',
+      seed,
     };
   }
 
-  setSkirmishOptions({ faction, map, difficulty } = {}) {
-    if (!this.skirmishForm) return;
-    if (faction) {
-      const el = this.skirmishForm.querySelector(`input[name="faction"][value="${faction}"]`);
-      if (el) el.checked = true;
+  setSkirmishOptions(opts = {}) {
+    if (!opts || typeof opts !== 'object') return;
+    const mapId = opts.mapId || opts.map;
+    if (mapId) {
+      if (mapId === 'procedural' || opts.procedural?.enabled) {
+        this.lobbyState.mapId = 'procedural';
+        this.lobbyState.category = 'procedural';
+        this.lobbyState.procedural.enabled = true;
+      } else if (MAPS[mapId]) {
+        this.lobbyState.mapId = mapId;
+        this.lobbyState.procedural.enabled = false;
+        this.lobbyState.category = String(MAPS[mapId].players || 2);
+      }
     }
-    if (map) {
-      const el = this.skirmishForm.querySelector(`input[name="map"][value="${map}"]`);
-      if (el) el.checked = true;
+
+    if (opts.procedural && typeof opts.procedural === 'object') {
+      const p = opts.procedural;
+      if (p.players && [2, 3, 4, 6].includes(Number(p.players))) {
+        this.lobbyState.procedural.players = Number(p.players);
+      }
+      if (p.theme) this.lobbyState.procedural.theme = p.theme;
+      if (p.resources) this.lobbyState.procedural.resources = p.resources;
+      if (p.urbanDensity) this.lobbyState.procedural.urbanDensity = p.urbanDensity;
+      if (p.waterLevel) this.lobbyState.procedural.waterLevel = p.waterLevel;
+      if (p.seed != null) {
+        this.lobbyState.procedural.seed = parseSeedValue(p.seed);
+        this.lobbyState.procedural.seedText = String(p.seed);
+      }
     }
-    if (difficulty) {
-      const el = this.skirmishForm.querySelector(`input[name="difficulty"][value="${difficulty}"]`);
-      if (el) el.checked = true;
+
+    if (opts.startingCredits && Number.isFinite(Number(opts.startingCredits))) {
+      this.lobbyState.startingCredits = Number(opts.startingCredits);
     }
+
+    if (Array.isArray(opts.slots) && opts.slots.length >= 2) {
+      for (let i = 0; i < Math.min(opts.slots.length, 6); i++) {
+        const src = opts.slots[i];
+        if (!src) continue;
+        const dst = this.lobbyState.slots[i];
+        if (src.faction) dst.faction = src.faction;
+        if (src.difficulty) dst.difficulty = src.difficulty;
+        if (src.allianceTeam != null) dst.allianceTeam = Number(src.allianceTeam) || (i + 1);
+        if (src.colorIndex != null) dst.colorIndex = Number(src.colorIndex);
+      }
+    } else {
+      const pFaction = opts.playerFaction || opts.faction;
+      if (pFaction && (FACTIONS[pFaction] || pFaction === 'random')) {
+        this.lobbyState.slots[0].faction = pFaction;
+      }
+      if (opts.aiFaction && (FACTIONS[opts.aiFaction] || opts.aiFaction === 'random')) {
+        this.lobbyState.slots[1].faction = opts.aiFaction;
+      }
+      if (opts.difficulty && AI_DIFFICULTIES[opts.difficulty]) {
+        this.lobbyState.slots[1].difficulty = opts.difficulty;
+      }
+    }
+
+    if (opts.devMode !== undefined && this.menuDevMode) {
+      this.menuDevMode.checked = Boolean(opts.devMode);
+    }
+
+    this._renderLobbyAll();
   }
 
   openSkirmish({ isPauseMenu = false, currentlyPaused = false, settings = null } = {}) {
@@ -381,13 +2054,16 @@ export class DialogsController {
     if (this.btnResumeSkirmish) {
       this.btnResumeSkirmish.hidden = !(isPauseMenu && this.hasActiveMatch);
     }
+    this._renderLobbyAll();
     this.onPauseChange(true);
     this.skirmishDialog.showModal();
   }
 
   openHelp({ currentlyPaused = false } = {}) {
     if (!this.helpDialog || this.helpDialog.open) return;
-    this._wasPausedBeforeModal = currentlyPaused;
+    if (!this.skirmishDialog?.open) {
+      this._wasPausedBeforeModal = currentlyPaused;
+    }
     this.onPauseChange(true);
     this.helpDialog.showModal();
   }
@@ -445,6 +2121,10 @@ export class DialogsController {
       const match = f === 'all' || node.dataset.kind === f;
       node.classList.toggle('is-filtered-out', !match);
     }
+  }
+
+  setFactionIcons(iconMap) {
+    this._factionIcons = iconMap && typeof iconMap === 'object' ? iconMap : null;
   }
 
   openTechTree(sim, { currentlyPaused = false } = {}) {
@@ -632,7 +2312,6 @@ export class DialogsController {
       }
     }
 
-    // Ancestor & descendant BFS for dependency chain highlight
     const collectRelatives = (startId, adjGetter) => {
       const res = new Set();
       const stack = [startId];
@@ -648,7 +2327,6 @@ export class DialogsController {
       return res;
     };
 
-    // SVG Bezier circuit connectors
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('class', 'tech-edges-svg');
@@ -810,7 +2488,12 @@ export class DialogsController {
 
       const icon = document.createElement('div');
       icon.className = 'tech-node-icon';
-      icon.innerHTML = EMBLEM_SVGS[n.id] || '';
+      const bakedUrl = this._factionIcons?.[n.id];
+      if (bakedUrl) {
+        icon.innerHTML = `<img class="tt-icon-img" src="${bakedUrl}" alt="" style="width:100%;height:100%;object-fit:contain;" draggable="false">`;
+      } else {
+        icon.innerHTML = EMBLEM_SVGS[n.id] || '';
+      }
 
       const info = document.createElement('div');
       info.className = 'tech-node-info';

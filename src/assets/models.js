@@ -7,6 +7,8 @@
 import { TILE_SIZE, SeededRNG } from '../engine/math.js';
 import { MeshBuilder } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
+import { buildFactionBuildings } from './factionBuildings.js';
+import { buildFactionUnits } from './factionUnits.js';
 
 const M = {
   pad: { color: PALETTE.terrain.concreteLight, specHatch: 0.0, emissive: 0.0, factionMask: 0.0 },
@@ -44,13 +46,19 @@ const M = {
   copper: { color: hexToRgb('#c86d42'), specHatch: 0.7, emissive: 0.0, factionMask: 0.0 },
   sporeCap: { color: PALETTE.vitrix.viridianMid, specHatch: 0.4, emissive: 0.68, factionMask: 0.0 },
   slagGlow: { color: PALETTE.vitrix.voltaicMid, specHatch: 0.55, emissive: 0.88, factionMask: 0.0 },
+  // Per-instance recolored cyberpunk city building materials (resolved via PROP_INSTANCED_FS)
+  cityHull: { color: PALETTE.terrain.megacity, specHatch: 0.48, emissive: 0.0, factionMask: 1.0 },
+  cityHullMatte: { color: PALETTE.terrain.concrete, specHatch: 0.12, emissive: 0.0, factionMask: 1.0 },
+  cityTrim: { color: PALETTE.metal.deepSteel, specHatch: 0.68, emissive: 0.0, factionMask: 2.0 },
+  cityNeonA: { color: PALETTE.vitrix.voltaicMid, specHatch: 0.55, emissive: 1.15, factionMask: 3.0 },
+  cityNeonB: { color: hexToRgb('#ffe866'), specHatch: 0.45, emissive: 0.95, factionMask: 4.0 },
 };
 
 const PAD_H = 0.18;
 
-function scaleBuilder(mb, s) {
+function scaleBuilder(mb, sx, sy = sx, sz = sx) {
   const scaled = new MeshBuilder();
-  scaled.merge(mb, 0, 0, 0, 0, 0, 0, s, s, s);
+  scaled.merge(mb, 0, 0, 0, 0, 0, 0, sx, sy, sz);
   return scaled;
 }
 
@@ -1875,41 +1883,35 @@ function buildProps() {
   addFoliageCluster(bushMoss, -0.14, 0.22, -0.04, 0.52, { seed: 505, puffCount: 5, squash: 0.72 });
   addFoliageCluster(bushMoss, 0.16, 0.18, 0.22, 0.36, { seed: 506, puffCount: 4, squash: 0.68 });
 
-  // 3. megaTower: Tall weathered slate-steel cyberpunk tower (matching ref_user_megacity.jpg!)
+  // 3. megaTower: Tall asymmetric cyberpunk tower with cantilevered monitor, pipes & rooftop greenery
   const megaTower = new MeshBuilder();
   megaTower.addBeveledBox(0, 0.14, 0, 2.15, 0.28, 1.95, 0.06, M.concrete);
-  // Stepped megacity massing
-  megaTower.addBeveledBox(-0.12, 1.15, 0.05, 1.65, 1.75, 1.50, 0.08, M.megacity);
-  megaTower.addBeveledBox(0.22, 2.35, -0.10, 1.32, 1.45, 1.24, 0.07, M.gunmetal);
-  megaTower.addBeveledBox(0.18, 3.25, -0.05, 1.10, 0.68, 1.16, 0.06, M.megacity);
-  // Cantilevered glowing yellow monitor billboard
-  megaTower.addBeveledBox(0.18, 3.30, 0.68, 1.02, 0.72, 0.24, 0.04, M.steel);
-  megaTower.addBox(0.18, 3.30, 0.80, 0.82, 0.54, 0.06, M.yellowScreen);
-  // Exterior vertical pipe stacks & side buttresses
+  megaTower.addBeveledBox(-0.12, 1.15, 0.05, 1.65, 1.75, 1.50, 0.08, M.cityHull);
+  megaTower.addBeveledBox(0.22, 2.35, -0.10, 1.32, 1.45, 1.24, 0.07, M.cityTrim);
+  megaTower.addBeveledBox(0.18, 3.25, -0.05, 1.10, 0.68, 1.16, 0.06, M.cityHull);
+  megaTower.addBeveledBox(0.18, 3.30, 0.68, 1.02, 0.72, 0.24, 0.04, M.cityTrim);
+  megaTower.addBox(0.18, 3.30, 0.80, 0.82, 0.54, 0.06, M.cityNeonB);
   addPipeBundle(megaTower, -0.96, 0.26, 2.95, 0.15, 4, 0.045, 0.12, 'z', M.steel);
   addPipeBundle(megaTower, 0.90, 0.26, 2.45, -0.25, 3, 0.042, 0.11, 'z', M.gunmetal);
-  // Glowing cyberpunk slit windows
-  addSlitWindow(megaTower, -0.18, 1.65, 0.80, 0.74, 0.14, 0.06, M.yellowScreen, 0);
-  addSlitWindow(megaTower, 0.25, 2.25, 0.54, 0.54, 0.12, 0.06, M.amberGlow, 0);
-  addSlitWindow(megaTower, -0.96, 1.28, -0.35, 0.48, 0.14, 0.06, M.cyanGlow, Math.PI * 0.5);
-  // Roof antennas + mossy roof shrubs
+  addSlitWindow(megaTower, -0.45, 1.45, 0.80, 0.18, 0.92, 0.06, M.cityNeonA, 0);
+  addSlitWindow(megaTower, 0.32, 2.15, 0.54, 0.18, 0.72, 0.06, M.cityNeonB, 0);
+  addSlitWindow(megaTower, -0.96, 1.42, -0.35, 0.20, 0.84, 0.06, M.cityNeonA, Math.PI * 0.5);
   megaTower.addCylinder(-0.12, 3.88, -0.22, 0.025, 0.04, 0.72, 6, M.steel);
   megaTower.addCylinder(0.42, 3.78, -0.28, 0.02, 0.035, 0.55, 6, M.steel);
+  megaTower.addBox(-0.12, 4.26, -0.22, 0.12, 0.12, 0.12, M.cityNeonA);
   addFoliageCluster(megaTower, -0.58, 2.12, 0.48, 0.42, { seed: 606, puffCount: 4, squash: 0.75 });
   addFoliageCluster(megaTower, 0.52, 3.68, -0.25, 0.34, { seed: 607, puffCount: 4, squash: 0.75 });
 
-  // 4. neonSign: Cyberpunk steel street pylon with glowing vertical neon signboard (ref_user_rts_valley.jpg)
+  // 4. neonSign: Cyberpunk steel street pylon with glowing vertical neon signboard
   const neonSign = new MeshBuilder();
   neonSign.addBeveledBox(0, 0.12, 0, 0.74, 0.24, 0.74, 0.04, M.concrete);
   neonSign.addCylinder(0, 1.15, -0.08, 0.085, 0.11, 2.05, 8, M.steel);
-  neonSign.addBeveledBox(0, 0.56, 0.08, 0.28, 0.36, 0.22, 0.03, M.gunmetal);
-  // Vertical neon signboard casing & glowing face
-  neonSign.addBeveledBox(0, 1.65, 0.08, 0.76, 1.32, 0.16, 0.04, M.gunmetal);
-  neonSign.addBox(0, 1.65, 0.16, 0.58, 1.12, 0.04, M.redNeon);
-  // Horizontal glyph bars
-  neonSign.addBox(0, 1.96, 0.19, 0.42, 0.10, 0.03, M.amberGlow);
-  neonSign.addBox(-0.08, 1.68, 0.19, 0.32, 0.09, 0.03, M.cyanGlow);
-  neonSign.addBox(0.06, 1.36, 0.19, 0.36, 0.09, 0.03, M.amberGlow);
+  neonSign.addBeveledBox(0, 0.56, 0.08, 0.28, 0.36, 0.22, 0.03, M.cityTrim);
+  neonSign.addBeveledBox(0, 1.65, 0.08, 0.76, 1.32, 0.16, 0.04, M.cityTrim);
+  neonSign.addBox(0, 1.65, 0.16, 0.58, 1.12, 0.04, M.cityNeonA);
+  neonSign.addBox(0, 1.96, 0.19, 0.42, 0.10, 0.03, M.cityNeonB);
+  neonSign.addBox(-0.08, 1.68, 0.19, 0.32, 0.09, 0.03, M.recess);
+  neonSign.addBox(0.06, 1.36, 0.19, 0.36, 0.09, 0.03, M.cityNeonB);
 
   // 5. pipeBridge: Industrial overhead pipe conduit arch/rack with hazard supports
   const pipeBridge = new MeshBuilder();
@@ -1937,14 +1939,14 @@ function buildProps() {
   rockCrag.addPrism(0.44, 0.32, -0.22, 5, 0.24, 0.42, 0.42, M.terracotta);
   addFoliageCluster(rockCrag, 0.32, 0.52, 0.22, 0.26, { seed: 808, puffCount: 4, squash: 0.72 });
 
-  // 7. industrialComplex: Multi-tier red/ochre/slate cyberpunk factory block (ref_user_rts_valley.jpg)
+  // 7. industrialComplex: Multi-tier cyberpunk factory block with side boiler stack
   const industrialComplex = new MeshBuilder();
   industrialComplex.addBeveledBox(0, 0.14, 0, 2.35, 0.28, 2.15, 0.06, M.concrete);
-  industrialComplex.addBeveledBox(-0.22, 1.02, -0.10, 1.65, 1.50, 1.55, 0.07, M.megacity);
-  industrialComplex.addBeveledBox(0.54, 1.38, 0.18, 0.96, 2.20, 1.15, 0.07, M.rust);
-  industrialComplex.addBeveledBox(-0.32, 1.82, 0.42, 0.86, 0.74, 0.92, 0.06, M.faction2Matte);
-  addSlitWindow(industrialComplex, -0.32, 1.86, 0.90, 0.58, 0.22, 0.06, M.cyanGlow, 0);
-  addSlitWindow(industrialComplex, 0.54, 1.62, 0.78, 0.46, 0.16, 0.06, M.redNeon, 0);
+  industrialComplex.addBeveledBox(-0.22, 1.02, -0.10, 1.65, 1.50, 1.55, 0.07, M.cityHull);
+  industrialComplex.addBeveledBox(0.54, 1.38, 0.18, 0.96, 2.20, 1.15, 0.07, M.cityTrim);
+  industrialComplex.addBeveledBox(-0.32, 1.82, 0.42, 0.86, 0.74, 0.92, 0.06, M.cityTrim);
+  addSlitWindow(industrialComplex, -0.32, 1.86, 0.90, 0.58, 0.22, 0.06, M.cityNeonA, 0);
+  addSlitWindow(industrialComplex, 0.54, 1.48, 0.78, 0.20, 0.84, 0.06, M.cityNeonB, 0);
   addPipeBundle(industrialComplex, -1.06, 0.24, 2.45, -0.15, 4, 0.048, 0.13, 'z', M.steel);
   industrialComplex.addCylinder(0.62, 2.78, -0.26, 0.14, 0.18, 0.68, 8, M.gunmetal);
   addFoliageCluster(industrialComplex, -0.64, 1.92, -0.44, 0.44, { seed: 901, puffCount: 5, squash: 0.75 });
@@ -1959,15 +1961,15 @@ function buildProps() {
   addHazardStrip(ruinedOverpass, 0, 1.66, 0.56, 1.85, 0.14, 0.06, 7, 'x');
   addFoliageCluster(ruinedOverpass, -0.58, 1.92, 0.12, 0.34, { seed: 903, puffCount: 4, squash: 0.72 });
 
-  // 9. holoBillboard: Tall industrial gantry holding glowing yellow-amber/cyan screen (ref_user_megacity.jpg)
+  // 9. holoBillboard: Tall industrial gantry holding glowing multi-palette screen
   const holoBillboard = new MeshBuilder();
   holoBillboard.addBeveledBox(0, 0.14, 0, 1.35, 0.28, 0.92, 0.04, M.concrete);
   holoBillboard.addBox(-0.42, 1.35, 0, 0.16, 2.25, 0.18, M.steel);
   holoBillboard.addBox(0.42, 1.35, 0, 0.16, 2.25, 0.18, M.steel);
-  holoBillboard.addBeveledBox(0, 2.15, 0.08, 1.78, 1.12, 0.22, 0.05, M.gunmetal);
-  holoBillboard.addBox(0, 2.15, 0.20, 1.48, 0.86, 0.04, M.yellowScreen);
-  holoBillboard.addBox(-0.24, 2.24, 0.23, 0.68, 0.14, 0.03, M.cyanGlow);
-  holoBillboard.addBox(0.18, 1.94, 0.23, 0.82, 0.12, 0.03, M.redNeon);
+  holoBillboard.addBeveledBox(0, 2.15, 0.08, 1.78, 1.12, 0.22, 0.05, M.cityTrim);
+  holoBillboard.addBox(0, 2.15, 0.20, 1.48, 0.86, 0.04, M.cityNeonB);
+  holoBillboard.addBox(-0.24, 2.24, 0.23, 0.68, 0.14, 0.03, M.cityNeonA);
+  holoBillboard.addBox(0.18, 1.94, 0.23, 0.82, 0.12, 0.03, M.recess);
   holoBillboard.addCylinder(0.58, 2.95, 0, 0.025, 0.038, 0.55, 6, M.steel);
 
   // 10. cyberCrateCluster: Roadside cargo containers, hazard drums & beacon relay
@@ -2010,33 +2012,49 @@ function buildProps() {
     skyDrone.addCylinder(sx, skyY - 0.28, 0, 0.18, 0.14, 0.10, 8, M.cyanGlow);
   }
 
-  // 14. cyberSpire: Tall tiered neon skyscraper with glowing window bands, holo-ring & spire
+  // 14. cyberSpire: Chamfered stepped corporate spire with vertical glowing corner spines & rooftop beacon crown (zero horizontal wrap rings!)
   const cyberSpire = new MeshBuilder();
-  cyberSpire.addBeveledBox(0, 0.30, 0, 2.35, 0.60, 2.35, 0.08, M.asphalt);
-  cyberSpire.addBeveledBox(0, 3.0, 0, 1.88, 5.2, 1.88, 0.10, M.megacity);
-  cyberSpire.addBeveledBox(0, 6.4, 0, 1.38, 2.4, 1.38, 0.08, M.steel);
-  cyberSpire.addBeveledBox(0, 7.8, 0, 0.92, 1.1, 0.92, 0.06, M.gunmetal);
-  // Illuminated cyber window bands & holo signage strip
-  for (const wy of [1.8, 3.0, 4.2, 5.2, 6.4]) {
-    const bw = wy > 5.8 ? 1.44 : 1.94;
-    cyberSpire.addBox(0, wy, 0, bw, 0.14, bw, wy === 4.2 ? M.redNeon : wy === 3.0 ? M.yellowScreen : M.cyanGlow);
+  cyberSpire.addBeveledBox(0, 0.30, 0, 2.35, 0.60, 2.35, 0.08, M.concrete);
+  cyberSpire.addBeveledBox(0, 2.95, 0, 1.84, 5.10, 1.84, 0.16, M.cityHull);
+  cyberSpire.addBeveledBox(0, 6.35, 0, 1.36, 2.45, 1.36, 0.12, M.cityTrim);
+  cyberSpire.addBeveledBox(0, 7.85, 0, 0.88, 1.15, 0.88, 0.08, M.cityHull);
+  // Four vertical glowing corner spines climbing the spire
+  for (const [cx, cz] of [[-0.86, 0.86], [0.86, 0.86], [-0.86, -0.86], [0.86, -0.86]]) {
+    cyberSpire.addBox(cx, 3.05, cz, 0.12, 4.70, 0.12, M.cityNeonA);
   }
-  cyberSpire.addCylinder(0, 8.9, 0, 0.05, 0.12, 1.7, 6, M.steel);
-  cyberSpire.addBox(0, 9.8, 0, 0.16, 0.16, 0.16, M.cyanGlow);
-  cyberSpire.addBeveledBox(0.85, 1.2, 0.96, 0.45, 2.1, 0.25, 0.04, M.copper);
+  // Recessed vertical window slits on all 4 facades
+  addSlitWindow(cyberSpire, -0.26, 3.20, 0.92, 0.20, 3.60, 0.07, M.cityNeonB, 0);
+  addSlitWindow(cyberSpire, 0.28, 3.65, -0.92, 0.18, 3.10, 0.07, M.cityNeonB, 0);
+  addSlitWindow(cyberSpire, -0.92, 3.10, 0.22, 0.20, 3.40, 0.07, M.cityNeonB, Math.PI * 0.5);
+  addSlitWindow(cyberSpire, 0.92, 3.55, -0.20, 0.18, 2.95, 0.07, M.cityNeonB, Math.PI * 0.5);
+  // Rooftop beacon crown & needle antenna
+  cyberSpire.addBeveledBox(0, 8.58, 0, 1.04, 0.18, 1.04, 0.04, M.cityTrim);
+  cyberSpire.addBox(0, 8.70, 0, 0.72, 0.10, 0.72, M.cityNeonB);
+  cyberSpire.addCylinder(0, 9.45, 0, 0.045, 0.11, 1.65, 6, M.steel);
+  cyberSpire.addBox(0, 10.30, 0, 0.16, 0.16, 0.16, M.cityNeonA);
   addFoliageCluster(cyberSpire, -0.78, 0.55, 0.78, 0.34, { seed: 905, puffCount: 4, squash: 0.7 });
 
-  // 15. habBlock: Dense brutalist cyberpunk residential/server tenement with stacked decks, pipes & terrace greenery
+  // 15. habBlock: Dense brutalist cyberpunk residential block with scattered lived-in lit windows, street awning & roof greenery
   const habBlock = new MeshBuilder();
   habBlock.addBeveledBox(0, 0.20, 0, 2.55, 0.40, 2.10, 0.06, M.concrete);
-  habBlock.addBeveledBox(0, 1.95, 0, 2.25, 3.25, 1.82, 0.08, M.megacity);
-  habBlock.addBeveledBox(0.24, 3.95, -0.10, 1.55, 1.20, 1.38, 0.06, M.gunmetal);
-  // Glowing hab-unit window slits & street-side neon canopy
-  for (const hy of [1.1, 1.8, 2.5, 3.2]) {
-    habBlock.addBox(-0.46, hy, 0.93, 0.72, 0.14, 0.05, hy === 1.8 ? M.amberGlow : M.cyanGlow);
-    habBlock.addBox(0.52, hy, 0.93, 0.58, 0.14, 0.05, hy === 2.5 ? M.redNeon : M.yellowScreen);
+  habBlock.addBeveledBox(0, 1.95, 0, 2.25, 3.25, 1.82, 0.08, M.cityHullMatte);
+  habBlock.addBeveledBox(0.24, 3.95, -0.10, 1.55, 1.20, 1.38, 0.06, M.cityTrim);
+  // Scattered asymmetrical lit apartment windows (no repetitive stripes!)
+  const habWins = [
+    [-0.64, 1.28, 0.93, 0.32, 0.18, M.cityNeonB],
+    [0.14, 1.36, 0.93, 0.44, 0.16, M.recess],
+    [-0.22, 1.96, 0.93, 0.52, 0.18, M.cityNeonA],
+    [0.64, 1.90, 0.93, 0.30, 0.18, M.cityNeonB],
+    [-0.70, 2.66, 0.93, 0.36, 0.18, M.recess],
+    [0.12, 2.58, 0.93, 0.48, 0.20, M.cityNeonB],
+    [0.68, 3.16, 0.93, 0.32, 0.18, M.cityNeonA],
+    [-0.48, 3.24, 0.93, 0.40, 0.18, M.cityNeonB],
+  ];
+  for (const [wx, wy, wz, ww, wh, wmat] of habWins) {
+    habBlock.addBox(wx, wy, wz, ww, wh, 0.06, wmat);
   }
-  habBlock.addBox(0, 0.85, 1.04, 1.95, 0.22, 0.26, M.cyanSoft);
+  habBlock.addBox(0, 0.85, 1.04, 1.95, 0.18, 0.28, M.cityTrim);
+  habBlock.addBox(0, 0.82, 1.19, 1.80, 0.08, 0.05, M.cityNeonA);
   habBlock.addBeveledBox(-0.62, 3.72, 0.42, 0.52, 0.44, 0.48, 0.04, M.steel);
   habBlock.addCylinder(0.45, 4.78, 0.22, 0.06, 0.08, 0.75, 6, M.rust);
   addPipeBundle(habBlock, -1.14, 0.38, 3.45, -0.25, 3, 0.045, 0.12, 'z', M.steel);
@@ -2044,38 +2062,34 @@ function buildProps() {
   addFoliageCluster(habBlock, -0.68, 3.92, -0.45, 0.44, { seed: 910, puffCount: 5, squash: 0.72 });
   addFoliageCluster(habBlock, 0.82, 0.54, 0.78, 0.38, { seed: 911, puffCount: 4, squash: 0.70 });
 
-  // 16. arcologyBlock: Wide cantilevered corporate complex with glowing atrium, twin roof pylons & draped foliage
+  // 16. arcologyBlock: Wide cantilevered corporate complex with vertical glazing bay, twin roof pylons & draped foliage
   const arcologyBlock = new MeshBuilder();
-  arcologyBlock.addBeveledBox(0, 0.24, 0, 2.95, 0.48, 2.35, 0.08, M.asphalt);
-  arcologyBlock.addBeveledBox(-0.22, 1.65, 0, 2.20, 2.45, 1.92, 0.08, M.steel);
-  arcologyBlock.addBeveledBox(0.58, 2.25, 0, 1.48, 3.30, 1.68, 0.08, M.megacity);
-  arcologyBlock.addBox(0.18, 1.85, 0.97, 2.35, 0.24, 0.06, M.cyanGlow);
-  arcologyBlock.addBox(0.58, 3.25, 0.86, 1.24, 0.18, 0.06, M.amberGlow);
+  arcologyBlock.addBeveledBox(0, 0.24, 0, 2.95, 0.48, 2.35, 0.08, M.concrete);
+  arcologyBlock.addBeveledBox(-0.22, 1.65, 0, 2.20, 2.45, 1.92, 0.08, M.cityTrim);
+  arcologyBlock.addBeveledBox(0.58, 2.25, 0, 1.48, 3.30, 1.68, 0.08, M.cityHull);
+  addSlitWindow(arcologyBlock, 0.58, 2.35, 0.85, 0.56, 2.45, 0.07, M.cityNeonA, 0);
+  addSlitWindow(arcologyBlock, -0.48, 1.68, 0.97, 0.84, 1.15, 0.07, M.cityNeonB, 0);
   arcologyBlock.addBox(-0.78, 3.05, -0.40, 0.28, 0.90, 0.28, M.gunmetal);
   arcologyBlock.addBox(0.88, 4.10, -0.35, 0.26, 1.05, 0.26, M.gunmetal);
-  arcologyBlock.addBox(0.88, 4.68, -0.35, 0.18, 0.14, 0.18, M.redNeon);
+  arcologyBlock.addBox(0.88, 4.68, -0.35, 0.18, 0.14, 0.18, M.cityNeonA);
   addPipeBundle(arcologyBlock, -1.32, 0.46, 2.75, 0.20, 4, 0.048, 0.12, 'z', M.gunmetal);
   addFoliageCluster(arcologyBlock, -0.48, 3.02, 0.36, 0.52, { seed: 912, puffCount: 5, squash: 0.74 });
   addFoliageCluster(arcologyBlock, 1.15, 0.58, 0.84, 0.42, { seed: 913, puffCount: 4, squash: 0.72 });
 
   // 17. megaplexBlock: Wide 3-tower interlocking cyberpunk compound block with skybridge & giant monitor
   const megaplexBlock = new MeshBuilder();
-  megaplexBlock.addBeveledBox(0, 0.28, 0, 5.45, 0.56, 4.25, 0.10, M.asphalt);
-  // Left brutalist core + exterior pipe stack
-  megaplexBlock.addBeveledBox(-1.45, 2.35, 0.18, 2.05, 3.85, 2.65, 0.09, M.megacity);
-  megaplexBlock.addBeveledBox(-1.55, 4.65, -0.10, 1.48, 1.10, 1.85, 0.07, M.gunmetal);
-  // Center stepped tower with oversized yellow monitor billboard
-  megaplexBlock.addBeveledBox(0.15, 3.25, -0.35, 2.15, 5.65, 2.40, 0.10, M.gunmetal);
-  megaplexBlock.addBeveledBox(0.15, 6.20, -0.35, 1.55, 0.95, 1.70, 0.07, M.steel);
-  megaplexBlock.addBeveledBox(0.15, 5.20, 1.02, 1.52, 1.02, 0.30, 0.05, M.steel);
-  megaplexBlock.addBox(0.15, 5.20, 1.18, 1.24, 0.76, 0.06, M.yellowScreen);
-  // Right lower hab wing & elevated skybridge linking left & right wings
-  megaplexBlock.addBeveledBox(1.75, 1.95, 0.48, 1.68, 3.05, 2.30, 0.08, M.steel);
-  megaplexBlock.addBeveledBox(-0.10, 2.45, 1.25, 3.45, 0.48, 0.82, 0.05, M.megacity);
-  addSlitWindow(megaplexBlock, -0.10, 2.48, 1.68, 2.85, 0.16, 0.06, M.cyanGlow, 0);
-  addSlitWindow(megaplexBlock, -1.45, 3.15, 1.52, 1.35, 0.18, 0.06, M.amberGlow, 0);
-  addSlitWindow(megaplexBlock, 1.75, 2.35, 1.65, 1.12, 0.16, 0.06, M.redNeon, 0);
-  addSlitWindow(megaplexBlock, 1.75, 1.45, 1.65, 1.12, 0.14, 0.06, M.yellowScreen, 0);
+  megaplexBlock.addBeveledBox(0, 0.28, 0, 5.45, 0.56, 4.25, 0.10, M.concrete);
+  megaplexBlock.addBeveledBox(-1.45, 2.35, 0.18, 2.05, 3.85, 2.65, 0.09, M.cityHull);
+  megaplexBlock.addBeveledBox(-1.55, 4.65, -0.10, 1.48, 1.10, 1.85, 0.07, M.cityTrim);
+  megaplexBlock.addBeveledBox(0.15, 3.25, -0.35, 2.15, 5.65, 2.40, 0.10, M.cityTrim);
+  megaplexBlock.addBeveledBox(0.15, 6.20, -0.35, 1.55, 0.95, 1.70, 0.07, M.cityHull);
+  megaplexBlock.addBeveledBox(0.15, 5.20, 1.02, 1.52, 1.02, 0.30, 0.05, M.cityTrim);
+  megaplexBlock.addBox(0.15, 5.20, 1.18, 1.24, 0.76, 0.06, M.cityNeonB);
+  megaplexBlock.addBeveledBox(1.75, 1.95, 0.48, 1.68, 3.05, 2.30, 0.08, M.cityHullMatte);
+  megaplexBlock.addBeveledBox(-0.10, 2.45, 1.25, 3.45, 0.48, 0.82, 0.05, M.cityHull);
+  addSlitWindow(megaplexBlock, -0.10, 2.48, 1.68, 2.85, 0.16, 0.06, M.cityNeonA, 0);
+  addSlitWindow(megaplexBlock, -1.65, 2.75, 1.52, 0.26, 2.40, 0.06, M.cityNeonB, 0);
+  addSlitWindow(megaplexBlock, 1.75, 2.05, 1.65, 0.34, 1.85, 0.06, M.cityNeonA, 0);
   addPipeBundle(megaplexBlock, -2.52, 0.52, 4.10, 0.18, 4, 0.055, 0.14, 'z', M.steel);
   addPipeBundle(megaplexBlock, 2.62, 0.52, 3.30, 0.35, 3, 0.052, 0.13, 'z', M.rust);
   megaplexBlock.addCylinder(-0.18, 7.15, -0.45, 0.04, 0.07, 1.15, 6, M.steel);
@@ -2084,52 +2098,312 @@ function buildProps() {
   addFoliageCluster(megaplexBlock, 1.75, 3.62, 0.55, 0.52, { seed: 915, puffCount: 5, squash: 0.74 });
   addFoliageCluster(megaplexBlock, -2.25, 0.68, 1.55, 0.48, { seed: 916, puffCount: 5, squash: 0.70 });
 
-  // 18. skylineCitadel: Towering twin-spire corporate megastructure connected by elevated steel sky-gantry
+  // 18. skylineCitadel: Towering twin-spire corporate megastructure with vertical atrium glazing & elevated sky-gantry (zero horizontal wrap rings!)
   const skylineCitadel = new MeshBuilder();
-  skylineCitadel.addBeveledBox(0, 0.32, 0, 4.75, 0.64, 3.95, 0.10, M.asphalt);
-  // Brutalist podium + rust/ochre lower annex
-  skylineCitadel.addBeveledBox(-0.35, 1.55, 0, 3.75, 1.95, 3.10, 0.09, M.megacity);
-  skylineCitadel.addBeveledBox(1.35, 1.45, 0.92, 1.58, 1.75, 1.48, 0.07, M.rust);
-  skylineCitadel.addBeveledBox(1.35, 2.55, 1.12, 1.18, 0.82, 1.12, 0.06, M.faction2Matte);
-  // West main spire (tallest) & East secondary spire
-  skylineCitadel.addBeveledBox(-1.05, 5.25, -0.15, 1.85, 5.80, 1.95, 0.10, M.gunmetal);
-  skylineCitadel.addBeveledBox(-1.05, 8.65, -0.15, 1.25, 1.45, 1.35, 0.07, M.steel);
-  skylineCitadel.addBeveledBox(1.10, 4.55, -0.35, 1.65, 4.45, 1.75, 0.09, M.megacity);
-  skylineCitadel.addBeveledBox(1.10, 7.15, -0.35, 1.12, 1.05, 1.18, 0.06, M.gunmetal);
-  // Elevated sky-gantry linking both spires
-  skylineCitadel.addBeveledBox(0.02, 5.35, -0.25, 2.25, 0.56, 0.92, 0.05, M.steel);
-  skylineCitadel.addBox(0.02, 5.35, 0.23, 1.75, 0.18, 0.06, M.cyanGlow);
-  for (const sy of [3.4, 4.7, 6.2, 7.4]) {
-    skylineCitadel.addBox(-1.05, sy, 0, 1.92, 0.16, 2.02, sy === 6.2 ? M.redNeon : M.cyanGlow);
-  }
-  for (const sy of [3.2, 4.5, 5.9]) {
-    skylineCitadel.addBox(1.10, sy, -0.35, 1.72, 0.14, 1.82, sy === 4.5 ? M.yellowScreen : M.amberGlow);
-  }
+  skylineCitadel.addBeveledBox(0, 0.32, 0, 4.75, 0.64, 3.95, 0.10, M.concrete);
+  skylineCitadel.addBeveledBox(-0.35, 1.55, 0, 3.75, 1.95, 3.10, 0.09, M.cityHull);
+  skylineCitadel.addBeveledBox(1.35, 1.45, 0.92, 1.58, 1.75, 1.48, 0.07, M.cityTrim);
+  skylineCitadel.addBeveledBox(1.35, 2.55, 1.12, 1.18, 0.82, 1.12, 0.06, M.cityHullMatte);
+  // West main spire & East secondary spire
+  skylineCitadel.addBeveledBox(-1.05, 5.25, -0.15, 1.85, 5.80, 1.95, 0.10, M.cityTrim);
+  skylineCitadel.addBeveledBox(-1.05, 8.65, -0.15, 1.25, 1.45, 1.35, 0.07, M.cityHull);
+  skylineCitadel.addBeveledBox(1.10, 4.55, -0.35, 1.65, 4.45, 1.75, 0.09, M.cityHull);
+  skylineCitadel.addBeveledBox(1.10, 7.15, -0.35, 1.12, 1.05, 1.18, 0.06, M.cityTrim);
+  // Illuminated elevated sky-gantry linking both spires
+  skylineCitadel.addBeveledBox(0.02, 5.35, -0.25, 2.25, 0.56, 0.92, 0.05, M.cityTrim);
+  skylineCitadel.addBox(0.02, 5.35, 0.23, 1.75, 0.20, 0.06, M.cityNeonA);
+  // Tall recessed vertical atrium glazing columns on both spires
+  addSlitWindow(skylineCitadel, -1.05, 5.30, 0.84, 0.42, 4.80, 0.07, M.cityNeonA, 0);
+  addSlitWindow(skylineCitadel, -1.05, 5.30, -1.12, 0.42, 4.80, 0.07, M.cityNeonB, 0);
+  addSlitWindow(skylineCitadel, 1.10, 4.55, 0.54, 0.36, 3.60, 0.07, M.cityNeonB, 0);
+  addSlitWindow(skylineCitadel, 1.94, 4.55, -0.35, 0.30, 3.40, 0.07, M.cityNeonA, Math.PI * 0.5);
+  // Parapet trims & asymmetrical spires
   skylineCitadel.addCylinder(-1.05, 9.95, -0.15, 0.05, 0.11, 1.35, 6, M.steel);
-  skylineCitadel.addBox(-1.05, 10.65, -0.15, 0.18, 0.18, 0.18, M.redNeon);
+  skylineCitadel.addBox(-1.05, 10.65, -0.15, 0.18, 0.18, 0.18, M.cityNeonA);
+  skylineCitadel.addCylinder(1.25, 8.15, -0.25, 0.035, 0.065, 1.10, 6, M.steel);
   addPipeBundle(skylineCitadel, -2.04, 0.62, 7.20, 0.10, 4, 0.055, 0.14, 'z', M.steel);
   addFoliageCluster(skylineCitadel, -1.65, 2.68, 1.15, 0.56, { seed: 917, puffCount: 5, squash: 0.75 });
   addFoliageCluster(skylineCitadel, 1.25, 7.75, -0.20, 0.44, { seed: 918, puffCount: 4, squash: 0.72 });
 
-  // 19. urbanCanopyBlock: Terraced ochre/rust/slate industrial-hab block with heavy overgrown valley greenery
+  // 19. urbanCanopyBlock: Terraced industrial-hab block with cantilevered control deck & overgrown valley greenery
   const urbanCanopyBlock = new MeshBuilder();
   urbanCanopyBlock.addBeveledBox(0, 0.24, 0, 5.10, 0.48, 4.10, 0.09, M.concrete);
-  urbanCanopyBlock.addBeveledBox(-0.68, 1.65, -0.15, 3.15, 2.45, 3.10, 0.09, M.megacity);
-  urbanCanopyBlock.addBeveledBox(1.35, 2.15, 0.10, 1.75, 3.45, 2.55, 0.09, M.rust);
-  // Signature cantilevered ochre/yellow control deck (inspired by valley reference)
-  addCantileverCabin(urbanCanopyBlock, 1.20, 2.75, 1.62, 1.65, 1.15, 1.10, M.faction2Matte, M.cyanGlow, '+z');
-  // Upper utility deck & red beacon tower
-  urbanCanopyBlock.addBeveledBox(-0.75, 3.48, -0.35, 2.05, 1.45, 1.85, 0.07, M.steel);
-  urbanCanopyBlock.addBeveledBox(1.35, 4.35, -0.15, 1.22, 1.15, 1.38, 0.06, M.gunmetal);
-  addSlitWindow(urbanCanopyBlock, -0.75, 3.52, 0.60, 1.38, 0.22, 0.06, M.amberGlow, 0);
-  addSlitWindow(urbanCanopyBlock, -0.72, 1.75, 1.42, 2.10, 0.20, 0.06, M.yellowScreen, 0);
+  urbanCanopyBlock.addBeveledBox(-0.68, 1.65, -0.15, 3.15, 2.45, 3.10, 0.09, M.cityHull);
+  urbanCanopyBlock.addBeveledBox(1.35, 2.15, 0.10, 1.75, 3.45, 2.55, 0.09, M.cityTrim);
+  addCantileverCabin(urbanCanopyBlock, 1.20, 2.75, 1.62, 1.65, 1.15, 1.10, M.cityTrim, M.cityNeonA, '+z');
+  urbanCanopyBlock.addBeveledBox(-0.75, 3.48, -0.35, 2.05, 1.45, 1.85, 0.07, M.cityHullMatte);
+  urbanCanopyBlock.addBeveledBox(1.35, 4.35, -0.15, 1.22, 1.15, 1.38, 0.06, M.cityHull);
+  addSlitWindow(urbanCanopyBlock, -0.75, 3.52, 0.60, 1.12, 0.24, 0.06, M.cityNeonB, 0);
+  addSlitWindow(urbanCanopyBlock, -0.72, 1.75, 1.42, 1.65, 0.24, 0.06, M.cityNeonA, 0);
   addPipeBundle(urbanCanopyBlock, -2.28, 0.48, 3.10, -0.35, 4, 0.052, 0.13, 'z', M.steel);
   addPipeBundle(urbanCanopyBlock, 2.26, 0.48, 3.80, 0.05, 3, 0.050, 0.12, 'z', M.gunmetal);
-  // Lush draped foliage cascading over lower and upper terraces
   addFoliageCluster(urbanCanopyBlock, -1.65, 2.98, 0.72, 0.68, { seed: 919, puffCount: 6, squash: 0.76 });
   addFoliageCluster(urbanCanopyBlock, -0.18, 4.32, -0.25, 0.56, { seed: 920, puffCount: 5, squash: 0.74 });
   addFoliageCluster(urbanCanopyBlock, 0.45, 0.72, 1.55, 0.62, { seed: 921, puffCount: 6, squash: 0.70 });
   addFoliageCluster(urbanCanopyBlock, -1.95, 0.70, 1.42, 0.54, { seed: 922, puffCount: 5, squash: 0.70 });
+
+  // ============================================================================
+  // 10 NEW DISTINCT CYBERPUNK ARCHITECTURAL ARCHETYPES
+  // ============================================================================
+
+  // 20. pyramidZiggurat: 4-tier brutalist corporate pyramid ziggurat with diagonal corner buttresses & glowing apex beacon
+  const pyramidZiggurat = new MeshBuilder();
+  pyramidZiggurat.addBeveledBox(0, 0.24, 0, 4.60, 0.48, 4.60, 0.08, M.concrete);
+  pyramidZiggurat.addBeveledBox(0, 1.08, 0, 3.95, 1.25, 3.95, 0.14, M.cityHull);
+  pyramidZiggurat.addBeveledBox(0, 2.28, 0, 3.05, 1.20, 3.05, 0.12, M.cityTrim);
+  pyramidZiggurat.addBeveledBox(0, 3.42, 0, 2.20, 1.15, 2.20, 0.10, M.cityHull);
+  pyramidZiggurat.addBeveledBox(0, 4.46, 0, 1.38, 1.00, 1.38, 0.08, M.cityTrim);
+  pyramidZiggurat.addBeveledBox(0, 5.20, 0, 0.78, 0.52, 0.78, 0.05, M.cityNeonA);
+  pyramidZiggurat.addCylinder(0, 5.88, 0, 0.04, 0.09, 0.90, 6, M.steel);
+  // 4 diagonal sloped buttress fins at corners
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    pyramidZiggurat.addBox(Math.cos(a) * 1.95, 1.75, Math.sin(a) * 1.95, 0.34, 3.20, 0.76, {
+      ...M.cityTrim, rot: [0, -a + Math.PI * 0.5, 0.34],
+    });
+  }
+  addSlitWindow(pyramidZiggurat, 0, 1.65, 1.72, 0.32, 1.55, 0.08, M.cityNeonB, 0);
+  addSlitWindow(pyramidZiggurat, 0, 3.42, 1.12, 0.26, 0.85, 0.07, M.cityNeonA, 0);
+  addFoliageCluster(pyramidZiggurat, -1.65, 0.58, 1.65, 0.45, { seed: 930, puffCount: 4, squash: 0.72 });
+
+  // 21. hexArcology: 6-sided hexagonal prism tower with staggered sky-balconies, vertical neon corner ribs & dish
+  const hexArcology = new MeshBuilder();
+  hexArcology.addBeveledBox(0, 0.22, 0, 2.85, 0.44, 2.85, 0.08, M.concrete);
+  hexArcology.addPrism(0, 2.65, 0, 6, 1.12, 1.24, 4.45, M.cityHull);
+  hexArcology.addPrism(0, 5.45, 0, 6, 0.78, 0.96, 1.35, M.cityTrim);
+  // Staggered cantilevered hexagonal balcony decks
+  hexArcology.addPrism(0.32, 2.05, 0.28, 6, 0.74, 0.78, 0.32, M.cityTrim);
+  hexArcology.addPrism(-0.32, 3.65, -0.24, 6, 0.68, 0.72, 0.30, M.cityTrim);
+  addFoliageCluster(hexArcology, 0.42, 2.38, 0.34, 0.38, { seed: 931, puffCount: 4, squash: 0.72 });
+  // Vertical glowing ribs along 3 alternating hex corners
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.52;
+    hexArcology.addBox(Math.cos(a) * 1.14, 2.75, Math.sin(a) * 1.14, 0.14, 4.10, 0.14, i === 0 ? M.cityNeonB : M.cityNeonA);
+  }
+  hexArcology.addCylinder(-0.22, 6.45, 0.12, 0.04, 0.06, 0.70, 6, M.steel);
+  hexArcology.addPrism(-0.22, 6.72, 0.24, 8, 0.36, 0.10, 0.22, { ...M.cityTrim, rot: [0.65, 0, 0] });
+  hexArcology.addBox(-0.22, 6.80, 0.26, 0.10, 0.10, 0.10, M.cityNeonA);
+
+  // 22. neonShantyStack: Asymmetrical Kowloon-style stacked hab containers, exterior ducts & dual vertical neon sign blades
+  const neonShantyStack = new MeshBuilder();
+  neonShantyStack.addBeveledBox(0, 0.16, 0, 2.80, 0.32, 2.30, 0.05, M.concrete);
+  neonShantyStack.addBeveledBox(-0.35, 0.78, 0.10, 1.55, 0.96, 1.35, 0.05, M.cityHullMatte);
+  neonShantyStack.addBeveledBox(0.55, 0.86, -0.15, 1.18, 1.10, 1.25, 0.05, M.cityTrim);
+  neonShantyStack.addBeveledBox(0.12, 1.72, 0.16, 1.65, 0.92, 1.15, 0.05, { ...M.cityHull, rot: [0, 0.08, 0] });
+  neonShantyStack.addBeveledBox(-0.48, 2.48, -0.12, 1.25, 0.88, 1.12, 0.05, { ...M.cityTrim, rot: [0, -0.10, 0] });
+  neonShantyStack.addBeveledBox(0.38, 2.75, 0.14, 0.92, 1.10, 0.92, 0.04, M.cityHullMatte);
+  // AC boxes & exterior tangled ducts
+  neonShantyStack.addBox(-0.98, 1.55, 0.52, 0.32, 0.24, 0.28, M.steel);
+  neonShantyStack.addBox(0.95, 1.82, 0.42, 0.28, 0.24, 0.26, M.steel);
+  addPipeBundle(neonShantyStack, -1.16, 0.32, 2.65, -0.18, 3, 0.042, 0.10, 'z', M.rust);
+  // Scattered apartment windows + 2 projecting vertical neon sign blades
+  neonShantyStack.addBox(-0.52, 0.84, 0.80, 0.36, 0.22, 0.05, M.cityNeonB);
+  neonShantyStack.addBox(0.45, 1.78, 0.76, 0.42, 0.22, 0.05, M.cityNeonB);
+  neonShantyStack.addBeveledBox(1.12, 2.15, 0.62, 0.14, 1.55, 0.56, 0.03, M.cityTrim);
+  neonShantyStack.addBox(1.12, 2.15, 0.62, 0.18, 1.32, 0.42, M.cityNeonA);
+  neonShantyStack.addBeveledBox(-1.12, 1.85, 0.72, 0.14, 1.20, 0.48, 0.03, M.cityTrim);
+  neonShantyStack.addBox(-1.12, 1.85, 0.72, 0.18, 0.98, 0.34, M.cityNeonB);
+
+  // 23. dataMonolith: Twin-blade narrow server obelisk joined by upper bridge with vertical LED server-rack columns
+  const dataMonolith = new MeshBuilder();
+  dataMonolith.addBeveledBox(0, 0.22, 0, 2.55, 0.44, 2.05, 0.06, M.concrete);
+  dataMonolith.addBeveledBox(-0.56, 2.95, 0, 0.78, 5.10, 1.48, 0.06, M.cityHull);
+  dataMonolith.addBeveledBox(0.56, 3.25, 0, 0.78, 5.70, 1.48, 0.06, M.cityTrim);
+  // Upper joining server bridge & twin louver cooling spines
+  dataMonolith.addBeveledBox(0, 4.65, 0, 1.78, 0.86, 1.12, 0.05, M.cityTrim);
+  dataMonolith.addBeveledBox(0, 1.45, 0, 1.38, 0.52, 0.92, 0.04, M.gunmetal);
+  // Vertical LED server-rack columns
+  dataMonolith.addBox(-0.56, 2.95, 0.76, 0.16, 4.30, 0.06, M.cityNeonA);
+  dataMonolith.addBox(-0.34, 2.95, 0.76, 0.08, 4.10, 0.06, M.cityNeonB);
+  dataMonolith.addBox(0.56, 3.25, 0.76, 0.16, 4.80, 0.06, M.cityNeonB);
+  dataMonolith.addBox(0.36, 3.25, 0.76, 0.08, 4.60, 0.06, M.cityNeonA);
+  dataMonolith.addBox(-0.56, 2.95, -0.76, 0.16, 4.20, 0.06, M.cityNeonA);
+  dataMonolith.addBox(0.56, 3.25, -0.76, 0.16, 4.70, 0.06, M.cityNeonB);
+  for (let ly = 1.2; ly <= 4.8; ly += 0.9) {
+    dataMonolith.addBox(-0.98, ly, 0, 0.10, 0.34, 1.18, M.steel);
+    dataMonolith.addBox(0.98, ly, 0, 0.10, 0.34, 1.18, M.steel);
+  }
+  dataMonolith.addBox(0.56, 6.24, 0, 0.24, 0.24, 0.24, M.cityNeonA);
+
+  // 24. domeConservatory: Wide concrete bio-lab podium topped with faceted glowing geodesic dome & twin silos
+  const domeConservatory = new MeshBuilder();
+  domeConservatory.addBeveledBox(0, 0.22, 0, 3.65, 0.44, 3.25, 0.08, M.concrete);
+  domeConservatory.addBeveledBox(0, 0.92, 0, 3.15, 0.96, 2.75, 0.07, M.cityHullMatte);
+  // Twin cylindrical containment silos on left wing
+  domeConservatory.addCylinder(-1.18, 1.65, -0.58, 0.40, 0.42, 1.55, 10, M.cityTrim);
+  domeConservatory.addCylinder(-1.18, 1.65, 0.58, 0.40, 0.42, 1.55, 10, M.cityTrim);
+  domeConservatory.addBox(-1.18, 2.48, -0.58, 0.22, 0.14, 0.22, M.cityNeonB);
+  // Geodesic dome tiers + exterior ribs
+  domeConservatory.addPrism(0.28, 1.68, 0, 8, 1.05, 1.24, 0.62, M.cityNeonA);
+  domeConservatory.addPrism(0.28, 2.22, 0, 8, 0.62, 1.05, 0.52, M.cityNeonA);
+  domeConservatory.addPrism(0.28, 2.58, 0, 8, 0.22, 0.62, 0.24, M.cityTrim);
+  domeConservatory.addBox(0.28, 2.76, 0, 0.22, 0.18, 0.22, M.cityNeonB);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    domeConservatory.addBox(0.28 + Math.cos(a) * 0.96, 1.92, Math.sin(a) * 0.96, 0.14, 1.10, 0.14, M.cityTrim);
+  }
+  addFoliageCluster(domeConservatory, -0.82, 1.62, 0.02, 0.56, { seed: 932, puffCount: 6, squash: 0.76 });
+  addFoliageCluster(domeConservatory, 1.18, 1.54, 0.98, 0.44, { seed: 933, puffCount: 4, squash: 0.72 });
+
+  // 25. vertSignTower: Tall Neo-Tokyo commercial shaft dominated by 3 oversized vertical projecting neon sign blades
+  const vertSignTower = new MeshBuilder();
+  vertSignTower.addBeveledBox(0, 0.20, 0, 2.05, 0.40, 2.05, 0.06, M.concrete);
+  vertSignTower.addBeveledBox(0, 2.75, 0, 1.48, 4.70, 1.48, 0.08, M.cityHull);
+  vertSignTower.addBeveledBox(0, 5.45, -0.10, 1.08, 0.85, 1.08, 0.06, M.cityTrim);
+  // 3 huge vertical projecting neon blade billboards on steel brackets
+  vertSignTower.addBox(0.95, 3.20, 0.12, 0.52, 2.95, 0.18, M.cityTrim);
+  vertSignTower.addBox(1.02, 3.20, 0.23, 0.44, 2.65, 0.06, M.cityNeonA);
+  vertSignTower.addBox(1.02, 3.20, -0.01, 0.44, 2.65, 0.06, M.cityNeonA);
+  vertSignTower.addBox(-0.92, 2.45, 0.18, 0.44, 2.15, 0.16, M.cityTrim);
+  vertSignTower.addBox(-0.98, 2.45, 0.28, 0.36, 1.88, 0.06, M.cityNeonB);
+  vertSignTower.addBox(0.12, 3.85, 0.94, 0.18, 2.25, 0.46, M.cityTrim);
+  vertSignTower.addBox(0.23, 3.85, 1.00, 0.06, 1.98, 0.38, M.cityNeonB);
+  // Rooftop water tank + HVAC cube
+  vertSignTower.addCylinder(-0.24, 6.24, 0.18, 0.24, 0.24, 0.62, 8, M.steel);
+  vertSignTower.addBeveledBox(0.28, 6.06, -0.22, 0.38, 0.36, 0.38, 0.03, M.gunmetal);
+
+  // 26. refinerySiloBlock: Heavy cracking plant with twin giant cylindrical storage silos, catwalk, pipes & flare stack
+  const refinerySiloBlock = new MeshBuilder();
+  refinerySiloBlock.addBeveledBox(0, 0.20, 0, 3.95, 0.40, 2.85, 0.07, M.concrete);
+  // Twin oversized industrial storage tanks
+  refinerySiloBlock.addCylinder(-0.95, 1.68, 0.12, 0.72, 0.76, 2.60, 12, M.cityHull);
+  refinerySiloBlock.addCylinder(-0.95, 3.04, 0.12, 0.56, 0.72, 0.26, 12, M.cityTrim);
+  refinerySiloBlock.addCylinder(0.88, 1.48, -0.18, 0.64, 0.68, 2.20, 12, M.cityHullMatte);
+  refinerySiloBlock.addCylinder(0.88, 2.64, -0.18, 0.50, 0.64, 0.24, 12, M.cityTrim);
+  // Upper catwalk bridge between silos & diagonal truss braces
+  refinerySiloBlock.addBeveledBox(-0.04, 2.48, -0.02, 1.55, 0.22, 0.48, 0.03, M.cityTrim);
+  refinerySiloBlock.addPipe([[0.05, 0.42, 0.75], [0.85, 2.15, -0.05]], 0.07, 7, M.rust);
+  refinerySiloBlock.addPipe([[-0.15, 0.42, -0.65], [-0.88, 2.45, 0.05]], 0.07, 7, M.steel);
+  // Vertical illuminated gauge strip on front silo + flare stack
+  refinerySiloBlock.addBox(-0.95, 1.72, 0.88, 0.14, 1.85, 0.06, M.cityNeonB);
+  refinerySiloBlock.addCylinder(1.42, 2.35, 0.68, 0.16, 0.22, 3.95, 8, M.steel);
+  refinerySiloBlock.addBox(1.42, 4.38, 0.68, 0.26, 0.22, 0.26, M.cityNeonA);
+  addPipeBundle(refinerySiloBlock, -0.05, 0.40, 2.35, 0.82, 3, 0.052, 0.13, 'z', M.steel);
+
+  // 27. cantileverPlaza: Dramatic inverted-L cantilevered brutalist block on thick piers with glowing soffit plaza
+  const cantileverPlaza = new MeshBuilder();
+  cantileverPlaza.addBeveledBox(0, 0.18, 0, 3.90, 0.36, 3.10, 0.07, M.concrete);
+  // Left structural elevator core
+  cantileverPlaza.addBeveledBox(-1.12, 1.98, 0, 1.32, 3.25, 2.15, 0.08, M.cityTrim);
+  // Thick support piers on right plaza
+  cantileverPlaza.addBeveledBox(1.22, 1.05, -0.68, 0.44, 1.45, 0.44, 0.04, M.pad);
+  cantileverPlaza.addBeveledBox(1.22, 1.05, 0.68, 0.44, 1.45, 0.44, 0.04, M.pad);
+  // Heavy cantilevered upper mass extending right over open plaza
+  cantileverPlaza.addBeveledBox(0.28, 2.82, 0, 3.15, 1.85, 2.25, 0.09, M.cityHull);
+  cantileverPlaza.addBox(0.72, 1.88, 0, 2.05, 0.08, 1.65, M.cityNeonA); // glowing plaza ceiling soffit
+  addSlitWindow(cantileverPlaza, 0.35, 2.86, 1.14, 2.15, 0.42, 0.07, M.cityNeonB, 0);
+  // Rooftop machinery penthouse & small crane boom
+  cantileverPlaza.addBeveledBox(-0.85, 4.05, -0.25, 1.15, 0.68, 1.05, 0.05, M.cityTrim);
+  cantileverPlaza.addBox(0.45, 4.05, 0.10, 0.16, 0.65, 0.16, M.steel);
+  cantileverPlaza.addBox(0.95, 4.42, 0.10, 1.35, 0.14, 0.14, { ...M.faction2, rot: [0, 0, 0.18] });
+  addFoliageCluster(cantileverPlaza, 0.25, 0.56, 0.45, 0.44, { seed: 934, puffCount: 5, squash: 0.72 });
+
+  // 28. commsRelayTower: Bunker base + tall lattice-style broadcast tower with 3 radar dishes & vertical conduit
+  const commsRelayTower = new MeshBuilder();
+  commsRelayTower.addBeveledBox(0, 0.20, 0, 2.35, 0.40, 2.35, 0.06, M.concrete);
+  commsRelayTower.addBeveledBox(0, 0.88, 0, 1.82, 0.96, 1.82, 0.07, M.cityTrim);
+  // 4 tapered lattice legs + mid platform
+  for (const [lx, lz] of [[-0.68, -0.68], [0.68, -0.68], [-0.68, 0.68], [0.68, 0.68]]) {
+    commsRelayTower.addPipe([[lx, 1.32, lz], [lx * 0.36, 5.85, lz * 0.36]], 0.075, 6, M.steel);
+  }
+  commsRelayTower.addBeveledBox(0, 3.45, 0, 1.15, 0.22, 1.15, 0.04, M.cityHull);
+  commsRelayTower.addBeveledBox(0, 5.25, 0, 0.84, 0.22, 0.84, 0.04, M.cityTrim);
+  // Glowing vertical central conduit & high aviation beacon
+  commsRelayTower.addCylinder(0, 3.65, 0, 0.10, 0.12, 4.65, 8, M.cityNeonA);
+  commsRelayTower.addCylinder(0, 6.55, 0, 0.035, 0.06, 1.45, 6, M.steel);
+  commsRelayTower.addBox(0, 7.32, 0, 0.22, 0.22, 0.22, M.cityNeonB);
+  // 3 angled parabolic radar dishes on platform edges
+  commsRelayTower.addPrism(0.68, 3.68, 0.35, 8, 0.48, 0.12, 0.26, { ...M.cityHullMatte, rot: [0.55, -0.65, 0] });
+  commsRelayTower.addPrism(-0.68, 3.72, -0.25, 8, 0.44, 0.12, 0.24, { ...M.cityHullMatte, rot: [-0.55, 0.75, 0] });
+  commsRelayTower.addPrism(0.15, 5.45, 0.56, 8, 0.40, 0.10, 0.22, { ...M.cityHullMatte, rot: [0.62, 0, 0] });
+
+  // 29. transitArcade: Wide industrial market & transit hall with 3 sawtooth skylight roof bays, glowing portals & side stalls
+  const transitArcade = new MeshBuilder();
+  transitArcade.addBeveledBox(0, 0.18, 0, 4.45, 0.36, 2.75, 0.07, M.concrete);
+  transitArcade.addBeveledBox(0, 1.02, 0, 3.85, 1.38, 2.15, 0.08, M.cityHull);
+  // 3 distinct sawtooth industrial skylight roof ridges
+  for (const bx of [-1.18, 0.0, 1.18]) {
+    transitArcade.addBeveledBox(bx, 1.98, 0, 0.98, 0.54, 2.02, 0.05, { ...M.cityTrim, rot: [0, 0, 0.26] });
+    transitArcade.addBox(bx + 0.42, 2.02, 0, 0.08, 0.38, 1.82, M.cityNeonB);
+  }
+  // Illuminated arched entrance portals on both ends + side canopy stalls
+  transitArcade.addBeveledBox(-1.98, 0.88, 0, 0.22, 1.02, 1.18, 0.04, M.cityTrim);
+  transitArcade.addBox(-2.09, 0.88, 0, 0.06, 0.78, 0.88, M.cityNeonA);
+  transitArcade.addBeveledBox(1.98, 0.88, 0, 0.22, 1.02, 1.18, 0.04, M.cityTrim);
+  transitArcade.addBox(2.09, 0.88, 0, 0.06, 0.78, 0.88, M.cityNeonA);
+  transitArcade.addBox(-0.65, 0.88, 1.18, 1.45, 0.16, 0.34, M.cityTrim);
+  transitArcade.addBox(0.85, 0.88, 1.18, 1.15, 0.16, 0.34, M.cityNeonB);
+  addPipeBundle(transitArcade, 0, 0.36, 1.72, -1.16, 3, 0.045, 0.12, 'x', M.steel);
+  addFoliageCluster(transitArcade, -1.65, 0.56, 1.15, 0.38, { seed: 935, puffCount: 4, squash: 0.72 });
+
+  // 30. cyberFence: Concrete Jersey barrier base + steel security fence posts + crossbars + glowing warning LED tips
+  const cyberFence = new MeshBuilder();
+  // Flared concrete Jersey barrier base
+  cyberFence.addBeveledBox(0, 0.14, 0, 1.96, 0.28, 0.48, 0.04, M.concrete);
+  cyberFence.addBeveledBox(0, 0.36, 0, 1.88, 0.24, 0.28, 0.04, M.concrete);
+  // Reinforced trim end-caps & center collar
+  cyberFence.addBeveledBox(-0.88, 0.26, 0, 0.18, 0.44, 0.36, 0.03, M.cityTrim);
+  cyberFence.addBeveledBox(0.88, 0.26, 0, 0.18, 0.44, 0.36, 0.03, M.cityTrim);
+  cyberFence.addBeveledBox(0, 0.46, 0, 0.24, 0.10, 0.32, 0.02, M.cityTrim);
+  // Illuminated warning strips on front & back barrier faces
+  cyberFence.addBox(0, 0.34, 0.145, 1.12, 0.065, 0.02, M.cityNeonA);
+  cyberFence.addBox(0, 0.34, -0.145, 1.12, 0.065, 0.02, M.cityNeonA);
+  // Steel security fence posts + angled top security brackets + glowing LED tips
+  for (const px of [-0.82, 0, 0.82]) {
+    cyberFence.addBox(px, 0.80, 0, 0.08, 0.68, 0.09, M.steel);
+    cyberFence.addBox(px, 1.15, 0.04, 0.08, 0.14, 0.16, { ...M.cityTrim, rot: [0.35, 0, 0] });
+    cyberFence.addBox(px, 1.24, 0.06, 0.09, 0.08, 0.09, M.cityNeonA);
+  }
+  // Horizontal steel crossbars, top security rail & vertical security slats
+  cyberFence.addBox(0, 0.64, 0, 1.72, 0.055, 0.055, M.steel);
+  cyberFence.addBox(0, 0.96, 0, 1.72, 0.06, 0.06, M.steel);
+  cyberFence.addBox(0, 1.10, 0.02, 1.74, 0.04, 0.04, M.cityTrim);
+  for (const vx of [-0.54, -0.27, 0.27, 0.54]) {
+    cyberFence.addBox(vx, 0.80, 0, 0.035, 0.56, 0.035, M.steel);
+  }
+
+  // 31. streetLamp: Sleek angled cyberpunk streetlamp post with overhead luminaire hood + bright downward emitter + bollard collar
+  const streetLamp = new MeshBuilder();
+  streetLamp.addBeveledBox(0, 0.10, 0, 0.54, 0.20, 0.54, 0.04, M.concrete);
+  streetLamp.addPrism(0, 0.42, 0, 6, 0.15, 0.21, 0.48, M.cityTrim);
+  streetLamp.addPrism(0, 0.60, 0, 6, 0.17, 0.17, 0.08, M.cityNeonB);
+  streetLamp.addCylinder(0, 1.48, 0, 0.068, 0.095, 1.72, 8, M.cityTrim);
+  streetLamp.addBeveledBox(0, 1.25, -0.10, 0.16, 0.32, 0.14, 0.02, M.steel);
+  // Swept cantilevered overhead arm + diagonal brace
+  streetLamp.addPipe([[0, 2.30, 0], [0, 2.95, 0.26], [0, 3.12, 0.88]], 0.055, 7, M.cityTrim);
+  streetLamp.addPipe([[0, 2.52, 0.04], [0, 3.04, 0.54]], 0.028, 6, M.steel);
+  // Overhead luminaire hood + bright downward emitter
+  streetLamp.addBeveledBox(0, 3.16, 1.02, 0.36, 0.14, 0.64, 0.03, { ...M.cityTrim, rot: [0.06, 0, 0] });
+  streetLamp.addBox(0, 3.25, 0.96, 0.14, 0.08, 0.46, M.steel);
+  streetLamp.addBox(0, 3.07, 1.04, 0.26, 0.06, 0.48, { ...M.cityNeonB, rot: [0.06, 0, 0] });
+  streetLamp.addBox(0, 3.16, 1.34, 0.24, 0.05, 0.04, M.cityNeonB);
+
+  // 32. parkedCar: Miniature city-scale cyberpunk wedge coupe / utility van (~0.20x0.13x0.44)
+  const parkedCar = new MeshBuilder();
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      parkedCar.addCylinder(sx * 0.62, 0.20, sz * 0.74, 0.20, 0.20, 0.18, 10, { ...M.recess, axis: 'x' });
+      parkedCar.addCylinder(sx * 0.63, 0.20, sz * 0.74, 0.10, 0.10, 0.19, 8, { ...M.cityTrim, axis: 'x' });
+      parkedCar.addBeveledBox(sx * 0.64, 0.30, sz * 0.74, 0.16, 0.18, 0.50, 0.03, M.cityTrim);
+    }
+  }
+  parkedCar.addBox(0, 0.17, 0, 1.18, 0.14, 2.16, M.recess);
+  parkedCar.addBeveledBox(0, 0.36, -0.02, 1.34, 0.30, 2.28, 0.06, M.cityHull);
+  parkedCar.addBeveledBox(0, 0.42, 0.72, 1.24, 0.18, 0.84, 0.05, { ...M.cityHull, rot: [0.16, 0, 0] });
+  parkedCar.addBeveledBox(0, 0.23, 1.16, 1.32, 0.14, 0.18, 0.03, M.cityTrim);
+  parkedCar.addBeveledBox(0, 0.24, -1.16, 1.32, 0.16, 0.18, 0.03, M.cityTrim);
+  // Tinted cabin recess, sloped windshield, fastback louvered deck & roof rack
+  parkedCar.addBeveledBox(0, 0.58, -0.14, 1.06, 0.24, 1.16, 0.04, M.recess);
+  parkedCar.addBox(0, 0.57, 0.44, 0.98, 0.22, 0.36, { ...M.recess, rot: [0.58, 0, 0] });
+  parkedCar.addBeveledBox(0, 0.57, -0.78, 1.08, 0.20, 0.52, 0.04, { ...M.cityTrim, rot: [-0.34, 0, 0] });
+  parkedCar.addBeveledBox(0, 0.69, -0.18, 1.02, 0.08, 0.92, 0.03, M.cityHull);
+  parkedCar.addBox(-0.42, 0.74, -0.20, 0.05, 0.04, 0.78, M.cityTrim);
+  parkedCar.addBox(0.42, 0.74, -0.20, 0.05, 0.04, 0.78, M.cityTrim);
+  // Crisp emissive headlights, grille & crimson taillight bar (sized to read cleanly at building scale)
+  parkedCar.addBox(-0.42, 0.36, 1.17, 0.42, 0.11, 0.08, M.cityNeonB);
+  parkedCar.addBox(0.42, 0.36, 1.17, 0.42, 0.11, 0.08, M.cityNeonB);
+  parkedCar.addBox(0, 0.31, 1.18, 0.38, 0.10, 0.06, M.recess);
+  parkedCar.addBox(0, 0.40, -1.17, 1.24, 0.12, 0.08, M.redNeon);
 
   return {
     treeCluster: makeModel('treeCluster', { body: makePart(treeCluster) }),
@@ -2151,48 +2425,220 @@ function buildProps() {
     megaplexBlock: makeModel('megaplexBlock', { body: makePart(megaplexBlock) }),
     skylineCitadel: makeModel('skylineCitadel', { body: makePart(skylineCitadel) }),
     urbanCanopyBlock: makeModel('urbanCanopyBlock', { body: makePart(urbanCanopyBlock) }),
+    pyramidZiggurat: makeModel('pyramidZiggurat', { body: makePart(pyramidZiggurat) }),
+    hexArcology: makeModel('hexArcology', { body: makePart(hexArcology) }),
+    neonShantyStack: makeModel('neonShantyStack', { body: makePart(neonShantyStack) }),
+    dataMonolith: makeModel('dataMonolith', { body: makePart(dataMonolith) }),
+    domeConservatory: makeModel('domeConservatory', { body: makePart(domeConservatory) }),
+    vertSignTower: makeModel('vertSignTower', { body: makePart(vertSignTower) }),
+    refinerySiloBlock: makeModel('refinerySiloBlock', { body: makePart(refinerySiloBlock) }),
+    cantileverPlaza: makeModel('cantileverPlaza', { body: makePart(cantileverPlaza) }),
+    commsRelayTower: makeModel('commsRelayTower', { body: makePart(commsRelayTower) }),
+    transitArcade: makeModel('transitArcade', { body: makePart(transitArcade) }),
+    cyberFence: makeModel('cyberFence', { body: makePart(scaleBuilder(cyberFence, 0.65)) }),
+    streetLamp: makeModel('streetLamp', { body: makePart(scaleBuilder(streetLamp, 0.55)) }),
+    parkedCar: makeModel('parkedCar', { body: makePart(scaleBuilder(parkedCar, 0.138, 0.172, 0.176)) }),
   };
 }
 
+function buildAmbientModels() {
+  // 1. hoverCar: Miniature Blade-Runner / cyberpunk spinner flying car (~0.21x0.12x0.48), facing +Z
+  const hoverCar = new MeshBuilder();
+  hoverCar.addBeveledBox(0, 0.02, -0.04, 1.04, 0.28, 2.38, 0.07, M.cityHull);
+  hoverCar.addBeveledBox(0, 0.00, 1.06, 0.86, 0.20, 0.56, 0.06, { ...M.cityHull, rot: [0.12, 0, 0] });
+  hoverCar.addBeveledBox(0, -0.14, -0.05, 0.82, 0.10, 2.05, 0.03, M.cityTrim);
+  // Tinted spinner canopy & dorsal spine
+  hoverCar.addBeveledBox(0, 0.20, 0.04, 0.78, 0.22, 1.18, 0.06, M.recess);
+  hoverCar.addBox(0, 0.18, 0.64, 0.70, 0.16, 0.36, { ...M.recess, rot: [0.46, 0, 0] });
+  hoverCar.addBeveledBox(0, 0.29, -0.12, 0.62, 0.08, 0.92, 0.03, M.cityTrim);
+  // Twin side hover-nacelles, outrigger bridges, swept tail fins & antigrav underside vents
+  for (const sx of [-1, 1]) {
+    hoverCar.addBox(sx * 0.46, 0.18, -1.02, 0.06, 0.24, 0.44, { ...M.cityTrim, rot: [-0.25, 0, -sx * 0.26] });
+    hoverCar.addBox(sx * 0.52, -0.02, 0.02, 0.24, 0.10, 1.56, M.cityTrim);
+    hoverCar.addBeveledBox(sx * 0.66, -0.04, 0.68, 0.26, 0.24, 0.76, 0.05, M.cityTrim);
+    hoverCar.addBeveledBox(sx * 0.66, -0.02, -0.68, 0.28, 0.26, 0.86, 0.05, M.cityTrim);
+    hoverCar.addBox(sx * 0.66, -0.16, 0.68, 0.18, 0.05, 0.52, M.cityNeonA);
+    hoverCar.addBox(sx * 0.66, -0.15, -0.68, 0.20, 0.05, 0.58, M.cityNeonA);
+    hoverCar.addBox(sx * 0.66, -0.02, -1.13, 0.22, 0.14, 0.09, M.redNeon);
+  }
+  // Crisp glowing front headlight strip & rear thruster vents (high-readability against skyscrapers)
+  hoverCar.addBox(0, 0.01, 1.32, 0.96, 0.11, 0.09, M.cityNeonB);
+  hoverCar.addBox(0, -0.05, 1.34, 0.58, 0.06, 0.07, M.cityNeonB);
+  hoverCar.addBox(0, 0.02, -1.24, 1.02, 0.16, 0.11, M.redNeon);
+
+  // 2. groundCar: Miniature cyberpunk street coupe/courier (~0.19x0.13x0.42), grounded at y = 0, facing +Z
+  const groundCar = new MeshBuilder();
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      groundCar.addCylinder(sx * 0.58, 0.19, sz * 0.72, 0.19, 0.19, 0.17, 10, { ...M.recess, axis: 'x' });
+      groundCar.addCylinder(sx * 0.59, 0.19, sz * 0.72, 0.095, 0.095, 0.18, 8, { ...M.cityTrim, axis: 'x' });
+    }
+    groundCar.addBox(sx * 0.65, 0.22, 0, 0.08, 0.12, 1.14, M.cityTrim);
+  }
+  groundCar.addBox(0, 0.16, 0, 1.12, 0.13, 2.12, M.recess);
+  groundCar.addBeveledBox(0, 0.35, -0.02, 1.30, 0.28, 2.24, 0.06, M.cityHull);
+  groundCar.addBeveledBox(0, 0.41, 0.72, 1.18, 0.16, 0.80, 0.05, { ...M.cityHull, rot: [0.18, 0, 0] });
+  groundCar.addBeveledBox(0, 0.21, 1.14, 1.28, 0.12, 0.18, 0.03, M.cityTrim);
+  groundCar.addBeveledBox(0, 0.23, -1.14, 1.28, 0.14, 0.16, 0.03, M.cityTrim);
+  // Windshield recess, coupe greenhouse, fastback louver & rear wing
+  groundCar.addBeveledBox(0, 0.56, -0.10, 1.00, 0.22, 1.04, 0.04, M.recess);
+  groundCar.addBox(0, 0.55, 0.44, 0.94, 0.20, 0.34, { ...M.recess, rot: [0.62, 0, 0] });
+  groundCar.addBeveledBox(0, 0.67, -0.16, 0.96, 0.08, 0.82, 0.03, M.cityHull);
+  groundCar.addBeveledBox(0, 0.54, -0.74, 1.02, 0.16, 0.50, 0.03, { ...M.cityTrim, rot: [-0.36, 0, 0] });
+  groundCar.addBox(-0.46, 0.55, -1.04, 0.06, 0.14, 0.12, M.cityTrim);
+  groundCar.addBox(0.46, 0.55, -1.04, 0.06, 0.14, 0.12, M.cityTrim);
+  groundCar.addBox(0, 0.61, -1.06, 1.18, 0.05, 0.16, M.cityTrim);
+  // Crisp emissive headlights & crimson rear lightbar
+  groundCar.addBox(-0.40, 0.35, 1.15, 0.38, 0.11, 0.08, M.cityNeonB);
+  groundCar.addBox(0.40, 0.35, 1.15, 0.38, 0.11, 0.08, M.cityNeonB);
+  groundCar.addBox(0, 0.39, -1.15, 1.18, 0.12, 0.08, M.redNeon);
+
+  // 3. civilian: Miniature Moebius/cyberpunk pedestrian figure (~0.11x0.23x0.09), grounded at y = 0, facing +Z
+  const civilian = new MeshBuilder();
+  // Dark legs & boots
+  civilian.addBox(-0.075, 0.05, 0.02, 0.095, 0.10, 0.16, M.recess);
+  civilian.addBox(0.075, 0.05, -0.02, 0.095, 0.10, 0.16, M.recess);
+  civilian.addBox(-0.075, 0.22, 0.01, 0.09, 0.28, 0.10, M.recess);
+  civilian.addBox(0.075, 0.22, -0.01, 0.09, 0.28, 0.10, M.recess);
+  // Colorful cyberpunk trenchcoat / jacket & arms
+  civilian.addPrism(0, 0.44, 0, 4, 0.17, 0.22, 0.26, { ...M.cityHull, aspectX: 1.05, aspectZ: 0.78 });
+  civilian.addBeveledBox(0, 0.62, 0, 0.34, 0.26, 0.20, 0.04, M.cityHull);
+  civilian.addBox(-0.19, 0.56, 0.02, 0.08, 0.24, 0.09, { ...M.cityHull, rot: [-0.14, 0, 0.08] });
+  civilian.addBox(0.19, 0.56, -0.02, 0.08, 0.24, 0.09, { ...M.cityHull, rot: [0.14, 0, -0.08] });
+  // High collar, courier pack & subtle glowing trim highlight
+  civilian.addBeveledBox(0, 0.76, -0.02, 0.24, 0.10, 0.18, 0.02, M.cityTrim);
+  civilian.addBeveledBox(0, 0.60, -0.14, 0.22, 0.24, 0.12, 0.02, M.cityTrim);
+  civilian.addBox(0, 0.64, -0.205, 0.16, 0.07, 0.03, M.cityNeonA);
+  // Head & crisp glowing cyberpunk visor
+  civilian.addBeveledBox(0, 0.86, 0.01, 0.18, 0.18, 0.18, 0.04, M.cityTrim);
+  civilian.addBox(0, 0.87, 0.095, 0.20, 0.085, 0.05, M.cityNeonA);
+
+  return {
+    hoverCar: makeModel('hoverCar', { body: makePart(scaleBuilder(hoverCar, 0.132, 0.222, 0.182)) }),
+    groundCar: makeModel('groundCar', { body: makePart(scaleBuilder(groundCar, 0.138, 0.178, 0.172)) }),
+    civilian: makeModel('civilian', { body: makePart(scaleBuilder(civilian, 0.24, 0.242, 0.25)) }),
+  };
+}
+
+function buildDebrisModels() {
+  // 1. rubbleMound: ~2.4 x 0.56 x 2.4 (y = 0..0.56) low-profile collapsed cyberpunk skyscraper foundation & debris mound (~280 tris)
+  const rubbleMound = new MeshBuilder();
+  // Low fractured octagonal rubble base & secondary masonry heap
+  rubbleMound.addPrism(0, 0.11, 0, 8, 0.78, 1.18, 0.22, M.concrete);
+  rubbleMound.addPrism(-0.18, 0.22, 0.10, 6, 0.36, 0.72, 0.24, { ...M.cityHullMatte, rot: [0.06, 0.42, -0.05] });
+  // Scorched recessed core depression
+  rubbleMound.addBox(0.14, 0.18, -0.14, 0.62, 0.14, 0.56, { ...M.recess, rot: [0.04, 0.28, -0.06] });
+
+  // Tilted fractured concrete floor slabs & crumbled masonry blocks
+  rubbleMound.addBox(-0.46, 0.22, 0.32, 0.78, 0.14, 0.64, { ...M.concrete, rot: [0.22, 0.32, -0.18] });
+  rubbleMound.addBox(0.42, 0.21, 0.26, 0.74, 0.12, 0.58, { ...M.cityHullMatte, rot: [-0.18, -0.45, 0.24] });
+  rubbleMound.addBox(0.24, 0.24, -0.42, 0.82, 0.14, 0.54, { ...M.concrete, rot: [-0.24, 0.22, -0.16] });
+  rubbleMound.addBox(-0.38, 0.20, -0.36, 0.68, 0.15, 0.52, { ...M.gunmetal, rot: [0.16, -0.62, 0.20] });
+  rubbleMound.addBox(0.02, 0.32, 0.04, 0.66, 0.13, 0.50, { ...M.concrete, rot: [0.20, 0.74, -0.22] });
+  rubbleMound.addBox(-0.14, 0.28, -0.18, 0.48, 0.16, 0.42, { ...M.cityHullMatte, rot: [-0.15, 0.18, 0.26] });
+
+  // Outer splintered curb/foundation chunks spanning ~2.4 x 2.4 footprint
+  rubbleMound.addBox(-0.92, 0.11, 0.62, 0.48, 0.15, 0.38, { ...M.concrete, rot: [0.06, 0.26, -0.08] });
+  rubbleMound.addBox(0.94, 0.11, -0.58, 0.46, 0.14, 0.36, { ...M.concrete, rot: [-0.08, -0.34, 0.06] });
+  rubbleMound.addBox(0.66, 0.10, 0.90, 0.42, 0.14, 0.44, { ...M.gunmetal, rot: [0.08, 0.48, 0.05] });
+  rubbleMound.addBox(-0.64, 0.10, -0.88, 0.44, 0.14, 0.42, { ...M.concrete, rot: [-0.06, -0.22, -0.08] });
+
+  // Snapped dark-steel rebar girders & charred I-beams jutting diagonally (peaking ~0.56)
+  rubbleMound.addBox(-0.24, 0.33, 0.16, 0.09, 0.09, 0.90, { ...M.steel, rot: [0.40, 0.55, 0.12] });
+  rubbleMound.addBox(0.28, 0.32, -0.08, 0.08, 0.08, 0.84, { ...M.gunmetal, rot: [-0.44, -0.42, -0.14] });
+  rubbleMound.addBox(0.06, 0.34, 0.32, 0.06, 0.06, 0.70, { ...M.steel, rot: [0.46, -0.88, 0.08] });
+  rubbleMound.addBox(-0.48, 0.28, -0.12, 0.07, 0.07, 0.68, { ...M.steel, rot: [-0.38, 0.96, 0.16] });
+  rubbleMound.addBox(0.56, 0.24, 0.46, 0.08, 0.07, 0.56, { ...M.gunmetal, rot: [0.30, 0.20, -0.18] });
+
+  // Cracked broken neon sign fragment & glowing glass shards tucked in debris
+  rubbleMound.addBox(0.46, 0.24, 0.52, 0.36, 0.06, 0.18, { ...M.cityTrim, rot: [0.24, -0.40, 0.16] });
+  rubbleMound.addBox(0.46, 0.27, 0.53, 0.26, 0.04, 0.11, { ...M.cityNeonA, rot: [0.24, -0.40, 0.16] });
+  rubbleMound.addBox(-0.34, 0.30, -0.26, 0.22, 0.04, 0.09, { ...M.cityNeonA, rot: [-0.20, 0.65, -0.18] });
+
+  // 2. unitWreck: ~0.95 x 0.36 x 1.25 (y = 0..0.36) scorched destroyed vehicle/mech hull wreckage (~180 tris)
+  const unitWreck = new MeshBuilder();
+  // Scorched under-hull & bent chassis frame
+  unitWreck.addBox(0, 0.07, -0.04, 0.68, 0.10, 0.98, { ...M.recess, rot: [0.02, 0.06, -0.03] });
+  unitWreck.addBox(-0.04, 0.145, -0.05, 0.64, 0.14, 0.82, { ...M.gunmetal, rot: [0.05, 0.08, -0.09] });
+  // Jagged blown-open tilted armor plate & torn side skirt
+  unitWreck.addBox(0.14, 0.21, 0.08, 0.46, 0.06, 0.54, { ...M.cityHull, rot: [0.18, -0.22, 0.32] });
+  unitWreck.addBox(-0.34, 0.14, 0.10, 0.16, 0.11, 0.64, { ...M.cityTrim, rot: [-0.08, 0.12, -0.24] });
+  // Broken tread segment & cracked drive wheels on left/right flanks
+  unitWreck.addBox(0.36, 0.095, -0.06, 0.16, 0.14, 0.84, { ...M.recess, rot: [0.04, -0.08, 0.06] });
+  unitWreck.addCylinder(-0.35, 0.09, -0.36, 0.09, 0.09, 0.14, 6, { ...M.recess, axis: 'x' });
+  unitWreck.addCylinder(0.35, 0.09, 0.34, 0.085, 0.085, 0.14, 6, { ...M.steel, axis: 'x' });
+  // Twisted rusted structural beam & cracked turret collar
+  unitWreck.addBox(-0.18, 0.18, -0.34, 0.10, 0.08, 0.48, { ...M.rust, rot: [0.22, -0.45, 0.18] });
+  unitWreck.addPrism(-0.06, 0.235, -0.06, 6, 0.19, 0.23, 0.12, { ...M.gunmetal, rot: [0.10, 0.30, -0.14] });
+  // Snapped cannon barrel stub jutting diagonally forward (extending length to ~1.25, peak ~0.36)
+  unitWreck.addCylinder(0.05, 0.265, 0.36, 0.036, 0.046, 0.64, 6, { ...M.steel, axis: 'z', rot: [-0.20, 0.16, 0] });
+  // Faint hot ember/slag core inside ruptured engine bay
+  unitWreck.addBox(-0.04, 0.19, -0.18, 0.24, 0.05, 0.18, { ...M.redNeon, rot: [0.06, 0.18, -0.08] });
+
+  return {
+    rubbleMound: makeModel('rubbleMound', { body: makePart(rubbleMound) }),
+    unitWreck: makeModel('unitWreck', { body: makePart(unitWreck) }),
+  };
+}
+
+export function getBuildingModel(lib, type, faction = 'ironbloom') {
+  if (!lib || !type) return null;
+  const fac = faction || 'ironbloom';
+  return (
+    lib.buildingsByFaction?.[fac]?.[type] ||
+    lib.buildingsByFaction?.ironbloom?.[type] ||
+    lib.buildings?.[type] ||
+    lib.models?.[type] ||
+    null
+  );
+}
+
+export function getUnitModel(lib, type, faction = 'ironbloom') {
+  if (!lib || !type) return null;
+  const fac = faction || 'ironbloom';
+  return (
+    lib.unitsByFaction?.[fac]?.[type] ||
+    lib.unitsByFaction?.ironbloom?.[type] ||
+    lib.units?.[type] ||
+    lib.models?.[type] ||
+    null
+  );
+}
+
 export function buildCpuModels() {
+  const buildingsByFaction = buildFactionBuildings({
+    MeshBuilder,
+    M,
+    addConcretePad,
+    addRoofRailing,
+    addSlitWindow,
+    addPipeBundle,
+    addLatticeLeg,
+    addCantileverCabin,
+    addPadMossCorners,
+    makePart,
+    makeModel,
+  });
+  const unitsByFaction = buildFactionUnits({
+    MeshBuilder,
+    M,
+    makePart,
+    makeModel,
+  });
+  const salvageNode = buildSalvageNode();
+
   return {
     buildings: {
-      yard: buildYard(),
-      power: buildPower(),
-      refinery: buildRefinery(),
-      silo: buildSilo(),
-      extractor: buildExtractor(),
-      salvageNode: buildSalvageNode(),
-      droidbay: buildDroidBay(),
-      factory: buildFactory(),
-      radar: buildRadar(),
-      repairbay: buildRepairBay(),
-      sam: buildSam(),
-      hive: buildHive(),
-      emptower: buildEmpTower(),
-      tech: buildTech(),
-      helipad: buildHelipad(),
-      turret: buildTurret(),
-      obelisk: buildObelisk(),
-      superweapon: buildSuperweapon(),
+      ...buildingsByFaction.ironbloom,
+      salvageNode,
     },
-    units: {
-      harvester: buildHarvester(),
-      droid: buildEnforcerDroid(),
-      rocket: buildRocketDroid(),
-      engineer: buildEngineerDroid(),
-      purge: buildPurgeDroid(),
-      scout: buildScout(),
-      flamer: buildFlamer(),
-      tank: buildTank(),
-      swarmer: buildSwarmer(),
-      empwalker: buildEmpWalker(),
-      siege: buildSiege(),
-      railgun: buildRailgun(),
-      gunship: buildGunship(),
-    },
+    units: unitsByFaction.ironbloom,
+    buildingsByFaction,
+    unitsByFaction,
     crystals: buildCrystals(),
     props: buildProps(),
+    ambient: buildAmbientModels(),
+    debris: buildDebrisModels(),
   };
 }
 
@@ -2206,26 +2652,49 @@ export function createModelLibrary(gl, uploadMeshFn) {
     return { ...part, mesh: uploaded };
   };
 
+  const uploadModel = (model) => {
+    const parts = {};
+    for (const [partName, part] of Object.entries(model.parts)) {
+      parts[partName] = uploadPart(part);
+    }
+    return {
+      ...model,
+      parts,
+      mesh: parts.body ? parts.body.mesh : null,
+    };
+  };
+
   const uploadCategory = (group) => {
     const out = {};
     for (const [id, model] of Object.entries(group)) {
-      const parts = {};
-      for (const [partName, part] of Object.entries(model.parts)) {
-        parts[partName] = uploadPart(part);
-      }
-      out[id] = {
-        ...model,
-        parts,
-        mesh: parts.body ? parts.body.mesh : null,
-      };
+      out[id] = uploadModel(model);
     }
     return out;
   };
 
+  const uploadByFaction = (byFaction) => {
+    const out = {};
+    for (const [fac, group] of Object.entries(byFaction)) {
+      out[fac] = uploadCategory(group);
+    }
+    return out;
+  };
+
+  const buildingsByFaction = uploadByFaction(cpu.buildingsByFaction);
+  const unitsByFaction = uploadByFaction(cpu.unitsByFaction);
+  const salvageNode = uploadModel(cpu.buildings.salvageNode);
+
   return {
-    buildings: uploadCategory(cpu.buildings),
-    units: uploadCategory(cpu.units),
+    buildings: {
+      ...buildingsByFaction.ironbloom,
+      salvageNode,
+    },
+    units: unitsByFaction.ironbloom,
+    buildingsByFaction,
+    unitsByFaction,
     crystals: uploadCategory(cpu.crystals),
     props: uploadCategory(cpu.props),
+    ambient: uploadCategory(cpu.ambient),
+    debris: uploadCategory(cpu.debris),
   };
 }

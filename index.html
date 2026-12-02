@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>POSTFLESH — Vitrix Command</title>
+  <title>MALFUTURE — Vitrix Command</title>
   <link rel="stylesheet" href="./styles/hud.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
     <!-- Zone 1: Top-Left Status & Time Controls -->
     <div id="top-left-hud" class="top-left-hud">
       <header id="tactical-strip" class="comic-panel hud-status-bar" aria-label="Tactical Status Bar">
-        <div class="strip-brand">POSTFLESH</div>
+        <div class="strip-brand">MALFUTURE</div>
         <div class="strip-divider" aria-hidden="true"></div>
         <div class="time-cluster" role="group" aria-label="Simulation Time Controls">
           <div id="match-clock" class="strip-clock" title="Match Time">00:00</div>
@@ -147,14 +147,14 @@
           <div id="inspector-squad-strip" class="squad-strip" hidden></div>
 
           <div class="inspector-actions">
-            <button type="button" id="cmd-attack-move" class="comic-btn cmd-btn" title="Attack-Move (A)">
-              <span class="cmd-key">A</span> ATK-MOVE
+            <button type="button" id="cmd-attack-move" class="comic-btn cmd-btn" title="Attack-Move (G)">
+              <span class="cmd-key">G</span> ATK-MOVE
             </button>
             <button type="button" id="cmd-patrol" class="comic-btn cmd-btn" title="Patrol Route" hidden>
               PATROL
             </button>
-            <button type="button" id="cmd-stop" class="comic-btn cmd-btn" title="Stop (S)">
-              <span class="cmd-key">S</span> STOP
+            <button type="button" id="cmd-stop" class="comic-btn cmd-btn" title="Stop (Z)">
+              <span class="cmd-key">Z</span> STOP
             </button>
             <div id="stance-group" class="stance-group" role="group" aria-label="Combat Stance" hidden>
               <button type="button" id="cmd-stance-agg" class="comic-btn stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue & engage freely" aria-pressed="true">AGG</button>
@@ -309,153 +309,259 @@
     </aside>
   </div>
 
-  <!-- Skirmish Setup Modal -->
+  <!-- Skirmish & Custom Match Lobby Modal -->
   <dialog id="skirmish-dialog" class="comic-dialog skirmish-dialog" aria-labelledby="skirmish-title">
-    <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg compact-banner">
-        <div class="banner-kicker">ORBITAL SILO FRACTURE // +50Y</div>
-        <h1 id="skirmish-title" class="comic-title">POSTFLESH</h1>
-        <p class="banner-sub">VITRIX EXTRACTION &amp; TACTICAL WARFARE</p>
+    <div id="main-menu" class="dialog-chrome lobby-chrome">
+      <div class="dialog-banner halftone-bg lobby-banner">
+        <div class="lobby-banner-left">
+          <div class="banner-kicker">ORBITAL SILO FRACTURE // +50Y · TACTICAL SKIRMISH COMMAND</div>
+          <div class="lobby-title-row">
+            <h1 id="skirmish-title" class="comic-title lobby-title">MALFUTURE</h1>
+            <p class="banner-sub lobby-sub">VITRIX EXTRACTION &amp; ASYMMETRIC WARFARE</p>
+          </div>
+        </div>
+        <div class="lobby-banner-right">
+          <div id="lobby-mode-toggle" class="lobby-mode-toggle" role="tablist" aria-label="Lobby Mode">
+            <button type="button" role="tab" id="btn-mode-solo" class="lobby-mode-btn" data-mode="solo" aria-selected="true" tabindex="0">SOLO SKIRMISH</button>
+            <button type="button" role="tab" id="btn-mode-mp" class="lobby-mode-btn" data-mode="multiplayer" aria-selected="false" tabindex="-1">MULTIPLAYER (P2P)</button>
+          </div>
+          <div id="lobby-summary-pill" class="lobby-summary-pill" aria-live="polite">2P · RUSTBASIN GULCH · FFA · $3,000</div>
+        </div>
       </div>
 
-      <form id="skirmish-form" method="dialog" class="dialog-body skirmish-body">
-        <div class="skirmish-grid">
-          <div class="skirmish-col">
-            <fieldset class="setup-group">
-              <legend>SELECT FACTION</legend>
-              <div class="option-grid two-col">
-                <label class="option-card faction-ironbloom">
-                  <input type="radio" name="faction" value="ironbloom" checked>
-                  <span class="option-card-inner">
-                    <span class="option-header">
-                      <span class="faction-swatch ironbloom"></span>
-                      <strong>IRONBLOOM SYNDICATE</strong>
-                    </span>
-                    <span class="option-desc">Armored blast-plate unionists. +15% unit &amp; building HP, +5% firepower.</span>
-                  </span>
-                </label>
-                <label class="option-card faction-glassbone">
-                  <input type="radio" name="faction" value="glassbone">
-                  <span class="option-card-inner">
-                    <span class="option-header">
-                      <span class="faction-swatch glassbone"></span>
-                      <strong>GLASSBONE COLLECTIVE</strong>
-                    </span>
-                    <span class="option-desc">Hyper-mobile prism runners. +15% unit speed &amp; +20% harvest speed.</span>
-                  </span>
-                </label>
-              </div>
-            </fieldset>
-
-            <fieldset class="setup-group">
-              <legend>THEATER MAP (144×144)</legend>
-              <div class="option-grid three-col">
-                <label class="option-card">
-                  <input type="radio" name="map" value="rustbasin" checked>
-                  <span class="option-card-inner">
-                    <strong>RUSTBASIN GULCH</strong>
-                    <span class="option-desc">Terracotta ridges flanking an acid-seep valley.</span>
-                  </span>
-                </label>
-                <label class="option-card">
-                  <input type="radio" name="map" value="bridgehead">
-                  <span class="option-card-inner">
-                    <strong>ACID BRIDGEHEAD</strong>
-                    <span class="option-desc">Highway causeways over a glowing Vitrix chasm.</span>
-                  </span>
-                </label>
-                <label class="option-card">
-                  <input type="radio" name="map" value="caldera">
-                  <span class="option-card-inner">
-                    <strong>TWIN SEEP CALDERA</strong>
-                    <span class="option-desc">Terraces ringing a volatile molten crater.</span>
-                  </span>
-                </label>
-              </div>
-            </fieldset>
-
-            <fieldset class="setup-group">
-              <legend>AI OPPONENT</legend>
-              <div class="option-grid two-col">
-                <label class="option-card compact">
-                  <input type="radio" name="difficulty" value="normal" checked>
-                  <span class="option-card-inner">
-                    <strong>NORMAL</strong>
-                    <span class="option-desc">Balanced expansion &amp; raid waves.</span>
-                  </span>
-                </label>
-                <label class="option-card compact">
-                  <input type="radio" name="difficulty" value="brutal">
-                  <span class="option-card-inner">
-                    <strong>BRUTAL</strong>
-                    <span class="option-desc">Aggressive resource control &amp; flanking armor.</span>
-                  </span>
-                </label>
-              </div>
-            </fieldset>
+      <form id="skirmish-form" method="dialog" class="dialog-body lobby-body">
+        <div id="autosave-banner" class="autosave-banner" hidden role="region" aria-label="Saved Match Recovery">
+          <div class="autosave-banner-left">
+            <span class="autosave-dot" aria-hidden="true"></span>
+            <span id="autosave-banner-text" class="autosave-banner-text">SAVED MATCH FOUND</span>
           </div>
-
-          <div class="skirmish-col">
-            <fieldset class="setup-group menu-settings-group">
-              <legend>GLOBAL SETTINGS &amp; MODE</legend>
-
-              <div class="setting-row">
-                <label for="menu-master-vol" class="setting-label">
-                  <span>MASTER VOLUME</span>
-                  <output id="menu-val-master-vol" for="menu-master-vol" class="setting-val">85%</output>
-                </label>
-                <input type="range" id="menu-master-vol" class="pf-slider" min="0" max="100" step="1" value="85">
-              </div>
-
-              <div class="setting-row">
-                <label for="menu-sfx-vol" class="setting-label">
-                  <span>SFX VOLUME</span>
-                  <output id="menu-val-sfx-vol" for="menu-sfx-vol" class="setting-val">80%</output>
-                </label>
-                <input type="range" id="menu-sfx-vol" class="pf-slider" min="0" max="100" step="1" value="80">
-              </div>
-
-              <div class="setting-row">
-                <label for="menu-music-vol" class="setting-label">
-                  <span>MUSIC VOLUME</span>
-                  <output id="menu-val-music-vol" for="menu-music-vol" class="setting-val">50%</output>
-                </label>
-                <input type="range" id="menu-music-vol" class="pf-slider" min="0" max="100" step="1" value="50">
-              </div>
-
-              <div class="setting-switch-row">
-                <span class="switch-label">GRAPHICS QUALITY</span>
-                <div id="menu-quality" class="quality-group" role="group" aria-label="Menu Graphics Quality">
-                  <button type="button" class="comic-btn quality-btn" data-quality="low">LOW</button>
-                  <button type="button" class="comic-btn quality-btn" data-quality="medium">MED</button>
-                  <button type="button" class="comic-btn quality-btn active" data-quality="high">HIGH</button>
-                </div>
-              </div>
-
-              <div class="setting-switch-row">
-                <label for="menu-outlines" class="switch-label">COMIC INK OUTLINES</label>
-                <input type="checkbox" switch id="menu-outlines" class="pf-switch" checked>
-              </div>
-              <div class="setting-switch-row">
-                <label for="menu-shadows" class="switch-label">DYNAMIC SHADOWS</label>
-                <input type="checkbox" switch id="menu-shadows" class="pf-switch" checked>
-              </div>
-              <div class="setting-switch-row">
-                <label for="menu-bloom" class="switch-label">NEON BLOOM GLOW</label>
-                <input type="checkbox" switch id="menu-bloom" class="pf-switch" checked>
-              </div>
-
-              <div class="setting-switch-row dev-switch-row">
-                <label for="menu-dev-mode" class="switch-label dev-label">DEV MODE (FREE &amp; INSTANT)</label>
-                <input type="checkbox" switch id="menu-dev-mode" class="pf-switch">
-              </div>
-            </fieldset>
+          <div class="autosave-banner-actions">
+            <button type="button" id="btn-discard-autosave" class="comic-btn autosave-discard-btn">DISCARD</button>
+            <button type="button" id="btn-resume-autosave" class="comic-btn dialog-btn primary autosave-resume-btn">RESUME MATCH</button>
           </div>
         </div>
 
-        <div class="dialog-actions">
-          <button type="submit" id="btn-resume-skirmish" value="cancel" class="comic-btn dialog-btn secondary" hidden>RESUME BATTLE</button>
-          <button type="submit" id="btn-deploy-skirmish" value="deploy" class="comic-btn dialog-btn primary" autofocus>DEPLOY COMMAND</button>
+        <!-- Multiplayer (P2P) Connection Bar & Collapsible Direct SDP Drawer -->
+        <section id="mp-bar" class="mp-bar" hidden aria-label="Peer-to-Peer Multiplayer Connection">
+          <div id="mp-offline-card" class="mp-row">
+            <div class="mp-field-inline">
+              <label for="mp-callsign" class="mp-inline-label">CALLSIGN</label>
+              <input type="text" id="mp-callsign" class="lobby-seed-input mp-callsign-input" value="Commander" maxlength="18" spellcheck="false" autocomplete="off" placeholder="Commander">
+            </div>
+            <button type="button" id="btn-mp-host" class="comic-btn dialog-btn primary mp-action-btn">HOST GAME</button>
+            <div class="mp-divider" aria-hidden="true"></div>
+            <div class="mp-field-inline">
+              <label for="mp-room-input" class="mp-inline-label">ROOM CODE</label>
+              <input type="text" id="mp-room-input" class="lobby-seed-input mp-room-input" maxlength="12" spellcheck="false" autocomplete="off" placeholder="MALF-XXXX">
+            </div>
+            <button type="button" id="btn-mp-join" class="comic-btn mp-action-btn mp-join-btn">JOIN GAME</button>
+            <button type="button" id="btn-mp-sdp-toggle" class="comic-btn mp-sdp-toggle-btn" aria-expanded="false" title="Direct Offline SDP Handshake for firewalled networks">SDP ▾</button>
+          </div>
+
+          <div id="mp-live-bar" class="mp-row mp-live-row" hidden>
+            <div class="mp-live-left">
+              <button type="button" id="mp-room-code-badge" class="mp-room-badge" title="Click to copy Room Code">MALF-XXXX</button>
+              <button type="button" id="btn-mp-copy-code" class="comic-btn mp-mini-btn">COPY CODE</button>
+              <button type="button" id="btn-mp-copy-link" class="comic-btn mp-mini-btn">COPY INVITE LINK</button>
+              <span id="mp-status-pill" class="mp-status-pill" aria-live="polite">HOSTING · 1/2 · 0ms</span>
+            </div>
+            <div class="mp-live-right">
+              <button type="button" id="btn-mp-sdp-toggle-live" class="comic-btn mp-mini-btn" aria-expanded="false" title="Direct Offline SDP Handshake">DIRECT SDP ▾</button>
+              <button type="button" id="btn-mp-leave" class="comic-btn mp-mini-btn danger-btn">LEAVE ROOM</button>
+            </div>
+          </div>
+
+          <div id="mp-sdp-drawer" class="mp-sdp-drawer" hidden>
+            <div class="mp-sdp-col">
+              <div class="mp-sdp-head">
+                <span>1. HOST: CREATE OFFER TOKEN</span>
+                <button type="button" id="btn-mp-manual-offer" class="comic-btn mp-mini-btn">CREATE OFFER</button>
+              </div>
+              <textarea id="mp-manual-offer-out" class="mp-sdp-text" rows="2" readonly placeholder="Click Create Offer to generate MF-OFFER-... token"></textarea>
+            </div>
+            <div class="mp-sdp-col">
+              <div class="mp-sdp-head">
+                <span>2. GUEST: PASTE OFFER → ANSWER</span>
+                <button type="button" id="btn-mp-manual-accept" class="comic-btn mp-mini-btn">ACCEPT OFFER</button>
+              </div>
+              <textarea id="mp-manual-offer-in" class="mp-sdp-text" rows="1" placeholder="Paste MF-OFFER-... here"></textarea>
+              <textarea id="mp-manual-answer-out" class="mp-sdp-text" rows="1" readonly placeholder="Generated MF-ANSWER-... appears here"></textarea>
+            </div>
+            <div class="mp-sdp-col">
+              <div class="mp-sdp-head">
+                <span>3. HOST: PASTE ANSWER → CONNECT</span>
+                <button type="button" id="btn-mp-manual-complete" class="comic-btn mp-mini-btn">COMPLETE</button>
+              </div>
+              <textarea id="mp-manual-answer-in" class="mp-sdp-text" rows="2" placeholder="Paste Guest MF-ANSWER-... here"></textarea>
+            </div>
+          </div>
+        </section>
+
+        <div class="lobby-grid">
+          <!-- Left Column: Theater, Pre-Built / Procedural Map Selector & Live Tactical Preview -->
+          <div class="lobby-col lobby-col-map">
+            <section class="lobby-panel lobby-theater-panel" aria-label="Theater and Map Selection">
+              <div class="lobby-panel-head">
+                <span class="lobby-panel-title">THEATER &amp; MAP SELECTION</span>
+                <span class="lobby-panel-meta">144×144 SECTOR</span>
+              </div>
+
+              <div id="lobby-map-tabs" class="lobby-tablist" role="tablist" aria-label="Map Category">
+                <button type="button" role="tab" id="tab-map-2p" class="lobby-tab" data-category="2" aria-selected="true" tabindex="0">2P</button>
+                <button type="button" role="tab" id="tab-map-3p" class="lobby-tab" data-category="3" aria-selected="false" tabindex="-1">3P</button>
+                <button type="button" role="tab" id="tab-map-4p" class="lobby-tab" data-category="4" aria-selected="false" tabindex="-1">4P</button>
+                <button type="button" role="tab" id="tab-map-6p" class="lobby-tab" data-category="6" aria-selected="false" tabindex="-1">6P</button>
+                <button type="button" role="tab" id="tab-map-procedural" class="lobby-tab lobby-tab-proc" data-category="procedural" aria-selected="false" tabindex="-1">CUSTOM PROCEDURAL</button>
+              </div>
+
+              <div id="lobby-prebuilt-panel" class="lobby-tabpanel" role="tabpanel" aria-labelledby="tab-map-2p">
+                <div id="lobby-map-cards" class="lobby-map-cards"></div>
+              </div>
+
+              <div id="lobby-procedural-panel" class="lobby-tabpanel" role="tabpanel" aria-labelledby="tab-map-procedural" hidden>
+                <div class="proc-controls-grid">
+                  <div class="proc-field proc-field-wide">
+                    <span class="proc-label">PLAYER COUNT</span>
+                    <div id="proc-players-group" class="lobby-seg-group" role="group" aria-label="Procedural Player Count">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-players="2" aria-pressed="true">2P</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-players="3" aria-pressed="false">3P</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-players="4" aria-pressed="false">4P</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-players="6" aria-pressed="false">6P</button>
+                    </div>
+                  </div>
+
+                  <div class="proc-field">
+                    <label for="proc-theme" class="proc-label">BIOME THEME</label>
+                    <select id="proc-theme" name="procTheme" class="lobby-select">
+                      <option value="megacity" selected>Megacity</option>
+                      <option value="wasteland">Wasteland</option>
+                      <option value="acid_marsh">Acid Marsh</option>
+                      <option value="voltaic_caldera">Voltaic Caldera</option>
+                    </select>
+                  </div>
+
+                  <div class="proc-field">
+                    <label for="proc-resources" class="proc-label">RESOURCE RICHNESS</label>
+                    <select id="proc-resources" name="procResources" class="lobby-select">
+                      <option value="scarce">Scarce</option>
+                      <option value="standard" selected>Standard</option>
+                      <option value="rich">Rich</option>
+                      <option value="abundant">Abundant</option>
+                    </select>
+                  </div>
+
+                  <div class="proc-field">
+                    <label for="proc-urban" class="proc-label">URBAN DENSITY</label>
+                    <select id="proc-urban" name="procUrban" class="lobby-select">
+                      <option value="sparse">Sparse</option>
+                      <option value="standard" selected>Standard</option>
+                      <option value="dense">Dense</option>
+                    </select>
+                  </div>
+
+                  <div class="proc-field">
+                    <label for="proc-water" class="proc-label">ACID / WATER</label>
+                    <select id="proc-water" name="procWater" class="lobby-select">
+                      <option value="dry">Dry</option>
+                      <option value="rivers" selected>Rivers</option>
+                      <option value="islands">Islands</option>
+                    </select>
+                  </div>
+
+                  <div class="proc-field proc-field-wide">
+                    <label for="proc-seed" class="proc-label">MAP SEED</label>
+                    <div class="proc-seed-row">
+                      <input type="text" id="proc-seed" name="procSeed" class="lobby-seed-input" value="1337" maxlength="16" spellcheck="false" autocomplete="off">
+                      <button type="button" id="btn-proc-randomize" class="comic-btn proc-rand-btn" title="Generate Random Map Seed">🎲 RANDOMIZE</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="lobby-panel lobby-preview-panel" aria-label="Live Tactical Map Preview">
+              <div class="lobby-preview-wrap">
+                <div class="lobby-preview-canvas-frame">
+                  <canvas id="lobby-map-preview" width="240" height="240" aria-label="Live Tactical Minimap Preview"></canvas>
+                  <div class="minimap-corner tl" aria-hidden="true"></div>
+                  <div class="minimap-corner tr" aria-hidden="true"></div>
+                  <div class="minimap-corner bl" aria-hidden="true"></div>
+                  <div class="minimap-corner br" aria-hidden="true"></div>
+                  <span id="lobby-preview-badge" class="lobby-preview-badge">2P · WASTELAND</span>
+                </div>
+                <div class="lobby-preview-intel">
+                  <div class="lobby-preview-head">
+                    <strong id="lobby-preview-name">RUSTBASIN GULCH</strong>
+                    <span id="lobby-preview-tag" class="lobby-tag-chip">CLASSIC VALLEY</span>
+                  </div>
+                  <p id="lobby-preview-desc" class="lobby-preview-desc">Overgrown terracotta ridges flanking a luminous acid-seep valley with twin bridge crossings.</p>
+                  <dl id="lobby-preview-specs" class="lobby-preview-specs"></dl>
+                  <div id="lobby-spawn-legend" class="lobby-spawn-legend" aria-label="Spawn Locations"></div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Right Column: Player & AI Roster, Faction Brief & Match Settings -->
+          <div class="lobby-col lobby-col-roster">
+            <section class="lobby-panel lobby-roster-panel" aria-label="Commander Roster">
+              <div class="lobby-panel-head">
+                <span class="lobby-panel-title">COMMANDER ROSTER <span id="lobby-roster-count" class="lobby-roster-count">2 SLOTS</span></span>
+                <div id="lobby-team-presets" class="lobby-team-presets" role="group" aria-label="Alliance Presets"></div>
+              </div>
+              <div class="lobby-roster-cols" aria-hidden="true">
+                <span>COMMANDER</span>
+                <span>FACTION</span>
+                <span>AI LEVEL</span>
+                <span>ALLIANCE</span>
+              </div>
+              <div id="lobby-roster-list" class="lobby-roster-list"></div>
+            </section>
+
+            <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief" aria-label="Selected Faction Brief" aria-live="polite"></section>
+
+            <section id="mp-chat-panel" class="lobby-panel mp-chat-panel" hidden aria-label="Multiplayer Lobby Chat">
+              <div id="mp-chat-log" class="mp-chat-log" role="log" aria-live="polite"></div>
+              <div class="mp-chat-input-row">
+                <input type="text" id="mp-chat-input" class="lobby-seed-input mp-chat-input" maxlength="200" autocomplete="off" placeholder="Send lobby message (Enter)...">
+                <button type="button" id="btn-mp-chat-send" class="comic-btn mp-mini-btn">SEND</button>
+              </div>
+            </section>
+
+            <section class="lobby-panel lobby-options-panel" aria-label="Match Options">
+              <div class="lobby-options-row">
+                <div class="lobby-credits-block">
+                  <span class="lobby-opt-label">STARTING CREDITS</span>
+                  <div id="lobby-credits-group" class="lobby-seg-group" role="group" aria-label="Starting Credits">
+                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="1500" aria-pressed="false">$1,500</button>
+                    <button type="button" class="comic-btn lobby-seg-btn active" data-credits="3000" aria-pressed="true">$3,000</button>
+                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="6000" aria-pressed="false">$6,000</button>
+                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="12000" aria-pressed="false">$12,000</button>
+                  </div>
+                </div>
+
+                <div class="lobby-dev-block">
+                  <label for="menu-dev-mode" class="switch-label dev-label">DEV MODE (FREE)</label>
+                  <input type="checkbox" switch id="menu-dev-mode" class="pf-switch">
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div class="dialog-actions lobby-actions">
+          <div class="lobby-actions-left">
+            <button type="button" id="btn-lobby-settings" class="comic-btn dialog-btn secondary">⚙ SETTINGS</button>
+            <button type="button" id="btn-lobby-help" class="comic-btn dialog-btn secondary">FIELD MANUAL</button>
+          </div>
+          <div class="lobby-actions-right">
+            <span id="mp-offline-hint" class="mp-footer-hint" hidden>HOST OR JOIN A P2P ROOM ABOVE</span>
+            <span id="mp-guest-wait-label" class="mp-footer-hint" hidden>WAITING FOR HOST TO LAUNCH...</span>
+            <button type="button" id="btn-mp-ready" class="comic-btn dialog-btn secondary" hidden>READY</button>
+            <button type="button" id="btn-mp-launch" class="comic-btn dialog-btn primary lobby-deploy-btn" hidden>LAUNCH MULTIPLAYER MATCH</button>
+            <button type="submit" id="btn-resume-skirmish" value="cancel" class="comic-btn dialog-btn secondary" hidden>RESUME BATTLE</button>
+            <button type="submit" id="btn-deploy-skirmish" value="deploy" class="comic-btn dialog-btn primary lobby-deploy-btn" autofocus>DEPLOY SKIRMISH</button>
+          </div>
         </div>
       </form>
     </div>
@@ -484,7 +590,7 @@
               <div><dt>WASD / Arrows</dt><dd>Pan tactical camera (or Middle-Mouse drag)</dd></div>
               <div><dt>Wheel / Q E / R</dt><dd>Zoom height / Nudge yaw ±20° / Reset yaw</dd></div>
               <div><dt>1–5 / Ctrl+1–5</dt><dd>Recall control group (2× to center) / Assign group</dd></div>
-              <div><dt>A / S / X / V / C</dt><dd>Attack-Move / Stop / EMP Shockwave / Recon Sweep / Catalyst Strike</dd></div>
+              <div><dt>G / Z / X / V / C</dt><dd>Attack-Move / Stop / EMP Shockwave / Recon Sweep / Catalyst Strike</dd></div>
               <div><dt>I / F2 / T / H</dt><dd>Jump Harvester / All Combat / Tech Tree / Home Yard</dd></div>
               <div><dt>Space / P / B / M / N / O / F</dt><dd>Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug</dd></div>
             </dl>

@@ -143,10 +143,19 @@ export function bindVertexLayout(gl) {
 
 /**
  * Upload an indexed mesh using the standard 14-float vertex layout and Uint32 indices.
+ * Pass `{ dynamic: true }` for meshes whose vertex buffer is updated via gl.bufferSubData.
  */
-export function uploadMesh(gl, { vertices, indices }, usage = gl.STATIC_DRAW) {
+export function uploadMesh(gl, cpuMesh, options = {}) {
+  const { vertices, indices } = cpuMesh;
   const vertData = vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
   const idxData = indices instanceof Uint32Array ? indices : new Uint32Array(indices);
+  const vboUsage =
+    typeof options === 'number'
+      ? options
+      : options?.dynamic
+        ? gl.DYNAMIC_DRAW
+        : gl.STATIC_DRAW;
+  const eboUsage = typeof options === 'number' ? options : gl.STATIC_DRAW;
 
   const vao = gl.createVertexArray();
   const vbo = gl.createBuffer();
@@ -155,11 +164,11 @@ export function uploadMesh(gl, { vertices, indices }, usage = gl.STATIC_DRAW) {
   gl.bindVertexArray(vao);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, vertData, usage);
+  gl.bufferData(gl.ARRAY_BUFFER, vertData, vboUsage);
   bindVertexLayout(gl);
 
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxData, usage);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxData, eboUsage);
 
   gl.bindVertexArray(null);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);

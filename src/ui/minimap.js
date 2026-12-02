@@ -4,7 +4,7 @@
  * alert ping rings, and live white camera frustum trapezoid.
  */
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
-import { PALETTE } from '../assets/palette.js';
+import { PALETTE, getTeamColor } from '../assets/palette.js';
 
 const BIOME_RGB = {
   0: [196, 115, 77],   // BIOME.DIRT
@@ -52,6 +52,15 @@ export class MinimapController {
     this._fogImage = this._fogCtx.createImageData(MAP_SIZE, MAP_SIZE);
     this._lastFogSim = null;
     this._lastFogVer = null;
+
+    this._influenceCanvas = document.createElement('canvas');
+    this._influenceCanvas.width = MAP_SIZE;
+    this._influenceCanvas.height = MAP_SIZE;
+    this._influenceCtx = this._influenceCanvas.getContext('2d');
+    this._influenceImage = this._influenceCtx.createImageData(MAP_SIZE, MAP_SIZE);
+    this._lastInfSim = null;
+    this._lastInfVer = -1;
+    this._appEl = typeof document !== 'undefined' ? document.getElementById('app') : null;
 
     this._draggingLeft = false;
     this._bindEvents();
@@ -107,10 +116,12 @@ export class MinimapController {
     this._lastCrystalFogVer = null;
     this._lastFogSim = null;
     this._lastFogVer = null;
+    this._lastInfSim = null;
+    this._lastInfVer = -1;
   }
 
   _bakeTerrain(sim) {
-    const mapKey = sim.map?.id || sim.mapId || sim.mapName || sim.seed || 'default';
+    const mapKey = `${sim.map?.id || sim.mapId || sim.mapName || 'default'}:${sim.map?.seed ?? sim.seed ?? 0}`;
     if (this._terrainMapId === mapKey && sim._minimapDirty !== true) return;
     this._terrainMapId = mapKey;
     sim._minimapDirty = false;
@@ -160,7 +171,7 @@ export class MinimapController {
     const ctx = this.ctx;
     const W = this.canvas.width;
     const H = this.canvas.height;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
 
     this._bakeTerrain(sim);
 
@@ -244,6 +255,66 @@ export class MinimapController {
       ctx.drawImage(this._fogCanvas, 0, 0, W, H);
     }
 
+    // Unified Base Influence Frontier contour (cached offscreen; bright while placing, subtle otherwise)
+    const infField = sim.influenceField;
+    if (infField && infField.length >= MAP_SIZE * MAP_SIZE) {
+      const infVer = sim._influenceVersion ?? (sim.buildings?.length || 0);
+      const needsInfRebuild =
+        this._lastInfSim !== sim ||
+        this._lastInfVer !== infVer ||
+        Boolean(sim.influenceDirty);
+
+      if (needsInfRebuild) {
+        const iData = this._influenceImage.data;
+        const teamHex = this._teamColorHex(sim, playerTeam);
+        const hr = parseInt(teamHex.slice(1, 3), 16) || 44;
+        const hg = parseInt(teamHex.slice(3, 5), 16) || 246;
+        const hb = parseInt(teamHex.slice(5, 7), 16) || 255;
+        const rCol = Math.round(hr * 0.55 + 44 * 0.45);
+        const gCol = Math.round(hg * 0.55 + 246 * 0.45);
+        const bCol = Math.round(hb * 0.55 + 255 * 0.45);
+
+        for (let z = 0; z < MAP_SIZE; z++) {
+          const row = z * MAP_SIZE;
+          for (let x = 0; x < MAP_SIZE; x++) {
+            const idx = row + x;
+            const p = idx * 4;
+            const v = infField[idx];
+            if (v >= 128) {
+              const isEdge =
+                (x > 0 && infField[idx - 1] < 128) ||
+                (x < MAP_SIZE - 1 && infField[idx + 1] < 128) ||
+                (z > 0 && infField[idx - MAP_SIZE] < 128) ||
+                (z < MAP_SIZE - 1 && infField[idx + MAP_SIZE] < 128);
+              if (isEdge) {
+                iData[p] = rCol;
+                iData[p + 1] = gCol;
+                iData[p + 2] = bCol;
+                iData[p + 3] = 255;
+              } else {
+                iData[p] = rCol;
+                iData[p + 1] = gCol;
+                iData[p + 2] = bCol;
+                iData[p + 3] = 26;
+              }
+            } else {
+              iData[p + 3] = 0;
+            }
+          }
+        }
+        this._influenceCtx.putImageData(this._influenceImage, 0, 0);
+        this._lastInfSim = sim;
+        this._lastInfVer = infVer;
+      }
+
+      const isPlacing = (this._appEl?.dataset?.cursor === 'place');
+      ctx.save();
+      ctx.globalAlpha = isPlacing ? 0.92 : 0.28;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this._influenceCanvas, 0, 0, W, H);
+      ctx.restore();
+    }
+
     // Buildings
     const buildings = sim.buildings || [];
     for (const b of buildings) {
@@ -252,7 +323,7 @@ export class MinimapController {
       const btz = b.tz ?? Math.floor((b.wz ?? b.z ?? 0) / TILE_SIZE);
       const bw = b.w ?? 2;
       const bh = b.h ?? 2;
-      if (b.team !== playerTeam && fog) {
+      if (!this._isFriendlyTeam(sim, b.team) && fog) {
         let seen = false;
         for (let dz = 0; dz < bh && !seen; dz++) {
           for (let dx = 0; dx < bw; dx++) {
@@ -282,7 +353,7 @@ export class MinimapController {
       const wz = u.wz ?? u.z ?? 0;
       const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
       const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
-      if (u.team !== playerTeam && fog && fog[tz * MAP_SIZE + tx] < 2) continue;
+      if (!this._isFriendlyTeam(sim, u.team) && fog && fog[tz * MAP_SIZE + tx] < 2) continue;
 
       const px = (wx / WORLD_SIZE) * W;
       const py = (wz / WORLD_SIZE) * H;
@@ -331,46 +402,28 @@ export class MinimapController {
       ctx.strokeStyle = '#111318';
       ctx.lineWidth = 2.2;
       ctx.stroke();
-      ctx.fillStyle = sn.owner === 0 ? '#a8ff4a' : sn.owner === 1 ? '#ff463d' : '#f5c438';
+      ctx.fillStyle = sn.owner >= 0
+        ? (sn.owner === playerTeam ? '#a8ff4a' : this._teamColorHex(sim, sn.owner))
+        : '#f5c438';
       ctx.fill();
       ctx.restore();
     }
 
-    // Pulsing cyan Recon Sweep zones
+    // Active Recon Sweep Tactical Phosphor Radar Discs
     const reconZones = sim.reconZones || [];
-    for (const z of reconZones) {
+    for (let i = 0; i < reconZones.length; i++) {
+      const z = reconZones[i];
       if (!z || (z.life != null && z.life <= 0)) continue;
-      if (z.team != null && z.team !== playerTeam) continue;
+      if (z.team != null && !this._isFriendlyTeam(sim, z.team)) continue;
       const rx = ((z.x ?? z.wx ?? 0) / WORLD_SIZE) * W;
       const ry = ((z.z ?? z.wz ?? 0) / WORLD_SIZE) * H;
       const worldR = z.radius ?? ((z.radiusTiles ?? 13) * TILE_SIZE);
-      const pr = Math.max(6, (worldR / WORLD_SIZE) * W);
-      const pulse = (timeSec * 0.85) % 1;
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(44, 246, 255, 0.14)';
-      ctx.beginPath();
-      ctx.arc(rx, ry, pr, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#2cf6ff';
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.arc(rx, ry, pr, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.globalAlpha = 1 - pulse;
-      ctx.strokeStyle = '#c6ffff';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(rx, ry, pr * (0.25 + 0.75 * pulse), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      const pr = Math.max(8, (worldR / WORLD_SIZE) * W);
+      const fade = z.life != null && z.life < 1.2 ? clamp(z.life / 1.2, 0.2, 1.0) : 1.0;
+      this._drawRadarSweep(ctx, rx, ry, pr, timeSec * 1.95 + i * 1.7, 0.95 * fade);
     }
 
-    // Orbiting LEO Satellite Ground-Track & Footprint
+    // Orbiting LEO Satellite Ground-Track & Tactical Phosphor Radar Sweep
     const sat = sim.orbitalSat;
     if (sat && sat.active) {
       const x0 = (sat.startX / WORLD_SIZE) * W;
@@ -380,34 +433,90 @@ export class MinimapController {
       const sx = (sat.x / WORLD_SIZE) * W;
       const sy = (sat.z / WORLD_SIZE) * H;
       const worldR = ((sim.teams?.[playerTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles) || 22) * TILE_SIZE;
-      const pr = Math.max(8, (worldR / WORLD_SIZE) * W);
+      const pr = Math.max(10, (worldR / WORLD_SIZE) * W);
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(44, 246, 255, 0.38)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(44, 246, 255, 0.34)';
+      ctx.lineWidth = 1.1;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.restore();
 
-      ctx.fillStyle = 'rgba(44, 246, 255, 0.12)';
-      ctx.strokeStyle = '#2cf6ff';
-      ctx.lineWidth = 1.5;
+      this._drawRadarSweep(ctx, sx, sy, pr, timeSec * 1.25, 0.88);
+    }
+
+    // Tactical Radar Alert Pings (sim.alertPings: expanding concentric rings + flashing crosshair diamond)
+    const alertPings = sim.alertPings || [];
+    for (let i = 0; i < alertPings.length; i++) {
+      const p = alertPings[i];
+      if (!p) continue;
+      const life = p.life ?? (p.duration != null && p.createdAt != null ? (p.duration - (timeSec - p.createdAt)) : 1);
+      if (life <= 0) continue;
+      const duration = Math.max(0.5, p.duration ?? p.maxLife ?? 5.5);
+      const age = Math.max(0, duration - life);
+      const fade = clamp(life < 1.0 ? life : 1.0, 0, 1);
+      const px = ((p.x ?? p.wx ?? 0) / WORLD_SIZE) * W;
+      const py = ((p.z ?? p.wz ?? 0) / WORLD_SIZE) * H;
+      const kind = p.kind || 'enemy';
+      const primaryCol =
+        kind === 'attack' || kind === 'enemy'
+          ? '#ff3b5c'
+          : kind === 'unit_attack'
+            ? '#ffae2b'
+            : kind === 'superweapon'
+              ? '#c842ff'
+              : '#2cf6ff';
+      const secondaryCol = kind === 'superweapon' ? '#2cf6ff' : primaryCol;
+
+      ctx.save();
+      // 2 staggered expanding concentric radar ping rings
+      for (let rIdx = 0; rIdx < 2; rIdx++) {
+        const phase = (age * 1.45 + rIdx * 0.5) % 1;
+        const radius = 3.5 + phase * 19.0;
+        ctx.strokeStyle = rIdx === 0 ? primaryCol : secondaryCol;
+        ctx.lineWidth = rIdx === 0 ? 2.2 : 1.5;
+        ctx.globalAlpha = (1 - phase) * 0.95 * fade;
+        ctx.beginPath();
+        ctx.arc(px, py, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Flashing tactical crosshair diamond
+      const flash = 0.45 + 0.55 * Math.abs(Math.sin(timeSec * 12.0 + i * 1.3));
+      const d = 4.6;
+      ctx.globalAlpha = flash * fade;
+      ctx.strokeStyle = '#111318';
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.arc(sx, sy, pr, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(px, py - d);
+      ctx.lineTo(px + d, py);
+      ctx.lineTo(px, py + d);
+      ctx.lineTo(px - d, py);
+      ctx.closePath();
       ctx.stroke();
 
-      ctx.fillStyle = '#c6ffff';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2.4, 0, Math.PI * 2);
+      ctx.fillStyle = primaryCol;
       ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(px - d - 3, py);
+      ctx.lineTo(px - d + 0.5, py);
+      ctx.moveTo(px + d - 0.5, py);
+      ctx.lineTo(px + d + 3, py);
+      ctx.moveTo(px, py - d - 3);
+      ctx.lineTo(px, py - d + 0.5);
+      ctx.moveTo(px, py + d - 0.5);
+      ctx.lineTo(px, py + d + 3);
+      ctx.stroke();
       ctx.restore();
     }
 
-    // Alert ping rings
+    // Legacy alert ping rings
     const alerts = sim.alerts || [];
     for (const a of alerts) {
       const age = timeSec - (a.time ?? 0);
@@ -430,10 +539,105 @@ export class MinimapController {
     this._drawCameraFrustum(ctx, camera, W, H);
   }
 
+  _isFriendlyTeam(sim, teamId) {
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    if (teamId === playerTeam) return true;
+    if (typeof sim.isEnemyTeam === 'function') return !sim.isEnemyTeam(playerTeam, teamId);
+    const pAll = sim.teams?.[playerTeam]?.allianceTeam;
+    const oAll = sim.teams?.[teamId]?.allianceTeam;
+    if (pAll !== undefined && oAll !== undefined) return pAll === oAll;
+    return false;
+  }
+
   _teamColorHex(sim, team) {
-    const teamObj = sim.teams?.[team] || sim.players?.[team];
-    const faction = teamObj?.faction || (team === 0 ? 'ironbloom' : 'glassbone');
-    return PALETTE.factions[faction]?.primaryHex || (team === 0 ? '#e25236' : '#2b9bf0');
+    const teams = Array.isArray(sim?.teams) ? sim.teams : [];
+    const teamObj = teams[team] || sim.players?.[team] || null;
+    const defaultFaction = team === 1 ? 'glassbone' : team === 2 ? 'chitin' : 'ironbloom';
+    const faction = teamObj?.faction || defaultFaction;
+    const isTwoPlayerDistinct =
+      teams.length <= 2 &&
+      (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
+    if (isTwoPlayerDistinct && team <= 1) {
+      return PALETTE.factions[faction]?.primaryHex || (team === 0 ? '#e25236' : '#2b9bf0');
+    }
+    return getTeamColor(teamObj?.colorIndex ?? team).primaryHex;
+  }
+
+  _drawRadarSweep(ctx, cx, cy, pr, sweepAngle, alpha = 1.0) {
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+
+    // Subtle dark-teal radar scope disc
+    ctx.fillStyle = 'rgba(20, 195, 220, 0.10)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, pr, 0, Math.PI * 2);
+    ctx.fill();
+
+    // ~72 deg exponential phosphor afterglow wedge trailing behind clockwise beam
+    const wedgeSpan = 1.26;
+    const steps = 8;
+    for (let s = 0; s < steps; s++) {
+      const t0 = s / steps;
+      const t1 = (s + 1) / steps;
+      const a0 = sweepAngle - t1 * wedgeSpan;
+      const a1 = sweepAngle - t0 * wedgeSpan;
+      const wAlpha = Math.exp(-t0 * 3.1) * 0.36;
+      ctx.fillStyle = `rgba(44, 246, 255, ${wAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, pr, a0, a1);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Concentric range rings at 0.33, 0.66 (subtle) and 1.0 (crisp perimeter)
+    ctx.strokeStyle = 'rgba(44, 246, 255, 0.36)';
+    ctx.lineWidth = 0.85;
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, pr * 0.33, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, pr * 0.66, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Faint tactical crosshair axes
+    ctx.strokeStyle = 'rgba(44, 246, 255, 0.24)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(cx - pr, cy);
+    ctx.lineTo(cx - pr * 0.14, cy);
+    ctx.moveTo(cx + pr * 0.14, cy);
+    ctx.lineTo(cx + pr, cy);
+    ctx.moveTo(cx, cy - pr);
+    ctx.lineTo(cx, cy - pr * 0.14);
+    ctx.moveTo(cx, cy + pr * 0.14);
+    ctx.lineTo(cx, cy + pr);
+    ctx.stroke();
+
+    // Outer perimeter ring
+    ctx.strokeStyle = '#2cf6ff';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, pr, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Single-radius leading scan beam (center -> perimeter)
+    ctx.strokeStyle = '#d6ffff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(sweepAngle) * pr, cy + Math.sin(sweepAngle) * pr);
+    ctx.stroke();
+
+    // Center lock dot
+    ctx.fillStyle = '#d6ffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
   }
 
   _drawCameraFrustum(ctx, camera, W, H) {

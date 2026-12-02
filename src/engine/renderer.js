@@ -17,8 +17,9 @@ import {
   Mat4,
   Vec3,
 } from './math.js';
-import { PALETTE } from '../assets/palette.js';
+import { PALETTE, getTeamColor, hexToRgb } from '../assets/palette.js';
 import { BUILDINGS, UNITS } from '../game/config.js';
+import { buildTerrainMesh, deformTerrainVertices } from '../game/mapGen.js';
 import {
   VERTEX_STRIDE_FLOATS,
   createGL,
@@ -57,6 +58,7 @@ import {
 const SHADOW_RES = 2048;
 const MAX_CRYSTAL_INSTANCES = 8192;
 const MAX_POINT_LIGHTS = 8;
+const MAX_PARTICLES = 900;
 
 const TILE_COLOR_MAP = {
   0: PALETTE.terrain.dirt,
@@ -93,6 +95,7 @@ function getFactionColors(faction) {
     primary: f.primary,
     secondary: f.secondary,
     accent: f.accent,
+    glow: f.glow || f.secondary,
   };
 }
 
@@ -104,6 +107,85 @@ function encodeObjectId(index) {
   const slot = 1 + (index % 254);
   return slot / 255.0;
 }
+
+const ICON_STUDIO_VS = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec3 aColor;
+layout(location = 4) in vec3 aFlags;
+
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+uniform mat3 uNormalMat;
+
+out vec3 vWorldPos;
+out vec3 vWorldNormal;
+out vec3 vColor;
+out vec3 vFlags;
+
+void main() {
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  vWorldNormal = normalize(uNormalMat * aNormal);
+  vColor = aColor;
+  vFlags = aFlags;
+  gl_Position = uViewProj * wp;
+}
+`;
+
+const ICON_STUDIO_FS = /* glsl */ `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vWorldNormal;
+in vec3 vColor;
+in vec3 vFlags;
+
+uniform vec3 uCamPos;
+uniform vec3 uFactionPrimary;
+uniform vec3 uFactionSecondary;
+uniform vec3 uFactionAccent;
+
+out vec4 outColor;
+
+void main() {
+  float fMask = vFlags.z;
+  vec3 baseColor = vColor;
+  if (fMask > 0.01) {
+    if (fMask <= 1.05) {
+      baseColor = mix(vColor, uFactionPrimary, clamp(fMask, 0.0, 1.0));
+    } else if (fMask <= 2.2) {
+      baseColor = mix(uFactionPrimary, uFactionSecondary, clamp(fMask - 1.0, 0.0, 1.0));
+    } else {
+      baseColor = uFactionAccent;
+    }
+  }
+
+  vec3 N = normalize(vWorldNormal);
+  vec3 V = normalize(uCamPos - vWorldPos);
+  vec3 L = normalize(vec3(0.58, 0.76, 0.42));
+  vec3 L2 = normalize(vec3(-0.62, 0.25, -0.55));
+  float ndl = dot(N, L);
+  float band = ndl > 0.42 ? 1.12 : (ndl > 0.02 ? 0.86 : 0.56);
+  float fill = max(dot(N, L2), 0.0) * 0.22;
+  float fresnel = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.4);
+  vec3 rimCol = mix(uFactionSecondary, vec3(0.72, 0.92, 1.0), 0.35);
+
+  vec3 col = baseColor * (band + fill) + rimCol * fresnel * 0.28;
+
+  // Crisp comic silhouette ink edge on grazing non-emissive silhouettes
+  if (vFlags.x < 0.15) {
+    float inkEdge = smoothstep(0.32, 0.10, abs(dot(N, V)));
+    col = mix(col, vec3(0.05, 0.06, 0.09), inkEdge * 0.72);
+  } else {
+    float em = clamp(vFlags.x, 0.5, 1.8);
+    col = mix(col, baseColor * (1.28 + em * 0.32), 0.86);
+  }
+
+  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
 
 export class ComicRenderer {
   constructor(canvas, modelLibrary = null) {
@@ -173,9 +255,11 @@ export class ComicRenderer {
     this.rootTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.fogTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.biomeTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.influenceTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._biomePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
+    this._influencePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     // Default fog to fully visible until sim provides fog array
     for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
       this._fogPixels[i * 4] = 255;
@@ -220,16 +304,45 @@ export class ComicRenderer {
     // Map & model library
     this.map = null;
     this.terrainMesh = null;
+    this._terrainVerts = null;
     this._ownsTerrainMesh = false;
     this.staticProps = [];
     this._propBatches = [];
+    this._ambientBatches = { hoverCar: null, groundCar: null, civilian: null };
+    this._debrisBatches = { rubbleMound: null, unitWreck: null };
     this.modelLibrary = null;
     this._lastFogVersion = -1;
     this._lastRootVersion = -1;
     this._lastCrystalVersion = -1;
+    this._lastPropsVersion = -1;
+    this._lastTerrainVersion = -1;
+    this._lastCraterTexVersion = -1;
+    this._lastInfluenceSim = null;
+    this._lastCraterHeatRefresh = -10;
     this._lastFogRef = null;
     this._lastRootRef = null;
     this._lastCrystalRef = null;
+    this._ambientCullBounds = null;
+    this._shadowCullBounds = null;
+
+    // Pooled battlefield particle physics system
+    this._particles = [];
+    this._particleCursor = 0;
+    this._particleRng = 0x51f23a1d;
+    this._seenFxIds = new Set();
+    this._lastRenderTime = null;
+    this._ruinSmokeAccum = 0;
+    this._constructSparkAccum = 0;
+
+    // 3D studio icon baker cache & resources
+    this._iconCache = {};
+    this._iconFbo = null;
+    this._iconColorTex = null;
+    this._iconDepthRb = null;
+    this._iconProgram = null;
+    this._iconCanvas = null;
+    this._iconPixels = null;
+
     if (modelLibrary) {
       this.setModelLibrary(modelLibrary);
     }
@@ -251,31 +364,83 @@ export class ComicRenderer {
    */
   setModelLibrary(modelLibrary) {
     this.modelLibrary = modelLibrary;
+    this._iconCache = {};
     if (!modelLibrary) return;
+
+    const computeBoundsFromParts = (parts) => {
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      const pivotByRole = new Map();
+      for (const p of parts) {
+        if (p && p.role) pivotByRole.set(p.role, p.pivot || [0, 0, 0]);
+      }
+      for (const p of parts) {
+        if (!p) continue;
+        const pv = p.pivot || [0, 0, 0];
+        const ppv = p.parent ? (pivotByRole.get(p.parent) || [0, 0, 0]) : [0, 0, 0];
+        const ox = pv[0] + ppv[0];
+        const oy = pv[1] + ppv[1];
+        const oz = pv[2] + ppv[2];
+        const pb = p.bounds || p.mesh?.bounds;
+        if (pb) {
+          if (pb.minX + ox < minX) minX = pb.minX + ox;
+          if (pb.maxX + ox > maxX) maxX = pb.maxX + ox;
+          if (pb.minY + oy < minY) minY = pb.minY + oy;
+          if (pb.maxY + oy > maxY) maxY = pb.maxY + oy;
+          if (pb.minZ + oz < minZ) minZ = pb.minZ + oz;
+          if (pb.maxZ + oz > maxZ) maxZ = pb.maxZ + oz;
+          continue;
+        }
+        const verts = p.vertices || p.mesh?.vertices;
+        if (!verts || verts.length < VERTEX_STRIDE_FLOATS) continue;
+        for (let i = 0; i < verts.length; i += VERTEX_STRIDE_FLOATS) {
+          const x = verts[i] + ox;
+          const y = verts[i + 1] + oy;
+          const z = verts[i + 2] + oz;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          if (z < minZ) minZ = z;
+          if (z > maxZ) maxZ = z;
+        }
+      }
+      if (!Number.isFinite(minX)) return null;
+      return { minX, minY, minZ, maxX, maxY, maxZ };
+    };
 
     const normalizeParts = (item) => {
       if (!item) return null;
       if (Array.isArray(item.parts)) {
         const parts = item.parts.map((part) => {
           const base = part.mesh ? { ...part, ...part.mesh } : part;
-          return base.vao ? base : { ...base, ...uploadMesh(this.gl, base) };
+          const uploaded = base.vao ? base : { ...base, ...uploadMesh(this.gl, base) };
+          if (!uploaded.vertices && base.vertices) uploaded.vertices = base.vertices;
+          return uploaded;
         });
-        return { ...item, parts };
+        const bounds = item.bounds || computeBoundsFromParts(parts);
+        return { ...item, parts, bounds };
       }
       if (item.parts && typeof item.parts === 'object') {
-        const order = { body: 0, turret: 1, barrel: 2, scoop: 3, cargo: 4, radar: 5, crane: 6, ring: 7, beacon: 8, crystal: 9, legL: 10, legR: 11 };
+        const order = {
+          body: 0, turret: 1, barrel: 2, scoop: 3, cargo: 4,
+          radar: 5, crane: 6, ring: 7, beacon: 8, crystal: 9,
+          legL: 10, legR: 11, rotor: 12,
+        };
         const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
         const parts = entries.map(([role, part]) => {
           const rawMesh = part.mesh || part;
           const uploaded = rawMesh.vao ? rawMesh : uploadMesh(this.gl, rawMesh);
           return {
             ...uploaded,
+            vertices: rawMesh.vertices || uploaded.vertices || null,
             role,
             pivot: part.pivot || [0, 0, 0],
             parent: part.parent || null,
           };
         });
-        return { ...item, parts };
+        const bounds = item.bounds || computeBoundsFromParts(parts);
+        return { ...item, parts, bounds };
       }
       if (!item.vao && item.vertices && item.indices) {
         return { ...item, ...uploadMesh(this.gl, item) };
@@ -287,7 +452,9 @@ export class ComicRenderer {
     for (const groupKey of ['buildings', 'units']) {
       if (modelLibrary[groupKey]) {
         for (const [key, entry] of Object.entries(modelLibrary[groupKey])) {
-          mergedModels[key] = normalizeParts(entry);
+          const norm = normalizeParts(entry);
+          modelLibrary[groupKey][key] = norm;
+          mergedModels[key] = norm;
         }
       }
     }
@@ -295,6 +462,18 @@ export class ComicRenderer {
       mergedModels[key] = normalizeParts(mergedModels[key]);
     }
     modelLibrary.models = mergedModels;
+
+    for (const facGroupKey of ['buildingsByFaction', 'unitsByFaction']) {
+      const byFaction = modelLibrary[facGroupKey];
+      if (!byFaction || typeof byFaction !== 'object') continue;
+      for (const facKey of Object.keys(byFaction)) {
+        const mapObj = byFaction[facKey];
+        if (!mapObj || typeof mapObj !== 'object') continue;
+        for (const [id, entry] of Object.entries(mapObj)) {
+          mapObj[id] = normalizeParts(entry);
+        }
+      }
+    }
 
     if (modelLibrary.crystals) {
       for (const key of Object.keys(modelLibrary.crystals)) {
@@ -311,9 +490,69 @@ export class ComicRenderer {
         modelLibrary.props[key] = normalizeParts(modelLibrary.props[key]);
       }
     }
+    if (modelLibrary.ambient) {
+      for (const key of Object.keys(modelLibrary.ambient)) {
+        modelLibrary.ambient[key] = normalizeParts(modelLibrary.ambient[key]);
+      }
+    }
+    if (modelLibrary.debris) {
+      for (const key of Object.keys(modelLibrary.debris)) {
+        modelLibrary.debris[key] = normalizeParts(modelLibrary.debris[key]);
+      }
+    }
 
     this._setupCrystalInstancing();
     this._rebuildPropBatches();
+    this._setupAmbientBatches();
+    this._setupDebrisBatches();
+  }
+
+  _getBuildingModel(type, faction = 'ironbloom') {
+    const lib = this.modelLibrary;
+    if (!lib) return null;
+    const fac = faction || 'ironbloom';
+    return (
+      lib.buildingsByFaction?.[fac]?.[type] ||
+      lib.buildingsByFaction?.ironbloom?.[type] ||
+      lib.buildings?.[type] ||
+      lib.models?.[type] ||
+      null
+    );
+  }
+
+  _getUnitModel(type, faction = 'ironbloom') {
+    const lib = this.modelLibrary;
+    if (!lib) return null;
+    const fac = faction || 'ironbloom';
+    return (
+      lib.unitsByFaction?.[fac]?.[type] ||
+      lib.unitsByFaction?.ironbloom?.[type] ||
+      lib.units?.[type] ||
+      lib.models?.[type] ||
+      null
+    );
+  }
+
+  _getFactionFxPalette(faction = 'ironbloom') {
+    if (faction === 'glassbone') {
+      return {
+        primary: [0.16, 0.92, 1.0],
+        core: [0.80, 0.98, 1.0],
+        trail: [0.10, 0.58, 1.0],
+      };
+    }
+    if (faction === 'chitin') {
+      return {
+        primary: [0.78, 0.26, 1.0],
+        core: [0.64, 1.0, 0.22],
+        trail: [0.78, 0.26, 1.0],
+      };
+    }
+    return {
+      primary: [1.0, 0.60, 0.14],
+      core: [1.0, 0.90, 0.44],
+      trail: [0.96, 0.44, 0.10],
+    };
   }
 
   _extractPrimaryMesh(entry) {
@@ -412,6 +651,9 @@ export class ComicRenderer {
     }
 
     let objCounter = 40;
+    const CHUNK_GRID = 6;
+    const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
+
     for (const [type, list] of groups.entries()) {
       const pm = propModels[type];
       if (!pm || list.length === 0) continue;
@@ -419,29 +661,65 @@ export class ComicRenderer {
       const validParts = rawParts.filter((part) => part && part.vao && part.indexCount > 0);
       if (validParts.length === 0) continue;
 
-      const instData = new Float32Array(list.length * 8);
+      // Partition instances into a 6x6 (36-cell) spatial grid for fast zero-loss frustum culling
+      const chunkMap = new Map();
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
         const wx = p.x ?? 0;
         const wz = p.z ?? 0;
-        const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
-        const scale = p.scale ?? 1.0;
-        const yaw = p.yaw ?? 0;
-        const seed = p.seed ?? ((i * 0.61803398875 + wx * 0.13 + wz * 0.07) % 100);
-        const o = i * 8;
-        instData[o] = wx;
-        instData[o + 1] = wy;
-        instData[o + 2] = wz;
-        instData[o + 3] = scale;
-        instData[o + 4] = yaw;
-        instData[o + 5] = seed;
-        instData[o + 6] = 0.0;
-        instData[o + 7] = encodeObjectId(objCounter++);
+        const cx = clamp(Math.floor(wx / chunkSize), 0, CHUNK_GRID - 1);
+        const cz = clamp(Math.floor(wz / chunkSize), 0, CHUNK_GRID - 1);
+        const cid = cz * CHUNK_GRID + cx;
+        let bucket = chunkMap.get(cid);
+        if (!bucket) {
+          bucket = {
+            cid,
+            bitLo: cid < 32 ? (1 << cid) >>> 0 : 0,
+            bitHi: cid >= 32 ? (1 << (cid - 32)) >>> 0 : 0,
+            minX: cx * chunkSize,
+            maxX: (cx + 1) * chunkSize,
+            minZ: cz * chunkSize,
+            maxZ: (cz + 1) * chunkSize,
+            props: [],
+            data: null,
+          };
+          chunkMap.set(cid, bucket);
+        }
+        bucket.props.push(p);
+      }
+
+      const chunks = [];
+      let totalIndex = 0;
+      const instData = new Float32Array(list.length * 8);
+      for (const bucket of chunkMap.values()) {
+        const cProps = bucket.props;
+        const cData = new Float32Array(cProps.length * 8);
+        for (let i = 0; i < cProps.length; i++) {
+          const p = cProps[i];
+          const wx = p.x ?? 0;
+          const wz = p.z ?? 0;
+          const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
+          const scale = p.state === 'destroyed' ? 0.0 : (p.scale ?? 1.0);
+          const yaw = p.yaw ?? 0;
+          const seed = p.seed ?? ((totalIndex * 0.61803398875 + wx * 0.13 + wz * 0.07) % 100);
+          const o = i * 8;
+          cData[o] = wx;
+          cData[o + 1] = wy;
+          cData[o + 2] = wz;
+          cData[o + 3] = scale;
+          cData[o + 4] = yaw;
+          cData[o + 5] = seed;
+          cData[o + 6] = Number.isFinite(p.colorStyle) ? p.colorStyle : -1.0;
+          cData[o + 7] = encodeObjectId(objCounter++);
+          totalIndex++;
+        }
+        bucket.data = cData;
+        chunks.push(bucket);
       }
 
       const vbo = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, instData, gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, instData.byteLength, gl.DYNAMIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
       const parts = [];
@@ -456,7 +734,16 @@ export class ComicRenderer {
         this._propBatches.push({
           type,
           count: list.length,
+          visibleCount: 0,
           vbo,
+          instData,
+          props: list,
+          chunks,
+          chunkGrid: CHUNK_GRID,
+          chunkSize,
+          _lastMaskLo: -1,
+          _lastMaskHi: -1,
+          _dirty: true,
           parts,
           castShadow: type !== 'bushMoss' && type !== 'sporeFern' && type !== 'acidIslet' && type !== 'cyberCrateCluster',
         });
@@ -464,6 +751,354 @@ export class ComicRenderer {
         gl.deleteBuffer(vbo);
       }
     }
+  }
+
+  _syncDynamicProps(sim) {
+    if (!sim) return;
+    const forceDirty = Boolean(sim.propsDirty);
+    if (!forceDirty && (sim.propsVersion === undefined || sim.propsVersion === this._lastPropsVersion)) return;
+    if (sim.propsVersion !== undefined) this._lastPropsVersion = sim.propsVersion;
+    if (forceDirty) sim.propsDirty = false;
+
+    for (let b = 0; b < this._propBatches.length; b++) {
+      const batch = this._propBatches[b];
+      const chunks = batch.chunks;
+      if (!chunks) continue;
+
+      let dirty = false;
+      for (let c = 0; c < chunks.length; c++) {
+        const chunk = chunks[c];
+        const props = chunk.props;
+        const data = chunk.data;
+        for (let i = 0; i < props.length; i++) {
+          const p = props[i];
+          const o = i * 8;
+          const wx = p.x ?? 0;
+          const wy = p.y ?? 0;
+          const wz = p.z ?? 0;
+          const sc = p.state === 'destroyed' ? 0.0 : (p.scale ?? 1.0);
+          const yaw = p.yaw ?? 0;
+          if (
+            data[o] !== wx ||
+            data[o + 1] !== wy ||
+            data[o + 2] !== wz ||
+            data[o + 3] !== sc ||
+            data[o + 4] !== yaw
+          ) {
+            data[o] = wx;
+            data[o + 1] = wy;
+            data[o + 2] = wz;
+            data[o + 3] = sc;
+            data[o + 4] = yaw;
+            dirty = true;
+          }
+        }
+      }
+
+      if (dirty) {
+        batch._dirty = true;
+      }
+    }
+  }
+
+  _prepareVisiblePropBatches(camBounds, shadowBounds) {
+    if (this._propBatches.length === 0) return;
+    const minX = Math.min(camBounds.minX, shadowBounds.minX);
+    const maxX = Math.max(camBounds.maxX, shadowBounds.maxX);
+    const minZ = Math.min(camBounds.minZ, shadowBounds.minZ);
+    const maxZ = Math.max(camBounds.maxZ, shadowBounds.maxZ);
+
+    const CHUNK_GRID = 6;
+    const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
+    const cx0 = clamp(Math.floor(minX / chunkSize), 0, CHUNK_GRID - 1);
+    const cx1 = clamp(Math.floor(maxX / chunkSize), 0, CHUNK_GRID - 1);
+    const cz0 = clamp(Math.floor(minZ / chunkSize), 0, CHUNK_GRID - 1);
+    const cz1 = clamp(Math.floor(maxZ / chunkSize), 0, CHUNK_GRID - 1);
+
+    let maskLo = 0;
+    let maskHi = 0;
+    for (let cz = cz0; cz <= cz1; cz++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const cid = cz * CHUNK_GRID + cx;
+        if (cid < 32) maskLo = (maskLo | (1 << cid)) >>> 0;
+        else maskHi = (maskHi | (1 << (cid - 32))) >>> 0;
+      }
+    }
+
+    const gl = this.gl;
+    let boundAny = false;
+    for (let b = 0; b < this._propBatches.length; b++) {
+      const batch = this._propBatches[b];
+      if (!batch._dirty && batch._lastMaskLo === maskLo && batch._lastMaskHi === maskHi) {
+        continue;
+      }
+      const chunks = batch.chunks;
+      const dst = batch.instData;
+      let writeFloats = 0;
+      for (let c = 0; c < chunks.length; c++) {
+        const chunk = chunks[c];
+        if (((chunk.bitLo & maskLo) === 0) && ((chunk.bitHi & maskHi) === 0)) continue;
+        dst.set(chunk.data, writeFloats);
+        writeFloats += chunk.data.length;
+      }
+      batch.visibleCount = writeFloats >> 3;
+      batch._lastMaskLo = maskLo;
+      batch._lastMaskHi = maskHi;
+      batch._dirty = false;
+      if (writeFloats > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, dst.subarray(0, writeFloats));
+        boundAny = true;
+      }
+    }
+    if (boundAny) gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
+
+  _disposeDebrisBatches() {
+    const gl = this.gl;
+    for (const key of ['rubbleMound', 'unitWreck']) {
+      const batch = this._debrisBatches[key];
+      if (!batch) continue;
+      if (batch.vbo) gl.deleteBuffer(batch.vbo);
+      for (let p = 0; p < batch.parts.length; p++) {
+        if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+      }
+      this._debrisBatches[key] = null;
+    }
+  }
+
+  _setupDebrisBatches() {
+    this._disposeDebrisBatches();
+    const gl = this.gl;
+    const debrisModels = this.modelLibrary?.debris;
+    if (!debrisModels) return;
+
+    const specs = [
+      { key: 'rubbleMound', maxCount: 320 },
+      { key: 'unitWreck', maxCount: 350 },
+    ];
+
+    for (let s = 0; s < specs.length; s++) {
+      const { key, maxCount } = specs[s];
+      const model = debrisModels[key];
+      if (!model) continue;
+      const rawParts = Array.isArray(model.parts) ? model.parts : [model];
+      const validParts = rawParts.filter((part) => part && part.vao && part.indexCount > 0);
+      if (validParts.length === 0) continue;
+
+      const instData = new Float32Array(maxCount * 8);
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, instData.byteLength, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+      const parts = [];
+      for (let k = 0; k < validParts.length; k++) {
+        const vao = this._createInstancedVao(validParts[k], vbo);
+        if (vao) parts.push({ mesh: validParts[k], vao });
+      }
+
+      if (parts.length > 0) {
+        this._debrisBatches[key] = {
+          key,
+          maxCount,
+          count: 0,
+          vbo,
+          instData,
+          parts,
+        };
+      } else {
+        gl.deleteBuffer(vbo);
+      }
+    }
+  }
+
+  _updateDebrisBatches(sim, bounds) {
+    const gl = this.gl;
+    const { minX, maxX, minZ, maxZ } = bounds;
+    let boundAny = false;
+
+    const packDebris = (batch, list, seedOffset) => {
+      if (!batch) return;
+      if (!Array.isArray(list) || list.length === 0) {
+        batch.count = 0;
+        return;
+      }
+      const data = batch.instData;
+      const max = batch.maxCount;
+      let count = 0;
+      for (let i = 0; i < list.length && count < max; i++) {
+        const item = list[i];
+        if (!item) continue;
+        const wx = item.x ?? 0;
+        const wz = item.z ?? 0;
+        if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
+        const wy = item.y !== undefined ? item.y : this.sampleTerrainHeight(wx, wz);
+        const o = count * 8;
+        data[o] = wx;
+        data[o + 1] = wy;
+        data[o + 2] = wz;
+        data[o + 3] = item.scale ?? 1.0;
+        data[o + 4] = item.yaw ?? 0;
+        data[o + 5] = ((item.id ?? i) * 1.6180339 + seedOffset) % 100;
+        data[o + 6] = Number.isFinite(item.colorStyle) ? item.colorStyle : -1.0;
+        data[o + 7] = encodeObjectId(195 + (count % 14));
+        count++;
+      }
+      batch.count = count;
+      if (count > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, count * 8));
+        boundAny = true;
+      }
+    };
+
+    packDebris(this._debrisBatches.rubbleMound, sim?.rubblePiles, 13.7);
+    packDebris(this._debrisBatches.unitWreck, sim?.wreckage, 41.3);
+    if (boundAny) gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
+
+  _disposeAmbientBatches() {
+    const gl = this.gl;
+    for (const key of ['hoverCar', 'groundCar', 'civilian']) {
+      const batch = this._ambientBatches[key];
+      if (!batch) continue;
+      if (batch.vbo) gl.deleteBuffer(batch.vbo);
+      for (let p = 0; p < batch.parts.length; p++) {
+        if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+      }
+      this._ambientBatches[key] = null;
+    }
+  }
+
+  _setupAmbientBatches() {
+    this._disposeAmbientBatches();
+    const gl = this.gl;
+    const ambientModels = this.modelLibrary?.ambient;
+    if (!ambientModels) return;
+
+    const specs = [
+      { key: 'hoverCar', maxCount: 900, castShadow: false },
+      { key: 'groundCar', maxCount: 850, castShadow: false },
+      { key: 'civilian', maxCount: 640, castShadow: false },
+    ];
+
+    for (let s = 0; s < specs.length; s++) {
+      const { key, maxCount, castShadow } = specs[s];
+      const model = ambientModels[key];
+      if (!model) continue;
+      const rawParts = Array.isArray(model.parts) ? model.parts : [model];
+      const validParts = rawParts.filter((part) => part && part.vao && part.indexCount > 0);
+      if (validParts.length === 0) continue;
+
+      const instData = new Float32Array(maxCount * 8);
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, instData.byteLength, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+      const parts = [];
+      for (let k = 0; k < validParts.length; k++) {
+        const vao = this._createInstancedVao(validParts[k], vbo);
+        if (vao) parts.push({ mesh: validParts[k], vao });
+      }
+
+      if (parts.length > 0) {
+        this._ambientBatches[key] = {
+          key,
+          maxCount,
+          count: 0,
+          vbo,
+          instData,
+          parts,
+          castShadow,
+        };
+      } else {
+        gl.deleteBuffer(vbo);
+      }
+    }
+  }
+
+  _computeAmbientCullBounds(camera) {
+    if (camera && typeof camera.getFrustumGroundQuad === 'function') {
+      const quad = camera.getFrustumGroundQuad(0);
+      if (quad && quad.length >= 4) {
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (let i = 0; i < quad.length; i++) {
+          const qx = quad[i][0];
+          const qz = quad[i][1];
+          if (qx < minX) minX = qx;
+          if (qx > maxX) maxX = qx;
+          if (qz < minZ) minZ = qz;
+          if (qz > maxZ) maxZ = qz;
+        }
+        const pad = 18.0;
+        return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
+      }
+    }
+    const cx = camera?.targetX ?? (this.mapWorldSize * 0.5);
+    const cz = camera?.targetZ ?? (this.mapWorldSize * 0.5);
+    const span = Math.max(48.0, (camera?.height || 42.0) * 1.55);
+    return { minX: cx - span, maxX: cx + span, minZ: cz - span, maxZ: cz + span };
+  }
+
+  _updateAmbientBatches(sim, camera) {
+    const gl = this.gl;
+    const bounds = this._computeAmbientCullBounds(camera);
+    this._ambientCullBounds = bounds;
+    const { minX, maxX, minZ, maxZ } = bounds;
+
+    const packBatch = (batch, list, kind) => {
+      if (!batch) return;
+      if (!Array.isArray(list) || list.length === 0) {
+        batch.count = 0;
+        return;
+      }
+      const data = batch.instData;
+      const max = batch.maxCount;
+      let count = 0;
+
+      for (let i = 0; i < list.length && count < max; i++) {
+        const item = list[i];
+        if (!item) continue;
+        if (kind === 'groundCar' && item.alive === false) continue;
+
+        const wx = item.x ?? 0;
+        const wz = item.z ?? 0;
+        if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
+
+        const scale = item.scale ?? 1.0;
+        let wy = item.y !== undefined ? item.y : this.sampleTerrainHeight(wx, wz);
+        if (kind === 'civilian') {
+          wy += Math.abs(Math.sin(item.bobPhase || 0)) * 0.024 * scale;
+        }
+        const yaw = item.yaw ?? 0;
+        const seed = (i * 1.6180339 + (kind === 'civilian' ? 37.1 : kind === 'groundCar' ? 19.3 : 7.7)) % 100;
+        const styleIdx = Number.isFinite(item.colorStyle) ? item.colorStyle : (i % 10);
+
+        const o = count * 8;
+        data[o] = wx;
+        data[o + 1] = wy;
+        data[o + 2] = wz;
+        data[o + 3] = scale;
+        data[o + 4] = yaw;
+        data[o + 5] = seed;
+        data[o + 6] = styleIdx;
+        data[o + 7] = encodeObjectId(210 + (count % 40));
+        count++;
+      }
+
+      batch.count = count;
+      if (count > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, count * 8));
+      }
+    };
+
+    packBatch(this._ambientBatches.hoverCar, sim?.hoverTraffic, 'hoverCar');
+    packBatch(this._ambientBatches.groundCar, sim?.groundTraffic, 'groundCar');
+    packBatch(this._ambientBatches.civilian, sim?.civilians, 'civilian');
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
   _initShadowMap() {
@@ -596,12 +1231,15 @@ export class ComicRenderer {
       gl.deleteTexture(this.rootTex);
       gl.deleteTexture(this.fogTex);
       gl.deleteTexture(this.biomeTex);
+      gl.deleteTexture(this.influenceTex);
       this.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this.biomeTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+      this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this._rootPixels = new Uint8Array(size * size * 4);
       this._fogPixels = new Uint8Array(size * size * 4);
       this._biomePixels = new Uint8Array(size * size * 4);
+      this._influencePixels = new Uint8Array(size * size * 4);
       for (let i = 0; i < size * size; i++) {
         this._fogPixels[i * 4] = 255;
         this._fogPixels[i * 4 + 3] = 255;
@@ -645,27 +1283,93 @@ export class ComicRenderer {
     this._lastFogVersion = -1;
     this._lastRootVersion = -1;
     this._lastCrystalVersion = -1;
+    this._lastPropsVersion = -1;
+    this._lastTerrainVersion = -1;
+    this._lastCraterTexVersion = -1;
+    this._lastInfluenceSim = null;
+    this._lastCraterHeatRefresh = -10;
     this._lastFogRef = null;
     this._lastRootRef = null;
     this._lastCrystalRef = null;
+    this._terrainVerts = null;
+    this._particles.length = 0;
+    this._particleCursor = 0;
+    this._seenFxIds.clear();
+    this._ruinSmokeAccum = 0;
+    if (this._influencePixels) {
+      this._influencePixels.fill(0);
+      this._uploadMapTex(this.influenceTex, this._influencePixels, size, size);
+    }
 
     if (map?.terrainMesh) {
       if (map.terrainMesh.vao) {
         this.terrainMesh = map.terrainMesh;
+        this._terrainVerts = map.terrainMesh.vertices || null;
         this._ownsTerrainMesh = false;
       } else {
-        this.terrainMesh = uploadMesh(gl, map.terrainMesh);
+        const verts = map.terrainMesh.vertices instanceof Float32Array
+          ? map.terrainMesh.vertices
+          : new Float32Array(map.terrainMesh.vertices);
+        this._terrainVerts = verts;
+        this.terrainMesh = uploadMesh(gl, { vertices: verts, indices: map.terrainMesh.indices }, { dynamic: true });
         this._ownsTerrainMesh = true;
       }
+    } else if (map?.cornerHeights && map?.biomes && size === MAP_SIZE) {
+      const built = buildTerrainMesh(map);
+      this._terrainVerts = built.vertices;
+      this.terrainMesh = uploadMesh(gl, built, { dynamic: true });
+      this._ownsTerrainMesh = true;
     } else {
       const built = this._buildTerrainMesh(map, size);
-      this.terrainMesh = uploadMesh(gl, built);
+      this._terrainVerts = built.vertices;
+      this.terrainMesh = uploadMesh(gl, built, { dynamic: true });
       this._ownsTerrainMesh = true;
     }
 
     // Cache static map props & build per-prop-type hardware instance VBOs
     this.staticProps = Array.isArray(map?.props) ? map.props : [];
     this._rebuildPropBatches();
+  }
+
+  setMap(map) {
+    return this.initMap(map);
+  }
+
+  _syncDynamicTerrain(sim) {
+    if (!sim || !this.map || !this._terrainVerts || !this.terrainMesh?.vbo) return;
+    const fullDirty = Boolean(sim.terrainFullDirty);
+    if (!fullDirty && (sim.terrainVersion === undefined || sim.terrainVersion === this._lastTerrainVersion)) return;
+
+    const bounds = fullDirty
+      ? { minTx: 0, maxTx: this.mapSize - 1, minTz: 0, maxTz: this.mapSize - 1 }
+      : sim.terrainDirtyBounds;
+    if (bounds) {
+      const res = deformTerrainVertices(
+        this.map,
+        this._terrainVerts,
+        bounds.minTx,
+        bounds.maxTx,
+        bounds.minTz,
+        bounds.maxTz,
+      );
+      if (res && res.maxTileIdx >= res.minTileIdx) {
+        const floatsPerTile = 4 * VERTEX_STRIDE_FLOATS; // 56 floats per tile
+        const startFloat = Math.max(0, res.minTileIdx * floatsPerTile);
+        const endFloat = Math.min(this._terrainVerts.length, (res.maxTileIdx + 1) * floatsPerTile);
+        if (endFloat > startFloat) {
+          const gl = this.gl;
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.terrainMesh.vbo);
+          gl.bufferSubData(gl.ARRAY_BUFFER, startFloat * 4, this._terrainVerts.subarray(startFloat, endFloat));
+          gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        }
+      }
+      sim.terrainDirtyBounds = null;
+      if (fullDirty) sim.terrainFullDirty = false;
+    }
+    if (sim.terrainVersion !== undefined) {
+      this._lastTerrainVersion = sim.terrainVersion;
+    }
+    this._lastCraterTexVersion = -1;
   }
 
   /**
@@ -867,6 +1571,77 @@ export class ComicRenderer {
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
+  _updateInfluenceAndCraterTex(sim) {
+    if (!sim || !this._influencePixels) return;
+    const size = this.mapSize;
+    const total = size * size;
+    const simTime = sim.time ?? 0;
+    const craters = sim.craters || [];
+    const hasFreshCraters = craters.length > 0 && (simTime - (craters[craters.length - 1]?.bornAt ?? -99)) < 24.0;
+    const heatTick = hasFreshCraters && (simTime - this._lastCraterHeatRefresh) >= 1.5;
+
+    const infDirty = Boolean(sim.influenceDirty) || sim !== this._lastInfluenceSim;
+    const craterDirty =
+      sim.terrainVersion !== undefined && sim.terrainVersion !== this._lastCraterTexVersion;
+
+    if (!infDirty && !craterDirty && !heatTick) return;
+
+    const pix = this._influencePixels;
+    const infField = sim.influenceField;
+    const craterDepth = this.map?.craterDepth || sim.map?.craterDepth;
+
+    for (let i = 0; i < total; i++) {
+      const o = i * 4;
+      pix[o] = infField && i < infField.length ? infField[i] : 0;
+      const cd = craterDepth && i < craterDepth.length ? craterDepth[i] : 0;
+      pix[o + 1] = cd > 0 ? clamp(Math.round(cd * 255), 0, 255) : 0;
+      pix[o + 2] = 0;
+      pix[o + 3] = 255;
+    }
+
+    // Stamp glowing fresh impact heat into B channel for recent deep craters
+    if (craters.length > 0) {
+      for (let i = 0; i < craters.length; i++) {
+        const c = craters[i];
+        if (!c || (c.depth ?? 0) < 0.45) continue;
+        const age = Math.max(0, simTime - (c.bornAt ?? simTime));
+        if (age >= 24.0) continue;
+        const heat = clamp(1.0 - age / 24.0, 0, 1);
+        const cx = Math.floor((c.x ?? 0) / TILE_SIZE);
+        const cz = Math.floor((c.z ?? 0) / TILE_SIZE);
+        const rTiles = Math.max(1, Math.ceil(((c.radius ?? 2.5) * 0.72) / TILE_SIZE));
+        const r2 = rTiles * rTiles + 0.5;
+        for (let dz = -rTiles; dz <= rTiles; dz++) {
+          const tz = cz + dz;
+          if (tz < 0 || tz >= size) continue;
+          for (let dx = -rTiles; dx <= rTiles; dx++) {
+            const tx = cx + dx;
+            if (tx < 0 || tx >= size) continue;
+            const d2 = dx * dx + dz * dz;
+            if (d2 > r2) continue;
+            const falloff = 1.0 - Math.sqrt(d2) / (rTiles + 0.5);
+            const hByte = clamp(Math.round(heat * falloff * 255), 0, 255);
+            const pIdx = (tz * size + tx) * 4 + 2;
+            if (hByte > pix[pIdx]) pix[pIdx] = hByte;
+          }
+        }
+      }
+    }
+
+    this._uploadMapTex(this.influenceTex, pix, size, size);
+    if (infDirty) {
+      sim.influenceDirty = false;
+      sim._influenceVersion = (sim._influenceVersion || 0) + 1;
+    }
+    this._lastInfluenceSim = sim;
+    if (sim.terrainVersion !== undefined) {
+      this._lastCraterTexVersion = sim.terrainVersion;
+    }
+    if (heatTick || craterDirty) {
+      this._lastCraterHeatRefresh = simTime;
+    }
+  }
+
   _updateMapDataTextures(sim) {
     const size = this.mapSize;
     const total = size * size;
@@ -900,9 +1675,9 @@ export class ComicRenderer {
       }
     }
 
-    // Update Vitrix root veins & moisture texture only when crystalSim.version changes (or version is undefined)
+    // Update Vitrix root veins & moisture texture only when crystalSim.renderVersion/version changes
     const cSys = sim?.crystalSim || sim?.crystals || sim?.map || this.map || null;
-    const rootVersion = cSys?.version;
+    const rootVersion = cSys?.renderVersion !== undefined ? cSys.renderVersion : cSys?.version;
     const rootDirty = cSys !== this._lastRootRef || rootVersion === undefined || rootVersion !== this._lastRootVersion;
     if (!rootDirty) return;
 
@@ -951,7 +1726,7 @@ export class ComicRenderer {
 
   _gatherCrystalInstances(sim, time) {
     const cSys = sim?.crystalSim || sim?.crystals || sim?.crystalGrid || this.map?.crystals || null;
-    const crystalVersion = cSys?.version;
+    const crystalVersion = cSys?.renderVersion !== undefined ? cSys.renderVersion : cSys?.version;
     if (
       cSys &&
       cSys === this._lastCrystalRef &&
@@ -1071,6 +1846,44 @@ export class ComicRenderer {
     return this.ignoreFog || !sim?.fog?.isWorldVisible || sim.fog.isWorldVisible(wx, wz);
   }
 
+  _isFriendlyTeam(sim, teamId) {
+    const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    if (teamId === playerTeam) return true;
+    if (typeof sim?.isEnemyTeam === 'function') {
+      return !sim.isEnemyTeam(playerTeam, teamId);
+    }
+    const pAll = sim?.teams?.[playerTeam]?.allianceTeam;
+    const oAll = sim?.teams?.[teamId]?.allianceTeam;
+    if (pAll !== undefined && oAll !== undefined) {
+      return pAll === oAll;
+    }
+    return false;
+  }
+
+  _getEntityTeamColors(sim, entity) {
+    const teamId = entity?.team ?? 0;
+    const teams = Array.isArray(sim?.teams) ? sim.teams : [];
+    const teamObj = teams[teamId] || null;
+    const defaultFaction = teamId === 1 ? 'glassbone' : teamId === 2 ? 'chitin' : 'ironbloom';
+    const faction = entity?.faction || teamObj?.faction || defaultFaction;
+
+    const isTwoPlayerDistinct =
+      teams.length <= 2 &&
+      (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
+
+    if (isTwoPlayerDistinct && teamId <= 1) {
+      return getFactionColors(faction);
+    }
+
+    const tc = getTeamColor(teamObj?.colorIndex ?? teamId);
+    return {
+      primary: tc.primary,
+      secondary: tc.secondary,
+      accent: tc.accent,
+      glow: tc.glow || tc.secondary,
+    };
+  }
+
   _isBuildingExplored(sim, tx, tz, w, h) {
     if (this.ignoreFog || !sim?.fog) return true;
     if (typeof sim.fog.isFootprintExplored === 'function') {
@@ -1145,9 +1958,12 @@ export class ComicRenderer {
           kind === 'voltaic' ||
           kind === 'prism' ||
           kind === 'catalyst_beam' ||
-          kind === 'capture';
+          kind === 'capture' ||
+          fx.blastProfile === 'crystal_vitrix' ||
+          fx.blastProfile === 'emp_plasma';
         const c = isVoltaic ? PALETTE.vitrix.voltaicGlow : PALETTE.fx.explosionOrange;
         const isCatalyst = kind === 'catalyst_beam';
+        const isThermo = fx.blastProfile === 'fuel_thermobaric';
         pushLight(
           fx.x,
           (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + (isCatalyst ? 3.5 : 1.2),
@@ -1156,7 +1972,7 @@ export class ComicRenderer {
           c[0],
           c[1],
           c[2],
-          fade * (isCatalyst ? 3.2 : fx.big ? 2.2 : 1.4),
+          fade * (isCatalyst ? 3.2 : isThermo ? 2.6 : fx.big ? 2.2 : 1.4),
         );
       }
     }
@@ -1299,7 +2115,8 @@ export class ComicRenderer {
 
     if (isBuilding) {
       const teamState = sim?.teams?.[entity.team];
-      const poweredOff = Boolean(entity.poweredOff);
+      const constructing = entity.buildProgress !== undefined && entity.buildProgress < 1.0;
+      const poweredOff = Boolean(entity.poweredOff) || constructing;
       const lowPower = entity.lowPower || teamState?.lowPower || sim?.lowPower?.[entity.faction];
       const powerMult = poweredOff ? 0.0 : lowPower ? 0.35 : 1.0;
 
@@ -1323,14 +2140,14 @@ export class ComicRenderer {
         const fill = clamp((teamState?.credits || 500) / cap, 0.15, 1.0);
         sy = fill;
       } else if (role === 'turret' || role === 'head') {
-        ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+        ry = constructing ? 0 : (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
       } else if (role === 'barrel') {
-        if (!part.parent) ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
-        tz = entity.recoil ? entity.recoil * 0.7 : 0;
+        if (!part.parent) ry = constructing ? 0 : (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+        tz = entity.recoil ? -Math.abs(entity.recoil) * 0.7 : 0;
       } else if (role === 'spire' || role === 'crystal') {
         const charge = poweredOff ? 0 : (entity.charge || 0);
         ry = poweredOff ? 0 : time * (0.9 + charge * 4.5);
-        ty = charge * 0.25;
+        ty = poweredOff ? 0 : charge * 0.25;
       }
     } else {
       const walkPhase = entity.walkPhase || 0;
@@ -1363,7 +2180,7 @@ export class ComicRenderer {
         ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
       } else if (role === 'barrel') {
         if (!part.parent) ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
-        tz = entity.recoil ? entity.recoil : 0;
+        tz = entity.recoil ? -Math.abs(entity.recoil) : 0;
       } else if (role === 'torso') {
         ty = moving ? Math.abs(Math.sin(walkPhase)) * 0.12 : 0;
         ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
@@ -1371,63 +2188,76 @@ export class ComicRenderer {
         rx = moving ? Math.sin(walkPhase) * 0.45 : 0;
       } else if (role === 'legR') {
         rx = moving ? -Math.sin(walkPhase) * 0.45 : 0;
+      } else if (role === 'rotor') {
+        ry = time * 18.0;
+      } else if (role === 'ring') {
+        ry = -time * 2.6;
+        rx = Math.sin(time * 2.0 + (entity.id || 0)) * 0.22;
+      } else if (role === 'beacon') {
+        ry = time * 4.5;
+        const p = 1.0 + 0.12 * Math.sin(time * 6.0);
+        sx = p; sy = p; sz = p;
+      } else if (role === 'radar') {
+        ry = time * 2.0;
+      } else if (role === 'crystal') {
+        ry = time * 1.6;
+        ty = Math.sin(time * 3.2 + (entity.id || 0)) * 0.05;
       }
     }
 
-    let baseMat = parentMat;
+    const [px, py, pz] = pivot;
     if (part.parent && allParts) {
       const parentPart = allParts.find((p) => p.role === part.parent);
       if (parentPart) {
         const pPivot = parentPart.pivot || [0, 0, 0];
-        const pYaw = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
-        // Apply parent's rotation around parent pivot, and child pivot is local relative to parent pivot in models.js
+        const constructing = isBuilding && entity.buildProgress !== undefined && entity.buildProgress < 1.0;
+        const pYaw = constructing ? 0 : (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
         const tmpA = this._tmpMatA;
         const tmpB = this._tmpMatB;
         const tmpC = this._tmpMatC;
         Mat4.fromTRS(tmpA, pPivot[0], pPivot[1], pPivot[2], 0, pYaw, 0, 1, 1, 1);
-        Mat4.fromTRS(tmpB, pivot[0], pivot[1], pivot[2], rx, ry, rz, sx, sy, sz);
+        Mat4.fromTRS(tmpB, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
         Mat4.multiply(tmpC, tmpA, tmpB);
-        Mat4.fromTRS(tmpA, -(pPivot[0] + pivot[0]), -(pPivot[1] + pivot[1]), -(pPivot[2] + pivot[2]), 0, 0, 0, 1, 1, 1);
-        Mat4.multiply(tmpB, tmpC, tmpA);
-        // Also apply recoil translation along turret's forward direction before un-pivoting
-        if (tz !== 0) {
-          Mat4.fromTRS(tmpA, pPivot[0], pPivot[1], pPivot[2], 0, pYaw, 0, 1, 1, 1);
-          Mat4.fromTRS(tmpC, pivot[0], pivot[1], pivot[2] + tz, rx, ry, rz, sx, sy, sz);
-          Mat4.multiply(tmpB, tmpA, tmpC);
-          Mat4.fromTRS(tmpA, -(pPivot[0] + pivot[0]), -(pPivot[1] + pivot[1]), -(pPivot[2] + pivot[2]), 0, 0, 0, 1, 1, 1);
-          Mat4.multiply(tmpC, tmpB, tmpA);
-          Mat4.multiply(out, parentMat, tmpC);
-        } else {
-          Mat4.multiply(out, parentMat, tmpB);
-        }
+        Mat4.multiply(out, parentMat, tmpC);
         return;
       }
     }
 
-    if (rx === 0 && ry === 0 && rz === 0 && tx === 0 && ty === 0 && tz === 0 && sx === 1 && sy === 1 && sz === 1) {
-      out.set(baseMat);
+    if (
+      px === 0 && py === 0 && pz === 0 &&
+      rx === 0 && ry === 0 && rz === 0 &&
+      tx === 0 && ty === 0 && tz === 0 &&
+      sx === 1 && sy === 1 && sz === 1
+    ) {
+      out.set(parentMat);
       return;
     }
 
-    // Pivot transform: T(pivot + offset) * R * S * T(-pivot)
-    const [px, py, pz] = pivot;
-    Mat4.fromTRS(this._partMat, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
-    Mat4.fromTRS(this._invPivotMat, -px, -py, -pz, 0, 0, 0, 1, 1, 1);
-    Mat4.multiply(this._localPartMat, this._partMat, this._invPivotMat);
-    Mat4.multiply(out, baseMat, this._localPartMat);
+    // Pivot-local transform: T(pivot + offset) * R * S
+    Mat4.fromTRS(this._localPartMat, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
+    Mat4.multiply(out, parentMat, this._localPartMat);
   }
 
-  _buildRenderables(sim, time, alpha) {
+  _buildRenderables(sim, time, alpha, camBounds = null, shadowBounds = null) {
     const drawList = [];
     let objCounter = 1;
     const models = this.modelLibrary?.models || {};
+    const cMinX = camBounds ? camBounds.minX : -1e9;
+    const cMaxX = camBounds ? camBounds.maxX : 1e9;
+    const cMinZ = camBounds ? camBounds.minZ : -1e9;
+    const cMaxZ = camBounds ? camBounds.maxZ : 1e9;
+    const sMinX = shadowBounds ? shadowBounds.minX : -1e9;
+    const sMaxX = shadowBounds ? shadowBounds.maxX : 1e9;
+    const sMinZ = shadowBounds ? shadowBounds.minZ : -1e9;
+    const sMaxZ = shadowBounds ? shadowBounds.maxZ : 1e9;
 
     // Buildings
     const buildings = sim?.buildings || [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
-      const model = models[b.type];
+      const teamFaction = b.faction || sim?.teams?.[b.team]?.faction || 'ironbloom';
+      const model = this._getBuildingModel(b.type, teamFaction);
       if (!model || !model.parts) continue;
 
       const def = BUILDINGS[b.type] || { w: 2, h: 2 };
@@ -1435,19 +2265,24 @@ export class ComicRenderer {
       const bh = b.h ?? def.h;
       const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - bw * 0.5);
       const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - bh * 0.5);
-      if (b.team !== 0 && !this._isBuildingExplored(sim, btx, btz, bw, bh)) continue;
-
       const wx = b.x ?? ((btx + bw * 0.5) * TILE_SIZE);
       const wz = b.z ?? ((btz + bh * 0.5) * TILE_SIZE);
+      const pad = Math.max(bw, bh) * TILE_SIZE * 0.65 + 4.0;
+      const inCamera = wx + pad >= cMinX && wx - pad <= cMaxX && wz + pad >= cMinZ && wz - pad <= cMaxZ;
+      const inShadow = wx + pad >= sMinX && wx - pad <= sMaxX && wz + pad >= sMinZ && wz - pad <= sMaxZ;
+      if (!inCamera && !inShadow) continue;
+      if (!this._isFriendlyTeam(sim, b.team) && !this._isBuildingExplored(sim, btx, btz, bw, bh)) continue;
+
       const wy = b.y ?? this.sampleTerrainHeight(wx, wz);
       const buildProg = b.buildProgress ?? (b.built === false ? 0.5 : 1.0);
-      const scaleY = buildProg < 1.0 ? 0.25 + 0.75 * buildProg : 1.0;
+      const scaleY = buildProg < 1.0 ? 0.14 + 0.86 * buildProg : 1.0;
 
-      const faction = b.faction || sim?.teams?.[b.team]?.faction || (b.team === 1 ? 'glassbone' : 'ironbloom');
       drawList.push({
         entity: b,
         model,
         isBuilding: true,
+        inCamera,
+        inShadow,
         wx,
         wy,
         wz,
@@ -1456,8 +2291,12 @@ export class ComicRenderer {
         sy: scaleY,
         sz: 1,
         objectId: encodeObjectId(objCounter++),
-        factionColors: getFactionColors(faction),
-        emissiveBoost: b.poweredOff ? 0.08 : (b.type === 'obelisk' ? 1.0 + (b.charge || 0) * 1.5 : 1.0),
+        factionColors: this._getEntityTeamColors(sim, b),
+        emissiveBoost: buildProg < 1.0
+          ? 0.7 + 0.45 * Math.sin(time * 7.0 + i)
+          : b.poweredOff
+            ? 0.08
+            : (b.type === 'obelisk' ? 1.0 + (b.charge || 0) * 1.5 : 1.0),
         buildProgress: buildProg,
         hitFlash: b.hitFlash || 0,
       });
@@ -1469,14 +2308,13 @@ export class ComicRenderer {
     if (salvageModel && salvageModel.parts) {
       for (let i = 0; i < salvageNodes.length; i++) {
         const sn = salvageNodes[i];
-        if (!sn || !this._isBuildingExplored(sim, sn.tx, sn.tz, 1, 1)) continue;
-        const ownerFaction = sn.owner === 0
-          ? (sim?.teams?.[0]?.faction || 'ironbloom')
-          : sn.owner === 1
-            ? (sim?.teams?.[1]?.faction || 'glassbone')
-            : null;
-        const factionColors = ownerFaction
-          ? getFactionColors(ownerFaction)
+        if (!sn) continue;
+        const inCamera = sn.x + 5 >= cMinX && sn.x - 5 <= cMaxX && sn.z + 5 >= cMinZ && sn.z - 5 <= cMaxZ;
+        const inShadow = sn.x + 5 >= sMinX && sn.x - 5 <= sMaxX && sn.z + 5 >= sMinZ && sn.z - 5 <= sMaxZ;
+        if (!inCamera && !inShadow) continue;
+        if (!this._isBuildingExplored(sim, sn.tx, sn.tz, 1, 1)) continue;
+        const factionColors = sn.owner >= 0
+          ? this._getEntityTeamColors(sim, { team: sn.owner })
           : {
               primary: PALETTE.metal.gunmetal,
               secondary: PALETTE.fx.gold,
@@ -1486,6 +2324,8 @@ export class ComicRenderer {
           entity: { id: 90000 + sn.id, yaw: sn.animPhase || 0, animPhase: sn.animPhase || 0, type: 'salvageNode' },
           model: salvageModel,
           isBuilding: true,
+          inCamera,
+          inShadow,
           wx: sn.x,
           wy: sn.y ?? this.sampleTerrainHeight(sn.x, sn.z),
           wz: sn.z,
@@ -1507,12 +2347,17 @@ export class ComicRenderer {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
-      const model = models[u.type];
+      const teamFaction = u.faction || sim?.teams?.[u.team]?.faction || 'ironbloom';
+      const model = this._getUnitModel(u.type, teamFaction);
       if (!model || !model.parts) continue;
 
       const wx = lerp(u.prevX ?? u.x, u.x, alpha);
       const wz = lerp(u.prevZ ?? u.z, u.z, alpha);
-      if (u.team !== 0 && !this._isWorldVisible(sim, wx, wz)) continue;
+      const uPad = 4.5;
+      const inCamera = wx + uPad >= cMinX && wx - uPad <= cMaxX && wz + uPad >= cMinZ && wz - uPad <= cMaxZ;
+      const inShadow = wx + uPad >= sMinX && wx - uPad <= sMaxX && wz + uPad >= sMinZ && wz - uPad <= sMaxZ;
+      if (!inCamera && !inShadow) continue;
+      if (!this._isFriendlyTeam(sim, u.team) && !this._isWorldVisible(sim, wx, wz)) continue;
       let wy = this.sampleTerrainHeight(wx, wz);
       const isFlying = Boolean(u.flying || UNITS[u.type]?.flying);
       if (isFlying) {
@@ -1525,12 +2370,13 @@ export class ComicRenderer {
         wy = u.y;
       }
       const yaw = lerpAngle(u.prevYaw ?? u.yaw ?? 0, u.yaw ?? 0, alpha);
-      const faction = u.faction || sim?.teams?.[u.team]?.faction || (u.team === 1 ? 'glassbone' : 'ironbloom');
 
       drawList.push({
         entity: u,
         model,
         isBuilding: false,
+        inCamera,
+        inShadow,
         wx,
         wy,
         wz,
@@ -1539,7 +2385,7 @@ export class ComicRenderer {
         sy: 1,
         sz: 1,
         objectId: encodeObjectId(objCounter++),
-        factionColors: getFactionColors(faction),
+        factionColors: this._getEntityTeamColors(sim, u),
         emissiveBoost: 1.0,
         buildProgress: 1.0,
         hitFlash: u.hitFlash || 0,
@@ -1556,11 +2402,16 @@ export class ComicRenderer {
         if (!s) continue;
         const wx = s.x ?? ((s.tx + 0.5) * TILE_SIZE);
         const wz = s.z ?? ((s.tz + 0.5) * TILE_SIZE);
+        const inCamera = wx + 5 >= cMinX && wx - 5 <= cMaxX && wz + 5 >= cMinZ && wz - 5 <= cMaxZ;
+        const inShadow = wx + 5 >= sMinX && wx - 5 <= sMaxX && wz + 5 >= sMinZ && wz - 5 <= sMaxZ;
+        if (!inCamera && !inShadow) continue;
         const wy = s.y ?? this.sampleTerrainHeight(wx, wz);
         drawList.push({
           entity: s,
           model: { parts },
           isBuilding: true,
+          inCamera,
+          inShadow,
           wx,
           wy,
           wz,
@@ -1599,6 +2450,8 @@ export class ComicRenderer {
           entity: p,
           model: { parts },
           isBuilding: false,
+          inCamera: true,
+          inShadow: true,
           wx,
           wy,
           wz,
@@ -1634,6 +2487,7 @@ export class ComicRenderer {
 
     for (let i = 0; i < drawList.length; i++) {
       const item = drawList[i];
+      if (!item.inShadow) continue;
       Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
       const parts = item.model.parts;
       for (let p = 0; p < parts.length; p++) {
@@ -1658,15 +2512,31 @@ export class ComicRenderer {
       }
     }
 
-    // Instanced static environment props (skip tiny bushMoss to keep shadow pass super fast)
-    if (this._propBatches.length > 0) {
+    // Instanced static environment props & shadow-casting ambient vehicles
+    const hasShadowAmbients =
+      (this._ambientBatches.hoverCar?.count > 0) ||
+      (this._ambientBatches.groundCar?.count > 0);
+    if (this._propBatches.length > 0 || hasShadowAmbients) {
       const iProg = this.programs.shadowInstanced;
       gl.useProgram(iProg);
       gl.uniformMatrix4fv(iProg._uniforms.uLightViewProj, false, this._lightViewProj);
 
       for (let i = 0; i < this._propBatches.length; i++) {
         const batch = this._propBatches[i];
-        if (!batch.castShadow || batch.count <= 0) continue;
+        const drawCount = batch.visibleCount ?? batch.count;
+        if (!batch.castShadow || drawCount <= 0) continue;
+        for (let p = 0; p < batch.parts.length; p++) {
+          const part = batch.parts[p];
+          gl.bindVertexArray(part.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, drawCount);
+          this._stats.drawCalls++;
+          this._stats.triangles += (part.mesh.indexCount / 3) * drawCount;
+        }
+      }
+
+      for (const key of ['hoverCar', 'groundCar']) {
+        const batch = this._ambientBatches[key];
+        if (!batch || !batch.castShadow || batch.count <= 0) continue;
         for (let p = 0; p < batch.parts.length; p++) {
           const part = batch.parts[p];
           gl.bindVertexArray(part.vao);
@@ -1739,6 +2609,33 @@ export class ComicRenderer {
       gl.bindTexture(gl.TEXTURE_2D, this.biomeTex);
       if (tProg._uniforms.uBiomeTex) gl.uniform1i(tProg._uniforms.uBiomeTex, 6);
 
+      gl.activeTexture(gl.TEXTURE7);
+      gl.bindTexture(gl.TEXTURE_2D, this.influenceTex);
+      if (tProg._uniforms.uInfluenceTex) gl.uniform1i(tProg._uniforms.uInfluenceTex, 7);
+
+      let showInfluence = 0.0;
+      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      if (showGrid) {
+        showInfluence = 1.0;
+      } else if (uiState?.selectedIds && uiState.selectedIds.size > 0 && sim?.buildings) {
+        for (let i = 0; i < sim.buildings.length; i++) {
+          const b = sim.buildings[i];
+          if (!b || b.dead || b.hp <= 0 || b.team !== localTeam) continue;
+          if (!uiState.selectedIds.has(b.id)) continue;
+          if (b.type === 'yard' || BUILDINGS[b.type]?.trains) {
+            showInfluence = 0.28;
+            break;
+          }
+        }
+      }
+      if (tProg._uniforms.uShowInfluence) {
+        gl.uniform1f(tProg._uniforms.uShowInfluence, showInfluence);
+      }
+      if (tProg._uniforms.uInfluenceColor) {
+        const pCol = this._getEntityTeamColors(sim, { team: localTeam }).primary;
+        gl.uniform3fv(tProg._uniforms.uInfluenceColor, pCol);
+      }
+
       gl.bindVertexArray(this.terrainMesh.vao);
       gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
       this._stats.drawCalls++;
@@ -1754,6 +2651,7 @@ export class ComicRenderer {
 
       for (let i = 0; i < drawList.length; i++) {
         const item = drawList[i];
+        if (!item.inCamera) continue;
         Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
 
         gl.uniform1f(u.uObjectId, item.objectId);
@@ -1800,15 +2698,47 @@ export class ComicRenderer {
       }
     }
 
-    // 3. Hardware-Instanced Environment Props (~6 draw calls for 400+ trees, bushes, towers, signs, pipes, rocks)
-    if (this._propBatches.length > 0) {
+    // 3. Hardware-Instanced Environment Props + Ambient Traffic/Civilians (3 draws) + Persistent Rubble/Wreckage (2 draws)
+    const hasAmbients =
+      (this._ambientBatches.hoverCar?.count > 0) ||
+      (this._ambientBatches.groundCar?.count > 0) ||
+      (this._ambientBatches.civilian?.count > 0);
+    const hasDebris =
+      (this._debrisBatches.rubbleMound?.count > 0) ||
+      (this._debrisBatches.unitWreck?.count > 0);
+    if (this._propBatches.length > 0 || hasAmbients || hasDebris) {
       const pProg = this.programs.propInstanced;
       gl.useProgram(pProg);
       this._bindCommonLightingUniforms(pProg, camera, time);
 
       for (let i = 0; i < this._propBatches.length; i++) {
         const batch = this._propBatches[i];
-        if (batch.count <= 0) continue;
+        const drawCount = batch.visibleCount ?? batch.count;
+        if (drawCount <= 0) continue;
+        for (let p = 0; p < batch.parts.length; p++) {
+          const part = batch.parts[p];
+          gl.bindVertexArray(part.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, drawCount);
+          this._stats.drawCalls++;
+          this._stats.triangles += (part.mesh.indexCount / 3) * drawCount;
+        }
+      }
+
+      for (const key of ['hoverCar', 'groundCar', 'civilian']) {
+        const batch = this._ambientBatches[key];
+        if (!batch || batch.count <= 0) continue;
+        for (let p = 0; p < batch.parts.length; p++) {
+          const part = batch.parts[p];
+          gl.bindVertexArray(part.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, batch.count);
+          this._stats.drawCalls++;
+          this._stats.triangles += (part.mesh.indexCount / 3) * batch.count;
+        }
+      }
+
+      for (const key of ['rubbleMound', 'unitWreck']) {
+        const batch = this._debrisBatches[key];
+        if (!batch || batch.count <= 0) continue;
         for (let p = 0; p < batch.parts.length; p++) {
           const part = batch.parts[p];
           gl.bindVertexArray(part.vao);
@@ -1941,15 +2871,15 @@ export class ComicRenderer {
     }
   }
 
-  _pushFxVert(x, y, z, u, v, r, g, b, emissive, alpha, mode, skipDepth = 0) {
+  _pushFxVert(x, y, z, u, v, r, g, b, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0) {
     const o = this._fxVertCount * VERTEX_STRIDE_FLOATS;
     const arr = this._fxVerts;
     arr[o] = x;
     arr[o + 1] = y;
     arr[o + 2] = z;
     arr[o + 3] = skipDepth;
-    arr[o + 4] = 1;
-    arr[o + 5] = 0;
+    arr[o + 4] = paramY;
+    arr[o + 5] = paramZ;
     arr[o + 6] = u;
     arr[o + 7] = v;
     arr[o + 8] = r;
@@ -1961,12 +2891,12 @@ export class ComicRenderer {
     return this._fxVertCount++;
   }
 
-  _pushFxQuad(p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0) {
+  _pushFxQuad(p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0) {
     this._ensureFxCapacity(4, 6);
-    const v0 = this._pushFxVert(p0[0], p0[1], p0[2], 0, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth);
-    const v1 = this._pushFxVert(p1[0], p1[1], p1[2], 1, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth);
-    const v2 = this._pushFxVert(p2[0], p2[1], p2[2], 1, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth);
-    const v3 = this._pushFxVert(p3[0], p3[1], p3[2], 0, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth);
+    const v0 = this._pushFxVert(p0[0], p0[1], p0[2], 0, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v1 = this._pushFxVert(p1[0], p1[1], p1[2], 1, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v2 = this._pushFxVert(p2[0], p2[1], p2[2], 1, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v3 = this._pushFxVert(p3[0], p3[1], p3[2], 0, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
     const idx = this._fxIndices;
     idx[this._fxIndexCount++] = v0;
     idx[this._fxIndexCount++] = v1;
@@ -1974,6 +2904,67 @@ export class ComicRenderer {
     idx[this._fxIndexCount++] = v0;
     idx[this._fxIndexCount++] = v2;
     idx[this._fxIndexCount++] = v3;
+  }
+
+  _pushRadarDisc(cx, cy, cz, radius, col, emissive, alpha, sweepSpeed = 1.25, sweepPhase = 0.0) {
+    this._pushFxQuad(
+      [cx - radius, cy, cz - radius],
+      [cx + radius, cy, cz - radius],
+      [cx + radius, cy, cz + radius],
+      [cx - radius, cy, cz + radius],
+      col,
+      emissive,
+      alpha,
+      7.0,
+      1,
+      sweepSpeed,
+      sweepPhase,
+    );
+  }
+
+  _pushRadarContactPings(sim, cx, cz, radius, sweepAngle, camera) {
+    const r2 = radius * radius;
+    const TWO_PI = Math.PI * 2;
+    const emitBlip = (ex, ez, isBuilding) => {
+      const dx = ex - cx;
+      const dz = ez - cz;
+      if (dx * dx + dz * dz > r2) return;
+      const ang = Math.atan2(dz, dx);
+      let delta = (sweepAngle - ang) % TWO_PI;
+      if (delta < 0) delta += TWO_PI;
+      if (delta > 1.35) return;
+
+      const glow = Math.exp(-delta * 2.2) * (1.0 - clamp((delta - 1.0) / 0.35, 0, 1));
+      if (glow < 0.08) return;
+      const by = this.sampleTerrainHeight(ex, ez) + (isBuilding ? 1.4 : 0.85);
+      const pingR = (isBuilding ? 1.05 : 0.72) * (0.75 + (1.0 - glow) * 0.55);
+      // Bright phosphor contact blip + expanding target ring
+      this._pushBillboardQuad(ex, by, ez, 0.42 * (0.6 + 0.5 * glow), 0.42 * (0.6 + 0.5 * glow), camera, PALETTE.fx.attackRed, 2.2, glow * 0.95, 1.0);
+      this._pushFxQuad(
+        [ex - pingR, by - 0.55, ez - pingR],
+        [ex + pingR, by - 0.55, ez - pingR],
+        [ex + pingR, by - 0.55, ez + pingR],
+        [ex - pingR, by - 0.55, ez + pingR],
+        PALETTE.fx.attackRed,
+        1.8,
+        glow * 0.85,
+        3.0,
+        1,
+      );
+    };
+
+    const units = sim?.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.dead || u.hp <= 0 || this._isFriendlyTeam(sim, u.team)) continue;
+      emitBlip(u.x ?? 0, u.z ?? 0, false);
+    }
+    const buildings = sim?.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.dead || b.hp <= 0 || this._isFriendlyTeam(sim, b.team)) continue;
+      emitBlip(b.x ?? 0, b.z ?? 0, true);
+    }
   }
 
   _pushGroundLine(ax, ay, az, bx, by, bz, halfWidth, col, emissive, alpha, skipDepth = 0) {
@@ -2117,6 +3108,543 @@ export class ComicRenderer {
     }
   }
 
+  // ---- Pooled 900-Particle Battlefield Physics System ----
+
+  _randP() {
+    let x = this._particleRng | 0;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this._particleRng = x;
+    return ((x >>> 0) & 0x7fffffff) / 0x80000000;
+  }
+
+  _randRange(min, max) {
+    return min + (max - min) * this._randP();
+  }
+
+  _pushParticle(p) {
+    if (this._particles.length < MAX_PARTICLES) {
+      this._particles.push(p);
+    } else {
+      this._particles[this._particleCursor] = p;
+      this._particleCursor = (this._particleCursor + 1) % MAX_PARTICLES;
+    }
+  }
+
+  _spawnBlastParticles(fx, profile) {
+    const cx = fx.x ?? 0;
+    const cz = fx.z ?? 0;
+    const groundY = this.sampleTerrainHeight(cx, cz);
+    const cy = fx.y !== undefined ? Math.max(fx.y, groundY + 0.15) : groundY + 0.45;
+    const radScale = clamp((fx.radius || 2.8) / 3.0, 0.65, 2.2);
+
+    const emitRadial = (count, kind, cfg) => {
+      for (let i = 0; i < count; i++) {
+        const ang = this._randP() * Math.PI * 2;
+        const speed = this._randRange(cfg.spdMin, cfg.spdMax) * (cfg.scaleSpd ? radScale : 1.0);
+        const vy = this._randRange(cfg.vyMin, cfg.vyMax) * (cfg.scaleSpd ? Math.sqrt(radScale) : 1.0);
+        const rOff = this._randP() * (cfg.spread || 0.45) * radScale;
+        const col = Array.isArray(cfg.colors[0])
+          ? cfg.colors[Math.floor(this._randP() * cfg.colors.length)]
+          : cfg.colors;
+        const maxLife = this._randRange(cfg.lifeMin, cfg.lifeMax);
+        this._pushParticle({
+          kind,
+          x: cx + Math.cos(ang) * rOff,
+          y: cy + this._randRange(cfg.yOffMin ?? 0.0, cfg.yOffMax ?? 0.6),
+          z: cz + Math.sin(ang) * rOff,
+          vx: Math.cos(ang) * speed,
+          vy,
+          vz: Math.sin(ang) * speed,
+          size: this._randRange(cfg.sizeMin, cfg.sizeMax),
+          endSize: this._randRange(cfg.endMin, cfg.endMax),
+          life: maxLife,
+          maxLife,
+          gravity: cfg.gravity ?? 16.0,
+          drag: cfg.drag ?? 1.2,
+          bounce: cfg.bounce ?? 0.0,
+          rot: this._randP() * Math.PI * 2,
+          vrot: this._randRange(-11.0, 11.0),
+          r: col[0],
+          g: col[1],
+          b: col[2],
+          emissive: cfg.emissive ?? 0.0,
+          alpha: cfg.alpha ?? 0.92,
+          fxMode: cfg.fxMode ?? 0.0,
+        });
+      }
+    };
+
+    if (profile === 'building_collapse') {
+      const hSpan = clamp(fx.height || 4.2, 2.0, 9.0);
+      // 24 expanding pale-gray/ochre concrete dust puffs
+      emitRadial(24, 'smoke', {
+        spdMin: 1.8, spdMax: 5.2, vyMin: 0.4, vyMax: 2.6, spread: 1.4,
+        yOffMin: 0.0, yOffMax: hSpan * 0.45,
+        sizeMin: 0.55, sizeMax: 0.95, endMin: 2.2, endMax: 3.6,
+        lifeMin: 1.2, lifeMax: 2.1, gravity: -0.35, drag: 1.65,
+        colors: [[0.72, 0.70, 0.65], [0.64, 0.62, 0.58], [0.74, 0.62, 0.48]],
+        emissive: 0.05, alpha: 0.82, fxMode: 2.0, scaleSpd: true,
+      });
+      // 22 tumbling concrete/steel debris chunks
+      emitRadial(22, 'debris', {
+        spdMin: 2.4, spdMax: 8.5, vyMin: 3.5, vyMax: 10.5, spread: 1.1,
+        yOffMin: 0.2, yOffMax: hSpan * 0.75,
+        sizeMin: 0.18, sizeMax: 0.36, endMin: 0.14, endMax: 0.28,
+        lifeMin: 0.9, lifeMax: 1.7, gravity: 18.5, drag: 0.35, bounce: 0.38,
+        colors: [[0.48, 0.50, 0.54], [0.34, 0.37, 0.42], [0.24, 0.27, 0.32], [0.58, 0.48, 0.38]],
+        emissive: 0.0, alpha: 0.98, fxMode: 0.0,
+      });
+      // 12 dark smoke plumes
+      emitRadial(12, 'smoke', {
+        spdMin: 0.8, spdMax: 2.6, vyMin: 2.2, vyMax: 4.8, spread: 0.9,
+        yOffMin: 0.3, yOffMax: hSpan * 0.5,
+        sizeMin: 0.6, sizeMax: 1.0, endMin: 2.0, endMax: 3.1,
+        lifeMin: 1.4, lifeMax: 2.3, gravity: -0.7, drag: 1.1,
+        colors: [[0.22, 0.24, 0.28], [0.16, 0.18, 0.22]],
+        emissive: 0.0, alpha: 0.78, fxMode: 2.0,
+      });
+      // 10 sparks
+      emitRadial(10, 'spark', {
+        spdMin: 5.5, spdMax: 13.0, vyMin: 3.0, vyMax: 8.5, spread: 0.8,
+        yOffMin: 0.3, yOffMax: hSpan * 0.6,
+        sizeMin: 0.09, sizeMax: 0.15, endMin: 0.03, endMax: 0.06,
+        lifeMin: 0.35, lifeMax: 0.65, gravity: 14.0, drag: 0.8, bounce: 0.3,
+        colors: [[1.0, 0.86, 0.42], [1.0, 0.62, 0.22]],
+        emissive: 2.0, alpha: 0.96, fxMode: 0.0,
+      });
+    } else if (profile === 'fuel_thermobaric') {
+      // 16 orange-red fireballs
+      emitRadial(16, 'fire', {
+        spdMin: 1.4, spdMax: 4.8, vyMin: 1.8, vyMax: 5.4, spread: 0.85,
+        sizeMin: 0.65, sizeMax: 1.15, endMin: 1.8, endMax: 2.9,
+        lifeMin: 0.45, lifeMax: 0.95, gravity: -1.4, drag: 1.5,
+        colors: [[1.0, 0.42, 0.12], [1.0, 0.68, 0.18], [0.96, 0.24, 0.10]],
+        emissive: 2.0, alpha: 0.92, fxMode: 1.0, scaleSpd: true,
+      });
+      // 18 rolling black oil smoke clouds
+      emitRadial(18, 'smoke', {
+        spdMin: 1.2, spdMax: 3.6, vyMin: 2.6, vyMax: 5.8, spread: 0.95,
+        sizeMin: 0.65, sizeMax: 1.1, endMin: 2.2, endMax: 3.3,
+        lifeMin: 1.5, lifeMax: 2.5, gravity: -0.9, drag: 1.2,
+        colors: [[0.13, 0.14, 0.17], [0.20, 0.21, 0.25]],
+        emissive: 0.0, alpha: 0.86, fxMode: 2.0, scaleSpd: true,
+      });
+      // 20 rising embers
+      emitRadial(20, 'ember', {
+        spdMin: 1.5, spdMax: 6.2, vyMin: 3.5, vyMax: 8.2, spread: 0.75,
+        sizeMin: 0.12, sizeMax: 0.22, endMin: 0.04, endMax: 0.09,
+        lifeMin: 0.8, lifeMax: 1.6, gravity: 2.5, drag: 0.85,
+        colors: [[1.0, 0.78, 0.28], [1.0, 0.48, 0.12]],
+        emissive: 2.2, alpha: 0.98, fxMode: 1.0,
+      });
+      // 14 burning debris chunks
+      emitRadial(14, 'debris', {
+        spdMin: 3.5, spdMax: 10.5, vyMin: 4.5, vyMax: 11.5, spread: 0.7,
+        sizeMin: 0.16, sizeMax: 0.30, endMin: 0.12, endMax: 0.22,
+        lifeMin: 0.9, lifeMax: 1.6, gravity: 18.0, drag: 0.3, bounce: 0.42,
+        colors: [[0.96, 0.38, 0.12], [0.24, 0.22, 0.22], [0.78, 0.28, 0.12]],
+        emissive: 0.95, alpha: 0.96, fxMode: 0.0,
+      });
+    } else if (profile === 'crystal_vitrix') {
+      // 22 glowing Viridian/Voltaic crystal shards
+      emitRadial(22, 'shard', {
+        spdMin: 3.5, spdMax: 11.5, vyMin: 4.0, vyMax: 11.0, spread: 0.85,
+        sizeMin: 0.16, sizeMax: 0.30, endMin: 0.10, endMax: 0.20,
+        lifeMin: 0.7, lifeMax: 1.4, gravity: 16.0, drag: 0.3, bounce: 0.45,
+        colors: [PALETTE.vitrix.viridianCore, PALETTE.vitrix.voltaicCore, PALETTE.vitrix.voltaicMid],
+        emissive: 2.0, alpha: 0.98, fxMode: 0.0, scaleSpd: true,
+      });
+      // 16 toxic green/cyan mist clouds
+      emitRadial(16, 'smoke', {
+        spdMin: 1.4, spdMax: 4.5, vyMin: 1.0, vyMax: 3.6, spread: 1.0,
+        sizeMin: 0.55, sizeMax: 1.0, endMin: 1.9, endMax: 3.0,
+        lifeMin: 1.1, lifeMax: 1.9, gravity: -0.5, drag: 1.4,
+        colors: [PALETTE.vitrix.viridianMid, PALETTE.vitrix.voltaicMid],
+        emissive: 0.85, alpha: 0.76, fxMode: 2.0, scaleSpd: true,
+      });
+      // 16 plasma sparks
+      emitRadial(16, 'spark', {
+        spdMin: 6.5, spdMax: 15.0, vyMin: 2.5, vyMax: 9.0, spread: 0.7,
+        sizeMin: 0.10, sizeMax: 0.16, endMin: 0.04, endMax: 0.07,
+        lifeMin: 0.35, lifeMax: 0.7, gravity: 8.0, drag: 0.9, bounce: 0.25,
+        colors: [PALETTE.vitrix.voltaicCore, PALETTE.vitrix.viridianCore],
+        emissive: 2.3, alpha: 0.98, fxMode: 0.0,
+      });
+    } else if (profile === 'emp_plasma') {
+      // 26 electric cyan-violet sparks
+      emitRadial(26, 'spark', {
+        spdMin: 7.0, spdMax: 16.5, vyMin: 2.0, vyMax: 9.5, spread: 0.8,
+        sizeMin: 0.09, sizeMax: 0.16, endMin: 0.03, endMax: 0.06,
+        lifeMin: 0.3, lifeMax: 0.65, gravity: 5.0, drag: 1.2,
+        colors: [[0.25, 0.95, 1.0], [0.65, 0.45, 1.0], [0.80, 0.98, 1.0]],
+        emissive: 2.4, alpha: 0.98, fxMode: 0.0, scaleSpd: true,
+      });
+      // 10 plasma arcs
+      emitRadial(10, 'arc', {
+        spdMin: 5.0, spdMax: 12.0, vyMin: 1.0, vyMax: 5.5, spread: 0.65,
+        sizeMin: 0.13, sizeMax: 0.22, endMin: 0.04, endMax: 0.08,
+        lifeMin: 0.22, lifeMax: 0.48, gravity: 1.0, drag: 1.8,
+        colors: [[0.78, 0.98, 1.0], [0.46, 0.72, 1.0]],
+        emissive: 2.5, alpha: 0.98, fxMode: 0.0,
+      });
+      // 8 shock wisps
+      emitRadial(8, 'smoke', {
+        spdMin: 2.0, spdMax: 5.5, vyMin: 0.6, vyMax: 2.4, spread: 0.7,
+        sizeMin: 0.5, sizeMax: 0.9, endMin: 1.6, endMax: 2.5,
+        lifeMin: 0.5, lifeMax: 1.0, gravity: -0.3, drag: 1.9,
+        colors: [[0.22, 0.84, 1.0], [0.55, 0.42, 0.98]],
+        emissive: 1.4, alpha: 0.72, fxMode: 1.0,
+      });
+    } else if (profile === 'heavy_armor') {
+      // 14 dark diesel smoke clouds
+      emitRadial(14, 'smoke', {
+        spdMin: 1.0, spdMax: 3.2, vyMin: 2.2, vyMax: 5.0, spread: 0.8,
+        sizeMin: 0.55, sizeMax: 0.95, endMin: 1.9, endMax: 2.9,
+        lifeMin: 1.3, lifeMax: 2.2, gravity: -0.75, drag: 1.2,
+        colors: [[0.18, 0.20, 0.24], [0.26, 0.28, 0.32]],
+        emissive: 0.0, alpha: 0.84, fxMode: 2.0,
+      });
+      // 18 tumbling metallic hull/turret chunks
+      emitRadial(18, 'debris', {
+        spdMin: 3.2, spdMax: 10.0, vyMin: 4.5, vyMax: 11.0, spread: 0.65,
+        sizeMin: 0.16, sizeMax: 0.30, endMin: 0.12, endMax: 0.24,
+        lifeMin: 0.8, lifeMax: 1.6, gravity: 19.0, drag: 0.3, bounce: 0.40,
+        colors: [[0.35, 0.40, 0.46], [0.24, 0.28, 0.34], [0.68, 0.34, 0.22]],
+        emissive: 0.1, alpha: 0.98, fxMode: 0.0,
+      });
+      // 22 white-orange sparks
+      emitRadial(22, 'spark', {
+        spdMin: 6.0, spdMax: 14.5, vyMin: 3.5, vyMax: 9.5, spread: 0.55,
+        sizeMin: 0.09, sizeMax: 0.15, endMin: 0.03, endMax: 0.06,
+        lifeMin: 0.35, lifeMax: 0.75, gravity: 14.5, drag: 0.7, bounce: 0.35,
+        colors: [[1.0, 0.92, 0.68], [1.0, 0.58, 0.20]],
+        emissive: 2.2, alpha: 0.98, fxMode: 0.0,
+      });
+      // 10 embers
+      emitRadial(10, 'ember', {
+        spdMin: 1.2, spdMax: 4.5, vyMin: 3.0, vyMax: 7.0, spread: 0.55,
+        sizeMin: 0.11, sizeMax: 0.19, endMin: 0.04, endMax: 0.08,
+        lifeMin: 0.7, lifeMax: 1.4, gravity: 2.8, drag: 0.9,
+        colors: [[1.0, 0.70, 0.24], [1.0, 0.46, 0.14]],
+        emissive: 2.0, alpha: 0.95, fxMode: 1.0,
+      });
+    } else if (profile === 'cyber_droid') {
+      // 14 electric blue-gold sparks
+      emitRadial(14, 'spark', {
+        spdMin: 4.5, spdMax: 11.0, vyMin: 2.5, vyMax: 7.5, spread: 0.35,
+        sizeMin: 0.08, sizeMax: 0.14, endMin: 0.03, endMax: 0.05,
+        lifeMin: 0.3, lifeMax: 0.6, gravity: 13.0, drag: 0.85, bounce: 0.3,
+        colors: [[0.32, 0.88, 1.0], [1.0, 0.82, 0.28]],
+        emissive: 2.2, alpha: 0.98, fxMode: 0.0,
+      });
+      // 8 metal shards
+      emitRadial(8, 'debris', {
+        spdMin: 2.2, spdMax: 6.5, vyMin: 3.0, vyMax: 7.5, spread: 0.3,
+        sizeMin: 0.11, sizeMax: 0.20, endMin: 0.08, endMax: 0.15,
+        lifeMin: 0.6, lifeMax: 1.1, gravity: 18.0, drag: 0.35, bounce: 0.38,
+        colors: [[0.38, 0.44, 0.52], [0.24, 0.29, 0.36]],
+        emissive: 0.0, alpha: 0.96, fxMode: 0.0,
+      });
+      // 6 oil smoke wisps
+      emitRadial(6, 'smoke', {
+        spdMin: 0.6, spdMax: 2.0, vyMin: 1.4, vyMax: 3.4, spread: 0.35,
+        sizeMin: 0.32, sizeMax: 0.55, endMin: 1.0, endMax: 1.5,
+        lifeMin: 0.8, lifeMax: 1.3, gravity: -0.6, drag: 1.3,
+        colors: [[0.22, 0.25, 0.30]],
+        emissive: 0.0, alpha: 0.72, fxMode: 2.0,
+      });
+      // + 8 green toxic puffs if fx.toxic
+      if (fx.toxic) {
+        emitRadial(8, 'smoke', {
+          spdMin: 1.0, spdMax: 3.4, vyMin: 1.0, vyMax: 3.2, spread: 0.45,
+          sizeMin: 0.42, sizeMax: 0.72, endMin: 1.4, endMax: 2.1,
+          lifeMin: 1.0, lifeMax: 1.7, gravity: -0.45, drag: 1.35,
+          colors: [PALETTE.vitrix.viridianMid, PALETTE.vitrix.viridianCore],
+          emissive: 0.75, alpha: 0.78, fxMode: 2.0,
+        });
+      }
+    } else if (profile === 'air_crash') {
+      // 16 tumbling fuselage shards
+      emitRadial(16, 'debris', {
+        spdMin: 4.0, spdMax: 12.0, vyMin: 2.0, vyMax: 9.0, spread: 0.9,
+        yOffMin: 0.8, yOffMax: 2.2,
+        sizeMin: 0.16, sizeMax: 0.32, endMin: 0.12, endMax: 0.24,
+        lifeMin: 0.9, lifeMax: 1.7, gravity: 17.0, drag: 0.28, bounce: 0.42,
+        colors: [[0.42, 0.46, 0.54], [0.88, 0.42, 0.20], [0.22, 0.26, 0.32]],
+        emissive: 0.25, alpha: 0.98, fxMode: 0.0,
+      });
+      // 16 dark smoke plumes
+      emitRadial(16, 'smoke', {
+        spdMin: 1.4, spdMax: 4.5, vyMin: 1.6, vyMax: 4.8, spread: 1.0,
+        yOffMin: 0.4, yOffMax: 1.8,
+        sizeMin: 0.6, sizeMax: 1.05, endMin: 2.0, endMax: 3.0,
+        lifeMin: 1.3, lifeMax: 2.3, gravity: -0.65, drag: 1.2,
+        colors: [[0.18, 0.20, 0.24], [0.28, 0.24, 0.22]],
+        emissive: 0.0, alpha: 0.82, fxMode: 2.0,
+      });
+      // 16 sparks
+      emitRadial(16, 'spark', {
+        spdMin: 6.0, spdMax: 14.0, vyMin: 2.0, vyMax: 8.5, spread: 0.8,
+        yOffMin: 0.6, yOffMax: 2.0,
+        sizeMin: 0.09, sizeMax: 0.16, endMin: 0.03, endMax: 0.06,
+        lifeMin: 0.35, lifeMax: 0.7, gravity: 12.0, drag: 0.7, bounce: 0.3,
+        colors: [[1.0, 0.80, 0.36], [1.0, 0.48, 0.16]],
+        emissive: 2.1, alpha: 0.98, fxMode: 0.0,
+      });
+    } else if (profile === 'debris_puff') {
+      // 6 small dust & spark chips (3 dust puffs + 3 chips/sparks)
+      emitRadial(3, 'smoke', {
+        spdMin: 0.8, spdMax: 2.6, vyMin: 0.8, vyMax: 2.4, spread: 0.25,
+        sizeMin: 0.26, sizeMax: 0.45, endMin: 0.8, endMax: 1.25,
+        lifeMin: 0.35, lifeMax: 0.7, gravity: -0.3, drag: 1.6,
+        colors: [[0.66, 0.63, 0.58], [0.54, 0.52, 0.50]],
+        emissive: 0.0, alpha: 0.68, fxMode: 2.0,
+      });
+      emitRadial(3, 'spark', {
+        spdMin: 3.5, spdMax: 8.0, vyMin: 2.0, vyMax: 5.5, spread: 0.2,
+        sizeMin: 0.07, sizeMax: 0.12, endMin: 0.03, endMax: 0.05,
+        lifeMin: 0.25, lifeMax: 0.5, gravity: 16.0, drag: 0.8, bounce: 0.35,
+        colors: [[1.0, 0.82, 0.40], [0.55, 0.56, 0.60]],
+        emissive: 1.4, alpha: 0.92, fxMode: 0.0,
+      });
+    }
+  }
+
+  _ingestAndStepParticles(sim, camera, dt) {
+    const effects = sim?.effects || sim?.fx || [];
+
+    if (this._seenFxIds.size > 4096) {
+      const liveIds = new Set();
+      for (let i = 0; i < effects.length; i++) {
+        if (effects[i]?.id !== undefined) liveIds.add(effects[i].id);
+      }
+      this._seenFxIds = liveIds;
+    }
+
+    for (let i = 0; i < effects.length; i++) {
+      const fx = effects[i];
+      if (!fx || fx.id === undefined || fx.id === null) continue;
+      if (this._seenFxIds.has(fx.id)) continue;
+      this._seenFxIds.add(fx.id);
+
+      const vis = this._isWorldVisible(sim, fx.x ?? 0, fx.z ?? 0);
+      if (!vis) continue;
+
+      if (fx.shake > 0 && camera && typeof camera.addShake === 'function') {
+        const dist = Math.hypot((fx.x ?? 0) - (camera.targetX ?? 0), (fx.z ?? 0) - (camera.targetZ ?? 0));
+        const atten = clamp(1.25 - dist / 75.0, 0.25, 1.0);
+        camera.addShake(fx.shake * atten);
+      }
+
+      const fxKind = fx.kind || fx.type;
+      const profile =
+        fx.blastProfile ||
+        (fxKind === 'building_collapse'
+          ? 'building_collapse'
+          : fxKind === 'catalyst_beam'
+            ? 'crystal_vitrix'
+            : null);
+      if (profile) {
+        this._spawnBlastParticles(fx, profile);
+      }
+    }
+
+    if (dt <= 0) return;
+
+    // Gentle rising dark smoke wisps on fresh building ruins & unit wreckage (sim.time < smokeUntil)
+    this._ruinSmokeAccum += dt;
+    if (this._ruinSmokeAccum >= 0.30) {
+      this._ruinSmokeAccum = 0;
+      const simTime = sim?.time ?? 0;
+      const bounds = this._ambientCullBounds;
+      let emitted = 0;
+      const emitWispFrom = (list, yOff, szBase, maxPerPass) => {
+        if (!Array.isArray(list) || list.length === 0) return;
+        for (let i = 0; i < list.length && emitted < maxPerPass; i++) {
+          const item = list[i];
+          if (!item || simTime >= (item.smokeUntil ?? 0)) continue;
+          const wx = item.x ?? 0;
+          const wz = item.z ?? 0;
+          if (bounds && (wx < bounds.minX || wx > bounds.maxX || wz < bounds.minZ || wz > bounds.maxZ)) continue;
+          if (!this._isWorldVisible(sim, wx, wz)) continue;
+          if (this._randP() > 0.38) continue;
+          const wy = (item.y !== undefined ? item.y : this.sampleTerrainHeight(wx, wz)) + yOff;
+          const maxLife = this._randRange(1.5, 2.3);
+          this._pushParticle({
+            kind: 'smoke',
+            x: wx + this._randRange(-0.35, 0.35),
+            y: wy,
+            z: wz + this._randRange(-0.35, 0.35),
+            vx: this._randRange(-0.35, 0.35),
+            vy: this._randRange(0.95, 1.75),
+            vz: this._randRange(-0.35, 0.35),
+            size: szBase * this._randRange(0.8, 1.2),
+            endSize: szBase * this._randRange(2.4, 3.6),
+            life: maxLife,
+            maxLife,
+            gravity: -0.25,
+            drag: 0.75,
+            bounce: 0.0,
+            rot: 0,
+            vrot: 0,
+            r: 0.20,
+            g: 0.22,
+            b: 0.26,
+            emissive: 0.0,
+            alpha: 0.56,
+            fxMode: 2.0,
+          });
+          emitted++;
+        }
+      };
+      emitWispFrom(sim?.rubblePiles, 0.42, 0.34, 4);
+      emitWispFrom(sim?.wreckage, 0.26, 0.24, 6);
+    }
+
+    if (this._particles.length === 0) return;
+
+    const list = this._particles;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        list[i] = list[list.length - 1];
+        list.pop();
+        continue;
+      }
+
+      p.vy -= p.gravity * dt;
+      const damp = Math.exp(-p.drag * dt);
+      p.vx *= damp;
+      p.vy *= damp;
+      p.vz *= damp;
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.rot += p.vrot * dt;
+
+      if (p.bounce > 0) {
+        const gy = this.sampleTerrainHeight(p.x, p.z) + 0.06;
+        if (p.y < gy) {
+          p.y = gy;
+          if (p.vy < -0.5) {
+            p.vy = -p.vy * p.bounce;
+            p.vx *= 0.72;
+            p.vz *= 0.72;
+            p.vrot *= 0.65;
+          } else {
+            p.vy = 0;
+            p.vx *= 0.55;
+            p.vz *= 0.55;
+            p.vrot *= 0.3;
+          }
+        }
+      }
+    }
+    if (this._particleCursor >= list.length) {
+      this._particleCursor = 0;
+    }
+  }
+
+  _renderPooledParticles(sim, camera) {
+    const list = this._particles;
+    if (list.length === 0) return;
+
+    const v = camera.view;
+    const rx = v[0], ry = v[4], rz = v[8];
+    const ux = v[1], uy = v[5], uz = v[9];
+    const fxCam = -v[2], fyCam = -v[6], fzCam = -v[10];
+    const bounds = this._ambientCullBounds;
+    const cMinX = bounds ? bounds.minX : -1e9;
+    const cMaxX = bounds ? bounds.maxX : 1e9;
+    const cMinZ = bounds ? bounds.minZ : -1e9;
+    const cMaxZ = bounds ? bounds.maxZ : 1e9;
+
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (p.x < cMinX || p.x > cMaxX || p.z < cMinZ || p.z > cMaxZ) continue;
+      if (!this._isWorldVisible(sim, p.x, p.z)) continue;
+
+      const prog = clamp(1.0 - p.life / Math.max(0.001, p.maxLife), 0, 1);
+      const fade =
+        p.kind === 'smoke' || p.kind === 'fire'
+          ? clamp((1.0 - prog) * Math.min(1.0, prog * 5.0 + 0.35), 0, 1)
+          : clamp(1.0 - prog * prog, 0, 1);
+      const alpha = clamp(p.alpha * fade, 0, 1);
+      if (alpha < 0.02) continue;
+
+      const sz = lerp(p.size, p.endSize, prog);
+      const col = [p.r, p.g, p.b];
+
+      if (p.kind === 'spark' || p.kind === 'arc') {
+        const spd = Math.hypot(p.vx, p.vy, p.vz);
+        const dirX = spd > 0.05 ? p.vx / spd : 0;
+        const dirY = spd > 0.05 ? p.vy / spd : 1;
+        const dirZ = spd > 0.05 ? p.vz / spd : 0;
+        const streakLen = clamp(spd * (p.kind === 'arc' ? 0.14 : 0.095), sz * 2.2, 2.2);
+
+        // Side vector perpendicular to velocity and camera view direction
+        let sx = dirY * fzCam - dirZ * fyCam;
+        let sy = dirZ * fxCam - dirX * fzCam;
+        let szVec = dirX * fyCam - dirY * fxCam;
+        const sLen = Math.hypot(sx, sy, szVec);
+        if (sLen > 0.001) {
+          sx = (sx / sLen) * sz;
+          sy = (sy / sLen) * sz;
+          szVec = (szVec / sLen) * sz;
+        } else {
+          sx = rx * sz;
+          sy = ry * sz;
+          szVec = rz * sz;
+        }
+
+        const tx = p.x - dirX * streakLen;
+        const ty = p.y - dirY * streakLen;
+        const tz = p.z - dirZ * streakLen;
+
+        this._pushFxQuad(
+          [tx - sx, ty - sy, tz - szVec],
+          [tx + sx, ty + sy, tz + szVec],
+          [p.x + sx, p.y + sy, p.z + szVec],
+          [p.x - sx, p.y - sy, p.z - szVec],
+          col,
+          p.emissive,
+          alpha,
+          0.0,
+          0,
+        );
+      } else if (p.kind === 'debris' || p.kind === 'shard') {
+        const c = Math.cos(p.rot);
+        const s = Math.sin(p.rot);
+        const hw = sz;
+        const hh = sz * (p.kind === 'shard' ? 1.75 : 0.78);
+        const ax = (rx * c + ux * s) * hw;
+        const ay = (ry * c + uy * s) * hw;
+        const az = (rz * c + uz * s) * hw;
+        const bx = (-rx * s + ux * c) * hh;
+        const by = (-ry * s + uy * c) * hh;
+        const bz = (-rz * s + uz * c) * hh;
+
+        this._pushFxQuad(
+          [p.x - ax - bx, p.y - ay - by, p.z - az - bz],
+          [p.x + ax - bx, p.y + ay - by, p.z + az - bz],
+          [p.x + ax + bx, p.y + ay + by, p.z + az + bz],
+          [p.x - ax + bx, p.y - ay + by, p.z - az + bz],
+          col,
+          p.emissive,
+          alpha,
+          0.0,
+          0,
+        );
+      } else {
+        this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, col, p.emissive, alpha, p.fxMode);
+      }
+    }
+  }
+
   _buildFxBatch(sim, camera, uiState, time, alpha) {
     this._fxVertCount = 0;
     this._fxIndexCount = 0;
@@ -2137,7 +3665,13 @@ export class ComicRenderer {
       const bx = b.x ?? ((b.tx + (b.w ?? def.w) * 0.5) * TILE_SIZE);
       const bz = b.z ?? ((b.tz + (b.h ?? def.h) * 0.5) * TILE_SIZE);
       const by = b.y ?? this.sampleTerrainHeight(bx, bz);
-      this._pushSelectionBrackets(bx, by, bz, bw, bd, PALETTE.fx.selectGreen, 0.96);
+      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const bCol = b.team === localTeam
+        ? PALETTE.fx.selectGreen
+        : this._isFriendlyTeam(sim, b.team)
+          ? PALETTE.fx.harvestCyan
+          : PALETTE.fx.attackRed;
+      this._pushSelectionBrackets(bx, by, bz, bw, bd, bCol, 0.96);
 
       // Rally line for Droid Assembly / War Foundry
       if (b.rallyX !== undefined && b.rallyZ !== undefined) {
@@ -2170,20 +3704,28 @@ export class ComicRenderer {
       }
     }
 
+    const fxBounds = this._ambientCullBounds || this._computeAmbientCullBounds(camera);
+    const fxMinX = fxBounds.minX;
+    const fxMaxX = fxBounds.maxX;
+    const fxMinZ = fxBounds.minZ;
+    const fxMaxZ = fxBounds.maxZ;
+
     const units = sim?.units || [];
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
       const ux = lerp(u.prevX ?? u.x, u.x, alpha);
       const uz = lerp(u.prevZ ?? u.z, u.z, alpha);
-      const visible = this._isWorldVisible(sim, ux, uz);
-      if (u.team !== 0 && !visible) continue;
+      const isSelected = Boolean(u.selected || (selectedSet && selectedSet.has(u.id)));
+      if (!isSelected && (ux < fxMinX || ux > fxMaxX || uz < fxMinZ || uz > fxMaxZ)) continue;
+      const isFriendly = this._isFriendlyTeam(sim, u.team);
+      const visible = isFriendly || this._isWorldVisible(sim, ux, uz);
+      if (!visible) continue;
 
       const groundY = this.sampleTerrainHeight(ux, uz);
       const isFlying = Boolean(u.flying || UNITS[u.type]?.flying);
       const uy = isFlying ? groundY : (u.y ?? groundY);
       const rad = (u.radius ?? UNITS[u.type]?.radius ?? 0.65) + 0.3;
-      const isSelected = Boolean(u.selected || (selectedSet && selectedSet.has(u.id)));
 
       // Crisp dark-ink oval drop shadow & hover ring beneath flying gunships or maglev units
       if (isFlying) {
@@ -2242,12 +3784,17 @@ export class ComicRenderer {
       }
 
       if (isSelected) {
-        const col = u.type === 'harvester' ? PALETTE.fx.harvestCyan : PALETTE.fx.selectGreen;
+        const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+        const col = u.team === localTeam
+          ? (u.type === 'harvester' ? PALETTE.fx.harvestCyan : PALETTE.fx.selectGreen)
+          : isFriendly
+            ? PALETTE.fx.harvestCyan
+            : PALETTE.fx.attackRed;
         this._pushSelectionBrackets(ux, uy, uz, rad, rad, col, 0.95);
-        if (u.waypoints?.length) {
+        if (u.team === localTeam && u.waypoints?.length) {
           this._pushDashedGroundPath(ux, uz, u.waypoints, PALETTE.fx.harvestCyan, false);
         }
-        if (u.patrolPoints?.length) {
+        if (u.team === localTeam && u.patrolPoints?.length) {
           this._pushDashedGroundPath(ux, uz, u.patrolPoints, PALETTE.fx.gold, true);
         }
       }
@@ -2305,9 +3852,350 @@ export class ComicRenderer {
           );
         }
       }
+
+      // Ghost Expansion Preview Ring showing how much NEW territory this structure will add
+      const infRadTiles = def.influenceRadius || 0;
+      if (infRadTiles > 0) {
+        const cx = (placement.tx + pw * 0.5) * TILE_SIZE;
+        const cz = (placement.tz + ph * 0.5) * TILE_SIZE;
+        const r = infRadTiles * TILE_SIZE;
+        const ringCol = placement.valid ? PALETTE.fx.harvestCyan : PALETTE.fx.attackRed;
+        const ringAlpha = placement.valid ? 0.72 : 0.42;
+        const segs = 36;
+        const spinOff = time * 0.22;
+        for (let s = 0; s < segs; s++) {
+          const a0 = (s / segs) * Math.PI * 2 + spinOff;
+          const a1 = ((s + 0.58) / segs) * Math.PI * 2 + spinOff;
+          const x0 = cx + Math.cos(a0) * r;
+          const z0 = cz + Math.sin(a0) * r;
+          const x1 = cx + Math.cos(a1) * r;
+          const z1 = cz + Math.sin(a1) * r;
+          const y0 = this.sampleTerrainHeight(x0, z0) + 0.16;
+          const y1 = this.sampleTerrainHeight(x1, z1) + 0.16;
+          this._pushGroundLine(x0, y0, z0, x1, y1, z1, 0.11, ringCol, 1.35, ringAlpha, 1);
+        }
+      }
     }
 
-    // 3. Projectiles
+    // 2b. Per-Faction On-Ground Building Construction Animation (scaffolding lasers + rising scan plane + sparks)
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
+      const buildProg = b.buildProgress ?? (b.built === false ? 0.5 : 1.0);
+      if (buildProg >= 1.0) continue;
+
+      const def = BUILDINGS[b.type] || { w: 2, h: 2 };
+      const bwTiles = b.w ?? def.w;
+      const bhTiles = b.h ?? def.h;
+      const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - bwTiles * 0.5);
+      const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - bhTiles * 0.5);
+      const wx = b.x ?? (btx + bwTiles * 0.5) * TILE_SIZE;
+      const wz = b.z ?? (btz + bhTiles * 0.5) * TILE_SIZE;
+      const padMargin = Math.max(bwTiles, bhTiles) * TILE_SIZE + 4.0;
+      if (wx + padMargin < fxMinX || wx - padMargin > fxMaxX || wz + padMargin < fxMinZ || wz - padMargin > fxMaxZ) continue;
+      if (!this._isFriendlyTeam(sim, b.team) && !this._isBuildingExplored(sim, btx, btz, bwTiles, bhTiles)) continue;
+
+      const teamFaction = b.faction || sim?.teams?.[b.team]?.faction || 'ironbloom';
+      const fPal = this._getFactionFxPalette(teamFaction);
+      const groundY = b.y ?? this.sampleTerrainHeight(wx, wz);
+      const hw = bwTiles * TILE_SIZE * 0.5 + 0.18;
+      const hh = bhTiles * TILE_SIZE * 0.5 + 0.18;
+      const estHeight = Math.max(
+        2.6,
+        Math.min(
+          6.2,
+          Math.max(bwTiles, bhTiles) * 1.12 +
+            (b.type === 'superweapon' || b.type === 'obelisk' || b.type === 'radar' || b.type === 'tech' ? 1.8 : 0.7),
+        ),
+      );
+      const pulse = 0.72 + 0.28 * Math.sin(time * 8.5 + i * 1.7);
+      const padY = groundY + 0.10;
+      const topY = groundY + estHeight;
+      const scanY = groundY + 0.14 + buildProg * estHeight;
+
+      const c0 = [wx - hw, padY, wz - hh];
+      const c1 = [wx + hw, padY, wz - hh];
+      const c2 = [wx + hw, padY, wz + hh];
+      const c3 = [wx - hw, padY, wz + hh];
+
+      // Glowing foundation perimeter pad + crisp outer border lines
+      this._pushFxQuad(c0, c1, c2, c3, fPal.primary, 1.15, 0.22 * pulse, 4.0, 1);
+      this._pushGroundLine(c0[0], padY, c0[2], c1[0], padY, c1[2], 0.10, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c1[0], padY, c1[2], c2[0], padY, c2[2], 0.10, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c2[0], padY, c2[2], c3[0], padY, c3[2], 0.10, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c3[0], padY, c3[2], c0[0], padY, c0[2], 0.10, fPal.primary, 1.5, 0.85, 1);
+
+      // 4 vertical holographic laser-scaffolding corner beams + top gantry frame
+      const corners = [
+        [wx - hw, wz - hh],
+        [wx + hw, wz - hh],
+        [wx + hw, wz + hh],
+        [wx - hw, wz + hh],
+      ];
+      for (let c = 0; c < 4; c++) {
+        const [cx, cz] = corners[c];
+        this._pushVerticalColumn(cx, padY, cz, estHeight, 0.12, camera, fPal.primary, 1.85, 0.78);
+        this._pushBillboardQuad(cx, padY + 0.08, cz, 0.34, 0.34, camera, fPal.core, 2.0, 0.9, 1.0);
+        this._pushBillboardQuad(cx, scanY, cz, 0.38 * pulse, 0.38 * pulse, camera, fPal.core, 2.2, 0.95, 1.0);
+      }
+      // Subtle top gantry frame
+      this._pushGroundLine(wx - hw, topY, wz - hh, wx + hw, topY, wz - hh, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(wx + hw, topY, wz - hh, wx + hw, topY, wz + hh, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(wx + hw, topY, wz + hh, wx - hw, topY, wz + hh, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(wx - hw, topY, wz + hh, wx - hw, topY, wz - hh, 0.06, fPal.primary, 1.3, 0.42, 0);
+
+      // Horizontal rising construction laser-weld / nano-print scan plane
+      this._pushFxQuad(
+        [wx - hw, scanY, wz - hh],
+        [wx + hw, scanY, wz - hh],
+        [wx + hw, scanY, wz + hh],
+        [wx - hw, scanY, wz + hh],
+        fPal.core,
+        1.55,
+        0.22 + 0.10 * pulse,
+        0.0,
+        0,
+      );
+      this._pushGroundLine(wx - hw, scanY, wz - hh, wx + hw, scanY, wz - hh, 0.09, fPal.core, 2.1, 0.96, 0);
+      this._pushGroundLine(wx + hw, scanY, wz - hh, wx + hw, scanY, wz + hh, 0.09, fPal.core, 2.1, 0.96, 0);
+      this._pushGroundLine(wx + hw, scanY, wz + hh, wx - hw, scanY, wz + hh, 0.09, fPal.core, 2.1, 0.96, 0);
+      this._pushGroundLine(wx - hw, scanY, wz + hh, wx - hw, scanY, wz - hh, 0.09, fPal.core, 2.1, 0.96, 0);
+
+      // Dual sweeping laser welder / nano-printer beams traveling across the rising scan plane
+      const sweepU = Math.sin(time * 3.1 + i * 2.3) * (hw * 0.85);
+      const sweepV = Math.cos(time * 2.7 + i * 1.9) * (hh * 0.85);
+      this._pushGroundLine(wx + sweepU, scanY + 0.03, wz - hh, wx + sweepU, scanY + 0.03, wz + hh, 0.08, fPal.core, 2.3, 0.92, 0);
+      this._pushGroundLine(wx - hw, scanY + 0.03, wz + sweepV, wx + hw, scanY + 0.03, wz + sweepV, 0.08, fPal.primary, 2.0, 0.86, 0);
+
+      // Faction-themed active weld / voxel / bio-tendril sparks at the beam intersection & perimeter
+      const ix = wx + sweepU;
+      const iz = wz + sweepV;
+      this._pushBillboardQuad(ix, scanY + 0.08, iz, 0.56 * pulse, 0.56 * pulse, camera, fPal.core, 2.4, 0.96, 1.0);
+      for (let sp = 0; sp < 5; sp++) {
+        const ang = time * (9.5 + sp * 2.1) + sp * 1.25 + i;
+        const dist = 0.25 + ((sp * 0.31 + time * 1.4) % 0.95);
+        const sx = ix + Math.cos(ang) * dist;
+        const sz = iz + Math.sin(ang) * dist;
+        const sy = teamFaction === 'ironbloom'
+          ? scanY + 0.28 - dist * 0.55
+          : teamFaction === 'glassbone'
+            ? scanY + 0.08 + dist * 0.55
+            : scanY + Math.sin(ang * 1.6) * 0.35;
+        const spCol = sp % 2 === 0 ? fPal.core : fPal.primary;
+        this._pushBillboardQuad(sx, Math.max(padY, sy), sz, 0.20, 0.20, camera, spCol, 2.2, 0.9, 1.0);
+      }
+
+      // Throttled live physics sparks emitted into particle pool
+      if (this._randP() < 0.32) {
+        const ang = this._randP() * Math.PI * 2;
+        const spd = 1.6 + this._randP() * 2.8;
+        const vy = teamFaction === 'ironbloom'
+          ? 2.2 + this._randP() * 2.4
+          : teamFaction === 'glassbone'
+            ? 1.5 + this._randP() * 2.2
+            : 1.0 + this._randP() * 1.8;
+        const gravity = teamFaction === 'ironbloom' ? 9.5 : teamFaction === 'glassbone' ? -0.6 : 1.8;
+        const pCol = this._randP() > 0.45 ? fPal.core : fPal.primary;
+        const maxLife = 0.34 + this._randP() * 0.28;
+        const sz = teamFaction === 'glassbone' ? 0.19 : 0.15;
+        this._pushParticle({
+          kind: 'spark',
+          x: ix,
+          y: scanY + 0.08,
+          z: iz,
+          vx: Math.cos(ang) * spd,
+          vy,
+          vz: Math.sin(ang) * spd,
+          size: sz,
+          endSize: sz * 0.35,
+          life: maxLife,
+          maxLife,
+          gravity,
+          drag: 1.4,
+          bounce: 0.25,
+          rot: this._randP() * Math.PI * 2,
+          vrot: 6.0,
+          r: pCol[0],
+          g: pCol[1],
+          b: pCol[2],
+          emissive: 2.2,
+          alpha: 0.95,
+          fxMode: 1.0,
+        });
+      }
+    }
+
+    // 2c. Live Returning Drone Swarms (sim.activeSwarms — outbound stream, attacking swirl, returning stream)
+    const activeSwarms = sim?.activeSwarms || [];
+    if (activeSwarms.length > 0) {
+      for (let i = 0; i < activeSwarms.length; i++) {
+        const sw = activeSwarms[i];
+        if (!sw || (sw.count ?? 0) <= 0) continue;
+        const swx = lerp(sw.prevX ?? sw.x ?? 0, sw.x ?? 0, alpha);
+        const swz = lerp(sw.prevZ ?? sw.z ?? 0, sw.z ?? 0, alpha);
+        const fallbackY = this.sampleTerrainHeight(swx, swz) + 1.4;
+        const swy = lerp(sw.prevY ?? sw.y ?? fallbackY, sw.y ?? fallbackY, alpha);
+        if (swx + 6 < fxMinX || swx - 6 > fxMaxX || swz + 6 < fxMinZ || swz - 6 > fxMaxZ) continue;
+        if (!this._isFriendlyTeam(sim, sw.team) && !this._isWorldVisible(sim, swx, swz)) continue;
+
+        const swFaction = sw.faction || sim?.teams?.[sw.team]?.faction || 'ironbloom';
+        const fPal = this._getFactionFxPalette(swFaction);
+        const phase = sw.phase || 'outbound';
+
+        // Resolve heading vector for outbound / returning streams
+        let dirX = 0, dirY = 0, dirZ = 1;
+        let launcherPos = null;
+        if (phase === 'returning') {
+          const list = sw.launcherIsBuilding ? buildings : units;
+          for (let j = 0; j < list.length; j++) {
+            const e = list[j];
+            if (e && e.id === sw.launcherId && !e.dead && (e.hp === undefined || e.hp > 0)) {
+              launcherPos = [e.x ?? 0, (e.y ?? this.sampleTerrainHeight(e.x ?? 0, e.z ?? 0)) + 1.3, e.z ?? 0];
+              break;
+            }
+          }
+          if (launcherPos) {
+            const dx = launcherPos[0] - swx;
+            const dy = launcherPos[1] - swy;
+            const dz = launcherPos[2] - swz;
+            const dLen = Math.hypot(dx, dy, dz) || 1;
+            dirX = dx / dLen;
+            dirY = dy / dLen;
+            dirZ = dz / dLen;
+            // Subtle docking pulse on parent carrier/hive as surviving drones return home
+            if (dLen < 4.5) {
+              const dockFade = clamp(1.0 - dLen / 4.5, 0.15, 0.9);
+              const rr = 0.7 + 0.4 * Math.sin(time * 12.0 + i);
+              this._pushFxQuad(
+                [launcherPos[0] - rr, launcherPos[1] - 0.5, launcherPos[2] - rr],
+                [launcherPos[0] + rr, launcherPos[1] - 0.5, launcherPos[2] - rr],
+                [launcherPos[0] + rr, launcherPos[1] - 0.5, launcherPos[2] + rr],
+                [launcherPos[0] - rr, launcherPos[1] - 0.5, launcherPos[2] + rr],
+                fPal.core,
+                1.7,
+                dockFade * 0.65,
+                3.0,
+                1,
+              );
+            }
+          }
+        } else {
+          const dx = (sw.targetX ?? swx) - swx;
+          const dz = (sw.targetZ ?? swz) - swz;
+          const dLen = Math.hypot(dx, dz) || 1;
+          dirX = dx / dLen;
+          dirY = 0;
+          dirZ = dz / dLen;
+        }
+
+        // Right-hand perpendicular vector for formation spread
+        const perpX = -dirZ;
+        const perpZ = dirX;
+        const droneVisCount = Math.min(36, Math.max(1, Math.round(sw.count)));
+        const densityFrac = clamp(sw.count / Math.max(1, sw.maxCount || 24), 0.25, 1.0);
+
+        // Subtle dark swarm cloud halo
+        const haloR = (phase === 'attacking' ? 1.35 : 0.95) * (0.65 + 0.45 * densityFrac);
+        this._pushBillboardQuad(swx, swy, swz, haloR, haloR, camera, PALETTE.ink, 0.0, 0.24 * densityFrac, 2.0);
+
+        for (let k = 0; k < droneVisCount; k++) {
+          const seed = (sw.id || i) * 13.7 + k * 2.39996;
+          let ox, oy, oz;
+          let trailDx, trailDy, trailDz;
+
+          if (phase === 'attacking') {
+            const ang = time * (16.5 + (k % 4) * 2.6) + seed;
+            const orbitR = 0.42 + ((k * 0.37) % 1.15);
+            ox = swx + Math.cos(ang) * orbitR;
+            oy = swy + Math.sin(ang * 1.45 + k) * 0.55;
+            oz = swz + Math.sin(ang * 1.12 + k * 0.6) * orbitR;
+            // Tangent velocity streak while darting around target
+            trailDx = -Math.sin(ang) * 0.42;
+            trailDy = Math.cos(ang * 1.45 + k) * 0.16;
+            trailDz = Math.cos(ang * 1.12 + k * 0.6) * 0.42;
+          } else {
+            const along = ((k / Math.max(1, droneVisCount - 1)) - 0.5) * 1.9;
+            const ang = time * (11.0 + (k % 3) * 2.0) + seed;
+            const lateral = Math.cos(ang) * (0.28 + (k % 5) * 0.16);
+            const vert = Math.sin(ang * 1.3 + k) * (0.24 + (k % 3) * 0.12);
+            ox = swx + dirX * along + perpX * lateral;
+            oy = swy + dirY * along + vert;
+            oz = swz + dirZ * along + perpZ * lateral;
+            const trailLen = phase === 'returning' ? 0.52 : 0.46;
+            trailDx = dirX * trailLen;
+            trailDy = dirY * trailLen;
+            trailDz = dirZ * trailLen;
+          }
+
+          const trailCol = phase === 'returning' ? fPal.core : fPal.trail;
+          const glintCol = (k % 3 === 0) ? fPal.core : fPal.primary;
+          this._pushGroundLine(
+            ox - trailDx, oy - trailDy, oz - trailDz,
+            ox, oy, oz,
+            0.034,
+            trailCol,
+            1.65,
+            phase === 'returning' ? 0.78 : 0.88,
+            0,
+          );
+          this._pushBillboardQuad(ox, oy, oz, 0.135, 0.135, camera, PALETTE.ink, 0.0, 0.94, 5.0);
+          this._pushBillboardQuad(ox, oy + 0.02, oz, 0.095, 0.095, camera, glintCol, 2.0, 0.94, 1.0);
+
+          // Micro-spark flash pops during attacking attrition
+          if (phase === 'attacking' && (k % 5 === 0) && Math.sin(time * 28.0 + seed) > 0.78) {
+            this._pushBillboardQuad(ox, oy, oz, 0.34, 0.34, camera, PALETTE.fx.explosionCore, 2.4, 0.95, 1.0);
+          }
+        }
+      }
+    }
+
+    // 2d. 3D Battlefield Tactical Radar Alert Ping Markers (sim.alertPings)
+    const alertPings = sim?.alertPings || [];
+    for (let i = 0; i < alertPings.length; i++) {
+      const p = alertPings[i];
+      if (!p) continue;
+      const life = p.life ?? 1.0;
+      if (life <= 0) continue;
+      const px = p.x ?? p.wx ?? 0;
+      const pz = p.z ?? p.wz ?? 0;
+      if (px + 10 < fxMinX || px - 10 > fxMaxX || pz + 10 < fxMinZ || pz - 10 > fxMaxZ) continue;
+      const py = this.sampleTerrainHeight(px, pz) + 0.14;
+      const fade = clamp(life < 1.0 ? life : 1.0, 0, 1);
+      const kind = p.kind || 'enemy';
+      const col =
+        kind === 'attack' || kind === 'enemy'
+          ? [1.0, 0.23, 0.36]
+          : kind === 'unit_attack'
+            ? [1.0, 0.68, 0.17]
+            : kind === 'superweapon'
+              ? [0.78, 0.26, 1.0]
+              : [0.17, 0.96, 1.0];
+      const colCore = kind === 'superweapon' ? [0.17, 0.96, 1.0] : [1.0, 0.92, 0.85];
+
+      // 2 staggered expanding tactical ground rings
+      for (let rIdx = 0; rIdx < 2; rIdx++) {
+        const phase = (time * 1.45 + i * 0.31 + rIdx * 0.5) % 1;
+        const rr = 1.2 + phase * 4.4;
+        const ra = (1.0 - phase) * 0.92 * fade;
+        this._pushFxQuad(
+          [px - rr, py, pz - rr],
+          [px + rr, py, pz - rr],
+          [px + rr, py, pz + rr],
+          [px - rr, py, pz + rr],
+          col,
+          1.9,
+          ra,
+          3.0,
+          1,
+        );
+      }
+      // Pulsing vertical tactical locator beam + diamond reticle overhead
+      const pulse = 0.65 + 0.35 * Math.sin(time * 11.0 + i * 1.9);
+      this._pushVerticalColumn(px, py, pz, 9.5, 0.22 * pulse, camera, col, 1.9, 0.42 * fade);
+      this._pushBillboardQuad(px, py + 3.2 + Math.sin(time * 5.0 + i) * 0.35, pz, 0.95 * pulse, 0.95 * pulse, camera, colCore, 2.2, 0.92 * fade, 1.0);
+    }
+
+    // 3. Projectiles (camera frustum culled)
     const projectiles = sim?.projectiles || [];
     for (let i = 0; i < projectiles.length; i++) {
       const p = projectiles[i];
@@ -2316,6 +4204,7 @@ export class ComicRenderer {
       const px = lerp(p.prevX ?? p.x, p.x, alpha);
       const py = lerp(p.prevY ?? p.y ?? 0.8, p.y ?? 0.8, alpha);
       const pz = lerp(p.prevZ ?? p.z, p.z, alpha);
+      if (px < fxMinX || px > fxMaxX || pz < fxMinZ || pz > fxMaxZ) continue;
       if (!this._isWorldVisible(sim, px, pz)) continue;
 
       if (pKind === 'chem') {
@@ -2471,6 +4360,8 @@ export class ComicRenderer {
           this._pushBillboardQuad(fx.x, fx.y ?? 0.8, fx.z, r, r, camera, col, 1.6, fade, 1.0);
         }
       } else {
+        const fxPad = (fx.radius || 4.0) + 4.0;
+        if (fx.x + fxPad < fxMinX || fx.x - fxPad > fxMaxX || fx.z + fxPad < fxMinZ || fx.z - fxPad > fxMaxZ) continue;
         if (!this._isWorldVisible(sim, fx.x, fx.z)) continue;
         if (fxKind === 'catalyst_beam') {
           const baseY = fx.y ?? this.sampleTerrainHeight(fx.x, fx.z);
@@ -2508,11 +4399,9 @@ export class ComicRenderer {
           const r = (fx.radius || 1.0) * (0.6 + 0.6 * t);
           this._pushBillboardQuad(fx.x, fx.y ?? 1.5, fx.z, r, r, camera, PALETTE.vitrix.voltaicCore, 2.2, fade, 1.0);
         } else if (fxKind === 'recon_ring') {
-          const r = (fx.radius || 24.0) * (0.15 + 0.9 * t);
-          const rInner = r * 0.68;
+          const r = (fx.radius || 24.0) * (0.28 + 0.75 * t);
           const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.16;
-          this._pushFxQuad([fx.x - r, y, fx.z - r], [fx.x + r, y, fx.z - r], [fx.x + r, y, fx.z + r], [fx.x - r, y, fx.z + r], PALETTE.vitrix.voltaicMid, 1.6, fade * 0.92, 3.0, 1);
-          this._pushFxQuad([fx.x - rInner, y + 0.02, fx.z - rInner], [fx.x + rInner, y + 0.02, fx.z - rInner], [fx.x + rInner, y + 0.02, fx.z + rInner], [fx.x - rInner, y + 0.02, fx.z + rInner], PALETTE.vitrix.voltaicCore, 1.4, fade * 0.55, 3.0, 1);
+          this._pushRadarDisc(fx.x, y, fx.z, r, PALETTE.vitrix.voltaicMid, 1.5, fade * 0.85, 2.2, i * 1.1);
         } else if (fxKind === 'repair_spark') {
           const baseY = fx.y ?? this.sampleTerrainHeight(fx.x, fx.z) + 0.9;
           if (fx.tx !== undefined && fx.tz !== undefined) {
@@ -2549,6 +4438,46 @@ export class ComicRenderer {
             3.0,
             1,
           );
+        } else if (fxKind === 'building_collapse') {
+          const baseY = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.12;
+          const maxR = (fx.radius || 4.8) * (0.35 + 1.05 * Math.sqrt(t));
+          const innerR = maxR * 0.65;
+          const dustCol = [0.74, 0.70, 0.62];
+          const darkDust = [0.46, 0.44, 0.42];
+          this._pushFxQuad(
+            [fx.x - maxR, baseY, fx.z - maxR],
+            [fx.x + maxR, baseY, fx.z - maxR],
+            [fx.x + maxR, baseY, fx.z + maxR],
+            [fx.x - maxR, baseY, fx.z + maxR],
+            dustCol,
+            0.35,
+            fade * 0.88,
+            3.0,
+            0,
+          );
+          this._pushFxQuad(
+            [fx.x - innerR, baseY + 0.04, fx.z - innerR],
+            [fx.x + innerR, baseY + 0.04, fx.z - innerR],
+            [fx.x + innerR, baseY + 0.04, fx.z + innerR],
+            [fx.x - innerR, baseY + 0.04, fx.z + innerR],
+            darkDust,
+            0.15,
+            fade * 0.65,
+            3.0,
+            0,
+          );
+          this._pushBillboardQuad(
+            fx.x,
+            baseY + 0.9 + t * 1.4,
+            fx.z,
+            maxR * 0.55,
+            maxR * 0.48,
+            camera,
+            dustCol,
+            0.1,
+            fade * 0.55,
+            2.0,
+          );
         } else if (fxKind === 'smoke' || fxKind === 'spore') {
           const col = fxKind === 'spore' ? PALETTE.vitrix.viridianMid : PALETTE.fx.smoke;
           const r = (fx.size || 0.7) * (0.7 + t * 0.9);
@@ -2572,13 +4501,161 @@ export class ComicRenderer {
             3.0,
             0,
           );
+        } else if (fxKind === 'bio_spark') {
+          const baseY = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.45 + t * 1.1;
+          const col = typeof fx.color === 'string' ? hexToRgb(fx.color) : (Array.isArray(fx.color) ? fx.color : PALETTE.vitrix.viridianCore);
+          const r = (fx.size || 0.28) * (0.7 + 0.5 * fade);
+          this._pushBillboardQuad(fx.x, baseY, fx.z, r, r, camera, col, 1.8, fade * 0.95, 1.0);
+          this._pushBillboardQuad(
+            fx.x + Math.sin(time * 12 + i) * 0.25,
+            baseY + 0.25,
+            fx.z + Math.cos(time * 12 + i) * 0.25,
+            r * 0.65,
+            r * 0.65,
+            camera,
+            PALETTE.vitrix.viridianCore,
+            2.0,
+            fade * 0.85,
+            1.0,
+          );
         } else {
-          const col = fx.color || PALETTE.fx.explosionCore;
+          const col = typeof fx.color === 'string'
+            ? hexToRgb(fx.color)
+            : (Array.isArray(fx.color) ? fx.color : PALETTE.fx.explosionCore);
           const r = fx.size || 0.25;
           this._pushBillboardQuad(fx.x, fx.y ?? 0.6, fx.z, r, r, camera, col, 1.4, fade, 1.0);
         }
       }
     }
+
+    // 4b. Slim Blade-Runner Hover-Car & Ground-Car Light Trails (camera-culled to zero off-screen FX cost)
+    const ambBounds = this._ambientCullBounds || this._computeAmbientCullBounds(camera);
+    const { minX: cMinX, maxX: cMaxX, minZ: cMinZ, maxZ: cMaxZ } = ambBounds;
+    const hoverTraffic = sim?.hoverTraffic || [];
+    const TAIL_PALETTE = [
+      [1.0, 0.24, 0.22], // neon crimson
+      [1.0, 0.22, 0.64], // blade-runner magenta
+      [1.0, 0.64, 0.18], // warm amber
+    ];
+    const HEAD_PALETTE = [
+      [0.92, 0.98, 1.0], // crisp white
+      [0.24, 0.94, 1.0], // electric cyan
+    ];
+    for (let i = 0; i < hoverTraffic.length; i++) {
+      const car = hoverTraffic[i];
+      if (!car) continue;
+      if (car.x < cMinX || car.x > cMaxX || car.z < cMinZ || car.z > cMaxZ) continue;
+      if (!this._isWorldVisible(sim, car.x, car.z)) continue;
+      const sc = car.scale ?? 1.0;
+      const tier = car.tier ?? 1;
+      const spd = Math.hypot(car.vx || 0, car.vz || 0);
+      const fx = spd > 0.01 ? car.vx / spd : Math.sin(car.yaw || 0);
+      const fz = spd > 0.01 ? car.vz / spd : Math.cos(car.yaw || 0);
+      const rx = -fz;
+      const rz = fx;
+      const ty = (car.y ?? 4.0) + 0.015 * sc;
+      const side = 0.066 * sc;
+      const backStart = 0.23 * sc;
+      const tailLen = (0.72 + tier * 0.28 + Math.min(spd * 0.055, 0.95)) * sc;
+      const frontStart = 0.24 * sc;
+      const headLen = (0.42 + tier * 0.10) * sc;
+      const tailHalfW = 0.022 * sc;
+      const headHalfW = 0.017 * sc;
+      const tailCol = TAIL_PALETTE[((car.colorStyle ?? i) % 3 + 3) % 3];
+      const headCol = HEAD_PALETTE[((car.colorStyle ?? i) % 2 + 2) % 2];
+
+      for (let s = -1; s <= 1; s += 2) {
+        const sx = rx * side * s;
+        const sz = rz * side * s;
+        // Razor-slim twin taillight ribbons behind miniature thrusters
+        this._pushGroundLine(
+          car.x + sx - fx * backStart,
+          ty,
+          car.z + sz - fz * backStart,
+          car.x + sx - fx * (backStart + tailLen),
+          ty,
+          car.z + sz - fz * (backStart + tailLen),
+          tailHalfW,
+          tailCol,
+          2.0,
+          0.78,
+          0,
+        );
+        // Slim twin forward headlight beams
+        this._pushGroundLine(
+          car.x + sx * 0.78 + fx * frontStart,
+          ty,
+          car.z + sz * 0.78 + fz * frontStart,
+          car.x + sx * 0.78 + fx * (frontStart + headLen),
+          ty,
+          car.z + sz * 0.78 + fz * (frontStart + headLen),
+          headHalfW,
+          headCol,
+          1.6,
+          0.42,
+          0,
+        );
+      }
+    }
+
+    // Crisp miniature headlight glint & slim red taillight streaks for visible ground traffic
+    const groundTraffic = sim?.groundTraffic || [];
+    const G_HEAD_WARM = [1.0, 0.95, 0.80];
+    const G_HEAD_CYAN = [0.40, 0.94, 1.0];
+    const G_TAIL_RED = [1.0, 0.20, 0.18];
+    for (let i = 0; i < groundTraffic.length; i++) {
+      const car = groundTraffic[i];
+      if (!car || car.alive === false) continue;
+      if (car.x < cMinX || car.x > cMaxX || car.z < cMinZ || car.z > cMaxZ) continue;
+      if (!this._isWorldVisible(sim, car.x, car.z)) continue;
+      const sc = car.scale ?? 1.0;
+      const yaw = car.yaw || 0;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const rx = -fz;
+      const rz = fx;
+      const gy = (car.y !== undefined ? car.y : this.sampleTerrainHeight(car.x, car.z)) + 0.068 * sc;
+      const side = 0.056 * sc;
+      const nose = 0.205 * sc;
+      const rear = 0.205 * sc;
+      const headLen = 0.28 * sc;
+      const tailLen = 0.34 * sc;
+      const headCol = ((car.colorStyle ?? i) & 1) === 0 ? G_HEAD_WARM : G_HEAD_CYAN;
+
+      for (let s = -1; s <= 1; s += 2) {
+        const sx = rx * side * s;
+        const sz = rz * side * s;
+        this._pushGroundLine(
+          car.x + sx + fx * nose,
+          gy,
+          car.z + sz + fz * nose,
+          car.x + sx + fx * (nose + headLen),
+          gy,
+          car.z + sz + fz * (nose + headLen),
+          0.015 * sc,
+          headCol,
+          1.75,
+          0.54,
+          0,
+        );
+        this._pushGroundLine(
+          car.x + sx - fx * rear,
+          gy,
+          car.z + sz - fz * rear,
+          car.x + sx - fx * (rear + tailLen),
+          gy,
+          car.z + sz - fz * (rear + tailLen),
+          0.016 * sc,
+          G_TAIL_RED,
+          2.0,
+          0.66,
+          0,
+        );
+      }
+    }
+
+    // 4c. Pooled Battlefield Physics Particles (sparks, tumbling debris/shards, smoke, dust, embers)
+    this._renderPooledParticles(sim, camera);
 
     // 5. Salvage Relay Ground Rings + Active Orbital Pass Footprint + UI Ripples
     const salvageList = sim?.salvageNodes || [];
@@ -2587,28 +4664,46 @@ export class ComicRenderer {
       if (!sn || !this._isBuildingExplored(sim, sn.tx, sn.tz, 1, 1)) continue;
       const y = (sn.y ?? this.sampleTerrainHeight(sn.x, sn.z)) + 0.08;
       const r = 3.2;
-      const col = sn.owner === 0
-        ? PALETTE.fx.selectGreen
-        : sn.owner === 1
-          ? PALETTE.fx.attackRed
-          : sn.captureProgress > 0
-            ? PALETTE.fx.gold
-            : PALETTE.factions.ironbloom.secondary;
+      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const col = sn.owner >= 0
+        ? (sn.owner === localTeam
+          ? PALETTE.fx.selectGreen
+          : this._isFriendlyTeam(sim, sn.owner)
+            ? PALETTE.fx.harvestCyan
+            : PALETTE.fx.attackRed)
+        : sn.captureProgress > 0
+          ? PALETTE.fx.gold
+          : PALETTE.factions.ironbloom.secondary;
       const pulse = sn.captureProgress > 0 ? 0.65 + 0.35 * Math.sin(time * 9) : 0.55;
       this._pushFxQuad([sn.x - r, y, sn.z - r], [sn.x + r, y, sn.z - r], [sn.x + r, y, sn.z + r], [sn.x - r, y, sn.z + r], col, 0.9, pulse, 3.0, 1);
     }
 
+    // Active Recon Sweep Tactical Phosphor Radar Discs + Enemy Contact Pings
+    const reconZones = sim?.reconZones || [];
+    for (let i = 0; i < reconZones.length; i++) {
+      const z = reconZones[i];
+      if (!z || (z.life != null && z.life <= 0)) continue;
+      if (z.team != null && !this._isFriendlyTeam(sim, z.team)) continue;
+      const zx = z.x ?? z.wx ?? 0;
+      const zz = z.z ?? z.wz ?? 0;
+      const zy = this.sampleTerrainHeight(zx, zz) + 0.18;
+      const zr = z.radius ?? ((z.radiusTiles ?? 13) * TILE_SIZE);
+      const fade = z.life != null && z.life < 1.2 ? clamp(z.life / 1.2, 0.1, 1.0) : 1.0;
+      const sweepSpeed = 1.95;
+      const sweepPhase = i * 1.7;
+      this._pushRadarDisc(zx, zy, zz, zr, PALETTE.vitrix.voltaicCore, 1.45, 0.78 * fade, sweepSpeed, sweepPhase);
+      this._pushRadarContactPings(sim, zx, zz, zr, time * sweepSpeed + sweepPhase, camera);
+    }
+
+    // Orbiting LEO Satellite Tactical Phosphor Radar Sweep + Enemy Contact Pings
     const sat = sim?.orbitalSat;
     if (sat && sat.active) {
-      const sy = this.sampleTerrainHeight(sat.x, sat.z) + 0.14;
-      const sr = (sim?.teams?.[0]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22) * TILE_SIZE * 0.48;
-      const spin = time * 0.6;
-      this._pushFxQuad([sat.x - sr, sy, sat.z - sr], [sat.x + sr, sy, sat.z - sr], [sat.x + sr, sy, sat.z + sr], [sat.x - sr, sy, sat.z + sr], PALETTE.vitrix.voltaicMid, 1.1, 0.24, 3.0, 1);
-      this._pushGroundLine(
-        sat.x - Math.cos(spin) * sr, sy + 0.02, sat.z - Math.sin(spin) * sr,
-        sat.x + Math.cos(spin) * sr, sy + 0.02, sat.z + Math.sin(spin) * sr,
-        0.16, PALETTE.vitrix.voltaicCore, 1.4, 0.42, 1,
-      );
+      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const sy = this.sampleTerrainHeight(sat.x, sat.z) + 0.16;
+      const sr = (sim?.teams?.[localTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22) * TILE_SIZE * 0.48;
+      const sweepSpeed = 1.25;
+      this._pushRadarDisc(sat.x, sy, sat.z, sr, PALETTE.vitrix.voltaicMid, 1.35, 0.70, sweepSpeed, 0.0);
+      this._pushRadarContactPings(sim, sat.x, sat.z, sr, time * sweepSpeed, camera);
     }
 
     const uiRipples = uiState?.ripples || [];
@@ -2661,7 +4756,7 @@ export class ComicRenderer {
     }
   }
 
-  _drawFxPass(camera) {
+  _drawFxPass(camera, time = 0) {
     if (this._fxIndexCount === 0) return;
     const gl = this.gl;
 
@@ -2687,6 +4782,7 @@ export class ComicRenderer {
     gl.uniformMatrix4fv(u.uView, false, camera.view);
     gl.uniform2f(u.uResolution, this.width, this.height);
     gl.uniform3fv(u.uInkColor, this.inkColor);
+    if (u.uTime) gl.uniform1f(u.uTime, time);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
@@ -2711,7 +4807,29 @@ export class ComicRenderer {
     this._stats.triangles = 0;
     this._stats.fxVertices = 0;
 
+    const dt = this._lastRenderTime !== null ? clamp(time - this._lastRenderTime, 0, 0.05) : 0.016;
+    this._lastRenderTime = time;
+
     camera.setAspect(this.width, this.height);
+
+    const camBounds = this._computeAmbientCullBounds(camera);
+    const sSpan = 52.0;
+    const shadowBounds = {
+      minX: (camera.targetX ?? 0) - sSpan,
+      maxX: (camera.targetX ?? 0) + sSpan,
+      minZ: (camera.targetZ ?? 0) - sSpan,
+      maxZ: (camera.targetZ ?? 0) + sSpan,
+    };
+    this._ambientCullBounds = camBounds;
+    this._shadowCullBounds = shadowBounds;
+
+    this._syncDynamicProps(sim);
+    this._prepareVisiblePropBatches(camBounds, shadowBounds);
+    this._syncDynamicTerrain(sim);
+    this._updateInfluenceAndCraterTex(sim);
+    this._updateAmbientBatches(sim, camera);
+    this._updateDebrisBatches(sim, camBounds);
+    this._ingestAndStepParticles(sim, camera, uiState?.paused ? 0 : dt);
 
     this._updateMapDataTextures(sim);
     this._gatherCrystalInstances(sim, time);
@@ -2721,7 +4839,7 @@ export class ComicRenderer {
     this._stats.crystalInstances = this.crystalInstCount;
     this._stats.pointLights = this._pointLightCount;
 
-    const drawList = this._buildRenderables(sim, time, alpha);
+    const drawList = this._buildRenderables(sim, time, alpha, camBounds, shadowBounds);
 
     if (this.graphics.shadows) {
       this._drawShadowPass(drawList, sim, time);
@@ -2733,22 +4851,250 @@ export class ComicRenderer {
     this._drawCompositePass();
 
     this._buildFxBatch(sim, camera, uiState, time, alpha);
-    this._drawFxPass(camera);
+    this._drawFxPass(camera, time);
   }
 
   getStats() {
     return { ...this._stats };
   }
 
+  /**
+   * Live 3D Cel-Shaded Isometric Icon Baker (cached per faction).
+   * Renders all 17 buildings + 13 units from the faction's unique 3D models into
+   * crisp 96x96 studio thumbnails with auto-framed AABB camera, cel lighting,
+   * emissive neon pop, comic edge ink, and dark cyberpunk radial vignette backdrop.
+   */
+  bakeFactionIcons(faction = 'ironbloom') {
+    const fac = faction || 'ironbloom';
+    if (this._iconCache[fac]) {
+      return this._iconCache[fac];
+    }
+    const gl = this.gl;
+    if (!gl || !this.modelLibrary || typeof document === 'undefined') {
+      return {};
+    }
+
+    const ICON_SIZE = 96;
+    if (!this._iconProgram) {
+      this._iconProgram = compileProgram(gl, ICON_STUDIO_VS, ICON_STUDIO_FS);
+    }
+    if (!this._iconFbo) {
+      this._iconColorTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this._iconColorTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, ICON_SIZE, ICON_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+      this._iconDepthRb = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, this._iconDepthRb);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, ICON_SIZE, ICON_SIZE);
+
+      this._iconFbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._iconFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this._iconColorTex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this._iconDepthRb);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    if (!this._iconCanvas) {
+      this._iconCanvas = document.createElement('canvas');
+      this._iconCanvas.width = ICON_SIZE;
+      this._iconCanvas.height = ICON_SIZE;
+      this._iconPixels = new Uint8Array(ICON_SIZE * ICON_SIZE * 4);
+    }
+
+    const ctx2d = this._iconCanvas.getContext('2d');
+    if (!ctx2d) return {};
+
+    // Save GL state
+    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    const prevViewport = gl.getParameter(gl.VIEWPORT);
+    const prevClear = gl.getParameter(gl.COLOR_CLEAR_VALUE);
+    const prevBlend = gl.isEnabled(gl.BLEND);
+    const prevDepth = gl.isEnabled(gl.DEPTH_TEST);
+    const prevCull = gl.isEnabled(gl.CULL_FACE);
+
+    const facColors = getFactionColors(fac);
+    const facPalHex = PALETTE.factions[fac] || PALETTE.factions.ironbloom;
+    const prog = this._iconProgram;
+    const u = prog._uniforms;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._iconFbo);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    gl.viewport(0, 0, ICON_SIZE, ICON_SIZE);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.clearColor(0, 0, 0, 0);
+    gl.useProgram(prog);
+    gl.uniform3fv(u.uFactionPrimary, facColors.primary);
+    gl.uniform3fv(u.uFactionSecondary, facColors.secondary);
+    gl.uniform3fv(u.uFactionAccent, facColors.accent);
+
+    const view = Mat4.create();
+    const proj = Mat4.create();
+    const viewProj = Mat4.create();
+    const eye = new Float32Array(3);
+    const target = new Float32Array(3);
+    const up = new Float32Array([0, 1, 0]);
+    const baseIdentity = Mat4.create();
+    const partWorld = Mat4.create();
+    const fovRad = (30 * Math.PI) / 180;
+    const tanHalfFov = Math.tan(fovRad * 0.5);
+    Mat4.perspective(proj, fovRad, 1.0, 0.2, 120.0);
+
+    const tmpImg = ctx2d.createImageData(ICON_SIZE, ICON_SIZE);
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = ICON_SIZE;
+    tmpCanvas.height = ICON_SIZE;
+    const tmpCtx = tmpCanvas.getContext('2d');
+
+    const renderSingleIcon = (id, isBuilding) => {
+      const model = isBuilding ? this._getBuildingModel(id, fac) : this._getUnitModel(id, fac);
+      if (!model || !Array.isArray(model.parts) || model.parts.length === 0) return null;
+
+      let b = model.bounds;
+      if (!b) {
+        if (isBuilding) {
+          const def = BUILDINGS[id] || { w: 2, h: 2 };
+          const r = Math.max(def.w, def.h) * TILE_SIZE * 0.5;
+          b = { minX: -r, maxX: r, minY: 0, maxY: Math.max(2.4, r * 1.15), minZ: -r, maxZ: r };
+        } else {
+          const r = (UNITS[id]?.radius || 0.7) * 1.5;
+          b = { minX: -r, maxX: r, minY: 0, maxY: Math.max(1.2, r * 1.6), minZ: -r, maxZ: r };
+        }
+      }
+
+      const cx = (b.minX + b.maxX) * 0.5;
+      const cy = (b.minY + b.maxY) * 0.5;
+      const cz = (b.minZ + b.maxZ) * 0.5;
+      const dx = Math.max(0.4, b.maxX - b.minX);
+      const dy = Math.max(0.4, b.maxY - b.minY);
+      const dz = Math.max(0.4, b.maxZ - b.minZ);
+      const radius = Math.max(0.55, Math.hypot(dx, dy, dz) * 0.5);
+      const dist = (radius / tanHalfFov) * (isBuilding ? 1.16 : 1.10);
+
+      const azim = isBuilding ? 0.68 : 0.76;
+      const elev = isBuilding ? 0.50 : 0.42;
+      target[0] = cx;
+      target[1] = cy;
+      target[2] = cz;
+      eye[0] = cx + Math.sin(azim) * Math.cos(elev) * dist;
+      eye[1] = cy + Math.sin(elev) * dist;
+      eye[2] = cz + Math.cos(azim) * Math.cos(elev) * dist;
+
+      Mat4.lookAt(view, eye, target, up);
+      Mat4.multiply(viewProj, proj, view);
+      gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
+      gl.uniform3fv(u.uCamPos, eye);
+
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      Mat4.identity(baseIdentity);
+
+      const dummyEntity = {
+        id: 1,
+        type: id,
+        faction: fac,
+        yaw: 0,
+        turretYaw: isBuilding ? 0.25 : 0.18,
+        cargo: 20,
+        cargoCapacity: 35,
+        built: true,
+        buildProgress: 1.0,
+      };
+      const parts = model.parts;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        if (!part.vao || !part.indexCount) continue;
+        this._computePartMatrix(partWorld, baseIdentity, part, dummyEntity, isBuilding, 0.35, null, parts);
+        gl.uniformMatrix4fv(u.uModel, false, partWorld);
+        gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(partWorld));
+        gl.bindVertexArray(part.vao);
+        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+      }
+
+      gl.readPixels(0, 0, ICON_SIZE, ICON_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, this._iconPixels);
+
+      // Flip Y into tmpImg
+      const dst = tmpImg.data;
+      const src = this._iconPixels;
+      const rowBytes = ICON_SIZE * 4;
+      for (let y = 0; y < ICON_SIZE; y++) {
+        const srcOff = (ICON_SIZE - 1 - y) * rowBytes;
+        dst.set(src.subarray(srcOff, srcOff + rowBytes), y * rowBytes);
+      }
+      tmpCtx.putImageData(tmpImg, 0, 0);
+
+      // Paint subtle dark cyberpunk radial vignette backdrop + faction rim glow, then composite 3D render
+      const grad = ctx2d.createRadialGradient(
+        ICON_SIZE * 0.5, ICON_SIZE * 0.56, 6,
+        ICON_SIZE * 0.5, ICON_SIZE * 0.5, ICON_SIZE * 0.64,
+      );
+      grad.addColorStop(0, `${facPalHex.primaryHex || '#e25236'}36`);
+      grad.addColorStop(0.52, '#141b26');
+      grad.addColorStop(1, '#090d14');
+      ctx2d.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
+      ctx2d.fillStyle = grad;
+      ctx2d.fillRect(0, 0, ICON_SIZE, ICON_SIZE);
+
+      // Subtle tactical grid crosshairs behind silhouette
+      ctx2d.strokeStyle = 'rgba(255,255,255,0.05)';
+      ctx2d.lineWidth = 1;
+      ctx2d.beginPath();
+      ctx2d.moveTo(0, ICON_SIZE * 0.5);
+      ctx2d.lineTo(ICON_SIZE, ICON_SIZE * 0.5);
+      ctx2d.moveTo(ICON_SIZE * 0.5, 0);
+      ctx2d.lineTo(ICON_SIZE * 0.5, ICON_SIZE);
+      ctx2d.stroke();
+
+      ctx2d.drawImage(tmpCanvas, 0, 0);
+      return this._iconCanvas.toDataURL('image/png');
+    };
+
+    const result = {};
+    for (const id of Object.keys(BUILDINGS)) {
+      const url = renderSingleIcon(id, true);
+      if (url) result[id] = url;
+    }
+    for (const id of Object.keys(UNITS)) {
+      const url = renderSingleIcon(id, false);
+      if (url) result[id] = url;
+    }
+
+    // Restore GL state
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+    if (prevViewport) gl.viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+    if (prevClear) gl.clearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
+    if (prevBlend) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
+    if (prevDepth) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST);
+    if (prevCull) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE);
+
+    this._iconCache[fac] = result;
+    return result;
+  }
+
   dispose() {
     const gl = this.gl;
     this._disposePropBatches();
+    this._disposeAmbientBatches();
+    this._disposeDebrisBatches();
     this._disposeRenderTargets();
+    if (this._iconFbo) gl.deleteFramebuffer(this._iconFbo);
+    if (this._iconColorTex) gl.deleteTexture(this._iconColorTex);
+    if (this._iconDepthRb) gl.deleteRenderbuffer(this._iconDepthRb);
+    if (this._iconProgram) gl.deleteProgram(this._iconProgram);
     if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
     if (this.shadowDepthTex) gl.deleteTexture(this.shadowDepthTex);
     if (this.rootTex) gl.deleteTexture(this.rootTex);
     if (this.fogTex) gl.deleteTexture(this.fogTex);
     if (this.biomeTex) gl.deleteTexture(this.biomeTex);
+    if (this.influenceTex) gl.deleteTexture(this.influenceTex);
     if (this._crystalInstVbo) gl.deleteBuffer(this._crystalInstVbo);
     if (this._voltaicInstVbo) gl.deleteBuffer(this._voltaicInstVbo);
     for (const vao of this._crystalVaos.values()) {
@@ -2814,8 +5160,12 @@ export function createPreviewRenderer(canvas, modelLibrary) {
       const pitch = options.pitch ?? 0.48;
       const yaw = options.yaw ?? time * 0.55;
 
-      const isBuilding = Boolean(BUILDINGS[key] || modelLibrary?.buildings?.[key]);
-      const isUnit = Boolean(UNITS[key] || modelLibrary?.units?.[key]);
+      const isBuilding = Boolean(
+        BUILDINGS[key] || modelLibrary?.buildingsByFaction?.[faction]?.[key] || modelLibrary?.buildings?.[key]
+      );
+      const isUnit = Boolean(
+        UNITS[key] || modelLibrary?.unitsByFaction?.[faction]?.[key] || modelLibrary?.units?.[key]
+      );
       const isProp = Boolean(modelLibrary?.props?.[key]);
       const isFlying = Boolean(UNITS[key]?.flying);
 

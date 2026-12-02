@@ -27,10 +27,40 @@ export const BIOME = {
 export const TERRAIN_VERTEX_STRIDE = 14; // pos(3), normal(3), color(3), emissive(3), uv(2)
 
 const MAP_SEEDS = {
+  // 2P (locked deterministic seeds)
   rustbasin: 104729,
   bridgehead: 224737,
   caldera: 350377,
+  // 3P
+  triad_foundry: 412903,
+  hex_crossing: 523841,
+  slag_delta: 639119,
+  // 4P
+  quadrant_megaplex: 741287,
+  fourway_overpass: 852913,
+  vitrix_basin: 963421,
+  // 6P
+  six_sector_ring: 1074209,
+  spire_citadel_hex: 1185317,
+  grand_causeway: 1296443,
 };
+
+const LEGACY_2P_MAPS = new Set(['rustbasin', 'bridgehead', 'caldera']);
+
+function normalizeSeed(raw, fallback = 1337) {
+  if (raw === undefined || raw === null || raw === '') return fallback >>> 0;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return (Math.floor(raw) >>> 0);
+  const str = String(raw).trim();
+  if (!str) return fallback >>> 0;
+  const num = Number(str);
+  if (Number.isFinite(num)) return (Math.floor(num) >>> 0);
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
 
 function hash2D(ix, iz, seed) {
   let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
@@ -124,6 +154,192 @@ function paintAsphaltPolyline(points, halfWidth, biomes, heights, walkGrid, buil
   }
 }
 
+function paintCityRoadGrid(biomes, heights, walkGrid, buildGrid, spawns, seepNodes, salvageNodes, starterClusters = null, gridLines = [22, 44, 66, 88, 110, 128]) {
+  const clusters = starterClusters || [
+    { tx: spawns[0].tx + 12, tz: spawns[0].tz - 12 },
+    { tx: spawns[1].tx - 12, tz: spawns[1].tz + 12 },
+  ];
+
+  const paintRoadTile = (tx, tz) => {
+    if (tx < 3 || tx >= MAP_SIZE - 3 || tz < 3 || tz >= MAP_SIZE - 3) return;
+    const idx = tz * MAP_SIZE + tx;
+    if (biomes[idx] !== BIOME.DIRT || walkGrid[idx] !== 1) return;
+
+    for (let i = 0; i < spawns.length; i++) {
+      if (Math.hypot(tx - spawns[i].tx, tz - spawns[i].tz) <= 10.0) return;
+    }
+    for (let i = 0; i < clusters.length; i++) {
+      if (Math.hypot(tx - clusters[i].tx, tz - clusters[i].tz) <= 10.0) return;
+    }
+    for (let i = 0; i < seepNodes.length; i++) {
+      if (Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) <= 7.0) return;
+    }
+    for (let i = 0; i < salvageNodes.length; i++) {
+      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) <= 3.0) return;
+    }
+
+    biomes[idx] = BIOME.ASPHALT;
+    heights[idx] = 0.08;
+    walkGrid[idx] = 1;
+    buildGrid[idx] = 0;
+  };
+
+  for (let g = 0; g < gridLines.length; g++) {
+    const line = gridLines[g];
+    // North-South 2-tile-wide boulevard
+    for (let tz = 3; tz < MAP_SIZE - 3; tz++) {
+      paintRoadTile(line, tz);
+      paintRoadTile(line + 1, tz);
+    }
+    // East-West 2-tile-wide boulevard
+    for (let tx = 3; tx < MAP_SIZE - 3; tx++) {
+      paintRoadTile(tx, line);
+      paintRoadTile(tx, line + 1);
+    }
+  }
+}
+
+function paintRingRoad(cx, cz, radius, halfWidth, segments, biomes, heights, walkGrid, buildGrid, targetHeight = 0.14) {
+  const pts = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    pts.push([
+      clamp(Math.round(cx + Math.cos(a) * radius), 5, MAP_SIZE - 6),
+      clamp(Math.round(cz + Math.sin(a) * radius), 5, MAP_SIZE - 6),
+    ]);
+  }
+  paintAsphaltPolyline(pts, halfWidth, biomes, heights, walkGrid, buildGrid, targetHeight);
+}
+
+function paintSpawnSpokesAndRing(spawns, halfWidth, biomes, heights, walkGrid, buildGrid, targetHeight = 0.14, centerRadius = 2.4) {
+  const cx = 72;
+  const cz = 72;
+  if (centerRadius > 0) {
+    paintDisk(biomes, cx, cz, centerRadius, BIOME.ASPHALT);
+    paintDisk(heights, cx, cz, centerRadius, targetHeight);
+    paintDisk(walkGrid, cx, cz, centerRadius, 1);
+    paintDisk(buildGrid, cx, cz, centerRadius, 0);
+  }
+  // Radial spokes from every spawn to center
+  for (let i = 0; i < spawns.length; i++) {
+    const s = spawns[i];
+    paintAsphaltPolyline([[s.tx, s.tz], [cx, cz]], halfWidth, biomes, heights, walkGrid, buildGrid, targetHeight);
+  }
+  // Cyclic perimeter ring connecting spawns in angular order
+  if (spawns.length >= 3) {
+    const ordered = [...spawns].sort((a, b) => Math.atan2(a.tz - cz, a.tx - cx) - Math.atan2(b.tz - cz, b.tx - cx));
+    for (let i = 0; i < ordered.length; i++) {
+      const a = ordered[i];
+      const b = ordered[(i + 1) % ordered.length];
+      paintAsphaltPolyline([[a.tx, a.tz], [b.tx, b.tz]], Math.max(1.0, halfWidth - 0.1), biomes, heights, walkGrid, buildGrid, targetHeight);
+    }
+  }
+}
+
+function paintCliffMesa(cx, cz, radius, height, biomes, heights, walkGrid, buildGrid, seed, spawns) {
+  const minX = Math.max(2, Math.floor(cx - radius - 2));
+  const maxX = Math.min(MAP_SIZE - 3, Math.ceil(cx + radius + 2));
+  const minZ = Math.max(2, Math.floor(cz - radius - 2));
+  const maxZ = Math.min(MAP_SIZE - 3, Math.ceil(cz + radius + 2));
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      let nearSpawn = false;
+      for (let i = 0; i < spawns.length; i++) {
+        if (Math.hypot(tx - spawns[i].tx, tz - spawns[i].tz) <= 13.0) {
+          nearSpawn = true;
+          break;
+        }
+      }
+      if (nearSpawn) continue;
+      const jitter = (fbm2D(tx * 0.14, tz * 0.14, seed + 53) - 0.5) * 1.6;
+      if (Math.hypot(tx - cx, tz - cz) + jitter <= radius) {
+        const idx = tz * MAP_SIZE + tx;
+        if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE) continue;
+        biomes[idx] = BIOME.CLIFF;
+        heights[idx] = height;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      }
+    }
+  }
+}
+
+function computeRegularSpawns(players, radius = 54, angleOffsetDeg = 135) {
+  const cx = 72;
+  const cz = 72;
+  const toPoint = (deg) => {
+    const rad = (deg * Math.PI) / 180;
+    return {
+      tx: clamp(Math.round(cx + Math.cos(rad) * radius), 16, MAP_SIZE - 17),
+      tz: clamp(Math.round(cz + Math.sin(rad) * radius), 16, MAP_SIZE - 17),
+    };
+  };
+  if (players === 2) {
+    return [toPoint(angleOffsetDeg), toPoint(angleOffsetDeg + 180)];
+  }
+  if (players === 3) {
+    return [toPoint(angleOffsetDeg), toPoint(angleOffsetDeg + 120), toPoint(angleOffsetDeg + 240)];
+  }
+  if (players === 4) {
+    return [
+      toPoint(angleOffsetDeg),
+      toPoint(angleOffsetDeg + 180),
+      toPoint(angleOffsetDeg + 90),
+      toPoint(angleOffsetDeg + 270),
+    ];
+  }
+  // 6 players: opposite pairs so Slot 0 vs Slot 1 is always symmetric
+  return [
+    toPoint(angleOffsetDeg),
+    toPoint(angleOffsetDeg + 180),
+    toPoint(angleOffsetDeg + 60),
+    toPoint(angleOffsetDeg + 240),
+    toPoint(angleOffsetDeg + 120),
+    toPoint(angleOffsetDeg + 300),
+  ];
+}
+
+function computeStarterClusters(spawns) {
+  const cx = 72;
+  const cz = 72;
+  return spawns.map((s) => {
+    const dx = cx - s.tx;
+    const dz = cz - s.tz;
+    const len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len;
+    const uz = dz / len;
+    const px = -uz;
+    const pz = ux;
+    return {
+      tx: clamp(Math.round(s.tx + ux * 13.5 + px * 6.5), 8, MAP_SIZE - 9),
+      tz: clamp(Math.round(s.tz + uz * 13.5 + pz * 6.5), 8, MAP_SIZE - 9),
+    };
+  });
+}
+
+function ensureCrystalPocketWalkable(cx, cz, radius, biomes, heights, walkGrid, buildGrid, spawns, targetHeight = 0.15) {
+  const r2 = radius * radius;
+  const minX = Math.max(3, Math.floor(cx - radius));
+  const maxX = Math.min(MAP_SIZE - 4, Math.ceil(cx + radius));
+  const minZ = Math.max(3, Math.floor(cz - radius));
+  const maxZ = Math.min(MAP_SIZE - 4, Math.ceil(cz + radius));
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
+      const dx = tx - cx;
+      const dz = tz - cz;
+      if (dx * dx + dz * dz > r2) continue;
+      const idx = tz * MAP_SIZE + tx;
+      if (biomes[idx] === BIOME.CLIFF || biomes[idx] === BIOME.SEEP) {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = targetHeight;
+        walkGrid[idx] = 1;
+        buildGrid[idx] = 1;
+      }
+    }
+  }
+}
+
 function paintSeepStream(points, seepRadius, marshRadius, biomes, heights, moisture, walkGrid, buildGrid, seed) {
   for (let p = 0; p < points.length - 1; p++) {
     const [ax, az] = points[p];
@@ -136,8 +352,10 @@ function paintSeepStream(points, seepRadius, marshRadius, biomes, heights, moist
       for (let tx = minX; tx <= maxX; tx++) {
         const idx = tz * MAP_SIZE + tx;
         if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE) continue;
+        const rawD = distToSegment(tx, tz, ax, az, bx, bz);
+        if (rawD > marshRadius + 0.7) continue;
         const jitter = (fbm2D(tx * 0.14, tz * 0.14, seed + 19) - 0.5) * 1.3;
-        const d = distToSegment(tx, tz, ax, az, bx, bz) + jitter;
+        const d = rawD + jitter;
         if (d <= seepRadius) {
           biomes[idx] = BIOME.SEEP;
           heights[idx] = -0.60;
@@ -286,9 +504,15 @@ function minDistToSpawns(tx, tz, spawns) {
   return m;
 }
 
-function populateRichProps(map, usedCrystals, rng) {
+function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   const { biomes, walkGrid, spawns, salvageNodes, props } = map;
+  const densityMult = propOpts.densityMult ?? 1.0;
+  const allowSparseDry = !!propOpts.allowSparseDry;
+  const isLegacy2P = LEGACY_2P_MAPS.has(map.id) && densityMult === 1.0 && !map.isProcedural;
+  const scaleCount = (n) => (densityMult === 1.0 ? n : Math.max(2, Math.round(n * densityMult)));
+  const maxPropCap = densityMult < 0.8 ? 2200 : densityMult > 1.05 ? 4800 : 4650;
   const occupied = new Set();
+  const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
 
   for (const s of salvageNodes) {
     for (let dz = -2; dz <= 2; dz++) {
@@ -316,13 +540,66 @@ function populateRichProps(map, usedCrystals, rng) {
   const propBuckets = new Map();
   const bucketKey = (cx, cz) => ((cx + 128) << 10) | (cz + 128);
 
+  const COLORED_URBAN_TYPES = new Set([
+    'megaTower',
+    'cyberSpire',
+    'habBlock',
+    'arcologyBlock',
+    'megaplexBlock',
+    'skylineCitadel',
+    'urbanCanopyBlock',
+    'industrialComplex',
+    'holoBillboard',
+    'neonSign',
+    'pyramidZiggurat',
+    'hexArcology',
+    'neonShantyStack',
+    'dataMonolith',
+    'domeConservatory',
+    'vertSignTower',
+    'refinerySiloBlock',
+    'cantileverPlaza',
+    'commsRelayTower',
+    'transitArcade',
+    'cyberFence',
+    'streetLamp',
+    'parkedCar',
+  ]);
+  const STREET_FURNITURE_TYPES = new Set(['cyberFence', 'streetLamp', 'parkedCar']);
+
+  // Exact cardinal alignment matching models.js local axes:
+  //   cyberFence runs along local X; streetLamp arm overhangs local +Z; parkedCar faces local +Z
+  //   (PROP_INSTANCED_VS rotation: rx = x*cos + z*sin, rz = -x*sin + z*cos)
+  const getCardinalRoadYaw = (kind, tx, tz) => {
+    const eRoad = tx + 1 < MAP_SIZE && biomes[tz * MAP_SIZE + tx + 1] === BIOME.ASPHALT;
+    const wRoad = tx - 1 >= 0 && biomes[tz * MAP_SIZE + tx - 1] === BIOME.ASPHALT;
+    const sRoad = tz + 1 < MAP_SIZE && biomes[(tz + 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
+    const nRoad = tz - 1 >= 0 && biomes[(tz - 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
+    if (kind === 'parkedCar') {
+      if (eRoad || wRoad) return eRoad ? 0 : Math.PI;
+      if (nRoad || sRoad) return sRoad ? Math.PI * 0.5 : Math.PI * 1.5;
+    } else {
+      // streetLamp overhangs toward road (+Z -> road direction); cyberFence runs parallel to road (X -> road tangent)
+      if (eRoad) return Math.PI * 0.5;
+      if (wRoad) return Math.PI * 1.5;
+      if (sRoad) return 0;
+      if (nRoad) return Math.PI;
+    }
+    return rng.int(0, 3) * (Math.PI * 0.5);
+  };
+
   const addProp = (type, tx, tz, scaleMin, scaleMax, yawOverride = null) => {
     const idx = tz * MAP_SIZE + tx;
     occupied.add(idx);
+    propTileMap[idx] = 1;
     const { x, z } = map.tileToWorld(tx, tz);
     const wx = clamp(x + rng.range(-0.35, 0.35), 2.5, WORLD_SIZE - 2.5);
     const wz = clamp(z + rng.range(-0.35, 0.35), 2.5, WORLD_SIZE - 2.5);
     const wy = map.getHeightAtWorld(wx, wz);
+    const districtBias = (Math.floor(tx / 24) * 3 + Math.floor(tz / 24)) % 10;
+    const colorStyle = COLORED_URBAN_TYPES.has(type)
+      ? (rng.next() < 0.42 ? districtBias : rng.int(0, 9))
+      : -1;
     const prop = {
       type,
       x: wx,
@@ -330,6 +607,7 @@ function populateRichProps(map, usedCrystals, rng) {
       z: wz,
       yaw: yawOverride !== null ? yawOverride : rng.range(0, Math.PI * 2),
       scale: rng.range(scaleMin, scaleMax),
+      colorStyle,
     };
     props.push(prop);
     const cx = Math.floor(wx / cellSize);
@@ -343,10 +621,10 @@ function populateRichProps(map, usedCrystals, rng) {
     bucket.push(prop);
   };
 
-  // Reserve a wider 4-tile ring around Salvage Relays for clean capture & visual legibility
+  // Reserve a tight 3-tile ring around Salvage Relays for clean capture while letting buildings hug the plaza
   for (const s of salvageNodes) {
-    for (let dz = -4; dz <= 4; dz++) {
-      for (let dx = -4; dx <= 4; dx++) {
+    for (let dz = -3; dz <= 3; dz++) {
+      for (let dx = -3; dx <= 3; dx++) {
         const ntx = s.tx + dx;
         const ntz = s.tz + dz;
         if (ntx >= 0 && ntx < MAP_SIZE && ntz >= 0 && ntz < MAP_SIZE) {
@@ -362,6 +640,7 @@ function populateRichProps(map, usedCrystals, rng) {
   const riverbankTiles = [];
   const marshTiles = [];
   const seepTiles = [];
+  const curbTiles = [];
   const roadsideTiles = [];
   const baseRimTiles = [];
   const dirtScatterTiles = [];
@@ -383,7 +662,8 @@ function populateRichProps(map, usedCrystals, rng) {
       const nearCliff = hasAdjacentBiome(biomes, tx, tz, BIOME.CLIFF, 2);
       const nearSeep = hasAdjacentBiome(biomes, tx, tz, BIOME.SEEP, 2);
       const nearMarsh = hasAdjacentBiome(biomes, tx, tz, BIOME.MARSH, 2);
-      const nearAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 2);
+      const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+      const nearAsphalt = adjAsphalt || hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 2);
       const nearConcrete = hasAdjacentBiome(biomes, tx, tz, BIOME.CONCRETE, 4);
 
       if (b === BIOME.CLIFF) {
@@ -394,7 +674,10 @@ function populateRichProps(map, usedCrystals, rng) {
         if (nearCliff) cliffRimTiles.push([tx, tz]);
         if (nearSeep || (nearMarsh && b !== BIOME.MARSH)) riverbankTiles.push([tx, tz]);
         if (b === BIOME.MARSH) marshTiles.push([tx, tz]);
-        if (nearAsphalt && !hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 0)) {
+        if (adjAsphalt && walkGrid[idx] === 1) {
+          curbTiles.push([tx, tz]);
+        }
+        if (nearAsphalt) {
           roadsideTiles.push([tx, tz]);
         }
         if ((nearConcrete || (dSpawn >= 9 && dSpawn <= 23)) && walkGrid[idx] === 1) {
@@ -422,6 +705,7 @@ function populateRichProps(map, usedCrystals, rng) {
   shuffle(riverbankTiles);
   shuffle(marshTiles);
   shuffle(seepTiles);
+  shuffle(curbTiles);
   shuffle(roadsideTiles);
   shuffle(baseRimTiles);
   shuffle(dirtScatterTiles);
@@ -446,47 +730,112 @@ function populateRichProps(map, usedCrystals, rng) {
     return true;
   };
 
-  // City-grid 4-tile tactical maneuver avenues every 14 tiles for open-ground city blocks
-  const isTacticalAvenue = (tx, tz) => (tx % 14 < 4) || (tz % 14 < 4);
+  // Clean 2-tile walkable cross-alleys bisecting every 22-tile cyberpunk city block into 9x9 sub-blocks
+  const isTacticalAvenue = (tx, tz) => ((tx + 11) % 22 < 2) || ((tz + 11) % 22 < 2);
 
-  // Signature cyberpunk skyline vistas framing SW & NE starting hubs (strictly outside 14x14 build zones)
-  const sw = spawns[0];
-  const ne = spawns[1];
-  const signatureSpots = [
-    ['megaplexBlock', sw.tx + 9, sw.tz - 12],
-    ['skylineCitadel', sw.tx - 11, sw.tz - 10],
-    ['urbanCanopyBlock', sw.tx + 10, sw.tz + 5],
-    ['cyberSpire', sw.tx + 12, sw.tz - 14],
-    ['arcologyBlock', sw.tx - 10, sw.tz - 4],
-    ['habBlock', sw.tx + 8, sw.tz + 9],
-    ['megaplexBlock', ne.tx - 9, ne.tz + 12],
-    ['skylineCitadel', ne.tx + 11, ne.tz + 10],
-    ['urbanCanopyBlock', ne.tx - 10, ne.tz - 5],
-    ['cyberSpire', ne.tx - 12, ne.tz + 14],
-    ['arcologyBlock', ne.tx + 9, ne.tz - 8],
-    ['habBlock', ne.tx - 8, ne.tz - 9],
-    ['industrialComplex', sw.tx - 9, sw.tz + 9],
-    ['industrialComplex', ne.tx + 9, ne.tz + 4],
-    ['holoBillboard', sw.tx + 8, sw.tz - 6],
-    ['holoBillboard', ne.tx - 8, ne.tz + 6],
-    ['neonSign', sw.tx + 5, sw.tz - 10],
-    ['neonSign', ne.tx - 5, ne.tz + 10],
-    ['pipeBridge', sw.tx + 9, sw.tz - 2],
-    ['pipeBridge', ne.tx - 9, ne.tz + 2],
-    ['ruinedOverpass', sw.tx + 13, sw.tz - 8],
-    ['ruinedOverpass', ne.tx - 13, ne.tz + 8],
-    ['cyberCrateCluster', sw.tx + 8, sw.tz + 1],
-    ['cyberCrateCluster', ne.tx - 8, ne.tz - 1],
-  ];
+  // Signature cyberpunk skyline vistas framing starting hubs (strictly outside 14x14 build zones)
+  let signatureSpots;
+  if (isLegacy2P) {
+    const sw = spawns[0];
+    const ne = spawns[1];
+    signatureSpots = [
+      ['pyramidZiggurat', sw.tx + 9, sw.tz - 12],
+      ['vertSignTower', sw.tx - 11, sw.tz - 10],
+      ['hexArcology', sw.tx + 10, sw.tz + 5],
+      ['neonShantyStack', sw.tx + 12, sw.tz - 14],
+      ['cantileverPlaza', sw.tx - 10, sw.tz - 4],
+      ['domeConservatory', sw.tx + 8, sw.tz + 9],
+      ['dataMonolith', sw.tx - 12, sw.tz + 5],
+      ['refinerySiloBlock', sw.tx - 8, sw.tz + 10],
+      ['commsRelayTower', sw.tx + 13, sw.tz - 9],
+      ['transitArcade', sw.tx + 8, sw.tz - 3],
+      ['pyramidZiggurat', ne.tx - 9, ne.tz + 12],
+      ['vertSignTower', ne.tx + 11, ne.tz + 10],
+      ['hexArcology', ne.tx - 10, ne.tz - 5],
+      ['neonShantyStack', ne.tx - 12, ne.tz + 14],
+      ['cantileverPlaza', ne.tx + 9, ne.tz - 8],
+      ['domeConservatory', ne.tx - 8, ne.tz - 9],
+      ['dataMonolith', ne.tx + 12, ne.tz - 4],
+      ['refinerySiloBlock', ne.tx + 8, ne.tz + 10],
+      ['commsRelayTower', ne.tx - 13, ne.tz + 9],
+      ['transitArcade', ne.tx - 8, ne.tz + 3],
+      ['megaplexBlock', sw.tx + 15, sw.tz - 4],
+      ['megaplexBlock', ne.tx - 15, ne.tz + 4],
+      ['urbanCanopyBlock', sw.tx - 4, sw.tz - 12],
+      ['urbanCanopyBlock', ne.tx + 4, ne.tz + 12],
+      ['skylineCitadel', sw.tx + 4, sw.tz + 12],
+      ['skylineCitadel', ne.tx - 4, ne.tz - 12],
+      ['cyberSpire', sw.tx - 14, sw.tz - 8],
+      ['cyberSpire', ne.tx + 14, ne.tz + 8],
+      ['holoBillboard', sw.tx + 8, sw.tz - 6],
+      ['holoBillboard', ne.tx - 8, ne.tz + 6],
+      ['neonSign', sw.tx + 5, sw.tz - 10],
+      ['neonSign', ne.tx - 5, ne.tz + 10],
+      ['pipeBridge', sw.tx + 9, sw.tz - 1],
+      ['pipeBridge', ne.tx - 9, ne.tz + 1],
+      ['ruinedOverpass', sw.tx + 13, sw.tz - 8],
+      ['ruinedOverpass', ne.tx - 13, ne.tz + 8],
+      ['cyberCrateCluster', sw.tx + 8, sw.tz + 1],
+      ['cyberCrateCluster', ne.tx - 8, ne.tz - 1],
+      ['streetLamp', sw.tx + 7, sw.tz - 5],
+      ['streetLamp', sw.tx + 4, sw.tz - 8],
+      ['cyberFence', sw.tx + 7, sw.tz - 2],
+      ['cyberFence', sw.tx + 1, sw.tz - 8],
+      ['parkedCar', sw.tx + 7, sw.tz + 2],
+      ['parkedCar', sw.tx + 6, sw.tz - 8],
+      ['streetLamp', ne.tx - 7, ne.tz + 5],
+      ['streetLamp', ne.tx - 4, ne.tz + 8],
+      ['cyberFence', ne.tx - 7, ne.tz + 2],
+      ['cyberFence', ne.tx - 1, ne.tz + 8],
+      ['parkedCar', ne.tx - 7, ne.tz - 2],
+      ['parkedCar', ne.tx - 6, ne.tz + 8],
+    ];
+  } else {
+    signatureSpots = [];
+    const perSpawnDefs = [
+      ['pyramidZiggurat', 11, -7],
+      ['vertSignTower', 10, 7],
+      ['hexArcology', -8, 9],
+      ['cantileverPlaza', 8, -9],
+      ['megaplexBlock', 13, 3],
+      ['cyberSpire', -10, -8],
+      ['holoBillboard', 9, -4],
+      ['neonSign', 9, 4],
+      ['streetLamp', 8, -3],
+      ['cyberFence', 8, 2],
+      ['parkedCar', 9, -6],
+    ];
+    for (let si = 0; si < spawns.length; si++) {
+      const s = spawns[si];
+      const dx = 72 - s.tx;
+      const dz = 72 - s.tz;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      const px = -uz;
+      const pz = ux;
+      for (const [kind, fwd, side] of perSpawnDefs) {
+        const tx = clamp(Math.round(s.tx + ux * fwd + px * side), 4, MAP_SIZE - 5);
+        const tz = clamp(Math.round(s.tz + uz * fwd + pz * side), 4, MAP_SIZE - 5);
+        signatureSpots.push([kind, tx, tz]);
+      }
+    }
+  }
   for (const [kind, stx, stz] of signatureSpots) {
-    for (let r = 0; r <= 4; r++) {
+    const isFurniture = STREET_FURNITURE_TYPES.has(kind);
+    const maxR = isFurniture ? 6 : 4;
+    for (let r = 0; r <= maxR; r++) {
       let placed = false;
       for (let dz = -r; dz <= r && !placed; dz++) {
         for (let dx = -r; dx <= r && !placed; dx++) {
           const tx = stx + dx;
           const tz = stz + dz;
-          if (canPlaceProp(tx, tz, true, false)) {
-            addProp(kind, tx, tz, 1.05, 1.48);
+          if (canPlaceProp(tx, tz, !isFurniture, false)) {
+            if (isFurniture) {
+              addProp(kind, tx, tz, 0.94, 1.14, getCardinalRoadYaw(kind, tx, tz));
+            } else {
+              addProp(kind, tx, tz, 1.05, 1.48);
+            }
             placed = true;
           }
         }
@@ -495,8 +844,28 @@ function populateRichProps(map, usedCrystals, rng) {
     }
   }
 
+  // 0. Cardinal-aligned Cyberpunk Street Furniture lining boulevards & base rims
+  const addStreetFurniturePool = (kind, pools, targetCount, minDist, minScale, maxScale) => {
+    const cap = scaleCount(targetCount);
+    let count = 0;
+    for (const pool of pools) {
+      for (let i = 0; i < pool.length && count < cap && props.length < maxPropCap; i++) {
+        const [tx, tz] = pool[i];
+        if (!canPlaceProp(tx, tz, false, false)) continue;
+        if (!farEnough(kind, tx, tz, minDist)) continue;
+        addProp(kind, tx, tz, minScale, maxScale, getCardinalRoadYaw(kind, tx, tz));
+        count++;
+      }
+    }
+  };
+
+  addStreetFurniturePool('streetLamp', [curbTiles, roadsideTiles, baseRimTiles], 185, 4.2, 0.95, 1.15);
+  addStreetFurniturePool('cyberFence', [curbTiles, roadsideTiles, baseRimTiles], 165, 4.0, 0.95, 1.18);
+  addStreetFurniturePool('parkedCar', [curbTiles, roadsideTiles, baseRimTiles], 165, 4.2, 0.92, 1.12);
+
   // 1. Dense Interlocking Cyberpunk Megacity Skyline & Corporate Arcologies
   const addUrbanPool = (kind, pools, targetCount, minDist, minScale, maxScale, gateAvenues = true) => {
+    const cap = scaleCount(targetCount);
     let count = 0;
     for (const pool of pools) {
       const bypassAvenue = !gateAvenues
@@ -504,7 +873,7 @@ function populateRichProps(map, usedCrystals, rng) {
         || pool === cliffSlopeTiles
         || pool === cliffRimTiles
         || pool === roadsideTiles;
-      for (let i = 0; i < pool.length && count < targetCount; i++) {
+      for (let i = 0; i < pool.length && count < cap && props.length < maxPropCap; i++) {
         const [tx, tz] = pool[i];
         if (!bypassAvenue && isTacticalAvenue(tx, tz)) continue;
         if (!canPlaceProp(tx, tz, true, false)) continue;
@@ -515,24 +884,36 @@ function populateRichProps(map, usedCrystals, rng) {
     }
   };
 
-  addUrbanPool('megaplexBlock', [outerRidgeTiles, cliffRimTiles, roadsideTiles, cliffSlopeTiles, dirtScatterTiles], 120, 5.4, 1.05, 1.55);
-  addUrbanPool('skylineCitadel', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles], 85, 6.2, 1.05, 1.65);
-  addUrbanPool('urbanCanopyBlock', [riverbankTiles, cliffRimTiles, roadsideTiles, baseRimTiles, dirtScatterTiles], 125, 5.2, 1.05, 1.55);
-  addUrbanPool('cyberSpire', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 155, 4.2, 1.05, 1.65);
-  addUrbanPool('habBlock', [roadsideTiles, cliffRimTiles, outerRidgeTiles, baseRimTiles, dirtScatterTiles], 220, 3.6, 1.0, 1.50);
-  addUrbanPool('arcologyBlock', [outerRidgeTiles, cliffRimTiles, roadsideTiles, cliffSlopeTiles, dirtScatterTiles], 115, 4.8, 1.0, 1.48);
-  addUrbanPool('megaTower', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 125, 4.5, 1.05, 1.75);
-  addUrbanPool('industrialComplex', [cliffRimTiles, roadsideTiles, outerRidgeTiles, dirtScatterTiles], 95, 5.4, 1.0, 1.48);
+  // 1. Dense Interlocking Cyberpunk Megacity Skyline & 17 Architectural Styles
+  addUrbanPool('pyramidZiggurat', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, dirtScatterTiles], 48, 8.5, 1.0, 1.45);
+  addUrbanPool('hexArcology', [outerRidgeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 65, 6.2, 1.0, 1.50);
+  addUrbanPool('neonShantyStack', [roadsideTiles, riverbankTiles, baseRimTiles, dirtScatterTiles], 95, 4.4, 1.0, 1.48);
+  addUrbanPool('dataMonolith', [outerRidgeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 72, 5.5, 1.0, 1.52);
+  addUrbanPool('domeConservatory', [riverbankTiles, baseRimTiles, cliffRimTiles, dirtScatterTiles], 45, 7.5, 1.0, 1.40);
+  addUrbanPool('vertSignTower', [roadsideTiles, cliffRimTiles, outerRidgeTiles, dirtScatterTiles], 85, 4.8, 1.0, 1.55);
+  addUrbanPool('refinerySiloBlock', [cliffRimTiles, dirtScatterTiles, outerRidgeTiles, roadsideTiles], 55, 6.8, 1.0, 1.42);
+  addUrbanPool('cantileverPlaza', [roadsideTiles, cliffRimTiles, baseRimTiles, dirtScatterTiles], 62, 6.4, 1.0, 1.42);
+  addUrbanPool('commsRelayTower', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, dirtScatterTiles], 52, 7.2, 1.0, 1.48);
+  addUrbanPool('transitArcade', [roadsideTiles, baseRimTiles, dirtScatterTiles], 58, 6.6, 1.0, 1.40);
+  addUrbanPool('megaplexBlock', [outerRidgeTiles, cliffRimTiles, roadsideTiles, cliffSlopeTiles, dirtScatterTiles], 55, 6.8, 1.05, 1.50);
+  addUrbanPool('skylineCitadel', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 45, 7.6, 1.05, 1.58);
+  addUrbanPool('urbanCanopyBlock', [riverbankTiles, cliffRimTiles, roadsideTiles, baseRimTiles, dirtScatterTiles], 58, 6.5, 1.05, 1.48);
+  addUrbanPool('cyberSpire', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 72, 5.2, 1.05, 1.55);
+  addUrbanPool('habBlock', [roadsideTiles, cliffRimTiles, outerRidgeTiles, baseRimTiles, dirtScatterTiles], 95, 4.4, 1.0, 1.48);
+  addUrbanPool('arcologyBlock', [outerRidgeTiles, cliffRimTiles, roadsideTiles, cliffSlopeTiles, dirtScatterTiles], 65, 5.8, 1.0, 1.45);
+  addUrbanPool('megaTower', [outerRidgeTiles, cliffSlopeTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles], 68, 5.4, 1.05, 1.62);
+  addUrbanPool('industrialComplex', [cliffRimTiles, roadsideTiles, outerRidgeTiles, dirtScatterTiles], 62, 5.8, 1.0, 1.48);
 
   // 2. Dense Urban Infrastructure & Street Hardware
-  addUrbanPool('ruinedOverpass', [roadsideTiles, cliffRimTiles, dirtScatterTiles], 55, 6.8, 1.0, 1.38, false);
-  addUrbanPool('holoBillboard', [roadsideTiles, baseRimTiles, cliffRimTiles, dirtScatterTiles], 70, 5.8, 0.95, 1.32, false);
-  addUrbanPool('neonSign', [roadsideTiles, baseRimTiles, cliffRimTiles, dirtScatterTiles], 90, 4.6, 0.95, 1.38, false);
-  addUrbanPool('pipeBridge', [roadsideTiles, cliffRimTiles, riverbankTiles], 65, 5.8, 0.95, 1.38, false);
+  addUrbanPool('ruinedOverpass', [roadsideTiles, cliffRimTiles, dirtScatterTiles], 48, 6.8, 1.0, 1.38, false);
+  addUrbanPool('holoBillboard', [roadsideTiles, baseRimTiles, cliffRimTiles, dirtScatterTiles], 62, 5.8, 0.95, 1.32, false);
+  addUrbanPool('neonSign', [roadsideTiles, baseRimTiles, cliffRimTiles, dirtScatterTiles], 78, 4.6, 0.95, 1.38, false);
+  addUrbanPool('pipeBridge', [roadsideTiles, cliffRimTiles, riverbankTiles, dirtScatterTiles], 56, 5.8, 0.95, 1.38, false);
 
+  const crateCap = scaleCount(64);
   let crateCount = 0;
   for (const pool of [roadsideTiles, baseRimTiles, dirtScatterTiles]) {
-    for (let i = 0; i < pool.length && crateCount < 75; i++) {
+    for (let i = 0; i < pool.length && crateCount < crateCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceProp(tx, tz, false, false) || !farEnough('cyberCrateCluster', tx, tz, 5.5)) continue;
       addProp('cyberCrateCluster', tx, tz, 0.95, 1.32);
@@ -541,19 +922,29 @@ function populateRichProps(map, usedCrystals, rng) {
   }
 
   // 3. River/chasm islets (acidIslet) and floating overhead cargo drones (skyDrone)
+  const isletCap = scaleCount(38);
   let isletCount = 0;
   for (const pool of [seepTiles, marshTiles]) {
-    for (let i = 0; i < pool.length && isletCount < 42; i++) {
+    for (let i = 0; i < pool.length && isletCount < isletCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceProp(tx, tz, true, true) || !farEnough('acidIslet', tx, tz, 5.5)) continue;
       addProp('acidIslet', tx, tz, 0.9, 1.45);
       isletCount++;
     }
   }
+  if (isletCount === 0 && !allowSparseDry) {
+    for (let i = 0; i < dirtScatterTiles.length && isletCount < 4; i++) {
+      const [tx, tz] = dirtScatterTiles[i];
+      if (!canPlaceProp(tx, tz, false, false)) continue;
+      addProp('acidIslet', tx, tz, 0.9, 1.25);
+      isletCount++;
+    }
+  }
 
+  const skyCap = scaleCount(34);
   let skyCount = 0;
-  for (const pool of [seepTiles, riverbankTiles, cliffRimTiles, roadsideTiles]) {
-    for (let i = 0; i < pool.length && skyCount < 38; i++) {
+  for (const pool of [seepTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
+    for (let i = 0; i < pool.length && skyCount < skyCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceProp(tx, tz, true, true) || !farEnough('skyDrone', tx, tz, 9.5)) continue;
       addProp('skyDrone', tx, tz, 1.0, 1.38);
@@ -561,10 +952,11 @@ function populateRichProps(map, usedCrystals, rng) {
     }
   }
 
-  // 4. Geological crags along cliff slopes & ridges (~95)
+  // 4. Geological crags along cliff slopes & ridges (~78)
+  const cragCap = scaleCount(78);
   let cragCount = 0;
-  for (const pool of [cliffSlopeTiles, cliffRimTiles]) {
-    for (let i = 0; i < pool.length && cragCount < 95; i++) {
+  for (const pool of [cliffSlopeTiles, cliffRimTiles, ...(isLegacy2P ? [] : [outerRidgeTiles])]) {
+    for (let i = 0; i < pool.length && cragCount < cragCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceProp(tx, tz, true, false)) continue;
       addProp('rockCrag', tx, tz, 0.9, 1.45);
@@ -572,12 +964,13 @@ function populateRichProps(map, usedCrystals, rng) {
     }
   }
 
-  // 5. Lush overgrown city canopy trees (~270), moss bushes (~170), and spore ferns (~140)
+  // 5. Lush overgrown city canopy trees (~195), moss bushes (~115), and spore ferns (~95)
+  const treeCap = scaleCount(195);
   let treeCount = 0;
   for (const pool of [baseRimTiles, riverbankTiles, cliffRimTiles, marshTiles, dirtScatterTiles]) {
-    const cap = pool === riverbankTiles ? 75 : 55;
+    const cap = scaleCount(pool === riverbankTiles ? 58 : 42);
     let here = 0;
-    for (let i = 0; i < pool.length && here < cap && treeCount < 270; i++) {
+    for (let i = 0; i < pool.length && here < cap && treeCount < treeCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceProp(tx, tz, true, false)) continue;
       addProp('treeCluster', tx, tz, 0.92, 1.55);
@@ -586,9 +979,10 @@ function populateRichProps(map, usedCrystals, rng) {
     }
   }
 
+  const fernCap = scaleCount(95);
   let fernCount = 0;
-  for (const pool of [marshTiles, riverbankTiles, baseRimTiles]) {
-    for (let i = 0; i < pool.length && fernCount < 140; i++) {
+  for (const pool of [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])]) {
+    for (let i = 0; i < pool.length && fernCount < fernCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceProp(tx, tz, false, false)) continue;
       addProp('sporeFern', tx, tz, 0.85, 1.4);
@@ -596,9 +990,10 @@ function populateRichProps(map, usedCrystals, rng) {
     }
   }
 
+  const bushCap = scaleCount(115);
   let bushCount = 0;
   for (const pool of [marshTiles, riverbankTiles, roadsideTiles, dirtScatterTiles]) {
-    for (let i = 0; i < pool.length && bushCount < 170; i++) {
+    for (let i = 0; i < pool.length && bushCount < bushCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceProp(tx, tz, false, false)) continue;
       addProp('bushMoss', tx, tz, 0.82, 1.38);
@@ -606,33 +1001,188 @@ function populateRichProps(map, usedCrystals, rng) {
     }
   }
 
-  // Top up to ~2,200 dense interlocking cyberpunk props (cleanly inside 1800..2700)
-  const filler = [...cliffRimTiles, ...roadsideTiles, ...outerRidgeTiles, ...dirtScatterTiles, ...riverbankTiles, ...marshTiles];
+  // 6. Systematic Architectural City-Block Infill — fills every non-spawn/non-road/non-crystal block densely
+  //    while preserving 2-tile cross-alleys & flanking gaps so zero giant empty gray city squares remain.
+  const districtPools = [
+    // 0: Corporate Megatower Core
+    ['megaTower', 'cyberSpire', 'skylineCitadel', 'dataMonolith', 'vertSignTower', 'hexArcology', 'cantileverPlaza', 'megaplexBlock'],
+    // 1: Arcology & Canopy Terraces
+    ['arcologyBlock', 'hexArcology', 'urbanCanopyBlock', 'domeConservatory', 'pyramidZiggurat', 'cantileverPlaza', 'habBlock', 'vertSignTower'],
+    // 2: High-Density Neon Residential & Transit
+    ['neonShantyStack', 'habBlock', 'transitArcade', 'vertSignTower', 'cantileverPlaza', 'megaplexBlock', 'cyberSpire', 'dataMonolith'],
+    // 3: Heavy Industrial & Refinery Annex
+    ['industrialComplex', 'refinerySiloBlock', 'commsRelayTower', 'megaplexBlock', 'arcologyBlock', 'habBlock', 'pipeBridge', 'ruinedOverpass'],
+  ];
+  const perimeterPools = [
+    'habBlock', 'neonShantyStack', 'transitArcade', 'vertSignTower',
+    'cantileverPlaza', 'urbanCanopyBlock', 'industrialComplex', 'holoBillboard', 'neonSign',
+  ];
+  const urbanFillerPool = [
+    'neonShantyStack', 'vertSignTower', 'habBlock', 'hexArcology',
+    'dataMonolith', 'cantileverPlaza', 'transitArcade', 'domeConservatory',
+    'refinerySiloBlock', 'commsRelayTower', 'pyramidZiggurat', 'megaplexBlock',
+    'urbanCanopyBlock', 'cyberSpire', 'skylineCitadel', 'arcologyBlock', 'megaTower', 'industrialComplex',
+  ];
+
+  const hasPropInBox = (x0, z0, x1, z1) => {
+    const cx0 = Math.max(0, x0);
+    const cz0 = Math.max(0, z0);
+    const cx1 = Math.min(MAP_SIZE - 1, x1);
+    const cz1 = Math.min(MAP_SIZE - 1, z1);
+    for (let z = cz0; z <= cz1; z++) {
+      const row = z * MAP_SIZE;
+      for (let x = cx0; x <= cx1; x++) {
+        if (propTileMap[row + x]) return true;
+      }
+    }
+    return false;
+  };
+
+  const pickBlockProp = (tx, tz) => {
+    const bx = Math.floor(tx / 22);
+    const bz = Math.floor(tz / 22);
+    const dHash = hash2D(bx, bz, map.seed + 503);
+    const dPool = districtPools[Math.floor(dHash * districtPools.length) % districtPools.length];
+    const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+    const nearAsphalt = adjAsphalt || hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 2);
+    const roll = rng.next();
+
+    if (adjAsphalt && roll < 0.34) {
+      const fKinds = ['parkedCar', 'streetLamp', 'cyberFence', 'holoBillboard', 'neonSign'];
+      const fk = fKinds[rng.int(0, fKinds.length - 1)];
+      if (STREET_FURNITURE_TYPES.has(fk)) {
+        return { kind: fk, minS: 0.92, maxS: 1.14, yaw: getCardinalRoadYaw(fk, tx, tz) };
+      }
+      return { kind: fk, minS: 0.95, maxS: 1.28, yaw: null };
+    }
+    if (nearAsphalt && roll < 0.78) {
+      const pk = perimeterPools[rng.int(0, perimeterPools.length - 1)];
+      return { kind: pk, minS: 0.96, maxS: 1.42, yaw: null };
+    }
+    if (roll < 0.84) {
+      const bk = dPool[rng.int(0, dPool.length - 1)];
+      return { kind: bk, minS: 0.98, maxS: 1.52, yaw: null };
+    }
+    if (roll < 0.92) {
+      const acc = ['cyberCrateCluster', 'holoBillboard', 'neonSign', 'ruinedOverpass', 'pipeBridge'];
+      return { kind: acc[rng.int(0, acc.length - 1)], minS: 0.92, maxS: 1.28, yaw: null };
+    }
+    return { kind: roll < 0.97 ? 'treeCluster' : 'bushMoss', minS: 0.88, maxS: 1.38, yaw: null };
+  };
+
+  // Pass 6a: Lot-grid architectural infill across all city blocks (stride 3 on standard/dense, 5 on sparse)
+  const lotStride = densityMult < 0.8 ? 5 : 3;
+  const lotMinDist = densityMult < 0.8 ? 5.6 : densityMult > 1.05 ? 2.75 : 3.0;
+  const lotFillProb = densityMult < 0.8 ? 0.55 : densityMult > 1.05 ? 0.98 : 0.94;
+  const lotCoords = [];
+  for (let gz = 3; gz < MAP_SIZE - 4; gz += lotStride) {
+    for (let gx = 3; gx < MAP_SIZE - 4; gx += lotStride) {
+      lotCoords.push([gx, gz]);
+    }
+  }
+  shuffle(lotCoords);
+
+  for (let i = 0; i < lotCoords.length && props.length < maxPropCap; i++) {
+    const [gx, gz] = lotCoords[i];
+    if (rng.next() > lotFillProb) continue;
+    const span = lotStride - 1;
+    if (hasPropInBox(gx, gz, gx + span, gz + span)) continue;
+
+    // Gather valid city-block interior tiles in this lot
+    const cands = [];
+    for (let dz = 0; dz <= span; dz++) {
+      for (let dx = 0; dx <= span; dx++) {
+        const tx = gx + dx;
+        const tz = gz + dz;
+        if (!canPlaceProp(tx, tz, false, false)) continue;
+        if (biomes[tz * MAP_SIZE + tx] !== BIOME.DIRT) continue;
+        if (isTacticalAvenue(tx, tz)) continue;
+        cands.push([tx, tz]);
+      }
+    }
+    if (cands.length === 0) continue;
+
+    // Pick a jittered lot tile with clean building spacing
+    const startIdx = rng.int(0, cands.length - 1);
+    for (let k = 0; k < cands.length; k++) {
+      const [tx, tz] = cands[(startIdx + k) % cands.length];
+      if (!farEnough(null, tx, tz, lotMinDist)) continue;
+      const spec = pickBlockProp(tx, tz);
+      addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+      break;
+    }
+  }
+
+  // Pass 6b: Strict void-elimination sweep on standard/dense maps — guarantees ZERO empty 6x6 city blocks
+  if (densityMult >= 0.85) {
+    for (let wz = 3; wz <= MAP_SIZE - 9 && props.length < maxPropCap; wz += 2) {
+      for (let wx = 3; wx <= MAP_SIZE - 9 && props.length < maxPropCap; wx += 2) {
+        if (hasPropInBox(wx, wz, wx + 5, wz + 5)) continue;
+
+        let validCount = 0;
+        let bestTile = null;
+        let bestDistSq = Infinity;
+        const cx = wx + 2.5;
+        const cz = wz + 2.5;
+        for (let dz = 0; dz < 6; dz++) {
+          for (let dx = 0; dx < 6; dx++) {
+            const tx = wx + dx;
+            const tz = wz + dz;
+            const idx = tz * MAP_SIZE + tx;
+            if (!canPlaceProp(tx, tz, false, false)) continue;
+            if (biomes[idx] !== BIOME.DIRT) continue;
+            validCount++;
+            if (isTacticalAvenue(tx, tz)) continue;
+            const d2 = (tx - cx) * (tx - cx) + (tz - cz) * (tz - cz);
+            if (d2 < bestDistSq) {
+              bestDistSq = d2;
+              bestTile = [tx, tz];
+            }
+          }
+        }
+        // Only fill genuine vacant interior city blocks (not tiny slivers next to spawns/crystals/rivers)
+        if (validCount >= 14 && bestTile) {
+          const [tx, tz] = bestTile;
+          const spec = pickBlockProp(tx, tz);
+          addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+        }
+      }
+    }
+  }
+
+  // Pass 6c: Top-up floor for dense megacity skyline richness right up to tightened curbs
+  const fillerTarget = Math.min(maxPropCap, Math.round(4350 * densityMult));
+  const filler = [...dirtScatterTiles, ...roadsideTiles, ...cliffRimTiles, ...outerRidgeTiles];
   shuffle(filler);
-  for (let i = 0; i < filler.length && props.length < 2200; i++) {
+  for (let i = 0; i < filler.length && props.length < fillerTarget; i++) {
     const [tx, tz] = filler[i];
     if (!canPlaceProp(tx, tz, false, false)) continue;
-    const roll = rng.next();
-    const inAve = isTacticalAvenue(tx, tz);
-    const kind = inAve
-      ? (roll < 0.45 ? 'bushMoss' : roll < 0.80 ? 'treeCluster' : 'holoBillboard')
-      : roll < 0.16 ? 'habBlock'
-      : roll < 0.30 ? 'megaplexBlock'
-      : roll < 0.44 ? 'urbanCanopyBlock'
-      : roll < 0.56 ? 'cyberSpire'
-      : roll < 0.66 ? 'skylineCitadel'
-      : roll < 0.76 ? 'arcologyBlock'
-      : roll < 0.84 ? 'megaTower'
-      : roll < 0.92 ? 'treeCluster'
-      : 'bushMoss';
-    addProp(kind, tx, tz, 0.95, 1.52);
+    if (isTacticalAvenue(tx, tz)) continue;
+    if (!farEnough(null, tx, tz, lotMinDist)) continue;
+    const spec = pickBlockProp(tx, tz);
+    addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
   }
 }
 
-export function generateMap(mapId = 'rustbasin', customSeed) {
+export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
+  const extraOpts = (customSeed && typeof customSeed === 'object')
+    ? customSeed
+    : (procOpts && typeof procOpts === 'object' ? procOpts : null);
+  const previewOnly = !!extraOpts?.previewOnly;
+
+  if (mapId === 'procedural') {
+    const opts = extraOpts ? { ...extraOpts } : {};
+    if (customSeed !== undefined && typeof customSeed !== 'object') {
+      opts.seed = customSeed;
+    }
+    return generateProceduralMap(opts);
+  }
+
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
-  const seed = customSeed !== undefined ? (customSeed >>> 0) : MAP_SEEDS[id];
+  const rawSeed = (customSeed && typeof customSeed === 'object') ? customSeed.seed : customSeed;
+  const seed = rawSeed !== undefined ? normalizeSeed(rawSeed, MAP_SEEDS[id]) : MAP_SEEDS[id];
   const rng = new SeededRNG(seed);
+  const isLegacy2P = LEGACY_2P_MAPS.has(id);
 
   const N = MAP_SIZE * MAP_SIZE;
   const heights = new Float32Array(N);
@@ -644,7 +1194,7 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
   walkGrid.fill(1);
   buildGrid.fill(1);
 
-  const spawns = [
+  let spawns = [
     { tx: 16, tz: 127 }, // Team 0 SW
     { tx: 127, tz: 16 }, // Team 1 NE
   ];
@@ -653,8 +1203,12 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
   const salvageNodes = [];
   const initialCrystals = [];
   const props = [];
+  let baseHeight = 2.0;
+  let theme = 'megacity';
+  let roadGridLines = [22, 44, 66, 88, 110, 128];
 
   if (id === 'rustbasin') {
+    theme = 'wasteland';
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
         const idx = tz * MAP_SIZE + tx;
@@ -695,14 +1249,14 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
     paintSeepStream([[24, 34], [34, 24]], 1.7, 4.2, biomes, heights, moisture, walkGrid, buildGrid, seed + 19);
     paintSeepStream([[119, 109], [109, 119]], 1.7, 4.2, biomes, heights, moisture, walkGrid, buildGrid, seed + 23);
 
-    // Three highway bridges over the central acid river + center rotary
-    paintAsphaltPolyline([[37, 45], [51, 33]], 2.8, biomes, heights, walkGrid, buildGrid, 0.08);
-    paintAsphaltPolyline([[92, 110], [106, 98]], 2.8, biomes, heights, walkGrid, buildGrid, 0.08);
-    paintAsphaltPolyline([[63, 81], [81, 63]], 3.0, biomes, heights, walkGrid, buildGrid, 0.08);
-    paintDisk(biomes, 72, 72, 4.8, BIOME.ASPHALT);
-    paintDisk(heights, 72, 72, 4.8, 0.08);
-    paintDisk(walkGrid, 72, 72, 4.8, 1);
-    paintDisk(buildGrid, 72, 72, 4.8, 0);
+    // Three crisp 2-tile highway bridges over the central acid river + tight center intersection
+    paintAsphaltPolyline([[37, 45], [51, 33]], 1.35, biomes, heights, walkGrid, buildGrid, 0.08);
+    paintAsphaltPolyline([[92, 110], [106, 98]], 1.35, biomes, heights, walkGrid, buildGrid, 0.08);
+    paintAsphaltPolyline([[63, 81], [81, 63]], 1.35, biomes, heights, walkGrid, buildGrid, 0.08);
+    paintDisk(biomes, 72, 72, 2.3, BIOME.ASPHALT);
+    paintDisk(heights, 72, 72, 2.3, 0.08);
+    paintDisk(walkGrid, 72, 72, 2.3, 1);
+    paintDisk(buildGrid, 72, 72, 2.3, 0);
 
     // Elevated SW & NE base plateaus (14x14 build zones + ramps + feeder highways)
     const plateaus = [
@@ -733,10 +1287,10 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
         }
       }
       for (const ramp of p.ramps) {
-        paintAsphaltPolyline(ramp, 2.4, biomes, heights, walkGrid, buildGrid, (tProj) => lerp(2.0, 0.0, tProj));
+        paintAsphaltPolyline(ramp, 1.35, biomes, heights, walkGrid, buildGrid, (tProj) => lerp(2.0, 0.0, tProj));
       }
       for (const road of p.roads) {
-        paintAsphaltPolyline(road, 2.1, biomes, heights, walkGrid, buildGrid, 0.08);
+        paintAsphaltPolyline(road, 1.05, biomes, heights, walkGrid, buildGrid, 0.08);
       }
     }
 
@@ -760,7 +1314,7 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
       }
     }
 
-    stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, 2.0);
+    baseHeight = 2.0;
 
     seepNodes.push(
       { tx: 61, tz: 66, variant: 2 },
@@ -782,6 +1336,7 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
       { tx: 83, tz: 107 }
     );
   } else if (id === 'bridgehead') {
+    theme = 'acid_marsh';
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
         const idx = tz * MAP_SIZE + tx;
@@ -841,10 +1396,10 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
       [[48, 22], [83, 18], [117, 16]],
     ];
     for (const road of bridges) {
-      paintAsphaltPolyline(road, 2.7, biomes, heights, walkGrid, buildGrid, 0.25);
+      paintAsphaltPolyline(road, 1.35, biomes, heights, walkGrid, buildGrid, 0.25);
     }
 
-    stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, 0.25);
+    baseHeight = 0.25;
 
     seepNodes.push(
       { tx: 66, tz: 66, variant: 2 },
@@ -865,7 +1420,8 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
       { tx: 52, tz: 114 },
       { tx: 91, tz: 29 }
     );
-  } else {
+  } else if (id === 'caldera') {
+    theme = 'voltaic_caldera';
     // 'caldera' — Expansive Concentric Crater with Rocky Containment Rings
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
@@ -894,13 +1450,13 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
     paintSeepStream([[34, 96], [42, 102], [50, 108]], 1.8, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed);
     paintSeepStream([[109, 47], [101, 41], [93, 35]], 1.8, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 11);
 
-    // 4 radial containment highways leading into the caldera bowl + perimeter lanes
-    paintAsphaltPolyline([[18, 118], [28, 98], [46, 84]], 2.3, biomes, heights, walkGrid, buildGrid, 0.32);
-    paintAsphaltPolyline([[25, 126], [48, 120], [64, 96]], 2.3, biomes, heights, walkGrid, buildGrid, 0.32);
-    paintAsphaltPolyline([[125, 25], [115, 45], [97, 59]], 2.3, biomes, heights, walkGrid, buildGrid, 0.32);
-    paintAsphaltPolyline([[118, 17], [95, 23], [79, 47]], 2.3, biomes, heights, walkGrid, buildGrid, 0.32);
-    paintAsphaltPolyline([[22, 72], [44, 44], [72, 22]], 2.1, biomes, heights, walkGrid, buildGrid, 0.35);
-    paintAsphaltPolyline([[72, 121], [99, 99], [121, 72]], 2.1, biomes, heights, walkGrid, buildGrid, 0.35);
+    // 4 crisp 2-tile radial containment highways leading into the caldera bowl + perimeter lanes
+    paintAsphaltPolyline([[18, 118], [28, 98], [46, 84]], 1.10, biomes, heights, walkGrid, buildGrid, 0.32);
+    paintAsphaltPolyline([[25, 126], [48, 120], [64, 96]], 1.10, biomes, heights, walkGrid, buildGrid, 0.32);
+    paintAsphaltPolyline([[125, 25], [115, 45], [97, 59]], 1.10, biomes, heights, walkGrid, buildGrid, 0.32);
+    paintAsphaltPolyline([[118, 17], [95, 23], [79, 47]], 1.10, biomes, heights, walkGrid, buildGrid, 0.32);
+    paintAsphaltPolyline([[22, 72], [44, 44], [72, 22]], 1.05, biomes, heights, walkGrid, buildGrid, 0.35);
+    paintAsphaltPolyline([[72, 121], [99, 99], [121, 72]], 1.05, biomes, heights, walkGrid, buildGrid, 0.35);
 
     const bankRects = [
       [3, 108, 6, 139], [6, 137, 34, 140],
@@ -925,7 +1481,7 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
       paintDisk(buildGrid, cx, cz, cr, 0);
     }
 
-    stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, 0.45);
+    baseHeight = 0.45;
 
     seepNodes.push(
       { tx: 66, tz: 72, variant: 2 },
@@ -946,22 +1502,600 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
       { tx: 36, tz: 114 },
       { tx: 107, tz: 29 }
     );
+  } else if (id === 'triad_foundry') {
+    // 3P Megacity: Three heavy smelter districts converging on a central foundry core
+    theme = 'megacity';
+    baseHeight = 0.22;
+    spawns = computeRegularSpawns(3, 54, 150);
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        heights[idx] = (n - 0.5) * 0.30;
+        biomes[idx] = BIOME.DIRT;
+        moisture[idx] = 0.14;
+      }
+    }
+
+    // Three industrial acid coolant trenches along the mid-sector angles (90°, 210°, 330°)
+    for (const deg of [90, 210, 330]) {
+      const rad = (deg * Math.PI) / 180;
+      const p0 = [Math.round(72 + Math.cos(rad) * 18), Math.round(72 + Math.sin(rad) * 18)];
+      const p1 = [Math.round(72 + Math.cos(rad) * 42), Math.round(72 + Math.sin(rad) * 42)];
+      const p2 = [Math.round(72 + Math.cos(rad) * 60), Math.round(72 + Math.sin(rad) * 60)];
+      paintSeepStream([p0, p1, p2], 2.0, 4.8, biomes, heights, moisture, walkGrid, buildGrid, seed + deg);
+    }
+
+    // Outer foundry perimeter rock walls on far corners away from spawns
+    for (const [cx, cz, cr] of [[12, 12, 6.5], [131, 12, 6.5], [72, 134, 6.2], [14, 131, 5.5], [130, 131, 5.5]]) {
+      paintCliffMesa(cx, cz, cr, 2.3, biomes, heights, walkGrid, buildGrid, seed + cx, spawns);
+    }
+
+    // Tight central foundry intersection + 3 crisp 2-tile smelter highways + perimeter & inner rings
+    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, 0.16, 2.6);
+    paintRingRoad(72, 72, 28, 1.05, 18, biomes, heights, walkGrid, buildGrid, 0.16);
+
+    for (const deg of [90, 210, 330]) {
+      const rad = (deg * Math.PI) / 180;
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 16), tz: Math.round(72 + Math.sin(rad) * 16), variant: 2 });
+      salvageNodes.push({ tx: Math.round(72 + Math.cos(rad) * 28), tz: Math.round(72 + Math.sin(rad) * 28) });
+      salvageNodes.push({ tx: Math.round(72 + Math.cos(rad) * 52), tz: Math.round(72 + Math.sin(rad) * 52) });
+    }
+    for (const deg of [120, 180, 240, 300, 0, 60]) {
+      const rad = (deg * Math.PI) / 180;
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 44), tz: Math.round(72 + Math.sin(rad) * 44), variant: 1 });
+    }
+  } else if (id === 'hex_crossing') {
+    // 3P Voltaic Caldera: Tri-axis transit boulevards radiating from a hexagonal Vitrix nexus
+    theme = 'voltaic_caldera';
+    baseHeight = 0.48;
+    spawns = computeRegularSpawns(3, 54, 135);
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const dCenter = Math.hypot(tx - 72, tz - 72);
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        if (dCenter < 4.5) {
+          biomes[idx] = BIOME.SEEP;
+          heights[idx] = -0.72;
+          moisture[idx] = 1.0;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (dCenter < 14.5) {
+          biomes[idx] = BIOME.MARSH;
+          heights[idx] = -0.18;
+          moisture[idx] = clamp(1.0 - (dCenter - 4.5) / 11.0, 0.52, 0.96);
+          buildGrid[idx] = 0;
+        } else {
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = (n - 0.5) * 0.42 + smoothstep(24, 56, dCenter) * 0.72;
+          moisture[idx] = clamp(0.46 * (1.0 - (dCenter - 14.5) / 22.0), 0.12, 0.46);
+        }
+      }
+    }
+
+    // Rocky basalt mesa arcs between spawns
+    for (const deg of [75, 195, 315]) {
+      const rad = (deg * Math.PI) / 180;
+      paintCliffMesa(72 + Math.cos(rad) * 46, 72 + Math.sin(rad) * 46, 6.2, 2.5, biomes, heights, walkGrid, buildGrid, seed + deg, spawns);
+      paintCliffMesa(72 + Math.cos(rad) * 62, 72 + Math.sin(rad) * 62, 5.4, 2.7, biomes, heights, walkGrid, buildGrid, seed + deg + 7, spawns);
+    }
+
+    // Crisp 2-tile tri-axis highways crossing the central nexus + hexagonal inner bypass ring
+    paintRingRoad(72, 72, 24, 1.05, 6, biomes, heights, walkGrid, buildGrid, 0.24);
+    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, 0.24, 0);
+
+    for (const deg of [75, 195, 315]) {
+      const rad = (deg * Math.PI) / 180;
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 14), tz: Math.round(72 + Math.sin(rad) * 14), variant: 2 });
+      salvageNodes.push({ tx: Math.round(72 + Math.cos(rad) * 24), tz: Math.round(72 + Math.sin(rad) * 24) });
+      salvageNodes.push({ tx: Math.round(72 + Math.cos(rad) * 38), tz: Math.round(72 + Math.sin(rad) * 38) });
+    }
+    for (const deg of [105, 165, 225, 285, 345, 45]) {
+      const rad = (deg * Math.PI) / 180;
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 45), tz: Math.round(72 + Math.sin(rad) * 45), variant: 1 });
+    }
+  } else if (id === 'slag_delta') {
+    // 3P Acid Marsh: Three-branching acid estuary dividing industrial districts
+    theme = 'acid_marsh';
+    baseHeight = 0.24;
+    spawns = computeRegularSpawns(3, 54, 150);
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        heights[idx] = (n - 0.5) * 0.34;
+        biomes[idx] = BIOME.DIRT;
+        moisture[idx] = 0.22;
+      }
+    }
+
+    // Three wide branching acid estuaries from center out to edges along 90°, 210°, 330°
+    for (const deg of [90, 210, 330]) {
+      const rad = (deg * Math.PI) / 180;
+      const pts = [];
+      for (let r = 0; r <= 70; r += 14) {
+        const wobble = (r === 0 || r >= 65) ? 0 : Math.sin(r * 0.14 + deg) * 4.5;
+        pts.push([
+          clamp(Math.round(72 + Math.cos(rad) * r - Math.sin(rad) * wobble), 3, MAP_SIZE - 4),
+          clamp(Math.round(72 + Math.sin(rad) * r + Math.cos(rad) * wobble), 3, MAP_SIZE - 4),
+        ]);
+      }
+      paintSeepStream(pts, 4.2, 10.0, biomes, heights, moisture, walkGrid, buildGrid, seed + deg);
+    }
+
+    // Central fertile Vitrix island inside the estuary confluence
+    paintDisk(biomes, 72, 72, 12.0, BIOME.DIRT);
+    paintDisk(heights, 72, 72, 12.0, 0.22);
+    paintDisk(walkGrid, 72, 72, 12.0, 1);
+    paintDisk(buildGrid, 72, 72, 12.0, 0);
+
+    for (const [cx, cz, cr] of [[12, 12, 6.0], [131, 12, 6.0], [14, 131, 5.5], [130, 131, 5.5]]) {
+      paintCliffMesa(cx, cz, cr, 2.2, biomes, heights, walkGrid, buildGrid, seed + cx, spawns);
+    }
+
+    // Elevated 2-tile causeway bridges spanning all 3 estuary branches + compact central hub
+    paintRingRoad(72, 72, 22, 1.30, 18, biomes, heights, walkGrid, buildGrid, 0.26);
+    paintRingRoad(72, 72, 46, 1.30, 24, biomes, heights, walkGrid, buildGrid, 0.26);
+    paintSpawnSpokesAndRing(spawns, 1.30, biomes, heights, walkGrid, buildGrid, 0.26, 2.4);
+
+    for (const deg of [30, 150, 270]) {
+      const rad = (deg * Math.PI) / 180;
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 10), tz: Math.round(72 + Math.sin(rad) * 10), variant: 2 });
+    }
+    for (const deg of [60, 120, 180, 240, 300, 0]) {
+      const rad = (deg * Math.PI) / 180;
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 34), tz: Math.round(72 + Math.sin(rad) * 34), variant: 1 });
+      salvageNodes.push({ tx: Math.round(72 + Math.cos(rad) * 46), tz: Math.round(72 + Math.sin(rad) * 46) });
+    }
+  } else if (id === 'quadrant_megaplex') {
+    // 4P Megacity: Four fortified megacity quadrants linked by orthogonal neon boulevards
+    theme = 'megacity';
+    baseHeight = 0.20;
+    spawns = [
+      { tx: 18, tz: 125 }, // SW
+      { tx: 125, tz: 18 }, // NE
+      { tx: 18, tz: 18 },  // NW
+      { tx: 125, tz: 125 }, // SE
+    ];
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        heights[idx] = (n - 0.5) * 0.26;
+        biomes[idx] = BIOME.DIRT;
+        moisture[idx] = 0.12;
+      }
+    }
+
+    // 4 quadrant drainage basins tucked off the main boulevards
+    paintSeepStream([[42, 42], [48, 48]], 2.1, 5.0, biomes, heights, moisture, walkGrid, buildGrid, seed + 1);
+    paintSeepStream([[101, 42], [95, 48]], 2.1, 5.0, biomes, heights, moisture, walkGrid, buildGrid, seed + 2);
+    paintSeepStream([[42, 101], [48, 95]], 2.1, 5.0, biomes, heights, moisture, walkGrid, buildGrid, seed + 3);
+    paintSeepStream([[101, 101], [95, 95]], 2.1, 5.0, biomes, heights, moisture, walkGrid, buildGrid, seed + 4);
+
+    // 4 symmetrical urban bastion rock outcrops on outer cardinal rims
+    for (const [cx, cz, cr] of [[72, 6, 4.5], [72, 137, 4.5], [6, 72, 4.5], [137, 72, 4.5]]) {
+      paintCliffMesa(cx, cz, cr, 2.2, biomes, heights, walkGrid, buildGrid, seed + cx + cz, spawns);
+    }
+
+    // Crisp 2-tile orthogonal grand cross boulevards + compact central junction + diagonal spokes + outer ring
+    paintAsphaltPolyline([[8, 71.5], [135, 71.5]], 0.95, biomes, heights, walkGrid, buildGrid, 0.14);
+    paintAsphaltPolyline([[71.5, 8], [71.5, 135]], 0.95, biomes, heights, walkGrid, buildGrid, 0.14);
+    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.5);
+
+    seepNodes.push(
+      { tx: 57, tz: 57, variant: 2 },
+      { tx: 86, tz: 86, variant: 2 },
+      { tx: 57, tz: 86, variant: 2 },
+      { tx: 86, tz: 57, variant: 2 },
+      { tx: 72, tz: 24, variant: 1 },
+      { tx: 72, tz: 119, variant: 1 },
+      { tx: 24, tz: 72, variant: 1 },
+      { tx: 119, tz: 72, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 46, tz: 72 },
+      { tx: 97, tz: 72 },
+      { tx: 72, tz: 46 },
+      { tx: 72, tz: 97 },
+      { tx: 36, tz: 36 },
+      { tx: 107, tz: 107 }
+    );
+  } else if (id === 'fourway_overpass') {
+    // 4P Acid Marsh: Cruciform acid canals crossed by four elevated highway causeways
+    theme = 'acid_marsh';
+    baseHeight = 0.25;
+    spawns = [
+      { tx: 18, tz: 125 }, // SW
+      { tx: 125, tz: 18 }, // NE
+      { tx: 18, tz: 18 },  // NW
+      { tx: 125, tz: 125 }, // SE
+    ];
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        const warpX = (fbm2D(tx * 0.05, tz * 0.05, seed + 17) - 0.5) * 4.5;
+        const warpZ = (fbm2D(tx * 0.05, tz * 0.05, seed + 37) - 0.5) * 4.5;
+        const dCross = Math.min(Math.abs(tx - 72 + warpX), Math.abs(tz - 72 + warpZ));
+        if (dCross < 4.6) {
+          biomes[idx] = BIOME.SEEP;
+          heights[idx] = -0.88;
+          moisture[idx] = 1.0;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (dCross < 10.8) {
+          biomes[idx] = BIOME.MARSH;
+          heights[idx] = -0.22;
+          moisture[idx] = clamp(1.0 - (dCross - 4.6) / 6.8, 0.58, 0.96);
+          buildGrid[idx] = 0;
+        } else {
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = (n - 0.5) * 0.34;
+          moisture[idx] = clamp(0.55 - (dCross - 10.8) * 0.03, 0.14, 0.55);
+        }
+      }
+    }
+
+    // Central overpass island
+    paintDisk(biomes, 72, 72, 13.0, BIOME.DIRT);
+    paintDisk(heights, 72, 72, 13.0, 0.25);
+    paintDisk(walkGrid, 72, 72, 13.0, 1);
+    paintDisk(buildGrid, 72, 72, 13.0, 0);
+
+    // Outer corner cliffs
+    for (const [cx, cz, cr] of [[6, 54, 4.0], [137, 89, 4.0], [54, 6, 4.0], [89, 137, 4.0]]) {
+      paintCliffMesa(cx, cz, cr, 2.2, biomes, heights, walkGrid, buildGrid, seed + cx, spawns);
+    }
+
+    // 4 crisp 2-tile causeway bridges crossing the cruciform canals (aligned cleanly with gridLines) + diagonal spokes
+    paintAsphaltPolyline([[44.5, 44.5], [100.5, 44.5], [100.5, 100.5], [44.5, 100.5], [44.5, 44.5]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintSpawnSpokesAndRing(spawns, 1.25, biomes, heights, walkGrid, buildGrid, 0.28, 2.2);
+
+    seepNodes.push(
+      { tx: 65, tz: 65, variant: 2 },
+      { tx: 78, tz: 78, variant: 2 },
+      { tx: 65, tz: 78, variant: 2 },
+      { tx: 78, tz: 65, variant: 2 },
+      { tx: 46, tz: 24, variant: 1 },
+      { tx: 97, tz: 119, variant: 1 },
+      { tx: 24, tz: 46, variant: 1 },
+      { tx: 119, tz: 97, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 72, tz: 42 },
+      { tx: 72, tz: 101 },
+      { tx: 42, tz: 72 },
+      { tx: 101, tz: 72 },
+      { tx: 54, tz: 54 },
+      { tx: 89, tz: 89 }
+    );
+  } else if (id === 'vitrix_basin') {
+    // 4P Voltaic Caldera: Four diamond command plateaus overlooking a sunken Vitrix super-deposit
+    theme = 'voltaic_caldera';
+    baseHeight = 1.45;
+    spawns = [
+      { tx: 72, tz: 125 }, // S
+      { tx: 72, tz: 18 },  // N
+      { tx: 18, tz: 72 },  // W
+      { tx: 125, tz: 72 }, // E
+    ];
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const dCenter = Math.hypot(tx - 72, tz - 72);
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        if (dCenter < 5.0) {
+          biomes[idx] = BIOME.SEEP;
+          heights[idx] = -0.78;
+          moisture[idx] = 1.0;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (dCenter < 20.0) {
+          biomes[idx] = BIOME.MARSH;
+          heights[idx] = -0.22;
+          moisture[idx] = clamp(1.0 - (dCenter - 5.0) / 16.0, 0.54, 0.96);
+          buildGrid[idx] = 0;
+        } else {
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = (n - 0.5) * 0.40 + smoothstep(26, 52, dCenter) * 1.15;
+          moisture[idx] = clamp(0.48 * (1.0 - (dCenter - 20.0) / 24.0), 0.12, 0.48);
+        }
+      }
+    }
+
+    // 4 corner caldera mesas framing the diagonal expansion valleys
+    for (const [cx, cz, cr] of [[12, 12, 8.0], [131, 131, 8.0], [12, 131, 8.0], [131, 12, 8.0]]) {
+      paintCliffMesa(cx, cz, cr, 2.7, biomes, heights, walkGrid, buildGrid, seed + cx + cz, spawns);
+    }
+
+    // Elevated plateau cliff skirts around each spawn with wide asphalt ramps into the basin
+    for (const s of spawns) {
+      const b = getSpawnZoneBounds(s);
+      for (let tz = b.minZ - 2; tz <= b.maxZ + 2; tz++) {
+        for (let tx = b.minX - 2; tx <= b.maxX + 2; tx++) {
+          if (tx < 1 || tx >= MAP_SIZE - 1 || tz < 1 || tz >= MAP_SIZE - 1) continue;
+          const inside = tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ;
+          if (!inside) {
+            const idx = tz * MAP_SIZE + tx;
+            biomes[idx] = BIOME.CLIFF;
+            heights[idx] = 1.15;
+            walkGrid[idx] = 0;
+            buildGrid[idx] = 0;
+          }
+        }
+      }
+      const dx = 72 - s.tx;
+      const dz = 72 - s.tz;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      const rampStart = [Math.round(s.tx + ux * 7), Math.round(s.tz + uz * 7)];
+      const rampEnd = [Math.round(s.tx + ux * 24), Math.round(s.tz + uz * 24)];
+      paintAsphaltPolyline([rampStart, rampEnd], 1.35, biomes, heights, walkGrid, buildGrid, (t) => lerp(1.45, 0.25, t));
+    }
+
+    // Crisp 2-tile inner basin ring + perimeter rim highway
+    paintRingRoad(72, 72, 24, 1.05, 24, biomes, heights, walkGrid, buildGrid, 0.22);
+    paintRingRoad(72, 72, 46, 1.05, 28, biomes, heights, walkGrid, buildGrid, 0.95);
+
+    seepNodes.push(
+      { tx: 60, tz: 60, variant: 2 },
+      { tx: 83, tz: 83, variant: 2 },
+      { tx: 60, tz: 83, variant: 2 },
+      { tx: 83, tz: 60, variant: 2 },
+      { tx: 32, tz: 32, variant: 1 },
+      { tx: 111, tz: 111, variant: 1 },
+      { tx: 32, tz: 111, variant: 1 },
+      { tx: 111, tz: 32, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 42, tz: 42 },
+      { tx: 101, tz: 101 },
+      { tx: 42, tz: 101 },
+      { tx: 101, tz: 42 },
+      { tx: 72, tz: 48 },
+      { tx: 72, tz: 95 }
+    );
+  } else if (id === 'six_sector_ring') {
+    // 6P Megacity: Six perimeter districts orbiting a ring boulevard and contested metro core
+    theme = 'megacity';
+    baseHeight = 0.20;
+    spawns = computeRegularSpawns(6, 55, 150);
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        heights[idx] = (n - 0.5) * 0.26;
+        biomes[idx] = BIOME.DIRT;
+        moisture[idx] = 0.12;
+      }
+    }
+
+    // 6 compact acid-coolant basins nestled in the mid-ring pockets between spokes
+    for (const deg of [0, 60, 120, 180, 240, 300]) {
+      const rad = (deg * Math.PI) / 180;
+      const p0 = [Math.round(72 + Math.cos(rad) * 33), Math.round(72 + Math.sin(rad) * 33)];
+      const p1 = [Math.round(72 + Math.cos(rad) * 41), Math.round(72 + Math.sin(rad) * 41)];
+      paintSeepStream([p0, p1], 1.8, 4.3, biomes, heights, moisture, walkGrid, buildGrid, seed + deg);
+    }
+
+    // Outer corner cliffs
+    for (const [cx, cz, cr] of [[10, 10, 6.2], [133, 10, 6.2], [10, 133, 6.2], [133, 133, 6.2]]) {
+      paintCliffMesa(cx, cz, cr, 2.3, biomes, heights, walkGrid, buildGrid, seed + cx + cz, spawns);
+    }
+
+    // Crisp 2-tile metro ring boulevards + 6 radial spokes to compact central intersection
+    paintRingRoad(72, 72, 23, 1.05, 24, biomes, heights, walkGrid, buildGrid, 0.14);
+    paintRingRoad(72, 72, 48, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.14);
+    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.5);
+
+    for (const deg of [0, 60, 120, 180, 240, 300]) {
+      const rad = (deg * Math.PI) / 180;
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 16), tz: Math.round(72 + Math.sin(rad) * 16), variant: 2 });
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 56), tz: Math.round(72 + Math.sin(rad) * 56), variant: 1 });
+      salvageNodes.push({ tx: Math.round(72 + Math.cos(rad) * 28), tz: Math.round(72 + Math.sin(rad) * 28) });
+    }
+  } else if (id === 'spire_citadel_hex') {
+    // 6P Voltaic Caldera: Six symmetrical bastions converging on an elevated Voltaic citadel
+    theme = 'voltaic_caldera';
+    baseHeight = 0.85;
+    spawns = computeRegularSpawns(6, 55, 150);
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const dCenter = Math.hypot(tx - 72, tz - 72);
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        if (dCenter < 16.5) {
+          // Elevated central Voltaic Citadel plateau
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = 1.35 + (n - 0.5) * 0.20;
+          moisture[idx] = 0.20;
+        } else if (dCenter < 19.5) {
+          // Citadel cliff wall (bridged by 6 ramps)
+          biomes[idx] = BIOME.CLIFF;
+          heights[idx] = 1.65;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (dCenter < 25.5) {
+          // Sunken glowing acid moat encircling the citadel
+          biomes[idx] = BIOME.SEEP;
+          heights[idx] = -0.82;
+          moisture[idx] = 1.0;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (dCenter < 31.0) {
+          biomes[idx] = BIOME.MARSH;
+          heights[idx] = -0.20;
+          moisture[idx] = clamp(1.0 - (dCenter - 25.5) / 6.0, 0.58, 0.96);
+          buildGrid[idx] = 0;
+        } else {
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = (n - 0.5) * 0.38 + smoothstep(32, 54, dCenter) * 0.85;
+          moisture[idx] = clamp(0.45 * (1.0 - (dCenter - 31.0) / 18.0), 0.12, 0.45);
+        }
+      }
+    }
+
+    // 6 wide bridge-ramps crossing the acid moat and climbing onto the central citadel
+    for (let i = 0; i < spawns.length; i++) {
+      const s = spawns[i];
+      const dx = 72 - s.tx;
+      const dz = 72 - s.tz;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      const moatOuter = [Math.round(72 - ux * 33), Math.round(72 - uz * 33)];
+      const citadelEdge = [Math.round(72 - ux * 13), Math.round(72 - uz * 13)];
+      paintAsphaltPolyline([[s.tx, s.tz], moatOuter], 1.15, biomes, heights, walkGrid, buildGrid, (t) => lerp(0.85, 0.25, t));
+      paintAsphaltPolyline([moatOuter, citadelEdge], 1.35, biomes, heights, walkGrid, buildGrid, (t) => lerp(0.25, 1.35, t));
+    }
+    paintDisk(biomes, 72, 72, 2.4, BIOME.ASPHALT);
+    paintDisk(heights, 72, 72, 2.4, 1.35);
+    paintDisk(walkGrid, 72, 72, 2.4, 1);
+    paintDisk(buildGrid, 72, 72, 2.4, 0);
+    paintRingRoad(72, 72, 46, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.65);
+
+    for (const [cx, cz, cr] of [[10, 10, 6.2], [133, 10, 6.2], [10, 133, 6.2], [133, 133, 6.2]]) {
+      paintCliffMesa(cx, cz, cr, 2.6, biomes, heights, walkGrid, buildGrid, seed + cx, spawns);
+    }
+
+    for (const deg of [0, 60, 120, 180, 240, 300]) {
+      const rad = (deg * Math.PI) / 180;
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 11), tz: Math.round(72 + Math.sin(rad) * 11), variant: 2 });
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 40), tz: Math.round(72 + Math.sin(rad) * 40), variant: 1 });
+      salvageNodes.push({ tx: Math.round(72 + Math.cos(rad) * 34), tz: Math.round(72 + Math.sin(rad) * 34) });
+    }
+  } else {
+    // 'grand_causeway' — 6P Acid Marsh 3v3 Split Theater (3 West vs 3 East across bridged acid canal)
+    theme = 'acid_marsh';
+    baseHeight = 0.26;
+    spawns = [
+      { tx: 20, tz: 118 },  // West-South (Slot 0)
+      { tx: 123, tz: 25 },  // East-North (Slot 1)
+      { tx: 18, tz: 72 },   // West-Mid   (Slot 2)
+      { tx: 125, tz: 72 },  // East-Mid   (Slot 3)
+      { tx: 20, tz: 25 },   // West-North (Slot 4)
+      { tx: 123, tz: 118 }, // East-South (Slot 5)
+    ];
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        const warp = (fbm2D(tx * 0.04, tz * 0.04, seed + 29) - 0.5) * 8.0;
+        const dCanal = Math.abs(tx - 72 + warp);
+        if (dCanal < 6.5) {
+          biomes[idx] = BIOME.SEEP;
+          heights[idx] = -0.92;
+          moisture[idx] = 1.0;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (dCanal < 13.5) {
+          biomes[idx] = BIOME.MARSH;
+          heights[idx] = -0.22;
+          moisture[idx] = clamp(1.0 - (dCanal - 6.5) / 7.5, 0.58, 0.96);
+          buildGrid[idx] = 0;
+        } else {
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = (n - 0.5) * 0.34;
+          moisture[idx] = clamp(0.56 - (dCanal - 13.5) * 0.025, 0.14, 0.56);
+        }
+      }
+    }
+
+    // Central fortified Voltaic island inside the grand canal
+    paintDisk(biomes, 72, 72, 12.0, BIOME.DIRT);
+    paintDisk(heights, 72, 72, 12.0, 0.26);
+    paintDisk(walkGrid, 72, 72, 12.0, 1);
+    paintDisk(buildGrid, 72, 72, 12.0, 0);
+
+    // Scenic flank rock walls behind north & south edges
+    for (const [cx, cz, cr] of [[46, 8, 5.0], [97, 8, 5.0], [46, 135, 5.0], [97, 135, 5.0]]) {
+      paintCliffMesa(cx, cz, cr, 2.3, biomes, heights, walkGrid, buildGrid, seed + cx + cz, spawns);
+    }
+
+    // 5 crisp 2-tile West <-> East grand causeway bridges + West & East north-south supply highways
+    for (const bz of [25, 49, 72, 95, 118]) {
+      paintAsphaltPolyline([[24, bz - 0.5], [119, bz - 0.5]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+    }
+    paintAsphaltPolyline([[31.5, 20], [31.5, 123]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[110.5, 20], [110.5, 123]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[20, 24.5], [32, 24.5]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[18, 71.5], [32, 71.5]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[20, 117.5], [32, 117.5]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[123, 24.5], [111, 24.5]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[125, 71.5], [111, 71.5]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[123, 117.5], [111, 117.5]], 0.95, biomes, heights, walkGrid, buildGrid, 0.28);
+
+    seepNodes.push(
+      { tx: 72, tz: 65, variant: 2 },
+      { tx: 72, tz: 79, variant: 2 },
+      { tx: 46, tz: 36, variant: 1 },
+      { tx: 46, tz: 72, variant: 1 },
+      { tx: 46, tz: 108, variant: 1 },
+      { tx: 97, tz: 36, variant: 1 },
+      { tx: 97, tz: 72, variant: 1 },
+      { tx: 97, tz: 108, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 52, tz: 25 },
+      { tx: 52, tz: 72 },
+      { tx: 52, tz: 118 },
+      { tx: 91, tz: 25 },
+      { tx: 91, tz: 72 },
+      { tx: 91, tz: 118 }
+    );
   }
+
+  const starterClusters = isLegacy2P
+    ? [
+      { tx: spawns[0].tx + 12, tz: spawns[0].tz - 12 },
+      { tx: spawns[1].tx - 12, tz: spawns[1].tz + 12 },
+    ]
+    : computeStarterClusters(spawns);
+
+  paintCityRoadGrid(biomes, heights, walkGrid, buildGrid, spawns, seepNodes, salvageNodes, starterClusters, roadGridLines);
+  stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
 
   for (let i = 0; i < salvageNodes.length; i++) {
     stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
   }
 
+  if (!isLegacy2P) {
+    for (const c of starterClusters) {
+      ensureCrystalPocketWalkable(c.tx, c.tz, 4.8, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
+    }
+    for (const node of seepNodes) {
+      ensureCrystalPocketWalkable(node.tx, node.tz, 4.2, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
+    }
+  }
+
   const cornerHeights = buildCornerHeights(heights);
+  const baseCornerHeights = new Float32Array(cornerHeights);
+  const craterDepth = new Float32Array(N);
 
   const map = {
     id,
     seed,
+    theme,
+    isProcedural: false,
     size: MAP_SIZE,
     tileSize: TILE_SIZE,
     worldSize: WORLD_SIZE,
     heights,
     cornerHeights,
+    baseCornerHeights,
+    craterDepth,
     biomes,
     moisture,
     walkGrid,
@@ -1010,6 +2144,12 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
     getHeightAt(wx, wz) {
       return this.getHeightAtWorld(wx, wz);
     },
+    sculptCrater(wx, wz, radius = 3.0, depth = 1.15) {
+      return sculptCraterOnMap(this, wx, wz, radius, depth);
+    },
+    flattenCraterArea(tx, tz, w = 1, h = 1) {
+      return flattenCraterAreaOnMap(this, tx, tz, w, h);
+    },
   };
 
   // Seed initial starter bio-mineral fields right near base vistas + rich expansion blooms
@@ -1022,8 +2162,9 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
     }
   }
 
-  seedCluster(initialCrystals, used, map, spawns[0].tx + 12, spawns[0].tz - 12, 4.6, 1, 78, rng);
-  seedCluster(initialCrystals, used, map, spawns[1].tx - 12, spawns[1].tz + 12, 4.6, 1, 78, rng);
+  for (const c of starterClusters) {
+    seedCluster(initialCrystals, used, map, c.tx, c.tz, 4.6, 1, 78, rng);
+  }
 
   for (const node of seepNodes) {
     const rad = node.variant === 2 ? 5.2 : 4.5;
@@ -1031,7 +2172,348 @@ export function generateMap(mapId = 'rustbasin', customSeed) {
     seedCluster(initialCrystals, used, map, node.tx, node.tz, rad, node.variant, baseAmt, rng);
   }
 
-  populateRichProps(map, used, rng);
+  if (!previewOnly) {
+    populateRichProps(map, used, rng);
+  }
+
+  return map;
+}
+
+const PROC_RESOURCE_PRESETS = {
+  scarce: { crystalMult: 0.65, salvageCount: 2 },
+  standard: { crystalMult: 1.0, salvageCount: 4 },
+  rich: { crystalMult: 1.4, salvageCount: 5 },
+  abundant: { crystalMult: 1.85, salvageCount: 6 },
+};
+
+const PROC_DENSITY_PRESETS = {
+  sparse: 0.55,
+  standard: 1.0,
+  dense: 1.14,
+};
+
+/**
+ * Seeded procedural battlefield generator supporting 2/3/4/6 players, 4 themes,
+ * resource richness, urban density, and water/acid coverage with guaranteed
+ * rotational spawn symmetry and full A* connectivity.
+ */
+export function generateProceduralMap(procOpts = {}) {
+  const players = [2, 3, 4, 6].includes(Number(procOpts.players)) ? Number(procOpts.players) : 2;
+  const theme = ['megacity', 'wasteland', 'acid_marsh', 'voltaic_caldera'].includes(procOpts.theme)
+    ? procOpts.theme
+    : 'megacity';
+  const resources = PROC_RESOURCE_PRESETS[procOpts.resources] ? procOpts.resources : 'standard';
+  const urbanDensity = PROC_DENSITY_PRESETS[procOpts.urbanDensity] ? procOpts.urbanDensity : 'standard';
+  const waterLevel = ['dry', 'rivers', 'islands'].includes(procOpts.waterLevel)
+    ? procOpts.waterLevel
+    : 'rivers';
+  const seed = normalizeSeed(procOpts.seed, 1337);
+  const rng = new SeededRNG(seed);
+
+  const resSpec = PROC_RESOURCE_PRESETS[resources];
+  const densityMult = PROC_DENSITY_PRESETS[urbanDensity];
+
+  const N = MAP_SIZE * MAP_SIZE;
+  const heights = new Float32Array(N);
+  const biomes = new Uint8Array(N);
+  const moisture = new Float32Array(N);
+  const walkGrid = new Uint8Array(N);
+  const buildGrid = new Uint8Array(N);
+  walkGrid.fill(1);
+  buildGrid.fill(1);
+
+  // Rotational spawn symmetry around center (72, 72)
+  const baseAngles = { 2: 135, 3: 150, 4: 135, 6: 150 };
+  const angleJitter = rng.range(-14, 14);
+  const spawnRadius = players === 2 ? 64 : players === 4 ? 62 : 54;
+  const spawns = computeRegularSpawns(players, spawnRadius, baseAngles[players] + angleJitter);
+
+  const seepNodes = [];
+  const salvageNodes = [];
+  const initialCrystals = [];
+  const props = [];
+
+  // 1. Base elevation & moisture shaped by theme
+  const baseHeight = theme === 'voltaic_caldera' ? 0.55 : theme === 'wasteland' ? 0.35 : 0.20;
+  for (let tz = 0; tz < MAP_SIZE; tz++) {
+    for (let tx = 0; tx < MAP_SIZE; tx++) {
+      const idx = tz * MAP_SIZE + tx;
+      const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+      const dCenter = Math.hypot(tx - 72, tz - 72);
+      biomes[idx] = BIOME.DIRT;
+      if (theme === 'voltaic_caldera') {
+        heights[idx] = (n - 0.5) * 0.45 + smoothstep(24, 56, dCenter) * 0.72;
+        moisture[idx] = clamp(0.46 * (1.0 - dCenter / 42.0), 0.12, 0.46);
+      } else if (theme === 'acid_marsh') {
+        heights[idx] = (n - 0.5) * 0.30;
+        moisture[idx] = clamp(0.32 + (n - 0.5) * 0.30, 0.18, 0.56);
+      } else if (theme === 'wasteland') {
+        heights[idx] = (n - 0.5) * 0.65 + smoothstep(42, 68, dCenter) * 0.30;
+        moisture[idx] = clamp(0.10 + n * 0.14, 0.08, 0.24);
+      } else {
+        // megacity
+        heights[idx] = (n - 0.5) * 0.24;
+        moisture[idx] = 0.12;
+      }
+    }
+  }
+
+  // 2. Water / Acid Seep coverage scaled by waterLevel (rotational symmetry)
+  const orderedSpawns = [...spawns].sort((a, b) => Math.atan2(a.tz - 72, a.tx - 72) - Math.atan2(b.tz - 72, b.tx - 72));
+  const midAngles = [];
+  for (let i = 0; i < orderedSpawns.length; i++) {
+    const a = orderedSpawns[i];
+    const b = orderedSpawns[(i + 1) % orderedSpawns.length];
+    let angA = Math.atan2(a.tz - 72, a.tx - 72);
+    let angB = Math.atan2(b.tz - 72, b.tx - 72);
+    if (angB <= angA) angB += Math.PI * 2;
+    midAngles.push((angA + angB) * 0.5);
+  }
+
+  if (waterLevel === 'rivers') {
+    const seepRad = theme === 'acid_marsh' ? 3.2 : 2.3;
+    const marshRad = theme === 'acid_marsh' ? 8.2 : 5.6;
+    for (let i = 0; i < midAngles.length; i++) {
+      const ang = midAngles[i];
+      const pts = [];
+      for (let r = 0; r <= 68; r += 13) {
+        const wob = r === 0 ? 0 : Math.sin(r * 0.13 + i * 2.1 + (seed % 11)) * 4.2;
+        pts.push([
+          clamp(Math.round(72 + Math.cos(ang) * r - Math.sin(ang) * wob), 3, MAP_SIZE - 4),
+          clamp(Math.round(72 + Math.sin(ang) * r + Math.cos(ang) * wob), 3, MAP_SIZE - 4),
+        ]);
+      }
+      paintSeepStream(pts, seepRad, marshRad, biomes, heights, moisture, walkGrid, buildGrid, seed + i * 31);
+    }
+  } else if (waterLevel === 'islands') {
+    // Wide central acid basin + radiating channels isolating each spawn's island + central stronghold island
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const dCenter = Math.hypot(tx - 72, tz - 72);
+        if (dCenter < 9.5 || dCenter > 37.0) continue;
+        const idx = tz * MAP_SIZE + tx;
+        const warp = (fbm2D(tx * 0.06, tz * 0.06, seed + 41) - 0.5) * 6.0;
+        const dc = dCenter + warp;
+        if (dc >= 13.5 && dc < 27.5) {
+          biomes[idx] = BIOME.SEEP;
+          heights[idx] = -0.86;
+          moisture[idx] = 1.0;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (dc >= 27.5 && dc < 33.0) {
+          biomes[idx] = BIOME.MARSH;
+          heights[idx] = -0.22;
+          moisture[idx] = clamp(1.0 - (dc - 27.5) / 6.0, 0.56, 0.96);
+          buildGrid[idx] = 0;
+        }
+      }
+    }
+    for (let i = 0; i < midAngles.length; i++) {
+      const ang = midAngles[i];
+      const pts = [];
+      for (let r = 20; r <= 70; r += 12) {
+        const wob = Math.sin(r * 0.12 + i * 1.7) * 3.5;
+        pts.push([
+          clamp(Math.round(72 + Math.cos(ang) * r - Math.sin(ang) * wob), 3, MAP_SIZE - 4),
+          clamp(Math.round(72 + Math.sin(ang) * r + Math.cos(ang) * wob), 3, MAP_SIZE - 4),
+        ]);
+      }
+      paintSeepStream(pts, 4.0, 9.2, biomes, heights, moisture, walkGrid, buildGrid, seed + 101 + i * 19);
+    }
+    // Central contested island
+    paintDisk(biomes, 72, 72, 13.0, BIOME.DIRT);
+    paintDisk(heights, 72, 72, 13.0, 0.26);
+    paintDisk(walkGrid, 72, 72, 13.0, 1);
+    paintDisk(buildGrid, 72, 72, 13.0, 0);
+  }
+
+  // 3. Symmetrical cliff mesas shaped by theme
+  const mesaCountPerSector = theme === 'wasteland' || theme === 'voltaic_caldera' ? 2 : 1;
+  for (let i = 0; i < midAngles.length; i++) {
+    const ang = midAngles[i];
+    const rOuter = 54 + (i % 2) * 4;
+    paintCliffMesa(
+      72 + Math.cos(ang) * rOuter,
+      72 + Math.sin(ang) * rOuter,
+      theme === 'wasteland' ? 6.5 : 5.2,
+      theme === 'voltaic_caldera' ? 2.6 : 2.2,
+      biomes, heights, walkGrid, buildGrid, seed + i * 17, spawns
+    );
+    if (mesaCountPerSector > 1) {
+      paintCliffMesa(
+        72 + Math.cos(ang) * 36,
+        72 + Math.sin(ang) * 36,
+        4.2,
+        2.4,
+        biomes, heights, walkGrid, buildGrid, seed + 200 + i * 17, spawns
+      );
+    }
+  }
+
+  // 4. Guaranteed walkable 2-tile asphalt highway ring + radial spokes bridging every river/channel
+  const roadH = waterLevel === 'islands' ? 0.26 : 0.16;
+  const spokeHalfW = waterLevel === 'dry' ? 1.05 : 1.25;
+  paintSpawnSpokesAndRing(spawns, spokeHalfW, biomes, heights, walkGrid, buildGrid, roadH, 2.4);
+  paintRingRoad(72, 72, 32, 1.05, 24, biomes, heights, walkGrid, buildGrid, roadH);
+
+  // 5. Symmetrical expansion seepNodes & Salvage Relays scaled by resources
+  const voltaicRatio = theme === 'voltaic_caldera' ? 1.0 : 0.5;
+  const innerRingR = waterLevel === 'islands' ? 10 : 18;
+  const outerRingR = 46;
+  const innerSlots = Math.max(2, players);
+  for (let i = 0; i < innerSlots; i++) {
+    const ang = midAngles[i % midAngles.length] + (i >= midAngles.length ? Math.PI / innerSlots : 0);
+    seepNodes.push({
+      tx: clamp(Math.round(72 + Math.cos(ang) * innerRingR), 10, MAP_SIZE - 11),
+      tz: clamp(Math.round(72 + Math.sin(ang) * innerRingR), 10, MAP_SIZE - 11),
+      variant: 2,
+    });
+  }
+  const outerNodeSets = resources === 'abundant' ? 2 : 1;
+  for (let sIdx = 0; sIdx < outerNodeSets; sIdx++) {
+    const r = sIdx === 0 ? outerRingR : 32;
+    const shift = sIdx === 0 ? 0 : 0.35;
+    for (let i = 0; i < midAngles.length; i++) {
+      const ang = midAngles[i] + shift;
+      const isVoltaic = (sIdx > 0 && voltaicRatio >= 0.5) || (theme === 'voltaic_caldera' && i % 2 === 0);
+      seepNodes.push({
+        tx: clamp(Math.round(72 + Math.cos(ang) * r), 10, MAP_SIZE - 11),
+        tz: clamp(Math.round(72 + Math.sin(ang) * r), 10, MAP_SIZE - 11),
+        variant: isVoltaic ? 2 : 1,
+      });
+    }
+  }
+
+  const salvageCount = resSpec.salvageCount;
+  const salvageR = waterLevel === 'islands' ? 34 : 30;
+  for (let i = 0; i < salvageCount; i++) {
+    const ang = (i / salvageCount) * Math.PI * 2 + (midAngles[0] || 0);
+    salvageNodes.push({
+      tx: clamp(Math.round(72 + Math.cos(ang) * salvageR), 12, MAP_SIZE - 13),
+      tz: clamp(Math.round(72 + Math.sin(ang) * salvageR), 12, MAP_SIZE - 13),
+    });
+  }
+
+  const starterClusters = computeStarterClusters(spawns);
+  const procGridLines = theme === 'megacity' ? [22, 44, 66, 88, 110, 128] : [28, 58, 86, 116];
+
+  paintCityRoadGrid(biomes, heights, walkGrid, buildGrid, spawns, seepNodes, salvageNodes, starterClusters, procGridLines);
+  stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
+
+  for (let i = 0; i < salvageNodes.length; i++) {
+    stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
+  }
+
+  for (const c of starterClusters) {
+    ensureCrystalPocketWalkable(c.tx, c.tz, 4.8, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
+  }
+  for (const node of seepNodes) {
+    ensureCrystalPocketWalkable(node.tx, node.tz, 4.2, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
+  }
+
+  const cornerHeights = buildCornerHeights(heights);
+  const baseCornerHeights = new Float32Array(cornerHeights);
+  const craterDepth = new Float32Array(N);
+  const previewOnly = !!procOpts.previewOnly;
+
+  const map = {
+    id: 'procedural',
+    seed,
+    theme,
+    isProcedural: true,
+    proceduralConfig: { players, theme, resources, urbanDensity, waterLevel, seed },
+    size: MAP_SIZE,
+    tileSize: TILE_SIZE,
+    worldSize: WORLD_SIZE,
+    heights,
+    cornerHeights,
+    baseCornerHeights,
+    craterDepth,
+    biomes,
+    moisture,
+    walkGrid,
+    buildGrid,
+    tiles: biomes,
+    seepNodes,
+    seeps: seepNodes,
+    salvageNodes,
+    initialCrystals,
+    props,
+    spawns,
+
+    inBounds(tx, tz) {
+      return tx >= 0 && tx < MAP_SIZE && tz >= 0 && tz < MAP_SIZE;
+    },
+
+    worldToTile(wx, wz) {
+      return {
+        tx: clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1),
+        tz: clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1),
+      };
+    },
+
+    tileToWorld(tx, tz) {
+      return {
+        x: (tx + 0.5) * TILE_SIZE,
+        z: (tz + 0.5) * TILE_SIZE,
+      };
+    },
+
+    getHeightAtWorld(wx, wz) {
+      const cx = clamp(wx / TILE_SIZE, 0, MAP_SIZE - 0.0001);
+      const cz = clamp(wz / TILE_SIZE, 0, MAP_SIZE - 0.0001);
+      const tx = Math.floor(cx);
+      const tz = Math.floor(cz);
+      const fx = cx - tx;
+      const fz = cz - tz;
+      const stride = MAP_SIZE + 1;
+      const y00 = cornerHeights[tz * stride + tx];
+      const y10 = cornerHeights[tz * stride + tx + 1];
+      const y01 = cornerHeights[(tz + 1) * stride + tx];
+      const y11 = cornerHeights[(tz + 1) * stride + tx + 1];
+      const h = lerp(lerp(y00, y10, fx), lerp(y01, y11, fx), fz);
+      return Number.isFinite(h) ? h : 0;
+    },
+    getHeightAt(wx, wz) {
+      return this.getHeightAtWorld(wx, wz);
+    },
+    sculptCrater(wx, wz, radius = 3.0, depth = 1.15) {
+      return sculptCraterOnMap(this, wx, wz, radius, depth);
+    },
+    flattenCraterArea(tx, tz, w = 1, h = 1) {
+      return flattenCraterAreaOnMap(this, tx, tz, w, h);
+    },
+  };
+
+  // Seed initial crystals scaled by resources
+  const used = new Set();
+  for (const s of salvageNodes) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        used.add((s.tz + dz) * MAP_SIZE + (s.tx + dx));
+      }
+    }
+  }
+
+  const starterRad = clamp(4.4 * Math.sqrt(resSpec.crystalMult), 3.4, 5.6);
+  const starterAmt = Math.round(clamp(76 * Math.pow(resSpec.crystalMult, 0.35), 52, 92));
+  for (const c of starterClusters) {
+    seedCluster(initialCrystals, used, map, c.tx, c.tz, starterRad, 1, starterAmt, rng);
+  }
+
+  for (const node of seepNodes) {
+    const baseRad = node.variant === 2 ? 5.0 : 4.3;
+    const rad = clamp(baseRad * Math.sqrt(resSpec.crystalMult), 3.2, 6.2);
+    const baseAmt = Math.round(clamp((node.variant === 2 ? 84 : 74) * Math.pow(resSpec.crystalMult, 0.35), 50, 95));
+    seedCluster(initialCrystals, used, map, node.tx, node.tz, rad, node.variant, baseAmt, rng);
+  }
+
+  if (!previewOnly) {
+    populateRichProps(map, used, rng, {
+      densityMult,
+      allowSparseDry: waterLevel === 'dry',
+    });
+  }
 
   return map;
 }
@@ -1069,9 +2551,36 @@ export function buildTerrainMesh(map) {
 
       if (biome === BIOME.DIRT) {
         const t = clamp(0.28 + h * 0.45 + moist * 0.27, 0, 1);
-        r = lerp(PALETTE.terrain.dirt[0], PALETTE.terrain.dirtDark[0], t) + band * 0.45;
-        g = lerp(PALETTE.terrain.dirt[1], PALETTE.terrain.dirtDark[1], t) + band * 0.38;
-        b = lerp(PALETTE.terrain.dirt[2], PALETTE.terrain.dirtDark[2], t) + band * 0.32;
+        const dr = lerp(PALETTE.terrain.dirt[0], PALETTE.terrain.dirtDark[0], t) + band * 0.45;
+        const dg = lerp(PALETTE.terrain.dirt[1], PALETTE.terrain.dirtDark[1], t) + band * 0.38;
+        const db = lerp(PALETTE.terrain.dirt[2], PALETTE.terrain.dirtDark[2], t) + band * 0.32;
+
+        // Weathered dark-concrete / urban-slate cyberpunk pavement & plazas with slab variation
+        const slabH = hash2D(tx >> 1, tz >> 1, map.seed + 911);
+        const slabT = clamp(slabH * 0.62 + h * 0.38, 0, 1);
+        const isBasaltCaldera = !LEGACY_2P_MAPS.has(map.id) && map.theme === 'voltaic_caldera';
+        let pr = lerp(isBasaltCaldera ? 0.25 : 0.30, isBasaltCaldera ? 0.38 : 0.43, slabT) + band * 0.16;
+        let pg = lerp(isBasaltCaldera ? 0.27 : 0.32, isBasaltCaldera ? 0.40 : 0.44, slabT) + band * 0.16;
+        let pb = lerp(isBasaltCaldera ? 0.31 : 0.36, isBasaltCaldera ? 0.44 : 0.47, slabT) + band * 0.16;
+
+        // Slightly lighter concrete sidewalk curb tone on tiles adjacent to asphalt boulevards
+        if (hasAdjacentBiome(map.biomes, tx, tz, BIOME.ASPHALT, 1)) {
+          pr = lerp(pr, 0.46, 0.68);
+          pg = lerp(pg, 0.47, 0.68);
+          pb = lerp(pb, 0.50, 0.68);
+        }
+
+        // Smooth blend to organic rust-terracotta soil near MARSH/SEEP or high moisture > 0.45
+        const nearOrganic =
+          hasAdjacentBiome(map.biomes, tx, tz, BIOME.MARSH, 2) ||
+          hasAdjacentBiome(map.biomes, tx, tz, BIOME.SEEP, 3);
+        const moistBlend = moist > 0.45 ? smoothstep(0.45, 0.65, moist) : 0.0;
+        const themeWarmth = (map.isProcedural && map.theme === 'wasteland') ? 0.42 : 0.0;
+        const organicBlend = Math.max(nearOrganic ? Math.max(moistBlend, 0.72) : moistBlend, themeWarmth);
+
+        r = lerp(pr, dr, organicBlend);
+        g = lerp(pg, dg, organicBlend);
+        b = lerp(pb, db, organicBlend);
       } else if (biome === BIOME.CONCRETE) {
         const t = h * 0.35;
         r = lerp(PALETTE.terrain.concrete[0], PALETTE.terrain.concreteLight[0], t) + band * 0.22;
@@ -1269,5 +2778,389 @@ export function buildTerrainMesh(map) {
     }
   }
 
+  // Retain un-charred corner RGB on map so regional crater deformation is idempotent
+  map._baseCornerR = cornerR;
+  map._baseCornerG = cornerG;
+  map._baseCornerB = cornerB;
+
   return { vertices, indices };
+}
+
+function sculptCraterOnMap(map, wx, wz, radius = 3.0, depth = 1.15) {
+  if (!Number.isFinite(wx) || !Number.isFinite(wz) || radius <= 0 || depth <= 0) return null;
+  const stride = MAP_SIZE + 1;
+  const cornerHeights = map.cornerHeights;
+  const baseCornerHeights = map.baseCornerHeights || cornerHeights;
+  if (!map.craterDepth) map.craterDepth = new Float32Array(MAP_SIZE * MAP_SIZE);
+  const craterDepth = map.craterDepth;
+
+  const innerR = radius * 0.85;
+  const outerR = radius * 1.18;
+  const lipSpan = Math.max(0.001, outerR - innerR);
+  const clampedDepth = clamp(depth, 0.22, 1.55);
+
+  const minGx = clamp(Math.floor((wx - outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
+  const maxGx = clamp(Math.ceil((wx + outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
+  const minGz = clamp(Math.floor((wz - outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
+  const maxGz = clamp(Math.ceil((wz + outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
+
+  for (let gz = minGz; gz <= maxGz; gz++) {
+    const cz = gz * TILE_SIZE;
+    for (let gx = minGx; gx <= maxGx; gx++) {
+      const cx = gx * TILE_SIZE;
+      const dist = Math.hypot(cx - wx, cz - wz);
+      if (dist >= outerR) continue;
+
+      const tIdx = Math.min(gz, MAP_SIZE - 1) * MAP_SIZE + Math.min(gx, MAP_SIZE - 1);
+      const biome = map.biomes[tIdx];
+      const matScale = biome === BIOME.CONCRETE ? 0.60 : 1.0;
+      const cIdx = gz * stride + gx;
+      const baseH = baseCornerHeights[cIdx];
+
+      if (dist <= innerR) {
+        const t = dist / Math.max(0.001, innerR);
+        const bowl = Math.pow(Math.cos(t * Math.PI * 0.5), 1.45);
+        const drop = clampedDepth * matScale * bowl;
+        const targetH = Math.max(baseH - 1.55, cornerHeights[cIdx] - drop);
+        cornerHeights[cIdx] = Math.max(-2.4, Math.min(cornerHeights[cIdx], targetH));
+      } else {
+        const lt = (dist - innerR) / lipSpan;
+        const rimPeak = clamp(clampedDepth * 0.30, 0.26, 0.44) * matScale;
+        const lift = Math.sin(lt * Math.PI) * rimPeak;
+        // Raise upturned rim lip unless vertex is already deep inside an overlapping pit
+        if (cornerHeights[cIdx] >= baseH - 0.18) {
+          cornerHeights[cIdx] = Math.min(baseH + 0.44, Math.max(cornerHeights[cIdx], baseH + lift));
+        }
+      }
+    }
+  }
+
+  const minTx = clamp(Math.floor((wx - outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
+  const maxTx = clamp(Math.ceil((wx + outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
+  const minTz = clamp(Math.floor((wz - outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
+  const maxTz = clamp(Math.ceil((wz + outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
+
+  for (let tz = minTz; tz <= maxTz; tz++) {
+    const tWz = (tz + 0.5) * TILE_SIZE;
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      const tWx = (tx + 0.5) * TILE_SIZE;
+      const dist = Math.hypot(tWx - wx, tWz - wz);
+      if (dist >= outerR) continue;
+      const norm = clamp(1.0 - dist / outerR, 0, 1);
+      const strength = clamp(norm * (0.45 + clampedDepth * 0.55), 0, 1);
+      const idx = tz * MAP_SIZE + tx;
+      if (strength > craterDepth[idx]) {
+        craterDepth[idx] = strength;
+      }
+    }
+  }
+
+  return { minTx, maxTx, minTz, maxTz };
+}
+
+function flattenCraterAreaOnMap(map, tx, tz, w = 1, h = 1) {
+  const stride = MAP_SIZE + 1;
+  const cornerHeights = map.cornerHeights;
+  const baseCornerHeights = map.baseCornerHeights;
+  const craterDepth = map.craterDepth;
+  if (!cornerHeights || !baseCornerHeights || !craterDepth) return null;
+
+  const padX0 = clamp(Math.floor(tx), 0, MAP_SIZE - 1);
+  const padZ0 = clamp(Math.floor(tz), 0, MAP_SIZE - 1);
+  const padX1 = clamp(Math.floor(tx + Math.max(1, w)) - 1, padX0, MAP_SIZE - 1);
+  const padZ1 = clamp(Math.floor(tz + Math.max(1, h)) - 1, padZ0, MAP_SIZE - 1);
+
+  const minTx = clamp(padX0 - 1, 0, MAP_SIZE - 1);
+  const maxTx = clamp(padX1 + 1, 0, MAP_SIZE - 1);
+  const minTz = clamp(padZ0 - 1, 0, MAP_SIZE - 1);
+  const maxTz = clamp(padZ1 + 1, 0, MAP_SIZE - 1);
+
+  const minVx = minTx;
+  const maxVx = maxTx + 1;
+  const minVz = minTz;
+  const maxVz = maxTz + 1;
+
+  let changed = false;
+  for (let z = minTz; z <= maxTz && !changed; z++) {
+    const row = z * MAP_SIZE;
+    for (let x = minTx; x <= maxTx; x++) {
+      if (craterDepth[row + x] > 0.001) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  for (let vz = minVz; vz <= maxVz && !changed; vz++) {
+    const row = vz * stride;
+    for (let vx = minVx; vx <= maxVx; vx++) {
+      if (Math.abs(cornerHeights[row + vx] - baseCornerHeights[row + vx]) > 0.002) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  if (!changed) return null;
+
+  for (let z = minTz; z <= maxTz; z++) {
+    const row = z * MAP_SIZE;
+    const inPadZ = z >= padZ0 && z <= padZ1;
+    for (let x = minTx; x <= maxTx; x++) {
+      const idx = row + x;
+      if (inPadZ && x >= padX0 && x <= padX1) {
+        craterDepth[idx] = 0;
+      } else {
+        craterDepth[idx] = craterDepth[idx] < 0.14 ? 0 : craterDepth[idx] * 0.35;
+      }
+    }
+  }
+
+  for (let vz = minVz; vz <= maxVz; vz++) {
+    const row = vz * stride;
+    const inPadVz = vz >= padZ0 && vz <= padZ1 + 1;
+    for (let vx = minVx; vx <= maxVx; vx++) {
+      const cIdx = row + vx;
+      if (inPadVz && vx >= padX0 && vx <= padX1 + 1) {
+        cornerHeights[cIdx] = baseCornerHeights[cIdx];
+      } else {
+        cornerHeights[cIdx] = lerp(cornerHeights[cIdx], baseCornerHeights[cIdx], 0.65);
+      }
+    }
+  }
+
+  return { minVx, maxVx, minVz, maxVz, minTx, maxTx, minTz, maxTz };
+}
+
+function applyCraterChar(baseR, baseG, baseB, depth) {
+  const d = clamp(depth, 0, 1);
+  if (d <= 0.001) return [baseR, baseG, baseB];
+  const rimBlend = smoothstep(0.02, 0.38, d);
+  const coreBlend = smoothstep(0.30, 0.82, d);
+  // Deep charcoal soot (0.09, 0.08, 0.09) in crater cavity, scorched rusty umber rim (0.26, 0.20, 0.17) on upturned lip
+  const scR = lerp(0.26, 0.09, coreBlend);
+  const scG = lerp(0.20, 0.08, coreBlend);
+  const scB = lerp(0.17, 0.09, coreBlend);
+  const charAmt = clamp(Math.max(rimBlend * 0.84, coreBlend * 0.96), 0, 0.96);
+  return [
+    lerp(baseR, scR, charAmt),
+    lerp(baseG, scG, charAmt),
+    lerp(baseB, scB, charAmt),
+  ];
+}
+
+/**
+ * Fast regional terrain mesh updater after crater sculpting or foundation flattening.
+ * Sculpts deep 3D blast bowls (up to -1.55) with raised upturned rim lips (+0.26..0.44),
+ * recomputes crisp per-vertex normals (+1-vertex margin) for sunlit rim & shadowed cavity,
+ * updates charred vertex RGB, and writes crater intensity into aFlags.z (offset 13).
+ * Returns { minTileIdx, maxTileIdx } for gl.bufferSubData upload (56 floats/tile).
+ */
+export function deformTerrainVertices(map, vertices, minTx, maxTx, minTz, maxTz) {
+  const stride = MAP_SIZE + 1;
+  const x0 = clamp(Math.floor(minTx) - 2, 0, MAP_SIZE - 1);
+  const x1 = clamp(Math.ceil(maxTx) + 2, 0, MAP_SIZE - 1);
+  const z0 = clamp(Math.floor(minTz) - 2, 0, MAP_SIZE - 1);
+  const z1 = clamp(Math.ceil(maxTz) + 2, 0, MAP_SIZE - 1);
+
+  const cornerHeights = map.cornerHeights;
+  const baseCornerHeights = map.baseCornerHeights;
+  const craterDepth = map.craterDepth;
+  const baseR = map._baseCornerR;
+  const baseG = map._baseCornerG;
+  const baseB = map._baseCornerB;
+
+  const cw = (x1 - x0) + 2;
+  const ch = (z1 - z0) + 2;
+  const cLen = cw * ch;
+
+  // Expanded +1-vertex margin height grid so per-vertex normals capture the exact sculpted rim & pit
+  const ew = cw + 2;
+  const eh = ch + 2;
+  const eH = new Float32Array(ew * eh);
+
+  const cDepth = new Float32Array(cLen);
+  const cSculptH = new Float32Array(cLen);
+  const cNx = new Float32Array(cLen);
+  const cNy = new Float32Array(cLen);
+  const cNz = new Float32Array(cLen);
+  const cR = new Float32Array(cLen);
+  const cG = new Float32Array(cLen);
+  const cB = new Float32Array(cLen);
+
+  const sampleCornerDepth = (cx, cz) => {
+    if (!craterDepth) return 0;
+    let dSum = 0;
+    let dMax = 0;
+    let dCnt = 0;
+    for (let dz = -1; dz <= 0; dz++) {
+      const tz = cz + dz;
+      if (tz < 0 || tz >= MAP_SIZE) continue;
+      for (let dx = -1; dx <= 0; dx++) {
+        const tx = cx + dx;
+        if (tx < 0 || tx >= MAP_SIZE) continue;
+        const dVal = craterDepth[tz * MAP_SIZE + tx];
+        dSum += dVal;
+        if (dVal > dMax) dMax = dVal;
+        dCnt++;
+      }
+    }
+    const dAvg = dCnt > 0 ? dSum / dCnt : 0;
+    return clamp(dMax * 0.60 + dAvg * 0.40, 0, 1);
+  };
+
+  const sampleMaxNeighborDepth = (cx, cz) => {
+    if (!craterDepth) return 0;
+    let m = 0;
+    for (let dz = -2; dz <= 1; dz++) {
+      const tz = cz + dz;
+      if (tz < 0 || tz >= MAP_SIZE) continue;
+      const row = tz * MAP_SIZE;
+      for (let dx = -2; dx <= 1; dx++) {
+        const tx = cx + dx;
+        if (tx < 0 || tx >= MAP_SIZE) continue;
+        const v = craterDepth[row + tx];
+        if (v > m) m = v;
+      }
+    }
+    return m;
+  };
+
+  const computeSculptedCornerHeight = (cx, cz, depth) => {
+    const gx = clamp(cx, 0, MAP_SIZE);
+    const gz = clamp(cz, 0, MAP_SIZE);
+    const cIdx = gz * stride + gx;
+    const rawH = cornerHeights[cIdx];
+    if (!baseCornerHeights) return rawH;
+
+    const baseH = baseCornerHeights[cIdx];
+    const rawDelta = rawH - baseH;
+    if (depth <= 0.001 && Math.abs(rawDelta) <= 0.002) {
+      return rawH;
+    }
+
+    const tIdx = Math.min(gz, MAP_SIZE - 1) * MAP_SIZE + Math.min(gx, MAP_SIZE - 1);
+    const matScale = map.biomes && map.biomes[tIdx] === BIOME.CONCRETE ? 0.60 : 1.0;
+
+    if (rawDelta < -0.02 || depth >= 0.36) {
+      // Deep dramatic sunken blast bowl (up to -1.55 world units below original ground)
+      const desiredDrop = clamp(Math.max(-rawDelta, depth * 1.48 * matScale), 0, 1.55);
+      return baseH - desiredDrop;
+    }
+
+    const maxNear = sampleMaxNeighborDepth(gx, gz);
+    if (rawDelta > 0.004 || (maxNear > 0.30 && depth < 0.36)) {
+      // Raised upturned dirt/asphalt rim lip (+0.26..0.44 units) framing the blast cavity
+      const rimStrength = rawDelta > 0.004
+        ? clamp(rawDelta / 0.12, 0.62, 1.0)
+        : smoothstep(0.30, 0.80, maxNear) * (1.0 - smoothstep(0.14, 0.36, depth));
+      const rimLift = clamp(Math.max(rawDelta, rimStrength * 0.38 * matScale), 0, 0.44);
+      return baseH + rimLift;
+    }
+
+    return rawH;
+  };
+
+  // Pass 1: Evaluate sculpted heights across expanded +1-vertex margin grid
+  for (let ez = 0; ez < eh; ez++) {
+    const cz = z0 - 1 + ez;
+    for (let ex = 0; ex < ew; ex++) {
+      const cx = x0 - 1 + ex;
+      const depth = sampleCornerDepth(clamp(cx, 0, MAP_SIZE), clamp(cz, 0, MAP_SIZE));
+      const sh = computeSculptedCornerHeight(cx, cz, depth);
+      eH[ez * ew + ex] = sh;
+
+      const lx = ex - 1;
+      const lz = ez - 1;
+      if (lx >= 0 && lx < cw && lz >= 0 && lz < ch) {
+        const localIdx = lz * cw + lx;
+        cDepth[localIdx] = depth;
+        cSculptH[localIdx] = sh;
+      }
+    }
+  }
+
+  // Pass 2: Crisp per-vertex normals from sculpted height grid + charred RGB
+  for (let lz = 0; lz < ch; lz++) {
+    const cz = z0 + lz;
+    const ez = lz + 1;
+    for (let lx = 0; lx < cw; lx++) {
+      const cx = x0 + lx;
+      const ex = lx + 1;
+      const localIdx = lz * cw + lx;
+
+      const hL = eH[ez * ew + (ex - 1)];
+      const hR = eH[ez * ew + (ex + 1)];
+      const hU = eH[(ez - 1) * ew + ex];
+      const hD = eH[(ez + 1) * ew + ex];
+
+      const dxSpan = (Math.min(MAP_SIZE, cx + 1) - Math.max(0, cx - 1)) * TILE_SIZE || TILE_SIZE;
+      const dzSpan = (Math.min(MAP_SIZE, cz + 1) - Math.max(0, cz - 1)) * TILE_SIZE || TILE_SIZE;
+
+      const depth = cDepth[localIdx];
+      const cIdx = cz * stride + cx;
+      const isDeformed = depth > 0.01 || (baseCornerHeights && Math.abs(cSculptH[localIdx] - baseCornerHeights[cIdx]) > 0.04);
+      const slopeBoost = isDeformed ? 1.25 : 1.0;
+
+      const dhdx = ((hR - hL) / dxSpan) * slopeBoost;
+      const dhdz = ((hD - hU) / dzSpan) * slopeBoost;
+      const nx = -dhdx;
+      const ny = 1.0;
+      const nz = -dhdz;
+      const nLen = Math.hypot(nx, ny, nz) || 1.0;
+      cNx[localIdx] = nx / nLen;
+      cNy[localIdx] = ny / nLen;
+      cNz[localIdx] = nz / nLen;
+
+      if (baseR && baseG && baseB) {
+        const [r, g, b] = applyCraterChar(baseR[cIdx], baseG[cIdx], baseB[cIdx], depth);
+        cR[localIdx] = r;
+        cG[localIdx] = g;
+        cB[localIdx] = b;
+      } else {
+        cR[localIdx] = -1;
+      }
+    }
+  }
+
+  // Pass 3: Write updated corner Y, normals, charred RGB, and aFlags.z (crater intensity)
+  const FLOATS_PER_TILE = 4 * TERRAIN_VERTEX_STRIDE; // 56
+  for (let tz = z0; tz <= z1; tz++) {
+    const lz = tz - z0;
+    for (let tx = x0; tx <= x1; tx++) {
+      const lx = tx - x0;
+      const tileIdx = tz * MAP_SIZE + tx;
+      const baseOff = tileIdx * FLOATS_PER_TILE;
+
+      const lIdx0 = lz * cw + lx;
+      const lIdx1 = lz * cw + lx + 1;
+      const lIdx2 = (lz + 1) * cw + lx + 1;
+      const lIdx3 = (lz + 1) * cw + lx;
+      const lIndices = [lIdx0, lIdx1, lIdx2, lIdx3];
+
+      for (let c = 0; c < 4; c++) {
+        const off = baseOff + c * TERRAIN_VERTEX_STRIDE;
+        const lIdx = lIndices[c];
+        vertices[off + 1] = cSculptH[lIdx];
+        vertices[off + 3] = cNx[lIdx];
+        vertices[off + 4] = cNy[lIdx];
+        vertices[off + 5] = cNz[lIdx];
+        if (cR[lIdx] >= 0) {
+          vertices[off + 8] = cR[lIdx];
+          vertices[off + 9] = cG[lIdx];
+          vertices[off + 10] = cB[lIdx];
+        } else if (cDepth[lIdx] > 0.001) {
+          const [r, g, b] = applyCraterChar(vertices[off + 8], vertices[off + 9], vertices[off + 10], cDepth[lIdx]);
+          vertices[off + 8] = r;
+          vertices[off + 9] = g;
+          vertices[off + 10] = b;
+        }
+        // Pack per-vertex crater intensity (0..1) into aFlags.z for TERRAIN_CEL_FS cavity AO & rim cracks
+        vertices[off + 13] = cDepth[lIdx];
+      }
+    }
+  }
+
+  return {
+    minTileIdx: z0 * MAP_SIZE + x0,
+    maxTileIdx: z1 * MAP_SIZE + x1,
+  };
 }

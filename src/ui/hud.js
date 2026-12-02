@@ -14,14 +14,14 @@ import {
   POWERS,
   VETERANCY,
 } from '../game/config.js';
-import { PALETTE } from '../assets/palette.js';
+import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { TILE_SIZE, clamp, projectToScreen } from '../engine/math.js';
 
 const POWER_SEGMENT_COUNT = 24;
 
 const TAB_SVGS = {
   structures: `<svg viewBox="0 0 28 22"><path d="M3 19V9l5-3v4l5-4v4l6-6 6 5v10H3z" fill="currentColor" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><rect x="7" y="13" width="4" height="6" fill="#111318"/><rect x="17" y="11" width="4" height="8" fill="#111318"/></svg>`,
-  droids: `<svg viewBox="0 0 28 22"><rect x="9" y="2" width="10" height="7" rx="1.5" fill="currentColor" stroke="#111318" stroke-width="1.8"/><rect x="11" y="4" width="6" height="2.4" fill="#2cf6ff" stroke="#111318" stroke-width="1"/><path d="M7 10h14l-1.5 9h-3l-.8-3.5h-3.4L11.5 19h-3L7 10z" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><path d="M18 12h7" stroke="#111318" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  droids: `<svg viewBox="0 0 28 22"><polygon points="6,11 11,7 19,7 23,11 19,14 9,14" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><rect x="15" y="9" width="5" height="2.4" fill="#2cf6ff" stroke="#111318" stroke-width="0.9"/><path d="M9 14 L5 20 M12 14 L10 20 M17 14 L19 20 M20 14 L24 20" stroke="#111318" stroke-width="2.1" stroke-linecap="round"/><line x1="14" y1="6" x2="24" y2="4" stroke="#111318" stroke-width="2.1" stroke-linecap="round"/></svg>`,
   vehicles: `<svg viewBox="0 0 28 22"><path d="M3 15l2-5h6l2-3h7l3 4 2 4v3H3v-3z" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8" cy="17.5" r="2.6" fill="#111318"/><circle cx="20" cy="17.5" r="2.6" fill="#111318"/><line x1="18" y1="8" x2="26" y2="6" stroke="#111318" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   research: `<svg viewBox="0 0 28 22"><path d="M11 3h6v4l4.5 9.5A2 2 0 0 1 19.7 19H8.3a2 2 0 0 1-1.8-2.5L11 7V3z" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><line x1="9" y1="3" x2="19" y2="3" stroke="#111318" stroke-width="2.2" stroke-linecap="round"/><polygon points="9.5,14 14,11 18.5,14 17,17.5 11,17.5" fill="#2cf6ff" stroke="#111318" stroke-width="1.2"/></svg>`,
 };
@@ -46,16 +46,16 @@ export const EMBLEM_SVGS = {
   superweapon: `<svg viewBox="0 0 64 64"><polygon points="8,44 32,31 56,44 32,58" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,44 32,58 32,60 8,46" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,58 56,44 56,46 32,60" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="18,45 25,12 29,12 29,49" fill="#5b6878" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><polygon points="35,49 35,12 39,12 46,45" fill="#465362" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><rect x="29" y="6" width="6" height="42" fill="#2cf6ff" stroke="#111318" stroke-width="2"/><ellipse cx="32" cy="24" rx="14" ry="4.5" fill="none" stroke="#111318" stroke-width="4"/><ellipse cx="32" cy="24" rx="14" ry="4.5" fill="none" stroke="#e8b339" stroke-width="2"/><ellipse cx="32" cy="34" rx="16" ry="5" fill="none" stroke="#111318" stroke-width="4"/><ellipse cx="32" cy="34" rx="16" ry="5" fill="none" stroke="#2cf6ff" stroke-width="2"/><circle cx="32" cy="6" r="4.5" fill="#c6ffff" stroke="#111318" stroke-width="2"/></svg>`,
 
   harvester: `<svg viewBox="0 0 64 64"><polygon points="11,34 27,24 44,32 28,42" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="11,34 28,42 28,48 11,40" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,42 44,32 44,40 28,48" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,28 24,22 33,26 25,32" fill="#a8ff4a" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><polygon points="34,26 44,21 53,27 53,38 43,43 34,37" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M36 26 L44 22 L51 27" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="40,28 50,28 50,33 40,33" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="48,40 58,36 58,45 48,47" fill="#e25236" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><line x1="44" y1="36" x2="52" y2="34" stroke="#e8b339" stroke-width="2.5" stroke-linecap="round"/><circle cx="19" cy="44" r="5.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="19" cy="44" r="2" fill="#6f7c8c"/><circle cx="33" cy="48" r="5.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="33" cy="48" r="2" fill="#6f7c8c"/><circle cx="46" cy="45" r="5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="46" cy="45" r="1.8" fill="#6f7c8c"/></svg>`,
-  droid: `<svg viewBox="0 0 64 64"><polygon points="21,11 32,7 41,11 40,22 22,22" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M23 11 L32 8 L39 11" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><rect x="25" y="14" width="13" height="4.5" rx="1" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="16,24 44,24 41,42 20,42" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="15,24 23,24 21,33 14,31" fill="#e25236" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><polygon points="36,24 45,24 46,32 38,33" fill="#5b6878" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 42 L20 56 M37 42 L42 56" stroke="#111318" stroke-width="7" stroke-linecap="round"/><path d="M24 42 L20 56 M37 42 L42 56" stroke="#5b6878" stroke-width="3.8" stroke-linecap="round"/><line x1="30" y1="33" x2="57" y2="25" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="30" y1="33" x2="57" y2="25" stroke="#dfd7c3" stroke-width="3.2" stroke-linecap="round"/><line x1="46" y1="28" x2="56" y2="25" stroke="#e8b339" stroke-width="2" stroke-linecap="round"/></svg>`,
-  rocket: `<svg viewBox="0 0 64 64"><rect x="11" y="14" width="12" height="16" rx="2" fill="#e25236" stroke="#111318" stroke-width="2.4"/><rect x="41" y="14" width="12" height="16" rx="2" fill="#e25236" stroke="#111318" stroke-width="2.4"/><circle cx="17" cy="19" r="2.2" fill="#f5c438" stroke="#111318" stroke-width="1.2"/><circle cx="47" cy="19" r="2.2" fill="#f5c438" stroke="#111318" stroke-width="1.2"/><polygon points="22,12 32,8 42,12 40,23 24,23" fill="#5b6878" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><rect x="26" y="15" width="12" height="4" fill="#f5c438" stroke="#111318" stroke-width="1.6"/><polygon points="18,24 46,24 43,43 21,43" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M25 43 L21 56 M39 43 L43 56" stroke="#111318" stroke-width="7" stroke-linecap="round"/><path d="M25 43 L21 56 M39 43 L43 56" stroke="#5b6878" stroke-width="3.8" stroke-linecap="round"/></svg>`,
-  engineer: `<svg viewBox="0 0 64 64"><path d="M21 15 A11 10 0 0 1 43 15 L44 21 L20 21 Z" fill="#f5c438" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><rect x="25" y="16" width="14" height="4" fill="#2cf6ff" stroke="#111318" stroke-width="1.6"/><polygon points="19,23 45,23 42,42 22,42" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="26" y="27" width="12" height="8" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><path d="M26 42 L22 56 M38 42 L42 56" stroke="#111318" stroke-width="7" stroke-linecap="round"/><path d="M26 42 L22 56 M38 42 L42 56" stroke="#465362" stroke-width="3.8" stroke-linecap="round"/><path d="M40 31 L55 24" stroke="#111318" stroke-width="5.5" stroke-linecap="round"/><path d="M40 31 L55 24" stroke="#e8b339" stroke-width="2.5" stroke-linecap="round"/><circle cx="57" cy="23" r="3.2" fill="#2cf6ff" stroke="#111318" stroke-width="1.5"/></svg>`,
-  purge: `<svg viewBox="0 0 64 64"><rect x="10" y="21" width="10" height="19" rx="3" fill="#3ce86e" stroke="#111318" stroke-width="2.5"/><line x1="12" y1="26" x2="18" y2="26" stroke="#dfd7c3" stroke-width="1.5"/><path d="M21 22 A11 11 0 0 1 43 22 Z" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><path d="M24 17 A8 7 0 0 1 39 16" fill="none" stroke="#dfd7c3" stroke-width="1.5"/><circle cx="33" cy="17" r="4.2" fill="#a8ff4a" stroke="#111318" stroke-width="1.8"/><polygon points="19,23 44,23 42,43 21,43" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="25" y="27" width="12" height="8" rx="1.5" fill="#5b6878" stroke="#111318" stroke-width="1.8"/><path d="M25 43 L22 56 M38 43 L42 56" stroke="#111318" stroke-width="7" stroke-linecap="round"/><path d="M25 43 L22 56 M38 43 L42 56" stroke="#465362" stroke-width="3.8" stroke-linecap="round"/><line x1="33" y1="34" x2="57" y2="30" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="33" y1="34" x2="57" y2="30" stroke="#a8ff4a" stroke-width="3" stroke-linecap="round"/></svg>`,
+  droid: `<svg viewBox="0 0 64 64"><polygon points="14,30 26,22 44,23 52,31 44,38 20,38" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="40,25 51,29 48,34 39,32" fill="#e8b339" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><rect x="44" y="29" width="6" height="3" fill="#2cf6ff" stroke="#111318" stroke-width="1.2"/><rect x="24" y="15" width="14" height="8" rx="1.5" fill="#e25236" stroke="#111318" stroke-width="2.2"/><line x1="36" y1="18" x2="58" y2="12" stroke="#111318" stroke-width="6" stroke-linecap="round"/><line x1="36" y1="18" x2="58" y2="12" stroke="#dfd7c3" stroke-width="2.8" stroke-linecap="round"/><path d="M21 38 L13 48 L16 56 M28 38 L24 49 L27 56 M39 38 L42 49 L39 56 M46 37 L54 47 L51 56" fill="none" stroke="#111318" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 38 L13 48 L16 56 M28 38 L24 49 L27 56 M39 38 L42 49 L39 56 M46 37 L54 47 L51 56" fill="none" stroke="#6f7c8c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  rocket: `<svg viewBox="0 0 64 64"><polygon points="10,43 22,36 48,38 54,46 40,54 14,51" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,36 28,28 46,30 48,40 22,42" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="22" y="13" width="24" height="17" rx="2.5" fill="#e25236" stroke="#111318" stroke-width="2.5"/><circle cx="29" cy="19" r="2.6" fill="#f5c438" stroke="#111318" stroke-width="1.3"/><circle cx="39" cy="19" r="2.6" fill="#f5c438" stroke="#111318" stroke-width="1.3"/><circle cx="29" cy="25" r="2.6" fill="#2cf6ff" stroke="#111318" stroke-width="1.3"/><circle cx="39" cy="25" r="2.6" fill="#2cf6ff" stroke="#111318" stroke-width="1.3"/><rect x="44" y="31" width="7" height="4" fill="#ff463d" stroke="#111318" stroke-width="1.4"/></svg>`,
+  engineer: `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="31" rx="21" ry="7" fill="none" stroke="#111318" stroke-width="4.5"/><ellipse cx="32" cy="31" rx="21" ry="7" fill="none" stroke="#2cf6ff" stroke-width="2.2"/><polygon points="19,27 32,19 45,27 42,39 22,39" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="28" r="5" fill="#f5c438" stroke="#111318" stroke-width="2"/><path d="M22 38 L14 52 M42 38 L50 52 M28 39 L26 54 M36 39 L38 54" stroke="#111318" stroke-width="4.8" stroke-linecap="round"/><path d="M22 38 L14 52 M42 38 L50 52" stroke="#dfd7c3" stroke-width="2.2" stroke-linecap="round"/><path d="M43 32 L56 26" stroke="#111318" stroke-width="5" stroke-linecap="round"/><circle cx="57" cy="25" r="3.4" fill="#2cf6ff" stroke="#111318" stroke-width="1.5"/></svg>`,
+  purge: `<svg viewBox="0 0 64 64"><polygon points="9,42 22,34 50,36 55,46 38,54 12,50" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="14,35 28,24 46,27 49,39 20,41" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="14" y="21" width="10" height="14" rx="3" fill="#a8ff4a" stroke="#111318" stroke-width="2.2"/><rect x="26" y="18" width="14" height="11" rx="2" fill="#5b6878" stroke="#111318" stroke-width="2.3"/><line x1="38" y1="23" x2="58" y2="18" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="38" y1="23" x2="58" y2="18" stroke="#a8ff4a" stroke-width="3" stroke-linecap="round"/><line x1="39" y1="29" x2="58" y2="25" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="39" y1="29" x2="58" y2="25" stroke="#ff6b2b" stroke-width="3" stroke-linecap="round"/></svg>`,
   scout: `<svg viewBox="0 0 64 64"><polygon points="11,38 26,28 50,30 56,37 40,45 14,43" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,30 28,20 40,21 44,30" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M21 29 L28 21 L39 22" fill="none" stroke="#dfd7c3" stroke-width="1.8"/><polygon points="44,32 54,34 52,39 43,38" fill="#e8b339" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><rect x="29" y="16" width="10" height="6" fill="#e25236" stroke="#111318" stroke-width="2"/><line x1="38" y1="18" x2="54" y2="14" stroke="#111318" stroke-width="5" stroke-linecap="round"/><line x1="38" y1="18" x2="54" y2="14" stroke="#dfd7c3" stroke-width="2.4" stroke-linecap="round"/><circle cx="19" cy="43" r="6.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="19" cy="43" r="2.3" fill="#6f7c8c"/><circle cx="43" cy="45" r="6.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="43" cy="45" r="2.3" fill="#6f7c8c"/></svg>`,
   flamer: `<svg viewBox="0 0 64 64"><polygon points="9,40 27,30 51,35 35,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="9,40 35,48 35,53 9,45" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="14,35 28,26 47,30 34,40" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="15" y="21" width="10" height="13" rx="4" fill="#e25236" stroke="#111318" stroke-width="2.2"/><rect x="25" y="22" width="10" height="13" rx="4" fill="#f5c438" stroke="#111318" stroke-width="2.2"/><line x1="36" y1="28" x2="53" y2="23" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="36" y1="28" x2="53" y2="23" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><path d="M53 23 C57 18, 62 21, 59 26 C57 29, 54 27, 53 23 Z" fill="#ff6b2b" stroke="#111318" stroke-width="1.6"/></svg>`,
   tank: `<svg viewBox="0 0 64 64"><polygon points="8,41 26,31 54,35 36,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,41 36,48 36,53 8,46" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="36,48 54,35 54,41 36,53" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,35 28,25 50,29 36,40" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,35 36,40 36,44 12,39" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="15" y1="35" x2="35" y2="39" stroke="#e25236" stroke-width="2.2"/><polygon points="20,25 31,18 43,21 38,29 24,29" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 25 L31 19 L41 21" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><circle cx="30" cy="23" r="2.6" fill="#e8b339" stroke="#111318" stroke-width="1.5"/><line x1="39" y1="23" x2="59" y2="15" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="39" y1="23" x2="59" y2="15" stroke="#dfd7c3" stroke-width="3.2" stroke-linecap="round"/></svg>`,
   siege: `<svg viewBox="0 0 64 64"><polygon points="15,29 28,18 45,21 44,34 26,38 15,34" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,18 45,21 44,29 26,28" fill="#6f7c8c" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M18 28 L28 19 L43 22" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="17,29 26,31 25,36 16,34" fill="#e25236" stroke="#111318" stroke-width="1.8"/><rect x="33" y="14" width="7" height="5" fill="#e8b339" stroke="#111318" stroke-width="1.8"/><line x1="38" y1="20" x2="58" y2="7" stroke="#111318" stroke-width="7.5" stroke-linecap="round"/><line x1="38" y1="20" x2="58" y2="7" stroke="#dfd7c3" stroke-width="3.8" stroke-linecap="round"/><path d="M23 36 L16 46 L21 55 M38 35 L46 45 L42 55" fill="none" stroke="#111318" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 36 L16 46 L21 55 M38 35 L46 45 L42 55" fill="none" stroke="#465362" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 55h12M37 55h12" stroke="#111318" stroke-width="4" stroke-linecap="round"/></svg>`,
   gunship: `<svg viewBox="0 0 64 64"><ellipse cx="16" cy="24" rx="10" ry="3.5" fill="#2cf6ff" fill-opacity="0.35" stroke="#111318" stroke-width="2"/><ellipse cx="48" cy="24" rx="10" ry="3.5" fill="#2cf6ff" fill-opacity="0.35" stroke="#111318" stroke-width="2"/><line x1="16" y1="28" x2="48" y2="28" stroke="#111318" stroke-width="5" stroke-linecap="round"/><line x1="16" y1="28" x2="48" y2="28" stroke="#6f7c8c" stroke-width="2.5" stroke-linecap="round"/><polygon points="24,22 32,16 40,22 38,44 32,50 26,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,28 36,28 35,38 29,38" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="27,44 37,44 34,54 30,54" fill="#e25236" stroke="#111318" stroke-width="2"/><line x1="32" y1="48" x2="32" y2="59" stroke="#111318" stroke-width="4" stroke-linecap="round"/><line x1="32" y1="48" x2="32" y2="59" stroke="#dfd7c3" stroke-width="1.8" stroke-linecap="round"/></svg>`,
-  swarmer: `<svg viewBox="0 0 64 64"><polygon points="10,41 26,31 52,35 36,48" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="16" y="23" width="26" height="12" rx="2" fill="#e25236" stroke="#111318" stroke-width="2.4"/><polygon points="16,13 24,19 20,23" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="30,10 37,16 32,20" fill="#f5c438" stroke="#111318" stroke-width="1.8"/><polygon points="44,14 50,20 44,23" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><circle cx="20" cy="46" r="5" fill="#222933" stroke="#111318" stroke-width="2.4"/><circle cx="40" cy="47" r="5" fill="#222933" stroke="#111318" stroke-width="2.4"/></svg>`,
+  swarmer: `<svg viewBox="0 0 64 64"><polygon points="8,42 24,31 54,35 38,49" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="14,35 27,25 48,29 36,39" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="19" y="22" width="24" height="10" rx="2" fill="#e25236" stroke="#111318" stroke-width="2.3"/><polygon points="15,12 24,17 19,21" fill="#2cf6ff" stroke="#111318" stroke-width="1.7"/><polygon points="29,8 37,14 31,18" fill="#f5c438" stroke="#111318" stroke-width="1.7"/><polygon points="43,12 52,18 45,21" fill="#2cf6ff" stroke="#111318" stroke-width="1.7"/><path d="M19 19 L25 24 M32 16 L32 23 M45 19 L39 24" stroke="#2cf6ff" stroke-width="1.8" stroke-dasharray="2 2"/></svg>`,
   empwalker: `<svg viewBox="0 0 64 64"><polygon points="18,22 32,14 46,22 43,35 21,35" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="18" r="6" fill="#2cf6ff" stroke="#111318" stroke-width="2.2"/><circle cx="32" cy="18" r="14" fill="none" stroke="#2cf6ff" stroke-width="2" stroke-dasharray="4 3"/><path d="M23 35 L17 55 M41 35 L47 55" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><path d="M23 35 L17 55 M41 35 L47 55" stroke="#465362" stroke-width="3.2" stroke-linecap="round"/></svg>`,
   railgun: `<svg viewBox="0 0 64 64"><polygon points="8,41 26,31 54,35 36,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="30" cy="49" rx="18" ry="4" fill="none" stroke="#2cf6ff" stroke-width="2.4"/><polygon points="15,34 30,24 48,28 35,38" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="34" y1="25" x2="60" y2="15" stroke="#111318" stroke-width="7" stroke-linecap="round"/><line x1="34" y1="25" x2="60" y2="15" stroke="#2cf6ff" stroke-width="2.6" stroke-linecap="round"/><line x1="35" y1="29" x2="60" y2="19" stroke="#dfd7c3" stroke-width="2.2" stroke-linecap="round"/></svg>`,
 
@@ -73,6 +73,14 @@ export const EMBLEM_SVGS = {
   catalyst_strike: `<svg viewBox="0 0 64 64"><polygon points="24,8 40,8 37,42 27,42" fill="#2cf6ff" stroke="#111318" stroke-width="2.5"/><polygon points="29,8 35,8 34,42 30,42" fill="#c6ffff"/><ellipse cx="32" cy="48" rx="22" ry="8" fill="#a8ff4a" fill-opacity="0.45" stroke="#111318" stroke-width="2.4"/><path d="M14 48 L22 36 M50 48 L42 36 M32 56 L32 44" stroke="#2cf6ff" stroke-width="2.6" stroke-linecap="round"/></svg>`,
   squad: `<svg viewBox="0 0 64 64"><circle cx="22" cy="20" r="6" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><circle cx="42" cy="20" r="6" fill="#465362" stroke="#111318" stroke-width="2.5"/><circle cx="32" cy="25" r="7" fill="#6f7c8c" stroke="#111318" stroke-width="2.5"/><path d="M28 22 L36 22" stroke="#2cf6ff" stroke-width="2.5"/><path d="M14 48 L18 32 L46 32 L50 48 Z" fill="#e25236" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M19 33 L45 33" stroke="#dfd7c3" stroke-width="1.5"/></svg>`,
 };
+
+export function getEntityIconHtml(id, iconMap = null) {
+  const url = iconMap && id ? iconMap[id] : null;
+  if (url) {
+    return `<img class="card-icon-img" src="${url}" alt="" draggable="false" style="width:100%;height:100%;object-fit:contain;display:block;border-radius:3px;">`;
+  }
+  return EMBLEM_SVGS[id] || '';
+}
 
 export class HUDController {
   constructor(overlayCanvas, callbacks = {}) {
@@ -173,10 +181,361 @@ export class HUDController {
 
     this._lastInspectorKey = '';
     this._lastSquadKey = '';
+    this._factionIcons = null;
+    this._selectedUnfinishedIds = [];
+    this._domCache = Object.create(null);
+    this._toastMessage = '';
+    this._toastUntil = 0;
+
+    this._mpStatusEl = null;
+    this._chatRoot = null;
+    this._chatFeed = null;
+    this._chatForm = null;
+    this._chatInput = null;
+    this._chatScopeBtn = null;
+    this._chatScope = 'all';
+    this._chatOpen = false;
+    this._chatFadeTimer = null;
 
     this._initStaticChrome();
+    this._initDynamicInspectorControls();
+    this._initMultiplayerChrome();
     this._bindEvents();
     this._rebuildTabGrid('structures');
+  }
+
+  _initDynamicInspectorControls() {
+    // Dynamic DRONES reserve bar row (for Drone Carriers & Drone Hives) right after cargo row
+    if (this.inspectorCargoRow && this.inspectorCargoRow.parentElement) {
+      const row = document.createElement('div');
+      row.id = 'inspector-drone-row';
+      row.className = 'inspector-bar-row';
+      row.hidden = true;
+      row.innerHTML =
+        `<span class="bar-label" style="color:#3ef7ff;">DRONES</span>` +
+        `<div class="bar-track"><div id="inspector-drone-fill" class="bar-fill" style="background:linear-gradient(90deg,#1eb8e6,#54f7ff);width:100%;"></div></div>` +
+        `<span id="inspector-drone-text" class="bar-val" style="min-width:86px;text-align:right;font-size:10px;">120 / 120</span>`;
+      this.inspectorCargoRow.insertAdjacentElement('afterend', row);
+      this.inspectorDroneRow = row;
+      this.inspectorDroneFill = row.querySelector('#inspector-drone-fill');
+      this.inspectorDroneText = row.querySelector('#inspector-drone-text');
+    } else {
+      this.inspectorDroneRow = null;
+      this.inspectorDroneFill = null;
+      this.inspectorDroneText = null;
+    }
+
+    // Dynamic CANCEL CONSTRUCTION (75% REFUND) button in inspector command bar
+    const cmdBar = this.cmdPowerToggle?.parentElement || this.cmdRally?.parentElement || null;
+    if (cmdBar) {
+      const btn = document.createElement('button');
+      btn.id = 'cmd-cancel-construction';
+      btn.type = 'button';
+      btn.className = 'cmd-btn';
+      btn.hidden = true;
+      btn.textContent = 'CANCEL CONSTRUCTION (75% REFUND)';
+      btn.style.cssText =
+        'background:rgba(226,82,54,0.22);border-color:#e25236;color:#ffd0c6;font-weight:800;letter-spacing:0.04em;';
+      btn.addEventListener('click', () => {
+        if (this._selectedUnfinishedIds.length > 0) {
+          this.cb.onCancelConstruction?.([...this._selectedUnfinishedIds]);
+        }
+      });
+      cmdBar.appendChild(btn);
+      this.cmdCancelConstruction = btn;
+    } else {
+      this.cmdCancelConstruction = null;
+    }
+  }
+
+  _setText(key, el, val) {
+    if (!el || this._domCache[key] === val) return;
+    this._domCache[key] = val;
+    el.textContent = val;
+  }
+
+  _setStyleWidth(key, el, val) {
+    if (!el || this._domCache[key] === val) return;
+    this._domCache[key] = val;
+    el.style.width = val;
+  }
+
+  _setStyleHeight(key, el, val) {
+    if (!el || this._domCache[key] === val) return;
+    this._domCache[key] = val;
+    el.style.height = val;
+  }
+
+  _setClass(key, el, val) {
+    if (!el || this._domCache[key] === val) return;
+    this._domCache[key] = val;
+    el.className = val;
+  }
+
+  _setHidden(key, el, val) {
+    const b = Boolean(val);
+    if (!el || this._domCache[key] === b) return;
+    this._domCache[key] = b;
+    el.hidden = b;
+  }
+
+  showToast(message, durationMs = 3000) {
+    this._toastMessage = String(message || '');
+    this._toastUntil = performance.now() + durationMs;
+  }
+
+  _initMultiplayerChrome() {
+    if (typeof document === 'undefined') return;
+
+    // 1. Compact P2P status pill inside #tactical-strip (hidden when offline)
+    const strip = document.getElementById('tactical-strip');
+    if (strip && !document.getElementById('hud-mp-status-pill')) {
+      const pill = document.createElement('div');
+      pill.id = 'hud-mp-status-pill';
+      pill.hidden = true;
+      pill.style.cssText = [
+        'display:none',
+        'align-items:center',
+        'gap:5px',
+        'padding:3px 8px',
+        'border:1px solid rgba(44,246,255,0.55)',
+        'border-radius:4px',
+        'background:rgba(12,24,34,0.88)',
+        'color:#7ef9ff',
+        'font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace',
+        'letter-spacing:0.06em',
+        'white-space:nowrap',
+        'box-shadow:0 0 8px rgba(44,246,255,0.18)',
+      ].join(';');
+      strip.appendChild(pill);
+      this._mpStatusEl = pill;
+    }
+
+    // 2. Floating bottom-left P2P chat feed + Enter-to-send input (zero CSS file conflict)
+    if (this.appEl && !document.getElementById('hud-mp-chat')) {
+      const root = document.createElement('div');
+      root.id = 'hud-mp-chat';
+      root.style.cssText = [
+        'position:fixed',
+        'left:14px',
+        'bottom:268px',
+        'width:310px',
+        'z-index:28',
+        'display:flex',
+        'flex-direction:column',
+        'gap:6px',
+        'pointer-events:none',
+        'transition:opacity 240ms ease',
+        'opacity:0',
+      ].join(';');
+
+      const feed = document.createElement('div');
+      feed.id = 'hud-mp-chat-feed';
+      feed.style.cssText = [
+        'display:flex',
+        'flex-direction:column',
+        'gap:3px',
+        'max-height:142px',
+        'overflow:hidden',
+        'padding:0',
+      ].join(';');
+
+      const form = document.createElement('form');
+      form.id = 'hud-mp-chat-form';
+      form.hidden = true;
+      form.style.cssText = [
+        'display:none',
+        'align-items:center',
+        'gap:5px',
+        'padding:5px 6px',
+        'background:rgba(13,17,24,0.92)',
+        'border:1px solid rgba(44,246,255,0.65)',
+        'border-radius:5px',
+        'box-shadow:0 6px 20px rgba(0,0,0,0.55)',
+        'pointer-events:auto',
+      ].join(';');
+
+      const scopeBtn = document.createElement('button');
+      scopeBtn.type = 'button';
+      scopeBtn.textContent = 'ALL';
+      scopeBtn.title = 'Toggle All / Ally chat';
+      scopeBtn.style.cssText = [
+        'padding:3px 6px',
+        'border:1px solid rgba(44,246,255,0.5)',
+        'border-radius:3px',
+        'background:rgba(24,42,56,0.9)',
+        'color:#7ef9ff',
+        'font:700 10px/1 ui-monospace,monospace',
+        'cursor:pointer',
+        'flex:0 0 auto',
+      ].join(';');
+      scopeBtn.addEventListener('click', () => {
+        this._chatScope = this._chatScope === 'all' ? 'ally' : 'all';
+        scopeBtn.textContent = this._chatScope === 'ally' ? 'ALLY' : 'ALL';
+        scopeBtn.style.color = this._chatScope === 'ally' ? '#8bff54' : '#7ef9ff';
+        scopeBtn.style.borderColor = this._chatScope === 'ally' ? 'rgba(139,255,84,0.6)' : 'rgba(44,246,255,0.5)';
+        this._chatInput?.focus();
+      });
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.id = 'hud-mp-chat-input';
+      input.maxLength = 160;
+      input.autocomplete = 'off';
+      input.placeholder = 'Transmit comms... (Enter to send, Esc to close)';
+      input.style.cssText = [
+        'flex:1 1 auto',
+        'min-width:0',
+        'background:transparent',
+        'border:none',
+        'outline:none',
+        'color:#f1f5f9',
+        'font:600 12px/1.3 system-ui,-apple-system,sans-serif',
+      ].join(';');
+
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          this.closeChatInput();
+        }
+      });
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        input.value = '';
+        if (text) {
+          this.cb.onSendChat?.(text, this._chatScope);
+        }
+        this.closeChatInput();
+      });
+
+      form.append(scopeBtn, input);
+      root.append(feed, form);
+      this.appEl.appendChild(root);
+
+      this._chatRoot = root;
+      this._chatFeed = feed;
+      this._chatForm = form;
+      this._chatInput = input;
+      this._chatScopeBtn = scopeBtn;
+    }
+  }
+
+  setMultiplayerStatus(info = null) {
+    if (!this._mpStatusEl) return;
+    if (!info || !info.online) {
+      if (this._domCache.mpOnline !== false) {
+        this._domCache.mpOnline = false;
+        this._mpStatusEl.hidden = true;
+        this._mpStatusEl.style.display = 'none';
+      }
+      return;
+    }
+    const roleTag = info.role === 'host' ? 'P2P HOST' : 'P2P';
+    const parts = [roleTag];
+    if (info.roomCode) parts.push(info.roomCode);
+    if (info.role === 'host' && info.maxSlots) {
+      parts.push(`${Math.max(1, (info.peerCount || 0) + 1)}/${info.maxSlots}`);
+    }
+    if (Number.isFinite(info.rttMs) && info.rttMs >= 0) {
+      parts.push(`${Math.round(info.rttMs)}ms`);
+    }
+    const label = parts.join(' · ');
+    if (this._domCache.mpOnline !== true) {
+      this._domCache.mpOnline = true;
+      this._mpStatusEl.hidden = false;
+      this._mpStatusEl.style.display = 'inline-flex';
+    }
+    this._setText('mpStatusLabel', this._mpStatusEl, label);
+  }
+
+  appendChatMessage(msg) {
+    if (!msg || !this._chatFeed || !this._chatRoot) return;
+    const line = document.createElement('div');
+    const isSystem = msg.scope === 'system';
+    const isAlly = msg.scope === 'ally';
+    const senderColor = isSystem
+      ? '#f5c438'
+      : isAlly
+        ? '#8bff54'
+        : Number.isFinite(msg.senderTeam) && msg.senderTeam >= 0
+          ? getTeamColor(msg.senderTeam).primaryHex
+          : '#7ef9ff';
+
+    line.style.cssText = [
+      'padding:4px 8px',
+      'border-radius:4px',
+      'background:rgba(12,16,23,0.78)',
+      `border-left:2px solid ${senderColor}`,
+      'color:#e2e8f0',
+      'font:600 11.5px/1.35 system-ui,-apple-system,sans-serif',
+      'word-break:break-word',
+      'text-shadow:0 1px 2px rgba(0,0,0,0.8)',
+    ].join(';');
+
+    const tag = isSystem ? '[SYS]' : isAlly ? '[ALLY]' : '';
+    const who = document.createElement('span');
+    who.style.color = senderColor;
+    who.style.fontWeight = '800';
+    who.textContent = isSystem ? `${tag} ` : `${tag ? `${tag} ` : ''}${msg.senderName || 'Commander'}: `;
+
+    const body = document.createElement('span');
+    body.textContent = String(msg.text || '');
+
+    line.append(who, body);
+    this._chatFeed.appendChild(line);
+    while (this._chatFeed.children.length > 6) {
+      this._chatFeed.firstChild.remove();
+    }
+
+    this._chatRoot.style.opacity = '1';
+    this._scheduleChatFade();
+  }
+
+  _scheduleChatFade() {
+    if (this._chatFadeTimer) clearTimeout(this._chatFadeTimer);
+    if (this._chatOpen) return;
+    this._chatFadeTimer = setTimeout(() => {
+      if (!this._chatOpen && this._chatRoot) {
+        this._chatRoot.style.opacity = '0';
+      }
+    }, 8000);
+  }
+
+  toggleChatInput() {
+    if (this._chatOpen) {
+      this.closeChatInput();
+    } else {
+      this.openChatInput();
+    }
+  }
+
+  openChatInput() {
+    if (!this._chatRoot || !this._chatForm || !this._chatInput) return;
+    this._chatOpen = true;
+    if (this._chatFadeTimer) {
+      clearTimeout(this._chatFadeTimer);
+      this._chatFadeTimer = null;
+    }
+    this._chatRoot.style.opacity = '1';
+    this._chatForm.hidden = false;
+    this._chatForm.style.display = 'flex';
+    this._chatInput.focus();
+  }
+
+  closeChatInput() {
+    if (!this._chatForm || !this._chatInput) return;
+    this._chatOpen = false;
+    this._chatInput.blur();
+    this._chatForm.hidden = true;
+    this._chatForm.style.display = 'none';
+    if (this._chatFeed && this._chatFeed.children.length > 0) {
+      this._scheduleChatFade();
+    } else if (this._chatRoot) {
+      this._chatRoot.style.opacity = '0';
+    }
   }
 
   _initStaticChrome() {
@@ -269,6 +628,16 @@ export class HUDController {
     document.documentElement.style.setProperty('--faction-secondary', pal.secondaryHex);
   }
 
+  setFactionIcons(iconMap) {
+    this._factionIcons = iconMap && typeof iconMap === 'object' ? iconMap : null;
+    for (const entry of this._cards.values()) {
+      if (entry?.art && entry?.def?.id) {
+        entry.art.innerHTML = getEntityIconHtml(entry.def.id, this._factionIcons);
+      }
+    }
+    this._lastInspectorKey = '';
+  }
+
   setTab(tab) {
     this.activeTab = tab;
     for (const btn of document.querySelectorAll('.build-tab')) {
@@ -330,7 +699,7 @@ export class HUDController {
 
       const art = document.createElement('div');
       art.className = 'prod-art';
-      art.innerHTML = EMBLEM_SVGS[def.id] || '';
+      art.innerHTML = getEntityIconHtml(def.id, this._factionIcons);
 
       const nameEl = document.createElement('div');
       nameEl.className = 'prod-name';
@@ -379,6 +748,7 @@ export class HUDController {
       this.productionGrid.appendChild(btn);
       this._cards.set(`${kind}:${def.id}`, {
         btn,
+        art,
         progress,
         readyTag,
         doneTag,
@@ -393,14 +763,14 @@ export class HUDController {
   update(sim, uiState, metrics = {}, musicState = null) {
     if (!sim) return;
     this._lastSim = sim;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const team = sim.teams?.[playerTeam] || sim.players?.[playerTeam] || {};
 
     this._updateTacticalStrip(sim, uiState, musicState);
     this._updateCommanderPowers(sim, team, uiState);
     this._updateEconomyAndPower(sim, team);
     this._updateProductionCards(sim, team, uiState);
-    this._updateCursorAndModeBanner(uiState);
+    this._updateCursorAndModeBanner(uiState, sim);
     this._updateInspector(sim, uiState);
     this._updateDebugPanel(sim, uiState, metrics);
     if (this._activeInfoTrigger && this._activeInfoMeta) {
@@ -484,11 +854,11 @@ export class HUDController {
   _renderBuildInfoCard(kind, def, sim) {
     const card = this.buildInfoCard;
     if (!card || !def) return;
-    const playerTeam = sim?.playerTeam ?? 0;
+    const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     const team = sim?.teams?.[playerTeam] || {};
     const credits = team.credits ?? 0;
     const alloy = team.alloy ?? 0;
-    const factionDef = FACTIONS[team.factionId || 'ironbloom'];
+    const factionDef = FACTIONS[team.faction || team.factionId || 'ironbloom'];
 
     const ownedTypes = new Set();
     for (const b of sim?.buildings || []) {
@@ -543,7 +913,12 @@ export class HUDController {
     const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p));
 
     const tierText = kind === 'research' ? 'RESEARCH' : `TIER ${def.tier || 1}`;
-    const freeBuild = Boolean(sim?.devMode && playerTeam === 0);
+    const freeBuild = Boolean(sim?.devMode);
+    const effCost = kind === 'research'
+      ? def.cost
+      : typeof sim?.getEffectiveCost === 'function'
+        ? sim.getEffectiveCost(playerTeam, def.cost)
+        : Math.round(def.cost * (factionDef?.costMult ?? 1.0));
     const pwrChip = kind === 'building' && def.power
       ? `<span class="info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power}⚡</span>`
       : '';
@@ -557,7 +932,7 @@ export class HUDController {
         <span class="info-card-tier">${tierText}</span>
       </div>
       <div class="info-card-costs">
-        <span class="info-cost-chip vtx ${!freeBuild && credits < def.cost ? 'lack' : ''}">${freeBuild ? 'FREE ($0)' : `$${def.cost} VTX`}</span>
+        <span class="info-cost-chip vtx ${!freeBuild && credits < effCost ? 'lack' : ''}">${freeBuild ? 'FREE ($0)' : `$${effCost} VTX`}</span>
         ${alloyChip}
         ${pwrChip}
         <span class="info-cost-chip time">${freeBuild ? 'INSTANT' : `${def.buildTime}s`}</span>
@@ -570,7 +945,7 @@ export class HUDController {
   }
 
   _updateCommanderPowers(sim, team, uiState) {
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const ownedTypes = new Set();
     const onlineTypes = new Set();
     for (const b of sim.buildings || []) {
@@ -630,20 +1005,23 @@ export class HUDController {
     const t = Math.max(0, Math.floor(sim.time || 0));
     const mm = String(Math.floor(t / 60)).padStart(2, '0');
     const ss = String(t % 60).padStart(2, '0');
-    if (this.clockEl) this.clockEl.textContent = `${mm}:${ss}`;
+    this._setText('clock', this.clockEl, `${mm}:${ss}`);
 
     const sat = sim.orbitalSat;
     if (this.orbitalPillEl && this.orbitalTextEl && sat) {
-      this.orbitalPillEl.classList.toggle('active', Boolean(sat.active));
-      this.orbitalTextEl.textContent = sat.active
+      const satAct = Boolean(sat.active);
+      if (this._domCache.satActive !== satAct) {
+        this._domCache.satActive = satAct;
+        this.orbitalPillEl.classList.toggle('active', satAct);
+      }
+      const satTxt = satAct
         ? `SAT SCAN ${Math.round((sat.progress || 0) * 100)}%`
         : `SAT PASS ${Math.max(1, Math.ceil(sat.gapTimer || 0))}s`;
+      this._setText('satText', this.orbitalTextEl, satTxt);
     }
-    if (this.devModePill) {
-      this.devModePill.hidden = !Boolean(sim.devMode);
-    }
+    this._setHidden('devPill', this.devModePill, !Boolean(sim.devMode));
 
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     let harvCount = 0;
     let armyCount = 0;
     for (const u of sim.units || []) {
@@ -651,45 +1029,75 @@ export class HUDController {
       if (u.type === 'harvester') harvCount++;
       else armyCount++;
     }
-    if (this.harvCountEl) this.harvCountEl.textContent = String(harvCount);
-    if (this.armyCountEl) this.armyCountEl.textContent = String(armyCount);
+    this._setText('harvCount', this.harvCountEl, String(harvCount));
+    this._setText('armyCount', this.armyCountEl, String(armyCount));
 
     const alerts = sim.alerts || [];
-    const latest = alerts.length > 0 ? alerts[alerts.length - 1] : null;
-    const isFresh = latest && (sim.time - (latest.time ?? 0)) < 10.0;
+    const latestLegacy = alerts.length > 0 ? alerts[alerts.length - 1] : null;
+    const activePings = sim.alertPings || [];
+    const latestPing = activePings.length > 0 ? activePings[activePings.length - 1] : null;
+    const isFreshLegacy = latestLegacy && (sim.time - (latestLegacy.time ?? 0)) < 10.0;
+    const hasToast = this._toastMessage && performance.now() < this._toastUntil;
     if (this.alertTextEl && this.alertBtn) {
-      this.alertTextEl.textContent = isFresh ? (latest.message || latest.text || 'TACTICAL ALERT') : 'ALL SYSTEMS NOMINAL';
-      this.alertBtn.classList.toggle('urgent', Boolean(isFresh && (latest.type === 'attack' || latest.kind === 'attack')));
+      const pingLabel = latestPing ? `${latestPing.label || 'TACTICAL ALERT'} — [B]` : null;
+      const alertTxt = hasToast
+        ? this._toastMessage
+        : pingLabel
+          ? pingLabel
+          : isFreshLegacy
+            ? (latestLegacy.message || latestLegacy.text || 'TACTICAL ALERT')
+            : 'ALL SYSTEMS NOMINAL';
+      this._setText('alertText', this.alertTextEl, alertTxt);
+      const urgent = Boolean(
+        (!hasToast && latestPing && (latestPing.kind === 'attack' || latestPing.kind === 'enemy' || latestPing.kind === 'unit_attack')) ||
+        (!hasToast && isFreshLegacy && (latestLegacy.type === 'attack' || latestLegacy.kind === 'attack'))
+      );
+      if (this._domCache.alertUrgent !== urgent) {
+        this._domCache.alertUrgent = urgent;
+        this.alertBtn.classList.toggle('urgent', urgent);
+      }
     }
 
     if (this.btnSpeed) {
       const spd = uiState.simSpeed || sim.speed || 1;
-      this.btnSpeed.textContent = `${spd}×`;
-      this.btnSpeed.classList.toggle('active', spd > 1);
-      this.btnSpeed.setAttribute('aria-pressed', String(spd > 1));
+      if (this._domCache.simSpd !== spd) {
+        this._domCache.simSpd = spd;
+        this.btnSpeed.textContent = `${spd}×`;
+        this.btnSpeed.classList.toggle('active', spd > 1);
+        this.btnSpeed.setAttribute('aria-pressed', String(spd > 1));
+      }
     }
     if (this.btnPause) {
       const paused = Boolean(uiState.paused || sim.paused);
-      this.btnPause.classList.toggle('is-paused', paused);
-      this.btnPause.setAttribute('aria-pressed', String(paused));
-      this.btnPause.setAttribute('aria-label', paused ? 'Resume Simulation' : 'Pause Simulation');
+      if (this._domCache.pausedBtn !== paused) {
+        this._domCache.pausedBtn = paused;
+        this.btnPause.classList.toggle('is-paused', paused);
+        this.btnPause.setAttribute('aria-pressed', String(paused));
+        this.btnPause.setAttribute('aria-label', paused ? 'Resume Simulation' : 'Pause Simulation');
+      }
     }
     if (this.pauseBanner) {
       const paused = Boolean(uiState.paused || sim.paused);
       const modalOpen = Boolean(document.querySelector('dialog[open]'));
-      this.pauseBanner.hidden = !paused || modalOpen;
+      this._setHidden('pauseBanner', this.pauseBanner, !paused || modalOpen);
     }
     if (this.btnMute) {
       const muted = Boolean(uiState.muted);
-      this.btnMute.classList.toggle('is-muted', muted);
-      this.btnMute.setAttribute('aria-pressed', String(muted));
-      this.btnMute.setAttribute('aria-label', muted ? 'Unmute SFX Audio' : 'Mute SFX Audio');
+      if (this._domCache.sfxMuted !== muted) {
+        this._domCache.sfxMuted = muted;
+        this.btnMute.classList.toggle('is-muted', muted);
+        this.btnMute.setAttribute('aria-pressed', String(muted));
+        this.btnMute.setAttribute('aria-label', muted ? 'Unmute SFX Audio' : 'Mute SFX Audio');
+      }
     }
     if (this.btnMusic) {
       const musicMuted = Boolean(uiState.musicMuted ?? musicState?.muted);
-      this.btnMusic.classList.toggle('is-muted', musicMuted);
-      this.btnMusic.setAttribute('aria-pressed', String(musicMuted));
-      this.btnMusic.setAttribute('aria-label', musicMuted ? 'Unmute Soundtrack Music' : 'Mute Soundtrack Music');
+      if (this._domCache.musicMuted !== musicMuted) {
+        this._domCache.musicMuted = musicMuted;
+        this.btnMusic.classList.toggle('is-muted', musicMuted);
+        this.btnMusic.setAttribute('aria-pressed', String(musicMuted));
+        this.btnMusic.setAttribute('aria-label', musicMuted ? 'Unmute Soundtrack Music' : 'Mute Soundtrack Music');
+      }
     }
     if (musicState && this.musicModeBadge && this.musicTrackTitle) {
       const userMuted = Boolean(uiState.musicMuted ?? musicState.muted);
@@ -704,12 +1112,20 @@ export class HUDController {
             : musicState.mode === 'menu'
               ? 'MENU'
               : 'CALM';
-      this.musicModeBadge.textContent = modeLabel;
-      this.musicModeBadge.className = `music-mode-badge ${effectivelyMuted ? 'muted' : musicState.mode || 'ambient'}`;
-      this.musicTrackTitle.textContent = (musicState.title || 'OFFLINE').toUpperCase();
-      this.musicTrackTitle.title = musicState.bpm
-        ? `${musicState.title} (${musicState.bpm} BPM — ${musicState.tag || 'Postflesh OST'})`
+      this._setText('musicBadgeText', this.musicModeBadge, modeLabel);
+      this._setClass(
+        'musicBadgeCls',
+        this.musicModeBadge,
+        `music-mode-badge ${effectivelyMuted ? 'muted' : musicState.mode || 'ambient'}`
+      );
+      this._setText('musicTitle', this.musicTrackTitle, (musicState.title || 'OFFLINE').toUpperCase());
+      const titleTip = musicState.bpm
+        ? `${musicState.title} (${musicState.bpm} BPM — ${musicState.tag || 'Malfuture OST'})`
         : musicState.title || 'Soundtrack';
+      if (this._domCache.musicTip !== titleTip) {
+        this._domCache.musicTip = titleTip;
+        this.musicTrackTitle.title = titleTip;
+      }
     }
   }
 
@@ -720,33 +1136,32 @@ export class HUDController {
     const alloyRate = team.alloyIncome ?? 0;
 
     if (this.creditsEl) {
-      this.creditsEl.textContent = String(credits).padStart(5, '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      const cStr = String(credits).padStart(5, '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      this._setText('credits', this.creditsEl, cStr);
     }
     if (this.alloyEl) {
-      this.alloyEl.textContent = String(alloy).toLocaleString();
+      this._setText('alloy', this.alloyEl, String(alloy).toLocaleString());
     }
     if (this.alloyRateEl) {
-      this.alloyRateEl.textContent = `+${alloyRate.toFixed(1)}/s`;
+      this._setText('alloyRate', this.alloyRateEl, `+${alloyRate.toFixed(1)}/s`);
     }
     if (this.storageFillEl) {
       const pct = clamp((credits / storage) * 100, 0, 100);
-      this.storageFillEl.style.width = `${pct.toFixed(1)}%`;
-      this.storageFillEl.classList.toggle('full', credits >= storage);
+      this._setStyleWidth('storageW', this.storageFillEl, `${pct.toFixed(1)}%`);
+      const isFull = credits >= storage;
+      if (this._domCache.storageFull !== isFull) {
+        this._domCache.storageFull = isFull;
+        this.storageFillEl.classList.toggle('full', isFull);
+      }
     }
-    if (this.storageTextEl) {
-      this.storageTextEl.textContent = `${credits}/${storage}`;
-    }
+    this._setText('storageText', this.storageTextEl, `${credits}/${storage}`);
 
     const produced = Math.max(0, Math.round(team.powerProduced ?? 20));
     const consumed = Math.max(0, Math.round(team.powerConsumed ?? 0));
     const lowPower = produced < consumed;
 
-    if (this.lowPowerBanner) {
-      this.lowPowerBanner.hidden = !lowPower;
-    }
-    if (this.powerReadoutEl) {
-      this.powerReadoutEl.textContent = `${produced}/${consumed}`;
-    }
+    this._setHidden('lowPower', this.lowPowerBanner, !lowPower);
+    this._setText('powerReadout', this.powerReadoutEl, `${produced}/${consumed}`);
 
     // Positive grid (produced >= consumed) maps to 62%..100% (green); low-power maps < 55% (amber/red only)
     let litCount;
@@ -770,28 +1185,42 @@ export class HUDController {
       litCount = clamp(Math.round(deficitRatio * maxBrownout), produced > 0 ? 2 : 1, maxBrownout);
     }
 
-    for (let i = 0; i < this._powerSegNodes.length; i++) {
-      const seg = this._powerSegNodes[i];
-      const isLit = i < litCount;
-      let zone = 'red';
-      if (i >= Math.floor(POWER_SEGMENT_COUNT * 0.55)) zone = 'green';
-      else if (i >= Math.floor(POWER_SEGMENT_COUNT * 0.28)) zone = 'amber';
-      seg.className = isLit ? `power-seg lit ${zone}` : 'power-seg';
+    if (this._domCache.powerLitCount !== litCount) {
+      this._domCache.powerLitCount = litCount;
+      for (let i = 0; i < this._powerSegNodes.length; i++) {
+        const seg = this._powerSegNodes[i];
+        const isLit = i < litCount;
+        let zone = 'red';
+        if (i >= Math.floor(POWER_SEGMENT_COUNT * 0.55)) zone = 'green';
+        else if (i >= Math.floor(POWER_SEGMENT_COUNT * 0.28)) zone = 'amber';
+        seg.className = isLit ? `power-seg lit ${zone}` : 'power-seg';
+      }
     }
   }
 
   _updateProductionCards(sim, team, uiState) {
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const credits = team.credits ?? 0;
     const ownedTypes = new Set();
+    const constructingByType = new Map();
     for (const b of sim.buildings || []) {
-      if (b && !b.dead && b.hp > 0 && b.team === playerTeam) {
+      if (!b || b.dead || b.hp <= 0 || b.team !== playerTeam) continue;
+      if (b.buildProgress !== undefined && b.buildProgress < 1.0) {
+        const cur = constructingByType.get(b.type);
+        if (!cur) {
+          constructingByType.set(b.type, { count: 1, maxProg: b.buildProgress });
+        } else {
+          cur.count += 1;
+          if (b.buildProgress > cur.maxProg) cur.maxProg = b.buildProgress;
+        }
+      } else {
         ownedTypes.add(b.type);
       }
     }
 
     const bQueue = team.buildQueue || team.queues?.building || null;
     const readyBuilding = team.readyBuilding || bQueue?.ready || null;
+    const placingType = uiState?.placement?.active ? uiState.placement.type : null;
     const dQueue = team.droidQueue || team.queues?.droid || null;
     const vQueue = team.vehicleQueue || team.queues?.vehicle || null;
     const rQueue = team.researchQueue || team.queues?.research || null;
@@ -840,13 +1269,19 @@ export class HUDController {
       return { pct, count };
     };
 
-    const freeBuild = Boolean(sim.devMode && playerTeam === 0);
+    const freeBuild = Boolean(sim.devMode);
+    const factionCostMult = FACTIONS[team.faction || 'ironbloom']?.costMult ?? 1.0;
     for (const entry of this._cards.values()) {
       const { btn, progress, readyTag, doneTag, queueBadge, costEl, def, kind } = entry;
       const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p));
       const alloy = team.alloy ?? 0;
-      const affordable = freeBuild || (credits >= def.cost && alloy >= (def.alloyCost || 0));
-      costEl.textContent = freeBuild ? 'FREE' : `$${def.cost}`;
+      const effCost = kind === 'research'
+        ? def.cost
+        : typeof sim.getEffectiveCost === 'function'
+          ? sim.getEffectiveCost(playerTeam, def.cost)
+          : Math.round(def.cost * factionCostMult);
+      const affordable = freeBuild || (credits >= effCost && alloy >= (def.alloyCost || 0));
+      const costText = freeBuild ? 'FREE' : `$${effCost}`;
 
       let pct = 0;
       let count = 0;
@@ -854,9 +1289,14 @@ export class HUDController {
       let isDone = false;
 
       if (kind === 'building') {
-        if (readyBuilding === def.id) {
+        const activeBuild = constructingByType.get(def.id);
+        if (placingType === def.id || readyBuilding === def.id) {
           isReady = true;
-          pct = 100;
+          pct = activeBuild ? clamp(activeBuild.maxProg * 100, 0, 100) : 100;
+          count = activeBuild ? activeBuild.count : 0;
+        } else if (activeBuild) {
+          pct = clamp(activeBuild.maxProg * 100, 0, 100);
+          count = activeBuild.count;
         } else {
           const info = readQueueInfo(bQueue, def.id, def.buildTime);
           pct = info.pct;
@@ -878,14 +1318,23 @@ export class HUDController {
         count = info.count;
       }
 
+      const pctStr = `${isDone ? 0 : pct.toFixed(1)}%`;
+      const unaff = !affordable && !isReady && !isDone && count === 0;
+      const isPlacingCard = kind === 'building' && placingType === def.id;
+      const stateKey = `${prereqsMet ? 1 : 0}|${isDone ? 1 : 0}|${isReady ? 1 : 0}|${isPlacingCard ? 1 : 0}|${unaff ? 1 : 0}|${count}|${costText}|${pctStr}`;
+      if (entry._lastStateKey === stateKey) continue;
+      entry._lastStateKey = stateKey;
+
+      costEl.textContent = costText;
       btn.disabled = !prereqsMet || isDone;
       btn.classList.toggle('locked', !prereqsMet && !isDone);
       btn.classList.toggle('research-done', isDone);
       btn.classList.toggle('active-build', pct > 0 && !isReady && !isDone);
       btn.classList.toggle('ready-place', isReady);
-      costEl.classList.toggle('unaffordable', !affordable && !isReady && !isDone && count === 0);
+      costEl.classList.toggle('unaffordable', unaff);
 
-      progress.style.height = `${isDone ? 0 : pct.toFixed(1)}%`;
+      progress.style.height = pctStr;
+      readyTag.textContent = kind === 'building' && placingType === def.id ? 'PLACE' : 'READY';
       readyTag.hidden = !isReady;
       if (doneTag) doneTag.hidden = !isDone;
       if (count > 0 && !isDone) {
@@ -897,48 +1346,74 @@ export class HUDController {
     }
   }
 
-  _updateCursorAndModeBanner(uiState) {
+  _updateCursorAndModeBanner(uiState, sim = null) {
     const mode = uiState.mode || 'normal';
     const placing = Boolean(uiState.placement?.active);
     const cursorMode = placing ? 'place' : mode;
-    if (this.appEl) {
+    if (this.appEl && this._domCache.cursorMode !== cursorMode) {
+      this._domCache.cursorMode = cursorMode;
       this.appEl.dataset.cursor = cursorMode;
     }
 
-    this.btnRepair?.setAttribute('aria-pressed', String(mode === 'repair'));
-    this.btnSell?.setAttribute('aria-pressed', String(mode === 'sell'));
+    const repPressed = String(mode === 'repair');
+    if (this.btnRepair && this._domCache.repPressed !== repPressed) {
+      this._domCache.repPressed = repPressed;
+      this.btnRepair.setAttribute('aria-pressed', repPressed);
+    }
+    const sellPressed = String(mode === 'sell');
+    if (this.btnSell && this._domCache.sellPressed !== sellPressed) {
+      this._domCache.sellPressed = sellPressed;
+      this.btnSell.setAttribute('aria-pressed', sellPressed);
+    }
 
     if (this.modeBanner && this.modeBannerText) {
+      let bannerText = null;
       if (placing) {
         const bDef = BUILDINGS[uiState.placement.type];
-        this.modeBanner.hidden = false;
-        this.modeBannerText.textContent = `DEPLOY: ${bDef?.name || uiState.placement.type}`;
+        const bName = bDef?.name || uiState.placement.type;
+        if (!uiState.placement.valid && typeof sim?.getPlacementFailureReason === 'function') {
+          const reason = sim.getPlacementFailureReason(
+            sim.localTeam ?? sim.playerTeam ?? 0,
+            uiState.placement.type,
+            uiState.placement.tx,
+            uiState.placement.tz,
+          );
+          const REASON_LABELS = {
+            OUT_OF_INFLUENCE: 'OUTSIDE BASE INFLUENCE ZONE',
+            BLOCKED_BY_PROP: 'DEMOLISH CITY BUILDING FIRST',
+            BLOCKED_CRYSTAL: 'CLEAR VITRIX CRYSTALS FIRST',
+            BLOCKED_TERRAIN: 'UNBUILDABLE TERRAIN / ROAD',
+            BLOCKED_ENTITY: 'BLOCKED BY UNIT OR STRUCTURE',
+          };
+          bannerText = REASON_LABELS[reason]
+            ? `${bDef?.short || bName} — ${REASON_LABELS[reason]}`
+            : `DEPLOY: ${bName}`;
+        } else {
+          bannerText = `DEPLOY: ${bName}`;
+        }
       } else if (mode === 'attackMove') {
-        this.modeBanner.hidden = false;
-        this.modeBannerText.textContent = 'ATTACK-MOVE TARGET';
+        bannerText = 'ATTACK-MOVE TARGET';
       } else if (mode === 'patrol') {
-        this.modeBanner.hidden = false;
-        this.modeBannerText.textContent = 'PATROL WAYPOINT TARGET';
+        bannerText = 'PATROL WAYPOINT TARGET';
       } else if (mode === 'emp_shockwave') {
-        this.modeBanner.hidden = false;
-        this.modeBannerText.textContent = 'EMP SHOCKWAVE TARGET';
+        bannerText = 'EMP SHOCKWAVE TARGET';
       } else if (mode === 'recon') {
-        this.modeBanner.hidden = false;
-        this.modeBannerText.textContent = 'RECON SWEEP TARGET SECTOR';
+        bannerText = 'RECON SWEEP TARGET SECTOR';
       } else if (mode === 'catalyst') {
-        this.modeBanner.hidden = false;
-        this.modeBannerText.textContent = 'CATALYST STRIKE TARGET';
+        bannerText = 'CATALYST STRIKE TARGET';
       } else if (mode === 'rally') {
-        this.modeBanner.hidden = false;
-        this.modeBannerText.textContent = 'SET PRODUCTION RALLY POINT';
+        bannerText = 'SET PRODUCTION RALLY POINT';
       } else if (mode === 'repair') {
-        this.modeBanner.hidden = false;
-        this.modeBannerText.textContent = 'REPAIR STRUCTURE';
+        bannerText = 'REPAIR STRUCTURE';
       } else if (mode === 'sell') {
-        this.modeBanner.hidden = false;
-        this.modeBannerText.textContent = 'SELL STRUCTURE (50% REFUND)';
+        bannerText = 'SELL STRUCTURE (50% REFUND)';
+      }
+
+      if (bannerText) {
+        this._setHidden('modeBanner', this.modeBanner, false);
+        this._setText('modeBannerText', this.modeBannerText, bannerText);
       } else {
-        this.modeBanner.hidden = true;
+        this._setHidden('modeBanner', this.modeBanner, true);
       }
     }
   }
@@ -980,16 +1455,36 @@ export class HUDController {
     const emblemKey = multi && selectedUnits.length > 1 ? 'squad' : primary.type;
     if (this._lastInspectorKey !== emblemKey) {
       this._lastInspectorKey = emblemKey;
-      this.inspectorEmblem.innerHTML = EMBLEM_SVGS[emblemKey] || EMBLEM_SVGS.squad;
+      this.inspectorEmblem.innerHTML =
+        emblemKey === 'squad'
+          ? (EMBLEM_SVGS.squad || '')
+          : (getEntityIconHtml(emblemKey, this._factionIcons) || EMBLEM_SVGS.squad);
     }
+
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const isOwn = primary.team === playerTeam;
+    const isEnemy = this._isEnemyTeam(sim, playerTeam, primary.team);
+    const ownerTeam = sim.teams?.[primary.team];
+    const ownerFaction = FACTIONS[ownerTeam?.faction]?.shortName || (ownerTeam?.faction || 'AI').toUpperCase();
+    const ownerColorHex = this._getTeamColorHex(sim, primary.team);
 
     if (multi) {
       this.inspectorName.textContent = `${entities.length} × ${isBuilding ? 'STRUCTURES' : 'COMBAT SQUAD'}`;
-      this.inspectorSub.textContent = 'GROUP SELECTION';
+      this.inspectorSub.textContent = isOwn
+        ? 'GROUP SELECTION'
+        : isEnemy
+          ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
+          : `ALLY · P${primary.team + 1} ${ownerFaction}`;
     } else {
       this.inspectorName.textContent = (def?.name || primary.type).toUpperCase();
-      this.inspectorSub.textContent = this._formatEntityState(primary, isBuilding);
+      this.inspectorSub.textContent = isOwn
+        ? this._formatEntityState(primary, isBuilding)
+        : isEnemy
+          ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
+          : `ALLY · P${primary.team + 1} ${ownerFaction}`;
     }
+    this.inspectorSub.style.color = isOwn ? '' : isEnemy ? ownerColorHex : '#3ef7ff';
+    this.inspectorCard.style.borderColor = isOwn ? '' : isEnemy ? ownerColorHex : '#3ef7ff';
 
     let totalHp = 0;
     let totalMaxHp = 0;
@@ -1029,6 +1524,26 @@ export class HUDController {
       this.inspectorCargoText.textContent = `${Math.floor(cargo)} / ${cap}`;
     } else {
       this.inspectorCargoRow.hidden = true;
+    }
+
+    // Drone Reserve Bar (Drone Carrier `swarmer` & Drone Hive `hive`)
+    if (this.inspectorDroneRow) {
+      const droneEnt = !multi && (primary.type === 'swarmer' || primary.type === 'hive') ? primary : null;
+      if (droneEnt && (droneEnt.droneMax || def?.droneMax)) {
+        const dMax = Math.max(1, Math.round(droneEnt.droneMax ?? def?.droneMax ?? (primary.type === 'swarmer' ? 120 : 80)));
+        const dRes = clamp(Math.floor(droneEnt.droneReserve ?? dMax), 0, dMax);
+        const dDep = Math.max(0, Math.round(droneEnt.droneDeployed ?? 0));
+        const regen = droneEnt.droneRegenRate ?? def?.droneRegenRate ?? (primary.type === 'swarmer' ? 4.5 : 3.5);
+        const ratio = clamp(dRes / dMax, 0, 1);
+        this.inspectorDroneRow.hidden = false;
+        this.inspectorDroneFill.style.width = `${(ratio * 100).toFixed(1)}%`;
+        this.inspectorDroneFill.style.background =
+          ratio < 0.2 ? 'linear-gradient(90deg,#e25236,#ff8b4a)' : 'linear-gradient(90deg,#1eb8e6,#54f7ff)';
+        const extra = dDep > 0 ? ` · ${dDep} OUT` : dRes < dMax ? ` +${regen.toFixed(1)}/s` : '';
+        this.inspectorDroneText.textContent = `${dRes}/${dMax}${extra}`;
+      } else {
+        this.inspectorDroneRow.hidden = true;
+      }
     }
 
     if (this.inspectorVet) {
@@ -1082,13 +1597,18 @@ export class HUDController {
       this._lastSquadKey = '';
     }
 
-    const playerTeam = sim.playerTeam ?? 0;
-    const isOwn = primary.team === playerTeam;
     const hasUnits = isOwn && selectedUnits.length > 0;
     const hasCombatUnits = isOwn && selectedUnits.some((u) => Boolean(UNITS[u.type]?.weapon));
     const hasHarv = isOwn && selectedUnits.some((u) => u.type === 'harvester');
-    const hasProdBuilding = isOwn && isBuilding && selectedBuildings.some((b) => Boolean(BUILDINGS[b.type]?.trains));
-    const hasOwnBuilding = isOwn && isBuilding && selectedBuildings.length > 0;
+    const unfinishedOwnBuildings = isOwn && isBuilding
+      ? selectedBuildings.filter((b) => b.buildProgress !== undefined && b.buildProgress < 1.0)
+      : [];
+    const finishedOwnBuildings = isOwn && isBuilding
+      ? selectedBuildings.filter((b) => b.buildProgress === undefined || b.buildProgress >= 1.0)
+      : [];
+    this._selectedUnfinishedIds = unfinishedOwnBuildings.map((b) => b.id);
+    const hasProdBuilding = finishedOwnBuildings.some((b) => Boolean(BUILDINGS[b.type]?.trains));
+    const hasOwnBuilding = finishedOwnBuildings.length > 0;
 
     this.cmdAttackMove.hidden = !hasCombatUnits;
     if (this.cmdPatrol) {
@@ -1117,6 +1637,9 @@ export class HUDController {
         this.cmdPowerToggle.setAttribute('aria-pressed', String(isOff));
       }
     }
+    if (this.cmdCancelConstruction) {
+      this.cmdCancelConstruction.hidden = unfinishedOwnBuildings.length === 0;
+    }
   }
 
   _normalizeStance(raw) {
@@ -1139,8 +1662,34 @@ export class HUDController {
     return rank;
   }
 
+  _isEnemyTeam(sim, teamA, teamB) {
+    if (teamA === teamB) return false;
+    if (typeof sim?.isEnemyTeam === 'function') return Boolean(sim.isEnemyTeam(teamA, teamB));
+    const a = sim?.teams?.[teamA]?.allianceTeam;
+    const b = sim?.teams?.[teamB]?.allianceTeam;
+    if (a !== undefined && b !== undefined) return a !== b;
+    return true;
+  }
+
+  _getTeamColorHex(sim, teamId) {
+    const teams = Array.isArray(sim?.teams) ? sim.teams : [];
+    const teamObj = teams[teamId] || null;
+    const defaultFaction = teamId === 1 ? 'glassbone' : teamId === 2 ? 'chitin' : 'ironbloom';
+    const faction = teamObj?.faction || defaultFaction;
+    const isTwoPlayerDistinct =
+      teams.length <= 2 &&
+      (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
+    if (isTwoPlayerDistinct && teamId <= 1) {
+      return PALETTE.factions[faction]?.primaryHex || (teamId === 0 ? '#e25236' : '#2b9bf0');
+    }
+    return getTeamColor(teamObj?.colorIndex ?? teamId).primaryHex;
+  }
+
   _formatEntityState(entity, isBuilding) {
     if (isBuilding) {
+      if (entity.buildProgress !== undefined && entity.buildProgress < 1.0) {
+        return `CONSTRUCTING ${Math.round(clamp(entity.buildProgress, 0, 1) * 100)}%`;
+      }
       if (entity.powerDisabled || entity.poweredOff) return 'POWERED DOWN';
       if (entity.repairing) return 'REPAIRING';
       if (entity.lowPower) return 'OFFLINE — LOW POWER';
@@ -1157,13 +1706,15 @@ export class HUDController {
 
     const units = sim.units?.length || 0;
     const buildings = sim.buildings?.length || 0;
+    const totalTeams = sim.teams?.length || 2;
+    const aliveTeams = (sim.teams || []).filter((t) => t && !t.defeated).length || totalTeams;
     const fps = metrics.fps ? metrics.fps.toFixed(1) : '60.0';
     const simMs = metrics.simMs ? metrics.simMs.toFixed(2) : '0.00';
     const renderMs = metrics.renderMs ? metrics.renderMs.toFixed(2) : '0.00';
     this.debugText.textContent =
       `FPS: ${fps}\n` +
       `SIM: ${simMs} ms | RENDER: ${renderMs} ms\n` +
-      `UNITS: ${units} | BUILDINGS: ${buildings}\n` +
+      `UNITS: ${units} | BLDG: ${buildings} | TEAMS: ${aliveTeams}/${totalTeams}\n` +
       `TICK: ${sim.tick || 0} | MAP: ${sim.map?.id || sim.mapId || 'rustbasin'}\n` +
       `CAM: (${(metrics.camX || 0).toFixed(1)}, ${(metrics.camZ || 0).toFixed(1)}) H=${(metrics.camH || 0).toFixed(1)}`;
   }
@@ -1219,7 +1770,7 @@ export class HUDController {
   _drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h) {
     const selectedSet = new Set(uiState.selectedIds || []);
     if (selectedSet.size === 0) return;
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
 
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam || !selectedSet.has(u.id)) continue;
@@ -1312,7 +1863,7 @@ export class HUDController {
   _drawEntityOverlays(ctx, sim, uiState, viewProj, w, h) {
     const selectedSet = new Set(uiState.selectedIds || []);
     const groupLookup = uiState.unitToGroup || new Map();
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const hasAiMesh = Boolean(sim.hasResearch?.(playerTeam, 'upg_ai_telemetry') ?? sim.teams?.[playerTeam]?.research?.has?.('upg_ai_telemetry'));
 
     // Draw control group badges, veterancy stars, AI Telemetry locks & micro HP bars
@@ -1320,7 +1871,8 @@ export class HUDController {
       if (!u || u.dead || u.hp <= 0) continue;
       const wx = u.wx ?? u.x ?? 0;
       const wz = u.wz ?? u.z ?? 0;
-      if (u.team !== playerTeam && sim.fog) {
+      const isEnemy = this._isEnemyTeam(sim, playerTeam, u.team);
+      if (isEnemy && sim.fog) {
         const visible = typeof sim.fog.isWorldVisible === 'function'
           ? sim.fog.isWorldVisible(wx, wz)
           : true;
@@ -1334,8 +1886,12 @@ export class HUDController {
       const damaged = u.hp < maxHp * 0.99;
       const hasRad = Boolean(u.takingRad || u.takingRadDamage || u.irradiated || u.corroding || (u.corrosion ?? 0) > 0);
       const isEmp = (u.empTimer ?? 0) > 0.05;
-      const showAiLock = hasAiMesh && u.team !== playerTeam;
-      if (!isSelected && !groupNum && !damaged && !hasRad && !isEmp && !showAiLock && vetRank <= 0) continue;
+      const isSwarmer = u.type === 'swarmer' && (u.droneMax || UNITS.swarmer?.droneMax);
+      const swMax = isSwarmer ? (u.droneMax ?? UNITS.swarmer?.droneMax ?? 120) : 0;
+      const swRes = isSwarmer ? Math.floor(u.droneReserve ?? swMax) : 0;
+      const showDroneBar = isSwarmer && (isSelected || swRes < swMax);
+      const showAiLock = hasAiMesh && isEnemy;
+      if (!isSelected && !groupNum && !damaged && !hasRad && !isEmp && !showAiLock && !showDroneBar && vetRank <= 0) continue;
 
       const wy = (u.wy ?? u.y ?? 0) + (UNITS[u.type]?.flying ? 3.2 : 1.8);
       const scr = projectToScreen(wx, wy, wz, viewProj, w, h);
@@ -1374,19 +1930,43 @@ export class HUDController {
         ctx.restore();
       }
 
-      if (isSelected || damaged || hasRad) {
-        const bw = u.type === 'harvester' || u.type === 'siege' ? 34 : 26;
+      if (isSelected || damaged || hasRad || showDroneBar) {
+        const bw = u.type === 'harvester' || u.type === 'siege' || isSwarmer ? 36 : 26;
         const bx = Math.round(scr.x - bw / 2);
         const by = Math.round(scr.y - 12);
         const ratio = clamp(u.hp / maxHp, 0, 1);
         ctx.fillStyle = '#111318';
         ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
-        if (u.team !== playerTeam) {
-          ctx.fillStyle = '#e25236';
-        } else {
+        if (u.team === playerTeam) {
           ctx.fillStyle = ratio > 0.55 ? '#8bff54' : ratio > 0.25 ? '#f5c438' : '#ff463d';
+        } else if (!isEnemy) {
+          ctx.fillStyle = '#3ef7ff';
+        } else {
+          ctx.fillStyle = (sim.teams?.length || 2) > 2 ? this._getTeamColorHex(sim, u.team) : '#e25236';
         }
         ctx.fillRect(bx, by, Math.round(bw * ratio), 4);
+
+        if (showDroneBar && swMax > 0) {
+          const dRatio = clamp(swRes / swMax, 0, 1);
+          const dy = by + 6;
+          ctx.fillStyle = '#111318';
+          ctx.fillRect(bx - 1, dy - 1, bw + 2, 5);
+          ctx.fillStyle = dRatio < 0.2 ? '#ff6b3d' : '#3ef7ff';
+          ctx.fillRect(bx, dy, Math.round(bw * dRatio), 3);
+          if (isSelected || dRatio < 0.99) {
+            ctx.save();
+            ctx.font = 'bold 9px ui-monospace, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            ctx.lineWidth = 2.6;
+            ctx.strokeStyle = '#111318';
+            const dLabel = `DRONES ${swRes}/${swMax}`;
+            ctx.strokeText(dLabel, scr.x, dy + 5);
+            ctx.fillStyle = dRatio < 0.2 ? '#ff8b5c' : '#9cf8ff';
+            ctx.fillText(dLabel, scr.x, dy + 5);
+            ctx.restore();
+          }
+        }
 
         if (hasRad) {
           const rx = bx + bw + 5;
@@ -1439,7 +2019,8 @@ export class HUDController {
     // Selected / damaged building health bar + rally line
     for (const b of sim.buildings || []) {
       if (!b || b.dead || b.hp <= 0) continue;
-      if (b.team !== playerTeam && sim.fog) {
+      const isEnemy = this._isEnemyTeam(sim, playerTeam, b.team);
+      if (isEnemy && sim.fog) {
         const btx = b.tx ?? Math.floor((b.wx ?? b.x ?? 0) / TILE_SIZE);
         const btz = b.tz ?? Math.floor((b.wz ?? b.z ?? 0) / TILE_SIZE);
         const bwTiles = b.w ?? 2;
@@ -1464,25 +2045,81 @@ export class HUDController {
       const isSelected = selectedSet.has(b.id);
       const maxHp = b.maxHp || BUILDINGS[b.type]?.hp || 500;
       const damaged = b.hp < maxHp * 0.99;
-      if (!isSelected && !damaged) continue;
+      const isConstructing = b.buildProgress !== undefined && b.buildProgress < 1.0;
+      const isHive = !isConstructing && b.type === 'hive' && (b.droneMax || BUILDINGS.hive?.droneMax);
+      const hiveMax = isHive ? (b.droneMax ?? BUILDINGS.hive?.droneMax ?? 80) : 0;
+      const hiveRes = isHive ? Math.floor(b.droneReserve ?? hiveMax) : 0;
+      const showHiveDrones = isHive && (isSelected || hiveRes < hiveMax);
+      if (!isSelected && !damaged && !isConstructing && !showHiveDrones) continue;
 
       const wx = b.wx ?? b.x ?? 0;
       const wy = (b.wy ?? b.y ?? 0) + 3.0;
       const wz = b.wz ?? b.z ?? 0;
       const scr = projectToScreen(wx, wy, wz, viewProj, w, h);
       if (scr && scr.visible) {
-        const bw = 42;
+        const bw = isConstructing ? 56 : 42;
         const bx = Math.round(scr.x - bw / 2);
         const by = Math.round(scr.y - 10);
-        const ratio = clamp(b.hp / maxHp, 0, 1);
-        ctx.fillStyle = '#111318';
-        ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
-        if (b.team !== playerTeam) {
-          ctx.fillStyle = '#e25236';
+
+        if (isConstructing) {
+          const prog = clamp(b.buildProgress, 0, 1);
+          const pct = Math.round(prog * 100);
+          const fac = b.faction || sim.teams?.[b.team]?.faction || 'ironbloom';
+          const barCol = fac === 'glassbone' ? '#3ef7ff' : fac === 'chitin' ? '#c842ff' : '#f5c438';
+
+          ctx.fillStyle = '#111318';
+          ctx.fillRect(bx - 1, by - 1, bw + 2, 8);
+          ctx.fillStyle = '#242c38';
+          ctx.fillRect(bx, by, bw, 6);
+          ctx.fillStyle = barCol;
+          ctx.fillRect(bx, by, Math.round(bw * prog), 6);
+
+          ctx.save();
+          ctx.font = 'bold 10px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#111318';
+          const label = `BUILDING ${pct}%`;
+          ctx.strokeText(label, scr.x, by - 3);
+          ctx.fillStyle = barCol;
+          ctx.fillText(label, scr.x, by - 3);
+          ctx.restore();
         } else {
-          ctx.fillStyle = ratio > 0.55 ? '#8bff54' : ratio > 0.25 ? '#f5c438' : '#ff463d';
+          const ratio = clamp(b.hp / maxHp, 0, 1);
+          ctx.fillStyle = '#111318';
+          ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
+          if (b.team === playerTeam) {
+            ctx.fillStyle = ratio > 0.55 ? '#8bff54' : ratio > 0.25 ? '#f5c438' : '#ff463d';
+          } else if (!isEnemy) {
+            ctx.fillStyle = '#3ef7ff';
+          } else {
+            ctx.fillStyle = (sim.teams?.length || 2) > 2 ? this._getTeamColorHex(sim, b.team) : '#e25236';
+          }
+          ctx.fillRect(bx, by, Math.round(bw * ratio), 5);
+
+          if (showHiveDrones && hiveMax > 0) {
+            const dRatio = clamp(hiveRes / hiveMax, 0, 1);
+            const dy = by + 7;
+            ctx.fillStyle = '#111318';
+            ctx.fillRect(bx - 1, dy - 1, bw + 2, 5);
+            ctx.fillStyle = dRatio < 0.2 ? '#ff6b3d' : '#3ef7ff';
+            ctx.fillRect(bx, dy, Math.round(bw * dRatio), 3);
+            if (isSelected || dRatio < 0.99) {
+              ctx.save();
+              ctx.font = 'bold 9px ui-monospace, monospace';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'top';
+              ctx.lineWidth = 2.6;
+              ctx.strokeStyle = '#111318';
+              const dLabel = `DRONES ${hiveRes}/${hiveMax}`;
+              ctx.strokeText(dLabel, scr.x, dy + 5);
+              ctx.fillStyle = dRatio < 0.2 ? '#ff8b5c' : '#9cf8ff';
+              ctx.fillText(dLabel, scr.x, dy + 5);
+              ctx.restore();
+            }
+          }
         }
-        ctx.fillRect(bx, by, Math.round(bw * ratio), 5);
       }
 
       const rally = b.rallyPoint || b.rally;
@@ -1575,11 +2212,11 @@ export class HUDController {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const playerTeam = sim.playerTeam ?? 0;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     for (const p of popups) {
       const wx = p.wx ?? p.x ?? 0;
       const wz = p.wz ?? p.z ?? 0;
-      if (p.team !== undefined && p.team !== playerTeam && sim.fog?.isWorldVisible && !sim.fog.isWorldVisible(wx, wz)) {
+      if (p.team !== undefined && this._isEnemyTeam(sim, playerTeam, p.team) && sim.fog?.isWorldVisible && !sim.fog.isWorldVisible(wx, wz)) {
         continue;
       }
       const life = p.life ?? 1.2;

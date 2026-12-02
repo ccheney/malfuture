@@ -45,20 +45,37 @@ export const PALETTE = {
 
   factions: {
     ironbloom: {
+      name: 'Ironbloom Syndicate',
       primaryHex: '#e25236',
       secondaryHex: '#e8b339',
       accentHex: '#e4dcc8',
+      glowHex: '#ff7a52',
       primary: hexToRgb('#e25236'),
       secondary: hexToRgb('#e8b339'),
       accent: hexToRgb('#e4dcc8'),
+      glow: hexToRgb('#ff7a52'),
     },
     glassbone: {
+      name: 'Glassbone Collective',
       primaryHex: '#2b9bf0',
       secondaryHex: '#f5c438',
       accentHex: '#2b3646',
+      glowHex: '#5ec4ff',
       primary: hexToRgb('#2b9bf0'),
       secondary: hexToRgb('#f5c438'),
       accent: hexToRgb('#2b3646'),
+      glow: hexToRgb('#5ec4ff'),
+    },
+    chitin: {
+      name: 'Chitin Covenant',
+      primaryHex: '#c842ff',
+      secondaryHex: '#9eff38',
+      accentHex: '#2d1b3d',
+      glowHex: '#e07bff',
+      primary: hexToRgb('#c842ff'),
+      secondary: hexToRgb('#9eff38'),
+      accent: hexToRgb('#2d1b3d'),
+      glow: hexToRgb('#e07bff'),
     },
   },
 
@@ -92,3 +109,107 @@ export const PALETTE = {
     gold: hexToRgb('#f5c438'),
   },
 };
+
+/**
+ * 6-Player Team Color Schemes for 2P/3P/4P/6P skirmishes.
+ * Ensures even mirror-faction AI commanders remain crisp & distinct
+ * across 3D unit paint, HP bars, tactical brackets, and minimap icons.
+ */
+export const TEAM_COLORS = [
+  {
+    index: 0,
+    id: 'vermilion',
+    name: 'Vermilion',
+    hex: '#e25236',
+    primaryHex: '#e25236',
+    secondaryHex: '#e8b339',
+    accentHex: '#e4dcc8',
+    glowHex: '#ff7a52',
+    rgb: hexToRgb('#e25236'),
+    primary: hexToRgb('#e25236'),
+    secondary: hexToRgb('#e8b339'),
+    accent: hexToRgb('#e4dcc8'),
+    glow: hexToRgb('#ff7a52'),
+  },
+  {
+    index: 1,
+    id: 'cobalt',
+    name: 'Cobalt',
+    hex: '#2b9bf0',
+    primaryHex: '#2b9bf0',
+    secondaryHex: '#f5c438',
+    accentHex: '#2b3646',
+    glowHex: '#5ec4ff',
+    rgb: hexToRgb('#2b9bf0'),
+    primary: hexToRgb('#2b9bf0'),
+    secondary: hexToRgb('#f5c438'),
+    accent: hexToRgb('#2b3646'),
+    glow: hexToRgb('#5ec4ff'),
+  },
+  {
+    index: 2,
+    id: 'orchid',
+    name: 'Orchid',
+    hex: '#c842ff',
+    primaryHex: '#c842ff',
+    secondaryHex: '#9eff38',
+    accentHex: '#2d1b3d',
+    glowHex: '#e07bff',
+    rgb: hexToRgb('#c842ff'),
+    primary: hexToRgb('#c842ff'),
+    secondary: hexToRgb('#9eff38'),
+    accent: hexToRgb('#2d1b3d'),
+    glow: hexToRgb('#e07bff'),
+  },
+  {
+    index: 3,
+    id: 'solar',
+    name: 'Solar Gold',
+    hex: '#ffbe2e',
+    primaryHex: '#ffbe2e',
+    secondaryHex: '#fff0a8',
+    accentHex: '#3b2e16',
+    glowHex: '#ffd76a',
+    rgb: hexToRgb('#ffbe2e'),
+    primary: hexToRgb('#ffbe2e'),
+    secondary: hexToRgb('#fff0a8'),
+    accent: hexToRgb('#3b2e16'),
+    glow: hexToRgb('#ffd76a'),
+  },
+  {
+    index: 4,
+    id: 'emerald',
+    name: 'Bio-Mint',
+    hex: '#26e698',
+    primaryHex: '#26e698',
+    secondaryHex: '#9cffe0',
+    accentHex: '#15382c',
+    glowHex: '#5effbe',
+    rgb: hexToRgb('#26e698'),
+    primary: hexToRgb('#26e698'),
+    secondary: hexToRgb('#9cffe0'),
+    accent: hexToRgb('#15382c'),
+    glow: hexToRgb('#5effbe'),
+  },
+  {
+    index: 5,
+    id: 'magenta',
+    name: 'Neon Rose',
+    hex: '#ff3d8b',
+    primaryHex: '#ff3d8b',
+    secondaryHex: '#ffc2dc',
+    accentHex: '#3c182a',
+    glowHex: '#ff78b0',
+    rgb: hexToRgb('#ff3d8b'),
+    primary: hexToRgb('#ff3d8b'),
+    secondary: hexToRgb('#ffc2dc'),
+    accent: hexToRgb('#3c182a'),
+    glow: hexToRgb('#ff78b0'),
+  },
+];
+
+export function getTeamColor(index = 0) {
+  const n = TEAM_COLORS.length;
+  const idx = (((index | 0) % n) + n) % n;
+  return TEAM_COLORS[idx];
+}

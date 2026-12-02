@@ -73,7 +73,19 @@ export class RTSCamera {
     this.viewProj = Mat4.create();
     this.invViewProj = Mat4.create();
 
+    this._shake = 0;
+    this._shakeTime = 0;
+
     this.updateMatrices();
+  }
+
+  /**
+   * Add transient impact camera shake (clamped <= 1.0) for heavy blasts & building collapses.
+   */
+  addShake(amount) {
+    const amt = Number(amount) || 0;
+    if (amt <= 0) return;
+    this._shake = clamp(this._shake + amt, 0, 1.0);
   }
 
   setAspect(width, height) {
@@ -154,14 +166,22 @@ export class RTSCamera {
   }
 
   /**
-   * Advance exponential damping and recompute matrices.
+   * Advance exponential damping, decay camera shake, and recompute matrices.
    */
   update(dt) {
-    const t = 1 - Math.exp(-this.damping * Math.max(0, dt));
+    const safeDt = Math.max(0, dt);
+    const t = 1 - Math.exp(-this.damping * safeDt);
     this.targetX = clamp(lerp(this.targetX, this.goalTargetX, t), this.worldMin, this.worldMax);
     this.targetZ = clamp(lerp(this.targetZ, this.goalTargetZ, t), this.worldMin, this.worldMax);
     this.height = clamp(lerp(this.height, this.goalHeight, t), this.minHeight, this.maxHeight);
     this.yaw = lerpAngle(this.yaw, this.goalYaw, t);
+
+    if (this._shake > 0.0005) {
+      this._shakeTime += safeDt;
+      this._shake *= Math.exp(-7.5 * safeDt);
+      if (this._shake < 0.001) this._shake = 0;
+    }
+
     this.updateMatrices();
   }
 
@@ -170,14 +190,25 @@ export class RTSCamera {
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
 
-    // At yaw=45 deg, eye sits SW of target looking NE (+X East, -Z North)
-    this.target[0] = this.targetX;
-    this.target[1] = 0;
-    this.target[2] = this.targetZ;
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
+    if (this._shake > 0.0005) {
+      const amp = this._shake * this._shake * 0.52 * (this.height / CAMERA_DEFAULTS.defaultHeight);
+      const st = this._shakeTime;
+      sx = (Math.sin(st * 67.3) + 0.5 * Math.cos(st * 113.7)) * amp;
+      sy = Math.sin(st * 83.1 + 1.3) * 0.45 * amp;
+      sz = (Math.cos(st * 71.9 + 0.7) + 0.5 * Math.sin(st * 127.3)) * amp;
+    }
 
-    this.eye[0] = this.targetX - sinY * horizDist;
-    this.eye[1] = this.height;
-    this.eye[2] = this.targetZ + cosY * horizDist;
+    // At yaw=45 deg, eye sits SW of target looking NE (+X East, -Z North)
+    this.target[0] = this.targetX + sx;
+    this.target[1] = sy;
+    this.target[2] = this.targetZ + sz;
+
+    this.eye[0] = this.targetX - sinY * horizDist + sx;
+    this.eye[1] = this.height + sy;
+    this.eye[2] = this.targetZ + cosY * horizDist + sz;
 
     Mat4.lookAt(this.view, this.eye, this.target, this.up);
     Mat4.perspective(this.proj, this.fovRad, this.aspect, this.near, this.far);

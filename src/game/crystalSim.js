@@ -9,7 +9,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp, lerp } from '../engine/math.js';
-import { CRYSTAL_CONFIG } from './config.js';
+import { CRYSTAL_CONFIG, FACTIONS } from './config.js';
 import { BIOME } from './mapGen.js';
 
 export const CRYSTAL_NONE = 0;
@@ -62,6 +62,10 @@ export class CrystalSim {
     this.seepTimer = 0;
     this.totalHarvested = 0;
     this.version = 0;
+    this.renderVersion = 0;
+    this._dirty = false;
+    this._simTick = 0;
+    this._spreadAccum = 0;
     this.corrosionAlertCooldown = 0;
 
     this.rootTexData = new Uint8Array(N * 4);
@@ -142,6 +146,7 @@ export class CrystalSim {
 
     this.amount[idx] = avail - harvested;
     this.totalHarvested += harvested;
+    this._dirty = true;
 
     if (this.amount[idx] <= 0) {
       this.amount[idx] = 0;
@@ -176,30 +181,42 @@ export class CrystalSim {
   }
 
   rebuildRenderData() {
-    const N = MAP_SIZE * MAP_SIZE;
+    const roots = this.roots;
+    const amount = this.amount;
+    const variant = this.variant;
+    const rootVariant = this.rootVariant;
+    const growthScale = this.growthScale;
+    const yawArr = this.yaw;
+    const phaseArr = this.phase;
+    const biomes = this.map.biomes;
+    const moisture = this.map.moisture;
+    const rootTexData = this.rootTexData;
+    const instBuf = this._instanceBuffer;
     let count = 0;
 
     for (let tz = 0; tz < MAP_SIZE; tz++) {
+      const rowOff = tz * MAP_SIZE;
       for (let tx = 0; tx < MAP_SIZE; tx++) {
-        const idx = tz * MAP_SIZE + tx;
-        const biome = this.map.biomes[idx];
-        let root = clamp(this.roots[idx], 0, 1);
+        const idx = rowOff + tx;
+        const biome = biomes[idx];
+        let root = clamp(roots[idx], 0, 1);
         if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) {
           root = 0;
-          this.roots[idx] = 0;
+          roots[idx] = 0;
         }
-        const amt = this.amount[idx];
-        const rv = this.variant[idx] || this.rootVariant[idx] || CRYSTAL_VIRIDIAN;
+        const amt = amount[idx];
+        const v = variant[idx];
+        const rv = v || rootVariant[idx] || CRYSTAL_VIRIDIAN;
 
         // Root texture RGBA matching TERRAIN_CEL_FS: R=Viridian, G=Voltaic, B=Moisture, A=255
-        const texOff = idx * 4;
-        const rootByte = clamp(Math.round(root * 255), 0, 255);
-        this.rootTexData[texOff] = rv === CRYSTAL_VIRIDIAN ? rootByte : 0;
-        this.rootTexData[texOff + 1] = rv === CRYSTAL_VOLTAIC ? rootByte : 0;
-        this.rootTexData[texOff + 2] = clamp(Math.round((this.map.moisture[idx] || 0) * 255), 0, 255);
-        this.rootTexData[texOff + 3] = 255;
+        const texOff = idx << 2;
+        const rootByte = root > 0 ? clamp(Math.round(root * 255), 0, 255) : 0;
+        rootTexData[texOff] = rv === CRYSTAL_VIRIDIAN ? rootByte : 0;
+        rootTexData[texOff + 1] = rv === CRYSTAL_VOLTAIC ? rootByte : 0;
+        rootTexData[texOff + 2] = clamp(Math.round((moisture[idx] || 0) * 255), 0, 255);
+        rootTexData[texOff + 3] = 255;
 
-        if (amt > 0 && this.variant[idx] !== CRYSTAL_NONE && count < MAX_CRYSTAL_INSTANCES) {
+        if (amt > 0 && v !== CRYSTAL_NONE && count < MAX_CRYSTAL_INSTANCES) {
           const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.95;
           const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.95;
           const wx = (tx + 0.5) * TILE_SIZE + jitterX;
@@ -213,26 +230,28 @@ export class CrystalSim {
             amt < 75 ? 0.88 + ((amt - 50) / 25) * 0.2 :
             1.08 + ((amt - 75) / 25) * 0.25;
 
-          const ease = this.growthScale[idx] > 0 ? this.growthScale[idx] : 1.0;
+          const ease = growthScale[idx] > 0 ? growthScale[idx] : 1.0;
           const scale = stageScale * ease;
 
           const out = count * CRYSTAL_INSTANCE_STRIDE;
-          this._instanceBuffer[out] = wx;
-          this._instanceBuffer[out + 1] = wy;
-          this._instanceBuffer[out + 2] = wz;
-          this._instanceBuffer[out + 3] = scale;
-          this._instanceBuffer[out + 4] = this.yaw[idx];
-          this._instanceBuffer[out + 5] = this.phase[idx];
-          this._instanceBuffer[out + 6] = this.variant[idx];
-          this._instanceBuffer[out + 7] = 2.0 + (idx % 250);
+          instBuf[out] = wx;
+          instBuf[out + 1] = wy;
+          instBuf[out + 2] = wz;
+          instBuf[out + 3] = scale;
+          instBuf[out + 4] = yawArr[idx];
+          instBuf[out + 5] = phaseArr[idx];
+          instBuf[out + 6] = v;
+          instBuf[out + 7] = 2.0 + (idx % 250);
           count++;
         }
       }
     }
 
     this.instanceCount = count;
-    this.instanceData = this._instanceBuffer.subarray(0, count * CRYSTAL_INSTANCE_STRIDE);
+    this.instanceData = instBuf.subarray(0, count * CRYSTAL_INSTANCE_STRIDE);
+    this._dirty = false;
     this.version++;
+    this.renderVersion++;
   }
 }
 
@@ -414,79 +433,118 @@ export function updateCrystalSim(sim, dt) {
   const buildingGrid = sim.pathfinder ? sim.pathfinder.buildingGrid : null;
   const N = MAP_SIZE * MAP_SIZE;
 
-  // 1. Update elastic growth animation for newly sprouted crystals (0.1 -> 1.0 over 1.2s)
-  for (let i = 0; i < N; i++) {
-    if (cs.amount[i] > 0 && cs.growthScale[i] < 1.0) {
-      cs.growthScale[i] = Math.min(1.0, cs.growthScale[i] + dt / 1.2);
+  // Always apply radiation / Chitin regen hazards at full 20 Hz
+  applyEnvironmentalHazards(sim, dt);
+
+  // Accumulate dt and throttle 144x144 spread + GPU render buffer rebuilds to 4 Hz (every 5th tick)
+  cs._simTick = (cs._simTick || 0) + 1;
+  cs._spreadAccum = (cs._spreadAccum || 0) + dt;
+  cs.seepTimer += dt;
+
+  const shouldSpread = cs._simTick % 5 === 0 || cs._spreadAccum >= 0.249;
+  const shouldSeep = cs.seepTimer >= CRYSTAL_CONFIG.seepPulseInterval;
+
+  if (!shouldSpread && !shouldSeep) {
+    if (cs._dirty) {
+      cs.rebuildRenderData();
     }
+    return;
   }
 
-  // 2. Underground root spread & crystal maturation
-  const baseSpreadRate = 0.14 / (CRYSTAL_CONFIG.spreadInterval * 0.625); // ~0.14 root/sec baseline
-  const baseMaturationRate = 0.9; // amount/sec
+  let needsRebuild = Boolean(cs._dirty);
 
-  for (let tz = 0; tz < MAP_SIZE; tz++) {
-    for (let tx = 0; tx < MAP_SIZE; tx++) {
-      const idx = tz * MAP_SIZE + tx;
-      const amt = cs.amount[idx];
-      if (amt <= 0) continue;
+  if (shouldSpread) {
+    const stepDt = cs._spreadAccum;
+    cs._spreadAccum = 0;
 
-      const v = cs.variant[idx];
-      const variantMult = v === CRYSTAL_VOLTAIC ? 0.65 : 1.0;
-      const selfMoistMult = getMoistureFactor(map.moisture[idx]);
+    // 1. Update elastic growth animation for newly sprouted crystals (0.1 -> 1.0 over 1.2s)
+    const amount = cs.amount;
+    const growthScale = cs.growthScale;
+    const roots = cs.roots;
+    const variant = cs.variant;
+    const rootVariant = cs.rootVariant;
+    const amountFrac = cs.amountFrac;
+    const moisture = map.moisture;
 
-      // Grow existing surface crystal up to maxAmount
-      if (amt < CRYSTAL_CONFIG.maxAmount) {
-        cs.amountFrac[idx] += baseMaturationRate * selfMoistMult * variantMult * dt;
-        if (cs.amountFrac[idx] >= 1.0) {
-          const add = Math.floor(cs.amountFrac[idx]);
-          cs.amountFrac[idx] -= add;
-          cs.amount[idx] = Math.min(CRYSTAL_CONFIG.maxAmount, amt + add);
-        }
+    for (let i = 0; i < N; i++) {
+      if (amount[i] > 0 && growthScale[i] < 1.0) {
+        growthScale[i] = Math.min(1.0, growthScale[i] + stepDt / 1.2);
+        needsRebuild = true;
       }
+    }
 
-      // Maintain own root saturation
-      if (cs.roots[idx] < 1.0) {
-        cs.roots[idx] = Math.min(1.0, cs.roots[idx] + 0.2 * dt);
-      }
+    // 2. Underground root spread & crystal maturation
+    const baseSpreadRate = 0.14 / (CRYSTAL_CONFIG.spreadInterval * 0.625); // ~0.14 root/sec baseline
+    const baseMaturationRate = 0.9; // amount/sec
 
-      // Spread roots into neighboring tiles (proportional to density)
-      const densityFactor = 0.45 + 0.55 * (amt / CRYSTAL_CONFIG.maxAmount);
-      const emitStrength = baseSpreadRate * variantMult * densityFactor * dt;
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      const rowOff = tz * MAP_SIZE;
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = rowOff + tx;
+        const amt = amount[idx];
+        if (amt <= 0) continue;
 
-      for (let d = 0; d < DIRS_8.length; d++) {
-        const [dx, dz, weight] = DIRS_8[d];
-        const nx = tx + dx;
-        const nz = tz + dz;
-        if (!map.inBounds(nx, nz)) continue;
-        const nIdx = nz * MAP_SIZE + nx;
-        if (!cs.canTileGrowCrystal(nx, nz, buildingGrid)) continue;
+        const v = variant[idx];
+        const variantMult = v === CRYSTAL_VOLTAIC ? 0.65 : 1.0;
+        const selfMoistMult = getMoistureFactor(moisture[idx]);
 
-        const nMoistMult = getMoistureFactor(map.moisture[nIdx]);
-        const deltaRoot = emitStrength * weight * nMoistMult;
-        if (cs.roots[nIdx] < 1.0) {
-          cs.roots[nIdx] = Math.min(1.0, cs.roots[nIdx] + deltaRoot);
-          if (!cs.rootVariant[nIdx]) cs.rootVariant[nIdx] = v;
+        // Grow existing surface crystal up to maxAmount
+        if (amt < CRYSTAL_CONFIG.maxAmount) {
+          amountFrac[idx] += baseMaturationRate * selfMoistMult * variantMult * stepDt;
+          if (amountFrac[idx] >= 1.0) {
+            const add = Math.floor(amountFrac[idx]);
+            amountFrac[idx] -= add;
+            amount[idx] = Math.min(CRYSTAL_CONFIG.maxAmount, amt + add);
+            needsRebuild = true;
+          }
         }
 
-        // Sprout new surface crystal once root > 0.45
-        if (cs.amount[nIdx] === 0 && cs.roots[nIdx] > 0.45) {
-          cs.amount[nIdx] = 8;
-          cs.variant[nIdx] = cs.rootVariant[nIdx] || v;
-          cs.growthScale[nIdx] = 0.1;
+        // Maintain own root saturation
+        if (roots[idx] < 1.0) {
+          roots[idx] = Math.min(1.0, roots[idx] + 0.2 * stepDt);
+          needsRebuild = true;
+        }
+
+        // Spread roots into neighboring tiles (proportional to density)
+        const densityFactor = 0.45 + 0.55 * (amt / CRYSTAL_CONFIG.maxAmount);
+        const emitStrength = baseSpreadRate * variantMult * densityFactor * stepDt;
+
+        for (let d = 0; d < DIRS_8.length; d++) {
+          const [dx, dz, weight] = DIRS_8[d];
+          const nx = tx + dx;
+          const nz = tz + dz;
+          if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
+          const nIdx = nz * MAP_SIZE + nx;
+          if (!cs.canTileGrowCrystal(nx, nz, buildingGrid)) continue;
+
+          const nMoistMult = getMoistureFactor(moisture[nIdx]);
+          const deltaRoot = emitStrength * weight * nMoistMult;
+          if (roots[nIdx] < 1.0) {
+            roots[nIdx] = Math.min(1.0, roots[nIdx] + deltaRoot);
+            if (!rootVariant[nIdx]) rootVariant[nIdx] = v;
+            needsRebuild = true;
+          }
+
+          // Sprout new surface crystal once root > 0.45
+          if (amount[nIdx] === 0 && roots[nIdx] > 0.45) {
+            amount[nIdx] = 8;
+            variant[nIdx] = rootVariant[nIdx] || v;
+            growthScale[nIdx] = 0.1;
+            needsRebuild = true;
+          }
         }
       }
     }
   }
 
   // 3. Seep Mother Node periodic spore regrowth pulse (every 18s)
-  cs.seepTimer += dt;
-  if (cs.seepTimer >= CRYSTAL_CONFIG.seepPulseInterval) {
+  if (shouldSeep) {
     cs.seepTimer -= CRYSTAL_CONFIG.seepPulseInterval;
+    needsRebuild = true;
     for (const node of map.seepNodes) {
       if (sim.effects) {
         const { x: wx, z: wz } = map.tileToWorld(node.tx, node.tz);
-        sim.effects.push({
+        const fx = {
           type: 'spore_pulse',
           x: wx,
           y: map.getHeightAtWorld(wx, wz) + 0.4,
@@ -495,7 +553,9 @@ export function updateCrystalSim(sim, dt) {
           radius: 7.0,
           life: 1.4,
           maxLife: 1.4,
-        });
+        };
+        if (typeof sim.pushEffect === 'function') sim.pushEffect(fx);
+        else sim.effects.push(fx);
       }
 
       for (let dz = -3; dz <= 3; dz++) {
@@ -527,11 +587,10 @@ export function updateCrystalSim(sim, dt) {
     }
   }
 
-  // 4. Radiation hazard DPS on unshielded units standing on dense crystal tiles
-  applyEnvironmentalHazards(sim, dt);
-
-  // 5. Rebuild GPU-ready root texture & instanced crystal array
-  cs.rebuildRenderData();
+  // 4. Rebuild GPU-ready root texture & instanced crystal array only when modified
+  if (needsRebuild) {
+    cs.rebuildRenderData();
+  }
 }
 
 /**
@@ -547,12 +606,45 @@ export function applyEnvironmentalHazards(sim, dt) {
   for (let i = sim.units.length - 1; i >= 0; i--) {
     const u = sim.units[i];
     if (!u || u.hp <= 0) continue;
-    const wasTakingRad = Boolean(u.takingRad);
     u.takingRad = false;
-    if (u.radResist >= 1.0) continue;
+
+    const teamState = sim.teams?.[u.team];
+    const factionDef = teamState ? FACTIONS[teamState.faction] : null;
 
     const { tx, tz } = map.worldToTile(u.x, u.z);
     const idx = tz * MAP_SIZE + tx;
+
+    // Bio-synthetic Vitrix symbionts (e.g. Chitin Covenant) regenerate HP on Vitrix roots/crystals
+    if (factionDef && factionDef.vitrixRegen > 0) {
+      if (cs.roots[idx] > 0.15 || cs.amount[idx] > 0) {
+        if (u.hp < u.maxHp) {
+          u.hp = Math.min(u.maxHp, u.hp + factionDef.vitrixRegen * dt);
+          u._bioHealTimer = Math.max(0, (u._bioHealTimer || 0) - dt);
+          if (u._bioHealTimer <= 0) {
+            u._bioHealTimer = 0.55;
+            const fx = {
+              type: 'bio_spark',
+              x: u.x,
+              y: (u.y ?? map.getHeightAtWorld(u.x, u.z)) + 0.7,
+              z: u.z,
+              variant: CRYSTAL_VIRIDIAN,
+              color: '#9eff38',
+              radius: 0.9,
+              life: 0.4,
+              maxLife: 0.4,
+            };
+            if (typeof sim.pushEffect === 'function') {
+              sim.pushEffect(fx);
+            } else if (sim.effects) {
+              sim.effects.push(fx);
+            }
+          }
+        }
+      }
+    }
+
+    if (factionDef?.vitrixImmune || u.radResist >= 1.0) continue;
+
     const amt = cs.amount[idx];
     if (amt >= 20 && cs.variant[idx] !== CRYSTAL_NONE) {
       const baseDps = cs.variant[idx] === CRYSTAL_VOLTAIC
