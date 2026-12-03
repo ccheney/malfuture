@@ -1941,7 +1941,7 @@ export class Wave2Renderer {
         const warnPulse = 0.55 + 0.45 * Math.sin(time * 12.0);
         this._pushGroundQuad(gx, gy + 0.05, gz, (gv.radius ?? 5.0) * warnPulse, [1.0, 0.58, 0.16], 1.8, 0.72, 3.0, 0);
       } else if (gv.suppressed || gv.tapped) {
-        this._pushGroundQuad(gx, gy + 0.05, gz, 2.8, PALETTE.vitrix.voltaicMid, 1.35, 0.42, 3.0, 0);
+        this._pushGroundQuad(gx, gy + 0.05, gz, 2.4, PALETTE.vitrix.voltaicMid, 1.15, 0.26, 1.0, 0);
       }
     }
 

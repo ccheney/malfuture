@@ -1890,6 +1890,7 @@ async function main() {
     orbital_warning: '☄ ORBITAL DERELICT RE-ENTRY WARNING',
     ion_storm: '⚡ VITRIX ION STORM INBOUND',
     bridge_destroyed: '✕ TRANSIT BRIDGE COLLAPSED',
+    path_blocked: '⚠ HARVESTER / SALVAGER PATH BLOCKED — CLEAR OBSTRUCTION OR BUILD A GATE — [B] JUMP',
   };
 
   const dispatchAudioCues = () => {
@@ -1910,7 +1911,11 @@ async function main() {
         const wz = ev.wz ?? ev.z;
         switch (ev.kind) {
           case 'announce': {
-            if (ev.cue) audio.playAnnouncement?.(ev.cue, fac);
+            if (ev.cue === 'path_blocked') {
+              audio.playAlert?.(fac);
+            } else if (ev.cue) {
+              audio.playAnnouncement?.(ev.cue, fac);
+            }
             if (ev.pingKind) {
               audio.playRadarPing?.(ev.pingKind, fac);
               handledAlert = true;

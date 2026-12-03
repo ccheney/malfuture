@@ -42,6 +42,9 @@ export class BootSplashController {
     this.audioBtn = typeof document !== 'undefined' ? document.getElementById('boot-audio-btn') : null;
     this.audioTitleEl = typeof document !== 'undefined' ? document.getElementById('boot-audio-title') : null;
     this.audioKickerEl = this.audioBtn?.querySelector?.('.boot-audio-kicker') || null;
+    this.startWrap = typeof document !== 'undefined' ? document.getElementById('boot-start-wrap') : null;
+    this.startBtn = typeof document !== 'undefined' ? document.getElementById('boot-start-btn') : null;
+    this.hintEl = this.root?.querySelector?.('.boot-hint') || null;
 
     this._startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this._targetPct = 4;
@@ -52,6 +55,8 @@ export class BootSplashController {
     this._floorTimer = null;
     this._dismissed = false;
     this._dismissing = false;
+    this._readyToStart = false;
+    this._startResolver = null;
     this._tipIndex = Math.floor(Math.random() * BOOT_TACTICAL_TIPS.length);
 
     this._embers = [];
@@ -79,6 +84,20 @@ export class BootSplashController {
       this.syncAudio();
     };
 
+    this._onStartBtnClick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this._triggerStart();
+    };
+
+    this._onKeyDown = (e) => {
+      if (!this._readyToStart || this._dismissed || this._dismissing) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this._triggerStart();
+      }
+    };
+
     this._onResize = () => this._resizeCanvas();
 
     if (this.root) {
@@ -92,11 +111,21 @@ export class BootSplashController {
     }
   }
 
+  _triggerStart() {
+    if (!this._readyToStart || this._dismissed || this._dismissing) return;
+    this._unlockMusic();
+    const resolve = this._startResolver;
+    this._startResolver = null;
+    resolve?.();
+  }
+
   _bindEvents() {
     this.root?.addEventListener('pointerdown', this._onRootPointerDown);
     this.audioBtn?.addEventListener('click', this._onAudioBtnClick);
+    this.startBtn?.addEventListener('click', this._onStartBtnClick);
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', this._onResize);
+      window.addEventListener('keydown', this._onKeyDown);
     }
     this._tipTimer = setInterval(() => {
       this._tipIndex = (this._tipIndex + 1) % BOOT_TACTICAL_TIPS.length;
@@ -389,9 +418,9 @@ export class BootSplashController {
     }
   }
 
-  async complete({ instant = false } = {}) {
+  async complete({ instant = false, waitForStart = true } = {}) {
     if (this._dismissed) return;
-    this.setStage(100, 'COMMAND LINK READY');
+    this.setStage(100, 'SYSTEMS ONLINE — READY TO DEPLOY');
 
     if (instant) {
       this.skipImmediate();
@@ -399,13 +428,25 @@ export class BootSplashController {
     }
 
     const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - this._startedAt;
-    const waitMs = Math.max(0, this.minDisplayMs - elapsed);
+    const minWait = Math.min(this.minDisplayMs, 750);
+    const waitMs = Math.max(0, minWait - elapsed);
     if (waitMs > 0) {
       await new Promise((resolve) => {
         this._floorTimer = setTimeout(resolve, waitMs);
       });
     }
     if (this._dismissed) return;
+
+    if (waitForStart && this.startBtn) {
+      this._readyToStart = true;
+      if (this.startWrap) this.startWrap.hidden = false;
+      if (this.hintEl) this.hintEl.textContent = 'PRESS ENTER OR CLICK START COMMAND';
+      this.startBtn.focus?.({ preventScroll: true });
+      await new Promise((resolve) => {
+        this._startResolver = resolve;
+      });
+      if (this._dismissed) return;
+    }
 
     this._dismissing = true;
     if (this.root) {
@@ -423,16 +464,23 @@ export class BootSplashController {
 
   skipImmediate() {
     if (this._dismissed) return;
+    const resolve = this._startResolver;
+    this._startResolver = null;
     if (typeof document !== 'undefined') {
       document.body?.classList.remove('is-booting');
     }
     this.destroy();
+    resolve?.();
   }
 
   destroy() {
     if (this._dismissed) return;
     this._dismissed = true;
     this._dismissing = false;
+    this._readyToStart = false;
+    const resolve = this._startResolver;
+    this._startResolver = null;
+    resolve?.();
     if (this._rafId != null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this._rafId);
       this._rafId = null;
@@ -451,8 +499,10 @@ export class BootSplashController {
     }
     this.root?.removeEventListener('pointerdown', this._onRootPointerDown);
     this.audioBtn?.removeEventListener('click', this._onAudioBtnClick);
+    this.startBtn?.removeEventListener('click', this._onStartBtnClick);
     if (typeof window !== 'undefined') {
       window.removeEventListener('resize', this._onResize);
+      window.removeEventListener('keydown', this._onKeyDown);
     }
     if (this.root) {
       this.root.classList.remove('is-dismissing');

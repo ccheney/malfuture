@@ -4918,6 +4918,45 @@ export class ComicRenderer {
         this._pushGroundLine(fpX1, fpY10, fpZ0, fpX1, fpY11, fpZ1, 0.09, fpCol, 1.15, 0.92, 1);
         this._pushGroundLine(fpX1, fpY11, fpZ1, fpX0, fpY01, fpZ1, 0.09, fpCol, 1.15, 0.92, 1);
         this._pushGroundLine(fpX0, fpY01, fpZ1, fpX0, fpY00, fpZ0, 0.09, fpCol, 1.15, 0.92, 1);
+
+        // Draw reserved South Unit Exit / Harvester Dock keep-clear apron for ghost and nearby structures
+        const apronCol = [1.0, 0.72, 0.16];
+        const pushApronBox = (atx, atz, apw) => {
+          if (atz < 0 || atz >= MAP_SIZE) return;
+          const ax0 = atx * TILE_SIZE + 0.08;
+          const ax1 = (atx + apw) * TILE_SIZE - 0.08;
+          const az0 = atz * TILE_SIZE + 0.08;
+          const az1 = (atz + 1) * TILE_SIZE - 0.08;
+          const y00 = this.sampleTerrainHeight(ax0, az0) + 0.15;
+          const y10 = this.sampleTerrainHeight(ax1, az0) + 0.15;
+          const y11 = this.sampleTerrainHeight(ax1, az1) + 0.15;
+          const y01 = this.sampleTerrainHeight(ax0, az1) + 0.15;
+          this._pushGroundLine(ax0, y00, az0, ax1, y10, az0, 0.06, apronCol, 1.0, 0.72, 1);
+          this._pushGroundLine(ax1, y10, az0, ax1, y11, az1, 0.06, apronCol, 1.0, 0.72, 1);
+          this._pushGroundLine(ax1, y11, az1, ax0, y01, az1, 0.06, apronCol, 1.0, 0.72, 1);
+          this._pushGroundLine(ax0, y01, az1, ax0, y00, az0, 0.06, apronCol, 1.0, 0.72, 1);
+          for (let dx = 1; dx < apw; dx++) {
+            const mx = (atx + dx) * TILE_SIZE;
+            const ym0 = this.sampleTerrainHeight(mx, az0) + 0.14;
+            const ym1 = this.sampleTerrainHeight(mx, az1) + 0.14;
+            this._pushGroundLine(mx, ym0, az0, mx, ym1, az1, 0.04, apronCol, 0.85, 0.48, 1);
+          }
+        };
+
+        if (sim?.hasExitApron?.(placement.type)) {
+          pushApronBox(placement.tx, placement.tz + ph, pw);
+        }
+        const gcx = placement.tx + pw * 0.5;
+        const gcz = placement.tz + ph * 0.5;
+        for (let bi = 0; bi < buildings.length; bi++) {
+          const b = buildings[bi];
+          if (!b || b.hp <= 0 || !sim?.hasExitApron?.(b.type)) continue;
+          const bw = b.w ?? BUILDINGS[b.type]?.w ?? 2;
+          const bh = b.h ?? BUILDINGS[b.type]?.h ?? 2;
+          if (Math.hypot((b.tx + bw * 0.5) - gcx, (b.tz + bh * 0.5) - gcz) <= 24) {
+            pushApronBox(b.tx, b.tz + bh, bw);
+          }
+        }
       }
 
       // Ghost Expansion Preview Ring showing how much NEW territory this structure will add
@@ -5814,13 +5853,13 @@ export class ComicRenderer {
     // 4d. 3D Volumetric Precipitation & Wind Streaks (rain, downpour, snow, blizzard, windstorm)
     this._drawWeatherParticles(sim, camera, time);
 
-    // 5. Salvage Relay Ground Rings + Active Orbital Pass Footprint + UI Ripples
+    // 5. Salvage Relay Corner Capture Brackets + Explored Scrap Field Ticks + Tiered Yard Brackets
     const salvageList = sim?.salvageNodes || [];
     for (let i = 0; i < salvageList.length; i++) {
       const sn = salvageList[i];
       if (!sn || !this._isBuildingExplored(sim, sn.tx, sn.tz, 1, 1)) continue;
       const y = (sn.y ?? this.sampleTerrainHeight(sn.x, sn.z)) + 0.08;
-      const r = 3.2;
+      const r = 3.35;
       const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
       const col = sn.owner >= 0
         ? (sn.owner === localTeam
@@ -5831,11 +5870,22 @@ export class ComicRenderer {
         : sn.captureProgress > 0
           ? PALETTE.fx.gold
           : PALETTE.factions.ironbloom.secondary;
-      const pulse = sn.captureProgress > 0 ? 0.65 + 0.35 * Math.sin(time * 9) : 0.55;
-      this._pushFxQuad([sn.x - r, y, sn.z - r], [sn.x + r, y, sn.z - r], [sn.x + r, y, sn.z + r], [sn.x - r, y, sn.z + r], col, 0.9, pulse, 3.0, 1);
+      const pulse = sn.captureProgress > 0 ? 0.72 + 0.28 * Math.sin(time * 9) : 0.74;
+      const prog = sn.owner >= 0 ? 1.0 : clamp(sn.captureProgress || 0, 0, 1);
+      const ownedFlag = sn.owner >= 0 ? 1.0 : 0.0;
+      this._pushFxQuad([sn.x - r, y, sn.z - r], [sn.x + r, y, sn.z - r], [sn.x + r, y, sn.z + r], [sn.x - r, y, sn.z + r], col, 1.05, pulse, 8.0, 1, prog, ownedFlag);
+
+      // 4 slim vertical corner telemetry pins marking the capture perimeter
+      const pinOff = 2.48;
+      const pinH = sn.captureProgress > 0 && sn.owner < 0 ? 2.1 : 1.25;
+      for (let czSign = -1; czSign <= 1; czSign += 2) {
+        for (let cxSign = -1; cxSign <= 1; cxSign += 2) {
+          this._pushVerticalColumn(sn.x + cxSign * pinOff, y, sn.z + czSign * pinOff, pinH, 0.085, camera, col, 1.45, 0.48);
+        }
+      }
     }
 
-    // Explored Scrap Field perimeter beacons & Tier 2-4 Construction Yard prestige rings
+    // Explored Scrap Field industrial caution ticks & Tier 2-4 Construction Yard architectural brackets
     const scrapList = sim?.scrapFields || [];
     for (let i = 0; i < scrapList.length; i++) {
       const sf = scrapList[i];
@@ -5847,8 +5897,8 @@ export class ComicRenderer {
       if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
       const sy = (sf.y ?? this.sampleTerrainHeight(sx, sz)) + 0.06;
       const frac = clamp((sf.amount || 0) / Math.max(1, sf.maxAmount || 3200), 0, 1);
-      const r = 1.9 * (0.45 + 0.55 * frac);
-      this._pushFxQuad([sx - r, sy, sz - r], [sx + r, sy, sz - r], [sx + r, sy, sz + r], [sx - r, sy, sz + r], PALETTE.fx.explosionCore, 0.72, 0.36, 3.0, 1);
+      const r = 1.95 * (0.45 + 0.55 * frac);
+      this._pushFxQuad([sx - r, sy, sz - r], [sx + r, sy, sz - r], [sx + r, sy, sz + r], [sx - r, sy, sz + r], PALETTE.fx.explosionCore, 0.65, 0.42, 14.0, 1, 0.0, frac);
     }
 
     const yardBldgs = sim?.buildings || [];
@@ -5863,10 +5913,10 @@ export class ComicRenderer {
       const bx = b.x ?? ((btx + 1.5) * TILE_SIZE);
       const bz = b.z ?? ((btz + 1.5) * TILE_SIZE);
       const by = (b.y ?? this.sampleTerrainHeight(bx, bz)) + 0.07;
-      const r = 3.25 + (tier - 1) * 0.22;
+      const r = 3.45 + (tier - 1) * 0.16;
       const tierCol = tier >= 4 ? PALETTE.vitrix.voltaicCore : PALETTE.fx.gold;
-      const pulse = 0.34 + 0.08 * tier + 0.08 * Math.sin(time * 2.4 + i);
-      this._pushFxQuad([bx - r, by, bz - r], [bx + r, by, bz - r], [bx + r, by, bz + r], [bx - r, by, bz + r], tierCol, 0.85 + (tier - 1) * 0.15, pulse, 3.0, 1);
+      const pulse = 0.42 + 0.08 * tier + 0.06 * Math.sin(time * 2.4 + i);
+      this._pushFxQuad([bx - r, by, bz - r], [bx + r, by, bz - r], [bx + r, by, bz + r], [bx - r, by, bz + r], tierCol, 0.85 + (tier - 1) * 0.15, pulse, 14.0, 1, 1.0, tier / 4.0);
     }
 
     // Active Recon Sweep Tactical Phosphor Radar Discs + Enemy Contact Pings

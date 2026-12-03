@@ -1013,6 +1013,16 @@ export class ExpansionRenderer {
     );
   }
 
+  _pushGroundGlyph(cx, cy, cz, radius, col, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0) {
+    this._pushFxQuad(
+      [cx - radius, cy, cz - radius],
+      [cx + radius, cy, cz - radius],
+      [cx + radius, cy, cz + radius],
+      [cx - radius, cy, cz + radius],
+      col, emissive, alpha, mode, skipDepth, paramY, paramZ,
+    );
+  }
+
   _spawnParticle(p) {
     if (this._particles.length < MAX_EXP_PARTICLES) {
       this._particles.push(p);
@@ -1132,7 +1142,7 @@ export class ExpansionRenderer {
     const { minX, maxX, minZ, maxZ } = bounds;
     const inBounds = (wx, wz, pad = 12.0) => wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
 
-    // 1. Singularity Cores: Tall translucent holo-beacon + FoW carrier halo
+    // 1. Singularity Cores: Rotating diamond energy sigil + orbiting motes + tall holo-beacon
     const relics = sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
     for (let i = 0; i < relics.length; i++) {
       const r = relics[i];
@@ -1148,20 +1158,29 @@ export class ExpansionRenderer {
         const wy = this._sampleHeight(sim, wx, wz) + 0.16;
         const pulse = 0.72 + 0.28 * Math.sin(time * 6.5 + i);
         const haloCol = [1.0, 0.84, 0.28];
-        const magCol = [1.0, 0.24, 0.72];
         // Visible even in FoW (skipDepth = 1)
-        this._pushRing(wx, wy, wz, 2.2 * pulse, haloCol, 2.0, 0.95, 1);
-        this._pushRing(wx, wy + 0.12, wz, 1.45, magCol, 1.8, 0.85, 1);
+        this._pushGroundGlyph(wx, wy, wz, 2.55 * pulse, haloCol, 2.0, 0.95, 9.0, 1, 1.0, i * 1.3);
         this._pushVerticalColumn(wx, wy, wz, 24.0, 0.65 * pulse, camera, haloCol, 2.0, 0.48, 1);
         this._pushVerticalColumn(wx, wy, wz, 24.0, 0.28, camera, [1.0, 0.96, 0.78], 2.4, 0.76, 1);
         this._pushBillboard(wx, wy + 4.8 + Math.sin(time * 3.5) * 0.3, wz, 0.95, 0.95, camera, haloCol, 2.3, 0.95, 1.0, 1);
+        for (let m = 0; m < 3; m++) {
+          const ang = time * 2.6 + (m * Math.PI * 2) / 3 + i;
+          const my = wy + 0.8 + ((time * 1.4 + m * 1.1) % 3.2);
+          this._pushBillboard(wx + Math.cos(ang) * 1.35, my, wz + Math.sin(ang) * 1.35, 0.26, 0.26, camera, [0.45, 0.98, 1.0], 2.2, 0.88, 1.0, 1);
+        }
       } else if (!r.socketBuildingId && (r.exposed || this._isExplored(sim, wx, wz))) {
         const wy = this._sampleHeight(sim, wx, wz) + 0.14;
         const pulse = 0.75 + 0.25 * Math.sin(time * 4.2 + i);
         const beaconCol = [1.0, 0.82, 0.30];
-        this._pushRing(wx, wy, wz, 1.8 + 0.3 * Math.sin(time * 3.0), beaconCol, 1.6, 0.82, r.exposed ? 1 : 0);
-        this._pushVerticalColumn(wx, wy, wz, 18.0, 0.45 * pulse, camera, beaconCol, 1.7, 0.36, r.exposed ? 1 : 0);
-        this._pushVerticalColumn(wx, wy, wz, 18.0, 0.18, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.62, r.exposed ? 1 : 0);
+        const sd = r.exposed ? 1 : 0;
+        this._pushGroundGlyph(wx, wy, wz, 2.25 + 0.22 * Math.sin(time * 3.0), beaconCol, 1.65, 0.9, 9.0, sd, 0.0, i * 1.3);
+        this._pushVerticalColumn(wx, wy, wz, 18.0, 0.45 * pulse, camera, beaconCol, 1.7, 0.36, sd);
+        this._pushVerticalColumn(wx, wy, wz, 18.0, 0.18, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.62, sd);
+        for (let m = 0; m < 3; m++) {
+          const ang = time * 1.85 + (m * Math.PI * 2) / 3 + i;
+          const my = wy + 0.6 + ((time * 0.95 + m * 1.1) % 3.2);
+          this._pushBillboard(wx + Math.cos(ang) * 1.25, my, wz + Math.sin(ang) * 1.25, 0.22, 0.22, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.85, 1.0, sd);
+        }
       } else if (r.socketBuildingId != null && (r.exposed || this._isExplored(sim, wx, wz))) {
         const b = (sim?.buildings || []).find((bd) => bd && bd.id === r.socketBuildingId && bd.hp > 0);
         if (b) { wx = b.x ?? wx; wz = b.z ?? wz; }
@@ -1184,7 +1203,7 @@ export class ExpansionRenderer {
       if (isFalling) {
         const prog = clamp(c.fallProgress ?? 0.5, 0, 1);
         const dropY = groundY + (1.0 - prog) * 34.0;
-        this._pushRing(wx, groundY, wz, 1.8 * (1.2 - prog * 0.4), [1.0, 0.58, 0.16], 1.8, 0.9, 1);
+        this._pushGroundGlyph(wx, groundY, wz, 2.1 * (1.2 - prog * 0.4), [1.0, 0.58, 0.16], 1.8, 0.92, 10.0, 1, 1.0, i * 0.9);
         this._pushBeamRibbon(wx, dropY + 1.2, wz, wx, dropY + 14.0, wz, 0.45, camera, [1.0, 0.52, 0.14], 2.0, 0.78, 0);
       } else if (this._isExplored(sim, wx, wz)) {
         const col = c.decoyArmed
@@ -1194,8 +1213,9 @@ export class ExpansionRenderer {
             : c.type === 'vitrix_canister' || c.type === 'nano_kit'
               ? PALETTE.vitrix.viridianCore
               : PALETTE.vitrix.voltaicCore;
-        const r = 1.15 + 0.15 * Math.sin(time * 4.5 + i);
-        this._pushRing(wx, groundY, wz, r, col, 1.4, 0.72, 0);
+        const r = 1.45 + 0.12 * Math.sin(time * 4.5 + i);
+        this._pushGroundGlyph(wx, groundY, wz, r, col, 1.45, 0.84, 10.0, 0, 0.0, i * 0.9);
+        this._pushBillboard(wx, groundY + 1.35 + Math.sin(time * 3.5 + i) * 0.25, wz, 0.36, 0.36, camera, col, 1.85, 0.85, 1.0, 0);
       }
     }
 
@@ -1209,7 +1229,15 @@ export class ExpansionRenderer {
       const wy = this._sampleHeight(sim, wx, wz) + 0.14;
       const locked = !v.cracked && !v.opened;
       const col = locked ? PALETTE.fx.attackRed : PALETTE.fx.gold;
-      this._pushRing(wx, wy, wz, 2.7, col, 1.4, locked ? 0.65 : 0.45, 0);
+      const seed = i * 0.7;
+      this._pushGroundGlyph(wx, wy, wz, 3.0, col, 1.5, locked ? 0.82 : 0.62, 11.0, 0, locked ? 1.0 : 0.0, seed);
+      if (locked) {
+        const rot = time * 0.22 + seed;
+        for (let k = 0; k < 6; k++) {
+          const ang = rot + (k * Math.PI) / 3;
+          this._pushVerticalColumn(wx + Math.cos(ang) * 2.35, wy, wz + Math.sin(ang) * 2.35, 1.4, 0.10, camera, col, 1.8, 0.48, 0);
+        }
+      }
     }
 
     // 3. Tech Landmarks, Sacred Resonators & Garrison Banners / Muzzle Slits
@@ -1222,8 +1250,18 @@ export class ExpansionRenderer {
       if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
       const wy = (lm.y ?? this._sampleHeight(sim, wx, wz)) + 0.14;
       const owner = lm.owner ?? lm.team ?? -1;
-      const col = owner >= 0 ? this._getTeamColors(sim, owner).primary : PALETTE.fx.gold;
-      this._pushRing(wx, wy, wz, 3.1, col, 1.3, 0.72, 0);
+      const owned = owner >= 0;
+      const col = owned ? this._getTeamColors(sim, owner).primary : PALETTE.vitrix.voltaicCore;
+      const seed = i * 1.1;
+      this._pushGroundGlyph(wx, wy, wz, 3.45, col, 1.4, 0.84, 12.0, 0, owned ? 1.0 : 0.0, seed);
+      const rot = time * (owned ? 0.55 : 0.34) + seed;
+      for (let v = 0; v < 3; v++) {
+        const va = rot + Math.PI * 0.5 + (v * Math.PI * 2) / 3;
+        // Match equilateral triangle vertex radius (0.831 * 3.45 ≈ 2.86), noting shader UV y=+Z
+        const vx = wx + Math.cos(va) * 2.86;
+        const vz = wz - Math.sin(va) * 2.86;
+        this._pushVerticalColumn(vx, wy, vz, 5.2, 0.09, camera, col, 1.7, 0.38, 0);
+      }
     }
 
     const sacredSites = sim?.worldMechanics?.sacredSites || sim?.sacredSites || sim?.map?.sacredSites || [];
@@ -1235,12 +1273,18 @@ export class ExpansionRenderer {
       if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
       const wy = (sr.y ?? this._sampleHeight(sim, wx, wz)) + 0.25;
       const owner = sr.owner ?? sr.team ?? -1;
-      const col = owner >= 0 ? this._getTeamColors(sim, owner).primary : PALETTE.vitrix.voltaicCore;
+      const owned = owner >= 0;
+      const col = owned ? this._getTeamColors(sim, owner).primary : PALETTE.vitrix.voltaicCore;
       const pulse = 0.78 + 0.22 * Math.sin(time * 3.8 + i);
-      // Monumental Sacred Resonator sky beam
-      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, (owner >= 0 ? 1.15 : 0.65) * pulse, camera, col, 1.85, owner >= 0 ? 0.58 : 0.34, 0);
-      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, 0.30, camera, [1.0, 0.98, 0.88], 2.2, owner >= 0 ? 0.78 : 0.45, 0);
-      this._pushRing(wx, wy, wz, 3.6 * pulse, col, 1.5, 0.85, 0);
+      // Monumental Sacred Resonator sky beam + 8-point celestial star rune + ascending harmonic motes
+      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, (owned ? 1.15 : 0.65) * pulse, camera, col, 1.85, owned ? 0.58 : 0.34, 0);
+      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, 0.30, camera, [1.0, 0.98, 0.88], 2.2, owned ? 0.78 : 0.45, 0);
+      this._pushGroundGlyph(wx, wy, wz, 4.15 * pulse, col, 1.55, 0.9, 13.0, 0, owned ? 1.0 : 0.0, i * 1.7);
+      for (let m = 0; m < 4; m++) {
+        const ang = time * 1.35 + (m * Math.PI) / 2 + i;
+        const spiralH = 1.5 + ((time * 2.4 + m * 3.1) % 12.5);
+        this._pushBillboard(wx + Math.cos(ang) * 1.5, wy + spiralH, wz + Math.sin(ang) * 1.5, 0.28, 0.28, camera, [1.0, 0.96, 0.80], 2.1, 0.85, 1.0, 0);
+      }
     }
 
     const garrisons = sim?.worldMechanics?.garrisons || sim?.garrisons || sim?.map?.garrisons || [];

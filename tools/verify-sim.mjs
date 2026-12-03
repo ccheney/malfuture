@@ -1205,8 +1205,8 @@ test('Futuristic Arsenal: Swarm Hive/Carrier, EMP Pylon/Disruptor/Shockwave inte
   sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
   sim.placeBuilding(0, 'power', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
   sim.placeBuilding(0, 'power', sw.tx - 7, sw.tz + 2, { free: true, instant: true });
-  sim.placeBuilding(0, 'radar', sw.tx + 2, sw.tz + 2, { free: true, instant: true });
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
+  sim.placeBuilding(0, 'radar', sw.tx - 1, sw.tz + 3, { free: true, instant: true });
+  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 3, { free: true, instant: true });
   const empTower = sim.placeBuilding(0, 'emptower', sw.tx - 1, sw.tz - 5, { free: true, instant: true });
   const hive = sim.placeBuilding(0, 'hive', sw.tx - 4, sw.tz + 2, { free: true, instant: true });
   assert.ok(empTower && hive);
@@ -2458,7 +2458,7 @@ test('Economy rebalance, multi-tier faction walls (conn mask, armor, Chitin rege
   placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -7, -2);
   placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -7, 1);
   placeNearSpawn(sim, 0, 'droidbay', { free: true, instant: true }, -6, 4);
-  placeNearSpawn(sim, 0, 'factory', { free: true, instant: true }, 2, -6);
+  placeNearSpawn(sim, 0, 'factory', { free: true, instant: true }, 2, -7);
   placeNearSpawn(sim, 0, 'tech', { free: true, instant: true }, 3, 4);
 
   // Place connected 1x1 wall corner + wall turret on clear open ground inside base influence
@@ -3997,7 +3997,7 @@ test('Directives, Black-Market exchange price shift, and mutually-exclusive Bran
   const sw = sim.map.spawns[0];
   sim.teams[0].credits = 5000;
   sim.teams[0].alloy = 600;
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 2, { free: true, instant: true });
+  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 3, { free: true, instant: true });
 
   assert.ok(sim.executeNetCommand(0, 'setDirective', { edictId: 'martial_overdrive' }));
   assert.equal(sim.strategy.getDirectiveBonuses(0).activeId, 'martial_overdrive');
@@ -5278,6 +5278,88 @@ await testAsync('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config &
   const yardInfo = getEntityInspectorData(sim, yard);
   assert.ok(yardInfo.buffs.some((b) => /1 Singularity Core/i.test(b.label)), 'Socketed Yard stats must display socketed core count');
   assert.ok(yardInfo.buffs.some((b) => /\+20% VTX/i.test(b.label)), 'Socketed Yard stats must display concrete active Vault bonuses');
+});
+
+// 101. Boot Start Button, Exit/Dock Clearance Aprons & Worker Path-Blocked Alerts
+test('Boot screen START COMMAND button, reserved building exit aprons & Harvester/Salvager path-blocked alert', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const splashSrc = fs.readFileSync(path.join(rootDir, 'src/ui/bootSplash.js'), 'utf8');
+  assert.ok(html.includes('id="boot-start-btn"') && html.includes('START COMMAND'), 'index.html must include #boot-start-btn');
+  assert.ok(splashSrc.includes('waitForStart') && splashSrc.includes('_readyToStart'), 'bootSplash.js must wait for user START click');
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].credits = 9000;
+  sim.teams[0].alloy = 2000;
+  const ref = sim.buildings.find((b) => b.team === 0 && b.type === 'refinery');
+  assert.ok(ref, 'Expected starting Refinery');
+  assert.equal(sim.hasExitApron('refinery'), true);
+  assert.equal(sim.hasExitApron('factory'), true);
+  assert.equal(sim.hasExitApron('power'), false);
+
+  // Placing a wall or building directly onto the Refinery south dock apron must fail with BLOCKED_EXIT_ZONE
+  const apron = sim.getBuildingExitApron('refinery', ref.tx, ref.tz);
+  assert.ok(apron.length === ref.w);
+  assert.equal(
+    sim.getPlacementFailureReason(0, 'wall', apron[0].tx, apron[0].tz),
+    'BLOCKED_EXIT_ZONE',
+    'Wall placed directly onto Refinery dock apron must be rejected with BLOCKED_EXIT_ZONE'
+  );
+  assert.equal(
+    sim.getPlacementFailureReason(0, 'power', apron[0].tx, apron[0].tz),
+    'BLOCKED_EXIT_ZONE',
+    'Building placed directly onto Refinery dock apron must be rejected with BLOCKED_EXIT_ZONE'
+  );
+
+  // Placing a new Factory whose south exit hits an existing building (Refinery north side) must also fail with BLOCKED_EXIT_ZONE
+  assert.equal(
+    sim.getPlacementFailureReason(0, 'factory', ref.tx, ref.tz - 3),
+    'BLOCKED_EXIT_ZONE',
+    'Placing a Factory whose south exit overlaps existing Refinery must be rejected with BLOCKED_EXIT_ZONE'
+  );
+
+  // Seal off the Refinery with a 1-tile ring beyond the exit apron so Harvester cannot reach Refinery to deliver cargo
+  const minX = ref.tx - 2;
+  const maxX = ref.tx + ref.w + 1;
+  const minZ = ref.tz - 2;
+  const maxZ = ref.tz + ref.h + 1;
+  for (let wz = minZ; wz <= maxZ; wz++) {
+    for (let wx = minX; wx <= maxX; wx++) {
+      if (wx !== minX && wx !== maxX && wz !== minZ && wz !== maxZ) continue;
+      if (sim.canPlaceBuilding(0, 'wall', wx, wz)) {
+        sim.placeBuilding(0, 'wall', wx, wz, { free: true, instant: true });
+      }
+    }
+  }
+
+  const harv = sim.units.find((u) => u.team === 0 && u.type === 'harvester');
+  assert.ok(harv, 'Expected starting Harvester');
+  // Ensure Harvester is outside the walled ring with full cargo trying to return
+  harv.x = (maxX + 3) * TILE_SIZE;
+  harv.z = (maxZ + 2) * TILE_SIZE;
+  harv.cargo = harv.cargoCapacity;
+  harv.cargoValue = 200;
+  harv.state = HARV_STATE.RETURN_REFINERY;
+  harv.path = [];
+  sim.alertPings.length = 0;
+  sim.drainAudioEvents();
+
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT);
+  assert.equal(harv.pathBlocked, true, 'Sealed Refinery must flag harv.pathBlocked = true');
+  assert.ok(
+    sim.alertPings.some((p) => p.kind === 'blocked' && /REFINERY/i.test(p.label)),
+    'Sealed Refinery must push blocked alert ping for player'
+  );
+  const evs = sim.drainAudioEvents();
+  assert.ok(
+    evs.some((e) => e.kind === 'announce' && e.cue === 'path_blocked'),
+    'Sealed Refinery must emit path_blocked alert event'
+  );
+  const harvStats = getEntityInspectorData(sim, harv);
+  assert.ok(
+    harvStats.buffs.some((b) => b.kind === 'debuff' && /BLOCKED/i.test(b.label)),
+    'Harvester inspector must display path-blocked debuff badge'
+  );
 });
 
 console.log(`

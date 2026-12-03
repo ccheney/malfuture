@@ -603,6 +603,13 @@ export function getEntityInspectorData(sim, entity) {
     else if (def.maglev) buffs.push({ label: 'Maglev Hover', kind: 'trait', title: 'Glides smoothly across deep water & fords' });
     if (def.isEngineer) buffs.push({ label: 'Capture & Repair', kind: 'trait' });
     if (entity.cloaked || entity.stealthed) buffs.push({ label: 'Stealth Concealed', kind: 'buff' });
+    if (entity.pathBlocked) {
+      buffs.push({
+        label: entity.pathBlockedReason || 'PATH BLOCKED — CLEAR OBSTRUCTION',
+        kind: 'debuff',
+        title: 'Worker cannot find a clear path to its Refinery, Smelter, or resource node. Clear obstacles or place a Wall Gate.',
+      });
+    }
   }
 
   const relicEffects = resolveRelicActiveEffects(relicBonuses, factionId);

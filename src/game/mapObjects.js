@@ -17,22 +17,22 @@ import {
 const LANDMARK_META = {
   overwatch_spire: {
     title: 'OVERWATCH SENSOR SPIRE',
-    howToUse: 'Move ground combat units or a Sapper Droid onto the ring to claim.',
+    howToUse: 'Move ground combat units or a Sapper Droid into the holographic triad to claim.',
     benefit: 'Permanently reveals a 24-tile radar zone and exposes nearby Stealth Parks & Sleeper pods.',
   },
   nano_gantry: {
     title: 'NANO-REPAIR GANTRY',
-    howToUse: 'Move ground units or a Sapper Droid onto the ring to claim.',
+    howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
     benefit: 'Automatically repairs nearby friendly vehicles & droids within 12 tiles.',
   },
   skydrop_pad: {
     title: 'ORBITAL SKYDROP PAD',
-    howToUse: 'Move ground units or a Sapper Droid onto the ring to claim.',
+    howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
     benefit: 'Unlocks orbital reinforcement Skydrop pods (90s cooldown).',
   },
   geo_reactor: {
     title: 'GEOTHERMAL REACTOR',
-    howToUse: 'Move ground units or a Sapper Droid onto the ring to claim.',
+    howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
     benefit: 'Grants +90 global Power grid capacity and +1.5 Alloy/s passive income.',
   },
 };
@@ -424,7 +424,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
     const ownerLabel = getTeamLabel(sim, n.owner, localTeam);
     const accent = getTeamAccent(sim, n.owner, localTeam, '#f5c438');
     const prog = n.owner >= 0 ? 1 : clamp(n.captureProgress || 0, 0, 1);
-    const ringLabel = n.owner < 0 ? 'YELLOW RING · CAPTURE POINT' : `CLAIMED RING · ${ownerLabel}`;
+    const ringLabel = n.owner < 0 ? 'AMBER BRACKETS · CAPTURE POINT' : `CLAIMED · ${ownerLabel}`;
     return {
       kind,
       id: n.id,
@@ -443,7 +443,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
         `+${SALVAGE_RELAY_VTX_RATE} VTX/s`,
         `+${SALVAGE_INFLUENCE_RADIUS}T BUILD ZONE`,
       ],
-      howToUse: 'Move any ground unit inside the yellow ring and hold uncontested for 3.5s to claim control.',
+      howToUse: 'Move any ground unit inside the amber corner brackets and hold uncontested for 3.5s to claim control.',
       benefit: `Pays +${SALVAGE_RELAY_RATE} Alloy/s and +${SALVAGE_RELAY_VTX_RATE} VTX/s while projecting a friendly build zone around the relay.`,
       x: n.x,
       y: groundY(sim, n.x, n.z, n.y),
@@ -463,7 +463,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       id: s.id,
       title: `SACRED RESONATOR #${s.id}`,
       subtitle: s.owner < 0 ? 'KING-OF-THE-HILL SPIRE · NEUTRAL' : `RESONATOR HELD · ${ownerLabel}`,
-      ringBadge: s.owner < 0 ? 'GOLD RING · SACRED OBJECTIVE' : `HELD · ${ownerLabel}`,
+      ringBadge: s.owner < 0 ? 'STAR RUNE · SACRED OBJECTIVE' : `HELD · ${ownerLabel}`,
       accentColor: accent,
       emblemKey: 'sacred_site',
       barLabel: s.owner >= 0 ? 'HELD' : 'CAPTURE',
@@ -471,7 +471,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       barText: s.owner >= 0 ? 'CONNECTED' : `${Math.round(prog * 100)}%`,
       barClass: 'cargo-fill voltaic',
       badges: ['HOLD ALL 3 TO WIN', '4.5s CAPTURE'],
-      howToUse: 'Station friendly ground units on the ring for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
+      howToUse: 'Station friendly ground units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
       benefit: 'Controlling all 3 Sacred Resonators starts a 6-minute Sacred Ascendance Victory countdown for your alliance.',
       x: s.x,
       y: groundY(sim, s.x, s.z, s.y),
@@ -485,7 +485,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
     if (!lm) return null;
     const meta = LANDMARK_META[lm.type] || {
       title: 'PRE-FRACTURE TECH LANDMARK',
-      howToUse: 'Move ground units or a Sapper Droid onto the ring to claim.',
+      howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
       benefit: 'Grants strategic map bonuses while controlled.',
     };
     const ownerLabel = getTeamLabel(sim, lm.owner, localTeam);
@@ -496,7 +496,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       id: lm.id,
       title: meta.title,
       subtitle: lm.owner < 0 ? 'TECH LANDMARK · CLAIMABLE' : `LANDMARK · ${ownerLabel}`,
-      ringBadge: lm.owner < 0 ? 'YELLOW/CYAN RING · TECH FACILITY' : `ONLINE · ${ownerLabel}`,
+      ringBadge: lm.owner < 0 ? 'HOLO TRIAD · TECH FACILITY' : `ONLINE · ${ownerLabel}`,
       accentColor: accent,
       emblemKey: 'tech_landmark',
       barLabel: lm.owner >= 0 ? 'ONLINE' : 'CAPTURE',
@@ -525,17 +525,17 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       subtitle: locked
         ? `LOCKED TREASURY · ${v.remainingGuards} GUARDIAN(S) ALIVE`
         : 'UNLOCKED TREASURY · READY TO LOOT',
-      ringBadge: locked ? 'RED RING · GUARDED VAULT' : 'GREEN RING · UNLOCKED',
+      ringBadge: locked ? 'RED HEX LOCK · GUARDED VAULT' : 'OPEN HEX · UNLOCKED',
       accentColor: accent,
       emblemKey: 'vault',
       barLabel: locked ? 'GUARDS' : 'VAULT',
       barRatio: locked ? 0 : 1,
       barText: locked ? `${v.remainingGuards} ACTIVE` : 'UNLOCKED',
       barClass: locked ? 'hp-fill crit' : 'hp-fill',
-      badges: [locked ? 'RED RING · LOCKED' : 'OPEN PICKUP', 'JACKPOT REWARD'],
+      badges: [locked ? 'RED HEX · LOCKED' : 'OPEN PICKUP', 'JACKPOT REWARD'],
       howToUse: locked
-        ? 'Destroy every red-circled Rogue Turret and Sentry Mech guarding this Vault, then drive any ground unit onto it.'
-        : 'All guards are eliminated! Move any friendly ground unit onto the Vault ring to claim its stockpile.',
+        ? 'Destroy every Rogue Turret and Sentry Mech guarding this Vault, then drive any ground unit into the hex perimeter.'
+        : 'All guards are eliminated! Move any friendly ground unit into the open Vault hex to claim its stockpile.',
       benefit: 'Drops a massive VTX + Alloy stockpile, combat boost, or heavy reinforcement prize.',
       x: v.x,
       y: groundY(sim, v.x, v.z, v.y),
@@ -554,7 +554,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       id: g.id,
       title: isMech ? 'PRE-FRACTURE SENTRY MECH' : 'ROGUE SECURITY TURRET',
       subtitle: 'HOSTILE NEUTRAL GUARDIAN · TARGETABLE',
-      ringBadge: 'RED RING · VAULT SECURITY',
+      ringBadge: 'HEX SECURITY · VAULT GUARD',
       accentColor: '#ff4757',
       emblemKey: 'neutral_guard',
       barLabel: 'HP',
@@ -579,7 +579,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       id: r.id,
       title: `SINGULARITY CORE #${r.id}`,
       subtitle: 'PRE-FRACTURE RELIC · COLLECTIBLE OBJECTIVE',
-      ringBadge: 'WHITE/CYAN HOLO RING · RELIC',
+      ringBadge: 'DIAMOND SIGIL · RELIC',
       accentColor: '#2cf6ff',
       emblemKey: 'relic',
       barLabel: 'CORE',
@@ -609,7 +609,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       id: c.id,
       title: isChaos ? 'VOLATILE DROP-POD' : `SUPPLY CACHE · ${meta.label.toUpperCase()}`,
       subtitle: 'COLLECTIBLE SUPPLY CRATE',
-      ringBadge: 'WHITE/TEAL RING · INSTANT PICKUP',
+      ringBadge: 'DROP CHEVRONS · INSTANT PICKUP',
       accentColor: '#a8ff4a',
       emblemKey: 'cache',
       barLabel: 'CRATE',
@@ -617,7 +617,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       barText: 'READY TO COLLECT',
       barClass: 'hp-fill',
       badges: [c.isPod ? 'ORBITAL POD' : 'FIELD CACHE', isChaos ? 'HIGH VOLATILITY' : 'SAFE PICKUP'],
-      howToUse: 'Move any friendly ground unit directly onto the white/teal ring to open the cache immediately.',
+      howToUse: 'Move any friendly ground unit directly onto the drop-zone chevrons to open the cache immediately.',
       benefit: meta.benefit,
       x: c.x,
       y: groundY(sim, c.x, c.z, c.y),
