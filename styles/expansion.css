@@ -1,0 +1,805 @@
+/* ============================================================================
+ * MALFUTURE EXPANSION — Lobby Mutators, Core Vault, Cataclysm, Ascendance
+ * & Tactical Inspector Extras Stylesheet.
+ * Matches MALFUTURE's dark obsidian steel panels, clipped corners, hairline
+ * bevels, tabular telemetry, and cyan/amber/orchid/acid-lime accents.
+ * ============================================================================ */
+
+/* =========================================================
+   Lobby Mutators Panel (.mutator-panel)
+   ========================================================= */
+.mutator-panel {
+  background: rgba(6, 10, 17, 0.82);
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  box-shadow: inset 0 1px 0 var(--line-hi, rgba(186, 234, 255, 0.10));
+  padding: 6px 9px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+
+.mutator-panel.is-readonly {
+  opacity: 0.78;
+  pointer-events: none;
+}
+
+.mutator-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mutator-title {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  color: var(--voltaic, #2cf6ff);
+  text-transform: uppercase;
+}
+
+.mutator-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mutator-meta {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted-txt, #899bb0);
+}
+
+.mutator-reset-btn {
+  padding: 1px 6px;
+  font-size: 8.5px;
+  line-height: 1.3;
+}
+
+.mutator-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px 6px;
+}
+
+.mutator-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 4px 6px;
+  background: rgba(11, 17, 26, 0.88);
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  min-width: 0;
+  transition: border-color 110ms ease, opacity 110ms ease;
+}
+
+.mutator-item:hover {
+  border-color: var(--line-mid, rgba(124, 178, 218, 0.36));
+}
+
+.mutator-item.is-disabled {
+  opacity: 0.44;
+  pointer-events: none;
+}
+
+.mutator-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mutator-label-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mutator-label {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--chalk, #dce4ee);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.mutator-sub {
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 8.5px;
+  color: var(--muted-txt, #899bb0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mutator-switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  width: 32px;
+  height: 16px;
+  border-radius: 999px;
+  background: #080d14;
+  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
+  cursor: pointer;
+  flex-shrink: 0;
+  margin: 0;
+  transition: background-color 130ms ease, border-color 130ms ease;
+}
+
+.mutator-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #6c7e95;
+  transition: transform 130ms ease, background-color 130ms ease, box-shadow 130ms ease;
+}
+
+.mutator-switch:checked {
+  background: rgba(44, 246, 255, 0.18);
+  border-color: var(--voltaic, #2cf6ff);
+}
+
+.mutator-switch:checked::after {
+  transform: translateX(16px);
+  background: var(--voltaic, #2cf6ff);
+  box-shadow: 0 0 6px var(--voltaic, #2cf6ff);
+}
+
+.mutator-switch:focus-visible {
+  outline: 2px solid var(--amber, #f5b93b);
+  outline-offset: 2px;
+}
+
+.mutator-seg-group {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+}
+
+.mutator-seg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 2px 3px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted-txt, #899bb0);
+  background: #0b111a;
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  cursor: pointer;
+  transition: border-color 100ms ease, color 100ms ease, background-color 100ms ease;
+}
+
+.mutator-seg-btn:hover {
+  color: #ffffff;
+  border-color: var(--voltaic, #2cf6ff);
+}
+
+.mutator-seg-btn.active {
+  background: rgba(44, 246, 255, 0.16);
+  border-color: var(--voltaic, #2cf6ff);
+  color: var(--voltaic, #2cf6ff);
+}
+
+.mutator-seg-btn.active[data-value="chaos"] {
+  background: rgba(232, 76, 61, 0.24);
+  border-color: var(--amber, #f5b93b);
+  color: #ffd97a;
+  box-shadow: 0 0 8px rgba(245, 185, 59, 0.20);
+}
+
+.mutator-seg-btn.active[data-value="off"] {
+  background: rgba(137, 155, 176, 0.14);
+  border-color: var(--line-mid, rgba(124, 178, 218, 0.36));
+  color: var(--chalk, #dce4ee);
+}
+
+@media (max-width: 1040px) {
+  .mutator-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* =========================================================
+   In-Match Expansion HUD Dock
+   ========================================================= */
+.expansion-hud-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  pointer-events: none;
+  max-width: 100%;
+}
+
+#app > .expansion-hud-dock {
+  position: absolute;
+  top: 50px;
+  left: 10px;
+  z-index: 11;
+  max-width: calc(100vw - 620px);
+}
+
+.expansion-hud-dock > * {
+  pointer-events: auto;
+}
+
+/* =========================================================
+   #relic-vault-strip — Core Vault 5-Slot Strip & Calldowns
+   ========================================================= */
+#relic-vault-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 11px 4px 9px;
+  background: linear-gradient(180deg, rgba(20, 29, 43, 0.90) 0%, rgba(10, 15, 24, 0.93) 100%);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  border-left: 3px solid var(--amber, #f5b93b);
+  box-shadow: inset 0 1px 0 var(--line-hi, rgba(186, 234, 255, 0.10)), 0 6px 18px rgba(0, 0, 0, 0.50);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+
+#relic-vault-strip[hidden] {
+  display: none;
+}
+
+.relic-vault-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.relic-vault-label {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  color: var(--amber, #f5b93b);
+  text-transform: uppercase;
+}
+
+.relic-vault-count {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--chalk, #dce4ee);
+  background: rgba(5, 8, 13, 0.78);
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  padding: 1px 5px;
+}
+
+.relic-slots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.relic-slot {
+  width: 12px;
+  height: 12px;
+  transform: rotate(45deg) scale(0.86);
+  border: 1.5px solid rgba(137, 155, 176, 0.42);
+  background: rgba(7, 11, 17, 0.85);
+  transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.relic-slot.is-ground {
+  border-color: rgba(245, 185, 59, 0.65);
+  background: rgba(245, 185, 59, 0.14);
+}
+
+.relic-slot.is-friendly-socket {
+  border-color: #ffe285;
+  background: linear-gradient(135deg, #f5b93b 0%, #fff0a6 100%);
+  box-shadow: 0 0 8px rgba(245, 185, 59, 0.65);
+  transform: rotate(45deg) scale(0.95);
+}
+
+.relic-slot.is-friendly-carrier {
+  border-color: #ffffff;
+  background: linear-gradient(135deg, #2cf6ff 0%, #f5b93b 100%);
+  box-shadow: 0 0 9px rgba(44, 246, 255, 0.75);
+  animation: relicPulse 1.1s ease-in-out infinite alternate;
+}
+
+.relic-slot.is-enemy {
+  border-color: #ff6e5e;
+  background: rgba(232, 76, 61, 0.72);
+  box-shadow: 0 0 6px rgba(255, 71, 87, 0.55);
+}
+
+.relic-slot.is-inactive {
+  opacity: 0.25;
+}
+
+@keyframes relicPulse {
+  from { transform: rotate(45deg) scale(0.88); filter: brightness(0.95); }
+  to { transform: rotate(45deg) scale(1.06); filter: brightness(1.22); }
+}
+
+.relic-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--line-mid, rgba(124, 178, 218, 0.36));
+}
+
+.relic-tier-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.relic-tier-badge {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 2px 5px;
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  background: rgba(8, 13, 20, 0.75);
+  color: var(--muted-txt, #899bb0);
+  text-transform: uppercase;
+  opacity: 0.52;
+  transition: opacity 140ms ease, border-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
+}
+
+.relic-tier-badge.is-active {
+  opacity: 1;
+}
+
+.relic-tier-badge.tier-1.is-active {
+  border-color: var(--amber, #f5b93b);
+  background: rgba(245, 185, 59, 0.16);
+  color: #ffe394;
+  box-shadow: 0 0 8px rgba(245, 185, 59, 0.22);
+}
+
+.relic-tier-badge.tier-2.is-active {
+  border-color: var(--voltaic, #2cf6ff);
+  background: rgba(44, 246, 255, 0.16);
+  color: #b7fbff;
+  box-shadow: 0 0 8px rgba(44, 246, 255, 0.25);
+}
+
+.relic-tier-badge.tier-3.is-active {
+  border-color: var(--orchid, #c842ff);
+  background: linear-gradient(90deg, rgba(200, 66, 255, 0.24) 0%, rgba(245, 185, 59, 0.20) 100%);
+  color: #f4ccff;
+  box-shadow: 0 0 10px rgba(200, 66, 255, 0.35);
+}
+
+.calldown-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.calldown-pills[hidden] {
+  display: none;
+}
+
+.calldown-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
+  background: linear-gradient(180deg, #1b2738 0%, #111926 100%);
+  color: var(--chalk, #dce4ee);
+  cursor: pointer;
+}
+
+.calldown-pill[hidden] {
+  display: none;
+}
+
+.calldown-pill.ready {
+  border-color: var(--amber, #f5b93b);
+  background: linear-gradient(180deg, rgba(66, 42, 16, 0.90) 0%, rgba(30, 19, 9, 0.94) 100%);
+  color: #ffe7a8;
+  box-shadow: 0 0 10px rgba(245, 185, 59, 0.28);
+}
+
+.calldown-pill.skydrop.ready {
+  border-color: var(--voltaic, #2cf6ff);
+  background: linear-gradient(180deg, rgba(16, 52, 66, 0.90) 0%, rgba(9, 25, 34, 0.94) 100%);
+  color: #d6fdff;
+  box-shadow: 0 0 10px rgba(44, 246, 255, 0.28);
+}
+
+.calldown-pill.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(44, 246, 255, 0.55);
+}
+
+.calldown-pill.cooldown,
+.calldown-pill:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.calldown-timer {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 8.5px;
+  padding: 0 4px;
+  background: rgba(5, 8, 13, 0.80);
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+}
+
+.calldown-pill.ready .calldown-timer {
+  color: var(--viridian, #6df28a);
+  border-color: rgba(109, 242, 138, 0.48);
+}
+
+/* =========================================================
+   #cataclysm-banner — Orbital Re-Entry, Ion Storm, Acid Surge
+   ========================================================= */
+#cataclysm-banner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 290px;
+  max-width: 440px;
+  padding: 6px 12px 6px 10px;
+  background: rgba(12, 14, 22, 0.92);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 94, 58, 0.72);
+  border-left: 4px solid var(--amber, #f5b93b);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), 0 0 16px rgba(232, 76, 61, 0.28);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  overflow: hidden;
+}
+
+#cataclysm-banner[hidden] {
+  display: none;
+}
+
+#cataclysm-banner.kind-reentry,
+#cataclysm-banner.kind-orbital {
+  background: linear-gradient(135deg, rgba(58, 18, 16, 0.92) 0%, rgba(20, 13, 18, 0.94) 100%);
+  border-color: rgba(255, 102, 66, 0.85);
+  border-left-color: var(--amber, #f5b93b);
+  animation: cataclysmAlert 0.85s ease-in-out infinite alternate;
+}
+
+#cataclysm-banner.kind-ion {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(44, 246, 255, 0.05) 0px,
+      rgba(44, 246, 255, 0.05) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(135deg, rgba(38, 14, 56, 0.92) 0%, rgba(12, 22, 38, 0.94) 100%);
+  border-color: rgba(200, 66, 255, 0.78);
+  border-left-color: var(--voltaic, #2cf6ff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), 0 0 16px rgba(200, 66, 255, 0.30);
+}
+
+#cataclysm-banner.kind-acid {
+  background: linear-gradient(135deg, rgba(20, 44, 22, 0.92) 0%, rgba(10, 20, 16, 0.94) 100%);
+  border-color: rgba(158, 255, 56, 0.72);
+  border-left-color: var(--acid-lime, #9eff38);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), 0 0 16px rgba(158, 255, 56, 0.25);
+}
+
+@keyframes cataclysmAlert {
+  from { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62), 0 0 10px rgba(232, 76, 61, 0.25); }
+  to { box-shadow: 0 6px 24px rgba(0, 0, 0, 0.70), 0 0 22px rgba(245, 185, 59, 0.55); }
+}
+
+.cataclysm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cataclysm-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cataclysm-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber, #f5b93b);
+  box-shadow: 0 0 8px var(--amber, #f5b93b);
+  flex-shrink: 0;
+}
+
+.kind-ion .cataclysm-dot {
+  background: var(--orchid, #c842ff);
+  box-shadow: 0 0 8px var(--orchid, #c842ff);
+}
+
+.kind-acid .cataclysm-dot {
+  background: var(--acid-lime, #9eff38);
+  box-shadow: 0 0 8px var(--acid-lime, #9eff38);
+}
+
+.cataclysm-title {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cataclysm-sub {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  color: #ffd7c9;
+  letter-spacing: 0.04em;
+}
+
+.kind-ion .cataclysm-sub { color: #e6c6ff; }
+.kind-acid .cataclysm-sub { color: #d7ffaf; }
+
+.cataclysm-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cataclysm-timer {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--amber, #f5b93b);
+  background: rgba(5, 8, 13, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 1px 6px;
+}
+
+.kind-ion .cataclysm-timer { color: var(--voltaic, #2cf6ff); }
+.kind-acid .cataclysm-timer { color: var(--acid-lime, #9eff38); }
+
+.cataclysm-jump-btn {
+  padding: 2px 6px;
+  font-size: 8.5px;
+}
+
+.cataclysm-bar-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(5, 8, 13, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.cataclysm-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #e84c3d 0%, #f5b93b 100%);
+  transition: width 120ms linear;
+}
+
+.kind-ion .cataclysm-bar-fill {
+  background: linear-gradient(90deg, #c842ff 0%, #2cf6ff 100%);
+}
+
+.kind-acid .cataclysm-bar-fill {
+  background: linear-gradient(90deg, #38d36f 0%, #9eff38 100%);
+}
+
+/* =========================================================
+   #ascendance-banner — Relic & Sacred Resonator Victory Timers
+   ========================================================= */
+#ascendance-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 280px;
+  max-width: 420px;
+  padding: 5px 10px 6px;
+  background: linear-gradient(180deg, rgba(16, 24, 36, 0.92) 0%, rgba(8, 13, 21, 0.94) 100%);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
+  border-left: 3px solid var(--voltaic, #2cf6ff);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.58);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+
+#ascendance-banner[hidden] {
+  display: none;
+}
+
+.ascendance-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ascendance-row[hidden] {
+  display: none;
+}
+
+.ascendance-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ascendance-title {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffffff;
+}
+
+.ascendance-row.kind-relic .ascendance-title {
+  color: var(--amber, #f5b93b);
+}
+
+.ascendance-row.kind-sacred .ascendance-title {
+  color: var(--voltaic, #2cf6ff);
+}
+
+.ascendance-holder {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--chalk, #dce4ee);
+}
+
+.ascendance-row.is-enemy .ascendance-holder {
+  color: #ff9aa3;
+}
+
+.ascendance-row.is-friendly .ascendance-holder {
+  color: var(--viridian, #6df28a);
+}
+
+.ascendance-clock {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffffff;
+  background: rgba(5, 8, 13, 0.80);
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  padding: 0 5px;
+}
+
+.ascendance-track {
+  width: 100%;
+  height: 5px;
+  background: var(--steel-deep, #080d14);
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  overflow: hidden;
+}
+
+.ascendance-fill {
+  height: 100%;
+  width: 0%;
+  transition: width 150ms linear;
+}
+
+.kind-relic .ascendance-fill {
+  background: linear-gradient(90deg, #dfa02c 0%, #fff0a6 100%);
+}
+
+.kind-sacred .ascendance-fill {
+  background: linear-gradient(90deg, #1db8d8 0%, #9eff38 100%);
+}
+
+.ascendance-row.is-enemy .ascendance-fill {
+  background: linear-gradient(90deg, #e84c3d 0%, #f5b93b 100%);
+}
+
+/* =========================================================
+   Inspector Badges & Action Buttons (Garrison, Relic, Bridge)
+   ========================================================= */
+.badge-relic {
+  background: rgba(245, 185, 59, 0.22);
+  border-color: var(--amber, #f5b93b);
+  color: #ffe7a1;
+  box-shadow: 0 0 8px rgba(245, 185, 59, 0.35);
+}
+
+.badge-garrison {
+  background: rgba(44, 246, 255, 0.16);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #b7fbff;
+}
+
+.badge-highground {
+  background: rgba(109, 242, 138, 0.16);
+  border-color: var(--viridian, #6df28a);
+  color: #c2ffd0;
+}
+
+.badge-landmark {
+  background: rgba(158, 255, 56, 0.14);
+  border-color: var(--acid-lime, #9eff38);
+  color: #deffb8;
+}
+
+.badge-vault {
+  background: rgba(232, 76, 61, 0.18);
+  border-color: rgba(245, 185, 59, 0.65);
+  color: #ffd9b0;
+}
+
+.cmd-btn.exp-action {
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.cmd-btn.exp-drop-core {
+  background: rgba(245, 185, 59, 0.20);
+  border-color: var(--amber, #f5b93b);
+  color: #ffe8a6;
+}
+
+.cmd-btn.exp-drop-core:hover:not(:disabled) {
+  border-color: #ffffff;
+  box-shadow: 0 0 10px rgba(245, 185, 59, 0.40);
+}
+
+.cmd-btn.exp-eject {
+  background: rgba(44, 246, 255, 0.14);
+  border-color: rgba(44, 246, 255, 0.65);
+  color: #cffaff;
+}
+
+.cmd-btn.exp-hack-bridge {
+  background: rgba(44, 246, 255, 0.18);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #d9feff;
+}
+
+.cmd-btn.exp-infiltrate {
+  background: rgba(200, 66, 255, 0.20);
+  border-color: var(--orchid, #c842ff);
+  color: #f4d1ff;
+}
+
+.cmd-btn.exp-infiltrate:hover:not(:disabled) {
+  border-color: #ffffff;
+  box-shadow: 0 0 10px rgba(200, 66, 255, 0.42);
+}

@@ -10,11 +10,20 @@
 
 import { TILE_SIZE, MAP_SIZE, clamp, lerp } from '../engine/math.js';
 import { CRYSTAL_CONFIG, FACTIONS } from './config.js';
-import { BIOME } from './mapGen.js';
+import { BIOME, getSpawnZoneBounds } from './mapGen.js';
 
 export const CRYSTAL_NONE = 0;
 export const CRYSTAL_VIRIDIAN = 1;
 export const CRYSTAL_VOLTAIC = 2;
+export const CRYSTAL_STARFIRE = 3;
+export const STARFIRE_VALUE = 24;
+
+export function getCrystalUnitValue(variant) {
+  if (variant === CRYSTAL_STARFIRE) return CRYSTAL_CONFIG.starfireValue ?? STARFIRE_VALUE;
+  if (variant === CRYSTAL_VOLTAIC) return CRYSTAL_CONFIG.voltaicValue;
+  if (variant === CRYSTAL_VIRIDIAN) return CRYSTAL_CONFIG.viridianValue;
+  return 0;
+}
 
 export const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
 export const CRYSTAL_INSTANCE_STRIDE = 8; // wx, wy, wz, scale, yaw, phase, variant, objectId
@@ -61,11 +70,15 @@ export class CrystalSim {
     this.spreadAccum = 0;
     this.seepTimer = 0;
     this.totalHarvested = 0;
+    this.voltaicSpreadMult = 1.0;
+    this.hyperBloomMult = 1.0;
     this.version = 0;
     this.renderVersion = 0;
     this._dirty = false;
     this._simTick = 0;
     this._spreadAccum = 0;
+    this._lastBuildingGrid = null;
+    this._lastObstructGrid = null;
     this.corrosionAlertCooldown = 0;
 
     this.rootTexData = new Uint8Array(N * 4);
@@ -188,7 +201,7 @@ export class CrystalSim {
       this.roots[idx] = Math.min(this.roots[idx], 0.3);
     }
 
-    const unitValue = v === CRYSTAL_VOLTAIC ? CRYSTAL_CONFIG.voltaicValue : CRYSTAL_CONFIG.viridianValue;
+    const unitValue = getCrystalUnitValue(v);
     return {
       harvested,
       variant: v,
@@ -209,9 +222,77 @@ export class CrystalSim {
     if (!this.map.inBounds(tx, tz)) return 0;
     const idx = tz * MAP_SIZE + tx;
     if (this.amount[idx] <= 0) return 0;
-    return this.variant[idx] === CRYSTAL_VOLTAIC
-      ? CRYSTAL_CONFIG.voltaicValue
-      : CRYSTAL_CONFIG.viridianValue;
+    return getCrystalUnitValue(this.variant[idx]);
+  }
+
+  /**
+   * Seeds dense Starfire Vitrix vents around an Orbital Crash crater rim
+   * without blocking any player spawn zone or salvage relay pad.
+   */
+  seedStarfireRing(cxTx, czTx, radiusTiles = 6, sim = null) {
+    if (!this.map) return 0;
+    const centerTx = Math.round(cxTx);
+    const centerTz = Math.round(czTx);
+    const r = Math.max(2, Number(radiusTiles) || 6);
+    const innerR = Math.max(1.5, r * 0.55);
+    const rimOuterR = r + 1.4;
+    const outerR = r + 2.6;
+
+    const spawnBounds = (this.map.spawns || []).map((s) => getSpawnZoneBounds(s));
+    const salvageNodes = this.map.salvageNodes || [];
+    const buildingGrid = sim?.pathfinder?.buildingGrid || this._lastBuildingGrid || null;
+    const obstructGrid = sim?.crystalObstructGrid || sim?.pathfinder?.propGrid || this._lastObstructGrid || null;
+
+    const isBlockedZone = (tx, tz) => {
+      for (let i = 0; i < spawnBounds.length; i++) {
+        const b = spawnBounds[i];
+        if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
+      }
+      for (let i = 0; i < salvageNodes.length; i++) {
+        const sn = salvageNodes[i];
+        if (Math.abs(tx - sn.tx) <= 2 && Math.abs(tz - sn.tz) <= 2) return true;
+      }
+      return false;
+    };
+
+    const rCeil = Math.ceil(outerR + 2);
+    let seeded = 0;
+    for (let dz = -rCeil; dz <= rCeil; dz++) {
+      const tz = centerTz + dz;
+      if (tz < 1 || tz >= MAP_SIZE - 1) continue;
+      for (let dx = -rCeil; dx <= rCeil; dx++) {
+        const tx = centerTx + dx;
+        if (tx < 1 || tx >= MAP_SIZE - 1) continue;
+        const dist = Math.hypot(dx, dz);
+        if (dist > outerR + 2.0) continue;
+
+        const idx = tz * MAP_SIZE + tx;
+        if (this.fieldMask) this.fieldMask[idx] = 1;
+        if (dist < innerR || dist > outerR) continue;
+        if (isBlockedZone(tx, tz)) continue;
+        if (!this.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid, true)) continue;
+
+        const h = tileHash(tx, tz, 97);
+        const inDenseRim = dist <= rimOuterR;
+        if (inDenseRim ? h > 0.88 : h > 0.45) continue;
+
+        const targetAmt = inDenseRim
+          ? Math.round(68 + tileHash(tx, tz, 131) * 28)
+          : Math.round(36 + tileHash(tx, tz, 131) * 28);
+        this.roots[idx] = Math.max(this.roots[idx], inDenseRim ? 0.95 : 0.72);
+        this.rootVariant[idx] = CRYSTAL_STARFIRE;
+        this.variant[idx] = CRYSTAL_STARFIRE;
+        this.amount[idx] = clamp(Math.max(this.amount[idx], targetAmt), 1, CRYSTAL_CONFIG.maxAmount);
+        this.amountFrac[idx] = 0;
+        this.growthScale[idx] = 0.38;
+        seeded++;
+      }
+    }
+
+    if (seeded > 0) {
+      this.rebuildRenderData();
+    }
+    return seeded;
   }
 
   getTotalCrystalAmount() {
@@ -248,18 +329,19 @@ export class CrystalSim {
         const v = variant[idx];
         const rv = v || rootVariant[idx] || CRYSTAL_VIRIDIAN;
 
-        // Root texture RGBA matching TERRAIN_CEL_FS: R=Viridian, G=Voltaic, B=Moisture, A=255
+        // Root texture RGBA matching TERRAIN_CEL_FS:
+        // R=Viridian, G=Voltaic, B=Moisture, A=255 (Starfire sets both R & G)
         const texOff = idx << 2;
         const rootByte = root > 0 ? clamp(Math.round(root * 255), 0, 255) : 0;
-        rootTexData[texOff] = rv === CRYSTAL_VIRIDIAN ? rootByte : 0;
-        rootTexData[texOff + 1] = rv === CRYSTAL_VOLTAIC ? rootByte : 0;
+        rootTexData[texOff] = (rv === CRYSTAL_VIRIDIAN || rv === CRYSTAL_STARFIRE) ? rootByte : 0;
+        rootTexData[texOff + 1] = (rv === CRYSTAL_VOLTAIC || rv === CRYSTAL_STARFIRE) ? rootByte : 0;
         rootTexData[texOff + 2] = clamp(Math.round((moisture[idx] || 0) * 255), 0, 255);
         rootTexData[texOff + 3] = 255;
 
         if (amt > 0 && v !== CRYSTAL_NONE && count < MAX_CRYSTAL_INSTANCES) {
           if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) {
             amount[idx] = 0;
-            amountFrac[idx] = 0;
+            this.amountFrac[idx] = 0;
             variant[idx] = CRYSTAL_NONE;
             growthScale[idx] = 0;
             continue;
@@ -319,9 +401,10 @@ export function detonateCrystal(tx, tz, power = 1.0, sim) {
   const startIdx = tz * MAP_SIZE + tx;
   if (cs.amount[startIdx] <= 0) return 0;
 
-  // Heavy blast on Viridian crystal seeds 1 small nearby sprout
+  // Heavy blast on Viridian or Starfire crystal seeds 1 small nearby sprout
   const obstructGrid = sim.crystalObstructGrid || (sim.pathfinder ? sim.pathfinder.propGrid : null);
-  if (cs.variant[startIdx] === CRYSTAL_VIRIDIAN) {
+  if (cs.variant[startIdx] === CRYSTAL_VIRIDIAN || cs.variant[startIdx] === CRYSTAL_STARFIRE) {
+    const startVariant = cs.variant[startIdx];
     if (power >= 1.2) {
       const buildingGrid = sim.pathfinder ? sim.pathfinder.buildingGrid : null;
       for (const [dx, dz] of DIRS_8) {
@@ -332,8 +415,8 @@ export function detonateCrystal(tx, tz, power = 1.0, sim) {
         if (cs.amount[nIdx] === 0) {
           cs.roots[nIdx] = Math.max(cs.roots[nIdx], 0.55);
           cs.amount[nIdx] = 10;
-          cs.variant[nIdx] = CRYSTAL_VIRIDIAN;
-          cs.rootVariant[nIdx] = CRYSTAL_VIRIDIAN;
+          cs.variant[nIdx] = startVariant;
+          cs.rootVariant[nIdx] = startVariant;
           cs.growthScale[nIdx] = 0.40;
           break;
         }
@@ -479,6 +562,8 @@ export function updateCrystalSim(sim, dt) {
   const map = sim.map;
   const buildingGrid = sim.pathfinder ? sim.pathfinder.buildingGrid : null;
   const obstructGrid = sim.crystalObstructGrid || (sim.pathfinder ? sim.pathfinder.propGrid : null);
+  cs._lastBuildingGrid = buildingGrid;
+  cs._lastObstructGrid = obstructGrid;
   const N = MAP_SIZE * MAP_SIZE;
 
   // Always apply radiation / Chitin regen hazards at full 20 Hz
@@ -542,7 +627,17 @@ export function updateCrystalSim(sim, dt) {
         }
 
         const v = variant[idx];
-        const variantMult = v === CRYSTAL_VOLTAIC ? 0.65 : 1.0;
+        const ionVoltaicMult = v === CRYSTAL_VOLTAIC
+          ? Math.max(
+              sim.ionStormActive || sim.disasters?.ionStormActive ? 2.0 : 1.0,
+              cs.voltaicSpreadMult > 1 ? cs.voltaicSpreadMult : 1.0
+            )
+          : 1.0;
+        const surgeBloomMult = (sim.acidSurgeActive || cs.hyperBloomMult > 1) && (moisture[idx] || 0) >= 0.45
+          ? Math.max(2.2, cs.hyperBloomMult || 1.0)
+          : 1.0;
+        const baseVariantMult = v === CRYSTAL_VOLTAIC ? 0.65 * ionVoltaicMult : v === CRYSTAL_STARFIRE ? 0.85 : 1.0;
+        const variantMult = baseVariantMult * surgeBloomMult;
         const selfMoistMult = getMoistureFactor(moisture[idx]);
 
         // Grow existing surface crystal up to maxAmount
@@ -684,7 +779,7 @@ export function applyEnvironmentalHazards(sim, dt) {
               x: u.x,
               y: (u.y ?? map.getHeightAtWorld(u.x, u.z)) + 0.7,
               z: u.z,
-              variant: CRYSTAL_VIRIDIAN,
+              variant: cs.variant[idx] || CRYSTAL_VIRIDIAN,
               color: '#9eff38',
               radius: 0.9,
               life: 0.4,
@@ -704,7 +799,9 @@ export function applyEnvironmentalHazards(sim, dt) {
 
     const amt = cs.amount[idx];
     if (amt >= 20 && cs.variant[idx] !== CRYSTAL_NONE) {
-      const baseDps = cs.variant[idx] === CRYSTAL_VOLTAIC
+      const baseDps = cs.variant[idx] === CRYSTAL_STARFIRE
+        ? (CRYSTAL_CONFIG.starfireRadDps ?? 9.5)
+        : cs.variant[idx] === CRYSTAL_VOLTAIC
         ? CRYSTAL_CONFIG.voltaicRadDps
         : CRYSTAL_CONFIG.viridianRadDps;
       const dps = baseDps * (1.0 - (u.radResist || 0));

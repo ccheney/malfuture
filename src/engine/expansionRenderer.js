@@ -1,0 +1,1551 @@
+/**
+ * ExpansionRenderer — WebGL2 MRT + FX Overlay Renderer for MALFUTURE Expansion.
+ *
+ * Renders alongside ComicRenderer (renderer.js):
+ *  - Singularity Cores (spinning gyro rings, tall holo-beacon, FoW carrier halo)
+ *  - Supply Caches, Orbital Drop-Pods, Corporate Vaults & Neutral Rogue Guards
+ *  - Tech Landmarks (team-tinted rotating dishes/gantries), Sacred Resonator beams,
+ *    Garrison banners & glowing muzzle slits, Collapsible Gantries
+ *  - Maglev Rail spline + gliding Armored Train + Waystations
+ *  - Bridges (solid vs glowing cyan/team Holo deck + Kiosk indicator)
+ *  - Cataclysm VFX (ballistic warning reticle/corridor, descending Orbital Freighter,
+ *    plasma/smoke particles, expanding shockwave dome, 3-piece Crashed Hulk + embers,
+ *    and forked 3D cel-lightning bolts during Ion Storms).
+ */
+
+import { TILE_SIZE, MAP_SIZE, clamp, lerp, Mat4 } from './math.js';
+import { PALETTE, getTeamColor } from '../assets/palette.js';
+import { buildExpansionModels } from '../assets/expansionModels.js';
+import {
+  VERTEX_STRIDE_FLOATS,
+  compileProgram,
+  uploadMesh,
+  destroyMesh,
+  createDynamicBuffer,
+} from './gl.js';
+import {
+  SHADOW_DEPTH_VS,
+  SHADOW_DEPTH_FS,
+  MESH_CEL_VS,
+  MESH_CEL_FS,
+  FX_OVERLAY_VS,
+  FX_OVERLAY_FS,
+} from './shaders.js';
+
+const MAX_EXP_PARTICLES = 360;
+
+function encodeExpansionObjectId(index) {
+  const slot = 1 + ((index + 170) % 254);
+  return slot / 255.0;
+}
+
+function hash01(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+export class ExpansionRenderer {
+  constructor(gl, renderer = null, modelLib = null) {
+    this.gl = gl;
+    this.renderer = renderer;
+    this.modelLib = modelLib;
+
+    this.models = {};
+    this._ownedMeshes = [];
+    this._ownedPrograms = [];
+    this.programs = {};
+    this.initialized = false;
+
+    this._modelMat = Mat4.create();
+    this._localPartMat = Mat4.create();
+    this._worldPartMat = Mat4.create();
+    this._tmpMatA = Mat4.create();
+    this._tmpMatB = Mat4.create();
+    this._tmpMatC = Mat4.create();
+    this._normalMat = new Float32Array(9);
+
+    this.fxBatch = null;
+    this._fxVerts = new Float32Array(16384 * VERTEX_STRIDE_FLOATS);
+    this._fxIndices = new Uint32Array(49152);
+    this._fxVertCount = 0;
+    this._fxIndexCount = 0;
+
+    this._particles = [];
+    this._particleCursor = 0;
+    this._lastTime = null;
+    this._emitAccum = 0;
+    this._rngState = 0x7a2b51d9;
+  }
+
+  init() {
+    if (this.initialized) return this;
+    const gl = this.gl;
+
+    // Normalize/upload expansion models
+    this.setModelLibrary(this.modelLib);
+
+    // Borrow programs from ComicRenderer when available, else compile standalone fallbacks
+    const rProgs = this.renderer?.programs || {};
+    const ensureProgram = (key, vs, fs) => {
+      if (rProgs[key]) {
+        this.programs[key] = rProgs[key];
+      } else if (gl) {
+        const prog = compileProgram(gl, vs, fs);
+        this.programs[key] = prog;
+        this._ownedPrograms.push(prog);
+      }
+    };
+
+    ensureProgram('shadowDepth', SHADOW_DEPTH_VS, SHADOW_DEPTH_FS);
+    ensureProgram('meshCel', MESH_CEL_VS, MESH_CEL_FS);
+    ensureProgram('fxOverlay', FX_OVERLAY_VS, FX_OVERLAY_FS);
+
+    if (gl) {
+      this.fxBatch = createDynamicBuffer(gl, 16384, 49152);
+    }
+
+    this.initialized = true;
+    return this;
+  }
+
+  setModelLibrary(modelLib) {
+    this.modelLib = modelLib;
+    const source = modelLib?.expansion || modelLib || null;
+    const cpuFallback = (!source || !source.singularity_core) ? buildExpansionModels() : null;
+    const merged = cpuFallback ? { ...cpuFallback, ...(source || {}) } : source;
+
+    this.models = {};
+    if (!merged) return;
+
+    for (const [key, item] of Object.entries(merged)) {
+      if (!item) continue;
+      if (key === 'buildings' || key === 'units' || key === 'buildingsByFaction' || key === 'unitsByFaction' || key === 'crystals' || key === 'props' || key === 'ambient' || key === 'debris') {
+        continue;
+      }
+      const norm = this._normalizeModel(item);
+      if (norm) this.models[key] = norm;
+    }
+  }
+
+  _normalizeModel(item) {
+    if (!item) return null;
+    const gl = this.gl;
+
+    const uploadPart = (role, part) => {
+      if (!part) return null;
+      const rawMesh = part.mesh || part;
+      let gpu = rawMesh;
+      if (gl && !rawMesh.vao && rawMesh.vertices && rawMesh.indices) {
+        gpu = uploadMesh(gl, rawMesh);
+        this._ownedMeshes.push(gpu);
+      }
+      return {
+        ...gpu,
+        vertices: rawMesh.vertices || gpu.vertices || null,
+        role: part.role || role,
+        pivot: part.pivot || [0, 0, 0],
+        parent: part.parent || null,
+      };
+    };
+
+    if (Array.isArray(item.parts)) {
+      const parts = item.parts.map((p, idx) => uploadPart(p.role || `part${idx}`, p)).filter(Boolean);
+      return { ...item, parts };
+    }
+    if (item.parts && typeof item.parts === 'object') {
+      const order = {
+        body: 0, turret: 1, barrel: 2, legL: 3, legR: 4,
+        ring: 5, ringInner: 6, dish: 7, crane: 8, radar: 9,
+        turbine: 10, crystal: 11, holo: 12,
+      };
+      const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
+      const parts = entries.map(([role, part]) => uploadPart(role, part)).filter(Boolean);
+      return { ...item, parts };
+    }
+    if (item.vertices && item.indices) {
+      const uploaded = uploadPart('body', item);
+      return { ...item, parts: uploaded ? [uploaded] : [] };
+    }
+    return null;
+  }
+
+  getEnvironmentOverrides(sim) {
+    const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
+    if (!dVis) {
+      return { disasterReentry: 0.0, ionStorm: 0.0, acidLevelOffset: 0.0 };
+    }
+    let reentry = 0.0;
+    if (dVis.skyTint === 'reentry' || dVis.warning?.active || dVis.reentryActive || dVis.freighterPos) {
+      reentry = clamp(dVis.reentryIntensity ?? (dVis.freighterPos ? 1.0 : 0.72), 0, 1.5);
+    }
+    let ionStorm = 0.0;
+    if (dVis.ionStormActive || dVis.skyTint === 'ion') {
+      ionStorm = clamp(dVis.ionIntensity ?? 0.9, 0, 1.5);
+    }
+    const acidLevelOffset = clamp(dVis.acidLevelOffset || 0.0, 0, 2.0);
+    return { disasterReentry: reentry, ionStorm, acidLevelOffset };
+  }
+
+  _rand() {
+    let x = this._rngState | 0;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this._rngState = x;
+    return ((x >>> 0) & 0x7fffffff) / 0x80000000;
+  }
+
+  _sampleHeight(sim, wx, wz) {
+    if (this.renderer && typeof this.renderer.sampleTerrainHeight === 'function') {
+      return this.renderer.sampleTerrainHeight(wx, wz);
+    }
+    if (sim?.map?.getHeightAtWorld) return sim.map.getHeightAtWorld(wx, wz);
+    if (sim?.map?.getHeightAt) return sim.map.getHeightAt(wx, wz);
+    const heights = sim?.map?.heights;
+    if (!heights) return 0;
+    const size = sim.map.size || MAP_SIZE;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, size - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, size - 1);
+    return heights[tz * size + tx] || 0;
+  }
+
+  _isVisible(sim, wx, wz) {
+    if (this.renderer?.ignoreFog) return true;
+    if (!sim?.fog) return true;
+    if (typeof sim.fog.isWorldVisible === 'function') return sim.fog.isWorldVisible(wx, wz);
+    return true;
+  }
+
+  _isExplored(sim, wx, wz) {
+    if (this.renderer?.ignoreFog) return true;
+    if (!sim?.fog) return true;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    if (typeof sim.fog.isExplored === 'function') return sim.fog.isExplored(tx, tz);
+    if (typeof sim.fog.isWorldVisible === 'function') return sim.fog.isWorldVisible(wx, wz);
+    return true;
+  }
+
+  _getTeamColors(sim, teamId) {
+    if (teamId === undefined || teamId === null || teamId < 0) {
+      if (teamId === -2) {
+        return {
+          primary: [0.88, 0.22, 0.24],
+          secondary: PALETTE.fx.gold,
+          accent: PALETTE.metal.deepSteel,
+        };
+      }
+      return {
+        primary: PALETTE.metal.gunmetal,
+        secondary: PALETTE.fx.gold,
+        accent: PALETTE.vitrix.voltaicMid,
+      };
+    }
+    if (this.renderer && typeof this.renderer._getEntityTeamColors === 'function') {
+      return this.renderer._getEntityTeamColors(sim, { team: teamId });
+    }
+    const tc = getTeamColor(teamId);
+    return {
+      primary: tc.primary,
+      secondary: tc.secondary,
+      accent: tc.accent,
+    };
+  }
+
+  _computeNormalMat3(m) {
+    if (this.renderer && typeof this.renderer._computeNormalMat3 === 'function') {
+      return this.renderer._computeNormalMat3(m);
+    }
+    const a00 = m[0], a01 = m[1], a02 = m[2];
+    const a10 = m[4], a11 = m[5], a12 = m[6];
+    const a20 = m[8], a21 = m[9], a22 = m[10];
+    const b01 = a22 * a11 - a12 * a21;
+    const b11 = -a22 * a10 + a12 * a20;
+    const b21 = a21 * a10 - a11 * a20;
+    let det = a00 * b01 + a01 * b11 + a02 * b21;
+    if (!det) {
+      this._normalMat.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+      return this._normalMat;
+    }
+    det = 1.0 / det;
+    const out = this._normalMat;
+    out[0] = b01 * det;
+    out[1] = (-a22 * a01 + a02 * a21) * det;
+    out[2] = (a12 * a01 - a02 * a11) * det;
+    out[3] = b11 * det;
+    out[4] = (a22 * a00 - a02 * a20) * det;
+    out[5] = (-a12 * a00 + a02 * a10) * det;
+    out[6] = b21 * det;
+    out[7] = (-a21 * a00 + a01 * a20) * det;
+    out[8] = (a11 * a00 - a01 * a10) * det;
+    return out;
+  }
+
+  _computeCullBounds(camera) {
+    if (this.renderer && typeof this.renderer._computeAmbientCullBounds === 'function') {
+      return this.renderer._computeAmbientCullBounds(camera);
+    }
+    const cx = camera?.targetX ?? (MAP_SIZE * TILE_SIZE * 0.5);
+    const cz = camera?.targetZ ?? (MAP_SIZE * TILE_SIZE * 0.5);
+    const span = Math.max(58.0, (camera?.height || 44.0) * 1.65);
+    return { minX: cx - span, maxX: cx + span, minZ: cz - span, maxZ: cz + span };
+  }
+
+  _bindLightingUniforms(program, camera, time, sim) {
+    const gl = this.gl;
+    const u = program._uniforms;
+    if (this.renderer && typeof this.renderer._bindCommonLightingUniforms === 'function') {
+      this.renderer._bindCommonLightingUniforms(program, camera, time);
+    } else {
+      if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+      if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
+      if (u.uCameraPos && camera?.eye) gl.uniform3fv(u.uCameraPos, camera.eye);
+      if (u.uSunDir) gl.uniform3f(u.uSunDir, 0.58, 0.72, 0.38);
+      if (u.uSunColor) gl.uniform3fv(u.uSunColor, PALETTE.sunLight);
+      if (u.uSkyAmbient) gl.uniform3fv(u.uSkyAmbient, PALETTE.skyAmbient);
+      if (u.uShadowTint) gl.uniform3fv(u.uShadowTint, PALETTE.shadowTint);
+      if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
+      if (u.uFogExploredTint) gl.uniform3fv(u.uFogExploredTint, PALETTE.fogExploredTint);
+      if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, PALETTE.haze);
+      if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, MAP_SIZE * TILE_SIZE);
+      if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, 1.0);
+      if (u.uTime) gl.uniform1f(u.uTime, time);
+      if (u.uShadowEnabled) gl.uniform1f(u.uShadowEnabled, 0.0);
+    }
+    const env = this.getEnvironmentOverrides(sim);
+    if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, env.disasterReentry);
+    if (u.uIonStorm) gl.uniform1f(u.uIonStorm, env.ionStorm);
+    if (u.uAcidLevelOffset) gl.uniform1f(u.uAcidLevelOffset, env.acidLevelOffset);
+  }
+
+  _collectDrawItems(sim, ctx) {
+    const time = ctx?.time ?? sim?.time ?? 0;
+    const alpha = ctx?.alpha ?? 1;
+    const camera = ctx?.camera || null;
+    const bounds = camera ? this._computeCullBounds(camera) : { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
+    const { minX, maxX, minZ, maxZ } = bounds;
+    const inBounds = (wx, wz, pad = 6.0) => wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+
+    const items = [];
+    let objIdx = 1;
+
+    const pushMesh = (modelKey, wx, wy, wz, opts = {}) => {
+      const model = this.models[modelKey];
+      if (!model || !model.parts || model.parts.length === 0) return;
+      const sc = opts.scale ?? 1.0;
+      const sx = Array.isArray(sc) ? sc[0] : (opts.sx ?? sc);
+      const sy = Array.isArray(sc) ? sc[1] : (opts.sy ?? sc);
+      const sz = Array.isArray(sc) ? sc[2] : (opts.sz ?? sc);
+      items.push({
+        model,
+        modelKey,
+        wx,
+        wy,
+        wz,
+        rx: opts.rx ?? 0,
+        yaw: opts.yaw ?? 0,
+        rz: opts.rz ?? 0,
+        sx,
+        sy,
+        sz,
+        team: opts.team ?? -1,
+        factionColors: opts.factionColors || this._getTeamColors(sim, opts.team ?? -1),
+        emissiveBoost: opts.emissiveBoost ?? 1.0,
+        hitFlash: opts.hitFlash ?? 0.0,
+        buildProgress: opts.buildProgress ?? 1.0,
+        tint: opts.tint || [1, 1, 1],
+        castShadow: opts.castShadow !== false,
+        entity: opts.entity || null,
+        objectId: encodeExpansionObjectId(objIdx++),
+      });
+    };
+
+    // 1. Singularity Cores & Sockets
+    const relics = sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
+    for (let i = 0; i < relics.length; i++) {
+      const r = relics[i];
+      if (!r) continue;
+      let wx = r.x ?? r.wx ?? 0;
+      let wz = r.z ?? r.wz ?? 0;
+      let wy = this._sampleHeight(sim, wx, wz);
+
+      if (r.carrierId != null) {
+        const carrier = (sim?.units || []).find((u) => u && u.id === r.carrierId && u.hp > 0);
+        if (carrier) {
+          wx = lerp(carrier.prevX ?? carrier.x, carrier.x, alpha);
+          wz = lerp(carrier.prevZ ?? carrier.z, carrier.z, alpha);
+          wy = (carrier.y ?? this._sampleHeight(sim, wx, wz)) + 1.85;
+        } else {
+          wy += 1.85;
+        }
+        if (inBounds(wx, wz, 8.0)) {
+          pushMesh('singularity_core', wx, wy + Math.sin(time * 3.4 + i) * 0.14, wz, {
+            scale: 0.56,
+            yaw: time * 0.9,
+            team: r.carrierTeam ?? carrier?.team ?? -1,
+            emissiveBoost: 1.45,
+            entity: r,
+          });
+        }
+      } else if (r.socketBuildingId != null) {
+        const b = (sim?.buildings || []).find((bd) => bd && bd.id === r.socketBuildingId && bd.hp > 0);
+        if (b) {
+          wx = b.x ?? wx;
+          wz = b.z ?? wz;
+          wy = (b.y ?? this._sampleHeight(sim, wx, wz)) + 3.4;
+        } else {
+          wy += 3.0;
+        }
+        if (inBounds(wx, wz, 8.0) && (r.exposed || this._isExplored(sim, wx, wz))) {
+          pushMesh('singularity_core', wx, wy + Math.sin(time * 2.5 + i) * 0.12, wz, {
+            scale: 0.68,
+            yaw: time * 0.65,
+            team: r.socketTeam ?? b?.team ?? -1,
+            emissiveBoost: 1.5,
+            entity: r,
+          });
+        }
+      } else {
+        if (inBounds(wx, wz, 8.0) && (r.exposed || this._isExplored(sim, wx, wz))) {
+          pushMesh('core_socket_ring', wx, wy, wz, { scale: 1.0, team: -1, emissiveBoost: 1.1 });
+          pushMesh('singularity_core', wx, wy + 0.25 + Math.sin(time * 2.6 + i) * 0.14, wz, {
+            scale: 1.0,
+            yaw: time * 0.5,
+            team: -1,
+            emissiveBoost: 1.35,
+            entity: r,
+          });
+        }
+      }
+    }
+
+    // 2. Supply Caches & Orbital Drop Pods
+    const caches = sim?.caches?.caches || sim?.caches?.items || sim?.supplyCaches || [];
+    for (let i = 0; i < caches.length; i++) {
+      const c = caches[i];
+      if (!c || c.collected || c.consumed) continue;
+      const wx = c.x ?? c.wx ?? 0;
+      const wz = c.z ?? c.wz ?? 0;
+      if (!inBounds(wx, wz, 6.0)) continue;
+      if (!this._isExplored(sim, wx, wz) && !c.falling) continue;
+
+      const groundY = this._sampleHeight(sim, wx, wz);
+      const isFalling = Boolean(c.falling || (c.fallProgress !== undefined && c.fallProgress < 1.0));
+      if (isFalling) {
+        const prog = clamp(c.fallProgress ?? 0.5, 0, 1);
+        const dropY = groundY + (1.0 - prog) * 34.0;
+        pushMesh('supply_drop_pod', wx, dropY, wz, {
+          scale: 1.0,
+          yaw: c.yaw ?? (i * 1.1),
+          emissiveBoost: 1.65,
+        });
+      } else {
+        const modelMap = {
+          alloy_pallet: 'alloy_pallet',
+          vitrix_canister: 'vitrix_canister',
+          nano_kit: 'nano_kit',
+          combat_chip: 'combat_chip',
+        };
+        const mKey = modelMap[c.type] || 'supply_drop_pod';
+        pushMesh(mKey, wx, groundY, wz, {
+          scale: 1.0,
+          yaw: c.yaw ?? (i * 0.9),
+          emissiveBoost: c.decoyArmed ? (1.2 + 0.8 * Math.sin(time * 18)) : 1.15,
+        });
+      }
+    }
+
+    // 3. Guarded Corporate Vaults & Neutral Rogue Guards
+    const vaults = sim?.caches?.vaults || sim?.vaults || [];
+    for (let i = 0; i < vaults.length; i++) {
+      const v = vaults[i];
+      if (!v) continue;
+      const wx = v.x ?? v.wx ?? 0;
+      const wz = v.z ?? v.wz ?? 0;
+      if (!inBounds(wx, wz, 8.0) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = this._sampleHeight(sim, wx, wz);
+      pushMesh('corporate_vault', wx, wy, wz, {
+        yaw: v.yaw ?? 0,
+        emissiveBoost: v.cracked || v.opened ? 0.45 : 1.25,
+      });
+    }
+
+    const guards = sim?.caches?.guards || sim?.caches?.neutrals || sim?.neutralEntities || [];
+    for (let i = 0; i < guards.length; i++) {
+      const g = guards[i];
+      if (!g || g.dead || (g.hp !== undefined && g.hp <= 0)) continue;
+      const wx = lerp(g.prevX ?? g.x ?? g.wx ?? 0, g.x ?? g.wx ?? 0, alpha);
+      const wz = lerp(g.prevZ ?? g.z ?? g.wz ?? 0, g.z ?? g.wz ?? 0, alpha);
+      if (!inBounds(wx, wz, 6.0) || !this._isVisible(sim, wx, wz)) continue;
+      const wy = g.y ?? this._sampleHeight(sim, wx, wz);
+      const mKey = g.type === 'sentry_mech' ? 'sentry_mech' : 'rogue_turret';
+      pushMesh(mKey, wx, wy, wz, {
+        yaw: g.yaw ?? 0,
+        team: -2,
+        hitFlash: g.hitFlash || 0,
+        emissiveBoost: 1.25,
+        entity: g,
+      });
+    }
+
+    // 4. Neutral/Capturable Tech Landmarks
+    const landmarks = sim?.worldMechanics?.landmarks || sim?.techLandmarks || sim?.map?.techLandmarks || [];
+    for (let i = 0; i < landmarks.length; i++) {
+      const lm = landmarks[i];
+      if (!lm) continue;
+      const wx = lm.x ?? lm.wx ?? ((lm.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = lm.z ?? lm.wz ?? ((lm.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(wx, wz, 9.0) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = lm.y ?? this._sampleHeight(sim, wx, wz);
+      const owner = lm.owner ?? lm.team ?? -1;
+      const mKey = this.models[lm.type] ? lm.type : 'overwatch_spire';
+      pushMesh(mKey, wx, wy, wz, {
+        yaw: lm.yaw ?? 0,
+        team: owner,
+        emissiveBoost: owner >= 0 ? 1.35 : 0.75,
+        entity: lm,
+      });
+    }
+
+    // 5. Sacred Resonators
+    const sacredSites = sim?.worldMechanics?.sacredSites || sim?.sacredSites || sim?.map?.sacredSites || [];
+    for (let i = 0; i < sacredSites.length; i++) {
+      const sr = sacredSites[i];
+      if (!sr) continue;
+      const wx = sr.x ?? sr.wx ?? ((sr.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = sr.z ?? sr.wz ?? ((sr.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(wx, wz, 9.0) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = sr.y ?? this._sampleHeight(sim, wx, wz);
+      const owner = sr.owner ?? sr.team ?? -1;
+      pushMesh('sacred_resonator', wx, wy, wz, {
+        yaw: sr.yaw ?? (i * 0.7),
+        team: owner,
+        emissiveBoost: owner >= 0 ? 1.55 : 0.95,
+        entity: sr,
+      });
+    }
+
+    // 6. Garrison Strongpoints
+    const garrisons = sim?.worldMechanics?.garrisons || sim?.garrisons || sim?.map?.garrisons || [];
+    for (let i = 0; i < garrisons.length; i++) {
+      const gs = garrisons[i];
+      if (!gs) continue;
+      const wx = gs.x ?? gs.wx ?? ((gs.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = gs.z ?? gs.wz ?? ((gs.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(wx, wz, 8.0) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = gs.y ?? this._sampleHeight(sim, wx, wz);
+      const occ = gs.occupants?.length ?? gs.garrisonCount ?? 0;
+      const owner = occ > 0 ? (gs.owner ?? gs.team ?? -1) : -1;
+      pushMesh('garrison_strongpoint', wx, wy, wz, {
+        yaw: gs.yaw ?? 0,
+        team: owner,
+        emissiveBoost: occ > 0 ? 1.45 : 0.25,
+        hitFlash: gs.hitFlash || 0,
+        entity: gs,
+      });
+    }
+
+    // 7. Collapsible Urban Chokes / Gantries
+    const chokes = sim?.worldMechanics?.chokes || sim?.collapsibleChokes || sim?.map?.collapsibleChokes || [];
+    for (let i = 0; i < chokes.length; i++) {
+      const ch = chokes[i];
+      if (!ch) continue;
+      const wx = ch.x ?? ch.wx ?? ((ch.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = ch.z ?? ch.wz ?? ((ch.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(wx, wz, 10.0) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = ch.y ?? this._sampleHeight(sim, wx, wz);
+      const collapsed = Boolean(ch.collapsed || ch.state === 'collapsed' || (ch.hp !== undefined && ch.hp <= 0));
+      const baseYaw = ch.yaw ?? (ch.axis === 'z' ? Math.PI * 0.5 : 0);
+      if (collapsed) {
+        pushMesh('collapsible_gantry', wx, wy - 1.15, wz, {
+          rx: 0.92,
+          yaw: baseYaw + 0.14,
+          rz: 0.28,
+          scale: [0.95, 0.72, 0.95],
+          emissiveBoost: 0.18,
+        });
+      } else {
+        pushMesh('collapsible_gantry', wx, wy, wz, {
+          yaw: baseYaw,
+          emissiveBoost: 1.25,
+          hitFlash: ch.hitFlash || 0,
+        });
+      }
+    }
+
+    // 8. Maglev Waystations & Gliding Armored Train
+    const waystations = sim?.worldMechanics?.waystations || sim?.waystations || sim?.map?.waystations || [];
+    for (let i = 0; i < waystations.length; i++) {
+      const ws = waystations[i];
+      if (!ws) continue;
+      const wx = ws.x ?? ws.wx ?? ((ws.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = ws.z ?? ws.wz ?? ((ws.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(wx, wz, 9.0) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = ws.y ?? this._sampleHeight(sim, wx, wz);
+      const owner = ws.owner ?? ws.team ?? -1;
+      pushMesh('rail_waystation', wx, wy, wz, {
+        yaw: ws.yaw ?? 0,
+        team: owner,
+        emissiveBoost: owner >= 0 ? 1.3 : 0.85,
+      });
+    }
+
+    const train = sim?.worldMechanics?.train || sim?.maglevTrain || null;
+    if (train) {
+      const tx = lerp(train.prevX ?? train.x ?? 0, train.x ?? 0, alpha);
+      const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
+      if (inBounds(tx, tz, 12.0) && this._isVisible(sim, tx, tz)) {
+        const ty = (train.y ?? this._sampleHeight(sim, tx, tz)) + (train.derailed ? 0.05 : 0.35);
+        const yaw = train.yaw ?? 0;
+        const derailedRoll = train.derailed ? 0.28 : 0;
+        pushMesh('maglev_train', tx, ty, tz, {
+          yaw,
+          rz: derailedRoll,
+          scale: 1.15,
+          emissiveBoost: train.derailed ? 0.35 : 1.35,
+          hitFlash: train.hitFlash || 0,
+        });
+        // Two articulated freight cars trailing smoothly along heading
+        const fx = Math.sin(yaw);
+        const fz = Math.cos(yaw);
+        for (let cIdx = 1; cIdx <= 2; cIdx++) {
+          const cx = tx - fx * (cIdx * 4.4);
+          const cz = tz - fz * (cIdx * 4.4);
+          const cy = (this._sampleHeight(sim, cx, cz)) + (train.derailed ? 0.05 : 0.35);
+          pushMesh('maglev_train', cx, cy, cz, {
+            yaw,
+            rz: derailedRoll * (cIdx % 2 === 0 ? -0.7 : 0.8),
+            scale: [1.05, 0.94, 0.96],
+            emissiveBoost: train.derailed ? 0.25 : 1.15,
+          });
+        }
+      }
+    }
+
+    // 9. Destructible & Holo Bridges + Kiosks
+    const bridges = sim?.worldMechanics?.bridges || sim?.bridges || sim?.map?.bridges || [];
+    for (let i = 0; i < bridges.length; i++) {
+      const br = bridges[i];
+      if (!br) continue;
+      const lenTiles = br.length || 6;
+      const axis = br.axis || 'z';
+      const wx = br.x ?? br.wx ?? ((br.tx ?? 0) + (axis === 'x' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
+      const wz = br.z ?? br.wz ?? ((br.tz ?? 0) + (axis === 'z' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
+      const lenWorld = lenTiles * TILE_SIZE;
+
+      if (inBounds(wx, wz, lenWorld * 0.65 + 6.0) && this._isExplored(sim, wx, wz)) {
+        const yaw = axis === 'x' ? Math.PI * 0.5 : 0;
+        const dx = axis === 'x' ? 1 : 0;
+        const dz = axis === 'z' ? 1 : 0;
+        const deckY = br.y ?? 0.22;
+
+        if (br.state === 'destroyed') {
+          // Abutment stubs at both banks
+          for (const side of [-1, 1]) {
+            const sx = wx + dx * side * (lenWorld * 0.5 - 0.9);
+            const sz = wz + dz * side * (lenWorld * 0.5 - 0.9);
+            pushMesh('bridge_span_solid', sx, deckY - 0.12, sz, {
+              rx: side * 0.16,
+              yaw,
+              scale: [1.0, 1.0, 0.72],
+              emissiveBoost: 0.25,
+            });
+          }
+        } else {
+          const spanModel = br.state === 'holo' ? 'bridge_span_holo' : 'bridge_span_solid';
+          const count = Math.max(1, Math.round(lenWorld / 2.2));
+          const segLen = lenWorld / count;
+          const szScale = segLen / 2.2;
+          for (let s = 0; s < count; s++) {
+            const offset = -lenWorld * 0.5 + (s + 0.5) * segLen;
+            pushMesh(spanModel, wx + dx * offset, deckY, wz + dz * offset, {
+              yaw,
+              scale: [1.0, 1.0, szScale],
+              team: br.state === 'holo' ? (br.owner ?? -1) : -1,
+              emissiveBoost: br.state === 'holo' ? (1.35 + 0.25 * Math.sin(time * 4.5 + s)) : 0.85,
+              castShadow: br.state !== 'holo',
+            });
+          }
+        }
+      }
+
+      // Bridge Hack Kiosk
+      const kx = br.kioskX ?? (br.kioskTx !== undefined ? (br.kioskTx + 0.5) * TILE_SIZE : null);
+      const kz = br.kioskZ ?? (br.kioskTz !== undefined ? (br.kioskTz + 0.5) * TILE_SIZE : null);
+      if (kx !== null && kz !== null && inBounds(kx, kz, 6.0) && this._isExplored(sim, kx, kz)) {
+        const ky = this._sampleHeight(sim, kx, kz);
+        pushMesh('bridge_kiosk', kx, ky, kz, {
+          team: br.owner ?? -1,
+          emissiveBoost: br.state === 'destroyed' ? 1.55 : 1.0,
+        });
+      }
+    }
+
+    // 10. Cataclysm: Descending Orbital Freighter & Persistent 3-Piece Crashed Hulks
+    const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
+    if (dVis) {
+      const fp = dVis.freighterPos || dVis.orbitalFreighter || null;
+      if (fp && fp.x !== undefined && fp.z !== undefined) {
+        const fy = fp.y ?? (this._sampleHeight(sim, fp.x, fp.z) + 12.0);
+        pushMesh('orbital_freighter', fp.x, fy, fp.z, {
+          rx: fp.pitch ?? -0.44,
+          yaw: fp.yaw ?? 0.65,
+          rz: fp.roll ?? 0.14,
+          scale: fp.scale ?? 1.15,
+          emissiveBoost: 1.65,
+        });
+      }
+
+      const rawHulks = dVis.crashedHulks || dVis.hulks || (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
+      for (let i = 0; i < rawHulks.length; i++) {
+        const h = rawHulks[i];
+        if (!h) continue;
+        if (Array.isArray(h.pieces) && h.pieces.length > 0) {
+          for (let pIdx = 0; pIdx < h.pieces.length; pIdx++) {
+            const pc = h.pieces[pIdx];
+            if (!pc) continue;
+            const px = pc.x ?? pc.wx ?? h.x ?? 0;
+            const pz = pc.z ?? pc.wz ?? h.z ?? 0;
+            if (!inBounds(px, pz, 16.0)) continue;
+            const mKey = this.models[pc.model || pc.type] ? (pc.model || pc.type) : (pIdx === 0 ? 'crashed_hulk_bow' : pIdx === 1 ? 'crashed_hulk_mid' : 'crashed_hulk_stern');
+            pushMesh(mKey, px, (pc.y ?? this._sampleHeight(sim, px, pz)) - 0.16, pz, {
+              yaw: pc.yaw ?? h.yaw ?? 0,
+              emissiveBoost: 1.4,
+            });
+          }
+          continue;
+        }
+        const hx = h.x ?? h.wx ?? 0;
+        const hz = h.z ?? h.wz ?? 0;
+        if (!inBounds(hx, hz, 16.0)) continue;
+        const yaw = h.yaw ?? (0.55 + i * 0.8);
+        const fx = Math.sin(yaw);
+        const fz = Math.cos(yaw);
+        const hyMid = h.y ?? this._sampleHeight(sim, hx, hz);
+        const bowX = hx + fx * 4.4, bowZ = hz + fz * 4.4;
+        const sternX = hx - fx * 4.5, sternZ = hz - fz * 4.5;
+
+        pushMesh('crashed_hulk_stern', sternX, this._sampleHeight(sim, sternX, sternZ) - 0.15, sternZ, {
+          yaw: yaw - 0.12,
+          emissiveBoost: 1.35,
+        });
+        pushMesh('crashed_hulk_mid', hx, hyMid - 0.22, hz, {
+          yaw: yaw + 0.08,
+          emissiveBoost: 1.45,
+        });
+        pushMesh('crashed_hulk_bow', bowX, this._sampleHeight(sim, bowX, bowZ) - 0.12, bowZ, {
+          yaw: yaw - 0.06,
+          emissiveBoost: 1.35,
+        });
+      }
+    }
+
+    return items;
+  }
+
+  _computePartMatrix(out, parentMat, part, item, time) {
+    const role = part.role || 'body';
+    const pivot = part.pivot || [0, 0, 0];
+    let rx = 0, ry = 0, rz = 0;
+    let tx = 0, ty = 0, tz = 0;
+    const entity = item.entity;
+
+    if (item.modelKey === 'singularity_core') {
+      if (role === 'ring') {
+        rx = time * 1.7;
+        ry = time * 2.3;
+      } else if (role === 'ringInner') {
+        ry = -time * 2.9;
+        rz = time * 1.4;
+      }
+    } else if (role === 'dish' || role === 'radar') {
+      ry = time * (item.team >= 0 ? 1.35 : 0.45);
+    } else if (role === 'turbine') {
+      ry = time * (item.team >= 0 ? 4.2 : 1.1);
+    } else if (role === 'crane') {
+      tx = Math.sin(time * 1.3) * 0.75;
+    } else if (role === 'crystal') {
+      ry = time * 1.8;
+      ty = Math.sin(time * 2.6) * 0.16;
+    } else if (role === 'turret') {
+      ry = (entity?.turretYaw ?? entity?.yaw ?? 0) - (entity?.yaw ?? 0);
+    } else if (role === 'barrel') {
+      tz = entity?.recoil ? -Math.abs(entity.recoil) * 0.5 : 0;
+    } else if (role === 'legL') {
+      rx = entity?.moving ? Math.sin(entity.walkPhase || time * 6) * 0.4 : 0;
+    } else if (role === 'legR') {
+      rx = entity?.moving ? -Math.sin(entity.walkPhase || time * 6) * 0.4 : 0;
+    }
+
+    const [px, py, pz] = pivot;
+    if (part.parent && item.model?.parts) {
+      const parentPart = item.model.parts.find((p) => p.role === part.parent);
+      if (parentPart) {
+        const pPivot = parentPart.pivot || [0, 0, 0];
+        const pYaw = (entity?.turretYaw ?? entity?.yaw ?? 0) - (entity?.yaw ?? 0);
+        Mat4.fromTRS(this._tmpMatA, pPivot[0], pPivot[1], pPivot[2], 0, pYaw, 0, 1, 1, 1);
+        Mat4.fromTRS(this._tmpMatB, px + tx, py + ty, pz + tz, rx, ry, rz, 1, 1, 1);
+        Mat4.multiply(this._tmpMatC, this._tmpMatA, this._tmpMatB);
+        Mat4.multiply(out, parentMat, this._tmpMatC);
+        return;
+      }
+    }
+
+    if (px === 0 && py === 0 && pz === 0 && rx === 0 && ry === 0 && rz === 0 && tx === 0 && ty === 0 && tz === 0) {
+      out.set(parentMat);
+      return;
+    }
+    Mat4.fromTRS(this._localPartMat, px + tx, py + ty, pz + tz, rx, ry, rz, 1, 1, 1);
+    Mat4.multiply(out, parentMat, this._localPartMat);
+  }
+
+  renderShadow(sim, ctx = {}) {
+    if (!this.initialized) this.init();
+    const gl = this.gl;
+    const prog = this.programs.shadowDepth;
+    if (!gl || !prog) return;
+
+    const items = this._collectDrawItems(sim, ctx);
+    if (items.length === 0) return;
+    const time = ctx.time ?? sim?.time ?? 0;
+
+    gl.useProgram(prog);
+    if (prog._uniforms.uLightViewProj && this.renderer?._lightViewProj) {
+      gl.uniformMatrix4fv(prog._uniforms.uLightViewProj, false, this.renderer._lightViewProj);
+    } else if (prog._uniforms.uLightViewProj && ctx.lightViewProj) {
+      gl.uniformMatrix4fv(prog._uniforms.uLightViewProj, false, ctx.lightViewProj);
+    }
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item.castShadow) continue;
+      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
+      const parts = item.model.parts;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        if (!part?.vao || !part.indexCount) continue;
+        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
+        gl.uniformMatrix4fv(prog._uniforms.uModel, false, this._worldPartMat);
+        gl.bindVertexArray(part.vao);
+        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+      }
+    }
+    gl.bindVertexArray(null);
+  }
+
+  renderGBuffer(sim, ctx = {}) {
+    if (!this.initialized) this.init();
+    const gl = this.gl;
+    const prog = this.programs.meshCel;
+    if (!gl || !prog) return;
+
+    const items = this._collectDrawItems(sim, ctx);
+    if (items.length === 0) return;
+    const time = ctx.time ?? sim?.time ?? 0;
+    const camera = ctx.camera || null;
+    const u = prog._uniforms;
+
+    gl.useProgram(prog);
+    this._bindLightingUniforms(prog, camera, time, sim);
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
+
+      if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
+      if (u.uFactionPrimary) gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
+      if (u.uFactionSecondary) gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
+      if (u.uFactionAccent) gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
+      if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
+      if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
+      if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
+      if (u.uEntitySnow) gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
+      if (u.uTint) gl.uniform3fv(u.uTint, item.tint);
+
+      const parts = item.model.parts;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        if (!part?.vao || !part.indexCount) continue;
+        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
+        gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
+        gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._worldPartMat));
+        gl.bindVertexArray(part.vao);
+        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+        if (this.renderer?._stats) {
+          this.renderer._stats.drawCalls++;
+          this.renderer._stats.triangles += part.indexCount / 3;
+        }
+      }
+    }
+    gl.bindVertexArray(null);
+  }
+
+  // ---- Dynamic FX Batch & Particle Pool ----
+
+  _ensureFxCapacity(extraVerts, extraIndices) {
+    if (this._fxVertCount + extraVerts > this._fxVerts.length / VERTEX_STRIDE_FLOATS) {
+      const next = new Float32Array(this._fxVerts.length * 2);
+      next.set(this._fxVerts);
+      this._fxVerts = next;
+    }
+    if (this._fxIndexCount + extraIndices > this._fxIndices.length) {
+      const next = new Uint32Array(this._fxIndices.length * 2);
+      next.set(this._fxIndices);
+      this._fxIndices = next;
+    }
+  }
+
+  _pushFxVert(x, y, z, u, v, r, g, b, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0) {
+    const o = this._fxVertCount * VERTEX_STRIDE_FLOATS;
+    const arr = this._fxVerts;
+    arr[o] = x;
+    arr[o + 1] = y;
+    arr[o + 2] = z;
+    arr[o + 3] = skipDepth;
+    arr[o + 4] = paramY;
+    arr[o + 5] = paramZ;
+    arr[o + 6] = u;
+    arr[o + 7] = v;
+    arr[o + 8] = r;
+    arr[o + 9] = g;
+    arr[o + 10] = b;
+    arr[o + 11] = emissive;
+    arr[o + 12] = alpha;
+    arr[o + 13] = mode;
+    return this._fxVertCount++;
+  }
+
+  _pushFxQuad(p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0) {
+    if (this._useRendererFx && this.renderer?._pushFxQuad) {
+      this.renderer._pushFxQuad(p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth, paramY, paramZ);
+      return;
+    }
+    this._ensureFxCapacity(4, 6);
+    const v0 = this._pushFxVert(p0[0], p0[1], p0[2], 0, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v1 = this._pushFxVert(p1[0], p1[1], p1[2], 1, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v2 = this._pushFxVert(p2[0], p2[1], p2[2], 1, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v3 = this._pushFxVert(p3[0], p3[1], p3[2], 0, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const idx = this._fxIndices;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v1;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v3;
+  }
+
+  _pushGroundLine(ax, ay, az, bx, by, bz, halfW, col, emissive, alpha, skipDepth = 0) {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz) || 1;
+    const px = (-dz / len) * halfW;
+    const pz = (dx / len) * halfW;
+    this._pushFxQuad(
+      [ax - px, ay, az - pz],
+      [ax + px, ay, az + pz],
+      [bx + px, by, bz + pz],
+      [bx - px, by, bz - pz],
+      col, emissive, alpha, 0.0, skipDepth,
+    );
+  }
+
+  _pushBeamRibbon(ax, ay, az, bx, by, bz, halfW, camera, col, emissive, alpha, skipDepth = 0) {
+    const v = camera?.view;
+    let sx = 0, sy = 0, sz = 0;
+    if (v) {
+      const fx = -v[2], fy = -v[6], fz = -v[10];
+      const dx = bx - ax, dy = by - ay, dz = bz - az;
+      sx = dy * fz - dz * fy;
+      sy = dz * fx - dx * fz;
+      sz = dx * fy - dy * fx;
+      const len = Math.hypot(sx, sy, sz) || 1;
+      sx = (sx / len) * halfW;
+      sy = (sy / len) * halfW;
+      sz = (sz / len) * halfW;
+    } else {
+      sx = halfW;
+    }
+    this._pushFxQuad(
+      [ax - sx, ay - sy, az - sz],
+      [ax + sx, ay + sy, az + sz],
+      [bx + sx, by + sy, bz + sz],
+      [bx - sx, by - sy, bz - sz],
+      col, emissive, alpha, 0.0, skipDepth,
+    );
+  }
+
+  _pushBillboard(cx, cy, cz, hw, hh, camera, col, emissive, alpha, mode, skipDepth = 0) {
+    const v = camera?.view;
+    const rx = v ? v[0] : 1, ry = v ? v[4] : 0, rz = v ? v[8] : 0;
+    const ux = v ? v[1] : 0, uy = v ? v[5] : 1, uz = v ? v[9] : 0;
+    this._pushFxQuad(
+      [cx - rx * hw - ux * hh, cy - ry * hw - uy * hh, cz - rz * hw - uz * hh],
+      [cx + rx * hw - ux * hh, cy + ry * hw - uy * hh, cz + rz * hw - uz * hh],
+      [cx + rx * hw + ux * hh, cy + ry * hw + uy * hh, cz + rz * hw + uz * hh],
+      [cx - rx * hw + ux * hh, cy - ry * hw + uy * hh, cz - rz * hw + uz * hh],
+      col, emissive, alpha, mode, skipDepth,
+    );
+  }
+
+  _pushVerticalColumn(cx, baseY, cz, height, halfW, camera, col, emissive, alpha, skipDepth = 0) {
+    const v = camera?.view;
+    const rx = v ? v[0] : 1;
+    const rz = v ? v[8] : 0;
+    const hLen = Math.hypot(rx, rz) || 1;
+    const hx = (rx / hLen) * halfW;
+    const hz = (rz / hLen) * halfW;
+    this._pushFxQuad(
+      [cx - hx, baseY, cz - hz],
+      [cx + hx, baseY, cz + hz],
+      [cx + hx, baseY + height, cz + hz],
+      [cx - hx, baseY + height, cz - hz],
+      col, emissive, alpha, 6.0, skipDepth,
+    );
+  }
+
+  _pushRing(cx, cy, cz, radius, col, emissive, alpha, skipDepth = 0) {
+    this._pushFxQuad(
+      [cx - radius, cy, cz - radius],
+      [cx + radius, cy, cz - radius],
+      [cx + radius, cy, cz + radius],
+      [cx - radius, cy, cz + radius],
+      col, emissive, alpha, 3.0, skipDepth,
+    );
+  }
+
+  _spawnParticle(p) {
+    if (this._particles.length < MAX_EXP_PARTICLES) {
+      this._particles.push(p);
+    } else {
+      this._particles[this._particleCursor] = p;
+      this._particleCursor = (this._particleCursor + 1) % MAX_EXP_PARTICLES;
+    }
+  }
+
+  _stepParticles(sim, dt) {
+    const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
+    if (dt > 0 && dVis) {
+      this._emitAccum += dt;
+      if (this._emitAccum >= 0.06) {
+        this._emitAccum = 0;
+
+        // Descending freighter plasma wake & smoke trail
+        const fp = dVis.freighterPos || dVis.orbitalFreighter || null;
+        if (fp && fp.x !== undefined && fp.z !== undefined) {
+          const fy = fp.y ?? (this._sampleHeight(sim, fp.x, fp.z) + 12.0);
+          for (let k = 0; k < 3; k++) {
+            const smoke = k === 0;
+            this._spawnParticle({
+              x: fp.x + (this._rand() - 0.5) * 2.2,
+              y: fy + (this._rand() - 0.5) * 1.4,
+              z: fp.z + (this._rand() - 0.5) * 2.2,
+              vx: (this._rand() - 0.5) * 3.5,
+              vy: 1.5 + this._rand() * 3.2,
+              vz: (this._rand() - 0.5) * 3.5,
+              size: smoke ? 1.2 : 0.75,
+              endSize: smoke ? 3.8 : 0.25,
+              life: smoke ? 1.8 : 0.65,
+              maxLife: smoke ? 1.8 : 0.65,
+              col: smoke ? [0.20, 0.21, 0.25] : [1.0, 0.52, 0.14],
+              emissive: smoke ? 0.0 : 2.1,
+              alpha: smoke ? 0.72 : 0.95,
+              mode: smoke ? 2.0 : 1.0,
+            });
+          }
+        }
+
+        // Persistent 3-piece crashed hulk billowing smoke & reactor embers
+        const hulks = dVis.crashedHulks || dVis.hulks || (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
+        for (let i = 0; i < hulks.length; i++) {
+          const h = hulks[i];
+          if (!h) continue;
+          const hx = h.x ?? h.wx ?? 0;
+          const hz = h.z ?? h.wz ?? 0;
+          const hy = h.y ?? this._sampleHeight(sim, hx, hz);
+          if (this._rand() < 0.75) {
+            this._spawnParticle({
+              x: hx + (this._rand() - 0.5) * 5.2,
+              y: hy + 0.8 + this._rand() * 0.9,
+              z: hz + (this._rand() - 0.5) * 5.2,
+              vx: (this._rand() - 0.5) * 0.9,
+              vy: 1.8 + this._rand() * 1.6,
+              vz: (this._rand() - 0.5) * 0.9,
+              size: 0.75,
+              endSize: 3.1,
+              life: 2.2,
+              maxLife: 2.2,
+              col: [0.18, 0.20, 0.24],
+              emissive: 0.0,
+              alpha: 0.58,
+              mode: 2.0,
+            });
+          }
+          if (this._rand() < 0.6) {
+            this._spawnParticle({
+              x: hx + (this._rand() - 0.5) * 4.5,
+              y: hy + 0.5,
+              z: hz + (this._rand() - 0.5) * 4.5,
+              vx: (this._rand() - 0.5) * 2.2,
+              vy: 2.8 + this._rand() * 3.4,
+              vz: (this._rand() - 0.5) * 2.2,
+              size: 0.18,
+              endSize: 0.06,
+              life: 1.1,
+              maxLife: 1.1,
+              col: this._rand() > 0.4 ? [1.0, 0.56, 0.14] : [1.0, 0.28, 0.68],
+              emissive: 2.2,
+              alpha: 0.96,
+              mode: 1.0,
+            });
+          }
+        }
+      }
+    }
+
+    if (dt <= 0) return;
+    for (let i = this._particles.length - 1; i >= 0; i--) {
+      const p = this._particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this._particles[i] = this._particles[this._particles.length - 1];
+        this._particles.pop();
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+    }
+    if (this._particleCursor >= this._particles.length) {
+      this._particleCursor = 0;
+    }
+  }
+
+  _buildFxGeometry(sim, ctx) {
+    const time = ctx?.time ?? sim?.time ?? 0;
+    const alpha = ctx?.alpha ?? 1;
+    const camera = ctx?.camera || null;
+    const dt = this._lastTime !== null ? clamp(time - this._lastTime, 0, 0.05) : 0.016;
+    this._lastTime = time;
+    this._stepParticles(sim, ctx?.paused ? 0 : dt);
+
+    const bounds = camera ? this._computeCullBounds(camera) : { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
+    const { minX, maxX, minZ, maxZ } = bounds;
+    const inBounds = (wx, wz, pad = 12.0) => wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+
+    // 1. Singularity Cores: Tall translucent holo-beacon + FoW carrier halo
+    const relics = sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
+    for (let i = 0; i < relics.length; i++) {
+      const r = relics[i];
+      if (!r) continue;
+      let wx = r.x ?? r.wx ?? 0;
+      let wz = r.z ?? r.wz ?? 0;
+      if (r.carrierId != null) {
+        const carrier = (sim?.units || []).find((u) => u && u.id === r.carrierId && u.hp > 0);
+        if (carrier) {
+          wx = lerp(carrier.prevX ?? carrier.x, carrier.x, alpha);
+          wz = lerp(carrier.prevZ ?? carrier.z, carrier.z, alpha);
+        }
+        const wy = this._sampleHeight(sim, wx, wz) + 0.16;
+        const pulse = 0.72 + 0.28 * Math.sin(time * 6.5 + i);
+        const haloCol = [1.0, 0.84, 0.28];
+        const magCol = [1.0, 0.24, 0.72];
+        // Visible even in FoW (skipDepth = 1)
+        this._pushRing(wx, wy, wz, 2.2 * pulse, haloCol, 2.0, 0.95, 1);
+        this._pushRing(wx, wy + 0.12, wz, 1.45, magCol, 1.8, 0.85, 1);
+        this._pushVerticalColumn(wx, wy, wz, 24.0, 0.65 * pulse, camera, haloCol, 2.0, 0.48, 1);
+        this._pushVerticalColumn(wx, wy, wz, 24.0, 0.28, camera, [1.0, 0.96, 0.78], 2.4, 0.76, 1);
+        this._pushBillboard(wx, wy + 4.8 + Math.sin(time * 3.5) * 0.3, wz, 0.95, 0.95, camera, haloCol, 2.3, 0.95, 1.0, 1);
+      } else if (!r.socketBuildingId && (r.exposed || this._isExplored(sim, wx, wz))) {
+        const wy = this._sampleHeight(sim, wx, wz) + 0.14;
+        const pulse = 0.75 + 0.25 * Math.sin(time * 4.2 + i);
+        const beaconCol = [1.0, 0.82, 0.30];
+        this._pushRing(wx, wy, wz, 1.8 + 0.3 * Math.sin(time * 3.0), beaconCol, 1.6, 0.82, r.exposed ? 1 : 0);
+        this._pushVerticalColumn(wx, wy, wz, 18.0, 0.45 * pulse, camera, beaconCol, 1.7, 0.36, r.exposed ? 1 : 0);
+        this._pushVerticalColumn(wx, wy, wz, 18.0, 0.18, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.62, r.exposed ? 1 : 0);
+      } else if (r.socketBuildingId != null && (r.exposed || this._isExplored(sim, wx, wz))) {
+        const b = (sim?.buildings || []).find((bd) => bd && bd.id === r.socketBuildingId && bd.hp > 0);
+        if (b) { wx = b.x ?? wx; wz = b.z ?? wz; }
+        const wy = this._sampleHeight(sim, wx, wz) + 2.8;
+        const tCol = this._getTeamColors(sim, r.socketTeam ?? b?.team ?? 0).secondary;
+        this._pushVerticalColumn(wx, wy, wz, 14.0, 0.32, camera, tCol, 1.8, 0.42, 0);
+      }
+    }
+
+    // 2. Supply Caches & Corporate Vaults
+    const caches = sim?.caches?.caches || sim?.caches?.items || sim?.supplyCaches || [];
+    for (let i = 0; i < caches.length; i++) {
+      const c = caches[i];
+      if (!c || c.collected || c.consumed) continue;
+      const wx = c.x ?? c.wx ?? 0;
+      const wz = c.z ?? c.wz ?? 0;
+      if (!inBounds(wx, wz)) continue;
+      const groundY = this._sampleHeight(sim, wx, wz) + 0.14;
+      const isFalling = Boolean(c.falling || (c.fallProgress !== undefined && c.fallProgress < 1.0));
+      if (isFalling) {
+        const prog = clamp(c.fallProgress ?? 0.5, 0, 1);
+        const dropY = groundY + (1.0 - prog) * 34.0;
+        this._pushRing(wx, groundY, wz, 1.8 * (1.2 - prog * 0.4), [1.0, 0.58, 0.16], 1.8, 0.9, 1);
+        this._pushBeamRibbon(wx, dropY + 1.2, wz, wx, dropY + 14.0, wz, 0.45, camera, [1.0, 0.52, 0.14], 2.0, 0.78, 0);
+      } else if (this._isExplored(sim, wx, wz)) {
+        const col = c.decoyArmed
+          ? ((Math.sin(time * 18) > 0) ? PALETTE.fx.attackRed : PALETTE.vitrix.voltaicCore)
+          : c.type === 'alloy_pallet'
+            ? PALETTE.fx.gold
+            : c.type === 'vitrix_canister' || c.type === 'nano_kit'
+              ? PALETTE.vitrix.viridianCore
+              : PALETTE.vitrix.voltaicCore;
+        const r = 1.15 + 0.15 * Math.sin(time * 4.5 + i);
+        this._pushRing(wx, groundY, wz, r, col, 1.4, 0.72, 0);
+      }
+    }
+
+    const vaults = sim?.caches?.vaults || sim?.vaults || [];
+    for (let i = 0; i < vaults.length; i++) {
+      const v = vaults[i];
+      if (!v) continue;
+      const wx = v.x ?? v.wx ?? 0;
+      const wz = v.z ?? v.wz ?? 0;
+      if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = this._sampleHeight(sim, wx, wz) + 0.14;
+      const locked = !v.cracked && !v.opened;
+      const col = locked ? PALETTE.fx.attackRed : PALETTE.fx.gold;
+      this._pushRing(wx, wy, wz, 2.7, col, 1.4, locked ? 0.65 : 0.45, 0);
+    }
+
+    // 3. Tech Landmarks, Sacred Resonators & Garrison Banners / Muzzle Slits
+    const landmarks = sim?.worldMechanics?.landmarks || sim?.techLandmarks || sim?.map?.techLandmarks || [];
+    for (let i = 0; i < landmarks.length; i++) {
+      const lm = landmarks[i];
+      if (!lm) continue;
+      const wx = lm.x ?? lm.wx ?? ((lm.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = lm.z ?? lm.wz ?? ((lm.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = (lm.y ?? this._sampleHeight(sim, wx, wz)) + 0.14;
+      const owner = lm.owner ?? lm.team ?? -1;
+      const col = owner >= 0 ? this._getTeamColors(sim, owner).primary : PALETTE.fx.gold;
+      this._pushRing(wx, wy, wz, 3.1, col, 1.3, 0.72, 0);
+    }
+
+    const sacredSites = sim?.worldMechanics?.sacredSites || sim?.sacredSites || sim?.map?.sacredSites || [];
+    for (let i = 0; i < sacredSites.length; i++) {
+      const sr = sacredSites[i];
+      if (!sr) continue;
+      const wx = sr.x ?? sr.wx ?? ((sr.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = sr.z ?? sr.wz ?? ((sr.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = (sr.y ?? this._sampleHeight(sim, wx, wz)) + 0.25;
+      const owner = sr.owner ?? sr.team ?? -1;
+      const col = owner >= 0 ? this._getTeamColors(sim, owner).primary : PALETTE.vitrix.voltaicCore;
+      const pulse = 0.78 + 0.22 * Math.sin(time * 3.8 + i);
+      // Monumental Sacred Resonator sky beam
+      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, (owner >= 0 ? 1.15 : 0.65) * pulse, camera, col, 1.85, owner >= 0 ? 0.58 : 0.34, 0);
+      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, 0.30, camera, [1.0, 0.98, 0.88], 2.2, owner >= 0 ? 0.78 : 0.45, 0);
+      this._pushRing(wx, wy, wz, 3.6 * pulse, col, 1.5, 0.85, 0);
+    }
+
+    const garrisons = sim?.worldMechanics?.garrisons || sim?.garrisons || sim?.map?.garrisons || [];
+    for (let i = 0; i < garrisons.length; i++) {
+      const gs = garrisons[i];
+      if (!gs) continue;
+      const wx = gs.x ?? gs.wx ?? ((gs.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = gs.z ?? gs.wz ?? ((gs.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
+      const occ = gs.occupants?.length ?? gs.garrisonCount ?? 0;
+      if (occ <= 0) continue;
+      const wy = gs.y ?? this._sampleHeight(sim, wx, wz);
+      const owner = gs.owner ?? gs.team ?? 0;
+      const tCol = this._getTeamColors(sim, owner).primary;
+      // Waving Garrison pennant banner atop mast + glowing muzzle slits + fire flashes
+      const wave = Math.sin(time * 6.5 + i) * 0.14;
+      this._pushFxQuad(
+        [wx - 1.15, wy + 2.82, wz - 1.15],
+        [wx - 0.15, wy + 2.80 + wave, wz - 1.15 + wave * 0.5],
+        [wx - 0.15, wy + 3.24 + wave, wz - 1.15 + wave * 0.5],
+        [wx - 1.15, wy + 3.26, wz - 1.15],
+        tCol, 1.35, 0.95, 0.0, 0,
+      );
+      const slitGlow = gs.firing || (gs.fireFlash > 0) ? 2.2 : 1.35;
+      const slitCol = gs.firing || (gs.fireFlash > 0) ? PALETTE.fx.explosionCore : tCol;
+      for (let s = 0; s < 4; s++) {
+        const a = (s / 4) * Math.PI * 2;
+        const sx = wx + Math.sin(a) * 1.76;
+        const sz = wz + Math.cos(a) * 1.76;
+        this._pushBillboard(sx, wy + 1.12, sz, 0.48, 0.16, camera, slitCol, slitGlow, 0.88, 1.0, 0);
+      }
+    }
+
+    // 4. Maglev Rail Spline & Train Lights
+    const route = sim?.worldMechanics?.maglevRoute || sim?.maglevRoute || sim?.map?.maglevRoute || [];
+    if (route.length >= 2) {
+      const toWorld = (pt) => {
+        if (Array.isArray(pt)) return [pt[0], pt[1]];
+        const wx = pt.x ?? pt.wx ?? ((pt.tx ?? 0) + 0.5) * TILE_SIZE;
+        const wz = pt.z ?? pt.wz ?? ((pt.tz ?? 0) + 0.5) * TILE_SIZE;
+        return [wx, wz];
+      };
+      for (let i = 0; i < route.length; i++) {
+        const [ax, az] = toWorld(route[i]);
+        const [bx, bz] = toWorld(route[(i + 1) % route.length]);
+        if (!inBounds((ax + bx) * 0.5, (az + bz) * 0.5, 42.0)) continue;
+        const ay = this._sampleHeight(sim, ax, az) + 0.16;
+        const by = this._sampleHeight(sim, bx, bz) + 0.16;
+        const dx = bx - ax, dz = bz - az;
+        const len = Math.hypot(dx, dz) || 1;
+        const rx = (-dz / len) * 0.56;
+        const rz = (dx / len) * 0.56;
+        // Dark steel track bed + twin glowing cyan maglev rails
+        this._pushGroundLine(ax, ay - 0.04, az, bx, by - 0.04, bz, 0.78, PALETTE.metal.deepSteel, 0.0, 0.85, 0);
+        this._pushGroundLine(ax + rx, ay, az + rz, bx + rx, by, bz + rz, 0.09, PALETTE.vitrix.voltaicMid, 1.5, 0.9, 0);
+        this._pushGroundLine(ax - rx, ay, az - rz, bx - rx, by, bz - rz, 0.09, PALETTE.vitrix.voltaicMid, 1.5, 0.9, 0);
+      }
+    }
+
+    const train = sim?.worldMechanics?.train || sim?.maglevTrain || null;
+    if (train && inBounds(train.x ?? 0, train.z ?? 0) && this._isVisible(sim, train.x ?? 0, train.z ?? 0)) {
+      const tx = lerp(train.prevX ?? train.x ?? 0, train.x ?? 0, alpha);
+      const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
+      const ty = (train.y ?? this._sampleHeight(sim, tx, tz)) + 0.55;
+      const yaw = train.yaw ?? 0;
+      const fx = Math.sin(yaw), fz = Math.cos(yaw);
+      if (!train.derailed) {
+        this._pushGroundLine(
+          tx + fx * 2.5, ty, tz + fz * 2.5,
+          tx + fx * 7.5, ty - 0.25, tz + fz * 7.5,
+          0.42, PALETTE.fx.explosionCore, 1.8, 0.45, 0,
+        );
+      }
+    }
+
+    // 5. Bridges (Holo Deck Glow & Destroyed Kiosk Indicators)
+    const bridges = sim?.worldMechanics?.bridges || sim?.bridges || sim?.map?.bridges || [];
+    for (let i = 0; i < bridges.length; i++) {
+      const br = bridges[i];
+      if (!br) continue;
+      const kx = br.kioskX ?? (br.kioskTx !== undefined ? (br.kioskTx + 0.5) * TILE_SIZE : null);
+      const kz = br.kioskZ ?? (br.kioskTz !== undefined ? (br.kioskTz + 0.5) * TILE_SIZE : null);
+      if (kx !== null && kz !== null && inBounds(kx, kz) && this._isExplored(sim, kx, kz)) {
+        const ky = this._sampleHeight(sim, kx, kz) + 2.15;
+        const kCol = br.state === 'destroyed'
+          ? PALETTE.fx.gold
+          : br.state === 'holo'
+            ? PALETTE.vitrix.voltaicCore
+            : PALETTE.fx.selectGreen;
+        const pulse = br.state === 'destroyed' ? (0.65 + 0.35 * Math.sin(time * 8.0 + i)) : 0.7;
+        this._pushBillboard(kx, ky, kz, 0.45 * pulse, 0.45 * pulse, camera, kCol, 2.0, 0.9, 1.0, 0);
+      }
+    }
+
+    // 6. Cataclysm VFX: Warning Reticle/Corridor, Shockwave Dome, Forked 3D Cel-Lightning
+    const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
+    if (dVis) {
+      // Ballistic warning reticle & atmospheric corridor
+      const warn = dVis.warning || (dVis.activeKind === 'dreadnought' && dVis.phase === 'warning' ? dVis : null);
+      if (warn && warn.x !== undefined && warn.z !== undefined) {
+        const wx = warn.x;
+        const wz = warn.z;
+        const wy = this._sampleHeight(sim, wx, wz) + 0.18;
+        const rad = warn.radius || 11.0;
+        const urgency = 0.65 + 0.35 * Math.sin(time * 12.0);
+        const warnCol = [1.0, 0.28, 0.14];
+        const amberCol = [1.0, 0.72, 0.18];
+
+        this._pushRing(wx, wy, wz, rad, warnCol, 2.0, 0.92 * urgency, 1);
+        const innerPhase = (time * 0.9) % 1.0;
+        this._pushRing(wx, wy + 0.04, wz, rad * (0.2 + 0.8 * innerPhase), amberCol, 2.2, (1.0 - innerPhase) * 0.95, 1);
+
+        // Rotating crosshair spokes
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2 + time * 0.65;
+          this._pushGroundLine(
+            wx + Math.cos(a) * (rad * 0.25), wy + 0.05, wz + Math.sin(a) * (rad * 0.25),
+            wx + Math.cos(a) * rad, wy + 0.05, wz + Math.sin(a) * rad,
+            0.22, warnCol, 1.9, 0.85 * urgency, 1,
+          );
+        }
+
+        // Angled ballistic atmospheric corridor streak
+        const cx0 = wx - 22.0, cy0 = wy + 44.0, cz0 = wz - 18.0;
+        this._pushBeamRibbon(cx0, cy0, cz0, wx, wy, wz, 0.75 * urgency, camera, warnCol, 1.8, 0.45, 1);
+        this._pushBeamRibbon(cx0, cy0, cz0, wx, wy, wz, 0.26, camera, amberCol, 2.3, 0.72, 1);
+      }
+
+      // Expanding orbital impact shockwave dome(s)
+      const shockList = Array.isArray(dVis.shockwaves) ? dVis.shockwaves : (dVis.shockwave ? [dVis.shockwave] : []);
+      for (let shIdx = 0; shIdx < shockList.length; shIdx++) {
+        const shock = shockList[shIdx];
+        if (!shock || shock.x === undefined || shock.z === undefined) continue;
+        const sx = shock.x;
+        const sz = shock.z;
+        const sy = this._sampleHeight(sim, sx, sz) + 0.2;
+        const t = clamp(shock.progress ?? (1.0 - (shock.life || 0) / Math.max(0.01, shock.maxLife || 1.5)), 0, 1);
+        const fade = 1.0 - t;
+        const maxR = shock.maxRadius || shock.radius || 22.0;
+        const r = maxR * (0.15 + 0.85 * Math.sqrt(t));
+        this._pushRing(sx, sy, sz, r, [1.0, 0.56, 0.14], 2.2, fade * 0.95, 1);
+        this._pushRing(sx, sy + 0.3, sz, r * 0.75, [1.0, 0.92, 0.68], 2.5, fade * 0.88, 1);
+        // Volumetric shockwave dome ribs
+        for (let h = 1; h <= 3; h++) {
+          const elev = (h / 4) * (r * 0.45);
+          const ringR = Math.sqrt(Math.max(0.1, r * r - elev * elev * 2.2));
+          this._pushRing(sx, sy + elev, sz, ringR, [1.0, 0.42, 0.12], 1.9, fade * (0.55 - h * 0.1), 1);
+        }
+        this._pushVerticalColumn(sx, sy, sz, 38.0, 3.2 * fade, camera, [1.0, 0.72, 0.28], 2.3, fade * 0.7, 1);
+      }
+
+      // Forked 3D cel-lightning bolts during Ion Storms
+      const bolts = dVis.lightningBolts || [];
+      for (let i = 0; i < bolts.length; i++) {
+        const b = bolts[i];
+        if (!b) continue;
+        const fade = b.life !== undefined ? clamp(b.life / Math.max(0.01, b.maxLife || 0.35), 0, 1) : 1.0;
+        if (fade <= 0.02) continue;
+
+        const tx = b.x1 ?? b.targetX ?? b.x ?? 0;
+        const tz = b.z1 ?? b.targetZ ?? b.z ?? 0;
+        const ty = b.y1 ?? this._sampleHeight(sim, tx, tz);
+        const sx = b.x0 ?? (tx + (hash01(i * 7.1 + 3.0) - 0.5) * 9.0);
+        const sz = b.z0 ?? (tz + (hash01(i * 11.3 + 5.0) - 0.5) * 9.0);
+        const sy = b.y0 ?? (ty + 34.0);
+        const seed = b.seed ?? (i * 13.7 + Math.floor(time * 24));
+
+        const segs = 8;
+        let px = sx, py = sy, pz = sz;
+        for (let s = 1; s <= segs; s++) {
+          const f = s / segs;
+          const jAmp = s === segs ? 0 : 2.1 * (1.0 - f * 0.4);
+          const nx = lerp(sx, tx, f) + (hash01(seed + s * 3.1) - 0.5) * jAmp;
+          const ny = lerp(sy, ty, f);
+          const nz = lerp(sz, tz, f) + (hash01(seed + s * 5.7) - 0.5) * jAmp;
+
+          // Dark cel-ink sheath + electric violet aura + blinding white-cyan core
+          this._pushBeamRibbon(px, py, pz, nx, ny, nz, 0.34 * fade, camera, PALETTE.ink, 0.0, 0.85 * fade, 0);
+          this._pushBeamRibbon(px, py, pz, nx, ny, nz, 0.24 * fade, camera, [0.58, 0.32, 1.0], 2.0, 0.82 * fade, 0);
+          this._pushBeamRibbon(px, py, pz, nx, ny, nz, 0.11 * fade, camera, [0.82, 0.98, 1.0], 2.5, 0.98 * fade, 0);
+
+          // Forked secondary branch every 2nd segment
+          if (s >= 2 && s <= 6 && s % 2 === 0) {
+            const bx = nx + (hash01(seed + s * 9.3) - 0.5) * 6.5;
+            const by = ny - 3.5 - hash01(seed + s * 11.1) * 4.5;
+            const bz = nz + (hash01(seed + s * 13.7) - 0.5) * 6.5;
+            const mx = (nx + bx) * 0.5 + (hash01(seed + s * 17.1) - 0.5) * 1.4;
+            const my = (ny + by) * 0.5;
+            const mz = (nz + bz) * 0.5 + (hash01(seed + s * 19.3) - 0.5) * 1.4;
+            this._pushBeamRibbon(nx, ny, nz, mx, my, mz, 0.12 * fade, camera, [0.68, 0.48, 1.0], 2.2, 0.85 * fade, 0);
+            this._pushBeamRibbon(mx, my, mz, bx, by, bz, 0.07 * fade, camera, [0.85, 0.98, 1.0], 2.3, 0.72 * fade, 0);
+          }
+          px = nx; py = ny; pz = nz;
+        }
+        this._pushRing(tx, ty + 0.16, tz, 2.8 * (1.2 - fade * 0.4), [0.58, 0.92, 1.0], 2.2, fade * 0.9, 1);
+      }
+    }
+
+    // 7. Expansion Pooled Particles (freighter wake, hulk smoke & embers)
+    for (let i = 0; i < this._particles.length; i++) {
+      const p = this._particles[i];
+      if (!inBounds(p.x, p.z)) continue;
+      const prog = clamp(1.0 - p.life / Math.max(0.01, p.maxLife), 0, 1);
+      const fade = clamp((1.0 - prog) * Math.min(1.0, prog * 4.0 + 0.4), 0, 1);
+      const sz = lerp(p.size, p.endSize, prog);
+      this._pushBillboard(p.x, p.y, p.z, sz, sz, camera, p.col, p.emissive, p.alpha * fade, p.mode, 0);
+    }
+  }
+
+  renderFx(sim, ctx = {}) {
+    if (!this.initialized) this.init();
+    const gl = this.gl;
+    const camera = ctx.camera || null;
+    const time = ctx.time ?? sim?.time ?? 0;
+
+    // Option A: batch directly into host ComicRenderer's FX pass when requested
+    if (ctx.useRendererFx && this.renderer?._pushFxQuad) {
+      this._useRendererFx = true;
+      this._buildFxGeometry(sim, ctx);
+      this._useRendererFx = false;
+      return;
+    }
+
+    // Option B: draw standalone via own dynamic FX buffer & fxOverlay program
+    this._useRendererFx = false;
+    this._fxVertCount = 0;
+    this._fxIndexCount = 0;
+    this._buildFxGeometry(sim, ctx);
+
+    if (this._fxIndexCount === 0 || !gl || !this.fxBatch || !this.programs.fxOverlay) return;
+
+    this.fxBatch.update(this._fxVerts, this._fxVertCount, this._fxIndices, this._fxIndexCount);
+
+    const prog = this.programs.fxOverlay;
+    const u = prog._uniforms;
+    const width = this.renderer?.width || ctx.width || 1280;
+    const height = this.renderer?.height || ctx.height || 720;
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    gl.useProgram(prog);
+    if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+    if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
+    if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
+    if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
+    if (u.uTime) gl.uniform1f(u.uTime, time);
+
+    if (this.renderer?.gbuffer?.rt1 && u.uDepthTex) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.renderer.gbuffer.rt1);
+      gl.uniform1i(u.uDepthTex, 0);
+    }
+
+    gl.bindVertexArray(this.fxBatch.vao);
+    gl.drawElements(gl.TRIANGLES, this._fxIndexCount, gl.UNSIGNED_INT, 0);
+
+    if (this.renderer?._stats) {
+      this.renderer._stats.drawCalls++;
+      this.renderer._stats.triangles += this._fxIndexCount / 3;
+      this.renderer._stats.fxVertices += this._fxVertCount;
+    }
+
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
+  }
+
+  render(sim, ctx = {}) {
+    if (!this.initialized) this.init();
+    const pass = ctx?.pass;
+    if (pass === 'shadow') {
+      this.renderShadow(sim, ctx);
+      return;
+    }
+    if (pass === 'gbuffer') {
+      this.renderGBuffer(sim, ctx);
+      return;
+    }
+    if (pass === 'fx') {
+      this.renderFx(sim, ctx);
+      return;
+    }
+    if (!ctx?.skipMeshes) {
+      this.renderGBuffer(sim, ctx);
+    }
+    this.renderFx(sim, ctx);
+  }
+
+  dispose() {
+    const gl = this.gl;
+    if (!gl) return;
+    for (let i = 0; i < this._ownedMeshes.length; i++) {
+      destroyMesh(gl, this._ownedMeshes[i]);
+    }
+    this._ownedMeshes = [];
+    for (let i = 0; i < this._ownedPrograms.length; i++) {
+      gl.deleteProgram(this._ownedPrograms[i]);
+    }
+    this._ownedPrograms = [];
+    if (this.fxBatch) {
+      this.fxBatch.dispose();
+      this.fxBatch = null;
+    }
+    this.initialized = false;
+  }
+}
