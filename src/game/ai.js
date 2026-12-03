@@ -497,6 +497,26 @@ export class AICommander {
     return count;
   }
 
+  _buildWallSet(myBuildings) {
+    const wallSet = new Set();
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (BUILDINGS[b.type]?.isWall) {
+        wallSet.add(b.tz * MAP_SIZE + b.tx);
+      }
+    }
+    return wallSet;
+  }
+
+  _wouldCreateWall2x2(wallSet, tx, tz) {
+    const has = (x, z) => x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE && wallSet.has(z * MAP_SIZE + x);
+    if (has(tx - 1, tz) && has(tx, tz - 1) && has(tx - 1, tz - 1)) return true;
+    if (has(tx + 1, tz) && has(tx, tz - 1) && has(tx + 1, tz - 1)) return true;
+    if (has(tx - 1, tz) && has(tx, tz + 1) && has(tx - 1, tz + 1)) return true;
+    if (has(tx + 1, tz) && has(tx, tz + 1) && has(tx + 1, tz + 1)) return true;
+    return false;
+  }
+
   findBuildSpot(type, myBuildings) {
     const def = BUILDINGS[type];
     if (!def) return null;
@@ -512,6 +532,73 @@ export class AICommander {
     const mapMid = MAP_SIZE * 0.5;
     const dirX = Math.sign(mapMid - homeCx);
     const dirZ = Math.sign(mapMid - homeCz);
+    const wallSet = isWall ? this._buildWallSet(myBuildings) : null;
+
+    // Convert existing perimeter plain walls cleanly into gates or bastion wall-turrets in-place
+    if (type === 'wallgate') {
+      const biomes = this.sim.map?.biomes;
+      let bestGate = null;
+      let bestGateScore = Infinity;
+      for (let i = 0; i < myBuildings.length; i++) {
+        const b = myBuildings[i];
+        if (!b || b.type !== 'wall') continue;
+        if (!this.sim.canPlaceBuilding(this.team, 'wallgate', b.tx, b.tz)) continue;
+        let tooClose = false;
+        for (let j = 0; j < myBuildings.length; j++) {
+          const g = myBuildings[j];
+          if (g && g.type === 'wallgate' && Math.abs(g.tx - b.tx) + Math.abs(g.tz - b.tz) <= 2) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+        const hasN = b.tz > 0 && wallSet.has((b.tz - 1) * MAP_SIZE + b.tx);
+        const hasS = b.tz + 1 < MAP_SIZE && wallSet.has((b.tz + 1) * MAP_SIZE + b.tx);
+        const hasW = b.tx > 0 && wallSet.has(b.tz * MAP_SIZE + b.tx - 1);
+        const hasE = b.tx + 1 < MAP_SIZE && wallSet.has(b.tz * MAP_SIZE + b.tx + 1);
+        const isStraight = (hasW && hasE) || (hasN && hasS);
+        const onRoad = biomes && biomes[b.tz * MAP_SIZE + b.tx] === 2;
+        const forwardDot = (b.tx - homeCx) * dirX + (b.tz - homeCz) * dirZ;
+        const score = (isStraight ? -20 : 0) + (onRoad ? -12 : 0) - forwardDot * 0.65;
+        if (score < bestGateScore) {
+          bestGateScore = score;
+          bestGate = { tx: b.tx, tz: b.tz };
+        }
+      }
+      return bestGate;
+    }
+
+    if (type === 'wallturret') {
+      let bestWT = null;
+      let bestWTScore = Infinity;
+      for (let i = 0; i < myBuildings.length; i++) {
+        const b = myBuildings[i];
+        if (!b || b.type !== 'wall') continue;
+        if (!this.sim.canPlaceBuilding(this.team, 'wallturret', b.tx, b.tz)) continue;
+        let tooClose = false;
+        for (let j = 0; j < myBuildings.length; j++) {
+          const o = myBuildings[j];
+          if (!o || (o.type !== 'wallturret' && o.type !== 'wallgate')) continue;
+          if (Math.hypot(b.tx - o.tx, b.tz - o.tz) < 2.5) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+        const hasN = b.tz > 0 && wallSet.has((b.tz - 1) * MAP_SIZE + b.tx);
+        const hasS = b.tz + 1 < MAP_SIZE && wallSet.has((b.tz + 1) * MAP_SIZE + b.tx);
+        const hasW = b.tx > 0 && wallSet.has(b.tz * MAP_SIZE + b.tx - 1);
+        const hasE = b.tx + 1 < MAP_SIZE && wallSet.has(b.tz * MAP_SIZE + b.tx + 1);
+        const isCorner = (hasW || hasE) && (hasN || hasS);
+        const forwardDot = (b.tx - homeCx) * dirX + (b.tz - homeCz) * dirZ;
+        const score = -forwardDot * 0.65 - (isCorner ? 4.0 : 0);
+        if (score < bestWTScore) {
+          bestWTScore = score;
+          bestWT = { tx: b.tx, tz: b.tz };
+        }
+      }
+      return bestWT;
+    }
 
     const anchors = this._getInfluenceAnchors(myBuildings);
     if (anchors.length === 0) return null;
@@ -583,9 +670,27 @@ export class AICommander {
           if (this._footprintHasCrystals(tx, tz, def.w, def.h)) score += 10.0;
 
           if (isWall) {
-            const adj = this._adjacentWallCount(myBuildings, tx, tz);
-            score = Math.abs(distHome - 11.0) * 1.4 - forwardDotHome * 0.65 - adj * 5.2;
-            if (adj >= 2) score += 2.5; // Encourage extending lines rather than blobs
+            const ringDist = Math.max(Math.abs(tx - homeCx), Math.abs(tz - homeCz));
+            if (ringDist < 9 || ringDist > 13) continue;
+            const hasN = tz > 0 && wallSet.has((tz - 1) * MAP_SIZE + tx);
+            const hasS = tz + 1 < MAP_SIZE && wallSet.has((tz + 1) * MAP_SIZE + tx);
+            const hasW = tx > 0 && wallSet.has(tz * MAP_SIZE + tx - 1);
+            const hasE = tx + 1 < MAP_SIZE && wallSet.has(tz * MAP_SIZE + tx + 1);
+            const adj = (hasN ? 1 : 0) + (hasS ? 1 : 0) + (hasW ? 1 : 0) + (hasE ? 1 : 0);
+            if (adj >= 3 || this._wouldCreateWall2x2(wallSet, tx, tz)) continue;
+            if (adj === 2) {
+              const isStraightBridge = (hasW && hasE) || (hasN && hasS);
+              const isRingCorner = ringDist === 11 && (hasW || hasE) && (hasN || hasS);
+              if (!isStraightBridge && !isRingCorner) continue;
+            }
+            const onFrontEdge = (tx - homeCx) * dirX === 11 || (tz - homeCz) * dirZ === 11;
+            const adjBonus = adj === 1 ? -7.0 : adj === 2 ? -5.0 : 0.0;
+            score =
+              Math.abs(ringDist - 11) * 18.0 -
+              (onFrontEdge ? 6.0 : 0.0) -
+              forwardDotHome * 0.35 +
+              adjBonus +
+              (this._footprintHasCrystals(tx, tz, 1, 1) ? 4.0 : 0.0);
           } else if (isDefense) {
             if (anchor.isSalvage && relayDefenseCount < 2) {
               score = Math.abs(distAnchor - 5.0) - forwardDotLocal * 0.45 - 4.0 + (score - distHome);
@@ -651,6 +756,9 @@ export class AICommander {
     const wallCount = this.countBuildings(myBuildings, 'wall');
     const wallGateCount = this.countBuildings(myBuildings, 'wallgate');
     const wallTurretCount = this.countBuildings(myBuildings, 'wallturret');
+    const totalWallSegments = wallCount + wallGateCount + wallTurretCount;
+    const canPlaceWallGate = () => wallCount >= 2 && Boolean(this.findBuildSpot('wallgate', myBuildings));
+    const canPlaceWallTurret = () => wallCount >= 2 && Boolean(this.findBuildSpot('wallturret', myBuildings));
     const turretCount = this.countBuildings(myBuildings, 'turret');
     const samCount = this.countBuildings(myBuildings, 'sam');
     const hiveCount = this.countBuildings(myBuildings, 'hive');
@@ -684,9 +792,9 @@ export class AICommander {
       if (refCount < Math.min(2, desiredRefineries) && teamState.credits >= Math.round(BUILDINGS.refinery.cost * costMult)) {
         desired = 'refinery';
       } else if (teamState.credits >= factoryCostNeed || teamState.credits >= 900) {
-        if (this.maxWalls > 0 && wallCount >= 3 && wallGateCount < 1) {
+        if (this.maxWalls > 0 && wallCount >= 3 && wallGateCount < 1 && canPlaceWallGate()) {
           desired = 'wallgate';
-        } else if (this.maxWalls > 0 && wallCount < Math.min(6, this.maxWalls)) {
+        } else if (this.maxWalls > 0 && totalWallSegments < Math.min(6, this.maxWalls)) {
           desired = 'wall';
         } else {
           desired = 'factory';
@@ -702,11 +810,11 @@ export class AICommander {
       desired = 'radar';
     } else if (extractorCount < this.maxExtractors && this.sim.hasPrereqs(this.team, BUILDINGS.extractor.prereq)) {
       desired = 'extractor';
-    } else if (this.maxWalls > 0 && wallCount < Math.min(10, this.maxWalls) && teamState.credits >= Math.round(BUILDINGS.wall.cost * costMult)) {
+    } else if (this.maxWalls > 0 && totalWallSegments < Math.min(10, this.maxWalls) && teamState.credits >= Math.round(BUILDINGS.wall.cost * costMult)) {
       desired = 'wall';
-    } else if (this.maxWalls > 0 && wallCount >= 4 && wallGateCount < 1 && teamState.credits >= Math.round(BUILDINGS.wallgate.cost * costMult)) {
+    } else if (this.maxWalls > 0 && wallCount >= 4 && wallGateCount < 1 && teamState.credits >= Math.round(BUILDINGS.wallgate.cost * costMult) && canPlaceWallGate()) {
       desired = 'wallgate';
-    } else if (this.maxWallTurrets > 0 && wallCount >= 1 && wallTurretCount < Math.min(3, this.maxWallTurrets)) {
+    } else if (this.maxWallTurrets > 0 && wallCount >= 2 && wallTurretCount < Math.min(3, this.maxWallTurrets) && canPlaceWallTurret()) {
       desired = 'wallturret';
     } else if (turretCount < Math.min(2, this.maxTurrets)) {
       desired = 'turret';
@@ -724,11 +832,11 @@ export class AICommander {
       desired = 'tech';
     } else if (this.allowTech && hasTech && !hasHelipad && !easy) {
       desired = 'helipad';
-    } else if (this.maxWalls > 0 && wallCount < this.maxWalls && teamState.credits >= Math.round(BUILDINGS.wall.cost * costMult)) {
+    } else if (this.maxWalls > 0 && totalWallSegments < this.maxWalls && teamState.credits >= Math.round(BUILDINGS.wall.cost * costMult)) {
       desired = 'wall';
-    } else if (this.maxWalls > 0 && wallCount >= 14 && wallGateCount < 2 && teamState.credits >= Math.round(BUILDINGS.wallgate.cost * costMult)) {
+    } else if (this.maxWalls > 0 && wallCount >= 14 && wallGateCount < 2 && teamState.credits >= Math.round(BUILDINGS.wallgate.cost * costMult) && canPlaceWallGate()) {
       desired = 'wallgate';
-    } else if (this.maxWallTurrets > 0 && wallCount >= 2 && wallTurretCount < this.maxWallTurrets) {
+    } else if (this.maxWallTurrets > 0 && wallCount >= 2 && wallTurretCount < this.maxWallTurrets && canPlaceWallTurret()) {
       desired = 'wallturret';
     } else if (turretCount < this.maxTurrets) {
       desired = 'turret';

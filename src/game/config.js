@@ -18,9 +18,9 @@ export const SALVAGE_SMELTER_RATE = 2.2;
 
 export const REPAIR_CONFIG = {
   combatDelay: 4.0,
-  vehicleSelfRate: 3.0,
-  structureSelfRate: 4.0,
-  wallSelfRate: 4.5,
+  vehicleSelfRate: 0.75,
+  structureSelfRate: 1.0,
+  wallSelfRate: 1.1,
   selfAlloyPerHp: 0.015,
   depotAlloyPerHp: 0.035,
 };
@@ -869,7 +869,7 @@ export const UNITS = {
     cargoCapacity: 26,
     harvestRate: 2.8,
     unloadTime: 3.4,
-    selfRepair: 2.0,
+    selfRepair: 0.5,
     weapon: null,
     desc: 'Autonomous Vitrix collector. Immune to corrosion; explodes if destroyed loaded.',
   },

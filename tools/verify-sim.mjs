@@ -2819,11 +2819,11 @@ test('Self-repair micro-drones, base-wide destroyable Repair Depot drones, and A
 
   // After 4.0s delay + 6.0s healing, trickle self-repair heals tank, wall, and structure while draining Alloy
   for (let i = 0; i < 120; i++) sim.step(SIM_DT);
-  assert.ok(tank.hp > hpAfterHitTank + 12, `Tank must self-repair slowly (before=${hpAfterHitTank}, after=${tank.hp})`);
-  assert.ok(wall.hp > hpAfterHitWall + 15, `Wall must self-repair slowly (before=${hpAfterHitWall}, after=${wall.hp})`);
-  assert.ok(pwr.hp > hpAfterHitPwr + 14, `Structure must self-repair slowly (before=${hpAfterHitPwr}, after=${pwr.hp})`);
+  assert.ok(tank.hp > hpAfterHitTank + 3.0 && tank.hp < hpAfterHitTank + 8.0, `Tank must self-repair slowly (before=${hpAfterHitTank}, after=${tank.hp})`);
+  assert.ok(wall.hp > hpAfterHitWall + 4.5, `Wall must self-repair slowly (before=${hpAfterHitWall}, after=${wall.hp})`);
+  assert.ok(pwr.hp > hpAfterHitPwr + 4.0, `Structure must self-repair slowly (before=${hpAfterHitPwr}, after=${pwr.hp})`);
   assert.equal(tank.selfRepairActive, true);
-  assert.ok(sim.teams[0].alloy < alloyAfterHit - 0.5, 'Active self-repair must drain Alloy');
+  assert.ok(sim.teams[0].alloy < alloyAfterHit - 0.12, 'Active self-repair must drain Alloy');
 
   // Place Repair Depot + connected influence power relay to reach a far damaged tank (~24 world units away)
   yard.poweredOff = false;
@@ -2929,7 +2929,8 @@ test('AI builds full base with walls/defenses/research, captures Salvage Relays,
   for (let t = 0; t < 14400; t++) simBrutal.step(SIM_DT);
 
   const brutalBlds = simBrutal.buildings.filter((b) => b.team === 1 && b.hp > 0);
-  const brutalWalls = brutalBlds.filter((b) => BUILDINGS[b.type]?.isWall).length;
+  const brutalWallBlds = brutalBlds.filter((b) => BUILDINGS[b.type]?.isWall);
+  const brutalWalls = brutalWallBlds.length;
   const brutalDefs = brutalBlds.filter((b) => BUILDINGS[b.type]?.weapon).length;
   const brutalRelays = simBrutal.salvageNodes.filter((n) => n.owner === 1).length;
   assert.ok(brutalBlds.length >= 14, `Brutal AI should expand a fortified base (>=14 structures, got ${brutalBlds.length})`);
@@ -2938,6 +2939,25 @@ test('AI builds full base with walls/defenses/research, captures Salvage Relays,
   assert.ok(simBrutal.teams[1].research.size >= 1, `Brutal AI must research upgrades (got ${simBrutal.teams[1].research.size})`);
   assert.ok(brutalRelays >= 1, `Brutal AI must capture Salvage Relays (got ${brutalRelays})`);
   assert.equal(tinyWavesBrutal.length, 0, `Brutal AI must not send tiny 1-3 unit trickle attacks (${JSON.stringify(tinyWavesBrutal)})`);
+
+  // Verify AI builds crisp 1-tile-thick perimeter walls (zero 2x2 wall blocks or waffle grids)
+  const bYard = brutalBlds.find((b) => b.type === 'yard') || brutalBlds[0];
+  const wallSetB = new Set(brutalWallBlds.map((w) => w.tz * MAP_SIZE + w.tx));
+  let wall2x2Count = 0;
+  let distSum = 0;
+  for (const w of brutalWallBlds) {
+    distSum += Math.hypot(w.tx - bYard.tx, w.tz - bYard.tz);
+    if (
+      wallSetB.has(w.tz * MAP_SIZE + w.tx + 1) &&
+      wallSetB.has((w.tz + 1) * MAP_SIZE + w.tx) &&
+      wallSetB.has((w.tz + 1) * MAP_SIZE + w.tx + 1)
+    ) {
+      wall2x2Count++;
+    }
+  }
+  const avgWallDist = brutalWallBlds.length > 0 ? distSum / brutalWallBlds.length : 0;
+  assert.equal(wall2x2Count, 0, `AI must never build 2x2 wall blobs or waffle grids (found ${wall2x2Count})`);
+  assert.ok(avgWallDist >= 8, `AI walls must sit on the base perimeter (avgDist=${avgWallDist.toFixed(1)})`);
 
   // Check Easy AI over 8 minutes (9,600 ticks) on quadrant_megaplex
   const simEasy = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'easy', enableAI: true, seed: 741287 });
