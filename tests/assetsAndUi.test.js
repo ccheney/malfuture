@@ -28,6 +28,7 @@ import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
 import { getInspectableMapObjects, describeMapObject, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary } from '../src/game/entityStats.js';
+import { TERRAIN_CEL_FS, CRYSTAL_INSTANCED_FS } from '../src/engine/shaders.js';
 import { getVaultTierSpecs } from '../src/game/relicSystem.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -937,9 +938,8 @@ test('Wave 5 buildings (8 finite models), Entity Stats Inspector API & 24-light 
 
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.js'), 'utf8');
-  const shaderSrc = fs.readFileSync(path.join(rootDir, 'src/engine/shaders.js'), 'utf8');
   assert.ok(/MAX_POINT_LIGHTS\s*=\s*24/.test(rendererSrc), 'Renderer must support MAX_POINT_LIGHTS = 24');
-  assert.ok(/uPointLightPosRad\[24\]/.test(shaderSrc), 'Shaders must declare 24 point lights');
+  assert.ok(/uPointLightPosRad\[24\]/.test(TERRAIN_CEL_FS), 'Shaders must declare 24 point lights');
 });
 
 // 100. Boot Splash Presence, Fog-of-War City Glow Shader/Renderer & Core Vault Bonus Clarity
@@ -947,7 +947,6 @@ test('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config & Core Vault
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   const loadingCss = fs.readFileSync(path.join(rootDir, 'styles/loading.css'), 'utf8');
-  const shaderSrc = fs.readFileSync(path.join(rootDir, 'src/engine/shaders.js'), 'utf8');
   const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.js'), 'utf8');
 
   assert.ok(fs.existsSync(path.join(rootDir, 'assets/loading-bg.jpg')), 'assets/loading-bg.jpg must exist');
@@ -974,10 +973,10 @@ test('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config & Core Vault
   assert.equal(typeof BootSplashController, 'function');
   assert.ok(Array.isArray(BOOT_TACTICAL_TIPS) && BOOT_TACTICAL_TIPS.length >= 6);
 
-  assert.ok(/uniform\s+sampler2D\s+uCityGlowTex/.test(shaderSrc), 'shaders.js must declare uCityGlowTex');
-  assert.ok(/sampleFogCloud\s*\(/.test(shaderSrc), 'shaders.js must define sampleFogCloud');
+  assert.ok(/uniform\s+sampler2D\s+uCityGlowTex/.test(TERRAIN_CEL_FS), 'shaders.js must declare uCityGlowTex');
+  assert.ok(/sampleFogCloud\s*\(/.test(TERRAIN_CEL_FS), 'shaders.js must define sampleFogCloud');
   assert.ok(
-    /fogMasks\.x\s*<\s*0\.008\)\s*discard/.test(shaderSrc),
+    /fogMasks\.x\s*<\s*0\.008\)\s*discard/.test(CRYSTAL_INSTANCED_FS),
     'shaders.js must discard prop/crystal silhouettes under unexplored FoW'
   );
   assert.ok(

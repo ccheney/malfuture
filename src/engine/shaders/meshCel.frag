@@ -1,0 +1,157 @@
+#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vLocalPos;
+in vec3 vLocalNormal;
+in vec3 vWorldNormal;
+in vec3 vViewPos;
+in vec3 vViewNormal;
+in vec2 vUv;
+in vec3 vColor;
+in vec3 vFlags;
+
+uniform float uObjectId;
+uniform vec3 uFactionPrimary;
+uniform vec3 uFactionSecondary;
+uniform vec3 uFactionAccent;
+uniform vec3 uTint;
+uniform float uHitFlash;
+uniform float uEmissiveBoost;
+uniform float uBuildProgress;
+uniform float uEntitySnow;
+uniform float uVetRank;
+uniform vec3 uVetTrimColor;
+uniform float uStealthFade;
+
+// @include ./commonLighting.glsl
+
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outNormalDepthId;
+layout(location = 2) out vec4 outEmissive;
+
+void main() {
+  float fMask = vFlags.z;
+  vec3 baseColor = vColor;
+  if (fMask > 0.01) {
+    if (fMask <= 1.05) {
+      baseColor = mix(vColor, uFactionPrimary, clamp(fMask, 0.0, 1.0));
+    } else if (fMask <= 2.2) {
+      baseColor = mix(uFactionPrimary, uFactionSecondary, clamp(fMask - 1.0, 0.0, 1.0));
+    } else {
+      baseColor = uFactionAccent;
+    }
+  }
+  baseColor *= uTint;
+
+  // Wave 2: Veterancy gold/chrome chevron trim override when uVetRank >= 1.0
+  if (uVetRank >= 0.5 && (fMask > 1.05 || vFlags.y > 0.45)) {
+    vec3 autoVetCol = uVetRank >= 1.5 ? vec3(0.90, 0.96, 1.0) : vec3(0.98, 0.80, 0.28);
+    vec3 vetCol = dot(uVetTrimColor, uVetTrimColor) > 0.01 ? uVetTrimColor : autoVetCol;
+    float chevronPhase = abs(fract((vLocalPos.y * 2.2 + abs(vLocalPos.x) * 1.6) * 0.85) - 0.5) * 2.0;
+    float chevronBand = 1.0 - smoothstep(0.18, 0.34, chevronPhase);
+    float trimWeight = fMask > 1.05 ? 0.68 : chevronBand * 0.45;
+    baseColor = mix(baseColor, vetCol, trimWeight);
+  }
+
+  // Triplanar Moebius panel seams, recessed sub-panels, louvers & rivets on industrial meshes
+  if (vFlags.y > 0.15 && vFlags.x < 0.15) {
+    float brushVar;
+    float panelInk = sampleTriplanarPanelInk(vLocalPos, vLocalNormal, brushVar);
+    baseColor *= mix(0.93, 1.05, brushVar);
+    float seamMask = 1.0 - panelInk;
+    baseColor = mix(baseColor, uInkColor, seamMask * 0.68);
+  }
+
+  // Upward-facing snow accumulation & rain wetness on buildings and units
+  if (vFlags.x < 0.2) {
+    if (uEntitySnow > 0.005) {
+      float upSnow = smoothstep(0.35, 0.78, vWorldNormal.y) * clamp(uEntitySnow * 0.88, 0.0, 0.88);
+      baseColor = mix(baseColor, vec3(0.88, 0.93, 0.98), upSnow);
+    }
+    if (uWeatherWetness > 0.005) {
+      baseColor *= mix(1.0, 0.84, uWeatherWetness * (1.0 - clamp(uEntitySnow, 0.0, 1.0)));
+    }
+  }
+
+  vec2 fogMasks;
+  vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
+
+  if (uWeatherWetness > 0.01 && vFlags.x < 0.2) {
+    vec3 wv = normalize(uCameraPos - vWorldPos);
+    vec3 wh = normalize(normalize(uSunDir) + wv);
+    float wetRim = smoothstep(0.74, 0.88, max(dot(normalize(vWorldNormal), wh), 0.0)) * fogMasks.x;
+    litColor += vec3(0.74, 0.88, 1.0) * (wetRim * uWeatherWetness * 0.24);
+  }
+  if (uWeatherLightning > 0.01) {
+    litColor += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.18 * fogMasks.x);
+  }
+
+  // Emissive lights, neon signage, visors, obelisk charge flare (dims cleanly when poweredOff, pops at night)
+  float nightBoost = 1.0 + uWeatherNight * 0.95;
+  float emissiveAmt = vFlags.x * uEmissiveBoost * nightBoost;
+  vec3 emissiveColor = vec3(0.0);
+  if (vFlags.x > 0.1) {
+    if (uEmissiveBoost < 0.25) {
+      litColor = mix(litColor, baseColor * 0.24, 0.65);
+      emissiveColor = baseColor * emissiveAmt * 0.35;
+    } else {
+      vec3 satEmissive = baseColor * clamp(emissiveAmt, 0.65, 1.35);
+      litColor = mix(litColor, satEmissive, clamp(emissiveAmt * 0.52, 0.0, 0.82));
+      emissiveColor = baseColor * min(emissiveAmt, 1.45);
+    }
+  }
+
+  // Construction blueprint scanline effect when uBuildProgress < 0.99
+  if (uBuildProgress < 0.99) {
+    float scan = step(0.5, fract(vWorldPos.y * 2.5 - uTime * 2.0));
+    vec3 wireTint = mix(vec3(0.18, 0.85, 1.0), uFactionSecondary, scan);
+    litColor = mix(litColor * 0.65, wireTint * 0.95, 0.35);
+    emissiveColor += wireTint * (0.25 * (1.0 - uBuildProgress));
+  }
+
+  // Damage hit flash
+  if (uHitFlash > 0.01) {
+    vec3 flashCol = vec3(1.0, 0.94, 0.72);
+    litColor = mix(litColor, flashCol, uHitFlash * 0.75);
+    emissiveColor += flashCol * (uHitFlash * 0.85);
+  }
+
+  // Respect Fog of War on emissives, hit flashes, and construction scanlines
+  float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
+  vec3 outGlow = emissiveColor * fogVis;
+  if (uVetRank >= 0.5 && fMask > 1.05) {
+    vec3 vetGlowCol = uVetRank >= 1.5 ? vec3(0.86, 0.95, 1.0) : vec3(1.0, 0.82, 0.28);
+    outGlow += vetGlowCol * (0.28 * fogVis);
+  }
+  litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35 * min(uEmissiveBoost, 1.0), 0.0, 0.45) * fogVis);
+
+  // Wave 2: Stealth Bio-Park / Sleeper concealed unit silhouette fade
+  if (uStealthFade > 0.01) {
+    vec3 stealthV = normalize(uCameraPos - vWorldPos);
+    float stealthRim = pow(clamp(1.0 - abs(dot(normalize(vWorldNormal), stealthV)), 0.0, 1.0), 1.8);
+    float stealthScan = 0.5 + 0.5 * sin(vWorldPos.y * 14.0 - uTime * 5.0);
+    vec3 cloakTint = mix(vec3(0.08, 0.24, 0.22), vec3(0.24, 0.92, 0.68), stealthRim * 0.78 + stealthScan * 0.22);
+    litColor = mix(litColor, cloakTint, clamp(uStealthFade * 0.78, 0.0, 0.85));
+    outGlow += vec3(0.18, 0.88, 0.62) * (stealthRim * uStealthFade * 0.65 * fogVis);
+  }
+
+  vec3 cloudEmissive = vec3(0.0);
+  vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  litColor = mix(fogCloudCol, litColor, fogMasks.x);
+  outGlow += cloudEmissive * (1.0 - fogMasks.x);
+
+  // Hue-preserving normalization so bright greens never clip independently in RGBA8
+  float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
+  litColor /= maxLit;
+  float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
+  outGlow /= maxGlow;
+
+  vec3 viewN = normalize(vViewNormal);
+  float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+  float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
+
+  outColor = vec4(litColor, 1.0);
+  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, uObjectId * fogIdFade);
+  outEmissive = vec4(outGlow, 0.0);
+}
