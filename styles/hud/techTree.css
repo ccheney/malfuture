@@ -1,0 +1,534 @@
+/* =========================================================
+   RimWorld / Factorio Interactive Node-Graph Tech Tree
+   ========================================================= */
+.tech-dialog {
+  max-width: min(1160px, calc(100vw - 28px));
+  height: min(690px, calc(100vh - 28px));
+}
+
+.tech-body {
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+  padding: 10px 14px 12px;
+}
+
+.tech-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tech-filter-bar {
+  display: flex;
+  gap: 4px;
+}
+
+.tech-filter-btn {
+  padding: 3px 9px;
+  font-size: 9.5px;
+}
+
+.tech-filter-btn.active {
+  background: rgba(44, 246, 255, 0.16);
+  border-color: var(--voltaic);
+  color: var(--voltaic);
+}
+
+.tech-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.tech-pill {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border: 1px solid var(--line-dim);
+  text-transform: uppercase;
+}
+
+.tech-pill.owned {
+  background: rgba(109, 242, 138, 0.16);
+  border-color: var(--viridian);
+  color: var(--viridian);
+}
+
+.tech-pill.active-q {
+  background: rgba(44, 246, 255, 0.16);
+  border-color: var(--voltaic);
+  color: var(--voltaic);
+}
+
+.tech-pill.available {
+  background: rgba(245, 185, 59, 0.16);
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.tech-pill.locked {
+  background: var(--void);
+  color: var(--muted-txt);
+}
+
+.tech-pan-hint {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--muted-txt);
+  margin-left: 4px;
+}
+
+/* Scrollable & Drag-Pannable Circuit Canvas */
+.tech-tree-viewport {
+  flex: 1;
+  min-height: 260px;
+  overflow: auto;
+  cursor: grab;
+  background-color: #050910;
+  background-image:
+    radial-gradient(rgba(44, 246, 255, 0.1) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(124, 178, 218, 0.03) 1px, transparent 1px);
+  background-size:
+    24px 24px,
+    248px 100%;
+  border: 1px solid var(--line-mid);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.75);
+  scrollbar-width: thin;
+  scrollbar-color: var(--steel-light) var(--void);
+}
+
+.tech-tree-viewport.is-panning {
+  cursor: grabbing;
+}
+
+.tech-tree-container {
+  position: relative;
+  min-width: 100%;
+}
+
+.tech-era-lane {
+  position: absolute;
+  top: 6px;
+  background: rgba(16, 24, 38, 0.34);
+  border: 1px solid rgba(124, 178, 218, 0.1);
+  pointer-events: none;
+}
+
+.tech-era-header {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  border-bottom: 1px solid rgba(44, 246, 255, 0.2);
+  background: rgba(9, 14, 22, 0.8);
+}
+
+.tech-era-title {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--voltaic);
+}
+
+.tech-era-sub {
+  font-size: 9.5px;
+  color: var(--muted-txt);
+}
+
+/* SVG Bezier Conduits */
+.tech-edges-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.tech-edge {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition:
+    opacity 120ms ease,
+    stroke 120ms ease,
+    stroke-width 120ms ease;
+}
+
+.tech-edge.edge-owned {
+  stroke: rgba(109, 242, 138, 0.65);
+}
+
+.tech-edge.edge-available {
+  stroke: rgba(44, 246, 255, 0.72);
+  stroke-dasharray: 5 3;
+}
+
+.tech-edge.edge-locked {
+  stroke: rgba(124, 152, 184, 0.25);
+}
+
+.tech-port {
+  transition:
+    opacity 120ms ease,
+    fill 120ms ease;
+}
+
+.tech-port.edge-owned {
+  fill: var(--viridian);
+}
+.tech-port.edge-available {
+  fill: var(--voltaic);
+}
+.tech-port.edge-locked {
+  fill: rgba(124, 152, 184, 0.45);
+}
+
+.tech-tree-container.has-focus .tech-edge {
+  opacity: 0.16;
+}
+
+.tech-tree-container.has-focus .tech-port {
+  opacity: 0.18;
+}
+
+.tech-tree-container.has-focus .tech-edge.is-edge-upstream {
+  opacity: 1;
+  stroke: var(--amber);
+  stroke-width: 2.8;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 5px rgba(245, 185, 59, 0.55));
+}
+
+.tech-tree-container.has-focus .tech-edge.is-edge-downstream {
+  opacity: 1;
+  stroke: var(--voltaic);
+  stroke-width: 2.8;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 5px rgba(44, 246, 255, 0.55));
+}
+
+.tech-tree-container.has-focus .tech-port.is-edge-upstream {
+  opacity: 1;
+  fill: var(--amber);
+}
+
+.tech-tree-container.has-focus .tech-port.is-edge-downstream {
+  opacity: 1;
+  fill: var(--voltaic);
+}
+
+/* Positioned DAG Node Cards */
+.tech-graph-node {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  text-align: left;
+  color: var(--chalk);
+  background: linear-gradient(180deg, #151f2f 0%, #0d1420 100%);
+  border: 1px solid var(--line-mid);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+  cursor: pointer;
+  transition:
+    transform 90ms ease,
+    opacity 120ms ease,
+    border-color 110ms ease,
+    box-shadow 110ms ease;
+}
+
+.tech-graph-node:hover {
+  transform: translateY(-1px);
+  z-index: 4;
+}
+
+.tech-graph-node.owned {
+  border-color: rgba(109, 242, 138, 0.65);
+  background: linear-gradient(180deg, rgba(22, 54, 42, 0.94) 0%, rgba(11, 28, 22, 0.96) 100%);
+}
+
+.tech-graph-node.active-q {
+  border-color: var(--voltaic);
+  background: linear-gradient(180deg, rgba(16, 48, 62, 0.94) 0%, rgba(10, 26, 36, 0.96) 100%);
+}
+
+.tech-graph-node.available {
+  border-color: rgba(245, 185, 59, 0.78);
+  background: linear-gradient(180deg, #242936 0%, #151923 100%);
+}
+
+.tech-graph-node.locked {
+  opacity: 0.54;
+  border-color: rgba(124, 152, 184, 0.24);
+}
+
+.tech-tree-container.has-focus .tech-graph-node {
+  opacity: 0.28;
+}
+
+.tech-tree-container.has-focus .tech-graph-node.is-focused {
+  opacity: 1;
+  z-index: 5;
+  border-color: #ffffff;
+  box-shadow:
+    0 0 0 1px var(--voltaic),
+    0 0 20px rgba(44, 246, 255, 0.32);
+}
+
+.tech-tree-container.has-focus .tech-graph-node.is-ancestor {
+  opacity: 1;
+  z-index: 3;
+  border-color: var(--amber);
+  box-shadow: 0 0 12px rgba(245, 185, 59, 0.22);
+}
+
+.tech-tree-container.has-focus .tech-graph-node.is-descendant {
+  opacity: 1;
+  z-index: 3;
+  border-color: var(--voltaic);
+  box-shadow: 0 0 12px rgba(44, 246, 255, 0.22);
+}
+
+.tech-graph-node.is-filtered-out {
+  opacity: 0.16 !important;
+  filter: grayscale(0.8);
+}
+
+.tech-node-icon {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  background: rgba(5, 8, 13, 0.85);
+  border: 1px solid var(--line-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+}
+
+.tech-node-icon svg {
+  width: 32px;
+  height: 32px;
+}
+
+.tech-node-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tech-node-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.tech-node-name {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tech-node-badge {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border: 1px solid var(--line-dim);
+  flex-shrink: 0;
+}
+
+.tech-node-badge.owned {
+  background: rgba(109, 242, 138, 0.18);
+  border-color: var(--viridian);
+  color: var(--viridian);
+}
+
+.tech-node-badge.active-q {
+  background: rgba(44, 246, 255, 0.18);
+  border-color: var(--voltaic);
+  color: var(--voltaic);
+}
+
+.tech-node-badge.available {
+  background: rgba(245, 185, 59, 0.2);
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.tech-node-badge.locked {
+  background: var(--void);
+  color: var(--muted-txt);
+}
+
+.tech-node-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.tech-node-kind {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--voltaic);
+}
+
+.tech-node-cost {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 8.5px;
+  color: var(--amber);
+}
+
+.tech-node-subdesc {
+  font-size: 9.5px;
+  color: var(--muted-txt);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tech-node-unlocks {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow: hidden;
+  margin-top: 1px;
+}
+
+.tech-unlock-chip {
+  font-family: var(--font-mono);
+  font-size: 7px;
+  font-weight: 700;
+  padding: 1px 2.5px;
+  background: rgba(44, 246, 255, 0.1);
+  border: 1px solid rgba(44, 246, 255, 0.32);
+  color: #bcefff;
+  white-space: nowrap;
+}
+
+/* Bottom Tech Graph Inspector Bar */
+.tech-inspector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 12px;
+  background: rgba(6, 10, 16, 0.9);
+  border: 1px solid var(--line-mid);
+  border-left: 3px solid var(--voltaic);
+  min-height: 62px;
+}
+
+.tech-insp-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tech-insp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tech-insp-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.04em;
+}
+
+.tech-insp-cost {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--amber);
+}
+
+.tech-insp-desc {
+  margin: 0;
+  font-size: 11px;
+  color: #c5d2e0;
+}
+
+.tech-insp-unlocks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--voltaic);
+}
+
+.tech-insp-unlocks span {
+  padding: 1px 5px;
+  background: rgba(44, 246, 255, 0.12);
+  border: 1px solid rgba(44, 246, 255, 0.35);
+  color: #dff9ff;
+}
+
+.tech-insp-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.tech-insp-reqs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.tech-insp-req {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border: 1px solid var(--line-dim);
+}
+
+.tech-insp-req.met {
+  background: rgba(109, 242, 138, 0.14);
+  border-color: var(--viridian);
+  color: var(--viridian);
+}
+
+.tech-insp-req.miss {
+  background: rgba(255, 71, 87, 0.14);
+  border-color: rgba(255, 71, 87, 0.55);
+  color: #ffadb5;
+}
+
+.tech-act-btn {
+  padding: 5px 12px;
+  font-size: 10.5px;
+}

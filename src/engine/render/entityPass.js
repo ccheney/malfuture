@@ -1,0 +1,685 @@
+/**
+ * Entity model lookup, articulated part animation (turrets, barrels, harvester scoops,
+ * crane/radar/gate animation), renderable list building, and G-Buffer entity & MRT pass.
+ */
+
+import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
+import { PALETTE } from '../../assets/palette.js';
+import { BUILDINGS, UNITS } from '../../game/config.js';
+import { getUnitSecondaryMotion, getUnitVeterancyStyle, getUnitStealthFade } from '../wave2Renderer.js';
+import { getUnitVisualScale, getFactionColors, encodeObjectId } from './programsAndBuffers.js';
+
+export const entityPassMethods = {
+  _getBuildingModel(type, faction = 'ironbloom') {
+    const lib = this.modelLibrary;
+    if (!lib) return null;
+    const fac = faction || 'ironbloom';
+    return (
+      lib.buildingsByFaction?.[fac]?.[type] ||
+      lib.buildingsByFaction?.ironbloom?.[type] ||
+      lib.buildings?.[type] ||
+      lib.models?.[type] ||
+      null
+    );
+  },
+
+  _getUnitModel(type, faction = 'ironbloom') {
+    const lib = this.modelLibrary;
+    if (!lib) return null;
+    const fac = faction || 'ironbloom';
+    return (
+      lib.unitsByFaction?.[fac]?.[type] ||
+      lib.unitsByFaction?.ironbloom?.[type] ||
+      lib.units?.[type] ||
+      lib.models?.[type] ||
+      null
+    );
+  },
+
+  _extractPrimaryMesh(entry) {
+    if (!entry) return null;
+    if (Array.isArray(entry)) {
+      return this._extractPrimaryMesh(entry[entry.length - 1]);
+    }
+    if (Array.isArray(entry.parts) && entry.parts.length > 0) {
+      return entry.parts[0];
+    }
+    if (entry.mesh?.vao) return entry.mesh;
+    return entry.vao ? entry : null;
+  },
+
+  _shouldSkipPart(part, entity, isBuilding) {
+    if (!part || !part.vao || !part.indexCount) return true;
+    const role = part.role || 'body';
+    if (!isBuilding) {
+      if (role === 'cargo' && (entity?.cargo || 0) <= 0) return true;
+      return false;
+    }
+    const mask = entity?.wallMask || 0;
+    const tier = entity?.wallTier || 1;
+    if (role === 'connN' && !(mask & 1)) return true;
+    if (role === 'connE' && !(mask & 2)) return true;
+    if (role === 'connS' && !(mask & 4)) return true;
+    if (role === 'connW' && !(mask & 8)) return true;
+    if (role === 'tier2' && tier < 2) return true;
+    if (role === 'tier3' && tier < 3) return true;
+    return false;
+  },
+
+  _computeNormalMat3(m) {
+    // Upper-left 3x3 inverse transpose for uniform/non-uniform scaling
+    const a00 = m[0],
+      a01 = m[1],
+      a02 = m[2];
+    const a10 = m[4],
+      a11 = m[5],
+      a12 = m[6];
+    const a20 = m[8],
+      a21 = m[9],
+      a22 = m[10];
+
+    const b01 = a22 * a11 - a12 * a21;
+    const b11 = -a22 * a10 + a12 * a20;
+    const b21 = a21 * a10 - a11 * a20;
+    let det = a00 * b01 + a01 * b11 + a02 * b21;
+    if (!det) {
+      this._normalMat.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+      return this._normalMat;
+    }
+    det = 1.0 / det;
+    const out = this._normalMat;
+    out[0] = b01 * det;
+    out[1] = (-a22 * a01 + a02 * a21) * det;
+    out[2] = (a12 * a01 - a02 * a11) * det;
+    out[3] = b11 * det;
+    out[4] = (a22 * a00 - a02 * a20) * det;
+    out[5] = (-a12 * a00 + a02 * a10) * det;
+    out[6] = b21 * det;
+    out[7] = (-a21 * a00 + a01 * a20) * det;
+    out[8] = (a11 * a00 - a01 * a10) * det;
+    return out;
+  },
+
+  _computePartMatrix(out, parentMat, part, entity, isBuilding, time, sim, allParts = null) {
+    const role = part.role || 'body';
+    const pivot = part.pivot || [0, 0, 0];
+    let rx = 0,
+      ry = 0,
+      rz = 0;
+    let tx = 0,
+      ty = 0,
+      tz = 0;
+    let sx = 1,
+      sy = 1,
+      sz = 1;
+
+    if (isBuilding) {
+      const teamState = sim?.teams?.[entity.team];
+      const constructing = entity.buildProgress !== undefined && entity.buildProgress < 1.0;
+      const poweredOff = Boolean(entity.poweredOff) || constructing;
+      const lowPower = entity.lowPower || teamState?.lowPower || sim?.lowPower?.[entity.faction];
+      const powerMult = poweredOff ? 0.0 : lowPower ? 0.35 : 1.0;
+
+      if (role === 'radar' || role === 'dish') {
+        ry = poweredOff ? 0 : time * 0.8 * powerMult;
+      } else if (role === 'crane') {
+        const active =
+          !poweredOff &&
+          (entity.active || teamState?.queues?.building?.length > 0 || teamState?.queues?.vehicle?.length > 0);
+        ry = active ? Math.sin(time * 1.4) * 0.35 : 0;
+      } else if (role === 'turbine') {
+        ry = time * 3.8 * powerMult;
+      } else if (role === 'ring' || role === 'holo') {
+        ry = poweredOff ? 0 : -time * 1.6 * powerMult;
+        ty = poweredOff ? 0 : Math.sin(time * 2.0) * 0.15;
+      } else if (role === 'beacon') {
+        const pulse =
+          entity.type === 'scrapPile'
+            ? 1.0 + 0.14 * Math.sin(time * 3.4 + (entity.id || 0))
+            : !poweredOff && entity.unloading
+              ? 1.0 + 0.15 * Math.sin(time * 8.0)
+              : 1.0;
+        sx = pulse;
+        sy = pulse;
+        sz = pulse;
+      } else if (role === 'crusher') {
+        ry = poweredOff ? 0 : entity.unloading ? time * 5.2 : time * 0.8;
+      } else if (role === 'cargo' && entity.type === 'silo') {
+        const cap = Math.max(1, teamState?.storageCap || 1500);
+        const fill = clamp((teamState?.credits || 500) / cap, 0.15, 1.0);
+        sy = fill;
+      } else if (role === 'turret' || role === 'head') {
+        ry = constructing ? 0 : (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+      } else if (role === 'barrel') {
+        if (!part.parent) ry = constructing ? 0 : (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+        tz = entity.recoil ? -Math.abs(entity.recoil) * 0.7 : 0;
+      } else if (role === 'spire' || role === 'crystal') {
+        const charge = poweredOff ? 0 : entity.charge || 0;
+        ry = poweredOff ? 0 : time * (0.9 + charge * 4.5);
+        ty = poweredOff ? 0 : charge * 0.25;
+      } else if (role === 'gateDoor') {
+        const open = clamp(entity.gateOpen || 0, 0, 1);
+        sy = Math.max(0.06, 1.0 - open * 0.94);
+        ty = -open * 0.56;
+      }
+    } else {
+      const walkPhase = entity.walkPhase || 0;
+      const spd = Math.hypot(entity.vx || 0, entity.vz || 0);
+      const moving = entity.moving || spd > 0.2 || (entity.speedNow ?? 0) > 0.2;
+      const stateStr = String(entity.state || '').toLowerCase();
+      const sm = getUnitSecondaryMotion(entity, time);
+
+      if (role === 'chassis' || role === 'body') {
+        if (entity.type === 'harvester' && moving) {
+          rx = Math.sin(time * 9.0) * 0.03;
+        } else if (entity.type === 'scout') {
+          rz = entity.roll ?? clamp((entity.angularVel || 0) * 0.15, -0.18, 0.18);
+        } else if (moving && (entity.type === 'droid' || entity.type === 'purge')) {
+          ty = Math.abs(Math.sin(walkPhase)) * 0.06;
+        }
+        rx += sm.chassisPitch;
+        rz += sm.chassisRoll;
+        ty += sm.chassisBob;
+        if (entity.windRoll) rz += entity.windRoll;
+      } else if (role === 'jaw' || role === 'scoop') {
+        if (stateStr === 'harvesting') {
+          rx = -0.05 + Math.sin(time * Math.PI * 2 * 4.5) * 0.2;
+        }
+      } else if (role === 'cargo') {
+        const cargoAmt = entity.cargo || 0;
+        if (cargoAmt <= 0) {
+          sy = 0;
+        } else {
+          const defaultCap =
+            entity.type === 'salvager' ? UNITS.salvager?.cargoCap || 32 : UNITS.harvester?.cargoCapacity || 35;
+          const cap = entity.cargoCapacity || entity.cargoCap || defaultCap;
+          const frac = clamp(cargoAmt / cap, 0, 1);
+          sy = Math.max(0.05, frac);
+        }
+      } else if (role === 'crane') {
+        const gathering = stateStr.includes('gather') || stateStr.includes('salvage');
+        ry = gathering ? Math.sin(time * 2.2) * 0.4 : Math.sin(time * 0.7 + (entity.id || 0)) * 0.06;
+        rx = gathering ? Math.sin(time * 4.4) * 0.12 : 0;
+      } else if (role === 'turret') {
+        ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+      } else if (role === 'barrel') {
+        if (!part.parent) ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+        tz = entity.recoil ? -Math.abs(entity.recoil) : sm.barrelOffsetZ;
+        rx += sm.barrelPitch;
+      } else if (role === 'antenna' || role === 'mast') {
+        rx += sm.antennaWhipX;
+        rz += sm.antennaWhipZ;
+        ty += sm.antennaBob;
+      } else if (role === 'torso') {
+        ty = moving ? Math.abs(Math.sin(walkPhase)) * 0.12 : 0;
+        ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+      } else if (role === 'legL') {
+        rx = moving ? Math.sin(walkPhase) * 0.45 : 0;
+      } else if (role === 'legR') {
+        rx = moving ? -Math.sin(walkPhase) * 0.45 : 0;
+      } else if (role === 'rotor') {
+        ry = time * 18.0;
+      } else if (role === 'ring') {
+        ry = -time * 2.6;
+        rx = Math.sin(time * 2.0 + (entity.id || 0)) * 0.22;
+      } else if (role === 'beacon') {
+        ry = time * 4.5;
+        const p = 1.0 + 0.12 * Math.sin(time * 6.0);
+        sx = p;
+        sy = p;
+        sz = p;
+      } else if (role === 'radar') {
+        ry = time * 2.0;
+      } else if (role === 'crystal') {
+        ry = time * 1.6;
+        ty = Math.sin(time * 3.2 + (entity.id || 0)) * 0.05;
+      }
+    }
+
+    const [px, py, pz] = pivot;
+    if (part.parent && allParts) {
+      const parentPart = allParts.find((p) => p.role === part.parent);
+      if (parentPart) {
+        const pPivot = parentPart.pivot || [0, 0, 0];
+        const constructing = isBuilding && entity.buildProgress !== undefined && entity.buildProgress < 1.0;
+        const pYaw = constructing ? 0 : (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
+        const tmpA = this._tmpMatA;
+        const tmpB = this._tmpMatB;
+        const tmpC = this._tmpMatC;
+        Mat4.fromTRS(tmpA, pPivot[0], pPivot[1], pPivot[2], 0, pYaw, 0, 1, 1, 1);
+        Mat4.fromTRS(tmpB, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
+        Mat4.multiply(tmpC, tmpA, tmpB);
+        Mat4.multiply(out, parentMat, tmpC);
+        return;
+      }
+    }
+
+    if (
+      px === 0 &&
+      py === 0 &&
+      pz === 0 &&
+      rx === 0 &&
+      ry === 0 &&
+      rz === 0 &&
+      tx === 0 &&
+      ty === 0 &&
+      tz === 0 &&
+      sx === 1 &&
+      sy === 1 &&
+      sz === 1
+    ) {
+      out.set(parentMat);
+      return;
+    }
+
+    // Pivot-local transform: T(pivot + offset) * R * S
+    Mat4.fromTRS(this._localPartMat, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
+    Mat4.multiply(out, parentMat, this._localPartMat);
+  },
+
+  _buildRenderables(sim, time, alpha, camBounds = null, shadowBounds = null) {
+    const drawList = [];
+    let objCounter = 1;
+    const models = this.modelLibrary?.models || {};
+    const cMinX = camBounds ? camBounds.minX : -1e9;
+    const cMaxX = camBounds ? camBounds.maxX : 1e9;
+    const cMinZ = camBounds ? camBounds.minZ : -1e9;
+    const cMaxZ = camBounds ? camBounds.maxZ : 1e9;
+    const sMinX = shadowBounds ? shadowBounds.minX : -1e9;
+    const sMaxX = shadowBounds ? shadowBounds.maxX : 1e9;
+    const sMinZ = shadowBounds ? shadowBounds.minZ : -1e9;
+    const sMaxZ = shadowBounds ? shadowBounds.maxZ : 1e9;
+
+    // Buildings
+    const buildings = sim?.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
+      const teamFaction = b.faction || sim?.teams?.[b.team]?.faction || 'ironbloom';
+      const model = this._getBuildingModel(b.type, teamFaction);
+      if (!model || !model.parts) continue;
+
+      const def = BUILDINGS[b.type] || { w: 2, h: 2 };
+      const bw = b.w ?? def.w;
+      const bh = b.h ?? def.h;
+      const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - bw * 0.5);
+      const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - bh * 0.5);
+      const wx = b.x ?? (btx + bw * 0.5) * TILE_SIZE;
+      const wz = b.z ?? (btz + bh * 0.5) * TILE_SIZE;
+      const pad = Math.max(bw, bh) * TILE_SIZE * 0.65 + 4.0;
+      const inCamera = wx + pad >= cMinX && wx - pad <= cMaxX && wz + pad >= cMinZ && wz - pad <= cMaxZ;
+      const inShadow = wx + pad >= sMinX && wx - pad <= sMaxX && wz + pad >= sMinZ && wz - pad <= sMaxZ;
+      if (!inCamera && !inShadow) continue;
+      if (!this._isFriendlyTeam(sim, b.team) && !this._isBuildingExplored(sim, btx, btz, bw, bh)) continue;
+
+      const wy = b.y ?? this.sampleTerrainHeight(wx, wz);
+      const buildProg = b.buildProgress ?? (b.built === false ? 0.5 : 1.0);
+      const baseScaleY = buildProg < 1.0 ? 0.14 + 0.86 * buildProg : 1.0;
+      const isWallB = Boolean(def.isWall);
+      const yardTier = b.type === 'yard' && buildProg >= 0.99 ? clamp(b.yardTier || 1, 1, 4) : 1;
+      const tierXZ = yardTier > 1 ? 1.0 + (yardTier - 1) * 0.04 : 1.0;
+      const tierY = yardTier > 1 ? 1.0 + (yardTier - 1) * 0.085 : 1.0;
+      const bSx = (isWallB ? 1.0 : 1.2) * tierXZ;
+      const bSy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
+      const bSz = (isWallB ? 1.0 : 1.2) * tierXZ;
+
+      drawList.push({
+        entity: b,
+        model,
+        isBuilding: true,
+        inCamera,
+        inShadow,
+        wx,
+        wy,
+        wz,
+        yaw: b.yaw || 0,
+        sx: bSx,
+        sy: bSy,
+        sz: bSz,
+        objectId: encodeObjectId(objCounter++),
+        factionColors: this._getEntityTeamColors(sim, b),
+        emissiveBoost:
+          buildProg < 1.0
+            ? 0.7 + 0.45 * Math.sin(time * 7.0 + i)
+            : b.poweredOff
+              ? 0.08
+              : b.type === 'obelisk'
+                ? 1.0 + (b.charge || 0) * 1.5
+                : b.type === 'yard'
+                  ? 1.0 + (yardTier - 1) * 0.22
+                  : 1.0,
+        buildProgress: buildProg,
+        hitFlash: b.hitFlash || 0,
+      });
+    }
+
+    // Map Salvage Relays (neutral / captured Alloy capture points)
+    const salvageNodes = sim?.salvageNodes || [];
+    const salvageModel = models.salvageNode;
+    if (salvageModel && salvageModel.parts) {
+      for (let i = 0; i < salvageNodes.length; i++) {
+        const sn = salvageNodes[i];
+        if (!sn) continue;
+        const inCamera = sn.x + 5 >= cMinX && sn.x - 5 <= cMaxX && sn.z + 5 >= cMinZ && sn.z - 5 <= cMaxZ;
+        const inShadow = sn.x + 5 >= sMinX && sn.x - 5 <= sMaxX && sn.z + 5 >= sMinZ && sn.z - 5 <= sMaxZ;
+        if (!inCamera && !inShadow) continue;
+        if (!this._isBuildingExplored(sim, sn.tx, sn.tz, 1, 1)) continue;
+        const factionColors =
+          sn.owner >= 0
+            ? this._getEntityTeamColors(sim, { team: sn.owner })
+            : {
+                primary: PALETTE.metal.gunmetal,
+                secondary: PALETTE.fx.gold,
+                accent: PALETTE.vitrix.voltaicMid,
+              };
+        drawList.push({
+          entity: { id: 90000 + sn.id, yaw: sn.animPhase || 0, animPhase: sn.animPhase || 0, type: 'salvageNode' },
+          model: salvageModel,
+          isBuilding: true,
+          inCamera,
+          inShadow,
+          wx: sn.x,
+          wy: sn.y ?? this.sampleTerrainHeight(sn.x, sn.z),
+          wz: sn.z,
+          yaw: 0,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+          objectId: encodeObjectId(objCounter++),
+          factionColors,
+          emissiveBoost: sn.owner >= 0 ? 1.25 : 0.7,
+          buildProgress: 1.0,
+          hitFlash: 0,
+        });
+      }
+    }
+
+    // World Scrap Yards / Salvage Fields (finite Alloy deposits scaling with remaining amount)
+    const scrapFields = sim?.scrapFields || [];
+    const scrapModel = this.modelLibrary?.features?.scrapPile || this.modelLibrary?.models?.scrapPile;
+    if (scrapModel && scrapModel.parts) {
+      for (let i = 0; i < scrapFields.length; i++) {
+        const sf = scrapFields[i];
+        if (!sf || (sf.amount ?? 0) <= 0) continue;
+        const wx = sf.x ?? (sf.tx + 0.5) * TILE_SIZE;
+        const wz = sf.z ?? (sf.tz + 0.5) * TILE_SIZE;
+        const tx = sf.tx ?? Math.floor(wx / TILE_SIZE);
+        const tz = sf.tz ?? Math.floor(wz / TILE_SIZE);
+        const inCamera = wx + 5 >= cMinX && wx - 5 <= cMaxX && wz + 5 >= cMinZ && wz - 5 <= cMaxZ;
+        const inShadow = wx + 5 >= sMinX && wx - 5 <= sMaxX && wz + 5 >= sMinZ && wz - 5 <= sMaxZ;
+        if (!inCamera && !inShadow) continue;
+        if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
+        const wy = sf.y ?? this.sampleTerrainHeight(wx, wz);
+        const maxAmt = Math.max(1, sf.maxAmount || 3200);
+        const frac = clamp((sf.amount || 0) / maxAmt, 0, 1);
+        const sc = 0.45 + 0.55 * frac;
+        const yaw = sf.yaw ?? (i * 1.73) % (Math.PI * 2);
+        drawList.push({
+          entity: { id: 85000 + (sf.id ?? i), yaw, type: 'scrapPile' },
+          model: scrapModel,
+          isBuilding: true,
+          inCamera,
+          inShadow,
+          wx,
+          wy,
+          wz,
+          yaw,
+          sx: sc,
+          sy: sc,
+          sz: sc,
+          objectId: encodeObjectId(objCounter++),
+          factionColors: {
+            primary: PALETTE.metal.gunmetal,
+            secondary: PALETTE.fx.explosionCore,
+            accent: PALETTE.fx.gold,
+          },
+          emissiveBoost: 0.78 + 0.44 * frac,
+          buildProgress: 1.0,
+          hitFlash: 0,
+        });
+      }
+    }
+
+    // Units
+    const units = sim?.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
+      const teamFaction = u.faction || sim?.teams?.[u.team]?.faction || 'ironbloom';
+      const model = this._getUnitModel(u.type, teamFaction);
+      if (!model || !model.parts) continue;
+
+      const wx = lerp(u.prevX ?? u.x, u.x, alpha);
+      const wz = lerp(u.prevZ ?? u.z, u.z, alpha);
+      const uPad = 4.5;
+      const inCamera = wx + uPad >= cMinX && wx - uPad <= cMaxX && wz + uPad >= cMinZ && wz - uPad <= cMaxZ;
+      const inShadow = wx + uPad >= sMinX && wx - uPad <= sMaxX && wz + uPad >= sMinZ && wz - uPad <= sMaxZ;
+      if (!inCamera && !inShadow) continue;
+      if (!this._isFriendlyTeam(sim, u.team) && !this._isWorldVisible(sim, wx, wz)) continue;
+      let wy = this.sampleTerrainHeight(wx, wz);
+      const isFlying = Boolean(u.flying || UNITS[u.type]?.flying);
+      if (isFlying) {
+        const hoverH = u.hoverHeight ?? UNITS[u.type]?.hoverHeight ?? 3.8;
+        wy += hoverH + Math.sin(time * 4 + (u.id || i)) * 0.14;
+      } else if (u.maglev || UNITS[u.type]?.maglev) {
+        const hoverOff = u.hoverOffset ?? UNITS[u.type]?.hoverOffset ?? 0.35;
+        wy = (u.y !== undefined ? u.y : wy) + hoverOff + Math.sin(time * 6 + (u.id || i)) * 0.05;
+      } else if (u.y !== undefined) {
+        wy = u.y;
+      }
+      const yaw = lerpAngle(u.prevYaw ?? u.yaw ?? 0, u.yaw ?? 0, alpha);
+      const uScale = getUnitVisualScale(u.type);
+
+      drawList.push({
+        entity: u,
+        model,
+        isBuilding: false,
+        inCamera,
+        inShadow,
+        wx,
+        wy,
+        wz,
+        yaw,
+        sx: uScale,
+        sy: uScale,
+        sz: uScale,
+        objectId: encodeObjectId(objCounter++),
+        factionColors: this._getEntityTeamColors(sim, u),
+        emissiveBoost: 1.0,
+        buildProgress: 1.0,
+        hitFlash: u.hitFlash || 0,
+      });
+    }
+
+    // Seep Mother Nodes
+    const seeps = sim?.seeps || sim?.map?.seepNodes || sim?.map?.seeps || this.map?.seepNodes || this.map?.seeps || [];
+    const seepModel = this.modelLibrary?.crystals?.seep;
+    if (seepModel) {
+      const parts = seepModel.parts || [seepModel];
+      for (let i = 0; i < seeps.length; i++) {
+        const s = seeps[i];
+        if (!s) continue;
+        const wx = s.x ?? (s.tx + 0.5) * TILE_SIZE;
+        const wz = s.z ?? (s.tz + 0.5) * TILE_SIZE;
+        const tx = s.tx ?? Math.floor(wx / TILE_SIZE);
+        const tz = s.tz ?? Math.floor(wz / TILE_SIZE);
+        const inCamera = wx + 5 >= cMinX && wx - 5 <= cMaxX && wz + 5 >= cMinZ && wz - 5 <= cMaxZ;
+        const inShadow = wx + 5 >= sMinX && wx - 5 <= sMaxX && wz + 5 >= sMinZ && wz - 5 <= sMaxZ;
+        if (!inCamera && !inShadow) continue;
+        if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
+        const wy = s.y ?? this.sampleTerrainHeight(wx, wz);
+        drawList.push({
+          entity: s,
+          model: { parts },
+          isBuilding: true,
+          inCamera,
+          inShadow,
+          wx,
+          wy,
+          wz,
+          yaw: s.yaw || 0,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+          objectId: encodeObjectId(objCounter++),
+          factionColors: {
+            primary: PALETTE.vitrix.voltaicMid,
+            secondary: PALETTE.vitrix.viridianCore,
+            accent: PALETTE.terrain.cliff,
+          },
+          emissiveBoost: 1.15 + 0.25 * Math.sin(time * 2.5 + i),
+          buildProgress: 1.0,
+          hitFlash: 0,
+        });
+      }
+    }
+
+    // Dynamic / Preview Props (static map.props are hardware-instanced via _propBatches)
+    const previewProps = sim?.previewProp ? [sim.previewProp] : sim?.dynamicProps || [];
+    if (previewProps.length > 0) {
+      const propModels = this.modelLibrary?.props || {};
+      for (let i = 0; i < previewProps.length; i++) {
+        const p = previewProps[i];
+        if (!p) continue;
+        const pm = propModels[p.type] || propModels.rockCrag || propModels.ruin;
+        if (!pm) continue;
+        const parts = Array.isArray(pm.parts) ? pm.parts : [pm];
+        const wx = p.x ?? 0;
+        const wz = p.z ?? 0;
+        const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
+        const sc = p.scale ?? 1.0;
+        drawList.push({
+          entity: p,
+          model: { parts },
+          isBuilding: false,
+          inCamera: true,
+          inShadow: true,
+          wx,
+          wy,
+          wz,
+          yaw: p.yaw || 0,
+          sx: sc,
+          sy: sc,
+          sz: sc,
+          objectId: encodeObjectId(objCounter++),
+          factionColors: getFactionColors('ironbloom'),
+          emissiveBoost: 1.0,
+          buildProgress: 1.0,
+          hitFlash: 0,
+        });
+      }
+    }
+
+    return drawList;
+  },
+
+  _drawEntitiesGBuffer(drawList, sim, camera, time) {
+    if (drawList.length === 0) return;
+    const gl = this.gl;
+    const mProg = this.programs.meshCel;
+    const u = mProg._uniforms;
+    gl.useProgram(mProg);
+    this._bindCommonLightingUniforms(mProg, camera, time);
+
+    for (let i = 0; i < drawList.length; i++) {
+      const item = drawList[i];
+      if (!item.inCamera) continue;
+      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
+
+      gl.uniform1f(u.uObjectId, item.objectId);
+      gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
+      gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
+      gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
+      gl.uniform1f(u.uHitFlash, item.hitFlash);
+      gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
+      gl.uniform1f(u.uBuildProgress, item.buildProgress);
+      if (!item.isBuilding) {
+        const vetStyle = getUnitVeterancyStyle(item.entity);
+        if (u.uVetRank) gl.uniform1f(u.uVetRank, vetStyle.vetRank);
+        if (u.uVetTrimColor) gl.uniform3fv(u.uVetTrimColor, vetStyle.trimColor || [1, 0.84, 0.25]);
+        if (u.uStealthFade) gl.uniform1f(u.uStealthFade, getUnitStealthFade(item.entity, sim));
+      } else {
+        if (u.uVetRank) gl.uniform1f(u.uVetRank, 0.0);
+        if (u.uVetTrimColor) gl.uniform3f(u.uVetTrimColor, 1.0, 0.84, 0.25);
+        if (u.uStealthFade) {
+          const sleeperStealth = item.entity?.type === 'sleeper' && item.entity?.stealthed ? 0.72 : 0.0;
+          gl.uniform1f(u.uStealthFade, sleeperStealth);
+        }
+      }
+      if (u.uEntitySnow) {
+        const snowAmt = item.isBuilding
+          ? item.buildProgress >= 0.99
+            ? (item.entity?.snowCover ?? this._envUniforms.snow * 0.92)
+            : 0.0
+          : (item.entity?.snowCover ?? (item.entity?.flying ? 0.0 : this._envUniforms.snow * 0.5));
+        gl.uniform1f(u.uEntitySnow, clamp(snowAmt, 0, 1));
+      }
+
+      const parts = item.model.parts;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        if (this._shouldSkipPart(part, item.entity, item.isBuilding)) continue;
+
+        this._computePartMatrix(
+          this._worldPartMat,
+          this._modelMat,
+          part,
+          item.entity,
+          item.isBuilding,
+          time,
+          sim,
+          parts
+        );
+        gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
+        gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._worldPartMat));
+
+        // Cargo color override on Bulk Harvester rear cargo mesh (Salvager keeps metallic scrap vertex colors)
+        if (!item.isBuilding && part.role === 'cargo' && item.entity?.type !== 'salvager') {
+          const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
+          const cCol = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
+          gl.uniform3fv(u.uTint, cCol);
+        } else {
+          gl.uniform3f(u.uTint, 1, 1, 1);
+        }
+
+        gl.bindVertexArray(part.vao);
+        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+        this._stats.drawCalls++;
+        this._stats.triangles += part.indexCount / 3;
+      }
+    }
+  },
+
+  _drawGBufferPass(drawList, sim, camera, time, uiState = null) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
+    gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
+
+    // Clear each MRT attachment cleanly
+    gl.clearBufferfv(gl.COLOR, 0, [PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);
+    gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 1.0, 0.0]);
+    gl.clearBufferfv(gl.COLOR, 2, [0.0, 0.0, 0.0, 0.0]);
+    gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
+    // 1. Terrain
+    this._drawTerrainGBuffer(sim, camera, time, uiState);
+
+    // 2. Buildings, Units, Seeps, Props
+    this._drawEntitiesGBuffer(drawList, sim, camera, time);
+
+    // 3 & 4. Hardware-Instanced Props, Ambients, Debris & Vitrix Crystals
+    this._drawInstancedGBuffer(camera, time);
+
+    this.expansionRenderer?.renderGBuffer?.(sim, { sim, camera, time, uiState, stats: this._stats });
+    this.wave2Renderer?.drawGBuffer?.(camera.viewProj, sim, time);
+
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  },
+};

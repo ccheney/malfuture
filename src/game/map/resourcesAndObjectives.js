@@ -1,0 +1,484 @@
+/**
+ * Finite AoE4 crystal veins, sector scattering, Salvage Relay spreading, and scrap field population.
+ */
+
+import { MAP_SIZE, clamp, smoothstep } from '../../engine/math.js';
+import { BIOME, minDistToSpawns, getSpawnZoneBounds, isInsideSpawnBuildZone } from './constants.js';
+
+export function scatterSectorPoints({
+  rng,
+  count,
+  spawns,
+  walkGrid,
+  biomes,
+  heights,
+  avoidPoints = [],
+  existingPoints = [],
+  minPeerDist = 34,
+  minSpawnDist = 27,
+  allowRareFringe = false,
+  rareUsedRef = null,
+  requireFlat = false,
+  avoidAsphalt = false,
+  avoidMarsh = true,
+  usedCrystalSet = null,
+  gridSize = MAP_SIZE,
+}) {
+  const results = [];
+  if (count <= 0) return results;
+  const cx = gridSize * 0.5;
+  const cz = gridSize * 0.5;
+  const margin = Math.max(12, Math.round(gridSize * 0.075));
+  const usable = gridSize - margin * 2;
+  const rotOffset = rng.range(0, Math.PI * 2);
+
+  // Build spatial sectors (angular sectors for <=4 points, shuffled 3x3 grid for >=5)
+  const sectors = [];
+  if (count <= 4) {
+    for (let i = 0; i < count; i++) {
+      const ang0 = rotOffset + (i / count) * Math.PI * 2;
+      const angSpan = (Math.PI * 2) / count;
+      sectors.push({ kind: 'wedge', ang0, angSpan, rMin: gridSize * 0.16, rMax: gridSize * 0.42 });
+    }
+  } else {
+    const cells = [];
+    const cols = 3;
+    const rows = 3;
+    for (let gz = 0; gz < rows; gz++) {
+      for (let gx = 0; gx < cols; gx++) {
+        cells.push({
+          kind: 'box',
+          x0: margin + Math.floor((gx * usable) / cols),
+          x1: margin + Math.floor(((gx + 1) * usable) / cols),
+          z0: margin + Math.floor((gz * usable) / rows),
+          z1: margin + Math.floor(((gz + 1) * usable) / rows),
+        });
+      }
+    }
+    for (let i = cells.length - 1; i > 0; i--) {
+      const j = rng.int(0, i);
+      const tmp = cells[i];
+      cells[i] = cells[j];
+      cells[j] = tmp;
+    }
+    for (let i = 0; i < count; i++) {
+      sectors.push(cells[i % cells.length]);
+    }
+  }
+
+  const isFlat = (tx, tz) => {
+    let minH = Infinity;
+    let maxH = -Infinity;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = tx + dx;
+        const nz = tz + dz;
+        if (nx < 1 || nx >= gridSize - 1 || nz < 1 || nz >= gridSize - 1) return false;
+        const nIdx = nz * gridSize + nx;
+        if (walkGrid[nIdx] !== 1) return false;
+        const h = heights[nIdx];
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+    }
+    return maxH - minH <= 0.55;
+  };
+
+  const evalCandidate = (tx, tz, effPeerDist, effSpawnDist, strictFlags) => {
+    if (tx < margin || tx >= gridSize - margin || tz < margin || tz >= gridSize - margin) return -1;
+    const idx = tz * gridSize + tx;
+    if (walkGrid[idx] !== 1) return -1;
+    if (isInsideSpawnBuildZone(tx, tz, spawns)) return -1;
+    if (usedCrystalSet && usedCrystalSet.has(idx)) return -1;
+    const b = biomes[idx];
+    if (b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.CLIFF || b === BIOME.FORD || b === BIOME.RAMP) return -1;
+    if (strictFlags && avoidMarsh && b === BIOME.MARSH) return -1;
+    if (strictFlags && avoidAsphalt && b === BIOME.ASPHALT) return -1;
+    if (strictFlags && requireFlat && !isFlat(tx, tz)) return -1;
+
+    const dSpawn = minDistToSpawns(tx, tz, spawns);
+    if (dSpawn < effSpawnDist) return -1;
+
+    for (let i = 0; i < avoidPoints.length; i++) {
+      const ap = avoidPoints[i];
+      if (!ap) continue;
+      if (Math.hypot(tx - ap.tx, tz - ap.tz) < (ap.r ?? 5.5)) return -1;
+    }
+
+    let minPeer = Infinity;
+    for (let i = 0; i < results.length; i++) {
+      const d = Math.hypot(tx - results[i].tx, tz - results[i].tz);
+      if (d < effPeerDist) return -1;
+      if (d < minPeer) minPeer = d;
+    }
+    for (let i = 0; i < existingPoints.length; i++) {
+      const ep = existingPoints[i];
+      const d = Math.hypot(tx - ep.tx, tz - ep.tz);
+      if (d < Math.max(effPeerDist * 0.5, ep.r ?? 12)) return -1;
+      if (d < minPeer) minPeer = d;
+    }
+    if (!Number.isFinite(minPeer)) minPeer = 64;
+    const dCenter = Math.hypot(tx - cx, tz - cz);
+    const centerPenalty = dCenter < 12 ? (12 - dCenter) * 0.8 : 0;
+    return minPeer + Math.min(dSpawn, 52) * 0.18 - centerPenalty;
+  };
+
+  for (let sIdx = 0; sIdx < sectors.length; sIdx++) {
+    const sec = sectors[sIdx];
+    const rollRareFringe =
+      allowRareFringe &&
+      rareUsedRef &&
+      !rareUsedRef.used &&
+      sIdx === sectors.length - 1 &&
+      spawns.length > 0 &&
+      rng.next() < 0.1;
+
+    let bestPt = null;
+    if (rollRareFringe) {
+      const sp = spawns[rng.int(0, spawns.length - 1)];
+      for (let attempt = 0; attempt < 36; attempt++) {
+        const ang = rng.range(0, Math.PI * 2);
+        const rad = rng.range(19.5, 25.0);
+        const tx = clamp(Math.round(sp.tx + Math.cos(ang) * rad), margin, gridSize - margin - 1);
+        const tz = clamp(Math.round(sp.tz + Math.sin(ang) * rad), margin, gridSize - margin - 1);
+        const score = evalCandidate(tx, tz, Math.min(minPeerDist, 22), 19.0, true);
+        if (score >= 0) {
+          bestPt = { tx, tz };
+          rareUsedRef.used = true;
+          break;
+        }
+      }
+    }
+
+    if (!bestPt) {
+      const passes = [
+        { secOnly: true, peer: minPeerDist, spawn: minSpawnDist, strict: true, samples: 48 },
+        { secOnly: true, peer: minPeerDist * 0.72, spawn: minSpawnDist, strict: false, samples: 40 },
+        {
+          secOnly: false,
+          peer: minPeerDist * 0.65,
+          spawn: Math.max(19, minSpawnDist * 0.85),
+          strict: false,
+          samples: 64,
+        },
+        { secOnly: false, peer: 14, spawn: 16, strict: false, samples: 64 },
+      ];
+      for (let p = 0; p < passes.length && !bestPt; p++) {
+        const pass = passes[p];
+        let bestScore = -1;
+        for (let k = 0; k < pass.samples; k++) {
+          let tx;
+          let tz;
+          if (pass.secOnly && sec.kind === 'wedge') {
+            const ang = sec.ang0 + rng.range(0.08, 0.92) * sec.angSpan;
+            const rad = rng.range(sec.rMin, sec.rMax);
+            tx = clamp(Math.round(cx + Math.cos(ang) * rad), margin, gridSize - margin - 1);
+            tz = clamp(Math.round(cz + Math.sin(ang) * rad), margin, gridSize - margin - 1);
+          } else if (pass.secOnly && sec.kind === 'box') {
+            tx = rng.int(sec.x0, sec.x1);
+            tz = rng.int(sec.z0, sec.z1);
+          } else {
+            tx = rng.int(margin, gridSize - margin - 1);
+            tz = rng.int(margin, gridSize - margin - 1);
+          }
+          const score = evalCandidate(tx, tz, pass.peer, pass.spawn, pass.strict);
+          if (score > bestScore) {
+            bestScore = score;
+            bestPt = { tx, tz };
+          }
+        }
+      }
+    }
+
+    if (bestPt) {
+      results.push(bestPt);
+    }
+  }
+  return results;
+}
+
+export function spreadSalvageNodes(
+  salvageNodes,
+  {
+    rng,
+    spawns,
+    walkGrid,
+    biomes,
+    heights,
+    seepNodes = [],
+    starterClusters = [],
+    minPeerDist = 36,
+    minSpawnDist = 32,
+    gridSize = MAP_SIZE,
+  }
+) {
+  if (!Array.isArray(salvageNodes) || salvageNodes.length === 0) return;
+  const avoidPoints = [
+    ...seepNodes.map((n) => ({ tx: n.tx, tz: n.tz, r: 6.0 })),
+    ...starterClusters.map((c) => ({ tx: c.tx, tz: c.tz, r: 15.0 })),
+  ];
+  const pts = scatterSectorPoints({
+    rng,
+    count: salvageNodes.length,
+    spawns,
+    walkGrid,
+    biomes,
+    heights,
+    avoidPoints,
+    minPeerDist,
+    minSpawnDist,
+    requireFlat: false,
+    avoidAsphalt: false,
+    avoidMarsh: true,
+    gridSize,
+  });
+  for (let i = 0; i < Math.min(pts.length, salvageNodes.length); i++) {
+    salvageNodes[i].tx = pts[i].tx;
+    salvageNodes[i].tz = pts[i].tz;
+  }
+}
+
+export function seedCluster(crystals, usedSet, map, cx, cz, radius, variant, baseAmount, rng, opts = {}) {
+  const targetTiles = Number.isFinite(opts.targetTiles) ? Math.max(1, Math.round(opts.targetTiles)) : null;
+  const starfireCore = Number.isFinite(opts.starfireCore) ? Math.max(0, Math.round(opts.starfireCore)) : 0;
+  const searchRadius = targetTiles ? Math.max(radius, 3.6) : radius;
+  const minX = Math.max(2, Math.floor(cx - searchRadius));
+  const maxX = Math.min(MAP_SIZE - 3, Math.ceil(cx + searchRadius));
+  const minZ = Math.max(2, Math.floor(cz - searchRadius));
+  const maxZ = Math.min(MAP_SIZE - 3, Math.ceil(cz + searchRadius));
+
+  if (targetTiles) {
+    const candidates = [];
+    for (let tz = minZ; tz <= maxZ; tz++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        if (usedSet.has(idx)) continue;
+        if (map.walkGrid[idx] !== 1) continue;
+        const b = map.biomes[idx];
+        if (b === BIOME.CONCRETE || b === BIOME.ASPHALT || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
+          continue;
+        const d = Math.hypot(tx - cx, tz - cz);
+        if (d > searchRadius) continue;
+        candidates.push({ tx, tz, idx, d, sortKey: d + rng.range(-0.35, 0.35) });
+      }
+    }
+    candidates.sort((a, b) => a.sortKey - b.sortKey);
+    const chosen = candidates.slice(0, targetTiles);
+    for (let i = 0; i < chosen.length; i++) {
+      const c = chosen[i];
+      usedSet.add(c.idx);
+      const tileVar = i < starfireCore ? 3 : variant;
+      const falloff = 1 - Math.min(1, c.d / (searchRadius + 0.5));
+      const amt = Math.round(clamp(baseAmount * (0.82 + 0.24 * falloff + rng.range(-0.08, 0.12)), 48, 96));
+      crystals.push({ tx: c.tx, tz: c.tz, amount: amt, variant: tileVar });
+    }
+    return chosen.length;
+  }
+
+  let count = 0;
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      const idx = tz * MAP_SIZE + tx;
+      if (usedSet.has(idx)) continue;
+      if (map.walkGrid[idx] !== 1) continue;
+      const b = map.biomes[idx];
+      if (b === BIOME.CONCRETE || b === BIOME.ASPHALT || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
+        continue;
+      const d = Math.hypot(tx - cx, tz - cz);
+      if (d > radius) continue;
+      const prob = smoothstep(radius + 0.3, 0.3, d);
+      if (rng.next() < prob * 0.85) {
+        usedSet.add(idx);
+        const tileVar = count < starfireCore && d <= 1.25 ? 3 : variant;
+        const amt = Math.round(
+          clamp(baseAmount * (0.45 + 0.55 * (1 - d / (radius + 0.5)) + rng.range(-0.15, 0.2)), 18, 95)
+        );
+        crystals.push({ tx, tz, amount: amt, variant: tileVar });
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+export function populateScrapFields(
+  map,
+  spawns,
+  starterClusters,
+  seepNodes,
+  salvageNodes,
+  usedSet,
+  rng,
+  contestedCount = 4
+) {
+  const { biomes, heights, walkGrid, buildGrid } = map;
+  const scrapFields = [];
+  let nextId = 1;
+
+  const isTileClearForScrap = (tx, tz, minClearRadius = 2) => {
+    if (tx < 6 || tx >= MAP_SIZE - 6 || tz < 6 || tz >= MAP_SIZE - 6) return false;
+    const idx = tz * MAP_SIZE + tx;
+    if (walkGrid[idx] !== 1) return false;
+    const b = biomes[idx];
+    if (
+      b === BIOME.CONCRETE ||
+      b === BIOME.ASPHALT ||
+      b === BIOME.WATER ||
+      b === BIOME.SEEP ||
+      b === BIOME.CLIFF ||
+      b === BIOME.FORD ||
+      b === BIOME.RAMP
+    ) {
+      return false;
+    }
+    if (usedSet.has(idx)) return false;
+    for (let i = 0; i < spawns.length; i++) {
+      const sb = getSpawnZoneBounds(spawns[i]);
+      if (tx >= sb.minX - 1 && tx <= sb.maxX + 1 && tz >= sb.minZ - 1 && tz <= sb.maxZ + 1) {
+        return false;
+      }
+    }
+    for (let i = 0; i < salvageNodes.length; i++) {
+      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) < 5.5) return false;
+    }
+    for (let i = 0; i < seepNodes.length; i++) {
+      if (Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) < 6.0) return false;
+    }
+    for (let i = 0; i < starterClusters.length; i++) {
+      if (Math.hypot(tx - starterClusters[i].tx, tz - starterClusters[i].tz) < 6.5) return false;
+    }
+    for (let i = 0; i < scrapFields.length; i++) {
+      if (Math.hypot(tx - scrapFields[i].tx, tz - scrapFields[i].tz) < 8.0) return false;
+    }
+    for (let dz = -minClearRadius; dz <= minClearRadius; dz++) {
+      for (let dx = -minClearRadius; dx <= minClearRadius; dx++) {
+        const ntx = tx + dx;
+        const ntz = tz + dz;
+        if (ntx < 2 || ntx >= MAP_SIZE - 2 || ntz < 2 || ntz >= MAP_SIZE - 2) return false;
+        const nIdx = ntz * MAP_SIZE + ntx;
+        if (usedSet.has(nIdx)) return false;
+        const nb = biomes[nIdx];
+        if (nb === BIOME.WATER || nb === BIOME.SEEP) return false;
+      }
+    }
+    return true;
+  };
+
+  const reserveScrapSpot = (tx, tz, amount, isStarter) => {
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ntx = tx + dx;
+        const ntz = tz + dz;
+        if (ntx < 2 || ntx >= MAP_SIZE - 2 || ntz < 2 || ntz >= MAP_SIZE - 2) continue;
+        const nIdx = ntz * MAP_SIZE + ntx;
+        if (biomes[nIdx] === BIOME.CLIFF || biomes[nIdx] === BIOME.SEEP || biomes[nIdx] === BIOME.WATER) {
+          biomes[nIdx] = BIOME.DIRT;
+          heights[nIdx] = Math.max(0.12, heights[tz * MAP_SIZE + tx] || 0.16);
+        }
+        walkGrid[nIdx] = 1;
+        if (!isInsideSpawnBuildZone(ntx, ntz, spawns)) {
+          buildGrid[nIdx] = 0;
+        }
+      }
+    }
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ntx = tx + dx;
+        const ntz = tz + dz;
+        if (ntx >= 0 && ntx < MAP_SIZE && ntz >= 0 && ntz < MAP_SIZE) {
+          usedSet.add(ntz * MAP_SIZE + ntx);
+        }
+      }
+    }
+    const w = map.tileToWorld(tx, tz);
+    scrapFields.push({
+      id: nextId++,
+      tx,
+      tz,
+      x: w.x,
+      y: map.getHeightAtWorld(w.x, w.z),
+      z: w.z,
+      amount,
+      maxAmount: amount,
+      isStarter,
+    });
+  };
+
+  // 1. Starter scrap deposit per spawn (1400 Alloy, close to base pad)
+  const cxMid = MAP_SIZE * 0.5;
+  const czMid = MAP_SIZE * 0.5;
+  for (let i = 0; i < spawns.length; i++) {
+    const sp = spawns[i];
+    const cl = starterClusters[i];
+    const baseAng = cl
+      ? Math.atan2(cl.tz - sp.tz, cl.tx - sp.tx) + Math.PI * 0.65
+      : Math.atan2(czMid - sp.tz, cxMid - sp.tx) - Math.PI * 0.55;
+    let chosen = null;
+    for (let r = 12; r <= 22 && !chosen; r++) {
+      for (let step = 0; step < 16 && !chosen; step++) {
+        const angOff = (step % 2 === 0 ? 1 : -1) * Math.ceil(step / 2) * 0.22;
+        const ang = baseAng + angOff;
+        const tx = clamp(Math.round(sp.tx + Math.cos(ang) * r), 6, MAP_SIZE - 7);
+        const tz = clamp(Math.round(sp.tz + Math.sin(ang) * r), 6, MAP_SIZE - 7);
+        if (isTileClearForScrap(tx, tz, 1)) {
+          chosen = { tx, tz };
+        }
+      }
+    }
+    if (!chosen) {
+      for (let r = 12; r <= 24 && !chosen; r++) {
+        for (let dz = -r; dz <= r && !chosen; dz += 2) {
+          for (let dx = -r; dx <= r && !chosen; dx += 2) {
+            const tx = clamp(sp.tx + dx, 6, MAP_SIZE - 7);
+            const tz = clamp(sp.tz + dz, 6, MAP_SIZE - 7);
+            if (isTileClearForScrap(tx, tz, 0)) chosen = { tx, tz };
+          }
+        }
+      }
+    }
+    if (chosen) {
+      reserveScrapSpot(chosen.tx, chosen.tz, 1400, true);
+    }
+  }
+
+  // 2. 4-6 contested mid-map salvage yards (3200 Alloy each, stratified spread)
+  const targetContested = clamp(Math.round(contestedCount), 4, 6);
+  const avoidPoints = [
+    ...seepNodes.map((n) => ({ tx: n.tx, tz: n.tz, r: 7.0 })),
+    ...salvageNodes.map((n) => ({ tx: n.tx, tz: n.tz, r: 7.0 })),
+    ...starterClusters.map((c) => ({ tx: c.tx, tz: c.tz, r: 10.0 })),
+    ...scrapFields.map((sf) => ({ tx: sf.tx, tz: sf.tz, r: 14.0 })),
+  ];
+  const scattered = scatterSectorPoints({
+    rng,
+    count: targetContested,
+    spawns,
+    walkGrid,
+    biomes,
+    heights,
+    avoidPoints,
+    minPeerDist: 30,
+    minSpawnDist: 24,
+    requireFlat: false,
+    avoidAsphalt: true,
+    avoidMarsh: true,
+    usedCrystalSet: usedSet,
+    gridSize: MAP_SIZE,
+  });
+  for (let i = 0; i < scattered.length; i++) {
+    reserveScrapSpot(scattered[i].tx, scattered[i].tz, 3200, false);
+  }
+  // Ensure at least 4 contested scrap yards even on constrained island maps
+  let contestedNow = scrapFields.filter((s) => !s.isStarter).length;
+  for (let attempt = 0; attempt < 160 && contestedNow < 4; attempt++) {
+    const tx = rng.int(16, MAP_SIZE - 17);
+    const tz = rng.int(16, MAP_SIZE - 17);
+    if (minDistToSpawns(tx, tz, spawns) < 22) continue;
+    if (!isTileClearForScrap(tx, tz, 1)) continue;
+    reserveScrapSpot(tx, tz, 3200, false);
+    contestedNow++;
+  }
+
+  map.scrapFields = scrapFields;
+  return scrapFields;
+}

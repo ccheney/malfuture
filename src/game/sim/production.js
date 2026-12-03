@@ -1,0 +1,636 @@
+/**
+ * Unit/building production queues, research upgrades, veterancy promotion, unit spawning, and visual queue sync.
+ */
+
+import { WORLD_SIZE, clamp } from '../../engine/math.js';
+import { BUILDINGS, UNITS, RESEARCH, VETERANCY } from '../config.js';
+import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+
+export const productionMethods = {
+  getOnlineTrainers(team, trainerType) {
+    const out = [];
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (
+        b &&
+        b.team === team &&
+        b.hp > 0 &&
+        (b.buildProgress ?? 1.0) >= 1.0 &&
+        !b.poweredOff &&
+        !b.packing &&
+        b.type === trainerType
+      ) {
+        out.push(b);
+      }
+    }
+    return out;
+  },
+
+  canQueueProduction(team, category, type) {
+    const ts = this.teams[team];
+    if (!ts) return false;
+
+    if (category === 'building') {
+      const def = BUILDINGS[type];
+      if (!def || !def.buildable) return false;
+      if (ts.readyBuilding || ts.queues.building.length > 0) return false;
+      if (!this.hasPrereqs(team, def.prereq)) return false;
+      if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
+      if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
+      return true;
+    }
+
+    const def = UNITS[type];
+    if (!def || def.category !== category) return false;
+    const trainerType = def.trainer || (category === 'droid' ? 'droidbay' : 'factory');
+    const trainerCount = Math.max(1, this.getOnlineTrainers(team, trainerType).length);
+    const maxQueue = Math.min(30, 5 * trainerCount);
+    let laneCount = 0;
+    const catQueue = ts.queues[category] || [];
+    if (category === 'vehicle') {
+      for (let i = 0; i < catQueue.length; i++) {
+        const qTrainer = UNITS[catQueue[i].type]?.trainer || 'factory';
+        if (qTrainer === trainerType) laneCount++;
+      }
+    } else {
+      laneCount = catQueue.length;
+    }
+    if (laneCount >= maxQueue) return false;
+    if (!this.hasPrereqs(team, def.prereq)) return false;
+    const popCost = def.popCost ?? 1;
+    const pop = this.getPopUsage(team);
+    if (pop.used + pop.queued + popCost > pop.cap) return false;
+    if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
+    if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
+    return true;
+  },
+
+  queueProduction(team, category, type) {
+    if (!this.canQueueProduction(team, category, type)) {
+      const tsCheck = this.teams[team];
+      const defCheck = category === 'building' ? BUILDINGS[type] : UNITS[type];
+      if (tsCheck && defCheck && team === (this.localTeam ?? 0) && this.hasPrereqs(team, defCheck.prereq)) {
+        if (category !== 'building') {
+          const popCost = defCheck.popCost ?? 1;
+          const pop = this.getPopUsage(team);
+          if (pop.used + pop.queued + popCost > pop.cap) {
+            if (this._simInitialized && this.time - (this._popCapWarnAt ?? -999) >= 3.0) {
+              this._popCapWarnAt = this.time;
+              const yard = this.buildings.find((b) => b.team === team && b.type === 'yard' && b.hp > 0);
+              this.popups.push({
+                text: 'POP CAP — UPGRADE HQ!',
+                x: yard?.x ?? 24,
+                y: (yard?.y ?? 0) + 3.4,
+                z: yard?.z ?? 24,
+                team,
+                color: '#ff6b4a',
+                life: 1.6,
+                maxLife: 1.6,
+              });
+              this.pushAlert(
+                'popcap',
+                'Population Cap reached — Upgrade Construction Yard!',
+                yard?.x ?? 24,
+                yard?.z ?? 24,
+                team
+              );
+            }
+            return false;
+          }
+        }
+        if (
+          tsCheck.credits < this.getEffectiveCost(team, defCheck.cost) ||
+          (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, defCheck.alloyCost || 0)
+        ) {
+          this._emitInsufficientFunds(team);
+        }
+      }
+      return false;
+    }
+    const ts = this.teams[team];
+    const def = category === 'building' ? BUILDINGS[type] : UNITS[type];
+    const creditCost = this.getEffectiveCost(team, def.cost);
+    const alloyCost = this.getEffectiveCost(team, def.alloyCost || 0);
+    ts.credits -= creditCost;
+    ts.alloy -= alloyCost;
+
+    // AI commanders place foundations directly on the ground to construct in place (no double build timer)
+    if (category === 'building' && !ts.isHuman) {
+      ts.readyBuilding = type;
+      ts.readyBuildingFree = false;
+      ts._readyFromAI = true;
+      ts._readyPaidCredits = creditCost;
+      ts._readyPaidAlloy = alloyCost;
+      return true;
+    }
+
+    ts.queues[category].push({
+      type,
+      cost: creditCost,
+      alloyCost,
+      progress: 0,
+      buildTime: def.buildTime,
+    });
+    return true;
+  },
+
+  cancelProduction(team, category, index = 0) {
+    const ts = this.teams[team];
+    if (!ts) return false;
+    if (category === 'building' && ts.readyBuilding && ts.queues.building.length === 0) {
+      const def = BUILDINGS[ts.readyBuilding];
+      if (def && !ts.readyBuildingFree) {
+        ts.credits += this.getEffectiveCost(team, def.cost);
+        ts.alloy += this.getEffectiveCost(team, def.alloyCost || 0);
+      }
+      ts.readyBuilding = null;
+      ts.readyBuildingFree = false;
+      return true;
+    }
+    const q = ts.queues[category];
+    if (!q || index < 0 || index >= q.length) return false;
+    const [removed] = q.splice(index, 1);
+    if (removed) {
+      ts.credits += removed.cost;
+      ts.alloy += removed.alloyCost || 0;
+    }
+    return true;
+  },
+
+  canQueueResearch(team, researchId) {
+    const ts = this.teams[team];
+    const def = RESEARCH[researchId];
+    if (!ts || !def) return false;
+    if (ts.research.has(researchId)) return false;
+    if (ts.queues.research.some((r) => r.id === researchId || r.type === researchId)) return false;
+    if (ts.queues.research.length >= 6) return false;
+    if (!this.hasPrereqs(team, def.prereq)) return false;
+    if (ts.credits < def.cost) return false;
+    if ((ts.alloy ?? 0) < (def.alloyCost || 0)) return false;
+    return true;
+  },
+
+  queueResearch(team, researchId) {
+    if (!this.canQueueResearch(team, researchId)) {
+      const tsCheck = this.teams[team];
+      const defCheck = RESEARCH[researchId];
+      if (
+        tsCheck &&
+        defCheck &&
+        team === (this.localTeam ?? 0) &&
+        !tsCheck.research.has(researchId) &&
+        this.hasPrereqs(team, defCheck.prereq) &&
+        (tsCheck.credits < defCheck.cost || (tsCheck.alloy ?? 0) < (defCheck.alloyCost || 0))
+      ) {
+        this._emitInsufficientFunds(team);
+      }
+      return false;
+    }
+    const ts = this.teams[team];
+    const def = RESEARCH[researchId];
+    const creditCost = def.cost;
+    const alloyCost = def.alloyCost || 0;
+    ts.credits -= creditCost;
+    ts.alloy -= alloyCost;
+
+    ts.queues.research.push({
+      id: researchId,
+      type: researchId,
+      cost: creditCost,
+      alloyCost,
+      progress: 0,
+      buildTime: def.buildTime,
+    });
+    return true;
+  },
+
+  cancelResearch(team, index = 0) {
+    const ts = this.teams[team];
+    if (!ts) return false;
+    const q = ts.queues.research;
+    if (!q || index < 0 || index >= q.length) return false;
+    const [removed] = q.splice(index, 1);
+    if (removed) {
+      ts.credits += removed.cost;
+      ts.alloy += removed.alloyCost || 0;
+    }
+    return true;
+  },
+
+  _recalcUnitStats(u) {
+    const def = UNITS[u.type];
+    const ts = this.teams[u.team];
+    if (!def || !ts) return;
+    const faction = this.getFaction(u.team);
+    const vet = VETERANCY[u.vetRank || 0] || VETERANCY[0];
+    const armorMult = u.type !== 'harvester' && u.type !== 'salvager' && ts.research.has('upg_armor_hp') ? 1.2 : 1.0;
+
+    const oldMax = u.maxHp || def.hp;
+    const newMax = Math.round(def.hp * faction.hpMult * armorMult * vet.hpMult);
+    if (newMax > oldMax) {
+      u.hp = Math.min(newMax, u.hp + (newMax - oldMax));
+    } else if (u.hp > newMax) {
+      u.hp = newMax;
+    }
+    u.maxHp = newMax;
+
+    u.sight = def.sight + (ts.research.has('upg_sensors') ? 3 : 0) + (ts.research.has('upg_sat_optics') ? 4 : 0);
+
+    if (faction.vitrixImmune) {
+      u.radResist = 1.0;
+    } else if (u.category === 'droid' && ts.research.has('upg_rad_shield')) {
+      u.radResist = Math.min(1.0, def.radResist + 0.75);
+    } else {
+      u.radResist = def.radResist;
+    }
+
+    if (u.type === 'harvester') {
+      const harvBoost = ts.research.has('upg_harv_boost');
+      u.harvestRate = def.harvestRate * (harvBoost ? 1.35 : 1.0);
+      u.cargoCapacity = def.cargoCapacity + (harvBoost ? 15 : 0);
+    }
+  },
+
+  _applyResearchBonuses(team, researchId) {
+    const ts = this.teams[team];
+    if (!ts) return;
+
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (u && u.team === team && u.hp > 0) {
+        this._recalcUnitStats(u);
+      }
+    }
+
+    if (researchId === 'upg_sensors' || researchId === 'upg_sat_optics') {
+      const bonus = (ts.research.has('upg_sensors') ? 3 : 0) + (ts.research.has('upg_sat_optics') ? 4 : 0);
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (b && b.team === team && b.hp > 0) {
+          const def = BUILDINGS[b.type];
+          if (def) b.sight = def.sight + bonus;
+        }
+      }
+      if (team === 0) this._updateFog();
+    }
+
+    if (researchId === 'upg_power_grid') {
+      this.recalculateEconomy();
+    }
+
+    if (researchId === 'upg_wall_t2' || researchId === 'upg_wall_t3') {
+      const newTier = this.getWallTier(team);
+      let sampleBld = null;
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (!b || b.team !== team || b.hp <= 0) continue;
+        if (b.type === 'yard') sampleBld = b;
+        if (BUILDINGS[b.type]?.isWall) {
+          this._applyWallTierStats(b, newTier);
+          if (!sampleBld) sampleBld = b;
+        }
+      }
+      if (sampleBld && team === (this.localTeam ?? 0)) {
+        this.popups.push({
+          text: newTier >= 3 ? 'CITADEL WALLS T3!' : 'WALLS TIER 2!',
+          x: sampleBld.x,
+          y: (sampleBld.y ?? 0) + 3.2,
+          z: sampleBld.z,
+          team,
+          color: '#f5c438',
+          life: 1.8,
+          maxLife: 1.8,
+        });
+      }
+    }
+  },
+
+  _checkVeterancy(unit) {
+    if (!unit || unit.kind !== 'unit' || unit.hp <= 0) return;
+    const kills = unit.kills || 0;
+    let targetRank = 0;
+    for (let i = VETERANCY.length - 1; i >= 0; i--) {
+      if (kills >= VETERANCY[i].kills) {
+        targetRank = VETERANCY[i].rank;
+        break;
+      }
+    }
+    if (targetRank > (unit.vetRank || 0)) {
+      unit.vetRank = targetRank;
+      this._recalcUnitStats(unit);
+      this.popups.push({
+        text: 'PROMOTED ★!',
+        x: unit.x,
+        y: (unit.y ?? 0) + 2.6,
+        z: unit.z,
+        team: unit.team,
+        color: '#f5c438',
+        life: 1.8,
+        maxLife: 1.8,
+      });
+      this.pushAudioEvent('promote', {
+        x: unit.x,
+        z: unit.z,
+        team: unit.team,
+        rank: targetRank,
+      });
+    }
+  },
+
+  _updateProduction(dt) {
+    for (let t = 0; t < this.teams.length; t++) {
+      const ts = this.teams[t];
+      if (!ts || ts.defeated) continue;
+      const faction = this.getFaction(t);
+      const docBonus = this.strategy?.getDoctrineBonuses?.(t);
+      const dirBonus = this.strategy?.getDirectiveBonuses?.(t);
+      const logBoost = this.strategy?.getLogisticsBoost?.(t) ?? 1.0;
+      const buildSpeedMult =
+        (faction.buildSpeedMult ?? 1.0) *
+        (this.relics?.getTeamBonuses?.(t)?.buildSpeedMult ?? 1.0) *
+        (docBonus?.buildSpeedMult ?? 1.0) *
+        (dirBonus?.prodSpeedMult ?? 1.0) *
+        logBoost *
+        this._getUnfairAiMult(t, 'buildRateMult');
+      const rate = dt * ts.powerFactor * buildSpeedMult;
+
+      // Building queue
+      if (!ts.readyBuilding && ts.queues.building.length > 0) {
+        const item = ts.queues.building[0];
+        item.progress += rate;
+        if (item.progress >= item.buildTime) {
+          ts.readyBuilding = item.type;
+          ts.queues.building.shift();
+          this.pushAudioEvent('build_complete', { type: item.type, team: t });
+          if (t === 0) {
+            const yard = this.buildings.find((b) => b.team === 0 && b.type === 'yard');
+            this.pushAlert('ready', `${BUILDINGS[item.type].name} ready to place`, yard?.x || 24, yard?.z || 134, 0);
+          }
+        }
+      }
+
+      // Research queue
+      if (ts.queues.research.length > 0) {
+        const hasAnyBuilding = this.buildings.some((b) => b.team === t && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0);
+        if (hasAnyBuilding) {
+          const item = ts.queues.research[0];
+          item.progress += rate;
+          if (item.progress >= item.buildTime) {
+            ts.queues.research.shift();
+            ts.research.add(item.id);
+            this._applyResearchBonuses(t, item.id);
+            this.pushAudioEvent('research_complete', { id: item.id, team: t });
+            if (t === (this.localTeam ?? 0)) {
+              const yard = this.buildings.find((b) => b.team === t && b.hp > 0);
+              const rDef = RESEARCH[item.id];
+              this.pushAlert('research', `${rDef?.name || item.id} complete!`, yard?.x || 24, yard?.z || 134, t);
+              this._emitAudioEvent({
+                kind: 'announce',
+                cue: 'research_complete',
+                faction: this._getTeamFactionId(t),
+                wx: yard?.x || 24,
+                wz: yard?.z || 134,
+                label: 'RESEARCH COMPLETE',
+              });
+            }
+          }
+        }
+      }
+
+      // Per-trainer-lane independent queues: multiple buildings multiply speed & spawn round-robin
+      if (!ts._trainerRoundRobin) ts._trainerRoundRobin = {};
+      const lanes = [
+        ['droid', 'droidbay'],
+        ['vehicle', 'factory'],
+        ['vehicle', 'helipad'],
+      ];
+      for (let li = 0; li < lanes.length; li++) {
+        const [cat, trainerType] = lanes[li];
+        const q = ts.queues[cat];
+        if (!q || q.length === 0) continue;
+
+        let activeIdx = -1;
+        for (let qi = 0; qi < q.length; qi++) {
+          const uDef = UNITS[q[qi].type];
+          const needTrainer = uDef?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
+          if (needTrainer === trainerType) {
+            activeIdx = qi;
+            break;
+          }
+        }
+        if (activeIdx < 0) continue;
+
+        const trainers = this.getOnlineTrainers(t, trainerType).filter(
+          (tr) => !this.strategy?.isBuildingSabotaged?.(tr)
+        );
+        if (trainers.length === 0) continue;
+
+        let trainerSpeed = 0;
+        for (let ti = 0; ti < trainers.length; ti++) {
+          const adj = this.strategy?.getAdjacencyBonus?.(trainers[ti]);
+          trainerSpeed += adj?.prodSpeedMult ?? 1.0;
+        }
+        const item = q[activeIdx];
+        item.progress += rate * trainerSpeed;
+        if (item.progress >= item.buildTime) {
+          const uDef = UNITS[item.type];
+          const popCost = uDef?.popCost ?? 1;
+          const pop = this.getPopUsage(t);
+          if (pop.used + popCost > pop.cap) {
+            item.progress = item.buildTime;
+            continue;
+          }
+          q.splice(activeIdx, 1);
+          const rr = ts._trainerRoundRobin[trainerType] || 0;
+          const activeTrainer = trainers[rr % trainers.length];
+          ts._trainerRoundRobin[trainerType] = (rr + 1) % trainers.length;
+
+          const exitTile = uDef?.flying ? null : this.findExitTileNearBuilding(activeTrainer);
+          const exitWorld = exitTile
+            ? this.map.tileToWorld(exitTile.tx, exitTile.tz)
+            : { x: activeTrainer.x, z: activeTrainer.z + (uDef?.flying ? 0 : activeTrainer.h) };
+          const unit = this.spawnUnit(t, item.type, exitWorld.x, exitWorld.z, activeTrainer.turretYaw);
+          if (
+            unit &&
+            unit.type !== 'harvester' &&
+            unit.type !== 'salvager' &&
+            !unit.isSalvager &&
+            activeTrainer.rallyPoint
+          ) {
+            this.issueMove([unit.id], activeTrainer.rallyPoint.x, activeTrainer.rallyPoint.z, { attackMove: true });
+          }
+          if (t === (this.localTeam ?? 0)) {
+            this._emitAudioEvent({
+              kind: 'announce',
+              cue: 'unit_ready',
+              faction: this._getTeamFactionId(t),
+              wx: unit?.x ?? exitWorld.x,
+              wz: unit?.z ?? exitWorld.z,
+              label: 'UNIT READY',
+            });
+          }
+        }
+      }
+    }
+  },
+
+  spawnUnit(team, type, wx, wz, yaw = 0) {
+    const def = UNITS[type];
+    if (!def) return null;
+    const faction = this.getFaction(team);
+    const ts = this.teams[team];
+    const flying = !!def.flying;
+    const hoverHeight = def.hoverHeight || 0;
+    const movementClass = def.movementClass || (flying ? 'air' : def.maglev ? 'hover' : 'ground');
+
+    let sx = clamp(wx, 1.0, WORLD_SIZE - 1.0);
+    let sz = clamp(wz, 1.0, WORLD_SIZE - 1.0);
+    const alliance = this._getAlliance(team);
+    if (!flying && !this.pathfinder.isWorldWalkable(sx, sz, { teamAlliance: alliance, movementClass })) {
+      const t = this.map.worldToTile(sx, sz);
+      const safe = this.pathfinder.findNearestWalkable(t.tx, t.tz, 8, t.tx, t.tz, alliance, movementClass);
+      if (safe) {
+        const w = this.map.tileToWorld(safe.tx, safe.tz);
+        sx = w.x;
+        sz = w.z;
+      }
+    }
+
+    const sy = this.map.getHeightAtWorld(sx, sz) + hoverHeight;
+    const armorMult = type !== 'harvester' && type !== 'salvager' && ts?.research?.has('upg_armor_hp') ? 1.2 : 1.0;
+    const maxHp = Math.round(def.hp * faction.hpMult * armorMult);
+    const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
+    const radResist = faction.vitrixImmune
+      ? 1.0
+      : def.category === 'droid' && ts?.research?.has('upg_rad_shield')
+        ? Math.min(1.0, def.radResist + 0.75)
+        : def.radResist;
+    const harvBoost = type === 'harvester' && ts?.research?.has('upg_harv_boost');
+    const isSalvager = type === 'salvager' || !!def.isSalvager;
+
+    const hasDrones = type === 'swarmer' || def.droneMax > 0;
+    const droneMax = hasDrones ? (def.droneMax ?? 120) : 0;
+
+    const unit = {
+      id: this.nextEntityId++,
+      kind: 'unit',
+      type,
+      category: def.category,
+      team,
+      flying,
+      hoverHeight,
+      movementClass,
+      maglev: !!def.maglev,
+      hoverOffset: def.hoverOffset || 0,
+      isEngineer: !!def.isEngineer,
+      x: sx,
+      y: sy,
+      z: sz,
+      prevX: sx,
+      prevZ: sz,
+      vx: 0,
+      vz: 0,
+      yaw,
+      prevYaw: yaw,
+      turretYaw: yaw,
+      roll: 0,
+      windRoll: 0,
+      snowCover: 0,
+      hitFlash: 0,
+      empTimer: 0,
+      kills: 0,
+      vetRank: 0,
+      hp: maxHp,
+      maxHp,
+      speed: def.speed * faction.speedMult,
+      turnRate: def.turnRate,
+      radius: def.radius,
+      sight: def.sight + sightBonus,
+      radResist,
+      weapon: def.weapon ? { ...def.weapon } : null,
+      cooldown: 0,
+      recoil: 0,
+      walkPhase: this.rng.range(0, Math.PI * 2),
+      takingRad: false,
+      droneMax,
+      droneReserve: droneMax,
+      droneDeployed: 0,
+      droneRegenRate: hasDrones ? (def.droneRegenRate ?? 4.5) : 0,
+      droneSortieSize: hasDrones ? (def.droneSortieSize ?? 24) : 0,
+      droneLossMin: hasDrones ? (def.droneLossMin ?? 0.22) : 0,
+      droneLossMax: hasDrones ? (def.droneLossMax ?? 0.35) : 0,
+
+      // Orders, Stances, Waypoints & Patrol
+      stance: 'aggressive',
+      guardAnchor: null,
+      state: type === 'harvester' ? HARV_STATE.SEEK_CRYSTAL : isSalvager ? SALVAGER_STATE.SEEK_SCRAP : 'IDLE',
+      path: [],
+      waypoints: [],
+      patrolPoints: [],
+      patrolIndex: 0,
+      attackMove: false,
+      attackTargetId: null,
+      attackPropId: null,
+      engineerTargetId: null,
+      moveGoal: null,
+      stuckTimer: 0,
+      lastDistToWaypoint: Infinity,
+
+      // Harvester & Salvager fields
+      isSalvager,
+      cargoCapacity: def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : def.cargoCap || 0,
+      cargoCap: def.cargoCap ?? (def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : 0),
+      harvestRate: def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1.0) : 0,
+      gatherRate: def.gatherRate || 0,
+      unloadTime: def.unloadTime || (isSalvager ? 2.8 : 1.6),
+      selfRepair: def.selfRepair || 0,
+      selfRepairCooldown: 0,
+      selfRepairActive: false,
+      _prevHp: maxHp,
+      cargo: 0,
+      cargoValue: 0,
+      cargoViridian: 0,
+      cargoVoltaic: 0,
+      cargoVariant: 0,
+      harvestAccum: 0,
+      scoopPhase: 0,
+      sparkTimer: 0,
+      unloadTimer: 0,
+      targetCrystal: null,
+      targetRefineryId: null,
+      badCrystalCooldown: new Map(),
+      targetScrapId: null,
+      targetSmelterId: null,
+      badScrapCooldown: new Map(),
+    };
+
+    this.units.push(unit);
+    this.stats[team].unitsBuilt++;
+    return unit;
+  },
+
+  _updateVisualQueues(dt) {
+    // Ensure externally pushed effects (e.g. crystalSim voltaic_burst) carry monotonic IDs & profiles
+    for (let i = 0; i < this.effects.length; i++) {
+      const fx = this.effects[i];
+      if (fx && fx.id == null) {
+        fx.id = this._fxSeq++;
+        if (fx.type === 'voltaic_burst' && !fx.blastProfile) {
+          fx.blastProfile = 'crystal_vitrix';
+          fx.shake = fx.shake ?? 0.48;
+        }
+      }
+    }
+    for (const arr of [this.beams, this.effects, this.popups, this.alerts, this.lights]) {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        arr[i].life -= dt;
+        if (arr[i].life <= 0) {
+          arr.splice(i, 1);
+        }
+      }
+    }
+    for (let i = 0; i < this.popups.length; i++) {
+      this.popups[i].y += dt * 1.4;
+    }
+  },
+};
