@@ -44,7 +44,8 @@ function normalizeMutators(raw = {}) {
     caches,
     disasters,
     bridges: src.bridges !== undefined ? Boolean(src.bridges) : EXPANSION_MUTATOR_DEFAULTS.bridges,
-    sacredVictory: src.sacredVictory !== undefined ? Boolean(src.sacredVictory) : EXPANSION_MUTATOR_DEFAULTS.sacredVictory,
+    sacredVictory:
+      src.sacredVictory !== undefined ? Boolean(src.sacredVictory) : EXPANSION_MUTATOR_DEFAULTS.sacredVictory,
   };
 }
 
@@ -156,7 +157,7 @@ export class ExpansionHud {
    */
   mount(containers = {}) {
     if (typeof document === 'undefined') return this;
-    const opts = containers instanceof HTMLElement ? { topHud: containers } : (containers || {});
+    const opts = containers instanceof HTMLElement ? { topHud: containers } : containers || {};
 
     const hudHost =
       opts.topHud ||
@@ -172,7 +173,13 @@ export class ExpansionHud {
       this.dockEl.id = 'expansion-hud-dock';
       this.dockEl.className = 'expansion-hud-dock';
     }
-    if (hudHost && this.dockEl.parentElement !== hudHost && !opts.vaultContainer && !opts.cataclysmContainer && !opts.ascendanceContainer) {
+    if (
+      hudHost &&
+      this.dockEl.parentElement !== hudHost &&
+      !opts.vaultContainer &&
+      !opts.cataclysmContainer &&
+      !opts.ascendanceContainer
+    ) {
       hudHost.appendChild(this.dockEl);
     }
 
@@ -420,9 +427,8 @@ export class ExpansionHud {
 
   _renderVaultPopover(data) {
     if (!this.vaultPopoverEl || !data) return;
-    const socketLines = data.socketedEntries.length > 0
-      ? data.socketedEntries.map((s) => `${s.name}:${s.count}`).join(',')
-      : 'none';
+    const socketLines =
+      data.socketedEntries.length > 0 ? data.socketedEntries.map((s) => `${s.name}:${s.count}`).join(',') : 'none';
     const key = [
       data.effectiveOwned,
       data.totalCores,
@@ -806,9 +812,7 @@ export class ExpansionHud {
     const relicsList = relicSys?.relics || relicSys?.cores || summary?.relics || [];
 
     const bonuses =
-      typeof relicSys?.getTeamBonuses === 'function'
-        ? relicSys.getTeamBonuses(playerTeam)
-        : (summary?.bonuses || null);
+      typeof relicSys?.getTeamBonuses === 'function' ? relicSys.getTeamBonuses(playerTeam) : summary?.bonuses || null;
 
     let friendlySocketed = 0;
     let friendlyCarried = 0;
@@ -840,7 +844,9 @@ export class ExpansionHud {
           }
         } else {
           slotClasses[i] = 'is-ground';
-          slotTitles[i] = r.exposed ? `Core #${i + 1}: Unclaimed (Beacon Exposed)` : `Core #${i + 1}: Unclaimed in Sector`;
+          slotTitles[i] = r.exposed
+            ? `Core #${i + 1}: Unclaimed (Beacon Exposed)`
+            : `Core #${i + 1}: Unclaimed in Sector`;
         }
       }
     } else if (summary) {
@@ -873,10 +879,7 @@ export class ExpansionHud {
     const bunkerCd = Math.max(
       0,
       Number(
-        bonuses?.dropBunkerCooldown ??
-        relicSys?.getDropBunkerCooldown?.(playerTeam) ??
-        team.dropBunkerCooldown ??
-        0
+        bonuses?.dropBunkerCooldown ?? relicSys?.getDropBunkerCooldown?.(playerTeam) ?? team.dropBunkerCooldown ?? 0
       )
     );
 
@@ -884,17 +887,15 @@ export class ExpansionHud {
       (l) => l && (l.type === 'skydrop_pad' || l.kind === 'skydrop_pad') && l.owner === playerTeam
     );
     const skyDropUnlocked = Boolean(
-      skyDropLandmark ||
-      worldSys?.hasTechLandmark?.(playerTeam, 'skydrop_pad') ||
-      team.hasSkyDropPad
+      skyDropLandmark || worldSys?.hasTechLandmark?.(playerTeam, 'skydrop_pad') || team.hasSkyDropPad
     );
     const skyDropCd = Math.max(
       0,
       Number(
         worldSys?.getSkyDropCooldown?.(playerTeam) ??
-        worldSys?.skyDropCooldowns?.[playerTeam] ??
-        team.skyDropCooldown ??
-        0
+          worldSys?.skyDropCooldowns?.[playerTeam] ??
+          team.skyDropCooldown ??
+          0
       )
     );
 
@@ -976,18 +977,17 @@ export class ExpansionHud {
       if (!r || r.socketBuildingId == null) continue;
       if (r.socketTeam != null && r.socketTeam >= 0 && !isFriendlyTeam(sim, playerTeam, r.socketTeam)) continue;
       const b = bldgById.get(r.socketBuildingId);
-      const bName = b
-        ? (getDefName(BUILDINGS[b.type], localFaction) || b.type)
-        : 'Core Vault Structure';
+      const bName = b ? getDefName(BUILDINGS[b.type], localFaction) || b.type : 'Core Vault Structure';
       const entry = bldgCounts.get(r.socketBuildingId) || { name: bName, count: 0 };
       entry.count += 1;
       bldgCounts.set(r.socketBuildingId, entry);
     }
     const socketedEntries = Array.from(bldgCounts.values());
     const asc = summary?.ascendance || relicSys?.ascendance || null;
-    const ascLine = asc?.active && (asc.timeLeft ?? 0) > 0
-      ? `ASCENDANCE: ${formatHolderLabel(sim, playerTeam, asc.team ?? -1, asc.allianceTeam ?? asc.alliance ?? null)} · ${formatTimerClock(asc.timeLeft)}`
-      : `ASCENDANCE VICTORY: Hold all ${Math.max(totalCores, 1)} cores for 5:00`;
+    const ascLine =
+      asc?.active && (asc.timeLeft ?? 0) > 0
+        ? `ASCENDANCE: ${formatHolderLabel(sim, playerTeam, asc.team ?? -1, asc.allianceTeam ?? asc.alliance ?? null)} · ${formatTimerClock(asc.timeLeft)}`
+        : `ASCENDANCE VICTORY: Hold all ${Math.max(totalCores, 1)} cores for 5:00`;
 
     this._lastVaultPopoverData = {
       effectiveOwned,
@@ -1015,7 +1015,11 @@ export class ExpansionHud {
           this.btnDropBunker,
           `comic-btn calldown-pill bunker ${isTargetMode ? 'active' : isReady ? 'ready' : 'cooldown'}`
         );
-        this._setText('bunkerTimer', this.bunkerTimerEl, isTargetMode ? 'TARGET' : isReady ? 'READY' : `${Math.ceil(bunkerCd)}s`);
+        this._setText(
+          'bunkerTimer',
+          this.bunkerTimerEl,
+          isTargetMode ? 'TARGET' : isReady ? 'READY' : `${Math.ceil(bunkerCd)}s`
+        );
       }
     }
 
@@ -1030,7 +1034,11 @@ export class ExpansionHud {
           this.btnSkyDrop,
           `comic-btn calldown-pill skydrop ${isTargetMode ? 'active' : isReady ? 'ready' : 'cooldown'}`
         );
-        this._setText('skyDropTimer', this.skyDropTimerEl, isTargetMode ? 'TARGET' : isReady ? 'READY' : `${Math.ceil(skyDropCd)}s`);
+        this._setText(
+          'skyDropTimer',
+          this.skyDropTimerEl,
+          isTargetMode ? 'TARGET' : isReady ? 'READY' : `${Math.ceil(skyDropCd)}s`
+        );
       }
     }
   }
@@ -1093,9 +1101,8 @@ export class ExpansionHud {
       return;
     }
 
-    this._lastCataclysmTarget = target && (target.wx != null || target.x != null)
-      ? { x: target.wx ?? target.x, z: target.wz ?? target.z }
-      : null;
+    this._lastCataclysmTarget =
+      target && (target.wx != null || target.x != null) ? { x: target.wx ?? target.x, z: target.wz ?? target.z } : null;
 
     this._setHidden('catHidden', this.cataclysmEl, false);
     this._setClass('catCls', this.cataclysmEl, mode);
@@ -1123,7 +1130,8 @@ export class ExpansionHud {
     const showRelicAsc = Boolean((relicAsc?.active || relicSys?.ascendanceActive) && relicTimeLeft > 0);
 
     // 2. Sacred Resonator Hold Countdown (360s)
-    const sacredHud = typeof worldSys?.getSacredHudState === 'function' ? worldSys.getSacredHudState() : (worldSys?.sacred || null);
+    const sacredHud =
+      typeof worldSys?.getSacredHudState === 'function' ? worldSys.getSacredHudState() : worldSys?.sacred || null;
     const sacredTimeLeft = sacredHud?.active
       ? Math.max(0, Number(sacredHud.timeLeft ?? 0))
       : Number(worldSys?.sacredVictoryTimer ?? 0) > 0 && worldSys?.sacredVictoryActive
@@ -1139,12 +1147,17 @@ export class ExpansionHud {
     if (showRelicAsc) {
       const holderTeam = relicAsc?.team ?? relicSys?.ascendanceTeam ?? -1;
       const holderAll = relicAsc?.allianceTeam ?? relicSys?.ascendanceAlliance ?? null;
-      const friendly = holderTeam >= 0
-        ? isFriendlyTeam(sim, playerTeam, holderTeam)
-        : (holderAll != null && sim.teams?.[playerTeam]?.allianceTeam === holderAll);
+      const friendly =
+        holderTeam >= 0
+          ? isFriendlyTeam(sim, playerTeam, holderTeam)
+          : holderAll != null && sim.teams?.[playerTeam]?.allianceTeam === holderAll;
       const duration = Math.max(1, Number(relicAsc?.duration ?? 300));
       const pct = clamp(((duration - relicTimeLeft) / duration) * 100, 0, 100);
-      this._setClass('ascRelicCls', this.relicAscRow, `ascendance-row kind-relic ${friendly ? 'is-friendly' : 'is-enemy'}`);
+      this._setClass(
+        'ascRelicCls',
+        this.relicAscRow,
+        `ascendance-row kind-relic ${friendly ? 'is-friendly' : 'is-enemy'}`
+      );
       this._setText('ascRelicHolder', this.relicAscHolder, formatHolderLabel(sim, playerTeam, holderTeam, holderAll));
       this._setText('ascRelicClock', this.relicAscClock, formatTimerClock(relicTimeLeft));
       this._setWidth('ascRelicFill', this.relicAscFill, `${pct.toFixed(1)}%`);
@@ -1154,15 +1167,24 @@ export class ExpansionHud {
     if (showSacredAsc) {
       const holderTeam = sacredHud?.team ?? worldSys?.sacredControlTeam ?? -1;
       const holderAll = sacredHud?.allianceTeam ?? worldSys?.sacredControlAlliance ?? null;
-      const friendly = holderTeam >= 0
-        ? isFriendlyTeam(sim, playerTeam, holderTeam)
-        : (holderAll != null && sim.teams?.[playerTeam]?.allianceTeam === holderAll);
+      const friendly =
+        holderTeam >= 0
+          ? isFriendlyTeam(sim, playerTeam, holderTeam)
+          : holderAll != null && sim.teams?.[playerTeam]?.allianceTeam === holderAll;
       const duration = Math.max(1, Number(sacredHud?.duration ?? 360));
       const held = sacredHud?.heldCount ?? 3;
       const total = sacredHud?.totalSites ?? 3;
       const pct = clamp(((duration - sacredTimeLeft) / duration) * 100, 0, 100);
-      this._setClass('ascSacredCls', this.sacredAscRow, `ascendance-row kind-sacred ${friendly ? 'is-friendly' : 'is-enemy'}`);
-      this._setText('ascSacredHolder', this.sacredAscHolder, `${held}/${total} · ${formatHolderLabel(sim, playerTeam, holderTeam, holderAll)}`);
+      this._setClass(
+        'ascSacredCls',
+        this.sacredAscRow,
+        `ascendance-row kind-sacred ${friendly ? 'is-friendly' : 'is-enemy'}`
+      );
+      this._setText(
+        'ascSacredHolder',
+        this.sacredAscHolder,
+        `${held}/${total} · ${formatHolderLabel(sim, playerTeam, holderTeam, holderAll)}`
+      );
       this._setText('ascSacredClock', this.sacredAscClock, formatTimerClock(sacredTimeLeft));
       this._setWidth('ascSacredFill', this.sacredAscFill, `${pct.toFixed(1)}%`);
     }
@@ -1301,22 +1323,21 @@ export class ExpansionHud {
     }
 
     // 4. Sapper Contextual Actions: HACK BRIDGE & INFILTRATE LAB
-    const ownSapper = selectedUnits.find(
-      (u) => u.team === playerTeam && (u.type === 'engineer' || u.isEngineer)
-    );
+    const ownSapper = selectedUnits.find((u) => u.team === playerTeam && (u.type === 'engineer' || u.isEngineer));
     if (ownSapper) {
       const sx = ownSapper.wx ?? ownSapper.x ?? 0;
       const sz = ownSapper.wz ?? ownSapper.z ?? 0;
 
       // Nearest destroyed bridge kiosk within range (or selectedBridgeId)
       const bridges = worldSys?.bridges || [];
-      let targetBridge = bridges.find((br) => br && br.id === uiState.selectedBridgeId && br.state === 'destroyed') || null;
+      let targetBridge =
+        bridges.find((br) => br && br.id === uiState.selectedBridgeId && br.state === 'destroyed') || null;
       if (!targetBridge && bridges.length > 0) {
         let bestD = 16;
         for (const br of bridges) {
           if (!br || br.state !== 'destroyed') continue;
-          const kx = br.kioskWx ?? (br.kioskTx != null ? (br.kioskTx + 0.5) * 2 : br.wx ?? 0);
-          const kz = br.kioskWz ?? (br.kioskTz != null ? (br.kioskTz + 0.5) * 2 : br.wz ?? 0);
+          const kx = br.kioskWx ?? (br.kioskTx != null ? (br.kioskTx + 0.5) * 2 : (br.wx ?? 0));
+          const kz = br.kioskWz ?? (br.kioskTz != null ? (br.kioskTz + 0.5) * 2 : (br.wz ?? 0));
           const d = Math.hypot(kx - sx, kz - sz);
           if (d <= bestD) {
             bestD = d;
@@ -1345,7 +1366,13 @@ export class ExpansionHud {
       const allRelics = relicSys?.relics || relicSys?.cores || [];
       const socketedBldgIds = new Set(
         allRelics
-          .filter((r) => r && r.socketBuildingId != null && r.socketTeam !== playerTeam && !isFriendlyTeam(sim, playerTeam, r.socketTeam))
+          .filter(
+            (r) =>
+              r &&
+              r.socketBuildingId != null &&
+              r.socketTeam !== playerTeam &&
+              !isFriendlyTeam(sim, playerTeam, r.socketTeam)
+          )
           .map((r) => r.socketBuildingId)
       );
 
@@ -1354,7 +1381,7 @@ export class ExpansionHud {
         if (!b || b.dead || b.hp <= 0) continue;
         if (isFriendlyTeam(sim, playerTeam, b.team)) continue;
         if (b.type !== 'tech' && b.type !== 'yard') continue;
-        const hasSocket = socketedBldgIds.has(b.id) || (b.socketedCores > 0) || (b.relicCount > 0);
+        const hasSocket = socketedBldgIds.has(b.id) || b.socketedCores > 0 || b.relicCount > 0;
         if (!hasSocket) continue;
         const bx = b.wx ?? b.x ?? 0;
         const bz = b.wz ?? b.z ?? 0;

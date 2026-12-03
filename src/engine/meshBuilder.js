@@ -14,9 +14,12 @@ const DEFAULT_COLOR = [0.6, 0.6, 0.6];
 
 function rotateYXZ(x, y, z, rx, ry, rz) {
   if (rx === 0 && ry === 0 && rz === 0) return [x, y, z];
-  const cy = Math.cos(ry), sy = Math.sin(ry);
-  const cx = Math.cos(rx), sx = Math.sin(rx);
-  const cz = Math.cos(rz), sz = Math.sin(rz);
+  const cy = Math.cos(ry),
+    sy = Math.sin(ry);
+  const cx = Math.cos(rx),
+    sx = Math.sin(rx);
+  const cz = Math.cos(rz),
+    sz = Math.sin(rz);
 
   const m00 = cy * cz + sy * sx * sz;
   const m01 = cx * sz;
@@ -30,11 +33,7 @@ function rotateYXZ(x, y, z, rx, ry, rz) {
   const m21 = -sx;
   const m22 = cy * cx;
 
-  return [
-    m00 * x + m10 * y + m20 * z,
-    m01 * x + m11 * y + m21 * z,
-    m02 * x + m12 * y + m22 * z,
-  ];
+  return [m00 * x + m10 * y + m20 * z, m01 * x + m11 * y + m21 * z, m02 * x + m12 * y + m22 * z];
 }
 
 function makeTransformFn(cx, cy, cz, opts) {
@@ -43,11 +42,10 @@ function makeTransformFn(cx, cy, cz, opts) {
   const ry = rot[1] || 0;
   const rz = rot[2] || 0;
   const sc = opts.scale;
-  const sx = Array.isArray(sc) ? sc[0] : (sc !== undefined ? sc : 1);
-  const sy = Array.isArray(sc) ? sc[1] : (sc !== undefined ? sc : 1);
-  const sz = Array.isArray(sc) ? sc[2] : (sc !== undefined ? sc : 1);
+  const sx = Array.isArray(sc) ? sc[0] : sc !== undefined ? sc : 1;
+  const sy = Array.isArray(sc) ? sc[1] : sc !== undefined ? sc : 1;
+  const sz = Array.isArray(sc) ? sc[2] : sc !== undefined ? sc : 1;
   const hasRot = rx !== 0 || ry !== 0 || rz !== 0;
-  const hasScale = sx !== 1 || sy !== 1 || sz !== 1;
 
   return (lx, ly, lz) => {
     let x = lx * sx;
@@ -55,7 +53,9 @@ function makeTransformFn(cx, cy, cz, opts) {
     let z = lz * sz;
     if (hasRot) {
       const r = rotateYXZ(x, y, z, rx, ry, rz);
-      x = r[0]; y = r[1]; z = r[2];
+      x = r[0];
+      y = r[1];
+      z = r[2];
     }
     return [cx + x, cy + y, cz + z];
   };
@@ -82,11 +82,20 @@ export class MeshBuilder {
     const specHatch = opts.specHatch !== undefined ? opts.specHatch : 0.0;
     const factionMask = opts.factionMask !== undefined ? opts.factionMask : 0.0;
     this._verts.push(
-      p[0], p[1], p[2],
-      n[0], n[1], n[2],
-      uv[0], uv[1],
-      c[0], c[1], c[2],
-      emissive, specHatch, factionMask
+      p[0],
+      p[1],
+      p[2],
+      n[0],
+      n[1],
+      n[2],
+      uv[0],
+      uv[1],
+      c[0],
+      c[1],
+      c[2],
+      emissive,
+      specHatch,
+      factionMask
     );
     const idx = this._vertexCount;
     this._vertexCount++;
@@ -97,24 +106,40 @@ export class MeshBuilder {
    * Emits a flat-shaded triangle, enforcing CCW outward winding and rejecting degenerates.
    */
   addTriangle(p0, p1, p2, uv0, uv1, uv2, opts = {}, outwardHint = null) {
-    let a = p0, b = p1, c = p2;
-    let ta = uv0 || [0, 0], tb = uv1 || [1, 0], tc = uv2 || [0, 1];
+    let a = p0,
+      b = p1,
+      c = p2;
+    let ta = uv0 || [0, 0],
+      tb = uv1 || [1, 0],
+      tc = uv2 || [0, 1];
 
-    const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
-    const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+    const e1x = b[0] - a[0],
+      e1y = b[1] - a[1],
+      e1z = b[2] - a[2];
+    const e2x = c[0] - a[0],
+      e2y = c[1] - a[1],
+      e2z = c[2] - a[2];
     let nx = e1y * e2z - e1z * e2y;
     let ny = e1z * e2x - e1x * e2z;
     let nz = e1x * e2y - e1y * e2x;
     const len = Math.hypot(nx, ny, nz);
     if (len < 1e-7) return;
 
-    nx /= len; ny /= len; nz /= len;
+    nx /= len;
+    ny /= len;
+    nz /= len;
     if (outwardHint) {
       const dot = nx * outwardHint[0] + ny * outwardHint[1] + nz * outwardHint[2];
       if (dot < 0) {
-        const tmpP = b; b = c; c = tmpP;
-        const tmpU = tb; tb = tc; tc = tmpU;
-        nx = -nx; ny = -ny; nz = -nz;
+        const tmpP = b;
+        b = c;
+        c = tmpP;
+        const tmpU = tb;
+        tb = tc;
+        tc = tmpU;
+        nx = -nx;
+        ny = -ny;
+        nz = -nz;
       }
     }
 
@@ -137,16 +162,25 @@ export class MeshBuilder {
     const uv2 = [uLen, vLen];
     const uv3 = [0, vLen];
 
-    let q1 = p1, q3 = p3, u1 = uv1, u3 = uv3;
+    let q1 = p1,
+      q3 = p3,
+      u1 = uv1,
+      u3 = uv3;
     if (outwardHint) {
-      const e1x = q1[0] - p0[0], e1y = q1[1] - p0[1], e1z = q1[2] - p0[2];
-      const e2x = p2[0] - p0[0], e2y = p2[1] - p0[1], e2z = p2[2] - p0[2];
+      const e1x = q1[0] - p0[0],
+        e1y = q1[1] - p0[1],
+        e1z = q1[2] - p0[2];
+      const e2x = p2[0] - p0[0],
+        e2y = p2[1] - p0[1],
+        e2z = p2[2] - p0[2];
       const nx = e1y * e2z - e1z * e2y;
       const ny = e1z * e2x - e1x * e2z;
       const nz = e1x * e2y - e1y * e2x;
       if (nx * outwardHint[0] + ny * outwardHint[1] + nz * outwardHint[2] < 0) {
-        q1 = p3; q3 = p1;
-        u1 = uv3; u3 = uv1;
+        q1 = p3;
+        q3 = p1;
+        u1 = uv3;
+        u3 = uv1;
       }
     }
 
@@ -155,7 +189,9 @@ export class MeshBuilder {
   }
 
   addBox(cx, cy, cz, w, h, d, opts = {}) {
-    const hx = w * 0.5, hy = h * 0.5, hz = d * 0.5;
+    const hx = w * 0.5,
+      hy = h * 0.5,
+      hz = d * 0.5;
     if (hx <= 1e-6 || hy <= 1e-6 || hz <= 1e-6) return this;
     const xf = makeTransformFn(cx, cy, cz, opts);
     const r = opts.rot || [0, 0, 0];
@@ -170,21 +206,25 @@ export class MeshBuilder {
     const p111 = xf(hx, hy, hz);
     const p011 = xf(-hx, hy, hz);
 
-    this.addQuad(p001, p101, p111, p011, opts, xformDir(0, 0, 1));   // +Z
-    this.addQuad(p100, p000, p010, p110, opts, xformDir(0, 0, -1));  // -Z
-    this.addQuad(p101, p100, p110, p111, opts, xformDir(1, 0, 0));   // +X
-    this.addQuad(p000, p001, p011, p010, opts, xformDir(-1, 0, 0));  // -X
-    this.addQuad(p011, p111, p110, p010, opts, xformDir(0, 1, 0));   // +Y
-    this.addQuad(p000, p100, p101, p001, opts, xformDir(0, -1, 0));  // -Y
+    this.addQuad(p001, p101, p111, p011, opts, xformDir(0, 0, 1)); // +Z
+    this.addQuad(p100, p000, p010, p110, opts, xformDir(0, 0, -1)); // -Z
+    this.addQuad(p101, p100, p110, p111, opts, xformDir(1, 0, 0)); // +X
+    this.addQuad(p000, p001, p011, p010, opts, xformDir(-1, 0, 0)); // -X
+    this.addQuad(p011, p111, p110, p010, opts, xformDir(0, 1, 0)); // +Y
+    this.addQuad(p000, p100, p101, p001, opts, xformDir(0, -1, 0)); // -Y
     return this;
   }
 
   addBeveledBox(cx, cy, cz, w, h, d, bevel = 0.08, opts = {}) {
-    const hx = w * 0.5, hy = h * 0.5, hz = d * 0.5;
+    const hx = w * 0.5,
+      hy = h * 0.5,
+      hz = d * 0.5;
     const b = Math.min(bevel, hx * 0.45, hy * 0.45, hz * 0.45);
     if (b <= 1e-4) return this.addBox(cx, cy, cz, w, h, d, opts);
 
-    const ix = hx - b, iy = hy - b, iz = hz - b;
+    const ix = hx - b,
+      iy = hy - b,
+      iz = hz - b;
     const xf = makeTransformFn(cx, cy, cz, opts);
     const r = opts.rot || [0, 0, 0];
     const xformDir = (dx, dy, dz) => rotateYXZ(dx, dy, dz, r[0] || 0, r[1] || 0, r[2] || 0);
@@ -204,26 +244,17 @@ export class MeshBuilder {
     // 12 edge chamfers
     for (const sy of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        this.addQuad(
-          vy(-1, sy, sz), vy(1, sy, sz), vz(1, sy, sz), vz(-1, sy, sz),
-          opts, xformDir(0, sy, sz)
-        );
+        this.addQuad(vy(-1, sy, sz), vy(1, sy, sz), vz(1, sy, sz), vz(-1, sy, sz), opts, xformDir(0, sy, sz));
       }
     }
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        this.addQuad(
-          vx(sx, -1, sz), vx(sx, 1, sz), vz(sx, 1, sz), vz(sx, -1, sz),
-          opts, xformDir(sx, 0, sz)
-        );
+        this.addQuad(vx(sx, -1, sz), vx(sx, 1, sz), vz(sx, 1, sz), vz(sx, -1, sz), opts, xformDir(sx, 0, sz));
       }
     }
     for (const sx of [-1, 1]) {
       for (const sy of [-1, 1]) {
-        this.addQuad(
-          vx(sx, sy, -1), vx(sx, sy, 1), vy(sx, sy, 1), vy(sx, sy, -1),
-          opts, xformDir(sx, sy, 0)
-        );
+        this.addQuad(vx(sx, sy, -1), vx(sx, sy, 1), vy(sx, sy, 1), vy(sx, sy, -1), opts, xformDir(sx, sy, 0));
       }
     }
 
@@ -232,9 +263,14 @@ export class MeshBuilder {
       for (const sy of [-1, 1]) {
         for (const sz of [-1, 1]) {
           this.addTriangle(
-            vx(sx, sy, sz), vy(sx, sy, sz), vz(sx, sy, sz),
-            [0, 0], [1, 0], [0.5, 1],
-            opts, xformDir(sx, sy, sz)
+            vx(sx, sy, sz),
+            vy(sx, sy, sz),
+            vz(sx, sy, sz),
+            [0, 0],
+            [1, 0],
+            [0.5, 1],
+            opts,
+            xformDir(sx, sy, sz)
           );
         }
       }
@@ -257,7 +293,7 @@ export class MeshBuilder {
 
     const ax = opts.aspectX !== undefined ? opts.aspectX : 1.0;
     const az = opts.aspectZ !== undefined ? opts.aspectZ : 1.0;
-    const angleOffset = opts.angleOffset !== undefined ? opts.angleOffset : (n === 4 ? Math.PI * 0.25 : 0);
+    const angleOffset = opts.angleOffset !== undefined ? opts.angleOffset : n === 4 ? Math.PI * 0.25 : 0;
     const topOffX = opts.topOffsetX || 0;
     const topOffZ = opts.topOffsetZ || 0;
     const capTop = opts.capTop !== false;
@@ -278,7 +314,8 @@ export class MeshBuilder {
     const topRing = [];
     for (let i = 0; i < n; i++) {
       const a = angleOffset + (i / n) * Math.PI * 2;
-      const ca = Math.cos(a), sa = Math.sin(a);
+      const ca = Math.cos(a),
+        sa = Math.sin(a);
       botRing.push(xf(ca * rBot * ax, -hh, sa * rBot * az));
       topRing.push(xf(ca * rTop * ax + topOffX, hh, sa * rTop * az + topOffZ));
     }
@@ -349,7 +386,7 @@ export class MeshBuilder {
       const frac = isCenter ? 1.0 : isInner ? rng.range(0.65, 0.9) : rng.range(0.32, 0.64);
       const spireH = height * frac;
       const shaftR = baseRadius * (isCenter ? 0.24 : isInner ? rng.range(0.14, 0.21) : rng.range(0.09, 0.16));
-      const tipH = spireH * rng.range(0.28, 0.40);
+      const tipH = spireH * rng.range(0.28, 0.4);
       const bodyH = spireH - tipH;
 
       const ringR = isCenter ? 0 : baseRadius * (isInner ? rng.range(0.14, 0.36) : rng.range(0.38, 0.76));
@@ -364,7 +401,7 @@ export class MeshBuilder {
       const ry = rng.range(0, Math.PI * 2);
 
       const sides = rng.next() > 0.4 ? 6 : 5;
-      const shaftColor = isCenter ? midColor : (i % 3 === 0 ? deepColor : midColor);
+      const shaftColor = isCenter ? midColor : i % 3 === 0 ? deepColor : midColor;
       const sub = new MeshBuilder();
       sub.addPrism(0, bodyH * 0.5, 0, sides, shaftR * 0.88, shaftR * 1.1, bodyH, {
         color: shaftColor,
@@ -393,7 +430,7 @@ export class MeshBuilder {
     const beltColor = opts.beltColor || PALETTE.metal.deepSteel;
     const frameColor = opts.frameColor || PALETTE.metal.gunmetal;
     const fenderColor = opts.fenderColor || PALETTE.metal.gunmetal;
-    const fenderMask = opts.fenderFactionMask !== undefined ? opts.fenderFactionMask : (opts.factionMask || 0.0);
+    const fenderMask = opts.fenderFactionMask !== undefined ? opts.fenderFactionMask : opts.factionMask || 0.0;
     const specHatch = opts.specHatch !== undefined ? opts.specHatch : 0.6;
 
     const wheelR = height * 0.42;
@@ -462,12 +499,20 @@ export class MeshBuilder {
       const p = points[i];
       let tx, ty, tz;
       if (i === 0) {
-        tx = points[1][0] - p[0]; ty = points[1][1] - p[1]; tz = points[1][2] - p[2];
+        tx = points[1][0] - p[0];
+        ty = points[1][1] - p[1];
+        tz = points[1][2] - p[2];
       } else if (i === points.length - 1) {
-        tx = p[0] - points[i - 1][0]; ty = p[1] - points[i - 1][1]; tz = p[2] - points[i - 1][2];
+        tx = p[0] - points[i - 1][0];
+        ty = p[1] - points[i - 1][1];
+        tz = p[2] - points[i - 1][2];
       } else {
-        const d1x = p[0] - points[i - 1][0], d1y = p[1] - points[i - 1][1], d1z = p[2] - points[i - 1][2];
-        const d2x = points[i + 1][0] - p[0], d2y = points[i + 1][1] - p[1], d2z = points[i + 1][2] - p[2];
+        const d1x = p[0] - points[i - 1][0],
+          d1y = p[1] - points[i - 1][1],
+          d1z = p[2] - points[i - 1][2];
+        const d2x = points[i + 1][0] - p[0],
+          d2y = points[i + 1][1] - p[1],
+          d2z = points[i + 1][2] - p[2];
         const l1 = Math.hypot(d1x, d1y, d1z) || 1;
         const l2 = Math.hypot(d2x, d2y, d2z) || 1;
         tx = d1x / l1 + d2x / l2;
@@ -475,14 +520,18 @@ export class MeshBuilder {
         tz = d1z / l1 + d2z / l2;
       }
       const tl = Math.hypot(tx, ty, tz) || 1;
-      tx /= tl; ty /= tl; tz /= tl;
+      tx /= tl;
+      ty /= tl;
+      tz /= tl;
 
       const ref = Math.abs(ty) < 0.9 ? [0, 1, 0] : [1, 0, 0];
       let bx = ty * ref[2] - tz * ref[1];
       let by = tz * ref[0] - tx * ref[2];
       let bz = tx * ref[1] - ty * ref[0];
       const bl = Math.hypot(bx, by, bz) || 1;
-      bx /= bl; by /= bl; bz /= bl;
+      bx /= bl;
+      by /= bl;
+      bz /= bl;
 
       const nx = by * tz - bz * ty;
       const ny = bz * tx - bx * tz;
@@ -493,11 +542,7 @@ export class MeshBuilder {
         const a = (s / segments) * Math.PI * 2;
         const ca = Math.cos(a) * radius;
         const sa = Math.sin(a) * radius;
-        ring.push([
-          p[0] + bx * ca + nx * sa,
-          p[1] + by * ca + ny * sa,
-          p[2] + bz * ca + nz * sa,
-        ]);
+        ring.push([p[0] + bx * ca + nx * sa, p[1] + by * ca + ny * sa, p[2] + bz * ca + nz * sa]);
       }
       rings.push(ring);
     }
@@ -524,11 +569,24 @@ export class MeshBuilder {
       const pStart = points[0];
       const pEnd = points[points.length - 1];
       const dirStart = [pStart[0] - points[1][0], pStart[1] - points[1][1], pStart[2] - points[1][2]];
-      const dirEnd = [pEnd[0] - points[points.length - 2][0], pEnd[1] - points[points.length - 2][1], pEnd[2] - points[points.length - 2][2]];
+      const dirEnd = [
+        pEnd[0] - points[points.length - 2][0],
+        pEnd[1] - points[points.length - 2][1],
+        pEnd[2] - points[points.length - 2][2],
+      ];
       for (let s = 0; s < segments; s++) {
         const s2 = (s + 1) % segments;
         this.addTriangle(pStart, rings[0][s2], rings[0][s], [0.5, 0.5], [1, 0.5], [0.5, 1], opts, dirStart);
-        this.addTriangle(pEnd, rings[rings.length - 1][s], rings[rings.length - 1][s2], [0.5, 0.5], [1, 0.5], [0.5, 1], opts, dirEnd);
+        this.addTriangle(
+          pEnd,
+          rings[rings.length - 1][s],
+          rings[rings.length - 1][s2],
+          [0.5, 0.5],
+          [1, 0.5],
+          [0.5, 1],
+          opts,
+          dirEnd
+        );
       }
     }
     return this;
@@ -548,10 +606,16 @@ export class MeshBuilder {
       const sub = new MeshBuilder();
       const h = pr * 1.18;
       sub.addPrism(0, -h * 0.22, 0, 7, pr, pr * 0.68, h * 0.45, {
-        color: col, specHatch: 0.0, emissive: 0.0, capTop: false,
+        color: col,
+        specHatch: 0.0,
+        emissive: 0.0,
+        capTop: false,
       });
-      sub.addPrism(0, h * 0.20, 0, 7, pr * 0.52, pr, h * 0.45, {
-        color: col, specHatch: 0.0, emissive: 0.0, capBottom: false,
+      sub.addPrism(0, h * 0.2, 0, 7, pr * 0.52, pr, h * 0.45, {
+        color: col,
+        specHatch: 0.0,
+        emissive: 0.0,
+        capBottom: false,
       });
       this.merge(sub, px, py, pz, rng.range(-0.18, 0.18), rotY, rng.range(-0.18, 0.18));
     };
@@ -579,8 +643,12 @@ export class MeshBuilder {
       const p = t.pos || [0, 0, 0];
       const r = t.rot || [0, 0, 0];
       const s = t.scale !== undefined ? t.scale : 1;
-      tx = p[0]; ty = p[1]; tz = p[2];
-      rx = r[0]; ry = r[1]; rz = r[2];
+      tx = p[0];
+      ty = p[1];
+      tz = p[2];
+      rx = r[0];
+      ry = r[1];
+      rz = r[2];
       sx = Array.isArray(s) ? s[0] : s;
       sy = Array.isArray(s) ? s[1] : s;
       sz = Array.isArray(s) ? s[2] : s;
@@ -609,38 +677,45 @@ export class MeshBuilder {
 
       if (hasRot) {
         const rp = rotateYXZ(px, py, pz, rx, ry, rz);
-        px = rp[0]; py = rp[1]; pz = rp[2];
+        px = rp[0];
+        py = rp[1];
+        pz = rp[2];
         const rn = rotateYXZ(nx, ny, nz, rx, ry, rz);
-        nx = rn[0]; ny = rn[1]; nz = rn[2];
+        nx = rn[0];
+        ny = rn[1];
+        nz = rn[2];
       }
       if (hasScale || hasRot) {
         const nl = Math.hypot(nx, ny, nz) || 1;
-        nx /= nl; ny /= nl; nz /= nl;
+        nx /= nl;
+        ny /= nl;
+        nz /= nl;
       }
 
       this._verts.push(
-        px + tx, py + ty, pz + tz,
-        nx, ny, nz,
-        srcVerts[o + 6], srcVerts[o + 7],
-        srcVerts[o + 8], srcVerts[o + 9], srcVerts[o + 10],
-        srcVerts[o + 11], srcVerts[o + 12], srcVerts[o + 13]
+        px + tx,
+        py + ty,
+        pz + tz,
+        nx,
+        ny,
+        nz,
+        srcVerts[o + 6],
+        srcVerts[o + 7],
+        srcVerts[o + 8],
+        srcVerts[o + 9],
+        srcVerts[o + 10],
+        srcVerts[o + 11],
+        srcVerts[o + 12],
+        srcVerts[o + 13]
       );
     }
 
     const flipWinding = sx * sy * sz < 0;
     for (let i = 0; i < srcIdx.length; i += 3) {
       if (flipWinding) {
-        this._indices.push(
-          baseVertex + srcIdx[i],
-          baseVertex + srcIdx[i + 2],
-          baseVertex + srcIdx[i + 1]
-        );
+        this._indices.push(baseVertex + srcIdx[i], baseVertex + srcIdx[i + 2], baseVertex + srcIdx[i + 1]);
       } else {
-        this._indices.push(
-          baseVertex + srcIdx[i],
-          baseVertex + srcIdx[i + 1],
-          baseVertex + srcIdx[i + 2]
-        );
+        this._indices.push(baseVertex + srcIdx[i], baseVertex + srcIdx[i + 1], baseVertex + srcIdx[i + 2]);
       }
     }
     this._vertexCount += vertCount;

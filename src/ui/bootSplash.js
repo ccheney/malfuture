@@ -184,7 +184,7 @@ export class BootSplashController {
 
   _resizeCanvas() {
     if (!this.canvas) return;
-    const dpr = Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 2);
+    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
     const w = Math.max(1, this.canvas.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280));
     const h = Math.max(1, this.canvas.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720));
     this._dpr = dpr;

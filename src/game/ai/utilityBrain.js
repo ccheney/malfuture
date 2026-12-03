@@ -27,9 +27,9 @@ export const AI_PERSONALITIES = Object.freeze({
       expandEconomy: 1.05,
       techUp: 1.15,
       captureObjectives: 0.78,
-      launchAttack: 0.80,
+      launchAttack: 0.8,
       harassHarvesters: 0.55,
-      advanceWonder: 1.30,
+      advanceWonder: 1.3,
       buildSuperweapon: 1.25,
     }),
   }),
@@ -38,16 +38,16 @@ export const AI_PERSONALITIES = Object.freeze({
     label: 'Raider Harass',
     preferDefensiveDoctrine: false,
     waveSizeDelta: -1,
-    defenseRatio: 0.80,
+    defenseRatio: 0.8,
     economyTargetMult: 0.95,
     weights: Object.freeze({
       defendHome: 0.95,
       expandEconomy: 0.95,
-      techUp: 0.90,
-      captureObjectives: 1.10,
-      launchAttack: 1.20,
+      techUp: 0.9,
+      captureObjectives: 1.1,
+      launchAttack: 1.2,
       harassHarvesters: 1.45,
-      advanceWonder: 0.80,
+      advanceWonder: 0.8,
       buildSuperweapon: 0.85,
     }),
   }),
@@ -56,17 +56,17 @@ export const AI_PERSONALITIES = Object.freeze({
     label: 'Industrial Boom',
     preferDefensiveDoctrine: false,
     waveSizeDelta: 1,
-    defenseRatio: 1.00,
-    economyTargetMult: 1.30,
+    defenseRatio: 1.0,
+    economyTargetMult: 1.3,
     weights: Object.freeze({
-      defendHome: 1.00,
+      defendHome: 1.0,
       expandEconomy: 1.38,
       techUp: 1.25,
       captureObjectives: 0.95,
       launchAttack: 0.95,
       harassHarvesters: 0.85,
       advanceWonder: 1.15,
-      buildSuperweapon: 1.10,
+      buildSuperweapon: 1.1,
     }),
   }),
   relic_hunter: Object.freeze({
@@ -74,17 +74,17 @@ export const AI_PERSONALITIES = Object.freeze({
     label: 'Relic Hunter',
     preferDefensiveDoctrine: false,
     waveSizeDelta: 0,
-    defenseRatio: 0.90,
-    economyTargetMult: 1.00,
+    defenseRatio: 0.9,
+    economyTargetMult: 1.0,
     weights: Object.freeze({
       defendHome: 0.95,
-      expandEconomy: 1.00,
-      techUp: 1.00,
+      expandEconomy: 1.0,
+      techUp: 1.0,
       captureObjectives: 1.45,
       launchAttack: 1.05,
-      harassHarvesters: 1.10,
+      harassHarvesters: 1.1,
       advanceWonder: 0.95,
-      buildSuperweapon: 0.90,
+      buildSuperweapon: 0.9,
     }),
   }),
   siege: Object.freeze({
@@ -93,16 +93,16 @@ export const AI_PERSONALITIES = Object.freeze({
     preferDefensiveDoctrine: false,
     waveSizeDelta: 2,
     defenseRatio: 1.15,
-    economyTargetMult: 1.10,
+    economyTargetMult: 1.1,
     weights: Object.freeze({
       defendHome: 1.05,
-      expandEconomy: 1.10,
-      techUp: 1.20,
+      expandEconomy: 1.1,
+      techUp: 1.2,
       captureObjectives: 0.95,
       launchAttack: 1.15,
       harassHarvesters: 0.75,
       advanceWonder: 1.05,
-      buildSuperweapon: 1.20,
+      buildSuperweapon: 1.2,
     }),
   }),
 });
@@ -110,11 +110,11 @@ export const AI_PERSONALITIES = Object.freeze({
 const PERSONALITY_KEYS = Object.freeze(['turtle', 'harass', 'boom', 'relic_hunter', 'siege']);
 
 const FACTION_AFFINITY_WEIGHTS = Object.freeze({
-  aurelia: { harass: 0.34, boom: 0.32, relic_hunter: 0.16, siege: 0.10, turtle: 0.08 },
-  rustborn: { siege: 0.36, boom: 0.30, harass: 0.16, turtle: 0.10, relic_hunter: 0.08 },
+  aurelia: { harass: 0.34, boom: 0.32, relic_hunter: 0.16, siege: 0.1, turtle: 0.08 },
+  rustborn: { siege: 0.36, boom: 0.3, harass: 0.16, turtle: 0.1, relic_hunter: 0.08 },
   ironbloom: { turtle: 0.36, siege: 0.32, boom: 0.16, relic_hunter: 0.08, harass: 0.08 },
   glassbone: { harass: 0.34, relic_hunter: 0.34, boom: 0.16, siege: 0.08, turtle: 0.08 },
-  chitin: { boom: 0.36, harass: 0.32, relic_hunter: 0.16, siege: 0.10, turtle: 0.06 },
+  chitin: { boom: 0.36, harass: 0.32, relic_hunter: 0.16, siege: 0.1, turtle: 0.06 },
 });
 
 const CANONICAL_DOCTRINES = Object.freeze({
@@ -145,7 +145,7 @@ function hashSeed(teamId, factionId, difficulty, seed) {
  */
 export function selectPersonality(teamId = 1, factionId = 'ironbloom', difficulty = 'normal', seed = 1337) {
   const baseWeights = FACTION_AFFINITY_WEIGHTS[factionId] || FACTION_AFFINITY_WEIGHTS.ironbloom;
-  const diffId = typeof difficulty === 'string' ? difficulty : (difficulty?.id || 'normal');
+  const diffId = typeof difficulty === 'string' ? difficulty : difficulty?.id || 'normal';
   const weights = {};
   let total = 0;
 
@@ -156,7 +156,7 @@ export function selectPersonality(teamId = 1, factionId = 'ironbloom', difficult
       if (k === 'harass') w *= 0.45;
       if (k === 'turtle' || k === 'boom') w *= 1.35;
     } else if (diffId === 'brutal' || diffId === 'unfair') {
-      if (k === 'boom' || k === 'harass' || k === 'siege' || k === 'relic_hunter') w *= 1.10;
+      if (k === 'boom' || k === 'harass' || k === 'siege' || k === 'relic_hunter') w *= 1.1;
     }
     weights[k] = w;
     total += w;
@@ -270,11 +270,16 @@ export class AIUtilityBrain {
       const u = units[i];
       if (!u || u.hp <= 0 || u.type === 'harvester' || u.type === 'mcv') continue;
       const hpRatio = u.maxHp ? clamp(u.hp / u.maxHp, 0.2, 1.0) : 1.0;
-      const tierWeight = u.type === 'leviathan' ? 5.5
-        : (u.type === 'railgun' || u.type === 'siege' || u.type === 'gunship') ? 2.4
-        : (u.type === 'tank' || u.type === 'skimmer' || u.type === 'swarmer' || u.type === 'empwalker') ? 1.6
-        : u.type === 'scout' ? 0.75
-        : 1.0;
+      const tierWeight =
+        u.type === 'leviathan'
+          ? 5.5
+          : u.type === 'railgun' || u.type === 'siege' || u.type === 'gunship'
+            ? 2.4
+            : u.type === 'tank' || u.type === 'skimmer' || u.type === 'swarmer' || u.type === 'empwalker'
+              ? 1.6
+              : u.type === 'scout'
+                ? 0.75
+                : 1.0;
       power += tierWeight * hpRatio;
     }
     return power;
@@ -293,7 +298,15 @@ export class AIUtilityBrain {
     if (enemyBlds && typeof enemyBlds.values === 'function') {
       for (const b of enemyBlds.values()) {
         if (!b) continue;
-        if (b.isDefense || b.type === 'turret' || b.type === 'obelisk' || b.type === 'sam' || b.type === 'hive' || b.type === 'emptower' || b.type === 'wallturret') {
+        if (
+          b.isDefense ||
+          b.type === 'turret' ||
+          b.type === 'obelisk' ||
+          b.type === 'sam' ||
+          b.type === 'hive' ||
+          b.type === 'emptower' ||
+          b.type === 'wallturret'
+        ) {
           threat += 1.6;
         }
       }
@@ -354,9 +367,12 @@ export class AIUtilityBrain {
     const credits = teamState.credits || 0;
     const alloy = teamState.alloy || 0;
     const alloyRateMin = (teamState.alloyIncome || 0) * 60;
-    const vtxRateMin = (teamState.vtxRelayIncome || 0) * 60 + harvCount * 360 * (FACTIONS[this.factionId]?.harvestMult ?? 1.0);
+    const vtxRateMin =
+      (teamState.vtxRelayIncome || 0) * 60 + harvCount * 360 * (FACTIONS[this.factionId]?.harvestMult ?? 1.0);
 
-    const targetHarvs = Math.round((this.diffConfig.targetHarvesters ?? 2) * (this.personality.economyTargetMult ?? 1.0));
+    const targetHarvs = Math.round(
+      (this.diffConfig.targetHarvesters ?? 2) * (this.personality.economyTargetMult ?? 1.0)
+    );
     const targetVtxMin = 500 + (time > 240 ? 450 : 0);
     const targetAlloyMin = 140 + (time > 240 ? 150 : 0);
 
@@ -365,8 +381,8 @@ export class AIUtilityBrain {
     const underAttack = Boolean(snap.underAttack || snap.baseThreatPos);
 
     // 1. Defend Home
-    let defendRaw = (underAttack ? 0.85 : 0.08) + baseVuln * 0.65 + (teamState.lowPower ? 0.10 : 0);
-    if (underAttack && readyCombatCount < 6) defendRaw += 0.20;
+    let defendRaw = (underAttack ? 0.85 : 0.08) + baseVuln * 0.65 + (teamState.lowPower ? 0.1 : 0);
+    if (underAttack && readyCombatCount < 6) defendRaw += 0.2;
     const defendHome = clamp(defendRaw * w.defendHome, 0, 1.5);
 
     // 2. Expand Economy
@@ -374,7 +390,7 @@ export class AIUtilityBrain {
     const vtxLag = clamp((targetVtxMin - vtxRateMin) / targetVtxMin, 0, 1);
     const alloyLag = clamp((targetAlloyMin - alloyRateMin) / targetAlloyMin, 0, 1);
     let expandRaw = 0.25 + harvDeficit * 0.42 + (refCount < 2 ? 0.28 : 0) + (vtxLag * 0.25 + alloyLag * 0.25);
-    if (time < 150) expandRaw += 0.20;
+    if (time < 150) expandRaw += 0.2;
     const expandEconomy = clamp(expandRaw * w.expandEconomy, 0, 1.45);
 
     // 3. Tech Up
@@ -383,8 +399,8 @@ export class AIUtilityBrain {
     if (allowTech) {
       const surplus = clamp((credits - 900) / 1800, 0, 0.5) + clamp((alloy - 250) / 700, 0, 0.4);
       const midgameCurve = clamp((time - 90) / 240, 0, 0.45);
-      const missingTier = (!hasFactory ? 0.25 : 0) + (!hasRadar ? 0.20 : 0) + (!hasTech ? 0.30 : 0);
-      techRaw = 0.10 + surplus * 0.55 + midgameCurve * 0.45 + missingTier * 0.45;
+      const missingTier = (!hasFactory ? 0.25 : 0) + (!hasRadar ? 0.2 : 0) + (!hasTech ? 0.3 : 0);
+      techRaw = 0.1 + surplus * 0.55 + midgameCurve * 0.45 + missingTier * 0.45;
       if (hasTech && credits < 1000) techRaw *= 0.45;
     }
     const techUp = clamp(techRaw * w.techUp, 0, 1.35);
@@ -393,21 +409,26 @@ export class AIUtilityBrain {
     const neutralRelays = (sim?.salvageNodes || []).filter((n) => n && n.owner !== this.teamId).length;
     const exposedRelics = Array.isArray(snap.exposedRelics)
       ? snap.exposedRelics.length
-      : (sim?.relics?.relics || []).filter((r) => r && r.exposed && r.carrierId === null && r.socketBuildingId === null).length;
+      : (sim?.relics?.relics || []).filter((r) => r && r.exposed && r.carrierId === null && r.socketBuildingId === null)
+          .length;
     const knownCaches = Array.isArray(snap.knownCaches) ? snap.knownCaches.length : 0;
-    const unownedLandmarks = (sim?.worldMechanics?.techLandmarks || []).filter((l) => l && l.owner !== this.teamId).length;
+    const unownedLandmarks = (sim?.worldMechanics?.techLandmarks || []).filter(
+      (l) => l && l.owner !== this.teamId
+    ).length;
     const objPressure =
       Math.min(0.42, neutralRelays * 0.14) +
       Math.min(0.45, exposedRelics * 0.25) +
-      Math.min(0.24, knownCaches * 0.10) +
-      Math.min(0.20, unownedLandmarks * 0.08);
+      Math.min(0.24, knownCaches * 0.1) +
+      Math.min(0.2, unownedLandmarks * 0.08);
     const objReadiness = readyCombatCount >= 4 ? 1.0 : 0.45;
     const captureObjectives = clamp((0.12 + objPressure) * objReadiness * w.captureObjectives, 0, 1.35);
 
     // 5. Launch Attack (STRICT anti-trickle: requires full wave readiness & grace elapsed)
     const baseMinWave = Math.max(6, this.diffConfig.minWaveSize ?? 8);
     const targetWaveSize = Math.max(baseMinWave, Math.round(baseMinWave + (this.personality.waveSizeDelta || 0)));
-    const attackGraceSec = this.diffConfig.attackGraceSec ?? (this.difficulty === 'easy' ? 240 : this.difficulty === 'normal' ? 160 : this.difficulty === 'hard' ? 110 : 85);
+    const attackGraceSec =
+      this.diffConfig.attackGraceSec ??
+      (this.difficulty === 'easy' ? 240 : this.difficulty === 'normal' ? 160 : this.difficulty === 'hard' ? 110 : 85);
     const myPower = this._estimateArmyPower(combatUnits);
     const enemyPower = Math.max(4, this._estimateObservedThreatPower(snap));
     const powerRatio = myPower / enemyPower;
@@ -437,7 +458,7 @@ export class AIUtilityBrain {
     }
     let harassRaw = 0;
     if (harvRaidChance > 0 && harvRaidTarget && readyCombatCount >= 4 && time >= Math.min(attackGraceSec, 75)) {
-      harassRaw = 0.35 + harvRaidChance * 0.85 + (underAttack ? -0.25 : 0.10);
+      harassRaw = 0.35 + harvRaidChance * 0.85 + (underAttack ? -0.25 : 0.1);
     }
     const harassHarvesters = clamp(harassRaw * w.harassHarvesters, 0, 1.3);
 
@@ -481,14 +502,11 @@ export class AIUtilityBrain {
       }
     }
 
-    const shouldDefend = underAttack || defendHome >= 0.70;
+    const shouldDefend = underAttack || defendHome >= 0.7;
     const shouldExpand = expandEconomy >= 0.52;
     const shouldTech = allowTech && techUp >= 0.52;
     const shouldAttackWave =
-      readyCombatCount >= targetWaveSize &&
-      time >= attackGraceSec &&
-      !shouldDefend &&
-      launchAttack >= 0.45;
+      readyCombatCount >= targetWaveSize && time >= attackGraceSec && !shouldDefend && launchAttack >= 0.45;
 
     this.lastGoal = {
       topGoal,
@@ -591,9 +609,17 @@ export class AIUtilityBrain {
       const obsWalls = snap?.observedThreats?.walls || 0;
       if (goal.shouldAttackWave && obsWalls >= 2 && DIRECTIVES.scorched_earth) {
         chosenEdict = 'scorched_earth';
-      } else if ((goal.shouldAttackWave || (goal.shouldDefend && (goal.readyCombatCount || 0) >= 5)) && DIRECTIVES.martial_overdrive) {
+      } else if (
+        (goal.shouldAttackWave || (goal.shouldDefend && (goal.readyCombatCount || 0) >= 5)) &&
+        DIRECTIVES.martial_overdrive
+      ) {
         chosenEdict = 'martial_overdrive';
-      } else if ((goal.topGoal === 'techUp' || goal.shouldTech) && !goal.shouldDefend && (sim.time || 0) >= 90 && DIRECTIVES.silent_grid) {
+      } else if (
+        (goal.topGoal === 'techUp' || goal.shouldTech) &&
+        !goal.shouldDefend &&
+        (sim.time || 0) >= 90 &&
+        DIRECTIVES.silent_grid
+      ) {
         chosenEdict = 'silent_grid';
       }
       if (chosenEdict && sim.executeNetCommand(this.teamId, 'setDirective', { edictId: chosenEdict })) {
@@ -642,7 +668,10 @@ export class AIUtilityBrain {
       const leaderTeam = this._findRunawayLeader(sim);
       if (leaderTeam >= 0 && this._bountyCooldown <= 0 && (teamState.credits || 0) >= 1800) {
         const existingContrib = sim.strategy?.bounties?.[leaderTeam]?.contributors?.[this.teamId] || 0;
-        if (existingContrib === 0 && sim.executeNetCommand(this.teamId, 'postBounty', { targetTeam: leaderTeam, amount: 300 })) {
+        if (
+          existingContrib === 0 &&
+          sim.executeNetCommand(this.teamId, 'postBounty', { targetTeam: leaderTeam, amount: 300 })
+        ) {
           actions.bountyTarget = leaderTeam;
           this._bountyCooldown = 35.0;
         }

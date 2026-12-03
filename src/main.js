@@ -47,10 +47,16 @@ async function main() {
     const uploaded = uploadMesh(glCtx, cpuMesh);
     const verts = cpuMesh?.vertices;
     if (verts && verts.length >= 14) {
-      let minX = Infinity, minY = Infinity, minZ = Infinity;
-      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      let minX = Infinity,
+        minY = Infinity,
+        minZ = Infinity;
+      let maxX = -Infinity,
+        maxY = -Infinity,
+        maxZ = -Infinity;
       for (let i = 0; i < verts.length; i += 14) {
-        const x = verts[i], y = verts[i + 1], z = verts[i + 2];
+        const x = verts[i],
+          y = verts[i + 1],
+          z = verts[i + 2];
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -172,7 +178,7 @@ async function main() {
     const openCount = slots.filter((s) => s && s.type === 'open').length;
     const maxHumanSlots = Math.max(humanCount, Math.min(6, humanCount + openCount));
     const mapId = lobbyState?.mapId || 'rustbasin';
-    const mapName = mapId === 'procedural' ? 'Procedural' : (MAPS[mapId]?.name || mapId);
+    const mapName = mapId === 'procedural' ? 'Procedural' : MAPS[mapId]?.name || mapId;
     const hostName = slots[0]?.name || netSession.callsign || 'Commander';
     return {
       hostName,
@@ -227,8 +233,8 @@ async function main() {
   const AUTOSAVE_KEY = 'malfuture_autosave_v1';
   const DEFAULT_SETTINGS = {
     masterVol: 0.85,
-    sfxVol: 0.80,
-    musicVol: 0.50,
+    sfxVol: 0.8,
+    musicVol: 0.5,
     sfxMuted: false,
     musicMuted: false,
     panSpeed: 1.0,
@@ -314,8 +320,10 @@ async function main() {
       shadows: patch.shadows !== undefined ? Boolean(patch.shadows) : Boolean(settings.shadows),
       bloom: patch.bloom !== undefined ? Boolean(patch.bloom) : Boolean(settings.bloom),
       rayTracing: patch.rayTracing !== undefined ? Boolean(patch.rayTracing) : Boolean(settings.rayTracing),
-      dayNightEnabled: patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(settings.dayNightEnabled),
-      weatherEnabled: patch.weatherEnabled !== undefined ? Boolean(patch.weatherEnabled) : Boolean(settings.weatherEnabled),
+      dayNightEnabled:
+        patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(settings.dayNightEnabled),
+      weatherEnabled:
+        patch.weatherEnabled !== undefined ? Boolean(patch.weatherEnabled) : Boolean(settings.weatherEnabled),
     };
     uiState.muted = Boolean(settings.sfxMuted);
     uiState.musicMuted = Boolean(settings.musicMuted);
@@ -399,6 +407,13 @@ async function main() {
   await nextFrame();
   renderer = new ComicRenderer(gameCanvas, models);
   applySettings();
+
+  let dialogs = null;
+  let minimap = null;
+  let hud = null;
+  let input = null;
+  let pushMatchHistoryGuard = null;
+  let ensureFrameLoop = null;
 
   const cycleSpeed = () => {
     applySettings({ simSpeed: uiState.simSpeed === 1 ? 2 : 1 });
@@ -498,17 +513,14 @@ async function main() {
     }
     const unlocked = (def.prereq || []).every((p) => ownedActive.has(p));
     const powerBlocked = powerId === 'catalyst_strike' && Boolean(team.lowPower);
-    const cd = typeof sim.getPowerCooldown === 'function'
-      ? sim.getPowerCooldown(localTeam, powerId)
-      : team.powerCooldowns?.[powerId] ?? team.powers?.[powerId]?.cooldown ?? 0;
+    const cd =
+      typeof sim.getPowerCooldown === 'function'
+        ? sim.getPowerCooldown(localTeam, powerId)
+        : (team.powerCooldowns?.[powerId] ?? team.powers?.[powerId]?.cooldown ?? 0);
 
     if (!unlocked || powerBlocked || cd > 0.05) return;
     const modeKey =
-      powerId === 'catalyst_strike'
-        ? 'catalyst'
-        : powerId === 'emp_shockwave'
-          ? 'emp_shockwave'
-          : 'recon';
+      powerId === 'catalyst_strike' ? 'catalyst' : powerId === 'emp_shockwave' ? 'emp_shockwave' : 'recon';
     uiState.placement.active = false;
     uiState.mode = uiState.mode === modeKey ? 'normal' : modeKey;
     audio.playClick();
@@ -518,7 +530,13 @@ async function main() {
     const mapId = opts.mapId || opts.map || currentMatchOpts.mapId || currentMatchOpts.map || 'rustbasin';
     const localTeam = Number.isInteger(opts.localTeam) ? opts.localTeam : 0;
     const isNetClient = Boolean(opts.isNetClient);
-    const rawPlayerFaction = opts.slots?.[localTeam]?.faction || opts.playerFaction || opts.faction || currentMatchOpts.playerFaction || currentMatchOpts.faction || 'ironbloom';
+    const rawPlayerFaction =
+      opts.slots?.[localTeam]?.faction ||
+      opts.playerFaction ||
+      opts.faction ||
+      currentMatchOpts.playerFaction ||
+      currentMatchOpts.faction ||
+      'ironbloom';
     const playerFaction = rawPlayerFaction === 'random' ? 'ironbloom' : rawPlayerFaction;
     const defaultAiFaction = playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom';
     const aiFaction = opts.aiFaction || opts.slots?.[1]?.faction || defaultAiFaction;
@@ -531,9 +549,7 @@ async function main() {
     const mapSeed = opts.procedural?.seed ?? opts.seed ?? (mapId === 'procedural' ? (procedural?.seed ?? 1337) : 1337);
     const startingCredits = opts.startingCredits ?? currentMatchOpts.startingCredits;
     const mutators = opts.mutators ?? currentMatchOpts.mutators ?? null;
-    const slots = Array.isArray(opts.slots) && opts.slots.length >= 2
-      ? opts.slots.map((s) => ({ ...s }))
-      : null;
+    const slots = Array.isArray(opts.slots) && opts.slots.length >= 2 ? opts.slots.map((s) => ({ ...s })) : null;
 
     const matchConfig = {
       mapId,
@@ -625,7 +641,7 @@ async function main() {
     });
   };
 
-  const pushMatchHistoryGuard = () => {
+  pushMatchHistoryGuard = () => {
     try {
       window.history?.pushState?.({ malfutureMatch: true }, '');
       historyGuardPushed = true;
@@ -668,9 +684,7 @@ async function main() {
     if (typeof sim.serializeState !== 'function') return false;
     try {
       const mapId = currentMatchOpts.mapId || currentMatchOpts.map || sim.map?.id || 'rustbasin';
-      const mapName =
-        MAPS[mapId]?.name ||
-        (mapId === 'procedural' ? 'Procedural Sector' : sim.map?.name || mapId);
+      const mapName = MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : sim.map?.name || mapId);
       const factionId = sim.teams?.[0]?.faction || currentMatchOpts.playerFaction || 'ironbloom';
       const factionName = FACTIONS[factionId]?.name || factionId;
       let p0Bldgs = 0;
@@ -837,14 +851,13 @@ async function main() {
         hud.showToast?.(`Requires ${reqList}`, 2200);
         return;
       }
-      const effCost = typeof sim.getEffectiveCost === 'function'
-        ? sim.getEffectiveCost(localTeam, bDef.cost)
-        : bDef.cost;
+      const effCost =
+        typeof sim.getEffectiveCost === 'function' ? sim.getEffectiveCost(localTeam, bDef.cost) : bDef.cost;
       const affordable =
         team.readyBuilding === type ||
         (typeof sim.canAffordBuilding === 'function'
           ? sim.canAffordBuilding(localTeam, type)
-          : (team.credits >= effCost && (team.alloy ?? 0) >= (bDef.alloyCost || 0)));
+          : team.credits >= effCost && (team.alloy ?? 0) >= (bDef.alloyCost || 0));
 
       if (!affordable) {
         hud.showToast?.(`Insufficient funds ($${effCost}) for ${getDefName(bDef, team.faction)}`, 2200);
@@ -941,7 +954,14 @@ async function main() {
     const localTeam = getLocalTeam();
     const idSet = new Set(uiState.selectedIds || []);
     const yard = (sim.buildings || []).find(
-      (b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard' && (b.buildProgress ?? 1) >= 1 && idSet.has(b.id)
+      (b) =>
+        b &&
+        !b.dead &&
+        b.hp > 0 &&
+        b.team === localTeam &&
+        b.type === 'yard' &&
+        (b.buildProgress ?? 1) >= 1 &&
+        idSet.has(b.id)
     );
     if (!yard) return false;
     if (!dispatchCommand('packYard', { buildingId: yard.id })) {
@@ -956,7 +976,13 @@ async function main() {
     const localTeam = getLocalTeam();
     const idSet = new Set(uiState.selectedIds || []);
     const mcvs = (sim.units || []).filter(
-      (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv) && idSet.has(u.id)
+      (u) =>
+        u &&
+        !u.dead &&
+        u.hp > 0 &&
+        u.team === localTeam &&
+        (u.type === 'mcv' || UNITS[u.type]?.isMcv) &&
+        idSet.has(u.id)
     );
     if (mcvs.length === 0) return false;
     const unitIds = mcvs.map((u) => u.id);
@@ -996,7 +1022,7 @@ async function main() {
   const runQuickMatch = async (callsign, desiredPlayers = 0, initialLobby = {}, exclude = [], retryCount = 0) => {
     clearStaleJoinTimer();
     const mapId = initialLobby?.mapId || 'rustbasin';
-    const mapName = mapId === 'procedural' ? 'Procedural' : (MAPS[mapId]?.name || mapId);
+    const mapName = mapId === 'procedural' ? 'Procedural' : MAPS[mapId]?.name || mapId;
     const defaultPlayers = Number(initialLobby?.playerCount) || 2;
 
     try {
@@ -1017,11 +1043,7 @@ async function main() {
 
         staleJoinTimer = setTimeout(() => {
           staleJoinTimer = null;
-          if (
-            netSession.isGuest() &&
-            netSession.roomCode === joinedCode &&
-            netSession.getStatus().peerCount === 0
-          ) {
+          if (netSession.isGuest() && netSession.roomCode === joinedCode && netSession.getStatus().peerCount === 0) {
             if (retryCount < 2) {
               hudRef?.showToast?.('Lobby timed out — finding another match…', 3000);
               runQuickMatch(callsign, desiredPlayers, initialLobby, [...exclude, joinedCode], retryCount + 1);
@@ -1061,7 +1083,7 @@ async function main() {
     }
   };
 
-  const dialogs = new DialogsController({
+  dialogs = new DialogsController({
     onDeploy: handleDeployMatch,
     onStartSkirmish: handleDeployMatch,
     onSurrender: handleSurrender,
@@ -1293,7 +1315,7 @@ async function main() {
     updateHudNetStatus();
   };
 
-  const minimap = new MinimapController(minimapCanvas, {
+  minimap = new MinimapController(minimapCanvas, {
     onPanCamera: (wx, wz) => camera.jumpTo(wx, wz),
     onIssueMove: (wx, wz, queue = false) => {
       if (!sim) return;
@@ -1318,7 +1340,7 @@ async function main() {
     },
   });
 
-  const hud = new HUDController(overlayCanvas, {
+  hud = new HUDController(overlayCanvas, {
     onUiClick: () => audio.playClick(),
     onSendChat: (text, scope) => {
       if (netSession.isOnline()) {
@@ -1440,7 +1462,14 @@ async function main() {
       const cat = hud.activeTab === 'structures' ? 'building' : hud.activeTab === 'droids' ? 'droid' : 'vehicle';
       if (cat === 'building') {
         const unfinished = (sim.buildings || []).filter(
-          (b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.buildProgress !== undefined && b.buildProgress < 1.0 && uiState.selectedIds.includes(b.id)
+          (b) =>
+            b &&
+            !b.dead &&
+            b.hp > 0 &&
+            b.team === localTeam &&
+            b.buildProgress !== undefined &&
+            b.buildProgress < 1.0 &&
+            uiState.selectedIds.includes(b.id)
         );
         if (unfinished.length > 0) {
           for (const b of unfinished) {
@@ -1456,7 +1485,10 @@ async function main() {
         if (dispatchCommand('cancelBuild', { index: 0 }) || sim.cancelProduction(localTeam, 'building', 0)) {
           audio.playClick();
         }
-      } else if (dispatchCommand('cancelTrain', { category: cat, index: 0 }) || sim.cancelProduction(localTeam, cat, 0)) {
+      } else if (
+        dispatchCommand('cancelTrain', { category: cat, index: 0 }) ||
+        sim.cancelProduction(localTeam, cat, 0)
+      ) {
         audio.playClick();
       }
     },
@@ -1467,7 +1499,14 @@ async function main() {
       const cancelled = new Set();
       for (const buildingId of buildingIds) {
         const b = (sim.buildings || []).find(
-          (item) => item && !item.dead && item.hp > 0 && item.id === buildingId && item.team === localTeam && item.buildProgress !== undefined && item.buildProgress < 1.0
+          (item) =>
+            item &&
+            !item.dead &&
+            item.hp > 0 &&
+            item.id === buildingId &&
+            item.team === localTeam &&
+            item.buildProgress !== undefined &&
+            item.buildProgress < 1.0
         );
         if (!b) continue;
         if (!dispatchCommand('sellBuilding', { buildingId })) {
@@ -1551,7 +1590,8 @@ async function main() {
       if (!sim) return;
       const localTeam = getLocalTeam();
       const units = sim.units.filter(
-        (u) => u && u.hp > 0 && u.team === localTeam && Boolean(UNITS[u.type]?.weapon) && uiState.selectedIds.includes(u.id)
+        (u) =>
+          u && u.hp > 0 && u.team === localTeam && Boolean(UNITS[u.type]?.weapon) && uiState.selectedIds.includes(u.id)
       );
       if (units.length === 0) return;
       const ids = units.map((u) => u.id);
@@ -1570,7 +1610,9 @@ async function main() {
       if (!sim) return;
       const localTeam = getLocalTeam();
       const harvIds = sim.units
-        .filter((u) => u && u.hp > 0 && u.team === localTeam && u.type === 'harvester' && uiState.selectedIds.includes(u.id))
+        .filter(
+          (u) => u && u.hp > 0 && u.team === localTeam && u.type === 'harvester' && uiState.selectedIds.includes(u.id)
+        )
         .map((u) => u.id);
       if (harvIds.length > 0) {
         if (!dispatchCommand('harvest', { unitIds: harvIds, returnCargo: true })) {
@@ -1644,7 +1686,11 @@ async function main() {
       for (const buildingId of list) {
         if (dispatchCommand('springSleeper', { buildingId })) {
           const b = sim.buildings.find((item) => item && item.id === buildingId);
-          audio.playExpansionSfx?.('sleeper_spring', { wx: b?.x, wz: b?.z, faction: sim.teams?.[getLocalTeam()]?.faction });
+          audio.playExpansionSfx?.('sleeper_spring', {
+            wx: b?.x,
+            wz: b?.z,
+            faction: sim.teams?.[getLocalTeam()]?.faction,
+          });
         }
       }
     },
@@ -1713,7 +1759,12 @@ async function main() {
             (sf) => sf && (sf.amount ?? 0) > 0 && Math.hypot(sf.x - wx, sf.z - wz) <= (sf.radius || 2.8) + 1.5
           );
           if (scrapField) {
-            const salvagePayload = { unitIds: salvagerIds, scrapFieldId: scrapField.id, x: scrapField.x, z: scrapField.z };
+            const salvagePayload = {
+              unitIds: salvagerIds,
+              scrapFieldId: scrapField.id,
+              x: scrapField.x,
+              z: scrapField.z,
+            };
             if (!dispatchCommand('salvage', salvagePayload)) {
               if (typeof sim.executeNetCommand === 'function') {
                 sim.executeNetCommand(localTeam, 'salvage', salvagePayload);
@@ -1756,7 +1807,7 @@ async function main() {
     return dispatchCommand(cmd, payload);
   };
 
-  const input = new InputController(gameCanvas, {
+  input = new InputController(gameCanvas, {
     camera,
     getSim: () => sim,
     uiState,
@@ -1801,11 +1852,12 @@ async function main() {
   const syncCanvasSize = () => {
     if (gameCanvas.clientWidth < 2 || gameCanvas.clientHeight < 2) return;
     const baseDpr = window.devicePixelRatio || 1;
-    const dpr = settings.quality === 'low'
-      ? 0.75
-      : settings.quality === 'medium'
-        ? Math.min(baseDpr, 1.0)
-        : Math.min(baseDpr, 2.0);
+    const dpr =
+      settings.quality === 'low'
+        ? 0.75
+        : settings.quality === 'medium'
+          ? Math.min(baseDpr, 1.0)
+          : Math.min(baseDpr, 2.0);
     const w = Math.max(1, gameCanvas.clientWidth);
     const h = Math.max(1, gameCanvas.clientHeight);
     const pw = Math.max(1, Math.round(w * dpr));
@@ -1854,7 +1906,9 @@ async function main() {
     }
   });
   window.addEventListener('popstate', () => {
-    const matchActive = Boolean(sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch && !dialogs.isOpen?.());
+    const matchActive = Boolean(
+      sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch && !dialogs.isOpen?.()
+    );
     if (matchActive || historyGuardPushed) {
       if (sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch) {
         saveAutosave();
@@ -1937,7 +1991,13 @@ async function main() {
             music.notifyCombat(ev.weaponType === 'rail' ? 1.2 : 0.45, false);
             break;
           case 'explosion': {
-            const big = Boolean(ev.big || ev.size === 'large' || ev.size === 'massive' || ev.blastKind === 'heavy_armor' || ev.blastKind === 'fuel_thermobaric');
+            const big = Boolean(
+              ev.big ||
+              ev.size === 'large' ||
+              ev.size === 'massive' ||
+              ev.blastKind === 'heavy_armor' ||
+              ev.blastKind === 'fuel_thermobaric'
+            );
             audio.playExplosion?.(ev.blastKind || ev.size || big, wx, wz, fac);
             music.notifyCombat(big ? 3.2 : 1.4, big);
             break;
@@ -2047,10 +2107,19 @@ async function main() {
       for (let i = 0; i < sim.audioEvents.length; i++) {
         const ev = sim.audioEvents[i];
         if (!ev) continue;
-        const seq = ev.seq ?? (i + 1);
+        const seq = ev.seq ?? i + 1;
         if (seq <= lastAudioSeq) continue;
         lastAudioSeq = seq;
-        if (hasEventBus && (ev.type === 'explosion' || ev.type === 'shot' || ev.type === 'muzzle' || ev.type === 'build_complete' || ev.type === 'buildComplete' || ev.type === 'buildStart' || ev.type === 'research_complete')) {
+        if (
+          hasEventBus &&
+          (ev.type === 'explosion' ||
+            ev.type === 'shot' ||
+            ev.type === 'muzzle' ||
+            ev.type === 'build_complete' ||
+            ev.type === 'buildComplete' ||
+            ev.type === 'buildStart' ||
+            ev.type === 'research_complete')
+        ) {
           continue;
         }
 
@@ -2297,7 +2366,7 @@ async function main() {
 
   // Main Animation & Fixed-Timestep Loop
   let prevTime = performance.now();
-  const ensureFrameLoop = () => {
+  ensureFrameLoop = () => {
     if (loopStarted) return;
     loopStarted = true;
     prevTime = performance.now();
@@ -2330,7 +2399,7 @@ async function main() {
         sim.stepNetClient?.(rawDt);
         dispatchAudioCues();
       } else {
-        accumulator += rawDt * (netSession.isOnline() ? 1 : (uiState.simSpeed || 1));
+        accumulator += rawDt * (netSession.isOnline() ? 1 : uiState.simSpeed || 1);
         while (accumulator >= SIM_DT) {
           sim.step(SIM_DT);
           accumulator -= SIM_DT;

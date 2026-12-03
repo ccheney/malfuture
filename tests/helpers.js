@@ -1,0 +1,38 @@
+import { MAP_SIZE } from '../src/engine/math.js';
+import { BIOME } from '../src/game/mapGen.js';
+
+export function assertAllFinite(arr, label) {
+  for (let i = 0; i < arr.length; i++) {
+    if (!Number.isFinite(arr[i])) {
+      throw new Error(`Non-finite value in ${label} at index ${i}: ${arr[i]}`);
+    }
+  }
+}
+
+export function clearSyntheticTile(sim, tx, tz) {
+  const idx = tz * MAP_SIZE + tx;
+  sim.map.walkGrid[idx] = 1;
+  sim.map.biomes[idx] = BIOME.DIRT;
+  if (sim.pathfinder?.propGrid) sim.pathfinder.propGrid[idx] = 0;
+  if (sim.crystalObstructGrid) sim.crystalObstructGrid[idx] = 0;
+}
+
+export function placeNearSpawn(sim, team, type, opts = { free: true, instant: true }, preferDx = -7, preferDz = -2) {
+  const sp = sim.map.spawns[team] || sim.map.spawns[0];
+  if (sim.canPlaceBuilding(team, type, sp.tx + preferDx, sp.tz + preferDz)) {
+    return sim.placeBuilding(team, type, sp.tx + preferDx, sp.tz + preferDz, opts);
+  }
+  for (let r = 2; r <= 18; r++) {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+        const tx = sp.tx + dx;
+        const tz = sp.tz + dz;
+        if (sim.canPlaceBuilding(team, type, tx, tz)) {
+          return sim.placeBuilding(team, type, tx, tz, opts);
+        }
+      }
+    }
+  }
+  return null;
+}

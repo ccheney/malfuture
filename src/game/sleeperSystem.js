@@ -9,7 +9,7 @@
  *  - `exposeInRadius(wx, wz, radius, duration)` reveals stealthed enemy sleepers.
  */
 
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 
 export const SLEEPER_GRACE_TIME = 45.0;
 export const SLEEPER_TRIGGER_RADIUS = 7.5;
@@ -43,9 +43,10 @@ function resolveCoords(sim, obj) {
     };
   }
   if (Number.isFinite(obj.tx) && Number.isFinite(obj.tz)) {
-    const w = typeof sim?.map?.tileToWorld === 'function'
-      ? sim.map.tileToWorld(obj.tx, obj.tz)
-      : { x: (obj.tx + (obj.w || 1) * 0.5) * TILE_SIZE, z: (obj.tz + (obj.h || 1) * 0.5) * TILE_SIZE };
+    const w =
+      typeof sim?.map?.tileToWorld === 'function'
+        ? sim.map.tileToWorld(obj.tx, obj.tz)
+        : { x: (obj.tx + (obj.w || 1) * 0.5) * TILE_SIZE, z: (obj.tz + (obj.h || 1) * 0.5) * TILE_SIZE };
     return {
       x: clamp(w.x, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
       z: clamp(w.z, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
@@ -116,11 +117,14 @@ export class SleeperSystem {
     if (typeof idOrObj === 'object') {
       const targetId = idOrObj.id;
       const targetBuildingId = idOrObj.buildingId;
-      return this.sleepers.find((s) =>
-        s === idOrObj ||
-        (targetId !== undefined && (s.id === targetId || s.buildingId === targetId || s.externalId === targetId)) ||
-        (targetBuildingId !== undefined && s.buildingId === targetBuildingId)
-      ) || null;
+      return (
+        this.sleepers.find(
+          (s) =>
+            s === idOrObj ||
+            (targetId !== undefined && (s.id === targetId || s.buildingId === targetId || s.externalId === targetId)) ||
+            (targetBuildingId !== undefined && s.buildingId === targetBuildingId)
+        ) || null
+      );
     }
     return this.sleepers.find((s) => s.id === idOrObj || s.buildingId === idOrObj || s.externalId === idOrObj) || null;
   }
@@ -143,19 +147,17 @@ export class SleeperSystem {
     }
 
     const pos = resolveCoords(this.sim, building);
-    const graceTimer = Number.isFinite(building.graceTimer)
-      ? Math.max(0, building.graceTimer)
-      : SLEEPER_GRACE_TIME;
-    const battery = Number.isFinite(building.battery)
-      ? clamp(building.battery, 0, 100)
-      : 100;
+    const graceTimer = Number.isFinite(building.graceTimer) ? Math.max(0, building.graceTimer) : SLEEPER_GRACE_TIME;
+    const battery = Number.isFinite(building.battery) ? clamp(building.battery, 0, 100) : 100;
     const armedImmediately = graceTimer <= 0 && battery > 0;
     const state = battery <= 0 ? 'depleted' : armedImmediately ? 'armed' : 'grace';
 
     const isBuildingEntity = Boolean(
       building.kind === 'building' ||
       building.type === 'sleeper' ||
-      (building.id !== undefined && Array.isArray(this.sim?.buildings) && this.sim.buildings.some((b) => b && b.id === building.id))
+      (building.id !== undefined &&
+        Array.isArray(this.sim?.buildings) &&
+        this.sim.buildings.some((b) => b && b.id === building.id))
     );
 
     const sleeper = {
@@ -248,9 +250,10 @@ export class SleeperSystem {
         const u = units[i];
         if (!u || u.hp <= 0 || u.garrisonedIn) continue;
         if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(sleeper.team, u.team)) continue;
-        const sensorR = u.type === 'scout' || u.type === 'empwalker'
-          ? SLEEPER_SENSOR_DETECT_RADIUS * 1.5
-          : SLEEPER_SENSOR_DETECT_RADIUS;
+        const sensorR =
+          u.type === 'scout' || u.type === 'empwalker'
+            ? SLEEPER_SENSOR_DETECT_RADIUS * 1.5
+            : SLEEPER_SENSOR_DETECT_RADIUS;
         if (Math.hypot(u.x - sleeper.x, u.z - sleeper.z) <= sensorR) {
           return true;
         }

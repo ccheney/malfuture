@@ -149,12 +149,7 @@ export function uploadMesh(gl, cpuMesh, options = {}) {
   const { vertices, indices } = cpuMesh;
   const vertData = vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
   const idxData = indices instanceof Uint32Array ? indices : new Uint32Array(indices);
-  const vboUsage =
-    typeof options === 'number'
-      ? options
-      : options?.dynamic
-        ? gl.DYNAMIC_DRAW
-        : gl.STATIC_DRAW;
+  const vboUsage = typeof options === 'number' ? options : options?.dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW;
   const eboUsage = typeof options === 'number' ? options : gl.STATIC_DRAW;
 
   const vao = gl.createVertexArray();
@@ -239,8 +234,7 @@ export function createDynamicBuffer(gl, initialMaxVertices = 4096, initialMaxInd
         gl.bufferData(gl.ARRAY_BUFFER, maxVertices * VERTEX_STRIDE_BYTES, gl.DYNAMIC_DRAW);
       }
       if (floatCount > 0) {
-        const subVerts =
-          vertices.length === floatCount ? vertices : vertices.subarray(0, floatCount);
+        const subVerts = vertices.length === floatCount ? vertices : vertices.subarray(0, floatCount);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, subVerts);
       }
 
@@ -274,14 +268,7 @@ export function createDynamicBuffer(gl, initialMaxVertices = 4096, initialMaxInd
 export function createFullscreenQuad(gl) {
   const vao = gl.createVertexArray();
   const vbo = gl.createBuffer();
-  const verts = new Float32Array([
-    -1, -1,
-     1, -1,
-    -1,  1,
-    -1,  1,
-     1, -1,
-     1,  1,
-  ]);
+  const verts = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
 
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -319,7 +306,7 @@ export function createTexture2D(
     wrapS = gl.CLAMP_TO_EDGE,
     wrapT = gl.CLAMP_TO_EDGE,
     compareMode = null,
-  } = {},
+  } = {}
 ) {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -339,7 +326,10 @@ export function createTexture2D(
  * Create a Framebuffer Object with optional color attachments and depth attachment,
  * verifying completeness immediately.
  */
-export function createFramebuffer(gl, { colorAttachments = [], depthAttachment = null, depthRenderbuffer = null } = {}) {
+export function createFramebuffer(
+  gl,
+  { colorAttachments = [], depthAttachment = null, depthRenderbuffer = null } = {}
+) {
   const fbo = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
 

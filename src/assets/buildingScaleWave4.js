@@ -48,27 +48,27 @@ function clamp(v, lo, hi) {
 
 function buildFactionStyles(M) {
   const FM = {
-    ironDark: { color: [0.20, 0.22, 0.26], specHatch: 0.72, emissive: 0.0, factionMask: 0.0 },
-    furnaceGlow: { color: [1.0, 0.50, 0.12], specHatch: 0.55, emissive: 1.45, factionMask: 0.0 },
-    obsidian: { color: [0.11, 0.13, 0.18], specHatch: 0.80, emissive: 0.0, factionMask: 0.0 },
+    ironDark: { color: [0.2, 0.22, 0.26], specHatch: 0.72, emissive: 0.0, factionMask: 0.0 },
+    furnaceGlow: { color: [1.0, 0.5, 0.12], specHatch: 0.55, emissive: 1.45, factionMask: 0.0 },
+    obsidian: { color: [0.11, 0.13, 0.18], specHatch: 0.8, emissive: 0.0, factionMask: 0.0 },
     stealthSlate: { color: [0.22, 0.26, 0.34], specHatch: 0.75, emissive: 0.0, factionMask: 0.0 },
     chromeWhite: { color: [0.84, 0.88, 0.93], specHatch: 0.62, emissive: 0.0, factionMask: 0.0 },
     holoCyan: { color: [0.18, 0.94, 1.0], specHatch: 0.85, emissive: 1.48, factionMask: 0.0 },
     carapace: { color: [0.17, 0.11, 0.23], specHatch: 0.65, emissive: 0.0, factionMask: 0.0 },
     chitinPlate: { color: [0.29, 0.19, 0.39], specHatch: 0.58, emissive: 0.0, factionMask: 0.0 },
-    bioBone: { color: [0.56, 0.50, 0.60], specHatch: 0.32, emissive: 0.0, factionMask: 0.0 },
+    bioBone: { color: [0.56, 0.5, 0.6], specHatch: 0.32, emissive: 0.0, factionMask: 0.0 },
     orchidGlow: { color: [0.78, 0.26, 1.0], specHatch: 0.72, emissive: 1.38, factionMask: 0.0 },
     acidGlow: { color: [0.62, 1.0, 0.22], specHatch: 0.68, emissive: 1.32, factionMask: 0.0 },
     aureliaWhite: { color: hexToRgb('#e8eff7'), specHatch: 0.58, emissive: 0.0, factionMask: 0.0 },
     aureliaPearl: { color: hexToRgb('#cfdbe8'), specHatch: 0.64, emissive: 0.0, factionMask: 0.0 },
     aureliaNavy: { color: hexToRgb('#1a2c47'), specHatch: 0.76, emissive: 0.0, factionMask: 0.0 },
-    aureliaGold: { color: hexToRgb('#f2c144'), specHatch: 0.86, emissive: 0.10, factionMask: 0.0 },
+    aureliaGold: { color: hexToRgb('#f2c144'), specHatch: 0.86, emissive: 0.1, factionMask: 0.0 },
     aureliaGlow: { color: hexToRgb('#38e8ff'), specHatch: 0.85, emissive: 1.48, factionMask: 0.0 },
     rustPlate: { color: hexToRgb('#b8522a'), specHatch: 0.42, emissive: 0.0, factionMask: 0.0 },
     rustDark: { color: hexToRgb('#382721'), specHatch: 0.48, emissive: 0.0, factionMask: 0.0 },
     scrapIron: { color: hexToRgb('#59504a'), specHatch: 0.62, emissive: 0.0, factionMask: 0.0 },
     rustAmber: { color: hexToRgb('#f2a92c'), specHatch: 0.52, emissive: 0.0, factionMask: 0.0 },
-    dieselGlow: { color: hexToRgb('#ff8533'), specHatch: 0.60, emissive: 1.42, factionMask: 0.0 },
+    dieselGlow: { color: hexToRgb('#ff8533'), specHatch: 0.6, emissive: 1.42, factionMask: 0.0 },
   };
 
   const styles = {
@@ -145,10 +145,16 @@ function buildFactionStyles(M) {
 
 function computeMeshBounds(mesh) {
   const v = mesh.vertices;
-  let minX = Infinity, minY = Infinity, minZ = Infinity;
-  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
   for (let i = 0; i < v.length; i += VERTEX_STRIDE) {
-    const x = v[i], y = v[i + 1], z = v[i + 2];
+    const x = v[i],
+      y = v[i + 1],
+      z = v[i + 2];
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
     if (y < minY) minY = y;
@@ -163,13 +169,17 @@ function computeMeshBounds(mesh) {
 }
 
 function computeModelBounds(parts) {
-  let minX = Infinity, minY = Infinity, minZ = Infinity;
-  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
   for (const part of Object.values(parts)) {
     if (!part || !part.mesh) continue;
     const b = part.mesh.bounds || computeMeshBounds(part.mesh);
     const pv = part.pivot || [0, 0, 0];
-    const ppv = part.parent && parts[part.parent] ? (parts[part.parent].pivot || [0, 0, 0]) : [0, 0, 0];
+    const ppv = part.parent && parts[part.parent] ? parts[part.parent].pivot || [0, 0, 0] : [0, 0, 0];
     const ox = pv[0] + ppv[0];
     const oy = pv[1] + ppv[1];
     const oz = pv[2] + ppv[2];
@@ -213,8 +223,12 @@ function filterAndTransformMesh(mesh, opts = {}) {
   const outIdx = [];
   let nextVert = 0;
 
-  let minX = Infinity, minY = Infinity, minZ = Infinity;
-  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
 
   for (let t = 0; t < srcI.length; t += 3) {
     const i0 = srcI[t];
@@ -226,11 +240,11 @@ function filterAndTransformMesh(mesh, opts = {}) {
 
     if (stripPad) {
       const maxY = Math.max(srcV[o0 + 1], srcV[o1 + 1], srcV[o2 + 1]);
-      const isCornerBollard = maxY <= 0.37 && (
-        (Math.abs(srcV[o0]) > padHalfX && Math.abs(srcV[o0 + 2]) > padHalfZ) ||
-        (Math.abs(srcV[o1]) > padHalfX && Math.abs(srcV[o1 + 2]) > padHalfZ) ||
-        (Math.abs(srcV[o2]) > padHalfX && Math.abs(srcV[o2 + 2]) > padHalfZ)
-      );
+      const isCornerBollard =
+        maxY <= 0.37 &&
+        ((Math.abs(srcV[o0]) > padHalfX && Math.abs(srcV[o0 + 2]) > padHalfZ) ||
+          (Math.abs(srcV[o1]) > padHalfX && Math.abs(srcV[o1 + 2]) > padHalfZ) ||
+          (Math.abs(srcV[o2]) > padHalfX && Math.abs(srcV[o2 + 2]) > padHalfZ));
       if (maxY <= 0.245 || isCornerBollard) continue;
     }
 
@@ -260,11 +274,20 @@ function filterAndTransformMesh(mesh, opts = {}) {
         mapped = nextVert++;
         keptVertMap[vi] = mapped;
         outVerts.push(
-          px, py, pz,
-          nx, ny, nz,
-          srcV[o + 6], srcV[o + 7],
-          srcV[o + 8], srcV[o + 9], srcV[o + 10],
-          srcV[o + 11], srcV[o + 12], srcV[o + 13]
+          px,
+          py,
+          pz,
+          nx,
+          ny,
+          nz,
+          srcV[o + 6],
+          srcV[o + 7],
+          srcV[o + 8],
+          srcV[o + 9],
+          srcV[o + 10],
+          srcV[o + 11],
+          srcV[o + 12],
+          srcV[o + 13]
         );
         if (px < minX) minX = px;
         if (px > maxX) maxX = px;
@@ -301,15 +324,20 @@ function addFactionBaseApron(mb, wTiles, hTiles, style, addConcretePad, M) {
     const ax = hx / rad;
     const az = hz / rad;
     mb.addPrism(0, PAD_H * 0.5, 0, 8, rad * 0.93, rad * 0.98, PAD_H, {
-      ...style.padOuter, aspectX: ax, aspectZ: az,
+      ...style.padOuter,
+      aspectX: ax,
+      aspectZ: az,
     });
-    mb.addPrism(0, PAD_H + 0.025, 0, 8, rad * 0.80, rad * 0.86, 0.05, {
-      ...style.padInner, aspectX: ax, aspectZ: az,
+    mb.addPrism(0, PAD_H + 0.025, 0, 8, rad * 0.8, rad * 0.86, 0.05, {
+      ...style.padInner,
+      aspectX: ax,
+      aspectZ: az,
     });
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
       mb.addBox(Math.cos(a) * rad * 0.72 * ax, PAD_H + 0.03, Math.sin(a) * rad * 0.72 * az, 0.16, 0.05, 0.42, {
-        ...style.bollard, rot: [0, -a + Math.PI * 0.5, 0],
+        ...style.bollard,
+        rot: [0, -a + Math.PI * 0.5, 0],
       });
     }
     return PAD_H + 0.05;
@@ -354,7 +382,15 @@ function addFactionBaseApron(mb, wTiles, hTiles, style, addConcretePad, M) {
     const segs = 4;
     const segW = stripLen / segs;
     for (let i = 0; i < segs; i++) {
-      mb.addBox(-stripLen * 0.5 + segW * (i + 0.5), PAD_H + 0.04, hz - 0.13, segW, 0.04, 0.11, i % 2 === 0 ? stripMatA : stripMatB);
+      mb.addBox(
+        -stripLen * 0.5 + segW * (i + 0.5),
+        PAD_H + 0.04,
+        hz - 0.13,
+        segW,
+        0.04,
+        0.11,
+        i % 2 === 0 ? stripMatA : stripMatB
+      );
     }
   }
 
@@ -385,13 +421,22 @@ function addPylon(mb, cx, y0, cz, radius, height, style) {
     mb.addPrism(cx, y0 + height * 0.95, cz, 6, radius * 0.52, 0.04, height * 0.32, style.glow);
   } else {
     mb.addBeveledBox(cx, y0 + 0.12, cz, radius * 2.2, 0.24, radius * 2.2, 0.04, style.trim);
-    mb.addBeveledBox(cx, y0 + 0.24 + height * 0.42, cz, radius * 1.45, height * 0.84, radius * 1.45, 0.04, style.hullAlt);
+    mb.addBeveledBox(
+      cx,
+      y0 + 0.24 + height * 0.42,
+      cz,
+      radius * 1.45,
+      height * 0.84,
+      radius * 1.45,
+      0.04,
+      style.hullAlt
+    );
     mb.addBox(cx, y0 + height * 0.96, cz, radius * 1.1, 0.16, radius * 1.1, style.glow);
   }
 }
 
 function addCondenserWing(mb, cx, y0, cz, wAvail, dAvail, style, M) {
-  const r = clamp(Math.min(wAvail, dAvail * 0.42) * 0.40, 0.20, 0.46);
+  const r = clamp(Math.min(wAvail, dAvail * 0.42) * 0.4, 0.2, 0.46);
   const h = clamp(0.85 + r * 1.5, 1.0, 1.85);
   const dz = Math.min(dAvail * 0.26, r * 1.25 + 0.12);
   mb.addBeveledBox(cx, y0 + 0.08, cz, Math.min(wAvail * 0.86, r * 2.4), 0.16, dz * 2 + r * 2.1, 0.04, style.trim);
@@ -405,7 +450,15 @@ function addCondenserWing(mb, cx, y0, cz, wAvail, dAvail, style, M) {
       mb.addCylinder(cx, y0 + 0.16 + h * 0.76, tz, r * 0.96, r * 0.96, 0.12, 8, style.glow);
     }
   }
-  mb.addPipe([[cx, y0 + 0.16 + h * 0.65, cz - dz], [cx, y0 + 0.16 + h * 0.65, cz + dz]], 0.065, 6, M.steel || style.trim);
+  mb.addPipe(
+    [
+      [cx, y0 + 0.16 + h * 0.65, cz - dz],
+      [cx, y0 + 0.16 + h * 0.65, cz + dz],
+    ],
+    0.065,
+    6,
+    M.steel || style.trim
+  );
 }
 
 function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
@@ -431,7 +484,7 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
 
   if (id === 'wonder') {
     // Monumental 5x5 stepped plaza + 4 corner obelisk pylons + cardinal causeways + energy conduits
-    mb.addBeveledBox(0, y0 + 0.05, 0, maxX * 1.72, 0.10, maxZ * 1.72, 0.06, style.trim);
+    mb.addBeveledBox(0, y0 + 0.05, 0, maxX * 1.72, 0.1, maxZ * 1.72, 0.06, style.trim);
     for (const [cx, cz] of corners) {
       const px = cx * 0.92;
       const pz = cz * 0.92;
@@ -446,13 +499,13 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
     for (const sx of [-1, 1]) {
       const cx = sx * (maxX - 0.35);
       if (isPointClearOfBox(cx, 0, 0.28)) {
-        mb.addBeveledBox(cx, y0 + 0.10, 0, 0.52, 0.16, 1.45, 0.04, style.accent);
+        mb.addBeveledBox(cx, y0 + 0.1, 0, 0.52, 0.16, 1.45, 0.04, style.accent);
       }
     }
     for (const sz of [-1, 1]) {
       const cz = sz * (maxZ - 0.35);
       if (isPointClearOfBox(0, cz, 0.28)) {
-        mb.addBeveledBox(0, y0 + 0.10, cz, 1.45, 0.16, 0.52, 0.04, style.accent);
+        mb.addBeveledBox(0, y0 + 0.1, cz, 1.45, 0.16, 0.52, 0.04, style.accent);
       }
     }
     return;
@@ -461,27 +514,49 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
   if (id === 'yard') {
     // 4x4 Command plaza: corner sensor/guard pylons + perimeter supply crate stacks
     for (const [cx, cz] of corners) {
-      if (isPointClearOfBox(cx, cz, 0.30)) {
+      if (isPointClearOfBox(cx, cz, 0.3)) {
         addPylon(mb, cx, y0, cz, 0.24, 1.25, style);
       }
     }
     if (rightSpace >= 0.42) {
       const wx = box.maxX + 0.06 + rightSpace * 0.5;
       addCrateCluster(mb, wx, y0, -0.55, clamp(rightSpace * 0.85, 0.6, 1.1), style);
-      addHazardChevrons(mb, wx, y0 + 0.02, 0.65, Math.min(rightSpace * 0.82, 0.9), 0.22, 4, 'x', style.accent, M.recess || style.trim);
+      addHazardChevrons(
+        mb,
+        wx,
+        y0 + 0.02,
+        0.65,
+        Math.min(rightSpace * 0.82, 0.9),
+        0.22,
+        4,
+        'x',
+        style.accent,
+        M.recess || style.trim
+      );
     } else if (frontSpace >= 0.42) {
       const wz = box.maxZ + 0.06 + frontSpace * 0.5;
       addCrateCluster(mb, -0.75, y0, wz, 0.85, style);
-      addHazardChevrons(mb, 0.45, y0 + 0.02, wz, 1.4, Math.min(frontSpace * 0.65, 0.26), 4, 'x', style.accent, M.recess || style.trim);
+      addHazardChevrons(
+        mb,
+        0.45,
+        y0 + 0.02,
+        wz,
+        1.4,
+        Math.min(frontSpace * 0.65, 0.26),
+        4,
+        'x',
+        style.accent,
+        M.recess || style.trim
+      );
     }
     return;
   }
 
   if (id === 'superweapon') {
     // 5x4 stepped reactor plaza + capacitor bank wing on +X
-    if (rightSpace >= 0.50) {
+    if (rightSpace >= 0.5) {
       const wx = box.maxX + 0.08 + (rightSpace - 0.04) * 0.5;
-      const wCap = Math.min(rightSpace - 0.10, 1.85);
+      const wCap = Math.min(rightSpace - 0.1, 1.85);
       const dCap = Math.min(maxZ * 1.45, 4.6);
       mb.addBeveledBox(wx, y0 + 0.14, 0, wCap, 0.28, dCap, 0.05, style.trim);
       const count = 3;
@@ -489,7 +564,15 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
         const cz = (i - 1) * (dCap * 0.32);
         addPylon(mb, wx, y0 + 0.28, cz, Math.min(0.28, wCap * 0.28), 1.85, style);
       }
-      mb.addPipe([[box.maxX - 0.25, y0 + 1.05, 0], [wx, y0 + 1.05, 0]], 0.09, 6, style.glow);
+      mb.addPipe(
+        [
+          [box.maxX - 0.25, y0 + 1.05, 0],
+          [wx, y0 + 1.05, 0],
+        ],
+        0.09,
+        6,
+        style.glow
+      );
     }
     for (const [cx, cz] of corners) {
       if (isPointClearOfBox(cx, cz, 0.28)) {
@@ -508,7 +591,16 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
       mb.addBeveledBox(wx, y0 + 0.08, 0, wBay, 0.16, dBay, 0.04, style.trim);
       // Gantry pillars + overhead roll-out beam
       for (const sz of [-1, 1]) {
-        mb.addBeveledBox(wx, y0 + 0.92, sz * (dBay * 0.38), Math.min(0.36, wBay * 0.42), 1.68, 0.36, 0.04, style.hullAlt);
+        mb.addBeveledBox(
+          wx,
+          y0 + 0.92,
+          sz * (dBay * 0.38),
+          Math.min(0.36, wBay * 0.42),
+          1.68,
+          0.36,
+          0.04,
+          style.hullAlt
+        );
       }
       mb.addBeveledBox(wx, y0 + 1.82, 0, Math.min(0.46, wBay * 0.52), 0.26, dBay * 0.88, 0.04, style.trim);
       mb.addBox(wx, y0 + 1.97, 0, Math.min(0.28, wBay * 0.32), 0.08, dBay * 0.62, style.glow);
@@ -516,7 +608,18 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
       addCrateCluster(mb, wx, y0 + 0.16, -dBay * 0.22, 0.78, style);
     } else if (frontSpace >= 0.42) {
       const wz = box.maxZ + 0.06 + frontSpace * 0.5;
-      addHazardChevrons(mb, 0, y0 + 0.02, wz, 2.4, Math.min(frontSpace * 0.6, 0.28), 6, 'x', style.accent, M.recess || style.trim);
+      addHazardChevrons(
+        mb,
+        0,
+        y0 + 0.02,
+        wz,
+        2.4,
+        Math.min(frontSpace * 0.6, 0.28),
+        6,
+        'x',
+        style.accent,
+        M.recess || style.trim
+      );
     }
     return;
   }
@@ -530,11 +633,22 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
       // Shift/place condenser tanks & unloading chevrons along front/back free strips
       if (frontSpace >= 0.36) {
         const wz = box.maxZ + 0.05 + (frontSpace - 0.03) * 0.5;
-        addHazardChevrons(mb, 0, y0 + 0.02, wz, Math.min(maxX * 1.4, 4.0), Math.min(frontSpace * 0.65, 0.26), 6, 'x', style.accent, M.recess || style.trim);
+        addHazardChevrons(
+          mb,
+          0,
+          y0 + 0.02,
+          wz,
+          Math.min(maxX * 1.4, 4.0),
+          Math.min(frontSpace * 0.65, 0.26),
+          6,
+          'x',
+          style.accent,
+          M.recess || style.trim
+        );
       }
       for (const [cx, cz] of corners) {
         if (isPointClearOfBox(cx, cz, 0.25)) {
-          mb.addCylinder(cx, y0 + 0.42, cz, 0.20, 0.22, 0.84, 7, style.hullAlt);
+          mb.addCylinder(cx, y0 + 0.42, cz, 0.2, 0.22, 0.84, 7, style.hullAlt);
           mb.addCylinder(cx, y0 + 0.78, cz, 0.23, 0.23, 0.09, 7, style.glow);
         }
       }
@@ -553,11 +667,22 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
       const gx = wGate * 0.34;
       for (const sx of [-1, 1]) {
         mb.addBeveledBox(sx * gx, y0 + 0.68, wz, 0.58, 1.24, Math.min(0.74, dGate * 0.78), 0.05, style.hullAlt);
-        mb.addBox(sx * gx, y0 + 1.32, wz, 0.42, 0.10, Math.min(0.46, dGate * 0.5), style.glow);
+        mb.addBox(sx * gx, y0 + 1.32, wz, 0.42, 0.1, Math.min(0.46, dGate * 0.5), style.glow);
       }
       // Overhead muster gate arch
       mb.addBeveledBox(0, y0 + 1.18, wz, wGate * 0.78, 0.22, Math.min(0.42, dGate * 0.45), 0.04, style.trim);
-      addHazardChevrons(mb, 0, y0 + 0.13, wz, wGate * 0.42, Math.min(dGate * 0.7, 0.9), 4, 'x', style.accent, M.recess || style.trim);
+      addHazardChevrons(
+        mb,
+        0,
+        y0 + 0.13,
+        wz,
+        wGate * 0.42,
+        Math.min(dGate * 0.7, 0.9),
+        4,
+        'x',
+        style.accent,
+        M.recess || style.trim
+      );
     }
     return;
   }
@@ -575,14 +700,23 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
       // Corner landing beacon lights
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          mb.addBox(wx + sx * (wPad * 0.40), y0 + 0.22, 0.25 + sz * (dPad * 0.26), 0.10, 0.08, 0.10, style.glow);
+          mb.addBox(wx + sx * (wPad * 0.4), y0 + 0.22, 0.25 + sz * (dPad * 0.26), 0.1, 0.08, 0.1, style.glow);
         }
       }
       // Auxiliary aviation fuel tank on rear corner of wing
       const fz = -dPad * 0.42;
       if (fz - 0.28 > -maxZ) {
-        mb.addCylinder(wx, y0 + 0.42, fz, Math.min(0.32, wPad * 0.28), Math.min(0.34, wPad * 0.30), 0.72, 8, style.trim);
-        mb.addCylinder(wx, y0 + 0.76, fz, Math.min(0.24, wPad * 0.22), Math.min(0.24, wPad * 0.22), 0.08, 8, style.glowAlt);
+        mb.addCylinder(wx, y0 + 0.42, fz, Math.min(0.32, wPad * 0.28), Math.min(0.34, wPad * 0.3), 0.72, 8, style.trim);
+        mb.addCylinder(
+          wx,
+          y0 + 0.76,
+          fz,
+          Math.min(0.24, wPad * 0.22),
+          Math.min(0.24, wPad * 0.22),
+          0.08,
+          8,
+          style.glowAlt
+        );
       }
     }
     return;
@@ -616,7 +750,7 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
       mb.addBeveledBox(wx, y0 + 1.18, 0, wAnn * 0.68, 0.22, dAnn * 0.62, 0.04, style.trim);
       // Glowing data core strips & cooling fins
       for (let i = -1; i <= 1; i++) {
-        mb.addBox(wx + wAnn * 0.43, y0 + 0.58, i * (dAnn * 0.20), 0.08, 0.72, 0.18, style.glow);
+        mb.addBox(wx + wAnn * 0.43, y0 + 0.58, i * (dAnn * 0.2), 0.08, 0.72, 0.18, style.glow);
       }
       // Roof sensor mast
       mb.addCylinder(wx, y0 + 1.62, 0, 0.08, 0.12, 0.74, 6, style.trim);
@@ -633,24 +767,66 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
       const dW = Math.min(maxZ * 1.45, 2.75);
       if (id === 'power') {
         mb.addBeveledBox(wx, y0 + 0.46, 0, wW * 0.85, 0.92, dW * 0.82, 0.05, style.hullAlt);
-        mb.addCylinder(wx, y0 + 1.12, -dW * 0.18, Math.min(0.24, wW * 0.25), Math.min(0.28, wW * 0.28), 0.52, 8, style.trim);
-        mb.addCylinder(wx, y0 + 1.12, dW * 0.18, Math.min(0.24, wW * 0.25), Math.min(0.28, wW * 0.28), 0.52, 8, style.trim);
+        mb.addCylinder(
+          wx,
+          y0 + 1.12,
+          -dW * 0.18,
+          Math.min(0.24, wW * 0.25),
+          Math.min(0.28, wW * 0.28),
+          0.52,
+          8,
+          style.trim
+        );
+        mb.addCylinder(
+          wx,
+          y0 + 1.12,
+          dW * 0.18,
+          Math.min(0.24, wW * 0.25),
+          Math.min(0.28, wW * 0.28),
+          0.52,
+          8,
+          style.trim
+        );
         mb.addBox(wx, y0 + 0.96, 0, wW * 0.65, 0.08, dW * 0.68, style.glow);
-        mb.addPipe([[box.maxX - 0.15, y0 + 0.65, 0], [wx, y0 + 0.65, 0]], 0.07, 6, M.steel || style.trim);
+        mb.addPipe(
+          [
+            [box.maxX - 0.15, y0 + 0.65, 0],
+            [wx, y0 + 0.65, 0],
+          ],
+          0.07,
+          6,
+          M.steel || style.trim
+        );
       } else if (id === 'extractor') {
         addCondenserWing(mb, wx, y0, 0, wW, dW, style, M);
-        mb.addPipe([[box.maxX - 0.15, y0 + 0.72, 0], [wx, y0 + 0.72, 0]], 0.075, 6, M.steel || style.trim);
+        mb.addPipe(
+          [
+            [box.maxX - 0.15, y0 + 0.72, 0],
+            [wx, y0 + 0.72, 0],
+          ],
+          0.075,
+          6,
+          M.steel || style.trim
+        );
       } else if (id === 'radar') {
         mb.addBeveledBox(wx, y0 + 0.48, 0, wW * 0.82, 0.96, dW * 0.78, 0.05, style.hullAlt);
-        mb.addBox(wx + wW * 0.40, y0 + 0.52, 0, 0.07, 0.56, dW * 0.52, style.glow);
+        mb.addBox(wx + wW * 0.4, y0 + 0.52, 0, 0.07, 0.56, dW * 0.52, style.glow);
         mb.addCylinder(wx, y0 + 1.24, 0, 0.08, 0.12, 0.62, 6, style.trim);
         mb.addPrism(wx, y0 + 1.62, 0, 6, Math.min(0.32, wW * 0.35), 0.08, 0.24, { ...style.accent, rot: [0.45, 0, 0] });
       } else {
         // alloysilo: ingot hopper manifold + stacked alloy pallets
         mb.addBeveledBox(wx, y0 + 0.18, 0, wW * 0.88, 0.36, dW * 0.84, 0.04, style.trim);
         addCrateCluster(mb, wx, y0 + 0.36, -dW * 0.18, clamp(wW * 0.55, 0.6, 0.95), style);
-        addCrateCluster(mb, wx, y0 + 0.36, dW * 0.20, clamp(wW * 0.55, 0.6, 0.95), style);
-        mb.addPipe([[box.maxX - 0.15, y0 + 0.65, 0], [wx, y0 + 0.65, 0]], 0.07, 6, style.accent);
+        addCrateCluster(mb, wx, y0 + 0.36, dW * 0.2, clamp(wW * 0.55, 0.6, 0.95), style);
+        mb.addPipe(
+          [
+            [box.maxX - 0.15, y0 + 0.65, 0],
+            [wx, y0 + 0.65, 0],
+          ],
+          0.07,
+          6,
+          style.accent
+        );
       }
     }
     return;
@@ -664,10 +840,36 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
       const wW = Math.min(maxX * 1.45, 2.75);
       mb.addBeveledBox(0, y0 + 0.14, wz, wW * 0.82, 0.28, dW * 0.82, 0.04, style.trim);
       for (const sx of [-1, 1]) {
-        mb.addCylinder(sx * wW * 0.22, y0 + 0.58, wz, Math.min(0.24, dW * 0.26), Math.min(0.26, dW * 0.28), 0.68, 8, style.hullAlt);
-        mb.addCylinder(sx * wW * 0.22, y0 + 0.86, wz, Math.min(0.27, dW * 0.29), Math.min(0.27, dW * 0.29), 0.09, 8, style.glow);
+        mb.addCylinder(
+          sx * wW * 0.22,
+          y0 + 0.58,
+          wz,
+          Math.min(0.24, dW * 0.26),
+          Math.min(0.26, dW * 0.28),
+          0.68,
+          8,
+          style.hullAlt
+        );
+        mb.addCylinder(
+          sx * wW * 0.22,
+          y0 + 0.86,
+          wz,
+          Math.min(0.27, dW * 0.29),
+          Math.min(0.27, dW * 0.29),
+          0.09,
+          8,
+          style.glow
+        );
       }
-      mb.addPipe([[0, y0 + 0.55, box.maxZ - 0.15], [0, y0 + 0.55, wz]], 0.07, 6, style.glow);
+      mb.addPipe(
+        [
+          [0, y0 + 0.55, box.maxZ - 0.15],
+          [0, y0 + 0.55, wz],
+        ],
+        0.07,
+        6,
+        style.glow
+      );
     }
     return;
   }
@@ -677,7 +879,7 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
     for (const [cx, cz] of corners) {
       if (isPointClearOfBox(cx, cz, 0.28)) {
         if (id === 'geotap') {
-          mb.addCylinder(cx, y0 + 0.54, cz, 0.24, 0.30, 1.08, 8, style.hullAlt);
+          mb.addCylinder(cx, y0 + 0.54, cz, 0.24, 0.3, 1.08, 8, style.hullAlt);
           mb.addCylinder(cx, y0 + 1.08, cz, 0.28, 0.22, 0.14, 8, style.glow);
         } else {
           addPylon(mb, cx, y0, cz, 0.24, 1.28, style);
@@ -699,12 +901,12 @@ function addWingGeometry(mb, id, style, y0, limX, limZ, box, newW, newH, M) {
     const curbLenZ = Math.max(0.8, maxZ * 1.15);
     for (const sz of [-1, 1]) {
       if (sz * curbDistZ > box.maxZ + 0.04 || sz * curbDistZ < box.minZ - 0.04) {
-        mb.addBeveledBox(0, y0 + 0.10, sz * curbDistZ, curbLenX, 0.20, 0.22, 0.04, style.trim);
+        mb.addBeveledBox(0, y0 + 0.1, sz * curbDistZ, curbLenX, 0.2, 0.22, 0.04, style.trim);
       }
     }
     for (const sx of [-1, 1]) {
       if (sx * curbDistX > box.maxX + 0.04 || sx * curbDistX < box.minX - 0.04) {
-        mb.addBeveledBox(sx * curbDistX, y0 + 0.10, 0, 0.22, 0.20, curbLenZ, 0.04, style.trim);
+        mb.addBeveledBox(sx * curbDistX, y0 + 0.1, 0, 0.22, 0.2, curbLenZ, 0.04, style.trim);
       }
     }
     let placedCrate = false;
@@ -780,7 +982,10 @@ export function enhanceBuildingsForWave4Scale(buildingsByFaction, helpers = {}) 
         // Scale 2x2 hive/emptower superstructure imposingly tall and add armored bastion corner crates
         const bodyMesh = model.parts.body.mesh;
         const b = bodyMesh.bounds || computeMeshBounds(bodyMesh);
-        let bMinX = b.minX, bMaxX = b.maxX, bMinZ = b.minZ, bMaxZ = b.maxZ;
+        let bMinX = b.minX,
+          bMaxX = b.maxX,
+          bMinZ = b.minZ,
+          bMaxZ = b.maxZ;
         for (const [partName, part] of Object.entries(model.parts)) {
           if (partName === 'body' || !part || !part.mesh) continue;
           const pb = part.mesh.bounds || computeMeshBounds(part.mesh);
@@ -846,9 +1051,7 @@ export function enhanceBuildingsForWave4Scale(buildingsByFaction, helpers = {}) 
         if (partName === 'body' || !part || !part.mesh) continue;
         const pb = part.mesh.bounds || computeMeshBounds(part.mesh);
         const pv = part.pivot || [0, 0, 0];
-        const ppv = part.parent && model.parts[part.parent]
-          ? (model.parts[part.parent].pivot || [0, 0, 0])
-          : [0, 0, 0];
+        const ppv = part.parent && model.parts[part.parent] ? model.parts[part.parent].pivot || [0, 0, 0] : [0, 0, 0];
         const ox = pv[0] + ppv[0];
         const oz = pv[2] + ppv[2];
         subMinX = Math.min(subMinX, pb.minX + ox);
@@ -876,7 +1079,7 @@ export function enhanceBuildingsForWave4Scale(buildingsByFaction, helpers = {}) 
       let dx = 0;
       let dz = 0;
       const freeLeftX = subMinX * uScale - (-limX + 0.04);
-      const freeRightX = (limX - 0.04) - subMaxX * uScale;
+      const freeRightX = limX - 0.04 - subMaxX * uScale;
       const freeBackZ = subMinZ * uScale - (-limZ + 0.04);
 
       if (newW > newH) {

@@ -4,16 +4,7 @@
  * R reset, clamped [0, WORLD_SIZE] target, clamped [20..102] height, exponential damping.
  */
 
-import {
-  WORLD_SIZE,
-  clamp,
-  lerp,
-  lerpAngle,
-  Mat4,
-  unprojectRay,
-  rayIntersectsPlane,
-  projectToScreen,
-} from './math.js';
+import { WORLD_SIZE, clamp, lerp, lerpAngle, Mat4, unprojectRay, rayIntersectsPlane, projectToScreen } from './math.js';
 
 export const CAMERA_DEFAULTS = {
   pitchDeg: 48,
@@ -47,11 +38,7 @@ export class RTSCamera {
 
     const initX = clamp(options.targetX ?? WORLD_SIZE * 0.5, this.worldMin, this.worldMax);
     const initZ = clamp(options.targetZ ?? WORLD_SIZE * 0.5, this.worldMin, this.worldMax);
-    const initH = clamp(
-      options.height ?? CAMERA_DEFAULTS.defaultHeight,
-      this.minHeight,
-      this.maxHeight,
-    );
+    const initH = clamp(options.height ?? CAMERA_DEFAULTS.defaultHeight, this.minHeight, this.maxHeight);
 
     this.targetX = initX;
     this.targetZ = initZ;
@@ -256,10 +243,7 @@ export class RTSCamera {
         return [hit[0], hit[2]];
       }
       // Safe fallback if ray is nearly parallel to horizon
-      return [
-        this.targetX + ray.dx * 80,
-        this.targetZ + ray.dz * 80,
-      ];
+      return [this.targetX + ray.dx * 80, this.targetZ + ray.dz * 80];
     });
   }
 }

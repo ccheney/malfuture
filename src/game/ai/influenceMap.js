@@ -56,7 +56,7 @@ function toValues(collection) {
 function getCrystalValue(variant) {
   if (variant === 3) return 24; // Starfire
   if (variant === 2) return 13; // Voltaic
-  if (variant === 1) return 7;  // Viridian
+  if (variant === 1) return 7; // Viridian
   return 0;
 }
 
@@ -212,7 +212,6 @@ export class AIInfluenceMap {
     this._cachedMap = map;
     this._cachedWorldSize = this.worldSize;
 
-    const N = GRID_SIZE * GRID_SIZE;
     if (!map || !map.biomes) {
       this._walkable.fill(1.0);
       this._hoverWalkable.fill(1.0);
@@ -252,7 +251,10 @@ export class AIInfluenceMap {
             if (b !== BIOME.CLIFF && b !== BIOME.SEEP && b !== BIOME.WATER && wg) {
               groundOk++;
             }
-            if (b !== BIOME.CLIFF && (wg || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.SEEP || b === BIOME.RAMP)) {
+            if (
+              b !== BIOME.CLIFF &&
+              (wg || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.SEEP || b === BIOME.RAMP)
+            ) {
               hoverOk++;
             }
             if (b === BIOME.WATER || b === BIOME.FORD) {
@@ -299,14 +301,11 @@ export class AIInfluenceMap {
 
     const now = Number.isFinite(sim?.time)
       ? sim.time
-      : (Number.isFinite(perceptionSnapshot?.time) ? perceptionSnapshot.time : 0);
+      : Number.isFinite(perceptionSnapshot?.time)
+        ? perceptionSnapshot.time
+        : 0;
 
-    if (
-      !force &&
-      this._hasUpdated &&
-      now >= this._lastUpdateTime &&
-      now - this._lastUpdateTime < this.updateInterval
-    ) {
+    if (!force && this._hasUpdated && now >= this._lastUpdateTime && now - this._lastUpdateTime < this.updateInterval) {
       return false;
     }
 
@@ -342,7 +341,7 @@ export class AIInfluenceMap {
       if (!b) continue;
       const def = BUILDINGS[b.type];
       const baseThreat = ENEMY_BUILDING_THREAT[b.type] ?? (b.isDefense ? 6.5 : 1.5);
-      const rad = def?.weapon?.range ? def.weapon.range + 4.5 : (b.isDefense ? 17 : 12);
+      const rad = def?.weapon?.range ? def.weapon.range + 4.5 : b.isDefense ? 17 : 12;
       this._addGaussian(this.threat, b.x, b.z, baseThreat, rad);
     }
 
@@ -386,10 +385,11 @@ export class AIInfluenceMap {
       if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
       const def = BUILDINGS[b.type];
       const ctrl = FRIENDLY_BUILDING_CONTROL[b.type] ?? 3.0;
-      const rad = def?.weapon?.range ? def.weapon.range + 4 : (b.type === 'yard' ? 20 : 12);
+      const rad = def?.weapon?.range ? def.weapon.range + 4 : b.type === 'yard' ? 20 : 12;
       this._addGaussian(this.control, b.x, b.z, ctrl, rad);
 
-      const maskWeight = b.type === 'yard' ? 1.5 : (b.type === 'refinery' || b.type === 'tech' || b.type === 'factory') ? 1.3 : 1.0;
+      const maskWeight =
+        b.type === 'yard' ? 1.5 : b.type === 'refinery' || b.type === 'tech' || b.type === 'factory' ? 1.3 : 1.0;
       this._stampMaxGaussian(this._friendlyMask, b.x, b.z, maskWeight, 13);
     }
 
@@ -479,7 +479,7 @@ export class AIInfluenceMap {
     for (let i = 0; i < relays.length; i++) {
       const r = relays[i];
       if (!r) continue;
-      const w = r.owner === teamId ? 5.0 : (r.owner < 0 ? 18.0 : 12.0);
+      const w = r.owner === teamId ? 5.0 : r.owner < 0 ? 18.0 : 12.0;
       this._addGaussian(this.resource, r.x, r.z, w, 14);
     }
 
@@ -566,7 +566,7 @@ export class AIInfluenceMap {
 
         // Favor off-main-lane bands (20..80 units off centerline) in the forward half
         const offLane = clamp((perpDist - 8) / 28, 0, 1.35);
-        const forwardArc = t > 0.1 && t < 0.96 ? (0.45 + 0.55 * Math.sin(t * Math.PI)) : 0.25;
+        const forwardArc = t > 0.1 && t < 0.96 ? 0.45 + 0.55 * Math.sin(t * Math.PI) : 0.25;
         const lowThreat = 1.0 / (1.0 + this.threat[idx] * 0.45);
 
         // Bonus near enemy expansion / harvester routes or resource pockets in forward half

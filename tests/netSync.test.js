@@ -1,0 +1,614 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
+import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE } from '../src/game/config.js';
+import { generateMap } from '../src/game/mapGen.js';
+import {
+  NetSession,
+  generateRoomCode,
+  normalizeRoomCode,
+  isValidRoomCode,
+  encodeManualToken,
+  decodeManualToken,
+  SUPPORTED_COMMAND_LIST,
+} from '../src/net/netSync.js';
+import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
+import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
+import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import { Simulation } from '../src/game/simulation.js';
+
+// 9. Fog of War Transitions
+test('Fog of War transitions between 0=unexplored, 1=explored, 2=visible', () => {
+  const fog = new FogOfWar(MAP_SIZE);
+  const v0 = fog.version;
+  const u = { id: 1, team: 0, type: 'scout', x: 20 * TILE_SIZE, z: 20 * TILE_SIZE, hp: 100, sight: 6 };
+  fog.update([u], [], 0);
+  assert.equal(fog.version, v0 + 1, 'FogOfWar.version must increment on update');
+  assert.equal(fog.getVisibility(20, 20), FOG_VISIBLE);
+  assert.equal(fog.isWorldVisible(20 * TILE_SIZE + 0.5, 20 * TILE_SIZE + 0.5), true);
+  assert.equal(fog.isWorldVisible(70 * TILE_SIZE, 70 * TILE_SIZE), false);
+  assert.equal(fog.getVisibility(70, 70), FOG_UNEXPLORED);
+  assert.equal(fog.isFootprintExplored(19, 19, 3, 3), true);
+  assert.equal(fog.isFootprintExplored(68, 68, 3, 3), false);
+
+  u.x = 60 * TILE_SIZE;
+  u.z = 60 * TILE_SIZE;
+  fog.update([u], [], 0);
+  assert.equal(fog.version, v0 + 2);
+  assert.equal(fog.getVisibility(20, 20), FOG_EXPLORED);
+  assert.equal(fog.isFootprintExplored(19, 19, 2, 2), true);
+  assert.equal(fog.getVisibility(60, 60), FOG_VISIBLE);
+  assert.equal(fog.texData[(20 * MAP_SIZE + 20) * 4], 115);
+  assert.equal(fog.texData[(60 * MAP_SIZE + 60) * 4], 255);
+  assert.equal(fog.texData[(5 * MAP_SIZE + 5) * 4], 0);
+
+  fog.reset();
+  assert.equal(fog.version, v0 + 3, 'FogOfWar.version must increment on reset');
+  assert.equal(fog.isFootprintExplored(19, 19, 2, 2), false);
+});
+
+// 12. Determinism & Loaded Harvester Destruction across Maps
+test('Deterministic 20Hz simulation & loaded Harvester explosion', () => {
+  const simA = new Simulation({ mapId: 'bridgehead', seed: 999, difficulty: 'normal' });
+  const simB = new Simulation({ mapId: 'bridgehead', seed: 999, difficulty: 'normal' });
+  for (let i = 0; i < 400; i++) {
+    simA.step(SIM_DT);
+    simB.step(SIM_DT);
+  }
+  assert.equal(simA.teams[0].credits, simB.teams[0].credits);
+  assert.equal(simA.teams[1].credits, simB.teams[1].credits);
+  assert.equal(simA.units.length, simB.units.length);
+  for (let i = 0; i < simA.units.length; i++) {
+    assert.equal(simA.units[i].x, simB.units[i].x);
+    assert.equal(simA.units[i].z, simB.units[i].z);
+    assert.equal(simA.units[i].hp, simB.units[i].hp);
+  }
+
+  const harv = simA.units.find((u) => u.team === 0 && u.type === 'harvester');
+  harv.cargo = 30;
+  harv.cargoVariant = CRYSTAL_VOLTAIC;
+  const raider = simA.spawnUnit(1, 'scout', harv.x + 1.5, harv.z);
+  const raiderHp = raider.hp;
+  simA.damageUnit(harv, 9999);
+  simA.step(SIM_DT);
+  assert.ok(raider.hp < raiderHp, 'Loaded harvester death must blast nearby units');
+});
+
+// ============================================================================
+// ROUND 3 DEEP RTS SYSTEMS & MAP OVERHAUL VERIFICATION
+// ============================================================================
+
+// 34 (Test #36). Match serializeState() / restoreState() Round-Trip
+test('Match serializeState() and restoreState() round-trip preserves buildings, units, credits, craters, destroyed props & rubble', () => {
+  const simA = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  simA.teams[0].credits = 4321;
+  const sw = simA.map.spawns[0];
+  simA.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
+  simA.spawnUnit(0, 'tank', sw.tx * TILE_SIZE - 4, sw.tz * TILE_SIZE);
+  const prop = simA.destructibleProps.find((p) => p.state === 'intact' && p.blockedTiles?.length > 0);
+  simA.damageProp(prop, 99999);
+  for (let i = 0; i < 35; i++) simA.step(SIM_DT);
+
+  const snap = simA.serializeState();
+  assert.equal(snap.v, 1);
+  const jsonStr = JSON.stringify(snap);
+  assert.ok(jsonStr.length > 500 && jsonStr.length < 500_000, `Compact JSON snapshot (${jsonStr.length} bytes)`);
+
+  const mapB = generateMap('rustbasin');
+  const simB = new Simulation(mapB, { enableAI: false });
+  assert.equal(simB.restoreState(JSON.parse(jsonStr)), true, 'restoreState must succeed');
+  assert.equal(simB.tick, simA.tick);
+  assert.equal(Math.floor(simB.teams[0].credits), Math.floor(simA.teams[0].credits));
+  assert.equal(simB.buildings.length, simA.buildings.length, 'Restored building count must match');
+  assert.equal(simB.units.length, simA.units.length, 'Restored unit count must match');
+  assert.equal(simB.rubblePiles.length, simA.rubblePiles.length, 'Restored rubblePiles count must match');
+  assert.ok(simB.craters.length > 0, 'Restored craters must be preserved');
+  const restoredProp = simB.destructibleProps.find((p) => p.propId === prop.propId);
+  assert.equal(restoredProp?.state, 'destroyed', 'Destroyed city building must stay destroyed after restore');
+  assert.equal(simB.terrainFullDirty, true, 'restoreState must flag terrainFullDirty');
+  assert.equal(simB.influenceDirty, true, 'restoreState must flag influenceDirty');
+});
+
+// 36 (Test #38). P2P NetSession Helpers & Host <-> Guest Simulation Sync Round-Trip
+test('P2P room codes/tokens and Host <-> Guest executeNetCommand, packNetSnapshot, applyNetSnapshot & localTeam round-trip', () => {
+  const code = generateRoomCode();
+  assert.equal(isValidRoomCode(code), true, `Generated room code must be valid: ${code}`);
+  assert.equal(normalizeRoomCode(code.slice(5).toLowerCase()), code, '4-char lowercase normalizes to MALF-XXXX');
+  const tok = encodeManualToken('MF-OFFER-', { id: 'o1', sdp: 'v=0', peerId: 'test', roomCode: code });
+  const dec = decodeManualToken(tok, 'MF-OFFER-');
+  assert.equal(dec.peerId, 'test', 'Manual SDP token round-trips cleanly');
+
+  const net = new NetSession();
+  assert.equal(net.role, 'offline');
+  assert.equal(net.localTeam, 0);
+
+  const mapHost = generateMap('rustbasin');
+  const mapGuest = generateMap('rustbasin');
+  const slots = [
+    { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+    { slotIndex: 1, isHuman: true, faction: 'chitin', difficulty: 'normal', allianceTeam: 2, colorIndex: 2 },
+  ];
+  const hostSim = new Simulation(mapHost, { slots, localTeam: 0, isNetClient: false, enableAI: true });
+  const guestSim = new Simulation(mapGuest, { slots, localTeam: 1, isNetClient: true, enableAI: true });
+  assert.equal(hostSim.aiControllers.length, 0, '2-human P2P match creates 0 AI controllers');
+  assert.equal(guestSim.aiControllers.length, 0, 'Guest net client creates 0 AI controllers');
+  assert.equal(guestSim.localTeam, 1);
+
+  // Per-team independent orbital radar satellites & opening Fog of War privacy
+  assert.ok(
+    Array.isArray(hostSim.orbitalSats) && hostSim.orbitalSats.length === 2,
+    'Host must initialize 2 independent orbitalSats'
+  );
+  assert.ok(
+    Array.isArray(guestSim.orbitalSats) && guestSim.orbitalSats.length === 2,
+    'Guest must initialize 2 independent orbitalSats'
+  );
+  const distSatStart = Math.hypot(
+    hostSim.orbitalSat.x - guestSim.orbitalSat.x,
+    hostSim.orbitalSat.z - guestSim.orbitalSat.z
+  );
+  assert.ok(
+    distSatStart > 40,
+    `Host and Guest orbitalSats must start at distinct base frontiers (dist=${distSatStart.toFixed(1)})`
+  );
+
+  const hYard0 = hostSim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const hYard1 = hostSim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  assert.ok(
+    Math.hypot(hostSim.orbitalSat.x - hYard1.x, hostSim.orbitalSat.z - hYard1.z) > 40,
+    'Host orbitalSat must NOT start on top of Guest base'
+  );
+  assert.ok(
+    Math.hypot(guestSim.orbitalSat.x - hYard0.x, guestSim.orbitalSat.z - hYard0.z) > 40,
+    'Guest orbitalSat must NOT start on top of Host base'
+  );
+  assert.equal(
+    hostSim.fog.isWorldVisible(hYard1.x, hYard1.z),
+    false,
+    'Host must NOT have live Fog vision of Guest yard at t=0'
+  );
+  assert.equal(
+    guestSim.fog.isWorldVisible(hYard0.x, hYard0.z),
+    false,
+    'Guest must NOT have live Fog vision of Host yard at t=0'
+  );
+
+  // Guest commands Team 1 unit via Host executeNetCommand; cannot command Team 0 unit
+  const p0Unit = hostSim.units.find((u) => u.team === 0 && u.type === 'droid');
+  const p1Unit = hostSim.units.find((u) => u.team === 1 && u.type === 'droid');
+  const p0StartX = p0Unit.x;
+  const p1StartX = p1Unit.x;
+  hostSim.executeNetCommand(1, 'move', { unitIds: [p0Unit.id, p1Unit.id], wx: p1Unit.x - 10, wz: p1Unit.z });
+  for (let i = 0; i < 15; i++) hostSim.step(SIM_DT);
+  assert.ok(Math.abs(p0Unit.x - p0StartX) < 0.2, 'Team 1 net command must NOT move Team 0 unit');
+  assert.ok(Math.hypot(p1Unit.x - p1StartX, 0) > 0.5, 'Team 1 net command MUST move Team 1 unit');
+
+  // Host packs snapshot -> Guest applies & steps smoothly, keeping own localTeam orbitalSat distinct
+  const snap = hostSim.packNetSnapshot(0);
+  assert.ok(snap && snap.units.length >= 4 && snap.buildings.length >= 4);
+  assert.ok(
+    Array.isArray(snap.orbitalSats) && snap.orbitalSats.length === 2,
+    'Snapshot must carry per-team orbitalSats'
+  );
+  guestSim.applyNetSnapshot(snap);
+  for (let i = 0; i < 10; i++) guestSim.stepNetClient(SIM_DT);
+  const guestP1 = guestSim.units.find((u) => u.id === p1Unit.id);
+  assert.ok(
+    guestP1 && Math.hypot(guestP1.x - p1Unit.x, guestP1.z - p1Unit.z) < 1.5,
+    'Guest unit must sync & interpolate toward Host state'
+  );
+  assert.ok(
+    Math.hypot(guestSim.orbitalSat.x - hostSim.orbitalSat.x, guestSim.orbitalSat.z - hostSim.orbitalSat.z) > 40,
+    'After snapshot sync, Guest orbitalSat must track Team 1 own satellite rather than Team 0'
+  );
+  assert.equal(
+    guestSim.fog.isWorldVisible(hYard0.x, hYard0.z),
+    false,
+    'After snapshot sync, Guest must still NOT see Host yard'
+  );
+
+  // Mid-match Guest disconnect AI takeover
+  hostSim.enableAIForTeam(1, 'normal');
+  assert.equal(hostSim.aiControllers.length, 1, 'enableAIForTeam must attach AIController for disconnected guest');
+});
+
+// 54. Multiplayer Live Callsign Updates (Guest & Host) Sync Across Lobby & Chat
+test('Joined multiplayer guest and host can update callsigns live without losing host guard on other peers', () => {
+  const peers = new Map();
+  let hostNet = null;
+  let guestNet = null;
+
+  const hostRoom = {
+    localPeerId: 'host-1',
+    peers,
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 12,
+    close() {},
+    send(peerId, msg) {
+      if (peerId === 'guest-2') guestNet.room.onMessage('host-1', msg);
+    },
+    broadcast(msg) {
+      guestNet.room.onMessage('host-1', msg);
+    },
+    sendToHost() {
+      return false;
+    },
+  };
+
+  const guestRoom = {
+    localPeerId: 'guest-2',
+    peers: new Map(),
+    getPeers: () => [{ peerId: 'host-1', callsign: hostNet.callsign }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 12,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost(msg) {
+      hostNet.room.onMessage('guest-2', msg);
+      return true;
+    },
+  };
+
+  hostNet = new NetSession({ room: hostRoom, callsign: 'HostAlpha' });
+  hostNet.role = 'host';
+  hostNet.localTeam = 0;
+  hostNet.roomCode = 'MALF-TEST';
+  hostNet._peerToSlot.set('host-1', 0);
+  hostNet.lobbyState = hostNet._buildInitialLobbyState({ playerCount: 2 });
+
+  guestNet = new NetSession({ room: guestRoom, callsign: 'Commander' });
+  guestNet.role = 'guest';
+  guestNet.roomCode = 'MALF-TEST';
+  peers.set('guest-2', { peerId: 'guest-2', callsign: guestNet.callsign });
+
+  // Simulate guest initial hello handshake
+  guestRoom.onPeerJoined({ peerId: 'host-1' });
+  assert.equal(hostNet.lobbyState.slots[1].name, 'Commander');
+  assert.equal(guestNet.lobbyState.slots[1].name, 'Commander');
+  assert.equal(guestNet.localTeam, 1);
+
+  // Guest changes callsign live in lobby after joining -> updates host, guest, and chat senderName
+  assert.equal(guestNet.updateMySlot({ name: 'NovaVanguard' }), true);
+  assert.equal(guestNet.callsign, 'NovaVanguard');
+  assert.equal(hostNet.lobbyState.slots[1].name, 'NovaVanguard');
+  assert.equal(guestNet.lobbyState.slots[1].name, 'NovaVanguard');
+  assert.equal(peers.get('guest-2').callsign, 'NovaVanguard');
+
+  let lastGuestChat = null;
+  hostNet.onChat = (m) => {
+    lastGuestChat = m;
+  };
+  guestNet.sendChat('ready to roll');
+  assert.equal(lastGuestChat?.senderName, 'NovaVanguard');
+
+  // Host changes own callsign live -> updates host & broadcasts to guest
+  assert.equal(hostNet.updateMySlot({ name: 'IronLead' }), true);
+  assert.equal(hostNet.callsign, 'IronLead');
+  assert.equal(hostNet.lobbyState.slots[0].name, 'IronLead');
+  assert.equal(guestNet.lobbyState.slots[0].name, 'IronLead');
+
+  // Host updating another human slot directly must still NOT overwrite their callsign
+  hostNet.updateHostSlot(1, { name: 'OverrideAttempt' });
+  assert.equal(hostNet.lobbyState.slots[1].name, 'NovaVanguard');
+});
+
+// 55. Construction Yard Unsellable, MCV Pack/Deploy Cycle & Net Commands
+test('Construction Yard cannot be sold; packs into MCV and deploys back into Yard outside influence via net commands', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard, 'Team 0 must start with a Construction Yard');
+  assert.equal(sim.sellBuilding(0, yard.id), false, 'Yard must not be sellable');
+  assert.ok(
+    sim.buildings.some((b) => b.id === yard.id && b.hp > 0),
+    'Yard must remain intact after sell attempt'
+  );
+
+  assert.equal(
+    sim.executeNetCommand(0, 'packYard', { buildingId: yard.id }),
+    true,
+    'packYard net command must start packing'
+  );
+  assert.equal(yard.packing, true, 'Yard must enter packing state');
+
+  for (let i = 0; i < 65; i++) sim.step(SIM_DT);
+  const mcv = sim.units.find((u) => u.team === 0 && u.type === 'mcv' && u.hp > 0);
+  assert.ok(mcv, 'Yard must convert into MCV unit after 3s packing');
+  assert.equal(
+    sim.buildings.some((b) => b.id === yard.id),
+    false,
+    'Original Yard should be removed once packed'
+  );
+  assert.ok(
+    sim._selectionSwaps.some((s) => s.oldId === yard.id && s.newId === mcv.id),
+    'Selection swap must record Yard -> MCV'
+  );
+
+  // Move/place MCV onto an empty patch far from remaining structures and deploy via net command
+  let deployX = mcv.x;
+  let deployZ = mcv.z;
+  for (let tz = 30; tz < 50; tz++) {
+    let found = false;
+    for (let tx = 30; tx < 50; tx++) {
+      if (sim.canDeployMcvAt(0, tx, tz, mcv.id)) {
+        deployX = (tx + 1.5) * TILE_SIZE;
+        deployZ = (tz + 1.5) * TILE_SIZE;
+        found = true;
+        break;
+      }
+    }
+    if (found) break;
+  }
+  mcv.x = deployX;
+  mcv.z = deployZ;
+  assert.equal(
+    sim.executeNetCommand(0, 'deployMcv', { unitIds: [mcv.id] }),
+    true,
+    'deployMcv net command must deploy Yard'
+  );
+  const newYard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard' && b.hp > 0);
+  assert.ok(newYard, 'Deployed Yard must be placed on map');
+  assert.ok(
+    sim._selectionSwaps.some((s) => s.oldId === mcv.id && s.newId === newYard.id),
+    'Selection swap must record MCV -> Yard'
+  );
+
+  for (let i = 0; i < 55; i++) sim.step(SIM_DT);
+  assert.equal(newYard.buildProgress, 1.0, 'Deployed Yard must complete unpacking cleanly');
+});
+
+// 56. Alloy Storage Cap, Deposit Clamping & Alloy Vault Expansion
+test('Alloy storage cap clamps deposits and expands via Alloy Vault (alloysilo) across save/restore and netSync', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const expectedStartCap = BASE_ALLOY_STORAGE + (BUILDINGS.yard.alloyStorage || 0);
+  sim.recalculateEconomy();
+  assert.equal(sim.teams[0].alloyStorageCap, expectedStartCap, 'Starting alloy cap = base + yard');
+
+  sim.teams[0].alloy = expectedStartCap - 20;
+  const added = sim.depositAlloy(0, 500, { silent: true });
+  assert.equal(added, 20, 'depositAlloy must clamp to storage cap');
+  assert.equal(sim.teams[0].alloy, expectedStartCap, 'Alloy must not exceed alloyStorageCap');
+
+  // Place Alloy Vault (+1500 capacity)
+  sim.teams[0].credits = 8000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  let vault = null;
+  for (let dz = -6; dz <= 6 && !vault; dz++) {
+    for (let dx = -6; dx <= 6 && !vault; dx++) {
+      const tx = yard.tx + dx;
+      const tz = yard.tz + dz;
+      if (sim.canPlaceBuilding(0, 'alloysilo', tx, tz)) {
+        vault = sim.placeBuilding(0, 'alloysilo', tx, tz, { instant: true });
+      }
+    }
+  }
+  assert.ok(vault, 'Must be able to place Alloy Vault near Yard');
+  assert.equal(
+    sim.teams[0].alloyStorageCap,
+    expectedStartCap + BUILDINGS.alloysilo.alloyStorage,
+    'Alloy Vault must increase cap'
+  );
+
+  const snap = sim.packNetSnapshot();
+  const guest = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: sim.seed });
+  guest.localTeam = 1;
+  guest.applyNetSnapshot(snap);
+  assert.equal(
+    guest.teams[0].alloyStorageCap,
+    sim.teams[0].alloyStorageCap,
+    'Guest must receive alloyStorageCap via snapshot'
+  );
+
+  const saved = sim.serializeState();
+  const restored = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  restored.restoreState(saved);
+  assert.equal(
+    restored.teams[0].alloyStorageCap,
+    sim.teams[0].alloyStorageCap,
+    'Save/restore must preserve alloyStorageCap'
+  );
+});
+
+// 57. Rally Point Net Command (Plural buildingIds) & Sibling Factory Propagation
+test('setRally net command supports plural buildingIds, propagates to uncustomized siblings, and syncs to guests', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].credits = 20000;
+  sim.teams[0].alloy = 2000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+
+  const placeNear = (type) => {
+    for (let r = 3; r <= 12; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const tx = yard.tx + dx;
+          const tz = yard.tz + dz;
+          if (sim.canPlaceBuilding(0, type, tx, tz)) {
+            return sim.placeBuilding(0, type, tx, tz, { instant: true, free: true });
+          }
+        }
+      }
+    }
+    return null;
+  };
+  assert.ok(placeNear('power'));
+  assert.ok(placeNear('refinery'));
+  const f1 = placeNear('factory');
+  const f2 = placeNear('factory');
+  assert.ok(f1 && f2, 'Must place two War Foundries');
+
+  const rx = 210;
+  const rz = 215;
+  assert.equal(
+    sim.executeNetCommand(0, 'setRally', { buildingIds: [f1.id], wx: rx, wz: rz }),
+    true,
+    'Plural buildingIds setRally must succeed'
+  );
+  assert.equal(f1.rallyPoint?.x, rx);
+  assert.equal(f1.rallyPoint?.z, rz);
+  assert.equal(f2.rallyPoint?.x, rx, 'Uncustomized sibling factory must inherit rally point');
+
+  // Explicit custom rally on f2 must not be overwritten later by f1
+  assert.equal(sim.executeNetCommand(0, 'setRally', { buildingIds: [f2.id], wx: 260, wz: 265 }), true);
+  assert.equal(sim.executeNetCommand(0, 'setRally', { buildingIds: [f1.id], wx: 180, wz: 185 }), true);
+  assert.equal(f2.rallyPoint?.x, 260, 'Customized sibling factory must retain its own rally point');
+
+  const guest = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: sim.seed });
+  guest.localTeam = 1;
+  guest.applyNetSnapshot(sim.packNetSnapshot());
+  const gf1 = guest.buildings.find((b) => b.id === f1.id);
+  const gf2 = guest.buildings.find((b) => b.id === f2.id);
+  assert.equal(gf1?.rallyPoint?.x, 180, 'Guest must sync f1 rallyPoint via net snapshot');
+  assert.equal(gf2?.rallyPoint?.x, 260, 'Guest must sync f2 rallyPoint via net snapshot');
+});
+
+// 65. Lobby Mutators Cleanly Toggle Relics, Caches, Disasters, Bridges & Sacred Victory
+test('Lobby mutators cleanly disable Relics, Caches, Disasters, Bridges, and Sacred Victory when configured', () => {
+  const sim = new Simulation({
+    mapId: 'resonator_spire',
+    enableAI: false,
+    mutators: {
+      relics: false,
+      relicVictory: false,
+      caches: 'off',
+      disasters: 'off',
+      bridges: false,
+      sacredVictory: false,
+    },
+  });
+  assert.equal(sim.relics.relics.length, 0);
+  assert.equal(sim.caches.caches.length, 0);
+  assert.equal(sim.caches.vaults.length, 0);
+  assert.equal(sim.disasters.mode, 'off');
+  assert.equal(sim.worldMechanics.bridges.length, 0);
+  for (const s of sim.worldMechanics.sacredSites) sim.spawnUnit(0, 'tank', s.x, s.z);
+  for (let i = 0; i < 100; i++) sim.worldMechanics.update(SIM_DT);
+  assert.equal(
+    sim.worldMechanics.sacredVictory.active,
+    false,
+    'sacredVictory: false mutator must suppress Sacred Victory timer'
+  );
+});
+
+// 68. Wave 1 Save/Restore & NetSync Snapshot Round-Trip Preserves Relics, Vaults, Landmarks & Disasters
+test('Wave 1 serializeState/restoreState and packNetSnapshot/applyNetSnapshot preserve relics, vaults, landmarks & disasters', () => {
+  const simA = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
+  const s0 = simA.spawnUnit(0, 'engineer', 60, 60);
+  const lm = simA.worldMechanics.techLandmarks[0];
+  s0.x = lm.x;
+  s0.z = lm.z;
+  simA.worldMechanics.captureLandmark(s0, lm.id);
+  simA.disasters.triggerDisaster('ion_storm');
+  for (let i = 0; i < 10; i++) simA.step(SIM_DT);
+
+  const saved = simA.serializeState();
+  const simB = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
+  assert.equal(simB.restoreState(saved), true);
+  assert.equal(simB.worldMechanics.techLandmarks[0].owner, 0, 'restoreState must preserve Landmark ownership');
+  assert.equal(simB.disasters.ionStormActive, true, 'restoreState must preserve Ion Storm active state');
+
+  const client = new Simulation({ mapId: 'shattered_causeway', enableAI: false, isNetClient: true });
+  const netSnap = simA.packNetSnapshot(0);
+  assert.equal(client.applyNetSnapshot(netSnap), true);
+  assert.equal(client.worldMechanics.techLandmarks[0].owner, 0, 'applyNetSnapshot must sync Landmark ownership');
+  assert.equal(client.disasters.ionStormActive, true, 'applyNetSnapshot must sync active disaster state');
+});
+
+// ============================================================================
+// WAVE 2 TESTS (#69 - #78): FACTIONS, MAPS, MOVEMENT CLASSES, SLEEPERS,
+// HAZARDS, STRATEGY, DOCTRINES, WONDERS, DIPLOMACY & HUD 2.0
+// ============================================================================
+
+// 78. Wave 2 Save/Restore, NetSync Supported Commands & HUD 2.0 Lenses/Inspector Smoke Test
+test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspector', () => {
+  assert.ok(SUPPORTED_COMMAND_LIST.includes('setDirective'));
+  assert.ok(SUPPORTED_COMMAND_LIST.includes('chooseDoctrine'));
+  assert.ok(SUPPORTED_COMMAND_LIST.includes('tradeMarket'));
+  assert.equal(HUD2_LENSES.length, 4);
+
+  const simA = new Simulation({
+    mapId: 'neon_undercity',
+    playerFaction: 'aurelia',
+    aiFaction: 'rustborn',
+    enableAI: false,
+  });
+  const sw = simA.map.spawns[0];
+  simA.placeBuilding(0, 'sleeper', sw.tx + 5, sw.tz, { free: true, instant: true, ignoreInfluence: true });
+  simA.executeNetCommand(0, 'setDirective', { edictId: 'silent_grid' });
+  simA.executeNetCommand(0, 'postBounty', { targetTeam: 1, amount: 300 });
+  simA.step(SIM_DT);
+
+  const saved = simA.serializeState();
+  const simB = new Simulation({
+    mapId: 'neon_undercity',
+    playerFaction: 'aurelia',
+    aiFaction: 'rustborn',
+    enableAI: false,
+  });
+  assert.equal(simB.restoreState(saved), true);
+  assert.equal(simB.strategy.getDirectiveBonuses(0).activeId, 'silent_grid');
+  assert.equal(simB.strategy.bounties[1].total, 300);
+
+  const client = new Simulation({
+    mapId: 'neon_undercity',
+    playerFaction: 'aurelia',
+    aiFaction: 'rustborn',
+    enableAI: false,
+    isNetClient: true,
+  });
+  assert.equal(client.applyNetSnapshot(simA.packNetSnapshot(0)), true);
+  assert.equal(client.strategy.getDirectiveBonuses(0).activeId, 'silent_grid');
+
+  const hud2 = new HudV2({});
+  hud2.setLens('threat');
+  assert.equal(hud2.getLens(), 'threat');
+  const slp = simA.buildings.find((b) => b.type === 'sleeper');
+  const extras = hud2.getStrategyInspectorExtras(simA, { selectedIds: [slp.id] });
+  assert.ok(
+    extras.actions.some((a) => a.id === 'sleeper-spring'),
+    'HudV2 inspector provides Sleeper spring action'
+  );
+});
+
+// ============================================================================
+// WAVE 3: COGNITIVE AI 2.0 (LAYERS 1-5, FAIRNESS, UNFAIR OPT-IN & TOURNAMENT)
+// ============================================================================
+
+// 86. 1v1 Diplomacy Guard, Ceasefire Non-Victory & HudV2 2P/3P Drawer Visibility
+test('1v1 blocks Diplomacy stance switches, 3P ceasefire never triggers false victory, and HudV2 hides Diplomacy in 2P', () => {
+  // 2P match rejects setDiplomacy('ceasefire'/'ally') and never ends prematurely
+  const sim2 = new Simulation({ mapId: 'rustbasin', difficulty: 'easy', enableAI: true, seed: 1337 });
+  assert.equal(sim2.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ceasefire' }), false);
+  assert.equal(sim2.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ally' }), false);
+  assert.equal(sim2.gameOver, false, '2P match must remain active after rejected diplomacy commands');
+
+  // 3P match: temporary ceasefire with all opponents must NOT satisfy victory
+  const sim3 = new Simulation(generateMap('hex_crossing'), {
+    enableAI: false,
+    slots: [
+      { slotIndex: 0, isHuman: true, faction: 'ironbloom', allianceTeam: 1 },
+      { slotIndex: 1, isHuman: false, faction: 'glassbone', allianceTeam: 2 },
+      { slotIndex: 2, isHuman: false, faction: 'chitin', allianceTeam: 3 },
+    ],
+  });
+  assert.ok(sim3.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ceasefire' }));
+  assert.ok(sim3.executeNetCommand(0, 'setDiplomacy', { targetTeam: 2, stance: 'ceasefire' }));
+  sim3._checkVictory();
+  assert.equal(sim3.gameOver, false, 'Temporary ceasefires must not falsely award victory while rival alliances live');
+
+  // HudV2 drawer hides in 2P and shows in 3P
+  let hiddenVal = null;
+  const stubHud = Object.create(HudV2.prototype);
+  stubHud.diplomacyEl = {};
+  stubHud.diploListEl = null;
+  stubHud._diploRowMap = new Map();
+  stubHud._setHidden = (key, _el, hide) => {
+    if (key === 'diploDrawerHide') hiddenVal = hide;
+  };
+  stubHud._setText = () => {};
+
+  stubHud._updateDiplomacyDrawer(sim2, 0, sim2.teams[0], sim2.strategy, null);
+  assert.equal(hiddenVal, true, 'HudV2 must hide Diplomacy drawer in 2P (1v1)');
+  stubHud._updateDiplomacyDrawer(sim3, 0, sim3.teams[0], sim3.strategy, null);
+  assert.equal(hiddenVal, false, 'HudV2 must show Diplomacy drawer in 3P+');
+});

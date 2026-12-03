@@ -1,0 +1,1029 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { TILE_SIZE } from '../src/engine/math.js';
+import {
+  SIM_DT,
+  BUILDINGS,
+  UNITS,
+  RESEARCH,
+  POWERS,
+  FACTIONS,
+  MAP_CATALOG,
+  getDefName,
+  getDefShort,
+  getDefDesc,
+} from '../src/game/config.js';
+import { generateMap } from '../src/game/mapGen.js';
+import { SOUNDTRACK_CATALOG, MusicEngine } from '../src/engine/music.js';
+import { VOICE_CUES } from '../src/engine/audio.js';
+import { buildCpuModels, getBuildingModel, getUnitModel } from '../src/assets/models.js';
+import { VALID_FACTIONS } from '../src/net/netSync.js';
+import { EXPANSION_MODEL_IDS } from '../src/assets/expansionModels.js';
+import { EXPANSION_SFX_MANIFEST, EXPANSION_VOICE_CUES, EXPANSION_MUSIC_TRACKS } from '../src/engine/expansionAudio.js';
+import { WAVE2_BUILDING_IDS, WAVE2_UNIT_IDS, WAVE2_FEATURE_MODEL_IDS } from '../src/assets/wave2Models.js';
+import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, WAVE2_MUSIC_TRACKS } from '../src/engine/wave2Audio.js';
+import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
+import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
+import { getInspectableMapObjects, describeMapObject, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
+import { getEntityInspectorData, getMultiSelectionSummary } from '../src/game/entityStats.js';
+import { getVaultTierSpecs } from '../src/game/relicSystem.js';
+import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import { Simulation } from '../src/game/simulation.js';
+import { assertAllFinite } from './helpers.js';
+
+// 30 (Test #32). 57-Track OST Catalog & Audio Asset Integrity
+test('57-track OST catalog (39 ambient incl. 23+ beatless + 15 battle + 3 cataclysm), all 5 factions & 21 maps mapped, and all 57 MP3 files exist on disk', () => {
+  const tracks = Object.values(SOUNDTRACK_CATALOG.tracks);
+  assert.equal(tracks.length, 57, `Expected 57 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
+
+  let ambient = 0;
+  let battle = 0;
+  let cataclysm = 0;
+  let beatless = 0;
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+
+  for (const t of tracks) {
+    assert.equal(t.available, true, `Track ${t.id} must be available: true`);
+    if (t.mood === 'ambient') ambient++;
+    if (t.mood === 'battle') battle++;
+    if (t.mood === 'cataclysm') cataclysm++;
+    if (t.beatless) beatless++;
+
+    const rel = t.url.replace(/^\.\//, '');
+    const abs = path.join(rootDir, rel);
+    assert.ok(fs.existsSync(abs), `MP3 file must exist on disk: ${rel}`);
+    const stat = fs.statSync(abs);
+    assert.ok(stat.size > 1_000_000, `MP3 file ${rel} must be > 1 MB (got ${stat.size} bytes)`);
+  }
+
+  assert.equal(ambient, 39, `Expected 39 ambient tracks, got ${ambient}`);
+  assert.equal(battle, 15, `Expected 15 battle tracks, got ${battle}`);
+  assert.equal(cataclysm, 3, `Expected 3 cataclysm tracks, got ${cataclysm}`);
+  assert.ok(beatless >= 23, `Expected >= 23 pure beatless ambient tracks, got ${beatless}`);
+
+  for (const fId of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+    assert.ok(SOUNDTRACK_CATALOG.factions[fId], `Faction ${fId} must be mapped in SOUNDTRACK_CATALOG.factions`);
+  }
+  const prebuiltIds = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
+  for (const mId of prebuiltIds) {
+    assert.ok(SOUNDTRACK_CATALOG.maps[mId], `Map ${mId} must be mapped in SOUNDTRACK_CATALOG.maps`);
+  }
+});
+
+// ============================================================================
+// PHASE 3: FACTION MODELS, INFLUENCE/RUBBLE/CRATERS, ON-GROUND BUILD, RETURNING SWARMS,
+//          SAVE/RESTORE, RADAR ALERTS + 30 VOICES, AND P2P MULTIPLAYER SYNC
+// ============================================================================
+
+// 31 (Test #33). 130 Faction Buildings (26x5) + 90 Faction Units (18x5) + Debris Meshes
+test('130 faction buildings (26x5), 90 non-humanoid faction units (18x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
+  const lib = buildCpuModels();
+  assert.ok(
+    lib.buildingsByFaction && lib.unitsByFaction,
+    'Model library must export buildingsByFaction & unitsByFaction'
+  );
+  assert.ok(
+    lib.debris?.rubbleMound && lib.debris?.unitWreck,
+    'Model library must export debris.rubbleMound & debris.unitWreck'
+  );
+
+  const factions = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'];
+  const buildingTypes = Object.keys(BUILDINGS);
+  const unitTypes = Object.keys(UNITS);
+  assert.equal(buildingTypes.length, 26);
+  assert.equal(unitTypes.length, 18);
+
+  const countModelVerts = (model) => {
+    let total = 0;
+    for (const part of Object.values(model.parts || {})) {
+      if (!part?.mesh?.vertices) continue;
+      assertAllFinite(part.mesh.vertices, `${model.id}.vertices`);
+      total += part.mesh.vertices.length;
+    }
+    return total;
+  };
+
+  let bldCount = 0;
+  for (const bType of buildingTypes) {
+    const vertSigs = new Set();
+    for (const f of factions) {
+      const m = getBuildingModel(lib, bType, f);
+      assert.ok(m && m.parts?.body, `Missing building model ${f}/${bType}`);
+      const vc = countModelVerts(m);
+      assert.ok(vc > 0, `Empty geometry for ${f}/${bType}`);
+      vertSigs.add(vc);
+      bldCount++;
+    }
+    assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
+  }
+  assert.equal(bldCount, 130, 'All 130 faction buildings validated');
+
+  let unitCount = 0;
+  for (const uType of unitTypes) {
+    const vertSigs = new Set();
+    for (const f of factions) {
+      const m = getUnitModel(lib, uType, f);
+      assert.ok(m && m.parts?.body, `Missing unit model ${f}/${uType}`);
+      const vc = countModelVerts(m);
+      assert.ok(vc > 0, `Empty geometry for ${f}/${uType}`);
+      vertSigs.add(vc);
+      unitCount++;
+    }
+    if (uType !== 'skimmer') {
+      assert.ok(vertSigs.size >= 2, `Unit ${uType} must have distinct faction geometry across factions`);
+    }
+  }
+  assert.equal(unitCount, 90, 'All 90 faction units validated');
+
+  assert.ok(countModelVerts(lib.debris.rubbleMound) > 0);
+  assert.ok(countModelVerts(lib.debris.unitWreck) > 0);
+});
+
+// 35 (Test #37). Tactical Radar Alert Pings, 30 ElevenLabs Voice MP3s & 42-Track OST True Shuffle
+test('Tactical radar alert pings, 30 ElevenLabs faction voice MP3s on disk, and 42-track OST true Fisher-Yates shuffle', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.drainAudioEvents(); // flush init events
+
+  // Enemy entering live vision -> enemy_detected ping + announce event
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const intruder = sim.spawnUnit(1, 'scout', yard.x + 6, yard.z);
+  sim.step(SIM_DT);
+  const evs1 = sim.drainAudioEvents();
+  assert.ok(
+    sim.alertPings.some((p) => p.kind === 'enemy'),
+    'Hostile unit in vision must push enemy radar alert ping'
+  );
+  assert.ok(
+    evs1.some((e) => e.kind === 'announce' && e.cue === 'enemy_detected'),
+    'Must emit enemy_detected voice cue'
+  );
+  assert.ok(sim.getLatestAlertPing(), 'getLatestAlertPing() must return latest alert');
+
+  // Building damage -> under_attack ping + announce event
+  sim.damageBuilding(yard, 40);
+  const evs2 = sim.drainAudioEvents();
+  assert.ok(
+    sim.alertPings.some((p) => p.kind === 'attack'),
+    'Base damage must push attack radar alert ping'
+  );
+  assert.ok(
+    evs2.some((e) => e.kind === 'announce' && e.cue === 'under_attack'),
+    'Must emit under_attack voice cue'
+  );
+
+  // Low power -> low_power announce
+  const sw = sim.map.spawns[0];
+  sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
+  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
+  sim.step(SIM_DT);
+  const evs3 = sim.drainAudioEvents();
+  assert.ok(
+    evs3.some((e) => e.kind === 'announce' && e.cue === 'low_power'),
+    'Power deficit must emit low_power voice cue'
+  );
+
+  // Silos full -> silos_full announce
+  sim.teams[0].credits = sim.teams[0].storageCap;
+  sim.depositCredits(0, 100, yard.x, yard.z);
+  const evs4 = sim.drainAudioEvents();
+  assert.ok(
+    evs4.some((e) => e.kind === 'announce' && e.cue === 'silos_full'),
+    'Full storage must emit silos_full voice cue'
+  );
+
+  // Enemy picking up relic emits enemy_relic announce cue + SFX
+  const relicSim = new Simulation(generateMap('relic_spire', 42), { enableAI: false });
+  relicSim.drainAudioEvents();
+  const relic = relicSim.worldMechanics?.relics?.find((r) => r.state === 'ground');
+  if (relic) {
+    const eUnit = relicSim.spawnUnit(1, 'scout', relic.x, relic.z);
+    relicSim._tryPickupRelic?.(eUnit, relic);
+    relicSim.update(SIM_DT);
+    const rev = relicSim.drainAudioEvents();
+    assert.ok(
+      rev.some((e) => e.kind === 'announce' && (e.cue === 'enemy_relic' || e.cue === 'relic_picked_up')),
+      'Enemy picking up relic must emit enemy_relic announce cue'
+    );
+  }
+
+  // Verify all 150 ElevenLabs faction voice MP3s (24 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  assert.equal(VOICE_CUES.length, 24, '24 voice cues per faction');
+  const v2Cues = [
+    'under_attack',
+    'unit_under_attack',
+    'construction_complete',
+    'unit_ready',
+    'enemy_detected',
+    'enemy_relic',
+  ];
+  let voiceFiles = 0;
+  for (const faction of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+    for (const cue of VOICE_CUES) {
+      const abs = path.join(rootDir, 'assets', 'sfx', 'voices', faction, `${cue}.mp3`);
+      assert.ok(fs.existsSync(abs), `Voice MP3 must exist: assets/sfx/voices/${faction}/${cue}.mp3`);
+      assert.ok(fs.statSync(abs).size > 10_000, `Voice MP3 must be > 10 KB: ${faction}/${cue}.mp3`);
+      voiceFiles++;
+    }
+    for (const cue of v2Cues) {
+      const abs = path.join(rootDir, 'assets', 'sfx', 'voices', faction, `${cue}_v2.mp3`);
+      assert.ok(fs.existsSync(abs), `Voice v2 MP3 must exist: assets/sfx/voices/${faction}/${cue}_v2.mp3`);
+      assert.ok(fs.statSync(abs).size > 10_000, `Voice v2 MP3 must be > 10 KB: ${faction}/${cue}_v2.mp3`);
+      voiceFiles++;
+    }
+  }
+  assert.equal(voiceFiles, 150, 'All 150 ElevenLabs voice MP3s verified');
+
+  // Verify MusicEngine true Fisher-Yates shuffle produces varied opening tracks across fresh starts
+  const prevAudio = globalThis.Audio;
+  globalThis.Audio = class MockAudio {
+    constructor() {
+      this.volume = 1;
+      this.currentTime = 0;
+      this.paused = true;
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  };
+  try {
+    const openers = new Set();
+    for (let i = 0; i < 8; i++) {
+      const eng = new MusicEngine();
+      eng.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+      const first = eng._shuffleBags?.ambient?.[0] || eng.getState()?.trackId;
+      if (first) openers.add(first);
+    }
+    assert.ok(
+      openers.size >= 4,
+      `True shuffle across 8 fresh starts must yield >= 4 distinct openers (got ${openers.size})`
+    );
+  } finally {
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
+  assert.ok(intruder);
+});
+
+// 37 (Test #39). MusicEngine post-battle deck reuse & error-cascade guard
+test('MusicEngine post-battle deck reuse, stale currentTime, and error-cascade guard', () => {
+  const prevAudio = globalThis.Audio;
+  class MockAudio {
+    constructor() {
+      this.dataset = {};
+      this.readyState = 0;
+      this.currentTime = 0;
+      this.duration = NaN;
+      this.paused = true;
+      this.ended = false;
+      this.error = null;
+      this.src = '';
+      this.volume = 1;
+      this._listeners = new Map();
+    }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+      this._listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) {
+      this._listeners.get(type)?.delete(fn);
+    }
+    emit(type) {
+      const set = this._listeners.get(type);
+      if (!set) return;
+      for (const fn of set) fn();
+    }
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  }
+
+  globalThis.Audio = MockAudio;
+  let eng = null;
+  try {
+    eng = new MusicEngine();
+    eng.unlock();
+    eng.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+
+    const deckA = eng._decks[eng._activeIdx];
+    deckA.readyState = 4;
+    deckA.duration = 200;
+    deckA.currentTime = 50;
+    deckA.emit('loadedmetadata');
+    deckA.emit('canplay');
+
+    // Enter battle mode and mark battle deck ready near end of track
+    eng.notifyCombat(10, true);
+    eng.update(0.1);
+    assert.equal(eng.getState().mode, 'battle');
+    for (let i = 0; i < 10; i++) eng.update(0.25);
+
+    const battleDeck = eng._decks[eng._activeIdx];
+    battleDeck.readyState = 4;
+    battleDeck.duration = 200;
+    battleDeck.currentTime = 198;
+    battleDeck.emit('loadedmetadata');
+    battleDeck.emit('canplay');
+
+    // Transition back to ambient as occurs once combat calms down (reuses deck before metadata finishes loading)
+    eng.combatHeat = 0;
+    eng.sustainedCombatSec = 0;
+    eng.calmSec = 14;
+    eng._transitionMode('ambient');
+    assert.equal(eng.getState().mode, 'ambient');
+    const ambientId = eng.getState().trackId;
+    const ambientDeck = eng._decks[eng._activeIdx];
+    const inactiveDeck = eng._decks[1 - eng._activeIdx];
+
+    // Simulate stale browser deck values on newly active ambient deck BEFORE loadedmetadata fires
+    ambientDeck.readyState = 0;
+    ambientDeck.currentTime = 198;
+    ambientDeck.duration = 200;
+    ambientDeck.paused = false;
+    assert.equal(ambientDeck._ready, false);
+
+    for (let i = 0; i < 150; i++) {
+      eng.update(1 / 60);
+    }
+    assert.equal(eng.getState().trackId, ambientId, 'Unready deck with stale currentTime must not cascade tracks');
+
+    // Premature ended/error events on unready or stale decks must not cascade or poison catalog
+    ambientDeck.emit('ended');
+    assert.equal(eng.getState().trackId, ambientId, 'Unready deck ended event must not advance track');
+
+    ambientDeck.error = { code: 1 };
+    ambientDeck.emit('error');
+    inactiveDeck.error = { code: 4 };
+    inactiveDeck.emit('error');
+    assert.notEqual(
+      SOUNDTRACK_CATALOG.tracks[ambientId].available,
+      false,
+      'MEDIA_ERR_ABORTED and stale deck errors must not poison track'
+    );
+    assert.equal(eng.getState().trackId, ambientId, 'Ignored errors must keep current trackId unchanged');
+
+    // Simulate normal ready playback reaching the crossfade lead window
+    ambientDeck.readyState = 4;
+    ambientDeck.duration = 200;
+    ambientDeck.currentTime = 198;
+    ambientDeck.emit('loadedmetadata');
+    ambientDeck.emit('canplay');
+    eng.update(1 / 60);
+    assert.notEqual(
+      eng.getState().trackId,
+      ambientId,
+      'Ready deck reaching crossfade window must advance cleanly once'
+    );
+  } finally {
+    eng?._clearErrorRetryTimer?.();
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
+});
+
+// 38 (Test #40). Ironbloom Syndicate Cybertruck naming & 3D mesh validation
+test('Ironbloom Syndicate Cybertruck naming helpers and 3D origami mesh validation', () => {
+  assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
+  assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
+  assert.ok(getDefDesc(UNITS.scout, 'ironbloom').toLowerCase().includes('stainless-steel wedge'));
+  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Recon Buggy');
+
+  const lib = buildCpuModels();
+  const ibScout = getUnitModel(lib, 'scout', 'ironbloom');
+  const gbScout = getUnitModel(lib, 'scout', 'glassbone');
+  assert.ok(ibScout && ibScout.parts, 'Ironbloom scout model must exist');
+
+  for (const partName of ['body', 'turret', 'barrel']) {
+    const part = ibScout.parts[partName];
+    const mesh = part?.mesh;
+    const vCount = mesh?.vertexCount ?? (mesh?.vertices ? mesh.vertices.length / 14 : 0);
+    const iCount = mesh?.indexCount ?? (mesh?.indices ? mesh.indices.length : 0);
+    assert.ok(mesh && vCount > 0 && iCount > 0, `Cybertruck part "${partName}" must have geometry`);
+    assertAllFinite(mesh.vertices, `ironbloom.scout.${partName}.vertices`);
+    for (let v = 0; v < vCount; v++) {
+      const off = v * 14;
+      const nLen = Math.hypot(mesh.vertices[off + 3], mesh.vertices[off + 4], mesh.vertices[off + 5]);
+      assert.ok(Math.abs(nLen - 1.0) < 1e-2, `Cybertruck ${partName} normal must be unit length (got ${nLen})`);
+    }
+  }
+  assert.notEqual(
+    ibScout.parts.body.mesh.vertices.length,
+    gbScout.parts.body.mesh.vertices.length,
+    'Ironbloom Cybertruck hull vertex count must differ from Glassbone Recon Buggy'
+  );
+});
+
+test('MusicEngine battle music persists briefly across reload gaps then fades out quickly once combat ends', () => {
+  const prevAudio = globalThis.Audio;
+  class MockAudio {
+    constructor() {
+      this.dataset = {};
+      this.readyState = 0;
+      this.currentTime = 0;
+      this.duration = NaN;
+      this.paused = true;
+      this.ended = false;
+      this.error = null;
+      this.src = '';
+      this.volume = 1;
+      this._listeners = new Map();
+    }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+      this._listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) {
+      this._listeners.get(type)?.delete(fn);
+    }
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  }
+
+  globalThis.Audio = MockAudio;
+  let eng = null;
+  try {
+    eng = new MusicEngine();
+    eng.unlock();
+    eng.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+
+    const deckA = eng._decks[eng._activeIdx];
+    deckA.readyState = 4;
+    deckA.duration = 200;
+    deckA.paused = false;
+    deckA._ready = true;
+
+    // Escalate to max combat heat
+    eng.notifyCombat(12, true);
+    eng.update(0.1);
+    assert.equal(eng.getState().mode, 'battle');
+    const battleDeck = eng._decks[eng._activeIdx];
+    battleDeck.readyState = 4;
+    battleDeck.duration = 200;
+    battleDeck.paused = false;
+    battleDeck._ready = true;
+
+    // 2.5s quiet lull (e.g. reload cycle) must NOT prematurely drop out of battle mode
+    for (let i = 0; i < 10; i++) eng.update(0.25);
+    assert.equal(eng.getState().mode, 'battle', 'Battle music should ride over brief 2.5s reload gaps');
+
+    // After 5.5s total quiet, battle mode transitions back to ambient with a fast <= 1.2s exit fade
+    for (let i = 0; i < 12; i++) eng.update(0.25);
+    assert.equal(
+      eng.getState().mode,
+      'ambient',
+      'Battle music should transition to ambient within ~5.5s after combat ends'
+    );
+    assert.equal(eng.getState().crossfading, true, 'Transition should begin an exit crossfade when decks are ready');
+    assert.ok(eng._fade.duration <= 1.2, `Expected fast battle-exit crossfade <= 1.2s, got ${eng._fade.duration}`);
+
+    // Finish the crossfade within 1.1s
+    for (let i = 0; i < 5; i++) eng.update(0.22);
+    assert.equal(eng.getState().crossfading, false, 'Battle-to-ambient fade should complete cleanly within 1.1s');
+  } finally {
+    eng?._clearErrorRetryTimer?.();
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
+});
+
+// 53. Faction & Prerequisite Naming Consistency Across Config, Research & Powers
+test('Faction building/unit names, short labels, upgrades, and prereqs use consistent naming', () => {
+  assert.equal(BUILDINGS.tech.name, 'Resonance Lab');
+  assert.equal(BUILDINGS.tech.short, 'RES. LAB');
+  assert.notEqual(
+    RESEARCH.upg_sat_optics.short,
+    BUILDINGS.radar.short,
+    'Satellite Optics short tag must not collide with Sat-Link building'
+  );
+
+  const factions = ['ironbloom', 'glassbone', 'chitin'];
+  const allDefs = [
+    ...Object.values(BUILDINGS),
+    ...Object.values(UNITS),
+    ...Object.values(RESEARCH),
+    ...Object.values(POWERS),
+  ];
+  for (const def of allDefs) {
+    for (const p of def.prereq || []) {
+      const pDef = BUILDINGS[p] || RESEARCH[p] || UNITS[p];
+      assert.ok(pDef, `Prereq '${p}' on '${def.id}' must resolve to a valid definition`);
+      for (const f of factions) {
+        assert.ok(getDefName(pDef, f).length > 0, `Prereq '${p}' must have non-empty name for faction ${f}`);
+      }
+    }
+  }
+
+  assert.equal(getDefName(BUILDINGS.wall, 'ironbloom'), 'Blast Wall');
+  assert.equal(getDefName(BUILDINGS.wallgate, 'ironbloom'), 'Blast Gatehouse');
+  assert.equal(getDefName(BUILDINGS.wallturret, 'ironbloom'), 'Bastion Gun-Wall');
+  assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
+  assert.ok(
+    getDefDesc(BUILDINGS.factory, 'ironbloom').includes('Cybertruck'),
+    'Ironbloom War Foundry desc must name Cybertrucks'
+  );
+  assert.ok(
+    getDefDesc(RESEARCH.upg_wall_t2, 'ironbloom').includes('Blast Wall'),
+    'Ironbloom T2 wall upgrade must name Blast Walls'
+  );
+  assert.ok(
+    getDefDesc(RESEARCH.upg_wall_t3, 'chitin').includes('Carapace Rampart'),
+    'Chitin T3 wall upgrade must name Carapace Ramparts'
+  );
+});
+
+// 66. All 26 Wave 1 Expansion 3D Models Exist & Have Valid Finite Geometry
+test('All 26 Expansion 3D models in buildCpuModels().expansion contain finite non-empty geometry', () => {
+  const lib = buildCpuModels();
+  assert.ok(lib.expansion, 'Model library must expose expansion category');
+  assert.equal(EXPANSION_MODEL_IDS.length, 26, 'Must define all 26 Wave 1 expansion model IDs');
+  for (const id of EXPANSION_MODEL_IDS) {
+    const m = lib.expansion[id];
+    assert.ok(m && m.parts, `Missing expansion 3D model: ${id}`);
+    let verts = 0;
+    for (const part of Object.values(m.parts)) {
+      if (!part?.mesh?.vertices) continue;
+      assertAllFinite(part.mesh.vertices, `expansion.${id}.vertices`);
+      verts += part.mesh.vertices.length;
+    }
+    assert.ok(verts > 0, `Expansion model ${id} must have non-empty vertex geometry`);
+  }
+});
+
+// 67. Wave 1 ElevenLabs SFX (11 MP3s), 24 Expansion Voices & 3 Cataclysm Music MP3s Exist on Disk
+test('Wave 1 ElevenLabs audio manifests (11 SFX, 24 faction voices, 3 Cataclysm music MP3s) exist locally on disk', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const sfxKeys = Object.keys(EXPANSION_SFX_MANIFEST);
+  assert.equal(sfxKeys.length, 11);
+  for (const k of sfxKeys) {
+    const entry = EXPANSION_SFX_MANIFEST[k];
+    const rel = Array.isArray(entry?.urls) ? entry.urls[0] : entry?.url || entry;
+    const abs = path.join(rootDir, String(rel).replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 20_000, `Missing/empty Wave 1 SFX: ${abs}`);
+  }
+  assert.equal(EXPANSION_VOICE_CUES.length, 8);
+  assert.equal(Object.keys(EXPANSION_MUSIC_TRACKS).length, 3);
+  for (const t of Object.values(EXPANSION_MUSIC_TRACKS)) {
+    const abs = path.join(rootDir, t.url.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 1_000_000, `Missing/small Cataclysm track: ${abs}`);
+  }
+});
+
+// 69. 5 Factions (Aurelia & Rustborn), Models, Audio Profiles, Voices & Wave 2 SFX/Music on Disk
+test('Wave 2 Factions (aurelia, rustborn), models (130 blds / 85 units / 8 features), audio profiles & MP3 assets on disk', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  for (const fId of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+    assert.ok(FACTIONS[fId], `FACTIONS must contain ${fId}`);
+    assert.ok(VALID_FACTIONS.has(fId), `netSync VALID_FACTIONS must include ${fId}`);
+    assert.ok(getDefName(BUILDINGS.yard, fId).length > 0);
+    assert.ok(getDefName(UNITS.towrig, fId).length > 0);
+  }
+  assert.ok(FACTIONS.aurelia.speedMult > 1.0 && FACTIONS.aurelia.powerOutputMult > 1.0);
+  assert.ok(FACTIONS.rustborn.costMult < 1.0 && FACTIONS.rustborn.salvageMult > 1.0);
+
+  assert.equal(WAVE2_BUILDING_IDS.length, 5);
+  assert.equal(WAVE2_UNIT_IDS.length, 3);
+  const lib = buildCpuModels();
+  for (const fid of WAVE2_FEATURE_MODEL_IDS) {
+    assert.ok(lib.wave2?.[fid], `Missing wave2 feature model: ${fid}`);
+  }
+
+  for (const [k, entry] of Object.entries(WAVE2_SFX_MANIFEST)) {
+    const rel = Array.isArray(entry?.urls) ? entry.urls[0] : entry?.url;
+    const abs = path.join(rootDir, String(rel).replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 10_000, `Missing Wave 2 SFX ${k}: ${abs}`);
+  }
+  assert.ok(WAVE2_FACTION_AUDIO_PROFILES.aurelia && WAVE2_FACTION_AUDIO_PROFILES.rustborn);
+  for (const fac of ['aurelia', 'rustborn']) {
+    for (const cue of ['under_attack', 'unit_ready', 'construction_complete']) {
+      const abs = path.join(rootDir, 'assets', 'sfx', 'voices', fac, `${cue}.mp3`);
+      assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 10_000, `Missing voice cue ${fac}/${cue}.mp3`);
+    }
+  }
+  for (const tr of Object.values(WAVE2_MUSIC_TRACKS)) {
+    const abs = path.join(rootDir, tr.url.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 1_000_000, `Missing Wave 2 music ${tr.id}`);
+  }
+});
+
+// 85. MusicEngine 39-track Calm-Only Jukebox, Shuffled Playthroughs & Battle-Only Combat Pool
+test('MusicEngine restricts jukebox & idle shuffle to calm ambient tracks and reserves battle tracks for combat', () => {
+  const prevAudio = globalThis.Audio;
+  class MockAudio {
+    constructor() {
+      this.dataset = {};
+      this.readyState = 4;
+      this.currentTime = 0;
+      this.duration = 180;
+      this.paused = true;
+      this.ended = false;
+      this.error = null;
+      this.src = '';
+      this.volume = 1;
+      this._listeners = new Map();
+    }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+      this._listeners.get(type).add(fn);
+    }
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  }
+
+  globalThis.Audio = MockAudio;
+  try {
+    const eng = new MusicEngine();
+    eng.unlock();
+
+    const catalog = eng.getCatalog();
+    assert.equal(
+      catalog.length,
+      39,
+      `getCatalog() must expose strictly the 39 calm ambient tracks (got ${catalog.length})`
+    );
+    assert.ok(
+      catalog.every((t) => t.mood === 'ambient'),
+      'Every track in player jukebox catalog must be mood=ambient'
+    );
+
+    // Battle/cataclysm tracks cannot be manually queued in the calm jukebox
+    assert.equal(
+      eng.playTrack('scrapyard-siege', { manual: true }),
+      false,
+      'Battle track must be excluded from manual jukebox'
+    );
+
+    // Entering cataclysm mode must include battle + cataclysm combat tracks (>=15)
+    eng.setContext({ mode: 'cataclysm' });
+    const catPool = eng._resolvePool('cataclysm');
+    assert.ok(catPool.length >= 15, `Cataclysm pool must span cataclysm + battle tracks (>=15, got ${catPool.length})`);
+
+    // Outside combat, nextTrack() rotates through calm ambient tracks without ever playing battle/cataclysm tracks
+    eng.setContext({ mode: 'ambient', mapId: 'megacity', mapSeed: 101 });
+    const calmSeen = new Set();
+    for (let i = 0; i < 24; i++) {
+      eng.nextTrack();
+      const id = eng.getState().trackId;
+      calmSeen.add(id);
+      assert.equal(
+        SOUNDTRACK_CATALOG.tracks[id]?.mood,
+        'ambient',
+        `Idle nextTrack() must only play ambient tracks, got ${id}`
+      );
+    }
+    assert.ok(
+      calmSeen.size >= 18,
+      `Calm nextTrack() shuffle must visit distinct ambient tracks (>=18, got ${calmSeen.size})`
+    );
+
+    // playTrack() selects any calm track and protects it in manualMode until setManualMode(false)
+    const chosenId = 'neon-solstice';
+    assert.equal(eng.playTrack(chosenId, { manual: true }), true);
+    assert.equal(eng.getState().trackId, chosenId);
+    assert.equal(eng.getState().manualMode, true);
+    eng.notifyCombat(10, true);
+    eng.update(0.2);
+    assert.equal(eng.getState().trackId, chosenId, 'Manual track selection must not be hijacked by combat escalation');
+
+    eng.setManualMode(false);
+    assert.equal(eng.getState().manualMode, false);
+  } finally {
+    globalThis.Audio = prevAudio;
+  }
+});
+
+// 87. Clickable Map Object Inspector & Discovery
+test('Map object discovery, picking, FoW filtering & detailed tooltips work across maps', () => {
+  for (const mapId of ['sunken_harbor', 'rustbasin']) {
+    const sim = new Simulation({ mapId, difficulty: 'medium', enableAI: false, seed: 2026 });
+
+    // Initially only explored objects around spawn are returned (unexplored deep-map vaults hidden)
+    const fogVisible = getInspectableMapObjects(sim, 0);
+    const hiddenVault = (sim.caches?.vaults || []).find((v) => !sim.getTeamFog(0).isWorldExplored(v.x, v.z));
+    if (hiddenVault) {
+      assert.equal(
+        fogVisible.some((o) => o.kind === 'vault' && o.id === hiddenVault.id),
+        false,
+        `${mapId}: unexplored Vault should stay hidden behind Fog of War`
+      );
+    }
+
+    // Reveal map and inspect every discoverable interactable object
+    sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
+    const allObjects = getInspectableMapObjects(sim, 0);
+    assert.ok(
+      allObjects.length >= 6,
+      `${mapId}: expected >= 6 inspectable map objects when revealed, got ${allObjects.length}`
+    );
+    assert.ok(
+      allObjects.some((o) => o.kind === 'salvage_relay'),
+      `${mapId}: expected salvage_relay objects`
+    );
+
+    for (const obj of allObjects) {
+      const desc = describeMapObject(sim, obj, 0);
+      assert.ok(desc, `${mapId}: describeMapObject returned null for ${obj.kind}:${obj.id}`);
+      for (const field of ['title', 'subtitle', 'ringBadge', 'howToUse', 'benefit']) {
+        assert.ok(
+          typeof desc[field] === 'string' && desc[field].trim().length > 0,
+          `${mapId}: ${obj.kind} missing ${field}`
+        );
+        assert.equal(
+          /undefined|NaN/.test(desc[field]),
+          false,
+          `${mapId}: ${obj.kind}.${field} contains undefined/NaN: ${desc[field]}`
+        );
+      }
+    }
+
+    // Picking by world coordinate hits the targeted relay and misses empty space
+    const relay = allObjects.find((o) => o.kind === 'salvage_relay');
+    const picked = pickMapObjectAtScreen(sim, 0, 0, 0, null, 0, 0, { wx: relay.x, wz: relay.z });
+    assert.ok(picked && picked.kind === 'salvage_relay' && picked.id === relay.id, `${mapId}: relay pick mismatch`);
+    const miss = pickMapObjectAtScreen(sim, 0, 0, 0, null, 0, 0, { wx: -500, wz: -500 });
+    assert.equal(miss, null, `${mapId}: far pick should return null`);
+  }
+});
+
+// ============================================================================
+// WAVE 4 TESTS (#88–#91): 192x192 AoE4 MACRO WORLD, DISTRICTS, 28 PROPS & SCALE
+// ============================================================================
+
+// 90. 28 New Wave 4 City Architecture & Infrastructure Prop Models
+test('Wave 4 28 new non-skyscraper city architecture props: finite meshes & destructibility stats', () => {
+  const lib = buildCpuModels();
+  const wave4Keys = Object.keys(WAVE4_CITY_PROP_STATS);
+  assert.equal(wave4Keys.length, 28, `Expected 28 Wave 4 city prop stats keys, got ${wave4Keys.length}`);
+  assert.ok(
+    Object.keys(lib.props).length >= 68,
+    `Expected >= 68 total prop models, got ${Object.keys(lib.props).length}`
+  );
+
+  for (const key of wave4Keys) {
+    const model = lib.props[key];
+    assert.ok(model && model.parts?.body?.mesh, `Wave 4 prop "${key}" must exist in buildCpuModels().props`);
+    const mesh = model.parts.body.mesh;
+    assert.ok(mesh.vertices.length > 0 && mesh.indices.length > 0, `Wave 4 prop "${key}" must have non-zero triangles`);
+    assertAllFinite(mesh.vertices, `wave4Props.${key}`);
+  }
+});
+
+// 91. Monumental Varied Non-Square Player Buildings & 4x4 MCV Deploy
+test('Wave 4 Monumental non-square building footprints, 130 valid faction models & 4x4 MCV deploy', () => {
+  assert.equal(`${BUILDINGS.yard.w}x${BUILDINGS.yard.h}`, '4x4');
+  assert.equal(`${BUILDINGS.wonder.w}x${BUILDINGS.wonder.h}`, '5x5');
+  assert.equal(`${BUILDINGS.superweapon.w}x${BUILDINGS.superweapon.h}`, '5x4');
+  assert.equal(`${BUILDINGS.factory.w}x${BUILDINGS.factory.h}`, '5x3');
+  assert.equal(`${BUILDINGS.refinery.w}x${BUILDINGS.refinery.h}`, '4x3');
+  assert.equal(`${BUILDINGS.droidbay.w}x${BUILDINGS.droidbay.h}`, '3x4');
+  assert.equal(`${BUILDINGS.power.w}x${BUILDINGS.power.h}`, '3x2');
+  assert.equal(`${BUILDINGS.silo.w}x${BUILDINGS.silo.h}`, '2x3');
+
+  const lib = buildCpuModels();
+  const factions = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'];
+  for (const fac of factions) {
+    for (const [bKey, bDef] of Object.entries(BUILDINGS)) {
+      const m = getBuildingModel(lib, bKey, fac);
+      assert.ok(m && m.parts, `Missing building model ${fac}.${bKey}`);
+      let verts = 0;
+      const halfX = bDef.w * TILE_SIZE * 0.5;
+      const halfZ = bDef.h * TILE_SIZE * 0.5;
+      for (const [pName, part] of Object.entries(m.parts)) {
+        const mv = part?.mesh?.vertices;
+        if (!mv) continue;
+        verts += mv.length / 14;
+        assertAllFinite(mv, `${fac}.${bKey}.${pName}`);
+      }
+      assert.ok(verts > 0 && halfX >= 1 && halfZ >= 1, `${fac}.${bKey} must have vertices`);
+    }
+  }
+
+  // Test packing 4x4 Yard -> moving MCV -> redeploying 4x4 Yard
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].credits = 6000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(sim.executeNetCommand(0, 'packYard', { buildingId: yard.id }), 'Pack 4x4 Yard to MCV');
+  for (let i = 0; i < 65 && !sim.units.some((u) => u.team === 0 && u.type === 'mcv'); i++) sim.step(SIM_DT);
+  const mcv = sim.units.find((u) => u.team === 0 && u.type === 'mcv');
+  assert.ok(mcv, 'Yard must finish packing into MCV');
+  assert.ok(sim.executeNetCommand(0, 'deployMcv', { unitIds: [mcv.id] }), 'Redeploy MCV back into 4x4 Yard');
+  const newYard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(newYard && newYard.w === 4 && newYard.h === 4, 'Redeployed Yard keeps 4x4 footprint');
+});
+
+// 93. Live Entity Stats Inspector (Units, Buildings & Research/Veterancy/Adjacency Modifiers)
+test('Entity Stats Inspector: descriptions, live boosted stats & modifier badges for units and buildings', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard, 'Expected starting Yard');
+  const yardInfo = getEntityInspectorData(sim, yard);
+  assert.ok(yardInfo && yardInfo.description.length > 10, 'Yard must have non-empty description');
+  assert.ok(yardInfo.maxHp > 0 && yardInfo.baseHp > 0, 'Yard must report live maxHp & baseHp');
+  assert.ok(
+    yardInfo.stats.some((s) => s.id === 'sight'),
+    'Yard stats must include sight'
+  );
+
+  const tank = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z + 8);
+  assert.ok(tank, 'Expected spawned Tank');
+  const baseInfo = getEntityInspectorData(sim, tank);
+  assert.ok(baseInfo.description.length > 10, 'Tank must have description');
+  const dmgBase = baseInfo.stats.find((s) => s.id === 'dmg');
+  const rngBase = baseInfo.stats.find((s) => s.id === 'range');
+  const numOf = (s) => parseFloat(String(s?.value || '0'));
+  assert.ok(dmgBase && numOf(dmgBase) > 0 && rngBase && numOf(rngBase) > 0, 'Tank must report positive dmg and range');
+
+  // Unlock research upgrades & grant veterancy
+  sim.teams[0].research.add('upg_voltaic_ammo');
+  sim.teams[0].research.add('upg_armor_hp');
+  sim.teams[0].research.add('upg_sat_optics');
+  tank.vetRank = 2;
+  tank.kills = 7;
+
+  const boostedInfo = getEntityInspectorData(sim, tank);
+  const dmgBoosted = boostedInfo.stats.find((s) => s.id === 'dmg');
+  const rngBoosted = boostedInfo.stats.find((s) => s.id === 'range');
+  assert.ok(
+    numOf(dmgBoosted) > numOf(dmgBase) && dmgBoosted.state === 'buff',
+    'Upgraded Tank dmg must show buff state'
+  );
+  assert.ok(
+    numOf(rngBoosted) > numOf(rngBase) && rngBoosted.state === 'buff',
+    'Optics Tank range must show buff state'
+  );
+  assert.ok(
+    boostedInfo.buffs.some((m) => m.label.includes('Voltaic') || m.label.includes('Sat-Link')),
+    'Tank buffs list active research'
+  );
+
+  // Upgraded T3 wall armor DR buff + multi-selection summary
+  let wall = null;
+  for (const [dx, dz] of [
+    [-2, 0],
+    [-3, 0],
+    [0, -2],
+    [5, -2],
+    [-2, 4],
+    [5, 4],
+  ]) {
+    wall = sim.placeBuilding(0, 'wall', yard.tx + dx, yard.tz + dz, { free: true, instant: true });
+    if (wall) break;
+  }
+  assert.ok(wall, 'Expected placed wall');
+  wall.wallTier = 3;
+  const wallInfo = getEntityInspectorData(sim, wall);
+  assert.ok(
+    wallInfo.stats.some((s) => s.id === 'armor' && s.state === 'buff'),
+    'Upgraded wall shows armor DR buff'
+  );
+
+  const tank2 = sim.spawnUnit(0, 'tank', yard.x + 10, yard.z + 8);
+  const multi = getMultiSelectionSummary(sim, [tank, tank2], false);
+  assert.ok(
+    multi && multi.stats.some((s) => s.id === 'totdps' && s.label === 'SQUAD DPS'),
+    'Multi-selection summarizes SQUAD DPS'
+  );
+});
+
+// 96. Wave 5 Living Cyberpunk Buildings, Entity Stats Inspector & 24-Light Renderer Scaling
+test('Wave 5 buildings (8 finite models), Entity Stats Inspector API & 24-light Renderer config', () => {
+  const wave5Ids = Object.keys(WAVE5_CITY_PROP_STATS);
+  assert.equal(wave5Ids.length, 8, `Expected 8 Wave 5 buildings, got ${wave5Ids.length}`);
+  const lib = buildCpuModels();
+  for (const id of wave5Ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts && Object.keys(model.parts).length >= 1, `Missing Wave 5 model in lib.props: ${id}`);
+  }
+
+  const sim = new Simulation(generateMap('rustbasin', 77), { enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const unit = sim.units.find((u) => u.team === 0);
+  const bInfo = getEntityInspectorData(sim, yard);
+  const uInfo = getEntityInspectorData(sim, unit);
+  assert.ok(
+    bInfo && bInfo.stats?.length >= 3 && bInfo.description?.length > 10,
+    'Building inspector must return description & stats'
+  );
+  assert.ok(
+    uInfo && uInfo.stats?.length >= 4 && uInfo.description?.length > 10,
+    'Unit inspector must return description & stats'
+  );
+
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.js'), 'utf8');
+  const shaderSrc = fs.readFileSync(path.join(rootDir, 'src/engine/shaders.js'), 'utf8');
+  assert.ok(/MAX_POINT_LIGHTS\s*=\s*24/.test(rendererSrc), 'Renderer must support MAX_POINT_LIGHTS = 24');
+  assert.ok(/uPointLightPosRad\[24\]/.test(shaderSrc), 'Shaders must declare 24 point lights');
+});
+
+// 100. Boot Splash Presence, Fog-of-War City Glow Shader/Renderer & Core Vault Bonus Clarity
+test('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config & Core Vault active bonus clarity', async () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const loadingCss = fs.readFileSync(path.join(rootDir, 'styles/loading.css'), 'utf8');
+  const shaderSrc = fs.readFileSync(path.join(rootDir, 'src/engine/shaders.js'), 'utf8');
+  const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.js'), 'utf8');
+
+  assert.ok(fs.existsSync(path.join(rootDir, 'assets/loading-bg.jpg')), 'assets/loading-bg.jpg must exist');
+  assert.ok(
+    loadingCss.includes('.boot-splash') && loadingCss.includes('body.is-booting'),
+    'loading.css must style .boot-splash and body.is-booting'
+  );
+  for (const id of [
+    'boot-splash',
+    'boot-fx-canvas',
+    'boot-progress-fill',
+    'boot-progress-pct',
+    'boot-stage-text',
+    'boot-tip-text',
+    'boot-audio-btn',
+    'boot-audio-title',
+    'res-pop-val',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `index.html missing #${id}`);
+  }
+  assert.ok(/<body[^>]*class="[^"]*is-booting/.test(html), 'index.html body must start with is-booting');
+
+  const { BootSplashController, BOOT_TACTICAL_TIPS } = await import('../src/ui/bootSplash.js');
+  assert.equal(typeof BootSplashController, 'function');
+  assert.ok(Array.isArray(BOOT_TACTICAL_TIPS) && BOOT_TACTICAL_TIPS.length >= 6);
+
+  assert.ok(/uniform\s+sampler2D\s+uCityGlowTex/.test(shaderSrc), 'shaders.js must declare uCityGlowTex');
+  assert.ok(/sampleFogCloud\s*\(/.test(shaderSrc), 'shaders.js must define sampleFogCloud');
+  assert.ok(
+    /fogMasks\.x\s*<\s*0\.008\)\s*discard/.test(shaderSrc),
+    'shaders.js must discard prop/crystal silhouettes under unexplored FoW'
+  );
+  assert.ok(
+    rendererSrc.includes('cityGlowTex') && rendererSrc.includes('_buildAndUploadCityGlowTex'),
+    'renderer.js must build and upload cityGlowTex'
+  );
+
+  // Core Vault Wave-2 specs & socketed Yard entityStats bonus clarity
+  const auSpecs = getVaultTierSpecs('aurelia');
+  const rbSpecs = getVaultTierSpecs('rustborn');
+  assert.equal(auSpecs.length, 3);
+  assert.ok(
+    auSpecs[1].summary.includes('Chain') || auSpecs[1].summary.includes('Armor'),
+    'Aurelia T2 spec must describe Apex bonus'
+  );
+  assert.ok(
+    rbSpecs[1].summary.includes('30%') || rbSpecs[1].summary.includes('Splash'),
+    'Rustborn T2 spec must describe Apex bonus'
+  );
+
+  const sim = new Simulation({ mapId: 'rustbasin', playerFaction: 'ironbloom', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const relic = sim.relics?.relics?.[0];
+  assert.ok(yard && relic, 'Expected starting Yard and Singularity Core relic');
+  relic.carrierId = null;
+  relic.socketBuildingId = yard.id;
+  relic.socketTeam = 0;
+
+  const bonuses = sim.relics.getTeamBonuses(0);
+  assert.equal(bonuses.coreCount, 1);
+  assert.ok(
+    Array.isArray(bonuses.activeEffects) && bonuses.activeEffects.length >= 2,
+    'getTeamBonuses must include activeEffects list'
+  );
+  assert.ok(
+    Array.isArray(bonuses.tiers) && bonuses.tiers[0].active === true && bonuses.tiers[1].active === false,
+    'getTeamBonuses must include tier breakdown'
+  );
+
+  const yardInfo = getEntityInspectorData(sim, yard);
+  assert.ok(
+    yardInfo.buffs.some((b) => /1 Singularity Core/i.test(b.label)),
+    'Socketed Yard stats must display socketed core count'
+  );
+  assert.ok(
+    yardInfo.buffs.some((b) => /\+20% VTX/i.test(b.label)),
+    'Socketed Yard stats must display concrete active Vault bonuses'
+  );
+});

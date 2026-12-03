@@ -165,7 +165,7 @@ export class Pathfinder {
       if (!p || p.state === 'destroyed' || !p.blocksPath || !Array.isArray(p.blockedTiles)) continue;
       for (let j = 0; j < p.blockedTiles.length; j++) {
         const t = p.blockedTiles[j];
-        const idx = typeof t === 'number' ? t : (t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1);
+        const idx = typeof t === 'number' ? t : t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1;
         if (idx >= 0 && idx < this.propGrid.length) {
           this.propGrid[idx] = 1;
         }
@@ -177,7 +177,7 @@ export class Pathfinder {
     if (!Array.isArray(tiles)) return;
     for (let i = 0; i < tiles.length; i++) {
       const t = tiles[i];
-      const idx = typeof t === 'number' ? t : (t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1);
+      const idx = typeof t === 'number' ? t : t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1;
       if (idx >= 0 && idx < this.propGrid.length) {
         this.propGrid[idx] = 0;
       }
@@ -244,7 +244,15 @@ export class Pathfinder {
     return this.isTileWalkable(tx, tz, teamAllianceOrOptions, movementClassArg);
   }
 
-  findNearestWalkable(tx, tz, maxRadius = 14, preferTowardsX = tx, preferTowardsZ = tz, teamAllianceOrOptions = -1, movementClassArg = 'ground') {
+  findNearestWalkable(
+    tx,
+    tz,
+    maxRadius = 14,
+    preferTowardsX = tx,
+    preferTowardsZ = tz,
+    teamAllianceOrOptions = -1,
+    movementClassArg = 'ground'
+  ) {
     const cx = clamp(tx, 0, MAP_SIZE - 1);
     const cz = clamp(tz, 0, MAP_SIZE - 1);
     if (this.isTileWalkable(cx, cz, teamAllianceOrOptions, movementClassArg)) return { tx: cx, tz: cz };
@@ -279,7 +287,9 @@ export class Pathfinder {
   hasLineOfSight(x0, z0, x1, z1, teamAllianceOrOptions = -1, movementClassArg = 'ground') {
     const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
     if (movementClass === 'air') {
-      return x0 >= 0 && x0 < MAP_SIZE && z0 >= 0 && z0 < MAP_SIZE && x1 >= 0 && x1 < MAP_SIZE && z1 >= 0 && z1 < MAP_SIZE;
+      return (
+        x0 >= 0 && x0 < MAP_SIZE && z0 >= 0 && z0 < MAP_SIZE && x1 >= 0 && x1 < MAP_SIZE && z1 >= 0 && z1 < MAP_SIZE
+      );
     }
 
     let cx = x0;
@@ -321,11 +331,17 @@ export class Pathfinder {
           return false;
         }
       } else if (steppedX) {
-        if (!this.isTileWalkable(nx, cz, teamAlliance, movementClass) || !this.canStepBetweenTiles(cx, cz, nx, cz, movementClass)) {
+        if (
+          !this.isTileWalkable(nx, cz, teamAlliance, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz, nx, cz, movementClass)
+        ) {
           return false;
         }
       } else if (steppedZ) {
-        if (!this.isTileWalkable(cx, nz, teamAlliance, movementClass) || !this.canStepBetweenTiles(cx, cz, cx, nz, movementClass)) {
+        if (
+          !this.isTileWalkable(cx, nz, teamAlliance, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz, cx, nz, movementClass)
+        ) {
           return false;
         }
       }
@@ -343,7 +359,16 @@ export class Pathfinder {
     while (anchor < tilePath.length - 1) {
       let farthest = anchor + 1;
       for (let probe = tilePath.length - 1; probe > anchor + 1; probe--) {
-        if (this.hasLineOfSight(tilePath[anchor].tx, tilePath[anchor].tz, tilePath[probe].tx, tilePath[probe].tz, teamAlliance, movementClass)) {
+        if (
+          this.hasLineOfSight(
+            tilePath[anchor].tx,
+            tilePath[anchor].tz,
+            tilePath[probe].tx,
+            tilePath[probe].tz,
+            teamAlliance,
+            movementClass
+          )
+        ) {
           farthest = probe;
           break;
         }
@@ -370,7 +395,10 @@ export class Pathfinder {
 
     if (movementClass === 'air') {
       if (sx === gx && sz === gz) return [{ tx: gx, tz: gz }];
-      return [{ tx: sx, tz: sz }, { tx: gx, tz: gz }];
+      return [
+        { tx: sx, tz: sz },
+        { tx: gx, tz: gz },
+      ];
     }
 
     if (!this.isTileWalkable(sx, sz, teamAlliance, movementClass)) {
@@ -451,9 +479,8 @@ export class Pathfinder {
           }
         }
 
-        const stepCost = (movementClass === 'ground' && this.map.biomes && this.map.biomes[nIdx] === BIOME.FORD)
-          ? cost * 1.25
-          : cost;
+        const stepCost =
+          movementClass === 'ground' && this.map.biomes && this.map.biomes[nIdx] === BIOME.FORD ? cost * 1.25 : cost;
         const tentativeG = curG + stepCost;
         if (this._openStamp[nIdx] !== stamp || tentativeG < this._gScore[nIdx]) {
           this._cameFrom[nIdx] = curIdx;
@@ -469,7 +496,7 @@ export class Pathfinder {
       }
     }
 
-    const endIdx = found ? goalIdx : (allowPartial ? closestIdx : -1);
+    const endIdx = found ? goalIdx : allowPartial ? closestIdx : -1;
     if (endIdx < 0 || endIdx === startIdx) return [];
 
     const reversed = [];

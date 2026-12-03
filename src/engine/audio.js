@@ -20,11 +20,7 @@ import {
   EXPANSION_VOICE_COOLDOWNS,
   playExpansionSynthFallback,
 } from './expansionAudio.js';
-import {
-  WAVE2_SFX_MANIFEST,
-  WAVE2_FACTION_AUDIO_PROFILES,
-  playWave2SynthFallback,
-} from './wave2Audio.js';
+import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, playWave2SynthFallback } from './wave2Audio.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
@@ -38,17 +34,25 @@ const variantUrls = (key) => [
 export const SFX_MANIFEST = {
   click: { urls: variantUrls('click'), gain: 0.48, jitter: 0.04, maxConcurrent: 1 },
   select: { urls: variantUrls('select'), gain: 0.45, jitter: 0.03, maxConcurrent: 1 },
-  order_move: { urls: variantUrls('order_move'), gain: 0.50, jitter: 0.03, maxConcurrent: 1 },
+  order_move: { urls: variantUrls('order_move'), gain: 0.5, jitter: 0.03, maxConcurrent: 1 },
   order_attack: { urls: variantUrls('order_attack'), gain: 0.56, jitter: 0.03, maxConcurrent: 1 },
   build_start: { urls: ['./assets/sfx/build_start.mp3'], gain: 0.62, jitter: 0.03, maxConcurrent: 1 },
   build_complete: {
-    urls: ['./assets/sfx/build_complete.mp3', './assets/sfx/build_complete_v2.mp3', './assets/sfx/build_complete_v3.mp3'],
+    urls: [
+      './assets/sfx/build_complete.mp3',
+      './assets/sfx/build_complete_v2.mp3',
+      './assets/sfx/build_complete_v3.mp3',
+    ],
     gain: 0.68,
     jitter: 0.02,
     maxConcurrent: 1,
   },
   research_complete: {
-    urls: ['./assets/sfx/research_complete.mp3', './assets/sfx/research_complete_v2.mp3', './assets/sfx/research_complete_v3.mp3'],
+    urls: [
+      './assets/sfx/research_complete.mp3',
+      './assets/sfx/research_complete_v2.mp3',
+      './assets/sfx/research_complete_v3.mp3',
+    ],
     gain: 0.68,
     jitter: 0.02,
     maxConcurrent: 1,
@@ -77,20 +81,59 @@ export const SFX_MANIFEST = {
     maxConcurrent: 2,
   },
   explosion_small: { urls: variantUrls('explosion_small'), gain: 0.66, jitter: 0.07, maxConcurrent: 2 },
-  explosion_big: { urls: variantUrls('explosion_big'), gain: 0.80, jitter: 0.05, maxConcurrent: 2 },
+  explosion_big: { urls: variantUrls('explosion_big'), gain: 0.8, jitter: 0.05, maxConcurrent: 2 },
   crystal_detonate: {
-    urls: ['./assets/sfx/crystal_detonate.mp3', './assets/sfx/crystal_detonate_v2.mp3', './assets/sfx/crystal_detonate_v3.mp3'],
+    urls: [
+      './assets/sfx/crystal_detonate.mp3',
+      './assets/sfx/crystal_detonate_v2.mp3',
+      './assets/sfx/crystal_detonate_v3.mp3',
+    ],
     gain: 0.78,
     jitter: 0.05,
     maxConcurrent: 2,
   },
-  wall_upgrade: { urls: ['./assets/sfx/wall_upgrade.mp3', './assets/sfx/wall_upgrade_v2.mp3'], gain: 0.68, jitter: 0.03, maxConcurrent: 2 },
-  relic_dropped: { urls: ['./assets/sfx/relic_dropped.mp3', './assets/sfx/relic_dropped_v2.mp3'], gain: 0.72, jitter: 0.03, maxConcurrent: 2 },
-  relic_stolen: { urls: ['./assets/sfx/relic_stolen.mp3', './assets/sfx/relic_stolen_v2.mp3'], gain: 0.78, jitter: 0.03, maxConcurrent: 1 },
-  sacred_pulse: { urls: ['./assets/sfx/sacred_pulse.mp3', './assets/sfx/sacred_pulse_v2.mp3'], gain: 0.62, jitter: 0.03, maxConcurrent: 2 },
-  repair_weld: { urls: ['./assets/sfx/repair_weld.mp3', './assets/sfx/repair_weld_v2.mp3'], gain: 0.56, jitter: 0.04, maxConcurrent: 2 },
-  shield_break: { urls: ['./assets/sfx/shield_break.mp3', './assets/sfx/shield_break_v2.mp3'], gain: 0.74, jitter: 0.04, maxConcurrent: 2 },
-  relay_capture: { urls: ['./assets/sfx/relay_capture.mp3', './assets/sfx/relay_capture_v2.mp3'], gain: 0.72, jitter: 0.03, maxConcurrent: 1 },
+  wall_upgrade: {
+    urls: ['./assets/sfx/wall_upgrade.mp3', './assets/sfx/wall_upgrade_v2.mp3'],
+    gain: 0.68,
+    jitter: 0.03,
+    maxConcurrent: 2,
+  },
+  relic_dropped: {
+    urls: ['./assets/sfx/relic_dropped.mp3', './assets/sfx/relic_dropped_v2.mp3'],
+    gain: 0.72,
+    jitter: 0.03,
+    maxConcurrent: 2,
+  },
+  relic_stolen: {
+    urls: ['./assets/sfx/relic_stolen.mp3', './assets/sfx/relic_stolen_v2.mp3'],
+    gain: 0.78,
+    jitter: 0.03,
+    maxConcurrent: 1,
+  },
+  sacred_pulse: {
+    urls: ['./assets/sfx/sacred_pulse.mp3', './assets/sfx/sacred_pulse_v2.mp3'],
+    gain: 0.62,
+    jitter: 0.03,
+    maxConcurrent: 2,
+  },
+  repair_weld: {
+    urls: ['./assets/sfx/repair_weld.mp3', './assets/sfx/repair_weld_v2.mp3'],
+    gain: 0.56,
+    jitter: 0.04,
+    maxConcurrent: 2,
+  },
+  shield_break: {
+    urls: ['./assets/sfx/shield_break.mp3', './assets/sfx/shield_break_v2.mp3'],
+    gain: 0.74,
+    jitter: 0.04,
+    maxConcurrent: 2,
+  },
+  relay_capture: {
+    urls: ['./assets/sfx/relay_capture.mp3', './assets/sfx/relay_capture_v2.mp3'],
+    gain: 0.72,
+    jitter: 0.03,
+    maxConcurrent: 1,
+  },
   alert: { urls: ['./assets/sfx/alert.mp3'], gain: 0.52, jitter: 0.02, maxConcurrent: 1 },
   ...EXPANSION_SFX_MANIFEST,
   ...WAVE2_SFX_MANIFEST,
@@ -169,7 +212,7 @@ export const FACTION_AUDIO_PROFILES = {
   ironbloom: {
     id: 'ironbloom',
     pitchMult: 0.93,
-    pitchRange: [0.90, 0.96],
+    pitchRange: [0.9, 0.96],
     eqType: 'peaking',
     eqFreq: 140,
     eqGain: 4.0,
@@ -207,14 +250,14 @@ export const FACTION_AUDIO_PROFILES = {
         { freq: 130, type: 'sine', amp: 0.65 },
         { freq: 260, type: 'sine', amp: 0.35 },
       ],
-      wet: 0.40,
+      wet: 0.4,
       combDelaySec: 0.0041,
       combFeedback: 0.36,
     },
   },
   chitin: {
     id: 'chitin',
-    pitchMult: 0.90,
+    pitchMult: 0.9,
     pitchRange: [0.86, 0.94],
     formants: [
       { freq: 520, gain: 5.0, q: 2.4 },
@@ -423,12 +466,14 @@ export class AudioEngine {
 
   _fetchDecodeVoice(fac, fileCue) {
     const url = `./assets/sfx/voices/${fac}/${fileCue}.mp3`;
-    const fallbackFac = fac === 'aurelia' ? 'glassbone' : (fac === 'rustborn' ? 'ironbloom' : null);
+    const fallbackFac = fac === 'aurelia' ? 'glassbone' : fac === 'rustborn' ? 'ironbloom' : null;
     return fetch(url)
       .then((res) => {
         if (res.ok) return res.arrayBuffer();
         if (fallbackFac) {
-          return fetch(`./assets/sfx/voices/${fallbackFac}/${fileCue}.mp3`).then((fb) => (fb.ok ? fb.arrayBuffer() : null));
+          return fetch(`./assets/sfx/voices/${fallbackFac}/${fileCue}.mp3`).then((fb) =>
+            fb.ok ? fb.arrayBuffer() : null
+          );
         }
         return null;
       })
@@ -902,11 +947,12 @@ export class AudioEngine {
     const ctx = this.ctx;
     const t0 = ctx.currentTime + delay;
     const src = ctx.createBufferSource();
-    src.buffer = opts.brown && this.brownNoiseBuffer
-      ? this.brownNoiseBuffer
-      : opts.warm && this.warmNoiseBuffer
-        ? this.warmNoiseBuffer
-        : this.noiseBuffer;
+    src.buffer =
+      opts.brown && this.brownNoiseBuffer
+        ? this.brownNoiseBuffer
+        : opts.warm && this.warmNoiseBuffer
+          ? this.warmNoiseBuffer
+          : this.noiseBuffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = filterType;
@@ -1036,8 +1082,8 @@ export class AudioEngine {
     if (fac === 'glassbone') {
       // Sleek crystalline AI ascending tri-pip
       emitChirpTone('sine', 960, 960, 0.028, 0.042, 0);
-      emitChirpTone('sine', 1440, 1440, 0.030, 0.045, 0.028);
-      emitChirpTone('sine', 1920, 1920, 0.040, 0.036, 0.056);
+      emitChirpTone('sine', 1440, 1440, 0.03, 0.045, 0.028);
+      emitChirpTone('sine', 1920, 1920, 0.04, 0.036, 0.056);
       return 0.085;
     }
 
@@ -1191,7 +1237,7 @@ export class AudioEngine {
       combDelay.connect(combWet);
 
       const outGain = ctx.createGain();
-      outGain.gain.value = 0.90;
+      outGain.gain.value = 0.9;
 
       modSum.connect(outGain);
       combWet.connect(outGain);
@@ -1299,11 +1345,17 @@ export class AudioEngine {
 
     return () => {
       for (const osc of oscs) {
-        try { osc.stop(); } catch {}
-        try { osc.disconnect(); } catch {}
+        try {
+          osc.stop();
+        } catch {}
+        try {
+          osc.disconnect();
+        } catch {}
       }
       for (const node of cleanupNodes) {
-        try { node.disconnect(); } catch {}
+        try {
+          node.disconnect();
+        } catch {}
       }
     };
   }
@@ -1369,7 +1421,10 @@ export class AudioEngine {
     if (this._voicePlaying || this._voiceQueue.length === 0) return;
     if (!this.ctx || this.ctx.state !== 'running') {
       if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().then(() => this._drainVoiceQueue()).catch(() => {});
+        this.ctx
+          .resume()
+          .then(() => this._drainVoiceQueue())
+          .catch(() => {});
       }
       return;
     }
@@ -1388,52 +1443,53 @@ export class AudioEngine {
       }
     };
 
-    this._loadVoiceBuffer(next.faction, next.cue).then((buf) => {
-      if (!this.ctx || this.ctx.state !== 'running' || this.muted) {
+    this._loadVoiceBuffer(next.faction, next.cue)
+      .then((buf) => {
+        if (!this.ctx || this.ctx.state !== 'running' || this.muted) {
+          finish();
+          return;
+        }
+
+        const chirpDelay = this._playVoiceChirp(next.faction);
+
+        if (!buf) {
+          // Fallback: tactical chirp + synthetic alert tone if voice MP3 unavailable
+          this.playRadarPing(next.cue === 'under_attack' ? 'attack' : 'enemy', next.faction);
+          setTimeout(finish, 420);
+          return;
+        }
+
+        const cacheKey = `${next.faction}/${next.cue}`;
+        const variants = this._voiceVariants.get(cacheKey);
+        const chosenBuf =
+          variants && variants.length > 1 ? variants[this._pickVariant(`voice_${cacheKey}`, variants)] || buf : buf;
+
+        const src = this.ctx.createBufferSource();
+        src.buffer = chosenBuf;
+        const rate = FACTION_AUDIO_PROFILES[next.faction]?.vocoder?.playbackRate ?? 1.0;
+        const playDur = chosenBuf.duration / Math.max(0.5, rate);
+        const startAt = this.ctx.currentTime + chirpDelay;
+        const stopAt = startAt + playDur;
+
+        const cleanup = this._buildRoboticVocoderChain(src, next.faction, stopAt);
+
+        let settled = false;
+        const onDone = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          finish();
+        };
+
+        src.onended = onDone;
+        src.start(startAt);
+
+        // Safety fallback in case browser skips onended
+        setTimeout(onDone, Math.ceil((chirpDelay + playDur + 0.35) * 1000));
+      })
+      .catch(() => {
         finish();
-        return;
-      }
-
-      const chirpDelay = this._playVoiceChirp(next.faction);
-
-      if (!buf) {
-        // Fallback: tactical chirp + synthetic alert tone if voice MP3 unavailable
-        this.playRadarPing(next.cue === 'under_attack' ? 'attack' : 'enemy', next.faction);
-        setTimeout(finish, 420);
-        return;
-      }
-
-      const cacheKey = `${next.faction}/${next.cue}`;
-      const variants = this._voiceVariants.get(cacheKey);
-      const chosenBuf = variants && variants.length > 1
-        ? (variants[this._pickVariant(`voice_${cacheKey}`, variants)] || buf)
-        : buf;
-
-      const src = this.ctx.createBufferSource();
-      src.buffer = chosenBuf;
-      const rate = FACTION_AUDIO_PROFILES[next.faction]?.vocoder?.playbackRate ?? 1.0;
-      const playDur = chosenBuf.duration / Math.max(0.5, rate);
-      const startAt = this.ctx.currentTime + chirpDelay;
-      const stopAt = startAt + playDur;
-
-      const cleanup = this._buildRoboticVocoderChain(src, next.faction, stopAt);
-
-      let settled = false;
-      const onDone = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        finish();
-      };
-
-      src.onended = onDone;
-      src.start(startAt);
-
-      // Safety fallback in case browser skips onended
-      setTimeout(onDone, Math.ceil((chirpDelay + playDur + 0.35) * 1000));
-    }).catch(() => {
-      finish();
-    });
+      });
   }
 
   /* ==========================================================================
@@ -1483,7 +1539,11 @@ export class AudioEngine {
     this.unlock();
     if (!this._ready('testPing', 0.05)) return;
     const fac = normalizeFaction(faction, this.localFaction);
-    if (this._playSample('select', { gain: 0.85, airFreq: 14500, reverb: 0.25, faction: fac, ignoreGlobalCap: true }) !== 'missing') return;
+    if (
+      this._playSample('select', { gain: 0.85, airFreq: 14500, reverb: 0.25, faction: fac, ignoreGlobalCap: true }) !==
+      'missing'
+    )
+      return;
     const pm = this._factionPitch(fac);
     this._playTone('sine', 110 * pm, 52 * pm, 0.14, 0.16, 0, { drive: true, faction: fac });
     this._playTone('triangle', 330 * pm, 330 * pm, 0.18, 0.09, 0.01, { filterFreq: 1400, reverb: 0.35, faction: fac });
@@ -1516,14 +1576,30 @@ export class AudioEngine {
     if (res !== 'missing') return;
     const pm = this._factionPitch(faction);
     const g = sp.gain;
-    this._playTone('sine', 115 * pm, 46 * pm, 0.09, 0.18 * g, 0, { drive: true, pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playFilteredNoise('bandpass', 780 * pm, 340 * pm, 1.0, 0.075, 0.085 * g, 0.01, { warm: true, pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playTone('triangle', 165 * pm, 245 * pm, 0.095, 0.085 * g, 0.025, { filterFreq: 750, reverb: 0.2, pan: sp.pan, airFreq: sp.airFreq, faction });
+    this._playTone('sine', 115 * pm, 46 * pm, 0.09, 0.18 * g, 0, {
+      drive: true,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
+    this._playFilteredNoise('bandpass', 780 * pm, 340 * pm, 1.0, 0.075, 0.085 * g, 0.01, {
+      warm: true,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
+    this._playTone('triangle', 165 * pm, 245 * pm, 0.095, 0.085 * g, 0.025, {
+      filterFreq: 750,
+      reverb: 0.2,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
   }
 
   playBuildComplete(a, b, c) {
     const { faction, x, z } = this._parseFactionSpatialArgs(a, b, c);
-    const sp = this._spatialParams(x, z, { maxDist: 105, minGain: 0.55, panScale: 0.50 });
+    const sp = this._spatialParams(x, z, { maxDist: 105, minGain: 0.55, panScale: 0.5 });
     if (!this._ready('buildComplete', 0.12)) return;
     const res = this._playSample('build_complete', {
       gain: sp.gain,
@@ -1537,16 +1613,46 @@ export class AudioEngine {
     if (res !== 'missing') return;
     const pm = this._factionPitch(faction);
     const g = sp.gain;
-    this._playTone('sine', 96 * pm, 36 * pm, 0.18, 0.22 * g, 0, { drive: true, pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playFilteredNoise('lowpass', 620, 160, 1.0, 0.15, 0.10 * g, 0, { brown: true, pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playTone('triangle', 220 * pm, 220 * pm, 0.26, 0.10 * g, 0.025, { filterFreq: 1250, filterEnd: 520, reverb: 0.4, pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playTone('triangle', 330 * pm, 330 * pm, 0.28, 0.095 * g, 0.075, { detune: 5, filterFreq: 1250, filterEnd: 520, reverb: 0.45, pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playTone('sine', 440 * pm, 440 * pm, 0.34, 0.10 * g, 0.13, { reverb: 0.5, pan: sp.pan, airFreq: sp.airFreq, faction });
+    this._playTone('sine', 96 * pm, 36 * pm, 0.18, 0.22 * g, 0, {
+      drive: true,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
+    this._playFilteredNoise('lowpass', 620, 160, 1.0, 0.15, 0.1 * g, 0, {
+      brown: true,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
+    this._playTone('triangle', 220 * pm, 220 * pm, 0.26, 0.1 * g, 0.025, {
+      filterFreq: 1250,
+      filterEnd: 520,
+      reverb: 0.4,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
+    this._playTone('triangle', 330 * pm, 330 * pm, 0.28, 0.095 * g, 0.075, {
+      detune: 5,
+      filterFreq: 1250,
+      filterEnd: 520,
+      reverb: 0.45,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
+    this._playTone('sine', 440 * pm, 440 * pm, 0.34, 0.1 * g, 0.13, {
+      reverb: 0.5,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
   }
 
   playUnitReady(a, b, c) {
     const { faction, x, z } = this._parseFactionSpatialArgs(a, b, c);
-    const sp = this._spatialParams(x, z, { maxDist: 96, minGain: 0.55, panScale: 0.50 });
+    const sp = this._spatialParams(x, z, { maxDist: 96, minGain: 0.55, panScale: 0.5 });
     if (!this._ready('unitReady', 0.15)) return;
     const res = this._playSample('promote', {
       gain: 0.72 * sp.gain,
@@ -1560,8 +1666,18 @@ export class AudioEngine {
     if (res !== 'missing') return;
     const pm = this._factionPitch(faction);
     const g = sp.gain;
-    this._playTone('triangle', 260 * pm, 390 * pm, 0.12, 0.09 * g, 0, { filterFreq: 1400, pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playTone('sine', 520 * pm, 520 * pm, 0.18, 0.08 * g, 0.06, { reverb: 0.3, pan: sp.pan, airFreq: sp.airFreq, faction });
+    this._playTone('triangle', 260 * pm, 390 * pm, 0.12, 0.09 * g, 0, {
+      filterFreq: 1400,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
+    this._playTone('sine', 520 * pm, 520 * pm, 0.18, 0.08 * g, 0.06, {
+      reverb: 0.3,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
   }
 
   playResearchComplete(faction = this.localFaction) {
@@ -1576,28 +1692,50 @@ export class AudioEngine {
     this._playFactionAccent('build', fac);
     if (res !== 'missing') return;
     const pm = this._factionPitch(fac);
-    this._playTone('sine', 293.66 * pm, 293.66 * pm, 0.20, 0.095, 0, { filterFreq: 1900, reverb: 0.35, faction: fac });
+    this._playTone('sine', 293.66 * pm, 293.66 * pm, 0.2, 0.095, 0, { filterFreq: 1900, reverb: 0.35, faction: fac });
     this._playTone('sine', 440 * pm, 440 * pm, 0.22, 0.095, 0.07, { filterFreq: 1900, reverb: 0.4, faction: fac });
-    this._playFM(587.33 * pm, 587.33 * pm, 293.66 * pm, 90, 0.30, 0.09, 0.14, { filterFreq: 1900, reverb: 0.5, faction: fac });
+    this._playFM(587.33 * pm, 587.33 * pm, 293.66 * pm, 90, 0.3, 0.09, 0.14, {
+      filterFreq: 1900,
+      reverb: 0.5,
+      faction: fac,
+    });
   }
 
   playPromote(faction = this.localFaction) {
     if (!this._ready('promote', 0.18)) return;
     const fac = normalizeFaction(faction, this.localFaction);
-    if (this._playSample('promote', { airFreq: 14500, reverb: 0.2, faction: fac, ignoreGlobalCap: true }) !== 'missing') return;
+    if (this._playSample('promote', { airFreq: 14500, reverb: 0.2, faction: fac, ignoreGlobalCap: true }) !== 'missing')
+      return;
     const pm = this._factionPitch(fac);
     this._playTone('sine', 98 * pm, 49 * pm, 0.14, 0.16, 0, { drive: true, faction: fac });
-    this._playTone('triangle', 261.63 * pm, 261.63 * pm, 0.18, 0.10, 0.02, { filterFreq: 1100, reverb: 0.35, faction: fac });
-    this._playTone('triangle', 392.0 * pm, 392.0 * pm, 0.28, 0.11, 0.10, { detune: 6, filterFreq: 1350, reverb: 0.45, faction: fac });
+    this._playTone('triangle', 261.63 * pm, 261.63 * pm, 0.18, 0.1, 0.02, {
+      filterFreq: 1100,
+      reverb: 0.35,
+      faction: fac,
+    });
+    this._playTone('triangle', 392.0 * pm, 392.0 * pm, 0.28, 0.11, 0.1, {
+      detune: 6,
+      filterFreq: 1350,
+      reverb: 0.45,
+      faction: fac,
+    });
   }
 
   playReconSweep(faction = this.localFaction) {
     if (!this._ready('reconSweep', 0.25)) return;
     const fac = normalizeFaction(faction, this.localFaction);
-    if (this._playSample('recon_sweep', { airFreq: 14500, reverb: 0.22, faction: fac, ignoreGlobalCap: true }) !== 'missing') return;
+    if (
+      this._playSample('recon_sweep', { airFreq: 14500, reverb: 0.22, faction: fac, ignoreGlobalCap: true }) !==
+      'missing'
+    )
+      return;
     const pm = this._factionPitch(fac);
-    this._playTone('sine', 520 * pm, 515 * pm, 0.38, 0.10, 0.02, { attack: 0.015, reverb: 0.5, faction: fac });
-    this._playFilteredNoise('bandpass', 900 * pm, 1600 * pm, 1.4, 0.28, 0.055, 0, { warm: true, reverb: 0.35, faction: fac });
+    this._playTone('sine', 520 * pm, 515 * pm, 0.38, 0.1, 0.02, { attack: 0.015, reverb: 0.5, faction: fac });
+    this._playFilteredNoise('bandpass', 900 * pm, 1600 * pm, 1.4, 0.28, 0.055, 0, {
+      warm: true,
+      reverb: 0.35,
+      faction: fac,
+    });
   }
 
   playPower(kind = 'recon', x, z, faction = this.localFaction) {
@@ -1636,8 +1774,20 @@ export class AudioEngine {
       faction: fac,
       ignoreGlobalCap: true,
     });
-    this._playTone('sine', 160 * pm, 24, 0.65, 0.26 * g, 0, { drive: true, reverb: 0.45, pan: sp.pan, airFreq: sp.airFreq, faction: fac });
-    this._playFM(680 * pm, 140 * pm, 120 * pm, 260, 0.48, 0.14 * g, 0.02, { filterFreq: 2400, reverb: 0.5, pan: sp.pan, airFreq: sp.airFreq, faction: fac });
+    this._playTone('sine', 160 * pm, 24, 0.65, 0.26 * g, 0, {
+      drive: true,
+      reverb: 0.45,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction: fac,
+    });
+    this._playFM(680 * pm, 140 * pm, 120 * pm, 260, 0.48, 0.14 * g, 0.02, {
+      filterFreq: 2400,
+      reverb: 0.5,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction: fac,
+    });
     this._playFactionAccent('explosion', fac, sp);
   }
 
@@ -1655,25 +1805,47 @@ export class AudioEngine {
     const optsWarm = { warm: true, pan: sp.pan, airFreq: sp.airFreq, faction };
 
     this._playTone('sine', 78 * jit, 46 * jit, 0.09, 0.065 * g, 0, { pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playFilteredNoise('bandpass', 320 * jit, 240, 0.85, 0.044, 0.070 * g, 0.0, optsBrown);
-    this._playFilteredNoise('bandpass', 560 * jit, 380, 0.85, 0.036, 0.060 * g, 0.045, optsWarm);
-    this._playFilteredNoise('bandpass', 820 * jit, 520, 0.85, 0.030, 0.048 * g, 0.095, optsWarm);
-    this._playTone('triangle', 165 * jit, 95, 0.048, 0.030 * g, 0.075, { filterFreq: 420, pan: sp.pan, airFreq: sp.airFreq, faction });
+    this._playFilteredNoise('bandpass', 320 * jit, 240, 0.85, 0.044, 0.07 * g, 0.0, optsBrown);
+    this._playFilteredNoise('bandpass', 560 * jit, 380, 0.85, 0.036, 0.06 * g, 0.045, optsWarm);
+    this._playFilteredNoise('bandpass', 820 * jit, 520, 0.85, 0.03, 0.048 * g, 0.095, optsWarm);
+    this._playTone('triangle', 165 * jit, 95, 0.048, 0.03 * g, 0.075, {
+      filterFreq: 420,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
   }
 
   playUnload(x, z, faction = null) {
     const sp = this._spatialParams(x, z, { maxDist: 52, minGain: 0.0, panScale: 0.65 });
     if (!sp.audible) return;
-    if (!this._ready('unload', 0.30)) return;
+    if (!this._ready('unload', 0.3)) return;
 
     const res = this._playSample('unload', { gain: sp.gain, pan: sp.pan, airFreq: sp.airFreq, faction });
     if (res !== 'missing') return;
 
     const g = sp.gain;
-    this._playFilteredNoise('lowpass', 520, 150, 0.9, 0.36, 0.11 * g, 0, { brown: true, pan: sp.pan, airFreq: sp.airFreq, faction });
+    this._playFilteredNoise('lowpass', 520, 150, 0.9, 0.36, 0.11 * g, 0, {
+      brown: true,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
     this._playTone('sine', 110, 48, 0.12, 0.09 * g, 0.01, { drive: true, pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playTone('sine', 293.66, 293.66, 0.14, 0.055 * g, 0.08, { filterFreq: 1200, reverb: 0.25, pan: sp.pan, airFreq: sp.airFreq, faction });
-    this._playTone('triangle', 440, 440, 0.18, 0.05 * g, 0.16, { filterFreq: 1200, reverb: 0.3, pan: sp.pan, airFreq: sp.airFreq, faction });
+    this._playTone('sine', 293.66, 293.66, 0.14, 0.055 * g, 0.08, {
+      filterFreq: 1200,
+      reverb: 0.25,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
+    this._playTone('triangle', 440, 440, 0.18, 0.05 * g, 0.16, {
+      filterFreq: 1200,
+      reverb: 0.3,
+      pan: sp.pan,
+      airFreq: sp.airFreq,
+      faction,
+    });
   }
 
   /* ==========================================================================
@@ -1697,11 +1869,12 @@ export class AudioEngine {
     if (!sp.audible) return;
     if (!this._ready(`shot_${kind}_${fac || 'n'}`, kind === 'tracer' ? 0.045 : 0.06)) return;
 
-    const sampleKey = kind === 'chem' || kind === 'acid' || kind === 'bio'
-      ? 'shot_flame'
-      : SFX_MANIFEST[`shot_${kind}`]
-        ? `shot_${kind}`
-        : 'shot_tracer';
+    const sampleKey =
+      kind === 'chem' || kind === 'acid' || kind === 'bio'
+        ? 'shot_flame'
+        : SFX_MANIFEST[`shot_${kind}`]
+          ? `shot_${kind}`
+          : 'shot_tracer';
     const rate = kind === 'chem' || kind === 'acid' || kind === 'bio' ? 1.25 : 1.0;
     const res = this._playSample(sampleKey, {
       gain: sp.gain,
@@ -1723,40 +1896,113 @@ export class AudioEngine {
     const airFreq = sp.airFreq;
 
     if (kind === 'prism') {
-      this._playTone('triangle', 160 * pm, 480 * pm, 0.075, 0.09 * g, 0, { filterFreq: 1400, pan, airFreq, faction: fac });
-      this._playTone('sine', 130 * pm, 32, 0.20, 0.22 * g, 0.02, { drive: true, pan, airFreq, faction: fac });
-      this._playFM(640 * jit, 190 * pm, 180 * pm, 160, 0.24, 0.12 * g, 0.025, { filterFreq: 2200, reverb: 0.42, pan, airFreq, faction: fac });
-      this._playFilteredNoise('bandpass', 1800 * pm, 520, 1.3, 0.16, 0.09 * g, 0.025, { warm: true, reverb: 0.35, pan, airFreq, faction: fac });
+      this._playTone('triangle', 160 * pm, 480 * pm, 0.075, 0.09 * g, 0, {
+        filterFreq: 1400,
+        pan,
+        airFreq,
+        faction: fac,
+      });
+      this._playTone('sine', 130 * pm, 32, 0.2, 0.22 * g, 0.02, { drive: true, pan, airFreq, faction: fac });
+      this._playFM(640 * jit, 190 * pm, 180 * pm, 160, 0.24, 0.12 * g, 0.025, {
+        filterFreq: 2200,
+        reverb: 0.42,
+        pan,
+        airFreq,
+        faction: fac,
+      });
+      this._playFilteredNoise('bandpass', 1800 * pm, 520, 1.3, 0.16, 0.09 * g, 0.025, {
+        warm: true,
+        reverb: 0.35,
+        pan,
+        airFreq,
+        faction: fac,
+      });
     } else if (kind === 'rail') {
       this._playFilteredNoise('highpass', 2400 * pm, 750, 0.9, 0.014, 0.18 * g, 0, { pan, airFreq, faction: fac });
       this._playTone('sine', 120 * pm, 22, 0.28, 0.28 * g, 0.01, { drive: true, pan, airFreq, faction: fac });
-      this._playFM(240 * jit, 58, 95, 220, 0.24, 0.18 * g, 0.015, { filterFreq: 1900, drive: true, reverb: 0.45, pan, airFreq, faction: fac });
-      this._playFilteredNoise('lowpass', 1350, 160, 1.0, 0.26, 0.20 * g, 0.02, { warm: true, drive: true, reverb: 0.48, pan, airFreq, faction: fac });
+      this._playFM(240 * jit, 58, 95, 220, 0.24, 0.18 * g, 0.015, {
+        filterFreq: 1900,
+        drive: true,
+        reverb: 0.45,
+        pan,
+        airFreq,
+        faction: fac,
+      });
+      this._playFilteredNoise('lowpass', 1350, 160, 1.0, 0.26, 0.2 * g, 0.02, {
+        warm: true,
+        drive: true,
+        reverb: 0.48,
+        pan,
+        airFreq,
+        faction: fac,
+      });
     } else if (kind === 'swarm') {
       for (let i = 0; i < 4; i++) {
         const d = i * 0.044;
         this._playTone('sine', 165 * jit, 74, 0.032, 0.065 * g, d, { pan, airFreq, faction: fac });
       }
-      this._playFilteredNoise('bandpass', 360 * jit, 680 * jit, 0.9, 0.22, 0.10 * g, 0.01, { warm: true, reverb: 0.25, pan, airFreq, faction: fac });
+      this._playFilteredNoise('bandpass', 360 * jit, 680 * jit, 0.9, 0.22, 0.1 * g, 0.01, {
+        warm: true,
+        reverb: 0.25,
+        pan,
+        airFreq,
+        faction: fac,
+      });
     } else if (kind === 'missile') {
       this._playTone('sine', 150 * jit, 62, 0.06, 0.12 * g, 0, { drive: true, pan, airFreq, faction: fac });
-      this._playFilteredNoise('bandpass', 420 * jit, 1280 * jit, 0.85, 0.22, 0.13 * g, 0.01, { warm: true, reverb: 0.25, pan, airFreq, faction: fac });
+      this._playFilteredNoise('bandpass', 420 * jit, 1280 * jit, 0.85, 0.22, 0.13 * g, 0.01, {
+        warm: true,
+        reverb: 0.25,
+        pan,
+        airFreq,
+        faction: fac,
+      });
     } else if (kind === 'flame') {
       this._playTone('sine', 76 * jit, 48, 0.18, 0.08 * g, 0, { drive: true, pan, airFreq, faction: fac });
-      this._playFilteredNoise('lowpass', 660 * jit, 240, 0.9, 0.22, 0.15 * g, 0, { brown: true, reverb: 0.2, pan, airFreq, faction: fac });
+      this._playFilteredNoise('lowpass', 660 * jit, 240, 0.9, 0.22, 0.15 * g, 0, {
+        brown: true,
+        reverb: 0.2,
+        pan,
+        airFreq,
+        faction: fac,
+      });
     } else if (kind === 'mortar') {
-      this._playTone('sine', 98 * jit, 24, 0.30, 0.26 * g, 0, { drive: true, reverb: 0.35, pan, airFreq, faction: fac });
+      this._playTone('sine', 98 * jit, 24, 0.3, 0.26 * g, 0, { drive: true, reverb: 0.35, pan, airFreq, faction: fac });
       this._playTone('triangle', 210 * jit, 120, 0.12, 0.11 * g, 0.01, { filterFreq: 680, pan, airFreq, faction: fac });
-      this._playFilteredNoise('lowpass', 680, 140, 0.95, 0.26, 0.20 * g, 0, { brown: true, drive: true, reverb: 0.4, pan, airFreq, faction: fac });
+      this._playFilteredNoise('lowpass', 680, 140, 0.95, 0.26, 0.2 * g, 0, {
+        brown: true,
+        drive: true,
+        reverb: 0.4,
+        pan,
+        airFreq,
+        faction: fac,
+      });
     } else if (kind === 'shell') {
-      this._playTone('sine', 140 * jit, 30, 0.20, 0.24 * g, 0, { drive: true, pan, airFreq, faction: fac });
-      this._playFM(240 * jit, 95, 140, 110, 0.08, 0.10 * g, 0, { filterFreq: 900, pan, airFreq, faction: fac });
-      this._playFilteredNoise('lowpass', 880 * jit, 115, 1.0, 0.24, 0.19 * g, 0, { warm: true, drive: true, reverb: 0.32, pan, airFreq, faction: fac });
+      this._playTone('sine', 140 * jit, 30, 0.2, 0.24 * g, 0, { drive: true, pan, airFreq, faction: fac });
+      this._playFM(240 * jit, 95, 140, 110, 0.08, 0.1 * g, 0, { filterFreq: 900, pan, airFreq, faction: fac });
+      this._playFilteredNoise('lowpass', 880 * jit, 115, 1.0, 0.24, 0.19 * g, 0, {
+        warm: true,
+        drive: true,
+        reverb: 0.32,
+        pan,
+        airFreq,
+        faction: fac,
+      });
     } else if (kind === 'chem' || kind === 'acid' || kind === 'bio') {
-      this._playFilteredNoise('bandpass', 980 * jit, 420, 1.0, 0.15, 0.10 * g, 0, { warm: true, pan, airFreq, faction: fac });
+      this._playFilteredNoise('bandpass', 980 * jit, 420, 1.0, 0.15, 0.1 * g, 0, {
+        warm: true,
+        pan,
+        airFreq,
+        faction: fac,
+      });
     } else {
-      this._playTone('sine', 185 * jit, 52, 0.042, 0.10 * g, 0, { drive: true, pan, airFreq, faction: fac });
-      this._playFilteredNoise('bandpass', 1450 * jit, 420, 0.85, 0.024, 0.095 * g, 0, { warm: true, pan, airFreq, faction: fac });
+      this._playTone('sine', 185 * jit, 52, 0.042, 0.1 * g, 0, { drive: true, pan, airFreq, faction: fac });
+      this._playFilteredNoise('bandpass', 1450 * jit, 420, 0.85, 0.024, 0.095 * g, 0, {
+        warm: true,
+        pan,
+        airFreq,
+        faction: fac,
+      });
     }
   }
 
@@ -1780,7 +2026,13 @@ export class AudioEngine {
     const g = sp.gain;
     const pan = sp.pan;
     const airFreq = sp.airFreq;
-    this._playTone('sine', (big ? 130 : 155) * pm, 22, big ? 0.44 : 0.28, (big ? 0.30 : 0.22) * g, 0, { drive: true, reverb: 0.4, pan, airFreq, faction: fac });
+    this._playTone('sine', (big ? 130 : 155) * pm, 22, big ? 0.44 : 0.28, (big ? 0.3 : 0.22) * g, 0, {
+      drive: true,
+      reverb: 0.4,
+      pan,
+      airFreq,
+      faction: fac,
+    });
     this._playTone('triangle', (big ? 820 : 680) * pm, 85, big ? 0.36 : 0.24, 0.11 * g, 0.01, {
       filterType: 'lowpass',
       filterFreq: 1450,
@@ -1790,7 +2042,13 @@ export class AudioEngine {
       airFreq,
       faction: fac,
     });
-    this._playFilteredNoise('bandpass', 1800, 700, 1.2, big ? 0.24 : 0.15, 0.09 * g, 0.015, { warm: true, reverb: 0.35, pan, airFreq, faction: fac });
+    this._playFilteredNoise('bandpass', 1800, 700, 1.2, big ? 0.24 : 0.15, 0.09 * g, 0.015, {
+      warm: true,
+      reverb: 0.35,
+      pan,
+      airFreq,
+      faction: fac,
+    });
   }
 
   playExplosion(bigOrKind = false, x, z, faction = null) {
@@ -1814,7 +2072,12 @@ export class AudioEngine {
         this.playBuildingCollapse(x, z, faction);
         return;
       }
-      big = blastKind === 'big' || blastKind === 'heavy_armor' || blastKind === 'fuel_thermobaric' || blastKind === 'air_crash' || blastKind === 'large';
+      big =
+        blastKind === 'big' ||
+        blastKind === 'heavy_armor' ||
+        blastKind === 'fuel_thermobaric' ||
+        blastKind === 'air_crash' ||
+        blastKind === 'large';
     }
 
     const fac = faction ? normalizeFaction(faction, this.localFaction) : null;
@@ -1850,7 +2113,13 @@ export class AudioEngine {
       airFreq,
       faction: fac,
     });
-    this._playFilteredNoise('bandpass', 1450 * jit, 320, 1.1, dur * 0.48, g * 0.42, 0.045, { warm: true, reverb: 0.35, pan, airFreq, faction: fac });
+    this._playFilteredNoise('bandpass', 1450 * jit, 320, 1.1, dur * 0.48, g * 0.42, 0.045, {
+      warm: true,
+      reverb: 0.35,
+      pan,
+      airFreq,
+      faction: fac,
+    });
   }
 
   playCrystalDetonate(x, z, faction = null) {
@@ -1871,11 +2140,18 @@ export class AudioEngine {
     const g = sp.gain;
     const pan = sp.pan;
     const airFreq = sp.airFreq;
-    this._playTone('sine', 105, 20, 0.56, 0.30 * g, 0, { drive: true, pan, airFreq, faction: fac });
-    this._playFilteredNoise('lowpass', 1100, 140, 0.95, 0.50, 0.24 * g, 0, { brown: true, drive: true, reverb: 0.48, pan, airFreq, faction: fac });
+    this._playTone('sine', 105, 20, 0.56, 0.3 * g, 0, { drive: true, pan, airFreq, faction: fac });
+    this._playFilteredNoise('lowpass', 1100, 140, 0.95, 0.5, 0.24 * g, 0, {
+      brown: true,
+      drive: true,
+      reverb: 0.48,
+      pan,
+      airFreq,
+      faction: fac,
+    });
     this._playTone('sine', 740, 520, 0.24, 0.075 * g, 0.01, { reverb: 0.45, pan, airFreq, faction: fac });
     this._playTone('sine', 1110, 780, 0.22, 0.055 * g, 0.03, { reverb: 0.5, pan, airFreq, faction: fac });
-    this._playTone('sine', 1480, 960, 0.20, 0.04 * g, 0.05, { reverb: 0.5, pan, airFreq, faction: fac });
+    this._playTone('sine', 1480, 960, 0.2, 0.04 * g, 0.05, { reverb: 0.5, pan, airFreq, faction: fac });
   }
 
   playDroneLaunch(a, b, c) {
@@ -1890,7 +2166,7 @@ export class AudioEngine {
       // Heavy pneumatic launch bay + turbine spool
       this._playFilteredNoise('bandpass', 1100, 420, 1.5, 0.12, 0.08 * g, 0, { ...opts, warm: true });
       this._playTone('sawtooth', 140, 340, 0.18, 0.07 * g, 0.015, { ...opts, filterFreq: 860, drive: true });
-      this._playTone('sine', 92, 48, 0.09, 0.10 * g, 0, { ...opts, drive: true });
+      this._playTone('sine', 92, 48, 0.09, 0.1 * g, 0, { ...opts, drive: true });
     } else if (faction === 'glassbone') {
       // Sleek electromagnetic rail-catapult zip + crystalline shimmer
       this._playFM(520, 1480, 260, 180, 0.16, 0.075 * g, 0, { ...opts, filterFreq: 3400, reverb: 0.22 });
@@ -1943,23 +2219,37 @@ export class AudioEngine {
       faction,
     });
     this._playTone('sine', 74, 19, 0.78, 0.26 * g, 0, { ...opts, drive: true, reverb: 0.35 });
-    this._playFilteredNoise('lowpass', 580, 95, 0.85, 0.82, 0.24 * g, 0.02, { ...opts, brown: true, drive: true, reverb: 0.45 });
+    this._playFilteredNoise('lowpass', 580, 95, 0.85, 0.82, 0.24 * g, 0.02, {
+      ...opts,
+      brown: true,
+      drive: true,
+      reverb: 0.45,
+    });
     this._playFilteredNoise('bandpass', 1320, 290, 1.2, 0.46, 0.11 * g, 0.12, { ...opts, warm: true, reverb: 0.35 });
     this._playFM(165, 62, 48, 95, 0.36, 0.08 * g, 0.04, { ...opts, filterFreq: 640 });
   }
 
   playCraterImpact(x, z, size = 1.0, faction = null) {
     const scale = clamp(Number(size) || 1.0, 0.6, 2.5);
-    const sp = this._spatialParams(x, z, { maxDist: 96, minGain: 0.08, panScale: 0.70 });
+    const sp = this._spatialParams(x, z, { maxDist: 96, minGain: 0.08, panScale: 0.7 });
     if (!sp.audible) return;
-    if (!this._ready('craterImpact', 0.10)) return;
+    if (!this._ready('craterImpact', 0.1)) return;
 
     const g = sp.gain * clamp(0.75 + scale * 0.22, 0.75, 1.25);
     const opts = { pan: sp.pan, airFreq: sp.airFreq, faction };
     // Earth-shaking seismic thud + shattered concrete/asphalt scatter
-    this._playTone('sine', 86 / Math.sqrt(scale), 18, 0.42 * Math.sqrt(scale), 0.28 * g, 0, { ...opts, drive: true, reverb: 0.32 });
-    this._playFilteredNoise('lowpass', 660, 110, 0.9, 0.36, 0.18 * g, 0.01, { ...opts, brown: true, drive: true, reverb: 0.35 });
-    this._playFilteredNoise('bandpass', 1650, 480, 1.3, 0.20, 0.075 * g, 0.05, { ...opts, warm: true });
+    this._playTone('sine', 86 / Math.sqrt(scale), 18, 0.42 * Math.sqrt(scale), 0.28 * g, 0, {
+      ...opts,
+      drive: true,
+      reverb: 0.32,
+    });
+    this._playFilteredNoise('lowpass', 660, 110, 0.9, 0.36, 0.18 * g, 0.01, {
+      ...opts,
+      brown: true,
+      drive: true,
+      reverb: 0.35,
+    });
+    this._playFilteredNoise('bandpass', 1650, 480, 1.3, 0.2, 0.075 * g, 0.05, { ...opts, warm: true });
   }
 
   playRadarPing(kind = 'enemy', faction = this.localFaction) {
@@ -1988,13 +2278,13 @@ export class AudioEngine {
     if (k === 'unit_attack') {
       // Amber tactical distress pip
       this._playTone('triangle', 580 * pm, 460 * pm, 0.09, 0.09, 0, { ...opts, filterFreq: 1700 });
-      this._playTone('sine', 460 * pm, 460 * pm, 0.10, 0.07, 0.10, opts);
+      this._playTone('sine', 460 * pm, 460 * pm, 0.1, 0.07, 0.1, opts);
       return;
     }
 
     if (k === 'superweapon') {
       // Resonant strategic alert chime
-      this._playTone('sine', 440 * pm, 660 * pm, 0.14, 0.10, 0, opts);
+      this._playTone('sine', 440 * pm, 660 * pm, 0.14, 0.1, 0, opts);
       this._playTone('sine', 880 * pm, 1320 * pm, 0.22, 0.09, 0.08, { ...opts, reverb: 0.42 });
       return;
     }
@@ -2023,7 +2313,7 @@ export class AudioEngine {
     if (!this.ctx || !this.sfxGain) return false;
     return Boolean(
       playExpansionSynthFallback(this.ctx, this.sfxGain, cue, finalGain) ||
-      playWave2SynthFallback(this.ctx, this.sfxGain, cue, finalGain),
+      playWave2SynthFallback(this.ctx, this.sfxGain, cue, finalGain)
     );
   }
 
@@ -2034,7 +2324,8 @@ export class AudioEngine {
   playAlert(faction = this.localFaction) {
     if (!this._ready('alert', 1.2)) return;
     const fac = normalizeFaction(faction, this.localFaction);
-    if (this._playSample('alert', { airFreq: 14500, reverb: 0.15, faction: fac, ignoreGlobalCap: true }) !== 'missing') return;
+    if (this._playSample('alert', { airFreq: 14500, reverb: 0.15, faction: fac, ignoreGlobalCap: true }) !== 'missing')
+      return;
     const pm = this._factionPitch(fac);
     this._playTone('sine', 587.33 * pm, 587.33 * pm, 0.09, 0.085, 0, { filterFreq: 1350, reverb: 0.3, faction: fac });
     this._playTone('sine', 440.0 * pm, 440.0 * pm, 0.14, 0.085, 0.11, { filterFreq: 1350, reverb: 0.35, faction: fac });

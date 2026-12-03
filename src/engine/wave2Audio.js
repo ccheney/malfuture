@@ -20,7 +20,7 @@ export const WAVE2_SFX_MANIFEST = {
   },
   aegis_shield: {
     urls: ['./assets/sfx/aegis_shield.mp3'],
-    gain: 0.70,
+    gain: 0.7,
     jitter: 0.03,
     maxConcurrent: 2,
   },
@@ -38,7 +38,7 @@ export const WAVE2_SFX_MANIFEST = {
   },
   market_trade: {
     urls: ['./assets/sfx/market_trade.mp3'],
-    gain: 0.60,
+    gain: 0.6,
     jitter: 0.02,
     maxConcurrent: 2,
   },
@@ -213,20 +213,24 @@ function _connectOut(ctx, node, dest, drive = false) {
   }
 }
 
-function _tone(ctx, dest, {
-  type = 'sine',
-  f0 = 220,
-  f1 = 220,
-  dur = 0.25,
-  peak = 0.15,
-  delay = 0,
-  attack = null,
-  filterType = null,
-  filterF0 = 1800,
-  filterF1 = null,
-  q = 1.0,
-  drive = false,
-} = {}) {
+function _tone(
+  ctx,
+  dest,
+  {
+    type = 'sine',
+    f0 = 220,
+    f1 = 220,
+    dur = 0.25,
+    peak = 0.15,
+    delay = 0,
+    attack = null,
+    filterType = null,
+    filterF0 = 1800,
+    filterF1 = null,
+    q = 1.0,
+    drive = false,
+  } = {}
+) {
   const t0 = (ctx.currentTime || 0) + delay;
   const d = Math.max(0.02, dur);
   const osc = ctx.createOscillator();
@@ -265,20 +269,24 @@ function _tone(ctx, dest, {
   osc.stop(t0 + d + 0.02);
 }
 
-function _fm(ctx, dest, {
-  c0 = 440,
-  c1 = 440,
-  modFreq = 120,
-  modDepth = 140,
-  dur = 0.25,
-  peak = 0.12,
-  delay = 0,
-  carrierType = 'sine',
-  modType = 'sine',
-  filterF0 = null,
-  filterF1 = null,
-  drive = false,
-} = {}) {
+function _fm(
+  ctx,
+  dest,
+  {
+    c0 = 440,
+    c1 = 440,
+    modFreq = 120,
+    modDepth = 140,
+    dur = 0.25,
+    peak = 0.12,
+    delay = 0,
+    carrierType = 'sine',
+    modType = 'sine',
+    filterF0 = null,
+    filterF1 = null,
+    drive = false,
+  } = {}
+) {
   const t0 = (ctx.currentTime || 0) + delay;
   const d = Math.max(0.02, dur);
   const carrier = ctx.createOscillator();
@@ -328,18 +336,22 @@ function _fm(ctx, dest, {
   carrier.stop(t0 + d + 0.02);
 }
 
-function _noise(ctx, dest, {
-  mode = 'warm',
-  filterType = 'bandpass',
-  f0 = 800,
-  f1 = 400,
-  q = 1.0,
-  dur = 0.3,
-  peak = 0.14,
-  delay = 0,
-  attack = null,
-  drive = false,
-} = {}) {
+function _noise(
+  ctx,
+  dest,
+  {
+    mode = 'warm',
+    filterType = 'bandpass',
+    f0 = 800,
+    f1 = 400,
+    q = 1.0,
+    dur = 0.3,
+    peak = 0.14,
+    delay = 0,
+    attack = null,
+    drive = false,
+  } = {}
+) {
   if (typeof ctx.createBufferSource !== 'function') return;
   const res = _getContextResources(ctx);
   const buf = mode === 'brown' ? res.brownNoise : mode === 'white' ? res.whiteNoise : res.warmNoise;
@@ -397,37 +409,150 @@ export function playWave2SynthFallback(ctx, dest, cue, gain = 0.65) {
     case 'sleeper_spring': {
       // Subterranean hatch blow + hydraulic spring uncoil + ambush stinger
       _tone(ctx, dest, { type: 'sine', f0: 145, f1: 38, dur: 0.24, peak: 0.26 * g, drive: true });
-      _noise(ctx, dest, { mode: 'brown', filterType: 'bandpass', f0: 620, f1: 1650, q: 1.3, dur: 0.34, peak: 0.20 * g, drive: true });
-      _fm(ctx, dest, { c0: 210, c1: 790, modFreq: 95, modDepth: 220, dur: 0.28, peak: 0.14 * g, delay: 0.03, filterF0: 2400, drive: true });
-      _tone(ctx, dest, { type: 'sawtooth', f0: 520, f1: 980, dur: 0.14, peak: 0.11 * g, delay: 0.14, filterType: 'bandpass', filterF0: 1900, q: 1.8 });
-      _tone(ctx, dest, { type: 'triangle', f0: 1046.5, f1: 784, dur: 0.18, peak: 0.10 * g, delay: 0.25, filterType: 'lowpass', filterF0: 2800 });
+      _noise(ctx, dest, {
+        mode: 'brown',
+        filterType: 'bandpass',
+        f0: 620,
+        f1: 1650,
+        q: 1.3,
+        dur: 0.34,
+        peak: 0.2 * g,
+        drive: true,
+      });
+      _fm(ctx, dest, {
+        c0: 210,
+        c1: 790,
+        modFreq: 95,
+        modDepth: 220,
+        dur: 0.28,
+        peak: 0.14 * g,
+        delay: 0.03,
+        filterF0: 2400,
+        drive: true,
+      });
+      _tone(ctx, dest, {
+        type: 'sawtooth',
+        f0: 520,
+        f1: 980,
+        dur: 0.14,
+        peak: 0.11 * g,
+        delay: 0.14,
+        filterType: 'bandpass',
+        filterF0: 1900,
+        q: 1.8,
+      });
+      _tone(ctx, dest, {
+        type: 'triangle',
+        f0: 1046.5,
+        f1: 784,
+        dur: 0.18,
+        peak: 0.1 * g,
+        delay: 0.25,
+        filterType: 'lowpass',
+        filterF0: 2800,
+      });
       return true;
     }
 
     case 'aegis_shield': {
       // Deep electromagnetic anchor + resonant crystalline barrier chord
       _tone(ctx, dest, { type: 'sine', f0: 76, f1: 110, dur: 0.45, peak: 0.22 * g, attack: 0.02, drive: true });
-      _tone(ctx, dest, { type: 'triangle', f0: 329.63, f1: 440, dur: 0.42, peak: 0.12 * g, attack: 0.03, filterType: 'lowpass', filterF0: 2600 });
-      _tone(ctx, dest, { type: 'sine', f0: 659.25, f1: 880, dur: 0.48, peak: 0.10 * g, delay: 0.04, attack: 0.035 });
-      _fm(ctx, dest, { c0: 880, c1: 1320, modFreq: 220, modDepth: 110, dur: 0.52, peak: 0.08 * g, delay: 0.07, filterF0: 3800 });
-      _noise(ctx, dest, { mode: 'warm', filterType: 'highpass', f0: 2200, f1: 3600, q: 1.1, dur: 0.30, peak: 0.06 * g, delay: 0.02 });
+      _tone(ctx, dest, {
+        type: 'triangle',
+        f0: 329.63,
+        f1: 440,
+        dur: 0.42,
+        peak: 0.12 * g,
+        attack: 0.03,
+        filterType: 'lowpass',
+        filterF0: 2600,
+      });
+      _tone(ctx, dest, { type: 'sine', f0: 659.25, f1: 880, dur: 0.48, peak: 0.1 * g, delay: 0.04, attack: 0.035 });
+      _fm(ctx, dest, {
+        c0: 880,
+        c1: 1320,
+        modFreq: 220,
+        modDepth: 110,
+        dur: 0.52,
+        peak: 0.08 * g,
+        delay: 0.07,
+        filterF0: 3800,
+      });
+      _noise(ctx, dest, {
+        mode: 'warm',
+        filterType: 'highpass',
+        f0: 2200,
+        f1: 3600,
+        q: 1.1,
+        dur: 0.3,
+        peak: 0.06 * g,
+        delay: 0.02,
+      });
       return true;
     }
 
     case 'geotap_vent': {
       // High-pressure geothermal steam blast + turbine harmonic spin-up
-      _noise(ctx, dest, { mode: 'brown', filterType: 'lowpass', f0: 980, f1: 240, q: 0.9, dur: 0.78, peak: 0.24 * g, attack: 0.03, drive: true });
-      _noise(ctx, dest, { mode: 'white', filterType: 'bandpass', f0: 2800, f1: 950, q: 1.4, dur: 0.68, peak: 0.16 * g, attack: 0.02 });
-      _tone(ctx, dest, { type: 'sawtooth', f0: 84, f1: 215, dur: 0.62, peak: 0.11 * g, delay: 0.04, attack: 0.08, filterType: 'lowpass', filterF0: 780, filterF1: 1450 });
+      _noise(ctx, dest, {
+        mode: 'brown',
+        filterType: 'lowpass',
+        f0: 980,
+        f1: 240,
+        q: 0.9,
+        dur: 0.78,
+        peak: 0.24 * g,
+        attack: 0.03,
+        drive: true,
+      });
+      _noise(ctx, dest, {
+        mode: 'white',
+        filterType: 'bandpass',
+        f0: 2800,
+        f1: 950,
+        q: 1.4,
+        dur: 0.68,
+        peak: 0.16 * g,
+        attack: 0.02,
+      });
+      _tone(ctx, dest, {
+        type: 'sawtooth',
+        f0: 84,
+        f1: 215,
+        dur: 0.62,
+        peak: 0.11 * g,
+        delay: 0.04,
+        attack: 0.08,
+        filterType: 'lowpass',
+        filterF0: 780,
+        filterF1: 1450,
+      });
       _tone(ctx, dest, { type: 'sine', f0: 168, f1: 430, dur: 0.56, peak: 0.09 * g, delay: 0.08, attack: 0.08 });
       return true;
     }
 
     case 'cryo_hiss': {
       // Pressurized liquid-nitrogen hiss + brittle crystalline freeze crackles
-      _noise(ctx, dest, { mode: 'white', filterType: 'highpass', f0: 3400, f1: 1850, q: 1.2, dur: 0.56, peak: 0.20 * g, attack: 0.015 });
-      _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 4200, f1: 2200, q: 2.1, dur: 0.44, peak: 0.12 * g, delay: 0.04 });
-      const crackles = [0.06, 0.13, 0.21, 0.30];
+      _noise(ctx, dest, {
+        mode: 'white',
+        filterType: 'highpass',
+        f0: 3400,
+        f1: 1850,
+        q: 1.2,
+        dur: 0.56,
+        peak: 0.2 * g,
+        attack: 0.015,
+      });
+      _noise(ctx, dest, {
+        mode: 'warm',
+        filterType: 'bandpass',
+        f0: 4200,
+        f1: 2200,
+        q: 2.1,
+        dur: 0.44,
+        peak: 0.12 * g,
+        delay: 0.04,
+      });
+      const crackles = [0.06, 0.13, 0.21, 0.3];
       for (let i = 0; i < crackles.length; i++) {
         _fm(ctx, dest, {
           c0: 1900 + i * 320,
@@ -446,8 +571,17 @@ export function playWave2SynthFallback(ctx, dest, cue, gain = 0.65) {
 
     case 'market_trade': {
       // Pneumatic ledger stamp + crisp dual-chime exchange confirmation
-      _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 1850, f1: 720, q: 1.8, dur: 0.06, peak: 0.10 * g });
-      _tone(ctx, dest, { type: 'triangle', f0: 587.33, f1: 587.33, dur: 0.10, peak: 0.14 * g, delay: 0.02, filterType: 'lowpass', filterF0: 2800 });
+      _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 1850, f1: 720, q: 1.8, dur: 0.06, peak: 0.1 * g });
+      _tone(ctx, dest, {
+        type: 'triangle',
+        f0: 587.33,
+        f1: 587.33,
+        dur: 0.1,
+        peak: 0.14 * g,
+        delay: 0.02,
+        filterType: 'lowpass',
+        filterF0: 2800,
+      });
       _tone(ctx, dest, { type: 'sine', f0: 880, f1: 880, dur: 0.13, peak: 0.14 * g, delay: 0.09 });
       _tone(ctx, dest, { type: 'sine', f0: 1174.66, f1: 1174.66, dur: 0.24, peak: 0.13 * g, delay: 0.17 });
       return true;
@@ -456,8 +590,27 @@ export function playWave2SynthFallback(ctx, dest, cue, gain = 0.65) {
     case 'edict_activate': {
       // Tactical decree broadcast squelch + authoritative fifth command pulse
       _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 1500, f1: 950, q: 2.2, dur: 0.07, peak: 0.09 * g });
-      _tone(ctx, dest, { type: 'sawtooth', f0: 196, f1: 196, dur: 0.24, peak: 0.12 * g, delay: 0.02, filterType: 'lowpass', filterF0: 1350, drive: true });
-      _tone(ctx, dest, { type: 'triangle', f0: 293.66, f1: 293.66, dur: 0.28, peak: 0.13 * g, delay: 0.06, filterType: 'lowpass', filterF0: 2100 });
+      _tone(ctx, dest, {
+        type: 'sawtooth',
+        f0: 196,
+        f1: 196,
+        dur: 0.24,
+        peak: 0.12 * g,
+        delay: 0.02,
+        filterType: 'lowpass',
+        filterF0: 1350,
+        drive: true,
+      });
+      _tone(ctx, dest, {
+        type: 'triangle',
+        f0: 293.66,
+        f1: 293.66,
+        dur: 0.28,
+        peak: 0.13 * g,
+        delay: 0.06,
+        filterType: 'lowpass',
+        filterF0: 2100,
+      });
       _tone(ctx, dest, { type: 'sine', f0: 587.33, f1: 783.99, dur: 0.34, peak: 0.12 * g, delay: 0.14 });
       return true;
     }
@@ -465,20 +618,86 @@ export function playWave2SynthFallback(ctx, dest, cue, gain = 0.65) {
     case 'wonder_stage': {
       // Monumental structural lock + ascending heroic harmonic triad & shimmer
       _tone(ctx, dest, { type: 'sine', f0: 98, f1: 36, dur: 0.42, peak: 0.26 * g, drive: true });
-      _noise(ctx, dest, { mode: 'brown', filterType: 'lowpass', f0: 760, f1: 140, q: 0.9, dur: 0.38, peak: 0.16 * g, drive: true });
-      _tone(ctx, dest, { type: 'triangle', f0: 261.63, f1: 261.63, dur: 0.45, peak: 0.12 * g, delay: 0.05, filterType: 'lowpass', filterF0: 2200 });
-      _tone(ctx, dest, { type: 'triangle', f0: 392.0, f1: 392.0, dur: 0.48, peak: 0.12 * g, delay: 0.13, filterType: 'lowpass', filterF0: 2600 });
+      _noise(ctx, dest, {
+        mode: 'brown',
+        filterType: 'lowpass',
+        f0: 760,
+        f1: 140,
+        q: 0.9,
+        dur: 0.38,
+        peak: 0.16 * g,
+        drive: true,
+      });
+      _tone(ctx, dest, {
+        type: 'triangle',
+        f0: 261.63,
+        f1: 261.63,
+        dur: 0.45,
+        peak: 0.12 * g,
+        delay: 0.05,
+        filterType: 'lowpass',
+        filterF0: 2200,
+      });
+      _tone(ctx, dest, {
+        type: 'triangle',
+        f0: 392.0,
+        f1: 392.0,
+        dur: 0.48,
+        peak: 0.12 * g,
+        delay: 0.13,
+        filterType: 'lowpass',
+        filterF0: 2600,
+      });
       _tone(ctx, dest, { type: 'sine', f0: 523.25, f1: 523.25, dur: 0.56, peak: 0.14 * g, delay: 0.22 });
-      _fm(ctx, dest, { c0: 783.99, c1: 1046.5, modFreq: 196, modDepth: 85, dur: 0.64, peak: 0.08 * g, delay: 0.28, filterF0: 3800 });
+      _fm(ctx, dest, {
+        c0: 783.99,
+        c1: 1046.5,
+        modFreq: 196,
+        modDepth: 85,
+        dur: 0.64,
+        peak: 0.08 * g,
+        delay: 0.28,
+        filterF0: 3800,
+      });
       return true;
     }
 
     case 'tow_hook': {
       // Pneumatic magnetic latch launch + metallic grapple clang + cable winch
       _tone(ctx, dest, { type: 'sine', f0: 180, f1: 68, dur: 0.12, peak: 0.18 * g, drive: true });
-      _fm(ctx, dest, { c0: 680, c1: 410, modFreq: 215, modDepth: 340, dur: 0.18, peak: 0.15 * g, delay: 0.03, filterF0: 3100, drive: true });
-      _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 2400, f1: 980, q: 2.4, dur: 0.12, peak: 0.11 * g, delay: 0.04 });
-      _tone(ctx, dest, { type: 'sawtooth', f0: 240, f1: 360, dur: 0.24, peak: 0.09 * g, delay: 0.11, filterType: 'bandpass', filterF0: 1200, filterF1: 1850, q: 1.6 });
+      _fm(ctx, dest, {
+        c0: 680,
+        c1: 410,
+        modFreq: 215,
+        modDepth: 340,
+        dur: 0.18,
+        peak: 0.15 * g,
+        delay: 0.03,
+        filterF0: 3100,
+        drive: true,
+      });
+      _noise(ctx, dest, {
+        mode: 'warm',
+        filterType: 'bandpass',
+        f0: 2400,
+        f1: 980,
+        q: 2.4,
+        dur: 0.12,
+        peak: 0.11 * g,
+        delay: 0.04,
+      });
+      _tone(ctx, dest, {
+        type: 'sawtooth',
+        f0: 240,
+        f1: 360,
+        dur: 0.24,
+        peak: 0.09 * g,
+        delay: 0.11,
+        filterType: 'bandpass',
+        filterF0: 1200,
+        filterF1: 1850,
+        q: 1.6,
+      });
       return true;
     }
 

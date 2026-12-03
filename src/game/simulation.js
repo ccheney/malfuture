@@ -3,16 +3,7 @@
  * Pure ES module with zero DOM/WebGL dependencies.
  */
 
-import {
-  TILE_SIZE,
-  MAP_SIZE,
-  WORLD_SIZE,
-  clamp,
-  lerp,
-  angleDiff,
-  lerpAngle,
-  SeededRNG,
-} from '../engine/math.js';
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle, SeededRNG } from '../engine/math.js';
 import * as CONFIG from './config.js';
 import {
   SIM_DT,
@@ -46,9 +37,9 @@ import {
   CRYSTAL_VOLTAIC,
   CRYSTAL_STARFIRE,
 } from './crystalSim.js';
-import { Pathfinder, computeSeparation } from './pathfinding.js';
+import { Pathfinder } from './pathfinding.js';
 import { FogOfWar } from './fogOfWar.js';
-import { AICommander, AIController } from './ai.js';
+import { AIController } from './ai.js';
 import { MUTATOR_DEFAULTS } from './expansionConfig.js';
 import { RelicSystem } from './relicSystem.js';
 import { CacheVaultSystem } from './cacheVaultSystem.js';
@@ -84,7 +75,7 @@ const CARDINAL_DIRS = [
   [0, 1],
   [0, -1],
 ];
-const GROUND_LANE_OFFSET = 0.30 * TILE_SIZE; // 0.60 world units right-of-center for clean two-way passing
+const GROUND_LANE_OFFSET = 0.3 * TILE_SIZE; // 0.60 world units right-of-center for clean two-way passing
 
 const MAX_RUBBLE_PILES = 300;
 const MAX_WRECKAGE = 320;
@@ -107,60 +98,58 @@ function propBucketKey(cx, cz) {
 
 const PROP_SPECS = {
   // Massive compounds (2x2 footprint)
-  megaplexBlock:    { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
-  skylineCitadel:   { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
-  urbanCanopyBlock: { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
-  pyramidZiggurat:  { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
-  holoMall:         { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
-  skybridgeTwin:    { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
-  corpPyramid:      { hp: 460, radius: 2.5,  footprint: 2, explosive: false },
+  megaplexBlock: { hp: 460, radius: 2.5, footprint: 2, explosive: false },
+  skylineCitadel: { hp: 460, radius: 2.5, footprint: 2, explosive: false },
+  urbanCanopyBlock: { hp: 460, radius: 2.5, footprint: 2, explosive: false },
+  pyramidZiggurat: { hp: 460, radius: 2.5, footprint: 2, explosive: false },
+  holoMall: { hp: 460, radius: 2.5, footprint: 2, explosive: false },
+  skybridgeTwin: { hp: 460, radius: 2.5, footprint: 2, explosive: false },
+  corpPyramid: { hp: 460, radius: 2.5, footprint: 2, explosive: false },
 
   // Tall towers (1x1 footprint)
-  cyberSpire:       { hp: 300, radius: 1.75, footprint: 1, explosive: false },
-  hexArcology:      { hp: 300, radius: 1.75, footprint: 1, explosive: false },
-  dataMonolith:     { hp: 300, radius: 1.75, footprint: 1, explosive: false },
-  vertSignTower:    { hp: 300, radius: 1.75, footprint: 1, explosive: false },
-  arcologyBlock:    { hp: 300, radius: 1.75, footprint: 1, explosive: false },
-  megaTower:        { hp: 300, radius: 1.75, footprint: 1, explosive: false },
-  cantileverPlaza:  { hp: 300, radius: 1.75, footprint: 1, explosive: false },
-  commsRelayTower:  { hp: 300, radius: 1.75, footprint: 1, explosive: false },
-  neoPagoda:        { hp: 300, radius: 1.75, footprint: 1, explosive: false },
-  serverVault:      { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  cyberSpire: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  hexArcology: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  dataMonolith: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  vertSignTower: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  arcologyBlock: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  megaTower: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  cantileverPlaza: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  commsRelayTower: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  neoPagoda: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
+  serverVault: { hp: 300, radius: 1.75, footprint: 1, explosive: false },
 
   // Medium structures (1x1 footprint)
-  habBlock:         { hp: 230, radius: 1.65, footprint: 1, explosive: false },
-  neonShantyStack:  { hp: 230, radius: 1.65, footprint: 1, explosive: false },
+  habBlock: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
+  neonShantyStack: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
   domeConservatory: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
-  transitArcade:    { hp: 230, radius: 1.65, footprint: 1, explosive: false },
-  ruinedOverpass:   { hp: 230, radius: 1.65, footprint: 1, explosive: false },
-  ramenArcade:      { hp: 230, radius: 1.65, footprint: 1, explosive: false },
+  transitArcade: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
+  ruinedOverpass: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
+  ramenArcade: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
   neonBillboardStack: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
-  monorailGantry:   { hp: 230, radius: 1.65, footprint: 1, explosive: false },
+  monorailGantry: { hp: 230, radius: 1.65, footprint: 1, explosive: false },
 
   // Explosive industrial & vehicles
-  refinerySiloBlock: { hp: 220, radius: 1.7,  footprint: 1, explosive: true },
-  industrialComplex: { hp: 220, radius: 1.7,  footprint: 1, explosive: true },
-  pipeBridge:        { hp: 185, radius: 1.55, footprint: 1, explosive: true },
-  cyberCrateCluster: { hp: 160, radius: 1.4,  footprint: 1, explosive: true },
-  parkedCar:         { hp: 160, radius: 1.4,  footprint: 1, explosive: true },
+  refinerySiloBlock: { hp: 220, radius: 1.7, footprint: 1, explosive: true },
+  industrialComplex: { hp: 220, radius: 1.7, footprint: 1, explosive: true },
+  pipeBridge: { hp: 185, radius: 1.55, footprint: 1, explosive: true },
+  cyberCrateCluster: { hp: 160, radius: 1.4, footprint: 1, explosive: true },
+  parkedCar: { hp: 160, radius: 1.4, footprint: 1, explosive: true },
 
   // Street hardware
-  holoBillboard:    { hp: 85,  radius: 0.9,  footprint: 1, explosive: false },
-  neonSign:         { hp: 85,  radius: 0.9,  footprint: 1, explosive: false },
-  cyberFence:       { hp: 85,  radius: 0.9,  footprint: 1, explosive: false },
-  streetLamp:       { hp: 85,  radius: 0.9,  footprint: 1, explosive: false },
+  holoBillboard: { hp: 85, radius: 0.9, footprint: 1, explosive: false },
+  neonSign: { hp: 85, radius: 0.9, footprint: 1, explosive: false },
+  cyberFence: { hp: 85, radius: 0.9, footprint: 1, explosive: false },
+  streetLamp: { hp: 85, radius: 0.9, footprint: 1, explosive: false },
   ...WAVE4_CITY_PROP_STATS,
   ...WAVE5_CITY_PROP_STATS,
 };
 
 function createTeamState(id, factionId, meta = {}) {
   const faction = FACTIONS[factionId] ? factionId : FACTION_ORDER[id % FACTION_ORDER.length] || 'ironbloom';
-  const startCredits = Number.isFinite(meta.startingCredits) && meta.startingCredits >= 0
-    ? meta.startingCredits
-    : STARTING_CREDITS;
-  const baseStorage = Number.isFinite(meta.baseStorage) && meta.baseStorage > BASE_STORAGE
-    ? meta.baseStorage
-    : BASE_STORAGE;
+  const startCredits =
+    Number.isFinite(meta.startingCredits) && meta.startingCredits >= 0 ? meta.startingCredits : STARTING_CREDITS;
+  const baseStorage =
+    Number.isFinite(meta.baseStorage) && meta.baseStorage > BASE_STORAGE ? meta.baseStorage : BASE_STORAGE;
   const rawDiff = meta.difficulty || 'normal';
   const difficulty = AI_DIFFICULTIES[rawDiff] ? rawDiff : 'normal';
   return {
@@ -294,9 +283,8 @@ export class Simulation {
 
     const spawnCount = Math.max(2, this.map.spawns?.length || 2);
     const maxSlots = Math.min(6, spawnCount);
-    const baseStorage = Number.isFinite(startingCredits) && startingCredits > BASE_STORAGE
-      ? startingCredits
-      : BASE_STORAGE;
+    const baseStorage =
+      Number.isFinite(startingCredits) && startingCredits > BASE_STORAGE ? startingCredits : BASE_STORAGE;
 
     let resolvedSlots;
     if (Array.isArray(slots) && slots.length >= 2) {
@@ -305,11 +293,15 @@ export class Simulation {
       for (let i = 0; i < activeCount; i++) {
         const s = slots[i] || {};
         const slotIsHuman =
-          s.isHuman !== undefined ? Boolean(s.isHuman) :
-          s.isAI !== undefined ? !s.isAI :
-          s.type === 'human' ? true :
-          s.type === 'ai' ? false :
-          i === 0;
+          s.isHuman !== undefined
+            ? Boolean(s.isHuman)
+            : s.isAI !== undefined
+              ? !s.isAI
+              : s.type === 'human'
+                ? true
+                : s.type === 'ai'
+                  ? false
+                  : i === 0;
         resolvedSlots.push({
           slotIndex: i,
           isHuman: slotIsHuman,
@@ -322,7 +314,7 @@ export class Simulation {
     } else {
       const p0Faction = resolveFaction(playerFaction, 0);
       const p1Faction = resolveFaction(
-        options.aiFaction !== undefined ? aiFaction : (p0Faction === 'ironbloom' ? 'glassbone' : 'ironbloom'),
+        options.aiFaction !== undefined ? aiFaction : p0Faction === 'ironbloom' ? 'glassbone' : 'ironbloom',
         1
       );
       resolvedSlots = [];
@@ -436,14 +428,14 @@ export class Simulation {
     this.scrapFields = (this.map.scrapFields || []).map((sf, idx) => {
       const w = this.map.tileToWorld(sf.tx, sf.tz);
       return {
-        id: sf.id ?? (idx + 1),
+        id: sf.id ?? idx + 1,
         tx: sf.tx,
         tz: sf.tz,
         x: sf.x ?? w.x,
         y: sf.y ?? this.map.getHeightAtWorld(w.x, w.z),
         z: sf.z ?? w.z,
         amount: sf.amount ?? (sf.isStarter ? 1400 : 3200),
-        maxAmount: sf.maxAmount ?? (sf.amount ?? (sf.isStarter ? 1400 : 3200)),
+        maxAmount: sf.maxAmount ?? sf.amount ?? (sf.isStarter ? 1400 : 3200),
         isStarter: Boolean(sf.isStarter),
         isWreckagePile: Boolean(sf.isWreckagePile),
       };
@@ -499,11 +491,9 @@ export class Simulation {
     this.strategy = new StrategySystem(this);
     this.recalculateEconomy();
     this._rebuildInfluenceField();
-    this.teamFogs = this.teams.map((_, ti) => (
-      ti === (this.localTeam ?? 0)
-        ? this.fog
-        : new FogOfWar(this.map.size, { trackTexture: false })
-    ));
+    this.teamFogs = this.teams.map((_, ti) =>
+      ti === (this.localTeam ?? 0) ? this.fog : new FogOfWar(this.map.size, { trackTexture: false })
+    );
     this._revealOpeningVista();
     this._updateWallConnections();
     this._prevLocalLowPower = Boolean(this.teams[this.localTeam ?? 0]?.lowPower);
@@ -513,9 +503,7 @@ export class Simulation {
     if (enableAI && !this.isNetClient) {
       for (let i = 0; i < this.teams.length; i++) {
         if (!this.teams[i].isHuman && this.teams[i].isAI !== false) {
-          this.aiControllers.push(
-            new AIController(this, i, { difficulty: this.teams[i].difficulty })
-          );
+          this.aiControllers.push(new AIController(this, i, { difficulty: this.teams[i].difficulty }));
         }
       }
     }
@@ -609,12 +597,7 @@ export class Simulation {
       this.effects.splice(dropIdx >= 0 ? dropIdx : 0, 1);
     }
     this.effects.push(fx);
-    if (
-      !this.isNetClient &&
-      fx.type !== 'muzzle' &&
-      fx.type !== 'harvest_spark' &&
-      fx.type !== 'impact'
-    ) {
+    if (!this.isNetClient && fx.type !== 'muzzle' && fx.type !== 'harvest_spark' && fx.type !== 'impact') {
       this._recordNetEvent({
         k: 'fx',
         fx: {
@@ -1075,7 +1058,7 @@ export class Simulation {
       const p = props[i];
       if (!p || p.state === 'collapsing' || p.state === 'destroyed') continue;
       if (p.type === 'skyDrone' || p.type === 'acidIslet') continue;
-      const scale = Number.isFinite(p.baseScale) ? p.baseScale : (Number.isFinite(p.scale) ? p.scale : 1.0);
+      const scale = Number.isFinite(p.baseScale) ? p.baseScale : Number.isFinite(p.scale) ? p.scale : 1.0;
       let visR = 0.85 * scale;
       if (p.propId) {
         visR = Math.max(1.25, (p.radius || 1.5) * 0.92);
@@ -1114,7 +1097,13 @@ export class Simulation {
     let changed = false;
     for (let i = 0; i < cs.amount.length; i++) {
       const b = biomes ? biomes[i] : 0;
-      if ((obstructGrid && obstructGrid[i]) || (propGrid && propGrid[i]) || (buildingGrid && buildingGrid[i]) || b === BIOME.CONCRETE || b === BIOME.ASPHALT) {
+      if (
+        (obstructGrid && obstructGrid[i]) ||
+        (propGrid && propGrid[i]) ||
+        (buildingGrid && buildingGrid[i]) ||
+        b === BIOME.CONCRETE ||
+        b === BIOME.ASPHALT
+      ) {
         if (cs.amount[i] > 0 || cs.roots[i] > 0) {
           cs.amount[i] = 0;
           cs.amountFrac[i] = 0;
@@ -1298,7 +1287,8 @@ export class Simulation {
       const p = prop.collapseProgress;
       const scale = prop.baseScale || 1.0;
       prop.y = prop.baseY - p * p * (6.2 * scale);
-      prop.yaw = (prop.baseYaw ?? prop.yaw) + Math.sin(p * Math.PI * 14.0 + (prop.propId || 0)) * 0.045 * (1.0 - p * 0.4);
+      prop.yaw =
+        (prop.baseYaw ?? prop.yaw) + Math.sin(p * Math.PI * 14.0 + (prop.propId || 0)) * 0.045 * (1.0 - p * 0.4);
       dirty = true;
 
       if (p >= 0.6 && prop.blocksPath) {
@@ -1321,7 +1311,7 @@ export class Simulation {
     }
   }
 
-  createCrater(wx, wz, radius = 3.0, depth = 0.50) {
+  createCrater(wx, wz, radius = 3.0, depth = 0.5) {
     if (!Number.isFinite(wx) || !Number.isFinite(wz) || radius <= 0 || depth <= 0) return;
     if (!this.map.craterDepth) {
       this.map.craterDepth = new Float32Array(MAP_SIZE * MAP_SIZE);
@@ -1364,7 +1354,7 @@ export class Simulation {
 
           const tIdx = Math.min(gz, MAP_SIZE - 1) * MAP_SIZE + Math.min(gx, MAP_SIZE - 1);
           const biome = this.map.biomes[tIdx];
-          const matScale = biome === BIOME.CONCRETE ? 0.50 : 1.0;
+          const matScale = biome === BIOME.CONCRETE ? 0.5 : 1.0;
           const cIdx = gz * stride + gx;
 
           if (dist <= innerR) {
@@ -1515,14 +1505,15 @@ export class Simulation {
     //    ~15% sparse inter-city commuter airways flying cleanly between urban hubs
     const halfWorld = WORLD_SIZE * 0.5;
     const rawDistricts = Array.isArray(this.map?.urbanDistricts) ? this.map.urbanDistricts : [];
-    const allHubs = rawDistricts.length > 0
-      ? rawDistricts.map((d) => ({
-          kind: d.kind,
-          hx: clamp((d.cx + 0.5) * TILE_SIZE, 18, WORLD_SIZE - 18),
-          hz: clamp((d.cz + 0.5) * TILE_SIZE, 18, WORLD_SIZE - 18),
-          rWorld: Math.max(18, (d.radius || 16) * TILE_SIZE),
-        }))
-      : [{ kind: 'megacity_core', hx: halfWorld, hz: halfWorld, rWorld: 38 }];
+    const allHubs =
+      rawDistricts.length > 0
+        ? rawDistricts.map((d) => ({
+            kind: d.kind,
+            hx: clamp((d.cx + 0.5) * TILE_SIZE, 18, WORLD_SIZE - 18),
+            hz: clamp((d.cz + 0.5) * TILE_SIZE, 18, WORLD_SIZE - 18),
+            rWorld: Math.max(18, (d.radius || 16) * TILE_SIZE),
+          }))
+        : [{ kind: 'megacity_core', hx: halfWorld, hz: halfWorld, rWorld: 38 }];
     const megaHubs = allHubs.filter((h) => h.kind === 'megacity_core');
     const secondaryHubs = allHubs.filter((h) => h.kind !== 'megacity_core');
     const hoverCount = 720;
@@ -1543,24 +1534,15 @@ export class Simulation {
       const isShuttle = roleBucket >= 12 && roleBucket < 17; // ~25%: dense city canyon shuttles
       // else ~15%: sparse inter-city commuter airways between districts
 
-      const alt =
-        tier === 0 ? rng.range(2.1, 3.4) :
-        tier === 1 ? rng.range(4.2, 6.8) :
-        rng.range(7.8, 12.8);
-      const speed =
-        tier === 0 ? rng.range(6.8, 9.6) :
-        tier === 1 ? rng.range(10.5, 14.5) :
-        rng.range(15.0, 21.0);
-      const scale =
-        tier === 0 ? rng.range(0.76, 1.00) :
-        tier === 1 ? rng.range(0.80, 1.08) :
-        rng.range(0.78, 1.12);
+      const alt = tier === 0 ? rng.range(2.1, 3.4) : tier === 1 ? rng.range(4.2, 6.8) : rng.range(7.8, 12.8);
+      const speed = tier === 0 ? rng.range(6.8, 9.6) : tier === 1 ? rng.range(10.5, 14.5) : rng.range(15.0, 21.0);
+      const scale = tier === 0 ? rng.range(0.76, 1.0) : tier === 1 ? rng.range(0.8, 1.08) : rng.range(0.78, 1.12);
       const bobAmp = tier === 0 ? 0.08 : tier === 1 ? 0.14 : 0.22;
 
       if (isRing) {
-        const hub = pickWeightedHub(0.80);
-        const ringDir = (i % 2) === 0 ? 1 : -1;
-        const rx = clamp(hub.rWorld * rng.range(0.24, 1.00), 7.5, hub.rWorld * 1.02);
+        const hub = pickWeightedHub(0.8);
+        const ringDir = i % 2 === 0 ? 1 : -1;
+        const rx = clamp(hub.rWorld * rng.range(0.24, 1.0), 7.5, hub.rWorld * 1.02);
         const rz = clamp(rx * rng.range(0.72, 1.28), 7.5, hub.rWorld * 1.05);
         const ringRadius = (rx + rz) * 0.5;
         const ringAngle = rng.range(0, Math.PI * 2);
@@ -1605,7 +1587,7 @@ export class Simulation {
         });
       } else if (isShuttle) {
         const hub = pickWeightedHub(0.85);
-        const baseAng = shuttleAngles[rng.int(0, shuttleAngles.length - 1)] + ((i % 2) === 0 ? 0 : Math.PI);
+        const baseAng = shuttleAngles[rng.int(0, shuttleAngles.length - 1)] + (i % 2 === 0 ? 0 : Math.PI);
         const ux = Math.cos(baseAng);
         const uz = Math.sin(baseAng);
         const px = -uz;
@@ -1654,7 +1636,7 @@ export class Simulation {
             hubB = allHubs[(allHubs.indexOf(hubA) + 1) % allHubs.length];
           }
         }
-        const dirSign = (i % 2) === 0 ? 1 : -1;
+        const dirSign = i % 2 === 0 ? 1 : -1;
         const rawDx = hubB.hx - hubA.hx;
         const rawDz = hubB.hz - hubA.hz;
         const segLen = Math.max(16, Math.hypot(rawDx, rawDz));
@@ -1757,15 +1739,31 @@ export class Simulation {
       const tx = pick[0];
       const tz = pick[1];
       let nCount = 0;
-      let n0x = tx, n0z = tz, n1x = tx, n1z = tz, n2x = tx, n2z = tz, n3x = tx, n3z = tz;
+      let n0x = tx,
+        n0z = tz,
+        n1x = tx,
+        n1z = tz,
+        n2x = tx,
+        n2z = tz,
+        n3x = tx,
+        n3z = tz;
       for (let d = 0; d < 4; d++) {
         const nx = tx + CARDINAL_DIRS[d][0];
         const nz = tz + CARDINAL_DIRS[d][1];
         if (isRoadTile(nx, nz)) {
-          if (nCount === 0) { n0x = nx; n0z = nz; }
-          else if (nCount === 1) { n1x = nx; n1z = nz; }
-          else if (nCount === 2) { n2x = nx; n2z = nz; }
-          else { n3x = nx; n3z = nz; }
+          if (nCount === 0) {
+            n0x = nx;
+            n0z = nz;
+          } else if (nCount === 1) {
+            n1x = nx;
+            n1z = nz;
+          } else if (nCount === 2) {
+            n2x = nx;
+            n2z = nz;
+          } else {
+            n3x = nx;
+            n3z = nz;
+          }
           nCount++;
         }
       }
@@ -1884,7 +1882,6 @@ export class Simulation {
     const rng = this._ambientRng;
     const minBound = 6.0;
     const maxBound = WORLD_SIZE - 6.0;
-    const halfWorld = WORLD_SIZE * 0.5;
     const biomes = this.map.biomes;
     const walkGrid = this.map.walkGrid;
     const buildingGrid = this.pathfinder.buildingGrid;
@@ -1922,9 +1919,10 @@ export class Simulation {
         h.vx = dlx * h._ringCos - dlz * h._ringSin;
         h.vz = dlx * h._ringSin + dlz * h._ringCos;
         h.yaw = Math.atan2(h.vx, h.vz);
-        h.y = h._baseY
-          + Math.sin(h._ringAngle * 2.0 + h._bobSeed) * (h._waveAmp || 0.3)
-          + Math.sin(this.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
+        h.y =
+          h._baseY +
+          Math.sin(h._ringAngle * 2.0 + h._bobSeed) * (h._waveAmp || 0.3) +
+          Math.sin(this.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
       } else if (h._mode === 'city_shuttle') {
         h._pos += h._speed * dt;
         if (h._pos > h._halfSpan) h._pos -= h._halfSpan * 2.0;
@@ -2029,10 +2027,14 @@ export class Simulation {
         const curTx = car.nextTx;
         const curTz = car.nextTz;
 
-        let straightTx = -1, straightTz = -1;
-        let backTx = -1, backTz = -1;
-        let turn0Tx = -1, turn0Tz = -1;
-        let turn1Tx = -1, turn1Tz = -1;
+        let straightTx = -1,
+          straightTz = -1;
+        let backTx = -1,
+          backTz = -1;
+        let turn0Tx = -1,
+          turn0Tz = -1;
+        let turn1Tx = -1,
+          turn1Tz = -1;
         let turnCount = 0;
 
         for (let d = 0; d < 4; d++) {
@@ -2127,9 +2129,7 @@ export class Simulation {
       const nIdx = nTz * MAP_SIZE + nTx;
       const nBiome = biomes[nIdx];
       const canStep =
-        this.pathfinder.isTileWalkable(nTx, nTz) &&
-        nBiome !== BIOME.SEEP &&
-        (c.panicking || nBiome !== BIOME.ASPHALT);
+        this.pathfinder.isTileWalkable(nTx, nTz) && nBiome !== BIOME.SEEP && (c.panicking || nBiome !== BIOME.ASPHALT);
 
       if (canStep) {
         c.x = nx;
@@ -2176,9 +2176,7 @@ export class Simulation {
       const midTz = clamp(spawn.tz - Math.floor(rh / 2), 1, MAP_SIZE - rh - 1);
       const midTx = clamp(spawn.tx - Math.floor(rw / 2), 1, MAP_SIZE - rw - 1);
       if (isClassic2P) {
-        const refTx = team === 0
-          ? spawn.tx + Math.ceil(yw / 2) + 1
-          : spawn.tx - Math.floor(yw / 2) - 1 - rw;
+        const refTx = team === 0 ? spawn.tx + Math.ceil(yw / 2) + 1 : spawn.tx - Math.floor(yw / 2) - 1 - rw;
         refPlaced = this.placeBuilding(team, 'refinery', refTx, midTz, { free: true, instant: true });
       }
       if (!refPlaced) {
@@ -2212,7 +2210,10 @@ export class Simulation {
             for (let dz = -r; dz <= r && !refPlaced; dz++) {
               for (let dx = -r; dx <= r && !refPlaced; dx++) {
                 if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
-                refPlaced = this.placeBuilding(team, 'refinery', spawn.tx + dx, spawn.tz + dz, { free: true, instant: true });
+                refPlaced = this.placeBuilding(team, 'refinery', spawn.tx + dx, spawn.tz + dz, {
+                  free: true,
+                  instant: true,
+                });
               }
             }
           }
@@ -2366,7 +2367,7 @@ export class Simulation {
       for (let t = 0; t < this.orbitalSats.length; t++) {
         const sat = this.orbitalSats[t];
         if (!sat || !sat.active || !this.isAllyTeam(teamId, t)) continue;
-        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 30 : (sat.radiusTiles || 22);
+        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22;
         tFog.revealCircle(sat.x / TILE_SIZE, sat.z / TILE_SIZE, satR);
       }
     }
@@ -2382,7 +2383,7 @@ export class Simulation {
       for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
         const lm = this.worldMechanics.techLandmarks[i];
         if (lm && lm.type === 'overwatch_spire' && lm.owner >= 0 && this.isAllyTeam(teamId, lm.owner)) {
-          tFog.revealCircle(lm.x / TILE_SIZE, lm.z / TILE_SIZE, stormActive ? 12 : (lm.visionRadius || 24));
+          tFog.revealCircle(lm.x / TILE_SIZE, lm.z / TILE_SIZE, stormActive ? 12 : lm.visionRadius || 24);
         }
       }
     }
@@ -2415,12 +2416,12 @@ export class Simulation {
       for (let t = 0; t < this.orbitalSats.length; t++) {
         const sat = this.orbitalSats[t];
         if (!sat || !sat.active || !this.isAllyTeam(lt, t)) continue;
-        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 30 : (sat.radiusTiles || 22);
+        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22;
         this.fog.revealCircle(sat.x / TILE_SIZE, sat.z / TILE_SIZE, satR);
         extraReveal = true;
       }
     } else if (this.orbitalSat?.active) {
-      const satR = this.teams[lt]?.research?.has('upg_sat_optics') ? 30 : (this.orbitalSat.radiusTiles || 22);
+      const satR = this.teams[lt]?.research?.has('upg_sat_optics') ? 30 : this.orbitalSat.radiusTiles || 22;
       this.fog.revealCircle(this.orbitalSat.x / TILE_SIZE, this.orbitalSat.z / TILE_SIZE, satR);
       extraReveal = true;
     }
@@ -2438,7 +2439,7 @@ export class Simulation {
       for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
         const lm = this.worldMechanics.techLandmarks[i];
         if (lm && lm.type === 'overwatch_spire' && lm.owner >= 0 && this.isAllyTeam(lt, lm.owner)) {
-          this.fog.revealCircle(lm.x / TILE_SIZE, lm.z / TILE_SIZE, stormActive ? 12 : (lm.visionRadius || 24));
+          this.fog.revealCircle(lm.x / TILE_SIZE, lm.z / TILE_SIZE, stormActive ? 12 : lm.visionRadius || 24);
           extraReveal = true;
         }
       }
@@ -2536,7 +2537,7 @@ export class Simulation {
     const def = BUILDINGS[b.type];
     if (!def || !def.isWall) return;
     const faction = this.getFaction(b.team);
-    const tierHpMult = tier >= 3 ? 2.60 : tier === 2 ? 1.75 : 1.0;
+    const tierHpMult = tier >= 3 ? 2.6 : tier === 2 ? 1.75 : 1.0;
     const oldMax = b.maxHp || Math.round(def.hp * faction.hpMult);
     const newMax = Math.round(def.hp * faction.hpMult * tierHpMult);
     b.wallTier = tier;
@@ -2648,7 +2649,7 @@ export class Simulation {
         if (def.storage) storage += def.storage;
         if (def.alloyStorage) alloyStorage += def.alloyStorage;
 
-        const tierPowerBonus = b.type === 'yard' ? (YARD_TIERS[b.yardTier || 1]?.powerBonus || 0) : 0;
+        const tierPowerBonus = b.type === 'yard' ? YARD_TIERS[b.yardTier || 1]?.powerBonus || 0 : 0;
         const effectivePow = (def.power || 0) + tierPowerBonus;
         if (effectivePow > 0) {
           const gridMult = hasGridUpgrade && (b.type === 'yard' || b.type === 'power') ? 1.3 : 1.0;
@@ -2753,9 +2754,22 @@ export class Simulation {
   upgradeYard(team, buildingId = null) {
     const ts = this.teams[team];
     if (!ts || ts.defeated) return false;
-    const b = buildingId != null
-      ? this.buildings.find((item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0)
-      : this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0 && (item.yardTier || 1) < 4 && !item.upgradingTier && !item.packing && (item.buildProgress ?? 1.0) >= 1.0);
+    const b =
+      buildingId != null
+        ? this.buildings.find(
+            (item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
+          )
+        : this.buildings.find(
+            (item) =>
+              item &&
+              item.team === team &&
+              item.type === 'yard' &&
+              item.hp > 0 &&
+              (item.yardTier || 1) < 4 &&
+              !item.upgradingTier &&
+              !item.packing &&
+              (item.buildProgress ?? 1.0) >= 1.0
+          );
     if (!b || (b.buildProgress ?? 1.0) < 1.0 || b.packing) return false;
     const curTier = clamp(b.yardTier || 1, 1, 4);
     if (curTier >= 4 || (b.upgradingTier || 0) > 0) return false;
@@ -2782,9 +2796,14 @@ export class Simulation {
   cancelYardUpgrade(team, buildingId = null) {
     const ts = this.teams[team];
     if (!ts) return false;
-    const b = buildingId != null
-      ? this.buildings.find((item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0)
-      : this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0 && (item.upgradingTier || 0) > 0);
+    const b =
+      buildingId != null
+        ? this.buildings.find(
+            (item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
+          )
+        : this.buildings.find(
+            (item) => item && item.team === team && item.type === 'yard' && item.hp > 0 && (item.upgradingTier || 0) > 0
+          );
     if (!b || !(b.upgradingTier > 0)) return false;
     const tierDef = YARD_TIERS[b.upgradingTier];
     const refundCredits = b._upgradePaidCredits ?? (tierDef?.cost || 0);
@@ -2864,7 +2883,12 @@ export class Simulation {
         this.stats[team].alloyEarned = (this.stats[team].alloyEarned || 0) + added;
       }
     }
-    if (added < amount - 1e-6 && !silent && team === (this.localTeam ?? 0) && this.time - (ts._alloyAlertCooldown ?? -999) >= 20) {
+    if (
+      added < amount - 1e-6 &&
+      !silent &&
+      team === (this.localTeam ?? 0) &&
+      this.time - (ts._alloyAlertCooldown ?? -999) >= 20
+    ) {
       ts._alloyAlertCooldown = this.time;
       this.pushAlert('alloy_storage', 'Alloy Vaults needed! Alloy storage full.', 0, 0, team);
     }
@@ -2911,11 +2935,17 @@ export class Simulation {
     const now = this.time;
     const dedupRadius = kind === 'enemy' ? 24 : 20;
     const dedupCooldown =
-      kind === 'enemy' ? 14.0 :
-      kind === 'attack' ? 12.0 :
-      kind === 'unit_attack' ? 14.0 :
-      kind === 'blocked' ? 16.0 :
-      kind === 'superweapon' ? 10.0 : 5.0;
+      kind === 'enemy'
+        ? 14.0
+        : kind === 'attack'
+          ? 12.0
+          : kind === 'unit_attack'
+            ? 14.0
+            : kind === 'blocked'
+              ? 16.0
+              : kind === 'superweapon'
+                ? 10.0
+                : 5.0;
 
     // Prune stale history records (> 45s old)
     for (let i = this._alertPingRecords.length - 1; i >= 0; i--) {
@@ -3045,9 +3075,7 @@ export class Simulation {
   }
 
   pushAlert(type, message, x = 0, z = 0, team = 0) {
-    const recent = this.alerts.find(
-      (a) => a.type === type && a.team === team && this.time - a.time < 4.0
-    );
+    const recent = this.alerts.find((a) => a.type === type && a.team === team && this.time - a.time < 4.0);
     if (recent) return;
     this.alerts.push({
       type,
@@ -3102,7 +3130,9 @@ export class Simulation {
 
   hasExitApron(type) {
     const def = BUILDINGS[type];
-    return Boolean(def && (def.trains || def.spawnsHarvester || def.spawnsSalvager || type === 'refinery' || type === 'extractor'));
+    return Boolean(
+      def && (def.trains || def.spawnsHarvester || def.spawnsSalvager || type === 'refinery' || type === 'extractor')
+    );
   }
 
   getBuildingExitApron(type, tx, tz) {
@@ -3153,7 +3183,12 @@ export class Simulation {
         }
         if (biome === BIOME.SEEP || biome === BIOME.WATER) {
           blockedByTerrain = true;
-        } else if (!def.isWall && biome === BIOME.CLIFF && this.map.walkGrid[idx] === 0 && this.pathfinder.propGrid[idx] === 0) {
+        } else if (
+          !def.isWall &&
+          biome === BIOME.CLIFF &&
+          this.map.walkGrid[idx] === 0 &&
+          this.pathfinder.propGrid[idx] === 0
+        ) {
           blockedByTerrain = true;
         }
         if (!def.isWall) {
@@ -3286,9 +3321,7 @@ export class Simulation {
 
     let paidCredits = 0;
     let paidAlloy = 0;
-    const wallCreditRefund = (upgradeWall && !free && !fromReady)
-      ? Math.max(0, upgradeWall._paidCredits || 0)
-      : 0;
+    const wallCreditRefund = upgradeWall && !free && !fromReady ? Math.max(0, upgradeWall._paidCredits || 0) : 0;
     if (!free && !fromReady) {
       if (!this.hasPrereqs(team, def.prereq)) return null;
       const effCost = this.getEffectiveCost(team, def.cost);
@@ -3387,7 +3420,8 @@ export class Simulation {
           const p = bucket[i];
           if (!p || p.state !== 'intact') continue;
           const inWorldBox = p.x >= clearMinX && p.x <= clearMaxX && p.z >= clearMinZ && p.z <= clearMaxZ;
-          const overlapsFootprintTile = Array.isArray(p.blockedTiles) && p.blockedTiles.some((tIdx) => fpTileSet.has(tIdx));
+          const overlapsFootprintTile =
+            Array.isArray(p.blockedTiles) && p.blockedTiles.some((tIdx) => fpTileSet.has(tIdx));
           if (!inWorldBox && !overlapsFootprintTile) continue;
 
           const wasUrbanBuilding = !CRUSHABLE_STREET_PROPS.has(p.type) && (p.maxHp || 0) >= 100;
@@ -3443,9 +3477,9 @@ export class Simulation {
       const flatBounds = this.map.flattenCraterArea(tx, tz, def.w, def.h);
       if (flatBounds) {
         const bMinTx = flatBounds.minTx ?? flatBounds.minVx ?? tx;
-        const bMaxTx = flatBounds.maxTx ?? flatBounds.maxVx ?? (tx + def.w);
+        const bMaxTx = flatBounds.maxTx ?? flatBounds.maxVx ?? tx + def.w;
         const bMinTz = flatBounds.minTz ?? flatBounds.minVz ?? tz;
-        const bMaxTz = flatBounds.maxTz ?? flatBounds.maxVz ?? (tz + def.h);
+        const bMaxTz = flatBounds.maxTz ?? flatBounds.maxVz ?? tz + def.h;
         this._mergeTerrainDirtyBounds(bMinTx - 1, bMaxTx + 1, bMinTz - 1, bMaxTz + 1);
         this._recordNetEvent({ k: 'flat', tx, tz, w: def.w, h: def.h });
       }
@@ -3490,16 +3524,14 @@ export class Simulation {
     const toCenterLen = Math.hypot(toCenterX, toCenterZ) || 1;
     const defaultYaw =
       this.teams.length === 2 && (team === 0 || team === 1)
-        ? (team === 0 ? Math.atan2(1, -1) : Math.atan2(-1, 1))
+        ? team === 0
+          ? Math.atan2(1, -1)
+          : Math.atan2(-1, 1)
         : Math.atan2(toCenterX, toCenterZ);
     const rallyOffX =
-      this.teams.length === 2 && (team === 0 || team === 1)
-        ? (team === 0 ? 4 : -4)
-        : (toCenterX / toCenterLen) * 5.2;
+      this.teams.length === 2 && (team === 0 || team === 1) ? (team === 0 ? 4 : -4) : (toCenterX / toCenterLen) * 5.2;
     const rallyOffZ =
-      this.teams.length === 2 && (team === 0 || team === 1)
-        ? (team === 0 ? -4 : 4)
-        : (toCenterZ / toCenterLen) * 5.2;
+      this.teams.length === 2 && (team === 0 || team === 1) ? (team === 0 ? -4 : 4) : (toCenterZ / toCenterLen) * 5.2;
 
     const buildSpeedMult =
       (faction.buildSpeedMult ?? 1.0) *
@@ -3649,7 +3681,15 @@ export class Simulation {
     const out = [];
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
-      if (b && b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff && !b.packing && b.type === trainerType) {
+      if (
+        b &&
+        b.team === team &&
+        b.hp > 0 &&
+        (b.buildProgress ?? 1.0) >= 1.0 &&
+        !b.poweredOff &&
+        !b.packing &&
+        b.type === trainerType
+      ) {
         out.push(b);
       }
     }
@@ -3699,12 +3739,7 @@ export class Simulation {
     if (!this.canQueueProduction(team, category, type)) {
       const tsCheck = this.teams[team];
       const defCheck = category === 'building' ? BUILDINGS[type] : UNITS[type];
-      if (
-        tsCheck &&
-        defCheck &&
-        team === (this.localTeam ?? 0) &&
-        this.hasPrereqs(team, defCheck.prereq)
-      ) {
+      if (tsCheck && defCheck && team === (this.localTeam ?? 0) && this.hasPrereqs(team, defCheck.prereq)) {
         if (category !== 'building') {
           const popCost = defCheck.popCost ?? 1;
           const pop = this.getPopUsage(team);
@@ -3722,7 +3757,13 @@ export class Simulation {
                 life: 1.6,
                 maxLife: 1.6,
               });
-              this.pushAlert('popcap', 'Population Cap reached — Upgrade Construction Yard!', yard?.x ?? 24, yard?.z ?? 24, team);
+              this.pushAlert(
+                'popcap',
+                'Population Cap reached — Upgrade Construction Yard!',
+                yard?.x ?? 24,
+                yard?.z ?? 24,
+                team
+              );
             }
             return false;
           }
@@ -4103,7 +4144,8 @@ export class Simulation {
     if (powerId === 'catalyst_strike') {
       if (ts.lowPower) return false;
       const launcher = this.buildings.find(
-        (b) => b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'superweapon' && !b.poweredOff
+        (b) =>
+          b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'superweapon' && !b.poweredOff
       );
       if (!launcher) return false;
 
@@ -4211,7 +4253,7 @@ export class Simulation {
             this.crystalSim.amount[idx] = 28;
             this.crystalSim.variant[idx] = CRYSTAL_VOLTAIC;
             this.crystalSim.rootVariant[idx] = CRYSTAL_VOLTAIC;
-            this.crystalSim.growthScale[idx] = 0.40;
+            this.crystalSim.growthScale[idx] = 0.4;
             seeded++;
           }
         }
@@ -4270,7 +4312,9 @@ export class Simulation {
   }
 
   startPackYard(team, buildingId) {
-    const b = this.buildings.find((item) => item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0);
+    const b = this.buildings.find(
+      (item) => item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
+    );
     if (!b || (b.buildProgress ?? 1.0) < 1.0) return false;
     if (b.packing) {
       b.packing = false;
@@ -4300,7 +4344,9 @@ export class Simulation {
   }
 
   cancelPackYard(team, buildingId) {
-    const b = this.buildings.find((item) => item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0);
+    const b = this.buildings.find(
+      (item) => item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
+    );
     if (!b || !b.packing) return false;
     b.packing = false;
     b.packProgress = 0;
@@ -4337,7 +4383,13 @@ export class Simulation {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u || u.hp <= 0 || u.flying || u.id === ignoreUnitId) continue;
-      if (this.isEnemyTeam(team, u.team) && u.x >= minX - u.radius && u.x <= maxX + u.radius && u.z >= minZ - u.radius && u.z <= maxZ + u.radius) {
+      if (
+        this.isEnemyTeam(team, u.team) &&
+        u.x >= minX - u.radius &&
+        u.x <= maxX + u.radius &&
+        u.z >= minZ - u.radius &&
+        u.z <= maxZ + u.radius
+      ) {
         return false;
       }
     }
@@ -4345,7 +4397,9 @@ export class Simulation {
   }
 
   deployMcv(team, unitId) {
-    const uIdx = this.units.findIndex((u) => u && u.id === unitId && u.team === team && u.hp > 0 && (u.type === 'mcv' || UNITS[u.type]?.isMcv));
+    const uIdx = this.units.findIndex(
+      (u) => u && u.id === unitId && u.team === team && u.hp > 0 && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
+    );
     if (uIdx < 0) return null;
     const u = this.units[uIdx];
     const yardDef = BUILDINGS.yard || { w: 4, h: 4 };
@@ -4448,18 +4502,31 @@ export class Simulation {
     this.weather.type = next;
     this.weather.transitionTimer = 72;
     if (next === 'windstorm' || next === 'blizzard') {
-      this.weather.windAngle = ((this.rng.next() * Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      this.weather.windAngle = (this.rng.next() * Math.PI * 2 + Math.PI * 2) % (Math.PI * 2);
     }
     if (instant) {
-      this.weather.precipIntensity = next === 'downpour' || next === 'blizzard' ? 1.0 : next === 'rain' || next === 'snow' ? 0.65 : next === 'windstorm' ? 0.35 : 0.0;
+      this.weather.precipIntensity =
+        next === 'downpour' || next === 'blizzard'
+          ? 1.0
+          : next === 'rain' || next === 'snow'
+            ? 0.65
+            : next === 'windstorm'
+              ? 0.35
+              : 0.0;
       this.weather.snowDepth = next === 'blizzard' ? 1.0 : next === 'snow' ? 0.72 : 0.0;
       this.weather.wetness = next === 'downpour' ? 1.0 : next === 'rain' ? 0.72 : 0.0;
       const targetWind =
-        next === 'windstorm' ? 14.5 :
-        next === 'blizzard' ? 12.2 :
-        next === 'downpour' ? 7.8 :
-        next === 'snow' ? 3.8 :
-        next === 'rain' ? 4.2 : 1.4;
+        next === 'windstorm'
+          ? 14.5
+          : next === 'blizzard'
+            ? 12.2
+            : next === 'downpour'
+              ? 7.8
+              : next === 'snow'
+                ? 3.8
+                : next === 'rain'
+                  ? 4.2
+                  : 1.4;
       this.weather.windSpeed = targetWind;
       this.weather.windX = Math.cos(this.weather.windAngle) * targetWind;
       this.weather.windZ = Math.sin(this.weather.windAngle) * targetWind;
@@ -4474,13 +4541,14 @@ export class Simulation {
   _updateEnvironment(dt) {
     if (this.dayNight) {
       if (this.dayNight.enabled) {
-        this.dayNight.timeOfDay = (this.dayNight.timeOfDay + dt / Math.max(30, this.dayNight.cycleDurationSec || 240)) % 1.0;
+        this.dayNight.timeOfDay =
+          (this.dayNight.timeOfDay + dt / Math.max(30, this.dayNight.cycleDurationSec || 240)) % 1.0;
       } else {
         // Settle smoothly toward bright midday tactical lighting (0.28)
         let diff = 0.28 - this.dayNight.timeOfDay;
         if (diff > 0.5) diff -= 1.0;
         if (diff < -0.5) diff += 1.0;
-        this.dayNight.timeOfDay = ((this.dayNight.timeOfDay + diff * Math.min(1, dt * 1.4)) % 1 + 1) % 1;
+        this.dayNight.timeOfDay = (((this.dayNight.timeOfDay + diff * Math.min(1, dt * 1.4)) % 1) + 1) % 1;
       }
     }
 
@@ -4504,19 +4572,29 @@ export class Simulation {
       w.type = 'clear';
     }
 
-    const tgt = w.enabled ? (w.targetType || 'clear') : 'clear';
+    const tgt = w.enabled ? w.targetType || 'clear' : 'clear';
     const targetPrecip =
-      tgt === 'downpour' || tgt === 'blizzard' ? 1.0 :
-      tgt === 'rain' || tgt === 'snow' ? 0.65 :
-      tgt === 'windstorm' ? 0.32 : 0.0;
+      tgt === 'downpour' || tgt === 'blizzard'
+        ? 1.0
+        : tgt === 'rain' || tgt === 'snow'
+          ? 0.65
+          : tgt === 'windstorm'
+            ? 0.32
+            : 0.0;
     const targetSnow = tgt === 'blizzard' ? 1.0 : tgt === 'snow' ? 0.78 : 0.0;
     const targetWet = tgt === 'downpour' ? 1.0 : tgt === 'rain' ? 0.72 : 0.0;
     const targetWind =
-      tgt === 'windstorm' ? 14.5 :
-      tgt === 'blizzard' ? 12.2 :
-      tgt === 'downpour' ? 7.8 :
-      tgt === 'rain' ? 4.2 :
-      tgt === 'snow' ? 3.8 : 1.4;
+      tgt === 'windstorm'
+        ? 14.5
+        : tgt === 'blizzard'
+          ? 12.2
+          : tgt === 'downpour'
+            ? 7.8
+            : tgt === 'rain'
+              ? 4.2
+              : tgt === 'snow'
+                ? 3.8
+                : 1.4;
 
     const rate = Math.min(1, dt * 0.45);
     w.precipIntensity = lerp(w.precipIntensity, targetPrecip, rate);
@@ -4526,7 +4604,7 @@ export class Simulation {
     if (targetSnow > w.snowDepth) {
       w.snowDepth = Math.min(targetSnow, w.snowDepth + (tgt === 'blizzard' ? 0.065 : 0.04) * dt);
     } else {
-      const meltSpeed = (tgt === 'rain' || tgt === 'downpour') ? 0.09 : 0.045;
+      const meltSpeed = tgt === 'rain' || tgt === 'downpour' ? 0.09 : 0.045;
       w.snowDepth = Math.max(0, w.snowDepth - meltSpeed * dt);
     }
 
@@ -4618,7 +4696,7 @@ export class Simulation {
     }
     const excess = Math.max(0, w.windSpeed - 5.2);
     const turb = 0.8 + 0.35 * Math.sin(this.time * 2.4 + u.id * 1.7);
-    const pushScale = (excess * 0.42 * turb);
+    const pushScale = excess * 0.42 * turb;
     const dirLen = Math.hypot(w.windX, w.windZ) || 1;
     const ux = w.windX / dirLen;
     const uz = w.windZ / dirLen;
@@ -4727,8 +4805,8 @@ export class Simulation {
     const radResist = faction.vitrixImmune
       ? 1.0
       : def.category === 'droid' && ts?.research?.has('upg_rad_shield')
-      ? Math.min(1.0, def.radResist + 0.75)
-      : def.radResist;
+        ? Math.min(1.0, def.radResist + 0.75)
+        : def.radResist;
     const harvBoost = type === 'harvester' && ts?.research?.has('upg_harv_boost');
     const isSalvager = type === 'salvager' || !!def.isSalvager;
 
@@ -4787,11 +4865,7 @@ export class Simulation {
       // Orders, Stances, Waypoints & Patrol
       stance: 'aggressive',
       guardAnchor: null,
-      state: type === 'harvester'
-        ? HARV_STATE.SEEK_CRYSTAL
-        : isSalvager
-          ? SALVAGER_STATE.SEEK_SCRAP
-          : 'IDLE',
+      state: type === 'harvester' ? HARV_STATE.SEEK_CRYSTAL : isSalvager ? SALVAGER_STATE.SEEK_SCRAP : 'IDLE',
       path: [],
       waypoints: [],
       patrolPoints: [],
@@ -4806,7 +4880,7 @@ export class Simulation {
 
       // Harvester & Salvager fields
       isSalvager,
-      cargoCapacity: def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : (def.cargoCap || 0),
+      cargoCapacity: def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : def.cargoCap || 0,
       cargoCap: def.cargoCap ?? (def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : 0),
       harvestRate: def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1.0) : 0,
       gatherRate: def.gatherRate || 0,
@@ -4864,7 +4938,7 @@ export class Simulation {
         if (stance === 'hold' && u.attackTargetId && u.weapon) {
           const tgt = this.findEntityById(u.attackTargetId);
           if (tgt) {
-            const targetRadius = tgt.kind === 'building' ? Math.max(tgt.w, tgt.h) * 0.8 : (tgt.radius || 0.5);
+            const targetRadius = tgt.kind === 'building' ? Math.max(tgt.w, tgt.h) * 0.8 : tgt.radius || 0.5;
             if (Math.hypot(tgt.x - u.x, tgt.z - u.z) > u.weapon.range + targetRadius) {
               u.attackTargetId = null;
               u.path = [];
@@ -4959,7 +5033,9 @@ export class Simulation {
 
     let assigned = false;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && (item.isEngineer || item.type === 'engineer'));
+      const u = this.units.find(
+        (item) => item.id === ids[i] && item.hp > 0 && (item.isEngineer || item.type === 'engineer')
+      );
       if (!u) continue;
       u.engineerTargetId = target.id;
       u.attackTargetId = null;
@@ -5020,11 +5096,15 @@ export class Simulation {
 
   issueReturnCargo(unitIds, refineryId = null) {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
-    const explicitRef = refineryId != null
-      ? this.buildings.find((b) => b.id === refineryId && b.hp > 0 && b.type === 'refinery')
-      : null;
+    const explicitRef =
+      refineryId != null ? this.buildings.find((b) => b.id === refineryId && b.hp > 0 && b.type === 'refinery') : null;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && (item.type === 'harvester' || item.type === 'salvager' || item.isSalvager));
+      const u = this.units.find(
+        (item) =>
+          item.id === ids[i] &&
+          item.hp > 0 &&
+          (item.type === 'harvester' || item.type === 'salvager' || item.isSalvager)
+      );
       if (!u) continue;
       if (u.type === 'salvager' || u.isSalvager) {
         this.issueReturnScrap([u.id], refineryId);
@@ -5057,7 +5137,9 @@ export class Simulation {
     }
     let ordered = false;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager));
+      const u = this.units.find(
+        (item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager)
+      );
       if (!u) continue;
       if (targetField) {
         u.targetScrapId = targetField.id;
@@ -5075,12 +5157,15 @@ export class Simulation {
 
   issueReturnScrap(unitIds, buildingId = null) {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
-    const explicitDrop = buildingId != null
-      ? this.buildings.find((b) => b.id === buildingId && b.hp > 0 && (b.type === 'extractor' || b.type === 'yard'))
-      : null;
+    const explicitDrop =
+      buildingId != null
+        ? this.buildings.find((b) => b.id === buildingId && b.hp > 0 && (b.type === 'extractor' || b.type === 'yard'))
+        : null;
     let ordered = false;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager));
+      const u = this.units.find(
+        (item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager)
+      );
       if (!u) continue;
       u.targetSmelterId = explicitDrop && explicitDrop.team === u.team ? explicitDrop.id : null;
       u.state = SALVAGER_STATE.RETURN_SMELTER;
@@ -5104,11 +5189,12 @@ export class Simulation {
       u.attackMove = false;
       u.moveGoal = null;
       u.guardAnchor = u.stance === 'guard' ? { x: u.x, z: u.z } : null;
-      u.state = u.type === 'harvester'
-        ? HARV_STATE.SEEK_CRYSTAL
-        : (u.type === 'salvager' || u.isSalvager)
-          ? SALVAGER_STATE.SEEK_SCRAP
-          : 'IDLE';
+      u.state =
+        u.type === 'harvester'
+          ? HARV_STATE.SEEK_CRYSTAL
+          : u.type === 'salvager' || u.isSalvager
+            ? SALVAGER_STATE.SEEK_SCRAP
+            : 'IDLE';
     }
   }
 
@@ -5302,11 +5388,26 @@ export class Simulation {
       // Lane 0: starts just ahead of own base frontier and sweeps toward neutral center
       [cl(sx + dirX * 10), cl(sz + dirZ * 10), cl(cx + dirX * 24), cl(cz + dirZ * 24)],
       // Lane 1: left flank sweep across contested mid-map
-      [cl(cx - perpX * 52 - dirX * 52), cl(cz - perpZ * 52 - dirZ * 52), cl(cx - perpX * 22 + dirX * 58), cl(cz - perpZ * 22 + dirZ * 58)],
+      [
+        cl(cx - perpX * 52 - dirX * 52),
+        cl(cz - perpZ * 52 - dirZ * 52),
+        cl(cx - perpX * 22 + dirX * 58),
+        cl(cz - perpZ * 22 + dirZ * 58),
+      ],
       // Lane 2: right flank sweep across contested mid-map
-      [cl(cx + perpX * 52 - dirX * 52), cl(cz + perpZ * 52 - dirZ * 52), cl(cx + perpX * 22 + dirX * 58), cl(cz + perpZ * 22 + dirZ * 58)],
+      [
+        cl(cx + perpX * 52 - dirX * 52),
+        cl(cz + perpZ * 52 - dirZ * 52),
+        cl(cx + perpX * 22 + dirX * 58),
+        cl(cz + perpZ * 22 + dirZ * 58),
+      ],
       // Lane 3: deep recon sweep across far sector
-      [cl(cx - perpX * 32 + dirX * 28), cl(cz - perpZ * 32 + dirZ * 28), cl(cx + perpX * 32 + dirX * 82), cl(cz + perpZ * 32 + dirZ * 82)],
+      [
+        cl(cx - perpX * 32 + dirX * 28),
+        cl(cz - perpZ * 32 + dirZ * 28),
+        cl(cx + perpX * 32 + dirX * 82),
+        cl(cz + perpZ * 32 + dirZ * 82),
+      ],
     ];
   }
 
@@ -5348,7 +5449,7 @@ export class Simulation {
         if (sat.progress >= 1.0) {
           sat.active = false;
           sat.progress = 0;
-          sat.gapTimer = hasSatLink ? 8.0 : (sat.gapDuration || 16);
+          sat.gapTimer = hasSatLink ? 8.0 : sat.gapDuration || 16;
         } else {
           sat.x = lerp(sat.startX, sat.endX, sat.progress);
           sat.z = lerp(sat.startZ, sat.endZ, sat.progress);
@@ -5419,7 +5520,13 @@ export class Simulation {
               life: 1.8,
               maxLife: 1.8,
             });
-            this.pushAlert('capture', `SALVAGE RELAY ONLINE (+${SALVAGE_RELAY_RATE} ALLOY/s, +${SALVAGE_RELAY_VTX_RATE} VTX/s)`, node.x, node.z, 0);
+            this.pushAlert(
+              'capture',
+              `SALVAGE RELAY ONLINE (+${SALVAGE_RELAY_RATE} ALLOY/s, +${SALVAGE_RELAY_VTX_RATE} VTX/s)`,
+              node.x,
+              node.z,
+              0
+            );
             this.pushAudioEvent('relay_capture', { x: node.x, z: node.z, team: soleTeam });
             if (soleTeam === (this.localTeam ?? 0) && this._simInitialized) {
               this.pushAlertPing('capture', node.x, node.z, 'SALVAGE RELAY CAPTURED', 'relay_captured');
@@ -5474,9 +5581,7 @@ export class Simulation {
       const docSalMult = this.strategy?.getDoctrineBonuses?.(t)?.salvageMult ?? 1.0;
       const logBoost = this.strategy?.getLogisticsBoost?.(t) ?? 1.0;
       const yieldMult =
-        (this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0) *
-        logBoost *
-        this._getUnfairAiMult(t, 'incomeMult');
+        (this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0) * logBoost * this._getUnfairAiMult(t, 'incomeMult');
       ts.alloyIncome = rate * yieldMult * docSalMult;
       const gained = ts.alloyIncome * dt;
       this.depositAlloy(t, gained);
@@ -5577,8 +5682,9 @@ export class Simulation {
         }
         if (activeIdx < 0) continue;
 
-        const trainers = this.getOnlineTrainers(t, trainerType)
-          .filter((tr) => !this.strategy?.isBuildingSabotaged?.(tr));
+        const trainers = this.getOnlineTrainers(t, trainerType).filter(
+          (tr) => !this.strategy?.isBuildingSabotaged?.(tr)
+        );
         if (trainers.length === 0) continue;
 
         let trainerSpeed = 0;
@@ -5606,7 +5712,13 @@ export class Simulation {
             ? this.map.tileToWorld(exitTile.tx, exitTile.tz)
             : { x: activeTrainer.x, z: activeTrainer.z + (uDef?.flying ? 0 : activeTrainer.h) };
           const unit = this.spawnUnit(t, item.type, exitWorld.x, exitWorld.z, activeTrainer.turretYaw);
-          if (unit && unit.type !== 'harvester' && unit.type !== 'salvager' && !unit.isSalvager && activeTrainer.rallyPoint) {
+          if (
+            unit &&
+            unit.type !== 'harvester' &&
+            unit.type !== 'salvager' &&
+            !unit.isSalvager &&
+            activeTrainer.rallyPoint
+          ) {
             this.issueMove([unit.id], activeTrainer.rallyPoint.x, activeTrainer.rallyPoint.z, { attackMove: true });
           }
           if (t === (this.localTeam ?? 0)) {
@@ -5698,7 +5810,7 @@ export class Simulation {
       const curProg = b.buildProgress ?? b.buildAnim ?? 1.0;
       if (curProg < 1.0) {
         const dur = Math.max(0.2, b.buildDuration || 6.0);
-        const powerMult = (b.type === 'yard' && Number.isFinite(b._deployHpRatio)) ? 1.0 : (ts?.lowPower ? 0.55 : 1.0);
+        const powerMult = b.type === 'yard' && Number.isFinite(b._deployHpRatio) ? 1.0 : ts?.lowPower ? 0.55 : 1.0;
         const yardCount = Math.max(1, yardCounts[b.team] || 0);
         const yardSpeedMult = Math.min(2.0, 1.0 + Math.max(0, yardCount - 1) * 0.25);
         let nextProg = Math.min(1.0, curProg + (dt / dur) * powerMult * yardSpeedMult);
@@ -5824,7 +5936,13 @@ export class Simulation {
               life: 2.0,
               maxLife: 2.0,
             });
-            this.pushAlert('ready', `${tierDef?.name || `HQ Tier ${nextTier}`} complete — Pop Cap ${tierDef?.popCap}`, b.x, b.z, b.team);
+            this.pushAlert(
+              'ready',
+              `${tierDef?.name || `HQ Tier ${nextTier}`} complete — Pop Cap ${tierDef?.popCap}`,
+              b.x,
+              b.z,
+              b.team
+            );
             this._emitAudioEvent({
               kind: 'announce',
               cue: 'construction_complete',
@@ -5996,15 +6114,14 @@ export class Simulation {
         // Active EMP Pylon also auto-pulses if hostile swarm/missile projectiles or active drone swarms enter range
         let incomingSwarm = null;
         if (!target && b.weapon.interceptsSwarms && b.cooldown <= 0) {
-          incomingSwarm = this.activeSwarms.find(
-            (s) => s && this.isEnemyTeam(b.team, s.team) && Math.hypot(s.x - b.x, s.z - b.z) <= effRange
-          ) || this.projectiles.find(
-            (p) =>
-              p &&
-              this.isEnemyTeam(b.team, p.team) &&
-              p.interceptable &&
-              Math.hypot(p.x - b.x, p.z - b.z) <= effRange
-          );
+          incomingSwarm =
+            this.activeSwarms.find(
+              (s) => s && this.isEnemyTeam(b.team, s.team) && Math.hypot(s.x - b.x, s.z - b.z) <= effRange
+            ) ||
+            this.projectiles.find(
+              (p) =>
+                p && this.isEnemyTeam(b.team, p.team) && p.interceptable && Math.hypot(p.x - b.x, p.z - b.z) <= effRange
+            );
         }
 
         if (target) {
@@ -6129,16 +6246,22 @@ export class Simulation {
         u.state === HARV_STATE.HARVESTING ||
         u.state === SALVAGER_STATE.GATHER_SCRAP ||
         u.state === SALVAGER_STATE.UNLOAD_SCRAP
-      ) continue;
+      )
+        continue;
       const { sx, sz } = this._computeSeparationFast(u, false, 2.4);
       if (sx !== 0 || sz !== 0) {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
         const mCls = u.movementClass || (u.maglev ? 'hover' : 'ground');
-        if (this.pathfinder.isWorldWalkable(nextX, nextZ, { teamAlliance: this._getAlliance(u.team), movementClass: mCls })) {
+        if (
+          this.pathfinder.isWorldWalkable(nextX, nextZ, {
+            teamAlliance: this._getAlliance(u.team),
+            movementClass: mCls,
+          })
+        ) {
           u.x = nextX;
           u.z = nextZ;
-          u.y = this.map.getHeightAtWorld(u.x, u.z) + (mCls === 'hover' ? (u.hoverOffset || 0.35) : 0);
+          u.y = this.map.getHeightAtWorld(u.x, u.z) + (mCls === 'hover' ? u.hoverOffset || 0.35 : 0);
         }
       }
     }
@@ -6524,9 +6647,12 @@ export class Simulation {
             if (res.variant === CRYSTAL_STARFIRE) u.cargoStarfire = (u.cargoStarfire || 0) + res.harvested;
             else if (res.variant === CRYSTAL_VOLTAIC) u.cargoVoltaic += res.harvested;
             else u.cargoViridian += res.harvested;
-            u.cargoVariant = (u.cargoStarfire || 0) > 0
-              ? CRYSTAL_STARFIRE
-              : u.cargoVoltaic >= u.cargoViridian ? CRYSTAL_VOLTAIC : CRYSTAL_VIRIDIAN;
+            u.cargoVariant =
+              (u.cargoStarfire || 0) > 0
+                ? CRYSTAL_STARFIRE
+                : u.cargoVoltaic >= u.cargoViridian
+                  ? CRYSTAL_VOLTAIC
+                  : CRYSTAL_VIRIDIAN;
             this.stats[u.team].harvested += res.harvested;
           }
         }
@@ -6558,14 +6684,22 @@ export class Simulation {
     }
 
     if (u.state === HARV_STATE.RETURN_REFINERY) {
-      let ref = (u.targetRefineryId != null
-        ? this.buildings.find((b) => b.id === u.targetRefineryId && b.team === u.team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'refinery')
-        : null) || this._findNearestRefinery(u);
+      let ref =
+        (u.targetRefineryId != null
+          ? this.buildings.find(
+              (b) =>
+                b.id === u.targetRefineryId &&
+                b.team === u.team &&
+                b.hp > 0 &&
+                (b.buildProgress ?? 1.0) >= 1.0 &&
+                b.type === 'refinery'
+            )
+          : null) || this._findNearestRefinery(u);
       if (!ref) return;
       u.targetRefineryId = ref.id;
 
       const dockX = clamp(ref.x + 1.38, 1.5, WORLD_SIZE - 1.5);
-      const dockZ = clamp(ref.z + (ref.h * TILE_SIZE) * 0.5 + 1.0, 1.5, WORLD_SIZE - 1.5);
+      const dockZ = clamp(ref.z + ref.h * TILE_SIZE * 0.5 + 1.0, 1.5, WORLD_SIZE - 1.5);
       const dist = Math.hypot(dockX - u.x, dockZ - u.z);
       const dxEdge = Math.max(0, Math.abs(u.x - ref.x) - ref.w * TILE_SIZE * 0.5);
       const dzEdge = Math.max(0, Math.abs(u.z - ref.z) - ref.h * TILE_SIZE * 0.5);
@@ -6584,8 +6718,14 @@ export class Simulation {
         let route = this._findReachableDropoffPath(u, ref, { x: dockX, z: dockZ });
         if (!route) {
           const altRef = this.buildings.find(
-            (b) => b && b.id !== ref.id && b.team === u.team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'refinery'
-              && this._findReachableDropoffPath(u, b)
+            (b) =>
+              b &&
+              b.id !== ref.id &&
+              b.team === u.team &&
+              b.hp > 0 &&
+              (b.buildProgress ?? 1.0) >= 1.0 &&
+              b.type === 'refinery' &&
+              this._findReachableDropoffPath(u, b)
           );
           if (altRef) {
             ref = altRef;
@@ -6609,7 +6749,11 @@ export class Simulation {
       const postDx = Math.max(0, Math.abs(u.x - ref.x) - ref.w * TILE_SIZE * 0.5);
       const postDz = Math.max(0, Math.abs(u.z - ref.z) - ref.h * TILE_SIZE * 0.5);
       const postSouthAdj = u.z >= ref.z - 0.4 && Math.hypot(postDx, postDz) <= 2.35;
-      if (postDist <= 1.25 || (arrived && postDist <= 2.2) || (postSouthAdj && (!dockWalkable || (u.stuckTimer || 0) > 1.2))) {
+      if (
+        postDist <= 1.25 ||
+        (arrived && postDist <= 2.2) ||
+        (postSouthAdj && (!dockWalkable || (u.stuckTimer || 0) > 1.2))
+      ) {
         this._clearWorkerPathBlocked(u);
         u.path = [];
         u.state = HARV_STATE.UNLOADING;
@@ -6897,9 +7041,17 @@ export class Simulation {
     }
 
     if (u.state === SALVAGER_STATE.RETURN_SMELTER) {
-      let drop = (u.targetSmelterId != null
-        ? this.buildings.find((b) => b.id === u.targetSmelterId && b.team === u.team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && (b.type === 'extractor' || b.type === 'yard'))
-        : null) || this._findNearestAlloyDropoff(u);
+      let drop =
+        (u.targetSmelterId != null
+          ? this.buildings.find(
+              (b) =>
+                b.id === u.targetSmelterId &&
+                b.team === u.team &&
+                b.hp > 0 &&
+                (b.buildProgress ?? 1.0) >= 1.0 &&
+                (b.type === 'extractor' || b.type === 'yard')
+            )
+          : null) || this._findNearestAlloyDropoff(u);
       if (!drop) return;
       u.targetSmelterId = drop.id;
 
@@ -6918,8 +7070,14 @@ export class Simulation {
         let route = this._findReachableDropoffPath(u, drop);
         if (!route) {
           const altDrop = this.buildings.find(
-            (b) => b && b.id !== drop.id && b.team === u.team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0
-              && (b.type === 'extractor' || b.type === 'yard') && this._findReachableDropoffPath(u, b)
+            (b) =>
+              b &&
+              b.id !== drop.id &&
+              b.team === u.team &&
+              b.hp > 0 &&
+              (b.buildProgress ?? 1.0) >= 1.0 &&
+              (b.type === 'extractor' || b.type === 'yard') &&
+              this._findReachableDropoffPath(u, b)
           );
           if (altDrop) {
             drop = altDrop;
@@ -6961,9 +7119,10 @@ export class Simulation {
     }
 
     if (u.state === SALVAGER_STATE.UNLOAD_SCRAP) {
-      const drop = (u.targetSmelterId != null
-        ? this.buildings.find((b) => b.id === u.targetSmelterId && b.team === u.team && b.hp > 0)
-        : null) || this._findNearestAlloyDropoff(u);
+      const drop =
+        (u.targetSmelterId != null
+          ? this.buildings.find((b) => b.id === u.targetSmelterId && b.team === u.team && b.hp > 0)
+          : null) || this._findNearestAlloyDropoff(u);
       if (!drop) {
         u.state = SALVAGER_STATE.RETURN_SMELTER;
         return;
@@ -7178,7 +7337,7 @@ export class Simulation {
     // 4. Stance target leash enforcement
     if (target && weapon) {
       const dist = Math.hypot(target.x - u.x, target.z - u.z);
-      const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : (target.radius || 0.5);
+      const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : target.radius || 0.5;
       const effectiveRange = effWeaponRange + targetRadius;
 
       if (stance === 'hold' && dist > effectiveRange) {
@@ -7197,7 +7356,7 @@ export class Simulation {
     // 5. Engage or chase acquired target
     if (target && weapon) {
       const dist = Math.hypot(target.x - u.x, target.z - u.z);
-      const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : (target.radius || 0.5);
+      const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : target.radius || 0.5;
       const effectiveRange = effWeaponRange + targetRadius;
 
       if (dist > effectiveRange) {
@@ -7270,7 +7429,7 @@ export class Simulation {
 
     if (!canFire || (u.empTimer || 0) > 1.5) return;
     const dist = Math.hypot(target.x - u.x, target.z - u.z);
-    const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : (target.radius || 0.5);
+    const targetRadius = target.kind === 'building' ? Math.max(target.w, target.h) * 0.8 : target.radius || 0.5;
     const effRange = this._getEffectiveRange(u.team, u.weapon, u);
     if (dist <= effRange + targetRadius && u.cooldown <= 0 && Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.4) {
       this._fireWeapon(u, u.weapon, target);
@@ -7335,7 +7494,7 @@ export class Simulation {
     const alliance = this._getAlliance(u.team);
     const movementClass = u.movementClass || (u.flying ? 'air' : u.maglev ? 'hover' : 'ground');
     const moveOpts = { teamAlliance: alliance, movementClass };
-    const hoverLift = movementClass === 'hover' ? (u.hoverOffset || 0.35) : 0;
+    const hoverLift = movementClass === 'hover' ? u.hoverOffset || 0.35 : 0;
     if (u.flying) {
       // Flying Gunships soar smoothly over rivers, cliffs, and structures
       u.vx = (nx - u.x) / dt;
@@ -7561,9 +7720,7 @@ export class Simulation {
     const stratDoc = this.strategy?.getDoctrineBonuses?.(attacker.team);
     const stratAdj = attacker.kind === 'building' ? this.strategy?.getAdjacencyBonus?.(attacker) : null;
     const obeliskRateMult =
-      attacker.kind === 'building' && attacker.type === 'obelisk' && ts?.research?.has('upg_power_grid')
-        ? 1.2
-        : 1.0;
+      attacker.kind === 'building' && attacker.type === 'obelisk' && ts?.research?.has('upg_power_grid') ? 1.2 : 1.0;
     const aiRateMult = ts?.research?.has('upg_ai_telemetry') ? 1.2 : 1.0;
     const relicDefRateMult = attacker.kind === 'building' ? (relicBonuses?.defenseFireRateMult ?? 1.0) : 1.0;
     const stratRateMult = (stratDir?.rofMult ?? 1.0) * (stratAdj?.bastionFireRateMult ?? 1.0);
@@ -7573,7 +7730,7 @@ export class Simulation {
 
     const faction = this.getFaction(attacker.team);
     const ammoMult = ts?.research?.has('upg_voltaic_ammo') ? 1.25 : 1.0;
-    const vetDmgMult = attacker.kind === 'unit' ? (VETERANCY[attacker.vetRank || 0]?.dmgMult || 1.0) : 1.0;
+    const vetDmgMult = attacker.kind === 'unit' ? VETERANCY[attacker.vetRank || 0]?.dmgMult || 1.0 : 1.0;
     const hgBonus = this.worldMechanics?.getHighGroundBonus?.(attacker, target);
     const relicDefDmgMult = attacker.kind === 'building' ? (relicBonuses?.defenseDamageMult ?? 1.0) : 1.0;
     const leviAura = attacker.kind === 'unit' ? (this.strategy?.getLeviathanAura?.(attacker)?.damageMult ?? 1.0) : 1.0;
@@ -7904,7 +8061,12 @@ export class Simulation {
       progress: 0,
       duration: Math.max(0.05, travelTime),
       damage: dmg,
-      splash: (weapon.splash || 0) + ((weapon.splash > 0 && (weapon.projectile === 'mortar' || weapon.projectile === 'shell' || attacker.type === 'siege')) ? (relicBonuses?.siegeSplashBonus ?? 0) : 0),
+      splash:
+        (weapon.splash || 0) +
+        (weapon.splash > 0 &&
+        (weapon.projectile === 'mortar' || weapon.projectile === 'shell' || attacker.type === 'siege')
+          ? (relicBonuses?.siegeSplashBonus ?? 0)
+          : 0),
       empDuration: weapon.empDuration || 0,
       canHitAir: !!weapon.canHitAir,
       bonusVsAir: weapon.bonusVsAir || 1.0,
@@ -7947,10 +8109,10 @@ export class Simulation {
           p.type === 'mortar'
             ? Math.sin(t * Math.PI) * 5.5
             : p.type === 'shell'
-            ? Math.sin(t * Math.PI) * 0.7
-            : p.type === 'missile'
-            ? Math.sin(t * Math.PI) * 0.55
-            : 0;
+              ? Math.sin(t * Math.PI) * 0.7
+              : p.type === 'missile'
+                ? Math.sin(t * Math.PI) * 0.55
+                : 0;
         p.y = p.startY + (p.ty - p.startY) * t + arc;
       }
 
@@ -8008,7 +8170,7 @@ export class Simulation {
         const frac = clamp(1.0 - dist / totalDist, 0, 1);
         const groundY = this.map.getHeightAtWorld(s.x, s.z);
         const arcLift = Math.sin(frac * Math.PI) * 2.6 + 1.4;
-        s.y = Math.max(groundY + 1.2, lerp(s.launchY ?? (groundY + 1.8), s.targetY, frac) + arcLift);
+        s.y = Math.max(groundY + 1.2, lerp(s.launchY ?? groundY + 1.8, s.targetY, frac) + arcLift);
 
         if (dist <= 1.6 || s.timer > 6.0) {
           s.phase = 'attacking';
@@ -8047,7 +8209,8 @@ export class Simulation {
         const stepDmg = wantedDmg - (s.dmgApplied || 0);
         if (stepDmg > 0) {
           s.dmgApplied = wantedDmg;
-          const attackerRef = launcher && launcher.hp > 0 ? launcher : { team: s.team, kind: s.launcherIsBuilding ? 'building' : 'unit' };
+          const attackerRef =
+            launcher && launcher.hp > 0 ? launcher : { team: s.team, kind: s.launcherIsBuilding ? 'building' : 'unit' };
           if (tgt && tgt.hp > 0) {
             this._applyWeaponDamage(tgt, stepDmg, s, attackerRef);
             if ((s.splash || 0) > 0) {
@@ -8104,7 +8267,8 @@ export class Simulation {
         continue;
       }
 
-      const dockY = (launcher.y ?? this.map.getHeightAtWorld(launcher.x, launcher.z)) + (launcher.kind === 'building' ? 2.4 : 1.1);
+      const dockY =
+        (launcher.y ?? this.map.getHeightAtWorld(launcher.x, launcher.z)) + (launcher.kind === 'building' ? 2.4 : 1.1);
       const dx = launcher.x - s.x;
       const dz = launcher.z - s.z;
       const dist = Math.hypot(dx, dz);
@@ -8191,9 +8355,8 @@ export class Simulation {
     if (!depot || !entity) return false;
     const healR = BUILDINGS.repairbay?.healRadius || 28.0;
     if (Math.hypot(entity.x - depot.x, entity.z - depot.z) <= healR) return true;
-    const pad = entity.kind === 'building'
-      ? Math.max(entity.w || 1, entity.h || 1) * TILE_SIZE * 0.5
-      : (entity.radius || 0.6);
+    const pad =
+      entity.kind === 'building' ? Math.max(entity.w || 1, entity.h || 1) * TILE_SIZE * 0.5 : entity.radius || 0.6;
     const sources = this._getDepotInfluenceSources(depot);
     for (let i = 0; i < sources.length; i++) {
       const src = sources[i];
@@ -8580,23 +8743,23 @@ export class Simulation {
       p.type === 'mortar' || p.type === 'shell'
         ? 'heavy_armor'
         : p.type === 'flame'
-        ? 'fuel_thermobaric'
-        : p.type === 'emp'
-        ? 'emp_plasma'
-        : p.type === 'missile' || p.type === 'swarm'
-        ? 'heavy_armor'
-        : undefined;
+          ? 'fuel_thermobaric'
+          : p.type === 'emp'
+            ? 'emp_plasma'
+            : p.type === 'missile' || p.type === 'swarm'
+              ? 'heavy_armor'
+              : undefined;
     const fxShake = p.type === 'mortar' ? 0.42 : p.type === 'shell' ? 0.16 : 0;
     this.pushEffect({
       type: isExplosion
         ? 'explosion'
         : p.type === 'emp'
-        ? 'emp_zap'
-        : p.type === 'chem'
-        ? 'chem_splash'
-        : p.type === 'flame'
-        ? 'flame_burst'
-        : 'impact',
+          ? 'emp_zap'
+          : p.type === 'chem'
+            ? 'chem_splash'
+            : p.type === 'flame'
+              ? 'flame_burst'
+              : 'impact',
       blastProfile: fxProfile,
       toxic: p.type === 'chem',
       x: p.tx,
@@ -8640,7 +8803,9 @@ export class Simulation {
       return;
     }
     if (target.kind === 'maglev') {
-      this.worldMechanics?.damageTrain(baseDmg, { isEmp: weaponInfo?.projectile === 'emp' || weaponInfo?.projectile === 'emp_pulse' });
+      this.worldMechanics?.damageTrain(baseDmg, {
+        isEmp: weaponInfo?.projectile === 'emp' || weaponInfo?.projectile === 'emp_pulse',
+      });
       return;
     }
     if (target.kind === 'prop') {
@@ -8725,7 +8890,12 @@ export class Simulation {
         if (attackerTeam >= 0 && g.owner >= 0 && !this.isEnemyTeam(attackerTeam, g.owner)) continue;
         const d = Math.hypot(g.x - wx, g.z - wz);
         if (d <= radius + (g.radius || 2.2)) {
-          this.worldMechanics.damageGarrison(g.id, splashDmg * (1.0 - 0.4 * clamp(d / (radius + 2.2), 0, 1)), attacker, weaponInfo);
+          this.worldMechanics.damageGarrison(
+            g.id,
+            splashDmg * (1.0 - 0.4 * clamp(d / (radius + 2.2), 0, 1)),
+            attacker,
+            weaponInfo
+          );
         }
       }
       for (let i = 0; i < this.worldMechanics.bridges.length; i++) {
@@ -8763,7 +8933,7 @@ export class Simulation {
     if (!unit || unit.hp <= 0 || amount <= 0) return;
     let finalAmount = amount;
     if (!meta.isRadiation && this.isUnitBehindFriendlyWall(unit)) {
-      finalAmount *= 0.70; // -30% damage behind friendly fortress walls/gates
+      finalAmount *= 0.7; // -30% damage behind friendly fortress walls/gates
     }
     const armorMult =
       (this.relics?.getTeamBonuses?.(unit.team)?.armorMult ?? 1.0) *
@@ -8812,13 +8982,13 @@ export class Simulation {
         attackerType === 'siege' ||
         attackerType === 'railgun';
       const isLightHit = proj === 'tracer' || proj === 'chem' || proj === 'swarm' || proj === 'laser';
-      const armorMult = isSiegeHit ? 1.15 : isLightHit ? 0.45 : 0.70;
+      const armorMult = isSiegeHit ? 1.15 : isLightHit ? 0.45 : 0.7;
       const tier = building.wallTier || 1;
-      const tierMult = tier >= 3 ? 0.68 : tier === 2 ? 0.80 : 1.0;
+      const tierMult = tier >= 3 ? 0.68 : tier === 2 ? 0.8 : 1.0;
       finalAmount *= armorMult * tierMult;
     }
     if (this.strategy?.isBuildingLockedDown?.(building)) {
-      finalAmount *= 0.40;
+      finalAmount *= 0.4;
     }
     const bastionArmor = this.strategy?.getAdjacencyBonus?.(building)?.bastionArmorMult ?? 1.0;
     if (bastionArmor > 1.0) {
@@ -8887,7 +9057,12 @@ export class Simulation {
     });
 
     if (isVehicle) {
-      if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, unit.team) && this.teams[attacker.team]) {
+      if (
+        attacker &&
+        attacker.team !== undefined &&
+        this.isEnemyTeam(attacker.team, unit.team) &&
+        this.teams[attacker.team]
+      ) {
         const wreckAlloy = unit.type === 'siege' || unit.type === 'railgun' || unit.type === 'mcv' ? 35 : 18;
         const addedWreck = Math.round(this.depositAlloy(attacker.team, wreckAlloy, { silent: true }));
         if (addedWreck > 0) {
@@ -8904,14 +9079,14 @@ export class Simulation {
         }
       }
       this.pushAudioEvent('explosion', { x: unit.x, z: unit.z, radius: fxRadius, big });
-    this._emitAudioEvent({
-      kind: 'explosion',
-      blastKind: blastProfile,
-      size: big ? 'large' : isVehicle ? 'medium' : 'small',
-      faction: this._getTeamFactionId(unit.team),
-      wx: unit.x,
-      wz: unit.z,
-    });
+      this._emitAudioEvent({
+        kind: 'explosion',
+        blastKind: blastProfile,
+        size: big ? 'large' : isVehicle ? 'medium' : 'small',
+        faction: this._getTeamFactionId(unit.team),
+        wx: unit.x,
+        wz: unit.z,
+      });
       this.lights.push({
         x: unit.x,
         y: unit.y + 1.5,
@@ -9032,7 +9207,12 @@ export class Simulation {
     }
 
     const def = BUILDINGS[building.type];
-    if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, building.team) && this.teams[attacker.team]) {
+    if (
+      attacker &&
+      attacker.team !== undefined &&
+      this.isEnemyTeam(attacker.team, building.team) &&
+      this.teams[attacker.team]
+    ) {
       const salvageAlloy = def?.tier >= 3 ? 45 : 25;
       const addedSalvage = Math.round(this.depositAlloy(attacker.team, salvageAlloy, { silent: true }));
       if (addedSalvage > 0) {
@@ -9091,7 +9271,7 @@ export class Simulation {
           this.crystalSim.amount[idx] = 14;
           this.crystalSim.variant[idx] = variant;
           this.crystalSim.rootVariant[idx] = variant;
-          this.crystalSim.growthScale[idx] = 0.40;
+          this.crystalSim.growthScale[idx] = 0.4;
           placed++;
         }
       }
@@ -9332,7 +9512,7 @@ export class Simulation {
       wreckage: this.wreckage.map((w) => ({ ...w })),
       craters: (this._craterHistory || []).map((c) => ({ ...c })),
       crystals,
-      orbitalSats: (this.orbitalSats || []).map(({ lanes, ...rest }) => ({ ...rest })),
+      orbitalSats: (this.orbitalSats || []).map(({ lanes: _lanes, ...rest }) => ({ ...rest })),
       dayNight: this.dayNight ? { ...this.dayNight } : null,
       weather: this.weather ? { ...this.weather } : null,
       explored: encodeBytes(exploredBytes),
@@ -9569,7 +9749,9 @@ export class Simulation {
           upgradeProgress: sb.upgradeProgress || 0,
           _upgradePaidCredits: sb.upgradePaidCredits || 0,
           _upgradePaidAlloy: sb.upgradePaidAlloy || 0,
-          _baseMaxHp: sb.baseMaxHp || (sb.type === 'yard' ? Math.round((def.hp || 1800) * (this.getFaction(sb.team)?.hpMult ?? 1.0)) : undefined),
+          _baseMaxHp:
+            sb.baseMaxHp ||
+            (sb.type === 'yard' ? Math.round((def.hp || 1800) * (this.getFaction(sb.team)?.hpMult ?? 1.0)) : undefined),
           allianceTeam: this._getAlliance(sb.team),
           _paidCredits: sb.paidCredits ?? null,
           _paidAlloy: sb.paidAlloy ?? null,
@@ -9634,7 +9816,13 @@ export class Simulation {
         u.cargoVoltaic = su.cargoVoltaic || 0;
         u.cargoVariant = su.cargoVariant || 0;
         u.stance = VALID_STANCES.has(su.stance) ? su.stance : 'aggressive';
-        u.state = su.state || (u.type === 'harvester' ? HARV_STATE.SEEK_CRYSTAL : (u.type === 'salvager' || u.isSalvager) ? SALVAGER_STATE.SEEK_SCRAP : 'IDLE');
+        u.state =
+          su.state ||
+          (u.type === 'harvester'
+            ? HARV_STATE.SEEK_CRYSTAL
+            : u.type === 'salvager' || u.isSalvager
+              ? SALVAGER_STATE.SEEK_SCRAP
+              : 'IDLE');
         if (su.targetScrapId !== undefined) u.targetScrapId = su.targetScrapId;
         if (su.targetSmelterId !== undefined) u.targetSmelterId = su.targetSmelterId;
         if (su.yardTier !== undefined) u.yardTier = su.yardTier;
@@ -9683,7 +9871,7 @@ export class Simulation {
       for (let i = 0; i + step - 1 < snap.crystals.length; i += step) {
         const idx = snap.crystals[i];
         const amt = snap.crystals[i + 1];
-        const variant = step === 3 ? (snap.crystals[i + 2] || CRYSTAL_VIRIDIAN) : CRYSTAL_VIRIDIAN;
+        const variant = step === 3 ? snap.crystals[i + 2] || CRYSTAL_VIRIDIAN : CRYSTAL_VIRIDIAN;
         if (idx >= 0 && idx < this.crystalSim.amount.length && amt > 0) {
           this.crystalSim.amount[idx] = clamp(Math.round(amt), 1, CRYSTAL_CONFIG.maxAmount);
           this.crystalSim.variant[idx] = variant;
@@ -9766,7 +9954,7 @@ export class Simulation {
     const p = payload && typeof payload === 'object' ? payload : {};
 
     const ownUnitIds = (rawIds) => {
-      const arr = Array.isArray(rawIds) ? rawIds : (rawIds != null ? [rawIds] : []);
+      const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
       const out = [];
       for (let i = 0; i < arr.length; i++) {
         const id = arr[i];
@@ -9898,9 +10086,12 @@ export class Simulation {
         const wx = p.x ?? p.wx;
         const wz = p.z ?? p.wz;
         if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
-        const ids = Array.isArray(p.buildingIds) && p.buildingIds.length > 0
-          ? p.buildingIds
-          : (p.buildingId != null || p.id != null ? [p.buildingId ?? p.id] : []);
+        const ids =
+          Array.isArray(p.buildingIds) && p.buildingIds.length > 0
+            ? p.buildingIds
+            : p.buildingId != null || p.id != null
+              ? [p.buildingId ?? p.id]
+              : [];
         let any = false;
         for (let i = 0; i < ids.length; i++) {
           const b = ownBuilding(ids[i]);
@@ -9928,13 +10119,17 @@ export class Simulation {
       }
 
       case 'upgradeYard': {
-        const b = ownBuilding(p.buildingId ?? p.id) || this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0);
+        const b =
+          ownBuilding(p.buildingId ?? p.id) ||
+          this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0);
         if (!b || b.type !== 'yard') return false;
         return this.upgradeYard(team, b.id);
       }
 
       case 'cancelYardUpgrade': {
-        const b = ownBuilding(p.buildingId ?? p.id) || this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0);
+        const b =
+          ownBuilding(p.buildingId ?? p.id) ||
+          this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0);
         if (!b || b.type !== 'yard') return false;
         return this.cancelYardUpgrade(team, b.id);
       }
@@ -9994,7 +10189,13 @@ export class Simulation {
       case 'pickupRelic': {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         if (ids.length === 0 || !this.relics) return false;
-        const r = this.relics.relics?.find((item) => item && (p.relicId == null || item.id === p.relicId) && item.carrierId === null && item.socketBuildingId === null);
+        const r = this.relics.relics?.find(
+          (item) =>
+            item &&
+            (p.relicId == null || item.id === p.relicId) &&
+            item.carrierId === null &&
+            item.socketBuildingId === null
+        );
         if (!r) return false;
         this.issueMove(ids, r.x, r.z, { attackMove: false });
         for (let i = 0; i < ids.length; i++) {
@@ -10017,7 +10218,9 @@ export class Simulation {
       case 'garrison': {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         if (ids.length === 0 || !this.worldMechanics) return false;
-        const sp = this.worldMechanics.garrisons?.find((g) => g && !g.destroyed && (p.strongpointId == null || g.id === p.strongpointId));
+        const sp = this.worldMechanics.garrisons?.find(
+          (g) => g && !g.destroyed && (p.strongpointId == null || g.id === p.strongpointId)
+        );
         if (!sp) return false;
         let anyImmediate = false;
         for (let i = 0; i < ids.length; i++) {
@@ -10044,7 +10247,9 @@ export class Simulation {
       case 'hackBridge': {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         if (ids.length === 0 || !this.worldMechanics) return false;
-        const br = this.worldMechanics.bridges?.find((b) => b && b.state === 'destroyed' && (p.bridgeId == null || b.id === p.bridgeId));
+        const br = this.worldMechanics.bridges?.find(
+          (b) => b && b.state === 'destroyed' && (p.bridgeId == null || b.id === p.bridgeId)
+        );
         if (!br) return false;
         for (let i = 0; i < ids.length; i++) {
           const u = this.units.find((item) => item.id === ids[i]);
@@ -10171,10 +10376,23 @@ export class Simulation {
       readyBuilding: t.readyBuilding || null,
       research: Array.from(t.research || []),
       queues: {
-        building: (t.queues?.building || []).map((q) => ({ type: q.type, progress: r2(q.progress), buildTime: q.buildTime })),
+        building: (t.queues?.building || []).map((q) => ({
+          type: q.type,
+          progress: r2(q.progress),
+          buildTime: q.buildTime,
+        })),
         droid: (t.queues?.droid || []).map((q) => ({ type: q.type, progress: r2(q.progress), buildTime: q.buildTime })),
-        vehicle: (t.queues?.vehicle || []).map((q) => ({ type: q.type, progress: r2(q.progress), buildTime: q.buildTime })),
-        research: (t.queues?.research || []).map((q) => ({ id: q.id, type: q.type, progress: r2(q.progress), buildTime: q.buildTime })),
+        vehicle: (t.queues?.vehicle || []).map((q) => ({
+          type: q.type,
+          progress: r2(q.progress),
+          buildTime: q.buildTime,
+        })),
+        research: (t.queues?.research || []).map((q) => ({
+          id: q.id,
+          type: q.type,
+          progress: r2(q.progress),
+          buildTime: q.buildTime,
+        })),
       },
       powerCooldowns: {
         recon_sweep: r1(t.powerCooldowns?.recon_sweep),
@@ -10338,15 +10556,17 @@ export class Simulation {
       gapTimer: r1(sat.gapTimer ?? 0),
       radiusTiles: sat.radiusTiles ?? 22,
     }));
-    const orbitalSat = orbitalSats[0] || (this.orbitalSat
-      ? {
-          active: Boolean(this.orbitalSat.active),
-          x: r1(this.orbitalSat.x),
-          z: r1(this.orbitalSat.z),
-          progress: r2(this.orbitalSat.progress),
-          radiusTiles: this.orbitalSat.radiusTiles,
-        }
-      : null);
+    const orbitalSat =
+      orbitalSats[0] ||
+      (this.orbitalSat
+        ? {
+            active: Boolean(this.orbitalSat.active),
+            x: r1(this.orbitalSat.x),
+            z: r1(this.orbitalSat.z),
+            progress: r2(this.orbitalSat.progress),
+            radiusTiles: this.orbitalSat.radiusTiles,
+          }
+        : null);
     const reconZones = this.reconZones.map((rz) => ({
       team: rz.team,
       x: r1(rz.x),
@@ -10629,9 +10849,7 @@ export class Simulation {
           existing.packProgress = packProgress;
           existing.packDuration = 3.0;
           if (row.length > 21) {
-            existing.rallyPoint = (Number.isFinite(rallyX) && Number.isFinite(rallyZ))
-              ? { x: rallyX, z: rallyZ }
-              : null;
+            existing.rallyPoint = Number.isFinite(rallyX) && Number.isFinite(rallyZ) ? { x: rallyX, z: rallyZ } : null;
           }
           existing.wallTier = wallTier;
           existing.wallMask = wallMask;
@@ -10714,7 +10932,7 @@ export class Simulation {
             unloading: false,
             sparkTimer: 0,
             animPhase: (id * 0.73) % (Math.PI * 2),
-            rallyPoint: (Number.isFinite(rallyX) && Number.isFinite(rallyZ)) ? { x: rallyX, z: rallyZ } : null,
+            rallyPoint: Number.isFinite(rallyX) && Number.isFinite(rallyZ) ? { x: rallyX, z: rallyZ } : null,
           });
           buildingsChanged = true;
           if (team === this.localTeam && buildProgress >= 1.0) localInfluenceChanged = true;
@@ -11218,12 +11436,24 @@ export class Simulation {
       const wasDefeated = Boolean(ts.defeated);
       if (ts.surrendered) {
         ts.defeated = true;
-      } else if (essentialCount[t] === 0 && mcvCount[t] === 0 && (totalUnits[t] === 0 || combatUnits[t] === 0 || (this.stats[t]?.buildingsBuilt || 0) > 0)) {
+      } else if (
+        essentialCount[t] === 0 &&
+        mcvCount[t] === 0 &&
+        (totalUnits[t] === 0 || combatUnits[t] === 0 || (this.stats[t]?.buildingsBuilt || 0) > 0)
+      ) {
         ts.defeated = true;
-      } else if (coreProdCount[t] === 0 && mcvCount[t] === 0 && combatUnits[t] === 0 && (this.stats[t]?.buildingsBuilt || 0) > 0) {
+      } else if (
+        coreProdCount[t] === 0 &&
+        mcvCount[t] === 0 &&
+        combatUnits[t] === 0 &&
+        (this.stats[t]?.buildingsBuilt || 0) > 0
+      ) {
         let enemyCapable = false;
         for (let o = 0; o < teamCount; o++) {
-          if (capable[o] && this.isEnemyTeam(t, o)) { enemyCapable = true; break; }
+          if (capable[o] && this.isEnemyTeam(t, o)) {
+            enemyCapable = true;
+            break;
+          }
         }
         if (enemyCapable) ts.defeated = true;
       }
@@ -11247,7 +11477,7 @@ export class Simulation {
       if (ts.defeated) continue;
       anyAlive = true;
       if (!firstAlive) firstAlive = ts;
-      aliveAlliances.add(ts.allianceTeam ?? (t + 1));
+      aliveAlliances.add(ts.allianceTeam ?? t + 1);
       if (t !== lt && !this.isAllyTeam(lt, t)) {
         anyAliveEnemy = true;
         if (!firstAliveEnemy) firstAliveEnemy = ts;

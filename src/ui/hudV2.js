@@ -68,8 +68,19 @@ const DOCTRINE_BRANCHES = Object.freeze({
 const TOWER_TYPES = new Set(['turret', 'sam', 'obelisk', 'emptower', 'superweapon', 'rogue_turret']);
 const POWER_NODE_TYPES = new Set(['power', 'geotap', 'relay_pylon', 'yard', 'aegis_dome']);
 const ADJ_CONSUMER_TYPES = new Set([
-  'factory', 'droidbay', 'tech', 'refinery', 'helipad', 'turret', 'sam',
-  'obelisk', 'emptower', 'superweapon', 'sleeper', 'aegis_dome', 'wonder',
+  'factory',
+  'droidbay',
+  'tech',
+  'refinery',
+  'helipad',
+  'turret',
+  'sam',
+  'obelisk',
+  'emptower',
+  'superweapon',
+  'sleeper',
+  'aegis_dome',
+  'wonder',
 ]);
 const SABOTAGE_TARGETS = new Set(['factory', 'droidbay', 'helipad', 'tech', 'refinery', 'wonder']);
 const DEFENSE_RANGES = {
@@ -220,10 +231,7 @@ export function renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec = 0) {
     }
 
     // Salvage Relays & Waystations
-    const relays = [
-      ...(sim.salvageNodes || []),
-      ...(sim.world?.waystations || sim.map?.waystations || []),
-    ];
+    const relays = [...(sim.salvageNodes || []), ...(sim.world?.waystations || sim.map?.waystations || [])];
     for (const node of relays) {
       const pos = _entityPos(node);
       if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
@@ -324,7 +332,12 @@ export function renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec = 0) {
       if (!pos || !_isTileVisible(fog, pos.wx, pos.wz)) continue;
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;
-      const isHeavy = u.type === 'tank' || u.type === 'siege' || u.type === 'railgun' || u.type === 'leviathan' || u.type === 'gunship';
+      const isHeavy =
+        u.type === 'tank' ||
+        u.type === 'siege' ||
+        u.type === 'railgun' ||
+        u.type === 'leviathan' ||
+        u.type === 'gunship';
       const heatR = isHeavy ? 8.5 : 5.5;
       ctx.fillStyle = isHeavy ? 'rgba(255, 59, 92, 0.34)' : 'rgba(255, 94, 58, 0.24)';
       ctx.beginPath();
@@ -374,7 +387,8 @@ export function renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec = 0) {
       if (!pos) continue;
       const sTeam = s.team ?? -1;
       const friendly = _isFriendlyTeam(sim, playerTeam, sTeam);
-      const visible = friendly ||
+      const visible =
+        friendly ||
         (typeof sleeperSys?.isVisibleToTeam === 'function' ? sleeperSys.isVisibleToTeam(s, playerTeam) : false) ||
         Boolean((s.exposedTimer ?? 0) > 0 || s.state === 'sprung' || !s.stealthed);
       if (!visible) continue;
@@ -461,9 +475,8 @@ export function renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec = 0) {
         if (dst.b.id === src.b.id) continue;
         const d = Math.hypot(dst.pos.wx - src.pos.wx, dst.pos.wz - src.pos.wz);
         if (d <= 14) {
-          ctx.strokeStyle = src.b.type === 'power' || src.b.type === 'geotap'
-            ? 'rgba(158, 255, 56, 0.70)'
-            : 'rgba(44, 246, 255, 0.55)';
+          ctx.strokeStyle =
+            src.b.type === 'power' || src.b.type === 'geotap' ? 'rgba(158, 255, 56, 0.70)' : 'rgba(44, 246, 255, 0.55)';
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.moveTo(src.px, src.py);
@@ -480,7 +493,8 @@ export function renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec = 0) {
       if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;
-      const tapped = Boolean(gv.tapped || gv.suppressed) ||
+      const tapped =
+        Boolean(gv.tapped || gv.suppressed) ||
         ownGeoTaps.some((gt) => Math.hypot(gt.pos.wx - pos.wx, gt.pos.wz - pos.wz) <= 5.5);
       const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4.5);
       ctx.strokeStyle = tapped ? '#6df28a' : '#ff7a38';
@@ -657,10 +671,11 @@ export class HudV2 {
   mount(containers = {}) {
     if (typeof document === 'undefined') return this;
     const isEl = typeof HTMLElement !== 'undefined' && containers instanceof HTMLElement;
-    const opts = isEl ? { app: containers } : (containers || {});
+    const opts = isEl ? { app: containers } : containers || {};
     const appHost = opts.app || this.root || document.getElementById('app') || document.body;
 
-    const sidebarHeader = opts.economyContainer || document.querySelector('#command-sidebar .sidebar-header') || appHost;
+    const sidebarHeader =
+      opts.economyContainer || document.querySelector('#command-sidebar .sidebar-header') || appHost;
     this._ensureMarketBar(sidebarHeader, Boolean(opts.economyContainer));
 
     const minimapFrame = opts.lensContainer || document.querySelector('.minimap-frame');
@@ -1088,7 +1103,7 @@ export class HudV2 {
     }
 
     // Immediate baseline from relays + active friendly harvesters before first harvest cycle completes
-    const relayPerMin = (Number(team.vtxRelayIncome ?? 0)) * 60;
+    const relayPerMin = Number(team.vtxRelayIncome ?? 0) * 60;
     let harvCount = 0;
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     for (const u of sim.units || []) {
@@ -1104,7 +1119,7 @@ export class HudV2 {
     const alloyNetPerSec =
       summary?.alloyPerMin != null
         ? Number(summary.alloyPerMin) / 60
-        : (Number(team.alloyIncome ?? 0) - Number(team.alloyDrain ?? 0));
+        : Number(team.alloyIncome ?? 0) - Number(team.alloyDrain ?? 0);
     const alloyPerMin = alloyNetPerSec * 60;
 
     this._setText('vtxRate', this.vtxRateEl, `VTX ${_formatRatePerMin(vtxPerMin)}`);
@@ -1149,7 +1164,10 @@ export class HudV2 {
       const refs = this.directiveButtons.get(meta.id);
       if (!refs) continue;
       const state = dirMap?.[meta.id] || {};
-      const activeLeft = Math.max(0, Number(state.activeTimer ?? state.timeLeft ?? (state.active ? state.remaining ?? 1 : 0)));
+      const activeLeft = Math.max(
+        0,
+        Number(state.activeTimer ?? state.timeLeft ?? (state.active ? (state.remaining ?? 1) : 0))
+      );
       const cdLeft = Math.max(0, Number(state.cooldownTimer ?? state.cooldown ?? state.cd ?? 0));
       const isActive = Boolean(state.active || activeLeft > 0.05);
       const onCooldown = !isActive && cdLeft > 0.05;
@@ -1209,7 +1227,11 @@ export class HudV2 {
       this._setHidden('docStripHide', this.doctrineStripEl, true);
       this._setHidden('docBadgeHide', this.doctrineBadgeEl, false);
       this._setText('docBadgeTxt', this.doctrineBadgeEl, `DOCTRINE: ${label}`);
-      this._setTitle('docBadgeTip', this.doctrineBadgeEl, chosenObj?.tip || chosenObj?.desc || 'Active Branching Doctrine');
+      this._setTitle(
+        'docBadgeTip',
+        this.doctrineBadgeEl,
+        chosenObj?.tip || chosenObj?.desc || 'Active Branching Doctrine'
+      );
     } else if (techOnline && Array.isArray(available) && available.length > 0) {
       this._setHidden('docBadgeHide', this.doctrineBadgeEl, true);
       this._setHidden('docStripHide', this.doctrineStripEl, false);
@@ -1254,7 +1276,7 @@ export class HudV2 {
     const rawGroups = uiState.controlGroups || uiState.groups || null;
     if (rawGroups) {
       for (const n of [1, 2, 3, 4, 5]) {
-        const list = rawGroups instanceof Map ? rawGroups.get(n) : (rawGroups[n] || rawGroups[String(n)]);
+        const list = rawGroups instanceof Map ? rawGroups.get(n) : rawGroups[n] || rawGroups[String(n)];
         if (!list) continue;
         for (const id of list) {
           if (aliveIds.has(id)) {
@@ -1377,8 +1399,12 @@ export class HudV2 {
         summary?.diplomacy?.[targetId] ??
         strat?.getDiplomacyStance?.(playerTeam, targetId) ??
         (typeof sim.isEnemyTeam === 'function'
-          ? (sim.isEnemyTeam(playerTeam, targetId) ? 'war' : 'ally')
-          : (team.allianceTeam != null && team.allianceTeam === other.allianceTeam ? 'ally' : 'war'));
+          ? sim.isEnemyTeam(playerTeam, targetId)
+            ? 'war'
+            : 'ally'
+          : team.allianceTeam != null && team.allianceTeam === other.allianceTeam
+            ? 'ally'
+            : 'war');
       const stance = _normalizeStance(rawStance);
 
       for (const sb of refs.stanceBtns) {
@@ -1433,7 +1459,9 @@ export class HudV2 {
       const sleeperIds = selectedSleepers.map((b) => b.id);
       const primary = selectedSleepers[0];
       const sState = sleeperSys?.getSleeperState?.(primary.id) || primary;
-      const stateName = String(sState.state || (sState.sprung ? 'sprung' : sState.stealthed ? 'armed' : 'charging')).toUpperCase();
+      const stateName = String(
+        sState.state || (sState.sprung ? 'sprung' : sState.stealthed ? 'armed' : 'charging')
+      ).toUpperCase();
       const battery = sState.battery != null ? ` ${Math.round(sState.battery)}%` : '';
       badges.push({
         id: 'sleeper-status',
@@ -1460,10 +1488,7 @@ export class HudV2 {
 
     // 2. COMPOUND LOCKDOWN (owned finished buildings)
     const ownFinishedBuildings = selectedBuildings.filter(
-      (b) =>
-        b.team === playerTeam &&
-        b.type !== 'wall' &&
-        (b.buildProgress === undefined || b.buildProgress >= 1)
+      (b) => b.team === playerTeam && b.type !== 'wall' && (b.buildProgress === undefined || b.buildProgress >= 1)
     );
     if (ownFinishedBuildings.length > 0) {
       const primary = ownFinishedBuildings[0];
@@ -1502,7 +1527,10 @@ export class HudV2 {
         label: `WONDER STAGE ${stage}/3`,
         className: 'badge badge-wonder',
         tone: 'cyan',
-        title: stage >= 3 ? 'Final Monument Stage Online — Wonder Ascendance Active' : 'Advance Wonder toward Stage 3 Ascendance Victory',
+        title:
+          stage >= 3
+            ? 'Final Monument Stage Online — Wonder Ascendance Active'
+            : 'Advance Wonder toward Stage 3 Ascendance Victory',
       });
       if (stage < 3) {
         const wonderId = selectedWonder.id;
@@ -1522,9 +1550,7 @@ export class HudV2 {
     }
 
     // 4. SABOTAGE (owned Sapper near enemy factory/tech/refinery/wonder)
-    const ownSapper = selectedUnits.find(
-      (u) => u.team === playerTeam && (u.type === 'engineer' || u.isEngineer)
-    );
+    const ownSapper = selectedUnits.find((u) => u.team === playerTeam && (u.type === 'engineer' || u.isEngineer));
     if (ownSapper) {
       const sx = ownSapper.wx ?? ownSapper.x ?? 0;
       const sz = ownSapper.wz ?? ownSapper.z ?? 0;

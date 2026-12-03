@@ -11,7 +11,6 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
-import { UNITS } from './config.js';
 
 export const SKYDROP_COOLDOWN = 90.0;
 export const SACRED_VICTORY_DURATION = 360.0;
@@ -530,7 +529,13 @@ export class WorldMechanics {
     };
     this._emitPopup(labelMap[target.type] || 'TECH LANDMARK CAPTURED!', target.x, target.z, sapper.team, '#3ef7ff');
     this._emitAudio('tech_captured', { x: target.x, z: target.z, team: sapper.team, landmarkType: target.type });
-    this.sim?.pushAlert?.('capture', labelMap[target.type] || 'Tech Landmark captured!', target.x, target.z, sapper.team);
+    this.sim?.pushAlert?.(
+      'capture',
+      labelMap[target.type] || 'Tech Landmark captured!',
+      target.x,
+      target.z,
+      sapper.team
+    );
     return target;
   }
 
@@ -622,7 +627,7 @@ export class WorldMechanics {
           this.sim.caches.spawnAlloyCache(train.x + 1.5, train.z + 1.5, 240);
         } else {
           this.maglev.cargoDrops.push({
-            id: (this.maglev.cargoDrops.length + 1),
+            id: this.maglev.cargoDrops.length + 1,
             x: train.x + 1.5,
             y: getGroundY(this.sim, train.x + 1.5, train.z + 1.5),
             z: train.z + 1.5,
@@ -831,11 +836,7 @@ export class WorldMechanics {
     let mult = 1.0;
     if (attacker?.weapon?.bonusVsBuilding) mult *= attacker.weapon.bonusVsBuilding;
     const proj = meta?.projectile || attacker?.weapon?.projectile || '';
-    const isClearer =
-      attacker?.type === 'flamer' ||
-      attacker?.type === 'purge' ||
-      proj === 'flame' ||
-      proj === 'chem';
+    const isClearer = attacker?.type === 'flamer' || attacker?.type === 'purge' || proj === 'flame' || proj === 'chem';
     if (isClearer) mult *= 1.65;
 
     sp.hp = Math.max(0, sp.hp - dmg * mult);
@@ -874,12 +875,14 @@ export class WorldMechanics {
     if (!attacker || !target) {
       return { hasHighGround: false, rangeMult: 1.0, damageMult: 1.0, sightBonus: 0, elevDiff: 0 };
     }
-    const aElev = typeof this.sim?.map?.getHeightAtWorld === 'function'
-      ? this.sim.map.getHeightAtWorld(attacker.x, attacker.z)
-      : (attacker.y ?? 0);
-    const tElev = typeof this.sim?.map?.getHeightAtWorld === 'function'
-      ? this.sim.map.getHeightAtWorld(target.x, target.z)
-      : (target.y ?? 0);
+    const aElev =
+      typeof this.sim?.map?.getHeightAtWorld === 'function'
+        ? this.sim.map.getHeightAtWorld(attacker.x, attacker.z)
+        : (attacker.y ?? 0);
+    const tElev =
+      typeof this.sim?.map?.getHeightAtWorld === 'function'
+        ? this.sim.map.getHeightAtWorld(target.x, target.z)
+        : (target.y ?? 0);
     const elevDiff = (Number.isFinite(aElev) ? aElev : 0) - (Number.isFinite(tElev) ? tElev : 0);
 
     if (elevDiff >= HIGH_GROUND_MIN_ELEV) {
@@ -946,7 +949,7 @@ export class WorldMechanics {
       life: 0.7,
       maxLife: 0.7,
     });
-    this._emitPopup('CHOKEPOINT COLLAPSED!', c.x, c.z, attacker?.team ?? (this.sim?.localTeam ?? 0), '#ff9c38');
+    this._emitPopup('CHOKEPOINT COLLAPSED!', c.x, c.z, attacker?.team ?? this.sim?.localTeam ?? 0, '#ff9c38');
     this._emitAudio('building_collapse', { x: c.x, z: c.z, chokeId: c.id });
     return true;
   }
@@ -962,7 +965,7 @@ export class WorldMechanics {
     if (attacker && attacker.team >= 0 && typeof this.sim?.depositAlloy === 'function') {
       this.sim.depositAlloy(attacker.team, 45, { silent: true });
     }
-    this._emitPopup('CHOKE CLEARED!', c.x, c.z, attacker?.team ?? (this.sim?.localTeam ?? 0), '#a8ff4a');
+    this._emitPopup('CHOKE CLEARED!', c.x, c.z, attacker?.team ?? this.sim?.localTeam ?? 0, '#a8ff4a');
     return true;
   }
 
@@ -1188,7 +1191,7 @@ export class WorldMechanics {
     }
   }
 
-  _updateBridges(dt) {
+  _updateBridges(_dt) {
     const units = this.sim?.units || [];
     for (let i = 0; i < this.bridges.length; i++) {
       const b = this.bridges[i];
@@ -1452,7 +1455,10 @@ export class WorldMechanics {
       this.sacredVictory = { ...this.sacredVictory, ...data.sacredVictory };
     }
     if (Array.isArray(data.collapsibleChokes)) {
-      this.collapsibleChokes = data.collapsibleChokes.map((c) => ({ ...c, tiles: (c.tiles || []).map((t) => ({ ...t })) }));
+      this.collapsibleChokes = data.collapsibleChokes.map((c) => ({
+        ...c,
+        tiles: (c.tiles || []).map((t) => ({ ...t })),
+      }));
       for (let i = 0; i < this.collapsibleChokes.length; i++) {
         const c = this.collapsibleChokes[i];
         this._setChokeWalkability(c, c.state === 'collapsed');
@@ -1480,7 +1486,14 @@ export class WorldMechanics {
         : null,
       waystations: this.maglev.waystations.map((w) => [w.id, w.owner, w.captureTeam, r2(w.captureProgress)]),
       bridges: this.bridges.map((b) => [b.id, b.state, Math.round(b.hp), b.holoTeam]),
-      garrisons: this.garrisons.map((g) => [g.id, g.owner, Math.round(g.hp), g.occupants.length, g.destroyed ? 1 : 0, r2(g.turretYaw)]),
+      garrisons: this.garrisons.map((g) => [
+        g.id,
+        g.owner,
+        Math.round(g.hp),
+        g.occupants.length,
+        g.destroyed ? 1 : 0,
+        r2(g.turretYaw),
+      ]),
       sacredSites: this.sacredSites.map((s) => [s.id, s.owner, s.captureTeam, r2(s.captureProgress)]),
       sacredVictory: this.sacredVictory.active
         ? [1, this.sacredVictory.team, this.sacredVictory.alliance, r1(this.sacredVictory.timeLeft)]

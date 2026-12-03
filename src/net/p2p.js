@@ -232,21 +232,24 @@ function waitForIceGathering(pc, timeoutMs = MANUAL_ICE_TIMEOUT_MS) {
   }
   return new Promise((resolve) => {
     let done = false;
+    let timer = null;
+    let onState = null;
+    let onCandidate = null;
     const finish = () => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
-      pc.removeEventListener?.('icegatheringstatechange', onState);
-      pc.removeEventListener?.('icecandidate', onCandidate);
+      if (timer !== null) clearTimeout(timer);
+      if (onState) pc.removeEventListener?.('icegatheringstatechange', onState);
+      if (onCandidate) pc.removeEventListener?.('icecandidate', onCandidate);
       resolve();
     };
-    const onState = () => {
+    onState = () => {
       if (pc.iceGatheringState === 'complete') finish();
     };
-    const onCandidate = (ev) => {
+    onCandidate = (ev) => {
       if (!ev || ev.candidate == null) finish();
     };
-    const timer = setTimeout(finish, timeoutMs);
+    timer = setTimeout(finish, timeoutMs);
     if (typeof pc.addEventListener === 'function') {
       pc.addEventListener('icegatheringstatechange', onState);
       pc.addEventListener('icecandidate', onCandidate);
@@ -261,7 +264,9 @@ function waitForIceGathering(pc, timeoutMs = MANUAL_ICE_TIMEOUT_MS) {
 }
 
 function sanitizeCallsign(raw) {
-  const clean = String(raw ?? '').trim().slice(0, 20);
+  const clean = String(raw ?? '')
+    .trim()
+    .slice(0, 20);
   return clean || 'Commander';
 }
 
@@ -529,8 +534,12 @@ export class P2PRoom {
     await waitForIceGathering(pc, iceTimeoutMs);
 
     if (epoch !== this._sessionEpoch) {
-      try { dc.close(); } catch {}
-      try { pc.close(); } catch {}
+      try {
+        dc.close();
+      } catch {}
+      try {
+        pc.close();
+      } catch {}
       throw new Error('Room closed while generating manual invite token');
     }
 
@@ -617,8 +626,12 @@ export class P2PRoom {
     this._pendingManualOffers.delete(decoded.id);
 
     if (this._peers.has(decoded.peerId)) {
-      try { pending.dc?.close(); } catch {}
-      try { pending.pc?.close(); } catch {}
+      try {
+        pending.dc?.close();
+      } catch {}
+      try {
+        pending.pc?.close();
+      } catch {}
       return { peerId: decoded.peerId, callsign: decoded.callsign, duplicate: true };
     }
 
@@ -664,14 +677,22 @@ export class P2PRoom {
 
     // Close pending tracker & manual offers
     for (const pending of this._pendingTrackerOffers.values()) {
-      try { pending.dc?.close(); } catch {}
-      try { pending.pc?.close(); } catch {}
+      try {
+        pending.dc?.close();
+      } catch {}
+      try {
+        pending.pc?.close();
+      } catch {}
     }
     this._pendingTrackerOffers.clear();
 
     for (const pending of this._pendingManualOffers.values()) {
-      try { pending.dc?.close(); } catch {}
-      try { pending.pc?.close(); } catch {}
+      try {
+        pending.dc?.close();
+      } catch {}
+      try {
+        pending.pc?.close();
+      } catch {}
     }
     this._pendingManualOffers.clear();
 
@@ -679,7 +700,9 @@ export class P2PRoom {
 
     // Close BroadcastChannel
     if (this._bc) {
-      try { this._bc.close(); } catch {}
+      try {
+        this._bc.close();
+      } catch {}
       this._bc = null;
     }
     this._bcReady = false;
@@ -688,7 +711,9 @@ export class P2PRoom {
     for (const entry of this._trackerSockets.values()) {
       if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
       if (entry.announceTimer) clearTimeout(entry.announceTimer);
-      try { entry.ws?.close(); } catch {}
+      try {
+        entry.ws?.close();
+      } catch {}
     }
     this._trackerSockets.clear();
 
@@ -964,7 +989,9 @@ export class P2PRoom {
 
     ws.onopen = () => {
       if (epoch !== this._sessionEpoch) {
-        try { ws.close(); } catch {}
+        try {
+          ws.close();
+        } catch {}
         return;
       }
       entry.state = 'open';
@@ -1024,8 +1051,12 @@ export class P2PRoom {
     for (const [offerId, pending] of this._pendingTrackerOffers) {
       if (now - pending.createdAt > TRACKER_OFFER_TTL_MS) {
         this._pendingTrackerOffers.delete(offerId);
-        try { pending.dc?.close(); } catch {}
-        try { pending.pc?.close(); } catch {}
+        try {
+          pending.dc?.close();
+        } catch {}
+        try {
+          pending.pc?.close();
+        } catch {}
       }
     }
 
@@ -1067,9 +1098,10 @@ export class P2PRoom {
       // Individual tracker send failure is non-fatal
     }
 
-    const nextSec = this.role === 'guest'
-      ? Math.min(entry.intervalSec || 10, 8)
-      : Math.max(15, Math.min(entry.intervalSec || 25, 45));
+    const nextSec =
+      this.role === 'guest'
+        ? Math.min(entry.intervalSec || 10, 8)
+        : Math.max(15, Math.min(entry.intervalSec || 25, 45));
     if (entry.announceTimer) clearTimeout(entry.announceTimer);
     entry.announceTimer = setTimeout(() => {
       this._announceToTracker(entry, epoch);
@@ -1089,8 +1121,12 @@ export class P2PRoom {
         await waitForIceGathering(pc, TRACKER_ICE_TIMEOUT_MS);
 
         if (epoch !== this._sessionEpoch) {
-          try { dc.close(); } catch {}
-          try { pc.close(); } catch {}
+          try {
+            dc.close();
+          } catch {}
+          try {
+            pc.close();
+          } catch {}
           break;
         }
 
@@ -1160,17 +1196,19 @@ export class P2PRoom {
 
         if (epoch !== this._sessionEpoch || !entry.ws || entry.ws.readyState !== 1) return;
 
-        entry.ws.send(JSON.stringify({
-          action: 'announce',
-          info_hash: this._infoHashBinary,
-          peer_id: this.localPeerId,
-          to_peer_id: remotePeerId,
-          offer_id: offerId,
-          answer: {
-            type: 'answer',
-            sdp: pc.localDescription?.sdp || answer.sdp,
-          },
-        }));
+        entry.ws.send(
+          JSON.stringify({
+            action: 'announce',
+            info_hash: this._infoHashBinary,
+            peer_id: this.localPeerId,
+            to_peer_id: remotePeerId,
+            offer_id: offerId,
+            answer: {
+              type: 'answer',
+              sdp: pc.localDescription?.sdp || answer.sdp,
+            },
+          })
+        );
       } catch {
         this._removePeer(remotePeerId, 'tracker_offer_failed');
       }
@@ -1187,18 +1225,30 @@ export class P2PRoom {
 
       // Deduplicate if already connected via BroadcastChannel or another tracker
       if (this._peers.has(remotePeerId)) {
-        try { pending.dc?.close(); } catch {}
-        try { pending.pc?.close(); } catch {}
+        try {
+          pending.dc?.close();
+        } catch {}
+        try {
+          pending.pc?.close();
+        } catch {}
         return;
       }
       if (this.role === 'guest' && this.hostPeerId && this._peers.get(this.hostPeerId)?.open) {
-        try { pending.dc?.close(); } catch {}
-        try { pending.pc?.close(); } catch {}
+        try {
+          pending.dc?.close();
+        } catch {}
+        try {
+          pending.pc?.close();
+        } catch {}
         return;
       }
       if (this.role === 'host' && this._activeOrConnectingPeerCount() >= this.maxPeers) {
-        try { pending.dc?.close(); } catch {}
-        try { pending.pc?.close(); } catch {}
+        try {
+          pending.dc?.close();
+        } catch {}
+        try {
+          pending.pc?.close();
+        } catch {}
         return;
       }
 
@@ -1378,13 +1428,15 @@ export class P2PRoom {
     try {
       for (let idx = 0; idx < total; idx++) {
         const slice = serialized.slice(idx * CHUNK_THRESHOLD_CHARS, (idx + 1) * CHUNK_THRESHOLD_CHARS);
-        peer.dc.send(JSON.stringify({
-          __p2p: 'chunk',
-          id,
-          idx,
-          total,
-          data: slice,
-        }));
+        peer.dc.send(
+          JSON.stringify({
+            __p2p: 'chunk',
+            id,
+            idx,
+            total,
+            data: slice,
+          })
+        );
       }
       return true;
     } catch (err) {
@@ -1503,14 +1555,18 @@ export class P2PRoom {
       peer.dc.onmessage = null;
       peer.dc.onclose = null;
       peer.dc.onerror = null;
-      try { peer.dc.close(); } catch {}
+      try {
+        peer.dc.close();
+      } catch {}
     }
     if (peer.pc) {
       peer.pc.ondatachannel = null;
       peer.pc.onicecandidate = null;
       peer.pc.onconnectionstatechange = null;
       peer.pc.oniceconnectionstatechange = null;
-      try { peer.pc.close(); } catch {}
+      try {
+        peer.pc.close();
+      } catch {}
     }
   }
 

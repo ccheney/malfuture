@@ -8,24 +8,24 @@ import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { renderMinimapLensOverlay } from './hudV2.js';
 
 const BIOME_RGB = {
-  0: [64, 52, 46],   // BIOME.DIRT
+  0: [64, 52, 46], // BIOME.DIRT
   dirt: [64, 52, 46],
-  1: [56, 65, 76],   // BIOME.CONCRETE
+  1: [56, 65, 76], // BIOME.CONCRETE
   concrete: [56, 65, 76],
-  2: [34, 41, 52],   // BIOME.ASPHALT
+  2: [34, 41, 52], // BIOME.ASPHALT
   asphalt: [34, 41, 52],
-  3: [28, 52, 46],   // BIOME.MARSH
+  3: [28, 52, 46], // BIOME.MARSH
   marsh: [28, 52, 46],
-  4: [38, 72, 50],   // BIOME.SEEP
+  4: [38, 72, 50], // BIOME.SEEP
   seep: [38, 72, 50],
-  5: [46, 38, 36],   // BIOME.CLIFF
+  5: [46, 38, 36], // BIOME.CLIFF
   cliff: [46, 38, 36],
   rock: [46, 38, 36],
-  6: [16, 48, 66],   // BIOME.WATER
+  6: [16, 48, 66], // BIOME.WATER
   water: [16, 48, 66],
-  7: [28, 70, 84],   // BIOME.FORD
+  7: [28, 70, 84], // BIOME.FORD
   ford: [28, 70, 84],
-  8: [68, 64, 58],   // BIOME.RAMP
+  8: [68, 64, 58], // BIOME.RAMP
   ramp: [68, 64, 58],
 };
 
@@ -155,10 +155,10 @@ export class MinimapController {
         }
         const rgb = BIOME_RGB[b] || BIOME_RGB.dirt;
         const h = heights ? heights[idx] || 0 : 0;
-        const hL = heights && tx > 0 ? (heights[idx - 1] || h) : h;
-        const hR = heights && tx < MAP_SIZE - 1 ? (heights[idx + 1] || h) : h;
-        const hU = heights && tz > 0 ? (heights[idx - MAP_SIZE] || h) : h;
-        const hD = heights && tz < MAP_SIZE - 1 ? (heights[idx + MAP_SIZE] || h) : h;
+        const hL = heights && tx > 0 ? heights[idx - 1] || h : h;
+        const hR = heights && tx < MAP_SIZE - 1 ? heights[idx + 1] || h : h;
+        const hU = heights && tz > 0 ? heights[idx - MAP_SIZE] || h : h;
+        const hD = heights && tz < MAP_SIZE - 1 ? heights[idx + MAP_SIZE] || h : h;
         const dx = hR - hL;
         const dz = hD - hU;
         const shade = clamp(0.92 + h * 0.055 - dx * 0.14 - dz * 0.12, 0.58, 1.32);
@@ -231,20 +231,32 @@ export class MinimapController {
           const isVoltaic = v === 2 || v === 'voltaic';
           if (isStarfire) {
             if (amt > 60) {
-              cData[p] = 248; cData[p + 1] = 224; cData[p + 2] = 148;
+              cData[p] = 248;
+              cData[p + 1] = 224;
+              cData[p + 2] = 148;
             } else {
-              cData[p] = 235; cData[p + 1] = 122; cData[p + 2] = 198;
+              cData[p] = 235;
+              cData[p + 1] = 122;
+              cData[p + 2] = 198;
             }
           } else if (isVoltaic) {
             if (amt > 60) {
-              cData[p] = 160; cData[p + 1] = 246; cData[p + 2] = 255;
+              cData[p] = 160;
+              cData[p + 1] = 246;
+              cData[p + 2] = 255;
             } else {
-              cData[p] = 48; cData[p + 1] = 216; cData[p + 2] = 232;
+              cData[p] = 48;
+              cData[p + 1] = 216;
+              cData[p + 2] = 232;
             }
           } else if (amt > 60) {
-            cData[p] = 144; cData[p + 1] = 232; cData[p + 2] = 88;
+            cData[p] = 144;
+            cData[p + 1] = 232;
+            cData[p + 2] = 88;
           } else {
-            cData[p] = 64; cData[p + 1] = 196; cData[p + 2] = 104;
+            cData[p] = 64;
+            cData[p + 1] = 196;
+            cData[p + 2] = 104;
           }
           cData[p + 3] = 225;
         }
@@ -263,10 +275,7 @@ export class MinimapController {
 
     // Fog of War overlay (cached offscreen by fog.version)
     if (fog) {
-      const canSkipFog =
-        fogVer !== undefined &&
-        this._lastFogSim === sim &&
-        this._lastFogVer === fogVer;
+      const canSkipFog = fogVer !== undefined && this._lastFogSim === sim && this._lastFogVer === fogVer;
 
       if (!canSkipFog) {
         const fData = this._fogImage.data;
@@ -312,10 +321,7 @@ export class MinimapController {
     const infField = sim.influenceField;
     if (infField && infField.length >= MAP_SIZE * MAP_SIZE) {
       const infVer = sim._influenceVersion ?? (sim.buildings?.length || 0);
-      const needsInfRebuild =
-        this._lastInfSim !== sim ||
-        this._lastInfVer !== infVer ||
-        Boolean(sim.influenceDirty);
+      const needsInfRebuild = this._lastInfSim !== sim || this._lastInfVer !== infVer || Boolean(sim.influenceDirty);
 
       if (needsInfRebuild) {
         const iData = this._influenceImage.data;
@@ -360,9 +366,9 @@ export class MinimapController {
         this._lastInfVer = infVer;
       }
 
-      const isPlacing = (this._appEl?.dataset?.cursor === 'place');
+      const isPlacing = this._appEl?.dataset?.cursor === 'place';
       ctx.save();
-      ctx.globalAlpha = isPlacing ? 0.78 : 0.20;
+      ctx.globalAlpha = isPlacing ? 0.78 : 0.2;
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(this._influenceCanvas, 0, 0, W, H);
       ctx.restore();
@@ -397,9 +403,7 @@ export class MinimapController {
       const sx = (sn.x / WORLD_SIZE) * W;
       const sy = (sn.z / WORLD_SIZE) * H;
       const r = 3.3;
-      const col = sn.owner >= 0
-        ? (sn.owner === playerTeam ? '#a8ff4a' : this._teamColorHex(sim, sn.owner))
-        : '#f5c438';
+      const col = sn.owner >= 0 ? (sn.owner === playerTeam ? '#a8ff4a' : this._teamColorHex(sim, sn.owner)) : '#f5c438';
       ctx.save();
       ctx.fillStyle = 'rgba(8, 12, 18, 0.88)';
       ctx.fillRect(sx - r - 0.8, sy - r - 0.8, (r + 0.8) * 2, (r + 0.8) * 2);
@@ -485,9 +489,8 @@ export class MinimapController {
         ctx.strokeStyle = '#080c12';
         ctx.lineWidth = 1.6;
         ctx.stroke();
-        ctx.fillStyle = u.team === playerTeam
-          ? (u.type === 'salvager' ? '#ff9f43' : '#f5c438')
-          : this._teamColorHex(sim, u.team);
+        ctx.fillStyle =
+          u.team === playerTeam ? (u.type === 'salvager' ? '#ff9f43' : '#f5c438') : this._teamColorHex(sim, u.team);
         ctx.fill();
         ctx.restore();
         continue;
@@ -511,10 +514,10 @@ export class MinimapController {
       if (z.team != null && !this._isFriendlyTeam(sim, z.team)) continue;
       const rx = ((z.x ?? z.wx ?? 0) / WORLD_SIZE) * W;
       const ry = ((z.z ?? z.wz ?? 0) / WORLD_SIZE) * H;
-      const worldR = z.radius ?? ((z.radiusTiles ?? 13) * TILE_SIZE);
+      const worldR = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
       const pr = Math.max(8, (worldR / WORLD_SIZE) * W);
       const fade = z.life != null && z.life < 1.2 ? clamp(z.life / 1.2, 0.2, 1.0) : 1.0;
-      this._drawRadarSweep(ctx, rx, ry, pr, timeSec * 1.95 + i * 1.7, 0.90 * fade);
+      this._drawRadarSweep(ctx, rx, ry, pr, timeSec * 1.95 + i * 1.7, 0.9 * fade);
     }
 
     // Orbiting LEO Satellite Ground-Track & Tactical Phosphor Radar Sweep
@@ -526,7 +529,8 @@ export class MinimapController {
       const y1 = (sat.endZ / WORLD_SIZE) * H;
       const sx = (sat.x / WORLD_SIZE) * W;
       const sy = (sat.z / WORLD_SIZE) * H;
-      const worldR = ((sim.teams?.[playerTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles) || 22) * TILE_SIZE;
+      const worldR =
+        ((sim.teams?.[playerTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles) || 22) * TILE_SIZE;
       const pr = Math.max(10, (worldR / WORLD_SIZE) * W);
 
       ctx.save();
@@ -540,7 +544,7 @@ export class MinimapController {
       ctx.setLineDash([]);
       ctx.restore();
 
-      this._drawRadarSweep(ctx, sx, sy, pr, timeSec * 1.25, 0.80);
+      this._drawRadarSweep(ctx, sx, sy, pr, timeSec * 1.25, 0.8);
     }
 
     // Tactical Radar Alert Pings (tighter clean expanding ring + slim crosshair diamond)
@@ -548,7 +552,7 @@ export class MinimapController {
     for (let i = 0; i < alertPings.length; i++) {
       const p = alertPings[i];
       if (!p) continue;
-      const life = p.life ?? (p.duration != null && p.createdAt != null ? (p.duration - (timeSec - p.createdAt)) : 1);
+      const life = p.life ?? (p.duration != null && p.createdAt != null ? p.duration - (timeSec - p.createdAt) : 1);
       if (life <= 0) continue;
       const duration = Math.max(0.5, p.duration ?? p.maxLife ?? 5.5);
       const age = Math.max(0, duration - life);
@@ -570,7 +574,7 @@ export class MinimapController {
       const radius = 3.0 + phase * 10.5;
       ctx.strokeStyle = primaryCol;
       ctx.lineWidth = 1.6;
-      ctx.globalAlpha = (1 - phase) * 0.90 * fade;
+      ctx.globalAlpha = (1 - phase) * 0.9 * fade;
       ctx.beginPath();
       ctx.arc(px, py, radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -616,7 +620,7 @@ export class MinimapController {
       const pulse = (age * 1.6) % 1;
       const radius = 3.0 + pulse * 10.5;
       ctx.save();
-      ctx.strokeStyle = (a.type === 'attack' || a.kind === 'attack') ? '#ff463d' : '#f5c438';
+      ctx.strokeStyle = a.type === 'attack' || a.kind === 'attack' ? '#ff463d' : '#f5c438';
       ctx.lineWidth = 1.6;
       ctx.globalAlpha = 1 - pulse;
       ctx.beginPath();
@@ -773,7 +777,7 @@ export class MinimapController {
     }
   }
 
-  _drawExpansionFeatures(ctx, sim, fog, playerTeam, W, H, timeSec) {
+  _drawExpansionFeatures(ctx, sim, fog, playerTeam, W, H, _timeSec) {
     const worldSys = sim.world || sim.worldMechanics || null;
     const cacheSys = sim.caches || sim.cacheVaults || sim.cacheVaultSystem || null;
 
@@ -1035,7 +1039,10 @@ export class MinimapController {
     const vis = typeof d.getVisualState === 'function' ? d.getVisualState() : d;
     const phase = vis.phase || d.phase || 'idle';
     const type = vis.activeType || vis.type || vis.kind || d.activeType || '';
-    const isOrbital = phase === 'warning' || (phase === 'impact' && (type === 'orbital' || type === '' || vis.impactTarget)) || Boolean(vis.reentryWarning);
+    const isOrbital =
+      phase === 'warning' ||
+      (phase === 'impact' && (type === 'orbital' || type === '' || vis.impactTarget)) ||
+      Boolean(vis.reentryWarning);
     if (!isOrbital) return;
 
     const target = vis.impactTarget || d.impactTarget || (vis.wx != null ? vis : null);
@@ -1123,7 +1130,7 @@ export class MinimapController {
 
     ctx.fillStyle = 'rgba(44, 246, 255, 0.08)';
     for (let y = 0; y < H; y += 3) {
-      if (((y + Math.floor(timeSec * 36)) % 6) < 2) {
+      if ((y + Math.floor(timeSec * 36)) % 6 < 2) {
         ctx.fillRect(0, y, W, 1);
       }
     }
@@ -1268,10 +1275,7 @@ export class MinimapController {
         const ray = unprojectRay(nx, ny, camera.invViewProj);
         const hit = rayIntersectsPlane(ray, 0);
         if (hit) {
-          corners.push([
-            clamp(hit[0], -20, WORLD_SIZE + 20),
-            clamp(hit[2], -20, WORLD_SIZE + 20),
-          ]);
+          corners.push([clamp(hit[0], -20, WORLD_SIZE + 20), clamp(hit[2], -20, WORLD_SIZE + 20)]);
         }
       }
     }

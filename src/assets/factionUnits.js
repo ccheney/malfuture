@@ -14,7 +14,7 @@
  *   -> { ironbloom: { ...13 }, glassbone: { ...13 }, chitin: { ...13 } }
  */
 
-import { PALETTE, hexToRgb } from './palette.js';
+import { hexToRgb } from './palette.js';
 
 export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
   // Faction-flavored supplementary non-masked materials (keeping M.faction1/M.faction2 prominent for team readability)
@@ -35,16 +35,6 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
   /* ==========================================================================
    * SHARED LOW-TRI PROCEDURAL PRIMITIVE HELPERS
    * ========================================================================*/
-
-  function scaleBuilder(mb, sx, sy = sx, sz = sx) {
-    const out = new MeshBuilder();
-    out.merge(mb, 0, 0, 0, 0, 0, 0, sx, sy, sz);
-    return out;
-  }
-
-  function scalePivot(pivot, s) {
-    return [pivot[0] * s, pivot[1] * s, pivot[2] * s];
-  }
 
   /**
    * Compact ~76-tri armored caterpillar track pod resting at cy - h*0.5.
@@ -84,11 +74,27 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     // Hip servo joint
     mb.addCylinder(x, 0, z, 0.055, 0.055, 0.08, 6, { ...MAT.steel, axis: 'x' });
     // Upper femur angled slightly back
-    mb.addPipe([[x, 0, z], [x + side * 0.04, kneeY, kneeZ]], 0.046, 5, upperMat);
+    mb.addPipe(
+      [
+        [x, 0, z],
+        [x + side * 0.04, kneeY, kneeZ],
+      ],
+      0.046,
+      5,
+      upperMat
+    );
     // Knee actuator knuckle
     mb.addBox(x + side * 0.04, kneeY, kneeZ, 0.07, 0.07, 0.08, MAT.faction2);
     // Lower tibia angled forward to paw
-    mb.addPipe([[x + side * 0.04, kneeY, kneeZ], [x + side * 0.02, -hipY + 0.04, footZ]], 0.036, 5, lowerMat);
+    mb.addPipe(
+      [
+        [x + side * 0.04, kneeY, kneeZ],
+        [x + side * 0.02, -hipY + 0.04, footZ],
+      ],
+      0.036,
+      5,
+      lowerMat
+    );
     // Rubberized contact paw
     mb.addBox(x + side * 0.02, -hipY + 0.025, footZ + 0.02, 0.08, 0.05, 0.11, pawMat);
   }
@@ -103,8 +109,24 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const fx = x + outX;
     const fy = -hipY + 0.02;
     const fz = z + outZ;
-    mb.addPipe([[x, 0, z], [kx, ky, kz]], thick * 1.15, 5, upperMat);
-    mb.addPipe([[kx, ky, kz], [fx, fy, fz]], thick * 0.85, 5, lowerMat);
+    mb.addPipe(
+      [
+        [x, 0, z],
+        [kx, ky, kz],
+      ],
+      thick * 1.15,
+      5,
+      upperMat
+    );
+    mb.addPipe(
+      [
+        [kx, ky, kz],
+        [fx, fy, fz],
+      ],
+      thick * 0.85,
+      5,
+      lowerMat
+    );
     if (tipMat) {
       mb.addBox(fx, -hipY + 0.025, fz, thick * 1.9, 0.05, thick * 1.9, tipMat);
     }
@@ -140,7 +162,10 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       const arch = Math.sin(t * Math.PI) * 0.08;
       const segW = w * (0.76 + 0.28 * Math.sin(t * Math.PI));
       mb.addPrism(cx, cy + arch, z, 6, segW * 0.42, segW * 0.55, h, {
-        ...shellMat, aspectX: 1.0, aspectZ: 0.48, rot: [0.16, 0, 0],
+        ...shellMat,
+        aspectX: 1.0,
+        aspectZ: 0.48,
+        rot: [0.16, 0, 0],
       });
       if (ridgeMat) {
         mb.addBox(cx, cy + arch + h * 0.54, z, segW * 0.24, h * 0.28, 0.08, ridgeMat);
@@ -177,7 +202,8 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     for (let i = 0; i < segs; i++) {
       const a = (i / segs) * Math.PI * 2;
       sub.addBox(Math.cos(a) * r, 0, Math.sin(a) * r, segLen, h, thick, {
-        ...mat, rot: [0, -a + Math.PI * 0.5, 0],
+        ...mat,
+        rot: [0, -a + Math.PI * 0.5, 0],
       });
     }
     mb.merge(sub, 0, 0, 0, tiltX, 0, tiltZ);
@@ -189,21 +215,21 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
   function buildIronbloomDroid() {
     // Quadruped Cyber-Hound Q-UGV ("K-9 Striker")
-    const hipY = 0.40;
+    const hipY = 0.4;
     const body = new MeshBuilder();
     // Sleek low-slung armored dog torso & gunmetal spine
-    body.addBeveledBox(0, 0.44, -0.02, 0.34, 0.20, 0.78, 0.04, MAT.gunmetal);
+    body.addBeveledBox(0, 0.44, -0.02, 0.34, 0.2, 0.78, 0.04, MAT.gunmetal);
     body.addBox(0, 0.55, -0.04, 0.24, 0.07, 0.66, MAT.faction1);
     body.addBox(-0.18, 0.44, 0.02, 0.05, 0.12, 0.52, MAT.faction2);
     body.addBox(0.18, 0.44, 0.02, 0.05, 0.12, 0.52, MAT.faction2);
     // Angular armored hound head & glowing amber visor strip
     body.addBeveledBox(0, 0.48, 0.46, 0.24, 0.16, 0.26, 0.03, { ...MAT.steel, rot: [0.14, 0, 0] });
-    body.addBox(0, 0.50, 0.59, 0.20, 0.06, 0.05, MAT.amberGlow);
-    body.addBox(0, 0.42, 0.55, 0.14, 0.05, 0.10, MAT.recess);
+    body.addBox(0, 0.5, 0.59, 0.2, 0.06, 0.05, MAT.amberGlow);
+    body.addBox(0, 0.42, 0.55, 0.14, 0.05, 0.1, MAT.recess);
     // Rear power pack & comms whip antenna
     body.addBox(0, 0.48, -0.44, 0.22, 0.14, 0.14, MAT.steel);
-    body.addBox(0, 0.50, -0.52, 0.14, 0.06, 0.04, MAT.redNeon);
-    body.addCylinder(-0.10, 0.68, -0.40, 0.014, 0.02, 0.30, 5, MAT.steel);
+    body.addBox(0, 0.5, -0.52, 0.14, 0.06, 0.04, MAT.redNeon);
+    body.addCylinder(-0.1, 0.68, -0.4, 0.014, 0.02, 0.3, 5, MAT.steel);
 
     // Diagonal alternating quadruped gait: legL = FL + RR, legR = FR + RL
     const legL = new MeshBuilder();
@@ -219,21 +245,25 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const turret = new MeshBuilder();
     turret.addCylinder(0, 0.04, 0, 0.12, 0.14, 0.08, 6, MAT.steel);
     turret.addBox(0, 0.12, -0.02, 0.18, 0.12, 0.26, MAT.gunmetal);
-    turret.addBox(-0.12, 0.12, -0.02, 0.08, 0.10, 0.16, MAT.faction1);
-    turret.addBox(0.11, 0.14, 0.04, 0.06, 0.06, 0.10, MAT.redNeon);
+    turret.addBox(-0.12, 0.12, -0.02, 0.08, 0.1, 0.16, MAT.faction1);
+    turret.addBox(0.11, 0.14, 0.04, 0.06, 0.06, 0.1, MAT.redNeon);
 
     const barrelPivot = [0, 0.12, 0.12];
     const barrel = new MeshBuilder();
-    barrel.addCylinder(0, 0, 0.20, 0.028, 0.034, 0.40, 6, { ...MAT.steel, axis: 'z' });
+    barrel.addCylinder(0, 0, 0.2, 0.028, 0.034, 0.4, 6, { ...MAT.steel, axis: 'z' });
     barrel.addBox(0, 0, 0.42, 0.06, 0.06, 0.08, MAT.gunmetal);
 
-    return makeModel('droid', {
-      body: makePart(body),
-      legL: makePart(legL, [0, hipY, 0]),
-      legR: makePart(legR, [0, hipY, 0]),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.35, faction: 'ironbloom' });
+    return makeModel(
+      'droid',
+      {
+        body: makePart(body),
+        legL: makePart(legL, [0, hipY, 0]),
+        legR: makePart(legR, [0, hipY, 0]),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.35, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomRocket() {
@@ -253,10 +283,10 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
     const turretPivot = [0, 0.42, -0.02];
     const turret = new MeshBuilder();
-    turret.addCylinder(0, 0.08, 0, 0.16, 0.20, 0.16, 6, MAT.steel);
-    turret.addBox(0, 0.20, -0.02, 0.46, 0.10, 0.22, MAT.gunmetal);
+    turret.addCylinder(0, 0.08, 0, 0.16, 0.2, 0.16, 6, MAT.steel);
+    turret.addBox(0, 0.2, -0.02, 0.46, 0.1, 0.22, MAT.gunmetal);
     // Elevated quad-tube smart-missile cassette tilted slightly up
-    turret.addBeveledBox(0, 0.34, -0.02, 0.50, 0.32, 0.46, 0.03, { ...MAT.gunmetal, rot: [-0.14, 0, 0] });
+    turret.addBeveledBox(0, 0.34, -0.02, 0.5, 0.32, 0.46, 0.03, { ...MAT.gunmetal, rot: [-0.14, 0, 0] });
     turret.addBox(-0.26, 0.34, -0.02, 0.05, 0.22, 0.38, { ...MAT.faction1, rot: [-0.14, 0, 0] });
     turret.addBox(0.26, 0.34, -0.02, 0.05, 0.22, 0.38, { ...MAT.faction1, rot: [-0.14, 0, 0] });
     turret.addBox(0, 0.52, 0.02, 0.16, 0.07, 0.12, MAT.amberGlow);
@@ -270,11 +300,15 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       }
     }
 
-    return makeModel('rocket', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.38, faction: 'ironbloom' });
+    return makeModel(
+      'rocket',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.38, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomEngineer() {
@@ -283,77 +317,103 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const body = new MeshBuilder();
     // Squat octagonal industrial spider housing
     body.addPrism(0, 0.46, 0, 8, 0.28, 0.34, 0.26, MAT.chalk);
-    body.addPrism(0, 0.34, 0, 8, 0.32, 0.26, 0.10, MAT.gunmetal);
-    body.addBox(0, 0.44, 0.31, 0.26, 0.10, 0.06, MAT.recess);
-    body.addBox(0, 0.44, 0.34, 0.20, 0.055, 0.04, MAT.cyanGlow);
+    body.addPrism(0, 0.34, 0, 8, 0.32, 0.26, 0.1, MAT.gunmetal);
+    body.addBox(0, 0.44, 0.31, 0.26, 0.1, 0.06, MAT.recess);
+    body.addBox(0, 0.44, 0.34, 0.2, 0.055, 0.04, MAT.cyanGlow);
     // Hazard side bumpers
     body.addBox(-0.32, 0.46, 0, 0.06, 0.12, 0.32, MAT.faction2);
     body.addBox(0.32, 0.46, 0, 0.06, 0.12, 0.32, MAT.faction2);
     // Rear pressurized gas tanks
-    body.addCylinder(-0.11, 0.50, -0.36, 0.075, 0.075, 0.28, 6, MAT.faction1);
-    body.addCylinder(0.11, 0.50, -0.36, 0.075, 0.075, 0.28, 6, MAT.faction2);
+    body.addCylinder(-0.11, 0.5, -0.36, 0.075, 0.075, 0.28, 6, MAT.faction1);
+    body.addCylinder(0.11, 0.5, -0.36, 0.075, 0.075, 0.28, 6, MAT.faction2);
     // Twin forward articulated servo arms + glowing plasma arc-torch
-    body.addPipe([[-0.22, 0.42, 0.22], [-0.30, 0.40, 0.46], [-0.18, 0.36, 0.58]], 0.036, 5, MAT.steel);
-    body.addBox(-0.18, 0.36, 0.64, 0.09, 0.06, 0.10, MAT.faction2);
-    body.addPipe([[0.22, 0.42, 0.22], [0.30, 0.42, 0.46], [0.18, 0.38, 0.56]], 0.036, 5, MAT.steel);
+    body.addPipe(
+      [
+        [-0.22, 0.42, 0.22],
+        [-0.3, 0.4, 0.46],
+        [-0.18, 0.36, 0.58],
+      ],
+      0.036,
+      5,
+      MAT.steel
+    );
+    body.addBox(-0.18, 0.36, 0.64, 0.09, 0.06, 0.1, MAT.faction2);
+    body.addPipe(
+      [
+        [0.22, 0.42, 0.22],
+        [0.3, 0.42, 0.46],
+        [0.18, 0.38, 0.56],
+      ],
+      0.036,
+      5,
+      MAT.steel
+    );
     body.addCylinder(0.16, 0.38, 0.64, 0.03, 0.04, 0.14, 6, { ...MAT.amberGlow, axis: 'z' });
 
-    const beaconPivot = [0, 0.60, -0.02];
+    const beaconPivot = [0, 0.6, -0.02];
     const beacon = new MeshBuilder();
-    beacon.addCylinder(0, 0.05, 0, 0.09, 0.11, 0.10, 6, MAT.steel);
+    beacon.addCylinder(0, 0.05, 0, 0.09, 0.11, 0.1, 6, MAT.steel);
     beacon.addCylinder(0, 0.15, 0, 0.085, 0.085, 0.12, 6, MAT.amberGlow);
     beacon.addBox(0, 0.22, 0, 0.14, 0.03, 0.14, MAT.faction2);
 
     const legL = new MeshBuilder();
-    addSpiderLeg(legL, -0.22, 0.18, hipY, -0.24, 0.18, 0.10, MAT.faction1, MAT.steel, MAT.recess, 0.042);
-    addSpiderLeg(legL, 0.22, -0.18, hipY, 0.24, -0.18, 0.10, MAT.faction1, MAT.steel, MAT.recess, 0.042);
+    addSpiderLeg(legL, -0.22, 0.18, hipY, -0.24, 0.18, 0.1, MAT.faction1, MAT.steel, MAT.recess, 0.042);
+    addSpiderLeg(legL, 0.22, -0.18, hipY, 0.24, -0.18, 0.1, MAT.faction1, MAT.steel, MAT.recess, 0.042);
 
     const legR = new MeshBuilder();
-    addSpiderLeg(legR, 0.22, 0.18, hipY, 0.24, 0.18, 0.10, MAT.faction1, MAT.steel, MAT.recess, 0.042);
-    addSpiderLeg(legR, -0.22, -0.18, hipY, -0.24, -0.18, 0.10, MAT.faction1, MAT.steel, MAT.recess, 0.042);
+    addSpiderLeg(legR, 0.22, 0.18, hipY, 0.24, 0.18, 0.1, MAT.faction1, MAT.steel, MAT.recess, 0.042);
+    addSpiderLeg(legR, -0.22, -0.18, hipY, -0.24, -0.18, 0.1, MAT.faction1, MAT.steel, MAT.recess, 0.042);
 
-    return makeModel('engineer', {
-      body: makePart(body),
-      beacon: makePart(beacon, beaconPivot),
-      legL: makePart(legL, [0, hipY, 0]),
-      legR: makePart(legR, [0, hipY, 0]),
-    }, { radius: 0.38, faction: 'ironbloom' });
+    return makeModel(
+      'engineer',
+      {
+        body: makePart(body),
+        beacon: makePart(beacon, beaconPivot),
+        legL: makePart(legL, [0, hipY, 0]),
+        legR: makePart(legR, [0, hipY, 0]),
+      },
+      { radius: 0.38, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomPurge() {
     // Cyberdyne HK-Incinerator Heavy Tracked UGV
     const body = new MeshBuilder();
-    addTrackPod(body, -0.38, 0.20, 0, 1.08, 0.40, 0.24, MAT.faction1, MAT.steel);
-    addTrackPod(body, 0.38, 0.20, 0, 1.08, 0.40, 0.24, MAT.faction1, MAT.steel);
+    addTrackPod(body, -0.38, 0.2, 0, 1.08, 0.4, 0.24, MAT.faction1, MAT.steel);
+    addTrackPod(body, 0.38, 0.2, 0, 1.08, 0.4, 0.24, MAT.faction1, MAT.steel);
     // Heavy brutalist sloped armored deck + front dozer blade
-    body.addBeveledBox(0, 0.30, 0.02, 0.56, 0.28, 0.94, 0.04, MAT.gunmetal);
-    body.addBox(0, 0.22, 0.54, 0.78, 0.18, 0.10, { ...MAT.faction2, rot: [0.32, 0, 0] });
+    body.addBeveledBox(0, 0.3, 0.02, 0.56, 0.28, 0.94, 0.04, MAT.gunmetal);
+    body.addBox(0, 0.22, 0.54, 0.78, 0.18, 0.1, { ...MAT.faction2, rot: [0.32, 0, 0] });
     // Dual pressurized glowing fuel drums strapped on rear
     for (const sx of [-0.18, 0.18]) {
-      body.addCylinder(sx, 0.48, -0.40, 0.11, 0.11, 0.36, 7, { ...MAT.furnaceHot, axis: 'z' });
+      body.addCylinder(sx, 0.48, -0.4, 0.11, 0.11, 0.36, 7, { ...MAT.furnaceHot, axis: 'z' });
       body.addCylinder(sx, 0.48, -0.26, 0.12, 0.12, 0.06, 7, { ...MAT.steel, axis: 'z' });
       body.addCylinder(sx, 0.48, -0.54, 0.12, 0.12, 0.06, 7, { ...MAT.steel, axis: 'z' });
     }
 
     const turretPivot = [0, 0.46, 0.06];
     const turret = new MeshBuilder();
-    turret.addPrism(0, 0.14, 0, 6, 0.24, 0.30, 0.26, MAT.gunmetal);
-    turret.addBox(0, 0.20, 0.24, 0.22, 0.07, 0.05, MAT.redNeon);
+    turret.addPrism(0, 0.14, 0, 6, 0.24, 0.3, 0.26, MAT.gunmetal);
+    turret.addBox(0, 0.2, 0.24, 0.22, 0.07, 0.05, MAT.redNeon);
     turret.addBox(0, 0.28, -0.06, 0.26, 0.08, 0.24, MAT.faction1);
 
     const barrelPivot = [0, 0.13, 0.24];
     const barrel = new MeshBuilder();
     for (const bx of [-0.12, 0.12]) {
       barrel.addCylinder(bx, 0, 0.22, 0.046, 0.054, 0.42, 6, { ...MAT.steel, axis: 'z' });
-      barrel.addCylinder(bx, 0, 0.42, 0.062, 0.056, 0.10, 6, { ...MAT.faction2, axis: 'z' });
-      barrel.addCylinder(bx, 0, 0.50, 0.036, 0.042, 0.08, 6, { ...MAT.amberGlow, axis: 'z' });
+      barrel.addCylinder(bx, 0, 0.42, 0.062, 0.056, 0.1, 6, { ...MAT.faction2, axis: 'z' });
+      barrel.addCylinder(bx, 0, 0.5, 0.036, 0.042, 0.08, 6, { ...MAT.amberGlow, axis: 'z' });
     }
 
-    return makeModel('purge', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.40, faction: 'ironbloom' });
+    return makeModel(
+      'purge',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.4, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomHarvester() {
@@ -368,42 +428,46 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     // Armored lower frame & forward cab
     body.addBox(0, 0.36, 0, 1.04, 0.32, 1.72, MAT.gunmetal);
     body.addBox(0, 0.78, 0.44, 0.88, 0.48, 0.66, MAT.steel);
-    body.addBox(0, 0.80, 0.77, 0.68, 0.18, 0.06, MAT.recess);
-    body.addBox(0, 0.80, 0.79, 0.58, 0.10, 0.05, MAT.amberGlow);
-    body.addBox(0, 0.54, 0.86, 0.96, 0.14, 0.10, MAT.faction2);
+    body.addBox(0, 0.8, 0.77, 0.68, 0.18, 0.06, MAT.recess);
+    body.addBox(0, 0.8, 0.79, 0.58, 0.1, 0.05, MAT.amberGlow);
+    body.addBox(0, 0.54, 0.86, 0.96, 0.14, 0.1, MAT.faction2);
     // Roaring mid-deck amber smelter furnace drum & twin smokestacks
-    body.addCylinder(0, 0.80, -0.06, 0.32, 0.32, 0.88, 6, { ...MAT.furnaceHot, axis: 'x' });
-    body.addCylinder(0, 0.80, -0.06, 0.35, 0.35, 0.16, 6, { ...MAT.steel, axis: 'x' });
+    body.addCylinder(0, 0.8, -0.06, 0.32, 0.32, 0.88, 6, { ...MAT.furnaceHot, axis: 'x' });
+    body.addCylinder(0, 0.8, -0.06, 0.35, 0.35, 0.16, 6, { ...MAT.steel, axis: 'x' });
     body.addCylinder(-0.46, 1.02, 0.12, 0.06, 0.075, 0.52, 5, MAT.rust);
     body.addCylinder(0.46, 1.02, 0.12, 0.06, 0.075, 0.52, 5, MAT.rust);
     // Open rear armored ore bunker walls
-    body.addBox(0, 0.50, -0.58, 1.00, 0.10, 0.72, MAT.steel);
-    body.addBox(-0.50, 0.74, -0.58, 0.09, 0.44, 0.74, { ...MAT.faction1, rot: [0, 0, 0.14] });
-    body.addBox(0.50, 0.74, -0.58, 0.09, 0.44, 0.74, { ...MAT.faction1, rot: [0, 0, -0.14] });
+    body.addBox(0, 0.5, -0.58, 1.0, 0.1, 0.72, MAT.steel);
+    body.addBox(-0.5, 0.74, -0.58, 0.09, 0.44, 0.74, { ...MAT.faction1, rot: [0, 0, 0.14] });
+    body.addBox(0.5, 0.74, -0.58, 0.09, 0.44, 0.74, { ...MAT.faction1, rot: [0, 0, -0.14] });
     body.addBox(0, 0.74, -0.94, 1.04, 0.44, 0.09, { ...MAT.gunmetal, rot: [-0.18, 0, 0] });
 
     const scoopPivot = [0, 0.28, 0.76];
     const scoop = new MeshBuilder();
-    scoop.addBox(-0.46, 0.02, 0.20, 0.10, 0.12, 0.46, MAT.faction2);
-    scoop.addBox(0.46, 0.02, 0.20, 0.10, 0.12, 0.46, MAT.faction2);
-    scoop.addBox(0, 0.0, 0.40, 1.36, 0.38, 0.12, { ...MAT.gunmetal, rot: [0.42, 0, 0] });
+    scoop.addBox(-0.46, 0.02, 0.2, 0.1, 0.12, 0.46, MAT.faction2);
+    scoop.addBox(0.46, 0.02, 0.2, 0.1, 0.12, 0.46, MAT.faction2);
+    scoop.addBox(0, 0.0, 0.4, 1.36, 0.38, 0.12, { ...MAT.gunmetal, rot: [0.42, 0, 0] });
     scoop.addBox(0, -0.17, 0.44, 1.34, 0.06, 0.26, MAT.steel);
     for (let i = -2; i <= 2; i++) {
-      scoop.addCone(i * 0.26, -0.17, 0.62, 0.06, 0.20, 4, { ...MAT.faction2, axis: 'z' });
+      scoop.addCone(i * 0.26, -0.17, 0.62, 0.06, 0.2, 4, { ...MAT.faction2, axis: 'z' });
     }
 
     const cargoPivot = [0, 0.54, -0.58];
     const cargo = new MeshBuilder();
-    addCrystalSpire(cargo, 0, 0, 0, 0.20, 0.58, MAT.greenMid, MAT.greenGlow, [0.08, 0.2, -0.05]);
+    addCrystalSpire(cargo, 0, 0, 0, 0.2, 0.58, MAT.greenMid, MAT.greenGlow, [0.08, 0.2, -0.05]);
     addCrystalSpire(cargo, -0.22, 0, 0.12, 0.15, 0.44, MAT.greenMid, MAT.greenGlow, [-0.15, 0.9, 0.18]);
-    addCrystalSpire(cargo, 0.22, 0, -0.10, 0.16, 0.48, MAT.greenMid, MAT.greenGlow, [0.18, 1.7, -0.16]);
-    addCrystalSpire(cargo, 0.0, 0, -0.20, 0.14, 0.42, MAT.greenMid, MAT.greenGlow, [0.16, 3.1, 0.15]);
+    addCrystalSpire(cargo, 0.22, 0, -0.1, 0.16, 0.48, MAT.greenMid, MAT.greenGlow, [0.18, 1.7, -0.16]);
+    addCrystalSpire(cargo, 0.0, 0, -0.2, 0.14, 0.42, MAT.greenMid, MAT.greenGlow, [0.16, 3.1, 0.15]);
 
-    return makeModel('harvester', {
-      body: makePart(body),
-      scoop: makePart(scoop, scoopPivot),
-      cargo: makePart(cargo, cargoPivot),
-    }, { radius: 0.90, faction: 'ironbloom' });
+    return makeModel(
+      'harvester',
+      {
+        body: makePart(body),
+        scoop: makePart(scoop, scoopPivot),
+        cargo: makePart(cargo, cargoPivot),
+      },
+      { radius: 0.9, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomMcv() {
@@ -413,16 +477,16 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       addTrackPod(body, sx, 0.24, 0.62, 0.82, 0.44, 0.34, MAT.faction1, MAT.steel);
       addTrackPod(body, sx, 0.24, -0.62, 0.82, 0.44, 0.34, MAT.faction1, MAT.steel);
     }
-    body.addBeveledBox(0, 0.48, 0, 1.24, 0.40, 2.08, 0.06, MAT.gunmetal);
+    body.addBeveledBox(0, 0.48, 0, 1.24, 0.4, 2.08, 0.06, MAT.gunmetal);
     // Forward armored command cab & glowing slit visor
-    body.addBeveledBox(0, 0.90, 0.62, 1.04, 0.50, 0.68, 0.05, MAT.steel);
+    body.addBeveledBox(0, 0.9, 0.62, 1.04, 0.5, 0.68, 0.05, MAT.steel);
     body.addBox(0, 0.96, 0.96, 0.82, 0.16, 0.06, MAT.amberGlow);
     // Folded Construction Yard core module & twin crane booms
     body.addBeveledBox(0, 0.96, -0.34, 1.12, 0.62, 1.06, 0.06, MAT.faction1);
     body.addBox(0, 1.32, -0.34, 0.72, 0.18, 0.78, MAT.faction2);
     body.addCylinder(0, 1.44, -0.34, 0.22, 0.24, 0.14, 8, MAT.furnaceHot);
     for (const sx of [-0.46, 0.46]) {
-      body.addBox(sx, 1.18, -0.10, 0.14, 0.18, 1.38, { ...MAT.steel, rot: [-0.14, 0, 0] });
+      body.addBox(sx, 1.18, -0.1, 0.14, 0.18, 1.38, { ...MAT.steel, rot: [-0.14, 0, 0] });
     }
     return makeModel('mcv', { body: makePart(body) }, { radius: 1.05, faction: 'ironbloom' });
   }
@@ -433,16 +497,21 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const hw = 0.49;
 
     // 4 chunky off-road aero-hub tires & steel axles
-    for (const [wx, wz] of [[-0.52, 0.58], [0.52, 0.58], [-0.52, -0.56], [0.52, -0.56]]) {
+    for (const [wx, wz] of [
+      [-0.52, 0.58],
+      [0.52, 0.58],
+      [-0.52, -0.56],
+      [0.52, -0.56],
+    ]) {
       addWheel(body, wx, 0.25, wz, 0.25, 0.21, MAT.faction2);
     }
-    body.addBox(0, 0.25, 0.58, 1.00, 0.08, 0.10, MAT.gunmetal);
-    body.addBox(0, 0.25, -0.56, 1.00, 0.08, 0.10, MAT.gunmetal);
+    body.addBox(0, 0.25, 0.58, 1.0, 0.08, 0.1, MAT.gunmetal);
+    body.addBox(0, 0.25, -0.56, 1.0, 0.08, 0.1, MAT.gunmetal);
 
     // Lower dark armored rocker sill & rugged bumpers
-    body.addBox(0, 0.24, 0.0, 0.94, 0.10, 1.88, MAT.recess);
-    body.addBeveledBox(0, 0.28, 0.96, 1.00, 0.14, 0.12, 0.02, MAT.gunmetal);
-    body.addBeveledBox(0, 0.28, -0.96, 1.00, 0.14, 0.12, 0.02, MAT.gunmetal);
+    body.addBox(0, 0.24, 0.0, 0.94, 0.1, 1.88, MAT.recess);
+    body.addBeveledBox(0, 0.28, 0.96, 1.0, 0.14, 0.12, 0.02, MAT.gunmetal);
+    body.addBeveledBox(0, 0.28, -0.96, 1.0, 0.14, 0.12, 0.02, MAT.gunmetal);
 
     // Angular stainless-steel Cybertruck exoskeleton (true 5-vertex wedge profile in Y/Z)
     const hullMat = MAT.chalk;
@@ -456,24 +525,44 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
     // Bottom belly, vertical nose, sloped hood/windshield, sloped fastback vault, vertical tailgate
     body.addQuad(
-      [-hw, bellyY, rearZ], [hw, bellyY, rearZ], [hw, bellyY, frontZ], [-hw, bellyY, frontZ],
-      MAT.recess, [0, -1, 0],
+      [-hw, bellyY, rearZ],
+      [hw, bellyY, rearZ],
+      [hw, bellyY, frontZ],
+      [-hw, bellyY, frontZ],
+      MAT.recess,
+      [0, -1, 0]
     );
     body.addQuad(
-      [-hw, bellyY, frontZ], [hw, bellyY, frontZ], [hw, noseY, frontZ], [-hw, noseY, frontZ],
-      MAT.steel, [0, 0, 1],
+      [-hw, bellyY, frontZ],
+      [hw, bellyY, frontZ],
+      [hw, noseY, frontZ],
+      [-hw, noseY, frontZ],
+      MAT.steel,
+      [0, 0, 1]
     );
     body.addQuad(
-      [-hw, noseY, frontZ], [hw, noseY, frontZ], [hw, roofPeakY, roofPeakZ], [-hw, roofPeakY, roofPeakZ],
-      hullMat, [0, 0.92, 0.44],
+      [-hw, noseY, frontZ],
+      [hw, noseY, frontZ],
+      [hw, roofPeakY, roofPeakZ],
+      [-hw, roofPeakY, roofPeakZ],
+      hullMat,
+      [0, 0.92, 0.44]
     );
     body.addQuad(
-      [-hw, roofPeakY, roofPeakZ], [hw, roofPeakY, roofPeakZ], [hw, tailY, rearZ], [-hw, tailY, rearZ],
-      hullMat, [0, 0.96, -0.32],
+      [-hw, roofPeakY, roofPeakZ],
+      [hw, roofPeakY, roofPeakZ],
+      [hw, tailY, rearZ],
+      [-hw, tailY, rearZ],
+      hullMat,
+      [0, 0.96, -0.32]
     );
     body.addQuad(
-      [-hw, bellyY, rearZ], [hw, bellyY, rearZ], [hw, tailY, rearZ], [-hw, tailY, rearZ],
-      MAT.steel, [0, 0, -1],
+      [-hw, bellyY, rearZ],
+      [hw, bellyY, rearZ],
+      [hw, tailY, rearZ],
+      [-hw, tailY, rearZ],
+      MAT.steel,
+      [0, 0, -1]
     );
 
     // Flat origami left/right body flanks + smoked angular cabin glass + faction trim plates
@@ -491,25 +580,20 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
       // Angular smoked-glass cabin side window inlay
       const wx = s * (hw + 0.008);
-      body.addTriangle(
-        [wx, 0.62, 0.48],
-        [wx, 0.90, 0.02],
-        [wx, 0.66, -0.44],
-        null, null, null, MAT.obsidian, hint,
-      );
+      body.addTriangle([wx, 0.62, 0.48], [wx, 0.9, 0.02], [wx, 0.66, -0.44], null, null, null, MAT.obsidian, hint);
 
       // Lower-door Ironbloom faction stripe + trapezoidal off-road wheel arch flares
       body.addBox(s * (hw + 0.01), 0.34, 0.01, 0.03, 0.12, 0.64, MAT.faction1);
       for (const wz of [0.58, -0.56]) {
-        body.addBox(s * 0.51, 0.51, wz, 0.14, 0.06, 0.30, MAT.recess);
+        body.addBox(s * 0.51, 0.51, wz, 0.14, 0.06, 0.3, MAT.recess);
         body.addBox(s * 0.51, 0.42, wz + 0.21, 0.14, 0.06, 0.22, { ...MAT.recess, rot: [0.82, 0, 0] });
         body.addBox(s * 0.51, 0.42, wz - 0.21, 0.14, 0.06, 0.22, { ...MAT.recess, rot: [-0.82, 0, 0] });
       }
     }
 
     // Raked front windshield glass panel & armored rear tonneau bed vault
-    const wsTopY = noseY + (roofPeakY - noseY) * 0.90;
-    const wsTopZ = frontZ + (roofPeakZ - frontZ) * 0.90;
+    const wsTopY = noseY + (roofPeakY - noseY) * 0.9;
+    const wsTopZ = frontZ + (roofPeakZ - frontZ) * 0.9;
     const wsBotY = noseY + (roofPeakY - noseY) * 0.44;
     const wsBotZ = frontZ + (roofPeakZ - frontZ) * 0.44;
     const wg = hw * 0.84;
@@ -518,7 +602,8 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       [wg, wsBotY + 0.012, wsBotZ + 0.008],
       [wg, wsTopY + 0.012, wsTopZ + 0.008],
       [-wg, wsTopY + 0.012, wsTopZ + 0.008],
-      MAT.obsidian, [0, 0.92, 0.44],
+      MAT.obsidian,
+      [0, 0.92, 0.44]
     );
 
     const tvTopY = roofPeakY + (tailY - roofPeakY) * 0.22;
@@ -531,7 +616,8 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       [tg, tvTopY + 0.015, tvTopZ - 0.005],
       [tg, tvBotY + 0.015, tvBotZ - 0.005],
       [-tg, tvBotY + 0.015, tvBotZ - 0.005],
-      MAT.gunmetal, [0, 0.96, -0.32],
+      MAT.gunmetal,
+      [0, 0.96, -0.32]
     );
 
     // Signature full-width front white-cyan LED lightbar & rear full-width red LED taillight bar
@@ -546,8 +632,8 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const turret = new MeshBuilder();
     turret.addCylinder(0, 0.04, 0, 0.16, 0.19, 0.09, 6, MAT.gunmetal);
     turret.addBeveledBox(0, 0.13, 0.0, 0.28, 0.14, 0.32, 0.02, MAT.steel);
-    turret.addBox(-0.17, 0.14, -0.02, 0.10, 0.12, 0.20, MAT.faction2);
-    turret.addBox(0.14, 0.20, 0.06, 0.08, 0.06, 0.08, MAT.amberGlow);
+    turret.addBox(-0.17, 0.14, -0.02, 0.1, 0.12, 0.2, MAT.faction2);
+    turret.addBox(0.14, 0.2, 0.06, 0.08, 0.06, 0.08, MAT.amberGlow);
 
     const barrelPivot = [0, 0.15, 0.16];
     const barrel = new MeshBuilder();
@@ -556,36 +642,48 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       barrel.addCylinder(bx, 0, 0.52, 0.044, 0.044, 0.08, 6, { ...MAT.faction1, axis: 'z' });
     }
 
-    return makeModel('scout', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.65, faction: 'ironbloom' });
+    return makeModel(
+      'scout',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.65, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomFlamer() {
     // Heavy Tracked Furnace-Tank with twin amber-glowing fuel cylinders
     const body = new MeshBuilder();
-    addTrackPod(body, -0.58, 0.24, 0, 1.72, 0.48, 0.30, MAT.faction1, MAT.steel);
-    addTrackPod(body, 0.58, 0.24, 0, 1.72, 0.48, 0.30, MAT.faction1, MAT.steel);
+    addTrackPod(body, -0.58, 0.24, 0, 1.72, 0.48, 0.3, MAT.faction1, MAT.steel);
+    addTrackPod(body, 0.58, 0.24, 0, 1.72, 0.48, 0.3, MAT.faction1, MAT.steel);
     // Heavy sloped furnace-tank hull
     body.addBeveledBox(0, 0.38, 0.04, 0.88, 0.36, 1.48, 0.05, MAT.gunmetal);
-    body.addBox(0, 0.34, 0.78, 0.86, 0.24, 0.32, { ...MAT.steel, rot: [0.50, 0, 0] });
-    body.addBox(0, 0.40, 0.86, 0.52, 0.08, 0.08, MAT.faction2);
-    body.addBox(-0.30, 0.38, 0.84, 0.12, 0.08, 0.06, MAT.amberGlow);
-    body.addBox(0.30, 0.38, 0.84, 0.12, 0.08, 0.06, MAT.amberGlow);
+    body.addBox(0, 0.34, 0.78, 0.86, 0.24, 0.32, { ...MAT.steel, rot: [0.5, 0, 0] });
+    body.addBox(0, 0.4, 0.86, 0.52, 0.08, 0.08, MAT.faction2);
+    body.addBox(-0.3, 0.38, 0.84, 0.12, 0.08, 0.06, MAT.amberGlow);
+    body.addBox(0.3, 0.38, 0.84, 0.12, 0.08, 0.06, MAT.amberGlow);
     // Twin massive amber-glowing pressurized furnace-fuel cylinders on rear
     for (const sx of [-0.26, 0.26]) {
       body.addCylinder(sx, 0.62, -0.54, 0.17, 0.17, 0.62, 6, { ...MAT.furnaceHot, axis: 'z' });
       body.addCylinder(sx, 0.62, -0.32, 0.185, 0.185, 0.08, 6, { ...MAT.steel, axis: 'z' });
       body.addCylinder(sx, 0.62, -0.76, 0.185, 0.185, 0.08, 6, { ...MAT.steel, axis: 'z' });
-      body.addPipe([[sx, 0.76, -0.32], [sx * 0.82, 0.66, 0.08]], 0.036, 5, MAT.rust);
+      body.addPipe(
+        [
+          [sx, 0.76, -0.32],
+          [sx * 0.82, 0.66, 0.08],
+        ],
+        0.036,
+        5,
+        MAT.rust
+      );
     }
 
-    const turretPivot = [0, 0.56, 0.10];
+    const turretPivot = [0, 0.56, 0.1];
     const turret = new MeshBuilder();
     turret.addPrism(0, 0.18, -0.02, 6, 0.32, 0.42, 0.34, MAT.gunmetal);
-    turret.addBox(0, 0.22, -0.26, 0.48, 0.20, 0.24, MAT.faction2);
+    turret.addBox(0, 0.22, -0.26, 0.48, 0.2, 0.24, MAT.faction2);
     turret.addBox(0, 0.36, 0.04, 0.18, 0.08, 0.16, MAT.amberGlow);
 
     const barrelPivot = [0, 0.16, 0.32];
@@ -593,21 +691,25 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     for (const bx of [-0.15, 0.15]) {
       barrel.addCylinder(bx, 0, 0.24, 0.06, 0.072, 0.52, 6, { ...MAT.steel, axis: 'z' });
       barrel.addCylinder(bx, 0, 0.48, 0.082, 0.076, 0.14, 6, { ...MAT.faction1, axis: 'z' });
-      barrel.addCylinder(bx, 0, 0.60, 0.046, 0.056, 0.10, 6, { ...MAT.amberGlow, axis: 'z' });
+      barrel.addCylinder(bx, 0, 0.6, 0.046, 0.056, 0.1, 6, { ...MAT.amberGlow, axis: 'z' });
     }
 
-    return makeModel('flamer', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.76, faction: 'ironbloom' });
+    return makeModel(
+      'flamer',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.76, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomTank() {
     // Iconic Cyberdyne HK-Tank: brutalist twin-track monster, sloped riveted hull & DUAL-BARREL heavy cannon
     const body = new MeshBuilder();
-    addTrackPod(body, -0.60, 0.24, 0, 1.94, 0.48, 0.34, MAT.steel, MAT.gunmetal);
-    addTrackPod(body, 0.60, 0.24, 0, 1.94, 0.48, 0.34, MAT.steel, MAT.gunmetal);
+    addTrackPod(body, -0.6, 0.24, 0, 1.94, 0.48, 0.34, MAT.steel, MAT.gunmetal);
+    addTrackPod(body, 0.6, 0.24, 0, 1.94, 0.48, 0.34, MAT.steel, MAT.gunmetal);
     // Sloped brutalist hull + prow ram
     body.addBeveledBox(0, 0.38, -0.02, 0.94, 0.36, 1.66, 0.06, MAT.faction1);
     body.addBox(0, 0.34, 0.84, 0.92, 0.26, 0.36, { ...MAT.faction1, rot: [0.46, 0, 0] });
@@ -617,16 +719,16 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     body.addBox(-0.24, 0.44, 0.96, 0.16, 0.07, 0.06, MAT.redNeon);
     body.addBox(0.24, 0.44, 0.96, 0.16, 0.07, 0.06, MAT.redNeon);
     // Rear twin reactor grilles
-    body.addBox(-0.24, 0.50, -0.84, 0.30, 0.16, 0.20, MAT.steel);
-    body.addBox(0.24, 0.50, -0.84, 0.30, 0.16, 0.20, MAT.steel);
+    body.addBox(-0.24, 0.5, -0.84, 0.3, 0.16, 0.2, MAT.steel);
+    body.addBox(0.24, 0.5, -0.84, 0.3, 0.16, 0.2, MAT.steel);
 
     const turretPivot = [0, 0.56, -0.06];
     const turret = new MeshBuilder();
     turret.addPrism(0, 0.18, -0.02, 4, 0.44, 0.62, 0.36, { ...MAT.faction1, aspectX: 1.05, aspectZ: 1.24 });
     turret.addBeveledBox(0, 0.22, -0.48, 0.64, 0.24, 0.34, 0.04, MAT.gunmetal);
-    turret.addBox(-0.46, 0.18, 0.02, 0.10, 0.20, 0.52, MAT.faction2);
-    turret.addBox(0.46, 0.18, 0.02, 0.10, 0.20, 0.52, MAT.faction2);
-    turret.addBox(0, 0.38, 0.14, 0.30, 0.08, 0.10, MAT.amberGlow);
+    turret.addBox(-0.46, 0.18, 0.02, 0.1, 0.2, 0.52, MAT.faction2);
+    turret.addBox(0.46, 0.18, 0.02, 0.1, 0.2, 0.52, MAT.faction2);
+    turret.addBox(0, 0.38, 0.14, 0.3, 0.08, 0.1, MAT.amberGlow);
     turret.addBeveledBox(0, 0.16, 0.42, 0.42, 0.22, 0.18, 0.03, MAT.steel);
 
     // Dual-barrel heavy HK battle cannons
@@ -636,14 +738,18 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       barrel.addCylinder(bx, 0, 0.32, 0.056, 0.066, 0.64, 7, { ...MAT.gunmetal, axis: 'z' });
       barrel.addCylinder(bx, 0, 0.48, 0.074, 0.074, 0.16, 7, { ...MAT.steel, axis: 'z' });
       barrel.addCylinder(bx, 0, 0.78, 0.046, 0.052, 0.34, 7, { ...MAT.gunmetal, axis: 'z' });
-      barrel.addBox(bx, 0, 0.98, 0.11, 0.10, 0.14, MAT.steel);
+      barrel.addBox(bx, 0, 0.98, 0.11, 0.1, 0.14, MAT.steel);
     }
 
-    return makeModel('tank', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.80, faction: 'ironbloom' });
+    return makeModel(
+      'tank',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.8, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomSiege() {
@@ -652,22 +758,30 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     addTrackPod(body, -0.66, 0.26, 0.04, 2.04, 0.52, 0.34, MAT.faction1, MAT.steel);
     addTrackPod(body, 0.66, 0.26, 0.04, 2.04, 0.52, 0.34, MAT.faction1, MAT.steel);
     // Heavy tractor chassis & forward low armored engine cab
-    body.addBeveledBox(0, 0.40, 0.02, 1.02, 0.38, 1.78, 0.05, MAT.gunmetal);
-    body.addBeveledBox(0, 0.66, 0.62, 0.86, 0.30, 0.54, 0.04, MAT.steel);
-    body.addBox(0, 0.68, 0.89, 0.62, 0.10, 0.05, MAT.amberGlow);
+    body.addBeveledBox(0, 0.4, 0.02, 1.02, 0.38, 1.78, 0.05, MAT.gunmetal);
+    body.addBeveledBox(0, 0.66, 0.62, 0.86, 0.3, 0.54, 0.04, MAT.steel);
+    body.addBox(0, 0.68, 0.89, 0.62, 0.1, 0.05, MAT.amberGlow);
     // Heavy hydraulic rear recoil spades braced to ground (Y = 0)
     for (const sx of [-0.52, 0.52]) {
-      body.addPipe([[sx, 0.44, -0.82], [sx * 1.12, 0.10, -1.16]], 0.06, 5, MAT.steel);
+      body.addPipe(
+        [
+          [sx, 0.44, -0.82],
+          [sx * 1.12, 0.1, -1.16],
+        ],
+        0.06,
+        5,
+        MAT.steel
+      );
       body.addBox(sx * 1.12, 0.09, -1.18, 0.32, 0.18, 0.16, MAT.faction2);
     }
 
-    const turretPivot = [0, 0.60, -0.18];
+    const turretPivot = [0, 0.6, -0.18];
     const turret = new MeshBuilder();
     // Open-backed railway howitzer casemate + massive side trunnions
     turret.addBeveledBox(0, 0.26, -0.06, 0.92, 0.46, 0.88, 0.05, MAT.faction1);
     turret.addBox(-0.48, 0.34, 0.06, 0.14, 0.48, 0.58, MAT.gunmetal);
     turret.addBox(0.48, 0.34, 0.06, 0.14, 0.48, 0.58, MAT.gunmetal);
-    turret.addBox(0, 0.50, -0.26, 0.68, 0.12, 0.36, MAT.faction2);
+    turret.addBox(0, 0.5, -0.26, 0.68, 0.12, 0.36, MAT.faction2);
     turret.addCylinder(0, 0.42, 0.16, 0.14, 0.14, 1.02, 7, { ...MAT.steel, axis: 'x' });
 
     const barrelPivot = [0, 0.42, 0.18];
@@ -678,16 +792,20 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     sub.addBox(0, -0.06, 0.26, 0.32, 0.24, 0.68, MAT.gunmetal);
     sub.addCylinder(0, 0.04, 0.58, 0.11, 0.13, 0.92, 8, { ...MAT.steel, axis: 'z' });
     sub.addCylinder(0, 0.04, 1.12, 0.088, 0.098, 0.46, 8, { ...MAT.gunmetal, axis: 'z' });
-    sub.addBeveledBox(0, 0.04, 1.38, 0.24, 0.22, 0.20, 0.03, MAT.faction2);
+    sub.addBeveledBox(0, 0.04, 1.38, 0.24, 0.22, 0.2, 0.03, MAT.faction2);
     sub.addCylinder(-0.14, -0.08, 0.44, 0.045, 0.045, 0.56, 6, { ...MAT.rust, axis: 'z' });
     sub.addCylinder(0.14, -0.08, 0.44, 0.045, 0.045, 0.56, 6, { ...MAT.rust, axis: 'z' });
     barrel.merge(sub, 0, 0, 0, tilt, 0, 0);
 
-    return makeModel('siege', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.92, faction: 'ironbloom' });
+    return makeModel(
+      'siege',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.92, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomGunship() {
@@ -696,10 +814,10 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const body = new MeshBuilder();
     // Heavy angular armored gunship fuselage
     body.addBeveledBox(0, cy, -0.06, 0.56, 0.38, 1.48, 0.06, MAT.gunmetal);
-    body.addPrism(0, cy - 0.02, 0.80, 4, 0.16, 0.34, 0.42, { ...MAT.faction1, axis: 'z', aspectX: 1.15, aspectZ: 0.88 });
+    body.addPrism(0, cy - 0.02, 0.8, 4, 0.16, 0.34, 0.42, { ...MAT.faction1, axis: 'z', aspectX: 1.15, aspectZ: 0.88 });
     // Armored tandem cockpit canopy with fierce amber/red visor
     body.addBox(0, cy + 0.12, 0.54, 0.38, 0.16, 0.38, { ...MAT.recess, rot: [0.32, 0, 0] });
-    body.addBox(0, cy + 0.12, 0.59, 0.30, 0.08, 0.30, { ...MAT.amberGlow, rot: [0.32, 0, 0] });
+    body.addBox(0, cy + 0.12, 0.59, 0.3, 0.08, 0.3, { ...MAT.amberGlow, rot: [0.32, 0, 0] });
     body.addBox(0, cy + 0.22, -0.14, 0.34, 0.14, 0.86, MAT.faction1);
     // Heavy twin stub-wings + twin ducted VTOL fan nacelles + wingtip rocket pods
     for (const sx of [-1, 1]) {
@@ -712,12 +830,12 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       body.addBox(nx + sx * 0.38, cy - 0.04, 0.08, 0.16, 0.16, 0.46, MAT.faction1);
       body.addBox(nx + sx * 0.38, cy - 0.04, 0.32, 0.12, 0.12, 0.06, MAT.faction2);
       // Twin canted tail boom stabilizers
-      body.addBox(sx * 0.26, cy + 0.16, -0.74, 0.07, 0.34, 0.38, { ...MAT.steel, rot: [-0.26, 0, -sx * 0.30] });
+      body.addBox(sx * 0.26, cy + 0.16, -0.74, 0.07, 0.34, 0.38, { ...MAT.steel, rot: [-0.26, 0, -sx * 0.3] });
     }
 
-    const turretPivot = [0, cy - 0.20, 0.44];
+    const turretPivot = [0, cy - 0.2, 0.44];
     const turret = new MeshBuilder();
-    turret.addCylinder(0, 0, 0, 0.12, 0.14, 0.10, 6, MAT.steel);
+    turret.addCylinder(0, 0, 0, 0.12, 0.14, 0.1, 6, MAT.steel);
     turret.addBox(0, -0.08, 0, 0.22, 0.12, 0.22, MAT.gunmetal);
 
     const barrelPivot = [0, -0.08, 0.14];
@@ -726,17 +844,21 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       barrel.addCylinder(bx, 0, 0.18, 0.024, 0.028, 0.36, 6, { ...MAT.steel, axis: 'z' });
     }
 
-    const beaconPivot = [0, cy + 0.30, -0.22];
+    const beaconPivot = [0, cy + 0.3, -0.22];
     const beacon = new MeshBuilder();
     beacon.addCylinder(0, 0.04, 0, 0.07, 0.09, 0.08, 6, MAT.steel);
     beacon.addBox(0, 0.11, 0, 0.09, 0.08, 0.09, MAT.redNeon);
 
-    return makeModel('gunship', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-      beacon: makePart(beacon, beaconPivot),
-    }, { radius: 0.78, faction: 'ironbloom' });
+    return makeModel(
+      'gunship',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+        beacon: makePart(beacon, beaconPivot),
+      },
+      { radius: 0.78, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomSwarmer() {
@@ -750,25 +872,28 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     }
     body.addBox(0, 0.36, 0, 0.96, 0.32, 1.72, MAT.gunmetal);
     // Forward armored truck cab with glowing amber windshield & bull-bar
-    body.addBox(0, 0.68, 0.56, 0.82, 0.36, 0.50, MAT.steel);
-    body.addBox(0, 0.70, 0.81, 0.64, 0.14, 0.05, MAT.amberGlow);
+    body.addBox(0, 0.68, 0.56, 0.82, 0.36, 0.5, MAT.steel);
+    body.addBox(0, 0.7, 0.81, 0.64, 0.14, 0.05, MAT.amberGlow);
     body.addBox(0, 0.44, 0.89, 0.88, 0.16, 0.08, MAT.faction2);
 
     // 6-Cell Angled Hexagonal Mobile Drone Launch Rack
     const turretPivot = [0, 0.54, -0.22];
     const turret = new MeshBuilder();
-    turret.addBox(0, 0.12, 0, 0.84, 0.20, 0.88, MAT.steel);
+    turret.addBox(0, 0.12, 0, 0.84, 0.2, 0.88, MAT.steel);
     turret.addBox(0, 0.34, -0.04, 0.88, 0.32, 0.78, { ...MAT.gunmetal, rot: [0.34, 0, 0] });
     turret.addBox(-0.46, 0.34, -0.04, 0.06, 0.22, 0.66, { ...MAT.faction2, rot: [0.34, 0, 0] });
     turret.addBox(0.46, 0.34, -0.04, 0.06, 0.22, 0.66, { ...MAT.faction2, rot: [0.34, 0, 0] });
     // 6 open glowing amber hexagonal launch cells (3x2)
     for (const col of [-0.26, 0, 0.26]) {
       for (const row of [-0.12, 0.14]) {
-        turret.addPrism(col, 0.44 + row * 0.35, 0.08 + row * 0.68, 6, 0.095, 0.10, 0.26, {
-          ...MAT.steel, rot: [0.34, 0, 0], capBottom: false,
+        turret.addPrism(col, 0.44 + row * 0.35, 0.08 + row * 0.68, 6, 0.095, 0.1, 0.26, {
+          ...MAT.steel,
+          rot: [0.34, 0, 0],
+          capBottom: false,
         });
         turret.addBox(col, 0.54 + row * 0.35, 0.14 + row * 0.68, 0.13, 0.06, 0.13, {
-          ...MAT.amberGlow, rot: [0.34, 0, 0],
+          ...MAT.amberGlow,
+          rot: [0.34, 0, 0],
         });
       }
     }
@@ -777,14 +902,18 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const radarPivot = [0, 0.88, 0.52];
     const radar = new MeshBuilder();
     radar.addCylinder(0, 0.14, 0, 0.04, 0.06, 0.28, 6, MAT.steel);
-    radar.addPrism(0, 0.32, 0.08, 6, 0.24, 0.08, 0.10, { ...MAT.chalk, rot: [0.95, 0, 0] });
+    radar.addPrism(0, 0.32, 0.08, 6, 0.24, 0.08, 0.1, { ...MAT.chalk, rot: [0.95, 0, 0] });
     radar.addBox(0, 0.38, 0.12, 0.08, 0.08, 0.08, MAT.amberGlow);
 
-    return makeModel('swarmer', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      radar: makePart(radar, radarPivot),
-    }, { radius: 0.84, faction: 'ironbloom' });
+    return makeModel(
+      'swarmer',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        radar: makePart(radar, radarPivot),
+      },
+      { radius: 0.84, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomEmpWalker() {
@@ -793,10 +922,10 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const makeWalkerLeg = (side) => {
       const leg = new MeshBuilder();
       leg.addCylinder(0, 0, 0, 0.13, 0.13, 0.18, 6, { ...MAT.steel, axis: 'x' });
-      leg.addBox(0, -0.22, 0.08, 0.18, 0.44, 0.20, { ...MAT.gunmetal, rot: [0.42, 0, 0] });
-      leg.addCylinder(0, -0.44, 0.18, 0.11, 0.11, 0.20, 6, { ...MAT.faction2, axis: 'x' });
-      leg.addBox(0, -0.64, 0.02, 0.16, 0.44, 0.18, { ...MAT.steel, rot: [-0.40, 0, 0] });
-      leg.addBox(0, -0.60, 0.12, 0.18, 0.34, 0.08, { ...MAT.faction1, rot: [-0.40, 0, 0] });
+      leg.addBox(0, -0.22, 0.08, 0.18, 0.44, 0.2, { ...MAT.gunmetal, rot: [0.42, 0, 0] });
+      leg.addCylinder(0, -0.44, 0.18, 0.11, 0.11, 0.2, 6, { ...MAT.faction2, axis: 'x' });
+      leg.addBox(0, -0.64, 0.02, 0.16, 0.44, 0.18, { ...MAT.steel, rot: [-0.4, 0, 0] });
+      leg.addBox(0, -0.6, 0.12, 0.18, 0.34, 0.08, { ...MAT.faction1, rot: [-0.4, 0, 0] });
       leg.addBox(0, -0.82, -0.02, 0.26, 0.12, 0.38, MAT.gunmetal);
       leg.addBox(0, -0.83, 0.18, 0.22, 0.09, 0.14, MAT.steel);
       return makePart(leg, [side * 0.42, hipY, 0]);
@@ -804,22 +933,22 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
     const body = new MeshBuilder();
     body.addBeveledBox(0, hipY, 0, 0.68, 0.22, 0.46, 0.04, MAT.steel);
-    body.addBox(0, hipY - 0.08, 0.22, 0.32, 0.14, 0.10, MAT.faction2);
+    body.addBox(0, hipY - 0.08, 0.22, 0.32, 0.14, 0.1, MAT.faction2);
 
     const turretPivot = [0, 0.98, 0];
     const turret = new MeshBuilder();
     // Heavy steel torso + armored roll-cage cockpit with amber visor
-    turret.addBeveledBox(0, 0.28, -0.04, 0.72, 0.50, 0.60, 0.05, MAT.gunmetal);
-    turret.addBox(0, 0.30, 0.28, 0.40, 0.24, 0.12, MAT.recess);
+    turret.addBeveledBox(0, 0.28, -0.04, 0.72, 0.5, 0.6, 0.05, MAT.gunmetal);
+    turret.addBox(0, 0.3, 0.28, 0.4, 0.24, 0.12, MAT.recess);
     turret.addBox(0, 0.32, 0.32, 0.32, 0.12, 0.06, MAT.amberGlow);
     // Cage bars across cockpit
-    turret.addBox(-0.20, 0.30, 0.36, 0.04, 0.28, 0.04, MAT.faction2);
-    turret.addBox(0.20, 0.30, 0.36, 0.04, 0.28, 0.04, MAT.faction2);
+    turret.addBox(-0.2, 0.3, 0.36, 0.04, 0.28, 0.04, MAT.faction2);
+    turret.addBox(0.2, 0.3, 0.36, 0.04, 0.28, 0.04, MAT.faction2);
     turret.addBox(0, 0.44, 0.34, 0.44, 0.05, 0.08, MAT.faction1);
     // Twin shoulder copper Tesla capacitor coils
     for (const sx of [-1, 1]) {
       const px = sx * 0.56;
-      turret.addBox(sx * 0.40, 0.36, -0.04, 0.24, 0.16, 0.22, MAT.steel);
+      turret.addBox(sx * 0.4, 0.36, -0.04, 0.24, 0.16, 0.22, MAT.steel);
       turret.addCylinder(px, 0.42, -0.04, 0.14, 0.17, 0.48, 6, MAT.copper);
       turret.addCylinder(px, 0.42, -0.04, 0.18, 0.18, 0.08, 6, MAT.faction1);
       turret.addCylinder(px, 0.68, -0.04, 0.11, 0.14, 0.14, 6, MAT.cyanGlow);
@@ -829,13 +958,17 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const ring = new MeshBuilder();
     addHoloRing(ring, 0.44, 8, 0.24, 0.08, 0.07, MAT.cyanGlow);
 
-    return makeModel('empwalker', {
-      body: makePart(body),
-      legL: makeWalkerLeg(-1),
-      legR: makeWalkerLeg(1),
-      turret: makePart(turret, turretPivot),
-      ring: makePart(ring, ringPivot),
-    }, { radius: 0.80, faction: 'ironbloom' });
+    return makeModel(
+      'empwalker',
+      {
+        body: makePart(body),
+        legL: makeWalkerLeg(-1),
+        legR: makeWalkerLeg(1),
+        turret: makePart(turret, turretPivot),
+        ring: makePart(ring, ringPivot),
+      },
+      { radius: 0.8, faction: 'ironbloom' }
+    );
   }
 
   function buildIronbloomRailgun() {
@@ -849,8 +982,8 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     body.addBox(0, 0.48, 1.12, 0.72, 0.09, 0.08, MAT.faction2);
     // Twin rear glowing furnace reactor drums
     for (const sx of [-0.36, 0.36]) {
-      body.addCylinder(sx, 0.62, -0.78, 0.18, 0.20, 0.44, 8, MAT.furnaceHot);
-      body.addCylinder(sx, 0.82, -0.78, 0.20, 0.20, 0.08, 8, MAT.steel);
+      body.addCylinder(sx, 0.62, -0.78, 0.18, 0.2, 0.44, 8, MAT.furnaceHot);
+      body.addCylinder(sx, 0.82, -0.78, 0.2, 0.2, 0.08, 8, MAT.steel);
     }
 
     const turretPivot = [0, 0.66, -0.14];
@@ -858,20 +991,20 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     turret.addBeveledBox(0, 0.24, -0.06, 0.96, 0.42, 1.04, 0.06, MAT.faction1);
     turret.addBox(-0.52, 0.24, -0.08, 0.12, 0.28, 0.78, MAT.gunmetal);
     turret.addBox(0.52, 0.24, -0.08, 0.12, 0.28, 0.78, MAT.gunmetal);
-    turret.addBox(0, 0.48, 0.12, 0.42, 0.10, 0.22, MAT.amberGlow);
+    turret.addBox(0, 0.48, 0.12, 0.42, 0.1, 0.22, MAT.amberGlow);
 
     const barrelPivot = [0, 0.24, 0.46];
     const barrel = new MeshBuilder();
     // Massive industrial rail-truss megacannon barrel (1.56m long!)
     for (const bx of [-0.14, 0.14]) {
       barrel.addBox(bx, 0, 0.76, 0.09, 0.18, 1.52, MAT.steel);
-      barrel.addBox(bx, 0.10, 0.80, 0.06, 0.05, 1.38, MAT.copper);
+      barrel.addBox(bx, 0.1, 0.8, 0.06, 0.05, 1.38, MAT.copper);
     }
     barrel.addBox(0, 0, 0.72, 0.08, 0.08, 1.44, MAT.furnaceHot);
     // Heavy truss collars bracing the rail barrel
     for (const cz of [0.24, 0.68, 1.12, 1.46]) {
       barrel.addBox(0, 0, cz, 0.38, 0.24, 0.12, MAT.gunmetal);
-      barrel.addBox(0, 0.13, cz, 0.30, 0.05, 0.08, MAT.faction2);
+      barrel.addBox(0, 0.13, cz, 0.3, 0.05, 0.08, MAT.faction2);
     }
 
     const crystalPivot = [0, 1.08, -0.52];
@@ -879,12 +1012,16 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     crystal.addPrism(0, 0.12, 0, 6, 0.18, 0.22, 0.24, MAT.furnaceHot);
     crystal.addPrism(0, 0.28, 0, 6, 0.08, 0.18, 0.12, MAT.amberGlow);
 
-    return makeModel('railgun', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-      crystal: makePart(crystal, crystalPivot),
-    }, { radius: 0.88, faction: 'ironbloom' });
+    return makeModel(
+      'railgun',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+        crystal: makePart(crystal, crystalPivot),
+      },
+      { radius: 0.88, faction: 'ironbloom' }
+    );
   }
 
   /* ==========================================================================
@@ -896,21 +1033,27 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const body = new MeshBuilder();
     // Razor-angled triangular chrome-white & obsidian stealth delta blade hovering at y ~ 0.22
     body.addPrism(0, 0.34, 0.06, 3, 0.42, 0.56, 0.18, {
-      ...MAT.obsidian, aspectX: 0.96, aspectZ: 1.38, angleOffset: Math.PI * 0.5,
+      ...MAT.obsidian,
+      aspectX: 0.96,
+      aspectZ: 1.38,
+      angleOffset: Math.PI * 0.5,
     });
-    body.addPrism(0, 0.44, -0.02, 3, 0.24, 0.42, 0.10, {
-      ...MAT.chalk, aspectX: 0.90, aspectZ: 1.25, angleOffset: Math.PI * 0.5,
+    body.addPrism(0, 0.44, -0.02, 3, 0.24, 0.42, 0.1, {
+      ...MAT.chalk,
+      aspectX: 0.9,
+      aspectZ: 1.25,
+      angleOffset: Math.PI * 0.5,
     });
     // Swept forward stealth blade-chines & side electro-optic pods
     for (const sx of [-1, 1]) {
       body.addBox(sx * 0.26, 0.38, 0.08, 0.09, 0.07, 0.62, { ...MAT.faction1, rot: [0, -sx * 0.42, 0] });
-      body.addBox(sx * 0.38, 0.34, -0.10, 0.16, 0.09, 0.34, MAT.chalk);
+      body.addBox(sx * 0.38, 0.34, -0.1, 0.16, 0.09, 0.34, MAT.chalk);
       body.addBox(sx * 0.38, 0.36, 0.08, 0.09, 0.05, 0.08, MAT.faction2);
       // Glowing cyan underside repulsor arcs & rear vector thrusters
       addHoverPad(body, sx * 0.24, 0.22, -0.08, 0.18, 0.08, 0.44, MAT.obsidian, MAT.cyanGlow);
       body.addBox(sx * 0.22, 0.34, -0.44, 0.14, 0.08, 0.08, MAT.cyanGlow);
       // Twin canted stealth tail fins
-      body.addBox(sx * 0.30, 0.49, -0.34, 0.04, 0.24, 0.26, { ...MAT.obsidian, rot: [-0.25, 0, -sx * 0.36] });
+      body.addBox(sx * 0.3, 0.49, -0.34, 0.04, 0.24, 0.26, { ...MAT.obsidian, rot: [-0.25, 0, -sx * 0.36] });
     }
     body.addBox(0, 0.24, 0.32, 0.18, 0.05, 0.32, MAT.cyanSoft);
 
@@ -925,13 +1068,17 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     // Sleek split needle rail-lance
     barrel.addBox(-0.035, 0, 0.28, 0.032, 0.048, 0.56, MAT.obsidian);
     barrel.addBox(0.035, 0, 0.28, 0.032, 0.048, 0.56, MAT.obsidian);
-    barrel.addBox(0, 0.03, 0.30, 0.035, 0.03, 0.50, MAT.cyanGlow);
+    barrel.addBox(0, 0.03, 0.3, 0.035, 0.03, 0.5, MAT.cyanGlow);
 
-    return makeModel('droid', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.35, faction: 'glassbone' });
+    return makeModel(
+      'droid',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.35, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneRocket() {
@@ -940,43 +1087,72 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const body = new MeshBuilder();
     // Crisp triangular stealth tripod hub + trailing third rear stabilizer leg
     body.addPrism(0, hipY + 0.04, 0, 3, 0.22, 0.28, 0.14, { ...MAT.obsidian, angleOffset: Math.PI * 0.5 });
-    body.addPipe([[0, hipY, -0.14], [0, 0.28, -0.32], [0, 0.03, -0.36]], 0.042, 5, MAT.chalk);
+    body.addPipe(
+      [
+        [0, hipY, -0.14],
+        [0, 0.28, -0.32],
+        [0, 0.03, -0.36],
+      ],
+      0.042,
+      5,
+      MAT.chalk
+    );
     body.addBox(0, 0.03, -0.36, 0.12, 0.06, 0.14, MAT.obsidian);
 
     const makeTripodLeg = (side) => {
       const leg = new MeshBuilder();
-      leg.addPipe([[0, 0, 0], [side * 0.14, -0.22, 0.06]], 0.045, 5, MAT.chalk);
+      leg.addPipe(
+        [
+          [0, 0, 0],
+          [side * 0.14, -0.22, 0.06],
+        ],
+        0.045,
+        5,
+        MAT.chalk
+      );
       leg.addBox(side * 0.14, -0.22, 0.06, 0.07, 0.07, 0.08, MAT.faction1);
-      leg.addPipe([[side * 0.14, -0.22, 0.06], [side * 0.10, -hipY + 0.03, 0.14]], 0.036, 5, MAT.obsidian);
-      leg.addBox(side * 0.10, -hipY + 0.03, 0.16, 0.11, 0.06, 0.14, MAT.steel);
+      leg.addPipe(
+        [
+          [side * 0.14, -0.22, 0.06],
+          [side * 0.1, -hipY + 0.03, 0.14],
+        ],
+        0.036,
+        5,
+        MAT.obsidian
+      );
+      leg.addBox(side * 0.1, -hipY + 0.03, 0.16, 0.11, 0.06, 0.14, MAT.steel);
       return makePart(leg, [side * 0.18, hipY, 0.12]);
     };
 
     const turretPivot = [0, hipY + 0.12, 0];
     const turret = new MeshBuilder();
-    turret.addPrism(0, 0.14, -0.02, 4, 0.22, 0.30, 0.26, { ...MAT.chalk, aspectX: 1.05, aspectZ: 1.18 });
+    turret.addPrism(0, 0.14, -0.02, 4, 0.22, 0.3, 0.26, { ...MAT.chalk, aspectX: 1.05, aspectZ: 1.18 });
     // Center cyan prism targeting lens
-    turret.addPrism(0, 0.16, 0.22, 4, 0.08, 0.10, 0.10, { ...MAT.cyanGlow, axis: 'z' });
+    turret.addPrism(0, 0.16, 0.22, 4, 0.08, 0.1, 0.1, { ...MAT.cyanGlow, axis: 'z' });
     // Flanking stealth micro-missile pods
     for (const sx of [-0.26, 0.26]) {
-      turret.addBeveledBox(sx, 0.18, -0.02, 0.18, 0.24, 0.42, 0.03, { ...MAT.obsidian, rot: [-0.10, 0, 0] });
-      turret.addBox(sx + Math.sign(sx) * 0.09, 0.18, -0.02, 0.04, 0.16, 0.34, { ...MAT.faction1, rot: [-0.10, 0, 0] });
+      turret.addBeveledBox(sx, 0.18, -0.02, 0.18, 0.24, 0.42, 0.03, { ...MAT.obsidian, rot: [-0.1, 0, 0] });
+      turret.addBox(sx + Math.sign(sx) * 0.09, 0.18, -0.02, 0.04, 0.16, 0.34, { ...MAT.faction1, rot: [-0.1, 0, 0] });
     }
 
-    const barrelPivot = [0, 0.20, 0.20];
+    const barrelPivot = [0, 0.2, 0.2];
     const barrel = new MeshBuilder();
     for (const sx of [-0.26, 0.26]) {
       barrel.addBox(sx, 0.04, 0.04, 0.12, 0.06, 0.08, MAT.cyanGlow);
       barrel.addBox(sx, -0.05, 0.04, 0.12, 0.06, 0.08, MAT.faction2);
     }
 
-    return makeModel('rocket', {
-      body: makePart(body),
-      legL: makeTripodLeg(-1),
-      legR: makeTripodLeg(1),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.38, faction: 'glassbone' });
+    return makeModel(
+      'rocket',
+      {
+        body: makePart(body),
+        legL: makeTripodLeg(-1),
+        legR: makeTripodLeg(1),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.38, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneEngineer() {
@@ -999,16 +1175,20 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const ring = new MeshBuilder();
     addHoloRing(ring, 0.42, 8, 0.22, 0.055, 0.05, MAT.cyanGlow, 0.38, 0.18);
 
-    const beaconPivot = [0, cy + 0.30, 0];
+    const beaconPivot = [0, cy + 0.3, 0];
     const beacon = new MeshBuilder();
-    beacon.addPrism(0, 0.08, 0, 4, 0, 0.10, 0.14, MAT.cyanGlow);
-    beacon.addPrism(0, -0.02, 0, 4, 0.10, 0, 0.08, MAT.faction2);
+    beacon.addPrism(0, 0.08, 0, 4, 0, 0.1, 0.14, MAT.cyanGlow);
+    beacon.addPrism(0, -0.02, 0, 4, 0.1, 0, 0.08, MAT.faction2);
 
-    return makeModel('engineer', {
-      body: makePart(body),
-      ring: makePart(ring, ringPivot),
-      beacon: makePart(beacon, beaconPivot),
-    }, { radius: 0.38, faction: 'glassbone' });
+    return makeModel(
+      'engineer',
+      {
+        body: makePart(body),
+        ring: makePart(ring, ringPivot),
+        beacon: makePart(beacon, beaconPivot),
+      },
+      { radius: 0.38, faction: 'glassbone' }
+    );
   }
 
   function buildGlassbonePurge() {
@@ -1020,9 +1200,9 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     body.addPrism(0, 0.54, -0.02, 6, 0.26, 0.34, 0.08, MAT.chalk);
     // Rear fanned thermal cooling fins
     for (const fx of [-0.18, -0.06, 0.06, 0.18]) {
-      body.addBox(fx, 0.48, -0.40, 0.04, 0.22, 0.24, MAT.faction1);
+      body.addBox(fx, 0.48, -0.4, 0.04, 0.22, 0.24, MAT.faction1);
     }
-    body.addBox(0, 0.42, 0.40, 0.26, 0.06, 0.06, MAT.cyanGlow);
+    body.addBox(0, 0.42, 0.4, 0.26, 0.06, 0.06, MAT.cyanGlow);
 
     // Alternating hexapod tripod gait (3 legs in legL, 3 in legR)
     const legL = new MeshBuilder();
@@ -1037,23 +1217,27 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
     const turretPivot = [0, 0.56, 0.02];
     const turret = new MeshBuilder();
-    turret.addPrism(0, 0.11, -0.02, 4, 0.22, 0.32, 0.20, { ...MAT.obsidian, aspectX: 1.1, aspectZ: 1.2 });
+    turret.addPrism(0, 0.11, -0.02, 4, 0.22, 0.32, 0.2, { ...MAT.obsidian, aspectX: 1.1, aspectZ: 1.2 });
     turret.addBox(0, 0.21, -0.04, 0.24, 0.06, 0.28, MAT.faction1);
 
-    const barrelPivot = [0, 0.10, 0.24];
+    const barrelPivot = [0, 0.1, 0.24];
     const barrel = new MeshBuilder();
     for (const bx of [-0.12, 0.12]) {
       barrel.addBox(bx, 0, 0.24, 0.07, 0.09, 0.48, MAT.chalk);
       barrel.addBox(bx, 0.02, 0.28, 0.04, 0.04, 0.44, MAT.cyanGlow);
     }
 
-    return makeModel('purge', {
-      body: makePart(body),
-      legL: makePart(legL, [0, hipY, 0]),
-      legR: makePart(legR, [0, hipY, 0]),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.40, faction: 'glassbone' });
+    return makeModel(
+      'purge',
+      {
+        body: makePart(body),
+        legL: makePart(legL, [0, hipY, 0]),
+        legR: makePart(legR, [0, hipY, 0]),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.4, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneHarvester() {
@@ -1061,18 +1245,18 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const body = new MeshBuilder();
     // Twin sleek hovering catamaran pontoons
     for (const sx of [-0.62, 0.62]) {
-      body.addBeveledBox(sx, 0.34, 0.0, 0.36, 0.30, 1.88, 0.05, MAT.chalk);
-      body.addBox(sx, 0.50, 0.04, 0.24, 0.08, 1.56, MAT.faction1);
-      addHoverPad(body, sx, 0.16, 0.52, 0.32, 0.10, 0.54, MAT.obsidian, MAT.cyanGlow);
-      addHoverPad(body, sx, 0.16, -0.52, 0.32, 0.10, 0.54, MAT.obsidian, MAT.cyanGlow);
+      body.addBeveledBox(sx, 0.34, 0.0, 0.36, 0.3, 1.88, 0.05, MAT.chalk);
+      body.addBox(sx, 0.5, 0.04, 0.24, 0.08, 1.56, MAT.faction1);
+      addHoverPad(body, sx, 0.16, 0.52, 0.32, 0.1, 0.54, MAT.obsidian, MAT.cyanGlow);
+      addHoverPad(body, sx, 0.16, -0.52, 0.32, 0.1, 0.54, MAT.obsidian, MAT.cyanGlow);
     }
     // Cantilevered glass-deck control bridge spanning pontoons
     body.addBeveledBox(0, 0.66, 0.32, 1.38, 0.34, 0.64, 0.05, MAT.obsidian);
     body.addBox(0, 0.72, 0.64, 0.92, 0.14, 0.08, MAT.cyanGlow);
-    body.addBox(0, 0.86, 0.28, 0.74, 0.10, 0.44, MAT.chalk);
+    body.addBox(0, 0.86, 0.28, 0.74, 0.1, 0.44, MAT.chalk);
     // Open rear magnetic containment deck
-    body.addBox(0, 0.34, -0.46, 0.94, 0.10, 0.84, MAT.obsidian);
-    body.addBox(0, 0.40, -0.46, 0.72, 0.04, 0.66, MAT.cyanSoft);
+    body.addBox(0, 0.34, -0.46, 0.94, 0.1, 0.84, MAT.obsidian);
+    body.addBox(0, 0.4, -0.46, 0.72, 0.04, 0.66, MAT.cyanSoft);
     body.addBox(-0.42, 0.56, -0.46, 0.06, 0.26, 0.74, MAT.faction2);
     body.addBox(0.42, 0.56, -0.46, 0.06, 0.26, 0.74, MAT.faction2);
 
@@ -1081,23 +1265,27 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     // Twin forward magnetic prism-siphon collector tongs & cyan beam bar
     for (const sx of [-0.46, 0.46]) {
       scoop.addBox(sx, 0, 0.26, 0.12, 0.14, 0.56, MAT.obsidian);
-      scoop.addBox(sx * 0.82, -0.02, 0.54, 0.10, 0.18, 0.16, MAT.faction1);
-      scoop.addBox(sx * 0.68, -0.02, 0.56, 0.07, 0.12, 0.10, MAT.cyanGlow);
+      scoop.addBox(sx * 0.82, -0.02, 0.54, 0.1, 0.18, 0.16, MAT.faction1);
+      scoop.addBox(sx * 0.68, -0.02, 0.56, 0.07, 0.12, 0.1, MAT.cyanGlow);
     }
     scoop.addBox(0, -0.02, 0.52, 0.66, 0.06, 0.08, MAT.cyanGlow);
 
     const cargoPivot = [0, 0.44, -0.46];
     const cargo = new MeshBuilder();
-    addCrystalSpire(cargo, 0, 0, 0, 0.20, 0.62, MAT.greenMid, MAT.greenGlow, [0, 0.1, 0]);
+    addCrystalSpire(cargo, 0, 0, 0, 0.2, 0.62, MAT.greenMid, MAT.greenGlow, [0, 0.1, 0]);
     addCrystalSpire(cargo, -0.22, 0, 0.12, 0.14, 0.46, MAT.greenMid, MAT.greenGlow, [0.12, 1.1, 0.12]);
-    addCrystalSpire(cargo, 0.22, 0, -0.10, 0.15, 0.48, MAT.greenMid, MAT.greenGlow, [-0.14, 2.2, -0.12]);
-    addCrystalSpire(cargo, 0.14, 0, 0.18, 0.12, 0.38, MAT.greenMid, MAT.greenGlow, [0.10, 3.3, -0.14]);
+    addCrystalSpire(cargo, 0.22, 0, -0.1, 0.15, 0.48, MAT.greenMid, MAT.greenGlow, [-0.14, 2.2, -0.12]);
+    addCrystalSpire(cargo, 0.14, 0, 0.18, 0.12, 0.38, MAT.greenMid, MAT.greenGlow, [0.1, 3.3, -0.14]);
 
-    return makeModel('harvester', {
-      body: makePart(body),
-      scoop: makePart(scoop, scoopPivot),
-      cargo: makePart(cargo, cargoPivot),
-    }, { radius: 0.90, faction: 'glassbone' });
+    return makeModel(
+      'harvester',
+      {
+        body: makePart(body),
+        scoop: makePart(scoop, scoopPivot),
+        cargo: makePart(cargo, cargoPivot),
+      },
+      { radius: 0.9, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneMcv() {
@@ -1110,7 +1298,7 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     }
     body.addBeveledBox(0, 0.64, 0.06, 1.18, 0.42, 1.88, 0.06, MAT.obsidian);
     body.addPrism(0, 1.02, 0.42, 4, 0.56, 0.68, 0.38, MAT.chalk);
-    body.addBox(0, 1.00, 0.92, 0.78, 0.12, 0.08, MAT.cyanGlow);
+    body.addBox(0, 1.0, 0.92, 0.78, 0.12, 0.08, MAT.cyanGlow);
     // Folded stealth deployment wings & holographic spine relay
     for (const sx of [-1, 1]) {
       body.addBox(sx * 0.42, 1.06, -0.34, 0.24, 0.54, 1.12, { ...MAT.faction1, rot: [0, 0, -sx * 0.22] });
@@ -1123,21 +1311,24 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     // Razor-Thin Stealth Delta Hover-Bike with cyan vectored thrusters
     const body = new MeshBuilder();
     // Sleek dart-like stealth delta hover-bike hull
-    body.addPrism(0, 0.34, 0.10, 3, 0.36, 0.56, 0.20, {
-      ...MAT.chalk, aspectX: 1.02, aspectZ: 1.52, angleOffset: Math.PI * 0.5,
+    body.addPrism(0, 0.34, 0.1, 3, 0.36, 0.56, 0.2, {
+      ...MAT.chalk,
+      aspectX: 1.02,
+      aspectZ: 1.52,
+      angleOffset: Math.PI * 0.5,
     });
     body.addBox(0, 0.44, -0.06, 0.32, 0.16, 0.92, MAT.obsidian);
     body.addBox(0, 0.48, 0.34, 0.22, 0.09, 0.28, { ...MAT.cyanGlow, rot: [0.32, 0, 0] });
     // Swept faction wing blades, forward split stealth forks & cyan vectored thruster pods
     for (const sx of [-1, 1]) {
       body.addBox(sx * 0.44, 0.32, -0.22, 0.34, 0.07, 0.58, { ...MAT.faction1, rot: [0, sx * 0.32, -sx * 0.12] });
-      body.addBox(sx * 0.20, 0.32, 0.62, 0.11, 0.08, 0.44, MAT.obsidian);
-      body.addBox(sx * 0.20, 0.37, 0.66, 0.06, 0.04, 0.32, MAT.faction2);
+      body.addBox(sx * 0.2, 0.32, 0.62, 0.11, 0.08, 0.44, MAT.obsidian);
+      body.addBox(sx * 0.2, 0.37, 0.66, 0.06, 0.04, 0.32, MAT.faction2);
       addHoverPad(body, sx * 0.38, 0.24, -0.44, 0.22, 0.14, 0.42, MAT.obsidian, MAT.cyanGlow);
-      body.addBox(sx * 0.38, 0.28, -0.68, 0.16, 0.10, 0.08, MAT.cyanGlow);
+      body.addBox(sx * 0.38, 0.28, -0.68, 0.16, 0.1, 0.08, MAT.cyanGlow);
       body.addBox(sx * 0.36, 0.46, -0.52, 0.04, 0.22, 0.28, { ...MAT.chalk, rot: [-0.24, 0, -sx * 0.28] });
     }
-    body.addBox(0, 0.20, 0.34, 0.22, 0.05, 0.42, MAT.cyanGlow);
+    body.addBox(0, 0.2, 0.34, 0.22, 0.05, 0.42, MAT.cyanGlow);
 
     const turretPivot = [0, 0.54, 0.02];
     const turret = new MeshBuilder();
@@ -1149,19 +1340,23 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     for (const bx of [-0.05, 0.05]) {
       barrel.addBox(bx, 0, 0.24, 0.036, 0.04, 0.48, MAT.chrome);
     }
-    barrel.addBox(0, 0.03, 0.26, 0.04, 0.025, 0.40, MAT.cyanGlow);
+    barrel.addBox(0, 0.03, 0.26, 0.04, 0.025, 0.4, MAT.cyanGlow);
 
-    return makeModel('scout', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.62, faction: 'glassbone' });
+    return makeModel(
+      'scout',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.62, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneFlamer() {
     // Sleek Faceted Thermal-Lance Hover-Striker with prism mirrors
     const body = new MeshBuilder();
-    body.addPrism(0, 0.34, 0.02, 4, 0.56, 0.72, 0.30, { ...MAT.obsidian, aspectX: 0.96, aspectZ: 1.44 });
+    body.addPrism(0, 0.34, 0.02, 4, 0.56, 0.72, 0.3, { ...MAT.obsidian, aspectX: 0.96, aspectZ: 1.44 });
     body.addBeveledBox(0, 0.46, 0.12, 0.68, 0.18, 1.12, 0.04, MAT.chalk);
     // Flanking hover skirts with bright cyan repulsors
     for (const sx of [-0.58, 0.58]) {
@@ -1169,31 +1364,38 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     }
     // Twin angled rear prism-mirror heat sinks
     for (const sx of [-0.36, 0.36]) {
-      body.addBox(sx, 0.60, -0.56, 0.22, 0.32, 0.12, { ...MAT.chrome, rot: [-0.32, sx * 0.45, 0] });
-      body.addBox(sx, 0.60, -0.50, 0.14, 0.22, 0.06, { ...MAT.cyanGlow, rot: [-0.32, sx * 0.45, 0] });
+      body.addBox(sx, 0.6, -0.56, 0.22, 0.32, 0.12, { ...MAT.chrome, rot: [-0.32, sx * 0.45, 0] });
+      body.addBox(sx, 0.6, -0.5, 0.14, 0.22, 0.06, { ...MAT.cyanGlow, rot: [-0.32, sx * 0.45, 0] });
     }
 
     const turretPivot = [0, 0.56, 0.06];
     const turret = new MeshBuilder();
     turret.addPrism(0, 0.14, -0.02, 3, 0.26, 0.42, 0.26, {
-      ...MAT.obsidian, aspectX: 1.1, aspectZ: 1.35, angleOffset: Math.PI * 0.5,
+      ...MAT.obsidian,
+      aspectX: 1.1,
+      aspectZ: 1.35,
+      angleOffset: Math.PI * 0.5,
     });
     turret.addBox(0, 0.24, -0.06, 0.24, 0.07, 0.32, MAT.faction2);
 
     const barrelPivot = [0, 0.12, 0.28];
     const barrel = new MeshBuilder();
     // Focused thermal-lance projector with cyan/amber prism focusing collars
-    for (const bx of [-0.10, 0.10]) {
-      barrel.addBox(bx, 0, 0.30, 0.06, 0.09, 0.60, MAT.chalk);
+    for (const bx of [-0.1, 0.1]) {
+      barrel.addBox(bx, 0, 0.3, 0.06, 0.09, 0.6, MAT.chalk);
     }
     barrel.addBox(0, 0, 0.34, 0.08, 0.06, 0.52, MAT.amberGlow);
     barrel.addBox(0, 0, 0.48, 0.28, 0.14, 0.08, MAT.cyanGlow);
 
-    return makeModel('flamer', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.76, faction: 'glassbone' });
+    return makeModel(
+      'flamer',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.76, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneTank() {
@@ -1202,20 +1404,20 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     // F-117 sharp angular composite stealth hull floating above ground
     body.addPrism(0, 0.36, 0.02, 4, 0.62, 0.82, 0.34, { ...MAT.obsidian, aspectX: 0.96, aspectZ: 1.48 });
     body.addBox(0, 0.42, 0.78, 0.76, 0.18, 0.44, { ...MAT.chalk, rot: [0.34, 0, 0] });
-    body.addBox(0, 0.50, 0.02, 0.78, 0.10, 1.24, MAT.chalk);
+    body.addBox(0, 0.5, 0.02, 0.78, 0.1, 1.24, MAT.chalk);
     body.addBox(0, 0.52, 0.52, 0.46, 0.06, 0.12, MAT.faction1);
     // 4 floating side hover-pad outriggers with glowing blue-cyan undersides
     for (const sx of [-0.66, 0.66]) {
-      addHoverPad(body, sx, 0.20, 0.46, 0.28, 0.18, 0.62, MAT.faction1, MAT.cyanGlow);
-      addHoverPad(body, sx, 0.20, -0.46, 0.28, 0.18, 0.62, MAT.faction1, MAT.cyanGlow);
-      body.addBox(sx * 0.76, 0.34, 0, 0.22, 0.10, 1.18, MAT.obsidian);
+      addHoverPad(body, sx, 0.2, 0.46, 0.28, 0.18, 0.62, MAT.faction1, MAT.cyanGlow);
+      addHoverPad(body, sx, 0.2, -0.46, 0.28, 0.18, 0.62, MAT.faction1, MAT.cyanGlow);
+      body.addBox(sx * 0.76, 0.34, 0, 0.22, 0.1, 1.18, MAT.obsidian);
     }
 
     const turretPivot = [0, 0.56, -0.06];
     const turret = new MeshBuilder();
     // Razor-sharp low-profile F-117 faceted stealth turret
     turret.addPrism(0, 0.16, -0.04, 4, 0.36, 0.58, 0.28, { ...MAT.obsidian, aspectX: 1.08, aspectZ: 1.38 });
-    turret.addBox(0, 0.26, -0.18, 0.52, 0.10, 0.54, MAT.chalk);
+    turret.addBox(0, 0.26, -0.18, 0.52, 0.1, 0.54, MAT.chalk);
     turret.addBox(0, 0.22, 0.34, 0.34, 0.06, 0.06, MAT.cyanGlow);
     turret.addBox(-0.36, 0.16, -0.06, 0.08, 0.12, 0.48, MAT.faction2);
     turret.addBox(0.36, 0.16, -0.06, 0.08, 0.12, 0.48, MAT.faction2);
@@ -1223,44 +1425,61 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     // Split electromagnetic rail cannon
     const barrelPivot = [0, 0.14, 0.44];
     const barrel = new MeshBuilder();
-    for (const bx of [-0.10, 0.10]) {
+    for (const bx of [-0.1, 0.1]) {
       barrel.addBox(bx, 0, 0.54, 0.065, 0.11, 1.08, MAT.chalk);
       barrel.addBox(bx, 0.06, 0.58, 0.04, 0.035, 0.96, MAT.cyanGlow);
     }
     barrel.addBox(0, 0, 0.24, 0.26, 0.13, 0.18, MAT.obsidian);
-    barrel.addBox(0, 0, 0.72, 0.24, 0.12, 0.10, MAT.faction1);
+    barrel.addBox(0, 0, 0.72, 0.24, 0.12, 0.1, MAT.faction1);
 
-    return makeModel('tank', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.80, faction: 'glassbone' });
+    return makeModel(
+      'tank',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.8, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneSiege() {
     // Elevated Sleek Twin-Rail Orbital-Arc Artillery Platform on faceted quad-stabilizers
     const body = new MeshBuilder();
     // Elevated faceted stealth platform hub
-    body.addPrism(0, 0.58, 0, 6, 0.60, 0.72, 0.28, MAT.obsidian);
+    body.addPrism(0, 0.58, 0, 6, 0.6, 0.72, 0.28, MAT.obsidian);
     body.addPrism(0, 0.72, 0, 6, 0.48, 0.58, 0.08, MAT.chalk);
     // 4 splayed angular stealth stabilizer pylons gripping Y = 0
-    for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
-      body.addPipe([[sx * 0.44, 0.56, sz * 0.44], [sx * 0.78, 0.10, sz * 0.78]], 0.085, 5, MAT.chalk);
+    for (const [sx, sz] of [
+      [-1, 1],
+      [1, 1],
+      [-1, -1],
+      [1, -1],
+    ]) {
+      body.addPipe(
+        [
+          [sx * 0.44, 0.56, sz * 0.44],
+          [sx * 0.78, 0.1, sz * 0.78],
+        ],
+        0.085,
+        5,
+        MAT.chalk
+      );
       body.addBox(sx * 0.78, 0.06, sz * 0.78, 0.26, 0.12, 0.26, MAT.obsidian);
       body.addBox(sx * 0.78, 0.13, sz * 0.78, 0.16, 0.04, 0.16, MAT.cyanGlow);
     }
-    body.addCylinder(0, 0.40, 0, 0.26, 0.20, 0.14, 6, MAT.cyanSoft);
+    body.addCylinder(0, 0.4, 0, 0.26, 0.2, 0.14, 6, MAT.cyanSoft);
 
     const turretPivot = [0, 0.76, -0.06];
     const turret = new MeshBuilder();
     turret.addPrism(0, 0.22, -0.04, 4, 0.34, 0.48, 0.36, { ...MAT.obsidian, aspectX: 1.05, aspectZ: 1.25 });
-    turret.addBox(-0.34, 0.30, 0, 0.12, 0.34, 0.52, MAT.faction1);
-    turret.addBox(0.34, 0.30, 0, 0.12, 0.34, 0.52, MAT.faction1);
+    turret.addBox(-0.34, 0.3, 0, 0.12, 0.34, 0.52, MAT.faction1);
+    turret.addBox(0.34, 0.3, 0, 0.12, 0.34, 0.52, MAT.faction1);
     // Prism rangefinder mast
-    turret.addBox(0.28, 0.56, -0.18, 0.10, 0.24, 0.12, MAT.chalk);
+    turret.addBox(0.28, 0.56, -0.18, 0.1, 0.24, 0.12, MAT.chalk);
     turret.addBox(0.28, 0.68, -0.14, 0.12, 0.08, 0.08, MAT.cyanGlow);
 
-    const barrelPivot = [0, 0.30, 0.16];
+    const barrelPivot = [0, 0.3, 0.16];
     const barrel = new MeshBuilder();
     const sub = new MeshBuilder();
     for (const bx of [-0.14, 0.14]) {
@@ -1273,11 +1492,15 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     }
     barrel.merge(sub, 0, 0, 0, -0.48, 0, 0);
 
-    return makeModel('siege', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.92, faction: 'glassbone' });
+    return makeModel(
+      'siege',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.92, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneGunship() {
@@ -1286,17 +1509,20 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const body = new MeshBuilder();
     // Razor-sharp stealth fighter fuselage
     body.addPrism(0, cy, 0.06, 4, 0.24, 0.36, 1.56, {
-      ...MAT.obsidian, axis: 'z', aspectX: 1.25, aspectZ: 0.62,
+      ...MAT.obsidian,
+      axis: 'z',
+      aspectX: 1.25,
+      aspectZ: 0.62,
     });
-    body.addBox(0, cy + 0.12, 0.10, 0.34, 0.12, 1.10, MAT.chalk);
+    body.addBox(0, cy + 0.12, 0.1, 0.34, 0.12, 1.1, MAT.chalk);
     body.addBox(0, cy + 0.12, 0.64, 0.24, 0.09, 0.36, { ...MAT.cyanGlow, rot: [0.24, 0, 0] });
     // Iconic FORWARD-SWEPT stealth wings + glowing cyan vector thrusters
     for (const sx of [-1, 1]) {
       body.addBox(sx * 0.68, cy, 0.14, 0.92, 0.06, 0.34, { ...MAT.obsidian, rot: [0, -sx * 0.44, 0] });
-      body.addBox(sx * 0.66, cy + 0.04, 0.24, 0.86, 0.04, 0.10, { ...MAT.faction1, rot: [0, -sx * 0.44, 0] });
+      body.addBox(sx * 0.66, cy + 0.04, 0.24, 0.86, 0.04, 0.1, { ...MAT.faction1, rot: [0, -sx * 0.44, 0] });
       // Wing-root cyan vector lift thruster nacelles
       addHoverPad(body, sx * 0.46, cy - 0.04, -0.22, 0.22, 0.16, 0.56, MAT.chalk, MAT.cyanGlow);
-      body.addBox(sx * 0.46, cy - 0.02, -0.52, 0.16, 0.10, 0.08, MAT.cyanGlow);
+      body.addBox(sx * 0.46, cy - 0.02, -0.52, 0.16, 0.1, 0.08, MAT.cyanGlow);
       // Canted stealth V-tail fins
       body.addBox(sx * 0.24, cy + 0.18, -0.68, 0.04, 0.32, 0.38, { ...MAT.chalk, rot: [-0.22, 0, -sx * 0.48] });
     }
@@ -1307,19 +1533,23 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
     const barrelPivot = [0, -0.06, 0.12];
     const barrel = new MeshBuilder();
-    barrel.addBox(0, 0, 0.20, 0.055, 0.055, 0.40, MAT.chrome);
+    barrel.addBox(0, 0, 0.2, 0.055, 0.055, 0.4, MAT.chrome);
     barrel.addBox(0, -0.03, 0.22, 0.03, 0.03, 0.34, MAT.cyanGlow);
 
     const beaconPivot = [0, cy + 0.22, -0.26];
     const beacon = new MeshBuilder();
     beacon.addPrism(0, 0.08, 0, 4, 0, 0.08, 0.14, MAT.cyanGlow);
 
-    return makeModel('gunship', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-      beacon: makePart(beacon, beaconPivot),
-    }, { radius: 0.78, faction: 'glassbone' });
+    return makeModel(
+      'gunship',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+        beacon: makePart(beacon, beaconPivot),
+      },
+      { radius: 0.78, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneSwarmer() {
@@ -1327,12 +1557,12 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const body = new MeshBuilder();
     // Wide floating flat-deck carrier hull
     body.addPrism(0, 0.36, 0, 4, 0.86, 0.96, 0.26, { ...MAT.obsidian, aspectX: 0.95, aspectZ: 1.24 });
-    body.addBeveledBox(0, 0.50, 0, 1.34, 0.12, 1.66, 0.04, MAT.chalk);
+    body.addBeveledBox(0, 0.5, 0, 1.34, 0.12, 1.66, 0.04, MAT.chalk);
     // Side stealth flight-deck chevrons & glowing cyan maglev pads
     for (const sx of [-0.66, 0.66]) {
       body.addBox(sx, 0.48, 0, 0.12, 0.14, 1.48, MAT.faction1);
-      addHoverPad(body, sx * 0.86, 0.18, 0.46, 0.32, 0.10, 0.52, MAT.obsidian, MAT.cyanGlow);
-      addHoverPad(body, sx * 0.86, 0.18, -0.46, 0.32, 0.10, 0.52, MAT.obsidian, MAT.cyanGlow);
+      addHoverPad(body, sx * 0.86, 0.18, 0.46, 0.32, 0.1, 0.52, MAT.obsidian, MAT.cyanGlow);
+      addHoverPad(body, sx * 0.86, 0.18, -0.46, 0.32, 0.1, 0.52, MAT.obsidian, MAT.cyanGlow);
     }
     // Forward sleek sloped sensor bridge
     body.addBeveledBox(0, 0.64, 0.58, 0.78, 0.22, 0.38, 0.04, MAT.obsidian);
@@ -1347,14 +1577,18 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     // Forward holographic drone-control pylon beacon
     const beaconPivot = [0, 0.76, 0.54];
     const beacon = new MeshBuilder();
-    beacon.addBox(0, 0.10, 0, 0.08, 0.20, 0.08, MAT.chalk);
+    beacon.addBox(0, 0.1, 0, 0.08, 0.2, 0.08, MAT.chalk);
     beacon.addPrism(0, 0.26, 0, 4, 0, 0.12, 0.16, MAT.cyanGlow);
 
-    return makeModel('swarmer', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      beacon: makePart(beacon, beaconPivot),
-    }, { radius: 0.84, faction: 'glassbone' });
+    return makeModel(
+      'swarmer',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        beacon: makePart(beacon, beaconPivot),
+      },
+      { radius: 0.84, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneEmpWalker() {
@@ -1364,27 +1598,51 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       const leg = new MeshBuilder();
       // Digitigrade inverted-joint stealth leg
       leg.addCylinder(0, 0, 0, 0.09, 0.09, 0.16, 6, { ...MAT.obsidian, axis: 'x' });
-      leg.addPipe([[0, 0, 0], [side * 0.06, -0.32, -0.14]], 0.062, 5, MAT.chalk);
+      leg.addPipe(
+        [
+          [0, 0, 0],
+          [side * 0.06, -0.32, -0.14],
+        ],
+        0.062,
+        5,
+        MAT.chalk
+      );
       leg.addBox(side * 0.06, -0.32, -0.14, 0.11, 0.12, 0.14, MAT.faction1);
-      leg.addPipe([[side * 0.06, -0.32, -0.14], [side * 0.04, -0.68, 0.10]], 0.052, 5, MAT.obsidian);
-      leg.addPipe([[side * 0.04, -0.68, 0.10], [side * 0.04, -hipY + 0.04, 0.02]], 0.044, 5, MAT.chalk);
+      leg.addPipe(
+        [
+          [side * 0.06, -0.32, -0.14],
+          [side * 0.04, -0.68, 0.1],
+        ],
+        0.052,
+        5,
+        MAT.obsidian
+      );
+      leg.addPipe(
+        [
+          [side * 0.04, -0.68, 0.1],
+          [side * 0.04, -hipY + 0.04, 0.02],
+        ],
+        0.044,
+        5,
+        MAT.chalk
+      );
       leg.addBox(side * 0.04, -hipY + 0.04, 0.06, 0.16, 0.08, 0.28, MAT.obsidian);
-      leg.addBox(side * 0.04, -hipY + 0.08, 0.14, 0.10, 0.03, 0.12, MAT.cyanGlow);
+      leg.addBox(side * 0.04, -hipY + 0.08, 0.14, 0.1, 0.03, 0.12, MAT.cyanGlow);
       return makePart(leg, [side * 0.36, hipY, 0]);
     };
 
     const body = new MeshBuilder();
-    body.addPrism(0, hipY, 0, 4, 0.24, 0.30, 0.20, { ...MAT.obsidian, aspectX: 1.3, aspectZ: 0.85 });
+    body.addPrism(0, hipY, 0, 4, 0.24, 0.3, 0.2, { ...MAT.obsidian, aspectX: 1.3, aspectZ: 0.85 });
 
     const turretPivot = [0, 1.02, 0];
     const turret = new MeshBuilder();
     // Tall sleek blade-like stealth prism-stalker monolith torso
     turret.addPrism(0, 0.34, 0, 4, 0.22, 0.34, 0.64, { ...MAT.chalk, aspectX: 0.82, aspectZ: 1.22 });
-    turret.addBox(0, 0.38, 0.26, 0.10, 0.44, 0.08, MAT.cyanGlow);
+    turret.addBox(0, 0.38, 0.26, 0.1, 0.44, 0.08, MAT.cyanGlow);
     // Swept stealth shoulder fins
     for (const sx of [-1, 1]) {
-      turret.addBox(sx * 0.34, 0.40, -0.08, 0.22, 0.42, 0.14, { ...MAT.obsidian, rot: [0.18, 0, -sx * 0.28] });
-      turret.addBox(sx * 0.42, 0.44, -0.08, 0.06, 0.36, 0.10, { ...MAT.faction1, rot: [0.18, 0, -sx * 0.28] });
+      turret.addBox(sx * 0.34, 0.4, -0.08, 0.22, 0.42, 0.14, { ...MAT.obsidian, rot: [0.18, 0, -sx * 0.28] });
+      turret.addBox(sx * 0.42, 0.44, -0.08, 0.06, 0.36, 0.1, { ...MAT.faction1, rot: [0.18, 0, -sx * 0.28] });
     }
     turret.addPrism(0, 0.74, 0, 4, 0.04, 0.18, 0.22, MAT.obsidian);
 
@@ -1393,13 +1651,17 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const ring = new MeshBuilder();
     addHoloRing(ring, 0.48, 10, 0.24, 0.075, 0.06, MAT.cyanGlow);
 
-    return makeModel('empwalker', {
-      body: makePart(body),
-      legL: makeStealthLeg(-1),
-      legR: makeStealthLeg(1),
-      turret: makePart(turret, turretPivot),
-      ring: makePart(ring, ringPivot),
-    }, { radius: 0.80, faction: 'glassbone' });
+    return makeModel(
+      'empwalker',
+      {
+        body: makePart(body),
+        legL: makeStealthLeg(-1),
+        legR: makeStealthLeg(1),
+        turret: makePart(turret, turretPivot),
+        ring: makePart(ring, ringPivot),
+      },
+      { radius: 0.8, faction: 'glassbone' }
+    );
   }
 
   function buildGlassboneRailgun() {
@@ -1408,7 +1670,7 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     // Colossal sleek levitating diamond stealth dreadnought hull
     body.addPrism(0, 0.38, 0.02, 4, 0.84, 1.06, 0.36, { ...MAT.obsidian, aspectX: 0.92, aspectZ: 1.54 });
     body.addBeveledBox(0, 0.54, 0.08, 0.98, 0.16, 1.72, 0.05, MAT.chalk);
-    body.addBox(0, 0.56, 0.94, 0.58, 0.07, 0.10, MAT.cyanGlow);
+    body.addBox(0, 0.56, 0.94, 0.58, 0.07, 0.1, MAT.cyanGlow);
     // 4 wide cantilevered floating hover-wings with bright cyan maglev pods
     for (const sx of [-0.78, 0.78]) {
       body.addBox(sx * 0.88, 0.36, 0, 0.34, 0.16, 1.66, MAT.faction1);
@@ -1418,8 +1680,8 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
     const turretPivot = [0, 0.62, -0.16];
     const turret = new MeshBuilder();
-    turret.addPrism(0, 0.20, -0.06, 4, 0.42, 0.62, 0.36, { ...MAT.obsidian, aspectX: 1.06, aspectZ: 1.52 });
-    turret.addBox(0, 0.34, -0.22, 0.52, 0.10, 0.72, MAT.chalk);
+    turret.addPrism(0, 0.2, -0.06, 4, 0.42, 0.62, 0.36, { ...MAT.obsidian, aspectX: 1.06, aspectZ: 1.52 });
+    turret.addBox(0, 0.34, -0.22, 0.52, 0.1, 0.72, MAT.chalk);
     turret.addBox(0, 0.36, 0.18, 0.36, 0.07, 0.14, MAT.cyanGlow);
 
     const barrelPivot = [0, 0.18, 0.42];
@@ -1430,11 +1692,11 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       barrel.addBox(bx, 0.08, 0.82, 0.05, 0.04, 1.44, MAT.cyanGlow);
       barrel.addBox(bx, -0.08, 0.82, 0.05, 0.04, 1.44, MAT.cyanSoft);
     }
-    barrel.addBox(0, 0, 0.26, 0.36, 0.18, 0.20, MAT.obsidian);
-    barrel.addBox(0, 0, 0.94, 0.34, 0.16, 0.10, MAT.faction1);
+    barrel.addBox(0, 0, 0.26, 0.36, 0.18, 0.2, MAT.obsidian);
+    barrel.addBox(0, 0, 0.94, 0.34, 0.16, 0.1, MAT.faction1);
 
     // Floating energy ring encircling the rail breech
-    const ringPivot = [0, 0.90, 0.22];
+    const ringPivot = [0, 0.9, 0.22];
     const ring = new MeshBuilder();
     addHoloRing(ring, 0.44, 8, 0.22, 0.06, 0.05, MAT.cyanGlow, 0.22, 0);
 
@@ -1443,13 +1705,17 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     crystal.addPrism(0, 0.14, 0, 6, 0, 0.18, 0.28, MAT.cyanGlow);
     crystal.addPrism(0, -0.04, 0, 6, 0.18, 0, 0.12, MAT.cyanSoft);
 
-    return makeModel('railgun', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-      ring: makePart(ring, ringPivot),
-      crystal: makePart(crystal, crystalPivot),
-    }, { radius: 0.88, faction: 'glassbone' });
+    return makeModel(
+      'railgun',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+        ring: makePart(ring, ringPivot),
+        crystal: makePart(crystal, crystalPivot),
+      },
+      { radius: 0.88, faction: 'glassbone' }
+    );
   }
 
   /* ==========================================================================
@@ -1461,90 +1727,126 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const hipY = 0.34;
     const body = new MeshBuilder();
     // Crouched thorax + segmented violet-armored mantis abdomen
-    body.addBeveledBox(0, 0.38, 0.04, 0.30, 0.20, 0.46, 0.04, MAT.chitinDark);
-    body.addPrism(0, 0.44, -0.34, 6, 0.12, 0.20, 0.46, { ...MAT.faction1, axis: 'z', rot: [0.20, 0, 0] });
-    body.addBox(0, 0.50, -0.32, 0.08, 0.07, 0.34, { ...MAT.acidGlow, rot: [0.20, 0, 0] });
+    body.addBeveledBox(0, 0.38, 0.04, 0.3, 0.2, 0.46, 0.04, MAT.chitinDark);
+    body.addPrism(0, 0.44, -0.34, 6, 0.12, 0.2, 0.46, { ...MAT.faction1, axis: 'z', rot: [0.2, 0, 0] });
+    body.addBox(0, 0.5, -0.32, 0.08, 0.07, 0.34, { ...MAT.acidGlow, rot: [0.2, 0, 0] });
     // Iconic splayed scythe forelimbs poised forward!
     for (const sx of [-1, 1]) {
-      body.addPipe([[sx * 0.14, 0.38, 0.20], [sx * 0.32, 0.48, 0.40], [sx * 0.22, 0.28, 0.56]], 0.032, 5, MAT.faction1);
-      body.addBox(sx * 0.20, 0.24, 0.58, 0.04, 0.18, 0.07, { ...MAT.acidGlow, rot: [0.35, 0, 0] });
+      body.addPipe(
+        [
+          [sx * 0.14, 0.38, 0.2],
+          [sx * 0.32, 0.48, 0.4],
+          [sx * 0.22, 0.28, 0.56],
+        ],
+        0.032,
+        5,
+        MAT.faction1
+      );
+      body.addBox(sx * 0.2, 0.24, 0.58, 0.04, 0.18, 0.07, { ...MAT.acidGlow, rot: [0.35, 0, 0] });
     }
 
     // 6 curved scuttling arachnid legs in alternating tripod gait
     const legL = new MeshBuilder();
-    addSpiderLeg(legL, -0.15, 0.16, hipY, -0.26, 0.14, 0.10, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
-    addSpiderLeg(legL, 0.16, -0.02, hipY, 0.28, -0.02, 0.10, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
-    addSpiderLeg(legL, -0.15, -0.20, hipY, -0.26, -0.18, 0.10, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
+    addSpiderLeg(legL, -0.15, 0.16, hipY, -0.26, 0.14, 0.1, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
+    addSpiderLeg(legL, 0.16, -0.02, hipY, 0.28, -0.02, 0.1, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
+    addSpiderLeg(legL, -0.15, -0.2, hipY, -0.26, -0.18, 0.1, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
 
     const legR = new MeshBuilder();
-    addSpiderLeg(legR, 0.15, 0.16, hipY, 0.26, 0.14, 0.10, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
-    addSpiderLeg(legR, -0.16, -0.02, hipY, -0.28, -0.02, 0.10, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
-    addSpiderLeg(legR, 0.15, -0.20, hipY, 0.26, -0.18, 0.10, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
+    addSpiderLeg(legR, 0.15, 0.16, hipY, 0.26, 0.14, 0.1, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
+    addSpiderLeg(legR, -0.16, -0.02, hipY, -0.28, -0.02, 0.1, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
+    addSpiderLeg(legR, 0.15, -0.2, hipY, 0.26, -0.18, 0.1, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.032);
 
     const turretPivot = [0, 0.46, 0.22];
     const turret = new MeshBuilder();
     // Triangular mantis head with glowing acid-chartreuse compound eyes
     turret.addPrism(0, 0.08, 0.04, 3, 0.14, 0.18, 0.18, { ...MAT.chitinShell, angleOffset: Math.PI * 0.5 });
-    turret.addBox(-0.10, 0.10, 0.12, 0.07, 0.06, 0.07, MAT.acidGlow);
-    turret.addBox(0.10, 0.10, 0.12, 0.07, 0.06, 0.07, MAT.acidGlow);
+    turret.addBox(-0.1, 0.1, 0.12, 0.07, 0.06, 0.07, MAT.acidGlow);
+    turret.addBox(0.1, 0.1, 0.12, 0.07, 0.06, 0.07, MAT.acidGlow);
 
     const barrelPivot = [0, 0.04, 0.16];
     const barrel = new MeshBuilder();
     // Glowing acid-chartreuse plasma spinneret
     barrel.addCone(0, 0, 0.14, 0.055, 0.24, 5, { ...MAT.acidGlow, axis: 'z' });
 
-    return makeModel('droid', {
-      body: makePart(body),
-      legL: makePart(legL, [0, hipY, 0]),
-      legR: makePart(legR, [0, hipY, 0]),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.35, faction: 'chitin' });
+    return makeModel(
+      'droid',
+      {
+        body: makePart(body),
+        legL: makePart(legL, [0, hipY, 0]),
+        legR: makePart(legR, [0, hipY, 0]),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.35, faction: 'chitin' }
+    );
   }
 
   function buildChitinRocket() {
     // Armored Scorpion-Tail Bio-Mortar Crawler
-    const hipY = 0.30;
+    const hipY = 0.3;
     const body = new MeshBuilder();
     // Wide armored segmented scorpion carapace
     body.addPrism(0, 0.36, 0.02, 6, 0.28, 0.36, 0.24, { ...MAT.chitinDark, aspectX: 1.05, aspectZ: 1.24 });
-    addBioSpine(body, 0, 0.48, -0.24, 0.24, 3, 0.38, 0.10, MAT.faction1, MAT.faction2);
+    addBioSpine(body, 0, 0.48, -0.24, 0.24, 3, 0.38, 0.1, MAT.faction1, MAT.faction2);
     // Twin forward scorpion pincer claws
     for (const sx of [-1, 1]) {
-      body.addPipe([[sx * 0.22, 0.34, 0.28], [sx * 0.34, 0.34, 0.48], [sx * 0.20, 0.34, 0.60]], 0.042, 5, MAT.chitinShell);
+      body.addPipe(
+        [
+          [sx * 0.22, 0.34, 0.28],
+          [sx * 0.34, 0.34, 0.48],
+          [sx * 0.2, 0.34, 0.6],
+        ],
+        0.042,
+        5,
+        MAT.chitinShell
+      );
       body.addBox(sx * 0.16, 0.34, 0.62, 0.06, 0.08, 0.12, MAT.acidGlow);
     }
 
     const legL = new MeshBuilder();
-    addSpiderLeg(legL, -0.28, 0.20, hipY, -0.24, 0.14, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
-    addSpiderLeg(legL, 0.30, 0.0, hipY, 0.26, 0.0, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
-    addSpiderLeg(legL, -0.28, -0.20, hipY, -0.24, -0.14, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
+    addSpiderLeg(legL, -0.28, 0.2, hipY, -0.24, 0.14, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
+    addSpiderLeg(legL, 0.3, 0.0, hipY, 0.26, 0.0, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
+    addSpiderLeg(legL, -0.28, -0.2, hipY, -0.24, -0.14, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
 
     const legR = new MeshBuilder();
-    addSpiderLeg(legR, 0.28, 0.20, hipY, 0.24, 0.14, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
-    addSpiderLeg(legR, -0.30, 0.0, hipY, -0.26, 0.0, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
-    addSpiderLeg(legR, 0.28, -0.20, hipY, 0.24, -0.14, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
+    addSpiderLeg(legR, 0.28, 0.2, hipY, 0.24, 0.14, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
+    addSpiderLeg(legR, -0.3, 0.0, hipY, -0.26, 0.0, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
+    addSpiderLeg(legR, 0.28, -0.2, hipY, 0.24, -0.14, 0.09, MAT.chitinShell, MAT.chitinDark, MAT.faction2, 0.034);
 
     // Arched overhead segmented scorpion tail!
     const turretPivot = [0, 0.46, -0.18];
     const turret = new MeshBuilder();
-    turret.addPipe([[0, 0, 0], [0, 0.28, -0.16], [0, 0.54, 0.04], [0, 0.52, 0.30]], 0.085, 6, MAT.chitinShell);
+    turret.addPipe(
+      [
+        [0, 0, 0],
+        [0, 0.28, -0.16],
+        [0, 0.54, 0.04],
+        [0, 0.52, 0.3],
+      ],
+      0.085,
+      6,
+      MAT.chitinShell
+    );
     turret.addBox(0, 0.28, -0.16, 0.18, 0.14, 0.16, MAT.faction1);
-    turret.addBox(0, 0.54, 0.04, 0.20, 0.14, 0.18, MAT.faction1);
+    turret.addBox(0, 0.54, 0.04, 0.2, 0.14, 0.18, MAT.faction1);
 
     // Glowing acid-violet spore-salvo stinger bulb pointing forward over head
-    const barrelPivot = [0, 0.50, 0.32];
+    const barrelPivot = [0, 0.5, 0.32];
     const barrel = new MeshBuilder();
-    barrel.addPrism(0, 0, 0.06, 6, 0.09, 0.13, 0.20, { ...MAT.violetGlow, axis: 'z' });
+    barrel.addPrism(0, 0, 0.06, 6, 0.09, 0.13, 0.2, { ...MAT.violetGlow, axis: 'z' });
     barrel.addCone(0, 0, 0.22, 0.08, 0.18, 6, { ...MAT.acidGlow, axis: 'z' });
 
-    return makeModel('rocket', {
-      body: makePart(body),
-      legL: makePart(legL, [0, hipY, 0]),
-      legR: makePart(legR, [0, hipY, 0]),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.38, faction: 'chitin' });
+    return makeModel(
+      'rocket',
+      {
+        body: makePart(body),
+        legL: makePart(legL, [0, hipY, 0]),
+        legR: makePart(legR, [0, hipY, 0]),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.38, faction: 'chitin' }
+    );
   }
 
   function buildChitinEngineer() {
@@ -1552,12 +1854,26 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const cy = 0.54;
     const body = new MeshBuilder();
     // Ribbed chitinous tear-drop floating carapace
-    body.addPrism(0, cy, 0.02, 6, 0.22, 0.30, 0.26, { ...MAT.chitinShell, aspectX: 0.96, aspectZ: 1.32 });
+    body.addPrism(0, cy, 0.02, 6, 0.22, 0.3, 0.26, { ...MAT.chitinShell, aspectX: 0.96, aspectZ: 1.32 });
     body.addPrism(0, cy - 0.14, 0.02, 6, 0.26, 0.12, 0.14, { ...MAT.chitinDark, aspectX: 0.92, aspectZ: 1.24 });
     body.addBox(0, cy + 0.04, 0.36, 0.18, 0.08, 0.08, MAT.acidGlow);
     // 4 dangling glowing chartreuse bio-mend tendrils underneath
-    for (const [tx, tz] of [[-0.14, 0.16], [0.14, 0.16], [-0.14, -0.14], [0.14, -0.14]]) {
-      body.addPipe([[tx, cy - 0.14, tz], [tx * 1.35, cy - 0.30, tz * 1.25], [tx * 0.9, cy - 0.40, tz + 0.08]], 0.024, 5, MAT.acidGlow);
+    for (const [tx, tz] of [
+      [-0.14, 0.16],
+      [0.14, 0.16],
+      [-0.14, -0.14],
+      [0.14, -0.14],
+    ]) {
+      body.addPipe(
+        [
+          [tx, cy - 0.14, tz],
+          [tx * 1.35, cy - 0.3, tz * 1.25],
+          [tx * 0.9, cy - 0.4, tz + 0.08],
+        ],
+        0.024,
+        5,
+        MAT.acidGlow
+      );
     }
 
     const ringPivot = [0, cy, 0];
@@ -1568,14 +1884,18 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const crystalPivot = [0, cy + 0.14, -0.06];
     const crystal = new MeshBuilder();
     addCrystalSpire(crystal, 0, 0, 0, 0.13, 0.32, MAT.violetSoft, MAT.acidGlow, [-0.18, 0.2, 0]);
-    addCrystalSpire(crystal, -0.10, 0, -0.04, 0.08, 0.20, MAT.violetSoft, MAT.violetGlow, [-0.25, 0.6, 0.24]);
-    addCrystalSpire(crystal, 0.10, 0, -0.04, 0.08, 0.20, MAT.violetSoft, MAT.violetGlow, [-0.25, -0.6, -0.24]);
+    addCrystalSpire(crystal, -0.1, 0, -0.04, 0.08, 0.2, MAT.violetSoft, MAT.violetGlow, [-0.25, 0.6, 0.24]);
+    addCrystalSpire(crystal, 0.1, 0, -0.04, 0.08, 0.2, MAT.violetSoft, MAT.violetGlow, [-0.25, -0.6, -0.24]);
 
-    return makeModel('engineer', {
-      body: makePart(body),
-      ring: makePart(ring, ringPivot),
-      crystal: makePart(crystal, crystalPivot),
-    }, { radius: 0.38, faction: 'chitin' });
+    return makeModel(
+      'engineer',
+      {
+        body: makePart(body),
+        ring: makePart(ring, ringPivot),
+        crystal: makePart(crystal, crystalPivot),
+      },
+      { radius: 0.38, faction: 'chitin' }
+    );
   }
 
   function buildChitinPurge() {
@@ -1587,90 +1907,130 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     body.addBox(0.26, 0.48, -0.08, 0.24, 0.16, 0.72, { ...MAT.faction1, rot: [0, 0, -0.22] });
     // 6 stout armored beetle legs firmly planted on Y = 0
     for (const sx of [-1, 1]) {
-      for (const lz of [-0.30, 0.0, 0.30]) {
-        body.addPipe([[sx * 0.40, 0.26, lz], [sx * 0.56, 0.14, lz * 1.08], [sx * 0.52, 0.02, lz * 1.12]], 0.045, 5, MAT.chitinShell);
+      for (const lz of [-0.3, 0.0, 0.3]) {
+        body.addPipe(
+          [
+            [sx * 0.4, 0.26, lz],
+            [sx * 0.56, 0.14, lz * 1.08],
+            [sx * 0.52, 0.02, lz * 1.12],
+          ],
+          0.045,
+          5,
+          MAT.chitinShell
+        );
       }
       // Twin massive curved forward beetle mandibles
-      body.addPipe([[sx * 0.22, 0.32, 0.48], [sx * 0.32, 0.36, 0.72], [sx * 0.12, 0.42, 0.86]], 0.052, 5, MAT.chitinBone);
+      body.addPipe(
+        [
+          [sx * 0.22, 0.32, 0.48],
+          [sx * 0.32, 0.36, 0.72],
+          [sx * 0.12, 0.42, 0.86],
+        ],
+        0.052,
+        5,
+        MAT.chitinBone
+      );
     }
 
     const turretPivot = [0, 0.52, 0.14];
     const turret = new MeshBuilder();
     // Horned beetle crest head
-    turret.addPrism(0, 0.12, 0, 5, 0.20, 0.28, 0.22, MAT.chitinShell);
+    turret.addPrism(0, 0.12, 0, 5, 0.2, 0.28, 0.22, MAT.chitinShell);
     turret.addCone(0, 0.26, 0.18, 0.07, 0.32, 5, { ...MAT.faction2, rot: [0.68, 0, 0] });
     turret.addBox(0, 0.12, 0.24, 0.22, 0.06, 0.06, MAT.acidGlow);
 
     const barrelPivot = [0, 0.08, 0.22];
     const barrel = new MeshBuilder();
-    for (const bx of [-0.10, 0.10]) {
+    for (const bx of [-0.1, 0.1]) {
       barrel.addCone(bx, 0, 0.18, 0.048, 0.32, 5, { ...MAT.acidGlow, axis: 'z' });
     }
 
     // Glowing chartreuse-violet pressurized bio-acid sac on rear carapace
     const crystalPivot = [0, 0.54, -0.32];
     const crystal = new MeshBuilder();
-    addCrystalSpire(crystal, 0, 0, 0, 0.20, 0.42, MAT.violetGlow, MAT.acidGlow, [-0.32, 0, 0]);
+    addCrystalSpire(crystal, 0, 0, 0, 0.2, 0.42, MAT.violetGlow, MAT.acidGlow, [-0.32, 0, 0]);
     addCrystalSpire(crystal, -0.14, 0, -0.06, 0.12, 0.28, MAT.acidMid, MAT.acidGlow, [-0.36, 0.5, 0.25]);
     addCrystalSpire(crystal, 0.14, 0, -0.06, 0.12, 0.28, MAT.acidMid, MAT.acidGlow, [-0.36, -0.5, -0.25]);
 
-    return makeModel('purge', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-      crystal: makePart(crystal, crystalPivot),
-    }, { radius: 0.40, faction: 'chitin' });
+    return makeModel(
+      'purge',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+        crystal: makePart(crystal, crystalPivot),
+      },
+      { radius: 0.4, faction: 'chitin' }
+    );
   }
 
   function buildChitinHarvester() {
     // Armored Biomechanical Millipede-Beetle with curved Vitrix mandibles & glowing dorsal crystal sacs
     const body = new MeshBuilder();
     // 4 heavy overlapping armored millipede carapace segments along Z
-    const segZ = [0.60, 0.20, -0.22, -0.64];
+    const segZ = [0.6, 0.2, -0.22, -0.64];
     for (let i = 0; i < segZ.length; i++) {
       const z = segZ[i];
-      const w = i === 0 ? 0.54 : (i === 3 ? 0.48 : 0.62);
-      body.addPrism(0, 0.40, z, 6, w * 0.82, w, 0.42, { ...MAT.chitinDark, aspectX: 1.08, aspectZ: 0.72 });
-      body.addBox(0, 0.62, z, w * 1.12, 0.10, 0.28, MAT.faction1);
+      const w = i === 0 ? 0.54 : i === 3 ? 0.48 : 0.62;
+      body.addPrism(0, 0.4, z, 6, w * 0.82, w, 0.42, { ...MAT.chitinDark, aspectX: 1.08, aspectZ: 0.72 });
+      body.addBox(0, 0.62, z, w * 1.12, 0.1, 0.28, MAT.faction1);
       // Paired stubby millipede legs touching Y = 0
       for (const sx of [-1, 1]) {
-        body.addPipe([[sx * (w * 0.82), 0.28, z], [sx * (w * 1.18), 0.16, z], [sx * (w * 1.12), 0.02, z]], 0.05, 5, MAT.chitinShell);
+        body.addPipe(
+          [
+            [sx * (w * 0.82), 0.28, z],
+            [sx * (w * 1.18), 0.16, z],
+            [sx * (w * 1.12), 0.02, z],
+          ],
+          0.05,
+          5,
+          MAT.chitinShell
+        );
       }
     }
     // Glowing compound eyes on front head segment
-    body.addBox(-0.24, 0.46, 0.90, 0.14, 0.09, 0.08, MAT.acidGlow);
-    body.addBox(0.24, 0.46, 0.90, 0.14, 0.09, 0.08, MAT.acidGlow);
+    body.addBox(-0.24, 0.46, 0.9, 0.14, 0.09, 0.08, MAT.acidGlow);
+    body.addBox(0.24, 0.46, 0.9, 0.14, 0.09, 0.08, MAT.acidGlow);
     // Ribbed dorsal crystal-cradle arches on rear half
     for (const rz of [-0.14, -0.44, -0.74]) {
-      body.addBox(-0.46, 0.72, rz, 0.08, 0.30, 0.12, { ...MAT.chitinBone, rot: [0, 0, -0.26] });
-      body.addBox(0.46, 0.72, rz, 0.08, 0.30, 0.12, { ...MAT.chitinBone, rot: [0, 0, 0.26] });
+      body.addBox(-0.46, 0.72, rz, 0.08, 0.3, 0.12, { ...MAT.chitinBone, rot: [0, 0, -0.26] });
+      body.addBox(0.46, 0.72, rz, 0.08, 0.3, 0.12, { ...MAT.chitinBone, rot: [0, 0, 0.26] });
     }
 
     // Twin huge curved Vitrix-harvesting beetle mandibles (animated scoop!)
     const scoopPivot = [0, 0.32, 0.78];
     const scoop = new MeshBuilder();
     for (const sx of [-1, 1]) {
-      scoop.addPipe([
-        [sx * 0.36, 0.02, 0.02],
-        [sx * 0.56, -0.02, 0.32],
-        [sx * 0.28, -0.04, 0.62],
-      ], 0.075, 5, MAT.chitinBone);
-      scoop.addCone(sx * 0.20, -0.04, 0.68, 0.065, 0.18, 4, { ...MAT.acidGlow, rot: [Math.PI * 0.5, -sx * 0.5, 0] });
+      scoop.addPipe(
+        [
+          [sx * 0.36, 0.02, 0.02],
+          [sx * 0.56, -0.02, 0.32],
+          [sx * 0.28, -0.04, 0.62],
+        ],
+        0.075,
+        5,
+        MAT.chitinBone
+      );
+      scoop.addCone(sx * 0.2, -0.04, 0.68, 0.065, 0.18, 4, { ...MAT.acidGlow, rot: [Math.PI * 0.5, -sx * 0.5, 0] });
     }
 
     // Glowing dorsal Vitrix crystal sacs growing out of carapace back
     const cargoPivot = [0, 0.56, -0.44];
     const cargo = new MeshBuilder();
-    addCrystalSpire(cargo, 0, 0, 0, 0.22, 0.62, MAT.greenMid, MAT.greenGlow, [-0.10, 0, 0]);
+    addCrystalSpire(cargo, 0, 0, 0, 0.22, 0.62, MAT.greenMid, MAT.greenGlow, [-0.1, 0, 0]);
     addCrystalSpire(cargo, -0.22, 0, 0.16, 0.15, 0.46, MAT.violetSoft, MAT.greenGlow, [0.12, 0.8, 0.16]);
     addCrystalSpire(cargo, 0.22, 0, 0.14, 0.15, 0.46, MAT.violetSoft, MAT.greenGlow, [0.12, -0.8, -0.16]);
-    addCrystalSpire(cargo, 0, 0, -0.22, 0.16, 0.50, MAT.greenMid, MAT.greenGlow, [-0.22, 1.5, 0]);
+    addCrystalSpire(cargo, 0, 0, -0.22, 0.16, 0.5, MAT.greenMid, MAT.greenGlow, [-0.22, 1.5, 0]);
 
-    return makeModel('harvester', {
-      body: makePart(body),
-      scoop: makePart(scoop, scoopPivot),
-      cargo: makePart(cargo, cargoPivot),
-    }, { radius: 0.90, faction: 'chitin' });
+    return makeModel(
+      'harvester',
+      {
+        body: makePart(body),
+        scoop: makePart(scoop, scoopPivot),
+        cargo: makePart(cargo, cargoPivot),
+      },
+      { radius: 0.9, faction: 'chitin' }
+    );
   }
 
   function buildChitinMcv() {
@@ -1679,13 +2039,22 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const legZs = [0.68, 0.0, -0.68];
     for (let i = 0; i < legZs.length; i++) {
       for (const sx of [-1, 1]) {
-        body.addPipe([[sx * 0.56, 0.52, legZs[i]], [sx * 0.98, 0.36, legZs[i]], [sx * 0.94, 0.02, legZs[i]]], 0.085, 5, MAT.chitinBone);
+        body.addPipe(
+          [
+            [sx * 0.56, 0.52, legZs[i]],
+            [sx * 0.98, 0.36, legZs[i]],
+            [sx * 0.94, 0.02, legZs[i]],
+          ],
+          0.085,
+          5,
+          MAT.chitinBone
+        );
       }
     }
     body.addPrism(0, 0.64, 0, 6, 0.78, 1.12, 0.62, { ...MAT.chitinDark, aspectX: 1.02, aspectZ: 1.48 });
     body.addPrism(0, 1.02, -0.22, 6, 0.54, 0.74, 0.44, MAT.chitinShell);
     addCrystalSpire(body, 0, 1.24, -0.26, 0.26, 0.56, MAT.violetSoft, MAT.acidGlow, [-0.12, 0.3, 0]);
-    body.addBox(0, 0.74, 0.98, 0.68, 0.14, 0.10, MAT.acidGlow);
+    body.addBox(0, 0.74, 0.98, 0.68, 0.14, 0.1, MAT.acidGlow);
     body.addBox(0, 1.04, 0.44, 0.72, 0.16, 0.48, MAT.faction1);
     return makeModel('mcv', { body: makePart(body) }, { radius: 1.05, faction: 'chitin' });
   }
@@ -1699,48 +2068,70 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     addBioSpine(body, 0, 0.56, -0.32, 0.26, 3, 0.28, 0.09, MAT.chitinShell, MAT.violetGlow);
     // Swept-back armored carapace wings with glowing acid wing-veins!
     for (const sx of [-1, 1]) {
-      body.addBox(sx * 0.44, 0.50, -0.14, 0.46, 0.06, 0.92, { ...MAT.faction1, rot: [0.10, sx * 0.34, -sx * 0.22] });
-      body.addBox(sx * 0.46, 0.53, -0.12, 0.10, 0.04, 0.78, { ...MAT.acidGlow, rot: [0.10, sx * 0.34, -sx * 0.22] });
+      body.addBox(sx * 0.44, 0.5, -0.14, 0.46, 0.06, 0.92, { ...MAT.faction1, rot: [0.1, sx * 0.34, -sx * 0.22] });
+      body.addBox(sx * 0.46, 0.53, -0.12, 0.1, 0.04, 0.78, { ...MAT.acidGlow, rot: [0.1, sx * 0.34, -sx * 0.22] });
       // Folded spring-loaded locust hind-leap legs tucked along flanks
-      body.addPipe([[sx * 0.24, 0.36, -0.10], [sx * 0.48, 0.54, -0.44], [sx * 0.38, 0.14, -0.02]], 0.042, 5, MAT.chitinBone);
+      body.addPipe(
+        [
+          [sx * 0.24, 0.36, -0.1],
+          [sx * 0.48, 0.54, -0.44],
+          [sx * 0.38, 0.14, -0.02],
+        ],
+        0.042,
+        5,
+        MAT.chitinBone
+      );
       body.addBox(sx * 0.38, 0.14, 0.06, 0.07, 0.07, 0.18, MAT.chitinDark);
     }
 
     const turretPivot = [0, 0.48, 0.48];
     const turret = new MeshBuilder();
-    turret.addPrism(0, 0.06, 0.04, 5, 0.16, 0.20, 0.22, { ...MAT.chitinShell, axis: 'z' });
+    turret.addPrism(0, 0.06, 0.04, 5, 0.16, 0.2, 0.22, { ...MAT.chitinShell, axis: 'z' });
     turret.addBox(-0.12, 0.08, 0.12, 0.07, 0.07, 0.08, MAT.acidGlow);
     turret.addBox(0.12, 0.08, 0.12, 0.07, 0.07, 0.08, MAT.acidGlow);
 
     const barrelPivot = [0, 0.02, 0.16];
     const barrel = new MeshBuilder();
-    barrel.addCone(0, 0, 0.20, 0.055, 0.38, 5, { ...MAT.acidGlow, axis: 'z' });
+    barrel.addCone(0, 0, 0.2, 0.055, 0.38, 5, { ...MAT.acidGlow, axis: 'z' });
 
-    return makeModel('scout', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.62, faction: 'chitin' });
+    return makeModel(
+      'scout',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.62, faction: 'chitin' }
+    );
   }
 
   function buildChitinFlamer() {
     // Bloated Armored Acid-Spitter Crawler with twin dorsal spore vents
     const body = new MeshBuilder();
     // Broad armored low-slung crawler carapace
-    body.addPrism(0, 0.38, 0.12, 6, 0.52, 0.64, 0.40, { ...MAT.chitinDark, aspectX: 1.06, aspectZ: 1.14 });
+    body.addPrism(0, 0.38, 0.12, 6, 0.52, 0.64, 0.4, { ...MAT.chitinDark, aspectX: 1.06, aspectZ: 1.14 });
     // Bloated glowing chartreuse/violet rear acid sac abdomen
     body.addPrism(0, 0.48, -0.56, 7, 0.34, 0.46, 0.64, { ...MAT.acidMid, axis: 'z', rot: [-0.14, 0, 0] });
     body.addPrism(0, 0.52, -0.56, 7, 0.24, 0.32, 0.48, { ...MAT.acidGlow, axis: 'z', rot: [-0.14, 0, 0] });
     // Armored carapace straps wrapping the bloated sac
-    body.addBox(0, 0.66, -0.50, 0.52, 0.10, 0.16, MAT.faction1);
-    body.addBox(0, 0.58, -0.74, 0.44, 0.10, 0.14, MAT.faction1);
+    body.addBox(0, 0.66, -0.5, 0.52, 0.1, 0.16, MAT.faction1);
+    body.addBox(0, 0.58, -0.74, 0.44, 0.1, 0.14, MAT.faction1);
     // Twin dorsal glowing spore vents puffing upward on shoulders
     for (const sx of [-0.36, 0.36]) {
-      body.addCylinder(sx, 0.68, -0.10, 0.12, 0.15, 0.24, 6, MAT.chitinShell);
-      body.addCylinder(sx, 0.80, -0.10, 0.09, 0.09, 0.06, 6, MAT.violetGlow);
+      body.addCylinder(sx, 0.68, -0.1, 0.12, 0.15, 0.24, 6, MAT.chitinShell);
+      body.addCylinder(sx, 0.8, -0.1, 0.09, 0.09, 0.06, 6, MAT.violetGlow);
       // 3 stout crawler legs per side
       for (const lz of [-0.34, 0.04, 0.42]) {
-        body.addPipe([[sx * 1.32, 0.26, lz], [sx * 1.92, 0.14, lz * 1.04], [sx * 1.84, 0.02, lz * 1.08]], 0.055, 5, MAT.chitinShell);
+        body.addPipe(
+          [
+            [sx * 1.32, 0.26, lz],
+            [sx * 1.92, 0.14, lz * 1.04],
+            [sx * 1.84, 0.02, lz * 1.08],
+          ],
+          0.055,
+          5,
+          MAT.chitinShell
+        );
       }
     }
 
@@ -1753,15 +2144,19 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const barrelPivot = [0, 0.08, 0.28];
     const barrel = new MeshBuilder();
     // Wide twin-jaw acid-projector maw
-    barrel.addBox(-0.14, 0.02, 0.20, 0.08, 0.12, 0.40, MAT.chitinBone);
-    barrel.addBox(0.14, 0.02, 0.20, 0.08, 0.12, 0.40, MAT.chitinBone);
+    barrel.addBox(-0.14, 0.02, 0.2, 0.08, 0.12, 0.4, MAT.chitinBone);
+    barrel.addBox(0.14, 0.02, 0.2, 0.08, 0.12, 0.4, MAT.chitinBone);
     barrel.addCylinder(0, 0.02, 0.24, 0.09, 0.11, 0.32, 6, { ...MAT.acidGlow, axis: 'z' });
 
-    return makeModel('flamer', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.76, faction: 'chitin' });
+    return makeModel(
+      'flamer',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.76, faction: 'chitin' }
+    );
   }
 
   function buildChitinTank() {
@@ -1770,7 +2165,7 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const body = new MeshBuilder();
     // Heavy broad ribbed chitin crab carapace
     body.addPrism(0, 0.52, -0.02, 6, 0.54, 0.68, 0.36, { ...MAT.chitinDark, aspectX: 1.14, aspectZ: 1.16 });
-    body.addBox(0, 0.50, 0.64, 0.68, 0.18, 0.14, { ...MAT.faction1, rot: [0.32, 0, 0] });
+    body.addBox(0, 0.5, 0.64, 0.68, 0.18, 0.14, { ...MAT.faction1, rot: [0.32, 0, 0] });
     body.addBox(-0.22, 0.52, 0.72, 0.12, 0.07, 0.06, MAT.acidGlow);
     body.addBox(0.22, 0.52, 0.72, 0.12, 0.07, 0.06, MAT.acidGlow);
     // Flanking heavy crab-shield plates
@@ -1786,11 +2181,11 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     addSpiderLeg(legR, 0.46, 0.34, hipY, 0.34, 0.24, 0.18, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.072);
     addSpiderLeg(legR, -0.46, -0.34, hipY, -0.34, -0.24, 0.18, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.072);
 
-    const turretPivot = [0, 0.70, -0.02];
+    const turretPivot = [0, 0.7, -0.02];
     const turret = new MeshBuilder();
     // Ribbed armored carapace dome with glowing violet ridge spines
-    turret.addPrism(0, 0.16, -0.04, 6, 0.36, 0.52, 0.30, { ...MAT.faction1, aspectX: 1.08, aspectZ: 1.24 });
-    addBioSpine(turret, 0, 0.30, -0.36, 0.18, 3, 0.42, 0.10, MAT.chitinShell, MAT.violetGlow);
+    turret.addPrism(0, 0.16, -0.04, 6, 0.36, 0.52, 0.3, { ...MAT.faction1, aspectX: 1.08, aspectZ: 1.24 });
+    addBioSpine(turret, 0, 0.3, -0.36, 0.18, 3, 0.42, 0.1, MAT.chitinShell, MAT.violetGlow);
 
     // Pulsing bio-plasma cannon framed by curved chitin pincer rails
     const barrelPivot = [0, 0.14, 0.38];
@@ -1798,16 +2193,29 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     barrel.addCylinder(0, 0, 0.36, 0.085, 0.11, 0.72, 7, { ...MAT.chitinDark, axis: 'z' });
     barrel.addCylinder(0, 0, 0.76, 0.075, 0.09, 0.22, 7, { ...MAT.violetGlow, axis: 'z' });
     for (const bx of [-0.14, 0.14]) {
-      barrel.addPipe([[bx, 0, 0.06], [bx * 1.25, 0, 0.48], [bx * 0.85, 0, 0.88]], 0.04, 5, MAT.chitinBone);
+      barrel.addPipe(
+        [
+          [bx, 0, 0.06],
+          [bx * 1.25, 0, 0.48],
+          [bx * 0.85, 0, 0.88],
+        ],
+        0.04,
+        5,
+        MAT.chitinBone
+      );
     }
 
-    return makeModel('tank', {
-      body: makePart(body),
-      legL: makePart(legL, [0, hipY, 0]),
-      legR: makePart(legR, [0, hipY, 0]),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.80, faction: 'chitin' });
+    return makeModel(
+      'tank',
+      {
+        body: makePart(body),
+        legL: makePart(legL, [0, hipY, 0]),
+        legR: makePart(legR, [0, hipY, 0]),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.8, faction: 'chitin' }
+    );
   }
 
   function buildChitinSiege() {
@@ -1820,18 +2228,18 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
     // 4 towering splayed heavy arachnid siege legs touching Y = 0
     const legL = new MeshBuilder();
-    addSpiderLeg(legL, -0.40, 0.32, hipY, -0.44, 0.36, 0.26, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.078);
-    addSpiderLeg(legL, 0.40, -0.32, hipY, 0.44, -0.36, 0.26, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.078);
+    addSpiderLeg(legL, -0.4, 0.32, hipY, -0.44, 0.36, 0.26, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.078);
+    addSpiderLeg(legL, 0.4, -0.32, hipY, 0.44, -0.36, 0.26, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.078);
 
     const legR = new MeshBuilder();
-    addSpiderLeg(legR, 0.40, 0.32, hipY, 0.44, 0.36, 0.26, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.078);
-    addSpiderLeg(legR, -0.40, -0.32, hipY, -0.44, -0.36, 0.26, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.078);
+    addSpiderLeg(legR, 0.4, 0.32, hipY, 0.44, 0.36, 0.26, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.078);
+    addSpiderLeg(legR, -0.4, -0.32, hipY, -0.44, -0.36, 0.26, MAT.faction1, MAT.chitinDark, MAT.chitinBone, 0.078);
 
     const turretPivot = [0, hipY + 0.22, -0.04];
     const turret = new MeshBuilder();
-    turret.addPrism(0, 0.16, 0, 6, 0.42, 0.52, 0.30, MAT.chitinShell);
+    turret.addPrism(0, 0.16, 0, 6, 0.42, 0.52, 0.3, MAT.chitinShell);
     // Flanking glowing pressure sacs
-    for (const sx of [-0.40, 0.40]) {
+    for (const sx of [-0.4, 0.4]) {
       turret.addPrism(sx, 0.22, -0.06, 6, 0.14, 0.18, 0.28, MAT.violetGlow);
     }
 
@@ -1840,18 +2248,22 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const barrel = new MeshBuilder();
     const sub = new MeshBuilder();
     sub.addCylinder(0, 0, 0.44, 0.16, 0.24, 0.88, 7, { ...MAT.faction1, axis: 'z' });
-    sub.addCylinder(0, 0, 0.36, 0.24, 0.24, 0.10, 7, { ...MAT.chitinBone, axis: 'z' });
-    sub.addCylinder(0, 0, 0.66, 0.20, 0.20, 0.10, 7, { ...MAT.chitinBone, axis: 'z' });
+    sub.addCylinder(0, 0, 0.36, 0.24, 0.24, 0.1, 7, { ...MAT.chitinBone, axis: 'z' });
+    sub.addCylinder(0, 0, 0.66, 0.2, 0.2, 0.1, 7, { ...MAT.chitinBone, axis: 'z' });
     sub.addCylinder(0, 0, 0.92, 0.15, 0.16, 0.16, 7, { ...MAT.acidGlow, axis: 'z' });
     barrel.merge(sub, 0, 0, 0, -0.62, 0, 0);
 
-    return makeModel('siege', {
-      body: makePart(body),
-      legL: makePart(legL, [0, hipY, 0]),
-      legR: makePart(legR, [0, hipY, 0]),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-    }, { radius: 0.92, faction: 'chitin' });
+    return makeModel(
+      'siege',
+      {
+        body: makePart(body),
+        legL: makePart(legL, [0, hipY, 0]),
+        legR: makePart(legR, [0, hipY, 0]),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+      },
+      { radius: 0.92, faction: 'chitin' }
+    );
   }
 
   function buildChitinGunship() {
@@ -1859,7 +2271,12 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const cy = 0.44;
     const body = new MeshBuilder();
     // Segmented armored wasp thorax & curved stinger tail
-    body.addPrism(0, cy + 0.04, 0.18, 6, 0.24, 0.30, 0.82, { ...MAT.chitinDark, axis: 'z', aspectX: 1.05, aspectZ: 0.92 });
+    body.addPrism(0, cy + 0.04, 0.18, 6, 0.24, 0.3, 0.82, {
+      ...MAT.chitinDark,
+      axis: 'z',
+      aspectX: 1.05,
+      aspectZ: 0.92,
+    });
     body.addPrism(0, cy - 0.02, -0.52, 6, 0.14, 0.28, 0.72, { ...MAT.faction1, axis: 'z', rot: [-0.22, 0, 0] });
     body.addBox(0, cy + 0.04, -0.54, 0.18, 0.08, 0.44, { ...MAT.acidGlow, rot: [-0.22, 0, 0] });
     // Glowing compound wasp eyes
@@ -1869,13 +2286,13 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     for (const sx of [-1, 1]) {
       // Forewing chitin leading spar + glowing violet/acid energy membrane + cross vein
       body.addBox(sx * 0.66, cy + 0.14, 0.14, 0.96, 0.05, 0.12, { ...MAT.chitinBone, rot: [0, sx * 0.28, sx * 0.16] });
-      body.addBox(sx * 0.68, cy + 0.12, 0.0, 0.88, 0.03, 0.30, { ...MAT.violetGlow, rot: [0, sx * 0.28, sx * 0.16] });
-      body.addBox(sx * 0.60, cy + 0.15, -0.02, 0.74, 0.03, 0.06, { ...MAT.faction1, rot: [0, sx * 0.28, sx * 0.16] });
+      body.addBox(sx * 0.68, cy + 0.12, 0.0, 0.88, 0.03, 0.3, { ...MAT.violetGlow, rot: [0, sx * 0.28, sx * 0.16] });
+      body.addBox(sx * 0.6, cy + 0.15, -0.02, 0.74, 0.03, 0.06, { ...MAT.faction1, rot: [0, sx * 0.28, sx * 0.16] });
       // Secondary rear wasp winglet
-      body.addBox(sx * 0.52, cy + 0.08, -0.26, 0.66, 0.03, 0.20, { ...MAT.acidGlow, rot: [0, sx * 0.46, sx * 0.08] });
+      body.addBox(sx * 0.52, cy + 0.08, -0.26, 0.66, 0.03, 0.2, { ...MAT.acidGlow, rot: [0, sx * 0.46, sx * 0.08] });
       // Ventral bio-thruster sac pods
-      body.addPrism(sx * 0.26, cy - 0.06, -0.10, 6, 0.10, 0.12, 0.36, { ...MAT.chitinShell, axis: 'z' });
-      body.addBox(sx * 0.26, cy - 0.08, -0.30, 0.12, 0.10, 0.08, MAT.violetGlow);
+      body.addPrism(sx * 0.26, cy - 0.06, -0.1, 6, 0.1, 0.12, 0.36, { ...MAT.chitinShell, axis: 'z' });
+      body.addBox(sx * 0.26, cy - 0.08, -0.3, 0.12, 0.1, 0.08, MAT.violetGlow);
     }
 
     const turretPivot = [0, cy - 0.18, 0.34];
@@ -1884,32 +2301,45 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
 
     const barrelPivot = [0, -0.06, 0.12];
     const barrel = new MeshBuilder();
-    barrel.addCone(0, 0, 0.20, 0.065, 0.38, 6, { ...MAT.acidGlow, axis: 'z' });
+    barrel.addCone(0, 0, 0.2, 0.065, 0.38, 6, { ...MAT.acidGlow, axis: 'z' });
 
     const beaconPivot = [0, cy + 0.24, -0.14];
     const beacon = new MeshBuilder();
     addCrystalSpire(beacon, 0, 0, 0, 0.09, 0.22, MAT.violetGlow, MAT.acidGlow);
 
-    return makeModel('gunship', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-      beacon: makePart(beacon, beaconPivot),
-    }, { radius: 0.78, faction: 'chitin' });
+    return makeModel(
+      'gunship',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+        beacon: makePart(beacon, beaconPivot),
+      },
+      { radius: 0.78, faction: 'chitin' }
+    );
   }
 
   function buildChitinSwarmer() {
     // Pulsing Bio-Carapace Brood Carrier with glowing violet/chartreuse hexagonal brood-chambers on its back
     const body = new MeshBuilder();
     // Wide armored hovering/skimming bio-beetle brood hull
-    body.addPrism(0, 0.38, 0, 6, 0.72, 0.84, 0.40, { ...MAT.chitinDark, aspectX: 1.02, aspectZ: 1.24 });
+    body.addPrism(0, 0.38, 0, 6, 0.72, 0.84, 0.4, { ...MAT.chitinDark, aspectX: 1.02, aspectZ: 1.24 });
     body.addPrism(0, 0.16, 0, 6, 0.62, 0.44, 0.16, { ...MAT.violetSoft, aspectX: 0.96, aspectZ: 1.18 });
     // Ribbed armored flanking exoskeleton mandibles & front ram-horns
     for (const sx of [-1, 1]) {
       body.addBox(sx * 0.72, 0.42, 0.04, 0.16, 0.26, 1.14, MAT.faction1);
-      body.addPipe([[sx * 0.46, 0.38, 0.68], [sx * 0.56, 0.44, 0.96], [sx * 0.28, 0.52, 1.08]], 0.06, 5, MAT.chitinBone);
+      body.addPipe(
+        [
+          [sx * 0.46, 0.38, 0.68],
+          [sx * 0.56, 0.44, 0.96],
+          [sx * 0.28, 0.52, 1.08],
+        ],
+        0.06,
+        5,
+        MAT.chitinBone
+      );
     }
-    body.addBox(0, 0.42, 0.90, 0.44, 0.10, 0.08, MAT.acidGlow);
+    body.addBox(0, 0.42, 0.9, 0.44, 0.1, 0.08, MAT.acidGlow);
 
     // Pulsing hexagonal brood-chamber honeycomb on back (7 glowing violet/acid brood cells!)
     const turretPivot = [0, 0.58, -0.06];
@@ -1927,12 +2357,16 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const crystal = new MeshBuilder();
     addCrystalSpire(crystal, 0, 0, 0, 0.14, 0.44, MAT.violetSoft, MAT.violetGlow, [-0.26, 0, 0]);
 
-    return makeModel('swarmer', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      beacon: makePart(beacon, beaconPivot),
-      crystal: makePart(crystal, crystalPivot),
-    }, { radius: 0.84, faction: 'chitin' });
+    return makeModel(
+      'swarmer',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        beacon: makePart(beacon, beaconPivot),
+        crystal: makePart(crystal, crystalPivot),
+      },
+      { radius: 0.84, faction: 'chitin' }
+    );
   }
 
   function buildChitinEmpWalker() {
@@ -1940,8 +2374,8 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     const hipY = 0.86;
     const body = new MeshBuilder();
     // Armored bio-pelvis & tall ribbed thorax
-    body.addPrism(0, hipY + 0.12, 0, 6, 0.30, 0.38, 0.38, MAT.chitinDark);
-    body.addBox(0, hipY + 0.14, 0.30, 0.14, 0.26, 0.08, MAT.acidGlow);
+    body.addPrism(0, hipY + 0.12, 0, 6, 0.3, 0.38, 0.38, MAT.chitinDark);
+    body.addBox(0, hipY + 0.14, 0.3, 0.14, 0.26, 0.08, MAT.acidGlow);
 
     // 4 tall slender chitinous stalker legs touching Y = 0
     const legL = new MeshBuilder();
@@ -1959,25 +2393,35 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     addCrystalSpire(turret, 0, 0.52, 0, 0.16, 0.42, MAT.violetGlow, MAT.acidGlow);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      turret.addPipe([
-        [ca * 0.22, 0.14, sa * 0.22],
-        [ca * 0.42, 0.48, sa * 0.42],
-        [ca * 0.26, 0.78, sa * 0.26],
-      ], 0.042, 5, MAT.faction1);
+      const ca = Math.cos(a),
+        sa = Math.sin(a);
+      turret.addPipe(
+        [
+          [ca * 0.22, 0.14, sa * 0.22],
+          [ca * 0.42, 0.48, sa * 0.42],
+          [ca * 0.26, 0.78, sa * 0.26],
+        ],
+        0.042,
+        5,
+        MAT.faction1
+      );
     }
 
     const ringPivot = [0, hipY + 0.84, 0];
     const ring = new MeshBuilder();
-    addHoloRing(ring, 0.46, 8, 0.20, 0.08, 0.06, MAT.violetGlow);
+    addHoloRing(ring, 0.46, 8, 0.2, 0.08, 0.06, MAT.violetGlow);
 
-    return makeModel('empwalker', {
-      body: makePart(body),
-      legL: makePart(legL, [0, hipY, 0]),
-      legR: makePart(legR, [0, hipY, 0]),
-      turret: makePart(turret, turretPivot),
-      ring: makePart(ring, ringPivot),
-    }, { radius: 0.80, faction: 'chitin' });
+    return makeModel(
+      'empwalker',
+      {
+        body: makePart(body),
+        legL: makePart(legL, [0, hipY, 0]),
+        legR: makePart(legR, [0, hipY, 0]),
+        turret: makePart(turret, turretPivot),
+        ring: makePart(ring, ringPivot),
+      },
+      { radius: 0.8, faction: 'chitin' }
+    );
   }
 
   function buildChitinRailgun() {
@@ -1989,47 +2433,69 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     for (const sx of [-1, 1]) {
       // 3 massive titan legs per side anchored cleanly to Y = 0
       for (const lz of [-0.62, 0.02, 0.64]) {
-        body.addPipe([[sx * 0.66, 0.36, lz], [sx * 0.96, 0.20, lz * 1.04], [sx * 0.92, 0.03, lz * 1.08]], 0.08, 5, MAT.chitinShell);
+        body.addPipe(
+          [
+            [sx * 0.66, 0.36, lz],
+            [sx * 0.96, 0.2, lz * 1.04],
+            [sx * 0.92, 0.03, lz * 1.08],
+          ],
+          0.08,
+          5,
+          MAT.chitinShell
+        );
       }
       // Glowing flank bio-furnace vents
-      body.addBox(sx * 0.76, 0.50, 0.02, 0.08, 0.14, 1.18, MAT.acidGlow);
+      body.addBox(sx * 0.76, 0.5, 0.02, 0.08, 0.14, 1.18, MAT.acidGlow);
       // Huge forward armor mandibles
-      body.addPipe([[sx * 0.48, 0.40, 0.84], [sx * 0.60, 0.42, 1.16], [sx * 0.36, 0.48, 1.28]], 0.075, 5, MAT.chitinBone);
+      body.addPipe(
+        [
+          [sx * 0.48, 0.4, 0.84],
+          [sx * 0.6, 0.42, 1.16],
+          [sx * 0.36, 0.48, 1.28],
+        ],
+        0.075,
+        5,
+        MAT.chitinBone
+      );
     }
 
-    const turretPivot = [0, 0.76, -0.10];
+    const turretPivot = [0, 0.76, -0.1];
     const turret = new MeshBuilder();
     // Horned Leviathan carapace head/crest
-    turret.addPrism(0, 0.20, -0.06, 6, 0.44, 0.64, 0.38, { ...MAT.faction1, aspectX: 1.08, aspectZ: 1.36 });
-    turret.addBox(-0.26, 0.22, 0.48, 0.16, 0.10, 0.10, MAT.acidGlow);
-    turret.addBox(0.26, 0.22, 0.48, 0.16, 0.10, 0.10, MAT.acidGlow);
+    turret.addPrism(0, 0.2, -0.06, 6, 0.44, 0.64, 0.38, { ...MAT.faction1, aspectX: 1.08, aspectZ: 1.36 });
+    turret.addBox(-0.26, 0.22, 0.48, 0.16, 0.1, 0.1, MAT.acidGlow);
+    turret.addBox(0.26, 0.22, 0.48, 0.16, 0.1, 0.1, MAT.acidGlow);
 
     // Massive split chitinous bio-rail maw (1.58m long!)
     const barrelPivot = [0, 0.16, 0.44];
     const barrel = new MeshBuilder();
     for (const bx of [-0.16, 0.16]) {
       barrel.addBox(bx, 0, 0.74, 0.095, 0.18, 1.48, MAT.chitinBone);
-      barrel.addBox(bx * 1.16, 0, 0.78, 0.055, 0.10, 1.34, MAT.faction1);
+      barrel.addBox(bx * 1.16, 0, 0.78, 0.055, 0.1, 1.34, MAT.faction1);
     }
     // Blinding channeled bio-rail core beam inside the maw
-    barrel.addBox(0, 0, 0.74, 0.10, 0.09, 1.42, MAT.acidGlow);
+    barrel.addBox(0, 0, 0.74, 0.1, 0.09, 1.42, MAT.acidGlow);
     for (const cz of [0.28, 0.82, 1.28]) {
-      barrel.addBox(0, 0, cz, 0.40, 0.22, 0.10, MAT.chitinDark);
+      barrel.addBox(0, 0, cz, 0.4, 0.22, 0.1, MAT.chitinDark);
     }
 
     // Towering glowing dorsal Vitrix crystal spine crown
     const crystalPivot = [0, 1.04, -0.56];
     const crystal = new MeshBuilder();
-    addCrystalSpire(crystal, 0, 0, 0, 0.20, 0.56, MAT.violetGlow, MAT.acidGlow, [-0.22, 0, 0]);
+    addCrystalSpire(crystal, 0, 0, 0, 0.2, 0.56, MAT.violetGlow, MAT.acidGlow, [-0.22, 0, 0]);
     addCrystalSpire(crystal, -0.18, 0, 0.08, 0.12, 0.36, MAT.violetSoft, MAT.violetGlow, [-0.16, 0.5, 0.24]);
     addCrystalSpire(crystal, 0.18, 0, 0.08, 0.12, 0.36, MAT.violetSoft, MAT.violetGlow, [-0.16, -0.5, -0.24]);
 
-    return makeModel('railgun', {
-      body: makePart(body),
-      turret: makePart(turret, turretPivot),
-      barrel: makePart(barrel, barrelPivot, 'turret'),
-      crystal: makePart(crystal, crystalPivot),
-    }, { radius: 0.88, faction: 'chitin' });
+    return makeModel(
+      'railgun',
+      {
+        body: makePart(body),
+        turret: makePart(turret, turretPivot),
+        barrel: makePart(barrel, barrelPivot, 'turret'),
+        crystal: makePart(crystal, crystalPivot),
+      },
+      { radius: 0.88, faction: 'chitin' }
+    );
   }
 
   return {

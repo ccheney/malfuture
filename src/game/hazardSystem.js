@@ -39,14 +39,7 @@ export const TRANSFORMER_EMP_RADIUS = 9.0;
 export const TRANSFORMER_EMP_DURATION = 4.5;
 export const TRANSFORMER_ARC_DAMAGE = 35;
 
-export const HEAVY_CRYO_VEHICLES = new Set([
-  'tank',
-  'siege',
-  'railgun',
-  'mcv',
-  'harvester',
-  'leviathan',
-]);
+export const HEAVY_CRYO_VEHICLES = new Set(['tank', 'siege', 'railgun', 'mcv', 'harvester', 'leviathan']);
 
 function resolvePos(sim, pt) {
   if (!pt) return null;
@@ -472,9 +465,10 @@ export class HazardSystem {
 
   damageTransformer(idOrObj, dmg, attacker = null) {
     if (!Number.isFinite(dmg) || dmg <= 0) return null;
-    const t = typeof idOrObj === 'object'
-      ? this.streetTransformers.find((item) => item === idOrObj || item.id === idOrObj?.id)
-      : this.streetTransformers.find((item) => item.id === idOrObj);
+    const t =
+      typeof idOrObj === 'object'
+        ? this.streetTransformers.find((item) => item === idOrObj || item.id === idOrObj?.id)
+        : this.streetTransformers.find((item) => item.id === idOrObj);
     if (!t || t.destroyed) return null;
 
     t.hp = Math.max(0, t.hp - dmg);

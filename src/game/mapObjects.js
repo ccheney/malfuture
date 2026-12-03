@@ -7,12 +7,8 @@
  * reward details in the bottom-left inspector card.
  */
 
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, projectToScreen } from '../engine/math.js';
-import {
-  SALVAGE_RELAY_RATE,
-  SALVAGE_RELAY_VTX_RATE,
-  SALVAGE_INFLUENCE_RADIUS,
-} from './config.js';
+import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen } from '../engine/math.js';
+import { SALVAGE_RELAY_RATE, SALVAGE_RELAY_VTX_RATE, SALVAGE_INFLUENCE_RADIUS } from './config.js';
 
 const LANDMARK_META = {
   overwatch_spire: {
@@ -83,7 +79,7 @@ function getTeamAccent(sim, team, localTeam, neutralHex = '#f5c438') {
 
 function groundY(sim, x, z, fallbackY = 0) {
   const gy = sim?.map?.getHeightAtWorld?.(x, z);
-  return Number.isFinite(gy) ? gy : (Number.isFinite(fallbackY) ? fallbackY : 0);
+  return Number.isFinite(gy) ? gy : Number.isFinite(fallbackY) ? fallbackY : 0;
 }
 
 /**
@@ -260,8 +256,8 @@ export function getInspectableMapObjects(sim, localTeam = 0) {
   for (let i = 0; i < geoVents.length; i++) {
     const gv = geoVents[i];
     if (!gv) continue;
-    const gx = gv.x ?? ((gv.tx + 0.5) * TILE_SIZE);
-    const gz = gv.z ?? ((gv.tz + 0.5) * TILE_SIZE);
+    const gx = gv.x ?? (gv.tx + 0.5) * TILE_SIZE;
+    const gz = gv.z ?? (gv.tz + 0.5) * TILE_SIZE;
     if (!isExploredOrVisible(sim, localTeam, gx, gz, 2)) continue;
     items.push({
       kind: 'geovent',
@@ -471,8 +467,10 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       barText: s.owner >= 0 ? 'CONNECTED' : `${Math.round(prog * 100)}%`,
       barClass: 'cargo-fill voltaic',
       badges: ['HOLD ALL 3 TO WIN', '4.5s CAPTURE'],
-      howToUse: 'Station friendly ground units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
-      benefit: 'Controlling all 3 Sacred Resonators starts a 6-minute Sacred Ascendance Victory countdown for your alliance.',
+      howToUse:
+        'Station friendly ground units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
+      benefit:
+        'Controlling all 3 Sacred Resonators starts a 6-minute Sacred Ascendance Victory countdown for your alliance.',
       x: s.x,
       y: groundY(sim, s.x, s.z, s.y),
       z: s.z,
@@ -587,8 +585,10 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       barText: 'UNCLAIMED ON GROUND',
       barClass: 'cargo-fill voltaic',
       badges: ['GLOBAL REVEAL ON PICKUP', '-35% CARRIER SPD', 'VAULT TIERS 1-3'],
-      howToUse: 'Right-click with any ground combat unit (Sapper Droids carry fastest), then escort the carrier back to your Yard or Tech Lab.',
-      benefit: 'Core 1: +20% Vitrix/Alloy yield & +15% build speed. Core 2: Faction Apex Protocol. 3+ Cores: triggers 300s Ascendance Victory.',
+      howToUse:
+        'Right-click with any ground combat unit (Sapper Droids carry fastest), then escort the carrier back to your Yard or Tech Lab.',
+      benefit:
+        'Core 1: +20% Vitrix/Alloy yield & +15% build speed. Core 2: Faction Apex Protocol. 3+ Cores: triggers 300s Ascendance Victory.',
       x: r.x,
       y: groundY(sim, r.x, r.z, r.y),
       z: r.z,
@@ -646,8 +646,10 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       barText: `${Math.ceil(g.hp)} / ${Math.ceil(g.maxHp || 1200)} · ${occCount}/${cap} INSIDE`,
       barClass: 'hp-fill',
       badges: [`CAPACITY ${occCount}/${cap}`, '+COVER ARMOR', '+RANGE BONUS'],
-      howToUse: 'Select Enforcer, Rocket, Purge, or Sapper Droids and right-click the Strongpoint to garrison inside (select to eject).',
-      benefit: 'Garrisoned droids take heavily reduced damage and fire out from extended range to lock down street chokepoints.',
+      howToUse:
+        'Select Enforcer, Rocket, Purge, or Sapper Droids and right-click the Strongpoint to garrison inside (select to eject).',
+      benefit:
+        'Garrisoned droids take heavily reduced damage and fire out from extended range to lock down street chokepoints.',
       x: g.x,
       y: groundY(sim, g.x, g.z, g.y),
       z: g.z,
@@ -660,7 +662,11 @@ export function describeMapObject(sim, ref, localTeam = 0) {
     if (!br) return null;
     const intact = br.state !== 'destroyed';
     const holo = Boolean(br.holoActive);
-    const ratio = intact ? clamp(br.hp / Math.max(1, br.maxHp || 900), 0, 1) : (holo ? clamp((br.holoTimer || 0) / 45, 0, 1) : 0);
+    const ratio = intact
+      ? clamp(br.hp / Math.max(1, br.maxHp || 900), 0, 1)
+      : holo
+        ? clamp((br.holoTimer || 0) / 45, 0, 1)
+        : 0;
     return {
       kind,
       id: br.id,
@@ -694,8 +700,8 @@ export function describeMapObject(sim, ref, localTeam = 0) {
     const idx = Number(id) - 1;
     const gv = geoVents.find((item) => item && item.id === id) || geoVents[idx] || null;
     if (!gv) return null;
-    const gx = gv.x ?? ((gv.tx + 0.5) * TILE_SIZE);
-    const gz = gv.z ?? ((gv.tz + 0.5) * TILE_SIZE);
+    const gx = gv.x ?? (gv.tx + 0.5) * TILE_SIZE;
+    const gz = gv.z ?? (gv.tz + 0.5) * TILE_SIZE;
     const tapped = Boolean(gv.tappedByBuildingId || gv.suppressed);
     const cycle = 45.0;
     const timer = Number.isFinite(gv.eruptionTimer) ? gv.eruptionTimer : (gv.timer ?? 0);
@@ -712,8 +718,10 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       barText: tapped ? 'SUPPRESSED (+120 PWR)' : `${Math.max(0, Math.ceil(cycle - timer))}s`,
       barClass: tapped ? 'hp-fill' : 'cargo-fill',
       badges: ['+120 POWER W/ GEO-TAP', '45s PLASMA ERUPTION'],
-      howToUse: 'Keep units off the orange ring during eruptions, OR build a Geo-Tap Turbine right on top of this vent.',
-      benefit: 'A Geo-Tap Turbine built on a vent suppresses dangerous 110-dmg eruptions and outputs a massive +120 Power.',
+      howToUse:
+        'Keep units off the orange ring during eruptions, OR build a Geo-Tap Turbine right on top of this vent.',
+      benefit:
+        'A Geo-Tap Turbine built on a vent suppresses dangerous 110-dmg eruptions and outputs a massive +120 Power.',
       x: gx,
       y: groundY(sim, gx, gz, gv.y),
       z: gz,
@@ -739,7 +747,8 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       barText: '',
       barClass: '',
       badges: ['GROUND STEALTH', 'AMBUSH COVER'],
-      howToUse: 'Park ground units inside the bio-park canopy to ambush passing columns (revealed if firing or radar-scanned).',
+      howToUse:
+        'Park ground units inside the bio-park canopy to ambush passing columns (revealed if firing or radar-scanned).',
       benefit: 'Conceals ground units from enemy vision outside 4.5-tile close detection range.',
       x: pk.x,
       y: groundY(sim, pk.x, pk.z, pk.y),
@@ -767,7 +776,8 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       barText: steam ? `${Math.ceil(cl.steamTimer)}s` : '',
       barClass: 'cargo-fill voltaic',
       badges: ['-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM'],
-      howToUse: 'Lure enemy Tanks/Siege Striders into the spill, or shoot it with Thermite Crawlers to flash-boil a blinding steam screen.',
+      howToUse:
+        'Lure enemy Tanks/Siege Striders into the spill, or shoot it with Thermite Crawlers to flash-boil a blinding steam screen.',
       benefit: 'Slows heavy tracked armor by 40%, and thermal hits create a 10s vision-blocking steam cloud.',
       x: cl.x,
       y: groundY(sim, cl.x, cl.z, cl.y),
@@ -819,7 +829,8 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       barText: 'TOW TO REFINERY',
       barClass: 'cargo-fill',
       badges: ['TOW-RIG TARGET', 'BLUEPRINT +10% DMG'],
-      howToUse: 'Select a Salvage Tow-Rig and right-click this derelict to haul it back to your Refinery, and harvest nearby Starfire crystals.',
+      howToUse:
+        'Select a Salvage Tow-Rig and right-click this derelict to haul it back to your Refinery, and harvest nearby Starfire crystals.',
       benefit: 'Delivering the hulk awards a huge Alloy jackpot and a 60s +10% Blueprint weapon damage boost.',
       x: h.x,
       y: groundY(sim, h.x, h.z, h.y),
@@ -855,8 +866,10 @@ export function describeMapObject(sim, ref, localTeam = 0) {
         'FINITE ALLOY',
         '4.0 ALY/s',
       ],
-      howToUse: 'Build an Alloy Smelter (spawns 1 free Salvage Crawler) or train Salvage Crawlers at the War Foundry and right-click this scrap field.',
-      benefit: 'Salvage Crawlers haul up to 32 Alloy per trip back to your nearest Alloy Smelter (or Construction Yard fallback).',
+      howToUse:
+        'Build an Alloy Smelter (spawns 1 free Salvage Crawler) or train Salvage Crawlers at the War Foundry and right-click this scrap field.',
+      benefit:
+        'Salvage Crawlers haul up to 32 Alloy per trip back to your nearest Alloy Smelter (or Construction Yard fallback).',
       x: sf.x,
       y: groundY(sim, sf.x, sf.z, sf.y),
       z: sf.z,

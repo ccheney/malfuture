@@ -4,7 +4,7 @@
  * Core Vault socketing, 3-tier Faction Apex Protocols, Base Heists, and Ascendance Victory.
  */
 
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { UNITS, FACTIONS } from './config.js';
 
 export const RELIC_REVEAL_TIME = 240;
@@ -124,7 +124,8 @@ function isEligibleCarrier(unit) {
   if (unit.garrisonedIn) return false;
   if (unit.type === 'harvester' || unit.type === 'salvager' || unit.type === 'mcv' || unit.isMcv) return false;
   const def = UNITS?.[unit.type];
-  if (def?.flying || def?.isMcv || def?.isSalvager || unit.type === 'harvester' || unit.type === 'salvager') return false;
+  if (def?.flying || def?.isMcv || def?.isSalvager || unit.type === 'harvester' || unit.type === 'salvager')
+    return false;
   if (unit.hasRelicId) return false;
   if ((unit.empTimer || 0) > 1.5) return false;
   return true;
@@ -324,7 +325,7 @@ export class RelicSystem {
         unit.x,
         unit.z,
         isEnemy ? 'ENEMY SEIZED SINGULARITY CORE' : 'SINGULARITY CORE RECOVERED',
-        isEnemy ? 'enemy_relic' : 'relic_picked_up',
+        isEnemy ? 'enemy_relic' : 'relic_picked_up'
       );
     }
     return bestRelic;
@@ -333,7 +334,9 @@ export class RelicSystem {
   dropFromCarrier(unitOrId, reason = 'dropped') {
     const unitId = typeof unitOrId === 'object' ? unitOrId?.id : unitOrId;
     const unitObj = typeof unitOrId === 'object' ? unitOrId : this.sim?.units?.find((u) => u.id === unitId);
-    const relic = this.relics.find((r) => r.carrierId === unitId || (unitObj?.hasRelicId && r.id === unitObj.hasRelicId));
+    const relic = this.relics.find(
+      (r) => r.carrierId === unitId || (unitObj?.hasRelicId && r.id === unitObj.hasRelicId)
+    );
     if (!relic) return null;
 
     const prevTeam = relic.carrierTeam;
@@ -466,7 +469,7 @@ export class RelicSystem {
         building.x,
         building.z,
         isEnemy ? 'ENEMY SOCKETED SINGULARITY CORE' : 'SINGULARITY CORE SOCKETED',
-        isEnemy ? 'enemy_relic_socketed' : 'relic_secured',
+        isEnemy ? 'enemy_relic_socketed' : 'relic_secured'
       );
     }
     return relic;
@@ -479,7 +482,7 @@ export class RelicSystem {
     for (let i = 0; i < this.relics.length; i++) {
       const r = this.relics[i];
       if (!r || r.socketBuildingId !== building.id) continue;
-      const angle = (slotIdx * 2.094) + 0.4;
+      const angle = slotIdx * 2.094 + 0.4;
       slotIdx++;
       const dist = 2.8 + (slotIdx % 2) * 1.1;
       const rawX = (building.x ?? r.x) + Math.cos(angle) * dist;
@@ -544,13 +547,8 @@ export class RelicSystem {
         r.cooldown = 0;
         this._applyCarrierModifiers(sapper, r);
       } else {
-        const ang = (i * 1.8) + 0.3;
-        const pos = findSafeDropSpot(
-          this.sim,
-          building.x + Math.cos(ang) * 3.2,
-          building.z + Math.sin(ang) * 3.2,
-          6
-        );
+        const ang = i * 1.8 + 0.3;
+        const pos = findSafeDropSpot(this.sim, building.x + Math.cos(ang) * 3.2, building.z + Math.sin(ang) * 3.2, 6);
         r.carrierId = null;
         r.carrierTeam = -1;
         r.x = pos.x;
@@ -590,17 +588,9 @@ export class RelicSystem {
     const dropBunkerCooldown = Math.max(0, this.dropBunkerCooldowns[team] || 0);
     const tier = coreCount >= 3 ? 3 : coreCount >= 2 ? 2 : coreCount >= 1 ? 1 : 0;
 
-    const yieldMult = coreCount >= 2 && faction === 'rustborn'
-      ? 1.30
-      : coreCount >= 1
-        ? 1.2
-        : 1.0;
-    const armorMult = coreCount >= 2
-      ? (faction === 'ironbloom' ? 1.2 : faction === 'aurelia' ? 1.15 : 1.0)
-      : 1.0;
-    const siegeSplashBonus = coreCount >= 2
-      ? (faction === 'ironbloom' ? 1.5 : faction === 'rustborn' ? 1.2 : 0)
-      : 0;
+    const yieldMult = coreCount >= 2 && faction === 'rustborn' ? 1.3 : coreCount >= 1 ? 1.2 : 1.0;
+    const armorMult = coreCount >= 2 ? (faction === 'ironbloom' ? 1.2 : faction === 'aurelia' ? 1.15 : 1.0) : 1.0;
+    const siegeSplashBonus = coreCount >= 2 ? (faction === 'ironbloom' ? 1.5 : faction === 'rustborn' ? 1.2 : 0) : 0;
     const beamChainCount = coreCount >= 2 && (faction === 'glassbone' || faction === 'aurelia') ? 1 : 0;
 
     const tierSpecs = getVaultTierSpecs(faction);
@@ -875,10 +865,7 @@ export class RelicSystem {
       if (r.carrierId !== null) {
         const carrier = unitById.get(r.carrierId);
         if (!carrier || carrier.hp <= 0 || carrier.garrisonedIn) {
-          this.dropFromCarrier(
-            carrier || { id: r.carrierId, x: r.x, z: r.z, team: r.carrierTeam },
-            'killed'
-          );
+          this.dropFromCarrier(carrier || { id: r.carrierId, x: r.x, z: r.z, team: r.carrierTeam }, 'killed');
           continue;
         }
         r.x = carrier.x;

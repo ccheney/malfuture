@@ -155,11 +155,19 @@ export class HUDController {
     this.musicJukeboxModeBtn = document.getElementById('btn-music-mode-toggle');
     this.musicJukeboxTabs = document.getElementById('music-jukebox-tabs');
     this.musicJukeboxList = document.getElementById('music-jukebox-list');
-    this._musicCatalog = Array.isArray(callbacks?.musicCatalog) && callbacks.musicCatalog.length > 0
-      ? callbacks.musicCatalog.filter((t) => t && t.mood === 'ambient')
-      : Object.values(SOUNDTRACK_CATALOG.tracks)
-        .filter((t) => t && t.available !== false && t.mood === 'ambient')
-        .map((t) => ({ id: t.id, title: t.title, mood: t.mood, beatless: Boolean(t.beatless), bpm: t.bpm, tag: t.tag }));
+    this._musicCatalog =
+      Array.isArray(callbacks?.musicCatalog) && callbacks.musicCatalog.length > 0
+        ? callbacks.musicCatalog.filter((t) => t && t.mood === 'ambient')
+        : Object.values(SOUNDTRACK_CATALOG.tracks)
+            .filter((t) => t && t.available !== false && t.mood === 'ambient')
+            .map((t) => ({
+              id: t.id,
+              title: t.title,
+              mood: t.mood,
+              beatless: Boolean(t.beatless),
+              bpm: t.bpm,
+              tag: t.tag,
+            }));
     this._jukeboxOpen = false;
     this._jukeboxFilter = 'all';
     this._lastActiveTrackId = null;
@@ -722,10 +730,7 @@ export class HUDController {
     });
     document.addEventListener('click', (e) => {
       if (!this._jukeboxOpen) return;
-      if (
-        this.musicJukeboxPopover?.contains(e.target) ||
-        this.btnMusicPicker?.contains(e.target)
-      ) {
+      if (this.musicJukeboxPopover?.contains(e.target) || this.btnMusicPicker?.contains(e.target)) {
         return;
       }
       this._setJukeboxOpen(false);
@@ -925,7 +930,8 @@ export class HUDController {
 
         const nameEl = document.createElement('div');
         nameEl.className = 'prod-name';
-        const activeFactionId = this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction || 'ironbloom';
+        const activeFactionId =
+          this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction || 'ironbloom';
         nameEl.textContent = getDefShort(def, activeFactionId);
 
         const meta = document.createElement('div');
@@ -1130,8 +1136,12 @@ export class HUDController {
             : 'Spawns 1 free Salvage Crawler & serves as Alloy Scrap drop-off.'
         );
       }
-      if (def.id === 'repairbay') bonuses.push(`Maintains ${def.droneMax || 6} destroyable base-wide repair drones (26 HP/s each, drains Alloy; lost drones regenerate).`);
-      if (def.id === 'hive') bonuses.push('Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).');
+      if (def.id === 'repairbay')
+        bonuses.push(
+          `Maintains ${def.droneMax || 6} destroyable base-wide repair drones (26 HP/s each, drains Alloy; lost drones regenerate).`
+        );
+      if (def.id === 'hive')
+        bonuses.push('Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).');
       if (def.id === 'emptower') bonuses.push('Intercepts enemy drone swarms & unlocks [X] EMP Shockwave.');
       if (def.id === 'radar') bonuses.push('Reveals tactical Minimap & unlocks [V] Orbital Sat-Scan.');
       if (def.id === 'superweapon') bonuses.push('Unlocks [C] Catalyst Strike (requires online grid power).');
@@ -1165,23 +1175,27 @@ export class HUDController {
     const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p) || isResearchDone(p));
 
     const tierText = kind === 'research' ? 'RESEARCH' : `TIER ${def.tier || 1}`;
-    const effCost = kind === 'research'
-      ? def.cost
-      : typeof sim?.getEffectiveCost === 'function'
-        ? sim.getEffectiveCost(playerTeam, def.cost)
-        : Math.round(def.cost * (factionDef?.costMult ?? 1.0));
-    const pwrChip = kind === 'building' && def.power
-      ? `<span class="info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power}⚡</span>`
-      : '';
-    const alloyChip = (def.alloyCost || 0) > 0
-      ? `<span class="info-cost-chip alloy ${alloy < def.alloyCost ? 'lack' : ''}">${def.alloyCost} ALLOY</span>`
-      : '';
+    const effCost =
+      kind === 'research'
+        ? def.cost
+        : typeof sim?.getEffectiveCost === 'function'
+          ? sim.getEffectiveCost(playerTeam, def.cost)
+          : Math.round(def.cost * (factionDef?.costMult ?? 1.0));
+    const pwrChip =
+      kind === 'building' && def.power
+        ? `<span class="info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power}⚡</span>`
+        : '';
+    const alloyChip =
+      (def.alloyCost || 0) > 0
+        ? `<span class="info-cost-chip alloy ${alloy < def.alloyCost ? 'lack' : ''}">${def.alloyCost} ALLOY</span>`
+        : '';
     const popUsage = kind === 'unit' && typeof sim?.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
-    const popBlocked = Boolean(popUsage && (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120));
-    const popChip = kind === 'unit'
-      ? `<span class="info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>`
-      : '';
+    const popBlocked = Boolean(
+      popUsage && (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120)
+    );
+    const popChip =
+      kind === 'unit' ? `<span class="info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>` : '';
     if (popBlocked) {
       bonuses.unshift('POP CAP — UPGRADE HQ');
     }
@@ -1285,23 +1299,27 @@ export class HUDController {
       const w = sim.weather;
       const t = dn && dn.enabled !== false ? (dn.timeOfDay ?? 0.28) : 0.28;
       const elev = Math.cos((t - 0.35) * Math.PI * 2);
-      const todLabel = dn && dn.enabled === false
-        ? 'DAY(LOCK)'
-        : elev < -0.18
-          ? 'NIGHT'
-          : elev < 0.25
-            ? (t < 0.35 ? 'DAWN' : 'DUSK')
-            : 'DAY';
+      const todLabel =
+        dn && dn.enabled === false
+          ? 'DAY(LOCK)'
+          : elev < -0.18
+            ? 'NIGHT'
+            : elev < 0.25
+              ? t < 0.35
+                ? 'DAWN'
+                : 'DUSK'
+              : 'DAY';
       const wType = w && w.enabled === false ? 'OFF' : String(w?.type || 'clear').toUpperCase();
-      const icon = wType === 'SNOW' || wType === 'BLIZZARD'
-        ? '❄'
-        : wType === 'RAIN' || wType === 'DOWNPOUR'
-          ? '⛈'
-          : wType === 'WINDSTORM'
-            ? '〰'
-            : todLabel === 'NIGHT'
-              ? '☾'
-              : '☀';
+      const icon =
+        wType === 'SNOW' || wType === 'BLIZZARD'
+          ? '❄'
+          : wType === 'RAIN' || wType === 'DOWNPOUR'
+            ? '⛈'
+            : wType === 'WINDSTORM'
+              ? '〰'
+              : todLabel === 'NIGHT'
+                ? '☾'
+                : '☀';
       this._setText('envIcon', this.envIconEl, icon);
       this._setText('envText', this.envTextEl, `${todLabel} · ${wType}`);
       const isNight = todLabel === 'NIGHT';
@@ -1330,7 +1348,7 @@ export class HUDController {
     const latestLegacy = alerts.length > 0 ? alerts[alerts.length - 1] : null;
     const activePings = sim.alertPings || [];
     const latestPing = activePings.length > 0 ? activePings[activePings.length - 1] : null;
-    const isFreshLegacy = latestLegacy && (sim.time - (latestLegacy.time ?? 0)) < 10.0;
+    const isFreshLegacy = latestLegacy && sim.time - (latestLegacy.time ?? 0) < 10.0;
     const hasToast = this._toastMessage && performance.now() < this._toastUntil;
     if (this.alertTextEl && this.alertBtn) {
       const pingLabel = latestPing ? `${latestPing.label || 'TACTICAL ALERT'} — [B]` : null;
@@ -1339,11 +1357,13 @@ export class HUDController {
         : pingLabel
           ? pingLabel
           : isFreshLegacy
-            ? (latestLegacy.message || latestLegacy.text || 'TACTICAL ALERT')
+            ? latestLegacy.message || latestLegacy.text || 'TACTICAL ALERT'
             : 'ALL SYSTEMS NOMINAL';
       this._setText('alertText', this.alertTextEl, alertTxt);
       const urgent = Boolean(
-        (!hasToast && latestPing && (latestPing.kind === 'attack' || latestPing.kind === 'enemy' || latestPing.kind === 'unit_attack')) ||
+        (!hasToast &&
+          latestPing &&
+          (latestPing.kind === 'attack' || latestPing.kind === 'enemy' || latestPing.kind === 'unit_attack')) ||
         (!hasToast && isFreshLegacy && (latestLegacy.type === 'attack' || latestLegacy.kind === 'attack'))
       );
       if (this._domCache.alertUrgent !== urgent) {
@@ -1412,11 +1432,7 @@ export class HUDController {
                   ? 'MENU'
                   : 'CALM';
       this._setText('musicBadgeText', this.musicModeBadge, modeLabel);
-      const badgeTone = effectivelyMuted
-        ? 'muted'
-        : manualMode
-          ? 'manual'
-          : musicState.mode || 'ambient';
+      const badgeTone = effectivelyMuted ? 'muted' : manualMode ? 'manual' : musicState.mode || 'ambient';
       this._setClass('musicBadgeCls', this.musicModeBadge, `music-mode-badge ${badgeTone}`);
       this._setText('musicTitle', this.musicTrackTitle, (musicState.title || 'OFFLINE').toUpperCase());
       const titleTip = musicState.bpm
@@ -1522,7 +1538,9 @@ export class HUDController {
     const alloyNet = alloyRate - alloyDrain;
 
     if (this.creditsEl) {
-      const cStr = String(credits).padStart(5, '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      const cStr = String(credits)
+        .padStart(5, '0')
+        .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
       this._setText('credits', this.creditsEl, cStr);
     }
     if (this.alloyEl) {
@@ -1532,9 +1550,10 @@ export class HUDController {
       const sign = alloyNet >= 0 ? '+' : '';
       this._setText('alloyRate', this.alloyRateEl, `${sign}${alloyNet.toFixed(1)}/s`);
       this.alloyRateEl.style.color = alloyDrain > 0.05 ? (alloyNet < 0 ? '#ff6b4a' : '#f5c438') : '';
-      this.alloyRateEl.title = alloyDrain > 0.05
-        ? `Income +${alloyRate.toFixed(1)}/s | Repair Drain -${alloyDrain.toFixed(1)}/s`
-        : `Alloy Income +${alloyRate.toFixed(1)}/s (+${SALVAGE_RELAY_RATE} Alloy & +${SALVAGE_RELAY_VTX_RATE} VTX per Salvage Relay)`;
+      this.alloyRateEl.title =
+        alloyDrain > 0.05
+          ? `Income +${alloyRate.toFixed(1)}/s | Repair Drain -${alloyDrain.toFixed(1)}/s`
+          : `Alloy Income +${alloyRate.toFixed(1)}/s (+${SALVAGE_RELAY_RATE} Alloy & +${SALVAGE_RELAY_VTX_RATE} VTX per Salvage Relay)`;
     }
     if (this.storageFillEl) {
       const pct = clamp((credits / storage) * 100, 0, 100);
@@ -1575,9 +1594,10 @@ export class HUDController {
           this.popValEl.classList.toggle('is-full', isFull);
         }
       }
-      const popTip = queued > 0
-        ? `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via Construction Yard Tiers`
-        : `Population: ${used}/${cap} · Max ${maxCap} via Construction Yard Tiers`;
+      const popTip =
+        queued > 0
+          ? `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via Construction Yard Tiers`
+          : `Population: ${used}/${cap} · Max ${maxCap} via Construction Yard Tiers`;
       if (this.popRowEl) {
         if (this._domCache.popRowCls !== `${isWarn}|${isFull}`) {
           this._domCache.popRowCls = `${isWarn}|${isFull}`;
@@ -1733,7 +1753,7 @@ export class HUDController {
     const localFactionId = team.faction || team.factionId || 'ironbloom';
     const factionCostMult = FACTIONS[localFactionId]?.costMult ?? 1.0;
     const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
-    const popUsedQueued = popUsage ? ((popUsage.used || 0) + (popUsage.queued || 0)) : 0;
+    const popUsedQueued = popUsage ? (popUsage.used || 0) + (popUsage.queued || 0) : 0;
     const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
 
     for (const entry of this._cards.values()) {
@@ -1741,11 +1761,12 @@ export class HUDController {
       const cardShort = getDefShort(def, localFactionId);
       const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p) || isResearchDone(p));
       const alloy = team.alloy ?? 0;
-      const effCost = kind === 'research'
-        ? def.cost
-        : typeof sim.getEffectiveCost === 'function'
-          ? sim.getEffectiveCost(playerTeam, def.cost)
-          : Math.round(def.cost * factionCostMult);
+      const effCost =
+        kind === 'research'
+          ? def.cost
+          : typeof sim.getEffectiveCost === 'function'
+            ? sim.getEffectiveCost(playerTeam, def.cost)
+            : Math.round(def.cost * factionCostMult);
       const affordable = credits >= effCost && alloy >= (def.alloyCost || 0);
       const costText = `$${effCost}`;
       const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
@@ -1781,7 +1802,7 @@ export class HUDController {
         }
       } else {
         const q = def.category === 'droid' ? dQueue : vQueue;
-        const trainer = def.category === 'vehicle' ? (def.trainer || 'factory') : null;
+        const trainer = def.category === 'vehicle' ? def.trainer || 'factory' : null;
         const info = readQueueInfo(q, def.id, def.buildTime, trainer);
         pct = info.pct;
         count = info.count;
@@ -1861,7 +1882,7 @@ export class HUDController {
             localTeam,
             uiState.placement.type,
             uiState.placement.tx,
-            uiState.placement.tz,
+            uiState.placement.tz
           );
           const REASON_LABELS = {
             OUT_OF_INFLUENCE: 'OUTSIDE BASE INFLUENCE ZONE',
@@ -1870,13 +1891,9 @@ export class HUDController {
             BLOCKED_TERRAIN: 'UNBUILDABLE TERRAIN',
             BLOCKED_ENTITY: 'BLOCKED BY UNIT OR STRUCTURE',
           };
-          bannerText = REASON_LABELS[reason]
-            ? `${bShort} — ${REASON_LABELS[reason]}`
-            : `DEPLOY: ${bName}`;
+          bannerText = REASON_LABELS[reason] ? `${bShort} — ${REASON_LABELS[reason]}` : `DEPLOY: ${bName}`;
         } else {
-          bannerText = bDef?.continuousPlace
-            ? `PAINT: ${bName} (CLICK & DRAG · R-CLICK EXIT)`
-            : `DEPLOY: ${bName}`;
+          bannerText = bDef?.continuousPlace ? `PAINT: ${bName} (CLICK & DRAG · R-CLICK EXIT)` : `DEPLOY: ${bName}`;
         }
       } else if (mode === 'attackMove') {
         bannerText = 'ATTACK-MOVE TARGET';
@@ -1969,8 +1986,8 @@ export class HUDController {
       this._lastInspectorKey = emblemKey;
       this.inspectorEmblem.innerHTML =
         emblemKey === 'squad'
-          ? (EMBLEM_SVGS.squad || '')
-          : (getEntityIconHtml(emblemKey, this._factionIcons) || EMBLEM_SVGS.squad);
+          ? EMBLEM_SVGS.squad || ''
+          : getEntityIconHtml(emblemKey, this._factionIcons) || EMBLEM_SVGS.squad;
     }
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
@@ -2026,11 +2043,15 @@ export class HUDController {
 
     // Harvester & Salvager Cargo Bar
     const harv = !multi && !isBuilding && primary.type === 'harvester' ? primary : null;
-    const salv = !multi && !isBuilding && (primary.type === 'salvager' || UNITS[primary.type]?.isSalvager) ? primary : null;
+    const salv =
+      !multi && !isBuilding && (primary.type === 'salvager' || UNITS[primary.type]?.isSalvager) ? primary : null;
     if (harv) {
       const cap = Math.max(1, harv.cargoCapacity || def?.cargoCapacity || 35);
       const cargo = Math.max(0, harv.cargo || 0);
-      const voltaic = harv.cargoVariant === 2 || (harv.cargoVoltaic || 0) > (harv.cargoViridian || 0) || harv.dominantVariant === 'voltaic';
+      const voltaic =
+        harv.cargoVariant === 2 ||
+        (harv.cargoVoltaic || 0) > (harv.cargoViridian || 0) ||
+        harv.dominantVariant === 'voltaic';
       this.inspectorCargoRow.hidden = false;
       if (this.inspectorCargoLabel) this.inspectorCargoLabel.textContent = 'VITRIX';
       this.inspectorCargoFill.style.width = `${clamp((cargo / cap) * 100, 0, 100).toFixed(1)}%`;
@@ -2206,12 +2227,14 @@ export class HUDController {
     const hasCombatUnits = isOwn && selectedUnits.some((u) => Boolean(UNITS[u.type]?.weapon));
     const hasHarv = isOwn && selectedUnits.some((u) => u.type === 'harvester');
     const hasMcv = isOwn && selectedUnits.some((u) => u.type === 'mcv' || UNITS[u.type]?.isMcv);
-    const unfinishedOwnBuildings = isOwn && isBuilding
-      ? selectedBuildings.filter((b) => b.buildProgress !== undefined && b.buildProgress < 1.0)
-      : [];
-    const finishedOwnBuildings = isOwn && isBuilding
-      ? selectedBuildings.filter((b) => b.buildProgress === undefined || b.buildProgress >= 1.0)
-      : [];
+    const unfinishedOwnBuildings =
+      isOwn && isBuilding
+        ? selectedBuildings.filter((b) => b.buildProgress !== undefined && b.buildProgress < 1.0)
+        : [];
+    const finishedOwnBuildings =
+      isOwn && isBuilding
+        ? selectedBuildings.filter((b) => b.buildProgress === undefined || b.buildProgress >= 1.0)
+        : [];
     this._selectedUnfinishedIds = unfinishedOwnBuildings.map((b) => b.id);
     const hasProdBuilding = finishedOwnBuildings.some((b) => Boolean(BUILDINGS[b.type]?.trains));
     const hasOwnBuilding = finishedOwnBuildings.length > 0;
@@ -2262,8 +2285,16 @@ export class HUDController {
       // keep existing unit/building expansion hint override below
     }
     if (this.expansionHud || this.hudV2) {
-      const expExtras = this.expansionHud?.getInspectorExtras?.(sim, uiState) || { badges: [], actions: [], hint: null };
-      const stratExtras = this.hudV2?.getStrategyInspectorExtras?.(sim, uiState) || { badges: [], actions: [], hint: null };
+      const expExtras = this.expansionHud?.getInspectorExtras?.(sim, uiState) || {
+        badges: [],
+        actions: [],
+        hint: null,
+      };
+      const stratExtras = this.hudV2?.getStrategyInspectorExtras?.(sim, uiState) || {
+        badges: [],
+        actions: [],
+        hint: null,
+      };
       const extras = {
         badges: [...(expExtras.badges || []), ...(stratExtras.badges || [])],
         actions: [...(expExtras.actions || []), ...(stratExtras.actions || [])],
@@ -2296,7 +2327,8 @@ export class HUDController {
           const teamObj = sim.teams?.[playerTeam] || {};
           const effCost = tierDef.cost || 0;
           const effAlloy = tierDef.alloyCost || 0;
-          const canAfford = (teamObj.credits ?? 0) >= effCost && (teamObj.alloy ?? 0) >= effAlloy && !selectedYard.packing;
+          const canAfford =
+            (teamObj.credits ?? 0) >= effCost && (teamObj.alloy ?? 0) >= effAlloy && !selectedYard.packing;
           yardCtrl = {
             mode: 'idle',
             yardId: selectedYard.id,
@@ -2564,11 +2596,12 @@ export class HUDController {
   _formatEntityState(entity, isBuilding) {
     if (isBuilding) {
       const def = BUILDINGS[entity.type];
-      const tierPrefix = entity.type === 'yard'
-        ? `T${clamp(Math.round(entity.yardTier || 1), 1, 4)} · `
-        : def?.isWall
-          ? `TIER ${entity.wallTier || 1} · `
-          : '';
+      const tierPrefix =
+        entity.type === 'yard'
+          ? `T${clamp(Math.round(entity.yardTier || 1), 1, 4)} · `
+          : def?.isWall
+            ? `TIER ${entity.wallTier || 1} · `
+            : '';
       if (entity.buildProgress !== undefined && entity.buildProgress < 1.0) {
         return `${tierPrefix}CONSTRUCTING ${Math.round(clamp(entity.buildProgress, 0, 1) * 100)}%`;
       }
@@ -2580,7 +2613,9 @@ export class HUDController {
       if (entity.lowPower) return `${tierPrefix}OFFLINE — LOW POWER`;
       return `${tierPrefix}OPERATIONAL`;
     }
-    const state = String(entity.state || 'idle').replace(/_/g, ' ').toUpperCase();
+    const state = String(entity.state || 'idle')
+      .replace(/_/g, ' ')
+      .toUpperCase();
     return state;
   }
 
@@ -2654,9 +2689,7 @@ export class HUDController {
     const pl = uiState?.placement;
     if (pl?.active && Array.isArray(pl.lineTiles) && pl.lineTiles.length >= 1) {
       const segs = pl.lineCount || 0;
-      const costText = pl.lineAlloy > 0
-        ? `$${pl.lineCost || 0} + ${pl.lineAlloy} ALLOY`
-        : `$${pl.lineCost || 0}`;
+      const costText = pl.lineAlloy > 0 ? `$${pl.lineCost || 0} + ${pl.lineAlloy} ALLOY` : `$${pl.lineCost || 0}`;
       const label = `WALL LINE: ${segs} SEGMENT${segs === 1 ? '' : 'S'} · ${costText}`;
       ctx.font = '700 12px "Chakra Petch", "JetBrains Mono", monospace';
       const tw = ctx.measureText(label).width;
@@ -2689,11 +2722,12 @@ export class HUDController {
       const uz = u.wz ?? u.z ?? 0;
 
       const pts = [];
-      const patrolPts = Array.isArray(u.patrolPoints) && u.patrolPoints.length >= 2
-        ? u.patrolPoints
-        : Array.isArray(u.patrolPath) && u.patrolPath.length >= 2
-          ? u.patrolPath
-          : null;
+      const patrolPts =
+        Array.isArray(u.patrolPoints) && u.patrolPoints.length >= 2
+          ? u.patrolPoints
+          : Array.isArray(u.patrolPath) && u.patrolPath.length >= 2
+            ? u.patrolPath
+            : null;
 
       if (patrolPts) {
         const curIdx = u.patrolIndex ?? 0;
@@ -2773,7 +2807,9 @@ export class HUDController {
     const selectedSet = new Set(uiState.selectedIds || []);
     const groupLookup = uiState.unitToGroup || new Map();
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-    const hasAiMesh = Boolean(sim.hasResearch?.(playerTeam, 'upg_ai_telemetry') ?? sim.teams?.[playerTeam]?.research?.has?.('upg_ai_telemetry'));
+    const hasAiMesh = Boolean(
+      sim.hasResearch?.(playerTeam, 'upg_ai_telemetry') ?? sim.teams?.[playerTeam]?.research?.has?.('upg_ai_telemetry')
+    );
 
     // Draw control group badges, veterancy stars, AI Telemetry locks & micro HP bars
     for (const u of sim.units || []) {
@@ -2782,9 +2818,7 @@ export class HUDController {
       const wz = u.wz ?? u.z ?? 0;
       const isEnemy = this._isEnemyTeam(sim, playerTeam, u.team);
       if (isEnemy && sim.fog) {
-        const visible = typeof sim.fog.isWorldVisible === 'function'
-          ? sim.fog.isWorldVisible(wx, wz)
-          : true;
+        const visible = typeof sim.fog.isWorldVisible === 'function' ? sim.fog.isWorldVisible(wx, wz) : true;
         if (!visible) continue;
       }
 
@@ -2800,7 +2834,8 @@ export class HUDController {
       const swRes = isSwarmer ? Math.floor(u.droneReserve ?? swMax) : 0;
       const showDroneBar = isSwarmer && (isSelected || swRes < swMax);
       const showAiLock = hasAiMesh && isEnemy;
-      if (!isSelected && !groupNum && !damaged && !hasRad && !isEmp && !showAiLock && !showDroneBar && vetRank <= 0) continue;
+      if (!isSelected && !groupNum && !damaged && !hasRad && !isEmp && !showAiLock && !showDroneBar && vetRank <= 0)
+        continue;
 
       const wy = (u.wy ?? u.y ?? 0) + (UNITS[u.type]?.flying ? 3.2 : 1.8);
       const scr = projectToScreen(wx, wy, wz, viewProj, w, h);
@@ -2956,9 +2991,7 @@ export class HUDController {
       const damaged = b.hp < maxHp * 0.99;
       const isConstructing = b.buildProgress !== undefined && b.buildProgress < 1.0;
       const isHive =
-        !isConstructing &&
-        (b.type === 'hive' || b.type === 'repairbay') &&
-        (b.droneMax || BUILDINGS[b.type]?.droneMax);
+        !isConstructing && (b.type === 'hive' || b.type === 'repairbay') && (b.droneMax || BUILDINGS[b.type]?.droneMax);
       const hiveMax = isHive ? (b.droneMax ?? BUILDINGS[b.type]?.droneMax ?? (b.type === 'repairbay' ? 6 : 80)) : 0;
       const hiveRes = isHive ? Math.floor(b.droneReserve ?? hiveMax) : 0;
       const showHiveDrones = isHive && (isSelected || hiveRes < hiveMax);
@@ -3147,7 +3180,12 @@ export class HUDController {
     for (const p of popups) {
       const wx = p.wx ?? p.x ?? 0;
       const wz = p.wz ?? p.z ?? 0;
-      if (p.team !== undefined && this._isEnemyTeam(sim, playerTeam, p.team) && sim.fog?.isWorldVisible && !sim.fog.isWorldVisible(wx, wz)) {
+      if (
+        p.team !== undefined &&
+        this._isEnemyTeam(sim, playerTeam, p.team) &&
+        sim.fog?.isWorldVisible &&
+        !sim.fog.isWorldVisible(wx, wz)
+      ) {
         continue;
       }
       const life = p.life ?? 1.2;

@@ -12,17 +12,14 @@ import {
   MAPS,
   PROCEDURAL_OPTIONS,
   BUILDINGS,
-  BUILDING_ORDER,
   UNITS,
-  UNIT_ORDER,
   RESEARCH,
-  RESEARCH_ORDER,
   POWERS,
   getDefName,
   getDefShort,
   getDefDesc,
 } from '../game/config.js';
-import { TEAM_COLORS, getTeamColor } from '../assets/palette.js';
+import { getTeamColor } from '../assets/palette.js';
 import { generateMap, BIOME } from '../game/mapGen.js';
 import { MAP_SIZE } from '../engine/math.js';
 import { EMBLEM_SVGS } from './hud.js';
@@ -95,28 +92,20 @@ const FACTION_BRIEF_META = {
   },
 };
 
-const THEME_LABELS = Object.fromEntries(
-  (PROCEDURAL_OPTIONS?.themes || []).map((t) => [t.id, t.label])
-);
+const THEME_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.themes || []).map((t) => [t.id, t.label]));
 
-const RESOURCE_LABELS = Object.fromEntries(
-  (PROCEDURAL_OPTIONS?.resources || []).map((r) => [r.id, r.label])
-);
+const RESOURCE_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.resources || []).map((r) => [r.id, r.label]));
 
-const URBAN_LABELS = Object.fromEntries(
-  (PROCEDURAL_OPTIONS?.urbanDensity || []).map((u) => [u.id, u.label])
-);
+const URBAN_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.urbanDensity || []).map((u) => [u.id, u.label]));
 
-const WATER_LABELS = Object.fromEntries(
-  (PROCEDURAL_OPTIONS?.waterLevel || []).map((w) => [w.id, w.label])
-);
+const WATER_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.waterLevel || []).map((w) => [w.id, w.label]));
 
 function parseSeedValue(raw) {
   const s = String(raw ?? '').trim();
   if (!s) return 1337;
   if (/^\d+$/.test(s)) {
     const n = parseInt(s, 10);
-    return Number.isFinite(n) && n > 0 ? (n % 2147483647) : 1337;
+    return Number.isFinite(n) && n > 0 ? n % 2147483647 : 1337;
   }
   let h = 2166136261 >>> 0;
   for (let i = 0; i < s.length; i++) {
@@ -124,16 +113,6 @@ function parseSeedValue(raw) {
     h = Math.imul(h, 16777619) >>> 0;
   }
   return (h % 999999) + 1;
-}
-
-function mulberry32(seed) {
-  let a = (seed >>> 0) || 1337;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function resolveFaction(rawFaction) {
@@ -788,7 +767,8 @@ export class DialogsController {
       // Ignore storage failures
     }
 
-    const getCallsign = () => (this.mpCallsignInput?.value || this.mpCallsignLiveInput?.value || 'Commander').trim() || 'Commander';
+    const getCallsign = () =>
+      (this.mpCallsignInput?.value || this.mpCallsignLiveInput?.value || 'Commander').trim() || 'Commander';
     let liveCallsignTimer = null;
     const commitCallsign = (raw, { normalizeInput = false, sendLive = false } = {}) => {
       const clean = (raw || '').trim().slice(0, 18) || 'Commander';
@@ -845,7 +825,9 @@ export class DialogsController {
       const prev = origText || btn.textContent;
       btn.textContent = 'COPIED ✓';
       clearTimeout(btn._copyTimer);
-      btn._copyTimer = setTimeout(() => { btn.textContent = prev; }, 1200);
+      btn._copyTimer = setTimeout(() => {
+        btn.textContent = prev;
+      }, 1200);
     };
     const copyText = (text, btn, origText) => {
       if (!text) return;
@@ -975,7 +957,7 @@ export class DialogsController {
 
     this.btnMpReady?.addEventListener('click', () => {
       const mySlot = this.mpState.slots[this.mpState.localTeam];
-      const nextReady = !(mySlot?.ready);
+      const nextReady = !mySlot?.ready;
       this.onUiClick();
       this.onMultiplayerMySlotChange({ ready: nextReady });
     });
@@ -986,7 +968,7 @@ export class DialogsController {
     const playerCount = this._getActivePlayerCount();
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
     return {
-      mapId: isProc ? 'procedural' : (this.lobbyState.mapId || 'rustbasin'),
+      mapId: isProc ? 'procedural' : this.lobbyState.mapId || 'rustbasin',
       procedural: {
         enabled: isProc,
         players: playerCount,
@@ -1004,9 +986,7 @@ export class DialogsController {
 
   _buildQuickMatchLobbyConfig(desiredPlayers = 0) {
     const base = this._buildMpLobbyConfig();
-    const targetCount = [2, 3, 4, 6].includes(Number(desiredPlayers))
-      ? Number(desiredPlayers)
-      : base.playerCount;
+    const targetCount = [2, 3, 4, 6].includes(Number(desiredPlayers)) ? Number(desiredPlayers) : base.playerCount;
     const isProc = Boolean(base.procedural?.enabled || base.mapId === 'procedural');
     let mapId = base.mapId;
     if (isProc) {
@@ -1035,9 +1015,7 @@ export class DialogsController {
 
   _syncOpenLobbiesPolling() {
     const shouldPoll = Boolean(
-      this.skirmishDialog?.open &&
-      this._lobbyMode === 'multiplayer' &&
-      (this.mpState.role || 'offline') === 'offline'
+      this.skirmishDialog?.open && this._lobbyMode === 'multiplayer' && (this.mpState.role || 'offline') === 'offline'
     );
     if (!shouldPoll) {
       this._stopOpenLobbiesPolling();
@@ -1046,7 +1024,11 @@ export class DialogsController {
     if (!this._openLobbiesTimer) {
       this.onRefreshOpenLobbies();
       this._openLobbiesTimer = setInterval(() => {
-        if (this.skirmishDialog?.open && this._lobbyMode === 'multiplayer' && (this.mpState.role || 'offline') === 'offline') {
+        if (
+          this.skirmishDialog?.open &&
+          this._lobbyMode === 'multiplayer' &&
+          (this.mpState.role || 'offline') === 'offline'
+        ) {
           this.onRefreshOpenLobbies();
         } else {
           this._stopOpenLobbiesPolling();
@@ -1094,7 +1076,8 @@ export class DialogsController {
       return;
     }
 
-    const getCallsign = () => (this.mpCallsignInput?.value || this.mpCallsignLiveInput?.value || 'Commander').trim() || 'Commander';
+    const getCallsign = () =>
+      (this.mpCallsignInput?.value || this.mpCallsignLiveInput?.value || 'Commander').trim() || 'Commander';
     for (const room of list) {
       const chip = document.createElement('div');
       chip.className = 'mp-lobby-chip';
@@ -1212,9 +1195,17 @@ export class DialogsController {
         slotIndex: s.slotIndex ?? idx,
         type: s.type || (idx === 0 ? 'human' : 'ai'),
         peerId: s.peerId || null,
-        name: s.name || (s.type === 'human' ? `Player ${idx + 1}` : s.type === 'open' ? 'Open Slot' : s.type === 'closed' ? 'Closed' : `AI Commander ${idx + 1}`),
+        name:
+          s.name ||
+          (s.type === 'human'
+            ? `Player ${idx + 1}`
+            : s.type === 'open'
+              ? 'Open Slot'
+              : s.type === 'closed'
+                ? 'Closed'
+                : `AI Commander ${idx + 1}`),
         faction: s.faction || DEFAULT_SLOT_FACTIONS[idx % 6],
-        allianceTeam: Number(s.allianceTeam) || (idx + 1),
+        allianceTeam: Number(s.allianceTeam) || idx + 1,
         aiDifficulty: s.aiDifficulty || s.difficulty || 'normal',
         ready: Boolean(s.ready),
         colorIndex: s.colorIndex ?? idx,
@@ -1293,17 +1284,18 @@ export class DialogsController {
         const isPub = Boolean(this.mpState.publicMode);
         const isListed = Boolean(this.mpState.publicListed);
         this.btnMpPublicToggle.classList.toggle('is-public', isPub);
-        this.btnMpPublicToggle.textContent = isPub
-          ? (isListed ? 'PUBLIC · LISTED' : 'PUBLIC · FULL')
-          : 'PRIVATE';
+        this.btnMpPublicToggle.textContent = isPub ? (isListed ? 'PUBLIC · LISTED' : 'PUBLIC · FULL') : 'PRIVATE';
       }
     }
 
     if (isOnline) {
       const code = this.mpState.roomCode || 'MALF-XXXX';
       if (this.mpRoomCodeBadge) this.mpRoomCodeBadge.textContent = code;
-      const slots = this.mpState.slots.length ? this.mpState.slots : this.lobbyState.slots.slice(0, this._getActivePlayerCount());
-      const humanCount = slots.filter((s) => s.type === 'human').length || Math.max(1, (this.mpState.peerCount || 0) + 1);
+      const slots = this.mpState.slots.length
+        ? this.mpState.slots
+        : this.lobbyState.slots.slice(0, this._getActivePlayerCount());
+      const humanCount =
+        slots.filter((s) => s.type === 'human').length || Math.max(1, (this.mpState.peerCount || 0) + 1);
       const maxSlots = slots.length || this._getActivePlayerCount();
       const pingPart = this.mpState.rttMs > 0 ? ` · ${this.mpState.rttMs}ms` : '';
       if (this.mpStatusPill) {
@@ -1509,13 +1501,24 @@ export class DialogsController {
   _renderTeamPresets(count, activeSlots) {
     if (!this.lobbyTeamPresets) return;
     this.lobbyTeamPresets.replaceChildren();
-    const presets = count === 2
-      ? []
-      : count === 3
-        ? [{ id: 'ffa', label: 'FFA' }, { id: '2v1', label: '2v1' }]
-        : count === 4
-          ? [{ id: 'ffa', label: 'FFA' }, { id: '2v2', label: '2v2' }]
-          : [{ id: 'ffa', label: 'FFA' }, { id: '3v3', label: '3v3' }, { id: '2v2v2', label: '2v2v2' }];
+    const presets =
+      count === 2
+        ? []
+        : count === 3
+          ? [
+              { id: 'ffa', label: 'FFA' },
+              { id: '2v1', label: '2v1' },
+            ]
+          : count === 4
+            ? [
+                { id: 'ffa', label: 'FFA' },
+                { id: '2v2', label: '2v2' },
+              ]
+            : [
+                { id: 'ffa', label: 'FFA' },
+                { id: '3v3', label: '3v3' },
+                { id: '2v2v2', label: '2v2v2' },
+              ];
 
     const modeLabel = this._getAllianceModeLabel(activeSlots);
     for (const p of presets) {
@@ -1533,7 +1536,11 @@ export class DialogsController {
 
   _renderRoster() {
     if (!this.lobbyRosterList) return;
-    if (this._lobbyMode === 'multiplayer' && (this.mpState.role === 'host' || this.mpState.role === 'guest') && this.mpState.slots.length > 0) {
+    if (
+      this._lobbyMode === 'multiplayer' &&
+      (this.mpState.role === 'host' || this.mpState.role === 'guest') &&
+      this.mpState.slots.length > 0
+    ) {
       this._renderMultiplayerRoster();
       return;
     }
@@ -1639,7 +1646,7 @@ export class DialogsController {
         teamSel.appendChild(opt);
       }
       teamSel.addEventListener('change', () => {
-        slot.allianceTeam = Number(teamSel.value) || (i + 1);
+        slot.allianceTeam = Number(teamSel.value) || i + 1;
         this._renderTeamPresets(count, this.lobbyState.slots.slice(0, count));
         if (this.lobbyRosterCount) {
           this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(this.lobbyState.slots.slice(0, count))}`;
@@ -1703,7 +1710,11 @@ export class DialogsController {
             ? 'CLOSED'
             : `AI COMMANDER ${i + 1}`;
       const subText = isHumanPeer
-        ? (i === 0 ? 'ROOM HOST' : (slot.ready ? '✓ READY' : 'CONNECTED'))
+        ? i === 0
+          ? 'ROOM HOST'
+          : slot.ready
+            ? '✓ READY'
+            : 'CONNECTED'
         : slot.type === 'open'
           ? 'AWAITING PEER'
           : slot.type === 'closed'
@@ -1746,7 +1757,8 @@ export class DialogsController {
       } else {
         factionCell = document.createElement('div');
         factionCell.className = `mp-slot-badge${slot.type === 'open' ? ' is-open' : ''}`;
-        factionCell.textContent = slot.type === 'open' ? 'OPEN FOR JOIN' : slot.type === 'closed' ? '—' : factionLabel(slot.faction);
+        factionCell.textContent =
+          slot.type === 'open' ? 'OPEN FOR JOIN' : slot.type === 'closed' ? '—' : factionLabel(slot.faction);
       }
 
       // Column 3: Slot Type / AI Difficulty / Ready Toggle
@@ -1793,20 +1805,24 @@ export class DialogsController {
         });
       } else {
         midCell = document.createElement('div');
-        const cls = i === 0 ? ' is-host' : (isHumanPeer && slot.ready) ? ' is-ready' : slot.type === 'open' ? ' is-open' : '';
+        const cls =
+          i === 0 ? ' is-host' : isHumanPeer && slot.ready ? ' is-ready' : slot.type === 'open' ? ' is-open' : '';
         midCell.className = `mp-slot-badge${cls}`;
-        midCell.textContent = i === 0
-          ? 'HOST'
-          : isHumanPeer
-            ? (slot.ready ? '✓ READY' : 'NOT READY')
-            : isAI
-              ? `AI · ${(AI_DIFFICULTIES[slot.aiDifficulty]?.label || 'Normal').toUpperCase()}`
-              : slot.type.toUpperCase();
+        midCell.textContent =
+          i === 0
+            ? 'HOST'
+            : isHumanPeer
+              ? slot.ready
+                ? '✓ READY'
+                : 'NOT READY'
+              : isAI
+                ? `AI · ${(AI_DIFFICULTIES[slot.aiDifficulty]?.label || 'Normal').toUpperCase()}`
+                : slot.type.toUpperCase();
       }
 
       // Column 4: Alliance Team selector (editable for own slot or Host)
       let teamCell;
-      const canEditTeam = (isMe || (isHost && slot.type !== 'closed'));
+      const canEditTeam = isMe || (isHost && slot.type !== 'closed');
       if (canEditTeam && slot.type !== 'closed') {
         teamCell = document.createElement('select');
         teamCell.className = 'lobby-select lobby-slot-team';
@@ -1819,7 +1835,7 @@ export class DialogsController {
           teamCell.appendChild(opt);
         }
         teamCell.addEventListener('change', () => {
-          const teamNum = Number(teamCell.value) || (i + 1);
+          const teamNum = Number(teamCell.value) || i + 1;
           if (isMe && !isHost) {
             this.onMultiplayerMySlotChange({ allianceTeam: teamNum });
           } else if (isHost) {
@@ -1830,7 +1846,7 @@ export class DialogsController {
       } else {
         teamCell = document.createElement('div');
         teamCell.className = 'mp-slot-badge';
-        teamCell.textContent = slot.type === 'closed' ? '—' : `Team ${slot.allianceTeam || (i + 1)}`;
+        teamCell.textContent = slot.type === 'closed' ? '—' : `Team ${slot.allianceTeam || i + 1}`;
       }
 
       row.append(idCell, factionCell, midCell, teamCell);
@@ -1874,7 +1890,7 @@ export class DialogsController {
     const isProc = this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural';
     const mapLabel = isProc
       ? `${THEME_LABELS[this.lobbyState.procedural.theme] || 'Megacity'} #${this.lobbyState.procedural.seed}`
-      : (MAPS[this.lobbyState.mapId]?.name || 'Rustbasin Gulch');
+      : MAPS[this.lobbyState.mapId]?.name || 'Rustbasin Gulch';
     const creditsStr = `$${this.lobbyState.startingCredits.toLocaleString()}`;
     this.lobbySummaryPill.textContent = `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`;
   }
@@ -1882,22 +1898,34 @@ export class DialogsController {
   _getPreviewSpawnCoords(layout, playerCount) {
     if (layout === 'hex_causeway') {
       return [
-        [0.14, 0.20],
-        [0.14, 0.50],
-        [0.14, 0.80],
-        [0.86, 0.20],
-        [0.86, 0.50],
-        [0.86, 0.80],
+        [0.14, 0.2],
+        [0.14, 0.5],
+        [0.14, 0.8],
+        [0.86, 0.2],
+        [0.86, 0.5],
+        [0.86, 0.8],
       ].slice(0, playerCount);
     }
     if (playerCount === 2) {
-      return [[0.16, 0.84], [0.84, 0.16]];
+      return [
+        [0.16, 0.84],
+        [0.84, 0.16],
+      ];
     }
     if (playerCount === 3) {
-      return [[0.18, 0.80], [0.82, 0.80], [0.50, 0.16]];
+      return [
+        [0.18, 0.8],
+        [0.82, 0.8],
+        [0.5, 0.16],
+      ];
     }
     if (playerCount === 4) {
-      return [[0.16, 0.84], [0.84, 0.16], [0.16, 0.16], [0.84, 0.84]];
+      return [
+        [0.16, 0.84],
+        [0.84, 0.16],
+        [0.16, 0.16],
+        [0.84, 0.84],
+      ];
     }
     // 6P symmetrical hex perimeter
     const pts = [];
@@ -1956,21 +1984,37 @@ export class DialogsController {
         g = themeGround.dry[1] + (themeGround.moist[1] - themeGround.dry[1]) * wetT;
         bl = themeGround.dry[2] + (themeGround.moist[2] - themeGround.dry[2]) * wetT;
       } else if (b === BIOME.CONCRETE) {
-        r = 114; g = 123; bl = 136;
+        r = 114;
+        g = 123;
+        bl = 136;
       } else if (b === BIOME.ASPHALT) {
-        r = 38; g = 45; bl = 56;
+        r = 38;
+        g = 45;
+        bl = 56;
       } else if (b === BIOME.MARSH) {
-        r = 40; g = 84; bl = 66;
+        r = 40;
+        g = 84;
+        bl = 66;
       } else if (b === BIOME.SEEP) {
-        r = 124; g = 224; bl = 102;
+        r = 124;
+        g = 224;
+        bl = 102;
       } else if (b === BIOME.CLIFF) {
-        r = themeGround.cliff[0]; g = themeGround.cliff[1]; bl = themeGround.cliff[2];
+        r = themeGround.cliff[0];
+        g = themeGround.cliff[1];
+        bl = themeGround.cliff[2];
       } else if (b === BIOME.WATER) {
-        r = 26; g = 111; bl = 130;
+        r = 26;
+        g = 111;
+        bl = 130;
       } else if (b === BIOME.FORD) {
-        r = 61; g = 147; bl = 153;
+        r = 61;
+        g = 147;
+        bl = 153;
       } else if (b === BIOME.RAMP) {
-        r = 122; g = 108; bl = 94;
+        r = 122;
+        g = 108;
+        bl = 94;
       }
 
       // Subtle relief shading from terrain elevation
@@ -2014,13 +2058,20 @@ export class DialogsController {
     const mapMeta = MAPS[this.lobbyState.mapId] || MAPS.rustbasin;
     const proc = this.lobbyState.procedural;
     const playerCount = this._getActivePlayerCount();
-    const theme = isProc ? proc.theme : (mapMeta.theme || 'wasteland');
-    const layout = isProc ? 'procedural' : (mapMeta.layout || 'diagonal_river');
+    const theme = isProc ? proc.theme : mapMeta.theme || 'wasteland';
+    const layout = isProc ? 'procedural' : mapMeta.layout || 'diagonal_river';
     const resources = isProc ? proc.resources : 'standard';
-    const urbanDensity = isProc ? proc.urbanDensity : (theme === 'megacity' ? 'dense' : 'standard');
+    const urbanDensity = isProc ? proc.urbanDensity : theme === 'megacity' ? 'dense' : 'standard';
     const waterLevel = isProc
       ? proc.waterLevel
-      : (theme === 'acid_marsh' || layout.includes('river') || layout.includes('chasm') || layout.includes('delta') || layout.includes('cross') || layout.includes('causeway') ? 'rivers' : 'dry');
+      : theme === 'acid_marsh' ||
+          layout.includes('river') ||
+          layout.includes('chasm') ||
+          layout.includes('delta') ||
+          layout.includes('cross') ||
+          layout.includes('causeway')
+        ? 'rivers'
+        : 'dry';
     const seed = isProc ? parseSeedValue(proc.seedText ?? proc.seed) : parseSeedValue(mapMeta.id);
 
     // Update intel text & spec badges alongside canvas
@@ -2031,26 +2082,27 @@ export class DialogsController {
       this.lobbyPreviewName.textContent = isProc ? `Procedural Sector #${seed}` : mapMeta.name;
     }
     if (this.lobbyPreviewTag) {
-      this.lobbyPreviewTag.textContent = isProc ? 'Seeded Gen' : (mapMeta.tag || `${playerCount}P Map`);
+      this.lobbyPreviewTag.textContent = isProc ? 'Seeded Gen' : mapMeta.tag || `${playerCount}P Map`;
     }
     if (this.lobbyPreviewDesc) {
       const themeObj = (PROCEDURAL_OPTIONS?.themes || []).find((t) => t.id === theme);
       this.lobbyPreviewDesc.textContent = isProc
-        ? (themeObj?.desc || mapMeta.desc)
-        : (mapMeta.desc || mapMeta.subtitle || '');
+        ? themeObj?.desc || mapMeta.desc
+        : mapMeta.desc || mapMeta.subtitle || '';
     }
 
     if (this.lobbyPreviewSpecs) {
-      const titleCase = (str) => String(str || '').replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
+      const titleCase = (str) =>
+        String(str || '')
+          .replace(/_/g, ' ')
+          .replace(/\b\w/g, (ch) => ch.toUpperCase());
       const specs = [
         ['Biome', THEME_LABELS[theme] || theme],
         ['Vitrix', RESOURCE_LABELS[resources] || 'Standard'],
         ['Urban', URBAN_LABELS[urbanDensity] || 'Standard'],
-        ['Layout', isProc ? (WATER_LABELS[waterLevel] || waterLevel) : titleCase(layout)],
+        ['Layout', isProc ? WATER_LABELS[waterLevel] || waterLevel : titleCase(layout)],
       ];
-      this.lobbyPreviewSpecs.innerHTML = specs
-        .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)
-        .join('');
+      this.lobbyPreviewSpecs.innerHTML = specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
     }
 
     const activeSlots = this.lobbyState.slots.slice(0, playerCount);
@@ -2058,7 +2110,7 @@ export class DialogsController {
       this.lobbySpawnLegend.innerHTML = activeSlots
         .map((s, idx) => {
           const tc = getTeamColor(s.colorIndex);
-          const fShort = s.faction === 'random' ? 'RND' : (FACTIONS[s.faction]?.shortName?.slice(0, 3) || 'CMD');
+          const fShort = s.faction === 'random' ? 'RND' : FACTIONS[s.faction]?.shortName?.slice(0, 3) || 'CMD';
           return `<span class="spawn-leg-pill" title="Slot ${idx + 1} · Team ${s.allianceTeam}"><i style="background:${tc.primaryHex}"></i>${idx + 1}:${fShort}·T${s.allianceTeam}</span>`;
         })
         .join('');
@@ -2132,9 +2184,10 @@ export class DialogsController {
     }
 
     // Numbered Color-Coded Spawn Markers (1..N) using authoritative map.spawns
-    const spawns = Array.isArray(previewMap?.spawns) && previewMap.spawns.length >= playerCount
-      ? previewMap.spawns.slice(0, playerCount).map((sp) => [(sp.tx + 0.5) / MAP_SIZE, (sp.tz + 0.5) / MAP_SIZE])
-      : this._getPreviewSpawnCoords(layout, playerCount);
+    const spawns =
+      Array.isArray(previewMap?.spawns) && previewMap.spawns.length >= playerCount
+        ? previewMap.spawns.slice(0, playerCount).map((sp) => [(sp.tx + 0.5) / MAP_SIZE, (sp.tz + 0.5) / MAP_SIZE])
+        : this._getPreviewSpawnCoords(layout, playerCount);
 
     const isFFA = this._getAllianceModeLabel(activeSlots).includes('FFA') || playerCount === 2;
     for (let i = 0; i < spawns.length; i++) {
@@ -2312,7 +2365,9 @@ export class DialogsController {
     }
     const mapLabel = String(this._autosaveSummary.mapName || this._autosaveSummary.mapId || 'SKIRMISH').toUpperCase();
     const clock = formatClock(this._autosaveSummary.elapsedSec ?? this._autosaveSummary.duration ?? 0);
-    const bldgs = Number.isFinite(Number(this._autosaveSummary.buildings)) ? Number(this._autosaveSummary.buildings) : 0;
+    const bldgs = Number.isFinite(Number(this._autosaveSummary.buildings))
+      ? Number(this._autosaveSummary.buildings)
+      : 0;
     const units = Number.isFinite(Number(this._autosaveSummary.units)) ? Number(this._autosaveSummary.units) : 0;
     if (this.autosaveBannerText) {
       this.autosaveBannerText.textContent = `SAVED MATCH FOUND — ${mapLabel} · ${clock} · ${bldgs} BLDG · ${units} UNITS`;
@@ -2325,7 +2380,7 @@ export class DialogsController {
    */
   getSkirmishOptions() {
     const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
-    const mapId = isProc ? 'procedural' : (this.lobbyState.mapId || 'rustbasin');
+    const mapId = isProc ? 'procedural' : this.lobbyState.mapId || 'rustbasin';
     const playerCount = this._getActivePlayerCount();
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
 
@@ -2333,8 +2388,8 @@ export class DialogsController {
       slotIndex: idx,
       isHuman: idx === 0,
       faction: resolveFaction(s.faction),
-      difficulty: idx === 0 ? 'normal' : (AI_DIFFICULTIES[s.difficulty] ? s.difficulty : 'normal'),
-      allianceTeam: Math.max(1, Math.min(6, Number(s.allianceTeam) || (idx + 1))),
+      difficulty: idx === 0 ? 'normal' : AI_DIFFICULTIES[s.difficulty] ? s.difficulty : 'normal',
+      allianceTeam: Math.max(1, Math.min(6, Number(s.allianceTeam) || idx + 1)),
       colorIndex: s.colorIndex ?? idx,
     }));
 
@@ -2409,7 +2464,7 @@ export class DialogsController {
         const dst = this.lobbyState.slots[i];
         if (src.faction) dst.faction = src.faction;
         if (src.difficulty) dst.difficulty = src.difficulty;
-        if (src.allianceTeam != null) dst.allianceTeam = Number(src.allianceTeam) || (i + 1);
+        if (src.allianceTeam != null) dst.allianceTeam = Number(src.allianceTeam) || i + 1;
         if (src.colorIndex != null) dst.colorIndex = Number(src.colorIndex);
       }
     } else {
@@ -2570,15 +2625,43 @@ export class DialogsController {
       { id: 'refinery', col: 1, row: 5.2, kind: 'building' },
       { id: 'wall', col: 1, row: 7.6, kind: 'building' },
 
-      { id: 'droidbay', col: 2, row: 1.4, kind: 'building', unlocks: [getDefShort(UNITS.droid, activeFaction), getDefShort(UNITS.rocket, activeFaction)] },
+      {
+        id: 'droidbay',
+        col: 2,
+        row: 1.4,
+        kind: 'building',
+        unlocks: [getDefShort(UNITS.droid, activeFaction), getDefShort(UNITS.rocket, activeFaction)],
+      },
       { id: 'silo', col: 2, row: 2.8, kind: 'building' },
       { id: 'alloysilo', col: 2, row: 3.9, kind: 'building' },
       { id: 'extractor', col: 2, row: 5.1, kind: 'building' },
-      { id: 'factory', col: 2, row: 6.4, kind: 'building', unlocks: [getDefShort(UNITS.harvester, activeFaction), getDefShort(UNITS.mcv, activeFaction), getDefShort(UNITS.scout, activeFaction), getDefShort(UNITS.flamer, activeFaction), getDefShort(UNITS.tank, activeFaction)] },
+      {
+        id: 'factory',
+        col: 2,
+        row: 6.4,
+        kind: 'building',
+        unlocks: [
+          getDefShort(UNITS.harvester, activeFaction),
+          getDefShort(UNITS.mcv, activeFaction),
+          getDefShort(UNITS.scout, activeFaction),
+          getDefShort(UNITS.flamer, activeFaction),
+          getDefShort(UNITS.tank, activeFaction),
+        ],
+      },
 
       { id: 'turret', col: 3, row: 0.4, kind: 'building' },
       { id: 'upg_rad_shield', col: 3, row: 1.5, kind: 'research' },
-      { id: 'radar', col: 3, row: 2.7, kind: 'building', unlocks: [getDefShort(UNITS.engineer, activeFaction), `+${getDefShort(UNITS.swarmer, activeFaction)}`, `+${getDefShort(UNITS.empwalker, activeFaction)}`] },
+      {
+        id: 'radar',
+        col: 3,
+        row: 2.7,
+        kind: 'building',
+        unlocks: [
+          getDefShort(UNITS.engineer, activeFaction),
+          `+${getDefShort(UNITS.swarmer, activeFaction)}`,
+          `+${getDefShort(UNITS.empwalker, activeFaction)}`,
+        ],
+      },
       { id: 'repairbay', col: 3, row: 6.4, kind: 'building' },
       { id: 'wallturret', col: 3, row: 7.6, kind: 'building' },
       { id: 'upg_wall_t2', col: 3, row: 8.7, kind: 'research' },
@@ -2591,7 +2674,17 @@ export class DialogsController {
       { id: 'upg_harv_boost', col: 4, row: 5.0, kind: 'research' },
       { id: 'hive', col: 4, row: 6.0, kind: 'building' },
       { id: 'upg_armor_hp', col: 4, row: 7.0, kind: 'research' },
-      { id: 'tech', col: 4, row: 8.0, kind: 'building', unlocks: [`+${getDefShort(UNITS.purge, activeFaction)}`, `+${getDefShort(UNITS.siege, activeFaction)}`, `+${getDefShort(UNITS.railgun, activeFaction)}`] },
+      {
+        id: 'tech',
+        col: 4,
+        row: 8.0,
+        kind: 'building',
+        unlocks: [
+          `+${getDefShort(UNITS.purge, activeFaction)}`,
+          `+${getDefShort(UNITS.siege, activeFaction)}`,
+          `+${getDefShort(UNITS.railgun, activeFaction)}`,
+        ],
+      },
 
       { id: 'emp_shockwave', col: 5, row: 0.0, kind: 'power' },
       { id: 'upg_ai_telemetry', col: 5, row: 1.5, kind: 'research' },
@@ -2646,7 +2739,8 @@ export class DialogsController {
     // Build lookup for nodes & SVG edges
     const nodeMap = new Map();
     const childrenMap = new Map();
-    const getDef = (kind, id) => (kind === 'building' ? BUILDINGS[id] : kind === 'research' ? RESEARCH[id] : POWERS[id]);
+    const getDef = (kind, id) =>
+      kind === 'building' ? BUILDINGS[id] : kind === 'research' ? RESEARCH[id] : POWERS[id];
 
     for (const spec of layoutRows) {
       const def = getDef(spec.kind, spec.id);
@@ -2741,11 +2835,12 @@ export class DialogsController {
         path.setAttribute('d', `M ${x0} ${y0} C ${x0 + dx} ${y0}, ${x1 - dx} ${y1}, ${x1} ${y1}`);
         const parentDone = parent.status === 'owned';
         const childDone = node.status === 'owned';
-        const cls = childDone && parentDone
-          ? 'edge-owned'
-          : (parentDone && (node.status === 'available' || node.status === 'active-q'))
-            ? 'edge-available'
-            : 'edge-locked';
+        const cls =
+          childDone && parentDone
+            ? 'edge-owned'
+            : parentDone && (node.status === 'available' || node.status === 'active-q')
+              ? 'edge-available'
+              : 'edge-locked';
         path.setAttribute('class', `tech-edge ${cls}`);
         path.dataset.from = parentId;
         path.dataset.to = node.id;
@@ -2774,40 +2869,46 @@ export class DialogsController {
       const n = nodeMap.get(id) || nodeMap.get('yard');
       if (!n) return;
       const { def, kind, status, statusLabel, prereq, unlocks } = n;
-      const costText = kind === 'power'
-        ? 'NO COST'
-        : `$${def.cost} VTX${def.alloyCost ? ` · ${def.alloyCost} ALLOY` : ''}`;
-      const pwrText = kind === 'building' && def.power
-        ? ` · ${def.power >= 0 ? `+${def.power}` : def.power}⚡`
-        : '';
-      const timeText = kind !== 'power' && def.buildTime
-        ? ` · ${def.buildTime}s`
-        : '';
+      const costText =
+        kind === 'power' ? 'NO COST' : `$${def.cost} VTX${def.alloyCost ? ` · ${def.alloyCost} ALLOY` : ''}`;
+      const pwrText = kind === 'building' && def.power ? ` · ${def.power >= 0 ? `+${def.power}` : def.power}⚡` : '';
+      const timeText = kind !== 'power' && def.buildTime ? ` · ${def.buildTime}s` : '';
       const prereqBadges = prereq.length
-        ? prereq.map((p) => {
-          const met = ownedBuildings.has(p) || isResearchDone(p);
-          const pDef = BUILDINGS[p] || RESEARCH[p] || UNITS[p];
-          const lbl = pDef ? getDefName(pDef, activeFaction) : p.toUpperCase();
-          return `<span class="tech-insp-req ${met ? 'met' : 'miss'}">${met ? '✓' : '✕'} ${lbl}</span>`;
-        }).join('')
+        ? prereq
+            .map((p) => {
+              const met = ownedBuildings.has(p) || isResearchDone(p);
+              const pDef = BUILDINGS[p] || RESEARCH[p] || UNITS[p];
+              const lbl = pDef ? getDefName(pDef, activeFaction) : p.toUpperCase();
+              return `<span class="tech-insp-req ${met ? 'met' : 'miss'}">${met ? '✓' : '✕'} ${lbl}</span>`;
+            })
+            .join('')
         : '<span class="tech-insp-req met">✓ ORBITAL DROP</span>';
-      const unitBadges = (unlocks && unlocks.length)
-        ? `<div class="tech-insp-unlocks">UNLOCKS: ${unlocks.map((u) => `<span>${u}</span>`).join('')}</div>`
-        : '';
+      const unitBadges =
+        unlocks && unlocks.length
+          ? `<div class="tech-insp-unlocks">UNLOCKS: ${unlocks.map((u) => `<span>${u}</span>`).join('')}</div>`
+          : '';
 
-      const canAct = Boolean(sim) && (
-        (kind === 'building' && def.buildable && typeof sim.canQueueProduction === 'function' && (sim.canQueueProduction(playerTeam, 'building', n.id) || team.readyBuilding === n.id))
-        || (kind === 'research' && typeof sim.canQueueResearch === 'function' && sim.canQueueResearch(playerTeam, n.id))
-        || (kind === 'power' && n.prereqsMet)
-      );
+      const canAct =
+        Boolean(sim) &&
+        ((kind === 'building' &&
+          def.buildable &&
+          typeof sim.canQueueProduction === 'function' &&
+          (sim.canQueueProduction(playerTeam, 'building', n.id) || team.readyBuilding === n.id)) ||
+          (kind === 'research' &&
+            typeof sim.canQueueResearch === 'function' &&
+            sim.canQueueResearch(playerTeam, n.id)) ||
+          (kind === 'power' && n.prereqsMet));
       const dShort = getDefShort(def, activeFaction);
       const dName = getDefName(def, activeFaction);
       const dDesc = getDefDesc(def, activeFaction);
-      const actLabel = kind === 'building'
-        ? (team.readyBuilding === n.id ? 'PLACE STRUCTURE' : `BUILD ${dShort}`)
-        : kind === 'research'
-          ? `RESEARCH ${dShort}`
-          : `ARM ${dShort}`;
+      const actLabel =
+        kind === 'building'
+          ? team.readyBuilding === n.id
+            ? 'PLACE STRUCTURE'
+            : `BUILD ${dShort}`
+          : kind === 'research'
+            ? `RESEARCH ${dShort}`
+            : `ARM ${dShort}`;
 
       this.techInspector.innerHTML = `
         <div class="tech-insp-left">
@@ -2909,9 +3010,8 @@ export class DialogsController {
       kindEl.textContent = n.kind === 'building' ? 'BLDG' : n.kind === 'research' ? 'TECH' : 'PWR';
       const costEl = document.createElement('span');
       costEl.className = 'tech-node-cost';
-      costEl.textContent = n.kind === 'power'
-        ? 'ABILITY'
-        : `$${n.def.cost}${n.def.alloyCost ? ` · ${n.def.alloyCost}A` : ''}`;
+      costEl.textContent =
+        n.kind === 'power' ? 'ABILITY' : `$${n.def.cost}${n.def.alloyCost ? ` · ${n.def.alloyCost}A` : ''}`;
       subRow.append(kindEl, costEl);
 
       info.append(top, subRow);
@@ -2969,11 +3069,8 @@ export class DialogsController {
       this.endgameTitle.style.color = victory ? '#a8ff4a' : '#ff463d';
     }
     if (this.endgameSubtitle) {
-      this.endgameSubtitle.textContent = reason || (
-        victory
-          ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED'
-          : 'ALL FRIENDLY STRUCTURES DESTROYED'
-      );
+      this.endgameSubtitle.textContent =
+        reason || (victory ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED' : 'ALL FRIENDLY STRUCTURES DESTROYED');
     }
 
     if (this.endgameStats) {
