@@ -1292,56 +1292,29 @@ test('Orbital Satellite Pass sweeps Fog of War & Alloy Smelter + Salvage Relay i
   assert.equal(sim.fog.isWorldVisible(sim.orbitalSat.x, sim.orbitalSat.z), true, 'Active Orbital Satellite must reveal Fog of War below');
 });
 
-// 23 (Test #25). Dev Mode: Free & Instant Build While Enforcing Normal Tech Tree Progression
-test('Dev Mode allows free & instant building/units/research at $0 while enforcing tech tree prerequisites', () => {
+// 23 (Test #25). Dev Mode Removed + Balanced Fortification Pricing Against Cannon-Wall Spam
+test('Dev Mode is removed and wall turret fortifications are cost/power balanced against cannon-wall spam', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, devMode: true });
-  const sw = sim.map.spawns[0];
+  assert.equal(sim.devMode, undefined, 'sim.devMode must no longer exist');
+  assert.equal(sim.setDevMode, undefined, 'sim.setDevMode must be removed');
+  assert.equal(sim.isFreeBuild, undefined, 'sim.isFreeBuild must be removed');
+
   sim.teams[0].credits = 0;
   sim.teams[0].alloy = 0;
+  assert.equal(sim.canQueueProduction(0, 'building', 'power'), false, 'Builds must never be free at $0 even if devMode option is passed');
 
-  // Tech tree prerequisites MUST still block un-unlocked tiers
-  assert.equal(sim.canQueueProduction(0, 'building', 'radar'), false, 'Radar requires Droid Bay prereq even in Dev Mode');
-  assert.equal(sim.canQueueProduction(0, 'building', 'repairbay'), false, 'Repair Depot requires Factory prereq even in Dev Mode');
-  assert.equal(sim.canQueueProduction(0, 'building', 'tech'), false, 'Tech Lab requires Factory + Radar prereq even in Dev Mode');
-  assert.equal(sim.canQueueResearch(0, 'upg_rad_shield'), false, 'Research still requires prereq building in Dev Mode');
+  // Perimeter walls & gates remain affordable; wall bastion turrets are high-cost/high-power anti-spam fortifications
+  assert.ok(BUILDINGS.wall.cost <= 80 && (BUILDINGS.wall.alloyCost || 0) === 0, 'Basic walls remain affordable');
+  assert.ok(BUILDINGS.wallgate.cost <= 150 && (BUILDINGS.wallgate.alloyCost || 0) === 0, 'Wall gates remain affordable');
+  assert.ok(BUILDINGS.wallturret.cost >= 700, `Wall bastion turret VTX cost must deter full-row spam (got ${BUILDINGS.wallturret.cost})`);
+  assert.ok((BUILDINGS.wallturret.alloyCost || 0) >= 150, `Wall bastion turret Alloy cost must deter spam (got ${BUILDINGS.wallturret.alloyCost})`);
+  assert.ok(BUILDINGS.wallturret.power <= -20, `Wall bastion turret power draw must be steep (got ${BUILDINGS.wallturret.power})`);
+  assert.equal(BUILDINGS.wallturret.requiresPower, true, 'Wall bastion turret must go offline during low power');
+  assert.equal(BUILDINGS.wallturret.continuousPlace, false, 'Wall bastion turret must not drag-paint continuous rows');
 
-  // Building unlocked via prereqs becomes ready INSTANTLY at $0 VTX / 0 Alloy (0 ticks!)
-  assert.equal(sim.canQueueProduction(0, 'building', 'power'), true, 'Unlocked Power Plant can queue at $0 in Dev Mode');
-  assert.equal(sim.queueProduction(0, 'building', 'power'), true);
-  assert.equal(sim.teams[0].readyBuilding, 'power', 'Power Plant must be ready immediately (0 ticks) in Dev Mode');
-  assert.equal(sim.teams[0].credits, 0);
-  assert.equal(sim.teams[0].alloy, 0);
-
-  // Cancel returns 0 refund in Dev Mode (no free cash exploit) and clears readyBuilding
-  assert.equal(sim.cancelProduction(0, 'building', 0), true);
-  assert.equal(sim.teams[0].readyBuilding, null);
-  assert.equal(sim.teams[0].credits, 0);
-  assert.equal(sim.teams[0].alloy, 0);
-
-  // Build prerequisites normally -> Dev Mode placed buildings finish rapidly (0.6s on-ground build); Factory + Radar unlock T2 units & research
-  const pwr = placeNearSpawn(sim, 0, 'power', {}, -6, -1);
-  assert.ok(pwr, 'Placing Power Plant succeeds in Dev Mode at $0');
-  assert.ok(pwr.buildDuration <= 0.65, `Dev Mode on-ground buildDuration must be <= 0.65s (got ${pwr.buildDuration})`);
-  for (let i = 0; i < 15; i++) sim.step(SIM_DT);
-  assert.equal(pwr.buildProgress, 1.0, 'Placed Dev Mode Power Plant completes within 0.6s');
-  const db = placeNearSpawn(sim, 0, 'droidbay', {}, -6, 2);
-  assert.ok(db);
-  for (let i = 0; i < 15; i++) sim.step(SIM_DT);
-  assert.equal(sim.canQueueProduction(0, 'building', 'radar'), true, 'Radar unlocks once Droid Bay finishes');
-  assert.ok(placeNearSpawn(sim, 0, 'radar', {}, 2, -5));
-  assert.ok(placeNearSpawn(sim, 0, 'factory', {}, -8, -5));
-  for (let i = 0; i < 15; i++) sim.step(SIM_DT);
-
-  const swarmersBefore = sim.units.filter((u) => u.team === 0 && u.type === 'swarmer').length;
-  assert.equal(sim.queueProduction(0, 'vehicle', 'swarmer'), true, 'Unlocked Hive Carrier spawns instantaneously at $0 VTX / 0 Alloy');
-  const swarmersAfter = sim.units.filter((u) => u.team === 0 && u.type === 'swarmer').length;
-  assert.equal(swarmersAfter, swarmersBefore + 1, 'Hive Carrier must spawn immediately (0 ticks) in Dev Mode');
-
-  const alloyBeforeResearch = sim.teams[0].alloy;
-  assert.equal(sim.queueResearch(0, 'upg_sat_optics'), true, 'Unlocked Sat-Link research completes instantaneously at $0');
-  assert.equal(sim.teams[0].research.has('upg_sat_optics'), true, 'Research must complete immediately (0 ticks) in Dev Mode');
-  assert.equal(sim.teams[0].credits, 0);
-  assert.equal(sim.teams[0].alloy, alloyBeforeResearch, 'Dev Mode research must deduct 0 Alloy');
+  const wallDps = BUILDINGS.wallturret.weapon.damage / BUILDINGS.wallturret.weapon.cooldown;
+  const bunkerDps = BUILDINGS.turret.weapon.damage / BUILDINGS.turret.weapon.cooldown;
+  assert.ok(wallDps < bunkerDps, `Wall turret DPS (${wallDps.toFixed(1)}) must stay below dedicated 2x2 Flak Bunker DPS (${bunkerDps.toFixed(1)})`);
 });
 
 // 24 (Test #26). Destructible City Building Obstacles & Collapse Path Clearing

@@ -138,7 +138,6 @@ export class HUDController {
     this.envPillEl = document.getElementById('env-status-pill');
     this.envIconEl = document.getElementById('env-status-icon');
     this.envTextEl = document.getElementById('env-status-text');
-    this.devModePill = document.getElementById('dev-mode-pill');
     this.btnTech = document.getElementById('btn-tech');
     this.btnSpeed = document.getElementById('btn-speed');
     this.btnPause = document.getElementById('btn-pause');
@@ -1127,7 +1126,6 @@ export class HUDController {
     const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p) || isResearchDone(p));
 
     const tierText = kind === 'research' ? 'RESEARCH' : `TIER ${def.tier || 1}`;
-    const freeBuild = Boolean(sim?.devMode);
     const effCost = kind === 'research'
       ? def.cost
       : typeof sim?.getEffectiveCost === 'function'
@@ -1137,7 +1135,7 @@ export class HUDController {
       ? `<span class="info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power}⚡</span>`
       : '';
     const alloyChip = (def.alloyCost || 0) > 0
-      ? `<span class="info-cost-chip alloy ${!freeBuild && alloy < def.alloyCost ? 'lack' : ''}">${freeBuild ? `FREE (${def.alloyCost})` : `${def.alloyCost} ALLOY`}</span>`
+      ? `<span class="info-cost-chip alloy ${alloy < def.alloyCost ? 'lack' : ''}">${def.alloyCost} ALLOY</span>`
       : '';
 
     card.innerHTML = `
@@ -1146,10 +1144,10 @@ export class HUDController {
         <span class="info-card-tier">${tierText}</span>
       </div>
       <div class="info-card-costs">
-        <span class="info-cost-chip vtx ${!freeBuild && credits < effCost ? 'lack' : ''}">${freeBuild ? 'FREE ($0)' : `$${effCost} VTX`}</span>
+        <span class="info-cost-chip vtx ${credits < effCost ? 'lack' : ''}">$${effCost} VTX</span>
         ${alloyChip}
         ${pwrChip}
-        <span class="info-cost-chip time">${freeBuild ? 'INSTANT' : `${def.buildTime}s`}</span>
+        <span class="info-cost-chip time">${def.buildTime}s</span>
       </div>
       <p class="info-card-desc">${getDefDesc(def, factionDef?.id || team.faction || 'ironbloom')}</p>
       ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
@@ -1267,7 +1265,6 @@ export class HUDController {
         this.envPillEl.classList.toggle('is-storm', isStorm);
       }
     }
-    this._setHidden('devPill', this.devModePill, !Boolean(sim.devMode));
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     let harvCount = 0;
@@ -1642,7 +1639,6 @@ export class HUDController {
       return { pct, count };
     };
 
-    const freeBuild = Boolean(sim.devMode);
     const localFactionId = team.faction || team.factionId || 'ironbloom';
     const factionCostMult = FACTIONS[localFactionId]?.costMult ?? 1.0;
     for (const entry of this._cards.values()) {
@@ -1655,8 +1651,8 @@ export class HUDController {
         : typeof sim.getEffectiveCost === 'function'
           ? sim.getEffectiveCost(playerTeam, def.cost)
           : Math.round(def.cost * factionCostMult);
-      const affordable = freeBuild || (credits >= effCost && alloy >= (def.alloyCost || 0));
-      const costText = freeBuild ? 'FREE' : `$${effCost}`;
+      const affordable = credits >= effCost && alloy >= (def.alloyCost || 0);
+      const costText = `$${effCost}`;
 
       let pct = 0;
       let count = 0;

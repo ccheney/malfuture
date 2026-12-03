@@ -377,18 +377,18 @@ export class ExpansionHud {
     return `
       <div class="mutator-panel" data-mutator-panel>
         <div class="mutator-head">
-          <span class="mutator-title">TACTICAL MUTATORS</span>
+          <span class="mutator-title">Tactical Mutators</span>
           <div class="mutator-head-right">
-            <span class="mutator-meta">EXPANSION RULES</span>
-            <button type="button" class="comic-btn mutator-reset-btn" data-mutator-reset title="Reset mutators to standard defaults">DEFAULT</button>
+            <span class="mutator-meta">Match Rules</span>
+            <button type="button" class="comic-btn mutator-reset-btn" data-mutator-reset title="Reset mutators to standard defaults">Reset Defaults</button>
           </div>
         </div>
         <div class="mutator-grid">
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-relics">SINGULARITY RELICS</label>
-                <span class="mutator-sub">Cores &amp; Vault Tiers</span>
+                <label class="mutator-label" for="mut-relics">Singularity Relics</label>
+                <span class="mutator-sub">Ancient orbital cores &amp; vault tiers</span>
               </div>
               <input type="checkbox" id="mut-relics" class="mutator-switch" data-mutator="relics"${m.relics ? ' checked' : ''}>
             </div>
@@ -397,8 +397,8 @@ export class ExpansionHud {
           <div class="mutator-item${m.relics ? '' : ' is-disabled'}" data-mutator-item="relicVictory">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-relic-victory">RELIC VICTORY</label>
-                <span class="mutator-sub">300s Ascendance</span>
+                <label class="mutator-label" for="mut-relic-victory">Relic Victory</label>
+                <span class="mutator-sub">300s ascendance countdown win condition</span>
               </div>
               <input type="checkbox" id="mut-relic-victory" class="mutator-switch" data-mutator="relicVictory"${m.relicVictory ? ' checked' : ''}${m.relics ? '' : ' disabled'}>
             </div>
@@ -407,8 +407,8 @@ export class ExpansionHud {
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-bridges">DESTR. BRIDGES</label>
-                <span class="mutator-sub">Span Collapse &amp; Holo</span>
+                <label class="mutator-label" for="mut-bridges">Destructible Bridges</label>
+                <span class="mutator-sub">Bridge collapse &amp; Sapper holo-repairs</span>
               </div>
               <input type="checkbox" id="mut-bridges" class="mutator-switch" data-mutator="bridges"${m.bridges ? ' checked' : ''}>
             </div>
@@ -417,22 +417,28 @@ export class ExpansionHud {
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-sacred">SACRED RESONATORS</label>
-                <span class="mutator-sub">3-Spire KOTH Hold</span>
+                <label class="mutator-label" for="mut-sacred">Sacred Resonators</label>
+                <span class="mutator-sub">3-spire King-of-the-Hill control victory</span>
               </div>
               <input type="checkbox" id="mut-sacred" class="mutator-switch" data-mutator="sacredVictory"${m.sacredVictory ? ' checked' : ''}>
             </div>
           </div>
 
           <div class="mutator-item">
-            <span class="mutator-label">SUPPLY CACHES</span>
+            <div class="mutator-label-wrap">
+              <span class="mutator-label">Supply Caches</span>
+              <span class="mutator-sub">Salvage drop frequency across sectors</span>
+            </div>
             <div class="mutator-seg-group" role="group" aria-label="Supply Caches">
               ${renderSeg('caches', CACHE_MODES, m.caches)}
             </div>
           </div>
 
           <div class="mutator-item">
-            <span class="mutator-label">CATACLYSM DISASTERS</span>
+            <div class="mutator-label-wrap">
+              <span class="mutator-label">Cataclysm Disasters</span>
+              <span class="mutator-sub">Orbital crashes &amp; seismic events</span>
+            </div>
             <div class="mutator-seg-group" role="group" aria-label="Cataclysm Disasters">
               ${renderSeg('disasters', DISASTER_MODES, m.disasters)}
             </div>

@@ -1135,9 +1135,8 @@ export class HudV2 {
 
     const credits = Number(team.credits ?? 0);
     const alloy = Number(team.alloy ?? 0);
-    const freeBuild = Boolean(sim.devMode);
-    this._setDisabled('buyDis', this.btnBuyAlloy, !freeBuild && credits < cost100);
-    this._setDisabled('sellDis', this.btnSellAlloy, !freeBuild && alloy < 100);
+    this._setDisabled('buyDis', this.btnBuyAlloy, credits < cost100);
+    this._setDisabled('sellDis', this.btnSellAlloy, alloy < 100);
     this._setTitle('buyTip', this.btnBuyAlloy, `Buy 100 Alloy for ${cost100} VTX`);
     this._setTitle('sellTip', this.btnSellAlloy, `Sell 100 Alloy for ~${sell100} VTX`);
   }
@@ -1367,7 +1366,6 @@ export class HudV2 {
     }
 
     const playerCredits = Number(team.credits ?? 0);
-    const freeBuild = Boolean(sim.devMode);
     for (const other of others) {
       const targetId = other.id ?? teams.indexOf(other);
       const refs = this._diploRowMap.get(targetId);
@@ -1395,7 +1393,7 @@ export class HudV2 {
       if (bounty > 0) {
         this._setText(`diploBntTxt_${targetId}`, refs.bountyBadge, `$${Math.round(bounty)} BOUNTY`);
       }
-      this._setDisabled(`diploBntDis_${targetId}`, refs.bountyBtn, defeated || (!freeBuild && playerCredits < 300));
+      this._setDisabled(`diploBntDis_${targetId}`, refs.bountyBtn, defeated || playerCredits < 300);
     }
   }
 

@@ -129,7 +129,6 @@
           <span id="env-status-icon" class="env-icon" aria-hidden="true">☀</span>
           <span id="env-status-text">DAY · CLEAR</span>
         </div>
-        <span id="dev-mode-pill" class="dev-pill" hidden title="Dev Mode Active: All Tech Tree unlocks normally, all builds/research are FREE ($0)">FREE BUILD</span>
         <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Click or B)">
           <span class="alert-dot" aria-hidden="true"></span>
           <span id="alert-text">ALL SYSTEMS NOMINAL</span>
@@ -437,20 +436,18 @@
   <!-- Skirmish & Custom Match Lobby Modal -->
   <dialog id="skirmish-dialog" class="comic-dialog skirmish-dialog" aria-labelledby="skirmish-title">
     <div id="main-menu" class="dialog-chrome lobby-chrome">
-      <div class="dialog-banner halftone-bg lobby-banner">
+      <div class="dialog-banner lobby-banner">
         <div class="lobby-banner-left">
-          <div class="banner-kicker">ORBITAL SILO FRACTURE // +50Y · TACTICAL SKIRMISH COMMAND</div>
           <div class="lobby-title-row">
             <h1 id="skirmish-title" class="comic-title lobby-title">MALFUTURE</h1>
-            <p class="banner-sub lobby-sub">VITRIX EXTRACTION &amp; ASYMMETRIC WARFARE</p>
+            <p class="banner-sub lobby-sub">Skirmish Setup</p>
           </div>
         </div>
         <div class="lobby-banner-right">
           <div id="lobby-mode-toggle" class="lobby-mode-toggle" role="tablist" aria-label="Lobby Mode">
-            <button type="button" role="tab" id="btn-mode-solo" class="lobby-mode-btn" data-mode="solo" aria-selected="true" tabindex="0">SOLO SKIRMISH</button>
-            <button type="button" role="tab" id="btn-mode-mp" class="lobby-mode-btn" data-mode="multiplayer" aria-selected="false" tabindex="-1">MULTIPLAYER (P2P)</button>
+            <button type="button" role="tab" id="btn-mode-solo" class="lobby-mode-btn" data-mode="solo" aria-selected="true" tabindex="0">Solo Skirmish</button>
+            <button type="button" role="tab" id="btn-mode-mp" class="lobby-mode-btn" data-mode="multiplayer" aria-selected="false" tabindex="-1">Multiplayer (P2P)</button>
           </div>
-          <div id="lobby-summary-pill" class="lobby-summary-pill" aria-live="polite">2P · RUSTBASIN GULCH · FFA · $3,000</div>
         </div>
       </div>
 
@@ -461,8 +458,8 @@
             <span id="autosave-banner-text" class="autosave-banner-text">SAVED MATCH FOUND</span>
           </div>
           <div class="autosave-banner-actions">
-            <button type="button" id="btn-discard-autosave" class="comic-btn autosave-discard-btn">DISCARD</button>
-            <button type="button" id="btn-resume-autosave" class="comic-btn dialog-btn primary autosave-resume-btn">RESUME MATCH</button>
+            <button type="button" id="btn-discard-autosave" class="comic-btn autosave-discard-btn">Discard</button>
+            <button type="button" id="btn-resume-autosave" class="comic-btn dialog-btn primary autosave-resume-btn">Resume Match</button>
           </div>
         </div>
 
@@ -470,56 +467,56 @@
         <section id="mp-bar" class="mp-bar" hidden aria-label="Peer-to-Peer Multiplayer Connection">
           <div id="mp-offline-card" class="mp-row">
             <div class="mp-field-inline">
-              <label for="mp-callsign" class="mp-inline-label">CALLSIGN</label>
+              <label for="mp-callsign" class="mp-inline-label">Callsign</label>
               <input type="text" id="mp-callsign" class="lobby-seed-input mp-callsign-input" value="Commander" maxlength="18" spellcheck="false" autocomplete="off" placeholder="Commander">
             </div>
-            <button type="button" id="btn-mp-host" class="comic-btn dialog-btn primary mp-action-btn">HOST GAME</button>
+            <button type="button" id="btn-mp-host" class="comic-btn dialog-btn primary mp-action-btn">Host Game</button>
             <div class="mp-divider" aria-hidden="true"></div>
             <div class="mp-field-inline">
-              <label for="mp-room-input" class="mp-inline-label">ROOM CODE</label>
+              <label for="mp-room-input" class="mp-inline-label">Room Code</label>
               <input type="text" id="mp-room-input" class="lobby-seed-input mp-room-input" maxlength="12" spellcheck="false" autocomplete="off" placeholder="MALF-XXXX">
             </div>
-            <button type="button" id="btn-mp-join" class="comic-btn mp-action-btn mp-join-btn">JOIN GAME</button>
+            <button type="button" id="btn-mp-join" class="comic-btn mp-action-btn mp-join-btn">Join Game</button>
             <button type="button" id="btn-mp-sdp-toggle" class="comic-btn mp-sdp-toggle-btn" aria-expanded="false" title="Direct Offline SDP Handshake for firewalled networks">SDP ▾</button>
           </div>
 
           <div id="mp-live-bar" class="mp-row mp-live-row" hidden>
             <div class="mp-live-left">
               <button type="button" id="mp-room-code-badge" class="mp-room-badge" title="Click to copy Room Code">MALF-XXXX</button>
-              <button type="button" id="btn-mp-copy-code" class="comic-btn mp-mini-btn">COPY CODE</button>
-              <button type="button" id="btn-mp-copy-link" class="comic-btn mp-mini-btn">COPY INVITE LINK</button>
-              <span id="mp-status-pill" class="mp-status-pill" aria-live="polite">HOSTING · 1/2 · 0ms</span>
+              <button type="button" id="btn-mp-copy-code" class="comic-btn mp-mini-btn">Copy Code</button>
+              <button type="button" id="btn-mp-copy-link" class="comic-btn mp-mini-btn">Copy Invite</button>
+              <span id="mp-status-pill" class="mp-status-pill" aria-live="polite">Hosting · 1/2 · 0ms</span>
             </div>
             <div class="mp-live-right">
               <div class="mp-field-inline">
-                <label for="mp-callsign-live" class="mp-inline-label">CALLSIGN</label>
+                <label for="mp-callsign-live" class="mp-inline-label">Callsign</label>
                 <input type="text" id="mp-callsign-live" class="lobby-seed-input mp-callsign-live-input" value="Commander" maxlength="18" spellcheck="false" autocomplete="off" placeholder="Commander">
               </div>
-              <button type="button" id="btn-mp-sdp-toggle-live" class="comic-btn mp-mini-btn" aria-expanded="false" title="Direct Offline SDP Handshake">DIRECT SDP ▾</button>
-              <button type="button" id="btn-mp-leave" class="comic-btn mp-mini-btn danger-btn">LEAVE ROOM</button>
+              <button type="button" id="btn-mp-sdp-toggle-live" class="comic-btn mp-mini-btn" aria-expanded="false" title="Direct Offline SDP Handshake">Direct SDP ▾</button>
+              <button type="button" id="btn-mp-leave" class="comic-btn mp-mini-btn danger-btn">Leave Room</button>
             </div>
           </div>
 
           <div id="mp-sdp-drawer" class="mp-sdp-drawer" hidden>
             <div class="mp-sdp-col">
               <div class="mp-sdp-head">
-                <span>1. HOST: CREATE OFFER TOKEN</span>
-                <button type="button" id="btn-mp-manual-offer" class="comic-btn mp-mini-btn">CREATE OFFER</button>
+                <span>1. Host: Create Offer</span>
+                <button type="button" id="btn-mp-manual-offer" class="comic-btn mp-mini-btn">Create Offer</button>
               </div>
               <textarea id="mp-manual-offer-out" class="mp-sdp-text" rows="2" readonly placeholder="Click Create Offer to generate MF-OFFER-... token"></textarea>
             </div>
             <div class="mp-sdp-col">
               <div class="mp-sdp-head">
-                <span>2. GUEST: PASTE OFFER → ANSWER</span>
-                <button type="button" id="btn-mp-manual-accept" class="comic-btn mp-mini-btn">ACCEPT OFFER</button>
+                <span>2. Guest: Paste Offer → Answer</span>
+                <button type="button" id="btn-mp-manual-accept" class="comic-btn mp-mini-btn">Accept Offer</button>
               </div>
               <textarea id="mp-manual-offer-in" class="mp-sdp-text" rows="1" placeholder="Paste MF-OFFER-... here"></textarea>
               <textarea id="mp-manual-answer-out" class="mp-sdp-text" rows="1" readonly placeholder="Generated MF-ANSWER-... appears here"></textarea>
             </div>
             <div class="mp-sdp-col">
               <div class="mp-sdp-head">
-                <span>3. HOST: PASTE ANSWER → CONNECT</span>
-                <button type="button" id="btn-mp-manual-complete" class="comic-btn mp-mini-btn">COMPLETE</button>
+                <span>3. Host: Paste Answer → Connect</span>
+                <button type="button" id="btn-mp-manual-complete" class="comic-btn mp-mini-btn">Complete</button>
               </div>
               <textarea id="mp-manual-answer-in" class="mp-sdp-text" rows="2" placeholder="Paste Guest MF-ANSWER-... here"></textarea>
             </div>
@@ -527,12 +524,84 @@
         </section>
 
         <div class="lobby-grid">
-          <!-- Left Column: Theater, Pre-Built / Procedural Map Selector & Live Tactical Preview -->
+          <!-- Left Column: Commanders, Faction Brief, Starting Credits & Tactical Mutators Tab -->
+          <div class="lobby-col lobby-col-roster">
+            <div id="lobby-left-tabs" class="lobby-left-tablist" role="tablist" aria-label="Match Configuration">
+              <button type="button" role="tab" id="tab-lobby-setup" class="lobby-left-tab" data-left-tab="setup" aria-selected="true" tabindex="0">Commanders &amp; Rules</button>
+              <button type="button" role="tab" id="tab-lobby-mutators" class="lobby-left-tab" data-left-tab="mutators" aria-selected="false" tabindex="-1">Tactical Mutators</button>
+            </div>
+
+            <div id="lobby-setup-pane" class="lobby-left-pane" role="tabpanel" aria-labelledby="tab-lobby-setup">
+              <section class="lobby-panel lobby-roster-panel" aria-label="Commanders">
+                <div class="lobby-panel-head">
+                  <span class="lobby-panel-title">Commanders <span id="lobby-roster-count" class="lobby-roster-count">2 slots</span></span>
+                  <div id="lobby-team-presets" class="lobby-team-presets" role="group" aria-label="Alliance Presets"></div>
+                </div>
+                <div class="lobby-roster-cols" aria-hidden="true">
+                  <span>Commander</span>
+                  <span>Faction</span>
+                  <span>Difficulty</span>
+                  <span>Team</span>
+                </div>
+                <div id="lobby-roster-list" class="lobby-roster-list"></div>
+              </section>
+
+              <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief" aria-label="Selected Faction Brief" aria-live="polite"></section>
+
+              <section id="mp-chat-panel" class="lobby-panel mp-chat-panel" hidden aria-label="Multiplayer Lobby Chat">
+                <div id="mp-chat-log" class="mp-chat-log" role="log" aria-live="polite"></div>
+                <div class="mp-chat-input-row">
+                  <input type="text" id="mp-chat-input" class="lobby-seed-input mp-chat-input" maxlength="200" autocomplete="off" placeholder="Send lobby message (Enter)...">
+                  <button type="button" id="btn-mp-chat-send" class="comic-btn mp-mini-btn">Send</button>
+                </div>
+              </section>
+
+              <section class="lobby-panel lobby-options-panel" aria-label="Match Options">
+                <div class="lobby-credits-block">
+                  <span class="lobby-opt-label">Starting Credits</span>
+                  <div id="lobby-credits-group" class="lobby-seg-group" role="group" aria-label="Starting Credits">
+                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="1000" aria-pressed="false">$1,000</button>
+                    <button type="button" class="comic-btn lobby-seg-btn active" data-credits="1500" aria-pressed="true">$1,500</button>
+                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="3000" aria-pressed="false">$3,000</button>
+                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="7500" aria-pressed="false">$7,500</button>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div id="lobby-mutators-pane" class="lobby-left-pane lobby-mutators-pane" role="tabpanel" aria-labelledby="tab-lobby-mutators" hidden>
+              <div id="lobby-mutators-host" class="lobby-mutators-host"></div>
+            </div>
+          </div>
+
+          <!-- Right Column: Live Map Hero Preview on Top + Clean Battlefield Picker Below -->
           <div class="lobby-col lobby-col-map">
-            <section class="lobby-panel lobby-theater-panel" aria-label="Theater and Map Selection">
+            <section class="lobby-panel lobby-preview-panel" aria-label="Selected Map Preview">
+              <div class="lobby-preview-wrap">
+                <div class="lobby-preview-canvas-frame">
+                  <canvas id="lobby-map-preview" width="240" height="240" aria-label="Live Tactical Minimap Preview"></canvas>
+                  <div class="minimap-corner tl" aria-hidden="true"></div>
+                  <div class="minimap-corner tr" aria-hidden="true"></div>
+                  <div class="minimap-corner bl" aria-hidden="true"></div>
+                  <div class="minimap-corner br" aria-hidden="true"></div>
+                  <span id="lobby-preview-badge" class="lobby-preview-badge">2P · Wasteland</span>
+                </div>
+                <div class="lobby-preview-intel">
+                  <div class="lobby-preview-head">
+                    <strong id="lobby-preview-name">Rustbasin Gulch</strong>
+                    <span id="lobby-preview-tag" class="lobby-tag-chip">Classic Valley</span>
+                  </div>
+                  <p id="lobby-preview-desc" class="lobby-preview-desc">Overgrown terracotta ridges flanking a luminous acid-seep valley with twin bridge crossings.</p>
+                  <dl id="lobby-preview-specs" class="lobby-preview-specs"></dl>
+                  <div id="lobby-spawn-legend" class="lobby-spawn-legend" aria-label="Spawn Locations"></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="lobby-panel lobby-theater-panel" aria-label="Battlefield Map Selection">
               <div class="lobby-panel-head">
-                <span class="lobby-panel-title">THEATER &amp; MAP SELECTION</span>
-                <span class="lobby-panel-meta">192×192 SECTOR</span>
+                <span class="lobby-panel-title">Battlefield Map</span>
+                <span class="lobby-panel-meta">192×192 Sector</span>
               </div>
 
               <div id="lobby-map-tabs" class="lobby-tablist" role="tablist" aria-label="Map Category">
@@ -540,7 +609,7 @@
                 <button type="button" role="tab" id="tab-map-3p" class="lobby-tab" data-category="3" aria-selected="false" tabindex="-1">3P</button>
                 <button type="button" role="tab" id="tab-map-4p" class="lobby-tab" data-category="4" aria-selected="false" tabindex="-1">4P</button>
                 <button type="button" role="tab" id="tab-map-6p" class="lobby-tab" data-category="6" aria-selected="false" tabindex="-1">6P</button>
-                <button type="button" role="tab" id="tab-map-procedural" class="lobby-tab lobby-tab-proc" data-category="procedural" aria-selected="false" tabindex="-1">CUSTOM PROCEDURAL</button>
+                <button type="button" role="tab" id="tab-map-procedural" class="lobby-tab lobby-tab-proc" data-category="procedural" aria-selected="false" tabindex="-1">Custom Seed</button>
               </div>
 
               <div id="lobby-prebuilt-panel" class="lobby-tabpanel" role="tabpanel" aria-labelledby="tab-map-2p">
@@ -550,7 +619,7 @@
               <div id="lobby-procedural-panel" class="lobby-tabpanel" role="tabpanel" aria-labelledby="tab-map-procedural" hidden>
                 <div class="proc-controls-grid">
                   <div class="proc-field proc-field-wide">
-                    <span class="proc-label">PLAYER COUNT</span>
+                    <span class="proc-label">Player Count</span>
                     <div id="proc-players-group" class="lobby-seg-group" role="group" aria-label="Procedural Player Count">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-players="2" aria-pressed="true">2P</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-players="3" aria-pressed="false">3P</button>
@@ -560,7 +629,7 @@
                   </div>
 
                   <div class="proc-field">
-                    <label for="proc-theme" class="proc-label">BIOME THEME</label>
+                    <label for="proc-theme" class="proc-label">Biome Theme</label>
                     <select id="proc-theme" name="procTheme" class="lobby-select">
                       <option value="megacity" selected>Megacity</option>
                       <option value="wasteland">Wasteland</option>
@@ -570,7 +639,7 @@
                   </div>
 
                   <div class="proc-field">
-                    <label for="proc-resources" class="proc-label">RESOURCE RICHNESS</label>
+                    <label for="proc-resources" class="proc-label">Vitrix Richness</label>
                     <select id="proc-resources" name="procResources" class="lobby-select">
                       <option value="scarce">Scarce</option>
                       <option value="standard" selected>Standard</option>
@@ -580,7 +649,7 @@
                   </div>
 
                   <div class="proc-field">
-                    <label for="proc-urban" class="proc-label">URBAN DENSITY</label>
+                    <label for="proc-urban" class="proc-label">Urban Density</label>
                     <select id="proc-urban" name="procUrban" class="lobby-select">
                       <option value="sparse">Sparse</option>
                       <option value="standard" selected>Standard</option>
@@ -589,7 +658,7 @@
                   </div>
 
                   <div class="proc-field">
-                    <label for="proc-water" class="proc-label">ACID / WATER</label>
+                    <label for="proc-water" class="proc-label">Acid &amp; Water</label>
                     <select id="proc-water" name="procWater" class="lobby-select">
                       <option value="dry">Dry</option>
                       <option value="rivers" selected>Rivers</option>
@@ -598,100 +667,32 @@
                   </div>
 
                   <div class="proc-field proc-field-wide">
-                    <label for="proc-seed" class="proc-label">MAP SEED</label>
+                    <label for="proc-seed" class="proc-label">Map Seed</label>
                     <div class="proc-seed-row">
                       <input type="text" id="proc-seed" name="procSeed" class="lobby-seed-input" value="1337" maxlength="16" spellcheck="false" autocomplete="off">
-                      <button type="button" id="btn-proc-randomize" class="comic-btn proc-rand-btn" title="Generate Random Map Seed">🎲 RANDOMIZE</button>
+                      <button type="button" id="btn-proc-randomize" class="comic-btn proc-rand-btn" title="Generate Random Map Seed">🎲 Randomize</button>
                     </div>
                   </div>
                 </div>
               </div>
-            </section>
-
-            <section class="lobby-panel lobby-preview-panel" aria-label="Live Tactical Map Preview">
-              <div class="lobby-preview-wrap">
-                <div class="lobby-preview-canvas-frame">
-                  <canvas id="lobby-map-preview" width="240" height="240" aria-label="Live Tactical Minimap Preview"></canvas>
-                  <div class="minimap-corner tl" aria-hidden="true"></div>
-                  <div class="minimap-corner tr" aria-hidden="true"></div>
-                  <div class="minimap-corner bl" aria-hidden="true"></div>
-                  <div class="minimap-corner br" aria-hidden="true"></div>
-                  <span id="lobby-preview-badge" class="lobby-preview-badge">2P · WASTELAND</span>
-                </div>
-                <div class="lobby-preview-intel">
-                  <div class="lobby-preview-head">
-                    <strong id="lobby-preview-name">RUSTBASIN GULCH</strong>
-                    <span id="lobby-preview-tag" class="lobby-tag-chip">CLASSIC VALLEY</span>
-                  </div>
-                  <p id="lobby-preview-desc" class="lobby-preview-desc">Overgrown terracotta ridges flanking a luminous acid-seep valley with twin bridge crossings.</p>
-                  <dl id="lobby-preview-specs" class="lobby-preview-specs"></dl>
-                  <div id="lobby-spawn-legend" class="lobby-spawn-legend" aria-label="Spawn Locations"></div>
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <!-- Right Column: Player & AI Roster, Faction Brief & Match Settings -->
-          <div class="lobby-col lobby-col-roster">
-            <section class="lobby-panel lobby-roster-panel" aria-label="Commander Roster">
-              <div class="lobby-panel-head">
-                <span class="lobby-panel-title">COMMANDER ROSTER <span id="lobby-roster-count" class="lobby-roster-count">2 SLOTS</span></span>
-                <div id="lobby-team-presets" class="lobby-team-presets" role="group" aria-label="Alliance Presets"></div>
-              </div>
-              <div class="lobby-roster-cols" aria-hidden="true">
-                <span>COMMANDER</span>
-                <span>FACTION</span>
-                <span>AI LEVEL</span>
-                <span>ALLIANCE</span>
-              </div>
-              <div id="lobby-roster-list" class="lobby-roster-list"></div>
-            </section>
-
-            <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief" aria-label="Selected Faction Brief" aria-live="polite"></section>
-
-            <section id="mp-chat-panel" class="lobby-panel mp-chat-panel" hidden aria-label="Multiplayer Lobby Chat">
-              <div id="mp-chat-log" class="mp-chat-log" role="log" aria-live="polite"></div>
-              <div class="mp-chat-input-row">
-                <input type="text" id="mp-chat-input" class="lobby-seed-input mp-chat-input" maxlength="200" autocomplete="off" placeholder="Send lobby message (Enter)...">
-                <button type="button" id="btn-mp-chat-send" class="comic-btn mp-mini-btn">SEND</button>
-              </div>
-            </section>
-
-            <section class="lobby-panel lobby-options-panel" aria-label="Match Options">
-              <div class="lobby-options-row">
-                <div class="lobby-credits-block">
-                  <span class="lobby-opt-label">STARTING CREDITS</span>
-                  <div id="lobby-credits-group" class="lobby-seg-group" role="group" aria-label="Starting Credits">
-                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="1000" aria-pressed="false">$1,000</button>
-                    <button type="button" class="comic-btn lobby-seg-btn active" data-credits="1500" aria-pressed="true">$1,500</button>
-                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="3000" aria-pressed="false">$3,000</button>
-                    <button type="button" class="comic-btn lobby-seg-btn" data-credits="7500" aria-pressed="false">$7,500</button>
-                  </div>
-                </div>
-
-                <div class="lobby-dev-block">
-                  <label for="menu-dev-mode" class="switch-label dev-label">DEV MODE (FREE)</label>
-                  <input type="checkbox" switch id="menu-dev-mode" class="pf-switch">
-                </div>
-              </div>
-              <div id="lobby-mutators-host" class="lobby-mutators-host"></div>
             </section>
           </div>
         </div>
 
         <div class="dialog-actions lobby-actions">
           <div class="lobby-actions-left">
-            <button type="button" id="btn-lobby-settings" class="comic-btn dialog-btn secondary">⚙ SETTINGS</button>
-            <button type="button" id="btn-lobby-help" class="comic-btn dialog-btn secondary">FIELD MANUAL</button>
-            <button type="button" id="btn-lobby-surrender" class="comic-btn dialog-btn danger surrender-btn" hidden>SURRENDER</button>
+            <button type="button" id="btn-lobby-settings" class="comic-btn dialog-btn secondary">⚙ Settings</button>
+            <button type="button" id="btn-lobby-help" class="comic-btn dialog-btn secondary">Field Manual</button>
+            <button type="button" id="btn-lobby-surrender" class="comic-btn dialog-btn danger surrender-btn" hidden>Surrender</button>
           </div>
           <div class="lobby-actions-right">
-            <span id="mp-offline-hint" class="mp-footer-hint" hidden>HOST OR JOIN A P2P ROOM ABOVE</span>
-            <span id="mp-guest-wait-label" class="mp-footer-hint" hidden>WAITING FOR HOST TO LAUNCH...</span>
-            <button type="button" id="btn-mp-ready" class="comic-btn dialog-btn secondary" hidden>READY</button>
-            <button type="button" id="btn-mp-launch" class="comic-btn dialog-btn primary lobby-deploy-btn" hidden>LAUNCH MULTIPLAYER MATCH</button>
-            <button type="submit" id="btn-resume-skirmish" value="cancel" class="comic-btn dialog-btn secondary" hidden>RESUME BATTLE</button>
-            <button type="submit" id="btn-deploy-skirmish" value="deploy" class="comic-btn dialog-btn primary lobby-deploy-btn" autofocus>DEPLOY SKIRMISH</button>
+            <div id="lobby-summary-pill" class="lobby-summary-pill" aria-live="polite">2P · Rustbasin Gulch · 1v1 · $1,500</div>
+            <span id="mp-offline-hint" class="mp-footer-hint" hidden>Host or join a P2P room above</span>
+            <span id="mp-guest-wait-label" class="mp-footer-hint" hidden>Waiting for host to launch...</span>
+            <button type="button" id="btn-mp-ready" class="comic-btn dialog-btn secondary" hidden>Ready</button>
+            <button type="button" id="btn-mp-launch" class="comic-btn dialog-btn primary lobby-deploy-btn" hidden>Launch Match</button>
+            <button type="submit" id="btn-resume-skirmish" value="cancel" class="comic-btn dialog-btn secondary" hidden>Resume Battle</button>
+            <button type="submit" id="btn-deploy-skirmish" value="deploy" class="comic-btn dialog-btn primary lobby-deploy-btn" autofocus>Deploy Skirmish</button>
           </div>
         </div>
       </form>
@@ -846,7 +847,7 @@
           </section>
 
           <section class="help-block settings-block">
-            <h2>GRAPHICS, SIM &amp; DEV MODE</h2>
+            <h2>GRAPHICS &amp; SIMULATION</h2>
             <div class="setting-switch-row">
               <span class="switch-label">GRAPHICS QUALITY</span>
               <div id="set-quality" class="quality-group" role="group" aria-label="Graphics Quality">
@@ -897,10 +898,6 @@
             <div class="setting-switch-row">
               <label for="set-show-debug" class="switch-label">TELEMETRY HUD OVERLAY</label>
               <input type="checkbox" switch id="set-show-debug" class="pf-switch">
-            </div>
-            <div class="setting-switch-row dev-switch-row">
-              <label for="set-dev-mode" class="switch-label dev-label">DEV MODE (FREE &amp; INSTANT)</label>
-              <input type="checkbox" switch id="set-dev-mode" class="pf-switch">
             </div>
             <div class="setting-btn-row">
               <button type="button" id="btn-settings-reset" class="comic-btn strip-btn danger-btn">RESET DEFAULTS</button>

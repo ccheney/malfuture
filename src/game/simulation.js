@@ -214,7 +214,6 @@ export class Simulation {
       difficulty = 'normal',
       seed = providedMap?.seed ?? 1337,
       enableAI = true,
-      devMode = false,
       slots = null,
       startingCredits = STARTING_CREDITS,
       localTeam = options.playerTeam ?? 0,
@@ -222,7 +221,6 @@ export class Simulation {
       mutators = null,
     } = options;
 
-    this.devMode = Boolean(devMode);
     this.isNetClient = Boolean(isNetClient);
     this.mutators = {
       ...MUTATOR_DEFAULTS,
@@ -2521,8 +2519,8 @@ export class Simulation {
     b.maxHp = newMax;
 
     if (b.type === 'wallturret' && def.weapon && b.weapon) {
-      const tierDmgMult = tier >= 3 ? 1.4 : tier === 2 ? 1.2 : 1.0;
-      const rangeBonus = tier >= 3 ? 3.0 : tier === 2 ? 1.5 : 0;
+      const tierDmgMult = tier >= 3 ? 1.25 : tier === 2 ? 1.15 : 1.0;
+      const rangeBonus = tier >= 3 ? 2.0 : tier === 2 ? 1.0 : 0;
       b.weapon.damage = Math.round(def.weapon.damage * tierDmgMult);
       b.weapon.range = def.weapon.range + rangeBonus;
     }
@@ -2551,7 +2549,6 @@ export class Simulation {
     const def = BUILDINGS[type];
     if (!ts || !def || !def.buildable) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
-    if (this.isFreeBuild(team)) return true;
     if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
     if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
     return true;
@@ -2572,11 +2569,11 @@ export class Simulation {
     const refundCredits =
       b._paidCredits != null
         ? Math.round(b._paidCredits * 0.75)
-        : (this.isFreeBuild(team) ? 0 : Math.round(this.getEffectiveCost(team, def?.cost || 0) * 0.75));
+        : Math.round(this.getEffectiveCost(team, def?.cost || 0) * 0.75);
     const refundAlloy =
       b._paidAlloy != null
         ? Math.round(b._paidAlloy * 0.75)
-        : (this.isFreeBuild(team) ? 0 : Math.round(this.getEffectiveCost(team, def?.alloyCost || 0) * 0.75));
+        : Math.round(this.getEffectiveCost(team, def?.alloyCost || 0) * 0.75);
 
     if (ts) {
       ts.credits += refundCredits;
@@ -3069,14 +3066,6 @@ export class Simulation {
     return cleared;
   }
 
-  setDevMode(enabled) {
-    this.devMode = Boolean(enabled);
-  }
-
-  isFreeBuild(team) {
-    return this.devMode && Boolean(this.teams[team]?.isHuman);
-  }
-
   placeBuilding(team, type, tx, tz, options = {}) {
     const def = BUILDINGS[type];
     if (!def) return null;
@@ -3097,24 +3086,22 @@ export class Simulation {
 
     let paidCredits = 0;
     let paidAlloy = 0;
-    const wallCreditRefund = (upgradeWall && !free && !fromReady && !this.isFreeBuild(team))
+    const wallCreditRefund = (upgradeWall && !free && !fromReady)
       ? Math.max(0, upgradeWall._paidCredits || 0)
       : 0;
     if (!free && !fromReady) {
       if (!this.hasPrereqs(team, def.prereq)) return null;
-      if (!this.isFreeBuild(team)) {
-        const effCost = this.getEffectiveCost(team, def.cost);
-        const netCreditCost = Math.max(0, effCost - wallCreditRefund);
-        const effAlloy = this.getEffectiveCost(team, def.alloyCost || 0);
-        if (ts.credits < netCreditCost || (ts.alloy ?? 0) < effAlloy) {
-          this._emitInsufficientFunds(team);
-          return null;
-        }
-        ts.credits -= netCreditCost;
-        ts.alloy = (ts.alloy ?? 0) - effAlloy;
-        paidCredits = effCost;
-        paidAlloy = effAlloy;
+      const effCost = this.getEffectiveCost(team, def.cost);
+      const netCreditCost = Math.max(0, effCost - wallCreditRefund);
+      const effAlloy = this.getEffectiveCost(team, def.alloyCost || 0);
+      if (ts.credits < netCreditCost || (ts.alloy ?? 0) < effAlloy) {
+        this._emitInsufficientFunds(team);
+        return null;
       }
+      ts.credits -= netCreditCost;
+      ts.alloy = (ts.alloy ?? 0) - effAlloy;
+      paidCredits = effCost;
+      paidAlloy = effAlloy;
     }
     if (upgradeWall) {
       const wIdx = this.buildings.indexOf(upgradeWall);
@@ -3320,9 +3307,7 @@ export class Simulation {
       this._getUnfairAiMult(team, 'buildRateMult');
     const buildDuration = Number.isFinite(options.buildDuration)
       ? Math.max(0.2, options.buildDuration)
-      : this.isFreeBuild(team)
-        ? 0.6
-        : Math.max(1.5, (def.buildTime || 6) / buildSpeedMult);
+      : Math.max(1.5, (def.buildTime || 6) / buildSpeedMult);
     const initialProgress = instant ? 1.0 : 0.0;
     const initialHp = instant ? maxHp : Math.max(25, Math.round(maxHp * 0.15));
     const hasDrones = type === 'hive' || def.droneMax > 0;
@@ -3462,17 +3447,14 @@ export class Simulation {
   canQueueProduction(team, category, type) {
     const ts = this.teams[team];
     if (!ts) return false;
-    const freeBuild = this.isFreeBuild(team);
 
     if (category === 'building') {
       const def = BUILDINGS[type];
       if (!def || !def.buildable) return false;
       if (ts.readyBuilding || ts.queues.building.length > 0) return false;
       if (!this.hasPrereqs(team, def.prereq)) return false;
-      if (!freeBuild) {
-        if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
-        if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
-      }
+      if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
+      if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
       return true;
     }
 
@@ -3493,10 +3475,8 @@ export class Simulation {
     }
     if (laneCount >= maxQueue) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
-    if (!freeBuild) {
-      if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
-      if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
-    }
+    if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
+    if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
     return true;
   }
 
@@ -3508,7 +3488,6 @@ export class Simulation {
         tsCheck &&
         defCheck &&
         team === (this.localTeam ?? 0) &&
-        !this.isFreeBuild(team) &&
         this.hasPrereqs(team, defCheck.prereq) &&
         (tsCheck.credits < this.getEffectiveCost(team, defCheck.cost) ||
           (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, defCheck.alloyCost || 0))
@@ -3519,47 +3498,10 @@ export class Simulation {
     }
     const ts = this.teams[team];
     const def = category === 'building' ? BUILDINGS[type] : UNITS[type];
-    const freeBuild = this.isFreeBuild(team);
-    const creditCost = freeBuild ? 0 : this.getEffectiveCost(team, def.cost);
-    const alloyCost = freeBuild ? 0 : this.getEffectiveCost(team, def.alloyCost || 0);
+    const creditCost = this.getEffectiveCost(team, def.cost);
+    const alloyCost = this.getEffectiveCost(team, def.alloyCost || 0);
     ts.credits -= creditCost;
     ts.alloy -= alloyCost;
-
-    if (freeBuild) {
-      if (category === 'building') {
-        ts.readyBuilding = type;
-        ts.readyBuildingFree = true;
-        ts._readyFromAI = false;
-        this.pushAudioEvent('build_complete', { type, team });
-        return true;
-      }
-      const trainerType = def?.trainer || (category === 'droid' ? 'droidbay' : 'factory');
-      const trainer =
-        this.buildings.find((b) => b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff && b.type === trainerType)
-        || this.buildings.find((b) => b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === trainerType);
-      if (trainer) {
-        const exitTile = def?.flying ? null : this.findExitTileNearBuilding(trainer);
-        const exitWorld = exitTile
-          ? this.map.tileToWorld(exitTile.tx, exitTile.tz)
-          : { x: trainer.x, z: trainer.z + (def?.flying ? 0 : trainer.h) };
-        const unit = this.spawnUnit(team, type, exitWorld.x, exitWorld.z, trainer.turretYaw);
-        if (unit && unit.type !== 'harvester' && trainer.rallyPoint) {
-          this.issueMove([unit.id], trainer.rallyPoint.x, trainer.rallyPoint.z, { attackMove: true });
-        }
-        this.pushAudioEvent('unit_ready', { type, team });
-        if (team === (this.localTeam ?? 0)) {
-          this._emitAudioEvent({
-            kind: 'announce',
-            cue: 'unit_ready',
-            faction: this._getTeamFactionId(team),
-            wx: unit?.x ?? trainer.x,
-            wz: unit?.z ?? trainer.z,
-            label: 'UNIT READY',
-          });
-        }
-        return true;
-      }
-    }
 
     // AI commanders place foundations directly on the ground to construct in place (no double build timer)
     if (category === 'building' && !ts.isHuman) {
@@ -3586,7 +3528,7 @@ export class Simulation {
     if (!ts) return false;
     if (category === 'building' && ts.readyBuilding && ts.queues.building.length === 0) {
       const def = BUILDINGS[ts.readyBuilding];
-      if (def && !ts.readyBuildingFree && !this.isFreeBuild(team)) {
+      if (def && !ts.readyBuildingFree) {
         ts.credits += this.getEffectiveCost(team, def.cost);
         ts.alloy += this.getEffectiveCost(team, def.alloyCost || 0);
       }
@@ -3612,10 +3554,8 @@ export class Simulation {
     if (ts.queues.research.some((r) => r.id === researchId || r.type === researchId)) return false;
     if (ts.queues.research.length >= 6) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
-    if (!this.isFreeBuild(team)) {
-      if (ts.credits < def.cost) return false;
-      if ((ts.alloy ?? 0) < (def.alloyCost || 0)) return false;
-    }
+    if (ts.credits < def.cost) return false;
+    if ((ts.alloy ?? 0) < (def.alloyCost || 0)) return false;
     return true;
   }
 
@@ -3627,7 +3567,6 @@ export class Simulation {
         tsCheck &&
         defCheck &&
         team === (this.localTeam ?? 0) &&
-        !this.isFreeBuild(team) &&
         !tsCheck.research.has(researchId) &&
         this.hasPrereqs(team, defCheck.prereq) &&
         (tsCheck.credits < defCheck.cost || (tsCheck.alloy ?? 0) < (defCheck.alloyCost || 0))
@@ -3638,30 +3577,10 @@ export class Simulation {
     }
     const ts = this.teams[team];
     const def = RESEARCH[researchId];
-    const freeBuild = this.isFreeBuild(team);
-    const creditCost = freeBuild ? 0 : def.cost;
-    const alloyCost = freeBuild ? 0 : (def.alloyCost || 0);
+    const creditCost = def.cost;
+    const alloyCost = def.alloyCost || 0;
     ts.credits -= creditCost;
     ts.alloy -= alloyCost;
-
-    if (freeBuild) {
-      ts.research.add(researchId);
-      this._applyResearchBonuses(team, researchId);
-      this.pushAudioEvent('research_complete', { id: researchId, team });
-      if (team === (this.localTeam ?? 0)) {
-        const yard = this.buildings.find((b) => b.team === team && b.hp > 0);
-        this.pushAlert('research', `${def?.name || researchId} complete!`, yard?.x || 24, yard?.z || 134, team);
-        this._emitAudioEvent({
-          kind: 'announce',
-          cue: 'research_complete',
-          faction: this._getTeamFactionId(team),
-          wx: yard?.x || 24,
-          wz: yard?.z || 134,
-          label: 'RESEARCH COMPLETE',
-        });
-      }
-      return true;
-    }
 
     ts.queues.research.push({
       id: researchId,
@@ -5579,9 +5498,7 @@ export class Simulation {
       // Building self-repair (manual wrench toggle, uses credits)
       if (b.repairing && b.hp < b.maxHp) {
         const heal = Math.min(b.maxHp - b.hp, 25 * dt);
-        if (this.isFreeBuild(b.team)) {
-          b.hp += heal;
-        } else if (ts.credits > 0) {
+        if (ts.credits > 0) {
           const def = BUILDINGS[b.type];
           const repairCost = (heal / b.maxHp) * (def?.cost || 500) * 0.35;
           if (ts.credits >= repairCost) {
@@ -5616,7 +5533,7 @@ export class Simulation {
       if (b.type === 'repairbay') {
         b.dispatchCooldown = Math.max(0, (b.dispatchCooldown || 0) - dt);
         const online = !b.poweredOff && !ts.lowPower && (b.empTimer || 0) <= 1.5;
-        const canFund = this.isFreeBuild(b.team) || (ts.alloy ?? 0) > 0.25;
+        const canFund = (ts.alloy ?? 0) > 0.25;
         if (online && canFund && Math.floor(b.droneReserve || 0) >= 1 && b.dispatchCooldown <= 0) {
           const target = this._findRepairDroneTarget(b, null);
           if (target) {
@@ -7333,7 +7250,6 @@ export class Simulation {
 
   _consumeRepairAlloy(team, hpToHeal, alloyPerHp, dt) {
     if (!Number.isFinite(hpToHeal) || hpToHeal <= 0) return 0;
-    if (this.isFreeBuild(team)) return hpToHeal;
     const ts = this.teams[team];
     if (!ts || (ts.alloy ?? 0) <= 0) return 0;
     const ratePerHp = alloyPerHp > 0 ? alloyPerHp : 0;
@@ -7514,7 +7430,7 @@ export class Simulation {
 
       const ts = this.teams[d.team];
       const depotOnline = !depot.poweredOff && !ts?.lowPower && (depot.empTimer || 0) <= 1.5;
-      const canFund = this.isFreeBuild(d.team) || (ts?.alloy ?? 0) > 0.01;
+      const canFund = (ts?.alloy ?? 0) > 0.01;
       if (!depotOnline || !canFund) {
         d.phase = 'returning';
         d.beamActive = false;
@@ -9200,7 +9116,7 @@ export class Simulation {
       }
 
       case 'triggerDisaster': {
-        if (!this.devMode && this.isNetClient) return false;
+        if (this.isNetClient) return false;
         return Boolean(this.disasters?.triggerDisaster?.(p.type || 'orbital_crash', p));
       }
 

@@ -507,7 +507,6 @@ export class InputController {
       ? sim.getEffectiveCost(playerTeam, def?.alloyCost || 0)
       : (def?.alloyCost || 0);
     const ts = sim.teams?.[playerTeam];
-    const freeBuild = typeof sim.isFreeBuild === 'function' ? sim.isFreeBuild(playerTeam) : false;
     let remCredits = ts?.credits ?? 0;
     let remAlloy = ts?.alloy ?? 0;
 
@@ -524,18 +523,16 @@ export class InputController {
       const upgradeWall = typeof sim.getWallReplacementTarget === 'function'
         ? sim.getWallReplacementTarget(playerTeam, p.type, tx, tz)
         : null;
-      const refund = (upgradeWall && !freeBuild) ? Math.max(0, upgradeWall._paidCredits || 0) : 0;
+      const refund = upgradeWall ? Math.max(0, upgradeWall._paidCredits || 0) : 0;
       const netCost = Math.max(0, unitCost - refund);
-      const canAfford = freeBuild || (remCredits >= netCost && remAlloy >= unitAlloy);
+      const canAfford = remCredits >= netCost && remAlloy >= unitAlloy;
       const valid = canPlace && canAfford;
       if (valid) {
         validCount++;
         totalCost += netCost;
         totalAlloy += unitAlloy;
-        if (!freeBuild) {
-          remCredits -= netCost;
-          remAlloy -= unitAlloy;
-        }
+        remCredits -= netCost;
+        remAlloy -= unitAlloy;
       }
       const willBulldoze = typeof sim.willBulldozeProps === 'function'
         ? Boolean(sim.willBulldozeProps(tx, tz, 1, 1))

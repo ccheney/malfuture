@@ -2,7 +2,7 @@
  * Malfuture Host-Authoritative RTS Lobby & Match Sync (`src/net/netSync.js`).
  *
  * Wraps `P2PRoom` to provide:
- *   - Authoritative Lobby state sync (map, procedural settings, credits, devMode, up to 6 slots)
+ *   - Authoritative Lobby state sync (map, procedural settings, credits, up to 6 slots)
  *   - Lobby & In-Game Chat (`all` / `ally` / `system`)
  *   - Deterministic Match Launch handshake (`match_start` with resolved factions, seed, slotPeerMap)
  *   - In-Game Guest -> Host validated RTS commands (16 command types)
@@ -437,13 +437,12 @@ export class NetSession {
       procedural,
       mutators: makeDefaultMutators(initial.mutators),
       startingCredits: Number(initial.startingCredits) || 3000,
-      devMode: Boolean(initial.devMode),
       slots,
     };
   }
 
   /**
-   * Host updates lobby map / procedural / credits / devMode / slot count.
+   * Host updates lobby map / procedural / credits / slot count.
    */
   updateLobbyConfig(patch = {}) {
     if (this.role !== 'host' || !this.lobbyState) return false;
@@ -463,9 +462,6 @@ export class NetSession {
       if (Number.isFinite(cr) && cr >= 500 && cr <= 50000) {
         this.lobbyState.startingCredits = cr;
       }
-    }
-    if (patch.devMode !== undefined) {
-      this.lobbyState.devMode = Boolean(patch.devMode);
     }
     if (patch.mutators && typeof patch.mutators === 'object') {
       this.lobbyState.mutators = makeDefaultMutators({
@@ -791,7 +787,6 @@ export class NetSession {
         seed: mapSeed,
       }),
       startingCredits: Number(baseConfig.startingCredits ?? this.lobbyState.startingCredits) || 3000,
-      devMode: Boolean(baseConfig.devMode ?? this.lobbyState.devMode),
       mutators: makeDefaultMutators({ ...(this.lobbyState.mutators || {}), ...(baseConfig.mutators || {}) }),
       playerFaction,
       faction: playerFaction,

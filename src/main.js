@@ -191,7 +191,6 @@ function main() {
     rayTracing: true,
     dayNightEnabled: true,
     weatherEnabled: true,
-    devMode: false,
   };
 
   const loadSettings = () => {
@@ -216,7 +215,6 @@ function main() {
         rayTracing: parsed.rayTracing !== undefined ? Boolean(parsed.rayTracing) : true,
         dayNightEnabled: parsed.dayNightEnabled !== undefined ? Boolean(parsed.dayNightEnabled) : true,
         weatherEnabled: parsed.weatherEnabled !== undefined ? Boolean(parsed.weatherEnabled) : true,
-        devMode: Boolean(parsed.devMode),
       };
     } catch {
       return { ...DEFAULT_SETTINGS };
@@ -266,7 +264,6 @@ function main() {
       rayTracing: patch.rayTracing !== undefined ? Boolean(patch.rayTracing) : Boolean(settings.rayTracing),
       dayNightEnabled: patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(settings.dayNightEnabled),
       weatherEnabled: patch.weatherEnabled !== undefined ? Boolean(patch.weatherEnabled) : Boolean(settings.weatherEnabled),
-      devMode: patch.devMode !== undefined ? Boolean(patch.devMode) : Boolean(settings.devMode),
     };
     uiState.muted = Boolean(settings.sfxMuted);
     uiState.musicMuted = Boolean(settings.musicMuted);
@@ -291,7 +288,6 @@ function main() {
     }
     if (sim) {
       sim.speed = uiState.simSpeed;
-      sim.setDevMode?.(settings.devMode);
       sim.setDayNightEnabled?.(settings.dayNightEnabled);
       sim.setWeatherEnabled?.(settings.weatherEnabled);
     }
@@ -453,7 +449,6 @@ function main() {
     const mapSeed = opts.procedural?.seed ?? opts.seed ?? (mapId === 'procedural' ? (procedural?.seed ?? 1337) : 1337);
     const startingCredits = opts.startingCredits ?? currentMatchOpts.startingCredits;
     const mutators = opts.mutators ?? currentMatchOpts.mutators ?? null;
-    const devMode = Boolean(opts.devMode ?? settings.devMode);
     const slots = Array.isArray(opts.slots) && opts.slots.length >= 2
       ? opts.slots.map((s) => ({ ...s }))
       : null;
@@ -470,7 +465,6 @@ function main() {
       mutators,
       slots,
       seed: mapSeed,
-      devMode,
       localTeam,
       isNetClient,
     };
@@ -760,12 +754,10 @@ function main() {
         hud.showToast?.(`Requires ${reqList}`, 2200);
         return;
       }
-      const freeBuild = Boolean(sim.isFreeBuild?.(localTeam) || sim.devMode);
       const effCost = typeof sim.getEffectiveCost === 'function'
         ? sim.getEffectiveCost(localTeam, bDef.cost)
         : bDef.cost;
       const affordable =
-        freeBuild ||
         team.readyBuilding === type ||
         (typeof sim.canAffordBuilding === 'function'
           ? sim.canAffordBuilding(localTeam, type)
@@ -834,9 +826,6 @@ function main() {
       updateHudNetStatus();
     }
     clearAutosave();
-    if (opts.devMode !== undefined) {
-      applySettings({ devMode: Boolean(opts.devMode) });
-    }
     startSkirmish({ ...opts, startPaused: false });
   };
 
@@ -1899,7 +1888,6 @@ function main() {
           powerProduced: t0.powerProduced,
           powerConsumed: t0.powerConsumed,
           lowPower: t0.lowPower,
-          devMode: Boolean(sim.devMode),
           readyBuilding: t0.readyBuilding,
           buildings: sim.buildings.filter((b) => b.team === localTeam && b.hp > 0).length,
           units: sim.units.filter((u) => u.team === localTeam && u.hp > 0).length,
@@ -1969,9 +1957,6 @@ function main() {
     launchP2P: (matchConfig) => netSession.launchMatch(matchConfig),
     sendP2PChat: (text, scope = 'all') => netSession.sendChat(text, scope),
     startSkirmish: (opts = {}) => {
-      if (opts.devMode !== undefined) {
-        applySettings({ devMode: Boolean(opts.devMode) });
-      }
       dialogs._wasPausedBeforeModal = false;
       dialogs.closeAll();
       dialogs.hasActiveMatch = true;

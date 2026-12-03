@@ -9,15 +9,15 @@
    Lobby Mutators Panel (.mutator-panel)
    ========================================================= */
 .mutator-panel {
-  background: rgba(6, 10, 17, 0.82);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
-  box-shadow: inset 0 1px 0 var(--line-hi, rgba(186, 234, 255, 0.10));
-  padding: 6px 9px 7px;
+  background: #101926;
+  border: 1px solid rgba(138, 186, 224, 0.16);
+  border-radius: 4px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 12px;
   min-width: 0;
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  flex: 0 0 auto;
 }
 
 .mutator-panel.is-readonly {
@@ -29,58 +29,59 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 
 .mutator-title {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.10em;
-  color: var(--voltaic, #2cf6ff);
-  text-transform: uppercase;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #eef5fc;
 }
 
 .mutator-head-right {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
 }
 
 .mutator-meta {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--muted-txt, #899bb0);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 600;
+  color: #8fa4bc;
 }
 
 .mutator-reset-btn {
-  padding: 1px 6px;
-  font-size: 8.5px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 4px;
   line-height: 1.3;
 }
 
 .mutator-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .mutator-item {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 3px;
-  padding: 4px 6px;
-  background: rgba(11, 17, 26, 0.88);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  gap: 10px;
+  padding: 12px 14px;
+  background: #152233;
+  border: 1px solid rgba(138, 186, 224, 0.16);
+  border-radius: 4px;
   min-width: 0;
   transition: border-color 110ms ease, opacity 110ms ease;
 }
 
 .mutator-item:hover {
-  border-color: var(--line-mid, rgba(124, 178, 218, 0.36));
+  border-color: rgba(138, 186, 224, 0.36);
 }
 
 .mutator-item.is-disabled {
@@ -92,46 +93,40 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 12px;
 }
 
 .mutator-label-wrap {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
 .mutator-label {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  color: var(--chalk, #dce4ee);
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
   cursor: pointer;
 }
 
 .mutator-sub {
   font-family: var(--font-ui, system-ui, sans-serif);
-  font-size: 8.5px;
-  color: var(--muted-txt, #899bb0);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: #93a7be;
 }
 
 .mutator-switch {
   -webkit-appearance: none;
   appearance: none;
   position: relative;
-  width: 32px;
-  height: 16px;
+  width: 42px;
+  height: 22px;
   border-radius: 999px;
   background: #080d14;
-  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
+  border: 1px solid rgba(138, 186, 224, 0.36);
   cursor: pointer;
   flex-shrink: 0;
   margin: 0;
@@ -141,22 +136,22 @@
 .mutator-switch::after {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 10px;
-  height: 10px;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: #6c7e95;
+  background: #7b90a8;
   transition: transform 130ms ease, background-color 130ms ease, box-shadow 130ms ease;
 }
 
 .mutator-switch:checked {
-  background: rgba(44, 246, 255, 0.18);
+  background: rgba(44, 246, 255, 0.22);
   border-color: var(--voltaic, #2cf6ff);
 }
 
 .mutator-switch:checked::after {
-  transform: translateX(16px);
+  transform: translateX(20px);
   background: var(--voltaic, #2cf6ff);
   box-shadow: 0 0 6px var(--voltaic, #2cf6ff);
 }
@@ -168,25 +163,26 @@
 
 .mutator-seg-group {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   width: 100%;
 }
 
 .mutator-seg-btn {
   flex: 1 1 0;
   min-width: 0;
-  padding: 2px 3px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
+  height: 32px;
+  padding: 0 8px;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 12.5px;
+  font-weight: 700;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--muted-txt, #899bb0);
-  background: #0b111a;
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  color: #93a7be;
+  background: #0c1420;
+  border: 1px solid rgba(138, 186, 224, 0.18);
+  border-radius: 4px;
   cursor: pointer;
   transition: border-color 100ms ease, color 100ms ease, background-color 100ms ease;
 }

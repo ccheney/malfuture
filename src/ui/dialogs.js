@@ -253,6 +253,9 @@ export class DialogsController {
     this.btnMpLaunch = document.getElementById('btn-mp-launch');
 
     this.lobbySummaryPill = document.getElementById('lobby-summary-pill');
+    this.lobbyLeftTabs = document.getElementById('lobby-left-tabs');
+    this.lobbySetupPane = document.getElementById('lobby-setup-pane');
+    this.lobbyMutatorsPane = document.getElementById('lobby-mutators-pane');
     this.lobbyMapTabs = document.getElementById('lobby-map-tabs');
     this.lobbyPrebuiltPanel = document.getElementById('lobby-prebuilt-panel');
     this.lobbyProceduralPanel = document.getElementById('lobby-procedural-panel');
@@ -311,7 +314,6 @@ export class DialogsController {
     this.setRayTracing = document.getElementById('set-raytracing');
     this.setDayNight = document.getElementById('set-day-night');
     this.setWeather = document.getElementById('set-weather');
-    this.setDevMode = document.getElementById('set-dev-mode');
 
     // Mirrored Menu Screen Controls
     this.menuMasterVol = document.getElementById('menu-master-vol');
@@ -324,7 +326,6 @@ export class DialogsController {
     this.menuOutlines = document.getElementById('menu-outlines');
     this.menuShadows = document.getElementById('menu-shadows');
     this.menuBloom = document.getElementById('menu-bloom');
-    this.menuDevMode = document.getElementById('menu-dev-mode');
 
     this.btnTestSfx = document.getElementById('btn-test-sfx');
     this.btnSettingsNextTrack = document.getElementById('btn-settings-next-track');
@@ -504,11 +505,9 @@ export class DialogsController {
     bindSwitch(this.setRayTracing, 'rayTracing');
     bindSwitch(this.setDayNight, 'dayNightEnabled');
     bindSwitch(this.setWeather, 'weatherEnabled');
-    bindSwitch(this.setDevMode, 'devMode');
     bindSwitch(this.menuOutlines, 'outlines');
     bindSwitch(this.menuShadows, 'shadows');
     bindSwitch(this.menuBloom, 'bloom');
-    bindSwitch(this.menuDevMode, 'devMode');
 
     const bindQualityGroup = (group) => {
       if (!group) return;
@@ -553,6 +552,33 @@ export class DialogsController {
   }
 
   _bindLobbyEvents() {
+    // Left column tabs: Commanders & Rules vs Tactical Mutators
+    if (this.lobbyLeftTabs) {
+      const getLeftTabs = () => [...this.lobbyLeftTabs.querySelectorAll('[role="tab"]')];
+      this.lobbyLeftTabs.addEventListener('click', (e) => {
+        const tab = e.target.closest('[role="tab"]');
+        if (!tab) return;
+        this._selectLeftTab(tab.dataset.leftTab || 'setup');
+        this.onUiClick();
+      });
+      this.lobbyLeftTabs.addEventListener('keydown', (e) => {
+        const tabs = getLeftTabs();
+        const idx = tabs.indexOf(document.activeElement);
+        if (idx === -1) return;
+        let next = -1;
+        if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = tabs.length - 1;
+        if (next >= 0) {
+          e.preventDefault();
+          tabs[next].focus();
+          this._selectLeftTab(tabs[next].dataset.leftTab || 'setup');
+          this.onUiClick();
+        }
+      });
+    }
+
     // Category tablist (click + arrow-key roving focus per WAI-ARIA / modern-web-guidance tabs)
     if (this.lobbyMapTabs) {
       const getTabs = () => [...this.lobbyMapTabs.querySelectorAll('[role="tab"]')];
@@ -910,11 +936,6 @@ export class DialogsController {
       this.onUiClick();
       this.onMultiplayerMySlotChange({ ready: nextReady });
     });
-
-    // Propagate devMode change to MP host lobby config when hosting
-    this.menuDevMode?.addEventListener('change', () => {
-      this._notifyMpHostConfig();
-    });
   }
 
   _buildMpLobbyConfig() {
@@ -934,7 +955,6 @@ export class DialogsController {
       },
       startingCredits: this.lobbyState.startingCredits || 1500,
       mutators: { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) },
-      devMode: Boolean(this.menuDevMode?.checked ?? this._lastSettings.devMode ?? false),
       playerCount,
     };
   }
@@ -1037,7 +1057,7 @@ export class DialogsController {
       this._lobbyMode = 'multiplayer';
     }
 
-    // Sync map, procedural, credits, devMode from authoritative lobby state
+    // Sync map, procedural, and credits from authoritative lobby state
     if (lobby.mapId) {
       if (lobby.mapId === 'procedural' || lobby.procedural?.enabled) {
         this.lobbyState.mapId = 'procedural';
@@ -1066,9 +1086,6 @@ export class DialogsController {
     }
     if (lobby.mutators && typeof lobby.mutators === 'object') {
       this.lobbyState.mutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...lobby.mutators };
-    }
-    if (lobby.devMode !== undefined && this.menuDevMode) {
-      this.menuDevMode.checked = Boolean(lobby.devMode);
     }
 
     this._renderLobbyAll();
@@ -1196,6 +1213,19 @@ export class DialogsController {
     }
   }
 
+  _selectLeftTab(tabName = 'setup') {
+    const active = tabName === 'mutators' ? 'mutators' : 'setup';
+    if (this.lobbyLeftTabs) {
+      for (const tab of this.lobbyLeftTabs.querySelectorAll('[role="tab"]')) {
+        const sel = tab.dataset.leftTab === active;
+        tab.setAttribute('aria-selected', String(sel));
+        tab.tabIndex = sel ? 0 : -1;
+      }
+    }
+    if (this.lobbySetupPane) this.lobbySetupPane.hidden = active !== 'setup';
+    if (this.lobbyMutatorsPane) this.lobbyMutatorsPane.hidden = active !== 'mutators';
+  }
+
   _renderLobbyAll() {
     this._renderMultiplayerChrome();
     this._renderMapTabs();
@@ -1251,10 +1281,8 @@ export class DialogsController {
           <strong class="lobby-map-card-name">${m.name}</strong>
           <div class="lobby-map-card-badges">
             <span class="lobby-map-theme-chip theme-${m.theme}">${themeLabel}</span>
-            <span class="lobby-tag-chip">${m.tag || `${m.players}P`}</span>
           </div>
         </div>
-        <span class="lobby-map-card-desc">${m.desc || m.subtitle || ''}</span>
       `;
       btn.addEventListener('click', () => {
         this.lobbyState.mapId = m.id;
@@ -1331,7 +1359,7 @@ export class DialogsController {
     const activeSlots = this.lobbyState.slots.slice(0, count);
 
     if (this.lobbyRosterCount) {
-      this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(activeSlots)}`;
+      this.lobbyRosterCount.textContent = `${count} slots · ${this._getAllianceModeLabel(activeSlots)}`;
     }
     this._renderTeamPresets(count, activeSlots);
 
@@ -1353,8 +1381,8 @@ export class DialogsController {
           <span>${i + 1}</span>
         </span>
         <div class="lobby-slot-labels">
-          <span class="lobby-slot-title">${slot.isHuman ? 'COMMANDER — YOU' : `AI COMMANDER ${i + 1}`}</span>
-          <span class="lobby-slot-sub">${slot.isHuman ? 'LOCAL HUMAN' : tc.name.toUpperCase()}</span>
+          <span class="lobby-slot-title">${slot.isHuman ? 'You (Commander)' : `AI Commander ${i + 1}`}</span>
+          <span class="lobby-slot-sub">${slot.isHuman ? 'Local Player' : tc.name}</span>
         </div>
       `;
 
@@ -1633,7 +1661,7 @@ export class DialogsController {
     const raw = this.lobbyState.slots[0]?.faction || 'ironbloom';
     const meta = FACTION_BRIEF_META[raw] || FACTION_BRIEF_META.ironbloom;
     const fDef = FACTIONS[raw];
-    const title = fDef ? fDef.name.toUpperCase() : 'RANDOM DOCTRINE';
+    const title = fDef ? fDef.name : 'Random Doctrine';
     const desc = fDef
       ? fDef.tagline
       : 'Assigns Ironbloom heavy armor, Glassbone prism mobility, or Chitin Vitrix-healing swarm at orbital drop.';
@@ -1663,8 +1691,8 @@ export class DialogsController {
     const mode = this._getAllianceModeLabel(activeSlots);
     const isProc = this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural';
     const mapLabel = isProc
-      ? `${(THEME_LABELS[this.lobbyState.procedural.theme] || 'MEGACITY').toUpperCase()} #${this.lobbyState.procedural.seed}`
-      : (MAPS[this.lobbyState.mapId]?.name || 'RUSTBASIN GULCH').toUpperCase();
+      ? `${THEME_LABELS[this.lobbyState.procedural.theme] || 'Megacity'} #${this.lobbyState.procedural.seed}`
+      : (MAPS[this.lobbyState.mapId]?.name || 'Rustbasin Gulch');
     const creditsStr = `$${this.lobbyState.startingCredits.toLocaleString()}`;
     this.lobbySummaryPill.textContent = `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`;
   }
@@ -1815,13 +1843,13 @@ export class DialogsController {
 
     // Update intel text & spec badges alongside canvas
     if (this.lobbyPreviewBadge) {
-      this.lobbyPreviewBadge.textContent = `${playerCount}P · ${(THEME_LABELS[theme] || theme).toUpperCase()}`;
+      this.lobbyPreviewBadge.textContent = `${playerCount}P · ${THEME_LABELS[theme] || theme}`;
     }
     if (this.lobbyPreviewName) {
-      this.lobbyPreviewName.textContent = isProc ? `PROCEDURAL SECTOR #${seed}` : mapMeta.name.toUpperCase();
+      this.lobbyPreviewName.textContent = isProc ? `Procedural Sector #${seed}` : mapMeta.name;
     }
     if (this.lobbyPreviewTag) {
-      this.lobbyPreviewTag.textContent = isProc ? 'SEEDED GEN' : (mapMeta.tag || `${playerCount}P MAP`).toUpperCase();
+      this.lobbyPreviewTag.textContent = isProc ? 'Seeded Gen' : (mapMeta.tag || `${playerCount}P Map`);
     }
     if (this.lobbyPreviewDesc) {
       const themeObj = (PROCEDURAL_OPTIONS?.themes || []).find((t) => t.id === theme);
@@ -1831,11 +1859,12 @@ export class DialogsController {
     }
 
     if (this.lobbyPreviewSpecs) {
+      const titleCase = (str) => String(str || '').replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
       const specs = [
-        ['BIOME', THEME_LABELS[theme] || theme],
-        ['VITRIX', RESOURCE_LABELS[resources] || 'Standard'],
-        ['URBAN', URBAN_LABELS[urbanDensity] || 'Standard'],
-        ['HYDRO', isProc ? (WATER_LABELS[waterLevel] || waterLevel) : (layout.replace(/_/g, ' ').toUpperCase())],
+        ['Biome', THEME_LABELS[theme] || theme],
+        ['Vitrix', RESOURCE_LABELS[resources] || 'Standard'],
+        ['Urban', URBAN_LABELS[urbanDensity] || 'Standard'],
+        ['Layout', isProc ? (WATER_LABELS[waterLevel] || waterLevel) : titleCase(layout)],
       ];
       this.lobbyPreviewSpecs.innerHTML = specs
         .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)
@@ -2024,11 +2053,9 @@ export class DialogsController {
     syncChk(this.setRayTracing, settings.rayTracing);
     syncChk(this.setDayNight, settings.dayNightEnabled);
     syncChk(this.setWeather, settings.weatherEnabled);
-    syncChk(this.setDevMode, settings.devMode);
     syncChk(this.menuOutlines, settings.outlines);
     syncChk(this.menuShadows, settings.shadows);
     syncChk(this.menuBloom, settings.bloom);
-    syncChk(this.menuDevMode, settings.devMode);
 
     if (settings.quality) {
       for (const group of [this.setQualityGroup, this.menuQualityGroup]) {
@@ -2128,7 +2155,6 @@ export class DialogsController {
 
     const playerFaction = resolvedSlots[0]?.faction || 'ironbloom';
     const aiFaction = resolvedSlots[1]?.faction || (playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom');
-    const devMode = Boolean(this.menuDevMode?.checked ?? this._lastSettings.devMode ?? false);
 
     return {
       mapId,
@@ -2146,7 +2172,6 @@ export class DialogsController {
       startingCredits: this.lobbyState.startingCredits || 1500,
       mutators: { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) },
       slots: resolvedSlots,
-      devMode,
       // Backward-compatible legacy aliases
       map: mapId,
       faction: playerFaction,
@@ -2213,10 +2238,6 @@ export class DialogsController {
       if (opts.difficulty && AI_DIFFICULTIES[opts.difficulty]) {
         this.lobbyState.slots[1].difficulty = opts.difficulty;
       }
-    }
-
-    if (opts.devMode !== undefined && this.menuDevMode) {
-      this.menuDevMode.checked = Boolean(opts.devMode);
     }
 
     this._renderLobbyAll();
@@ -2325,7 +2346,6 @@ export class DialogsController {
 
     const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     const team = sim?.teams?.[playerTeam] || sim?.players?.[playerTeam] || {};
-    const freeBuild = Boolean(sim?.devMode && playerTeam === 0);
     const ownedBuildings = new Set();
     for (const b of sim?.buildings || []) {
       if (b && !b.dead && b.hp > 0 && b.team === playerTeam) {
@@ -2570,14 +2590,12 @@ export class DialogsController {
       const { def, kind, status, statusLabel, prereq, unlocks } = n;
       const costText = kind === 'power'
         ? 'NO COST'
-        : freeBuild
-          ? 'FREE ($0 · INSTANT)'
-          : `$${def.cost} VTX${def.alloyCost ? ` · ${def.alloyCost} ALLOY` : ''}`;
+        : `$${def.cost} VTX${def.alloyCost ? ` · ${def.alloyCost} ALLOY` : ''}`;
       const pwrText = kind === 'building' && def.power
         ? ` · ${def.power >= 0 ? `+${def.power}` : def.power}⚡`
         : '';
       const timeText = kind !== 'power' && def.buildTime
-        ? (freeBuild ? ' · INSTANT' : ` · ${def.buildTime}s`)
+        ? ` · ${def.buildTime}s`
         : '';
       const prereqBadges = prereq.length
         ? prereq.map((p) => {
@@ -2707,9 +2725,7 @@ export class DialogsController {
       costEl.className = 'tech-node-cost';
       costEl.textContent = n.kind === 'power'
         ? 'ABILITY'
-        : freeBuild
-          ? 'FREE'
-          : `$${n.def.cost}${n.def.alloyCost ? ` · ${n.def.alloyCost}A` : ''}`;
+        : `$${n.def.cost}${n.def.alloyCost ? ` · ${n.def.alloyCost}A` : ''}`;
       subRow.append(kindEl, costEl);
 
       info.append(top, subRow);
