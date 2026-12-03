@@ -1,0 +1,1237 @@
+/**
+ * Layer 4 — Rate-Aware Economic Solver, Adjacency Base Architect & Counter Composition
+ *
+ * Non-cheating economic, construction, research, and production solver:
+ *  - Computes net VTX/min & Alloy/min needs and avoids storage stalls (`silo`/`alloysilo`).
+ *  - Adjacency-Aware Base Architect:
+ *    - Places `power` <= 2 tiles gap from `factory`, `droidbay`, `tech`, `refinery`, `helipad` (+15 Power & +15% prod speed).
+ *    - Places `turret`/`sam`/`obelisk`/`hive`/`emptower` <= 2 tiles gap from walls for Wall Bastion bonus.
+ *    - Builds crisp 1-tile perimeter walls/wallgates/wallturrets facing threat direction (zero 2x2 blobs).
+ *    - Places `geotap` strictly on untapped `geoVent` tiles; expands via `relay_pylon` and `mcv`.
+ *  - Research Queue respecting `diffConfig.allowTech`.
+ *  - Counter-Unit Composition Matrix driven by `perceptionSnap.observedThreats` & water/hover topography.
+ *  - Strictly respects `1.0x` economy & `sim.getEffectiveCost` (zero free money or queue skips).
+ */
+
+import { MAP_SIZE, TILE_SIZE } from '../../engine/math.js';
+import {
+  BUILDINGS,
+  UNITS,
+  RESEARCH,
+  FACTIONS,
+  BUILD_RADIUS_TILES,
+  SALVAGE_INFLUENCE_RADIUS,
+} from '../config.js';
+import { BIOME } from '../mapGen.js';
+
+const POWER_ADJACENCY_TARGETS = new Set(['tech', 'refinery', 'factory', 'droidbay', 'helipad']);
+const DEFENSE_BASTION_TYPES = new Set(['turret', 'sam', 'obelisk', 'hive', 'emptower']);
+const WALL_TYPES = new Set(['wall', 'wallgate', 'wallturret']);
+const MACRO_SAVING_TYPES = new Set([
+  'power',
+  'droidbay',
+  'extractor',
+  'refinery',
+  'geotap',
+  'factory',
+  'radar',
+  'repairbay',
+  'tech',
+  'helipad',
+  'hive',
+  'emptower',
+  'obelisk',
+  'aegis_dome',
+  'wonder',
+  'superweapon',
+]);
+
+const DEFAULT_RESEARCH_PRIORITY = [
+  'upg_harv_boost',
+  'upg_armor_hp',
+  'upg_wall_t2',
+  'upg_rad_shield',
+  'upg_sat_optics',
+  'upg_voltaic_ammo',
+  'upg_sensors',
+  'upg_ai_telemetry',
+  'upg_swarm_ai',
+  'upg_power_grid',
+  'upg_wall_t3',
+];
+
+const CHITIN_RESEARCH_PRIORITY = [
+  'upg_harv_boost',
+  'upg_swarm_ai',
+  'upg_armor_hp',
+  'upg_wall_t2',
+  'upg_voltaic_ammo',
+  'upg_ai_telemetry',
+  'upg_sat_optics',
+  'upg_sensors',
+  'upg_power_grid',
+  'upg_wall_t3',
+  'upg_rad_shield',
+];
+
+function getBuildingGapTiles(ax, az, aw, ah, bx, bz, bw, bh) {
+  const dx = Math.max(0, Math.max(ax - (bx + bw), bx - (ax + aw)));
+  const dz = Math.max(0, Math.max(az - (bz + bh), bz - (az + ah)));
+  return Math.hypot(dx, dz);
+}
+
+export class AIEconomicSolver {
+  constructor(sim, teamId = 1, diffConfig = {}) {
+    this.sim = sim;
+    this.team = teamId;
+    this.diffConfig = diffConfig && typeof diffConfig === 'object' ? diffConfig : {};
+    this.difficulty = this.diffConfig.id || 'normal';
+
+    this._scanStamp = new Uint32Array(MAP_SIZE * MAP_SIZE);
+    this._scanId = 0;
+
+    this._savingForBuilding = null;
+    this._savingForResearch = null;
+    this._unitProdTimer = 0;
+    this._lastEarnedSample = { time: 0, earned: 0, vtxPerMin: 0 };
+    this._waterFraction = null;
+
+    this.targetHarvesters = this.diffConfig.targetHarvesters ?? (this.difficulty === 'easy' ? 2 : this.difficulty === 'normal' ? 2 : 3);
+    this.maxRefineries = this.diffConfig.maxRefineries ?? (this.difficulty === 'easy' ? 2 : this.difficulty === 'brutal' ? 3 : 2);
+    this.maxExtractors = this.diffConfig.maxExtractors ?? (this.difficulty === 'easy' ? 1 : 2);
+    this.maxWalls = this.diffConfig.maxWalls ?? 16;
+    this.maxWallTurrets = this.diffConfig.maxWallTurrets ?? 5;
+    this.maxTurrets = this.diffConfig.maxTurrets ?? 4;
+    this.allowTech = this.diffConfig.allowTech !== false;
+    this.allowFactoryAfterSec = this.diffConfig.allowFactoryAfterSec ?? 0;
+    this.usesCounters = Boolean(this.diffConfig.usesCounters);
+    this.waveScale = this.diffConfig.waveScale ?? 1.0;
+    this.maxCombatUnits = this.diffConfig.maxCombatUnits ?? 34;
+    this.minEarlyDefenders = this.diffConfig.minEarlyDefenders ?? 4;
+    this.unitProdCooldown = this.diffConfig.unitProdCooldown ?? 0;
+
+    this.maxSam = !this.allowTech ? 0 : (this.difficulty === 'brutal' ? 3 : this.difficulty === 'hard' ? 2 : 1);
+    this.maxObelisks = !this.allowTech ? 0 : (this.difficulty === 'brutal' ? 3 : this.difficulty === 'hard' ? 2 : 1);
+    this.maxHives = !this.allowTech ? 0 : (this.difficulty === 'brutal' ? 3 : this.difficulty === 'hard' ? 2 : 1);
+  }
+
+  _getEffectiveCost(def) {
+    if (!def) return { credits: 0, alloy: 0 };
+    const credits = typeof this.sim?.getEffectiveCost === 'function'
+      ? this.sim.getEffectiveCost(this.team, def.cost || 0)
+      : (def.cost || 0);
+    const alloy = typeof this.sim?.getEffectiveCost === 'function'
+      ? this.sim.getEffectiveCost(this.team, def.alloyCost || 0)
+      : (def.alloyCost || 0);
+    return { credits, alloy };
+  }
+
+  _getWaterFraction() {
+    if (this._waterFraction !== null) return this._waterFraction;
+    const biomes = this.sim?.map?.biomes;
+    if (!biomes || biomes.length === 0) {
+      this._waterFraction = 0;
+      return 0;
+    }
+    let waterTiles = 0;
+    for (let i = 0; i < biomes.length; i++) {
+      const b = biomes[i];
+      if (b === BIOME.WATER || b === BIOME.FORD || b === BIOME.SEEP) waterTiles++;
+    }
+    this._waterFraction = waterTiles / biomes.length;
+    return this._waterFraction;
+  }
+
+  _getOwnBuildings(perceptionSnap) {
+    if (Array.isArray(perceptionSnap?.myBuildings)) return perceptionSnap.myBuildings;
+    return (this.sim?.buildings || []).filter((b) => b && b.team === this.team && b.hp > 0);
+  }
+
+  _getOwnUnits(perceptionSnap) {
+    if (Array.isArray(perceptionSnap?.myUnits)) return perceptionSnap.myUnits;
+    return (this.sim?.units || []).filter((u) => u && u.team === this.team && u.hp > 0);
+  }
+
+  _countBuildings(myBuildings, type) {
+    let c = 0;
+    for (let i = 0; i < myBuildings.length; i++) {
+      if (myBuildings[i].type === type) c++;
+    }
+    return c;
+  }
+
+  _hasBuilding(myBuildings, type, requireComplete = false) {
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (b.type === type && (!requireComplete || (b.buildProgress ?? 1.0) >= 1.0)) return true;
+    }
+    return false;
+  }
+
+  computeEconomyRates(teamState, myBuildings, myUnits) {
+    const ts = teamState || this.sim?.teams?.[this.team] || {};
+    const time = this.sim?.time || 0;
+    const factionId = ts.faction || ts.factionId || 'ironbloom';
+    const faction = FACTIONS[factionId] || FACTIONS.ironbloom;
+
+    let harvCount = 0;
+    for (let i = 0; i < myUnits.length; i++) {
+      if (myUnits[i].type === 'harvester') harvCount++;
+    }
+
+    const pendingPower = myBuildings
+      .filter((b) => (b.type === 'power' || b.type === 'geotap') && (b.buildProgress ?? 1.0) < 1.0)
+      .reduce((acc, b) => acc + (BUILDINGS[b.type]?.power || 100), 0);
+    const powerMargin = (ts.powerProduced || 0) + pendingPower - (ts.powerConsumed || 0);
+
+    const alloyPerMin = Math.round(((ts.alloyIncome || 0) * 60) * 10) / 10;
+    const estHarvVtxMin = harvCount * 360 * (faction.harvestMult ?? 1.0);
+    const relayVtxMin = (ts.vtxRelayIncome || 0) * 60;
+
+    // Observed earned rate smoothed with structural estimate
+    const totalEarned = this.sim?.stats?.[this.team]?.earned || 0;
+    const dtEarned = time - this._lastEarnedSample.time;
+    if (dtEarned >= 6.0) {
+      const rate = Math.max(0, (totalEarned - this._lastEarnedSample.earned) / dtEarned) * 60;
+      this._lastEarnedSample = { time, earned: totalEarned, vtxPerMin: rate };
+    }
+    const vtxPerMin = this._lastEarnedSample.time > 0
+      ? Math.round(this._lastEarnedSample.vtxPerMin * 0.65 + (estHarvVtxMin + relayVtxMin) * 0.35)
+      : Math.round(estHarvVtxMin + relayVtxMin);
+
+    const targetVtxPerMin = time < 180 ? 600 : time < 360 ? 950 : 1250;
+    const targetAlloyPerMin = time < 180 ? 150 : time < 360 ? 240 : 320;
+    const vtxStoragePct = (ts.credits || 0) / Math.max(1, ts.storageCap || 2000);
+    const alloyStoragePct = (ts.alloy || 0) / Math.max(1, ts.alloyStorageCap || 1000);
+
+    return {
+      vtxPerMin,
+      alloyPerMin,
+      targetVtxPerMin,
+      targetAlloyPerMin,
+      powerMargin,
+      lowPower: Boolean(ts.lowPower),
+      pendingPower,
+      harvCount,
+      vtxStoragePct,
+      alloyStoragePct,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Base Architect & Spatial Placement
+  // -------------------------------------------------------------------------
+
+  _getInfluenceAnchors(myBuildings) {
+    const anchors = [];
+    const salvageNodes = this.sim?.salvageNodes || [];
+    if (typeof this.sim?.getInfluenceSources === 'function') {
+      const sources = this.sim.getInfluenceSources(this.team);
+      if (Array.isArray(sources) && sources.length > 0) {
+        const yard = myBuildings.find((b) => b.type === 'yard');
+        const yardTx = yard ? yard.tx + Math.floor((yard.w || 3) / 2) : -1;
+        const yardTz = yard ? yard.tz + Math.floor((yard.h || 3) / 2) : -1;
+        for (let i = 0; i < sources.length; i++) {
+          const s = sources[i];
+          const tx = Math.round(s.tx);
+          const tz = Math.round(s.tz);
+          anchors.push({
+            tx,
+            tz,
+            radiusTiles: s.radiusTiles || BUILD_RADIUS_TILES,
+            isYard: yard && Math.abs(tx - yardTx) <= 1 && Math.abs(tz - yardTz) <= 1,
+            isSalvage: s.kind === 'salvage' || salvageNodes.some(
+              (n) => n.owner === this.team && Math.abs((n.tx ?? Math.round(n.x / TILE_SIZE)) - tx) <= 1 && Math.abs((n.tz ?? Math.round(n.z / TILE_SIZE)) - tz) <= 1
+            ),
+            isPylon: s.sourceType === 'relay_pylon',
+          });
+        }
+        return anchors;
+      }
+    }
+
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      const def = BUILDINGS[b.type];
+      anchors.push({
+        tx: b.tx + Math.floor((b.w || 1) / 2),
+        tz: b.tz + Math.floor((b.h || 1) / 2),
+        radiusTiles: def?.influenceRadius || BUILD_RADIUS_TILES,
+        isYard: b.type === 'yard',
+        isSalvage: false,
+        isPylon: b.type === 'relay_pylon',
+      });
+    }
+    for (let i = 0; i < salvageNodes.length; i++) {
+      const n = salvageNodes[i];
+      if (!n || n.owner !== this.team) continue;
+      const ntx = n.tx ?? Math.round(n.x / TILE_SIZE);
+      const ntz = n.tz ?? Math.round(n.z / TILE_SIZE);
+      anchors.push({
+        tx: ntx,
+        tz: ntz,
+        radiusTiles: SALVAGE_INFLUENCE_RADIUS,
+        isYard: false,
+        isSalvage: true,
+        isPylon: false,
+      });
+    }
+    return anchors;
+  }
+
+  _footprintHasCrystals(tx, tz, w, h) {
+    const amt = this.sim?.crystalSim?.amount;
+    if (!amt) return false;
+    for (let dz = 0; dz < h; dz++) {
+      const rowOff = (tz + dz) * MAP_SIZE;
+      for (let dx = 0; dx < w; dx++) {
+        if (amt[rowOff + tx + dx] > 0) return true;
+      }
+    }
+    return false;
+  }
+
+  hasOneTileMargin(tx, tz, w, h) {
+    const grid = this.sim?.pathfinder?.buildingGrid;
+    if (!grid) return true;
+    for (let z = tz - 1; z <= tz + h; z++) {
+      for (let x = tx - 1; x <= tx + w; x++) {
+        if (x < 0 || x >= MAP_SIZE || z < 0 || z >= MAP_SIZE) continue;
+        if (x >= tx && x < tx + w && z >= tz && z < tz + h) continue;
+        if (grid[z * MAP_SIZE + x]) return false;
+      }
+    }
+    return true;
+  }
+
+  _buildWallSet(myBuildings) {
+    const wallSet = new Set();
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (b && BUILDINGS[b.type]?.isWall) {
+        wallSet.add(b.tz * MAP_SIZE + b.tx);
+      }
+    }
+    return wallSet;
+  }
+
+  wouldCreateWall2x2(wallSet, tx, tz) {
+    const has = (x, z) => x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE && wallSet.has(z * MAP_SIZE + x);
+    if (has(tx - 1, tz) && has(tx, tz - 1) && has(tx - 1, tz - 1)) return true;
+    if (has(tx + 1, tz) && has(tx, tz - 1) && has(tx + 1, tz - 1)) return true;
+    if (has(tx - 1, tz) && has(tx, tz + 1) && has(tx - 1, tz + 1)) return true;
+    if (has(tx + 1, tz) && has(tx, tz + 1) && has(tx + 1, tz + 1)) return true;
+    return false;
+  }
+
+  _getThreatDirection(homeCx, homeCz, perceptionSnap) {
+    let targetX = MAP_SIZE * 0.5;
+    let targetZ = MAP_SIZE * 0.5;
+    const snap = perceptionSnap || {};
+
+    if (snap.baseThreatPos) {
+      targetX = snap.baseThreatPos.x / TILE_SIZE;
+      targetZ = snap.baseThreatPos.z / TILE_SIZE;
+    } else if (snap.knownEnemyBuildings && typeof snap.knownEnemyBuildings.values === 'function' && snap.knownEnemyBuildings.size > 0) {
+      let bestD = Infinity;
+      for (const eb of snap.knownEnemyBuildings.values()) {
+        const bx = eb.x / TILE_SIZE;
+        const bz = eb.z / TILE_SIZE;
+        const d = Math.hypot(bx - homeCx, bz - homeCz);
+        if (d < bestD) {
+          bestD = d;
+          targetX = bx;
+          targetZ = bz;
+        }
+      }
+    } else if (Array.isArray(snap.inferredEnemyBases) && snap.inferredEnemyBases.length > 0) {
+      const inf = snap.inferredEnemyBases[0];
+      targetX = (inf.tx ?? (inf.x / TILE_SIZE));
+      targetZ = (inf.tz ?? (inf.z / TILE_SIZE));
+    } else {
+      const spawns = this.sim?.map?.spawns || [];
+      let bestD = Infinity;
+      for (let i = 0; i < spawns.length; i++) {
+        const s = spawns[i];
+        const sx = s.tx ?? (s.x / TILE_SIZE);
+        const sz = s.tz ?? (s.z / TILE_SIZE);
+        const d = Math.hypot(sx - homeCx, sz - homeCz);
+        if (d > 10 && d < bestD) {
+          bestD = d;
+          targetX = sx;
+          targetZ = sz;
+        }
+      }
+    }
+
+    const dx = targetX - homeCx;
+    const dz = targetZ - homeCz;
+    const len = Math.hypot(dx, dz) || 1;
+    return { dirX: dx / len, dirZ: dz / len };
+  }
+
+  _getKnownGeoVents(myBuildings, perceptionSnap) {
+    const vents = [];
+    const seen = new Set();
+    const snapVents = perceptionSnap?.knownGeoVents;
+    if (Array.isArray(snapVents)) {
+      for (let i = 0; i < snapVents.length; i++) {
+        const v = snapVents[i];
+        if (!v) continue;
+        const key = v.id ?? `${Math.round(v.x)}:${Math.round(v.z)}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          vents.push(v);
+        }
+      }
+    }
+    // Also include vents inside own current build/vision radius (strictly visible to our buildings)
+    const allVents = this.sim?.hazards?.geoVents || [];
+    for (let i = 0; i < allVents.length; i++) {
+      const v = allVents[i];
+      if (!v) continue;
+      const key = v.id ?? `${Math.round(v.x)}:${Math.round(v.z)}`;
+      if (seen.has(key)) continue;
+      const vtx = Math.floor(v.x / TILE_SIZE);
+      const vtz = Math.floor(v.z / TILE_SIZE);
+      const inOwnSight = myBuildings.some((b) => Math.hypot(b.x - v.x, b.z - v.z) <= ((BUILDINGS[b.type]?.sight || 10) * TILE_SIZE + 8))
+        || Boolean(this.sim?.isInBuildInfluence?.(this.team, vtx, vtz, 2, 2));
+      if (inOwnSight) {
+        seen.add(key);
+        vents.push(v);
+      }
+    }
+    return vents;
+  }
+
+  _isVentTapped(vent) {
+    const allBuildings = this.sim?.buildings || [];
+    for (let i = 0; i < allBuildings.length; i++) {
+      const b = allBuildings[i];
+      if (!b || b.hp <= 0 || b.type !== 'geotap') continue;
+      if (Math.hypot(b.x - vent.x, b.z - vent.z) <= 6.0) return true;
+    }
+    return false;
+  }
+
+  _findUntappedGeoVentSpot(myBuildings, perceptionSnap) {
+    const vents = this._getKnownGeoVents(myBuildings, perceptionSnap);
+    if (vents.length === 0) return null;
+
+    let bestSpot = null;
+    let bestDist = Infinity;
+
+    for (let i = 0; i < vents.length; i++) {
+      const v = vents[i];
+      if (this._isVentTapped(v)) continue;
+      const centerTx = Math.floor(v.x / TILE_SIZE);
+      const centerTz = Math.floor(v.z / TILE_SIZE);
+
+      for (let dz = -2; dz <= 1; dz++) {
+        for (let dx = -2; dx <= 1; dx++) {
+          const tx = centerTx + dx;
+          const tz = centerTz + dz;
+          if (!this.sim.canPlaceBuilding(this.team, 'geotap', tx, tz)) continue;
+          const bwx = (tx + 1.0) * TILE_SIZE;
+          const bwz = (tz + 1.0) * TILE_SIZE;
+          const d = Math.hypot(bwx - v.x, bwz - v.z);
+          if (d <= 4.8 && d < bestDist) {
+            bestDist = d;
+            bestSpot = { tx, tz };
+          }
+        }
+      }
+    }
+    return bestSpot;
+  }
+
+  _findOutOfReachGeoVent(myBuildings, perceptionSnap) {
+    const vents = this._getKnownGeoVents(myBuildings, perceptionSnap);
+    if (vents.length === 0) return null;
+    const anchors = this._getInfluenceAnchors(myBuildings);
+    if (anchors.length === 0) return null;
+
+    let best = null;
+    let bestD = Infinity;
+    for (let i = 0; i < vents.length; i++) {
+      const v = vents[i];
+      if (this._isVentTapped(v)) continue;
+      const vtx = v.x / TILE_SIZE;
+      const vtz = v.z / TILE_SIZE;
+      if (this.sim?.isInBuildInfluence?.(this.team, Math.floor(vtx) - 1, Math.floor(vtz) - 1, 2, 2)) continue;
+      for (let a = 0; a < anchors.length; a++) {
+        const d = Math.hypot(vtx - anchors[a].tx, vtz - anchors[a].tz);
+        if (d <= (anchors[a].radiusTiles || BUILD_RADIUS_TILES) + 15 && d < bestD) {
+          bestD = d;
+          best = v;
+        }
+      }
+    }
+    return best;
+  }
+
+  _countPowerAdjacencyNeighbors(tx, tz, w, h, myBuildings) {
+    let count = 0;
+    for (let i = 0; i < myBuildings.length; i++) {
+      const other = myBuildings[i];
+      if (!other || other.hp <= 0 || !POWER_ADJACENCY_TARGETS.has(other.type)) continue;
+      const gap = getBuildingGapTiles(tx, tz, w, h, other.tx, other.tz, other.w || 2, other.h || 2);
+      if (gap <= 2.05) count++;
+    }
+    return Math.min(3, count);
+  }
+
+  _countAdjacentPowerPlants(tx, tz, w, h, myBuildings) {
+    let count = 0;
+    for (let i = 0; i < myBuildings.length; i++) {
+      const other = myBuildings[i];
+      if (!other || other.hp <= 0 || other.type !== 'power') continue;
+      const gap = getBuildingGapTiles(tx, tz, w, h, other.tx, other.tz, other.w || 2, other.h || 2);
+      if (gap <= 2.05) count++;
+    }
+    return Math.min(3, count);
+  }
+
+  _countAdjacentWalls(tx, tz, w, h, myBuildings) {
+    let count = 0;
+    for (let i = 0; i < myBuildings.length; i++) {
+      const other = myBuildings[i];
+      if (!other || other.hp <= 0 || !WALL_TYPES.has(other.type)) continue;
+      const gap = getBuildingGapTiles(tx, tz, w, h, other.tx, other.tz, other.w || 1, other.h || 1);
+      if (gap <= 2.05) count++;
+    }
+    return Math.min(2, count);
+  }
+
+  findBuildSpot(type, myBuildings, perceptionSnap = null, influenceMap = null) {
+    const def = BUILDINGS[type];
+    if (!def || !this.sim) return null;
+    const yard = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
+    if (!yard) return null;
+
+    // 1. Geothermal Tap MUST be placed strictly on an untapped geoVent
+    if (def.requiresGeovent || type === 'geotap') {
+      return this._findUntappedGeoVentSpot(myBuildings, perceptionSnap);
+    }
+
+    const homeCx = yard.tx + Math.floor((yard.w || 3) / 2);
+    const homeCz = yard.tz + Math.floor((yard.h || 3) / 2);
+    const { dirX, dirZ } = this._getThreatDirection(homeCx, homeCz, perceptionSnap);
+
+    const isWall = Boolean(def.isWall);
+    const isDefense = DEFENSE_BASTION_TYPES.has(type);
+    const wallSet = (isWall || isDefense) ? this._buildWallSet(myBuildings) : null;
+
+    // 2. Convert existing plain 1-tile perimeter walls into gates or bastion wall-turrets in-place
+    if (type === 'wallgate') {
+      const biomes = this.sim.map?.biomes;
+      let bestGate = null;
+      let bestScore = Infinity;
+      for (let i = 0; i < myBuildings.length; i++) {
+        const b = myBuildings[i];
+        if (!b || b.type !== 'wall') continue;
+        if (!this.sim.canPlaceBuilding(this.team, 'wallgate', b.tx, b.tz)) continue;
+        let nearGate = false;
+        for (let j = 0; j < myBuildings.length; j++) {
+          const g = myBuildings[j];
+          if (g && g.type === 'wallgate' && Math.abs(g.tx - b.tx) + Math.abs(g.tz - b.tz) <= 2) {
+            nearGate = true;
+            break;
+          }
+        }
+        if (nearGate) continue;
+        const hasN = b.tz > 0 && wallSet.has((b.tz - 1) * MAP_SIZE + b.tx);
+        const hasS = b.tz + 1 < MAP_SIZE && wallSet.has((b.tz + 1) * MAP_SIZE + b.tx);
+        const hasW = b.tx > 0 && wallSet.has(b.tz * MAP_SIZE + b.tx - 1);
+        const hasE = b.tx + 1 < MAP_SIZE && wallSet.has(b.tz * MAP_SIZE + b.tx + 1);
+        const isStraight = (hasW && hasE) || (hasN && hasS);
+        const onRoad = biomes && biomes[b.tz * MAP_SIZE + b.tx] === BIOME.ASPHALT;
+        const forwardDot = (b.tx - homeCx) * dirX + (b.tz - homeCz) * dirZ;
+        const score = (isStraight ? -20 : 0) + (onRoad ? -12 : 0) - forwardDot * 0.65;
+        if (score < bestScore) {
+          bestScore = score;
+          bestGate = { tx: b.tx, tz: b.tz };
+        }
+      }
+      return bestGate;
+    }
+
+    if (type === 'wallturret') {
+      let bestWT = null;
+      let bestScore = Infinity;
+      for (let i = 0; i < myBuildings.length; i++) {
+        const b = myBuildings[i];
+        if (!b || b.type !== 'wall') continue;
+        if (!this.sim.canPlaceBuilding(this.team, 'wallturret', b.tx, b.tz)) continue;
+        let tooClose = false;
+        for (let j = 0; j < myBuildings.length; j++) {
+          const o = myBuildings[j];
+          if (o && (o.type === 'wallturret' || o.type === 'wallgate') && Math.hypot(b.tx - o.tx, b.tz - o.tz) < 2.5) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+        const hasN = b.tz > 0 && wallSet.has((b.tz - 1) * MAP_SIZE + b.tx);
+        const hasS = b.tz + 1 < MAP_SIZE && wallSet.has((b.tz + 1) * MAP_SIZE + b.tx);
+        const hasW = b.tx > 0 && wallSet.has(b.tz * MAP_SIZE + b.tx - 1);
+        const hasE = b.tx + 1 < MAP_SIZE && wallSet.has(b.tz * MAP_SIZE + b.tx + 1);
+        const isCorner = (hasW || hasE) && (hasN || hasS);
+        const forwardDot = (b.tx - homeCx) * dirX + (b.tz - homeCz) * dirZ;
+        const score = -forwardDot * 0.85 - (isCorner ? 4.0 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          bestWT = { tx: b.tx, tz: b.tz };
+        }
+      }
+      return bestWT;
+    }
+
+    // 3. Influence-bounded grid scan with adjacency & threat scoring
+    const anchors = this._getInfluenceAnchors(myBuildings);
+    if (anchors.length === 0) return null;
+
+    const isExpansionRefinery = type === 'refinery' && this._countBuildings(myBuildings, 'refinery') >= 1;
+    const isPylon = type === 'relay_pylon';
+    const outVent = isPylon ? this._findOutOfReachGeoVent(myBuildings, perceptionSnap) : null;
+    const expSpot = isPylon && !outVent && influenceMap?.findBestExpansionSpot
+      ? influenceMap.findBestExpansionSpot(homeCx * TILE_SIZE, homeCz * TILE_SIZE)
+      : null;
+
+    anchors.sort((a, b) => {
+      if (isDefense || isExpansionRefinery) {
+        if (a.isSalvage !== b.isSalvage) return a.isSalvage ? -1 : 1;
+        return (b.radiusTiles || 0) - (a.radiusTiles || 0);
+      }
+      if (a.isYard !== b.isYard) return a.isYard ? -1 : 1;
+      return Math.hypot(a.tx - homeCx, a.tz - homeCz) - Math.hypot(b.tx - homeCx, b.tz - homeCz);
+    });
+
+    this._scanId = (this._scanId + 1) >>> 0;
+    if (this._scanId === 0) {
+      this._scanStamp.fill(0);
+      this._scanId = 1;
+    }
+    const stamp = this._scanId;
+
+    let bestSpot = null;
+    let bestScore = Infinity;
+
+    for (let ai = 0; ai < anchors.length; ai++) {
+      const anchor = anchors[ai];
+      const acx = anchor.tx;
+      const acz = anchor.tz;
+      const rad = Math.ceil(anchor.radiusTiles || BUILD_RADIUS_TILES);
+      const radSq = (rad + 0.5) * (rad + 0.5);
+
+      const minDz = Math.max(-rad, -acz);
+      const maxDz = Math.min(rad, MAP_SIZE - 1 - acz);
+      const minDx = Math.max(-rad, -acx);
+      const maxDx = Math.min(rad, MAP_SIZE - 1 - acx);
+
+      for (let dz = minDz; dz <= maxDz; dz++) {
+        const tz = acz + dz;
+        const rowOff = tz * MAP_SIZE;
+        const dzSq = dz * dz;
+        for (let dx = minDx; dx <= maxDx; dx++) {
+          if (dx * dx + dzSq > radSq) continue;
+          const tx = acx + dx;
+          const idx = rowOff + tx;
+          if (this._scanStamp[idx] === stamp) continue;
+          this._scanStamp[idx] = stamp;
+
+          if (!this.sim.canPlaceBuilding(this.team, type, tx, tz)) continue;
+
+          const distHome = Math.hypot(tx - homeCx, tz - homeCz);
+          const distAnchor = Math.hypot(dx, dz);
+          const forwardDotHome = (tx - homeCx) * dirX + (tz - homeCz) * dirZ;
+          const forwardDotLocal = dx * dirX + dz * dirZ;
+
+          let score = distHome;
+          if (!isWall && !this.hasOneTileMargin(tx, tz, def.w, def.h)) score += 4.5;
+          if (this._footprintHasCrystals(tx, tz, def.w, def.h)) score += 11.0;
+
+          if (isWall) {
+            const ringDist = Math.max(Math.abs(tx - homeCx), Math.abs(tz - homeCz));
+            if (ringDist < 9 || ringDist > 13) continue;
+            const hasN = tz > 0 && wallSet.has((tz - 1) * MAP_SIZE + tx);
+            const hasS = tz + 1 < MAP_SIZE && wallSet.has((tz + 1) * MAP_SIZE + tx);
+            const hasW = tx > 0 && wallSet.has(tz * MAP_SIZE + tx - 1);
+            const hasE = tx + 1 < MAP_SIZE && wallSet.has(tz * MAP_SIZE + tx + 1);
+            const adj = (hasN ? 1 : 0) + (hasS ? 1 : 0) + (hasW ? 1 : 0) + (hasE ? 1 : 0);
+            // Strictly crisp 1-tile perimeter walls: zero 2x2 blobs or >=3 junctions
+            if (adj >= 3 || this.wouldCreateWall2x2(wallSet, tx, tz)) continue;
+            if (adj === 2) {
+              const isStraight = (hasW && hasE) || (hasN && hasS);
+              const isRingCorner = ringDist === 11 && (hasW || hasE) && (hasN || hasS);
+              if (!isStraight && !isRingCorner) continue;
+            }
+            const onThreatArc = forwardDotHome > -1.5;
+            const adjBonus = adj === 1 ? -7.5 : adj === 2 ? -5.0 : 0.0;
+            score =
+              Math.abs(ringDist - 11) * 18.0 -
+              (onThreatArc ? 7.0 : 0.0) -
+              forwardDotHome * 0.55 +
+              adjBonus +
+              (this._footprintHasCrystals(tx, tz, 1, 1) ? 4.0 : 0.0);
+          } else if (type === 'power') {
+            const adjHubs = this._countPowerAdjacencyNeighbors(tx, tz, def.w, def.h, myBuildings);
+            score = distHome - adjHubs * 18.0;
+          } else if (POWER_ADJACENCY_TARGETS.has(type)) {
+            const adjPowers = this._countAdjacentPowerPlants(tx, tz, def.w, def.h, myBuildings);
+            if (type === 'refinery' && anchor.isSalvage && isExpansionRefinery) {
+              score = Math.abs(distAnchor - 5.0) - 4.0 - adjPowers * 10.0 + (score - distHome);
+            } else if (type === 'refinery') {
+              score = Math.abs(distHome - 6.0) - forwardDotHome * 0.25 - adjPowers * 12.0 + (score - distHome);
+            } else {
+              score = distHome - adjPowers * 14.0 + (score - distHome);
+            }
+          } else if (isDefense) {
+            const adjWalls = this._countAdjacentWalls(tx, tz, def.w, def.h, myBuildings);
+            if (anchor.isSalvage) {
+              score = Math.abs(distAnchor - 5.0) - forwardDotLocal * 0.50 - 4.0 - adjWalls * 12.0 + (score - distHome);
+            } else {
+              score = Math.abs(distHome - 9.5) - forwardDotHome * 0.65 - adjWalls * 16.0 + (score - distHome);
+            }
+          } else if (type === 'sleeper') {
+            score = Math.abs(distHome - 13.0) - forwardDotHome * 0.90 + (score - distHome);
+          } else if (isPylon) {
+            if (outVent) {
+              const distVent = Math.hypot((tx + 0.5) * TILE_SIZE - outVent.x, (tz + 0.5) * TILE_SIZE - outVent.z);
+              score = distVent * 0.7 - distAnchor * 0.2;
+            } else if (expSpot) {
+              const distExp = Math.hypot((tx + 0.5) * TILE_SIZE - expSpot.x, (tz + 0.5) * TILE_SIZE - expSpot.z);
+              score = distExp * 0.7 - distAnchor * 0.2;
+            } else {
+              score = Math.abs(distAnchor - 12.0) - forwardDotLocal * 0.45;
+            }
+          } else if (type === 'aegis_dome') {
+            score = Math.abs(distHome - 4.5) - forwardDotHome * 0.25 + (score - distHome);
+          } else if (anchor.isSalvage) {
+            score = distHome + 8.0 + (score - distHome);
+          }
+
+          if (score < bestScore) {
+            bestScore = score;
+            bestSpot = { tx, tz };
+          }
+        }
+      }
+    }
+
+    return bestSpot;
+  }
+
+  // -------------------------------------------------------------------------
+  // Rate-Aware Building Queue Selection
+  // -------------------------------------------------------------------------
+
+  chooseNextBuilding(teamState, myBuildings, myUnits, perceptionSnap = null, influenceMap = null, brainState = null) {
+    if (!this._hasBuilding(myBuildings, 'yard')) return null;
+
+    const ts = teamState || this.sim?.teams?.[this.team];
+    if (!ts) return null;
+
+    const rates = this.computeEconomyRates(ts, myBuildings, myUnits);
+    const factionId = ts.faction || ts.factionId || 'ironbloom';
+    const chitin = factionId === 'chitin';
+    const easy = this.difficulty === 'easy';
+    const time = this.sim?.time || 0;
+    const obs = this.usesCounters ? (perceptionSnap?.observedThreats || {}) : {};
+
+    const hasDroidBay = this._hasBuilding(myBuildings, 'droidbay');
+    const hasFactory = this._hasBuilding(myBuildings, 'factory');
+    const hasRadar = this._hasBuilding(myBuildings, 'radar');
+    const hasRepairBay = this._hasBuilding(myBuildings, 'repairbay');
+    const hasTech = this._hasBuilding(myBuildings, 'tech');
+    const hasHelipad = this._hasBuilding(myBuildings, 'helipad');
+    const hasSuperweapon = this._hasBuilding(myBuildings, 'superweapon');
+    const hasAegis = this._hasBuilding(myBuildings, 'aegis_dome');
+    const hasWonder = this._hasBuilding(myBuildings, 'wonder');
+
+    const refCount = this._countBuildings(myBuildings, 'refinery');
+    const extractorCount = this._countBuildings(myBuildings, 'extractor');
+    const siloCount = this._countBuildings(myBuildings, 'silo');
+    const alloySiloCount = this._countBuildings(myBuildings, 'alloysilo');
+    const pylonCount = this._countBuildings(myBuildings, 'relay_pylon');
+    const wallCount = this._countBuildings(myBuildings, 'wall');
+    const wallGateCount = this._countBuildings(myBuildings, 'wallgate');
+    const wallTurretCount = this._countBuildings(myBuildings, 'wallturret');
+    const totalWalls = wallCount + wallGateCount + wallTurretCount;
+    const turretCount = this._countBuildings(myBuildings, 'turret');
+    const samCount = this._countBuildings(myBuildings, 'sam');
+    const hiveCount = this._countBuildings(myBuildings, 'hive');
+    const empCount = this._countBuildings(myBuildings, 'emptower');
+    const obeliskCount = this._countBuildings(myBuildings, 'obelisk');
+    const sleeperCount = this._countBuildings(myBuildings, 'sleeper');
+
+    const desiredRefineries = chitin ? Math.min(3, this.maxRefineries + 1) : this.maxRefineries;
+    const desiredHives = chitin ? Math.max(2, Math.round(2 * this.waveScale)) : this.maxHives;
+    const personality = brainState?.personality || 'boom';
+    const defenseBias = personality === 'turtle' ? 1.35 : personality === 'harass' ? 0.75 : 1.0;
+
+    const factoryAlloyNeed = this._getEffectiveCost(BUILDINGS.factory).alloy;
+    const waitingFactoryAlloy = !hasFactory && time >= this.allowFactoryAfterSec && (ts.alloy ?? 0) < factoryAlloyNeed;
+
+    const canWallGate = () => wallCount >= 2 && Boolean(this.findBuildSpot('wallgate', myBuildings, perceptionSnap, influenceMap));
+    const canWallTurret = () => wallCount >= 2 && Boolean(this.findBuildSpot('wallturret', myBuildings, perceptionSnap, influenceMap));
+    const geoSpot = (!easy && this.sim?.hasPrereqs?.(this.team, BUILDINGS.geotap.prereq))
+      ? this._findUntappedGeoVentSpot(myBuildings, perceptionSnap)
+      : null;
+    const outGeoVent = (!easy && !geoSpot && pylonCount < 3 && this.sim?.hasPrereqs?.(this.team, BUILDINGS.relay_pylon.prereq))
+      ? this._findOutOfReachGeoVent(myBuildings, perceptionSnap)
+      : null;
+
+    let desired = null;
+    let reason = 'macro';
+
+    // 1. Power & Storage Stall Prevention
+    if (rates.powerMargin < 45 || (rates.lowPower && rates.pendingPower === 0)) {
+      if (geoSpot && (ts.credits >= 1000 && (ts.alloy ?? 0) >= 220)) {
+        desired = 'geotap';
+        reason = 'geovent_power';
+      } else {
+        desired = 'power';
+        reason = 'power_margin';
+      }
+    } else if (rates.vtxStoragePct >= 0.80 && siloCount < 4 && this.sim?.hasPrereqs?.(this.team, BUILDINGS.silo.prereq)) {
+      desired = 'silo';
+      reason = 'prevent_vtx_cap';
+    } else if (
+      rates.alloyStoragePct >= 0.80 &&
+      alloySiloCount < 4 &&
+      this.sim?.hasPrereqs?.(this.team, BUILDINGS.alloysilo.prereq)
+    ) {
+      desired = 'alloysilo';
+      reason = 'prevent_alloy_cap';
+    } else if (!hasDroidBay) {
+      desired = 'droidbay';
+      reason = 'early_production';
+    } else if (refCount < 1) {
+      desired = 'refinery';
+      reason = 'initial_refinery';
+    } else if (geoSpot && (rates.alloyPerMin < rates.targetAlloyPerMin || rates.powerMargin < 90)) {
+      desired = 'geotap';
+      reason = 'tap_geovent';
+    } else if (extractorCount < 1 && (ts.alloy ?? 0) < factoryAlloyNeed) {
+      desired = 'extractor';
+      reason = 'alloy_deficit';
+    } else if (waitingFactoryAlloy) {
+      if (refCount < Math.min(2, desiredRefineries) && ts.credits >= this._getEffectiveCost(BUILDINGS.refinery).credits) {
+        desired = 'refinery';
+        reason = 'expand_vtx';
+      } else {
+        desired = 'factory';
+        reason = 'save_factory';
+      }
+    } else if (!hasFactory && time >= this.allowFactoryAfterSec) {
+      desired = 'factory';
+      reason = 'vehicle_production';
+    } else if (refCount < Math.min(2, desiredRefineries) && (rates.vtxPerMin < rates.targetVtxPerMin || brainState?.shouldExpand)) {
+      desired = 'refinery';
+      reason = 'rate_vtx_expand';
+    } else if (!hasRadar && (!easy || time > 210)) {
+      desired = 'radar';
+      reason = 'unlock_t2';
+    } else if (outGeoVent && pylonCount < 2 && ts.credits >= 360 && (ts.alloy ?? 0) >= 60) {
+      desired = 'relay_pylon';
+      reason = 'reach_geovent';
+    } else if (extractorCount < this.maxExtractors && rates.alloyPerMin < rates.targetAlloyPerMin && this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq)) {
+      desired = 'extractor';
+      reason = 'rate_alloy_expand';
+    } else if (brainState?.shouldDefend && turretCount < Math.min(3, Math.round(this.maxTurrets * defenseBias))) {
+      desired = 'turret';
+      reason = 'urgent_defense';
+    } else if (this.maxWalls > 0 && totalWalls < Math.min(10, this.maxWalls) && ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits) {
+      desired = 'wall';
+      reason = 'perimeter_wall';
+    } else if (this.maxWalls > 0 && wallCount >= 4 && wallGateCount < 1 && canWallGate()) {
+      desired = 'wallgate';
+      reason = 'perimeter_gate';
+    } else if (this.maxWallTurrets > 0 && wallCount >= 2 && wallTurretCount < Math.min(3, this.maxWallTurrets) && canWallTurret()) {
+      desired = 'wallturret';
+      reason = 'wall_bastion';
+    } else if (turretCount < Math.min(2, this.maxTurrets)) {
+      desired = 'turret';
+      reason = 'base_defense';
+    } else if (refCount < desiredRefineries) {
+      desired = 'refinery';
+      reason = 'economy_scale';
+    } else if (hasRadar && (obs.air || 0) > 0 && samCount < this.maxSam) {
+      desired = 'sam';
+      reason = 'counter_air';
+    } else if (hasRadar && empCount < 1 && !easy && ((obs.swarm || 0) > 0 || (obs.air || 0) >= 2 || time > 220)) {
+      desired = 'emptower';
+      reason = 'counter_swarm_emp';
+    } else if (!hasRepairBay && hasFactory && (easy ? time > 420 : true)) {
+      desired = 'repairbay';
+      reason = 'repair_sustain';
+    } else if (this.allowTech && hasFactory && hasRadar && !hasTech) {
+      desired = 'tech';
+      reason = 'tier3_tech';
+    } else if (this.allowTech && hasTech && !hasHelipad && !easy && (this._getWaterFraction() >= 0.04 || factionId === 'aurelia' || time > 280)) {
+      desired = 'helipad';
+      reason = 'air_production';
+    } else if (hasRadar && !easy && sleeperCount < (personality === 'turtle' ? 3 : 2) && this.sim?.hasPrereqs?.(this.team, BUILDINGS.sleeper.prereq)) {
+      desired = 'sleeper';
+      reason = 'ambush_defense';
+    } else if (this.maxWalls > 0 && totalWalls < this.maxWalls && ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits) {
+      desired = 'wall';
+      reason = 'perimeter_wall_ext';
+    } else if (this.maxWalls > 0 && wallCount >= 12 && wallGateCount < 2 && canWallGate()) {
+      desired = 'wallgate';
+      reason = 'perimeter_gate_ext';
+    } else if (this.maxWallTurrets > 0 && wallCount >= 2 && wallTurretCount < this.maxWallTurrets && canWallTurret()) {
+      desired = 'wallturret';
+      reason = 'wall_bastion_ext';
+    } else if (hasFactory && hasRadar && hiveCount < Math.min(2, desiredHives) && !easy) {
+      desired = 'hive';
+      reason = 'hive_defense';
+    } else if (this.allowTech && hasTech && !hasAegis && !easy && (personality === 'turtle' || brainState?.shouldDefend || time > 340)) {
+      desired = 'aegis_dome';
+      reason = 'shield_dome';
+    } else if (this.allowTech && hasTech && obeliskCount < this.maxObelisks) {
+      desired = 'obelisk';
+      reason = 'heavy_defense';
+    } else if (turretCount < this.maxTurrets) {
+      desired = 'turret';
+      reason = 'extra_turret';
+    } else if (hasRadar && samCount < this.maxSam) {
+      desired = 'sam';
+      reason = 'extra_sam';
+    } else if (this.allowTech && hasTech && !hasWonder && !easy && (brainState?.topGoal === 'advanceWonder' || (personality === 'turtle' && time > 400))) {
+      desired = 'wonder';
+      reason = 'wonder_finisher';
+    } else if (this.allowTech && hasTech && !hasSuperweapon && !easy && (brainState?.topGoal === 'buildSuperweapon' || time > 360)) {
+      desired = 'superweapon';
+      reason = 'superweapon_finisher';
+    } else if (!easy && pylonCount < 3 && time > 240 && this.sim?.hasPrereqs?.(this.team, BUILDINGS.relay_pylon.prereq)) {
+      desired = 'relay_pylon';
+      reason = 'territory_expand';
+    }
+
+    if (!desired) return null;
+    const spot = this.findBuildSpot(desired, myBuildings, perceptionSnap, influenceMap);
+    if (!spot && desired !== 'power') return null;
+    return { type: desired, reason, spot };
+  }
+
+  // -------------------------------------------------------------------------
+  // Research Queue Solver
+  // -------------------------------------------------------------------------
+
+  chooseNextResearch(teamState, myBuildings, myUnits) {
+    const ts = teamState || this.sim?.teams?.[this.team];
+    if (!ts || !ts.queues?.research || ts.queues.research.length > 0) return null;
+    if (!this.allowTech && this.difficulty === 'easy' && (this.sim?.time || 0) < 180) return null;
+
+    const factionId = ts.faction || ts.factionId || 'ironbloom';
+    const baseList = factionId === 'chitin' ? CHITIN_RESEARCH_PRIORITY : DEFAULT_RESEARCH_PRIORITY;
+    const priority = !this.allowTech
+      ? ['upg_rad_shield', 'upg_harv_boost', 'upg_wall_t2']
+      : baseList;
+
+    for (let i = 0; i < priority.length; i++) {
+      const id = priority[i];
+      if (!this.sim?.canQueueResearch?.(this.team, id)) continue;
+      const rDef = RESEARCH[id];
+      if (this._savingForBuilding && rDef) {
+        const afterC = (ts.credits || 0) - (rDef.cost || 0);
+        const afterA = (ts.alloy || 0) - (rDef.alloyCost || 0);
+        if (afterC < (this._savingForBuilding.credits || 0) || afterA < (this._savingForBuilding.alloy || 0)) {
+          continue;
+        }
+      }
+      return id;
+    }
+
+    const combatCount = myUnits.filter((u) => u.type !== 'harvester' && u.type !== 'mcv').length;
+    if (!this._savingForBuilding && this.allowTech && combatCount >= 5 && this._hasBuilding(myBuildings, 'factory', true)) {
+      for (let i = 0; i < priority.length; i++) {
+        const id = priority[i];
+        if (ts.research?.has?.(id)) continue;
+        const rDef = RESEARCH[id];
+        if (rDef && this.sim?.hasPrereqs?.(this.team, rDef.prereq)) {
+          this._savingForResearch = {
+            id,
+            credits: rDef.cost || 0,
+            alloy: rDef.alloyCost || 0,
+          };
+          break;
+        }
+      }
+    } else if (!this._savingForBuilding) {
+      this._savingForResearch = null;
+    }
+    return null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Counter-Unit Composition Matrix
+  // -------------------------------------------------------------------------
+
+  chooseNextUnit(category, teamState, myBuildings, myUnits, perceptionSnap = null, brainState = null) {
+    const ts = teamState || this.sim?.teams?.[this.team];
+    if (!ts) return null;
+    const factionId = ts.faction || ts.factionId || 'ironbloom';
+    const chitin = factionId === 'chitin';
+    const aurelia = factionId === 'aurelia';
+    const rustborn = factionId === 'rustborn';
+    const easy = this.difficulty === 'easy';
+    const time = this.sim?.time || 0;
+    const scale = this.waveScale;
+    const waterFrac = this._getWaterFraction();
+    const hoverMap = waterFrac >= 0.04;
+
+    const counts = {};
+    let combatCount = 0;
+    for (let i = 0; i < myUnits.length; i++) {
+      const t = myUnits[i].type;
+      counts[t] = (counts[t] || 0) + 1;
+      if (t !== 'harvester' && t !== 'mcv') combatCount++;
+    }
+    const harvCount = counts.harvester || 0;
+
+    const hasFactory = this._hasBuilding(myBuildings, 'factory', true);
+    const hasDroidBay = this._hasBuilding(myBuildings, 'droidbay', true);
+    const hasRadar = this._hasBuilding(myBuildings, 'radar', true);
+    const hasHelipad = this._hasBuilding(myBuildings, 'helipad', true);
+    const hasTech = this._hasBuilding(myBuildings, 'tech', true);
+
+    const desiredHarvs = chitin ? Math.min(4, this.targetHarvesters + 1) : this.targetHarvesters;
+    const needHarvUrgent = hasFactory && harvCount === 0;
+    if (combatCount >= this.maxCombatUnits && !needHarvUrgent) return null;
+
+    const activeSaving = this._savingForBuilding || this._savingForResearch;
+    const nearBuildingGoal =
+      this._savingForBuilding &&
+      (ts.credits || 0) >= (this._savingForBuilding.credits || 0) * 0.5 &&
+      combatCount >= 2;
+    const isSavingTarget =
+      activeSaving &&
+      !needHarvUrgent &&
+      !brainState?.shouldDefend &&
+      (combatCount >= this.minEarlyDefenders || nearBuildingGoal);
+
+    const easyReserve = easy ? 400 : 0;
+    const creditReserve = isSavingTarget ? (activeSaving.credits || 0) : 0;
+    const alloyReserve = activeSaving ? (activeSaving.alloy || 0) : 0;
+    const availCredits = Math.max(0, (ts.credits || 0) - Math.max(easyReserve, creditReserve));
+    const availAlloy = Math.max(0, (ts.alloy || 0) - alloyReserve);
+
+    const obs = this.usesCounters ? (perceptionSnap?.observedThreats || {}) : {};
+    const canAffordType = (uType) => {
+      const uDef = UNITS[uType];
+      if (!uDef) return false;
+      if (!this.sim?.canQueueProduction?.(this.team, category, uType)) return false;
+      if (uType === 'harvester') return true;
+      const eff = this._getEffectiveCost(uDef);
+      return availCredits >= eff.credits && availAlloy >= eff.alloy;
+    };
+
+    if (category === 'vehicle') {
+      if (!hasFactory && !hasHelipad) return null;
+
+      if (hasFactory && harvCount < desiredHarvs && (harvCount === 0 || combatCount >= 2)) {
+        if (canAffordType('harvester')) return 'harvester';
+      }
+
+      // Expansion MCV when rich & economy goal active
+      if (
+        !easy &&
+        hasFactory &&
+        (counts.mcv || 0) === 0 &&
+        this._countBuildings(myBuildings, 'refinery') >= 2 &&
+        time >= 280 &&
+        (brainState?.shouldExpand || brainState?.topGoal === 'expandEconomy') &&
+        combatCount >= 8 &&
+        canAffordType('mcv')
+      ) {
+        return 'mcv';
+      }
+
+      // Tier-4 Leviathan finisher once Tech is online
+      const leviCap = this.difficulty === 'brutal' ? 2 : 1;
+      if (this.allowTech && hasFactory && hasTech && !easy && time >= 300 && (counts.leviathan || 0) < leviCap) {
+        if (canAffordType('leviathan')) return 'leviathan';
+      }
+
+      const candidates = [];
+      const addCand = (type, weight, cap) => {
+        if ((counts[type] || 0) >= cap) return;
+        if (!canAffordType(type)) return;
+        candidates.push({ type, weight });
+      };
+
+      const scoutCap = brainState?.personality === 'relic_hunter' || brainState?.personality === 'harass' ? 2 : 1;
+      addCand('scout', (counts.scout || 0) === 0 && (obs.swarm || 0) < 3 ? 95 : 28, scoutCap);
+
+      // Tow-Rig when Rustborn, wrecks exist, or heavy vehicles observed
+      const wreckCount = (this.sim?.wreckage?.length || 0) + (this.sim?.disasters?.crashedHulks?.length || 0);
+      const towCap = rustborn ? 2 : 1;
+      const towWeight = (rustborn ? 46 : 24) + (wreckCount > 0 ? 22 : 0) + ((obs.heavy || 0) > 0 ? 15 : 0);
+      addCand('towrig', towWeight, towCap);
+
+      // Counter: EMP Walker vs swarm / air / hover
+      const empWeight = 24 + (obs.swarm || 0) * 28 + (obs.air || 0) * 14 + (obs.hover || 0) * 12;
+      addCand('empwalker', empWeight, Math.max(1, Math.round(1.6 * scale)));
+
+      // Hover Skimmer vs heavy / water / Aurelia / harass
+      const skimmerWeight = 26 + (hoverMap ? 32 : 0) + (aurelia ? 24 : 0) + (obs.heavy || 0) * 12 + (brainState?.topGoal === 'harassHarvesters' ? 18 : 0);
+      addCand('skimmer', skimmerWeight, Math.max(2, Math.round((hoverMap || aurelia ? 3.5 : 2.0) * scale)));
+
+      // Railgun vs heavy / walls
+      const railWeight = 30 + (obs.heavy || 0) * 22 + (obs.walls || 0) * 12 + (aurelia ? 10 : 0);
+      addCand('railgun', railWeight, Math.max(2, Math.round(2.5 * scale)));
+
+      // Siege Strider vs walls / heavy
+      const siegeWeight = 24 + (obs.walls || 0) * 24 + (obs.heavy || 0) * 12 + (brainState?.personality === 'siege' ? 22 : 0);
+      addCand('siege', siegeWeight, Math.max(1, Math.round(2.2 * scale) + ((obs.walls || 0) >= 2 ? 1 : 0)));
+
+      // Gunship (Helipad)
+      const gunshipWeight = 28 + (hoverMap ? 26 : 0) + (aurelia ? 18 : 0) + (brainState?.topGoal === 'harassHarvesters' ? 16 : 0);
+      addCand('gunship', gunshipWeight, Math.max(1, Math.round(2.5 * scale)));
+
+      // Swarmer
+      const swarmerWeight = 22 + (chitin ? 26 : 0) + (obs.air || 0) * 10 + (obs.infantry || 0) * 12;
+      addCand('swarmer', swarmerWeight, chitin ? Math.max(3, Math.round(3 * scale)) : Math.max(1, Math.round(2 * scale)));
+
+      // Flamer vs infantry / swarm / sleepers
+      const flamerWeight = 20 + (obs.infantry || 0) * 20 + (obs.swarm || 0) * 18 + (obs.sleepers || 0) * 12;
+      addCand('flamer', flamerWeight, Math.max(1, Math.round(2 * scale)));
+
+      // Core Tank backbone
+      const tankWeight = 34 + (rustborn || factionId === 'ironbloom' ? 14 : 0);
+      addCand('tank', tankWeight, easy ? 2 : Math.max(4, Math.round(5 * scale)));
+
+      if (candidates.length === 0) {
+        if (hasFactory && canAffordType('tank')) return 'tank';
+        if (hasHelipad && canAffordType('gunship')) return 'gunship';
+        return null;
+      }
+
+      candidates.sort((a, b) => b.weight - a.weight);
+      return candidates[0].type;
+    }
+
+    if (category === 'droid') {
+      if (!hasDroidBay || needHarvUrgent) return null;
+
+      const droidCap = easy ? 4 : chitin ? Math.max(6, Math.round(8 * scale)) : Math.max(4, Math.round(5 * scale));
+      const rocketCap = easy ? 2 : ((obs.air || 0) > 0 ? 3 : 0) + Math.max(3, Math.round(4 * scale));
+      const purgeCap = easy ? 0 : Math.max(3, Math.round(5 * scale));
+      const unownedLandmarks = (this.sim?.worldMechanics?.techLandmarks || []).filter((l) => l && l.owner !== this.team).length;
+      const engCap = easy ? 0 : (unownedLandmarks > 0 || brainState?.personality === 'relic_hunter' ? 2 : 1);
+
+      if (((obs.air || 0) > 0 || (obs.heavy || 0) > 0 || (obs.hover || 0) > 0) && (counts.rocket || 0) < rocketCap && canAffordType('rocket')) {
+        return 'rocket';
+      }
+      if (!easy && hasRadar && (counts.engineer || 0) < engCap && canAffordType('engineer')) {
+        return 'engineer';
+      }
+      if (hasTech && (counts.purge || 0) < purgeCap && canAffordType('purge')) {
+        return 'purge';
+      }
+      if (!hasFactory && (counts.droid || 0) < droidCap && canAffordType('droid')) {
+        return 'droid';
+      }
+      if ((counts.rocket || 0) < rocketCap && canAffordType('rocket')) {
+        return 'rocket';
+      }
+      if ((counts.droid || 0) < droidCap && canAffordType('droid')) {
+        return 'droid';
+      }
+      if (canAffordType('droid')) return 'droid';
+      return null;
+    }
+
+    return null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Main Update Tick
+  // -------------------------------------------------------------------------
+
+  update(dt, perceptionSnap = null, influenceMap = null, brainState = null) {
+    const sim = this.sim;
+    const ts = sim?.teams?.[this.team];
+    if (!sim || !ts || ts.defeated) return null;
+
+    this._unitProdTimer += dt || 0;
+    const myBuildings = this._getOwnBuildings(perceptionSnap);
+    const myUnits = this._getOwnUnits(perceptionSnap);
+
+    // 1. Place any ready building cleanly
+    if (ts.readyBuilding) {
+      const spot = this.findBuildSpot(ts.readyBuilding, myBuildings, perceptionSnap, influenceMap);
+      if (spot) {
+        const placed = sim.placeBuilding(this.team, ts.readyBuilding, spot.tx, spot.tz);
+        if (placed) myBuildings.push(placed);
+      } else {
+        ts.readyBuilding = null;
+      }
+    }
+
+    // 2. Queue next structure if building queue is empty
+    if (!ts.readyBuilding && ts.queues?.building?.length === 0) {
+      const plan = this.chooseNextBuilding(ts, myBuildings, myUnits, perceptionSnap, influenceMap, brainState);
+      if (plan?.type) {
+        const harvCount = myUnits.filter((u) => u.type === 'harvester').length;
+        const hasFactory = this._hasBuilding(myBuildings, 'factory', true);
+        const needHarv2First = hasFactory && this.targetHarvesters >= 2 && harvCount < 2;
+        const blockedByHarv2 = needHarv2First && plan.type !== 'power' && plan.type !== 'droidbay' && plan.type !== 'silo' && plan.type !== 'alloysilo';
+
+        if (!blockedByHarv2 && sim.canQueueProduction(this.team, 'building', plan.type)) {
+          this._savingForBuilding = null;
+          sim.queueProduction(this.team, 'building', plan.type);
+        } else if (MACRO_SAVING_TYPES.has(plan.type) && !needHarv2First) {
+          const def = BUILDINGS[plan.type];
+          const combatCount = myUnits.filter((u) => u.type !== 'harvester' && u.type !== 'mcv').length;
+          const coreEarly = plan.type === 'power' || plan.type === 'droidbay' || plan.type === 'extractor' || plan.type === 'factory' || plan.type === 'geotap';
+          if (def && sim.hasPrereqs(this.team, def.prereq) && (coreEarly || combatCount >= Math.max(this.minEarlyDefenders + 1, 5))) {
+            const eff = this._getEffectiveCost(def);
+            this._savingForBuilding = { type: plan.type, credits: eff.credits, alloy: eff.alloy };
+          } else {
+            this._savingForBuilding = null;
+          }
+        } else {
+          this._savingForBuilding = null;
+        }
+      } else {
+        this._savingForBuilding = null;
+      }
+    }
+
+    // 3. Queue next research
+    const nextTech = this.chooseNextResearch(ts, myBuildings, myUnits);
+    if (nextTech && sim.canQueueResearch(this.team, nextTech)) {
+      this._savingForResearch = null;
+      sim.queueResearch(this.team, nextTech);
+    }
+
+    // 4. Train units in vehicle & droid lanes
+    const harvUrgent = this._hasBuilding(myBuildings, 'factory', true) && myUnits.every((u) => u.type !== 'harvester');
+    if (this.unitProdCooldown <= 0 || this._unitProdTimer >= this.unitProdCooldown || harvUrgent || brainState?.shouldDefend) {
+      let queued = false;
+      if (ts.queues?.vehicle?.length === 0) {
+        const veh = this.chooseNextUnit('vehicle', ts, myBuildings, myUnits, perceptionSnap, brainState);
+        if (veh && sim.canQueueProduction(this.team, 'vehicle', veh)) {
+          if (sim.queueProduction(this.team, 'vehicle', veh)) queued = true;
+        }
+      }
+      if (ts.queues?.droid?.length === 0) {
+        const drd = this.chooseNextUnit('droid', ts, myBuildings, myUnits, perceptionSnap, brainState);
+        if (drd && sim.canQueueProduction(this.team, 'droid', drd)) {
+          if (sim.queueProduction(this.team, 'droid', drd)) queued = true;
+        }
+      }
+      if (queued) this._unitProdTimer = 0;
+    }
+
+    return {
+      rates: this.computeEconomyRates(ts, myBuildings, myUnits),
+      savingForBuilding: this._savingForBuilding,
+      savingForResearch: this._savingForResearch,
+    };
+  }
+}
