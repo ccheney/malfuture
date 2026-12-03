@@ -1,0 +1,537 @@
+/* ============================================================================
+ * MALFUTURE: NEON MONOLITH — Animated Boot Loading Screen & Chrome Gating
+ * ============================================================================ */
+
+body.is-booting {
+  overflow: hidden;
+  background: #05080d;
+}
+
+body.is-booting #game-canvas {
+  opacity: 0;
+}
+
+#game-canvas {
+  transition: opacity 360ms ease;
+}
+
+/* Hide all #app HUD chrome while booting or in pre-match lobby so raw HUD never flashes */
+body.is-booting #app > *:not(#game-canvas),
+body.in-lobby #app > *:not(#game-canvas) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  background: #05080d;
+  color: #dce4ee;
+  font-family: var(--font-ui, "Avenir Next", "Segoe UI", system-ui, sans-serif);
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1), transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+}
+
+.boot-splash[hidden] {
+  display: none !important;
+}
+
+.boot-splash.is-dismissing {
+  opacity: 0;
+  transform: scale(1.018);
+  pointer-events: none;
+}
+
+/* Full-bleed Ken-Burns Key Art Layer */
+.boot-bg-wrap {
+  position: absolute;
+  inset: -3%;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.boot-bg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  filter: saturate(1.12) contrast(1.06) brightness(0.74);
+  transform-origin: 54% 46%;
+  animation: bootKenBurns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes bootKenBurns {
+  0% {
+    transform: scale(1.0) translate3d(0%, 0%, 0);
+  }
+  50% {
+    transform: scale(1.065) translate3d(-1.4%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.11) translate3d(1.1%, -1.5%, 0);
+  }
+}
+
+/* Atmospheric Vignette & Chromatic Scrim */
+.boot-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 72% 62% at 50% 44%, rgba(6, 12, 22, 0.14) 0%, rgba(5, 8, 14, 0.68) 65%, rgba(4, 6, 11, 0.94) 100%),
+    linear-gradient(180deg, rgba(5, 8, 14, 0.72) 0%, rgba(5, 8, 14, 0.12) 28%, rgba(5, 8, 14, 0.28) 62%, rgba(4, 6, 11, 0.95) 100%),
+    radial-gradient(circle at 22% 82%, rgba(44, 246, 255, 0.12), transparent 44%),
+    radial-gradient(circle at 82% 24%, rgba(200, 66, 255, 0.10), transparent 42%);
+}
+
+/* Subtle CRT Scanlines & Moebius Ink Micro-Grid */
+.boot-scanlines {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.48;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.24) 0px,
+      rgba(0, 0, 0, 0.24) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(
+      90deg,
+      rgba(44, 246, 255, 0.02) 1px,
+      transparent 1px
+    );
+  background-size: 100% 3px, 64px 64px;
+}
+
+.boot-fx-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* Foreground Telemetry Chrome */
+.boot-topbar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 32px 0;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(196, 222, 244, 0.78);
+  text-transform: uppercase;
+}
+
+.boot-topbar-left,
+.boot-topbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.boot-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2cf6ff;
+  box-shadow: 0 0 10px #2cf6ff, 0 0 18px rgba(44, 246, 255, 0.55);
+  animation: bootDotPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes bootDotPulse {
+  0%, 100% { opacity: 0.55; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+.boot-sep {
+  color: rgba(124, 178, 218, 0.36);
+}
+
+/* Main Lockup + Progress Stack */
+.boot-center {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 28px;
+  margin: auto 0;
+  gap: 18px;
+}
+
+.boot-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  background: rgba(8, 14, 23, 0.76);
+  border: 1px solid rgba(44, 246, 255, 0.34);
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #7ef9ff;
+}
+
+.boot-title-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.boot-title {
+  margin: 0;
+  font-family: var(--font-display, "DIN Alternate", "Bahnschrift", system-ui, sans-serif);
+  font-size: clamp(48px, 7.6vw, 88px);
+  font-weight: 900;
+  line-height: 0.92;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  color: #f4f9ff;
+  text-shadow:
+    0 2px 0 #07101a,
+    0 12px 34px rgba(0, 0, 0, 0.85),
+    0 0 26px rgba(44, 246, 255, 0.40);
+}
+
+.boot-subtitle-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.boot-subtitle-line {
+  width: 42px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(44, 246, 255, 0.65));
+}
+
+.boot-subtitle-line.right {
+  background: linear-gradient(90deg, rgba(44, 246, 255, 0.65), transparent);
+}
+
+.boot-subtitle {
+  margin: 0;
+  padding: 4px 16px;
+  background: linear-gradient(90deg, rgba(44, 246, 255, 0.16), rgba(200, 66, 255, 0.16));
+  border: 1px solid rgba(44, 246, 255, 0.45);
+  box-shadow: 0 0 20px rgba(44, 246, 255, 0.16);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: clamp(12px, 1.5vw, 15px);
+  font-weight: 800;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  color: #a9f6ff;
+}
+
+/* 5-Faction Strip */
+.boot-faction-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.boot-faction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: rgba(9, 15, 24, 0.80);
+  border: 1px solid rgba(124, 178, 218, 0.22);
+  border-left: 3px solid var(--chip-accent, #2cf6ff);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  color: #c8d6e6;
+  backdrop-filter: blur(6px);
+}
+
+.boot-faction-chip[data-faction="ironbloom"] { --chip-accent: #e25236; }
+.boot-faction-chip[data-faction="glassbone"] { --chip-accent: #2b9bf0; }
+.boot-faction-chip[data-faction="chitin"]    { --chip-accent: #c842ff; }
+.boot-faction-chip[data-faction="aurelia"]   { --chip-accent: #f2c144; }
+.boot-faction-chip[data-faction="rustborn"]  { --chip-accent: #d96326; }
+
+/* Progress & Telemetry Module */
+.boot-progress-panel {
+  width: min(620px, 88vw);
+  margin-top: 10px;
+  padding: 14px 18px 13px;
+  background: linear-gradient(180deg, rgba(14, 21, 33, 0.88) 0%, rgba(7, 11, 18, 0.92) 100%);
+  border: 1px solid rgba(124, 178, 218, 0.28);
+  border-top: 2px solid rgba(44, 246, 255, 0.65);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.68), 0 0 28px rgba(44, 246, 255, 0.08);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  backdrop-filter: blur(10px);
+  text-align: left;
+}
+
+.boot-stage-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.boot-stage-text {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #dce8f5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.boot-progress-pct {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #2cf6ff;
+  text-shadow: 0 0 12px rgba(44, 246, 255, 0.50);
+  flex-shrink: 0;
+}
+
+.boot-progress-track {
+  position: relative;
+  width: 100%;
+  height: 12px;
+  background: rgba(4, 7, 12, 0.95);
+  border: 1px solid rgba(124, 178, 218, 0.26);
+  overflow: hidden;
+}
+
+.boot-progress-fill {
+  position: relative;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #1b88e5 0%, #2cf6ff 62%, #9eff38 100%);
+  box-shadow: 0 0 16px rgba(44, 246, 255, 0.65);
+  transition: width 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.boot-progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.35) 50%, transparent 100%);
+  animation: bootBarSheen 1.6s linear infinite;
+}
+
+@keyframes bootBarSheen {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.boot-progress-segments {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0px,
+    transparent 14px,
+    rgba(5, 8, 14, 0.85) 14px,
+    rgba(5, 8, 14, 0.85) 17px
+  );
+}
+
+.boot-tip-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(124, 178, 218, 0.16);
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: #9cb2c9;
+  min-height: 32px;
+}
+
+.boot-tip-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  background: rgba(245, 185, 59, 0.14);
+  border: 1px solid rgba(245, 185, 59, 0.42);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #f5b93b;
+}
+
+.boot-tip-text {
+  transition: opacity 220ms ease;
+}
+
+/* Bottom Footer & Interactive Chill Soundtrack Pill */
+.boot-footer {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 32px 24px;
+}
+
+.boot-hint {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: rgba(156, 178, 201, 0.72);
+  text-transform: uppercase;
+}
+
+.boot-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, rgba(16, 25, 39, 0.92) 0%, rgba(8, 13, 21, 0.94) 100%);
+  border: 1px solid rgba(44, 246, 255, 0.36);
+  border-right: 3px solid #2cf6ff;
+  clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px);
+  color: #dce8f5;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 16px rgba(44, 246, 255, 0.12);
+  transition: border-color 140ms ease, background-color 140ms ease, transform 100ms ease;
+}
+
+.boot-audio-btn:hover {
+  border-color: rgba(44, 246, 255, 0.72);
+  background: linear-gradient(180deg, rgba(22, 34, 52, 0.96) 0%, rgba(10, 16, 26, 0.96) 100%);
+}
+
+.boot-audio-btn:active {
+  transform: translateY(1px);
+}
+
+.boot-audio-btn:focus-visible {
+  outline: 2px solid #2cf6ff;
+  outline-offset: 2px;
+}
+
+.boot-eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2.5px;
+  height: 15px;
+  width: 17px;
+}
+
+.boot-eq-bars span {
+  display: block;
+  width: 3px;
+  height: 4px;
+  background: #2cf6ff;
+  border-radius: 1px;
+  box-shadow: 0 0 6px rgba(44, 246, 255, 0.55);
+  animation: bootEqBounce 0.95s ease-in-out infinite alternate;
+}
+
+.boot-eq-bars span:nth-child(1) { animation-delay: 0.00s; animation-duration: 0.85s; }
+.boot-eq-bars span:nth-child(2) { animation-delay: 0.22s; animation-duration: 0.68s; }
+.boot-eq-bars span:nth-child(3) { animation-delay: 0.45s; animation-duration: 0.92s; }
+.boot-eq-bars span:nth-child(4) { animation-delay: 0.15s; animation-duration: 0.76s; }
+
+@keyframes bootEqBounce {
+  0% { height: 3px; opacity: 0.55; }
+  100% { height: 14px; opacity: 1; }
+}
+
+.boot-audio-btn.is-locked .boot-eq-bars span {
+  animation-play-state: paused;
+  height: 6px;
+  opacity: 0.65;
+}
+
+.boot-audio-btn.is-muted {
+  border-color: rgba(255, 71, 87, 0.45);
+  border-right-color: #ff4757;
+}
+
+.boot-audio-btn.is-muted .boot-eq-bars span {
+  animation: none;
+  height: 2px;
+  background: #ff4757;
+  box-shadow: none;
+  opacity: 0.75;
+}
+
+.boot-audio-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
+.boot-audio-kicker {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #7ef9ff;
+}
+
+.boot-audio-btn.is-muted .boot-audio-kicker {
+  color: #ff8e98;
+}
+
+.boot-audio-title {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #ffffff;
+  text-transform: uppercase;
+  max-width: 210px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 960px), (pointer: coarse) and (max-height: 540px) {
+  #boot-splash {
+    display: none !important;
+  }
+}

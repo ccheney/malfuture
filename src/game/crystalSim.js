@@ -105,8 +105,17 @@ export class CrystalSim {
       this.growthScale[idx] = 1.0;
     }
 
-    // Seed roots around seep nodes
-    for (const node of map.seepNodes) {
+    // Seed roots around seep nodes & track finite Seep Mother Node reserves
+    this.seepReserves = [];
+    for (let ni = 0; ni < map.seepNodes.length; ni++) {
+      const node = map.seepNodes[ni];
+      if (node.reserve === undefined) {
+        node.reserve = node.starter ? 0 : 850;
+      }
+      if (node.maxReserve === undefined) {
+        node.maxReserve = node.reserve;
+      }
+      this.seepReserves[ni] = node.reserve;
       for (let dz = -3; dz <= 3; dz++) {
         for (let dx = -3; dx <= 3; dx++) {
           const tx = node.tx + dx;
@@ -124,7 +133,7 @@ export class CrystalSim {
       }
     }
 
-    // Bound organic crystal spread to genuine Vitrix fields around seep nodes & initial veins
+    // Bound organic crystal spread strictly to finite Vitrix fields around seep nodes & initial tiles
     this.fieldMask = new Uint8Array(N);
     if (map.seepNodes.length > 0) {
       const markDisc = (cx, cz, radius) => {
@@ -142,10 +151,12 @@ export class CrystalSim {
         }
       };
       for (const node of map.seepNodes) {
-        markDisc(node.tx, node.tz, 10.5);
+        markDisc(node.tx, node.tz, 4.2);
       }
       for (const c of map.initialCrystals) {
-        if (map.inBounds(c.tx, c.tz)) markDisc(c.tx, c.tz, 2.5);
+        if (map.inBounds(c.tx, c.tz)) {
+          this.fieldMask[c.tz * MAP_SIZE + c.tx] = 1;
+        }
       }
     } else {
       this.fieldMask.fill(1);
@@ -677,23 +688,48 @@ export function updateCrystalSim(sim, dt) {
             needsRebuild = true;
           }
 
-          // Sprout new surface crystal once root > 0.45
+          // Sprout new surface crystal once root > 0.45 (bounded by nearby Seep reserve when seepNodes exist)
           if (amount[nIdx] === 0 && roots[nIdx] > 0.45) {
-            amount[nIdx] = 8;
-            variant[nIdx] = rootVariant[nIdx] || v;
-            growthScale[nIdx] = 0.38;
-            needsRebuild = true;
+            let sproutAmt = 8;
+            if (map.seepNodes.length > 0) {
+              sproutAmt = 0;
+              for (let ni = 0; ni < map.seepNodes.length; ni++) {
+                const node = map.seepNodes[ni];
+                if (node.reserve === undefined) node.reserve = node.starter ? 0 : 850;
+                if (node.reserve > 0 && Math.hypot(nx - node.tx, nz - node.tz) <= 4.5) {
+                  sproutAmt = Math.min(8, node.reserve);
+                  node.reserve -= sproutAmt;
+                  if (cs.seepReserves) cs.seepReserves[ni] = node.reserve;
+                  break;
+                }
+              }
+            }
+            if (sproutAmt > 0) {
+              amount[nIdx] = sproutAmt;
+              variant[nIdx] = rootVariant[nIdx] || v;
+              growthScale[nIdx] = 0.38;
+              needsRebuild = true;
+            }
           }
         }
       }
     }
   }
 
-  // 3. Seep Mother Node periodic spore regrowth pulse (every 18s)
+  // 3. Seep Mother Node periodic spore regrowth pulse (every 18s while reserve > 0)
   if (shouldSeep) {
     cs.seepTimer -= CRYSTAL_CONFIG.seepPulseInterval;
-    needsRebuild = true;
-    for (const node of map.seepNodes) {
+    if (!cs.seepReserves) cs.seepReserves = [];
+    for (let ni = 0; ni < map.seepNodes.length; ni++) {
+      const node = map.seepNodes[ni];
+      if (node.reserve === undefined) node.reserve = node.starter ? 0 : 850;
+      if (node.maxReserve === undefined) node.maxReserve = node.reserve;
+      if (node.reserve <= 0) {
+        cs.seepReserves[ni] = 0;
+        continue;
+      }
+
+      needsRebuild = true;
       if (sim.effects) {
         const { x: wx, z: wz } = map.tileToWorld(node.tx, node.tz);
         const fx = {
@@ -725,17 +761,23 @@ export function updateCrystalSim(sim, dt) {
             cs.rootVariant[idx] = node.variant;
           }
 
-          if (dist <= 2.6 && cs.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid)) {
-            if (cs.amount[idx] === 0) {
-              cs.amount[idx] = 18;
-              cs.variant[idx] = node.variant;
-              cs.growthScale[idx] = 0.38;
-            } else {
-              cs.amount[idx] = Math.min(CRYSTAL_CONFIG.maxAmount, cs.amount[idx] + 18);
+          if (node.reserve > 0 && dist <= 2.6 && cs.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid)) {
+            const room = cs.amount[idx] === 0 ? 18 : Math.min(18, CRYSTAL_CONFIG.maxAmount - cs.amount[idx]);
+            const addAmt = Math.min(room, node.reserve);
+            if (addAmt > 0) {
+              if (cs.amount[idx] === 0) {
+                cs.amount[idx] = addAmt;
+                cs.variant[idx] = node.variant;
+                cs.growthScale[idx] = 0.38;
+              } else {
+                cs.amount[idx] = Math.min(CRYSTAL_CONFIG.maxAmount, cs.amount[idx] + addAmt);
+              }
+              node.reserve -= addAmt;
             }
           }
         }
       }
+      cs.seepReserves[ni] = node.reserve;
     }
   }
 

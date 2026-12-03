@@ -68,11 +68,12 @@
     }
   </script>
 
+  <link rel="stylesheet" href="./styles/loading.css">
   <link rel="stylesheet" href="./styles/hud.css">
   <link rel="stylesheet" href="./styles/expansion.css">
   <link rel="stylesheet" href="./styles/hudV2.css">
 </head>
-<body>
+<body class="is-booting">
   <!-- Mobile / Narrow Viewport Desktop-Redirect Gate -->
   <section id="mobile-gate" class="mobile-gate" aria-labelledby="mobile-gate-title" aria-hidden="true">
     <div class="comic-panel mobile-gate-card">
@@ -96,6 +97,76 @@
         <button type="button" id="mobile-copy-btn" class="comic-btn dialog-btn primary mobile-copy-btn">COPY DESKTOP LINK</button>
       </div>
     </div>
+  </section>
+
+  <!-- Animated Boot Loading Screen -->
+  <section id="boot-splash" class="boot-splash" role="region" aria-label="Loading MALFUTURE: Neon Monolith">
+    <div class="boot-bg-wrap" aria-hidden="true">
+      <img class="boot-bg-img" src="./assets/loading-bg.jpg" alt="" decoding="async" fetchpriority="high">
+    </div>
+    <div class="boot-vignette" aria-hidden="true"></div>
+    <div class="boot-scanlines" aria-hidden="true"></div>
+    <canvas id="boot-fx-canvas" class="boot-fx-canvas" aria-hidden="true"></canvas>
+
+    <header class="boot-topbar">
+      <div class="boot-topbar-left">
+        <span class="boot-pulse-dot" aria-hidden="true"></span>
+        <span>SECTOR 04 // NEON MONOLITH</span>
+      </div>
+      <div class="boot-topbar-right">
+        <span>WEBGL2 ENGINE</span>
+        <span class="boot-sep" aria-hidden="true">|</span>
+        <span>20 HZ LOCKSTEP</span>
+      </div>
+    </header>
+
+    <main class="boot-center">
+      <div class="boot-kicker">ORBITAL COMMAND INITIALIZATION</div>
+      <div class="boot-title-lockup">
+        <h1 class="boot-title">MALFUTURE</h1>
+        <div class="boot-subtitle-row">
+          <span class="boot-subtitle-line" aria-hidden="true"></span>
+          <p class="boot-subtitle">NEON MONOLITH</p>
+          <span class="boot-subtitle-line right" aria-hidden="true"></span>
+        </div>
+      </div>
+
+      <div class="boot-faction-strip" aria-label="Playable Factions">
+        <span class="boot-faction-chip" data-faction="ironbloom">IRONBLOOM</span>
+        <span class="boot-faction-chip" data-faction="glassbone">GLASSBONE</span>
+        <span class="boot-faction-chip" data-faction="chitin">CHITIN</span>
+        <span class="boot-faction-chip" data-faction="aurelia">AURELIA</span>
+        <span class="boot-faction-chip" data-faction="rustborn">RUSTBORN</span>
+      </div>
+
+      <div class="boot-progress-panel" role="status" aria-live="polite">
+        <div class="boot-stage-row">
+          <span id="boot-stage-text" class="boot-stage-text">INITIALIZING WEBGL2 PIPELINE</span>
+          <span id="boot-progress-pct" class="boot-progress-pct">0%</span>
+        </div>
+        <div class="boot-progress-track" aria-hidden="true">
+          <div id="boot-progress-fill" class="boot-progress-fill"></div>
+          <div class="boot-progress-segments"></div>
+        </div>
+        <div class="boot-tip-row">
+          <span class="boot-tip-tag">INTEL</span>
+          <span id="boot-tip-text" class="boot-tip-text">Vitrix crystal veins are finite — expand early toward contested Voltaic &amp; Starfire fields.</span>
+        </div>
+      </div>
+    </main>
+
+    <footer class="boot-footer">
+      <span class="boot-hint">CLICK ANYWHERE TO UNLOCK SOUNDTRACK</span>
+      <button type="button" id="boot-audio-btn" class="boot-audio-btn is-locked" aria-pressed="false" title="Unlock / Mute Chill Soundtrack">
+        <span class="boot-eq-bars" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </span>
+        <span class="boot-audio-meta">
+          <span class="boot-audio-kicker">CHILL OST · CLICK TO PLAY</span>
+          <span id="boot-audio-title" class="boot-audio-title">SKYLINE MIST</span>
+        </span>
+      </button>
+    </footer>
   </section>
 
   <div id="app">
@@ -357,6 +428,10 @@
               <span class="alloy-badge">ALLOY</span>
               <span id="alloy-value" class="alloy-value">0,500</span>
               <span id="alloy-rate" class="alloy-rate">+2.5/s</span>
+            </div>
+            <div id="res-pop-row" class="res-pop-row" title="Population Cap — Upgrade Construction Yard to expand">
+              <span class="res-pop-label">POP</span>
+              <span id="res-pop-val" class="res-pop-val">0/32</span>
             </div>
             <div class="storage-row">
               <div class="storage-track" title="Vitrix Credit Storage">

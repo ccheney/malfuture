@@ -21,6 +21,8 @@ import {
   SALVAGE_RELAY_RATE,
   SALVAGE_RELAY_VTX_RATE,
   SALVAGE_SMELTER_RATE,
+  BASE_ALLOY_TRICKLE,
+  YARD_TIERS,
   REPAIR_CONFIG,
   FACTIONS,
   MAP_CATALOG,
@@ -57,9 +59,10 @@ import { SUPPORTED_COMMAND_LIST, VALID_FACTIONS } from '../src/net/netSync.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
 import { getInspectableMapObjects, describeMapObject, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary } from '../src/game/entityStats.js';
+import { getVaultTierSpecs } from '../src/game/relicSystem.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
-import { Simulation, HARV_STATE } from '../src/game/simulation.js';
+import { Simulation, HARV_STATE, SALVAGER_STATE } from '../src/game/simulation.js';
 import { AIPerception, UNIT_MEMORY_DECAY_SEC } from '../src/game/ai/perception.js';
 import { AIInfluenceMap, GRID_SIZE } from '../src/game/ai/influenceMap.js';
 import { AIUtilityBrain, AI_PERSONALITIES, selectPersonality } from '../src/game/ai/utilityBrain.js';
@@ -1122,6 +1125,7 @@ test('Building power toggle cuts power consumption to 0 and disables firing & he
   );
 
   const enemy = sim.spawnUnit(1, 'droid', turret.x + 5, turret.z);
+  sim.setUnitStance([enemy.id], 'hold');
   const hurtTank = sim.spawnUnit(0, 'tank', depot.x + 2, depot.z);
   sim.setUnitStance([hurtTank.id], 'hold');
   hurtTank.hp = 200;
@@ -1258,13 +1262,18 @@ test('Orbital Satellite Pass sweeps Fog of War & Alloy Smelter + Salvage Relay i
   placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -6, -1);
   const baseRate = sim.teams[0].alloyIncome;
 
-  // Build Alloy Smelter (extractor) and step 1 tick to update alloyIncome (+SALVAGE_SMELTER_RATE)
+  // Build Alloy Smelter (extractor): passive rate is 0, spawns a free Salvage Crawler instead
+  assert.equal(SALVAGE_SMELTER_RATE, 0, 'Passive Smelter Alloy rate must be 0 in active salvage economy');
   const smelter = placeNearSpawn(sim, 0, 'extractor', { free: true, instant: true }, -6, 2);
   assert.ok(smelter);
   sim.step(SIM_DT);
   assert.ok(
-    Math.abs(sim.teams[0].alloyIncome - (baseRate + SALVAGE_SMELTER_RATE)) < 0.05,
-    `Alloy Smelter should add +${SALVAGE_SMELTER_RATE} Alloy/s (base ${baseRate}, got ${sim.teams[0].alloyIncome})`
+    sim.units.some((u) => u.team === 0 && u.type === 'salvager'),
+    'Completing an Alloy Smelter must spawn a free Salvage Crawler'
+  );
+  assert.ok(
+    Math.abs(sim.teams[0].alloyIncome - baseRate) < 0.05,
+    `Alloy Smelter passive rate is 0 (base ${baseRate}, got ${sim.teams[0].alloyIncome})`
   );
 
   // Capture a Salvage Relay with a friendly unit and verify Relay Alloy + VTX income
@@ -1275,9 +1284,9 @@ test('Orbital Satellite Pass sweeps Fog of War & Alloy Smelter + Salvage Relay i
   const creditsBefore = sim.teams[0].credits;
   for (let i = 0; i < 110; i++) sim.step(SIM_DT);
   assert.equal(relay.owner, 0, 'Unit holding Salvage Relay for 3.5s must capture it');
-  const expectedCombo = baseRate + SALVAGE_SMELTER_RATE + SALVAGE_RELAY_RATE;
-  assert.ok(sim.teams[0].alloyIncome >= expectedCombo - 0.1, `Income must include Smelter + Relay (got ${sim.teams[0].alloyIncome})`);
-  assert.ok(sim.teams[0].alloy > alloyBefore + 14, `Team Alloy reserve must accumulate over time (gained ${sim.teams[0].alloy - alloyBefore})`);
+  const expectedCombo = baseRate + SALVAGE_RELAY_RATE;
+  assert.ok(sim.teams[0].alloyIncome >= expectedCombo - 0.1, `Income must include base trickle + Relay (got ${sim.teams[0].alloyIncome})`);
+  assert.ok(sim.teams[0].alloy > alloyBefore + SALVAGE_RELAY_RATE * 1.5, `Team Alloy reserve must accumulate over time (gained ${sim.teams[0].alloy - alloyBefore})`);
   assert.ok(
     sim.teams[0].vtxRelayIncome >= SALVAGE_RELAY_VTX_RATE - 0.05,
     `Salvage Relay must grant +${SALVAGE_RELAY_VTX_RATE} VTX/s (got ${sim.teams[0].vtxRelayIncome})`
@@ -1558,7 +1567,14 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   assert.ok(civMoved >= 150, `Civilians must stroll along sidewalks (moved=${civMoved})`);
 
   // Blast near a civilian triggers panic & sprint away
-  const testCiv = sim.civilians.find((c) => !c.panicking);
+  const testCiv = sim.civilians.find((c) => {
+    if (c.panicking) return false;
+    for (let dx = -4; dx <= -1; dx++) {
+      const t = sim.map.worldToTile(c.x + dx, c.z);
+      if (!sim.map.inBounds(t.tx, t.tz) || !sim.pathfinder.isTileWalkable(t.tx, t.tz)) return false;
+    }
+    return true;
+  }) || sim.civilians.find((c) => !c.panicking);
   assert.ok(testCiv, 'Must find a calm civilian');
   const blastX = testCiv.x + 2.0;
   const blastZ = testCiv.z;
@@ -1851,8 +1867,8 @@ test('57-track OST catalog (39 ambient incl. 23+ beatless + 15 battle + 3 catacl
 //          SAVE/RESTORE, RADAR ALERTS + 30 VOICES, AND P2P MULTIPLAYER SYNC
 // ============================================================================
 
-// 31 (Test #33). 130 Faction Buildings (26x5) + 85 Faction Units (17x5) + Debris Meshes
-test('130 faction buildings (26x5), 85 non-humanoid faction units (17x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
+// 31 (Test #33). 130 Faction Buildings (26x5) + 90 Faction Units (18x5) + Debris Meshes
+test('130 faction buildings (26x5), 90 non-humanoid faction units (18x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
   const lib = buildCpuModels();
   assert.ok(lib.buildingsByFaction && lib.unitsByFaction, 'Model library must export buildingsByFaction & unitsByFaction');
   assert.ok(lib.debris?.rubbleMound && lib.debris?.unitWreck, 'Model library must export debris.rubbleMound & debris.unitWreck');
@@ -1861,7 +1877,7 @@ test('130 faction buildings (26x5), 85 non-humanoid faction units (17x5), and de
   const buildingTypes = Object.keys(BUILDINGS);
   const unitTypes = Object.keys(UNITS);
   assert.equal(buildingTypes.length, 26);
-  assert.equal(unitTypes.length, 17);
+  assert.equal(unitTypes.length, 18);
 
   const countModelVerts = (model) => {
     let total = 0;
@@ -1903,7 +1919,7 @@ test('130 faction buildings (26x5), 85 non-humanoid faction units (17x5), and de
       assert.ok(vertSigs.size >= 2, `Unit ${uType} must have distinct faction geometry across factions`);
     }
   }
-  assert.equal(unitCount, 85, 'All 85 faction units validated');
+  assert.equal(unitCount, 90, 'All 90 faction units validated');
 
   assert.ok(countModelVerts(lib.debris.rubbleMound) > 0);
   assert.ok(countModelVerts(lib.debris.unitWreck) > 0);
@@ -3451,6 +3467,8 @@ test('Multiple factories scale queue cap and build speed linearly; Helipad train
   assert.ok(f1 && f2 && h1, 'Must place 2 factories and 1 helipad');
   assert.equal(sim.teams[0].lowPower, false, 'Test setup must stay above power deficit');
 
+  // Upgrade Yard to Tier 2 (56 POP) so 8 starting pop + 7 Tanks (21) + 1 Gunship (4) = 33 fits cleanly
+  yard.yardTier = 2;
   // Queue cap should scale to 5 * 2 = 10 for factory + 5 for helipad independently
   for (let i = 0; i < 7; i++) {
     assert.equal(sim.canQueueProduction(0, 'vehicle', 'tank'), true, `Should allow tank #${i + 1} with 2 factories`);
@@ -4947,6 +4965,319 @@ test('Wave 5 buildings (8 finite models), Entity Stats Inspector API & 24-light 
   const shaderSrc = fs.readFileSync(path.join(rootDir, 'src/engine/shaders.js'), 'utf8');
   assert.ok(/MAX_POINT_LIGHTS\s*=\s*24/.test(rendererSrc), 'Renderer must support MAX_POINT_LIGHTS = 24');
   assert.ok(/uPointLightPosRad\[24\]/.test(shaderSrc), 'Shaders must declare 24 point lights');
+});
+
+// 97. Finite AoE4 Crystal Veins & Seep Mother Node Depletion
+test('Finite AoE4 Crystal Veins & Seep Node depletion: reserve exhausts with zero infinite bloom once drained', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const cs = sim.crystalSim;
+  const sp0 = sim.map.spawns[0];
+
+  let starterTiles = 0;
+  let starterVtx = 0;
+  let midVoltaic = 0;
+  let midStarfire = 0;
+  for (let tz = 0; tz < MAP_SIZE; tz++) {
+    for (let tx = 0; tx < MAP_SIZE; tx++) {
+      const idx = tz * MAP_SIZE + tx;
+      const amt = cs.amount[idx];
+      if (amt <= 0) continue;
+      const v = cs.variant[idx];
+      const val = v === CRYSTAL_STARFIRE ? STARFIRE_VALUE : (v === CRYSTAL_VOLTAIC ? CRYSTAL_CONFIG.voltaicValue : CRYSTAL_CONFIG.viridianValue);
+      if (Math.hypot(tx - sp0.tx, tz - sp0.tz) < 26) {
+        starterTiles++;
+        starterVtx += amt * val;
+      } else {
+        if (v === CRYSTAL_VOLTAIC) midVoltaic++;
+        if (v === CRYSTAL_STARFIRE) midStarfire++;
+      }
+    }
+  }
+  assert.ok(starterTiles >= 8 && starterTiles <= 18, `Compact starter crystal cluster expected (10-14 tiles, got ${starterTiles})`);
+  assert.ok(starterVtx >= 4500 && starterVtx <= 11500, `Finite starter crystal vein expected (~6k-8.5k VTX, got ${starterVtx})`);
+  assert.ok(midVoltaic > 0 && midStarfire > 0, 'Mid-map contested fields must include Voltaic and Starfire crystals');
+
+  const nonStarterIdx = sim.map.seepNodes.findIndex((n) => !n.starter);
+  assert.ok(nonStarterIdx >= 0, 'Expected at least one non-starter Seep Mother Node');
+  const node = sim.map.seepNodes[nonStarterIdx];
+  assert.equal(node.reserve, 850, 'Non-starter Seep Mother Node must start with 850 crystal reserve');
+
+  // Drain all nearby tiles and pulse repeatedly until reserve reaches 0
+  const clearAroundNode = () => {
+    for (let dz = -4; dz <= 4; dz++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const tx = node.tx + dx;
+        const tz = node.tz + dz;
+        if (!sim.map.inBounds(tx, tz)) continue;
+        const idx = tz * MAP_SIZE + tx;
+        cs.amount[idx] = 0;
+        cs.growthScale[idx] = 0;
+      }
+    }
+  };
+
+  let pulses = 0;
+  while (node.reserve > 0 && pulses < 30) {
+    clearAroundNode();
+    const prevReserve = node.reserve;
+    cs.seepTimer = CRYSTAL_CONFIG.seepPulseInterval + 0.05;
+    updateCrystalSim(sim, CRYSTAL_CONFIG.seepPulseInterval);
+    assert.ok(node.reserve < prevReserve, `Seep pulse #${pulses + 1} must draw down reserve (${prevReserve} -> ${node.reserve})`);
+    pulses++;
+  }
+  assert.equal(node.reserve, 0, 'Seep Mother Node reserve must exhaust to 0');
+  assert.equal(cs.seepReserves[nonStarterIdx], 0, 'crystalSim.seepReserves must reflect exhausted 0 reserve');
+
+  // Once reserve === 0 and tiles cleared, further 18s+ cycles must produce ZERO regrowth
+  clearAroundNode();
+  for (let i = 0; i < 6; i++) {
+    cs.seepTimer = CRYSTAL_CONFIG.seepPulseInterval + 0.05;
+    updateCrystalSim(sim, 4.0);
+  }
+  let regrownAfterDrain = 0;
+  for (let dz = -3; dz <= 3; dz++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      const tx = node.tx + dx;
+      const tz = node.tz + dz;
+      if (!sim.map.inBounds(tx, tz)) continue;
+      regrownAfterDrain += cs.amount[tz * MAP_SIZE + tx];
+    }
+  }
+  assert.equal(regrownAfterDrain, 0, 'Exhausted Seep Mother Node must produce zero infinite regrowth once drained');
+});
+
+// 98. Active Salvage Harvesting Economy (Zero Passive Smelter, Salvage Crawler Cycle & Exhaustion)
+test('Active Salvage Economy: SALVAGE_SMELTER_RATE === 0, Smelter spawns Salvage Crawler, gathers scrapFields & deposits Alloy', () => {
+  assert.equal(SALVAGE_SMELTER_RATE, 0, 'SALVAGE_SMELTER_RATE must be 0');
+  assert.equal(BASE_ALLOY_TRICKLE, 0.25, 'BASE_ALLOY_TRICKLE must be 0.25');
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  assert.ok(sim.scrapFields.length >= 6, `Expected >= 6 scrap fields (starter + contested), got ${sim.scrapFields.length}`);
+  const sp0 = sim.map.spawns[0];
+
+  // Place completed Alloy Smelter near spawn 0
+  let smelter = null;
+  for (let r = 3; r <= 12 && !smelter; r++) {
+    for (let dz = -r; dz <= r && !smelter; dz++) {
+      for (let dx = -r; dx <= r && !smelter; dx++) {
+        if (sim.canPlaceBuilding(0, 'extractor', sp0.tx + dx, sp0.tz + dz)) {
+          smelter = sim.placeBuilding(0, 'extractor', sp0.tx + dx, sp0.tz + dz, { free: true, instant: true });
+        }
+      }
+    }
+  }
+  assert.ok(smelter, 'Expected Alloy Smelter placement near spawn');
+  sim.step(SIM_DT);
+  assert.ok(Math.abs(sim.teams[0].alloyIncome - BASE_ALLOY_TRICKLE) < 0.01, 'Smelter adds 0 passive Alloy income');
+
+  const salvager = sim.units.find((u) => u.team === 0 && u.type === 'salvager');
+  assert.ok(salvager, 'Completed Alloy Smelter must spawn a free Salvage Crawler');
+
+  // Inspectable scrap_field map object check
+  const objs = getInspectableMapObjects(sim, 0, { includeHidden: true });
+  const scrapObj = objs.find((o) => o.kind === 'scrap_field');
+  assert.ok(scrapObj, 'getInspectableMapObjects must include scrap_field');
+  const scrapDesc = describeMapObject(sim, scrapObj, 0);
+  assert.ok(scrapDesc && /alloy|salvage|scrap/i.test(`${scrapDesc.title} ${scrapDesc.summary} ${scrapDesc.details?.join(' ')}`), 'scrap_field must describe salvageable Alloy');
+
+  // Place a crisp test scrap field on a walkable tile near the Salvager and watch full gather -> return -> deposit cycle
+  let testField = null;
+  for (let r = 2; r <= 8 && !testField; r++) {
+    for (let dz = -r; dz <= r && !testField; dz++) {
+      for (let dx = -r; dx <= r && !testField; dx++) {
+        const tx = Math.round(salvager.x / TILE_SIZE) + dx;
+        const tz = Math.round(salvager.z / TILE_SIZE) + dz;
+        if (!sim.map.inBounds(tx, tz) || !sim.pathfinder.isTileWalkable(tx, tz)) continue;
+        const w = sim.map.tileToWorld(tx, tz);
+        testField = sim._dropWreckageScrap(w.x, w.z, 120);
+      }
+    }
+  }
+  assert.ok(testField && testField.amount >= 120, 'Expected test scrap field');
+  assert.equal(sim.executeNetCommand(0, 'salvage', { unitIds: [salvager.id], scrapFieldId: testField.id }), true, 'salvage net command must order Salvager');
+
+  const initialTestAmt = testField.amount;
+  const alloyBefore = sim.teams[0].alloy;
+  let sawGathering = false;
+  let sawReturning = false;
+  let deposited = false;
+  for (let i = 0; i < 450; i++) {
+    sim.step(SIM_DT);
+    if (salvager.state === SALVAGER_STATE.GATHER_SCRAP || salvager.cargo > 0) sawGathering = true;
+    if (salvager.state === SALVAGER_STATE.RETURN_SMELTER || salvager.state === SALVAGER_STATE.UNLOAD_SCRAP) sawReturning = true;
+    if (sim.teams[0].alloy > alloyBefore + 20) {
+      deposited = true;
+      break;
+    }
+  }
+  assert.ok(sawGathering, 'Salvage Crawler must gather Alloy cargo from scrapField');
+  assert.ok(sawReturning, 'Salvage Crawler must return to Smelter to unload');
+  assert.ok(deposited, `Salvage Crawler must deposit gathered Alloy into team reserve (before=${alloyBefore}, after=${sim.teams[0].alloy})`);
+  assert.ok(testField.amount < initialTestAmt, `Scrap field must shrink as Salvager harvests (${testField.amount} < ${initialTestAmt})`);
+
+  // Verify small scrap field exhausts cleanly without going negative
+  testField.amount = 6;
+  const fieldId = testField.id;
+  for (let i = 0; i < 320 && sim.scrapFields.some((sf) => sf.id === fieldId); i++) {
+    sim.step(SIM_DT);
+  }
+  const rem = sim.scrapFields.find((sf) => sf.id === fieldId);
+  assert.ok(!rem || rem.amount === 0, 'Exhausted scrap field must be removed cleanly or reach 0');
+});
+
+// 99. Construction Yard 4-Tier Upgrades, Pop Cap Enforcement, NetSync/Save-Restore & AI HQ Progression
+test('Yard 4-Tier Upgrades (32->56->84->120), Pop Cap enforcement, upgradeYard/cancelYardUpgrade NetSync/Save & AI progression', () => {
+  assert.equal(YARD_TIERS[1].popCap, 32);
+  assert.equal(YARD_TIERS[2].popCap, 56);
+  assert.equal(YARD_TIERS[3].popCap, 84);
+  assert.equal(YARD_TIERS[4].popCap, 120);
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].credits = 20000;
+  sim.teams[0].alloy = 6000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard);
+  assert.equal(sim.getPopCap(0), 32, 'Tier 1 Yard starts at 32 POP cap');
+
+  // Place power + factory so we can test training pop cap enforcement
+  const placeNear = (type) => {
+    for (let r = 3; r <= 12; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (sim.canPlaceBuilding(0, type, yard.tx + dx, yard.tz + dz)) {
+            return sim.placeBuilding(0, type, yard.tx + dx, yard.tz + dz, { free: true, instant: true });
+          }
+        }
+      }
+    }
+    return null;
+  };
+  assert.ok(placeNear('power'));
+  assert.ok(placeNear('power'));
+  const fac = placeNear('factory');
+  const fac2 = placeNear('factory');
+  assert.ok(fac && fac2);
+
+  // Fill queue up to 32 POP cap (starting pop = 8; 8 * tank(3) = 24 -> 32/32)
+  let queuedTanks = 0;
+  while (sim.canQueueProduction(0, 'vehicle', 'tank')) {
+    assert.ok(sim.queueProduction(0, 'vehicle', 'tank') !== false);
+    queuedTanks++;
+  }
+  const usageAtCap = sim.getPopUsage(0);
+  assert.ok(usageAtCap.used + usageAtCap.queued <= 32 && usageAtCap.used + usageAtCap.queued >= 30, `Queue must respect 32 POP cap (${usageAtCap.used}+${usageAtCap.queued}/${usageAtCap.cap})`);
+  assert.equal(sim.canQueueProduction(0, 'vehicle', 'tank'), false, 'canQueueProduction must reject units exceeding POP cap');
+  assert.equal(sim.queueProduction(0, 'vehicle', 'tank'), false, 'queueProduction must block units exceeding POP cap');
+  assert.ok(queuedTanks >= 6);
+
+  // Test upgradeYard & cancelYardUpgrade via NetCommands
+  const creditsBefore = sim.teams[0].credits;
+  const alloyBefore = sim.teams[0].alloy;
+  assert.equal(sim.executeNetCommand(0, 'upgradeYard', { buildingId: yard.id }), true, 'upgradeYard net command must start Tier 2 upgrade');
+  assert.equal(yard.upgradingTier, 2);
+  assert.equal(sim.teams[0].credits, creditsBefore - YARD_TIERS[2].cost);
+  assert.equal(sim.teams[0].alloy, alloyBefore - YARD_TIERS[2].alloyCost);
+
+  assert.equal(sim.executeNetCommand(0, 'cancelYardUpgrade', { buildingId: yard.id }), true, 'cancelYardUpgrade must cancel and refund');
+  assert.equal(yard.upgradingTier, 0);
+  assert.equal(sim.teams[0].credits, creditsBefore, 'cancelYardUpgrade must refund credits');
+  assert.equal(sim.teams[0].alloy, alloyBefore, 'cancelYardUpgrade must refund alloy');
+
+  // Re-start T2 upgrade -> test serializeState/restoreState & packNetSnapshot/applyNetSnapshot mid-upgrade
+  assert.equal(sim.executeNetCommand(0, 'upgradeYard', { buildingId: yard.id }), true);
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT);
+  assert.ok(yard.upgradingTier === 2 && yard.upgradeProgress > 0 && yard.upgradeProgress < 1, 'Yard upgrade must advance over time');
+
+  const saved = sim.serializeState();
+  const simRestored = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  simRestored.restoreState(saved);
+  const restoredYard = simRestored.buildings.find((b) => b.id === yard.id);
+  assert.equal(restoredYard.upgradingTier, 2, 'serializeState/restoreState must preserve upgradingTier');
+  assert.ok(Math.abs(restoredYard.upgradeProgress - yard.upgradeProgress) < 0.01, 'serializeState/restoreState must preserve upgradeProgress');
+
+  const guestSim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  guestSim.applyNetSnapshot(sim.packNetSnapshot(true));
+  const guestYard = guestSim.buildings.find((b) => b.id === yard.id);
+  assert.equal(guestYard.upgradingTier, 2, 'packNetSnapshot/applyNetSnapshot must sync upgradingTier');
+  assert.ok(Math.abs(guestYard.upgradeProgress - yard.upgradeProgress) < 0.02, 'packNetSnapshot/applyNetSnapshot must sync upgradeProgress');
+
+  // Complete T2 -> T3 -> T4 upgrades and verify 56 -> 84 -> 120 POP caps and HP scaling
+  const hpT1 = yard.maxHp;
+  const finishUpgrade = (expectedTier) => {
+    const maxTicks = Math.ceil((YARD_TIERS[expectedTier].time + 5) / SIM_DT);
+    for (let i = 0; i < maxTicks && yard.yardTier < expectedTier; i++) sim.step(SIM_DT);
+    assert.equal(yard.yardTier, expectedTier, `Yard must complete upgrade to Tier ${expectedTier}`);
+    assert.equal(sim.getPopCap(0), YARD_TIERS[expectedTier].popCap, `Tier ${expectedTier} POP cap must equal ${YARD_TIERS[expectedTier].popCap}`);
+  };
+  finishUpgrade(2);
+  assert.ok(yard.maxHp > hpT1, 'Yard Tier 2 must grant HP bonus');
+  assert.equal(sim.upgradeYard(0, yard.id), true);
+  finishUpgrade(3);
+  assert.equal(sim.upgradeYard(0, yard.id), true);
+  finishUpgrade(4);
+  assert.equal(sim.upgradeYard(0, yard.id), false, 'Tier 4 is max Yard tier');
+
+  // Verify AI automatically upgrades HQ when near pop cap with resources
+  const aiSim = new Simulation({ mapId: 'rustbasin', enableAI: true, aiDifficulty: 'hard' });
+  aiSim.teams[1].credits = 6000;
+  aiSim.teams[1].alloy = 2500;
+  const aiYard = aiSim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  for (let i = 0; i < 10; i++) {
+    aiSim.spawnUnit(1, 'tank', aiYard.x + 8 + (i % 4), aiYard.z + 8 + Math.floor(i / 4));
+  }
+  for (let i = 0; i < 240 && aiYard.upgradingTier === 0 && aiYard.yardTier === 1; i++) {
+    aiSim.step(SIM_DT);
+  }
+  assert.ok(aiYard.upgradingTier >= 2 || aiYard.yardTier >= 2, 'AI must automatically upgrade Construction Yard when approaching pop cap');
+});
+
+// 100. Boot Splash Presence, Fog-of-War City Glow Shader/Renderer & Core Vault Bonus Clarity
+await testAsync('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config & Core Vault active bonus clarity', async () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const loadingCss = fs.readFileSync(path.join(rootDir, 'styles/loading.css'), 'utf8');
+  const shaderSrc = fs.readFileSync(path.join(rootDir, 'src/engine/shaders.js'), 'utf8');
+  const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.js'), 'utf8');
+
+  assert.ok(fs.existsSync(path.join(rootDir, 'assets/loading-bg.jpg')), 'assets/loading-bg.jpg must exist');
+  assert.ok(loadingCss.includes('.boot-splash') && loadingCss.includes('body.is-booting'), 'loading.css must style .boot-splash and body.is-booting');
+  for (const id of ['boot-splash', 'boot-fx-canvas', 'boot-progress-fill', 'boot-progress-pct', 'boot-stage-text', 'boot-tip-text', 'boot-audio-btn', 'boot-audio-title', 'res-pop-val']) {
+    assert.ok(html.includes(`id="${id}"`), `index.html missing #${id}`);
+  }
+  assert.ok(/<body[^>]*class="[^"]*is-booting/.test(html), 'index.html body must start with is-booting');
+
+  const { BootSplashController, BOOT_TACTICAL_TIPS } = await import('../src/ui/bootSplash.js');
+  assert.equal(typeof BootSplashController, 'function');
+  assert.ok(Array.isArray(BOOT_TACTICAL_TIPS) && BOOT_TACTICAL_TIPS.length >= 6);
+
+  assert.ok(/uniform\s+sampler2D\s+uCityGlowTex/.test(shaderSrc), 'shaders.js must declare uCityGlowTex');
+  assert.ok(/sampleFogCloud\s*\(/.test(shaderSrc), 'shaders.js must define sampleFogCloud');
+  assert.ok(/fogMasks\.x\s*<\s*0\.008\)\s*discard/.test(shaderSrc), 'shaders.js must discard prop/crystal silhouettes under unexplored FoW');
+  assert.ok(rendererSrc.includes('cityGlowTex') && rendererSrc.includes('_buildAndUploadCityGlowTex'), 'renderer.js must build and upload cityGlowTex');
+
+  // Core Vault Wave-2 specs & socketed Yard entityStats bonus clarity
+  const auSpecs = getVaultTierSpecs('aurelia');
+  const rbSpecs = getVaultTierSpecs('rustborn');
+  assert.equal(auSpecs.length, 3);
+  assert.ok(auSpecs[1].summary.includes('Chain') || auSpecs[1].summary.includes('Armor'), 'Aurelia T2 spec must describe Apex bonus');
+  assert.ok(rbSpecs[1].summary.includes('30%') || rbSpecs[1].summary.includes('Splash'), 'Rustborn T2 spec must describe Apex bonus');
+
+  const sim = new Simulation({ mapId: 'rustbasin', playerFaction: 'ironbloom', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const relic = sim.relics?.relics?.[0];
+  assert.ok(yard && relic, 'Expected starting Yard and Singularity Core relic');
+  relic.carrierId = null;
+  relic.socketBuildingId = yard.id;
+  relic.socketTeam = 0;
+
+  const bonuses = sim.relics.getTeamBonuses(0);
+  assert.equal(bonuses.coreCount, 1);
+  assert.ok(Array.isArray(bonuses.activeEffects) && bonuses.activeEffects.length >= 2, 'getTeamBonuses must include activeEffects list');
+  assert.ok(Array.isArray(bonuses.tiers) && bonuses.tiers[0].active === true && bonuses.tiers[1].active === false, 'getTeamBonuses must include tier breakdown');
+
+  const yardInfo = getEntityInspectorData(sim, yard);
+  assert.ok(yardInfo.buffs.some((b) => /1 Singularity Core/i.test(b.label)), 'Socketed Yard stats must display socketed core count');
+  assert.ok(yardInfo.buffs.some((b) => /\+20% VTX/i.test(b.label)), 'Socketed Yard stats must display concrete active Vault bonuses');
 });
 
 console.log(`

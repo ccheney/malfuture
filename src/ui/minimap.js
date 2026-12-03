@@ -402,6 +402,37 @@ export class MinimapController {
       ctx.fillRect(px - r, py - r, r * 2, r * 2);
     }
 
+    // Finite Alloy Scrap Fields (explored or visible, amount > 0)
+    const scrapFields = sim.scrapFields || [];
+    for (let i = 0; i < scrapFields.length; i++) {
+      const sf = scrapFields[i];
+      if (!sf || (sf.amount ?? 0) <= 0) continue;
+      const pos = this._entityWorldPos(sf);
+      if (!pos) continue;
+      const tx = sf.tx ?? Math.floor(pos.wx / TILE_SIZE);
+      const tz = sf.tz ?? Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      const d = 3.0;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(px, py - d);
+      ctx.lineTo(px + d, py);
+      ctx.lineTo(px, py + d);
+      ctx.lineTo(px - d, py);
+      ctx.closePath();
+      ctx.strokeStyle = '#111318';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.fillStyle = '#d47e3c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 185, 59, 0.72)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Map Salvage Relays
     const salvageNodes = sim.salvageNodes || [];
     for (const sn of salvageNodes) {

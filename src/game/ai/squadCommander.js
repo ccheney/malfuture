@@ -68,6 +68,7 @@ const FOCUS_PRIORITY = {
   yard: 35,
   scout: 32,
   harvester: 30,
+  salvager: 28,
 };
 
 function dist2D(ax, az, bx, bz) {
@@ -95,6 +96,8 @@ function isCombatUnit(u) {
     u.hp > 0 &&
     !u.garrisonedIn &&
     u.type !== 'harvester' &&
+    u.type !== 'salvager' &&
+    !UNITS[u.type]?.isSalvager &&
     u.type !== 'mcv' &&
     !u.isMcv &&
     u.type !== 'towrig' &&
@@ -108,7 +111,15 @@ function isCombatUnit(u) {
 function isHighValueRetreatCandidate(u) {
   if (!u || u.hp <= 0 || u.garrisonedIn) return false;
   if (u.hasRelicId != null) return false;
-  if (u.type === 'harvester' || u.type === 'mcv' || u.isMcv || u.type === 'towrig' || UNITS[u.type]?.isTowRig) {
+  if (
+    u.type === 'harvester' ||
+    u.type === 'salvager' ||
+    UNITS[u.type]?.isSalvager ||
+    u.type === 'mcv' ||
+    u.isMcv ||
+    u.type === 'towrig' ||
+    UNITS[u.type]?.isTowRig
+  ) {
     return false;
   }
   return u.category === 'vehicle' || u.type === 'leviathan' || u.type === 'skimmer' || u.type === 'gunship';
@@ -1252,9 +1263,12 @@ export class AISquadCommander {
         u.hasRelicId == null &&
         !u.flying &&
         u.type !== 'harvester' &&
+        u.type !== 'salvager' &&
+        !UNITS[u.type]?.isSalvager &&
         u.type !== 'mcv' &&
         !u.isMcv &&
         u.type !== 'towrig' &&
+        !UNITS[u.type]?.isTowRig &&
         !this._isUnitReserved(u.id)
     );
     if (idlePool.length === 0) return;

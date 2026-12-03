@@ -24,6 +24,7 @@ uniform sampler2D uShadowMap;
 uniform sampler2D uHatchTex;
 uniform sampler2D uFogTex;
 uniform sampler2D uPanelInkTex;
+uniform sampler2D uCityGlowTex;
 uniform float uMapWorldSize;
 uniform float uIgnoreFog;
 uniform float uTime;
@@ -95,6 +96,44 @@ vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos) {
     hazeCol = mix(hazeCol, vec3(0.32, 0.18, 0.56), clamp(uIonStorm * 0.65, 0.0, 0.85));
   }
   return mix(color, hazeCol, mist);
+}
+
+vec3 sampleFogCloud(vec3 worldPos, out vec3 cloudEmissive) {
+  vec3 rayDir = worldPos - uCameraPos;
+  vec2 cloudXZ = rayDir.y < -0.001
+    ? (uCameraPos.xz + rayDir.xz * ((3.0 - uCameraPos.y) / rayDir.y))
+    : worldPos.xz;
+
+  // 3 drifting cloud octaves from uPanelInkTex.b (seamless periodic noise)
+  float c1 = texture(uPanelInkTex, cloudXZ * 0.011 + vec2(uTime * 0.007, uTime * 0.003)).b;
+  float c2 = texture(uPanelInkTex, cloudXZ * 0.023 + vec2(-uTime * 0.005, uTime * 0.009)).b;
+  float c3 = texture(uPanelInkTex, cloudXZ * 0.049 + vec2(uTime * 0.011, -uTime * 0.006)).b;
+  float cloudDensity = clamp(c1 * 0.52 + c2 * 0.32 + c3 * 0.16, 0.0, 1.0);
+  float thinPocket = smoothstep(0.76, 0.24, cloudDensity);
+  float billow = smoothstep(0.28, 0.78, cloudDensity);
+
+  // Subtly refract cloudXZ before sampling diffused city neon glow
+  vec2 refractOffset = vec2(c2 - 0.5, c3 - 0.5) * 4.2;
+  vec2 glowUv = (cloudXZ + refractOffset) / max(uMapWorldSize, 1.0);
+  float edgeFade = smoothstep(0.0, 0.06, glowUv.x) * smoothstep(1.0, 0.94, glowUv.x)
+                 * smoothstep(0.0, 0.06, glowUv.y) * smoothstep(1.0, 0.94, glowUv.y);
+  vec3 cityNeon = texture(uCityGlowTex, clamp(glowUv, 0.002, 0.998)).rgb * edgeFade;
+
+  float nightScale = mix(0.76, 1.18, uWeatherNight);
+  vec3 slateDeep = mix(vec3(0.075, 0.095, 0.135), vec3(0.045, 0.058, 0.092), uWeatherNight);
+  vec3 slateHigh = mix(vec3(0.145, 0.175, 0.230), vec3(0.088, 0.108, 0.155), uWeatherNight);
+  vec3 cloudCol = mix(slateDeep, slateHigh, billow);
+
+  float transmit = mix(0.24, 0.78, thinPocket) * nightScale;
+  vec3 neonUnder = cityNeon * transmit;
+  cloudCol += neonUnder * 0.52;
+
+  if (uWeatherLightning > 0.01) {
+    cloudCol += vec3(0.45, 0.55, 0.75) * (uWeatherLightning * 0.26 * (0.4 + 0.6 * billow));
+  }
+
+  cloudEmissive = neonUnder * 0.30;
+  return cloudCol;
 }
 
 float sampleTriplanarPanelInk(vec3 localPos, vec3 localNormal, out float brushVar) {
@@ -194,11 +233,10 @@ vec3 computeComicLighting(
     color += ionCol * (ionRim * clamp(uIonStorm, 0.0, 1.5) * 0.42);
   }
 
-  // Apply Fog of War + subtle far sunlit-mint atmospheric haze
+  // Apply Fog of War twilight + subtle far sunlit-mint atmospheric haze (cloud blend happens per-shader)
   fogMasks = sampleFogMasks(worldPos);
   color = applyExploredTwilight(color, fogMasks.y);
   color = applyAtmosphericHaze(color, viewPos);
-  color = mix(uInkColor, color, fogMasks.x);
 
   return color;
 }
@@ -602,10 +640,14 @@ void main() {
     litLand *= mix(1.0, mix(0.44, 0.82, rimCatch), pitAO);
   }
 
+  vec3 cloudEmissive = vec3(0.0);
+  vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+
   vec3 landGlow = (rootGlow + slagGlow) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   float veinBlend = clamp(max(max(virMask, volMask), starMask) * 0.48, 0.0, 0.58) * fogMasks.x;
   litLand = mix(litLand, landGlow * 1.1, veinBlend);
   litLand += landGlow * 0.42;
+  litLand = mix(fogCloudCol, litLand, fogMasks.x);
 
   // Animated organic luminous acid-green river water seamlessly blended along curved shorelines
   float surgeSpeed = 1.0 + acidSurge * 0.85;
@@ -629,14 +671,14 @@ void main() {
   waterCol *= mix(0.84, 1.05, wShadow);
   waterCol = applyExploredTwilight(waterCol, fogMasks.y);
   waterCol = applyAtmosphericHaze(waterCol, vViewPos);
-  waterCol = mix(uInkColor, waterCol, fogMasks.x);
+  waterCol = mix(fogCloudCol, waterCol, fogMasks.x);
 
   float waterPulse = (0.84 + 0.16 * sin(uTime * 2.2 + noiseA.r * 6.283)) * (1.0 + acidSurge * 0.25);
   vec3 riverGlow = mix(seepBase * 0.38, seepMint * 0.65, crestMask * 0.5 + shoreFoam * 0.5);
   riverGlow *= waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
 
   vec3 finalTerrain = mix(litLand, waterCol, waterMask);
-  vec3 finalEmissive = mix(landGlow, riverGlow, waterMask);
+  vec3 finalEmissive = mix(landGlow, riverGlow, waterMask) + cloudEmissive * (1.0 - fogMasks.x);
 
   // Unified GPU base influence frontier (single crisp union contour at inf == 0.5, zero internal overlaps)
   if (uShowInfluence > 0.01) {
@@ -868,7 +910,10 @@ void main() {
     outGlow += vec3(0.18, 0.88, 0.62) * (stealthRim * uStealthFade * 0.65 * fogVis);
   }
 
-  litColor = mix(uInkColor, litColor, fogMasks.x);
+  vec3 cloudEmissive = vec3(0.0);
+  vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  litColor = mix(fogCloudCol, litColor, fogMasks.x);
+  outGlow += cloudEmissive * (1.0 - fogMasks.x);
 
   // Hue-preserving normalization so bright greens never clip independently in RGBA8
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
@@ -878,9 +923,10 @@ void main() {
 
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+  float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
 
   outColor = vec4(litColor, 1.0);
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, uObjectId);
+  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, uObjectId * fogIdFade);
   outEmissive = vec4(outGlow, 0.0);
 }
 `;
@@ -1009,6 +1055,9 @@ layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
 void main() {
+  vec2 earlyFog = sampleFogMasks(vWorldPos);
+  if (earlyFog.x < 0.008) discard;
+
   float seedRand = fract(sin(vSeed * 12.9898) * 43758.5453);
   vec3 baseColor = vColor;
 
@@ -1136,7 +1185,10 @@ void main() {
   float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
   vec3 outGlow = emissiveColor * fogVis;
   litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35, 0.0, 0.45) * fogVis);
-  litColor = mix(uInkColor, litColor, fogMasks.x);
+  vec3 cloudEmissive = vec3(0.0);
+  vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  litColor = mix(fogCloudCol, litColor, fogMasks.x);
+  outGlow += cloudEmissive * (1.0 - fogMasks.x);
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
@@ -1145,9 +1197,10 @@ void main() {
 
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+  float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
 
   outColor = vec4(litColor, 1.0);
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId);
+  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId * fogIdFade);
   outEmissive = vec4(outGlow, 0.0);
 }
 `;
@@ -1229,6 +1282,10 @@ layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
 void main() {
+  vec2 fogMasks = sampleFogMasks(vWorldPos);
+  if (fogMasks.x < 0.008) discard;
+  float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
+
   vec3 N = normalize(vWorldNormal);
   vec3 L = normalize(uSunDir);
   vec3 V = normalize(-vViewPos);
@@ -1241,10 +1298,13 @@ void main() {
     vec3 rockTint = mix(vec3(0.92, 0.88, 0.84), vec3(1.10, 1.02, 0.94), toneSeed);
     vec2 baseFog;
     vec3 baseLit = computeComicLighting(clamp(vColor * rockTint, 0.0, 1.0), vWorldPos, N, vViewPos, vFlags.y, baseFog);
-    float edgeId = vLocalY > 0.36 ? vObjectId : 0.0;
-    outColor = vec4(baseLit, 1.0);
+    vec3 rockCloudEmissive = vec3(0.0);
+    vec3 rockCloudCol = baseFog.x < 0.999 ? sampleFogCloud(vWorldPos, rockCloudEmissive) : vec3(0.0);
+    baseLit = mix(rockCloudCol, baseLit, baseFog.x);
+    float edgeId = (vLocalY > 0.36 ? vObjectId : 0.0) * fogIdFade;
+    outColor = vec4(clamp(baseLit, 0.0, 1.0), 1.0);
     outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, edgeId);
-    outEmissive = vec4(0.0, 0.0, 0.0, 0.0);
+    outEmissive = vec4(rockCloudEmissive * (1.0 - baseFog.x), 0.0);
     return;
   }
 
@@ -1292,13 +1352,15 @@ void main() {
 
   float pulse = mix(0.88 + 0.12 * sin(uTime * 2.0 + vPhase), 0.92 + 0.22 * sin(uTime * 4.2 + vPhase * 6.283), isStarfire);
 
-  vec2 fogMasks = sampleFogMasks(vWorldPos);
   float fogFloor = mix(0.50, 1.0, fogMasks.y);
   vec3 mistShard = applyAtmosphericHaze(shardCol * fogFloor, vViewPos);
-  vec3 litColor = mix(uInkColor, mistShard, fogMasks.x);
+  vec3 cloudEmissive = vec3(0.0);
+  vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  vec3 litColor = mix(fogCloudCol, mistShard, fogMasks.x);
 
   float glowStrength = mix(mix(0.76, 1.08, isVoltaic), 1.38, isStarfire);
   vec3 glow = mix(midCol * 0.42, coreCol * 0.82, stepHigh * 0.6 + rim * 0.4) * glowStrength * pulse * fogMasks.x * fogFloor;
+  glow += cloudEmissive * (1.0 - fogMasks.x);
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
@@ -1306,7 +1368,7 @@ void main() {
   glow /= maxGlow;
 
   outColor = vec4(litColor, 1.0);
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId);
+  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId * fogIdFade);
   outEmissive = vec4(glow, 0.0);
 }
 `;
@@ -1938,9 +2000,12 @@ void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   waterCol = applyExploredTwilight(waterCol, fogMasks.y);
   waterCol = applyAtmosphericHaze(waterCol, vViewPos);
-  waterCol = mix(uInkColor, waterCol, fogMasks.x);
+  vec3 cloudEmissive = vec3(0.0);
+  vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  waterCol = mix(fogCloudCol, waterCol, fogMasks.x);
 
   vec3 waterGlow = (crestTeal * bandCrest * 0.20 + foamCol * wakeFoam * 0.24) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  waterGlow += cloudEmissive * (1.0 - fogMasks.x);
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
 

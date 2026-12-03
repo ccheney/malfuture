@@ -12,6 +12,7 @@ import {
   SALVAGE_SMELTER_RATE,
   UNITS,
   VETERANCY,
+  YARD_TIERS,
   getDefDesc,
 } from './config.js';
 import { clamp } from '../engine/math.js';
@@ -33,6 +34,30 @@ function getCraterSpeedMult(sim, u) {
   const idx = t.tz * sim.map.width + t.tx;
   const depth = sim.map.craterDepth[idx] || 0;
   return depth > 0.12 ? clamp(1.0 - depth * 0.45, 0.52, 1.0) : 1.0;
+}
+
+function resolveRelicActiveEffects(relicBonuses, factionId) {
+  if (!relicBonuses || (relicBonuses.tier || 0) <= 0) return [];
+  if (Array.isArray(relicBonuses.activeEffects) && relicBonuses.activeEffects.length > 0) {
+    return relicBonuses.activeEffects;
+  }
+  const effects = [];
+  const tier = relicBonuses.tier || 0;
+  if (tier >= 1 || relicBonuses.industrialOverdrive) {
+    effects.push('+20% VTX & Alloy Yield', '+15% Build Speed');
+  }
+  if (tier >= 2 || relicBonuses.apexProtocol) {
+    const f = relicBonuses.faction || factionId || 'ironbloom';
+    if (f === 'glassbone') effects.push('Prism & Rail Beams Chain +1 Target');
+    else if (f === 'chitin') effects.push('2× Vitrix Regen · Death Sporelings');
+    else if (f === 'aurelia') effects.push('+15% Armor · +1 Beam Chain');
+    else if (f === 'rustborn') effects.push('+30% Salvage Yield · +1.2 Siege Splash');
+    else effects.push('+20% Armor · +1.5 Siege Splash · Drop-Bunker');
+  }
+  if (tier >= 3 || relicBonuses.singularitySupercharge) {
+    effects.push('+25% Defense DMG & ROF', '-40% Catalyst CD');
+  }
+  return effects;
 }
 
 /**
@@ -70,7 +95,7 @@ export function getEntityInspectorData(sim, entity) {
   // Role tag
   let role = '';
   if (isBuilding) {
-    const tierTxt = `T${def.tier || 1}`;
+    const tierTxt = entity.type === 'yard' ? `T${clamp(Math.round(entity.yardTier || 1), 1, 4)}` : `T${def.tier || 1}`;
     if (def.isWall) {
       const wTier = entity.wallTier || sim.getWallTier?.(team) || 1;
       role = `Fortification · T${wTier}`;
@@ -339,7 +364,8 @@ export function getEntityInspectorData(sim, entity) {
         const gridMult = research.has('upg_power_grid') && (entity.type === 'yard' || entity.type === 'power') ? 1.3 : 1.0;
         const facPowMult = faction.powerOutputMult ?? 1.0;
         const adjPow = stratAdj?.powerBonus || 0;
-        const effPow = Math.round(def.power * gridMult * facPowMult) + adjPow;
+        const yardTierBonus = entity.type === 'yard' ? (YARD_TIERS?.[clamp(Math.round(entity.yardTier || 1), 1, 4)]?.powerBonus || 0) : 0;
+        const effPow = Math.round((def.power + yardTierBonus) * gridMult * facPowMult) + adjPow;
         const powDelta = effPow - def.power;
         stats.push({
           id: 'power',
@@ -381,19 +407,52 @@ export function getEntityInspectorData(sim, entity) {
       });
     }
 
-    if (entity.type === 'extractor') {
-      const yieldMult = (relicBonuses?.yieldMult ?? 1.0) * (stratDoc?.salvageMult ?? 1.0);
-      const effAlloy = round1(SALVAGE_SMELTER_RATE * yieldMult * (ts?.lowPower ? 0.5 : 1.0));
-      const baseAlloy = SALVAGE_SMELTER_RATE;
-      const aDelta = effAlloy - baseAlloy;
+    if (entity.type === 'yard') {
+      const yardTier = clamp(Math.round(entity.yardTier || 1), 1, 4);
+      const tierDef = YARD_TIERS?.[yardTier] || YARD_TIERS?.[1];
+      const popCap = tierDef?.popCap ?? (yardTier >= 4 ? 120 : yardTier === 3 ? 84 : yardTier === 2 ? 56 : 32);
       stats.push({
-        id: 'alloy',
-        label: 'ALLOY',
-        value: `+${effAlloy}/s`,
-        delta: formatSignedDelta(aDelta, 1),
-        state: aDelta > 0.05 ? 'buff' : aDelta < -0.05 ? 'debuff' : 'normal',
-        title: `Base +${baseAlloy}/s continuous Alloy income`,
+        id: 'yardtier',
+        label: 'YARD TIER',
+        value: `T${yardTier}/4`,
+        delta: '',
+        state: yardTier > 1 ? 'buff' : 'normal',
+        title: tierDef?.name ? `${tierDef.name} (Tier ${yardTier} of 4)` : `Tier ${yardTier} Construction Yard`,
       });
+      stats.push({
+        id: 'popcap',
+        label: 'POP CAP',
+        value: `+${popCap} POP`,
+        delta: '',
+        state: yardTier > 1 ? 'buff' : 'normal',
+        title: `Population capacity provided by this Construction Yard`,
+      });
+    }
+
+    if (entity.type === 'extractor') {
+      if (SALVAGE_SMELTER_RATE > 0) {
+        const yieldMult = (relicBonuses?.yieldMult ?? 1.0) * (stratDoc?.salvageMult ?? 1.0);
+        const effAlloy = round1(SALVAGE_SMELTER_RATE * yieldMult * (ts?.lowPower ? 0.5 : 1.0));
+        const baseAlloy = SALVAGE_SMELTER_RATE;
+        const aDelta = effAlloy - baseAlloy;
+        stats.push({
+          id: 'alloy',
+          label: 'ALLOY',
+          value: `+${effAlloy}/s`,
+          delta: formatSignedDelta(aDelta, 1),
+          state: aDelta > 0.05 ? 'buff' : aDelta < -0.05 ? 'debuff' : 'normal',
+          title: `Base +${baseAlloy}/s continuous Alloy income`,
+        });
+      } else {
+        stats.push({
+          id: 'alloydropoff',
+          label: 'SALVAGE',
+          value: 'DROP-OFF',
+          delta: '',
+          state: 'normal',
+          title: 'Active Alloy scrap refinery for Salvage Crawlers',
+        });
+      }
     }
 
     if (def.storage) {
@@ -442,6 +501,45 @@ export function getEntityInspectorData(sim, entity) {
       delta: formatSignedDelta(capDelta, 0),
       state: capDelta > 0 ? 'buff' : 'normal',
       title: `Max Vitrix load per trip (base ${def.cargoCapacity})`,
+    });
+  }
+
+  // Salvager economy stats
+  if (!isBuilding && (entity.type === 'salvager' || def.isSalvager)) {
+    const baseRate = def.gatherRate ?? 4.0;
+    const effRate = round1(entity.gatherRate ?? baseRate);
+    const rateDelta = effRate - baseRate;
+    stats.push({
+      id: 'salvage',
+      label: 'SALVAGE',
+      value: `${effRate.toFixed(1)}/s`,
+      delta: formatSignedDelta(rateDelta, 1),
+      state: rateDelta > 0.05 ? 'buff' : 'normal',
+      title: `Alloy scrap extraction rate (base ${baseRate.toFixed(1)}/s)`,
+    });
+    const baseCap = def.cargoCap ?? def.cargoCapacity ?? 32;
+    const effCap = Math.round(entity.cargoCap ?? entity.cargoCapacity ?? baseCap);
+    const capDelta = effCap - baseCap;
+    stats.push({
+      id: 'cargocap',
+      label: 'CARGO CAP',
+      value: `${effCap}`,
+      delta: formatSignedDelta(capDelta, 0),
+      state: capDelta > 0 ? 'buff' : 'normal',
+      title: `Max Alloy scrap load per trip (base ${baseCap})`,
+    });
+  }
+
+  // Unit Population Cost
+  if (!isBuilding) {
+    const popCost = entity.popCost ?? def.popCost ?? 1;
+    stats.push({
+      id: 'popcost',
+      label: 'POP COST',
+      value: `${popCost}`,
+      delta: '',
+      state: 'normal',
+      title: `Uses ${popCost} population capacity`,
     });
   }
 
@@ -507,11 +605,35 @@ export function getEntityInspectorData(sim, entity) {
     if (entity.cloaked || entity.stealthed) buffs.push({ label: 'Stealth Concealed', kind: 'buff' });
   }
 
-  if (relicBonuses?.tier > 0) {
+  const relicEffects = resolveRelicActiveEffects(relicBonuses, factionId);
+  const socketedRelics = isBuilding
+    ? (sim.relics?.relics || sim.relics?.cores || []).filter((r) => r && r.socketBuildingId === entity.id)
+    : [];
+  const socketedCount = socketedRelics.length || (isBuilding ? (entity.socketedCores || 0) : 0);
+
+  if (isBuilding && socketedCount > 0) {
     buffs.push({
-      label: `Relic Vault T${relicBonuses.tier} (${relicBonuses.coreCount} Core${relicBonuses.coreCount > 1 ? 's' : ''})`,
+      label: `Vault Housing: ${socketedCount} Singularity Core${socketedCount > 1 ? 's' : ''}`,
       kind: 'buff',
-      title: `Singularity Vault Tier ${relicBonuses.tier} global team bonus active`,
+      title: relicEffects.length > 0
+        ? `Active Core Vault Bonuses:\n${relicEffects.join('\n')}`
+        : `${socketedCount} Singularity Core${socketedCount > 1 ? 's' : ''} socketed in this structure`,
+    });
+    for (let i = 0; i < relicEffects.length; i++) {
+      buffs.push({
+        label: relicEffects[i],
+        kind: 'buff',
+        title: `Singularity Vault Tier ${relicBonuses?.tier || 1} Bonus`,
+      });
+    }
+  } else if (relicBonuses?.tier > 0) {
+    const summaryTxt = relicEffects.length > 0 ? `: ${relicEffects.join(' · ')}` : '';
+    buffs.push({
+      label: `Relic Vault T${relicBonuses.tier} (${relicBonuses.coreCount} Core${relicBonuses.coreCount > 1 ? 's' : ''})${summaryTxt}`,
+      kind: 'buff',
+      title: relicEffects.length > 0
+        ? `Singularity Vault Tier ${relicBonuses.tier} Active Bonuses:\n${relicEffects.join('\n')}`
+        : `Singularity Vault Tier ${relicBonuses.tier} global team bonus active`,
     });
   }
   if (stratDir?.id) {

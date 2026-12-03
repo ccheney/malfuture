@@ -4799,3 +4799,165 @@ dialog::backdrop {
       var(--void);
   }
 }
+
+/* =========================================================
+   Population Cap Telemetry, Build Card Pop Badges & Yard Tiers
+   ========================================================= */
+.res-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(124, 178, 218, 0.14);
+}
+
+.res-pop-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted-txt);
+}
+
+.res-pop-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--viridian);
+}
+
+.res-pop-row.is-warn .res-pop-label,
+.res-pop-row.is-warn .res-pop-val,
+.res-pop-val.is-warn {
+  color: var(--amber);
+}
+
+.res-pop-row.is-full .res-pop-label,
+.res-pop-row.is-full .res-pop-val,
+.res-pop-val.is-full {
+  color: var(--danger);
+  text-shadow: 0 0 8px rgba(255, 71, 87, 0.38);
+}
+
+.prod-pop-badge {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  z-index: 3;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 8px;
+  font-weight: 800;
+  background: rgba(5, 8, 13, 0.88);
+  color: #a9f6ff;
+  border: 1px solid rgba(44, 246, 255, 0.35);
+  padding: 0 4px;
+  line-height: 1.35;
+}
+
+.prod-pop-badge.is-capped {
+  color: #ffb8bf;
+  border-color: rgba(255, 71, 87, 0.72);
+  background: rgba(66, 17, 24, 0.92);
+}
+
+.prod-pop-cap-tag {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 22px;
+  z-index: 4;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  letter-spacing: 0.03em;
+  color: #ffd5d8;
+  background: rgba(94, 20, 30, 0.94);
+  border: 1px solid rgba(255, 71, 87, 0.82);
+  padding: 2px 3px;
+  pointer-events: none;
+}
+
+.prod-pop-cap-tag[hidden] {
+  display: none;
+}
+
+.prod-card.is-pop-capped {
+  opacity: 0.56;
+  border-color: rgba(255, 71, 87, 0.55);
+  cursor: not-allowed;
+  filter: grayscale(0.35);
+}
+
+.info-cost-chip.pop {
+  color: var(--viridian);
+}
+
+.cargo-fill.alloy {
+  background: linear-gradient(90deg, #b86022 0%, #f5b93b 100%);
+}
+
+.yard-upgrade-btn {
+  background: linear-gradient(180deg, rgba(44, 246, 255, 0.16) 0%, rgba(16, 76, 98, 0.28) 100%);
+  border-color: rgba(44, 246, 255, 0.58);
+  color: #dcfaff;
+}
+
+.yard-upgrade-btn:hover:not(:disabled) {
+  border-color: var(--voltaic);
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(44, 246, 255, 0.28);
+}
+
+.yard-upgrade-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.yard-upgrade-status {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 148px;
+  padding: 3px 6px;
+  background: rgba(5, 8, 13, 0.84);
+  border: 1px solid rgba(44, 246, 255, 0.42);
+}
+
+.yard-upgrade-label {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--voltaic);
+}
+
+.yard-upgrade-track {
+  height: 5px;
+  width: 100%;
+  background: var(--steel-deep);
+  border: 1px solid var(--line-dim);
+  overflow: hidden;
+}
+
+.yard-upgrade-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #1db4d8 0%, #2cf6ff 100%);
+  transition: width 90ms linear;
+}
+
+.yard-max-badge {
+  background: rgba(245, 185, 59, 0.16);
+  border-color: rgba(245, 185, 59, 0.58);
+  color: var(--amber);
+  letter-spacing: 0.05em;
+}

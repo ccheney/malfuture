@@ -2821,6 +2821,141 @@ export function getUnitModel(lib, type, faction = 'ironbloom') {
   );
 }
 
+function buildSalvagerForFaction(faction = 'ironbloom') {
+  const S = 1.14;
+  const body = new MeshBuilder();
+  const f1Color = PALETTE.factions[faction]?.primary || PALETTE.factions.ironbloom.primary;
+
+  // Heavy twin caterpillar tracks with faction-tinted fenders
+  body.addTrackAssembly(-0.54, 0.22, -0.04, 1.72, 0.44, 0.30, {
+    fenderFactionMask: 1.0,
+    fenderColor: f1Color,
+  });
+  body.addTrackAssembly(0.54, 0.22, -0.04, 1.72, 0.44, 0.30, {
+    fenderFactionMask: 1.0,
+    fenderColor: f1Color,
+  });
+
+  // Heavy industrial crawler chassis & reinforced underframe
+  body.addBeveledBox(0, 0.34, -0.04, 0.88, 0.28, 1.54, 0.05, M.gunmetal);
+  body.addBox(0, 0.22, 0.80, 0.94, 0.14, 0.24, M.steel);
+  // Front magnetic plow bumper & twin salvage floodlights
+  body.addBeveledBox(0, 0.24, 0.92, 0.98, 0.16, 0.12, 0.03, M.faction2);
+  body.addBox(-0.34, 0.38, 0.85, 0.16, 0.09, 0.06, M.amberGlow);
+  body.addBox(0.34, 0.38, 0.85, 0.16, 0.09, 0.06, M.amberGlow);
+
+  // Forward armored operator cab
+  body.addBeveledBox(0, 0.62, 0.46, 0.72, 0.38, 0.56, 0.05, M.faction1);
+  body.addBeveledBox(0, 0.82, 0.44, 0.56, 0.10, 0.44, 0.03, M.chalk);
+  body.addBox(0, 0.66, 0.74, 0.54, 0.14, 0.06, M.recess);
+  body.addBox(0, 0.66, 0.76, 0.44, 0.08, 0.04, M.amberGlow);
+
+  // Rear open scrap cargo hopper walls
+  body.addBeveledBox(0, 0.44, -0.44, 0.86, 0.14, 0.86, 0.03, M.steel);
+  body.addBeveledBox(-0.40, 0.62, -0.44, 0.10, 0.34, 0.84, 0.02, M.faction1);
+  body.addBeveledBox(0.40, 0.62, -0.44, 0.10, 0.34, 0.84, 0.02, M.faction1);
+  body.addBeveledBox(0, 0.60, -0.84, 0.86, 0.30, 0.10, 0.02, M.faction2);
+  body.addBox(-0.45, 0.62, -0.44, 0.04, 0.09, 0.74, M.faction2);
+  body.addBox(0.45, 0.62, -0.44, 0.04, 0.09, 0.74, M.faction2);
+
+  // Faction-specific silhouette accents for clean 5-faction differentiation
+  if (faction === 'glassbone') {
+    body.addBeveledBox(0, 0.74, 0.04, 0.64, 0.22, 0.32, 0.04, M.chalk);
+    body.addBox(0, 0.90, 0.42, 0.10, 0.22, 0.38, M.cyanGlow);
+    body.addPrism(-0.46, 0.54, 0.24, 6, 0.12, 0.14, 0.28, M.chalk);
+    body.addPrism(0.46, 0.54, 0.24, 6, 0.12, 0.14, 0.28, M.chalk);
+  } else if (faction === 'chitin') {
+    for (const sx of [-1, 1]) {
+      body.addPipe([[sx * 0.38, 0.34, 0.78], [sx * 0.52, 0.30, 1.06], [sx * 0.28, 0.36, 1.18]], 0.055, 5, M.steel);
+      body.addBeveledBox(sx * 0.46, 0.54, -0.10, 0.14, 0.22, 0.52, 0.03, M.greenGlow);
+    }
+  } else if (faction === 'aurelia') {
+    for (const sx of [-1, 1]) {
+      body.addBeveledBox(sx * 0.36, 0.82, -0.02, 0.12, 0.28, 0.42, 0.02, M.faction2);
+    }
+    body.addPrism(0, 0.92, 0.44, 6, 0.22, 0.32, 0.12, M.chalk);
+  } else if (faction === 'rustborn') {
+    body.addCylinder(-0.34, 0.88, 0.14, 0.075, 0.09, 0.62, 7, M.rust);
+    body.addCylinder(0.34, 0.82, 0.14, 0.065, 0.08, 0.52, 7, M.rust);
+    body.addBox(0, 0.38, 0.96, 0.96, 0.08, 0.10, M.rust);
+  } else {
+    // ironbloom: riveted roll-cage bars + twin diesel exhaust pipes
+    body.addCylinder(-0.32, 0.84, 0.16, 0.055, 0.065, 0.52, 6, M.steel);
+    body.addCylinder(0.32, 0.84, 0.16, 0.055, 0.065, 0.52, 6, M.steel);
+    body.addPipe([[-0.30, 0.88, 0.22], [-0.30, 0.92, 0.66], [0.30, 0.92, 0.66], [0.30, 0.88, 0.22]], 0.035, 5, M.steel);
+  }
+
+  // Articulated glowing amber electromagnet crane mounted behind cab
+  const cranePivot = scalePivot([0, 0.66, 0.12], S);
+  const crane = new MeshBuilder();
+  crane.addCylinder(0, 0.06, 0, 0.18, 0.22, 0.14, 8, M.steel);
+  crane.addBeveledBox(0, 0.18, 0, 0.26, 0.18, 0.28, 0.03, M.faction2);
+  // Angled hydraulic boom arm extending forward/up, then dropping magnetic lifter head
+  crane.addPipe([[0, 0.22, 0.04], [0, 0.66, 0.48]], 0.068, 6, M.steel);
+  crane.addPipe([[0, 0.66, 0.48], [0, 0.58, 0.84]], 0.052, 6, M.faction2);
+  crane.addCylinder(0, 0.44, 0.84, 0.025, 0.025, 0.28, 6, M.steel);
+  // Circular electromagnet drum + copper coil + glowing amber core
+  crane.addCylinder(0, 0.26, 0.84, 0.26, 0.28, 0.12, 10, M.gunmetal);
+  crane.addCylinder(0, 0.22, 0.84, 0.29, 0.29, 0.06, 10, M.copper);
+  crane.addCylinder(0, 0.18, 0.84, 0.22, 0.22, 0.06, 10, M.amberGlow);
+
+  // Rear salvaged scrap cargo heap (scales vertically with entity.cargo)
+  const cargoPivot = scalePivot([0, 0.48, -0.44], S);
+  const cargo = new MeshBuilder();
+  cargo.addBeveledBox(-0.10, 0.14, -0.04, 0.46, 0.22, 0.56, 0.03, M.rust);
+  cargo.addBeveledBox(0.12, 0.24, 0.08, 0.38, 0.18, 0.44, 0.03, M.copper);
+  cargo.addBox(-0.08, 0.30, 0.02, 0.52, 0.08, 0.12, { ...M.steel, rot: [0.18, 0.42, -0.22] });
+  cargo.addBox(0.10, 0.32, -0.10, 0.32, 0.10, 0.20, { ...M.amberGlow, rot: [-0.15, -0.35, 0.18] });
+
+  // Roof amber hazard beacon
+  const beaconPivot = scalePivot([0, 0.90, 0.44], S);
+  const beacon = new MeshBuilder();
+  beacon.addCylinder(0, 0.04, 0, 0.08, 0.10, 0.08, 8, M.steel);
+  beacon.addCylinder(0, 0.11, 0, 0.07, 0.07, 0.09, 8, M.amberGlow);
+
+  return makeModel('salvager', {
+    body: makePart(scaleBuilder(body, S)),
+    crane: makePart(scaleBuilder(crane, S), cranePivot),
+    cargo: makePart(scaleBuilder(cargo, S), cargoPivot),
+    beacon: makePart(scaleBuilder(beacon, S), beaconPivot),
+  }, { radius: 0.92, faction });
+}
+
+function buildScrapPile() {
+  const body = new MeshBuilder();
+  // Crushed alloy slag base pad grounded at Y = 0
+  body.addPrism(0, 0.10, 0, 8, 1.32, 1.56, 0.20, M.asphalt);
+  body.addPrism(0.12, 0.24, -0.08, 7, 0.96, 1.24, 0.22, M.rust);
+
+  // Salvaged industrial hull plates & armored bulkhead slabs
+  body.addBeveledBox(-0.34, 0.42, 0.22, 0.92, 0.22, 0.68, 0.03, { ...M.gunmetal, rot: [0.16, 0.45, -0.22] });
+  body.addBeveledBox(0.42, 0.38, -0.24, 0.78, 0.18, 0.74, 0.03, { ...M.chalk, rot: [-0.20, -0.58, 0.25] });
+  body.addBeveledBox(-0.18, 0.56, -0.36, 0.64, 0.16, 0.52, 0.02, { ...M.copper, rot: [0.28, 0.22, 0.18] });
+
+  // Crossed metallic I-beam girders jutting out of the pile
+  body.addBox(0.18, 0.68, 0.16, 0.16, 0.16, 1.88, { ...M.steel, rot: [0.42, 0.62, -0.18] });
+  body.addBox(-0.28, 0.62, -0.06, 0.14, 0.14, 1.64, { ...M.rust, rot: [-0.34, -0.48, 0.26] });
+  body.addBox(0.04, 0.52, 0.34, 1.42, 0.12, 0.14, { ...M.gunmetal, rot: [0.12, 0.24, -0.32] });
+
+  // Coiled copper power drum & heat-sink canisters
+  body.addCylinder(-0.56, 0.38, -0.28, 0.22, 0.22, 0.48, 8, { ...M.copper, rot: [0.25, 0.1, 0.45] });
+  body.addCylinder(0.56, 0.34, 0.38, 0.18, 0.20, 0.42, 8, { ...M.steel, rot: [-0.2, 0.4, -0.35] });
+
+  // Central salvage locator mast + glowing amber beacon core
+  body.addCylinder(0, 0.72, 0, 0.065, 0.11, 1.18, 8, M.steel);
+  body.addBox(0, 0.96, 0, 0.28, 0.08, 0.28, M.gunmetal);
+  body.addBox(0, 1.32, 0, 0.22, 0.26, 0.22, M.amberGlow);
+
+  const beaconPivot = [0, 1.48, 0];
+  const beacon = new MeshBuilder();
+  beacon.addPrism(0, 0.08, 0, 6, 0.18, 0.22, 0.16, M.amberGlow);
+
+  return makeModel('scrapPile', {
+    body: makePart(body),
+    beacon: makePart(beacon, beaconPivot),
+  }, { radius: 1.45 });
+}
+
 export function buildCpuModels() {
   const buildingsByFaction = buildFactionBuildings({
     MeshBuilder,
@@ -2864,6 +2999,11 @@ export function buildCpuModels() {
       ...uMap,
     };
   }
+  for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+    if (!unitsByFaction[fac]) unitsByFaction[fac] = {};
+    unitsByFaction[fac].salvager = buildSalvagerForFaction(fac);
+  }
+  const scrapPile = buildScrapPile();
 
   return {
     buildings: {
@@ -2878,6 +3018,7 @@ export function buildCpuModels() {
     ambient: buildAmbientModels(),
     debris: buildDebrisModels(),
     expansion: buildExpansionModels(),
+    features: { scrapPile },
     wave2: wave2.features,
   };
 }
@@ -2937,6 +3078,7 @@ export function createModelLibrary(gl, uploadMeshFn) {
     ambient: uploadCategory(cpu.ambient),
     debris: uploadCategory(cpu.debris),
     expansion: uploadCategory(cpu.expansion),
+    features: uploadCategory(cpu.features || {}),
     wave2: uploadCategory(cpu.wave2 || {}),
   };
 }

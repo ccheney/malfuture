@@ -347,6 +347,24 @@ export function getInspectableMapObjects(sim, localTeam = 0) {
     });
   }
 
+  // 15. Finite Scrap Fields & Wreckage Piles
+  const scrapFields = sim.scrapFields || [];
+  for (let i = 0; i < scrapFields.length; i++) {
+    const sf = scrapFields[i];
+    if (!sf || (sf.amount ?? 0) <= 0) continue;
+    if (!isExploredOrVisible(sim, localTeam, sf.x, sf.z, 2)) continue;
+    items.push({
+      kind: 'scrap_field',
+      id: sf.id,
+      x: sf.x,
+      y: groundY(sim, sf.x, sf.z, sf.y),
+      z: sf.z,
+      hitRadiusPx: 28,
+      worldRadius: 4.5,
+      priority: 8,
+    });
+  }
+
   return items;
 }
 
@@ -807,6 +825,42 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       y: groundY(sim, h.x, h.z, h.y),
       z: h.z,
       worldRadius: 5.5,
+    };
+  }
+
+  if (kind === 'scrap_field') {
+    const sf = (sim.scrapFields || []).find((item) => item && item.id === id);
+    if (!sf || (sf.amount ?? 0) <= 0) return null;
+    const maxAmt = Math.max(1, sf.maxAmount || sf.amount || 1400);
+    const ratio = clamp(sf.amount / maxAmt, 0, 1);
+    const title = sf.isWreckagePile
+      ? `BATTLEFIELD WRECKAGE #${sf.id}`
+      : sf.isStarter
+        ? `STARTER SCRAP DEPOSIT #${sf.id}`
+        : `CONTESTED SALVAGE YARD #${sf.id}`;
+    return {
+      kind,
+      id: sf.id,
+      title,
+      subtitle: `${Math.round(sf.amount)} / ${Math.round(maxAmt)} ALLOY REMAINING`,
+      ringBadge: 'AMBER SCRAP FIELD · SALVAGER TARGET',
+      accentColor: '#f5a623',
+      emblemKey: 'salvage_relay',
+      barLabel: 'ALLOY',
+      barRatio: ratio,
+      barText: `${Math.round(sf.amount)} / ${Math.round(maxAmt)} ALY`,
+      barClass: 'cargo-fill',
+      badges: [
+        sf.isWreckagePile ? 'WRECK SALVAGE' : sf.isStarter ? 'BASE DEPOSIT' : 'CONTESTED YARD',
+        'FINITE ALLOY',
+        '4.0 ALY/s',
+      ],
+      howToUse: 'Build an Alloy Smelter (spawns 1 free Salvage Crawler) or train Salvage Crawlers at the War Foundry and right-click this scrap field.',
+      benefit: 'Salvage Crawlers haul up to 32 Alloy per trip back to your nearest Alloy Smelter (or Construction Yard fallback).',
+      x: sf.x,
+      y: groundY(sim, sf.x, sf.z, sf.y),
+      z: sf.z,
+      worldRadius: 4.5,
     };
   }
 

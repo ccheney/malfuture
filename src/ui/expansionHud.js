@@ -8,6 +8,7 @@
  *  - Contextual Inspector extras (DROP CORE, EJECT GARRISON, HACK BRIDGE, INFILTRATE LAB)
  */
 import { clamp } from '../engine/math.js';
+import { BUILDINGS, getDefName } from '../game/config.js';
 
 export const EXPANSION_MUTATOR_DEFAULTS = Object.freeze({
   relics: true,
@@ -89,6 +90,12 @@ export class ExpansionHud {
     this.vaultCountEl = null;
     this.vaultSlots = [];
     this.tierBadges = [];
+    this.vaultActiveSummaryEl = null;
+    this.vaultPopoverEl = null;
+    this._vaultPopoverPinned = false;
+    this._vaultPopoverHovered = false;
+    this._vaultHideTimer = null;
+    this._lastVaultPopoverData = null;
     this.calldownsEl = null;
     this.btnDropBunker = null;
     this.bunkerTimerEl = null;
@@ -221,6 +228,7 @@ export class ExpansionHud {
               <span id="calldown-skydrop-timer" class="calldown-timer">READY</span>
             </button>
           </div>
+          <div id="relic-vault-active-summary" class="relic-vault-active-summary" hidden></div>
         `;
         this.vaultEl = el;
       }
@@ -228,11 +236,36 @@ export class ExpansionHud {
       this.vaultCountEl = this.vaultEl.querySelector('#relic-vault-count');
       this.vaultSlots = Array.from(this.vaultEl.querySelectorAll('.relic-slot'));
       this.tierBadges = Array.from(this.vaultEl.querySelectorAll('.relic-tier-badge'));
+      this.vaultActiveSummaryEl = this.vaultEl.querySelector('#relic-vault-active-summary');
       this.calldownsEl = this.vaultEl.querySelector('#expansion-calldowns');
       this.btnDropBunker = this.vaultEl.querySelector('#btn-calldown-bunker');
       this.bunkerTimerEl = this.vaultEl.querySelector('#calldown-bunker-timer');
       this.btnSkyDrop = this.vaultEl.querySelector('#btn-calldown-skydrop');
       this.skyDropTimerEl = this.vaultEl.querySelector('#calldown-skydrop-timer');
+
+      if (!this.vaultEl.dataset.popoverBound) {
+        this.vaultEl.dataset.popoverBound = '1';
+        this.vaultEl.setAttribute('aria-expanded', 'false');
+        this.vaultEl.addEventListener('mouseenter', () => {
+          this._vaultPopoverHovered = true;
+          if (this._vaultHideTimer) {
+            clearTimeout(this._vaultHideTimer);
+            this._vaultHideTimer = null;
+          }
+          this._syncVaultPopoverVisibility();
+        });
+        this.vaultEl.addEventListener('mouseleave', () => {
+          this._vaultPopoverHovered = false;
+          this._scheduleVaultPopoverHide();
+        });
+        this.vaultEl.addEventListener('click', (e) => {
+          if (e.target?.closest?.('#expansion-calldowns')) return;
+          e.stopPropagation();
+          this._vaultPopoverPinned = !this._vaultPopoverPinned;
+          this.cb.onUiClick?.();
+          this._syncVaultPopoverVisibility();
+        });
+      }
 
       if (this.btnDropBunker && !this.btnDropBunker.dataset.bound) {
         this.btnDropBunker.dataset.bound = '1';
@@ -253,6 +286,213 @@ export class ExpansionHud {
     if (host && this.vaultEl.parentElement !== host) {
       host.appendChild(this.vaultEl);
     }
+
+    if (!this.vaultPopoverEl) {
+      const existingPop = document.getElementById('relic-vault-popover');
+      if (existingPop) {
+        this.vaultPopoverEl = existingPop;
+      } else {
+        const pop = document.createElement('aside');
+        pop.id = 'relic-vault-popover';
+        pop.className = 'comic-panel relic-vault-popover';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', 'Core Vault Bonus Breakdown');
+        pop.hidden = true;
+        this.vaultPopoverEl = pop;
+      }
+
+      if (!this.vaultPopoverEl.dataset.bound) {
+        this.vaultPopoverEl.dataset.bound = '1';
+        this.vaultPopoverEl.addEventListener('mouseenter', () => {
+          this._vaultPopoverHovered = true;
+          if (this._vaultHideTimer) {
+            clearTimeout(this._vaultHideTimer);
+            this._vaultHideTimer = null;
+          }
+          this._syncVaultPopoverVisibility();
+        });
+        this.vaultPopoverEl.addEventListener('mouseleave', () => {
+          this._vaultPopoverHovered = false;
+          this._scheduleVaultPopoverHide();
+        });
+        document.addEventListener('click', (e) => {
+          if (!this._vaultPopoverPinned) return;
+          if (this.vaultEl?.contains(e.target) || this.vaultPopoverEl?.contains(e.target)) return;
+          this._vaultPopoverPinned = false;
+          this._syncVaultPopoverVisibility();
+        });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && (this._vaultPopoverPinned || this._vaultPopoverHovered)) {
+            this._vaultPopoverPinned = false;
+            this._vaultPopoverHovered = false;
+            this._syncVaultPopoverVisibility();
+          }
+        });
+      }
+    }
+
+    if (host && this.vaultPopoverEl.parentElement !== host) {
+      host.appendChild(this.vaultPopoverEl);
+    }
+  }
+
+  _scheduleVaultPopoverHide() {
+    if (this._vaultHideTimer) clearTimeout(this._vaultHideTimer);
+    this._vaultHideTimer = setTimeout(() => {
+      this._vaultHideTimer = null;
+      this._syncVaultPopoverVisibility();
+    }, 120);
+  }
+
+  _syncVaultPopoverVisibility() {
+    if (!this.vaultPopoverEl || !this.vaultEl) return;
+    const shouldShow = !this.vaultEl.hidden && (this._vaultPopoverPinned || this._vaultPopoverHovered);
+    this.vaultPopoverEl.hidden = !shouldShow;
+    this.vaultEl.setAttribute('aria-expanded', String(shouldShow));
+    this.vaultEl.classList.toggle('is-popover-open', shouldShow);
+    if (shouldShow) {
+      const topOffset = (this.vaultEl.offsetTop || 0) + (this.vaultEl.offsetHeight || 0);
+      if (topOffset > 0) {
+        this.vaultPopoverEl.style.top = `${topOffset + 4}px`;
+      }
+      if (this._lastVaultPopoverData) {
+        this._renderVaultPopover(this._lastVaultPopoverData);
+      }
+    }
+  }
+
+  _resolveVaultTierSpecs(bonuses, localFaction, effectiveOwned) {
+    if (Array.isArray(bonuses?.tiers) && bonuses.tiers.length > 0) {
+      return bonuses.tiers;
+    }
+    const apexSummary =
+      localFaction === 'glassbone'
+        ? 'Prism & Rail beams chain to a 2nd target'
+        : localFaction === 'chitin'
+          ? '2× Vitrix regen & spawn sporelings on death'
+          : localFaction === 'aurelia'
+            ? '+15% Armor & +1 beam chain target'
+            : localFaction === 'rustborn'
+              ? '+30% Salvage yield & +1.2 Siege splash'
+              : '+20% Armor, +1.5 Siege splash & Orbital Drop-Bunker';
+    return [
+      {
+        tier: 1,
+        name: 'Industrial Overdrive',
+        active: effectiveOwned >= 1,
+        summary: '+20% VTX & Alloy yield, +15% unit build speed',
+      },
+      {
+        tier: 2,
+        name: 'Apex Protocol',
+        active: effectiveOwned >= 2,
+        summary: apexSummary,
+      },
+      {
+        tier: 3,
+        name: 'Singularity Supercharge',
+        active: effectiveOwned >= 3,
+        summary: '+25% Defense damage & fire rate, -40% Catalyst CD',
+      },
+    ];
+  }
+
+  _resolveVaultActiveEffects(bonuses, localFaction, effectiveOwned) {
+    if (Array.isArray(bonuses?.activeEffects) && bonuses.activeEffects.length > 0) {
+      return bonuses.activeEffects;
+    }
+    const out = [];
+    if (effectiveOwned >= 1 || bonuses?.industrialOverdrive) {
+      out.push('+20% VTX/ALY · +15% BUILD');
+    }
+    if (effectiveOwned >= 2 || bonuses?.apexProtocol) {
+      if (localFaction === 'glassbone') out.push('APEX: +1 BEAM CHAIN');
+      else if (localFaction === 'chitin') out.push('APEX: 2× REGEN · SPORELINGS');
+      else if (localFaction === 'aurelia') out.push('APEX: +15% ARMOR · +1 CHAIN');
+      else if (localFaction === 'rustborn') out.push('APEX: +30% SALVAGE · +1.2 SPLASH');
+      else out.push('APEX: +20% ARMOR · DROP-BUNKER');
+    }
+    if (effectiveOwned >= 3 || bonuses?.singularitySupercharge) {
+      out.push('+25% DEF · -40% CATALYST');
+    }
+    return out;
+  }
+
+  _renderVaultPopover(data) {
+    if (!this.vaultPopoverEl || !data) return;
+    const socketLines = data.socketedEntries.length > 0
+      ? data.socketedEntries.map((s) => `${s.name}:${s.count}`).join(',')
+      : 'none';
+    const key = [
+      data.effectiveOwned,
+      data.totalCores,
+      data.localFaction,
+      data.tiers.map((t) => `${t.tier}:${t.active ? 1 : 0}:${t.summary}`).join('|'),
+      socketLines,
+      data.ascLine,
+    ].join('#');
+    if (this._domCache.vaultPopoverKey === key) return;
+    this._domCache.vaultPopoverKey = key;
+
+    this.vaultPopoverEl.replaceChildren();
+
+    const head = document.createElement('div');
+    head.className = 'rv-pop-head';
+    const title = document.createElement('span');
+    title.className = 'rv-pop-title';
+    title.textContent = 'SINGULARITY CORE VAULT';
+    const count = document.createElement('span');
+    count.className = 'rv-pop-count';
+    count.textContent = `${data.effectiveOwned}/${Math.max(data.totalCores, 0)} SOCKETED`;
+    head.append(title, count);
+
+    const tiersWrap = document.createElement('div');
+    tiersWrap.className = 'rv-pop-tiers';
+    for (const t of data.tiers) {
+      const row = document.createElement('div');
+      row.className = `rv-pop-tier-row tier-${t.tier}${t.active ? ' is-active' : ' is-locked'}`;
+      const top = document.createElement('div');
+      top.className = 'rv-pop-tier-top';
+      const name = document.createElement('span');
+      name.className = 'rv-pop-tier-name';
+      name.textContent = `T${t.tier} · ${t.name} (${t.tier}${t.tier >= 3 ? '+' : ''} Core${t.tier > 1 ? 's' : ''})`;
+      const badge = document.createElement('span');
+      badge.className = `rv-pop-state ${t.active ? 'is-active' : 'is-locked'}`;
+      badge.textContent = t.active ? 'ACTIVE' : 'LOCKED';
+      top.append(name, badge);
+
+      const desc = document.createElement('div');
+      desc.className = 'rv-pop-tier-desc';
+      desc.textContent = t.summary;
+      row.append(top, desc);
+      tiersWrap.appendChild(row);
+    }
+
+    const socketsWrap = document.createElement('div');
+    socketsWrap.className = 'rv-pop-section';
+    const socketsHdr = document.createElement('div');
+    socketsHdr.className = 'rv-pop-sec-label';
+    socketsHdr.textContent = 'SOCKETED STRUCTURES';
+    socketsWrap.appendChild(socketsHdr);
+    if (data.socketedEntries.length > 0) {
+      for (const entry of data.socketedEntries) {
+        const item = document.createElement('div');
+        item.className = 'rv-pop-socket-item';
+        item.textContent = `◆ ${entry.name} · ${entry.count} Core${entry.count > 1 ? 's' : ''}`;
+        socketsWrap.appendChild(item);
+      }
+    } else {
+      const empty = document.createElement('div');
+      empty.className = 'rv-pop-socket-empty';
+      empty.textContent = 'Deliver Singularity Cores to Yard or Resonance Lab';
+      socketsWrap.appendChild(empty);
+    }
+
+    const ascWrap = document.createElement('div');
+    ascWrap.className = 'rv-pop-asc';
+    ascWrap.textContent = data.ascLine;
+
+    this.vaultPopoverEl.append(head, tiersWrap, socketsWrap, ascWrap);
   }
 
   _ensureCataclysmBanner(host) {
@@ -661,7 +901,10 @@ export class ExpansionHud {
     const relicsDisabled = sim.mutators?.relics === false && totalCores === 0;
     const hideVault = relicsDisabled && !bunkerUnlocked && !skyDropUnlocked;
     this._setHidden('vaultHidden', this.vaultEl, hideVault);
-    if (hideVault) return;
+    if (hideVault) {
+      if (this.vaultPopoverEl) this.vaultPopoverEl.hidden = true;
+      return;
+    }
 
     this._setText('vaultCount', this.vaultCountEl, `${effectiveOwned}/${Math.max(totalCores, 0)}`);
 
@@ -674,21 +917,88 @@ export class ExpansionHud {
       }
     }
 
-    const apexTooltip =
-      localFaction === 'glassbone'
+    const tierSpecs = this._resolveVaultTierSpecs(bonuses, localFaction, effectiveOwned);
+    const tier2Spec = tierSpecs.find((t) => t.tier === 2);
+    const apexTooltip = tier2Spec?.summary
+      ? `Core 2 — Apex Protocol: ${tier2Spec.summary}`
+      : localFaction === 'glassbone'
         ? 'Core 2 — Apex Protocol: Prism & Rail beams chain to 2nd enemy'
         : localFaction === 'chitin'
           ? 'Core 2 — Apex Protocol: 2× Vitrix regen & death sporelings'
-          : 'Core 2 — Apex Protocol: +20% Armor, Siege Splash & Drop-Bunker';
+          : localFaction === 'aurelia'
+            ? 'Core 2 — Apex Protocol: +15% Armor & +1 beam chain'
+            : localFaction === 'rustborn'
+              ? 'Core 2 — Apex Protocol: +30% Salvage & +1.2 Siege splash'
+              : 'Core 2 — Apex Protocol: +20% Armor, Siege Splash & Drop-Bunker';
 
     for (const badge of this.tierBadges) {
       const tier = Number(badge.dataset.tier || 1);
-      const active = effectiveOwned >= tier;
+      const spec = tierSpecs.find((t) => t.tier === tier);
+      const active = spec ? Boolean(spec.active) : effectiveOwned >= tier;
       this._setClass(`tierCls_${tier}`, badge, `relic-tier-badge tier-${tier}${active ? ' is-active' : ''}`);
       if (tier === 2 && this._domCache.apexTip !== apexTooltip) {
         this._domCache.apexTip = apexTooltip;
         badge.title = apexTooltip;
+      } else if (spec?.summary && this._domCache[`tierTip_${tier}`] !== spec.summary) {
+        this._domCache[`tierTip_${tier}`] = spec.summary;
+        badge.title = `Core ${tier} — ${spec.name}: ${spec.summary}`;
       }
+    }
+
+    // Live active bonus chips line inside #relic-vault-strip when coreCount >= 1
+    const activeEffects = this._resolveVaultActiveEffects(bonuses, localFaction, effectiveOwned);
+    if (this.vaultActiveSummaryEl) {
+      const showSummary = effectiveOwned >= 1 && activeEffects.length > 0;
+      this._setHidden('vaultSummaryHidden', this.vaultActiveSummaryEl, !showSummary);
+      if (showSummary) {
+        const effKey = activeEffects.join('|');
+        if (this._domCache.vaultSummaryKey !== effKey) {
+          this._domCache.vaultSummaryKey = effKey;
+          this.vaultActiveSummaryEl.replaceChildren();
+          for (let i = 0; i < activeEffects.length; i++) {
+            const chip = document.createElement('span');
+            chip.className = 'relic-active-chip';
+            chip.textContent = activeEffects[i];
+            this.vaultActiveSummaryEl.appendChild(chip);
+          }
+        }
+      }
+    }
+
+    // Prepare Core Vault Breakdown Popover data
+    const bldgCounts = new Map();
+    const bldgById = new Map();
+    for (const b of sim.buildings || []) {
+      if (b && !b.dead && b.hp > 0) bldgById.set(b.id, b);
+    }
+    for (let i = 0; i < relicsList.length; i++) {
+      const r = relicsList[i];
+      if (!r || r.socketBuildingId == null) continue;
+      if (r.socketTeam != null && r.socketTeam >= 0 && !isFriendlyTeam(sim, playerTeam, r.socketTeam)) continue;
+      const b = bldgById.get(r.socketBuildingId);
+      const bName = b
+        ? (getDefName(BUILDINGS[b.type], localFaction) || b.type)
+        : 'Core Vault Structure';
+      const entry = bldgCounts.get(r.socketBuildingId) || { name: bName, count: 0 };
+      entry.count += 1;
+      bldgCounts.set(r.socketBuildingId, entry);
+    }
+    const socketedEntries = Array.from(bldgCounts.values());
+    const asc = summary?.ascendance || relicSys?.ascendance || null;
+    const ascLine = asc?.active && (asc.timeLeft ?? 0) > 0
+      ? `ASCENDANCE: ${formatHolderLabel(sim, playerTeam, asc.team ?? -1, asc.allianceTeam ?? asc.alliance ?? null)} · ${formatTimerClock(asc.timeLeft)}`
+      : `ASCENDANCE VICTORY: Hold all ${Math.max(totalCores, 1)} cores for 5:00`;
+
+    this._lastVaultPopoverData = {
+      effectiveOwned,
+      totalCores,
+      localFaction,
+      tiers: tierSpecs,
+      socketedEntries,
+      ascLine,
+    };
+    if (this.vaultPopoverEl && !this.vaultPopoverEl.hidden) {
+      this._renderVaultPopover(this._lastVaultPopoverData);
     }
 
     const showCalldowns = bunkerUnlocked || skyDropUnlocked;

@@ -92,6 +92,7 @@ const UNIT_VISUAL_SCALE = {
   purge: 0.56,
   scout: 0.62,
   harvester: 0.66,
+  salvager: 0.68,
   flamer: 0.66,
   tank: 0.66,
   skimmer: 0.66,
@@ -318,6 +319,13 @@ export class ComicRenderer {
     this.biomeTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.roadTex = createMapDataTexture(gl, MAP_SIZE * 2, MAP_SIZE * 2, gl.LINEAR);
     this.influenceTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.cityGlowSize = 128;
+    this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
+    this._cityGlowPixels = new Uint8Array(this.cityGlowSize * this.cityGlowSize * 4);
+    for (let i = 0; i < this.cityGlowSize * this.cityGlowSize; i++) {
+      this._cityGlowPixels[i * 4 + 3] = 255;
+    }
+    this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
     this.snowTrackSize = 256;
     this.snowTrackTex = createTexture2D(
       gl,
@@ -596,6 +604,11 @@ export class ComicRenderer {
     if (modelLibrary.wave2) {
       for (const key of Object.keys(modelLibrary.wave2)) {
         modelLibrary.wave2[key] = normalizeParts(modelLibrary.wave2[key]);
+      }
+    }
+    if (modelLibrary.features) {
+      for (const key of Object.keys(modelLibrary.features)) {
+        modelLibrary.features[key] = normalizeParts(modelLibrary.features[key]);
       }
     }
 
@@ -1466,10 +1479,231 @@ export class ComicRenderer {
     // Cache static map props & build per-prop-type hardware instance VBOs
     this.staticProps = Array.isArray(map?.props) ? map.props : [];
     this._rebuildPropBatches();
+    this._buildAndUploadCityGlowTex(map);
+  }
+
+  uploadMap(map) {
+    return this.initMap(map);
   }
 
   setMap(map) {
     return this.initMap(map);
+  }
+
+  _buildAndUploadCityGlowTex(map) {
+    if (!this.cityGlowTex || !this._cityGlowPixels) return;
+    const W = this.cityGlowSize || 128;
+    const N = W * W;
+    const bufA = new Float32Array(N * 3);
+    const bufB = new Float32Array(N * 3);
+    const worldSize = Math.max(1, (map?.width || map?.size || this.mapSize || MAP_SIZE) * TILE_SIZE);
+
+    const splat = (wx, wz, r, g, b, weight = 1.0) => {
+      if (!Number.isFinite(wx) || !Number.isFinite(wz)) return;
+      const fx = clamp((wx / worldSize) * (W - 1), 0, W - 1);
+      const fz = clamp((wz / worldSize) * (W - 1), 0, W - 1);
+      const x0 = Math.floor(fx);
+      const z0 = Math.floor(fz);
+      const x1 = Math.min(W - 1, x0 + 1);
+      const z1 = Math.min(W - 1, z0 + 1);
+      const tx = fx - x0;
+      const tz = fz - z0;
+      const w00 = (1 - tx) * (1 - tz) * weight;
+      const w10 = tx * (1 - tz) * weight;
+      const w01 = (1 - tx) * tz * weight;
+      const w11 = tx * tz * weight;
+      const add = (idx, w) => {
+        const o = idx * 3;
+        bufA[o] += r * w;
+        bufA[o + 1] += g * w;
+        bufA[o + 2] += b * w;
+      };
+      add(z0 * W + x0, w00);
+      add(z0 * W + x1, w10);
+      add(z1 * W + x0, w01);
+      add(z1 * W + x1, w11);
+    };
+
+    // District neon palettes matching resolveBuildingPalette() in shaders.js
+    const STYLE_NEONS = [
+      [1.00, 0.18, 0.62, 0.18, 0.94, 1.00], // 0: Neo-Tokyo Magenta
+      [1.00, 0.66, 0.18, 1.00, 0.92, 0.62], // 1: Brutalist Terracotta
+      [0.20, 0.96, 0.56, 0.10, 0.80, 0.78], // 2: Bio-Corp Ceramic
+      [1.00, 0.22, 0.28, 1.00, 0.52, 0.14], // 3: Syndicate Crimson
+      [0.22, 0.60, 1.00, 0.82, 0.96, 1.00], // 4: Arcology Cobalt
+      [0.76, 1.00, 0.22, 1.00, 0.68, 0.14], // 5: Acid Ochre Yard
+      [0.68, 0.32, 1.00, 1.00, 0.36, 0.56], // 6: Ultraviolet Market
+      [1.00, 0.82, 0.28, 0.28, 0.90, 0.88], // 7: Chalk Solar-Tech
+      [1.00, 0.42, 0.12, 0.34, 0.95, 0.68], // 8: Verdigris Foundry
+      [0.95, 0.18, 0.24, 0.34, 0.72, 1.00], // 9: Stealth Blacknet
+    ];
+
+    const STATIC_CITY_GLOW_SPECS = {
+      ...WAVE5_LIGHT_EMITTERS,
+      megaTower:          { r: 0.28, g: 0.90, b: 1.00, intensity: 1.25 },
+      cyberSpire:         { r: 0.96, g: 0.28, b: 0.78, intensity: 1.35 },
+      holoMall:           { r: 0.34, g: 0.88, b: 1.00, intensity: 1.15 },
+      neonBillboardStack: { r: 1.00, g: 0.42, b: 0.78, intensity: 1.20 },
+      vertSignTower:      { r: 1.00, g: 0.56, b: 0.24, intensity: 1.15 },
+      nightMarketBazaar:  { r: 1.00, g: 0.72, b: 0.26, intensity: 1.05 },
+      holoBillboard:      { r: 0.30, g: 0.94, b: 1.00, intensity: 0.90 },
+      neonSign:           { r: 1.00, g: 0.32, b: 0.68, intensity: 0.85 },
+      streetLamp:         { r: 1.00, g: 0.78, b: 0.38, intensity: 0.45 },
+      ramenArcade:        { r: 1.00, g: 0.62, b: 0.25, intensity: 1.05 },
+      transitArcade:      { r: 0.35, g: 0.88, b: 1.00, intensity: 1.00 },
+      skylineCitadel:     { r: 0.36, g: 0.86, b: 1.00, intensity: 1.25 },
+      corpPyramid:        { r: 1.00, g: 0.44, b: 0.76, intensity: 1.25 },
+      skybridgeTwin:      { r: 0.32, g: 0.92, b: 1.00, intensity: 1.15 },
+      dataMonolith:       { r: 0.28, g: 0.94, b: 0.96, intensity: 1.10 },
+      holoMonument:       { r: 0.32, g: 0.94, b: 1.00, intensity: 1.05 },
+      neoPagoda:          { r: 1.00, g: 0.38, b: 0.46, intensity: 1.05 },
+      cantileverPlaza:    { r: 1.00, g: 0.70, b: 0.30, intensity: 0.95 },
+      serverVault:        { r: 0.28, g: 0.84, b: 1.00, intensity: 0.95 },
+      commsRelayTower:    { r: 1.00, g: 0.48, b: 0.32, intensity: 0.90 },
+      monorailGantry:     { r: 0.35, g: 0.88, b: 1.00, intensity: 0.85 },
+      habBlock:           { r: 1.00, g: 0.74, b: 0.40, intensity: 0.75 },
+      arcologyBlock:      { r: 0.40, g: 0.86, b: 1.00, intensity: 0.85 },
+      megaplexBlock:      { r: 0.98, g: 0.46, b: 0.74, intensity: 0.90 },
+      neonShantyStack:    { r: 1.00, g: 0.68, b: 0.28, intensity: 0.80 },
+    };
+
+    // 1. Splat ONLY static neutral map props (never player buildings or enemy units!)
+    const props = Array.isArray(map?.props) ? map.props : [];
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p || p.state === 'destroyed') continue;
+      const spec = STATIC_CITY_GLOW_SPECS[p.type];
+      let r, g, b, weight;
+      if (spec) {
+        r = spec.r;
+        g = spec.g;
+        b = spec.b;
+        weight = (spec.intensity ?? 0.85) * (p.scale ?? 1.0);
+      } else if (isCityBuildingProp(p.type)) {
+        r = 0.45;
+        g = 0.78;
+        b = 0.95;
+        weight = 0.55 * (p.scale ?? 1.0);
+      } else {
+        continue;
+      }
+
+      if (Number.isFinite(p.colorStyle) && p.colorStyle >= 0) {
+        const pal = STYLE_NEONS[Math.round(p.colorStyle) % STYLE_NEONS.length];
+        if (pal) {
+          r = r * 0.40 + (pal[0] * 0.62 + pal[3] * 0.38) * 0.60;
+          g = g * 0.40 + (pal[1] * 0.62 + pal[4] * 0.38) * 0.60;
+          b = b * 0.40 + (pal[2] * 0.62 + pal[5] * 0.38) * 0.60;
+        }
+      }
+      splat(p.x ?? 0, p.z ?? 0, r, g, b, weight);
+    }
+
+    // 2. Subtle neutral crystal seep & acid glows from static map terrain/nodes
+    const mapTiles = map?.width || map?.size || this.mapSize || MAP_SIZE;
+    if (map?.biomes && map.biomes.length >= mapTiles * mapTiles) {
+      const biomes = map.biomes;
+      for (let tz = 0; tz < mapTiles; tz++) {
+        for (let tx = 0; tx < mapTiles; tx++) {
+          if (biomes[tz * mapTiles + tx] === 4) {
+            splat((tx + 0.5) * TILE_SIZE, (tz + 0.5) * TILE_SIZE, 0.38, 0.88, 0.32, 0.14);
+          }
+        }
+      }
+    }
+    const seeps = map?.seepNodes || map?.seeps || [];
+    for (let i = 0; i < seeps.length; i++) {
+      const s = seeps[i];
+      if (!s) continue;
+      const wx = s.x ?? ((s.tx + 0.5) * TILE_SIZE);
+      const wz = s.z ?? ((s.tz + 0.5) * TILE_SIZE);
+      splat(wx, wz, 0.34, 0.92, 0.44, 0.55);
+    }
+    if (Array.isArray(map?.crystals)) {
+      for (let i = 0; i < map.crystals.length; i++) {
+        const c = map.crystals[i];
+        if (!c || (c.amount !== undefined && c.amount <= 0)) continue;
+        const wx = c.x ?? ((c.tx + 0.5) * TILE_SIZE);
+        const wz = c.z ?? ((c.tz + 0.5) * TILE_SIZE);
+        const isStar = c.type === 'starfire' || c.variant === 3;
+        const isVol = c.type === 'voltaic' || c.variant === 2;
+        if (isStar) splat(wx, wz, 0.95, 0.45, 0.72, 0.18);
+        else if (isVol) splat(wx, wz, 0.22, 0.84, 1.00, 0.14);
+        else splat(wx, wz, 0.24, 0.88, 0.42, 0.10);
+      }
+    }
+
+    // 3. Four wide separable box-blur passes (radii 5, 5, 4, 4) so zero structures are distinguishable
+    const boxBlurPass = (radius) => {
+      const invSpan = 1.0 / (2 * radius + 1);
+      // Horizontal: bufA -> bufB
+      for (let z = 0; z < W; z++) {
+        const rowOff = z * W;
+        let sumR = 0, sumG = 0, sumB = 0;
+        for (let dx = -radius; dx <= radius; dx++) {
+          const cx = clamp(dx, 0, W - 1);
+          const o = (rowOff + cx) * 3;
+          sumR += bufA[o];
+          sumG += bufA[o + 1];
+          sumB += bufA[o + 2];
+        }
+        for (let x = 0; x < W; x++) {
+          const dst = (rowOff + x) * 3;
+          bufB[dst] = sumR * invSpan;
+          bufB[dst + 1] = sumG * invSpan;
+          bufB[dst + 2] = sumB * invSpan;
+          const addX = clamp(x + radius + 1, 0, W - 1);
+          const remX = clamp(x - radius, 0, W - 1);
+          const addO = (rowOff + addX) * 3;
+          const remO = (rowOff + remX) * 3;
+          sumR += bufA[addO] - bufA[remO];
+          sumG += bufA[addO + 1] - bufA[remO + 1];
+          sumB += bufA[addO + 2] - bufA[remO + 2];
+        }
+      }
+      // Vertical: bufB -> bufA
+      for (let x = 0; x < W; x++) {
+        let sumR = 0, sumG = 0, sumB = 0;
+        for (let dz = -radius; dz <= radius; dz++) {
+          const cz = clamp(dz, 0, W - 1);
+          const o = (cz * W + x) * 3;
+          sumR += bufB[o];
+          sumG += bufB[o + 1];
+          sumB += bufB[o + 2];
+        }
+        for (let z = 0; z < W; z++) {
+          const dst = (z * W + x) * 3;
+          bufA[dst] = sumR * invSpan;
+          bufA[dst + 1] = sumG * invSpan;
+          bufA[dst + 2] = sumB * invSpan;
+          const addZ = clamp(z + radius + 1, 0, W - 1);
+          const remZ = clamp(z - radius, 0, W - 1);
+          const addO = (addZ * W + x) * 3;
+          const remO = (remZ * W + x) * 3;
+          sumR += bufB[addO] - bufB[remO];
+          sumG += bufB[addO + 1] - bufB[remO + 1];
+          sumB += bufB[addO + 2] - bufB[remO + 2];
+        }
+      }
+    };
+
+    boxBlurPass(5);
+    boxBlurPass(5);
+    boxBlurPass(4);
+    boxBlurPass(4);
+
+    // 4. Soft exponential tone curve & upload RGBA8
+    const out = this._cityGlowPixels;
+    const exposure = 4.6;
+    for (let i = 0; i < N; i++) {
+      const s = i * 3;
+      const d = i * 4;
+      out[d] = clamp(Math.round((1.0 - Math.exp(-bufA[s] * exposure)) * 255), 0, 255);
+      out[d + 1] = clamp(Math.round((1.0 - Math.exp(-bufA[s + 1] * exposure)) * 255), 0, 255);
+      out[d + 2] = clamp(Math.round((1.0 - Math.exp(-bufA[s + 2] * exposure)) * 255), 0, 255);
+      out[d + 3] = 255;
+    }
+    this._uploadMapTex(this.cityGlowTex, out, W, W);
   }
 
   _buildAndUploadRoadTex(biomes, size) {
@@ -2670,6 +2904,12 @@ export class ComicRenderer {
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, this.procTex.panelInkTex);
     if (u.uPanelInkTex) gl.uniform1i(u.uPanelInkTex, 3);
+
+    if (this.cityGlowTex) {
+      gl.activeTexture(gl.TEXTURE10);
+      gl.bindTexture(gl.TEXTURE_2D, this.cityGlowTex);
+      if (u.uCityGlowTex) gl.uniform1i(u.uCityGlowTex, 10);
+    }
   }
 
   _computeNormalMat3(m) {
@@ -2725,7 +2965,9 @@ export class ComicRenderer {
         ry = poweredOff ? 0 : -time * 1.6 * powerMult;
         ty = poweredOff ? 0 : Math.sin(time * 2.0) * 0.15;
       } else if (role === 'beacon') {
-        const pulse = !poweredOff && entity.unloading ? 1.0 + 0.15 * Math.sin(time * 8.0) : 1.0;
+        const pulse = entity.type === 'scrapPile'
+          ? 1.0 + 0.14 * Math.sin(time * 3.4 + (entity.id || 0))
+          : (!poweredOff && entity.unloading ? 1.0 + 0.15 * Math.sin(time * 8.0) : 1.0);
         sx = pulse; sy = pulse; sz = pulse;
       } else if (role === 'crusher') {
         ry = poweredOff ? 0 : (entity.unloading ? time * 5.2 : time * 0.8);
@@ -2775,10 +3017,17 @@ export class ComicRenderer {
         if (cargoAmt <= 0) {
           sy = 0;
         } else {
-          const cap = entity.cargoCapacity || entity.cargoCap || UNITS.harvester.cargoCapacity || 35;
+          const defaultCap = entity.type === 'salvager'
+            ? (UNITS.salvager?.cargoCap || 32)
+            : (UNITS.harvester?.cargoCapacity || 35);
+          const cap = entity.cargoCapacity || entity.cargoCap || defaultCap;
           const frac = clamp(cargoAmt / cap, 0, 1);
           sy = Math.max(0.05, frac);
         }
+      } else if (role === 'crane') {
+        const gathering = stateStr.includes('gather') || stateStr.includes('salvage');
+        ry = gathering ? Math.sin(time * 2.2) * 0.40 : Math.sin(time * 0.7 + (entity.id || 0)) * 0.06;
+        rx = gathering ? Math.sin(time * 4.4) * 0.12 : 0;
       } else if (role === 'turret') {
         ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
       } else if (role === 'barrel') {
@@ -2885,9 +3134,12 @@ export class ComicRenderer {
       const buildProg = b.buildProgress ?? (b.built === false ? 0.5 : 1.0);
       const baseScaleY = buildProg < 1.0 ? 0.14 + 0.86 * buildProg : 1.0;
       const isWallB = Boolean(def.isWall);
-      const bSx = isWallB ? 1.0 : 1.20;
-      const bSy = baseScaleY * (isWallB ? 1.25 : 1.32);
-      const bSz = isWallB ? 1.0 : 1.20;
+      const yardTier = b.type === 'yard' && buildProg >= 0.99 ? clamp(b.yardTier || 1, 1, 4) : 1;
+      const tierXZ = yardTier > 1 ? 1.0 + (yardTier - 1) * 0.04 : 1.0;
+      const tierY = yardTier > 1 ? 1.0 + (yardTier - 1) * 0.085 : 1.0;
+      const bSx = (isWallB ? 1.0 : 1.20) * tierXZ;
+      const bSy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
+      const bSz = (isWallB ? 1.0 : 1.20) * tierXZ;
 
       drawList.push({
         entity: b,
@@ -2908,7 +3160,9 @@ export class ComicRenderer {
           ? 0.7 + 0.45 * Math.sin(time * 7.0 + i)
           : b.poweredOff
             ? 0.08
-            : (b.type === 'obelisk' ? 1.0 + (b.charge || 0) * 1.5 : 1.0),
+            : (b.type === 'obelisk'
+              ? 1.0 + (b.charge || 0) * 1.5
+              : (b.type === 'yard' ? 1.0 + (yardTier - 1) * 0.22 : 1.0)),
         buildProgress: buildProg,
         hitFlash: b.hitFlash || 0,
       });
@@ -2948,6 +3202,52 @@ export class ComicRenderer {
           objectId: encodeObjectId(objCounter++),
           factionColors,
           emissiveBoost: sn.owner >= 0 ? 1.25 : 0.7,
+          buildProgress: 1.0,
+          hitFlash: 0,
+        });
+      }
+    }
+
+    // World Scrap Yards / Salvage Fields (finite Alloy deposits scaling with remaining amount)
+    const scrapFields = sim?.scrapFields || [];
+    const scrapModel = this.modelLibrary?.features?.scrapPile || this.modelLibrary?.models?.scrapPile;
+    if (scrapModel && scrapModel.parts) {
+      for (let i = 0; i < scrapFields.length; i++) {
+        const sf = scrapFields[i];
+        if (!sf || (sf.amount ?? 0) <= 0) continue;
+        const wx = sf.x ?? ((sf.tx + 0.5) * TILE_SIZE);
+        const wz = sf.z ?? ((sf.tz + 0.5) * TILE_SIZE);
+        const tx = sf.tx ?? Math.floor(wx / TILE_SIZE);
+        const tz = sf.tz ?? Math.floor(wz / TILE_SIZE);
+        const inCamera = wx + 5 >= cMinX && wx - 5 <= cMaxX && wz + 5 >= cMinZ && wz - 5 <= cMaxZ;
+        const inShadow = wx + 5 >= sMinX && wx - 5 <= sMaxX && wz + 5 >= sMinZ && wz - 5 <= sMaxZ;
+        if (!inCamera && !inShadow) continue;
+        if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
+        const wy = sf.y ?? this.sampleTerrainHeight(wx, wz);
+        const maxAmt = Math.max(1, sf.maxAmount || 3200);
+        const frac = clamp((sf.amount || 0) / maxAmt, 0, 1);
+        const sc = 0.45 + 0.55 * frac;
+        const yaw = sf.yaw ?? ((i * 1.73) % (Math.PI * 2));
+        drawList.push({
+          entity: { id: 85000 + (sf.id ?? i), yaw, type: 'scrapPile' },
+          model: scrapModel,
+          isBuilding: true,
+          inCamera,
+          inShadow,
+          wx,
+          wy,
+          wz,
+          yaw,
+          sx: sc,
+          sy: sc,
+          sz: sc,
+          objectId: encodeObjectId(objCounter++),
+          factionColors: {
+            primary: PALETTE.metal.gunmetal,
+            secondary: PALETTE.fx.explosionCore,
+            accent: PALETTE.fx.gold,
+          },
+          emissiveBoost: 0.78 + 0.44 * frac,
           buildProgress: 1.0,
           hitFlash: 0,
         });
@@ -3015,9 +3315,12 @@ export class ComicRenderer {
         if (!s) continue;
         const wx = s.x ?? ((s.tx + 0.5) * TILE_SIZE);
         const wz = s.z ?? ((s.tz + 0.5) * TILE_SIZE);
+        const tx = s.tx ?? Math.floor(wx / TILE_SIZE);
+        const tz = s.tz ?? Math.floor(wz / TILE_SIZE);
         const inCamera = wx + 5 >= cMinX && wx - 5 <= cMaxX && wz + 5 >= cMinZ && wz - 5 <= cMaxZ;
         const inShadow = wx + 5 >= sMinX && wx - 5 <= sMaxX && wz + 5 >= sMinZ && wz - 5 <= sMaxZ;
         if (!inCamera && !inShadow) continue;
+        if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
         const wy = s.y ?? this.sampleTerrainHeight(wx, wz);
         drawList.push({
           entity: s,
@@ -3328,8 +3631,8 @@ export class ComicRenderer {
           gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
           gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._worldPartMat));
 
-          // Cargo color override on Bulk Harvester rear cargo mesh
-          if (!item.isBuilding && part.role === 'cargo') {
+          // Cargo color override on Bulk Harvester rear cargo mesh (Salvager keeps metallic scrap vertex colors)
+          if (!item.isBuilding && part.role === 'cargo' && item.entity?.type !== 'salvager') {
             const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
             const cCol = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
             gl.uniform3fv(u.uTint, cCol);
@@ -5532,6 +5835,40 @@ export class ComicRenderer {
       this._pushFxQuad([sn.x - r, y, sn.z - r], [sn.x + r, y, sn.z - r], [sn.x + r, y, sn.z + r], [sn.x - r, y, sn.z + r], col, 0.9, pulse, 3.0, 1);
     }
 
+    // Explored Scrap Field perimeter beacons & Tier 2-4 Construction Yard prestige rings
+    const scrapList = sim?.scrapFields || [];
+    for (let i = 0; i < scrapList.length; i++) {
+      const sf = scrapList[i];
+      if (!sf || (sf.amount ?? 0) <= 0) continue;
+      const sx = sf.x ?? ((sf.tx + 0.5) * TILE_SIZE);
+      const sz = sf.z ?? ((sf.tz + 0.5) * TILE_SIZE);
+      const tx = sf.tx ?? Math.floor(sx / TILE_SIZE);
+      const tz = sf.tz ?? Math.floor(sz / TILE_SIZE);
+      if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
+      const sy = (sf.y ?? this.sampleTerrainHeight(sx, sz)) + 0.06;
+      const frac = clamp((sf.amount || 0) / Math.max(1, sf.maxAmount || 3200), 0, 1);
+      const r = 1.9 * (0.45 + 0.55 * frac);
+      this._pushFxQuad([sx - r, sy, sz - r], [sx + r, sy, sz - r], [sx + r, sy, sz + r], [sx - r, sy, sz + r], PALETTE.fx.explosionCore, 0.72, 0.36, 3.0, 1);
+    }
+
+    const yardBldgs = sim?.buildings || [];
+    for (let i = 0; i < yardBldgs.length; i++) {
+      const b = yardBldgs[i];
+      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0) || b.type !== 'yard') continue;
+      const tier = b.yardTier || 1;
+      if (tier < 2 || (b.buildProgress !== undefined && b.buildProgress < 0.99)) continue;
+      const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - 1.5);
+      const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - 1.5);
+      if (!this._isFriendlyTeam(sim, b.team) && !this._isBuildingExplored(sim, btx, btz, b.w ?? 3, b.h ?? 3)) continue;
+      const bx = b.x ?? ((btx + 1.5) * TILE_SIZE);
+      const bz = b.z ?? ((btz + 1.5) * TILE_SIZE);
+      const by = (b.y ?? this.sampleTerrainHeight(bx, bz)) + 0.07;
+      const r = 3.25 + (tier - 1) * 0.22;
+      const tierCol = tier >= 4 ? PALETTE.vitrix.voltaicCore : PALETTE.fx.gold;
+      const pulse = 0.34 + 0.08 * tier + 0.08 * Math.sin(time * 2.4 + i);
+      this._pushFxQuad([bx - r, by, bz - r], [bx + r, by, bz - r], [bx + r, by, bz + r], [bx - r, by, bz + r], tierCol, 0.85 + (tier - 1) * 0.15, pulse, 3.0, 1);
+    }
+
     // Active Recon Sweep Tactical Phosphor Radar Discs + Enemy Contact Pings
     const reconZones = sim?.reconZones || [];
     for (let i = 0; i < reconZones.length; i++) {
@@ -6103,6 +6440,7 @@ export class ComicRenderer {
     if (this.biomeTex) gl.deleteTexture(this.biomeTex);
     if (this.roadTex) gl.deleteTexture(this.roadTex);
     if (this.influenceTex) gl.deleteTexture(this.influenceTex);
+    if (this.cityGlowTex) gl.deleteTexture(this.cityGlowTex);
     if (this.snowTrackTex) gl.deleteTexture(this.snowTrackTex);
     if (this._crystalInstVbo) gl.deleteBuffer(this._crystalInstVbo);
     if (this._voltaicInstVbo) gl.deleteBuffer(this._voltaicInstVbo);

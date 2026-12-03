@@ -15,6 +15,7 @@ import {
   UI_CATEGORIES,
   BASE_ALLOY_STORAGE,
   VETERANCY,
+  YARD_TIERS,
   SALVAGE_SMELTER_RATE,
   SALVAGE_RELAY_RATE,
   SALVAGE_RELAY_VTX_RATE,
@@ -78,6 +79,7 @@ export const EMBLEM_SVGS = {
   superweapon: `<svg viewBox="0 0 64 64"><polygon points="8,44 32,31 56,44 32,58" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,44 32,58 32,60 8,46" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,58 56,44 56,46 32,60" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="18,45 25,12 29,12 29,49" fill="#5b6878" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><polygon points="35,49 35,12 39,12 46,45" fill="#465362" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><rect x="29" y="6" width="6" height="42" fill="#2cf6ff" stroke="#111318" stroke-width="2"/><ellipse cx="32" cy="24" rx="14" ry="4.5" fill="none" stroke="#111318" stroke-width="4"/><ellipse cx="32" cy="24" rx="14" ry="4.5" fill="none" stroke="#e8b339" stroke-width="2"/><ellipse cx="32" cy="34" rx="16" ry="5" fill="none" stroke="#111318" stroke-width="4"/><ellipse cx="32" cy="34" rx="16" ry="5" fill="none" stroke="#2cf6ff" stroke-width="2"/><circle cx="32" cy="6" r="4.5" fill="#c6ffff" stroke="#111318" stroke-width="2"/></svg>`,
 
   harvester: `<svg viewBox="0 0 64 64"><polygon points="11,34 27,24 44,32 28,42" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="11,34 28,42 28,48 11,40" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,42 44,32 44,40 28,48" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,28 24,22 33,26 25,32" fill="#a8ff4a" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><polygon points="34,26 44,21 53,27 53,38 43,43 34,37" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M36 26 L44 22 L51 27" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="40,28 50,28 50,33 40,33" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="48,40 58,36 58,45 48,47" fill="#e25236" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><line x1="44" y1="36" x2="52" y2="34" stroke="#e8b339" stroke-width="2.5" stroke-linecap="round"/><circle cx="19" cy="44" r="5.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="19" cy="44" r="2" fill="#6f7c8c"/><circle cx="33" cy="48" r="5.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="33" cy="48" r="2" fill="#6f7c8c"/><circle cx="46" cy="45" r="5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="46" cy="45" r="1.8" fill="#6f7c8c"/></svg>`,
+  salvager: `<svg viewBox="0 0 64 64"><polygon points="10,36 28,25 46,33 28,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,36 28,44 28,50 10,42" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,44 46,33 46,41 28,50" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,29 25,23 35,27 26,34" fill="#d9823b" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><path d="M24 25 L34 11 L48 16 L48 25" fill="none" stroke="#111318" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 25 L34 11 L48 16 L48 25" fill="none" stroke="#e8b339" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><rect x="43" y="24" width="10" height="5" rx="1.5" fill="#f5b93b" stroke="#111318" stroke-width="1.8"/><polygon points="36,30 47,26 54,32 54,41 44,45 36,39" fill="#5b6878" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><circle cx="19" cy="46" r="5.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="19" cy="46" r="2" fill="#d9823b"/><circle cx="34" cy="49" r="5.5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="34" cy="49" r="2" fill="#d9823b"/><circle cx="47" cy="46" r="5" fill="#222933" stroke="#111318" stroke-width="2.5"/><circle cx="47" cy="46" r="1.8" fill="#d9823b"/></svg>`,
   droid: `<svg viewBox="0 0 64 64"><polygon points="14,30 26,22 44,23 52,31 44,38 20,38" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="40,25 51,29 48,34 39,32" fill="#e8b339" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><rect x="44" y="29" width="6" height="3" fill="#2cf6ff" stroke="#111318" stroke-width="1.2"/><rect x="24" y="15" width="14" height="8" rx="1.5" fill="#e25236" stroke="#111318" stroke-width="2.2"/><line x1="36" y1="18" x2="58" y2="12" stroke="#111318" stroke-width="6" stroke-linecap="round"/><line x1="36" y1="18" x2="58" y2="12" stroke="#dfd7c3" stroke-width="2.8" stroke-linecap="round"/><path d="M21 38 L13 48 L16 56 M28 38 L24 49 L27 56 M39 38 L42 49 L39 56 M46 37 L54 47 L51 56" fill="none" stroke="#111318" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 38 L13 48 L16 56 M28 38 L24 49 L27 56 M39 38 L42 49 L39 56 M46 37 L54 47 L51 56" fill="none" stroke="#6f7c8c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   rocket: `<svg viewBox="0 0 64 64"><polygon points="10,43 22,36 48,38 54,46 40,54 14,51" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,36 28,28 46,30 48,40 22,42" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="22" y="13" width="24" height="17" rx="2.5" fill="#e25236" stroke="#111318" stroke-width="2.5"/><circle cx="29" cy="19" r="2.6" fill="#f5c438" stroke="#111318" stroke-width="1.3"/><circle cx="39" cy="19" r="2.6" fill="#f5c438" stroke="#111318" stroke-width="1.3"/><circle cx="29" cy="25" r="2.6" fill="#2cf6ff" stroke="#111318" stroke-width="1.3"/><circle cx="39" cy="25" r="2.6" fill="#2cf6ff" stroke="#111318" stroke-width="1.3"/><rect x="44" y="31" width="7" height="4" fill="#ff463d" stroke="#111318" stroke-width="1.4"/></svg>`,
   engineer: `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="31" rx="21" ry="7" fill="none" stroke="#111318" stroke-width="4.5"/><ellipse cx="32" cy="31" rx="21" ry="7" fill="none" stroke="#2cf6ff" stroke-width="2.2"/><polygon points="19,27 32,19 45,27 42,39 22,39" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="28" r="5" fill="#f5c438" stroke="#111318" stroke-width="2"/><path d="M22 38 L14 52 M42 38 L50 52 M28 39 L26 54 M36 39 L38 54" stroke="#111318" stroke-width="4.8" stroke-linecap="round"/><path d="M22 38 L14 52 M42 38 L50 52" stroke="#dfd7c3" stroke-width="2.2" stroke-linecap="round"/><path d="M43 32 L56 26" stroke="#111318" stroke-width="5" stroke-linecap="round"/><circle cx="57" cy="25" r="3.4" fill="#2cf6ff" stroke="#111318" stroke-width="1.5"/></svg>`,
@@ -182,6 +184,8 @@ export class HUDController {
     this.creditsEl = document.getElementById('credits-value');
     this.alloyEl = document.getElementById('alloy-value');
     this.alloyRateEl = document.getElementById('alloy-rate');
+    this.popRowEl = document.getElementById('res-pop-row');
+    this.popValEl = document.getElementById('res-pop-val');
     this.storageFillEl = document.getElementById('storage-fill');
     this.storageTextEl = document.getElementById('storage-text');
     this.alloyStorageFillEl = document.getElementById('alloy-storage-fill');
@@ -218,8 +222,11 @@ export class HUDController {
     this.inspectorHpRow = this.inspectorHpFill?.closest?.('.bar-row') || null;
     this.inspectorHpLabel = this.inspectorHpRow?.querySelector?.('.bar-label') || null;
     this.inspectorCargoRow = document.getElementById('inspector-cargo-row');
+    this.inspectorCargoLabel = this.inspectorCargoRow?.querySelector?.('.bar-label') || null;
     this.inspectorCargoFill = document.getElementById('inspector-cargo-fill');
     this.inspectorCargoText = document.getElementById('inspector-cargo-text');
+    this._yardProgFillEl = null;
+    this._yardProgLabelEl = null;
     this.inspectorDesc = document.getElementById('inspector-desc');
     this.inspectorStats = document.getElementById('inspector-stats');
     this.inspectorBuffs = document.getElementById('inspector-buffs');
@@ -895,6 +902,19 @@ export class HUDController {
         doneTag.textContent = 'DONE ✓';
         doneTag.hidden = true;
 
+        let popBadge = null;
+        let popCapTag = null;
+        if (kind === 'unit') {
+          popBadge = document.createElement('span');
+          popBadge.className = 'prod-pop-badge';
+          popBadge.textContent = `${def.popCost ?? 1} POP`;
+
+          popCapTag = document.createElement('span');
+          popCapTag.className = 'prod-pop-cap-tag';
+          popCapTag.textContent = 'POP CAP — UPGRADE HQ';
+          popCapTag.hidden = true;
+        }
+
         const queueBadge = document.createElement('span');
         queueBadge.className = 'prod-queue-badge';
         queueBadge.hidden = true;
@@ -926,7 +946,11 @@ export class HUDController {
         }
 
         meta.append(costEl, powerEl);
-        btn.append(progress, readyTag, doneTag, queueBadge, art, nameEl, meta);
+        if (popBadge && popCapTag) {
+          btn.append(progress, readyTag, doneTag, popBadge, popCapTag, queueBadge, art, nameEl, meta);
+        } else {
+          btn.append(progress, readyTag, doneTag, queueBadge, art, nameEl, meta);
+        }
 
         btn.addEventListener('click', (e) => {
           this.cb.onProductionClick?.(kind, def.id, e);
@@ -956,6 +980,8 @@ export class HUDController {
           progress,
           readyTag,
           doneTag,
+          popBadge,
+          popCapTag,
           queueBadge,
           costEl,
           def,
@@ -1079,6 +1105,8 @@ export class HUDController {
     if (def.healRate) stats.push(['REPAIR', `${def.healRate} HP/s`]);
     if (def.speed) stats.push(['SPEED', `${def.speed}`]);
     if (def.cargoCapacity) stats.push(['CARGO', `${def.cargoCapacity} VTX`]);
+    if (def.gatherRate) stats.push(['SALVAGE', `${def.gatherRate.toFixed(1)}/s`]);
+    if (def.cargoCap) stats.push(['CARGO CAP', `${def.cargoCap} ALY`]);
     if (def.sight) stats.push(['SIGHT', `${def.sight} TILES`]);
     if (def.weapon) {
       const w = def.weapon;
@@ -1095,7 +1123,13 @@ export class HUDController {
     const bonuses = [];
     if (kind === 'building') {
       if (def.spawnsHarvester) bonuses.push('Includes 1 free Bulk Harvester on completion.');
-      if (def.id === 'extractor') bonuses.push(`+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`);
+      if (def.id === 'extractor') {
+        bonuses.push(
+          SALVAGE_SMELTER_RATE > 0
+            ? `+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`
+            : 'Spawns 1 free Salvage Crawler & serves as Alloy Scrap drop-off.'
+        );
+      }
       if (def.id === 'repairbay') bonuses.push(`Maintains ${def.droneMax || 6} destroyable base-wide repair drones (26 HP/s each, drains Alloy; lost drones regenerate).`);
       if (def.id === 'hive') bonuses.push('Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).');
       if (def.id === 'emptower') bonuses.push('Intercepts enemy drone swarms & unlocks [X] EMP Shockwave.');
@@ -1142,6 +1176,15 @@ export class HUDController {
     const alloyChip = (def.alloyCost || 0) > 0
       ? `<span class="info-cost-chip alloy ${alloy < def.alloyCost ? 'lack' : ''}">${def.alloyCost} ALLOY</span>`
       : '';
+    const popUsage = kind === 'unit' && typeof sim?.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
+    const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
+    const popBlocked = Boolean(popUsage && (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120));
+    const popChip = kind === 'unit'
+      ? `<span class="info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>`
+      : '';
+    if (popBlocked) {
+      bonuses.unshift('POP CAP — UPGRADE HQ');
+    }
 
     card.innerHTML = `
       <div class="info-card-head">
@@ -1151,6 +1194,7 @@ export class HUDController {
       <div class="info-card-costs">
         <span class="info-cost-chip vtx ${credits < effCost ? 'lack' : ''}">$${effCost} VTX</span>
         ${alloyChip}
+        ${popChip}
         ${pwrChip}
         <span class="info-cost-chip time">${def.buildTime}s</span>
       </div>
@@ -1513,6 +1557,43 @@ export class HUDController {
     }
     this._setText('alloyStorageText', this.alloyStorageTextEl, `${alloy}/${alloyCap}`);
 
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
+    if (popUsage && (this.popValEl || this.popRowEl)) {
+      const used = Math.max(0, Math.round(popUsage.used || 0));
+      const queued = Math.max(0, Math.round(popUsage.queued || 0));
+      const cap = Math.max(1, Math.round(popUsage.cap || 32));
+      const maxCap = Math.max(cap, Math.round(popUsage.maxCap || 120));
+      const ratio = used / cap;
+      const isFull = used >= cap;
+      const isWarn = !isFull && ratio >= 0.85;
+      if (this.popValEl) {
+        this._setText('popVal', this.popValEl, `${used}/${cap}`);
+        if (this._domCache.popValCls !== `${isWarn}|${isFull}`) {
+          this._domCache.popValCls = `${isWarn}|${isFull}`;
+          this.popValEl.classList.toggle('is-warn', isWarn);
+          this.popValEl.classList.toggle('is-full', isFull);
+        }
+      }
+      const popTip = queued > 0
+        ? `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via Construction Yard Tiers`
+        : `Population: ${used}/${cap} · Max ${maxCap} via Construction Yard Tiers`;
+      if (this.popRowEl) {
+        if (this._domCache.popRowCls !== `${isWarn}|${isFull}`) {
+          this._domCache.popRowCls = `${isWarn}|${isFull}`;
+          this.popRowEl.classList.toggle('is-warn', isWarn);
+          this.popRowEl.classList.toggle('is-full', isFull);
+        }
+        if (this._domCache.popTip !== popTip) {
+          this._domCache.popTip = popTip;
+          this.popRowEl.title = popTip;
+        }
+      } else if (this.popValEl && this._domCache.popTip !== popTip) {
+        this._domCache.popTip = popTip;
+        this.popValEl.title = popTip;
+      }
+    }
+
     const produced = Math.max(0, Math.round(team.powerProduced ?? 20));
     const consumed = Math.max(0, Math.round(team.powerConsumed ?? 0));
     const lowPower = produced < consumed;
@@ -1651,8 +1732,12 @@ export class HUDController {
 
     const localFactionId = team.faction || team.factionId || 'ironbloom';
     const factionCostMult = FACTIONS[localFactionId]?.costMult ?? 1.0;
+    const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
+    const popUsedQueued = popUsage ? ((popUsage.used || 0) + (popUsage.queued || 0)) : 0;
+    const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
+
     for (const entry of this._cards.values()) {
-      const { btn, nameEl, progress, readyTag, doneTag, queueBadge, costEl, def, kind } = entry;
+      const { btn, nameEl, progress, readyTag, doneTag, popBadge, popCapTag, queueBadge, costEl, def, kind } = entry;
       const cardShort = getDefShort(def, localFactionId);
       const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p) || isResearchDone(p));
       const alloy = team.alloy ?? 0;
@@ -1663,6 +1748,8 @@ export class HUDController {
           : Math.round(def.cost * factionCostMult);
       const affordable = credits >= effCost && alloy >= (def.alloyCost || 0);
       const costText = `$${effCost}`;
+      const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
+      const isPopCapped = Boolean(kind === 'unit' && popUsage && popUsedQueued + popCost > popCap);
 
       let pct = 0;
       let count = 0;
@@ -1703,18 +1790,30 @@ export class HUDController {
       const pctStr = `${isDone ? 0 : pct.toFixed(1)}%`;
       const unaff = !affordable && !isReady && !isDone && count === 0;
       const isPlacingCard = kind === 'building' && placingType === def.id;
-      const stateKey = `${prereqsMet ? 1 : 0}|${isDone ? 1 : 0}|${isReady ? 1 : 0}|${isPlacingCard ? 1 : 0}|${unaff ? 1 : 0}|${count}|${costText}|${pctStr}|${cardShort}`;
+      const stateKey = `${prereqsMet ? 1 : 0}|${isDone ? 1 : 0}|${isReady ? 1 : 0}|${isPlacingCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${popCost}|${unaff ? 1 : 0}|${count}|${costText}|${pctStr}|${cardShort}`;
       if (entry._lastStateKey === stateKey) continue;
       entry._lastStateKey = stateKey;
 
       if (nameEl) nameEl.textContent = cardShort;
       costEl.textContent = costText;
-      btn.disabled = !prereqsMet || isDone;
+      btn.disabled = !prereqsMet || isDone || isPopCapped;
       btn.classList.toggle('locked', !prereqsMet && !isDone);
+      btn.classList.toggle('is-pop-capped', prereqsMet && !isDone && isPopCapped);
       btn.classList.toggle('research-done', isDone);
       btn.classList.toggle('active-build', pct > 0 && !isReady && !isDone);
       btn.classList.toggle('ready-place', isReady);
       costEl.classList.toggle('unaffordable', unaff);
+      if (kind === 'unit') {
+        btn.title = prereqsMet && !isDone && isPopCapped ? 'POP CAP — UPGRADE HQ' : '';
+      }
+
+      if (popBadge) {
+        popBadge.textContent = `${popCost} POP`;
+        popBadge.classList.toggle('is-capped', isPopCapped);
+      }
+      if (popCapTag) {
+        popCapTag.hidden = !(prereqsMet && !isDone && isPopCapped);
+      }
 
       progress.style.height = pctStr;
       readyTag.textContent = kind === 'building' && placingType === def.id ? 'PLACE' : 'READY';
@@ -1924,15 +2023,25 @@ export class HUDController {
     this.inspectorHpFill.className = 'bar-fill hp-fill' + (hpRatio < 0.3 ? ' crit' : hpRatio < 0.6 ? ' warn' : '');
     this.inspectorHpText.textContent = `${Math.ceil(totalHp)} / ${Math.ceil(totalMaxHp)}`;
 
-    // Harvester Cargo Bar
+    // Harvester & Salvager Cargo Bar
     const harv = !multi && !isBuilding && primary.type === 'harvester' ? primary : null;
+    const salv = !multi && !isBuilding && (primary.type === 'salvager' || UNITS[primary.type]?.isSalvager) ? primary : null;
     if (harv) {
       const cap = Math.max(1, harv.cargoCapacity || def?.cargoCapacity || 35);
       const cargo = Math.max(0, harv.cargo || 0);
       const voltaic = harv.cargoVariant === 2 || (harv.cargoVoltaic || 0) > (harv.cargoViridian || 0) || harv.dominantVariant === 'voltaic';
       this.inspectorCargoRow.hidden = false;
+      if (this.inspectorCargoLabel) this.inspectorCargoLabel.textContent = 'VITRIX';
       this.inspectorCargoFill.style.width = `${clamp((cargo / cap) * 100, 0, 100).toFixed(1)}%`;
       this.inspectorCargoFill.className = voltaic ? 'bar-fill cargo-fill voltaic' : 'bar-fill cargo-fill';
+      this.inspectorCargoText.textContent = `${Math.floor(cargo)} / ${cap}`;
+    } else if (salv) {
+      const cap = Math.max(1, salv.cargoCap || salv.cargoCapacity || def?.cargoCap || 32);
+      const cargo = Math.max(0, salv.cargo || 0);
+      this.inspectorCargoRow.hidden = false;
+      if (this.inspectorCargoLabel) this.inspectorCargoLabel.textContent = 'ALLOY';
+      this.inspectorCargoFill.style.width = `${clamp((cargo / cap) * 100, 0, 100).toFixed(1)}%`;
+      this.inspectorCargoFill.className = 'bar-fill cargo-fill alloy';
       this.inspectorCargoText.textContent = `${Math.floor(cargo)} / ${cap}`;
     } else {
       this.inspectorCargoRow.hidden = true;
@@ -2163,12 +2272,57 @@ export class HUDController {
         this.inspectorHint.textContent = extras.hint;
         this.inspectorHint.hidden = false;
       }
+
+      // Construction Yard Tier Upgrade Controls
+      let yardCtrl = null;
+      let yardKey = '';
+      if (selectedYard) {
+        const yardTier = clamp(Math.round(selectedYard.yardTier || 1), 1, 4);
+        const upgradingTier = Math.round(selectedYard.upgradingTier || 0);
+        if (upgradingTier > 0) {
+          const pct = Math.round(clamp(selectedYard.upgradeProgress || 0, 0, 1) * 100);
+          yardCtrl = { mode: 'upgrading', yardId: selectedYard.id, upgradingTier, pct };
+          yardKey = `yard:${selectedYard.id}:upg:${upgradingTier}`;
+        } else if (yardTier < 4) {
+          const nextTier = yardTier + 1;
+          const tierDef = YARD_TIERS?.[nextTier] || {
+            tier: nextTier,
+            name: nextTier === 2 ? 'Tactical HQ' : nextTier === 3 ? 'Megaplex Citadel' : 'Sovereign Monolith',
+            popCap: nextTier === 2 ? 56 : nextTier === 3 ? 84 : 120,
+            cost: nextTier === 2 ? 800 : nextTier === 3 ? 1800 : 3200,
+            alloyCost: nextTier === 2 ? 250 : nextTier === 3 ? 650 : 1200,
+          };
+          const teamObj = sim.teams?.[playerTeam] || {};
+          const effCost = tierDef.cost || 0;
+          const effAlloy = tierDef.alloyCost || 0;
+          const canAfford = (teamObj.credits ?? 0) >= effCost && (teamObj.alloy ?? 0) >= effAlloy && !selectedYard.packing;
+          yardCtrl = {
+            mode: 'idle',
+            yardId: selectedYard.id,
+            nextTier,
+            tierDef,
+            effCost,
+            effAlloy,
+            canAfford,
+            packing: Boolean(selectedYard.packing),
+          };
+          yardKey = `yard:${selectedYard.id}:idle:${yardTier}:${canAfford ? 1 : 0}:${effCost}:${effAlloy}`;
+        } else {
+          yardCtrl = { mode: 'max', yardId: selectedYard.id };
+          yardKey = `yard:${selectedYard.id}:max:4`;
+        }
+      }
+
       const key =
         extras.badges.map((b) => b.id + ':' + b.label).join('|') +
         '#' +
-        extras.actions.map((a) => a.id + ':' + a.label + ':' + String(Boolean(a.disabled))).join('|');
+        extras.actions.map((a) => a.id + ':' + a.label + ':' + String(Boolean(a.disabled))).join('|') +
+        '#' +
+        yardKey;
       if (key !== this._lastExpKey) {
         this._lastExpKey = key;
+        this._yardProgFillEl = null;
+        this._yardProgLabelEl = null;
         if (this._expBadgesEl) {
           this._expBadgesEl.replaceChildren();
           for (const b of extras.badges) {
@@ -2191,7 +2345,59 @@ export class HUDController {
             bt.addEventListener('click', () => a.onClick?.());
             this._expActionsEl.appendChild(bt);
           }
+          if (yardCtrl) {
+            if (yardCtrl.mode === 'idle') {
+              const bt = document.createElement('button');
+              bt.type = 'button';
+              bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
+              bt.textContent = `UPGRADE TO TIER ${yardCtrl.nextTier} ($${yardCtrl.effCost} · ${yardCtrl.effAlloy} ALY → ${yardCtrl.tierDef.popCap} POP)`;
+              bt.disabled = !yardCtrl.canAfford;
+              bt.title = yardCtrl.packing
+                ? 'Cannot upgrade while packing into MCV'
+                : yardCtrl.canAfford
+                  ? `Upgrade to ${yardCtrl.tierDef.name} (${yardCtrl.tierDef.popCap} POP Cap)`
+                  : `Requires $${yardCtrl.effCost} VTX and ${yardCtrl.effAlloy} Alloy`;
+              bt.addEventListener('click', () => this.cb.onUpgradeYard?.(yardCtrl.yardId));
+              this._expActionsEl.appendChild(bt);
+            } else if (yardCtrl.mode === 'upgrading') {
+              const wrap = document.createElement('div');
+              wrap.className = 'yard-upgrade-wrap';
+
+              const statusBox = document.createElement('div');
+              statusBox.className = 'yard-upgrade-status';
+              const lbl = document.createElement('span');
+              lbl.className = 'yard-upgrade-label';
+              lbl.textContent = `UPGRADING T${yardCtrl.upgradingTier} · ${yardCtrl.pct}%`;
+              const track = document.createElement('div');
+              track.className = 'yard-upgrade-track';
+              const fill = document.createElement('div');
+              fill.className = 'yard-upgrade-fill';
+              fill.style.width = `${yardCtrl.pct}%`;
+              track.appendChild(fill);
+              statusBox.append(lbl, track);
+
+              const cancelBtn = document.createElement('button');
+              cancelBtn.type = 'button';
+              cancelBtn.className = 'comic-btn cmd-btn danger yard-cancel-btn';
+              cancelBtn.textContent = 'CANCEL UPGRADE';
+              cancelBtn.title = 'Cancel Construction Yard upgrade and refund resources';
+              cancelBtn.addEventListener('click', () => this.cb.onCancelYardUpgrade?.(yardCtrl.yardId));
+
+              wrap.append(statusBox, cancelBtn);
+              this._expActionsEl.appendChild(wrap);
+              this._yardProgLabelEl = lbl;
+              this._yardProgFillEl = fill;
+            } else if (yardCtrl.mode === 'max') {
+              const maxBadge = document.createElement('span');
+              maxBadge.className = 'badge yard-max-badge';
+              maxBadge.textContent = 'MAX TIER · SOVEREIGN MONOLITH (120 POP)';
+              this._expActionsEl.appendChild(maxBadge);
+            }
+          }
         }
+      } else if (yardCtrl?.mode === 'upgrading' && this._yardProgFillEl && this._yardProgLabelEl) {
+        this._yardProgLabelEl.textContent = `UPGRADING T${yardCtrl.upgradingTier} · ${yardCtrl.pct}%`;
+        this._yardProgFillEl.style.width = `${yardCtrl.pct}%`;
       }
     }
   }
@@ -2357,9 +2563,16 @@ export class HUDController {
   _formatEntityState(entity, isBuilding) {
     if (isBuilding) {
       const def = BUILDINGS[entity.type];
-      const tierPrefix = def?.isWall ? `TIER ${entity.wallTier || 1} · ` : '';
+      const tierPrefix = entity.type === 'yard'
+        ? `T${clamp(Math.round(entity.yardTier || 1), 1, 4)} · `
+        : def?.isWall
+          ? `TIER ${entity.wallTier || 1} · `
+          : '';
       if (entity.buildProgress !== undefined && entity.buildProgress < 1.0) {
         return `${tierPrefix}CONSTRUCTING ${Math.round(clamp(entity.buildProgress, 0, 1) * 100)}%`;
+      }
+      if (entity.type === 'yard' && (entity.upgradingTier || 0) > 0) {
+        return `${tierPrefix}UPGRADING T${entity.upgradingTier} ${Math.round(clamp(entity.upgradeProgress || 0, 0, 1) * 100)}%`;
       }
       if (entity.powerDisabled || entity.poweredOff) return `${tierPrefix}POWERED DOWN`;
       if (entity.repairing) return `${tierPrefix}REPAIRING`;

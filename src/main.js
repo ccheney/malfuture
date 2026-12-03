@@ -17,10 +17,23 @@ import { InputController } from './game/input.js';
 import { HUDController } from './ui/hud.js';
 import { MinimapController } from './ui/minimap.js';
 import { DialogsController } from './ui/dialogs.js';
+import { BootSplashController } from './ui/bootSplash.js';
 import { NetSession } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 
-function main() {
+const nextFrame = () =>
+  new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    requestAnimationFrame(done);
+    setTimeout(done, 48);
+  });
+
+async function main() {
   const gameCanvas = document.getElementById('game-canvas');
   const overlayCanvas = document.getElementById('ui-overlay');
   const minimapCanvas = document.getElementById('minimap-canvas');
@@ -30,7 +43,6 @@ function main() {
   gameCanvas.width = Math.max(1, Math.round((gameCanvas.clientWidth || window.innerWidth) * initDpr));
   gameCanvas.height = Math.max(1, Math.round((gameCanvas.clientHeight || window.innerHeight) * initDpr));
 
-  const gl = createGL(gameCanvas);
   const uploadMeshWithBounds = (glCtx, cpuMesh) => {
     const uploaded = uploadMesh(glCtx, cpuMesh);
     const verts = cpuMesh?.vertices;
@@ -52,13 +64,22 @@ function main() {
     }
     return uploaded;
   };
-  const models = createModelLibrary(gl, uploadMeshWithBounds);
-  const renderer = new ComicRenderer(gameCanvas, models);
+
   const audio = new AudioEngine();
   const music = new MusicEngine();
+  // Start on a shuffled beatless/calm chill track during boot
+  const chillTracks = music.getCatalog().filter((t) => t.beatless);
+  const bootMusicPool = chillTracks.length > 0 ? chillTracks : music.getCatalog();
+  if (bootMusicPool.length > 0) {
+    const bootTrack = bootMusicPool[Math.floor(Math.random() * bootMusicPool.length)];
+    music.playTrack(bootTrack.id, { manual: false, immediate: true });
+  }
+
+  let bootSplashRef = null;
   const unlockAudio = () => {
     audio.unlock();
     music.unlock();
+    bootSplashRef?.syncAudio?.(music.getState());
   };
   const onFirstGesture = () => unlockAudio();
   window.addEventListener('pointerdown', onFirstGesture, { once: true, capture: true });
@@ -277,6 +298,7 @@ function main() {
   let harvCycleIdx = 0;
   let dialogsRef = null;
   let inputRef = null;
+  let renderer = null;
 
   const applySettings = (patch = {}) => {
     settings = {
@@ -305,7 +327,7 @@ function main() {
     music.setMasterVolume(settings.masterVol);
     music.setVolume(settings.musicVol);
     music.setMuted(uiState.musicMuted);
-    renderer.setGraphicsOptions({
+    renderer?.setGraphicsOptions({
       quality: settings.quality,
       outlines: settings.outlines,
       shadows: settings.shadows,
@@ -322,6 +344,7 @@ function main() {
       sim.setWeatherEnabled?.(settings.weatherEnabled);
     }
     dialogsRef?.applySettingsToUI(settings);
+    bootSplashRef?.syncAudio?.(music.getState());
     saveSettings();
   };
 
@@ -347,6 +370,35 @@ function main() {
     applySettings({ musicMuted: !uiState.musicMuted });
     audio.playClick();
   };
+
+  applySettings();
+
+  let joinParam = '';
+  try {
+    joinParam = (new URLSearchParams(window.location.search).get('join') || '').trim();
+  } catch {
+    // Ignore malformed query strings
+  }
+
+  const bootSplash = new BootSplashController({
+    music,
+    onUnlockAudio: unlockAudio,
+    onToggleMute: toggleMusicMute,
+  });
+  bootSplashRef = bootSplash;
+
+  bootSplash.setStage(18, 'INITIALIZING WEBGL2 PIPELINE');
+  await nextFrame();
+  const gl = createGL(gameCanvas);
+
+  bootSplash.setStage(42, 'FORGING PROCEDURAL 3D ARSENAL');
+  await nextFrame();
+  const models = createModelLibrary(gl, uploadMeshWithBounds);
+
+  bootSplash.setStage(64, 'COMPILING CEL-SHADED & GI SHADERS');
+  await nextFrame();
+  renderer = new ComicRenderer(gameCanvas, models);
+  applySettings();
 
   const cycleSpeed = () => {
     applySettings({ simSpeed: uiState.simSpeed === 1 ? 2 : 1 });
@@ -738,6 +790,7 @@ function main() {
       dialogs._wasPausedBeforeModal = false;
       dialogs.closeAll();
       dialogs.hasActiveMatch = true;
+      document.body?.classList?.remove('in-lobby');
       dialogs.setAutosaveInfo?.(null);
       setPaused(false);
       pushMatchHistoryGuard();
@@ -851,6 +904,8 @@ function main() {
 
   const handleDeployMatch = (opts = {}) => {
     unlockAudio();
+    bootSplash?.skipImmediate();
+    document.body?.classList?.remove('in-lobby');
     clearStaleJoinTimer();
     matchmaker.closeRoom();
     if (netSession.isOnline()) {
@@ -1221,9 +1276,11 @@ function main() {
   };
   netSession.onMatchStart = ({ matchConfig, mapSeed, localTeam, role }) => {
     unlockAudio();
+    bootSplash?.skipImmediate();
     dialogs._wasPausedBeforeModal = false;
     dialogs.closeAll();
     dialogs.hasActiveMatch = true;
+    document.body?.classList?.remove('in-lobby');
     startSkirmish({
       ...(matchConfig || {}),
       seed: mapSeed ?? matchConfig?.procedural?.seed ?? matchConfig?.seed ?? 1337,
@@ -1609,15 +1666,102 @@ function main() {
       if (!sim || !sapperId || !buildingId) return;
       dispatchCommand('sabotageFactory', { unitIds: [sapperId], buildingId });
     },
+    onUpgradeYard: (buildingId) => {
+      if (!sim || buildingId == null) return false;
+      const localTeam = getLocalTeam();
+      if (dispatchCommand('upgradeYard', { buildingId })) {
+        audio.playClick();
+        return true;
+      }
+      const ok = sim.upgradeYard?.(localTeam, buildingId);
+      if (ok !== false) audio.playClick();
+      return ok;
+    },
+    onCancelYardUpgrade: (buildingId) => {
+      if (!sim || buildingId == null) return false;
+      const localTeam = getLocalTeam();
+      if (dispatchCommand('cancelYardUpgrade', { buildingId })) {
+        audio.playClick();
+        return true;
+      }
+      const ok = sim.cancelYardUpgrade?.(localTeam, buildingId);
+      if (ok !== false) audio.playClick();
+      return ok;
+    },
   });
   hudRef = hud;
+
+  const dispatchInputCommand = (cmd, payload = {}) => {
+    if (cmd === 'move' && !payload.attackMove && !payload.queue && sim) {
+      const unitIds = Array.isArray(payload.unitIds) ? payload.unitIds : [];
+      const wx = payload.wx ?? payload.x;
+      const wz = payload.wz ?? payload.z;
+      if (unitIds.length > 0 && Number.isFinite(wx) && Number.isFinite(wz)) {
+        const localTeam = getLocalTeam();
+        const salvagerIds = [];
+        const otherIds = [];
+        for (const id of unitIds) {
+          const u = sim.units?.find((item) => item && !item.dead && item.hp > 0 && item.id === id);
+          if (u && (u.type === 'salvager' || UNITS[u.type]?.isSalvager)) {
+            salvagerIds.push(id);
+          } else {
+            otherIds.push(id);
+          }
+        }
+        if (salvagerIds.length > 0) {
+          const scrapField = (sim.scrapFields || []).find(
+            (sf) => sf && (sf.amount ?? 0) > 0 && Math.hypot(sf.x - wx, sf.z - wz) <= (sf.radius || 2.8) + 1.5
+          );
+          if (scrapField) {
+            const salvagePayload = { unitIds: salvagerIds, scrapFieldId: scrapField.id, x: scrapField.x, z: scrapField.z };
+            if (!dispatchCommand('salvage', salvagePayload)) {
+              if (typeof sim.executeNetCommand === 'function') {
+                sim.executeNetCommand(localTeam, 'salvage', salvagePayload);
+              } else {
+                sim.issueSalvage?.(salvagerIds, salvagePayload);
+              }
+            }
+            if (otherIds.length > 0 && !dispatchCommand('move', { ...payload, unitIds: otherIds })) {
+              sim.issueMove?.(otherIds, wx, wz, { attackMove: false, queue: false });
+            }
+            return true;
+          }
+
+          const dropBuilding = (sim.buildings || []).find(
+            (b) =>
+              b &&
+              !b.dead &&
+              b.hp > 0 &&
+              b.team === localTeam &&
+              (b.type === 'smelter' || b.type === 'yard') &&
+              Math.hypot(b.x - wx, b.z - wz) <= Math.max(b.w || 3, b.h || 3) * TILE_SIZE * 0.65
+          );
+          if (dropBuilding) {
+            const dropPayload = { unitIds: salvagerIds, returnCargo: true, buildingId: dropBuilding.id };
+            if (!dispatchCommand('salvage', dropPayload)) {
+              if (typeof sim.executeNetCommand === 'function') {
+                sim.executeNetCommand(localTeam, 'salvage', dropPayload);
+              } else {
+                sim.issueSalvage?.(salvagerIds, dropPayload);
+              }
+            }
+            if (otherIds.length > 0 && !dispatchCommand('move', { ...payload, unitIds: otherIds })) {
+              sim.issueMove?.(otherIds, wx, wz, { attackMove: false, queue: false });
+            }
+            return true;
+          }
+        }
+      }
+    }
+    return dispatchCommand(cmd, payload);
+  };
 
   const input = new InputController(gameCanvas, {
     camera,
     getSim: () => sim,
     uiState,
     audio,
-    dispatchCommand,
+    dispatchCommand: dispatchInputCommand,
     onPackOrDeploy: handlePackOrDeploy,
     onUiNotify: (msg) => hud.showToast?.(msg, 2600),
     isModalOpen: () => dialogs.isAnyModalOpen(),
@@ -1675,22 +1819,19 @@ function main() {
   };
   window.addEventListener('resize', syncCanvasSize);
 
-  // Initialize background match and open Skirmish Setup modal
-  startSkirmish({ ...currentMatchOpts, startPaused: true });
-  syncCanvasSize();
-  const bootAutosave = getAutosaveSummary();
-  dialogs.setAutosaveInfo?.(bootAutosave);
-  dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
-
-  // Deep-link ?join=MALF-XXXX opens Lobby straight into Multiplayer Join mode
-  try {
-    const joinParam = new URLSearchParams(window.location.search).get('join');
-    if (joinParam && joinParam.trim()) {
-      dialogs.openMultiplayerJoin?.(joinParam.trim());
-    }
-  } catch {
-    // Ignore malformed query strings
+  const syncLobbyChrome = () => {
+    const inLobby = Boolean(dialogs.skirmishDialog?.open || !dialogs.hasActiveMatch);
+    document.body?.classList?.toggle('in-lobby', inLobby);
+  };
+  if (dialogs.skirmishDialog && typeof MutationObserver !== 'undefined') {
+    new MutationObserver(syncLobbyChrome).observe(dialogs.skirmishDialog, {
+      attributes: true,
+      attributeFilter: ['open'],
+    });
   }
+
+  let externalMatchStarted = false;
+  let loopStarted = false;
 
   // Browser navigation guard & lifecycle auto-save hooks
   window.addEventListener('beforeunload', (e) => {
@@ -2127,17 +2268,36 @@ function main() {
     },
     launchP2P: (matchConfig) => netSession.launchMatch(matchConfig),
     sendP2PChat: (text, scope = 'all') => netSession.sendChat(text, scope),
+    selectBuilding: (buildingId) => {
+      if (!sim || buildingId == null) return false;
+      const b = (sim.buildings || []).find((item) => item && !item.dead && item.hp > 0 && item.id === buildingId);
+      if (!b) return false;
+      uiState.selectedMapObject = null;
+      uiState.selectedIds = [b.id];
+      return true;
+    },
     startSkirmish: (opts = {}) => {
+      externalMatchStarted = true;
+      bootSplash?.skipImmediate();
       dialogs._wasPausedBeforeModal = false;
       dialogs.closeAll();
       dialogs.hasActiveMatch = true;
+      document.body?.classList?.remove('in-lobby');
       startSkirmish({ ...opts, startPaused: false });
       setPaused(false);
+      syncCanvasSize();
+      ensureFrameLoop();
     },
   };
 
   // Main Animation & Fixed-Timestep Loop
   let prevTime = performance.now();
+  const ensureFrameLoop = () => {
+    if (loopStarted) return;
+    loopStarted = true;
+    prevTime = performance.now();
+    requestAnimationFrame(frame);
+  };
   function frame(now) {
     requestAnimationFrame(frame);
 
@@ -2275,7 +2435,33 @@ function main() {
     metrics.renderMs = performance.now() - renderT0;
   }
 
-  requestAnimationFrame(frame);
+  // Stage 4: Initialize background match & city glow map
+  bootSplash.setStage(84, 'GENERATING SECTOR TERRAIN & CITY GLOW');
+  await nextFrame();
+  if (!externalMatchStarted) {
+    startSkirmish({ ...currentMatchOpts, startPaused: true });
+    syncCanvasSize();
+    bootSplash.syncAudio(music.getState());
+  }
+
+  // Stage 5: Calibrate audio, autosave banner, start render loop & open Skirmish Lobby after boot crossfade
+  bootSplash.setStage(96, 'CALIBRATING AUDIO & COMMAND LOBBY');
+  const bootAutosave = getAutosaveSummary();
+  dialogs.setAutosaveInfo?.(bootAutosave);
+  ensureFrameLoop();
+  await nextFrame();
+
+  if (!externalMatchStarted) {
+    document.body?.classList?.add('in-lobby');
+  }
+  await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });
+  if (!externalMatchStarted) {
+    syncLobbyChrome();
+    dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+    if (joinParam) {
+      dialogs.openMultiplayerJoin?.(joinParam);
+    }
+  }
 }
 
 const MOBILE_GATE_QUERY = '(max-width: 960px), (pointer: coarse) and (max-height: 540px)';
@@ -2336,7 +2522,12 @@ function initApp() {
     }
     if (!matches && !gameBooted) {
       gameBooted = true;
-      main();
+      main().catch((err) => {
+        console.error('MALFUTURE boot error:', err);
+        document.body?.classList?.remove('is-booting');
+        const splash = document.getElementById('boot-splash');
+        if (splash) splash.hidden = true;
+      });
     } else if (matches && gameBooted) {
       window.__POSTFLESH__?.pauseForViewport?.();
     }

@@ -34,6 +34,7 @@ import {
   POWERS,
   VETERANCY,
   CRYSTAL_CONFIG,
+  YARD_TIERS,
 } from './config.js';
 import { generateMap, BIOME, getSpawnZoneBounds } from './mapGen.js';
 import {
@@ -65,6 +66,14 @@ export const HARV_STATE = {
   HARVESTING: 'HARVESTING',
   RETURN_REFINERY: 'RETURN_REFINERY',
   UNLOADING: 'UNLOADING',
+};
+
+export const SALVAGER_STATE = {
+  SEEK_SCRAP: 'SEEK_SCRAP',
+  MOVE_TO_SCRAP: 'MOVE_TO_SCRAP',
+  GATHER_SCRAP: 'GATHER_SCRAP',
+  RETURN_SMELTER: 'RETURN_SMELTER',
+  UNLOAD_SCRAP: 'UNLOAD_SCRAP',
 };
 
 const VALID_STANCES = new Set(['aggressive', 'guard', 'hold']);
@@ -422,6 +431,24 @@ export class Simulation {
         animPhase: (idx * 1.37) % (Math.PI * 2),
       };
     });
+
+    // Finite Scrap Fields & Salvage Yards (harvested by Salvage Crawlers)
+    this.scrapFields = (this.map.scrapFields || []).map((sf, idx) => {
+      const w = this.map.tileToWorld(sf.tx, sf.tz);
+      return {
+        id: sf.id ?? (idx + 1),
+        tx: sf.tx,
+        tz: sf.tz,
+        x: sf.x ?? w.x,
+        y: sf.y ?? this.map.getHeightAtWorld(w.x, w.z),
+        z: sf.z ?? w.z,
+        amount: sf.amount ?? (sf.isStarter ? 1400 : 3200),
+        maxAmount: sf.maxAmount ?? (sf.amount ?? (sf.isStarter ? 1400 : 3200)),
+        isStarter: Boolean(sf.isStarter),
+        isWreckagePile: Boolean(sf.isWreckagePile),
+      };
+    });
+    this._nextScrapFieldId = this.scrapFields.reduce((m, sf) => Math.max(m, sf.id || 0), 0) + 1;
 
     // Per-team Orbiting LEO Space Infrastructure Sweep (each commander owns an independent radar starting near their own frontier)
     this.orbitalSats = this.teams.map((_, ti) => this._createTeamOrbitalSat(ti));
@@ -2621,12 +2648,14 @@ export class Simulation {
         if (def.storage) storage += def.storage;
         if (def.alloyStorage) alloyStorage += def.alloyStorage;
 
-        if (def.power > 0) {
+        const tierPowerBonus = b.type === 'yard' ? (YARD_TIERS[b.yardTier || 1]?.powerBonus || 0) : 0;
+        const effectivePow = (def.power || 0) + tierPowerBonus;
+        if (effectivePow > 0) {
           const gridMult = hasGridUpgrade && (b.type === 'yard' || b.type === 'power') ? 1.3 : 1.0;
           const facPowMult = this.getFaction(t).powerOutputMult ?? 1.0;
-          produced += Math.round(def.power * gridMult * facPowMult);
-        } else if (def.power < 0) {
-          consumed += -def.power;
+          produced += Math.round(effectivePow * gridMult * facPowMult);
+        } else if (effectivePow < 0) {
+          consumed += -effectivePow;
         }
       }
 
@@ -2659,6 +2688,114 @@ export class Simulation {
       }
     }
     this._prevLocalLowPower = isLow;
+  }
+
+  getPopCap(team) {
+    let maxCap = 0;
+    let yardCount = 0;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.team !== team || b.hp <= 0 || b.type !== 'yard') continue;
+      if ((b.buildProgress ?? 1.0) < 1.0 || b.packing) continue;
+      yardCount++;
+      const tier = clamp(b.yardTier || 1, 1, 4);
+      const tCap = YARD_TIERS[tier]?.popCap ?? 32;
+      if (tCap > maxCap) maxCap = tCap;
+    }
+    if (yardCount === 0) return 0;
+    return Math.min(YARD_TIERS[4]?.popCap ?? 120, maxCap);
+  }
+
+  getPopUsage(team) {
+    const ts = this.teams[team];
+    let used = 0;
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || u.team !== team || u.hp <= 0) continue;
+      used += UNITS[u.type]?.popCost ?? 1;
+    }
+    let queued = 0;
+    if (ts?.queues) {
+      for (const cat of ['droid', 'vehicle']) {
+        const q = ts.queues[cat] || [];
+        for (let i = 0; i < q.length; i++) {
+          queued += UNITS[q[i].type]?.popCost ?? 1;
+        }
+      }
+    }
+    const cap = this.getPopCap(team);
+    return {
+      used,
+      queued,
+      cap,
+      maxCap: YARD_TIERS[4]?.popCap ?? 120,
+    };
+  }
+
+  _applyYardTierStats(b, tier, { healDelta = false } = {}) {
+    if (!b || b.type !== 'yard') return;
+    const clampedTier = clamp(tier || 1, 1, 4);
+    b.yardTier = clampedTier;
+    const tierDef = YARD_TIERS[clampedTier] || YARD_TIERS[1];
+    const faction = this.getFaction(b.team);
+    const baseMaxHp = b._baseMaxHp || Math.round((BUILDINGS.yard?.hp || 1800) * (faction?.hpMult ?? 1.0));
+    b._baseMaxHp = baseMaxHp;
+    const prevMax = b.maxHp || baseMaxHp;
+    const newMax = Math.round(baseMaxHp * (1 + (tierDef.hpBonus || 0)));
+    b.maxHp = Math.max(1, newMax);
+    if (healDelta && b.maxHp > prevMax) {
+      b.hp = Math.min(b.maxHp, b.hp + (b.maxHp - prevMax));
+    } else if (b.hp > b.maxHp) {
+      b.hp = b.maxHp;
+    }
+  }
+
+  upgradeYard(team, buildingId = null) {
+    const ts = this.teams[team];
+    if (!ts || ts.defeated) return false;
+    const b = buildingId != null
+      ? this.buildings.find((item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0)
+      : this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0 && (item.yardTier || 1) < 4 && !item.upgradingTier && !item.packing && (item.buildProgress ?? 1.0) >= 1.0);
+    if (!b || (b.buildProgress ?? 1.0) < 1.0 || b.packing) return false;
+    const curTier = clamp(b.yardTier || 1, 1, 4);
+    if (curTier >= 4 || (b.upgradingTier || 0) > 0) return false;
+
+    const nextTier = curTier + 1;
+    const tierDef = YARD_TIERS[nextTier];
+    if (!tierDef) return false;
+    const creditCost = tierDef.cost || 0;
+    const alloyCost = tierDef.alloyCost || 0;
+    if (ts.credits < creditCost || (ts.alloy ?? 0) < alloyCost) {
+      this._emitInsufficientFunds(team);
+      return false;
+    }
+
+    ts.credits -= creditCost;
+    ts.alloy = (ts.alloy ?? 0) - alloyCost;
+    b.upgradingTier = nextTier;
+    b.upgradeProgress = 0;
+    b._upgradePaidCredits = creditCost;
+    b._upgradePaidAlloy = alloyCost;
+    return true;
+  }
+
+  cancelYardUpgrade(team, buildingId = null) {
+    const ts = this.teams[team];
+    if (!ts) return false;
+    const b = buildingId != null
+      ? this.buildings.find((item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0)
+      : this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0 && (item.upgradingTier || 0) > 0);
+    if (!b || !(b.upgradingTier > 0)) return false;
+    const tierDef = YARD_TIERS[b.upgradingTier];
+    const refundCredits = b._upgradePaidCredits ?? (tierDef?.cost || 0);
+    const refundAlloy = b._upgradePaidAlloy ?? (tierDef?.alloyCost || 0);
+    ts.credits += refundCredits;
+    ts.alloy = (ts.alloy ?? 0) + refundAlloy;
+    b.upgradingTier = 0;
+    b.upgradeProgress = 0;
+    b._upgradePaidCredits = 0;
+    b._upgradePaidAlloy = 0;
+    return true;
   }
 
   _getUnfairAiMult(team, field) {
@@ -3348,6 +3485,10 @@ export class Simulation {
       wallTier: def.isWall ? this.getWallTier(team) : 1,
       wallMask: 0,
       gateOpen: 0,
+      yardTier: type === 'yard' ? clamp(options.yardTier || 1, 1, 4) : 1,
+      upgradingTier: 0,
+      upgradeProgress: 0,
+      _baseMaxHp: type === 'yard' ? maxHp : undefined,
       _paidCredits: paidCredits,
       _paidAlloy: paidAlloy,
       droneMax,
@@ -3378,6 +3519,9 @@ export class Simulation {
       this._applyWallTierStats(building, wTier);
       building.hp = instant ? building.maxHp : Math.max(25, Math.round(building.maxHp * 0.15));
     }
+    if (type === 'yard' && building.yardTier > 1) {
+      this._applyYardTierStats(building, building.yardTier, { healDelta: true });
+    }
 
     this.buildings.push(building);
     this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
@@ -3396,6 +3540,11 @@ export class Simulation {
       const dockTile = this.findExitTileNearBuilding(building) || { tx, tz: tz + def.h };
       const dockWorld = this.map.tileToWorld(dockTile.tx, dockTile.tz);
       this.spawnUnit(team, 'harvester', dockWorld.x, dockWorld.z, building.turretYaw);
+    }
+    if (instant && def.spawnsSalvager) {
+      const dockTile = this.findExitTileNearBuilding(building) || { tx, tz: tz + def.h };
+      const dockWorld = this.map.tileToWorld(dockTile.tx, dockTile.tz);
+      this.spawnUnit(team, 'salvager', dockWorld.x, dockWorld.z, building.turretYaw);
     }
 
     if (instant && !free) {
@@ -3477,6 +3626,9 @@ export class Simulation {
     }
     if (laneCount >= maxQueue) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
+    const popCost = def.popCost ?? 1;
+    const pop = this.getPopUsage(team);
+    if (pop.used + pop.queued + popCost > pop.cap) return false;
     if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
     if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
     return true;
@@ -3490,11 +3642,36 @@ export class Simulation {
         tsCheck &&
         defCheck &&
         team === (this.localTeam ?? 0) &&
-        this.hasPrereqs(team, defCheck.prereq) &&
-        (tsCheck.credits < this.getEffectiveCost(team, defCheck.cost) ||
-          (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, defCheck.alloyCost || 0))
+        this.hasPrereqs(team, defCheck.prereq)
       ) {
-        this._emitInsufficientFunds(team);
+        if (category !== 'building') {
+          const popCost = defCheck.popCost ?? 1;
+          const pop = this.getPopUsage(team);
+          if (pop.used + pop.queued + popCost > pop.cap) {
+            if (this._simInitialized && this.time - (this._popCapWarnAt ?? -999) >= 3.0) {
+              this._popCapWarnAt = this.time;
+              const yard = this.buildings.find((b) => b.team === team && b.type === 'yard' && b.hp > 0);
+              this.popups.push({
+                text: 'POP CAP — UPGRADE HQ!',
+                x: yard?.x ?? 24,
+                y: (yard?.y ?? 0) + 3.4,
+                z: yard?.z ?? 24,
+                team,
+                color: '#ff6b4a',
+                life: 1.6,
+                maxLife: 1.6,
+              });
+              this.pushAlert('popcap', 'Population Cap reached — Upgrade Construction Yard!', yard?.x ?? 24, yard?.z ?? 24, team);
+            }
+            return false;
+          }
+        }
+        if (
+          tsCheck.credits < this.getEffectiveCost(team, defCheck.cost) ||
+          (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, defCheck.alloyCost || 0)
+        ) {
+          this._emitInsufficientFunds(team);
+        }
       }
       return false;
     }
@@ -3614,7 +3791,7 @@ export class Simulation {
     if (!def || !ts) return;
     const faction = this.getFaction(u.team);
     const vet = VETERANCY[u.vetRank || 0] || VETERANCY[0];
-    const armorMult = u.type !== 'harvester' && ts.research.has('upg_armor_hp') ? 1.2 : 1.0;
+    const armorMult = u.type !== 'harvester' && u.type !== 'salvager' && ts.research.has('upg_armor_hp') ? 1.2 : 1.0;
 
     const oldMax = u.maxHp || def.hp;
     const newMax = Math.round(def.hp * faction.hpMult * armorMult * vet.hpMult);
@@ -4040,6 +4217,9 @@ export class Simulation {
       b.buildAnim = 1.0;
       return true;
     }
+    if ((b.upgradingTier || 0) > 0) {
+      this.cancelYardUpgrade(team, b.id);
+    }
     b.packing = true;
     b.packProgress = 0;
     b.packDuration = 3.0;
@@ -4145,6 +4325,7 @@ export class Simulation {
     }
 
     const hpRatio = clamp(u.hp / Math.max(1, u.maxHp), 0.1, 1.0);
+    const preservedTier = clamp(u.yardTier || 1, 1, 4);
     u._deadHandled = true;
     this.units.splice(uIdx, 1);
 
@@ -4153,6 +4334,7 @@ export class Simulation {
       instant: false,
       ignoreInfluence: true,
       buildDuration: 2.5,
+      yardTier: preservedTier,
     });
     if (!yard) return null;
     yard.maxHp = Math.max(1, yard.maxHp);
@@ -4478,7 +4660,7 @@ export class Simulation {
     }
 
     const sy = this.map.getHeightAtWorld(sx, sz) + hoverHeight;
-    const armorMult = type !== 'harvester' && ts?.research?.has('upg_armor_hp') ? 1.2 : 1.0;
+    const armorMult = type !== 'harvester' && type !== 'salvager' && ts?.research?.has('upg_armor_hp') ? 1.2 : 1.0;
     const maxHp = Math.round(def.hp * faction.hpMult * armorMult);
     const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
     const radResist = faction.vitrixImmune
@@ -4487,6 +4669,7 @@ export class Simulation {
       ? Math.min(1.0, def.radResist + 0.75)
       : def.radResist;
     const harvBoost = type === 'harvester' && ts?.research?.has('upg_harv_boost');
+    const isSalvager = type === 'salvager' || !!def.isSalvager;
 
     const hasDrones = type === 'swarmer' || def.droneMax > 0;
     const droneMax = hasDrones ? (def.droneMax ?? 120) : 0;
@@ -4543,7 +4726,11 @@ export class Simulation {
       // Orders, Stances, Waypoints & Patrol
       stance: 'aggressive',
       guardAnchor: null,
-      state: type === 'harvester' ? HARV_STATE.SEEK_CRYSTAL : 'IDLE',
+      state: type === 'harvester'
+        ? HARV_STATE.SEEK_CRYSTAL
+        : isSalvager
+          ? SALVAGER_STATE.SEEK_SCRAP
+          : 'IDLE',
       path: [],
       waypoints: [],
       patrolPoints: [],
@@ -4556,10 +4743,13 @@ export class Simulation {
       stuckTimer: 0,
       lastDistToWaypoint: Infinity,
 
-      // Harvester fields
-      cargoCapacity: def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : 0,
+      // Harvester & Salvager fields
+      isSalvager,
+      cargoCapacity: def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : (def.cargoCap || 0),
+      cargoCap: def.cargoCap ?? (def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : 0),
       harvestRate: def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1.0) : 0,
-      unloadTime: def.unloadTime || 1.6,
+      gatherRate: def.gatherRate || 0,
+      unloadTime: def.unloadTime || (isSalvager ? 2.8 : 1.6),
       selfRepair: def.selfRepair || 0,
       selfRepairCooldown: 0,
       selfRepairActive: false,
@@ -4576,6 +4766,9 @@ export class Simulation {
       targetCrystal: null,
       targetRefineryId: null,
       badCrystalCooldown: new Map(),
+      targetScrapId: null,
+      targetSmelterId: null,
+      badScrapCooldown: new Map(),
     };
 
     this.units.push(unit);
@@ -4674,7 +4867,7 @@ export class Simulation {
     const hasTwoPoints = bx !== undefined && bz !== undefined;
     for (let i = 0; i < ids.length; i++) {
       const u = this.units.find((item) => item.id === ids[i] && item.hp > 0);
-      if (!u || u.type === 'harvester') continue;
+      if (!u || u.type === 'harvester' || u.isSalvager || u.type === 'salvager') continue;
       const p0x = clamp(hasTwoPoints ? ax : u.x, 1.5, WORLD_SIZE - 1.5);
       const p0z = clamp(hasTwoPoints ? az : u.z, 1.5, WORLD_SIZE - 1.5);
       const p1x = clamp(hasTwoPoints ? bx : ax, 1.5, WORLD_SIZE - 1.5);
@@ -4770,12 +4963,70 @@ export class Simulation {
       ? this.buildings.find((b) => b.id === refineryId && b.hp > 0 && b.type === 'refinery')
       : null;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && item.type === 'harvester');
+      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && (item.type === 'harvester' || item.type === 'salvager' || item.isSalvager));
       if (!u) continue;
+      if (u.type === 'salvager' || u.isSalvager) {
+        this.issueReturnScrap([u.id], refineryId);
+        continue;
+      }
       u.targetRefineryId = explicitRef && explicitRef.team === u.team ? explicitRef.id : null;
       u.state = HARV_STATE.RETURN_REFINERY;
       u.path = [];
     }
+  }
+
+  issueSalvage(unitIds, scrapFieldIdOrTx, tz = null) {
+    const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    let targetField = null;
+    if (tz == null && scrapFieldIdOrTx != null) {
+      targetField = (this.scrapFields || []).find((sf) => sf && sf.id === scrapFieldIdOrTx && sf.amount > 0) || null;
+    }
+    if (!targetField && Number.isFinite(scrapFieldIdOrTx) && Number.isFinite(tz)) {
+      const w = this.map.tileToWorld(scrapFieldIdOrTx, tz);
+      let bestDist = 12.0;
+      for (let i = 0; i < (this.scrapFields || []).length; i++) {
+        const sf = this.scrapFields[i];
+        if (!sf || sf.amount <= 0) continue;
+        const d = Math.hypot(sf.x - w.x, sf.z - w.z);
+        if (d < bestDist) {
+          bestDist = d;
+          targetField = sf;
+        }
+      }
+    }
+    let ordered = false;
+    for (let i = 0; i < ids.length; i++) {
+      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager));
+      if (!u) continue;
+      if (targetField) {
+        u.targetScrapId = targetField.id;
+        u.path = this._computePathForUnit(u, targetField.x, targetField.z);
+        u.state = SALVAGER_STATE.MOVE_TO_SCRAP;
+        u.stuckTimer = 0;
+      } else {
+        u.targetScrapId = null;
+        u.state = SALVAGER_STATE.SEEK_SCRAP;
+      }
+      ordered = true;
+    }
+    return ordered;
+  }
+
+  issueReturnScrap(unitIds, buildingId = null) {
+    const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    const explicitDrop = buildingId != null
+      ? this.buildings.find((b) => b.id === buildingId && b.hp > 0 && (b.type === 'extractor' || b.type === 'yard'))
+      : null;
+    let ordered = false;
+    for (let i = 0; i < ids.length; i++) {
+      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager));
+      if (!u) continue;
+      u.targetSmelterId = explicitDrop && explicitDrop.team === u.team ? explicitDrop.id : null;
+      u.state = SALVAGER_STATE.RETURN_SMELTER;
+      u.path = [];
+      ordered = true;
+    }
+    return ordered;
   }
 
   issueStop(unitIds) {
@@ -4792,7 +5043,11 @@ export class Simulation {
       u.attackMove = false;
       u.moveGoal = null;
       u.guardAnchor = u.stance === 'guard' ? { x: u.x, z: u.z } : null;
-      u.state = u.type === 'harvester' ? HARV_STATE.SEEK_CRYSTAL : 'IDLE';
+      u.state = u.type === 'harvester'
+        ? HARV_STATE.SEEK_CRYSTAL
+        : (u.type === 'salvager' || u.isSalvager)
+          ? SALVAGER_STATE.SEEK_SCRAP
+          : 'IDLE';
     }
   }
 
@@ -5273,18 +5528,24 @@ export class Simulation {
         const item = q[activeIdx];
         item.progress += rate * trainerSpeed;
         if (item.progress >= item.buildTime) {
+          const uDef = UNITS[item.type];
+          const popCost = uDef?.popCost ?? 1;
+          const pop = this.getPopUsage(t);
+          if (pop.used + popCost > pop.cap) {
+            item.progress = item.buildTime;
+            continue;
+          }
           q.splice(activeIdx, 1);
           const rr = ts._trainerRoundRobin[trainerType] || 0;
           const activeTrainer = trainers[rr % trainers.length];
           ts._trainerRoundRobin[trainerType] = (rr + 1) % trainers.length;
 
-          const uDef = UNITS[item.type];
           const exitTile = uDef?.flying ? null : this.findExitTileNearBuilding(activeTrainer);
           const exitWorld = exitTile
             ? this.map.tileToWorld(exitTile.tx, exitTile.tz)
             : { x: activeTrainer.x, z: activeTrainer.z + (uDef?.flying ? 0 : activeTrainer.h) };
           const unit = this.spawnUnit(t, item.type, exitWorld.x, exitWorld.z, activeTrainer.turretYaw);
-          if (unit && unit.type !== 'harvester' && activeTrainer.rallyPoint) {
+          if (unit && unit.type !== 'harvester' && unit.type !== 'salvager' && !unit.isSalvager && activeTrainer.rallyPoint) {
             this.issueMove([unit.id], activeTrainer.rallyPoint.x, activeTrainer.rallyPoint.z, { attackMove: true });
           }
           if (t === (this.localTeam ?? 0)) {
@@ -5341,6 +5602,7 @@ export class Simulation {
 
           const mcv = this.spawnUnit(teamId, 'mcv', bx, bz, 0);
           if (mcv) {
+            mcv.yardTier = clamp(b.yardTier || 1, 1, 4);
             mcv.hp = Math.max(1, Math.round(mcv.maxHp * hpRatio));
             mcv._prevHp = mcv.hp;
             this._selectionSwaps.push({ team: teamId, oldId, newId: mcv.id });
@@ -5441,12 +5703,77 @@ export class Simulation {
             const dockWorld = this.map.tileToWorld(dockTile.tx, dockTile.tz);
             this.spawnUnit(b.team, 'harvester', dockWorld.x, dockWorld.z, b.turretYaw);
           }
+          if (def?.spawnsSalvager) {
+            const dockTile = this.findExitTileNearBuilding(b) || { tx: b.tx, tz: b.tz + b.h };
+            const dockWorld = this.map.tileToWorld(dockTile.tx, dockTile.tz);
+            this.spawnUnit(b.team, 'salvager', dockWorld.x, dockWorld.z, b.turretYaw);
+          }
         } else {
           b.constructing = true;
           continue;
         }
       } else if (b.constructing) {
         b.constructing = false;
+      }
+
+      // 4-Tier Construction Yard Upgrade progress
+      if (b.type === 'yard' && (b.upgradingTier || 0) >= 2 && (b.upgradingTier || 0) <= 4) {
+        const nextTier = b.upgradingTier;
+        const tierDef = YARD_TIERS[nextTier];
+        const dur = Math.max(1.0, tierDef?.time || 20);
+        const powerMult = ts?.lowPower ? 0.55 : 1.0;
+        const buildSpeedMult =
+          (this.getFaction(b.team).buildSpeedMult ?? 1.0) *
+          (this.relics?.getTeamBonuses?.(b.team)?.buildSpeedMult ?? 1.0) *
+          this._getUnfairAiMult(b.team, 'buildRateMult');
+        b.upgradeProgress = Math.min(1.0, (b.upgradeProgress || 0) + (dt / dur) * powerMult * buildSpeedMult);
+        if (b.upgradeProgress >= 1.0) {
+          b.yardTier = nextTier;
+          b.upgradingTier = 0;
+          b.upgradeProgress = 0;
+          b._upgradePaidCredits = 0;
+          b._upgradePaidAlloy = 0;
+          this._applyYardTierStats(b, nextTier, { healDelta: true });
+          this.recalculateEconomy();
+          this.pushEffect({
+            type: 'build_slam',
+            x: b.x,
+            y: b.y + 0.3,
+            z: b.z,
+            radius: Math.max(b.w, b.h) * TILE_SIZE * 0.65,
+            life: 0.55,
+            maxLife: 0.55,
+          });
+          const bFaction = this._getTeamFactionId(b.team);
+          this.pushAudioEvent('build_complete', { type: b.type, team: b.team, x: b.x, z: b.z, yardTier: nextTier });
+          this._emitAudioEvent({
+            kind: 'build_complete',
+            faction: bFaction,
+            wx: b.x,
+            wz: b.z,
+          });
+          if (b.team === (this.localTeam ?? 0)) {
+            this.popups.push({
+              text: `${(tierDef?.name || `TIER ${nextTier}`).toUpperCase()} ONLINE (${tierDef?.popCap || 32} POP)!`,
+              x: b.x,
+              y: b.y + 3.6,
+              z: b.z,
+              team: b.team,
+              color: '#f5c438',
+              life: 2.0,
+              maxLife: 2.0,
+            });
+            this.pushAlert('ready', `${tierDef?.name || `HQ Tier ${nextTier}`} complete — Pop Cap ${tierDef?.popCap}`, b.x, b.z, b.team);
+            this._emitAudioEvent({
+              kind: 'announce',
+              cue: 'construction_complete',
+              faction: bFaction,
+              wx: b.x,
+              wz: b.z,
+              label: 'CONSTRUCTION COMPLETE',
+            });
+          }
+        }
       }
 
       // Passive self-repair on Chitin Ramparts/Maw-Gates (+6 HP/s) & Citadel Tier 3 Walls (+14 HP/s)
@@ -5694,6 +6021,8 @@ export class Simulation {
       }
       if (u.type === 'harvester') {
         this._updateHarvester(u, dt);
+      } else if (u.type === 'salvager' || u.isSalvager) {
+        this._updateSalvager(u, dt);
       } else if (u.isEngineer) {
         this._updateEngineer(u, dt);
       } else {
@@ -5734,7 +6063,12 @@ export class Simulation {
     // Apply gentle separation steering separately for ground and air units
     for (let i = 0; i < groundUnits.length; i++) {
       const u = groundUnits[i];
-      if (u.state === HARV_STATE.UNLOADING || u.state === HARV_STATE.HARVESTING) continue;
+      if (
+        u.state === HARV_STATE.UNLOADING ||
+        u.state === HARV_STATE.HARVESTING ||
+        u.state === SALVAGER_STATE.GATHER_SCRAP ||
+        u.state === SALVAGER_STATE.UNLOAD_SCRAP
+      ) continue;
       const { sx, sz } = this._computeSeparationFast(u, false, 2.4);
       if (sx !== 0 || sz !== 0) {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
@@ -6203,6 +6537,322 @@ export class Simulation {
       }
     }
     return best;
+  }
+
+  _updateSalvager(u, dt) {
+    if (!u.badScrapCooldown) u.badScrapCooldown = new Map();
+    if (u.badScrapCooldown.size > 0) {
+      for (const [k, exp] of u.badScrapCooldown.entries()) {
+        if (this.time >= exp) u.badScrapCooldown.delete(k);
+      }
+    }
+    const cap = u.cargoCap || u.cargoCapacity || 32;
+    u.cargoCap = cap;
+    u.cargoCapacity = cap;
+
+    if (u.state === 'MOVING') {
+      const arrived = this._followPath(u, dt);
+      if (arrived) {
+        if (!this._advanceWaypointOrPatrol(u)) {
+          if (u.cargo >= cap) {
+            u.targetSmelterId = null;
+            u.state = SALVAGER_STATE.RETURN_SMELTER;
+          } else {
+            u.state = SALVAGER_STATE.SEEK_SCRAP;
+          }
+        }
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.SEEK_SCRAP) {
+      if (u.cargo >= cap) {
+        u.targetSmelterId = null;
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        u.path = [];
+        return;
+      }
+      const target = this._findBestScrapForSalvager(u);
+      if (target) {
+        u.targetScrapId = target.id;
+        const path = this._computePathForUnit(u, target.x, target.z);
+        if (path.length > 0) {
+          u.path = path;
+          u.state = SALVAGER_STATE.MOVE_TO_SCRAP;
+          u.stuckTimer = 0;
+        } else {
+          u.badScrapCooldown.set(target.id, this.time + 5.0);
+        }
+      } else if (u.cargo > 0) {
+        u.targetSmelterId = null;
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        u.path = [];
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.MOVE_TO_SCRAP) {
+      const field = (this.scrapFields || []).find((sf) => sf && sf.id === u.targetScrapId && sf.amount > 0);
+      if (!field) {
+        u.targetScrapId = null;
+        u.state = SALVAGER_STATE.SEEK_SCRAP;
+        return;
+      }
+      const dist = Math.hypot(field.x - u.x, field.z - u.z);
+      if (dist <= 2.4) {
+        u.path = [];
+        u.state = SALVAGER_STATE.GATHER_SCRAP;
+        u.stuckTimer = 0;
+        return;
+      }
+      if (u.path.length === 0) {
+        u.path = this._computePathForUnit(u, field.x, field.z);
+      }
+      const arrived = this._followPath(u, dt);
+      if (arrived || u.stuckTimer > 3.5) {
+        if (Math.hypot(field.x - u.x, field.z - u.z) <= 3.2) {
+          u.path = [];
+          u.state = SALVAGER_STATE.GATHER_SCRAP;
+        } else {
+          u.badScrapCooldown.set(field.id, this.time + 5.0);
+          u.targetScrapId = null;
+          u.state = SALVAGER_STATE.SEEK_SCRAP;
+        }
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.GATHER_SCRAP) {
+      if (u.cargo >= cap) {
+        u.targetSmelterId = null;
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        u.path = [];
+        return;
+      }
+      const fieldIdx = (this.scrapFields || []).findIndex((sf) => sf && sf.id === u.targetScrapId && sf.amount > 0);
+      const field = fieldIdx >= 0 ? this.scrapFields[fieldIdx] : null;
+      if (!field) {
+        u.targetScrapId = null;
+        if (u.cargo >= cap * 0.5) {
+          u.targetSmelterId = null;
+          u.state = SALVAGER_STATE.RETURN_SMELTER;
+        } else {
+          u.state = SALVAGER_STATE.SEEK_SCRAP;
+        }
+        u.path = [];
+        return;
+      }
+      const dist = Math.hypot(field.x - u.x, field.z - u.z);
+      if (dist > 3.2) {
+        u.path = this._computePathForUnit(u, field.x, field.z);
+        u.state = u.path.length > 0 ? SALVAGER_STATE.MOVE_TO_SCRAP : SALVAGER_STATE.SEEK_SCRAP;
+        return;
+      }
+
+      const faceYaw = Math.atan2(field.x - u.x, field.z - u.z);
+      u.yaw = lerpAngle(u.yaw, faceYaw, clamp(u.turnRate * dt, 0, 1));
+      u.turretYaw = u.yaw;
+      u.scoopPhase += dt * 4.5 * Math.PI * 2;
+
+      const gatherRate = u.gatherRate || UNITS.salvager?.gatherRate || 4.0;
+      u.harvestAccum += gatherRate * dt;
+      if (u.harvestAccum >= 1.0) {
+        const want = Math.min(Math.floor(u.harvestAccum), cap - u.cargo, Math.floor(field.amount));
+        if (want > 0) {
+          u.harvestAccum -= want;
+          u.cargo += want;
+          field.amount = Math.max(0, field.amount - want);
+          if (field.amount <= 0 && field.isWreckagePile) {
+            this.scrapFields.splice(fieldIdx, 1);
+            u.targetScrapId = null;
+          }
+        }
+      }
+
+      u.sparkTimer += dt;
+      if (u.sparkTimer >= 0.4) {
+        u.sparkTimer = 0;
+        this.pushEffect({
+          type: 'repair_spark',
+          x: field.x,
+          y: (field.y ?? this.map.getHeightAtWorld(field.x, field.z)) + 0.5,
+          z: field.z,
+          bx: u.x,
+          bz: u.z,
+          life: 0.3,
+          maxLife: 0.3,
+        });
+      }
+
+      if (u.cargo >= cap) {
+        u.targetSmelterId = null;
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        u.path = [];
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.RETURN_SMELTER) {
+      const drop = (u.targetSmelterId != null
+        ? this.buildings.find((b) => b.id === u.targetSmelterId && b.team === u.team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && (b.type === 'extractor' || b.type === 'yard'))
+        : null) || this._findNearestAlloyDropoff(u);
+      if (!drop) return;
+      u.targetSmelterId = drop.id;
+
+      const dxEdge = Math.max(0, Math.abs(u.x - drop.x) - drop.w * TILE_SIZE * 0.5);
+      const dzEdge = Math.max(0, Math.abs(u.z - drop.z) - drop.h * TILE_SIZE * 0.5);
+      const edgeDist = Math.hypot(dxEdge, dzEdge);
+      if (edgeDist <= 2.3) {
+        u.path = [];
+        u.state = SALVAGER_STATE.UNLOAD_SCRAP;
+        u.unloadTimer = 0;
+        return;
+      }
+
+      if (u.path.length === 0) {
+        const dockTile = this.findExitTileNearBuilding(drop);
+        const dockWorld = dockTile ? this.map.tileToWorld(dockTile.tx, dockTile.tz) : { x: drop.x, z: drop.z };
+        u.path = this._computePathForUnit(u, dockWorld.x, dockWorld.z);
+      }
+      this._followPath(u, dt);
+      const postDx = Math.max(0, Math.abs(u.x - drop.x) - drop.w * TILE_SIZE * 0.5);
+      const postDz = Math.max(0, Math.abs(u.z - drop.z) - drop.h * TILE_SIZE * 0.5);
+      if (Math.hypot(postDx, postDz) <= 2.5) {
+        u.path = [];
+        u.state = SALVAGER_STATE.UNLOAD_SCRAP;
+        u.unloadTimer = 0;
+      } else if (u.stuckTimer > 3.5) {
+        const dockTile = this.findExitTileNearBuilding(drop);
+        const dockWorld = dockTile ? this.map.tileToWorld(dockTile.tx, dockTile.tz) : { x: drop.x, z: drop.z };
+        u.path = this._computePathForUnit(u, dockWorld.x, dockWorld.z);
+        u.stuckTimer = 0;
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.UNLOAD_SCRAP) {
+      const drop = (u.targetSmelterId != null
+        ? this.buildings.find((b) => b.id === u.targetSmelterId && b.team === u.team && b.hp > 0)
+        : null) || this._findNearestAlloyDropoff(u);
+      if (!drop) {
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        return;
+      }
+
+      drop.unloading = true;
+      const faceYaw = Math.atan2(drop.x - u.x, drop.z - u.z);
+      u.yaw = lerpAngle(u.yaw, faceYaw, clamp(u.turnRate * dt, 0, 1));
+      u.turretYaw = u.yaw;
+      u.unloadTimer += dt;
+
+      if (u.unloadTimer >= (u.unloadTime || 2.8)) {
+        const faction = this.getFaction(u.team);
+        const docSalMult = this.strategy?.getDoctrineBonuses?.(u.team)?.salvageMult ?? 1.0;
+        const yieldMult = this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0;
+        const payout = Math.round(
+          (u.cargo || 0) *
+            yieldMult *
+            docSalMult *
+            (faction.salvageMult ?? 1.0) *
+            this._getUnfairAiMult(u.team, 'incomeMult')
+        );
+        u.cargo = 0;
+        u.unloadTimer = 0;
+        u.targetSmelterId = null;
+        if (payout > 0) {
+          const added = Math.round(this.depositAlloy(u.team, payout));
+          if (added > 0) {
+            this.popups.push({
+              text: `+${added} ALLOY`,
+              x: drop.x,
+              y: (drop.y ?? this.map.getHeightAtWorld(drop.x, drop.z)) + 3.2,
+              z: drop.z,
+              team: u.team,
+              color: '#f5a623',
+              life: 1.5,
+              maxLife: 1.5,
+            });
+          }
+        }
+        u.state = SALVAGER_STATE.SEEK_SCRAP;
+      }
+    }
+  }
+
+  _findBestScrapForSalvager(u) {
+    const drop = this._findNearestAlloyDropoff(u);
+    const rx = drop ? drop.x : u.x;
+    const rz = drop ? drop.z : u.z;
+    let best = null;
+    let bestScore = Infinity;
+    const fields = this.scrapFields || [];
+    for (let i = 0; i < fields.length; i++) {
+      const sf = fields[i];
+      if (!sf || sf.amount <= 0) continue;
+      if (u.badScrapCooldown?.has(sf.id)) continue;
+      const dUnit = Math.hypot(sf.x - u.x, sf.z - u.z);
+      const dDrop = Math.hypot(sf.x - rx, sf.z - rz);
+      const score = dUnit * 0.7 + dDrop * 0.65 - (sf.isWreckagePile ? 4.0 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = sf;
+      }
+    }
+    return best;
+  }
+
+  _findNearestAlloyDropoff(u) {
+    let bestSmelter = null;
+    let bestSmelterDist = Infinity;
+    let bestYard = null;
+    let bestYardDist = Infinity;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.team !== u.team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0 || b.packing) continue;
+      const d = Math.hypot(b.x - u.x, b.z - u.z);
+      if (b.type === 'extractor' && d < bestSmelterDist) {
+        bestSmelterDist = d;
+        bestSmelter = b;
+      } else if (b.type === 'yard' && d < bestYardDist) {
+        bestYardDist = d;
+        bestYard = b;
+      }
+    }
+    return bestSmelter || bestYard;
+  }
+
+  _dropWreckageScrap(wx, wz, alloyAmount) {
+    const amt = Math.round(alloyAmount || 0);
+    if (amt <= 0) return null;
+    for (let i = 0; i < (this.scrapFields || []).length; i++) {
+      const sf = this.scrapFields[i];
+      if (!sf || sf.amount <= 0) continue;
+      if (Math.hypot(sf.x - wx, sf.z - wz) <= 4.5) {
+        sf.amount += amt;
+        sf.maxAmount = Math.max(sf.maxAmount || sf.amount, sf.amount);
+        return sf;
+      }
+    }
+    if (!this.scrapFields) this.scrapFields = [];
+    if (this.scrapFields.length >= 64) return null;
+    const { tx, tz } = this.map.worldToTile(wx, wz);
+    if (!this.pathfinder.isTileWalkable(tx, tz)) return null;
+    const x = clamp(wx, 2.0, WORLD_SIZE - 2.0);
+    const z = clamp(wz, 2.0, WORLD_SIZE - 2.0);
+    const pile = {
+      id: this._nextScrapFieldId++,
+      tx,
+      tz,
+      x,
+      y: this.map.getHeightAtWorld(x, z),
+      z,
+      amount: amt,
+      maxAmount: amt,
+      isStarter: false,
+      isWreckagePile: true,
+    };
+    this.scrapFields.push(pile);
+    return pile;
   }
 
   _updateCombatUnit(u, dt) {
@@ -8083,6 +8733,10 @@ export class Simulation {
     if (unit.type === 'harvester' && unit.cargo > 0) {
       this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 4, 38);
     }
+    const uAlloyCost = UNITS[unit.type]?.alloyCost || 0;
+    if (isVehicle && uAlloyCost > 0) {
+      this._dropWreckageScrap(unit.x, unit.z, Math.max(8, Math.round(uAlloyCost * 0.15)));
+    }
     this.relics?.onUnitDeath?.(unit);
     if (this.strategy?.getDirectiveBonuses?.(unit.team)?.volatileWrecks) {
       this._applyCollateralAoE(unit.x, unit.z, 3.2, 65, unit, unit.id);
@@ -8166,6 +8820,9 @@ export class Simulation {
     }
     if (def?.volatileOnDeath) {
       this._scatterCrystalBurst(building.x, building.z, CRYSTAL_VOLTAIC, 5, 45);
+    }
+    if ((def?.alloyCost || 0) > 0) {
+      this._dropWreckageScrap(building.x, building.z, Math.max(12, Math.round(def.alloyCost * 0.15)));
     }
     this.relics?.releaseFromBuilding?.(building, 'destroyed');
     if (attacker && building.type === 'yard' && this.isEnemyTeam(attacker.team, building.team)) {
@@ -8346,6 +9003,12 @@ export class Simulation {
         wallTier: b.wallTier || 1,
         wallMask: b.wallMask || 0,
         gateOpen: b.gateOpen || 0,
+        yardTier: b.yardTier || 1,
+        upgradingTier: b.upgradingTier || 0,
+        upgradeProgress: b.upgradeProgress || 0,
+        upgradePaidCredits: b._upgradePaidCredits || 0,
+        upgradePaidAlloy: b._upgradePaidAlloy || 0,
+        baseMaxHp: b._baseMaxHp || null,
         packing: Boolean(b.packing),
         packProgress: b.packProgress || 0,
         packDuration: b.packDuration || 3.0,
@@ -8382,6 +9045,9 @@ export class Simulation {
         veterancy: u.vetRank || 0,
         stance: u.stance || 'aggressive',
         state: u.state,
+        targetScrapId: u.targetScrapId ?? null,
+        targetSmelterId: u.targetSmelterId ?? null,
+        yardTier: u.yardTier || 1,
         moveTarget: u.moveGoal ? { x: u.moveGoal.x, z: u.moveGoal.z } : null,
       });
     }
@@ -8428,6 +9094,9 @@ export class Simulation {
       activeSwarms: this.activeSwarms.map((s) => ({ ...s })),
       repairDrones: this.repairDrones.map((d) => ({ ...d })),
       salvageNodes,
+      scrapFields: (this.scrapFields || []).map((sf) => ({ ...sf })),
+      nextScrapFieldId: this._nextScrapFieldId || 1,
+      seepReserves: (this.map?.seepNodes || []).map((n) => n.reserve ?? 0),
       destroyedPropIds,
       rubblePiles: this.rubblePiles.map((r) => ({ ...r })),
       wreckage: this.wreckage.map((w) => ({ ...w })),
@@ -8586,7 +9255,7 @@ export class Simulation {
       }
     }
 
-    // 5. Restore Salvage Relays
+    // 5. Restore Salvage Relays, Scrap Fields & Seep Reserves
     if (Array.isArray(snap.salvageNodes)) {
       for (let i = 0; i < snap.salvageNodes.length; i++) {
         const sn = snap.salvageNodes[i];
@@ -8595,6 +9264,22 @@ export class Simulation {
           target.owner = sn.owner ?? -1;
           target.captureTeam = sn.captureTeam ?? -1;
           target.captureProgress = sn.captureProgress ?? 0;
+        }
+      }
+    }
+    if (Array.isArray(snap.scrapFields)) {
+      this.scrapFields = snap.scrapFields.map((sf) => ({ ...sf }));
+      this._nextScrapFieldId = Math.max(
+        snap.nextScrapFieldId || 1,
+        this.scrapFields.reduce((m, sf) => Math.max(m, sf.id || 0), 0) + 1
+      );
+    }
+    if (Array.isArray(snap.seepReserves) && Array.isArray(this.map?.seepNodes)) {
+      for (let i = 0; i < this.map.seepNodes.length && i < snap.seepReserves.length; i++) {
+        const rVal = snap.seepReserves[i];
+        if (Number.isFinite(rVal)) {
+          this.map.seepNodes[i].reserve = rVal;
+          if (this.crystalSim?.seepReserves) this.crystalSim.seepReserves[i] = rVal;
         }
       }
     }
@@ -8649,6 +9334,12 @@ export class Simulation {
           wallTier: sb.wallTier || (def.isWall ? this.getWallTier(sb.team) : 1),
           wallMask: sb.wallMask || 0,
           gateOpen: sb.gateOpen || 0,
+          yardTier: sb.yardTier || 1,
+          upgradingTier: sb.upgradingTier || 0,
+          upgradeProgress: sb.upgradeProgress || 0,
+          _upgradePaidCredits: sb.upgradePaidCredits || 0,
+          _upgradePaidAlloy: sb.upgradePaidAlloy || 0,
+          _baseMaxHp: sb.baseMaxHp || (sb.type === 'yard' ? Math.round((def.hp || 1800) * (this.getFaction(sb.team)?.hpMult ?? 1.0)) : undefined),
           allianceTeam: this._getAlliance(sb.team),
           _paidCredits: sb.paidCredits ?? null,
           _paidAlloy: sb.paidAlloy ?? null,
@@ -8713,7 +9404,10 @@ export class Simulation {
         u.cargoVoltaic = su.cargoVoltaic || 0;
         u.cargoVariant = su.cargoVariant || 0;
         u.stance = VALID_STANCES.has(su.stance) ? su.stance : 'aggressive';
-        u.state = su.state || (u.type === 'harvester' ? HARV_STATE.SEEK_CRYSTAL : 'IDLE');
+        u.state = su.state || (u.type === 'harvester' ? HARV_STATE.SEEK_CRYSTAL : (u.type === 'salvager' || u.isSalvager) ? SALVAGER_STATE.SEEK_SCRAP : 'IDLE');
+        if (su.targetScrapId !== undefined) u.targetScrapId = su.targetScrapId;
+        if (su.targetSmelterId !== undefined) u.targetSmelterId = su.targetSmelterId;
+        if (su.yardTier !== undefined) u.yardTier = su.yardTier;
         if (su.moveTarget && Number.isFinite(su.moveTarget.x) && Number.isFinite(su.moveTarget.z)) {
           u.moveGoal = { x: su.moveTarget.x, z: su.moveTarget.z };
           u.path = this._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
@@ -9001,6 +9695,43 @@ export class Simulation {
           if (this.deployMcv(team, ids[i])) any = true;
         }
         return any;
+      }
+
+      case 'upgradeYard': {
+        const b = ownBuilding(p.buildingId ?? p.id) || this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0);
+        if (!b || b.type !== 'yard') return false;
+        return this.upgradeYard(team, b.id);
+      }
+
+      case 'cancelYardUpgrade': {
+        const b = ownBuilding(p.buildingId ?? p.id) || this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0);
+        if (!b || b.type !== 'yard') return false;
+        return this.cancelYardUpgrade(team, b.id);
+      }
+
+      case 'salvage': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids);
+        if (ids.length === 0) return false;
+        if (p.returnCargo || p.buildingId != null) {
+          const drop = p.buildingId != null ? ownBuilding(p.buildingId) : null;
+          return this.issueReturnScrap(ids, drop ? drop.id : null);
+        }
+        if (p.scrapFieldId != null || p.id != null) {
+          return this.issueSalvage(ids, p.scrapFieldId ?? p.id);
+        }
+        let tx = p.tx;
+        let tz = p.tz;
+        if (!Number.isFinite(tx) || !Number.isFinite(tz)) {
+          const wx = p.x ?? p.wx;
+          const wz = p.z ?? p.wz;
+          if (Number.isFinite(wx) && Number.isFinite(wz)) {
+            const tile = this.map.worldToTile(wx, wz);
+            tx = tile.tx;
+            tz = tile.tz;
+          }
+        }
+        if (!Number.isFinite(tx) || !Number.isFinite(tz)) return false;
+        return this.issueSalvage(ids, tx, tz);
       }
 
       case 'surrender': {
@@ -9302,6 +10033,9 @@ export class Simulation {
         r2(b.packProgress || 0),
         b.rallyPoint ? r2(b.rallyPoint.x) : null,
         b.rallyPoint ? r2(b.rallyPoint.z) : null,
+        b.yardTier || 1,
+        b.upgradingTier || 0,
+        r2(b.upgradeProgress || 0),
       ]);
     }
 
@@ -9348,6 +10082,18 @@ export class Simulation {
     }
 
     const salvageNodes = this.salvageNodes.map((n) => [n.id, n.owner, n.captureTeam, r2(n.captureProgress)]);
+    const scrapFields = (this.scrapFields || []).map((sf) => [
+      sf.id,
+      sf.tx,
+      sf.tz,
+      r2(sf.x),
+      r2(sf.y),
+      r2(sf.z),
+      Math.round(sf.amount || 0),
+      Math.round(sf.maxAmount || 0),
+      sf.isStarter ? 1 : 0,
+      sf.isWreckagePile ? 1 : 0,
+    ]);
     const orbitalSats = (this.orbitalSats || []).map((sat, ti) => ({
       team: sat.team ?? ti,
       active: Boolean(sat.active),
@@ -9400,6 +10146,7 @@ export class Simulation {
       activeSwarms,
       repairDrones,
       salvageNodes,
+      scrapFields,
       orbitalSats,
       orbitalSat,
       reconZones,
@@ -9619,6 +10366,9 @@ export class Simulation {
         const packProgress = row[20] || 0;
         const rallyX = row[21];
         const rallyZ = row[22];
+        const yardTier = row[23] || 1;
+        const upgradingTier = row[24] || 0;
+        const upgradeProgress = row[25] || 0;
 
         seenBldIds.add(id);
         const existing = existingBld.get(id);
@@ -9656,6 +10406,9 @@ export class Simulation {
           existing.wallTier = wallTier;
           existing.wallMask = wallMask;
           existing.gateOpen = gateOpen;
+          existing.yardTier = yardTier;
+          existing.upgradingTier = upgradingTier;
+          existing.upgradeProgress = upgradeProgress;
           if (droneReserve !== undefined) existing.droneReserve = droneReserve;
           if (droneMax !== undefined) existing.droneMax = droneMax;
           if (wasConstructing && buildProgress >= 1.0 && team === this.localTeam) {
@@ -9716,6 +10469,9 @@ export class Simulation {
             wallTier,
             wallMask,
             gateOpen,
+            yardTier,
+            upgradingTier,
+            upgradeProgress,
             allianceTeam: this._getAlliance(team),
             droneMax: droneMax ?? (def.droneMax || 0),
             droneReserve: droneReserve ?? (def.droneMax || 0),
@@ -9900,6 +10656,29 @@ export class Simulation {
         sn.captureTeam = row[2];
         sn.captureProgress = row[3];
       }
+    }
+    if (Array.isArray(snap.scrapFields)) {
+      const nextScrap = [];
+      let maxScrapId = this._nextScrapFieldId || 1;
+      for (let i = 0; i < snap.scrapFields.length; i++) {
+        const row = snap.scrapFields[i];
+        const sf = {
+          id: row[0],
+          tx: row[1],
+          tz: row[2],
+          x: row[3],
+          y: row[4],
+          z: row[5],
+          amount: row[6],
+          maxAmount: row[7],
+          isStarter: Boolean(row[8]),
+          isWreckagePile: Boolean(row[9]),
+        };
+        nextScrap.push(sf);
+        if ((sf.id || 0) >= maxScrapId) maxScrapId = sf.id + 1;
+      }
+      this.scrapFields = nextScrap;
+      this._nextScrapFieldId = maxScrapId;
     }
 
     if (localInfluenceChanged) {

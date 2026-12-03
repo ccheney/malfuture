@@ -63,10 +63,17 @@ export const BASE_STORAGE = 2000;
 export const BASE_ALLOY_STORAGE = 1000;
 export const BUILD_RADIUS_TILES = 22;
 export const SALVAGE_INFLUENCE_RADIUS = 10;
-export const BASE_ALLOY_TRICKLE = 0.6;
-export const SALVAGE_RELAY_RATE = 3.2;
+export const BASE_ALLOY_TRICKLE = 0.25;
+export const SALVAGE_RELAY_RATE = 2.4;
 export const SALVAGE_RELAY_VTX_RATE = 8.0;
-export const SALVAGE_SMELTER_RATE = 2.2;
+export const SALVAGE_SMELTER_RATE = 0;
+
+export const YARD_TIERS = {
+  1: { tier: 1, name: 'Command Outpost', popCap: 32, cost: 0, alloyCost: 0, time: 0, hpBonus: 0, powerBonus: 0 },
+  2: { tier: 2, name: 'Tactical HQ', popCap: 56, cost: 800, alloyCost: 250, time: 18, hpBonus: 0.15, powerBonus: 20 },
+  3: { tier: 3, name: 'Megaplex Citadel', popCap: 84, cost: 1800, alloyCost: 650, time: 26, hpBonus: 0.35, powerBonus: 45 },
+  4: { tier: 4, name: 'Sovereign Monolith', popCap: 120, cost: 3200, alloyCost: 1200, time: 34, hpBonus: 0.60, powerBonus: 75 },
+};
 
 export const REPAIR_CONFIG = {
   combatDelay: 4.0,
@@ -325,7 +332,7 @@ export const BUILDINGS = {
     alloyStorage: 600,
     prereq: [],
     buildable: false,
-    desc: 'Core command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.6 Alloy/s orbital drop-tether, and projects a 22-tile base influence zone. Cannot be sold; pack into an MCV [U] to relocate.',
+    desc: 'Core command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.25 Alloy/s orbital drop-tether, and projects a 22-tile base influence zone. Upgradeable to Tier 4 for higher pop cap; pack into an MCV [U] to relocate.',
   },
   power: {
     id: 'power',
@@ -405,8 +412,9 @@ export const BUILDINGS = {
     alloyStorage: 300,
     prereq: ['refinery'],
     buildable: true,
-    alloyRate: 2.2,
-    desc: 'Industrial scrap recycler. Generates +2.2 Alloy/s (+300 Alloy cap) to supplement Salvage Relays.',
+    alloyRate: 0,
+    spawnsSalvager: true,
+    desc: 'Alloy processing plant & Salvage Crawler drop-off (+300 Alloy cap). Includes 1 free Salvage Crawler to harvest scrap fields and wreckage.',
   },
   alloysilo: {
     id: 'alloysilo',
@@ -614,7 +622,7 @@ export const BUILDINGS = {
     short: 'FOUNDRY',
     factionNames: {
       ironbloom: {
-        desc: 'Produces Bulk Harvesters, MCVs, Cybertrucks, Thermite Crawlers, Scrapper Tanks, Hive Carriers, Aegis Disruptors, Siege Striders & Maglev Rail-Tanks.',
+        desc: 'Produces Bulk Harvesters, Salvage Crawlers, MCVs, Cybertrucks, Thermite Crawlers, Scrapper Tanks, Hive Carriers, Aegis Disruptors, Siege Striders & Maglev Rail-Tanks.',
       },
     },
     tier: 2,
@@ -631,7 +639,7 @@ export const BUILDINGS = {
     prereq: ['refinery'],
     buildable: true,
     trains: 'vehicle',
-    desc: 'Produces Bulk Harvesters, MCVs, Recon Buggies, Thermite Crawlers, Scrapper Tanks, Hive Carriers, Aegis Disruptors, Siege Striders & Maglev Rail-Tanks.',
+    desc: 'Produces Bulk Harvesters, Salvage Crawlers, MCVs, Recon Buggies, Thermite Crawlers, Scrapper Tanks, Hive Carriers, Aegis Disruptors, Siege Striders & Maglev Rail-Tanks.',
   },
   radar: {
     id: 'radar',
@@ -915,6 +923,7 @@ export const UNITS = {
     prereq: ['droidbay'],
     cost: 180,
     alloyCost: 0,
+    popCost: 1,
     buildTime: 4.5,
     hp: 145,
     speed: 4.5,
@@ -944,6 +953,7 @@ export const UNITS = {
     prereq: ['droidbay'],
     cost: 320,
     alloyCost: 85,
+    popCost: 1,
     buildTime: 6.8,
     hp: 165,
     speed: 3.9,
@@ -974,6 +984,7 @@ export const UNITS = {
     prereq: ['droidbay', 'radar'],
     cost: 500,
     alloyCost: 160,
+    popCost: 1,
     buildTime: 8.5,
     hp: 180,
     speed: 4.6,
@@ -995,6 +1006,7 @@ export const UNITS = {
     prereq: ['droidbay', 'tech'],
     cost: 440,
     alloyCost: 210,
+    popCost: 1,
     buildTime: 7.8,
     hp: 240,
     speed: 4.2,
@@ -1027,6 +1039,7 @@ export const UNITS = {
     prereq: ['factory'],
     cost: 1350,
     alloyCost: 0,
+    popCost: 2,
     buildTime: 15.0,
     hp: 880,
     speed: 4.0,
@@ -1041,6 +1054,35 @@ export const UNITS = {
     weapon: null,
     desc: 'Autonomous Vitrix collector. Immune to corrosion; explodes if destroyed loaded.',
   },
+  salvager: {
+    id: 'salvager',
+    name: 'Salvage Crawler',
+    short: 'SALVAGER',
+    category: 'vehicle',
+    cost: 650,
+    alloyCost: 0,
+    popCost: 2,
+    buildTime: 10,
+    hp: 720,
+    speed: 4.4,
+    turnRate: 4.2,
+    sight: 8,
+    radius: 0.95,
+    radResist: 1.0,
+    cargoCap: 32,
+    cargoCapacity: 32,
+    gatherRate: 4.0,
+    unloadTime: 2.8,
+    selfRepair: 0.5,
+    isSalvager: true,
+    trainedAt: 'factory',
+    trainer: 'factory',
+    prereq: ['factory'],
+    uiCategory: 'economy',
+    tier: 1,
+    weapon: null,
+    desc: 'Autonomous salvage hauler. Gathers finite Alloy scrap from world scrap yards and battlefield wreckage and delivers it to Alloy Smelters.',
+  },
   mcv: {
     id: 'mcv',
     name: 'Mobile Construction Vehicle',
@@ -1051,6 +1093,7 @@ export const UNITS = {
     prereq: ['factory'],
     cost: 2600,
     alloyCost: 550,
+    popCost: 4,
     buildTime: 22.0,
     hp: 1500,
     speed: 3.1,
@@ -1080,6 +1123,7 @@ export const UNITS = {
     prereq: ['factory'],
     cost: 440,
     alloyCost: 130,
+    popCost: 2,
     buildTime: 8.0,
     hp: 265,
     speed: 8.2,
@@ -1108,6 +1152,7 @@ export const UNITS = {
     prereq: ['factory'],
     cost: 660,
     alloyCost: 220,
+    popCost: 2,
     buildTime: 11.0,
     hp: 470,
     speed: 5.6,
@@ -1138,6 +1183,7 @@ export const UNITS = {
     prereq: ['factory'],
     cost: 820,
     alloyCost: 280,
+    popCost: 3,
     buildTime: 12.5,
     hp: 600,
     speed: 5.0,
@@ -1166,6 +1212,7 @@ export const UNITS = {
     prereq: ['factory', 'tech'],
     cost: 1350,
     alloyCost: 560,
+    popCost: 3,
     buildTime: 18.5,
     hp: 780,
     speed: 3.6,
@@ -1198,6 +1245,7 @@ export const UNITS = {
     prereq: ['helipad'],
     cost: 1100,
     alloyCost: 460,
+    popCost: 4,
     buildTime: 15.0,
     hp: 350,
     speed: 9.2,
@@ -1226,6 +1274,7 @@ export const UNITS = {
     prereq: ['factory', 'radar'],
     cost: 980,
     alloyCost: 410,
+    popCost: 3,
     buildTime: 14.5,
     hp: 540,
     speed: 5.1,
@@ -1262,6 +1311,7 @@ export const UNITS = {
     prereq: ['factory', 'radar'],
     cost: 920,
     alloyCost: 360,
+    popCost: 3,
     buildTime: 13.0,
     hp: 580,
     speed: 4.8,
@@ -1296,6 +1346,7 @@ export const UNITS = {
     prereq: ['factory', 'tech'],
     cost: 1700,
     alloyCost: 740,
+    popCost: 4,
     buildTime: 19.5,
     hp: 740,
     speed: 5.8,
@@ -1321,7 +1372,7 @@ export const UNITS = {
 
 export const UNIT_ORDER = [
   'droid', 'rocket', 'engineer', 'purge',
-  'harvester', 'mcv', 'scout', 'flamer', 'tank', 'siege', 'railgun', 'swarmer', 'empwalker', 'gunship',
+  'harvester', 'salvager', 'mcv', 'scout', 'flamer', 'tank', 'siege', 'railgun', 'swarmer', 'empwalker', 'gunship',
   ...WAVE2_UNIT_ORDER,
 ];
 

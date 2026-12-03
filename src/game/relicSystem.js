@@ -14,6 +14,58 @@ export const DROP_BUNKER_COOLDOWN = 75;
 export const RELIC_CARRIER_SPEED_MULT = 0.65; // -35% speed
 export const RELIC_DROP_SHOCKWAVE_RADIUS = 6.0;
 
+const APEX_PROTOCOL_SPECS = {
+  ironbloom: {
+    name: 'Ironbloom Apex: Siege Juggernaut',
+    summary: '+20% Armor, +1.5 Siege Splash & Orbital Drop-Bunker Power',
+    effects: ['+20% Unit Armor', '+1.5 Siege Splash', 'Orbital Drop-Bunker'],
+  },
+  glassbone: {
+    name: 'Glassbone Apex: Prism Refraction',
+    summary: '+1 Chain Bounce on Prism & Beam Weapons',
+    effects: ['+1 Beam Chain Bounce'],
+  },
+  chitin: {
+    name: 'Chitin Apex: Spore Symbiosis',
+    summary: '2x Vitrix Regeneration & Volatile Sporelings on Unit Death',
+    effects: ['2x Vitrix Regen', 'Volatile Death Sporelings'],
+  },
+  aurelia: {
+    name: 'Aurelia Apex: Orbital Lattice',
+    summary: '+15% Unit Armor & +1 Chain Bounce on Beam Weapons',
+    effects: ['+15% Unit Armor', '+1 Beam Chain Bounce'],
+  },
+  rustborn: {
+    name: 'Rustborn Apex: Scrap Overclock',
+    summary: '+30% Total VTX/Alloy Yield & +1.2 Siege Splash',
+    effects: ['+1.2 Siege Splash'],
+  },
+};
+
+export function getVaultTierSpecs(faction = 'ironbloom') {
+  const apex = APEX_PROTOCOL_SPECS[faction] || APEX_PROTOCOL_SPECS.ironbloom;
+  return [
+    {
+      tier: 1,
+      coresRequired: 1,
+      name: 'Industrial Overdrive',
+      summary: '+20% VTX & Alloy Yield, +15% Build & Production Speed',
+    },
+    {
+      tier: 2,
+      coresRequired: 2,
+      name: apex.name,
+      summary: apex.summary,
+    },
+    {
+      tier: 3,
+      coresRequired: 3,
+      name: 'Singularity Supercharge',
+      summary: '+25% Defense Damage & Fire Rate, -40% Catalyst Cooldown',
+    },
+  ];
+}
+
 function resolveSpawnCoords(sim, pt) {
   if (!pt) return null;
   let x, z;
@@ -70,9 +122,9 @@ function isEligibleCarrier(unit) {
   if (!unit || unit.hp <= 0) return false;
   if (unit.flying) return false;
   if (unit.garrisonedIn) return false;
-  if (unit.type === 'harvester' || unit.type === 'mcv' || unit.isMcv) return false;
+  if (unit.type === 'harvester' || unit.type === 'salvager' || unit.type === 'mcv' || unit.isMcv) return false;
   const def = UNITS?.[unit.type];
-  if (def?.flying || def?.isMcv || unit.type === 'harvester') return false;
+  if (def?.flying || def?.isMcv || def?.isSalvager || unit.type === 'harvester' || unit.type === 'salvager') return false;
   if (unit.hasRelicId) return false;
   if ((unit.empTimer || 0) > 1.5) return false;
   return true;
@@ -538,6 +590,43 @@ export class RelicSystem {
     const dropBunkerCooldown = Math.max(0, this.dropBunkerCooldowns[team] || 0);
     const tier = coreCount >= 3 ? 3 : coreCount >= 2 ? 2 : coreCount >= 1 ? 1 : 0;
 
+    const yieldMult = coreCount >= 2 && faction === 'rustborn'
+      ? 1.30
+      : coreCount >= 1
+        ? 1.2
+        : 1.0;
+    const armorMult = coreCount >= 2
+      ? (faction === 'ironbloom' ? 1.2 : faction === 'aurelia' ? 1.15 : 1.0)
+      : 1.0;
+    const siegeSplashBonus = coreCount >= 2
+      ? (faction === 'ironbloom' ? 1.5 : faction === 'rustborn' ? 1.2 : 0)
+      : 0;
+    const beamChainCount = coreCount >= 2 && (faction === 'glassbone' || faction === 'aurelia') ? 1 : 0;
+
+    const tierSpecs = getVaultTierSpecs(faction);
+    const tiers = tierSpecs.map((spec) => ({
+      tier: spec.tier,
+      name: spec.name,
+      active: coreCount >= spec.tier,
+      summary: spec.summary,
+    }));
+
+    const activeEffects = [];
+    if (coreCount >= 1) {
+      activeEffects.push(yieldMult >= 1.29 ? '+30% VTX & Alloy Yield' : '+20% VTX & Alloy Yield');
+      activeEffects.push('+15% Build Speed');
+    }
+    if (coreCount >= 2) {
+      const apex = APEX_PROTOCOL_SPECS[faction] || APEX_PROTOCOL_SPECS.ironbloom;
+      for (let i = 0; i < apex.effects.length; i++) {
+        activeEffects.push(apex.effects[i]);
+      }
+    }
+    if (coreCount >= 3) {
+      activeEffects.push('+25% Defense Damage & Fire Rate');
+      activeEffects.push('-40% Catalyst Cooldown');
+    }
+
     return {
       team,
       faction,
@@ -545,15 +634,15 @@ export class RelicSystem {
       tier,
       // Tier 1 (1+): Industrial Overdrive
       industrialOverdrive: coreCount >= 1,
-      yieldMult: coreCount >= 1 ? 1.2 : 1.0,
+      yieldMult,
       buildSpeedMult: coreCount >= 1 ? 1.15 : 1.0,
       // Tier 2 (2+): Apex Protocol
       apexProtocol: coreCount >= 2,
-      armorMult: coreCount >= 2 && faction === 'ironbloom' ? 1.2 : 1.0,
-      siegeSplashBonus: coreCount >= 2 && faction === 'ironbloom' ? 1.5 : 0,
+      armorMult,
+      siegeSplashBonus,
       dropBunkerReady: coreCount >= 2 && faction === 'ironbloom' && dropBunkerCooldown <= 0,
       dropBunkerCooldown,
-      beamChainCount: coreCount >= 2 && faction === 'glassbone' ? 1 : 0,
+      beamChainCount,
       vitrixRegenMult: coreCount >= 2 && faction === 'chitin' ? 2.0 : 1.0,
       spawnSporelingsOnDeath: coreCount >= 2 && faction === 'chitin',
       // Tier 3 (3+): Singularity Supercharge
@@ -561,6 +650,8 @@ export class RelicSystem {
       catalystCooldownMult: coreCount >= 3 ? 0.6 : 1.0,
       defenseDamageMult: coreCount >= 3 ? 1.25 : 1.0,
       defenseFireRateMult: coreCount >= 3 ? 1.25 : 1.0,
+      activeEffects,
+      tiers,
     };
   }
 
@@ -636,7 +727,7 @@ export class RelicSystem {
       this.dropFromCarrier(unit, 'killed');
     }
     // Chitin Tier 2 Apex Protocol: combat units spawn volatile mini-sporelings on death
-    if (unit.type !== 'harvester' && unit.type !== 'mcv') {
+    if (unit.type !== 'harvester' && unit.type !== 'salvager' && unit.type !== 'mcv') {
       const bonuses = this.getTeamBonuses(unit.team);
       if (bonuses.spawnSporelingsOnDeath) {
         this._detonateMiniSporeling(unit);
