@@ -1,0 +1,668 @@
+/**
+ * Ambient urban traffic (hover & ground lanes) and pedestrian civilian simulation.
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, lerpAngle } from '../../engine/math.js';
+import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
+
+const CARDINAL_DIRS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+const GROUND_LANE_OFFSET = 0.3 * TILE_SIZE; // 0.60 world units right-of-center for clean two-way passing
+
+export const cityAmbientMethods = {
+  _initAmbientCity() {
+    const rng = this._ambientRng;
+    this.hoverTraffic.length = 0;
+    this.groundTraffic.length = 0;
+    this.civilians.length = 0;
+    this._roadSpawnTiles.length = 0;
+
+    // 1. 720 miniature Flying Hover-Cars: ~85% concentrated in multi-plane city-center orbits & canyon shuttles,
+    //    ~15% sparse inter-city commuter airways flying cleanly between urban hubs
+    const halfWorld = WORLD_SIZE * 0.5;
+    const rawDistricts = Array.isArray(this.map?.urbanDistricts) ? this.map.urbanDistricts : [];
+    const allHubs =
+      rawDistricts.length > 0
+        ? rawDistricts.map((d) => ({
+            kind: d.kind,
+            hx: clamp((d.cx + 0.5) * TILE_SIZE, 18, WORLD_SIZE - 18),
+            hz: clamp((d.cz + 0.5) * TILE_SIZE, 18, WORLD_SIZE - 18),
+            rWorld: Math.max(18, (d.radius || 16) * TILE_SIZE),
+          }))
+        : [{ kind: 'megacity_core', hx: halfWorld, hz: halfWorld, rWorld: 38 }];
+    const megaHubs = allHubs.filter((h) => h.kind === 'megacity_core');
+    const secondaryHubs = allHubs.filter((h) => h.kind !== 'megacity_core');
+    const hoverCount = 720;
+
+    const pickWeightedHub = (preferMegaBias = 0.82) => {
+      if (megaHubs.length > 0 && (secondaryHubs.length === 0 || rng.next() < preferMegaBias)) {
+        return megaHubs[rng.int(0, megaHubs.length - 1)];
+      }
+      return allHubs[rng.int(0, allHubs.length - 1)];
+    };
+
+    const shuttleAngles = [0, Math.PI / 6, Math.PI / 4, Math.PI / 2, (2 * Math.PI) / 3, (3 * Math.PI) / 4];
+
+    for (let i = 0; i < hoverCount; i++) {
+      const tier = i < 240 ? 0 : i < 500 ? 1 : 2;
+      const roleBucket = (i * 7 + (i >> 3)) % 20;
+      const isRing = roleBucket < 12; // ~60%: heavy multi-plane city-core orbital rings
+      const isShuttle = roleBucket >= 12 && roleBucket < 17; // ~25%: dense city canyon shuttles
+      // else ~15%: sparse inter-city commuter airways between districts
+
+      const alt = tier === 0 ? rng.range(2.1, 3.4) : tier === 1 ? rng.range(4.2, 6.8) : rng.range(7.8, 12.8);
+      const speed = tier === 0 ? rng.range(6.8, 9.6) : tier === 1 ? rng.range(10.5, 14.5) : rng.range(15.0, 21.0);
+      const scale = tier === 0 ? rng.range(0.76, 1.0) : tier === 1 ? rng.range(0.8, 1.08) : rng.range(0.78, 1.12);
+      const bobAmp = tier === 0 ? 0.08 : tier === 1 ? 0.14 : 0.22;
+
+      if (isRing) {
+        const hub = pickWeightedHub(0.8);
+        const ringDir = i % 2 === 0 ? 1 : -1;
+        const rx = clamp(hub.rWorld * rng.range(0.24, 1.0), 7.5, hub.rWorld * 1.02);
+        const rz = clamp(rx * rng.range(0.72, 1.28), 7.5, hub.rWorld * 1.05);
+        const ringRadius = (rx + rz) * 0.5;
+        const ringAngle = rng.range(0, Math.PI * 2);
+        const rot = rng.range(0, Math.PI);
+        const ringCos = Math.cos(rot);
+        const ringSin = Math.sin(rot);
+        const ringOmega = (ringDir * speed) / Math.max(8, ringRadius);
+
+        const lx = Math.cos(ringAngle) * rx;
+        const lz = Math.sin(ringAngle) * rz;
+        const dlx = -Math.sin(ringAngle) * rx * ringOmega;
+        const dlz = Math.cos(ringAngle) * rz * ringOmega;
+        const x = clamp(hub.hx + lx * ringCos - lz * ringSin, 6, WORLD_SIZE - 6);
+        const z = clamp(hub.hz + lx * ringSin + lz * ringCos, 6, WORLD_SIZE - 6);
+        const vx = dlx * ringCos - dlz * ringSin;
+        const vz = dlx * ringSin + dlz * ringCos;
+
+        this.hoverTraffic.push({
+          x,
+          y: alt,
+          z,
+          yaw: Math.atan2(vx, vz),
+          vx,
+          vz,
+          scale,
+          colorStyle: rng.int(0, 9),
+          tier,
+          _mode: 'city_ring',
+          _baseY: alt,
+          _bobAmp: bobAmp,
+          _bobSeed: rng.range(0, Math.PI * 2),
+          _waveAmp: tier === 0 ? rng.range(0.12, 0.28) : rng.range(0.32, 0.92),
+          _hx: hub.hx,
+          _hz: hub.hz,
+          _rx: rx,
+          _rz: rz,
+          _ringRadius: ringRadius,
+          _ringAngle: ringAngle,
+          _ringOmega: ringOmega,
+          _ringCos: ringCos,
+          _ringSin: ringSin,
+        });
+      } else if (isShuttle) {
+        const hub = pickWeightedHub(0.85);
+        const baseAng = shuttleAngles[rng.int(0, shuttleAngles.length - 1)] + (i % 2 === 0 ? 0 : Math.PI);
+        const ux = Math.cos(baseAng);
+        const uz = Math.sin(baseAng);
+        const px = -uz;
+        const pz = ux;
+        const halfSpan = hub.rWorld * rng.range(0.62, 1.02);
+        const laneOff = rng.range(-hub.rWorld * 0.72, hub.rWorld * 0.72);
+        const pos = rng.range(-halfSpan, halfSpan);
+        const x = clamp(hub.hx + ux * pos + px * laneOff, 6, WORLD_SIZE - 6);
+        const z = clamp(hub.hz + uz * pos + pz * laneOff, 6, WORLD_SIZE - 6);
+        const vx = ux * speed;
+        const vz = uz * speed;
+
+        this.hoverTraffic.push({
+          x,
+          y: alt,
+          z,
+          yaw: Math.atan2(vx, vz),
+          vx,
+          vz,
+          scale,
+          colorStyle: rng.int(0, 9),
+          tier,
+          _mode: 'city_shuttle',
+          _baseY: alt,
+          _bobAmp: bobAmp,
+          _bobSeed: rng.range(0, Math.PI * 2),
+          _hx: hub.hx + px * laneOff,
+          _hz: hub.hz + pz * laneOff,
+          _ux: ux,
+          _uz: uz,
+          _pos: pos,
+          _halfSpan: halfSpan,
+          _speed: speed,
+          _ringRadius: 0,
+        });
+      } else {
+        // Sparse inter-city commuters gliding directly between urban hubs (mostly mid/high plane)
+        const commAlt = tier === 0 ? rng.range(3.6, 5.2) : alt;
+        const hubA = pickWeightedHub(0.75);
+        let hubB = hubA;
+        if (allHubs.length > 1) {
+          for (let tries = 0; tries < 6 && hubB === hubA; tries++) {
+            hubB = allHubs[rng.int(0, allHubs.length - 1)];
+          }
+          if (hubB === hubA) {
+            hubB = allHubs[(allHubs.indexOf(hubA) + 1) % allHubs.length];
+          }
+        }
+        const dirSign = i % 2 === 0 ? 1 : -1;
+        const rawDx = hubB.hx - hubA.hx;
+        const rawDz = hubB.hz - hubA.hz;
+        const segLen = Math.max(16, Math.hypot(rawDx, rawDz));
+        const ux = rawDx / segLen;
+        const uz = rawDz / segLen;
+        const px = -uz;
+        const pz = ux;
+        const laneOff = dirSign * rng.range(1.6, 4.2);
+        const ax = hubA.hx + px * laneOff;
+        const az = hubA.hz + pz * laneOff;
+        const bx = hubB.hx + px * laneOff;
+        const bz = hubB.hz + pz * laneOff;
+        const tProg = rng.next();
+        const x = clamp(lerp(ax, bx, tProg), 6, WORLD_SIZE - 6);
+        const z = clamp(lerp(az, bz, tProg), 6, WORLD_SIZE - 6);
+        const vx = ux * dirSign * speed;
+        const vz = uz * dirSign * speed;
+
+        this.hoverTraffic.push({
+          x,
+          y: commAlt,
+          z,
+          yaw: Math.atan2(vx, vz),
+          vx,
+          vz,
+          scale,
+          colorStyle: rng.int(0, 9),
+          tier,
+          _mode: 'commuter',
+          _baseY: commAlt,
+          _bobAmp: bobAmp,
+          _bobSeed: rng.range(0, Math.PI * 2),
+          _ax: ax,
+          _az: az,
+          _dx: bx - ax,
+          _dz: bz - az,
+          _segLen: segLen,
+          _tProg: tProg,
+          _tRate: (dirSign * speed) / segLen,
+          _ringRadius: 0,
+        });
+      }
+    }
+
+    // Collect valid asphalt road tiles with at least one adjacent asphalt tile (outside spawn build zones)
+    const spawns = this.map.spawns || [];
+    const spawnBounds = spawns.map((s) => getSpawnZoneBounds(s));
+    const inSpawnZone = (tx, tz) => {
+      for (let i = 0; i < spawnBounds.length; i++) {
+        const b = spawnBounds[i];
+        if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
+      }
+      return false;
+    };
+
+    const isRoadTile = (tx, tz) => {
+      if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
+      const idx = tz * MAP_SIZE + tx;
+      return this.map.biomes[idx] === BIOME.ASPHALT && this.map.walkGrid[idx] === 1;
+    };
+
+    const sidewalkTiles = [];
+
+    for (let tz = 3; tz < MAP_SIZE - 3; tz++) {
+      for (let tx = 3; tx < MAP_SIZE - 3; tx++) {
+        if (inSpawnZone(tx, tz)) continue;
+        const idx = tz * MAP_SIZE + tx;
+        const biome = this.map.biomes[idx];
+        if (biome === BIOME.ASPHALT && this.map.walkGrid[idx] === 1) {
+          let hasNext = false;
+          for (let d = 0; d < 4; d++) {
+            if (isRoadTile(tx + CARDINAL_DIRS[d][0], tz + CARDINAL_DIRS[d][1])) {
+              hasNext = true;
+              break;
+            }
+          }
+          if (hasNext) this._roadSpawnTiles.push([tx, tz]);
+        } else if (biome === BIOME.DIRT && this.pathfinder.isTileWalkable(tx, tz)) {
+          let adjUrbanOrRoad = false;
+          for (let d = 0; d < 4; d++) {
+            const nx = tx + CARDINAL_DIRS[d][0];
+            const nz = tz + CARDINAL_DIRS[d][1];
+            const nIdx = nz * MAP_SIZE + nx;
+            if (this.map.biomes[nIdx] === BIOME.ASPHALT || this.pathfinder.propGrid[nIdx] === 1) {
+              adjUrbanOrRoad = true;
+              break;
+            }
+          }
+          if (adjUrbanOrRoad) sidewalkTiles.push([tx, tz]);
+        }
+      }
+    }
+
+    // 2. 680 miniature Ground Cars aligned to two-way BIOME.ASPHALT lanes (0.28..0.44 tile right-hand offset)
+    const roadCount = this._roadSpawnTiles.length;
+    const groundCount = roadCount > 0 ? 680 : 0;
+    for (let i = 0; i < groundCount; i++) {
+      const tileIdx = Math.floor(((i + 0.5) / groundCount) * roadCount) % roadCount;
+      const pick = this._roadSpawnTiles[tileIdx];
+      const tx = pick[0];
+      const tz = pick[1];
+      let nCount = 0;
+      let n0x = tx,
+        n0z = tz,
+        n1x = tx,
+        n1z = tz,
+        n2x = tx,
+        n2z = tz,
+        n3x = tx,
+        n3z = tz;
+      for (let d = 0; d < 4; d++) {
+        const nx = tx + CARDINAL_DIRS[d][0];
+        const nz = tz + CARDINAL_DIRS[d][1];
+        if (isRoadTile(nx, nz)) {
+          if (nCount === 0) {
+            n0x = nx;
+            n0z = nz;
+          } else if (nCount === 1) {
+            n1x = nx;
+            n1z = nz;
+          } else if (nCount === 2) {
+            n2x = nx;
+            n2z = nz;
+          } else {
+            n3x = nx;
+            n3z = nz;
+          }
+          nCount++;
+        }
+      }
+      const chosenDir = nCount > 0 ? rng.int(0, nCount - 1) : 0;
+      const nextTx = chosenDir === 0 ? n0x : chosenDir === 1 ? n1x : chosenDir === 2 ? n2x : n3x;
+      const nextTz = chosenDir === 0 ? n0z : chosenDir === 1 ? n1z : chosenDir === 2 ? n2z : n3z;
+      const dtx = Math.sign(nextTx - tx);
+      const dtz = Math.sign(nextTz - tz);
+      const laneOffset = rng.range(0.28, 0.44) * TILE_SIZE;
+      const stagger = rng.range(0.0, 0.85);
+      const wx = clamp((tx + 0.5 + dtx * stagger) * TILE_SIZE - dtz * laneOffset, 2.0, WORLD_SIZE - 2.0);
+      const wz = clamp((tz + 0.5 + dtz * stagger) * TILE_SIZE + dtx * laneOffset, 2.0, WORLD_SIZE - 2.0);
+      this.groundTraffic.push({
+        x: wx,
+        y: this.map.getHeightAtWorld(wx, wz),
+        z: wz,
+        yaw: Math.atan2(dtx, dtz),
+        tx,
+        tz,
+        nextTx,
+        nextTz,
+        laneOffset,
+        speed: rng.range(3.2, 5.8),
+        scale: rng.range(1.18, 1.48),
+        colorStyle: rng.int(0, 9),
+        alive: true,
+        respawnTimer: 0,
+        _pauseTimer: 0,
+      });
+    }
+
+    // 3. 480 miniature Pedestrian Civilians bustling on walkable sidewalks, plazas & crosswalk edges
+    const civPool = sidewalkTiles.length > 0 ? sidewalkTiles : this._roadSpawnTiles;
+    const civCount = civPool.length > 0 ? 480 : 0;
+    for (let i = 0; i < civCount; i++) {
+      const pick = civPool[rng.int(0, civPool.length - 1)];
+      const tx = pick[0];
+      const tz = pick[1];
+      const wx = clamp((tx + 0.5) * TILE_SIZE + rng.range(-0.62, 0.62), 3, WORLD_SIZE - 3);
+      const wz = clamp((tz + 0.5) * TILE_SIZE + rng.range(-0.62, 0.62), 3, WORLD_SIZE - 3);
+      const ang = rng.range(0, Math.PI * 2);
+      const spd = rng.range(1.1, 1.75);
+      this.civilians.push({
+        x: wx,
+        y: this.map.getHeightAtWorld(wx, wz),
+        z: wz,
+        yaw: ang,
+        vx: Math.sin(ang) * spd,
+        vz: Math.cos(ang) * spd,
+        speed: spd,
+        scale: rng.range(0.84, 1.14),
+        colorStyle: rng.int(0, 9),
+        bobPhase: rng.range(0, Math.PI * 2),
+        panicking: false,
+        panicTimer: 0,
+        _baseSpeed: spd,
+        _turnTimer: rng.range(2.5, 6.5),
+      });
+    }
+  },
+
+  _alertCivilians(wx, wz, radius = 18) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz) || this.civilians.length === 0) return;
+    const r2 = radius * radius;
+    for (let i = 0; i < this.civilians.length; i++) {
+      const c = this.civilians[i];
+      const dx = c.x - wx;
+      const dz = c.z - wz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 <= r2) {
+        const d = Math.sqrt(d2);
+        const nx = d > 0.01 ? dx / d : Math.sin(c.bobPhase);
+        const nz = d > 0.01 ? dz / d : Math.cos(c.bobPhase);
+        c.panicking = true;
+        c.panicTimer = 5.0;
+        c.speed = 4.5;
+        c.vx = nx * 4.5;
+        c.vz = nz * 4.5;
+        c.yaw = Math.atan2(c.vx, c.vz);
+      }
+    }
+  },
+
+  _damageGroundTrafficInRadius(wx, wz, radius, dmg) {
+    if (dmg < 15 || this.groundTraffic.length === 0) return;
+    const hitR = radius + 0.9;
+    const hitR2 = hitR * hitR;
+    for (let i = 0; i < this.groundTraffic.length; i++) {
+      const car = this.groundTraffic[i];
+      if (!car.alive) continue;
+      const dx = car.x - wx;
+      const dz = car.z - wz;
+      if (dx * dx + dz * dz <= hitR2) {
+        car.alive = false;
+        car.respawnTimer = 18.0 + this._ambientRng.range(0, 12.0);
+        this.pushEffect({
+          type: 'explosion',
+          blastProfile: 'fuel_thermobaric',
+          toxic: false,
+          x: car.x,
+          y: car.y + 0.5,
+          z: car.z,
+          radius: 2.6,
+          big: false,
+          shake: 0.36,
+          life: 0.65,
+          maxLife: 0.65,
+        });
+        this.pushAudioEvent('explosion', { x: car.x, z: car.z, radius: 2.6, big: false });
+        this._alertCivilians(car.x, car.z, 16);
+      }
+    }
+  },
+
+  _updateAmbientCity(dt) {
+    const rng = this._ambientRng;
+    const minBound = 6.0;
+    const maxBound = WORLD_SIZE - 6.0;
+    const biomes = this.map.biomes;
+    const walkGrid = this.map.walkGrid;
+    const buildingGrid = this.pathfinder.buildingGrid;
+    const craterDepth = this.map.craterDepth;
+    const unitMask = this._ambientUnitMask;
+
+    // Stamp live ground units into O(1) occupancy mask once per tick (zero nested loops!)
+    unitMask.fill(0);
+    for (let uIdx = 0; uIdx < this.units.length; uIdx++) {
+      const u = this.units[uIdx];
+      if (!u || u.hp <= 0 || u.flying) continue;
+      const utx = clamp(Math.floor(u.x / TILE_SIZE), 1, MAP_SIZE - 2);
+      const utz = clamp(Math.floor(u.z / TILE_SIZE), 1, MAP_SIZE - 2);
+      const base = utz * MAP_SIZE + utx;
+      unitMask[base] = 1;
+      unitMask[base - 1] = 1;
+      unitMask[base + 1] = 1;
+      unitMask[base - MAP_SIZE] = 1;
+      unitMask[base + MAP_SIZE] = 1;
+    }
+
+    // 1. Multi-plane city-center flying hover-cars + sparse inter-city commuter airways (zero allocations)
+    for (let i = 0; i < this.hoverTraffic.length; i++) {
+      const h = this.hoverTraffic[i];
+      if (h._mode === 'city_ring') {
+        h._ringAngle += h._ringOmega * dt;
+        const cosA = Math.cos(h._ringAngle);
+        const sinA = Math.sin(h._ringAngle);
+        const lx = cosA * h._rx;
+        const lz = sinA * h._rz;
+        const dlx = -sinA * h._rx * h._ringOmega;
+        const dlz = cosA * h._rz * h._ringOmega;
+        h.x = clamp(h._hx + lx * h._ringCos - lz * h._ringSin, minBound, maxBound);
+        h.z = clamp(h._hz + lx * h._ringSin + lz * h._ringCos, minBound, maxBound);
+        h.vx = dlx * h._ringCos - dlz * h._ringSin;
+        h.vz = dlx * h._ringSin + dlz * h._ringCos;
+        h.yaw = Math.atan2(h.vx, h.vz);
+        h.y =
+          h._baseY +
+          Math.sin(h._ringAngle * 2.0 + h._bobSeed) * (h._waveAmp || 0.3) +
+          Math.sin(this.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
+      } else if (h._mode === 'city_shuttle') {
+        h._pos += h._speed * dt;
+        if (h._pos > h._halfSpan) h._pos -= h._halfSpan * 2.0;
+        h.x = clamp(h._hx + h._ux * h._pos, minBound, maxBound);
+        h.z = clamp(h._hz + h._uz * h._pos, minBound, maxBound);
+        h.y = h._baseY + Math.sin(this.time * 1.6 + h._bobSeed) * (h._bobAmp || 0.12);
+      } else if (h._mode === 'commuter') {
+        h._tProg += h._tRate * dt;
+        if (h._tProg > 1.0) h._tProg -= 1.0;
+        else if (h._tProg < 0.0) h._tProg += 1.0;
+        h.x = clamp(h._ax + h._dx * h._tProg, minBound, maxBound);
+        h.z = clamp(h._az + h._dz * h._tProg, minBound, maxBound);
+        h.y = h._baseY + Math.sin(this.time * 1.2 + h._bobSeed) * (h._bobAmp || 0.14);
+      } else {
+        h.x += h.vx * dt;
+        h.z += h.vz * dt;
+        if (h.x > maxBound) h.x = minBound;
+        else if (h.x < minBound) h.x = maxBound;
+        if (h.z > maxBound) h.z = minBound;
+        else if (h.z < minBound) h.z = maxBound;
+        h.y = h._baseY + Math.sin(this.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
+      }
+    }
+
+    // 2. Two-way lane-offset ground cars following BIOME.ASPHALT network (O(1) unit yielding, zero allocations)
+    const isAsphalt = (tx, tz) => {
+      if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
+      const idx = tz * MAP_SIZE + tx;
+      return biomes[idx] === BIOME.ASPHALT && walkGrid[idx] === 1 && buildingGrid[idx] === 0;
+    };
+
+    for (let i = 0; i < this.groundTraffic.length; i++) {
+      const car = this.groundTraffic[i];
+      if (!car.alive) {
+        car.respawnTimer -= dt;
+        if (car.respawnTimer <= 0 && this._roadSpawnTiles.length > 0) {
+          const pick = this._roadSpawnTiles[rng.int(0, this._roadSpawnTiles.length - 1)];
+          const rtx = pick[0];
+          const rtz = pick[1];
+          car.tx = rtx;
+          car.tz = rtz;
+          car.nextTx = rtx;
+          car.nextTz = rtz;
+          for (let d = 0; d < 4; d++) {
+            const nx = rtx + CARDINAL_DIRS[d][0];
+            const nz = rtz + CARDINAL_DIRS[d][1];
+            if (isAsphalt(nx, nz)) {
+              car.nextTx = nx;
+              car.nextTz = nz;
+              break;
+            }
+          }
+          const dtx = Math.sign(car.nextTx - car.tx);
+          const dtz = Math.sign(car.nextTz - car.tz);
+          const laneOff = car.laneOffset ?? GROUND_LANE_OFFSET;
+          car.x = clamp((rtx + 0.5) * TILE_SIZE - dtz * laneOff, 2.0, WORLD_SIZE - 2.0);
+          car.z = clamp((rtz + 0.5) * TILE_SIZE + dtx * laneOff, 2.0, WORLD_SIZE - 2.0);
+          car.y = this.map.getHeightAtWorld(car.x, car.z);
+          car.yaw = Math.atan2(dtx, dtz);
+          car.alive = true;
+          car._pauseTimer = 0;
+        }
+        continue;
+      }
+
+      // Check for deep crater ahead -> reverse cleanly
+      const nextIdx = car.nextTz * MAP_SIZE + car.nextTx;
+      if ((craterDepth && craterDepth[nextIdx] > 0.35) || !isAsphalt(car.nextTx, car.nextTz)) {
+        const prevTx = car.tx;
+        const prevTz = car.tz;
+        car.tx = car.nextTx;
+        car.tz = car.nextTz;
+        car.nextTx = prevTx;
+        car.nextTz = prevTz;
+        if (!isAsphalt(car.nextTx, car.nextTz)) {
+          car.nextTx = car.tx;
+          car.nextTz = car.tz;
+        }
+      }
+
+      // O(1) tile lookup to smoothly yield for combat units on the tile ahead
+      const curCheckIdx = car.nextTz * MAP_SIZE + car.nextTx;
+      if (unitMask[curCheckIdx] !== 0) {
+        car._pauseTimer = 0.25;
+        continue;
+      }
+      if (car._pauseTimer > 0) {
+        car._pauseTimer = Math.max(0, car._pauseTimer - dt);
+        continue;
+      }
+
+      const dirX = Math.sign(car.nextTx - car.tx);
+      const dirZ = Math.sign(car.nextTz - car.tz);
+      const laneOff = car.laneOffset ?? GROUND_LANE_OFFSET;
+      const targetX = clamp((car.nextTx + 0.5) * TILE_SIZE - dirZ * laneOff, 2.0, WORLD_SIZE - 2.0);
+      const targetZ = clamp((car.nextTz + 0.5) * TILE_SIZE + dirX * laneOff, 2.0, WORLD_SIZE - 2.0);
+      const dx = targetX - car.x;
+      const dz = targetZ - car.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist <= 0.34 || (car.nextTx === car.tx && car.nextTz === car.tz)) {
+        const curTx = car.nextTx;
+        const curTz = car.nextTz;
+
+        let straightTx = -1,
+          straightTz = -1;
+        let backTx = -1,
+          backTz = -1;
+        let turn0Tx = -1,
+          turn0Tz = -1;
+        let turn1Tx = -1,
+          turn1Tz = -1;
+        let turnCount = 0;
+
+        for (let d = 0; d < 4; d++) {
+          const ddx = CARDINAL_DIRS[d][0];
+          const ddz = CARDINAL_DIRS[d][1];
+          const ntx = curTx + ddx;
+          const ntz = curTz + ddz;
+          if (!isAsphalt(ntx, ntz)) continue;
+          const nIdx = ntz * MAP_SIZE + ntx;
+          if (craterDepth && craterDepth[nIdx] > 0.35) continue;
+          if (ddx === dirX && ddz === dirZ) {
+            straightTx = ntx;
+            straightTz = ntz;
+          } else if (ddx === -dirX && ddz === -dirZ) {
+            backTx = ntx;
+            backTz = ntz;
+          } else {
+            if (turnCount === 0) {
+              turn0Tx = ntx;
+              turn0Tz = ntz;
+            } else {
+              turn1Tx = ntx;
+              turn1Tz = ntz;
+            }
+            turnCount++;
+          }
+        }
+
+        let chosenTx = curTx;
+        let chosenTz = curTz;
+        if (straightTx >= 0 && (turnCount === 0 || rng.next() < 0.74)) {
+          chosenTx = straightTx;
+          chosenTz = straightTz;
+        } else if (turnCount > 0) {
+          if (turnCount === 1 || rng.next() < 0.5) {
+            chosenTx = turn0Tx;
+            chosenTz = turn0Tz;
+          } else {
+            chosenTx = turn1Tx;
+            chosenTz = turn1Tz;
+          }
+        } else if (straightTx >= 0) {
+          chosenTx = straightTx;
+          chosenTz = straightTz;
+        } else if (backTx >= 0) {
+          chosenTx = backTx;
+          chosenTz = backTz;
+        }
+
+        car.tx = curTx;
+        car.tz = curTz;
+        car.nextTx = chosenTx;
+        car.nextTz = chosenTz;
+      } else {
+        const step = Math.min(dist, car.speed * dt);
+        car.x = clamp(car.x + (dx / dist) * step, 2.0, WORLD_SIZE - 2.0);
+        car.z = clamp(car.z + (dz / dist) * step, 2.0, WORLD_SIZE - 2.0);
+        car.y = this.map.getHeightAtWorld(car.x, car.z);
+        const desiredYaw = Math.atan2(dx, dz);
+        car.yaw = lerpAngle(car.yaw, desiredYaw, clamp(10.0 * dt, 0, 1));
+      }
+    }
+
+    // 3. Pedestrians strolling sidewalks & sprinting away when panicking (zero allocations)
+    for (let i = 0; i < this.civilians.length; i++) {
+      const c = this.civilians[i];
+      if (c.panicking) {
+        c.panicTimer -= dt;
+        c.speed = 4.5;
+        if (c.panicTimer <= 0) {
+          c.panicking = false;
+          c.panicTimer = 0;
+          c.speed = c._baseSpeed;
+          const vLen = Math.hypot(c.vx, c.vz) || 1;
+          c.vx = (c.vx / vLen) * c.speed;
+          c.vz = (c.vz / vLen) * c.speed;
+        }
+      } else {
+        c._turnTimer -= dt;
+        if (c._turnTimer <= 0) {
+          c._turnTimer = rng.range(3.0, 7.0);
+          const ang = c.yaw + rng.range(-1.2, 1.2);
+          c.vx = Math.sin(ang) * c.speed;
+          c.vz = Math.cos(ang) * c.speed;
+        }
+      }
+
+      const nx = clamp(c.x + c.vx * dt, 3.0, WORLD_SIZE - 3.0);
+      const nz = clamp(c.z + c.vz * dt, 3.0, WORLD_SIZE - 3.0);
+      const nTx = clamp(Math.floor(nx / TILE_SIZE), 0, MAP_SIZE - 1);
+      const nTz = clamp(Math.floor(nz / TILE_SIZE), 0, MAP_SIZE - 1);
+      const nIdx = nTz * MAP_SIZE + nTx;
+      const nBiome = biomes[nIdx];
+      const canStep =
+        this.pathfinder.isTileWalkable(nTx, nTz) && nBiome !== BIOME.SEEP && (c.panicking || nBiome !== BIOME.ASPHALT);
+
+      if (canStep) {
+        c.x = nx;
+        c.z = nz;
+        c.y = this.map.getHeightAtWorld(c.x, c.z);
+      } else {
+        const turnAng = c.yaw + (rng.next() < 0.5 ? 1.57 : -1.57) + rng.range(-0.4, 0.4);
+        c.vx = Math.sin(turnAng) * c.speed;
+        c.vz = Math.cos(turnAng) * c.speed;
+      }
+
+      c.yaw = Math.atan2(c.vx, c.vz);
+      c.bobPhase += dt * (c.panicking ? 15.0 : 8.5);
+    }
+  },
+};

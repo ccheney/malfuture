@@ -1,0 +1,801 @@
+/**
+ * Rich urban core skyscrapers, industrial complexes, bio-civic parks, street furniture, and frontier props.
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
+import {
+  BIOME,
+  LEGACY_2P_MAPS,
+  COLORED_URBAN_TYPES,
+  STREET_FURNITURE_TYPES,
+  MEGA_TOWERS,
+  MEGA_MID_BLOCKS,
+  MEGA_PLAZA_LANDMARKS,
+  MEGA_STREET_ACCENTS,
+  INDUSTRIAL_PROPS,
+  INDUSTRIAL_ACCENTS,
+  BIO_CIVIC_PROPS,
+  BIO_CIVIC_ACCENTS,
+  FRONTIER_OUTSKIRT_SPECS,
+  hasAdjacentBiome,
+  minDistToSpawns,
+  isInsideSpawnBuildZone,
+} from './constants.js';
+import { generateUrbanDistricts } from './roadsAndUrban.js';
+
+export function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
+  const { biomes, walkGrid, spawns, salvageNodes, props } = map;
+  const densityMult = propOpts.densityMult ?? 0.8;
+  const allowSparseDry = !!propOpts.allowSparseDry;
+  const isLegacy2P = LEGACY_2P_MAPS.has(map.id) && densityMult >= 0.72 && !map.isProcedural;
+  const scaleCount = (n) => Math.max(2, Math.round(n * densityMult));
+  const maxPropCap = densityMult < 0.65 ? 2300 : densityMult > 0.95 ? 4500 : 4100;
+  const occupied = new Set();
+  const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
+
+  // Reserve crystal rings (1-tile hard keepout + 2-tile tall-building clearance) and Seep Mother Node rings
+  const initialCrystals = map.initialCrystals || [];
+  for (let i = 0; i < initialCrystals.length; i++) {
+    const c = initialCrystals[i];
+    for (let dz = -2; dz <= 2; dz++) {
+      const tz = c.tz + dz;
+      if (tz < 0 || tz >= MAP_SIZE) continue;
+      for (let dx = -2; dx <= 2; dx++) {
+        const tx = c.tx + dx;
+        if (tx < 0 || tx >= MAP_SIZE) continue;
+        const d2 = dx * dx + dz * dz;
+        const idx = tz * MAP_SIZE + tx;
+        if (d2 <= 2) occupied.add(idx);
+        if (d2 <= 5) crystalBuildingClearance[idx] = 1;
+      }
+    }
+  }
+  const seepNodes = map.seepNodes || [];
+  for (let i = 0; i < seepNodes.length; i++) {
+    const s = seepNodes[i];
+    for (let dz = -4; dz <= 4; dz++) {
+      const tz = s.tz + dz;
+      if (tz < 0 || tz >= MAP_SIZE) continue;
+      for (let dx = -4; dx <= 4; dx++) {
+        const tx = s.tx + dx;
+        if (tx < 0 || tx >= MAP_SIZE) continue;
+        const d2 = dx * dx + dz * dz;
+        const idx = tz * MAP_SIZE + tx;
+        if (d2 <= 9) occupied.add(idx);
+        if (d2 <= 16) crystalBuildingClearance[idx] = 1;
+      }
+    }
+  }
+
+  for (const s of salvageNodes) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ntx = s.tx + dx;
+        const ntz = s.tz + dz;
+        if (ntx >= 0 && ntx < MAP_SIZE && ntz >= 0 && ntz < MAP_SIZE) {
+          occupied.add(ntz * MAP_SIZE + ntx);
+        }
+      }
+    }
+  }
+  const scrapFields = map.scrapFields || [];
+  for (let i = 0; i < scrapFields.length; i++) {
+    const sf = scrapFields[i];
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ntx = sf.tx + dx;
+        const ntz = sf.tz + dz;
+        if (ntx >= 0 && ntx < MAP_SIZE && ntz >= 0 && ntz < MAP_SIZE) {
+          const idx = ntz * MAP_SIZE + ntx;
+          occupied.add(idx);
+          crystalBuildingClearance[idx] = 1;
+        }
+      }
+    }
+  }
+
+  // Reserve clean clearance around expansion tactical anchors so urban props never overlap them.
+  const anchorClearSet = new Set();
+  const markAnchorRadius = (targetSet, list, r) => {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a || !Number.isFinite(a.tx) || !Number.isFinite(a.tz)) continue;
+      for (let dz = -r; dz <= r; dz++) {
+        const tz = a.tz + dz;
+        if (tz < 0 || tz >= MAP_SIZE) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const tx = a.tx + dx;
+          if (tx < 0 || tx >= MAP_SIZE) continue;
+          targetSet.add(tz * MAP_SIZE + tx);
+        }
+      }
+    }
+  };
+  const reserveTarget = map.expansion ? occupied : anchorClearSet;
+  markAnchorRadius(reserveTarget, map.relicSpawns, 1);
+  markAnchorRadius(reserveTarget, map.cacheSpawns, 1);
+  markAnchorRadius(reserveTarget, map.vaultSpawns, 2);
+  markAnchorRadius(reserveTarget, map.techLandmarks, 2);
+  markAnchorRadius(reserveTarget, map.waystations, 2);
+  markAnchorRadius(reserveTarget, map.garrisons, 2);
+  markAnchorRadius(reserveTarget, map.sacredSites, 2);
+  markAnchorRadius(reserveTarget, map.collapsibleChokes, 1);
+  markAnchorRadius(reserveTarget, map.stealthParks, 2);
+  markAnchorRadius(reserveTarget, map.geoVents, 1);
+  markAnchorRadius(reserveTarget, map.cryoLeaks, 1);
+  markAnchorRadius(reserveTarget, map.streetTransformers, 1);
+  if (Array.isArray(map.bridges)) {
+    for (let i = 0; i < map.bridges.length; i++) {
+      const br = map.bridges[i];
+      if (!br) continue;
+      if (Number.isFinite(br.kioskTx) && Number.isFinite(br.kioskTz)) {
+        markAnchorRadius(reserveTarget, [{ tx: br.kioskTx, tz: br.kioskTz }], 1);
+      }
+      if (Array.isArray(br.tiles)) {
+        for (let j = 0; j < br.tiles.length; j++) {
+          const t = br.tiles[j];
+          if (t && Number.isFinite(t.tx) && Number.isFinite(t.tz)) {
+            reserveTarget.add(t.tz * MAP_SIZE + t.tx);
+          }
+        }
+      }
+    }
+  }
+
+  const canPlaceProp = (tx, tz, allowImpassable = false, allowSeep = false, allowNearCrystal = false) => {
+    if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
+    const idx = tz * MAP_SIZE + tx;
+    if (occupied.has(idx)) return false;
+    if (usedCrystals.has(idx)) return false;
+    if (!allowNearCrystal && crystalBuildingClearance[idx]) return false;
+    if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
+    const b = biomes[idx];
+    if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
+      return false;
+    if (!allowSeep && b === BIOME.SEEP) return false;
+    if (!allowImpassable && walkGrid[idx] !== 1) return false;
+    return true;
+  };
+
+  // Spatial hash for fast O(1) distance queries across props
+  const cellSize = 10;
+  const propBuckets = new Map();
+  const bucketKey = (cx, cz) => ((cx + 128) << 10) | (cz + 128);
+
+  // Generate 5-8 condensed functional urban districts and store on map.urbanDistricts
+  const districts = generateUrbanDistricts(map, rng, densityMult);
+  const districtTileIndex = new Int16Array(MAP_SIZE * MAP_SIZE);
+  districtTileIndex.fill(-1);
+  for (let di = 0; di < districts.length; di++) {
+    const d = districts[di];
+    const r2 = d.radius * d.radius;
+    const x0 = Math.max(2, d.cx - d.radius);
+    const x1 = Math.min(MAP_SIZE - 3, d.cx + d.radius);
+    const z0 = Math.max(2, d.cz - d.radius);
+    const z1 = Math.min(MAP_SIZE - 3, d.cz + d.radius);
+    for (let tz = z0; tz <= z1; tz++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        if ((tx - d.cx) ** 2 + (tz - d.cz) ** 2 <= r2) {
+          districtTileIndex[tz * MAP_SIZE + tx] = di;
+        }
+      }
+    }
+  }
+
+  // Exact cardinal alignment matching models.js local axes
+  const getCardinalRoadYaw = (kind, tx, tz) => {
+    const eRoad = tx + 1 < MAP_SIZE && biomes[tz * MAP_SIZE + tx + 1] === BIOME.ASPHALT;
+    const wRoad = tx - 1 >= 0 && biomes[tz * MAP_SIZE + tx - 1] === BIOME.ASPHALT;
+    const sRoad = tz + 1 < MAP_SIZE && biomes[(tz + 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
+    const nRoad = tz - 1 >= 0 && biomes[(tz - 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
+    if (kind === 'parkedCar') {
+      if (eRoad || wRoad) return eRoad ? 0 : Math.PI;
+      if (nRoad || sRoad) return sRoad ? Math.PI * 0.5 : Math.PI * 1.5;
+    } else {
+      if (eRoad) return Math.PI * 0.5;
+      if (wRoad) return Math.PI * 1.5;
+      if (sRoad) return 0;
+      if (nRoad) return Math.PI;
+    }
+    return rng.int(0, 3) * (Math.PI * 0.5);
+  };
+
+  const addProp = (type, tx, tz, scaleMin, scaleMax, yawOverride = null) => {
+    const idx = tz * MAP_SIZE + tx;
+    occupied.add(idx);
+    propTileMap[idx] = 1;
+    const { x, z } = map.tileToWorld(tx, tz);
+    const wx = clamp(x + rng.range(-0.32, 0.32), 2.5, WORLD_SIZE - 2.5);
+    const wz = clamp(z + rng.range(-0.32, 0.32), 2.5, WORLD_SIZE - 2.5);
+    const wy = map.getHeightAtWorld(wx, wz);
+    const dIdx = districtTileIndex[idx];
+    const districtBias =
+      dIdx >= 0 ? (dIdx * 3 + Math.floor(tx / 32)) % 10 : (Math.floor(tx / 24) * 3 + Math.floor(tz / 24)) % 10;
+    const colorStyle = COLORED_URBAN_TYPES.has(type)
+      ? rng.next() < (dIdx >= 0 ? 0.62 : 0.42)
+        ? districtBias
+        : rng.int(0, 9)
+      : -1;
+    const prop = {
+      type,
+      x: wx,
+      y: wy,
+      z: wz,
+      yaw: yawOverride !== null ? yawOverride : rng.range(0, Math.PI * 2),
+      scale: rng.range(scaleMin, scaleMax),
+      colorStyle,
+    };
+    props.push(prop);
+    const cx = Math.floor(wx / cellSize);
+    const cz = Math.floor(wz / cellSize);
+    const key = bucketKey(cx, cz);
+    let bucket = propBuckets.get(key);
+    if (!bucket) {
+      bucket = [];
+      propBuckets.set(key, bucket);
+    }
+    bucket.push(prop);
+  };
+
+  // Reserve a tight 3-tile ring around Salvage Relays for clean capture
+  for (const s of salvageNodes) {
+    for (let dz = -3; dz <= 3; dz++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const ntx = s.tx + dx;
+        const ntz = s.tz + dz;
+        if (ntx >= 0 && ntx < MAP_SIZE && ntz >= 0 && ntz < MAP_SIZE) {
+          occupied.add(ntz * MAP_SIZE + ntx);
+        }
+      }
+    }
+  }
+
+  const outerRidgeTiles = [];
+  const cliffSlopeTiles = [];
+  const cliffRimTiles = [];
+  const riverbankTiles = [];
+  const marshTiles = [];
+  const seepTiles = [];
+  const curbTiles = [];
+  const roadsideTiles = [];
+  const baseRimTiles = [];
+  const dirtScatterTiles = [];
+
+  const districtTileBuckets = districts.map(() => ({
+    coreTiles: [],
+    allTiles: [],
+    curbTiles: [],
+  }));
+
+  for (let tz = 2; tz < MAP_SIZE - 2; tz++) {
+    for (let tx = 2; tx < MAP_SIZE - 2; tx++) {
+      const idx = tz * MAP_SIZE + tx;
+      if (usedCrystals.has(idx) || occupied.has(idx) || isInsideSpawnBuildZone(tx, tz, spawns)) continue;
+      const b = biomes[idx];
+      if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
+        continue;
+      if (b === BIOME.SEEP) {
+        seepTiles.push([tx, tz]);
+        continue;
+      }
+
+      const dIdx = districtTileIndex[idx];
+      const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+
+      if (dIdx >= 0) {
+        const d = districts[dIdx];
+        const bucket = districtTileBuckets[dIdx];
+        if (walkGrid[idx] === 1 && (b === BIOME.DIRT || b === BIOME.MARSH)) {
+          bucket.allTiles.push([tx, tz]);
+          if (Math.hypot(tx - d.cx, tz - d.cz) <= d.radius * 0.62) {
+            bucket.coreTiles.push([tx, tz]);
+          }
+          if (adjAsphalt) {
+            bucket.curbTiles.push([tx, tz]);
+          }
+        }
+        if (b === BIOME.MARSH && walkGrid[idx] === 1) {
+          marshTiles.push([tx, tz]);
+        }
+        continue;
+      }
+
+      // Frontier / open tactical battlefield tiles (strictly outside all condensed districts)
+      const dSpawn = minDistToSpawns(tx, tz, spawns);
+      const isOuterEdge = tx <= 10 || tx >= MAP_SIZE - 11 || tz <= 10 || tz >= MAP_SIZE - 11;
+      const isCorner = (tx <= 22 && tz <= 22) || (tx >= MAP_SIZE - 23 && tz >= MAP_SIZE - 23);
+      const nearCliff = hasAdjacentBiome(biomes, tx, tz, BIOME.CLIFF, 2);
+      const nearSeep =
+        hasAdjacentBiome(biomes, tx, tz, BIOME.SEEP, 2) || hasAdjacentBiome(biomes, tx, tz, BIOME.WATER, 2);
+      const nearMarsh = hasAdjacentBiome(biomes, tx, tz, BIOME.MARSH, 2);
+      const nearAsphalt = adjAsphalt || hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 2);
+      const nearConcrete = hasAdjacentBiome(biomes, tx, tz, BIOME.CONCRETE, 4);
+
+      if (b === BIOME.CLIFF) {
+        cliffSlopeTiles.push([tx, tz]);
+        if (isOuterEdge || isCorner) outerRidgeTiles.push([tx, tz]);
+      } else {
+        if ((isOuterEdge || isCorner) && dSpawn > 16) outerRidgeTiles.push([tx, tz]);
+        if (nearCliff) cliffRimTiles.push([tx, tz]);
+        if (nearSeep || (nearMarsh && b !== BIOME.MARSH)) riverbankTiles.push([tx, tz]);
+        if (b === BIOME.MARSH) marshTiles.push([tx, tz]);
+        if (adjAsphalt && walkGrid[idx] === 1) {
+          curbTiles.push([tx, tz]);
+        }
+        if (nearAsphalt) {
+          roadsideTiles.push([tx, tz]);
+        }
+        if ((nearConcrete || (dSpawn >= 12 && dSpawn <= 24)) && walkGrid[idx] === 1) {
+          baseRimTiles.push([tx, tz]);
+        }
+        if (b === BIOME.DIRT && walkGrid[idx] === 1) {
+          dirtScatterTiles.push([tx, tz]);
+        }
+      }
+    }
+  }
+
+  const shuffle = (arr) => {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = rng.int(0, i);
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+  };
+
+  shuffle(outerRidgeTiles);
+  shuffle(cliffSlopeTiles);
+  shuffle(cliffRimTiles);
+  shuffle(riverbankTiles);
+  shuffle(marshTiles);
+  shuffle(seepTiles);
+  shuffle(curbTiles);
+  shuffle(roadsideTiles);
+  shuffle(baseRimTiles);
+  shuffle(dirtScatterTiles);
+  for (const b of districtTileBuckets) {
+    shuffle(b.coreTiles);
+    shuffle(b.allTiles);
+    shuffle(b.curbTiles);
+  }
+
+  const farEnough = (type, tx, tz, minDist) => {
+    const wx = (tx + 0.5) * TILE_SIZE;
+    const wz = (tz + 0.5) * TILE_SIZE;
+    const cx = Math.floor(wx / cellSize);
+    const cz = Math.floor(wz / cellSize);
+    const range = Math.ceil(minDist / cellSize);
+    for (let dz = -range; dz <= range; dz++) {
+      for (let dx = -range; dx <= range; dx++) {
+        const bucket = propBuckets.get(bucketKey(cx + dx, cz + dz));
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const p = bucket[i];
+          if (type !== null && p.type !== type) continue;
+          if (Math.hypot(p.x - wx, p.z - wz) < minDist) return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  // Clean 2-tile walkable cross-alleys inside dense districts so units path smoothly
+  const isTacticalAvenue = (tx, tz) => (tx + 10) % 20 < 2 || (tz + 10) % 20 < 2;
+
+  // 1. Seed condensed district signature cores & ensure functional diversity inside every district
+  const seedFromDistrictList = (bucket, typeList, minDist, minScale, maxScale, allowImpassable = false) => {
+    const tiles = bucket.coreTiles.length > 0 ? bucket.coreTiles : bucket.allTiles;
+    let cursor = 0;
+    for (let tIdx = 0; tIdx < typeList.length && props.length < maxPropCap; tIdx++) {
+      const kind = typeList[tIdx];
+      const isFurn = STREET_FURNITURE_TYPES.has(kind);
+      let placed = false;
+      for (let tries = 0; tries < tiles.length && !placed; tries++) {
+        const [tx, tz] = tiles[(cursor + tries) % tiles.length];
+        if (!isFurn && isTacticalAvenue(tx, tz)) continue;
+        if (!canPlaceProp(tx, tz, allowImpassable, false, isFurn)) continue;
+        if (!farEnough(null, tx, tz, minDist)) continue;
+        const yaw = isFurn ? getCardinalRoadYaw(kind, tx, tz) : null;
+        addProp(kind, tx, tz, minScale, maxScale, yaw);
+        cursor = (cursor + tries + 1) % Math.max(1, tiles.length);
+        placed = true;
+      }
+    }
+  };
+
+  for (let di = 0; di < districts.length; di++) {
+    const d = districts[di];
+    const bucket = districtTileBuckets[di];
+    if (bucket.allTiles.length === 0) continue;
+
+    if (d.kind === 'megacity_core') {
+      seedFromDistrictList(bucket, MEGA_PLAZA_LANDMARKS, 3.6, 1.02, 1.32, false);
+      seedFromDistrictList(bucket, MEGA_TOWERS, 3.2, 1.08, 1.54, false);
+      seedFromDistrictList(bucket, MEGA_MID_BLOCKS, 3.0, 1.0, 1.42, false);
+    } else if (d.kind === 'industrial_hub') {
+      seedFromDistrictList(bucket, INDUSTRIAL_PROPS, 3.2, 1.0, 1.36, false);
+      seedFromDistrictList(bucket, INDUSTRIAL_ACCENTS, 3.0, 0.94, 1.24, false);
+    } else {
+      seedFromDistrictList(bucket, BIO_CIVIC_PROPS, 3.2, 0.98, 1.34, false);
+      seedFromDistrictList(bucket, BIO_CIVIC_ACCENTS, 3.0, 0.94, 1.22, false);
+    }
+
+    // Curb street furniture lining roads inside each district
+    const curbTarget = Math.round((d.kind === 'megacity_core' ? 36 : 22) * densityMult);
+    let curbCount = 0;
+    for (let i = 0; i < bucket.curbTiles.length && curbCount < curbTarget && props.length < maxPropCap; i++) {
+      const [tx, tz] = bucket.curbTiles[i];
+      if (!canPlaceProp(tx, tz, false, false, true)) continue;
+      if (!farEnough(null, tx, tz, 3.1)) continue;
+      const kind =
+        d.kind === 'megacity_core'
+          ? MEGA_STREET_ACCENTS[i % MEGA_STREET_ACCENTS.length]
+          : i % 3 === 0
+            ? 'streetLamp'
+            : i % 3 === 1
+              ? 'cyberFence'
+              : 'parkedCar';
+      const isFurn = STREET_FURNITURE_TYPES.has(kind);
+      addProp(kind, tx, tz, 0.92, 1.15, isFurn ? getCardinalRoadYaw(kind, tx, tz) : null);
+      curbCount++;
+    }
+  }
+
+  // 2. Super-Dense Condensed District Lot-Grid Infill (ONLY inside map.urbanDistricts!)
+  const hasPropInBox = (x0, z0, x1, z1) => {
+    const cx0 = Math.max(0, x0);
+    const cz0 = Math.max(0, z0);
+    const cx1 = Math.min(MAP_SIZE - 1, x1);
+    const cz1 = Math.min(MAP_SIZE - 1, z1);
+    for (let z = cz0; z <= cz1; z++) {
+      const row = z * MAP_SIZE;
+      for (let x = cx0; x <= cx1; x++) {
+        if (propTileMap[row + x]) return true;
+      }
+    }
+    return false;
+  };
+
+  const pickDistrictProp = (district, tx, tz) => {
+    const distRatio = Math.hypot(tx - district.cx, tz - district.cz) / Math.max(1, district.radius);
+    const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+    const roll = rng.next();
+
+    if (district.kind === 'megacity_core') {
+      if (adjAsphalt && roll < 0.24) {
+        const fk = MEGA_STREET_ACCENTS[rng.int(0, MEGA_STREET_ACCENTS.length - 1)];
+        const isFurn = STREET_FURNITURE_TYPES.has(fk);
+        return { kind: fk, minS: 0.92, maxS: 1.18, yaw: isFurn ? getCardinalRoadYaw(fk, tx, tz) : null };
+      }
+      if (distRatio < 0.56) {
+        if (roll < 0.16) {
+          const pk = MEGA_PLAZA_LANDMARKS[rng.int(0, MEGA_PLAZA_LANDMARKS.length - 1)];
+          return { kind: pk, minS: 1.02, maxS: 1.34, yaw: null };
+        }
+        const tk = MEGA_TOWERS[rng.int(0, MEGA_TOWERS.length - 1)];
+        return { kind: tk, minS: 1.06, maxS: 1.56, yaw: null };
+      }
+      if (roll < 0.52) {
+        const tk = MEGA_TOWERS[rng.int(0, MEGA_TOWERS.length - 1)];
+        return { kind: tk, minS: 0.98, maxS: 1.44, yaw: null };
+      }
+      const mk = MEGA_MID_BLOCKS[rng.int(0, MEGA_MID_BLOCKS.length - 1)];
+      return { kind: mk, minS: 0.96, maxS: 1.38, yaw: null };
+    }
+
+    if (district.kind === 'industrial_hub') {
+      if (adjAsphalt && roll < 0.2) {
+        const fk = ['streetLamp', 'cyberFence', 'parkedCar'][rng.int(0, 2)];
+        return { kind: fk, minS: 0.92, maxS: 1.14, yaw: getCardinalRoadYaw(fk, tx, tz) };
+      }
+      if (roll < 0.85) {
+        const ik = INDUSTRIAL_PROPS[rng.int(0, INDUSTRIAL_PROPS.length - 1)];
+        return { kind: ik, minS: 0.96, maxS: 1.36, yaw: null };
+      }
+      const ak = INDUSTRIAL_ACCENTS[rng.int(0, INDUSTRIAL_ACCENTS.length - 1)];
+      const isFurn = STREET_FURNITURE_TYPES.has(ak);
+      return { kind: ak, minS: 0.92, maxS: 1.24, yaw: isFurn ? getCardinalRoadYaw(ak, tx, tz) : null };
+    }
+
+    // bio_civic
+    if (adjAsphalt && roll < 0.18) {
+      const fk = ['streetLamp', 'cyberFence', 'solarMarketCanopy', 'transitHubPavilion'][rng.int(0, 3)];
+      const isFurn = STREET_FURNITURE_TYPES.has(fk);
+      return { kind: fk, minS: 0.92, maxS: 1.18, yaw: isFurn ? getCardinalRoadYaw(fk, tx, tz) : null };
+    }
+    if (roll < 0.84) {
+      const bk = BIO_CIVIC_PROPS[rng.int(0, BIO_CIVIC_PROPS.length - 1)];
+      return { kind: bk, minS: 0.94, maxS: 1.36, yaw: null };
+    }
+    const ak = BIO_CIVIC_ACCENTS[rng.int(0, BIO_CIVIC_ACCENTS.length - 1)];
+    const isFurn = STREET_FURNITURE_TYPES.has(ak);
+    return { kind: ak, minS: 0.92, maxS: 1.22, yaw: isFurn ? getCardinalRoadYaw(ak, tx, tz) : null };
+  };
+
+  const districtBudget = Math.min(
+    Math.round(maxPropCap * 0.67),
+    densityMult < 0.65 ? 1450 : densityMult > 0.95 ? 3050 : 2750
+  );
+
+  const lotStride = densityMult < 0.65 ? 3 : 2;
+  const lotMinDist = densityMult < 0.65 ? 3.2 : densityMult > 0.95 ? 1.98 : 2.15;
+  const lotCoords = [];
+  for (let di = 0; di < districts.length; di++) {
+    const d = districts[di];
+    const x0 = Math.max(3, d.cx - d.radius);
+    const x1 = Math.min(MAP_SIZE - 4, d.cx + d.radius);
+    const z0 = Math.max(3, d.cz - d.radius);
+    const z1 = Math.min(MAP_SIZE - 4, d.cz + d.radius);
+    for (let gz = z0; gz <= z1; gz += lotStride) {
+      for (let gx = x0; gx <= x1; gx += lotStride) {
+        if ((gx - d.cx) ** 2 + (gz - d.cz) ** 2 <= d.radius * d.radius) {
+          lotCoords.push([gx, gz, di]);
+        }
+      }
+    }
+  }
+  shuffle(lotCoords);
+
+  const span = lotStride - 1;
+  for (let i = 0; i < lotCoords.length && props.length < districtBudget; i++) {
+    const [gx, gz, di] = lotCoords[i];
+    if (hasPropInBox(gx, gz, gx + span, gz + span)) continue;
+
+    const cands = [];
+    for (let dz = 0; dz <= span; dz++) {
+      for (let dx = 0; dx <= span; dx++) {
+        const tx = gx + dx;
+        const tz = gz + dz;
+        if (districtTileIndex[tz * MAP_SIZE + tx] !== di) continue;
+        if (!canPlaceProp(tx, tz, false, false)) continue;
+        const b = biomes[tz * MAP_SIZE + tx];
+        if (b !== BIOME.DIRT && b !== BIOME.MARSH) continue;
+        if (isTacticalAvenue(tx, tz)) continue;
+        cands.push([tx, tz]);
+      }
+    }
+    if (cands.length === 0) continue;
+
+    const startIdx = rng.int(0, cands.length - 1);
+    for (let k = 0; k < cands.length; k++) {
+      const [tx, tz] = cands[(startIdx + k) % cands.length];
+      if (!farEnough(null, tx, tz, lotMinDist)) continue;
+      const spec = pickDistrictProp(districts[di], tx, tz);
+      addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+      break;
+    }
+  }
+
+  // Second tight district infill pass inside megacity_core / industrial_hub / bio_civic so cores feel super dense
+  if (props.length < districtBudget) {
+    const tightMinDist = densityMult < 0.65 ? 2.65 : 1.95;
+    for (let di = 0; di < districts.length && props.length < districtBudget; di++) {
+      const tiles = districtTileBuckets[di].allTiles;
+      for (let i = 0; i < tiles.length && props.length < districtBudget; i++) {
+        const [tx, tz] = tiles[i];
+        if (!canPlaceProp(tx, tz, false, false)) continue;
+        if (isTacticalAvenue(tx, tz)) continue;
+        if (!farEnough(null, tx, tz, tightMinDist)) continue;
+        const spec = pickDistrictProp(districts[di], tx, tz);
+        addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+      }
+    }
+  }
+
+  // 3. Sparse Open Tactical Battlefields / Frontier Sectors (OUTSIDE districts — ZERO skyscrapers!)
+  const addFrontierPool = (
+    kind,
+    pools,
+    targetCount,
+    minDist,
+    minScale,
+    maxScale,
+    allowImpassable = false,
+    allowNearCrystal = false
+  ) => {
+    const cap = scaleCount(targetCount);
+    let count = 0;
+    const isFurn = STREET_FURNITURE_TYPES.has(kind);
+    for (const pool of pools) {
+      for (let i = 0; i < pool.length && count < cap && props.length < maxPropCap; i++) {
+        const [tx, tz] = pool[i];
+        if (districtTileIndex[tz * MAP_SIZE + tx] >= 0) continue;
+        if (!canPlaceProp(tx, tz, allowImpassable, false, allowNearCrystal)) continue;
+        if (!farEnough(kind, tx, tz, minDist)) continue;
+        if (!farEnough(null, tx, tz, Math.min(4.2, minDist * 0.45))) continue;
+        const yaw = isFurn ? getCardinalRoadYaw(kind, tx, tz) : null;
+        addProp(kind, tx, tz, minScale, maxScale, yaw);
+        count++;
+      }
+    }
+  };
+
+  // Enriched roadside hardware & highway structures along avenues & base rims (ZERO skyscrapers)
+  addFrontierPool('streetLamp', [curbTiles, baseRimTiles, roadsideTiles], 120, 9.0, 0.94, 1.12, false, true);
+  addFrontierPool('cyberFence', [curbTiles, baseRimTiles, roadsideTiles], 90, 9.5, 0.94, 1.15, false, true);
+  addFrontierPool('parkedCar', [curbTiles, baseRimTiles, roadsideTiles], 78, 10.0, 0.92, 1.12, false, true);
+  addFrontierPool('holoBillboard', [baseRimTiles, roadsideTiles, cliffRimTiles], 38, 13.5, 0.95, 1.28, false, false);
+  addFrontierPool('neonSign', [baseRimTiles, roadsideTiles, cliffRimTiles], 40, 12.5, 0.95, 1.32, false, false);
+  addFrontierPool('highwayCloverleaf', [roadsideTiles, dirtScatterTiles], 22, 20.0, 0.96, 1.24, false, false);
+  addFrontierPool(
+    'ruinedOverpass',
+    [baseRimTiles, roadsideTiles, cliffRimTiles, dirtScatterTiles],
+    34,
+    14.0,
+    0.98,
+    1.32,
+    false,
+    false
+  );
+  addFrontierPool(
+    'pipeBridge',
+    [baseRimTiles, roadsideTiles, riverbankTiles, cliffRimTiles],
+    36,
+    13.5,
+    0.95,
+    1.32,
+    false,
+    false
+  );
+
+  // Frontier utility & tactical outposts across plains, base perimeters & ridges
+  addFrontierPool(
+    'solarConcentrator',
+    [baseRimTiles, dirtScatterTiles, cliffRimTiles, outerRidgeTiles],
+    68,
+    10.5,
+    0.96,
+    1.3,
+    false,
+    false
+  );
+  addFrontierPool(
+    'radarDishArray',
+    [outerRidgeTiles, cliffRimTiles, cliffSlopeTiles, dirtScatterTiles],
+    46,
+    13.0,
+    0.98,
+    1.34,
+    true,
+    false
+  );
+  addFrontierPool(
+    'waterTankGantry',
+    [baseRimTiles, riverbankTiles, roadsideTiles, dirtScatterTiles],
+    46,
+    12.0,
+    0.95,
+    1.28,
+    false,
+    false
+  );
+  addFrontierPool(
+    'cyberCrateCluster',
+    [baseRimTiles, roadsideTiles, dirtScatterTiles],
+    60,
+    10.5,
+    0.92,
+    1.26,
+    false,
+    false
+  );
+
+  // Non-skyscraper cyberpunk infrastructure & civic outskirts (~30% richer frontier around bases & roads)
+  const poolByName = {
+    baseRim: baseRimTiles,
+    roadside: roadsideTiles,
+    dirtScatter: dirtScatterTiles,
+    riverbank: riverbankTiles,
+    cliffRim: cliffRimTiles,
+    curb: curbTiles,
+    outerRidge: outerRidgeTiles,
+  };
+  for (const [kind, poolNames, targetCount, minDist] of FRONTIER_OUTSKIRT_SPECS) {
+    addFrontierPool(
+      kind,
+      poolNames.map((n) => poolByName[n]),
+      targetCount,
+      minDist,
+      0.94,
+      1.26,
+      false,
+      false
+    );
+  }
+
+  // River/chasm islets (acidIslet) & overhead drones (skyDrone)
+  const isletCap = scaleCount(44);
+  let isletCount = 0;
+  for (const pool of [seepTiles, marshTiles]) {
+    for (let i = 0; i < pool.length && isletCount < isletCap && props.length < maxPropCap; i++) {
+      const [tx, tz] = pool[i];
+      if (!canPlaceProp(tx, tz, true, true, true) || !farEnough('acidIslet', tx, tz, 6.2)) continue;
+      addProp('acidIslet', tx, tz, 0.9, 1.42);
+      isletCount++;
+    }
+  }
+  if (isletCount === 0 && !allowSparseDry) {
+    for (let i = 0; i < dirtScatterTiles.length && isletCount < 3 && props.length < maxPropCap; i++) {
+      const [tx, tz] = dirtScatterTiles[i];
+      if (!canPlaceProp(tx, tz, false, false, true)) continue;
+      addProp('acidIslet', tx, tz, 0.9, 1.25);
+      isletCount++;
+    }
+  }
+
+  const skyCap = scaleCount(38);
+  let skyCount = 0;
+  for (const pool of [seepTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
+    for (let i = 0; i < pool.length && skyCount < skyCap && props.length < maxPropCap; i++) {
+      const [tx, tz] = pool[i];
+      if (!canPlaceProp(tx, tz, true, true, true) || !farEnough('skyDrone', tx, tz, 11.5)) continue;
+      addProp('skyDrone', tx, tz, 1.0, 1.36);
+      skyCount++;
+    }
+  }
+
+  // Geological crags along cliff slopes & outer ridges
+  const cragCap = scaleCount(112);
+  let cragCount = 0;
+  for (const pool of [cliffSlopeTiles, cliffRimTiles, ...(isLegacy2P ? [] : [outerRidgeTiles])]) {
+    for (let i = 0; i < pool.length && cragCount < cragCap && props.length < maxPropCap; i++) {
+      const [tx, tz] = pool[i];
+      if (!canPlaceProp(tx, tz, true, false) || !farEnough('rockCrag', tx, tz, 5.2)) continue;
+      addProp('rockCrag', tx, tz, 0.9, 1.45);
+      cragCount++;
+    }
+  }
+
+  // Natural frontier trees, moss bushes & spore ferns (keeping open battlefield lanes clear!)
+  const treeCap = scaleCount(300);
+  let treeCount = 0;
+  for (const pool of [riverbankTiles, cliffRimTiles, marshTiles, baseRimTiles, dirtScatterTiles]) {
+    const cap = scaleCount(pool === riverbankTiles ? 90 : 66);
+    let here = 0;
+    for (let i = 0; i < pool.length && here < cap && treeCount < treeCap && props.length < maxPropCap; i++) {
+      const [tx, tz] = pool[i];
+      if (!canPlaceProp(tx, tz, true, false)) continue;
+      if (!farEnough('treeCluster', tx, tz, pool === dirtScatterTiles ? 7.6 : 4.8)) continue;
+      addProp('treeCluster', tx, tz, 0.92, 1.52);
+      treeCount++;
+      here++;
+    }
+  }
+
+  const fernCap = scaleCount(130);
+  let fernCount = 0;
+  for (const pool of [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])]) {
+    for (let i = 0; i < pool.length && fernCount < fernCap && props.length < maxPropCap; i++) {
+      const [tx, tz] = pool[i];
+      if (!canPlaceProp(tx, tz, false, false, true) || !farEnough('sporeFern', tx, tz, 5.5)) continue;
+      addProp('sporeFern', tx, tz, 0.85, 1.38);
+      fernCount++;
+    }
+  }
+
+  const bushCap = scaleCount(178);
+  let bushCount = 0;
+  for (const pool of [marshTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
+    for (let i = 0; i < pool.length && bushCount < bushCap && props.length < maxPropCap; i++) {
+      const [tx, tz] = pool[i];
+      if (!canPlaceProp(tx, tz, false, false, true) || !farEnough('bushMoss', tx, tz, 5.5)) continue;
+      addProp('bushMoss', tx, tz, 0.82, 1.36);
+      bushCount++;
+    }
+  }
+
+  if (anchorClearSet.size > 0) {
+    let writeIdx = 0;
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      const tile = map.worldToTile(p.x, p.z);
+      if (!anchorClearSet.has(tile.tz * MAP_SIZE + tile.tx)) {
+        props[writeIdx++] = p;
+      }
+    }
+    props.length = writeIdx;
+  }
+}

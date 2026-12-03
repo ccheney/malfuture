@@ -1,0 +1,341 @@
+/* =========================================================
+   Responsive Adjustments
+   ========================================================= */
+@media (max-width: 1180px) {
+  .top-left-hud {
+    max-width: calc(100vw - 660px);
+  }
+}
+
+@media (max-width: 920px) {
+  .lobby-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .option-grid.three-col,
+  .option-grid.two-col,
+  .help-grid,
+  .stats-grid,
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+  .tech-inspector {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tech-insp-right {
+    align-items: flex-start;
+  }
+}
+
+/* =========================================================
+   Mobile / Narrow Screen Desktop Redirect Gate
+   ========================================================= */
+.mobile-gate {
+  display: none;
+}
+
+.mobile-gate-card {
+  max-inline-size: 460px;
+  inline-size: 100%;
+  min-block-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-mid);
+  background: linear-gradient(180deg, var(--panel-top), var(--panel-bot));
+  box-shadow:
+    0 22px 60px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(44, 246, 255, 0.14);
+}
+
+.mobile-gate-hero {
+  position: relative;
+  border-bottom: 1px solid var(--line-dim);
+  background: var(--void);
+}
+
+.mobile-gate-art {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 1200 / 630;
+  object-fit: cover;
+}
+
+.mobile-gate-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 40%, rgba(11, 17, 26, 0.92) 100%);
+  pointer-events: none;
+}
+
+.mobile-gate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px 22px;
+}
+
+.mobile-gate-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 1rem + 4vw, 2.4rem);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  text-wrap: balance;
+  color: #f4f8ff;
+  text-shadow: 0 2px 14px rgba(44, 246, 255, 0.25);
+}
+
+.mobile-gate-copy {
+  margin: 0;
+  font-size: clamp(0.875rem, 0.82rem + 0.4vw, 0.98rem);
+  line-height: 1.5;
+  color: var(--chalk);
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+.mobile-gate-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mobile-spec-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.08);
+  border: 1px solid rgba(44, 246, 255, 0.34);
+  padding: 4px 8px;
+}
+
+.mobile-url-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  background: var(--steel-deep);
+  border: 1px solid var(--line-dim);
+}
+
+.mobile-url-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--amber);
+}
+
+.mobile-url-text {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--chalk);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.mobile-copy-btn {
+  inline-size: 100%;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  justify-content: center;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+@media (max-width: 960px), (pointer: coarse) and (max-height: 540px) {
+  html,
+  body {
+    height: auto;
+    min-block-size: 100dvh;
+    overflow-y: auto;
+    overflow-wrap: break-word;
+  }
+
+  #app,
+  dialog.comic-dialog,
+  dialog.comic-dialog[open] {
+    display: none !important;
+  }
+
+  .mobile-gate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 100dvh;
+    padding: max(20px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+      max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+    background:
+      radial-gradient(circle at 50% 15%, rgba(44, 246, 255, 0.14), transparent 55%),
+      radial-gradient(circle at 80% 85%, rgba(232, 76, 61, 0.1), transparent 50%), var(--void);
+  }
+}
+
+/* =========================================================
+   Population Cap Telemetry, Build Card Pop Badges & Yard Tiers
+   ========================================================= */
+.res-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(124, 178, 218, 0.14);
+}
+
+.res-pop-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted-txt);
+}
+
+.res-pop-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--viridian);
+}
+
+.res-pop-row.is-warn .res-pop-label,
+.res-pop-row.is-warn .res-pop-val,
+.res-pop-val.is-warn {
+  color: var(--amber);
+}
+
+.res-pop-row.is-full .res-pop-label,
+.res-pop-row.is-full .res-pop-val,
+.res-pop-val.is-full {
+  color: var(--danger);
+  text-shadow: 0 0 8px rgba(255, 71, 87, 0.38);
+}
+
+.prod-pop-badge {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  z-index: 3;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 8px;
+  font-weight: 800;
+  background: rgba(5, 8, 13, 0.88);
+  color: #a9f6ff;
+  border: 1px solid rgba(44, 246, 255, 0.35);
+  padding: 0 4px;
+  line-height: 1.35;
+}
+
+.prod-pop-badge.is-capped {
+  color: #ffb8bf;
+  border-color: rgba(255, 71, 87, 0.72);
+  background: rgba(66, 17, 24, 0.92);
+}
+
+.prod-pop-cap-tag {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 22px;
+  z-index: 4;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  letter-spacing: 0.03em;
+  color: #ffd5d8;
+  background: rgba(94, 20, 30, 0.94);
+  border: 1px solid rgba(255, 71, 87, 0.82);
+  padding: 2px 3px;
+  pointer-events: none;
+}
+
+.prod-pop-cap-tag[hidden] {
+  display: none;
+}
+
+.prod-card.is-pop-capped {
+  opacity: 0.56;
+  border-color: rgba(255, 71, 87, 0.55);
+  cursor: not-allowed;
+  filter: grayscale(0.35);
+}
+
+.info-cost-chip.pop {
+  color: var(--viridian);
+}
+
+.cargo-fill.alloy {
+  background: linear-gradient(90deg, #b86022 0%, #f5b93b 100%);
+}
+
+.yard-upgrade-btn {
+  background: linear-gradient(180deg, rgba(44, 246, 255, 0.16) 0%, rgba(16, 76, 98, 0.28) 100%);
+  border-color: rgba(44, 246, 255, 0.58);
+  color: #dcfaff;
+}
+
+.yard-upgrade-btn:hover:not(:disabled) {
+  border-color: var(--voltaic);
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(44, 246, 255, 0.28);
+}
+
+.yard-upgrade-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.yard-upgrade-status {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 148px;
+  padding: 3px 6px;
+  background: rgba(5, 8, 13, 0.84);
+  border: 1px solid rgba(44, 246, 255, 0.42);
+}
+
+.yard-upgrade-label {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--voltaic);
+}
+
+.yard-upgrade-track {
+  height: 5px;
+  width: 100%;
+  background: var(--steel-deep);
+  border: 1px solid var(--line-dim);
+  overflow: hidden;
+}
+
+.yard-upgrade-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #1db4d8 0%, #2cf6ff 100%);
+  transition: width 90ms linear;
+}
+
+.yard-max-badge {
+  background: rgba(245, 185, 59, 0.16);
+  border-color: rgba(245, 185, 59, 0.58);
+  color: var(--amber);
+  letter-spacing: 0.05em;
+}

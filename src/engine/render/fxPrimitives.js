@@ -1,0 +1,691 @@
+/**
+ * Dynamic FX geometry batch primitives (quads, lines, billboards, vertical columns, radar discs),
+ * construction scaffolding animation, tactical map markers (salvage relays, scrap ticks, yard brackets,
+ * recon discs, satellite sweep, UI ripples/order markers), and FX overlay GL draw pass.
+ */
+
+import { TILE_SIZE, clamp } from '../math.js';
+import { PALETTE } from '../../assets/palette.js';
+import { BUILDINGS } from '../../game/config.js';
+import { VERTEX_STRIDE_FLOATS } from '../gl.js';
+
+export const fxPrimitivesMethods = {
+  _getFactionFxPalette(faction = 'ironbloom') {
+    if (faction === 'glassbone') {
+      return {
+        primary: [0.16, 0.92, 1.0],
+        core: [0.8, 0.98, 1.0],
+        trail: [0.1, 0.58, 1.0],
+      };
+    }
+    if (faction === 'chitin') {
+      return {
+        primary: [0.78, 0.26, 1.0],
+        core: [0.64, 1.0, 0.22],
+        trail: [0.78, 0.26, 1.0],
+      };
+    }
+    return {
+      primary: [1.0, 0.6, 0.14],
+      core: [1.0, 0.9, 0.44],
+      trail: [0.96, 0.44, 0.1],
+    };
+  },
+
+  _ensureFxCapacity(extraVerts, extraIndices) {
+    if (this._fxVertCount + extraVerts > this._fxVerts.length / VERTEX_STRIDE_FLOATS) {
+      const next = new Float32Array(this._fxVerts.length * 2);
+      next.set(this._fxVerts);
+      this._fxVerts = next;
+    }
+    if (this._fxIndexCount + extraIndices > this._fxIndices.length) {
+      const next = new Uint32Array(this._fxIndices.length * 2);
+      next.set(this._fxIndices);
+      this._fxIndices = next;
+    }
+  },
+
+  _pushFxVert(x, y, z, u, v, r, g, b, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0) {
+    const o = this._fxVertCount * VERTEX_STRIDE_FLOATS;
+    const arr = this._fxVerts;
+    arr[o] = x;
+    arr[o + 1] = y;
+    arr[o + 2] = z;
+    arr[o + 3] = skipDepth;
+    arr[o + 4] = paramY;
+    arr[o + 5] = paramZ;
+    arr[o + 6] = u;
+    arr[o + 7] = v;
+    arr[o + 8] = r;
+    arr[o + 9] = g;
+    arr[o + 10] = b;
+    arr[o + 11] = emissive;
+    arr[o + 12] = alpha;
+    arr[o + 13] = mode;
+    return this._fxVertCount++;
+  },
+
+  _pushFxQuad(p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0) {
+    this._ensureFxCapacity(4, 6);
+    const v0 = this._pushFxVert(
+      p0[0],
+      p0[1],
+      p0[2],
+      0,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v1 = this._pushFxVert(
+      p1[0],
+      p1[1],
+      p1[2],
+      1,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v2 = this._pushFxVert(
+      p2[0],
+      p2[1],
+      p2[2],
+      1,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v3 = this._pushFxVert(
+      p3[0],
+      p3[1],
+      p3[2],
+      0,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const idx = this._fxIndices;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v1;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v3;
+  },
+
+  _pushRadarDisc(cx, cy, cz, radius, col, emissive, alpha, sweepSpeed = 1.25, sweepPhase = 0.0) {
+    this._pushFxQuad(
+      [cx - radius, cy, cz - radius],
+      [cx + radius, cy, cz - radius],
+      [cx + radius, cy, cz + radius],
+      [cx - radius, cy, cz + radius],
+      col,
+      emissive,
+      alpha,
+      7.0,
+      1,
+      sweepSpeed,
+      sweepPhase
+    );
+  },
+
+  _pushRadarContactPings(sim, cx, cz, radius, sweepAngle, camera) {
+    const r2 = radius * radius;
+    const TWO_PI = Math.PI * 2;
+    const emitBlip = (ex, ez, isBuilding) => {
+      const dx = ex - cx;
+      const dz = ez - cz;
+      if (dx * dx + dz * dz > r2) return;
+      const ang = Math.atan2(dz, dx);
+      let delta = (sweepAngle - ang) % TWO_PI;
+      if (delta < 0) delta += TWO_PI;
+      if (delta > 1.35) return;
+
+      const glow = Math.exp(-delta * 2.2) * (1.0 - clamp((delta - 1.0) / 0.35, 0, 1));
+      if (glow < 0.08) return;
+      const by = this.sampleTerrainHeight(ex, ez) + (isBuilding ? 1.4 : 0.85);
+      const pingR = (isBuilding ? 1.05 : 0.72) * (0.75 + (1.0 - glow) * 0.55);
+      // Bright phosphor contact blip + expanding target ring
+      this._pushBillboardQuad(
+        ex,
+        by,
+        ez,
+        0.42 * (0.6 + 0.5 * glow),
+        0.42 * (0.6 + 0.5 * glow),
+        camera,
+        PALETTE.fx.attackRed,
+        2.2,
+        glow * 0.95,
+        1.0
+      );
+      this._pushFxQuad(
+        [ex - pingR, by - 0.55, ez - pingR],
+        [ex + pingR, by - 0.55, ez - pingR],
+        [ex + pingR, by - 0.55, ez + pingR],
+        [ex - pingR, by - 0.55, ez + pingR],
+        PALETTE.fx.attackRed,
+        1.8,
+        glow * 0.85,
+        3.0,
+        1
+      );
+    };
+
+    const units = sim?.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.dead || u.hp <= 0 || this._isFriendlyTeam(sim, u.team)) continue;
+      emitBlip(u.x ?? 0, u.z ?? 0, false);
+    }
+    const buildings = sim?.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.dead || b.hp <= 0 || this._isFriendlyTeam(sim, b.team)) continue;
+      emitBlip(b.x ?? 0, b.z ?? 0, true);
+    }
+  },
+
+  _pushGroundLine(ax, ay, az, bx, by, bz, halfWidth, col, emissive, alpha, skipDepth = 0) {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz) || 1;
+    const px = (-dz / len) * halfWidth;
+    const pz = (dx / len) * halfWidth;
+    this._pushFxQuad(
+      [ax - px, ay, az - pz],
+      [ax + px, ay, az + pz],
+      [bx + px, by, bz + pz],
+      [bx - px, by, bz - pz],
+      col,
+      emissive,
+      alpha,
+      0.0,
+      skipDepth
+    );
+  },
+
+  _pushBillboardQuad(cx, cy, cz, halfW, halfH, camera, col, emissive, alpha, mode) {
+    // Extract camera right & up vectors from view matrix rows
+    const v = camera.view;
+    const rx = v[0],
+      ry = v[4],
+      rz = v[8];
+    const ux = v[1],
+      uy = v[5],
+      uz = v[9];
+    this._pushFxQuad(
+      [cx - rx * halfW - ux * halfH, cy - ry * halfW - uy * halfH, cz - rz * halfW - uz * halfH],
+      [cx + rx * halfW - ux * halfH, cy + ry * halfW - uy * halfH, cz + rz * halfW - uz * halfH],
+      [cx + rx * halfW + ux * halfH, cy + ry * halfW + uy * halfH, cz + rz * halfW + uz * halfH],
+      [cx - rx * halfW + ux * halfH, cy - ry * halfW + uy * halfH, cz - rz * halfW + uz * halfH],
+      col,
+      emissive,
+      alpha,
+      mode,
+      0
+    );
+  },
+
+  _pushVerticalColumn(cx, baseY, cz, height, halfW, camera, col, emissive, alpha) {
+    const v = camera.view;
+    const rx = v[0];
+    const rz = v[8];
+    const hLen = Math.hypot(rx, rz) || 1;
+    const hx = (rx / hLen) * halfW;
+    const hz = (rz / hLen) * halfW;
+    this._pushFxQuad(
+      [cx - hx, baseY, cz - hz],
+      [cx + hx, baseY, cz + hz],
+      [cx + hx, baseY + height, cz + hz],
+      [cx - hx, baseY + height, cz - hz],
+      col,
+      emissive,
+      alpha,
+      6.0,
+      0
+    );
+  },
+
+  _pushConstructionFx(sim, camera, time, fxBounds) {
+    // 2b. Per-Faction On-Ground Building Construction Animation (scaffolding lasers + rising scan plane + sparks)
+    const buildings = sim?.buildings || [];
+    const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
+
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
+      const buildProg = b.buildProgress ?? (b.built === false ? 0.5 : 1.0);
+      if (buildProg >= 1.0) continue;
+
+      const def = BUILDINGS[b.type] || { w: 2, h: 2 };
+      const bwTiles = b.w ?? def.w;
+      const bhTiles = b.h ?? def.h;
+      const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - bwTiles * 0.5);
+      const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - bhTiles * 0.5);
+      const wx = b.x ?? (btx + bwTiles * 0.5) * TILE_SIZE;
+      const wz = b.z ?? (btz + bhTiles * 0.5) * TILE_SIZE;
+      const padMargin = Math.max(bwTiles, bhTiles) * TILE_SIZE + 4.0;
+      if (wx + padMargin < fxMinX || wx - padMargin > fxMaxX || wz + padMargin < fxMinZ || wz - padMargin > fxMaxZ)
+        continue;
+      if (!this._isFriendlyTeam(sim, b.team) && !this._isBuildingExplored(sim, btx, btz, bwTiles, bhTiles)) continue;
+
+      const teamFaction = b.faction || sim?.teams?.[b.team]?.faction || 'ironbloom';
+      const fPal = this._getFactionFxPalette(teamFaction);
+      const groundY = b.y ?? this.sampleTerrainHeight(wx, wz);
+      const hw = bwTiles * TILE_SIZE * 0.5 + 0.18;
+      const hh = bhTiles * TILE_SIZE * 0.5 + 0.18;
+      const estHeight = Math.max(
+        2.6,
+        Math.min(
+          6.2,
+          Math.max(bwTiles, bhTiles) * 1.12 +
+            (b.type === 'superweapon' || b.type === 'obelisk' || b.type === 'radar' || b.type === 'tech' ? 1.8 : 0.7)
+        )
+      );
+      const pulse = 0.72 + 0.28 * Math.sin(time * 8.5 + i * 1.7);
+      const padY = groundY + 0.1;
+      const topY = groundY + estHeight;
+      const scanY = groundY + 0.14 + buildProg * estHeight;
+
+      const c0 = [wx - hw, padY, wz - hh];
+      const c1 = [wx + hw, padY, wz - hh];
+      const c2 = [wx + hw, padY, wz + hh];
+      const c3 = [wx - hw, padY, wz + hh];
+
+      // Glowing foundation perimeter pad + crisp outer border lines
+      this._pushFxQuad(c0, c1, c2, c3, fPal.primary, 1.15, 0.22 * pulse, 4.0, 1);
+      this._pushGroundLine(c0[0], padY, c0[2], c1[0], padY, c1[2], 0.1, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c1[0], padY, c1[2], c2[0], padY, c2[2], 0.1, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c2[0], padY, c2[2], c3[0], padY, c3[2], 0.1, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c3[0], padY, c3[2], c0[0], padY, c0[2], 0.1, fPal.primary, 1.5, 0.85, 1);
+
+      // 4 vertical holographic laser-scaffolding corner beams + top gantry frame
+      const corners = [
+        [wx - hw, wz - hh],
+        [wx + hw, wz - hh],
+        [wx + hw, wz + hh],
+        [wx - hw, wz + hh],
+      ];
+      for (let c = 0; c < 4; c++) {
+        const [cx, cz] = corners[c];
+        this._pushVerticalColumn(cx, padY, cz, estHeight, 0.12, camera, fPal.primary, 1.85, 0.78);
+        this._pushBillboardQuad(cx, padY + 0.08, cz, 0.34, 0.34, camera, fPal.core, 2.0, 0.9, 1.0);
+        this._pushBillboardQuad(cx, scanY, cz, 0.38 * pulse, 0.38 * pulse, camera, fPal.core, 2.2, 0.95, 1.0);
+      }
+      // Subtle top gantry frame
+      this._pushGroundLine(wx - hw, topY, wz - hh, wx + hw, topY, wz - hh, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(wx + hw, topY, wz - hh, wx + hw, topY, wz + hh, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(wx + hw, topY, wz + hh, wx - hw, topY, wz + hh, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(wx - hw, topY, wz + hh, wx - hw, topY, wz - hh, 0.06, fPal.primary, 1.3, 0.42, 0);
+
+      // Horizontal rising construction laser-weld / nano-print scan plane
+      this._pushFxQuad(
+        [wx - hw, scanY, wz - hh],
+        [wx + hw, scanY, wz - hh],
+        [wx + hw, scanY, wz + hh],
+        [wx - hw, scanY, wz + hh],
+        fPal.core,
+        1.55,
+        0.22 + 0.1 * pulse,
+        0.0,
+        0
+      );
+      this._pushGroundLine(wx - hw, scanY, wz - hh, wx + hw, scanY, wz - hh, 0.09, fPal.core, 2.1, 0.96, 0);
+      this._pushGroundLine(wx + hw, scanY, wz - hh, wx + hw, scanY, wz + hh, 0.09, fPal.core, 2.1, 0.96, 0);
+      this._pushGroundLine(wx + hw, scanY, wz + hh, wx - hw, scanY, wz + hh, 0.09, fPal.core, 2.1, 0.96, 0);
+      this._pushGroundLine(wx - hw, scanY, wz + hh, wx - hw, scanY, wz - hh, 0.09, fPal.core, 2.1, 0.96, 0);
+
+      // Dual sweeping laser welder / nano-printer beams traveling across the rising scan plane
+      const sweepU = Math.sin(time * 3.1 + i * 2.3) * (hw * 0.85);
+      const sweepV = Math.cos(time * 2.7 + i * 1.9) * (hh * 0.85);
+      this._pushGroundLine(
+        wx + sweepU,
+        scanY + 0.03,
+        wz - hh,
+        wx + sweepU,
+        scanY + 0.03,
+        wz + hh,
+        0.08,
+        fPal.core,
+        2.3,
+        0.92,
+        0
+      );
+      this._pushGroundLine(
+        wx - hw,
+        scanY + 0.03,
+        wz + sweepV,
+        wx + hw,
+        scanY + 0.03,
+        wz + sweepV,
+        0.08,
+        fPal.primary,
+        2.0,
+        0.86,
+        0
+      );
+
+      // Faction-themed active weld / voxel / bio-tendril sparks at the beam intersection & perimeter
+      const ix = wx + sweepU;
+      const iz = wz + sweepV;
+      this._pushBillboardQuad(ix, scanY + 0.08, iz, 0.56 * pulse, 0.56 * pulse, camera, fPal.core, 2.4, 0.96, 1.0);
+      for (let sp = 0; sp < 5; sp++) {
+        const ang = time * (9.5 + sp * 2.1) + sp * 1.25 + i;
+        const dist = 0.25 + ((sp * 0.31 + time * 1.4) % 0.95);
+        const sx = ix + Math.cos(ang) * dist;
+        const sz = iz + Math.sin(ang) * dist;
+        const sy =
+          teamFaction === 'ironbloom'
+            ? scanY + 0.28 - dist * 0.55
+            : teamFaction === 'glassbone'
+              ? scanY + 0.08 + dist * 0.55
+              : scanY + Math.sin(ang * 1.6) * 0.35;
+        const spCol = sp % 2 === 0 ? fPal.core : fPal.primary;
+        this._pushBillboardQuad(sx, Math.max(padY, sy), sz, 0.2, 0.2, camera, spCol, 2.2, 0.9, 1.0);
+      }
+
+      // Throttled live physics sparks emitted into particle pool
+      if (this._randP() < 0.32) {
+        const ang = this._randP() * Math.PI * 2;
+        const spd = 1.6 + this._randP() * 2.8;
+        const vy =
+          teamFaction === 'ironbloom'
+            ? 2.2 + this._randP() * 2.4
+            : teamFaction === 'glassbone'
+              ? 1.5 + this._randP() * 2.2
+              : 1.0 + this._randP() * 1.8;
+        const gravity = teamFaction === 'ironbloom' ? 9.5 : teamFaction === 'glassbone' ? -0.6 : 1.8;
+        const pCol = this._randP() > 0.45 ? fPal.core : fPal.primary;
+        const maxLife = 0.34 + this._randP() * 0.28;
+        const sz = teamFaction === 'glassbone' ? 0.19 : 0.15;
+        this._pushParticle({
+          kind: 'spark',
+          x: ix,
+          y: scanY + 0.08,
+          z: iz,
+          vx: Math.cos(ang) * spd,
+          vy,
+          vz: Math.sin(ang) * spd,
+          size: sz,
+          endSize: sz * 0.35,
+          life: maxLife,
+          maxLife,
+          gravity,
+          drag: 1.4,
+          bounce: 0.25,
+          rot: this._randP() * Math.PI * 2,
+          vrot: 6.0,
+          r: pCol[0],
+          g: pCol[1],
+          b: pCol[2],
+          emissive: 2.2,
+          alpha: 0.95,
+          fxMode: 1.0,
+        });
+      }
+    }
+  },
+
+  _pushTacticalMarkersFx(sim, camera, uiState, time) {
+    // 5. Salvage Relay Corner Capture Brackets + Explored Scrap Field Ticks + Tiered Yard Brackets
+    const salvageList = sim?.salvageNodes || [];
+    for (let i = 0; i < salvageList.length; i++) {
+      const sn = salvageList[i];
+      if (!sn || !this._isBuildingExplored(sim, sn.tx, sn.tz, 1, 1)) continue;
+      const y = (sn.y ?? this.sampleTerrainHeight(sn.x, sn.z)) + 0.08;
+      const r = 3.35;
+      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const col =
+        sn.owner >= 0
+          ? sn.owner === localTeam
+            ? PALETTE.fx.selectGreen
+            : this._isFriendlyTeam(sim, sn.owner)
+              ? PALETTE.fx.harvestCyan
+              : PALETTE.fx.attackRed
+          : sn.captureProgress > 0
+            ? PALETTE.fx.gold
+            : PALETTE.factions.ironbloom.secondary;
+      const pulse = sn.captureProgress > 0 ? 0.72 + 0.28 * Math.sin(time * 9) : 0.74;
+      const prog = sn.owner >= 0 ? 1.0 : clamp(sn.captureProgress || 0, 0, 1);
+      const ownedFlag = sn.owner >= 0 ? 1.0 : 0.0;
+      this._pushFxQuad(
+        [sn.x - r, y, sn.z - r],
+        [sn.x + r, y, sn.z - r],
+        [sn.x + r, y, sn.z + r],
+        [sn.x - r, y, sn.z + r],
+        col,
+        1.05,
+        pulse,
+        8.0,
+        1,
+        prog,
+        ownedFlag
+      );
+
+      // 4 slim vertical corner telemetry pins marking the capture perimeter
+      const pinOff = 2.48;
+      const pinH = sn.captureProgress > 0 && sn.owner < 0 ? 2.1 : 1.25;
+      for (let czSign = -1; czSign <= 1; czSign += 2) {
+        for (let cxSign = -1; cxSign <= 1; cxSign += 2) {
+          this._pushVerticalColumn(
+            sn.x + cxSign * pinOff,
+            y,
+            sn.z + czSign * pinOff,
+            pinH,
+            0.085,
+            camera,
+            col,
+            1.45,
+            0.48
+          );
+        }
+      }
+    }
+
+    // Explored Scrap Field industrial caution ticks & Tier 2-4 Construction Yard architectural brackets
+    const scrapList = sim?.scrapFields || [];
+    for (let i = 0; i < scrapList.length; i++) {
+      const sf = scrapList[i];
+      if (!sf || (sf.amount ?? 0) <= 0) continue;
+      const sx = sf.x ?? (sf.tx + 0.5) * TILE_SIZE;
+      const sz = sf.z ?? (sf.tz + 0.5) * TILE_SIZE;
+      const tx = sf.tx ?? Math.floor(sx / TILE_SIZE);
+      const tz = sf.tz ?? Math.floor(sz / TILE_SIZE);
+      if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
+      const sy = (sf.y ?? this.sampleTerrainHeight(sx, sz)) + 0.06;
+      const frac = clamp((sf.amount || 0) / Math.max(1, sf.maxAmount || 3200), 0, 1);
+      const r = 1.95 * (0.45 + 0.55 * frac);
+      this._pushFxQuad(
+        [sx - r, sy, sz - r],
+        [sx + r, sy, sz - r],
+        [sx + r, sy, sz + r],
+        [sx - r, sy, sz + r],
+        PALETTE.fx.explosionCore,
+        0.65,
+        0.42,
+        14.0,
+        1,
+        0.0,
+        frac
+      );
+    }
+
+    const yardBldgs = sim?.buildings || [];
+    for (let i = 0; i < yardBldgs.length; i++) {
+      const b = yardBldgs[i];
+      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0) || b.type !== 'yard') continue;
+      const tier = b.yardTier || 1;
+      if (tier < 2 || (b.buildProgress !== undefined && b.buildProgress < 0.99)) continue;
+      const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - 1.5);
+      const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - 1.5);
+      if (!this._isFriendlyTeam(sim, b.team) && !this._isBuildingExplored(sim, btx, btz, b.w ?? 3, b.h ?? 3)) continue;
+      const bx = b.x ?? (btx + 1.5) * TILE_SIZE;
+      const bz = b.z ?? (btz + 1.5) * TILE_SIZE;
+      const by = (b.y ?? this.sampleTerrainHeight(bx, bz)) + 0.07;
+      const r = 3.45 + (tier - 1) * 0.16;
+      const tierCol = tier >= 4 ? PALETTE.vitrix.voltaicCore : PALETTE.fx.gold;
+      const pulse = 0.42 + 0.08 * tier + 0.06 * Math.sin(time * 2.4 + i);
+      this._pushFxQuad(
+        [bx - r, by, bz - r],
+        [bx + r, by, bz - r],
+        [bx + r, by, bz + r],
+        [bx - r, by, bz + r],
+        tierCol,
+        0.85 + (tier - 1) * 0.15,
+        pulse,
+        14.0,
+        1,
+        1.0,
+        tier / 4.0
+      );
+    }
+
+    // Active Recon Sweep Tactical Phosphor Radar Discs + Enemy Contact Pings
+    const reconZones = sim?.reconZones || [];
+    for (let i = 0; i < reconZones.length; i++) {
+      const z = reconZones[i];
+      if (!z || (z.life != null && z.life <= 0)) continue;
+      if (z.team != null && !this._isFriendlyTeam(sim, z.team)) continue;
+      const zx = z.x ?? z.wx ?? 0;
+      const zz = z.z ?? z.wz ?? 0;
+      const zy = this.sampleTerrainHeight(zx, zz) + 0.18;
+      const zr = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
+      const fade = z.life != null && z.life < 1.2 ? clamp(z.life / 1.2, 0.1, 1.0) : 1.0;
+      const sweepSpeed = 1.95;
+      const sweepPhase = i * 1.7;
+      this._pushRadarDisc(zx, zy, zz, zr, PALETTE.vitrix.voltaicCore, 1.45, 0.78 * fade, sweepSpeed, sweepPhase);
+      this._pushRadarContactPings(sim, zx, zz, zr, time * sweepSpeed + sweepPhase, camera);
+    }
+
+    // Orbiting LEO Satellite Tactical Phosphor Radar Sweep + Enemy Contact Pings
+    const sat = sim?.orbitalSat;
+    if (sat && sat.active) {
+      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const sy = this.sampleTerrainHeight(sat.x, sat.z) + 0.16;
+      const sr =
+        (sim?.teams?.[localTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22) * TILE_SIZE * 0.48;
+      const sweepSpeed = 1.25;
+      this._pushRadarDisc(sat.x, sy, sat.z, sr, PALETTE.vitrix.voltaicMid, 1.35, 0.7, sweepSpeed, 0.0);
+      this._pushRadarContactPings(sim, sat.x, sat.z, sr, time * sweepSpeed, camera);
+    }
+
+    const uiRipples = uiState?.ripples || [];
+    for (let i = 0; i < uiRipples.length; i++) {
+      const rp = uiRipples[i];
+      if (!rp) continue;
+      const age = time - (rp.startTime ?? time);
+      const dur = rp.duration ?? 0.55;
+      if (age < 0 || age > dur) continue;
+      const t = age / dur;
+      const fade = 1 - t;
+      const r = (rp.radius ?? 1.4) * (0.4 + 0.8 * t);
+      const y = this.sampleTerrainHeight(rp.x, rp.z) + 0.1;
+      const col = rp.color || PALETTE.fx.selectGreen;
+      this._pushFxQuad(
+        [rp.x - r, y, rp.z - r],
+        [rp.x + r, y, rp.z - r],
+        [rp.x + r, y, rp.z + r],
+        [rp.x - r, y, rp.z + r],
+        col,
+        1.1,
+        fade,
+        3.0,
+        1
+      );
+    }
+    const orderMarkers = uiState?.orderMarkers || [];
+    for (let i = 0; i < orderMarkers.length; i++) {
+      const om = orderMarkers[i];
+      if (!om) continue;
+      const age = time - (om.bornAt ?? time);
+      const dur = 0.65;
+      if (age < 0 || age > dur) continue;
+      const t = age / dur;
+      const fade = 1 - t;
+      const r = 1.3 * (0.35 + 0.85 * t);
+      const y = (om.wy ?? this.sampleTerrainHeight(om.wx, om.wz)) + 0.12;
+      const col =
+        om.kind === 'attack'
+          ? PALETTE.fx.attackRed
+          : om.kind === 'harvest'
+            ? PALETTE.fx.harvestCyan
+            : PALETTE.fx.selectGreen;
+      this._pushFxQuad(
+        [om.wx - r, y, om.wz - r],
+        [om.wx + r, y, om.wz - r],
+        [om.wx + r, y, om.wz + r],
+        [om.wx - r, y, om.wz + r],
+        col,
+        1.2,
+        fade,
+        3.0,
+        1
+      );
+    }
+  },
+
+  _drawFxPass(camera, time = 0) {
+    if (this._fxIndexCount === 0) return;
+    const gl = this.gl;
+
+    this.fxBatch.update(this._fxVerts, this._fxVertCount, this._fxIndices, this._fxIndexCount);
+
+    const prog = this.programs.fxOverlay;
+    const u = prog._uniforms;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+    gl.uniformMatrix4fv(u.uView, false, camera.view);
+    gl.uniform2f(u.uResolution, this.width, this.height);
+    gl.uniform3fv(u.uInkColor, this.inkColor);
+    if (u.uTime) gl.uniform1f(u.uTime, time);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
+    gl.uniform1i(u.uDepthTex, 0);
+
+    gl.bindVertexArray(this.fxBatch.vao);
+    gl.drawElements(gl.TRIANGLES, this._fxIndexCount, gl.UNSIGNED_INT, 0);
+
+    this._stats.drawCalls++;
+    this._stats.triangles += this._fxIndexCount / 3;
+    this._stats.fxVertices = this._fxVertCount;
+
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
+  },
+};

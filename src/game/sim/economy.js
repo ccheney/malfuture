@@ -1,0 +1,796 @@
+/**
+ * Team economy state, power/storage/pop-cap calculation, yard tiers, credits/alloy deposits, sell/repair, and alert pings.
+ */
+
+import { clamp } from '../../engine/math.js';
+import {
+  STARTING_CREDITS,
+  STARTING_ALLOY,
+  BASE_STORAGE,
+  BASE_ALLOY_STORAGE,
+  BASE_ALLOY_TRICKLE,
+  SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_VTX_RATE,
+  FACTIONS,
+  FACTION_ORDER,
+  AI_DIFFICULTIES,
+  BUILDINGS,
+  UNITS,
+  RESEARCH,
+  YARD_TIERS,
+} from '../config.js';
+
+export function createTeamState(id, factionId, meta = {}) {
+  const faction = FACTIONS[factionId] ? factionId : FACTION_ORDER[id % FACTION_ORDER.length] || 'ironbloom';
+  const startCredits =
+    Number.isFinite(meta.startingCredits) && meta.startingCredits >= 0 ? meta.startingCredits : STARTING_CREDITS;
+  const baseStorage =
+    Number.isFinite(meta.baseStorage) && meta.baseStorage > BASE_STORAGE ? meta.baseStorage : BASE_STORAGE;
+  const rawDiff = meta.difficulty || 'normal';
+  const difficulty = AI_DIFFICULTIES[rawDiff] ? rawDiff : 'normal';
+  return {
+    id,
+    faction,
+    allianceTeam: meta.allianceTeam !== undefined ? meta.allianceTeam : id + 1,
+    colorIndex: meta.colorIndex !== undefined ? meta.colorIndex : id,
+    difficulty,
+    isHuman: meta.isHuman !== undefined ? Boolean(meta.isHuman) : id === 0,
+    defeated: false,
+    credits: startCredits,
+    alloy: STARTING_ALLOY,
+    alloyIncome: BASE_ALLOY_TRICKLE,
+    alloyDrain: 0,
+    vtxRelayIncome: 0,
+    baseStorage,
+    storageCap: baseStorage,
+    baseAlloyStorage: BASE_ALLOY_STORAGE,
+    alloyStorageCap: BASE_ALLOY_STORAGE,
+    _alloyAlertCooldown: 0,
+    surrendered: false,
+    _trainerRoundRobin: {},
+    powerProduced: 0,
+    powerConsumed: 0,
+    lowPower: false,
+    powerFactor: 1.0,
+    readyBuilding: null,
+    research: new Set(),
+    powerCooldowns: {
+      recon_sweep: 0,
+      emp_shockwave: 0,
+      catalyst_strike: 0,
+    },
+    queues: {
+      building: [],
+      droid: [],
+      vehicle: [],
+      research: [],
+    },
+  };
+}
+
+export const economyMethods = {
+  getEffectiveCost(team, baseCost) {
+    if (!baseCost || baseCost <= 0) return 0;
+    const mult = this.getFaction(team).costMult ?? 1.0;
+    return Math.max(0, Math.round(baseCost * mult));
+  },
+
+  getTeam(team) {
+    return this.teams[team];
+  },
+
+  getFaction(team) {
+    return FACTIONS[this.teams[team]?.faction] || FACTIONS.ironbloom;
+  },
+
+  hasPrereqs(team, prereqs) {
+    if (!prereqs || prereqs.length === 0) return true;
+    const ts = this.teams[team];
+    for (let i = 0; i < prereqs.length; i++) {
+      const req = prereqs[i];
+      if (RESEARCH[req]) {
+        if (!ts?.research?.has(req)) return false;
+        continue;
+      }
+      const has = this.buildings.some(
+        (b) => b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === req
+      );
+      if (!has) return false;
+    }
+    return true;
+  },
+
+  canAffordBuilding(team, type) {
+    const ts = this.teams[team];
+    const def = BUILDINGS[type];
+    if (!ts || !def || !def.buildable) return false;
+    if (!this.hasPrereqs(team, def.prereq)) return false;
+    if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
+    if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
+    return true;
+  },
+
+  startBuildingQueue(team, type) {
+    return this.queueProduction(team, 'building', type);
+  },
+
+  cancelConstruction(team, buildingId) {
+    const idx = this.buildings.findIndex(
+      (b) => b.id === buildingId && b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) < 1.0
+    );
+    if (idx < 0) return false;
+    const b = this.buildings[idx];
+    const def = BUILDINGS[b.type];
+    const ts = this.teams[team];
+    const refundCredits =
+      b._paidCredits != null
+        ? Math.round(b._paidCredits * 0.75)
+        : Math.round(this.getEffectiveCost(team, def?.cost || 0) * 0.75);
+    const refundAlloy =
+      b._paidAlloy != null
+        ? Math.round(b._paidAlloy * 0.75)
+        : Math.round(this.getEffectiveCost(team, def?.alloyCost || 0) * 0.75);
+
+    if (ts) {
+      ts.credits += refundCredits;
+      ts.alloy = (ts.alloy ?? 0) + refundAlloy;
+    }
+    if (refundCredits > 0) {
+      this.popups.push({
+        text: `+$${refundCredits}`,
+        x: b.x,
+        y: b.y + 3.0,
+        z: b.z,
+        team,
+        color: '#e8b339',
+        life: 1.4,
+        maxLife: 1.4,
+      });
+    }
+
+    this.buildings.splice(idx, 1);
+    this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
+    this._updateWallConnections();
+    this.recalculateEconomy();
+    if (team === this.localTeam) this._rebuildInfluenceField();
+    this._checkVictory();
+    return true;
+  },
+
+  recalculateEconomy() {
+    for (let t = 0; t < this.teams.length; t++) {
+      const ts = this.teams[t];
+      const hasGridUpgrade = ts.research.has('upg_power_grid');
+      let produced = 0;
+      let consumed = 0;
+      let storage = ts.baseStorage || BASE_STORAGE;
+      let alloyStorage = ts.baseAlloyStorage || BASE_ALLOY_STORAGE;
+
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (b.team !== t || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+        const def = BUILDINGS[b.type];
+        if (!def) continue;
+        if (b.poweredOff) continue;
+        if (def.storage) storage += def.storage;
+        if (def.alloyStorage) alloyStorage += def.alloyStorage;
+
+        const tierPowerBonus = b.type === 'yard' ? YARD_TIERS[b.yardTier || 1]?.powerBonus || 0 : 0;
+        const effectivePow = (def.power || 0) + tierPowerBonus;
+        if (effectivePow > 0) {
+          const gridMult = hasGridUpgrade && (b.type === 'yard' || b.type === 'power') ? 1.3 : 1.0;
+          const facPowMult = this.getFaction(t).powerOutputMult ?? 1.0;
+          produced += Math.round(effectivePow * gridMult * facPowMult);
+        } else if (effectivePow < 0) {
+          consumed += -effectivePow;
+        }
+      }
+
+      produced += this.worldMechanics?.getTeamPowerBonus?.(t) || 0;
+      produced += this.hazards?.getGeoTapPowerBonus?.(t) || 0;
+      produced += this.strategy?.getTeamPowerBonus?.(t) || 0;
+      ts.powerProduced = produced;
+      ts.powerConsumed = consumed;
+      ts.lowPower = consumed > produced;
+      ts.powerFactor = ts.lowPower ? 0.5 : 1.0;
+      ts.storageCap = storage;
+      ts.alloyStorageCap = alloyStorage;
+    }
+
+    // Low Power announcement when localTeam flips false -> true (or persists every 32s)
+    const lt = this.localTeam ?? 0;
+    const isLow = Boolean(this.teams[lt]?.lowPower);
+    if (this._simInitialized && isLow) {
+      if (!this._prevLocalLowPower || this.time - (this._announceCooldowns.low_power ?? -999) >= 32.0) {
+        this._announceCooldowns.low_power = this.time;
+        const yard = this.buildings.find((b) => b.team === lt && b.hp > 0);
+        this._emitAudioEvent({
+          kind: 'announce',
+          cue: 'low_power',
+          faction: this._getTeamFactionId(lt),
+          wx: yard?.x ?? 0,
+          wz: yard?.z ?? 0,
+          label: 'LOW POWER',
+        });
+      }
+    }
+    this._prevLocalLowPower = isLow;
+  },
+
+  getPopCap(team) {
+    let maxCap = 0;
+    let yardCount = 0;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.team !== team || b.hp <= 0 || b.type !== 'yard') continue;
+      if ((b.buildProgress ?? 1.0) < 1.0 || b.packing) continue;
+      yardCount++;
+      const tier = clamp(b.yardTier || 1, 1, 4);
+      const tCap = YARD_TIERS[tier]?.popCap ?? 32;
+      if (tCap > maxCap) maxCap = tCap;
+    }
+    if (yardCount === 0) return 0;
+    return Math.min(YARD_TIERS[4]?.popCap ?? 120, maxCap);
+  },
+
+  getPopUsage(team) {
+    const ts = this.teams[team];
+    let used = 0;
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || u.team !== team || u.hp <= 0) continue;
+      used += UNITS[u.type]?.popCost ?? 1;
+    }
+    let queued = 0;
+    if (ts?.queues) {
+      for (const cat of ['droid', 'vehicle']) {
+        const q = ts.queues[cat] || [];
+        for (let i = 0; i < q.length; i++) {
+          queued += UNITS[q[i].type]?.popCost ?? 1;
+        }
+      }
+    }
+    const cap = this.getPopCap(team);
+    return {
+      used,
+      queued,
+      cap,
+      maxCap: YARD_TIERS[4]?.popCap ?? 120,
+    };
+  },
+
+  _applyYardTierStats(b, tier, { healDelta = false } = {}) {
+    if (!b || b.type !== 'yard') return;
+    const clampedTier = clamp(tier || 1, 1, 4);
+    b.yardTier = clampedTier;
+    const tierDef = YARD_TIERS[clampedTier] || YARD_TIERS[1];
+    const faction = this.getFaction(b.team);
+    const baseMaxHp = b._baseMaxHp || Math.round((BUILDINGS.yard?.hp || 1800) * (faction?.hpMult ?? 1.0));
+    b._baseMaxHp = baseMaxHp;
+    const prevMax = b.maxHp || baseMaxHp;
+    const newMax = Math.round(baseMaxHp * (1 + (tierDef.hpBonus || 0)));
+    b.maxHp = Math.max(1, newMax);
+    if (healDelta && b.maxHp > prevMax) {
+      b.hp = Math.min(b.maxHp, b.hp + (b.maxHp - prevMax));
+    } else if (b.hp > b.maxHp) {
+      b.hp = b.maxHp;
+    }
+  },
+
+  upgradeYard(team, buildingId = null) {
+    const ts = this.teams[team];
+    if (!ts || ts.defeated) return false;
+    const b =
+      buildingId != null
+        ? this.buildings.find(
+            (item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
+          )
+        : this.buildings.find(
+            (item) =>
+              item &&
+              item.team === team &&
+              item.type === 'yard' &&
+              item.hp > 0 &&
+              (item.yardTier || 1) < 4 &&
+              !item.upgradingTier &&
+              !item.packing &&
+              (item.buildProgress ?? 1.0) >= 1.0
+          );
+    if (!b || (b.buildProgress ?? 1.0) < 1.0 || b.packing) return false;
+    const curTier = clamp(b.yardTier || 1, 1, 4);
+    if (curTier >= 4 || (b.upgradingTier || 0) > 0) return false;
+
+    const nextTier = curTier + 1;
+    const tierDef = YARD_TIERS[nextTier];
+    if (!tierDef) return false;
+    const creditCost = tierDef.cost || 0;
+    const alloyCost = tierDef.alloyCost || 0;
+    if (ts.credits < creditCost || (ts.alloy ?? 0) < alloyCost) {
+      this._emitInsufficientFunds(team);
+      return false;
+    }
+
+    ts.credits -= creditCost;
+    ts.alloy = (ts.alloy ?? 0) - alloyCost;
+    b.upgradingTier = nextTier;
+    b.upgradeProgress = 0;
+    b._upgradePaidCredits = creditCost;
+    b._upgradePaidAlloy = alloyCost;
+    return true;
+  },
+
+  cancelYardUpgrade(team, buildingId = null) {
+    const ts = this.teams[team];
+    if (!ts) return false;
+    const b =
+      buildingId != null
+        ? this.buildings.find(
+            (item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
+          )
+        : this.buildings.find(
+            (item) => item && item.team === team && item.type === 'yard' && item.hp > 0 && (item.upgradingTier || 0) > 0
+          );
+    if (!b || !(b.upgradingTier > 0)) return false;
+    const tierDef = YARD_TIERS[b.upgradingTier];
+    const refundCredits = b._upgradePaidCredits ?? (tierDef?.cost || 0);
+    const refundAlloy = b._upgradePaidAlloy ?? (tierDef?.alloyCost || 0);
+    ts.credits += refundCredits;
+    ts.alloy = (ts.alloy ?? 0) + refundAlloy;
+    b.upgradingTier = 0;
+    b.upgradeProgress = 0;
+    b._upgradePaidCredits = 0;
+    b._upgradePaidAlloy = 0;
+    return true;
+  },
+
+  _getUnfairAiMult(team, field) {
+    const ts = this.teams[team];
+    if (!ts || ts.isHuman || ts.difficulty !== 'unfair') return 1.0;
+    const cfg = AI_DIFFICULTIES.unfair;
+    if (!cfg?.unfair) return 1.0;
+    return cfg[field] ?? 1.4;
+  },
+
+  depositCredits(team, amount, worldX, worldZ) {
+    const ts = this.teams[team];
+    if (!ts || amount <= 0) return 0;
+    const room = Math.max(0, ts.storageCap - ts.credits);
+    const wanted = Math.round(amount);
+    const added = Math.min(room, wanted);
+    ts.credits += added;
+    this.stats[team].earned += added;
+
+    if (added > 0) {
+      if (worldX !== undefined && worldZ !== undefined) {
+        const wy = this.map.getHeightAtWorld(worldX, worldZ) + 3.2;
+        this.popups.push({
+          text: `+$${added}`,
+          x: worldX,
+          y: wy,
+          z: worldZ,
+          team,
+          color: '#a8ff4a',
+          life: 1.5,
+          maxLife: 1.5,
+        });
+      }
+      this.pushAudioEvent('unload', { x: worldX || 0, z: worldZ || 0, amount: added, team });
+    }
+    const lt = this.localTeam ?? 0;
+    if (added < wanted && team === lt) {
+      this.pushAlert('storage', 'Silos needed! Credit storage full.', worldX || 0, worldZ || 0, team);
+    }
+    if (this._simInitialized && team === lt && ts.credits >= ts.storageCap) {
+      if (this.time - (this._announceCooldowns.silos_full ?? -999) >= 30.0) {
+        this._announceCooldowns.silos_full = this.time;
+        this._emitAudioEvent({
+          kind: 'announce',
+          cue: 'silos_full',
+          faction: this._getTeamFactionId(team),
+          wx: worldX || 0,
+          wz: worldZ || 0,
+          label: 'SILOS NEEDED',
+        });
+      }
+    }
+    return added;
+  },
+
+  depositAlloy(team, amount, { silent = false } = {}) {
+    const ts = this.teams[team];
+    if (!ts || !Number.isFinite(amount) || amount <= 0) return 0;
+    const cap = ts.alloyStorageCap || BASE_ALLOY_STORAGE;
+    const current = ts.alloy ?? 0;
+    const room = Math.max(0, cap - current);
+    const added = Math.min(room, amount);
+    if (added > 0) {
+      ts.alloy = current + added;
+      if (this.stats[team]) {
+        this.stats[team].alloyEarned = (this.stats[team].alloyEarned || 0) + added;
+      }
+    }
+    if (
+      added < amount - 1e-6 &&
+      !silent &&
+      team === (this.localTeam ?? 0) &&
+      this.time - (ts._alloyAlertCooldown ?? -999) >= 20
+    ) {
+      ts._alloyAlertCooldown = this.time;
+      this.pushAlert('alloy_storage', 'Alloy Vaults needed! Alloy storage full.', 0, 0, team);
+    }
+    return added;
+  },
+
+  _updateSalvageAndAlloy(dt) {
+    // 1. Update neutral/contested Salvage Relay capture points across all 2..6 teams
+    for (let i = 0; i < this.salvageNodes.length; i++) {
+      const node = this.salvageNodes[i];
+      node.animPhase = (node.animPhase || 0) + dt * 1.4;
+      let soleTeam = -1;
+      let contested = false;
+      for (let ui = 0; ui < this.units.length; ui++) {
+        const u = this.units[ui];
+        if (!u || u.hp <= 0) continue;
+        if (Math.hypot(u.x - node.x, u.z - node.z) <= 7.5) {
+          if (soleTeam === -1) {
+            soleTeam = u.team;
+          } else if (soleTeam !== u.team) {
+            contested = true;
+            break;
+          }
+        }
+      }
+
+      if (!contested && soleTeam >= 0 && node.owner !== soleTeam) {
+        if (node.captureTeam !== soleTeam) {
+          node.captureTeam = soleTeam;
+          node.captureProgress = 0;
+        }
+        node.captureProgress = Math.min(1, node.captureProgress + dt / 3.5);
+        if (node.captureProgress >= 1) {
+          const prevOwner = node.owner;
+          node.owner = soleTeam;
+          node.captureProgress = 0;
+          node.captureTeam = -1;
+          if (soleTeam === this.localTeam || prevOwner === this.localTeam) {
+            this._rebuildInfluenceField();
+          }
+          if (soleTeam === 0) {
+            this.popups.push({
+              text: 'SALVAGE RELAY CAPTURED!',
+              x: node.x,
+              y: node.y + 3.4,
+              z: node.z,
+              team: 0,
+              color: '#f5c438',
+              life: 1.8,
+              maxLife: 1.8,
+            });
+            this.pushAlert(
+              'capture',
+              `SALVAGE RELAY ONLINE (+${SALVAGE_RELAY_RATE} ALLOY/s, +${SALVAGE_RELAY_VTX_RATE} VTX/s)`,
+              node.x,
+              node.z,
+              0
+            );
+            this.pushAudioEvent('relay_capture', { x: node.x, z: node.z, team: soleTeam });
+            if (soleTeam === (this.localTeam ?? 0) && this._simInitialized) {
+              this.pushAlertPing('capture', node.x, node.z, 'SALVAGE RELAY CAPTURED', 'relay_captured');
+            }
+          } else if (prevOwner === 0) {
+            this.popups.push({
+              text: 'RELAY LOST',
+              x: node.x,
+              y: node.y + 3.4,
+              z: node.z,
+              team: soleTeam,
+              color: '#ff463d',
+              life: 1.8,
+              maxLife: 1.8,
+            });
+          }
+          this._influenceVersion = (this._influenceVersion || 0) + 1;
+        }
+      } else if (soleTeam === -1 && node.captureProgress > 0) {
+        node.captureProgress = Math.max(0, node.captureProgress - dt * 0.25);
+        if (node.captureProgress <= 0) node.captureTeam = -1;
+      }
+    }
+
+    // 2. Accumulate per-second Alloy & VTX income from Yard orbital tether, Alloy Smelters & Salvage Relays
+    for (let t = 0; t < this.teams.length; t++) {
+      const ts = this.teams[t];
+      if (!ts || ts.defeated) continue;
+      let rate = 0;
+      let vtxBuildingRate = 0;
+      let relayCount = 0;
+      let hasYard = false;
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (!b || b.hp <= 0 || b.team !== t || b.poweredOff || (b.buildProgress ?? 1.0) < 1.0) continue;
+        if (b.type === 'yard') hasYard = true;
+        const bDef = BUILDINGS[b.type];
+        if (bDef?.alloyRate) {
+          rate += bDef.alloyRate * (ts.lowPower ? 0.5 : 1.0);
+        }
+        if (bDef?.creditsPerSec) {
+          vtxBuildingRate += bDef.creditsPerSec * (ts.lowPower ? 0.5 : 1.0);
+        }
+      }
+      if (hasYard) rate += BASE_ALLOY_TRICKLE;
+      for (let i = 0; i < this.salvageNodes.length; i++) {
+        if (this.salvageNodes[i].owner === t) {
+          rate += SALVAGE_RELAY_RATE;
+          relayCount++;
+        }
+      }
+      const docSalMult = this.strategy?.getDoctrineBonuses?.(t)?.salvageMult ?? 1.0;
+      const logBoost = this.strategy?.getLogisticsBoost?.(t) ?? 1.0;
+      const yieldMult =
+        (this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0) * logBoost * this._getUnfairAiMult(t, 'incomeMult');
+      ts.alloyIncome = rate * yieldMult * docSalMult;
+      const gained = ts.alloyIncome * dt;
+      this.depositAlloy(t, gained);
+
+      const vtxRate = (relayCount * SALVAGE_RELAY_VTX_RATE + vtxBuildingRate) * yieldMult;
+      ts.vtxRelayIncome = vtxRate;
+      if (vtxRate > 0) {
+        const capRoom = Math.max(0, (ts.storageCap || BASE_STORAGE) - ts.credits);
+        const vtxGain = Math.min(capRoom, vtxRate * dt);
+        if (vtxGain > 0) {
+          ts.credits += vtxGain;
+          if (this.stats[t]) this.stats[t].earned = (this.stats[t].earned || 0) + vtxGain;
+        }
+      }
+    }
+  },
+
+  _getTeamFactionId(team) {
+    return this.teams[team]?.faction || 'ironbloom';
+  },
+
+  _emitAudioEvent(ev) {
+    if (!ev || !this._audioEvents) return;
+    if (this._audioEvents.length >= 64) {
+      this._audioEvents.shift();
+    }
+    this._audioEvents.push(ev);
+  },
+
+  drainAudioEvents() {
+    if (!this._audioEvents || this._audioEvents.length === 0) return [];
+    const out = this._audioEvents.slice();
+    this._audioEvents.length = 0;
+    return out;
+  },
+
+  _emitInsufficientFunds(team) {
+    const lt = this.localTeam ?? 0;
+    if (!this._simInitialized || team !== lt) return;
+    if (this.time - (this._announceCooldowns.insufficient_funds ?? -999) < 5.0) return;
+    this._announceCooldowns.insufficient_funds = this.time;
+    const yard = this.buildings.find((b) => b.team === lt && b.hp > 0);
+    this._emitAudioEvent({
+      kind: 'announce',
+      cue: 'insufficient_funds',
+      faction: this._getTeamFactionId(lt),
+      wx: yard?.x ?? 0,
+      wz: yard?.z ?? 0,
+      label: 'INSUFFICIENT FUNDS',
+    });
+  },
+
+  pushAlertPing(kind, x, z, label, cue = null, duration = 5.5) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    const now = this.time;
+    const dedupRadius = kind === 'enemy' ? 24 : 20;
+    const dedupCooldown =
+      kind === 'enemy'
+        ? 14.0
+        : kind === 'attack'
+          ? 12.0
+          : kind === 'unit_attack'
+            ? 14.0
+            : kind === 'blocked'
+              ? 16.0
+              : kind === 'superweapon'
+                ? 10.0
+                : 5.0;
+
+    // Prune stale history records (> 45s old)
+    for (let i = this._alertPingRecords.length - 1; i >= 0; i--) {
+      if (now - this._alertPingRecords[i].time > 45.0) {
+        this._alertPingRecords.splice(i, 1);
+      }
+    }
+
+    // Deduplicate same kind within spatial+temporal window, and suppress unit_attack near recent base attack
+    for (let i = 0; i < this._alertPingRecords.length; i++) {
+      const r = this._alertPingRecords[i];
+      const d = Math.hypot(r.x - x, r.z - z);
+      if (r.kind === kind && d <= dedupRadius && now - r.time < dedupCooldown) {
+        return null;
+      }
+      if (kind === 'unit_attack' && r.kind === 'attack' && d <= 16.0 && now - r.time < 12.0) {
+        return null;
+      }
+    }
+
+    this._alertPingRecords.push({ kind, x, z, time: now });
+    const ping = {
+      id: this._nextAlertPingId++,
+      kind,
+      x,
+      z,
+      label: label || String(kind).toUpperCase(),
+      cue: cue || null,
+      age: 0,
+      life: duration,
+      maxLife: duration,
+      duration,
+      time: now,
+    };
+    this.alertPings.push(ping);
+    if (this.alertPings.length > 12) {
+      this.alertPings.shift();
+    }
+    this._lastAlertPing = { x: ping.x, z: ping.z, kind: ping.kind, label: ping.label, cue: ping.cue, time: now };
+
+    if (cue) {
+      this._announceCooldowns[cue] = now;
+      this._emitAudioEvent({
+        kind: 'announce',
+        cue,
+        pingKind: kind,
+        faction: this._getTeamFactionId(this.localTeam ?? 0),
+        wx: x,
+        wz: z,
+        label: ping.label,
+      });
+    }
+    return ping;
+  },
+
+  getLatestAlertPing() {
+    if (this.alertPings.length > 0) {
+      const p = this.alertPings[this.alertPings.length - 1];
+      return { x: p.x, z: p.z, kind: p.kind, label: p.label };
+    }
+    if (this._lastAlertPing) {
+      return {
+        x: this._lastAlertPing.x,
+        z: this._lastAlertPing.z,
+        kind: this._lastAlertPing.kind,
+        label: this._lastAlertPing.label,
+      };
+    }
+    return null;
+  },
+
+  _updateAlertPings(dt) {
+    if (!this.alertPings || this.alertPings.length === 0) return;
+    for (let i = this.alertPings.length - 1; i >= 0; i--) {
+      const p = this.alertPings[i];
+      p.age += dt;
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.alertPings.splice(i, 1);
+      }
+    }
+  },
+
+  _checkLocalAlerts() {
+    if (!this._simInitialized) return;
+    const lt = this.localTeam ?? 0;
+    const ts = this.teams[lt];
+    if (!ts || ts.defeated) return;
+
+    // Periodic Low Power reminder every 32s while power deficit persists
+    if (ts.lowPower && this.time - (this._announceCooldowns.low_power ?? -999) >= 32.0) {
+      this._announceCooldowns.low_power = this.time;
+      const yard = this.buildings.find((b) => b.team === lt && b.hp > 0);
+      this._emitAudioEvent({
+        kind: 'announce',
+        cue: 'low_power',
+        faction: this._getTeamFactionId(lt),
+        wx: yard?.x ?? 0,
+        wz: yard?.z ?? 0,
+        label: 'LOW POWER',
+      });
+    }
+
+    // Superweapon ready check
+    const sw = this.buildings.find(
+      (b) => b.team === lt && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'superweapon' && !b.poweredOff
+    );
+    const swReady = Boolean(sw && !ts.lowPower && (ts.powerCooldowns?.catalyst_strike || 0) <= 0);
+    if (swReady && !this._prevLocalSuperweaponReady) {
+      this._prevLocalSuperweaponReady = true;
+      this.pushAlertPing('superweapon', sw.x, sw.z, 'CATALYST STRIKE READY', 'superweapon_ready');
+    } else if (!swReady) {
+      this._prevLocalSuperweaponReady = false;
+    }
+  },
+
+  pushAudioEvent(type, data = {}) {
+    this.audioEvents.push({
+      seq: this.nextAudioSeq++,
+      type,
+      time: this.time,
+      ...data,
+    });
+    if (this.audioEvents.length > 64) {
+      this.audioEvents.splice(0, this.audioEvents.length - 64);
+    }
+  },
+
+  pushAlert(type, message, x = 0, z = 0, team = 0) {
+    const recent = this.alerts.find((a) => a.type === type && a.team === team && this.time - a.time < 4.0);
+    if (recent) return;
+    this.alerts.push({
+      type,
+      message,
+      x,
+      z,
+      team,
+      time: this.time,
+      life: 4.0,
+    });
+    if (type === 'attack') {
+      this.pushAudioEvent('attack_alert', { x, z, team, message });
+    }
+  },
+
+  sellBuilding(team, buildingId) {
+    const idx = this.buildings.findIndex((b) => b.id === buildingId && b.team === team && b.hp > 0);
+    if (idx < 0) return false;
+    const b = this.buildings[idx];
+    if (b.constructing || (b.buildProgress ?? 1.0) < 1.0) {
+      return this.cancelConstruction(team, buildingId);
+    }
+    if (b.type === 'yard') {
+      if (team === (this.localTeam ?? 0)) {
+        this.popups.push({
+          text: 'USE MCV [U] TO RELOCATE',
+          x: b.x,
+          y: b.y + 3.2,
+          z: b.z,
+          team,
+          color: '#f5c438',
+          life: 1.6,
+          maxLife: 1.6,
+        });
+      }
+      return false;
+    }
+    const def = BUILDINGS[b.type];
+    const refund = Math.round(this.getEffectiveCost(team, def?.cost || 400) * 0.5);
+    this.teams[team].credits += refund;
+
+    this.popups.push({
+      text: `+$${refund}`,
+      x: b.x,
+      y: b.y + 3.0,
+      z: b.z,
+      team,
+      color: '#e8b339',
+      life: 1.4,
+      maxLife: 1.4,
+    });
+
+    this.buildings.splice(idx, 1);
+    this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
+    this._updateWallConnections();
+    this.recalculateEconomy();
+    if (team === this.localTeam) this._rebuildInfluenceField();
+    this._checkVictory();
+    return true;
+  },
+
+  repairBuilding(team, buildingId) {
+    const b = this.buildings.find((item) => item.id === buildingId && item.team === team && item.hp > 0);
+    if (!b) return false;
+    b.repairing = !b.repairing;
+    return b.repairing;
+  },
+};

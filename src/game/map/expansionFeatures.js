@@ -1,0 +1,611 @@
+/**
+ * Wide objective scattering and anchor placement for Relics, Tech Landmarks, Sacred Sites,
+ * Vaults, Waystations, Garrisons, Collapsible Chokes, Caches, and Wave 2 Hazards.
+ */
+
+import { MAP_SIZE, clamp, SeededRNG } from '../../engine/math.js';
+import { BIOME, LEGACY_GEN_SIZE, WAVE2_HAZARD_CONFIG, minDistToSpawns, isInsideSpawnBuildZone } from './constants.js';
+import { buildMapBridges } from './roadsAndUrban.js';
+import { scatterSectorPoints } from './resourcesAndObjectives.js';
+
+export function attachExpansionFeatures(map, rng, usedCrystalSet, extraHints = {}) {
+  const { biomes, heights, walkGrid, spawns, salvageNodes, seepNodes } = map;
+  const scale = MAP_SIZE / LEGACY_GEN_SIZE;
+  const sc = (v) => Math.round(v * scale);
+  const scPairs = (arr) => arr.map(([x, z, ...rest]) => [sc(x), sc(z), ...rest]);
+
+  const bridges = buildMapBridges(map, usedCrystalSet, extraHints);
+  const bridgeTileSet = new Set();
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    for (let j = 0; j < br.tiles.length; j++) {
+      bridgeTileSet.add(br.tiles[j].tz * MAP_SIZE + br.tiles[j].tx);
+    }
+  }
+
+  const placedPoints = [];
+  for (let i = 0; i < bridges.length; i++) {
+    placedPoints.push({ tx: bridges[i].kioskTx, tz: bridges[i].kioskTz, r: 2.5 });
+  }
+
+  const isFlat3x3 = (tx, tz, maxDiff = 0.55) => {
+    let minH = Infinity;
+    let maxH = -Infinity;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = tx + dx;
+        const nz = tz + dz;
+        if (nx < 1 || nx >= MAP_SIZE - 1 || nz < 1 || nz >= MAP_SIZE - 1) return false;
+        const nIdx = nz * MAP_SIZE + nx;
+        if (walkGrid[nIdx] !== 1) return false;
+        const h = heights[nIdx];
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+    }
+    return maxH - minH <= maxDiff;
+  };
+
+  const canUseTile = (tx, tz, opts = {}) => {
+    if (tx < 5 || tx > MAP_SIZE - 6 || tz < 5 || tz > MAP_SIZE - 6) return false;
+    const idx = tz * MAP_SIZE + tx;
+    if (walkGrid[idx] !== 1) return false;
+    if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
+    const minSpawnDist = opts.minSpawnDist ?? 13.0;
+    if (minDistToSpawns(tx, tz, spawns) < minSpawnDist) return false;
+    if (usedCrystalSet && usedCrystalSet.has(idx)) return false;
+    if (!opts.allowOnBridge && bridgeTileSet.has(idx)) return false;
+
+    for (let i = 0; i < salvageNodes.length; i++) {
+      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) < 4.5) return false;
+    }
+    for (let i = 0; i < seepNodes.length; i++) {
+      if (Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) < 3.6) return false;
+    }
+    if (opts.requireAsphalt && biomes[idx] !== BIOME.ASPHALT) return false;
+    if (opts.avoidAsphalt && biomes[idx] === BIOME.ASPHALT) return false;
+    if (opts.avoidMarsh && biomes[idx] === BIOME.MARSH) return false;
+    if (biomes[idx] === BIOME.WATER || biomes[idx] === BIOME.SEEP || biomes[idx] === BIOME.CLIFF) return false;
+    if (!opts.allowOnFord && biomes[idx] === BIOME.FORD) return false;
+    if (!opts.allowOnRamp && biomes[idx] === BIOME.RAMP) return false;
+    if (opts.minHeight !== undefined && heights[idx] < opts.minHeight) return false;
+    if (opts.requireFlat && !isFlat3x3(tx, tz)) return false;
+
+    const minPeerDist = opts.minPeerDist ?? 5.5;
+    for (let i = 0; i < placedPoints.length; i++) {
+      const p = placedPoints[i];
+      const dReq = Math.max(minPeerDist, p.r || 0);
+      if (Math.hypot(tx - p.tx, tz - p.tz) < dReq) return false;
+    }
+    return true;
+  };
+
+  const placeAnchor = (targetTx, targetTz, opts = {}) => {
+    const cx = clamp(Math.round(targetTx), 6, MAP_SIZE - 7);
+    const cz = clamp(Math.round(targetTz), 6, MAP_SIZE - 7);
+    const maxR = opts.maxSearch ?? sc(24);
+    const passes = [
+      opts,
+      { ...opts, avoidAsphalt: false, avoidMarsh: false, requireFlat: false, minHeight: undefined },
+      { minSpawnDist: 12.0, minPeerDist: 3.0, allowOnBridge: opts.allowOnBridge },
+    ];
+    for (let pIdx = 0; pIdx < passes.length; pIdx++) {
+      const passOpts = passes[pIdx];
+      for (let r = 0; r <= maxR; r++) {
+        for (let dz = -r; dz <= r; dz++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+            const tx = cx + dx;
+            const tz = cz + dz;
+            if (!canUseTile(tx, tz, passOpts)) continue;
+            placedPoints.push({ tx, tz, r: opts.reserveRadius ?? 3.5 });
+            const w = map.tileToWorld(tx, tz);
+            return { tx, tz, x: w.x, z: w.z };
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  const pCount = spawns.length;
+  const cx = Math.round(MAP_SIZE * 0.5);
+  const cz = Math.round(MAP_SIZE * 0.5);
+  const featRng = new SeededRNG((map.seed ^ 0x9e3779b9) >>> 0);
+  const rareUsedRef = { used: false };
+  const avoidList = [
+    ...salvageNodes.map((n) => ({ tx: n.tx, tz: n.tz, r: 7.5 })),
+    ...seepNodes.map((n) => ({ tx: n.tx, tz: n.tz, r: 6.5 })),
+  ];
+
+  // 1. Sacred Resonator Sites (3 widely scattered pads across map, or explicit elevated plateau pads)
+  const sacredTargets = Array.isArray(extraHints.explicitSacred)
+    ? extraHints.explicitSacred
+    : scatterSectorPoints({
+        rng: featRng,
+        count: 3,
+        spawns,
+        walkGrid,
+        biomes,
+        heights,
+        avoidPoints: avoidList,
+        minPeerDist: 46,
+        minSpawnDist: 28,
+        requireFlat: true,
+        avoidMarsh: true,
+        usedCrystalSet,
+      }).map((p) => [p.tx, p.tz]);
+  if (sacredTargets.length < 3) {
+    const fallbackSacred = [
+      [cx, cz - sc(32)],
+      [cx - sc(30), cz + sc(26)],
+      [cx + sc(30), cz + sc(26)],
+    ];
+    while (sacredTargets.length < 3) sacredTargets.push(fallbackSacred[sacredTargets.length]);
+  }
+  const sacredSites = [];
+  for (let i = 0; i < sacredTargets.length; i++) {
+    const [tx, tz] = sacredTargets[i];
+    const pt = placeAnchor(tx, tz, {
+      minPeerDist: 8.0,
+      reserveRadius: 4.5,
+      avoidMarsh: true,
+      requireFlat: true,
+      minHeight: extraHints.sacredMinHeight,
+    });
+    if (pt) {
+      sacredSites.push({ id: `sacred_${i}`, ...pt, radius: 4.0 });
+      avoidList.push({ tx: pt.tx, tz: pt.tz, r: 10.0 });
+    }
+  }
+
+  // 2. 4 Distinct Neutral Tech Landmarks (stratified across the 4 quadrants)
+  const landmarkKinds = ['overwatch_spire', 'nano_gantry', 'skydrop_pad', 'geo_reactor'];
+  const landmarkTargets = Array.isArray(extraHints.explicitLandmarks)
+    ? extraHints.explicitLandmarks
+    : scatterSectorPoints({
+        rng: featRng,
+        count: landmarkKinds.length,
+        spawns,
+        walkGrid,
+        biomes,
+        heights,
+        avoidPoints: avoidList,
+        minPeerDist: 44,
+        minSpawnDist: 27,
+        requireFlat: true,
+        avoidAsphalt: true,
+        avoidMarsh: true,
+        usedCrystalSet,
+      }).map((p) => [p.tx, p.tz]);
+  if (landmarkTargets.length < landmarkKinds.length) {
+    const fallbackLms = scPairs([
+      [28, 28],
+      [116, 116],
+      [116, 28],
+      [28, 116],
+    ]);
+    while (landmarkTargets.length < landmarkKinds.length) landmarkTargets.push(fallbackLms[landmarkTargets.length]);
+  }
+  const techLandmarks = [];
+  for (let i = 0; i < landmarkKinds.length; i++) {
+    const kind = landmarkKinds[i];
+    const [tx, tz] = landmarkTargets[i];
+    const pt = placeAnchor(tx, tz, {
+      minPeerDist: 8.0,
+      reserveRadius: 4.5,
+      avoidAsphalt: true,
+      avoidMarsh: true,
+      requireFlat: true,
+    });
+    if (pt) {
+      techLandmarks.push({ id: kind, type: kind, kind, ...pt });
+      avoidList.push({ tx: pt.tx, tz: pt.tz, r: 9.0 });
+    }
+  }
+
+  // 3. Singularity Relic Spawns (3-5 widely dispersed across the map; never clumped in center)
+  const relicCount = pCount >= 6 ? 5 : pCount >= 4 ? 4 : 3;
+  const relicTargets = Array.isArray(extraHints.explicitRelics)
+    ? extraHints.explicitRelics
+    : scatterSectorPoints({
+        rng: featRng,
+        count: relicCount,
+        spawns,
+        walkGrid,
+        biomes,
+        heights,
+        avoidPoints: avoidList,
+        minPeerDist: 40,
+        minSpawnDist: 27,
+        allowRareFringe: false,
+        avoidMarsh: true,
+        usedCrystalSet,
+      }).map((p) => [p.tx, p.tz]);
+  if (relicTargets.length < relicCount) {
+    const fallbackRelics = [
+      [cx, cz - sc(36)],
+      [cx - sc(34), cz + sc(30)],
+      [cx + sc(34), cz + sc(30)],
+      [cx - sc(42), cz],
+      [cx + sc(42), cz],
+    ];
+    while (relicTargets.length < relicCount) relicTargets.push(fallbackRelics[relicTargets.length]);
+  }
+  const relicSpawns = [];
+  for (let i = 0; i < relicTargets.length; i++) {
+    const [tx, tz] = relicTargets[i];
+    const pt = placeAnchor(tx, tz, {
+      minPeerDist: 6.5,
+      reserveRadius: 3.5,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      relicSpawns.push({ id: `relic_${i}`, ...pt });
+      avoidList.push({ tx: pt.tx, tz: pt.tz, r: 8.0 });
+    }
+  }
+
+  // 4. Guarded Corporate Vaults (4-6 coords widely dispersed; rare fringe allowed)
+  const vaultCount = pCount >= 6 ? 6 : pCount === 4 ? 5 : 4;
+  const vaultTargets = Array.isArray(extraHints.explicitVaults)
+    ? extraHints.explicitVaults
+    : scatterSectorPoints({
+        rng: featRng,
+        count: vaultCount,
+        spawns,
+        walkGrid,
+        biomes,
+        heights,
+        avoidPoints: avoidList,
+        minPeerDist: 38,
+        minSpawnDist: 26,
+        allowRareFringe: true,
+        rareUsedRef,
+        requireFlat: true,
+        avoidMarsh: true,
+        usedCrystalSet,
+      }).map((p) => [p.tx, p.tz]);
+  const vaultSpawns = [];
+  for (let i = 0; i < vaultTargets.length; i++) {
+    const [tx, tz] = vaultTargets[i];
+    const pt = placeAnchor(tx, tz, {
+      minPeerDist: 7.5,
+      reserveRadius: 4.0,
+      avoidMarsh: true,
+      requireFlat: true,
+    });
+    if (pt) {
+      vaultSpawns.push({ id: `vault_${i}`, ...pt });
+      avoidList.push({ tx: pt.tx, tz: pt.tz, r: 8.0 });
+    }
+  }
+
+  // 5. Maglev Freight Route & Waystations (closed loop + 2-4 waystations)
+  const rawRoute = Array.isArray(extraHints.explicitMaglev)
+    ? extraHints.explicitMaglev
+    : scPairs([
+        [72, 30],
+        [98, 36],
+        [112, 54],
+        [112, 90],
+        [98, 108],
+        [72, 114],
+        [46, 108],
+        [32, 90],
+        [32, 54],
+        [46, 36],
+      ]);
+  const maglevRoute = rawRoute.map(([rtx, rtz]) => {
+    const tx = clamp(Math.round(rtx), 6, MAP_SIZE - 7);
+    const tz = clamp(Math.round(rtz), 6, MAP_SIZE - 7);
+    const w = map.tileToWorld(tx, tz);
+    return { tx, tz, x: w.x, z: w.z };
+  });
+
+  const waystationSpecs = Array.isArray(extraHints.explicitWaystations)
+    ? extraHints.explicitWaystations
+    : scPairs(
+        pCount <= 2
+          ? [
+              [72, 30, 0],
+              [72, 114, 5],
+            ]
+          : pCount === 3
+            ? [
+                [72, 30, 0],
+                [112, 90, 3],
+                [32, 90, 7],
+              ]
+            : [
+                [72, 30, 0],
+                [112, 72, 2],
+                [72, 114, 5],
+                [32, 72, 8],
+              ]
+      );
+  const waystations = [];
+  for (let i = 0; i < waystationSpecs.length; i++) {
+    const [wtx, wtz, rIdx] = waystationSpecs[i];
+    const pt = placeAnchor(wtx, wtz, {
+      minPeerDist: 7.0,
+      reserveRadius: 4.0,
+      requireFlat: true,
+    });
+    if (pt) {
+      waystations.push({ id: `waystation_${i}`, ...pt, routeIndex: rIdx ?? i });
+    }
+  }
+
+  // 6. Garrison Urban Strongpoints (4-6)
+  const garrisonTargets = Array.isArray(extraHints.explicitGarrisons)
+    ? extraHints.explicitGarrisons
+    : scPairs(
+        pCount >= 4 || map.id === 'maglev_ringline'
+          ? [
+              [40, 56],
+              [103, 87],
+              [56, 103],
+              [87, 40],
+              [56, 40],
+              [87, 103],
+            ]
+          : [
+              [40, 56],
+              [103, 87],
+              [56, 103],
+              [87, 40],
+            ]
+      );
+  const garrisons = [];
+  for (let i = 0; i < garrisonTargets.length; i++) {
+    const [gtx, gtz] = garrisonTargets[i];
+    const pt = placeAnchor(gtx, gtz, {
+      minPeerDist: 6.5,
+      reserveRadius: 3.5,
+      avoidAsphalt: true,
+      avoidMarsh: true,
+      requireFlat: true,
+    });
+    if (pt) {
+      garrisons.push({
+        id: `garrison_${i}`,
+        type: i % 2 === 0 ? 'garrison_strongpoint' : 'precinct_bunker',
+        ...pt,
+        maxOccupants: 4,
+      });
+    }
+  }
+
+  // 7. Collapsible Urban Chokepoints (2-4 avenue gantry/arch tiles)
+  const chokeTargets = scPairs([
+    [44, 72, 'z'],
+    [99, 72, 'z'],
+    [72, 44, 'x'],
+    [72, 99, 'x'],
+  ]).slice(0, pCount >= 4 ? 4 : 3);
+  const collapsibleChokes = [];
+  for (let i = 0; i < chokeTargets.length; i++) {
+    const [ctx, ctz, axis] = chokeTargets[i];
+    const pt = placeAnchor(ctx, ctz, {
+      minPeerDist: 8.0,
+      reserveRadius: 3.0,
+      requireAsphalt: true,
+      allowOnBridge: false,
+    });
+    if (pt) {
+      const tiles = [];
+      for (let off = -1; off <= 1; off++) {
+        const ttx = axis === 'z' ? pt.tx : pt.tx + off;
+        const ttz = axis === 'z' ? pt.tz + off : pt.tz;
+        if (ttx >= 2 && ttx < MAP_SIZE - 2 && ttz >= 2 && ttz < MAP_SIZE - 2 && walkGrid[ttz * MAP_SIZE + ttx] === 1) {
+          tiles.push({ tx: ttx, tz: ttz });
+        }
+      }
+      if (tiles.length === 0) tiles.push({ tx: pt.tx, tz: pt.tz });
+      collapsibleChokes.push({
+        id: `choke_${i}`,
+        type: i % 2 === 0 ? 'collapsible_gantry' : 'holo_arch',
+        ...pt,
+        axis,
+        tiles,
+      });
+    }
+  }
+
+  // 8. Outskirts & Median Supply Caches (8-14 coords widely scattered)
+  const cacheTargetCount = pCount >= 4 ? 12 : 10;
+  const cacheTargets = scatterSectorPoints({
+    rng: featRng,
+    count: cacheTargetCount,
+    spawns,
+    walkGrid,
+    biomes,
+    heights,
+    avoidPoints: avoidList,
+    minPeerDist: 24,
+    minSpawnDist: 24,
+    allowRareFringe: true,
+    rareUsedRef,
+    avoidMarsh: true,
+    usedCrystalSet,
+  }).map((p) => [p.tx, p.tz]);
+  const cacheSpawns = [];
+  for (let i = 0; i < cacheTargets.length && cacheSpawns.length < cacheTargetCount; i++) {
+    const [stx, stz] = cacheTargets[i];
+    const pt = placeAnchor(stx, stz, {
+      minPeerDist: 5.5,
+      reserveRadius: 2.5,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      cacheSpawns.push({ id: `cache_${cacheSpawns.length}`, ...pt });
+      avoidList.push({ tx: pt.tx, tz: pt.tz, r: 5.5 });
+    }
+  }
+
+  map.relicSpawns = relicSpawns;
+  map.cacheSpawns = cacheSpawns;
+  map.vaultSpawns = vaultSpawns;
+  map.techLandmarks = techLandmarks;
+  map.maglevRoute = maglevRoute;
+  map.waystations = waystations;
+  map.bridges = bridges;
+  map.garrisons = garrisons;
+  map.sacredSites = sacredSites;
+  map.collapsibleChokes = collapsibleChokes;
+
+  // 9. Wave 2 Environmental Hazards & Interactive Nodes (stealthParks, geoVents, cryoLeaks, streetTransformers)
+  const parkCount = pCount >= 4 ? 4 : 3;
+  const parkTargets = Array.isArray(extraHints.explicitStealthParks)
+    ? extraHints.explicitStealthParks
+    : scatterSectorPoints({
+        rng: featRng,
+        count: parkCount,
+        spawns,
+        walkGrid,
+        biomes,
+        heights,
+        avoidPoints: avoidList,
+        minPeerDist: 32,
+        minSpawnDist: 25,
+        allowRareFringe: true,
+        rareUsedRef,
+        avoidAsphalt: true,
+        avoidMarsh: false,
+        usedCrystalSet,
+      }).map((p) => [p.tx, p.tz]);
+  const stealthParks = [];
+  for (let i = 0; i < parkTargets.length; i++) {
+    const [ptx, ptz] = parkTargets[i];
+    const pt = placeAnchor(ptx, ptz, {
+      minPeerDist: 6.5,
+      reserveRadius: 3.5,
+      avoidAsphalt: true,
+      avoidMarsh: false,
+    });
+    if (pt) {
+      stealthParks.push({
+        id: `stealth_park_${stealthParks.length}`,
+        ...pt,
+        radius: WAVE2_HAZARD_CONFIG.stealthPark.defaultRadius,
+      });
+      avoidList.push({ tx: pt.tx, tz: pt.tz, r: 6.5 });
+    }
+  }
+
+  const ventTargets = Array.isArray(extraHints.explicitGeoVents)
+    ? extraHints.explicitGeoVents
+    : scatterSectorPoints({
+        rng: featRng,
+        count: 4,
+        spawns,
+        walkGrid,
+        biomes,
+        heights,
+        avoidPoints: avoidList,
+        minPeerDist: 32,
+        minSpawnDist: 25,
+        allowRareFringe: true,
+        rareUsedRef,
+        avoidAsphalt: true,
+        avoidMarsh: true,
+        usedCrystalSet,
+      }).map((p) => [p.tx, p.tz]);
+  const geoVents = [];
+  for (let i = 0; i < ventTargets.length; i++) {
+    const [vtx, vtz] = ventTargets[i];
+    const pt = placeAnchor(vtx, vtz, {
+      minPeerDist: 6.5,
+      reserveRadius: 3.0,
+      avoidAsphalt: true,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      geoVents.push({
+        id: `geo_vent_${geoVents.length}`,
+        ...pt,
+        radius: WAVE2_HAZARD_CONFIG.geoVent.defaultRadius,
+      });
+      avoidList.push({ tx: pt.tx, tz: pt.tz, r: 6.5 });
+    }
+  }
+
+  const cryoCount = pCount >= 4 ? 4 : 3;
+  const cryoTargets = Array.isArray(extraHints.explicitCryoLeaks)
+    ? extraHints.explicitCryoLeaks
+    : scatterSectorPoints({
+        rng: featRng,
+        count: cryoCount,
+        spawns,
+        walkGrid,
+        biomes,
+        heights,
+        avoidPoints: avoidList,
+        minPeerDist: 32,
+        minSpawnDist: 25,
+        allowRareFringe: true,
+        rareUsedRef,
+        avoidMarsh: true,
+        usedCrystalSet,
+      }).map((p) => [p.tx, p.tz]);
+  const cryoLeaks = [];
+  for (let i = 0; i < cryoTargets.length; i++) {
+    const [ctx2, ctz2] = cryoTargets[i];
+    const pt = placeAnchor(ctx2, ctz2, {
+      minPeerDist: 6.0,
+      reserveRadius: 3.0,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      cryoLeaks.push({
+        id: `cryo_leak_${cryoLeaks.length}`,
+        ...pt,
+        radius: WAVE2_HAZARD_CONFIG.cryoLeak.defaultRadius,
+      });
+      avoidList.push({ tx: pt.tx, tz: pt.tz, r: 6.0 });
+    }
+  }
+
+  const transformerCount = pCount >= 4 ? 6 : 4;
+  const transformerTargets = Array.isArray(extraHints.explicitTransformers)
+    ? extraHints.explicitTransformers
+    : scatterSectorPoints({
+        rng: featRng,
+        count: transformerCount,
+        spawns,
+        walkGrid,
+        biomes,
+        heights,
+        avoidPoints: avoidList,
+        minPeerDist: 28,
+        minSpawnDist: 24,
+        allowRareFringe: true,
+        rareUsedRef,
+        avoidMarsh: true,
+        usedCrystalSet,
+      }).map((p) => [p.tx, p.tz]);
+  const streetTransformers = [];
+  for (let i = 0; i < transformerTargets.length; i++) {
+    const [ttx, ttz] = transformerTargets[i];
+    const pt = placeAnchor(ttx, ttz, {
+      minPeerDist: 6.0,
+      reserveRadius: 2.5,
+      requireAsphalt: false,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      streetTransformers.push({
+        id: `transformer_${streetTransformers.length}`,
+        ...pt,
+        radius: WAVE2_HAZARD_CONFIG.streetTransformer.defaultRadius,
+        hp: WAVE2_HAZARD_CONFIG.streetTransformer.hp,
+      });
+    }
+  }
+
+  map.stealthParks = stealthParks;
+  map.geoVents = geoVents;
+  map.cryoLeaks = cryoLeaks;
+  map.streetTransformers = streetTransformers;
+}

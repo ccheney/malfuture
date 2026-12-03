@@ -1,0 +1,813 @@
+/**
+ * Harvester and Salvager state machines, crystal/scrap targeting, and dropoff pathfinding recovery.
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../../engine/math.js';
+import { UNITS } from '../config.js';
+import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../crystalSim.js';
+
+export const HARV_STATE = {
+  SEEK_CRYSTAL: 'SEEK_CRYSTAL',
+  MOVE_TO_CRYSTAL: 'MOVE_TO_CRYSTAL',
+  HARVESTING: 'HARVESTING',
+  RETURN_REFINERY: 'RETURN_REFINERY',
+  UNLOADING: 'UNLOADING',
+};
+
+export const SALVAGER_STATE = {
+  SEEK_SCRAP: 'SEEK_SCRAP',
+  MOVE_TO_SCRAP: 'MOVE_TO_SCRAP',
+  GATHER_SCRAP: 'GATHER_SCRAP',
+  RETURN_SMELTER: 'RETURN_SMELTER',
+  UNLOAD_SCRAP: 'UNLOAD_SCRAP',
+};
+
+export const harvesterMethods = {
+  _clearWorkerPathBlocked(u) {
+    if (!u) return;
+    u.pathBlocked = false;
+    u.pathBlockedReason = null;
+    u._blockedSec = 0;
+  },
+
+  _reportWorkerPathBlocked(u, reasonText) {
+    if (!u) return;
+    u.pathBlocked = true;
+    u.pathBlockedReason = reasonText;
+    if (u.team === (this.localTeam ?? 0) && this.time >= (u._nextBlockedAlertAt || 0)) {
+      u._nextBlockedAlertAt = this.time + 16.0;
+      this.pushAlertPing('blocked', u.x, u.z, reasonText, 'path_blocked', 6.5);
+      this.popups.push({
+        text: 'PATH BLOCKED!',
+        x: u.x,
+        y: (u.y ?? this.map.getHeightAtWorld(u.x, u.z)) + 2.4,
+        z: u.z,
+        team: u.team,
+        color: '#ff6b4a',
+        life: 2.4,
+        maxLife: 2.4,
+      });
+    }
+  },
+
+  _findReachableDropoffPath(u, building, preferredWorld = null) {
+    if (!u || !building) return null;
+    const teamAlliance = this._getAlliance(u.team);
+    const moveClass = u.movementClass || 'ground';
+    const tryDest = (wx, wz) => {
+      const t = this.map.worldToTile(wx, wz);
+      if (!this.pathfinder.isTileWalkable(t.tx, t.tz, teamAlliance, moveClass)) return null;
+      const start = this.map.worldToTile(u.x, u.z);
+      if (start.tx === t.tx && start.tz === t.tz) {
+        return { path: [{ x: wx, z: wz }], dest: { x: wx, z: wz } };
+      }
+      const path = this.pathfinder.findPathWorld(u.x, u.z, wx, wz, {
+        teamAlliance,
+        movementClass: moveClass,
+        allowPartial: false,
+      });
+      return path.length > 0 ? { path, dest: { x: wx, z: wz } } : null;
+    };
+
+    if (preferredWorld) {
+      const hit = tryDest(preferredWorld.x, preferredWorld.z);
+      if (hit) return hit;
+    }
+
+    const candidates = [];
+    for (let dx = 0; dx < building.w; dx++) candidates.push([building.tx + dx, building.tz + building.h]);
+    for (let dx = 0; dx < building.w; dx++) candidates.push([building.tx + dx, building.tz - 1]);
+    for (let dz = 0; dz < building.h; dz++) candidates.push([building.tx + building.w, building.tz + dz]);
+    for (let dz = 0; dz < building.h; dz++) candidates.push([building.tx - 1, building.tz + dz]);
+
+    for (let i = 0; i < candidates.length; i++) {
+      const [cx, cz] = candidates[i];
+      if (!this.map.inBounds(cx, cz)) continue;
+      const w = this.map.tileToWorld(cx, cz);
+      const hit = tryDest(w.x, w.z);
+      if (hit) return hit;
+    }
+    return null;
+  },
+
+  _updateHarvester(u, dt) {
+    if (u.badCrystalCooldown.size > 0) {
+      for (const [k, exp] of u.badCrystalCooldown.entries()) {
+        if (this.time >= exp) u.badCrystalCooldown.delete(k);
+      }
+    }
+
+    if (u.state === 'MOVING') {
+      const arrived = this._followPath(u, dt);
+      if (arrived) {
+        if (!this._advanceWaypointOrPatrol(u)) {
+          if (u.cargo >= u.cargoCapacity) {
+            u.targetRefineryId = null;
+            u.state = HARV_STATE.RETURN_REFINERY;
+          } else {
+            u.state = HARV_STATE.SEEK_CRYSTAL;
+          }
+        }
+      }
+      return;
+    }
+
+    if (u.state === HARV_STATE.SEEK_CRYSTAL) {
+      if (u.cargo >= u.cargoCapacity) {
+        u.targetRefineryId = null;
+        u.state = HARV_STATE.RETURN_REFINERY;
+        u.path = [];
+        return;
+      }
+      const target = this._findBestCrystalForHarvester(u);
+      if (target) {
+        u.targetCrystal = target;
+        const w = this.crystalSim.getTileCrystalWorldPos(target.tx, target.tz);
+        const start = this.map.worldToTile(u.x, u.z);
+        const dist = Math.hypot(w.x - u.x, w.z - u.z);
+        if (dist <= 1.85 || (start.tx === target.tx && start.tz === target.tz)) {
+          this._clearWorkerPathBlocked(u);
+          u.path = [];
+          u.state = HARV_STATE.HARVESTING;
+          u.stuckTimer = 0;
+          return;
+        }
+        const path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
+          teamAlliance: this._getAlliance(u.team),
+          allowPartial: false,
+        });
+        if (path.length > 0) {
+          this._clearWorkerPathBlocked(u);
+          u.path = path;
+          u.state = HARV_STATE.MOVE_TO_CRYSTAL;
+          u.stuckTimer = 0;
+        } else {
+          u.badCrystalCooldown.set(target.tz * MAP_SIZE + target.tx, this.time + 5.0);
+          u._blockedSec = (u._blockedSec || 0) + dt;
+          if (u._blockedSec >= 1.2) {
+            this._reportWorkerPathBlocked(u, 'HARVESTER TRAPPED — CANNOT REACH VITRIX');
+          }
+        }
+      } else if (u.badCrystalCooldown.size > 0) {
+        u._blockedSec = (u._blockedSec || 0) + dt;
+        if (u._blockedSec >= 1.2) {
+          this._reportWorkerPathBlocked(u, 'HARVESTER TRAPPED — CANNOT REACH VITRIX');
+        }
+      } else {
+        this._clearWorkerPathBlocked(u);
+      }
+      return;
+    }
+
+    if (u.state === HARV_STATE.MOVE_TO_CRYSTAL) {
+      if (!u.targetCrystal) {
+        u.state = HARV_STATE.SEEK_CRYSTAL;
+        return;
+      }
+      const { tx, tz } = u.targetCrystal;
+      if (!this._isHarvestableCrystalTile(tx, tz)) {
+        u.targetCrystal = null;
+        u.state = HARV_STATE.SEEK_CRYSTAL;
+        return;
+      }
+      const w = this.crystalSim.getTileCrystalWorldPos(tx, tz);
+      const dist = Math.hypot(w.x - u.x, w.z - u.z);
+      if (dist <= 1.65) {
+        u.path = [];
+        u.state = HARV_STATE.HARVESTING;
+        u.stuckTimer = 0;
+        return;
+      }
+      const arrived = this._followPath(u, dt);
+      if (arrived || u.stuckTimer > 3.5) {
+        if (Math.hypot(w.x - u.x, w.z - u.z) <= 2.15) {
+          u.state = HARV_STATE.HARVESTING;
+        } else {
+          u.badCrystalCooldown.set(tz * MAP_SIZE + tx, this.time + 5.0);
+          u.state = HARV_STATE.SEEK_CRYSTAL;
+        }
+      }
+      return;
+    }
+
+    if (u.state === HARV_STATE.HARVESTING) {
+      if (u.cargo >= u.cargoCapacity) {
+        u.targetRefineryId = null;
+        u.state = HARV_STATE.RETURN_REFINERY;
+        u.path = [];
+        return;
+      }
+
+      let tc = u.targetCrystal;
+      if (!tc || !this._isHarvestableCrystalTile(tc.tx, tc.tz)) {
+        const adj = this._findAdjacentCrystal(u);
+        if (adj) {
+          u.targetCrystal = adj;
+          const w = this.crystalSim.getTileCrystalWorldPos(adj.tx, adj.tz);
+          if (Math.hypot(w.x - u.x, w.z - u.z) > 2.15) {
+            u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
+            u.state = HARV_STATE.MOVE_TO_CRYSTAL;
+            return;
+          }
+          tc = adj;
+        } else {
+          if (u.cargo >= u.cargoCapacity * 0.7) {
+            u.targetRefineryId = null;
+            u.state = HARV_STATE.RETURN_REFINERY;
+          } else {
+            u.state = HARV_STATE.SEEK_CRYSTAL;
+          }
+          u.path = [];
+          return;
+        }
+      }
+
+      const w = this.crystalSim.getTileCrystalWorldPos(tc.tx, tc.tz);
+      if (Math.hypot(w.x - u.x, w.z - u.z) > 2.25) {
+        u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
+        u.state = u.path.length > 0 ? HARV_STATE.MOVE_TO_CRYSTAL : HARV_STATE.SEEK_CRYSTAL;
+        return;
+      }
+      const faceYaw = Math.atan2(w.x - u.x, w.z - u.z);
+      u.yaw = lerpAngle(u.yaw, faceYaw, clamp(u.turnRate * dt, 0, 1));
+      u.turretYaw = u.yaw;
+
+      u.scoopPhase += dt * 4.5 * Math.PI * 2;
+      const faction = this.getFaction(u.team);
+      const harvestMult = faction.harvestMult ?? faction.harvestRateMult ?? 1.0;
+      u.harvestAccum += u.harvestRate * harvestMult * dt;
+
+      if (u.harvestAccum >= 1.0) {
+        const want = Math.min(Math.floor(u.harvestAccum), u.cargoCapacity - u.cargo);
+        u.harvestAccum -= want;
+        if (want > 0) {
+          const res = this.crystalSim.harvestTile(tc.tx, tc.tz, want);
+          if (res.harvested > 0) {
+            u.cargo += res.harvested;
+            u.cargoValue += res.value;
+            if (res.variant === CRYSTAL_STARFIRE) u.cargoStarfire = (u.cargoStarfire || 0) + res.harvested;
+            else if (res.variant === CRYSTAL_VOLTAIC) u.cargoVoltaic += res.harvested;
+            else u.cargoViridian += res.harvested;
+            u.cargoVariant =
+              (u.cargoStarfire || 0) > 0
+                ? CRYSTAL_STARFIRE
+                : u.cargoVoltaic >= u.cargoViridian
+                  ? CRYSTAL_VOLTAIC
+                  : CRYSTAL_VIRIDIAN;
+            this.stats[u.team].harvested += res.harvested;
+          }
+        }
+      }
+
+      u.sparkTimer += dt;
+      if (u.sparkTimer >= 0.35) {
+        u.sparkTimer = 0;
+        this.pushEffect({
+          type: 'harvest_spark',
+          x: w.x,
+          y: w.y + 0.5,
+          z: w.z,
+          tx: u.x,
+          tz: u.z,
+          variant: this.crystalSim.variant[tc.tz * MAP_SIZE + tc.tx] || CRYSTAL_VIRIDIAN,
+          life: 0.3,
+          maxLife: 0.3,
+        });
+        this.pushAudioEvent('harvest_spark', { x: w.x, z: w.z, team: u.team });
+      }
+
+      if (u.cargo >= u.cargoCapacity) {
+        u.targetRefineryId = null;
+        u.state = HARV_STATE.RETURN_REFINERY;
+        u.path = [];
+      }
+      return;
+    }
+
+    if (u.state === HARV_STATE.RETURN_REFINERY) {
+      let ref =
+        (u.targetRefineryId != null
+          ? this.buildings.find(
+              (b) =>
+                b.id === u.targetRefineryId &&
+                b.team === u.team &&
+                b.hp > 0 &&
+                (b.buildProgress ?? 1.0) >= 1.0 &&
+                b.type === 'refinery'
+            )
+          : null) || this._findNearestRefinery(u);
+      if (!ref) return;
+      u.targetRefineryId = ref.id;
+
+      const dockX = clamp(ref.x + 1.38, 1.5, WORLD_SIZE - 1.5);
+      const dockZ = clamp(ref.z + ref.h * TILE_SIZE * 0.5 + 1.0, 1.5, WORLD_SIZE - 1.5);
+      const dist = Math.hypot(dockX - u.x, dockZ - u.z);
+      const dxEdge = Math.max(0, Math.abs(u.x - ref.x) - ref.w * TILE_SIZE * 0.5);
+      const dzEdge = Math.max(0, Math.abs(u.z - ref.z) - ref.h * TILE_SIZE * 0.5);
+      const harvAlliance = this._getAlliance(u.team);
+      const dockWalkable = this.pathfinder.isWorldWalkable(dockX, dockZ, harvAlliance);
+      const southAdjacent = u.z >= ref.z - 0.4 && Math.hypot(dxEdge, dzEdge) <= 2.25;
+      if (dist <= 1.25 || (southAdjacent && (!dockWalkable || (u.stuckTimer || 0) > 1.2))) {
+        this._clearWorkerPathBlocked(u);
+        u.path = [];
+        u.state = HARV_STATE.UNLOADING;
+        u.unloadTimer = 0;
+        return;
+      }
+
+      if (u.path.length === 0) {
+        let route = this._findReachableDropoffPath(u, ref, { x: dockX, z: dockZ });
+        if (!route) {
+          const altRef = this.buildings.find(
+            (b) =>
+              b &&
+              b.id !== ref.id &&
+              b.team === u.team &&
+              b.hp > 0 &&
+              (b.buildProgress ?? 1.0) >= 1.0 &&
+              b.type === 'refinery' &&
+              this._findReachableDropoffPath(u, b)
+          );
+          if (altRef) {
+            ref = altRef;
+            u.targetRefineryId = altRef.id;
+            route = this._findReachableDropoffPath(u, altRef);
+          }
+        }
+        if (route) {
+          this._clearWorkerPathBlocked(u);
+          u.path = route.path;
+        } else {
+          u._blockedSec = (u._blockedSec || 0) + dt;
+          if (u._blockedSec >= 1.2) {
+            this._reportWorkerPathBlocked(u, 'HARVESTER BLOCKED — CANNOT REACH REFINERY');
+          }
+          return;
+        }
+      }
+      const arrived = this._followPath(u, dt);
+      const postDist = Math.hypot(dockX - u.x, dockZ - u.z);
+      const postDx = Math.max(0, Math.abs(u.x - ref.x) - ref.w * TILE_SIZE * 0.5);
+      const postDz = Math.max(0, Math.abs(u.z - ref.z) - ref.h * TILE_SIZE * 0.5);
+      const postSouthAdj = u.z >= ref.z - 0.4 && Math.hypot(postDx, postDz) <= 2.35;
+      if (
+        postDist <= 1.25 ||
+        (arrived && postDist <= 2.2) ||
+        (postSouthAdj && (!dockWalkable || (u.stuckTimer || 0) > 1.2))
+      ) {
+        this._clearWorkerPathBlocked(u);
+        u.path = [];
+        u.state = HARV_STATE.UNLOADING;
+        u.unloadTimer = 0;
+      } else if (arrived || u.stuckTimer > 3.5) {
+        const route = this._findReachableDropoffPath(u, ref, { x: dockX, z: dockZ });
+        if (route) {
+          this._clearWorkerPathBlocked(u);
+          u.path = route.path;
+        } else {
+          u.path = [];
+          this._reportWorkerPathBlocked(u, 'HARVESTER BLOCKED — CANNOT REACH REFINERY');
+        }
+        u.stuckTimer = 0;
+      }
+      return;
+    }
+
+    if (u.state === HARV_STATE.UNLOADING) {
+      const ref = this.buildings.find((b) => b.id === u.targetRefineryId && b.hp > 0) || this._findNearestRefinery(u);
+      if (!ref) {
+        u.state = HARV_STATE.SEEK_CRYSTAL;
+        return;
+      }
+
+      ref.unloading = true;
+      u.yaw = lerpAngle(u.yaw, Math.PI, clamp(u.turnRate * dt, 0, 1));
+      u.turretYaw = u.yaw;
+      u.unloadTimer += dt;
+
+      if (u.unloadTimer >= u.unloadTime) {
+        const payout = Math.round(
+          (u.cargoValue || 0) *
+            (this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0) *
+            this._getUnfairAiMult(u.team, 'incomeMult')
+        );
+        u.cargo = 0;
+        u.cargoValue = 0;
+        u.cargoViridian = 0;
+        u.cargoVoltaic = 0;
+        u.cargoStarfire = 0;
+        u.cargoVariant = 0;
+        u.unloadTimer = 0;
+        if (payout > 0) {
+          this.depositCredits(u.team, payout, ref.x, ref.z);
+        }
+        u.state = HARV_STATE.SEEK_CRYSTAL;
+      }
+    }
+  },
+
+  _findBestCrystalForHarvester(u) {
+    const ref = this._findNearestRefinery(u);
+    const rx = ref ? ref.x : u.x;
+    const rz = ref ? ref.z : u.z;
+
+    let best = null;
+    let bestScore = Infinity;
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const amt = this.crystalSim.amount[idx];
+        if (amt <= 0) continue;
+        if (!this._isHarvestableCrystalTile(tx, tz)) continue;
+        if (u.badCrystalCooldown.has(idx)) continue;
+
+        const wx = (tx + 0.5) * TILE_SIZE;
+        const wz = (tz + 0.5) * TILE_SIZE;
+        const dUnit = Math.hypot(wx - u.x, wz - u.z);
+        const dRef = Math.hypot(wx - rx, wz - rz);
+        const isVoltaic = this.crystalSim.variant[idx] === CRYSTAL_VOLTAIC;
+        const score = dUnit * 0.7 + dRef * 0.55 - (isVoltaic ? 6.0 : 0) - amt * 0.05;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { tx, tz };
+        }
+      }
+    }
+    return best;
+  },
+
+  _findAdjacentCrystal(u) {
+    const { tx: cx, tz: cz } = this.map.worldToTile(u.x, u.z);
+    let best = null;
+    let bestDist = Infinity;
+    for (let dz = -3; dz <= 3; dz++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const tx = cx + dx;
+        const tz = cz + dz;
+        if (!this._isHarvestableCrystalTile(tx, tz)) continue;
+        const d = Math.hypot(dx, dz);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { tx, tz };
+        }
+      }
+    }
+    return best;
+  },
+
+  _findNearestRefinery(u) {
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (b.team !== u.team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0 || b.type !== 'refinery') continue;
+      const d = Math.hypot(b.x - u.x, b.z - u.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = b;
+      }
+    }
+    return best;
+  },
+
+  _updateSalvager(u, dt) {
+    if (!u.badScrapCooldown) u.badScrapCooldown = new Map();
+    if (u.badScrapCooldown.size > 0) {
+      for (const [k, exp] of u.badScrapCooldown.entries()) {
+        if (this.time >= exp) u.badScrapCooldown.delete(k);
+      }
+    }
+    const cap = u.cargoCap || u.cargoCapacity || 32;
+    u.cargoCap = cap;
+    u.cargoCapacity = cap;
+
+    if (u.state === 'MOVING') {
+      const arrived = this._followPath(u, dt);
+      if (arrived) {
+        if (!this._advanceWaypointOrPatrol(u)) {
+          if (u.cargo >= cap) {
+            u.targetSmelterId = null;
+            u.state = SALVAGER_STATE.RETURN_SMELTER;
+          } else {
+            u.state = SALVAGER_STATE.SEEK_SCRAP;
+          }
+        }
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.SEEK_SCRAP) {
+      if (u.cargo >= cap) {
+        u.targetSmelterId = null;
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        u.path = [];
+        return;
+      }
+      const target = this._findBestScrapForSalvager(u);
+      if (target) {
+        u.targetScrapId = target.id;
+        const path = this.pathfinder.findPathWorld(u.x, u.z, target.x, target.z, {
+          teamAlliance: this._getAlliance(u.team),
+          movementClass: u.movementClass || 'ground',
+          allowPartial: false,
+        });
+        if (path.length > 0 || Math.hypot(target.x - u.x, target.z - u.z) <= 2.5) {
+          this._clearWorkerPathBlocked(u);
+          u.path = path;
+          u.state = SALVAGER_STATE.MOVE_TO_SCRAP;
+          u.stuckTimer = 0;
+        } else {
+          u.badScrapCooldown.set(target.id, this.time + 5.0);
+          u._blockedSec = (u._blockedSec || 0) + dt;
+          if (u._blockedSec >= 1.2) {
+            this._reportWorkerPathBlocked(u, 'SALVAGER TRAPPED — CANNOT REACH SCRAP');
+          }
+        }
+      } else if (u.cargo > 0) {
+        this._clearWorkerPathBlocked(u);
+        u.targetSmelterId = null;
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        u.path = [];
+      } else if (u.badScrapCooldown.size > 0) {
+        u._blockedSec = (u._blockedSec || 0) + dt;
+        if (u._blockedSec >= 1.2) {
+          this._reportWorkerPathBlocked(u, 'SALVAGER TRAPPED — CANNOT REACH SCRAP');
+        }
+      } else {
+        this._clearWorkerPathBlocked(u);
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.MOVE_TO_SCRAP) {
+      const field = (this.scrapFields || []).find((sf) => sf && sf.id === u.targetScrapId && sf.amount > 0);
+      if (!field) {
+        u.targetScrapId = null;
+        u.state = SALVAGER_STATE.SEEK_SCRAP;
+        return;
+      }
+      const dist = Math.hypot(field.x - u.x, field.z - u.z);
+      if (dist <= 2.4) {
+        u.path = [];
+        u.state = SALVAGER_STATE.GATHER_SCRAP;
+        u.stuckTimer = 0;
+        return;
+      }
+      if (u.path.length === 0) {
+        u.path = this._computePathForUnit(u, field.x, field.z);
+      }
+      const arrived = this._followPath(u, dt);
+      if (arrived || u.stuckTimer > 3.5) {
+        if (Math.hypot(field.x - u.x, field.z - u.z) <= 3.2) {
+          u.path = [];
+          u.state = SALVAGER_STATE.GATHER_SCRAP;
+        } else {
+          u.badScrapCooldown.set(field.id, this.time + 5.0);
+          u.targetScrapId = null;
+          u.state = SALVAGER_STATE.SEEK_SCRAP;
+        }
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.GATHER_SCRAP) {
+      if (u.cargo >= cap) {
+        u.targetSmelterId = null;
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        u.path = [];
+        return;
+      }
+      const fieldIdx = (this.scrapFields || []).findIndex((sf) => sf && sf.id === u.targetScrapId && sf.amount > 0);
+      const field = fieldIdx >= 0 ? this.scrapFields[fieldIdx] : null;
+      if (!field) {
+        u.targetScrapId = null;
+        if (u.cargo >= cap * 0.5) {
+          u.targetSmelterId = null;
+          u.state = SALVAGER_STATE.RETURN_SMELTER;
+        } else {
+          u.state = SALVAGER_STATE.SEEK_SCRAP;
+        }
+        u.path = [];
+        return;
+      }
+      const dist = Math.hypot(field.x - u.x, field.z - u.z);
+      if (dist > 3.2) {
+        u.path = this._computePathForUnit(u, field.x, field.z);
+        u.state = u.path.length > 0 ? SALVAGER_STATE.MOVE_TO_SCRAP : SALVAGER_STATE.SEEK_SCRAP;
+        return;
+      }
+
+      const faceYaw = Math.atan2(field.x - u.x, field.z - u.z);
+      u.yaw = lerpAngle(u.yaw, faceYaw, clamp(u.turnRate * dt, 0, 1));
+      u.turretYaw = u.yaw;
+      u.scoopPhase += dt * 4.5 * Math.PI * 2;
+
+      const gatherRate = u.gatherRate || UNITS.salvager?.gatherRate || 4.0;
+      u.harvestAccum += gatherRate * dt;
+      if (u.harvestAccum >= 1.0) {
+        const want = Math.min(Math.floor(u.harvestAccum), cap - u.cargo, Math.floor(field.amount));
+        if (want > 0) {
+          u.harvestAccum -= want;
+          u.cargo += want;
+          field.amount = Math.max(0, field.amount - want);
+          if (field.amount <= 0 && field.isWreckagePile) {
+            this.scrapFields.splice(fieldIdx, 1);
+            u.targetScrapId = null;
+          }
+        }
+      }
+
+      u.sparkTimer += dt;
+      if (u.sparkTimer >= 0.4) {
+        u.sparkTimer = 0;
+        this.pushEffect({
+          type: 'repair_spark',
+          x: field.x,
+          y: (field.y ?? this.map.getHeightAtWorld(field.x, field.z)) + 0.5,
+          z: field.z,
+          bx: u.x,
+          bz: u.z,
+          life: 0.3,
+          maxLife: 0.3,
+        });
+      }
+
+      if (u.cargo >= cap) {
+        u.targetSmelterId = null;
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        u.path = [];
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.RETURN_SMELTER) {
+      let drop =
+        (u.targetSmelterId != null
+          ? this.buildings.find(
+              (b) =>
+                b.id === u.targetSmelterId &&
+                b.team === u.team &&
+                b.hp > 0 &&
+                (b.buildProgress ?? 1.0) >= 1.0 &&
+                (b.type === 'extractor' || b.type === 'yard')
+            )
+          : null) || this._findNearestAlloyDropoff(u);
+      if (!drop) return;
+      u.targetSmelterId = drop.id;
+
+      const dxEdge = Math.max(0, Math.abs(u.x - drop.x) - drop.w * TILE_SIZE * 0.5);
+      const dzEdge = Math.max(0, Math.abs(u.z - drop.z) - drop.h * TILE_SIZE * 0.5);
+      const edgeDist = Math.hypot(dxEdge, dzEdge);
+      if (edgeDist <= 2.3) {
+        this._clearWorkerPathBlocked(u);
+        u.path = [];
+        u.state = SALVAGER_STATE.UNLOAD_SCRAP;
+        u.unloadTimer = 0;
+        return;
+      }
+
+      if (u.path.length === 0) {
+        let route = this._findReachableDropoffPath(u, drop);
+        if (!route) {
+          const altDrop = this.buildings.find(
+            (b) =>
+              b &&
+              b.id !== drop.id &&
+              b.team === u.team &&
+              b.hp > 0 &&
+              (b.buildProgress ?? 1.0) >= 1.0 &&
+              (b.type === 'extractor' || b.type === 'yard') &&
+              this._findReachableDropoffPath(u, b)
+          );
+          if (altDrop) {
+            drop = altDrop;
+            u.targetSmelterId = altDrop.id;
+            route = this._findReachableDropoffPath(u, altDrop);
+          }
+        }
+        if (route) {
+          this._clearWorkerPathBlocked(u);
+          u.path = route.path;
+        } else {
+          u._blockedSec = (u._blockedSec || 0) + dt;
+          if (u._blockedSec >= 1.2) {
+            this._reportWorkerPathBlocked(u, 'SALVAGER BLOCKED — CANNOT REACH SMELTER');
+          }
+          return;
+        }
+      }
+      const arrived = this._followPath(u, dt);
+      const postDx = Math.max(0, Math.abs(u.x - drop.x) - drop.w * TILE_SIZE * 0.5);
+      const postDz = Math.max(0, Math.abs(u.z - drop.z) - drop.h * TILE_SIZE * 0.5);
+      if (Math.hypot(postDx, postDz) <= 2.5) {
+        this._clearWorkerPathBlocked(u);
+        u.path = [];
+        u.state = SALVAGER_STATE.UNLOAD_SCRAP;
+        u.unloadTimer = 0;
+      } else if (arrived || u.stuckTimer > 3.5) {
+        const route = this._findReachableDropoffPath(u, drop);
+        if (route) {
+          this._clearWorkerPathBlocked(u);
+          u.path = route.path;
+        } else {
+          u.path = [];
+          this._reportWorkerPathBlocked(u, 'SALVAGER BLOCKED — CANNOT REACH SMELTER');
+        }
+        u.stuckTimer = 0;
+      }
+      return;
+    }
+
+    if (u.state === SALVAGER_STATE.UNLOAD_SCRAP) {
+      const drop =
+        (u.targetSmelterId != null
+          ? this.buildings.find((b) => b.id === u.targetSmelterId && b.team === u.team && b.hp > 0)
+          : null) || this._findNearestAlloyDropoff(u);
+      if (!drop) {
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        return;
+      }
+
+      drop.unloading = true;
+      const faceYaw = Math.atan2(drop.x - u.x, drop.z - u.z);
+      u.yaw = lerpAngle(u.yaw, faceYaw, clamp(u.turnRate * dt, 0, 1));
+      u.turretYaw = u.yaw;
+      u.unloadTimer += dt;
+
+      if (u.unloadTimer >= (u.unloadTime || 2.8)) {
+        const faction = this.getFaction(u.team);
+        const docSalMult = this.strategy?.getDoctrineBonuses?.(u.team)?.salvageMult ?? 1.0;
+        const yieldMult = this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0;
+        const payout = Math.round(
+          (u.cargo || 0) *
+            yieldMult *
+            docSalMult *
+            (faction.salvageMult ?? 1.0) *
+            this._getUnfairAiMult(u.team, 'incomeMult')
+        );
+        u.cargo = 0;
+        u.unloadTimer = 0;
+        u.targetSmelterId = null;
+        if (payout > 0) {
+          const added = Math.round(this.depositAlloy(u.team, payout));
+          if (added > 0) {
+            this.popups.push({
+              text: `+${added} ALLOY`,
+              x: drop.x,
+              y: (drop.y ?? this.map.getHeightAtWorld(drop.x, drop.z)) + 3.2,
+              z: drop.z,
+              team: u.team,
+              color: '#f5a623',
+              life: 1.5,
+              maxLife: 1.5,
+            });
+          }
+        }
+        u.state = SALVAGER_STATE.SEEK_SCRAP;
+      }
+    }
+  },
+
+  _findBestScrapForSalvager(u) {
+    const drop = this._findNearestAlloyDropoff(u);
+    const rx = drop ? drop.x : u.x;
+    const rz = drop ? drop.z : u.z;
+    let best = null;
+    let bestScore = Infinity;
+    const fields = this.scrapFields || [];
+    for (let i = 0; i < fields.length; i++) {
+      const sf = fields[i];
+      if (!sf || sf.amount <= 0) continue;
+      if (u.badScrapCooldown?.has(sf.id)) continue;
+      const dUnit = Math.hypot(sf.x - u.x, sf.z - u.z);
+      const dDrop = Math.hypot(sf.x - rx, sf.z - rz);
+      const score = dUnit * 0.7 + dDrop * 0.65 - (sf.isWreckagePile ? 4.0 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = sf;
+      }
+    }
+    return best;
+  },
+
+  _findNearestAlloyDropoff(u) {
+    let bestSmelter = null;
+    let bestSmelterDist = Infinity;
+    let bestYard = null;
+    let bestYardDist = Infinity;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.team !== u.team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0 || b.packing) continue;
+      const d = Math.hypot(b.x - u.x, b.z - u.z);
+      if (b.type === 'extractor' && d < bestSmelterDist) {
+        bestSmelterDist = d;
+        bestSmelter = b;
+      } else if (b.type === 'yard' && d < bestYardDist) {
+        bestYardDist = d;
+        bestYard = b;
+      }
+    }
+    return bestSmelter || bestYard;
+  },
+};

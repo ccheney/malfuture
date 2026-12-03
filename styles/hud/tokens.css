@@ -1,0 +1,202 @@
+/* ============================================================================
+ * POSTFLESH — Cyberpunk Tactical OS HUD & Interactive Node-Graph Stylesheet
+ * Dark obsidian translucent glass, hairline steel-cyan bevels, tabular telemetry,
+ * 10-15% neon signal accents, zero HUD overlap at 1280x720.
+ * ============================================================================ */
+
+:root {
+  --ink: #070b11;
+  --void: #05080d;
+  --glass-bg: rgba(10, 15, 23, 0.88);
+  --glass-solid: #0b111a;
+  --panel-top: #141d2b;
+  --panel-bot: #0c121c;
+  --steel-deep: #080d14;
+  --steel-panel: #111926;
+  --steel-mid: #192434;
+  --steel-light: #253449;
+
+  --line-dim: rgba(124, 178, 218, 0.2);
+  --line-mid: rgba(124, 178, 218, 0.36);
+  --line-hi: rgba(186, 234, 255, 0.1);
+
+  --chalk: #dce4ee;
+  --muted-txt: #899bb0;
+  --amber: #f5b93b;
+  --ochre: #dfa02c;
+  --vermilion: #e84c3d;
+  --cobalt: #2b9bf0;
+  --orchid: #c842ff;
+  --acid-lime: #9eff38;
+  --viridian: #6df28a;
+  --viridian-mid: #38d36f;
+  --voltaic: #2cf6ff;
+  --danger: #ff4757;
+
+  --faction-primary: #e84c3d;
+  --faction-secondary: #f5b93b;
+
+  --font-display: 'DIN Alternate', 'Bahnschrift', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --font-ui: 'Avenir Next', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--void);
+  color: var(--chalk);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.32;
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+}
+
+#app {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  position: relative;
+  background: var(--void);
+}
+
+#game-canvas,
+#ui-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#game-canvas {
+  z-index: 1;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+#ui-overlay {
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Cursor Mode Overrides */
+#app[data-cursor='attack'] #game-canvas,
+#app[data-cursor='attackMove'] #game-canvas,
+#app[data-cursor='patrol'] #game-canvas,
+#app[data-cursor='recon'] #game-canvas,
+#app[data-cursor='catalyst'] #game-canvas {
+  cursor: crosshair;
+}
+#app[data-cursor='repair'] #game-canvas {
+  cursor: cell;
+}
+#app[data-cursor='sell'] #game-canvas {
+  cursor: alias;
+}
+#app[data-cursor='place'] #game-canvas {
+  cursor: copy;
+}
+
+/* =========================================================
+   Shared Cyberpunk OS Surfaces & Micro-Controls
+   ========================================================= */
+.halftone-bg {
+  background-color: var(--glass-solid);
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(44, 246, 255, 0.03) 0px,
+      rgba(44, 246, 255, 0.03) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(160deg, rgba(22, 34, 50, 0.92) 0%, rgba(9, 14, 22, 0.96) 100%);
+}
+
+.comic-panel {
+  background: linear-gradient(180deg, rgba(20, 29, 43, 0.9) 0%, rgba(10, 15, 24, 0.92) 100%);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line-dim);
+  box-shadow:
+    inset 0 1px 0 var(--line-hi),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.comic-btn {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--chalk);
+  background: linear-gradient(180deg, #1b2738 0%, #111926 100%);
+  border: 1px solid var(--line-mid);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 2px 6px rgba(0, 0, 0, 0.35);
+  padding: 4px 8px;
+  cursor: pointer;
+  transition:
+    background-color 90ms ease,
+    border-color 90ms ease,
+    color 90ms ease,
+    box-shadow 90ms ease;
+}
+
+.comic-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #24354c 0%, #162233 100%);
+  border-color: var(--voltaic);
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(44, 246, 255, 0.22);
+}
+
+.comic-btn:active:not(:disabled) {
+  background: #0d1420;
+}
+
+.comic-btn:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
+}
+
+.comic-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.comic-btn[aria-pressed='true'],
+.comic-btn.active {
+  background: rgba(245, 185, 59, 0.16);
+  border-color: var(--amber);
+  color: var(--amber);
+  box-shadow:
+    inset 0 0 0 1px rgba(245, 185, 59, 0.24),
+    0 0 10px rgba(245, 185, 59, 0.18);
+}
+
+.comic-btn.accent {
+  background: linear-gradient(180deg, rgba(232, 76, 61, 0.28) 0%, rgba(155, 39, 30, 0.36) 100%);
+  border-color: rgba(232, 76, 61, 0.72);
+  color: #ffe2df;
+}
+
+.comic-btn.accent:hover:not(:disabled) {
+  border-color: #ff6e5e;
+  box-shadow: 0 0 12px rgba(232, 76, 61, 0.3);
+}
+
+.comic-btn.danger:hover:not(:disabled) {
+  background: rgba(255, 71, 87, 0.26);
+  border-color: var(--danger);
+  color: #ffffff;
+}
