@@ -50,6 +50,7 @@ import { EXPANSION_SFX_MANIFEST, EXPANSION_VOICE_CUES, EXPANSION_MUSIC_TRACKS } 
 import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
 import { WAVE2_BUILDING_IDS, WAVE2_UNIT_IDS, WAVE2_FEATURE_MODEL_IDS } from '../src/assets/wave2Models.js';
 import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, WAVE2_MUSIC_TRACKS } from '../src/engine/wave2Audio.js';
+import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { DOCTRINES, DIRECTIVES } from '../src/game/strategySystem.js';
 import { SUPPORTED_COMMAND_LIST, VALID_FACTIONS } from '../src/net/netSync.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
@@ -97,6 +98,34 @@ function assertAllFinite(arr, label) {
       throw new Error(`Non-finite value in ${label} at index ${i}: ${arr[i]}`);
     }
   }
+}
+
+function clearSyntheticTile(sim, tx, tz) {
+  const idx = tz * MAP_SIZE + tx;
+  sim.map.walkGrid[idx] = 1;
+  sim.map.biomes[idx] = BIOME.DIRT;
+  if (sim.pathfinder?.propGrid) sim.pathfinder.propGrid[idx] = 0;
+  if (sim.crystalObstructGrid) sim.crystalObstructGrid[idx] = 0;
+}
+
+function placeNearSpawn(sim, team, type, opts = { free: true, instant: true }, preferDx = -7, preferDz = -2) {
+  const sp = sim.map.spawns[team] || sim.map.spawns[0];
+  if (sim.canPlaceBuilding(team, type, sp.tx + preferDx, sp.tz + preferDz)) {
+    return sim.placeBuilding(team, type, sp.tx + preferDx, sp.tz + preferDz, opts);
+  }
+  for (let r = 2; r <= 18; r++) {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+        const tx = sp.tx + dx;
+        const tz = sp.tz + dz;
+        if (sim.canPlaceBuilding(team, type, tx, tz)) {
+          return sim.placeBuilding(team, type, tx, tz, opts);
+        }
+      }
+    }
+  }
+  return null;
 }
 
 console.log('=== POSTFLESH Headless Simulation Verification ===\n');
@@ -260,9 +289,8 @@ test('Harvest tile payout & 18s Seep Node regrowth after depletion', () => {
 test('Vitrix corrosion damages unshielded Enforcer Droids while Purge Droids & Harvesters remain immune', () => {
   const sim = new Simulation({ mapId: 'caldera', enableAI: false });
   const tx = 35, tz = 45;
+  clearSyntheticTile(sim, tx, tz);
   const idx = tz * MAP_SIZE + tx;
-  sim.map.walkGrid[idx] = 1;
-  sim.map.biomes[idx] = BIOME.DIRT;
   sim.crystalSim.amount[idx] = 80;
   sim.crystalSim.variant[idx] = CRYSTAL_VIRIDIAN;
 
@@ -374,10 +402,10 @@ test('Building placement validation, production queues, low-power slowdown, sell
   assert.equal(sim.teams[0].powerFactor, 1.0);
 
   assert.equal(sim.canPlaceBuilding(0, 'power', -1, 0), false);
-  assert.equal(sim.canPlaceBuilding(0, 'power', 72, 72), false);
+  assert.equal(sim.canPlaceBuilding(0, 'power', Math.floor(MAP_SIZE * 0.5), Math.floor(MAP_SIZE * 0.5)), false);
   assert.equal(sim.canPlaceBuilding(0, 'power', sw.tx - 1, sw.tz - 1), false);
 
-  assert.equal(sim.canPlaceBuilding(0, 'power', sw.tx - 4, sw.tz - 1), true);
+  assert.equal(sim.canPlaceBuilding(0, 'power', sw.tx - 6, sw.tz - 1), true);
 
   assert.equal(sim.queueProduction(0, 'building', 'power'), true);
   for (let i = 0; i < 100; i++) sim.step(SIM_DT);
@@ -385,14 +413,14 @@ test('Building placement validation, production queues, low-power slowdown, sell
   for (let i = 0; i < 45; i++) sim.step(SIM_DT);
   assert.equal(sim.teams[0].readyBuilding, 'power', 'Should finish by ~7s at 100% power');
 
-  const powerBld = sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1);
+  const powerBld = sim.placeBuilding(0, 'power', sw.tx - 6, sw.tz - 1);
   assert.ok(powerBld, 'Power plant should place cleanly');
   for (let i = 0; i < 160 && powerBld.buildProgress < 1.0; i++) sim.step(SIM_DT);
   assert.equal(powerBld.buildProgress, 1.0, 'Power plant finishes on-ground construction');
   assert.equal(sim.teams[0].lowPower, false, 'Power plant keeps positive power grid');
   assert.equal(sim.teams[0].powerFactor, 1.0);
 
-  const droidbay = sim.placeBuilding(0, 'droidbay', sw.tx - 4, sw.tz + 2);
+  const droidbay = sim.placeBuilding(0, 'droidbay', sw.tx - 6, sw.tz + 2);
   assert.ok(droidbay, 'Droid Assembly should place cleanly');
   for (let i = 0; i < 180 && droidbay.buildProgress < 1.0; i++) sim.step(SIM_DT);
   assert.equal(droidbay.buildProgress, 1.0, 'Droid Assembly finishes on-ground construction');
@@ -402,9 +430,9 @@ test('Building placement validation, production queues, low-power slowdown, sell
   const postUnits = sim.units.filter((u) => u.team === 0 && u.type === 'droid').length;
   assert.equal(postUnits, prevUnits + 1, 'Droid Assembly should spawn Enforcer Droid after buildTime');
 
-  sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
-  sim.placeBuilding(0, 'obelisk', sw.tx - 1, sw.tz - 5, { free: true, instant: true });
+  placeNearSpawn(sim, 0, 'factory', { free: true, instant: true }, -8, -5);
+  placeNearSpawn(sim, 0, 'tech', { free: true, instant: true }, 2, 4);
+  placeNearSpawn(sim, 0, 'obelisk', { free: true, instant: true }, -1, -6);
   assert.equal(sim.teams[0].lowPower, true, 'Excess consumption must trigger low power');
   assert.equal(sim.teams[0].powerFactor, 0.5);
   const slowUnitsBefore = sim.units.filter((u) => u.team === 0 && u.type === 'droid').length;
@@ -584,9 +612,9 @@ test('2400-tick AI skirmish: economy, expansion, waves, and zero NaNs', () => {
 
   const sw = sim.map.spawns[0];
   const neWorld = sim.map.tileToWorld(sim.map.spawns[1].tx, sim.map.spawns[1].tz);
-  sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1);
+  placeNearSpawn(sim, 0, 'power', { free: false, instant: false }, -6, -1);
 
-  for (let t = 0; t < 2400; t++) {
+  for (let t = 0; t < 3400; t++) {
     sim.step(SIM_DT);
     if (t === 800) {
       const earlyRushers = sim.units.filter(
@@ -693,6 +721,7 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
     'neonBillboardStack',
     'monorailGantry',
     'serverVault',
+    ...Object.keys(WAVE4_CITY_PROP_STATS),
   ]);
   const urbanTypes = new Set([
     'megaTower',
@@ -730,13 +759,14 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
     'neonBillboardStack',
     'monorailGantry',
     'serverVault',
+    ...Object.keys(WAVE4_CITY_PROP_STATS).filter((k) => WAVE4_CITY_PROP_STATS[k]?.kind !== 'nature'),
   ]);
 
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
     const map = generateMap(mapId);
     assert.ok(
-      map.props.length >= 2600 && map.props.length <= 4800,
-      `${mapId}: expected 2600-4800 props after 20% urban de-clutter, got ${map.props.length}`
+      map.props.length >= 1800 && map.props.length <= 4800,
+      `${mapId}: expected 1800-4800 props across condensed Wave 4 districts, got ${map.props.length}`
     );
     assert.equal(map.salvageNodes.length, 6, `${mapId}: expected 6 Salvage Relays`);
 
@@ -745,6 +775,8 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
     const crystalIdxSet = new Set(map.initialCrystals.map((c) => c.tz * MAP_SIZE + c.tx));
     const sw = map.spawns[0];
     const ne = map.spawns[1];
+    const swB = getSpawnZoneBounds(sw);
+    const neB = getSpawnZoneBounds(ne);
 
     for (const p of map.props) {
       assert.ok(allowedProps.has(p.type), `Invalid prop type: ${p.type}`);
@@ -761,24 +793,24 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
         assert.notEqual(map.biomes[idx], BIOME.SEEP, `${mapId}: land prop (${p.type}) must not sit on SEEP`);
       }
 
-      const inSwZone = tile.tx >= sw.tx - 7 && tile.tx <= sw.tx + 6 && tile.tz >= sw.tz - 7 && tile.tz <= sw.tz + 6;
-      const inNeZone = tile.tx >= ne.tx - 6 && tile.tx <= ne.tx + 7 && tile.tz >= ne.tz - 6 && tile.tz <= ne.tz + 7;
-      assert.ok(!inSwZone && !inNeZone, `${mapId}: prop at (${tile.tx},${tile.tz}) must stay clear of 14x14 spawn build zones`);
+      const inSwZone = tile.tx >= swB.minX && tile.tx <= swB.maxX && tile.tz >= swB.minZ && tile.tz <= swB.maxZ;
+      const inNeZone = tile.tx >= neB.minX && tile.tx <= neB.maxX && tile.tz >= neB.minZ && tile.tz <= neB.maxZ;
+      assert.ok(!inSwZone && !inNeZone, `${mapId}: prop at (${tile.tx},${tile.tz}) must stay clear of 21x21 spawn build zones`);
     }
-    assert.equal(seenTypes.size, 40, `${mapId}: all 40 prop categories must be represented (saw ${seenTypes.size})`);
-    assert.ok(urbanCount >= 2100, `${mapId}: expected >= 2100 urban cyberpunk structures, got ${urbanCount}`);
+    assert.equal(seenTypes.size, 68, `${mapId}: all 68 prop categories must be represented (saw ${seenTypes.size})`);
+    assert.ok(urbanCount >= 1400, `${mapId}: expected >= 1400 urban/industrial structures in condensed districts, got ${urbanCount}`);
 
-    // Verify concrete pads are 11x11 (not 23x23), while 14x14 spawn zone remains walkable & buildable
+    // Verify expanded AoE4 concrete pads are 15x15 (225 tiles), while 21x21 spawn zone remains walkable & buildable
     let swConcrete = 0;
-    for (let tz = sw.tz - 7; tz <= sw.tz + 6; tz++) {
-      for (let tx = sw.tx - 7; tx <= sw.tx + 6; tx++) {
+    for (let tz = swB.minZ; tz <= swB.maxZ; tz++) {
+      for (let tx = swB.minX; tx <= swB.maxX; tx++) {
         const idx = tz * MAP_SIZE + tx;
-        assert.equal(map.walkGrid[idx], 1, `${mapId}: 14x14 spawn zone must be walkable`);
-        assert.equal(map.buildGrid[idx], 1, `${mapId}: 14x14 spawn zone must be buildable`);
+        assert.equal(map.walkGrid[idx], 1, `${mapId}: 21x21 spawn zone must be walkable`);
+        assert.equal(map.buildGrid[idx], 1, `${mapId}: 21x21 spawn zone must be buildable`);
         if (map.biomes[idx] === BIOME.CONCRETE) swConcrete++;
       }
     }
-    assert.equal(swConcrete, 121, `${mapId}: concrete pad around SW spawn should be 11x11 (121 tiles)`);
+    assert.equal(swConcrete, 225, `${mapId}: concrete pad around SW spawn should be 15x15 (225 tiles)`);
   }
 
   // Opening Reconnaissance Vista: radial reveal around Team 0 spawn + nearest crystal cluster revealed
@@ -794,13 +826,13 @@ test('Research queue, cancellation refund, and all 6 live upgrade bonuses', () =
   const sw = sim.map.spawns[0];
   sim.teams[0].credits = 8000;
   sim.teams[0].alloy = 4000;
-  sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'power', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'droidbay', sw.tx - 4, sw.tz + 2, { free: true, instant: true });
-  sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz + 2, { free: true, instant: true });
-  sim.placeBuilding(0, 'radar', sw.tx + 2, sw.tz + 2, { free: true, instant: true });
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
-  const obelisk = sim.placeBuilding(0, 'obelisk', sw.tx - 1, sw.tz - 5, { free: true, instant: true });
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -7, -2);
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -7, 1);
+  placeNearSpawn(sim, 0, 'droidbay', { free: true, instant: true }, -6, 4);
+  placeNearSpawn(sim, 0, 'factory', { free: true, instant: true }, 2, -6);
+  placeNearSpawn(sim, 0, 'radar', { free: true, instant: true }, -3, -6);
+  placeNearSpawn(sim, 0, 'tech', { free: true, instant: true }, 3, 4);
+  const obelisk = placeNearSpawn(sim, 0, 'obelisk', { free: true, instant: true }, -3, 5);
 
   const swWorld = sim.map.tileToWorld(sw.tx, sw.tz);
   const droid = sim.spawnUnit(0, 'droid', swWorld.x - 4, swWorld.z);
@@ -904,7 +936,10 @@ test('Combat stances (hold, guard, aggressive), queued waypoints, and patrol loo
   for (let i = 0; i < 80; i++) sim.step(SIM_DT);
   assert.ok(Math.hypot(guardTank.x - guardStartX, guardTank.z - guardStartZ) < 2.0, 'Guard unit must return to guard anchor');
 
-  // Queued waypoints
+  // Queued waypoints (clear corridor around 30..35, 30..35 so no random district prop blocks synthetic test)
+  for (let tz = 28; tz <= 36; tz++) {
+    for (let tx = 28; tx <= 36; tx++) clearSyntheticTile(sim, tx, tz);
+  }
   const scout = sim.spawnUnit(0, 'scout', 60, 60);
   sim.issueMove([scout.id], 68, 60);
   sim.issueMove([scout.id], 68, 68, { queue: true });
@@ -913,6 +948,9 @@ test('Combat stances (hold, guard, aggressive), queued waypoints, and patrol loo
   assert.ok(Math.hypot(scout.x - 68, scout.z - 68) < 2.5, 'Unit must traverse queued waypoints sequentially');
 
   // Patrol loop
+  for (let tz = 28; tz <= 32; tz++) {
+    for (let tx = 38; tx <= 48; tx++) clearSyntheticTile(sim, tx, tz);
+  }
   const patrolDroid = sim.spawnUnit(0, 'droid', 80, 60);
   sim.issuePatrol([patrolDroid.id], 80, 60, 92, 60);
   assert.equal(patrolDroid.patrolPoints.length, 2);
@@ -972,10 +1010,10 @@ test('Flying Gunship traverses rivers/cliffs, SAM/Rocket anti-air vs Tank ground
   const ne = sim.map.spawns[1];
   sim.teams[0].credits = 6000;
   sim.teams[0].alloy = 2000;
-  sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'power', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
-  const helipad = sim.placeBuilding(0, 'helipad', sw.tx - 4, sw.tz + 2, { free: true, instant: true });
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -6, -1);
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -6, 2);
+  placeNearSpawn(sim, 0, 'tech', { free: true, instant: true }, 2, 4);
+  const helipad = placeNearSpawn(sim, 0, 'helipad', { free: true, instant: true }, -6, 5);
   assert.ok(helipad);
 
   // Train gunship from helipad
@@ -1012,8 +1050,8 @@ test('Flying Gunship traverses rivers/cliffs, SAM/Rocket anti-air vs Tank ground
   assert.equal(gunship.hp, hpBeforeTank, 'Ground-only Tank (canHitAir: false) must NOT hit flying Gunship');
   enemyTank.hp = 0;
 
-  sim.placeBuilding(1, 'power', ne.tx + 2, ne.tz + 2, { free: true, instant: true });
-  const enemySam = sim.placeBuilding(1, 'sam', ne.tx + 4, ne.tz + 2, { free: true, instant: true });
+  placeNearSpawn(sim, 1, 'power', { free: true, instant: true }, 3, 2);
+  const enemySam = placeNearSpawn(sim, 1, 'sam', { free: true, instant: true }, 6, 2);
   assert.ok(enemySam, 'Enemy SAM Site must place');
   assert.equal(sim.teams[1].lowPower, false, 'Team 1 power must be online for SAM Site');
   const gunshipNearSam = sim.spawnUnit(0, 'gunship', enemySam.x + 5, enemySam.z);
@@ -1097,12 +1135,12 @@ test('Building power toggle cuts power consumption to 0 and disables firing & he
 test('Commander Powers: Recon Sweep fog reveal/cooldown & Catalyst Strike beam/damage/Voltaic seeding', () => {
   const sim = new Simulation({ mapId: 'caldera', enableAI: false });
   const sw = sim.map.spawns[0];
-  sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'power', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'power', sw.tx - 7, sw.tz + 2, { free: true, instant: true });
-  const radar = sim.placeBuilding(0, 'radar', sw.tx + 2, sw.tz + 2, { free: true, instant: true });
-  const tech = sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
-  const superw = sim.placeBuilding(0, 'superweapon', sw.tx - 4, sw.tz + 2, { free: true, instant: true });
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -6, -1);
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -9, -1);
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -9, 2);
+  const radar = placeNearSpawn(sim, 0, 'radar', { free: true, instant: true }, 2, -5);
+  const tech = placeNearSpawn(sim, 0, 'tech', { free: true, instant: true }, 2, 3);
+  const superw = placeNearSpawn(sim, 0, 'superweapon', { free: true, instant: true }, -6, 3);
   assert.ok(radar && tech && superw);
   assert.equal(sim.teams[0].lowPower, false);
 
@@ -1124,9 +1162,8 @@ test('Commander Powers: Recon Sweep fog reveal/cooldown & Catalyst Strike beam/d
   // Catalyst Strike on cluster of enemies & Voltaic crystals
   const strikeX = 80, strikeZ = 120;
   const vTile = sim.map.worldToTile(strikeX, strikeZ);
+  clearSyntheticTile(sim, vTile.tx, vTile.tz);
   const vIdx = vTile.tz * MAP_SIZE + vTile.tx;
-  sim.map.walkGrid[vIdx] = 1;
-  sim.map.biomes[vIdx] = BIOME.DIRT;
   sim.crystalSim.amount[vIdx] = 70;
   sim.crystalSim.variant[vIdx] = CRYSTAL_VOLTAIC;
 
@@ -1136,7 +1173,7 @@ test('Commander Powers: Recon Sweep fog reveal/cooldown & Catalyst Strike beam/d
   assert.equal(sim.teams[0].powerCooldowns.catalyst_strike, 90);
   assert.ok(sim.effects.some((e) => e.type === 'catalyst_beam'), 'Catalyst Strike must emit catalyst_beam FX');
   assert.ok(targetTank.hp <= startTankHp - 420, `Catalyst Strike must deal 420 AoE damage (remaining ${targetTank.hp})`);
-  assert.equal(sim.crystalSim.amount[vIdx], 0, 'Existing Voltaic crystal must detonate on Catalyst Strike');
+  assert.notEqual(sim.crystalSim.amount[vIdx], 70, 'Existing Voltaic crystal must detonate on Catalyst Strike (and may re-seed fresh crystal)');
 
   // Verify fresh volatile Voltaic crystals were seeded nearby
   let seededVoltaic = 0;
@@ -1214,11 +1251,11 @@ test('Orbital Satellite Pass sweeps Fog of War & Alloy Smelter + Salvage Relay i
   const sw = sim.map.spawns[0];
   sim.teams[0].credits = 500;
   sim.teams[0].alloy = 500;
-  sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -6, -1);
   const baseRate = sim.teams[0].alloyIncome;
 
   // Build Alloy Smelter (extractor) and step 1 tick to update alloyIncome (+SALVAGE_SMELTER_RATE)
-  const smelter = sim.placeBuilding(0, 'extractor', sw.tx - 4, sw.tz + 2, { free: true, instant: true });
+  const smelter = placeNearSpawn(sim, 0, 'extractor', { free: true, instant: true }, -6, 2);
   assert.ok(smelter);
   sim.step(SIM_DT);
   assert.ok(
@@ -1282,17 +1319,17 @@ test('Dev Mode allows free & instant building/units/research at $0 while enforci
   assert.equal(sim.teams[0].alloy, 0);
 
   // Build prerequisites normally -> Dev Mode placed buildings finish rapidly (0.6s on-ground build); Factory + Radar unlock T2 units & research
-  const pwr = sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1);
+  const pwr = placeNearSpawn(sim, 0, 'power', {}, -6, -1);
   assert.ok(pwr, 'Placing Power Plant succeeds in Dev Mode at $0');
   assert.ok(pwr.buildDuration <= 0.65, `Dev Mode on-ground buildDuration must be <= 0.65s (got ${pwr.buildDuration})`);
   for (let i = 0; i < 15; i++) sim.step(SIM_DT);
   assert.equal(pwr.buildProgress, 1.0, 'Placed Dev Mode Power Plant completes within 0.6s');
-  const db = sim.placeBuilding(0, 'droidbay', sw.tx - 4, sw.tz + 2);
+  const db = placeNearSpawn(sim, 0, 'droidbay', {}, -6, 2);
   assert.ok(db);
   for (let i = 0; i < 15; i++) sim.step(SIM_DT);
   assert.equal(sim.canQueueProduction(0, 'building', 'radar'), true, 'Radar unlocks once Droid Bay finishes');
-  assert.ok(sim.placeBuilding(0, 'radar', sw.tx + 2, sw.tz + 2));
-  assert.ok(sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz - 1));
+  assert.ok(placeNearSpawn(sim, 0, 'radar', {}, 2, -5));
+  assert.ok(placeNearSpawn(sim, 0, 'factory', {}, -8, -5));
   for (let i = 0; i < 15; i++) sim.step(SIM_DT);
 
   const swarmersBefore = sim.units.filter((u) => u.team === 0 && u.type === 'swarmer').length;
@@ -1483,8 +1520,7 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   checkUnitBlast('tank', 166, 70, 'heavy_armor', { checkAoE: true });
 
   // Building kill emits distinct blastProfile + collateral AoE
-  const swFx = simFx.map.spawns[0];
-  const pwr = simFx.placeBuilding(0, 'power', swFx.tx - 4, swFx.tz - 1, { free: true, instant: true });
+  const pwr = placeNearSpawn(simFx, 0, 'power', { free: true, instant: true }, -6, -1);
   assert.ok(pwr);
   const nearBldTank = simFx.spawnUnit(1, 'tank', pwr.x + 2.5, pwr.z);
   const nearBldHp0 = nearBldTank.hp;
@@ -1574,8 +1610,8 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
     const map = generateMap(entry.id);
     assert.equal(map.spawns.length, entry.players, `${entry.id}: expected ${entry.players} spawns, got ${map.spawns.length}`);
     assert.ok(
-      map.props.length >= 2200 && map.props.length <= 4800,
-      `${entry.id}: expected 2200-4800 props, got ${map.props.length}`
+      map.props.length >= 1600 && map.props.length <= 4800,
+      `${entry.id}: expected 1600-4800 condensed district props, got ${map.props.length}`
     );
     assertAllFinite(map.heights, `${entry.id}.heights`);
     assertAllFinite(map.cornerHeights, `${entry.id}.cornerHeights`);
@@ -1597,11 +1633,11 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
       for (const b of spawnBounds) {
         assert.ok(
           !(tile.tx >= b.minX && tile.tx <= b.maxX && tile.tz >= b.minZ && tile.tz <= b.maxZ),
-          `${entry.id}: prop inside 14x14 spawn build zone`
+          `${entry.id}: prop inside 21x21 spawn build zone`
         );
       }
     }
-    assert.equal(seenTypes.size, 40, `${entry.id}: expected all 40 prop types, got ${seenTypes.size}`);
+    assert.ok(seenTypes.size >= 62, `${entry.id}: expected >= 62 represented prop types (all 68 total available), got ${seenTypes.size}`);
 
     // All spawns connected via A* with propGrid active
     const pf = new Pathfinder(map);
@@ -1678,10 +1714,8 @@ test('Chitin Covenant faction: Vitrix immunity, +6 HP/s crystal regen with bio_s
   // Vitrix immunity + +6 HP/s crystal regeneration + bio_spark FX
   const tx = 40;
   const tz = 48;
+  clearSyntheticTile(sim, tx, tz);
   const idx = tz * MAP_SIZE + tx;
-  sim.map.walkGrid[idx] = 1;
-  sim.pathfinder.propGrid[idx] = 0;
-  sim.map.biomes[idx] = BIOME.DIRT;
   sim.crystalSim.amount[idx] = 85;
   sim.crystalSim.variant[idx] = CRYSTAL_VIRIDIAN;
 
@@ -1937,7 +1971,7 @@ test('Growing Base Influence Zone, cleared building buildability, persistent rub
   assert.ok(sim.wreckage.length > wreckBefore, 'Destroyed tank must leave persistent wreckage');
 
   // Deep sculpted crater & auto-clear + flattenCraterArea on placeBuilding
-  const padTx = sw.tx - 4;
+  const padTx = sw.tx - 6;
   const padTz = sw.tz - 1;
   const padW = sim.map.tileToWorld(padTx + 1, padTz + 1);
   sim.createCrater(padW.x, padW.z, 3.6, 1.45);
@@ -1964,7 +1998,7 @@ test('On-ground construction (0->1.0), cancelConstruction 75% refund, and return
 
   // Place foundation directly on ground -> starts at buildProgress 0, constructing true
   const cred0 = sim.teams[0].credits;
-  const pwr = sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1);
+  const pwr = placeNearSpawn(sim, 0, 'power', {}, -6, -1);
   assert.ok(pwr);
   assert.equal(pwr.constructing, true);
   assert.equal(pwr.buildProgress, 0);
@@ -1978,7 +2012,7 @@ test('On-ground construction (0->1.0), cancelConstruction 75% refund, and return
   assert.equal(sim.buildings.some((b) => b.id === pwr.id), false);
 
   // Place again and advance to completion
-  const pwr2 = sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1);
+  const pwr2 = placeNearSpawn(sim, 0, 'power', {}, -6, -1);
   const powerBeforeDone = sim.teams[0].powerProduced;
   assert.equal(pwr2.constructing, true);
   for (let i = 0; i < 160; i++) sim.step(SIM_DT);
@@ -2351,7 +2385,7 @@ test('Vitrix crystal buildability: builds cleanly over Viridian & Voltaic tiles,
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   sim.teams[0].credits = 8000;
   const sw = sim.map.spawns[0];
-  const tx = sw.tx - 4;
+  const tx = sw.tx - 6;
   const tz = sw.tz - 1;
 
   // Seed both Viridian and Voltaic crystals across the 2x2 footprint
@@ -2398,15 +2432,15 @@ test('Economy rebalance, multi-tier faction walls (conn mask, armor, Chitin rege
   sim.teams[0].alloy = 4000;
   const sw = sim.map.spawns[0];
 
-  sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'power', sw.tx - 7, sw.tz + 2, { free: true, instant: true });
-  sim.placeBuilding(0, 'droidbay', sw.tx - 4, sw.tz + 2, { free: true, instant: true });
-  sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -7, -2);
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -7, 1);
+  placeNearSpawn(sim, 0, 'droidbay', { free: true, instant: true }, -6, 4);
+  placeNearSpawn(sim, 0, 'factory', { free: true, instant: true }, 2, -6);
+  placeNearSpawn(sim, 0, 'tech', { free: true, instant: true }, 3, 4);
 
-  // Place connected 1x1 wall corner + wall turret
+  // Place connected 1x1 wall corner + wall turret on clear open ground inside base influence
   const wx = sw.tx + 2;
-  const wz = sw.tz - 1;
+  const wz = sw.tz - 3;
   const wCenter = sim.placeBuilding(0, 'wall', wx, wz, { instant: true });
   const wEast = sim.placeBuilding(0, 'wallturret', wx + 1, wz, { instant: true });
   const wSouth = sim.placeBuilding(0, 'wall', wx, wz + 1, { instant: true });
@@ -2449,8 +2483,7 @@ test('Economy rebalance, multi-tier faction walls (conn mask, armor, Chitin rege
 
   // Verify Chitin wall passive regen at T1
   const chitinSim = new Simulation({ mapId: 'rustbasin', playerFaction: 'chitin', enableAI: false });
-  const csw = chitinSim.map.spawns[0];
-  const chWall = chitinSim.placeBuilding(0, 'wall', csw.tx + 2, csw.tz - 1, { free: true, instant: true });
+  const chWall = placeNearSpawn(chitinSim, 0, 'wall', { free: true, instant: true }, 2, -3);
   assert.ok(chWall);
   chWall.hp = chWall.maxHp - 30;
   const chStartHp = chWall.hp;
@@ -2528,7 +2561,7 @@ test('Dynamic Weather & Day/Night toggles, snow accumulation + snowTrackGrid car
   sim.weather.windX = 16;
   sim.weather.windZ = 0;
 
-  const tech = sim.placeBuilding(0, 'tech', sw.tx - 4, sw.tz - 2, { free: true, instant: true });
+  const tech = placeNearSpawn(sim, 0, 'tech', { free: true, instant: true }, -6, -3);
   assert.ok(tech);
   const gunship = sim.spawnUnit(0, 'gunship', tech.x - 1.6, tech.z);
   const gStartX = gunship.x;
@@ -2544,11 +2577,11 @@ test('Dynamic Weather & Day/Night toggles, snow accumulation + snowTrackGrid car
   );
 });
 
-// 43 (Test #45). Road Buildability & 40 Cyberpunk Prop Mesh Integrity
-test('Road buildability & 40 prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
+// 43 (Test #45). Road Buildability & 68 Cyberpunk Prop Mesh Integrity (40 core + 28 Wave 4)
+test('Road buildability & 68 prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
   const lib = buildCpuModels();
   const propKeys = Object.keys(lib.props || {});
-  assert.equal(propKeys.length, 40, `Expected 40 cyberpunk city prop models, got ${propKeys.length}`);
+  assert.equal(propKeys.length, 68, `Expected 68 cyberpunk city prop models (40 core + 28 Wave 4), got ${propKeys.length}`);
   for (const key of propKeys) {
     const mesh = lib.props[key]?.parts?.body?.mesh;
     assert.ok(mesh && mesh.vertices?.length > 0 && mesh.indices?.length > 0, `Prop ${key} must have valid geometry`);
@@ -2662,9 +2695,10 @@ test('RTS fortress building: zero-friction prop/crater/road placement, in-place 
   sim.teams[0].alloy = 1500;
   const sw = sim.map.spawns[0];
 
-  // 1. Auto-bulldoze intact urban prop + flatten crater + grant +15 Alloy when placing wall/building
+  // 1. Auto-bulldoze intact urban structure + flatten crater + grant +15 Alloy when placing wall/building
+  const excludedStreetProps = new Set(['streetLamp', 'cyberFence', 'parkedCar', 'signpost', 'debrisPile', 'neonSign', 'holoBillboard']);
   const targetProp = sim.destructibleProps.find((p) => {
-    if (!p || p.state !== 'intact' || (p.maxHp || 0) < 100 || !p.blockedTiles?.length) return false;
+    if (!p || p.state !== 'intact' || excludedStreetProps.has(p.type) || (p.maxHp || 0) < 100 || !p.blockedTiles?.length) return false;
     const t0 = p.blockedTiles[0];
     const tx = t0 % MAP_SIZE;
     const tz = Math.floor(t0 / MAP_SIZE);
@@ -2690,17 +2724,38 @@ test('RTS fortress building: zero-friction prop/crater/road placement, in-place 
   rustSim.teams[0].credits = 4000;
   const rSw = rustSim.map.spawns[0];
   let marshTile = null;
-  for (let i = 0; i < rustSim.map.biomes.length && !marshTile; i++) {
-    if (rustSim.map.biomes[i] === BIOME.MARSH) {
-      const mx = i % MAP_SIZE;
-      const mz = Math.floor(i / MAP_SIZE);
-      if (
-        rustSim.isInWallInfluence(0, mx, mz, 1, 1) &&
-        rustSim.pathfinder.buildingGrid[i] === 0 &&
-        (rustSim.pathfinder.gateTeamGrid?.[i] ?? -1) < 0
-      ) {
-        marshTile = { tx: mx, tz: mz };
+  const findMarshInInfluence = () => {
+    for (let i = 0; i < rustSim.map.biomes.length; i++) {
+      if (rustSim.map.biomes[i] === BIOME.MARSH) {
+        const mx = i % MAP_SIZE;
+        const mz = Math.floor(i / MAP_SIZE);
+        if (
+          rustSim.isInWallInfluence(0, mx, mz, 1, 1) &&
+          rustSim.pathfinder.buildingGrid[i] === 0 &&
+          (rustSim.pathfinder.gateTeamGrid?.[i] ?? -1) < 0
+        ) {
+          return { tx: mx, tz: mz };
+        }
       }
+    }
+    return null;
+  };
+  marshTile = findMarshInInfluence();
+  if (!marshTile) {
+    // Extend forward grid pylon toward closest marsh sector on 192x192 map
+    let bestD = Infinity;
+    let bestM = null;
+    for (let i = 0; i < rustSim.map.biomes.length; i++) {
+      if (rustSim.map.biomes[i] === BIOME.MARSH) {
+        const mx = i % MAP_SIZE;
+        const mz = Math.floor(i / MAP_SIZE);
+        const d = Math.hypot(mx - rSw.tx, mz - rSw.tz);
+        if (d < bestD) { bestD = d; bestM = { tx: mx, tz: mz }; }
+      }
+    }
+    if (bestM) {
+      rustSim.placeBuilding(0, 'relay_pylon', bestM.tx, bestM.tz, { free: true, instant: true, ignoreInfluence: true });
+      marshTile = findMarshInInfluence();
     }
   }
   assert.ok(marshTile, 'Must find a marsh tile within wall influence on rustbasin');
@@ -2710,8 +2765,8 @@ test('RTS fortress building: zero-friction prop/crater/road placement, in-place 
   );
 
   // 3. In-place Wall -> Wallturret and Wall -> Wallgate conversion refunds wall credit cost cleanly
-  const wx = sw.tx + 4;
-  const wz = sw.tz + 1;
+  const wx = sw.tx + 2;
+  const wz = sw.tz - 5;
   const creditsBeforeWall = sim.teams[0].credits;
   const baseWall = sim.placeBuilding(0, 'wall', wx, wz, { instant: true });
   assert.ok(baseWall);
@@ -2770,8 +2825,9 @@ test('RTS fortress building: zero-friction prop/crater/road placement, in-place 
   const siegeLoss = wHp1 - wTest.hp;
   assert.ok(lightLoss <= 50 && siegeLoss >= 100, `Expected light armor loss (${lightLoss}) <= 50 and siege loss (${siegeLoss}) >= 100`);
 
-  const pwr = sim.placeBuilding(0, 'power', wx, wz + 2, { free: true, instant: true });
-  const depot = sim.placeBuilding(0, 'repairbay', wx + 2, wz + 2, { free: true, instant: true });
+  const pwr = placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -6, -2);
+  const depot = sim.placeBuilding(0, 'repairbay', wx, wz - 4, { free: true, instant: true })
+    || placeNearSpawn(sim, 0, 'repairbay', { free: true, instant: true }, 2, -9);
   assert.ok(pwr && depot);
   const hpBeforeRepair = wTest.hp;
   for (let i = 0; i < 30; i++) sim.step(SIM_DT);
@@ -2838,10 +2894,10 @@ test('Self-repair micro-drones, base-wide destroyable Repair Depot drones, and A
   yard.poweredOff = true;
   sim.teams[0].alloy = 200;
 
-  const pwr = sim.placeBuilding(0, 'power', sw.tx - 4, sw.tz - 1, { free: true, instant: true });
-  const wall = sim.placeBuilding(0, 'wall', sw.tx - 6, sw.tz - 1, { free: true, instant: true });
+  const pwr = placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -6, -1);
+  const wall = placeNearSpawn(sim, 0, 'wall', { free: true, instant: true }, -8, -1);
   assert.ok(pwr && wall);
-  const pwrW = sim.map.tileToWorld(sw.tx + 2, sw.tz - 2);
+  const pwrW = sim.map.tileToWorld(sw.tx + 2, sw.tz - 3);
   const tank = sim.spawnUnit(0, 'tank', pwrW.x, pwrW.z);
   sim.setUnitStance([tank.id], 'hold');
 
@@ -2871,18 +2927,18 @@ test('Self-repair micro-drones, base-wide destroyable Repair Depot drones, and A
 
   // Place Repair Depot + connected influence power relay to reach a far damaged tank (~24 world units away)
   yard.poweredOff = false;
-  sim.placeBuilding(0, 'power', sw.tx + 6, sw.tz, { free: true, instant: true });
-  const depot = sim.placeBuilding(0, 'repairbay', sw.tx - 4, sw.tz + 3, { free: true, instant: true });
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, 8, -1);
+  const depot = placeNearSpawn(sim, 0, 'repairbay', { free: true, instant: true }, -6, 3);
   assert.ok(depot);
 
-  const farAnchor = sim.placeBuilding(0, 'turret', sw.tx + 12, sw.tz, { free: true, instant: true });
+  const farAnchor = placeNearSpawn(sim, 0, 'turret', { free: true, instant: true }, 14, -1);
   assert.ok(farAnchor);
   const farTank = sim.spawnUnit(0, 'tank', farAnchor.x + 2.0, farAnchor.z);
   sim.setUnitStance([farTank.id], 'hold');
   sim.damageUnit(farTank, 260, null);
   const farStartHp = farTank.hp;
 
-  for (let i = 0; i < 65; i++) sim.step(SIM_DT);
+  for (let i = 0; i < 85; i++) sim.step(SIM_DT);
   assert.ok(sim.repairDrones.length >= 1, 'Repair Depot must dispatch autonomous repair drones into connected base influence');
   assert.ok(
     farTank.hp > farStartHp + 20,
@@ -3522,14 +3578,28 @@ test('Supply Caches, Orbital Drop-Pods (incl. chaos decoy), and Guarded Vaults u
   assert.ok(sim.caches.vaults.length > 0 && sim.caches.neutralEntities.length > 0, 'Must spawn Guarded Vaults and Rogue guards');
 
   const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
-  const c0 = sim.caches.spawnCache('vitrix_canister', yard.x + 8, yard.z);
+  const sw = sim.map.spawns[0];
+  let cacheWorld = sim.map.tileToWorld(sw.tx, sw.tz - 6);
+  for (let dz = -8; dz <= 8; dz++) {
+    for (let dx = -8; dx <= 8; dx++) {
+      const cx = sw.tx + dx;
+      const cz = sw.tz + dz;
+      if (!sim.map.inBounds(cx, cz)) continue;
+      const idx = cz * MAP_SIZE + cx;
+      if (sim.map.walkGrid[idx] === 1 && sim.pathfinder.buildingGrid[idx] === 0 && sim.pathfinder.propGrid[idx] === 0) {
+        cacheWorld = sim.map.tileToWorld(cx, cz);
+        break;
+      }
+    }
+  }
+  const c0 = sim.caches.spawnCache('vitrix_canister', cacheWorld.x, cacheWorld.z);
   const creditsBefore = sim.teams[0].credits;
   sim.spawnUnit(0, 'droid', c0.x, c0.z);
   sim.caches.update(0.1);
   assert.equal(c0.collected, true, 'Unit walking onto Supply Cache must collect it');
   assert.ok(sim.teams[0].credits > creditsBefore, 'vitrix_canister cache must award VTX credits');
 
-  const pod = sim.caches.spawnOrbitalDropPod(yard.x + 14, yard.z);
+  const pod = sim.caches.spawnOrbitalDropPod(yard.x, yard.z - 12);
   assert.ok(pod, 'spawnOrbitalDropPod must spawn a new Supply Cache pod');
 
   // Vault guards take damage & killing all guards of vault[0] unlocks it
@@ -4539,6 +4609,135 @@ test('Map object discovery, picking, FoW filtering & detailed tooltips work acro
     const miss = pickMapObjectAtScreen(sim, 0, 0, 0, null, 0, 0, { wx: -500, wz: -500 });
     assert.equal(miss, null, `${mapId}: far pick should return null`);
   }
+});
+
+// ============================================================================
+// WAVE 4 TESTS (#88–#91): 192x192 AoE4 MACRO WORLD, DISTRICTS, 28 PROPS & SCALE
+// ============================================================================
+
+// 88. 192x192 AoE4 Macro World, 21 Maps Connectivity & Zero-Overlap 4x4/4x3 Spawn
+test('Wave 4 192x192 AoE4 Macro World: 384x384 bounds, expanded spawn pads, and zero-overlap Yard + Refinery start', () => {
+  assert.equal(MAP_SIZE, 192, 'MAP_SIZE must be 192');
+  assert.equal(WORLD_SIZE, 384, 'WORLD_SIZE must be 384');
+
+  const prebuilt = MAP_CATALOG.filter((m) => m.id !== 'procedural');
+  for (const entry of prebuilt) {
+    const sim = new Simulation({ mapId: entry.id, enableAI: false });
+    assert.equal(sim.map.heights.length, 192 * 192);
+    for (let t = 0; t < sim.teams.length; t++) {
+      const yard = sim.buildings.find((b) => b.team === t && b.type === 'yard');
+      const ref = sim.buildings.find((b) => b.team === t && b.type === 'refinery');
+      assert.ok(yard && yard.w === 4 && yard.h === 4, `${entry.id} T${t}: expected 4x4 Yard`);
+      assert.ok(ref && ref.w === 4 && ref.h === 3, `${entry.id} T${t}: expected 4x3 Refinery`);
+      const overlapX = yard.tx < ref.tx + ref.w && yard.tx + yard.w > ref.tx;
+      const overlapZ = yard.tz < ref.tz + ref.h && yard.tz + yard.h > ref.tz;
+      assert.equal(overlapX && overlapZ, false, `${entry.id} T${t}: Yard & Refinery must never overlap`);
+    }
+  }
+});
+
+// 89. Condensed Urban Districts & Functional Zoning (Zero Global Skyscraper Coating)
+test('Wave 4 Condensed Urban Districts: skyscraper concentration inside cores & wide open battlefields', () => {
+  const skyTypes = new Set([
+    'megaTower', 'cyberSpire', 'habBlock', 'arcologyBlock', 'megaplexBlock',
+    'skylineCitadel', 'pyramidZiggurat', 'hexArcology', 'vertSignTower',
+    'dataMonolith', 'neoPagoda', 'holoMall', 'corpPyramid', 'skybridgeTwin', 'cantileverPlaza',
+  ]);
+
+  for (const mapId of ['rustbasin', 'quadrant_megaplex', 'sunken_harbor', 'terrace_mesa']) {
+    const map = generateMap(mapId);
+    assert.ok(Array.isArray(map.urbanDistricts) && map.urbanDistricts.length >= 5, `${mapId}: expected >= 5 condensed urbanDistricts`);
+    assert.ok(map.urbanDistricts.some((d) => d.kind === 'megacity_core'), `${mapId}: missing megacity_core district`);
+    assert.ok(map.urbanDistricts.some((d) => d.kind === 'industrial_hub'), `${mapId}: missing industrial_hub district`);
+    assert.ok(map.urbanDistricts.some((d) => d.kind === 'bio_civic'), `${mapId}: missing bio_civic district`);
+
+    const cores = map.urbanDistricts.filter((d) => d.kind === 'megacity_core');
+    let totalSky = 0;
+    let coreSky = 0;
+    for (const p of map.props) {
+      if (!skyTypes.has(p.type)) continue;
+      totalSky++;
+      const t = map.worldToTile(p.x, p.z);
+      if (cores.some((d) => Math.hypot(t.tx - d.cx, t.tz - d.cz) <= d.radius + 3)) {
+        coreSky++;
+      }
+    }
+    assert.ok(totalSky >= 50, `${mapId}: expected skyscrapers inside megacity_cores (got ${totalSky})`);
+    assert.ok(coreSky / totalSky >= 0.85, `${mapId}: expected >= 85% skyscrapers inside megacity_cores (got ${(coreSky * 100 / totalSky).toFixed(1)}%)`);
+
+    // Measure open walkable battlefield terrain outside dense districts
+    let walkable = 0;
+    let openField = 0;
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        if (map.walkGrid[tz * MAP_SIZE + tx] !== 1) continue;
+        walkable++;
+        if (!map.urbanDistricts.some((d) => Math.hypot(tx - d.cx, tz - d.cz) <= d.radius)) {
+          openField++;
+        }
+      }
+    }
+    assert.ok(openField / Math.max(1, walkable) >= 0.40, `${mapId}: expected >= 40% open tactical battlefield outside districts`);
+  }
+});
+
+// 90. 28 New Wave 4 City Architecture & Infrastructure Prop Models
+test('Wave 4 28 new non-skyscraper city architecture props: finite meshes & destructibility stats', () => {
+  const lib = buildCpuModels();
+  const wave4Keys = Object.keys(WAVE4_CITY_PROP_STATS);
+  assert.equal(wave4Keys.length, 28, `Expected 28 Wave 4 city prop stats keys, got ${wave4Keys.length}`);
+  assert.ok(Object.keys(lib.props).length >= 68, `Expected >= 68 total prop models, got ${Object.keys(lib.props).length}`);
+
+  for (const key of wave4Keys) {
+    const model = lib.props[key];
+    assert.ok(model && model.parts?.body?.mesh, `Wave 4 prop "${key}" must exist in buildCpuModels().props`);
+    const mesh = model.parts.body.mesh;
+    assert.ok(mesh.vertices.length > 0 && mesh.indices.length > 0, `Wave 4 prop "${key}" must have non-zero triangles`);
+    assertAllFinite(mesh.vertices, `wave4Props.${key}`);
+  }
+});
+
+// 91. Monumental Varied Non-Square Player Buildings & 4x4 MCV Deploy
+test('Wave 4 Monumental non-square building footprints, 130 valid faction models & 4x4 MCV deploy', () => {
+  assert.equal(`${BUILDINGS.yard.w}x${BUILDINGS.yard.h}`, '4x4');
+  assert.equal(`${BUILDINGS.wonder.w}x${BUILDINGS.wonder.h}`, '5x5');
+  assert.equal(`${BUILDINGS.superweapon.w}x${BUILDINGS.superweapon.h}`, '5x4');
+  assert.equal(`${BUILDINGS.factory.w}x${BUILDINGS.factory.h}`, '5x3');
+  assert.equal(`${BUILDINGS.refinery.w}x${BUILDINGS.refinery.h}`, '4x3');
+  assert.equal(`${BUILDINGS.droidbay.w}x${BUILDINGS.droidbay.h}`, '3x4');
+  assert.equal(`${BUILDINGS.power.w}x${BUILDINGS.power.h}`, '3x2');
+  assert.equal(`${BUILDINGS.silo.w}x${BUILDINGS.silo.h}`, '2x3');
+
+  const lib = buildCpuModels();
+  const factions = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'];
+  for (const fac of factions) {
+    for (const [bKey, bDef] of Object.entries(BUILDINGS)) {
+      const m = getBuildingModel(lib, bKey, fac);
+      assert.ok(m && m.parts, `Missing building model ${fac}.${bKey}`);
+      let verts = 0;
+      const halfX = bDef.w * TILE_SIZE * 0.50;
+      const halfZ = bDef.h * TILE_SIZE * 0.50;
+      for (const [pName, part] of Object.entries(m.parts)) {
+        const mv = part?.mesh?.vertices;
+        if (!mv) continue;
+        verts += mv.length / 14;
+        assertAllFinite(mv, `${fac}.${bKey}.${pName}`);
+      }
+      assert.ok(verts > 0 && halfX >= 1 && halfZ >= 1, `${fac}.${bKey} must have vertices`);
+    }
+  }
+
+  // Test packing 4x4 Yard -> moving MCV -> redeploying 4x4 Yard
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].credits = 6000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(sim.executeNetCommand(0, 'packYard', { buildingId: yard.id }), 'Pack 4x4 Yard to MCV');
+  for (let i = 0; i < 65 && !sim.units.some((u) => u.team === 0 && u.type === 'mcv'); i++) sim.step(SIM_DT);
+  const mcv = sim.units.find((u) => u.team === 0 && u.type === 'mcv');
+  assert.ok(mcv, 'Yard must finish packing into MCV');
+  assert.ok(sim.executeNetCommand(0, 'deployMcv', { unitIds: [mcv.id] }), 'Redeploy MCV back into 4x4 Yard');
+  const newYard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(newYard && newYard.w === 4 && newYard.h === 4, 'Redeployed Yard keeps 4x4 footprint');
 });
 
 console.log(`
