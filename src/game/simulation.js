@@ -3149,6 +3149,13 @@ export class Simulation {
     return out;
   }
 
+  /**
+   * @param {number} team
+   * @param {string} type
+   * @param {number} tx
+   * @param {number} tz
+   * @returns {import('./types.js').PlacementFailureReason | null}
+   */
   getPlacementFailureReason(team, type, tx, tz) {
     const def = BUILDINGS[type];
     if (!def) return 'BLOCKED_TERRAIN';
@@ -3270,6 +3277,13 @@ export class Simulation {
     return null;
   }
 
+  /**
+   * @param {number} team
+   * @param {string} type
+   * @param {number} tx
+   * @param {number} tz
+   * @returns {boolean}
+   */
   canPlaceBuilding(team, type, tx, tz) {
     return this.getPlacementFailureReason(team, type, tx, tz) === null;
   }
@@ -9341,6 +9355,9 @@ export class Simulation {
     }
   }
 
+  /**
+   * @returns {Record<string, unknown>}
+   */
   serializeState() {
     const encodeBytes = (u8) => {
       if (typeof Buffer !== 'undefined') {
@@ -9528,6 +9545,10 @@ export class Simulation {
     };
   }
 
+  /**
+   * @param {Record<string, unknown>} snap
+   * @returns {boolean}
+   */
   restoreState(snap) {
     if (!snap || snap.v !== 1) return false;
 
@@ -9948,6 +9969,12 @@ export class Simulation {
   // P2P Multiplayer Command Dispatcher, Snapshot Packer & Guest Client Step
   // =========================================================================
 
+  /**
+   * @param {number} team
+   * @param {import('./types.js').NetCommandName | string} cmd
+   * @param {Record<string, unknown>} [payload]
+   * @returns {boolean}
+   */
   executeNetCommand(team, cmd, payload = {}) {
     if (team === undefined || team === null || team < 0 || team >= this.teams.length) return false;
     if (this.teams[team]?.defeated) return false;
@@ -10351,6 +10378,10 @@ export class Simulation {
     }
   }
 
+  /**
+   * @param {number} [lastEventSeq]
+   * @returns {import('./types.js').NetSnapshot}
+   */
   packNetSnapshot(lastEventSeq = 0) {
     const r1 = (n) => Math.round((n || 0) * 10) / 10;
     const r2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -10614,6 +10645,10 @@ export class Simulation {
     };
   }
 
+  /**
+   * @param {import('./types.js').NetSnapshot} snap
+   * @returns {boolean}
+   */
   applyNetSnapshot(snap) {
     if (!snap || typeof snap !== 'object') return false;
 

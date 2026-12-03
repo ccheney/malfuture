@@ -8,18 +8,21 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "oxlint",
-    "format": "oxfmt vite.config.js vitest.config.js src/ tests/",
-    "format:check": "oxfmt --check vite.config.js vitest.config.js src/ tests/",
+    "typecheck": "tsc --noEmit",
+    "format": "oxfmt vite.config.js vitest.config.js tsconfig.json src/ tests/",
+    "format:check": "oxfmt --check vite.config.js vitest.config.js tsconfig.json src/ tests/",
     "test": "vitest run",
     "verify:sim": "vitest run",
     "verify:shaders": "node tools/verify-shaders.mjs",
     "verify:build": "vite build",
-    "verify:all": "npm run lint && npm run format:check && npm run verify:shaders && npm run test && npm run build"
+    "verify:all": "npm run typecheck && npm run lint && npm run format:check && npm run verify:shaders && npm run test && npm run build"
   },
   "devDependencies": {
     "@moreplease/glslang": "^16.6.0-1",
+    "@types/node": "^26.6.11",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
+    "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }

@@ -16,10 +16,28 @@ import {
   getDefDesc,
 } from './config.js';
 import { clamp } from '../engine/math.js';
+import type {
+  BuildingDef,
+  BuildingState,
+  EntityInspectorData,
+  EntityStatBadge,
+  EntityStatRow,
+  FactionDef,
+  FactionId,
+  MultiSelectionSummary,
+  RelicTeamBonuses,
+  SimulationLike,
+  UnitDef,
+  UnitState,
+} from './types.js';
 
-const round1 = (n) => Math.round(n * 10) / 10;
+export type { EntityInspectorData, EntityStatBadge, EntityStatRow, MultiSelectionSummary };
 
-function formatSignedDelta(delta, decimals = 0, suffix = '') {
+type EntityLike = UnitState | BuildingState;
+
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+
+function formatSignedDelta(delta: number, decimals = 0, suffix = ''): string {
   const factor = decimals > 0 ? 10 ** decimals : 1;
   const rounded = Math.round(delta * factor) / factor;
   if (Math.abs(rounded) < (decimals > 0 ? 0.09 : 0.5)) return '';
@@ -28,20 +46,20 @@ function formatSignedDelta(delta, decimals = 0, suffix = '') {
   return `${sign}${text}${suffix}`;
 }
 
-function getCraterSpeedMult(sim, u) {
-  if (!sim?.map?.craterDepth || !sim?.map?.worldToTile || u.flying) return 1.0;
+function getCraterSpeedMult(sim: SimulationLike, u: EntityLike): number {
+  if (!sim?.map?.craterDepth || !sim?.map?.worldToTile || ('flying' in u && u.flying)) return 1.0;
   const t = sim.map.worldToTile(u.x, u.z);
-  const idx = t.tz * sim.map.width + t.tx;
+  const idx = t.tz * (sim.map.width || 0) + t.tx;
   const depth = sim.map.craterDepth[idx] || 0;
   return depth > 0.12 ? clamp(1.0 - depth * 0.45, 0.52, 1.0) : 1.0;
 }
 
-function resolveRelicActiveEffects(relicBonuses, factionId) {
+function resolveRelicActiveEffects(relicBonuses: RelicTeamBonuses | null, factionId: FactionId | string): string[] {
   if (!relicBonuses || (relicBonuses.tier || 0) <= 0) return [];
   if (Array.isArray(relicBonuses.activeEffects) && relicBonuses.activeEffects.length > 0) {
     return relicBonuses.activeEffects;
   }
-  const effects = [];
+  const effects: string[] = [];
   const tier = relicBonuses.tier || 0;
   if (tier >= 1 || relicBonuses.industrialOverdrive) {
     effects.push('+20% VTX & Alloy Yield', '+15% Build Speed');
@@ -64,13 +82,20 @@ function resolveRelicActiveEffects(relicBonuses, factionId) {
  * Computes full live inspector data for a single unit or building:
  * `{ name, role, description, maxHp, baseHp, hpDelta, stats, buffs }`.
  */
-export function getEntityInspectorData(sim, entity) {
+export function getEntityInspectorData(
+  sim: SimulationLike | null | undefined,
+  entity: EntityLike | null | undefined
+): EntityInspectorData {
   if (!sim || !entity) {
     return { role: '', description: '', maxHp: 0, baseHp: 0, hpDelta: 0, stats: [], buffs: [] };
   }
 
   const isBuilding = entity.kind === 'building' || Boolean(BUILDINGS[entity.type] && !UNITS[entity.type]);
-  const def = isBuilding ? BUILDINGS[entity.type] : UNITS[entity.type];
+  const buildingEntity = isBuilding ? (entity as BuildingState) : null;
+  const unitEntity = !isBuilding ? (entity as UnitState) : null;
+  const buildingDef: BuildingDef | undefined = isBuilding ? BUILDINGS[entity.type] : undefined;
+  const unitDef: UnitDef | undefined = !isBuilding ? UNITS[entity.type] : undefined;
+  const def = buildingDef || unitDef;
   if (!def) {
     return {
       role: '',
@@ -87,39 +112,48 @@ export function getEntityInspectorData(sim, entity) {
   const ts = sim.teams?.[team];
   const research = ts?.research instanceof Set ? ts.research : new Set(Array.isArray(ts?.research) ? ts.research : []);
   const factionId = ts?.faction || 'ironbloom';
-  const faction =
+  const faction: FactionDef =
     typeof sim.getFaction === 'function' ? sim.getFaction(team) : FACTIONS[factionId] || FACTIONS.ironbloom;
 
   const relicBonuses = sim.relics?.getTeamBonuses?.(team) || null;
   const stratDir = sim.strategy?.getDirectiveBonuses?.(team) || null;
   const stratDoc = sim.strategy?.getDoctrineBonuses?.(team) || null;
-  const stratAdj = isBuilding ? sim.strategy?.getAdjacencyBonus?.(entity) || null : null;
-  const leviAura = !isBuilding ? sim.strategy?.getLeviathanAura?.(entity) || null : null;
+  const stratAdj = buildingEntity ? sim.strategy?.getAdjacencyBonus?.(buildingEntity) || null : null;
+  const leviAura = unitEntity ? sim.strategy?.getLeviathanAura?.(unitEntity) || null : null;
   const blueprintBuff = sim.strategy?.getBlueprintBuff?.(team) || null;
-  const lockedDown = isBuilding && Boolean(sim.strategy?.isBuildingLockedDown?.(entity));
+  const lockedDown = Boolean(buildingEntity && sim.strategy?.isBuildingLockedDown?.(buildingEntity));
 
-  const buffs = [];
-  const stats = [];
+  const buffs: EntityStatBadge[] = [];
+  const stats: EntityStatRow[] = [];
 
   // Role tag
   let role = '';
-  if (isBuilding) {
-    const tierTxt = entity.type === 'yard' ? `T${clamp(Math.round(entity.yardTier || 1), 1, 4)}` : `T${def.tier || 1}`;
-    if (def.isWall) {
-      const wTier = entity.wallTier || sim.getWallTier?.(team) || 1;
+  if (buildingEntity && buildingDef) {
+    const tierTxt =
+      entity.type === 'yard'
+        ? `T${clamp(Math.round(buildingEntity.yardTier || 1), 1, 4)}`
+        : `T${buildingDef.tier || 1}`;
+    if (buildingDef.isWall) {
+      const wTier = buildingEntity.wallTier || sim.getWallTier?.(team) || 1;
       role = `Fortification · T${wTier}`;
-    } else if (def.trains) {
+    } else if (buildingDef.trains) {
       role = `${tierTxt} Production`;
-    } else if (def.weapon) {
+    } else if (buildingDef.weapon) {
       role = `${tierTxt} Defense`;
-    } else if (def.power > 0) {
+    } else if (buildingDef.power > 0) {
       role = `${tierTxt} Power Grid`;
     } else {
-      role = `${tierTxt} ${def.uiCategory ? def.uiCategory.replace(/^./, (c) => c.toUpperCase()) : 'Structure'}`;
+      role = `${tierTxt} ${buildingDef.uiCategory ? buildingDef.uiCategory.replace(/^./, (c) => c.toUpperCase()) : 'Structure'}`;
     }
-  } else {
-    const moveTxt = def.flying ? 'Air' : def.maglev ? 'Maglev' : def.category === 'droid' ? 'Droid' : 'Vehicle';
-    role = `T${def.tier || 1} ${moveTxt}`;
+  } else if (unitDef) {
+    const moveTxt = unitDef.flying
+      ? 'Air'
+      : unitDef.maglev
+        ? 'Maglev'
+        : unitDef.category === 'droid'
+          ? 'Droid'
+          : 'Vehicle';
+    role = `T${unitDef.tier || 1} ${moveTxt}`;
   }
 
   // Max HP comparison vs base def
@@ -139,7 +173,7 @@ export function getEntityInspectorData(sim, entity) {
   }
 
   // Faction passive modifiers applicable to this entity
-  const facNotes = [];
+  const facNotes: string[] = [];
   if ((faction.hpMult ?? 1) !== 1)
     facNotes.push(
       `${Math.round((faction.hpMult - 1) * 100) > 0 ? '+' : ''}${Math.round((faction.hpMult - 1) * 100)}% HP`
@@ -152,11 +186,11 @@ export function getEntityInspectorData(sim, entity) {
     const pct = Math.round((faction.speedMult - 1) * 100);
     facNotes.push(`${pct > 0 ? '+' : ''}${pct}% SPD`);
   }
-  if (isBuilding && def.power > 0 && (faction.powerOutputMult ?? 1) !== 1) {
-    const pct = Math.round((faction.powerOutputMult - 1) * 100);
+  if (buildingDef && buildingDef.power > 0 && (faction.powerOutputMult ?? 1) !== 1) {
+    const pct = Math.round(((faction.powerOutputMult ?? 1) - 1) * 100);
     facNotes.push(`${pct > 0 ? '+' : ''}${pct}% Power`);
   }
-  if (isBuilding && (def.trains || entity.type === 'yard') && (faction.buildSpeedMult ?? 1) !== 1) {
+  if (buildingDef && (buildingDef.trains || entity.type === 'yard') && (faction.buildSpeedMult ?? 1) !== 1) {
     const pct = Math.round((faction.buildSpeedMult - 1) * 100);
     facNotes.push(`${pct > 0 ? '+' : ''}${pct}% Prod`);
   }
@@ -186,15 +220,15 @@ export function getEntityInspectorData(sim, entity) {
     const extra = def.weapon || entity.weapon ? ' / +20% RNG' : '';
     buffs.push({ label: `Sat-Link +4 Sight${extra}`, kind: 'buff', title: RESEARCH.upg_sat_optics?.desc });
   }
-  if (!isBuilding && entity.category === 'droid' && !faction.vitrixImmune && research.has('upg_rad_shield')) {
+  if (unitEntity && unitEntity.category === 'droid' && !faction.vitrixImmune && research.has('upg_rad_shield')) {
     buffs.push({ label: 'Rad Shield +75%', kind: 'buff', title: RESEARCH.upg_rad_shield?.desc });
   }
   if (!isBuilding && entity.type === 'harvester' && research.has('upg_harv_boost')) {
     buffs.push({ label: 'Overdrive +35% Harvest · +15 Cap', kind: 'buff', title: RESEARCH.upg_harv_boost?.desc });
   }
   if (
-    isBuilding &&
-    def.power > 0 &&
+    buildingDef &&
+    buildingDef.power > 0 &&
     (entity.type === 'yard' || entity.type === 'power') &&
     research.has('upg_power_grid')
   ) {
@@ -206,8 +240,8 @@ export function getEntityInspectorData(sim, entity) {
   if ((entity.type === 'hive' || entity.type === 'swarmer') && research.has('upg_swarm_ai')) {
     buffs.push({ label: 'Swarm AI +4 Drones · +30% Spd', kind: 'buff', title: RESEARCH.upg_swarm_ai?.desc });
   }
-  if (isBuilding && def.isWall) {
-    const wTier = entity.wallTier || 1;
+  if (buildingEntity && buildingDef?.isWall) {
+    const wTier = buildingEntity.wallTier || 1;
     if (wTier >= 3)
       buffs.push({
         label: 'Citadel Walls T3 (+160% HP · -32% DMG · +14/s)',
@@ -223,7 +257,7 @@ export function getEntityInspectorData(sim, entity) {
   const curW = entity.weapon || def.weapon;
   if (baseW && curW) {
     const salvoCount = curW.salvoCount || 1;
-    const vetDmgMult = !isBuilding ? VETERANCY[entity.vetRank || 0]?.dmgMult || 1.0 : 1.0;
+    const vetDmgMult = unitEntity ? VETERANCY[unitEntity.vetRank || 0]?.dmgMult || 1.0 : 1.0;
     const ammoMult = research.has('upg_voltaic_ammo') ? 1.25 : 1.0;
     const relicDefDmgMult = isBuilding ? (relicBonuses?.defenseDamageMult ?? 1.0) : 1.0;
     const docDmgMult = stratDoc?.damageMult ?? 1.0;
@@ -264,7 +298,7 @@ export function getEntityInspectorData(sim, entity) {
     });
 
     const docRangeMult = stratDoc?.rangeMult ?? 1.0;
-    const behindWall = !isBuilding && Boolean(sim.isUnitBehindFriendlyWall?.(entity));
+    const behindWall = unitEntity ? Boolean(sim.isUnitBehindFriendlyWall?.(unitEntity)) : false;
     const disasterRangeMult = curW.projectile === 'swarm' ? (sim.disasters?.getSortieRangeMult?.(entity) ?? 1.0) : 1.0;
     const effRange = round1(
       curW.range *
@@ -287,16 +321,16 @@ export function getEntityInspectorData(sim, entity) {
     // Concise weapon trait tags
     if (curW.canHitAir) buffs.push({ label: 'Anti-Air', kind: 'trait', title: 'Can engage airborne Gunships' });
     if ((curW.bonusVsVehicle || 1) > 1) {
-      buffs.push({ label: `+${Math.round((curW.bonusVsVehicle - 1) * 100)}% vs Armor`, kind: 'trait' });
+      buffs.push({ label: `+${Math.round(((curW.bonusVsVehicle ?? 1) - 1) * 100)}% vs Armor`, kind: 'trait' });
     }
     if ((curW.bonusVsBuilding || 1) > 1) {
-      buffs.push({ label: `+${Math.round((curW.bonusVsBuilding - 1) * 100)}% vs Bldgs`, kind: 'trait' });
+      buffs.push({ label: `+${Math.round(((curW.bonusVsBuilding ?? 1) - 1) * 100)}% vs Bldgs`, kind: 'trait' });
     }
     if ((curW.bonusVsAir || 1) > 1) {
-      buffs.push({ label: `+${Math.round((curW.bonusVsAir - 1) * 100)}% vs Air`, kind: 'trait' });
+      buffs.push({ label: `+${Math.round(((curW.bonusVsAir ?? 1) - 1) * 100)}% vs Air`, kind: 'trait' });
     }
     if ((curW.bonusVsDroid || 1) > 1) {
-      buffs.push({ label: `+${Math.round((curW.bonusVsDroid - 1) * 100)}% vs Droids`, kind: 'trait' });
+      buffs.push({ label: `+${Math.round(((curW.bonusVsDroid ?? 1) - 1) * 100)}% vs Droids`, kind: 'trait' });
     }
     if ((curW.splash || 0) > 0 && entity.type !== 'emptower') {
       buffs.push({ label: `Splash ${curW.splash}T`, kind: 'trait' });
@@ -310,15 +344,15 @@ export function getEntityInspectorData(sim, entity) {
   }
 
   // Movement Speed (units)
-  if (!isBuilding && def.speed) {
-    const baseSpeed = def.speed;
-    const empMult = (entity.empTimer || 0) > 0 ? 0.35 : 1.0;
-    const craterMult = getCraterSpeedMult(sim, entity);
-    const disMult = sim.disasters?.getUnitSpeedMult?.(entity) ?? 1.0;
-    const terMult = sim.hazards?.getTerrainSpeedMult?.(entity) ?? 1.0;
+  if (unitEntity && unitDef?.speed) {
+    const baseSpeed = unitDef.speed;
+    const empMult = (unitEntity.empTimer || 0) > 0 ? 0.35 : 1.0;
+    const craterMult = getCraterSpeedMult(sim, unitEntity);
+    const disMult = sim.disasters?.getUnitSpeedMult?.(unitEntity) ?? 1.0;
+    const terMult = sim.hazards?.getTerrainSpeedMult?.(unitEntity) ?? 1.0;
     const docSpdMult = stratDoc?.speedMult ?? 1.0;
     const dirSpdMult = stratDir?.speedMult ?? 1.0;
-    const curBase = entity.speed ?? baseSpeed * (faction.speedMult ?? 1.0);
+    const curBase = unitEntity.speed ?? baseSpeed * (faction.speedMult ?? 1.0);
     const effSpeed = round1(curBase * empMult * craterMult * disMult * terMult * docSpdMult * dirSpdMult);
     const spdDelta = effSpeed - baseSpeed;
     stats.push({
@@ -330,7 +364,7 @@ export function getEntityInspectorData(sim, entity) {
       title: `Move speed u/s (base ${baseSpeed})`,
     });
 
-    if (entity.hasRelicId) {
+    if (unitEntity.hasRelicId) {
       buffs.push({
         label: 'Relic Carrier (-35% SPD)',
         kind: 'debuff',
@@ -350,9 +384,9 @@ export function getEntityInspectorData(sim, entity) {
 
   // Armor / Damage Reduction
   let incomingMult = 1.0;
-  if (isBuilding) {
-    if (def.isWall) {
-      const tier = entity.wallTier || 1;
+  if (buildingEntity && buildingDef) {
+    if (buildingDef.isWall) {
+      const tier = buildingEntity.wallTier || 1;
       incomingMult *= tier >= 3 ? 0.68 : tier === 2 ? 0.8 : 1.0;
     }
     if (lockedDown) {
@@ -360,17 +394,17 @@ export function getEntityInspectorData(sim, entity) {
       buffs.push({ label: 'Compound Lockdown (-60% DMG)', kind: 'buff' });
     }
     if ((stratAdj?.bastionArmorMult ?? 1.0) > 1.0) {
-      incomingMult /= stratAdj.bastionArmorMult;
+      incomingMult /= stratAdj?.bastionArmorMult ?? 1.0;
     }
-  } else {
-    if (sim.isUnitBehindFriendlyWall?.(entity)) {
+  } else if (unitEntity) {
+    if (sim.isUnitBehindFriendlyWall?.(unitEntity)) {
       incomingMult *= 0.7;
       buffs.push({ label: 'Wall Cover (-30% DMG · +15% RNG)', kind: 'buff' });
     }
-    if ((relicBonuses?.armorMult ?? 1.0) > 1.0) incomingMult /= relicBonuses.armorMult;
-    if ((stratDoc?.armorMult ?? 1.0) > 1.0) incomingMult /= stratDoc.armorMult;
+    if ((relicBonuses?.armorMult ?? 1.0) > 1.0) incomingMult /= relicBonuses?.armorMult ?? 1.0;
+    if ((stratDoc?.armorMult ?? 1.0) > 1.0) incomingMult /= stratDoc?.armorMult ?? 1.0;
     if ((leviAura?.armorMult ?? 1.0) > 1.0) {
-      incomingMult /= leviAura.armorMult;
+      incomingMult /= leviAura?.armorMult ?? 1.0;
       buffs.push({ label: 'Leviathan Aura (+15% DMG & Armor)', kind: 'buff' });
     }
   }
@@ -387,9 +421,9 @@ export function getEntityInspectorData(sim, entity) {
   }
 
   // Building Power & Production Speed & Storage
-  if (isBuilding) {
-    if (def.power) {
-      if (entity.poweredOff) {
+  if (buildingEntity && buildingDef) {
+    if (buildingDef.power) {
+      if (buildingEntity.poweredOff) {
         stats.push({
           id: 'power',
           label: 'POWER',
@@ -399,36 +433,38 @@ export function getEntityInspectorData(sim, entity) {
           title: 'Manually powered down',
         });
         buffs.push({ label: 'Powered Off', kind: 'debuff' });
-      } else if (def.power > 0) {
+      } else if (buildingDef.power > 0) {
         const gridMult =
           research.has('upg_power_grid') && (entity.type === 'yard' || entity.type === 'power') ? 1.3 : 1.0;
         const facPowMult = faction.powerOutputMult ?? 1.0;
         const adjPow = stratAdj?.powerBonus || 0;
         const yardTierBonus =
-          entity.type === 'yard' ? YARD_TIERS?.[clamp(Math.round(entity.yardTier || 1), 1, 4)]?.powerBonus || 0 : 0;
-        const effPow = Math.round((def.power + yardTierBonus) * gridMult * facPowMult) + adjPow;
-        const powDelta = effPow - def.power;
+          entity.type === 'yard'
+            ? YARD_TIERS?.[clamp(Math.round(buildingEntity.yardTier || 1), 1, 4)]?.powerBonus || 0
+            : 0;
+        const effPow = Math.round((buildingDef.power + yardTierBonus) * gridMult * facPowMult) + adjPow;
+        const powDelta = effPow - buildingDef.power;
         stats.push({
           id: 'power',
           label: 'POWER',
           value: `+${effPow}⚡`,
           delta: formatSignedDelta(powDelta, 0),
           state: powDelta > 0 ? 'buff' : powDelta < 0 ? 'debuff' : 'normal',
-          title: `Base +${def.power}⚡ output`,
+          title: `Base +${buildingDef.power}⚡ output`,
         });
       } else {
         stats.push({
           id: 'power',
           label: 'POWER',
-          value: `${def.power}⚡`,
+          value: `${buildingDef.power}⚡`,
           delta: '',
-          state: entity.lowPower || ts?.lowPower ? 'debuff' : 'normal',
+          state: buildingEntity.lowPower || ts?.lowPower ? 'debuff' : 'normal',
           title: 'Grid power draw',
         });
       }
     }
 
-    if (def.trains || entity.type === 'yard') {
+    if (buildingDef.trains || entity.type === 'yard') {
       const prodMult =
         (faction.buildSpeedMult ?? 1.0) *
         (relicBonuses?.buildSpeedMult ?? 1.0) *
@@ -449,7 +485,7 @@ export function getEntityInspectorData(sim, entity) {
     }
 
     if (entity.type === 'yard') {
-      const yardTier = clamp(Math.round(entity.yardTier || 1), 1, 4);
+      const yardTier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 4);
       const tierDef = YARD_TIERS?.[yardTier] || YARD_TIERS?.[1];
       const popCap = tierDef?.popCap ?? (yardTier >= 4 ? 120 : yardTier === 3 ? 84 : yardTier === 2 ? 56 : 32);
       stats.push({
@@ -496,25 +532,31 @@ export function getEntityInspectorData(sim, entity) {
       }
     }
 
-    if (def.storage) {
-      stats.push({ id: 'storage', label: 'VTX CAP', value: `+$${def.storage}`, delta: '', state: 'normal' });
+    if (buildingDef.storage) {
+      stats.push({ id: 'storage', label: 'VTX CAP', value: `+$${buildingDef.storage}`, delta: '', state: 'normal' });
     }
-    if (def.alloyStorage) {
-      stats.push({ id: 'alloycap', label: 'ALLOY CAP', value: `+${def.alloyStorage}`, delta: '', state: 'normal' });
+    if (buildingDef.alloyStorage) {
+      stats.push({
+        id: 'alloycap',
+        label: 'ALLOY CAP',
+        value: `+${buildingDef.alloyStorage}`,
+        delta: '',
+        state: 'normal',
+      });
     }
     if (entity.type === 'repairbay') {
       stats.push({
         id: 'heal',
         label: 'HEAL',
-        value: `${def.healRate || 26}/s`,
+        value: `${buildingDef.healRate || 26}/s`,
         delta: '',
         state: 'normal',
-        title: `Radius ${def.healRadius || 28}u`,
+        title: `Radius ${buildingDef.healRadius || 28}u`,
       });
     }
     if (entity.type === 'aegis_dome') {
-      const shMax = Math.round(entity.shieldMaxHp ?? def.shieldHp ?? 900);
-      const shCur = Math.round(entity.shieldHp ?? shMax);
+      const shMax = Math.round(buildingEntity.shieldMaxHp ?? buildingDef.shieldHp ?? 900);
+      const shCur = Math.round(buildingEntity.shieldHp ?? shMax);
       stats.push({ id: 'shield', label: 'DOME SHLD', value: `${shCur}/${shMax}`, delta: '', state: 'normal' });
     }
     if (stratAdj?.tags?.includes('power_district')) {
@@ -526,7 +568,7 @@ export function getEntityInspectorData(sim, entity) {
     }
     if (stratAdj?.tags?.includes('powered_hub')) {
       buffs.push({
-        label: `Grid Adjacent +${Math.round((stratAdj.prodSpeedMult - 1) * 100)}% Prod`,
+        label: `Grid Adjacent +${Math.round(((stratAdj.prodSpeedMult ?? 1) - 1) * 100)}% Prod`,
         kind: 'buff',
         title: 'Adjacent Power Plant speed boost',
       });
@@ -541,33 +583,33 @@ export function getEntityInspectorData(sim, entity) {
   }
 
   // Harvester economy stats
-  if (!isBuilding && entity.type === 'harvester') {
-    const effRate = round1(entity.harvestRate ?? def.harvestRate ?? 1.8);
-    const rateDelta = effRate - (def.harvestRate || effRate);
+  if (unitEntity && unitDef && entity.type === 'harvester') {
+    const effRate = round1(unitEntity.harvestRate ?? unitDef.harvestRate ?? 1.8);
+    const rateDelta = effRate - (unitDef.harvestRate || effRate);
     stats.push({
       id: 'harvest',
       label: 'HARVEST',
       value: `${effRate}/s`,
       delta: formatSignedDelta(rateDelta, 1),
       state: rateDelta > 0.05 ? 'buff' : 'normal',
-      title: `Vitrix extraction rate (base ${def.harvestRate}/s)`,
+      title: `Vitrix extraction rate (base ${unitDef.harvestRate}/s)`,
     });
-    const effCap = Math.round(entity.cargoCapacity ?? def.cargoCapacity ?? 35);
-    const capDelta = effCap - (def.cargoCapacity || effCap);
+    const effCap = Math.round(unitEntity.cargoCapacity ?? unitDef.cargoCapacity ?? 35);
+    const capDelta = effCap - (unitDef.cargoCapacity || effCap);
     stats.push({
       id: 'cargo',
       label: 'CAPACITY',
       value: `${effCap}`,
       delta: formatSignedDelta(capDelta, 0),
       state: capDelta > 0 ? 'buff' : 'normal',
-      title: `Max Vitrix load per trip (base ${def.cargoCapacity})`,
+      title: `Max Vitrix load per trip (base ${unitDef.cargoCapacity})`,
     });
   }
 
   // Salvager economy stats
-  if (!isBuilding && (entity.type === 'salvager' || def.isSalvager)) {
-    const baseRate = def.gatherRate ?? 4.0;
-    const effRate = round1(entity.gatherRate ?? baseRate);
+  if (unitEntity && unitDef && (entity.type === 'salvager' || unitDef.isSalvager)) {
+    const baseRate = unitDef.gatherRate ?? 4.0;
+    const effRate = round1(unitEntity.gatherRate ?? baseRate);
     const rateDelta = effRate - baseRate;
     stats.push({
       id: 'salvage',
@@ -577,8 +619,8 @@ export function getEntityInspectorData(sim, entity) {
       state: rateDelta > 0.05 ? 'buff' : 'normal',
       title: `Alloy scrap extraction rate (base ${baseRate.toFixed(1)}/s)`,
     });
-    const baseCap = def.cargoCap ?? def.cargoCapacity ?? 32;
-    const effCap = Math.round(entity.cargoCap ?? entity.cargoCapacity ?? baseCap);
+    const baseCap = unitDef.cargoCap ?? unitDef.cargoCapacity ?? 32;
+    const effCap = Math.round(unitEntity.cargoCap ?? unitEntity.cargoCapacity ?? baseCap);
     const capDelta = effCap - baseCap;
     stats.push({
       id: 'cargocap',
@@ -591,8 +633,8 @@ export function getEntityInspectorData(sim, entity) {
   }
 
   // Unit Population Cost
-  if (!isBuilding) {
-    const popCost = entity.popCost ?? def.popCost ?? 1;
+  if (unitEntity && unitDef) {
+    const popCost = unitEntity.popCost ?? unitDef.popCost ?? 1;
     stats.push({
       id: 'popcost',
       label: 'POP COST',
@@ -605,22 +647,22 @@ export function getEntityInspectorData(sim, entity) {
 
   // Passive Regeneration (Elite units, Chitin walls, T3 walls)
   let regenPerSec = 0;
-  if (!isBuilding) {
-    const vet = VETERANCY[entity.vetRank || 0];
+  if (unitEntity) {
+    const vet = VETERANCY[unitEntity.vetRank || 0];
     const unitRegenMult = relicBonuses?.vitrixRegenMult ?? 1.0;
     if (vet?.regen) {
       regenPerSec = round1(vet.regen * unitRegenMult);
     }
-    if ((entity.vetRank || 0) > 0 && vet) {
+    if ((unitEntity.vetRank || 0) > 0 && vet) {
       const rankPct = Math.round(((vet.dmgMult || 1) - 1) * 100);
       buffs.push({
         label: `${vet.label} (+${rankPct}% HP & DMG${vet.regen ? ` · +${vet.regen}/s` : ''})`,
         kind: 'buff',
       });
     }
-  } else if (def.isWall) {
+  } else if (buildingEntity && buildingDef?.isWall) {
     const wallRegenMult = relicBonuses?.vitrixRegenMult ?? 1.0;
-    const baseWallRegen = (factionId === 'chitin' ? 6.0 : 0) + ((entity.wallTier || 1) >= 3 ? 14.0 : 0);
+    const baseWallRegen = (factionId === 'chitin' ? 6.0 : 0) + ((buildingEntity.wallTier || 1) >= 3 ? 14.0 : 0);
     regenPerSec = round1(baseWallRegen * wallRegenMult);
   }
   if (regenPerSec > 0) {
@@ -635,9 +677,13 @@ export function getEntityInspectorData(sim, entity) {
   }
 
   // Rad Shield (shown for droids or when boosted above base)
-  if (!isBuilding && (entity.category === 'droid' || (entity.radResist ?? def.radResist ?? 0) > (def.radResist ?? 0))) {
-    const radVal = Math.round((entity.radResist ?? def.radResist ?? 0) * 100);
-    const baseRad = Math.round((def.radResist ?? 0) * 100);
+  if (
+    unitEntity &&
+    unitDef &&
+    (unitEntity.category === 'droid' || (unitEntity.radResist ?? unitDef.radResist ?? 0) > (unitDef.radResist ?? 0))
+  ) {
+    const radVal = Math.round((unitEntity.radResist ?? unitDef.radResist ?? 0) * 100);
+    const baseRad = Math.round((unitDef.radResist ?? 0) * 100);
     const rDelta = radVal - baseRad;
     stats.push({
       id: 'radshld',
@@ -665,15 +711,15 @@ export function getEntityInspectorData(sim, entity) {
   }
 
   // Unit movement/utility traits & active team macro buffs
-  if (!isBuilding) {
-    if (def.flying) buffs.push({ label: 'Airborne', kind: 'trait', title: 'Flies over cliffs, rivers & walls' });
-    else if (def.maglev)
+  if (unitEntity && unitDef) {
+    if (unitDef.flying) buffs.push({ label: 'Airborne', kind: 'trait', title: 'Flies over cliffs, rivers & walls' });
+    else if (unitDef.maglev)
       buffs.push({ label: 'Maglev Hover', kind: 'trait', title: 'Glides smoothly across deep water & fords' });
-    if (def.isEngineer) buffs.push({ label: 'Capture & Repair', kind: 'trait' });
-    if (entity.cloaked || entity.stealthed) buffs.push({ label: 'Stealth Concealed', kind: 'buff' });
-    if (entity.pathBlocked) {
+    if (unitDef.isEngineer) buffs.push({ label: 'Capture & Repair', kind: 'trait' });
+    if (unitEntity.cloaked || unitEntity.stealthed) buffs.push({ label: 'Stealth Concealed', kind: 'buff' });
+    if (unitEntity.pathBlocked) {
       buffs.push({
-        label: entity.pathBlockedReason || 'PATH BLOCKED — CLEAR OBSTRUCTION',
+        label: unitEntity.pathBlockedReason || 'PATH BLOCKED — CLEAR OBSTRUCTION',
         kind: 'debuff',
         title:
           'Worker cannot find a clear path to its Refinery, Smelter, or resource node. Clear obstacles or place a Wall Gate.',
@@ -682,12 +728,12 @@ export function getEntityInspectorData(sim, entity) {
   }
 
   const relicEffects = resolveRelicActiveEffects(relicBonuses, factionId);
-  const socketedRelics = isBuilding
-    ? (sim.relics?.relics || sim.relics?.cores || []).filter((r) => r && r.socketBuildingId === entity.id)
+  const socketedRelics = buildingEntity
+    ? (sim.relics?.relics || sim.relics?.cores || []).filter((r) => r && r.socketBuildingId === buildingEntity.id)
     : [];
-  const socketedCount = socketedRelics.length || (isBuilding ? entity.socketedCores || 0 : 0);
+  const socketedCount = socketedRelics.length || (buildingEntity ? buildingEntity.socketedCores || 0 : 0);
 
-  if (isBuilding && socketedCount > 0) {
+  if (buildingEntity && socketedCount > 0) {
     buffs.push({
       label: `Vault Housing: ${socketedCount} Singularity Core${socketedCount > 1 ? 's' : ''}`,
       kind: 'buff',
@@ -703,7 +749,7 @@ export function getEntityInspectorData(sim, entity) {
         title: `Singularity Vault Tier ${relicBonuses?.tier || 1} Bonus`,
       });
     }
-  } else if (relicBonuses?.tier > 0) {
+  } else if (relicBonuses && relicBonuses.tier > 0) {
     const summaryTxt = relicEffects.length > 0 ? `: ${relicEffects.join(' · ')}` : '';
     buffs.push({
       label: `Relic Vault T${relicBonuses.tier} (${relicBonuses.coreCount} Core${relicBonuses.coreCount > 1 ? 's' : ''})${summaryTxt}`,
@@ -738,7 +784,11 @@ export function getEntityInspectorData(sim, entity) {
 /**
  * Computes summary stats and active shared upgrades for multi-entity selections.
  */
-export function getMultiSelectionSummary(sim, entities, isBuilding) {
+export function getMultiSelectionSummary(
+  sim: SimulationLike | null | undefined,
+  entities: EntityLike[] | null | undefined,
+  isBuilding: boolean
+): MultiSelectionSummary {
   if (!sim || !Array.isArray(entities) || entities.length <= 1) {
     return { description: '', stats: [], buffs: [] };
   }
@@ -749,7 +799,7 @@ export function getMultiSelectionSummary(sim, entities, isBuilding) {
   let unitCount = 0;
   let netPower = 0;
   let hasPower = false;
-  const buffMap = new Map();
+  const buffMap = new Map<string, EntityStatBadge>();
 
   for (let i = 0; i < entities.length; i++) {
     const e = entities[i];
@@ -773,7 +823,7 @@ export function getMultiSelectionSummary(sim, entities, isBuilding) {
     }
   }
 
-  const stats = [];
+  const stats: EntityStatRow[] = [];
   if (armedCount > 0) {
     stats.push({ id: 'totdps', label: 'SQUAD DPS', value: `${round1(totalDps)}/s`, delta: '', state: 'normal' });
   }

@@ -1,0 +1,804 @@
+/**
+ * Shared TypeScript contracts for POSTFLESH / Malfuture game data, simulation,
+ * networking, entity stats, map objects, and HUD callbacks.
+ */
+
+export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rustborn';
+
+export type FactionSelectionId = FactionId | 'random';
+
+export interface FactionOverrideText {
+  name?: string;
+  short?: string;
+  desc?: string;
+}
+
+export interface FactionDef {
+  id: FactionId | string;
+  name: string;
+  shortName: string;
+  tagline: string;
+  costMult: number;
+  unitCostMult?: number;
+  buildSpeedMult: number;
+  hpMult: number;
+  buildingHpMult?: number;
+  buildingShieldMult?: number;
+  powerOutputMult?: number;
+  speedMult: number;
+  damageMult: number;
+  harvestMult: number;
+  harvestRateMult: number;
+  salvageMult?: number;
+  wreckRecoveryMult?: number;
+  vitrixImmune: boolean;
+  vitrixRegen: number;
+  hoverFocus?: boolean;
+  convoyFocus?: boolean;
+  color: string;
+  secondaryColor: string;
+  accentColor?: string;
+  glowColor?: string;
+  buildingNames?: Record<string, string>;
+  buildingShorts?: Record<string, string>;
+  unitNames?: Record<string, string>;
+  unitShorts?: Record<string, string>;
+  descriptions?: Record<string, string>;
+}
+
+export interface WeaponDef {
+  damage: number;
+  range: number;
+  cooldown: number;
+  projectile: string;
+  speed: number;
+  splash: number;
+  canHitAir: boolean;
+  salvoCount?: number;
+  bonusVsVehicle?: number;
+  bonusVsDroid?: number;
+  bonusVsBuilding?: number;
+  bonusVsAir?: number;
+  empDuration?: number;
+  interceptsSwarms?: boolean;
+  ambushBonusMult?: number;
+}
+
+export interface BuildingDef {
+  id: string;
+  name: string;
+  short: string;
+  tier: number;
+  category?: string;
+  uiCategory: string;
+  w: number;
+  h: number;
+  cost: number;
+  alloyCost: number;
+  buildTime: number;
+  hp: number;
+  power: number;
+  sight: number;
+  influenceRadius: number;
+  storage: number;
+  alloyStorage?: number;
+  prereq: string[];
+  buildable: boolean;
+  desc: string;
+  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
+  nonEssentialForVictory?: boolean;
+  spawnsHarvester?: boolean;
+  spawnsSalvager?: boolean;
+  volatileOnDeath?: boolean;
+  alloyRate?: number;
+  creditsPerSec?: number;
+  trains?: 'droid' | 'vehicle' | string;
+  isWall?: boolean;
+  isGate?: boolean;
+  continuousPlace?: boolean;
+  requiresPower?: boolean;
+  requiresGeovent?: boolean;
+  weapon?: WeaponDef | null;
+  droneMax?: number;
+  droneSortieSize?: number;
+  droneLossMin?: number;
+  droneLossMax?: number;
+  droneRegenRate?: number;
+  droneHp?: number;
+  droneSpeed?: number;
+  droneHoverHeight?: number;
+  healRadius?: number;
+  healRate?: number;
+  stealth?: boolean;
+  isSleeper?: boolean;
+  ambushRadius?: number;
+  isRelayPylon?: boolean;
+  powerLinkRadius?: number;
+  isAegisDome?: boolean;
+  shieldRadius?: number;
+  shieldHp?: number;
+  shieldRegen?: number;
+  isWonder?: boolean;
+  wonderStages?: number;
+  stageCost?: number;
+  stageAlloyCost?: number;
+}
+
+export interface UnitDef {
+  id: string;
+  name: string;
+  short: string;
+  tier: number;
+  category: 'droid' | 'vehicle' | string;
+  uiCategory: string;
+  prereq: string[];
+  cost: number;
+  alloyCost: number;
+  popCost: number;
+  buildTime: number;
+  hp: number;
+  speed: number;
+  turnRate: number;
+  radius: number;
+  sight: number;
+  radResist: number;
+  weapon: WeaponDef | null;
+  desc: string;
+  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
+  isEngineer?: boolean;
+  cargoCapacity?: number;
+  cargoCap?: number;
+  harvestRate?: number;
+  gatherRate?: number;
+  unloadTime?: number;
+  selfRepair?: number;
+  isSalvager?: boolean;
+  trainedAt?: string;
+  trainer?: string;
+  isMcv?: boolean;
+  flying?: boolean;
+  hoverHeight?: number;
+  maglev?: boolean;
+  hoverOffset?: number;
+  movementClass?: string;
+  droneMax?: number;
+  droneSortieSize?: number;
+  droneLossMin?: number;
+  droneLossMax?: number;
+  droneRegenRate?: number;
+  isTowRig?: boolean;
+  towRange?: number;
+  salvageBonus?: number;
+  repairRate?: number;
+  isLeviathan?: boolean;
+  commandAuraRadius?: number;
+}
+
+export interface ResearchDef {
+  id: string;
+  name: string;
+  short: string;
+  uiCategory: string;
+  cost: number;
+  alloyCost: number;
+  buildTime: number;
+  prereq: string[];
+  desc: string;
+  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
+}
+
+export interface PowerDef {
+  id: string;
+  name: string;
+  short: string;
+  prereq: string[];
+  cooldown: number;
+  reducedCooldown?: number;
+  radiusTiles?: number;
+  radius?: number;
+  duration?: number;
+  damage?: number;
+  empDuration?: number;
+  desc: string;
+}
+
+export interface YardTierSpec {
+  tier: number;
+  name: string;
+  popCap: number;
+  cost: number;
+  alloyCost: number;
+  time: number;
+  hpBonus: number;
+  powerBonus: number;
+}
+
+export interface VeterancyRankSpec {
+  rank: number;
+  name: string;
+  label?: string;
+  kills: number;
+  hpMult: number;
+  dmgMult: number;
+  regen: number;
+}
+
+export type PlacementFailureReason =
+  | 'OUT_OF_INFLUENCE'
+  | 'BLOCKED_BY_PROP'
+  | 'BLOCKED_EXIT_ZONE'
+  | 'BLOCKED_TERRAIN'
+  | 'BLOCKED_ENTITY';
+
+export interface ProductionQueueItem {
+  id?: string;
+  type: string;
+  progress: number;
+  buildTime: number;
+}
+
+export interface TeamState {
+  id: number;
+  faction: FactionId | string;
+  allianceTeam: number;
+  colorIndex: number;
+  difficulty: string;
+  isHuman: boolean;
+  defeated: boolean;
+  surrendered?: boolean;
+  credits: number;
+  alloy: number;
+  alloyIncome: number;
+  alloyDrain: number;
+  vtxRelayIncome: number;
+  baseStorage: number;
+  storageCap: number;
+  baseAlloyStorage: number;
+  alloyStorageCap: number;
+  powerProduced: number;
+  powerConsumed: number;
+  lowPower: boolean;
+  powerFactor: number;
+  readyBuilding: string | null;
+  research: Set<string>;
+  powerCooldowns: {
+    recon_sweep: number;
+    emp_shockwave: number;
+    catalyst_strike: number;
+    [key: string]: number;
+  };
+  queues: {
+    building: ProductionQueueItem[];
+    droid: ProductionQueueItem[];
+    vehicle: ProductionQueueItem[];
+    research: ProductionQueueItem[];
+  };
+  [key: string]: unknown;
+}
+
+export interface UnitState {
+  id: number;
+  kind: 'unit';
+  type: string;
+  category: string;
+  team: number;
+  flying: boolean;
+  hoverHeight: number;
+  movementClass: string;
+  maglev: boolean;
+  hoverOffset: number;
+  isEngineer: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  turretYaw: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  turnRate: number;
+  radius: number;
+  sight: number;
+  radResist: number;
+  weapon: WeaponDef | null;
+  empTimer: number;
+  kills: number;
+  vetRank: number;
+  state: string;
+  stance: string;
+  cargo: number;
+  cargoCapacity: number;
+  cargoCap: number;
+  harvestRate: number;
+  gatherRate: number;
+  popCost?: number;
+  isSalvager?: boolean;
+  hasRelicId?: number | null;
+  cloaked?: boolean;
+  stealthed?: boolean;
+  pathBlocked?: boolean;
+  pathBlockedReason?: string;
+  droneMax: number;
+  droneReserve: number;
+  selfRepairActive: boolean;
+  [key: string]: unknown;
+}
+
+export interface BuildingState {
+  id: number;
+  kind: 'building';
+  type: string;
+  team: number;
+  allianceTeam: number;
+  tx: number;
+  tz: number;
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  sight: number;
+  weapon: WeaponDef | null;
+  requiresPower: boolean;
+  poweredOff: boolean;
+  lowPower?: boolean;
+  turretYaw: number;
+  empTimer: number;
+  kills: number;
+  constructing: boolean;
+  buildDuration: number;
+  buildAnim: number;
+  buildProgress: number;
+  wallTier: number;
+  wallMask: number;
+  gateOpen: number;
+  yardTier: number;
+  upgradingTier: number;
+  upgradeProgress: number;
+  droneMax: number;
+  droneReserve: number;
+  repairing: boolean;
+  selfRepairActive: boolean;
+  packing?: boolean;
+  packProgress?: number;
+  shieldHp?: number;
+  shieldMaxHp?: number;
+  socketedCores?: number;
+  rallyPoint: { x: number; z: number } | null;
+  [key: string]: unknown;
+}
+
+export interface RelicTeamBonuses {
+  tier: number;
+  coreCount: number;
+  faction?: FactionId | string;
+  industrialOverdrive?: boolean;
+  apexProtocol?: boolean;
+  singularitySupercharge?: boolean;
+  yieldMult?: number;
+  buildSpeedMult?: number;
+  armorMult?: number;
+  vitrixRegenMult?: number;
+  defenseDamageMult?: number;
+  defenseFireRateMult?: number;
+  activeEffects?: string[];
+  [key: string]: unknown;
+}
+
+export interface StrategyDirectiveBonuses {
+  id?: string;
+  label?: string;
+  rofMult?: number;
+  speedMult?: number;
+  buildSpeedMult?: number;
+  [key: string]: unknown;
+}
+
+export interface StrategyDoctrineBonuses {
+  id?: string;
+  label?: string;
+  damageMult?: number;
+  rangeMult?: number;
+  speedMult?: number;
+  armorMult?: number;
+  buildSpeedMult?: number;
+  salvageMult?: number;
+  [key: string]: unknown;
+}
+
+export interface StrategyAdjacencyBonuses {
+  tags?: string[];
+  powerBonus?: number;
+  prodSpeedMult?: number;
+  bastionFireRateMult?: number;
+  bastionArmorMult?: number;
+  wallBastionBonus?: boolean;
+  [key: string]: unknown;
+}
+
+export interface LeviathanAuraBonuses {
+  damageMult?: number;
+  armorMult?: number;
+  [key: string]: unknown;
+}
+
+export interface BlueprintBuff {
+  damageMult?: number;
+  [key: string]: unknown;
+}
+
+export type NetCommandName =
+  | 'move'
+  | 'attackTarget'
+  | 'attackProp'
+  | 'stop'
+  | 'harvest'
+  | 'placeBuilding'
+  | 'queueBuilding'
+  | 'cancelBuild'
+  | 'cancelConstruction'
+  | 'trainUnit'
+  | 'cancelTrain'
+  | 'research'
+  | 'usePower'
+  | 'setRally'
+  | 'sellBuilding'
+  | 'repairBuilding'
+  | 'setStance'
+  | 'packYard'
+  | 'deployMcv'
+  | 'upgradeYard'
+  | 'cancelYardUpgrade'
+  | 'salvage'
+  | 'surrender'
+  | 'pickupRelic'
+  | 'dropRelic'
+  | 'garrison'
+  | 'ungarrison'
+  | 'hackBridge'
+  | 'captureLandmark'
+  | 'triggerDropPod'
+  | 'triggerDropBunker'
+  | 'triggerDisaster'
+  | 'springSleeper'
+  | 'setDirective'
+  | 'chooseDoctrine'
+  | 'tradeMarket'
+  | 'triggerLockdown'
+  | 'setDiplomacy'
+  | 'postBounty'
+  | 'advanceWonder'
+  | 'towTarget'
+  | 'sabotageFactory';
+
+export interface NetCommand<TPayload extends Record<string, unknown> = Record<string, unknown>> {
+  t: 'cmd';
+  cmd: NetCommandName;
+  payload: TPayload;
+  seq?: number;
+}
+
+export interface NetTeamSnapshot {
+  id: number;
+  faction: FactionId | string;
+  colorIndex: number;
+  allianceTeam: number;
+  isHuman: boolean;
+  defeated: boolean;
+  surrendered: boolean;
+  credits: number;
+  alloy: number;
+  alloyIncome: number;
+  alloyDrain: number;
+  vtxRelayIncome: number;
+  storageCap: number;
+  alloyStorageCap: number;
+  powerProduced: number;
+  powerConsumed: number;
+  lowPower: boolean;
+  readyBuilding: string | null;
+  research: string[];
+  queues: {
+    building: ProductionQueueItem[];
+    droid: ProductionQueueItem[];
+    vehicle: ProductionQueueItem[];
+    research: ProductionQueueItem[];
+  };
+  powerCooldowns: {
+    recon_sweep: number;
+    emp_shockwave: number;
+    catalyst_strike: number;
+  };
+  stats: Record<string, unknown>;
+}
+
+export interface NetSnapshot {
+  netSeq?: number;
+  serverTime?: number;
+  eventSeq?: number;
+  lastEventSeq?: number;
+  audioEventSeq?: number;
+  tick: number;
+  time: number;
+  winner: number | null;
+  gameOver: boolean;
+  teams: NetTeamSnapshot[];
+  units: unknown[][];
+  buildings: unknown[][];
+  activeSwarms?: unknown[][];
+  repairDrones?: unknown[][];
+  salvageNodes?: unknown[][];
+  scrapFields?: unknown[][];
+  orbitalSats?: Array<Record<string, unknown>>;
+  orbitalSat?: Record<string, unknown> | null;
+  reconZones?: Array<Record<string, unknown>>;
+  dayNight?: { enabled: boolean; timeOfDay: number } | null;
+  weather?: Record<string, unknown> | null;
+  victoryReason?: string | null;
+  relics?: Record<string, unknown> | null;
+  caches?: Record<string, unknown> | null;
+  worldMechanics?: Record<string, unknown> | null;
+  disasters?: Record<string, unknown> | null;
+  sleepers?: Record<string, unknown> | null;
+  hazards?: Record<string, unknown> | null;
+  strategy?: Record<string, unknown> | null;
+  events?: Array<Record<string, unknown>>;
+}
+
+export interface SimulationLike {
+  tick?: number;
+  time?: number;
+  localTeam?: number;
+  playerTeam?: number;
+  winner?: number | null;
+  gameOver?: boolean;
+  teams?: TeamState[];
+  units?: UnitState[];
+  buildings?: BuildingState[];
+  map?: {
+    width?: number;
+    size?: number;
+    craterDepth?: Float32Array;
+    worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
+    getHeightAtWorld?: (wx: number, wz: number) => number;
+    geoVents?: Array<Record<string, any>>;
+  };
+  fog?: {
+    isWorldExplored?: (wx: number, wz: number) => boolean;
+    isExplored?: (tx: number, tz: number) => boolean;
+  } | null;
+  salvageNodes?: Array<{
+    id: number;
+    x: number;
+    y?: number;
+    z: number;
+    owner: number;
+    captureTeam?: number;
+    captureProgress?: number;
+  }>;
+  scrapFields?: Array<{
+    id: number;
+    tx?: number;
+    tz?: number;
+    x: number;
+    y?: number;
+    z: number;
+    amount?: number;
+    maxAmount?: number;
+    isStarter?: boolean;
+    isWreckagePile?: boolean;
+  }>;
+  getTeamFog?: (team: number) => {
+    isWorldExplored?: (wx: number, wz: number) => boolean;
+    isExplored?: (tx: number, tz: number) => boolean;
+  } | null;
+  isAllyTeam?: (teamA: number, teamB: number) => boolean;
+  getFaction?: (team: number) => FactionDef;
+  getWallTier?: (team: number) => number;
+  isUnitBehindFriendlyWall?: (unit: UnitState) => boolean;
+  canPlaceBuilding?: (team: number, type: string, tx: number, tz: number) => boolean;
+  getPlacementFailureReason?: (team: number, type: string, tx: number, tz: number) => PlacementFailureReason | null;
+  executeNetCommand?: (team: number, cmd: NetCommandName | string, payload?: Record<string, unknown>) => boolean;
+  packNetSnapshot?: (lastEventSeq?: number) => NetSnapshot | null;
+  applyNetSnapshot?: (snap: NetSnapshot) => boolean;
+  serializeState?: () => Record<string, unknown>;
+  restoreState?: (snap: Record<string, unknown>) => boolean;
+  relics?: {
+    relics?: Array<{
+      id: number;
+      x: number;
+      y?: number;
+      z: number;
+      exposed?: boolean;
+      socketBuildingId?: number | null;
+      carrierId?: number | null;
+      [key: string]: unknown;
+    }>;
+    cores?: Array<{ socketBuildingId?: number | null; [key: string]: unknown }>;
+    getTeamBonuses?: (team: number) => RelicTeamBonuses | null;
+    [key: string]: unknown;
+  } | null;
+  strategy?: {
+    getDirectiveBonuses?: (team: number) => StrategyDirectiveBonuses | null;
+    getDoctrineBonuses?: (team: number) => StrategyDoctrineBonuses | null;
+    getAdjacencyBonus?: (building: BuildingState) => StrategyAdjacencyBonuses | null;
+    getLeviathanAura?: (unit: UnitState) => LeviathanAuraBonuses | null;
+    getBlueprintBuff?: (team: number) => BlueprintBuff | null;
+    isBuildingLockedDown?: (building: BuildingState) => boolean;
+    [key: string]: unknown;
+  } | null;
+  disasters?: {
+    getSortieRangeMult?: (entity: UnitState | BuildingState) => number;
+    getUnitSpeedMult?: (unit: UnitState) => number;
+    crashedHulks?: Array<Record<string, any>>;
+    [key: string]: unknown;
+  } | null;
+  hazards?: {
+    getTerrainSpeedMult?: (unit: UnitState) => number;
+    geoVents?: Array<Record<string, any>>;
+    streetTransformers?: Array<Record<string, any>>;
+    stealthParks?: Array<Record<string, any>>;
+    cryoLeaks?: Array<Record<string, any>>;
+    [key: string]: unknown;
+  } | null;
+  caches?: {
+    vaults?: Array<Record<string, any>>;
+    neutralEntities?: Array<Record<string, any>>;
+    caches?: Array<Record<string, any>>;
+    [key: string]: unknown;
+  } | null;
+  worldMechanics?: {
+    sacredSites?: Array<Record<string, any>>;
+    techLandmarks?: Array<Record<string, any>>;
+    garrisons?: Array<Record<string, any>>;
+    bridges?: Array<Record<string, any>>;
+    [key: string]: unknown;
+  } | null;
+}
+
+export interface EntityStatBadge {
+  label: string;
+  kind: 'trait' | 'buff' | 'debuff';
+  title?: string;
+}
+
+export interface EntityStatRow {
+  id: string;
+  label: string;
+  value: string;
+  delta: string;
+  state: 'normal' | 'buff' | 'debuff';
+  title?: string;
+}
+
+export interface EntityInspectorData {
+  role: string;
+  description: string;
+  maxHp: number;
+  baseHp: number;
+  hpDelta: number;
+  stats: EntityStatRow[];
+  buffs: EntityStatBadge[];
+}
+
+export interface MultiSelectionSummary {
+  description: string;
+  stats: EntityStatRow[];
+  buffs: EntityStatBadge[];
+}
+
+export type MapObjectKind =
+  | 'salvage_relay'
+  | 'sacred_site'
+  | 'tech_landmark'
+  | 'vault'
+  | 'neutral_guard'
+  | 'relic'
+  | 'cache'
+  | 'garrison'
+  | 'bridge'
+  | 'geovent'
+  | 'transformer'
+  | 'crashed_hulk'
+  | 'stealth_park'
+  | 'cryo_leak'
+  | 'scrap_field';
+
+export interface MapObjectStub {
+  kind: MapObjectKind;
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  hitRadiusPx: number;
+  worldRadius: number;
+  priority: number;
+}
+
+export interface MapObjectDescription {
+  kind: MapObjectKind;
+  id: number;
+  title: string;
+  subtitle: string;
+  ringBadge: string;
+  accentColor: string;
+  emblemKey: string;
+  barLabel: string | null;
+  barRatio: number | null;
+  barText: string;
+  barClass: string;
+  badges: string[];
+  howToUse: string;
+  benefit: string;
+  x: number;
+  y: number;
+  z: number;
+  worldRadius: number;
+}
+
+export interface HudCallbacks {
+  musicCatalog?: Array<{
+    id: string;
+    title: string;
+    mood: string;
+    beatless: boolean;
+    bpm?: number;
+    tag?: string;
+  }>;
+  onUiClick?: () => void;
+  onSendChat?: (text: string, scope: string) => void;
+  onJumpHome?: () => void;
+  onJumpToAlert?: () => void;
+  onJumpToHarvester?: () => void;
+  onSelectAllArmy?: () => void;
+  onOpenTechTree?: () => void;
+  onOpenSettings?: () => void;
+  onActivatePower?: (powerId: string) => void;
+  onCallDropBunker?: () => void;
+  onCallSkyDrop?: () => void;
+  onDropCore?: (unitIds: number[]) => void;
+  onEjectGarrison?: (strongpointId: number) => void;
+  onHackBridge?: (sapperId: number, bridgeId: number) => void;
+  onInfiltrateLab?: (sapperId: number, buildingId: number) => void;
+  onJumpToTarget?: (pos: { x: number; z: number }) => void;
+  onCycleSpeed?: () => void;
+  onTogglePause?: () => void;
+  onToggleMute?: () => void;
+  onToggleMusic?: () => void;
+  onNextTrack?: () => void;
+  onSelectTrack?: (trackId: string) => void;
+  onSetMusicManualMode?: (manual: boolean) => void;
+  onOpenHelp?: () => void;
+  onOpenMenu?: () => void;
+  onToggleRepairMode?: () => void;
+  onToggleSellMode?: () => void;
+  onCancelActiveQueue?: () => void;
+  onCancelConstruction?: (buildingIds: number[]) => void;
+  onProductionClick?: (kind: string, type: string, event?: MouseEvent) => void;
+  onProductionRightClick?: (kind: string, type: string) => void;
+  onCommandAttackMove?: () => void;
+  onCommandPatrol?: () => void;
+  onCommandStop?: () => void;
+  onCommandStance?: (stance: string) => void;
+  onCommandReturnCargo?: () => void;
+  onCommandRallyMode?: () => void;
+  onCommandPowerToggle?: () => void;
+  onPackYard?: () => void;
+  onDeployMcv?: () => void;
+  onSurrender?: () => void;
+  onLensChange?: (lens: string) => void;
+  onTradeMarket?: (action: string, amount: number) => void;
+  onActivateDirective?: (edictId: string) => void;
+  onChooseDoctrine?: (doctrineId: string) => void;
+  onSelectGroup?: (num: number) => void;
+  onSetDiplomacy?: (targetTeam: number, stance: string) => void;
+  onPostBounty?: (targetTeam: number, amount: number) => void;
+  onSpringSleeper?: (ids: number | number[]) => void;
+  onTriggerLockdown?: (buildingId: number) => void;
+  onAdvanceWonder?: (buildingId: number) => void;
+  onSabotageFactory?: (sapperId: number, buildingId: number) => void;
+  onUpgradeYard?: (buildingId: number) => boolean | void;
+  onCancelYardUpgrade?: (buildingId: number) => boolean | void;
+}

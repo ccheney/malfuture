@@ -30,6 +30,29 @@ import {
   WAVE2_DIRECTIVES,
 } from './wave2Factions.js';
 import { WAVE2_MAPS, WAVE2_HAZARD_CONFIG } from './wave2MapConfig.js';
+import type {
+  BuildingDef,
+  FactionDef,
+  FactionId,
+  FactionOverrideText,
+  PowerDef,
+  ResearchDef,
+  UnitDef,
+  VeterancyRankSpec,
+  YardTierSpec,
+} from './types.js';
+
+export type {
+  BuildingDef,
+  FactionDef,
+  FactionId,
+  FactionOverrideText,
+  PowerDef,
+  ResearchDef,
+  UnitDef,
+  VeterancyRankSpec,
+  YardTierSpec,
+};
 
 export {
   EXPANSION_MAPS,
@@ -65,7 +88,7 @@ export const SALVAGE_RELAY_RATE = 2.4;
 export const SALVAGE_RELAY_VTX_RATE = 8.0;
 export const SALVAGE_SMELTER_RATE = 0;
 
-export const YARD_TIERS = {
+export const YARD_TIERS: Record<number, YardTierSpec> = {
   1: { tier: 1, name: 'Command Outpost', popCap: 32, cost: 0, alloyCost: 0, time: 0, hpBonus: 0, powerBonus: 0 },
   2: { tier: 2, name: 'Tactical HQ', popCap: 56, cost: 800, alloyCost: 250, time: 18, hpBonus: 0.15, powerBonus: 20 },
   3: {
@@ -99,7 +122,7 @@ export const REPAIR_CONFIG = {
   depotAlloyPerHp: 0.035,
 };
 
-export const FACTIONS = {
+export const FACTIONS: Record<string, FactionDef> = {
   ironbloom: {
     id: 'ironbloom',
     name: 'Ironbloom Syndicate',
@@ -154,7 +177,7 @@ export const FACTIONS = {
   ...WAVE2_FACTIONS,
 };
 
-export const FACTION_ORDER = ['ironbloom', 'glassbone', 'chitin', ...WAVE2_FACTION_ORDER];
+export const FACTION_ORDER: FactionId[] = ['ironbloom', 'glassbone', 'chitin', ...(WAVE2_FACTION_ORDER as FactionId[])];
 
 export const AI_DIFFICULTIES = {
   easy: {
@@ -327,7 +350,7 @@ export const AI_DIFFICULTIES = {
 
 export const AI_DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'brutal', 'unfair'];
 
-export const BUILDINGS = {
+export const BUILDINGS: Record<string, BuildingDef> = {
   // ---- TIER 1 ----
   yard: {
     id: 'yard',
@@ -965,7 +988,7 @@ export const BUILDING_ORDER = [
   ...WAVE2_BUILDING_ORDER,
 ];
 
-export const UNITS = {
+export const UNITS: Record<string, UnitDef> = {
   // ---- DROIDS ----
   droid: {
     id: 'droid',
@@ -1443,7 +1466,7 @@ export const UNIT_ORDER = [
   ...WAVE2_UNIT_ORDER,
 ];
 
-export const RESEARCH = {
+export const RESEARCH: Record<string, ResearchDef> = {
   upg_rad_shield: {
     id: 'upg_rad_shield',
     name: 'Ceramic Rad-Plating',
@@ -1628,7 +1651,7 @@ export const UI_CATEGORIES = {
   ],
 };
 
-export const POWERS = {
+export const POWERS: Record<string, PowerDef> = {
   recon_sweep: {
     id: 'recon_sweep',
     name: 'Orbital Sat-Scan',
@@ -1664,7 +1687,7 @@ export const POWERS = {
   },
 };
 
-export const VETERANCY = [
+export const VETERANCY: VeterancyRankSpec[] = [
   { rank: 0, name: 'Standard', kills: 0, hpMult: 1.0, dmgMult: 1.0, regen: 0 },
   { rank: 1, name: 'Veteran', kills: 2, hpMult: 1.15, dmgMult: 1.15, regen: 0 },
   { rank: 2, name: 'Elite', kills: 5, hpMult: 1.3, dmgMult: 1.3, regen: 3.0 },
@@ -1876,17 +1899,34 @@ export const PROCEDURAL_OPTIONS = {
   },
 };
 
-export function getDefName(def, factionId = null) {
-  if (!def) return '';
-  return def.factionNames?.[factionId]?.name || def.name || def.id || '';
+export interface DefWithFactionText {
+  id?: string;
+  name?: string;
+  short?: string;
+  desc?: string;
+  factionNames?: Partial<Record<FactionId | string, FactionOverrideText>>;
 }
 
-export function getDefShort(def, factionId = null) {
+export function getDefName(
+  def: DefWithFactionText | null | undefined,
+  factionId: FactionId | string | null = null
+): string {
   if (!def) return '';
-  return def.factionNames?.[factionId]?.short || def.short || getDefName(def, factionId);
+  return (factionId ? def.factionNames?.[factionId]?.name : undefined) || def.name || def.id || '';
 }
 
-export function getDefDesc(def, factionId = null) {
+export function getDefShort(
+  def: DefWithFactionText | null | undefined,
+  factionId: FactionId | string | null = null
+): string {
   if (!def) return '';
-  return def.factionNames?.[factionId]?.desc || def.desc || '';
+  return (factionId ? def.factionNames?.[factionId]?.short : undefined) || def.short || getDefName(def, factionId);
+}
+
+export function getDefDesc(
+  def: DefWithFactionText | null | undefined,
+  factionId: FactionId | string | null = null
+): string {
+  if (!def) return '';
+  return (factionId ? def.factionNames?.[factionId]?.desc : undefined) || def.desc || '';
 }
