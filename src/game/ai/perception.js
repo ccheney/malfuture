@@ -140,6 +140,7 @@ export class AIPerception {
     // Decaying belief maps
     this.knownEnemyBuildings = new Map();
     this.knownEnemyUnits = new Map();
+    this.knownNeutralGuards = new Map();
     this.observedThreats = {
       air: 0,
       swarm: 0,
@@ -289,8 +290,9 @@ export class AIPerception {
     // 3. Perceive enemy buildings strictly inside live FoW & sleeper visibility
     this._perceiveEnemyBuildings(buildings, fog, now);
 
-    // 4. Perceive enemy units strictly inside live FoW & non-concealed
+    // 4. Perceive enemy units & neutral Vault guards strictly inside live FoW & non-concealed
     this._perceiveEnemyUnits(units, fog, now);
+    this._perceiveNeutralGuards(fog, now);
 
     // 5. Aggregate observed threat breakdown
     this._updateObservedThreats(fog);
@@ -439,6 +441,47 @@ export class AIPerception {
         hpEst: u.hp,
         maxHp: u.maxHp || def?.hp || u.hp,
         isHarvester: u.type === 'harvester',
+      });
+    }
+  }
+
+  _perceiveNeutralGuards(fog, now) {
+    if (!fog || typeof fog.isWorldVisible !== 'function') return;
+    const guards = this.sim?.caches?.neutralEntities || [];
+    const byId = new Map();
+    for (let i = 0; i < guards.length; i++) {
+      const g = guards[i];
+      if (g && g.hp > 0) byId.set(g.id, g);
+    }
+
+    for (const [id, rec] of this.knownNeutralGuards.entries()) {
+      const live = byId.get(id);
+      if (!live) {
+        if (fog.isWorldVisible(rec.x, rec.z)) {
+          this.knownNeutralGuards.delete(id);
+        }
+        continue;
+      }
+      if (fog.isWorldVisible(live.x, live.z)) {
+        rec.x = live.x;
+        rec.z = live.z;
+        rec.hp = live.hp;
+        rec.lastSeen = now;
+      }
+    }
+
+    for (let i = 0; i < guards.length; i++) {
+      const g = guards[i];
+      if (!g || g.hp <= 0) continue;
+      if (!fog.isWorldVisible(g.x, g.z)) continue;
+      this.knownNeutralGuards.set(g.id, {
+        id: g.id,
+        type: g.type,
+        x: g.x,
+        z: g.z,
+        hp: g.hp,
+        maxHp: g.maxHp || g.hp,
+        lastSeen: now,
       });
     }
   }
@@ -950,6 +993,7 @@ export class AIPerception {
       myUnits: this._myUnits,
       knownEnemyBuildings: this.knownEnemyBuildings,
       knownEnemyUnits: this.knownEnemyUnits,
+      knownNeutralGuards: this.knownNeutralGuards,
       observedThreats: { ...this.observedThreats },
       inferredEnemySpawns: this.inferredEnemySpawns,
       inferredEnemyBases: this.inferredEnemyBases,

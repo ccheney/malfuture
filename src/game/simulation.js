@@ -2494,6 +2494,14 @@ export class Simulation {
     this._prevLocalLowPower = isLow;
   }
 
+  _getUnfairAiMult(team, field) {
+    const ts = this.teams[team];
+    if (!ts || ts.isHuman || ts.difficulty !== 'unfair') return 1.0;
+    const cfg = AI_DIFFICULTIES.unfair;
+    if (!cfg?.unfair) return 1.0;
+    return cfg[field] ?? 1.4;
+  }
+
   depositCredits(team, amount, worldX, worldZ) {
     const ts = this.teams[team];
     if (!ts || amount <= 0) return 0;
@@ -3138,7 +3146,10 @@ export class Simulation {
         ? (team === 0 ? -4 : 4)
         : (toCenterZ / toCenterLen) * 5.2;
 
-    const buildSpeedMult = (faction.buildSpeedMult ?? 1.0) * (this.relics?.getTeamBonuses?.(team)?.buildSpeedMult ?? 1.0);
+    const buildSpeedMult =
+      (faction.buildSpeedMult ?? 1.0) *
+      (this.relics?.getTeamBonuses?.(team)?.buildSpeedMult ?? 1.0) *
+      this._getUnfairAiMult(team, 'buildRateMult');
     const buildDuration = Number.isFinite(options.buildDuration)
       ? Math.max(0.2, options.buildDuration)
       : this.isFreeBuild(team)
@@ -5048,7 +5059,10 @@ export class Simulation {
       }
       const docSalMult = this.strategy?.getDoctrineBonuses?.(t)?.salvageMult ?? 1.0;
       const logBoost = this.strategy?.getLogisticsBoost?.(t) ?? 1.0;
-      const yieldMult = (this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0) * logBoost;
+      const yieldMult =
+        (this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0) *
+        logBoost *
+        this._getUnfairAiMult(t, 'incomeMult');
       ts.alloyIncome = rate * yieldMult * docSalMult;
       const gained = ts.alloyIncome * dt;
       this.depositAlloy(t, gained);
@@ -5079,7 +5093,8 @@ export class Simulation {
         (this.relics?.getTeamBonuses?.(t)?.buildSpeedMult ?? 1.0) *
         (docBonus?.buildSpeedMult ?? 1.0) *
         (dirBonus?.prodSpeedMult ?? 1.0) *
-        logBoost;
+        logBoost *
+        this._getUnfairAiMult(t, 'buildRateMult');
       const rate = dt * ts.powerFactor * buildSpeedMult;
 
       // Building queue
@@ -6009,7 +6024,11 @@ export class Simulation {
       u.unloadTimer += dt;
 
       if (u.unloadTimer >= u.unloadTime) {
-        const payout = Math.round((u.cargoValue || 0) * (this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0));
+        const payout = Math.round(
+          (u.cargoValue || 0) *
+            (this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0) *
+            this._getUnfairAiMult(u.team, 'incomeMult')
+        );
         u.cargo = 0;
         u.cargoValue = 0;
         u.cargoViridian = 0;

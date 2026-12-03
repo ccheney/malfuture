@@ -1984,7 +1984,7 @@ dialog::backdrop {
    ========================================================= */
 .skirmish-dialog {
   max-width: min(1136px, calc(100vw - 24px));
-  max-height: min(692px, calc(100vh - 20px));
+  max-height: min(740px, calc(100vh - 16px));
 }
 
 .lobby-chrome {
@@ -2462,8 +2462,11 @@ dialog::backdrop {
   display: grid;
   grid-template-columns: 1.02fr 1.13fr;
   gap: 11px;
-  align-items: stretch;
+  align-items: start;
+  flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .lobby-col {
@@ -3217,7 +3220,8 @@ dialog::backdrop {
   justify-content: space-between;
   align-items: center;
   margin-top: 0;
-  padding-top: 2px;
+  padding-top: 4px;
+  flex-shrink: 0;
 }
 
 .lobby-actions-left,

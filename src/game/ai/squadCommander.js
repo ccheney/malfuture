@@ -158,6 +158,7 @@ export class AISquadCommander {
     this.ambushUnitIds = new Set();
     this.leviathanEscortIds = new Map();
     this.kitingCooldowns = new Map();
+    this.relayAvoidUntil = new Map();
 
     this._exploreLandmarks = null;
     this._visitedSectors = new Map();
@@ -338,6 +339,7 @@ export class AISquadCommander {
       if (!liveUnits.has(uid)) {
         this.relayCaptureAssignments.delete(uid);
         this.relayRetryCooldown = Math.max(this.relayRetryCooldown, 24);
+        this.relayAvoidUntil.set(nid, now + 95);
       } else if (!node || node.owner === this.team || this.retreatingUnitIds.has(uid)) {
         this.relayCaptureAssignments.delete(uid);
       }
@@ -463,7 +465,7 @@ export class AISquadCommander {
     this._handleLeviathanEscorts(myUnits);
 
     // 10. Salvage Relay 2-unit capture & contesting pairs
-    this._handleRelayCapture(teamState, myUnits, visible.units, influenceMap, home);
+    this._handleRelayCapture(teamState, myUnits, visible.units, influenceMap, home, perceptionSnap);
 
     // 11. Non-aggressive recon scouting ({ attackMove: false }, max 1-2 scouts)
     this._handleScouting(teamState, myUnits, fog, perceptionSnap, home);
@@ -1048,10 +1050,14 @@ export class AISquadCommander {
       }
     }
 
+    const knownGuards = toArray(perceptionSnap?.knownNeutralGuards);
+    const nearKnownGuard = (pt) => knownGuards.some((g) => g && dist2D(pt.x, pt.z, g.x, g.z) < 16);
+
     const landmarks = this._ensureExploreLandmarks(home.x, home.z);
     const unexplored = [];
     for (let i = 0; i < landmarks.length; i++) {
       const pt = landmarks[i];
+      if (nearKnownGuard(pt)) continue;
       const key = `${Math.round(pt.x / 8) * 8},${Math.round(pt.z / 8) * 8}`;
       const lastVisit = this._visitedSectors.get(key) ?? -Infinity;
       if ((!fog || !fog.isWorldExplored(pt.x, pt.z)) && (this.sim.time - lastVisit) > 45) {
@@ -1073,6 +1079,7 @@ export class AISquadCommander {
     let oldestTime = Infinity;
     for (let i = 0; i < landmarks.length; i++) {
       const pt = landmarks[i];
+      if (nearKnownGuard(pt)) continue;
       const key = `${Math.round(pt.x / 8) * 8},${Math.round(pt.z / 8) * 8}`;
       const t = this._visitedSectors.get(key) ?? -1000;
       if (t < oldestTime) {
@@ -1128,7 +1135,7 @@ export class AISquadCommander {
     this.sim.issueMove([candidate.id], pt.x, pt.z, { attackMove: false });
   }
 
-  _handleRelayCapture(teamState, myUnits, visibleUnits, influenceMap, home) {
+  _handleRelayCapture(teamState, myUnits, visibleUnits, influenceMap, home, perceptionSnap = null) {
     if (!this.capturesRelays || !Array.isArray(this.sim.salvageNodes) || this.sim.salvageNodes.length === 0) return;
     if ((this.sim.time || 0) < this._getScoutGraceSec(teamState)) return;
     if (this.relayRetryCooldown > 0) return;
@@ -1136,6 +1143,8 @@ export class AISquadCommander {
     const combatUnits = myUnits.filter((u) => isCombatUnit(u));
     if (combatUnits.length < 2) return;
 
+    const now = this.sim.time || 0;
+    const knownGuards = toArray(perceptionSnap?.knownNeutralGuards);
     let ownedRelays = 0;
     const targets = [];
     for (let i = 0; i < this.sim.salvageNodes.length; i++) {
@@ -1144,6 +1153,9 @@ export class AISquadCommander {
       if (n.owner === this.team) {
         ownedRelays++;
       } else if (n.owner < 0 || (combatUnits.length >= 6 && this._isEnemy(n.owner))) {
+        if ((this.relayAvoidUntil.get(n.id) || 0) > now) continue;
+        const guardedByVault = knownGuards.some((g) => g && dist2D(n.x, n.z, g.x, g.z) < 18);
+        if (guardedByVault && combatUnits.length < 8) continue;
         targets.push(n);
       }
     }

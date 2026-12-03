@@ -1551,6 +1551,7 @@ export class DialogsController {
           { value: 'ai:normal', label: 'AI · Normal' },
           { value: 'ai:hard', label: 'AI · Hard' },
           { value: 'ai:brutal', label: 'AI · Brutal' },
+          { value: 'ai:unfair', label: 'AI · Insane (Unfair 1.4×)' },
           { value: 'closed', label: 'Closed' },
         ];
         const curVal = isAI ? `ai:${slot.aiDifficulty || 'normal'}` : slot.type;

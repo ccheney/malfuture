@@ -1185,7 +1185,12 @@ export class HudV2 {
           (b.buildProgress === undefined || b.buildProgress >= 1)
       )
     );
-    const chosenDoctrine = summary?.doctrine ?? strat?.doctrines?.[playerTeam] ?? team.doctrine ?? null;
+    const sumDoc = summary?.doctrine;
+    const chosenDoctrine =
+      (typeof sumDoc === 'string' ? sumDoc : sumDoc?.doctrineId || sumDoc?.id || null) ??
+      strat?.doctrines?.[playerTeam] ??
+      team.doctrine ??
+      null;
     const faction = team.faction || team.factionId || 'ironbloom';
     const available =
       summary?.availableDoctrines ||
@@ -1195,6 +1200,7 @@ export class HudV2 {
 
     if (chosenDoctrine) {
       const chosenObj =
+        (sumDoc && typeof sumDoc === 'object' && (sumDoc.doctrineId || sumDoc.id) ? sumDoc : null) ||
         (Array.isArray(available) ? available.find((d) => d.id === chosenDoctrine) : null) ||
         Object.values(DOCTRINE_BRANCHES)
           .flat()

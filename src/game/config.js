@@ -267,9 +267,43 @@ export const AI_DIFFICULTIES = {
     capturesRelays: true,
     maxRelays: 4,
   },
+  unfair: {
+    id: 'unfair',
+    label: 'Insane (Unfair 1.4×)',
+    unfair: true,
+    incomeMult: 1.4,
+    buildRateMult: 1.4,
+    waveScale: 1.75,
+    thinkInterval: 0.45,
+    openingDelaySec: 0,
+    unitProdCooldown: 0,
+    maxCombatUnits: 60,
+    minEarlyDefenders: 4,
+    minWaveSize: 12,
+    garrisonReserve: 5,
+    scoutGraceSec: 36,
+    attackGraceSec: 75,
+    scoutInterval: 20,
+    waveCooldownSec: 36,
+    allowEarlyHarass: false,
+    harvRaidChance: 0.4,
+    usesPowers: true,
+    maxRefineries: 3,
+    maxExtractors: 2,
+    targetHarvesters: 4,
+    maxWalls: 28,
+    maxWallTurrets: 10,
+    maxTurrets: 6,
+    allowFactoryAfterSec: 0,
+    allowTech: true,
+    usesCounters: true,
+    usesRetreatMicro: true,
+    capturesRelays: true,
+    maxRelays: 4,
+  },
 };
 
-export const AI_DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'brutal'];
+export const AI_DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'brutal', 'unfair'];
 
 export const BUILDINGS = {
   // ---- TIER 1 ----

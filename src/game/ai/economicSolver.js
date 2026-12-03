@@ -93,6 +93,7 @@ export class AIEconomicSolver {
     this._savingForBuilding = null;
     this._savingForResearch = null;
     this._unitProdTimer = 0;
+    this._preFactoryDroidsQueued = 0;
     this._lastEarnedSample = { time: 0, earned: 0, vtxPerMin: 0 };
     this._waterFraction = null;
 
@@ -827,22 +828,28 @@ export class AIEconomicSolver {
     } else if (!hasFactory && time >= this.allowFactoryAfterSec) {
       desired = 'factory';
       reason = 'vehicle_production';
-    } else if (refCount < Math.min(2, desiredRefineries) && (rates.vtxPerMin < rates.targetVtxPerMin || brainState?.shouldExpand)) {
-      desired = 'refinery';
-      reason = 'rate_vtx_expand';
+    } else if (brainState?.shouldDefend && turretCount < Math.min(3, Math.round(this.maxTurrets * defenseBias))) {
+      desired = 'turret';
+      reason = 'urgent_defense';
+    } else if (this.maxWalls > 0 && totalWalls < Math.min(6, this.maxWalls) && ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits) {
+      desired = 'wall';
+      reason = 'early_perimeter_wall';
+    } else if (turretCount < Math.min(2, this.maxTurrets) && !easy) {
+      desired = 'turret';
+      reason = 'early_base_defense';
     } else if (!hasRadar && (!easy || time > 210)) {
       desired = 'radar';
       reason = 'unlock_t2';
+    } else if (refCount < Math.min(2, desiredRefineries) && (rates.vtxPerMin < rates.targetVtxPerMin || brainState?.shouldExpand)) {
+      desired = 'refinery';
+      reason = 'rate_vtx_expand';
     } else if (outGeoVent && pylonCount < 2 && ts.credits >= 360 && (ts.alloy ?? 0) >= 60) {
       desired = 'relay_pylon';
       reason = 'reach_geovent';
     } else if (extractorCount < this.maxExtractors && rates.alloyPerMin < rates.targetAlloyPerMin && this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq)) {
       desired = 'extractor';
       reason = 'rate_alloy_expand';
-    } else if (brainState?.shouldDefend && turretCount < Math.min(3, Math.round(this.maxTurrets * defenseBias))) {
-      desired = 'turret';
-      reason = 'urgent_defense';
-    } else if (this.maxWalls > 0 && totalWalls < Math.min(10, this.maxWalls) && ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits) {
+    } else if (this.maxWalls > 0 && totalWalls < Math.min(12, this.maxWalls) && ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits) {
       desired = 'wall';
       reason = 'perimeter_wall';
     } else if (this.maxWalls > 0 && wallCount >= 4 && wallGateCount < 1 && canWallGate()) {
@@ -991,6 +998,8 @@ export class AIEconomicSolver {
       if (t !== 'harvester' && t !== 'mcv') combatCount++;
     }
     const harvCount = counts.harvester || 0;
+    const harvInQueue = (ts.queues?.vehicle || []).filter((q) => q && q.type === 'harvester').length;
+    const totalHarvs = harvCount + harvInQueue;
 
     const hasFactory = this._hasBuilding(myBuildings, 'factory', true);
     const hasDroidBay = this._hasBuilding(myBuildings, 'droidbay', true);
@@ -999,19 +1008,23 @@ export class AIEconomicSolver {
     const hasTech = this._hasBuilding(myBuildings, 'tech', true);
 
     const desiredHarvs = chitin ? Math.min(4, this.targetHarvesters + 1) : this.targetHarvesters;
-    const needHarvUrgent = hasFactory && harvCount === 0;
+    const needHarvUrgent = hasFactory && totalHarvs === 0;
     if (combatCount >= this.maxCombatUnits && !needHarvUrgent) return null;
 
     const activeSaving = this._savingForBuilding || this._savingForResearch;
+    const savingHarvester = activeSaving?.type === 'harvester';
+    const savingFactory = activeSaving?.type === 'factory';
     const nearBuildingGoal =
       this._savingForBuilding &&
       (ts.credits || 0) >= (this._savingForBuilding.credits || 0) * 0.5 &&
       combatCount >= 2;
+    const minSaveDefenders = Math.min(3, this.minEarlyDefenders);
     const isSavingTarget =
       activeSaving &&
-      !needHarvUrgent &&
-      !brainState?.shouldDefend &&
-      (combatCount >= this.minEarlyDefenders || nearBuildingGoal);
+      (savingHarvester ||
+        (savingFactory && (combatCount >= 2 || this._preFactoryDroidsQueued >= 4)) ||
+        nearBuildingGoal ||
+        (!brainState?.shouldDefend && combatCount >= minSaveDefenders));
 
     const easyReserve = easy ? 400 : 0;
     const creditReserve = isSavingTarget ? (activeSaving.credits || 0) : 0;
@@ -1032,7 +1045,7 @@ export class AIEconomicSolver {
     if (category === 'vehicle') {
       if (!hasFactory && !hasHelipad) return null;
 
-      if (hasFactory && harvCount < desiredHarvs && (harvCount === 0 || combatCount >= 2)) {
+      if (hasFactory && totalHarvs < desiredHarvs && (totalHarvs === 0 || combatCount >= 2)) {
         if (canAffordType('harvester')) return 'harvester';
       }
 
@@ -1173,22 +1186,30 @@ export class AIEconomicSolver {
     }
 
     // 2. Queue next structure if building queue is empty
+    const harvCount = myUnits.filter((u) => u.type === 'harvester').length;
+    const harvInQueue = (ts.queues?.vehicle || []).filter((q) => q && q.type === 'harvester').length;
+    const totalHarvs = harvCount + harvInQueue;
+    const hasFactory = this._hasBuilding(myBuildings, 'factory', true);
+    const needHarv2First = hasFactory && this.targetHarvesters >= 2 && totalHarvs < 2;
+
     if (!ts.readyBuilding && ts.queues?.building?.length === 0) {
       const plan = this.chooseNextBuilding(ts, myBuildings, myUnits, perceptionSnap, influenceMap, brainState);
       if (plan?.type) {
-        const harvCount = myUnits.filter((u) => u.type === 'harvester').length;
-        const hasFactory = this._hasBuilding(myBuildings, 'factory', true);
-        const needHarv2First = hasFactory && this.targetHarvesters >= 2 && harvCount < 2;
-        const blockedByHarv2 = needHarv2First && plan.type !== 'power' && plan.type !== 'droidbay' && plan.type !== 'silo' && plan.type !== 'alloysilo';
+        const allowDuringHarvSave =
+          plan.type === 'power' || plan.type === 'droidbay' || plan.type === 'silo' || plan.type === 'alloysilo';
+        const blockedByHarv2 = needHarv2First && !allowDuringHarvSave;
 
         if (!blockedByHarv2 && sim.canQueueProduction(this.team, 'building', plan.type)) {
           this._savingForBuilding = null;
           sim.queueProduction(this.team, 'building', plan.type);
-        } else if (MACRO_SAVING_TYPES.has(plan.type) && !needHarv2First) {
+        } else if (needHarv2First && UNITS.harvester) {
+          const hEff = this._getEffectiveCost(UNITS.harvester);
+          this._savingForBuilding = { type: 'harvester', credits: hEff.credits, alloy: hEff.alloy };
+        } else if (MACRO_SAVING_TYPES.has(plan.type)) {
           const def = BUILDINGS[plan.type];
           const combatCount = myUnits.filter((u) => u.type !== 'harvester' && u.type !== 'mcv').length;
           const coreEarly = plan.type === 'power' || plan.type === 'droidbay' || plan.type === 'extractor' || plan.type === 'factory' || plan.type === 'geotap';
-          if (def && sim.hasPrereqs(this.team, def.prereq) && (coreEarly || combatCount >= Math.max(this.minEarlyDefenders + 1, 5))) {
+          if (def && sim.hasPrereqs(this.team, def.prereq) && (coreEarly || combatCount >= Math.min(3, this.minEarlyDefenders))) {
             const eff = this._getEffectiveCost(def);
             this._savingForBuilding = { type: plan.type, credits: eff.credits, alloy: eff.alloy };
           } else {
@@ -1210,7 +1231,7 @@ export class AIEconomicSolver {
     }
 
     // 4. Train units in vehicle & droid lanes
-    const harvUrgent = this._hasBuilding(myBuildings, 'factory', true) && myUnits.every((u) => u.type !== 'harvester');
+    const harvUrgent = hasFactory && totalHarvs === 0;
     if (this.unitProdCooldown <= 0 || this._unitProdTimer >= this.unitProdCooldown || harvUrgent || brainState?.shouldDefend) {
       let queued = false;
       if (ts.queues?.vehicle?.length === 0) {
@@ -1222,7 +1243,10 @@ export class AIEconomicSolver {
       if (ts.queues?.droid?.length === 0) {
         const drd = this.chooseNextUnit('droid', ts, myBuildings, myUnits, perceptionSnap, brainState);
         if (drd && sim.canQueueProduction(this.team, 'droid', drd)) {
-          if (sim.queueProduction(this.team, 'droid', drd)) queued = true;
+          if (sim.queueProduction(this.team, 'droid', drd)) {
+            queued = true;
+            if (!hasFactory) this._preFactoryDroidsQueued++;
+          }
         }
       }
       if (queued) this._unitProdTimer = 0;

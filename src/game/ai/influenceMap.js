@@ -355,6 +355,13 @@ export class AIInfluenceMap {
       this._addGaussian(this.threat, ev.x, ev.z, (ev.severity || 1.5) * 1.8 * recency, 12);
     }
 
+    const neutralGuards = toValues(perceptionSnapshot.knownNeutralGuards);
+    for (let i = 0; i < neutralGuards.length; i++) {
+      const g = neutralGuards[i];
+      if (!g || (g.hp !== undefined && g.hp <= 0)) continue;
+      this._addGaussian(this.threat, g.x, g.z, 6.5, 16);
+    }
+
     // 2. Control & friendly presence mask (strictly from perceptionSnapshot)
     const myUnits = toValues(perceptionSnapshot.myUnits);
     for (let i = 0; i < myUnits.length; i++) {

@@ -79,7 +79,7 @@ export const SUPPORTED_COMMANDS = new Set(SUPPORTED_COMMAND_LIST);
 
 export const VALID_FACTIONS = new Set(['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'random']);
 export const CONCRETE_FACTIONS = Object.freeze(['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']);
-export const VALID_AI_DIFFICULTIES = new Set(['easy', 'normal', 'hard', 'brutal']);
+export const VALID_AI_DIFFICULTIES = new Set(['easy', 'normal', 'hard', 'brutal', 'unfair']);
 export const VALID_SLOT_TYPES = new Set(['human', 'ai', 'open', 'closed']);
 
 const DEFAULT_SLOT_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
