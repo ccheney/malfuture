@@ -18,6 +18,7 @@ import { HUDController } from './ui/hud.js';
 import { MinimapController } from './ui/minimap.js';
 import { DialogsController } from './ui/dialogs.js';
 import { NetSession } from './net/netSync.js';
+import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 
 function main() {
   const gameCanvas = document.getElementById('game-canvas');
@@ -97,6 +98,8 @@ function main() {
   };
 
   const netSession = new NetSession();
+  const matchmaker = new MatchmakerClient();
+  let staleJoinTimer = null;
   let sim = null;
   let hudRef = null;
   let mpStatusAccum = 0;
@@ -119,6 +122,7 @@ function main() {
   const buildUiNetState = (lobbyOverride = null) => {
     const status = netSession.getStatus();
     const peers = netSession.getPeers();
+    const mmState = matchmaker.getState();
     return {
       ...status,
       status: status.status || (netSession.isOnline() ? 'connected' : 'offline'),
@@ -126,9 +130,35 @@ function main() {
       online: netSession.isOnline(),
       isHost: netSession.isHost(),
       isGuest: netSession.isGuest(),
+      publicMode: mmState.isPublicMode,
+      publicListed: mmState.isListed,
       lobbyState: lobbyOverride || netSession.getLobbyState(),
       peers,
       rttMs: netSession.getRttMs(),
+    };
+  };
+
+  const clearStaleJoinTimer = () => {
+    if (staleJoinTimer) {
+      clearTimeout(staleJoinTimer);
+      staleJoinTimer = null;
+    }
+  };
+
+  const computeMatchmakerLobbyMeta = (lobbyState) => {
+    const slots = Array.isArray(lobbyState?.slots) ? lobbyState.slots : [];
+    const humanCount = slots.filter((s) => s && s.type === 'human').length || 1;
+    const openCount = slots.filter((s) => s && s.type === 'open').length;
+    const maxHumanSlots = Math.max(humanCount, Math.min(6, humanCount + openCount));
+    const mapId = lobbyState?.mapId || 'rustbasin';
+    const mapName = mapId === 'procedural' ? 'Procedural' : (MAPS[mapId]?.name || mapId);
+    const hostName = slots[0]?.name || netSession.callsign || 'Commander';
+    return {
+      hostName,
+      players: humanCount,
+      maxPlayers: maxHumanSlots,
+      mapId,
+      mapName,
     };
   };
 
@@ -821,6 +851,8 @@ function main() {
 
   const handleDeployMatch = (opts = {}) => {
     unlockAudio();
+    clearStaleJoinTimer();
+    matchmaker.closeRoom();
     if (netSession.isOnline()) {
       netSession.leave();
       updateHudNetStatus();
@@ -898,6 +930,82 @@ function main() {
     audio.playClick();
   };
 
+  const refreshOpenLobbies = async () => {
+    const res = await matchmaker.listRooms();
+    dialogsRef?.renderOpenLobbies?.(res.rooms, {
+      unavailable: res.unavailable,
+      error: res.error,
+    });
+  };
+
+  const runQuickMatch = async (callsign, desiredPlayers = 0, initialLobby = {}, exclude = [], retryCount = 0) => {
+    clearStaleJoinTimer();
+    const mapId = initialLobby?.mapId || 'rustbasin';
+    const mapName = mapId === 'procedural' ? 'Procedural' : (MAPS[mapId]?.name || mapId);
+    const defaultPlayers = Number(initialLobby?.playerCount) || 2;
+
+    try {
+      const res = await matchmaker.quickMatch({
+        callsign: callsign || 'Commander',
+        desiredPlayers: Number(desiredPlayers) || 0,
+        defaultPlayers,
+        mapId,
+        mapName,
+        exclude,
+      });
+
+      if (res.mode === 'join' && res.roomCode) {
+        const joinedCode = res.roomCode;
+        await netSession.join(joinedCode, callsign || 'Commander');
+        dialogsRef?.syncMultiplayerState?.(buildUiNetState());
+        updateHudNetStatus();
+
+        staleJoinTimer = setTimeout(() => {
+          staleJoinTimer = null;
+          if (
+            netSession.isGuest() &&
+            netSession.roomCode === joinedCode &&
+            netSession.getStatus().peerCount === 0
+          ) {
+            if (retryCount < 2) {
+              hudRef?.showToast?.('Lobby timed out — finding another match…', 3000);
+              runQuickMatch(callsign, desiredPlayers, initialLobby, [...exclude, joinedCode], retryCount + 1);
+            } else {
+              hudRef?.showToast?.('Could not reach open lobby — hosting a new one', 3500);
+              netSession.leave();
+              matchmaker.closeRoom().then(async () => {
+                const hostInfo = await netSession.host(callsign || 'Commander', initialLobby);
+                const meta = computeMatchmakerLobbyMeta(netSession.getLobbyState());
+                await matchmaker.publishRoom({ roomCode: hostInfo.roomCode, ...meta }).catch(() => {});
+                dialogsRef?.syncMultiplayerState?.(buildUiNetState());
+                updateHudNetStatus();
+              });
+            }
+          }
+        }, STALE_JOIN_TIMEOUT_MS);
+        return;
+      }
+
+      if (res.mode === 'host' && res.roomCode) {
+        await netSession.host(callsign || 'Commander', initialLobby, { roomCode: res.roomCode });
+        const meta = computeMatchmakerLobbyMeta(netSession.getLobbyState());
+        matchmaker.syncRoom(meta);
+        dialogsRef?.syncMultiplayerState?.(buildUiNetState());
+        updateHudNetStatus();
+        hudRef?.showToast?.(`Hosting public lobby ${res.roomCode} — waiting for players`, 3500);
+      }
+    } catch (err) {
+      if (retryCount === 0) {
+        hudRef?.showToast?.(err?.message || 'Matchmaker unavailable — hosting private room', 4000);
+      }
+      try {
+        await netSession.host(callsign || 'Commander', initialLobby);
+      } catch {}
+      dialogsRef?.syncMultiplayerState?.(buildUiNetState());
+      updateHudNetStatus();
+    }
+  };
+
   const dialogs = new DialogsController({
     onDeploy: handleDeployMatch,
     onStartSkirmish: handleDeployMatch,
@@ -912,6 +1020,8 @@ function main() {
     },
     onReplay: (opts) => {
       unlockAudio();
+      clearStaleJoinTimer();
+      matchmaker.closeRoom();
       if (netSession.isOnline()) {
         netSession.leave();
         updateHudNetStatus();
@@ -919,8 +1029,42 @@ function main() {
       clearAutosave();
       startSkirmish({ ...currentMatchOpts, ...(opts || {}), startPaused: false });
     },
+    onQuickMatch: async (callsign, desiredPlayers, initialLobby) => {
+      unlockAudio();
+      await runQuickMatch(callsign, desiredPlayers, initialLobby);
+    },
+    onRefreshOpenLobbies: () => {
+      refreshOpenLobbies();
+    },
+    onTogglePublicLobby: async () => {
+      if (!netSession.isHost()) return;
+      const mmState = matchmaker.getState();
+      if (mmState.isPublicMode) {
+        await matchmaker.closeRoom();
+        dialogsRef?.syncMultiplayerState?.(buildUiNetState());
+        hudRef?.showToast?.('Room set to Private (unlisted)', 2500);
+        return;
+      }
+      const meta = computeMatchmakerLobbyMeta(netSession.getLobbyState());
+      if (meta.players >= meta.maxPlayers) {
+        hudRef?.showToast?.('Open at least one slot before listing publicly', 3200);
+        return;
+      }
+      try {
+        await matchmaker.publishRoom({
+          roomCode: netSession.roomCode,
+          ...meta,
+        });
+        dialogsRef?.syncMultiplayerState?.(buildUiNetState());
+        hudRef?.showToast?.(`Room ${netSession.roomCode} listed in Open Lobbies`, 2800);
+      } catch (err) {
+        hudRef?.showToast?.(err?.message || 'Failed to publish room', 3500);
+      }
+    },
     onHostMultiplayer: async (callsign, initialLobby) => {
       unlockAudio();
+      clearStaleJoinTimer();
+      await matchmaker.closeRoom();
       try {
         await netSession.host(callsign || 'Commander', initialLobby);
         dialogs.syncMultiplayerState?.(buildUiNetState());
@@ -932,6 +1076,8 @@ function main() {
     },
     onJoinMultiplayer: async (roomCode, callsign) => {
       unlockAudio();
+      clearStaleJoinTimer();
+      await matchmaker.closeRoom();
       try {
         await netSession.join(roomCode, callsign || 'Commander');
         dialogs.syncMultiplayerState?.(buildUiNetState());
@@ -942,6 +1088,8 @@ function main() {
       }
     },
     onLeaveMultiplayer: () => {
+      clearStaleJoinTimer();
+      matchmaker.closeRoom();
       netSession.leave();
       dialogs.syncMultiplayerState?.(buildUiNetState());
       updateHudNetStatus();
@@ -960,6 +1108,8 @@ function main() {
     },
     onMultiplayerLaunch: (matchConfig) => {
       unlockAudio();
+      clearStaleJoinTimer();
+      matchmaker.closeRoom();
       netSession.launchMatch(matchConfig);
     },
     onManualCreateOffer: async (callsign) => {
@@ -1024,7 +1174,15 @@ function main() {
   dialogsRef = dialogs;
 
   // Wire NetSession lifecycle & sync events
+  matchmaker.onStateChange = () => {
+    dialogs.syncMultiplayerState?.(buildUiNetState());
+  };
   netSession.onLobbyState = (lobbyState) => {
+    if (netSession.isGuest()) {
+      clearStaleJoinTimer();
+    } else if (netSession.isHost() && matchmaker.getState().isPublicMode) {
+      matchmaker.syncRoom(computeMatchmakerLobbyMeta(lobbyState));
+    }
     dialogs.syncMultiplayerState?.(buildUiNetState(lobbyState));
     updateHudNetStatus();
   };

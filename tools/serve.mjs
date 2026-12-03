@@ -1,12 +1,16 @@
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PORT = Number(process.env.PORT || 4173);
+const require = createRequire(import.meta.url);
+const { createMatchmakerHandler, createMemoryStore } = require('../api/matchmake.js');
+const matchmakeHandler = createMatchmakerHandler({ store: createMemoryStore() });
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -28,6 +32,10 @@ const MIME = {
 const server = http.createServer(async (req, res) => {
   try {
     const urlPath = new URL(req.url, `http://127.0.0.1:${PORT}`).pathname;
+    if (urlPath === '/api/matchmake') {
+      await matchmakeHandler(req, res);
+      return;
+    }
     let relPath = decodeURIComponent(urlPath);
     if (relPath === '/') relPath = '/index.html';
     const absPath = path.resolve(ROOT, '.' + relPath);

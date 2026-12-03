@@ -473,14 +473,35 @@
               <label for="mp-callsign" class="mp-inline-label">Callsign</label>
               <input type="text" id="mp-callsign" class="lobby-seed-input mp-callsign-input" value="Commander" maxlength="18" spellcheck="false" autocomplete="off" placeholder="Commander">
             </div>
-            <button type="button" id="btn-mp-host" class="comic-btn dialog-btn primary mp-action-btn">Host Game</button>
+            <div class="mp-qm-group">
+              <select id="mp-qm-size" class="lobby-select mp-qm-size" aria-label="Quick Match Player Count" title="Preferred match size for Quick Match">
+                <option value="0" selected>Any</option>
+                <option value="2">2P</option>
+                <option value="3">3P</option>
+                <option value="4">4P</option>
+                <option value="6">6P</option>
+              </select>
+              <button type="button" id="btn-mp-quickmatch" class="comic-btn dialog-btn primary mp-action-btn">Quick Match</button>
+            </div>
+            <button type="button" id="btn-mp-host" class="comic-btn mp-action-btn">Host Private</button>
             <div class="mp-divider" aria-hidden="true"></div>
             <div class="mp-field-inline">
-              <label for="mp-room-input" class="mp-inline-label">Room Code</label>
+              <label for="mp-room-input" class="mp-inline-label">Code</label>
               <input type="text" id="mp-room-input" class="lobby-seed-input mp-room-input" maxlength="12" spellcheck="false" autocomplete="off" placeholder="MALF-XXXX">
             </div>
-            <button type="button" id="btn-mp-join" class="comic-btn mp-action-btn mp-join-btn">Join Game</button>
+            <button type="button" id="btn-mp-join" class="comic-btn mp-action-btn mp-join-btn">Join</button>
             <button type="button" id="btn-mp-sdp-toggle" class="comic-btn mp-sdp-toggle-btn" aria-expanded="false" title="Direct Offline SDP Handshake for firewalled networks">SDP ▾</button>
+          </div>
+
+          <div id="mp-open-lobbies" class="mp-open-lobbies">
+            <div class="mp-open-lobbies-head">
+              <span class="mp-inline-label">Open Lobbies</span>
+              <span id="mp-open-lobbies-count" class="mp-open-count">0</span>
+              <button type="button" id="btn-mp-refresh-lobbies" class="comic-btn mp-refresh-btn" title="Refresh open lobbies">↻</button>
+            </div>
+            <div id="mp-open-lobbies-list" class="mp-open-lobbies-list" aria-live="polite">
+              <span class="mp-open-empty">Checking open lobbies…</span>
+            </div>
           </div>
 
           <div id="mp-live-bar" class="mp-row mp-live-row" hidden>
@@ -489,6 +510,7 @@
               <button type="button" id="btn-mp-copy-code" class="comic-btn mp-mini-btn">Copy Code</button>
               <button type="button" id="btn-mp-copy-link" class="comic-btn mp-mini-btn">Copy Invite</button>
               <span id="mp-status-pill" class="mp-status-pill" aria-live="polite">Hosting · 1/2 · 0ms</span>
+              <button type="button" id="btn-mp-public-toggle" class="comic-btn mp-mini-btn mp-public-toggle" hidden title="Toggle listing in Open Lobbies">PRIVATE</button>
             </div>
             <div class="mp-live-right">
               <div class="mp-field-inline">

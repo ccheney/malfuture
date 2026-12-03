@@ -161,6 +161,9 @@ export class DialogsController {
     onSurrender,
     onHostMultiplayer,
     onJoinMultiplayer,
+    onQuickMatch,
+    onRefreshOpenLobbies,
+    onTogglePublicLobby,
     onLeaveMultiplayer,
     onMultiplayerLobbyConfigChange,
     onMultiplayerHostSlotChange,
@@ -190,6 +193,9 @@ export class DialogsController {
     this.onDiscardAutosave = onDiscardAutosave || (() => {});
     this.onHostMultiplayer = onHostMultiplayer || (() => {});
     this.onJoinMultiplayer = onJoinMultiplayer || (() => {});
+    this.onQuickMatch = onQuickMatch || (() => {});
+    this.onRefreshOpenLobbies = onRefreshOpenLobbies || (() => {});
+    this.onTogglePublicLobby = onTogglePublicLobby || (() => {});
     this.onLeaveMultiplayer = onLeaveMultiplayer || (() => {});
     this.onMultiplayerLobbyConfigChange = onMultiplayerLobbyConfigChange || (() => {});
     this.onMultiplayerHostSlotChange = onMultiplayerHostSlotChange || (() => {});
@@ -226,8 +232,15 @@ export class DialogsController {
     this.mpCallsignInput = document.getElementById('mp-callsign');
     this.mpCallsignLiveInput = document.getElementById('mp-callsign-live');
     this.mpRoomInput = document.getElementById('mp-room-input');
+    this.mpQmSize = document.getElementById('mp-qm-size');
+    this.btnMpQuickMatch = document.getElementById('btn-mp-quickmatch');
     this.btnMpHost = document.getElementById('btn-mp-host');
     this.btnMpJoin = document.getElementById('btn-mp-join');
+    this.mpOpenLobbies = document.getElementById('mp-open-lobbies');
+    this.mpOpenLobbiesCount = document.getElementById('mp-open-lobbies-count');
+    this.mpOpenLobbiesList = document.getElementById('mp-open-lobbies-list');
+    this.btnMpRefreshLobbies = document.getElementById('btn-mp-refresh-lobbies');
+    this.btnMpPublicToggle = document.getElementById('btn-mp-public-toggle');
     this.btnMpSdpToggle = document.getElementById('btn-mp-sdp-toggle');
     this.btnMpSdpToggleLive = document.getElementById('btn-mp-sdp-toggle-live');
     this.mpSdpDrawer = document.getElementById('mp-sdp-drawer');
@@ -346,6 +359,7 @@ export class DialogsController {
     this._previewDebounceTimer = null;
     this._autosaveSummary = null;
     this._lobbyMode = 'solo'; // 'solo' | 'multiplayer'
+    this._openLobbiesTimer = null;
     this.mpState = {
       role: 'offline', // 'offline' | 'host' | 'guest'
       roomCode: '',
@@ -354,6 +368,8 @@ export class DialogsController {
       status: 'offline',
       rttMs: 0,
       peerCount: 0,
+      publicMode: false,
+      publicListed: false,
       slots: [],
     };
 
@@ -427,6 +443,7 @@ export class DialogsController {
   _bindEvents() {
     if (this.skirmishDialog) {
       this.skirmishDialog.addEventListener('close', () => {
+        this._stopOpenLobbiesPolling();
         const rv = this.skirmishDialog.returnValue;
         this.skirmishDialog.returnValue = '';
         if (rv === 'deploy') {
@@ -838,6 +855,32 @@ export class DialogsController {
       flashCopied(btn, origText);
     };
 
+    this.btnMpQuickMatch?.addEventListener('click', async () => {
+      if (this.btnMpQuickMatch.disabled) return;
+      this.onUiClick();
+      const desiredPlayers = Number(this.mpQmSize?.value) || 0;
+      const lobbyCfg = this._buildQuickMatchLobbyConfig(desiredPlayers);
+      const prevLabel = this.btnMpQuickMatch.textContent;
+      this.btnMpQuickMatch.disabled = true;
+      this.btnMpQuickMatch.textContent = 'Searching…';
+      try {
+        await this.onQuickMatch(getCallsign(), desiredPlayers, lobbyCfg);
+      } finally {
+        this.btnMpQuickMatch.disabled = false;
+        this.btnMpQuickMatch.textContent = prevLabel;
+      }
+    });
+
+    this.btnMpRefreshLobbies?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onRefreshOpenLobbies();
+    });
+
+    this.btnMpPublicToggle?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onTogglePublicLobby();
+    });
+
     this.btnMpHost?.addEventListener('click', () => {
       this.onUiClick();
       this.onHostMultiplayer(getCallsign(), this._buildMpLobbyConfig());
@@ -959,6 +1002,129 @@ export class DialogsController {
     };
   }
 
+  _buildQuickMatchLobbyConfig(desiredPlayers = 0) {
+    const base = this._buildMpLobbyConfig();
+    const targetCount = [2, 3, 4, 6].includes(Number(desiredPlayers))
+      ? Number(desiredPlayers)
+      : base.playerCount;
+    const isProc = Boolean(base.procedural?.enabled || base.mapId === 'procedural');
+    let mapId = base.mapId;
+    if (isProc) {
+      base.procedural.players = targetCount;
+    } else if (MAPS[mapId]?.players !== targetCount) {
+      const matching = MAP_CATALOG.find((m) => m.players === targetCount);
+      if (matching) {
+        mapId = matching.id;
+      }
+    }
+    const slots = Array.from({ length: targetCount }, (_, i) => ({
+      slotIndex: i,
+      type: i === 0 ? 'human' : 'open',
+      faction: this.lobbyState.slots[i]?.faction || DEFAULT_SLOT_FACTIONS[i % DEFAULT_SLOT_FACTIONS.length],
+      allianceTeam: i + 1,
+      aiDifficulty: this.lobbyState.slots[i]?.difficulty || 'normal',
+      colorIndex: i,
+    }));
+    return {
+      ...base,
+      mapId,
+      playerCount: targetCount,
+      slots,
+    };
+  }
+
+  _syncOpenLobbiesPolling() {
+    const shouldPoll = Boolean(
+      this.skirmishDialog?.open &&
+      this._lobbyMode === 'multiplayer' &&
+      (this.mpState.role || 'offline') === 'offline'
+    );
+    if (!shouldPoll) {
+      this._stopOpenLobbiesPolling();
+      return;
+    }
+    if (!this._openLobbiesTimer) {
+      this.onRefreshOpenLobbies();
+      this._openLobbiesTimer = setInterval(() => {
+        if (this.skirmishDialog?.open && this._lobbyMode === 'multiplayer' && (this.mpState.role || 'offline') === 'offline') {
+          this.onRefreshOpenLobbies();
+        } else {
+          this._stopOpenLobbiesPolling();
+        }
+      }, 6000);
+    }
+  }
+
+  _stopOpenLobbiesPolling() {
+    if (this._openLobbiesTimer) {
+      clearInterval(this._openLobbiesTimer);
+      this._openLobbiesTimer = null;
+    }
+  }
+
+  renderOpenLobbies(rooms = [], { loading = false, error = null, unavailable = false } = {}) {
+    if (!this.mpOpenLobbiesList) return;
+    const list = Array.isArray(rooms) ? rooms : [];
+    if (this.mpOpenLobbiesCount) {
+      this.mpOpenLobbiesCount.textContent = String(list.length);
+    }
+    this.mpOpenLobbiesList.textContent = '';
+
+    if (loading) {
+      const msg = document.createElement('span');
+      msg.className = 'mp-open-empty';
+      msg.textContent = 'Checking open lobbies…';
+      this.mpOpenLobbiesList.appendChild(msg);
+      return;
+    }
+
+    if (unavailable || error) {
+      const msg = document.createElement('span');
+      msg.className = 'mp-open-empty';
+      msg.textContent = 'Public matchmaking offline — use Host Private / Room Code';
+      this.mpOpenLobbiesList.appendChild(msg);
+      return;
+    }
+
+    if (list.length === 0) {
+      const msg = document.createElement('span');
+      msg.className = 'mp-open-empty';
+      msg.textContent = 'No open lobbies yet — click Quick Match to host one';
+      this.mpOpenLobbiesList.appendChild(msg);
+      return;
+    }
+
+    const getCallsign = () => (this.mpCallsignInput?.value || this.mpCallsignLiveInput?.value || 'Commander').trim() || 'Commander';
+    for (const room of list) {
+      const chip = document.createElement('div');
+      chip.className = 'mp-lobby-chip';
+
+      const hostEl = document.createElement('span');
+      hostEl.className = 'mp-lobby-chip-host';
+      hostEl.textContent = room.hostName || 'Commander';
+
+      const mapEl = document.createElement('span');
+      mapEl.className = 'mp-lobby-chip-map';
+      mapEl.textContent = MAPS[room.mapId]?.name || room.mapName || 'Skirmish';
+
+      const slotsEl = document.createElement('span');
+      slotsEl.className = 'mp-lobby-chip-slots';
+      slotsEl.textContent = `${room.players || 1}/${room.maxPlayers || 2}`;
+
+      const joinBtn = document.createElement('button');
+      joinBtn.type = 'button';
+      joinBtn.className = 'comic-btn mp-lobby-chip-join';
+      joinBtn.textContent = 'Join';
+      joinBtn.addEventListener('click', () => {
+        this.onUiClick();
+        this.onJoinMultiplayer(room.code, getCallsign());
+      });
+
+      chip.append(hostEl, mapEl, slotsEl, joinBtn);
+      this.mpOpenLobbiesList.appendChild(chip);
+    }
+  }
+
   _notifyMpHostConfig() {
     if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
       this.onMultiplayerLobbyConfigChange(this._buildMpLobbyConfig());
@@ -970,6 +1136,7 @@ export class DialogsController {
     this._renderMultiplayerChrome();
     this._renderRoster();
     this._renderSummaryPill();
+    this._syncOpenLobbiesPolling();
   }
 
   openMultiplayerJoin(code = '') {
@@ -1038,6 +1205,8 @@ export class DialogsController {
     if (state.status !== undefined) this.mpState.status = String(state.status);
     if (state.rttMs !== undefined) this.mpState.rttMs = Math.round(Number(state.rttMs) || 0);
     if (state.peerCount !== undefined) this.mpState.peerCount = Number(state.peerCount) || 0;
+    if (state.publicMode !== undefined) this.mpState.publicMode = Boolean(state.publicMode);
+    if (state.publicListed !== undefined) this.mpState.publicListed = Boolean(state.publicListed);
     if (Array.isArray(lobby.slots)) {
       this.mpState.slots = lobby.slots.map((s, idx) => ({
         slotIndex: s.slotIndex ?? idx,
@@ -1089,6 +1258,7 @@ export class DialogsController {
     }
 
     this._renderLobbyAll();
+    this._syncOpenLobbiesPolling();
   }
 
   _renderMultiplayerChrome() {
@@ -1115,7 +1285,19 @@ export class DialogsController {
     // Multiplayer bar & offline/live sub-rows
     if (this.mpBar) this.mpBar.hidden = !isMp;
     if (this.mpOfflineCard) this.mpOfflineCard.hidden = isOnline;
+    if (this.mpOpenLobbies) this.mpOpenLobbies.hidden = !isMp || isOnline;
     if (this.mpLiveBar) this.mpLiveBar.hidden = !isOnline;
+    if (this.btnMpPublicToggle) {
+      this.btnMpPublicToggle.hidden = !isHost;
+      if (isHost) {
+        const isPub = Boolean(this.mpState.publicMode);
+        const isListed = Boolean(this.mpState.publicListed);
+        this.btnMpPublicToggle.classList.toggle('is-public', isPub);
+        this.btnMpPublicToggle.textContent = isPub
+          ? (isListed ? 'PUBLIC · LISTED' : 'PUBLIC · FULL')
+          : 'PRIVATE';
+      }
+    }
 
     if (isOnline) {
       const code = this.mpState.roomCode || 'MALF-XXXX';
@@ -2261,6 +2443,7 @@ export class DialogsController {
     this._renderLobbyAll();
     this.onPauseChange(true);
     this.skirmishDialog.showModal();
+    this._syncOpenLobbiesPolling();
   }
 
   openHelp({ currentlyPaused = false } = {}) {

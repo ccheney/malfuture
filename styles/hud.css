@@ -2477,9 +2477,11 @@ dialog::backdrop {
 
 .mp-bar[hidden],
 .mp-row[hidden],
+.mp-open-lobbies[hidden],
 .mp-sdp-drawer[hidden],
 .mp-chat-panel[hidden],
 .mp-footer-hint[hidden],
+#btn-mp-public-toggle[hidden],
 #lobby-faction-brief[hidden],
 #btn-deploy-skirmish[hidden],
 #btn-mp-launch[hidden],
@@ -2490,8 +2492,8 @@ dialog::backdrop {
 .mp-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: nowrap;
+  gap: 8px;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
@@ -2506,12 +2508,13 @@ dialog::backdrop {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .mp-field-inline {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -2524,7 +2527,7 @@ dialog::backdrop {
 }
 
 .mp-callsign-input {
-  width: 164px;
+  width: 132px;
   height: 34px;
   font-size: 13px;
 }
@@ -2536,11 +2539,142 @@ dialog::backdrop {
 }
 
 .mp-room-input {
-  width: 136px;
+  width: 112px;
   height: 34px;
   font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+
+.mp-qm-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mp-qm-size {
+  height: 34px;
+  width: 64px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.mp-open-lobbies {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid rgba(138, 186, 224, 0.16);
+  padding-top: 6px;
+  min-height: 30px;
+}
+
+.mp-open-lobbies-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mp-open-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.14);
+  border: 1px solid rgba(44, 246, 255, 0.35);
+  border-radius: 3px;
+  padding: 1px 6px;
+}
+
+.mp-refresh-btn {
+  height: 24px;
+  width: 26px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+  border-radius: 3px;
+}
+
+.mp-open-lobbies-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.mp-open-empty {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: #8298b2;
+  white-space: nowrap;
+}
+
+.mp-lobby-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 6px 3px 9px;
+  background: rgba(18, 30, 48, 0.92);
+  border: 1px solid rgba(138, 186, 224, 0.28);
+  border-radius: 4px;
+  flex-shrink: 0;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: #e6eef8;
+}
+
+.mp-lobby-chip:hover {
+  border-color: rgba(44, 246, 255, 0.55);
+}
+
+.mp-lobby-chip-host {
+  font-weight: 700;
+  color: #ffffff;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-lobby-chip-map {
+  color: #9cb0c7;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.mp-lobby-chip-slots {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--viridian);
+  background: rgba(10, 28, 22, 0.85);
+  border: 1px solid rgba(109, 242, 138, 0.35);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+
+.mp-lobby-chip-join {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 3px;
+  border-color: rgba(109, 242, 138, 0.55);
+  color: var(--viridian);
+}
+
+.mp-public-toggle {
+  color: #9cb0c7;
+  border-color: rgba(138, 186, 224, 0.35);
+}
+
+.mp-public-toggle.is-public {
+  color: var(--voltaic);
+  border-color: rgba(44, 246, 255, 0.6);
+  background: rgba(44, 246, 255, 0.12);
 }
 
 .mp-divider {
