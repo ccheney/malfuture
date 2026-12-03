@@ -9,7 +9,7 @@
  * - Exposed Singularity Relics (`r.exposed || r.carrierId != null`) are global intel as designed.
  */
 
-import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
+import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS, REPAIR_CONFIG } from '../config.js';
 
 export const PERCEPTION_UPDATE_INTERVAL = 0.5;
@@ -27,31 +27,13 @@ const DEFENSE_BUILDING_TYPES = new Set([
   'aegis_dome',
 ]);
 
-const PRODUCTION_BUILDING_TYPES = new Set([
-  'droidbay',
-  'factory',
-  'helipad',
-]);
+const PRODUCTION_BUILDING_TYPES = new Set(['droidbay', 'factory', 'helipad']);
 
-const WALL_BUILDING_TYPES = new Set([
-  'wall',
-  'wallturret',
-  'wallgate',
-]);
+const WALL_BUILDING_TYPES = new Set(['wall', 'wallturret', 'wallgate']);
 
-const HEAVY_UNIT_TYPES = new Set([
-  'tank',
-  'siege',
-  'railgun',
-  'leviathan',
-]);
+const HEAVY_UNIT_TYPES = new Set(['tank', 'siege', 'railgun', 'leviathan']);
 
-const INFANTRY_UNIT_TYPES = new Set([
-  'droid',
-  'rocket',
-  'purge',
-  'engineer',
-]);
+const INFANTRY_UNIT_TYPES = new Set(['droid', 'rocket', 'purge', 'engineer']);
 
 const UNIT_THREAT_WEIGHTS = {
   harvester: 0.5,
@@ -196,12 +178,7 @@ export class AIPerception {
     }
     const myTeam = this.sim?.teams?.[this.team];
     const other = this.sim?.teams?.[otherTeam];
-    if (
-      myTeam &&
-      other &&
-      myTeam.allianceTeam !== undefined &&
-      other.allianceTeam !== undefined
-    ) {
+    if (myTeam && other && myTeam.allianceTeam !== undefined && other.allianceTeam !== undefined) {
       return myTeam.allianceTeam !== other.allianceTeam;
     }
     return otherTeam !== this.team;
@@ -215,12 +192,7 @@ export class AIPerception {
     }
     const myTeam = this.sim?.teams?.[this.team];
     const other = this.sim?.teams?.[otherTeam];
-    if (
-      myTeam &&
-      other &&
-      myTeam.allianceTeam !== undefined &&
-      other.allianceTeam !== undefined
-    ) {
+    if (myTeam && other && myTeam.allianceTeam !== undefined && other.allianceTeam !== undefined) {
       return myTeam.allianceTeam === other.allianceTeam;
     }
     return otherTeam === this.team;
@@ -258,9 +230,10 @@ export class AIPerception {
     this._lastPerceiveTime = now;
     this._hasPerceived = true;
 
-    const fog = typeof sim.updateTeamFog === 'function'
-      ? sim.updateTeamFog(this.team)
-      : (sim.teamFogs?.[this.team] || sim.fog || null);
+    const fog =
+      typeof sim.updateTeamFog === 'function'
+        ? sim.updateTeamFog(this.team)
+        : sim.teamFogs?.[this.team] || sim.fog || null;
     this._lastFog = fog;
 
     // 1. Collect own live forces
@@ -518,7 +491,10 @@ export class AIPerception {
         if (!s || s.state === 'depleted' || !this.isEnemy(s.team)) continue;
         if (s.buildingId !== null && countedSleeperBuildingIds.has(s.buildingId)) continue;
         if (!fog.isWorldVisible(s.x, s.z)) continue;
-        if (typeof this.sim.sleepers.isVisibleToTeam === 'function' && !this.sim.sleepers.isVisibleToTeam(s, this.team)) {
+        if (
+          typeof this.sim.sleepers.isVisibleToTeam === 'function' &&
+          !this.sim.sleepers.isVisibleToTeam(s, this.team)
+        ) {
           continue;
         }
         counts.sleepers += 1;
@@ -812,8 +788,8 @@ export class AIPerception {
         tx: Math.floor(pos.x / TILE_SIZE),
         tz: Math.floor(pos.z / TILE_SIZE),
         radius: v.radius || 5.0,
-        suppressed: (isVis || ownedByUs) ? Boolean(v.suppressed) : Boolean(prev?.suppressed),
-        tappedByTeam: (isVis || ownedByUs) ? (v.tappedByTeam ?? -1) : (prev?.tappedByTeam ?? -1),
+        suppressed: isVis || ownedByUs ? Boolean(v.suppressed) : Boolean(prev?.suppressed),
+        tappedByTeam: isVis || ownedByUs ? (v.tappedByTeam ?? -1) : (prev?.tappedByTeam ?? -1),
         lastSeen: now,
       });
     }
@@ -852,7 +828,7 @@ export class AIPerception {
         x: pos.x,
         z: pos.z,
         radius: c.radius || 6.5,
-        steamTimer: isVis ? (c.steamTimer || 0) : 0,
+        steamTimer: isVis ? c.steamTimer || 0 : 0,
         lastSeen: now,
       });
     }
@@ -900,7 +876,7 @@ export class AIPerception {
         tz: sn.tz,
         x: sn.x,
         z: sn.z,
-        owner: (isVis || isOurs) ? (sn.owner ?? -1) : (prev?.owner ?? -1),
+        owner: isVis || isOurs ? (sn.owner ?? -1) : (prev?.owner ?? -1),
         captureTeam: isVis ? (sn.captureTeam ?? -1) : (prev?.captureTeam ?? -1),
         captureProgress: isVis ? (sn.captureProgress ?? 0) : (prev?.captureProgress ?? 0),
         lastSeen: now,
@@ -925,7 +901,7 @@ export class AIPerception {
         type: lm.type,
         x: lm.x,
         z: lm.z,
-        owner: (isVis || isOurs) ? (lm.owner ?? -1) : (prev?.owner ?? -1),
+        owner: isVis || isOurs ? (lm.owner ?? -1) : (prev?.owner ?? -1),
         lastSeen: now,
       });
     }

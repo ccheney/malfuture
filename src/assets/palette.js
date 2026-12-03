@@ -6,11 +6,7 @@
 export function hexToRgb(hex) {
   const clean = hex.replace('#', '');
   const n = parseInt(clean, 16);
-  return [
-    ((n >> 16) & 255) / 255,
-    ((n >> 8) & 255) / 255,
-    (n & 255) / 255,
-  ];
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
 export const PALETTE = {
@@ -23,15 +19,15 @@ export const PALETTE = {
   skyAmbient: [0.38, 0.45, 0.54],
 
   terrain: {
-    dirt: hexToRgb('#9d6146'),       // Weathered ochre-sienna wasteland earth
+    dirt: hexToRgb('#9d6146'), // Weathered ochre-sienna wasteland earth
     dirtDark: hexToRgb('#744533'),
-    sandstone: hexToRgb('#c89368'),  // Ochre cliff ledges
-    concrete: hexToRgb('#505964'),   // Dark cyberpunk ferro-slate industrial base
+    sandstone: hexToRgb('#c89368'), // Ochre cliff ledges
+    concrete: hexToRgb('#505964'), // Dark cyberpunk ferro-slate industrial base
     concreteLight: hexToRgb('#616c78'),
     asphalt: hexToRgb('#343c47'),
     marsh: hexToRgb('#2d5444'),
-    seep: hexToRgb('#86db63'),       // Luminous chartreuse river water
-    seepMint: hexToRgb('#aef288'),   // Bright mint river highlight
+    seep: hexToRgb('#86db63'), // Luminous chartreuse river water
+    seepMint: hexToRgb('#aef288'), // Bright mint river highlight
     cliff: hexToRgb('#6e483a'),
     megacity: hexToRgb('#323f4f'),
     water: hexToRgb('#1a6f82'),
@@ -42,7 +38,7 @@ export const PALETTE = {
   metal: {
     gunmetal: hexToRgb('#465362'),
     deepSteel: hexToRgb('#2a333f'),
-    chalk: hexToRgb('#e4dcc8'),      // Weathered chalk-white industrial rover/armor
+    chalk: hexToRgb('#e4dcc8'), // Weathered chalk-white industrial rover/armor
     rust: hexToRgb('#b35238'),
   },
 

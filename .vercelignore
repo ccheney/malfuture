@@ -4,3 +4,6 @@
 docs
 tools
 STATUS.md
+tests
+node_modules
+dist

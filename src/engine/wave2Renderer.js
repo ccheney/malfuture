@@ -22,13 +22,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, Mat4 } from './math.js';
 import { PALETTE, getTeamColor, hexToRgb } from '../assets/palette.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
-import {
-  VERTEX_STRIDE_FLOATS,
-  compileProgram,
-  uploadMesh,
-  destroyMesh,
-  createDynamicBuffer,
-} from './gl.js';
+import { VERTEX_STRIDE_FLOATS, compileProgram, uploadMesh, destroyMesh, createDynamicBuffer } from './gl.js';
 import {
   SHADOW_DEPTH_VS,
   SHADOW_DEPTH_FS,
@@ -71,9 +65,9 @@ const HEAVY_TRACKED_TYPES = new Set([
 
 const LIGHT_WHEELED_TYPES = new Set(['scout', 'jeep', 'buggy']);
 
-const VET_GOLD_TRIM = [0.98, 0.80, 0.28];
-const VET_GOLD_CHEVRON = [1.0, 0.86, 0.30];
-const VET_CHROME_TRIM = [0.90, 0.96, 1.0];
+const VET_GOLD_TRIM = [0.98, 0.8, 0.28];
+const VET_GOLD_CHEVRON = [1.0, 0.86, 0.3];
+const VET_CHROME_TRIM = [0.9, 0.96, 1.0];
 const VET_CHROME_CHEVRON = [0.88, 0.97, 1.0];
 
 function hash01(n) {
@@ -103,13 +97,7 @@ function createHemisphereMeshData(latSegs = 10, lonSegs = 22) {
       const nx = Math.cos(phi) * sinT;
       const ny = cosT;
       const nz = Math.sin(phi) * sinT;
-      verts.push(
-        nx, ny, nz,
-        nx, ny, nz,
-        lon / lonSegs, lat / latSegs,
-        0.24, 0.90, 1.0,
-        1.0, 0.2, 0.0,
-      );
+      verts.push(nx, ny, nz, nx, ny, nz, lon / lonSegs, lat / latSegs, 0.24, 0.9, 1.0, 1.0, 0.2, 0.0);
     }
   }
 
@@ -134,18 +122,18 @@ function buildFallbackFeatureMeshes() {
   const gunmetal = { color: PALETTE.metal.gunmetal, specHatch: 0.65, emissive: 0.0, factionMask: 0.0 };
   const steel = { color: PALETTE.metal.deepSteel, specHatch: 0.78, emissive: 0.0, factionMask: 0.0 };
   const chalk = { color: PALETTE.metal.chalk, specHatch: 0.25, emissive: 0.0, factionMask: 0.0 };
-  const cyanGlow = { color: PALETTE.vitrix.voltaicMid, specHatch: 0.80, emissive: 1.4, factionMask: 0.0 };
-  const goldGlow = { color: hexToRgb('#ffdf66'), specHatch: 0.80, emissive: 1.45, factionMask: 0.0 };
+  const cyanGlow = { color: PALETTE.vitrix.voltaicMid, specHatch: 0.8, emissive: 1.4, factionMask: 0.0 };
+  const goldGlow = { color: hexToRgb('#ffdf66'), specHatch: 0.8, emissive: 1.45, factionMask: 0.0 };
   const faction1 = { color: PALETTE.factions.ironbloom.primary, specHatch: 0.62, emissive: 0.0, factionMask: 1.0 };
 
   const droneBody = new MeshBuilder();
   droneBody.addBeveledBox(0, 0.14, 0, 0.42, 0.18, 0.64, 0.04, chalk);
   droneBody.addBox(0, 0.18, -0.08, 0.56, 0.08, 0.22, faction1);
-  droneBody.addBox(0, 0.14, 0.34, 0.20, 0.08, 0.08, cyanGlow);
+  droneBody.addBox(0, 0.14, 0.34, 0.2, 0.08, 0.08, cyanGlow);
 
   const rotor = new MeshBuilder();
-  rotor.addBox(0, 0.02, 0, 0.84, 0.03, 0.10, gunmetal);
-  rotor.addBox(0, 0.02, 0, 0.10, 0.03, 0.84, steel);
+  rotor.addBox(0, 0.02, 0, 0.84, 0.03, 0.1, gunmetal);
+  rotor.addBox(0, 0.02, 0, 0.1, 0.03, 0.84, steel);
 
   const crown = new MeshBuilder();
   crown.addPrism(0, 0, 0, 8, 1.35, 1.35, 0.18, goldGlow);
@@ -161,7 +149,7 @@ function buildFallbackFeatureMeshes() {
 
   const cryoTank = new MeshBuilder();
   cryoTank.addBeveledBox(0, 0.32, 0, 1.05, 0.56, 0.56, 0.08, chalk);
-  cryoTank.addBox(0, 0.34, 0, 0.82, 0.32, 0.60, cyanGlow);
+  cryoTank.addBox(0, 0.34, 0, 0.82, 0.32, 0.6, cyanGlow);
 
   return {
     logistics_drone: {
@@ -266,7 +254,7 @@ export function getUnitSecondaryMotion(unit, timeSec = 0, motionState = null) {
   const rawPitch = clamp(-accel * 0.018 + recoilRock, -0.14, 0.14);
   const chassisPitch = motionState ? lerp(motionState.pitch || 0, rawPitch, 0.35) : rawPitch;
 
-  const angVel = motionState ? motionState.angularVel : (Number(unit.angularVel) || 0);
+  const angVel = motionState ? motionState.angularVel : Number(unit.angularVel) || 0;
   const rawRoll = Number.isFinite(unit.roll) ? Number(unit.roll) : clamp(angVel * 0.09, -0.16, 0.16);
   const chassisRoll = rawRoll + (Number(unit.windRoll) || 0);
 
@@ -275,12 +263,8 @@ export function getUnitSecondaryMotion(unit, timeSec = 0, motionState = null) {
 
   // Antenna whip & bob
   const whipImpulse = clamp(-accel * 0.025, -0.22, 0.22);
-  const antennaWhipX =
-    -speedNorm * 0.16 +
-    whipImpulse +
-    Math.sin(t * 8.2 + phase) * (0.035 + speedNorm * 0.11);
-  const antennaWhipZ =
-    Math.cos(t * 6.4 + phase) * (0.03 + speedNorm * 0.06) - clamp(angVel * 0.10, -0.22, 0.22);
+  const antennaWhipX = -speedNorm * 0.16 + whipImpulse + Math.sin(t * 8.2 + phase) * (0.035 + speedNorm * 0.11);
+  const antennaWhipZ = Math.cos(t * 6.4 + phase) * (0.03 + speedNorm * 0.06) - clamp(angVel * 0.1, -0.22, 0.22);
   const antennaBob = Math.sin(t * 10.4 + phase) * (0.012 + speedNorm * 0.026);
 
   return {
@@ -554,8 +538,16 @@ export class Wave2Renderer {
     }
     if (item.parts && typeof item.parts === 'object') {
       const order = {
-        body: 0, turret: 1, barrel: 2, antenna: 3, turbine: 4,
-        rotor: 5, ring: 6, ringInner: 7, crystal: 8, holo: 9,
+        body: 0,
+        turret: 1,
+        barrel: 2,
+        antenna: 3,
+        turbine: 4,
+        rotor: 5,
+        ring: 6,
+        ringInner: 7,
+        crystal: 8,
+        holo: 9,
       };
       const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
       const parts = entries.map(([role, part]) => uploadPart(role, part)).filter(Boolean);
@@ -672,9 +664,15 @@ export class Wave2Renderer {
     if (this.renderer && typeof this.renderer._computeNormalMat3 === 'function') {
       return this.renderer._computeNormalMat3(m);
     }
-    const a00 = m[0], a01 = m[1], a02 = m[2];
-    const a10 = m[4], a11 = m[5], a12 = m[6];
-    const a20 = m[8], a21 = m[9], a22 = m[10];
+    const a00 = m[0],
+      a01 = m[1],
+      a02 = m[2];
+    const a10 = m[4],
+      a11 = m[5],
+      a12 = m[6];
+    const a20 = m[8],
+      a21 = m[9],
+      a22 = m[10];
     const b01 = a22 * a11 - a12 * a21;
     const b11 = -a22 * a10 + a12 * a20;
     const b21 = a21 * a10 - a11 * a20;
@@ -704,16 +702,19 @@ export class Wave2Renderer {
 
   _resolvePassContext(viewProjOrCtx, sim, timeSec) {
     const isMat = isMatrix16(viewProjOrCtx);
-    const ctxObj = (!isMat && viewProjOrCtx && typeof viewProjOrCtx === 'object') ? viewProjOrCtx : null;
+    const ctxObj = !isMat && viewProjOrCtx && typeof viewProjOrCtx === 'object' ? viewProjOrCtx : null;
     const isDirectCam = Boolean(ctxObj && ctxObj.viewProj && ctxObj.view);
     const camera = isDirectCam
       ? ctxObj
-      : (ctxObj?.camera || (typeof this.helpers?.getCamera === 'function' ? this.helpers.getCamera() : null) || this.helpers?.camera || this.renderer?.camera || this._lastCamera || null);
+      : ctxObj?.camera ||
+        (typeof this.helpers?.getCamera === 'function' ? this.helpers.getCamera() : null) ||
+        this.helpers?.camera ||
+        this.renderer?.camera ||
+        this._lastCamera ||
+        null;
     if (camera) this._lastCamera = camera;
 
-    const viewProj = isMat
-      ? viewProjOrCtx
-      : (ctxObj?.viewProj || ctxObj?.lightViewProj || camera?.viewProj || null);
+    const viewProj = isMat ? viewProjOrCtx : ctxObj?.viewProj || ctxObj?.lightViewProj || camera?.viewProj || null;
     const view = ctxObj?.view || camera?.view || null;
     const time = timeSec ?? ctxObj?.time ?? sim?.time ?? 0;
 
@@ -727,8 +728,8 @@ export class Wave2Renderer {
     if (!camera && this.renderer?._ambientCullBounds) {
       return this.renderer._ambientCullBounds;
     }
-    const cx = camera?.targetX ?? (WORLD_SIZE * 0.5);
-    const cz = camera?.targetZ ?? (WORLD_SIZE * 0.5);
+    const cx = camera?.targetX ?? WORLD_SIZE * 0.5;
+    const cz = camera?.targetZ ?? WORLD_SIZE * 0.5;
     const span = Math.max(60.0, (camera?.height || 44.0) * 1.7);
     return { minX: cx - span, maxX: cx + span, minZ: cz - span, maxZ: cz + span };
   }
@@ -871,12 +872,14 @@ export class Wave2Renderer {
           const cIdx = cz * stride + cx;
           if (cornerLocked[cIdx]) continue;
           const anyWater =
-            isAquatic(cx - 1, cz - 1) || isAquatic(cx, cz - 1) ||
-            isAquatic(cx - 1, cz) || isAquatic(cx, cz);
+            isAquatic(cx - 1, cz - 1) || isAquatic(cx, cz - 1) || isAquatic(cx - 1, cz) || isAquatic(cx, cz);
           if (!anyWater) continue;
           const avg =
-            (waterCornerY[cIdx - 1] + waterCornerY[cIdx + 1] +
-              waterCornerY[cIdx - stride] + waterCornerY[cIdx + stride]) * 0.25;
+            (waterCornerY[cIdx - 1] +
+              waterCornerY[cIdx + 1] +
+              waterCornerY[cIdx - stride] +
+              waterCornerY[cIdx + stride]) *
+            0.25;
           waterCornerY[cIdx] = avg;
         }
       }
@@ -984,9 +987,15 @@ export class Wave2Renderer {
       if (!p) continue;
       const t = String(p.type || '');
       const isAnchor =
-        t.includes('Tower') || t.includes('Pole') || t.includes('Lamp') ||
-        t.includes('Sign') || t.includes('Pylon') || t.includes('Block') ||
-        t.includes('Spire') || t.includes('Building') || t.includes('Pagoda');
+        t.includes('Tower') ||
+        t.includes('Pole') ||
+        t.includes('Lamp') ||
+        t.includes('Sign') ||
+        t.includes('Pylon') ||
+        t.includes('Block') ||
+        t.includes('Spire') ||
+        t.includes('Building') ||
+        t.includes('Pagoda');
       if (!isAnchor) continue;
       const px = p.x ?? p.wx;
       const pz = p.z ?? p.wz;
@@ -997,11 +1006,7 @@ export class Wave2Renderer {
     }
 
     const usedPairs = new Set();
-    const paletteCols = [
-      PALETTE.vitrix.voltaicMid,
-      [1.0, 0.28, 0.72],
-      PALETTE.fx.gold,
-    ];
+    const paletteCols = [PALETTE.vitrix.voltaicMid, [1.0, 0.28, 0.72], PALETTE.fx.gold];
 
     for (let i = 0; i < poles.length && this._catenaries.length < 96; i++) {
       const a = poles[i];
@@ -1024,8 +1029,12 @@ export class Wave2Renderer {
         const b = poles[bestIdx];
         const dist = Math.sqrt(bestDistSq);
         this._catenaries.push({
-          ax: a.x, ay: a.y, az: a.z,
-          bx: b.x, by: b.y, bz: b.z,
+          ax: a.x,
+          ay: a.y,
+          az: a.z,
+          bx: b.x,
+          by: b.y,
+          bz: b.z,
           sag: clamp(dist * 0.11, 0.65, 2.2),
           color: paletteCols[this._catenaries.length % paletteCols.length],
           seed: this._catenaries.length * 2.17,
@@ -1057,8 +1066,12 @@ export class Wave2Renderer {
       const ox = nx * halfGauge * side;
       const oz = nz * halfGauge * side;
       const mark = {
-        ax: ax + ox, ay: ay + 0.035, az: az + oz,
-        bx: bx + ox, by: by + 0.035, bz: bz + oz,
+        ax: ax + ox,
+        ay: ay + 0.035,
+        az: az + oz,
+        bx: bx + ox,
+        by: by + 0.035,
+        bz: bz + oz,
         hw: treadWidth,
         col,
         life: 18.0,
@@ -1083,9 +1096,8 @@ export class Wave2Renderer {
    */
   update(sim, timeSec = 0, dt = undefined) {
     const time = Number.isFinite(timeSec) ? timeSec : (sim?.time ?? 0);
-    const stepDt = dt !== undefined
-      ? clamp(dt, 0, 0.05)
-      : (this._lastTime !== null ? clamp(time - this._lastTime, 0, 0.05) : 0.016);
+    const stepDt =
+      dt !== undefined ? clamp(dt, 0, 0.05) : this._lastTime !== null ? clamp(time - this._lastTime, 0, 0.05) : 0.016;
     this._lastTime = time;
 
     if (sim) {
@@ -1216,14 +1228,13 @@ export class Wave2Renderer {
           if (td >= 0.56) {
             const prevY = this._sampleHeight(sim, st.trackX, st.trackZ);
             const gauge = (u.radius ?? 0.8) * (isTracked ? 0.64 : 0.54);
-            const treadW = isTracked
-              ? (u.type === 'leviathan' || u.type === 'mcv' ? 0.24 : 0.16)
-              : 0.10;
-            const trackCol = biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE
-              ? [0.09, 0.10, 0.12]
-              : biome === BIOME_ID.FORD || biome === BIOME_ID.MARSH
-                ? [0.10, 0.17, 0.15]
-                : [0.16, 0.12, 0.10];
+            const treadW = isTracked ? (u.type === 'leviathan' || u.type === 'mcv' ? 0.24 : 0.16) : 0.1;
+            const trackCol =
+              biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE
+                ? [0.09, 0.1, 0.12]
+                : biome === BIOME_ID.FORD || biome === BIOME_ID.MARSH
+                  ? [0.1, 0.17, 0.15]
+                  : [0.16, 0.12, 0.1];
             this._stampTrack(st.trackX, prevY, st.trackZ, ux, uy, uz, gauge, treadW, trackCol);
             st.trackX = ux;
             st.trackZ = uz;
@@ -1236,7 +1247,7 @@ export class Wave2Renderer {
             const isFord = biome === BIOME_ID.FORD;
             const dustCol = isFord
               ? [0.76, 0.94, 0.92]
-              : (biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE)
+              : biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE
                 ? [0.46, 0.48, 0.52]
                 : [0.64, 0.46, 0.34];
             this._spawnParticle({
@@ -1244,7 +1255,7 @@ export class Wave2Renderer {
               y: uy + 0.18,
               z: bz + (this._rand() - 0.5) * 0.45,
               vx: (this._rand() - 0.5) * 0.7 - Math.sin(yaw) * 0.4,
-              vy: isFord ? (0.85 + this._rand() * 0.6) : (0.55 + this._rand() * 0.5),
+              vy: isFord ? 0.85 + this._rand() * 0.6 : 0.55 + this._rand() * 0.5,
               vz: (this._rand() - 0.5) * 0.7 - Math.cos(yaw) * 0.4,
               size: isFord ? 0.24 : 0.28,
               endSize: isFord ? 0.65 : 0.88,
@@ -1351,8 +1362,8 @@ export class Wave2Renderer {
             vz: (this._rand() - 0.5) * 4.6,
             size: 0.18,
             endSize: 0.06,
-            life: 0.40,
-            maxLife: 0.40,
+            life: 0.4,
+            maxLife: 0.4,
             col: this._rand() > 0.4 ? [0.46, 0.94, 1.0] : [1.0, 0.68, 0.18],
             emissive: 2.2,
             alpha: 0.96,
@@ -1382,7 +1393,7 @@ export class Wave2Renderer {
             y: gy + (suppressed ? 1.7 : 0.4),
             z: gz + (this._rand() - 0.5) * (erupting ? 1.4 : 0.7),
             vx: (this._rand() - 0.5) * (erupting ? 2.4 : 0.7),
-            vy: erupting ? (5.5 + this._rand() * 4.5) : (1.6 + this._rand() * 1.4),
+            vy: erupting ? 5.5 + this._rand() * 4.5 : 1.6 + this._rand() * 1.4,
             vz: (this._rand() - 0.5) * (erupting ? 2.4 : 0.7),
             size: erupting ? 0.65 : 0.32,
             endSize: erupting ? 2.4 : 1.15,
@@ -1412,7 +1423,7 @@ export class Wave2Renderer {
             y: cy + 0.25,
             z: cz + (this._rand() - 0.5) * rad * 1.1,
             vx: (this._rand() - 0.5) * (boiling ? 1.8 : 0.45),
-            vy: boiling ? (1.8 + this._rand() * 1.6) : (0.45 + this._rand() * 0.4),
+            vy: boiling ? 1.8 + this._rand() * 1.6 : 0.45 + this._rand() * 0.4,
             vz: (this._rand() - 0.5) * (boiling ? 1.8 : 0.45),
             size: boiling ? 0.85 : 0.35,
             endSize: boiling ? 2.6 : 1.0,
@@ -1426,7 +1437,8 @@ export class Wave2Renderer {
         }
       }
 
-      const transformers = sim.map?.streetTransformers || sim.hazards?.streetTransformers || sim.streetTransformers || [];
+      const transformers =
+        sim.map?.streetTransformers || sim.hazards?.streetTransformers || sim.streetTransformers || [];
       for (let i = 0; i < transformers.length; i++) {
         const tr = transformers[i];
         if (!tr) continue;
@@ -1464,7 +1476,8 @@ export class Wave2Renderer {
     const items = [];
     const bounds = camera ? this._computeCullBounds(camera) : { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
     const { minX, maxX, minZ, maxZ } = bounds;
-    const inBounds = (wx, wz, pad = 10.0) => wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+    const inBounds = (wx, wz, pad = 10.0) =>
+      wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
     let objIdx = 1;
 
     const pushItem = (modelKey, wx, wy, wz, opts = {}) => {
@@ -1505,7 +1518,7 @@ export class Wave2Renderer {
       const wz = d.z ?? d.wz ?? 0;
       if (!inBounds(wx, wz, 8.0) || !this._isVisible(sim, wx, wz)) continue;
       const gy = this._sampleHeight(sim, wx, wz);
-      const wy = d.y ?? (gy + 2.9 + Math.sin(timeSec * 3.8 + i) * 0.14);
+      const wy = d.y ?? gy + 2.9 + Math.sin(timeSec * 3.8 + i) * 0.14;
       pushItem('logistics_drone', wx, wy, wz, {
         yaw: d.yaw ?? 0,
         rz: clamp((d.angularVel || 0) * 0.15, -0.22, 0.22),
@@ -1564,7 +1577,7 @@ export class Wave2Renderer {
       if (!inBounds(cx, cz, 8.0) || !this._isExplored(sim, cx, cz)) continue;
       const cy = cl.y ?? this._sampleHeight(sim, cx, cz);
       pushItem('cryo_leak_tank', cx, cy, cz, {
-        yaw: cl.yaw ?? (i * 0.85),
+        yaw: cl.yaw ?? i * 0.85,
         rz: 0.16,
         emissiveBoost: 1.25,
         entity: cl,
@@ -1572,7 +1585,8 @@ export class Wave2Renderer {
     }
 
     // 5. Street Transformers
-    const transformers = sim?.map?.streetTransformers || sim?.hazards?.streetTransformers || sim?.streetTransformers || [];
+    const transformers =
+      sim?.map?.streetTransformers || sim?.hazards?.streetTransformers || sim?.streetTransformers || [];
     for (let i = 0; i < transformers.length; i++) {
       const tr = transformers[i];
       if (!tr) continue;
@@ -1582,7 +1596,7 @@ export class Wave2Renderer {
       const ty = tr.y ?? this._sampleHeight(sim, tx, tz);
       const destroyed = Boolean(tr.destroyed || (tr.hp !== undefined && tr.hp <= 0));
       pushItem('street_transformer', tx, ty, tz, {
-        yaw: tr.yaw ?? (i * 1.57),
+        yaw: tr.yaw ?? i * 1.57,
         rx: destroyed ? 0.34 : 0,
         emissiveBoost: destroyed ? 0.25 : 1.35,
         hitFlash: tr.hitFlash || 0,
@@ -1596,8 +1610,12 @@ export class Wave2Renderer {
   _computePartMatrix(out, parentMat, part, item, time) {
     const role = part.role || 'body';
     const pivot = part.pivot || [0, 0, 0];
-    let rx = 0, ry = 0, rz = 0;
-    let tx = 0, ty = 0, tz = 0;
+    let rx = 0,
+      ry = 0,
+      rz = 0;
+    let tx = 0,
+      ty = 0,
+      tz = 0;
     const entity = item.entity;
 
     if (role === 'rotor') {
@@ -1721,7 +1739,8 @@ export class Wave2Renderer {
       if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
       if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
       if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
-      if (u.uEntitySnow) gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
+      if (u.uEntitySnow)
+        gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
       if (u.uTint) gl.uniform3f(u.uTint, 1, 1, 1);
       if (u.uVetRank) gl.uniform1f(u.uVetRank, item.vetRank);
       if (u.uStealthFade) gl.uniform1f(u.uStealthFade, item.stealthFade);
@@ -1781,10 +1800,70 @@ export class Wave2Renderer {
 
   _pushFxQuad(p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0) {
     this._ensureFxCapacity(4, 6);
-    const v0 = this._pushFxVert(p0[0], p0[1], p0[2], 0, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v1 = this._pushFxVert(p1[0], p1[1], p1[2], 1, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v2 = this._pushFxVert(p2[0], p2[1], p2[2], 1, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v3 = this._pushFxVert(p3[0], p3[1], p3[2], 0, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v0 = this._pushFxVert(
+      p0[0],
+      p0[1],
+      p0[2],
+      0,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v1 = this._pushFxVert(
+      p1[0],
+      p1[1],
+      p1[2],
+      1,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v2 = this._pushFxVert(
+      p2[0],
+      p2[1],
+      p2[2],
+      1,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v3 = this._pushFxVert(
+      p3[0],
+      p3[1],
+      p3[2],
+      0,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
     const idx = this._fxIndices;
     idx[this._fxIndexCount++] = v0;
     idx[this._fxIndexCount++] = v1;
@@ -1800,7 +1879,11 @@ export class Wave2Renderer {
       [cx + radius, cy, cz - radius],
       [cx + radius, cy, cz + radius],
       [cx - radius, cy, cz + radius],
-      col, emissive, alpha, mode, skipDepth,
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth
     );
   }
 
@@ -1815,16 +1898,26 @@ export class Wave2Renderer {
       [ax + px, ay, az + pz],
       [bx + px, by, bz + pz],
       [bx - px, by, bz - pz],
-      col, emissive, alpha, mode, skipDepth,
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth
     );
   }
 
   _pushBeamRibbon(ax, ay, az, bx, by, bz, halfW, camera, col, emissive, alpha, mode = 0.0, skipDepth = 0) {
     const v = camera?.view;
-    let sx = 0, sy = 0, sz = 0;
+    let sx = 0,
+      sy = 0,
+      sz = 0;
     if (v) {
-      const fx = -v[2], fy = -v[6], fz = -v[10];
-      const dx = bx - ax, dy = by - ay, dz = bz - az;
+      const fx = -v[2],
+        fy = -v[6],
+        fz = -v[10];
+      const dx = bx - ax,
+        dy = by - ay,
+        dz = bz - az;
       sx = dy * fz - dz * fy;
       sy = dz * fx - dx * fz;
       sz = dx * fy - dy * fx;
@@ -1840,20 +1933,32 @@ export class Wave2Renderer {
       [ax + sx, ay + sy, az + sz],
       [bx + sx, by + sy, bz + sz],
       [bx - sx, by - sy, bz - sz],
-      col, emissive, alpha, mode, skipDepth,
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth
     );
   }
 
   _pushBillboard(cx, cy, cz, hw, hh, camera, col, emissive, alpha, mode, skipDepth = 0) {
     const v = camera?.view;
-    const rx = v ? v[0] : 1, ry = v ? v[4] : 0, rz = v ? v[8] : 0;
-    const ux = v ? v[1] : 0, uy = v ? v[5] : 1, uz = v ? v[9] : 0;
+    const rx = v ? v[0] : 1,
+      ry = v ? v[4] : 0,
+      rz = v ? v[8] : 0;
+    const ux = v ? v[1] : 0,
+      uy = v ? v[5] : 1,
+      uz = v ? v[9] : 0;
     this._pushFxQuad(
       [cx - rx * hw - ux * hh, cy - ry * hw - uy * hh, cz - rz * hw - uz * hh],
       [cx + rx * hw - ux * hh, cy + ry * hw - uy * hh, cz + rz * hw - uz * hh],
       [cx + rx * hw + ux * hh, cy + ry * hw + uy * hh, cz + rz * hw + uz * hh],
       [cx - rx * hw + ux * hh, cy - ry * hw + uy * hh, cz - rz * hw + uz * hh],
-      col, emissive, alpha, mode, skipDepth,
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth
     );
   }
 
@@ -1869,14 +1974,19 @@ export class Wave2Renderer {
       [cx + hx, baseY, cz + hz],
       [cx + hx, baseY + height, cz + hz],
       [cx - hx, baseY + height, cz - hz],
-      col, emissive, alpha, 6.0, skipDepth,
+      col,
+      emissive,
+      alpha,
+      6.0,
+      skipDepth
     );
   }
 
   _buildCompositeFxGeometry(sim, camera, time) {
     const bounds = this._computeCullBounds(camera);
     const { minX, maxX, minZ, maxZ } = bounds;
-    const inBounds = (wx, wz, pad = 14.0) => wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+    const inBounds = (wx, wz, pad = 14.0) =>
+      wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
 
     // 1. Persistent terrain tire/tread tracks (Mode 8)
     for (let i = 0; i < this._tracks.length; i++) {
@@ -1896,13 +2006,25 @@ export class Wave2Renderer {
       if (!inBounds(cx, cz) || !this._isExplored(sim, cx, cz)) continue;
       const cy = (cl.y ?? this._sampleHeight(sim, cx, cz)) + 0.06;
       const rad = cl.radius ?? 4.2;
-      this._pushGroundQuad(cx, cy, cz, rad, [0.22, 0.90, 1.0], 1.25, 0.72, 10.0, 0);
+      this._pushGroundQuad(cx, cy, cz, rad, [0.22, 0.9, 1.0], 1.25, 0.72, 10.0, 0);
 
       const boilLeft = cl.steamTimer || cl.flashBoilTimer || 0;
       if (boilLeft > 0) {
         const boilFade = clamp(boilLeft / 2.0, 0.25, 1.0);
         this._pushGroundQuad(cx, cy + 0.45, cz, rad * 1.18, [0.82, 0.97, 1.0], 0.85, 0.58 * boilFade, 11.0, 0);
-        this._pushBillboard(cx, cy + 1.5, cz, rad * 0.85, rad * 0.55, camera, [0.84, 0.98, 1.0], 0.6, 0.46 * boilFade, 11.0, 0);
+        this._pushBillboard(
+          cx,
+          cy + 1.5,
+          cz,
+          rad * 0.85,
+          rad * 0.55,
+          camera,
+          [0.84, 0.98, 1.0],
+          0.6,
+          0.46 * boilFade,
+          11.0,
+          0
+        );
       }
     }
 
@@ -1957,7 +2079,17 @@ export class Wave2Renderer {
       const blown = Boolean(tr.destroyed || (tr.hp !== undefined && tr.hp <= 0) || (tr.empTimer || 0) > 0);
       if (blown) {
         const pulse = (time * 1.8 + i * 0.3) % 1.0;
-        this._pushGroundQuad(tx, ty - 0.98, tz, 1.2 + pulse * 5.2, [0.36, 0.94, 1.0], 2.1, (1.0 - pulse) * 0.82, 3.0, 0);
+        this._pushGroundQuad(
+          tx,
+          ty - 0.98,
+          tz,
+          1.2 + pulse * 5.2,
+          [0.36, 0.94, 1.0],
+          2.1,
+          (1.0 - pulse) * 0.82,
+          3.0,
+          0
+        );
         for (let k = 0; k < 3; k++) {
           const ang = time * 9.0 + k * 2.09 + i;
           const ex = tx + Math.cos(ang) * 3.4;
@@ -1983,11 +2115,31 @@ export class Wave2Renderer {
       if (exposed) {
         const ringPhase = (time * 1.4 + i * 0.25) % 1.0;
         const maxR = sp.triggerRadius || 7.5;
-        this._pushGroundQuad(sx, sy, sz, maxR * (0.25 + 0.75 * ringPhase), [1.0, 0.34, 0.24], 2.1, (1.0 - ringPhase) * 0.92, 3.0, 1);
+        this._pushGroundQuad(
+          sx,
+          sy,
+          sz,
+          maxR * (0.25 + 0.75 * ringPhase),
+          [1.0, 0.34, 0.24],
+          2.1,
+          (1.0 - ringPhase) * 0.92,
+          3.0,
+          1
+        );
         this._pushGroundQuad(sx, sy + 0.04, sz, 2.2, [0.36, 0.94, 1.0], 2.0, 0.85, 3.0, 1);
       } else {
         const pulse = 0.78 + 0.22 * Math.sin(time * 3.4 + i);
-        this._pushGroundQuad(sx, sy, sz, (sp.triggerRadius || 7.5) * 0.36 * pulse, [0.22, 0.92, 0.74], 1.4, 0.45, 3.0, 0);
+        this._pushGroundQuad(
+          sx,
+          sy,
+          sz,
+          (sp.triggerRadius || 7.5) * 0.36 * pulse,
+          [0.22, 0.92, 0.74],
+          1.4,
+          0.45,
+          3.0,
+          0
+        );
       }
     }
 
@@ -2003,18 +2155,38 @@ export class Wave2Renderer {
       if (b.type === 'wonder' && (b.buildProgress ?? 1) >= 0.99) {
         const stage = clamp(b.wonderStage ?? b.stage ?? 1, 1, 3);
         const tCol = this._getTeamColors(sim, b.team).secondary;
-        const pulse = 0.80 + 0.20 * Math.sin(time * (2.5 + stage));
+        const pulse = 0.8 + 0.2 * Math.sin(time * (2.5 + stage));
         const beamH = 10.0 + stage * 11.5;
         this._pushGroundQuad(bx, by, bz, (3.2 + stage * 1.1) * pulse, tCol, 1.7 + stage * 0.25, 0.78, 3.0, 0);
-        this._pushVerticalColumn(bx, by + 2.2, bz, beamH, (0.45 + stage * 0.24) * pulse, camera, tCol, 2.0, 0.44 + stage * 0.12, 0);
+        this._pushVerticalColumn(
+          bx,
+          by + 2.2,
+          bz,
+          beamH,
+          (0.45 + stage * 0.24) * pulse,
+          camera,
+          tCol,
+          2.0,
+          0.44 + stage * 0.12,
+          0
+        );
         this._pushVerticalColumn(bx, by + 2.2, bz, beamH, 0.24, camera, [1.0, 0.97, 0.84], 2.3, 0.74, 0);
       } else if (b.type === 'geotap' && (b.buildProgress ?? 1) >= 0.99 && !b.poweredOff) {
         const spin = (time * 3.8) % (Math.PI * 2);
         const r = 1.25;
         this._pushGroundLine(
-          bx - Math.cos(spin) * r, by + 1.8, bz - Math.sin(spin) * r,
-          bx + Math.cos(spin) * r, by + 1.8, bz + Math.sin(spin) * r,
-          0.14, PALETTE.vitrix.voltaicCore, 1.8, 0.65, 0.0, 0,
+          bx - Math.cos(spin) * r,
+          by + 1.8,
+          bz - Math.sin(spin) * r,
+          bx + Math.cos(spin) * r,
+          by + 1.8,
+          bz + Math.sin(spin) * r,
+          0.14,
+          PALETTE.vitrix.voltaicCore,
+          1.8,
+          0.65,
+          0.0,
+          0
         );
       } else if (b.type === 'sleeper') {
         const isFriendly = this._isFriendlyTeam(sim, b.team);
@@ -2022,7 +2194,17 @@ export class Wave2Renderer {
         if (isFriendly || exposed) {
           const ringPhase = (time * 1.4 + i) % 1.0;
           const col = exposed ? [1.0, 0.34, 0.24] : [0.22, 0.92, 0.74];
-          this._pushGroundQuad(bx, by, bz, exposed ? 2.0 + ringPhase * 5.2 : 2.6, col, 1.8, exposed ? (1.0 - ringPhase) * 0.85 : 0.45, 3.0, 0);
+          this._pushGroundQuad(
+            bx,
+            by,
+            bz,
+            exposed ? 2.0 + ringPhase * 5.2 : 2.6,
+            col,
+            1.8,
+            exposed ? (1.0 - ringPhase) * 0.85 : 0.45,
+            3.0,
+            0
+          );
         }
       }
     }
@@ -2052,7 +2234,10 @@ export class Wave2Renderer {
       const isHover = Boolean(u.movementClass === 'hover' || u.type === 'skimmer' || u.maglev);
 
       // Ripple wake rings under shallow-ford ground units and hovering skimmers
-      if (!u.flying && (biome === BIOME_ID.FORD || (isHover && (biome === BIOME_ID.WATER || biome === BIOME_ID.SEEP)))) {
+      if (
+        !u.flying &&
+        (biome === BIOME_ID.FORD || (isHover && (biome === BIOME_ID.WATER || biome === BIOME_ID.SEEP)))
+      ) {
         const wakePhase = (time * 1.6 + i * 0.37) % 1.0;
         const wakeR = rad * (0.9 + wakePhase * 1.45);
         this._pushGroundQuad(ux, uy + 0.08, uz, wakeR, [0.76, 0.98, 0.96], 1.25, (1.0 - wakePhase) * 0.68, 3.0, 0);
@@ -2061,8 +2246,20 @@ export class Wave2Renderer {
       // Concealed Bio-Park holographic silhouette fade ring for friendly units
       if (stealthFade > 0.1) {
         const shimmer = 0.65 + 0.35 * Math.sin(time * 5.0 + i);
-        this._pushGroundQuad(ux, uy + 0.12, uz, rad * 1.28, [0.24, 0.94, 0.70], 1.6, 0.56 * shimmer, 3.0, 0);
-        this._pushBillboard(ux, uy + 0.85, uz, rad * 0.85, rad * 0.85, camera, [0.22, 0.90, 0.68], 1.2, 0.32 * shimmer, 11.0, 0);
+        this._pushGroundQuad(ux, uy + 0.12, uz, rad * 1.28, [0.24, 0.94, 0.7], 1.6, 0.56 * shimmer, 3.0, 0);
+        this._pushBillboard(
+          ux,
+          uy + 0.85,
+          uz,
+          rad * 0.85,
+          rad * 0.85,
+          camera,
+          [0.22, 0.9, 0.68],
+          1.2,
+          0.32 * shimmer,
+          11.0,
+          0
+        );
       }
 
       // Veterancy gold/chrome chevron trim markers (vetRank >= 1)
@@ -2075,16 +2272,44 @@ export class Wave2Renderer {
           const cy = chevY + c * 0.22;
           const w = 0.22;
           const h = 0.14;
-          this._pushBeamRibbon(ux - w, cy - h * 0.5, uz, ux, cy + h * 0.5, uz, 0.045, camera, chevCol, 1.85, 0.92, 0.0, 1);
-          this._pushBeamRibbon(ux, cy + h * 0.5, uz, ux + w, cy - h * 0.5, uz, 0.045, camera, chevCol, 1.85, 0.92, 0.0, 1);
+          this._pushBeamRibbon(
+            ux - w,
+            cy - h * 0.5,
+            uz,
+            ux,
+            cy + h * 0.5,
+            uz,
+            0.045,
+            camera,
+            chevCol,
+            1.85,
+            0.92,
+            0.0,
+            1
+          );
+          this._pushBeamRibbon(
+            ux,
+            cy + h * 0.5,
+            uz,
+            ux + w,
+            cy - h * 0.5,
+            uz,
+            0.045,
+            camera,
+            chevCol,
+            1.85,
+            0.92,
+            0.0,
+            1
+          );
         }
       }
 
       // Leviathan subtle bioluminescent illumination field & drifting light motes
       if (u.type === 'leviathan' || u.isLeviathan) {
         const auraR = u.auraRadius ?? 11.5;
-        const fieldCol = isFriendly ? [0.10, 0.90, 0.95] : [0.48, 0.42, 1.00];
-        const coreCol = isFriendly ? [0.45, 1.00, 0.92] : [0.68, 0.58, 1.00];
+        const fieldCol = isFriendly ? [0.1, 0.9, 0.95] : [0.48, 0.42, 1.0];
+        const coreCol = isFriendly ? [0.45, 1.0, 0.92] : [0.68, 0.58, 1.0];
         const shimmer = 0.985 + 0.015 * Math.sin(time * 1.6 + i);
         const leviNight = clamp(sim.weather?.nightAmount ?? (sim.map?.forceNight ? 1.0 : 0.0), 0, 1);
         const fieldAlpha = 0.24 + leviNight * 0.08;
@@ -2094,7 +2319,7 @@ export class Wave2Renderer {
         this._pushGroundQuad(ux, uy + 0.14, uz, rad * 1.9, coreCol, 1.3, coreAlpha, 1.0, 0);
 
         for (let m = 0; m < 6; m++) {
-          const seed = ((Number(u.id) || (i + 1)) * 0.73) + m * 1.0472;
+          const seed = (Number(u.id) || i + 1) * 0.73 + m * 1.0472;
           const lifePhase = (time * (0.28 + (m % 3) * 0.07) + hash01(seed)) % 1;
           const ang = seed + time * (0.34 + (m % 2) * 0.12) * (m % 2 === 0 ? 1 : -1);
           const orbitR = lerp(rad * 1.1, auraR * 0.58, hash01(seed * 3.1));
@@ -2111,7 +2336,7 @@ export class Wave2Renderer {
       // Tow-Rig magnetic tether beam
       if (u.type === 'towrig' || u.isTowRig) {
         const target = u.towTarget || (u.towTargetId != null ? unitById.get(u.towTargetId) : null) || u.tetherPos;
-        if (target && (target.x !== undefined && target.z !== undefined)) {
+        if (target && target.x !== undefined && target.z !== undefined) {
           const tx = target.x;
           const tz = target.z;
           const ty = (target.y ?? this._sampleHeight(sim, tx, tz)) + 0.55;
@@ -2138,11 +2363,25 @@ export class Wave2Renderer {
       const dx = d.x ?? 0;
       const dz = d.z ?? 0;
       if (!inBounds(dx, dz) || !this._isVisible(sim, dx, dz)) continue;
-      const dy = d.y ?? (this._sampleHeight(sim, dx, dz) + 2.9);
+      const dy = d.y ?? this._sampleHeight(sim, dx, dz) + 2.9;
       const yaw = d.yaw ?? 0;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
-      this._pushBeamRibbon(dx - fx * 0.16, dy, dz - fz * 0.16, dx - fx * 0.85, dy - 0.04, dz - fz * 0.85, 0.032, camera, PALETTE.vitrix.voltaicCore, 1.5, 0.44, 0.0, 0);
+      this._pushBeamRibbon(
+        dx - fx * 0.16,
+        dy,
+        dz - fz * 0.16,
+        dx - fx * 0.85,
+        dy - 0.04,
+        dz - fz * 0.85,
+        0.032,
+        camera,
+        PALETTE.vitrix.voltaicCore,
+        1.5,
+        0.44,
+        0.0,
+        0
+      );
     }
 
     // 9. Neon Catenary Cables between urban towers
@@ -2155,7 +2394,9 @@ export class Wave2Renderer {
 
       const segs = 6;
       const sway = Math.sin(time * 1.8 + cat.seed) * 0.08;
-      let px = cat.ax, py = cat.ay, pz = cat.az;
+      let px = cat.ax,
+        py = cat.ay,
+        pz = cat.az;
       for (let s = 1; s <= segs; s++) {
         const f = s / segs;
         const drop = cat.sag * 4.0 * f * (1.0 - f);
@@ -2164,15 +2405,29 @@ export class Wave2Renderer {
         const nz = lerp(cat.az, cat.bz, f);
         this._pushBeamRibbon(px, py, pz, nx, ny, nz, 0.045, camera, PALETTE.ink, 0.0, 0.78, 0.0, 0);
         if (s === 2 || s === 4) {
-          this._pushBillboard(nx, ny - 0.08, nz, 0.16, 0.16, camera, cat.color, 1.4 + nightAmt * 1.1, 0.65 + nightAmt * 0.32, 1.0, 0);
+          this._pushBillboard(
+            nx,
+            ny - 0.08,
+            nz,
+            0.16,
+            0.16,
+            camera,
+            cat.color,
+            1.4 + nightAmt * 1.1,
+            0.65 + nightAmt * 0.32,
+            1.0,
+            0
+          );
         }
-        px = nx; py = ny; pz = nz;
+        px = nx;
+        py = ny;
+        pz = nz;
       }
     }
 
     // 10. Directional Sunbeam Shafts (soft golden-hour rays, cooled to moonlight at night)
-    const cx = camera?.targetX ?? (WORLD_SIZE * 0.5);
-    const cz = camera?.targetZ ?? (WORLD_SIZE * 0.5);
+    const cx = camera?.targetX ?? WORLD_SIZE * 0.5;
+    const cz = camera?.targetZ ?? WORLD_SIZE * 0.5;
     const sunCol = nightAmt > 0.5 ? [0.52, 0.78, 1.0] : [1.0, 0.94, 0.74];
     const shaftAlpha = nightAmt > 0.5 ? 0.055 : 0.085;
     for (let i = 0; i < 6; i++) {
@@ -2220,10 +2475,7 @@ export class Wave2Renderer {
       const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
       const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
       const rad = b.shieldRadius ?? b.radius ?? 9.5;
-      if (
-        bx + rad < bounds.minX || bx - rad > bounds.maxX ||
-        bz + rad < bounds.minZ || bz - rad > bounds.maxZ
-      ) {
+      if (bx + rad < bounds.minX || bx - rad > bounds.maxX || bz + rad < bounds.minZ || bz - rad > bounds.maxZ) {
         continue;
       }
       if (!this._isExplored(sim, bx, bz)) continue;

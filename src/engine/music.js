@@ -651,7 +651,7 @@ const MAX_RECENT_PER_MOOD = 6;
 let _memoryRecentTracks = [];
 
 export class MusicEngine {
-  constructor({ volume = 0.50, masterVolume = 0.85, crossfadeSec = 2.0, battleExitCrossfadeSec = 1.0 } = {}) {
+  constructor({ volume = 0.5, masterVolume = 0.85, crossfadeSec = 2.0, battleExitCrossfadeSec = 1.0 } = {}) {
     this.volume = volume;
     this.masterVolume = masterVolume;
     this.crossfadeSec = crossfadeSec;
@@ -743,12 +743,7 @@ export class MusicEngine {
 
     audio.addEventListener('error', () => {
       const errCode = audio.error?.code;
-      if (
-        audio._loadSeq !== this._loadSeq ||
-        this._activeIdx !== idx ||
-        !audio.src ||
-        errCode === 1
-      ) {
+      if (audio._loadSeq !== this._loadSeq || this._activeIdx !== idx || !audio.src || errCode === 1) {
         return;
       }
 
@@ -854,7 +849,9 @@ export class MusicEngine {
     }
     const targetMood = mode === 'battle' ? 'battle' : 'ambient';
     const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
-    const moodAvail = allAvail.filter((t) => t.mood === targetMood || (targetMood === 'battle' && t.mood === 'cataclysm'));
+    const moodAvail = allAvail.filter(
+      (t) => t.mood === targetMood || (targetMood === 'battle' && t.mood === 'cataclysm')
+    );
     const eligibleIds = (moodAvail.length > 0 ? moodAvail : allAvail).map((t) => t.id);
 
     if (eligibleIds.length <= 1) {
@@ -888,9 +885,7 @@ export class MusicEngine {
 
   _resolveAllTracksPool() {
     // Only calm/ambient tracks belong in the jukebox shuffle list; battle/cataclysm tracks play strictly in combat
-    const calmAvail = Object.values(TRACK_MAP).filter(
-      (t) => t && t.available !== false && t.mood === 'ambient'
-    );
+    const calmAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && t.mood === 'ambient');
     const ids = calmAvail.map((t) => t.id);
     if (ids.length <= 1) return ids;
     const recentSet = new Set(this._loadRecentTracks());
@@ -1280,10 +1275,16 @@ export class MusicEngine {
     toDeck._expectedTrackId = trackId;
     if (toDeck.dataset) toDeck.dataset.trackId = trackId;
 
-    try { toDeck.pause(); } catch {}
+    try {
+      toDeck.pause();
+    } catch {}
     toDeck.src = track.url;
-    try { toDeck.currentTime = 0; } catch {}
-    try { toDeck.load?.(); } catch {}
+    try {
+      toDeck.currentTime = 0;
+    } catch {}
+    try {
+      toDeck.load?.();
+    } catch {}
 
     this._activeIdx = toIdx;
 

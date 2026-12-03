@@ -11,12 +11,7 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, SeededRNG } from '../engine/math.js';
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
-import {
-  CRYSTAL_NONE,
-  CRYSTAL_VIRIDIAN,
-  CRYSTAL_VOLTAIC,
-  CRYSTAL_STARFIRE,
-} from './crystalSim.js';
+import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN } from './crystalSim.js';
 import { CRYSTAL_CONFIG } from './config.js';
 
 export const DISASTER_TYPES = Object.freeze({
@@ -26,7 +21,13 @@ export const DISASTER_TYPES = Object.freeze({
 });
 
 export const DISASTER_CADENCE = Object.freeze({
-  off: Object.freeze({ enabled: false, firstMin: Infinity, firstMax: Infinity, repeatMin: Infinity, repeatMax: Infinity }),
+  off: Object.freeze({
+    enabled: false,
+    firstMin: Infinity,
+    firstMax: Infinity,
+    repeatMin: Infinity,
+    repeatMax: Infinity,
+  }),
   rare: Object.freeze({ enabled: true, firstMin: 2400, firstMax: 3000, repeatMin: 2400, repeatMax: 3000 }),
   standard: Object.freeze({ enabled: true, firstMin: 850, firstMax: 1050, repeatMin: 750, repeatMax: 1050 }),
   chaos: Object.freeze({ enabled: true, firstMin: 340, firstMax: 460, repeatMin: 300, repeatMax: 440 }),
@@ -35,7 +36,7 @@ export const DISASTER_CADENCE = Object.freeze({
 const ORBITAL_WARNING_DURATION = 12.0;
 const ORBITAL_IMPACT_DURATION = 3.0;
 const ORBITAL_TOUCHDOWN_TIME = 0.35;
-const ORBITAL_AFTERSHOCK_TIME = 1.20;
+const ORBITAL_AFTERSHOCK_TIME = 1.2;
 const ORBITAL_RETICLE_RADIUS = 11;
 const ORBITAL_CRATER_RADIUS = 11.5;
 const ORBITAL_CRATER_DEPTH = 2.8;
@@ -70,21 +71,10 @@ function normalizeDisasterType(raw) {
   ) {
     return DISASTER_TYPES.ORBITAL_CRASH;
   }
-  if (
-    k === 'ion_storm' ||
-    k === 'ion' ||
-    k === 'storm' ||
-    k === 'vitrix_ion_storm'
-  ) {
+  if (k === 'ion_storm' || k === 'ion' || k === 'storm' || k === 'vitrix_ion_storm') {
     return DISASTER_TYPES.ION_STORM;
   }
-  if (
-    k === 'acid_surge' ||
-    k === 'acid' ||
-    k === 'seep_surge' ||
-    k === 'acid_seep_surge' ||
-    k === 'surge'
-  ) {
+  if (k === 'acid_surge' || k === 'acid' || k === 'seep_surge' || k === 'acid_seep_surge' || k === 'surge') {
     return DISASTER_TYPES.ACID_SURGE;
   }
   return null;
@@ -251,15 +241,16 @@ export class DisasterSystem {
       const wz = clamp(opts.wz, TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2);
       const tile = map?.worldToTile
         ? map.worldToTile(wx, wz)
-        : { tx: clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1), tz: clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1) };
+        : {
+            tx: clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1),
+            tz: clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1),
+          };
       return { tx: tile.tx, tz: tile.tz, wx, wz };
     }
     if (Number.isFinite(opts.tx) && Number.isFinite(opts.tz)) {
       const tx = clamp(Math.round(opts.tx), 2, MAP_SIZE - 3);
       const tz = clamp(Math.round(opts.tz), 2, MAP_SIZE - 3);
-      const w = map?.tileToWorld
-        ? map.tileToWorld(tx, tz)
-        : { x: (tx + 0.5) * TILE_SIZE, z: (tz + 0.5) * TILE_SIZE };
+      const w = map?.tileToWorld ? map.tileToWorld(tx, tz) : { x: (tx + 0.5) * TILE_SIZE, z: (tz + 0.5) * TILE_SIZE };
       return { tx, tz, wx: w.x, wz: w.z };
     }
 
@@ -419,11 +410,7 @@ export class DisasterSystem {
 
   _pickAutoDisasterType() {
     const mapId = this.sim?.map?.id;
-    let pool = [
-      DISASTER_TYPES.ORBITAL_CRASH,
-      DISASTER_TYPES.ION_STORM,
-      DISASTER_TYPES.ACID_SURGE,
-    ];
+    let pool = [DISASTER_TYPES.ORBITAL_CRASH, DISASTER_TYPES.ION_STORM, DISASTER_TYPES.ACID_SURGE];
     if (mapId === 'blackout_megaplex') {
       pool.push(DISASTER_TYPES.ION_STORM, DISASTER_TYPES.ION_STORM);
     }
@@ -438,14 +425,12 @@ export class DisasterSystem {
 
   _startOrbitalCrash(opts = {}) {
     const spot = this.pickImpactSpot(opts);
-    const groundY = this.sim?.map?.getHeightAtWorld
-      ? this.sim.map.getHeightAtWorld(spot.wx, spot.wz)
-      : 0;
+    const groundY = this.sim?.map?.getHeightAtWorld ? this.sim.map.getHeightAtWorld(spot.wx, spot.wz) : 0;
     const warningDuration = Number.isFinite(opts.warningDuration)
       ? Math.max(0, opts.warningDuration)
       : opts.skipWarning
-      ? 0
-      : ORBITAL_WARNING_DURATION;
+        ? 0
+        : ORBITAL_WARNING_DURATION;
     const impactDuration = Number.isFinite(opts.impactDuration)
       ? Math.max(0.5, opts.impactDuration)
       : ORBITAL_IMPACT_DURATION;
@@ -478,7 +463,9 @@ export class DisasterSystem {
       entryAngle,
       corridorStart: { x: startX, y: startY, z: startZ },
       corridorEnd: { x: spot.wx, y: groundY, z: spot.wz },
-      freighterPos: startInImpact ? { x: startX, y: startY, z: startZ, yaw: entryAngle, pitch: -0.78, progress: 0 } : null,
+      freighterPos: startInImpact
+        ? { x: startX, y: startY, z: startZ, yaw: entryAngle, pitch: -0.78, progress: 0 }
+        : null,
       reentryCueSent: false,
       impactTriggered: false,
       aftershockSent: false,
@@ -537,9 +524,7 @@ export class DisasterSystem {
 
     const sim = this.sim;
     const { wx, wz, tx, tz } = disaster;
-    const groundY = sim?.map?.getHeightAtWorld
-      ? sim.map.getHeightAtWorld(wx, wz)
-      : disaster.groundY || 0;
+    const groundY = sim?.map?.getHeightAtWorld ? sim.map.getHeightAtWorld(wx, wz) : disaster.groundY || 0;
     disaster.groundY = groundY;
 
     // Stage 2 camera shake: main seismic impact
@@ -595,9 +580,7 @@ export class DisasterSystem {
     // Sculpt massive 11.5-radius crater
     sim?.createCrater?.(wx, wz, ORBITAL_CRATER_RADIUS, ORBITAL_CRATER_DEPTH);
 
-    const postCraterY = sim?.map?.getHeightAtWorld
-      ? sim.map.getHeightAtWorld(wx, wz)
-      : groundY - 1.5;
+    const postCraterY = sim?.map?.getHeightAtWorld ? sim.map.getHeightAtWorld(wx, wz) : groundY - 1.5;
 
     // Spawn permanent 3-piece crashedHulk landmark
     const yaw = disaster.entryAngle;
@@ -616,7 +599,7 @@ export class DisasterSystem {
         {
           part: 'crashed_hulk_bow',
           x: clamp(wx + fwdX * 4.8, 3, WORLD_SIZE - 3),
-          y: postCraterY - 0.30,
+          y: postCraterY - 0.3,
           z: clamp(wz + fwdZ * 4.8, 3, WORLD_SIZE - 3),
           yaw: yaw + 0.08,
           pitch: -0.22,
@@ -630,7 +613,7 @@ export class DisasterSystem {
           z: wz,
           yaw,
           pitch: -0.08,
-          roll: -0.10,
+          roll: -0.1,
           scale: 1.0,
         },
         {
@@ -638,7 +621,7 @@ export class DisasterSystem {
           x: clamp(wx - fwdX * 5.0, 3, WORLD_SIZE - 3),
           y: postCraterY + 0.25,
           z: clamp(wz - fwdZ * 5.0, 3, WORLD_SIZE - 3),
-          yaw: yaw - 0.10,
+          yaw: yaw - 0.1,
           pitch: 0.18,
           roll: 0.08,
           scale: 1.0,
@@ -888,9 +871,7 @@ export class DisasterSystem {
     let targetUnit = null;
 
     // Prefer tall spires, power plants, radar, or world landmarks
-    const tallBuildings = (sim.buildings || []).filter(
-      (b) => b && b.hp > 0 && TALL_TARGET_TYPES.has(b.type)
-    );
+    const tallBuildings = (sim.buildings || []).filter((b) => b && b.hp > 0 && TALL_TARGET_TYPES.has(b.type));
     const landmarks = (sim.world?.techLandmarks || []).filter((l) => l && Number.isFinite(l.x));
 
     if (tallBuildings.length > 0 && this._rand() < 0.72) {
@@ -911,9 +892,7 @@ export class DisasterSystem {
       }
     }
 
-    const groundY = sim.map?.getHeightAtWorld
-      ? sim.map.getHeightAtWorld(targetX, targetZ)
-      : 0;
+    const groundY = sim.map?.getHeightAtWorld ? sim.map.getHeightAtWorld(targetX, targetZ) : 0;
     const strikeY = targetBuilding ? groundY + 3.2 : groundY + 0.4;
     const skyY = strikeY + 42.0;
     const skyX = clamp(targetX + this._randRange(-8, 8), 2, WORLD_SIZE - 2);
@@ -1094,16 +1073,23 @@ export class DisasterSystem {
 
       const tile = sim.map?.worldToTile
         ? sim.map.worldToTile(u.x, u.z)
-        : { tx: clamp(Math.floor(u.x / TILE_SIZE), 0, MAP_SIZE - 1), tz: clamp(Math.floor(u.z / TILE_SIZE), 0, MAP_SIZE - 1) };
+        : {
+            tx: clamp(Math.floor(u.x / TILE_SIZE), 0, MAP_SIZE - 1),
+            tz: clamp(Math.floor(u.z / TILE_SIZE), 0, MAP_SIZE - 1),
+          };
       const idx = tile.tz * MAP_SIZE + tile.tx;
       const biome = sim.map?.biomes ? sim.map.biomes[idx] : BIOME.DIRT;
       const elevation = sim.map?.getHeightAtWorld
         ? sim.map.getHeightAtWorld(u.x, u.z)
-        : (sim.map?.heights ? sim.map.heights[idx] : 0);
+        : sim.map?.heights
+          ? sim.map.heights[idx]
+          : 0;
 
       const inFloodTile =
         biome === BIOME.SEEP ||
-        (biome !== BIOME.CONCRETE && biome !== BIOME.ASPHALT && (biome === BIOME.MARSH || elevation < this._seepBaseHeight + 0.9));
+        (biome !== BIOME.CONCRETE &&
+          biome !== BIOME.ASPHALT &&
+          (biome === BIOME.MARSH || elevation < this._seepBaseHeight + 0.9));
 
       if (!inFloodTile) {
         u.takingAcidSurge = false;
@@ -1148,13 +1134,12 @@ export class DisasterSystem {
         const moist = moisture ? moisture[idx] : 0;
         const nearSeep =
           moist >= 0.42 ||
-          (biomes && (
-            biomes[idx] === BIOME.MARSH ||
-            biomes[idx - 1] === BIOME.SEEP ||
-            biomes[idx + 1] === BIOME.SEEP ||
-            biomes[idx - MAP_SIZE] === BIOME.SEEP ||
-            biomes[idx + MAP_SIZE] === BIOME.SEEP
-          ));
+          (biomes &&
+            (biomes[idx] === BIOME.MARSH ||
+              biomes[idx - 1] === BIOME.SEEP ||
+              biomes[idx + 1] === BIOME.SEEP ||
+              biomes[idx - MAP_SIZE] === BIOME.SEEP ||
+              biomes[idx + MAP_SIZE] === BIOME.SEEP));
 
         if (!nearSeep) continue;
 
@@ -1168,7 +1153,12 @@ export class DisasterSystem {
 
           // Try sprouting 1 adjacent tile
           if (this._rand() < 0.35) {
-            const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+            const dirs = [
+              [-1, 0],
+              [1, 0],
+              [0, -1],
+              [0, 1],
+            ];
             const [dx, dz] = dirs[this._randInt(0, 3)];
             const nx = tx + dx;
             const nz = tz + dz;
@@ -1203,7 +1193,9 @@ export class DisasterSystem {
       for (let i = 0; i < map.seepNodes.length; i++) {
         const node = map.seepNodes[i];
         if (typeof sim.pushEffect === 'function') {
-          const w = map.tileToWorld ? map.tileToWorld(node.tx, node.tz) : { x: (node.tx + 0.5) * TILE_SIZE, z: (node.tz + 0.5) * TILE_SIZE };
+          const w = map.tileToWorld
+            ? map.tileToWorld(node.tx, node.tz)
+            : { x: (node.tx + 0.5) * TILE_SIZE, z: (node.tz + 0.5) * TILE_SIZE };
           sim.pushEffect({
             type: 'spore_pulse',
             x: w.x,
@@ -1549,7 +1541,9 @@ export class DisasterSystem {
     }
     this.nextDisasterTimer = Number.isFinite(data.nextDisasterTimer)
       ? data.nextDisasterTimer
-      : (this.mode === 'off' ? Infinity : this._rollNextDelay(true));
+      : this.mode === 'off'
+        ? Infinity
+        : this._rollNextDelay(true);
     this.activeDisaster = data.activeDisaster ? JSON.parse(JSON.stringify(data.activeDisaster)) : null;
     this.skyTint = data.skyTint || 'none';
     this.skyTintIntensity = Number.isFinite(data.skyTintIntensity) ? data.skyTintIntensity : 0;
@@ -1566,7 +1560,7 @@ export class DisasterSystem {
       : [];
     this.history = Array.isArray(data.history) ? data.history.map((h) => ({ ...h })) : [];
     this._nextDisasterId = data.nextDisasterId || (this.activeDisaster?.id ? this.activeDisaster.id + 1 : 1);
-    this._nextHulkId = data.nextHulkId || (this.crashedHulks.length + 1);
+    this._nextHulkId = data.nextHulkId || this.crashedHulks.length + 1;
     this._lastAutoType = data.lastAutoType || null;
     this._stormStrikeTimer = Number.isFinite(data.stormStrikeTimer) ? data.stormStrikeTimer : 1.0;
     this._surgePulseTimer = Number.isFinite(data.surgePulseTimer) ? data.surgePulseTimer : 1.0;

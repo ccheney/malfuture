@@ -16,21 +16,8 @@
 import { TILE_SIZE, MAP_SIZE, clamp, lerp, Mat4 } from './math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { buildExpansionModels } from '../assets/expansionModels.js';
-import {
-  VERTEX_STRIDE_FLOATS,
-  compileProgram,
-  uploadMesh,
-  destroyMesh,
-  createDynamicBuffer,
-} from './gl.js';
-import {
-  SHADOW_DEPTH_VS,
-  SHADOW_DEPTH_FS,
-  MESH_CEL_VS,
-  MESH_CEL_FS,
-  FX_OVERLAY_VS,
-  FX_OVERLAY_FS,
-} from './shaders.js';
+import { VERTEX_STRIDE_FLOATS, compileProgram, uploadMesh, destroyMesh, createDynamicBuffer } from './gl.js';
+import { SHADOW_DEPTH_VS, SHADOW_DEPTH_FS, MESH_CEL_VS, MESH_CEL_FS, FX_OVERLAY_VS, FX_OVERLAY_FS } from './shaders.js';
 
 const MAX_EXP_PARTICLES = 360;
 
@@ -111,7 +98,7 @@ export class ExpansionRenderer {
   setModelLibrary(modelLib) {
     this.modelLib = modelLib;
     const source = modelLib?.expansion || modelLib || null;
-    const cpuFallback = (!source || !source.singularity_core) ? buildExpansionModels() : null;
+    const cpuFallback = !source || !source.singularity_core ? buildExpansionModels() : null;
     const merged = cpuFallback ? { ...cpuFallback, ...(source || {}) } : source;
 
     this.models = {};
@@ -119,7 +106,16 @@ export class ExpansionRenderer {
 
     for (const [key, item] of Object.entries(merged)) {
       if (!item) continue;
-      if (key === 'buildings' || key === 'units' || key === 'buildingsByFaction' || key === 'unitsByFaction' || key === 'crystals' || key === 'props' || key === 'ambient' || key === 'debris') {
+      if (
+        key === 'buildings' ||
+        key === 'units' ||
+        key === 'buildingsByFaction' ||
+        key === 'unitsByFaction' ||
+        key === 'crystals' ||
+        key === 'props' ||
+        key === 'ambient' ||
+        key === 'debris'
+      ) {
         continue;
       }
       const norm = this._normalizeModel(item);
@@ -154,9 +150,19 @@ export class ExpansionRenderer {
     }
     if (item.parts && typeof item.parts === 'object') {
       const order = {
-        body: 0, turret: 1, barrel: 2, legL: 3, legR: 4,
-        ring: 5, ringInner: 6, dish: 7, crane: 8, radar: 9,
-        turbine: 10, crystal: 11, holo: 12,
+        body: 0,
+        turret: 1,
+        barrel: 2,
+        legL: 3,
+        legR: 4,
+        ring: 5,
+        ringInner: 6,
+        dish: 7,
+        crane: 8,
+        radar: 9,
+        turbine: 10,
+        crystal: 11,
+        holo: 12,
       };
       const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
       const parts = entries.map(([role, part]) => uploadPart(role, part)).filter(Boolean);
@@ -256,9 +262,15 @@ export class ExpansionRenderer {
     if (this.renderer && typeof this.renderer._computeNormalMat3 === 'function') {
       return this.renderer._computeNormalMat3(m);
     }
-    const a00 = m[0], a01 = m[1], a02 = m[2];
-    const a10 = m[4], a11 = m[5], a12 = m[6];
-    const a20 = m[8], a21 = m[9], a22 = m[10];
+    const a00 = m[0],
+      a01 = m[1],
+      a02 = m[2];
+    const a10 = m[4],
+      a11 = m[5],
+      a12 = m[6];
+    const a20 = m[8],
+      a21 = m[9],
+      a22 = m[10];
     const b01 = a22 * a11 - a12 * a21;
     const b11 = -a22 * a10 + a12 * a20;
     const b21 = a21 * a10 - a11 * a20;
@@ -285,8 +297,8 @@ export class ExpansionRenderer {
     if (this.renderer && typeof this.renderer._computeAmbientCullBounds === 'function') {
       return this.renderer._computeAmbientCullBounds(camera);
     }
-    const cx = camera?.targetX ?? (MAP_SIZE * TILE_SIZE * 0.5);
-    const cz = camera?.targetZ ?? (MAP_SIZE * TILE_SIZE * 0.5);
+    const cx = camera?.targetX ?? MAP_SIZE * TILE_SIZE * 0.5;
+    const cz = camera?.targetZ ?? MAP_SIZE * TILE_SIZE * 0.5;
     const span = Math.max(58.0, (camera?.height || 44.0) * 1.65);
     return { minX: cx - span, maxX: cx + span, minZ: cz - span, maxZ: cz + span };
   }
@@ -324,7 +336,8 @@ export class ExpansionRenderer {
     const camera = ctx?.camera || null;
     const bounds = camera ? this._computeCullBounds(camera) : { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
     const { minX, maxX, minZ, maxZ } = bounds;
-    const inBounds = (wx, wz, pad = 6.0) => wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+    const inBounds = (wx, wz, pad = 6.0) =>
+      wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
 
     const items = [];
     let objIdx = 1;
@@ -361,7 +374,8 @@ export class ExpansionRenderer {
     };
 
     // 1. Singularity Cores & Sockets
-    const relics = sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
+    const relics =
+      sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
     for (let i = 0; i < relics.length; i++) {
       const r = relics[i];
       if (!r) continue;
@@ -436,7 +450,7 @@ export class ExpansionRenderer {
         const dropY = groundY + (1.0 - prog) * 34.0;
         pushMesh('supply_drop_pod', wx, dropY, wz, {
           scale: 1.0,
-          yaw: c.yaw ?? (i * 1.1),
+          yaw: c.yaw ?? i * 1.1,
           emissiveBoost: 1.65,
         });
       } else {
@@ -449,8 +463,8 @@ export class ExpansionRenderer {
         const mKey = modelMap[c.type] || 'supply_drop_pod';
         pushMesh(mKey, wx, groundY, wz, {
           scale: 1.0,
-          yaw: c.yaw ?? (i * 0.9),
-          emissiveBoost: c.decoyArmed ? (1.2 + 0.8 * Math.sin(time * 18)) : 1.15,
+          yaw: c.yaw ?? i * 0.9,
+          emissiveBoost: c.decoyArmed ? 1.2 + 0.8 * Math.sin(time * 18) : 1.15,
         });
       }
     }
@@ -518,7 +532,7 @@ export class ExpansionRenderer {
       const wy = sr.y ?? this._sampleHeight(sim, wx, wz);
       const owner = sr.owner ?? sr.team ?? -1;
       pushMesh('sacred_resonator', wx, wy, wz, {
-        yaw: sr.yaw ?? (i * 0.7),
+        yaw: sr.yaw ?? i * 0.7,
         team: owner,
         emissiveBoost: owner >= 0 ? 1.55 : 0.95,
         entity: sr,
@@ -611,7 +625,7 @@ export class ExpansionRenderer {
         for (let cIdx = 1; cIdx <= 2; cIdx++) {
           const cx = tx - fx * (cIdx * 4.4);
           const cz = tz - fz * (cIdx * 4.4);
-          const cy = (this._sampleHeight(sim, cx, cz)) + (train.derailed ? 0.05 : 0.35);
+          const cy = this._sampleHeight(sim, cx, cz) + (train.derailed ? 0.05 : 0.35);
           pushMesh('maglev_train', cx, cy, cz, {
             yaw,
             rz: derailedRoll * (cIdx % 2 === 0 ? -0.7 : 0.8),
@@ -662,7 +676,7 @@ export class ExpansionRenderer {
               yaw,
               scale: [1.0, 1.0, szScale],
               team: br.state === 'holo' ? (br.owner ?? -1) : -1,
-              emissiveBoost: br.state === 'holo' ? (1.35 + 0.25 * Math.sin(time * 4.5 + s)) : 0.85,
+              emissiveBoost: br.state === 'holo' ? 1.35 + 0.25 * Math.sin(time * 4.5 + s) : 0.85,
               castShadow: br.state !== 'holo',
             });
           }
@@ -686,7 +700,7 @@ export class ExpansionRenderer {
     if (dVis) {
       const fp = dVis.freighterPos || dVis.orbitalFreighter || null;
       if (fp && fp.x !== undefined && fp.z !== undefined) {
-        const fy = fp.y ?? (this._sampleHeight(sim, fp.x, fp.z) + 12.0);
+        const fy = fp.y ?? this._sampleHeight(sim, fp.x, fp.z) + 12.0;
         pushMesh('orbital_freighter', fp.x, fy, fp.z, {
           rx: fp.pitch ?? -0.44,
           yaw: fp.yaw ?? 0.65,
@@ -696,7 +710,10 @@ export class ExpansionRenderer {
         });
       }
 
-      const rawHulks = dVis.crashedHulks || dVis.hulks || (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
+      const rawHulks =
+        dVis.crashedHulks ||
+        dVis.hulks ||
+        (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
       for (let i = 0; i < rawHulks.length; i++) {
         const h = rawHulks[i];
         if (!h) continue;
@@ -707,7 +724,13 @@ export class ExpansionRenderer {
             const px = pc.x ?? pc.wx ?? h.x ?? 0;
             const pz = pc.z ?? pc.wz ?? h.z ?? 0;
             if (!inBounds(px, pz, 16.0)) continue;
-            const mKey = this.models[pc.model || pc.type] ? (pc.model || pc.type) : (pIdx === 0 ? 'crashed_hulk_bow' : pIdx === 1 ? 'crashed_hulk_mid' : 'crashed_hulk_stern');
+            const mKey = this.models[pc.model || pc.type]
+              ? pc.model || pc.type
+              : pIdx === 0
+                ? 'crashed_hulk_bow'
+                : pIdx === 1
+                  ? 'crashed_hulk_mid'
+                  : 'crashed_hulk_stern';
             pushMesh(mKey, px, (pc.y ?? this._sampleHeight(sim, px, pz)) - 0.16, pz, {
               yaw: pc.yaw ?? h.yaw ?? 0,
               emissiveBoost: 1.4,
@@ -718,12 +741,14 @@ export class ExpansionRenderer {
         const hx = h.x ?? h.wx ?? 0;
         const hz = h.z ?? h.wz ?? 0;
         if (!inBounds(hx, hz, 16.0)) continue;
-        const yaw = h.yaw ?? (0.55 + i * 0.8);
+        const yaw = h.yaw ?? 0.55 + i * 0.8;
         const fx = Math.sin(yaw);
         const fz = Math.cos(yaw);
         const hyMid = h.y ?? this._sampleHeight(sim, hx, hz);
-        const bowX = hx + fx * 4.4, bowZ = hz + fz * 4.4;
-        const sternX = hx - fx * 4.5, sternZ = hz - fz * 4.5;
+        const bowX = hx + fx * 4.4,
+          bowZ = hz + fz * 4.4;
+        const sternX = hx - fx * 4.5,
+          sternZ = hz - fz * 4.5;
 
         pushMesh('crashed_hulk_stern', sternX, this._sampleHeight(sim, sternX, sternZ) - 0.15, sternZ, {
           yaw: yaw - 0.12,
@@ -746,8 +771,12 @@ export class ExpansionRenderer {
   _computePartMatrix(out, parentMat, part, item, time) {
     const role = part.role || 'body';
     const pivot = part.pivot || [0, 0, 0];
-    let rx = 0, ry = 0, rz = 0;
-    let tx = 0, ty = 0, tz = 0;
+    let rx = 0,
+      ry = 0,
+      rz = 0;
+    let tx = 0,
+      ty = 0,
+      tz = 0;
     const entity = item.entity;
 
     if (item.modelKey === 'singularity_core') {
@@ -859,7 +888,8 @@ export class ExpansionRenderer {
       if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
       if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
       if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
-      if (u.uEntitySnow) gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
+      if (u.uEntitySnow)
+        gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
       if (u.uTint) gl.uniform3fv(u.uTint, item.tint);
 
       const parts = item.model.parts;
@@ -921,10 +951,70 @@ export class ExpansionRenderer {
       return;
     }
     this._ensureFxCapacity(4, 6);
-    const v0 = this._pushFxVert(p0[0], p0[1], p0[2], 0, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v1 = this._pushFxVert(p1[0], p1[1], p1[2], 1, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v2 = this._pushFxVert(p2[0], p2[1], p2[2], 1, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v3 = this._pushFxVert(p3[0], p3[1], p3[2], 0, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v0 = this._pushFxVert(
+      p0[0],
+      p0[1],
+      p0[2],
+      0,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v1 = this._pushFxVert(
+      p1[0],
+      p1[1],
+      p1[2],
+      1,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v2 = this._pushFxVert(
+      p2[0],
+      p2[1],
+      p2[2],
+      1,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v3 = this._pushFxVert(
+      p3[0],
+      p3[1],
+      p3[2],
+      0,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
     const idx = this._fxIndices;
     idx[this._fxIndexCount++] = v0;
     idx[this._fxIndexCount++] = v1;
@@ -945,16 +1035,26 @@ export class ExpansionRenderer {
       [ax + px, ay, az + pz],
       [bx + px, by, bz + pz],
       [bx - px, by, bz - pz],
-      col, emissive, alpha, 0.0, skipDepth,
+      col,
+      emissive,
+      alpha,
+      0.0,
+      skipDepth
     );
   }
 
   _pushBeamRibbon(ax, ay, az, bx, by, bz, halfW, camera, col, emissive, alpha, skipDepth = 0) {
     const v = camera?.view;
-    let sx = 0, sy = 0, sz = 0;
+    let sx = 0,
+      sy = 0,
+      sz = 0;
     if (v) {
-      const fx = -v[2], fy = -v[6], fz = -v[10];
-      const dx = bx - ax, dy = by - ay, dz = bz - az;
+      const fx = -v[2],
+        fy = -v[6],
+        fz = -v[10];
+      const dx = bx - ax,
+        dy = by - ay,
+        dz = bz - az;
       sx = dy * fz - dz * fy;
       sy = dz * fx - dx * fz;
       sz = dx * fy - dy * fx;
@@ -970,20 +1070,32 @@ export class ExpansionRenderer {
       [ax + sx, ay + sy, az + sz],
       [bx + sx, by + sy, bz + sz],
       [bx - sx, by - sy, bz - sz],
-      col, emissive, alpha, 0.0, skipDepth,
+      col,
+      emissive,
+      alpha,
+      0.0,
+      skipDepth
     );
   }
 
   _pushBillboard(cx, cy, cz, hw, hh, camera, col, emissive, alpha, mode, skipDepth = 0) {
     const v = camera?.view;
-    const rx = v ? v[0] : 1, ry = v ? v[4] : 0, rz = v ? v[8] : 0;
-    const ux = v ? v[1] : 0, uy = v ? v[5] : 1, uz = v ? v[9] : 0;
+    const rx = v ? v[0] : 1,
+      ry = v ? v[4] : 0,
+      rz = v ? v[8] : 0;
+    const ux = v ? v[1] : 0,
+      uy = v ? v[5] : 1,
+      uz = v ? v[9] : 0;
     this._pushFxQuad(
       [cx - rx * hw - ux * hh, cy - ry * hw - uy * hh, cz - rz * hw - uz * hh],
       [cx + rx * hw - ux * hh, cy + ry * hw - uy * hh, cz + rz * hw - uz * hh],
       [cx + rx * hw + ux * hh, cy + ry * hw + uy * hh, cz + rz * hw + uz * hh],
       [cx - rx * hw + ux * hh, cy - ry * hw + uy * hh, cz - rz * hw + uz * hh],
-      col, emissive, alpha, mode, skipDepth,
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth
     );
   }
 
@@ -999,7 +1111,11 @@ export class ExpansionRenderer {
       [cx + hx, baseY, cz + hz],
       [cx + hx, baseY + height, cz + hz],
       [cx - hx, baseY + height, cz - hz],
-      col, emissive, alpha, 6.0, skipDepth,
+      col,
+      emissive,
+      alpha,
+      6.0,
+      skipDepth
     );
   }
 
@@ -1009,7 +1125,11 @@ export class ExpansionRenderer {
       [cx + radius, cy, cz - radius],
       [cx + radius, cy, cz + radius],
       [cx - radius, cy, cz + radius],
-      col, emissive, alpha, 3.0, skipDepth,
+      col,
+      emissive,
+      alpha,
+      3.0,
+      skipDepth
     );
   }
 
@@ -1019,7 +1139,13 @@ export class ExpansionRenderer {
       [cx + radius, cy, cz - radius],
       [cx + radius, cy, cz + radius],
       [cx - radius, cy, cz + radius],
-      col, emissive, alpha, mode, skipDepth, paramY, paramZ,
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
     );
   }
 
@@ -1042,7 +1168,7 @@ export class ExpansionRenderer {
         // Descending freighter plasma wake & smoke trail
         const fp = dVis.freighterPos || dVis.orbitalFreighter || null;
         if (fp && fp.x !== undefined && fp.z !== undefined) {
-          const fy = fp.y ?? (this._sampleHeight(sim, fp.x, fp.z) + 12.0);
+          const fy = fp.y ?? this._sampleHeight(sim, fp.x, fp.z) + 12.0;
           for (let k = 0; k < 3; k++) {
             const smoke = k === 0;
             this._spawnParticle({
@@ -1056,7 +1182,7 @@ export class ExpansionRenderer {
               endSize: smoke ? 3.8 : 0.25,
               life: smoke ? 1.8 : 0.65,
               maxLife: smoke ? 1.8 : 0.65,
-              col: smoke ? [0.20, 0.21, 0.25] : [1.0, 0.52, 0.14],
+              col: smoke ? [0.2, 0.21, 0.25] : [1.0, 0.52, 0.14],
               emissive: smoke ? 0.0 : 2.1,
               alpha: smoke ? 0.72 : 0.95,
               mode: smoke ? 2.0 : 1.0,
@@ -1065,7 +1191,10 @@ export class ExpansionRenderer {
         }
 
         // Persistent 3-piece crashed hulk billowing smoke & reactor embers
-        const hulks = dVis.crashedHulks || dVis.hulks || (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
+        const hulks =
+          dVis.crashedHulks ||
+          dVis.hulks ||
+          (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
         for (let i = 0; i < hulks.length; i++) {
           const h = hulks[i];
           if (!h) continue;
@@ -1084,7 +1213,7 @@ export class ExpansionRenderer {
               endSize: 3.1,
               life: 2.2,
               maxLife: 2.2,
-              col: [0.18, 0.20, 0.24],
+              col: [0.18, 0.2, 0.24],
               emissive: 0.0,
               alpha: 0.58,
               mode: 2.0,
@@ -1140,10 +1269,12 @@ export class ExpansionRenderer {
 
     const bounds = camera ? this._computeCullBounds(camera) : { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
     const { minX, maxX, minZ, maxZ } = bounds;
-    const inBounds = (wx, wz, pad = 12.0) => wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+    const inBounds = (wx, wz, pad = 12.0) =>
+      wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
 
     // 1. Singularity Cores: Rotating diamond energy sigil + orbiting motes + tall holo-beacon
-    const relics = sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
+    const relics =
+      sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
     for (let i = 0; i < relics.length; i++) {
       const r = relics[i];
       if (!r) continue;
@@ -1162,28 +1293,79 @@ export class ExpansionRenderer {
         this._pushGroundGlyph(wx, wy, wz, 2.55 * pulse, haloCol, 2.0, 0.95, 9.0, 1, 1.0, i * 1.3);
         this._pushVerticalColumn(wx, wy, wz, 24.0, 0.65 * pulse, camera, haloCol, 2.0, 0.48, 1);
         this._pushVerticalColumn(wx, wy, wz, 24.0, 0.28, camera, [1.0, 0.96, 0.78], 2.4, 0.76, 1);
-        this._pushBillboard(wx, wy + 4.8 + Math.sin(time * 3.5) * 0.3, wz, 0.95, 0.95, camera, haloCol, 2.3, 0.95, 1.0, 1);
+        this._pushBillboard(
+          wx,
+          wy + 4.8 + Math.sin(time * 3.5) * 0.3,
+          wz,
+          0.95,
+          0.95,
+          camera,
+          haloCol,
+          2.3,
+          0.95,
+          1.0,
+          1
+        );
         for (let m = 0; m < 3; m++) {
           const ang = time * 2.6 + (m * Math.PI * 2) / 3 + i;
           const my = wy + 0.8 + ((time * 1.4 + m * 1.1) % 3.2);
-          this._pushBillboard(wx + Math.cos(ang) * 1.35, my, wz + Math.sin(ang) * 1.35, 0.26, 0.26, camera, [0.45, 0.98, 1.0], 2.2, 0.88, 1.0, 1);
+          this._pushBillboard(
+            wx + Math.cos(ang) * 1.35,
+            my,
+            wz + Math.sin(ang) * 1.35,
+            0.26,
+            0.26,
+            camera,
+            [0.45, 0.98, 1.0],
+            2.2,
+            0.88,
+            1.0,
+            1
+          );
         }
       } else if (!r.socketBuildingId && (r.exposed || this._isExplored(sim, wx, wz))) {
         const wy = this._sampleHeight(sim, wx, wz) + 0.14;
         const pulse = 0.75 + 0.25 * Math.sin(time * 4.2 + i);
-        const beaconCol = [1.0, 0.82, 0.30];
+        const beaconCol = [1.0, 0.82, 0.3];
         const sd = r.exposed ? 1 : 0;
-        this._pushGroundGlyph(wx, wy, wz, 2.25 + 0.22 * Math.sin(time * 3.0), beaconCol, 1.65, 0.9, 9.0, sd, 0.0, i * 1.3);
+        this._pushGroundGlyph(
+          wx,
+          wy,
+          wz,
+          2.25 + 0.22 * Math.sin(time * 3.0),
+          beaconCol,
+          1.65,
+          0.9,
+          9.0,
+          sd,
+          0.0,
+          i * 1.3
+        );
         this._pushVerticalColumn(wx, wy, wz, 18.0, 0.45 * pulse, camera, beaconCol, 1.7, 0.36, sd);
         this._pushVerticalColumn(wx, wy, wz, 18.0, 0.18, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.62, sd);
         for (let m = 0; m < 3; m++) {
           const ang = time * 1.85 + (m * Math.PI * 2) / 3 + i;
           const my = wy + 0.6 + ((time * 0.95 + m * 1.1) % 3.2);
-          this._pushBillboard(wx + Math.cos(ang) * 1.25, my, wz + Math.sin(ang) * 1.25, 0.22, 0.22, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.85, 1.0, sd);
+          this._pushBillboard(
+            wx + Math.cos(ang) * 1.25,
+            my,
+            wz + Math.sin(ang) * 1.25,
+            0.22,
+            0.22,
+            camera,
+            PALETTE.vitrix.voltaicCore,
+            2.1,
+            0.85,
+            1.0,
+            sd
+          );
         }
       } else if (r.socketBuildingId != null && (r.exposed || this._isExplored(sim, wx, wz))) {
         const b = (sim?.buildings || []).find((bd) => bd && bd.id === r.socketBuildingId && bd.hp > 0);
-        if (b) { wx = b.x ?? wx; wz = b.z ?? wz; }
+        if (b) {
+          wx = b.x ?? wx;
+          wz = b.z ?? wz;
+        }
         const wy = this._sampleHeight(sim, wx, wz) + 2.8;
         const tCol = this._getTeamColors(sim, r.socketTeam ?? b?.team ?? 0).secondary;
         this._pushVerticalColumn(wx, wy, wz, 14.0, 0.32, camera, tCol, 1.8, 0.42, 0);
@@ -1203,11 +1385,25 @@ export class ExpansionRenderer {
       if (isFalling) {
         const prog = clamp(c.fallProgress ?? 0.5, 0, 1);
         const dropY = groundY + (1.0 - prog) * 34.0;
-        this._pushGroundGlyph(wx, groundY, wz, 2.1 * (1.2 - prog * 0.4), [1.0, 0.58, 0.16], 1.8, 0.92, 10.0, 1, 1.0, i * 0.9);
+        this._pushGroundGlyph(
+          wx,
+          groundY,
+          wz,
+          2.1 * (1.2 - prog * 0.4),
+          [1.0, 0.58, 0.16],
+          1.8,
+          0.92,
+          10.0,
+          1,
+          1.0,
+          i * 0.9
+        );
         this._pushBeamRibbon(wx, dropY + 1.2, wz, wx, dropY + 14.0, wz, 0.45, camera, [1.0, 0.52, 0.14], 2.0, 0.78, 0);
       } else if (this._isExplored(sim, wx, wz)) {
         const col = c.decoyArmed
-          ? ((Math.sin(time * 18) > 0) ? PALETTE.fx.attackRed : PALETTE.vitrix.voltaicCore)
+          ? Math.sin(time * 18) > 0
+            ? PALETTE.fx.attackRed
+            : PALETTE.vitrix.voltaicCore
           : c.type === 'alloy_pallet'
             ? PALETTE.fx.gold
             : c.type === 'vitrix_canister' || c.type === 'nano_kit'
@@ -1215,7 +1411,19 @@ export class ExpansionRenderer {
               : PALETTE.vitrix.voltaicCore;
         const r = 1.45 + 0.12 * Math.sin(time * 4.5 + i);
         this._pushGroundGlyph(wx, groundY, wz, r, col, 1.45, 0.84, 10.0, 0, 0.0, i * 0.9);
-        this._pushBillboard(wx, groundY + 1.35 + Math.sin(time * 3.5 + i) * 0.25, wz, 0.36, 0.36, camera, col, 1.85, 0.85, 1.0, 0);
+        this._pushBillboard(
+          wx,
+          groundY + 1.35 + Math.sin(time * 3.5 + i) * 0.25,
+          wz,
+          0.36,
+          0.36,
+          camera,
+          col,
+          1.85,
+          0.85,
+          1.0,
+          0
+        );
       }
     }
 
@@ -1235,7 +1443,18 @@ export class ExpansionRenderer {
         const rot = time * 0.22 + seed;
         for (let k = 0; k < 6; k++) {
           const ang = rot + (k * Math.PI) / 3;
-          this._pushVerticalColumn(wx + Math.cos(ang) * 2.35, wy, wz + Math.sin(ang) * 2.35, 1.4, 0.10, camera, col, 1.8, 0.48, 0);
+          this._pushVerticalColumn(
+            wx + Math.cos(ang) * 2.35,
+            wy,
+            wz + Math.sin(ang) * 2.35,
+            1.4,
+            0.1,
+            camera,
+            col,
+            1.8,
+            0.48,
+            0
+          );
         }
       }
     }
@@ -1277,13 +1496,36 @@ export class ExpansionRenderer {
       const col = owned ? this._getTeamColors(sim, owner).primary : PALETTE.vitrix.voltaicCore;
       const pulse = 0.78 + 0.22 * Math.sin(time * 3.8 + i);
       // Monumental Sacred Resonator sky beam + 8-point celestial star rune + ascending harmonic motes
-      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, (owned ? 1.15 : 0.65) * pulse, camera, col, 1.85, owned ? 0.58 : 0.34, 0);
-      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, 0.30, camera, [1.0, 0.98, 0.88], 2.2, owned ? 0.78 : 0.45, 0);
+      this._pushVerticalColumn(
+        wx,
+        wy + 2.4,
+        wz,
+        34.0,
+        (owned ? 1.15 : 0.65) * pulse,
+        camera,
+        col,
+        1.85,
+        owned ? 0.58 : 0.34,
+        0
+      );
+      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, 0.3, camera, [1.0, 0.98, 0.88], 2.2, owned ? 0.78 : 0.45, 0);
       this._pushGroundGlyph(wx, wy, wz, 4.15 * pulse, col, 1.55, 0.9, 13.0, 0, owned ? 1.0 : 0.0, i * 1.7);
       for (let m = 0; m < 4; m++) {
         const ang = time * 1.35 + (m * Math.PI) / 2 + i;
         const spiralH = 1.5 + ((time * 2.4 + m * 3.1) % 12.5);
-        this._pushBillboard(wx + Math.cos(ang) * 1.5, wy + spiralH, wz + Math.sin(ang) * 1.5, 0.28, 0.28, camera, [1.0, 0.96, 0.80], 2.1, 0.85, 1.0, 0);
+        this._pushBillboard(
+          wx + Math.cos(ang) * 1.5,
+          wy + spiralH,
+          wz + Math.sin(ang) * 1.5,
+          0.28,
+          0.28,
+          camera,
+          [1.0, 0.96, 0.8],
+          2.1,
+          0.85,
+          1.0,
+          0
+        );
       }
     }
 
@@ -1303,13 +1545,17 @@ export class ExpansionRenderer {
       const wave = Math.sin(time * 6.5 + i) * 0.14;
       this._pushFxQuad(
         [wx - 1.15, wy + 2.82, wz - 1.15],
-        [wx - 0.15, wy + 2.80 + wave, wz - 1.15 + wave * 0.5],
+        [wx - 0.15, wy + 2.8 + wave, wz - 1.15 + wave * 0.5],
         [wx - 0.15, wy + 3.24 + wave, wz - 1.15 + wave * 0.5],
         [wx - 1.15, wy + 3.26, wz - 1.15],
-        tCol, 1.35, 0.95, 0.0, 0,
+        tCol,
+        1.35,
+        0.95,
+        0.0,
+        0
       );
-      const slitGlow = gs.firing || (gs.fireFlash > 0) ? 2.2 : 1.35;
-      const slitCol = gs.firing || (gs.fireFlash > 0) ? PALETTE.fx.explosionCore : tCol;
+      const slitGlow = gs.firing || gs.fireFlash > 0 ? 2.2 : 1.35;
+      const slitCol = gs.firing || gs.fireFlash > 0 ? PALETTE.fx.explosionCore : tCol;
       for (let s = 0; s < 4; s++) {
         const a = (s / 4) * Math.PI * 2;
         const sx = wx + Math.sin(a) * 1.76;
@@ -1333,7 +1579,8 @@ export class ExpansionRenderer {
         if (!inBounds((ax + bx) * 0.5, (az + bz) * 0.5, 42.0)) continue;
         const ay = this._sampleHeight(sim, ax, az) + 0.16;
         const by = this._sampleHeight(sim, bx, bz) + 0.16;
-        const dx = bx - ax, dz = bz - az;
+        const dx = bx - ax,
+          dz = bz - az;
         const len = Math.hypot(dx, dz) || 1;
         const rx = (-dz / len) * 0.56;
         const rz = (dx / len) * 0.56;
@@ -1350,12 +1597,21 @@ export class ExpansionRenderer {
       const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
       const ty = (train.y ?? this._sampleHeight(sim, tx, tz)) + 0.55;
       const yaw = train.yaw ?? 0;
-      const fx = Math.sin(yaw), fz = Math.cos(yaw);
+      const fx = Math.sin(yaw),
+        fz = Math.cos(yaw);
       if (!train.derailed) {
         this._pushGroundLine(
-          tx + fx * 2.5, ty, tz + fz * 2.5,
-          tx + fx * 7.5, ty - 0.25, tz + fz * 7.5,
-          0.42, PALETTE.fx.explosionCore, 1.8, 0.45, 0,
+          tx + fx * 2.5,
+          ty,
+          tz + fz * 2.5,
+          tx + fx * 7.5,
+          ty - 0.25,
+          tz + fz * 7.5,
+          0.42,
+          PALETTE.fx.explosionCore,
+          1.8,
+          0.45,
+          0
         );
       }
     }
@@ -1369,12 +1625,13 @@ export class ExpansionRenderer {
       const kz = br.kioskZ ?? (br.kioskTz !== undefined ? (br.kioskTz + 0.5) * TILE_SIZE : null);
       if (kx !== null && kz !== null && inBounds(kx, kz) && this._isExplored(sim, kx, kz)) {
         const ky = this._sampleHeight(sim, kx, kz) + 2.15;
-        const kCol = br.state === 'destroyed'
-          ? PALETTE.fx.gold
-          : br.state === 'holo'
-            ? PALETTE.vitrix.voltaicCore
-            : PALETTE.fx.selectGreen;
-        const pulse = br.state === 'destroyed' ? (0.65 + 0.35 * Math.sin(time * 8.0 + i)) : 0.7;
+        const kCol =
+          br.state === 'destroyed'
+            ? PALETTE.fx.gold
+            : br.state === 'holo'
+              ? PALETTE.vitrix.voltaicCore
+              : PALETTE.fx.selectGreen;
+        const pulse = br.state === 'destroyed' ? 0.65 + 0.35 * Math.sin(time * 8.0 + i) : 0.7;
         this._pushBillboard(kx, ky, kz, 0.45 * pulse, 0.45 * pulse, camera, kCol, 2.0, 0.9, 1.0, 0);
       }
     }
@@ -1401,27 +1658,37 @@ export class ExpansionRenderer {
         for (let k = 0; k < 4; k++) {
           const a = (k / 4) * Math.PI * 2 + time * 0.65;
           this._pushGroundLine(
-            wx + Math.cos(a) * (rad * 0.25), wy + 0.05, wz + Math.sin(a) * (rad * 0.25),
-            wx + Math.cos(a) * rad, wy + 0.05, wz + Math.sin(a) * rad,
-            0.22, warnCol, 1.9, 0.85 * urgency, 1,
+            wx + Math.cos(a) * (rad * 0.25),
+            wy + 0.05,
+            wz + Math.sin(a) * (rad * 0.25),
+            wx + Math.cos(a) * rad,
+            wy + 0.05,
+            wz + Math.sin(a) * rad,
+            0.22,
+            warnCol,
+            1.9,
+            0.85 * urgency,
+            1
           );
         }
 
         // Angled ballistic atmospheric corridor streak
-        const cx0 = wx - 22.0, cy0 = wy + 44.0, cz0 = wz - 18.0;
+        const cx0 = wx - 22.0,
+          cy0 = wy + 44.0,
+          cz0 = wz - 18.0;
         this._pushBeamRibbon(cx0, cy0, cz0, wx, wy, wz, 0.75 * urgency, camera, warnCol, 1.8, 0.45, 1);
         this._pushBeamRibbon(cx0, cy0, cz0, wx, wy, wz, 0.26, camera, amberCol, 2.3, 0.72, 1);
       }
 
       // Expanding orbital impact shockwave dome(s)
-      const shockList = Array.isArray(dVis.shockwaves) ? dVis.shockwaves : (dVis.shockwave ? [dVis.shockwave] : []);
+      const shockList = Array.isArray(dVis.shockwaves) ? dVis.shockwaves : dVis.shockwave ? [dVis.shockwave] : [];
       for (let shIdx = 0; shIdx < shockList.length; shIdx++) {
         const shock = shockList[shIdx];
         if (!shock || shock.x === undefined || shock.z === undefined) continue;
         const sx = shock.x;
         const sz = shock.z;
         const sy = this._sampleHeight(sim, sx, sz) + 0.2;
-        const t = clamp(shock.progress ?? (1.0 - (shock.life || 0) / Math.max(0.01, shock.maxLife || 1.5)), 0, 1);
+        const t = clamp(shock.progress ?? 1.0 - (shock.life || 0) / Math.max(0.01, shock.maxLife || 1.5), 0, 1);
         const fade = 1.0 - t;
         const maxR = shock.maxRadius || shock.radius || 22.0;
         const r = maxR * (0.15 + 0.85 * Math.sqrt(t));
@@ -1447,13 +1714,15 @@ export class ExpansionRenderer {
         const tx = b.x1 ?? b.targetX ?? b.x ?? 0;
         const tz = b.z1 ?? b.targetZ ?? b.z ?? 0;
         const ty = b.y1 ?? this._sampleHeight(sim, tx, tz);
-        const sx = b.x0 ?? (tx + (hash01(i * 7.1 + 3.0) - 0.5) * 9.0);
-        const sz = b.z0 ?? (tz + (hash01(i * 11.3 + 5.0) - 0.5) * 9.0);
-        const sy = b.y0 ?? (ty + 34.0);
-        const seed = b.seed ?? (i * 13.7 + Math.floor(time * 24));
+        const sx = b.x0 ?? tx + (hash01(i * 7.1 + 3.0) - 0.5) * 9.0;
+        const sz = b.z0 ?? tz + (hash01(i * 11.3 + 5.0) - 0.5) * 9.0;
+        const sy = b.y0 ?? ty + 34.0;
+        const seed = b.seed ?? i * 13.7 + Math.floor(time * 24);
 
         const segs = 8;
-        let px = sx, py = sy, pz = sz;
+        let px = sx,
+          py = sy,
+          pz = sz;
         for (let s = 1; s <= segs; s++) {
           const f = s / segs;
           const jAmp = s === segs ? 0 : 2.1 * (1.0 - f * 0.4);
@@ -1477,7 +1746,9 @@ export class ExpansionRenderer {
             this._pushBeamRibbon(nx, ny, nz, mx, my, mz, 0.12 * fade, camera, [0.68, 0.48, 1.0], 2.2, 0.85 * fade, 0);
             this._pushBeamRibbon(mx, my, mz, bx, by, bz, 0.07 * fade, camera, [0.85, 0.98, 1.0], 2.3, 0.72 * fade, 0);
           }
-          px = nx; py = ny; pz = nz;
+          px = nx;
+          py = ny;
+          pz = nz;
         }
         this._pushRing(tx, ty + 0.16, tz, 2.8 * (1.2 - fade * 0.4), [0.58, 0.92, 1.0], 2.2, fade * 0.9, 1);
       }

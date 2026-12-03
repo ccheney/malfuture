@@ -19,17 +19,17 @@ const M = {
   faction1: { color: PALETTE.factions.ironbloom.primary, specHatch: 0.62, emissive: 0.0, factionMask: 1.0 },
   faction2: { color: PALETTE.factions.ironbloom.secondary, specHatch: 0.58, emissive: 0.0, factionMask: 2.0 },
   factionAccent: { color: PALETTE.factions.ironbloom.accent, specHatch: 0.35, emissive: 0.0, factionMask: 3.0 },
-  cyanGlow: { color: PALETTE.vitrix.voltaicMid, specHatch: 0.80, emissive: 1.45, factionMask: 0.0 },
+  cyanGlow: { color: PALETTE.vitrix.voltaicMid, specHatch: 0.8, emissive: 1.45, factionMask: 0.0 },
   cyanSoft: { color: PALETTE.vitrix.voltaicDeep, specHatch: 0.65, emissive: 0.95, factionMask: 0.0 },
-  greenGlow: { color: PALETTE.vitrix.viridianMid, specHatch: 0.75, emissive: 1.20, factionMask: 0.0 },
-  amberGlow: { color: PALETTE.fx.explosionCore, specHatch: 0.60, emissive: 1.40, factionMask: 0.0 },
+  greenGlow: { color: PALETTE.vitrix.viridianMid, specHatch: 0.75, emissive: 1.2, factionMask: 0.0 },
+  amberGlow: { color: PALETTE.fx.explosionCore, specHatch: 0.6, emissive: 1.4, factionMask: 0.0 },
   orangeGlow: { color: PALETTE.fx.explosionOrange, specHatch: 0.55, emissive: 1.55, factionMask: 0.0 },
-  goldMetal: { color: PALETTE.fx.gold, specHatch: 0.82, emissive: 0.20, factionMask: 0.0 },
-  goldGlow: { color: hexToRgb('#ffdf66'), specHatch: 0.80, emissive: 1.50, factionMask: 0.0 },
+  goldMetal: { color: PALETTE.fx.gold, specHatch: 0.82, emissive: 0.2, factionMask: 0.0 },
+  goldGlow: { color: hexToRgb('#ffdf66'), specHatch: 0.8, emissive: 1.5, factionMask: 0.0 },
   magentaGlow: { color: hexToRgb('#ff38a8'), specHatch: 0.75, emissive: 1.45, factionMask: 0.0 },
-  neonRed: { color: PALETTE.fx.attackRed, specHatch: 0.50, emissive: 1.45, factionMask: 0.0 },
+  neonRed: { color: PALETTE.fx.attackRed, specHatch: 0.5, emissive: 1.45, factionMask: 0.0 },
   hazardYellow: { color: hexToRgb('#f5c438'), specHatch: 0.35, emissive: 0.0, factionMask: 0.0 },
-  holoTeam: { color: PALETTE.vitrix.voltaicMid, specHatch: 0.60, emissive: 1.35, factionMask: 1.0 },
+  holoTeam: { color: PALETTE.vitrix.voltaicMid, specHatch: 0.6, emissive: 1.35, factionMask: 1.0 },
 };
 
 export const EXPANSION_MODEL_IDS = [
@@ -138,8 +138,11 @@ function buildOrbitalFreighter() {
   }
   // Swept heavy stabilizer wings + outrigger cargo sponsons
   for (const sx of [-1, 1]) {
-    body.addBeveledBox(sx * 2.55, 0.05, -0.8, 2.4, 0.42, 5.2, 0.08, { ...M.gunmetal, rot: [0, -sx * 0.18, -sx * 0.12] });
-    body.addBeveledBox(sx * 3.65, -0.05, -1.6, 0.85, 0.85, 3.6, 0.10, M.rust);
+    body.addBeveledBox(sx * 2.55, 0.05, -0.8, 2.4, 0.42, 5.2, 0.08, {
+      ...M.gunmetal,
+      rot: [0, -sx * 0.18, -sx * 0.12],
+    });
+    body.addBeveledBox(sx * 3.65, -0.05, -1.6, 0.85, 0.85, 3.6, 0.1, M.rust);
     // Twin rear plasma engine pods
     body.addCylinder(sx * 1.45, 0.3, -5.6, 0.62, 0.78, 2.2, 10, { ...M.steel, axis: 'z' });
     body.addCylinder(sx * 1.45, 0.3, -6.7, 0.48, 0.56, 0.45, 10, { ...M.amberGlow, axis: 'z' });
@@ -156,11 +159,14 @@ function buildOrbitalFreighter() {
 function buildCrashedHulkBow() {
   const body = new MeshBuilder();
   // Tilted lodged prow section jutting out of impact trench
-  body.addBeveledBox(0, 0.75, 0, 2.8, 1.6, 4.4, 0.20, { ...M.steel, rot: [-0.28, 0.08, 0.14] });
+  body.addBeveledBox(0, 0.75, 0, 2.8, 1.6, 4.4, 0.2, { ...M.steel, rot: [-0.28, 0.08, 0.14] });
   body.addPrism(0, 1.35, 2.2, 4, 0.75, 1.85, 2.4, { ...M.gunmetal, axis: 'z', rot: [-0.28, 0.08, 0.14] });
   // Fractured reactor ribs & glowing slag fissures
   for (let i = -1; i <= 1; i++) {
-    body.addBeveledBox(0, 1.2 + i * 0.15, i * 1.15 - 0.5, 3.05, 0.26, 0.32, 0.04, { ...M.rust, rot: [-0.24, 0.1, 0.18] });
+    body.addBeveledBox(0, 1.2 + i * 0.15, i * 1.15 - 0.5, 3.05, 0.26, 0.32, 0.04, {
+      ...M.rust,
+      rot: [-0.24, 0.1, 0.18],
+    });
     body.addBox(0, 0.95, i * 1.15 - 0.6, 2.4, 0.22, 0.18, { ...M.orangeGlow, rot: [-0.24, 0.1, 0.18] });
   }
   // Snapped forward mast & charred blast plates
@@ -172,11 +178,11 @@ function buildCrashedHulkBow() {
 function buildCrashedHulkMid() {
   const body = new MeshBuilder();
   // Ruptured mid-hull spine with exposed glowing Starfire/reactor ribcage
-  body.addBeveledBox(0, 0.55, 0, 3.4, 1.25, 4.8, 0.16, { ...M.recess, rot: [0.06, -0.10, -0.18] });
+  body.addBeveledBox(0, 0.55, 0, 3.4, 1.25, 4.8, 0.16, { ...M.recess, rot: [0.06, -0.1, -0.18] });
   body.addBeveledBox(-0.85, 0.95, 0.1, 1.4, 1.35, 4.2, 0.12, { ...M.gunmetal, rot: [0.08, -0.12, -0.26] });
   body.addBeveledBox(0.92, 0.85, -0.15, 1.3, 1.15, 4.0, 0.12, { ...M.rust, rot: [0.04, -0.06, 0.22] });
   // Glowing internal reactor core ribs & molten fissures
-  body.addCylinder(0, 0.85, 0, 0.65, 0.65, 3.2, 8, { ...M.amberGlow, axis: 'z', rot: [0.06, -0.10, -0.18] });
+  body.addCylinder(0, 0.85, 0, 0.65, 0.65, 3.2, 8, { ...M.amberGlow, axis: 'z', rot: [0.06, -0.1, -0.18] });
   for (let z = -1.6; z <= 1.6; z += 0.8) {
     body.addBox(0, 1.42, z, 2.1, 0.22, 0.24, { ...M.steel, rot: [0.12, -0.1, -0.12] });
     body.addBox(0, 1.05, z + 0.2, 1.6, 0.14, 0.16, { ...M.magentaGlow, rot: [0.08, -0.1, -0.15] });
@@ -191,8 +197,12 @@ function buildCrashedHulkStern() {
   body.addBeveledBox(0, 1.65, 0.6, 1.75, 0.95, 2.4, 0.12, { ...M.chalk, rot: [0.22, 0.12, -0.12] });
   for (const sx of [-1, 1]) {
     body.addCylinder(sx * 1.25, 0.85, -1.65, 0.58, 0.74, 2.0, 10, { ...M.steel, axis: 'z', rot: [0.22, 0.12, -0.12] });
-    body.addCylinder(sx * 1.25, 0.72, -2.55, 0.42, 0.52, 0.35, 10, { ...M.orangeGlow, axis: 'z', rot: [0.22, 0.12, -0.12] });
-    body.addBeveledBox(sx * 2.35, 0.55, 0.2, 1.8, 0.30, 2.6, 0.06, { ...M.rust, rot: [0.18, 0.22, sx * 0.28] });
+    body.addCylinder(sx * 1.25, 0.72, -2.55, 0.42, 0.52, 0.35, 10, {
+      ...M.orangeGlow,
+      axis: 'z',
+      rot: [0.22, 0.12, -0.12],
+    });
+    body.addBeveledBox(sx * 2.35, 0.55, 0.2, 1.8, 0.3, 2.6, 0.06, { ...M.rust, rot: [0.18, 0.22, sx * 0.28] });
   }
   return makeModel('crashed_hulk_stern', { body: makePart(body) });
 }
@@ -222,8 +232,8 @@ function buildSingularityCore() {
 
   // Inner gyro ring
   const ringInner = new MeshBuilder();
-  addGyroRing(ringInner, 0, 0, 0, 0.60, 0.045, 14, M.steel, [-0.55, 0.4, -0.35]);
-  addGyroRing(ringInner, 0, 0, 0, 0.60, 0.025, 14, M.goldGlow, [-0.55, 0.4, -0.35]);
+  addGyroRing(ringInner, 0, 0, 0, 0.6, 0.045, 14, M.steel, [-0.55, 0.4, -0.35]);
+  addGyroRing(ringInner, 0, 0, 0, 0.6, 0.025, 14, M.goldGlow, [-0.55, 0.4, -0.35]);
 
   return makeModel('singularity_core', {
     body: makePart(body),
@@ -266,7 +276,10 @@ function buildSupplyDropPod() {
     // Splayed landing shock struts + retro airbrake petals
     body.addBeveledBox(lx * 1.15, 0.22, lz * 1.15, 0.22, 0.48, 0.34, 0.03, { ...M.steel, rot: [0, -a, 0.35] });
     body.addBox(lx * 0.92, 1.32, lz * 0.92, 0.14, 0.52, 0.28, { ...M.rust, rot: [0, -a, -0.42] });
-    body.addBox(Math.cos(a + 1.05) * 0.64, 0.90, Math.sin(a + 1.05) * 0.64, 0.14, 0.45, 0.24, { ...M.amberGlow, rot: [0, -(a + 1.05), 0] });
+    body.addBox(Math.cos(a + 1.05) * 0.64, 0.9, Math.sin(a + 1.05) * 0.64, 0.14, 0.45, 0.24, {
+      ...M.amberGlow,
+      rot: [0, -(a + 1.05), 0],
+    });
   }
   return makeModel('supply_drop_pod', { body: makePart(body) });
 }
@@ -274,11 +287,11 @@ function buildSupplyDropPod() {
 function buildAlloyPallet() {
   const body = new MeshBuilder();
   // Ferro-steel pallet deck & corner bumpers
-  body.addBeveledBox(0, 0.10, 0, 1.56, 0.18, 1.28, 0.03, M.steel);
-  addHazardChevronStrip(body, 0, 0.10, 0.64, 1.40, 0.10, 0.04, 5, 'x');
-  addHazardChevronStrip(body, 0, 0.10, -0.64, 1.40, 0.10, 0.04, 5, 'x');
+  body.addBeveledBox(0, 0.1, 0, 1.56, 0.18, 1.28, 0.03, M.steel);
+  addHazardChevronStrip(body, 0, 0.1, 0.64, 1.4, 0.1, 0.04, 5, 'x');
+  addHazardChevronStrip(body, 0, 0.1, -0.64, 1.4, 0.1, 0.04, 5, 'x');
   // Stacked trapezoidal refined alloy ingots
-  for (const row of [-0.30, 0.30]) {
+  for (const row of [-0.3, 0.3]) {
     for (const col of [-0.42, 0, 0.42]) {
       body.addPrism(col, 0.34, row, 4, 0.17, 0.22, 0.28, { ...M.chalk, aspectX: 1.0, aspectZ: 1.25 });
     }
@@ -286,7 +299,7 @@ function buildAlloyPallet() {
   for (const col of [-0.22, 0.22]) {
     body.addPrism(col, 0.58, 0, 4, 0.16, 0.21, 0.24, { ...M.goldMetal, aspectX: 1.0, aspectZ: 1.8 });
   }
-  body.addBox(0, 0.74, 0, 0.22, 0.10, 0.22, M.amberGlow);
+  body.addBox(0, 0.74, 0, 0.22, 0.1, 0.22, M.amberGlow);
   return makeModel('alloy_pallet', { body: makePart(body) });
 }
 
@@ -307,13 +320,13 @@ function buildVitrixCanister() {
 function buildNanoKit() {
   const body = new MeshBuilder();
   body.addBeveledBox(0, 0.22, 0, 1.24, 0.42, 1.24, 0.07, M.chalk);
-  body.addBeveledBox(0, 0.50, 0, 1.02, 0.24, 1.02, 0.05, M.gunmetal);
+  body.addBeveledBox(0, 0.5, 0, 1.02, 0.24, 1.02, 0.05, M.gunmetal);
   // Glowing emerald medical/nano cross emblem on top
-  body.addBox(0, 0.64, 0, 0.62, 0.07, 0.20, M.greenGlow);
-  body.addBox(0, 0.64, 0, 0.20, 0.07, 0.62, M.greenGlow);
+  body.addBox(0, 0.64, 0, 0.62, 0.07, 0.2, M.greenGlow);
+  body.addBox(0, 0.64, 0, 0.2, 0.07, 0.62, M.greenGlow);
   // Side emitter clamps
   for (const sx of [-1, 1]) {
-    body.addBox(sx * 0.64, 0.28, 0, 0.10, 0.26, 0.56, M.steel);
+    body.addBox(sx * 0.64, 0.28, 0, 0.1, 0.26, 0.56, M.steel);
     body.addBox(sx * 0.67, 0.28, 0, 0.05, 0.14, 0.36, M.greenGlow);
   }
   return makeModel('nano_kit', { body: makePart(body) });
@@ -325,11 +338,11 @@ function buildCombatChip() {
   body.addBeveledBox(0, 0.36, 0, 0.78, 0.22, 0.78, 0.04, M.recess);
   // Gold contact pins + glowing angled tactical data-blade
   for (const sx of [-0.26, 0, 0.26]) {
-    body.addBox(sx, 0.38, 0.40, 0.10, 0.12, 0.06, M.goldMetal);
-    body.addBox(sx, 0.38, -0.40, 0.10, 0.12, 0.06, M.goldMetal);
+    body.addBox(sx, 0.38, 0.4, 0.1, 0.12, 0.06, M.goldMetal);
+    body.addBox(sx, 0.38, -0.4, 0.1, 0.12, 0.06, M.goldMetal);
   }
   body.addBeveledBox(0, 0.78, 0, 0.64, 0.68, 0.12, 0.03, { ...M.gunmetal, rot: [0.18, 0.35, 0] });
-  body.addBox(0, 0.80, 0, 0.48, 0.48, 0.15, { ...M.cyanGlow, rot: [0.18, 0.35, 0] });
+  body.addBox(0, 0.8, 0, 0.48, 0.48, 0.15, { ...M.cyanGlow, rot: [0.18, 0.35, 0] });
   body.addBox(0, 0.96, 0, 0.24, 0.14, 0.18, { ...M.goldGlow, rot: [0.18, 0.35, 0] });
   return makeModel('combat_chip', { body: makePart(body) });
 }
@@ -351,11 +364,11 @@ function buildCorporateVault() {
     }
   }
   // Front heavy vault blast door + hazard chevron header
-  body.addBeveledBox(0, 1.02, 1.38, 1.38, 1.40, 0.22, 0.05, M.chalk);
-  body.addCylinder(0, 1.02, 1.50, 0.36, 0.36, 0.10, 8, { ...M.steel, axis: 'z' });
-  body.addCylinder(0, 1.02, 1.54, 0.16, 0.16, 0.10, 8, { ...M.amberGlow, axis: 'z' });
-  addHazardChevronStrip(body, 0, 1.86, 1.40, 1.95, 0.22, 0.12, 6, 'x');
-  addHazardChevronStrip(body, 0, 1.86, -1.40, 1.95, 0.22, 0.12, 6, 'x');
+  body.addBeveledBox(0, 1.02, 1.38, 1.38, 1.4, 0.22, 0.05, M.chalk);
+  body.addCylinder(0, 1.02, 1.5, 0.36, 0.36, 0.1, 8, { ...M.steel, axis: 'z' });
+  body.addCylinder(0, 1.02, 1.54, 0.16, 0.16, 0.1, 8, { ...M.amberGlow, axis: 'z' });
+  addHazardChevronStrip(body, 0, 1.86, 1.4, 1.95, 0.22, 0.12, 6, 'x');
+  addHazardChevronStrip(body, 0, 1.86, -1.4, 1.95, 0.22, 0.12, 6, 'x');
   // Roof biometric security scanner dome
   body.addCylinder(0, 2.32, 0, 0.48, 0.62, 0.26, 8, M.recess);
   body.addBox(0, 2.48, 0, 0.32, 0.14, 0.32, M.neonRed);
@@ -368,12 +381,15 @@ function buildRogueTurret() {
   body.addCylinder(0, 0.46, 0, 0.52, 0.58, 0.24, 8, M.gunmetal);
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-    body.addBeveledBox(Math.cos(a) * 0.85, 0.14, Math.sin(a) * 0.85, 0.26, 0.26, 0.48, 0.03, { ...M.hazardYellow, rot: [0, -a, 0] });
+    body.addBeveledBox(Math.cos(a) * 0.85, 0.14, Math.sin(a) * 0.85, 0.26, 0.26, 0.48, 0.03, {
+      ...M.hazardYellow,
+      rot: [0, -a, 0],
+    });
   }
 
   const turretPivot = [0, 0.64, 0];
   const turret = new MeshBuilder();
-  turret.addBeveledBox(0, 0.20, -0.06, 0.78, 0.42, 0.92, 0.06, M.gunmetal);
+  turret.addBeveledBox(0, 0.2, -0.06, 0.78, 0.42, 0.92, 0.06, M.gunmetal);
   turret.addBox(0, 0.26, 0.41, 0.56, 0.14, 0.08, M.neonRed);
   turret.addBeveledBox(0, 0.44, -0.14, 0.62, 0.14, 0.58, 0.03, M.rust);
 
@@ -381,7 +397,7 @@ function buildRogueTurret() {
   const barrel = new MeshBuilder();
   for (const bx of [-0.18, 0.18]) {
     barrel.addCylinder(bx, 0, 0.34, 0.065, 0.075, 0.68, 8, { ...M.steel, axis: 'z' });
-    barrel.addBox(bx, 0, 0.70, 0.12, 0.12, 0.14, M.recess);
+    barrel.addBox(bx, 0, 0.7, 0.12, 0.12, 0.14, M.recess);
   }
 
   return makeModel('rogue_turret', {
@@ -394,11 +410,11 @@ function buildRogueTurret() {
 function buildSentryMech() {
   const buildLeg = (side) => {
     const leg = new MeshBuilder();
-    leg.addCylinder(0, 0, 0, 0.14, 0.14, 0.20, 8, { ...M.steel, axis: 'x' });
-    leg.addBeveledBox(0, -0.25, 0.08, 0.20, 0.52, 0.22, 0.03, { ...M.gunmetal, rot: [0.35, 0, 0] });
-    leg.addBeveledBox(0, -0.68, -0.04, 0.18, 0.50, 0.20, 0.03, { ...M.steel, rot: [-0.35, 0, 0] });
-    leg.addBeveledBox(0, -0.88, 0.04, 0.30, 0.14, 0.42, 0.03, M.gunmetal);
-    return makePart(leg, [side * 0.40, 0.96, 0]);
+    leg.addCylinder(0, 0, 0, 0.14, 0.14, 0.2, 8, { ...M.steel, axis: 'x' });
+    leg.addBeveledBox(0, -0.25, 0.08, 0.2, 0.52, 0.22, 0.03, { ...M.gunmetal, rot: [0.35, 0, 0] });
+    leg.addBeveledBox(0, -0.68, -0.04, 0.18, 0.5, 0.2, 0.03, { ...M.steel, rot: [-0.35, 0, 0] });
+    leg.addBeveledBox(0, -0.88, 0.04, 0.3, 0.14, 0.42, 0.03, M.gunmetal);
+    return makePart(leg, [side * 0.4, 0.96, 0]);
   };
 
   const body = new MeshBuilder();
@@ -413,7 +429,7 @@ function buildSentryMech() {
   turret.addBox(0, 0.44, 0.41, 0.44, 0.08, 0.06, M.neonRed);
   // Shoulder armor & dual heavy rotary cannon arms
   for (const sx of [-1, 1]) {
-    turret.addBeveledBox(sx * 0.58, 0.44, 0, 0.30, 0.34, 0.48, 0.04, M.hazardYellow);
+    turret.addBeveledBox(sx * 0.58, 0.44, 0, 0.3, 0.34, 0.48, 0.04, M.hazardYellow);
     turret.addBeveledBox(sx * 0.62, 0.18, 0.22, 0.24, 0.24, 0.62, 0.03, M.steel);
     turret.addCylinder(sx * 0.62, 0.18, 0.66, 0.065, 0.075, 0.52, 8, { ...M.recess, axis: 'z' });
   }
@@ -441,7 +457,7 @@ function buildOverwatchSpire() {
 
   // Rotating sensor dish assembly
   const dish = new MeshBuilder();
-  dish.addCylinder(0, 0.16, 0, 0.24, 0.30, 0.32, 8, M.steel);
+  dish.addCylinder(0, 0.16, 0, 0.24, 0.3, 0.32, 8, M.steel);
   dish.addBeveledBox(0, 0.52, -0.08, 1.45, 0.86, 0.24, 0.06, { ...M.chalk, rot: [-0.42, 0, 0] });
   dish.addBox(0, 0.52, 0.06, 1.25, 0.62, 0.06, { ...M.faction2, rot: [-0.42, 0, 0] });
   dish.addCylinder(0, 0.72, 0.44, 0.05, 0.08, 0.65, 6, { ...M.cyanGlow, axis: 'z', rot: [-0.42, 0, 0] });
@@ -458,7 +474,7 @@ function buildNanoGantry() {
   // Twin armored gantry pillars
   for (const sx of [-1.45, 1.45]) {
     body.addBeveledBox(sx, 1.45, 0, 0.62, 2.45, 1.25, 0.08, M.gunmetal);
-    body.addBox(sx, 1.65, 0, 0.70, 0.32, 0.95, M.faction1);
+    body.addBox(sx, 1.65, 0, 0.7, 0.32, 0.95, M.faction1);
     body.addBox(sx * 0.78, 1.25, 0, 0.12, 1.45, 0.42, M.greenGlow);
   }
   // Overhead bridge rail
@@ -469,7 +485,7 @@ function buildNanoGantry() {
   const crane = new MeshBuilder();
   crane.addBeveledBox(0, 0, 0, 0.92, 0.34, 0.88, 0.05, M.chalk);
   for (const sx of [-0.32, 0.32]) {
-    crane.addCylinder(sx, -0.42, 0, 0.07, 0.10, 0.64, 6, M.steel);
+    crane.addCylinder(sx, -0.42, 0, 0.07, 0.1, 0.64, 6, M.steel);
     crane.addBox(sx, -0.76, 0, 0.16, 0.16, 0.16, M.greenGlow);
   }
   return makeModel('nano_gantry', {
@@ -491,7 +507,7 @@ function buildSkydropPad() {
     const rx = Math.cos(a) * 1.92;
     const rz = Math.sin(a) * 1.92;
     body.addBeveledBox(rx, 0.62, rz, 0.95, 0.56, 0.24, 0.04, { ...M.faction1, rot: [0.42, -a + Math.PI * 0.5, 0] });
-    body.addBox(Math.cos(a) * 1.55, 0.50, Math.sin(a) * 1.55, 0.22, 0.18, 0.22, M.amberGlow);
+    body.addBox(Math.cos(a) * 1.55, 0.5, Math.sin(a) * 1.55, 0.22, 0.18, 0.22, M.amberGlow);
   }
   // Side telemetry mast
   body.addBeveledBox(-1.65, 1.05, -1.65, 0.42, 1.65, 0.42, 0.04, M.steel);
@@ -515,7 +531,10 @@ function buildGeoReactor() {
     const fx = Math.cos(a) * 1.38;
     const fz = Math.sin(a) * 1.38;
     body.addBeveledBox(fx, 1.15, fz, 0.42, 1.55, 0.85, 0.05, { ...M.steel, rot: [0, -a + Math.PI * 0.5, 0] });
-    body.addBox(Math.cos(a) * 1.18, 1.15, Math.sin(a) * 1.18, 0.16, 1.12, 0.22, { ...M.cyanGlow, rot: [0, -a + Math.PI * 0.5, 0] });
+    body.addBox(Math.cos(a) * 1.18, 1.15, Math.sin(a) * 1.18, 0.16, 1.12, 0.22, {
+      ...M.cyanGlow,
+      rot: [0, -a + Math.PI * 0.5, 0],
+    });
   }
   // Spinning top turbine rotor
   const turbine = new MeshBuilder();
@@ -541,8 +560,8 @@ function buildMaglevTrain() {
   body.addPrism(0, 0.64, 1.95, 4, 0.36, 0.92, 1.35, { ...M.chalk, axis: 'z', aspectX: 1.35, aspectZ: 0.76 });
   // Armored roof spine & hazard stripes
   body.addBeveledBox(0, 1.18, -0.25, 0.92, 0.24, 2.45, 0.05, M.rust);
-  addHazardChevronStrip(body, -0.70, 0.58, 0.2, 2.4, 0.16, 0.05, 6, 'z');
-  addHazardChevronStrip(body, 0.70, 0.58, 0.2, 2.4, 0.16, 0.05, 6, 'z');
+  addHazardChevronStrip(body, -0.7, 0.58, 0.2, 2.4, 0.16, 0.05, 6, 'z');
+  addHazardChevronStrip(body, 0.7, 0.58, 0.2, 2.4, 0.16, 0.05, 6, 'z');
   // Recessed cockpit visor & twin headlights
   body.addBox(0, 0.88, 1.56, 0.88, 0.16, 0.24, { ...M.cyanGlow, rot: [0.42, 0, 0] });
   body.addBox(-0.42, 0.46, 2.48, 0.22, 0.12, 0.12, M.amberGlow);
@@ -550,7 +569,7 @@ function buildMaglevTrain() {
   // Maglev underside levitation skids
   for (const sx of [-0.52, 0.52]) {
     body.addBox(sx, 0.22, 0, 0.26, 0.16, 2.8, M.gunmetal);
-    body.addBox(sx, 0.12, 0, 0.20, 0.08, 2.6, M.cyanGlow);
+    body.addBox(sx, 0.12, 0, 0.2, 0.08, 2.6, M.cyanGlow);
   }
   return makeModel('maglev_train', { body: makePart(body) });
 }
@@ -564,7 +583,7 @@ function buildRailWaystation() {
   for (const sx of [-1.75, 0, 1.75]) {
     body.addBeveledBox(sx, 1.55, -0.82, 0.36, 1.95, 0.42, 0.04, M.gunmetal);
   }
-  body.addBeveledBox(0, 2.62, -0.10, 5.0, 0.26, 2.35, 0.06, M.steel);
+  body.addBeveledBox(0, 2.62, -0.1, 5.0, 0.26, 2.35, 0.06, M.steel);
   body.addBox(0, 2.78, 0.95, 4.6, 0.14, 0.16, M.faction1);
   // Neon station sign & cargo loading bay
   body.addBox(0, 2.25, 1.02, 2.4, 0.32, 0.08, M.cyanGlow);
@@ -583,14 +602,14 @@ function buildBridgeSpanSolid() {
   body.addBeveledBox(0, 0.22, 0, 5.6, 0.44, 2.2, 0.06, M.concrete);
   body.addBox(0, 0.46, 0, 4.4, 0.06, 2.18, M.asphalt);
   // Center dashed road markings
-  body.addBox(0, 0.50, -0.55, 0.18, 0.03, 0.68, M.hazardYellow);
-  body.addBox(0, 0.50, 0.55, 0.18, 0.03, 0.68, M.hazardYellow);
+  body.addBox(0, 0.5, -0.55, 0.18, 0.03, 0.68, M.hazardYellow);
+  body.addBox(0, 0.5, 0.55, 0.18, 0.03, 0.68, M.hazardYellow);
   // Heavy armored girder parapets & underside support piers
   for (const sx of [-2.48, 2.48]) {
     body.addBeveledBox(sx, 0.82, 0, 0.48, 0.82, 2.18, 0.05, M.gunmetal);
-    body.addBox(sx, 1.26, 0, 0.54, 0.10, 2.20, M.steel);
+    body.addBox(sx, 1.26, 0, 0.54, 0.1, 2.2, M.steel);
     body.addBox(sx - Math.sign(sx) * 0.25, 0.86, 0, 0.06, 0.12, 1.75, M.amberGlow);
-    body.addBeveledBox(sx * 0.85, -0.45, 0, 0.62, 1.10, 0.72, 0.05, M.steel);
+    body.addBeveledBox(sx * 0.85, -0.45, 0, 0.62, 1.1, 0.72, 0.05, M.steel);
   }
   return makeModel('bridge_span_solid', { body: makePart(body) });
 }
@@ -603,7 +622,7 @@ function buildBridgeSpanHolo() {
     body.addBox(sx - Math.sign(sx) * 0.26, 0.45, 0, 0.08, 0.22, 1.95, M.holoTeam);
   }
   // Energy deck plates & transverse hard-light beams
-  body.addBox(0, 0.36, 0, 4.48, 0.12, 2.10, M.holoTeam);
+  body.addBox(0, 0.36, 0, 4.48, 0.12, 2.1, M.holoTeam);
   for (const sz of [-0.72, 0, 0.72]) {
     body.addBox(0, 0.44, sz, 4.62, 0.06, 0.16, M.cyanGlow);
   }
@@ -613,9 +632,9 @@ function buildBridgeSpanHolo() {
 function buildBridgeKiosk() {
   const body = new MeshBuilder();
   body.addBeveledBox(0, 0.12, 0, 1.35, 0.24, 1.35, 0.04, M.pad);
-  body.addBeveledBox(0, 0.78, -0.10, 0.92, 1.12, 0.76, 0.06, M.gunmetal);
-  body.addBox(0, 0.96, 0.30, 0.68, 0.44, 0.10, { ...M.cyanGlow, rot: [-0.28, 0, 0] });
-  body.addBox(0, 0.60, 0.36, 0.72, 0.14, 0.28, { ...M.faction1, rot: [0.35, 0, 0] });
+  body.addBeveledBox(0, 0.78, -0.1, 0.92, 1.12, 0.76, 0.06, M.gunmetal);
+  body.addBox(0, 0.96, 0.3, 0.68, 0.44, 0.1, { ...M.cyanGlow, rot: [-0.28, 0, 0] });
+  body.addBox(0, 0.6, 0.36, 0.72, 0.14, 0.28, { ...M.faction1, rot: [0.35, 0, 0] });
   body.addCylinder(0.32, 1.62, -0.25, 0.03, 0.05, 0.68, 6, M.steel);
   body.addBox(0.32, 1.98, -0.25, 0.16, 0.16, 0.16, M.amberGlow);
   return makeModel('bridge_kiosk', { body: makePart(body) });
@@ -628,7 +647,7 @@ function buildBridgeKiosk() {
 function buildSacredResonator() {
   const body = new MeshBuilder();
   // Stepped monumental octagonal sanctuary plinth
-  body.addPrism(0, 0.20, 0, 8, 2.05, 2.35, 0.40, M.pad);
+  body.addPrism(0, 0.2, 0, 8, 2.05, 2.35, 0.4, M.pad);
   body.addPrism(0, 0.52, 0, 8, 1.55, 1.75, 0.26, M.steel);
   body.addCylinder(0, 0.68, 0, 0.95, 0.95, 0.08, 12, M.cyanGlow);
   // 4 inward-leaning obelisk resonance fins
@@ -644,7 +663,7 @@ function buildSacredResonator() {
   // Hovering central rotating focus crystal prism
   const crystal = new MeshBuilder();
   addOctahedron(crystal, 0, 0, 0, 0.42, 0.82, M.cyanGlow);
-  addOctahedron(crystal, 0, 0, 0, 0.46, 0.20, M.goldGlow);
+  addOctahedron(crystal, 0, 0, 0, 0.46, 0.2, M.goldGlow);
 
   return makeModel('sacred_resonator', {
     body: makePart(body),
@@ -671,7 +690,7 @@ function buildGarrisonStrongpoint() {
     const wx = Math.sin(a) * 1.68;
     const wz = Math.cos(a) * 1.68;
     body.addBox(wx, 1.12, wz, 1.45, 0.26, 0.16, { ...M.recess, rot: [0, a, 0] });
-    body.addBox(Math.sin(a) * 1.72, 1.12, Math.cos(a) * 1.72, 1.24, 0.12, 0.10, { ...M.amberGlow, rot: [0, a, 0] });
+    body.addBox(Math.sin(a) * 1.72, 1.12, Math.cos(a) * 1.72, 1.24, 0.12, 0.1, { ...M.amberGlow, rot: [0, a, 0] });
   }
   // Banner mast
   body.addCylinder(-1.15, 2.55, -1.15, 0.04, 0.06, 1.45, 6, M.steel);
@@ -693,7 +712,7 @@ function buildCollapsibleGantry() {
   body.addBeveledBox(0, 4.18, 0, 6.4, 1.15, 0.28, 0.05, M.gunmetal);
   body.addBox(0, 4.18, 0.16, 5.8, 0.86, 0.08, M.magentaGlow);
   body.addBox(0, 4.18, -0.16, 5.8, 0.86, 0.08, M.cyanGlow);
-  addHazardChevronStrip(body, 0, 3.45, 0.41, 7.2, 0.20, 0.05, 12, 'x');
+  addHazardChevronStrip(body, 0, 3.45, 0.41, 7.2, 0.2, 0.05, 12, 'x');
   return makeModel('collapsible_gantry', { body: makePart(body) });
 }
 

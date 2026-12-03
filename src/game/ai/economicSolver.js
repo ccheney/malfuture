@@ -99,8 +99,10 @@ export class AIEconomicSolver {
     this._lastEarnedSample = { time: 0, earned: 0, vtxPerMin: 0 };
     this._waterFraction = null;
 
-    this.targetHarvesters = this.diffConfig.targetHarvesters ?? (this.difficulty === 'easy' ? 2 : this.difficulty === 'normal' ? 2 : 3);
-    this.maxRefineries = this.diffConfig.maxRefineries ?? (this.difficulty === 'easy' ? 2 : this.difficulty === 'brutal' ? 3 : 2);
+    this.targetHarvesters =
+      this.diffConfig.targetHarvesters ?? (this.difficulty === 'easy' ? 2 : this.difficulty === 'normal' ? 2 : 3);
+    this.maxRefineries =
+      this.diffConfig.maxRefineries ?? (this.difficulty === 'easy' ? 2 : this.difficulty === 'brutal' ? 3 : 2);
     this.maxExtractors = this.diffConfig.maxExtractors ?? (this.difficulty === 'easy' ? 1 : 2);
     this.maxWalls = this.diffConfig.maxWalls ?? 16;
     this.maxWallTurrets = this.diffConfig.maxWallTurrets ?? 5;
@@ -113,19 +115,21 @@ export class AIEconomicSolver {
     this.minEarlyDefenders = this.diffConfig.minEarlyDefenders ?? 4;
     this.unitProdCooldown = this.diffConfig.unitProdCooldown ?? 0;
 
-    this.maxSam = !this.allowTech ? 0 : (this.difficulty === 'brutal' ? 3 : this.difficulty === 'hard' ? 2 : 1);
-    this.maxObelisks = !this.allowTech ? 0 : (this.difficulty === 'brutal' ? 3 : this.difficulty === 'hard' ? 2 : 1);
-    this.maxHives = !this.allowTech ? 0 : (this.difficulty === 'brutal' ? 3 : this.difficulty === 'hard' ? 2 : 1);
+    this.maxSam = !this.allowTech ? 0 : this.difficulty === 'brutal' ? 3 : this.difficulty === 'hard' ? 2 : 1;
+    this.maxObelisks = !this.allowTech ? 0 : this.difficulty === 'brutal' ? 3 : this.difficulty === 'hard' ? 2 : 1;
+    this.maxHives = !this.allowTech ? 0 : this.difficulty === 'brutal' ? 3 : this.difficulty === 'hard' ? 2 : 1;
   }
 
   _getEffectiveCost(def) {
     if (!def) return { credits: 0, alloy: 0 };
-    const credits = typeof this.sim?.getEffectiveCost === 'function'
-      ? this.sim.getEffectiveCost(this.team, def.cost || 0)
-      : (def.cost || 0);
-    const alloy = typeof this.sim?.getEffectiveCost === 'function'
-      ? this.sim.getEffectiveCost(this.team, def.alloyCost || 0)
-      : (def.alloyCost || 0);
+    const credits =
+      typeof this.sim?.getEffectiveCost === 'function'
+        ? this.sim.getEffectiveCost(this.team, def.cost || 0)
+        : def.cost || 0;
+    const alloy =
+      typeof this.sim?.getEffectiveCost === 'function'
+        ? this.sim.getEffectiveCost(this.team, def.alloyCost || 0)
+        : def.alloyCost || 0;
     return { credits, alloy };
   }
 
@@ -190,7 +194,7 @@ export class AIEconomicSolver {
       .reduce((acc, b) => acc + (BUILDINGS[b.type]?.power || 100), 0);
     const powerMargin = (ts.powerProduced || 0) + pendingPower - (ts.powerConsumed || 0);
 
-    const alloyPerMin = Math.round(((ts.alloyIncome || 0) * 60) * 10) / 10;
+    const alloyPerMin = Math.round((ts.alloyIncome || 0) * 60 * 10) / 10;
     const estHarvVtxMin = harvCount * 360 * (faction.harvestMult ?? 1.0);
     const relayVtxMin = (ts.vtxRelayIncome || 0) * 60;
 
@@ -201,9 +205,10 @@ export class AIEconomicSolver {
       const rate = Math.max(0, (totalEarned - this._lastEarnedSample.earned) / dtEarned) * 60;
       this._lastEarnedSample = { time, earned: totalEarned, vtxPerMin: rate };
     }
-    const vtxPerMin = this._lastEarnedSample.time > 0
-      ? Math.round(this._lastEarnedSample.vtxPerMin * 0.65 + (estHarvVtxMin + relayVtxMin) * 0.35)
-      : Math.round(estHarvVtxMin + relayVtxMin);
+    const vtxPerMin =
+      this._lastEarnedSample.time > 0
+        ? Math.round(this._lastEarnedSample.vtxPerMin * 0.65 + (estHarvVtxMin + relayVtxMin) * 0.35)
+        : Math.round(estHarvVtxMin + relayVtxMin);
 
     const targetVtxPerMin = time < 180 ? 600 : time < 360 ? 950 : 1250;
     const targetAlloyPerMin = time < 180 ? 150 : time < 360 ? 240 : 320;
@@ -278,9 +283,14 @@ export class AIEconomicSolver {
             tz,
             radiusTiles: s.radiusTiles || BUILD_RADIUS_TILES,
             isYard: yard && Math.abs(tx - yardTx) <= 1 && Math.abs(tz - yardTz) <= 1,
-            isSalvage: s.kind === 'salvage' || salvageNodes.some(
-              (n) => n.owner === this.team && Math.abs((n.tx ?? Math.round(n.x / TILE_SIZE)) - tx) <= 1 && Math.abs((n.tz ?? Math.round(n.z / TILE_SIZE)) - tz) <= 1
-            ),
+            isSalvage:
+              s.kind === 'salvage' ||
+              salvageNodes.some(
+                (n) =>
+                  n.owner === this.team &&
+                  Math.abs((n.tx ?? Math.round(n.x / TILE_SIZE)) - tx) <= 1 &&
+                  Math.abs((n.tz ?? Math.round(n.z / TILE_SIZE)) - tz) <= 1
+              ),
             isPylon: s.sourceType === 'relay_pylon',
           });
         }
@@ -370,7 +380,11 @@ export class AIEconomicSolver {
     if (snap.baseThreatPos) {
       targetX = snap.baseThreatPos.x / TILE_SIZE;
       targetZ = snap.baseThreatPos.z / TILE_SIZE;
-    } else if (snap.knownEnemyBuildings && typeof snap.knownEnemyBuildings.values === 'function' && snap.knownEnemyBuildings.size > 0) {
+    } else if (
+      snap.knownEnemyBuildings &&
+      typeof snap.knownEnemyBuildings.values === 'function' &&
+      snap.knownEnemyBuildings.size > 0
+    ) {
       let bestD = Infinity;
       for (const eb of snap.knownEnemyBuildings.values()) {
         const bx = eb.x / TILE_SIZE;
@@ -384,15 +398,15 @@ export class AIEconomicSolver {
       }
     } else if (Array.isArray(snap.inferredEnemyBases) && snap.inferredEnemyBases.length > 0) {
       const inf = snap.inferredEnemyBases[0];
-      targetX = (inf.tx ?? (inf.x / TILE_SIZE));
-      targetZ = (inf.tz ?? (inf.z / TILE_SIZE));
+      targetX = inf.tx ?? inf.x / TILE_SIZE;
+      targetZ = inf.tz ?? inf.z / TILE_SIZE;
     } else {
       const spawns = this.sim?.map?.spawns || [];
       let bestD = Infinity;
       for (let i = 0; i < spawns.length; i++) {
         const s = spawns[i];
-        const sx = s.tx ?? (s.x / TILE_SIZE);
-        const sz = s.tz ?? (s.z / TILE_SIZE);
+        const sx = s.tx ?? s.x / TILE_SIZE;
+        const sz = s.tz ?? s.z / TILE_SIZE;
         const d = Math.hypot(sx - homeCx, sz - homeCz);
         if (d > 10 && d < bestD) {
           bestD = d;
@@ -432,8 +446,9 @@ export class AIEconomicSolver {
       if (seen.has(key)) continue;
       const vtx = Math.floor(v.x / TILE_SIZE);
       const vtz = Math.floor(v.z / TILE_SIZE);
-      const inOwnSight = myBuildings.some((b) => Math.hypot(b.x - v.x, b.z - v.z) <= ((BUILDINGS[b.type]?.sight || 10) * TILE_SIZE + 8))
-        || Boolean(this.sim?.isInBuildInfluence?.(this.team, vtx, vtz, 2, 2));
+      const inOwnSight =
+        myBuildings.some((b) => Math.hypot(b.x - v.x, b.z - v.z) <= (BUILDINGS[b.type]?.sight || 10) * TILE_SIZE + 8) ||
+        Boolean(this.sim?.isInBuildInfluence?.(this.team, vtx, vtz, 2, 2));
       if (inOwnSight) {
         seen.add(key);
         vents.push(v);
@@ -558,7 +573,7 @@ export class AIEconomicSolver {
 
     const isWall = Boolean(def.isWall);
     const isDefense = DEFENSE_BASTION_TYPES.has(type);
-    const wallSet = (isWall || isDefense) ? this._buildWallSet(myBuildings) : null;
+    const wallSet = isWall || isDefense ? this._buildWallSet(myBuildings) : null;
 
     // 2. Convert existing plain 1-tile perimeter walls into gates or bastion wall-turrets in-place
     if (type === 'wallgate') {
@@ -636,9 +651,10 @@ export class AIEconomicSolver {
     const activeScrap = isExtractor && uncoveredScrap.length === 0 ? this._getActiveScrapFields() : uncoveredScrap;
     const isPylon = type === 'relay_pylon';
     const outVent = isPylon ? this._findOutOfReachGeoVent(myBuildings, perceptionSnap) : null;
-    const expSpot = isPylon && !outVent && influenceMap?.findBestExpansionSpot
-      ? influenceMap.findBestExpansionSpot(homeCx * TILE_SIZE, homeCz * TILE_SIZE)
-      : null;
+    const expSpot =
+      isPylon && !outVent && influenceMap?.findBestExpansionSpot
+        ? influenceMap.findBestExpansionSpot(homeCx * TILE_SIZE, homeCz * TILE_SIZE)
+        : null;
 
     anchors.sort((a, b) => {
       if (isDefense || isExpansionRefinery || isExpansionExtractor) {
@@ -731,12 +747,12 @@ export class AIEconomicSolver {
           } else if (isDefense) {
             const adjWalls = this._countAdjacentWalls(tx, tz, def.w, def.h, myBuildings);
             if (anchor.isSalvage) {
-              score = Math.abs(distAnchor - 5.0) - forwardDotLocal * 0.50 - 4.0 - adjWalls * 12.0 + (score - distHome);
+              score = Math.abs(distAnchor - 5.0) - forwardDotLocal * 0.5 - 4.0 - adjWalls * 12.0 + (score - distHome);
             } else {
               score = Math.abs(distHome - 9.5) - forwardDotHome * 0.65 - adjWalls * 16.0 + (score - distHome);
             }
           } else if (type === 'sleeper') {
-            score = Math.abs(distHome - 13.0) - forwardDotHome * 0.90 + (score - distHome);
+            score = Math.abs(distHome - 13.0) - forwardDotHome * 0.9 + (score - distHome);
           } else if (isPylon) {
             if (outVent) {
               const distVent = Math.hypot((tx + 0.5) * TILE_SIZE - outVent.x, (tz + 0.5) * TILE_SIZE - outVent.z);
@@ -757,7 +773,9 @@ export class AIEconomicSolver {
             if (isExpansionExtractor && (activeScrap.length === 0 || bestScrapTileDist > 18)) continue;
             score = isExpansionExtractor
               ? bestScrapTileDist * 2.5 + distAnchor * 0.4 + (score - distHome)
-              : distHome * 0.6 + (Number.isFinite(bestScrapTileDist) ? bestScrapTileDist * 0.9 : 0) + (score - distHome);
+              : distHome * 0.6 +
+                (Number.isFinite(bestScrapTileDist) ? bestScrapTileDist * 0.9 : 0) +
+                (score - distHome);
           } else if (type === 'aegis_dome') {
             score = Math.abs(distHome - 4.5) - forwardDotHome * 0.25 + (score - distHome);
           } else if (anchor.isSalvage) {
@@ -790,7 +808,7 @@ export class AIEconomicSolver {
     const chitin = factionId === 'chitin';
     const easy = this.difficulty === 'easy';
     const time = this.sim?.time || 0;
-    const obs = this.usesCounters ? (perceptionSnap?.observedThreats || {}) : {};
+    const obs = this.usesCounters ? perceptionSnap?.observedThreats || {} : {};
 
     const hasDroidBay = this._hasBuilding(myBuildings, 'droidbay');
     const hasFactory = this._hasBuilding(myBuildings, 'factory');
@@ -826,8 +844,10 @@ export class AIEconomicSolver {
     const factoryAlloyNeed = this._getEffectiveCost(BUILDINGS.factory).alloy;
     const waitingFactoryAlloy = !hasFactory && time >= this.allowFactoryAfterSec && (ts.alloy ?? 0) < factoryAlloyNeed;
 
-    const canWallGate = () => wallCount >= 2 && Boolean(this.findBuildSpot('wallgate', myBuildings, perceptionSnap, influenceMap));
-    const canWallTurret = () => wallCount >= 2 && Boolean(this.findBuildSpot('wallturret', myBuildings, perceptionSnap, influenceMap));
+    const canWallGate = () =>
+      wallCount >= 2 && Boolean(this.findBuildSpot('wallgate', myBuildings, perceptionSnap, influenceMap));
+    const canWallTurret = () =>
+      wallCount >= 2 && Boolean(this.findBuildSpot('wallturret', myBuildings, perceptionSnap, influenceMap));
     const activeScrap = this._getActiveScrapFields();
     const uncoveredScrap = this._getUncoveredScrapFields(myBuildings);
     const maxTotalExtractors = 1 + (easy ? 0 : 2); // 1 early + max 2 expansion Smelters near contested scrapFields
@@ -839,30 +859,36 @@ export class AIEconomicSolver {
       uncoveredScrap.length > 0 &&
       this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq) &&
       Boolean(this.findBuildSpot('extractor', myBuildings, perceptionSnap, influenceMap));
-    const geoSpot = (!easy && this.sim?.hasPrereqs?.(this.team, BUILDINGS.geotap.prereq))
-      ? this._findUntappedGeoVentSpot(myBuildings, perceptionSnap)
-      : null;
-    const outGeoVent = (!easy && !geoSpot && pylonCount < 3 && this.sim?.hasPrereqs?.(this.team, BUILDINGS.relay_pylon.prereq))
-      ? this._findOutOfReachGeoVent(myBuildings, perceptionSnap)
-      : null;
+    const geoSpot =
+      !easy && this.sim?.hasPrereqs?.(this.team, BUILDINGS.geotap.prereq)
+        ? this._findUntappedGeoVentSpot(myBuildings, perceptionSnap)
+        : null;
+    const outGeoVent =
+      !easy && !geoSpot && pylonCount < 3 && this.sim?.hasPrereqs?.(this.team, BUILDINGS.relay_pylon.prereq)
+        ? this._findOutOfReachGeoVent(myBuildings, perceptionSnap)
+        : null;
 
     let desired = null;
     let reason = 'macro';
 
     // 1. Power & Storage Stall Prevention
     if (rates.powerMargin < 45 || (rates.lowPower && rates.pendingPower === 0)) {
-      if (geoSpot && (ts.credits >= 1000 && (ts.alloy ?? 0) >= 220)) {
+      if (geoSpot && ts.credits >= 1000 && (ts.alloy ?? 0) >= 220) {
         desired = 'geotap';
         reason = 'geovent_power';
       } else {
         desired = 'power';
         reason = 'power_margin';
       }
-    } else if (rates.vtxStoragePct >= 0.80 && siloCount < 4 && this.sim?.hasPrereqs?.(this.team, BUILDINGS.silo.prereq)) {
+    } else if (
+      rates.vtxStoragePct >= 0.8 &&
+      siloCount < 4 &&
+      this.sim?.hasPrereqs?.(this.team, BUILDINGS.silo.prereq)
+    ) {
       desired = 'silo';
       reason = 'prevent_vtx_cap';
     } else if (
-      rates.alloyStoragePct >= 0.80 &&
+      rates.alloyStoragePct >= 0.8 &&
       alloySiloCount < 4 &&
       this.sim?.hasPrereqs?.(this.team, BUILDINGS.alloysilo.prereq)
     ) {
@@ -881,7 +907,10 @@ export class AIEconomicSolver {
       desired = 'extractor';
       reason = 'alloy_deficit';
     } else if (waitingFactoryAlloy) {
-      if (refCount < Math.min(2, desiredRefineries) && ts.credits >= this._getEffectiveCost(BUILDINGS.refinery).credits) {
+      if (
+        refCount < Math.min(2, desiredRefineries) &&
+        ts.credits >= this._getEffectiveCost(BUILDINGS.refinery).credits
+      ) {
         desired = 'refinery';
         reason = 'expand_vtx';
       } else {
@@ -894,7 +923,11 @@ export class AIEconomicSolver {
     } else if (brainState?.shouldDefend && turretCount < Math.min(3, Math.round(this.maxTurrets * defenseBias))) {
       desired = 'turret';
       reason = 'urgent_defense';
-    } else if (this.maxWalls > 0 && totalWalls < Math.min(6, this.maxWalls) && ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits) {
+    } else if (
+      this.maxWalls > 0 &&
+      totalWalls < Math.min(6, this.maxWalls) &&
+      ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits
+    ) {
       desired = 'wall';
       reason = 'early_perimeter_wall';
     } else if (turretCount < Math.min(2, this.maxTurrets) && !easy) {
@@ -903,25 +936,40 @@ export class AIEconomicSolver {
     } else if (!hasRadar && (!easy || time > 210)) {
       desired = 'radar';
       reason = 'unlock_t2';
-    } else if (refCount < Math.min(2, desiredRefineries) && (rates.vtxPerMin < rates.targetVtxPerMin || brainState?.shouldExpand)) {
+    } else if (
+      refCount < Math.min(2, desiredRefineries) &&
+      (rates.vtxPerMin < rates.targetVtxPerMin || brainState?.shouldExpand)
+    ) {
       desired = 'refinery';
       reason = 'rate_vtx_expand';
     } else if (outGeoVent && pylonCount < 2 && ts.credits >= 360 && (ts.alloy ?? 0) >= 60) {
       desired = 'relay_pylon';
       reason = 'reach_geovent';
     } else if (
-      (extractorCount < 1 && rates.alloyPerMin < rates.targetAlloyPerMin && this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq)) ||
-      (canBuildExpansionSmelter && (rates.alloyPerMin < rates.targetAlloyPerMin || brainState?.shouldExpand || uncoveredScrap.length >= 2))
+      (extractorCount < 1 &&
+        rates.alloyPerMin < rates.targetAlloyPerMin &&
+        this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq)) ||
+      (canBuildExpansionSmelter &&
+        (rates.alloyPerMin < rates.targetAlloyPerMin || brainState?.shouldExpand || uncoveredScrap.length >= 2))
     ) {
       desired = 'extractor';
       reason = extractorCount < 1 ? 'rate_alloy_initial' : 'rate_alloy_expand';
-    } else if (this.maxWalls > 0 && totalWalls < Math.min(12, this.maxWalls) && ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits) {
+    } else if (
+      this.maxWalls > 0 &&
+      totalWalls < Math.min(12, this.maxWalls) &&
+      ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits
+    ) {
       desired = 'wall';
       reason = 'perimeter_wall';
     } else if (this.maxWalls > 0 && wallCount >= 4 && wallGateCount < 1 && canWallGate()) {
       desired = 'wallgate';
       reason = 'perimeter_gate';
-    } else if (this.maxWallTurrets > 0 && wallCount >= 2 && wallTurretCount < Math.min(3, this.maxWallTurrets) && canWallTurret()) {
+    } else if (
+      this.maxWallTurrets > 0 &&
+      wallCount >= 2 &&
+      wallTurretCount < Math.min(3, this.maxWallTurrets) &&
+      canWallTurret()
+    ) {
       desired = 'wallturret';
       reason = 'wall_bastion';
     } else if (turretCount < Math.min(2, this.maxTurrets)) {
@@ -942,13 +990,28 @@ export class AIEconomicSolver {
     } else if (this.allowTech && hasFactory && hasRadar && !hasTech) {
       desired = 'tech';
       reason = 'tier3_tech';
-    } else if (this.allowTech && hasTech && !hasHelipad && !easy && (this._getWaterFraction() >= 0.04 || factionId === 'aurelia' || time > 280)) {
+    } else if (
+      this.allowTech &&
+      hasTech &&
+      !hasHelipad &&
+      !easy &&
+      (this._getWaterFraction() >= 0.04 || factionId === 'aurelia' || time > 280)
+    ) {
       desired = 'helipad';
       reason = 'air_production';
-    } else if (hasRadar && !easy && sleeperCount < (personality === 'turtle' ? 3 : 2) && this.sim?.hasPrereqs?.(this.team, BUILDINGS.sleeper.prereq)) {
+    } else if (
+      hasRadar &&
+      !easy &&
+      sleeperCount < (personality === 'turtle' ? 3 : 2) &&
+      this.sim?.hasPrereqs?.(this.team, BUILDINGS.sleeper.prereq)
+    ) {
       desired = 'sleeper';
       reason = 'ambush_defense';
-    } else if (this.maxWalls > 0 && totalWalls < this.maxWalls && ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits) {
+    } else if (
+      this.maxWalls > 0 &&
+      totalWalls < this.maxWalls &&
+      ts.credits >= this._getEffectiveCost(BUILDINGS.wall).credits
+    ) {
       desired = 'wall';
       reason = 'perimeter_wall_ext';
     } else if (this.maxWalls > 0 && wallCount >= 12 && wallGateCount < 2 && canWallGate()) {
@@ -960,7 +1023,13 @@ export class AIEconomicSolver {
     } else if (hasFactory && hasRadar && hiveCount < Math.min(2, desiredHives) && !easy) {
       desired = 'hive';
       reason = 'hive_defense';
-    } else if (this.allowTech && hasTech && !hasAegis && !easy && (personality === 'turtle' || brainState?.shouldDefend || time > 340)) {
+    } else if (
+      this.allowTech &&
+      hasTech &&
+      !hasAegis &&
+      !easy &&
+      (personality === 'turtle' || brainState?.shouldDefend || time > 340)
+    ) {
       desired = 'aegis_dome';
       reason = 'shield_dome';
     } else if (this.allowTech && hasTech && obeliskCount < this.maxObelisks) {
@@ -972,13 +1041,30 @@ export class AIEconomicSolver {
     } else if (hasRadar && samCount < this.maxSam) {
       desired = 'sam';
       reason = 'extra_sam';
-    } else if (this.allowTech && hasTech && !hasWonder && !easy && (brainState?.topGoal === 'advanceWonder' || (personality === 'turtle' && time > 400))) {
+    } else if (
+      this.allowTech &&
+      hasTech &&
+      !hasWonder &&
+      !easy &&
+      (brainState?.topGoal === 'advanceWonder' || (personality === 'turtle' && time > 400))
+    ) {
       desired = 'wonder';
       reason = 'wonder_finisher';
-    } else if (this.allowTech && hasTech && !hasSuperweapon && !easy && (brainState?.topGoal === 'buildSuperweapon' || time > 360)) {
+    } else if (
+      this.allowTech &&
+      hasTech &&
+      !hasSuperweapon &&
+      !easy &&
+      (brainState?.topGoal === 'buildSuperweapon' || time > 360)
+    ) {
       desired = 'superweapon';
       reason = 'superweapon_finisher';
-    } else if (!easy && pylonCount < 3 && time > 240 && this.sim?.hasPrereqs?.(this.team, BUILDINGS.relay_pylon.prereq)) {
+    } else if (
+      !easy &&
+      pylonCount < 3 &&
+      time > 240 &&
+      this.sim?.hasPrereqs?.(this.team, BUILDINGS.relay_pylon.prereq)
+    ) {
       desired = 'relay_pylon';
       reason = 'territory_expand';
     }
@@ -1000,9 +1086,7 @@ export class AIEconomicSolver {
 
     const factionId = ts.faction || ts.factionId || 'ironbloom';
     const baseList = factionId === 'chitin' ? CHITIN_RESEARCH_PRIORITY : DEFAULT_RESEARCH_PRIORITY;
-    const priority = !this.allowTech
-      ? ['upg_rad_shield', 'upg_harv_boost', 'upg_wall_t2']
-      : baseList;
+    const priority = !this.allowTech ? ['upg_rad_shield', 'upg_harv_boost', 'upg_wall_t2'] : baseList;
 
     for (let i = 0; i < priority.length; i++) {
       const id = priority[i];
@@ -1019,8 +1103,16 @@ export class AIEconomicSolver {
       return id;
     }
 
-    const combatCount = myUnits.filter((u) => u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv').length;
-    if (!this._savingForBuilding && !this._savingForYard && this.allowTech && combatCount >= 5 && this._hasBuilding(myBuildings, 'factory', true)) {
+    const combatCount = myUnits.filter(
+      (u) => u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv'
+    ).length;
+    if (
+      !this._savingForBuilding &&
+      !this._savingForYard &&
+      this.allowTech &&
+      combatCount >= 5 &&
+      this._hasBuilding(myBuildings, 'factory', true)
+    ) {
       for (let i = 0; i < priority.length; i++) {
         const id = priority[i];
         if (ts.research?.has?.(id)) continue;
@@ -1083,15 +1175,21 @@ export class AIEconomicSolver {
     const hasTech = this._hasBuilding(myBuildings, 'tech', true);
 
     const desiredHarvs = chitin ? Math.min(4, this.targetHarvesters + 1) : this.targetHarvesters;
-    const desiredSalvagers = completedExtractors > 0 && activeScrapCount > 0
-      ? Math.min(completedExtractors * 2, easy ? completedExtractors : Math.max(completedExtractors, Math.min(activeScrapCount, completedExtractors * 2)))
-      : 0;
+    const desiredSalvagers =
+      completedExtractors > 0 && activeScrapCount > 0
+        ? Math.min(
+            completedExtractors * 2,
+            easy
+              ? completedExtractors
+              : Math.max(completedExtractors, Math.min(activeScrapCount, completedExtractors * 2))
+          )
+        : 0;
     const needHarvUrgent = hasFactory && totalHarvs === 0;
     const needSalvUrgent = hasFactory && completedExtractors > 0 && activeScrapCount > 0 && totalSalvagers === 0;
     if (combatCount >= this.maxCombatUnits && !needHarvUrgent && !needSalvUrgent) return null;
 
     const popUsage = typeof this.sim?.getPopUsage === 'function' ? this.sim.getPopUsage(this.team) : null;
-    const popUsedTotal = popUsage ? ((popUsage.used || 0) + (popUsage.queued || 0)) : 0;
+    const popUsedTotal = popUsage ? (popUsage.used || 0) + (popUsage.queued || 0) : 0;
     const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
     const isPopCapped = Boolean(popUsage && popUsedTotal >= popCap);
 
@@ -1100,9 +1198,7 @@ export class AIEconomicSolver {
     const savingYard = Boolean(this._savingForYard);
     const savingFactory = activeSaving?.type === 'factory';
     const nearBuildingGoal =
-      this._savingForBuilding &&
-      (ts.credits || 0) >= (this._savingForBuilding.credits || 0) * 0.5 &&
-      combatCount >= 2;
+      this._savingForBuilding && (ts.credits || 0) >= (this._savingForBuilding.credits || 0) * 0.5 && combatCount >= 2;
     const minSaveDefenders = Math.min(3, this.minEarlyDefenders);
     const isSavingTarget =
       activeSaving &&
@@ -1113,12 +1209,12 @@ export class AIEconomicSolver {
         (!brainState?.shouldDefend && combatCount >= minSaveDefenders));
 
     const easyReserve = easy ? 400 : 0;
-    const creditReserve = isSavingTarget ? (activeSaving.credits || 0) : 0;
-    const alloyReserve = activeSaving ? (activeSaving.alloy || 0) : 0;
+    const creditReserve = isSavingTarget ? activeSaving.credits || 0 : 0;
+    const alloyReserve = activeSaving ? activeSaving.alloy || 0 : 0;
     const availCredits = Math.max(0, (ts.credits || 0) - Math.max(easyReserve, creditReserve));
     const availAlloy = Math.max(0, (ts.alloy || 0) - alloyReserve);
 
-    const obs = this.usesCounters ? (perceptionSnap?.observedThreats || {}) : {};
+    const obs = this.usesCounters ? perceptionSnap?.observedThreats || {} : {};
     const canAffordType = (uType) => {
       const uDef = UNITS[uType];
       if (!uDef) return false;
@@ -1185,7 +1281,12 @@ export class AIEconomicSolver {
       addCand('empwalker', empWeight, Math.max(1, Math.round(1.6 * scale)));
 
       // Hover Skimmer vs heavy / water / Aurelia / harass
-      const skimmerWeight = 26 + (hoverMap ? 32 : 0) + (aurelia ? 24 : 0) + (obs.heavy || 0) * 12 + (brainState?.topGoal === 'harassHarvesters' ? 18 : 0);
+      const skimmerWeight =
+        26 +
+        (hoverMap ? 32 : 0) +
+        (aurelia ? 24 : 0) +
+        (obs.heavy || 0) * 12 +
+        (brainState?.topGoal === 'harassHarvesters' ? 18 : 0);
       addCand('skimmer', skimmerWeight, Math.max(2, Math.round((hoverMap || aurelia ? 3.5 : 2.0) * scale)));
 
       // Railgun vs heavy / walls
@@ -1193,16 +1294,22 @@ export class AIEconomicSolver {
       addCand('railgun', railWeight, Math.max(2, Math.round(2.5 * scale)));
 
       // Siege Strider vs walls / heavy
-      const siegeWeight = 24 + (obs.walls || 0) * 24 + (obs.heavy || 0) * 12 + (brainState?.personality === 'siege' ? 22 : 0);
+      const siegeWeight =
+        24 + (obs.walls || 0) * 24 + (obs.heavy || 0) * 12 + (brainState?.personality === 'siege' ? 22 : 0);
       addCand('siege', siegeWeight, Math.max(1, Math.round(2.2 * scale) + ((obs.walls || 0) >= 2 ? 1 : 0)));
 
       // Gunship (Helipad)
-      const gunshipWeight = 28 + (hoverMap ? 26 : 0) + (aurelia ? 18 : 0) + (brainState?.topGoal === 'harassHarvesters' ? 16 : 0);
+      const gunshipWeight =
+        28 + (hoverMap ? 26 : 0) + (aurelia ? 18 : 0) + (brainState?.topGoal === 'harassHarvesters' ? 16 : 0);
       addCand('gunship', gunshipWeight, Math.max(1, Math.round(2.5 * scale)));
 
       // Swarmer
       const swarmerWeight = 22 + (chitin ? 26 : 0) + (obs.air || 0) * 10 + (obs.infantry || 0) * 12;
-      addCand('swarmer', swarmerWeight, chitin ? Math.max(3, Math.round(3 * scale)) : Math.max(1, Math.round(2 * scale)));
+      addCand(
+        'swarmer',
+        swarmerWeight,
+        chitin ? Math.max(3, Math.round(3 * scale)) : Math.max(1, Math.round(2 * scale))
+      );
 
       // Flamer vs infantry / swarm / sleepers
       const flamerWeight = 20 + (obs.infantry || 0) * 20 + (obs.swarm || 0) * 18 + (obs.sleepers || 0) * 12;
@@ -1228,10 +1335,16 @@ export class AIEconomicSolver {
       const droidCap = easy ? 4 : chitin ? Math.max(6, Math.round(8 * scale)) : Math.max(4, Math.round(5 * scale));
       const rocketCap = easy ? 2 : ((obs.air || 0) > 0 ? 3 : 0) + Math.max(3, Math.round(4 * scale));
       const purgeCap = easy ? 0 : Math.max(3, Math.round(5 * scale));
-      const unownedLandmarks = (this.sim?.worldMechanics?.techLandmarks || []).filter((l) => l && l.owner !== this.team).length;
-      const engCap = easy ? 0 : (unownedLandmarks > 0 || brainState?.personality === 'relic_hunter' ? 2 : 1);
+      const unownedLandmarks = (this.sim?.worldMechanics?.techLandmarks || []).filter(
+        (l) => l && l.owner !== this.team
+      ).length;
+      const engCap = easy ? 0 : unownedLandmarks > 0 || brainState?.personality === 'relic_hunter' ? 2 : 1;
 
-      if (((obs.air || 0) > 0 || (obs.heavy || 0) > 0 || (obs.hover || 0) > 0) && (counts.rocket || 0) < rocketCap && canAffordType('rocket')) {
+      if (
+        ((obs.air || 0) > 0 || (obs.heavy || 0) > 0 || (obs.hover || 0) > 0) &&
+        (counts.rocket || 0) < rocketCap &&
+        canAffordType('rocket')
+      ) {
         return 'rocket';
       }
       if (!easy && hasRadar && (counts.engineer || 0) < engCap && canAffordType('engineer')) {
@@ -1341,9 +1454,20 @@ export class AIEconomicSolver {
           this._savingForBuilding = { type: 'harvester', credits: hEff.credits, alloy: hEff.alloy };
         } else if (!blockedByYardSave && MACRO_SAVING_TYPES.has(plan.type)) {
           const def = BUILDINGS[plan.type];
-          const combatCount = myUnits.filter((u) => u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv').length;
-          const coreEarly = plan.type === 'power' || plan.type === 'droidbay' || plan.type === 'extractor' || plan.type === 'factory' || plan.type === 'geotap';
-          if (def && sim.hasPrereqs(this.team, def.prereq) && (coreEarly || combatCount >= Math.min(3, this.minEarlyDefenders))) {
+          const combatCount = myUnits.filter(
+            (u) => u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv'
+          ).length;
+          const coreEarly =
+            plan.type === 'power' ||
+            plan.type === 'droidbay' ||
+            plan.type === 'extractor' ||
+            plan.type === 'factory' ||
+            plan.type === 'geotap';
+          if (
+            def &&
+            sim.hasPrereqs(this.team, def.prereq) &&
+            (coreEarly || combatCount >= Math.min(3, this.minEarlyDefenders))
+          ) {
             const eff = this._getEffectiveCost(def);
             this._savingForBuilding = { type: plan.type, credits: eff.credits, alloy: eff.alloy };
           } else {
@@ -1367,10 +1491,19 @@ export class AIEconomicSolver {
     // 4. Train units in vehicle & droid lanes
     const salvCount = myUnits.filter((u) => u.type === 'salvager' || UNITS[u.type]?.isSalvager).length;
     const salvInQueue = (ts.queues?.vehicle || []).filter((q) => q && q.type === 'salvager').length;
-    const completedExtractors = myBuildings.filter((b) => b && b.type === 'extractor' && (b.buildProgress ?? 1.0) >= 1.0).length;
+    const completedExtractors = myBuildings.filter(
+      (b) => b && b.type === 'extractor' && (b.buildProgress ?? 1.0) >= 1.0
+    ).length;
     const harvUrgent = hasFactory && totalHarvs === 0;
-    const salvUrgent = hasFactory && completedExtractors > 0 && (salvCount + salvInQueue) === 0 && this._getActiveScrapFields().length > 0;
-    if (this.unitProdCooldown <= 0 || this._unitProdTimer >= this.unitProdCooldown || harvUrgent || salvUrgent || brainState?.shouldDefend) {
+    const salvUrgent =
+      hasFactory && completedExtractors > 0 && salvCount + salvInQueue === 0 && this._getActiveScrapFields().length > 0;
+    if (
+      this.unitProdCooldown <= 0 ||
+      this._unitProdTimer >= this.unitProdCooldown ||
+      harvUrgent ||
+      salvUrgent ||
+      brainState?.shouldDefend
+    ) {
       let queued = false;
       if (ts.queues?.vehicle?.length === 0) {
         const veh = this.chooseNextUnit('vehicle', ts, myBuildings, myUnits, perceptionSnap, brainState);

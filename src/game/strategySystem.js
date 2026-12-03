@@ -14,7 +14,7 @@
  * 11. 3P–6P Live Diplomacy (`setDiplomacy`) & Public Bounties (`postBounty`)
  */
 
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
+import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
 import { FACTIONS } from './config.js';
 
 export const ADJACENCY_MAX_GAP_TILES = 2.1;
@@ -22,7 +22,7 @@ export const ADJACENCY_STEP_BONUS = 0.15;
 export const ADJACENCY_MAX_BONUS = 0.45;
 export const ADJACENCY_POWER_BONUS_PER_NEIGHBOR = 15;
 export const WALL_BASTION_STEP = 0.15;
-export const WALL_BASTION_MAX = 0.30;
+export const WALL_BASTION_MAX = 0.3;
 
 export const RELAY_PYLON_INFLUENCE_TILES = 14;
 export const AEGIS_SHIELD_MAX_HP = 650;
@@ -38,13 +38,13 @@ export const MARKET_MIN_PRICE = 240;
 export const MARKET_MAX_PRICE = 520;
 
 export const BLUEPRINT_BUFF_DURATION = 60.0;
-export const BLUEPRINT_DAMAGE_MULT = 1.10;
+export const BLUEPRINT_DAMAGE_MULT = 1.1;
 export const LEVIATHAN_AURA_RADIUS = 12.0;
 export const LEVIATHAN_AURA_MULT = 1.15;
 
 export const LOCKDOWN_DURATION = 12.0;
 export const LOCKDOWN_COOLDOWN = 30.0;
-export const LOCKDOWN_DR = 0.60;
+export const LOCKDOWN_DR = 0.6;
 export const SABOTAGE_DURATION = 15.0;
 export const SABOTAGE_COOLDOWN = 15.0;
 
@@ -57,10 +57,10 @@ export const DIRECTIVES = Object.freeze({
     name: 'Martial Overdrive',
     duration: DIRECTIVE_DURATION,
     cooldown: DIRECTIVE_COOLDOWN,
-    speedMult: 1.20,
-    rofMult: 1.20,
-    prodSpeedMult: 1.20,
-    powerEffMult: 0.90,
+    speedMult: 1.2,
+    rofMult: 1.2,
+    prodSpeedMult: 1.2,
+    powerEffMult: 0.9,
     detectRadiusMult: 1.0,
     researchCostMult: 1.0,
     siegeDmgMult: 1.0,
@@ -75,7 +75,7 @@ export const DIRECTIVES = Object.freeze({
     rofMult: 1.0,
     prodSpeedMult: 1.0,
     powerEffMult: 1.0,
-    detectRadiusMult: 0.60,
+    detectRadiusMult: 0.6,
     researchCostMult: 0.75,
     siegeDmgMult: 1.0,
     volatileWrecks: false,
@@ -122,7 +122,7 @@ export const DOCTRINES = Object.freeze({
     armorMult: 1.05,
     hpMult: 1.0,
     damageMult: 1.18,
-    speedMult: 1.10,
+    speedMult: 1.1,
     buildSpeedMult: 1.0,
     powerMult: 1.0,
     salvageMult: 1.0,
@@ -141,7 +141,7 @@ export const DOCTRINES = Object.freeze({
     damageMult: 1.05,
     speedMult: 1.0,
     buildSpeedMult: 1.0,
-    powerMult: 1.20,
+    powerMult: 1.2,
     salvageMult: 1.0,
     shieldMult: 1.15,
     rangeMult: 1.15,
@@ -204,7 +204,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'aurelia',
     branch: 'defense',
     name: 'Orbital Aegis Protocol',
-    armorMult: 1.10,
+    armorMult: 1.1,
     hpMult: 1.05,
     damageMult: 1.0,
     speedMult: 1.0,
@@ -223,7 +223,7 @@ export const DOCTRINES = Object.freeze({
     name: 'Precision Vector Strike',
     armorMult: 1.0,
     hpMult: 1.0,
-    damageMult: 1.20,
+    damageMult: 1.2,
     speedMult: 1.08,
     buildSpeedMult: 1.0,
     powerMult: 1.0,
@@ -261,11 +261,11 @@ export const DOCTRINES = Object.freeze({
     speedMult: 1.08,
     buildSpeedMult: 1.05,
     powerMult: 1.0,
-    salvageMult: 1.10,
+    salvageMult: 1.1,
     shieldMult: 1.0,
     rangeMult: 1.0,
     regenMult: 1.0,
-    costMult: 0.90,
+    costMult: 0.9,
   }),
 });
 
@@ -284,10 +284,7 @@ function getGroundY(sim, x, z) {
 }
 
 function getBuildingGapTiles(a, b) {
-  if (
-    Number.isFinite(a.tx) && Number.isFinite(a.tz) &&
-    Number.isFinite(b.tx) && Number.isFinite(b.tz)
-  ) {
+  if (Number.isFinite(a.tx) && Number.isFinite(a.tz) && Number.isFinite(b.tx) && Number.isFinite(b.tz)) {
     const aw = a.w || 2;
     const ah = a.h || 2;
     const bw = b.w || 2;
@@ -329,14 +326,14 @@ export class StrategySystem {
     this._nextDroneId = 1;
 
     this.shieldDomes = new Map(); // buildingId -> { buildingId, team, shieldHp, maxShieldHp, rechargeDelay }
-    this.directives = {};         // team -> { activeId, activeTimer, cooldownTimer }
-    this.doctrines = {};          // team -> doctrineId
-    this.blueprintBuffs = {};     // team -> { timer, damageMult }
-    this.activeTows = [];         // { rigId, team, targetKind, targetId, x, z }
-    this.lockdowns = {};          // buildingId -> { team, timer, cooldown }
-    this.sabotages = {};          // buildingId -> { team, byTeam, timer }
-    this.sapperCooldowns = {};    // unitId -> timer
-    this.wonderStages = {};       // buildingId -> stage (1..3)
+    this.directives = {}; // team -> { activeId, activeTimer, cooldownTimer }
+    this.doctrines = {}; // team -> doctrineId
+    this.blueprintBuffs = {}; // team -> { timer, damageMult }
+    this.activeTows = []; // { rigId, team, targetKind, targetId, x, z }
+    this.lockdowns = {}; // buildingId -> { team, timer, cooldown }
+    this.sabotages = {}; // buildingId -> { team, byTeam, timer }
+    this.sapperCooldowns = {}; // unitId -> timer
+    this.wonderStages = {}; // buildingId -> stage (1..3)
     this.wonderVictory = {
       active: false,
       team: -1,
@@ -350,8 +347,8 @@ export class StrategySystem {
     this.marketDemand = 0;
     this.marketTime = 0;
 
-    this.diplomacy = {};          // "a:b" -> { stance: 'war'|'ceasefire'|'ally', cooldown: 0 }
-    this.bounties = {};           // targetTeam -> { total: number, contributors: { [team]: amount } }
+    this.diplomacy = {}; // "a:b" -> { stance: 'war'|'ceasefire'|'ally', cooldown: 0 }
+    this.bounties = {}; // targetTeam -> { total: number, contributors: { [team]: amount } }
 
     this._initDiplomacy();
   }
@@ -360,7 +357,8 @@ export class StrategySystem {
     const teams = this.sim?.teams || [];
     for (let a = 0; a < teams.length; a++) {
       for (let b = a + 1; b < teams.length; b++) {
-        const allied = teams[a]?.allianceTeam !== undefined &&
+        const allied =
+          teams[a]?.allianceTeam !== undefined &&
           teams[b]?.allianceTeam !== undefined &&
           teams[a].allianceTeam === teams[b].allianceTeam;
         this.diplomacy[pairKey(a, b)] = {
@@ -750,7 +748,13 @@ export class StrategySystem {
 
     this.sim?.recalculateEconomy?.();
     this._emitAudio('directive_activated', { team, edictId: def.id });
-    this.sim?.pushAlert?.('directive', `DIRECTIVE: ${def.name.toUpperCase()}`, WORLD_SIZE * 0.5, WORLD_SIZE * 0.5, team);
+    this.sim?.pushAlert?.(
+      'directive',
+      `DIRECTIVE: ${def.name.toUpperCase()}`,
+      WORLD_SIZE * 0.5,
+      WORLD_SIZE * 0.5,
+      team
+    );
     return { ok: true, team, edictId: def.id, activeTimer: state.activeTimer, cooldownTimer: state.cooldownTimer };
   }
 
@@ -792,7 +796,9 @@ export class StrategySystem {
   // -------------------------------------------------------------------------
   _recomputeMarketPrice() {
     const wave = Math.sin(this.marketTime * 0.045) * 55 + Math.cos(this.marketTime * 0.019) * 30;
-    this.marketPrice = Math.round(clamp(MARKET_BASE_PRICE + wave + this.marketDemand, MARKET_MIN_PRICE, MARKET_MAX_PRICE));
+    this.marketPrice = Math.round(
+      clamp(MARKET_BASE_PRICE + wave + this.marketDemand, MARKET_MIN_PRICE, MARKET_MAX_PRICE)
+    );
     return this.marketPrice;
   }
 
@@ -947,10 +953,14 @@ export class StrategySystem {
     let foundObj = null;
 
     const units = sim?.units || [];
-    const targetUnit = typeof targetId === 'object' && targetId?.kind === 'unit'
-      ? targetId
-      : units.find((u) => u && u.id === rawId);
-    if (targetUnit && targetUnit.hp > 0 && this._isEnemy(rigUnit.team, targetUnit.team) && (targetUnit.empTimer || 0) > 0) {
+    const targetUnit =
+      typeof targetId === 'object' && targetId?.kind === 'unit' ? targetId : units.find((u) => u && u.id === rawId);
+    if (
+      targetUnit &&
+      targetUnit.hp > 0 &&
+      this._isEnemy(rigUnit.team, targetUnit.team) &&
+      (targetUnit.empTimer || 0) > 0
+    ) {
       foundKind = 'unit';
       foundObj = targetUnit;
     }
@@ -1081,7 +1091,13 @@ export class StrategySystem {
         rig.towingTargetId = null;
         rig.towingTargetKind = null;
         this.activeTows.splice(i, 1);
-        this._emitPopup(`+${awardAlloy} ALLOY & BLUEPRINT BUFF (+10% DMG)`, deliveredTo.x, deliveredTo.z, rig.team, '#ffd94a');
+        this._emitPopup(
+          `+${awardAlloy} ALLOY & BLUEPRINT BUFF (+10% DMG)`,
+          deliveredTo.x,
+          deliveredTo.z,
+          rig.team,
+          '#ffd94a'
+        );
         this._emitAudio('salvage_scrapped', { team: rig.team, alloy: awardAlloy, x: deliveredTo.x, z: deliveredTo.z });
       }
     }
@@ -1133,9 +1149,7 @@ export class StrategySystem {
   // -------------------------------------------------------------------------
   triggerLockdown(team, buildingId) {
     const buildings = this.sim?.buildings || [];
-    const b = typeof buildingId === 'object'
-      ? buildingId
-      : buildings.find((item) => item && item.id === buildingId);
+    const b = typeof buildingId === 'object' ? buildingId : buildings.find((item) => item && item.id === buildingId);
     if (!b || b.hp <= 0 || b.team !== team || (b.buildProgress ?? 1.0) < 1.0) return false;
 
     const existing = this.lockdowns[b.id];
@@ -1205,7 +1219,11 @@ export class StrategySystem {
     }
 
     this._emitPopup(`FACTORY SABOTAGED! (-$${leakedCredits})`, enemyFactory.x, enemyFactory.z, sapper.team, '#ff9f43');
-    this._emitAudio('factory_sabotaged', { team: sapper.team, victimTeam: enemyFactory.team, buildingId: enemyFactory.id });
+    this._emitAudio('factory_sabotaged', {
+      team: sapper.team,
+      victimTeam: enemyFactory.team,
+      buildingId: enemyFactory.id,
+    });
     return {
       ok: true,
       buildingId: enemyFactory.id,
@@ -1225,9 +1243,7 @@ export class StrategySystem {
   // -------------------------------------------------------------------------
   advanceWonder(team, buildingId) {
     const buildings = this.sim?.buildings || [];
-    const b = typeof buildingId === 'object'
-      ? buildingId
-      : buildings.find((item) => item && item.id === buildingId);
+    const b = typeof buildingId === 'object' ? buildingId : buildings.find((item) => item && item.id === buildingId);
     if (!b || b.type !== 'wonder' || b.hp <= 0 || b.team !== team) return false;
     if ((b.buildProgress ?? 1.0) < 1.0) return false;
 
@@ -1375,7 +1391,13 @@ export class StrategySystem {
     this.bounties[targetTeam].contributors[team] = (this.bounties[targetTeam].contributors[team] || 0) + amt;
 
     this._emitAudio('bounty_posted', { team, targetTeam, amount: amt });
-    this.sim?.pushAlert?.('bounty', `BOUNTY $${amt} ON TEAM ${targetTeam + 1}`, WORLD_SIZE * 0.5, WORLD_SIZE * 0.5, team);
+    this.sim?.pushAlert?.(
+      'bounty',
+      `BOUNTY $${amt} ON TEAM ${targetTeam + 1}`,
+      WORLD_SIZE * 0.5,
+      WORLD_SIZE * 0.5,
+      team
+    );
     return { ok: true, targetTeam, amount: amt, totalBounty: this.bounties[targetTeam].total };
   }
 
@@ -1411,7 +1433,9 @@ export class StrategySystem {
       const ts = sim.teams?.[targetTeam];
       const hasCommandAssets =
         buildings.some((b) => b && b.team === targetTeam && b.hp > 0 && (b.type === 'yard' || b.type === 'wonder')) ||
-        units.some((u) => u && u.team === targetTeam && u.hp > 0 && (u.type === 'leviathan' || u.isLeviathan || u.type === 'mcv'));
+        units.some(
+          (u) => u && u.team === targetTeam && u.hp > 0 && (u.type === 'leviathan' || u.isLeviathan || u.type === 'mcv')
+        );
 
       if (ts?.defeated || !hasCommandAssets) {
         // Award to team with highest kills against enemy or last recorded killer
@@ -1541,11 +1565,12 @@ export class StrategySystem {
       logisticsBoost: this.getLogisticsBoost(team),
       shieldDomes: domes,
       wonderVictory: { ...this.wonderVictory },
-      bounties: Object.fromEntries(
-        Object.entries(this.bounties).map(([t, v]) => [t, v.total])
-      ),
+      bounties: Object.fromEntries(Object.entries(this.bounties).map(([t, v]) => [t, v.total])),
       diplomacy: Object.fromEntries(
-        Object.entries(this.diplomacy).map(([k, v]) => [k, { stance: v.stance, cooldown: Math.round(v.cooldown * 10) / 10 }])
+        Object.entries(this.diplomacy).map(([k, v]) => [
+          k,
+          { stance: v.stance, cooldown: Math.round(v.cooldown * 10) / 10 },
+        ])
       ),
     };
   }
@@ -1631,7 +1656,13 @@ export class StrategySystem {
       doctrines: { ...this.doctrines },
       wonderStages: { ...this.wonderStages },
       wonderVictory: this.wonderVictory.active
-        ? [1, this.wonderVictory.team, this.wonderVictory.alliance, this.wonderVictory.buildingId, r1(this.wonderVictory.timeLeft)]
+        ? [
+            1,
+            this.wonderVictory.team,
+            this.wonderVictory.alliance,
+            this.wonderVictory.buildingId,
+            r1(this.wonderVictory.timeLeft),
+          ]
         : [0],
       bounties: Object.entries(this.bounties).map(([t, v]) => [Number(t), v.total]),
       diplomacy: Object.entries(this.diplomacy).map(([k, v]) => [k, v.stance, r1(v.cooldown)]),

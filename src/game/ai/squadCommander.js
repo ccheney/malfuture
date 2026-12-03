@@ -15,26 +15,12 @@
  */
 
 import { WORLD_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
-import { UNITS, BUILDINGS } from '../config.js';
+import { UNITS } from '../config.js';
 import { BIOME } from '../mapGen.js';
 
-const CRITICAL_LOCKDOWN_TYPES = new Set([
-  'yard',
-  'tech',
-  'factory',
-  'superweapon',
-  'wonder',
-  'refinery',
-  'repairbay',
-]);
+const CRITICAL_LOCKDOWN_TYPES = new Set(['yard', 'tech', 'factory', 'superweapon', 'wonder', 'refinery', 'repairbay']);
 
-const SABOTAGE_TARGETS = new Set([
-  'factory',
-  'droidbay',
-  'helipad',
-  'superweapon',
-  'tech',
-]);
+const SABOTAGE_TARGETS = new Set(['factory', 'droidbay', 'helipad', 'superweapon', 'tech']);
 
 const KITER_TYPES = new Set(['railgun', 'skimmer', 'rocket', 'siege']);
 const HEAVY_CRYO_VEHICLES = new Set(['tank', 'siege', 'harvester', 'mcv', 'towrig', 'leviathan']);
@@ -200,23 +186,17 @@ export class AISquadCommander {
   }
 
   _getScoutGraceSec(teamState) {
-    const base = this.diffConfig.scoutGraceSec ?? (
-      this.difficulty === 'easy' ? 120
-      : this.difficulty === 'normal' ? 55
-      : this.difficulty === 'hard' ? 42
-      : 41
-    );
+    const base =
+      this.diffConfig.scoutGraceSec ??
+      (this.difficulty === 'easy' ? 120 : this.difficulty === 'normal' ? 55 : this.difficulty === 'hard' ? 42 : 41);
     const faction = teamState?.faction || teamState?.factionId || 'ironbloom';
     return faction === 'chitin' ? Math.max(41, Math.round(base * 0.95)) : base;
   }
 
   _getAttackGraceSec(teamState) {
-    const base = this.diffConfig.attackGraceSec ?? (
-      this.difficulty === 'easy' ? 240
-      : this.difficulty === 'normal' ? 160
-      : this.difficulty === 'hard' ? 110
-      : 85
-    );
+    const base =
+      this.diffConfig.attackGraceSec ??
+      (this.difficulty === 'easy' ? 240 : this.difficulty === 'normal' ? 160 : this.difficulty === 'hard' ? 110 : 85);
     const faction = teamState?.faction || teamState?.factionId || 'ironbloom';
     return faction === 'chitin' ? Math.max(41, Math.round(base * 0.95)) : base;
   }
@@ -276,7 +256,7 @@ export class AISquadCommander {
     if (units.length === 0 && perceptionSnap?.knownEnemyUnits) {
       const now = this.sim?.time || 0;
       for (const rec of toArray(perceptionSnap.knownEnemyUnits)) {
-        if (!rec || (now - (rec.lastSeen ?? now)) > 1.5) continue;
+        if (!rec || now - (rec.lastSeen ?? now) > 1.5) continue;
         if (fog && !fog.isWorldVisible(rec.x, rec.z)) continue;
         units.push(rec);
       }
@@ -322,7 +302,7 @@ export class AISquadCommander {
         continue;
       }
       const reached = tgt && dist2D(u.x, u.z, tgt.x, tgt.z) < 6.5;
-      const expired = tgt && (now - tgt.assignedAt > 30);
+      const expired = tgt && now - tgt.assignedAt > 30;
       if (reached || expired || u.state === 'IDLE') {
         if (tgt) {
           const key = `${Math.round(tgt.x / 8) * 8},${Math.round(tgt.z / 8) * 8}`;
@@ -339,7 +319,7 @@ export class AISquadCommander {
 
     for (const id of this.retreatingUnitIds) {
       const u = liveUnits.get(id);
-      if (!u || u.hp / Math.max(1, u.maxHp) > 0.70) {
+      if (!u || u.hp / Math.max(1, u.maxHp) > 0.7) {
         this.retreatingUnitIds.delete(id);
       }
     }
@@ -364,7 +344,13 @@ export class AISquadCommander {
         this.relicAssignments.delete(uid);
       } else if (assign.role === 'collector' && u.hasRelicId != null) {
         // Keep assignment during return; handled by _handleRelics
-      } else if (assign.role === 'escort' && u.state === 'IDLE' && r.carrierId === null && dist2D(u.x, u.z, r.x, r.z) < 6 && visibleUnits.length === 0) {
+      } else if (
+        assign.role === 'escort' &&
+        u.state === 'IDLE' &&
+        r.carrierId === null &&
+        dist2D(u.x, u.z, r.x, r.z) < 6 &&
+        visibleUnits.length === 0
+      ) {
         // Stay guarding until picked up
       }
     }
@@ -377,17 +363,19 @@ export class AISquadCommander {
       const c = assign.cacheId != null ? caches.find((item) => item && item.id === assign.cacheId) : null;
       const v = assign.vaultId != null ? vaults.find((item) => item && item.id === assign.vaultId) : null;
       const guardAlive = guards.some((g) => g && g.hp > 0 && dist2D(g.x, g.z, assign.x, assign.z) < 18);
-      const done = assign.vaultId != null
-        ? ((!v || v.cracked) && !guardAlive)
-        : ((!c || c.collected) && !guardAlive);
-      if (!u || (now - assign.assignedAt > 45) || done) {
+      const done = assign.vaultId != null ? (!v || v.cracked) && !guardAlive : (!c || c.collected) && !guardAlive;
+      if (!u || now - assign.assignedAt > 45 || done) {
         this.vaultRaidAssignments.delete(uid);
       }
     }
 
     for (const [uid, assign] of this.flankAssignments.entries()) {
       const u = liveUnits.get(uid);
-      if (!u || (now - assign.assignedAt > 28) || (u.state === 'IDLE' && dist2D(u.x, u.z, assign.targetX, assign.targetZ) < 8)) {
+      if (
+        !u ||
+        now - assign.assignedAt > 28 ||
+        (u.state === 'IDLE' && dist2D(u.x, u.z, assign.targetX, assign.targetZ) < 8)
+      ) {
         this.flankAssignments.delete(uid);
       }
     }
@@ -507,7 +495,7 @@ export class AISquadCommander {
       const dz = u.z - disaster.z;
       const d = Math.hypot(dx, dz);
       if (d < dangerR) {
-        const ang = d > 0.1 ? Math.atan2(dz, dx) : (i * 0.75);
+        const ang = d > 0.1 ? Math.atan2(dz, dx) : i * 0.75;
         const tx = clamp(disaster.x + Math.cos(ang) * (dangerR + 6), 4, WORLD_SIZE - 4);
         const tz = clamp(disaster.z + Math.sin(ang) * (dangerR + 6), 4, WORLD_SIZE - 4);
         this.sim.issueMove([u.id], tx, tz, { attackMove: false });
@@ -545,7 +533,12 @@ export class AISquadCommander {
         } else {
           const lagging = escorts.filter((e) => dist2D(e.x, e.z, carrier.x, carrier.z) > 6.5 && e.state === 'IDLE');
           if (lagging.length > 0) {
-            this.sim.issueMove(lagging.map((e) => e.id), carrier.x, carrier.z, { attackMove: false });
+            this.sim.issueMove(
+              lagging.map((e) => e.id),
+              carrier.x,
+              carrier.z,
+              { attackMove: false }
+            );
           }
         }
       }
@@ -569,14 +562,19 @@ export class AISquadCommander {
           (u.state === 'IDLE' || u.attackTargetId === enemyCarrier.id)
       );
       if (interceptors.length >= 3) {
-        interceptors.sort((a, b) => dist2D(a.x, a.z, enemyCarrier.x, enemyCarrier.z) - dist2D(b.x, b.z, enemyCarrier.x, enemyCarrier.z));
+        interceptors.sort(
+          (a, b) => dist2D(a.x, a.z, enemyCarrier.x, enemyCarrier.z) - dist2D(b.x, b.z, enemyCarrier.x, enemyCarrier.z)
+        );
         const squad = interceptors.slice(0, Math.min(6, interceptors.length));
         const needsOrder = squad.filter((u) => u.attackTargetId !== enemyCarrier.id);
         if (needsOrder.length > 0) {
           for (let k = 0; k < needsOrder.length; k++) {
             this._releaseUnitFromNonCriticalRoles(needsOrder[k].id);
           }
-          this.sim.issueAttack(needsOrder.map((u) => u.id), enemyCarrier.id);
+          this.sim.issueAttack(
+            needsOrder.map((u) => u.id),
+            enemyCarrier.id
+          );
         }
       }
       break;
@@ -621,7 +619,7 @@ export class AISquadCommander {
       if (!isHighValueRetreatCandidate(u)) continue;
       const hpFrac = u.hp / Math.max(1, u.maxHp);
       if (this.retreatingUnitIds.has(u.id)) {
-        if (hpFrac > 0.70) {
+        if (hpFrac > 0.7) {
           this.retreatingUnitIds.delete(u.id);
         } else {
           const spot = pickRepairSpot(u);
@@ -690,11 +688,7 @@ export class AISquadCommander {
       if (!isCombatUnit(u)) continue;
       if (this.retreatingUnitIds.has(u.id) || u.hasRelicId != null) continue;
       if (threat.flying && !u.weapon?.canHitAir) continue;
-      if (
-        u.state === 'IDLE' ||
-        this.activeDefendingIds.has(u.id) ||
-        this.ambushUnitIds.has(u.id)
-      ) {
+      if (u.state === 'IDLE' || this.activeDefendingIds.has(u.id) || this.ambushUnitIds.has(u.id)) {
         defenders.push(u);
         this.activeDefendingIds.add(u.id);
         this.ambushUnitIds.delete(u.id);
@@ -706,12 +700,25 @@ export class AISquadCommander {
     if (threat.id != null) {
       const needOrder = defenders.filter((u) => u.attackTargetId !== threat.id);
       if (needOrder.length > 0) {
-        this.sim.issueAttack(needOrder.map((u) => u.id), threat.id);
+        this.sim.issueAttack(
+          needOrder.map((u) => u.id),
+          threat.id
+        );
       }
     } else if (defenders.length >= 4) {
-      this.sim.issueMove(defenders.map((u) => u.id), threat.x, threat.z, { attackMove: true });
+      this.sim.issueMove(
+        defenders.map((u) => u.id),
+        threat.x,
+        threat.z,
+        { attackMove: true }
+      );
     } else {
-      this.sim.issueMove(defenders.map((u) => u.id), threat.x, threat.z, { attackMove: false });
+      this.sim.issueMove(
+        defenders.map((u) => u.id),
+        threat.x,
+        threat.z,
+        { attackMove: false }
+      );
     }
   }
 
@@ -742,7 +749,13 @@ export class AISquadCommander {
         const e = visibleUnits[ui];
         if (dist2D(e.x, e.z, s.x, s.z) <= r) {
           count++;
-          if (e.type === 'tank' || e.type === 'siege' || e.type === 'railgun' || e.type === 'leviathan' || e.type === 'flamer') {
+          if (
+            e.type === 'tank' ||
+            e.type === 'siege' ||
+            e.type === 'railgun' ||
+            e.type === 'leviathan' ||
+            e.type === 'flamer'
+          ) {
             highVal = true;
           }
         }
@@ -754,9 +767,8 @@ export class AISquadCommander {
 
     if (!this.usesPowers || !teamState.powerCooldowns) return;
 
-    const hasCompleted = (type) => myBuildings.some(
-      (b) => b.type === type && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff
-    );
+    const hasCompleted = (type) =>
+      myBuildings.some((b) => b.type === type && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff);
 
     // 3. Recon Sweep on unexplored sector / inferred enemy base / contested relay
     if (hasCompleted('radar') && (teamState.powerCooldowns.recon_sweep || 0) <= 0 && (this.sim.time || 0) >= 18) {
@@ -776,7 +788,10 @@ export class AISquadCommander {
         for (let j = 0; j < visibleUnits.length; j++) {
           const other = visibleUnits[j];
           if (dist2D(cand.x, cand.z, other.x, other.z) <= 10.0) {
-            score += other.flying || other.type === 'railgun' || other.type === 'leviathan' || other.type === 'swarmer' ? 2.0 : 1.0;
+            score +=
+              other.flying || other.type === 'railgun' || other.type === 'leviathan' || other.type === 'swarmer'
+                ? 2.0
+                : 1.0;
           }
         }
         if (score > bestClusterScore) {
@@ -801,11 +816,16 @@ export class AISquadCommander {
       let bestScore = -Infinity;
       for (let i = 0; i < knownBlds.length; i++) {
         const b = knownBlds[i];
-        const val = b.type === 'superweapon' || b.type === 'wonder' ? 45
-          : b.type === 'tech' ? 35
-          : b.type === 'factory' || b.type === 'helipad' ? 28
-          : b.type === 'yard' ? 24
-          : 12;
+        const val =
+          b.type === 'superweapon' || b.type === 'wonder'
+            ? 45
+            : b.type === 'tech'
+              ? 35
+              : b.type === 'factory' || b.type === 'helipad'
+                ? 28
+                : b.type === 'yard'
+                  ? 24
+                  : 12;
         const score = val - dist2D(b.x, b.z, home.x, home.z) * 0.05;
         if (score > bestScore) {
           bestScore = score;
@@ -818,29 +838,40 @@ export class AISquadCommander {
     }
 
     // 6. Skydrop Pad / Apex Drop-Bunker support
-    if (this.sim.worldMechanics?.hasSkydropPad?.(this.team) && (this.sim.worldMechanics.skydropCooldowns?.[this.team] || 0) <= 0) {
-      const dropPos = perceptionSnap?.underAttack && perceptionSnap.baseThreatPos
-        ? perceptionSnap.baseThreatPos
-        : home;
+    if (
+      this.sim.worldMechanics?.hasSkydropPad?.(this.team) &&
+      (this.sim.worldMechanics.skydropCooldowns?.[this.team] || 0) <= 0
+    ) {
+      const dropPos = perceptionSnap?.underAttack && perceptionSnap.baseThreatPos ? perceptionSnap.baseThreatPos : home;
       this.sim.executeNetCommand(this.team, 'triggerDropPod', { x: dropPos.x, z: dropPos.z });
     }
     const relicBonuses = this.sim.relics?.getTeamBonuses?.(this.team);
-    if (relicBonuses?.apexProtocol && relicBonuses?.faction === 'ironbloom' && (this.sim.relics.dropBunkerCooldowns?.[this.team] || 0) <= 0) {
-      const dropPos = perceptionSnap?.underAttack && perceptionSnap.baseThreatPos
-        ? perceptionSnap.baseThreatPos
-        : { x: clamp(home.x + (WORLD_SIZE * 0.5 - home.x) * 0.25, 8, WORLD_SIZE - 8), z: clamp(home.z + (WORLD_SIZE * 0.5 - home.z) * 0.25, 8, WORLD_SIZE - 8) };
+    if (
+      relicBonuses?.apexProtocol &&
+      relicBonuses?.faction === 'ironbloom' &&
+      (this.sim.relics.dropBunkerCooldowns?.[this.team] || 0) <= 0
+    ) {
+      const dropPos =
+        perceptionSnap?.underAttack && perceptionSnap.baseThreatPos
+          ? perceptionSnap.baseThreatPos
+          : {
+              x: clamp(home.x + (WORLD_SIZE * 0.5 - home.x) * 0.25, 8, WORLD_SIZE - 8),
+              z: clamp(home.z + (WORLD_SIZE * 0.5 - home.z) * 0.25, 8, WORLD_SIZE - 8),
+            };
       this.sim.executeNetCommand(this.team, 'triggerDropBunker', { x: dropPos.x, z: dropPos.z });
     }
   }
 
   _handleTowRigs(myBuildings, myUnits, fog, influenceMap) {
     const rigs = myUnits.filter(
-      (u) => (u.type === 'towrig' || UNITS[u.type]?.isTowRig) && !this.retreatingUnitIds.has(u.id) && u.hasRelicId == null
+      (u) =>
+        (u.type === 'towrig' || UNITS[u.type]?.isTowRig) && !this.retreatingUnitIds.has(u.id) && u.hasRelicId == null
     );
     if (rigs.length === 0) return;
 
-    const dropoff = myBuildings.find((b) => (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'refinery')
-      || myBuildings.find((b) => (b.buildProgress ?? 1.0) >= 1.0 && (b.type === 'yard' || b.type === 'extractor'));
+    const dropoff =
+      myBuildings.find((b) => (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'refinery') ||
+      myBuildings.find((b) => (b.buildProgress ?? 1.0) >= 1.0 && (b.type === 'yard' || b.type === 'extractor'));
 
     const towTargets = [];
     // Stunned enemy vehicles visible in FoW
@@ -902,9 +933,7 @@ export class AISquadCommander {
         }
       } else if (rig.state === 'IDLE') {
         // Support nearest damaged friendly vehicle
-        const hurt = myUnits.find(
-          (u) => u.id !== rig.id && u.category === 'vehicle' && u.hp < u.maxHp * 0.85
-        );
+        const hurt = myUnits.find((u) => u.id !== rig.id && u.category === 'vehicle' && u.hp < u.maxHp * 0.85);
         if (hurt && dist2D(rig.x, rig.z, hurt.x, hurt.z) > 6.5) {
           this.sim.issueMove([rig.id], hurt.x, hurt.z, { attackMove: false });
         }
@@ -920,15 +949,16 @@ export class AISquadCommander {
 
     const repairTargets = myBuildings
       .filter((b) => b.hp < b.maxHp * 0.85 && (b.buildProgress ?? 1.0) >= 1.0 && CRITICAL_LOCKDOWN_TYPES.has(b.type))
-      .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp));
+      .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
 
     const brokenBridges = (this.sim.worldMechanics?.bridges || []).filter((br) => br && br.state === 'destroyed');
     const unownedLandmarks = (this.sim.worldMechanics?.techLandmarks || []).filter(
-      (lm) => lm && lm.owner !== this.team && (!fog || fog.isWorldExplored(lm.x, lm.z) || (this.sim.time || 0) >= this._getScoutGraceSec(teamState))
+      (lm) =>
+        lm &&
+        lm.owner !== this.team &&
+        (!fog || fog.isWorldExplored(lm.x, lm.z) || (this.sim.time || 0) >= this._getScoutGraceSec(teamState))
     );
-    const enemyProdBuildings = toArray(perceptionSnap?.knownEnemyBuildings).filter(
-      (b) => SABOTAGE_TARGETS.has(b.type)
-    );
+    const enemyProdBuildings = toArray(perceptionSnap?.knownEnemyBuildings).filter((b) => SABOTAGE_TARGETS.has(b.type));
 
     for (let i = 0; i < sappers.length; i++) {
       const sapper = sappers[i];
@@ -945,7 +975,11 @@ export class AISquadCommander {
 
       // 2. Hack destroyed bridges
       if (brokenBridges.length > 0) {
-        brokenBridges.sort((a, b) => dist2D(sapper.x, sapper.z, a.kioskX ?? a.x, a.kioskZ ?? a.z) - dist2D(sapper.x, sapper.z, b.kioskX ?? b.x, b.kioskZ ?? b.z));
+        brokenBridges.sort(
+          (a, b) =>
+            dist2D(sapper.x, sapper.z, a.kioskX ?? a.x, a.kioskZ ?? a.z) -
+            dist2D(sapper.x, sapper.z, b.kioskX ?? b.x, b.kioskZ ?? b.z)
+        );
         const br = brokenBridges[0];
         const bx = br.kioskX ?? br.x;
         const bz = br.kioskZ ?? br.z;
@@ -976,7 +1010,10 @@ export class AISquadCommander {
           const threat = influenceMap?.sample?.('threat', liveTarget.x, liveTarget.z) || 0;
           if (nearAlly || threat < 3.5) {
             if (getBuildingEdgeDist(sapper.x, sapper.z, liveTarget) <= 3.5) {
-              this.sim.executeNetCommand(this.team, 'sabotageFactory', { unitIds: [sapper.id], buildingId: liveTarget.id });
+              this.sim.executeNetCommand(this.team, 'sabotageFactory', {
+                unitIds: [sapper.id],
+                buildingId: liveTarget.id,
+              });
             } else {
               this.sim.issueMove([sapper.id], liveTarget.x, liveTarget.z, { attackMove: false });
             }
@@ -1056,7 +1093,7 @@ export class AISquadCommander {
       if (dist2D(sp.x, sp.z, home.x, home.z) < 32) continue;
       const key = `${Math.round(sp.x / 8) * 8},${Math.round(sp.z / 8) * 8}`;
       const lastVisit = this._visitedSectors.get(key) ?? -Infinity;
-      if ((!fog || !fog.isWorldExplored(sp.x, sp.z)) && (this.sim.time - lastVisit) > 45) {
+      if ((!fog || !fog.isWorldExplored(sp.x, sp.z)) && this.sim.time - lastVisit > 45) {
         return { x: sp.x, z: sp.z, kind: 'inferred' };
       }
     }
@@ -1071,7 +1108,7 @@ export class AISquadCommander {
       if (nearKnownGuard(pt)) continue;
       const key = `${Math.round(pt.x / 8) * 8},${Math.round(pt.z / 8) * 8}`;
       const lastVisit = this._visitedSectors.get(key) ?? -Infinity;
-      if ((!fog || !fog.isWorldExplored(pt.x, pt.z)) && (this.sim.time - lastVisit) > 45) {
+      if ((!fog || !fog.isWorldExplored(pt.x, pt.z)) && this.sim.time - lastVisit > 45) {
         unexplored.push(pt);
       }
     }
@@ -1115,20 +1152,12 @@ export class AISquadCommander {
     const combatCount = myUnits.filter((u) => isCombatUnit(u)).length;
     const findCandidate = () => {
       const scoutUnit = myUnits.find(
-        (u) =>
-          u.type === 'scout' &&
-          u.state === 'IDLE' &&
-          u.hasRelicId == null &&
-          !this._isUnitReserved(u.id)
+        (u) => u.type === 'scout' && u.state === 'IDLE' && u.hasRelicId == null && !this._isUnitReserved(u.id)
       );
       if (scoutUnit) return scoutUnit;
       if (this.difficulty !== 'easy' && combatCount >= 5) {
         return myUnits.find(
-          (u) =>
-            u.type === 'droid' &&
-            u.state === 'IDLE' &&
-            u.hasRelicId == null &&
-            !this._isUnitReserved(u.id)
+          (u) => u.type === 'droid' && u.state === 'IDLE' && u.hasRelicId == null && !this._isUnitReserved(u.id)
         );
       }
       return null;
@@ -1178,7 +1207,7 @@ export class AISquadCommander {
       if (aNeutral !== bNeutral) return aNeutral - bNeutral;
       const aThreat = influenceMap?.sample?.('threat', a.x, a.z) || 0;
       const bThreat = influenceMap?.sample?.('threat', b.x, b.z) || 0;
-      return (dist2D(a.x, a.z, home.x, home.z) + aThreat * 8) - (dist2D(b.x, b.z, home.x, home.z) + bThreat * 8);
+      return dist2D(a.x, a.z, home.x, home.z) + aThreat * 8 - (dist2D(b.x, b.z, home.x, home.z) + bThreat * 8);
     });
 
     const node = targets[0];
@@ -1198,17 +1227,11 @@ export class AISquadCommander {
 
     if (assigned.length < desiredPair) {
       const candidates = combatUnits
-        .filter(
-          (u) =>
-            u.state === 'IDLE' &&
-            !u.flying &&
-            u.hasRelicId == null &&
-            !this._isUnitReserved(u.id)
-        )
+        .filter((u) => u.state === 'IDLE' && !u.flying && u.hasRelicId == null && !this._isUnitReserved(u.id))
         .sort((a, b) => {
           const prefA = a.type === 'scout' ? -25 : a.type === 'droid' || a.type === 'tank' ? -10 : 0;
           const prefB = b.type === 'scout' ? -25 : b.type === 'droid' || b.type === 'tank' ? -10 : 0;
-          return (prefA + dist2D(a.x, a.z, node.x, node.z)) - (prefB + dist2D(b.x, b.z, node.x, node.z));
+          return prefA + dist2D(a.x, a.z, node.x, node.z) - (prefB + dist2D(b.x, b.z, node.x, node.z));
         });
 
       for (let i = 0; i < candidates.length && assigned.length < desiredPair; i++) {
@@ -1223,16 +1246,26 @@ export class AISquadCommander {
     // Contest visible threats near the relay using direct issueAttack (no 1-2 unit attackMove trickles)
     const nearbyEnemy = visibleUnits.find((e) => dist2D(e.x, e.z, node.x, node.z) <= 12);
     if (nearbyEnemy) {
-      const attackers = assigned.filter((u) => (!nearbyEnemy.flying || u.weapon?.canHitAir) && u.attackTargetId !== nearbyEnemy.id);
+      const attackers = assigned.filter(
+        (u) => (!nearbyEnemy.flying || u.weapon?.canHitAir) && u.attackTargetId !== nearbyEnemy.id
+      );
       if (attackers.length > 0) {
-        this.sim.issueAttack(attackers.map((u) => u.id), nearbyEnemy.id);
+        this.sim.issueAttack(
+          attackers.map((u) => u.id),
+          nearbyEnemy.id
+        );
       }
       return;
     }
 
     const needMove = assigned.filter((u) => dist2D(u.x, u.z, node.x, node.z) > 5.2 && u.state === 'IDLE');
     if (needMove.length > 0) {
-      this.sim.issueMove(needMove.map((u) => u.id), node.x, node.z, { attackMove: false });
+      this.sim.issueMove(
+        needMove.map((u) => u.id),
+        node.x,
+        node.z,
+        { attackMove: false }
+      );
     }
   }
 
@@ -1276,9 +1309,15 @@ export class AISquadCommander {
 
     // Pick fast collector (scout, skimmer, engineer, or fastest available ground unit)
     const rankedCollectors = [...idlePool].sort((a, b) => {
-      const bonusA = a.type === 'scout' ? -40 : a.type === 'skimmer' ? -35 : (a.isEngineer || a.type === 'engineer') ? -30 : 0;
-      const bonusB = b.type === 'scout' ? -40 : b.type === 'skimmer' ? -35 : (b.isEngineer || b.type === 'engineer') ? -30 : 0;
-      return (bonusA + dist2D(a.x, a.z, targetRelic.x, targetRelic.z)) - (bonusB + dist2D(b.x, b.z, targetRelic.x, targetRelic.z));
+      const bonusA =
+        a.type === 'scout' ? -40 : a.type === 'skimmer' ? -35 : a.isEngineer || a.type === 'engineer' ? -30 : 0;
+      const bonusB =
+        b.type === 'scout' ? -40 : b.type === 'skimmer' ? -35 : b.isEngineer || b.type === 'engineer' ? -30 : 0;
+      return (
+        bonusA +
+        dist2D(a.x, a.z, targetRelic.x, targetRelic.z) -
+        (bonusB + dist2D(b.x, b.z, targetRelic.x, targetRelic.z))
+      );
     });
     const collector = rankedCollectors[0];
 
@@ -1300,7 +1339,12 @@ export class AISquadCommander {
         const hitIds = escorts.filter((e) => !guardThreat.flying || e.weapon?.canHitAir).map((e) => e.id);
         if (hitIds.length > 0) this.sim.issueAttack(hitIds, guardThreat.id);
       } else {
-        this.sim.issueMove(escorts.map((e) => e.id), targetRelic.x, targetRelic.z, { attackMove: false });
+        this.sim.issueMove(
+          escorts.map((e) => e.id),
+          targetRelic.x,
+          targetRelic.z,
+          { attackMove: false }
+        );
       }
     }
   }
@@ -1336,7 +1380,10 @@ export class AISquadCommander {
           this.vaultRaidAssignments.set(raiders[ri].id, { vaultId: v.id, x: v.x, z: v.z, assignedAt: now });
         }
         this.vaultCooldown = 16;
-        this.sim.issueAttack(raiders.map((r) => r.id), `neutral:${nearbyGuards[0].id}`);
+        this.sim.issueAttack(
+          raiders.map((r) => r.id),
+          `neutral:${nearbyGuards[0].id}`
+        );
         return;
       }
 
@@ -1355,7 +1402,9 @@ export class AISquadCommander {
     for (let i = 0; i < caches.length; i++) {
       const c = caches[i];
       if (!c || c.collected || c.armed) continue;
-      const explored = !fog || fog.isWorldExplored(c.x, c.z) ||
+      const explored =
+        !fog ||
+        fog.isWorldExplored(c.x, c.z) ||
         (Array.isArray(perceptionSnap?.knownCaches) && perceptionSnap.knownCaches.some((kc) => kc.id === c.id));
       if (!explored) continue;
 
@@ -1369,7 +1418,10 @@ export class AISquadCommander {
           this.vaultRaidAssignments.set(raiders[ri].id, { cacheId: c.id, x: c.x, z: c.z, assignedAt: now });
         }
         this.vaultCooldown = 16;
-        this.sim.issueAttack(raiders.map((r) => r.id), `neutral:${nearbyGuards[0].id}`);
+        this.sim.issueAttack(
+          raiders.map((r) => r.id),
+          `neutral:${nearbyGuards[0].id}`
+        );
         return;
       }
 
@@ -1423,7 +1475,10 @@ export class AISquadCommander {
       for (let ei = 0; ei < currentEscorts.length; ei++) {
         const esc = currentEscorts[ei];
         if (esc.state === 'ATTACKING') continue;
-        if (dist2D(esc.x, esc.z, lev.x, lev.z) > 9.0 && (esc.state === 'IDLE' || lev.state === 'MOVING' || lev.state === 'ATTACK_MOVE')) {
+        if (
+          dist2D(esc.x, esc.z, lev.x, lev.z) > 9.0 &&
+          (esc.state === 'IDLE' || lev.state === 'MOVING' || lev.state === 'ATTACK_MOVE')
+        ) {
           catchUpIds.push(esc.id);
         }
       }
@@ -1460,7 +1515,10 @@ export class AISquadCommander {
 
     forwardParks.sort((a, b) => dist2D(a.x, a.z, home.x, home.z) - dist2D(b.x, b.z, home.x, home.z));
     const park = forwardParks[0];
-    const ambusher = idleCombat.find((u) => u.type === 'rocket' || u.type === 'purge' || u.type === 'flamer' || u.type === 'railgun') || idleCombat[0];
+    const ambusher =
+      idleCombat.find(
+        (u) => u.type === 'rocket' || u.type === 'purge' || u.type === 'flamer' || u.type === 'railgun'
+      ) || idleCombat[0];
     if (!ambusher) return;
 
     this.ambushUnitIds.add(ambusher.id);
@@ -1557,9 +1615,8 @@ export class AISquadCommander {
     }
 
     const faction = teamState?.faction || teamState?.factionId || 'ironbloom';
-    const effectiveCooldown = faction === 'chitin'
-      ? Math.max(24, Math.round(this.waveCooldownSec * 0.85))
-      : this.waveCooldownSec;
+    const effectiveCooldown =
+      faction === 'chitin' ? Math.max(24, Math.round(this.waveCooldownSec * 0.85)) : this.waveCooldownSec;
 
     const minDiffWave = this._getMinDiffWaveSize();
     const brainWave = Number.isFinite(brainState?.targetWaveSize) ? brainState.targetWaveSize : minDiffWave;
@@ -1616,7 +1673,12 @@ export class AISquadCommander {
 
     if (maxSpread > 11.5 && this.stagingTicks < 8) {
       this.stagingTicks++;
-      this.sim.issueMove(squad.map((u) => u.id), cx, cz, { attackMove: true });
+      this.sim.issueMove(
+        squad.map((u) => u.id),
+        cx,
+        cz,
+        { attackMove: true }
+      );
       return;
     }
     this.stagingTicks = 0;
@@ -1660,7 +1722,12 @@ export class AISquadCommander {
       } else {
         this.sim.issueMove(flankIds, target.x, target.z, { attackMove: true });
       }
-      this.sim.issueMove(mainWing.map((u) => u.id), target.x, target.z, { attackMove: true });
+      this.sim.issueMove(
+        mainWing.map((u) => u.id),
+        target.x,
+        target.z,
+        { attackMove: true }
+      );
     } else {
       const entry = influenceMap?.findBestAttackEntry?.(target.x, target.z, false);
       if (entry && dist2D(entry.x, entry.z, target.x, target.z) > 10 && dist2D(cx, cz, entry.x, entry.z) > 14) {
@@ -1668,7 +1735,12 @@ export class AISquadCommander {
         this.sim.issueMove(allIds, entry.x, entry.z, { attackMove: true });
         this.sim.issueMove(allIds, target.x, target.z, { attackMove: true, queue: true });
       } else {
-        this.sim.issueMove(squad.map((u) => u.id), target.x, target.z, { attackMove: true });
+        this.sim.issueMove(
+          squad.map((u) => u.id),
+          target.x,
+          target.z,
+          { attackMove: true }
+        );
       }
     }
   }

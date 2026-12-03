@@ -88,12 +88,17 @@ export const VALID_SLOT_TYPES = new Set(['human', 'ai', 'open', 'closed']);
 const DEFAULT_SLOT_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
 
 function sanitizeName(raw, fallback = 'Commander') {
-  const s = String(raw ?? '').trim().slice(0, 20);
+  const s = String(raw ?? '')
+    .trim()
+    .slice(0, 20);
   return s || fallback;
 }
 
 function sanitizeChatText(raw) {
-  return String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  return String(raw ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
 }
 
 function normalizeFaction(raw, fallback = 'ironbloom') {
@@ -146,23 +151,24 @@ function makeDefaultProcedural(patch = {}) {
 }
 
 function makeDefaultSlot(slotIndex, overrides = {}) {
-  const type = VALID_SLOT_TYPES.has(overrides.type)
-    ? overrides.type
-    : (slotIndex === 0 ? 'human' : 'open');
+  const type = VALID_SLOT_TYPES.has(overrides.type) ? overrides.type : slotIndex === 0 ? 'human' : 'open';
   const defaultName =
-    type === 'human' ? 'Commander' :
-    type === 'ai' ? `AI Commander ${slotIndex + 1}` :
-    type === 'closed' ? 'Closed' :
-    'Open Slot';
+    type === 'human'
+      ? 'Commander'
+      : type === 'ai'
+        ? `AI Commander ${slotIndex + 1}`
+        : type === 'closed'
+          ? 'Closed'
+          : 'Open Slot';
   return {
     slotIndex,
     type,
-    peerId: type === 'human' ? (overrides.peerId || null) : null,
+    peerId: type === 'human' ? overrides.peerId || null : null,
     name: sanitizeName(overrides.name, defaultName),
     faction: normalizeFaction(overrides.faction, DEFAULT_SLOT_FACTIONS[slotIndex % DEFAULT_SLOT_FACTIONS.length]),
     allianceTeam: normalizeAllianceTeam(overrides.allianceTeam, slotIndex + 1),
     aiDifficulty: normalizeDifficulty(overrides.aiDifficulty ?? overrides.difficulty, 'normal'),
-    ready: type === 'human' ? Boolean(overrides.ready ?? (slotIndex === 0)) : true,
+    ready: type === 'human' ? Boolean(overrides.ready ?? slotIndex === 0) : true,
     colorIndex: Number.isInteger(overrides.colorIndex) ? overrides.colorIndex : slotIndex,
   };
 }
@@ -220,11 +226,21 @@ export class NetSession {
   // Role & State Accessors
   // =========================================================================
 
-  isHost() { return this.role === 'host'; }
-  isGuest() { return this.role === 'guest'; }
-  isOnline() { return this.role === 'host' || this.role === 'guest'; }
-  isOffline() { return this.role === 'offline'; }
-  getLocalTeam() { return this.localTeam; }
+  isHost() {
+    return this.role === 'host';
+  }
+  isGuest() {
+    return this.role === 'guest';
+  }
+  isOnline() {
+    return this.role === 'host' || this.role === 'guest';
+  }
+  isOffline() {
+    return this.role === 'offline';
+  }
+  getLocalTeam() {
+    return this.localTeam;
+  }
 
   getLobbyState() {
     return this.lobbyState ? cloneJson(this.lobbyState) : null;
@@ -407,30 +423,40 @@ export class NetSession {
       Math.min(
         MAX_PLAYERS,
         Number(initial.playerCount) ||
-        (Array.isArray(initial.slots) && initial.slots.length >= 2 ? initial.slots.length : procedural.players || 2)
+          (Array.isArray(initial.slots) && initial.slots.length >= 2 ? initial.slots.length : procedural.players || 2)
       )
     );
 
     const slots = [];
     for (let i = 0; i < desiredCount; i++) {
-      const src = Array.isArray(initial.slots) ? (initial.slots[i] || {}) : {};
+      const src = Array.isArray(initial.slots) ? initial.slots[i] || {} : {};
       if (i === 0) {
-        slots.push(makeDefaultSlot(0, {
-          ...src,
-          type: 'human',
-          peerId: this.localPeerId,
-          name: this.callsign,
-          ready: true,
-        }));
+        slots.push(
+          makeDefaultSlot(0, {
+            ...src,
+            type: 'human',
+            peerId: this.localPeerId,
+            name: this.callsign,
+            ready: true,
+          })
+        );
       } else {
         const defaultType = VALID_SLOT_TYPES.has(src.type)
-          ? (src.type === 'human' ? 'open' : src.type)
-          : (i === 1 ? 'open' : (src.isHuman ? 'open' : 'ai'));
-        slots.push(makeDefaultSlot(i, {
-          ...src,
-          type: defaultType,
-          peerId: null,
-        }));
+          ? src.type === 'human'
+            ? 'open'
+            : src.type
+          : i === 1
+            ? 'open'
+            : src.isHuman
+              ? 'open'
+              : 'ai';
+        slots.push(
+          makeDefaultSlot(i, {
+            ...src,
+            type: defaultType,
+            peerId: null,
+          })
+        );
       }
     }
 
@@ -495,8 +521,7 @@ export class NetSession {
       for (const oldSlot of trimmed) {
         if (oldSlot.type === 'human' && oldSlot.peerId) {
           const dest =
-            slots.find((s, i) => i > 0 && s.type === 'open') ||
-            slots.find((s, i) => i > 0 && s.type === 'ai');
+            slots.find((s, i) => i > 0 && s.type === 'open') || slots.find((s, i) => i > 0 && s.type === 'ai');
           if (dest) {
             dest.type = 'human';
             dest.peerId = oldSlot.peerId;
@@ -537,9 +562,7 @@ export class NetSession {
       slot.type = patch.type;
       slot.peerId = null;
       slot.name =
-        patch.type === 'ai' ? `AI Commander ${slotIndex + 1}` :
-        patch.type === 'closed' ? 'Closed' :
-        'Open Slot';
+        patch.type === 'ai' ? `AI Commander ${slotIndex + 1}` : patch.type === 'closed' ? 'Closed' : 'Open Slot';
       slot.ready = true;
     }
 
@@ -722,12 +745,14 @@ export class NetSession {
 
     const baseConfig = matchConfig ? cloneJson(matchConfig) : {};
     const mapId = baseConfig.mapId || baseConfig.map || this.lobbyState.mapId || 'rustbasin';
-    const isProc = Boolean(baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural');
+    const isProc = Boolean(
+      baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural'
+    );
     const rawSeed =
       baseConfig.seed ??
       baseConfig.procedural?.seed ??
       this.lobbyState.procedural?.seed ??
-      (Math.floor(Math.random() * 999999) + 1);
+      Math.floor(Math.random() * 999999) + 1;
     const mapSeed = Number.isFinite(Number(rawSeed)) && Number(rawSeed) > 0 ? Math.floor(Number(rawSeed)) : 1337;
 
     // Filter out 'closed' slots and resolve concrete factions deterministically on Host
@@ -926,7 +951,7 @@ export class NetSession {
   // =========================================================================
 
   _bindRoomEvents() {
-    this.room.onPeerJoined = (peer) => {
+    this.room.onPeerJoined = (_peer) => {
       if (this.role === 'guest') {
         // Immediately introduce ourselves to Host
         this.room.sendToHost({

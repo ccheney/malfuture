@@ -51,7 +51,7 @@ export const WAVE2_FACTIONS = {
     buildingHpMult: 1.15,
     buildingShieldMult: 1.15,
     powerOutputMult: 1.15,
-    speedMult: 1.10,
+    speedMult: 1.1,
     damageMult: 1.0,
     harvestMult: 1.0,
     harvestRateMult: 1.0,
@@ -164,7 +164,8 @@ export const WAVE2_FACTIONS = {
       power: 'Clean orbital micro-fusion cell generating +15% enhanced grid output.',
       refinery: 'Precision Vitrix assay terminal with complimentary Auric Collector.',
       silo: 'Climate-locked Vitrix reserve cylinder (+1500 VTX cap). Volatile if breached.',
-      extractor: 'Electro-magnetic scrap reclaimer & Salvager drop-off (+300 Alloy cap). Includes 1 free Auric Salvager.',
+      extractor:
+        'Electro-magnetic scrap reclaimer & Salvager drop-off (+300 Alloy cap). Includes 1 free Auric Salvager.',
       alloysilo: 'Gilded corporate bullion vault adding +1500 Alloy capacity.',
       droidbay: 'Automated security chassis assembly line for Directorate infantry.',
       wall: 'White ceramic-titanium barrier with gold trim. Links seamlessly and shelters nearby units.',
@@ -211,10 +212,9 @@ export const WAVE2_FACTIONS = {
     id: 'rustborn',
     name: 'Rustborn Nomads',
     shortName: 'RUSTBORN',
-    tagline:
-      'Scrapyard convoy, salvage tow-rigs & heavy diesel siege. -10% unit cost, +25% salvage & wreck recovery.',
-    costMult: 0.90,
-    unitCostMult: 0.90,
+    tagline: 'Scrapyard convoy, salvage tow-rigs & heavy diesel siege. -10% unit cost, +25% salvage & wreck recovery.',
+    costMult: 0.9,
+    unitCostMult: 0.9,
     buildSpeedMult: 1.0,
     hpMult: 1.0,
     buildingHpMult: 1.0,
@@ -378,13 +378,7 @@ export const WAVE2_FACTIONS = {
   },
 };
 
-export const WAVE2_BUILDING_ORDER = [
-  'geotap',
-  'sleeper',
-  'relay_pylon',
-  'aegis_dome',
-  'wonder',
-];
+export const WAVE2_BUILDING_ORDER = ['geotap', 'sleeper', 'relay_pylon', 'aegis_dome', 'wonder'];
 
 export const WAVE2_BUILDINGS = {
   geotap: {
@@ -746,7 +740,7 @@ export const WAVE2_DOCTRINES = {
     cost: 900,
     alloyCost: 300,
     effects: {
-      buildingHpMult: 1.20,
+      buildingHpMult: 1.2,
       unitHpMult: 1.15,
       speedMult: 0.92,
       turretDamageMult: 1.15,
@@ -768,7 +762,7 @@ export const WAVE2_DOCTRINES = {
       damageMult: 1.18,
       fireRateMult: 1.15,
       buildSpeedMult: 1.12,
-      wallCostMult: 0.90,
+      wallCostMult: 0.9,
     },
     desc: '+18% unit damage, +15% vehicle fire rate, +12% build speed, and -10% wall costs.',
   },
@@ -826,7 +820,7 @@ export const WAVE2_DOCTRINES = {
     effects: {
       vitrixRegenBonus: 10.0,
       unitCostMult: 0.85,
-      harvestRateMult: 1.20,
+      harvestRateMult: 1.2,
     },
     desc: '+10 HP/s Vitrix field regeneration, -15% droid & swarmer cost, and +20% crystal harvest rate.',
   },
@@ -864,8 +858,8 @@ export const WAVE2_DOCTRINES = {
     effects: {
       shieldHpMult: 1.25,
       powerOutputMult: 1.25,
-      powerCooldownMult: 0.80,
-      radarRadiusMult: 1.20,
+      powerCooldownMult: 0.8,
+      radarRadiusMult: 1.2,
     },
     desc: '+25% Aegis Dome shields & grid power output, +20% Sat-Scan radius, and -20% power cooldowns.',
   },
@@ -901,9 +895,9 @@ export const WAVE2_DOCTRINES = {
     cost: 900,
     alloyCost: 280,
     effects: {
-      salvageMult: 1.40,
-      heavyHpMult: 1.20,
-      towRepairMult: 1.50,
+      salvageMult: 1.4,
+      heavyHpMult: 1.2,
+      towRepairMult: 1.5,
     },
     desc: '+40% wreck salvage recovery, +20% Tank/Leviathan HP, and +50% Tow-Rig repair speed.',
   },
@@ -920,7 +914,7 @@ export const WAVE2_DOCTRINES = {
     alloyCost: 280,
     effects: {
       vehicleCostMult: 0.85,
-      buildSpeedMult: 1.20,
+      buildSpeedMult: 1.2,
       splashMult: 1.15,
     },
     desc: '-15% vehicle cost, +20% factory production speed, and +15% explosive splash radius.',
@@ -930,16 +924,10 @@ export const WAVE2_DOCTRINES = {
 export const WAVE2_DOCTRINE_ORDER = Object.keys(WAVE2_DOCTRINES);
 
 export function getDoctrinesForFaction(factionId) {
-  return WAVE2_DOCTRINE_ORDER
-    .map((id) => WAVE2_DOCTRINES[id])
-    .filter((d) => d.faction === factionId);
+  return WAVE2_DOCTRINE_ORDER.map((id) => WAVE2_DOCTRINES[id]).filter((d) => d.faction === factionId);
 }
 
-export const WAVE2_DIRECTIVE_ORDER = [
-  'martial_overdrive',
-  'silent_grid',
-  'scorched_earth',
-];
+export const WAVE2_DIRECTIVE_ORDER = ['martial_overdrive', 'silent_grid', 'scorched_earth'];
 
 export const WAVE2_DIRECTIVES = {
   martial_overdrive: {
@@ -981,7 +969,7 @@ export const WAVE2_DIRECTIVES = {
     cost: 400,
     alloyCost: 110,
     effects: {
-      vsBuildingMult: 1.30,
+      vsBuildingMult: 1.3,
       volatileDeathBlast: true,
       deathBlastRadius: 3.2,
       deathBlastDamage: 65,

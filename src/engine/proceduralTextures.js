@@ -16,8 +16,8 @@ function makePeriodicGrid(period, seed) {
     grid[i] = rng.next();
   }
   return (u, v) => {
-    const x = ((u % 1) + 1) % 1 * period;
-    const y = ((v % 1) + 1) % 1 * period;
+    const x = (((u % 1) + 1) % 1) * period;
+    const y = (((v % 1) + 1) % 1) * period;
     const x0 = Math.floor(x) % period;
     const y0 = Math.floor(y) % period;
     const x1 = (x0 + 1) % period;
@@ -51,8 +51,8 @@ function makePeriodicWorleyEdge(cells, seed) {
   }
 
   return (u, v) => {
-    const gx = ((u % 1) + 1) % 1 * cells;
-    const gy = ((v % 1) + 1) % 1 * cells;
+    const gx = (((u % 1) + 1) % 1) * cells;
+    const gy = (((v % 1) + 1) % 1) * cells;
     const ix = Math.floor(gx);
     const iy = Math.floor(gy);
     let f1 = 99.0;
@@ -109,12 +109,12 @@ export function createHatchTexture(gl, size = 256) {
 
       // Secondary -45-degree cross-hatch
       const p2 = Math.sin(tau * diagFreq * (u - v) - wobble * tau * 0.8);
-      const line2 = clamp((p2 + 0.30) * 3.6, 0, 1);
+      const line2 = clamp((p2 + 0.3) * 3.6, 0, 1);
       const cross = Math.min(line1, line2);
 
       // Ben-Day halftone dot lattice (rotated 45 deg via u+v / u-v)
       const hu = ((u + v) * dotFreq) % 1;
-      const hv = (((u - v) * dotFreq) % 1 + 1) % 1;
+      const hv = ((((u - v) * dotFreq) % 1) + 1) % 1;
       const dx = hu - 0.5;
       const dy = hv - 0.5;
       const dist = Math.hypot(dx, dy);
@@ -128,21 +128,12 @@ export function createHatchTexture(gl, size = 256) {
     }
   }
 
-  const tex = createTexture2D(
-    gl,
-    size,
-    size,
-    gl.RGBA8,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    data,
-    {
-      minFilter: gl.LINEAR_MIPMAP_LINEAR,
-      magFilter: gl.LINEAR,
-      wrapS: gl.REPEAT,
-      wrapT: gl.REPEAT,
-    },
-  );
+  const tex = createTexture2D(gl, size, size, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, data, {
+    minFilter: gl.LINEAR_MIPMAP_LINEAR,
+    magFilter: gl.LINEAR,
+    wrapS: gl.REPEAT,
+    wrapT: gl.REPEAT,
+  });
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.bindTexture(gl.TEXTURE_2D, null);
@@ -172,8 +163,7 @@ export function createPanelInkTexture(gl, size = 512) {
   const brushN2 = makePeriodicGrid(16, 8212);
   const brushN3 = makePeriodicGrid(32, 8313);
 
-  const smoothLine = (dist, halfWidth, feather) =>
-    clamp((dist - halfWidth) / feather, 0, 1);
+  const smoothLine = (dist, halfWidth, feather) => clamp((dist - halfWidth) / feather, 0, 1);
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
@@ -181,10 +171,10 @@ export function createPanelInkTexture(gl, size = 512) {
       const u = x / size;
 
       // ---- R: Industrial Metal Panel Seams, Recessed Sub-Panels, Louvers & Rivets ----
-      const wX = (wobbleA(u, v) - 0.5) * 0.0045 + (wobbleB(u, v) - 0.5) * 0.0020;
-      const wY = (wobbleA(u + 0.37, v + 0.61) - 0.5) * 0.0045 + (wobbleB(u + 0.19, v + 0.73) - 0.5) * 0.0020;
-      const wu = ((u + wX) % 1 + 1) % 1;
-      const wv = ((v + wY) % 1 + 1) % 1;
+      const wX = (wobbleA(u, v) - 0.5) * 0.0045 + (wobbleB(u, v) - 0.5) * 0.002;
+      const wY = (wobbleA(u + 0.37, v + 0.61) - 0.5) * 0.0045 + (wobbleB(u + 0.19, v + 0.73) - 0.5) * 0.002;
+      const wu = (((u + wX) % 1) + 1) % 1;
+      const wv = (((v + wY) % 1) + 1) % 1;
 
       // 4x4 primary architectural plating grid
       const grid = 4;
@@ -201,7 +191,7 @@ export function createPanelInkTexture(gl, size = 512) {
       let panelInk = smoothLine(edgeD, 0.011, 0.014);
 
       // Subtle recessed panel shading along top/left edges
-      const recessShade = (lu > 0.06 && lu < 0.94 && lv > 0.06 && lv < 0.94 && cellHash > 0.45) ? 0.94 : 1.0;
+      const recessShade = lu > 0.06 && lu < 0.94 && lv > 0.06 && lv < 0.94 && cellHash > 0.45 ? 0.94 : 1.0;
 
       // Asymmetric secondary sub-panel seams per cell
       if (cellHash < 0.35) {
@@ -212,7 +202,7 @@ export function createPanelInkTexture(gl, size = 512) {
         }
       } else if (cellHash < 0.68) {
         // Inset mechanical hatch rectangle
-        const boxD = Math.max(Math.abs(lu - 0.5) - 0.30, Math.abs(lv - 0.5) - 0.26);
+        const boxD = Math.max(Math.abs(lu - 0.5) - 0.3, Math.abs(lv - 0.5) - 0.26);
         panelInk = Math.min(panelInk, smoothLine(Math.abs(boxD), 0.009, 0.012));
       } else {
         // Vertical seam + louver vents in lower half
@@ -251,10 +241,7 @@ export function createPanelInkTexture(gl, size = 512) {
       const waterB = clamp(wn * 0.62 + contour * 0.38, 0, 1);
 
       // ---- A: Warm Moebius Brush Variation ----
-      const brush =
-        brushN1(u * 0.5 + v * 0.5, v) * 0.45 +
-        brushN2(u, v * 0.65) * 0.35 +
-        brushN3(u, v) * 0.20;
+      const brush = brushN1(u * 0.5 + v * 0.5, v) * 0.45 + brushN2(u, v * 0.65) * 0.35 + brushN3(u, v) * 0.2;
       const brushA = clamp(0.45 + brush * 0.55, 0, 1);
 
       const idx = (y * size + x) * 4;
@@ -265,21 +252,12 @@ export function createPanelInkTexture(gl, size = 512) {
     }
   }
 
-  const tex = createTexture2D(
-    gl,
-    size,
-    size,
-    gl.RGBA8,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    data,
-    {
-      minFilter: gl.LINEAR_MIPMAP_LINEAR,
-      magFilter: gl.LINEAR,
-      wrapS: gl.REPEAT,
-      wrapT: gl.REPEAT,
-    },
-  );
+  const tex = createTexture2D(gl, size, size, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, data, {
+    minFilter: gl.LINEAR_MIPMAP_LINEAR,
+    magFilter: gl.LINEAR,
+    wrapS: gl.REPEAT,
+    wrapT: gl.REPEAT,
+  });
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.bindTexture(gl.TEXTURE_2D, null);
@@ -312,7 +290,7 @@ export function createNoiseTexture(gl, size = 128) {
       const d = n32(u, v);
       const e = n64(u, v);
 
-      const fbm = a * 0.42 + b * 0.30 + c * 0.18 + d * 0.10;
+      const fbm = a * 0.42 + b * 0.3 + c * 0.18 + d * 0.1;
       const ridge1 = 1.0 - Math.abs(2.0 * (b * 0.55 + c * 0.45) - 1.0);
       const vein1 = Math.pow(clamp(ridge1, 0, 1), 3.2);
 
@@ -327,21 +305,12 @@ export function createNoiseTexture(gl, size = 128) {
     }
   }
 
-  const tex = createTexture2D(
-    gl,
-    size,
-    size,
-    gl.RGBA8,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    data,
-    {
-      minFilter: gl.LINEAR_MIPMAP_LINEAR,
-      magFilter: gl.LINEAR,
-      wrapS: gl.REPEAT,
-      wrapT: gl.REPEAT,
-    },
-  );
+  const tex = createTexture2D(gl, size, size, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, data, {
+    minFilter: gl.LINEAR_MIPMAP_LINEAR,
+    magFilter: gl.LINEAR,
+    wrapS: gl.REPEAT,
+    wrapT: gl.REPEAT,
+  });
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.bindTexture(gl.TEXTURE_2D, null);
@@ -353,21 +322,12 @@ export function createNoiseTexture(gl, size = 128) {
  */
 export function createMapDataTexture(gl, width, height, filter = gl.LINEAR) {
   const initial = new Uint8Array(width * height * 4);
-  return createTexture2D(
-    gl,
-    width,
-    height,
-    gl.RGBA8,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    initial,
-    {
-      minFilter: filter,
-      magFilter: filter,
-      wrapS: gl.CLAMP_TO_EDGE,
-      wrapT: gl.CLAMP_TO_EDGE,
-    },
-  );
+  return createTexture2D(gl, width, height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, initial, {
+    minFilter: filter,
+    magFilter: filter,
+    wrapS: gl.CLAMP_TO_EDGE,
+    wrapT: gl.CLAMP_TO_EDGE,
+  });
 }
 
 /**

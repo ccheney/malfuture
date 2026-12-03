@@ -221,8 +221,8 @@ export class CrystalSim {
   }
 
   getTileCrystalWorldPos(tx, tz) {
-    const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.50;
-    const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.50;
+    const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.5;
+    const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.5;
     const wx = (tx + 0.5) * TILE_SIZE + jitterX;
     const wz = (tz + 0.5) * TILE_SIZE + jitterZ;
     const wy = this.map.getHeightAtWorld(wx, wz);
@@ -344,8 +344,8 @@ export class CrystalSim {
         // R=Viridian, G=Voltaic, B=Moisture, A=255 (Starfire sets both R & G)
         const texOff = idx << 2;
         const rootByte = root > 0 ? clamp(Math.round(root * 255), 0, 255) : 0;
-        rootTexData[texOff] = (rv === CRYSTAL_VIRIDIAN || rv === CRYSTAL_STARFIRE) ? rootByte : 0;
-        rootTexData[texOff + 1] = (rv === CRYSTAL_VOLTAIC || rv === CRYSTAL_STARFIRE) ? rootByte : 0;
+        rootTexData[texOff] = rv === CRYSTAL_VIRIDIAN || rv === CRYSTAL_STARFIRE ? rootByte : 0;
+        rootTexData[texOff + 1] = rv === CRYSTAL_VOLTAIC || rv === CRYSTAL_STARFIRE ? rootByte : 0;
         rootTexData[texOff + 2] = clamp(Math.round((moisture[idx] || 0) * 255), 0, 255);
         rootTexData[texOff + 3] = 255;
 
@@ -364,10 +364,13 @@ export class CrystalSim {
 
           // 4 visual growth stages mapped cleanly from amount 1..100
           const stageScale =
-            amt < 25 ? 0.62 + (amt / 25) * 0.18 :
-            amt < 50 ? 0.80 + ((amt - 25) / 25) * 0.16 :
-            amt < 75 ? 0.96 + ((amt - 50) / 25) * 0.16 :
-            1.12 + ((amt - 75) / 25) * 0.18;
+            amt < 25
+              ? 0.62 + (amt / 25) * 0.18
+              : amt < 50
+                ? 0.8 + ((amt - 25) / 25) * 0.16
+                : amt < 75
+                  ? 0.96 + ((amt - 50) / 25) * 0.16
+                  : 1.12 + ((amt - 75) / 25) * 0.18;
 
           const ease = growthScale[idx] > 0 ? growthScale[idx] : 1.0;
           const scale = stageScale * ease;
@@ -428,7 +431,7 @@ export function detonateCrystal(tx, tz, power = 1.0, sim) {
           cs.amount[nIdx] = 10;
           cs.variant[nIdx] = startVariant;
           cs.rootVariant[nIdx] = startVariant;
-          cs.growthScale[nIdx] = 0.40;
+          cs.growthScale[nIdx] = 0.4;
           break;
         }
       }
@@ -548,12 +551,17 @@ export function detonateCrystal(tx, tz, power = 1.0, sim) {
       if (cs.variant[nIdx] === CRYSTAL_VOLTAIC && cs.amount[nIdx] > 0 && !visited.has(nIdx)) {
         visited.add(nIdx);
         queue.push([nx, nz]);
-      } else if (!seededOne && cs.amount[nIdx] === 0 && !visited.has(nIdx) && cs.canTileGrowCrystal(nx, nz, buildingGrid, obstructGrid, true)) {
+      } else if (
+        !seededOne &&
+        cs.amount[nIdx] === 0 &&
+        !visited.has(nIdx) &&
+        cs.canTileGrowCrystal(nx, nz, buildingGrid, obstructGrid, true)
+      ) {
         cs.roots[nIdx] = Math.max(cs.roots[nIdx], 0.5);
         cs.amount[nIdx] = 8;
         cs.variant[nIdx] = CRYSTAL_VIRIDIAN;
         cs.rootVariant[nIdx] = CRYSTAL_VIRIDIAN;
-        cs.growthScale[nIdx] = 0.40;
+        cs.growthScale[nIdx] = 0.4;
         seededOne = true;
       }
     }
@@ -638,15 +646,17 @@ export function updateCrystalSim(sim, dt) {
         }
 
         const v = variant[idx];
-        const ionVoltaicMult = v === CRYSTAL_VOLTAIC
-          ? Math.max(
-              sim.ionStormActive || sim.disasters?.ionStormActive ? 2.0 : 1.0,
-              cs.voltaicSpreadMult > 1 ? cs.voltaicSpreadMult : 1.0
-            )
-          : 1.0;
-        const surgeBloomMult = (sim.acidSurgeActive || cs.hyperBloomMult > 1) && (moisture[idx] || 0) >= 0.45
-          ? Math.max(2.2, cs.hyperBloomMult || 1.0)
-          : 1.0;
+        const ionVoltaicMult =
+          v === CRYSTAL_VOLTAIC
+            ? Math.max(
+                sim.ionStormActive || sim.disasters?.ionStormActive ? 2.0 : 1.0,
+                cs.voltaicSpreadMult > 1 ? cs.voltaicSpreadMult : 1.0
+              )
+            : 1.0;
+        const surgeBloomMult =
+          (sim.acidSurgeActive || cs.hyperBloomMult > 1) && (moisture[idx] || 0) >= 0.45
+            ? Math.max(2.2, cs.hyperBloomMult || 1.0)
+            : 1.0;
         const baseVariantMult = v === CRYSTAL_VOLTAIC ? 0.65 * ionVoltaicMult : v === CRYSTAL_STARFIRE ? 0.85 : 1.0;
         const variantMult = baseVariantMult * surgeBloomMult;
         const selfMoistMult = getMoistureFactor(moisture[idx]);
@@ -756,7 +766,12 @@ export function updateCrystalSim(sim, dt) {
 
           const idx = tz * MAP_SIZE + tx;
           const biome = map.biomes[idx];
-          if (biome !== BIOME.CONCRETE && biome !== BIOME.ASPHALT && !(buildingGrid && buildingGrid[idx]) && !(obstructGrid && obstructGrid[idx])) {
+          if (
+            biome !== BIOME.CONCRETE &&
+            biome !== BIOME.ASPHALT &&
+            !(buildingGrid && buildingGrid[idx]) &&
+            !(obstructGrid && obstructGrid[idx])
+          ) {
             cs.roots[idx] = Math.min(1.0, cs.roots[idx] + 0.42);
             cs.rootVariant[idx] = node.variant;
           }
@@ -841,11 +856,12 @@ export function applyEnvironmentalHazards(sim, dt) {
 
     const amt = cs.amount[idx];
     if (amt >= 20 && cs.variant[idx] !== CRYSTAL_NONE) {
-      const baseDps = cs.variant[idx] === CRYSTAL_STARFIRE
-        ? (CRYSTAL_CONFIG.starfireRadDps ?? 9.5)
-        : cs.variant[idx] === CRYSTAL_VOLTAIC
-        ? CRYSTAL_CONFIG.voltaicRadDps
-        : CRYSTAL_CONFIG.viridianRadDps;
+      const baseDps =
+        cs.variant[idx] === CRYSTAL_STARFIRE
+          ? (CRYSTAL_CONFIG.starfireRadDps ?? 9.5)
+          : cs.variant[idx] === CRYSTAL_VOLTAIC
+            ? CRYSTAL_CONFIG.voltaicRadDps
+            : CRYSTAL_CONFIG.viridianRadDps;
       const dps = baseDps * (1.0 - (u.radResist || 0));
       if (dps > 0) {
         u.takingRad = true;

@@ -13,14 +13,7 @@ export const VAULT_CRACK_RADIUS = 3.2;
 export const ORBITAL_POD_INTERVAL = 110.0;
 export const NEUTRAL_TEAM = -2;
 
-const CACHE_KINDS = [
-  'alloy_pallet',
-  'vitrix_canister',
-  'nano_kit',
-  'combat_chip',
-  'recon_burst',
-  'droid_squad',
-];
+const CACHE_KINDS = ['alloy_pallet', 'vitrix_canister', 'nano_kit', 'combat_chip', 'recon_burst', 'droid_squad'];
 
 function resolvePos(sim, pt) {
   if (!pt) return null;
@@ -220,9 +213,10 @@ export class CacheVaultSystem {
   spawnOrbitalDropPod(wx = null, wz = null) {
     const sim = this.sim;
     if (!sim || this._getMode() === 'off') return null;
-    const spot = (Number.isFinite(wx) && Number.isFinite(wz))
-      ? { x: clamp(wx, TILE_SIZE, WORLD_SIZE - TILE_SIZE), z: clamp(wz, TILE_SIZE, WORLD_SIZE - TILE_SIZE) }
-      : findClearDistrictSpot(sim, sim.rng, 22);
+    const spot =
+      Number.isFinite(wx) && Number.isFinite(wz)
+        ? { x: clamp(wx, TILE_SIZE, WORLD_SIZE - TILE_SIZE), z: clamp(wz, TILE_SIZE, WORLD_SIZE - TILE_SIZE) }
+        : findClearDistrictSpot(sim, sim.rng, 22);
     const kind = this._pickRandomCacheKind();
     const cache = this.spawnCache(kind, spot.x, spot.z, { isDropPod: true });
 
@@ -420,7 +414,6 @@ export class CacheVaultSystem {
     const ts = sim.teams?.[team];
     if (!ts) return 0;
     if (typeof sim.depositCredits === 'function') {
-      const prevCap = ts.storageCap;
       if (ts.credits + amount > ts.storageCap) {
         // Let cache canisters overflow cleanly or fill up to cap + bonus
         ts.credits += Math.round(amount);
@@ -848,9 +841,7 @@ export class CacheVaultSystem {
     this.vaults = Array.isArray(data.vaults)
       ? data.vaults.map((v) => ({ ...v, guardIds: [...(v.guardIds || [])] }))
       : [];
-    this.neutralEntities = Array.isArray(data.neutralEntities)
-      ? data.neutralEntities.map((e) => ({ ...e }))
-      : [];
+    this.neutralEntities = Array.isArray(data.neutralEntities) ? data.neutralEntities.map((e) => ({ ...e })) : [];
     return true;
   }
 
@@ -879,17 +870,7 @@ export class CacheVaultSystem {
       ]),
       neutralEntities: this.neutralEntities
         .filter((e) => e.hp > 0)
-        .map((e) => [
-          e.id,
-          e.type,
-          e.vaultId,
-          r1(e.x),
-          r1(e.y),
-          r1(e.z),
-          r1(e.turretYaw),
-          Math.round(e.hp),
-          e.maxHp,
-        ]),
+        .map((e) => [e.id, e.type, e.vaultId, r1(e.x), r1(e.y), r1(e.z), r1(e.turretYaw), Math.round(e.hp), e.maxHp]),
     };
   }
 
@@ -933,7 +914,13 @@ export class CacheVaultSystem {
       for (let i = 0; i < data.neutralEntities.length; i++) {
         const row = data.neutralEntities[i];
         aliveIds.add(row[0]);
-        const prev = byId.get(row[0]) || { id: row[0], type: row[1], vaultId: row[2], team: NEUTRAL_TEAM, kind: 'neutral' };
+        const prev = byId.get(row[0]) || {
+          id: row[0],
+          type: row[1],
+          vaultId: row[2],
+          team: NEUTRAL_TEAM,
+          kind: 'neutral',
+        };
         prev.x = row[3];
         prev.y = row[4];
         prev.z = row[5];

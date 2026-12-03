@@ -7,16 +7,7 @@
  *   RT2 (RGBA8)                 : Selective emissive glow (crystals, neon, beacons, obelisks, acid seeps)
  */
 
-import {
-  TILE_SIZE,
-  MAP_SIZE,
-  WORLD_SIZE,
-  clamp,
-  lerp,
-  lerpAngle,
-  Mat4,
-  Vec3,
-} from './math.js';
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, lerpAngle, Mat4, Vec3 } from './math.js';
 import { PALETTE, getTeamColor, hexToRgb } from '../assets/palette.js';
 import { BUILDINGS, UNITS } from '../game/config.js';
 import { buildTerrainMesh, deformTerrainVertices } from '../game/mapGen.js';
@@ -32,10 +23,7 @@ import {
   createTexture2D,
   createFramebuffer,
 } from './gl.js';
-import {
-  createProceduralTextures,
-  createMapDataTexture,
-} from './proceduralTextures.js';
+import { createProceduralTextures, createMapDataTexture } from './proceduralTextures.js';
 import {
   SHADOW_DEPTH_VS,
   SHADOW_DEPTH_FS,
@@ -57,12 +45,7 @@ import {
   FX_OVERLAY_FS,
 } from './shaders.js';
 import { ExpansionRenderer } from './expansionRenderer.js';
-import {
-  Wave2Renderer,
-  getUnitSecondaryMotion,
-  getUnitVeterancyStyle,
-  getUnitStealthFade,
-} from './wave2Renderer.js';
+import { Wave2Renderer, getUnitSecondaryMotion, getUnitVeterancyStyle, getUnitStealthFade } from './wave2Renderer.js';
 import { WAVE5_LIGHT_EMITTERS } from '../assets/cityPropsWave5.js';
 
 const SHADOW_RES = 2048;
@@ -136,15 +119,24 @@ const TILE_COLOR_MAP = {
 function normalizeTileKind(tile) {
   if (typeof tile === 'string') return tile;
   switch (tile) {
-    case 1: return 'concrete';
-    case 2: return 'asphalt';
-    case 3: return 'marsh';
-    case 4: return 'seep';
-    case 5: return 'cliff';
-    case 6: return 'water';
-    case 7: return 'ford';
-    case 8: return 'ramp';
-    default: return 'dirt';
+    case 1:
+      return 'concrete';
+    case 2:
+      return 'asphalt';
+    case 3:
+      return 'marsh';
+    case 4:
+      return 'seep';
+    case 5:
+      return 'cliff';
+    case 6:
+      return 'water';
+    case 7:
+      return 'ford';
+    case 8:
+      return 'ramp';
+    default:
+      return 'dirt';
   }
 }
 
@@ -340,7 +332,7 @@ export class ComicRenderer {
         magFilter: gl.LINEAR,
         wrapS: gl.CLAMP_TO_EDGE,
         wrapT: gl.CLAMP_TO_EDGE,
-      },
+      }
     );
     this._lastSnowTrackVersion = -1;
     this._envUniforms = {
@@ -469,8 +461,12 @@ export class ComicRenderer {
     if (!modelLibrary) return;
 
     const computeBoundsFromParts = (parts) => {
-      let minX = Infinity, minY = Infinity, minZ = Infinity;
-      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      let minX = Infinity,
+        minY = Infinity,
+        minZ = Infinity;
+      let maxX = -Infinity,
+        maxY = -Infinity,
+        maxZ = -Infinity;
       const pivotByRole = new Map();
       for (const p of parts) {
         if (p && p.role) pivotByRole.set(p.role, p.pivot || [0, 0, 0]);
@@ -478,7 +474,7 @@ export class ComicRenderer {
       for (const p of parts) {
         if (!p) continue;
         const pv = p.pivot || [0, 0, 0];
-        const ppv = p.parent ? (pivotByRole.get(p.parent) || [0, 0, 0]) : [0, 0, 0];
+        const ppv = p.parent ? pivotByRole.get(p.parent) || [0, 0, 0] : [0, 0, 0];
         const ox = pv[0] + ppv[0];
         const oy = pv[1] + ppv[1];
         const oz = pv[2] + ppv[2];
@@ -524,9 +520,19 @@ export class ComicRenderer {
       }
       if (item.parts && typeof item.parts === 'object') {
         const order = {
-          body: 0, turret: 1, barrel: 2, scoop: 3, cargo: 4,
-          radar: 5, crane: 6, ring: 7, beacon: 8, crystal: 9,
-          legL: 10, legR: 11, rotor: 12,
+          body: 0,
+          turret: 1,
+          barrel: 2,
+          scoop: 3,
+          cargo: 4,
+          radar: 5,
+          crane: 6,
+          ring: 7,
+          beacon: 8,
+          crystal: 9,
+          legL: 10,
+          legR: 11,
+          rotor: 12,
         };
         const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
         const parts = entries.map(([role, part]) => {
@@ -650,8 +656,8 @@ export class ComicRenderer {
     if (faction === 'glassbone') {
       return {
         primary: [0.16, 0.92, 1.0],
-        core: [0.80, 0.98, 1.0],
-        trail: [0.10, 0.58, 1.0],
+        core: [0.8, 0.98, 1.0],
+        trail: [0.1, 0.58, 1.0],
       };
     }
     if (faction === 'chitin') {
@@ -662,9 +668,9 @@ export class ComicRenderer {
       };
     }
     return {
-      primary: [1.0, 0.60, 0.14],
-      core: [1.0, 0.90, 0.44],
-      trail: [0.96, 0.44, 0.10],
+      primary: [1.0, 0.6, 0.14],
+      core: [1.0, 0.9, 0.44],
+      trail: [0.96, 0.44, 0.1],
     };
   }
 
@@ -804,7 +810,7 @@ export class ComicRenderer {
       const chunks = [];
       let totalIndex = 0;
       const instData = new Float32Array(list.length * 8);
-      const propScaleMult = isCityBuildingProp(type) ? 1.20 : 1.0;
+      const propScaleMult = isCityBuildingProp(type) ? 1.2 : 1.0;
       const heightScale = isCityBuildingProp(type) ? 1.18 : 1.0;
       for (const bucket of chunkMap.values()) {
         const cProps = bucket.props;
@@ -814,9 +820,9 @@ export class ComicRenderer {
           const wx = p.x ?? 0;
           const wz = p.z ?? 0;
           const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
-          const scale = p.state === 'destroyed' ? 0.0 : ((p.scale ?? 1.0) * propScaleMult);
+          const scale = p.state === 'destroyed' ? 0.0 : (p.scale ?? 1.0) * propScaleMult;
           const yaw = p.yaw ?? 0;
-          const seed = p.seed ?? ((totalIndex * 0.61803398875 + wx * 0.13 + wz * 0.07) % 100);
+          const seed = p.seed ?? (totalIndex * 0.61803398875 + wx * 0.13 + wz * 0.07) % 100;
           const o = i * 8;
           cData[o] = wx;
           cData[o + 1] = wy;
@@ -862,7 +868,8 @@ export class ComicRenderer {
           _lastMaskHi: -1,
           _dirty: true,
           parts,
-          castShadow: type !== 'bushMoss' && type !== 'sporeFern' && type !== 'acidIslet' && type !== 'cyberCrateCluster',
+          castShadow:
+            type !== 'bushMoss' && type !== 'sporeFern' && type !== 'acidIslet' && type !== 'cyberCrateCluster',
         });
       } else {
         gl.deleteBuffer(vbo);
@@ -894,15 +901,9 @@ export class ComicRenderer {
           const wx = p.x ?? 0;
           const wy = p.y ?? 0;
           const wz = p.z ?? 0;
-          const sc = p.state === 'destroyed' ? 0.0 : ((p.scale ?? 1.0) * scaleMult);
+          const sc = p.state === 'destroyed' ? 0.0 : (p.scale ?? 1.0) * scaleMult;
           const yaw = p.yaw ?? 0;
-          if (
-            data[o] !== wx ||
-            data[o + 1] !== wy ||
-            data[o + 2] !== wz ||
-            data[o + 3] !== sc ||
-            data[o + 4] !== yaw
-          ) {
+          if (data[o] !== wx || data[o + 1] !== wy || data[o + 2] !== wz || data[o + 3] !== sc || data[o + 4] !== yaw) {
             data[o] = wx;
             data[o + 1] = wy;
             data[o + 2] = wz;
@@ -955,7 +956,7 @@ export class ComicRenderer {
       let writeFloats = 0;
       for (let c = 0; c < chunks.length; c++) {
         const chunk = chunks[c];
-        if (((chunk.bitLo & maskLo) === 0) && ((chunk.bitHi & maskHi) === 0)) continue;
+        if ((chunk.bitLo & maskLo) === 0 && (chunk.bitHi & maskHi) === 0) continue;
         dst.set(chunk.data, writeFloats);
         writeFloats += chunk.data.length;
       }
@@ -1141,7 +1142,10 @@ export class ComicRenderer {
     if (camera && typeof camera.getFrustumGroundQuad === 'function') {
       const quad = camera.getFrustumGroundQuad(0);
       if (quad && quad.length >= 4) {
-        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        let minX = Infinity,
+          maxX = -Infinity,
+          minZ = Infinity,
+          maxZ = -Infinity;
         for (let i = 0; i < quad.length; i++) {
           const qx = quad[i][0];
           const qz = quad[i][1];
@@ -1154,8 +1158,8 @@ export class ComicRenderer {
         return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
       }
     }
-    const cx = camera?.targetX ?? (this.mapWorldSize * 0.5);
-    const cz = camera?.targetZ ?? (this.mapWorldSize * 0.5);
+    const cx = camera?.targetX ?? this.mapWorldSize * 0.5;
+    const cz = camera?.targetZ ?? this.mapWorldSize * 0.5;
     const span = Math.max(48.0, (camera?.height || 42.0) * 1.55);
     return { minX: cx - span, maxX: cx + span, minZ: cz - span, maxZ: cz + span };
   }
@@ -1192,7 +1196,7 @@ export class ComicRenderer {
         }
         const yaw = item.yaw ?? 0;
         const seed = (i * 1.6180339 + (kind === 'civilian' ? 37.1 : kind === 'groundCar' ? 19.3 : 7.7)) % 100;
-        const styleIdx = Number.isFinite(item.colorStyle) ? item.colorStyle : (i % 10);
+        const styleIdx = Number.isFinite(item.colorStyle) ? item.colorStyle : i % 10;
 
         const o = count * 8;
         data[o] = wx;
@@ -1234,7 +1238,7 @@ export class ComicRenderer {
         magFilter: gl.NEAREST,
         wrapS: gl.CLAMP_TO_EDGE,
         wrapT: gl.CLAMP_TO_EDGE,
-      },
+      }
     );
     this.shadowFbo = createFramebuffer(gl, {
       colorAttachments: [],
@@ -1397,12 +1401,16 @@ export class ComicRenderer {
       const biomes = map.biomes;
       for (let z = 0; z < size; z++) {
         for (let x = 0; x < size; x++) {
-          let rS = 0, gS = 0, bS = 0, aS = 0, wS = 0;
+          let rS = 0,
+            gS = 0,
+            bS = 0,
+            aS = 0,
+            wS = 0;
           for (let dz = -1; dz <= 1; dz++) {
             const nz = clamp(z + dz, 0, size - 1);
             for (let dx = -1; dx <= 1; dx++) {
               const nx = clamp(x + dx, 0, size - 1);
-              const w = dx === 0 && dz === 0 ? 4 : (dx === 0 || dz === 0 ? 2 : 1);
+              const w = dx === 0 && dz === 0 ? 4 : dx === 0 || dz === 0 ? 2 : 1;
               const bm = biomes[nz * size + nx];
               if (bm === 4) rS += w;
               else if (bm === 3) gS += w;
@@ -1457,9 +1465,10 @@ export class ComicRenderer {
         this._terrainVerts = map.terrainMesh.vertices || null;
         this._ownsTerrainMesh = false;
       } else {
-        const verts = map.terrainMesh.vertices instanceof Float32Array
-          ? map.terrainMesh.vertices
-          : new Float32Array(map.terrainMesh.vertices);
+        const verts =
+          map.terrainMesh.vertices instanceof Float32Array
+            ? map.terrainMesh.vertices
+            : new Float32Array(map.terrainMesh.vertices);
         this._terrainVerts = verts;
         this.terrainMesh = uploadMesh(gl, { vertices: verts, indices: map.terrainMesh.indices }, { dynamic: true });
         this._ownsTerrainMesh = true;
@@ -1526,45 +1535,45 @@ export class ComicRenderer {
 
     // District neon palettes matching resolveBuildingPalette() in shaders.js
     const STYLE_NEONS = [
-      [1.00, 0.18, 0.62, 0.18, 0.94, 1.00], // 0: Neo-Tokyo Magenta
-      [1.00, 0.66, 0.18, 1.00, 0.92, 0.62], // 1: Brutalist Terracotta
-      [0.20, 0.96, 0.56, 0.10, 0.80, 0.78], // 2: Bio-Corp Ceramic
-      [1.00, 0.22, 0.28, 1.00, 0.52, 0.14], // 3: Syndicate Crimson
-      [0.22, 0.60, 1.00, 0.82, 0.96, 1.00], // 4: Arcology Cobalt
-      [0.76, 1.00, 0.22, 1.00, 0.68, 0.14], // 5: Acid Ochre Yard
-      [0.68, 0.32, 1.00, 1.00, 0.36, 0.56], // 6: Ultraviolet Market
-      [1.00, 0.82, 0.28, 0.28, 0.90, 0.88], // 7: Chalk Solar-Tech
-      [1.00, 0.42, 0.12, 0.34, 0.95, 0.68], // 8: Verdigris Foundry
-      [0.95, 0.18, 0.24, 0.34, 0.72, 1.00], // 9: Stealth Blacknet
+      [1.0, 0.18, 0.62, 0.18, 0.94, 1.0], // 0: Neo-Tokyo Magenta
+      [1.0, 0.66, 0.18, 1.0, 0.92, 0.62], // 1: Brutalist Terracotta
+      [0.2, 0.96, 0.56, 0.1, 0.8, 0.78], // 2: Bio-Corp Ceramic
+      [1.0, 0.22, 0.28, 1.0, 0.52, 0.14], // 3: Syndicate Crimson
+      [0.22, 0.6, 1.0, 0.82, 0.96, 1.0], // 4: Arcology Cobalt
+      [0.76, 1.0, 0.22, 1.0, 0.68, 0.14], // 5: Acid Ochre Yard
+      [0.68, 0.32, 1.0, 1.0, 0.36, 0.56], // 6: Ultraviolet Market
+      [1.0, 0.82, 0.28, 0.28, 0.9, 0.88], // 7: Chalk Solar-Tech
+      [1.0, 0.42, 0.12, 0.34, 0.95, 0.68], // 8: Verdigris Foundry
+      [0.95, 0.18, 0.24, 0.34, 0.72, 1.0], // 9: Stealth Blacknet
     ];
 
     const STATIC_CITY_GLOW_SPECS = {
       ...WAVE5_LIGHT_EMITTERS,
-      megaTower:          { r: 0.28, g: 0.90, b: 1.00, intensity: 1.25 },
-      cyberSpire:         { r: 0.96, g: 0.28, b: 0.78, intensity: 1.35 },
-      holoMall:           { r: 0.34, g: 0.88, b: 1.00, intensity: 1.15 },
-      neonBillboardStack: { r: 1.00, g: 0.42, b: 0.78, intensity: 1.20 },
-      vertSignTower:      { r: 1.00, g: 0.56, b: 0.24, intensity: 1.15 },
-      nightMarketBazaar:  { r: 1.00, g: 0.72, b: 0.26, intensity: 1.05 },
-      holoBillboard:      { r: 0.30, g: 0.94, b: 1.00, intensity: 0.90 },
-      neonSign:           { r: 1.00, g: 0.32, b: 0.68, intensity: 0.85 },
-      streetLamp:         { r: 1.00, g: 0.78, b: 0.38, intensity: 0.45 },
-      ramenArcade:        { r: 1.00, g: 0.62, b: 0.25, intensity: 1.05 },
-      transitArcade:      { r: 0.35, g: 0.88, b: 1.00, intensity: 1.00 },
-      skylineCitadel:     { r: 0.36, g: 0.86, b: 1.00, intensity: 1.25 },
-      corpPyramid:        { r: 1.00, g: 0.44, b: 0.76, intensity: 1.25 },
-      skybridgeTwin:      { r: 0.32, g: 0.92, b: 1.00, intensity: 1.15 },
-      dataMonolith:       { r: 0.28, g: 0.94, b: 0.96, intensity: 1.10 },
-      holoMonument:       { r: 0.32, g: 0.94, b: 1.00, intensity: 1.05 },
-      neoPagoda:          { r: 1.00, g: 0.38, b: 0.46, intensity: 1.05 },
-      cantileverPlaza:    { r: 1.00, g: 0.70, b: 0.30, intensity: 0.95 },
-      serverVault:        { r: 0.28, g: 0.84, b: 1.00, intensity: 0.95 },
-      commsRelayTower:    { r: 1.00, g: 0.48, b: 0.32, intensity: 0.90 },
-      monorailGantry:     { r: 0.35, g: 0.88, b: 1.00, intensity: 0.85 },
-      habBlock:           { r: 1.00, g: 0.74, b: 0.40, intensity: 0.75 },
-      arcologyBlock:      { r: 0.40, g: 0.86, b: 1.00, intensity: 0.85 },
-      megaplexBlock:      { r: 0.98, g: 0.46, b: 0.74, intensity: 0.90 },
-      neonShantyStack:    { r: 1.00, g: 0.68, b: 0.28, intensity: 0.80 },
+      megaTower: { r: 0.28, g: 0.9, b: 1.0, intensity: 1.25 },
+      cyberSpire: { r: 0.96, g: 0.28, b: 0.78, intensity: 1.35 },
+      holoMall: { r: 0.34, g: 0.88, b: 1.0, intensity: 1.15 },
+      neonBillboardStack: { r: 1.0, g: 0.42, b: 0.78, intensity: 1.2 },
+      vertSignTower: { r: 1.0, g: 0.56, b: 0.24, intensity: 1.15 },
+      nightMarketBazaar: { r: 1.0, g: 0.72, b: 0.26, intensity: 1.05 },
+      holoBillboard: { r: 0.3, g: 0.94, b: 1.0, intensity: 0.9 },
+      neonSign: { r: 1.0, g: 0.32, b: 0.68, intensity: 0.85 },
+      streetLamp: { r: 1.0, g: 0.78, b: 0.38, intensity: 0.45 },
+      ramenArcade: { r: 1.0, g: 0.62, b: 0.25, intensity: 1.05 },
+      transitArcade: { r: 0.35, g: 0.88, b: 1.0, intensity: 1.0 },
+      skylineCitadel: { r: 0.36, g: 0.86, b: 1.0, intensity: 1.25 },
+      corpPyramid: { r: 1.0, g: 0.44, b: 0.76, intensity: 1.25 },
+      skybridgeTwin: { r: 0.32, g: 0.92, b: 1.0, intensity: 1.15 },
+      dataMonolith: { r: 0.28, g: 0.94, b: 0.96, intensity: 1.1 },
+      holoMonument: { r: 0.32, g: 0.94, b: 1.0, intensity: 1.05 },
+      neoPagoda: { r: 1.0, g: 0.38, b: 0.46, intensity: 1.05 },
+      cantileverPlaza: { r: 1.0, g: 0.7, b: 0.3, intensity: 0.95 },
+      serverVault: { r: 0.28, g: 0.84, b: 1.0, intensity: 0.95 },
+      commsRelayTower: { r: 1.0, g: 0.48, b: 0.32, intensity: 0.9 },
+      monorailGantry: { r: 0.35, g: 0.88, b: 1.0, intensity: 0.85 },
+      habBlock: { r: 1.0, g: 0.74, b: 0.4, intensity: 0.75 },
+      arcologyBlock: { r: 0.4, g: 0.86, b: 1.0, intensity: 0.85 },
+      megaplexBlock: { r: 0.98, g: 0.46, b: 0.74, intensity: 0.9 },
+      neonShantyStack: { r: 1.0, g: 0.68, b: 0.28, intensity: 0.8 },
     };
 
     // 1. Splat ONLY static neutral map props (never player buildings or enemy units!)
@@ -1591,9 +1600,9 @@ export class ComicRenderer {
       if (Number.isFinite(p.colorStyle) && p.colorStyle >= 0) {
         const pal = STYLE_NEONS[Math.round(p.colorStyle) % STYLE_NEONS.length];
         if (pal) {
-          r = r * 0.40 + (pal[0] * 0.62 + pal[3] * 0.38) * 0.60;
-          g = g * 0.40 + (pal[1] * 0.62 + pal[4] * 0.38) * 0.60;
-          b = b * 0.40 + (pal[2] * 0.62 + pal[5] * 0.38) * 0.60;
+          r = r * 0.4 + (pal[0] * 0.62 + pal[3] * 0.38) * 0.6;
+          g = g * 0.4 + (pal[1] * 0.62 + pal[4] * 0.38) * 0.6;
+          b = b * 0.4 + (pal[2] * 0.62 + pal[5] * 0.38) * 0.6;
         }
       }
       splat(p.x ?? 0, p.z ?? 0, r, g, b, weight);
@@ -1615,21 +1624,21 @@ export class ComicRenderer {
     for (let i = 0; i < seeps.length; i++) {
       const s = seeps[i];
       if (!s) continue;
-      const wx = s.x ?? ((s.tx + 0.5) * TILE_SIZE);
-      const wz = s.z ?? ((s.tz + 0.5) * TILE_SIZE);
+      const wx = s.x ?? (s.tx + 0.5) * TILE_SIZE;
+      const wz = s.z ?? (s.tz + 0.5) * TILE_SIZE;
       splat(wx, wz, 0.34, 0.92, 0.44, 0.55);
     }
     if (Array.isArray(map?.crystals)) {
       for (let i = 0; i < map.crystals.length; i++) {
         const c = map.crystals[i];
         if (!c || (c.amount !== undefined && c.amount <= 0)) continue;
-        const wx = c.x ?? ((c.tx + 0.5) * TILE_SIZE);
-        const wz = c.z ?? ((c.tz + 0.5) * TILE_SIZE);
+        const wx = c.x ?? (c.tx + 0.5) * TILE_SIZE;
+        const wz = c.z ?? (c.tz + 0.5) * TILE_SIZE;
         const isStar = c.type === 'starfire' || c.variant === 3;
         const isVol = c.type === 'voltaic' || c.variant === 2;
         if (isStar) splat(wx, wz, 0.95, 0.45, 0.72, 0.18);
-        else if (isVol) splat(wx, wz, 0.22, 0.84, 1.00, 0.14);
-        else splat(wx, wz, 0.24, 0.88, 0.42, 0.10);
+        else if (isVol) splat(wx, wz, 0.22, 0.84, 1.0, 0.14);
+        else splat(wx, wz, 0.24, 0.88, 0.42, 0.1);
       }
     }
 
@@ -1639,7 +1648,9 @@ export class ComicRenderer {
       // Horizontal: bufA -> bufB
       for (let z = 0; z < W; z++) {
         const rowOff = z * W;
-        let sumR = 0, sumG = 0, sumB = 0;
+        let sumR = 0,
+          sumG = 0,
+          sumB = 0;
         for (let dx = -radius; dx <= radius; dx++) {
           const cx = clamp(dx, 0, W - 1);
           const o = (rowOff + cx) * 3;
@@ -1663,7 +1674,9 @@ export class ComicRenderer {
       }
       // Vertical: bufB -> bufA
       for (let x = 0; x < W; x++) {
-        let sumR = 0, sumG = 0, sumB = 0;
+        let sumR = 0,
+          sumG = 0,
+          sumB = 0;
         for (let dz = -radius; dz <= radius; dz++) {
           const cz = clamp(dz, 0, W - 1);
           const o = (cz * W + x) * 3;
@@ -1844,12 +1857,7 @@ export class ComicRenderer {
         const sp3 = dSE + dNW;
 
         const spans = [sp0, sp1, sp2, sp3];
-        const offs = [
-          (dW - dE) * 0.5,
-          (dN - dS) * 0.5,
-          (dSW - dNE) * 0.5,
-          (dNW - dSE) * 0.5,
-        ];
+        const offs = [(dW - dE) * 0.5, (dN - dS) * 0.5, (dSW - dNE) * 0.5, (dNW - dSE) * 0.5];
 
         let best = 0;
         let second = Infinity;
@@ -1922,7 +1930,7 @@ export class ComicRenderer {
 
     const out = this._roadPixels;
     for (let i = 0; i < N; i++) {
-      const sdf = mask[i] ? (distIn[i] - 0.5) : -(distOut[i] - 0.5);
+      const sdf = mask[i] ? distIn[i] - 0.5 : -(distOut[i] - 0.5);
       const r = clamp(Math.round((sdf / 12.0 + 0.5) * 255), 0, 255);
       const g = mask[i] ? clamp(Math.round((offsetArr[i] / 8.0 + 0.5) * 255), 0, 255) : 128;
       const b = Math.round(clamp(corridorBlur[i], 0, 1) * 255);
@@ -1952,7 +1960,7 @@ export class ComicRenderer {
         bounds.minTx,
         bounds.maxTx,
         bounds.minTz,
-        bounds.maxTz,
+        bounds.maxTz
       );
       if (res && res.maxTileIdx >= res.minTileIdx) {
         const floatsPerTile = 4 * VERTEX_STRIDE_FLOATS; // 56 floats per tile
@@ -2075,10 +2083,16 @@ export class ComicRenderer {
         }
 
         // Compute flat face normal for cliffs so Sobel highlights ridges sharply
-        let fnx = 0, fny = 1, fnz = 0;
+        let fnx = 0,
+          fny = 1,
+          fnz = 0;
         if (isCliff) {
-          const ax = TILE_SIZE, ay = h10 - h00, az = 0;
-          const bx = 0, by = h01 - h00, bz = TILE_SIZE;
+          const ax = TILE_SIZE,
+            ay = h10 - h00,
+            az = 0;
+          const bx = 0,
+            by = h01 - h00,
+            bz = TILE_SIZE;
           const cx = ay * bz - az * by;
           const cy = az * bx - ax * bz;
           const cz = ax * by - ay * bx;
@@ -2124,7 +2138,7 @@ export class ComicRenderer {
             cg = clamp(lerp(PALETTE.terrain.concrete[1], PALETTE.terrain.concreteLight[1], t), 0, 1);
             cb = clamp(lerp(PALETTE.terrain.concrete[2], PALETTE.terrain.concreteLight[2], t), 0, 1);
           } else if (kind === 'dirt') {
-            const t = clamp(0.32 + macro * 0.28 + 0.10 * Math.sin((wtx + wtz) * 0.14), 0, 1);
+            const t = clamp(0.32 + macro * 0.28 + 0.1 * Math.sin((wtx + wtz) * 0.14), 0, 1);
             cr = clamp(lerp(PALETTE.terrain.dirt[0], PALETTE.terrain.dirtDark[0], t), 0, 1);
             cg = clamp(lerp(PALETTE.terrain.dirt[1], PALETTE.terrain.dirtDark[1], t), 0, 1);
             cb = clamp(lerp(PALETTE.terrain.dirt[2], PALETTE.terrain.dirtDark[2], t), 0, 1);
@@ -2179,12 +2193,11 @@ export class ComicRenderer {
     const total = size * size;
     const simTime = sim.time ?? 0;
     const craters = sim.craters || [];
-    const hasFreshCraters = craters.length > 0 && (simTime - (craters[craters.length - 1]?.bornAt ?? -99)) < 24.0;
-    const heatTick = hasFreshCraters && (simTime - this._lastCraterHeatRefresh) >= 1.5;
+    const hasFreshCraters = craters.length > 0 && simTime - (craters[craters.length - 1]?.bornAt ?? -99) < 24.0;
+    const heatTick = hasFreshCraters && simTime - this._lastCraterHeatRefresh >= 1.5;
 
     const infDirty = Boolean(sim.influenceDirty) || sim !== this._lastInfluenceSim;
-    const craterDirty =
-      sim.terrainVersion !== undefined && sim.terrainVersion !== this._lastCraterTexVersion;
+    const craterDirty = sim.terrainVersion !== undefined && sim.terrainVersion !== this._lastCraterTexVersion;
 
     if (!infDirty && !craterDirty && !heatTick) return;
 
@@ -2389,24 +2402,21 @@ export class ComicRenderer {
         const s = i * 8;
         const rawV = src[s + 6];
         const typeFloat = rawV >= 2.5 ? 2.0 : rawV >= 1.5 ? 1.0 : 0.0;
-        pushCrystal(
-          src[s], src[s + 1], src[s + 2], src[s + 3],
-          src[s + 4], src[s + 5], typeFloat, 180 + i,
-        );
+        pushCrystal(src[s], src[s + 1], src[s + 2], src[s + 3], src[s + 4], src[s + 5], typeFloat, 180 + i);
       }
     } else if (Array.isArray(cSys)) {
       for (let i = 0; i < cSys.length; i++) {
         const c = cSys[i];
         if (!c || (c.amount !== undefined && c.amount <= 0)) continue;
-        const wx = c.x ?? ((c.tx + 0.5) * TILE_SIZE);
-        const wz = c.z ?? ((c.tz + 0.5) * TILE_SIZE);
+        const wx = c.x ?? (c.tx + 0.5) * TILE_SIZE;
+        const wz = c.z ?? (c.tz + 0.5) * TILE_SIZE;
         const wy = c.y ?? this.sampleTerrainHeight(wx, wz);
         const amtNorm = c.amount !== undefined ? clamp(c.amount / 100, 0.15, 1.0) : 0.8;
         const sprout = c.sproutScale ?? 1.0;
-        const scale = (c.scale ?? (0.42 + amtNorm * 0.78)) * sprout;
-        const yaw = c.yaw ?? ((i * 2.39996) % (Math.PI * 2));
-        const phase = c.phase ?? (i * 0.73);
-        const typeFloat = (c.type === 'voltaic' || c.type === 2) ? 1.0 : 0.0;
+        const scale = (c.scale ?? 0.42 + amtNorm * 0.78) * sprout;
+        const yaw = c.yaw ?? (i * 2.39996) % (Math.PI * 2);
+        const phase = c.phase ?? i * 0.73;
+        const typeFloat = c.type === 'voltaic' || c.type === 2 ? 1.0 : 0.0;
         pushCrystal(wx, wy, wz, scale, yaw, phase, typeFloat, 180 + i);
       }
     } else if (cSys && (cSys.amount || cSys.amounts)) {
@@ -2419,7 +2429,7 @@ export class ComicRenderer {
           const amt = amounts[idx];
           if (!amt || amt <= 0) continue;
           const tVal = types ? types[idx] : 1;
-          const isVoltaic = (tVal === 3 || tVal === 'starfire') ? 2.0 : (tVal === 2 || tVal === 'voltaic') ? 1.0 : 0.0;
+          const isVoltaic = tVal === 3 || tVal === 'starfire' ? 2.0 : tVal === 2 || tVal === 'voltaic' ? 1.0 : 0.0;
 
           const hash = Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453;
           const fractH = hash - Math.floor(hash);
@@ -2547,12 +2557,7 @@ export class ComicRenderer {
       const l = simLights[i];
       if (!l || !this._isWorldVisible(sim, l.x, l.z)) continue;
       const fade = clamp((l.life ?? 1) / Math.max(0.01, l.maxLife ?? 1), 0, 1);
-      pushLight(
-        l.x, l.y ?? 1.2, l.z,
-        l.radius ?? 9.0,
-        l.r ?? 0.5, l.g ?? 1.0, l.b ?? 0.6,
-        (l.intensity ?? 2.0) * fade,
-      );
+      pushLight(l.x, l.y ?? 1.2, l.z, l.radius ?? 9.0, l.r ?? 0.5, l.g ?? 1.0, l.b ?? 0.6, (l.intensity ?? 2.0) * fade);
     }
 
     const effects = sim?.effects || sim?.fx || [];
@@ -2594,7 +2599,7 @@ export class ComicRenderer {
           c[0],
           c[1],
           c[2],
-          fade * (isCatalyst ? 3.2 : isThermo ? 2.6 : fx.big ? 2.2 : 1.4),
+          fade * (isCatalyst ? 3.2 : isThermo ? 2.6 : fx.big ? 2.2 : 1.4)
         );
       }
     }
@@ -2614,10 +2619,13 @@ export class ComicRenderer {
       if (d2 > 54 * 54) continue;
       let spec = null;
       if (b.type === 'yard') spec = { r: 1.0, g: 0.78, b: 0.34, rad: 15.0, y: 4.5, int: 0.85 };
-      else if (b.type === 'power' || b.type === 'reactor' || b.type === 'geotap') spec = { r: 0.28, g: 0.96, b: 1.0, rad: 12.5, y: 3.4, int: 0.85 };
+      else if (b.type === 'power' || b.type === 'reactor' || b.type === 'geotap')
+        spec = { r: 0.28, g: 0.96, b: 1.0, rad: 12.5, y: 3.4, int: 0.85 };
       else if (b.type === 'refinery') spec = { r: 0.36, g: 1.0, b: 0.56, rad: 12.0, y: 3.2, int: 0.72 };
-      else if (b.type === 'obelisk' || b.type === 'emptower' || b.type === 'aegis_dome') spec = { r: 0.55, g: 0.72, b: 1.0, rad: 13.0, y: 4.2, int: 0.90 };
-      else if (b.type === 'wonder' || b.type === 'superweapon') spec = { r: 1.0, g: 0.54, b: 0.22, rad: 18.0, y: 6.0, int: 1.15 };
+      else if (b.type === 'obelisk' || b.type === 'emptower' || b.type === 'aegis_dome')
+        spec = { r: 0.55, g: 0.72, b: 1.0, rad: 13.0, y: 4.2, int: 0.9 };
+      else if (b.type === 'wonder' || b.type === 'superweapon')
+        spec = { r: 1.0, g: 0.54, b: 0.22, rad: 18.0, y: 6.0, int: 1.15 };
       if (spec) bldgLights.push({ ...spec, x: b.x, y: (b.y ?? 0) + spec.y, z: b.z, d2 });
     }
     bldgLights.sort((a, b) => a.d2 - b.d2);
@@ -2636,40 +2644,45 @@ export class ComicRenderer {
       if (!this._isWorldVisible(sim, u.x, u.z)) continue;
       const d2 = (u.x - cx) * (u.x - cx) + (u.z - cz) * (u.z - cz);
       if (d2 > 58 * 58) continue;
-      const isEnemy = Boolean(sim?.isEnemyTeam?.(localTeam, u.team) ?? (u.team !== localTeam));
+      const isEnemy = Boolean(sim?.isEnemyTeam?.(localTeam, u.team) ?? u.team !== localTeam);
       const lr = isEnemy ? 0.52 : 0.14;
-      const lg = isEnemy ? 0.40 : 0.92;
+      const lg = isEnemy ? 0.4 : 0.92;
       const lb = 1.0;
       pushLight(u.x, (u.y ?? 0) + 2.6, u.z, 15.5, lr, lg, lb, leviInt);
     }
 
     // Priority 3: Active map objectives & hazards near camera
     const objLights = [];
-    for (const r of (sim?.relics?.relics || [])) {
+    for (const r of sim?.relics?.relics || []) {
       if (!r || r.socketBuildingId) continue;
       if (!this._isWorldVisible(sim, r.x, r.z)) continue;
       const d2 = (r.x - cx) ** 2 + (r.z - cz) ** 2;
-      if (d2 < 56 * 56) objLights.push({ x: r.x, y: (r.y ?? 0) + 1.8, z: r.z, rad: 12.5, r: 0.30, g: 0.96, b: 1.0, int: 1.0, d2 });
+      if (d2 < 56 * 56)
+        objLights.push({ x: r.x, y: (r.y ?? 0) + 1.8, z: r.z, rad: 12.5, r: 0.3, g: 0.96, b: 1.0, int: 1.0, d2 });
     }
-    for (const s of (sim?.worldMechanics?.sacredSites || [])) {
+    for (const s of sim?.worldMechanics?.sacredSites || []) {
       if (!s || !this._isWorldVisible(sim, s.x, s.z)) continue;
       const d2 = (s.x - cx) ** 2 + (s.z - cz) ** 2;
-      if (d2 < 56 * 56) objLights.push({ x: s.x, y: (s.y ?? 0) + 2.4, z: s.z, rad: 13.5, r: 1.0, g: 0.78, b: 0.28, int: 0.95, d2 });
+      if (d2 < 56 * 56)
+        objLights.push({ x: s.x, y: (s.y ?? 0) + 2.4, z: s.z, rad: 13.5, r: 1.0, g: 0.78, b: 0.28, int: 0.95, d2 });
     }
-    for (const gv of (sim?.hazards?.geoVents || [])) {
+    for (const gv of sim?.hazards?.geoVents || []) {
       if (!gv || !this._isWorldVisible(sim, gv.x, gv.z)) continue;
       const d2 = (gv.x - cx) ** 2 + (gv.z - cz) ** 2;
-      if (d2 < 48 * 48) objLights.push({ x: gv.x, y: (gv.y ?? 0) + 1.2, z: gv.z, rad: 11.0, r: 1.0, g: 0.44, b: 0.14, int: 0.85, d2 });
+      if (d2 < 48 * 48)
+        objLights.push({ x: gv.x, y: (gv.y ?? 0) + 1.2, z: gv.z, rad: 11.0, r: 1.0, g: 0.44, b: 0.14, int: 0.85, d2 });
     }
-    for (const cl of (sim?.hazards?.cryoLeaks || [])) {
+    for (const cl of sim?.hazards?.cryoLeaks || []) {
       if (!cl || !this._isWorldVisible(sim, cl.x, cl.z)) continue;
       const d2 = (cl.x - cx) ** 2 + (cl.z - cz) ** 2;
-      if (d2 < 48 * 48) objLights.push({ x: cl.x, y: (cl.y ?? 0) + 1.0, z: cl.z, rad: 10.0, r: 0.34, g: 0.88, b: 1.0, int: 0.78, d2 });
+      if (d2 < 48 * 48)
+        objLights.push({ x: cl.x, y: (cl.y ?? 0) + 1.0, z: cl.z, rad: 10.0, r: 0.34, g: 0.88, b: 1.0, int: 0.78, d2 });
     }
-    for (const st of (sim?.hazards?.streetTransformers || [])) {
+    for (const st of sim?.hazards?.streetTransformers || []) {
       if (!st || st.destroyed || !this._isWorldVisible(sim, st.x, st.z)) continue;
       const d2 = (st.x - cx) ** 2 + (st.z - cz) ** 2;
-      if (d2 < 48 * 48) objLights.push({ x: st.x, y: (st.y ?? 0) + 1.8, z: st.z, rad: 10.5, r: 0.35, g: 0.82, b: 1.0, int: 0.82, d2 });
+      if (d2 < 48 * 48)
+        objLights.push({ x: st.x, y: (st.y ?? 0) + 1.8, z: st.z, rad: 10.5, r: 0.35, g: 0.82, b: 1.0, int: 0.82, d2 });
     }
     objLights.sort((a, b) => a.d2 - b.d2);
     for (let i = 0; i < objLights.length && count < 15; i++) {
@@ -2682,15 +2695,15 @@ export class ComicRenderer {
     const sProps = this.staticProps || [];
     const CITY_LIGHT_SPECS = {
       ...WAVE5_LIGHT_EMITTERS,
-      streetLamp:         { r: 1.00, g: 0.78, b: 0.38, rad: 10.5, y: 2.3, intensity: 0.82 },
-      holoBillboard:      { r: 0.30, g: 0.94, b: 1.00, rad: 10.5, y: 2.2, intensity: 0.78 },
-      neonBillboardStack: { r: 1.00, g: 0.42, b: 0.78, rad: 12.0, y: 3.0, intensity: 0.85 },
-      holoMall:           { r: 0.34, g: 0.88, b: 1.00, rad: 13.0, y: 3.0, intensity: 0.75 },
-      vertSignTower:      { r: 1.00, g: 0.56, b: 0.24, rad: 12.5, y: 3.6, intensity: 0.76 },
-      nightMarketBazaar:  { r: 1.00, g: 0.72, b: 0.26, rad: 11.5, y: 1.6, intensity: 0.88 },
-      holoMonument:       { r: 0.32, g: 0.94, b: 1.00, rad: 11.5, y: 2.5, intensity: 0.80 },
-      ramenArcade:        { r: 1.00, g: 0.62, b: 0.25, rad: 11.0, y: 1.8, intensity: 0.80 },
-      transitArcade:      { r: 0.35, g: 0.88, b: 1.00, rad: 11.5, y: 2.0, intensity: 0.76 },
+      streetLamp: { r: 1.0, g: 0.78, b: 0.38, rad: 10.5, y: 2.3, intensity: 0.82 },
+      holoBillboard: { r: 0.3, g: 0.94, b: 1.0, rad: 10.5, y: 2.2, intensity: 0.78 },
+      neonBillboardStack: { r: 1.0, g: 0.42, b: 0.78, rad: 12.0, y: 3.0, intensity: 0.85 },
+      holoMall: { r: 0.34, g: 0.88, b: 1.0, rad: 13.0, y: 3.0, intensity: 0.75 },
+      vertSignTower: { r: 1.0, g: 0.56, b: 0.24, rad: 12.5, y: 3.6, intensity: 0.76 },
+      nightMarketBazaar: { r: 1.0, g: 0.72, b: 0.26, rad: 11.5, y: 1.6, intensity: 0.88 },
+      holoMonument: { r: 0.32, g: 0.94, b: 1.0, rad: 11.5, y: 2.5, intensity: 0.8 },
+      ramenArcade: { r: 1.0, g: 0.62, b: 0.25, rad: 11.0, y: 1.8, intensity: 0.8 },
+      transitArcade: { r: 0.35, g: 0.88, b: 1.0, rad: 11.5, y: 2.0, intensity: 0.76 },
     };
     const pStride = Math.max(1, Math.floor(sProps.length / 420));
     for (let i = 0; i < sProps.length && cityPropLights.length < 40; i += pStride) {
@@ -2804,30 +2817,30 @@ export class ComicRenderer {
 
     // Warm dawn/dusk sun -> balanced nocturnal moonlight (non-icy)
     let sr = lerp(baseSun[0], 0.35, nightSmooth) + twilight * 0.24;
-    let sg = lerp(baseSun[1], 0.40, nightSmooth) - twilight * 0.04;
+    let sg = lerp(baseSun[1], 0.4, nightSmooth) - twilight * 0.04;
     let sb = lerp(baseSun[2], 0.52, nightSmooth) - twilight * 0.22;
     const sunDim = 1.0 - overcast * 0.48;
     this.sunColor[0] = clamp(sr * sunDim, 0.12, 1.35);
     this.sunColor[1] = clamp(sg * sunDim, 0.14, 1.35);
     this.sunColor[2] = clamp(sb * lerp(sunDim, 1.0, 0.25), 0.18, 1.35);
 
-    this.skyAmbient[0] = clamp(lerp(baseAmb[0], 0.22, nightSmooth) * (1.0 - overcast * 0.25) + twilight * 0.10, 0, 1);
-    this.skyAmbient[1] = clamp(lerp(baseAmb[1], 0.25, nightSmooth) * (1.0 - overcast * 0.20) + twilight * 0.03, 0, 1);
+    this.skyAmbient[0] = clamp(lerp(baseAmb[0], 0.22, nightSmooth) * (1.0 - overcast * 0.25) + twilight * 0.1, 0, 1);
+    this.skyAmbient[1] = clamp(lerp(baseAmb[1], 0.25, nightSmooth) * (1.0 - overcast * 0.2) + twilight * 0.03, 0, 1);
     this.skyAmbient[2] = clamp(lerp(baseAmb[2], 0.33, nightSmooth) - twilight * 0.04, 0, 1);
 
     this.shadowTint[0] = lerp(baseShad[0], 0.17, nightSmooth);
     this.shadowTint[1] = lerp(baseShad[1], 0.19, nightSmooth);
     this.shadowTint[2] = lerp(baseShad[2], 0.26, nightSmooth);
 
-    const snowHazeBoost = (wEnabled ? (w.snowDepth || 0) : 0) * 0.18 * (1 - nightSmooth * 0.7);
+    const snowHazeBoost = (wEnabled ? w.snowDepth || 0 : 0) * 0.18 * (1 - nightSmooth * 0.7);
     this.hazeColor[0] = clamp(lerp(baseHaze[0], 0.07, nightSmooth) + twilight * 0.14 + snowHazeBoost, 0, 1);
     this.hazeColor[1] = clamp(lerp(baseHaze[1], 0.09, nightSmooth) + twilight * 0.05 + snowHazeBoost, 0, 1);
     this.hazeColor[2] = clamp(lerp(baseHaze[2], 0.14, nightSmooth) + twilight * 0.01 + snowHazeBoost * 1.15, 0, 1);
 
-    this._envUniforms.snow = wEnabled ? (w.snowDepth || 0) : (w?.snowDepth || 0);
-    this._envUniforms.wetness = wEnabled ? (w.wetness || 0) : (w?.wetness || 0);
+    this._envUniforms.snow = wEnabled ? w.snowDepth || 0 : w?.snowDepth || 0;
+    this._envUniforms.wetness = wEnabled ? w.wetness || 0 : w?.wetness || 0;
     this._envUniforms.night = nightSmooth;
-    this._envUniforms.lightning = wEnabled ? (w.lightningFlash || 0) : 0;
+    this._envUniforms.lightning = wEnabled ? w.lightningFlash || 0 : 0;
     const expEnv = this.expansionRenderer?.getEnvironmentOverrides?.(sim);
     this._envUniforms.disasterReentry = expEnv?.disasterReentry || 0;
     this._envUniforms.ionStorm = expEnv?.ionStorm || 0;
@@ -2914,9 +2927,15 @@ export class ComicRenderer {
 
   _computeNormalMat3(m) {
     // Upper-left 3x3 inverse transpose for uniform/non-uniform scaling
-    const a00 = m[0], a01 = m[1], a02 = m[2];
-    const a10 = m[4], a11 = m[5], a12 = m[6];
-    const a20 = m[8], a21 = m[9], a22 = m[10];
+    const a00 = m[0],
+      a01 = m[1],
+      a02 = m[2];
+    const a10 = m[4],
+      a11 = m[5],
+      a12 = m[6];
+    const a20 = m[8],
+      a21 = m[9],
+      a22 = m[10];
 
     const b01 = a22 * a11 - a12 * a21;
     const b11 = -a22 * a10 + a12 * a20;
@@ -2943,9 +2962,15 @@ export class ComicRenderer {
   _computePartMatrix(out, parentMat, part, entity, isBuilding, time, sim, allParts = null) {
     const role = part.role || 'body';
     const pivot = part.pivot || [0, 0, 0];
-    let rx = 0, ry = 0, rz = 0;
-    let tx = 0, ty = 0, tz = 0;
-    let sx = 1, sy = 1, sz = 1;
+    let rx = 0,
+      ry = 0,
+      rz = 0;
+    let tx = 0,
+      ty = 0,
+      tz = 0;
+    let sx = 1,
+      sy = 1,
+      sz = 1;
 
     if (isBuilding) {
       const teamState = sim?.teams?.[entity.team];
@@ -2957,7 +2982,9 @@ export class ComicRenderer {
       if (role === 'radar' || role === 'dish') {
         ry = poweredOff ? 0 : time * 0.8 * powerMult;
       } else if (role === 'crane') {
-        const active = !poweredOff && (entity.active || (teamState?.queues?.building?.length > 0 || teamState?.queues?.vehicle?.length > 0));
+        const active =
+          !poweredOff &&
+          (entity.active || teamState?.queues?.building?.length > 0 || teamState?.queues?.vehicle?.length > 0);
         ry = active ? Math.sin(time * 1.4) * 0.35 : 0;
       } else if (role === 'turbine') {
         ry = time * 3.8 * powerMult;
@@ -2965,12 +2992,17 @@ export class ComicRenderer {
         ry = poweredOff ? 0 : -time * 1.6 * powerMult;
         ty = poweredOff ? 0 : Math.sin(time * 2.0) * 0.15;
       } else if (role === 'beacon') {
-        const pulse = entity.type === 'scrapPile'
-          ? 1.0 + 0.14 * Math.sin(time * 3.4 + (entity.id || 0))
-          : (!poweredOff && entity.unloading ? 1.0 + 0.15 * Math.sin(time * 8.0) : 1.0);
-        sx = pulse; sy = pulse; sz = pulse;
+        const pulse =
+          entity.type === 'scrapPile'
+            ? 1.0 + 0.14 * Math.sin(time * 3.4 + (entity.id || 0))
+            : !poweredOff && entity.unloading
+              ? 1.0 + 0.15 * Math.sin(time * 8.0)
+              : 1.0;
+        sx = pulse;
+        sy = pulse;
+        sz = pulse;
       } else if (role === 'crusher') {
-        ry = poweredOff ? 0 : (entity.unloading ? time * 5.2 : time * 0.8);
+        ry = poweredOff ? 0 : entity.unloading ? time * 5.2 : time * 0.8;
       } else if (role === 'cargo' && entity.type === 'silo') {
         const cap = Math.max(1, teamState?.storageCap || 1500);
         const fill = clamp((teamState?.credits || 500) / cap, 0.15, 1.0);
@@ -2981,7 +3013,7 @@ export class ComicRenderer {
         if (!part.parent) ry = constructing ? 0 : (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
         tz = entity.recoil ? -Math.abs(entity.recoil) * 0.7 : 0;
       } else if (role === 'spire' || role === 'crystal') {
-        const charge = poweredOff ? 0 : (entity.charge || 0);
+        const charge = poweredOff ? 0 : entity.charge || 0;
         ry = poweredOff ? 0 : time * (0.9 + charge * 4.5);
         ty = poweredOff ? 0 : charge * 0.25;
       } else if (role === 'gateDoor') {
@@ -3017,16 +3049,15 @@ export class ComicRenderer {
         if (cargoAmt <= 0) {
           sy = 0;
         } else {
-          const defaultCap = entity.type === 'salvager'
-            ? (UNITS.salvager?.cargoCap || 32)
-            : (UNITS.harvester?.cargoCapacity || 35);
+          const defaultCap =
+            entity.type === 'salvager' ? UNITS.salvager?.cargoCap || 32 : UNITS.harvester?.cargoCapacity || 35;
           const cap = entity.cargoCapacity || entity.cargoCap || defaultCap;
           const frac = clamp(cargoAmt / cap, 0, 1);
           sy = Math.max(0.05, frac);
         }
       } else if (role === 'crane') {
         const gathering = stateStr.includes('gather') || stateStr.includes('salvage');
-        ry = gathering ? Math.sin(time * 2.2) * 0.40 : Math.sin(time * 0.7 + (entity.id || 0)) * 0.06;
+        ry = gathering ? Math.sin(time * 2.2) * 0.4 : Math.sin(time * 0.7 + (entity.id || 0)) * 0.06;
         rx = gathering ? Math.sin(time * 4.4) * 0.12 : 0;
       } else if (role === 'turret') {
         ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
@@ -3053,7 +3084,9 @@ export class ComicRenderer {
       } else if (role === 'beacon') {
         ry = time * 4.5;
         const p = 1.0 + 0.12 * Math.sin(time * 6.0);
-        sx = p; sy = p; sz = p;
+        sx = p;
+        sy = p;
+        sz = p;
       } else if (role === 'radar') {
         ry = time * 2.0;
       } else if (role === 'crystal') {
@@ -3081,10 +3114,18 @@ export class ComicRenderer {
     }
 
     if (
-      px === 0 && py === 0 && pz === 0 &&
-      rx === 0 && ry === 0 && rz === 0 &&
-      tx === 0 && ty === 0 && tz === 0 &&
-      sx === 1 && sy === 1 && sz === 1
+      px === 0 &&
+      py === 0 &&
+      pz === 0 &&
+      rx === 0 &&
+      ry === 0 &&
+      rz === 0 &&
+      tx === 0 &&
+      ty === 0 &&
+      tz === 0 &&
+      sx === 1 &&
+      sy === 1 &&
+      sz === 1
     ) {
       out.set(parentMat);
       return;
@@ -3122,8 +3163,8 @@ export class ComicRenderer {
       const bh = b.h ?? def.h;
       const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - bw * 0.5);
       const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - bh * 0.5);
-      const wx = b.x ?? ((btx + bw * 0.5) * TILE_SIZE);
-      const wz = b.z ?? ((btz + bh * 0.5) * TILE_SIZE);
+      const wx = b.x ?? (btx + bw * 0.5) * TILE_SIZE;
+      const wz = b.z ?? (btz + bh * 0.5) * TILE_SIZE;
       const pad = Math.max(bw, bh) * TILE_SIZE * 0.65 + 4.0;
       const inCamera = wx + pad >= cMinX && wx - pad <= cMaxX && wz + pad >= cMinZ && wz - pad <= cMaxZ;
       const inShadow = wx + pad >= sMinX && wx - pad <= sMaxX && wz + pad >= sMinZ && wz - pad <= sMaxZ;
@@ -3137,9 +3178,9 @@ export class ComicRenderer {
       const yardTier = b.type === 'yard' && buildProg >= 0.99 ? clamp(b.yardTier || 1, 1, 4) : 1;
       const tierXZ = yardTier > 1 ? 1.0 + (yardTier - 1) * 0.04 : 1.0;
       const tierY = yardTier > 1 ? 1.0 + (yardTier - 1) * 0.085 : 1.0;
-      const bSx = (isWallB ? 1.0 : 1.20) * tierXZ;
+      const bSx = (isWallB ? 1.0 : 1.2) * tierXZ;
       const bSy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
-      const bSz = (isWallB ? 1.0 : 1.20) * tierXZ;
+      const bSz = (isWallB ? 1.0 : 1.2) * tierXZ;
 
       drawList.push({
         entity: b,
@@ -3156,13 +3197,16 @@ export class ComicRenderer {
         sz: bSz,
         objectId: encodeObjectId(objCounter++),
         factionColors: this._getEntityTeamColors(sim, b),
-        emissiveBoost: buildProg < 1.0
-          ? 0.7 + 0.45 * Math.sin(time * 7.0 + i)
-          : b.poweredOff
-            ? 0.08
-            : (b.type === 'obelisk'
-              ? 1.0 + (b.charge || 0) * 1.5
-              : (b.type === 'yard' ? 1.0 + (yardTier - 1) * 0.22 : 1.0)),
+        emissiveBoost:
+          buildProg < 1.0
+            ? 0.7 + 0.45 * Math.sin(time * 7.0 + i)
+            : b.poweredOff
+              ? 0.08
+              : b.type === 'obelisk'
+                ? 1.0 + (b.charge || 0) * 1.5
+                : b.type === 'yard'
+                  ? 1.0 + (yardTier - 1) * 0.22
+                  : 1.0,
         buildProgress: buildProg,
         hitFlash: b.hitFlash || 0,
       });
@@ -3179,13 +3223,14 @@ export class ComicRenderer {
         const inShadow = sn.x + 5 >= sMinX && sn.x - 5 <= sMaxX && sn.z + 5 >= sMinZ && sn.z - 5 <= sMaxZ;
         if (!inCamera && !inShadow) continue;
         if (!this._isBuildingExplored(sim, sn.tx, sn.tz, 1, 1)) continue;
-        const factionColors = sn.owner >= 0
-          ? this._getEntityTeamColors(sim, { team: sn.owner })
-          : {
-              primary: PALETTE.metal.gunmetal,
-              secondary: PALETTE.fx.gold,
-              accent: PALETTE.vitrix.voltaicMid,
-            };
+        const factionColors =
+          sn.owner >= 0
+            ? this._getEntityTeamColors(sim, { team: sn.owner })
+            : {
+                primary: PALETTE.metal.gunmetal,
+                secondary: PALETTE.fx.gold,
+                accent: PALETTE.vitrix.voltaicMid,
+              };
         drawList.push({
           entity: { id: 90000 + sn.id, yaw: sn.animPhase || 0, animPhase: sn.animPhase || 0, type: 'salvageNode' },
           model: salvageModel,
@@ -3215,8 +3260,8 @@ export class ComicRenderer {
       for (let i = 0; i < scrapFields.length; i++) {
         const sf = scrapFields[i];
         if (!sf || (sf.amount ?? 0) <= 0) continue;
-        const wx = sf.x ?? ((sf.tx + 0.5) * TILE_SIZE);
-        const wz = sf.z ?? ((sf.tz + 0.5) * TILE_SIZE);
+        const wx = sf.x ?? (sf.tx + 0.5) * TILE_SIZE;
+        const wz = sf.z ?? (sf.tz + 0.5) * TILE_SIZE;
         const tx = sf.tx ?? Math.floor(wx / TILE_SIZE);
         const tz = sf.tz ?? Math.floor(wz / TILE_SIZE);
         const inCamera = wx + 5 >= cMinX && wx - 5 <= cMaxX && wz + 5 >= cMinZ && wz - 5 <= cMaxZ;
@@ -3227,7 +3272,7 @@ export class ComicRenderer {
         const maxAmt = Math.max(1, sf.maxAmount || 3200);
         const frac = clamp((sf.amount || 0) / maxAmt, 0, 1);
         const sc = 0.45 + 0.55 * frac;
-        const yaw = sf.yaw ?? ((i * 1.73) % (Math.PI * 2));
+        const yaw = sf.yaw ?? (i * 1.73) % (Math.PI * 2);
         drawList.push({
           entity: { id: 85000 + (sf.id ?? i), yaw, type: 'scrapPile' },
           model: scrapModel,
@@ -3313,8 +3358,8 @@ export class ComicRenderer {
       for (let i = 0; i < seeps.length; i++) {
         const s = seeps[i];
         if (!s) continue;
-        const wx = s.x ?? ((s.tx + 0.5) * TILE_SIZE);
-        const wz = s.z ?? ((s.tz + 0.5) * TILE_SIZE);
+        const wx = s.x ?? (s.tx + 0.5) * TILE_SIZE;
+        const wz = s.z ?? (s.tz + 0.5) * TILE_SIZE;
         const tx = s.tx ?? Math.floor(wx / TILE_SIZE);
         const tz = s.tz ?? Math.floor(wz / TILE_SIZE);
         const inCamera = wx + 5 >= cMinX && wx - 5 <= cMaxX && wz + 5 >= cMinZ && wz - 5 <= cMaxZ;
@@ -3417,7 +3462,7 @@ export class ComicRenderer {
           item.isBuilding,
           time,
           sim,
-          parts,
+          parts
         );
         gl.uniformMatrix4fv(prog._uniforms.uModel, false, this._worldPartMat);
         gl.bindVertexArray(part.vao);
@@ -3428,9 +3473,7 @@ export class ComicRenderer {
     }
 
     // Instanced static environment props & shadow-casting ambient vehicles
-    const hasShadowAmbients =
-      (this._ambientBatches.hoverCar?.count > 0) ||
-      (this._ambientBatches.groundCar?.count > 0);
+    const hasShadowAmbients = this._ambientBatches.hoverCar?.count > 0 || this._ambientBatches.groundCar?.count > 0;
     if (this._propBatches.length > 0 || hasShadowAmbients) {
       const iProg = this.programs.shadowInstanced;
       gl.useProgram(iProg);
@@ -3608,7 +3651,9 @@ export class ComicRenderer {
         }
         if (u.uEntitySnow) {
           const snowAmt = item.isBuilding
-            ? (item.buildProgress >= 0.99 ? (item.entity?.snowCover ?? this._envUniforms.snow * 0.92) : 0.0)
+            ? item.buildProgress >= 0.99
+              ? (item.entity?.snowCover ?? this._envUniforms.snow * 0.92)
+              : 0.0
             : (item.entity?.snowCover ?? (item.entity?.flying ? 0.0 : this._envUniforms.snow * 0.5));
           gl.uniform1f(u.uEntitySnow, clamp(snowAmt, 0, 1));
         }
@@ -3626,7 +3671,7 @@ export class ComicRenderer {
             item.isBuilding,
             time,
             sim,
-            parts,
+            parts
           );
           gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
           gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._worldPartMat));
@@ -3650,12 +3695,10 @@ export class ComicRenderer {
 
     // 3. Hardware-Instanced Environment Props + Ambient Traffic/Civilians (3 draws) + Persistent Rubble/Wreckage (2 draws)
     const hasAmbients =
-      (this._ambientBatches.hoverCar?.count > 0) ||
-      (this._ambientBatches.groundCar?.count > 0) ||
-      (this._ambientBatches.civilian?.count > 0);
-    const hasDebris =
-      (this._debrisBatches.rubbleMound?.count > 0) ||
-      (this._debrisBatches.unitWreck?.count > 0);
+      this._ambientBatches.hoverCar?.count > 0 ||
+      this._ambientBatches.groundCar?.count > 0 ||
+      this._ambientBatches.civilian?.count > 0;
+    const hasDebris = this._debrisBatches.rubbleMound?.count > 0 || this._debrisBatches.unitWreck?.count > 0;
     if (this._propBatches.length > 0 || hasAmbients || hasDebris) {
       const pProg = this.programs.propInstanced;
       gl.useProgram(pProg);
@@ -3923,10 +3966,70 @@ export class ComicRenderer {
 
   _pushFxQuad(p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0) {
     this._ensureFxCapacity(4, 6);
-    const v0 = this._pushFxVert(p0[0], p0[1], p0[2], 0, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v1 = this._pushFxVert(p1[0], p1[1], p1[2], 1, 0, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v2 = this._pushFxVert(p2[0], p2[1], p2[2], 1, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v3 = this._pushFxVert(p3[0], p3[1], p3[2], 0, 1, col[0], col[1], col[2], emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v0 = this._pushFxVert(
+      p0[0],
+      p0[1],
+      p0[2],
+      0,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v1 = this._pushFxVert(
+      p1[0],
+      p1[1],
+      p1[2],
+      1,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v2 = this._pushFxVert(
+      p2[0],
+      p2[1],
+      p2[2],
+      1,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v3 = this._pushFxVert(
+      p3[0],
+      p3[1],
+      p3[2],
+      0,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
     const idx = this._fxIndices;
     idx[this._fxIndexCount++] = v0;
     idx[this._fxIndexCount++] = v1;
@@ -3948,7 +4051,7 @@ export class ComicRenderer {
       7.0,
       1,
       sweepSpeed,
-      sweepPhase,
+      sweepPhase
     );
   }
 
@@ -3969,7 +4072,18 @@ export class ComicRenderer {
       const by = this.sampleTerrainHeight(ex, ez) + (isBuilding ? 1.4 : 0.85);
       const pingR = (isBuilding ? 1.05 : 0.72) * (0.75 + (1.0 - glow) * 0.55);
       // Bright phosphor contact blip + expanding target ring
-      this._pushBillboardQuad(ex, by, ez, 0.42 * (0.6 + 0.5 * glow), 0.42 * (0.6 + 0.5 * glow), camera, PALETTE.fx.attackRed, 2.2, glow * 0.95, 1.0);
+      this._pushBillboardQuad(
+        ex,
+        by,
+        ez,
+        0.42 * (0.6 + 0.5 * glow),
+        0.42 * (0.6 + 0.5 * glow),
+        camera,
+        PALETTE.fx.attackRed,
+        2.2,
+        glow * 0.95,
+        1.0
+      );
       this._pushFxQuad(
         [ex - pingR, by - 0.55, ez - pingR],
         [ex + pingR, by - 0.55, ez - pingR],
@@ -3979,7 +4093,7 @@ export class ComicRenderer {
         1.8,
         glow * 0.85,
         3.0,
-        1,
+        1
       );
     };
 
@@ -4012,15 +4126,19 @@ export class ComicRenderer {
       emissive,
       alpha,
       0.0,
-      skipDepth,
+      skipDepth
     );
   }
 
   _pushBillboardQuad(cx, cy, cz, halfW, halfH, camera, col, emissive, alpha, mode) {
     // Extract camera right & up vectors from view matrix rows
     const v = camera.view;
-    const rx = v[0], ry = v[4], rz = v[8];
-    const ux = v[1], uy = v[5], uz = v[9];
+    const rx = v[0],
+      ry = v[4],
+      rz = v[8];
+    const ux = v[1],
+      uy = v[5],
+      uz = v[9];
     this._pushFxQuad(
       [cx - rx * halfW - ux * halfH, cy - ry * halfW - uy * halfH, cz - rz * halfW - uz * halfH],
       [cx + rx * halfW - ux * halfH, cy + ry * halfW - uy * halfH, cz + rz * halfW - uz * halfH],
@@ -4030,7 +4148,7 @@ export class ComicRenderer {
       emissive,
       alpha,
       mode,
-      0,
+      0
     );
   }
 
@@ -4050,7 +4168,7 @@ export class ComicRenderer {
       emissive,
       alpha,
       6.0,
-      0,
+      0
     );
   }
 
@@ -4107,7 +4225,7 @@ export class ComicRenderer {
         1.1,
         0.9,
         3.0,
-        1,
+        1
       );
       prevX = nx;
       prevZ = nz;
@@ -4210,234 +4328,657 @@ export class ComicRenderer {
       const hSpan = clamp(fx.height || 4.2, 2.0, 9.0);
       // 24 expanding pale-gray/ochre concrete dust puffs
       emitRadial(24, 'smoke', {
-        spdMin: 1.8, spdMax: 5.2, vyMin: 0.4, vyMax: 2.6, spread: 1.4,
-        yOffMin: 0.0, yOffMax: hSpan * 0.45,
-        sizeMin: 0.55, sizeMax: 0.95, endMin: 2.2, endMax: 3.6,
-        lifeMin: 1.2, lifeMax: 2.1, gravity: -0.35, drag: 1.65,
-        colors: [[0.72, 0.70, 0.65], [0.64, 0.62, 0.58], [0.74, 0.62, 0.48]],
-        emissive: 0.05, alpha: 0.82, fxMode: 2.0, scaleSpd: true,
+        spdMin: 1.8,
+        spdMax: 5.2,
+        vyMin: 0.4,
+        vyMax: 2.6,
+        spread: 1.4,
+        yOffMin: 0.0,
+        yOffMax: hSpan * 0.45,
+        sizeMin: 0.55,
+        sizeMax: 0.95,
+        endMin: 2.2,
+        endMax: 3.6,
+        lifeMin: 1.2,
+        lifeMax: 2.1,
+        gravity: -0.35,
+        drag: 1.65,
+        colors: [
+          [0.72, 0.7, 0.65],
+          [0.64, 0.62, 0.58],
+          [0.74, 0.62, 0.48],
+        ],
+        emissive: 0.05,
+        alpha: 0.82,
+        fxMode: 2.0,
+        scaleSpd: true,
       });
       // 22 tumbling concrete/steel debris chunks
       emitRadial(22, 'debris', {
-        spdMin: 2.4, spdMax: 8.5, vyMin: 3.5, vyMax: 10.5, spread: 1.1,
-        yOffMin: 0.2, yOffMax: hSpan * 0.75,
-        sizeMin: 0.18, sizeMax: 0.36, endMin: 0.14, endMax: 0.28,
-        lifeMin: 0.9, lifeMax: 1.7, gravity: 18.5, drag: 0.35, bounce: 0.38,
-        colors: [[0.48, 0.50, 0.54], [0.34, 0.37, 0.42], [0.24, 0.27, 0.32], [0.58, 0.48, 0.38]],
-        emissive: 0.0, alpha: 0.98, fxMode: 0.0,
+        spdMin: 2.4,
+        spdMax: 8.5,
+        vyMin: 3.5,
+        vyMax: 10.5,
+        spread: 1.1,
+        yOffMin: 0.2,
+        yOffMax: hSpan * 0.75,
+        sizeMin: 0.18,
+        sizeMax: 0.36,
+        endMin: 0.14,
+        endMax: 0.28,
+        lifeMin: 0.9,
+        lifeMax: 1.7,
+        gravity: 18.5,
+        drag: 0.35,
+        bounce: 0.38,
+        colors: [
+          [0.48, 0.5, 0.54],
+          [0.34, 0.37, 0.42],
+          [0.24, 0.27, 0.32],
+          [0.58, 0.48, 0.38],
+        ],
+        emissive: 0.0,
+        alpha: 0.98,
+        fxMode: 0.0,
       });
       // 12 dark smoke plumes
       emitRadial(12, 'smoke', {
-        spdMin: 0.8, spdMax: 2.6, vyMin: 2.2, vyMax: 4.8, spread: 0.9,
-        yOffMin: 0.3, yOffMax: hSpan * 0.5,
-        sizeMin: 0.6, sizeMax: 1.0, endMin: 2.0, endMax: 3.1,
-        lifeMin: 1.4, lifeMax: 2.3, gravity: -0.7, drag: 1.1,
-        colors: [[0.22, 0.24, 0.28], [0.16, 0.18, 0.22]],
-        emissive: 0.0, alpha: 0.78, fxMode: 2.0,
+        spdMin: 0.8,
+        spdMax: 2.6,
+        vyMin: 2.2,
+        vyMax: 4.8,
+        spread: 0.9,
+        yOffMin: 0.3,
+        yOffMax: hSpan * 0.5,
+        sizeMin: 0.6,
+        sizeMax: 1.0,
+        endMin: 2.0,
+        endMax: 3.1,
+        lifeMin: 1.4,
+        lifeMax: 2.3,
+        gravity: -0.7,
+        drag: 1.1,
+        colors: [
+          [0.22, 0.24, 0.28],
+          [0.16, 0.18, 0.22],
+        ],
+        emissive: 0.0,
+        alpha: 0.78,
+        fxMode: 2.0,
       });
       // 10 sparks
       emitRadial(10, 'spark', {
-        spdMin: 5.5, spdMax: 13.0, vyMin: 3.0, vyMax: 8.5, spread: 0.8,
-        yOffMin: 0.3, yOffMax: hSpan * 0.6,
-        sizeMin: 0.09, sizeMax: 0.15, endMin: 0.03, endMax: 0.06,
-        lifeMin: 0.35, lifeMax: 0.65, gravity: 14.0, drag: 0.8, bounce: 0.3,
-        colors: [[1.0, 0.86, 0.42], [1.0, 0.62, 0.22]],
-        emissive: 2.0, alpha: 0.96, fxMode: 0.0,
+        spdMin: 5.5,
+        spdMax: 13.0,
+        vyMin: 3.0,
+        vyMax: 8.5,
+        spread: 0.8,
+        yOffMin: 0.3,
+        yOffMax: hSpan * 0.6,
+        sizeMin: 0.09,
+        sizeMax: 0.15,
+        endMin: 0.03,
+        endMax: 0.06,
+        lifeMin: 0.35,
+        lifeMax: 0.65,
+        gravity: 14.0,
+        drag: 0.8,
+        bounce: 0.3,
+        colors: [
+          [1.0, 0.86, 0.42],
+          [1.0, 0.62, 0.22],
+        ],
+        emissive: 2.0,
+        alpha: 0.96,
+        fxMode: 0.0,
       });
     } else if (profile === 'fuel_thermobaric') {
       // 16 orange-red fireballs
       emitRadial(16, 'fire', {
-        spdMin: 1.4, spdMax: 4.8, vyMin: 1.8, vyMax: 5.4, spread: 0.85,
-        sizeMin: 0.65, sizeMax: 1.15, endMin: 1.8, endMax: 2.9,
-        lifeMin: 0.45, lifeMax: 0.95, gravity: -1.4, drag: 1.5,
-        colors: [[1.0, 0.42, 0.12], [1.0, 0.68, 0.18], [0.96, 0.24, 0.10]],
-        emissive: 2.0, alpha: 0.92, fxMode: 1.0, scaleSpd: true,
+        spdMin: 1.4,
+        spdMax: 4.8,
+        vyMin: 1.8,
+        vyMax: 5.4,
+        spread: 0.85,
+        sizeMin: 0.65,
+        sizeMax: 1.15,
+        endMin: 1.8,
+        endMax: 2.9,
+        lifeMin: 0.45,
+        lifeMax: 0.95,
+        gravity: -1.4,
+        drag: 1.5,
+        colors: [
+          [1.0, 0.42, 0.12],
+          [1.0, 0.68, 0.18],
+          [0.96, 0.24, 0.1],
+        ],
+        emissive: 2.0,
+        alpha: 0.92,
+        fxMode: 1.0,
+        scaleSpd: true,
       });
       // 18 rolling black oil smoke clouds
       emitRadial(18, 'smoke', {
-        spdMin: 1.2, spdMax: 3.6, vyMin: 2.6, vyMax: 5.8, spread: 0.95,
-        sizeMin: 0.65, sizeMax: 1.1, endMin: 2.2, endMax: 3.3,
-        lifeMin: 1.5, lifeMax: 2.5, gravity: -0.9, drag: 1.2,
-        colors: [[0.13, 0.14, 0.17], [0.20, 0.21, 0.25]],
-        emissive: 0.0, alpha: 0.86, fxMode: 2.0, scaleSpd: true,
+        spdMin: 1.2,
+        spdMax: 3.6,
+        vyMin: 2.6,
+        vyMax: 5.8,
+        spread: 0.95,
+        sizeMin: 0.65,
+        sizeMax: 1.1,
+        endMin: 2.2,
+        endMax: 3.3,
+        lifeMin: 1.5,
+        lifeMax: 2.5,
+        gravity: -0.9,
+        drag: 1.2,
+        colors: [
+          [0.13, 0.14, 0.17],
+          [0.2, 0.21, 0.25],
+        ],
+        emissive: 0.0,
+        alpha: 0.86,
+        fxMode: 2.0,
+        scaleSpd: true,
       });
       // 20 rising embers
       emitRadial(20, 'ember', {
-        spdMin: 1.5, spdMax: 6.2, vyMin: 3.5, vyMax: 8.2, spread: 0.75,
-        sizeMin: 0.12, sizeMax: 0.22, endMin: 0.04, endMax: 0.09,
-        lifeMin: 0.8, lifeMax: 1.6, gravity: 2.5, drag: 0.85,
-        colors: [[1.0, 0.78, 0.28], [1.0, 0.48, 0.12]],
-        emissive: 2.2, alpha: 0.98, fxMode: 1.0,
+        spdMin: 1.5,
+        spdMax: 6.2,
+        vyMin: 3.5,
+        vyMax: 8.2,
+        spread: 0.75,
+        sizeMin: 0.12,
+        sizeMax: 0.22,
+        endMin: 0.04,
+        endMax: 0.09,
+        lifeMin: 0.8,
+        lifeMax: 1.6,
+        gravity: 2.5,
+        drag: 0.85,
+        colors: [
+          [1.0, 0.78, 0.28],
+          [1.0, 0.48, 0.12],
+        ],
+        emissive: 2.2,
+        alpha: 0.98,
+        fxMode: 1.0,
       });
       // 14 burning debris chunks
       emitRadial(14, 'debris', {
-        spdMin: 3.5, spdMax: 10.5, vyMin: 4.5, vyMax: 11.5, spread: 0.7,
-        sizeMin: 0.16, sizeMax: 0.30, endMin: 0.12, endMax: 0.22,
-        lifeMin: 0.9, lifeMax: 1.6, gravity: 18.0, drag: 0.3, bounce: 0.42,
-        colors: [[0.96, 0.38, 0.12], [0.24, 0.22, 0.22], [0.78, 0.28, 0.12]],
-        emissive: 0.95, alpha: 0.96, fxMode: 0.0,
+        spdMin: 3.5,
+        spdMax: 10.5,
+        vyMin: 4.5,
+        vyMax: 11.5,
+        spread: 0.7,
+        sizeMin: 0.16,
+        sizeMax: 0.3,
+        endMin: 0.12,
+        endMax: 0.22,
+        lifeMin: 0.9,
+        lifeMax: 1.6,
+        gravity: 18.0,
+        drag: 0.3,
+        bounce: 0.42,
+        colors: [
+          [0.96, 0.38, 0.12],
+          [0.24, 0.22, 0.22],
+          [0.78, 0.28, 0.12],
+        ],
+        emissive: 0.95,
+        alpha: 0.96,
+        fxMode: 0.0,
       });
     } else if (profile === 'crystal_vitrix') {
       // 22 glowing Viridian/Voltaic crystal shards
       emitRadial(22, 'shard', {
-        spdMin: 3.5, spdMax: 11.5, vyMin: 4.0, vyMax: 11.0, spread: 0.85,
-        sizeMin: 0.16, sizeMax: 0.30, endMin: 0.10, endMax: 0.20,
-        lifeMin: 0.7, lifeMax: 1.4, gravity: 16.0, drag: 0.3, bounce: 0.45,
+        spdMin: 3.5,
+        spdMax: 11.5,
+        vyMin: 4.0,
+        vyMax: 11.0,
+        spread: 0.85,
+        sizeMin: 0.16,
+        sizeMax: 0.3,
+        endMin: 0.1,
+        endMax: 0.2,
+        lifeMin: 0.7,
+        lifeMax: 1.4,
+        gravity: 16.0,
+        drag: 0.3,
+        bounce: 0.45,
         colors: [PALETTE.vitrix.viridianCore, PALETTE.vitrix.voltaicCore, PALETTE.vitrix.voltaicMid],
-        emissive: 2.0, alpha: 0.98, fxMode: 0.0, scaleSpd: true,
+        emissive: 2.0,
+        alpha: 0.98,
+        fxMode: 0.0,
+        scaleSpd: true,
       });
       // 16 toxic green/cyan mist clouds
       emitRadial(16, 'smoke', {
-        spdMin: 1.4, spdMax: 4.5, vyMin: 1.0, vyMax: 3.6, spread: 1.0,
-        sizeMin: 0.55, sizeMax: 1.0, endMin: 1.9, endMax: 3.0,
-        lifeMin: 1.1, lifeMax: 1.9, gravity: -0.5, drag: 1.4,
+        spdMin: 1.4,
+        spdMax: 4.5,
+        vyMin: 1.0,
+        vyMax: 3.6,
+        spread: 1.0,
+        sizeMin: 0.55,
+        sizeMax: 1.0,
+        endMin: 1.9,
+        endMax: 3.0,
+        lifeMin: 1.1,
+        lifeMax: 1.9,
+        gravity: -0.5,
+        drag: 1.4,
         colors: [PALETTE.vitrix.viridianMid, PALETTE.vitrix.voltaicMid],
-        emissive: 0.85, alpha: 0.76, fxMode: 2.0, scaleSpd: true,
+        emissive: 0.85,
+        alpha: 0.76,
+        fxMode: 2.0,
+        scaleSpd: true,
       });
       // 16 plasma sparks
       emitRadial(16, 'spark', {
-        spdMin: 6.5, spdMax: 15.0, vyMin: 2.5, vyMax: 9.0, spread: 0.7,
-        sizeMin: 0.10, sizeMax: 0.16, endMin: 0.04, endMax: 0.07,
-        lifeMin: 0.35, lifeMax: 0.7, gravity: 8.0, drag: 0.9, bounce: 0.25,
+        spdMin: 6.5,
+        spdMax: 15.0,
+        vyMin: 2.5,
+        vyMax: 9.0,
+        spread: 0.7,
+        sizeMin: 0.1,
+        sizeMax: 0.16,
+        endMin: 0.04,
+        endMax: 0.07,
+        lifeMin: 0.35,
+        lifeMax: 0.7,
+        gravity: 8.0,
+        drag: 0.9,
+        bounce: 0.25,
         colors: [PALETTE.vitrix.voltaicCore, PALETTE.vitrix.viridianCore],
-        emissive: 2.3, alpha: 0.98, fxMode: 0.0,
+        emissive: 2.3,
+        alpha: 0.98,
+        fxMode: 0.0,
       });
     } else if (profile === 'emp_plasma') {
       // 26 electric cyan-violet sparks
       emitRadial(26, 'spark', {
-        spdMin: 7.0, spdMax: 16.5, vyMin: 2.0, vyMax: 9.5, spread: 0.8,
-        sizeMin: 0.09, sizeMax: 0.16, endMin: 0.03, endMax: 0.06,
-        lifeMin: 0.3, lifeMax: 0.65, gravity: 5.0, drag: 1.2,
-        colors: [[0.25, 0.95, 1.0], [0.65, 0.45, 1.0], [0.80, 0.98, 1.0]],
-        emissive: 2.4, alpha: 0.98, fxMode: 0.0, scaleSpd: true,
+        spdMin: 7.0,
+        spdMax: 16.5,
+        vyMin: 2.0,
+        vyMax: 9.5,
+        spread: 0.8,
+        sizeMin: 0.09,
+        sizeMax: 0.16,
+        endMin: 0.03,
+        endMax: 0.06,
+        lifeMin: 0.3,
+        lifeMax: 0.65,
+        gravity: 5.0,
+        drag: 1.2,
+        colors: [
+          [0.25, 0.95, 1.0],
+          [0.65, 0.45, 1.0],
+          [0.8, 0.98, 1.0],
+        ],
+        emissive: 2.4,
+        alpha: 0.98,
+        fxMode: 0.0,
+        scaleSpd: true,
       });
       // 10 plasma arcs
       emitRadial(10, 'arc', {
-        spdMin: 5.0, spdMax: 12.0, vyMin: 1.0, vyMax: 5.5, spread: 0.65,
-        sizeMin: 0.13, sizeMax: 0.22, endMin: 0.04, endMax: 0.08,
-        lifeMin: 0.22, lifeMax: 0.48, gravity: 1.0, drag: 1.8,
-        colors: [[0.78, 0.98, 1.0], [0.46, 0.72, 1.0]],
-        emissive: 2.5, alpha: 0.98, fxMode: 0.0,
+        spdMin: 5.0,
+        spdMax: 12.0,
+        vyMin: 1.0,
+        vyMax: 5.5,
+        spread: 0.65,
+        sizeMin: 0.13,
+        sizeMax: 0.22,
+        endMin: 0.04,
+        endMax: 0.08,
+        lifeMin: 0.22,
+        lifeMax: 0.48,
+        gravity: 1.0,
+        drag: 1.8,
+        colors: [
+          [0.78, 0.98, 1.0],
+          [0.46, 0.72, 1.0],
+        ],
+        emissive: 2.5,
+        alpha: 0.98,
+        fxMode: 0.0,
       });
       // 8 shock wisps
       emitRadial(8, 'smoke', {
-        spdMin: 2.0, spdMax: 5.5, vyMin: 0.6, vyMax: 2.4, spread: 0.7,
-        sizeMin: 0.5, sizeMax: 0.9, endMin: 1.6, endMax: 2.5,
-        lifeMin: 0.5, lifeMax: 1.0, gravity: -0.3, drag: 1.9,
-        colors: [[0.22, 0.84, 1.0], [0.55, 0.42, 0.98]],
-        emissive: 1.4, alpha: 0.72, fxMode: 1.0,
+        spdMin: 2.0,
+        spdMax: 5.5,
+        vyMin: 0.6,
+        vyMax: 2.4,
+        spread: 0.7,
+        sizeMin: 0.5,
+        sizeMax: 0.9,
+        endMin: 1.6,
+        endMax: 2.5,
+        lifeMin: 0.5,
+        lifeMax: 1.0,
+        gravity: -0.3,
+        drag: 1.9,
+        colors: [
+          [0.22, 0.84, 1.0],
+          [0.55, 0.42, 0.98],
+        ],
+        emissive: 1.4,
+        alpha: 0.72,
+        fxMode: 1.0,
       });
     } else if (profile === 'heavy_armor') {
       // 14 dark diesel smoke clouds
       emitRadial(14, 'smoke', {
-        spdMin: 1.0, spdMax: 3.2, vyMin: 2.2, vyMax: 5.0, spread: 0.8,
-        sizeMin: 0.55, sizeMax: 0.95, endMin: 1.9, endMax: 2.9,
-        lifeMin: 1.3, lifeMax: 2.2, gravity: -0.75, drag: 1.2,
-        colors: [[0.18, 0.20, 0.24], [0.26, 0.28, 0.32]],
-        emissive: 0.0, alpha: 0.84, fxMode: 2.0,
+        spdMin: 1.0,
+        spdMax: 3.2,
+        vyMin: 2.2,
+        vyMax: 5.0,
+        spread: 0.8,
+        sizeMin: 0.55,
+        sizeMax: 0.95,
+        endMin: 1.9,
+        endMax: 2.9,
+        lifeMin: 1.3,
+        lifeMax: 2.2,
+        gravity: -0.75,
+        drag: 1.2,
+        colors: [
+          [0.18, 0.2, 0.24],
+          [0.26, 0.28, 0.32],
+        ],
+        emissive: 0.0,
+        alpha: 0.84,
+        fxMode: 2.0,
       });
       // 18 tumbling metallic hull/turret chunks
       emitRadial(18, 'debris', {
-        spdMin: 3.2, spdMax: 10.0, vyMin: 4.5, vyMax: 11.0, spread: 0.65,
-        sizeMin: 0.16, sizeMax: 0.30, endMin: 0.12, endMax: 0.24,
-        lifeMin: 0.8, lifeMax: 1.6, gravity: 19.0, drag: 0.3, bounce: 0.40,
-        colors: [[0.35, 0.40, 0.46], [0.24, 0.28, 0.34], [0.68, 0.34, 0.22]],
-        emissive: 0.1, alpha: 0.98, fxMode: 0.0,
+        spdMin: 3.2,
+        spdMax: 10.0,
+        vyMin: 4.5,
+        vyMax: 11.0,
+        spread: 0.65,
+        sizeMin: 0.16,
+        sizeMax: 0.3,
+        endMin: 0.12,
+        endMax: 0.24,
+        lifeMin: 0.8,
+        lifeMax: 1.6,
+        gravity: 19.0,
+        drag: 0.3,
+        bounce: 0.4,
+        colors: [
+          [0.35, 0.4, 0.46],
+          [0.24, 0.28, 0.34],
+          [0.68, 0.34, 0.22],
+        ],
+        emissive: 0.1,
+        alpha: 0.98,
+        fxMode: 0.0,
       });
       // 22 white-orange sparks
       emitRadial(22, 'spark', {
-        spdMin: 6.0, spdMax: 14.5, vyMin: 3.5, vyMax: 9.5, spread: 0.55,
-        sizeMin: 0.09, sizeMax: 0.15, endMin: 0.03, endMax: 0.06,
-        lifeMin: 0.35, lifeMax: 0.75, gravity: 14.5, drag: 0.7, bounce: 0.35,
-        colors: [[1.0, 0.92, 0.68], [1.0, 0.58, 0.20]],
-        emissive: 2.2, alpha: 0.98, fxMode: 0.0,
+        spdMin: 6.0,
+        spdMax: 14.5,
+        vyMin: 3.5,
+        vyMax: 9.5,
+        spread: 0.55,
+        sizeMin: 0.09,
+        sizeMax: 0.15,
+        endMin: 0.03,
+        endMax: 0.06,
+        lifeMin: 0.35,
+        lifeMax: 0.75,
+        gravity: 14.5,
+        drag: 0.7,
+        bounce: 0.35,
+        colors: [
+          [1.0, 0.92, 0.68],
+          [1.0, 0.58, 0.2],
+        ],
+        emissive: 2.2,
+        alpha: 0.98,
+        fxMode: 0.0,
       });
       // 10 embers
       emitRadial(10, 'ember', {
-        spdMin: 1.2, spdMax: 4.5, vyMin: 3.0, vyMax: 7.0, spread: 0.55,
-        sizeMin: 0.11, sizeMax: 0.19, endMin: 0.04, endMax: 0.08,
-        lifeMin: 0.7, lifeMax: 1.4, gravity: 2.8, drag: 0.9,
-        colors: [[1.0, 0.70, 0.24], [1.0, 0.46, 0.14]],
-        emissive: 2.0, alpha: 0.95, fxMode: 1.0,
+        spdMin: 1.2,
+        spdMax: 4.5,
+        vyMin: 3.0,
+        vyMax: 7.0,
+        spread: 0.55,
+        sizeMin: 0.11,
+        sizeMax: 0.19,
+        endMin: 0.04,
+        endMax: 0.08,
+        lifeMin: 0.7,
+        lifeMax: 1.4,
+        gravity: 2.8,
+        drag: 0.9,
+        colors: [
+          [1.0, 0.7, 0.24],
+          [1.0, 0.46, 0.14],
+        ],
+        emissive: 2.0,
+        alpha: 0.95,
+        fxMode: 1.0,
       });
     } else if (profile === 'cyber_droid') {
       // 14 electric blue-gold sparks
       emitRadial(14, 'spark', {
-        spdMin: 4.5, spdMax: 11.0, vyMin: 2.5, vyMax: 7.5, spread: 0.35,
-        sizeMin: 0.08, sizeMax: 0.14, endMin: 0.03, endMax: 0.05,
-        lifeMin: 0.3, lifeMax: 0.6, gravity: 13.0, drag: 0.85, bounce: 0.3,
-        colors: [[0.32, 0.88, 1.0], [1.0, 0.82, 0.28]],
-        emissive: 2.2, alpha: 0.98, fxMode: 0.0,
+        spdMin: 4.5,
+        spdMax: 11.0,
+        vyMin: 2.5,
+        vyMax: 7.5,
+        spread: 0.35,
+        sizeMin: 0.08,
+        sizeMax: 0.14,
+        endMin: 0.03,
+        endMax: 0.05,
+        lifeMin: 0.3,
+        lifeMax: 0.6,
+        gravity: 13.0,
+        drag: 0.85,
+        bounce: 0.3,
+        colors: [
+          [0.32, 0.88, 1.0],
+          [1.0, 0.82, 0.28],
+        ],
+        emissive: 2.2,
+        alpha: 0.98,
+        fxMode: 0.0,
       });
       // 8 metal shards
       emitRadial(8, 'debris', {
-        spdMin: 2.2, spdMax: 6.5, vyMin: 3.0, vyMax: 7.5, spread: 0.3,
-        sizeMin: 0.11, sizeMax: 0.20, endMin: 0.08, endMax: 0.15,
-        lifeMin: 0.6, lifeMax: 1.1, gravity: 18.0, drag: 0.35, bounce: 0.38,
-        colors: [[0.38, 0.44, 0.52], [0.24, 0.29, 0.36]],
-        emissive: 0.0, alpha: 0.96, fxMode: 0.0,
+        spdMin: 2.2,
+        spdMax: 6.5,
+        vyMin: 3.0,
+        vyMax: 7.5,
+        spread: 0.3,
+        sizeMin: 0.11,
+        sizeMax: 0.2,
+        endMin: 0.08,
+        endMax: 0.15,
+        lifeMin: 0.6,
+        lifeMax: 1.1,
+        gravity: 18.0,
+        drag: 0.35,
+        bounce: 0.38,
+        colors: [
+          [0.38, 0.44, 0.52],
+          [0.24, 0.29, 0.36],
+        ],
+        emissive: 0.0,
+        alpha: 0.96,
+        fxMode: 0.0,
       });
       // 6 oil smoke wisps
       emitRadial(6, 'smoke', {
-        spdMin: 0.6, spdMax: 2.0, vyMin: 1.4, vyMax: 3.4, spread: 0.35,
-        sizeMin: 0.32, sizeMax: 0.55, endMin: 1.0, endMax: 1.5,
-        lifeMin: 0.8, lifeMax: 1.3, gravity: -0.6, drag: 1.3,
-        colors: [[0.22, 0.25, 0.30]],
-        emissive: 0.0, alpha: 0.72, fxMode: 2.0,
+        spdMin: 0.6,
+        spdMax: 2.0,
+        vyMin: 1.4,
+        vyMax: 3.4,
+        spread: 0.35,
+        sizeMin: 0.32,
+        sizeMax: 0.55,
+        endMin: 1.0,
+        endMax: 1.5,
+        lifeMin: 0.8,
+        lifeMax: 1.3,
+        gravity: -0.6,
+        drag: 1.3,
+        colors: [[0.22, 0.25, 0.3]],
+        emissive: 0.0,
+        alpha: 0.72,
+        fxMode: 2.0,
       });
       // + 8 green toxic puffs if fx.toxic
       if (fx.toxic) {
         emitRadial(8, 'smoke', {
-          spdMin: 1.0, spdMax: 3.4, vyMin: 1.0, vyMax: 3.2, spread: 0.45,
-          sizeMin: 0.42, sizeMax: 0.72, endMin: 1.4, endMax: 2.1,
-          lifeMin: 1.0, lifeMax: 1.7, gravity: -0.45, drag: 1.35,
+          spdMin: 1.0,
+          spdMax: 3.4,
+          vyMin: 1.0,
+          vyMax: 3.2,
+          spread: 0.45,
+          sizeMin: 0.42,
+          sizeMax: 0.72,
+          endMin: 1.4,
+          endMax: 2.1,
+          lifeMin: 1.0,
+          lifeMax: 1.7,
+          gravity: -0.45,
+          drag: 1.35,
           colors: [PALETTE.vitrix.viridianMid, PALETTE.vitrix.viridianCore],
-          emissive: 0.75, alpha: 0.78, fxMode: 2.0,
+          emissive: 0.75,
+          alpha: 0.78,
+          fxMode: 2.0,
         });
       }
     } else if (profile === 'air_crash') {
       // 16 tumbling fuselage shards
       emitRadial(16, 'debris', {
-        spdMin: 4.0, spdMax: 12.0, vyMin: 2.0, vyMax: 9.0, spread: 0.9,
-        yOffMin: 0.8, yOffMax: 2.2,
-        sizeMin: 0.16, sizeMax: 0.32, endMin: 0.12, endMax: 0.24,
-        lifeMin: 0.9, lifeMax: 1.7, gravity: 17.0, drag: 0.28, bounce: 0.42,
-        colors: [[0.42, 0.46, 0.54], [0.88, 0.42, 0.20], [0.22, 0.26, 0.32]],
-        emissive: 0.25, alpha: 0.98, fxMode: 0.0,
+        spdMin: 4.0,
+        spdMax: 12.0,
+        vyMin: 2.0,
+        vyMax: 9.0,
+        spread: 0.9,
+        yOffMin: 0.8,
+        yOffMax: 2.2,
+        sizeMin: 0.16,
+        sizeMax: 0.32,
+        endMin: 0.12,
+        endMax: 0.24,
+        lifeMin: 0.9,
+        lifeMax: 1.7,
+        gravity: 17.0,
+        drag: 0.28,
+        bounce: 0.42,
+        colors: [
+          [0.42, 0.46, 0.54],
+          [0.88, 0.42, 0.2],
+          [0.22, 0.26, 0.32],
+        ],
+        emissive: 0.25,
+        alpha: 0.98,
+        fxMode: 0.0,
       });
       // 16 dark smoke plumes
       emitRadial(16, 'smoke', {
-        spdMin: 1.4, spdMax: 4.5, vyMin: 1.6, vyMax: 4.8, spread: 1.0,
-        yOffMin: 0.4, yOffMax: 1.8,
-        sizeMin: 0.6, sizeMax: 1.05, endMin: 2.0, endMax: 3.0,
-        lifeMin: 1.3, lifeMax: 2.3, gravity: -0.65, drag: 1.2,
-        colors: [[0.18, 0.20, 0.24], [0.28, 0.24, 0.22]],
-        emissive: 0.0, alpha: 0.82, fxMode: 2.0,
+        spdMin: 1.4,
+        spdMax: 4.5,
+        vyMin: 1.6,
+        vyMax: 4.8,
+        spread: 1.0,
+        yOffMin: 0.4,
+        yOffMax: 1.8,
+        sizeMin: 0.6,
+        sizeMax: 1.05,
+        endMin: 2.0,
+        endMax: 3.0,
+        lifeMin: 1.3,
+        lifeMax: 2.3,
+        gravity: -0.65,
+        drag: 1.2,
+        colors: [
+          [0.18, 0.2, 0.24],
+          [0.28, 0.24, 0.22],
+        ],
+        emissive: 0.0,
+        alpha: 0.82,
+        fxMode: 2.0,
       });
       // 16 sparks
       emitRadial(16, 'spark', {
-        spdMin: 6.0, spdMax: 14.0, vyMin: 2.0, vyMax: 8.5, spread: 0.8,
-        yOffMin: 0.6, yOffMax: 2.0,
-        sizeMin: 0.09, sizeMax: 0.16, endMin: 0.03, endMax: 0.06,
-        lifeMin: 0.35, lifeMax: 0.7, gravity: 12.0, drag: 0.7, bounce: 0.3,
-        colors: [[1.0, 0.80, 0.36], [1.0, 0.48, 0.16]],
-        emissive: 2.1, alpha: 0.98, fxMode: 0.0,
+        spdMin: 6.0,
+        spdMax: 14.0,
+        vyMin: 2.0,
+        vyMax: 8.5,
+        spread: 0.8,
+        yOffMin: 0.6,
+        yOffMax: 2.0,
+        sizeMin: 0.09,
+        sizeMax: 0.16,
+        endMin: 0.03,
+        endMax: 0.06,
+        lifeMin: 0.35,
+        lifeMax: 0.7,
+        gravity: 12.0,
+        drag: 0.7,
+        bounce: 0.3,
+        colors: [
+          [1.0, 0.8, 0.36],
+          [1.0, 0.48, 0.16],
+        ],
+        emissive: 2.1,
+        alpha: 0.98,
+        fxMode: 0.0,
       });
     } else if (profile === 'debris_puff') {
       // 6 small dust & spark chips (3 dust puffs + 3 chips/sparks)
       emitRadial(3, 'smoke', {
-        spdMin: 0.8, spdMax: 2.6, vyMin: 0.8, vyMax: 2.4, spread: 0.25,
-        sizeMin: 0.26, sizeMax: 0.45, endMin: 0.8, endMax: 1.25,
-        lifeMin: 0.35, lifeMax: 0.7, gravity: -0.3, drag: 1.6,
-        colors: [[0.66, 0.63, 0.58], [0.54, 0.52, 0.50]],
-        emissive: 0.0, alpha: 0.68, fxMode: 2.0,
+        spdMin: 0.8,
+        spdMax: 2.6,
+        vyMin: 0.8,
+        vyMax: 2.4,
+        spread: 0.25,
+        sizeMin: 0.26,
+        sizeMax: 0.45,
+        endMin: 0.8,
+        endMax: 1.25,
+        lifeMin: 0.35,
+        lifeMax: 0.7,
+        gravity: -0.3,
+        drag: 1.6,
+        colors: [
+          [0.66, 0.63, 0.58],
+          [0.54, 0.52, 0.5],
+        ],
+        emissive: 0.0,
+        alpha: 0.68,
+        fxMode: 2.0,
       });
       emitRadial(3, 'spark', {
-        spdMin: 3.5, spdMax: 8.0, vyMin: 2.0, vyMax: 5.5, spread: 0.2,
-        sizeMin: 0.07, sizeMax: 0.12, endMin: 0.03, endMax: 0.05,
-        lifeMin: 0.25, lifeMax: 0.5, gravity: 16.0, drag: 0.8, bounce: 0.35,
-        colors: [[1.0, 0.82, 0.40], [0.55, 0.56, 0.60]],
-        emissive: 1.4, alpha: 0.92, fxMode: 0.0,
+        spdMin: 3.5,
+        spdMax: 8.0,
+        vyMin: 2.0,
+        vyMax: 5.5,
+        spread: 0.2,
+        sizeMin: 0.07,
+        sizeMax: 0.12,
+        endMin: 0.03,
+        endMax: 0.05,
+        lifeMin: 0.25,
+        lifeMax: 0.5,
+        gravity: 16.0,
+        drag: 0.8,
+        bounce: 0.35,
+        colors: [
+          [1.0, 0.82, 0.4],
+          [0.55, 0.56, 0.6],
+        ],
+        emissive: 1.4,
+        alpha: 0.92,
+        fxMode: 0.0,
       });
     }
   }
@@ -4471,11 +5012,7 @@ export class ComicRenderer {
       const fxKind = fx.kind || fx.type;
       const profile =
         fx.blastProfile ||
-        (fxKind === 'building_collapse'
-          ? 'building_collapse'
-          : fxKind === 'catalyst_beam'
-            ? 'crystal_vitrix'
-            : null);
+        (fxKind === 'building_collapse' ? 'building_collapse' : fxKind === 'catalyst_beam' ? 'crystal_vitrix' : null);
       if (profile) {
         this._spawnBlastParticles(fx, profile);
       }
@@ -4485,7 +5022,7 @@ export class ComicRenderer {
 
     // Gentle rising dark smoke wisps on fresh building ruins & unit wreckage (sim.time < smokeUntil)
     this._ruinSmokeAccum += dt;
-    if (this._ruinSmokeAccum >= 0.30) {
+    if (this._ruinSmokeAccum >= 0.3) {
       this._ruinSmokeAccum = 0;
       const simTime = sim?.time ?? 0;
       const bounds = this._ambientCullBounds;
@@ -4519,7 +5056,7 @@ export class ComicRenderer {
             bounce: 0.0,
             rot: 0,
             vrot: 0,
-            r: 0.20,
+            r: 0.2,
             g: 0.22,
             b: 0.26,
             emissive: 0.0,
@@ -4584,9 +5121,15 @@ export class ComicRenderer {
     if (list.length === 0) return;
 
     const v = camera.view;
-    const rx = v[0], ry = v[4], rz = v[8];
-    const ux = v[1], uy = v[5], uz = v[9];
-    const fxCam = -v[2], fyCam = -v[6], fzCam = -v[10];
+    const rx = v[0],
+      ry = v[4],
+      rz = v[8];
+    const ux = v[1],
+      uy = v[5],
+      uz = v[9];
+    const fxCam = -v[2],
+      fyCam = -v[6],
+      fzCam = -v[10];
     const bounds = this._ambientCullBounds;
     const cMinX = bounds ? bounds.minX : -1e9;
     const cMaxX = bounds ? bounds.maxX : 1e9;
@@ -4644,7 +5187,7 @@ export class ComicRenderer {
           p.emissive,
           alpha,
           0.0,
-          0,
+          0
         );
       } else if (p.kind === 'debris' || p.kind === 'shard') {
         const c = Math.cos(p.rot);
@@ -4667,7 +5210,7 @@ export class ComicRenderer {
           p.emissive,
           alpha,
           0.0,
-          0,
+          0
         );
       } else {
         this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, col, p.emissive, alpha, p.fxMode);
@@ -4692,15 +5235,16 @@ export class ComicRenderer {
       const def = BUILDINGS[b.type] || { w: 2, h: 2 };
       const bw = (b.w ?? def.w) * TILE_SIZE * 0.5 + 0.25;
       const bd = (b.h ?? def.h) * TILE_SIZE * 0.5 + 0.25;
-      const bx = b.x ?? ((b.tx + (b.w ?? def.w) * 0.5) * TILE_SIZE);
-      const bz = b.z ?? ((b.tz + (b.h ?? def.h) * 0.5) * TILE_SIZE);
+      const bx = b.x ?? (b.tx + (b.w ?? def.w) * 0.5) * TILE_SIZE;
+      const bz = b.z ?? (b.tz + (b.h ?? def.h) * 0.5) * TILE_SIZE;
       const by = b.y ?? this.sampleTerrainHeight(bx, bz);
       const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-      const bCol = b.team === localTeam
-        ? PALETTE.fx.selectGreen
-        : this._isFriendlyTeam(sim, b.team)
-          ? PALETTE.fx.harvestCyan
-          : PALETTE.fx.attackRed;
+      const bCol =
+        b.team === localTeam
+          ? PALETTE.fx.selectGreen
+          : this._isFriendlyTeam(sim, b.team)
+            ? PALETTE.fx.harvestCyan
+            : PALETTE.fx.attackRed;
       this._pushSelectionBrackets(bx, by, bz, bw, bd, bCol, 0.96);
 
       // Rally line for Droid Assembly / War Foundry
@@ -4711,13 +5255,17 @@ export class ComicRenderer {
           const t0 = s / segments;
           const t1 = (s + 1) / segments;
           this._pushGroundLine(
-            lerp(bx, b.rallyX, t0), lerp(by + 0.2, ry, t0), lerp(bz, b.rallyZ, t0),
-            lerp(bx, b.rallyX, t1), lerp(by + 0.2, ry, t1), lerp(bz, b.rallyZ, t1),
+            lerp(bx, b.rallyX, t0),
+            lerp(by + 0.2, ry, t0),
+            lerp(bz, b.rallyZ, t0),
+            lerp(bx, b.rallyX, t1),
+            lerp(by + 0.2, ry, t1),
+            lerp(bz, b.rallyZ, t1),
             0.07,
             PALETTE.fx.harvestCyan,
             0.9,
             0.85,
-            1,
+            1
           );
         }
         this._pushFxQuad(
@@ -4729,7 +5277,7 @@ export class ComicRenderer {
           1.0,
           0.95,
           3.0,
-          1,
+          1
         );
       }
     }
@@ -4755,7 +5303,7 @@ export class ComicRenderer {
       const groundY = this.sampleTerrainHeight(ux, uz);
       const isFlying = Boolean(u.flying || UNITS[u.type]?.flying);
       const uy = isFlying ? groundY : (u.y ?? groundY);
-      const rad = (u.radius ?? UNITS[u.type]?.radius ?? 0.65) * getUnitVisualScale(u.type) + 0.20;
+      const rad = (u.radius ?? UNITS[u.type]?.radius ?? 0.65) * getUnitVisualScale(u.type) + 0.2;
 
       // Crisp dark-ink oval drop shadow & hover ring beneath flying gunships or maglev units
       if (isFlying) {
@@ -4771,7 +5319,7 @@ export class ComicRenderer {
           0.0,
           0.46,
           5.0,
-          0,
+          0
         );
         const hr = rad * 1.12;
         this._pushFxQuad(
@@ -4783,7 +5331,7 @@ export class ComicRenderer {
           0.9,
           0.32,
           3.0,
-          0,
+          0
         );
       } else if (u.maglev || UNITS[u.type]?.maglev) {
         const sy = groundY + 0.05;
@@ -4797,7 +5345,7 @@ export class ComicRenderer {
           0.85,
           0.35 + 0.12 * Math.sin(time * 8 + i),
           3.0,
-          0,
+          0
         );
       }
 
@@ -4807,19 +5355,30 @@ export class ComicRenderer {
         const ay = uy + (isFlying ? 0.6 : 0.9);
         const ang = time * 14 + i * 1.7;
         this._pushGroundLine(
-          ux + Math.cos(ang) * er * 0.4, ay + 0.3, uz + Math.sin(ang) * er * 0.4,
-          ux - Math.cos(ang) * er * 0.5, ay - 0.1, uz - Math.sin(ang) * er * 0.5,
-          0.06, PALETTE.vitrix.voltaicCore, 1.9, 0.9, 0,
+          ux + Math.cos(ang) * er * 0.4,
+          ay + 0.3,
+          uz + Math.sin(ang) * er * 0.4,
+          ux - Math.cos(ang) * er * 0.5,
+          ay - 0.1,
+          uz - Math.sin(ang) * er * 0.5,
+          0.06,
+          PALETTE.vitrix.voltaicCore,
+          1.9,
+          0.9,
+          0
         );
       }
 
       if (isSelected) {
         const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-        const col = u.team === localTeam
-          ? (u.type === 'harvester' ? PALETTE.fx.harvestCyan : PALETTE.fx.selectGreen)
-          : isFriendly
-            ? PALETTE.fx.harvestCyan
-            : PALETTE.fx.attackRed;
+        const col =
+          u.team === localTeam
+            ? u.type === 'harvester'
+              ? PALETTE.fx.harvestCyan
+              : PALETTE.fx.selectGreen
+            : isFriendly
+              ? PALETTE.fx.harvestCyan
+              : PALETTE.fx.attackRed;
         this._pushSelectionBrackets(ux, uy, uz, rad, rad, col, 0.95);
         if (u.team === localTeam && u.waypoints?.length) {
           this._pushDashedGroundPath(ux, uz, u.waypoints, PALETTE.fx.harvestCyan, false);
@@ -4842,7 +5401,7 @@ export class ComicRenderer {
           1.1,
           0.7 * pulse,
           3.0,
-          0,
+          0
         );
       }
     }
@@ -4865,18 +5424,8 @@ export class ComicRenderer {
           const z0 = item.tz * TILE_SIZE + 0.06;
           const z1 = (item.tz + 1) * TILE_SIZE - 0.06;
           const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.14;
-          const col = !item.valid ? badCol : (item.willBulldoze ? bulldozeCol : validCol);
-          this._pushFxQuad(
-            [x0, y, z0],
-            [x1, y, z0],
-            [x1, y, z1],
-            [x0, y, z1],
-            col,
-            0.90,
-            0.90,
-            4.0,
-            1,
-          );
+          const col = !item.valid ? badCol : item.willBulldoze ? bulldozeCol : validCol;
+          this._pushFxQuad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], col, 0.9, 0.9, 4.0, 1);
         }
       } else {
         for (let dz = 0; dz < ph; dz++) {
@@ -4888,21 +5437,9 @@ export class ComicRenderer {
             const z0 = tz * TILE_SIZE + 0.06;
             const z1 = (tz + 1) * TILE_SIZE - 0.06;
             const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.12;
-            const tileValid = placement.tileMask
-              ? Boolean(placement.tileMask[dz * pw + dx])
-              : Boolean(placement.valid);
-            const col = !tileValid ? badCol : (placement.willBulldoze ? bulldozeCol : validCol);
-            this._pushFxQuad(
-              [x0, y, z0],
-              [x1, y, z0],
-              [x1, y, z1],
-              [x0, y, z1],
-              col,
-              0.85,
-              0.88,
-              4.0,
-              1,
-            );
+            const tileValid = placement.tileMask ? Boolean(placement.tileMask[dz * pw + dx]) : Boolean(placement.valid);
+            const col = !tileValid ? badCol : placement.willBulldoze ? bulldozeCol : validCol;
+            this._pushFxQuad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], col, 0.85, 0.88, 4.0, 1);
           }
         }
         const fpX0 = placement.tx * TILE_SIZE + 0.04;
@@ -4913,7 +5450,7 @@ export class ComicRenderer {
         const fpY10 = this.sampleTerrainHeight(fpX1, fpZ0) + 0.16;
         const fpY11 = this.sampleTerrainHeight(fpX1, fpZ1) + 0.16;
         const fpY01 = this.sampleTerrainHeight(fpX0, fpZ1) + 0.16;
-        const fpCol = !placement.valid ? badCol : (placement.willBulldoze ? bulldozeCol : validCol);
+        const fpCol = !placement.valid ? badCol : placement.willBulldoze ? bulldozeCol : validCol;
         this._pushGroundLine(fpX0, fpY00, fpZ0, fpX1, fpY10, fpZ0, 0.09, fpCol, 1.15, 0.92, 1);
         this._pushGroundLine(fpX1, fpY10, fpZ0, fpX1, fpY11, fpZ1, 0.09, fpCol, 1.15, 0.92, 1);
         this._pushGroundLine(fpX1, fpY11, fpZ1, fpX0, fpY01, fpZ1, 0.09, fpCol, 1.15, 0.92, 1);
@@ -4953,7 +5490,7 @@ export class ComicRenderer {
           if (!b || b.hp <= 0 || !sim?.hasExitApron?.(b.type)) continue;
           const bw = b.w ?? BUILDINGS[b.type]?.w ?? 2;
           const bh = b.h ?? BUILDINGS[b.type]?.h ?? 2;
-          if (Math.hypot((b.tx + bw * 0.5) - gcx, (b.tz + bh * 0.5) - gcz) <= 24) {
+          if (Math.hypot(b.tx + bw * 0.5 - gcx, b.tz + bh * 0.5 - gcz) <= 24) {
             pushApronBox(b.tx, b.tz + bh, bw);
           }
         }
@@ -4998,7 +5535,8 @@ export class ComicRenderer {
       const wx = b.x ?? (btx + bwTiles * 0.5) * TILE_SIZE;
       const wz = b.z ?? (btz + bhTiles * 0.5) * TILE_SIZE;
       const padMargin = Math.max(bwTiles, bhTiles) * TILE_SIZE + 4.0;
-      if (wx + padMargin < fxMinX || wx - padMargin > fxMaxX || wz + padMargin < fxMinZ || wz - padMargin > fxMaxZ) continue;
+      if (wx + padMargin < fxMinX || wx - padMargin > fxMaxX || wz + padMargin < fxMinZ || wz - padMargin > fxMaxZ)
+        continue;
       if (!this._isFriendlyTeam(sim, b.team) && !this._isBuildingExplored(sim, btx, btz, bwTiles, bhTiles)) continue;
 
       const teamFaction = b.faction || sim?.teams?.[b.team]?.faction || 'ironbloom';
@@ -5011,11 +5549,11 @@ export class ComicRenderer {
         Math.min(
           6.2,
           Math.max(bwTiles, bhTiles) * 1.12 +
-            (b.type === 'superweapon' || b.type === 'obelisk' || b.type === 'radar' || b.type === 'tech' ? 1.8 : 0.7),
-        ),
+            (b.type === 'superweapon' || b.type === 'obelisk' || b.type === 'radar' || b.type === 'tech' ? 1.8 : 0.7)
+        )
       );
       const pulse = 0.72 + 0.28 * Math.sin(time * 8.5 + i * 1.7);
-      const padY = groundY + 0.10;
+      const padY = groundY + 0.1;
       const topY = groundY + estHeight;
       const scanY = groundY + 0.14 + buildProg * estHeight;
 
@@ -5026,10 +5564,10 @@ export class ComicRenderer {
 
       // Glowing foundation perimeter pad + crisp outer border lines
       this._pushFxQuad(c0, c1, c2, c3, fPal.primary, 1.15, 0.22 * pulse, 4.0, 1);
-      this._pushGroundLine(c0[0], padY, c0[2], c1[0], padY, c1[2], 0.10, fPal.primary, 1.5, 0.85, 1);
-      this._pushGroundLine(c1[0], padY, c1[2], c2[0], padY, c2[2], 0.10, fPal.primary, 1.5, 0.85, 1);
-      this._pushGroundLine(c2[0], padY, c2[2], c3[0], padY, c3[2], 0.10, fPal.primary, 1.5, 0.85, 1);
-      this._pushGroundLine(c3[0], padY, c3[2], c0[0], padY, c0[2], 0.10, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c0[0], padY, c0[2], c1[0], padY, c1[2], 0.1, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c1[0], padY, c1[2], c2[0], padY, c2[2], 0.1, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c2[0], padY, c2[2], c3[0], padY, c3[2], 0.1, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(c3[0], padY, c3[2], c0[0], padY, c0[2], 0.1, fPal.primary, 1.5, 0.85, 1);
 
       // 4 vertical holographic laser-scaffolding corner beams + top gantry frame
       const corners = [
@@ -5058,9 +5596,9 @@ export class ComicRenderer {
         [wx - hw, scanY, wz + hh],
         fPal.core,
         1.55,
-        0.22 + 0.10 * pulse,
+        0.22 + 0.1 * pulse,
         0.0,
-        0,
+        0
       );
       this._pushGroundLine(wx - hw, scanY, wz - hh, wx + hw, scanY, wz - hh, 0.09, fPal.core, 2.1, 0.96, 0);
       this._pushGroundLine(wx + hw, scanY, wz - hh, wx + hw, scanY, wz + hh, 0.09, fPal.core, 2.1, 0.96, 0);
@@ -5070,8 +5608,32 @@ export class ComicRenderer {
       // Dual sweeping laser welder / nano-printer beams traveling across the rising scan plane
       const sweepU = Math.sin(time * 3.1 + i * 2.3) * (hw * 0.85);
       const sweepV = Math.cos(time * 2.7 + i * 1.9) * (hh * 0.85);
-      this._pushGroundLine(wx + sweepU, scanY + 0.03, wz - hh, wx + sweepU, scanY + 0.03, wz + hh, 0.08, fPal.core, 2.3, 0.92, 0);
-      this._pushGroundLine(wx - hw, scanY + 0.03, wz + sweepV, wx + hw, scanY + 0.03, wz + sweepV, 0.08, fPal.primary, 2.0, 0.86, 0);
+      this._pushGroundLine(
+        wx + sweepU,
+        scanY + 0.03,
+        wz - hh,
+        wx + sweepU,
+        scanY + 0.03,
+        wz + hh,
+        0.08,
+        fPal.core,
+        2.3,
+        0.92,
+        0
+      );
+      this._pushGroundLine(
+        wx - hw,
+        scanY + 0.03,
+        wz + sweepV,
+        wx + hw,
+        scanY + 0.03,
+        wz + sweepV,
+        0.08,
+        fPal.primary,
+        2.0,
+        0.86,
+        0
+      );
 
       // Faction-themed active weld / voxel / bio-tendril sparks at the beam intersection & perimeter
       const ix = wx + sweepU;
@@ -5082,24 +5644,26 @@ export class ComicRenderer {
         const dist = 0.25 + ((sp * 0.31 + time * 1.4) % 0.95);
         const sx = ix + Math.cos(ang) * dist;
         const sz = iz + Math.sin(ang) * dist;
-        const sy = teamFaction === 'ironbloom'
-          ? scanY + 0.28 - dist * 0.55
-          : teamFaction === 'glassbone'
-            ? scanY + 0.08 + dist * 0.55
-            : scanY + Math.sin(ang * 1.6) * 0.35;
+        const sy =
+          teamFaction === 'ironbloom'
+            ? scanY + 0.28 - dist * 0.55
+            : teamFaction === 'glassbone'
+              ? scanY + 0.08 + dist * 0.55
+              : scanY + Math.sin(ang * 1.6) * 0.35;
         const spCol = sp % 2 === 0 ? fPal.core : fPal.primary;
-        this._pushBillboardQuad(sx, Math.max(padY, sy), sz, 0.20, 0.20, camera, spCol, 2.2, 0.9, 1.0);
+        this._pushBillboardQuad(sx, Math.max(padY, sy), sz, 0.2, 0.2, camera, spCol, 2.2, 0.9, 1.0);
       }
 
       // Throttled live physics sparks emitted into particle pool
       if (this._randP() < 0.32) {
         const ang = this._randP() * Math.PI * 2;
         const spd = 1.6 + this._randP() * 2.8;
-        const vy = teamFaction === 'ironbloom'
-          ? 2.2 + this._randP() * 2.4
-          : teamFaction === 'glassbone'
-            ? 1.5 + this._randP() * 2.2
-            : 1.0 + this._randP() * 1.8;
+        const vy =
+          teamFaction === 'ironbloom'
+            ? 2.2 + this._randP() * 2.4
+            : teamFaction === 'glassbone'
+              ? 1.5 + this._randP() * 2.2
+              : 1.0 + this._randP() * 1.8;
         const gravity = teamFaction === 'ironbloom' ? 9.5 : teamFaction === 'glassbone' ? -0.6 : 1.8;
         const pCol = this._randP() > 0.45 ? fPal.core : fPal.primary;
         const maxLife = 0.34 + this._randP() * 0.28;
@@ -5149,7 +5713,9 @@ export class ComicRenderer {
         const phase = sw.phase || 'outbound';
 
         // Resolve heading vector for outbound / returning streams
-        let dirX = 0, dirY = 0, dirZ = 1;
+        let dirX = 0,
+          dirY = 0,
+          dirZ = 1;
         let launcherPos = null;
         if (phase === 'returning') {
           const list = sw.launcherIsBuilding ? buildings : units;
@@ -5181,7 +5747,7 @@ export class ComicRenderer {
                 1.7,
                 dockFade * 0.65,
                 3.0,
-                1,
+                1
               );
             }
           }
@@ -5220,7 +5786,7 @@ export class ComicRenderer {
             trailDy = Math.cos(ang * 1.45 + k) * 0.16;
             trailDz = Math.cos(ang * 1.12 + k * 0.6) * 0.42;
           } else {
-            const along = ((k / Math.max(1, droneVisCount - 1)) - 0.5) * 1.9;
+            const along = (k / Math.max(1, droneVisCount - 1) - 0.5) * 1.9;
             const ang = time * (11.0 + (k % 3) * 2.0) + seed;
             const lateral = Math.cos(ang) * (0.28 + (k % 5) * 0.16);
             const vert = Math.sin(ang * 1.3 + k) * (0.24 + (k % 3) * 0.12);
@@ -5234,21 +5800,25 @@ export class ComicRenderer {
           }
 
           const trailCol = phase === 'returning' ? fPal.core : fPal.trail;
-          const glintCol = (k % 3 === 0) ? fPal.core : fPal.primary;
+          const glintCol = k % 3 === 0 ? fPal.core : fPal.primary;
           this._pushGroundLine(
-            ox - trailDx, oy - trailDy, oz - trailDz,
-            ox, oy, oz,
+            ox - trailDx,
+            oy - trailDy,
+            oz - trailDz,
+            ox,
+            oy,
+            oz,
             0.034,
             trailCol,
             1.65,
             phase === 'returning' ? 0.78 : 0.88,
-            0,
+            0
           );
           this._pushBillboardQuad(ox, oy, oz, 0.135, 0.135, camera, PALETTE.ink, 0.0, 0.94, 5.0);
           this._pushBillboardQuad(ox, oy + 0.02, oz, 0.095, 0.095, camera, glintCol, 2.0, 0.94, 1.0);
 
           // Micro-spark flash pops during attacking attrition
-          if (phase === 'attacking' && (k % 5 === 0) && Math.sin(time * 28.0 + seed) > 0.78) {
+          if (phase === 'attacking' && k % 5 === 0 && Math.sin(time * 28.0 + seed) > 0.78) {
             this._pushBillboardQuad(ox, oy, oz, 0.34, 0.34, camera, PALETTE.fx.explosionCore, 2.4, 0.95, 1.0);
           }
         }
@@ -5277,21 +5847,84 @@ export class ComicRenderer {
 
       if (dr.phase !== 'repairing') {
         this._pushGroundLine(
-          dx - fwdX * 0.65, dy, dz - fwdZ * 0.65,
-          dx, dy, dz,
-          0.05, PALETTE.fx.selectGreen, 1.5, 0.72, 0,
+          dx - fwdX * 0.65,
+          dy,
+          dz - fwdZ * 0.65,
+          dx,
+          dy,
+          dz,
+          0.05,
+          PALETTE.fx.selectGreen,
+          1.5,
+          0.72,
+          0
         );
       }
 
       // Ink chassis + glowing repair core + twin rotor pods
       this._pushBillboardQuad(dx, dy, dz, 0.38, 0.38, camera, PALETTE.ink, 0.0, 0.96, 5.0);
-      this._pushBillboardQuad(dx, dy + 0.04, dz, 0.24, 0.24, camera, fPal.core || PALETTE.fx.selectGreen, 1.9, 0.95, 1.0);
+      this._pushBillboardQuad(
+        dx,
+        dy + 0.04,
+        dz,
+        0.24,
+        0.24,
+        camera,
+        fPal.core || PALETTE.fx.selectGreen,
+        1.9,
+        0.95,
+        1.0
+      );
       const podOff = 0.24;
       const rotSpin = Math.sin(time * 26.0 + i * 1.7) * 0.06;
-      this._pushBillboardQuad(dx + rightX * podOff, dy + 0.06 + rotSpin, dz + rightZ * podOff, 0.16, 0.16, camera, PALETTE.ink, 0.0, 0.92, 5.0);
-      this._pushBillboardQuad(dx - rightX * podOff, dy + 0.06 - rotSpin, dz - rightZ * podOff, 0.16, 0.16, camera, PALETTE.ink, 0.0, 0.92, 5.0);
-      this._pushBillboardQuad(dx + rightX * podOff, dy + 0.08 + rotSpin, dz + rightZ * podOff, 0.10, 0.10, camera, PALETTE.fx.selectGreen, 1.7, 0.92, 1.0);
-      this._pushBillboardQuad(dx - rightX * podOff, dy + 0.08 - rotSpin, dz - rightZ * podOff, 0.10, 0.10, camera, PALETTE.fx.gold, 1.7, 0.92, 1.0);
+      this._pushBillboardQuad(
+        dx + rightX * podOff,
+        dy + 0.06 + rotSpin,
+        dz + rightZ * podOff,
+        0.16,
+        0.16,
+        camera,
+        PALETTE.ink,
+        0.0,
+        0.92,
+        5.0
+      );
+      this._pushBillboardQuad(
+        dx - rightX * podOff,
+        dy + 0.06 - rotSpin,
+        dz - rightZ * podOff,
+        0.16,
+        0.16,
+        camera,
+        PALETTE.ink,
+        0.0,
+        0.92,
+        5.0
+      );
+      this._pushBillboardQuad(
+        dx + rightX * podOff,
+        dy + 0.08 + rotSpin,
+        dz + rightZ * podOff,
+        0.1,
+        0.1,
+        camera,
+        PALETTE.fx.selectGreen,
+        1.7,
+        0.92,
+        1.0
+      );
+      this._pushBillboardQuad(
+        dx - rightX * podOff,
+        dy + 0.08 - rotSpin,
+        dz - rightZ * podOff,
+        0.1,
+        0.1,
+        camera,
+        PALETTE.fx.gold,
+        1.7,
+        0.92,
+        1.0
+      );
 
       // Active emerald/gold plasma welding arc when repairing
       if (dr.beamActive && dr.beamX !== undefined && dr.beamZ !== undefined) {
@@ -5300,7 +5933,7 @@ export class ComicRenderer {
         const bz = dr.beamZ;
         this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.085, PALETTE.fx.selectGreen, 1.9, 0.9, 0);
         this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.036, PALETTE.fx.gold, 2.3, 0.98, 0);
-        const pulse = 0.30 + 0.12 * Math.sin(time * 22.0 + i * 2.1);
+        const pulse = 0.3 + 0.12 * Math.sin(time * 22.0 + i * 2.1);
         this._pushBillboardQuad(bx, by, bz, pulse, pulse, camera, PALETTE.fx.selectGreen, 2.1, 0.92, 1.0);
       }
     }
@@ -5320,7 +5953,7 @@ export class ComicRenderer {
       const mz = uz + Math.sin(ang) * rad;
       const my = uy + 0.45 + Math.sin(ang * 2.1) * 0.14;
       this._pushBillboardQuad(mx, my, mz, 0.17, 0.17, camera, PALETTE.ink, 0.0, 0.92, 5.0);
-      this._pushBillboardQuad(mx, my + 0.02, mz, 0.10, 0.10, camera, PALETTE.fx.selectGreen, 1.9, 0.92, 1.0);
+      this._pushBillboardQuad(mx, my + 0.02, mz, 0.1, 0.1, camera, PALETTE.fx.selectGreen, 1.9, 0.92, 1.0);
       this._pushGroundLine(mx, my, mz, ux, uy - 0.15, uz, 0.032, PALETTE.fx.gold, 1.6, 0.72, 0);
     }
     for (let i = 0; i < buildings.length; i++) {
@@ -5330,7 +5963,8 @@ export class ComicRenderer {
       const rx = (b.w ?? bDef.w) * TILE_SIZE * 0.48 + 0.55;
       const rz = (b.h ?? bDef.h) * TILE_SIZE * 0.48 + 0.55;
       const cullPad = Math.max(rx, rz) + 2.0;
-      if (b.x + cullPad < fxMinX || b.x - cullPad > fxMaxX || b.z + cullPad < fxMinZ || b.z - cullPad > fxMaxZ) continue;
+      if (b.x + cullPad < fxMinX || b.x - cullPad > fxMaxX || b.z + cullPad < fxMinZ || b.z - cullPad > fxMaxZ)
+        continue;
       if (!this._isFriendlyTeam(sim, b.team) && !this._isWorldVisible(sim, b.x, b.z)) continue;
       const by = (b.y ?? this.sampleTerrainHeight(b.x, b.z)) + 1.4;
       const ang = time * 3.2 + (b.id || i) * 2.3;
@@ -5379,13 +6013,24 @@ export class ComicRenderer {
           1.9,
           ra,
           3.0,
-          1,
+          1
         );
       }
       // Pulsing vertical tactical locator beam + diamond reticle overhead
       const pulse = 0.65 + 0.35 * Math.sin(time * 11.0 + i * 1.9);
       this._pushVerticalColumn(px, py, pz, 9.5, 0.22 * pulse, camera, col, 1.9, 0.42 * fade);
-      this._pushBillboardQuad(px, py + 3.2 + Math.sin(time * 5.0 + i) * 0.35, pz, 0.95 * pulse, 0.95 * pulse, camera, colCore, 2.2, 0.92 * fade, 1.0);
+      this._pushBillboardQuad(
+        px,
+        py + 3.2 + Math.sin(time * 5.0 + i) * 0.35,
+        pz,
+        0.95 * pulse,
+        0.95 * pulse,
+        camera,
+        colCore,
+        2.2,
+        0.92 * fade,
+        1.0
+      );
     }
 
     // 3. Projectiles (camera frustum culled)
@@ -5413,7 +6058,18 @@ export class ComicRenderer {
 
         // Dense dark swarming haze halo representing a cloud of hundreds of micro-drones
         this._pushBillboardQuad(px, py, pz, 0.98, 0.98, camera, PALETTE.ink, 0.0, 0.34, 2.0);
-        this._pushBillboardQuad(px - dirX * 0.3, py - dirY * 0.2, pz - dirZ * 0.3, 0.70, 0.70, camera, PALETTE.ink, 0.0, 0.28, 2.0);
+        this._pushBillboardQuad(
+          px - dirX * 0.3,
+          py - dirY * 0.2,
+          pz - dirZ * 0.3,
+          0.7,
+          0.7,
+          camera,
+          PALETTE.ink,
+          0.0,
+          0.28,
+          2.0
+        );
 
         // 16 furiously orbiting/darting micro-drones per swarm cluster
         for (let k = 0; k < 16; k++) {
@@ -5423,28 +6079,71 @@ export class ComicRenderer {
           const oy = py + Math.sin(ang * 1.37 + k) * 0.38;
           const oz = pz + Math.sin(ang * 1.13 + k * 0.7) * orbitR;
           this._pushGroundLine(
-            ox - dirX * 0.40, oy - dirY * 0.40, oz - dirZ * 0.40,
-            ox, oy, oz, 0.036, PALETTE.fx.explosionOrange, 1.35, 0.85, 0,
+            ox - dirX * 0.4,
+            oy - dirY * 0.4,
+            oz - dirZ * 0.4,
+            ox,
+            oy,
+            oz,
+            0.036,
+            PALETTE.fx.explosionOrange,
+            1.35,
+            0.85,
+            0
           );
           this._pushBillboardQuad(ox, oy, oz, 0.145, 0.145, camera, PALETTE.ink, 0.0, 0.96, 5.0);
-          const sparkCol = (k % 3 === 0) ? PALETTE.fx.explosionCore : PALETTE.fx.attackRed;
+          const sparkCol = k % 3 === 0 ? PALETTE.fx.explosionCore : PALETTE.fx.attackRed;
           this._pushBillboardQuad(ox, oy + 0.02, oz, 0.088, 0.088, camera, sparkCol, 1.8, 0.92, 1.0);
         }
       } else if (pKind === 'emp') {
         this._pushBillboardQuad(px, py, pz, 0.44, 0.44, camera, PALETTE.vitrix.voltaicMid, 1.8, 0.9, 1.0);
         this._pushBillboardQuad(px, py, pz, 0.24, 0.24, camera, PALETTE.vitrix.voltaicCore, 2.2, 0.98, 1.0);
       } else if (pKind === 'missile') {
-        const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : (p.x - (p.prevX ?? p.x)));
-        const vy = p.vy ?? (p.ty !== undefined ? p.ty - py : (p.y - (p.prevY ?? py)));
-        const vz = p.vz ?? (p.tz !== undefined ? p.tz - p.z : (p.z - (p.prevZ ?? p.z)));
+        const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : p.x - (p.prevX ?? p.x));
+        const vy = p.vy ?? (p.ty !== undefined ? p.ty - py : p.y - (p.prevY ?? py));
+        const vz = p.vz ?? (p.tz !== undefined ? p.tz - p.z : p.z - (p.prevZ ?? p.z));
         const vLen = Math.hypot(vx, vy, vz) || 1;
         const dx = vx / vLen;
         const dy = vy / vLen;
         const dz = vz / vLen;
-        this._pushGroundLine(px - dx * 0.95, py - dy * 0.95, pz - dz * 0.95, px, py, pz, 0.11, PALETTE.fx.explosionOrange, 1.6, 0.98, 0);
+        this._pushGroundLine(
+          px - dx * 0.95,
+          py - dy * 0.95,
+          pz - dz * 0.95,
+          px,
+          py,
+          pz,
+          0.11,
+          PALETTE.fx.explosionOrange,
+          1.6,
+          0.98,
+          0
+        );
         this._pushBillboardQuad(px, py, pz, 0.24, 0.24, camera, PALETTE.fx.explosionCore, 1.8, 1.0, 1.0);
-        this._pushBillboardQuad(px - dx * 0.85, py - dy * 0.85, pz - dz * 0.85, 0.30, 0.30, camera, PALETTE.fx.smoke, 0.0, 0.72, 2.0);
-        this._pushBillboardQuad(px - dx * 1.55, py - dy * 1.55, pz - dz * 1.55, 0.38, 0.38, camera, PALETTE.fx.smoke, 0.0, 0.45, 2.0);
+        this._pushBillboardQuad(
+          px - dx * 0.85,
+          py - dy * 0.85,
+          pz - dz * 0.85,
+          0.3,
+          0.3,
+          camera,
+          PALETTE.fx.smoke,
+          0.0,
+          0.72,
+          2.0
+        );
+        this._pushBillboardQuad(
+          px - dx * 1.55,
+          py - dy * 1.55,
+          pz - dz * 1.55,
+          0.38,
+          0.38,
+          camera,
+          PALETTE.fx.smoke,
+          0.0,
+          0.45,
+          2.0
+        );
       } else if (pKind === 'flame') {
         const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : 0);
         const vz = p.vz ?? (p.tz !== undefined ? p.tz - p.z : 0);
@@ -5452,9 +6151,42 @@ export class ComicRenderer {
         const dx = vx / vLen;
         const dz = vz / vLen;
         const wobble = Math.sin(time * 28 + i * 2.1) * 0.14;
-        this._pushBillboardQuad(px - dx * 0.5, py, pz - dz * 0.5, 0.48, 0.48, camera, PALETTE.vitrix.viridianCore, 1.4, 0.65, 1.0);
-        this._pushBillboardQuad(px + wobble, py + 0.06, pz - wobble, 0.42, 0.42, camera, PALETTE.fx.explosionOrange, 1.7, 0.92, 1.0);
-        this._pushBillboardQuad(px + dx * 0.2, py + 0.1, pz + dz * 0.2, 0.24, 0.24, camera, PALETTE.fx.explosionCore, 2.0, 0.95, 1.0);
+        this._pushBillboardQuad(
+          px - dx * 0.5,
+          py,
+          pz - dz * 0.5,
+          0.48,
+          0.48,
+          camera,
+          PALETTE.vitrix.viridianCore,
+          1.4,
+          0.65,
+          1.0
+        );
+        this._pushBillboardQuad(
+          px + wobble,
+          py + 0.06,
+          pz - wobble,
+          0.42,
+          0.42,
+          camera,
+          PALETTE.fx.explosionOrange,
+          1.7,
+          0.92,
+          1.0
+        );
+        this._pushBillboardQuad(
+          px + dx * 0.2,
+          py + 0.1,
+          pz + dz * 0.2,
+          0.24,
+          0.24,
+          camera,
+          PALETTE.fx.explosionCore,
+          2.0,
+          0.95,
+          1.0
+        );
       } else if (pKind === 'mortar' || pKind === 'shell') {
         const col = pKind === 'mortar' ? PALETTE.fx.explosionOrange : PALETTE.fx.explosionCore;
         this._pushBillboardQuad(px, py, pz, 0.32, 0.32, camera, col, 1.4, 1.0, 1.0);
@@ -5477,8 +6209,12 @@ export class ComicRenderer {
       if (!bm) continue;
       if (!this._isWorldVisible(sim, bm.x0, bm.z0) && !this._isWorldVisible(sim, bm.x1, bm.z1)) continue;
       const fade = clamp((bm.life ?? 0.25) / Math.max(0.01, bm.maxLife ?? 0.25), 0, 1);
-      const ax = bm.x0, ay = bm.y0, az = bm.z0;
-      const bx = bm.x1, by = bm.y1, bz = bm.z1;
+      const ax = bm.x0,
+        ay = bm.y0,
+        az = bm.z0;
+      const bx = bm.x1,
+        by = bm.y1,
+        bz = bm.z1;
       if (bm.kind === 'rail') {
         this._pushGroundLine(ax, ay, az, bx, by, bz, 0.28 * fade, PALETTE.vitrix.voltaicMid, 1.9, 0.75 * fade, 0);
         this._pushGroundLine(ax, ay, az, bx, by, bz, 0.11 * fade, PALETTE.vitrix.voltaicCore, 2.4, 0.98 * fade, 0);
@@ -5488,21 +6224,59 @@ export class ComicRenderer {
           const ry = lerp(ay, by, rt);
           const rz = lerp(az, bz, rt);
           const rr = 0.55 * (1.2 - fade * 0.4);
-          this._pushFxQuad([rx - rr, ry, rz - rr], [rx + rr, ry, rz - rr], [rx + rr, ry, rz + rr], [rx - rr, ry, rz + rr], PALETTE.vitrix.voltaicCore, 1.8, fade * 0.85, 3.0, 0);
+          this._pushFxQuad(
+            [rx - rr, ry, rz - rr],
+            [rx + rr, ry, rz - rr],
+            [rx + rr, ry, rz + rr],
+            [rx - rr, ry, rz + rr],
+            PALETTE.vitrix.voltaicCore,
+            1.8,
+            fade * 0.85,
+            3.0,
+            0
+          );
         }
         continue;
       }
       const segs = 7;
-      let prevX = ax, prevY = ay, prevZ = az;
+      let prevX = ax,
+        prevY = ay,
+        prevZ = az;
       for (let s = 1; s <= segs; s++) {
         const frac = s / segs;
         const jitter = s === segs ? 0 : 0.42 * Math.sin(time * 55 + s * 4.7 + i);
         const nx = lerp(ax, bx, frac) + jitter;
         const ny = lerp(ay, by, frac) + Math.cos(time * 48 + s * 3.1) * (s === segs ? 0 : 0.26);
         const nz = lerp(az, bz, frac) - jitter * 0.7;
-        this._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.22 * fade, PALETTE.vitrix.voltaicMid, 1.8, 0.78 * fade, 0);
-        this._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.08 * fade, PALETTE.vitrix.voltaicCore, 2.2, 0.98 * fade, 0);
-        prevX = nx; prevY = ny; prevZ = nz;
+        this._pushGroundLine(
+          prevX,
+          prevY,
+          prevZ,
+          nx,
+          ny,
+          nz,
+          0.22 * fade,
+          PALETTE.vitrix.voltaicMid,
+          1.8,
+          0.78 * fade,
+          0
+        );
+        this._pushGroundLine(
+          prevX,
+          prevY,
+          prevZ,
+          nx,
+          ny,
+          nz,
+          0.08 * fade,
+          PALETTE.vitrix.voltaicCore,
+          2.2,
+          0.98 * fade,
+          0
+        );
+        prevX = nx;
+        prevY = ny;
+        prevZ = nz;
       }
     }
 
@@ -5523,23 +6297,52 @@ export class ComicRenderer {
         const bx = fx.x2 ?? fx.tx ?? ax;
         const bz = fx.z2 ?? fx.tz ?? az;
         if (!this._isWorldVisible(sim, ax, az) && !this._isWorldVisible(sim, bx, bz)) continue;
-        const ay = fx.y1 ?? fx.y0 ?? (this.sampleTerrainHeight(ax, az) + 2.2);
-        const by = fx.y2 ?? (this.sampleTerrainHeight(bx, bz) + 0.8);
+        const ay = fx.y1 ?? fx.y0 ?? this.sampleTerrainHeight(ax, az) + 2.2;
+        const by = fx.y2 ?? this.sampleTerrainHeight(bx, bz) + 0.8;
 
         const segs = 7;
-        let prevX = ax, prevY = ay, prevZ = az;
+        let prevX = ax,
+          prevY = ay,
+          prevZ = az;
         for (let s = 1; s <= segs; s++) {
           const frac = s / segs;
           const jitter = s === segs ? 0 : 0.45 * Math.sin(time * 55 + s * 4.7 + i);
           const nx = lerp(ax, bx, frac) + jitter;
           const ny = lerp(ay, by, frac) + Math.cos(time * 48 + s * 3.1) * (s === segs ? 0 : 0.28);
           const nz = lerp(az, bz, frac) - jitter * 0.7;
-          this._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.24 * fade, PALETTE.vitrix.voltaicMid, 1.8, 0.78 * fade, 0);
-          this._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.08 * fade, PALETTE.vitrix.voltaicCore, 2.2, 0.98 * fade, 0);
-          prevX = nx; prevY = ny; prevZ = nz;
+          this._pushGroundLine(
+            prevX,
+            prevY,
+            prevZ,
+            nx,
+            ny,
+            nz,
+            0.24 * fade,
+            PALETTE.vitrix.voltaicMid,
+            1.8,
+            0.78 * fade,
+            0
+          );
+          this._pushGroundLine(
+            prevX,
+            prevY,
+            prevZ,
+            nx,
+            ny,
+            nz,
+            0.08 * fade,
+            PALETTE.vitrix.voltaicCore,
+            2.2,
+            0.98 * fade,
+            0
+          );
+          prevX = nx;
+          prevY = ny;
+          prevZ = nz;
         }
       } else if (fxKind === 'harvest' || fxKind === 'harvest_spark') {
-        if (!this._isWorldVisible(sim, fx.x, fx.z) && (fx.tx === undefined || !this._isWorldVisible(sim, fx.tx, fx.tz))) continue;
+        if (!this._isWorldVisible(sim, fx.x, fx.z) && (fx.tx === undefined || !this._isWorldVisible(sim, fx.tx, fx.tz)))
+          continue;
         const col = fx.variant === 2 ? PALETTE.vitrix.voltaicCore : PALETTE.vitrix.viridianCore;
         const r = (fx.size || 0.35) * (0.6 + 0.6 * fade);
         if (fxKind === 'harvest_spark' && fx.tx !== undefined && fx.tz !== undefined) {
@@ -5561,33 +6364,133 @@ export class ComicRenderer {
           const radius = fx.radius || 7.5;
           const beamFade = clamp(fade * 1.15, 0, 1);
           // Massive orbital cyan/green Vitrix column
-          this._pushVerticalColumn(fx.x, baseY, fx.z, 42.0, 2.8 * beamFade, camera, PALETTE.vitrix.viridianMid, 1.6, 0.62 * beamFade);
-          this._pushVerticalColumn(fx.x, baseY, fx.z, 42.0, 1.55 * beamFade, camera, PALETTE.vitrix.voltaicMid, 2.0, 0.85 * beamFade);
-          this._pushVerticalColumn(fx.x, baseY, fx.z, 42.0, 0.72 * beamFade, camera, PALETTE.vitrix.voltaicCore, 2.4, 0.98 * beamFade);
+          this._pushVerticalColumn(
+            fx.x,
+            baseY,
+            fx.z,
+            42.0,
+            2.8 * beamFade,
+            camera,
+            PALETTE.vitrix.viridianMid,
+            1.6,
+            0.62 * beamFade
+          );
+          this._pushVerticalColumn(
+            fx.x,
+            baseY,
+            fx.z,
+            42.0,
+            1.55 * beamFade,
+            camera,
+            PALETTE.vitrix.voltaicMid,
+            2.0,
+            0.85 * beamFade
+          );
+          this._pushVerticalColumn(
+            fx.x,
+            baseY,
+            fx.z,
+            42.0,
+            0.72 * beamFade,
+            camera,
+            PALETTE.vitrix.voltaicCore,
+            2.4,
+            0.98 * beamFade
+          );
           // Ground impact flash + expanding comic starburst ring
           const ringR = radius * (0.25 + 1.05 * t);
           const innerR = ringR * 0.62;
           const gy = baseY + 0.14;
-          this._pushBillboardQuad(fx.x, baseY + 0.9, fx.z, 3.2 * beamFade, 3.2 * beamFade, camera, PALETTE.vitrix.voltaicCore, 2.2, beamFade, 1.0);
-          this._pushFxQuad([fx.x - ringR, gy, fx.z - ringR], [fx.x + ringR, gy, fx.z - ringR], [fx.x + ringR, gy, fx.z + ringR], [fx.x - ringR, gy, fx.z + ringR], PALETTE.vitrix.voltaicCore, 1.8, fade, 3.0, 1);
-          this._pushFxQuad([fx.x - innerR, gy + 0.02, fx.z - innerR], [fx.x + innerR, gy + 0.02, fx.z - innerR], [fx.x + innerR, gy + 0.02, fx.z + innerR], [fx.x - innerR, gy + 0.02, fx.z + innerR], PALETTE.vitrix.viridianCore, 1.5, fade * 0.85, 3.0, 1);
+          this._pushBillboardQuad(
+            fx.x,
+            baseY + 0.9,
+            fx.z,
+            3.2 * beamFade,
+            3.2 * beamFade,
+            camera,
+            PALETTE.vitrix.voltaicCore,
+            2.2,
+            beamFade,
+            1.0
+          );
+          this._pushFxQuad(
+            [fx.x - ringR, gy, fx.z - ringR],
+            [fx.x + ringR, gy, fx.z - ringR],
+            [fx.x + ringR, gy, fx.z + ringR],
+            [fx.x - ringR, gy, fx.z + ringR],
+            PALETTE.vitrix.voltaicCore,
+            1.8,
+            fade,
+            3.0,
+            1
+          );
+          this._pushFxQuad(
+            [fx.x - innerR, gy + 0.02, fx.z - innerR],
+            [fx.x + innerR, gy + 0.02, fx.z - innerR],
+            [fx.x + innerR, gy + 0.02, fx.z + innerR],
+            [fx.x - innerR, gy + 0.02, fx.z + innerR],
+            PALETTE.vitrix.viridianCore,
+            1.5,
+            fade * 0.85,
+            3.0,
+            1
+          );
           for (let ray = 0; ray < 8; ray++) {
             const ang = (ray / 8) * Math.PI * 2 + t * 0.4;
             const r0 = ringR * 0.25;
             const r1 = ringR * 1.15;
             this._pushGroundLine(
-              fx.x + Math.cos(ang) * r0, gy + 0.03, fx.z + Math.sin(ang) * r0,
-              fx.x + Math.cos(ang) * r1, gy + 0.03, fx.z + Math.sin(ang) * r1,
-              0.18 * fade, PALETTE.vitrix.voltaicCore, 1.8, fade * 0.9, 1,
+              fx.x + Math.cos(ang) * r0,
+              gy + 0.03,
+              fx.z + Math.sin(ang) * r0,
+              fx.x + Math.cos(ang) * r1,
+              gy + 0.03,
+              fx.z + Math.sin(ang) * r1,
+              0.18 * fade,
+              PALETTE.vitrix.voltaicCore,
+              1.8,
+              fade * 0.9,
+              1
             );
           }
         } else if (fxKind === 'emp_dome') {
           const r = (fx.radius || 10.0) * (0.18 + 0.92 * t);
           const rInner = r * 0.62;
           const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.18;
-          this._pushFxQuad([fx.x - r, y, fx.z - r], [fx.x + r, y, fx.z - r], [fx.x + r, y, fx.z + r], [fx.x - r, y, fx.z + r], PALETTE.vitrix.voltaicCore, 2.0, fade * 0.95, 3.0, 1);
-          this._pushFxQuad([fx.x - rInner, y + 0.16, fx.z - rInner], [fx.x + rInner, y + 0.16, fx.z - rInner], [fx.x + rInner, y + 0.16, fx.z + rInner], [fx.x - rInner, y + 0.16, fx.z + rInner], PALETTE.vitrix.voltaicMid, 1.7, fade * 0.72, 3.0, 1);
-          this._pushBillboardQuad(fx.x, y + 0.65, fx.z, 1.4 * fade, 1.4 * fade, camera, PALETTE.vitrix.voltaicCore, 2.0, fade, 1.0);
+          this._pushFxQuad(
+            [fx.x - r, y, fx.z - r],
+            [fx.x + r, y, fx.z - r],
+            [fx.x + r, y, fx.z + r],
+            [fx.x - r, y, fx.z + r],
+            PALETTE.vitrix.voltaicCore,
+            2.0,
+            fade * 0.95,
+            3.0,
+            1
+          );
+          this._pushFxQuad(
+            [fx.x - rInner, y + 0.16, fx.z - rInner],
+            [fx.x + rInner, y + 0.16, fx.z - rInner],
+            [fx.x + rInner, y + 0.16, fx.z + rInner],
+            [fx.x - rInner, y + 0.16, fx.z + rInner],
+            PALETTE.vitrix.voltaicMid,
+            1.7,
+            fade * 0.72,
+            3.0,
+            1
+          );
+          this._pushBillboardQuad(
+            fx.x,
+            y + 0.65,
+            fx.z,
+            1.4 * fade,
+            1.4 * fade,
+            camera,
+            PALETTE.vitrix.voltaicCore,
+            2.0,
+            fade,
+            1.0
+          );
         } else if (fxKind === 'emp_zap') {
           const r = (fx.radius || 1.0) * (0.6 + 0.6 * t);
           this._pushBillboardQuad(fx.x, fx.y ?? 1.5, fx.z, r, r, camera, PALETTE.vitrix.voltaicCore, 2.2, fade, 1.0);
@@ -5600,26 +6503,85 @@ export class ComicRenderer {
           if (fx.tx !== undefined && fx.tz !== undefined) {
             const ty = fx.ty ?? this.sampleTerrainHeight(fx.tx, fx.tz) + 0.8;
             this._pushGroundLine(fx.x, baseY, fx.z, fx.tx, ty, fx.tz, 0.07 * fade, PALETTE.fx.gold, 1.6, fade * 0.9, 0);
-            this._pushBillboardQuad(fx.tx, ty, fx.tz, 0.45 * fade, 0.45 * fade, camera, PALETTE.fx.selectGreen, 1.8, fade, 1.0);
-            this._pushBillboardQuad(fx.tx + Math.sin(time * 25 + i) * 0.25, ty + 0.2, fx.tz + Math.cos(time * 22 + i) * 0.25, 0.28 * fade, 0.28 * fade, camera, PALETTE.fx.gold, 2.0, fade, 1.0);
+            this._pushBillboardQuad(
+              fx.tx,
+              ty,
+              fx.tz,
+              0.45 * fade,
+              0.45 * fade,
+              camera,
+              PALETTE.fx.selectGreen,
+              1.8,
+              fade,
+              1.0
+            );
+            this._pushBillboardQuad(
+              fx.tx + Math.sin(time * 25 + i) * 0.25,
+              ty + 0.2,
+              fx.tz + Math.cos(time * 22 + i) * 0.25,
+              0.28 * fade,
+              0.28 * fade,
+              camera,
+              PALETTE.fx.gold,
+              2.0,
+              fade,
+              1.0
+            );
           } else {
             for (let sp = 0; sp < 3; sp++) {
               const ang = time * 8.0 + sp * 2.1 + i;
               const rad = 0.35 + t * 0.75;
               const col = sp % 2 === 0 ? PALETTE.fx.gold : PALETTE.fx.selectGreen;
-              this._pushBillboardQuad(fx.x + Math.cos(ang) * rad, baseY + t * 0.6, fx.z + Math.sin(ang) * rad, 0.26 * fade, 0.26 * fade, camera, col, 1.8, fade, 1.0);
+              this._pushBillboardQuad(
+                fx.x + Math.cos(ang) * rad,
+                baseY + t * 0.6,
+                fx.z + Math.sin(ang) * rad,
+                0.26 * fade,
+                0.26 * fade,
+                camera,
+                col,
+                1.8,
+                fade,
+                1.0
+              );
             }
           }
         } else if (fxKind === 'capture') {
           const r = (fx.radius || 2.8) * (0.45 + 0.8 * t);
           const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.14;
           const liftY = y + t * 2.4;
-          this._pushFxQuad([fx.x - r, y, fx.z - r], [fx.x + r, y, fx.z - r], [fx.x + r, y, fx.z + r], [fx.x - r, y, fx.z + r], PALETTE.vitrix.voltaicMid, 1.7, fade, 3.0, 1);
-          this._pushFxQuad([fx.x - r * 0.8, liftY, fx.z - r * 0.8], [fx.x + r * 0.8, liftY, fx.z - r * 0.8], [fx.x + r * 0.8, liftY, fx.z + r * 0.8], [fx.x - r * 0.8, liftY, fx.z + r * 0.8], PALETTE.vitrix.voltaicCore, 2.0, fade * 0.9, 3.0, 1);
+          this._pushFxQuad(
+            [fx.x - r, y, fx.z - r],
+            [fx.x + r, y, fx.z - r],
+            [fx.x + r, y, fx.z + r],
+            [fx.x - r, y, fx.z + r],
+            PALETTE.vitrix.voltaicMid,
+            1.7,
+            fade,
+            3.0,
+            1
+          );
+          this._pushFxQuad(
+            [fx.x - r * 0.8, liftY, fx.z - r * 0.8],
+            [fx.x + r * 0.8, liftY, fx.z - r * 0.8],
+            [fx.x + r * 0.8, liftY, fx.z + r * 0.8],
+            [fx.x - r * 0.8, liftY, fx.z + r * 0.8],
+            PALETTE.vitrix.voltaicCore,
+            2.0,
+            fade * 0.9,
+            3.0,
+            1
+          );
         } else if (fxKind === 'ripple' || fxKind === 'ring' || fxKind === 'build_slam') {
           const r = (fx.radius || 1.6) * (0.4 + 0.8 * t);
           const y = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.1;
-          const col = fx.color || (fx.attack ? PALETTE.fx.attackRed : fxKind === 'build_slam' ? PALETTE.factions.ironbloom.secondary : PALETTE.fx.selectGreen);
+          const col =
+            fx.color ||
+            (fx.attack
+              ? PALETTE.fx.attackRed
+              : fxKind === 'build_slam'
+                ? PALETTE.factions.ironbloom.secondary
+                : PALETTE.fx.selectGreen);
           this._pushFxQuad(
             [fx.x - r, y, fx.z - r],
             [fx.x + r, y, fx.z - r],
@@ -5629,13 +6591,13 @@ export class ComicRenderer {
             1.1,
             fade,
             3.0,
-            1,
+            1
           );
         } else if (fxKind === 'building_collapse') {
           const baseY = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.12;
           const maxR = (fx.radius || 4.8) * (0.35 + 1.05 * Math.sqrt(t));
           const innerR = maxR * 0.65;
-          const dustCol = [0.74, 0.70, 0.62];
+          const dustCol = [0.74, 0.7, 0.62];
           const darkDust = [0.46, 0.44, 0.42];
           this._pushFxQuad(
             [fx.x - maxR, baseY, fx.z - maxR],
@@ -5646,7 +6608,7 @@ export class ComicRenderer {
             0.35,
             fade * 0.88,
             3.0,
-            0,
+            0
           );
           this._pushFxQuad(
             [fx.x - innerR, baseY + 0.04, fx.z - innerR],
@@ -5657,7 +6619,7 @@ export class ComicRenderer {
             0.15,
             fade * 0.65,
             3.0,
-            0,
+            0
           );
           this._pushBillboardQuad(
             fx.x,
@@ -5669,13 +6631,30 @@ export class ComicRenderer {
             dustCol,
             0.1,
             fade * 0.55,
-            2.0,
+            2.0
           );
         } else if (fxKind === 'smoke' || fxKind === 'spore') {
           const col = fxKind === 'spore' ? PALETTE.vitrix.viridianMid : PALETTE.fx.smoke;
           const r = (fx.size || 0.7) * (0.7 + t * 0.9);
-          this._pushBillboardQuad(fx.x, fx.y ?? 1.0, fx.z, r, r, camera, col, fxKind === 'spore' ? 0.5 : 0.0, fade * 0.85, 2.0);
-        } else if (fxKind === 'explosion' || fxKind === 'crystalDetonate' || fxKind === 'voltaic_burst' || fxKind === 'voltaic' || fxKind === 'burst') {
+          this._pushBillboardQuad(
+            fx.x,
+            fx.y ?? 1.0,
+            fx.z,
+            r,
+            r,
+            camera,
+            col,
+            fxKind === 'spore' ? 0.5 : 0.0,
+            fade * 0.85,
+            2.0
+          );
+        } else if (
+          fxKind === 'explosion' ||
+          fxKind === 'crystalDetonate' ||
+          fxKind === 'voltaic_burst' ||
+          fxKind === 'voltaic' ||
+          fxKind === 'burst'
+        ) {
           const isVol = fxKind === 'crystalDetonate' || fxKind === 'voltaic_burst' || fxKind === 'voltaic';
           const coreCol = isVol ? PALETTE.vitrix.voltaicCore : PALETTE.fx.explosionCore;
           const outerCol = isVol ? PALETTE.vitrix.voltaicMid : PALETTE.fx.explosionOrange;
@@ -5692,11 +6671,16 @@ export class ComicRenderer {
             1.2,
             fade * 0.85,
             3.0,
-            0,
+            0
           );
         } else if (fxKind === 'bio_spark') {
           const baseY = (fx.y ?? this.sampleTerrainHeight(fx.x, fx.z)) + 0.45 + t * 1.1;
-          const col = typeof fx.color === 'string' ? hexToRgb(fx.color) : (Array.isArray(fx.color) ? fx.color : PALETTE.vitrix.viridianCore);
+          const col =
+            typeof fx.color === 'string'
+              ? hexToRgb(fx.color)
+              : Array.isArray(fx.color)
+                ? fx.color
+                : PALETTE.vitrix.viridianCore;
           const r = (fx.size || 0.28) * (0.7 + 0.5 * fade);
           this._pushBillboardQuad(fx.x, baseY, fx.z, r, r, camera, col, 1.8, fade * 0.95, 1.0);
           this._pushBillboardQuad(
@@ -5709,12 +6693,15 @@ export class ComicRenderer {
             PALETTE.vitrix.viridianCore,
             2.0,
             fade * 0.85,
-            1.0,
+            1.0
           );
         } else {
-          const col = typeof fx.color === 'string'
-            ? hexToRgb(fx.color)
-            : (Array.isArray(fx.color) ? fx.color : PALETTE.fx.explosionCore);
+          const col =
+            typeof fx.color === 'string'
+              ? hexToRgb(fx.color)
+              : Array.isArray(fx.color)
+                ? fx.color
+                : PALETTE.fx.explosionCore;
           const r = fx.size || 0.25;
           this._pushBillboardQuad(fx.x, fx.y ?? 0.6, fx.z, r, r, camera, col, 1.4, fade, 1.0);
         }
@@ -5751,11 +6738,11 @@ export class ComicRenderer {
       const backStart = 0.23 * sc;
       const tailLen = (0.72 + tier * 0.28 + Math.min(spd * 0.055, 0.95)) * sc;
       const frontStart = 0.24 * sc;
-      const headLen = (0.42 + tier * 0.10) * sc;
+      const headLen = (0.42 + tier * 0.1) * sc;
       const tailHalfW = 0.022 * sc;
       const headHalfW = 0.017 * sc;
-      const tailCol = TAIL_PALETTE[((car.colorStyle ?? i) % 3 + 3) % 3];
-      const headCol = HEAD_PALETTE[((car.colorStyle ?? i) % 2 + 2) % 2];
+      const tailCol = TAIL_PALETTE[(((car.colorStyle ?? i) % 3) + 3) % 3];
+      const headCol = HEAD_PALETTE[(((car.colorStyle ?? i) % 2) + 2) % 2];
 
       for (let s = -1; s <= 1; s += 2) {
         const sx = rx * side * s;
@@ -5772,7 +6759,7 @@ export class ComicRenderer {
           tailCol,
           2.0,
           0.78,
-          0,
+          0
         );
         // Slim twin forward headlight beams
         this._pushGroundLine(
@@ -5786,16 +6773,16 @@ export class ComicRenderer {
           headCol,
           1.6,
           0.42,
-          0,
+          0
         );
       }
     }
 
     // Crisp miniature headlight glint & slim red taillight streaks for visible ground traffic
     const groundTraffic = sim?.groundTraffic || [];
-    const G_HEAD_WARM = [1.0, 0.95, 0.80];
-    const G_HEAD_CYAN = [0.40, 0.94, 1.0];
-    const G_TAIL_RED = [1.0, 0.20, 0.18];
+    const G_HEAD_WARM = [1.0, 0.95, 0.8];
+    const G_HEAD_CYAN = [0.4, 0.94, 1.0];
+    const G_TAIL_RED = [1.0, 0.2, 0.18];
     for (let i = 0; i < groundTraffic.length; i++) {
       const car = groundTraffic[i];
       if (!car || car.alive === false) continue;
@@ -5829,7 +6816,7 @@ export class ComicRenderer {
           headCol,
           1.75,
           0.54,
-          0,
+          0
         );
         this._pushGroundLine(
           car.x + sx - fx * rear,
@@ -5842,7 +6829,7 @@ export class ComicRenderer {
           G_TAIL_RED,
           2.0,
           0.66,
-          0,
+          0
         );
       }
     }
@@ -5861,26 +6848,49 @@ export class ComicRenderer {
       const y = (sn.y ?? this.sampleTerrainHeight(sn.x, sn.z)) + 0.08;
       const r = 3.35;
       const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-      const col = sn.owner >= 0
-        ? (sn.owner === localTeam
-          ? PALETTE.fx.selectGreen
-          : this._isFriendlyTeam(sim, sn.owner)
-            ? PALETTE.fx.harvestCyan
-            : PALETTE.fx.attackRed)
-        : sn.captureProgress > 0
-          ? PALETTE.fx.gold
-          : PALETTE.factions.ironbloom.secondary;
+      const col =
+        sn.owner >= 0
+          ? sn.owner === localTeam
+            ? PALETTE.fx.selectGreen
+            : this._isFriendlyTeam(sim, sn.owner)
+              ? PALETTE.fx.harvestCyan
+              : PALETTE.fx.attackRed
+          : sn.captureProgress > 0
+            ? PALETTE.fx.gold
+            : PALETTE.factions.ironbloom.secondary;
       const pulse = sn.captureProgress > 0 ? 0.72 + 0.28 * Math.sin(time * 9) : 0.74;
       const prog = sn.owner >= 0 ? 1.0 : clamp(sn.captureProgress || 0, 0, 1);
       const ownedFlag = sn.owner >= 0 ? 1.0 : 0.0;
-      this._pushFxQuad([sn.x - r, y, sn.z - r], [sn.x + r, y, sn.z - r], [sn.x + r, y, sn.z + r], [sn.x - r, y, sn.z + r], col, 1.05, pulse, 8.0, 1, prog, ownedFlag);
+      this._pushFxQuad(
+        [sn.x - r, y, sn.z - r],
+        [sn.x + r, y, sn.z - r],
+        [sn.x + r, y, sn.z + r],
+        [sn.x - r, y, sn.z + r],
+        col,
+        1.05,
+        pulse,
+        8.0,
+        1,
+        prog,
+        ownedFlag
+      );
 
       // 4 slim vertical corner telemetry pins marking the capture perimeter
       const pinOff = 2.48;
       const pinH = sn.captureProgress > 0 && sn.owner < 0 ? 2.1 : 1.25;
       for (let czSign = -1; czSign <= 1; czSign += 2) {
         for (let cxSign = -1; cxSign <= 1; cxSign += 2) {
-          this._pushVerticalColumn(sn.x + cxSign * pinOff, y, sn.z + czSign * pinOff, pinH, 0.085, camera, col, 1.45, 0.48);
+          this._pushVerticalColumn(
+            sn.x + cxSign * pinOff,
+            y,
+            sn.z + czSign * pinOff,
+            pinH,
+            0.085,
+            camera,
+            col,
+            1.45,
+            0.48
+          );
         }
       }
     }
@@ -5890,15 +6900,27 @@ export class ComicRenderer {
     for (let i = 0; i < scrapList.length; i++) {
       const sf = scrapList[i];
       if (!sf || (sf.amount ?? 0) <= 0) continue;
-      const sx = sf.x ?? ((sf.tx + 0.5) * TILE_SIZE);
-      const sz = sf.z ?? ((sf.tz + 0.5) * TILE_SIZE);
+      const sx = sf.x ?? (sf.tx + 0.5) * TILE_SIZE;
+      const sz = sf.z ?? (sf.tz + 0.5) * TILE_SIZE;
       const tx = sf.tx ?? Math.floor(sx / TILE_SIZE);
       const tz = sf.tz ?? Math.floor(sz / TILE_SIZE);
       if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
       const sy = (sf.y ?? this.sampleTerrainHeight(sx, sz)) + 0.06;
       const frac = clamp((sf.amount || 0) / Math.max(1, sf.maxAmount || 3200), 0, 1);
       const r = 1.95 * (0.45 + 0.55 * frac);
-      this._pushFxQuad([sx - r, sy, sz - r], [sx + r, sy, sz - r], [sx + r, sy, sz + r], [sx - r, sy, sz + r], PALETTE.fx.explosionCore, 0.65, 0.42, 14.0, 1, 0.0, frac);
+      this._pushFxQuad(
+        [sx - r, sy, sz - r],
+        [sx + r, sy, sz - r],
+        [sx + r, sy, sz + r],
+        [sx - r, sy, sz + r],
+        PALETTE.fx.explosionCore,
+        0.65,
+        0.42,
+        14.0,
+        1,
+        0.0,
+        frac
+      );
     }
 
     const yardBldgs = sim?.buildings || [];
@@ -5910,13 +6932,25 @@ export class ComicRenderer {
       const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - 1.5);
       const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - 1.5);
       if (!this._isFriendlyTeam(sim, b.team) && !this._isBuildingExplored(sim, btx, btz, b.w ?? 3, b.h ?? 3)) continue;
-      const bx = b.x ?? ((btx + 1.5) * TILE_SIZE);
-      const bz = b.z ?? ((btz + 1.5) * TILE_SIZE);
+      const bx = b.x ?? (btx + 1.5) * TILE_SIZE;
+      const bz = b.z ?? (btz + 1.5) * TILE_SIZE;
       const by = (b.y ?? this.sampleTerrainHeight(bx, bz)) + 0.07;
       const r = 3.45 + (tier - 1) * 0.16;
       const tierCol = tier >= 4 ? PALETTE.vitrix.voltaicCore : PALETTE.fx.gold;
       const pulse = 0.42 + 0.08 * tier + 0.06 * Math.sin(time * 2.4 + i);
-      this._pushFxQuad([bx - r, by, bz - r], [bx + r, by, bz - r], [bx + r, by, bz + r], [bx - r, by, bz + r], tierCol, 0.85 + (tier - 1) * 0.15, pulse, 14.0, 1, 1.0, tier / 4.0);
+      this._pushFxQuad(
+        [bx - r, by, bz - r],
+        [bx + r, by, bz - r],
+        [bx + r, by, bz + r],
+        [bx - r, by, bz + r],
+        tierCol,
+        0.85 + (tier - 1) * 0.15,
+        pulse,
+        14.0,
+        1,
+        1.0,
+        tier / 4.0
+      );
     }
 
     // Active Recon Sweep Tactical Phosphor Radar Discs + Enemy Contact Pings
@@ -5928,7 +6962,7 @@ export class ComicRenderer {
       const zx = z.x ?? z.wx ?? 0;
       const zz = z.z ?? z.wz ?? 0;
       const zy = this.sampleTerrainHeight(zx, zz) + 0.18;
-      const zr = z.radius ?? ((z.radiusTiles ?? 13) * TILE_SIZE);
+      const zr = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
       const fade = z.life != null && z.life < 1.2 ? clamp(z.life / 1.2, 0.1, 1.0) : 1.0;
       const sweepSpeed = 1.95;
       const sweepPhase = i * 1.7;
@@ -5941,9 +6975,10 @@ export class ComicRenderer {
     if (sat && sat.active) {
       const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
       const sy = this.sampleTerrainHeight(sat.x, sat.z) + 0.16;
-      const sr = (sim?.teams?.[localTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22) * TILE_SIZE * 0.48;
+      const sr =
+        (sim?.teams?.[localTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22) * TILE_SIZE * 0.48;
       const sweepSpeed = 1.25;
-      this._pushRadarDisc(sat.x, sy, sat.z, sr, PALETTE.vitrix.voltaicMid, 1.35, 0.70, sweepSpeed, 0.0);
+      this._pushRadarDisc(sat.x, sy, sat.z, sr, PALETTE.vitrix.voltaicMid, 1.35, 0.7, sweepSpeed, 0.0);
       this._pushRadarContactPings(sim, sat.x, sat.z, sr, time * sweepSpeed, camera);
     }
 
@@ -5968,7 +7003,7 @@ export class ComicRenderer {
         1.1,
         fade,
         3.0,
-        1,
+        1
       );
     }
     const orderMarkers = uiState?.orderMarkers || [];
@@ -5982,7 +7017,12 @@ export class ComicRenderer {
       const fade = 1 - t;
       const r = 1.3 * (0.35 + 0.85 * t);
       const y = (om.wy ?? this.sampleTerrainHeight(om.wx, om.wz)) + 0.12;
-      const col = om.kind === 'attack' ? PALETTE.fx.attackRed : om.kind === 'harvest' ? PALETTE.fx.harvestCyan : PALETTE.fx.selectGreen;
+      const col =
+        om.kind === 'attack'
+          ? PALETTE.fx.attackRed
+          : om.kind === 'harvest'
+            ? PALETTE.fx.harvestCyan
+            : PALETTE.fx.selectGreen;
       this._pushFxQuad(
         [om.wx - r, y, om.wz - r],
         [om.wx + r, y, om.wz - r],
@@ -5992,7 +7032,7 @@ export class ComicRenderer {
         1.2,
         fade,
         3.0,
-        1,
+        1
       );
     }
   }
@@ -6001,12 +7041,7 @@ export class ComicRenderer {
     if (this._fxIndexCount === 0) return;
     const gl = this.gl;
 
-    this.fxBatch.update(
-      this._fxVerts,
-      this._fxVertCount,
-      this._fxIndices,
-      this._fxIndexCount,
-    );
+    this.fxBatch.update(this._fxVerts, this._fxVertCount, this._fxIndices, this._fxIndexCount);
 
     const prog = this.programs.fxOverlay;
     const u = prog._uniforms;
@@ -6078,8 +7113,8 @@ export class ComicRenderer {
       const streakH = type === 'downpour' ? 1.55 : 1.05;
       const col = type === 'downpour' ? [0.72, 0.88, 1.0] : [0.68, 0.84, 0.98];
       const streakAlpha = type === 'downpour' ? 0.62 : 0.44;
-      const slantX = (wx * 0.085) || 0.14;
-      const slantZ = (wz * 0.085) || 0.08;
+      const slantX = wx * 0.085 || 0.14;
+      const slantZ = wz * 0.085 || 0.08;
 
       for (let i = 0; i < count; i++) {
         const h1 = hash01(i * 3.1 + 1.0);
@@ -6093,13 +7128,17 @@ export class ComicRenderer {
         const py = baseY + (1.0 - phase) * skyH;
 
         this._pushGroundLine(
-          px, py + streakH, pz,
-          px + slantX, py, pz + slantZ,
+          px,
+          py + streakH,
+          pz,
+          px + slantX,
+          py,
+          pz + slantZ,
           0.026,
           col,
           0.35,
           streakAlpha * precip,
-          0,
+          0
         );
 
         // Downpour surface splash rings on a deterministic subset hitting terrain
@@ -6115,7 +7154,7 @@ export class ComicRenderer {
             0.4,
             0.38 * precip,
             3.0,
-            0,
+            0
           );
         }
       }
@@ -6149,7 +7188,7 @@ export class ComicRenderer {
           col,
           0.35,
           (type === 'blizzard' ? 0.85 : 0.72) * precip,
-          1.0,
+          1.0
         );
       }
     }
@@ -6173,13 +7212,17 @@ export class ComicRenderer {
         const pz = cz + ((((driftZ - cz + halfSpan) % span) + span) % span) - halfSpan;
         const py = this.sampleTerrainHeight(px, pz) + 0.6 + h3 * 7.5;
         this._pushGroundLine(
-          px, py, pz,
-          px + dirX, py - 0.15, pz + dirZ,
+          px,
+          py,
+          pz,
+          px + dirX,
+          py - 0.15,
+          pz + dirZ,
           isWind ? 0.045 : 0.038,
           col,
           0.25,
           isWind ? 0.34 : 0.42,
-          0,
+          0
         );
       }
     }
@@ -6369,10 +7412,10 @@ export class ComicRenderer {
       const dy = Math.max(0.4, b.maxY - b.minY);
       const dz = Math.max(0.4, b.maxZ - b.minZ);
       const radius = Math.max(0.55, Math.hypot(dx, dy, dz) * 0.5);
-      const dist = (radius / tanHalfFov) * (isBuilding ? 1.16 : 1.10);
+      const dist = (radius / tanHalfFov) * (isBuilding ? 1.16 : 1.1);
 
       const azim = isBuilding ? 0.68 : 0.76;
-      const elev = isBuilding ? 0.50 : 0.42;
+      const elev = isBuilding ? 0.5 : 0.42;
       target[0] = cx;
       target[1] = cy;
       target[2] = cz;
@@ -6398,7 +7441,7 @@ export class ComicRenderer {
         cargoCapacity: 35,
         built: true,
         buildProgress: 1.0,
-        wallMask: (id === 'wall' || id === 'wallturret' || id === 'wallgate') ? (2 | 8) : 0,
+        wallMask: id === 'wall' || id === 'wallturret' || id === 'wallgate' ? 2 | 8 : 0,
         wallTier: 1,
       };
       const parts = model.parts;
@@ -6426,8 +7469,12 @@ export class ComicRenderer {
 
       // Paint subtle dark cyberpunk radial vignette backdrop + faction rim glow, then composite 3D render
       const grad = ctx2d.createRadialGradient(
-        ICON_SIZE * 0.5, ICON_SIZE * 0.56, 6,
-        ICON_SIZE * 0.5, ICON_SIZE * 0.5, ICON_SIZE * 0.64,
+        ICON_SIZE * 0.5,
+        ICON_SIZE * 0.56,
+        6,
+        ICON_SIZE * 0.5,
+        ICON_SIZE * 0.5,
+        ICON_SIZE * 0.64
       );
       grad.addColorStop(0, `${facPalHex.primaryHex || '#e25236'}36`);
       grad.addColorStop(0.52, '#141b26');
@@ -6465,9 +7512,12 @@ export class ComicRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
     if (prevViewport) gl.viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
     if (prevClear) gl.clearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
-    if (prevBlend) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
-    if (prevDepth) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST);
-    if (prevCull) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE);
+    if (prevBlend) gl.enable(gl.BLEND);
+    else gl.disable(gl.BLEND);
+    if (prevDepth) gl.enable(gl.DEPTH_TEST);
+    else gl.disable(gl.DEPTH_TEST);
+    if (prevCull) gl.enable(gl.CULL_FACE);
+    else gl.disable(gl.CULL_FACE);
 
     this._iconCache[fac] = result;
     return result;
@@ -6579,14 +7629,45 @@ export function createPreviewRenderer(canvas, modelLibrary) {
 
       const sim = {
         buildings: isBuilding
-          ? [{ id: 1, type: key, faction, x: 16, z: 16, y: 0, yaw: 0, built: true, buildProgress: 1, active: true, charge: 0.5, poweredOff: Boolean(options.poweredOff) }]
+          ? [
+              {
+                id: 1,
+                type: key,
+                faction,
+                x: 16,
+                z: 16,
+                y: 0,
+                yaw: 0,
+                built: true,
+                buildProgress: 1,
+                active: true,
+                charge: 0.5,
+                poweredOff: Boolean(options.poweredOff),
+              },
+            ]
           : [],
         units: isUnit
-          ? [{ id: 1, type: key, faction, x: 16, z: 16, y: 0, yaw: 0, state: options.state || 'idle', cargo: 20, cargoCap: 35, walkPhase: time * 5.0, moving: Boolean(options.moving), flying: isFlying, hoverHeight: isFlying ? 1.6 : 0 }]
+          ? [
+              {
+                id: 1,
+                type: key,
+                faction,
+                x: 16,
+                z: 16,
+                y: 0,
+                yaw: 0,
+                state: options.state || 'idle',
+                cargo: 20,
+                cargoCap: 35,
+                walkPhase: time * 5.0,
+                moving: Boolean(options.moving),
+                flying: isFlying,
+                hoverHeight: isFlying ? 1.6 : 0,
+              },
+            ]
           : [],
-        crystals: key === 'viridian' || key === 'voltaic'
-          ? [{ x: 16, z: 16, y: 0, amount: 95, type: key, scale: 1.25 }]
-          : [],
+        crystals:
+          key === 'viridian' || key === 'voltaic' ? [{ x: 16, z: 16, y: 0, amount: 95, type: key, scale: 1.25 }] : [],
         seeps: key === 'seep' ? [{ x: 16, z: 16, y: 0 }] : [],
         previewProp: isProp ? { type: key, x: 16, z: 16, y: 0, yaw: 0, scale: 1.0 } : null,
       };

@@ -89,7 +89,14 @@ export class MatchmakerClient {
     }
   }
 
-  async quickMatch({ callsign, desiredPlayers = 0, defaultPlayers = 2, mapId = 'rustbasin', mapName = 'Rustbasin Gulch', exclude = [] } = {}) {
+  async quickMatch({
+    callsign,
+    desiredPlayers = 0,
+    defaultPlayers = 2,
+    mapId = 'rustbasin',
+    mapName = 'Rustbasin Gulch',
+    exclude = [],
+  } = {}) {
     await this.closeRoom();
     const res = await this._post({
       action: 'quickmatch',
@@ -101,13 +108,18 @@ export class MatchmakerClient {
       exclude: Array.isArray(exclude) ? exclude : [],
     });
     if (res.mode === 'host' && res.roomCode && res.hostSecret) {
-      this._activatePublicHost(res.roomCode, res.hostSecret, {
-        hostName: res.room?.hostName || callsign || 'Commander',
-        players: res.room?.players ?? 1,
-        maxPlayers: res.room?.maxPlayers ?? (Number(desiredPlayers) || 2),
-        mapId: res.room?.mapId || mapId,
-        mapName: res.room?.mapName || mapName,
-      }, true);
+      this._activatePublicHost(
+        res.roomCode,
+        res.hostSecret,
+        {
+          hostName: res.room?.hostName || callsign || 'Commander',
+          players: res.room?.players ?? 1,
+          maxPlayers: res.room?.maxPlayers ?? (Number(desiredPlayers) || 2),
+          mapId: res.room?.mapId || mapId,
+          mapName: res.room?.mapName || mapName,
+        },
+        true
+      );
     }
     return res;
   }
@@ -166,7 +178,9 @@ export class MatchmakerClient {
     return new Promise((resolve) => {
       this._syncDebounceTimer = setTimeout(() => {
         this._syncDebounceTimer = null;
-        this._sendHeartbeat().then(resolve).catch(() => resolve(null));
+        this._sendHeartbeat()
+          .then(resolve)
+          .catch(() => resolve(null));
       }, 150);
     });
   }
