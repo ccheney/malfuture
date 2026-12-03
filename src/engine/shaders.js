@@ -786,6 +786,9 @@ uniform float uHitFlash;
 uniform float uEmissiveBoost;
 uniform float uBuildProgress;
 uniform float uEntitySnow;
+uniform float uVetRank;
+uniform vec3 uVetTrimColor;
+uniform float uStealthFade;
 
 ${COMMON_LIGHTING_GLSL}
 
@@ -806,6 +809,16 @@ void main() {
     }
   }
   baseColor *= uTint;
+
+  // Wave 2: Veterancy gold/chrome chevron trim override when uVetRank >= 1.0
+  if (uVetRank >= 0.5 && (fMask > 1.05 || vFlags.y > 0.45)) {
+    vec3 autoVetCol = uVetRank >= 1.5 ? vec3(0.90, 0.96, 1.0) : vec3(0.98, 0.80, 0.28);
+    vec3 vetCol = dot(uVetTrimColor, uVetTrimColor) > 0.01 ? uVetTrimColor : autoVetCol;
+    float chevronPhase = abs(fract((vLocalPos.y * 2.2 + abs(vLocalPos.x) * 1.6) * 0.85) - 0.5) * 2.0;
+    float chevronBand = 1.0 - smoothstep(0.18, 0.34, chevronPhase);
+    float trimWeight = fMask > 1.05 ? 0.68 : chevronBand * 0.45;
+    baseColor = mix(baseColor, vetCol, trimWeight);
+  }
 
   // Triplanar Moebius panel seams, recessed sub-panels, louvers & rivets on industrial meshes
   if (vFlags.y > 0.15 && vFlags.x < 0.15) {
@@ -873,7 +886,22 @@ void main() {
   // Respect Fog of War on emissives, hit flashes, and construction scanlines
   float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
   vec3 outGlow = emissiveColor * fogVis;
+  if (uVetRank >= 0.5 && fMask > 1.05) {
+    vec3 vetGlowCol = uVetRank >= 1.5 ? vec3(0.86, 0.95, 1.0) : vec3(1.0, 0.82, 0.28);
+    outGlow += vetGlowCol * (0.28 * fogVis);
+  }
   litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35 * min(uEmissiveBoost, 1.0), 0.0, 0.45) * fogVis);
+
+  // Wave 2: Stealth Bio-Park / Sleeper concealed unit silhouette fade
+  if (uStealthFade > 0.01) {
+    vec3 stealthV = normalize(uCameraPos - vWorldPos);
+    float stealthRim = pow(clamp(1.0 - abs(dot(normalize(vWorldNormal), stealthV)), 0.0, 1.0), 1.8);
+    float stealthScan = 0.5 + 0.5 * sin(vWorldPos.y * 14.0 - uTime * 5.0);
+    vec3 cloakTint = mix(vec3(0.08, 0.24, 0.22), vec3(0.24, 0.92, 0.68), stealthRim * 0.78 + stealthScan * 0.22);
+    litColor = mix(litColor, cloakTint, clamp(uStealthFade * 0.78, 0.0, 0.85));
+    outGlow += vec3(0.18, 0.88, 0.62) * (stealthRim * uStealthFade * 0.65 * fogVis);
+  }
+
   litColor = mix(uInkColor, litColor, fogMasks.x);
 
   // Hue-preserving normalization so bright greens never clip independently in RGBA8
@@ -1789,6 +1817,357 @@ void main() {
     );
     col = radarCol * scanline * (1.0 + emissive * 0.35 + leadingRay * 0.45);
     alpha *= discAlpha;
+  }
+
+  if (alpha < 0.01) discard;
+  outColor = vec4(col, clamp(alpha, 0.0, 1.0));
+}
+`;
+
+// ============================================================================
+// Wave 2 Overhaul Shaders: Moebius Water/Ford, Aegis Hex Domes, Extended FX
+// ============================================================================
+
+export const WAVE2_WATER_VS = /* glsl */ `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec3 aColor; // r: isFord, g: shoreProx, b: depth
+layout(location = 4) in vec3 aFlags;
+
+uniform mat4 uViewProj;
+uniform mat4 uView;
+uniform float uTime;
+
+out vec3 vWorldPos;
+out vec3 vWorldNormal;
+out vec3 vViewPos;
+out vec3 vViewNormal;
+out vec2 vUv;
+out vec3 vColor;
+out vec3 vFlags;
+
+void main() {
+  float shoreDamp = 1.0 - clamp(aColor.g, 0.0, 1.0) * 0.72;
+  float waveAmp = mix(0.032, 0.016, clamp(aColor.r, 0.0, 1.0)) * shoreDamp;
+  float wDisp = sin(aPos.x * 0.72 + uTime * 2.15) * cos(aPos.z * 0.64 - uTime * 1.75) * waveAmp;
+  vec3 pos = aPos + vec3(0.0, wDisp, 0.0);
+
+  float dx = cos(aPos.x * 0.72 + uTime * 2.15) * 0.72 * cos(aPos.z * 0.64 - uTime * 1.75) * waveAmp;
+  float dz = -sin(aPos.x * 0.72 + uTime * 2.15) * sin(aPos.z * 0.64 - uTime * 1.75) * 0.64 * waveAmp;
+  vec3 worldN = normalize(vec3(-dx, 1.0, -dz));
+
+  vec4 worldPos = vec4(pos, 1.0);
+  vec4 viewPos = uView * worldPos;
+  vWorldPos = worldPos.xyz;
+  vWorldNormal = worldN;
+  vViewPos = viewPos.xyz;
+  vViewNormal = normalize(mat3(uView) * worldN);
+  vUv = aUv;
+  vColor = aColor;
+  vFlags = aFlags;
+  gl_Position = uViewProj * worldPos;
+}
+`;
+
+export const WAVE2_WATER_FS = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vWorldNormal;
+in vec3 vViewPos;
+in vec3 vViewNormal;
+in vec2 vUv;
+in vec3 vColor;
+in vec3 vFlags;
+
+uniform int uWakeCount;
+uniform vec4 uWakePoints[24]; // x: wx, y: wz, z: radius, w: intensity
+
+${COMMON_LIGHTING_GLSL}
+
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outNormalDepthId;
+layout(location = 2) out vec4 outEmissive;
+
+void main() {
+  float isFord = clamp(vColor.r, 0.0, 1.0);
+  float shoreProx = clamp(vColor.g, 0.0, 1.0);
+  float waterDepth = clamp(vColor.b, 0.0, 1.5);
+
+  vec2 uv1 = vWorldPos.xz * 0.058 + vec2(uTime * 0.042, uTime * 0.021);
+  vec2 uv2 = vWorldPos.xz * 0.105 + vec2(-uTime * 0.031, uTime * 0.048);
+  float n1 = texture(uPanelInkTex, uv1).b;
+  float n2 = texture(uPanelInkTex, uv2).b;
+  float trigWave = 0.5 + 0.5 * sin(vWorldPos.x * 0.85 + vWorldPos.z * 0.62 - uTime * 2.2 + n1 * 2.8);
+  float waveField = n1 * 0.45 + n2 * 0.35 + trigWave * 0.20;
+
+  // Stepped Moebius cel water bands & Ligne-Claire ink contour lines
+  float bandMid = smoothstep(0.42, 0.52, waveField);
+  float bandCrest = smoothstep(0.72, 0.82, waveField);
+  float contourPhase = abs(fract(waveField * 3.4) - 0.5) * 2.0;
+  float inkContour = (1.0 - smoothstep(0.035, 0.11, contourPhase)) * (1.0 - shoreProx * 0.65);
+
+  // Deep teal-blue water vs translucent shallow ford crossing
+  vec3 deepTeal = vec3(0.055, 0.275, 0.400);
+  vec3 midTeal = vec3(0.105, 0.495, 0.615);
+  vec3 crestTeal = vec3(0.320, 0.785, 0.840);
+
+  vec3 fordShallow = vec3(0.165, 0.505, 0.485);
+  vec3 fordBright = vec3(0.375, 0.745, 0.665);
+  vec3 fordPebble = vec3(0.420, 0.460, 0.420);
+
+  vec3 baseWater = mix(deepTeal, midTeal, bandMid);
+  baseWater = mix(baseWater, crestTeal, bandCrest * 0.82);
+
+  // Subtle submerged riverstone texture visible through shallow fords
+  float pebbleCell = fract(sin(dot(floor(vWorldPos.xz * 2.5), vec2(127.1, 311.7))) * 43758.5453);
+  vec3 fordCol = mix(fordShallow, fordBright, bandMid * 0.65 + bandCrest * 0.35);
+  fordCol = mix(fordCol, fordPebble, pebbleCell * 0.24 * (1.0 - bandCrest));
+  vec3 waterCol = mix(baseWater, fordCol, isFord);
+
+  // Animated shoreline wave-foam + ford edge ripples
+  float lapWave = 0.5 + 0.5 * sin(shoreProx * 14.0 - uTime * 3.1 + n2 * 4.5);
+  float shoreFoam = smoothstep(0.46, 0.86, shoreProx + (n1 - 0.5) * 0.24) * smoothstep(0.28, 0.78, lapWave + shoreProx * 0.65);
+  float fordRipples = isFord * smoothstep(0.62, 0.84, fract(vWorldPos.x * 0.35 + vWorldPos.z * 0.35 - uTime * 0.8 + n1 * 0.6)) * 0.32;
+
+  // Dynamic unit ripple wakes (shallow-ford ground units & hovering skimmers)
+  float wakeFoam = 0.0;
+  for (int i = 0; i < 24; i++) {
+    if (i >= uWakeCount) break;
+    vec4 wk = uWakePoints[i];
+    float d = length(vWorldPos.xz - wk.xy);
+    float maxR = max(wk.z, 0.4) * 2.5;
+    if (d < maxR) {
+      float normD = d / maxR;
+      float ringWave = 0.5 + 0.5 * sin(d * 6.5 - uTime * 7.2);
+      float ringMask = smoothstep(0.56, 0.88, ringWave) * (1.0 - smoothstep(0.35, 1.0, normD));
+      wakeFoam = max(wakeFoam, ringMask * wk.w);
+    }
+  }
+
+  vec3 foamCol = vec3(0.86, 0.98, 0.96);
+  float totalFoam = clamp(shoreFoam * 0.92 + fordRipples + wakeFoam * 0.95, 0.0, 1.0);
+  waterCol = mix(waterCol, uInkColor * 1.15, inkContour * 0.42 * (1.0 - totalFoam));
+  waterCol = mix(waterCol, foamCol, totalFoam * 0.88);
+
+  // Comic shadow & specular glint
+  vec3 N = normalize(vWorldNormal);
+  vec3 L = normalize(uSunDir);
+  vec3 V = normalize(uCameraPos - vWorldPos);
+  vec3 H = normalize(L + V);
+  float wShadow = sampleShadowPCF(vWorldPos, N);
+  float specStep = smoothstep(0.86, 0.91, max(dot(N, H), 0.0)) * wShadow;
+  waterCol *= mix(0.68, 1.04, wShadow);
+  waterCol += uSunColor * (specStep * 0.42);
+
+  // Subtle depth darkening in deep channels
+  waterCol *= mix(1.06, 0.86, smoothstep(0.15, 1.1, waterDepth) * (1.0 - isFord));
+
+  vec2 fogMasks = sampleFogMasks(vWorldPos);
+  waterCol = applyExploredTwilight(waterCol, fogMasks.y);
+  waterCol = applyAtmosphericHaze(waterCol, vViewPos);
+  waterCol = mix(uInkColor, waterCol, fogMasks.x);
+
+  vec3 waterGlow = (crestTeal * bandCrest * 0.20 + foamCol * wakeFoam * 0.24) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  vec3 viewN = normalize(vViewNormal);
+  float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+
+  outColor = vec4(clamp(waterCol, 0.0, 1.0), 1.0);
+  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
+  outEmissive = vec4(waterGlow, 0.58 * fogMasks.x);
+}
+`;
+
+export const WAVE2_HEX_DOME_VS = /* glsl */ `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec3 aColor;
+layout(location = 4) in vec3 aFlags;
+
+uniform mat4 uViewProj;
+uniform mat4 uView;
+uniform mat4 uModel;
+uniform mat3 uNormalMat;
+
+out vec3 vLocalPos;
+out vec3 vWorldPos;
+out vec3 vWorldNormal;
+out float vLinearDepth;
+
+void main() {
+  vec4 worldPos = uModel * vec4(aPos, 1.0);
+  vec4 viewPos = uView * worldPos;
+  vLocalPos = aPos;
+  vWorldPos = worldPos.xyz;
+  vWorldNormal = normalize(uNormalMat * aNormal);
+  vLinearDepth = clamp(length(viewPos.xyz) / 160.0, 0.0, 1.0);
+  gl_Position = uViewProj * worldPos;
+}
+`;
+
+export const WAVE2_HEX_DOME_FS = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec3 vLocalPos;
+in vec3 vWorldPos;
+in vec3 vWorldNormal;
+in float vLinearDepth;
+
+uniform sampler2D uDepthTex;
+uniform vec2 uResolution;
+uniform vec3 uCameraPos;
+uniform vec3 uColor;
+uniform float uShieldRatio;
+uniform float uHitPulse;
+uniform float uTime;
+uniform float uSkipDepthTest;
+
+out vec4 outColor;
+
+float hexEdgeDist(vec2 p) {
+  p *= 1.1547005;
+  p.x += mod(floor(p.y), 2.0) * 0.5;
+  vec2 f = fract(p) - 0.5;
+  return max(abs(f.x), abs(f.x) * 0.5 + abs(f.y) * 0.8660254);
+}
+
+void main() {
+  vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+  float sceneDepth = texture(uDepthTex, screenUv).z;
+  if (uSkipDepthTest < 0.5 && vLinearDepth > sceneDepth + 0.004) {
+    discard;
+  }
+
+  vec3 N = normalize(vWorldNormal);
+  vec3 V = normalize(uCameraPos - vWorldPos);
+  float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.1);
+
+  // Spherical UV for seamless geodesic-like hex lattice across dome
+  vec3 dir = normalize(vLocalPos + vec3(0.0001));
+  float az = atan(dir.z, dir.x) * 2.546479;
+  float el = asin(clamp(dir.y, -1.0, 1.0)) * 3.819718;
+  float h = hexEdgeDist(vec2(az, el));
+  float hexLine = smoothstep(0.41, 0.47, h);
+
+  // Vertical energy pulse & ground intersection glow
+  float sweep = smoothstep(0.65, 0.98, sin(dir.y * 8.0 - uTime * 3.4));
+  float depthEdge = 1.0 - smoothstep(0.0, 0.014, abs(sceneDepth - vLinearDepth));
+  float baseRim = 1.0 - smoothstep(0.02, 0.16, dir.y);
+  float lowFlicker = uShieldRatio < 0.25 ? (0.55 + 0.45 * sin(uTime * 22.0)) : 1.0;
+
+  float pattern = clamp(hexLine * (0.62 + sweep * 0.38) + fresnel * 0.72 + baseRim * 0.75 + depthEdge * 0.85, 0.0, 1.25);
+  float alpha = clamp((0.08 + pattern * 0.42 + uHitPulse * 0.35) * lowFlicker, 0.0, 0.88);
+  vec3 col = mix(uColor, vec3(0.84, 0.99, 1.0), clamp(hexLine * 0.45 + fresnel * 0.45 + uHitPulse * 0.65, 0.0, 1.0));
+  col *= (1.15 + sweep * 0.45 + uHitPulse * 0.8);
+
+  if (alpha < 0.01) discard;
+  outColor = vec4(col, alpha);
+}
+`;
+
+export const WAVE2_FX_VS = FX_OVERLAY_VS;
+
+export const WAVE2_FX_FS = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+in vec3 vColor;
+in vec3 vFlags;
+in float vLinearDepth;
+in float vSkipDepth;
+in vec2 vRadarParam;
+
+uniform sampler2D uDepthTex;
+uniform vec2 uResolution;
+uniform vec3 uInkColor;
+uniform float uTime;
+uniform float uSkipDepthTest;
+
+out vec4 outColor;
+
+void main() {
+  if (uSkipDepthTest < 0.5 && vSkipDepth < 0.5) {
+    vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+    float sceneDepth = texture(uDepthTex, screenUv).z;
+    if (vLinearDepth > sceneDepth + 0.0045) {
+      discard;
+    }
+  }
+
+  float emissive = vFlags.x;
+  float alpha = vFlags.y;
+  float mode = vFlags.z;
+  vec3 col = vColor * (1.0 + emissive * 0.65);
+
+  if (mode > 0.5 && mode < 1.5) {
+    // Mode 1: soft radial glow / spark core
+    float d = length(vUv - vec2(0.5)) * 2.0;
+    alpha *= smoothstep(1.0, 0.15, d);
+  } else if (mode >= 1.5 && mode < 2.5) {
+    // Mode 2: inked comic smoke / steam puff
+    float d = length(vUv - vec2(0.5)) * 2.0;
+    if (d > 1.0) discard;
+    float inkBorder = smoothstep(0.76, 0.90, d);
+    col = mix(col, uInkColor, inkBorder);
+    alpha *= smoothstep(1.0, 0.88, d);
+  } else if (mode >= 2.5 && mode < 3.5) {
+    // Mode 3: sharp ring / wake ripple / pulse
+    float d = length(vUv - vec2(0.5)) * 2.0;
+    float ring = smoothstep(0.68, 0.78, d) * (1.0 - smoothstep(0.90, 1.0, d));
+    alpha *= ring;
+  } else if (mode >= 7.5 && mode < 8.5) {
+    // Mode 8: persistent vehicle tire / tread track decal
+    float edgeFade = smoothstep(0.0, 0.18, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
+    float sideFade = smoothstep(0.04, 0.22, vUv.x) * (1.0 - smoothstep(0.78, 0.96, vUv.x));
+    float lug = 0.55 + 0.45 * step(0.42, fract(vUv.y * 5.0));
+    alpha *= edgeFade * sideFade * lug;
+  } else if (mode >= 8.5 && mode < 9.5) {
+    // Mode 9: directional volumetric sunbeam shaft
+    float crossFade = 1.0 - smoothstep(0.05, 1.0, abs(vUv.x - 0.5) * 2.0);
+    crossFade = crossFade * crossFade;
+    float lengthFade = smoothstep(0.0, 0.22, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+    float mote = 0.88 + 0.12 * sin(vUv.y * 18.0 - uTime * 1.4 + vUv.x * 9.0);
+    alpha *= crossFade * lengthFade * mote;
+  } else if (mode >= 9.5 && mode < 10.5) {
+    // Mode 10: cryo-coolant slick cyan frost shimmer
+    vec2 p = vUv * 2.0 - 1.0;
+    float d = length(p);
+    if (d > 1.0) discard;
+    float ang = atan(p.y, p.x);
+    float wobble = 0.86 + 0.10 * sin(ang * 5.0 + 1.2) + 0.05 * cos(ang * 3.0);
+    float pool = 1.0 - smoothstep(wobble - 0.14, wobble, d);
+    float rim = smoothstep(wobble - 0.20, wobble - 0.08, d) * pool;
+    float crystalGrid = smoothstep(0.72, 0.92, abs(sin(p.x * 11.0 + uTime * 0.6) * cos(p.y * 11.0 - uTime * 0.5)));
+    col = mix(col, vec3(0.82, 0.99, 1.0), clamp(rim * 0.72 + crystalGrid * 0.45, 0.0, 1.0));
+    alpha *= pool * (0.62 + rim * 0.35);
+  } else if (mode >= 10.5 && mode < 11.5) {
+    // Mode 11: stealth bio-park mist canopy / flash-boil steam dome
+    vec2 p = vUv * 2.0 - 1.0;
+    float d = length(p);
+    if (d > 1.0) discard;
+    float swirl = 0.5 + 0.5 * sin(p.x * 4.5 + uTime * 0.85) * cos(p.y * 4.5 - uTime * 0.72);
+    float edgeMask = 1.0 - smoothstep(0.38, 0.98, d);
+    float rim = smoothstep(0.68, 0.86, d) * (1.0 - smoothstep(0.88, 1.0, d));
+    col = mix(col, col * 1.32 + vec3(0.08, 0.16, 0.14), swirl * 0.48 + rim * 0.35);
+    alpha *= clamp(edgeMask * (0.48 + swirl * 0.42) + rim * 0.35, 0.0, 0.92);
+  } else if (mode >= 11.5) {
+    // Mode 12: high-voltage electrical spark / arc
+    float center = 1.0 - smoothstep(0.0, 0.45, abs(vUv.y - 0.5) * 2.0);
+    float taper = smoothstep(0.0, 0.15, vUv.x) * (1.0 - smoothstep(0.85, 1.0, vUv.x));
+    float flicker = 0.7 + 0.3 * sin(uTime * 42.0 + vUv.x * 18.0);
+    col = mix(col, vec3(0.92, 0.99, 1.0), center * 0.65);
+    alpha *= center * taper * flicker;
+  } else if (mode >= 5.5 && mode < 6.5) {
+    // Mode 6: vertical column / geyser / wonder beacon
+    float horiz = 1.0 - smoothstep(0.05, 1.0, abs(vUv.x - 0.5) * 2.0);
+    float vertFade = smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.72, 1.0, vUv.y));
+    alpha *= horiz * vertFade;
   }
 
   if (alpha < 0.01) discard;
