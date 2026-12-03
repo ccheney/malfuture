@@ -14,6 +14,7 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, smoothstep, SeededRNG } from '../engine/math.js';
 import { PALETTE } from '../assets/palette.js';
+import { EXPANSION_MAPS } from './expansionConfig.js';
 
 export const BIOME = {
   DIRT: 0,
@@ -25,6 +26,8 @@ export const BIOME = {
 };
 
 export const TERRAIN_VERTEX_STRIDE = 14; // pos(3), normal(3), color(3), emissive(3), uv(2)
+
+const EXPANSION_MAP_BY_ID = Object.fromEntries(EXPANSION_MAPS.map((m) => [m.id, m]));
 
 const MAP_SEEDS = {
   // 2P (locked deterministic seeds)
@@ -43,6 +46,12 @@ const MAP_SEEDS = {
   six_sector_ring: 1074209,
   spire_citadel_hex: 1185317,
   grand_causeway: 1296443,
+  // Expansion maps
+  orbital_graveyard: 1384511,
+  maglev_ringline: 1495627,
+  shattered_causeway: 1606739,
+  resonator_spire: 1717853,
+  blackout_megaplex: 1828969,
 };
 
 const LEGACY_2P_MAPS = new Set(['rustbasin', 'bridgehead', 'caldera']);
@@ -154,7 +163,7 @@ function paintAsphaltPolyline(points, halfWidth, biomes, heights, walkGrid, buil
   }
 }
 
-function paintCityRoadGrid(biomes, heights, walkGrid, buildGrid, spawns, seepNodes, salvageNodes, starterClusters = null, gridLines = [22, 44, 66, 88, 110, 128]) {
+function paintCityRoadGrid(biomes, heights, walkGrid, buildGrid, spawns, seepNodes, salvageNodes, starterClusters = null, gridLines = [22, 44, 66, 88, 110, 128], preserveElevation = false) {
   const clusters = starterClusters || [
     { tx: spawns[0].tx + 12, tz: spawns[0].tz - 12 },
     { tx: spawns[1].tx - 12, tz: spawns[1].tz + 12 },
@@ -179,7 +188,9 @@ function paintCityRoadGrid(biomes, heights, walkGrid, buildGrid, spawns, seepNod
     }
 
     biomes[idx] = BIOME.ASPHALT;
-    heights[idx] = 0.08;
+    if (!preserveElevation) {
+      heights[idx] = 0.08;
+    }
     walkGrid[idx] = 1;
     buildGrid[idx] = 1;
   };
@@ -553,6 +564,52 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
     for (let dz = -2; dz <= 2; dz++) {
       for (let dx = -2; dx <= 2; dx++) {
         occupied.add((s.tz + dz) * MAP_SIZE + (s.tx + dx));
+      }
+    }
+  }
+
+  // Reserve clean clearance around expansion tactical anchors so urban props never overlap them.
+  // For legacy/procedural maps, filter props after generation to keep existing deterministic prop placement intact.
+  const anchorClearSet = new Set();
+  const markAnchorRadius = (targetSet, list, r) => {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a || !Number.isFinite(a.tx) || !Number.isFinite(a.tz)) continue;
+      for (let dz = -r; dz <= r; dz++) {
+        const tz = a.tz + dz;
+        if (tz < 0 || tz >= MAP_SIZE) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const tx = a.tx + dx;
+          if (tx < 0 || tx >= MAP_SIZE) continue;
+          targetSet.add(tz * MAP_SIZE + tx);
+        }
+      }
+    }
+  };
+  const reserveTarget = map.expansion ? occupied : anchorClearSet;
+  markAnchorRadius(reserveTarget, map.relicSpawns, 1);
+  markAnchorRadius(reserveTarget, map.cacheSpawns, 1);
+  markAnchorRadius(reserveTarget, map.vaultSpawns, 2);
+  markAnchorRadius(reserveTarget, map.techLandmarks, 2);
+  markAnchorRadius(reserveTarget, map.waystations, 2);
+  markAnchorRadius(reserveTarget, map.garrisons, 2);
+  markAnchorRadius(reserveTarget, map.sacredSites, 2);
+  markAnchorRadius(reserveTarget, map.collapsibleChokes, 1);
+  if (Array.isArray(map.bridges)) {
+    for (let i = 0; i < map.bridges.length; i++) {
+      const br = map.bridges[i];
+      if (!br) continue;
+      if (Number.isFinite(br.kioskTx) && Number.isFinite(br.kioskTz)) {
+        markAnchorRadius(reserveTarget, [{ tx: br.kioskTx, tz: br.kioskTz }], 1);
+      }
+      if (Array.isArray(br.tiles)) {
+        for (let j = 0; j < br.tiles.length; j++) {
+          const t = br.tiles[j];
+          if (t && Number.isFinite(t.tx) && Number.isFinite(t.tz)) {
+            reserveTarget.add(t.tz * MAP_SIZE + t.tx);
+          }
+        }
       }
     }
   }
@@ -1231,6 +1288,524 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
     const spec = pickBlockProp(tx, tz);
     addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
   }
+
+  if (anchorClearSet.size > 0) {
+    let writeIdx = 0;
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      const tile = map.worldToTile(p.x, p.z);
+      if (!anchorClearSet.has(tile.tz * MAP_SIZE + tile.tx)) {
+        props[writeIdx++] = p;
+      }
+    }
+    props.length = writeIdx;
+  }
+}
+
+function buildBridgeDescriptor(map, id, ax, az, bx, bz, halfWidth = 1.6, preferEnd = 0, usedCrystalSet = null) {
+  const { biomes, walkGrid, spawns, salvageNodes } = map;
+  const minX = clamp(Math.floor(Math.min(ax, bx) - halfWidth - 1), 2, MAP_SIZE - 3);
+  const maxX = clamp(Math.ceil(Math.max(ax, bx) + halfWidth + 1), 2, MAP_SIZE - 3);
+  const minZ = clamp(Math.floor(Math.min(az, bz) - halfWidth - 1), 2, MAP_SIZE - 3);
+  const maxZ = clamp(Math.ceil(Math.max(az, bz) + halfWidth + 1), 2, MAP_SIZE - 3);
+
+  const tiles = [];
+  const tileSet = new Set();
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
+      if (distToSegment(tx, tz, ax, az, bx, bz) > halfWidth) continue;
+      const idx = tz * MAP_SIZE + tx;
+      if (biomes[idx] !== BIOME.ASPHALT || walkGrid[idx] !== 1) continue;
+      if (usedCrystalSet && usedCrystalSet.has(idx)) continue;
+      let nearSalvage = false;
+      for (let i = 0; i < salvageNodes.length; i++) {
+        if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) <= 3.0) {
+          nearSalvage = true;
+          break;
+        }
+      }
+      if (nearSalvage) continue;
+      tiles.push({ tx, tz });
+      tileSet.add(idx);
+    }
+  }
+  if (tiles.length < 4) return null;
+
+  const dx = bx - ax;
+  const dz = bz - az;
+  const spanLen = Math.hypot(dx, dz) || 1;
+  const ux = dx / spanLen;
+  const uz = dz / spanLen;
+  const axis = Math.abs(dx) >= Math.abs(dz) * 1.4
+    ? 'x'
+    : Math.abs(dz) >= Math.abs(dx) * 1.4
+      ? 'z'
+      : 'diag';
+  const cx = clamp(Math.round((ax + bx) * 0.5), 4, MAP_SIZE - 5);
+  const cz = clamp(Math.round((az + bz) * 0.5), 4, MAP_SIZE - 5);
+
+  const endOrder = preferEnd % 2 === 0 ? [[ax, az, -ux, -uz], [bx, bz, ux, uz]] : [[bx, bz, ux, uz], [ax, az, -ux, -uz]];
+  let kioskTx = null;
+  let kioskTz = null;
+  for (const [ex, ez, ox, oz] of endOrder) {
+    for (let step = 1; step <= 6 && kioskTx === null; step++) {
+      for (const side of [0, 1, -1, 2, -2]) {
+        const kx = clamp(Math.round(ex + ox * step - oz * side), 4, MAP_SIZE - 5);
+        const kz = clamp(Math.round(ez + oz * step + ox * side), 4, MAP_SIZE - 5);
+        const kIdx = kz * MAP_SIZE + kx;
+        if (walkGrid[kIdx] !== 1 || biomes[kIdx] === BIOME.SEEP) continue;
+        if (tileSet.has(kIdx)) continue;
+        if (isInsideSpawnBuildZone(kx, kz, spawns)) continue;
+        if (usedCrystalSet && usedCrystalSet.has(kIdx)) continue;
+        let nearSalv = false;
+        for (let i = 0; i < salvageNodes.length; i++) {
+          if (Math.hypot(kx - salvageNodes[i].tx, kz - salvageNodes[i].tz) <= 3.5) {
+            nearSalv = true;
+            break;
+          }
+        }
+        if (nearSalv) continue;
+        kioskTx = kx;
+        kioskTz = kz;
+        break;
+      }
+    }
+    if (kioskTx !== null) break;
+  }
+
+  if (kioskTx === null) {
+    kioskTx = clamp(Math.round(ax), 4, MAP_SIZE - 5);
+    kioskTz = clamp(Math.round(az), 4, MAP_SIZE - 5);
+    const fallbackIdx = kioskTz * MAP_SIZE + kioskTx;
+    if (walkGrid[fallbackIdx] !== 1) return null;
+  }
+
+  const centerWorld = map.tileToWorld(cx, cz);
+  const kioskWorld = map.tileToWorld(kioskTx, kioskTz);
+  return {
+    id,
+    tx: cx,
+    tz: cz,
+    x: centerWorld.x,
+    z: centerWorld.z,
+    length: Math.max(4, Math.round(spanLen)),
+    axis,
+    kioskTx,
+    kioskTz,
+    kioskX: kioskWorld.x,
+    kioskZ: kioskWorld.z,
+    tiles,
+  };
+}
+
+function buildMapBridges(map, usedCrystalSet, extraHints = {}) {
+  const specs = [];
+  if (Array.isArray(extraHints.explicitBridges) && extraHints.explicitBridges.length > 0) {
+    specs.push(...extraHints.explicitBridges);
+  } else if (map.id === 'rustbasin') {
+    specs.push(
+      [37, 45, 51, 33, 1.5],
+      [63, 81, 81, 63, 1.5],
+      [92, 110, 106, 98, 1.5]
+    );
+  } else if (map.id === 'bridgehead') {
+    specs.push(
+      [25, 45, 45, 25, 1.5],
+      [98, 118, 118, 98, 1.5],
+      [45, 99, 62, 82, 1.5],
+      [82, 62, 99, 45, 1.5]
+    );
+  } else if (map.id === 'slag_delta') {
+    for (const deg of [90, 210, 330]) {
+      const rad = (deg * Math.PI) / 180;
+      const ux = Math.cos(rad);
+      const uz = Math.sin(rad);
+      const px = -uz;
+      const pz = ux;
+      for (const r of [22, 46]) {
+        const cx = 72 + ux * r;
+        const cz = 72 + uz * r;
+        specs.push([
+          Math.round(cx - px * 6),
+          Math.round(cz - pz * 6),
+          Math.round(cx + px * 6),
+          Math.round(cz + pz * 6),
+          1.6,
+        ]);
+      }
+    }
+  } else if (map.id === 'fourway_overpass') {
+    specs.push(
+      [63, 44.5, 81, 44.5, 1.5],
+      [63, 100.5, 81, 100.5, 1.5],
+      [44.5, 63, 44.5, 81, 1.5],
+      [100.5, 63, 100.5, 81, 1.5]
+    );
+  } else if (map.id === 'grand_causeway') {
+    for (const bz of [25, 49, 95, 118]) {
+      specs.push([56, bz - 0.5, 87, bz - 0.5, 1.5]);
+    }
+  } else if (map.id === 'spire_citadel_hex') {
+    for (let i = 0; i < map.spawns.length; i++) {
+      const s = map.spawns[i];
+      const dx = 72 - s.tx;
+      const dz = 72 - s.tz;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      specs.push([
+        Math.round(72 - ux * 29),
+        Math.round(72 - uz * 29),
+        Math.round(72 - ux * 16),
+        Math.round(72 - uz * 16),
+        1.6,
+      ]);
+    }
+  } else if (map.id === 'procedural' && map.proceduralConfig?.waterLevel && map.proceduralConfig.waterLevel !== 'dry') {
+    const midAngles = extraHints.midAngles || [];
+    const ringR = 32;
+    for (let i = 0; i < midAngles.length; i++) {
+      const ang = midAngles[i];
+      const ux = Math.cos(ang);
+      const uz = Math.sin(ang);
+      const px = -uz;
+      const pz = ux;
+      const cx = 72 + ux * ringR;
+      const cz = 72 + uz * ringR;
+      specs.push([
+        Math.round(cx - px * 6),
+        Math.round(cz - pz * 6),
+        Math.round(cx + px * 6),
+        Math.round(cz + pz * 6),
+        1.6,
+      ]);
+    }
+  }
+
+  const bridges = [];
+  for (let i = 0; i < specs.length; i++) {
+    const [ax, az, bx, bz, hw] = specs[i];
+    const br = buildBridgeDescriptor(map, `bridge_${bridges.length}`, ax, az, bx, bz, hw ?? 1.6, i, usedCrystalSet);
+    if (br) bridges.push(br);
+  }
+  return bridges;
+}
+
+function attachExpansionFeatures(map, rng, usedCrystalSet, extraHints = {}) {
+  const { biomes, heights, walkGrid, spawns, salvageNodes, seepNodes } = map;
+
+  const bridges = buildMapBridges(map, usedCrystalSet, extraHints);
+  const bridgeTileSet = new Set();
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    for (let j = 0; j < br.tiles.length; j++) {
+      bridgeTileSet.add(br.tiles[j].tz * MAP_SIZE + br.tiles[j].tx);
+    }
+  }
+
+  const placedPoints = [];
+  for (let i = 0; i < bridges.length; i++) {
+    placedPoints.push({ tx: bridges[i].kioskTx, tz: bridges[i].kioskTz, r: 2.5 });
+  }
+
+  const isFlat3x3 = (tx, tz, maxDiff = 0.55) => {
+    let minH = Infinity;
+    let maxH = -Infinity;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = tx + dx;
+        const nz = tz + dz;
+        if (nx < 1 || nx >= MAP_SIZE - 1 || nz < 1 || nz >= MAP_SIZE - 1) return false;
+        const nIdx = nz * MAP_SIZE + nx;
+        if (walkGrid[nIdx] !== 1) return false;
+        const h = heights[nIdx];
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+    }
+    return (maxH - minH) <= maxDiff;
+  };
+
+  const canUseTile = (tx, tz, opts = {}) => {
+    if (tx < 5 || tx > MAP_SIZE - 6 || tz < 5 || tz > MAP_SIZE - 6) return false;
+    const idx = tz * MAP_SIZE + tx;
+    if (walkGrid[idx] !== 1) return false;
+    if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
+    const minSpawnDist = opts.minSpawnDist ?? 11.0;
+    if (minDistToSpawns(tx, tz, spawns) < minSpawnDist) return false;
+    if (usedCrystalSet && usedCrystalSet.has(idx)) return false;
+    if (!opts.allowOnBridge && bridgeTileSet.has(idx)) return false;
+
+    for (let i = 0; i < salvageNodes.length; i++) {
+      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) < 4.5) return false;
+    }
+    for (let i = 0; i < seepNodes.length; i++) {
+      if (Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) < 3.6) return false;
+    }
+    if (opts.requireAsphalt && biomes[idx] !== BIOME.ASPHALT) return false;
+    if (opts.avoidAsphalt && biomes[idx] === BIOME.ASPHALT) return false;
+    if (opts.avoidMarsh && biomes[idx] === BIOME.MARSH) return false;
+    if (opts.minHeight !== undefined && heights[idx] < opts.minHeight) return false;
+    if (opts.requireFlat && !isFlat3x3(tx, tz)) return false;
+
+    const minPeerDist = opts.minPeerDist ?? 5.5;
+    for (let i = 0; i < placedPoints.length; i++) {
+      const p = placedPoints[i];
+      const dReq = Math.max(minPeerDist, p.r || 0);
+      if (Math.hypot(tx - p.tx, tz - p.tz) < dReq) return false;
+    }
+    return true;
+  };
+
+  const placeAnchor = (targetTx, targetTz, opts = {}) => {
+    const cx = clamp(Math.round(targetTx), 6, MAP_SIZE - 7);
+    const cz = clamp(Math.round(targetTz), 6, MAP_SIZE - 7);
+    const maxR = opts.maxSearch ?? 24;
+    const passes = [
+      opts,
+      { ...opts, avoidAsphalt: false, avoidMarsh: false, requireFlat: false, minHeight: undefined },
+      { minSpawnDist: 9.5, minPeerDist: 3.0, allowOnBridge: opts.allowOnBridge },
+    ];
+    for (let pIdx = 0; pIdx < passes.length; pIdx++) {
+      const passOpts = passes[pIdx];
+      for (let r = 0; r <= maxR; r++) {
+        for (let dz = -r; dz <= r; dz++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+            const tx = cx + dx;
+            const tz = cz + dz;
+            if (!canUseTile(tx, tz, passOpts)) continue;
+            placedPoints.push({ tx, tz, r: opts.reserveRadius ?? 3.5 });
+            const w = map.tileToWorld(tx, tz);
+            return { tx, tz, x: w.x, z: w.z };
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  const pCount = spawns.length;
+  const cx = 72;
+  const cz = 72;
+
+  // 1. Sacred Resonator Sites (3 central elevated/plaza pads)
+  const sacredTargets = Array.isArray(extraHints.explicitSacred)
+    ? extraHints.explicitSacred
+    : [
+      [cx, cz - 10],
+      [cx - 10, cz + 8],
+      [cx + 10, cz + 8],
+    ];
+  const sacredSites = [];
+  for (let i = 0; i < sacredTargets.length; i++) {
+    const [tx, tz] = sacredTargets[i];
+    const pt = placeAnchor(tx, tz, {
+      minPeerDist: 8.0,
+      reserveRadius: 4.5,
+      avoidMarsh: true,
+      requireFlat: true,
+      minHeight: extraHints.sacredMinHeight,
+    });
+    if (pt) {
+      sacredSites.push({ id: `sacred_${i}`, ...pt, radius: 4.0 });
+    }
+  }
+
+  // 2. 4 Distinct Neutral Tech Landmarks
+  const landmarkKinds = ['overwatch_spire', 'nano_gantry', 'skydrop_pad', 'geo_reactor'];
+  const defaultLandmarkTargets = map.id === 'blackout_megaplex'
+    ? [[72, 54], [42, 72], [101, 72], [72, 90]]
+    : [[46, 46], [97, 97], [97, 46], [46, 97]];
+  const landmarkTargets = extraHints.explicitLandmarks || defaultLandmarkTargets;
+  const techLandmarks = [];
+  for (let i = 0; i < landmarkKinds.length; i++) {
+    const kind = landmarkKinds[i];
+    const [tx, tz] = landmarkTargets[i];
+    const pt = placeAnchor(tx, tz, {
+      minPeerDist: 8.0,
+      reserveRadius: 4.5,
+      avoidAsphalt: true,
+      avoidMarsh: true,
+      requireFlat: true,
+    });
+    if (pt) {
+      techLandmarks.push({ id: kind, type: kind, kind, ...pt });
+    }
+  }
+
+  // 3. Singularity Relic Spawns (3-5 balanced mid-map coords; 5 on orbital_graveyard)
+  const relicTargets = Array.isArray(extraHints.explicitRelics)
+    ? extraHints.explicitRelics
+    : pCount <= 3
+      ? [[cx, cz], [cx - 20, cz - 20], [cx + 20, cz + 20]]
+      : [[cx, cz], [cx - 22, cz], [cx + 22, cz], [cx, cz - 22], [cx, cz + 22]].slice(0, pCount >= 6 ? 5 : 4);
+  const relicSpawns = [];
+  for (let i = 0; i < relicTargets.length; i++) {
+    const [tx, tz] = relicTargets[i];
+    const pt = placeAnchor(tx, tz, {
+      minPeerDist: 6.5,
+      reserveRadius: 3.5,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      relicSpawns.push({ id: `relic_${i}`, ...pt });
+    }
+  }
+
+  // 4. Guarded Corporate Vaults (4-6 coords; island vaults on shattered_causeway)
+  const vaultTargets = Array.isArray(extraHints.explicitVaults)
+    ? extraHints.explicitVaults
+    : pCount >= 6
+      ? [[34, 34], [109, 109], [34, 109], [109, 34], [72, 24], [72, 119]]
+      : pCount === 4
+        ? [[34, 72], [109, 72], [72, 34], [72, 109], [48, 96]]
+        : [[34, 72], [109, 72], [72, 34], [72, 109]];
+  const vaultSpawns = [];
+  for (let i = 0; i < vaultTargets.length; i++) {
+    const [tx, tz] = vaultTargets[i];
+    const pt = placeAnchor(tx, tz, {
+      minPeerDist: 7.5,
+      reserveRadius: 4.0,
+      avoidMarsh: true,
+      requireFlat: true,
+    });
+    if (pt) {
+      vaultSpawns.push({ id: `vault_${i}`, ...pt });
+    }
+  }
+
+  // 5. Maglev Freight Route & Waystations (closed loop + 2-4 waystations)
+  const rawRoute = Array.isArray(extraHints.explicitMaglev)
+    ? extraHints.explicitMaglev
+    : [
+      [72, 30], [98, 36], [112, 54], [112, 90],
+      [98, 108], [72, 114], [46, 108], [32, 90],
+      [32, 54], [46, 36],
+    ];
+  const maglevRoute = rawRoute.map(([rtx, rtz]) => {
+    const tx = clamp(Math.round(rtx), 6, MAP_SIZE - 7);
+    const tz = clamp(Math.round(rtz), 6, MAP_SIZE - 7);
+    const w = map.tileToWorld(tx, tz);
+    return { tx, tz, x: w.x, z: w.z };
+  });
+
+  const waystationSpecs = Array.isArray(extraHints.explicitWaystations)
+    ? extraHints.explicitWaystations
+    : pCount <= 2
+      ? [[72, 30, 0], [72, 114, 5]]
+      : pCount === 3
+        ? [[72, 30, 0], [112, 90, 3], [32, 90, 7]]
+        : [[72, 30, 0], [112, 72, 2], [72, 114, 5], [32, 72, 8]];
+  const waystations = [];
+  for (let i = 0; i < waystationSpecs.length; i++) {
+    const [wtx, wtz, rIdx] = waystationSpecs[i];
+    const pt = placeAnchor(wtx, wtz, {
+      minPeerDist: 7.0,
+      reserveRadius: 4.0,
+      requireFlat: true,
+    });
+    if (pt) {
+      waystations.push({ id: `waystation_${i}`, ...pt, routeIndex: rIdx ?? i });
+    }
+  }
+
+  // 6. Garrison Urban Strongpoints (4-6)
+  const garrisonTargets = Array.isArray(extraHints.explicitGarrisons)
+    ? extraHints.explicitGarrisons
+    : pCount >= 4 || map.id === 'maglev_ringline'
+      ? [[40, 56], [103, 87], [56, 103], [87, 40], [56, 40], [87, 103]]
+      : [[40, 56], [103, 87], [56, 103], [87, 40]];
+  const garrisons = [];
+  for (let i = 0; i < garrisonTargets.length; i++) {
+    const [gtx, gtz] = garrisonTargets[i];
+    const pt = placeAnchor(gtx, gtz, {
+      minPeerDist: 6.5,
+      reserveRadius: 3.5,
+      avoidAsphalt: true,
+      avoidMarsh: true,
+      requireFlat: true,
+    });
+    if (pt) {
+      garrisons.push({
+        id: `garrison_${i}`,
+        type: i % 2 === 0 ? 'garrison_strongpoint' : 'precinct_bunker',
+        ...pt,
+        maxOccupants: 4,
+      });
+    }
+  }
+
+  // 7. Collapsible Urban Chokepoints (2-4 avenue gantry/arch tiles)
+  const chokeTargets = [
+    [44, 72, 'z'],
+    [99, 72, 'z'],
+    [72, 44, 'x'],
+    [72, 99, 'x'],
+  ].slice(0, pCount >= 4 ? 4 : 3);
+  const collapsibleChokes = [];
+  for (let i = 0; i < chokeTargets.length; i++) {
+    const [ctx, ctz, axis] = chokeTargets[i];
+    const pt = placeAnchor(ctx, ctz, {
+      minPeerDist: 8.0,
+      reserveRadius: 3.0,
+      requireAsphalt: true,
+      allowOnBridge: false,
+    });
+    if (pt) {
+      const tiles = [];
+      for (let off = -1; off <= 1; off++) {
+        const ttx = axis === 'z' ? pt.tx : pt.tx + off;
+        const ttz = axis === 'z' ? pt.tz + off : pt.tz;
+        if (ttx >= 2 && ttx < MAP_SIZE - 2 && ttz >= 2 && ttz < MAP_SIZE - 2 && walkGrid[ttz * MAP_SIZE + ttx] === 1) {
+          tiles.push({ tx: ttx, tz: ttz });
+        }
+      }
+      if (tiles.length === 0) tiles.push({ tx: pt.tx, tz: pt.tz });
+      collapsibleChokes.push({
+        id: `choke_${i}`,
+        type: i % 2 === 0 ? 'collapsible_gantry' : 'holo_arch',
+        ...pt,
+        axis,
+        tiles,
+      });
+    }
+  }
+
+  // 8. Outskirts & Median Supply Caches (8-14 coords)
+  const featRng = new SeededRNG((map.seed ^ 0x9e3779b9) >>> 0);
+  const cacheTargets = [
+    [22, 54], [22, 89], [121, 54], [121, 89],
+    [54, 22], [89, 22], [54, 121], [89, 121],
+    [36, 72], [107, 72], [72, 36], [72, 107],
+  ];
+  const cacheSpawns = [];
+  const cacheTargetCount = pCount >= 4 ? 12 : 10;
+  for (let i = 0; i < cacheTargets.length && cacheSpawns.length < cacheTargetCount; i++) {
+    const [stx, stz] = cacheTargets[i];
+    const jx = stx + featRng.int(-3, 3);
+    const jz = stz + featRng.int(-3, 3);
+    const pt = placeAnchor(jx, jz, {
+      minPeerDist: 5.5,
+      reserveRadius: 2.5,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      cacheSpawns.push({ id: `cache_${cacheSpawns.length}`, ...pt });
+    }
+  }
+
+  map.relicSpawns = relicSpawns;
+  map.cacheSpawns = cacheSpawns;
+  map.vaultSpawns = vaultSpawns;
+  map.techLandmarks = techLandmarks;
+  map.maglevRoute = maglevRoute;
+  map.waystations = waystations;
+  map.bridges = bridges;
+  map.garrisons = garrisons;
+  map.sacredSites = sacredSites;
+  map.collapsibleChokes = collapsibleChokes;
 }
 
 export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
@@ -1248,6 +1823,10 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
   }
 
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
+  const expansionMeta = EXPANSION_MAP_BY_ID[id] || null;
+  const reqPlayers = [2, 3, 4, 6].includes(Number(extraOpts?.players))
+    ? Number(extraOpts.players)
+    : (expansionMeta?.players || null);
   const rawSeed = (customSeed && typeof customSeed === 'object') ? customSeed.seed : customSeed;
   const seed = rawSeed !== undefined ? normalizeSeed(rawSeed, MAP_SEEDS[id]) : MAP_SEEDS[id];
   const rng = new SeededRNG(seed);
@@ -1275,6 +1854,8 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
   let baseHeight = 2.0;
   let theme = 'megacity';
   let roadGridLines = [22, 44, 66, 88, 110, 128];
+  let preserveRoadElevation = false;
+  const expansionHints = {};
 
   if (id === 'rustbasin') {
     theme = 'wasteland';
@@ -2044,7 +2625,7 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
       seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 40), tz: Math.round(72 + Math.sin(rad) * 40), variant: 1 });
       salvageNodes.push({ tx: Math.round(72 + Math.cos(rad) * 34), tz: Math.round(72 + Math.sin(rad) * 34) });
     }
-  } else {
+  } else if (id === 'grand_causeway') {
     // 'grand_causeway' — 6P Acid Marsh 3v3 Split Theater (3 West vs 3 East across bridged acid canal)
     theme = 'acid_marsh';
     baseHeight = 0.26;
@@ -2124,6 +2705,447 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
       { tx: 91, tz: 72 },
       { tx: 91, tz: 118 }
     );
+  } else if (id === 'orbital_graveyard') {
+    // Expansion 1: Orbital Graveyard (2P/4P default 4P) — pre-Fracture dreadnought crater spine, 5 Singularity Cores, Starfire pockets
+    theme = 'voltaic_caldera';
+    baseHeight = 0.65;
+    preserveRoadElevation = true;
+    const pCount = reqPlayers || 4;
+    if (pCount === 2) {
+      spawns = [
+        { tx: 18, tz: 125 },
+        { tx: 125, tz: 18 },
+      ];
+    } else if (pCount === 4) {
+      spawns = [
+        { tx: 20, tz: 123 },
+        { tx: 123, tz: 20 },
+        { tx: 20, tz: 20 },
+        { tx: 123, tz: 123 },
+      ];
+    } else {
+      spawns = computeRegularSpawns(pCount, 55, 150);
+    }
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        const dCenter = Math.hypot(tx - 72, tz - 72);
+        const warpZ = (fbm2D(tx * 0.05, tz * 0.05, seed + 41) - 0.5) * 3.2;
+        const inTrenchX = tx >= 20 && tx <= 123;
+        const dTrench = Math.abs(tz - 72 + warpZ);
+        if (inTrenchX && dTrench < 8.0) {
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = -0.32 + (n - 0.5) * 0.16;
+          moisture[idx] = 0.44;
+        } else if (inTrenchX && dTrench >= 8.0 && dTrench < 10.6) {
+          // Upturned dreadnought trench rim ridges (broken cleanly at bridge crossings)
+          biomes[idx] = BIOME.CLIFF;
+          heights[idx] = 1.65;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else {
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = (n - 0.5) * 0.36 + smoothstep(26, 60, dCenter) * 0.55;
+          moisture[idx] = 0.20;
+        }
+      }
+    }
+
+    // 3 glowing reactor impact craters inside the dreadnought spine
+    for (const cx of [44, 72, 100]) {
+      paintSeepStream([[cx - 2, 72], [cx + 2, 72]], 3.8, 6.2, biomes, heights, moisture, walkGrid, buildGrid, seed + cx);
+    }
+
+    // Outer caldera cliff mesas framing flanks
+    for (const [cx, cz, cr] of [[10, 72, 5.2], [133, 72, 5.2], [72, 10, 5.5], [72, 133, 5.5]]) {
+      paintCliffMesa(cx, cz, cr, 2.5, biomes, heights, walkGrid, buildGrid, seed + cx + cz, spawns);
+    }
+
+    // Dreadnought crossing causeway bridges + perimeter ring & spawn spokes
+    for (const bx of [44, 72, 100]) {
+      paintAsphaltPolyline([[bx - 0.5, 59], [bx - 0.5, 85]], 1.25, biomes, heights, walkGrid, buildGrid, 0.25);
+    }
+    paintRingRoad(72, 72, 46, 1.05, 28, biomes, heights, walkGrid, buildGrid, 0.52);
+    paintRingRoad(72, 72, 24, 1.0, 20, biomes, heights, walkGrid, buildGrid, 0.25);
+    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0);
+
+    // Starfire Vitrix pockets (variant: 3) along the dreadnought spine + Voltaic outer fields
+    seepNodes.push(
+      { tx: 58, tz: 72, variant: 3 },
+      { tx: 86, tz: 72, variant: 3 },
+      { tx: 72, tz: 56, variant: 3 },
+      { tx: 72, tz: 88, variant: 3 },
+      { tx: 34, tz: 48, variant: 2 },
+      { tx: 109, tz: 95, variant: 2 },
+      { tx: 34, tz: 95, variant: 2 },
+      { tx: 109, tz: 48, variant: 2 }
+    );
+    salvageNodes.push(
+      { tx: 32, tz: 72 },
+      { tx: 111, tz: 72 },
+      { tx: 56, tz: 36 },
+      { tx: 87, tz: 107 },
+      { tx: 56, tz: 107 },
+      { tx: 87, tz: 36 }
+    );
+    expansionHints.explicitBridges = [
+      [43.5, 64, 43.5, 80, 1.6],
+      [71.5, 64, 71.5, 80, 1.6],
+      [99.5, 64, 99.5, 80, 1.6],
+    ];
+    expansionHints.explicitRelics = [
+      [72, 72],
+      [44, 62],
+      [100, 82],
+      [58, 84],
+      [86, 60],
+    ];
+  } else if (id === 'maglev_ringline') {
+    // Expansion 2: Maglev Ringline (4P/6P default 4P) — multi-district city encircled by elevated Maglev Freight Loop + 4 Waystations
+    theme = 'megacity';
+    baseHeight = 0.22;
+    preserveRoadElevation = true;
+    const pCount = reqPlayers || 4;
+    if (pCount === 2) {
+      spawns = [{ tx: 18, tz: 125 }, { tx: 125, tz: 18 }];
+    } else if (pCount === 4) {
+      spawns = [
+        { tx: 18, tz: 125 },
+        { tx: 125, tz: 18 },
+        { tx: 18, tz: 18 },
+        { tx: 125, tz: 125 },
+      ];
+    } else {
+      spawns = computeRegularSpawns(pCount, 55, 150);
+    }
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        heights[idx] = (n - 0.5) * 0.22;
+        biomes[idx] = BIOME.DIRT;
+        moisture[idx] = 0.14;
+      }
+    }
+
+    // Elevated Maglev Freight Ring embankment & track corridor (r ~ 36 octagonal loop)
+    const maglevPts = [
+      [72, 34], [98, 44], [108, 72], [98, 100],
+      [72, 110], [46, 100], [36, 72], [46, 44],
+    ];
+    const maglevClosed = [...maglevPts, maglevPts[0]];
+    paintAsphaltPolyline(maglevClosed, 2.2, biomes, heights, walkGrid, buildGrid, 0.72);
+    // Gentle sloped outer/inner shoulders along the maglev embankment
+    for (let tz = 28; tz <= 116; tz++) {
+      for (let tx = 28; tx <= 116; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        if (biomes[idx] === BIOME.ASPHALT) continue;
+        let minD = Infinity;
+        for (let i = 0; i < maglevPts.length; i++) {
+          const [ax, az] = maglevPts[i];
+          const [bx, bz] = maglevPts[(i + 1) % maglevPts.length];
+          const d = distToSegment(tx, tz, ax, az, bx, bz);
+          if (d < minD) minD = d;
+        }
+        if (minD < 4.5) {
+          heights[idx] = lerp(0.72, 0.16, (minD - 2.2) / 2.3);
+        }
+      }
+    }
+
+    // 4 dedicated Waystation plazas at N/E/S/W of the loop
+    const wsCoords = [[72, 34], [108, 72], [72, 110], [36, 72]];
+    for (const [wx, wz] of wsCoords) {
+      paintDisk(biomes, wx, wz, 3.6, BIOME.ASPHALT);
+      paintDisk(heights, wx, wz, 3.6, 0.72);
+      paintDisk(walkGrid, wx, wz, 3.6, 1);
+    }
+
+    // Coolant basins inside the 4 urban quadrants + orthogonal boulevards
+    paintSeepStream([[52, 52], [57, 57]], 1.8, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 1);
+    paintSeepStream([[91, 52], [86, 57]], 1.8, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 2);
+    paintSeepStream([[52, 91], [57, 86]], 1.8, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 3);
+    paintSeepStream([[91, 91], [86, 86]], 1.8, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 4);
+
+    paintAsphaltPolyline([[12, 71.5], [131, 71.5]], 1.0, biomes, heights, walkGrid, buildGrid, null);
+    paintAsphaltPolyline([[71.5, 12], [71.5, 131]], 1.0, biomes, heights, walkGrid, buildGrid, null);
+    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, null, 2.6);
+
+    seepNodes.push(
+      { tx: 60, tz: 60, variant: 2 },
+      { tx: 83, tz: 83, variant: 2 },
+      { tx: 60, tz: 83, variant: 2 },
+      { tx: 83, tz: 60, variant: 2 },
+      { tx: 72, tz: 20, variant: 1 },
+      { tx: 72, tz: 123, variant: 1 },
+      { tx: 20, tz: 72, variant: 1 },
+      { tx: 123, tz: 72, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 46, tz: 72 },
+      { tx: 97, tz: 72 },
+      { tx: 72, tz: 46 },
+      { tx: 72, tz: 97 },
+      { tx: 34, tz: 34 },
+      { tx: 109, tz: 109 }
+    );
+    expansionHints.explicitMaglev = maglevPts;
+    expansionHints.explicitWaystations = [
+      [72, 34, 0],
+      [108, 72, 2],
+      [72, 110, 4],
+      [36, 72, 6],
+    ];
+    expansionHints.explicitGarrisons = [
+      [54, 48], [89, 95], [54, 95], [89, 48], [48, 72], [95, 72],
+    ];
+  } else if (id === 'shattered_causeway') {
+    // Expansion 3: Shattered Causeway (2P/4P default 2P) — 5 destructible bridges over wide glowing acid sea + island vaults
+    theme = 'acid_marsh';
+    baseHeight = 0.30;
+    const pCount = reqPlayers || 2;
+    if (pCount === 2) {
+      spawns = [
+        { tx: 18, tz: 72 },
+        { tx: 125, tz: 72 },
+      ];
+    } else if (pCount === 3) {
+      spawns = [
+        { tx: 20, tz: 118 },
+        { tx: 123, tz: 72 },
+        { tx: 20, tz: 25 },
+      ];
+    } else if (pCount === 4) {
+      spawns = [
+        { tx: 20, tz: 118 },
+        { tx: 123, tz: 25 },
+        { tx: 20, tz: 25 },
+        { tx: 123, tz: 118 },
+      ];
+    } else {
+      spawns = [
+        { tx: 20, tz: 118 },
+        { tx: 123, tz: 25 },
+        { tx: 18, tz: 72 },
+        { tx: 125, tz: 72 },
+        { tx: 20, tz: 25 },
+        { tx: 123, tz: 118 },
+      ];
+    }
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        const warp = (fbm2D(tx * 0.04, tz * 0.04, seed + 61) - 0.5) * 4.5;
+        const dSea = Math.abs(tx - 72 + warp);
+        if (dSea < 13.5) {
+          biomes[idx] = BIOME.SEEP;
+          heights[idx] = -0.95;
+          moisture[idx] = 1.0;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (dSea < 19.5) {
+          biomes[idx] = BIOME.MARSH;
+          heights[idx] = -0.22;
+          moisture[idx] = clamp(1.0 - (dSea - 13.5) / 6.5, 0.58, 0.96);
+          buildGrid[idx] = 0;
+        } else {
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = (n - 0.5) * 0.32;
+          moisture[idx] = clamp(0.55 - (dSea - 19.5) * 0.03, 0.14, 0.55);
+        }
+      }
+    }
+
+    // 4 fortified mid-sea Vault Islands alternating piers to West & East shores (never creating a dry bypass)
+    const islandSpecs = [
+      { cx: 72, cz: 36, shoreX: 54 },
+      { cx: 72, cz: 60, shoreX: 89 },
+      { cx: 72, cz: 84, shoreX: 54 },
+      { cx: 72, cz: 108, shoreX: 89 },
+    ];
+    for (const isl of islandSpecs) {
+      paintDisk(biomes, isl.cx, isl.cz, 5.2, BIOME.DIRT);
+      paintDisk(heights, isl.cx, isl.cz, 5.2, 0.30);
+      paintDisk(walkGrid, isl.cx, isl.cz, 5.2, 1);
+      paintDisk(buildGrid, isl.cx, isl.cz, 5.2, 0);
+      paintAsphaltPolyline([[isl.shoreX, isl.cz], [isl.cx, isl.cz]], 1.1, biomes, heights, walkGrid, buildGrid, 0.30);
+    }
+
+    // 5 major destructible East-West highway causeway bridges across the acid sea
+    const bridgeRows = [24, 48, 72, 96, 120];
+    for (const bz of bridgeRows) {
+      paintAsphaltPolyline([[24, bz - 0.5], [119, bz - 0.5]], 1.25, biomes, heights, walkGrid, buildGrid, 0.32);
+    }
+    // West & East coastal supply highways linking all 5 bridgeheads and spawns
+    paintAsphaltPolyline([[32, 18], [32, 125]], 1.05, biomes, heights, walkGrid, buildGrid, 0.32);
+    paintAsphaltPolyline([[111, 18], [111, 125]], 1.05, biomes, heights, walkGrid, buildGrid, 0.32);
+    for (const s of spawns) {
+      const targetX = s.tx < 72 ? 32 : 111;
+      paintAsphaltPolyline([[s.tx, s.tz], [targetX, s.tz]], 1.05, biomes, heights, walkGrid, buildGrid, 0.32);
+    }
+
+    seepNodes.push(
+      { tx: 46, tz: 36, variant: 2 },
+      { tx: 97, tz: 36, variant: 2 },
+      { tx: 46, tz: 108, variant: 2 },
+      { tx: 97, tz: 108, variant: 2 },
+      { tx: 42, tz: 72, variant: 1 },
+      { tx: 101, tz: 72, variant: 1 },
+      { tx: 38, tz: 54, variant: 1 },
+      { tx: 105, tz: 89, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 46, tz: 24 },
+      { tx: 97, tz: 24 },
+      { tx: 46, tz: 120 },
+      { tx: 97, tz: 120 },
+      { tx: 48, tz: 72 },
+      { tx: 95, tz: 72 }
+    );
+    expansionHints.explicitBridges = bridgeRows.map((bz) => [56, bz - 0.5, 87, bz - 0.5, 1.6]);
+    expansionHints.explicitVaults = islandSpecs.map((isl) => [isl.cx, isl.cz]);
+  } else if (id === 'resonator_spire') {
+    // Expansion 4: Resonator Spire (3P/6P default 6P) — terraced hill climbing to 3 central elevated Sacred Resonators for KOTH
+    theme = 'voltaic_caldera';
+    baseHeight = 0.45;
+    preserveRoadElevation = true;
+    const pCount = reqPlayers || 6;
+    const angleOff = (pCount === 3 || pCount === 6) ? 150 : 135;
+    spawns = computeRegularSpawns(pCount, 56, angleOff);
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const dCenter = Math.hypot(tx - 72, tz - 72);
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        if (dCenter < 20.0) {
+          // Tier 3: Top Sacred Citadel Plateau
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = 2.05 + (n - 0.5) * 0.14;
+          moisture[idx] = 0.16;
+        } else if (dCenter < 22.8) {
+          // Upper cliff wall
+          biomes[idx] = BIOME.CLIFF;
+          heights[idx] = 2.15;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (dCenter < 37.0) {
+          // Tier 2: Middle Terrace Ring
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = 1.25 + (n - 0.5) * 0.18;
+          moisture[idx] = 0.18;
+        } else if (dCenter < 39.8) {
+          // Lower cliff wall
+          biomes[idx] = BIOME.CLIFF;
+          heights[idx] = 1.35;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else {
+          // Tier 1: Outer Foothills
+          biomes[idx] = BIOME.DIRT;
+          heights[idx] = 0.45 + (n - 0.5) * 0.24;
+          moisture[idx] = 0.20;
+        }
+      }
+    }
+
+    // 6 wide paved climb ramps from outer foothills -> mid terrace -> top Sacred Citadel
+    const rampCount = 6;
+    for (let i = 0; i < rampCount; i++) {
+      const rad = ((i * 60 + 30) * Math.PI) / 180;
+      const ux = Math.cos(rad);
+      const uz = Math.sin(rad);
+      const foot = [Math.round(72 + ux * 45), Math.round(72 + uz * 45)];
+      const mid = [Math.round(72 + ux * 31), Math.round(72 + uz * 31)];
+      const top = [Math.round(72 + ux * 16), Math.round(72 + uz * 16)];
+      paintAsphaltPolyline([foot, mid], 1.45, biomes, heights, walkGrid, buildGrid, (t) => lerp(0.45, 1.25, t));
+      paintAsphaltPolyline([mid, top], 1.45, biomes, heights, walkGrid, buildGrid, (t) => lerp(1.25, 2.05, t));
+    }
+    paintRingRoad(72, 72, 30, 1.05, 24, biomes, heights, walkGrid, buildGrid, 1.25);
+    paintRingRoad(72, 72, 15, 1.0, 18, biomes, heights, walkGrid, buildGrid, 2.05);
+    paintRingRoad(72, 72, 50, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.45);
+    for (const s of spawns) {
+      const dx = 72 - s.tx;
+      const dz = 72 - s.tz;
+      const len = Math.hypot(dx, dz) || 1;
+      const rim = [Math.round(72 - (dx / len) * 48), Math.round(72 - (dz / len) * 48)];
+      paintAsphaltPolyline([[s.tx, s.tz], rim], 1.1, biomes, heights, walkGrid, buildGrid, 0.45);
+    }
+
+    // 3 prominent elevated concrete pads for the 3 central Sacred Resonators
+    const sacredTargets = [[72, 62], [63, 77], [81, 77]];
+    for (const [sx, sz] of sacredTargets) {
+      paintDisk(biomes, sx, sz, 3.0, BIOME.ASPHALT);
+      paintDisk(heights, sx, sz, 3.0, 2.05);
+      paintDisk(walkGrid, sx, sz, 3.0, 1);
+    }
+
+    for (const deg of [0, 60, 120, 180, 240, 300]) {
+      const rad = (deg * Math.PI) / 180;
+      seepNodes.push({ tx: Math.round(72 + Math.cos(rad) * 48), tz: Math.round(72 + Math.sin(rad) * 48), variant: deg % 120 === 0 ? 2 : 1 });
+      salvageNodes.push({ tx: Math.round(72 + Math.cos(rad) * 30), tz: Math.round(72 + Math.sin(rad) * 30) });
+    }
+    expansionHints.explicitSacred = sacredTargets;
+    expansionHints.sacredMinHeight = 1.85;
+  } else if (id === 'blackout_megaplex') {
+    // Expansion 5: Blackout Megaplex (2P/4P default 2P) — neon-rain night map with Overwatch Sensor Spires & frequent Ion Storms
+    theme = 'megacity';
+    baseHeight = 0.18;
+    const pCount = reqPlayers || 2;
+    if (pCount === 2) {
+      spawns = [{ tx: 18, tz: 125 }, { tx: 125, tz: 18 }];
+    } else if (pCount === 4) {
+      spawns = [
+        { tx: 18, tz: 125 },
+        { tx: 125, tz: 18 },
+        { tx: 18, tz: 18 },
+        { tx: 125, tz: 125 },
+      ];
+    } else {
+      spawns = computeRegularSpawns(pCount, 54, 150);
+    }
+
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
+        heights[idx] = (n - 0.5) * 0.22;
+        biomes[idx] = BIOME.DIRT;
+        moisture[idx] = 0.20;
+      }
+    }
+
+    // Neon-acid industrial cooling pockets flanking the central Overwatch corridor
+    paintSeepStream([[34, 52], [38, 60]], 2.0, 4.6, biomes, heights, moisture, walkGrid, buildGrid, seed + 11);
+    paintSeepStream([[109, 91], [105, 83]], 2.0, 4.6, biomes, heights, moisture, walkGrid, buildGrid, seed + 17);
+    paintSeepStream([[52, 34], [60, 38]], 1.9, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 23);
+    paintSeepStream([[91, 109], [83, 105]], 1.9, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 29);
+
+    paintAsphaltPolyline([[12, 71.5], [131, 71.5]], 1.0, biomes, heights, walkGrid, buildGrid, 0.14);
+    paintAsphaltPolyline([[71.5, 12], [71.5, 131]], 1.0, biomes, heights, walkGrid, buildGrid, 0.14);
+    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.8);
+
+    seepNodes.push(
+      { tx: 56, tz: 56, variant: 2 },
+      { tx: 87, tz: 87, variant: 2 },
+      { tx: 56, tz: 87, variant: 1 },
+      { tx: 87, tz: 56, variant: 1 },
+      { tx: 30, tz: 90, variant: 1 },
+      { tx: 113, tz: 53, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 46, tz: 72 },
+      { tx: 97, tz: 72 },
+      { tx: 72, tz: 42 },
+      { tx: 72, tz: 101 },
+      { tx: 36, tz: 36 },
+      { tx: 107, tz: 107 }
+    );
   }
 
   const starterClusters = isLegacy2P
@@ -2133,7 +3155,7 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
     ]
     : computeStarterClusters(spawns);
 
-  paintCityRoadGrid(biomes, heights, walkGrid, buildGrid, spawns, seepNodes, salvageNodes, starterClusters, roadGridLines);
+  paintCityRoadGrid(biomes, heights, walkGrid, buildGrid, spawns, seepNodes, salvageNodes, starterClusters, roadGridLines, preserveRoadElevation);
   stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
 
   for (let i = 0; i < salvageNodes.length; i++) {
@@ -2145,7 +3167,8 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
       ensureCrystalPocketWalkable(c.tx, c.tz, 4.8, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
     }
     for (const node of seepNodes) {
-      ensureCrystalPocketWalkable(node.tx, node.tz, 4.2, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
+      const pocketH = heights[node.tz * MAP_SIZE + node.tx] > -0.2 ? heights[node.tz * MAP_SIZE + node.tx] : 0.16;
+      ensureCrystalPocketWalkable(node.tx, node.tz, 4.2, biomes, heights, walkGrid, buildGrid, spawns, pocketH);
     }
   }
 
@@ -2158,6 +3181,11 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
     seed,
     theme,
     isProcedural: false,
+    expansion: !!expansionMeta,
+    terrainFeatures: expansionMeta?.terrainFeatures ? { ...expansionMeta.terrainFeatures } : {},
+    forceNight: !!expansionMeta?.terrainFeatures?.forceNight,
+    neonRain: !!expansionMeta?.terrainFeatures?.neonRain,
+    ionStormBias: expansionMeta?.terrainFeatures?.ionStormBias || null,
     size: MAP_SIZE,
     tileSize: TILE_SIZE,
     worldSize: WORLD_SIZE,
@@ -2236,10 +3264,12 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
   }
 
   for (const node of seepNodes) {
-    const rad = node.variant === 2 ? 5.2 : 4.5;
-    const baseAmt = node.variant === 2 ? 84 : 74;
+    const rad = node.variant === 2 ? 5.2 : node.variant === 3 ? 4.6 : 4.5;
+    const baseAmt = node.variant === 3 ? 88 : node.variant === 2 ? 84 : 74;
     seedCluster(initialCrystals, used, map, node.tx, node.tz, rad, node.variant, baseAmt, rng);
   }
+
+  attachExpansionFeatures(map, rng, used, expansionHints);
 
   if (!previewOnly) {
     populateRichProps(map, used, rng);
@@ -2490,6 +3520,11 @@ export function generateProceduralMap(procOpts = {}) {
     seed,
     theme,
     isProcedural: true,
+    expansion: false,
+    terrainFeatures: {},
+    forceNight: false,
+    neonRain: false,
+    ionStormBias: null,
     proceduralConfig: { players, theme, resources, urbanDensity, waterLevel, seed },
     size: MAP_SIZE,
     tileSize: TILE_SIZE,
@@ -2576,6 +3611,8 @@ export function generateProceduralMap(procOpts = {}) {
     const baseAmt = Math.round(clamp((node.variant === 2 ? 84 : 74) * Math.pow(resSpec.crystalMult, 0.35), 50, 95));
     seedCluster(initialCrystals, used, map, node.tx, node.tz, rad, node.variant, baseAmt, rng);
   }
+
+  attachExpansionFeatures(map, rng, used, { midAngles });
 
   if (!previewOnly) {
     populateRichProps(map, used, rng, {
