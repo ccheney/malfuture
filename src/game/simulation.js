@@ -56,6 +56,7 @@ import { DisasterSystem } from './disasterSystem.js';
 import { SleeperSystem } from './sleeperSystem.js';
 import { HazardSystem } from './hazardSystem.js';
 import { StrategySystem } from './strategySystem.js';
+import { WAVE4_CITY_PROP_STATS } from '../assets/cityPropsWave4.js';
 
 export const HARV_STATE = {
   SEEK_CRYSTAL: 'SEEK_CRYSTAL',
@@ -138,6 +139,7 @@ const PROP_SPECS = {
   neonSign:         { hp: 85,  radius: 0.9,  footprint: 1, explosive: false },
   cyberFence:       { hp: 85,  radius: 0.9,  footprint: 1, explosive: false },
   streetLamp:       { hp: 85,  radius: 0.9,  footprint: 1, explosive: false },
+  ...WAVE4_CITY_PROP_STATS,
 };
 
 function createTeamState(id, factionId, meta = {}) {
@@ -2003,17 +2005,21 @@ export class Simulation {
     const spawns = this.map.spawns || [];
     const teamCount = Math.min(this.teams.length, spawns.length);
     const centerTile = MAP_SIZE * 0.5;
+    const yw = BUILDINGS.yard?.w || 4;
+    const yh = BUILDINGS.yard?.h || 4;
+    const rw = BUILDINGS.refinery?.w || 4;
+    const rh = BUILDINGS.refinery?.h || 3;
 
     for (let team = 0; team < teamCount; team++) {
       const spawn = spawns[team];
       if (!spawn) continue;
 
-      // Construction Yard (3x3) centered at spawn
-      const yardTx = clamp(spawn.tx - 1, 1, MAP_SIZE - 4);
-      const yardTz = clamp(spawn.tz - 1, 1, MAP_SIZE - 4);
+      // Construction Yard (BUILDINGS.yard.w x BUILDINGS.yard.h, e.g. 4x4) centered at spawn
+      const yardTx = clamp(spawn.tx - Math.floor(yw / 2), 1, MAP_SIZE - yw - 1);
+      const yardTz = clamp(spawn.tz - Math.floor(yh / 2), 1, MAP_SIZE - yh - 1);
       this.placeBuilding(team, 'yard', yardTx, yardTz, { free: true, instant: true });
 
-      // Starting Refinery (3x2) adjacent on base plateau (automatically spawns Bulk Harvester)
+      // Starting Refinery (BUILDINGS.refinery.w x BUILDINGS.refinery.h, e.g. 4x3) adjacent without overlapping Yard
       const isClassic2P = teamCount === 2 && (team === 0 || team === 1);
       const dxCenter = centerTile - spawn.tx;
       const dzCenter = centerTile - spawn.tz;
@@ -2022,27 +2028,42 @@ export class Simulation {
       const uz = dzCenter / dLen;
 
       let refPlaced = null;
+      const midTz = clamp(spawn.tz - Math.floor(rh / 2), 1, MAP_SIZE - rh - 1);
+      const midTx = clamp(spawn.tx - Math.floor(rw / 2), 1, MAP_SIZE - rw - 1);
       if (isClassic2P) {
-        const refTx = team === 0 ? spawn.tx + 4 : spawn.tx - 6;
-        const refTz = team === 0 ? spawn.tz - 1 : spawn.tz;
-        refPlaced = this.placeBuilding(team, 'refinery', refTx, refTz, { free: true, instant: true });
+        const refTx = team === 0
+          ? spawn.tx + Math.ceil(yw / 2) + 1
+          : spawn.tx - Math.floor(yw / 2) - 1 - rw;
+        refPlaced = this.placeBuilding(team, 'refinery', refTx, midTz, { free: true, instant: true });
       }
       if (!refPlaced) {
-        // General N-player fallback: probe buildable slots around spawn Yard
-        const prefX = ux >= 0 ? 3 : -5;
-        const prefZ = uz >= 0 ? 3 : -4;
+        // General N-player & obstructed fallback: probe non-overlapping slots around Yard
+        const rightTx = yardTx + yw + 1;
+        const leftTx = yardTx - 1 - rw;
+        const downTz = yardTz + yh + 1;
+        const upTz = yardTz - 1 - rh;
+        const prefTx = ux >= 0 ? rightTx : leftTx;
+        const altTx = ux >= 0 ? leftTx : rightTx;
+        const prefTz = uz >= 0 ? downTz : upTz;
+        const altTz = uz >= 0 ? upTz : downTz;
         const offsets = [
-          [prefX, -1], [prefX, 0], [-1, prefZ], [0, prefZ],
-          [4, -1], [-6, 0], [3, 2], [-5, 2], [3, -4], [-5, -4],
-          [-2, 4], [-2, -5], [2, 3], [-4, -3],
+          [prefTx, midTz],
+          [midTx, prefTz],
+          [prefTx, yardTz],
+          [yardTx, prefTz],
+          [altTx, midTz],
+          [midTx, altTz],
+          [prefTx, prefTz],
+          [altTx, prefTz],
+          [prefTx, altTz],
         ];
         for (let oi = 0; oi < offsets.length && !refPlaced; oi++) {
-          const rx = spawn.tx + offsets[oi][0];
-          const rz = spawn.tz + offsets[oi][1];
+          const rx = offsets[oi][0];
+          const rz = offsets[oi][1];
           refPlaced = this.placeBuilding(team, 'refinery', rx, rz, { free: true, instant: true });
         }
         if (!refPlaced) {
-          for (let r = 2; r <= 7 && !refPlaced; r++) {
+          for (let r = 3; r <= 9 && !refPlaced; r++) {
             for (let dz = -r; dz <= r && !refPlaced; dz++) {
               for (let dx = -r; dx <= r && !refPlaced; dx++) {
                 if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
@@ -2053,27 +2074,56 @@ export class Simulation {
         }
       }
 
-      // Starting escort units (2 Enforcer Droids + 1 Recon Buggy) for immediate skirmishing
-      if (isClassic2P) {
-        const dir = team === 0 ? 1 : -1;
-        const fx = (spawn.tx + dir * 3.5) * TILE_SIZE;
-        const fz = (spawn.tz - dir * 4.5) * TILE_SIZE;
-        const yaw = team === 0 ? Math.atan2(1, -1) : Math.atan2(-1, 1);
+      // Starting escort units (2 Enforcer Droids + 1 Recon Buggy) placed outside BOTH Yard & Refinery footprints
+      const yaw = Math.atan2(ux, uz);
+      const px = -uz;
+      const pz = ux;
+      const isClearEscortPos = (wx, wz, pad = 1.2) => {
+        const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+        const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+        if (this.map?.walkGrid && this.map.walkGrid[tz * MAP_SIZE + tx] !== 1) return false;
+        for (let bi = 0; bi < this.buildings.length; bi++) {
+          const b = this.buildings[bi];
+          if (!b || b.team !== team || b.hp <= 0) continue;
+          const minX = b.tx * TILE_SIZE - pad;
+          const maxX = (b.tx + b.w) * TILE_SIZE + pad;
+          const minZ = b.tz * TILE_SIZE - pad;
+          const maxZ = (b.tz + b.h) * TILE_SIZE + pad;
+          if (wx >= minX && wx <= maxX && wz >= minZ && wz <= maxZ) return false;
+        }
+        return true;
+      };
+      const resolveClearEscortPos = (wx, wz) => {
+        const cx0 = clamp(wx, 4, WORLD_SIZE - 4);
+        const cz0 = clamp(wz, 4, WORLD_SIZE - 4);
+        if (isClearEscortPos(cx0, cz0)) return [cx0, cz0];
+        for (let step = 1; step <= 8; step++) {
+          const d = step * TILE_SIZE;
+          const probes = [
+            [cx0 + ux * d, cz0 + uz * d],
+            [cx0 + px * d, cz0 + pz * d],
+            [cx0 - px * d, cz0 - pz * d],
+            [cx0 + (ux + px) * d * 0.75, cz0 + (uz + pz) * d * 0.75],
+            [cx0 + (ux - px) * d * 0.75, cz0 + (uz - pz) * d * 0.75],
+          ];
+          for (let pi = 0; pi < probes.length; pi++) {
+            const cx = clamp(probes[pi][0], 4, WORLD_SIZE - 4);
+            const cz = clamp(probes[pi][1], 4, WORLD_SIZE - 4);
+            if (isClearEscortPos(cx, cz)) return [cx, cz];
+          }
+        }
+        return [cx0, cz0];
+      };
 
-        this.spawnUnit(team, 'droid', fx - 1.4, fz, yaw);
-        this.spawnUnit(team, 'droid', fx + 1.4, fz + 0.8, yaw);
-        this.spawnUnit(team, 'scout', fx + dir * 2.2, fz - dir * 1.5, yaw);
-      } else {
-        const fx = clamp((spawn.tx + ux * 5.2) * TILE_SIZE, 4, WORLD_SIZE - 4);
-        const fz = clamp((spawn.tz + uz * 5.2) * TILE_SIZE, 4, WORLD_SIZE - 4);
-        const yaw = Math.atan2(ux, uz);
-        const px = -uz;
-        const pz = ux;
+      const fx = clamp((spawn.tx + ux * 6.5) * TILE_SIZE, 4, WORLD_SIZE - 4);
+      const fz = clamp((spawn.tz + uz * 6.5) * TILE_SIZE, 4, WORLD_SIZE - 4);
+      const [d1x, d1z] = resolveClearEscortPos(fx - px * 1.4, fz - pz * 1.4);
+      const [d2x, d2z] = resolveClearEscortPos(fx + px * 1.4, fz + pz * 1.4);
+      const [scx, scz] = resolveClearEscortPos(fx + ux * 2.2, fz + uz * 2.2);
 
-        this.spawnUnit(team, 'droid', fx - px * 1.4, fz - pz * 1.4, yaw);
-        this.spawnUnit(team, 'droid', fx + px * 1.4, fz + pz * 1.4, yaw);
-        this.spawnUnit(team, 'scout', fx + ux * 2.0, fz + uz * 2.0, yaw);
-      }
+      this.spawnUnit(team, 'droid', d1x, d1z, yaw);
+      this.spawnUnit(team, 'droid', d2x, d2z, yaw);
+      this.spawnUnit(team, 'scout', scx, scz, yaw);
     }
   }
 
@@ -3992,7 +4042,7 @@ export class Simulation {
         const biome = this.map.biomes[idx];
         const hasGate = this.pathfinder.gateTeamGrid ? this.pathfinder.gateTeamGrid[idx] >= 0 : false;
         if (this.pathfinder.buildingGrid[idx] !== 0 || hasGate) return false;
-        if (biome === BIOME.SEEP) return false;
+        if (biome === BIOME.SEEP || biome === BIOME.WATER) return false;
         if (biome === BIOME.CLIFF && this.map.walkGrid[idx] === 0 && this.pathfinder.propGrid[idx] === 0) return false;
         for (let s = 0; s < salvageNodes.length; s++) {
           const sn = salvageNodes[s];
@@ -4018,16 +4068,22 @@ export class Simulation {
     const uIdx = this.units.findIndex((u) => u && u.id === unitId && u.team === team && u.hp > 0 && (u.type === 'mcv' || UNITS[u.type]?.isMcv));
     if (uIdx < 0) return null;
     const u = this.units[uIdx];
-    const baseTx = Math.round(u.x / TILE_SIZE - 1.5);
-    const baseTz = Math.round(u.z / TILE_SIZE - 1.5);
-    const offsets = [
-      [0, 0], [1, 0], [-1, 0], [0, 1], [0, -1],
-      [1, 1], [-1, 1], [1, -1], [-1, -1],
-    ];
+    const yardDef = BUILDINGS.yard || { w: 4, h: 4 };
+    const yw = yardDef.w || 4;
+    const yh = yardDef.h || 4;
+    const baseTx = Math.round(u.x / TILE_SIZE - yw * 0.5);
+    const baseTz = Math.round(u.z / TILE_SIZE - yh * 0.5);
+    const candidates = [];
+    for (let dz = -4; dz <= 4; dz++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        candidates.push([dx, dz, dx * dx + dz * dz]);
+      }
+    }
+    candidates.sort((a, b) => a[2] - b[2] || Math.abs(a[0]) - Math.abs(b[0]) || Math.abs(a[1]) - Math.abs(b[1]));
     let spot = null;
-    for (const [dx, dz] of offsets) {
-      const candTx = baseTx + dx;
-      const candTz = baseTz + dz;
+    for (let i = 0; i < candidates.length; i++) {
+      const candTx = baseTx + candidates[i][0];
+      const candTz = baseTz + candidates[i][1];
       if (this.canDeployMcvAt(team, candTx, candTz, u.id)) {
         spot = { tx: candTx, tz: candTz };
         break;
@@ -4036,7 +4092,7 @@ export class Simulation {
     if (!spot) {
       if (team === (this.localTeam ?? 0)) {
         this.popups.push({
-          text: 'CLEAR 3x3 GROUND TO DEPLOY!',
+          text: `CLEAR ${yw}x${yh} GROUND TO DEPLOY!`,
           x: u.x,
           y: u.y + 2.6,
           z: u.z,

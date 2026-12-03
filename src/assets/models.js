@@ -11,6 +11,8 @@ import { buildFactionBuildings } from './factionBuildings.js';
 import { buildFactionUnits } from './factionUnits.js';
 import { buildExpansionModels } from './expansionModels.js';
 import { buildWave2Models } from './wave2Models.js';
+import { buildWave4CityProps } from './cityPropsWave4.js';
+import { enhanceBuildingsForWave4Scale } from './buildingScaleWave4.js';
 
 const M = {
   pad: { color: PALETTE.terrain.concreteLight, specHatch: 0.0, emissive: 0.0, factionMask: 0.0 },
@@ -2649,6 +2651,7 @@ function buildProps() {
     neonBillboardStack: makeModel('neonBillboardStack', { body: makePart(neonBillboardStack) }),
     monorailGantry: makeModel('monorailGantry', { body: makePart(monorailGantry) }),
     serverVault: makeModel('serverVault', { body: makePart(serverVault) }),
+    ...buildWave4CityProps({ MeshBuilder, M, makePart, makeModel }),
   };
 }
 
@@ -2845,6 +2848,14 @@ export function buildCpuModels() {
       ...bMap,
     };
   }
+  const scaledBuildingsByFaction =
+    enhanceBuildingsForWave4Scale(buildingsByFaction, {
+      MeshBuilder,
+      M,
+      addConcretePad,
+      makePart,
+      makeModel,
+    }) || buildingsByFaction;
   for (const [fac, uMap] of Object.entries(wave2.unitsByFaction || {})) {
     unitsByFaction[fac] = {
       ...(unitsByFaction[fac] || {}),
@@ -2854,11 +2865,11 @@ export function buildCpuModels() {
 
   return {
     buildings: {
-      ...buildingsByFaction.ironbloom,
+      ...scaledBuildingsByFaction.ironbloom,
       salvageNode,
     },
     units: unitsByFaction.ironbloom,
-    buildingsByFaction,
+    buildingsByFaction: scaledBuildingsByFaction,
     unitsByFaction,
     crystals: buildCrystals(),
     props: buildProps(),
