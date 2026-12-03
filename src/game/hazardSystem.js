@@ -1,0 +1,815 @@
+/**
+ * Wave 2 — Tactical Map Hazards System (HazardSystem)
+ * Standalone, zero-DOM ES module consuming `sim.map.stealthParks`, `geoVents`,
+ * `cryoLeaks`, and `streetTransformers` (with safe symmetric defaults):
+ *  1. Stealth Bio-Parks: conceals ground units (`u.inStealthPark = true`) unless firing
+ *     or revealed by Recon Sweep / Overwatch / adjacent detector (`dist <= 4.5`).
+ *  2. Geothermal Vents: rhythmic 45s eruptions (`radius: 5.0`) suppressed by nearby
+ *     `geotap` buildings (`<= 3.5`u), granting `+120` bonus power per tapped vent.
+ *  3. Cryo-Coolant Leaks: slows heavy ground vehicles by 40% (`speedMult: 0.6`) or
+ *     flash-boils into a 10s blinding steam cloud on flame/thermite hit.
+ *  4. Live Street Transformers: destructible `250 HP` nodes unleashing a 4.5s EMP
+ *     chain-arc on destruction.
+ *  5. Terrain Speed Multiplier (`getTerrainSpeedMult(unit)`): `0.75` on `BIOME.FORD (7)`
+ *     combined with Cryo-Coolant slowdown.
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { BIOME } from './mapGen.js';
+
+export const BIOME_FORD = BIOME.FORD ?? 7;
+
+export const STEALTH_PARK_DEFAULT_RADIUS = 8.5;
+export const STEALTH_DETECTOR_RADIUS = 4.5;
+
+export const GEOVENT_ERUPTION_INTERVAL = 45.0;
+export const GEOVENT_BLAST_RADIUS = 5.0;
+export const GEOVENT_BLAST_DAMAGE = 110;
+export const GEOTAP_SUPPRESS_RADIUS = 3.5;
+export const GEOTAP_POWER_BONUS = 120;
+
+export const CRYO_LEAK_DEFAULT_RADIUS = 6.5;
+export const CRYO_HEAVY_SPEED_MULT = 0.6;
+export const CRYO_STEAM_DURATION = 10.0;
+export const CRYO_STEAM_RADIUS = 8.0;
+export const FORD_SPEED_MULT = 0.75;
+
+export const TRANSFORMER_MAX_HP = 250;
+export const TRANSFORMER_EMP_RADIUS = 9.0;
+export const TRANSFORMER_EMP_DURATION = 4.5;
+export const TRANSFORMER_ARC_DAMAGE = 35;
+
+export const HEAVY_CRYO_VEHICLES = new Set([
+  'tank',
+  'siege',
+  'railgun',
+  'mcv',
+  'harvester',
+  'leviathan',
+]);
+
+function resolvePos(sim, pt) {
+  if (!pt) return null;
+  let x, z;
+  if (Number.isFinite(pt.wx) && Number.isFinite(pt.wz)) {
+    x = pt.wx;
+    z = pt.wz;
+  } else if (Number.isFinite(pt.x) && Number.isFinite(pt.z) && pt.tx === undefined) {
+    x = pt.x;
+    z = pt.z;
+  } else if (Number.isFinite(pt.tx) && Number.isFinite(pt.tz)) {
+    if (typeof sim?.map?.tileToWorld === 'function') {
+      const w = sim.map.tileToWorld(pt.tx, pt.tz);
+      x = w.x;
+      z = w.z;
+    } else {
+      x = (pt.tx + 0.5) * TILE_SIZE;
+      z = (pt.tz + 0.5) * TILE_SIZE;
+    }
+  } else {
+    return null;
+  }
+  return {
+    x: clamp(x, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
+    z: clamp(z, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
+  };
+}
+
+function getGroundY(sim, x, z) {
+  if (typeof sim?.map?.getHeightAtWorld === 'function') {
+    const y = sim.map.getHeightAtWorld(x, z);
+    return Number.isFinite(y) ? y : 0;
+  }
+  return 0;
+}
+
+function getBuildingEdgeDist(wx, wz, b) {
+  const halfW = (b.w || 2) * TILE_SIZE * 0.5;
+  const halfH = (b.h || 2) * TILE_SIZE * 0.5;
+  const dx = Math.max(0, Math.abs(wx - b.x) - halfW);
+  const dz = Math.max(0, Math.abs(wz - b.z) - halfH);
+  return Math.hypot(dx, dz);
+}
+
+export class HazardSystem {
+  constructor(sim) {
+    this.sim = sim;
+    this.stealthParks = [];
+    this.geoVents = [];
+    this.cryoLeaks = [];
+    this.streetTransformers = [];
+
+    this._nextParkId = 1;
+    this._nextVentId = 1;
+    this._nextCryoId = 1;
+    this._nextTransformerId = 1;
+
+    this._initFeatures();
+  }
+
+  _isEnemy(teamA, teamB) {
+    if (teamA === undefined || teamB === undefined || teamA < 0 || teamB < 0) return false;
+    if (teamA === teamB) return false;
+    if (typeof this.sim?.isEnemyTeam === 'function') {
+      return this.sim.isEnemyTeam(teamA, teamB);
+    }
+    return teamA !== teamB;
+  }
+
+  _isAlly(teamA, teamB) {
+    if (teamA === undefined || teamB === undefined || teamA < 0 || teamB < 0) return false;
+    if (teamA === teamB) return true;
+    if (typeof this.sim?.isAllyTeam === 'function') {
+      return this.sim.isAllyTeam(teamA, teamB);
+    }
+    return teamA === teamB;
+  }
+
+  _emitPopup(text, x, z, team = 0, color = '#6ef7ff') {
+    if (!Array.isArray(this.sim?.popups)) return;
+    this.sim.popups.push({
+      text,
+      x,
+      y: getGroundY(this.sim, x, z) + 2.8,
+      z,
+      team,
+      color,
+      life: 1.8,
+      maxLife: 1.8,
+    });
+  }
+
+  _emitAudio(kind, data = {}) {
+    if (typeof this.sim?.pushAudioEvent === 'function') {
+      this.sim.pushAudioEvent(kind, data);
+    }
+  }
+
+  _initFeatures() {
+    const sim = this.sim;
+    const map = sim?.map;
+    const mid = WORLD_SIZE * 0.5;
+
+    // 1. Stealth Bio-Parks
+    if (Array.isArray(map?.stealthParks)) {
+      for (let i = 0; i < map.stealthParks.length; i++) {
+        const pt = map.stealthParks[i];
+        const pos = resolvePos(sim, pt);
+        if (!pos) continue;
+        this.stealthParks.push({
+          id: pt.id ?? this._nextParkId++,
+          x: pos.x,
+          y: getGroundY(sim, pos.x, pos.z),
+          z: pos.z,
+          radius: Number.isFinite(pt.radius) ? pt.radius : STEALTH_PARK_DEFAULT_RADIUS,
+          pulsePhase: (i * 1.4) % (Math.PI * 2),
+        });
+      }
+    } else {
+      const off = WORLD_SIZE * 0.16;
+      const defaults = [
+        { x: mid - off, z: mid - off * 0.35 },
+        { x: mid + off, z: mid + off * 0.35 },
+      ];
+      for (let i = 0; i < defaults.length; i++) {
+        const p = defaults[i];
+        this.stealthParks.push({
+          id: this._nextParkId++,
+          x: p.x,
+          y: getGroundY(sim, p.x, p.z),
+          z: p.z,
+          radius: STEALTH_PARK_DEFAULT_RADIUS,
+          pulsePhase: i * Math.PI,
+        });
+      }
+    }
+
+    // 2. Geothermal Vents
+    if (Array.isArray(map?.geoVents)) {
+      for (let i = 0; i < map.geoVents.length; i++) {
+        const pt = map.geoVents[i];
+        const pos = resolvePos(sim, pt);
+        if (!pos) continue;
+        const interval = Number.isFinite(pt.eruptionInterval) ? pt.eruptionInterval : GEOVENT_ERUPTION_INTERVAL;
+        this.geoVents.push({
+          id: pt.id ?? this._nextVentId++,
+          x: pos.x,
+          y: getGroundY(sim, pos.x, pos.z),
+          z: pos.z,
+          radius: Number.isFinite(pt.radius) ? pt.radius : GEOVENT_BLAST_RADIUS,
+          eruptionInterval: interval,
+          eruptionTimer: Number.isFinite(pt.eruptionTimer) ? pt.eruptionTimer : interval,
+          activeBlastTimer: 0,
+          suppressed: false,
+          tappedByTeam: -1,
+          tappedBuildingId: null,
+        });
+      }
+    } else {
+      const off = WORLD_SIZE * 0.19;
+      const defaults = [
+        { x: mid - off, z: mid + off * 0.5 },
+        { x: mid + off, z: mid - off * 0.5 },
+      ];
+      for (let i = 0; i < defaults.length; i++) {
+        const p = defaults[i];
+        this.geoVents.push({
+          id: this._nextVentId++,
+          x: p.x,
+          y: getGroundY(sim, p.x, p.z),
+          z: p.z,
+          radius: GEOVENT_BLAST_RADIUS,
+          eruptionInterval: GEOVENT_ERUPTION_INTERVAL,
+          eruptionTimer: GEOVENT_ERUPTION_INTERVAL,
+          activeBlastTimer: 0,
+          suppressed: false,
+          tappedByTeam: -1,
+          tappedBuildingId: null,
+        });
+      }
+    }
+
+    // 3. Cryo-Coolant Leaks
+    if (Array.isArray(map?.cryoLeaks)) {
+      for (let i = 0; i < map.cryoLeaks.length; i++) {
+        const pt = map.cryoLeaks[i];
+        const pos = resolvePos(sim, pt);
+        if (!pos) continue;
+        this.cryoLeaks.push({
+          id: pt.id ?? this._nextCryoId++,
+          x: pos.x,
+          y: getGroundY(sim, pos.x, pos.z),
+          z: pos.z,
+          radius: Number.isFinite(pt.radius) ? pt.radius : CRYO_LEAK_DEFAULT_RADIUS,
+          steamRadius: Number.isFinite(pt.steamRadius) ? pt.steamRadius : CRYO_STEAM_RADIUS,
+          steamTimer: Number.isFinite(pt.steamTimer) ? Math.max(0, pt.steamTimer) : 0,
+        });
+      }
+    } else {
+      const off = WORLD_SIZE * 0.11;
+      const defaults = [
+        { x: mid + off, z: mid - off },
+        { x: mid - off, z: mid + off },
+      ];
+      for (let i = 0; i < defaults.length; i++) {
+        const p = defaults[i];
+        this.cryoLeaks.push({
+          id: this._nextCryoId++,
+          x: p.x,
+          y: getGroundY(sim, p.x, p.z),
+          z: p.z,
+          radius: CRYO_LEAK_DEFAULT_RADIUS,
+          steamRadius: CRYO_STEAM_RADIUS,
+          steamTimer: 0,
+        });
+      }
+    }
+
+    // 4. Live Street Transformers
+    if (Array.isArray(map?.streetTransformers)) {
+      for (let i = 0; i < map.streetTransformers.length; i++) {
+        const pt = map.streetTransformers[i];
+        const pos = resolvePos(sim, pt);
+        if (!pos) continue;
+        const maxHp = Number.isFinite(pt.maxHp) ? pt.maxHp : TRANSFORMER_MAX_HP;
+        this.streetTransformers.push({
+          id: pt.id ?? this._nextTransformerId++,
+          x: pos.x,
+          y: getGroundY(sim, pos.x, pos.z),
+          z: pos.z,
+          hp: Number.isFinite(pt.hp) ? pt.hp : maxHp,
+          maxHp,
+          destroyed: false,
+          empRadius: Number.isFinite(pt.empRadius) ? pt.empRadius : TRANSFORMER_EMP_RADIUS,
+          empDuration: Number.isFinite(pt.empDuration) ? pt.empDuration : TRANSFORMER_EMP_DURATION,
+          empDamage: Number.isFinite(pt.empDamage) ? pt.empDamage : TRANSFORMER_ARC_DAMAGE,
+          hitFlash: 0,
+          arcTimer: 0,
+        });
+      }
+    } else {
+      const off = WORLD_SIZE * 0.13;
+      const defaults = [
+        { x: mid - off, z: mid },
+        { x: mid + off, z: mid },
+        { x: mid, z: mid - off },
+        { x: mid, z: mid + off },
+      ];
+      for (let i = 0; i < defaults.length; i++) {
+        const p = defaults[i];
+        this.streetTransformers.push({
+          id: this._nextTransformerId++,
+          x: p.x,
+          y: getGroundY(sim, p.x, p.z),
+          z: p.z,
+          hp: TRANSFORMER_MAX_HP,
+          maxHp: TRANSFORMER_MAX_HP,
+          destroyed: false,
+          empRadius: TRANSFORMER_EMP_RADIUS,
+          empDuration: TRANSFORMER_EMP_DURATION,
+          empDamage: TRANSFORMER_ARC_DAMAGE,
+          hitFlash: 0,
+          arcTimer: 0,
+        });
+      }
+    }
+  }
+
+  _isInStealthParkPos(x, z) {
+    for (let i = 0; i < this.stealthParks.length; i++) {
+      const p = this.stealthParks[i];
+      if (Math.hypot(x - p.x, z - p.z) <= p.radius) return true;
+    }
+    return false;
+  }
+
+  _isInSteamCloudPos(x, z) {
+    for (let i = 0; i < this.cryoLeaks.length; i++) {
+      const c = this.cryoLeaks[i];
+      if (c.steamTimer > 0 && Math.hypot(x - c.x, z - c.z) <= (c.steamRadius || c.radius)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _isRevealedByViewer(x, z, subjectTeam, viewerTeam) {
+    const sim = this.sim;
+    if (!sim) return false;
+
+    // 1. Recon Sweep zones
+    const reconZones = sim.reconZones;
+    if (Array.isArray(reconZones)) {
+      for (let i = 0; i < reconZones.length; i++) {
+        const rz = reconZones[i];
+        if (!rz || rz.life <= 0) continue;
+        if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, rz.team) : !this._isEnemy(subjectTeam, rz.team)) continue;
+        const rx = Number.isFinite(rz.x) ? rz.x : (rz.tx + 0.5) * TILE_SIZE;
+        const rzPos = Number.isFinite(rz.z) ? rz.z : (rz.tz + 0.5) * TILE_SIZE;
+        const radWorld = Number.isFinite(rz.radiusWorld) ? rz.radiusWorld : (rz.radiusTiles || 10) * TILE_SIZE;
+        if (Math.hypot(x - rx, z - rzPos) <= radWorld) return true;
+      }
+    }
+
+    // 2. Overwatch Spire landmarks
+    const landmarks = sim.worldMechanics?.techLandmarks;
+    if (Array.isArray(landmarks)) {
+      for (let i = 0; i < landmarks.length; i++) {
+        const lm = landmarks[i];
+        if (!lm || lm.type !== 'overwatch_spire' || (lm.owner ?? -1) < 0) continue;
+        if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, lm.owner) : !this._isEnemy(subjectTeam, lm.owner)) continue;
+        const visWorld = (lm.visionRadius || 24) * TILE_SIZE;
+        if (Math.hypot(x - lm.x, z - lm.z) <= visWorld) return true;
+      }
+    }
+
+    // 3. Adjacent detector (unit or building within 4.5u)
+    const units = sim.units;
+    if (Array.isArray(units)) {
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+        if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(subjectTeam, u.team)) continue;
+        if (Math.hypot(u.x - x, u.z - z) <= STEALTH_DETECTOR_RADIUS) return true;
+      }
+    }
+
+    const buildings = sim.buildings;
+    if (Array.isArray(buildings)) {
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+        if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, b.team) : !this._isEnemy(subjectTeam, b.team)) continue;
+        if (Math.hypot(b.x - x, b.z - z) <= STEALTH_DETECTOR_RADIUS) return true;
+      }
+    }
+
+    return false;
+  }
+
+  isUnitConcealed(unit, viewerTeam) {
+    if (!unit || unit.hp <= 0 || unit.flying || unit.garrisonedIn) return false;
+    if (viewerTeam !== undefined && viewerTeam !== null && viewerTeam >= 0) {
+      if (this._isAlly(viewerTeam, unit.team)) return false;
+    }
+
+    const inPark = Boolean(unit.inStealthPark) || this._isInStealthParkPos(unit.x, unit.z);
+    const inSteam = Boolean(unit.inSteamCloud) || this._isInSteamCloudPos(unit.x, unit.z);
+    if (!inPark && !inSteam) return false;
+
+    if ((unit.firingRevealTimer || 0) > 0) return false;
+    if ((unit.exposedTimer || 0) > 0) return false;
+
+    const vTeam = viewerTeam !== undefined && viewerTeam !== null ? viewerTeam : -1;
+    if (this._isRevealedByViewer(unit.x, unit.z, unit.team, vTeam)) return false;
+
+    return true;
+  }
+
+  getAccuracyMult(unit) {
+    if (!unit) return 1.0;
+    if (Boolean(unit.inSteamCloud) || this._isInSteamCloudPos(unit.x, unit.z)) {
+      return 0.55;
+    }
+    return 1.0;
+  }
+
+  getTerrainSpeedMult(unit) {
+    if (!unit || (unit.hp !== undefined && unit.hp <= 0) || unit.flying) return 1.0;
+    let mult = 1.0;
+
+    // 1. BIOME.FORD (7) -> 0.75 (-25%) for ground units (hover units glide above shallow fords)
+    const map = this.sim?.map;
+    if (map?.biomes && unit.movementClass !== 'hover' && !unit.hover) {
+      const tx = clamp(Math.floor(unit.x / TILE_SIZE), 0, MAP_SIZE - 1);
+      const tz = clamp(Math.floor(unit.z / TILE_SIZE), 0, MAP_SIZE - 1);
+      const biome = map.biomes[tz * MAP_SIZE + tx];
+      if (biome === BIOME_FORD) {
+        mult *= FORD_SPEED_MULT;
+      }
+    }
+
+    // 2. Cryo-Coolant Leaks -> 0.6 (-40%) for heavy ground vehicles (when not flash-boiled into steam)
+    if (HEAVY_CRYO_VEHICLES.has(unit.type)) {
+      for (let i = 0; i < this.cryoLeaks.length; i++) {
+        const c = this.cryoLeaks[i];
+        if (c.steamTimer <= 0 && Math.hypot(unit.x - c.x, unit.z - c.z) <= c.radius) {
+          mult *= CRYO_HEAVY_SPEED_MULT;
+          break;
+        }
+      }
+    }
+
+    return mult;
+  }
+
+  triggerFlashBoil(wx, wz, r = 5.0) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return 0;
+    const hitRadius = Math.max(0, Number.isFinite(r) ? r : 5.0);
+    let boiledCount = 0;
+
+    for (let i = 0; i < this.cryoLeaks.length; i++) {
+      const c = this.cryoLeaks[i];
+      if (Math.hypot(c.x - wx, c.z - wz) <= c.radius + hitRadius) {
+        c.steamTimer = CRYO_STEAM_DURATION;
+        boiledCount++;
+        this.sim?.pushEffect?.({
+          type: 'steam_cloud',
+          x: c.x,
+          y: c.y + 1.0,
+          z: c.z,
+          radius: c.steamRadius || CRYO_STEAM_RADIUS,
+          life: 1.5,
+          maxLife: 1.5,
+        });
+        this._emitPopup('CRYO FLASH-BOIL!', c.x, c.z, 0, '#d8f6ff');
+        this._emitAudio('cryo_flash_boil', { x: c.x, z: c.z, leakId: c.id });
+      }
+    }
+
+    return boiledCount;
+  }
+
+  damageTransformer(idOrObj, dmg, attacker = null) {
+    if (!Number.isFinite(dmg) || dmg <= 0) return null;
+    const t = typeof idOrObj === 'object'
+      ? this.streetTransformers.find((item) => item === idOrObj || item.id === idOrObj?.id)
+      : this.streetTransformers.find((item) => item.id === idOrObj);
+    if (!t || t.destroyed) return null;
+
+    t.hp = Math.max(0, t.hp - dmg);
+    t.hitFlash = 1.0;
+
+    if (t.hp > 0) {
+      return { destroyed: false, transformer: t, hp: t.hp, stunnedCount: 0 };
+    }
+
+    t.destroyed = true;
+    t.arcTimer = 1.5;
+    let stunnedCount = 0;
+    const sim = this.sim;
+
+    if (sim) {
+      const empR = t.empRadius || TRANSFORMER_EMP_RADIUS;
+      const empDur = t.empDuration || TRANSFORMER_EMP_DURATION;
+      const arcDmg = t.empDamage || TRANSFORMER_ARC_DAMAGE;
+
+      const units = sim.units || [];
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+        const dist = Math.hypot(u.x - t.x, u.z - t.z);
+        if (dist <= empR) {
+          u.empTimer = Math.max(u.empTimer || 0, empDur);
+          const falloff = clamp(1.0 - (dist / Math.max(0.1, empR)) * 0.5, 0.45, 1.0);
+          const d = Math.round(arcDmg * falloff);
+          if (typeof sim.damageUnit === 'function') {
+            sim.damageUnit(u, d, attacker, { isTransformerEmp: true });
+          } else {
+            u.hp = Math.max(0, u.hp - d);
+          }
+          stunnedCount++;
+        }
+      }
+
+      const drones = sim.repairDrones || [];
+      for (let i = 0; i < drones.length; i++) {
+        const d = drones[i];
+        if (!d || d.hp <= 0) continue;
+        if (Math.hypot(d.x - t.x, d.z - t.z) <= empR) {
+          d.empTimer = Math.max(d.empTimer || 0, empDur);
+          stunnedCount++;
+        }
+      }
+
+      const buildings = sim.buildings || [];
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        if (!b || b.hp <= 0) continue;
+        if (Math.hypot(b.x - t.x, b.z - t.z) <= empR) {
+          b.empTimer = Math.max(b.empTimer || 0, empDur * 0.7);
+        }
+      }
+
+      sim.pushEffect?.({
+        type: 'emp_ring',
+        x: t.x,
+        y: t.y + 0.8,
+        z: t.z,
+        radius: empR,
+        color: '#4de6ff',
+        life: 0.7,
+        maxLife: 0.7,
+      });
+      this._emitPopup('TRANSFORMER EMP ARC!', t.x, t.z, attacker?.team ?? 0, '#4de6ff');
+      this._emitAudio('transformer_emp', { x: t.x, z: t.z, transformerId: t.id });
+    }
+
+    return { destroyed: true, transformer: t, hp: 0, stunnedCount };
+  }
+
+  _findTappingGeoTap(vent) {
+    const buildings = this.sim?.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.type !== 'geotap' || b.hp <= 0 || b.poweredOff) continue;
+      if ((b.buildProgress ?? 1.0) < 1.0) continue;
+      const centerDist = Math.hypot(b.x - vent.x, b.z - vent.z);
+      const edgeDist = getBuildingEdgeDist(vent.x, vent.z, b);
+      if (centerDist <= GEOTAP_SUPPRESS_RADIUS || edgeDist <= GEOTAP_SUPPRESS_RADIUS) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  getGeoTapPowerBonus(team) {
+    let bonus = 0;
+    for (let i = 0; i < this.geoVents.length; i++) {
+      const v = this.geoVents[i];
+      const tap = this._findTappingGeoTap(v);
+      if (tap && tap.team === team) {
+        bonus += GEOTAP_POWER_BONUS;
+      }
+    }
+    return bonus;
+  }
+
+  _eruptVent(vent) {
+    const sim = this.sim;
+    vent.eruptionTimer = vent.eruptionInterval || GEOVENT_ERUPTION_INTERVAL;
+    vent.activeBlastTimer = 2.0;
+
+    if (!sim) return;
+    const r = vent.radius || GEOVENT_BLAST_RADIUS;
+    const units = sim.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+      if (u.flying && (u.hoverHeight || 3.8) > 3.2) continue;
+      const dist = Math.hypot(u.x - vent.x, u.z - vent.z);
+      if (dist <= r) {
+        const falloff = clamp(1.0 - (dist / Math.max(0.1, r)) * 0.55, 0.45, 1.0);
+        const dmg = Math.round(GEOVENT_BLAST_DAMAGE * falloff);
+        if (typeof sim.damageUnit === 'function') {
+          sim.damageUnit(u, dmg, null, { isGeoEruption: true });
+        } else {
+          u.hp = Math.max(0, u.hp - dmg);
+        }
+      }
+    }
+
+    sim.pushEffect?.({
+      type: 'explosion',
+      blastProfile: 'thermal',
+      x: vent.x,
+      y: vent.y + 0.8,
+      z: vent.z,
+      radius: r,
+      big: true,
+      shake: 0.25,
+      life: 0.75,
+      maxLife: 0.75,
+    });
+    this._emitPopup('GEOTHERMAL ERUPTION!', vent.x, vent.z, 0, '#ff8a3d');
+    this._emitAudio('geovent_eruption', { x: vent.x, z: vent.z, ventId: vent.id });
+  }
+
+  update(dt) {
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    const sim = this.sim;
+    const units = sim?.units || [];
+
+    // 1. Stealth Bio-Parks & Steam Cloud unit flags
+    for (let i = 0; i < this.stealthParks.length; i++) {
+      this.stealthParks[i].pulsePhase = (this.stealthParks[i].pulsePhase + dt) % (Math.PI * 2);
+    }
+
+    for (let ui = 0; ui < units.length; ui++) {
+      const u = units[ui];
+      if (!u || u.hp <= 0) continue;
+      if ((u.firingRevealTimer || 0) > 0) {
+        u.firingRevealTimer = Math.max(0, u.firingRevealTimer - dt);
+      }
+      if (u.flying || u.garrisonedIn) {
+        u.inStealthPark = false;
+        u.inSteamCloud = false;
+        continue;
+      }
+      u.inStealthPark = this._isInStealthParkPos(u.x, u.z);
+      u.inSteamCloud = this._isInSteamCloudPos(u.x, u.z);
+    }
+
+    // 2. Geothermal Vents
+    for (let i = 0; i < this.geoVents.length; i++) {
+      const v = this.geoVents[i];
+      v.activeBlastTimer = Math.max(0, (v.activeBlastTimer || 0) - dt);
+      const tap = this._findTappingGeoTap(v);
+      if (tap) {
+        v.suppressed = true;
+        v.tappedByTeam = tap.team;
+        v.tappedBuildingId = tap.id;
+        v.eruptionTimer = v.eruptionInterval || GEOVENT_ERUPTION_INTERVAL;
+      } else {
+        v.suppressed = false;
+        v.tappedByTeam = -1;
+        v.tappedBuildingId = null;
+        v.eruptionTimer -= dt;
+        if (v.eruptionTimer <= 0) {
+          this._eruptVent(v);
+        }
+      }
+    }
+
+    // 3. Cryo-Coolant Leaks (decay steam + auto flash-boil on flame projectiles)
+    for (let i = 0; i < this.cryoLeaks.length; i++) {
+      const c = this.cryoLeaks[i];
+      if (c.steamTimer > 0) {
+        c.steamTimer = Math.max(0, c.steamTimer - dt);
+      }
+    }
+
+    const projectiles = sim?.projectiles || [];
+    for (let i = 0; i < projectiles.length; i++) {
+      const p = projectiles[i];
+      if (!p) continue;
+      if (p.projectile === 'flame' || p.kind === 'flame') {
+        this.triggerFlashBoil(p.x, p.z, 2.0);
+      }
+    }
+
+    // 4. Street Transformers visual timers
+    for (let i = 0; i < this.streetTransformers.length; i++) {
+      const t = this.streetTransformers[i];
+      if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt * 4);
+      if (t.arcTimer > 0) t.arcTimer = Math.max(0, t.arcTimer - dt);
+    }
+  }
+
+  getHudSummary(team = this.sim?.localTeam ?? 0) {
+    return {
+      geoTapPowerBonus: this.getGeoTapPowerBonus(team),
+      stealthParks: this.stealthParks.map((p) => ({
+        id: p.id,
+        x: p.x,
+        z: p.z,
+        radius: p.radius,
+      })),
+      geoVents: this.geoVents.map((v) => ({
+        id: v.id,
+        x: v.x,
+        z: v.z,
+        radius: v.radius,
+        eruptionTimer: Math.round(v.eruptionTimer * 10) / 10,
+        suppressed: v.suppressed,
+        tappedByTeam: v.tappedByTeam,
+      })),
+      cryoLeaks: this.cryoLeaks.map((c) => ({
+        id: c.id,
+        x: c.x,
+        z: c.z,
+        radius: c.radius,
+        steamTimer: Math.round(c.steamTimer * 10) / 10,
+      })),
+      streetTransformers: this.streetTransformers.map((t) => ({
+        id: t.id,
+        x: t.x,
+        z: t.z,
+        hp: Math.round(t.hp),
+        maxHp: t.maxHp,
+        destroyed: t.destroyed,
+      })),
+    };
+  }
+
+  serialize() {
+    return {
+      nextParkId: this._nextParkId,
+      nextVentId: this._nextVentId,
+      nextCryoId: this._nextCryoId,
+      nextTransformerId: this._nextTransformerId,
+      stealthParks: this.stealthParks.map((p) => ({ ...p })),
+      geoVents: this.geoVents.map((v) => ({ ...v })),
+      cryoLeaks: this.cryoLeaks.map((c) => ({ ...c })),
+      streetTransformers: this.streetTransformers.map((t) => ({ ...t })),
+    };
+  }
+
+  restore(data) {
+    if (!data || typeof data !== 'object') return false;
+    this._nextParkId = Number.isFinite(data.nextParkId) ? data.nextParkId : 1;
+    this._nextVentId = Number.isFinite(data.nextVentId) ? data.nextVentId : 1;
+    this._nextCryoId = Number.isFinite(data.nextCryoId) ? data.nextCryoId : 1;
+    this._nextTransformerId = Number.isFinite(data.nextTransformerId) ? data.nextTransformerId : 1;
+    if (Array.isArray(data.stealthParks)) {
+      this.stealthParks = data.stealthParks.map((p) => ({ ...p }));
+    }
+    if (Array.isArray(data.geoVents)) {
+      this.geoVents = data.geoVents.map((v) => ({ ...v }));
+    }
+    if (Array.isArray(data.cryoLeaks)) {
+      this.cryoLeaks = data.cryoLeaks.map((c) => ({ ...c }));
+    }
+    if (Array.isArray(data.streetTransformers)) {
+      this.streetTransformers = data.streetTransformers.map((t) => ({ ...t }));
+    }
+    return true;
+  }
+
+  packNet() {
+    const r1 = (n) => Math.round((n || 0) * 10) / 10;
+    return {
+      geoVents: this.geoVents.map((v) => [
+        v.id,
+        r1(v.eruptionTimer),
+        v.suppressed ? 1 : 0,
+        v.tappedByTeam,
+        r1(v.activeBlastTimer),
+      ]),
+      cryoLeaks: this.cryoLeaks.map((c) => [c.id, r1(c.steamTimer)]),
+      streetTransformers: this.streetTransformers.map((t) => [
+        t.id,
+        Math.round(t.hp),
+        t.destroyed ? 1 : 0,
+        r1(t.arcTimer),
+      ]),
+    };
+  }
+
+  applyNet(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (Array.isArray(data.geoVents)) {
+      for (let i = 0; i < data.geoVents.length; i++) {
+        const row = data.geoVents[i];
+        const v = this.geoVents.find((item) => item.id === row[0]);
+        if (v) {
+          v.eruptionTimer = row[1] || 0;
+          v.suppressed = Boolean(row[2]);
+          v.tappedByTeam = row[3] ?? -1;
+          v.activeBlastTimer = row[4] || 0;
+        }
+      }
+    }
+    if (Array.isArray(data.cryoLeaks)) {
+      for (let i = 0; i < data.cryoLeaks.length; i++) {
+        const row = data.cryoLeaks[i];
+        const c = this.cryoLeaks.find((item) => item.id === row[0]);
+        if (c) {
+          c.steamTimer = row[1] || 0;
+        }
+      }
+    }
+    if (Array.isArray(data.streetTransformers)) {
+      for (let i = 0; i < data.streetTransformers.length; i++) {
+        const row = data.streetTransformers[i];
+        const t = this.streetTransformers.find((item) => item.id === row[0]);
+        if (t) {
+          t.hp = row[1];
+          t.destroyed = Boolean(row[2]);
+          t.arcTimer = row[3] || 0;
+        }
+      }
+    }
+    return true;
+  }
+}
