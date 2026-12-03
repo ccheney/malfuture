@@ -1,0 +1,528 @@
+/**
+ * Expansion Audio Manifest, Voice Cues, Cataclysm Music & Web Audio Synth Fallbacks.
+ * Standalone module wired into audio.js / music.js by coordinator.
+ *
+ * Exports:
+ * - EXPANSION_SFX_MANIFEST
+ * - EXPANSION_VOICE_CUES
+ * - EXPANSION_VOICE_PRIORITIES
+ * - EXPANSION_VOICE_COOLDOWNS
+ * - EXPANSION_MUSIC_TRACKS
+ * - playExpansionSynthFallback(ctx, dest, cue, gain)
+ */
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+export const EXPANSION_SFX_MANIFEST = {
+  orbital_reentry: {
+    urls: ['./assets/sfx/orbital_reentry.mp3'],
+    gain: 0.78,
+    jitter: 0.03,
+    maxConcurrent: 1,
+  },
+  orbital_impact: {
+    urls: ['./assets/sfx/orbital_impact.mp3'],
+    gain: 0.88,
+    jitter: 0.03,
+    maxConcurrent: 1,
+  },
+  wreckage_fire: {
+    urls: ['./assets/sfx/wreckage_fire.mp3'],
+    gain: 0.44,
+    jitter: 0.05,
+    maxConcurrent: 2,
+    postEndGapSec: 0.4,
+  },
+  relic_pickup: {
+    urls: ['./assets/sfx/relic_pickup.mp3'],
+    gain: 0.74,
+    jitter: 0.02,
+    maxConcurrent: 2,
+  },
+  relic_alert: {
+    urls: ['./assets/sfx/relic_alert.mp3'],
+    gain: 0.68,
+    jitter: 0.02,
+    maxConcurrent: 1,
+  },
+  cache_pickup: {
+    urls: ['./assets/sfx/cache_pickup.mp3'],
+    gain: 0.70,
+    jitter: 0.03,
+    maxConcurrent: 2,
+  },
+  crate_alarm: {
+    urls: ['./assets/sfx/crate_alarm.mp3'],
+    gain: 0.62,
+    jitter: 0.02,
+    maxConcurrent: 1,
+  },
+  ion_thunder: {
+    urls: ['./assets/sfx/ion_thunder.mp3'],
+    gain: 0.76,
+    jitter: 0.05,
+    maxConcurrent: 2,
+  },
+  maglev_horn: {
+    urls: ['./assets/sfx/maglev_horn.mp3'],
+    gain: 0.64,
+    jitter: 0.04,
+    maxConcurrent: 1,
+  },
+  bridge_collapse: {
+    urls: ['./assets/sfx/bridge_collapse.mp3'],
+    gain: 0.82,
+    jitter: 0.04,
+    maxConcurrent: 2,
+  },
+  bridge_holo: {
+    urls: ['./assets/sfx/bridge_holo.mp3'],
+    gain: 0.66,
+    jitter: 0.03,
+    maxConcurrent: 2,
+  },
+};
+
+export const EXPANSION_VOICE_CUES = [
+  'relic_detected',
+  'relic_secured',
+  'enemy_relic',
+  'cache_recovered',
+  'tech_captured',
+  'orbital_warning',
+  'ion_storm',
+  'bridge_destroyed',
+];
+
+export const EXPANSION_VOICE_PRIORITIES = {
+  orbital_warning: 5,
+  enemy_relic: 4,
+  ion_storm: 4,
+  relic_detected: 3,
+  relic_secured: 3,
+  bridge_destroyed: 3,
+  tech_captured: 2,
+  cache_recovered: 2,
+};
+
+export const EXPANSION_VOICE_COOLDOWNS = {
+  orbital_warning: 18,
+  ion_storm: 18,
+  enemy_relic: 14,
+  relic_detected: 10,
+  relic_secured: 6,
+  bridge_destroyed: 8,
+  tech_captured: 6,
+  cache_recovered: 4,
+};
+
+export const EXPANSION_MUSIC_TRACKS = {
+  'dreadnought-fall': {
+    id: 'dreadnought-fall',
+    title: 'Dreadnought Fall',
+    url: './assets/music/dreadnought-fall.mp3',
+    bpm: 146,
+    mood: 'cataclysm',
+    tag: 'Orbital Cataclysm',
+    available: true,
+  },
+  'singularity-chase': {
+    id: 'singularity-chase',
+    title: 'Singularity Chase',
+    url: './assets/music/singularity-chase.mp3',
+    bpm: 152,
+    mood: 'cataclysm',
+    tag: 'Relic Heist',
+    available: true,
+  },
+  'ion-maelstrom': {
+    id: 'ion-maelstrom',
+    title: 'Ion Maelstrom',
+    url: './assets/music/ion-maelstrom.mp3',
+    bpm: 144,
+    mood: 'cataclysm',
+    tag: 'Ion Cataclysm',
+    available: true,
+  },
+};
+
+/* ============================================================================
+ * Procedural Web Audio Synth Fallbacks (Zero-Dependency, Headless-Safe)
+ * ==========================================================================*/
+
+const _ctxResources = new WeakMap();
+
+function _getContextResources(ctx) {
+  let res = _ctxResources.get(ctx);
+  if (res) return res;
+
+  const sampleRate = Math.max(8000, ctx.sampleRate || 44100);
+  const seconds = 1.6;
+  const len = Math.floor(sampleRate * seconds);
+
+  const makeNoise = (mode) => {
+    const buf = ctx.createBuffer(1, len, sampleRate);
+    const data = buf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let brown = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (mode === 'white') {
+        data[i] = w;
+      } else if (mode === 'warm') {
+        b0 = 0.997 * b0 + w * 0.099;
+        b1 = 0.985 * b1 + w * 0.145;
+        b2 = 0.945 * b2 + w * 0.195;
+        data[i] = clamp((b0 + b1 + b2 + w * 0.16) * 0.5, -1, 1);
+      } else {
+        brown = clamp(brown * 0.965 + w * 0.085, -1, 1);
+        data[i] = clamp(brown * 2.2 + w * 0.05, -1, 1);
+      }
+    }
+    return buf;
+  };
+
+  const curveLen = 256;
+  const driveCurve = new Float32Array(curveLen);
+  const amount = 1.85;
+  const norm = Math.tanh(amount);
+  for (let i = 0; i < curveLen; i++) {
+    const x = (i * 2) / curveLen - 1;
+    driveCurve[i] = Math.tanh(x * amount) / norm;
+  }
+
+  res = {
+    whiteNoise: makeNoise('white'),
+    warmNoise: makeNoise('warm'),
+    brownNoise: makeNoise('brown'),
+    driveCurve,
+  };
+  _ctxResources.set(ctx, res);
+  return res;
+}
+
+function _connectOut(ctx, node, dest, drive = false) {
+  if (drive && typeof ctx.createWaveShaper === 'function') {
+    const res = _getContextResources(ctx);
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = res.driveCurve;
+    shaper.oversample = 'none';
+    node.connect(shaper);
+    shaper.connect(dest);
+  } else {
+    node.connect(dest);
+  }
+}
+
+function _tone(ctx, dest, {
+  type = 'sine',
+  f0 = 220,
+  f1 = 220,
+  dur = 0.25,
+  peak = 0.15,
+  delay = 0,
+  attack = null,
+  filterType = null,
+  filterF0 = 1800,
+  filterF1 = null,
+  q = 1.0,
+  drive = false,
+} = {}) {
+  const t0 = (ctx.currentTime || 0) + delay;
+  const d = Math.max(0.02, dur);
+  const osc = ctx.createOscillator();
+  const gainNode = ctx.createGain();
+  osc.type = type;
+
+  const startHz = Math.max(20, f0);
+  const endHz = Math.max(20, f1);
+  osc.frequency.setValueAtTime(startHz, t0);
+  if (Math.abs(endHz - startHz) > 0.5) {
+    osc.frequency.exponentialRampToValueAtTime(endHz, t0 + d);
+  }
+
+  const atk = attack ?? Math.min(0.01, d * 0.25);
+  const amp = clamp(peak, 0.001, 1.0);
+  gainNode.gain.setValueAtTime(0.0001, t0);
+  gainNode.gain.linearRampToValueAtTime(amp, t0 + atk);
+  gainNode.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+
+  if (filterType && typeof ctx.createBiquadFilter === 'function') {
+    const filt = ctx.createBiquadFilter();
+    filt.type = filterType;
+    filt.Q.value = q;
+    filt.frequency.setValueAtTime(Math.max(40, filterF0), t0);
+    if (filterF1 && Math.abs(filterF1 - filterF0) > 1) {
+      filt.frequency.exponentialRampToValueAtTime(Math.max(40, filterF1), t0 + d);
+    }
+    osc.connect(filt);
+    filt.connect(gainNode);
+  } else {
+    osc.connect(gainNode);
+  }
+
+  _connectOut(ctx, gainNode, dest, drive);
+  osc.start(t0);
+  osc.stop(t0 + d + 0.02);
+}
+
+function _fm(ctx, dest, {
+  c0 = 440,
+  c1 = 440,
+  modFreq = 120,
+  modDepth = 140,
+  dur = 0.25,
+  peak = 0.12,
+  delay = 0,
+  carrierType = 'sine',
+  modType = 'sine',
+  filterF0 = null,
+  filterF1 = null,
+  drive = false,
+} = {}) {
+  const t0 = (ctx.currentTime || 0) + delay;
+  const d = Math.max(0.02, dur);
+  const carrier = ctx.createOscillator();
+  const mod = ctx.createOscillator();
+  const modGain = ctx.createGain();
+  const gainNode = ctx.createGain();
+
+  carrier.type = carrierType;
+  mod.type = modType;
+  const startHz = Math.max(20, c0);
+  const endHz = Math.max(20, c1);
+  carrier.frequency.setValueAtTime(startHz, t0);
+  if (Math.abs(endHz - startHz) > 0.5) {
+    carrier.frequency.exponentialRampToValueAtTime(endHz, t0 + d);
+  }
+
+  mod.frequency.setValueAtTime(Math.max(10, modFreq), t0);
+  modGain.gain.setValueAtTime(Math.max(1, modDepth), t0);
+  modGain.gain.exponentialRampToValueAtTime(0.5, t0 + d * 0.9);
+
+  const atk = Math.min(0.008, d * 0.2);
+  gainNode.gain.setValueAtTime(0.0001, t0);
+  gainNode.gain.linearRampToValueAtTime(clamp(peak, 0.001, 1.0), t0 + atk);
+  gainNode.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+
+  mod.connect(modGain);
+  modGain.connect(carrier.frequency);
+
+  if (filterF0 && typeof ctx.createBiquadFilter === 'function') {
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.Q.value = 1.0;
+    filt.frequency.setValueAtTime(Math.max(40, filterF0), t0);
+    if (filterF1) {
+      filt.frequency.exponentialRampToValueAtTime(Math.max(40, filterF1), t0 + d);
+    }
+    carrier.connect(filt);
+    filt.connect(gainNode);
+  } else {
+    carrier.connect(gainNode);
+  }
+
+  _connectOut(ctx, gainNode, dest, drive);
+  mod.start(t0);
+  carrier.start(t0);
+  mod.stop(t0 + d + 0.02);
+  carrier.stop(t0 + d + 0.02);
+}
+
+function _noise(ctx, dest, {
+  mode = 'warm',
+  filterType = 'bandpass',
+  f0 = 800,
+  f1 = 400,
+  q = 1.0,
+  dur = 0.3,
+  peak = 0.14,
+  delay = 0,
+  attack = null,
+  drive = false,
+} = {}) {
+  const res = _getContextResources(ctx);
+  const t0 = (ctx.currentTime || 0) + delay;
+  const d = Math.max(0.02, dur);
+  const src = ctx.createBufferSource();
+  src.buffer = mode === 'brown' ? res.brownNoise : mode === 'white' ? res.whiteNoise : res.warmNoise;
+
+  const filt = ctx.createBiquadFilter();
+  filt.type = filterType;
+  filt.Q.value = q;
+  filt.frequency.setValueAtTime(Math.max(40, f0), t0);
+  if (Math.abs(f1 - f0) > 1) {
+    filt.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + d);
+  }
+
+  const gainNode = ctx.createGain();
+  const atk = attack ?? Math.min(0.012, d * 0.25);
+  gainNode.gain.setValueAtTime(0.0001, t0);
+  gainNode.gain.linearRampToValueAtTime(clamp(peak, 0.001, 1.0), t0 + atk);
+  gainNode.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+
+  src.connect(filt);
+  filt.connect(gainNode);
+  _connectOut(ctx, gainNode, dest, drive);
+  const offset = Math.random() * 0.35;
+  src.start(t0, offset, d + 0.03);
+}
+
+/**
+ * Crisp procedural Web Audio synth fallback for every expansion SFX, alarm, and voice cue.
+ * @param {AudioContext} ctx
+ * @param {AudioNode} dest
+ * @param {string} cue
+ * @param {number} [gain=1.0]
+ * @returns {boolean}
+ */
+export function playExpansionSynthFallback(ctx, dest, cue, gain = 1.0) {
+  if (!ctx || !dest || ctx.state === 'closed') return false;
+  if (typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') {
+    return false;
+  }
+
+  const key = String(cue || '').toLowerCase();
+  const g = clamp(Number.isFinite(gain) ? gain : 1.0, 0.0, 1.5);
+  if (g <= 0.002) return false;
+
+  switch (key) {
+    case 'orbital_reentry': {
+      // Descending supersonic plasma whistle + atmospheric hull shriek + sonic boom tail
+      _tone(ctx, dest, { type: 'sawtooth', f0: 980, f1: 115, dur: 1.25, peak: 0.14 * g, filterType: 'bandpass', filterF0: 2200, filterF1: 320, q: 1.8, drive: true });
+      _noise(ctx, dest, { mode: 'brown', filterType: 'lowpass', f0: 1900, f1: 180, q: 0.9, dur: 1.35, peak: 0.24 * g, attack: 0.08, drive: true });
+      _fm(ctx, dest, { c0: 360, c1: 72, modFreq: 88, modDepth: 190, dur: 0.95, peak: 0.11 * g, delay: 0.15, filterF0: 1400, filterF1: 280 });
+      _tone(ctx, dest, { type: 'sine', f0: 120, f1: 28, dur: 0.55, peak: 0.26 * g, delay: 0.85, drive: true });
+      return true;
+    }
+
+    case 'orbital_impact': {
+      // Cataclysmic seismic thump + shattering steel & concrete blast
+      _tone(ctx, dest, { type: 'sine', f0: 115, f1: 18, dur: 1.15, peak: 0.34 * g, drive: true });
+      _noise(ctx, dest, { mode: 'brown', filterType: 'lowpass', f0: 1200, f1: 75, q: 0.85, dur: 1.35, peak: 0.30 * g, drive: true });
+      _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 2400, f1: 320, q: 1.1, dur: 0.65, peak: 0.16 * g, delay: 0.03 });
+      _fm(ctx, dest, { c0: 210, c1: 38, modFreq: 54, modDepth: 180, dur: 0.72, peak: 0.15 * g, delay: 0.02, filterF0: 1100, filterF1: 180, drive: true });
+      return true;
+    }
+
+    case 'wreckage_fire': {
+      // Smoldering industrial blaze + staggered metallic crackles
+      _noise(ctx, dest, { mode: 'brown', filterType: 'lowpass', f0: 420, f1: 240, q: 0.9, dur: 0.95, peak: 0.12 * g, attack: 0.06 });
+      const crackleDelays = [0.04, 0.18, 0.31, 0.52, 0.71];
+      for (let i = 0; i < crackleDelays.length; i++) {
+        _noise(ctx, dest, {
+          mode: 'white',
+          filterType: 'bandpass',
+          f0: 2100 + i * 280,
+          f1: 950,
+          q: 2.6,
+          dur: 0.045,
+          peak: 0.08 * g,
+          delay: crackleDelays[i],
+        });
+      }
+      _tone(ctx, dest, { type: 'triangle', f0: 96, f1: 72, dur: 0.45, peak: 0.05 * g, delay: 0.12, filterType: 'lowpass', filterF0: 320 });
+      return true;
+    }
+
+    case 'relic_pickup': {
+      // Magnetic core clamp + ascending crystalline singularity triad
+      _tone(ctx, dest, { type: 'sine', f0: 190, f1: 78, dur: 0.09, peak: 0.16 * g, drive: true });
+      _tone(ctx, dest, { type: 'sine', f0: 523.25, f1: 523.25, dur: 0.22, peak: 0.13 * g, delay: 0.04 });
+      _tone(ctx, dest, { type: 'sine', f0: 659.25, f1: 659.25, dur: 0.24, peak: 0.13 * g, delay: 0.12 });
+      _tone(ctx, dest, { type: 'triangle', f0: 1046.5, f1: 1174.66, dur: 0.42, peak: 0.14 * g, delay: 0.20, filterType: 'lowpass', filterF0: 3400 });
+      _fm(ctx, dest, { c0: 1046.5, c1: 1568, modFreq: 261.6, modDepth: 110, dur: 0.46, peak: 0.065 * g, delay: 0.22 });
+      return true;
+    }
+
+    case 'relic_alert':
+    case 'relic_detected':
+    case 'enemy_relic': {
+      // Resonant quantum singularity radar pulse
+      const urgent = key === 'enemy_relic';
+      const base = urgent ? 740 : 880;
+      _tone(ctx, dest, { type: 'sine', f0: base, f1: base * 1.5, dur: 0.14, peak: 0.14 * g });
+      _tone(ctx, dest, { type: 'sine', f0: base * 1.5, f1: base * (urgent ? 1.25 : 2.0), dur: 0.24, peak: 0.13 * g, delay: 0.15 });
+      _tone(ctx, dest, { type: 'triangle', f0: 110, f1: 75, dur: 0.34, peak: 0.10 * g, delay: 0.02, filterType: 'lowpass', filterF0: 420 });
+      return true;
+    }
+
+    case 'relic_secured':
+    case 'tech_captured': {
+      // Tactical objective secured harmonic fanfare
+      _tone(ctx, dest, { type: 'triangle', f0: 440, f1: 440, dur: 0.13, peak: 0.12 * g, filterType: 'lowpass', filterF0: 2200 });
+      _tone(ctx, dest, { type: 'triangle', f0: 554.37, f1: 554.37, dur: 0.14, peak: 0.12 * g, delay: 0.10, filterType: 'lowpass', filterF0: 2400 });
+      _tone(ctx, dest, { type: 'sine', f0: 880, f1: 880, dur: 0.28, peak: 0.14 * g, delay: 0.20 });
+      return true;
+    }
+
+    case 'cache_pickup':
+    case 'cache_recovered': {
+      // Pneumatic latch release + bright digital confirmation chime
+      _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 2200, f1: 900, q: 1.8, dur: 0.09, peak: 0.11 * g });
+      _tone(ctx, dest, { type: 'sine', f0: 587.33, f1: 587.33, dur: 0.11, peak: 0.13 * g, delay: 0.04 });
+      _tone(ctx, dest, { type: 'sine', f0: 880, f1: 880, dur: 0.22, peak: 0.14 * g, delay: 0.12 });
+      return true;
+    }
+
+    case 'crate_alarm': {
+      // Two-tone supply drop klaxon + radar sweep
+      _tone(ctx, dest, { type: 'triangle', f0: 740, f1: 720, dur: 0.12, peak: 0.14 * g, filterType: 'lowpass', filterF0: 2100 });
+      _tone(ctx, dest, { type: 'triangle', f0: 554.37, f1: 540, dur: 0.15, peak: 0.14 * g, delay: 0.15, filterType: 'lowpass', filterF0: 1900 });
+      _tone(ctx, dest, { type: 'sine', f0: 1108.73, f1: 1480, dur: 0.16, peak: 0.08 * g, delay: 0.30 });
+      return true;
+    }
+
+    case 'ion_thunder':
+    case 'ion_storm': {
+      // High-voltage plasma arc snap + rolling electromagnetic thunder
+      _noise(ctx, dest, { mode: 'white', filterType: 'highpass', f0: 2400, f1: 680, q: 1.1, dur: 0.11, peak: 0.20 * g });
+      _fm(ctx, dest, { c0: 1850, c1: 310, modFreq: 210, modDepth: 480, dur: 0.22, peak: 0.14 * g, filterF0: 3600, filterF1: 720, drive: true });
+      _tone(ctx, dest, { type: 'sine', f0: 96, f1: 24, dur: 0.92, peak: 0.26 * g, delay: 0.06, drive: true });
+      _noise(ctx, dest, { mode: 'brown', filterType: 'lowpass', f0: 780, f1: 110, q: 0.85, dur: 1.05, peak: 0.24 * g, delay: 0.07, drive: true });
+      return true;
+    }
+
+    case 'maglev_horn': {
+      // Heavy industrial dual-tone maglev air-horn + electromagnetic rail hum
+      _tone(ctx, dest, { type: 'sawtooth', f0: 146.83, f1: 142.0, dur: 0.72, peak: 0.14 * g, attack: 0.04, filterType: 'lowpass', filterF0: 920, filterF1: 680, drive: true });
+      _tone(ctx, dest, { type: 'sawtooth', f0: 207.65, f1: 201.0, dur: 0.70, peak: 0.11 * g, attack: 0.045, filterType: 'lowpass', filterF0: 1050, filterF1: 740, drive: true });
+      _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 340, f1: 180, q: 1.4, dur: 0.78, peak: 0.08 * g, attack: 0.05 });
+      return true;
+    }
+
+    case 'bridge_collapse':
+    case 'bridge_destroyed': {
+      // Tension cable snap + groaning girders + concrete crash
+      _fm(ctx, dest, { c0: 920, c1: 180, modFreq: 145, modDepth: 260, dur: 0.24, peak: 0.15 * g, filterF0: 2800, filterF1: 520, drive: true });
+      _tone(ctx, dest, { type: 'sawtooth', f0: 128, f1: 38, dur: 0.75, peak: 0.18 * g, delay: 0.06, filterType: 'lowpass', filterF0: 540, filterF1: 130, drive: true });
+      _noise(ctx, dest, { mode: 'brown', filterType: 'lowpass', f0: 880, f1: 95, q: 0.9, dur: 1.10, peak: 0.26 * g, delay: 0.10, drive: true });
+      _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 1650, f1: 380, q: 1.2, dur: 0.55, peak: 0.12 * g, delay: 0.18 });
+      return true;
+    }
+
+    case 'bridge_holo': {
+      // Ascending cybernetic hard-light shimmer + solidifying synth lock
+      _tone(ctx, dest, { type: 'sine', f0: 110, f1: 165, dur: 0.35, peak: 0.12 * g, attack: 0.04 });
+      _tone(ctx, dest, { type: 'sine', f0: 440, f1: 660, dur: 0.42, peak: 0.10 * g, attack: 0.05 });
+      _tone(ctx, dest, { type: 'triangle', f0: 660, f1: 990, dur: 0.48, peak: 0.09 * g, delay: 0.06, attack: 0.05, filterType: 'lowpass', filterF0: 2800 });
+      _fm(ctx, dest, { c0: 880, c1: 1320, modFreq: 220, modDepth: 95, dur: 0.52, peak: 0.075 * g, delay: 0.10, filterF0: 3600 });
+      return true;
+    }
+
+    case 'orbital_warning': {
+      // Urgent cataclysm dual-klaxon siren
+      for (let i = 0; i < 2; i++) {
+        const d = i * 0.24;
+        _tone(ctx, dest, { type: 'sawtooth', f0: 640, f1: 420, dur: 0.19, peak: 0.13 * g, delay: d, filterType: 'lowpass', filterF0: 1850 });
+      }
+      _tone(ctx, dest, { type: 'sine', f0: 90, f1: 45, dur: 0.45, peak: 0.14 * g, drive: true });
+      return true;
+    }
+
+    default:
+      return false;
+  }
+}

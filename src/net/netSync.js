@@ -54,6 +54,15 @@ export const SUPPORTED_COMMAND_LIST = Object.freeze([
   'packYard',
   'deployMcv',
   'surrender',
+  'pickupRelic',
+  'dropRelic',
+  'garrison',
+  'ungarrison',
+  'hackBridge',
+  'captureLandmark',
+  'triggerDropPod',
+  'triggerDropBunker',
+  'triggerDisaster',
 ]);
 
 export const SUPPORTED_COMMANDS = new Set(SUPPORTED_COMMAND_LIST);
@@ -95,6 +104,20 @@ function normalizeAllianceTeam(raw, fallback) {
 
 function cloneJson(obj) {
   return obj == null ? obj : JSON.parse(JSON.stringify(obj));
+}
+
+function makeDefaultMutators(patch = {}) {
+  const src = patch && typeof patch === 'object' ? patch : {};
+  const caches = ['off', 'standard', 'chaos'].includes(src.caches) ? src.caches : 'standard';
+  const disasters = ['off', 'rare', 'standard', 'chaos'].includes(src.disasters) ? src.disasters : 'standard';
+  return {
+    relics: src.relics !== undefined ? Boolean(src.relics) : true,
+    relicVictory: src.relicVictory !== undefined ? Boolean(src.relicVictory) : true,
+    caches,
+    disasters,
+    bridges: src.bridges !== undefined ? Boolean(src.bridges) : true,
+    sacredVictory: src.sacredVictory !== undefined ? Boolean(src.sacredVictory) : true,
+  };
 }
 
 function makeDefaultProcedural(patch = {}) {
@@ -402,6 +425,7 @@ export class NetSession {
       roomCode: this.roomCode,
       mapId,
       procedural,
+      mutators: makeDefaultMutators(initial.mutators),
       startingCredits: Number(initial.startingCredits) || 3000,
       devMode: Boolean(initial.devMode),
       slots,
@@ -432,6 +456,12 @@ export class NetSession {
     }
     if (patch.devMode !== undefined) {
       this.lobbyState.devMode = Boolean(patch.devMode);
+    }
+    if (patch.mutators && typeof patch.mutators === 'object') {
+      this.lobbyState.mutators = makeDefaultMutators({
+        ...(this.lobbyState.mutators || {}),
+        ...patch.mutators,
+      });
     }
 
     // Resize slots if playerCount specified
@@ -752,6 +782,7 @@ export class NetSession {
       }),
       startingCredits: Number(baseConfig.startingCredits ?? this.lobbyState.startingCredits) || 3000,
       devMode: Boolean(baseConfig.devMode ?? this.lobbyState.devMode),
+      mutators: makeDefaultMutators({ ...(this.lobbyState.mutators || {}), ...(baseConfig.mutators || {}) }),
       playerFaction,
       faction: playerFaction,
       aiFaction,

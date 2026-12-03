@@ -40,8 +40,13 @@ import {
   detonateCrystal,
   CRYSTAL_VIRIDIAN,
   CRYSTAL_VOLTAIC,
+  CRYSTAL_STARFIRE,
+  STARFIRE_VALUE,
   CRYSTAL_INSTANCE_STRIDE,
 } from '../src/game/crystalSim.js';
+import { MUTATOR_DEFAULTS, EXPANSION_MAPS } from '../src/game/expansionConfig.js';
+import { EXPANSION_MODEL_IDS } from '../src/assets/expansionModels.js';
+import { EXPANSION_SFX_MANIFEST, EXPANSION_VOICE_CUES, EXPANSION_MUSIC_TRACKS } from '../src/engine/expansionAudio.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation, HARV_STATE } from '../src/game/simulation.js';
@@ -1533,10 +1538,10 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
 // PHASE 2: 12 PRE-BUILT MAPS, PROCEDURAL GENERATOR, CHITIN COVENANT, 6P ALLIANCES & 42-TRACK OST
 // ============================================================================
 
-// 26 (Test #28). All 12 Pre-Built Maps (2P/3P/4P/6P): Spawn Counts, Connectivity, Prop Invariants
-test('All 12 pre-built maps (3x2P, 3x3P, 3x4P, 3x6P): spawn counts, A* connectivity, dense urban props, and zero invalid placements', () => {
+// 26 (Test #28). All 17 Pre-Built Maps (2P/3P/4P/6P): Spawn Counts, Connectivity, Prop Invariants
+test('All 17 pre-built maps (12 core + 5 Wave 1 expansion): spawn counts, A* connectivity, dense urban props, and zero invalid placements', () => {
   const prebuilt = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-  assert.equal(prebuilt.length, 12, `Expected 12 pre-built maps in MAP_CATALOG, got ${prebuilt.length}`);
+  assert.equal(prebuilt.length, 17, `Expected 17 pre-built maps in MAP_CATALOG, got ${prebuilt.length}`);
 
   for (const entry of prebuilt) {
     const map = generateMap(entry.id);
@@ -1756,13 +1761,14 @@ test('6-player multi-team & 3v3 alliances: 6 spawns, 5 AI controllers, shared al
   assert.equal(sim.winner, 0, 'Human alliance must win when all enemy teams are defeated');
 });
 
-// 30 (Test #32). 42-Track OST Catalog & Audio Asset Integrity
-test('42-track OST catalog (28 ambient incl. 13 beatless + 14 battle), all 3 factions & 12 maps mapped, and all 42 MP3 files exist on disk', () => {
+// 30 (Test #32). 45-Track OST Catalog & Audio Asset Integrity
+test('45-track OST catalog (28 ambient incl. 13 beatless + 14 battle + 3 cataclysm), all 3 factions & 17 maps mapped, and all 45 MP3 files exist on disk', () => {
   const tracks = Object.values(SOUNDTRACK_CATALOG.tracks);
-  assert.equal(tracks.length, 42, `Expected 42 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
+  assert.equal(tracks.length, 45, `Expected 45 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
 
   let ambient = 0;
   let battle = 0;
+  let cataclysm = 0;
   let beatless = 0;
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
@@ -1770,6 +1776,7 @@ test('42-track OST catalog (28 ambient incl. 13 beatless + 14 battle), all 3 fac
     assert.equal(t.available, true, `Track ${t.id} must be available: true`);
     if (t.mood === 'ambient') ambient++;
     if (t.mood === 'battle') battle++;
+    if (t.mood === 'cataclysm') cataclysm++;
     if (t.beatless) beatless++;
 
     const rel = t.url.replace(/^\.\//, '');
@@ -1781,6 +1788,7 @@ test('42-track OST catalog (28 ambient incl. 13 beatless + 14 battle), all 3 fac
 
   assert.equal(ambient, 28, `Expected 28 ambient tracks, got ${ambient}`);
   assert.equal(battle, 14, `Expected 14 battle tracks, got ${battle}`);
+  assert.equal(cataclysm, 3, `Expected 3 cataclysm tracks, got ${cataclysm}`);
   assert.ok(beatless >= 13, `Expected >= 13 pure beatless ambient tracks, got ${beatless}`);
 
   for (const fId of ['ironbloom', 'glassbone', 'chitin']) {
@@ -2055,9 +2063,9 @@ test('Tactical radar alert pings, 30 ElevenLabs faction voice MP3s on disk, and 
   const evs4 = sim.drainAudioEvents();
   assert.ok(evs4.some((e) => e.kind === 'announce' && e.cue === 'silos_full'), 'Full storage must emit silos_full voice cue');
 
-  // Verify all 30 ElevenLabs faction voice MP3s exist on disk (> 10 KB)
+  // Verify all 54 ElevenLabs faction voice MP3s (10 core + 8 expansion per faction) exist on disk (> 10 KB)
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  assert.equal(VOICE_CUES.length, 10, '10 voice cues per faction');
+  assert.equal(VOICE_CUES.length, 18, '18 voice cues per faction');
   let voiceFiles = 0;
   for (const faction of ['ironbloom', 'glassbone', 'chitin']) {
     for (const cue of VOICE_CUES) {
@@ -2067,7 +2075,7 @@ test('Tactical radar alert pings, 30 ElevenLabs faction voice MP3s on disk, and 
       voiceFiles++;
     }
   }
-  assert.equal(voiceFiles, 30, 'All 30 ElevenLabs voice MP3s verified');
+  assert.equal(voiceFiles, 54, 'All 54 ElevenLabs voice MP3s verified');
 
   // Verify MusicEngine true Fisher-Yates shuffle produces varied opening tracks across fresh starts
   const prevAudio = globalThis.Audio;
@@ -3408,5 +3416,263 @@ test('Destroying all non-essential/core buildings defeats team despite leftover 
   assert.equal(sim2.winner, 1, 'Enemy team must win when Team 0 surrenders');
 });
 
-console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
+// ============================================================================
+// WAVE 1 FLAGSHIP EXPANSION TESTS (#60–#68)
+// ============================================================================
+
+// 60. Singularity Relics: Pickup, Carrier Penalties, Tier 1/2/3 Bonuses, Base Heist & Ascendance
+test('Singularity Relics: carrier penalties, global exposure, tier bonuses (yield/armor/chain/regen/Drop-Bunker), heist & Ascendance', () => {
+  const sim = new Simulation({ mapId: 'orbital_graveyard', playerFaction: 'ironbloom', aiFaction: 'glassbone', enableAI: false });
+  assert.ok(sim.relics && sim.relics.relics.length >= 3, 'Expansion map must spawn >=3 Singularity Relics');
+
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const sapper = sim.spawnUnit(0, 'engineer', yard.x + 6, yard.z);
+  const relic1 = sim.relics.relics[0];
+  relic1.x = sapper.x + 1.0;
+  relic1.z = sapper.z;
+  relic1.cooldown = 0;
+
+  const baseSpeed = sapper.speed;
+  const picked = sim.relics.tryPickup(sapper, relic1.id);
+  assert.ok(picked, 'Eligible ground unit / Sapper must pick up adjacent Singularity Relic');
+  assert.equal(sapper.hasRelicId, relic1.id);
+  assert.equal(relic1.exposed, true, 'Carried relic must be globally exposed');
+  assert.ok(sapper.speed < baseSpeed * 0.72, 'Carrier speed must be reduced by 35%');
+  assert.equal(sapper.stealthBlocked, true);
+
+  // Move to yard and socket Core 1 -> +20% yield & +15% build speed
+  sapper.x = yard.x;
+  sapper.z = yard.z + 2.5;
+  const sock1 = sim.relics.trySocket(sapper, yard);
+  assert.ok(sock1, 'Returning carrier to Yard must socket Relic');
+  assert.equal(sapper.hasRelicId, null);
+  let b0 = sim.relics.getTeamBonuses(0);
+  assert.equal(b0.tier, 1);
+  assert.equal(b0.yieldMult, 1.2);
+  assert.equal(b0.buildSpeedMult, 1.15);
+
+  // Core 2 -> Ironbloom Apex Protocol (armor + siegeSplash + Drop-Bunker)
+  const r2 = sim.relics.relics[1];
+  r2.x = sapper.x;
+  r2.z = sapper.z;
+  r2.cooldown = 0;
+  assert.ok(sim.relics.tryPickup(sapper, r2.id));
+  assert.ok(sim.relics.trySocket(sapper, yard));
+  b0 = sim.relics.getTeamBonuses(0);
+  assert.equal(b0.tier, 2);
+  assert.equal(b0.armorMult, 1.2);
+  assert.ok(b0.siegeSplashBonus > 0);
+  assert.equal(sim.relics.triggerDropBunker(0, yard.x + 10, yard.z), true, 'Ironbloom Tier 2 must trigger Orbital Drop-Bunker');
+
+  // Check Sapper base heist on Team 1 Yard with socketed relic
+  const enemyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  const enemyCarrier = sim.spawnUnit(1, 'droid', enemyYard.x, enemyYard.z + 2.5);
+  const r3 = sim.relics.relics[2];
+  r3.x = enemyCarrier.x;
+  r3.z = enemyCarrier.z;
+  r3.cooldown = 0;
+  assert.ok(sim.relics.tryPickup(enemyCarrier, r3.id));
+  assert.ok(sim.relics.trySocket(enemyCarrier, enemyYard));
+  const heistSapper = sim.spawnUnit(0, 'engineer', enemyYard.x, enemyYard.z + 2.5);
+  const stolen = sim.relics.infiltrateSocket(heistSapper, enemyYard);
+  assert.ok(stolen.length >= 1, 'Enemy Sapper must steal/eject socketed Relics on base heist');
+  assert.equal(heistSapper.hasRelicId, r3.id, 'Heist Sapper must escape carrying stolen Relic');
+});
+
+// 61. Supply Caches, Drop-Pods & Guarded Corporate Vaults
+test('Supply Caches, Orbital Drop-Pods (incl. chaos decoy), and Guarded Vaults unlock on guard defeat', () => {
+  const sim = new Simulation({ mapId: 'maglev_ringline', enableAI: false, mutators: { ...MUTATOR_DEFAULTS, caches: 'chaos' } });
+  assert.ok(sim.caches && sim.caches.caches.length > 0, 'Must initialize Supply Caches');
+  assert.ok(sim.caches.vaults.length > 0 && sim.caches.neutralEntities.length > 0, 'Must spawn Guarded Vaults and Rogue guards');
+
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const c0 = sim.caches.spawnCache('vitrix_canister', yard.x + 8, yard.z);
+  const creditsBefore = sim.teams[0].credits;
+  sim.spawnUnit(0, 'droid', c0.x, c0.z);
+  sim.caches.update(0.1);
+  assert.equal(c0.collected, true, 'Unit walking onto Supply Cache must collect it');
+  assert.ok(sim.teams[0].credits > creditsBefore, 'vitrix_canister cache must award VTX credits');
+
+  const pod = sim.caches.spawnOrbitalDropPod(yard.x + 14, yard.z);
+  assert.ok(pod, 'spawnOrbitalDropPod must spawn a new Supply Cache pod');
+
+  // Vault guards take damage & killing all guards of vault[0] unlocks it
+  const vault = sim.caches.vaults[0];
+  assert.equal(vault.unlocked, false);
+  for (const gid of vault.guardIds) {
+    sim.caches.damageNeutralEntity(gid, 9999, { team: 0 });
+  }
+  assert.equal(vault.unlocked, true, 'Defeating all vault guards must unlock the Vault');
+});
+
+// 62. Cataclysmic Disasters: Orbital Crash + Starfire ($24) + Ion Storm + Acid Surge
+test('Cataclysmic Disasters: Orbital Derelict Crash spawns crater/hulks/Starfire ($24/unit), Ion Storm & Acid Surge', () => {
+  const sim = new Simulation({ mapId: 'blackout_megaplex', enableAI: false });
+  const resCrash = sim.disasters.triggerDisaster('orbital_crash', { wx: WORLD_SIZE * 0.5, wz: WORLD_SIZE * 0.5 });
+  assert.equal(Boolean(resCrash?.active), true, 'triggerDisaster(orbital_crash) must activate warning phase');
+  assert.equal(sim.disasters.activeDisaster.type, 'orbital_crash');
+
+  // Step through 12s warning + impact
+  for (let i = 0; i < 300; i++) sim.disasters.update(SIM_DT);
+  assert.ok(sim.disasters.crashedHulks.length >= 1, 'Orbital impact must leave crashed dreadnought hulks');
+  let starfireCount = 0;
+  for (let i = 0; i < sim.crystalSim.variant.length; i++) {
+    if (sim.crystalSim.variant[i] === CRYSTAL_STARFIRE && sim.crystalSim.amount[i] > 0) starfireCount++;
+  }
+  assert.ok(starfireCount > 0, 'Orbital Crash must seed Tier-3 CRYSTAL_STARFIRE ($24/unit)');
+  assert.equal(STARFIRE_VALUE, 24);
+
+  // Ion Storm + Acid Surge
+  assert.equal(Boolean(sim.disasters.triggerDisaster('ion_storm')?.active), true);
+  assert.equal(sim.disasters.ionStormActive, true);
+  for (let i = 0; i < 40; i++) sim.disasters.update(SIM_DT);
+  assert.ok(sim.disasters.getSortieRangeMult({ type: 'swarmer' }) < 1.0, 'Ion Storm must reduce drone sortie range');
+
+  assert.equal(Boolean(sim.disasters.triggerDisaster('acid_surge')?.active), true);
+  assert.equal(sim.disasters.acidSurgeActive, true);
+  sim.disasters.update(SIM_DT);
+  assert.ok(sim.disasters.acidLevelOffset > 0, 'Acid Surge must raise acid seepage level');
+});
+
+// 63. World Mechanics: Tech Landmarks, Maglev Train, Bridges, Garrisons, High Ground, Sacred Resonators, Chokes
+test('World Mechanics: 4 Tech Landmarks, Maglev Freight, Destructible/Holo Bridges, Garrisons, High Ground, Sacred Victory & Chokes', () => {
+  const sim = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
+  const wm = sim.worldMechanics;
+  assert.ok(wm && wm.techLandmarks.length === 4, 'Expansion map must have all 4 Tech Landmarks');
+
+  // Capture all 4 landmarks with a Sapper
+  const sapper = sim.spawnUnit(0, 'engineer', 50, 50);
+  for (const lm of wm.techLandmarks) {
+    sapper.x = lm.x;
+    sapper.z = lm.z;
+    assert.ok(wm.captureLandmark(sapper, lm.id), `Must capture ${lm.type}`);
+  }
+  assert.equal(wm.getTeamPowerBonus(0), 180, 'Geo-Reactor must grant +180 bonus power');
+  assert.equal(wm.hasSkydropPad(0), true);
+  assert.equal(wm.triggerDropPod(0, 60, 60), true, 'Skydrop Pad must deploy reinforcement drop-pod');
+
+  // Destructible Bridge + Sapper Holo-Bridge restore
+  assert.ok(wm.bridges.length >= 1, 'shattered_causeway must have bridges');
+  const br = wm.bridges[0];
+  wm.destroyBridge(br.id);
+  assert.equal(br.state, 'destroyed');
+  sapper.x = br.kioskX;
+  sapper.z = br.kioskZ;
+  assert.ok(wm.hackBridge(sapper, br.id), 'Sapper must activate Holo-Bridge from kiosk');
+  assert.equal(br.state, 'holo');
+
+  // Garrison enter + eject
+  assert.ok(wm.garrisons.length >= 1, 'Map must have Garrisonable Strongpoints');
+  const sp = wm.garrisons[0];
+  const d1 = sim.spawnUnit(0, 'droid', sp.x + 1.0, sp.z);
+  assert.equal(wm.enterGarrison(d1, sp.id), true, 'Infantry droid must enter garrison');
+  assert.equal(sp.occupants.length, 1);
+  assert.equal(wm.ejectGarrison(0, sp.id).length, 1, 'Eject garrison must restore unit to field');
+
+  // Sacred Resonator 3-site victory on resonator_spire
+  const simSac = new Simulation({ mapId: 'resonator_spire', enableAI: false });
+  assert.equal(simSac.worldMechanics.sacredSites.length, 3, 'resonator_spire must have 3 Sacred Resonator sites');
+  for (const s of simSac.worldMechanics.sacredSites) {
+    simSac.spawnUnit(0, 'tank', s.x, s.z);
+  }
+  for (let i = 0; i < 100; i++) simSac.worldMechanics.update(SIM_DT);
+  assert.equal(simSac.worldMechanics.sacredVictory.active, true, 'Controlling all 3 Sacred Resonators must start Sacred Victory countdown');
+});
+
+// 64. All 5 Wave 1 Expansion Maps Generate Valid Terrain, Spawns, Roads & Expansion Metadata
+test('All 5 Wave 1 Expansion Maps generate valid spawns, A* connectivity, and expansion feature placements', () => {
+  assert.equal(EXPANSION_MAPS.length, 5);
+  for (const entry of EXPANSION_MAPS) {
+    const map = generateMap(entry.id);
+    assert.equal(map.spawns.length, entry.players, `${entry.id}: expected ${entry.players} spawns`);
+    assertAllFinite(map.heights, `${entry.id}.heights`);
+    const pf = new Pathfinder(map);
+    const s0 = map.spawns[0];
+    const s1 = map.spawns[1];
+    const p = pf.findPathWorld((s0.tx + 0.5) * TILE_SIZE, (s0.tz + 0.5) * TILE_SIZE, (s1.tx + 0.5) * TILE_SIZE, (s1.tz + 0.5) * TILE_SIZE);
+    assert.ok(p.length > 0, `${entry.id} must have valid walkable A* route between spawn 0 and 1`);
+  }
+});
+
+// 65. Lobby Mutators Cleanly Toggle Relics, Caches, Disasters, Bridges & Sacred Victory
+test('Lobby mutators cleanly disable Relics, Caches, Disasters, Bridges, and Sacred Victory when configured', () => {
+  const sim = new Simulation({
+    mapId: 'resonator_spire',
+    enableAI: false,
+    mutators: { relics: false, relicVictory: false, caches: 'off', disasters: 'off', bridges: false, sacredVictory: false },
+  });
+  assert.equal(sim.relics.relics.length, 0);
+  assert.equal(sim.caches.caches.length, 0);
+  assert.equal(sim.caches.vaults.length, 0);
+  assert.equal(sim.disasters.mode, 'off');
+  assert.equal(sim.worldMechanics.bridges.length, 0);
+  for (const s of sim.worldMechanics.sacredSites) sim.spawnUnit(0, 'tank', s.x, s.z);
+  for (let i = 0; i < 100; i++) sim.worldMechanics.update(SIM_DT);
+  assert.equal(sim.worldMechanics.sacredVictory.active, false, 'sacredVictory: false mutator must suppress Sacred Victory timer');
+});
+
+// 66. All 26 Wave 1 Expansion 3D Models Exist & Have Valid Finite Geometry
+test('All 26 Expansion 3D models in buildCpuModels().expansion contain finite non-empty geometry', () => {
+  const lib = buildCpuModels();
+  assert.ok(lib.expansion, 'Model library must expose expansion category');
+  assert.equal(EXPANSION_MODEL_IDS.length, 26, 'Must define all 26 Wave 1 expansion model IDs');
+  for (const id of EXPANSION_MODEL_IDS) {
+    const m = lib.expansion[id];
+    assert.ok(m && m.parts, `Missing expansion 3D model: ${id}`);
+    let verts = 0;
+    for (const part of Object.values(m.parts)) {
+      if (!part?.mesh?.vertices) continue;
+      assertAllFinite(part.mesh.vertices, `expansion.${id}.vertices`);
+      verts += part.mesh.vertices.length;
+    }
+    assert.ok(verts > 0, `Expansion model ${id} must have non-empty vertex geometry`);
+  }
+});
+
+// 67. Wave 1 ElevenLabs SFX (11 MP3s), 24 Expansion Voices & 3 Cataclysm Music MP3s Exist on Disk
+test('Wave 1 ElevenLabs audio manifests (11 SFX, 24 faction voices, 3 Cataclysm music MP3s) exist locally on disk', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const sfxKeys = Object.keys(EXPANSION_SFX_MANIFEST);
+  assert.equal(sfxKeys.length, 11);
+  for (const k of sfxKeys) {
+    const entry = EXPANSION_SFX_MANIFEST[k];
+    const rel = Array.isArray(entry?.urls) ? entry.urls[0] : (entry?.url || entry);
+    const abs = path.join(rootDir, String(rel).replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 20_000, `Missing/empty Wave 1 SFX: ${abs}`);
+  }
+  assert.equal(EXPANSION_VOICE_CUES.length, 8);
+  assert.equal(Object.keys(EXPANSION_MUSIC_TRACKS).length, 3);
+  for (const t of Object.values(EXPANSION_MUSIC_TRACKS)) {
+    const abs = path.join(rootDir, t.url.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 1_000_000, `Missing/small Cataclysm track: ${abs}`);
+  }
+});
+
+// 68. Wave 1 Save/Restore & NetSync Snapshot Round-Trip Preserves Relics, Vaults, Landmarks & Disasters
+test('Wave 1 serializeState/restoreState and packNetSnapshot/applyNetSnapshot preserve relics, vaults, landmarks & disasters', () => {
+  const simA = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
+  const s0 = simA.spawnUnit(0, 'engineer', 60, 60);
+  const lm = simA.worldMechanics.techLandmarks[0];
+  s0.x = lm.x;
+  s0.z = lm.z;
+  simA.worldMechanics.captureLandmark(s0, lm.id);
+  simA.disasters.triggerDisaster('ion_storm');
+  for (let i = 0; i < 10; i++) simA.step(SIM_DT);
+
+  const saved = simA.serializeState();
+  const simB = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
+  assert.equal(simB.restoreState(saved), true);
+  assert.equal(simB.worldMechanics.techLandmarks[0].owner, 0, 'restoreState must preserve Landmark ownership');
+  assert.equal(simB.disasters.ionStormActive, true, 'restoreState must preserve Ion Storm active state');
+
+  const client = new Simulation({ mapId: 'shattered_causeway', enableAI: false, isNetClient: true });
+  const netSnap = simA.packNetSnapshot(0);
+  assert.equal(client.applyNetSnapshot(netSnap), true);
+  assert.equal(client.worldMechanics.techLandmarks[0].owner, 0, 'applyNetSnapshot must sync Landmark ownership');
+  assert.equal(client.disasters.ionStormActive, true, 'applyNetSnapshot must sync active disaster state');
+});
+
+console.log(`
+Summary: ${passed} passed, ${failed} failed.`);
+
 if (failed > 0) process.exit(1);

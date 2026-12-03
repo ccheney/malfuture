@@ -3,6 +3,7 @@
  * Handles menu faction previews, ambient base-building rotation, combat escalation
  * with hysteresis, smooth dual-<audio> crossfades, and graceful missing-track fallback.
  */
+import { EXPANSION_MUSIC_TRACKS } from './expansionAudio.js';
 
 export const SOUNDTRACK_CATALOG = {
   tracks: {
@@ -33,6 +34,7 @@ export const SOUNDTRACK_CATALOG = {
       tag: 'Twin Seep Caldera',
       available: true,
     },
+    ...EXPANSION_MUSIC_TRACKS,
     'scrapyard-siege': {
       id: 'scrapyard-siege',
       title: 'Scrapyard Siege',
@@ -463,6 +465,32 @@ export const SOUNDTRACK_CATALOG = {
       beatless: 'rain-on-chrome',
       battle: 'railgun-protocol',
     },
+    // Expansion maps
+    orbital_graveyard: {
+      ambient: 'dust-orbit',
+      beatless: 'orbital-drift',
+      battle: 'dreadnought-fall',
+    },
+    maglev_ringline: {
+      ambient: 'neon-underpass',
+      beatless: 'skyline-mist',
+      battle: 'singularity-chase',
+    },
+    shattered_causeway: {
+      ambient: 'causeway-neon',
+      beatless: 'rain-on-chrome',
+      battle: 'chasm-crossfire',
+    },
+    resonator_spire: {
+      ambient: 'ghost-frequency',
+      beatless: 'distant-spire',
+      battle: 'obsidian-breaker',
+    },
+    blackout_megaplex: {
+      ambient: 'vitrix-nocturne',
+      beatless: 'neon-fog',
+      battle: 'ion-maelstrom',
+    },
   },
   factions: {
     ironbloom: {
@@ -675,9 +703,15 @@ export class MusicEngine {
   }
 
   _resolvePool(mode = this.mode) {
+    if (mode === 'cataclysm') {
+      const cat = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && (t.mood === 'cataclysm' || t.mood === 'battle'));
+      const pure = cat.filter((t) => t.mood === 'cataclysm');
+      const base = (pure.length > 0 ? pure : cat).map((t) => t.id);
+      return this._fisherYatesShuffle(base);
+    }
     const targetMood = mode === 'battle' ? 'battle' : 'ambient';
     const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
-    const moodAvail = allAvail.filter((t) => t.mood === targetMood);
+    const moodAvail = allAvail.filter((t) => t.mood === targetMood || (targetMood === 'battle' && t.mood === 'cataclysm'));
     const eligibleIds = (moodAvail.length > 0 ? moodAvail : allAvail).map((t) => t.id);
 
     if (eligibleIds.length <= 1) {

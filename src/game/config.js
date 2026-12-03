@@ -1,8 +1,33 @@
 /**
  * Authoritative Game Design Data Tables for POSTFLESH.
- * 3-Tier RTS Tech Tree: 13 Buildings, 10 Units, 6 Research Upgrades,
- * 2 Commander Powers, and 3 Veterancy Ranks.
+ * 3-Tier RTS Tech Tree, Factions, Maps, Research, Commander Powers & Mutators.
  */
+
+import {
+  EXPANSION_MAPS,
+  MUTATOR_DEFAULTS,
+  MUTATOR_OPTIONS,
+  TECH_LANDMARKS,
+  CACHE_TYPES,
+  RELIC_TIERS,
+  DISASTER_MODES,
+  GARRISON_TYPES,
+  COLLAPSIBLE_TYPES,
+  STARFIRE_CONFIG,
+} from './expansionConfig.js';
+
+export {
+  EXPANSION_MAPS,
+  MUTATOR_DEFAULTS,
+  MUTATOR_OPTIONS,
+  TECH_LANDMARKS,
+  CACHE_TYPES,
+  RELIC_TIERS,
+  DISASTER_MODES,
+  GARRISON_TYPES,
+  COLLAPSIBLE_TYPES,
+  STARFIRE_CONFIG,
+};
 
 export const SIM_TICK_HZ = 20;
 export const SIM_DT = 1 / SIM_TICK_HZ;
@@ -1588,6 +1613,9 @@ export const MAP_CATALOG = [
     desc: 'Three western and three eastern strongholds separated by a grand bridged acid canal.',
     layout: 'hex_causeway',
   },
+
+  // ---- EXPANSION MAPS ----
+  ...EXPANSION_MAPS,
 
   // ---- CUSTOM PROCEDURAL MODE ----
   {

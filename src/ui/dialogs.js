@@ -26,6 +26,7 @@ import { TEAM_COLORS, getTeamColor } from '../assets/palette.js';
 import { generateMap, BIOME } from '../game/mapGen.js';
 import { MAP_SIZE } from '../engine/math.js';
 import { EMBLEM_SVGS } from './hud.js';
+import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS } from './expansionHud.js';
 
 const DEFAULT_SLOT_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'ironbloom', 'glassbone', 'chitin'];
 
@@ -348,6 +349,7 @@ export class DialogsController {
         seedText: String(procDefaults.seed ?? 1337),
       },
       startingCredits: procDefaults.startingCredits || 1500,
+      mutators: { ...EXPANSION_MUTATOR_DEFAULTS },
       slots: Array.from({ length: 6 }, (_, i) => ({
         slotIndex: i,
         isHuman: i === 0,
@@ -358,6 +360,20 @@ export class DialogsController {
       })),
     };
 
+    this.lobbyMutatorsHost = typeof document !== 'undefined' ? document.getElementById('lobby-mutators-host') : null;
+    this._mutatorHud = new ExpansionHud();
+    if (this.lobbyMutatorsHost) {
+      this._mutatorHud.mount({
+        mutatorsContainer: this.lobbyMutatorsHost,
+        mutators: this.lobbyState.mutators,
+        onMutatorChange: (nextMutators) => {
+          this.lobbyState.mutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...nextMutators };
+          this._renderSummaryPill();
+          this._notifyMpHostConfig();
+          this.onUiClick();
+        },
+      });
+    }
     this._installSwitchFallback();
     this._bindEvents();
     this._bindLobbyEvents();
@@ -895,6 +911,7 @@ export class DialogsController {
         seed,
       },
       startingCredits: this.lobbyState.startingCredits || 1500,
+      mutators: { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) },
       devMode: Boolean(this.menuDevMode?.checked ?? this._lastSettings.devMode ?? false),
       playerCount,
     };
@@ -1024,6 +1041,9 @@ export class DialogsController {
     }
     if (lobby.startingCredits && Number.isFinite(Number(lobby.startingCredits))) {
       this.lobbyState.startingCredits = Number(lobby.startingCredits);
+    }
+    if (lobby.mutators && typeof lobby.mutators === 'object') {
+      this.lobbyState.mutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...lobby.mutators };
     }
     if (lobby.devMode !== undefined && this.menuDevMode) {
       this.menuDevMode.checked = Boolean(lobby.devMode);
@@ -1162,6 +1182,9 @@ export class DialogsController {
     this._renderRoster();
     this._renderFactionBrief();
     this._renderCreditsGroup();
+    if (this.lobbyMutatorsHost) {
+      this._mutatorHud?.syncMutators?.(this.lobbyMutatorsHost, this.lobbyState.mutators);
+    }
     this._renderMapPreview();
     this._renderSummaryPill();
   }
@@ -2088,6 +2111,7 @@ export class DialogsController {
       playerFaction,
       aiFaction,
       startingCredits: this.lobbyState.startingCredits || 1500,
+      mutators: { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) },
       slots: resolvedSlots,
       devMode,
       // Backward-compatible legacy aliases
@@ -2130,6 +2154,9 @@ export class DialogsController {
 
     if (opts.startingCredits && Number.isFinite(Number(opts.startingCredits))) {
       this.lobbyState.startingCredits = Number(opts.startingCredits);
+    }
+    if (opts.mutators && typeof opts.mutators === 'object') {
+      this.lobbyState.mutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...opts.mutators };
     }
 
     if (Array.isArray(opts.slots) && opts.slots.length >= 2) {

@@ -56,6 +56,7 @@ import {
   FX_OVERLAY_VS,
   FX_OVERLAY_FS,
 } from './shaders.js';
+import { ExpansionRenderer } from './expansionRenderer.js';
 
 const SHADOW_RES = 2048;
 const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
@@ -278,7 +279,16 @@ export class ComicRenderer {
       },
     );
     this._lastSnowTrackVersion = -1;
-    this._envUniforms = { snow: 0, wetness: 0, night: 0, lightning: 0 };
+    this._envUniforms = {
+      snow: 0,
+      wetness: 0,
+      night: 0,
+      lightning: 0,
+      disasterReentry: 0,
+      ionStorm: 0,
+      acidLevelOffset: 0,
+    };
+    this.expansionRenderer = new ExpansionRenderer(gl, this, null).init();
     this._baseSunDir = Vec3.normalize(new Float32Array(3), [0.65, 0.68, 0.34]);
     this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
@@ -530,6 +540,7 @@ export class ComicRenderer {
     this._rebuildPropBatches();
     this._setupAmbientBatches();
     this._setupDebrisBatches();
+    this.expansionRenderer?.setModelLibrary(modelLibrary);
   }
 
   _getBuildingModel(type, faction = 'ironbloom') {
@@ -1834,7 +1845,8 @@ export class ComicRenderer {
       const n = Math.min(cSys.instanceCount, MAX_CRYSTAL_INSTANCES);
       for (let i = 0; i < n; i++) {
         const s = i * 8;
-        const typeFloat = src[s + 6] >= 1.5 ? 1.0 : 0.0;
+        const rawV = src[s + 6];
+        const typeFloat = rawV >= 2.5 ? 2.0 : rawV >= 1.5 ? 1.0 : 0.0;
         pushCrystal(
           src[s], src[s + 1], src[s + 2], src[s + 3],
           src[s + 4], src[s + 5], typeFloat, 180 + i,
@@ -1865,7 +1877,7 @@ export class ComicRenderer {
           const amt = amounts[idx];
           if (!amt || amt <= 0) continue;
           const tVal = types ? types[idx] : 1;
-          const isVoltaic = tVal === 2 || tVal === 'voltaic' ? 1.0 : 0.0;
+          const isVoltaic = (tVal === 3 || tVal === 'starfire') ? 2.0 : (tVal === 2 || tVal === 'voltaic') ? 1.0 : 0.0;
 
           const hash = Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453;
           const fractH = hash - Math.floor(hash);
@@ -2159,6 +2171,10 @@ export class ComicRenderer {
     this._envUniforms.wetness = wEnabled ? (w.wetness || 0) : (w?.wetness || 0);
     this._envUniforms.night = nightSmooth;
     this._envUniforms.lightning = wEnabled ? (w.lightningFlash || 0) : 0;
+    const expEnv = this.expansionRenderer?.getEnvironmentOverrides?.(sim);
+    this._envUniforms.disasterReentry = expEnv?.disasterReentry || 0;
+    this._envUniforms.ionStorm = expEnv?.ionStorm || 0;
+    this._envUniforms.acidLevelOffset = expEnv?.acidLevelOffset || 0;
   }
 
   _shouldSkipPart(part, entity, isBuilding) {
@@ -2204,6 +2220,9 @@ export class ComicRenderer {
     if (u.uWeatherWetness) gl.uniform1f(u.uWeatherWetness, this._envUniforms.wetness);
     if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
     if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
+    if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
+    if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
+    if (u.uAcidLevelOffset) gl.uniform1f(u.uAcidLevelOffset, this._envUniforms.acidLevelOffset || 0);
 
     if (u.uPointLightCount) gl.uniform1i(u.uPointLightCount, this._pointLightCount);
     if (u['uPointLightPosRad[0]'] || u.uPointLightPosRad) {
@@ -2704,6 +2723,7 @@ export class ComicRenderer {
     }
 
     // Skip instanced crystal shadow casting so translucent/emissive crystal clusters don't turn pitch black
+    this.expansionRenderer?.renderShadow?.(sim, { sim, time, stats: this._stats, lightViewProj: this._lightViewProj });
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -2933,6 +2953,7 @@ export class ComicRenderer {
     if (this._voltaicMesh && this._voltaicMesh !== this._viridianMesh) {
       drawCrystalBatch(this._voltaicMesh, this.voltaicInstCount);
     }
+    this.expansionRenderer?.renderGBuffer?.(sim, { sim, camera, time, uiState, stats: this._stats });
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -3088,6 +3109,8 @@ export class ComicRenderer {
     if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
     if (u.uRayTraceStrength) gl.uniform1f(u.uRayTraceStrength, this.graphics.rayTracing ? 1.0 : 0.0);
     if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
+    if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
+    if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     this._stats.drawCalls++;
@@ -5348,6 +5371,7 @@ export class ComicRenderer {
 
     this._buildFxBatch(sim, camera, uiState, time, alpha);
     this._drawFxPass(camera, time);
+    this.expansionRenderer?.renderFx?.(sim, { sim, camera, uiState, time, alpha, stats: this._stats });
   }
 
   getStats() {

@@ -24,6 +24,7 @@ import {
 } from '../game/config.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { TILE_SIZE, clamp, projectToScreen } from '../engine/math.js';
+import { ExpansionHud } from './expansionHud.js';
 
 const POWER_SEGMENT_COUNT = 24;
 
@@ -217,6 +218,21 @@ export class HUDController {
     this._chatOpen = false;
     this._chatFadeTimer = null;
 
+    this.expansionHud = new ExpansionHud({
+      callbacks: {
+        onUiClick: () => this.cb.onUiClick?.(),
+        onCallDropBunker: () => this.cb.onCallDropBunker?.(),
+        onCallSkyDrop: () => this.cb.onCallSkyDrop?.(),
+        onJumpToTarget: (pos) => this.cb.onJumpToTarget?.(pos),
+        onDropCore: (ids) => this.cb.onDropCore?.(ids),
+        onEjectGarrison: (gId) => this.cb.onEjectGarrison?.(gId),
+        onHackBridge: (sid, bid) => this.cb.onHackBridge?.(sid, bid),
+        onInfiltrateLab: (sid, bid) => this.cb.onInfiltrateLab?.(sid, bid),
+      },
+    });
+    if (typeof document !== 'undefined') {
+      this.expansionHud.mount({});
+    }
     this._initStaticChrome();
     this._initDynamicInspectorControls();
     this._initMultiplayerChrome();
@@ -266,6 +282,25 @@ export class HUDController {
     } else {
       this.cmdCancelConstruction = null;
     }
+    this._expBadgesHost = this.inspectorPower?.parentElement || null;
+    this._expBadgesEl = null;
+    if (this._expBadgesHost) {
+      const wrap = document.createElement('span');
+      wrap.id = 'inspector-exp-badges';
+      wrap.className = 'inspector-exp-badges';
+      wrap.style.cssText = 'display:inline-flex;gap:4px;flex-wrap:wrap;';
+      this._expBadgesHost.appendChild(wrap);
+      this._expBadgesEl = wrap;
+    }
+    this._expActionsEl = null;
+    if (cmdBar) {
+      const aw = document.createElement('span');
+      aw.id = 'inspector-exp-actions';
+      aw.style.cssText = 'display:inline-flex;gap:4px;flex-wrap:wrap;';
+      cmdBar.appendChild(aw);
+      this._expActionsEl = aw;
+    }
+    this._lastExpKey = '';
   }
 
   _setText(key, el, val) {
@@ -850,6 +885,7 @@ export class HUDController {
     this._updateProductionCards(sim, team, uiState);
     this._updateCursorAndModeBanner(uiState, sim);
     this._updateInspector(sim, uiState);
+    this.expansionHud?.update?.(sim, uiState);
     this._updateDebugPanel(sim, uiState, metrics);
     if (this._activeInfoTrigger && this._activeInfoMeta) {
       this._renderBuildInfoCard(this._activeInfoMeta.kind, this._activeInfoMeta.def, sim);
@@ -1573,6 +1609,10 @@ export class HUDController {
         bannerText = 'ORBITAL SAT-SCAN TARGET SECTOR';
       } else if (mode === 'catalyst') {
         bannerText = 'CATALYST STRIKE TARGET';
+      } else if (mode === 'dropBunker') {
+        bannerText = 'ORBITAL DROP-BUNKER TARGET';
+      } else if (mode === 'skyDrop') {
+        bannerText = 'SKYDROP REINFORCEMENT TARGET';
       } else if (mode === 'rally') {
         bannerText = 'SET PRODUCTION RALLY POINT';
       } else if (mode === 'repair') {
@@ -1841,6 +1881,43 @@ export class HUDController {
     }
     if (this.cmdCancelConstruction) {
       this.cmdCancelConstruction.hidden = unfinishedOwnBuildings.length === 0;
+    }
+    if (this.expansionHud) {
+      const extras = this.expansionHud.getInspectorExtras(sim, uiState);
+      if (extras.hint && this.inspectorHint) {
+        this.inspectorHint.textContent = extras.hint;
+        this.inspectorHint.hidden = false;
+      }
+      const key =
+        extras.badges.map((b) => b.id + ':' + b.label).join('|') +
+        '#' +
+        extras.actions.map((a) => a.id + ':' + a.label + ':' + String(Boolean(a.disabled))).join('|');
+      if (key !== this._lastExpKey) {
+        this._lastExpKey = key;
+        if (this._expBadgesEl) {
+          this._expBadgesEl.replaceChildren();
+          for (const b of extras.badges) {
+            const sp = document.createElement('span');
+            sp.className = b.className || 'badge';
+            sp.textContent = b.label;
+            if (b.title) sp.title = b.title;
+            this._expBadgesEl.appendChild(sp);
+          }
+        }
+        if (this._expActionsEl) {
+          this._expActionsEl.replaceChildren();
+          for (const a of extras.actions) {
+            const bt = document.createElement('button');
+            bt.type = 'button';
+            bt.className = a.className || 'comic-btn cmd-btn';
+            bt.textContent = a.label;
+            bt.disabled = Boolean(a.disabled);
+            if (a.title) bt.title = a.title;
+            bt.addEventListener('click', () => a.onClick?.());
+            this._expActionsEl.appendChild(bt);
+          }
+        }
+      }
     }
   }
 

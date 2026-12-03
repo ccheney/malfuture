@@ -9,6 +9,7 @@ import { MeshBuilder } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
 import { buildFactionBuildings } from './factionBuildings.js';
 import { buildFactionUnits } from './factionUnits.js';
+import { buildExpansionModels } from './expansionModels.js';
 
 const M = {
   pad: { color: PALETTE.terrain.concreteLight, specHatch: 0.0, emissive: 0.0, factionMask: 0.0 },
@@ -2848,6 +2849,7 @@ export function buildCpuModels() {
     props: buildProps(),
     ambient: buildAmbientModels(),
     debris: buildDebrisModels(),
+    expansion: buildExpansionModels(),
   };
 }
 
@@ -2905,5 +2907,6 @@ export function createModelLibrary(gl, uploadMeshFn) {
     props: uploadCategory(cpu.props),
     ambient: uploadCategory(cpu.ambient),
     debris: uploadCategory(cpu.debris),
+    expansion: uploadCategory(cpu.expansion),
   };
 }

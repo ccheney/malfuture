@@ -690,6 +690,29 @@ export class InputController {
     this.onModeChange();
   }
 
+  _castCalldownAtPointer(cmdName, markerKind = 'recon') {
+    const sim = this.getSim();
+    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+    if (sim && world) {
+      const playerTeam = this._getLocalTeam(sim);
+      const routed = this._dispatch(cmdName, { wx: world.wx, wz: world.wz });
+      let ok = true;
+      if (!routed) {
+        if (cmdName === 'triggerDropBunker') {
+          ok = sim.relics?.triggerDropBunker?.(playerTeam, world.wx, world.wz);
+        } else if (cmdName === 'triggerDropPod') {
+          ok = sim.worldMechanics?.triggerDropPod?.(playerTeam, world.wx, world.wz);
+        }
+      }
+      if (ok !== false) {
+        this._pushMarker(world.wx, world.wz, markerKind);
+        this.audio?.playClick?.();
+      }
+    }
+    this.uiState.mode = 'normal';
+    this.onModeChange();
+  }
+
   _castPowerAtPointer(powerId) {
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
@@ -790,6 +813,14 @@ export class InputController {
     }
     if (this.uiState.mode === 'catalyst') {
       this._castPowerAtPointer('catalyst_strike');
+      return;
+    }
+    if (this.uiState.mode === 'dropBunker') {
+      this._castCalldownAtPointer('triggerDropBunker', 'catalyst');
+      return;
+    }
+    if (this.uiState.mode === 'skyDrop') {
+      this._castCalldownAtPointer('triggerDropPod', 'recon');
       return;
     }
     if (this.uiState.mode === 'rally') {
@@ -1044,6 +1075,96 @@ export class InputController {
 
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     if (!world) return;
+
+    // 2b. Wave 1 expansion right-click interactions: Singularity Core, Garrisons, Destroyed Bridges, Landmarks, Vault Guards
+    if (sim.relics?.relics) {
+      const groundRelic = sim.relics.relics.find(
+        (r) => r && r.carrierId === null && r.socketBuildingId === null && r.cooldown <= 0 &&
+          Math.hypot(r.x - world.wx, r.z - world.wz) <= 2.8
+      );
+      if (groundRelic) {
+        const eligibleIds = selectedUnits.filter((u) => u.type !== 'harvester' && u.type !== 'mcv' && !u.flying).map((u) => u.id);
+        if (eligibleIds.length > 0) {
+          if (!this._dispatch('pickupRelic', { unitIds: eligibleIds, relicId: groundRelic.id })) {
+            sim.executeNetCommand?.(playerTeam, 'pickupRelic', { unitIds: eligibleIds, relicId: groundRelic.id });
+          }
+          this._pushMarker(groundRelic.x, groundRelic.z, 'rally');
+          this.audio?.playOrder?.('move', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
+          return;
+        }
+      }
+    }
+
+    if (sim.worldMechanics) {
+      const garr = sim.worldMechanics.garrisons?.find(
+        (g) => g && !g.destroyed && Math.hypot(g.x - world.wx, g.z - world.wz) <= (g.radius || 2.4) + 0.8
+      );
+      if (garr) {
+        if (garr.owner >= 0 && isEnemy(garr.owner)) {
+          const combatIds = this._getSelectedCombatUnitIds(sim);
+          if (combatIds.length > 0) {
+            if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: `garrison:${garr.id}` })) {
+              sim.issueAttack?.(combatIds, `garrison:${garr.id}`);
+            }
+            this._pushMarker(garr.x, garr.z, 'attack');
+            this.audio?.playOrder?.('attack', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
+            return;
+          }
+        } else {
+          const garrisonIds = selectedUnits.filter((u) => u.type === 'droid' || u.type === 'rocket').map((u) => u.id);
+          if (garrisonIds.length > 0) {
+            if (!this._dispatch('garrison', { unitIds: garrisonIds, strongpointId: garr.id })) {
+              sim.executeNetCommand?.(playerTeam, 'garrison', { unitIds: garrisonIds, strongpointId: garr.id });
+            }
+            this._pushMarker(garr.x, garr.z, 'rally');
+            this.audio?.playOrder?.('move', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
+            return;
+          }
+        }
+      }
+
+      if (engIds.length > 0) {
+        const brokenBridge = sim.worldMechanics.bridges?.find(
+          (b) => b && b.state === 'destroyed' &&
+            (Math.hypot((b.kioskX ?? b.x) - world.wx, (b.kioskZ ?? b.z) - world.wz) <= 3.2 ||
+              Math.hypot(b.x - world.wx, b.z - world.wz) <= 3.2)
+        );
+        if (brokenBridge) {
+          if (!this._dispatch('hackBridge', { unitIds: engIds, bridgeId: brokenBridge.id })) {
+            sim.executeNetCommand?.(playerTeam, 'hackBridge', { unitIds: engIds, bridgeId: brokenBridge.id });
+          }
+          this._pushMarker(brokenBridge.kioskX ?? brokenBridge.x, brokenBridge.kioskZ ?? brokenBridge.z, 'rally');
+          this.audio?.playOrder?.('move', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
+          return;
+        }
+        const landmark = sim.worldMechanics.techLandmarks?.find(
+          (lm) => lm && lm.owner !== playerTeam && Math.hypot(lm.x - world.wx, lm.z - world.wz) <= 3.4
+        );
+        if (landmark) {
+          if (!this._dispatch('captureLandmark', { unitIds: engIds, landmarkId: landmark.id })) {
+            sim.executeNetCommand?.(playerTeam, 'captureLandmark', { unitIds: engIds, landmarkId: landmark.id });
+          }
+          this._pushMarker(landmark.x, landmark.z, 'rally');
+          this.audio?.playOrder?.('move', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
+          return;
+        }
+      }
+    }
+
+    if (sim.caches?.neutralEntities) {
+      const nt = sim.caches.getNearestNeutralTarget(world.wx, world.wz, 2.8);
+      if (nt) {
+        const combatIds = this._getSelectedCombatUnitIds(sim);
+        if (combatIds.length > 0) {
+          if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: `neutral:${nt.id}` })) {
+            sim.issueAttack?.(combatIds, `neutral:${nt.id}`);
+          }
+          this._pushMarker(nt.x, nt.z, 'attack');
+          this.audio?.playOrder?.('attack', this._getLocalFaction(sim)) ?? this.audio?.playClick?.();
+          return;
+        }
+      }
+    }
 
     // 3. Check Vitrix crystal tile if Harvester is selected -> Harvest
     if (harvIds.length > 0) {

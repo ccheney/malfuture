@@ -449,6 +449,7 @@ function main() {
         : null;
     const mapSeed = opts.procedural?.seed ?? opts.seed ?? (mapId === 'procedural' ? (procedural?.seed ?? 1337) : 1337);
     const startingCredits = opts.startingCredits ?? currentMatchOpts.startingCredits;
+    const mutators = opts.mutators ?? currentMatchOpts.mutators ?? null;
     const devMode = Boolean(opts.devMode ?? settings.devMode);
     const slots = Array.isArray(opts.slots) && opts.slots.length >= 2
       ? opts.slots.map((s) => ({ ...s }))
@@ -463,6 +464,7 @@ function main() {
       aiFaction,
       difficulty,
       startingCredits,
+      mutators,
       slots,
       seed: mapSeed,
       devMode,
@@ -1127,6 +1129,42 @@ function main() {
     onOpenTechTree: openTechTree,
     onOpenSettings: openSettingsModal,
     onActivatePower: activatePower,
+    onCallDropBunker: () => {
+      if (!sim) return;
+      uiState.placement.active = false;
+      uiState.mode = uiState.mode === 'dropBunker' ? 'normal' : 'dropBunker';
+      audio.playClick();
+    },
+    onCallSkyDrop: () => {
+      if (!sim) return;
+      uiState.placement.active = false;
+      uiState.mode = uiState.mode === 'skyDrop' ? 'normal' : 'skyDrop';
+      audio.playClick();
+    },
+    onDropCore: (unitIds) => {
+      if (!sim) return;
+      dispatchCommand('dropRelic', { unitIds });
+      audio.playClick();
+    },
+    onEjectGarrison: (strongpointId) => {
+      if (!sim) return;
+      dispatchCommand('ungarrison', { strongpointId });
+      audio.playClick();
+    },
+    onHackBridge: (sapperId, bridgeId) => {
+      if (!sim || !sapperId) return;
+      dispatchCommand('hackBridge', { unitIds: [sapperId], bridgeId });
+      audio.playClick();
+    },
+    onInfiltrateLab: (sapperId, buildingId) => {
+      if (!sim || !sapperId || !buildingId) return;
+      dispatchCommand('attackTarget', { unitIds: [sapperId], targetId: buildingId });
+      audio.playClick();
+    },
+    onJumpToTarget: (pos) => {
+      if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
+      camera.jumpTo?.(pos.x, pos.z);
+    },
     onCycleSpeed: cycleSpeed,
     onTogglePause: () => {
       if (netSession.isOnline()) {
@@ -1462,6 +1500,14 @@ function main() {
     research_complete: '✦ RESEARCH COMPLETE',
     superweapon_ready: '✦ SUPERWEAPON READY — [B] JUMP',
     insufficient_funds: '$ INSUFFICIENT FUNDS',
+    relic_detected: '◆ SINGULARITY CORE DETECTED',
+    relic_secured: '◆ SINGULARITY CORE SOCKETED',
+    enemy_relic: '⚠ ENEMY SEIZED SINGULARITY CORE',
+    cache_recovered: '◈ SUPPLY CACHE RECOVERED',
+    tech_captured: '⚡ NEUTRAL TECH LANDMARK ONLINE',
+    orbital_warning: '☄ ORBITAL DERELICT RE-ENTRY WARNING',
+    ion_storm: '⚡ VITRIX ION STORM INBOUND',
+    bridge_destroyed: '✕ TRANSIT BRIDGE COLLAPSED',
   };
 
   const dispatchAudioCues = () => {
@@ -1544,6 +1590,22 @@ function main() {
           case 'radar_ping':
             audio.playRadarPing?.(ev.pingKind || 'enemy', fac);
             handledAlert = true;
+            break;
+          case 'orbital_reentry':
+          case 'orbital_impact':
+          case 'wreckage_fire':
+          case 'relic_pickup':
+          case 'relic_alert':
+          case 'cache_pickup':
+          case 'crate_alarm':
+          case 'ion_thunder':
+          case 'maglev_horn':
+          case 'bridge_collapse':
+          case 'bridge_holo':
+            audio.playExpansionSfx?.(ev.kind, { x: wx, z: wz });
+            if (ev.kind === 'orbital_impact' || ev.kind === 'ion_thunder' || ev.kind === 'relic_alert') {
+              music.notifyCombat(3.5, true);
+            }
             break;
           default:
             break;
@@ -1798,6 +1860,7 @@ function main() {
 
   // Main Animation & Fixed-Timestep Loop
   let prevTime = performance.now();
+  let lastCataclysmMusic = false;
   function frame(now) {
     requestAnimationFrame(frame);
 
@@ -1835,6 +1898,16 @@ function main() {
           netSession.broadcastSnapshot(sim);
         }
         dispatchAudioCues();
+        const catActive = Boolean(
+          sim.disasters?.activeDisaster ||
+          sim.relics?.relics?.some((r) => r && r.carrierId != null) ||
+          sim.relics?.ascendance?.active ||
+          sim.worldMechanics?.sacredVictory?.active
+        );
+        if (catActive !== lastCataclysmMusic && !uiState.paused && !dialogs.isOpen?.()) {
+          lastCataclysmMusic = catActive;
+          music.setContext({ mode: catActive ? 'cataclysm' : 'ambient' });
+        }
         if (dialogs.hasActiveMatch && !netSession.isOnline()) {
           autosaveAccum += rawDt;
           if (autosaveAccum >= 10.0) {

@@ -43,10 +43,16 @@ import {
   CRYSTAL_NONE,
   CRYSTAL_VIRIDIAN,
   CRYSTAL_VOLTAIC,
+  CRYSTAL_STARFIRE,
 } from './crystalSim.js';
 import { Pathfinder, computeSeparation } from './pathfinding.js';
 import { FogOfWar } from './fogOfWar.js';
 import { AICommander, AIController } from './ai.js';
+import { MUTATOR_DEFAULTS } from './expansionConfig.js';
+import { RelicSystem } from './relicSystem.js';
+import { CacheVaultSystem } from './cacheVaultSystem.js';
+import { WorldMechanics } from './worldMechanics.js';
+import { DisasterSystem } from './disasterSystem.js';
 
 export const HARV_STATE = {
   SEEK_CRYSTAL: 'SEEK_CRYSTAL',
@@ -208,10 +214,16 @@ export class Simulation {
       startingCredits = STARTING_CREDITS,
       localTeam = options.playerTeam ?? 0,
       isNetClient = false,
+      mutators = null,
     } = options;
 
     this.devMode = Boolean(devMode);
     this.isNetClient = Boolean(isNetClient);
+    this.mutators = {
+      ...MUTATOR_DEFAULTS,
+      ...(mutators && typeof mutators === 'object' ? mutators : {}),
+    };
+    this.victoryReason = null;
     this.seed = (seed ?? 1337) >>> 0;
     this.rng = new SeededRNG(this.seed);
     this.tick = 0;
@@ -446,6 +458,10 @@ export class Simulation {
     this._initDestructibleProps();
     this._initStartingForces();
     this._initAmbientCity();
+    this.relics = new RelicSystem(this);
+    this.caches = new CacheVaultSystem(this);
+    this.worldMechanics = new WorldMechanics(this);
+    this.disasters = new DisasterSystem(this);
     this.recalculateEconomy();
     this._rebuildInfluenceField();
     this.teamFogs = this.teams.map((_, ti) => (
@@ -2144,6 +2160,15 @@ export class Simulation {
         tFog.revealCircle(rz.tx + 0.5, rz.tz + 0.5, rz.radiusTiles);
       }
     }
+    const stormActive = this.disasters?.activeDisaster?.type === 'ion_storm';
+    if (this.worldMechanics?.techLandmarks) {
+      for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
+        const lm = this.worldMechanics.techLandmarks[i];
+        if (lm && lm.type === 'overwatch_spire' && lm.owner >= 0 && this.isAllyTeam(teamId, lm.owner)) {
+          tFog.revealCircle(lm.x / TILE_SIZE, lm.z / TILE_SIZE, stormActive ? 12 : (lm.visionRadius || 24));
+        }
+      }
+    }
     tFog.version++;
     return tFog;
   }
@@ -2189,6 +2214,34 @@ export class Simulation {
         if (rz.life <= 0 || !this.isAllyTeam(lt, rz.team)) continue;
         this.fog.revealCircle(rz.tx + 0.5, rz.tz + 0.5, rz.radiusTiles);
         extraReveal = true;
+      }
+    }
+    const stormActive = this.disasters?.activeDisaster?.type === 'ion_storm';
+    if (this.worldMechanics?.techLandmarks) {
+      for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
+        const lm = this.worldMechanics.techLandmarks[i];
+        if (lm && lm.type === 'overwatch_spire' && lm.owner >= 0 && this.isAllyTeam(lt, lm.owner)) {
+          this.fog.revealCircle(lm.x / TILE_SIZE, lm.z / TILE_SIZE, stormActive ? 12 : (lm.visionRadius || 24));
+          extraReveal = true;
+        }
+      }
+    }
+    if (this.worldMechanics?.garrisons) {
+      for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
+        const g = this.worldMechanics.garrisons[i];
+        if (g && !g.destroyed && g.owner >= 0 && this.isAllyTeam(lt, g.owner)) {
+          this.fog.revealCircle(g.x / TILE_SIZE, g.z / TILE_SIZE, 7);
+          extraReveal = true;
+        }
+      }
+    }
+    if (this.relics?.relics) {
+      for (let i = 0; i < this.relics.relics.length; i++) {
+        const r = this.relics.relics[i];
+        if (r && (r.exposed || r.carrierId != null)) {
+          this.fog.revealCircle(r.x / TILE_SIZE, r.z / TILE_SIZE, 3);
+          extraReveal = true;
+        }
       }
     }
 
@@ -2387,6 +2440,7 @@ export class Simulation {
         }
       }
 
+      produced += this.worldMechanics?.getTeamPowerBonus?.(t) || 0;
       ts.powerProduced = produced;
       ts.powerConsumed = consumed;
       ts.lowPower = consumed > produced;
@@ -3050,7 +3104,7 @@ export class Simulation {
         ? (team === 0 ? -4 : 4)
         : (toCenterZ / toCenterLen) * 5.2;
 
-    const buildSpeedMult = faction.buildSpeedMult ?? 1.0;
+    const buildSpeedMult = (faction.buildSpeedMult ?? 1.0) * (this.relics?.getTeamBonuses?.(team)?.buildSpeedMult ?? 1.0);
     const buildDuration = Number.isFinite(options.buildDuration)
       ? Math.max(0.2, options.buildDuration)
       : this.isFreeBuild(team)
@@ -3677,7 +3731,8 @@ export class Simulation {
       );
       if (!launcher) return false;
 
-      ts.powerCooldowns.catalyst_strike = def.cooldown;
+      const catMult = this.relics?.getTeamBonuses?.(team)?.catalystCooldownMult ?? 1.0;
+      ts.powerCooldowns.catalyst_strike = def.cooldown * catMult;
       const radius = def.radius;
       const baseDmg = def.damage;
       const gy = this.map.getHeightAtWorld(gx, gz);
@@ -4612,6 +4667,32 @@ export class Simulation {
 
   findEntityById(id) {
     if (id == null) return null;
+    if (typeof id === 'string') {
+      if (id.startsWith('neutral:')) {
+        const rawId = Number(id.slice(8));
+        const n = this.caches?.neutralEntities?.find((e) => e && e.id === rawId);
+        return n ? { ...n, id, _rawId: n.id, kind: 'neutral' } : null;
+      }
+      if (id.startsWith('garrison:')) {
+        const rawId = Number(id.slice(9));
+        const g = this.worldMechanics?.garrisons?.find((e) => e && e.id === rawId && !e.destroyed);
+        return g ? { ...g, id, _rawId: g.id, kind: 'garrison' } : null;
+      }
+      if (id.startsWith('bridge:')) {
+        const rawId = Number(id.slice(7));
+        const b = this.worldMechanics?.bridges?.find((e) => e && e.id === rawId && e.state !== 'destroyed');
+        return b ? { ...b, id, _rawId: b.id, kind: 'bridge' } : null;
+      }
+      if (id.startsWith('choke:')) {
+        const rawId = Number(id.slice(6));
+        const c = this.worldMechanics?.collapsibleChokes?.find((e) => e && e.id === rawId);
+        return c ? { ...c, id, _rawId: c.id, kind: 'choke' } : null;
+      }
+      if (id === 'maglev:train') {
+        const tr = this.worldMechanics?.maglev?.train;
+        return tr && tr.hp > 0 ? { ...tr, id, _rawId: 'train', kind: 'maglev' } : null;
+      }
+    }
     for (let i = 0; i < this.units.length; i++) {
       if (this.units[i].id === id) return this.units[i];
     }
@@ -4715,6 +4796,10 @@ export class Simulation {
     this._updateCollapsingProps(stepDt);
     this._updateAmbientCity(stepDt);
     updateCrystalSim(this, stepDt);
+    this.relics?.update(stepDt);
+    this.caches?.update(stepDt);
+    this.worldMechanics?.update(stepDt);
+    this.disasters?.update(stepDt);
     this._cleanupDead();
     this._updateVisualQueues(stepDt);
     this._updateAlertPings(stepDt);
@@ -4910,11 +4995,12 @@ export class Simulation {
           relayCount++;
         }
       }
-      ts.alloyIncome = rate;
-      const gained = rate * dt;
+      const yieldMult = this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0;
+      ts.alloyIncome = rate * yieldMult;
+      const gained = ts.alloyIncome * dt;
       this.depositAlloy(t, gained);
 
-      const vtxRate = relayCount * SALVAGE_RELAY_VTX_RATE;
+      const vtxRate = relayCount * SALVAGE_RELAY_VTX_RATE * yieldMult;
       ts.vtxRelayIncome = vtxRate;
       if (vtxRate > 0) {
         const capRoom = Math.max(0, (ts.storageCap || BASE_STORAGE) - ts.credits);
@@ -4932,7 +5018,7 @@ export class Simulation {
       const ts = this.teams[t];
       if (!ts || ts.defeated) continue;
       const faction = this.getFaction(t);
-      const buildSpeedMult = faction.buildSpeedMult ?? 1.0;
+      const buildSpeedMult = (faction.buildSpeedMult ?? 1.0) * (this.relics?.getTeamBonuses?.(t)?.buildSpeedMult ?? 1.0);
       const rate = dt * ts.powerFactor * buildSpeedMult;
 
       // Building queue
@@ -5184,9 +5270,10 @@ export class Simulation {
       const wallDef = BUILDINGS[b.type];
       if (wallDef?.isWall && b.hp < b.maxHp) {
         const wallFactionId = this._getTeamFactionId(b.team);
+        const wallRegenMult = this.relics?.getTeamBonuses?.(b.team)?.vitrixRegenMult ?? 1.0;
         const wallRegenRate = Math.min(
-          16.0,
-          (wallFactionId === 'chitin' ? 6.0 : 0) + ((b.wallTier || 1) >= 3 ? 14.0 : 0)
+          28.0,
+          ((wallFactionId === 'chitin' ? 6.0 : 0) + ((b.wallTier || 1) >= 3 ? 14.0 : 0)) * wallRegenMult
         );
         if (wallRegenRate > 0) {
           b.hp = Math.min(b.maxHp, b.hp + wallRegenRate * dt);
@@ -5325,7 +5412,8 @@ export class Simulation {
         const empRate = (b.empTimer || 0) > 0 ? 0.35 : 1.0;
         const obeliskMult = b.type === 'obelisk' && ts.research.has('upg_power_grid') ? 1.2 : 1.0;
         const aiRateMult = ts.research.has('upg_ai_telemetry') ? 1.2 : 1.0;
-        const effectiveCd = b.weapon.cooldown / (obeliskMult * aiRateMult);
+        const relicDefRate = this.relics?.getTeamBonuses?.(b.team)?.defenseFireRateMult ?? 1.0;
+        const effectiveCd = b.weapon.cooldown / (obeliskMult * aiRateMult * relicDefRate);
         b.cooldown = Math.max(0, b.cooldown - dt * ts.powerFactor * empRate);
         if (b.requiresPower) {
           b.charge = clamp(1.0 - b.cooldown / effectiveCd, 0, 1);
@@ -5393,12 +5481,13 @@ export class Simulation {
       }
       u.selfRepairCooldown = Math.max(0, (u.selfRepairCooldown || 0) - dt);
 
+      const unitRegenMult = this.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0;
       if (u.selfRepair > 0 && u.hp < u.maxHp) {
-        u.hp = Math.min(u.maxHp, u.hp + u.selfRepair * dt);
+        u.hp = Math.min(u.maxHp, u.hp + u.selfRepair * unitRegenMult * dt);
       }
       const vetRegen = VETERANCY[u.vetRank || 0]?.regen || 0;
       if (vetRegen > 0 && u.hp < u.maxHp) {
-        u.hp = Math.min(u.maxHp, u.hp + vetRegen * dt);
+        u.hp = Math.min(u.maxHp, u.hp + vetRegen * unitRegenMult * dt);
       }
 
       // Built-in vehicle self-repair micro-drones (slow trickle out of combat, drains Alloy)
@@ -5416,6 +5505,12 @@ export class Simulation {
       }
       u._prevHp = u.hp;
 
+      if (u._pendingGarrisonId != null && this.worldMechanics) {
+        if (this.worldMechanics.enterGarrison(u, u._pendingGarrisonId)) {
+          delete u._pendingGarrisonId;
+          continue;
+        }
+      }
       if (u.type === 'harvester') {
         this._updateHarvester(u, dt);
       } else if (u.isEngineer) {
@@ -5563,6 +5658,12 @@ export class Simulation {
           u.state = 'IDLE';
         }
       } else {
+        const stolenRelics = this.relics?.infiltrateSocket?.(u, target);
+        if (stolenRelics && stolenRelics.length > 0) {
+          u.engineerTargetId = null;
+          u.state = 'IDLE';
+          return;
+        }
         // Enemy building: CAPTURE!
         const prevTeam = target.team;
         target.team = u.team;
@@ -5752,9 +5853,12 @@ export class Simulation {
           if (res.harvested > 0) {
             u.cargo += res.harvested;
             u.cargoValue += res.value;
-            if (res.variant === CRYSTAL_VOLTAIC) u.cargoVoltaic += res.harvested;
+            if (res.variant === CRYSTAL_STARFIRE) u.cargoStarfire = (u.cargoStarfire || 0) + res.harvested;
+            else if (res.variant === CRYSTAL_VOLTAIC) u.cargoVoltaic += res.harvested;
             else u.cargoViridian += res.harvested;
-            u.cargoVariant = u.cargoVoltaic >= u.cargoViridian ? CRYSTAL_VOLTAIC : CRYSTAL_VIRIDIAN;
+            u.cargoVariant = (u.cargoStarfire || 0) > 0
+              ? CRYSTAL_STARFIRE
+              : u.cargoVoltaic >= u.cargoViridian ? CRYSTAL_VOLTAIC : CRYSTAL_VIRIDIAN;
             this.stats[u.team].harvested += res.harvested;
           }
         }
@@ -5834,11 +5938,12 @@ export class Simulation {
       u.unloadTimer += dt;
 
       if (u.unloadTimer >= u.unloadTime) {
-        const payout = u.cargoValue;
+        const payout = Math.round((u.cargoValue || 0) * (this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0));
         u.cargo = 0;
         u.cargoValue = 0;
         u.cargoViridian = 0;
         u.cargoVoltaic = 0;
+        u.cargoStarfire = 0;
         u.cargoVariant = 0;
         u.unloadTimer = 0;
         if (payout > 0) {
@@ -6148,7 +6253,8 @@ export class Simulation {
         craterSpeedMult = clamp(1.0 - craterVal * 0.45, 0.52, 1.0);
       }
     }
-    const stepDist = Math.min(dist, u.speed * empSpeedMult * craterSpeedMult * dt);
+    const disasterSpeedMult = this.disasters?.getUnitSpeedMult?.(u) ?? 1.0;
+    const stepDist = Math.min(dist, u.speed * empSpeedMult * craterSpeedMult * disasterSpeedMult * dt);
     const dirX = dx / dist;
     const dirZ = dz / dist;
     const nx = clamp(u.x + dirX * stepDist, 1.0, WORLD_SIZE - 1.0);
@@ -6257,6 +6363,25 @@ export class Simulation {
       }
     }
 
+    if (!best && this.worldMechanics?.garrisons) {
+      for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
+        const g = this.worldMechanics.garrisons[i];
+        if (!g || g.destroyed || !g.occupants?.length || g.owner < 0 || !this.isEnemyTeam(team, g.owner)) continue;
+        const dist = Math.hypot(g.x - x, g.z - z);
+        if (dist <= maxRange + (g.radius || 2.2) && dist < bestScore) {
+          bestScore = dist;
+          best = { ...g, id: 'garrison:' + g.id, _rawId: g.id, kind: 'garrison' };
+        }
+      }
+    }
+
+    if (!best && this.caches) {
+      const nt = this.caches.getNearestNeutralTarget(x, z, maxRange);
+      if (nt && (!nt.flying || canHitAir)) {
+        best = { ...nt, id: 'neutral:' + nt.id, _rawId: nt.id, kind: 'neutral' };
+      }
+    }
+
     return best;
   }
 
@@ -6282,6 +6407,9 @@ export class Simulation {
     let r = weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0);
     if (unit && this.isUnitBehindFriendlyWall(unit)) {
       r *= 1.15;
+    }
+    if (weapon?.projectile === 'swarm' && this.disasters) {
+      r *= this.disasters.getSortieRangeMult(unit || attackerFallbackPos(this, team));
     }
     return r;
   }
@@ -6350,18 +6478,22 @@ export class Simulation {
     }
 
     const ts = this.teams[attacker.team];
+    const relicBonuses = this.relics?.getTeamBonuses?.(attacker.team);
     const obeliskRateMult =
       attacker.kind === 'building' && attacker.type === 'obelisk' && ts?.research?.has('upg_power_grid')
         ? 1.2
         : 1.0;
     const aiRateMult = ts?.research?.has('upg_ai_telemetry') ? 1.2 : 1.0;
-    attacker.cooldown = weapon.cooldown / (obeliskRateMult * aiRateMult);
+    const relicDefRateMult = attacker.kind === 'building' ? (relicBonuses?.defenseFireRateMult ?? 1.0) : 1.0;
+    attacker.cooldown = weapon.cooldown / (obeliskRateMult * aiRateMult * relicDefRateMult);
     attacker.recoil = -0.35;
 
     const faction = this.getFaction(attacker.team);
     const ammoMult = ts?.research?.has('upg_voltaic_ammo') ? 1.25 : 1.0;
     const vetDmgMult = attacker.kind === 'unit' ? (VETERANCY[attacker.vetRank || 0]?.dmgMult || 1.0) : 1.0;
-    const dmg = weapon.damage * faction.damageMult * ammoMult * vetDmgMult;
+    const hgBonus = this.worldMechanics?.getHighGroundBonus?.(attacker, target);
+    const relicDefDmgMult = attacker.kind === 'building' ? (relicBonuses?.defenseDamageMult ?? 1.0) : 1.0;
+    const dmg = weapon.damage * faction.damageMult * ammoMult * vetDmgMult * (hgBonus?.dmgMult ?? 1.0) * relicDefDmgMult;
 
     const muzzleDist = attacker.kind === 'building' ? 0.9 : (attacker.radius || 0.5) + 0.5;
     const muzzleY = attacker.y + (attacker.kind === 'building' ? 2.6 : attacker.flying ? 0.2 : 1.1);
@@ -6473,6 +6605,24 @@ export class Simulation {
         maxLife: 0.16,
       });
       this._applyWeaponDamage(target, dmg, weapon, attacker);
+      const railChain = this.relics?.getChainTarget?.(attacker, target);
+      if (railChain) {
+        const cBeam = {
+          kind: 'rail',
+          x0: target.x,
+          y0: ty,
+          z0: target.z,
+          x1: railChain.x,
+          y1: railChain.y + (railChain.flying ? 0.1 : 0.8),
+          z1: railChain.z,
+          team: attacker.team,
+          life: 0.3,
+          maxLife: 0.3,
+        };
+        this.beams.push(cBeam);
+        this._recordNetEvent({ k: 'beam', ...cBeam });
+        this._applyWeaponDamage(railChain, dmg * 0.65, weapon, attacker);
+      }
       this.createCrater(target.x, target.z, 2.0, 0.45);
       this._damageNearbyProps(target.x, target.z, Math.max(1.8, weapon.splash || 1.4), dmg * 0.75, attacker);
       if (weapon.splash > 0) {
@@ -6529,6 +6679,24 @@ export class Simulation {
         maxLife: 0.15,
       });
       this._applyWeaponDamage(target, dmg, weapon, attacker);
+      const prismChain = this.relics?.getChainTarget?.(attacker, target);
+      if (prismChain) {
+        const pChain = {
+          kind: 'prism',
+          x0: target.x,
+          y0: ty,
+          z0: target.z,
+          x1: prismChain.x,
+          y1: prismChain.y + (prismChain.flying ? 0.1 : 0.9),
+          z1: prismChain.z,
+          team: attacker.team,
+          life: 0.28,
+          maxLife: 0.28,
+        };
+        this.beams.push(pChain);
+        this._recordNetEvent({ k: 'beam', ...pChain });
+        this._applyWeaponDamage(prismChain, dmg * 0.65, weapon, attacker);
+      }
       this._damageNearbyProps(target.x, target.z, Math.max(1.6, weapon.splash || 1.0), dmg * 0.7, attacker);
       if (weapon.splash > 0) {
         this._applySplash(target.x, target.z, weapon.splash, dmg * 0.5, attacker, target.id, weapon);
@@ -6640,7 +6808,7 @@ export class Simulation {
       progress: 0,
       duration: Math.max(0.05, travelTime),
       damage: dmg,
-      splash: weapon.splash || 0,
+      splash: (weapon.splash || 0) + ((weapon.splash > 0 && (weapon.projectile === 'mortar' || weapon.projectile === 'shell' || attacker.type === 'siege')) ? (relicBonuses?.siegeSplashBonus ?? 0) : 0),
       empDuration: weapon.empDuration || 0,
       canHitAir: !!weapon.canHitAir,
       bonusVsAir: weapon.bonusVsAir || 1.0,
@@ -7355,6 +7523,27 @@ export class Simulation {
   }
 
   _applyWeaponDamage(target, baseDmg, weaponInfo, attacker) {
+    if (!target) return;
+    if (target.kind === 'neutral') {
+      this.caches?.damageNeutralEntity(target._rawId ?? target.id, baseDmg, attacker);
+      return;
+    }
+    if (target.kind === 'garrison') {
+      this.worldMechanics?.damageGarrison(target._rawId ?? target.id, baseDmg, attacker, weaponInfo);
+      return;
+    }
+    if (target.kind === 'bridge') {
+      this.worldMechanics?.damageBridge(target._rawId ?? target.id, baseDmg, weaponInfo);
+      return;
+    }
+    if (target.kind === 'choke') {
+      this.worldMechanics?.damageChoke(target._rawId ?? target.id, baseDmg, attacker);
+      return;
+    }
+    if (target.kind === 'maglev') {
+      this.worldMechanics?.damageTrain(baseDmg, { isEmp: weaponInfo?.projectile === 'emp' || weaponInfo?.projectile === 'emp_pulse' });
+      return;
+    }
     if (target.kind === 'prop') {
       const prop = target._propRef || this._propById.get(target.propId);
       if (prop && prop.state === 'intact') {
@@ -7426,6 +7615,34 @@ export class Simulation {
     }
     this._damageNearbyProps(wx, wz, radius + 0.6, splashDmg * 0.9, attacker);
     this._damageGroundTrafficInRadius(wx, wz, radius + 1.0, splashDmg);
+    this.caches?.damageNeutralEntitiesInRadius?.(wx, wz, radius, splashDmg, attacker);
+    if (this.worldMechanics) {
+      for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
+        const g = this.worldMechanics.garrisons[i];
+        if (!g || g.destroyed || !g.occupants?.length) continue;
+        if (attackerTeam >= 0 && g.owner >= 0 && !this.isEnemyTeam(attackerTeam, g.owner)) continue;
+        const d = Math.hypot(g.x - wx, g.z - wz);
+        if (d <= radius + (g.radius || 2.2)) {
+          this.worldMechanics.damageGarrison(g.id, splashDmg * (1.0 - 0.4 * clamp(d / (radius + 2.2), 0, 1)), attacker, weaponInfo);
+        }
+      }
+      for (let i = 0; i < this.worldMechanics.bridges.length; i++) {
+        const b = this.worldMechanics.bridges[i];
+        if (!b || b.state === 'destroyed') continue;
+        const d = Math.hypot(b.x - wx, b.z - wz);
+        if (d <= radius + 3.2) {
+          this.worldMechanics.damageBridge(b.id, splashDmg * 0.55, weaponInfo);
+        }
+      }
+      for (let i = 0; i < this.worldMechanics.collapsibleChokes.length; i++) {
+        const c = this.worldMechanics.collapsibleChokes[i];
+        if (!c || c.state !== 'intact') continue;
+        const d = Math.hypot(c.x - wx, c.z - wz);
+        if (d <= radius + 2.8) {
+          this.worldMechanics.damageChoke(c.id, splashDmg * 0.85, attacker);
+        }
+      }
+    }
     if (splashDmg >= 15) {
       this._alertCivilians(wx, wz, 18);
     }
@@ -7436,6 +7653,10 @@ export class Simulation {
     let finalAmount = amount;
     if (!meta.isRadiation && this.isUnitBehindFriendlyWall(unit)) {
       finalAmount *= 0.70; // -30% damage behind friendly fortress walls/gates
+    }
+    const armorMult = this.relics?.getTeamBonuses?.(unit.team)?.armorMult ?? 1.0;
+    if (armorMult > 1.0 && !meta.isRadiation) {
+      finalAmount /= armorMult;
     }
     unit.hp -= finalAmount;
     unit.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
@@ -7609,6 +7830,7 @@ export class Simulation {
     if (unit.type === 'harvester' && unit.cargo > 0) {
       this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 4, 38);
     }
+    this.relics?.onUnitDeath?.(unit);
   }
 
   killBuilding(building, attacker = null) {
@@ -7689,6 +7911,7 @@ export class Simulation {
     if (def?.volatileOnDeath) {
       this._scatterCrystalBurst(building.x, building.z, CRYSTAL_VOLTAIC, 5, 45);
     }
+    this.relics?.releaseFromBuilding?.(building, 'destroyed');
   }
 
   _scatterCrystalBurst(wx, wz, variant, count, blastDamage) {
@@ -7955,6 +8178,12 @@ export class Simulation {
       dayNight: this.dayNight ? { ...this.dayNight } : null,
       weather: this.weather ? { ...this.weather } : null,
       explored: encodeBytes(exploredBytes),
+      mutators: this.mutators ? { ...this.mutators } : null,
+      victoryReason: this.victoryReason || null,
+      relics: this.relics?.serialize?.() || null,
+      caches: this.caches?.serialize?.() || null,
+      worldMechanics: this.worldMechanics?.serialize?.() || null,
+      disasters: this.disasters?.serialize?.() || null,
     };
   }
 
@@ -8319,6 +8548,15 @@ export class Simulation {
       Object.assign(this.weather, snap.weather);
     }
 
+    if (snap.mutators) {
+      this.mutators = { ...MUTATOR_DEFAULTS, ...snap.mutators };
+    }
+    this.victoryReason = snap.victoryReason || null;
+    if (snap.relics) this.relics?.restore?.(snap.relics);
+    if (snap.caches) this.caches?.restore?.(snap.caches);
+    if (snap.worldMechanics) this.worldMechanics?.restore?.(snap.worldMechanics);
+    if (snap.disasters) this.disasters?.restore?.(snap.disasters);
+
     this.terrainFullDirty = true;
     this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
     this._updateWallConnections();
@@ -8525,6 +8763,105 @@ export class Simulation {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         if (ids.length === 0 || !p.stance) return false;
         return this.setUnitStance(ids, p.stance);
+      }
+
+      case 'pickupRelic': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids);
+        if (ids.length === 0 || !this.relics) return false;
+        const r = this.relics.relics?.find((item) => item && (p.relicId == null || item.id === p.relicId) && item.carrierId === null && item.socketBuildingId === null);
+        if (!r) return false;
+        this.issueMove(ids, r.x, r.z, { attackMove: false });
+        for (let i = 0; i < ids.length; i++) {
+          const u = this.units.find((item) => item.id === ids[i]);
+          if (u) this.relics.tryPickup(u, r.id);
+        }
+        return true;
+      }
+
+      case 'dropRelic': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids);
+        if (!this.relics) return false;
+        let dropped = false;
+        for (let i = 0; i < ids.length; i++) {
+          if (this.relics.dropFromCarrier(ids[i], 'manual')) dropped = true;
+        }
+        return dropped;
+      }
+
+      case 'garrison': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids);
+        if (ids.length === 0 || !this.worldMechanics) return false;
+        const sp = this.worldMechanics.garrisons?.find((g) => g && !g.destroyed && (p.strongpointId == null || g.id === p.strongpointId));
+        if (!sp) return false;
+        let anyImmediate = false;
+        for (let i = 0; i < ids.length; i++) {
+          const u = this.units.find((item) => item.id === ids[i]);
+          if (u && this.worldMechanics.enterGarrison(u, sp.id)) anyImmediate = true;
+        }
+        if (!anyImmediate) {
+          this.issueMove(ids, sp.x, sp.z, { attackMove: false });
+          for (let i = 0; i < ids.length; i++) {
+            const u = this.units.find((item) => item.id === ids[i]);
+            if (u) u._pendingGarrisonId = sp.id;
+          }
+        }
+        return true;
+      }
+
+      case 'ungarrison': {
+        const spId = p.strongpointId ?? p.id;
+        if (spId == null || !this.worldMechanics) return false;
+        const out = this.worldMechanics.ejectGarrison(team, spId);
+        return Array.isArray(out) && out.length > 0;
+      }
+
+      case 'hackBridge': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids);
+        if (ids.length === 0 || !this.worldMechanics) return false;
+        const br = this.worldMechanics.bridges?.find((b) => b && b.state === 'destroyed' && (p.bridgeId == null || b.id === p.bridgeId));
+        if (!br) return false;
+        for (let i = 0; i < ids.length; i++) {
+          const u = this.units.find((item) => item.id === ids[i]);
+          if (!u) continue;
+          if (!this.worldMechanics.hackBridge(u, br.id)) {
+            this.issueMove([u.id], br.kioskX ?? br.x, br.kioskZ ?? br.z, { attackMove: false });
+          }
+        }
+        return true;
+      }
+
+      case 'captureLandmark': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids);
+        if (ids.length === 0 || !this.worldMechanics) return false;
+        const lm = this.worldMechanics.techLandmarks?.find((l) => l && (p.landmarkId == null || l.id === p.landmarkId));
+        if (!lm) return false;
+        for (let i = 0; i < ids.length; i++) {
+          const u = this.units.find((item) => item.id === ids[i]);
+          if (!u) continue;
+          if (!this.worldMechanics.captureLandmark(u, lm.id)) {
+            this.issueMove([u.id], lm.x, lm.z, { attackMove: false });
+          }
+        }
+        return true;
+      }
+
+      case 'triggerDropPod': {
+        const wx = p.x ?? p.wx;
+        const wz = p.z ?? p.wz;
+        if (!Number.isFinite(wx) || !Number.isFinite(wz) || !this.worldMechanics) return false;
+        return Boolean(this.worldMechanics.triggerDropPod(team, wx, wz));
+      }
+
+      case 'triggerDropBunker': {
+        const wx = p.x ?? p.wx;
+        const wz = p.z ?? p.wz;
+        if (!Number.isFinite(wx) || !Number.isFinite(wz) || !this.relics) return false;
+        return Boolean(this.relics.triggerDropBunker(team, wx, wz));
+      }
+
+      case 'triggerDisaster': {
+        if (!this.devMode && this.isNetClient) return false;
+        return Boolean(this.disasters?.triggerDisaster?.(p.type || 'orbital_crash', p));
       }
 
       default:
@@ -8752,6 +9089,11 @@ export class Simulation {
       reconZones,
       dayNight: this.dayNight ? { enabled: this.dayNight.enabled, timeOfDay: r2(this.dayNight.timeOfDay) } : null,
       weather: this.weather ? { ...this.weather } : null,
+      victoryReason: this.victoryReason || null,
+      relics: this.relics?.packNet?.() || null,
+      caches: this.caches?.packNet?.() || null,
+      worldMechanics: this.worldMechanics?.packNet?.() || null,
+      disasters: this.disasters?.packNet?.() || null,
       events,
     };
   }
@@ -9281,6 +9623,11 @@ export class Simulation {
     if (Array.isArray(snap.reconZones)) {
       this.reconZones = snap.reconZones.map((rz) => ({ ...rz }));
     }
+    if (snap.victoryReason !== undefined) this.victoryReason = snap.victoryReason;
+    if (snap.relics) this.relics?.applyNet?.(snap.relics);
+    if (snap.caches) this.caches?.applyNet?.(snap.caches);
+    if (snap.worldMechanics) this.worldMechanics?.applyNet?.(snap.worldMechanics);
+    if (snap.disasters) this.disasters?.applyNet?.(snap.disasters);
 
     // 5. Replay incremental combat / destruction / terrain events (deduplicated by seq)
     if (Array.isArray(snap.events)) {
@@ -9598,4 +9945,9 @@ export class Simulation {
       this.winner = lt;
     }
   }
+}
+
+function attackerFallbackPos(sim, team) {
+  const b = sim?.buildings?.find((x) => x && x.team === team && x.hp > 0);
+  return b || { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 };
 }

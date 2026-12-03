@@ -12,6 +12,13 @@
  * - Shapes all weapons, explosions, UI, construction, tech, drone swarms,
  *   collapses, craters, and radar pings through per-faction acoustic profiles.
  */
+import {
+  EXPANSION_SFX_MANIFEST,
+  EXPANSION_VOICE_CUES,
+  EXPANSION_VOICE_PRIORITIES,
+  EXPANSION_VOICE_COOLDOWNS,
+  playExpansionSynthFallback,
+} from './expansionAudio.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
@@ -47,6 +54,7 @@ export const SFX_MANIFEST = {
   explosion_big: { urls: variantUrls('explosion_big'), gain: 0.80, jitter: 0.05, maxConcurrent: 2 },
   crystal_detonate: { urls: ['./assets/sfx/crystal_detonate.mp3'], gain: 0.78, jitter: 0.05, maxConcurrent: 2 },
   alert: { urls: ['./assets/sfx/alert.mp3'], gain: 0.52, jitter: 0.02, maxConcurrent: 1 },
+  ...EXPANSION_SFX_MANIFEST,
 };
 
 export const VOICE_CUES = [
@@ -60,6 +68,7 @@ export const VOICE_CUES = [
   'research_complete',
   'superweapon_ready',
   'insufficient_funds',
+  ...EXPANSION_VOICE_CUES,
 ];
 
 export const VOICE_COOLDOWNS = {
@@ -73,6 +82,7 @@ export const VOICE_COOLDOWNS = {
   unit_ready: 2.5,
   research_complete: 2.5,
   superweapon_ready: 2.5,
+  ...EXPANSION_VOICE_COOLDOWNS,
 };
 
 const VOICE_PRIORITY = {
@@ -86,6 +96,7 @@ const VOICE_PRIORITY = {
   construction_complete: 1,
   unit_ready: 1,
   insufficient_funds: 1,
+  ...EXPANSION_VOICE_PRIORITIES,
 };
 
 export const FACTION_AUDIO_PROFILES = {
@@ -1895,6 +1906,27 @@ export class AudioEngine {
     // Default 'enemy' radar sonar contact ping
     this._playTone('sine', 1046 * pm, 1020 * pm, 0.16, 0.09, 0, { ...opts, reverb: 0.38 });
     this._playTone('sine', 1568 * pm, 1520 * pm, 0.12, 0.045, 0.03, { ...opts, reverb: 0.4 });
+  }
+
+  playExpansionSfx(cue, { wx = null, wz = null, faction = this.localFaction, gain = 1.0 } = {}) {
+    if (!cue || typeof cue !== 'string') return false;
+    if (!this._ready(`exp_${cue}`, 0.12)) return false;
+    if (this.muted || this.volume <= 0.005 || this.masterVolume <= 0.005) return false;
+    let pan = 0;
+    let airFreq = 14500;
+    let finalGain = gain;
+    if (Number.isFinite(wx) && Number.isFinite(wz)) {
+      const sp = this._spatialParams(wx, wz, { maxDist: 120, minGain: 0.12, panScale: 0.72 });
+      if (!sp.audible) return false;
+      pan = sp.pan;
+      airFreq = sp.airFreq;
+      finalGain *= sp.gain;
+    }
+    const res = this._playSample(cue, { gain: finalGain, pan, airFreq, faction, ignoreGlobalCap: true });
+    if (res !== 'missing') return true;
+    if (!this.ctx || !this.sfxGain) return false;
+    playExpansionSynthFallback(this.ctx, this.sfxGain, cue, finalGain);
+    return true;
   }
 
   playAlert(faction = this.localFaction) {

@@ -84,6 +84,7 @@ export class AICommander {
     this.scoutTimer = 0;
     this.stagingTicks = 0;
     this.relayRetryCooldown = 0;
+    this._expObjCooldown = 0;
     this._savingForBuilding = null;
     this._savingForResearch = null;
 
@@ -384,6 +385,7 @@ export class AICommander {
     }
     this.handlePowers(teamState, myBuildings, fog);
     this.handleDefense(myBuildings, myUnits, fog);
+    this.handleExpansionObjectives(myBuildings, myUnits);
     this.handleRetreatMicro(myBuildings, myUnits);
     this.handleRelayCapture(teamState, myBuildings, myUnits);
     this.handleScouting(teamState, myBuildings, myUnits, fog);
@@ -1033,13 +1035,17 @@ export class AICommander {
       !(waitingFoundryAlloy && combatCount < Math.min(6, this.maxCombatUnits));
 
     const easyReserve = this.difficulty === 'easy' ? 400 : 0;
+    const harvNeedReserve =
+      hasFactory && harvCount < Math.min(2, this.targetHarvesters) && combatCount >= this.minEarlyDefenders && this.activeDefendingIds.size === 0
+        ? Math.round((UNITS.harvester?.cost || 1400) * costMult)
+        : 0;
     const buildingCreditReserve = isSavingTarget
       ? (activeSaving.credits || 0)
       : waitingFoundryAlloy
         ? 300
         : 0;
     const buildingAlloyReserve = activeSaving ? (activeSaving.alloy || 0) : 0;
-    const availCredits = Math.max(0, teamState.credits - Math.max(easyReserve, buildingCreditReserve));
+    const availCredits = Math.max(0, teamState.credits - Math.max(easyReserve, buildingCreditReserve, harvNeedReserve));
     const availAlloy = Math.max(0, (teamState.alloy ?? 0) - buildingAlloyReserve);
     const obs = this.usesCounters ? this.observedThreats : { air: 0, swarm: 0, heavy: 0, walls: 0 };
 
@@ -1410,7 +1416,7 @@ export class AICommander {
     if (!pt) return;
     this.scoutTimer = 0;
     this.scoutingUnitIds.add(candidate.id);
-    this.sim.issueMove([candidate.id], pt.x, pt.z, { attackMove: true });
+    this.sim.issueMove([candidate.id], pt.x, pt.z, { attackMove: false });
   }
 
   handleAttackWaves(teamState, myBuildings, myUnits, fog) {
@@ -1563,6 +1569,89 @@ export class AICommander {
     const ids = squad.map((u) => u.id);
     this.sim.issueMove(ids, target.x, target.z, { attackMove: true });
   }
+
+  handleExpansionObjectives(myBuildings, myUnits) {
+    const sim = this.sim;
+    if (!sim || myUnits.length === 0) return;
+    this._expObjCooldown = Math.max(0, (this._expObjCooldown || 0) - this.thinkInterval);
+
+    // 1. Evacuate orbital impact warning zone
+    const disaster = sim.disasters?.activeDisaster;
+    if (disaster && disaster.type === 'orbital_crash' && disaster.phase === 'warning') {
+      const dangerR = (disaster.radius || 11.5) + 3.5;
+      for (let i = 0; i < myUnits.length; i++) {
+        const u = myUnits[i];
+        const dx = u.x - disaster.x;
+        const dz = u.z - disaster.z;
+        const d = Math.hypot(dx, dz);
+        if (d < dangerR) {
+          const ang = d > 0.1 ? Math.atan2(dz, dx) : (i * 0.7);
+          const tx = Math.max(4, Math.min(WORLD_SIZE - 4, disaster.x + Math.cos(ang) * (dangerR + 6)));
+          const tz = Math.max(4, Math.min(WORLD_SIZE - 4, disaster.z + Math.sin(ang) * (dangerR + 6)));
+          sim.issueMove([u.id], tx, tz, { attackMove: false });
+        }
+      }
+    }
+
+    // 2. Return carried Singularity Core to Yard or Tech Lab
+    const vaultBuilding = myBuildings.find((b) => (b.buildProgress ?? 1.0) >= 1.0 && (b.type === 'yard' || b.type === 'tech'));
+    const carrier = myUnits.find((u) => u.hasRelicId);
+    if (carrier && vaultBuilding) {
+      if (CarrierNeedsMove(carrier, vaultBuilding)) {
+        sim.issueMove([carrier.id], vaultBuilding.x, vaultBuilding.z, { attackMove: false });
+      }
+      return;
+    }
+
+    // 3. Respect opening grace period & early expansion before sending units on relic/landmark/cache errands
+    const refCount = myBuildings.filter((b) => b.type === 'refinery').length;
+    if ((sim.time || 0) < 480 || refCount < 2 || this._savingForBuilding || this._expObjCooldown > 0) return;
+    const combatUnits = myUnits.filter((u) => u.type !== 'harvester');
+    if (combatUnits.length < 10) return;
+
+    const idleEscorts = combatUnits.filter((u) => u.state === 'IDLE' && !u.hasRelicId);
+    if (idleEscorts.length === 0) return;
+
+    const freeRelics = (sim.relics?.relics || []).filter(
+      (r) => r && r.exposed && r.carrierId === null && r.socketBuildingId === null && r.cooldown <= 0
+    );
+    if (freeRelics.length > 0) {
+      const sapperOrFast = idleEscorts.find((u) => u.isEngineer || u.type === 'engineer') || idleEscorts[0];
+      const targetRelic = freeRelics[0];
+      this._expObjCooldown = 24;
+      sim.issueMove([sapperOrFast.id], targetRelic.x, targetRelic.z, { attackMove: true });
+      return;
+    }
+
+    const idleSapper = idleEscorts.find((u) => u.isEngineer || u.type === 'engineer');
+    if (idleSapper) {
+      const unownedLandmark = (sim.worldMechanics?.techLandmarks || []).find((lm) => lm.owner !== this.team);
+      if (unownedLandmark) {
+        this._expObjCooldown = 24;
+        sim.issueMove([idleSapper.id], unownedLandmark.x, unownedLandmark.z, { attackMove: false });
+        return;
+      }
+    }
+
+    const guards = sim.caches?.neutralEntities || [];
+    const freeCache = (sim.caches?.caches || []).find((c) => {
+      if (!c || c.collected) return false;
+      for (let gi = 0; gi < guards.length; gi++) {
+        const g = guards[gi];
+        if (g && g.hp > 0 && Math.hypot(g.x - c.x, g.z - c.z) < 18) return false;
+      }
+      return true;
+    });
+    if (freeCache) {
+      this._expObjCooldown = 24;
+      sim.issueMove([idleEscorts[0].id], freeCache.x, freeCache.z, { attackMove: true });
+    }
+  }
+}
+
+function CarrierNeedsMove(carrier, building) {
+  const dist = Math.hypot(carrier.x - building.x, carrier.z - building.z);
+  return dist > 3.2 && carrier.state !== 'MOVING';
 }
 
 export const AIController = AICommander;
