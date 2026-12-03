@@ -5,6 +5,7 @@
  */
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
+import { renderMinimapLensOverlay } from './hudV2.js';
 
 const BIOME_RGB = {
   0: [196, 115, 77],   // BIOME.DIRT
@@ -20,6 +21,12 @@ const BIOME_RGB = {
   5: [108, 73, 59],    // BIOME.CLIFF
   cliff: [108, 73, 59],
   rock: [108, 73, 59],
+  6: [26, 111, 130],   // BIOME.WATER
+  water: [26, 111, 130],
+  7: [61, 147, 153],   // BIOME.FORD
+  ford: [61, 147, 153],
+  8: [122, 108, 94],   // BIOME.RAMP
+  ramp: [122, 108, 94],
 };
 
 export class MinimapController {
@@ -28,6 +35,7 @@ export class MinimapController {
     this.ctx = canvas.getContext('2d');
     this.onPanCamera = onPanCamera || (() => {});
     this.onIssueMove = onIssueMove || (() => {});
+    this.activeLens = 'standard';
 
     this.size = canvas.width || 228;
     this._terrainCanvas = document.createElement('canvas');
@@ -557,8 +565,16 @@ export class MinimapController {
       this._drawIonStormStatic(ctx, W, H, timeSec);
     }
 
+    if (this.activeLens && this.activeLens !== 'standard') {
+      renderMinimapLensOverlay(ctx, sim, this.activeLens, W, H, timeSec);
+    }
+
     // Camera view trapezoid
     this._drawCameraFrustum(ctx, camera, W, H);
+  }
+
+  setLens(lens) {
+    this.activeLens = lens || 'standard';
   }
 
   _isTileExplored(fog, tx, tz) {

@@ -25,6 +25,7 @@ import {
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { TILE_SIZE, clamp, projectToScreen } from '../engine/math.js';
 import { ExpansionHud } from './expansionHud.js';
+import { HudV2 } from './hudV2.js';
 
 const POWER_SEGMENT_COUNT = 24;
 
@@ -230,8 +231,25 @@ export class HUDController {
         onInfiltrateLab: (sid, bid) => this.cb.onInfiltrateLab?.(sid, bid),
       },
     });
+    this.hudV2 = new HudV2({
+      callbacks: {
+        onUiClick: () => this.cb.onUiClick?.(),
+        onLensChange: (lens) => this.cb.onLensChange?.(lens),
+        onTradeMarket: (action, amt) => this.cb.onTradeMarket?.(action, amt),
+        onActivateDirective: (id) => this.cb.onActivateDirective?.(id),
+        onChooseDoctrine: (id) => this.cb.onChooseDoctrine?.(id),
+        onSelectGroup: (num) => this.cb.onSelectGroup?.(num),
+        onSetDiplomacy: (targetTeam, stance) => this.cb.onSetDiplomacy?.(targetTeam, stance),
+        onPostBounty: (targetTeam, amt) => this.cb.onPostBounty?.(targetTeam, amt),
+        onSpringSleeper: (ids) => this.cb.onSpringSleeper?.(ids),
+        onTriggerLockdown: (id) => this.cb.onTriggerLockdown?.(id),
+        onAdvanceWonder: (id) => this.cb.onAdvanceWonder?.(id),
+        onSabotageFactory: (sapperId, buildingId) => this.cb.onSabotageFactory?.(sapperId, buildingId),
+      },
+    });
     if (typeof document !== 'undefined') {
       this.expansionHud.mount({});
+      this.hudV2.mount({});
     }
     this._initStaticChrome();
     this._initDynamicInspectorControls();
@@ -886,6 +904,7 @@ export class HUDController {
     this._updateCursorAndModeBanner(uiState, sim);
     this._updateInspector(sim, uiState);
     this.expansionHud?.update?.(sim, uiState);
+    this.hudV2?.update?.(sim, uiState);
     this._updateDebugPanel(sim, uiState, metrics);
     if (this._activeInfoTrigger && this._activeInfoMeta) {
       this._renderBuildInfoCard(this._activeInfoMeta.kind, this._activeInfoMeta.def, sim);
@@ -1882,8 +1901,14 @@ export class HUDController {
     if (this.cmdCancelConstruction) {
       this.cmdCancelConstruction.hidden = unfinishedOwnBuildings.length === 0;
     }
-    if (this.expansionHud) {
-      const extras = this.expansionHud.getInspectorExtras(sim, uiState);
+    if (this.expansionHud || this.hudV2) {
+      const expExtras = this.expansionHud?.getInspectorExtras?.(sim, uiState) || { badges: [], actions: [], hint: null };
+      const stratExtras = this.hudV2?.getStrategyInspectorExtras?.(sim, uiState) || { badges: [], actions: [], hint: null };
+      const extras = {
+        badges: [...(expExtras.badges || []), ...(stratExtras.badges || [])],
+        actions: [...(expExtras.actions || []), ...(stratExtras.actions || [])],
+        hint: stratExtras.hint || expExtras.hint || null,
+      };
       if (extras.hint && this.inspectorHint) {
         this.inspectorHint.textContent = extras.hint;
         this.inspectorHint.hidden = false;

@@ -34,6 +34,9 @@ export const PALETTE = {
     seepMint: hexToRgb('#aef288'),   // Bright mint river highlight
     cliff: hexToRgb('#6e483a'),
     megacity: hexToRgb('#323f4f'),
+    water: hexToRgb('#1a6f82'),
+    ford: hexToRgb('#3d9399'),
+    ramp: hexToRgb('#7a6c5e'),
   },
 
   metal: {
@@ -76,6 +79,28 @@ export const PALETTE = {
       secondary: hexToRgb('#9eff38'),
       accent: hexToRgb('#2d1b3d'),
       glow: hexToRgb('#e07bff'),
+    },
+    aurelia: {
+      name: 'Aurelia Directorate',
+      primaryHex: '#dce8f5',
+      secondaryHex: '#f2c144',
+      accentHex: '#1a2d4a',
+      glowHex: '#38e8ff',
+      primary: hexToRgb('#dce8f5'),
+      secondary: hexToRgb('#f2c144'),
+      accent: hexToRgb('#1a2d4a'),
+      glow: hexToRgb('#38e8ff'),
+    },
+    rustborn: {
+      name: 'Rustborn Nomads',
+      primaryHex: '#d96326',
+      secondaryHex: '#f2a92c',
+      accentHex: '#3a241b',
+      glowHex: '#ff8533',
+      primary: hexToRgb('#d96326'),
+      secondary: hexToRgb('#f2a92c'),
+      accent: hexToRgb('#3a241b'),
+      glow: hexToRgb('#ff8533'),
     },
   },
 

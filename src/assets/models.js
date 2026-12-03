@@ -10,6 +10,7 @@ import { PALETTE, hexToRgb } from './palette.js';
 import { buildFactionBuildings } from './factionBuildings.js';
 import { buildFactionUnits } from './factionUnits.js';
 import { buildExpansionModels } from './expansionModels.js';
+import { buildWave2Models } from './wave2Models.js';
 
 const M = {
   pad: { color: PALETTE.terrain.concreteLight, specHatch: 0.0, emissive: 0.0, factionMask: 0.0 },
@@ -2836,6 +2837,20 @@ export function buildCpuModels() {
     makeModel,
   });
   const salvageNode = buildSalvageNode();
+  const wave2 = buildWave2Models();
+
+  for (const [fac, bMap] of Object.entries(wave2.buildingsByFaction || {})) {
+    buildingsByFaction[fac] = {
+      ...(buildingsByFaction[fac] || {}),
+      ...bMap,
+    };
+  }
+  for (const [fac, uMap] of Object.entries(wave2.unitsByFaction || {})) {
+    unitsByFaction[fac] = {
+      ...(unitsByFaction[fac] || {}),
+      ...uMap,
+    };
+  }
 
   return {
     buildings: {
@@ -2850,6 +2865,7 @@ export function buildCpuModels() {
     ambient: buildAmbientModels(),
     debris: buildDebrisModels(),
     expansion: buildExpansionModels(),
+    wave2: wave2.features,
   };
 }
 
@@ -2908,5 +2924,6 @@ export function createModelLibrary(gl, uploadMeshFn) {
     ambient: uploadCategory(cpu.ambient),
     debris: uploadCategory(cpu.debris),
     expansion: uploadCategory(cpu.expansion),
+    wave2: uploadCategory(cpu.wave2 || {}),
   };
 }

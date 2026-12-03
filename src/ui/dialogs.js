@@ -28,7 +28,7 @@ import { MAP_SIZE } from '../engine/math.js';
 import { EMBLEM_SVGS } from './hud.js';
 import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS } from './expansionHud.js';
 
-const DEFAULT_SLOT_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'ironbloom', 'glassbone', 'chitin'];
+const DEFAULT_SLOT_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
 
 const FACTION_BRIEF_META = {
   ironbloom: {
@@ -61,6 +61,26 @@ const FACTION_BRIEF_META = {
       { label: 'VITRIX IMMUNE · +6 HP/S', accent: 'viridian' },
     ],
   },
+  aurelia: {
+    color: '#dce8f5',
+    secondary: '#f2c144',
+    role: 'ORBITAL HOVER & AEGIS',
+    chips: [
+      { label: '+10% SPEED', accent: 'glassbone' },
+      { label: '+15% SHIELDS & POWER', accent: 'neutral' },
+      { label: 'VALKYRIE HOVER-LANCES', accent: 'viridian' },
+    ],
+  },
+  rustborn: {
+    color: '#d96326',
+    secondary: '#f2a92c',
+    role: 'SALVAGE CONVOY & SIEGE',
+    chips: [
+      { label: '-10% UNIT COST', accent: 'ironbloom' },
+      { label: '+25% WRECK SALVAGE', accent: 'ironbloom' },
+      { label: 'TOW-RIGS & BEHEMOTHS', accent: 'neutral' },
+    ],
+  },
   random: {
     color: '#2cf6ff',
     secondary: '#f5b93b',
@@ -69,6 +89,8 @@ const FACTION_BRIEF_META = {
       { label: 'IRONBLOOM', accent: 'ironbloom' },
       { label: 'GLASSBONE', accent: 'glassbone' },
       { label: 'CHITIN', accent: 'chitin' },
+      { label: 'AURELIA', accent: 'neutral' },
+      { label: 'RUSTBORN', accent: 'ironbloom' },
     ],
   },
 };
@@ -1345,6 +1367,8 @@ export class DialogsController {
         { value: 'ironbloom', label: 'Ironbloom Syndicate' },
         { value: 'glassbone', label: 'Glassbone Collective' },
         { value: 'chitin', label: 'Chitin Covenant' },
+        { value: 'aurelia', label: 'Aurelia Directorate' },
+        { value: 'rustborn', label: 'Rustborn Nomads' },
         { value: 'random', label: 'Random Faction' },
       ];
       for (const fo of factionOpts) {
@@ -1442,6 +1466,8 @@ export class DialogsController {
       { value: 'ironbloom', label: 'Ironbloom Syndicate' },
       { value: 'glassbone', label: 'Glassbone Collective' },
       { value: 'chitin', label: 'Chitin Covenant' },
+      { value: 'aurelia', label: 'Aurelia Directorate' },
+      { value: 'rustborn', label: 'Rustborn Nomads' },
       { value: 'random', label: 'Random Faction' },
     ];
     const factionLabel = (v) => factionOpts.find((o) => o.value === v)?.label || 'Random';
@@ -1728,6 +1754,12 @@ export class DialogsController {
         r = 124; g = 224; bl = 102;
       } else if (b === BIOME.CLIFF) {
         r = themeGround.cliff[0]; g = themeGround.cliff[1]; bl = themeGround.cliff[2];
+      } else if (b === BIOME.WATER) {
+        r = 26; g = 111; bl = 130;
+      } else if (b === BIOME.FORD) {
+        r = 61; g = 147; bl = 153;
+      } else if (b === BIOME.RAMP) {
+        r = 122; g = 108; bl = 94;
       }
 
       // Subtle relief shading from terrain elevation

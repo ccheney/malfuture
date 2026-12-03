@@ -44,24 +44,24 @@ const DIRECTIVES_META = Object.freeze([
 
 const DOCTRINE_BRANCHES = Object.freeze({
   ironbloom: [
-    { id: 'iron_juggernaut', short: 'SIEGE VANGUARD', tip: '+18% Heavy Armor & Siege Splash' },
-    { id: 'iron_bulwark', short: 'BASTION GRID', tip: '+25% Structure HP & Turret ROF' },
+    { id: 'ironbloom_bastion', short: 'BASTION', tip: '+18% Armor, +15% HP & +5% Firepower' },
+    { id: 'ironbloom_armored_spearhead', short: 'SPEARHEAD', tip: '+18% Damage & +10% Unit Speed' },
   ],
   glassbone: [
-    { id: 'glass_overclock', short: 'PRISM OVERCLOCK', tip: '+15% Beam Range & Unit Speed' },
-    { id: 'glass_mirage', short: 'MIRAGE MATRIX', tip: '+25% Shield Pool & Stealth Masking' },
+    { id: 'glassbone_prism_grid', short: 'PRISM GRID', tip: '+20% Power, +15% Range & +15% Shield Pool' },
+    { id: 'glassbone_phantom_raiders', short: 'PHANTOM', tip: '+15% Damage & +15% Unit Speed' },
   ],
   chitin: [
-    { id: 'chitin_frenzy', short: 'SWARM FRENZY', tip: '+20% Drone Sortie Size & Speed' },
-    { id: 'chitin_symbiote', short: 'VITRIX SYMBIOSIS', tip: '2x Crystal Regen & Acid Immunity' },
+    { id: 'chitin_symbiosis', short: 'SYMBIOSIS', tip: '+35% Regen & +15% Unit HP' },
+    { id: 'chitin_brood_swarm', short: 'BROOD SWARM', tip: '+18% Speed, +15% Build Speed & -8% Cost' },
   ],
   aurelia: [
-    { id: 'aurelia_orbital', short: 'ORBITAL VECTOR', tip: '+18% Hover/Rail Dmg & Optics' },
-    { id: 'aurelia_aegis', short: 'AEGIS CITADEL', tip: '+30% Shield Capacity & Power Output' },
+    { id: 'aurelia_orbital_aegis', short: 'ORBITAL AEGIS', tip: '+25% Shield Pool & +15% Power Output' },
+    { id: 'aurelia_precision_strike', short: 'PRECISION', tip: '+20% Damage & +12% Weapon Range' },
   ],
   rustborn: [
-    { id: 'rust_convoy', short: 'CONVOY FURY', tip: '+20% Heavy Speed & Tow Salvage Buff' },
-    { id: 'rust_scrap', short: 'SCRAP FOUNDRY', tip: '+35% Wreck Alloy & -15% Unit Cost' },
+    { id: 'rustborn_scrap_fortress', short: 'SCRAP FORTRESS', tip: '+25% Salvage Yield & +16% Armor' },
+    { id: 'rustborn_diesel_convoy', short: 'DIESEL CONVOY', tip: '+18% Damage & -10% Unit Cost' },
   ],
 });
 

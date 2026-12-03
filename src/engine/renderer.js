@@ -57,6 +57,12 @@ import {
   FX_OVERLAY_FS,
 } from './shaders.js';
 import { ExpansionRenderer } from './expansionRenderer.js';
+import {
+  Wave2Renderer,
+  getUnitSecondaryMotion,
+  getUnitVeterancyStyle,
+  getUnitStealthFade,
+} from './wave2Renderer.js';
 
 const SHADOW_RES = 2048;
 const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
@@ -70,6 +76,9 @@ const TILE_COLOR_MAP = {
   3: PALETTE.terrain.marsh,
   4: PALETTE.terrain.seep,
   5: PALETTE.terrain.cliff,
+  6: PALETTE.terrain.water,
+  7: PALETTE.terrain.ford,
+  8: PALETTE.terrain.ramp,
   dirt: PALETTE.terrain.dirt,
   dirtDark: PALETTE.terrain.dirtDark,
   concrete: PALETTE.terrain.concrete,
@@ -78,6 +87,9 @@ const TILE_COLOR_MAP = {
   marsh: PALETTE.terrain.marsh,
   seep: PALETTE.terrain.seep,
   cliff: PALETTE.terrain.cliff,
+  water: PALETTE.terrain.water,
+  ford: PALETTE.terrain.ford,
+  ramp: PALETTE.terrain.ramp,
 };
 
 function normalizeTileKind(tile) {
@@ -88,6 +100,9 @@ function normalizeTileKind(tile) {
     case 3: return 'marsh';
     case 4: return 'seep';
     case 5: return 'cliff';
+    case 6: return 'water';
+    case 7: return 'ford';
+    case 8: return 'ramp';
     default: return 'dirt';
   }
 }
@@ -289,6 +304,7 @@ export class ComicRenderer {
       acidLevelOffset: 0,
     };
     this.expansionRenderer = new ExpansionRenderer(gl, this, null).init();
+    this.wave2Renderer = new Wave2Renderer(gl, { renderer: this });
     this._baseSunDir = Vec3.normalize(new Float32Array(3), [0.65, 0.68, 0.34]);
     this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
@@ -535,12 +551,18 @@ export class ComicRenderer {
         modelLibrary.debris[key] = normalizeParts(modelLibrary.debris[key]);
       }
     }
+    if (modelLibrary.wave2) {
+      for (const key of Object.keys(modelLibrary.wave2)) {
+        modelLibrary.wave2[key] = normalizeParts(modelLibrary.wave2[key]);
+      }
+    }
 
     this._setupCrystalInstancing();
     this._rebuildPropBatches();
     this._setupAmbientBatches();
     this._setupDebrisBatches();
     this.expansionRenderer?.setModelLibrary(modelLibrary);
+    this.wave2Renderer?.setModels?.(modelLibrary);
   }
 
   _getBuildingModel(type, faction = 'ironbloom') {
@@ -2329,6 +2351,7 @@ export class ComicRenderer {
       const spd = Math.hypot(entity.vx || 0, entity.vz || 0);
       const moving = entity.moving || spd > 0.2 || (entity.speedNow ?? 0) > 0.2;
       const stateStr = String(entity.state || '').toLowerCase();
+      const sm = getUnitSecondaryMotion(entity, time);
 
       if (role === 'chassis' || role === 'body') {
         if (entity.type === 'harvester' && moving) {
@@ -2338,6 +2361,9 @@ export class ComicRenderer {
         } else if (moving && (entity.type === 'droid' || entity.type === 'purge')) {
           ty = Math.abs(Math.sin(walkPhase)) * 0.06;
         }
+        rx += sm.chassisPitch;
+        rz += sm.chassisRoll;
+        ty += sm.chassisBob;
         if (entity.windRoll) rz += entity.windRoll;
       } else if (role === 'jaw' || role === 'scoop') {
         if (stateStr === 'harvesting') {
@@ -2356,7 +2382,12 @@ export class ComicRenderer {
         ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
       } else if (role === 'barrel') {
         if (!part.parent) ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
-        tz = entity.recoil ? -Math.abs(entity.recoil) : 0;
+        tz = entity.recoil ? -Math.abs(entity.recoil) : sm.barrelOffsetZ;
+        rx += sm.barrelPitch;
+      } else if (role === 'antenna' || role === 'mast') {
+        rx += sm.antennaWhipX;
+        rz += sm.antennaWhipZ;
+        ty += sm.antennaBob;
       } else if (role === 'torso') {
         ty = moving ? Math.abs(Math.sin(walkPhase)) * 0.12 : 0;
         ry = (entity.turretYaw ?? entity.yaw ?? 0) - (entity.yaw ?? 0);
@@ -2724,6 +2755,7 @@ export class ComicRenderer {
 
     // Skip instanced crystal shadow casting so translucent/emissive crystal clusters don't turn pitch black
     this.expansionRenderer?.renderShadow?.(sim, { sim, time, stats: this._stats, lightViewProj: this._lightViewProj });
+    this.wave2Renderer?.drawShadow?.(this._lightViewProj, sim, time);
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -2843,6 +2875,19 @@ export class ComicRenderer {
         gl.uniform1f(u.uHitFlash, item.hitFlash);
         gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
         gl.uniform1f(u.uBuildProgress, item.buildProgress);
+        if (!item.isBuilding) {
+          const vetStyle = getUnitVeterancyStyle(item.entity);
+          if (u.uVetRank) gl.uniform1f(u.uVetRank, vetStyle.vetRank);
+          if (u.uVetTrimColor) gl.uniform3fv(u.uVetTrimColor, vetStyle.trimColor || [1, 0.84, 0.25]);
+          if (u.uStealthFade) gl.uniform1f(u.uStealthFade, getUnitStealthFade(item.entity, sim));
+        } else {
+          if (u.uVetRank) gl.uniform1f(u.uVetRank, 0.0);
+          if (u.uVetTrimColor) gl.uniform3f(u.uVetTrimColor, 1.0, 0.84, 0.25);
+          if (u.uStealthFade) {
+            const sleeperStealth = item.entity?.type === 'sleeper' && item.entity?.stealthed ? 0.72 : 0.0;
+            gl.uniform1f(u.uStealthFade, sleeperStealth);
+          }
+        }
         if (u.uEntitySnow) {
           const snowAmt = item.isBuilding
             ? (item.buildProgress >= 0.99 ? (item.entity?.snowCover ?? this._envUniforms.snow * 0.92) : 0.0)
@@ -2954,6 +2999,7 @@ export class ComicRenderer {
       drawCrystalBatch(this._voltaicMesh, this.voltaicInstCount);
     }
     this.expansionRenderer?.renderGBuffer?.(sim, { sim, camera, time, uiState, stats: this._stats });
+    this.wave2Renderer?.drawGBuffer?.(camera.viewProj, sim, time);
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -5356,6 +5402,7 @@ export class ComicRenderer {
     this._stats.pointLights = this._pointLightCount;
 
     const drawList = this._buildRenderables(sim, time, alpha, camBounds, shadowBounds);
+    this.wave2Renderer?.update?.(sim, time, uiState?.paused ? 0 : dt);
 
     if (this.graphics.shadows) {
       this._drawShadowPass(drawList, sim, time);
@@ -5372,6 +5419,7 @@ export class ComicRenderer {
     this._buildFxBatch(sim, camera, uiState, time, alpha);
     this._drawFxPass(camera, time);
     this.expansionRenderer?.renderFx?.(sim, { sim, camera, uiState, time, alpha, stats: this._stats });
+    this.wave2Renderer?.drawComposite?.(camera.viewProj, sim, time);
   }
 
   getStats() {
@@ -5627,6 +5675,7 @@ export class ComicRenderer {
     if (this._ownsTerrainMesh && this.terrainMesh) {
       destroyMesh(gl, this.terrainMesh);
     }
+    this.wave2Renderer?.dispose?.();
     this.procTex.dispose();
     this.quad.dispose();
     this.fxBatch.dispose();

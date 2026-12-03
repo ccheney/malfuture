@@ -15,6 +15,24 @@ import {
   COLLAPSIBLE_TYPES,
   STARFIRE_CONFIG,
 } from './expansionConfig.js';
+import {
+  WAVE2_FACTION_ORDER,
+  WAVE2_FACTIONS,
+  WAVE2_FACTION_PALETTES,
+  WAVE2_BUILDING_ORDER,
+  WAVE2_BUILDINGS,
+  WAVE2_UNIT_ORDER,
+  WAVE2_UNITS,
+  WAVE2_DOCTRINE_ORDER,
+  WAVE2_DOCTRINES,
+  getDoctrinesForFaction,
+  WAVE2_DIRECTIVE_ORDER,
+  WAVE2_DIRECTIVES,
+} from './wave2Factions.js';
+import {
+  WAVE2_MAPS,
+  WAVE2_HAZARD_CONFIG,
+} from './wave2MapConfig.js';
 
 export {
   EXPANSION_MAPS,
@@ -27,6 +45,14 @@ export {
   GARRISON_TYPES,
   COLLAPSIBLE_TYPES,
   STARFIRE_CONFIG,
+  WAVE2_FACTION_PALETTES,
+  WAVE2_DOCTRINE_ORDER,
+  WAVE2_DOCTRINES,
+  getDoctrinesForFaction,
+  WAVE2_DIRECTIVE_ORDER,
+  WAVE2_DIRECTIVES,
+  WAVE2_MAPS,
+  WAVE2_HAZARD_CONFIG,
 };
 
 export const SIM_TICK_HZ = 20;
@@ -103,9 +129,10 @@ export const FACTIONS = {
     color: '#c842ff',
     secondaryColor: '#9eff38',
   },
+  ...WAVE2_FACTIONS,
 };
 
-export const FACTION_ORDER = ['ironbloom', 'glassbone', 'chitin'];
+export const FACTION_ORDER = ['ironbloom', 'glassbone', 'chitin', ...WAVE2_FACTION_ORDER];
 
 export const AI_DIFFICULTIES = {
   easy: {
@@ -815,6 +842,7 @@ export const BUILDINGS = {
     volatileOnDeath: true,
     desc: 'Orbital Vitrix accelerator. Unlocks devastating Catalyst Strike every 90s.',
   },
+  ...WAVE2_BUILDINGS,
 };
 
 export const BUILDING_ORDER = [
@@ -823,6 +851,7 @@ export const BUILDING_ORDER = [
   'wall', 'wallgate', 'wallturret',
   'turret', 'sam', 'hive', 'emptower', 'obelisk',
   'radar', 'tech', 'superweapon',
+  ...WAVE2_BUILDING_ORDER,
 ];
 
 export const UNITS = {
@@ -1238,11 +1267,13 @@ export const UNITS = {
     },
     desc: 'Low-hovering maglev railgun tank. Fires hypersonic tungsten-plasma bolts that shred heavy armor & trigger Voltaic blasts.',
   },
+    ...WAVE2_UNITS,
 };
 
 export const UNIT_ORDER = [
   'droid', 'rocket', 'engineer', 'purge',
   'harvester', 'mcv', 'scout', 'flamer', 'tank', 'siege', 'railgun', 'swarmer', 'empwalker', 'gunship',
+  ...WAVE2_UNIT_ORDER,
 ];
 
 export const RESEARCH = {
@@ -1616,6 +1647,7 @@ export const MAP_CATALOG = [
 
   // ---- EXPANSION MAPS ----
   ...EXPANSION_MAPS,
+  ...WAVE2_MAPS,
 
   // ---- CUSTOM PROCEDURAL MODE ----
   {

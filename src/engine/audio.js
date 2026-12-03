@@ -19,6 +19,11 @@ import {
   EXPANSION_VOICE_COOLDOWNS,
   playExpansionSynthFallback,
 } from './expansionAudio.js';
+import {
+  WAVE2_SFX_MANIFEST,
+  WAVE2_FACTION_AUDIO_PROFILES,
+  playWave2SynthFallback,
+} from './wave2Audio.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
@@ -55,6 +60,7 @@ export const SFX_MANIFEST = {
   crystal_detonate: { urls: ['./assets/sfx/crystal_detonate.mp3'], gain: 0.78, jitter: 0.05, maxConcurrent: 2 },
   alert: { urls: ['./assets/sfx/alert.mp3'], gain: 0.52, jitter: 0.02, maxConcurrent: 1 },
   ...EXPANSION_SFX_MANIFEST,
+  ...WAVE2_SFX_MANIFEST,
 };
 
 export const VOICE_CUES = [
@@ -171,6 +177,7 @@ export const FACTION_AUDIO_PROFILES = {
       chorusFeedback: 0.28,
     },
   },
+  ...WAVE2_FACTION_AUDIO_PROFILES,
 };
 
 function normalizeFaction(faction, fallback = 'ironbloom') {
@@ -366,8 +373,15 @@ export class AudioEngine {
       return Promise.resolve(null);
     }
     const url = `./assets/sfx/voices/${fac}/${cue}.mp3`;
+    const fallbackFac = fac === 'aurelia' ? 'glassbone' : (fac === 'rustborn' ? 'ironbloom' : null);
     const p = fetch(url)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((res) => {
+        if (res.ok) return res.arrayBuffer();
+        if (fallbackFac) {
+          return fetch(`./assets/sfx/voices/${fallbackFac}/${cue}.mp3`).then((fb) => (fb.ok ? fb.arrayBuffer() : null));
+        }
+        return null;
+      })
       .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
       .then((buf) => {
         if (buf) this._voiceBuffers.set(cacheKey, buf);
@@ -1925,8 +1939,14 @@ export class AudioEngine {
     const res = this._playSample(cue, { gain: finalGain, pan, airFreq, faction, ignoreGlobalCap: true });
     if (res !== 'missing') return true;
     if (!this.ctx || !this.sfxGain) return false;
-    playExpansionSynthFallback(this.ctx, this.sfxGain, cue, finalGain);
-    return true;
+    return Boolean(
+      playExpansionSynthFallback(this.ctx, this.sfxGain, cue, finalGain) ||
+      playWave2SynthFallback(this.ctx, this.sfxGain, cue, finalGain),
+    );
+  }
+
+  playWave2Sfx(cue, opts = {}) {
+    return this.playExpansionSfx(cue, opts);
   }
 
   playAlert(faction = this.localFaction) {

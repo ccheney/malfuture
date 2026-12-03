@@ -53,6 +53,9 @@ import { RelicSystem } from './relicSystem.js';
 import { CacheVaultSystem } from './cacheVaultSystem.js';
 import { WorldMechanics } from './worldMechanics.js';
 import { DisasterSystem } from './disasterSystem.js';
+import { SleeperSystem } from './sleeperSystem.js';
+import { HazardSystem } from './hazardSystem.js';
+import { StrategySystem } from './strategySystem.js';
 
 export const HARV_STATE = {
   SEEK_CRYSTAL: 'SEEK_CRYSTAL',
@@ -462,6 +465,9 @@ export class Simulation {
     this.caches = new CacheVaultSystem(this);
     this.worldMechanics = new WorldMechanics(this);
     this.disasters = new DisasterSystem(this);
+    this.sleepers = new SleeperSystem(this);
+    this.hazards = new HazardSystem(this);
+    this.strategy = new StrategySystem(this);
     this.recalculateEconomy();
     this._rebuildInfluenceField();
     this.teamFogs = this.teams.map((_, ti) => (
@@ -515,6 +521,11 @@ export class Simulation {
     if (teamA === undefined || teamA === null || teamB === undefined || teamB === null) return false;
     if (teamA < 0 || teamB < 0) return false;
     if (teamA === teamB) return false;
+    const key = teamA < teamB ? `${teamA}:${teamB}` : `${teamB}:${teamA}`;
+    const diplo = this.strategy?.diplomacy?.[key];
+    if (diplo) {
+      return diplo.stance === 'war';
+    }
     const a = this.teams[teamA];
     const b = this.teams[teamB];
     if (a && b && a.allianceTeam !== undefined && b.allianceTeam !== undefined) {
@@ -527,6 +538,11 @@ export class Simulation {
     if (teamA === undefined || teamA === null || teamB === undefined || teamB === null) return false;
     if (teamA < 0 || teamB < 0) return false;
     if (teamA === teamB) return true;
+    const key = teamA < teamB ? `${teamA}:${teamB}` : `${teamB}:${teamA}`;
+    const diplo = this.strategy?.diplomacy?.[key];
+    if (diplo) {
+      return diplo.stance === 'ally';
+    }
     const a = this.teams[teamA];
     const b = this.teams[teamB];
     if (a && b && a.allianceTeam !== undefined && b.allianceTeam !== undefined) {
@@ -738,6 +754,12 @@ export class Simulation {
         radiusTiles: salvageR,
         radiusWorld: salvageR * TILE_SIZE,
       });
+    }
+    const extraInf = this.strategy?.getExtraInfluenceSources?.(team);
+    if (Array.isArray(extraInf) && extraInf.length > 0) {
+      for (let i = 0; i < extraInf.length; i++) {
+        sources.push(extraInf[i]);
+      }
     }
     return sources;
   }
@@ -2434,13 +2456,16 @@ export class Simulation {
 
         if (def.power > 0) {
           const gridMult = hasGridUpgrade && (b.type === 'yard' || b.type === 'power') ? 1.3 : 1.0;
-          produced += Math.round(def.power * gridMult);
+          const facPowMult = this.getFaction(t).powerOutputMult ?? 1.0;
+          produced += Math.round(def.power * gridMult * facPowMult);
         } else if (def.power < 0) {
           consumed += -def.power;
         }
       }
 
       produced += this.worldMechanics?.getTeamPowerBonus?.(t) || 0;
+      produced += this.hazards?.getGeoTapPowerBonus?.(t) || 0;
+      produced += this.strategy?.getTeamPowerBonus?.(t) || 0;
       ts.powerProduced = produced;
       ts.powerConsumed = consumed;
       ts.lowPower = consumed > produced;
@@ -2793,7 +2818,7 @@ export class Simulation {
         if (hasBuilding && (!wallUpgradeTarget || hasGate)) {
           blockedByEntity = true;
         }
-        if (biome === BIOME.SEEP) {
+        if (biome === BIOME.SEEP || biome === BIOME.WATER) {
           blockedByTerrain = true;
         } else if (!def.isWall && biome === BIOME.CLIFF && this.map.walkGrid[idx] === 0 && this.pathfinder.propGrid[idx] === 0) {
           blockedByTerrain = true;
@@ -2808,6 +2833,15 @@ export class Simulation {
           }
         }
       }
+    }
+
+    if (def.requiresGeovent && this.hazards?.geoVents?.length > 0) {
+      const bwx = (tx + def.w * 0.5) * TILE_SIZE;
+      const bwz = (tz + def.h * 0.5) * TILE_SIZE;
+      const onVent = this.hazards.geoVents.some(
+        (v) => v && Math.hypot(v.x - bwx, v.z - bwz) <= (v.radius || 5.0) + 1.5
+      );
+      if (!onVent) blockedByTerrain = true;
     }
 
     if (blockedByEntity) return 'BLOCKED_ENTITY';
@@ -3183,6 +3217,9 @@ export class Simulation {
     this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
     if (def.isWall) {
       this._updateWallConnections();
+    }
+    if (instant && building.type === 'sleeper') {
+      this.sleepers?.registerSleeper?.(building);
     }
     this.stats[team].buildingsBuilt++;
     this.recalculateEconomy();
@@ -3638,6 +3675,7 @@ export class Simulation {
         maxLife: 1.6,
       });
       this.pushAudioEvent('recon_sweep', { x: gx, z: gz, team });
+      this.sleepers?.exposeInRadius?.(gx, gz, (def.radiusTiles || 13) * TILE_SIZE, def.duration || 12, team);
       if (team === 0) this._updateFog();
       return true;
     }
@@ -4318,13 +4356,14 @@ export class Simulation {
     const ts = this.teams[team];
     const flying = !!def.flying;
     const hoverHeight = def.hoverHeight || 0;
+    const movementClass = def.movementClass || (flying ? 'air' : def.maglev ? 'hover' : 'ground');
 
     let sx = clamp(wx, 1.0, WORLD_SIZE - 1.0);
     let sz = clamp(wz, 1.0, WORLD_SIZE - 1.0);
     const alliance = this._getAlliance(team);
-    if (!flying && !this.pathfinder.isWorldWalkable(sx, sz, alliance)) {
+    if (!flying && !this.pathfinder.isWorldWalkable(sx, sz, { teamAlliance: alliance, movementClass })) {
       const t = this.map.worldToTile(sx, sz);
-      const safe = this.pathfinder.findNearestWalkable(t.tx, t.tz, 8, t.tx, t.tz, alliance);
+      const safe = this.pathfinder.findNearestWalkable(t.tx, t.tz, 8, t.tx, t.tz, alliance, movementClass);
       if (safe) {
         const w = this.map.tileToWorld(safe.tx, safe.tz);
         sx = w.x;
@@ -4354,6 +4393,7 @@ export class Simulation {
       team,
       flying,
       hoverHeight,
+      movementClass,
       maglev: !!def.maglev,
       hoverOffset: def.hoverOffset || 0,
       isEngineer: !!def.isEngineer,
@@ -4441,7 +4481,11 @@ export class Simulation {
 
   _computePathForUnit(u, tx, tz) {
     if (u.flying) return [{ x: tx, z: tz }];
-    const path = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, { teamAlliance: this._getAlliance(u.team) });
+    const movementClass = u.movementClass || (u.maglev ? 'hover' : 'ground');
+    const path = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
+      teamAlliance: this._getAlliance(u.team),
+      movementClass,
+    });
     return path.length > 0 ? path : [{ x: tx, z: tz }];
   }
 
@@ -4800,6 +4844,9 @@ export class Simulation {
     this.caches?.update(stepDt);
     this.worldMechanics?.update(stepDt);
     this.disasters?.update(stepDt);
+    this.sleepers?.update(stepDt);
+    this.hazards?.update(stepDt);
+    this.strategy?.update(stepDt);
     this._cleanupDead();
     this._updateVisualQueues(stepDt);
     this._updateAlertPings(stepDt);
@@ -4977,6 +5024,7 @@ export class Simulation {
       const ts = this.teams[t];
       if (!ts || ts.defeated) continue;
       let rate = 0;
+      let vtxBuildingRate = 0;
       let relayCount = 0;
       let hasYard = false;
       for (let i = 0; i < this.buildings.length; i++) {
@@ -4987,6 +5035,9 @@ export class Simulation {
         if (bDef?.alloyRate) {
           rate += bDef.alloyRate * (ts.lowPower ? 0.5 : 1.0);
         }
+        if (bDef?.creditsPerSec) {
+          vtxBuildingRate += bDef.creditsPerSec * (ts.lowPower ? 0.5 : 1.0);
+        }
       }
       if (hasYard) rate += BASE_ALLOY_TRICKLE;
       for (let i = 0; i < this.salvageNodes.length; i++) {
@@ -4995,12 +5046,14 @@ export class Simulation {
           relayCount++;
         }
       }
-      const yieldMult = this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0;
-      ts.alloyIncome = rate * yieldMult;
+      const docSalMult = this.strategy?.getDoctrineBonuses?.(t)?.salvageMult ?? 1.0;
+      const logBoost = this.strategy?.getLogisticsBoost?.(t) ?? 1.0;
+      const yieldMult = (this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0) * logBoost;
+      ts.alloyIncome = rate * yieldMult * docSalMult;
       const gained = ts.alloyIncome * dt;
       this.depositAlloy(t, gained);
 
-      const vtxRate = relayCount * SALVAGE_RELAY_VTX_RATE * yieldMult;
+      const vtxRate = (relayCount * SALVAGE_RELAY_VTX_RATE + vtxBuildingRate) * yieldMult;
       ts.vtxRelayIncome = vtxRate;
       if (vtxRate > 0) {
         const capRoom = Math.max(0, (ts.storageCap || BASE_STORAGE) - ts.credits);
@@ -5018,7 +5071,15 @@ export class Simulation {
       const ts = this.teams[t];
       if (!ts || ts.defeated) continue;
       const faction = this.getFaction(t);
-      const buildSpeedMult = (faction.buildSpeedMult ?? 1.0) * (this.relics?.getTeamBonuses?.(t)?.buildSpeedMult ?? 1.0);
+      const docBonus = this.strategy?.getDoctrineBonuses?.(t);
+      const dirBonus = this.strategy?.getDirectiveBonuses?.(t);
+      const logBoost = this.strategy?.getLogisticsBoost?.(t) ?? 1.0;
+      const buildSpeedMult =
+        (faction.buildSpeedMult ?? 1.0) *
+        (this.relics?.getTeamBonuses?.(t)?.buildSpeedMult ?? 1.0) *
+        (docBonus?.buildSpeedMult ?? 1.0) *
+        (dirBonus?.prodSpeedMult ?? 1.0) *
+        logBoost;
       const rate = dt * ts.powerFactor * buildSpeedMult;
 
       // Building queue
@@ -5087,11 +5148,17 @@ export class Simulation {
         }
         if (activeIdx < 0) continue;
 
-        const trainers = this.getOnlineTrainers(t, trainerType);
+        const trainers = this.getOnlineTrainers(t, trainerType)
+          .filter((tr) => !this.strategy?.isBuildingSabotaged?.(tr));
         if (trainers.length === 0) continue;
 
+        let trainerSpeed = 0;
+        for (let ti = 0; ti < trainers.length; ti++) {
+          const adj = this.strategy?.getAdjacencyBonus?.(trainers[ti]);
+          trainerSpeed += adj?.prodSpeedMult ?? 1.0;
+        }
         const item = q[activeIdx];
-        item.progress += rate * trainers.length;
+        item.progress += rate * trainerSpeed;
         if (item.progress >= item.buildTime) {
           q.splice(activeIdx, 1);
           const rr = ts._trainerRoundRobin[trainerType] || 0;
@@ -5218,6 +5285,9 @@ export class Simulation {
             delete b._deployHpRatio;
           }
           const def = BUILDINGS[b.type];
+          if (b.type === 'sleeper') {
+            this.sleepers?.registerSleeper?.(b);
+          }
           this.pushEffect({
             type: 'build_slam',
             x: b.x,
@@ -5558,10 +5628,11 @@ export class Simulation {
       if (sx !== 0 || sz !== 0) {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
-        if (this.pathfinder.isWorldWalkable(nextX, nextZ, this._getAlliance(u.team))) {
+        const mCls = u.movementClass || (u.maglev ? 'hover' : 'ground');
+        if (this.pathfinder.isWorldWalkable(nextX, nextZ, { teamAlliance: this._getAlliance(u.team), movementClass: mCls })) {
           u.x = nextX;
           u.z = nextZ;
-          u.y = this.map.getHeightAtWorld(u.x, u.z);
+          u.y = this.map.getHeightAtWorld(u.x, u.z) + (mCls === 'hover' ? (u.hoverOffset || 0.35) : 0);
         }
       }
     }
@@ -6254,13 +6325,22 @@ export class Simulation {
       }
     }
     const disasterSpeedMult = this.disasters?.getUnitSpeedMult?.(u) ?? 1.0;
-    const stepDist = Math.min(dist, u.speed * empSpeedMult * craterSpeedMult * disasterSpeedMult * dt);
+    const terrainSpeedMult = this.hazards?.getTerrainSpeedMult?.(u) ?? 1.0;
+    const docSpeedMult = this.strategy?.getDoctrineBonuses?.(u.team)?.speedMult ?? 1.0;
+    const dirSpeedMult = this.strategy?.getDirectiveBonuses?.(u.team)?.speedMult ?? 1.0;
+    const stepDist = Math.min(
+      dist,
+      u.speed * empSpeedMult * craterSpeedMult * disasterSpeedMult * terrainSpeedMult * docSpeedMult * dirSpeedMult * dt
+    );
     const dirX = dx / dist;
     const dirZ = dz / dist;
     const nx = clamp(u.x + dirX * stepDist, 1.0, WORLD_SIZE - 1.0);
     const nz = clamp(u.z + dirZ * stepDist, 1.0, WORLD_SIZE - 1.0);
 
     const alliance = this._getAlliance(u.team);
+    const movementClass = u.movementClass || (u.flying ? 'air' : u.maglev ? 'hover' : 'ground');
+    const moveOpts = { teamAlliance: alliance, movementClass };
+    const hoverLift = movementClass === 'hover' ? (u.hoverOffset || 0.35) : 0;
     if (u.flying) {
       // Flying Gunships soar smoothly over rivers, cliffs, and structures
       u.vx = (nx - u.x) / dt;
@@ -6268,18 +6348,18 @@ export class Simulation {
       u.x = nx;
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + u.hoverHeight;
-    } else if (this.pathfinder.isWorldWalkable(nx, nz, alliance)) {
+    } else if (this.pathfinder.isWorldWalkable(nx, nz, moveOpts)) {
       u.vx = (nx - u.x) / dt;
       u.vz = (nz - u.z) / dt;
       u.x = nx;
       u.z = nz;
-      u.y = this.map.getHeightAtWorld(u.x, u.z);
-    } else if (this.pathfinder.isWorldWalkable(nx, u.z, alliance)) {
+      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+    } else if (this.pathfinder.isWorldWalkable(nx, u.z, moveOpts)) {
       u.x = nx;
-      u.y = this.map.getHeightAtWorld(u.x, u.z);
-    } else if (this.pathfinder.isWorldWalkable(u.x, nz, alliance)) {
+      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+    } else if (this.pathfinder.isWorldWalkable(u.x, nz, moveOpts)) {
       u.z = nz;
-      u.y = this.map.getHeightAtWorld(u.x, u.z);
+      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
     } else {
       u.stuckTimer += dt * 2;
     }
@@ -6315,6 +6395,7 @@ export class Simulation {
           const u = cell[i];
           if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
           if (u.flying && !canHitAir) continue;
+          if (this.hazards?.isUnitConcealed?.(u, team)) continue;
           const dx = u.x - x;
           const dz = u.z - z;
           const lim = maxRange + (u.radius || 0.5);
@@ -6337,6 +6418,7 @@ export class Simulation {
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
       if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
+      if (b.type === 'sleeper' && this.sleepers && !this.sleepers.isVisibleToTeam(b, team)) continue;
       const bRadius = Math.max(b.w, b.h) * 0.8;
       const d = Math.hypot(b.x - x, b.z - z);
       if (d <= maxRange + bRadius) {
@@ -6404,7 +6486,8 @@ export class Simulation {
   _getEffectiveRange(team, weapon, unit = null) {
     if (!weapon) return 0;
     const ts = this.teams[team];
-    let r = weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0);
+    const docRangeMult = this.strategy?.getDoctrineBonuses?.(team)?.rangeMult ?? 1.0;
+    let r = weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0) * docRangeMult;
     if (unit && this.isUnitBehindFriendlyWall(unit)) {
       r *= 1.15;
     }
@@ -6479,21 +6562,39 @@ export class Simulation {
 
     const ts = this.teams[attacker.team];
     const relicBonuses = this.relics?.getTeamBonuses?.(attacker.team);
+    const stratDir = this.strategy?.getDirectiveBonuses?.(attacker.team);
+    const stratDoc = this.strategy?.getDoctrineBonuses?.(attacker.team);
+    const stratAdj = attacker.kind === 'building' ? this.strategy?.getAdjacencyBonus?.(attacker) : null;
     const obeliskRateMult =
       attacker.kind === 'building' && attacker.type === 'obelisk' && ts?.research?.has('upg_power_grid')
         ? 1.2
         : 1.0;
     const aiRateMult = ts?.research?.has('upg_ai_telemetry') ? 1.2 : 1.0;
     const relicDefRateMult = attacker.kind === 'building' ? (relicBonuses?.defenseFireRateMult ?? 1.0) : 1.0;
-    attacker.cooldown = weapon.cooldown / (obeliskRateMult * aiRateMult * relicDefRateMult);
+    const stratRateMult = (stratDir?.rofMult ?? 1.0) * (stratAdj?.bastionFireRateMult ?? 1.0);
+    attacker.cooldown = weapon.cooldown / (obeliskRateMult * aiRateMult * relicDefRateMult * stratRateMult);
     attacker.recoil = -0.35;
+    if (attacker.kind === 'unit') attacker.firingRevealTimer = 2.0;
 
     const faction = this.getFaction(attacker.team);
     const ammoMult = ts?.research?.has('upg_voltaic_ammo') ? 1.25 : 1.0;
     const vetDmgMult = attacker.kind === 'unit' ? (VETERANCY[attacker.vetRank || 0]?.dmgMult || 1.0) : 1.0;
     const hgBonus = this.worldMechanics?.getHighGroundBonus?.(attacker, target);
     const relicDefDmgMult = attacker.kind === 'building' ? (relicBonuses?.defenseDamageMult ?? 1.0) : 1.0;
-    const dmg = weapon.damage * faction.damageMult * ammoMult * vetDmgMult * (hgBonus?.dmgMult ?? 1.0) * relicDefDmgMult;
+    const leviAura = attacker.kind === 'unit' ? (this.strategy?.getLeviathanAura?.(attacker)?.damageMult ?? 1.0) : 1.0;
+    const blueprintMult = this.strategy?.getBlueprintBuff?.(attacker.team)?.damageMult ?? 1.0;
+    const hazAccMult = this.hazards?.getAccuracyMult?.(attacker) ?? 1.0;
+    const dmg =
+      weapon.damage *
+      faction.damageMult *
+      ammoMult *
+      vetDmgMult *
+      (hgBonus?.dmgMult ?? 1.0) *
+      relicDefDmgMult *
+      (stratDoc?.damageMult ?? 1.0) *
+      leviAura *
+      blueprintMult *
+      hazAccMult;
 
     const muzzleDist = attacker.kind === 'building' ? 0.9 : (attacker.radius || 0.5) + 0.5;
     const muzzleY = attacker.y + (attacker.kind === 'building' ? 2.6 : attacker.flying ? 0.2 : 1.1);
@@ -7450,6 +7551,10 @@ export class Simulation {
       }
     }
 
+    if (p.type === 'flame' || p.type === 'mortar') {
+      this.hazards?.triggerFlashBoil?.(p.tx, p.tz, Math.max(2.0, p.splash || 2.0));
+    }
+
     // Purge Droid chem splash slightly reduces crystal density without detonating Voltaic
     if (p.type === 'chem' && (p.fromPurge || attacker?.type === 'purge')) {
       const tile = this.map.worldToTile(p.tx, p.tz);
@@ -7569,6 +7674,9 @@ export class Simulation {
     } else if (target.kind === 'building' && weaponInfo?.bonusVsBuilding) {
       mult *= weaponInfo.bonusVsBuilding;
     }
+    if (target.kind === 'building') {
+      mult *= this.strategy?.getDirectiveBonuses?.(attacker?.team)?.siegeDmgMult ?? 1.0;
+    }
     const dmg = baseDmg * mult;
     if (target.kind === 'unit') {
       this.damageUnit(target, dmg, attacker);
@@ -7643,6 +7751,15 @@ export class Simulation {
         }
       }
     }
+    if (this.hazards?.streetTransformers) {
+      for (let i = 0; i < this.hazards.streetTransformers.length; i++) {
+        const st = this.hazards.streetTransformers[i];
+        if (!st || st.destroyed || st.hp <= 0) continue;
+        if (Math.hypot(st.x - wx, st.z - wz) <= radius + 1.6) {
+          this.hazards.damageTransformer(st.id, splashDmg, attacker);
+        }
+      }
+    }
     if (splashDmg >= 15) {
       this._alertCivilians(wx, wz, 18);
     }
@@ -7654,9 +7771,16 @@ export class Simulation {
     if (!meta.isRadiation && this.isUnitBehindFriendlyWall(unit)) {
       finalAmount *= 0.70; // -30% damage behind friendly fortress walls/gates
     }
-    const armorMult = this.relics?.getTeamBonuses?.(unit.team)?.armorMult ?? 1.0;
+    const armorMult =
+      (this.relics?.getTeamBonuses?.(unit.team)?.armorMult ?? 1.0) *
+      (this.strategy?.getDoctrineBonuses?.(unit.team)?.armorMult ?? 1.0) *
+      (this.strategy?.getLeviathanAura?.(unit)?.armorMult ?? 1.0);
     if (armorMult > 1.0 && !meta.isRadiation) {
       finalAmount /= armorMult;
+    }
+    if (!meta.isRadiation && this.strategy?.absorbDomeDamage) {
+      finalAmount = this.strategy.absorbDomeDamage(unit, finalAmount).remainingDmg;
+      if (finalAmount <= 0) return;
     }
     unit.hp -= finalAmount;
     unit.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
@@ -7694,6 +7818,17 @@ export class Simulation {
       const tier = building.wallTier || 1;
       const tierMult = tier >= 3 ? 0.68 : tier === 2 ? 0.80 : 1.0;
       finalAmount *= armorMult * tierMult;
+    }
+    if (this.strategy?.isBuildingLockedDown?.(building)) {
+      finalAmount *= 0.40;
+    }
+    const bastionArmor = this.strategy?.getAdjacencyBonus?.(building)?.bastionArmorMult ?? 1.0;
+    if (bastionArmor > 1.0) {
+      finalAmount /= bastionArmor;
+    }
+    if (this.strategy?.absorbDomeDamage) {
+      finalAmount = this.strategy.absorbDomeDamage(building, finalAmount).remainingDmg;
+      if (finalAmount <= 0) return;
     }
     building.hp -= finalAmount;
     building.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
@@ -7831,6 +7966,9 @@ export class Simulation {
       this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 4, 38);
     }
     this.relics?.onUnitDeath?.(unit);
+    if (this.strategy?.getDirectiveBonuses?.(unit.team)?.volatileWrecks) {
+      this._applyCollateralAoE(unit.x, unit.z, 3.2, 65, unit, unit.id);
+    }
   }
 
   killBuilding(building, attacker = null) {
@@ -7912,6 +8050,9 @@ export class Simulation {
       this._scatterCrystalBurst(building.x, building.z, CRYSTAL_VOLTAIC, 5, 45);
     }
     this.relics?.releaseFromBuilding?.(building, 'destroyed');
+    if (attacker && building.type === 'yard' && this.isEnemyTeam(attacker.team, building.team)) {
+      this.strategy?.awardBounty?.(building.team, attacker.team);
+    }
   }
 
   _scatterCrystalBurst(wx, wz, variant, count, blastDamage) {
@@ -8184,6 +8325,9 @@ export class Simulation {
       caches: this.caches?.serialize?.() || null,
       worldMechanics: this.worldMechanics?.serialize?.() || null,
       disasters: this.disasters?.serialize?.() || null,
+      sleepers: this.sleepers?.serialize?.() || null,
+      hazards: this.hazards?.serialize?.() || null,
+      strategy: this.strategy?.serialize?.() || null,
     };
   }
 
@@ -8556,6 +8700,9 @@ export class Simulation {
     if (snap.caches) this.caches?.restore?.(snap.caches);
     if (snap.worldMechanics) this.worldMechanics?.restore?.(snap.worldMechanics);
     if (snap.disasters) this.disasters?.restore?.(snap.disasters);
+    if (snap.sleepers) this.sleepers?.restore?.(snap.sleepers);
+    if (snap.hazards) this.hazards?.restore?.(snap.hazards);
+    if (snap.strategy) this.strategy?.restore?.(snap.strategy);
 
     this.terrainFullDirty = true;
     this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
@@ -8864,6 +9011,57 @@ export class Simulation {
         return Boolean(this.disasters?.triggerDisaster?.(p.type || 'orbital_crash', p));
       }
 
+      case 'springSleeper': {
+        const sId = p.sleeperId ?? p.buildingId ?? p.id;
+        return Boolean(this.sleepers?.springSleeper?.(team, sId));
+      }
+
+      case 'setDirective': {
+        return Boolean(this.strategy?.activateDirective?.(team, p.edictId ?? p.directiveId ?? p.id));
+      }
+
+      case 'chooseDoctrine': {
+        return Boolean(this.strategy?.chooseDoctrine?.(team, p.doctrineId ?? p.id));
+      }
+
+      case 'tradeMarket': {
+        const amt = Number(p.amount ?? p.vtxOrAlloyAmount ?? 100);
+        return Boolean(this.strategy?.tradeMarket?.(team, p.action || 'buy_alloy', amt));
+      }
+
+      case 'triggerLockdown': {
+        const bId = p.buildingId ?? p.id;
+        return Boolean(this.strategy?.triggerLockdown?.(team, bId));
+      }
+
+      case 'setDiplomacy': {
+        return Boolean(this.strategy?.setDiplomacy?.(team, p.targetTeam, p.stance, p));
+      }
+
+      case 'postBounty': {
+        return Boolean(this.strategy?.postBounty?.(team, p.targetTeam, p.amount ?? 300));
+      }
+
+      case 'advanceWonder': {
+        const wId = p.buildingId ?? p.id;
+        return Boolean(this.strategy?.advanceWonder?.(team, wId));
+      }
+
+      case 'towTarget': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids ?? (p.rigId != null ? [p.rigId] : []));
+        const rig = this.units.find((u) => ids.includes(u.id) && (u.type === 'towrig' || UNITS[u.type]?.isTowRig));
+        if (!rig || !this.strategy) return false;
+        return Boolean(this.strategy.towTarget(rig, p.targetId));
+      }
+
+      case 'sabotageFactory': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids ?? (p.sapperId != null ? [p.sapperId] : []));
+        const sapper = this.units.find((u) => ids.includes(u.id) && (u.type === 'engineer' || u.isEngineer));
+        const bTarget = this.buildings.find((b) => b && b.id === (p.buildingId ?? p.targetId));
+        if (!sapper || !bTarget || !this.strategy) return false;
+        return Boolean(this.strategy.sabotageFactory(sapper, bTarget));
+      }
+
       default:
         return false;
     }
@@ -9094,6 +9292,9 @@ export class Simulation {
       caches: this.caches?.packNet?.() || null,
       worldMechanics: this.worldMechanics?.packNet?.() || null,
       disasters: this.disasters?.packNet?.() || null,
+      sleepers: this.sleepers?.packNet?.() || null,
+      hazards: this.hazards?.packNet?.() || null,
+      strategy: this.strategy?.packNet?.() || null,
       events,
     };
   }
@@ -9619,6 +9820,9 @@ export class Simulation {
     if (snap.weather && this.weather) {
       Object.assign(this.weather, snap.weather);
     }
+    if (snap.sleepers) this.sleepers?.applyNet?.(snap.sleepers);
+    if (snap.hazards) this.hazards?.applyNet?.(snap.hazards);
+    if (snap.strategy) this.strategy?.applyNet?.(snap.strategy);
 
     if (Array.isArray(snap.reconZones)) {
       this.reconZones = snap.reconZones.map((rz) => ({ ...rz }));

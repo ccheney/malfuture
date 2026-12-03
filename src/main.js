@@ -1385,6 +1385,65 @@ function main() {
     onPackYard: handlePackYard,
     onDeployMcv: handleDeployMcv,
     onSurrender: handleSurrender,
+    onLensChange: (lens) => minimap?.setLens?.(lens),
+    onTradeMarket: (action, amount) => {
+      if (!sim) return;
+      if (dispatchCommand('tradeMarket', { action, amount })) {
+        audio.playExpansionSfx?.('market_trade', { faction: sim.teams?.[getLocalTeam()]?.faction });
+      }
+    },
+    onActivateDirective: (edictId) => {
+      if (!sim) return;
+      if (dispatchCommand('setDirective', { edictId })) {
+        audio.playExpansionSfx?.('edict_activate', { faction: sim.teams?.[getLocalTeam()]?.faction });
+      }
+    },
+    onChooseDoctrine: (doctrineId) => {
+      if (!sim) return;
+      if (dispatchCommand('chooseDoctrine', { doctrineId })) {
+        audio.playExpansionSfx?.('edict_activate', { faction: sim.teams?.[getLocalTeam()]?.faction });
+      }
+    },
+    onSelectGroup: (num) => {
+      if (!sim) return;
+      inputRef?._recallGroup?.(sim, num);
+    },
+    onSetDiplomacy: (targetTeam, stance) => {
+      if (!sim) return;
+      dispatchCommand('setDiplomacy', { targetTeam, stance });
+    },
+    onPostBounty: (targetTeam, amount) => {
+      if (!sim) return;
+      dispatchCommand('postBounty', { targetTeam, amount });
+    },
+    onSpringSleeper: (ids) => {
+      if (!sim) return;
+      const list = Array.isArray(ids) ? ids : [ids];
+      for (const buildingId of list) {
+        if (dispatchCommand('springSleeper', { buildingId })) {
+          const b = sim.buildings.find((item) => item && item.id === buildingId);
+          audio.playExpansionSfx?.('sleeper_spring', { wx: b?.x, wz: b?.z, faction: sim.teams?.[getLocalTeam()]?.faction });
+        }
+      }
+    },
+    onTriggerLockdown: (buildingId) => {
+      if (!sim) return;
+      if (dispatchCommand('triggerLockdown', { buildingId })) {
+        const b = sim.buildings.find((item) => item && item.id === buildingId);
+        audio.playExpansionSfx?.('aegis_shield', { wx: b?.x, wz: b?.z, faction: sim.teams?.[getLocalTeam()]?.faction });
+      }
+    },
+    onAdvanceWonder: (buildingId) => {
+      if (!sim) return;
+      if (dispatchCommand('advanceWonder', { buildingId })) {
+        const b = sim.buildings.find((item) => item && item.id === buildingId);
+        audio.playExpansionSfx?.('wonder_stage', { wx: b?.x, wz: b?.z, faction: sim.teams?.[getLocalTeam()]?.faction });
+      }
+    },
+    onSabotageFactory: (sapperId, buildingId) => {
+      if (!sim || !sapperId || !buildingId) return;
+      dispatchCommand('sabotageFactory', { unitIds: [sapperId], buildingId });
+    },
   });
   hudRef = hud;
 
@@ -1602,10 +1661,44 @@ function main() {
           case 'maglev_horn':
           case 'bridge_collapse':
           case 'bridge_holo':
-            audio.playExpansionSfx?.(ev.kind, { x: wx, z: wz });
+            audio.playExpansionSfx?.(ev.kind, { wx, wz, faction: fac });
             if (ev.kind === 'orbital_impact' || ev.kind === 'ion_thunder' || ev.kind === 'relic_alert') {
               music.notifyCombat(3.5, true);
             }
+            break;
+          case 'sleeper_spring':
+          case 'aegis_shield':
+          case 'geotap_vent':
+          case 'cryo_hiss':
+          case 'market_trade':
+          case 'edict_activate':
+          case 'wonder_stage':
+          case 'tow_hook':
+            audio.playExpansionSfx?.(ev.kind, { wx, wz, faction: fac });
+            break;
+          case 'geovent_eruption':
+            audio.playExpansionSfx?.('geotap_vent', { wx, wz, faction: fac });
+            music.notifyCombat(1.5);
+            break;
+          case 'cryo_boil':
+            audio.playExpansionSfx?.('cryo_hiss', { wx, wz, faction: fac });
+            break;
+          case 'directive_activated':
+          case 'doctrine_chosen':
+            audio.playExpansionSfx?.('edict_activate', { wx, wz, faction: fac });
+            break;
+          case 'building_lockdown':
+            audio.playExpansionSfx?.('aegis_shield', { wx, wz, faction: fac });
+            break;
+          case 'transformer_emp':
+            audio.playEmpShockwave?.(true, wx, wz, fac);
+            music.notifyCombat(2.2, true);
+            break;
+          case 'factory_sabotaged':
+          case 'diplomacy_changed':
+          case 'bounty_posted':
+          case 'bounty_claimed':
+            audio.playAlert?.(fac);
             break;
           default:
             break;

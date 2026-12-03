@@ -4,6 +4,7 @@
  * with hysteresis, smooth dual-<audio> crossfades, and graceful missing-track fallback.
  */
 import { EXPANSION_MUSIC_TRACKS } from './expansionAudio.js';
+import { WAVE2_MUSIC_TRACKS } from './wave2Audio.js';
 
 export const SOUNDTRACK_CATALOG = {
   tracks: {
@@ -35,6 +36,7 @@ export const SOUNDTRACK_CATALOG = {
       available: true,
     },
     ...EXPANSION_MUSIC_TRACKS,
+    ...WAVE2_MUSIC_TRACKS,
     'scrapyard-siege': {
       id: 'scrapyard-siege',
       title: 'Scrapyard Siege',
@@ -491,6 +493,27 @@ export const SOUNDTRACK_CATALOG = {
       beatless: 'neon-fog',
       battle: 'ion-maelstrom',
     },
+    // Wave 2 signature maps
+    sunken_harbor: {
+      ambient: 'acid-harbor',
+      beatless: 'rain-on-chrome',
+      battle: 'chasm-crossfire',
+    },
+    terrace_mesa: {
+      ambient: 'dust-orbit',
+      beatless: 'orbital-drift',
+      battle: 'scrapyard-siege',
+    },
+    neon_undercity: {
+      ambient: 'neon-underpass',
+      beatless: 'skyline-mist',
+      battle: 'megaplex-zero',
+    },
+    nomad_badlands: {
+      ambient: 'rustbasin-drift',
+      beatless: 'distant-spire',
+      battle: 'nomad-convoy',
+    },
   },
   factions: {
     ironbloom: {
@@ -507,6 +530,16 @@ export const SOUNDTRACK_CATALOG = {
       ambient: 'mycelial-drift',
       beatless: 'spore-canopy',
       battle: 'chitin-stampede',
+    },
+    aurelia: {
+      ambient: 'aurelia-citadel',
+      beatless: 'cyber-sanctuary',
+      battle: 'prism-overdrive',
+    },
+    rustborn: {
+      ambient: 'rustbasin-drift',
+      beatless: 'quiet-foundry',
+      battle: 'nomad-convoy',
     },
   },
 };

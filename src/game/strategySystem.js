@@ -309,6 +309,19 @@ function pairKey(a, b) {
   return a < b ? `${a}:${b}` : `${b}:${a}`;
 }
 
+const DOCTRINE_ALIASES = Object.freeze({
+  ironbloom_fortress_protocol: 'ironbloom_bastion',
+  ironbloom_shock_foundry: 'ironbloom_armored_spearhead',
+  glassbone_prism_dominance: 'glassbone_prism_grid',
+  glassbone_stealth_protocol: 'glassbone_phantom_raiders',
+  chitin_symbiotic_carapace: 'chitin_symbiosis',
+  chitin_brood_surge: 'chitin_brood_swarm',
+  aurelia_aegis_protocols: 'aurelia_orbital_aegis',
+  aurelia_orbital_lance: 'aurelia_precision_strike',
+  rustborn_scrap_titans: 'rustborn_scrap_fortress',
+  rustborn_diesel_stampede: 'rustborn_diesel_convoy',
+});
+
 export class StrategySystem {
   constructor(sim) {
     this.sim = sim;
@@ -854,7 +867,8 @@ export class StrategySystem {
   // -------------------------------------------------------------------------
   chooseDoctrine(team, doctrineId) {
     if (this.doctrines[team]) return false; // 1 permanent choice per match
-    const doc = DOCTRINES[doctrineId];
+    const canonicalId = DOCTRINE_ALIASES[doctrineId] || doctrineId;
+    const doc = DOCTRINES[canonicalId];
     if (!doc) return false;
 
     const ts = this.sim?.teams?.[team];
@@ -1308,23 +1322,24 @@ export class StrategySystem {
 
   setDiplomacy(team, targetTeam, stance, opts = {}) {
     if (team === targetTeam || team < 0 || targetTeam < 0) return false;
-    if (stance !== 'war' && stance !== 'ceasefire' && stance !== 'ally') return false;
+    const normStance = stance === 'truce' ? 'ceasefire' : stance;
+    if (normStance !== 'war' && normStance !== 'ceasefire' && normStance !== 'ally') return false;
     const teams = this.sim?.teams;
     if (teams && (!teams[team] || !teams[targetTeam])) return false;
 
     const key = pairKey(team, targetTeam);
     const entry = this.diplomacy[key] || { stance: 'war', cooldown: 0 };
-    if (!opts.force && entry.cooldown > 0 && entry.stance !== stance) {
+    if (!opts.force && entry.cooldown > 0 && entry.stance !== normStance) {
       return false;
     }
 
-    entry.stance = stance;
+    entry.stance = normStance;
     entry.cooldown = opts.force ? 0 : DIPLOMACY_COOLDOWN;
     this.diplomacy[key] = entry;
 
     // Keep Simulation allianceTeam consistent for 'ally' vs non-ally
     if (teams) {
-      if (stance === 'ally') {
+      if (normStance === 'ally') {
         const sharedAlliance = teams[team].allianceTeam ?? team + 1;
         teams[targetTeam].allianceTeam = sharedAlliance;
       } else if (teams[team].allianceTeam === teams[targetTeam].allianceTeam) {
@@ -1337,8 +1352,8 @@ export class StrategySystem {
       }
     }
 
-    this._emitAudio('diplomacy_changed', { team, targetTeam, stance });
-    return { ok: true, team, targetTeam, stance, cooldown: entry.cooldown };
+    this._emitAudio('diplomacy_changed', { team, targetTeam, stance: normStance });
+    return { ok: true, team, targetTeam, stance: normStance, cooldown: entry.cooldown };
   }
 
   postBounty(team, targetTeam, vtxAmount) {

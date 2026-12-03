@@ -993,6 +993,39 @@ export class InputController {
     }
 
     const engIds = selectedUnits.filter((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer).map((u) => u.id);
+    const towIds = selectedUnits.filter((u) => u.type === 'towrig' || UNITS[u.type]?.isTowRig).map((u) => u.id);
+
+    // 0b. Salvage Tow-Rig towing stunned enemy vehicles / wrecks / crashed hulks
+    if (towIds.length > 0 && sim.strategy) {
+      const stunnedEnemy = this._pickUnitAtScreen(
+        sim,
+        this.pointerClientX,
+        this.pointerClientY,
+        (u) => isEnemy(u.team) && (u.empTimer || 0) > 0 && !u.flying
+      );
+      if (stunnedEnemy) {
+        if (!this._dispatch('towTarget', { unitIds: towIds, targetId: stunnedEnemy.id })) {
+          sim.executeNetCommand?.(playerTeam, 'towTarget', { unitIds: towIds, targetId: stunnedEnemy.id });
+        }
+        this._pushMarker(stunnedEnemy.x ?? 0, stunnedEnemy.z ?? 0, 'harvest');
+        this.audio?.playExpansionSfx?.('tow_hook', { wx: stunnedEnemy.x, wz: stunnedEnemy.z, faction: this._getLocalFaction(sim) });
+        return;
+      }
+      const clickWorld = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+      if (clickWorld) {
+        const nearWreck = (sim.wreckage || []).find((w) => w && Math.hypot(w.x - clickWorld.wx, w.z - clickWorld.wz) <= 2.4);
+        const nearHulk = nearWreck ? null : (sim.disasters?.crashedHulks || []).find((h) => h && !h.scrapped && Math.hypot(h.x - clickWorld.wx, h.z - clickWorld.wz) <= 3.0);
+        const towObj = nearWreck || nearHulk;
+        if (towObj) {
+          if (!this._dispatch('towTarget', { unitIds: towIds, targetId: towObj.id })) {
+            sim.executeNetCommand?.(playerTeam, 'towTarget', { unitIds: towIds, targetId: towObj.id });
+          }
+          this._pushMarker(towObj.x, towObj.z, 'harvest');
+          this.audio?.playExpansionSfx?.('tow_hook', { wx: towObj.x, wz: towObj.z, faction: this._getLocalFaction(sim) });
+          return;
+        }
+      }
+    }
 
     // 1. Check enemy unit or enemy building under cursor -> Attack (or Engineer Capture)
     const isEnemy = (t) => (typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(playerTeam, t) : t !== playerTeam);

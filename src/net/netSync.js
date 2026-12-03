@@ -63,16 +63,26 @@ export const SUPPORTED_COMMAND_LIST = Object.freeze([
   'triggerDropPod',
   'triggerDropBunker',
   'triggerDisaster',
+  'springSleeper',
+  'setDirective',
+  'chooseDoctrine',
+  'tradeMarket',
+  'triggerLockdown',
+  'setDiplomacy',
+  'postBounty',
+  'advanceWonder',
+  'towTarget',
+  'sabotageFactory',
 ]);
 
 export const SUPPORTED_COMMANDS = new Set(SUPPORTED_COMMAND_LIST);
 
-export const VALID_FACTIONS = new Set(['ironbloom', 'glassbone', 'chitin', 'random']);
-export const CONCRETE_FACTIONS = Object.freeze(['ironbloom', 'glassbone', 'chitin']);
+export const VALID_FACTIONS = new Set(['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'random']);
+export const CONCRETE_FACTIONS = Object.freeze(['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']);
 export const VALID_AI_DIFFICULTIES = new Set(['easy', 'normal', 'hard', 'brutal']);
 export const VALID_SLOT_TYPES = new Set(['human', 'ai', 'open', 'closed']);
 
-const DEFAULT_SLOT_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'ironbloom', 'glassbone', 'chitin'];
+const DEFAULT_SLOT_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
 
 function sanitizeName(raw, fallback = 'Commander') {
   const s = String(raw ?? '').trim().slice(0, 20);
