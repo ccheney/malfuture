@@ -30,6 +30,18 @@ import { describeMapObject } from '../game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary } from '../game/entityStats.js';
 import { ExpansionHud } from './expansionHud.js';
 import { HudV2 } from './hudV2.js';
+import {
+  attachFallbackTooltip,
+  closePopover,
+  installSafariHintGuard,
+  isPopoverOpen,
+  openPopover,
+  positionAnchoredFallback,
+  refreshActiveTooltip,
+  supportsAnchorPositioning,
+  supportsNativePopover,
+  wirePopoverAria,
+} from './popoverHelpers.js';
 
 const MAP_OBJECT_EMBLEMS = {
   salvage_relay: `<svg viewBox="0 0 64 64"><circle cx="32" cy="42" r="18" fill="none" stroke="#f5c438" stroke-width="3" stroke-dasharray="6 4"/><polygon points="24,44 32,14 40,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="14" r="5" fill="#f5c438" stroke="#111318" stroke-width="2"/><path d="M20 22 A16 16 0 0 1 44 22" fill="none" stroke="#f5c438" stroke-width="2.2" stroke-linecap="round"/></svg>`,
@@ -114,6 +126,78 @@ export function getEntityIconHtml(id, iconMap = null) {
     return `<img class="card-icon-img" src="${url}" alt="" draggable="false" style="width:100%;height:100%;object-fit:contain;display:block;border-radius:3px;">`;
   }
   return EMBLEM_SVGS[id] || '';
+}
+
+/**
+ * Updates the compact `#hud-perf-pill` thermal/performance governor indicator.
+ * Hidden when `level === 0` or governor is disabled; displays amber (`data-level="1"`)
+ * or crimson (`data-level="2"`) pill with an accessible tooltip otherwise.
+ * @param { { level?: number, enabled?: boolean, pressureState?: string, source?: string, dprScale?: number, particleScale?: number, maxPointLights?: number, allowRtGi?: boolean, label?: string, tooltip?: string } | null | undefined } state
+ * @param {HTMLElement | null} [pillEl]
+ * @returns {HTMLElement | null}
+ */
+export function updatePerfGovernorPill(state, pillEl = null) {
+  const el = pillEl || (typeof document !== 'undefined' ? document.getElementById('hud-perf-pill') : null);
+  if (!el) return null;
+
+  const enabled = state?.enabled !== false;
+  const rawLevel = enabled ? Number(state?.level) || 0 : 0;
+  const level = Math.max(0, Math.min(2, Math.round(rawLevel)));
+  const pressure = String(state?.pressureState || 'nominal');
+  const source = String(state?.source || 'frame-time');
+
+  el.dataset.level = String(level);
+  el.dataset.pressure = pressure;
+  el.dataset.source = source;
+
+  if (!enabled || level === 0) {
+    el.hidden = true;
+    el.setAttribute('aria-hidden', 'true');
+    el.dataset.tooltip = state?.tooltip || 'System load nominal — full graphics settings active.';
+    return el;
+  }
+
+  const label = state?.label || (level >= 2 ? 'THERMAL RELIEF · L2' : 'AUTO-TUNE · L1');
+  const adjustments = [];
+  if (typeof state?.dprScale === 'number' && state.dprScale < 1) {
+    adjustments.push(`DPR ×${state.dprScale.toFixed(2)}`);
+  }
+  if (typeof state?.particleScale === 'number' && state.particleScale < 1) {
+    adjustments.push(`FX ${Math.round(state.particleScale * 100)}%`);
+  }
+  if (typeof state?.maxPointLights === 'number') {
+    adjustments.push(`${state.maxPointLights} lights`);
+  }
+  if (state?.allowRtGi === false) {
+    adjustments.push('Neon GI paused');
+  }
+  const fallbackTip = `High system load (${pressure}) — temporarily scaled back ${adjustments.length ? adjustments.join(', ') : 'effects'} to keep FPS smooth. Restores automatically when load drops.`;
+  const tooltip = state?.tooltip || fallbackTip;
+
+  el.hidden = false;
+  el.removeAttribute('aria-hidden');
+  el.dataset.tooltip = tooltip;
+  el.setAttribute('aria-label', `${label}: ${tooltip}`);
+
+  let dot = el.querySelector('.perf-pill-dot');
+  let lbl = el.querySelector('.perf-pill-label');
+  if (!dot || !lbl) {
+    el.replaceChildren();
+    dot = document.createElement('span');
+    dot.className = 'perf-pill-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    lbl = document.createElement('span');
+    lbl.className = 'perf-pill-label';
+    el.append(dot, lbl);
+  }
+  if (lbl.textContent !== label) {
+    lbl.textContent = label;
+  }
+
+  if (typeof document !== 'undefined') {
+    refreshActiveTooltip(document.getElementById('hud-tooltip-popover'));
+  }
+  return el;
 }
 
 export class HUDController {
@@ -205,10 +289,15 @@ export class HUDController {
     this.btnSurrender = document.getElementById('btn-surrender');
     this.lowPowerBanner = document.getElementById('low-power-banner');
     this.buildInfoCard = document.getElementById('build-info-card');
+    this.hudTooltipPopover = this._ensureHudTooltipPopover();
+    this.perfPillEl = this._ensurePerfGovernorPill();
     this._infoHideTimer = null;
     this._activeInfoTrigger = null;
     this._activeInfoMeta = null;
     this._lastSim = null;
+    this._cardTooltipCleanups = [];
+    this._dockTooltipCleanups = [];
+    this._buffTooltipCleanups = [];
 
     this.powerSegmentsEl = document.getElementById('power-segments');
     this.powerReadoutEl = document.getElementById('power-readout');
@@ -306,6 +395,7 @@ export class HUDController {
       },
     });
     if (typeof document !== 'undefined') {
+      installSafariHintGuard(document);
       this.expansionHud.mount({});
       this.hudV2.mount({});
     }
@@ -313,7 +403,64 @@ export class HUDController {
     this._initDynamicInspectorControls();
     this._initMultiplayerChrome();
     this._bindEvents();
+    this._bindNativePopovers();
     this._rebuildTabGrid('structures');
+  }
+
+  _ensureHudTooltipPopover() {
+    if (typeof document === 'undefined') return null;
+    let el = document.getElementById('hud-tooltip-popover');
+    if (!el) {
+      el = document.createElement('aside');
+      el.id = 'hud-tooltip-popover';
+      el.className = 'comic-panel hud-tooltip-popover';
+      el.setAttribute('popover', 'hint');
+      el.setAttribute('role', 'tooltip');
+      el.setAttribute('aria-hidden', 'true');
+      (this.appEl || document.body)?.appendChild(el);
+    } else {
+      if (!el.hasAttribute('popover')) el.setAttribute('popover', 'hint');
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'tooltip');
+    }
+    return el;
+  }
+
+  _ensurePerfGovernorPill() {
+    if (typeof document === 'undefined') return null;
+    let pill = document.getElementById('hud-perf-pill');
+    if (!pill) {
+      const strip = document.getElementById('tactical-strip');
+      if (!strip) return null;
+      pill = document.createElement('button');
+      pill.type = 'button';
+      pill.id = 'hud-perf-pill';
+      pill.className = 'perf-governor-pill';
+      pill.dataset.level = '0';
+      pill.hidden = true;
+      pill.setAttribute('aria-hidden', 'true');
+      const dot = document.createElement('span');
+      dot.className = 'perf-pill-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      const lbl = document.createElement('span');
+      lbl.className = 'perf-pill-label';
+      lbl.textContent = 'AUTO-TUNE · L1';
+      pill.append(dot, lbl);
+      if (this.alertBtn && this.alertBtn.parentElement === strip) {
+        strip.insertBefore(pill, this.alertBtn);
+      } else {
+        strip.appendChild(pill);
+      }
+    }
+    return pill;
+  }
+
+  /**
+   * Updates `#hud-perf-pill` from PerfGovernor relief state.
+   * @param {Parameters<typeof updatePerfGovernorPill>[0]} state
+   * @returns {HTMLElement | null}
+   */
+  updatePerfGovernorPill(state) {
+    return updatePerfGovernorPill(state, this.perfPillEl);
   }
 
   _initDynamicInspectorControls() {
@@ -713,6 +860,9 @@ export class HUDController {
     this.btnMusic?.addEventListener('click', () => this.cb.onToggleMusic?.());
     this.btnMusicNext?.addEventListener('click', () => this.cb.onNextTrack?.());
     this.btnMusicPicker?.addEventListener('click', (e) => {
+      if (this.btnMusicPicker?.hasAttribute('popovertarget') && supportsNativePopover(this.musicJukeboxPopover)) {
+        return;
+      }
       e.stopPropagation();
       this._setJukeboxOpen(!this._jukeboxOpen);
     });
@@ -731,18 +881,6 @@ export class HUDController {
         tab.setAttribute('aria-selected', String(active));
       }
       this._renderJukeboxList();
-    });
-    document.addEventListener('click', (e) => {
-      if (!this._jukeboxOpen) return;
-      if (this.musicJukeboxPopover?.contains(e.target) || this.btnMusicPicker?.contains(e.target)) {
-        return;
-      }
-      this._setJukeboxOpen(false);
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this._jukeboxOpen) {
-        this._setJukeboxOpen(false);
-      }
     });
     this.btnHelp?.addEventListener('click', () => this.cb.onOpenHelp?.());
     this.btnSurrender?.addEventListener('click', () => {
@@ -770,22 +908,6 @@ export class HUDController {
     this.btnPowerRecon?.addEventListener('click', () => this.cb.onActivatePower?.('recon_sweep'));
     this.btnPowerCatalyst?.addEventListener('click', () => this.cb.onActivatePower?.('catalyst_strike'));
 
-    // WCAG 1.4.13 Hoverable + Dismissible build info card popover
-    this.buildInfoCard?.addEventListener('mouseenter', () => {
-      if (this._infoHideTimer) {
-        clearTimeout(this._infoHideTimer);
-        this._infoHideTimer = null;
-      }
-    });
-    this.buildInfoCard?.addEventListener('mouseleave', () => {
-      this._scheduleHideBuildInfoCard();
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this._activeInfoTrigger) {
-        this._hideBuildInfoCard(true);
-      }
-    });
-
     this.btnRepair?.addEventListener('click', () => this.cb.onToggleRepairMode?.());
     this.btnSell?.addEventListener('click', () => this.cb.onToggleSellMode?.());
     this.btnCancelBuild?.addEventListener('click', () => this.cb.onCancelActiveQueue?.());
@@ -804,6 +926,164 @@ export class HUDController {
     this.cmdReturn?.addEventListener('click', () => this.cb.onCommandReturnCargo?.());
     this.cmdRally?.addEventListener('click', () => this.cb.onCommandRallyMode?.());
     this.cmdPowerToggle?.addEventListener('click', () => this.cb.onCommandPowerToggle?.());
+  }
+
+  _bindNativePopovers() {
+    if (typeof document === 'undefined') return;
+
+    // 1. Soundtrack Jukebox native `popover="auto"` + `popovertarget`
+    if (this.musicJukeboxPopover) {
+      this.musicJukeboxPopover.setAttribute('popover', 'auto');
+      this.musicJukeboxPopover.removeAttribute('hidden');
+      if (this.btnMusicPicker) {
+        this.btnMusicPicker.setAttribute('popovertarget', 'music-jukebox-popover');
+        wirePopoverAria(this.btnMusicPicker, this.musicJukeboxPopover, { kind: 'dialog' });
+      }
+      this.musicJukeboxPopover.addEventListener(
+        'beforetoggle',
+        (e) => {
+          const toggleEvt = /** @type {ToggleEvent} */ (e);
+          if (toggleEvt.newState === 'open') {
+            this._renderJukeboxList();
+          }
+        },
+        { capture: true }
+      );
+      this.musicJukeboxPopover.addEventListener(
+        'toggle',
+        (e) => {
+          const toggleEvt = /** @type {ToggleEvent} */ (e);
+          const open = toggleEvt.newState ? toggleEvt.newState === 'open' : isPopoverOpen(this.musicJukeboxPopover);
+          this._jukeboxOpen = open;
+          if (open) {
+            this._renderJukeboxList();
+            if (!supportsAnchorPositioning() && this.btnMusicPicker) {
+              positionAnchoredFallback(this.btnMusicPicker, this.musicJukeboxPopover, {
+                placement: 'bottom-end',
+                gap: 6,
+              });
+            }
+          }
+        },
+        { capture: true }
+      );
+
+      if (!supportsNativePopover(this.musicJukeboxPopover)) {
+        document.addEventListener('click', (e) => {
+          if (!this._jukeboxOpen) return;
+          if (this.musicJukeboxPopover?.contains(e.target) || this.btnMusicPicker?.contains(e.target)) {
+            return;
+          }
+          this._setJukeboxOpen(false);
+        });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && this._jukeboxOpen) {
+            this._setJukeboxOpen(false);
+          }
+        });
+      }
+    }
+
+    // 2. Build Info Card (`popover="hint"`) shared across Production Cards & Tactical Dock buttons
+    if (this.buildInfoCard) {
+      this.buildInfoCard.setAttribute('popover', 'hint');
+      if (!this.buildInfoCard.hasAttribute('role')) {
+        this.buildInfoCard.setAttribute('role', 'tooltip');
+      }
+      this.buildInfoCard.addEventListener(
+        'toggle',
+        (e) => {
+          const toggleEvt = /** @type {ToggleEvent} */ (e);
+          if (toggleEvt.newState === 'closed') {
+            this._activeInfoTrigger = null;
+            this._activeInfoMeta = null;
+          }
+        },
+        { capture: true }
+      );
+
+      const dockEntries = [
+        { btn: this.btnPowerEmp, kind: 'power', def: POWERS.emp_shockwave, key: 'X' },
+        { btn: this.btnPowerRecon, kind: 'power', def: POWERS.recon_sweep, key: 'V' },
+        { btn: this.btnPowerCatalyst, kind: 'power', def: POWERS.catalyst_strike, key: 'C' },
+        {
+          btn: this.btnHome,
+          kind: 'dock',
+          def: {
+            id: 'dock_home',
+            name: 'Jump to Headquarters',
+            key: 'H',
+            tierText: 'HOTKEY [H]',
+            desc: 'Centers the tactical camera on your primary Construction Yard (or MCV).',
+          },
+        },
+        {
+          btn: this.btnHarv,
+          kind: 'dock',
+          def: {
+            id: 'dock_harv',
+            name: 'Cycle Harvesters',
+            key: 'I',
+            tierText: 'HOTKEY [I]',
+            desc: 'Selects and jumps sequentially through your active Vitrix Harvesters.',
+          },
+        },
+        {
+          btn: this.btnArmy,
+          kind: 'dock',
+          def: {
+            id: 'dock_army',
+            name: 'Select Combat Army',
+            key: 'F2',
+            tierText: 'HOTKEY [F2]',
+            desc: 'Selects all combat-capable droids, vehicles, and aircraft under your command.',
+          },
+        },
+      ];
+
+      for (const entry of dockEntries) {
+        if (!entry.btn || !entry.def) continue;
+        const cleanup = attachFallbackTooltip(
+          entry.btn,
+          this.buildInfoCard,
+          () => {
+            this._activeInfoTrigger = entry.btn;
+            this._activeInfoMeta = { kind: entry.kind, def: entry.def, key: entry.key || entry.def.key || '' };
+            this._renderBuildInfoCard(entry.kind, entry.def, this._lastSim, entry.key || entry.def.key || '');
+          },
+          { placement: 'top', gap: 10 }
+        );
+        this._dockTooltipCleanups.push(cleanup);
+      }
+    }
+
+    // 3. Thermal / Performance Governor pill (`#hud-perf-pill`) tooltip via `#hud-tooltip-popover`
+    if (this.perfPillEl && this.hudTooltipPopover) {
+      attachFallbackTooltip(
+        this.perfPillEl,
+        this.hudTooltipPopover,
+        (trigger, popover) => {
+          const tip = trigger.dataset.tooltip || 'System load nominal — full graphics settings active.';
+          const lvl = Number(trigger.dataset.level || 0);
+          const title = lvl >= 2 ? 'THERMAL RELIEF · L2' : lvl === 1 ? 'AUTO-TUNE · L1' : 'PERFORMANCE GOVERNOR';
+          this._renderSimpleTooltip(popover, title, tip, lvl >= 2 ? 'crit' : lvl === 1 ? 'warn' : 'info');
+        },
+        { placement: 'bottom', gap: 8 }
+      );
+    }
+  }
+
+  _renderSimpleTooltip(popoverEl, title, body, tone = 'info') {
+    if (!popoverEl) return;
+    popoverEl.dataset.tone = tone;
+    popoverEl.replaceChildren();
+    const hdr = document.createElement('div');
+    hdr.className = 'hud-tip-title';
+    hdr.textContent = String(title || 'INFO');
+    const desc = document.createElement('div');
+    desc.className = 'hud-tip-body';
+    desc.textContent = String(body || '');
+    popoverEl.append(hdr, desc);
   }
 
   setFactionTheme(factionId) {
@@ -835,6 +1115,10 @@ export class HUDController {
   _rebuildTabGrid(tab) {
     if (!this.productionGrid || this._builtTab === tab) return;
     this._builtTab = tab;
+    for (const cleanup of this._cardTooltipCleanups) {
+      cleanup();
+    }
+    this._cardTooltipCleanups = [];
     this.productionGrid.replaceChildren();
     this._cards.clear();
     this._catHeaders.clear();
@@ -969,18 +1253,19 @@ export class HUDController {
           e.preventDefault();
           this.cb.onProductionRightClick?.(kind, def.id);
         });
-        btn.addEventListener('mouseenter', () => {
-          this._showBuildInfoCard(btn, kind, def);
-        });
-        btn.addEventListener('mouseleave', () => {
-          this._scheduleHideBuildInfoCard();
-        });
-        btn.addEventListener('focus', () => {
-          this._showBuildInfoCard(btn, kind, def);
-        });
-        btn.addEventListener('blur', () => {
-          this._scheduleHideBuildInfoCard();
-        });
+        if (this.buildInfoCard) {
+          const cleanup = attachFallbackTooltip(
+            btn,
+            this.buildInfoCard,
+            () => {
+              this._activeInfoTrigger = btn;
+              this._activeInfoMeta = { kind, def };
+              this._renderBuildInfoCard(kind, def, this._lastSim);
+            },
+            { placement: 'left', gap: 10, rightReserve: 294 }
+          );
+          this._cardTooltipCleanups.push(cleanup);
+        }
 
         this.productionGrid.appendChild(btn);
         this._cards.set(`${kind}:${def.id}`, {
@@ -1016,8 +1301,16 @@ export class HUDController {
     this.expansionHud?.update?.(sim, uiState);
     this.hudV2?.update?.(sim, uiState);
     this._updateDebugPanel(sim, uiState, metrics);
-    if (this._activeInfoTrigger && this._activeInfoMeta) {
-      this._renderBuildInfoCard(this._activeInfoMeta.kind, this._activeInfoMeta.def, sim);
+    if (metrics && metrics.perfGovernor) {
+      this.updatePerfGovernorPill(metrics.perfGovernor);
+    }
+    if (this._activeInfoTrigger && this._activeInfoMeta && isPopoverOpen(this.buildInfoCard)) {
+      this._renderBuildInfoCard(
+        this._activeInfoMeta.kind,
+        this._activeInfoMeta.def,
+        sim,
+        this._activeInfoMeta.key || ''
+      );
     }
   }
 
@@ -1027,36 +1320,22 @@ export class HUDController {
       clearTimeout(this._infoHideTimer);
       this._infoHideTimer = null;
     }
-    if (this._activeInfoTrigger && this._activeInfoTrigger !== btn) {
-      this._activeInfoTrigger.removeAttribute('aria-describedby');
-    }
     this._activeInfoTrigger = btn;
     this._activeInfoMeta = { kind, def };
-    btn.setAttribute('aria-describedby', 'build-info-card');
+    this.buildInfoCard.dataset.placement = kind === 'power' || kind === 'dock' ? 'top' : 'left';
     this._renderBuildInfoCard(kind, def, this._lastSim);
 
     this.buildInfoCard.setAttribute('aria-hidden', 'false');
-    if ('popover' in HTMLElement.prototype && typeof this.buildInfoCard.showPopover === 'function') {
-      try {
-        if (!this.buildInfoCard.matches(':popover-open')) {
-          this.buildInfoCard.showPopover();
-        }
-      } catch {
-        this.buildInfoCard.classList.add('is-open');
-      }
-    } else {
-      this.buildInfoCard.classList.add('is-open');
+    openPopover(this.buildInfoCard, btn);
+    if (!supportsAnchorPositioning()) {
+      positionAnchoredFallback(
+        btn,
+        this.buildInfoCard,
+        kind === 'power' || kind === 'dock'
+          ? { placement: 'top', gap: 10 }
+          : { placement: 'left', gap: 10, rightReserve: 294 }
+      );
     }
-
-    // Position left of the 260px sidebar + 26px power meter, aligned near the hovered card
-    const rect = btn.getBoundingClientRect();
-    const cardHeight = this.buildInfoCard.offsetHeight || 220;
-    const cardWidth = this.buildInfoCard.offsetWidth || 300;
-    const sidebarLeft = window.innerWidth - 294;
-    const left = Math.max(12, Math.min(rect.left - cardWidth - 10, sidebarLeft - cardWidth - 6));
-    const top = clamp(rect.top - 10, 12, Math.max(12, window.innerHeight - cardHeight - 14));
-    this.buildInfoCard.style.left = `${Math.round(left)}px`;
-    this.buildInfoCard.style.top = `${Math.round(top)}px`;
   }
 
   _scheduleHideBuildInfoCard() {
@@ -1075,28 +1354,73 @@ export class HUDController {
       clearTimeout(this._infoHideTimer);
       this._infoHideTimer = null;
     }
-    if (this._activeInfoTrigger) {
-      this._activeInfoTrigger.removeAttribute('aria-describedby');
-    }
     this._activeInfoTrigger = null;
     this._activeInfoMeta = null;
     if (!this.buildInfoCard) return;
     this.buildInfoCard.setAttribute('aria-hidden', 'true');
-    this.buildInfoCard.classList.remove('is-open');
-    if ('popover' in HTMLElement.prototype && typeof this.buildInfoCard.hidePopover === 'function') {
-      try {
-        if (this.buildInfoCard.matches(':popover-open')) {
-          this.buildInfoCard.hidePopover();
-        }
-      } catch {
-        // Ignore if already closed
-      }
-    }
+    closePopover(this.buildInfoCard);
   }
 
-  _renderBuildInfoCard(kind, def, sim) {
+  _renderBuildInfoCard(kind, def, sim, hotkey = '') {
     const card = this.buildInfoCard;
     if (!card || !def) return;
+    if (kind === 'dock') {
+      card.innerHTML = `
+        <div class="info-card-head">
+          <h3 class="info-card-title">${def.name}</h3>
+          <span class="info-card-tier">${def.tierText || (hotkey ? `KEY [${hotkey}]` : 'TACTICAL')}</span>
+        </div>
+        <p class="info-card-desc">${def.desc || ''}</p>
+      `;
+      return;
+    }
+    if (kind === 'power') {
+      const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const team = sim?.teams?.[playerTeam] || {};
+      const ownedTypes = new Set();
+      const onlineTypes = new Set();
+      for (const b of sim?.buildings || []) {
+        if (b && !b.dead && b.hp > 0 && b.team === playerTeam) {
+          ownedTypes.add(b.type);
+          if (!b.poweredOff) onlineTypes.add(b.type);
+        }
+      }
+      const prereqs = def.prereq || [];
+      const prereqsMet = prereqs.every((p) => ownedTypes.has(p));
+      const onlineMet = prereqs.every((p) => onlineTypes.has(p));
+      const cd =
+        typeof sim?.getPowerCooldown === 'function' ? Math.max(0, sim.getPowerCooldown(playerTeam, def.id)) : 0;
+      const stats = [];
+      stats.push(['COOLDOWN', `${def.cooldown}s`]);
+      if (def.radiusTiles || def.radius) stats.push(['RADIUS', `${def.radiusTiles || def.radius} TILES`]);
+      if (def.damage) stats.push(['DAMAGE', `${def.damage}`]);
+      if (def.duration) stats.push(['DURATION', `${def.duration}s`]);
+      if (def.empDuration) stats.push(['EMP STUN', `${def.empDuration}s`]);
+      const prereqNames = prereqs.map((p) => {
+        const pDef = BUILDINGS[p];
+        const pName = pDef ? getDefName(pDef, team.faction || 'ironbloom') : p.toUpperCase();
+        return ownedTypes.has(p) ? `${pName} ✓` : pName;
+      });
+      const statusText = !prereqsMet
+        ? 'LOCKED'
+        : !onlineMet
+          ? 'OFFLINE'
+          : def.id === 'catalyst_strike' && team.lowPower
+            ? 'LOW POWER'
+            : cd > 0.05
+              ? `CD ${Math.ceil(cd)}s`
+              : 'READY';
+      card.innerHTML = `
+        <div class="info-card-head">
+          <h3 class="info-card-title">${def.name}</h3>
+          <span class="info-card-tier">${hotkey ? `KEY [${hotkey}] · ` : ''}${statusText}</span>
+        </div>
+        <p class="info-card-desc">${def.desc || ''}</p>
+        ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
+        <div class="info-card-req ${prereqsMet ? '' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
+      `;
+      return;
+    }
     const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     const team = sim?.teams?.[playerTeam] || {};
     const credits = team.credits ?? 0;
@@ -1465,13 +1789,21 @@ export class HUDController {
   _setJukeboxOpen(open) {
     this._jukeboxOpen = Boolean(open);
     if (this.musicJukeboxPopover) {
-      this.musicJukeboxPopover.hidden = !this._jukeboxOpen;
+      if (this._jukeboxOpen) {
+        this._renderJukeboxList();
+        openPopover(this.musicJukeboxPopover, this.btnMusicPicker);
+        if (!supportsAnchorPositioning() && this.btnMusicPicker) {
+          positionAnchoredFallback(this.btnMusicPicker, this.musicJukeboxPopover, {
+            placement: 'bottom-end',
+            gap: 6,
+          });
+        }
+      } else {
+        closePopover(this.musicJukeboxPopover);
+      }
     }
     if (this.btnMusicPicker) {
       this.btnMusicPicker.setAttribute('aria-expanded', String(this._jukeboxOpen));
-    }
-    if (this._jukeboxOpen) {
-      this._renderJukeboxList();
     }
   }
 
@@ -2210,13 +2542,32 @@ export class HUDController {
           this.inspectorStats.replaceChildren();
           this.inspectorStats.hidden = true;
         }
+        for (const cleanup of this._buffTooltipCleanups) {
+          cleanup();
+        }
+        this._buffTooltipCleanups = [];
         if (statsData.buffs.length > 0) {
           this.inspectorBuffs.replaceChildren();
           for (const b of statsData.buffs) {
             const chip = document.createElement('span');
             chip.className = `insp-buff-chip is-${b.kind || 'trait'}`;
             chip.textContent = b.label;
-            if (b.title) chip.title = b.title;
+            if (b.title) {
+              chip.dataset.tooltip = b.title;
+              chip.tabIndex = 0;
+              if (this.hudTooltipPopover) {
+                const cleanup = attachFallbackTooltip(
+                  chip,
+                  this.hudTooltipPopover,
+                  (_trigger, popover) => {
+                    const tone = b.kind === 'debuff' ? 'crit' : b.kind === 'buff' ? 'buff' : 'info';
+                    this._renderSimpleTooltip(popover, b.label, b.title, tone);
+                  },
+                  { placement: 'top', gap: 8 }
+                );
+                this._buffTooltipCleanups.push(cleanup);
+              }
+            }
             this.inspectorBuffs.appendChild(chip);
           }
           this.inspectorBuffs.hidden = false;

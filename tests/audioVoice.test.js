@@ -1,0 +1,649 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { AudioEngine, VOICE_CUES } from '../src/engine/audio.js';
+import { MusicEngine } from '../src/engine/music.js';
+import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
+import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
+
+function createMockAudioParam(initial = 0) {
+  return {
+    value: initial,
+    lastTarget: null,
+    lastTau: null,
+    cancelScheduledValues() {},
+    setTargetAtTime(target, _t, tau) {
+      this.value = target;
+      this.lastTarget = target;
+      this.lastTau = tau;
+    },
+    setValueAtTime(val) {
+      this.value = val;
+    },
+    linearRampToValueAtTime(val) {
+      this.value = val;
+    },
+    exponentialRampToValueAtTime(val) {
+      this.value = val;
+    },
+  };
+}
+
+function createMockNode(extra = {}) {
+  return {
+    connect() {
+      return this;
+    },
+    disconnect() {},
+    ...extra,
+  };
+}
+
+function createMockAudioContextClass({ rejectHardwareHint = false, playbackStats = null } = {}) {
+  const calls = [];
+  class MockAudioContext {
+    constructor(opts) {
+      calls.push(opts);
+      if (rejectHardwareHint && opts && opts.renderSizeHint === 'hardware') {
+        throw new TypeError('renderSizeHint hardware unsupported');
+      }
+      this.state = 'running';
+      this.sampleRate = 48000;
+      this.currentTime = 1.0;
+      this.baseLatency = 0.005;
+      this.outputLatency = 0.012;
+      this.renderQuantumSize = opts?.renderSizeHint === 'hardware' ? 256 : 128;
+      this.destination = createMockNode();
+      if (playbackStats) {
+        this.playbackStats = playbackStats;
+      }
+    }
+    resume() {
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    createGain() {
+      return createMockNode({ gain: createMockAudioParam(1) });
+    }
+    createAnalyser() {
+      return createMockNode({
+        fftSize: 256,
+        smoothingTimeConstant: 0.7,
+        frequencyBinCount: 128,
+        getByteFrequencyData(arr) {
+          arr.fill(64);
+        },
+      });
+    }
+    createBiquadFilter() {
+      return createMockNode({
+        type: 'lowpass',
+        frequency: createMockAudioParam(1000),
+        Q: createMockAudioParam(0.7),
+        gain: createMockAudioParam(0),
+      });
+    }
+    createDynamicsCompressor() {
+      return createMockNode({
+        threshold: createMockAudioParam(-12),
+        knee: createMockAudioParam(15),
+        ratio: createMockAudioParam(4),
+        attack: createMockAudioParam(0.003),
+        release: createMockAudioParam(0.1),
+      });
+    }
+    createWaveShaper() {
+      return createMockNode({ curve: null, oversample: 'none' });
+    }
+    createConvolver() {
+      return createMockNode({ buffer: null });
+    }
+    createBuffer(channels, length, sampleRate) {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return {
+        numberOfChannels: channels,
+        length,
+        sampleRate,
+        getChannelData(ch) {
+          return data[ch];
+        },
+      };
+    }
+    createBufferSource() {
+      return createMockNode({
+        buffer: null,
+        playbackRate: createMockAudioParam(1),
+        start() {},
+        stop() {},
+      });
+    }
+    createOscillator() {
+      return createMockNode({
+        type: 'sine',
+        frequency: createMockAudioParam(440),
+        start() {},
+        stop() {},
+      });
+    }
+    decodeAudioData() {
+      return Promise.resolve(this.createBuffer(1, 128, 48000));
+    }
+  }
+  MockAudioContext._calls = calls;
+  return MockAudioContext;
+}
+
+function createMockElement(tagName = 'div') {
+  const classes = new Set();
+  const attrs = new Map();
+  const listeners = new Map();
+  const styles = new Map();
+  let innerHtml = '';
+  let text = '';
+
+  const el = {
+    tagName: tagName.toUpperCase(),
+    hidden: false,
+    dataset: {},
+    width: 156,
+    height: 156,
+    classList: {
+      add(...names) {
+        for (const n of names) classes.add(n);
+      },
+      remove(...names) {
+        for (const n of names) classes.delete(n);
+      },
+      toggle(name, force) {
+        if (force === undefined) {
+          if (classes.has(name)) {
+            classes.delete(name);
+            return false;
+          }
+          classes.add(name);
+          return true;
+        }
+        if (force) classes.add(name);
+        else classes.delete(name);
+        return Boolean(force);
+      },
+      contains(name) {
+        return classes.has(name);
+      },
+    },
+    style: {
+      setProperty(k, v) {
+        styles.set(k, v);
+      },
+      getPropertyValue(k) {
+        return styles.get(k) || '';
+      },
+    },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.has(k) ? attrs.get(k) : null;
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatchEvent(ev) {
+      for (const fn of listeners.get(ev.type) || []) fn(ev);
+      return true;
+    },
+    getContext() {
+      return new Proxy(
+        {},
+        {
+          get(_target, prop) {
+            if (prop === 'createRadialGradient' || prop === 'createLinearGradient') {
+              return () => ({ addColorStop() {} });
+            }
+            if (prop === 'createImageData') {
+              return (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+            }
+            if (prop === 'measureText') {
+              return (s) => ({ width: String(s || '').length * 8 });
+            }
+            return () => {};
+          },
+          set() {
+            return true;
+          },
+        }
+      );
+    },
+    _children: new Map(),
+    querySelector(sel) {
+      return this._children.get(sel) || null;
+    },
+    get innerHTML() {
+      return innerHtml;
+    },
+    set innerHTML(val) {
+      innerHtml = String(val);
+      if (innerHtml.includes('holo-comms-canvas')) {
+        this._children.set('.holo-comms-canvas', createMockElement('canvas'));
+        this._children.set('canvas', this._children.get('.holo-comms-canvas'));
+        this._children.set('.holo-comms-title', createMockElement('div'));
+        this._children.set('.holo-comms-subtitle', createMockElement('div'));
+        this._children.set('.holo-comms-faction', createMockElement('span'));
+        this._children.set('.holo-comms-signal', createMockElement('span'));
+      }
+      if (innerHtml.includes('defeat-static-canvas')) {
+        this._children.set('.defeat-static-canvas', createMockElement('canvas'));
+        this._children.set('canvas', this._children.get('.defeat-static-canvas'));
+        this._children.set('.defeat-signal-label', createMockElement('div'));
+      }
+    },
+    get textContent() {
+      return text;
+    },
+    set textContent(v) {
+      text = String(v ?? '');
+    },
+  };
+  return el;
+}
+
+test('AudioEngine tries renderSizeHint: "hardware" and falls back cleanly when rejected', () => {
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve({ ok: false });
+
+  try {
+    // 1. Hardware renderSizeHint supported
+    const CtorHw = createMockAudioContextClass({ rejectHardwareHint: false });
+    globalThis.window = { AudioContext: CtorHw };
+    const engineHw = new AudioEngine();
+    assert.equal(engineHw.unlock(), true);
+    const telHw = engineHw.getAudioTelemetry();
+    assert.equal(telHw.renderSizeHintActive, true);
+    assert.equal(telHw.renderSizeHint, 'hardware');
+    assert.equal(telHw.renderQuantumSize, 256);
+    assert.deepEqual(CtorHw._calls[0], { latencyHint: 'interactive', renderSizeHint: 'hardware' });
+
+    // 2. Hardware renderSizeHint rejected -> clean fallback to { latencyHint: 'interactive' }
+    const CtorFb = createMockAudioContextClass({ rejectHardwareHint: true });
+    globalThis.window = { AudioContext: CtorFb };
+    const engineFb = new AudioEngine();
+    assert.equal(engineFb.unlock(), true);
+    const telFb = engineFb.getAudioTelemetry();
+    assert.equal(telFb.renderSizeHintActive, false);
+    assert.equal(telFb.renderSizeHint, 'default');
+    assert.equal(telFb.renderQuantumSize, 128);
+    assert.equal(CtorFb._calls.length, 2);
+    assert.deepEqual(CtorFb._calls[1], { latencyHint: 'interactive' });
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('AudioEngine playbackStats underrun shedding/recovery and voice ducking with MusicEngine', () => {
+  const prevWindow = globalThis.window;
+  const prevAudio = globalThis.Audio;
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve({ ok: false });
+
+  const mockStats = {
+    fallbackFramesEvents: 0,
+    fallbackFramesDuration: 0,
+    averageLatency: 0.014,
+    minimumLatency: 0.01,
+    maximumLatency: 0.022,
+    renderCapacity: 0.35,
+  };
+  const Ctor = createMockAudioContextClass({ playbackStats: mockStats });
+  globalThis.window = { AudioContext: Ctor };
+  globalThis.Audio = class MockHtmlAudio {
+    constructor() {
+      this.volume = 1;
+      this.currentTime = 0;
+      this.paused = true;
+      this.readyState = 4;
+      this.duration = 180;
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  };
+
+  let music = null;
+  try {
+    music = new MusicEngine();
+    music.unlock();
+    music.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+
+    const audio = new AudioEngine({ music });
+    audio.unlock();
+    const baseMaxVoices = audio.maxGlobalVoices;
+
+    // Initial clean state
+    let tel = audio.getAudioTelemetry();
+    assert.equal(tel.playbackStatsSupported, true);
+    assert.equal(tel.shedLevel, 0);
+    assert.equal(tel.maxGlobalVoices, baseMaxVoices);
+
+    // 1 underrun event -> shedLevel 1 (maxGlobalVoices <= 8)
+    audio.ctx.currentTime = 4.0;
+    mockStats.fallbackFramesEvents = 1;
+    mockStats.fallbackFramesDuration = 0.005;
+    audio.pollPlaybackStats(true);
+    tel = audio.getAudioTelemetry();
+    assert.equal(tel.shedLevel, 1);
+    assert.ok(tel.maxGlobalVoices <= 8);
+
+    // Burst of >= 3 events -> shedLevel 2 (maxGlobalVoices <= 6) and drops rapid shot_tracer under load
+    audio.ctx.currentTime = 7.0;
+    mockStats.fallbackFramesEvents = 5;
+    mockStats.fallbackFramesDuration = 0.035;
+    audio.pollPlaybackStats(true);
+    tel = audio.getAudioTelemetry();
+    assert.equal(tel.shedLevel, 2);
+    assert.ok(tel.maxGlobalVoices <= 6);
+    audio._totalActiveVoices = Math.max(3, audio.getEffectiveMaxGlobalVoices() - 1);
+    assert.equal(audio._canPlayVoice('shot_tracer'), false, 'Rapid non-critical tracer must shed at level 2');
+    assert.equal(audio._canPlayVoice('alert'), true, 'Critical alert cues must remain preserved under shedding');
+
+    // After 10s glitch-free -> step down 2 -> 1, then another 10s -> 0
+    audio.ctx.currentTime = 17.5;
+    audio.update(0.016);
+    assert.equal(audio.getAudioTelemetry().shedLevel, 1);
+
+    audio.ctx.currentTime = 28.0;
+    audio.update(0.016);
+    assert.equal(audio.getAudioTelemetry().shedLevel, 0);
+    assert.equal(audio.getAudioTelemetry().maxGlobalVoices, baseMaxVoices);
+
+    // Voice ducking synchronizes sfxGain and MusicEngine.setVoiceDucking
+    audio.setVoiceDucking(true, { sfxFactor: 0.708, musicFactor: 0.56, attackSec: 0.04 });
+    assert.equal(audio.getAudioTelemetry().voiceDucking, true);
+    assert.equal(music.getState().voiceDucking, true);
+    for (let i = 0; i < 12; i++) music.update(0.05);
+    assert.ok(music.getState().voiceDuckFactor < 0.65, 'Music duck factor must smooth toward ~0.56');
+
+    audio.setVoiceDucking(false, { releaseSec: 0.25 });
+    assert.equal(audio.getAudioTelemetry().voiceDucking, false);
+    assert.equal(music.getState().voiceDucking, false);
+    for (let i = 0; i < 30; i++) music.update(0.05);
+    assert.ok(music.getState().voiceDuckFactor > 0.95, 'Music duck factor must recover toward 1.0');
+  } finally {
+    music?._clearErrorRetryTimer?.();
+    globalThis.window = prevWindow;
+    globalThis.Audio = prevAudio;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps SpeechRecognition with processLocally', async () => {
+  assert.ok(SPEECH_BIASING_PHRASES.length >= 20);
+
+  // Offline deterministic parser coverage across every command category
+  assert.equal(parseVoiceCommand('select all army')?.action, 'selectAllArmy');
+  assert.equal(parseVoiceCommand('find idle harvester')?.action, 'findIdleHarvester');
+  assert.equal(parseVoiceCommand('idle combat units')?.action, 'findIdleCombat');
+  assert.deepEqual(parseVoiceCommand('select group three')?.params, { group: 3 });
+  assert.equal(parseVoiceCommand('jump to base')?.action, 'cameraHome');
+  assert.equal(parseVoiceCommand('jump to alert')?.action, 'cameraAlert');
+  assert.deepEqual(parseVoiceCommand('camera bookmark 2')?.params, { slot: 2 });
+  assert.equal(parseVoiceCommand('attack move')?.action, 'attackMove');
+  assert.equal(parseVoiceCommand('fall back')?.action, 'retreat');
+  assert.equal(parseVoiceCommand('halt')?.action, 'stop');
+  assert.equal(parseVoiceCommand('pack yard')?.action, 'packOrDeploy');
+  assert.equal(parseVoiceCommand('upgrade yard')?.action, 'upgradeYard');
+  assert.equal(parseVoiceCommand('cancel construction')?.action, 'cancelBuild');
+  assert.deepEqual(parseVoiceCommand('build power plant')?.params, { buildingType: 'power' });
+  assert.deepEqual(parseVoiceCommand('train four battle tank')?.params, { unitType: 'tank', count: 4 });
+  assert.deepEqual(parseVoiceCommand('recon sweep')?.params, { powerType: 'recon_sweep' });
+  assert.deepEqual(parseVoiceCommand('emp pulse')?.params, { powerType: 'emp_shockwave' });
+  assert.deepEqual(parseVoiceCommand('orbital strike')?.params, { powerType: 'catalyst_strike' });
+  assert.equal(parseVoiceCommand('pause game')?.action, 'pause');
+  assert.equal(parseVoiceCommand('resume game')?.action, 'resume');
+  assert.equal(parseVoiceCommand('next track')?.action, 'nextTrack');
+  assert.equal(parseVoiceCommand('toggle music')?.action, 'toggleMusic');
+  assert.equal(parseVoiceCommand('completely unrelated poetry'), null);
+
+  // Mock SpeechRecognition with processLocally = true & SpeechRecognitionPhrase biasing
+  const prevPhrase = globalThis.SpeechRecognitionPhrase;
+  let lastInstance = null;
+
+  class MockPhrase {
+    constructor(phrase, boost) {
+      this.phrase = phrase;
+      this.boost = boost;
+    }
+  }
+  class MockSpeechRecognition {
+    constructor() {
+      this.lang = '';
+      this.continuous = false;
+      this.interimResults = false;
+      this.maxAlternatives = 1;
+      this.processLocally = false;
+      this.phrases = [];
+      this.started = false;
+      lastInstance = this;
+    }
+    static async available({ processLocally }) {
+      return processLocally ? 'available' : 'downloadable';
+    }
+    static async install() {
+      return true;
+    }
+    start() {
+      this.started = true;
+      this.onstart?.();
+    }
+    stop() {
+      this.started = false;
+      this.onend?.();
+    }
+  }
+  MockSpeechRecognition.prototype.processLocally = false;
+  globalThis.SpeechRecognitionPhrase = MockPhrase;
+
+  try {
+    const received = [];
+    const interim = [];
+    const errors = [];
+    const vc = new VoiceCommander({
+      enabled: true,
+      lang: 'en-US',
+      processLocally: true,
+      SpeechRecognitionCtor: MockSpeechRecognition,
+      onCommand: (cmd, meta) => received.push({ cmd, meta }),
+      onInterim: (txt) => interim.push(txt),
+      onError: (err) => errors.push(err),
+    });
+
+    const avail = await vc.checkAvailability('en-US');
+    assert.equal(avail.supported, true);
+    assert.equal(avail.localAvailable, true);
+    assert.equal(avail.status, 'available');
+
+    const instRes = await vc.installLanguagePack('en-US');
+    assert.equal(instRes.ok, true);
+
+    assert.equal(vc.setPushToTalk(true), true);
+    assert.equal(vc.isListening(), true);
+    assert.ok(lastInstance, 'MockSpeechRecognition instance created');
+    assert.equal(lastInstance.processLocally, true, 'Must enforce processLocally = true');
+    assert.equal(lastInstance.phrases.length, SPEECH_BIASING_PHRASES.length);
+    assert.equal(vc.getState().localActive, true);
+
+    // Emit interim and final transcript
+    lastInstance.onresult({
+      resultIndex: 0,
+      results: [Object.assign([{ transcript: 'build', confidence: 0.6 }], { isFinal: false })],
+    });
+    assert.deepEqual(interim, ['build']);
+
+    lastInstance.onresult({
+      resultIndex: 0,
+      results: [Object.assign([{ transcript: 'commander train two tank', confidence: 0.94 }], { isFinal: true })],
+    });
+    assert.equal(received.length, 1);
+    assert.equal(received[0].cmd.action, 'train');
+    assert.deepEqual(received[0].cmd.params, { unitType: 'tank', count: 2 });
+
+    // Permission denial maps cleanly to 'permission-denied'
+    lastInstance.onerror({ error: 'not-allowed', message: 'Mic denied' });
+    assert.equal(vc.getState().status, 'permission-denied');
+    assert.equal(errors[0].code, 'not-allowed');
+
+    vc.setPushToTalk(false);
+    assert.equal(vc.isListening(), false);
+    vc.destroy();
+  } finally {
+    globalThis.SpeechRecognitionPhrase = prevPhrase;
+  }
+});
+
+test('All 30 new ElevenLabs v4 MP3s (6 new cues x 5 factions) exist on disk and are > 10 KB each', () => {
+  const newCues = [
+    'voice_online',
+    'voice_cmd_ack',
+    'voice_cmd_denied',
+    'yard_under_attack',
+    'yard_critical',
+    'yard_lost',
+  ];
+  const factions = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'];
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+
+  for (const cue of newCues) {
+    assert.ok(VOICE_CUES.includes(cue), `VOICE_CUES must include ${cue}`);
+  }
+
+  let verified = 0;
+  for (const faction of factions) {
+    for (const cue of newCues) {
+      const rel = `assets/sfx/voices/${faction}/${cue}.mp3`;
+      const abs = path.join(rootDir, rel);
+      assert.ok(fs.existsSync(abs), `Missing ElevenLabs MP3: ${rel}`);
+      const size = fs.statSync(abs).size;
+      assert.ok(size > 10_000, `Expected ${rel} > 10 KB, got ${size} bytes`);
+      verified++;
+    }
+  }
+  assert.equal(verified, 30);
+});
+
+test('HoloCommsController handles 5 faction transmissions, Yard damage glitch states, and signal-loss defeat skip/reset', () => {
+  const prevDocument = globalThis.document;
+  const docListeners = new Map();
+  const rootEl = createMockElement('div');
+  const overlayEl = createMockElement('div');
+
+  const mockDoc = {
+    getElementById(id) {
+      if (id === 'holo-comms-panel') return rootEl;
+      if (id === 'defeat-signal-loss-overlay') return overlayEl;
+      return null;
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn);
+    },
+  };
+  globalThis.document = mockDoc;
+
+  const audioCalls = { staticBurst: 0, fadeOut: 0, resetMix: 0 };
+  const mockAudio = {
+    getVoiceAnalyser: () => null,
+    getVoiceLevel: () => 0.4,
+    playStaticBurst: () => {
+      audioCalls.staticBurst++;
+      return true;
+    },
+    fadeOutForDefeat: () => {
+      audioCalls.fadeOut++;
+    },
+    resetMixAfterDefeat: () => {
+      audioCalls.resetMix++;
+    },
+  };
+
+  try {
+    const holo = new HoloCommsController({ rootEl, overlayEl, audio: mockAudio, defaultFaction: 'ironbloom' });
+    assert.equal(Object.keys(FACTION_HOLO_PROFILES).length, 5);
+    assert.equal(getTransmissionMetaForCue('yard_critical').severity, 'critical');
+
+    for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+      holo.showTransmission({ faction: fac, cue: 'voice_online', durationMs: 1200 });
+      assert.equal(rootEl.dataset.faction, fac);
+      assert.equal(rootEl.classList.contains('is-active'), true);
+      assert.equal(holo.getState().faction, fac);
+    }
+
+    // Yard damage glitch state escalation
+    holo.notifyYardDamage(0.8);
+    assert.equal(holo.getState().glitchLevel, 1);
+    assert.equal(rootEl.classList.contains('is-glitch-light'), true);
+    assert.equal(rootEl.dataset.signal, 'interference');
+
+    holo.notifyYardDamage(0.45);
+    assert.equal(holo.getState().glitchLevel, 2);
+    assert.equal(rootEl.classList.contains('is-glitch-heavy'), true);
+    assert.equal(rootEl.dataset.signal, 'degraded');
+
+    holo.notifyYardDamage(0.2);
+    assert.equal(holo.getState().glitchLevel, 3);
+    assert.equal(rootEl.classList.contains('is-critical'), true);
+    assert.equal(rootEl.dataset.signal, 'critical');
+
+    holo.clearYardDamage();
+    assert.equal(holo.getState().glitchLevel, 0);
+    assert.equal(rootEl.classList.contains('is-critical'), false);
+
+    // Signal-loss defeat sequence + instant skip callback + reset
+    let completedCount = 0;
+    holo.playSignalLossDefeat({
+      faction: 'aurelia',
+      overlayEl,
+      durationMs: 2200,
+      onComplete: () => {
+        completedCount++;
+      },
+    });
+    assert.equal(holo.getState().defeatActive, true);
+    assert.equal(overlayEl.classList.contains('is-active'), true);
+    assert.equal(overlayEl.classList.contains('is-signal-loss'), true);
+    assert.equal(rootEl.classList.contains('is-signal-cut'), true);
+    assert.ok(audioCalls.staticBurst >= 1);
+    assert.equal(audioCalls.fadeOut, 1);
+
+    holo.skipSignalLossDefeat();
+    assert.equal(completedCount, 1);
+    assert.equal(holo.getState().defeatActive, false);
+    assert.equal(overlayEl.classList.contains('is-fading-black'), true);
+
+    holo.resetDefeatOverlay();
+    assert.equal(overlayEl.hidden, true);
+    assert.equal(overlayEl.classList.contains('is-active'), false);
+    assert.equal(overlayEl.classList.contains('is-signal-loss'), false);
+    assert.equal(rootEl.classList.contains('is-signal-cut'), false);
+    assert.equal(audioCalls.resetMix, 1);
+
+    holo.destroy();
+  } finally {
+    globalThis.document = prevDocument;
+  }
+});

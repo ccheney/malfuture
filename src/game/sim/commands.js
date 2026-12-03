@@ -94,9 +94,10 @@ export const commandsMethods = {
     }
   },
 
-  issuePatrol(unitIds, ax, az, bx, bz) {
+  issuePatrol(unitIds, ax, az, bx, bz, options = {}) {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const hasTwoPoints = bx !== undefined && bz !== undefined;
+    const queue = Boolean(options?.queue);
     for (let i = 0; i < ids.length; i++) {
       const u = this.units.find((item) => item.id === ids[i] && item.hp > 0);
       if (!u || u.type === 'harvester' || u.isSalvager || u.type === 'salvager') continue;
@@ -104,6 +105,23 @@ export const commandsMethods = {
       const p0z = clamp(hasTwoPoints ? az : u.z, 1.5, WORLD_SIZE - 1.5);
       const p1x = clamp(hasTwoPoints ? bx : ax, 1.5, WORLD_SIZE - 1.5);
       const p1z = clamp(hasTwoPoints ? bz : az, 1.5, WORLD_SIZE - 1.5);
+
+      if (queue && u.patrolPoints && u.patrolPoints.length >= 2) {
+        u.patrolPoints.push({ x: p1x, z: p1z });
+        continue;
+      }
+
+      const isMoving = u.state === 'MOVING' || u.state === 'ATTACK_MOVE' || (u.waypoints && u.waypoints.length > 0);
+      if (queue && isMoving) {
+        u.waypoints = u.waypoints || [];
+        const anchor = u.waypoints.length > 0 ? u.waypoints[u.waypoints.length - 1] : u.moveGoal || { x: u.x, z: u.z };
+        u.patrolPoints = [
+          { x: clamp(anchor.x, 1.5, WORLD_SIZE - 1.5), z: clamp(anchor.z, 1.5, WORLD_SIZE - 1.5) },
+          { x: p1x, z: p1z },
+        ];
+        u.patrolIndex = 0;
+        continue;
+      }
 
       u.waypoints = [];
       u.engineerTargetId = null;
@@ -175,11 +193,22 @@ export const commandsMethods = {
     }
   },
 
-  issueHarvest(unitIds, tx, tz) {
+  issueHarvest(unitIds, tx, tz, options = {}) {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    const queue = Boolean(options?.queue);
     for (let i = 0; i < ids.length; i++) {
       const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && item.type === 'harvester');
       if (!u) continue;
+      const isMoving = u.state === 'MOVING' || (u.waypoints && u.waypoints.length > 0);
+      if (queue && isMoving && this._isHarvestableCrystalTile(tx, tz)) {
+        const w = this.map.tileToWorld(tx, tz);
+        u.waypoints = u.waypoints || [];
+        u.waypoints.push({ x: w.x, z: w.z, attackMove: false });
+        u.targetCrystal = { tx, tz };
+        continue;
+      }
+      u.waypoints = [];
+      u.patrolPoints = [];
       if (this._isHarvestableCrystalTile(tx, tz)) {
         u.targetCrystal = { tx, tz };
         const w = this.map.tileToWorld(tx, tz);
@@ -207,14 +236,17 @@ export const commandsMethods = {
         this.issueReturnScrap([u.id], refineryId);
         continue;
       }
+      u.waypoints = [];
+      u.patrolPoints = [];
       u.targetRefineryId = explicitRef && explicitRef.team === u.team ? explicitRef.id : null;
       u.state = HARV_STATE.RETURN_REFINERY;
       u.path = [];
     }
   },
 
-  issueSalvage(unitIds, scrapFieldIdOrTx, tz = null) {
+  issueSalvage(unitIds, scrapFieldIdOrTx, tz = null, options = {}) {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    const queue = Boolean(options?.queue);
     let targetField = null;
     if (tz == null && scrapFieldIdOrTx != null) {
       targetField = (this.scrapFields || []).find((sf) => sf && sf.id === scrapFieldIdOrTx && sf.amount > 0) || null;
@@ -238,6 +270,16 @@ export const commandsMethods = {
         (item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager)
       );
       if (!u) continue;
+      const isMoving = u.state === 'MOVING' || (u.waypoints && u.waypoints.length > 0);
+      if (queue && isMoving && targetField) {
+        u.waypoints = u.waypoints || [];
+        u.waypoints.push({ x: targetField.x, z: targetField.z, attackMove: false });
+        u.targetScrapId = targetField.id;
+        ordered = true;
+        continue;
+      }
+      u.waypoints = [];
+      u.patrolPoints = [];
       if (targetField) {
         u.targetScrapId = targetField.id;
         u.path = this._computePathForUnit(u, targetField.x, targetField.z);

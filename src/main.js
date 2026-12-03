@@ -5,6 +5,9 @@
  */
 import { createGL, uploadMesh } from './engine/gl.js';
 import { ComicRenderer } from './engine/renderer.js';
+import { extractSignageStateFromSim } from './engine/htmlSignageAtlas.js';
+import { PerfGovernor } from './engine/perfGovernor.js';
+import { WakeLockManager } from './engine/wakeLock.js';
 import { AudioEngine } from './engine/audio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera } from './engine/camera.js';
@@ -14,12 +17,19 @@ import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap } from './game/mapGen.js';
 import { Simulation } from './game/simulation.js';
 import { InputController } from './game/input.js';
+import { VoiceCommander } from './game/voiceCommander.js';
+import { StorageManager } from './game/storageManager.js';
+import { ReplayManager } from './game/replayManager.js';
 import { HUDController } from './ui/hud.js';
 import { MinimapController } from './ui/minimap.js';
 import { DialogsController } from './ui/dialogs.js';
 import { BootSplashController } from './ui/bootSplash.js';
+import { HoloCommsController } from './ui/holoComms.js';
+import { installSafariHintGuard, installAnchoredContainerQueries } from './ui/popoverHelpers.js';
 import { NetSession } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
+import { WebMcpBridge } from './net/webmcp.js';
+import { LocalAiManager } from './ai/localAi.js';
 
 const nextFrame = () =>
   new Promise((resolve) => {
@@ -71,8 +81,12 @@ async function main() {
     return uploaded;
   };
 
-  const audio = new AudioEngine();
+  installSafariHintGuard();
+  installAnchoredContainerQueries();
+
   const music = new MusicEngine();
+  const audio = new AudioEngine({ music });
+  audio.attachMusicEngine(music);
   // Start on a shuffled beatless/calm chill track during boot
   const chillTracks = music.getCatalog().filter((t) => t.beatless);
   const bootMusicPool = chillTracks.length > 0 ? chillTracks : music.getCatalog();
@@ -122,16 +136,44 @@ async function main() {
     muted: false,
     musicMuted: false,
     showDebug: false,
+    virtualCursor: { active: false, x: 0, y: 0, mode: 'normal' },
   };
 
   const netSession = new NetSession();
   const matchmaker = new MatchmakerClient();
+  const storage = new StorageManager();
+  const replayManager = new ReplayManager();
+  const holoComms = new HoloCommsController({ audio });
   let staleJoinTimer = null;
   let sim = null;
   let hudRef = null;
+  let dialogsRef = null;
+  let inputRef = null;
+  let renderer = null;
   let mpStatusAccum = 0;
   let lastCataclysmMusic = false;
+  let lastYardHpRatio = 1.0;
+  let defeatSequencePending = false;
+  let currentReplaySpeed = 1;
   const getLocalTeam = () => sim?.localTeam ?? sim?.playerTeam ?? 0;
+
+  audio.onAnnouncement(({ cue, faction }) => {
+    holoComms.showTransmission({ cue, faction });
+  });
+
+  const virtualCursorEl = document.getElementById('virtual-cursor-overlay');
+  const updateVirtualCursorEl = (vc) => {
+    if (!virtualCursorEl) return;
+    const active = Boolean(vc?.active);
+    virtualCursorEl.hidden = !active;
+    virtualCursorEl.setAttribute('aria-hidden', active ? 'false' : 'true');
+    virtualCursorEl.style.display = active ? 'block' : 'none';
+    if (active) {
+      virtualCursorEl.style.transform = `translate3d(${Math.round(vc.x)}px, ${Math.round(vc.y)}px, 0)`;
+      virtualCursorEl.style.borderColor =
+        vc.mode === 'attack' ? '#ff4757' : vc.mode === 'place' ? '#8bff54' : '#2cf6ff';
+    }
+  };
 
   /**
    * Unified P2P command router:
@@ -139,9 +181,15 @@ async function main() {
    * - When Offline or Host: returns `false` so local execution runs authoritatively without duplication.
    */
   const dispatchCommand = (cmd, payload = {}) => {
+    if (replayManager.playback?.playing) {
+      return true;
+    }
     if (netSession.isGuest()) {
       netSession.sendCommand(cmd, payload);
       return true;
+    }
+    if (replayManager.isRecording() && sim && !sim.gameOver) {
+      replayManager.recordCommand(sim.tick, getLocalTeam(), cmd, payload);
     }
     return false;
   };
@@ -230,7 +278,6 @@ async function main() {
   let historyGuardPushed = false;
 
   const SETTINGS_KEY = 'postflesh.settings.v1';
-  const AUTOSAVE_KEY = 'malfuture_autosave_v1';
   const DEFAULT_SETTINGS = {
     masterVol: 0.85,
     sfxVol: 0.8,
@@ -246,6 +293,14 @@ async function main() {
     shadows: true,
     bloom: true,
     rayTracing: true,
+    hdrEnabled: true,
+    liveSignageEnabled: true,
+    perfGovernorEnabled: true,
+    wakeLockEnabled: true,
+    nativeRtsControls: true,
+    voiceCmdEnabled: false,
+    webmcpEnabled: true,
+    localAiEnabled: true,
     dayNightEnabled: true,
     weatherEnabled: true,
   };
@@ -270,6 +325,14 @@ async function main() {
         shadows: parsed.shadows !== undefined ? Boolean(parsed.shadows) : true,
         bloom: parsed.bloom !== undefined ? Boolean(parsed.bloom) : true,
         rayTracing: parsed.rayTracing !== undefined ? Boolean(parsed.rayTracing) : true,
+        hdrEnabled: parsed.hdrEnabled !== undefined ? Boolean(parsed.hdrEnabled) : true,
+        liveSignageEnabled: parsed.liveSignageEnabled !== undefined ? Boolean(parsed.liveSignageEnabled) : true,
+        perfGovernorEnabled: parsed.perfGovernorEnabled !== undefined ? Boolean(parsed.perfGovernorEnabled) : true,
+        wakeLockEnabled: parsed.wakeLockEnabled !== undefined ? Boolean(parsed.wakeLockEnabled) : true,
+        nativeRtsControls: parsed.nativeRtsControls !== undefined ? Boolean(parsed.nativeRtsControls) : true,
+        voiceCmdEnabled: Boolean(parsed.voiceCmdEnabled),
+        webmcpEnabled: parsed.webmcpEnabled !== undefined ? Boolean(parsed.webmcpEnabled) : true,
+        localAiEnabled: parsed.localAiEnabled !== undefined ? Boolean(parsed.localAiEnabled) : true,
         dayNightEnabled: parsed.dayNightEnabled !== undefined ? Boolean(parsed.dayNightEnabled) : true,
         weatherEnabled: parsed.weatherEnabled !== undefined ? Boolean(parsed.weatherEnabled) : true,
       };
@@ -287,6 +350,37 @@ async function main() {
     }
   };
 
+  const perfGovernor = new PerfGovernor({ enabled: settings.perfGovernorEnabled });
+  const wakeLock = new WakeLockManager({ enabled: settings.wakeLockEnabled });
+  const localAi = new LocalAiManager({ enabled: settings.localAiEnabled });
+  let webMcp = null;
+  let voiceCommander = null;
+
+  const syncWakeLockWanted = () => {
+    const inActiveMatch = Boolean(
+      sim && !sim.gameOver && !uiState.paused && dialogsRef?.hasActiveMatch && !dialogsRef?.isAnyModalOpen?.()
+    );
+    const inOnlineLobby = Boolean(netSession.isOnline());
+    const inReplay = Boolean(replayManager.playback?.playing && !replayManager.playback?.paused);
+    const wanted = inActiveMatch || inOnlineLobby || inReplay;
+    const reason = inOnlineLobby
+      ? 'online-lobby'
+      : inReplay
+        ? 'replay'
+        : inActiveMatch
+          ? 'active-match'
+          : 'paused-or-lobby';
+    void wakeLock.setWanted(wanted, reason);
+  };
+
+  const syncWebMcp = () => {
+    if (!webMcp) return;
+    webMcp.syncMatchState({
+      inMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch),
+      modalOpen: Boolean(dialogsRef?.isAnyModalOpen?.()),
+    });
+  };
+
   // Performance metrics
   const metrics = {
     fps: 60,
@@ -295,6 +389,7 @@ async function main() {
     camX: camera.targetX,
     camZ: camera.targetZ,
     camH: camera.height,
+    perfGovernor: perfGovernor.getReliefState(),
   };
 
   // Track audio triggers across sim ticks
@@ -302,11 +397,18 @@ async function main() {
   let lastAlertTime = -1;
   let lastReadyBuilding = null;
   let harvCycleIdx = 0;
-  let dialogsRef = null;
-  let inputRef = null;
-  let renderer = null;
+
+  const btnVoicePtt = document.getElementById('btn-voice-ptt');
+  const syncVoiceBtnUi = () => {
+    if (!btnVoicePtt) return;
+    btnVoicePtt.hidden = !settings.voiceCmdEnabled;
+    const listening = Boolean(voiceCommander?.isListening?.());
+    btnVoicePtt.classList.toggle('active', listening);
+    btnVoicePtt.setAttribute('aria-pressed', String(listening));
+  };
 
   const applySettings = (patch = {}) => {
+    const prevVoice = Boolean(settings.voiceCmdEnabled);
     settings = {
       ...settings,
       ...patch,
@@ -320,6 +422,24 @@ async function main() {
       shadows: patch.shadows !== undefined ? Boolean(patch.shadows) : Boolean(settings.shadows),
       bloom: patch.bloom !== undefined ? Boolean(patch.bloom) : Boolean(settings.bloom),
       rayTracing: patch.rayTracing !== undefined ? Boolean(patch.rayTracing) : Boolean(settings.rayTracing),
+      hdrEnabled: patch.hdrEnabled !== undefined ? Boolean(patch.hdrEnabled) : Boolean(settings.hdrEnabled),
+      liveSignageEnabled:
+        patch.liveSignageEnabled !== undefined
+          ? Boolean(patch.liveSignageEnabled)
+          : Boolean(settings.liveSignageEnabled),
+      perfGovernorEnabled:
+        patch.perfGovernorEnabled !== undefined
+          ? Boolean(patch.perfGovernorEnabled)
+          : Boolean(settings.perfGovernorEnabled),
+      wakeLockEnabled:
+        patch.wakeLockEnabled !== undefined ? Boolean(patch.wakeLockEnabled) : Boolean(settings.wakeLockEnabled),
+      nativeRtsControls:
+        patch.nativeRtsControls !== undefined ? Boolean(patch.nativeRtsControls) : Boolean(settings.nativeRtsControls),
+      voiceCmdEnabled:
+        patch.voiceCmdEnabled !== undefined ? Boolean(patch.voiceCmdEnabled) : Boolean(settings.voiceCmdEnabled),
+      webmcpEnabled: patch.webmcpEnabled !== undefined ? Boolean(patch.webmcpEnabled) : Boolean(settings.webmcpEnabled),
+      localAiEnabled:
+        patch.localAiEnabled !== undefined ? Boolean(patch.localAiEnabled) : Boolean(settings.localAiEnabled),
       dayNightEnabled:
         patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(settings.dayNightEnabled),
       weatherEnabled:
@@ -341,10 +461,22 @@ async function main() {
       shadows: settings.shadows,
       bloom: settings.bloom,
       rayTracing: settings.rayTracing,
+      hdrEnabled: settings.hdrEnabled,
+      liveSignage: settings.liveSignageEnabled,
     });
+    perfGovernor.setEnabled(settings.perfGovernorEnabled);
+    void wakeLock.setEnabled(settings.wakeLockEnabled);
+    localAi.setEnabled(settings.localAiEnabled);
+    webMcp?.setEnabled(settings.webmcpEnabled);
+    voiceCommander?.setEnabled(settings.voiceCmdEnabled);
+    if (!prevVoice && settings.voiceCmdEnabled) {
+      audio.playAnnouncement?.('voice_online', sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom');
+    }
+    syncVoiceBtnUi();
     if (inputRef) {
       inputRef.panSpeedMult = settings.panSpeed;
       inputRef.edgeScrollEnabled = Boolean(settings.edgeScroll);
+      inputRef.setNativeRtsControls?.(settings.nativeRtsControls);
     }
     if (sim) {
       sim.speed = uiState.simSpeed;
@@ -360,6 +492,7 @@ async function main() {
     uiState.paused = Boolean(paused);
     if (sim) sim.paused = uiState.paused;
     music.setPauseMuted(uiState.paused);
+    syncWakeLockWanted();
   };
 
   const togglePause = () => {
@@ -383,7 +516,8 @@ async function main() {
 
   let joinParam = '';
   try {
-    joinParam = (new URLSearchParams(window.location.search).get('join') || '').trim();
+    const sp = new URLSearchParams(window.location.search);
+    joinParam = (sp.get('room') || sp.get('join') || '').trim();
   } catch {
     // Ignore malformed query strings
   }
@@ -395,17 +529,28 @@ async function main() {
   });
   bootSplashRef = bootSplash;
 
-  bootSplash.setStage(18, 'INITIALIZING WEBGL2 PIPELINE');
+  bootSplash.setStage(16, 'INITIALIZING WEBGL2 & OPFS STORAGE');
   await nextFrame();
+  await storage.init().catch(() => {});
   const gl = createGL(gameCanvas);
 
-  bootSplash.setStage(42, 'FORGING PROCEDURAL 3D ARSENAL');
+  bootSplash.setStage(34, 'FORGING PROCEDURAL 3D ARSENAL');
   await nextFrame();
   const models = createModelLibrary(gl, uploadMeshWithBounds);
 
-  bootSplash.setStage(64, 'COMPILING CEL-SHADED & GI SHADERS');
+  bootSplash.setStage(48, 'COMPILING CEL-SHADED & GI SHADERS');
   await nextFrame();
-  renderer = new ComicRenderer(gameCanvas, models);
+  renderer = await ComicRenderer.createAsync(gameCanvas, models, {
+    hdrEnabled: settings.hdrEnabled,
+    liveSignageEnabled: settings.liveSignageEnabled,
+    onProgress: ({ completed, total, ratio, key }) => {
+      const pct = 48 + Math.round((ratio ?? completed / Math.max(1, total)) * 34);
+      const label = key
+        ? `COMPILING SHADER · ${String(key).toUpperCase()} (${completed}/${total})`
+        : `COMPILING CEL-SHADED & GI SHADERS (${completed}/${total})`;
+      bootSplash.setStage(pct, label);
+    },
+  });
   applySettings();
 
   let dialogs = null;
@@ -440,6 +585,7 @@ async function main() {
 
   const openSettingsModal = () => {
     dialogsRef?.openSettings(settings, { currentlyPaused: uiState.paused });
+    void localAi.getStatus().then((st) => dialogsRef?.setLocalAiStatus?.(st));
     audio.playClick();
   };
 
@@ -526,7 +672,63 @@ async function main() {
     audio.playClick();
   };
 
+  const triggerAiBanter = (faction, event, context = {}, { bypassCooldown = false } = {}) => {
+    if (!settings.localAiEnabled) return;
+    const fac = faction || sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
+    void localAi.generateFactionBanter({ faction: fac, event, context, bypassCooldown }).then((res) => {
+      if (!res?.text) return;
+      if (!sim || sim.gameOver || dialogsRef?.isAnyModalOpen?.()) return;
+      holoComms.showTransmission({
+        faction: res.faction || fac,
+        title: `${(res.callsign || 'COMMAND').toUpperCase()} // COMMS`,
+        subtitle: res.text,
+        durationMs: 3600,
+        severity: event === 'yard_breach' ? 'critical' : 'normal',
+      });
+    });
+  };
+
+  const replayBarEl = document.getElementById('replay-playback-bar');
+  const replayLabelEl = document.getElementById('replay-playback-label');
+  const btnReplayToggle = document.getElementById('btn-replay-toggle');
+  const btnReplayExit = document.getElementById('btn-replay-exit');
+
+  const syncReplayBarUi = () => {
+    const pb = replayManager.playback;
+    const active = Boolean(pb);
+    if (replayBarEl) replayBarEl.hidden = !active;
+    if (!active || !pb) return;
+    const st = pb.getState();
+    const fmt = (sec) => {
+      const s = Math.max(0, Math.floor(sec || 0));
+      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    };
+    if (replayLabelEl) {
+      replayLabelEl.textContent = `REPLAY ${st.speed}× · ${fmt(st.elapsedSec)} / ${fmt(st.totalSec)}`;
+    }
+    if (btnReplayToggle) {
+      btnReplayToggle.textContent = st.ended ? 'RESTART' : st.playing && !st.paused ? 'PAUSE' : 'PLAY';
+    }
+    if (replayBarEl) {
+      for (const b of replayBarEl.querySelectorAll('[data-replay-speed]')) {
+        const activeSpd = Number(b.dataset.replaySpeed) === st.speed;
+        b.classList.toggle('active', activeSpd);
+        b.setAttribute('aria-pressed', String(activeSpd));
+      }
+    }
+  };
+
+  const stopReplayPlayback = () => {
+    if (!replayManager.playback) return;
+    replayManager.stopPlayback();
+    syncReplayBarUi();
+    syncWakeLockWanted();
+  };
+
   const startSkirmish = (opts = {}) => {
+    if (!opts.isReplay) {
+      stopReplayPlayback();
+    }
     const mapId = opts.mapId || opts.map || currentMatchOpts.mapId || currentMatchOpts.map || 'rustbasin';
     const localTeam = Number.isInteger(opts.localTeam) ? opts.localTeam : 0;
     const isNetClient = Boolean(opts.isNetClient);
@@ -568,7 +770,7 @@ async function main() {
     };
 
     currentMatchOpts = { ...matchConfig };
-    if (!opts.isMultiplayer) {
+    if (!opts.isMultiplayer && !opts.isReplay) {
       dialogs.setSkirmishOptions(currentMatchOpts);
     }
 
@@ -577,7 +779,7 @@ async function main() {
       ...matchConfig,
       dayNightEnabled: settings.dayNightEnabled,
       weatherEnabled: settings.weatherEnabled,
-      enableAI: !isNetClient,
+      enableAI: opts.isReplay ? false : !isNetClient,
       localTeam,
       isNetClient,
     });
@@ -588,6 +790,9 @@ async function main() {
     minimap.invalidateTerrain();
     hud.setFactionTheme(resolvedPlayerFaction);
     audio.setLocalFaction?.(resolvedPlayerFaction);
+    audio.resetMixAfterDefeat?.();
+    holoComms.resetDefeatOverlay?.();
+    holoComms.clearYardDamage?.();
     try {
       const bakedIcons = renderer.bakeFactionIcons?.(resolvedPlayerFaction);
       if (bakedIcons) {
@@ -610,11 +815,32 @@ async function main() {
     input.resetInputState?.();
 
     endgameShown = false;
+    defeatSequencePending = false;
+    lastYardHpRatio = 1.0;
     accumulator = 0;
     lastAudioSeq = 0;
     lastAlertTime = -1;
     lastReadyBuilding = null;
     harvCycleIdx = 0;
+
+    if (!opts.isReplay) {
+      replayManager.startRecording({
+        mapId,
+        seed: map?.seed ?? mapSeed,
+        procedural,
+        matchConfig,
+        teams: (sim.teams || []).map((t) => ({
+          id: t.id,
+          faction: t.faction,
+          allianceTeam: t.allianceTeam,
+          colorIndex: t.colorIndex,
+          isHuman: Boolean(t.isHuman),
+        })),
+        localTeam: resolvedLocalTeam,
+        mutators,
+        startingCredits,
+      });
+    }
 
     // Center camera on local player's Construction Yard
     const spawn = sim.map?.spawns?.[resolvedLocalTeam] || sim.map?.spawns?.[0];
@@ -631,7 +857,12 @@ async function main() {
     uiState.hoveredMapObject = null;
     if (!opts.startPaused) {
       pushMatchHistoryGuard();
+      if (!opts.isReplay) {
+        triggerAiBanter(resolvedPlayerFaction, 'match_start', { mapId });
+      }
     }
+    syncWebMcp();
+    syncWakeLockWanted();
     music.setContext({
       mode: opts.startPaused ? 'menu' : 'ambient',
       mapId,
@@ -650,11 +881,146 @@ async function main() {
     }
   };
 
-  const loadAutosavePayload = () => {
+  const buildSavePayload = () => {
+    if (!sim || typeof sim.serializeState !== 'function') return null;
+    const mapId = currentMatchOpts.mapId || currentMatchOpts.map || sim.map?.id || 'rustbasin';
+    const mapName = MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : sim.map?.name || mapId);
+    const localTeam = getLocalTeam();
+    const factionId = sim.teams?.[localTeam]?.faction || currentMatchOpts.playerFaction || 'ironbloom';
+    const factionName = FACTIONS[factionId]?.name || factionId;
+    let p0Bldgs = 0;
+    let p0Units = 0;
+    for (const b of sim.buildings || []) {
+      if (b && !b.dead && b.hp > 0 && b.team === localTeam) p0Bldgs++;
+    }
+    for (const u of sim.units || []) {
+      if (u && !u.dead && u.hp > 0 && u.team === localTeam) p0Units++;
+    }
+    return {
+      v: 1,
+      savedAt: Date.now(),
+      matchConfig: { ...currentMatchOpts },
+      camera: {
+        x: camera.targetX,
+        z: camera.targetZ,
+        yaw: camera.yaw,
+        pitch: camera.pitch,
+        height: camera.height,
+        zoom: camera.height,
+      },
+      sim: sim.serializeState(),
+      summary: {
+        mapId,
+        mapName,
+        factionName,
+        elapsedSec: Math.round(sim.time || 0),
+        buildings: p0Bldgs,
+        units: p0Units,
+      },
+    };
+  };
+
+  const restoreSavedPayload = (saved) => {
+    if (!saved || saved.v !== 1 || !saved.sim || !saved.matchConfig) {
+      return false;
+    }
+    stopReplayPlayback();
+    const cfg = saved.matchConfig || {};
+    const mapId = cfg.mapId || cfg.map || 'rustbasin';
+    const procedural = cfg.procedural ? { ...cfg.procedural } : null;
+    const mapSeed = cfg.procedural?.seed ?? cfg.seed ?? 1337;
+    const map = generateMap(mapId, mapSeed, procedural || undefined);
+
+    sim = new Simulation(map, {
+      ...cfg,
+      mapId,
+      procedural,
+      seed: mapSeed,
+      enableAI: true,
+    });
+
+    if (typeof sim.restoreState === 'function') {
+      sim.restoreState(saved.sim);
+    }
+
+    currentMatchOpts = { ...cfg, mapId, map: mapId, procedural, seed: mapSeed };
+    dialogs.setSkirmishOptions(currentMatchOpts);
+
+    const resolvedPlayerFaction = sim.teams?.[0]?.faction || cfg.playerFaction || 'ironbloom';
+    renderer.initMap(sim.map);
+    minimap.invalidateTerrain();
+    hud.setFactionTheme(resolvedPlayerFaction);
+    audio.setLocalFaction?.(resolvedPlayerFaction);
+    audio.resetMixAfterDefeat?.();
+    holoComms.resetDefeatOverlay?.();
+    holoComms.clearYardDamage?.();
     try {
-      const raw = window.localStorage?.getItem(AUTOSAVE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
+      const bakedIcons = renderer.bakeFactionIcons?.(resolvedPlayerFaction);
+      if (bakedIcons) {
+        hud.setFactionIcons?.(bakedIcons);
+        dialogs.setFactionIcons?.(bakedIcons);
+      }
+    } catch (err) {
+      console.warn('Icon bake failed:', err);
+    }
+
+    uiState.selectedIds = [];
+    uiState.mode = 'normal';
+    uiState.placement = { active: false, type: null, tx: 0, tz: 0, valid: false };
+    uiState.marquee.active = false;
+    uiState.unitToGroup.clear();
+    uiState.orderMarkers.length = 0;
+    input.groups.clear();
+
+    endgameShown = Boolean(sim.gameOver);
+    defeatSequencePending = false;
+    lastYardHpRatio = 1.0;
+    accumulator = 0;
+    autosaveAccum = 0;
+    lastAudioSeq = sim.audioEvents?.length || 0;
+    lastAlertTime = sim.time || -1;
+    lastReadyBuilding = sim.teams?.[0]?.readyBuilding || null;
+    harvCycleIdx = 0;
+
+    if (saved.camera) {
+      const cx = Number.isFinite(saved.camera.x) ? saved.camera.x : camera.targetX;
+      const cz = Number.isFinite(saved.camera.z) ? saved.camera.z : camera.targetZ;
+      const cyaw = Number.isFinite(saved.camera.yaw) ? saved.camera.yaw : camera.defaultYaw;
+      const ch = Number.isFinite(saved.camera.height ?? saved.camera.zoom)
+        ? (saved.camera.height ?? saved.camera.zoom)
+        : camera.height;
+      camera.targetX = cx;
+      camera.goalTargetX = cx;
+      camera.targetZ = cz;
+      camera.goalTargetZ = cz;
+      camera.yaw = cyaw;
+      camera.goalYaw = cyaw;
+      camera.height = clamp(ch, camera.minHeight, camera.maxHeight);
+      camera.goalHeight = camera.height;
+      camera.updateMatrices();
+    }
+
+    dialogs._wasPausedBeforeModal = false;
+    dialogs.closeAll();
+    dialogs.hasActiveMatch = true;
+    document.body?.classList?.remove('in-lobby');
+    dialogs.setAutosaveInfo?.(null);
+    setPaused(false);
+    pushMatchHistoryGuard();
+    syncWebMcp();
+    lastCataclysmMusic = false;
+    music.setContext({
+      mode: 'ambient',
+      mapId,
+      factionId: resolvedPlayerFaction,
+      mapSeed: map?.seed ?? mapSeed,
+    });
+    return true;
+  };
+
+  const loadAutosavePayload = async () => {
+    try {
+      const parsed = await storage.loadAutosave();
       if (!parsed || parsed.v !== 1 || !parsed.sim || !parsed.matchConfig || !parsed.summary) {
         return null;
       }
@@ -664,164 +1030,154 @@ async function main() {
     }
   };
 
-  const getAutosaveSummary = () => {
-    const saved = loadAutosavePayload();
+  const getAutosaveSummary = async () => {
+    const saved = await loadAutosavePayload();
     return saved ? { ...saved.summary, savedAt: saved.savedAt } : null;
   };
 
   const clearAutosave = () => {
-    try {
-      window.localStorage?.removeItem(AUTOSAVE_KEY);
-    } catch {
-      // Ignore storage failures
-    }
+    void storage.deleteSlot('autosave').catch(() => {});
     dialogsRef?.setAutosaveInfo?.(null);
   };
 
   const saveAutosave = () => {
-    if (netSession.isOnline()) return false;
+    if (netSession.isOnline() || replayManager.playback) return false;
     if (!sim || sim.gameOver || sim.winner != null) return false;
-    if (typeof sim.serializeState !== 'function') return false;
-    try {
-      const mapId = currentMatchOpts.mapId || currentMatchOpts.map || sim.map?.id || 'rustbasin';
-      const mapName = MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : sim.map?.name || mapId);
-      const factionId = sim.teams?.[0]?.faction || currentMatchOpts.playerFaction || 'ironbloom';
-      const factionName = FACTIONS[factionId]?.name || factionId;
-      let p0Bldgs = 0;
-      let p0Units = 0;
-      for (const b of sim.buildings || []) {
-        if (b && !b.dead && b.hp > 0 && b.team === 0) p0Bldgs++;
+    const payload = buildSavePayload();
+    if (!payload) return false;
+    void storage.saveAutosave(payload).then((res) => {
+      if (res && !res.ok && res.errorCode === 'QuotaExceededError') {
+        hudRef?.showToast?.('Storage quota exceeded — autosave skipped', 3000);
       }
-      for (const u of sim.units || []) {
-        if (u && !u.dead && u.hp > 0 && u.team === 0) p0Units++;
-      }
-      const summary = {
-        mapName,
-        factionName,
-        elapsedSec: Math.round(sim.time || 0),
-        buildings: p0Bldgs,
-        units: p0Units,
-      };
-      const payload = {
-        v: 1,
-        savedAt: Date.now(),
-        matchConfig: { ...currentMatchOpts },
-        camera: {
-          x: camera.targetX,
-          z: camera.targetZ,
-          yaw: camera.yaw,
-          pitch: camera.pitch,
-          height: camera.height,
-          zoom: camera.height,
-        },
-        sim: sim.serializeState(),
-        summary,
-      };
-      window.localStorage?.setItem(AUTOSAVE_KEY, JSON.stringify(payload));
-      return true;
-    } catch {
-      return false;
-    }
+    });
+    return true;
   };
 
-  const resumeAutosave = () => {
-    const saved = loadAutosavePayload();
+  const resumeAutosave = async () => {
+    const saved = await loadAutosavePayload();
     if (!saved) {
       clearAutosave();
       return false;
     }
     try {
-      const cfg = saved.matchConfig || {};
-      const mapId = cfg.mapId || cfg.map || 'rustbasin';
-      const procedural = cfg.procedural ? { ...cfg.procedural } : null;
-      const mapSeed = cfg.procedural?.seed ?? cfg.seed ?? 1337;
-      const map = generateMap(mapId, mapSeed, procedural || undefined);
-
-      sim = new Simulation(map, {
-        ...cfg,
-        mapId,
-        procedural,
-        seed: mapSeed,
-        enableAI: true,
-      });
-
-      if (typeof sim.restoreState === 'function') {
-        sim.restoreState(saved.sim);
-      }
-
-      currentMatchOpts = { ...cfg, mapId, map: mapId, procedural, seed: mapSeed };
-      dialogs.setSkirmishOptions(currentMatchOpts);
-
-      const resolvedPlayerFaction = sim.teams?.[0]?.faction || cfg.playerFaction || 'ironbloom';
-      renderer.initMap(sim.map);
-      minimap.invalidateTerrain();
-      hud.setFactionTheme(resolvedPlayerFaction);
-      audio.setLocalFaction?.(resolvedPlayerFaction);
-      try {
-        const bakedIcons = renderer.bakeFactionIcons?.(resolvedPlayerFaction);
-        if (bakedIcons) {
-          hud.setFactionIcons?.(bakedIcons);
-          dialogs.setFactionIcons?.(bakedIcons);
-        }
-      } catch (err) {
-        console.warn('Icon bake failed:', err);
-      }
-
-      uiState.selectedIds = [];
-      uiState.mode = 'normal';
-      uiState.placement = { active: false, type: null, tx: 0, tz: 0, valid: false };
-      uiState.marquee.active = false;
-      uiState.unitToGroup.clear();
-      uiState.orderMarkers.length = 0;
-      input.groups.clear();
-
-      endgameShown = Boolean(sim.gameOver);
-      accumulator = 0;
-      autosaveAccum = 0;
-      lastAudioSeq = sim.audioEvents?.length || 0;
-      lastAlertTime = sim.time || -1;
-      lastReadyBuilding = sim.teams?.[0]?.readyBuilding || null;
-      harvCycleIdx = 0;
-
-      if (saved.camera) {
-        const cx = Number.isFinite(saved.camera.x) ? saved.camera.x : camera.targetX;
-        const cz = Number.isFinite(saved.camera.z) ? saved.camera.z : camera.targetZ;
-        const cyaw = Number.isFinite(saved.camera.yaw) ? saved.camera.yaw : camera.defaultYaw;
-        const ch = Number.isFinite(saved.camera.height ?? saved.camera.zoom)
-          ? (saved.camera.height ?? saved.camera.zoom)
-          : camera.height;
-        camera.targetX = cx;
-        camera.goalTargetX = cx;
-        camera.targetZ = cz;
-        camera.goalTargetZ = cz;
-        camera.yaw = cyaw;
-        camera.goalYaw = cyaw;
-        camera.height = clamp(ch, camera.minHeight, camera.maxHeight);
-        camera.goalHeight = camera.height;
-        camera.updateMatrices();
-      }
-
-      dialogs._wasPausedBeforeModal = false;
-      dialogs.closeAll();
-      dialogs.hasActiveMatch = true;
-      document.body?.classList?.remove('in-lobby');
-      dialogs.setAutosaveInfo?.(null);
-      setPaused(false);
-      pushMatchHistoryGuard();
-      lastCataclysmMusic = false;
-      music.setContext({
-        mode: 'ambient',
-        mapId,
-        factionId: resolvedPlayerFaction,
-        mapSeed: map?.seed ?? mapSeed,
-      });
-      return true;
+      return restoreSavedPayload(saved);
     } catch (err) {
       console.error('Failed to resume autosave:', err);
       clearAutosave();
       return false;
     }
   };
+
+  const refreshSavesDialog = async () => {
+    const [slots, replays] = await Promise.all([
+      storage.listSlots({ includeEmpty: true }).catch(() => []),
+      storage.listReplays().catch(() => []),
+    ]);
+    dialogsRef?.renderSavesAndReplays?.({
+      backendInfo: storage.getBackendInfo(),
+      slots,
+      replays,
+      hasActiveMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch && !replayManager.playback),
+      playbackState: replayManager.playback ? replayManager.playback.getState() : { speed: currentReplaySpeed },
+    });
+  };
+
+  const startReplayPlayback = (replayData) => {
+    const hdr = replayData?.header || {};
+    const mapId = hdr.mapId || 'rustbasin';
+    const seed = hdr.seed ?? 1337;
+    const matchCfg = {
+      ...(hdr.matchConfig || {}),
+      mapId,
+      seed,
+      procedural: hdr.procedural || null,
+      localTeam: hdr.localTeam ?? 0,
+      isReplay: true,
+      startPaused: false,
+    };
+    bootSplash?.skipImmediate();
+    dialogs._wasPausedBeforeModal = false;
+    dialogs.closeAll();
+    dialogs.hasActiveMatch = true;
+    document.body?.classList?.remove('in-lobby');
+    startSkirmish(matchCfg);
+    const pb = replayManager.loadReplay(replayData, {
+      sim,
+      autoPlay: true,
+      speed: currentReplaySpeed,
+      onEnded: () => {
+        syncReplayBarUi();
+        syncWakeLockWanted();
+        hudRef?.showToast?.('Replay playback finished', 2600);
+      },
+    });
+    setPaused(false);
+    syncReplayBarUi();
+    syncWakeLockWanted();
+    hudRef?.showToast?.(`Playing .malfreplay (${pb.getSpeed()}×)`, 2400);
+  };
+
+  const exportCurrentReplay = async () => {
+    if (!replayManager.isRecording() && replayManager.getCommandCount() === 0 && !replayManager.playback) {
+      hudRef?.showToast?.('No match recording available yet', 2200);
+      return;
+    }
+    try {
+      const data = replayManager.playback ? replayManager.playback.replay : replayManager.getReplayData();
+      if (sim && !replayManager.playback) {
+        data.totalTicks = Math.max(data.totalTicks || 0, sim.tick || 0);
+      }
+      const bytes = await replayManager.exportReplayBytes(data);
+      const blob = new Blob([bytes], { type: 'application/gzip' });
+      const mapId = data.header?.mapId || 'skirmish';
+      const replayId = `replay-${mapId}-${Date.now()}`;
+      await storage.saveReplay(replayId, bytes, {
+        mapName: MAPS[mapId]?.name || mapId,
+        totalTicks: data.totalTicks || 0,
+        commandCount: data.commands?.length || 0,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `malfuture-${mapId}-${new Date().toISOString().slice(0, 10)}.malfreplay`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      hudRef?.showToast?.(`Exported .malfreplay (${(bytes.byteLength / 1024).toFixed(1)} KB)`, 2600);
+      void refreshSavesDialog();
+    } catch (err) {
+      hudRef?.showToast?.(`Replay export failed: ${err?.message || err}`, 3200);
+    }
+  };
+
+  btnReplayToggle?.addEventListener('click', () => {
+    const pb = replayManager.playback;
+    if (!pb) return;
+    if (pb.ended) {
+      startReplayPlayback(pb.replay);
+    } else {
+      pb.togglePause();
+      syncReplayBarUi();
+      syncWakeLockWanted();
+    }
+    audio.playClick();
+  });
+  btnReplayExit?.addEventListener('click', () => {
+    stopReplayPlayback();
+    setPaused(true);
+    dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+    audio.playClick();
+  });
+  replayBarEl?.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('[data-replay-speed]');
+    if (!btn) return;
+    const speed = Number(btn.dataset.replaySpeed) || 1;
+    currentReplaySpeed = speed;
+    replayManager.setPlaybackSpeed(speed);
+    syncReplayBarUi();
+    audio.playClick();
+  });
 
   const triggerProductionClick = (kind, type, event = null) => {
     if (!sim) return;
@@ -1089,11 +1445,114 @@ async function main() {
     onSurrender: handleSurrender,
     onResumeAutosave: () => {
       unlockAudio();
-      resumeAutosave();
+      void resumeAutosave();
     },
     onDiscardAutosave: () => {
       clearAutosave();
       audio.playClick();
+    },
+    onDownloadLocalAi: async () => {
+      dialogs.setLocalAiStatus?.({
+        statusLabel: 'Downloading 0%',
+        downloading: true,
+        supported: true,
+        availability: 'downloading',
+      });
+      const res = await localAi.downloadModel({
+        onProgress: (ratio) => {
+          dialogs.setLocalAiStatus?.({
+            statusLabel: `Downloading ${Math.round((ratio || 0) * 100)}%`,
+            downloading: true,
+            supported: true,
+            availability: 'downloading',
+          });
+        },
+      });
+      const status = await localAi.getStatus();
+      dialogs.setLocalAiStatus?.(status);
+      if (res?.ok) {
+        hudRef?.showToast?.('On-Device AI model ready', 2400);
+      } else if (res?.error) {
+        hudRef?.showToast?.(res.error, 3200);
+      }
+    },
+    onOpenSaves: async () => {
+      await refreshSavesDialog();
+      dialogs.openSavesDialog(
+        {
+          backendInfo: storage.getBackendInfo(),
+          slots: await storage.listSlots({ includeEmpty: true }).catch(() => []),
+          replays: await storage.listReplays().catch(() => []),
+          hasActiveMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch && !replayManager.playback),
+          playbackState: replayManager.playback ? replayManager.playback.getState() : { speed: currentReplaySpeed },
+        },
+        { currentlyPaused: uiState.paused }
+      );
+    },
+    onSaveSlot: async (slotId) => {
+      const payload = buildSavePayload();
+      if (!payload) return;
+      const res = await storage.saveSlot(slotId, payload);
+      if (res?.ok) {
+        hudRef?.showToast?.(`Saved match to ${slotId.toUpperCase()}`, 2200);
+      } else {
+        hudRef?.showToast?.(res?.error || 'Failed to save slot', 3000);
+      }
+      await refreshSavesDialog();
+    },
+    onLoadSlot: async (slotId) => {
+      unlockAudio();
+      const saved = await storage.loadSlot(slotId);
+      if (saved && restoreSavedPayload(saved)) {
+        hudRef?.showToast?.(`Loaded ${slotId.toUpperCase()}`, 2200);
+      } else {
+        hudRef?.showToast?.(`Slot ${slotId.toUpperCase()} is empty or invalid`, 2400);
+      }
+    },
+    onDeleteSlot: async (slotId) => {
+      await storage.deleteSlot(slotId);
+      await refreshSavesDialog();
+    },
+    onExportReplay: () => {
+      void exportCurrentReplay();
+    },
+    onImportReplay: async (file) => {
+      try {
+        const replayData = await replayManager.importReplayData(file);
+        const bytes = await replayManager.exportReplayBytes(replayData);
+        const mapId = replayData.header?.mapId || 'skirmish';
+        await storage.saveReplay(`import-${mapId}-${Date.now()}`, bytes, {
+          mapName: MAPS[mapId]?.name || mapId,
+          totalTicks: replayData.totalTicks || 0,
+          commandCount: replayData.commands?.length || 0,
+        });
+        startReplayPlayback(replayData);
+      } catch (err) {
+        hudRef?.showToast?.(`Invalid .malfreplay file: ${err?.message || err}`, 3400);
+      }
+    },
+    onPlayStoredReplay: async (replayId) => {
+      try {
+        const bytes = await storage.loadReplay(replayId);
+        if (!bytes) {
+          hudRef?.showToast?.('Replay data not found', 2400);
+          return;
+        }
+        const replayData = await replayManager.importReplayData(bytes);
+        startReplayPlayback(replayData);
+      } catch (err) {
+        hudRef?.showToast?.(`Failed to load replay: ${err?.message || err}`, 3200);
+      }
+    },
+    onDeleteStoredReplay: async (replayId) => {
+      await storage.deleteReplay(replayId);
+      await refreshSavesDialog();
+    },
+    onReplaySpeedChange: (speed) => {
+      currentReplaySpeed = speed;
+      replayManager.setPlaybackSpeed(speed);
+      syncReplayBarUi();
+      void refreshSavesDialog();
     },
     onReplay: (opts) => {
       unlockAudio();
@@ -1229,8 +1688,11 @@ async function main() {
       music.previewFaction(faction);
     },
     onPauseChange: (paused) => {
-      if (netSession.isOnline()) return;
-      setPaused(paused);
+      if (!netSession.isOnline()) {
+        setPaused(paused);
+      }
+      syncWebMcp();
+      syncWakeLockWanted();
     },
     onUiClick: () => audio.playClick(),
     onSettingsChange: (patch) => applySettings(patch),
@@ -1266,13 +1728,36 @@ async function main() {
   netSession.onStatusChange = () => {
     dialogs.syncMultiplayerState?.(buildUiNetState());
     updateHudNetStatus();
+    syncWakeLockWanted();
   };
   netSession.onChat = (msg) => {
-    dialogs.appendMultiplayerChat?.(msg);
+    const lineEl = dialogs.appendMultiplayerChat?.(msg);
     hudRef?.appendChatMessage?.(msg);
+    if (
+      settings.localAiEnabled &&
+      msg &&
+      msg.scope !== 'system' &&
+      msg.text &&
+      msg.senderPeerId !== netSession.localPeerId
+    ) {
+      void localAi.detectAndTranslate(msg.text, 'en').then((res) => {
+        if (res?.translated && res.translated !== msg.text) {
+          if (lineEl) {
+            dialogs.updateMultiplayerChatTranslation?.(lineEl, res);
+          }
+          hudRef?.appendChatMessage?.({
+            ...msg,
+            text: `${res.translated} [${(res.sourceLang || 'AI').toUpperCase()}→EN]`,
+          });
+        }
+      });
+    }
   };
   netSession.onCommand = (teamIndex, cmd, payload) => {
     if (sim && netSession.isHost()) {
+      if (replayManager.isRecording()) {
+        replayManager.recordCommand(sim.tick, teamIndex, cmd, payload);
+      }
       sim.executeNetCommand?.(teamIndex, cmd, payload);
     }
   };
@@ -1807,11 +2292,224 @@ async function main() {
     return dispatchCommand(cmd, payload);
   };
 
+  const handleVoiceCommand = (cmd) => {
+    if (!cmd) return false;
+    const localTeam = getLocalTeam();
+    const localFaction = sim?.teams?.[localTeam]?.faction || 'ironbloom';
+    let ok = true;
+    switch (cmd.action) {
+      case 'selectAllArmy':
+        selectAllArmy();
+        break;
+      case 'findIdleHarvester':
+        if (sim && inputRef?.cycleIdleWorker) inputRef.cycleIdleWorker(sim);
+        else jumpToHarvester();
+        break;
+      case 'findIdleCombat':
+        if (sim && inputRef?.cycleIdleCombatUnit) inputRef.cycleIdleCombatUnit(sim);
+        else selectAllArmy();
+        break;
+      case 'selectGroup':
+        if (sim && cmd.params?.group) inputRef?._recallGroup?.(sim, cmd.params.group);
+        else ok = false;
+        break;
+      case 'cameraHome':
+        jumpToHomeYard();
+        break;
+      case 'cameraAlert':
+        jumpToAlert();
+        break;
+      case 'cameraBookmark':
+        if (cmd.params?.slot) inputRef?.jumpToCameraBookmark?.(cmd.params.slot);
+        else ok = false;
+        break;
+      case 'attackMove':
+        uiState.placement.active = false;
+        uiState.mode = 'attackMove';
+        break;
+      case 'stop': {
+        if (!sim) {
+          ok = false;
+          break;
+        }
+        const ids = sim.units
+          .filter((u) => u && u.hp > 0 && u.team === localTeam && uiState.selectedIds.includes(u.id))
+          .map((u) => u.id);
+        if (ids.length > 0) {
+          if (!dispatchCommand('stop', { unitIds: ids })) sim.issueStop?.(ids);
+        } else {
+          ok = false;
+        }
+        break;
+      }
+      case 'retreat': {
+        if (!sim) {
+          ok = false;
+          break;
+        }
+        const ids = sim.units
+          .filter((u) => u && u.hp > 0 && u.team === localTeam && uiState.selectedIds.includes(u.id))
+          .map((u) => u.id);
+        const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
+        const sp = sim.map?.spawns?.[localTeam] || sim.map?.spawns?.[0];
+        const rx = yard ? yard.x : sp ? (sp.tx + 0.5) * TILE_SIZE : WORLD_SIZE * 0.2;
+        const rz = yard ? yard.z : sp ? (sp.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.8;
+        if (ids.length > 0) {
+          if (!dispatchCommand('move', { unitIds: ids, x: rx, z: rz, attackMove: false, queue: false })) {
+            sim.issueMove?.(ids, rx, rz, { attackMove: false, queue: false });
+          }
+        } else {
+          ok = false;
+        }
+        break;
+      }
+      case 'packOrDeploy':
+        ok = Boolean(handlePackYard() || handleDeployMcv());
+        break;
+      case 'build':
+        if (cmd.params?.type) triggerProductionClick('building', cmd.params.type);
+        else ok = false;
+        break;
+      case 'upgradeYard': {
+        const yard = sim?.buildings?.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
+        if (yard) {
+          if (!dispatchCommand('upgradeYard', { buildingId: yard.id })) {
+            sim.upgradeYard?.(localTeam, yard.id);
+          }
+        } else {
+          ok = false;
+        }
+        break;
+      }
+      case 'cancelBuild':
+        if (sim) {
+          if (!dispatchCommand('cancelBuild', { index: 0 })) sim.cancelProduction?.(localTeam, 'building', 0);
+        } else {
+          ok = false;
+        }
+        break;
+      case 'train': {
+        const count = Math.max(1, Math.min(5, Number(cmd.params?.count) || 1));
+        if (cmd.params?.type) {
+          for (let i = 0; i < count; i++) triggerProductionClick('unit', cmd.params.type);
+        } else {
+          ok = false;
+        }
+        break;
+      }
+      case 'power':
+        if (cmd.params?.powerId) activatePower(cmd.params.powerId);
+        else ok = false;
+        break;
+      case 'pause':
+        if (!netSession.isOnline()) setPaused(true);
+        else ok = false;
+        break;
+      case 'resume':
+        if (!netSession.isOnline()) setPaused(false);
+        else ok = false;
+        break;
+      case 'toggleMute':
+        toggleMute();
+        break;
+      case 'toggleMusic':
+        toggleMusicMute();
+        break;
+      case 'nextTrack':
+        nextMusicTrack();
+        break;
+      default:
+        ok = false;
+        break;
+    }
+    if (ok) {
+      audio.playAnnouncement?.('voice_cmd_ack', localFaction);
+      hudRef?.showToast?.(`VOICE: ${cmd.canonicalLabel || cmd.action}`, 1800);
+    } else {
+      audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+    }
+    return ok;
+  };
+
+  voiceCommander = new VoiceCommander({
+    enabled: settings.voiceCmdEnabled,
+    onCommand: handleVoiceCommand,
+    onUnrecognized: (transcript) => {
+      const localFaction = sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
+      audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+      if (transcript) {
+        hudRef?.showToast?.(`Voice unrecognized: "${transcript}"`, 1800);
+      }
+    },
+    onStatusChange: () => syncVoiceBtnUi(),
+  });
+
+  if (btnVoicePtt) {
+    btnVoicePtt.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      unlockAudio();
+      if (!settings.voiceCmdEnabled) {
+        applySettings({ voiceCmdEnabled: true });
+      }
+      voiceCommander.setPushToTalk(true);
+      syncVoiceBtnUi();
+    });
+    const endPtt = () => {
+      voiceCommander.setPushToTalk(false);
+      syncVoiceBtnUi();
+    };
+    btnVoicePtt.addEventListener('pointerup', endPtt);
+    btnVoicePtt.addEventListener('pointercancel', endPtt);
+    btnVoicePtt.addEventListener('pointerleave', () => {
+      if (voiceCommander.isListening()) {
+        voiceCommander.setPushToTalk(false);
+        syncVoiceBtnUi();
+      }
+    });
+  }
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!settings.voiceCmdEnabled || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code !== 'KeyV') return;
+      if (dialogs.isAnyModalOpen()) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      e.stopPropagation();
+      unlockAudio();
+      voiceCommander.setPushToTalk(true);
+      syncVoiceBtnUi();
+    },
+    true
+  );
+  window.addEventListener(
+    'keyup',
+    (e) => {
+      if (e.code !== 'KeyV' || !settings.voiceCmdEnabled) return;
+      voiceCommander.setPushToTalk(false);
+      syncVoiceBtnUi();
+    },
+    true
+  );
+
+  webMcp = new WebMcpBridge({
+    enabled: settings.webmcpEnabled,
+    getSim: () => sim,
+    getLocalTeam,
+    dispatchCommand: dispatchInputCommand,
+    isPaused: () => uiState.paused,
+    isOnline: () => netSession.isOnline(),
+    onAction: ({ label }) => hudRef?.showToast?.(`WebMCP: ${label}`, 2200),
+  });
+
   input = new InputController(gameCanvas, {
     camera,
     getSim: () => sim,
     uiState,
     audio,
+    nativeRtsControls: settings.nativeRtsControls,
+    onCursorChange: updateVirtualCursorEl,
     dispatchCommand: dispatchInputCommand,
     onPackOrDeploy: handlePackOrDeploy,
     onUiNotify: (msg) => hud.showToast?.(msg, 2600),
@@ -1848,16 +2546,18 @@ async function main() {
   inputRef = input;
   applySettings();
 
-  // Resize WebGL canvas cleanly based on Graphics Quality DPR
+  // Resize WebGL canvas cleanly based on Graphics Quality DPR + temporary PerfGovernor relief cap
   const syncCanvasSize = () => {
     if (gameCanvas.clientWidth < 2 || gameCanvas.clientHeight < 2) return;
     const baseDpr = window.devicePixelRatio || 1;
-    const dpr =
+    const baseQualityDpr =
       settings.quality === 'low'
         ? 0.75
         : settings.quality === 'medium'
           ? Math.min(baseDpr, 1.0)
           : Math.min(baseDpr, 2.0);
+    const reliefCap = renderer.getEffectiveDprCap?.();
+    const dpr = Number.isFinite(reliefCap) ? Math.max(0.5, baseQualityDpr * reliefCap) : baseQualityDpr;
     const w = Math.max(1, gameCanvas.clientWidth);
     const h = Math.max(1, gameCanvas.clientHeight);
     const pw = Math.max(1, Math.round(w * dpr));
@@ -1899,6 +2599,12 @@ async function main() {
     if (sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch) {
       saveAutosave();
     }
+    webMcp?.destroy?.();
+    voiceCommander?.destroy?.();
+    holoComms?.destroy?.();
+    perfGovernor?.destroy?.();
+    void wakeLock?.destroy?.();
+    localAi?.destroy?.();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch) {
@@ -1983,6 +2689,12 @@ async function main() {
               handledAlert = true;
             } else if (ev.cue === 'construction_complete') {
               handledBuildComplete = true;
+            } else if (ev.cue === 'relic_picked_up' || ev.cue === 'relic_secured' || ev.cue === 'enemy_relic') {
+              triggerAiBanter(fac, 'relic');
+            } else if (ev.cue === 'orbital_warning' || ev.cue === 'ion_storm') {
+              triggerAiBanter(fac, 'disaster', {
+                eventName: ev.cue === 'ion_storm' ? 'Ion Storm' : 'Orbital Re-entry',
+              });
             }
             break;
           }
@@ -2033,6 +2745,7 @@ async function main() {
           case 'power':
             audio.playPower?.(ev.cue || ev.powerId, wx, wz, fac);
             music.notifyCombat(3.5, true);
+            triggerAiBanter(fac, 'superweapon', { powerId: ev.powerId || ev.cue });
             break;
           case 'radar_ping':
             audio.playRadarPing?.(ev.pingKind || 'enemy', fac);
@@ -2090,8 +2803,22 @@ async function main() {
             music.notifyCombat(2.2, true);
             break;
           case 'factory_sabotaged':
+            audio.playAlert?.(fac);
+            break;
           case 'diplomacy_changed':
+            audio.playAlert?.(fac);
+            triggerAiBanter(fac, 'setDiplomacy', {
+              target: `Team ${(ev.targetTeam ?? 0) + 1}`,
+              stance: ev.stance || 'hostile',
+            });
+            break;
           case 'bounty_posted':
+            audio.playAlert?.(fac);
+            triggerAiBanter(fac, 'postBounty', {
+              target: `Team ${(ev.targetTeam ?? 0) + 1}`,
+              amount: ev.amount || 500,
+            });
+            break;
           case 'bounty_claimed':
             audio.playAlert?.(fac);
             break;
@@ -2383,11 +3110,26 @@ async function main() {
       metrics.fps = metrics.fps * 0.9 + instFps * 0.1;
     }
 
+    perfGovernor.recordFrameMs(rawDt * 1000);
+    const relief = perfGovernor.getReliefState();
+    metrics.perfGovernor = relief;
+    renderer.setPerfRelief({
+      level: relief.level,
+      dprCap: relief.dprScale,
+      maxParticles: Math.round(160 * relief.particleScale),
+      maxPointLights: relief.maxPointLights,
+      disableRtGi: !relief.allowRtGi,
+      shadowSkip: relief.shadowCadence,
+      trimAmbientFx: relief.level > 0,
+    });
+
     syncCanvasSize();
     input.update(rawDt);
     camera.update(rawDt);
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
+    audio.update(rawDt);
     music.update(rawDt);
+    holoComms.renderFrame(rawDt);
 
     metrics.camX = camera.targetX;
     metrics.camZ = camera.targetZ;
@@ -2395,13 +3137,21 @@ async function main() {
 
     const simT0 = performance.now();
     if (sim && !uiState.paused && !sim.gameOver) {
-      if (netSession.isGuest()) {
+      if (replayManager.playback) {
+        const stepped = replayManager.updatePlayback(rawDt, sim);
+        if (stepped.length > 0) {
+          consumeSelectionSwaps();
+          dispatchAudioCues();
+        }
+        syncReplayBarUi();
+      } else if (netSession.isGuest()) {
         sim.stepNetClient?.(rawDt);
         dispatchAudioCues();
       } else {
         accumulator += rawDt * (netSession.isOnline() ? 1 : uiState.simSpeed || 1);
         while (accumulator >= SIM_DT) {
           sim.step(SIM_DT);
+          replayManager.advanceTick(sim.tick);
           accumulator -= SIM_DT;
         }
         consumeSelectionSwaps();
@@ -2427,6 +3177,31 @@ async function main() {
           }
         }
       }
+
+      // Track local Construction Yard damage for holo-comms glitches & voice alerts
+      const localTeam = getLocalTeam();
+      const localFaction = sim.teams?.[localTeam]?.faction || 'ironbloom';
+      const yard = (sim.buildings || []).find(
+        (b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard'
+      );
+      if (yard) {
+        const maxHp = Math.max(1, yard.maxHp || BUILDINGS.yard?.hp || 2000);
+        const hpRatio = clamp(yard.hp / maxHp, 0, 1);
+        if (hpRatio < lastYardHpRatio - 0.005) {
+          holoComms.notifyYardDamage(hpRatio, { faction: localFaction });
+          if (hpRatio <= 0.25 && lastYardHpRatio > 0.25) {
+            audio.playAnnouncement?.('yard_critical', localFaction);
+          } else if (hpRatio <= 0.75 && lastYardHpRatio > 0.75) {
+            audio.playAnnouncement?.('yard_under_attack', localFaction);
+          }
+          if (hpRatio <= 0.5 && lastYardHpRatio > 0.5) {
+            triggerAiBanter(localFaction, 'yard_breach', { hpRatio });
+          }
+        } else if (hpRatio >= 0.99 && lastYardHpRatio < 0.99) {
+          holoComms.clearYardDamage();
+        }
+        lastYardHpRatio = hpRatio;
+      }
     }
     if (netSession.isOnline()) {
       mpStatusAccum += rawDt;
@@ -2437,14 +3212,17 @@ async function main() {
     }
     metrics.simMs = performance.now() - simT0;
 
-    if (sim && sim.gameOver && !endgameShown) {
-      endgameShown = true;
+    if (sim && sim.gameOver && !endgameShown && !defeatSequencePending) {
       if (!netSession.isOnline()) clearAutosave();
+      if (replayManager.isRecording()) {
+        replayManager.stopRecording(sim.tick);
+      }
       lastCataclysmMusic = false;
       music.setContext({ mode: 'ambient' });
       const localTeam = getLocalTeam();
       const st = sim.stats?.[localTeam] || sim.stats?.[0] || {};
       const playerTeamObj = sim.teams?.[localTeam];
+      const localFaction = playerTeamObj?.faction || 'ironbloom';
       const isVictory =
         sim.winner === localTeam ||
         Boolean(sim.isAllyTeam?.(localTeam, sim.winner)) ||
@@ -2454,9 +3232,10 @@ async function main() {
         relic_ascendance: 'SINGULARITY CORE VAULT ASCENDANCE COMPLETE',
         wonder_ascendance: 'STAGE 3 WONDER ASCENDANCE COMPLETE',
       };
-      dialogs.openEndgame({
+      const endgamePayload = {
         victory: isVictory,
         reason: victoryReasonMap[sim.victoryReason] || undefined,
+        canExportReplay: Boolean(!replayManager.playback && replayManager.getCommandCount() > 0),
         stats: {
           duration: sim.time,
           creditsHarvested: st.earned || st.harvested || 0,
@@ -2475,7 +3254,48 @@ async function main() {
           kills: sim.stats?.[t.id]?.kills || 0,
           unitsBuilt: sim.stats?.[t.id]?.unitsBuilt || 0,
         })),
-      });
+      };
+
+      const presentEndgame = () => {
+        if (endgameShown) return;
+        endgameShown = true;
+        defeatSequencePending = false;
+        syncWebMcp();
+        syncWakeLockWanted();
+        dialogs.openEndgame(endgamePayload);
+        if (settings.localAiEnabled) {
+          void localAi
+            .generateOrbitalDebrief({
+              victory: isVictory,
+              faction: localFaction,
+              mapName: MAPS[sim.map?.id || currentMatchOpts.mapId]?.name || sim.map?.id || 'Sector',
+              durationSec: sim.time || 0,
+              creditsHarvested: st.earned || st.harvested || 0,
+              unitsTrained: st.unitsBuilt || 0,
+              enemiesDestroyed: st.kills || 0,
+              buildingsBuilt: st.buildingsBuilt || 0,
+              unitsLost: st.unitsLost || 0,
+            })
+            .then((debrief) => {
+              if (dialogs.endgameDialog?.open) {
+                dialogs.setEndgameDebrief(debrief);
+              }
+            });
+        }
+      };
+
+      if (!isVictory && !replayManager.playback) {
+        defeatSequencePending = true;
+        audio.playAnnouncement?.('yard_lost', localFaction);
+        audio.fadeOutForDefeat?.(2.2);
+        holoComms.playSignalLossDefeat({
+          faction: localFaction,
+          durationMs: 2200,
+          onComplete: presentEndgame,
+        });
+      } else {
+        presentEndgame();
+      }
     }
 
     const renderT0 = performance.now();
@@ -2501,9 +3321,17 @@ async function main() {
       };
       const alpha = uiState.paused ? 1 : clamp(accumulator / SIM_DT, 0, 1);
 
+      renderer.updateSignageState?.(extractSignageStateFromSim(sim, renderer._envUniforms, timeSec));
       renderer.render(sim, camera, renderUiState, timeSec, alpha);
       minimap.render(sim, camera, sim.time ?? timeSec);
       hud.update(sim, uiState, metrics, music.getState());
+      if (uiState.showDebug && hud.debugText) {
+        const at = audio.getAudioTelemetry?.();
+        if (at) {
+          const lat = at.averageLatencyMs != null ? `${at.averageLatencyMs.toFixed(1)}ms` : 'n/a';
+          hud.debugText.textContent += `\nAUDIO: ${at.state || 'closed'} | VOICES: ${at.activeVoices}/${at.maxGlobalVoices} | SHED: L${at.shedLevel} | UNDERRUNS: ${at.underrunCount} | LAT: ${lat}`;
+        }
+      }
       hud.renderOverlay(sim, camera, uiState, timeSec);
     }
     metrics.renderMs = performance.now() - renderT0;
@@ -2520,8 +3348,9 @@ async function main() {
 
   // Stage 5: Calibrate audio, autosave banner, start render loop & open Skirmish Lobby after boot crossfade
   bootSplash.setStage(96, 'CALIBRATING AUDIO & COMMAND LOBBY');
-  const bootAutosave = getAutosaveSummary();
+  const bootAutosave = await getAutosaveSummary();
   dialogs.setAutosaveInfo?.(bootAutosave);
+  void localAi.getStatus().then((st) => dialogs.setLocalAiStatus?.(st));
   ensureFrameLoop();
   await nextFrame();
 
@@ -2534,6 +3363,16 @@ async function main() {
     dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
     if (joinParam) {
       dialogs.openMultiplayerJoin?.(joinParam);
+      const callsign = (dialogs.mpCallsignInput?.value || 'Commander').trim() || 'Commander';
+      void netSession
+        .join(joinParam, callsign)
+        .then(() => {
+          dialogs.syncMultiplayerState?.(buildUiNetState());
+          updateHudNetStatus();
+        })
+        .catch((err) => {
+          hudRef?.showToast?.(err?.message || `Unable to auto-join ${joinParam}`, 3600);
+        });
     }
   }
 }
@@ -2548,7 +3387,7 @@ function initApp() {
   if (urlEl) {
     const path = window.location.pathname !== '/' ? window.location.pathname : '';
     const displayUrl = `${window.location.host}${path}${window.location.search || ''}`;
-    urlEl.textContent = displayUrl || 'malfuture.cheney.dev';
+    urlEl.textContent = displayUrl || 'malfuture.com';
   }
 
   let copyResetTimer = null;

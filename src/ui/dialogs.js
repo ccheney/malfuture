@@ -152,6 +152,17 @@ export class DialogsController {
     onManualCreateOffer,
     onManualAcceptOffer,
     onManualCompleteAnswer,
+    onDownloadLocalAi,
+    onOpenSaves,
+    onSaveSlot,
+    onLoadSlot,
+    onDeleteSlot,
+    onExportReplay,
+    onImportReplay,
+    onPlayStoredReplay,
+    onDeleteStoredReplay,
+    onReplaySpeedChange,
+    onToggleChatTranslation,
   } = {}) {
     const deployHandler = onStartSkirmish || onDeploy || (() => {});
     this.onDeploy = deployHandler;
@@ -184,6 +195,17 @@ export class DialogsController {
     this.onManualCreateOffer = onManualCreateOffer || (() => {});
     this.onManualAcceptOffer = onManualAcceptOffer || (() => {});
     this.onManualCompleteAnswer = onManualCompleteAnswer || (() => {});
+    this.onDownloadLocalAi = onDownloadLocalAi || (() => {});
+    this.onOpenSaves = onOpenSaves || (() => {});
+    this.onSaveSlot = onSaveSlot || (() => {});
+    this.onLoadSlot = onLoadSlot || (() => {});
+    this.onDeleteSlot = onDeleteSlot || (() => {});
+    this.onExportReplay = onExportReplay || (() => {});
+    this.onImportReplay = onImportReplay || (() => {});
+    this.onPlayStoredReplay = onPlayStoredReplay || (() => {});
+    this.onDeleteStoredReplay = onDeleteStoredReplay || (() => {});
+    this.onReplaySpeedChange = onReplaySpeedChange || (() => {});
+    this.onToggleChatTranslation = onToggleChatTranslation || (() => {});
 
     // Skirmish & Custom Match Lobby refs
     this.skirmishDialog = document.getElementById('skirmish-dialog');
@@ -192,6 +214,7 @@ export class DialogsController {
     this.btnResumeSkirmish = document.getElementById('btn-resume-skirmish');
     this.btnDeploySkirmish = document.getElementById('btn-deploy-skirmish');
     this.btnLobbySettings = document.getElementById('btn-lobby-settings');
+    this.btnLobbySaves = document.getElementById('btn-lobby-saves');
     this.btnLobbyHelp = document.getElementById('btn-lobby-help');
     this.btnLobbySurrender = document.getElementById('btn-lobby-surrender');
 
@@ -227,6 +250,7 @@ export class DialogsController {
     this.btnMpCopyCode = document.getElementById('btn-mp-copy-code');
     this.btnMpCopyLink = document.getElementById('btn-mp-copy-link');
     this.mpStatusPill = document.getElementById('mp-status-pill');
+    this.mpSnapBadge = document.getElementById('mp-snap-badge');
     this.btnMpLeave = document.getElementById('btn-mp-leave');
     this.btnMpManualOffer = document.getElementById('btn-mp-manual-offer');
     this.mpManualOfferOut = document.getElementById('mp-manual-offer-out');
@@ -239,6 +263,8 @@ export class DialogsController {
     this.mpChatLog = document.getElementById('mp-chat-log');
     this.mpChatInput = document.getElementById('mp-chat-input');
     this.btnMpChatSend = document.getElementById('btn-mp-chat-send');
+    this.btnMpChatTranslate = document.getElementById('btn-mp-chat-translate');
+    this._chatShowTranslated = true;
     this.mpOfflineHint = document.getElementById('mp-offline-hint');
     this.mpGuestWaitLabel = document.getElementById('mp-guest-wait-label');
     this.btnMpReady = document.getElementById('btn-mp-ready');
@@ -304,6 +330,16 @@ export class DialogsController {
     this.setShadows = document.getElementById('set-shadows');
     this.setBloom = document.getElementById('set-bloom');
     this.setRayTracing = document.getElementById('set-raytracing');
+    this.setHdr = document.getElementById('set-hdr');
+    this.setLiveSignage = document.getElementById('set-live-signage');
+    this.setPerfGovernor = document.getElementById('set-perf-governor');
+    this.setWakeLock = document.getElementById('set-wake-lock');
+    this.setNativeRts = document.getElementById('set-native-rts');
+    this.setVoiceCmd = document.getElementById('set-voice-cmd');
+    this.setWebmcp = document.getElementById('set-webmcp');
+    this.setLocalAi = document.getElementById('set-local-ai');
+    this.btnDownloadLocalAi = document.getElementById('btn-download-local-ai');
+    this.localAiStatus = document.getElementById('local-ai-status');
     this.setDayNight = document.getElementById('set-day-night');
     this.setWeather = document.getElementById('set-weather');
 
@@ -328,6 +364,23 @@ export class DialogsController {
     this.endgameTitle = document.getElementById('endgame-title');
     this.endgameSubtitle = document.getElementById('endgame-subtitle');
     this.endgameStats = document.getElementById('endgame-stats');
+    this.endgameDebrief = document.getElementById('endgame-debrief');
+    this.endgameDebriefGrade = document.getElementById('endgame-debrief-grade');
+    this.endgameDebriefHeadline = document.getElementById('endgame-debrief-headline');
+    this.endgameDebriefTurning = document.getElementById('endgame-debrief-turning');
+    this.endgameDebriefLists = document.getElementById('endgame-debrief-lists');
+    this.endgameDebriefSignoff = document.getElementById('endgame-debrief-signoff');
+    this.btnEndgameExportReplay = document.getElementById('btn-endgame-export-replay');
+
+    this.savesDialog = document.getElementById('saves-dialog');
+    this.savesBackendKicker = document.getElementById('saves-backend-kicker');
+    this.saveSlotsList = document.getElementById('save-slots-list');
+    this.btnReplayExport = document.getElementById('btn-replay-export');
+    this.btnReplayImport = document.getElementById('btn-replay-import');
+    this.replayFileInput = document.getElementById('replay-file-input');
+    this.savesReplaySpeedGroup = document.getElementById('saves-replay-speed-group');
+    this.savesReplayStatus = document.getElementById('saves-replay-status');
+    this.replayArchiveList = document.getElementById('replay-archive-list');
 
     this.hasActiveMatch = false;
     this._wasPausedBeforeModal = false;
@@ -349,6 +402,9 @@ export class DialogsController {
       peerCount: 0,
       publicMode: false,
       publicListed: false,
+      snapNegotiated: false,
+      dataChannelOpenMs: null,
+      connectionPhase: 'offline',
       slots: [],
     };
 
@@ -499,6 +555,14 @@ export class DialogsController {
     bindSwitch(this.setShadows, 'shadows');
     bindSwitch(this.setBloom, 'bloom');
     bindSwitch(this.setRayTracing, 'rayTracing');
+    bindSwitch(this.setHdr, 'hdrEnabled');
+    bindSwitch(this.setLiveSignage, 'liveSignageEnabled');
+    bindSwitch(this.setPerfGovernor, 'perfGovernorEnabled');
+    bindSwitch(this.setWakeLock, 'wakeLockEnabled');
+    bindSwitch(this.setNativeRts, 'nativeRtsControls');
+    bindSwitch(this.setVoiceCmd, 'voiceCmdEnabled');
+    bindSwitch(this.setWebmcp, 'webmcpEnabled');
+    bindSwitch(this.setLocalAi, 'localAiEnabled');
     bindSwitch(this.setDayNight, 'dayNightEnabled');
     bindSwitch(this.setWeather, 'weatherEnabled');
     bindSwitch(this.menuOutlines, 'outlines');
@@ -532,6 +596,48 @@ export class DialogsController {
       this.onUiClick();
       this.onResetSettings();
     });
+    this.btnDownloadLocalAi?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onDownloadLocalAi();
+    });
+    this.btnEndgameExportReplay?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onExportReplay();
+    });
+
+    if (this.savesDialog) {
+      this.savesDialog.addEventListener('close', () => {
+        this.savesDialog.returnValue = '';
+        this.onUiClick();
+        if (!this.isAnyModalOpen()) {
+          this.onPauseChange(this._wasPausedBeforeModal);
+        }
+      });
+    }
+    this.btnReplayExport?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onExportReplay();
+    });
+    this.btnReplayImport?.addEventListener('click', () => {
+      this.onUiClick();
+      this.replayFileInput?.click();
+    });
+    this.replayFileInput?.addEventListener('change', () => {
+      const file = this.replayFileInput?.files?.[0] || null;
+      if (this.replayFileInput) this.replayFileInput.value = '';
+      if (file) {
+        this.onImportReplay(file);
+      }
+    });
+    if (this.savesReplaySpeedGroup) {
+      this.savesReplaySpeedGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-replay-speed]');
+        if (!btn) return;
+        const speed = Number(btn.dataset.replaySpeed) || 1;
+        this.onUiClick();
+        this.onReplaySpeedChange(speed);
+      });
+    }
 
     if (this.endgameDialog) {
       this.endgameDialog.addEventListener('close', () => {
@@ -694,10 +800,15 @@ export class DialogsController {
       });
     }
 
-    // Lobby Settings & Field Manual buttons (stacked native <dialog> modals)
+    // Lobby Settings, Saves & Field Manual buttons (stacked native <dialog> modals)
     this.btnLobbySettings?.addEventListener('click', () => {
       this.onUiClick();
       this.openSettings(this._lastSettings, { currentlyPaused: true });
+    });
+
+    this.btnLobbySaves?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onOpenSaves();
     });
 
     this.btnLobbyHelp?.addEventListener('click', () => {
@@ -914,7 +1025,7 @@ export class DialogsController {
     });
     this.btnMpCopyLink?.addEventListener('click', () => {
       if (!this.mpState.roomCode) return;
-      const url = `${window.location.origin}${window.location.pathname}?join=${encodeURIComponent(this.mpState.roomCode)}`;
+      const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(this.mpState.roomCode)}`;
       this.onUiClick();
       copyText(url, this.btnMpCopyLink, 'COPY INVITE LINK');
     });
@@ -943,6 +1054,14 @@ export class DialogsController {
       this.onMultiplayerChat(text, 'all');
     };
     this.btnMpChatSend?.addEventListener('click', sendChat);
+    this.btnMpChatTranslate?.addEventListener('click', () => {
+      this._chatShowTranslated = !this._chatShowTranslated;
+      this.btnMpChatTranslate.textContent = this._chatShowTranslated ? 'Translated' : 'Original';
+      this.btnMpChatTranslate.setAttribute('aria-pressed', String(this._chatShowTranslated));
+      this._refreshChatLines();
+      this.onToggleChatTranslation(this._chatShowTranslated);
+      this.onUiClick();
+    });
     this.mpChatInput?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -1153,6 +1272,29 @@ export class DialogsController {
     }
   }
 
+  _renderChatLineContent(line) {
+    if (!line || line.classList.contains('is-system')) return;
+    const senderName = line.dataset.senderName || 'Commander';
+    const orig = line.dataset.originalText || '';
+    const trans = line.dataset.translatedText || '';
+    const lang = line.dataset.sourceLang || '';
+    const showTrans = Boolean(this._chatShowTranslated && trans && trans !== orig);
+    line.replaceChildren();
+    const sender = document.createElement('span');
+    sender.className = 'mp-chat-sender';
+    sender.textContent = `${senderName}:`;
+    const body = document.createElement('span');
+    body.textContent = showTrans ? `${trans} [${lang ? lang.toUpperCase() : 'AI'}→EN]` : orig;
+    line.append(sender, body);
+  }
+
+  _refreshChatLines() {
+    if (!this.mpChatLog) return;
+    for (const line of this.mpChatLog.children) {
+      this._renderChatLineContent(line);
+    }
+  }
+
   appendMultiplayerChat(msg) {
     if (!this.mpChatLog || !msg) return;
     const line = document.createElement('div');
@@ -1161,18 +1303,25 @@ export class DialogsController {
     if (isSystem) {
       line.textContent = `[SYS] ${msg.text || ''}`;
     } else {
-      const sender = document.createElement('span');
-      sender.className = 'mp-chat-sender';
-      sender.textContent = `${msg.senderName}:`;
-      const body = document.createElement('span');
-      body.textContent = msg.text || '';
-      line.append(sender, body);
+      line.dataset.senderName = String(msg.senderName || 'Commander');
+      line.dataset.originalText = String(msg.originalText ?? msg.text ?? '');
+      line.dataset.translatedText = String(msg.translatedText ?? '');
+      line.dataset.sourceLang = String(msg.sourceLang ?? '');
+      this._renderChatLineContent(line);
     }
     this.mpChatLog.appendChild(line);
     while (this.mpChatLog.children.length > 80) {
       this.mpChatLog.firstElementChild?.remove();
     }
     this.mpChatLog.scrollTop = this.mpChatLog.scrollHeight;
+    return line;
+  }
+
+  updateMultiplayerChatTranslation(line, { translated, sourceLang } = {}) {
+    if (!line || !translated) return;
+    line.dataset.translatedText = String(translated);
+    if (sourceLang) line.dataset.sourceLang = String(sourceLang);
+    this._renderChatLineContent(line);
   }
 
   syncMultiplayerState(state = {}) {
@@ -1190,6 +1339,14 @@ export class DialogsController {
     if (state.peerCount !== undefined) this.mpState.peerCount = Number(state.peerCount) || 0;
     if (state.publicMode !== undefined) this.mpState.publicMode = Boolean(state.publicMode);
     if (state.publicListed !== undefined) this.mpState.publicListed = Boolean(state.publicListed);
+    if (state.snapNegotiated !== undefined) this.mpState.snapNegotiated = Boolean(state.snapNegotiated);
+    if (state.dataChannelOpenMs !== undefined) {
+      this.mpState.dataChannelOpenMs =
+        typeof state.dataChannelOpenMs === 'number' && Number.isFinite(state.dataChannelOpenMs)
+          ? Math.round(state.dataChannelOpenMs)
+          : null;
+    }
+    if (state.connectionPhase !== undefined) this.mpState.connectionPhase = String(state.connectionPhase);
     if (Array.isArray(lobby.slots)) {
       this.mpState.slots = lobby.slots.map((s, idx) => ({
         slotIndex: s.slotIndex ?? idx,
@@ -1278,6 +1435,7 @@ export class DialogsController {
     if (this.mpOfflineCard) this.mpOfflineCard.hidden = isOnline;
     if (this.mpOpenLobbies) this.mpOpenLobbies.hidden = !isMp || isOnline;
     if (this.mpLiveBar) this.mpLiveBar.hidden = !isOnline;
+    if (!isOnline && this.mpSnapBadge) this.mpSnapBadge.hidden = true;
     if (this.btnMpPublicToggle) {
       this.btnMpPublicToggle.hidden = !isHost;
       if (isHost) {
@@ -1302,6 +1460,12 @@ export class DialogsController {
         this.mpStatusPill.textContent = isHost
           ? `HOSTING · ${humanCount}/${maxSlots}${pingPart}`
           : `JOINED · ${humanCount}/${maxSlots}${pingPart}`;
+      }
+      if (this.mpSnapBadge) {
+        const snapLabel = this.mpState.snapNegotiated ? 'SNAP: ON' : 'SNAP: OFF';
+        const dcPart = this.mpState.dataChannelOpenMs != null ? ` · DC ${this.mpState.dataChannelOpenMs}ms` : '';
+        this.mpSnapBadge.textContent = `${snapLabel}${dcPart}`;
+        this.mpSnapBadge.hidden = false;
       }
       if (this.mpCallsignLiveInput && document.activeElement !== this.mpCallsignLiveInput) {
         const mySlot = this.mpState.slots[this.mpState.localTeam];
@@ -2289,6 +2453,14 @@ export class DialogsController {
     syncChk(this.setShadows, settings.shadows);
     syncChk(this.setBloom, settings.bloom);
     syncChk(this.setRayTracing, settings.rayTracing);
+    syncChk(this.setHdr, settings.hdrEnabled);
+    syncChk(this.setLiveSignage, settings.liveSignageEnabled);
+    syncChk(this.setPerfGovernor, settings.perfGovernorEnabled);
+    syncChk(this.setWakeLock, settings.wakeLockEnabled);
+    syncChk(this.setNativeRts, settings.nativeRtsControls);
+    syncChk(this.setVoiceCmd, settings.voiceCmdEnabled);
+    syncChk(this.setWebmcp, settings.webmcpEnabled);
+    syncChk(this.setLocalAi, settings.localAiEnabled);
     syncChk(this.setDayNight, settings.dayNightEnabled);
     syncChk(this.setWeather, settings.weatherEnabled);
     syncChk(this.menuOutlines, settings.outlines);
@@ -2348,8 +2520,24 @@ export class DialogsController {
       (this.helpDialog && this.helpDialog.open) ||
       (this.techDialog && this.techDialog.open) ||
       (this.settingsDialog && this.settingsDialog.open) ||
+      (this.savesDialog && this.savesDialog.open) ||
       (this.endgameDialog && this.endgameDialog.open)
     );
+  }
+
+  setLocalAiStatus({ statusLabel, downloading = false, availability = 'unavailable', supported = false } = {}) {
+    if (this.localAiStatus && statusLabel) {
+      this.localAiStatus.textContent = statusLabel;
+    }
+    if (this.btnDownloadLocalAi) {
+      const canDownload = supported && (availability === 'downloadable' || availability === 'available');
+      this.btnDownloadLocalAi.disabled = downloading || !canDownload;
+      this.btnDownloadLocalAi.textContent = downloading
+        ? 'Downloading AI…'
+        : availability === 'available'
+          ? 'On-Device AI Ready'
+          : 'Download On-Device AI';
+    }
   }
 
   isOpen() {
@@ -3057,9 +3245,16 @@ export class DialogsController {
     setFocusNode(initialFocus);
   }
 
-  openEndgame({ victory, reason, stats = {} }) {
+  openEndgame({ victory, reason, stats = {}, canExportReplay = false }) {
     if (!this.endgameDialog || this.endgameDialog.open) return;
     this.onPauseChange(true);
+
+    if (this.endgameDebrief) {
+      this.endgameDebrief.hidden = true;
+    }
+    if (this.btnEndgameExportReplay) {
+      this.btnEndgameExportReplay.hidden = !canExportReplay;
+    }
 
     if (this.endgameKicker) {
       this.endgameKicker.textContent = victory ? 'SECTOR SECURED' : 'COMMAND LOST';
@@ -3100,8 +3295,235 @@ export class DialogsController {
     this.endgameDialog.showModal();
   }
 
+  setEndgameDebrief(debrief) {
+    if (!this.endgameDebrief || !debrief) return;
+    if (this.endgameDebriefGrade) {
+      this.endgameDebriefGrade.textContent = `GRADE ${debrief.tacticalGrade || 'B'}`;
+    }
+    if (this.endgameDebriefHeadline) {
+      this.endgameDebriefHeadline.textContent = String(debrief.headline || '');
+    }
+    if (this.endgameDebriefTurning) {
+      this.endgameDebriefTurning.textContent = String(debrief.turningPoint || '');
+    }
+    if (this.endgameDebriefLists) {
+      this.endgameDebriefLists.replaceChildren();
+      const buildCol = (heading, items) => {
+        const wrap = document.createElement('div');
+        const h = document.createElement('div');
+        h.style.fontWeight = '800';
+        h.style.color = '#e6f2ff';
+        h.style.marginBottom = '3px';
+        h.textContent = heading;
+        wrap.appendChild(h);
+        const ul = document.createElement('ul');
+        ul.style.margin = '0';
+        ul.style.paddingLeft = '16px';
+        for (const item of Array.isArray(items) ? items : []) {
+          const li = document.createElement('li');
+          li.textContent = String(item);
+          ul.appendChild(li);
+        }
+        wrap.appendChild(ul);
+        return wrap;
+      };
+      this.endgameDebriefLists.append(
+        buildCol('STRENGTHS', debrief.strengths),
+        buildCol('IMPROVEMENTS', debrief.improvements)
+      );
+    }
+    if (this.endgameDebriefSignoff) {
+      const srcTag = debrief.source === 'on-device-ai' ? 'ON-DEVICE AI' : 'TACTICAL ARCHIVE';
+      this.endgameDebriefSignoff.textContent = `${debrief.commanderSignoff || ''} · [${srcTag}]`;
+    }
+    this.endgameDebrief.hidden = false;
+  }
+
+  openSavesDialog(data = {}, { currentlyPaused = false } = {}) {
+    if (!this.savesDialog) return;
+    if (!this.skirmishDialog?.open) {
+      this._wasPausedBeforeModal = currentlyPaused;
+    }
+    this.renderSavesAndReplays(data);
+    this.onPauseChange(true);
+    if (!this.savesDialog.open) {
+      this.savesDialog.showModal();
+    }
+  }
+
+  renderSavesAndReplays({
+    backendInfo = null,
+    slots = [],
+    replays = [],
+    hasActiveMatch = false,
+    playbackState = null,
+  } = {}) {
+    if (this.savesBackendKicker && backendInfo) {
+      const backendName = String(backendInfo.backend || 'storage').toUpperCase();
+      const gz = backendInfo.gzipSupported ? 'GZIP' : 'RAW';
+      this.savesBackendKicker.textContent = `${backendName} · ${gz} STORAGE`;
+    }
+
+    if (this.saveSlotsList) {
+      this.saveSlotsList.replaceChildren();
+      const visibleSlots = (Array.isArray(slots) ? slots : []).filter((s) => s && s.slotId !== 'autosave');
+      for (const slot of visibleSlots) {
+        const row = document.createElement('div');
+        row.className = 'setting-switch-row';
+        row.style.gap = '6px';
+
+        const info = document.createElement('div');
+        info.style.flex = '1 1 auto';
+        info.style.minWidth = '0';
+        const title = document.createElement('div');
+        title.className = 'switch-label';
+        title.textContent = String(slot.slotId || '').toUpperCase();
+        const sub = document.createElement('div');
+        sub.style.fontSize = '10px';
+        sub.style.color = slot.occupied ? '#9fd4ff' : '#6f829a';
+        if (slot.occupied && slot.summary) {
+          const m = String(slot.summary.mapName || slot.summary.mapId || 'Skirmish');
+          const c = formatClock(slot.summary.elapsedSec || 0);
+          const kb = slot.byteLength ? ` · ${(slot.byteLength / 1024).toFixed(1)} KB` : '';
+          sub.textContent = `${m} · ${c}${kb}`;
+        } else {
+          sub.textContent = 'Empty Slot';
+        }
+        info.append(title, sub);
+
+        const actions = document.createElement('div');
+        actions.style.display = 'inline-flex';
+        actions.style.gap = '4px';
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'comic-btn strip-btn';
+        saveBtn.textContent = 'Save';
+        saveBtn.disabled = !hasActiveMatch;
+        saveBtn.addEventListener('click', () => {
+          this.onUiClick();
+          this.onSaveSlot(slot.slotId);
+        });
+
+        const loadBtn = document.createElement('button');
+        loadBtn.type = 'button';
+        loadBtn.className = 'comic-btn strip-btn';
+        loadBtn.textContent = 'Load';
+        loadBtn.disabled = !slot.occupied;
+        loadBtn.addEventListener('click', () => {
+          this.onUiClick();
+          this.onLoadSlot(slot.slotId);
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'comic-btn strip-btn danger-btn';
+        delBtn.textContent = '✕';
+        delBtn.title = 'Delete Save Slot';
+        delBtn.disabled = !slot.occupied;
+        delBtn.addEventListener('click', () => {
+          this.onUiClick();
+          this.onDeleteSlot(slot.slotId);
+        });
+
+        actions.append(saveBtn, loadBtn, delBtn);
+        row.append(info, actions);
+        this.saveSlotsList.appendChild(row);
+      }
+    }
+
+    if (this.savesReplaySpeedGroup && playbackState) {
+      const spd = Number(playbackState.speed) || 1;
+      for (const btn of this.savesReplaySpeedGroup.querySelectorAll('[data-replay-speed]')) {
+        const active = Number(btn.dataset.replaySpeed) === spd;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+
+    if (this.savesReplayStatus) {
+      if (playbackState && playbackState.totalTicks > 0) {
+        const cur = formatClock(playbackState.elapsedSec || 0);
+        const tot = formatClock(playbackState.totalSec || 0);
+        this.savesReplayStatus.textContent = `Loaded: ${cur} / ${tot} (${playbackState.speed || 1}×)`;
+      } else {
+        this.savesReplayStatus.textContent = hasActiveMatch
+          ? 'Recording 20 Hz command stream — ready to export.'
+          : 'No active replay loaded.';
+      }
+    }
+
+    if (this.btnReplayExport) {
+      this.btnReplayExport.disabled = !hasActiveMatch;
+    }
+
+    if (this.replayArchiveList) {
+      this.replayArchiveList.replaceChildren();
+      const list = Array.isArray(replays) ? replays : [];
+      if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.style.fontSize = '10.5px';
+        empty.style.color = '#7b8fa8';
+        empty.textContent = 'No saved .malfreplay archives yet.';
+        this.replayArchiveList.appendChild(empty);
+      } else {
+        for (const rep of list) {
+          const row = document.createElement('div');
+          row.className = 'setting-switch-row';
+          row.style.gap = '6px';
+
+          const info = document.createElement('div');
+          info.style.flex = '1 1 auto';
+          info.style.minWidth = '0';
+          const lbl = document.createElement('div');
+          lbl.className = 'switch-label';
+          lbl.textContent = String(rep.mapName || rep.replayId || 'Replay');
+          const sub = document.createElement('div');
+          sub.style.fontSize = '10px';
+          sub.style.color = '#9fd4ff';
+          const dur = formatClock((rep.totalTicks || 0) / 20);
+          sub.textContent = `${dur} · ${rep.commandCount || 0} cmds`;
+          info.append(lbl, sub);
+
+          const actions = document.createElement('div');
+          actions.style.display = 'inline-flex';
+          actions.style.gap = '4px';
+
+          const playBtn = document.createElement('button');
+          playBtn.type = 'button';
+          playBtn.className = 'comic-btn strip-btn';
+          playBtn.textContent = 'Play';
+          playBtn.addEventListener('click', () => {
+            this.onUiClick();
+            this.onPlayStoredReplay(rep.replayId);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'comic-btn strip-btn danger-btn';
+          delBtn.textContent = '✕';
+          delBtn.addEventListener('click', () => {
+            this.onUiClick();
+            this.onDeleteStoredReplay(rep.replayId);
+          });
+
+          actions.append(playBtn, delBtn);
+          row.append(info, actions);
+          this.replayArchiveList.appendChild(row);
+        }
+      }
+    }
+  }
+
   closeAll() {
-    for (const d of [this.skirmishDialog, this.helpDialog, this.techDialog, this.settingsDialog, this.endgameDialog]) {
+    for (const d of [
+      this.skirmishDialog,
+      this.helpDialog,
+      this.techDialog,
+      this.settingsDialog,
+      this.savesDialog,
+      this.endgameDialog,
+    ]) {
       if (d && d.open) d.close('');
     }
   }

@@ -16,7 +16,14 @@
 import { TILE_SIZE, MAP_SIZE, clamp, lerp, Mat4 } from './math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { buildExpansionModels } from '../assets/expansionModels.js';
-import { VERTEX_STRIDE_FLOATS, compileProgram, uploadMesh, destroyMesh, createDynamicBuffer } from './gl.js';
+import {
+  VERTEX_STRIDE_FLOATS,
+  acquireProgram,
+  releaseProgram,
+  uploadMesh,
+  destroyMesh,
+  createDynamicBuffer,
+} from './gl.js';
 import { SHADOW_DEPTH_VS, SHADOW_DEPTH_FS, MESH_CEL_VS, MESH_CEL_FS, FX_OVERLAY_VS, FX_OVERLAY_FS } from './shaders.js';
 
 const MAX_EXP_PARTICLES = 360;
@@ -64,20 +71,30 @@ export class ExpansionRenderer {
     this._rngState = 0x7a2b51d9;
   }
 
-  init() {
+  getProgramSpecs() {
+    return [
+      { key: 'shadowDepth', vs: SHADOW_DEPTH_VS, fs: SHADOW_DEPTH_FS },
+      { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
+      { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
+    ];
+  }
+
+  init(precompiledPrograms = null) {
     if (this.initialized) return this;
     const gl = this.gl;
 
     // Normalize/upload expansion models
     this.setModelLibrary(this.modelLib);
 
-    // Borrow programs from ComicRenderer when available, else compile standalone fallbacks
+    // Borrow programs from ComicRenderer/precompiledPrograms when available, else acquire via ShaderRegistry
     const rProgs = this.renderer?.programs || {};
     const ensureProgram = (key, vs, fs) => {
-      if (rProgs[key]) {
+      if (precompiledPrograms?.[key]) {
+        this.programs[key] = precompiledPrograms[key];
+      } else if (rProgs[key]) {
         this.programs[key] = rProgs[key];
       } else if (gl) {
-        const prog = compileProgram(gl, vs, fs);
+        const prog = acquireProgram(gl, vs, fs);
         this.programs[key] = prog;
         this._ownedPrograms.push(prog);
       }
@@ -1854,7 +1871,7 @@ export class ExpansionRenderer {
     }
     this._ownedMeshes = [];
     for (let i = 0; i < this._ownedPrograms.length; i++) {
-      gl.deleteProgram(this._ownedPrograms[i]);
+      releaseProgram(gl, this._ownedPrograms[i]);
     }
     this._ownedPrograms = [];
     if (this.fxBatch) {

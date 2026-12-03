@@ -8,7 +8,7 @@ import { PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import {
   VERTEX_STRIDE_FLOATS,
-  compileProgram,
+  acquireProgram,
   bindVertexLayout,
   uploadMesh,
   createTexture2D,
@@ -33,6 +33,8 @@ import {
   COMPOSITE_FS,
   FX_OVERLAY_VS,
   FX_OVERLAY_FS,
+  SIGNAGE_VS,
+  SIGNAGE_FS,
 } from '../shaders.js';
 
 export const SHADOW_RES = 2048;
@@ -148,22 +150,35 @@ export function encodeObjectId(index) {
 }
 
 /**
- * Compile all WebGL2 shader programs used by ComicRenderer.
+ * Return shader program descriptor list for ComicRenderer (used by both sync and async compilation).
+ * @returns {Array<{ key: string, vs: string, fs: string }>}
+ */
+export function getRendererProgramSpecs() {
+  return [
+    { key: 'shadowDepth', vs: SHADOW_DEPTH_VS, fs: SHADOW_DEPTH_FS },
+    { key: 'shadowInstanced', vs: SHADOW_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
+    { key: 'terrainCel', vs: TERRAIN_CEL_VS, fs: TERRAIN_CEL_FS },
+    { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
+    { key: 'propInstanced', vs: PROP_INSTANCED_VS, fs: PROP_INSTANCED_FS },
+    { key: 'crystalInstanced', vs: CRYSTAL_INSTANCED_VS, fs: CRYSTAL_INSTANCED_FS },
+    { key: 'bloomBlur', vs: FULLSCREEN_VS, fs: BLOOM_BLUR_FS },
+    { key: 'rtGi', vs: FULLSCREEN_VS, fs: RT_GI_FS },
+    { key: 'rtBlur', vs: FULLSCREEN_VS, fs: RT_BLUR_FS },
+    { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
+    { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
+    { key: 'signage', vs: SIGNAGE_VS, fs: SIGNAGE_FS },
+  ];
+}
+
+/**
+ * Compile all WebGL2 shader programs used by ComicRenderer via per-context ShaderRegistry.
  */
 export function createRendererPrograms(gl) {
-  return {
-    shadowDepth: compileProgram(gl, SHADOW_DEPTH_VS, SHADOW_DEPTH_FS),
-    shadowInstanced: compileProgram(gl, SHADOW_INSTANCED_VS, SHADOW_DEPTH_FS),
-    terrainCel: compileProgram(gl, TERRAIN_CEL_VS, TERRAIN_CEL_FS),
-    meshCel: compileProgram(gl, MESH_CEL_VS, MESH_CEL_FS),
-    propInstanced: compileProgram(gl, PROP_INSTANCED_VS, PROP_INSTANCED_FS),
-    crystalInstanced: compileProgram(gl, CRYSTAL_INSTANCED_VS, CRYSTAL_INSTANCED_FS),
-    bloomBlur: compileProgram(gl, FULLSCREEN_VS, BLOOM_BLUR_FS),
-    rtGi: compileProgram(gl, FULLSCREEN_VS, RT_GI_FS),
-    rtBlur: compileProgram(gl, FULLSCREEN_VS, RT_BLUR_FS),
-    composite: compileProgram(gl, FULLSCREEN_VS, COMPOSITE_FS),
-    fxOverlay: compileProgram(gl, FX_OVERLAY_VS, FX_OVERLAY_FS),
-  };
+  const programs = Object.create(null);
+  for (const spec of getRendererProgramSpecs()) {
+    programs[spec.key] = acquireProgram(gl, spec.vs, spec.fs);
+  }
+  return programs;
 }
 
 // District neon palettes matching resolveBuildingPalette() in shaders.js
@@ -449,10 +464,19 @@ export const programsAndBuffersMethods = {
     const gl = this.gl;
     this._disposeRenderTargets();
 
-    const rt0 = createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-    });
+    // Preserve floating-point headroom across MRT emissive, bloom & RT-GI when HDR is active
+    const useHdrFloat = Boolean(this.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear);
+    const useFloatRt0 = Boolean(useHdrFloat && this.graphics?.quality !== 'low');
+
+    const rt0 = useFloatRt0
+      ? createTexture2D(gl, w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, {
+          minFilter: gl.LINEAR,
+          magFilter: gl.LINEAR,
+        })
+      : createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+          minFilter: gl.LINEAR,
+          magFilter: gl.LINEAR,
+        });
 
     // RT1: RGBA16F when EXT_color_buffer_float is available, else clean RGBA8 packed fallback
     const rt1 = this.hasFloatRT1
@@ -465,10 +489,15 @@ export const programsAndBuffersMethods = {
           magFilter: gl.NEAREST,
         });
 
-    const rt2 = createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-    });
+    const rt2 = useHdrFloat
+      ? createTexture2D(gl, w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, {
+          minFilter: gl.LINEAR,
+          magFilter: gl.LINEAR,
+        })
+      : createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+          minFilter: gl.LINEAR,
+          magFilter: gl.LINEAR,
+        });
 
     const depthRbo = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, depthRbo);
@@ -480,15 +509,17 @@ export const programsAndBuffersMethods = {
       depthRenderbuffer: depthRbo,
     });
 
-    this.gbuffer = { fbo: gbufferFbo, rt0, rt1, rt2, depthRbo, width: w, height: h };
+    this.gbuffer = { fbo: gbufferFbo, rt0, rt1, rt2, depthRbo, width: w, height: h, floatHdr: useHdrFloat };
 
     const bw = Math.max(1, Math.floor(w / 2));
     const bh = Math.max(1, Math.floor(h / 2));
-    const texA = createTexture2D(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+    const bloomIntFmt = useHdrFloat ? gl.RGBA16F : gl.RGBA8;
+    const bloomType = useHdrFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+    const texA = createTexture2D(gl, bw, bh, bloomIntFmt, gl.RGBA, bloomType, null, {
       minFilter: gl.LINEAR,
       magFilter: gl.LINEAR,
     });
-    const texB = createTexture2D(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+    const texB = createTexture2D(gl, bw, bh, bloomIntFmt, gl.RGBA, bloomType, null, {
       minFilter: gl.LINEAR,
       magFilter: gl.LINEAR,
     });
@@ -497,13 +528,13 @@ export const programsAndBuffersMethods = {
 
     this.bloom = { fboA, fboB, texA, texB, width: bw, height: bh };
 
-    const rtTexA = createTexture2D(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+    const rtTexA = createTexture2D(gl, bw, bh, bloomIntFmt, gl.RGBA, bloomType, null, {
       minFilter: gl.LINEAR,
       magFilter: gl.LINEAR,
       wrapS: gl.CLAMP_TO_EDGE,
       wrapT: gl.CLAMP_TO_EDGE,
     });
-    const rtTexB = createTexture2D(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+    const rtTexB = createTexture2D(gl, bw, bh, bloomIntFmt, gl.RGBA, bloomType, null, {
       minFilter: gl.LINEAR,
       magFilter: gl.LINEAR,
       wrapS: gl.CLAMP_TO_EDGE,

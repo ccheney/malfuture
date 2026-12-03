@@ -12,20 +12,25 @@
   <meta name="theme-color" content="#0d141f">
   <meta name="color-scheme" content="dark">
 
-  <link rel="canonical" href="https://malfuture.cheney.dev/">
+  <link rel="canonical" href="https://malfuture.com/">
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
+
+  <!-- Chrome Origin Trial slots for https://malfuture.com (uncomment with minted token) -->
+  <!-- WebMCP (#5): <meta http-equiv="origin-trial" content="WEBMCP_TOKEN_FOR_HTTPS_MALFUTURE_COM"> -->
+  <!-- WebRTC SNAP (#7): <meta http-equiv="origin-trial" content="WEBRTC_SNAP_TOKEN_FOR_HTTPS_MALFUTURE_COM"> -->
+  <!-- HTML-in-Canvas (#8): <meta http-equiv="origin-trial" content="HTML_IN_CANVAS_TOKEN_FOR_HTTPS_MALFUTURE_COM"> -->
 
   <!-- Open Graph / Slack / Discord / Social Unfurl -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="MALFUTURE">
   <meta property="og:locale" content="en_US">
-  <meta property="og:url" content="https://malfuture.cheney.dev/">
+  <meta property="og:url" content="https://malfuture.com/">
   <meta property="og:title" content="MALFUTURE — Cyberpunk WebGL2 RTS">
   <meta property="og:description" content="Build across destructible neon megacities, command futuristic autonomous war droids and returning drone swarms, and battle up to 6 players via zero-server P2P multiplayer.">
-  <meta property="og:image" content="https://malfuture.cheney.dev/assets/og-image.png">
-  <meta property="og:image:secure_url" content="https://malfuture.cheney.dev/assets/og-image.png">
+  <meta property="og:image" content="https://malfuture.com/assets/og-image.png">
+  <meta property="og:image:secure_url" content="https://malfuture.com/assets/og-image.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -33,10 +38,10 @@
 
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:url" content="https://malfuture.cheney.dev/">
+  <meta name="twitter:url" content="https://malfuture.com/">
   <meta name="twitter:title" content="MALFUTURE — Cyberpunk WebGL2 RTS">
   <meta name="twitter:description" content="Command Ironbloom, Glassbone, or the Chitin Covenant in a browser-based WebGL2 cyberpunk RTS with destructible cities, procedural maps, and 2–6 player P2P multiplayer.">
-  <meta name="twitter:image" content="https://malfuture.cheney.dev/assets/og-image.png">
+  <meta name="twitter:image" content="https://malfuture.com/assets/og-image.png">
   <meta name="twitter:image:alt" content="MALFUTURE — Cyberpunk WebGL2 RTS key artwork.">
 
   <!-- Schema.org Structured Data -->
@@ -46,8 +51,8 @@
       "@type": "VideoGame",
       "name": "MALFUTURE",
       "alternateName": "MALFUTURE — Cyberpunk WebGL2 Real-Time Strategy",
-      "url": "https://malfuture.cheney.dev/",
-      "image": "https://malfuture.cheney.dev/assets/og-image.png",
+      "url": "https://malfuture.com/",
+      "image": "https://malfuture.com/assets/og-image.png",
       "description": "Command Ironbloom, Glassbone, or the Chitin Covenant in MALFUTURE — a browser-based WebGL2 cyberpunk RTS featuring destructible megacities, 2–6 player peer-to-peer multiplayer, procedural maps, and a 42-track adaptive soundtrack.",
       "genre": ["Real-Time Strategy", "Cyberpunk", "Sci-Fi"],
       "gamePlatform": ["Web Browser", "WebGL2"],
@@ -92,7 +97,7 @@
         </div>
         <div class="mobile-url-box">
           <span class="mobile-url-label">OPEN ON DESKTOP</span>
-          <code id="mobile-url-text" class="mobile-url-text">malfuture.cheney.dev</code>
+          <code id="mobile-url-text" class="mobile-url-text">malfuture.com</code>
         </div>
         <button type="button" id="mobile-copy-btn" class="comic-btn dialog-btn primary mobile-copy-btn">COPY DESKTOP LINK</button>
       </div>
@@ -178,8 +183,11 @@
   </section>
 
   <div id="app">
-    <canvas id="game-canvas"></canvas>
+    <canvas id="game-canvas" content="drawable"></canvas>
     <canvas id="ui-overlay"></canvas>
+    <div id="virtual-cursor-overlay" class="virtual-cursor-overlay" hidden aria-hidden="true" style="position:fixed;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;pointer-events:none;z-index:45;border:1.5px solid #2cf6ff;border-radius:50%;box-shadow:0 0 8px rgba(44,246,255,0.55);display:none;"><span style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#a8ff4a;border-radius:50%;"></span></div>
+    <aside id="holo-comms-panel" class="holo-comms-panel" role="status" aria-live="polite" aria-label="Tactical Holo-Comms"></aside>
+    <div id="defeat-signal-loss-overlay" class="defeat-signal-loss-overlay" hidden aria-hidden="true"></div>
 
     <!-- Zone 1: Top-Left Status & Time Controls -->
     <div id="top-left-hud" class="top-left-hud">
@@ -208,6 +216,10 @@
           <span id="env-status-icon" class="env-icon" aria-hidden="true">☀</span>
           <span id="env-status-text">DAY · CLEAR</span>
         </div>
+        <button type="button" id="hud-perf-pill" class="perf-governor-pill" data-level="0" hidden aria-hidden="true">
+          <span class="perf-pill-dot" aria-hidden="true"></span>
+          <span class="perf-pill-label">AUTO-TUNE · L1</span>
+        </button>
         <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Click or B)">
           <span class="alert-dot" aria-hidden="true"></span>
           <span id="alert-text">ALL SYSTEMS NOMINAL</span>
@@ -227,6 +239,19 @@
         <span class="pause-hint">PRESS SPACE TO RESUME</span>
       </div>
 
+      <!-- In-Match Replay Playback Bar (hidden unless watching .malfreplay) -->
+      <div id="replay-playback-bar" class="pause-banner" hidden role="region" aria-label="Replay Playback Controls" style="gap:8px;border-color:rgba(44,246,255,0.68);background:rgba(10,20,34,0.92);">
+        <span class="pause-dot" aria-hidden="true" style="background:var(--voltaic);"></span>
+        <span id="replay-playback-label">REPLAY · 00:00 / 00:00</span>
+        <button type="button" id="btn-replay-toggle" class="comic-btn strip-btn">PAUSE</button>
+        <div role="group" aria-label="Replay Playback Speed" style="display:inline-flex;gap:3px;">
+          <button type="button" class="comic-btn strip-btn replay-speed-btn active" data-replay-speed="1" aria-pressed="true">1×</button>
+          <button type="button" class="comic-btn strip-btn replay-speed-btn" data-replay-speed="2" aria-pressed="false">2×</button>
+          <button type="button" class="comic-btn strip-btn replay-speed-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+        </div>
+        <button type="button" id="btn-replay-exit" class="comic-btn strip-btn danger-btn">EXIT</button>
+      </div>
+
       <!-- Debug Stats Overlay (toggled via F) -->
       <aside id="debug-panel" class="comic-panel debug-panel" hidden aria-label="Debug Metrics">
         <div class="debug-title">TELEMETRY</div>
@@ -237,7 +262,7 @@
     <!-- Zone 2: Top-Right Audio Pod & System Menu Pod -->
     <div id="hud-system-bar" class="hud-system-bar">
       <div id="music-pill" class="comic-panel music-pill" role="region" aria-label="Audio and Soundtrack">
-        <button type="button" id="btn-music-picker" class="music-picker-btn" aria-haspopup="dialog" aria-expanded="false" title="Open Soundtrack Jukebox — Choose Any of 39 Calm Tracks">
+        <button type="button" id="btn-music-picker" class="music-picker-btn" popovertarget="music-jukebox-popover" aria-haspopup="dialog" aria-expanded="false" title="Open Soundtrack Jukebox — Choose Any of 39 Calm Tracks">
           <span id="music-mode-badge" class="music-mode-badge">CALM</span>
           <span id="music-title" class="music-track-title" title="Active Soundtrack">RUSTBASIN DRIFT</span>
           <span class="music-picker-caret" aria-hidden="true">▾</span>
@@ -264,9 +289,10 @@
             <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff4757" stroke-width="2" stroke-linecap="round"/>
           </svg>
         </button>
+        <button type="button" id="btn-voice-ptt" class="comic-btn hud-icon-btn" hidden title="Voice Commander Push-to-Talk (Hold V or Click)" aria-label="Voice Commander Push-to-Talk" aria-pressed="false" style="width:auto;padding:0 6px;font-family:var(--font-mono);font-size:9px;font-weight:800;letter-spacing:0.05em;">MIC</button>
       </div>
 
-      <div id="music-jukebox-popover" class="comic-panel music-jukebox-popover" role="dialog" aria-label="Soundtrack Jukebox" hidden>
+      <div id="music-jukebox-popover" class="comic-panel music-jukebox-popover" popover="auto" role="dialog" aria-label="Soundtrack Jukebox">
         <div class="music-jukebox-head">
           <span id="music-jukebox-count" class="music-jukebox-title">SOUNDTRACK (39 TRACKS)</span>
           <button type="button" id="btn-music-mode-toggle" class="comic-btn music-jukebox-mode-btn" title="Toggle Free Play (stay on your selected track) vs Adaptive Auto-Mood">AUTO MOOD</button>
@@ -591,8 +617,9 @@
             <div class="mp-live-left">
               <button type="button" id="mp-room-code-badge" class="mp-room-badge" title="Click to copy Room Code">MALF-XXXX</button>
               <button type="button" id="btn-mp-copy-code" class="comic-btn mp-mini-btn">Copy Code</button>
-              <button type="button" id="btn-mp-copy-link" class="comic-btn mp-mini-btn">Copy Invite</button>
+              <button type="button" id="btn-mp-copy-link" class="comic-btn mp-mini-btn">COPY INVITE LINK</button>
               <span id="mp-status-pill" class="mp-status-pill" aria-live="polite">Hosting · 1/2 · 0ms</span>
+              <span id="mp-snap-badge" class="mp-status-pill" hidden title="WebRTC SNAP &amp; DataChannel Open Latency">SNAP: OFF</span>
               <button type="button" id="btn-mp-public-toggle" class="comic-btn mp-mini-btn mp-public-toggle" hidden title="Toggle listing in Open Lobbies">PRIVATE</button>
             </div>
             <div class="mp-live-right">
@@ -657,6 +684,10 @@
               <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief" aria-label="Selected Faction Brief" aria-live="polite"></section>
 
               <section id="mp-chat-panel" class="lobby-panel mp-chat-panel" hidden aria-label="Multiplayer Lobby Chat">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <span class="mp-inline-label">Lobby Comms</span>
+                  <button type="button" id="btn-mp-chat-translate" class="comic-btn mp-mini-btn" aria-pressed="true" title="Toggle Auto-Translated vs Original Lobby Chat" style="height:22px;padding:0 8px;font-size:10.5px;">Translated</button>
+                </div>
                 <div id="mp-chat-log" class="mp-chat-log" role="log" aria-live="polite"></div>
                 <div class="mp-chat-input-row">
                   <input type="text" id="mp-chat-input" class="lobby-seed-input mp-chat-input" maxlength="200" autocomplete="off" placeholder="Send lobby message (Enter)...">
@@ -790,6 +821,7 @@
         <div class="dialog-actions lobby-actions">
           <div class="lobby-actions-left">
             <button type="button" id="btn-lobby-settings" class="comic-btn dialog-btn secondary">⚙ Settings</button>
+            <button type="button" id="btn-lobby-saves" class="comic-btn dialog-btn secondary">Saves &amp; Replays</button>
             <button type="button" id="btn-lobby-help" class="comic-btn dialog-btn secondary">Field Manual</button>
             <button type="button" id="btn-lobby-surrender" class="comic-btn dialog-btn danger surrender-btn" hidden>Surrender</button>
           </div>
@@ -825,13 +857,16 @@
               <div><dt>Double-Click</dt><dd>Select all visible units of same type</dd></div>
               <div><dt>Shift + Click</dt><dd>Add or remove from selection</dd></div>
               <div><dt>Right-Click</dt><dd>Smart Order: Move / Attack / Capture / Harvest / Rally</dd></div>
-              <div><dt>Shift + Right-Click</dt><dd>Queue movement waypoints</dd></div>
+              <div><dt>Shift + Right-Click</dt><dd>Queue waypoints (Move / Attack-Move / Patrol / Gather)</dd></div>
               <div><dt>Shift + Build Click</dt><dd>Queue 5× Droids or Vehicles</dd></div>
               <div><dt>WASD / Arrows</dt><dd>Pan tactical camera (or Middle-Mouse drag)</dd></div>
               <div><dt>Wheel / Q E / R</dt><dd>Zoom height / Nudge yaw ±20° / Reset yaw</dd></div>
-              <div><dt>1–5 / Ctrl+1–5</dt><dd>Recall control group (2× to center) / Assign group</dd></div>
-              <div><dt>G / Z / U / X / V / C</dt><dd>Attack-Move / Stop / Pack or Deploy MCV / EMP / Orbital Sat-Scan / Catalyst Strike</dd></div>
-              <div><dt>I / F2 / T / H</dt><dd>Jump Harvester / All Combat / Tech Tree / Home Yard</dd></div>
+              <div><dt>1–9 / Ctrl / Shift / Alt</dt><dd>Recall (2× center) / Assign / Add / Steal control group</dd></div>
+              <div><dt>F1–F4 / Ctrl+F1–F4</dt><dd>Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark</dd></div>
+              <div><dt>. / ,</dt><dd>Cycle idle workers / Cycle idle combat units</dd></div>
+              <div><dt>G / Z / U / X / V / C</dt><dd>Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst</dd></div>
+              <div><dt>I / T / H / Esc</dt><dd>Harvester / Tech Tree / Home Yard / Cancel (Fullscreen Key Lock)</dd></div>
+              <div><dt>V (Voice ON) / MIC</dt><dd>Push-to-talk local Voice Commander</dd></div>
               <div><dt>Space / P / B / M / N / O / F</dt><dd>Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug</dd></div>
             </dl>
           </section>
@@ -952,6 +987,31 @@
               <button type="button" id="btn-test-sfx" class="comic-btn strip-btn">TEST SFX</button>
               <button type="button" id="btn-settings-next-track" class="comic-btn strip-btn">NEXT TRACK</button>
             </div>
+            <h2 style="margin-top:8px;">CONTROLS, VOICE &amp; PLATFORM AI</h2>
+            <div class="setting-switch-row">
+              <label for="set-native-rts" class="switch-label">NATIVE RTS CONTROLS (LOCK KEYS)</label>
+              <input type="checkbox" switch id="set-native-rts" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-wake-lock" class="switch-label">PREVENT SCREEN SLEEP</label>
+              <input type="checkbox" switch id="set-wake-lock" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-voice-cmd" class="switch-label">LOCAL VOICE COMMANDS (HOLD V)</label>
+              <input type="checkbox" switch id="set-voice-cmd" class="pf-switch">
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-webmcp" class="switch-label">WEBMCP CO-PILOT TOOLS</label>
+              <input type="checkbox" switch id="set-webmcp" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-local-ai" class="switch-label">ON-DEVICE AI BANTER &amp; DEBRIEF</label>
+              <input type="checkbox" switch id="set-local-ai" class="pf-switch" checked>
+            </div>
+            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
+              <button type="button" id="btn-download-local-ai" class="comic-btn strip-btn">Download On-Device AI</button>
+              <span id="local-ai-status" class="setting-val" style="font-size:10px;">CHECKING…</span>
+            </div>
           </section>
 
           <section class="help-block settings-block">
@@ -979,6 +1039,18 @@
             <div class="setting-switch-row">
               <label for="set-raytracing" class="switch-label">RAY-TRACED NEON GI</label>
               <input type="checkbox" switch id="set-raytracing" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-hdr" class="switch-label">TRUE HDR &amp; P3 DISPLAY</label>
+              <input type="checkbox" switch id="set-hdr" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-live-signage" class="switch-label">LIVE CYBERPUNK SIGNAGE</label>
+              <input type="checkbox" switch id="set-live-signage" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
+              <label for="set-perf-governor" class="switch-label">AUTO-TUNE PERF GOVERNOR</label>
+              <input type="checkbox" switch id="set-perf-governor" class="pf-switch" checked>
             </div>
             <div class="setting-switch-row">
               <label for="set-day-night" class="switch-label">DAY / NIGHT CYCLE</label>
@@ -1030,9 +1102,67 @@
       </div>
       <div class="dialog-body">
         <div id="endgame-stats" class="stats-grid"></div>
+        <section id="endgame-debrief" class="help-block" hidden aria-label="Orbital Tactical Debrief">
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span class="banner-kicker">ORBITAL TACTICAL DEBRIEF</span>
+              <span id="endgame-debrief-grade" class="tech-node-badge owned">GRADE —</span>
+            </div>
+            <strong id="endgame-debrief-headline" style="font-family:var(--font-display);font-size:13px;color:#fff;"></strong>
+            <p id="endgame-debrief-turning" style="margin:0;font-size:11.5px;color:#cfe2f7;"></p>
+            <div id="endgame-debrief-lists" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;color:#b8cbe0;"></div>
+            <div id="endgame-debrief-signoff" style="font-family:var(--font-mono);font-size:10px;color:var(--voltaic);"></div>
+          </div>
+        </section>
         <form method="dialog" class="dialog-actions">
+          <button type="button" id="btn-endgame-export-replay" class="comic-btn dialog-btn secondary" hidden>Export .malfreplay</button>
           <button type="submit" value="setup" class="comic-btn dialog-btn secondary">CHANGE SETUP</button>
           <button type="submit" value="replay" class="comic-btn dialog-btn primary" autofocus>PLAY AGAIN</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Multi-Slot Saves & 20 Hz .malfreplay Archive Modal (#16) -->
+  <dialog id="saves-dialog" class="comic-dialog settings-dialog" closedby="any" aria-labelledby="saves-title">
+    <div class="dialog-chrome">
+      <div class="dialog-banner halftone-bg compact">
+        <div>
+          <div id="saves-backend-kicker" class="banner-kicker">OPFS + GZIP ARCHIVE</div>
+          <h1 id="saves-title" class="comic-title sm">SAVES &amp; REPLAYS</h1>
+        </div>
+        <form method="dialog">
+          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Saves and Replays" autofocus>✕</button>
+        </form>
+      </div>
+      <div class="dialog-body settings-body">
+        <div class="settings-grid">
+          <section class="help-block settings-block">
+            <h2>SAVE SLOTS (SLOT-1 TO SLOT-5)</h2>
+            <div id="save-slots-list" style="display:flex;flex-direction:column;gap:7px;"></div>
+          </section>
+
+          <section class="help-block settings-block">
+            <h2>20 HZ BATTLEFIELD REPLAYS (.MALFREPLAY)</h2>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button type="button" id="btn-replay-export" class="comic-btn strip-btn">Export Current Match</button>
+              <button type="button" id="btn-replay-import" class="comic-btn strip-btn">Import .malfreplay</button>
+              <input type="file" id="replay-file-input" accept=".malfreplay,.gz,.json,application/gzip,application/json" hidden>
+            </div>
+            <div class="setting-switch-row" style="margin-top:4px;">
+              <span class="switch-label">PLAYBACK SPEED</span>
+              <div id="saves-replay-speed-group" class="quality-group" role="group" aria-label="Replay Playback Speed">
+                <button type="button" class="comic-btn quality-btn active" data-replay-speed="1" aria-pressed="true">1×</button>
+                <button type="button" class="comic-btn quality-btn" data-replay-speed="2" aria-pressed="false">2×</button>
+                <button type="button" class="comic-btn quality-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+              </div>
+            </div>
+            <div id="saves-replay-status" class="setting-val" style="font-size:10.5px;color:#b8cbe0;">No active replay loaded.</div>
+            <div id="replay-archive-list" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;"></div>
+          </section>
+        </div>
+        <form method="dialog" class="dialog-actions">
+          <button type="submit" value="close" class="comic-btn dialog-btn primary">CLOSE</button>
         </form>
       </div>
     </div>

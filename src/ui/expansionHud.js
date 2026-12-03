@@ -9,6 +9,17 @@
  */
 import { clamp } from '../engine/math.js';
 import { BUILDINGS, getDefName } from '../game/config.js';
+import {
+  closePopover,
+  installSafariHintGuard,
+  isPopoverOpen,
+  openPopover,
+  positionAnchoredFallback,
+  supportsAnchorPositioning,
+  supportsNativePopover,
+  togglePopover,
+  wirePopoverAria,
+} from './popoverHelpers.js';
 
 export const EXPANSION_MUTATOR_DEFAULTS = Object.freeze({
   relics: true,
@@ -88,14 +99,13 @@ export class ExpansionHud {
 
     this.dockEl = null;
     this.vaultEl = null;
+    this.vaultToggleBtn = null;
     this.vaultCountEl = null;
     this.vaultSlots = [];
     this.tierBadges = [];
     this.vaultActiveSummaryEl = null;
     this.vaultPopoverEl = null;
-    this._vaultPopoverPinned = false;
-    this._vaultPopoverHovered = false;
-    this._vaultHideTimer = null;
+    this._vaultPopoverOpen = false;
     this._lastVaultPopoverData = null;
     this.calldownsEl = null;
     this.btnDropBunker = null;
@@ -208,10 +218,10 @@ export class ExpansionHud {
         el.setAttribute('aria-label', 'Singularity Core Vault');
         el.hidden = true;
         el.innerHTML = `
-          <div class="relic-vault-head">
+          <button type="button" id="relic-vault-toggle-btn" class="relic-vault-head relic-vault-head-btn" popovertarget="relic-vault-popover" aria-label="Toggle Core Vault Bonus Breakdown">
             <span class="relic-vault-label">CORE VAULT</span>
             <span id="relic-vault-count" class="relic-vault-count">0/5</span>
-          </div>
+          </button>
           <div class="relic-slots" role="group" aria-label="Singularity Core Slots">
             <span class="relic-slot" data-slot="0" title="Empty Core Slot"></span>
             <span class="relic-slot" data-slot="1" title="Empty Core Slot"></span>
@@ -240,6 +250,7 @@ export class ExpansionHud {
         this.vaultEl = el;
       }
 
+      this.vaultToggleBtn = this.vaultEl.querySelector('#relic-vault-toggle-btn');
       this.vaultCountEl = this.vaultEl.querySelector('#relic-vault-count');
       this.vaultSlots = Array.from(this.vaultEl.querySelectorAll('.relic-slot'));
       this.tierBadges = Array.from(this.vaultEl.querySelectorAll('.relic-tier-badge'));
@@ -250,27 +261,22 @@ export class ExpansionHud {
       this.btnSkyDrop = this.vaultEl.querySelector('#btn-calldown-skydrop');
       this.skyDropTimerEl = this.vaultEl.querySelector('#calldown-skydrop-timer');
 
+      if (this.vaultToggleBtn && !this.vaultToggleBtn.hasAttribute('popovertarget')) {
+        this.vaultToggleBtn.setAttribute('popovertarget', 'relic-vault-popover');
+      }
+
       if (!this.vaultEl.dataset.popoverBound) {
         this.vaultEl.dataset.popoverBound = '1';
-        this.vaultEl.setAttribute('aria-expanded', 'false');
-        this.vaultEl.addEventListener('mouseenter', () => {
-          this._vaultPopoverHovered = true;
-          if (this._vaultHideTimer) {
-            clearTimeout(this._vaultHideTimer);
-            this._vaultHideTimer = null;
-          }
-          this._syncVaultPopoverVisibility();
-        });
-        this.vaultEl.addEventListener('mouseleave', () => {
-          this._vaultPopoverHovered = false;
-          this._scheduleVaultPopoverHide();
-        });
         this.vaultEl.addEventListener('click', (e) => {
           if (e.target?.closest?.('#expansion-calldowns')) return;
-          e.stopPropagation();
-          this._vaultPopoverPinned = !this._vaultPopoverPinned;
+          const hitNativeBtn =
+            e.target?.closest?.('#relic-vault-toggle-btn') &&
+            this.vaultToggleBtn?.hasAttribute('popovertarget') &&
+            supportsNativePopover(this.vaultPopoverEl);
           this.cb.onUiClick?.();
-          this._syncVaultPopoverVisibility();
+          if (hitNativeBtn) return;
+          e.stopPropagation();
+          this._toggleVaultPopover();
         });
       }
 
@@ -304,37 +310,59 @@ export class ExpansionHud {
         pop.className = 'comic-panel relic-vault-popover';
         pop.setAttribute('role', 'dialog');
         pop.setAttribute('aria-label', 'Core Vault Bonus Breakdown');
-        pop.hidden = true;
         this.vaultPopoverEl = pop;
       }
 
+      this.vaultPopoverEl.setAttribute('popover', 'auto');
+      this.vaultPopoverEl.removeAttribute('hidden');
+      installSafariHintGuard(document);
+
       if (!this.vaultPopoverEl.dataset.bound) {
         this.vaultPopoverEl.dataset.bound = '1';
-        this.vaultPopoverEl.addEventListener('mouseenter', () => {
-          this._vaultPopoverHovered = true;
-          if (this._vaultHideTimer) {
-            clearTimeout(this._vaultHideTimer);
-            this._vaultHideTimer = null;
-          }
-          this._syncVaultPopoverVisibility();
-        });
-        this.vaultPopoverEl.addEventListener('mouseleave', () => {
-          this._vaultPopoverHovered = false;
-          this._scheduleVaultPopoverHide();
-        });
-        document.addEventListener('click', (e) => {
-          if (!this._vaultPopoverPinned) return;
-          if (this.vaultEl?.contains(e.target) || this.vaultPopoverEl?.contains(e.target)) return;
-          this._vaultPopoverPinned = false;
-          this._syncVaultPopoverVisibility();
-        });
-        document.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape' && (this._vaultPopoverPinned || this._vaultPopoverHovered)) {
-            this._vaultPopoverPinned = false;
-            this._vaultPopoverHovered = false;
-            this._syncVaultPopoverVisibility();
-          }
-        });
+        wirePopoverAria(this.vaultToggleBtn || this.vaultEl, this.vaultPopoverEl, { kind: 'dialog' });
+
+        this.vaultPopoverEl.addEventListener(
+          'beforetoggle',
+          (e) => {
+            const toggleEvt = /** @type {ToggleEvent} */ (e);
+            if (toggleEvt.newState === 'open' && this._lastVaultPopoverData) {
+              this._renderVaultPopover(this._lastVaultPopoverData);
+            }
+          },
+          { capture: true }
+        );
+
+        this.vaultPopoverEl.addEventListener(
+          'toggle',
+          (e) => {
+            const toggleEvt = /** @type {ToggleEvent} */ (e);
+            const open = toggleEvt.newState ? toggleEvt.newState === 'open' : isPopoverOpen(this.vaultPopoverEl);
+            this._vaultPopoverOpen = open;
+            this.vaultEl?.setAttribute('aria-expanded', String(open));
+            if (open) {
+              if (this._lastVaultPopoverData) {
+                this._renderVaultPopover(this._lastVaultPopoverData);
+              }
+              if (!supportsAnchorPositioning() && this.vaultEl) {
+                positionAnchoredFallback(this.vaultEl, this.vaultPopoverEl, { placement: 'bottom-start', gap: 6 });
+              }
+            }
+          },
+          { capture: true }
+        );
+
+        if (!supportsNativePopover(this.vaultPopoverEl)) {
+          document.addEventListener('click', (e) => {
+            if (!this._vaultPopoverOpen) return;
+            if (this.vaultEl?.contains(e.target) || this.vaultPopoverEl?.contains(e.target)) return;
+            this._setVaultPopoverOpen(false);
+          });
+          document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this._vaultPopoverOpen) {
+              this._setVaultPopoverOpen(false);
+            }
+          });
+        }
       }
     }
 
@@ -343,28 +371,44 @@ export class ExpansionHud {
     }
   }
 
-  _scheduleVaultPopoverHide() {
-    if (this._vaultHideTimer) clearTimeout(this._vaultHideTimer);
-    this._vaultHideTimer = setTimeout(() => {
-      this._vaultHideTimer = null;
-      this._syncVaultPopoverVisibility();
-    }, 120);
-  }
-
-  _syncVaultPopoverVisibility() {
+  _setVaultPopoverOpen(open) {
     if (!this.vaultPopoverEl || !this.vaultEl) return;
-    const shouldShow = !this.vaultEl.hidden && (this._vaultPopoverPinned || this._vaultPopoverHovered);
-    this.vaultPopoverEl.hidden = !shouldShow;
-    this.vaultEl.setAttribute('aria-expanded', String(shouldShow));
-    this.vaultEl.classList.toggle('is-popover-open', shouldShow);
+    const shouldShow = Boolean(open) && !this.vaultEl.hidden;
+    this._vaultPopoverOpen = shouldShow;
     if (shouldShow) {
-      const topOffset = (this.vaultEl.offsetTop || 0) + (this.vaultEl.offsetHeight || 0);
-      if (topOffset > 0) {
-        this.vaultPopoverEl.style.top = `${topOffset + 4}px`;
-      }
       if (this._lastVaultPopoverData) {
         this._renderVaultPopover(this._lastVaultPopoverData);
       }
+      openPopover(this.vaultPopoverEl, this.vaultEl);
+      if (!supportsAnchorPositioning()) {
+        positionAnchoredFallback(this.vaultEl, this.vaultPopoverEl, { placement: 'bottom-start', gap: 6 });
+      }
+    } else {
+      closePopover(this.vaultPopoverEl);
+    }
+    this.vaultEl.setAttribute('aria-expanded', String(shouldShow));
+    this.vaultToggleBtn?.setAttribute('aria-expanded', String(shouldShow));
+  }
+
+  _toggleVaultPopover() {
+    if (!this.vaultPopoverEl || !this.vaultEl) return;
+    if (this.vaultEl.hidden) {
+      closePopover(this.vaultPopoverEl);
+      return;
+    }
+    if (supportsNativePopover(this.vaultPopoverEl)) {
+      const nextOpen = togglePopover(this.vaultPopoverEl, this.vaultEl);
+      this._vaultPopoverOpen = nextOpen;
+      if (nextOpen) {
+        if (this._lastVaultPopoverData) {
+          this._renderVaultPopover(this._lastVaultPopoverData);
+        }
+        if (!supportsAnchorPositioning()) {
+          positionAnchoredFallback(this.vaultEl, this.vaultPopoverEl, { placement: 'bottom-start', gap: 6 });
+        }
+      }
+    } else {
+      this._setVaultPopoverOpen(!isPopoverOpen(this.vaultPopoverEl));
     }
   }
 
@@ -903,7 +947,7 @@ export class ExpansionHud {
     const hideVault = relicsDisabled && !bunkerUnlocked && !skyDropUnlocked;
     this._setHidden('vaultHidden', this.vaultEl, hideVault);
     if (hideVault) {
-      if (this.vaultPopoverEl) this.vaultPopoverEl.hidden = true;
+      if (this.vaultPopoverEl) closePopover(this.vaultPopoverEl);
       return;
     }
 
@@ -997,7 +1041,7 @@ export class ExpansionHud {
       socketedEntries,
       ascLine,
     };
-    if (this.vaultPopoverEl && !this.vaultPopoverEl.hidden) {
+    if (this.vaultPopoverEl && isPopoverOpen(this.vaultPopoverEl)) {
       this._renderVaultPopover(this._lastVaultPopoverData);
     }
 

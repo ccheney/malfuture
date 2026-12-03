@@ -163,14 +163,47 @@ function base64UrlToUtf8(b64url) {
   return new TextDecoder().decode(bytes);
 }
 
+const SNAP_ATTR_REGEX = /(?:^|\r?\n)a=sctp-init(?::|\s|$)/im;
+
+/**
+ * Detect whether an SDP string advertises WebRTC SNAP (`a=sctp-init`).
+ */
+export function hasSnapSdpAttribute(sdp) {
+  if (typeof sdp !== 'string' || !sdp) return false;
+  return SNAP_ATTR_REGEX.test(sdp);
+}
+
+/**
+ * Inspect local and remote SDPs to determine whether SNAP was negotiated.
+ * Requires both sides to advertise `a=sctp-init` (mixed SNAP + non-SNAP falls back cleanly).
+ */
+export function inspectSnapNegotiation(localSdp, remoteSdp) {
+  const localSnap = hasSnapSdpAttribute(localSdp);
+  const remoteSnap = hasSnapSdpAttribute(remoteSdp);
+  return {
+    localSnap,
+    remoteSnap,
+    snapNegotiated: localSnap && remoteSnap,
+  };
+}
+
 /**
  * Encode a compact manual WebRTC SDP token (`MF-OFFER-...` or `MF-ANSWER-...`).
+ * Preserves all SDP lines verbatim, including SNAP `a=sctp-init` attributes.
  */
 export function encodeManualToken(prefix, payload) {
   if (prefix !== 'MF-OFFER-' && prefix !== 'MF-ANSWER-') {
     throw new Error(`Invalid manual token prefix: ${prefix}`);
   }
-  const json = JSON.stringify({ v: 1, ...payload });
+  const normalizedPayload =
+    payload &&
+    typeof payload === 'object' &&
+    payload.sdp &&
+    typeof payload.sdp === 'object' &&
+    typeof payload.sdp.sdp === 'string'
+      ? { ...payload, sdp: payload.sdp.sdp }
+      : payload;
+  const json = JSON.stringify({ v: 1, ...normalizedPayload });
   return `${prefix}${utf8ToBase64Url(json)}`;
 }
 
@@ -451,6 +484,8 @@ export class P2PRoom {
         rttMs: peer.rttMs,
         connectedAt: peer.connectedAt,
         transport: peer.transport,
+        dataChannelOpenMs: peer.dataChannelOpenMs ?? null,
+        snapNegotiated: Boolean(peer.snapNegotiated),
       });
     }
     return list;
@@ -485,12 +520,26 @@ export class P2PRoom {
     for (const entry of this._trackerSockets.values()) {
       if (entry.state === 'open') trackerOpen++;
     }
-    let openPeers = 0;
+    const openPeersList = [];
     for (const peer of this._peers.values()) {
-      if (peer.open) openPeers++;
+      if (peer.open) openPeersList.push(peer);
     }
+    const openPeers = openPeersList.length;
+    const snapNegotiated = openPeersList.some((p) => Boolean(p.snapNegotiated));
+    const openLatencies = openPeersList
+      .map((p) => p.dataChannelOpenMs)
+      .filter((ms) => typeof ms === 'number' && Number.isFinite(ms));
+    const dataChannelOpenMs =
+      openLatencies.length > 0
+        ? Math.round(openLatencies.reduce((sum, ms) => sum + ms, 0) / openLatencies.length)
+        : null;
+    const hasPending =
+      this._peers.size > 0 || this._pendingManualOffers.size > 0 || this._pendingTrackerOffers.size > 0;
+    const connectionPhase = openPeers > 0 ? 'connected' : hasPending ? 'negotiating' : this.state;
+
     return {
       state: this.state,
+      connectionPhase,
       role: this.role,
       roomCode: this.roomCode,
       localPeerId: this.localPeerId,
@@ -500,6 +549,8 @@ export class P2PRoom {
       trackerTotalCount: this.enableTrackers ? this.trackers.length : 0,
       broadcastReady: this._bcReady,
       rttMs: this.getRttMs(),
+      snapNegotiated,
+      dataChannelOpenMs,
     };
   }
 
@@ -529,6 +580,7 @@ export class P2PRoom {
     const pc = this._createPeerConnection({ iceServers: this.iceServers });
     const dc = pc.createDataChannel(DATA_CHANNEL_LABEL, { ordered: true });
 
+    const offerCreatedAt = Date.now();
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await waitForIceGathering(pc, iceTimeoutMs);
@@ -543,14 +595,15 @@ export class P2PRoom {
       throw new Error('Room closed while generating manual invite token');
     }
 
-    this._pendingManualOffers.set(manualId, { pc, dc, createdAt: Date.now() });
+    const localSdp = pc.localDescription?.sdp || offer.sdp;
+    this._pendingManualOffers.set(manualId, { pc, dc, createdAt: Date.now(), offerCreatedAt, localSdp });
 
     return encodeManualToken('MF-OFFER-', {
       id: manualId,
       peerId: this.localPeerId,
       roomCode: this.roomCode,
       callsign: this.callsign,
-      sdp: pc.localDescription?.sdp || offer.sdp,
+      sdp: localSdp,
     });
   }
 
@@ -575,6 +628,7 @@ export class P2PRoom {
     const epoch = this._sessionEpoch;
     this.hostPeerId = decoded.peerId;
 
+    const offerCreatedAt = Date.now();
     const pc = this._createPeerConnection({ iceServers: this.iceServers });
     const peer = this._registerPeer(decoded.peerId, {
       pc,
@@ -582,6 +636,8 @@ export class P2PRoom {
       role: 'host',
       callsign: decoded.callsign,
       transport: 'manual',
+      offerCreatedAt,
+      remoteSdp: decoded.sdp,
     });
 
     pc.ondatachannel = (ev) => {
@@ -601,13 +657,16 @@ export class P2PRoom {
       throw new Error('Room closed while accepting manual offer token');
     }
 
+    const localSdp = pc.localDescription?.sdp || answer.sdp;
+    peer.localSdp = localSdp;
+    this._updatePeerSnapTelemetry(peer);
     this._emitStatus();
     return encodeManualToken('MF-ANSWER-', {
       id: decoded.id,
       peerId: this.localPeerId,
       roomCode: this.roomCode,
       callsign: this.callsign,
-      sdp: pc.localDescription?.sdp || answer.sdp,
+      sdp: localSdp,
     });
   }
 
@@ -641,10 +700,14 @@ export class P2PRoom {
       role: 'guest',
       callsign: decoded.callsign,
       transport: 'manual',
+      offerCreatedAt: pending.offerCreatedAt,
+      localSdp: pending.localSdp,
+      remoteSdp: decoded.sdp,
     });
     this._attachDataChannel(peer, pending.dc);
 
     await pending.pc.setRemoteDescription({ type: 'answer', sdp: decoded.sdp });
+    this._updatePeerSnapTelemetry(peer);
     this._emitStatus();
     return { peerId: decoded.peerId, callsign: decoded.callsign };
   }
@@ -805,6 +868,7 @@ export class P2PRoom {
           if (!guestId || this._peers.has(guestId)) return;
           if (this._activeOrConnectingPeerCount() >= this.maxPeers) return;
 
+          const offerCreatedAt = Date.now();
           const pc = this._createPeerConnection({ iceServers: this.iceServers });
           const dc = pc.createDataChannel(DATA_CHANNEL_LABEL, { ordered: true });
           const peer = this._registerPeer(guestId, {
@@ -813,6 +877,7 @@ export class P2PRoom {
             role: 'guest',
             callsign: sanitizeCallsign(msg.callsign),
             transport: 'broadcast',
+            offerCreatedAt,
           });
           this._attachDataChannel(peer, dc);
 
@@ -833,19 +898,25 @@ export class P2PRoom {
           await pc.setLocalDescription(offer);
           if (epoch !== this._sessionEpoch || !this._peers.has(guestId)) return;
 
+          const localSdp = pc.localDescription?.sdp || offer.sdp;
+          peer.localSdp = localSdp;
+          this._updatePeerSnapTelemetry(peer);
+
           this._postBC({
             sig: 'bc_offer',
             roomCode: this.roomCode,
             from: this.localPeerId,
             to: guestId,
             callsign: this.callsign,
-            sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+            sdp: { type: pc.localDescription.type, sdp: localSdp },
           });
         } else if (msg.sig === 'bc_answer') {
           const peer = this._peers.get(msg.from);
           if (!peer || !peer.pc || peer.pc.signalingState === 'stable') return;
           if (msg.callsign) peer.callsign = sanitizeCallsign(msg.callsign);
+          peer.remoteSdp = msg.sdp?.sdp || peer.remoteSdp;
           await peer.pc.setRemoteDescription(msg.sdp);
+          this._updatePeerSnapTelemetry(peer);
           await this._flushPendingIce(peer);
         } else if (msg.sig === 'bc_ice' && msg.candidate) {
           const peer = this._peers.get(msg.from);
@@ -868,6 +939,7 @@ export class P2PRoom {
           if (this._peers.has(hostId)) return;
 
           this.hostPeerId = hostId;
+          const offerCreatedAt = Date.now();
           const pc = this._createPeerConnection({ iceServers: this.iceServers });
           const peer = this._registerPeer(hostId, {
             pc,
@@ -875,6 +947,8 @@ export class P2PRoom {
             role: 'host',
             callsign: sanitizeCallsign(msg.callsign),
             transport: 'broadcast',
+            offerCreatedAt,
+            remoteSdp: msg.sdp?.sdp || '',
           });
 
           pc.ondatachannel = (ev) => {
@@ -903,13 +977,17 @@ export class P2PRoom {
           await pc.setLocalDescription(answer);
           if (epoch !== this._sessionEpoch || !this._peers.has(hostId)) return;
 
+          const localSdp = pc.localDescription?.sdp || answer.sdp;
+          peer.localSdp = localSdp;
+          this._updatePeerSnapTelemetry(peer);
+
           this._postBC({
             sig: 'bc_answer',
             roomCode: this.roomCode,
             from: this.localPeerId,
             to: hostId,
             callsign: this.callsign,
-            sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+            sdp: { type: pc.localDescription.type, sdp: localSdp },
           });
         } else if (msg.sig === 'bc_ice' && msg.candidate) {
           const peer = this._peers.get(msg.from);
@@ -1114,6 +1192,7 @@ export class P2PRoom {
       if (epoch !== this._sessionEpoch) break;
       try {
         const offerId = `${tagPrefix}${randomFromAlphabet(10, PEER_ID_ALPHABET)}`;
+        const offerCreatedAt = Date.now();
         const pc = this._createPeerConnection({ iceServers: this.iceServers });
         const dc = pc.createDataChannel(DATA_CHANNEL_LABEL, { ordered: true });
         const offer = await pc.createOffer();
@@ -1131,7 +1210,7 @@ export class P2PRoom {
         }
 
         const sdp = pc.localDescription?.sdp || offer.sdp;
-        this._pendingTrackerOffers.set(offerId, { pc, dc, createdAt: Date.now() });
+        this._pendingTrackerOffers.set(offerId, { pc, dc, createdAt: Date.now(), offerCreatedAt, localSdp: sdp });
         results.push({
           offer_id: offerId,
           offer: { type: 'offer', sdp },
@@ -1171,6 +1250,7 @@ export class P2PRoom {
       }
 
       try {
+        const offerCreatedAt = Date.now();
         const pc = this._createPeerConnection({ iceServers: this.iceServers });
         if (this.role === 'guest') {
           this.hostPeerId = remotePeerId;
@@ -1181,6 +1261,8 @@ export class P2PRoom {
           role: this.role === 'host' ? 'guest' : 'host',
           callsign: 'Commander',
           transport: 'tracker',
+          offerCreatedAt,
+          remoteSdp: msg.offer?.sdp || '',
         });
 
         pc.ondatachannel = (ev) => {
@@ -1196,6 +1278,10 @@ export class P2PRoom {
 
         if (epoch !== this._sessionEpoch || !entry.ws || entry.ws.readyState !== 1) return;
 
+        const localSdp = pc.localDescription?.sdp || answer.sdp;
+        peer.localSdp = localSdp;
+        this._updatePeerSnapTelemetry(peer);
+
         entry.ws.send(
           JSON.stringify({
             action: 'announce',
@@ -1205,7 +1291,7 @@ export class P2PRoom {
             offer_id: offerId,
             answer: {
               type: 'answer',
-              sdp: pc.localDescription?.sdp || answer.sdp,
+              sdp: localSdp,
             },
           })
         );
@@ -1262,11 +1348,15 @@ export class P2PRoom {
         role: this.role === 'host' ? 'guest' : 'host',
         callsign: 'Commander',
         transport: 'tracker',
+        offerCreatedAt: pending.offerCreatedAt,
+        localSdp: pending.localSdp,
+        remoteSdp: msg.answer?.sdp || '',
       });
       this._attachDataChannel(peer, pending.dc);
 
       try {
         await pending.pc.setRemoteDescription(msg.answer);
+        this._updatePeerSnapTelemetry(peer);
       } catch {
         this._removePeer(remotePeerId, 'tracker_answer_failed');
       }
@@ -1281,7 +1371,7 @@ export class P2PRoom {
     return this._peers.size;
   }
 
-  _registerPeer(peerId, { pc, dc, role, callsign, transport }) {
+  _registerPeer(peerId, { pc, dc, role, callsign, transport, offerCreatedAt = null, localSdp = '', remoteSdp = '' }) {
     const epoch = this._sessionEpoch;
     const now = Date.now();
     const peer = {
@@ -1295,10 +1385,18 @@ export class P2PRoom {
       joinedEmitted: false,
       connectedAt: now,
       lastSeen: now,
+      offerCreatedAt: offerCreatedAt ?? now,
+      dataChannelOpenMs: null,
+      localSdp: localSdp || '',
+      remoteSdp: remoteSdp || '',
+      localSnapSupported: false,
+      remoteSnapSupported: false,
+      snapNegotiated: false,
       rttMs: null,
       pendingIce: [],
     };
     this._peers.set(peerId, peer);
+    this._updatePeerSnapTelemetry(peer);
 
     if (pc) {
       pc.onconnectionstatechange = () => {
@@ -1320,6 +1418,18 @@ export class P2PRoom {
     return peer;
   }
 
+  _updatePeerSnapTelemetry(peer) {
+    if (!peer) return;
+    const localSdp = peer.pc?.localDescription?.sdp || peer.localSdp || '';
+    const remoteSdp = peer.pc?.remoteDescription?.sdp || peer.remoteSdp || '';
+    if (localSdp) peer.localSdp = localSdp;
+    if (remoteSdp) peer.remoteSdp = remoteSdp;
+    const { localSnap, remoteSnap, snapNegotiated } = inspectSnapNegotiation(localSdp, remoteSdp);
+    peer.localSnapSupported = localSnap;
+    peer.remoteSnapSupported = remoteSnap;
+    peer.snapNegotiated = snapNegotiated;
+  }
+
   _attachDataChannel(peer, dc) {
     if (!peer || !dc) return;
     const epoch = this._sessionEpoch;
@@ -1328,9 +1438,14 @@ export class P2PRoom {
     const handleOpen = () => {
       if (epoch !== this._sessionEpoch) return;
       if (this._peers.get(peer.peerId) !== peer) return;
+      const openedAt = Date.now();
       peer.open = true;
-      peer.connectedAt = Date.now();
-      peer.lastSeen = Date.now();
+      peer.connectedAt = openedAt;
+      peer.lastSeen = openedAt;
+      if (peer.dataChannelOpenMs == null) {
+        peer.dataChannelOpenMs = Math.max(0, openedAt - (peer.offerCreatedAt ?? openedAt));
+      }
+      this._updatePeerSnapTelemetry(peer);
 
       if (this.role === 'guest') {
         this.state = 'connected';
@@ -1363,6 +1478,8 @@ export class P2PRoom {
           rttMs: peer.rttMs,
           connectedAt: peer.connectedAt,
           transport: peer.transport,
+          dataChannelOpenMs: peer.dataChannelOpenMs,
+          snapNegotiated: Boolean(peer.snapNegotiated),
         });
       }
     };

@@ -200,6 +200,94 @@
   line-height: 1;
 }
 
+/* Automatic Thermal & Performance Governor Pill (#11) */
+#hud-perf-pill,
+.perf-governor-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: help;
+  border: 1px solid rgba(245, 185, 59, 0.45);
+  background: rgba(24, 18, 8, 0.84);
+  color: #ffd984;
+  anchor-name: --anchor-perf-pill;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+#hud-perf-pill[hidden],
+#hud-perf-pill[data-level='0'],
+.perf-governor-pill[hidden],
+.perf-governor-pill[data-level='0'] {
+  display: none;
+}
+
+#hud-perf-pill[data-level='1'],
+.perf-governor-pill[data-level='1'] {
+  background: rgba(48, 33, 9, 0.88);
+  border-color: rgba(245, 185, 59, 0.68);
+  color: #ffe094;
+}
+
+#hud-perf-pill[data-level='2'],
+.perf-governor-pill[data-level='2'] {
+  background: rgba(62, 16, 24, 0.9);
+  border-color: rgba(255, 71, 87, 0.78);
+  color: #ffc2c8;
+  box-shadow: 0 0 10px rgba(255, 71, 87, 0.22);
+}
+
+#hud-perf-pill:focus-visible,
+.perf-governor-pill:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
+}
+
+.perf-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--amber);
+  box-shadow: 0 0 6px var(--amber);
+}
+
+#hud-perf-pill[data-level='2'] .perf-pill-dot,
+.perf-governor-pill[data-level='2'] .perf-pill-dot {
+  background: var(--danger);
+  box-shadow: 0 0 8px var(--danger);
+  animation: perfPillPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes perfPillPulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #hud-perf-pill[data-level='2'] .perf-pill-dot,
+  .perf-governor-pill[data-level='2'] .perf-pill-dot {
+    animation: none;
+  }
+}
+
 .strip-alert {
   display: inline-flex;
   align-items: center;
@@ -416,6 +504,7 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
+  anchor-name: --anchor-music-picker;
 }
 
 .music-picker-btn:hover .music-track-title {
@@ -429,17 +518,21 @@
 }
 
 .music-jukebox-popover {
-  position: absolute;
-  top: 34px;
-  right: 0;
+  position: fixed;
   z-index: 32;
   width: 310px;
   max-height: 360px;
-  display: flex;
+  display: none;
   flex-direction: column;
   gap: 6px;
   padding: 8px;
+  color: var(--chalk);
   clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+}
+
+.music-jukebox-popover:popover-open,
+.music-jukebox-popover.is-open {
+  display: flex;
 }
 
 .music-jukebox-popover[hidden] {
@@ -610,4 +703,180 @@
 
 .sidebar-tech-left svg {
   color: var(--voltaic);
+}
+
+/* =========================================================
+   Native Popovers, Anchor Positioning & Shared HUD Tooltips
+   ========================================================= */
+#relic-vault-strip {
+  anchor-name: --anchor-relic-vault;
+}
+
+.relic-vault-head-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.relic-vault-head-btn:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
+}
+
+#relic-vault-popover[popover] {
+  position: fixed;
+  z-index: 45;
+  display: none;
+  color: var(--chalk);
+}
+
+#relic-vault-popover[popover]:popover-open,
+#relic-vault-popover.is-open {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[popover][data-fallback-positioned='1'] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+}
+
+.hud-tooltip-popover {
+  position: fixed;
+  z-index: 65;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 7px 10px;
+  border: 1px solid rgba(44, 246, 255, 0.5);
+  background: linear-gradient(180deg, rgba(16, 24, 36, 0.97) 0%, rgba(8, 12, 19, 0.98) 100%);
+  color: var(--chalk);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.78),
+    0 0 14px rgba(44, 246, 255, 0.14);
+  display: none;
+  pointer-events: auto;
+  overflow: visible;
+}
+
+.hud-tooltip-popover:popover-open,
+.hud-tooltip-popover.is-open {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hud-tooltip-popover[data-tone='warn'] {
+  border-color: rgba(245, 185, 59, 0.7);
+}
+
+.hud-tooltip-popover[data-tone='crit'] {
+  border-color: rgba(255, 71, 87, 0.78);
+}
+
+.hud-tooltip-popover[data-tone='buff'] {
+  border-color: rgba(109, 242, 138, 0.65);
+}
+
+.hud-tip-title {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  text-transform: uppercase;
+}
+
+.hud-tip-body {
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #ced9e6;
+}
+
+/* Directional comic pointer arrow on shared tooltip */
+.hud-tooltip-popover::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  pointer-events: none;
+}
+
+.hud-tooltip-popover[data-placement='top']::after,
+.hud-tooltip-popover[data-fallback-placement='top']::after {
+  top: 100%;
+  bottom: auto;
+  border-top-color: rgba(44, 246, 255, 0.55);
+  border-bottom-color: transparent;
+}
+
+.hud-tooltip-popover[data-placement='bottom']::after,
+.hud-tooltip-popover[data-fallback-placement='bottom']::after {
+  bottom: 100%;
+  top: auto;
+  border-bottom-color: rgba(44, 246, 255, 0.55);
+  border-top-color: transparent;
+}
+
+@supports (position-area: block-start) {
+  #music-jukebox-popover[popover] {
+    inset: auto;
+    margin: 0;
+    margin-block-start: 6px;
+    position-anchor: --anchor-music-picker;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+
+  #relic-vault-popover[popover] {
+    inset: auto;
+    margin: 0;
+    margin-block-start: 6px;
+    position-anchor: --anchor-relic-vault;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+
+  .hud-tooltip-popover[popover] {
+    inset: auto;
+    margin: 0;
+    position-anchor: --hud-active-anchor;
+    position-area: block-start;
+    margin-block-end: 8px;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+
+  .hud-tooltip-popover[popover][data-placement='bottom'] {
+    position-area: block-end;
+    margin-block-end: 0;
+    margin-block-start: 8px;
+  }
+}
+
+/* Note: `@container anchored(fallback: ...)` arrow-flipping rules are injected at runtime
+   via `installAnchoredContainerQueries()` in `src/ui/popoverHelpers.js` when
+   `CSS.supports('container-type', 'anchored')` is true (LightningCSS in Vite 8 rejects `anchored(...)`). */
+@supports (container-type: anchored) {
+  .hud-tooltip-popover[popover] {
+    container-type: anchored;
+  }
 }

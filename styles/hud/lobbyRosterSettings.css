@@ -368,19 +368,40 @@
    System Settings Dialog (Sliders & Switches)
    ========================================================= */
 .settings-dialog {
-  max-width: min(700px, calc(100vw - 32px));
+  max-width: min(720px, calc(100vw - 32px));
+}
+
+.settings-dialog .dialog-banner.compact {
+  padding: 9px 16px;
+}
+
+.settings-dialog .dialog-body {
+  padding: 10px 16px 12px;
+  gap: 8px;
 }
 
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  gap: 10px;
 }
 
 .settings-block {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
+}
+
+.settings-block.help-block {
+  padding: 8px 11px;
+}
+
+.settings-block.help-block h2 {
+  margin: 0 0 3px;
+}
+
+.settings-block .setting-switch-row {
+  padding: 2px 0;
 }
 
 .setting-row {

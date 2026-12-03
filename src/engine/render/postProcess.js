@@ -152,10 +152,14 @@ export const postProcessMethods = {
     gl.uniform1f(u.uBloomStrength, this.graphics.bloom ? 0.92 : 0.0);
     if (u.uOutlineStrength) gl.uniform1f(u.uOutlineStrength, this.graphics.outlines ? 1.0 : 0.0);
     if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
-    if (u.uRayTraceStrength) gl.uniform1f(u.uRayTraceStrength, this.graphics.rayTracing ? 1.0 : 0.0);
+    const rtActive = Boolean(this.graphics.rayTracing && !this.perfRelief?.disableRtGi);
+    if (u.uRayTraceStrength) gl.uniform1f(u.uRayTraceStrength, rtActive ? 1.0 : 0.0);
     if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
     if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
     if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
+    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+    if (u.uHdrPeak) gl.uniform1f(u.uHdrPeak, this.hdrPeak ?? 2.6);
+    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     this._stats.drawCalls++;

@@ -209,9 +209,9 @@ test('Tactical radar alert pings, 30 ElevenLabs faction voice MP3s on disk, and 
     );
   }
 
-  // Verify all 150 ElevenLabs faction voice MP3s (24 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
+  // Verify all 180 ElevenLabs faction voice MP3s (30 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  assert.equal(VOICE_CUES.length, 24, '24 voice cues per faction');
+  assert.equal(VOICE_CUES.length, 30, '30 voice cues per faction');
   const v2Cues = [
     'under_attack',
     'unit_under_attack',
@@ -235,7 +235,7 @@ test('Tactical radar alert pings, 30 ElevenLabs faction voice MP3s on disk, and 
       voiceFiles++;
     }
   }
-  assert.equal(voiceFiles, 150, 'All 150 ElevenLabs voice MP3s verified');
+  assert.equal(voiceFiles, 180, 'All 180 ElevenLabs voice MP3s verified');
 
   // Verify MusicEngine true Fisher-Yates shuffle produces varied opening tracks across fresh starts
   const prevAudio = globalThis.Audio;

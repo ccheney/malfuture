@@ -19,11 +19,23 @@ import {
   createDynamicBuffer,
   createFullscreenQuad,
   createTexture2D,
+  getShaderRegistry,
+  invalidateShaderRegistry,
+  releaseProgram,
+  compileProgramsAsync,
+  detectDisplayColorCaps,
+  watchDisplayColorCaps,
+  configureHdrDrawingBuffer,
 } from './gl.js';
 import { createProceduralTextures, createMapDataTexture } from './proceduralTextures.js';
 import { ExpansionRenderer } from './expansionRenderer.js';
 import { Wave2Renderer } from './wave2Renderer.js';
-import { createRendererPrograms, programsAndBuffersMethods } from './render/programsAndBuffers.js';
+import { HtmlSignageAtlas } from './htmlSignageAtlas.js';
+import {
+  getRendererProgramSpecs,
+  createRendererPrograms,
+  programsAndBuffersMethods,
+} from './render/programsAndBuffers.js';
 import { lightingMethods } from './render/lighting.js';
 import { terrainPassMethods } from './render/terrainPass.js';
 import { instancedBatchesMethods } from './render/instancedBatches.js';
@@ -36,15 +48,18 @@ import { fxDronesAndTrafficMethods } from './render/fxDronesAndTraffic.js';
 import { fxPassMethods } from './render/fxPass.js';
 import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
+import { SignagePass } from './render/signagePass.js';
 
 const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
 const MAX_POINT_LIGHTS = 24;
 
 export class ComicRenderer {
-  constructor(canvas, modelLibrary = null) {
+  constructor(canvas, modelLibrary = null, options = {}) {
     this.canvas = canvas;
     this.gl = createGL(canvas);
     const gl = this.gl;
+    this._initOptions = options || {};
+    this._contextLost = false;
 
     this.hasFloatRT1 = Boolean(gl._caps?.colorBufferFloat);
     this.width = Math.max(1, canvas.width || canvas.clientWidth || 1280);
@@ -57,6 +72,36 @@ export class ComicRenderer {
       bloom: true,
       rayTracing: true,
     };
+
+    // Issue #9: True HDR & Wide-Gamut display capability tracking
+    this.hdrEnabled = options.hdrEnabled !== undefined ? Boolean(options.hdrEnabled) : true;
+    this.hdrPeak = Number.isFinite(options.hdrPeak) ? options.hdrPeak : 2.6;
+    this.displayColorCaps = detectDisplayColorCaps();
+    this.hdrActive = false;
+    this.hdrColorSpace = 'srgb';
+    this._configureHdrBuffer(this.width, this.height, false);
+    this._unwatchColorCaps = watchDisplayColorCaps((caps) => {
+      this.displayColorCaps = caps;
+      this._configureHdrBuffer(this.width, this.height, true);
+    });
+
+    // Issue #11: Non-destructive temporary PerfGovernor relief parameters
+    this.perfRelief = {
+      level: 0,
+      dprCap: null,
+      maxParticles: null,
+      maxPointLights: null,
+      disableRtGi: false,
+      shadowSkip: 1,
+      trimAmbientFx: false,
+    };
+    this._shadowFrameIdx = 0;
+
+    // Issue #8: HTML-in-Canvas Cyberpunk Signage
+    this.liveSignageEnabled = options.liveSignageEnabled !== undefined ? Boolean(options.liveSignageEnabled) : true;
+    this.signageAtlas = new HtmlSignageAtlas(gl, canvas);
+    this.signageAtlas.setEnabled(this.liveSignageEnabled);
+    this.signagePass = new SignagePass(gl);
 
     // Sun lighting constants
     this.sunDir = Vec3.normalize(new Float32Array(3), [0.65, 0.68, 0.34]);
@@ -89,8 +134,15 @@ export class ComicRenderer {
     this._pointLightColor = new Float32Array(MAX_POINT_LIGHTS * 4);
     this._pointLightCount = 0;
 
-    // Compile all shader programs
-    this.programs = createRendererPrograms(gl);
+    // Compile all shader programs (or defer for async KHR_parallel_shader_compile)
+    const deferShaders = Boolean(options.deferShaders || options.deferPrograms);
+    if (deferShaders) {
+      this.programs = {};
+      this._shadersReady = false;
+    } else {
+      this.programs = createRendererPrograms(gl);
+      this._shadersReady = true;
+    }
 
     // Procedural textures & map textures
     this.procTex = createProceduralTextures(gl);
@@ -134,8 +186,10 @@ export class ComicRenderer {
       ionStorm: 0,
       acidLevelOffset: 0,
     };
-    this.expansionRenderer = new ExpansionRenderer(gl, this, null).init();
-    this.wave2Renderer = new Wave2Renderer(gl, { renderer: this });
+    this.expansionRenderer = deferShaders
+      ? new ExpansionRenderer(gl, this, null)
+      : new ExpansionRenderer(gl, this, null).init();
+    this.wave2Renderer = new Wave2Renderer(gl, { renderer: this, deferPrograms: deferShaders });
     this._baseSunDir = Vec3.normalize(new Float32Array(3), [0.65, 0.68, 0.34]);
     this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
@@ -237,9 +291,179 @@ export class ComicRenderer {
       crystalInstances: 0,
       pointLights: 0,
       fxVertices: 0,
+      signageQuads: 0,
       hasFloatRT1: this.hasFloatRT1,
+      hdrActive: this.hdrActive,
+      colorSpace: this.hdrColorSpace,
       resolution: [this.width, this.height],
     };
+
+    // Context loss / restoration handlers
+    this._onContextLost = (e) => {
+      e?.preventDefault?.();
+      this._contextLost = true;
+      invalidateShaderRegistry(this.gl, false);
+    };
+    this._onContextRestored = () => {
+      this._contextLost = false;
+      this._handleContextRestored();
+    };
+    canvas.addEventListener?.('webglcontextlost', this._onContextLost);
+    canvas.addEventListener?.('webglcontextrestored', this._onContextRestored);
+  }
+
+  /**
+   * Create and asynchronously compile all shaders via KHR_parallel_shader_compile.
+   */
+  static async createAsync(canvas, modelLibrary = null, options = {}) {
+    const renderer = new ComicRenderer(canvas, modelLibrary, { ...options, deferShaders: true });
+    await renderer.initAsync(options);
+    return renderer;
+  }
+
+  /**
+   * Compile all core + Expansion + Wave2 shader programs asynchronously without stalling the main thread.
+   */
+  async compileShadersAsync(options = {}) {
+    const gl = this.gl;
+    if (this._shadersReady && Object.keys(this.programs).length > 0) {
+      options.onProgress?.({ completed: 1, total: 1, ratio: 1, key: null });
+      return this.programs;
+    }
+
+    const coreSpecs = getRendererProgramSpecs();
+    const expSpecs = this.expansionRenderer?.getProgramSpecs?.() || [];
+    const w2Specs = this.wave2Renderer?.getProgramSpecs?.() || [];
+    const combinedSpecs = [...coreSpecs];
+    const seenKeys = new Set(coreSpecs.map((s) => s.key));
+    for (const s of [...expSpecs, ...w2Specs]) {
+      if (!seenKeys.has(s.key)) {
+        seenKeys.add(s.key);
+        combinedSpecs.push(s);
+      }
+    }
+
+    const compiled = await compileProgramsAsync(gl, combinedSpecs, options);
+    this.programs = compiled;
+    this.expansionRenderer?.init?.(compiled);
+    this.wave2Renderer?.init?.(compiled);
+    this._shadersReady = true;
+    return this.programs;
+  }
+
+  async initAsync(options = {}) {
+    await this.compileShadersAsync(options);
+    return this;
+  }
+
+  getShaderCompileStats() {
+    return {
+      uniquePrograms: getShaderRegistry(this.gl).size,
+      parallelShaderCompile: Boolean(this.gl._caps?.parallelShaderCompile),
+      ready: Boolean(this._shadersReady),
+    };
+  }
+
+  _configureHdrBuffer(width, height, reinitTargets = true) {
+    const prevActive = this.hdrActive;
+    const prevSpace = this.hdrColorSpace;
+    const res = configureHdrDrawingBuffer(this.gl, width, height, {
+      hdrEnabled: this.hdrEnabled,
+      caps: this.displayColorCaps,
+    });
+    this.hdrActive = res.hdrActive;
+    this.hdrColorSpace = res.colorSpace;
+    if (this._stats) {
+      this._stats.hdrActive = this.hdrActive;
+      this._stats.colorSpace = this.hdrColorSpace;
+    }
+    if (reinitTargets && (prevActive !== this.hdrActive || prevSpace !== this.hdrColorSpace)) {
+      this._initRenderTargets(this.width, this.height);
+    }
+    return res;
+  }
+
+  setHdrEnabled(enabled) {
+    this.hdrEnabled = Boolean(enabled);
+    this._configureHdrBuffer(this.width, this.height, true);
+    return this.getHdrStatus();
+  }
+
+  getHdrStatus() {
+    return {
+      hdrEnabled: this.hdrEnabled,
+      hdrActive: this.hdrActive,
+      colorSpace: this.hdrColorSpace,
+      hdrPeak: this.hdrPeak,
+      displayColorCaps: { ...this.displayColorCaps },
+      drawingBufferStorageSupported: typeof this.gl.drawingBufferStorage === 'function',
+      colorBufferFloat: Boolean(this.gl._caps?.colorBufferFloat),
+    };
+  }
+
+  setLiveSignageEnabled(enabled) {
+    this.liveSignageEnabled = Boolean(enabled);
+    this.signageAtlas?.setEnabled(this.liveSignageEnabled);
+  }
+
+  updateSignageState(state = {}) {
+    this.signageAtlas?.updateState(state);
+  }
+
+  setPerfRelief(relief = {}) {
+    const nextMaxP = Number.isFinite(relief.maxParticles) ? Math.max(1, Math.floor(relief.maxParticles)) : null;
+    this.perfRelief = {
+      level: relief.level ?? 0,
+      dprCap: Number.isFinite(relief.dprCap) ? relief.dprCap : null,
+      maxParticles: nextMaxP,
+      maxPointLights: Number.isFinite(relief.maxPointLights) ? Math.max(0, Math.floor(relief.maxPointLights)) : null,
+      disableRtGi: Boolean(relief.disableRtGi),
+      shadowSkip: Math.max(1, Math.floor(relief.shadowSkip ?? 1)),
+      trimAmbientFx: Boolean(relief.trimAmbientFx),
+    };
+    if (nextMaxP !== null && this._particles.length > nextMaxP) {
+      this._particles.length = nextMaxP;
+      this._particleCursor %= nextMaxP;
+    }
+  }
+
+  getPerfRelief() {
+    return { ...this.perfRelief };
+  }
+
+  getEffectiveDprCap() {
+    return this.perfRelief?.dprCap ?? null;
+  }
+
+  _handleContextRestored() {
+    const gl = this.gl;
+    if (!gl || gl.isContextLost?.()) return;
+    this._configureHdrBuffer(this.width, this.height, false);
+    this.programs = createRendererPrograms(gl);
+    this._shadersReady = true;
+    this.procTex = createProceduralTextures(gl);
+    this._initShadowMap();
+    this._initRenderTargets(this.width, this.height);
+    if (this.signageAtlas) {
+      this.signageAtlas.dispose();
+      this.signageAtlas = new HtmlSignageAtlas(gl, this.canvas);
+      this.signageAtlas.setEnabled(this.liveSignageEnabled);
+    }
+    if (this.signagePass) {
+      this.signagePass.dispose();
+      this.signagePass = new SignagePass(gl);
+    }
+    if (this.expansionRenderer) {
+      this.expansionRenderer.initialized = false;
+      this.expansionRenderer.init(this.programs);
+    }
+    if (this.wave2Renderer) {
+      this.wave2Renderer.initialized = false;
+      this.wave2Renderer.init(this.programs);
+    }
+    if (this.map) {
+      this.initMap(this.map);
+    }
   }
 
   resize(w, h) {
@@ -252,6 +476,7 @@ export class ComicRenderer {
     this.height = nextH;
     if (this.canvas.width !== nextW) this.canvas.width = nextW;
     if (this.canvas.height !== nextH) this.canvas.height = nextH;
+    this._configureHdrBuffer(nextW, nextH, false);
     this._initRenderTargets(nextW, nextH);
     this._stats.resolution = [nextW, nextH];
   }
@@ -405,15 +630,52 @@ export class ComicRenderer {
       ...this.graphics,
       ...opts,
     };
+    if (opts.liveSignage !== undefined) {
+      this.setLiveSignageEnabled(opts.liveSignage);
+    }
+    if (opts.hdrEnabled !== undefined) {
+      this.setHdrEnabled(opts.hdrEnabled);
+    }
+  }
+
+  _drawSignagePass(sim, camera, time, camBounds) {
+    if (!this.liveSignageEnabled || !this.signageAtlas || !this.signagePass || !this.programs.signage) {
+      this._stats.signageQuads = 0;
+      return;
+    }
+    this.signageAtlas.update(sim, this._envUniforms, time);
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
+    gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
+    this.signagePass.draw({
+      program: this.programs.signage,
+      atlas: this.signageAtlas,
+      sim,
+      camera,
+      time,
+      staticProps: this.staticProps,
+      camBounds,
+      ignoreFog: this.ignoreFog,
+      isBuildingExplored: this._isBuildingExplored?.bind(this),
+      bindCommonLightingUniforms: this._bindCommonLightingUniforms.bind(this),
+      hdrEnabled: this.hdrActive,
+      stats: this._stats,
+    });
+    this._stats.signageQuads = this.signagePass.lastQuadCount;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   /**
    * Render a full battlefield frame from sim state, camera, and UI overlay state.
    */
   render(sim, camera, uiState = null, time = 0, alpha = 1) {
+    if (this._contextLost || !this._shadersReady || !this.programs?.composite) {
+      return;
+    }
     this._stats.drawCalls = 0;
     this._stats.triangles = 0;
     this._stats.fxVertices = 0;
+    this._stats.signageQuads = 0;
 
     const dt = this._lastRenderTime !== null ? clamp(time - this._lastRenderTime, 0, 0.05) : 0.016;
     this._lastRenderTime = time;
@@ -439,10 +701,17 @@ export class ComicRenderer {
     this._updateAmbientBatches(sim, camera);
     this._updateDebrisBatches(sim, camBounds);
     this._ingestAndStepParticles(sim, camera, uiState?.paused ? 0 : dt);
+    if (this.perfRelief?.maxParticles !== null && this._particles.length > this.perfRelief.maxParticles) {
+      this._particles.length = this.perfRelief.maxParticles;
+      this._particleCursor %= this.perfRelief.maxParticles;
+    }
 
     this._updateMapDataTextures(sim);
     this._gatherCrystalInstances(sim, time);
     this._gatherPointLights(sim, camera);
+    if (this.perfRelief?.maxPointLights !== null && this._pointLightCount > this.perfRelief.maxPointLights) {
+      this._pointLightCount = this.perfRelief.maxPointLights;
+    }
     this._updateLightMatrix(camera);
 
     this._stats.crystalInstances = this.crystalInstCount;
@@ -452,13 +721,18 @@ export class ComicRenderer {
     this.wave2Renderer?.update?.(sim, time, uiState?.paused ? 0 : dt);
 
     if (this.graphics.shadows) {
-      this._drawShadowPass(drawList, sim, time);
+      this._shadowFrameIdx = (this._shadowFrameIdx + 1) | 0;
+      const shadowSkip = this.perfRelief?.shadowSkip ?? 1;
+      if (shadowSkip <= 1 || this._shadowFrameIdx % shadowSkip === 1) {
+        this._drawShadowPass(drawList, sim, time);
+      }
     }
     this._drawGBufferPass(drawList, sim, camera, time, uiState);
+    this._drawSignagePass(sim, camera, time, camBounds);
     if (this.graphics.bloom) {
       this._drawBloomPass();
     }
-    if (this.graphics.rayTracing && this.rtgi) {
+    if (this.graphics.rayTracing && !this.perfRelief?.disableRtGi && this.rtgi) {
       this._drawRayTracePass(time);
     }
     this._drawCompositePass();
@@ -475,6 +749,14 @@ export class ComicRenderer {
 
   dispose() {
     const gl = this.gl;
+    this._unwatchColorCaps?.();
+    this._unwatchColorCaps = null;
+    if (this.canvas) {
+      this.canvas.removeEventListener?.('webglcontextlost', this._onContextLost);
+      this.canvas.removeEventListener?.('webglcontextrestored', this._onContextRestored);
+    }
+    this.signageAtlas?.dispose();
+    this.signagePass?.dispose();
     this._disposePropBatches();
     this._disposeAmbientBatches();
     this._disposeDebrisBatches();
@@ -501,13 +783,15 @@ export class ComicRenderer {
     if (this._ownsTerrainMesh && this.terrainMesh) {
       destroyMesh(gl, this.terrainMesh);
     }
+    this.expansionRenderer?.dispose?.();
     this.wave2Renderer?.dispose?.();
     this.procTex.dispose();
     this.quad.dispose();
     this.fxBatch.dispose();
     for (const prog of Object.values(this.programs)) {
-      gl.deleteProgram(prog);
+      releaseProgram(gl, prog);
     }
+    this.programs = {};
   }
 }
 
@@ -527,6 +811,12 @@ Object.assign(
   postProcessMethods,
   iconBakerMethods
 );
+
+const origPushTrafficLightTrailsFx = ComicRenderer.prototype._pushTrafficLightTrailsFx;
+ComicRenderer.prototype._pushTrafficLightTrailsFx = function (sim, camera) {
+  if (this.perfRelief?.trimAmbientFx) return;
+  return origPushTrafficLightTrailsFx.call(this, sim, camera);
+};
 
 /**
  * Lightweight preview renderer for tools/mesh-preview.html.

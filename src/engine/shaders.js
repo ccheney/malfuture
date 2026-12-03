@@ -34,6 +34,8 @@ import wave2WaterFs from './shaders/wave2Water.frag?raw';
 import wave2HexDomeVs from './shaders/wave2HexDome.vert?raw';
 import wave2HexDomeFs from './shaders/wave2HexDome.frag?raw';
 import wave2FxFs from './shaders/wave2Fx.frag?raw';
+import signageVs from './shaders/signage.vert?raw';
+import signageFs from './shaders/signage.frag?raw';
 
 function withCommonLighting(src) {
   return src.replace('// @include ./commonLighting.glsl', `\n${commonLighting}`);
@@ -68,3 +70,5 @@ export const WAVE2_HEX_DOME_VS = wave2HexDomeVs;
 export const WAVE2_HEX_DOME_FS = wave2HexDomeFs;
 export const WAVE2_FX_VS = FX_OVERLAY_VS;
 export const WAVE2_FX_FS = wave2FxFs;
+export const SIGNAGE_VS = signageVs;
+export const SIGNAGE_FS = withCommonLighting(signageFs);

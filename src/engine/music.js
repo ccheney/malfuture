@@ -696,6 +696,44 @@ export class MusicEngine {
       fromIdx: 1,
       toIdx: 0,
     };
+
+    // Automatic voice ducking envelope (~-5 dB when faction voices speak)
+    this._voiceDuckActive = false;
+    this._voiceDuckTarget = 1.0;
+    this._voiceDuckCurrent = 1.0;
+    this._voiceDuckTauSec = 0.04;
+    this._voiceDuckTimer = null;
+  }
+
+  _clearVoiceDuckTimer() {
+    if (this._voiceDuckTimer !== null) {
+      clearTimeout(this._voiceDuckTimer);
+      this._voiceDuckTimer = null;
+    }
+  }
+
+  /**
+   * Smoothly duck music during faction voice transmissions and restore afterward.
+   * @param {boolean} active
+   * @param {{ factor?: number, attackSec?: number, releaseSec?: number, holdMs?: number, immediate?: boolean }} [opts]
+   */
+  setVoiceDucking(active, { factor = 0.56, attackSec = 0.04, releaseSec = 0.25, holdMs = 0, immediate = false } = {}) {
+    this._clearVoiceDuckTimer();
+    const isActive = Boolean(active);
+    this._voiceDuckActive = isActive;
+    const clampedFactor = Math.max(0.1, Math.min(1, Number.isFinite(factor) ? factor : 0.56));
+    this._voiceDuckTarget = isActive ? clampedFactor : 1.0;
+    this._voiceDuckTauSec = Math.max(0.01, isActive ? attackSec : releaseSec);
+    if (immediate) {
+      this._voiceDuckCurrent = this._voiceDuckTarget;
+      this._applyDeckVolumes();
+    }
+    if (isActive && holdMs > 0) {
+      this._voiceDuckTimer = setTimeout(() => {
+        this._voiceDuckTimer = null;
+        this.setVoiceDucking(false, { releaseSec });
+      }, holdMs);
+    }
   }
 
   _clearErrorRetryTimer() {
@@ -1139,6 +1177,16 @@ export class MusicEngine {
       }
     }
 
+    // Advance smooth voice ducking envelope
+    if (Math.abs(this._voiceDuckTarget - this._voiceDuckCurrent) > 0.001) {
+      const alpha = 1 - Math.exp(-dt / Math.max(0.01, this._voiceDuckTauSec));
+      this._voiceDuckCurrent += (this._voiceDuckTarget - this._voiceDuckCurrent) * alpha;
+      if (Math.abs(this._voiceDuckTarget - this._voiceDuckCurrent) <= 0.002) {
+        this._voiceDuckCurrent = this._voiceDuckTarget;
+      }
+      this._applyDeckVolumes();
+    }
+
     // Advance crossfade envelope
     if (this._fade.active) {
       this._fade.elapsed += dt;
@@ -1328,7 +1376,8 @@ export class MusicEngine {
   }
 
   _applyDeckVolumes() {
-    const targetVol = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume;
+    const duck = this._voiceDuckCurrent ?? 1.0;
+    const targetVol = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume * duck;
     if (!this._fade.active) {
       const activeDeck = this._decks[this._activeIdx];
       const otherDeck = this._decks[1 - this._activeIdx];
@@ -1371,6 +1420,8 @@ export class MusicEngine {
       playing: Boolean(deck && !deck.paused && !this._pendingStart),
       readyState: deck ? deck.readyState : 0,
       crossfading: this._fade.active,
+      voiceDucking: this._voiceDuckActive,
+      voiceDuckFactor: Number((this._voiceDuckCurrent ?? 1).toFixed(3)),
     };
   }
 }

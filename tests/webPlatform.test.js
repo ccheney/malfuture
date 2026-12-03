@@ -1,0 +1,1258 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { TILE_SIZE } from '../src/engine/math.js';
+import { Simulation } from '../src/game/simulation.js';
+import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import {
+  WebMcpBridge,
+  buildVisibleSnapshot,
+  WEBMCP_TOOL_NAMES,
+  WEBMCP_READONLY_TOOL_NAMES,
+  WEBMCP_ACTION_TOOL_NAMES,
+} from '../src/net/webmcp.js';
+import {
+  LocalAiManager,
+  SUPPORTED_AI_FACTIONS,
+  sanitizePlainText,
+  buildDeterministicOrbitalDebrief,
+} from '../src/ai/localAi.js';
+import {
+  NetSession,
+  encodeManualToken,
+  decodeManualToken,
+  hasSnapSdpAttribute,
+  inspectSnapNegotiation,
+} from '../src/net/netSync.js';
+import {
+  HtmlSignageAtlas,
+  SIGNAGE_ATLAS_WIDTH,
+  SIGNAGE_ATLAS_HEIGHT,
+  getAtlasSlotUv,
+  extractSignageStateFromSim,
+} from '../src/engine/htmlSignageAtlas.js';
+import { collectVisibleSignageQuads } from '../src/engine/render/signagePass.js';
+import {
+  ShaderRegistry,
+  compileProgramsAsync,
+  detectDisplayColorCaps,
+  configureHdrDrawingBuffer,
+} from '../src/engine/gl.js';
+import { COMPOSITE_FS } from '../src/engine/shaders.js';
+import { InputController, NATIVE_RTS_LOCK_KEYS } from '../src/game/input.js';
+import { PerfGovernor, PERF_RELIEF_LEVELS } from '../src/engine/perfGovernor.js';
+import { WakeLockManager } from '../src/engine/wakeLock.js';
+import {
+  supportsHintPopover,
+  installSafariHintGuard,
+  wirePopoverAria,
+  positionAnchoredFallback,
+  attachFallbackTooltip,
+} from '../src/ui/popoverHelpers.js';
+
+function createEventTargetMock(extra = {}) {
+  const listeners = new Map();
+  const target = {
+    addEventListener(type, fn, opts) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      const entry = { fn, capture };
+      listeners.get(type).add(entry);
+      if (typeof opts === 'object' && opts?.signal) {
+        opts.signal.addEventListener('abort', () => listeners.get(type)?.delete(entry));
+      }
+    },
+    removeEventListener(type, fn, opts) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+      const set = listeners.get(type);
+      if (!set) return;
+      for (const entry of set) {
+        if (entry.fn === fn && entry.capture === capture) {
+          set.delete(entry);
+        }
+      }
+    },
+    dispatchEvent(ev) {
+      const set = listeners.get(ev.type);
+      if (!set) return true;
+      for (const entry of [...set]) {
+        entry.fn(ev);
+      }
+      return true;
+    },
+  };
+  return Object.defineProperties(target, Object.getOwnPropertyDescriptors(extra));
+}
+
+function createDomElementMock(
+  tagName = 'div',
+  { id = '', rect = { left: 100, top: 100, right: 160, bottom: 140, width: 60, height: 40 } } = {}
+) {
+  const attrs = new Map();
+  const classes = new Set();
+  const styleMap = new Map();
+  const base = createEventTargetMock();
+  let text = '';
+
+  const el = {
+    ...base,
+    tagName: tagName.toUpperCase(),
+    id,
+    hidden: false,
+    dataset: {},
+    offsetWidth: rect.width,
+    offsetHeight: rect.height,
+    getBoundingClientRect() {
+      return { ...rect };
+    },
+    classList: {
+      add(...names) {
+        for (const n of names) classes.add(n);
+      },
+      remove(...names) {
+        for (const n of names) classes.delete(n);
+      },
+      toggle(name, force) {
+        if (force === undefined) {
+          if (classes.has(name)) {
+            classes.delete(name);
+            return false;
+          }
+          classes.add(name);
+          return true;
+        }
+        if (force) classes.add(name);
+        else classes.delete(name);
+        return Boolean(force);
+      },
+      contains(name) {
+        return classes.has(name);
+      },
+    },
+    style: {
+      left: '',
+      top: '',
+      setProperty(k, v) {
+        styleMap.set(k, v);
+      },
+      removeProperty(k) {
+        styleMap.delete(k);
+      },
+      getPropertyValue(k) {
+        return styleMap.get(k) || '';
+      },
+    },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.has(k) ? attrs.get(k) : null;
+    },
+    hasAttribute(k) {
+      return attrs.has(k);
+    },
+    removeAttribute(k) {
+      attrs.delete(k);
+    },
+    matches() {
+      return false;
+    },
+    get textContent() {
+      return text;
+    },
+    set textContent(v) {
+      text = String(v ?? '');
+    },
+  };
+  return el;
+}
+
+// ============================================================================
+// #5 WebMcpBridge
+// ============================================================================
+test('WebMcpBridge registers 13 tools with AbortController teardown, consequentialHint, FoW filtering, and no-op safety', async () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  // Graceful no-op when document.modelContext is unavailable
+  const noopBridge = new WebMcpBridge({ getSim: () => sim });
+  assert.equal(noopBridge.isSupported(), false);
+  assert.equal(noopBridge.registerAll(), false);
+  assert.equal(noopBridge.syncMatchState({ inMatch: true, modalOpen: false }), false);
+  noopBridge.unregisterAll();
+  noopBridge.destroy();
+
+  // Mock document.modelContext with AbortController signal tracking
+  const registered = new Map();
+  const abortedSignals = [];
+  const mockModelContext = {
+    registerTool(tool, { signal }) {
+      registered.set(tool.name, { tool, signal });
+      signal.addEventListener('abort', () => {
+        abortedSignals.push(tool.name);
+        registered.delete(tool.name);
+      });
+    },
+  };
+
+  const dispatched = [];
+  const bridge = new WebMcpBridge({
+    modelContext: mockModelContext,
+    getSim: () => sim,
+    getLocalTeam: () => 0,
+    dispatchCommand: (cmd, payload) => {
+      dispatched.push({ cmd, payload });
+      return true;
+    },
+  });
+
+  assert.equal(bridge.isSupported(), true);
+  assert.equal(bridge.syncMatchState({ inMatch: true, modalOpen: false }), true);
+  assert.equal(bridge.isRegistered(), true);
+  assert.equal(registered.size, 13);
+  assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_TOOL_NAMES]);
+
+  // Verify 7 readOnlyHint tools and consequentialHint on sell_building & trigger_superweapon
+  for (const name of WEBMCP_READONLY_TOOL_NAMES) {
+    assert.equal(registered.get(name).tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
+  }
+  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 6);
+  assert.equal(registered.get('sell_building').tool.annotations?.consequentialHint, true);
+  assert.equal(registered.get('trigger_superweapon').tool.annotations?.consequentialHint, true);
+
+  // Strict sim.fog zero-cheat filtering: hidden & cloaked enemies stay invisible
+  const enemyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  assert.ok(enemyYard);
+  const fogHiddenTank = sim.spawnUnit(1, 'tank', enemyYard.x, enemyYard.z);
+  const cloakedUnit = sim.spawnUnit(1, 'scout', 20 * TILE_SIZE, 20 * TILE_SIZE);
+  cloakedUnit.cloaked = true;
+
+  // Ensure enemyYard & fogHiddenTank are strictly in fog
+  sim.fog.grid.fill(FOG_UNEXPLORED);
+  const ownYard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const ownTx = Math.floor(ownYard.x / TILE_SIZE);
+  const ownTz = Math.floor(ownYard.z / TILE_SIZE);
+  sim.fog.grid[ownTz * sim.fog.size + ownTx] = FOG_VISIBLE;
+
+  const snapFogged = buildVisibleSnapshot(sim, 0);
+  assert.equal(
+    snapFogged.visibleEnemies.units.some((u) => u.id === fogHiddenTank.id),
+    false
+  );
+  assert.equal(
+    snapFogged.visibleEnemies.buildings.some((b) => b.id === enemyYard.id),
+    false
+  );
+
+  const visibleEnemiesRes = JSON.parse(await registered.get('get_visible_enemies').tool.execute({}));
+  assert.equal(visibleEnemiesRes.ok, true);
+  assert.equal(visibleEnemiesRes.unitCount, 0);
+  assert.equal(visibleEnemiesRes.buildingCount, 0);
+
+  // Attack order against fogged enemy must be rejected
+  const ownUnit = sim.units.find((u) => u.team === 0);
+  const fogOrderRes = JSON.parse(
+    await registered.get('issue_unit_order').tool.execute({
+      unitIds: [ownUnit.id],
+      order: 'attackTarget',
+      targetId: fogHiddenTank.id,
+    })
+  );
+  assert.equal(fogOrderRes.ok, false);
+  assert.match(fogOrderRes.error, /Fog of War/i);
+
+  // Reveal all fog: uncloaked enemy appears, cloaked enemy remains hidden
+  sim.fog.grid.fill(FOG_VISIBLE);
+  const snapRevealed = buildVisibleSnapshot(sim, 0);
+  assert.equal(
+    snapRevealed.visibleEnemies.units.some((u) => u.id === fogHiddenTank.id),
+    true
+  );
+  assert.equal(
+    snapRevealed.visibleEnemies.units.some((u) => u.id === cloakedUnit.id),
+    false
+  );
+  assert.equal(
+    snapRevealed.visibleEnemies.buildings.some((b) => b.id === enemyYard.id),
+    true
+  );
+
+  // Action tools route through dispatchCommand
+  const sellRes = JSON.parse(await registered.get('sell_building').tool.execute({ buildingId: ownYard.id }));
+  assert.equal(sellRes.ok, true);
+  assert.equal(dispatched[0].cmd, 'sellBuilding');
+
+  const swRes = JSON.parse(
+    await registered.get('trigger_superweapon').tool.execute({ powerId: 'catalyst_strike', x: 100, z: 120 })
+  );
+  assert.equal(swRes.ok, true);
+  assert.equal(dispatched[1].cmd, 'usePower');
+
+  // AbortController teardown on modal open / disable / match teardown
+  bridge.syncMatchState({ inMatch: true, modalOpen: true });
+  assert.equal(bridge.isRegistered(), false);
+  assert.equal(registered.size, 0);
+  assert.equal(abortedSignals.length, 13);
+
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  assert.equal(registered.size, 13);
+  bridge.setEnabled(false);
+  assert.equal(registered.size, 0);
+  bridge.destroy();
+});
+
+// ============================================================================
+// #6 LocalAiManager
+// ============================================================================
+test('LocalAiManager checks availability without auto-download, supports explicit download, banter cooldowns, debrief & translate fallbacks, and destroy()', async () => {
+  assert.equal(sanitizePlainText('<script>alert(1)</script><b>Hold the line!</b>'), 'alert(1) Hold the line!');
+
+  let createCalls = 0;
+  let promptSessionDestroyed = 0;
+  let detectorDestroyed = 0;
+  let translatorDestroyed = 0;
+  let clockMs = 100_000;
+
+  const mockLanguageModel = {
+    async availability() {
+      return createCalls > 0 ? 'available' : 'downloadable';
+    },
+    async create(opts) {
+      createCalls++;
+      const listeners = new Map();
+      const monitor = {
+        addEventListener(type, fn) {
+          listeners.set(type, fn);
+        },
+      };
+      opts?.monitor?.(monitor);
+      listeners.get('downloadprogress')?.({ loaded: 0.5, total: 1 });
+      listeners.get('downloadprogress')?.({ loaded: 1, total: 1 });
+      return {
+        async clone() {
+          return {
+            async prompt(_p, pOpts) {
+              if (pOpts?.responseConstraint) {
+                return JSON.stringify({
+                  headline: '<b>Ironbloom Prevails</b>',
+                  tacticalGrade: 'A',
+                  turningPoint: 'Captured <i>central</i> relay.',
+                  strengths: ['Fast economy'],
+                  improvements: ['Scout earlier'],
+                  commanderSignoff: 'Steel holds.',
+                });
+              }
+              return '<img src=x onerror=alert(1)>Hold the ridge!';
+            },
+            destroy() {
+              promptSessionDestroyed++;
+            },
+          };
+        },
+        destroy() {
+          promptSessionDestroyed++;
+        },
+      };
+    },
+  };
+
+  // 1. Offline / fallback checks without triggering model download
+  const offlineAi = new LocalAiManager({
+    LanguageModel: mockLanguageModel,
+    now: () => clockMs,
+    banterCooldownMs: 30_000,
+  });
+
+  const avail = await offlineAi.checkAvailability();
+  assert.equal(avail, 'downloadable');
+  assert.equal(createCalls, 0, 'checkAvailability must never auto-download model');
+
+  // Banter across all 5 factions falls back cleanly without calling create()
+  for (const faction of SUPPORTED_AI_FACTIONS) {
+    const res = await offlineAi.generateFactionBanter({ faction, event: 'match_start' });
+    assert.equal(res.source, 'fallback');
+    assert.equal(res.suppressed, false);
+    assert.ok(res.text && res.text.length > 5);
+    assert.equal(/[<>]/.test(res.text), false);
+  }
+  assert.equal(createCalls, 0, 'Banter must never auto-download when status is downloadable');
+
+  // Per-(faction, event) cooldown enforcement & bypass
+  const throttled = await offlineAi.generateFactionBanter({ faction: 'ironbloom', event: 'match_start' });
+  assert.equal(throttled.source, 'cooldown');
+  assert.equal(throttled.suppressed, true);
+  assert.equal(throttled.text, null);
+
+  const bypassed = await offlineAi.generateFactionBanter({
+    faction: 'ironbloom',
+    event: 'match_start',
+    bypassCooldown: true,
+  });
+  assert.equal(bypassed.source, 'fallback');
+  assert.ok(bypassed.text);
+
+  clockMs += 31_000;
+  const afterCooldown = await offlineAi.generateFactionBanter({ faction: 'ironbloom', event: 'match_start' });
+  assert.equal(afterCooldown.source, 'fallback');
+
+  // Offline Orbital Debrief fallback schema & translate fallback
+  const fallbackDebrief = await offlineAi.generateOrbitalDebrief({
+    victory: true,
+    faction: 'aurelia',
+    duration: 360,
+    creditsHarvested: 9500,
+    enemiesDestroyed: 14,
+    unitsLost: 4,
+    buildingsBuilt: 8,
+  });
+  assert.equal(fallbackDebrief.source, 'fallback');
+  assert.ok(['S', 'A', 'B', 'C', 'D'].includes(fallbackDebrief.tacticalGrade));
+  assert.ok(fallbackDebrief.strengths.length >= 1 && fallbackDebrief.improvements.length >= 2);
+  assert.deepEqual(buildDeterministicOrbitalDebrief({ victory: false, faction: 'rustborn' }).source, 'fallback');
+
+  const fallbackTr = await offlineAi.detectAndTranslate('<b>Hola</b> comandante', 'en');
+  assert.deepEqual(fallbackTr, { translated: null, sourceLang: null, original: 'Hola comandante' });
+  offlineAi.destroy();
+
+  // 2. Explicit user-gesture download + AI debrief + translation + destroy()
+  const mockDetector = {
+    async availability() {
+      return 'available';
+    },
+    async create() {
+      return {
+        async detect() {
+          return [{ detectedLanguage: 'es', confidence: 0.96 }];
+        },
+        destroy() {
+          detectorDestroyed++;
+        },
+      };
+    },
+  };
+  const mockTranslator = {
+    async availability() {
+      return 'available';
+    },
+    async create() {
+      return {
+        async translate() {
+          return '<script>bad</script>Hello commander';
+        },
+        destroy() {
+          translatorDestroyed++;
+        },
+      };
+    },
+  };
+
+  const ai = new LocalAiManager({
+    LanguageModel: mockLanguageModel,
+    LanguageDetector: mockDetector,
+    Translator: mockTranslator,
+    now: () => clockMs,
+  });
+
+  const progressUpdates = [];
+  const dl = await ai.downloadModel({ onProgress: (p) => progressUpdates.push(p) });
+  assert.equal(dl.ok, true);
+  assert.equal(dl.availability, 'available');
+  assert.equal(progressUpdates[progressUpdates.length - 1], 1);
+
+  const aiBanter = await ai.generateFactionBanter({ faction: 'glassbone', event: 'superweapon' });
+  assert.equal(aiBanter.source, 'ai');
+  assert.equal(aiBanter.text.includes('<'), false);
+
+  const aiDebrief = await ai.generateOrbitalDebrief({ victory: true, faction: 'ironbloom' });
+  assert.equal(aiDebrief.source, 'ai');
+  assert.equal(aiDebrief.headline, 'Ironbloom Prevails');
+  assert.equal(aiDebrief.turningPoint, 'Captured central relay.');
+
+  const tr = await ai.detectAndTranslate('Hola comandante', 'en-US');
+  assert.equal(tr.translated, 'bad Hello commander');
+  assert.equal(tr.sourceLang, 'es');
+  assert.equal(tr.targetLang, 'en-US');
+
+  ai.destroy();
+  assert.ok(promptSessionDestroyed >= 1);
+  assert.equal(detectorDestroyed, 1);
+  assert.equal(translatorDestroyed, 1);
+});
+
+// ============================================================================
+// #7 WebRTC SNAP & Vercel 301 Redirect
+// ============================================================================
+test('WebRTC SNAP SDP attributes survive token encode/decode, handle mixed handshakes, expose NetSession telemetry, and vercel.json defines 301 redirect', () => {
+  const snapSdp = [
+    'v=0',
+    'o=- 123456 2 IN IP4 127.0.0.1',
+    's=-',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+    'a=sctp-init:AAAAAQIDBAUGBwgJCgsMDQ4PEA==',
+    'a=sctp-port:5000',
+  ].join('\r\n');
+  const legacySdp = [
+    'v=0',
+    'o=- 987654 2 IN IP4 127.0.0.1',
+    's=-',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+    'a=sctp-port:5000',
+  ].join('\r\n');
+
+  assert.equal(hasSnapSdpAttribute(snapSdp), true);
+  assert.equal(hasSnapSdpAttribute(legacySdp), false);
+
+  assert.deepEqual(inspectSnapNegotiation(snapSdp, snapSdp), {
+    localSnap: true,
+    remoteSnap: true,
+    snapNegotiated: true,
+  });
+  assert.deepEqual(inspectSnapNegotiation(snapSdp, legacySdp), {
+    localSnap: true,
+    remoteSnap: false,
+    snapNegotiated: false,
+  });
+
+  const offerToken = encodeManualToken('MF-OFFER-', {
+    id: 'tok1',
+    peerId: '-MF0100-HOST12345678',
+    roomCode: 'MALF-7K4Q',
+    callsign: 'Host',
+    sdp: snapSdp,
+  });
+  const decodedOffer = decodeManualToken(offerToken, 'MF-OFFER-');
+  assert.equal(decodedOffer.sdp, snapSdp);
+  assert.equal(hasSnapSdpAttribute(decodedOffer.sdp), true);
+
+  const session = new NetSession();
+  const baseStatus = session.getStatus();
+  assert.equal(baseStatus.snapNegotiated, false);
+  assert.equal(baseStatus.dataChannelOpenMs, null);
+  assert.equal(typeof baseStatus.connectionPhase, 'string');
+
+  // Verify NetSession.getStatus aggregates room peer SNAP telemetry
+  session.room = {
+    getStatus: () => ({
+      role: 'host',
+      roomCode: 'MALF-7K4Q',
+      peerId: '-MF0100-HOST12345678',
+      snapNegotiated: true,
+      dataChannelOpenMs: 18,
+      connectionPhase: 'connected',
+    }),
+    getPeers: () => [{ peerId: '-MF0100-PEER1', snapNegotiated: true, dataChannelOpenMs: 18 }],
+  };
+  const liveStatus = session.getStatus();
+  assert.equal(liveStatus.snapNegotiated, true);
+  assert.equal(liveStatus.dataChannelOpenMs, 18);
+  assert.equal(liveStatus.connectionPhase, 'connected');
+
+  // Verify vercel.json 301 redirect from malfuture.cheney.dev -> https://malfuture.com/:path*
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
+  const redirects = vercelCfg.redirects || [];
+  const legacyRedirect = redirects.find(
+    (r) =>
+      r.destination === 'https://malfuture.com/:path*' &&
+      r.statusCode === 301 &&
+      Array.isArray(r.has) &&
+      r.has.some((h) => h.type === 'host' && h.value === 'malfuture.cheney.dev')
+  );
+  assert.ok(
+    legacyRedirect,
+    'vercel.json must define statusCode: 301 redirect from malfuture.cheney.dev -> https://malfuture.com/:path*'
+  );
+});
+
+// ============================================================================
+// #8, #9, #15 Engine/Gfx (HtmlSignageAtlas, HDR/P3, ShaderRegistry + Async)
+// ============================================================================
+test('HtmlSignageAtlas falls back to Canvas2D, extracts disaster/prop-HP state; HDR/P3 & composite.frag; ShaderRegistry + compileProgramsAsync', async () => {
+  // 1. HtmlSignageAtlas Canvas2D fallback + state extraction + prop HP glitch
+  const uploadedTextures = [];
+  const mockCanvas2dCtx = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (prop === 'createLinearGradient' || prop === 'createRadialGradient') {
+          return () => ({ addColorStop() {} });
+        }
+        if (prop === 'measureText') {
+          return (s) => ({ width: String(s || '').length * 8 });
+        }
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  const prevOffscreen = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class MockOffscreenCanvas {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+    }
+    getContext() {
+      return mockCanvas2dCtx;
+    }
+  };
+
+  let createdPrograms = 0;
+  let deletedPrograms = 0;
+  let linkReady = false;
+  const mockGl = {
+    TEXTURE_2D: 0x0de1,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    LINEAR: 0x2601,
+    CLAMP_TO_EDGE: 0x812f,
+    RGBA8: 0x8058,
+    RGBA16F: 0x881a,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    VERTEX_SHADER: 0x8b31,
+    FRAGMENT_SHADER: 0x8b30,
+    COMPILE_STATUS: 0x8b81,
+    LINK_STATUS: 0x8b82,
+    ACTIVE_UNIFORMS: 0x8b86,
+    drawingBufferWidth: 1280,
+    drawingBufferHeight: 720,
+    drawingBufferColorSpace: 'srgb',
+    _caps: { colorBufferFloat: true, parallelShaderCompile: true },
+    _parallelShaderExt: { COMPLETION_STATUS_KHR: 0x91b1 },
+    drawingBufferStorage(fmt) {
+      this._storageFmt = fmt;
+    },
+    createTexture: () => ({ id: 'tex' }),
+    bindTexture() {},
+    texParameteri() {},
+    texImage2D() {},
+    texSubImage2D(...args) {
+      uploadedTextures.push(args);
+    },
+    createShader: (type) => ({ type }),
+    shaderSource() {},
+    compileShader() {},
+    deleteShader() {},
+    createProgram: () => ({ id: ++createdPrograms }),
+    attachShader() {},
+    linkProgram() {},
+    deleteProgram() {
+      deletedPrograms++;
+    },
+    getShaderParameter: () => true,
+    getProgramParameter(_p, pname) {
+      if (pname === 0x91b1) return linkReady;
+      if (pname === 0x8b82) return true;
+      if (pname === 0x8b86) return 0;
+      return true;
+    },
+    getExtension(name) {
+      return name === 'KHR_parallel_shader_compile' ? this._parallelShaderExt : null;
+    },
+  };
+
+  try {
+    const atlas = new HtmlSignageAtlas(mockGl, null);
+    assert.equal(atlas.useHtmlInCanvas, false);
+    assert.equal(atlas.width, SIGNAGE_ATLAS_WIDTH);
+    assert.equal(atlas.height, SIGNAGE_ATLAS_HEIGHT);
+
+    const uv = getAtlasSlotUv(0);
+    assert.equal(uv.length, 4);
+    assert.ok(uv[0] >= 0 && uv[2] <= 1 && uv[0] < uv[2]);
+
+    const simState = extractSignageStateFromSim(
+      {
+        disasters: { reentryActive: true, reentryIntensity: 1.1 },
+        tradeMarket: { vitrixToAlloyRate: 1.35, trend: 0.4 },
+        bounties: [{ targetFaction: 'chitin', reward: 450, active: true }],
+        teams: [{ faction: 'aurelia' }],
+        localTeam: 0,
+      },
+      { ionStorm: 0.7 },
+      10
+    );
+    assert.equal(simState.disasterReentry, 1.1);
+    assert.equal(simState.ionStorm, 0.7);
+    assert.equal(simState.marketRate, 1.35);
+    assert.equal(simState.bounty?.reward, 450);
+    assert.equal(simState.dominantFaction, 'aurelia');
+
+    atlas.update(
+      { disasters: { reentryActive: true, reentryIntensity: 1.0 }, teams: [{ faction: 'ironbloom' }] },
+      null,
+      2,
+      100
+    );
+    assert.equal(uploadedTextures.length, 1, 'Canvas2D fallback must upload atlas via gl.texSubImage2D');
+    // Throttled within 80ms interval
+    atlas.update(null, null, 2.02, 120);
+    assert.equal(uploadedTextures.length, 1);
+
+    const quads = collectVisibleSignageQuads({
+      staticProps: [
+        { type: 'holoBillboard', x: 10, z: 10, hp: 20, maxHp: 100 },
+        { type: 'holoBillboard', x: 12, z: 10, hp: 90, maxHp: 100 },
+      ],
+      camTargetX: 10,
+      camTargetZ: 10,
+      ignoreFog: true,
+    });
+    assert.equal(quads.length, 2);
+    assert.ok(quads[0].glitchAmt > 0.5, 'Damaged prop (<60% HP) must set glitchAmt > 0');
+    assert.equal(quads[1].glitchAmt, 0, 'Healthy prop (>=60% HP) must have glitchAmt === 0');
+
+    // 2. HDR + Display-P3 caps & composite.frag uniforms
+    const capsHeadless = detectDisplayColorCaps();
+    assert.deepEqual(capsHeadless, { hdrDisplay: false, p3Gamut: false });
+
+    const hdrRes = configureHdrDrawingBuffer(mockGl, 1280, 720, {
+      hdrEnabled: true,
+      caps: { hdrDisplay: true, p3Gamut: true },
+    });
+    assert.deepEqual(hdrRes, { hdrActive: true, colorSpace: 'display-p3-linear', storageFormat: 'RGBA16F' });
+
+    const sdrRes = configureHdrDrawingBuffer(mockGl, 1280, 720, {
+      hdrEnabled: false,
+      caps: { hdrDisplay: true, p3Gamut: true },
+    });
+    assert.deepEqual(sdrRes, { hdrActive: false, colorSpace: 'srgb', storageFormat: 'RGBA8' });
+
+    assert.match(COMPOSITE_FS, /uniform\s+float\s+uHdrEnabled/);
+    assert.match(COMPOSITE_FS, /uniform\s+float\s+uHdrPeak/);
+    assert.match(COMPOSITE_FS, /uniform\s+float\s+uHdrP3/);
+
+    // 3. ShaderRegistry deduplication + compileProgramsAsync (KHR_parallel_shader_compile + fallback)
+    const reg = new ShaderRegistry(mockGl);
+    const pA = reg.acquire('vs1', 'fs1');
+    const pB = reg.acquire('vs1', 'fs1');
+    assert.equal(pA, pB);
+    assert.equal(reg.size, 1);
+    assert.equal(reg.release(pA), false, 'First release decrements refCount without deleting');
+    assert.equal(reg.release(pB), true, 'Final release deletes program');
+    assert.equal(deletedPrograms, 1);
+
+    // Parallel shader compile path
+    linkReady = false;
+    setTimeout(() => {
+      linkReady = true;
+    }, 5);
+    const progressKhr = [];
+    const compiledKhr = await compileProgramsAsync(
+      mockGl,
+      {
+        a: { vs: 'vsA', fs: 'fsA' },
+        b: { vs: 'vsA', fs: 'fsA' }, // duplicate pair -> deduplicated
+        c: { vs: 'vsC', fs: 'fsC' },
+      },
+      { registry: reg, onProgress: (info) => progressKhr.push(info) }
+    );
+    assert.equal(compiledKhr.a, compiledKhr.b);
+    assert.notEqual(compiledKhr.a, compiledKhr.c);
+    assert.equal(progressKhr[progressKhr.length - 1].ratio, 1);
+
+    // Frame-yield fallback path (no KHR_parallel_shader_compile)
+    const mockGlNoExt = {
+      ...mockGl,
+      _caps: { colorBufferFloat: false, parallelShaderCompile: false },
+      _parallelShaderExt: null,
+      getExtension: () => null,
+    };
+    const progressFallback = [];
+    const compiledFallback = await compileProgramsAsync(
+      mockGlNoExt,
+      {
+        x: { vs: 'vsX', fs: 'fsX' },
+        y: { vs: 'vsY', fs: 'fsY' },
+        z: { vs: 'vsZ', fs: 'fsZ' },
+      },
+      { fallbackBatchSize: 2, onProgress: (info) => progressFallback.push(info) }
+    );
+    assert.equal(Object.keys(compiledFallback).length, 3);
+    assert.equal(progressFallback[progressFallback.length - 1].completed, 3);
+    assert.equal(progressFallback[progressFallback.length - 1].ratio, 1);
+  } finally {
+    globalThis.OffscreenCanvas = prevOffscreen;
+  }
+});
+
+// ============================================================================
+// #10 Native RTS Controls
+// ============================================================================
+test('InputController supports 1..9 control groups, F1..F4 bookmarks, ./, idle cycling, Shift-queued orders, and fullscreen/pointer lock guards', async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  const mockWindow = createEventTargetMock();
+  const mockDocEl = createEventTargetMock();
+  let fullscreenEl = null;
+  let pointerLockEl = null;
+  let docHidden = false;
+
+  const mockDocument = createEventTargetMock({
+    documentElement: mockDocEl,
+    get fullscreenElement() {
+      return fullscreenEl;
+    },
+    get pointerLockElement() {
+      return pointerLockEl;
+    },
+    get hidden() {
+      return docHidden;
+    },
+    exitPointerLock() {
+      pointerLockEl = null;
+    },
+  });
+
+  const kbLockCalls = [];
+  let kbUnlockCalls = 0;
+  globalThis.window = mockWindow;
+  globalThis.document = mockDocument;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      keyboard: {
+        async lock(keys) {
+          kbLockCalls.push(keys);
+        },
+        unlock() {
+          kbUnlockCalls++;
+        },
+      },
+      permissions: {
+        async query() {
+          return { state: 'granted' };
+        },
+      },
+    },
+  });
+
+  let pointerLockOptions = [];
+  const canvas = createEventTargetMock({
+    clientWidth: 1280,
+    clientHeight: 720,
+    style: { cursor: '' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+    requestPointerLock(opts) {
+      pointerLockOptions.push(opts || null);
+      pointerLockEl = canvas;
+      mockDocument.dispatchEvent({ type: 'pointerlockchange' });
+      return Promise.resolve();
+    },
+  });
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 505 });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const harv = sim.units.find((u) => u.team === 0 && u.type === 'harvester');
+  const tank1 = sim.spawnUnit(0, 'tank', yard.x + 6, yard.z);
+  const tank2 = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z);
+
+  const camState = { targetX: 50, targetZ: 50, goalTargetX: 50, goalTargetZ: 50, yaw: 0.78, height: 32, jumps: [] };
+  const camera = {
+    get targetX() {
+      return camState.targetX;
+    },
+    get targetZ() {
+      return camState.targetZ;
+    },
+    get goalTargetX() {
+      return camState.goalTargetX;
+    },
+    get goalTargetZ() {
+      return camState.goalTargetZ;
+    },
+    get yaw() {
+      return camState.yaw;
+    },
+    get height() {
+      return camState.height;
+    },
+    jumpTo(x, z) {
+      camState.targetX = x;
+      camState.targetZ = z;
+      camState.goalTargetX = x;
+      camState.goalTargetZ = z;
+      camState.jumps.push([x, z]);
+    },
+  };
+
+  const uiState = {
+    selectedIds: [],
+    selectedMapObject: null,
+    mode: 'normal',
+    placement: { active: false, type: null },
+    marquee: { active: false, x0: 0, y0: 0, x1: 0, y1: 0 },
+    orderMarkers: [],
+  };
+  let modalOpen = false;
+  let helpOpened = 0;
+  let selectAllCalled = 0;
+  const dispatched = [];
+
+  const controller = new InputController(canvas, {
+    camera,
+    getSim: () => sim,
+    uiState,
+    isModalOpen: () => modalOpen,
+    onOpenHelp: () => helpOpened++,
+    onSelectAllArmy: () => selectAllCalled++,
+    dispatchCommand: (cmd, payload) => {
+      dispatched.push({ cmd, payload });
+      return true;
+    },
+    nativeRtsControls: true,
+  });
+
+  try {
+    // 1..9 Control Groups: Ctrl assign, Shift add, Alt steal, bare recall + double-tap center
+    uiState.selectedIds = [tank1.id];
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'Digit1', ctrlKey: true, preventDefault() {} });
+    assert.deepEqual([...controller.groups.get(1)], [tank1.id]);
+
+    uiState.selectedIds = [tank2.id];
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'Digit1', shiftKey: true, preventDefault() {} });
+    assert.deepEqual([...controller.groups.get(1)].sort(), [tank1.id, tank2.id].sort());
+
+    uiState.selectedIds = [tank2.id];
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'Digit2', altKey: true, preventDefault() {} });
+    assert.deepEqual([...controller.groups.get(1)], [tank1.id]);
+    assert.deepEqual([...controller.groups.get(2)], [tank2.id]);
+
+    uiState.selectedIds = [];
+    const jumpCountBefore = camState.jumps.length;
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'Digit2', preventDefault() {} });
+    assert.deepEqual(uiState.selectedIds, [tank2.id]);
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'Digit2', preventDefault() {} });
+    assert.equal(camState.jumps.length, jumpCountBefore + 1, 'Double-tap Digit2 must center camera');
+
+    // F1..F4 bookmarks & unset F1/F2 fallbacks
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'F1', preventDefault() {} });
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'F2', preventDefault() {} });
+    assert.equal(helpOpened, 1);
+    assert.equal(selectAllCalled, 1);
+
+    camera.jumpTo(120, 140);
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'F3', ctrlKey: true, preventDefault() {} });
+    assert.equal(controller.getCameraBookmarks()[3].x, 120);
+    camera.jumpTo(10, 10);
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'F3', preventDefault() {} });
+    assert.equal(camState.targetX, 120);
+    assert.equal(camState.targetZ, 140);
+
+    // ./, idle worker & combat cycling
+    harv.state = 'IDLE';
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'Period', preventDefault() {} });
+    assert.deepEqual(uiState.selectedIds, [harv.id]);
+
+    tank1.state = 'IDLE';
+    tank2.state = 'IDLE';
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'Comma', preventDefault() {} });
+    const firstIdle = uiState.selectedIds[0];
+    mockWindow.dispatchEvent({ type: 'keydown', code: 'Comma', preventDefault() {} });
+    const secondIdle = uiState.selectedIds[0];
+    assert.notEqual(firstIdle, secondIdle, 'Repeated Comma must cycle across idle combat units');
+
+    // Shift-queued orders: Simulation waypoint/patrol queueing & InputController Shift+orders
+    uiState.selectedIds = [tank1.id];
+    sim.issueMove([tank1.id], tank1.x + 4, tank1.z);
+    sim.issueMove([tank1.id], tank1.x + 8, tank1.z, { queue: true });
+    assert.equal(tank1.waypoints.length, 1, 'Shift/queued move must append waypoint');
+    sim.issuePatrol([tank1.id], tank1.x + 8, tank1.z + 4, undefined, undefined, { queue: true });
+    assert.ok(
+      Array.isArray(tank1.patrolPoints) && tank1.patrolPoints.length >= 2,
+      'Queued patrol must set patrolPoints'
+    );
+
+    controller.screenToWorld = () => ({ wx: tank1.x + 12, wz: tank1.z + 6 });
+    dispatched.length = 0;
+    controller._issueAttackMoveAtPointer({ shiftKey: true });
+    assert.equal(dispatched[0].cmd, 'move');
+    assert.equal(dispatched[0].payload.attackMove, true);
+    assert.equal(dispatched[0].payload.queue, true);
+    controller._issuePatrolAtPointer({ shiftKey: true });
+    assert.equal(dispatched[1].cmd, 'move');
+    assert.equal(dispatched[1].payload.patrol, true);
+    assert.equal(dispatched[1].payload.queue, true);
+
+    // Fullscreen Keyboard Lock & Confined Pointer Lock + release on blur/modal
+    fullscreenEl = canvas;
+    controller.edgeScrollEnabled = true;
+    const kbOk = await controller.acquireKeyboardLock();
+    assert.equal(kbOk, true);
+    assert.deepEqual(kbLockCalls[0], [...NATIVE_RTS_LOCK_KEYS]);
+    assert.equal(controller.isKeyboardLocked(), true);
+
+    const ptrOk = await controller.requestConfinedPointer();
+    assert.equal(ptrOk, true);
+    assert.deepEqual(pointerLockOptions[0], { unadjustedMovement: true });
+    assert.equal(controller.isPointerLocked(), true);
+    assert.equal(controller.getVirtualCursor().active, true);
+
+    // Blur releases all locks immediately
+    mockWindow.dispatchEvent({ type: 'blur' });
+    assert.equal(controller.isKeyboardLocked(), false);
+    assert.equal(controller.isPointerLocked(), false);
+    assert.ok(kbUnlockCalls >= 1);
+
+    // Modal open also releases locks in update()
+    await controller.acquireKeyboardLock();
+    assert.equal(controller.isKeyboardLocked(), true);
+    modalOpen = true;
+    controller.update(0.016);
+    assert.equal(controller.isKeyboardLocked(), false);
+
+    controller.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+  }
+});
+
+// ============================================================================
+// #11 PerfGovernor & #18 WakeLockManager
+// ============================================================================
+test('PerfGovernor escalates/steps down with hysteresis across PressureObserver and frame-time fallback without mutating settings', () => {
+  let nowMs = 0;
+  let observerCallback = null;
+  let disconnected = false;
+  class MockPressureObserver {
+    constructor(cb) {
+      observerCallback = cb;
+    }
+    observe() {
+      return Promise.resolve();
+    }
+    disconnect() {
+      disconnected = true;
+    }
+  }
+
+  const userSettings = { dprCap: 2.0, rtGi: true };
+  const transitions = [];
+  const gov = new PerfGovernor({
+    now: () => nowMs,
+    PressureObserverCtor: MockPressureObserver,
+    PerformanceObserverCtor: null,
+    seriousEscalateMs: 4000,
+    criticalEscalateMs: 3000,
+    cooldownMs: 9000,
+  });
+  gov.onChange((st) => transitions.push(st.level));
+
+  // Sustained serious -> L1 after 4s
+  observerCallback([{ state: 'serious' }]);
+  assert.equal(gov.getReliefState().level, 0);
+  nowMs = 4000;
+  observerCallback([{ state: 'serious' }]);
+  assert.equal(gov.getReliefState().level, 1);
+  assert.equal(gov.getReliefState().label, PERF_RELIEF_LEVELS[1].label);
+
+  // Sustained critical -> L2 after 3s
+  nowMs = 4500;
+  observerCallback([{ state: 'critical' }]);
+  assert.equal(gov.getReliefState().level, 1);
+  nowMs = 7500;
+  observerCallback([{ state: 'critical' }]);
+  assert.equal(gov.getReliefState().level, 2);
+  assert.equal(gov.getReliefState().maxPointLights, 10);
+  assert.equal(gov.getReliefState().allowRtGi, false);
+
+  // User settings remain untouched
+  assert.deepEqual(userSettings, { dprCap: 2.0, rtGi: true });
+
+  // Step-down one level at a time after 9s calm
+  nowMs = 8000;
+  observerCallback([{ state: 'nominal' }]);
+  nowMs = 17000;
+  observerCallback([{ state: 'nominal' }]);
+  assert.equal(gov.getReliefState().level, 1);
+  nowMs = 26000;
+  observerCallback([{ state: 'nominal' }]);
+  assert.equal(gov.getReliefState().level, 0);
+
+  // Frame-time EMA fallback when PressureObserver is unavailable
+  const govFallback = new PerfGovernor({
+    now: () => nowMs,
+    PressureObserverCtor: null,
+    PerformanceObserverCtor: null,
+    seriousEscalateMs: 1000,
+    cooldownMs: 2000,
+  });
+  for (let i = 0; i < 20; i++) {
+    nowMs += 100;
+    govFallback.recordFrameMs(30, nowMs);
+  }
+  assert.equal(govFallback.getReliefState().level, 1);
+  govFallback.setEnabled(false);
+  assert.equal(govFallback.getReliefState().level, 0);
+
+  gov.destroy();
+  govFallback.destroy();
+  assert.equal(disconnected, true);
+  assert.ok(transitions.includes(1) && transitions.includes(2));
+});
+
+test('WakeLockManager handles acquire, sentinel release, visibilitychange re-acquire, and NotAllowedError silently', async () => {
+  const doc = createEventTargetMock({ visibilityState: 'visible' });
+  let releaseCalls = 0;
+  let shouldReject = false;
+  const sentinels = [];
+
+  const mockNav = {
+    wakeLock: {
+      async request(type) {
+        assert.equal(type, 'screen');
+        if (shouldReject) {
+          const err = new Error('Battery saver active');
+          err.name = 'NotAllowedError';
+          throw err;
+        }
+        const sentinel = createEventTargetMock({
+          released: false,
+          async release() {
+            this.released = true;
+            releaseCalls++;
+            this.dispatchEvent({ type: 'release' });
+          },
+        });
+        sentinels.push(sentinel);
+        return sentinel;
+      },
+    },
+  };
+
+  const wlm = new WakeLockManager({ navigator: mockNav, document: doc, enabled: true });
+  assert.equal(wlm.isSupported(), true);
+
+  assert.equal(await wlm.setWanted(true, 'match'), true);
+  assert.equal(wlm.getState().active, true);
+  assert.equal(sentinels.length, 1);
+
+  // Document hidden -> releases; visible -> re-acquires automatically
+  doc.visibilityState = 'hidden';
+  doc.dispatchEvent({ type: 'visibilitychange' });
+  await Promise.resolve();
+  assert.equal(wlm.getState().active, false);
+  assert.equal(releaseCalls, 1);
+
+  doc.visibilityState = 'visible';
+  doc.dispatchEvent({ type: 'visibilitychange' });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(wlm.getState().active, true);
+  assert.equal(sentinels.length, 2);
+
+  // NotAllowedError swallowed silently without throwing
+  await wlm.setWanted(false);
+  shouldReject = true;
+  assert.equal(await wlm.setWanted(true, 'retry'), false);
+  assert.equal(wlm.getState().active, false);
+
+  await wlm.destroy();
+});
+
+// ============================================================================
+// #17 Popover Helpers & Safari Hint Guard
+// ============================================================================
+test('popoverHelpers coerces popover="hint" in Safari guard, wires WCAG ARIA, clamps fallback placement, and performs instant hover sweep', () => {
+  // Mock doc where popover="hint" is NOT supported (simulating Safari coercing to manual)
+  const docListeners = createEventTargetMock();
+  const mockDoc = {
+    ...docListeners,
+    createElement() {
+      return {
+        _popover: '',
+        set popover(val) {
+          this._popover = val === 'hint' ? 'manual' : val;
+        },
+        get popover() {
+          return this._popover;
+        },
+      };
+    },
+    getElementById: () => null,
+  };
+  assert.equal(supportsHintPopover(mockDoc), false);
+
+  const cleanupGuard = installSafariHintGuard(mockDoc);
+  const hintTarget = createDomElementMock('div', { id: 'tip-1' });
+  hintTarget.setAttribute('popover', 'hint');
+  mockDoc.dispatchEvent({ type: 'beforetoggle', newState: 'open', target: hintTarget });
+  assert.equal(hintTarget.getAttribute('popover'), 'auto');
+  assert.equal(hintTarget.dataset.popoverOrig, 'hint');
+  assert.equal(hintTarget.dataset.safariHintCoerced, '1');
+  cleanupGuard();
+
+  // wirePopoverAria for tooltip & dialog kinds
+  const triggerBtn = createDomElementMock('button');
+  const tooltipPop = createDomElementMock('div', { id: 'hud-tip' });
+  const unbindTip = wirePopoverAria(triggerBtn, tooltipPop, { kind: 'tooltip' });
+  assert.equal(tooltipPop.getAttribute('role'), 'tooltip');
+  assert.equal(triggerBtn.getAttribute('aria-describedby'), 'hud-tip');
+  assert.equal(tooltipPop.getAttribute('aria-hidden'), 'true');
+  tooltipPop.dispatchEvent({ type: 'toggle', newState: 'open' });
+  assert.equal(tooltipPop.getAttribute('aria-hidden'), 'false');
+  unbindTip();
+
+  const dlgBtn = createDomElementMock('button');
+  const dlgPop = createDomElementMock('div', { id: 'vault-dlg' });
+  const unbindDlg = wirePopoverAria(dlgBtn, dlgPop, { kind: 'dialog' });
+  assert.equal(dlgPop.getAttribute('role'), 'dialog');
+  assert.equal(dlgBtn.getAttribute('aria-controls'), 'vault-dlg');
+  assert.equal(dlgBtn.getAttribute('aria-haspopup'), 'dialog');
+  assert.equal(dlgBtn.getAttribute('aria-expanded'), 'false');
+  dlgPop.dispatchEvent({ type: 'toggle', newState: 'open' });
+  assert.equal(dlgBtn.getAttribute('aria-expanded'), 'true');
+  unbindDlg();
+
+  // Viewport-clamped fallback positioning
+  const edgeTrigger = createDomElementMock('button', {
+    rect: { left: 10, top: 8, right: 90, bottom: 38, width: 80, height: 30 },
+  });
+  const sharedPop = createDomElementMock('div', {
+    id: 'build-info-card',
+    rect: { left: 0, top: 0, right: 260, bottom: 120, width: 260, height: 120 },
+  });
+  const pos = positionAnchoredFallback(edgeTrigger, sharedPop, { placement: 'left', gap: 8, margin: 12 });
+  assert.ok(pos && pos.left >= 12 && pos.top >= 12, 'Fallback position must clamp inside viewport margin');
+  assert.equal(sharedPop.dataset.fallbackPositioned, '1');
+
+  // Instant hover sweep between sibling triggers sharing a popover
+  const tA = createDomElementMock('button', {
+    rect: { left: 200, top: 200, right: 260, bottom: 240, width: 60, height: 40 },
+  });
+  const tB = createDomElementMock('button', {
+    rect: { left: 280, top: 200, right: 340, bottom: 240, width: 60, height: 40 },
+  });
+  const updated = [];
+  const offA = attachFallbackTooltip(tA, sharedPop, (tr) => updated.push(tr === tA ? 'A' : 'B'), {
+    startDelayMs: 0,
+    endDelayMs: 500,
+    sweepWindowMs: 300,
+  });
+  const offB = attachFallbackTooltip(tB, sharedPop, (tr) => updated.push(tr === tA ? 'A' : 'B'), {
+    startDelayMs: 180,
+    endDelayMs: 500,
+    sweepWindowMs: 300,
+  });
+
+  tA.dispatchEvent({ type: 'pointerenter' });
+  assert.equal(tA.classList.contains('interest-source'), true);
+  assert.equal(sharedPop.classList.contains('is-open'), true);
+
+  // Sweeping to tB while open must switch immediately (0ms) even though tB has startDelayMs: 180
+  tA.dispatchEvent({ type: 'pointerleave' });
+  tB.dispatchEvent({ type: 'pointerenter' });
+  assert.equal(tA.classList.contains('interest-source'), false);
+  assert.equal(tB.classList.contains('interest-source'), true);
+  assert.deepEqual(updated, ['A', 'B']);
+
+  offA();
+  offB();
+});

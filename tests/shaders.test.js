@@ -5,7 +5,7 @@ import { compileAllShaders, compileShader } from '../tools/verify-shaders.mjs';
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
-  assert.equal(entries.length, 24, `Expected 24 shader exports, got ${entries.length}`);
+  assert.equal(entries.length, 26, `Expected 26 shader exports, got ${entries.length}`);
 
   for (const [name, source] of entries) {
     assert.equal(typeof source, 'string', `${name} must be a string`);
@@ -14,9 +14,9 @@ test('Every exported shader string starts with #version 300 es and has no unreso
   }
 });
 
-test('All 23 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
+test('All 25 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
   const result = await compileAllShaders();
-  assert.equal(result.count, 23, `Expected 23 shader files, found ${result.count}`);
+  assert.equal(result.count, 25, `Expected 25 shader files, found ${result.count}`);
   assert.equal(
     result.errors.length,
     0,

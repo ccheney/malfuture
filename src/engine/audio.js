@@ -166,6 +166,12 @@ export const VOICE_CUES = [
   'relic_stolen',
   'relay_captured',
   'harvester_under_attack',
+  'voice_online',
+  'voice_cmd_ack',
+  'voice_cmd_denied',
+  'yard_under_attack',
+  'yard_critical',
+  'yard_lost',
 ];
 
 export const VOICE_COOLDOWNS = {
@@ -185,11 +191,20 @@ export const VOICE_COOLDOWNS = {
   enemy_relic_socketed: 8,
   relic_stolen: 6,
   relay_captured: 6,
+  voice_online: 4,
+  voice_cmd_ack: 0.6,
+  voice_cmd_denied: 1.5,
+  yard_under_attack: 10,
+  yard_critical: 12,
+  yard_lost: 15,
   ...EXPANSION_VOICE_COOLDOWNS,
 };
 
 const VOICE_PRIORITY = {
+  yard_lost: 5,
+  yard_critical: 5,
   under_attack: 4,
+  yard_under_attack: 4,
   superweapon_ready: 4,
   harvester_under_attack: 4,
   relic_stolen: 5,
@@ -199,14 +214,58 @@ const VOICE_PRIORITY = {
   relay_captured: 3,
   enemy_detected: 3,
   unit_under_attack: 3,
+  voice_cmd_denied: 3,
   low_power: 2,
   silos_full: 2,
   research_complete: 2,
+  voice_online: 2,
+  voice_cmd_ack: 2,
   construction_complete: 1,
   unit_ready: 1,
   insufficient_funds: 1,
   ...EXPANSION_VOICE_PRIORITIES,
 };
+
+const NON_CRITICAL_RAPID_CUES = new Set([
+  'shot_tracer',
+  'shot_shell',
+  'shot_mortar',
+  'shot_missile',
+  'shot_swarm',
+  'shot_flame',
+  'shot_prism',
+  'shot_rail',
+  'harvest',
+  'unload',
+  'repair_weld',
+  'explosion_small',
+  'wreckage_fire',
+  'sacred_pulse',
+]);
+
+const PRESERVED_CRITICAL_CUES = new Set([
+  'click',
+  'select',
+  'order_move',
+  'order_attack',
+  'alert',
+  'build_start',
+  'build_complete',
+  'research_complete',
+  'promote',
+  'recon_sweep',
+  'emp_shockwave',
+  'crystal_detonate',
+  'relic_dropped',
+  'relic_stolen',
+  'relic_pickup',
+  'relic_alert',
+  'relay_capture',
+  'edict_activate',
+  'wonder_stage',
+  'orbital_reentry',
+  'orbital_impact',
+]);
 
 export const FACTION_AUDIO_PROFILES = {
   ironbloom: {
@@ -292,15 +351,18 @@ function normalizeFaction(faction, fallback = 'ironbloom') {
 }
 
 export class AudioEngine {
-  constructor() {
+  constructor({ music = null } = {}) {
     this.ctx = null;
     this.master = null;
     this.sfxGain = null;
     this.voiceGain = null;
+    this.voiceAnalyser = null;
+    this._voiceFreqData = null;
     this.warmShelf = null;
     this.presenceDip = null;
     this.airLowpass = null;
     this.compressor = null;
+    this.outputLimiter = null;
     this.driveNode = null;
     this.vocoderGritCurve = null;
     this.reverbNode = null;
@@ -311,6 +373,7 @@ export class AudioEngine {
     this.brownNoiseBuffer = null;
 
     this.localFaction = 'ironbloom';
+    this._musicEngine = music || null;
 
     this.samples = new Map();
     this._samplesStarted = false;
@@ -319,6 +382,28 @@ export class AudioEngine {
     this._blockedUntil = new Map();
     this._totalActiveVoices = 0;
     this.maxGlobalVoices = 12;
+
+    // Hardware render quantum & playbackStats glitch telemetry
+    this._renderSizeHintActive = false;
+    this._shedLevel = 0;
+    this._lastStatsPollSec = -999;
+    this._lastUnderrunAtSec = -999;
+    this._audioStats = {
+      underrunCount: 0,
+      fallbackDurationSec: 0,
+      lastEvents: 0,
+      lastDurationSec: 0,
+      averageLatencyMs: null,
+      minimumLatencyMs: null,
+      maximumLatencyMs: null,
+      renderCapacity: null,
+    };
+
+    // Automatic voice ducking state
+    this._voiceDuckActive = false;
+    this._sfxDuckFactor = 1.0;
+    this._defeatMixActive = false;
+    this._announcementListeners = new Set();
 
     // Robotic vocoder announcer state
     this._voiceBuffers = new Map();
@@ -336,6 +421,28 @@ export class AudioEngine {
     this._lastPlayed = new Map();
   }
 
+  attachMusicEngine(musicEngine) {
+    this._musicEngine = musicEngine || null;
+  }
+
+  onAnnouncement(cb) {
+    if (typeof cb !== 'function') return () => {};
+    this._announcementListeners.add(cb);
+    return () => {
+      this._announcementListeners.delete(cb);
+    };
+  }
+
+  _emitAnnouncement(payload) {
+    for (const cb of this._announcementListeners) {
+      try {
+        cb(payload);
+      } catch {
+        // Ignore subscriber errors
+      }
+    }
+  }
+
   setLocalFaction(faction) {
     const next = normalizeFaction(faction, this.localFaction);
     this.localFaction = next;
@@ -349,21 +456,49 @@ export class AudioEngine {
     return this.localFaction;
   }
 
+  _createAudioContext(AudioCtx) {
+    try {
+      const ctx = new AudioCtx({ latencyHint: 'interactive', renderSizeHint: 'hardware' });
+      this._renderSizeHintActive = true;
+      return ctx;
+    } catch {
+      this._renderSizeHintActive = false;
+      try {
+        return new AudioCtx({ latencyHint: 'interactive' });
+      } catch {
+        return new AudioCtx();
+      }
+    }
+  }
+
   unlock() {
     if (typeof window === 'undefined') return false;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return false;
 
     if (!this.ctx) {
-      this.ctx = new AudioCtx();
+      this.ctx = this._createAudioContext(AudioCtx);
 
-      // Mastering bus: sfxGain -> warmShelf -> presenceDip -> airLowpass -> compressor -> master -> out
+      // Mastering bus: sfxGain -> warmShelf -> presenceDip -> airLowpass -> compressor -> outputLimiter -> master -> out
       this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = this.muted ? 0 : this.volume;
+      this.sfxGain.gain.value = this.muted ? 0 : this.volume * this._sfxDuckFactor;
 
-      // Dedicated announcer bus routed directly to mastering compressor for robotic clarity
+      // Dedicated announcer bus routed directly to mastering compressor + voiceAnalyser tap
       this.voiceGain = this.ctx.createGain();
       this.voiceGain.gain.value = this.muted ? 0 : clamp(this.volume * 1.18, 0, 1.25);
+
+      if (typeof this.ctx.createAnalyser === 'function') {
+        try {
+          this.voiceAnalyser = this.ctx.createAnalyser();
+          this.voiceAnalyser.fftSize = 256;
+          this.voiceAnalyser.smoothingTimeConstant = 0.72;
+          this._voiceFreqData = new Uint8Array(this.voiceAnalyser.frequencyBinCount || 128);
+          this.voiceGain.connect(this.voiceAnalyser);
+        } catch {
+          this.voiceAnalyser = null;
+          this._voiceFreqData = null;
+        }
+      }
 
       this.warmShelf = this.ctx.createBiquadFilter();
       this.warmShelf.type = 'lowshelf';
@@ -382,11 +517,17 @@ export class AudioEngine {
       this.airLowpass.Q.value = 0.7;
 
       this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -12;
-      this.compressor.knee.value = 16;
-      this.compressor.ratio.value = 5.0;
-      this.compressor.attack.value = 0.003;
-      this.compressor.release.value = 0.14;
+      this.compressor.threshold.value = -11;
+      this.compressor.knee.value = 15;
+      this.compressor.ratio.value = 5.5;
+      this.compressor.attack.value = 0.0025;
+      this.compressor.release.value = 0.13;
+
+      if (typeof this.ctx.createWaveShaper === 'function') {
+        this.outputLimiter = this.ctx.createWaveShaper();
+        this.outputLimiter.curve = this._createDriveCurve(1.08);
+        this.outputLimiter.oversample = 'none';
+      }
 
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : this.masterVolume;
@@ -417,7 +558,12 @@ export class AudioEngine {
       this.presenceDip.connect(this.airLowpass);
       this.airLowpass.connect(this.compressor);
       this.voiceGain.connect(this.compressor);
-      this.compressor.connect(this.master);
+      if (this.outputLimiter) {
+        this.compressor.connect(this.outputLimiter);
+        this.outputLimiter.connect(this.master);
+      } else {
+        this.compressor.connect(this.master);
+      }
       this.master.connect(this.ctx.destination);
 
       this.noiseBuffer = this._createNoiseBuffer(1.8, 'white');
@@ -548,13 +694,253 @@ export class AudioEngine {
     return idx;
   }
 
+  getEffectiveMaxGlobalVoices() {
+    if (this._shedLevel >= 2) return Math.min(this.maxGlobalVoices, 6);
+    if (this._shedLevel === 1) return Math.min(this.maxGlobalVoices, 8);
+    return this.maxGlobalVoices;
+  }
+
+  pollPlaybackStats(force = false) {
+    if (!this.ctx) return null;
+    const nowSec = this._nowSec();
+    if (!force && nowSec - this._lastStatsPollSec < 2.0) {
+      return this._audioStats;
+    }
+    this._lastStatsPollSec = nowSec;
+
+    let stats = null;
+    try {
+      if ('playbackStats' in this.ctx && this.ctx.playbackStats) {
+        stats = this.ctx.playbackStats;
+      }
+    } catch {
+      stats = null;
+    }
+    if (!stats) return this._audioStats;
+
+    const eventsRaw = Number.isFinite(stats.fallbackFramesEvents)
+      ? stats.fallbackFramesEvents
+      : Number.isFinite(stats.underrunCount)
+        ? stats.underrunCount
+        : 0;
+    const durRaw = Number.isFinite(stats.fallbackFramesDuration) ? stats.fallbackFramesDuration : 0;
+    const avgLat = Number.isFinite(stats.averageLatency)
+      ? stats.averageLatency
+      : Number.isFinite(stats.latency)
+        ? stats.latency
+        : null;
+    const minLat = Number.isFinite(stats.minimumLatency) ? stats.minimumLatency : null;
+    const maxLat = Number.isFinite(stats.maximumLatency) ? stats.maximumLatency : null;
+    const renderCap = Number.isFinite(stats.renderCapacity)
+      ? stats.renderCapacity
+      : Number.isFinite(this.ctx.renderCapacity)
+        ? this.ctx.renderCapacity
+        : null;
+
+    const deltaEvents = Math.max(0, eventsRaw - this._audioStats.lastEvents);
+    const deltaDur = Math.max(0, durRaw - this._audioStats.lastDurationSec);
+
+    this._audioStats.underrunCount = eventsRaw;
+    this._audioStats.fallbackDurationSec = durRaw;
+    this._audioStats.lastEvents = eventsRaw;
+    this._audioStats.lastDurationSec = durRaw;
+    this._audioStats.averageLatencyMs = avgLat !== null ? Number((avgLat * 1000).toFixed(2)) : null;
+    this._audioStats.minimumLatencyMs = minLat !== null ? Number((minLat * 1000).toFixed(2)) : null;
+    this._audioStats.maximumLatencyMs = maxLat !== null ? Number((maxLat * 1000).toFixed(2)) : null;
+    this._audioStats.renderCapacity = renderCap !== null ? Number(renderCap.toFixed(3)) : null;
+
+    if (deltaEvents > 0 || deltaDur > 0.002) {
+      this._lastUnderrunAtSec = nowSec;
+      if (deltaEvents >= 3 || deltaDur >= 0.02) {
+        this._shedLevel = 2;
+      } else {
+        this._shedLevel = Math.min(2, this._shedLevel + 1);
+      }
+    } else if (this._shedLevel > 0 && nowSec - this._lastUnderrunAtSec >= 10.0) {
+      this._shedLevel = Math.max(0, this._shedLevel - 1);
+      this._lastUnderrunAtSec = nowSec;
+    }
+
+    return this._audioStats;
+  }
+
+  update(_dt = 0) {
+    this.pollPlaybackStats(false);
+  }
+
+  getVoiceAnalyser() {
+    return this.voiceAnalyser || null;
+  }
+
+  getVoiceLevel() {
+    if (!this.voiceAnalyser || !this._voiceFreqData || !this.ctx || this.ctx.state !== 'running') {
+      return 0;
+    }
+    try {
+      this.voiceAnalyser.getByteFrequencyData(this._voiceFreqData);
+      let sumSq = 0;
+      const len = this._voiceFreqData.length;
+      if (len === 0) return 0;
+      // Weight speech band bins cleanly (first 60% of spectrum)
+      const speechBins = Math.max(1, Math.floor(len * 0.6));
+      for (let i = 0; i < speechBins; i++) {
+        const norm = this._voiceFreqData[i] / 255;
+        sumSq += norm * norm;
+      }
+      return clamp(Math.sqrt(sumSq / speechBins) * 1.45, 0, 1);
+    } catch {
+      return 0;
+    }
+  }
+
+  getAudioTelemetry() {
+    this.pollPlaybackStats(false);
+    let playbackStatsSupported = false;
+    try {
+      playbackStatsSupported = Boolean(this.ctx && 'playbackStats' in this.ctx && this.ctx.playbackStats);
+    } catch {
+      playbackStatsSupported = false;
+    }
+    return {
+      supported: Boolean(this.ctx),
+      state: this.ctx?.state || 'uninitialized',
+      sampleRate: Number(this.ctx?.sampleRate) || 0,
+      baseLatencyMs: Number.isFinite(this.ctx?.baseLatency) ? Number((this.ctx.baseLatency * 1000).toFixed(2)) : null,
+      outputLatencyMs: Number.isFinite(this.ctx?.outputLatency)
+        ? Number((this.ctx.outputLatency * 1000).toFixed(2))
+        : null,
+      renderSizeHintActive: Boolean(this._renderSizeHintActive),
+      renderSizeHint: this._renderSizeHintActive ? 'hardware' : 'default',
+      renderQuantumSize: Number.isFinite(this.ctx?.renderQuantumSize) ? this.ctx.renderQuantumSize : null,
+      playbackStatsSupported,
+      underrunCount: this._audioStats.underrunCount,
+      fallbackDurationMs: Number((this._audioStats.fallbackDurationSec * 1000).toFixed(2)),
+      averageLatencyMs: this._audioStats.averageLatencyMs,
+      minimumLatencyMs: this._audioStats.minimumLatencyMs,
+      maximumLatencyMs: this._audioStats.maximumLatencyMs,
+      renderCapacity: this._audioStats.renderCapacity,
+      shedLevel: this._shedLevel,
+      activeVoices: this._totalActiveVoices,
+      maxGlobalVoices: this.getEffectiveMaxGlobalVoices(),
+      voiceDucking: this._voiceDuckActive,
+      voiceLevel: this.getVoiceLevel(),
+    };
+  }
+
+  setVoiceDucking(active, { sfxFactor = 0.708, musicFactor = 0.56, attackSec = 0.04, releaseSec = 0.25 } = {}) {
+    const isActive = Boolean(active);
+    this._voiceDuckActive = isActive;
+    this._sfxDuckFactor = isActive ? clamp(sfxFactor, 0.2, 1.0) : 1.0;
+
+    if (this.ctx && this.sfxGain && !this._defeatMixActive) {
+      const now = this.ctx.currentTime || 0;
+      const target = this.muted ? 0 : this.volume * this._sfxDuckFactor;
+      const tau = Math.max(0.01, isActive ? attackSec : releaseSec);
+      this.sfxGain.gain.cancelScheduledValues?.(now);
+      if (typeof this.sfxGain.gain.setTargetAtTime === 'function') {
+        this.sfxGain.gain.setTargetAtTime(target, now, tau);
+      } else {
+        this.sfxGain.gain.value = target;
+      }
+    }
+
+    this._musicEngine?.setVoiceDucking?.(isActive, {
+      factor: musicFactor,
+      attackSec,
+      releaseSec,
+    });
+  }
+
+  playStaticBurst(durationSec = 0.65, gain = 0.42) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return false;
+    const out = this.voiceGain || this.sfxGain;
+    if (!out) return false;
+    const t0 = this.ctx.currentTime || 0;
+    const dur = clamp(durationSec, 0.1, 2.5);
+    const g = clamp(gain, 0.05, 1.0);
+
+    if (this.noiseBuffer && typeof this.ctx.createBufferSource === 'function') {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.4;
+      bp.frequency.setValueAtTime(2400, t0);
+      bp.frequency.exponentialRampToValueAtTime(340, t0 + dur);
+      const gn = this.ctx.createGain();
+      gn.gain.setValueAtTime(0.0001, t0);
+      gn.gain.linearRampToValueAtTime(0.24 * g, t0 + 0.02);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(bp);
+      bp.connect(gn);
+      gn.connect(out);
+      src.start(t0, Math.random() * 0.4, dur + 0.05);
+    }
+
+    if (typeof this.ctx.createOscillator === 'function') {
+      const osc = this.ctx.createOscillator();
+      const gn = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(520, t0);
+      osc.frequency.exponentialRampToValueAtTime(38, t0 + Math.min(dur, 0.45));
+      gn.gain.setValueAtTime(0.0001, t0);
+      gn.gain.linearRampToValueAtTime(0.14 * g, t0 + 0.015);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t0 + Math.min(dur, 0.48));
+      osc.connect(gn);
+      gn.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.05);
+    }
+    return true;
+  }
+
+  fadeOutForDefeat(durationSec = 1.8) {
+    this._defeatMixActive = true;
+    const dur = clamp(durationSec, 0.2, 4.0);
+    if (this.ctx) {
+      const now = this.ctx.currentTime || 0;
+      const tau = Math.max(0.08, dur * 0.35);
+      if (this.airLowpass?.frequency) {
+        this.airLowpass.frequency.cancelScheduledValues?.(now);
+        this.airLowpass.frequency.setTargetAtTime?.(420, now, tau);
+      }
+      if (this.sfxGain?.gain) {
+        this.sfxGain.gain.cancelScheduledValues?.(now);
+        this.sfxGain.gain.setTargetAtTime?.(0.04, now, tau);
+      }
+    }
+    this._musicEngine?.setVoiceDucking?.(true, { factor: 0.16, attackSec: 0.35 });
+  }
+
+  resetMixAfterDefeat() {
+    this._defeatMixActive = false;
+    if (this.ctx && this.airLowpass?.frequency) {
+      const now = this.ctx.currentTime || 0;
+      this.airLowpass.frequency.cancelScheduledValues?.(now);
+      this.airLowpass.frequency.setTargetAtTime?.(14500, now, 0.08);
+    }
+    this.setVoiceDucking(false);
+    this._syncGains();
+  }
+
   _canPlayVoice(key, ignoreGlobalCap = false) {
     if (!this.ctx) return false;
-    if (!ignoreGlobalCap && this._totalActiveVoices >= this.maxGlobalVoices) return false;
+    const isCritical = ignoreGlobalCap || PRESERVED_CRITICAL_CUES.has(key);
+    const effectiveCap = this.getEffectiveMaxGlobalVoices();
+    if (!isCritical && this._totalActiveVoices >= effectiveCap) return false;
     const now = this.ctx.currentTime;
     if (now < (this._blockedUntil.get(key) ?? 0)) return false;
+
+    const isRapidNonCritical = !isCritical && NON_CRITICAL_RAPID_CUES.has(key);
+    if (this._shedLevel >= 2 && isRapidNonCritical && this._totalActiveVoices >= Math.max(3, effectiveCap - 2)) {
+      if (key === 'shot_tracer' || key === 'harvest' || key === 'wreckage_fire') {
+        return false;
+      }
+    }
+
     const active = this._activeVoices.get(key)?.size ?? 0;
-    const maxConc = SFX_MANIFEST[key]?.maxConcurrent ?? 2;
+    const baseMaxConc = SFX_MANIFEST[key]?.maxConcurrent ?? 2;
+    const maxConc = this._shedLevel >= 1 && isRapidNonCritical ? 1 : baseMaxConc;
     return active < maxConc;
   }
 
@@ -697,7 +1083,11 @@ export class AudioEngine {
     if (Number.isFinite(yaw)) this.listener.yaw = yaw;
   }
 
-  _spatialParams(wx, wz, { maxDist = 78, minGain = 0.0, panScale = 0.76, heightInfluence = 1.0 } = {}) {
+  _spatialParams(
+    wx,
+    wz,
+    { maxDist = 78, minGain = 0.0, panScale = 0.76, heightInfluence = 1.0, nonCritical = false } = {}
+  ) {
     if (!Number.isFinite(wx) || !Number.isFinite(wz)) {
       return { gain: 1, pan: 0, airFreq: 14500, audible: true, dist: 0 };
     }
@@ -705,7 +1095,14 @@ export class AudioEngine {
     const dz = wz - this.listener.z;
     const horizDist = Math.hypot(dx, dz);
 
-    if (horizDist > maxDist && minGain <= 0) {
+    const effectiveMaxDist =
+      nonCritical && this._shedLevel >= 2
+        ? maxDist * 0.62
+        : nonCritical && this._shedLevel === 1
+          ? maxDist * 0.8
+          : maxDist;
+
+    if (horizDist > effectiveMaxDist && (minGain <= 0 || (nonCritical && this._shedLevel >= 2))) {
       return { gain: 0, pan: 0, airFreq: 1600, audible: false, dist: horizDist };
     }
 
@@ -714,11 +1111,11 @@ export class AudioEngine {
     const altOffset = Math.max(0, this.listener.height - 22) * 0.45;
     const dist3D = Math.hypot(horizDist, altOffset);
 
-    const horizNorm = clamp(horizDist / maxDist, 0, 1);
+    const horizNorm = clamp(horizDist / Math.max(1, effectiveMaxDist), 0, 1);
     const att = Math.pow(1 - horizNorm, 1.85);
     const gain = clamp((minGain + (1 - minGain) * att) * zoomGain, 0, 1.25);
 
-    const normDist3D = clamp(dist3D / (maxDist + 14), 0, 1);
+    const normDist3D = clamp(dist3D / (effectiveMaxDist + 14), 0, 1);
     const airFreq = clamp(Math.round(14500 - 12900 * Math.pow(normDist3D, 0.85)), 1600, 14500);
 
     // Project onto camera right vector scaled to visible screen width at current height
@@ -761,16 +1158,31 @@ export class AudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (this.sfxGain) {
-      this.sfxGain.gain.cancelScheduledValues(now);
-      this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, now, 0.02);
+      this.sfxGain.gain.cancelScheduledValues?.(now);
+      const sfxTarget = this.muted ? 0 : this.volume * (this._defeatMixActive ? 0.06 : this._sfxDuckFactor);
+      if (typeof this.sfxGain.gain.setTargetAtTime === 'function') {
+        this.sfxGain.gain.setTargetAtTime(sfxTarget, now, 0.02);
+      } else {
+        this.sfxGain.gain.value = sfxTarget;
+      }
     }
     if (this.voiceGain) {
-      this.voiceGain.gain.cancelScheduledValues(now);
-      this.voiceGain.gain.setTargetAtTime(this.muted ? 0 : clamp(this.volume * 1.18, 0, 1.25), now, 0.02);
+      this.voiceGain.gain.cancelScheduledValues?.(now);
+      const voiceTarget = this.muted ? 0 : clamp(this.volume * 1.18, 0, 1.25);
+      if (typeof this.voiceGain.gain.setTargetAtTime === 'function') {
+        this.voiceGain.gain.setTargetAtTime(voiceTarget, now, 0.02);
+      } else {
+        this.voiceGain.gain.value = voiceTarget;
+      }
     }
     if (this.master) {
-      this.master.gain.cancelScheduledValues(now);
-      this.master.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, now, 0.02);
+      this.master.gain.cancelScheduledValues?.(now);
+      const masterTarget = this.muted ? 0 : this.masterVolume;
+      if (typeof this.master.gain.setTargetAtTime === 'function') {
+        this.master.gain.setTargetAtTime(masterTarget, now, 0.02);
+      } else {
+        this.master.gain.value = masterTarget;
+      }
     }
   }
 
@@ -791,6 +1203,7 @@ export class AudioEngine {
       }
       if (this.ctx.state !== 'running') return false;
     }
+    this.pollPlaybackStats(false);
     const now = this.ctx.currentTime;
     const prev = this._lastPlayed.get(tag) ?? -10;
     if (now - prev < minIntervalSec) return false;
@@ -980,6 +1393,7 @@ export class AudioEngine {
 
   _playFactionAccent(category, faction, sp = { gain: 1, pan: 0, airFreq: 14500 }) {
     if (!this.ctx || this.ctx.state !== 'running') return;
+    if (this._shedLevel >= 2 && (category === 'weapon' || category === 'explosion')) return;
     const fac = normalizeFaction(faction, this.localFaction);
     const g = sp.gain ?? 1;
     const pan = sp.pan ?? 0;
@@ -1056,10 +1470,10 @@ export class AudioEngine {
       osc.stop(t0 + delay + dur + 0.015);
     };
 
-    if (fac === 'ironbloom') {
+    if (fac === 'ironbloom' || fac === 'rustborn') {
       // Heavy industrial comms squelch + double tactical pip
-      emitChirpTone('square', 460, 440, 0.032, 0.048, 0);
-      emitChirpTone('triangle', 310, 290, 0.042, 0.062, 0.038);
+      emitChirpTone('square', fac === 'rustborn' ? 390 : 460, fac === 'rustborn' ? 350 : 440, 0.032, 0.048, 0);
+      emitChirpTone('triangle', fac === 'rustborn' ? 260 : 310, fac === 'rustborn' ? 225 : 290, 0.042, 0.062, 0.038);
       if (this.warmNoiseBuffer) {
         const n = this.ctx.createBufferSource();
         n.buffer = this.warmNoiseBuffer;
@@ -1079,11 +1493,12 @@ export class AudioEngine {
       return 0.075;
     }
 
-    if (fac === 'glassbone') {
+    if (fac === 'glassbone' || fac === 'aurelia') {
       // Sleek crystalline AI ascending tri-pip
-      emitChirpTone('sine', 960, 960, 0.028, 0.042, 0);
-      emitChirpTone('sine', 1440, 1440, 0.03, 0.045, 0.028);
-      emitChirpTone('sine', 1920, 1920, 0.04, 0.036, 0.056);
+      const base = fac === 'aurelia' ? 1040 : 960;
+      emitChirpTone('sine', base, base, 0.028, 0.042, 0);
+      emitChirpTone('sine', base * 1.5, base * 1.5, 0.03, 0.045, 0.028);
+      emitChirpTone('sine', base * 2.0, base * 2.0, 0.04, 0.036, 0.056);
       return 0.085;
     }
 
@@ -1105,10 +1520,10 @@ export class AudioEngine {
 
     src.playbackRate.value = cfg.playbackRate;
 
-    if (fac === 'ironbloom') {
-      // LEVEL 1: Heavy Industrial Tactical Vocoder (Medium-Heavy)
-      // Bandpass comms (360 Hz - 3.1 kHz) + 62 Hz sawtooth ring-mod (~55% wet)
-      // + metallic comb delay (7.5 ms, fb 0.44) + warm industrial grit waveshaper
+    if (fac === 'ironbloom' || fac === 'rustborn') {
+      // LEVEL 1: Heavy Industrial / Diesel Tactical Vocoder (Ironbloom & Rustborn)
+      // Bandpass comms (180/360 Hz - 2.75/3.1 kHz) + sawtooth ring-mod
+      // + metallic comb delay + warm industrial grit waveshaper
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.value = cfg.hpFreq;
@@ -1122,15 +1537,15 @@ export class AudioEngine {
       src.connect(hp);
       hp.connect(lp);
 
-      // Ring modulator (62 Hz sawtooth carrier, ~55% wet)
+      // Ring modulator (62 Hz / 48 Hz sawtooth carrier)
       const dryGain = ctx.createGain();
       dryGain.gain.value = 1 - cfg.wet;
 
       const ringMod = ctx.createGain();
       ringMod.gain.value = 0;
       const carrier = ctx.createOscillator();
-      carrier.type = cfg.carrierType;
-      carrier.frequency.setValueAtTime(cfg.carrierFreq, t0);
+      carrier.type = cfg.carrierType || 'sawtooth';
+      carrier.frequency.setValueAtTime(cfg.carrierFreq || 62, t0);
       carrier.connect(ringMod.gain);
       oscs.push(carrier);
 
@@ -1144,7 +1559,7 @@ export class AudioEngine {
       dryGain.connect(modSum);
       wetGain.connect(modSum);
 
-      // Metallic comb resonator delay (7.5 ms, feedback 0.44)
+      // Metallic comb resonator delay
       const combDelay = ctx.createDelay(0.05);
       combDelay.delayTime.value = cfg.combDelaySec;
       const combFb = ctx.createGain();
@@ -1159,7 +1574,8 @@ export class AudioEngine {
 
       // Warm industrial grit waveshaper
       const shaper = ctx.createWaveShaper();
-      shaper.curve = this.vocoderGritCurve || this._createDriveCurve(cfg.gritAmount);
+      shaper.curve =
+        fac === 'ironbloom' && this.vocoderGritCurve ? this.vocoderGritCurve : this._createDriveCurve(cfg.gritAmount);
       shaper.oversample = '2x';
 
       const postLp = ctx.createBiquadFilter();
@@ -1177,7 +1593,7 @@ export class AudioEngine {
       outGain.connect(out);
 
       cleanupNodes.push(hp, lp, dryGain, ringMod, wetGain, modSum, combDelay, combFb, combWet, shaper, postLp, outGain);
-    } else if (fac === 'glassbone') {
+    } else if (fac === 'glassbone' || fac === 'aurelia') {
       // LEVEL 2: Sleek Precision AI Vocoder (Crisp Synthetic)
       // Dual-carrier harmonic vocoder (130 Hz + 260 Hz sine, ~40% wet)
       // + crystalline high shelf (+4 dB @ 3.0 kHz) + glassy comb delay (4.1 ms, fb 0.36)
@@ -1440,6 +1856,8 @@ export class AudioEngine {
       this._voicePlaying = false;
       if (this._voiceQueue.length > 0) {
         setTimeout(() => this._drainVoiceQueue(), 180);
+      } else {
+        this.setVoiceDucking(false);
       }
     };
 
@@ -1450,11 +1868,23 @@ export class AudioEngine {
           return;
         }
 
+        this.setVoiceDucking(true);
         const chirpDelay = this._playVoiceChirp(next.faction);
 
         if (!buf) {
           // Fallback: tactical chirp + synthetic alert tone if voice MP3 unavailable
-          this.playRadarPing(next.cue === 'under_attack' ? 'attack' : 'enemy', next.faction);
+          this.playRadarPing(
+            next.cue === 'under_attack' || next.cue === 'yard_under_attack' || next.cue === 'yard_critical'
+              ? 'attack'
+              : 'enemy',
+            next.faction
+          );
+          this._emitAnnouncement({
+            cue: next.cue,
+            faction: next.faction,
+            priority: next.priority,
+            durationSec: 1.4,
+          });
           setTimeout(finish, 420);
           return;
         }
@@ -1472,6 +1902,12 @@ export class AudioEngine {
         const stopAt = startAt + playDur;
 
         const cleanup = this._buildRoboticVocoderChain(src, next.faction, stopAt);
+        this._emitAnnouncement({
+          cue: next.cue,
+          faction: next.faction,
+          priority: next.priority,
+          durationSec: chirpDelay + playDur,
+        });
 
         let settled = false;
         const onDone = () => {
@@ -1792,7 +2228,7 @@ export class AudioEngine {
   }
 
   playHarvestCrunch(x, z, faction = null) {
-    const sp = this._spatialParams(x, z, { maxDist: 36, minGain: 0, panScale: 0.65 });
+    const sp = this._spatialParams(x, z, { maxDist: 36, minGain: 0, panScale: 0.65, nonCritical: true });
     if (!sp.audible) return;
     if (!this._ready('harvestCrunch', 0.45)) return;
 
@@ -1865,7 +2301,7 @@ export class AudioEngine {
     const fac = faction ? normalizeFaction(faction, this.localFaction) : null;
     const isHeavy = kind === 'rail' || kind === 'prism' || kind === 'mortar' || kind === 'shell';
     const maxDist = isHeavy ? 86 : 60;
-    const sp = this._spatialParams(x, z, { maxDist, minGain: isHeavy ? 0.06 : 0.0, panScale: 0.72 });
+    const sp = this._spatialParams(x, z, { maxDist, minGain: isHeavy ? 0.06 : 0.0, panScale: 0.72, nonCritical: true });
     if (!sp.audible) return;
     if (!this._ready(`shot_${kind}_${fac || 'n'}`, kind === 'tracer' ? 0.045 : 0.06)) return;
 

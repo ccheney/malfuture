@@ -2,7 +2,7 @@
 
 Zero-dependency WebGL2 cyberpunk real-time strategy game built with vanilla ES modules, procedural 3D cel-shaded assets, and peer-to-peer WebRTC multiplayer.
 
-**[Play Live](https://malfuture.cheney.dev)**
+**[Play Live](https://malfuture.com)**
 
 ![MALFUTURE gameplay](docs/gameplay.png)
 

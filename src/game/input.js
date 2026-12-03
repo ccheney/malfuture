@@ -3,8 +3,9 @@
  * - Left-click selection, double-click visible type select, Shift-click toggle, marquee drag
  * - Context-sensitive right-click smart orders (Attack, Harvest, Return Cargo, Move, Set Rally)
  * - Building placement snapping & validation
- * - Camera pan (WASD / Arrows / Middle-mouse drag / optional edge-scroll), wheel zoom, Q/E/R yaw
- * - Control groups 1..5 & Ctrl+1..5, hotkeys A/S/H/Space/F/P/M/Esc
+ * - Camera pan (WASD / Arrows / Middle-mouse drag / confined edge-scroll), wheel zoom, Q/E/R yaw
+ * - Control groups 1..9 (Ctrl assign, Shift add, Alt steal, double-tap center), F1..F4 bookmarks, ./, idle cycling
+ * - Fullscreen Keyboard Lock + confined Pointer Lock virtual cursor (toggleable via nativeRtsControls)
  */
 import {
   TILE_SIZE,
@@ -20,6 +21,21 @@ import { pickMapObjectAtScreen } from './mapObjects.js';
 
 const META_CODES = new Set(['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight']);
 const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+export const NATIVE_RTS_LOCK_KEYS = Object.freeze(['Escape', 'KeyW', 'KeyR', 'Tab']);
+const CAMERA_BOOKMARK_CODES = Object.freeze(['F1', 'F2', 'F3', 'F4']);
+
+function isWorkerUnit(u) {
+  if (!u) return false;
+  return (
+    u.type === 'harvester' ||
+    u.type === 'salvager' ||
+    Boolean(u.isSalvager) ||
+    u.type === 'engineer' ||
+    Boolean(u.isEngineer) ||
+    Boolean(UNITS[u.type]?.isEngineer) ||
+    Boolean(UNITS[u.type]?.isSalvager)
+  );
+}
 
 export class InputController {
   constructor(
@@ -45,6 +61,8 @@ export class InputController {
       onToggleChat,
       onPackOrDeploy,
       onUiNotify,
+      onCursorChange,
+      nativeRtsControls = true,
     }
   ) {
     this.canvas = canvas;
@@ -69,7 +87,9 @@ export class InputController {
     this.onToggleChat = typeof onToggleChat === 'function' ? onToggleChat : null;
     this.onPackOrDeploy = typeof onPackOrDeploy === 'function' ? onPackOrDeploy : null;
     this.onUiNotify = typeof onUiNotify === 'function' ? onUiNotify : null;
+    this.onCursorChange = typeof onCursorChange === 'function' ? onCursorChange : null;
 
+    this.nativeRtsControls = nativeRtsControls !== undefined ? Boolean(nativeRtsControls) : true;
     this.keysDown = new Set();
     this.edgeScrollEnabled = false;
     this.panSpeedMult = 1.0;
@@ -91,7 +111,16 @@ export class InputController {
     this._lastGroupTapTime = 0;
     this._lastGroupTapNum = 0;
 
-    this.groups = new Map(); // groupNum (1..5) -> Set<entityId>
+    this.groups = new Map(); // groupNum (1..9) -> Set<entityId>
+    this.cameraBookmarks = new Map(); // slot (1..4) -> { x, z, yaw, height }
+    this._idleWorkerCycleIdx = 0;
+    this._idleCombatCycleIdx = 0;
+
+    this._keyboardLocked = false;
+    this._pointerLocked = false;
+    this._abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.virtualCursor = { active: false, x: 0, y: 0, mode: 'normal' };
+    this._syncVirtualCursorState();
 
     this._bindEvents();
   }
@@ -135,9 +164,160 @@ export class InputController {
     return typeof this.dispatchCommand === 'function' ? Boolean(this.dispatchCommand(cmd, payload)) : false;
   }
 
+  _getCursorMode() {
+    if (this.uiState?.placement?.active) return 'place';
+    const mode = this.uiState?.mode || 'normal';
+    if (mode === 'attackMove' || this.uiState?.hoverPropId != null) return 'attack';
+    return mode;
+  }
+
+  _syncVirtualCursorState() {
+    const mode = this._getCursorMode();
+    const active = Boolean(this._pointerLocked && this.nativeRtsControls && !this.isModalOpen());
+    this.virtualCursor = {
+      active,
+      x: this.pointerClientX,
+      y: this.pointerClientY,
+      mode,
+    };
+    if (this.uiState) {
+      this.uiState.virtualCursor = { ...this.virtualCursor };
+    }
+    this.onCursorChange?.(this.virtualCursor);
+  }
+
+  getVirtualCursor() {
+    return { ...this.virtualCursor };
+  }
+
+  isKeyboardLocked() {
+    return Boolean(this._keyboardLocked);
+  }
+
+  isPointerLocked() {
+    const lockEl = typeof document !== 'undefined' ? document.pointerLockElement : null;
+    return Boolean(this._pointerLocked || (lockEl && lockEl === this.canvas));
+  }
+
+  setNativeRtsControls(enabled) {
+    this.nativeRtsControls = Boolean(enabled);
+    if (!this.nativeRtsControls) {
+      this.releaseLocks();
+    } else {
+      void this.syncPlatformLocks();
+    }
+    this._syncVirtualCursorState();
+  }
+
+  async acquireKeyboardLock() {
+    if (!this.nativeRtsControls || this.isModalOpen()) return false;
+    if (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement)) return false;
+    const kb = typeof navigator !== 'undefined' ? navigator.keyboard : null;
+    if (!kb || typeof kb.lock !== 'function') return false;
+
+    if (typeof navigator?.permissions?.query === 'function') {
+      try {
+        const perm = await navigator.permissions.query({ name: 'keyboard-lock' });
+        if (perm && perm.state === 'denied') return false;
+      } catch {
+        // Browsers that don't expose 'keyboard-lock' in permissions.query still support kb.lock()
+      }
+    }
+
+    try {
+      await Promise.resolve(kb.lock([...NATIVE_RTS_LOCK_KEYS]));
+      if (
+        !this.nativeRtsControls ||
+        this.isModalOpen() ||
+        (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement))
+      ) {
+        this.releaseKeyboardLock();
+        return false;
+      }
+      this._keyboardLocked = true;
+      return true;
+    } catch {
+      this._keyboardLocked = false;
+      return false;
+    }
+  }
+
+  releaseKeyboardLock() {
+    const kb = typeof navigator !== 'undefined' ? navigator.keyboard : null;
+    if (kb && typeof kb.unlock === 'function') {
+      try {
+        kb.unlock();
+      } catch {
+        // Ignore unlock errors outside secure/fullscreen contexts
+      }
+    }
+    this._keyboardLocked = false;
+  }
+
+  async requestConfinedPointer() {
+    if (!this.nativeRtsControls || !this.edgeScrollEnabled || this.isModalOpen()) return false;
+    if (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement)) return false;
+    if (!this.canvas || typeof this.canvas.requestPointerLock !== 'function') return false;
+    if (this.isPointerLocked()) return true;
+
+    try {
+      let result = null;
+      try {
+        result = this.canvas.requestPointerLock({ unadjustedMovement: true });
+      } catch {
+        result = this.canvas.requestPointerLock();
+      }
+      if (result && typeof result.then === 'function') {
+        await result.catch(async () => {
+          const fallback = this.canvas.requestPointerLock();
+          if (fallback && typeof fallback.then === 'function') {
+            await fallback;
+          }
+        });
+      }
+      return true;
+    } catch {
+      this._pointerLocked = false;
+      this._syncVirtualCursorState();
+      return false;
+    }
+  }
+
+  releasePointerLock() {
+    const lockEl = typeof document !== 'undefined' ? document.pointerLockElement : null;
+    if (lockEl === this.canvas && typeof document.exitPointerLock === 'function') {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // Ignore exitPointerLock failures
+      }
+    }
+    this._pointerLocked = false;
+    this._syncVirtualCursorState();
+  }
+
+  releaseLocks() {
+    this.releaseKeyboardLock();
+    this.releasePointerLock();
+  }
+
+  async syncPlatformLocks() {
+    if (
+      !this.nativeRtsControls ||
+      this.isModalOpen() ||
+      (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement))
+    ) {
+      this.releaseLocks();
+      return false;
+    }
+    return this.acquireKeyboardLock();
+  }
+
   resetInputState() {
     this.keysDown.clear();
-    this.pointerInside = false;
+    if (!this.isPointerLocked()) {
+      this.pointerInside = false;
+    }
     this._leftDown = false;
     this._midDragging = false;
     if (this.uiState?.marquee) {
@@ -146,117 +326,182 @@ export class InputController {
     this._clearPropHover();
   }
 
+  destroy() {
+    this.releaseLocks();
+    this.resetInputState();
+    this._abortController?.abort();
+  }
+
   _bindEvents() {
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    const signal = this._abortController?.signal;
+    const opts = signal ? { signal } : undefined;
+    const captureOpts = signal ? { capture: true, signal } : true;
+    const nonPassiveOpts = signal ? { passive: false, signal } : { passive: false };
 
-    this.canvas.addEventListener('pointerenter', () => {
-      this.pointerInside = !this.isModalOpen();
-    });
-    this.canvas.addEventListener('pointerleave', () => {
-      this.pointerInside = false;
-      this._clearPropHover();
-    });
-    document.documentElement?.addEventListener('mouseleave', () => {
-      this.pointerInside = false;
-      this._clearPropHover();
-    });
-    window.addEventListener('pointerleave', () => {
-      this.pointerInside = false;
-      this._clearPropHover();
-    });
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault(), opts);
 
-    this.canvas.addEventListener('pointerdown', (e) => {
-      if (this.isModalOpen()) return;
-      if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
-        document.activeElement.blur?.();
-      }
-      this.audio?.unlock?.();
-      this.pointerInside = true;
-      this._updatePointerPos(e);
-
-      if (e.button === 1 || (e.button === 0 && e.altKey)) {
-        this._midDragging = true;
-        this._midLastX = e.clientX;
-        this._midLastY = e.clientY;
-        this.canvas.setPointerCapture?.(e.pointerId);
-        return;
-      }
-
-      if (e.button === 0) {
-        this._handleLeftDown(e);
-      } else if (e.button === 2) {
-        this._handleRightClick(e);
-      }
-    });
-
-    this.canvas.addEventListener('pointermove', (e) => {
-      this._updatePointerPos(e);
-      if (this.isModalOpen()) {
-        this.pointerInside = false;
-        return;
-      }
-      this.pointerInside = true;
-
-      if (this._midDragging) {
-        const dx = e.clientX - this._midLastX;
-        const dy = e.clientY - this._midLastY;
-        this._midLastX = e.clientX;
-        this._midLastY = e.clientY;
-        this._panByScreenDelta(dx, dy);
-        return;
-      }
-
-      if (this._leftDown && !this.uiState.placement.active && this.uiState.mode === 'normal') {
-        const dist = Math.hypot(e.clientX - this._leftStartX, e.clientY - this._leftStartY);
-        if (dist > 6) {
-          this.uiState.marquee.active = true;
-          this.uiState.marquee.x1 = this.pointerClientX;
-          this.uiState.marquee.y1 = this.pointerClientY;
+    this.canvas.addEventListener(
+      'pointerenter',
+      () => {
+        this.pointerInside = !this.isModalOpen();
+      },
+      opts
+    );
+    this.canvas.addEventListener(
+      'pointerleave',
+      () => {
+        if (!this.isPointerLocked()) {
+          this.pointerInside = false;
         }
-      }
-
-      if (this.uiState.placement.active) {
-        this._updatePlacementPreview();
-        if (this._wallPainting) {
-          this._updateWallDragLine();
-        }
-        this.uiState.hoveredMapObject = null;
-      } else if (this.uiState.mode === 'attackMove') {
-        this._updateAttackMoveHover();
-        this.uiState.hoveredMapObject = null;
-      } else {
-        if (this.uiState.hoverPropId != null) {
+        this._clearPropHover();
+      },
+      opts
+    );
+    if (typeof document !== 'undefined') {
+      document.documentElement?.addEventListener(
+        'mouseleave',
+        () => {
+          if (!this.isPointerLocked()) {
+            this.pointerInside = false;
+          }
           this._clearPropHover();
+        },
+        opts
+      );
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener(
+        'pointerleave',
+        () => {
+          if (!this.isPointerLocked()) {
+            this.pointerInside = false;
+          }
+          this._clearPropHover();
+        },
+        opts
+      );
+    }
+
+    this.canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.isModalOpen()) {
+          this.releaseLocks();
+          return;
         }
-        const nowMs = performance.now();
-        if (!this._lastHoverPickAt || nowMs - this._lastHoverPickAt >= 75) {
-          this._lastHoverPickAt = nowMs;
-          const sim = this.getSim();
-          if (sim && !this.uiState.marquee.active && this.camera.viewProj) {
-            const playerTeam = this._getLocalTeam(sim);
-            const hitUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY);
-            const hitBuilding = hitUnit
-              ? null
-              : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY);
-            if (hitUnit || hitBuilding) {
-              this.uiState.hoveredMapObject = null;
-            } else {
-              const mapObj = pickMapObjectAtScreen(
-                sim,
-                playerTeam,
-                this.pointerClientX,
-                this.pointerClientY,
-                this.camera.viewProj,
-                this.canvas.clientWidth || 1,
-                this.canvas.clientHeight || 1,
-                this.screenToWorld(this.pointerClientX, this.pointerClientY)
-              );
-              this.uiState.hoveredMapObject = mapObj ? { kind: mapObj.kind, id: mapObj.id } : null;
+        if (typeof document !== 'undefined' && document.activeElement && document.activeElement.tagName === 'BUTTON') {
+          document.activeElement.blur?.();
+        }
+        this.audio?.unlock?.();
+        this.pointerInside = true;
+        this._updatePointerPos(e);
+
+        if (
+          this.nativeRtsControls &&
+          this.edgeScrollEnabled &&
+          typeof document !== 'undefined' &&
+          document.fullscreenElement &&
+          !this.isPointerLocked()
+        ) {
+          void this.requestConfinedPointer();
+        }
+
+        if (e.button === 1 || (e.button === 0 && e.altKey)) {
+          this._midDragging = true;
+          this._midLastX = e.clientX;
+          this._midLastY = e.clientY;
+          this.canvas.setPointerCapture?.(e.pointerId);
+          return;
+        }
+
+        if (e.button === 0) {
+          this._handleLeftDown(e);
+        } else if (e.button === 2) {
+          this._handleRightClick(e);
+        }
+      },
+      opts
+    );
+
+    this.canvas.addEventListener(
+      'pointermove',
+      (e) => {
+        this._updatePointerPos(e);
+        if (this.isModalOpen()) {
+          this.pointerInside = false;
+          this.releaseLocks();
+          return;
+        }
+        this.pointerInside = true;
+        if (this.isPointerLocked()) {
+          this._syncVirtualCursorState();
+        }
+
+        if (this._midDragging) {
+          const dx = Number.isFinite(e.movementX) && this.isPointerLocked() ? e.movementX : e.clientX - this._midLastX;
+          const dy = Number.isFinite(e.movementY) && this.isPointerLocked() ? e.movementY : e.clientY - this._midLastY;
+          this._midLastX = e.clientX;
+          this._midLastY = e.clientY;
+          this._panByScreenDelta(dx, dy);
+          return;
+        }
+
+        if (this._leftDown && !this.uiState.placement.active && this.uiState.mode === 'normal') {
+          const dist = Math.hypot(
+            this.pointerClientX - (this.uiState.marquee.x0 ?? this.pointerClientX),
+            this.pointerClientY - (this.uiState.marquee.y0 ?? this.pointerClientY)
+          );
+          if (dist > 6) {
+            this.uiState.marquee.active = true;
+            this.uiState.marquee.x1 = this.pointerClientX;
+            this.uiState.marquee.y1 = this.pointerClientY;
+          }
+        }
+
+        if (this.uiState.placement.active) {
+          this._updatePlacementPreview();
+          if (this._wallPainting) {
+            this._updateWallDragLine();
+          }
+          this.uiState.hoveredMapObject = null;
+        } else if (this.uiState.mode === 'attackMove') {
+          this._updateAttackMoveHover();
+          this.uiState.hoveredMapObject = null;
+        } else {
+          if (this.uiState.hoverPropId != null) {
+            this._clearPropHover();
+          }
+          const nowMs = performance.now();
+          if (!this._lastHoverPickAt || nowMs - this._lastHoverPickAt >= 75) {
+            this._lastHoverPickAt = nowMs;
+            const sim = this.getSim();
+            if (sim && !this.uiState.marquee.active && this.camera.viewProj) {
+              const playerTeam = this._getLocalTeam(sim);
+              const hitUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY);
+              const hitBuilding = hitUnit
+                ? null
+                : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY);
+              if (hitUnit || hitBuilding) {
+                this.uiState.hoveredMapObject = null;
+              } else {
+                const mapObj = pickMapObjectAtScreen(
+                  sim,
+                  playerTeam,
+                  this.pointerClientX,
+                  this.pointerClientY,
+                  this.camera.viewProj,
+                  this.canvas.clientWidth || 1,
+                  this.canvas.clientHeight || 1,
+                  this.screenToWorld(this.pointerClientX, this.pointerClientY)
+                );
+                this.uiState.hoveredMapObject = mapObj ? { kind: mapObj.kind, id: mapObj.id } : null;
+              }
             }
           }
         }
-      }
-    });
+      },
+      opts
+    );
 
     const endPointer = (e) => {
       if (this._midDragging && (e.button === 1 || e.button === 0)) {
@@ -290,8 +535,8 @@ export class InputController {
       }
     };
 
-    this.canvas.addEventListener('pointerup', endPointer);
-    this.canvas.addEventListener('pointercancel', endPointer);
+    this.canvas.addEventListener('pointerup', endPointer, opts);
+    this.canvas.addEventListener('pointercancel', endPointer, opts);
 
     this.canvas.addEventListener(
       'wheel',
@@ -306,51 +551,133 @@ export class InputController {
           this.camera.adjustHeight(e.deltaY * 0.03);
         }
       },
-      { passive: false }
+      nonPassiveOpts
     );
 
-    // Ironclad guard against Chrome/macOS two-finger horizontal swipe Back/Forward navigation
-    window.addEventListener(
-      'wheel',
-      (e) => {
-        if (Math.abs(e.deltaX) <= 0) return;
-        if (e.target && typeof e.target.closest === 'function') {
-          if (e.target.closest('.tech-tree-viewport, .lobby-tablist')) return;
-        }
-        e.preventDefault();
-      },
-      { passive: false }
-    );
+    if (typeof window !== 'undefined') {
+      // Ironclad guard against Chrome/macOS two-finger horizontal swipe Back/Forward navigation
+      window.addEventListener(
+        'wheel',
+        (e) => {
+          if (Math.abs(e.deltaX) <= 0) return;
+          if (e.target && typeof e.target.closest === 'function') {
+            if (e.target.closest('.tech-tree-viewport, .lobby-tablist')) return;
+          }
+          e.preventDefault();
+        },
+        nonPassiveOpts
+      );
 
-    window.addEventListener('keydown', (e) => this._onKeyDown(e));
-    // Capture-phase keyup so stopPropagation() anywhere can never swallow a key release
-    window.addEventListener(
-      'keyup',
-      (e) => {
-        if (META_CODES.has(e.code)) {
-          this.keysDown.clear();
-        } else {
-          this.keysDown.delete(e.code);
-        }
-      },
-      true
-    );
+      window.addEventListener('keydown', (e) => this._onKeyDown(e), opts);
+      // Capture-phase keyup so stopPropagation() anywhere can never swallow a key release
+      window.addEventListener(
+        'keyup',
+        (e) => {
+          if (META_CODES.has(e.code)) {
+            this.keysDown.clear();
+          } else {
+            this.keysDown.delete(e.code);
+          }
+        },
+        captureOpts
+      );
 
-    const handleReset = () => this.resetInputState();
-    window.addEventListener('blur', handleReset);
-    window.addEventListener('pagehide', handleReset);
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.resetInputState();
-    });
-    window.addEventListener('contextmenu', (e) => {
-      if (!e.defaultPrevented) {
+      const handleBlurOrHide = () => {
         this.resetInputState();
-      }
-    });
+        this.releaseLocks();
+      };
+      window.addEventListener('blur', handleBlurOrHide, opts);
+      window.addEventListener('pagehide', handleBlurOrHide, opts);
+      window.addEventListener(
+        'contextmenu',
+        (e) => {
+          if (!e.defaultPrevented) {
+            this.resetInputState();
+          }
+        },
+        opts
+      );
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (document.hidden) {
+            this.resetInputState();
+            this.releaseLocks();
+          } else {
+            void this.syncPlatformLocks();
+          }
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'fullscreenchange',
+        () => {
+          if (document.fullscreenElement && this.nativeRtsControls && !this.isModalOpen() && !document.hidden) {
+            void this.acquireKeyboardLock();
+          } else {
+            this.releaseLocks();
+          }
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'pointerlockchange',
+        () => {
+          if (document.pointerLockElement === this.canvas) {
+            if (!this.nativeRtsControls || !this.edgeScrollEnabled || this.isModalOpen() || document.hidden) {
+              this.releasePointerLock();
+              return;
+            }
+            const w = this.canvas.clientWidth || 1;
+            const h = this.canvas.clientHeight || 1;
+            this._pointerLocked = true;
+            this.pointerInside = true;
+            if (!Number.isFinite(this.pointerClientX) || this.pointerClientX <= 0) {
+              this.pointerClientX = w * 0.5;
+            } else {
+              this.pointerClientX = clamp(this.pointerClientX, 0, Math.max(0, w - 1));
+            }
+            if (!Number.isFinite(this.pointerClientY) || this.pointerClientY <= 0) {
+              this.pointerClientY = h * 0.5;
+            } else {
+              this.pointerClientY = clamp(this.pointerClientY, 0, Math.max(0, h - 1));
+            }
+            this._syncVirtualCursorState();
+          } else {
+            this._pointerLocked = false;
+            this._syncVirtualCursorState();
+          }
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'pointerlockerror',
+        () => {
+          this._pointerLocked = false;
+          this._syncVirtualCursorState();
+        },
+        opts
+      );
+    }
   }
 
   _updatePointerPos(e) {
     const rect = this.canvas.getBoundingClientRect();
+    const w = this.canvas.clientWidth || rect.width || 1;
+    const h = this.canvas.clientHeight || rect.height || 1;
+    if (this.isPointerLocked()) {
+      const dx = Number.isFinite(e.movementX) ? e.movementX : 0;
+      const dy = Number.isFinite(e.movementY) ? e.movementY : 0;
+      this.pointerClientX = clamp(this.pointerClientX + dx, 0, Math.max(0, w - 1));
+      this.pointerClientY = clamp(this.pointerClientY + dy, 0, Math.max(0, h - 1));
+      return;
+    }
     this.pointerClientX = e.clientX - rect.left;
     this.pointerClientY = e.clientY - rect.top;
   }
@@ -694,9 +1021,10 @@ export class InputController {
       .map((u) => u.id);
   }
 
-  _issueAttackMoveAtPointer() {
+  _issueAttackMoveAtPointer(e = null) {
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+    const queue = Boolean(e?.shiftKey);
     if (sim && world) {
       const unitIds = this._getSelectedFriendlyUnitIds(sim);
       if (unitIds.length > 0) {
@@ -709,8 +1037,8 @@ export class InputController {
           this._pushMarker(prop.x ?? world.wx, prop.z ?? world.wz, 'attack');
           this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
         } else {
-          if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, attackMove: true })) {
-            sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove: true });
+          if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, attackMove: true, queue })) {
+            sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove: true, queue });
           }
           this._pushMarker(world.wx, world.wz, 'attack');
           this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
@@ -720,19 +1048,21 @@ export class InputController {
     this._clearPropHover();
     this.uiState.mode = 'normal';
     this.onModeChange();
+    this._syncVirtualCursorState();
   }
 
-  _issuePatrolAtPointer() {
+  _issuePatrolAtPointer(e = null) {
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+    const queue = Boolean(e?.shiftKey);
     if (sim && world) {
       const unitIds = this._getSelectedFriendlyUnitIds(sim);
       if (unitIds.length > 0) {
-        if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, patrol: true })) {
+        if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, patrol: true, queue })) {
           if (typeof sim.issuePatrol === 'function') {
-            sim.issuePatrol(unitIds, world.wx, world.wz);
+            sim.issuePatrol(unitIds, world.wx, world.wz, undefined, undefined, { queue });
           } else {
-            sim.issueMove?.(unitIds, world.wx, world.wz, { patrol: true });
+            sim.issueMove?.(unitIds, world.wx, world.wz, { patrol: true, queue });
           }
         }
         this._pushMarker(world.wx, world.wz, 'patrol');
@@ -741,6 +1071,7 @@ export class InputController {
     }
     this.uiState.mode = 'normal';
     this.onModeChange();
+    this._syncVirtualCursorState();
   }
 
   _castCalldownAtPointer(cmdName, markerKind = 'recon') {
@@ -849,11 +1180,11 @@ export class InputController {
       return;
     }
     if (this.uiState.mode === 'attackMove') {
-      this._issueAttackMoveAtPointer();
+      this._issueAttackMoveAtPointer(e);
       return;
     }
     if (this.uiState.mode === 'patrol') {
-      this._issuePatrolAtPointer();
+      this._issuePatrolAtPointer(e);
       return;
     }
     if (this.uiState.mode === 'emp_shockwave') {
@@ -999,9 +1330,9 @@ export class InputController {
       }
     }
 
-    // Prioritize combat units over harvesters if mixed? Keep all friendly units unless huge mix, or keep all units:
+    // Prioritize combat units over workers (harvesters, salvagers, engineers) when mixed
     if (picked.length > 0) {
-      const combat = picked.filter((u) => u.type !== 'harvester');
+      const combat = picked.filter((u) => !isWorkerUnit(u));
       const finalUnits = combat.length > 0 ? combat : picked;
       const ids = finalUnits.map((u) => u.id);
       this.uiState.selectedMapObject = null;
@@ -1199,6 +1530,8 @@ export class InputController {
       }
     }
 
+    const queue = Boolean(e.shiftKey);
+
     // 2. Check friendly Refinery if Harvester is selected -> Return Cargo
     const harvIds = selectedUnits.filter((u) => u.type === 'harvester').map((u) => u.id);
     if (harvIds.length > 0) {
@@ -1210,18 +1543,21 @@ export class InputController {
       );
       if (friendlyRef) {
         if (
-          !this._dispatch('move', {
+          !this._dispatch('harvest', {
             unitIds: harvIds,
-            wx: friendlyRef.x,
-            wz: friendlyRef.z,
             returnCargo: true,
-            targetId: friendlyRef.id,
+            refineryId: friendlyRef.id,
+            queue,
           })
         ) {
           if (typeof sim.issueReturnCargo === 'function') {
             sim.issueReturnCargo(harvIds, friendlyRef.id);
           } else {
-            sim.issueMove?.(harvIds, friendlyRef.x, friendlyRef.z, { returnCargo: true, targetId: friendlyRef.id });
+            sim.issueMove?.(harvIds, friendlyRef.x, friendlyRef.z, {
+              returnCargo: true,
+              targetId: friendlyRef.id,
+              queue,
+            });
           }
         }
         this._pushMarker(friendlyRef.x ?? 0, friendlyRef.z ?? 0, 'harvest');
@@ -1331,24 +1667,62 @@ export class InputController {
       }
     }
 
-    // 3. Check Vitrix crystal tile if Harvester is selected -> Harvest
+    // 3. Check Vitrix crystal tile if Harvester is selected -> Harvest (Shift queues gather)
     if (harvIds.length > 0) {
       const crystalTile = this._findCrystalNearWorld(sim, world.wx, world.wz);
       if (crystalTile) {
-        if (!this._dispatch('harvest', { unitIds: harvIds, tx: crystalTile.tx, tz: crystalTile.tz })) {
+        if (!this._dispatch('harvest', { unitIds: harvIds, tx: crystalTile.tx, tz: crystalTile.tz, queue })) {
           if (typeof sim.issueHarvest === 'function') {
-            sim.issueHarvest(harvIds, crystalTile.tx, crystalTile.tz);
+            sim.issueHarvest(harvIds, crystalTile.tx, crystalTile.tz, { queue });
           } else {
-            sim.issueMove?.(harvIds, (crystalTile.tx + 0.5) * TILE_SIZE, (crystalTile.tz + 0.5) * TILE_SIZE);
+            sim.issueMove?.(harvIds, (crystalTile.tx + 0.5) * TILE_SIZE, (crystalTile.tz + 0.5) * TILE_SIZE, { queue });
           }
         }
         const nonHarvIds = selectedUnits.filter((u) => u.type !== 'harvester').map((u) => u.id);
         if (nonHarvIds.length > 0) {
-          if (!this._dispatch('move', { unitIds: nonHarvIds, wx: world.wx, wz: world.wz, attackMove: false })) {
-            sim.issueMove?.(nonHarvIds, world.wx, world.wz, { attackMove: false });
+          if (!this._dispatch('move', { unitIds: nonHarvIds, wx: world.wx, wz: world.wz, attackMove: false, queue })) {
+            sim.issueMove?.(nonHarvIds, world.wx, world.wz, { attackMove: false, queue });
           }
         }
         this._pushMarker((crystalTile.tx + 0.5) * TILE_SIZE, (crystalTile.tz + 0.5) * TILE_SIZE, 'harvest');
+        this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
+        return;
+      }
+    }
+
+    // 3a. Check Scrap Field if Salvager is selected -> Salvage (Shift queues gather)
+    const salvagerIds = selectedUnits
+      .filter((u) => u.type === 'salvager' || u.isSalvager || UNITS[u.type]?.isSalvager)
+      .map((u) => u.id);
+    if (salvagerIds.length > 0 && Array.isArray(sim.scrapFields)) {
+      const scrapField = sim.scrapFields.find(
+        (sf) => sf && (sf.amount ?? 0) > 0 && Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
+      );
+      if (scrapField) {
+        if (
+          !this._dispatch('salvage', {
+            unitIds: salvagerIds,
+            scrapFieldId: scrapField.id,
+            x: scrapField.x,
+            z: scrapField.z,
+            queue,
+          })
+        ) {
+          if (typeof sim.issueSalvage === 'function') {
+            sim.issueSalvage(salvagerIds, scrapField.id, null, { queue });
+          } else {
+            sim.issueMove?.(salvagerIds, scrapField.x, scrapField.z, { queue });
+          }
+        }
+        const otherIds = selectedUnits
+          .filter((u) => u.type !== 'salvager' && !u.isSalvager && !UNITS[u.type]?.isSalvager)
+          .map((u) => u.id);
+        if (otherIds.length > 0) {
+          if (!this._dispatch('move', { unitIds: otherIds, wx: world.wx, wz: world.wz, attackMove: false, queue })) {
+            sim.issueMove?.(otherIds, world.wx, world.wz, { attackMove: false, queue });
+          }
+        }
+        this._pushMarker(scrapField.x, scrapField.z, 'harvest');
         this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
         return;
       }
@@ -1370,7 +1744,6 @@ export class InputController {
 
     // 4. Default ground move (Shift+Right-Click queues waypoints)
     const unitIds = selectedUnits.map((u) => u.id);
-    const queue = Boolean(e.shiftKey);
     const attackMove = Boolean(e.ctrlKey);
     if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, attackMove, queue })) {
       sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove, queue });
@@ -1568,15 +1941,26 @@ export class InputController {
     }
     if (this.isModalOpen()) {
       this.keysDown.clear();
+      this.releaseLocks();
       return;
     }
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     const hasModifier = Boolean(e.metaKey || e.ctrlKey || e.altKey);
+    if (this.nativeRtsControls) {
+      const inFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+      if (
+        e.code === 'Escape' ||
+        (inFullscreen && (e.code === 'Tab' || ((e.ctrlKey || e.metaKey) && (e.code === 'KeyW' || e.code === 'KeyR'))))
+      ) {
+        e.preventDefault?.();
+      }
+    }
+
     if (!hasModifier) {
       if (PAN_CODES.has(e.code)) {
-        e.preventDefault();
+        e.preventDefault?.();
       }
       this.keysDown.add(e.code);
     }
@@ -1584,16 +1968,47 @@ export class InputController {
     const sim = this.getSim();
     if (!sim) return;
 
-    // Control groups 1..5
-    if (e.code >= 'Digit1' && e.code <= 'Digit5') {
+    // Control groups 1..9 (Ctrl assign, Shift add, Alt steal/exclusive, bare select/double-tap center)
+    if (e.code >= 'Digit1' && e.code <= 'Digit9') {
       const num = Number(e.code.slice(-1));
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
+      if (e.altKey) {
+        e.preventDefault?.();
+        this._stealGroup(sim, num);
+      } else if (e.ctrlKey || e.metaKey) {
+        e.preventDefault?.();
         this._assignGroup(sim, num);
+      } else if (e.shiftKey) {
+        e.preventDefault?.();
+        this._addToGroup(sim, num);
       } else {
         this._recallGroup(sim, num);
       }
       return;
+    }
+
+    // F1..F4 camera bookmarks (Ctrl+F1..F4 save, F1..F4 jump; unset F1/F2 fall back to Help/Army)
+    const bmIdx = CAMERA_BOOKMARK_CODES.indexOf(e.code);
+    if (bmIdx >= 0) {
+      const slot = bmIdx + 1;
+      if (this.nativeRtsControls && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        e.preventDefault?.();
+        this.saveCameraBookmark(slot);
+        return;
+      }
+      if (!hasModifier && !e.shiftKey) {
+        e.preventDefault?.();
+        if (this.nativeRtsControls && this.cameraBookmarks.has(slot)) {
+          this.jumpToCameraBookmark(slot);
+          return;
+        }
+        if (slot === 1) {
+          this.releaseLocks();
+          this.onOpenHelp();
+        } else if (slot === 2) {
+          this.onSelectAllArmy();
+        }
+        return;
+      }
     }
 
     // Do not trigger single-key combat/camera hotkeys during browser shortcuts (Cmd/Ctrl/Alt + key)
@@ -1615,6 +2030,7 @@ export class InputController {
           if (this.uiState.mode === 'attackMove') this._updateAttackMoveHover();
           else this._clearPropHover();
           this.onModeChange();
+          this._syncVirtualCursorState();
         }
         break;
       case 'KeyZ': {
@@ -1631,7 +2047,8 @@ export class InputController {
       }
       case 'Enter':
         if (this.onToggleChat) {
-          e.preventDefault();
+          e.preventDefault?.();
+          this.releaseLocks();
           this.onToggleChat();
         }
         break;
@@ -1640,6 +2057,16 @@ export class InputController {
         break;
       case 'KeyI':
         this.onJumpToHarvester();
+        break;
+      case 'Period':
+        if (this.nativeRtsControls && !e.shiftKey) {
+          this.cycleIdleWorker(sim);
+        }
+        break;
+      case 'Comma':
+        if (this.nativeRtsControls && !e.shiftKey) {
+          this.cycleIdleCombatUnit(sim);
+        }
         break;
       case 'KeyX':
         this.onActivatePower('emp_shockwave');
@@ -1651,20 +2078,18 @@ export class InputController {
         this.onActivatePower('catalyst_strike');
         break;
       case 'KeyT':
+        this.releaseLocks();
         this.onOpenTechTree();
         break;
       case 'KeyU':
         this.onPackOrDeploy?.();
         break;
       case 'KeyO':
+        this.releaseLocks();
         this.onOpenSettings();
         break;
-      case 'F2':
-        e.preventDefault();
-        this.onSelectAllArmy();
-        break;
       case 'Space':
-        e.preventDefault();
+        e.preventDefault?.();
         this.onTogglePause?.();
         break;
       case 'KeyB':
@@ -1682,10 +2107,6 @@ export class InputController {
       case 'KeyN':
         this.onToggleMusic();
         break;
-      case 'F1':
-        e.preventDefault();
-        this.onOpenHelp();
-        break;
       case 'Escape':
         if (this.uiState.placement.active) {
           this.uiState.placement.active = false;
@@ -1699,6 +2120,7 @@ export class InputController {
           this.uiState.selectedIds = [];
           this.uiState.selectedMapObject = null;
         }
+        this._syncVirtualCursorState();
         break;
       default:
         break;
@@ -1708,9 +2130,34 @@ export class InputController {
   _assignGroup(sim, num) {
     const ids = this._getSelectedFriendlyUnitIds(sim);
     if (ids.length === 0) return;
-    // Remove these units from any previous group
-    for (const set of this.groups.values()) {
-      for (const id of ids) set.delete(id);
+    this.groups.set(num, new Set(ids));
+    this._syncGroupLookup();
+    this.audio?.playClick?.();
+  }
+
+  _addToGroup(sim, num) {
+    const ids = this._getSelectedFriendlyUnitIds(sim);
+    if (ids.length === 0) return;
+    const set = this.groups.get(num) || new Set();
+    for (let i = 0; i < ids.length; i++) {
+      set.add(ids[i]);
+    }
+    this.groups.set(num, set);
+    this._syncGroupLookup();
+    this.audio?.playClick?.();
+  }
+
+  _stealGroup(sim, num) {
+    const ids = this._getSelectedFriendlyUnitIds(sim);
+    if (ids.length === 0) return;
+    for (const [otherNum, set] of this.groups.entries()) {
+      if (otherNum === num) continue;
+      for (let i = 0; i < ids.length; i++) {
+        set.delete(ids[i]);
+      }
+      if (set.size === 0) {
+        this.groups.delete(otherNum);
+      }
     }
     this.groups.set(num, new Set(ids));
     this._syncGroupLookup();
@@ -1767,6 +2214,113 @@ export class InputController {
     this.uiState.unitToGroup = map;
   }
 
+  saveCameraBookmark(slot) {
+    const num = Number(slot);
+    if (!Number.isInteger(num) || num < 1 || num > 4 || !this.camera) return null;
+    const bookmark = {
+      x: Number.isFinite(this.camera.goalTargetX) ? this.camera.goalTargetX : (this.camera.targetX ?? 0),
+      z: Number.isFinite(this.camera.goalTargetZ) ? this.camera.goalTargetZ : (this.camera.targetZ ?? 0),
+      yaw: this.camera.yaw,
+      height: this.camera.height,
+    };
+    this.cameraBookmarks.set(num, bookmark);
+    this.audio?.playClick?.();
+    this.onUiNotify?.(`Camera bookmark F${num} saved`);
+    return { ...bookmark };
+  }
+
+  jumpToCameraBookmark(slot) {
+    const num = Number(slot);
+    const bm = this.cameraBookmarks.get(num);
+    if (!bm || !this.camera) return false;
+    if (typeof this.camera.jumpTo === 'function') {
+      this.camera.jumpTo(bm.x, bm.z);
+    } else if (typeof this.camera.focusOn === 'function') {
+      this.camera.focusOn(bm.x, bm.z);
+    }
+    this.audio?.playClick?.();
+    return true;
+  }
+
+  getCameraBookmarks() {
+    const out = {};
+    for (const [slot, bm] of this.cameraBookmarks.entries()) {
+      out[slot] = { ...bm };
+    }
+    return out;
+  }
+
+  clearCameraBookmarks() {
+    this.cameraBookmarks.clear();
+  }
+
+  _isUnitIdleWorker(u) {
+    if (!u || u.dead || u.hp <= 0 || !isWorkerUnit(u)) return false;
+    if (u.state === 'IDLE') return true;
+    const isHarv = u.type === 'harvester';
+    const isSalv = u.type === 'salvager' || Boolean(u.isSalvager) || Boolean(UNITS[u.type]?.isSalvager);
+    if (isHarv && u.state === 'SEEK_CRYSTAL' && !u.targetCrystal && (!u.path || u.path.length === 0)) {
+      return true;
+    }
+    if (isSalv && u.state === 'SEEK_SCRAP' && !u.targetScrapId && (!u.path || u.path.length === 0)) {
+      return true;
+    }
+    return false;
+  }
+
+  _isUnitIdleCombat(u) {
+    if (!u || u.dead || u.hp <= 0 || isWorkerUnit(u)) return false;
+    if (u.type === 'mcv' || UNITS[u.type]?.isMcv) return false;
+    const def = UNITS[u.type];
+    const hasWeapon = def ? Boolean(def.weapon) : Boolean(u.weapon);
+    if (!hasWeapon) return false;
+    return u.state === 'IDLE' && !u.attackTargetId && !u.attackPropId && (!u.waypoints || u.waypoints.length === 0);
+  }
+
+  cycleIdleWorker(sim = this.getSim()) {
+    if (!sim) return null;
+    const playerTeam = this._getLocalTeam(sim);
+    const idleWorkers = (sim.units || [])
+      .filter((u) => u && u.team === playerTeam && this._isUnitIdleWorker(u))
+      .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+    if (idleWorkers.length === 0) {
+      this.onUiNotify?.('No idle workers');
+      return null;
+    }
+    const unit = idleWorkers[this._idleWorkerCycleIdx % idleWorkers.length];
+    this._idleWorkerCycleIdx = (this._idleWorkerCycleIdx + 1) % idleWorkers.length;
+    this.uiState.selectedIds = [unit.id];
+    this.uiState.selectedMapObject = null;
+    const wx = unit.x ?? unit.wx ?? 0;
+    const wz = unit.z ?? unit.wz ?? 0;
+    if (typeof this.camera.jumpTo === 'function') this.camera.jumpTo(wx, wz);
+    else this.camera.focusOn?.(wx, wz);
+    this.audio?.playClick?.();
+    return unit;
+  }
+
+  cycleIdleCombatUnit(sim = this.getSim()) {
+    if (!sim) return null;
+    const playerTeam = this._getLocalTeam(sim);
+    const idleCombat = (sim.units || [])
+      .filter((u) => u && u.team === playerTeam && this._isUnitIdleCombat(u))
+      .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+    if (idleCombat.length === 0) {
+      this.onUiNotify?.('No idle combat units');
+      return null;
+    }
+    const unit = idleCombat[this._idleCombatCycleIdx % idleCombat.length];
+    this._idleCombatCycleIdx = (this._idleCombatCycleIdx + 1) % idleCombat.length;
+    this.uiState.selectedIds = [unit.id];
+    this.uiState.selectedMapObject = null;
+    const wx = unit.x ?? unit.wx ?? 0;
+    const wz = unit.z ?? unit.wz ?? 0;
+    if (typeof this.camera.jumpTo === 'function') this.camera.jumpTo(wx, wz);
+    else this.camera.focusOn?.(wx, wz);
+    this.audio?.playClick?.();
+    return unit;
+  }
+
   _centerOnHomeYard(sim) {
     const playerTeam = this._getLocalTeam(sim);
     const myBuildings = (sim.buildings || []).filter((b) => b && !b.dead && b.hp > 0 && b.team === playerTeam);
@@ -1779,7 +2333,10 @@ export class InputController {
   }
 
   update(dt) {
-    if (this.isModalOpen()) {
+    if (this.isModalOpen() || (typeof document !== 'undefined' && document.hidden)) {
+      if (this._keyboardLocked || this.isPointerLocked()) {
+        this.releaseLocks();
+      }
       if (this.keysDown.size > 0 || this.pointerInside || this._leftDown || this._midDragging) {
         this.resetInputState();
       }
@@ -1823,5 +2380,6 @@ export class InputController {
     if (this.uiState.placement.active) {
       this._updatePlacementPreview();
     }
+    this._syncVirtualCursorState();
   }
 }

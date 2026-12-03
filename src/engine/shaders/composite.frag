@@ -17,8 +17,22 @@ uniform float uRayTraceStrength;
 uniform float uWeatherNight;
 uniform float uDisasterReentry;
 uniform float uIonStorm;
+uniform float uHdrEnabled;
+uniform float uHdrPeak;
+uniform float uHdrP3;
 
 out vec4 outColor;
+
+// Linear Rec.709 (sRGB) -> Linear Display P3 (D65)
+const mat3 SRGB_TO_P3 = mat3(
+  0.8224621, 0.0331941, 0.0170827,
+  0.1775380, 0.9668058, 0.0723974,
+  0.0000000, 0.0000000, 0.9105199
+);
+
+vec3 srgbToLinear(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(2.2));
+}
 
 vec3 decodeNormal(vec2 enc) {
   vec2 xy = enc * 2.0 - 1.0;
@@ -93,15 +107,69 @@ void main() {
   // Selective bloom + Screen-Space Ray-Traced Neon GI & Reflections over inked cel scene
   vec3 bloom = texture(uBloomTex, vUv).rgb * uBloomStrength;
   vec3 sharpEmissive = texture(uEmissiveTex, vUv).rgb * 0.24;
-  vec3 finalCol = inked + (bloom + sharpEmissive) * mix(1.0, 0.45, edge);
+  vec3 emissiveAdd = (bloom + sharpEmissive) * mix(1.0, 0.45, edge);
+  vec3 rtAdd = vec3(0.0);
   if (uRayTraceStrength > 0.01) {
     vec3 rtSample = texture(uRayTraceTex, vUv).rgb * 2.0;
     float giBoost = uRayTraceStrength * mix(0.42, 0.76, uWeatherNight) * mix(1.0, 0.28, edge);
-    finalCol += rtSample * giBoost;
+    rtAdd = rtSample * giBoost;
+  }
+  vec3 lightningAdd = uWeatherLightning > 0.01 ? vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.14) : vec3(0.0);
+
+  // Subtle comic vignette factor
+  vec2 vigUv = vUv * 2.0 - 1.0;
+  float vig = dot(vigUv * vec2(0.88, 1.0), vigUv * vec2(0.88, 1.0));
+  float vigMask = smoothstep(0.55, 1.65, vig) * 0.20;
+
+  if (uHdrEnabled > 0.5) {
+    // Keep cel-shaded albedo & ink anchored in [0, 1] SDR paper white
+    vec3 sdrBase = inked;
+    if (uDisasterReentry > 0.001) {
+      float rAmt = clamp(uDisasterReentry * 0.42, 0.0, 0.55);
+      sdrBase = mix(sdrBase, sdrBase * vec3(1.16, 0.84, 0.68) + vec3(0.08, 0.025, 0.01), rAmt);
+    }
+    if (uIonStorm > 0.001) {
+      float iAmt = clamp(uIonStorm * 0.42, 0.0, 0.55);
+      sdrBase = mix(sdrBase, sdrBase * vec3(0.82, 0.84, 1.16) + vec3(0.03, 0.02, 0.09), iAmt);
+    }
+    vec3 baseClamp = clamp(sdrBase, 0.0, 1.0);
+    vec3 sCurve = baseClamp * baseClamp * (3.0 - 2.0 * baseClamp);
+    baseClamp = mix(baseClamp, sCurve, 0.14);
+    baseClamp *= mix(vec3(1.0), vec3(1.015, 1.004, 0.982), smoothstep(0.25, 0.85, dot(baseClamp, vec3(0.333))));
+    baseClamp = mix(baseClamp, uInkColor, vigMask);
+
+    // Convert SDR base to linear light [0, 1], then add emissive neon/crystals/explosions into HDR headroom
+    vec3 baseLin = srgbToLinear(clamp(baseClamp, 0.0, 1.0));
+    float peak = max(1.2, uHdrPeak);
+    vec3 rawEmit = max(vec3(0.0), emissiveAdd + rtAdd + lightningAdd);
+    vec3 emitLin = srgbToLinear(rawEmit) * (1.0 + (peak - 1.0) * 0.65) * (1.0 - vigMask * 0.7);
+    vec3 combined = baseLin + emitLin;
+
+    // C1-smooth hue-preserving headroom rolloff above 1.0 up to uHdrPeak (zero hue clipping)
+    float lum = dot(combined, vec3(0.2126, 0.7152, 0.0722));
+    vec3 hdrCol = combined;
+    if (lum > 1.0) {
+      float headroom = max(0.2, peak - 1.0);
+      float excess = lum - 1.0;
+      float mappedLum = 1.0 + headroom * (excess / (excess + headroom));
+      hdrCol = combined * (mappedLum / max(lum, 0.0001));
+    }
+
+    if (uHdrP3 > 0.5) {
+      hdrCol = max(vec3(0.0), SRGB_TO_P3 * hdrCol);
+    }
+    outColor = vec4(hdrCol, 1.0);
+    return;
+  }
+
+  // Exact SDR path (bit-for-bit parity with original composite)
+  vec3 finalCol = inked + emissiveAdd;
+  if (uRayTraceStrength > 0.01) {
+    finalCol += rtAdd;
     finalCol = finalCol / (vec3(1.0) + max(vec3(0.0), finalCol - vec3(0.85)) * 0.35);
   }
   if (uWeatherLightning > 0.01) {
-    finalCol += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.14);
+    finalCol += lightningAdd;
   }
   if (uDisasterReentry > 0.001) {
     float rAmt = clamp(uDisasterReentry * 0.42, 0.0, 0.55);
@@ -118,9 +186,6 @@ void main() {
   finalCol *= mix(vec3(1.0), vec3(1.015, 1.004, 0.982), smoothstep(0.25, 0.85, dot(finalCol, vec3(0.333))));
 
   // Subtle comic vignette
-  vec2 vigUv = vUv * 2.0 - 1.0;
-  float vig = dot(vigUv * vec2(0.88, 1.0), vigUv * vec2(0.88, 1.0));
-  float vigMask = smoothstep(0.55, 1.65, vig) * 0.20;
   finalCol = mix(finalCol, uInkColor, vigMask);
 
   outColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);

@@ -57,6 +57,7 @@ export class BootSplashController {
     this._dismissing = false;
     this._readyToStart = false;
     this._startResolver = null;
+    this._lastStageLabel = '';
     this._tipIndex = Math.floor(Math.random() * BOOT_TACTICAL_TIPS.length);
 
     this._embers = [];
@@ -386,7 +387,8 @@ export class BootSplashController {
     if (this._dismissed) return;
     const clamped = Math.max(0, Math.min(100, Number(progressPct) || 0));
     this._targetPct = Math.max(this._targetPct, clamped);
-    if (this.stageTextEl && stageLabel) {
+    if (this.stageTextEl && stageLabel && this._lastStageLabel !== stageLabel) {
+      this._lastStageLabel = stageLabel;
       this.stageTextEl.textContent = stageLabel;
     }
     if (clamped >= 100) {

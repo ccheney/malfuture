@@ -22,7 +22,14 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, Mat4 } from './math.js';
 import { PALETTE, getTeamColor, hexToRgb } from '../assets/palette.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
-import { VERTEX_STRIDE_FLOATS, compileProgram, uploadMesh, destroyMesh, createDynamicBuffer } from './gl.js';
+import {
+  VERTEX_STRIDE_FLOATS,
+  acquireProgram,
+  releaseProgram,
+  uploadMesh,
+  destroyMesh,
+  createDynamicBuffer,
+} from './gl.js';
 import {
   SHADOW_DEPTH_VS,
   SHADOW_DEPTH_FS,
@@ -416,12 +423,22 @@ export class Wave2Renderer {
     this._sparkAccum = 0;
     this._rngState = 0x51a9c3d7;
 
-    if (this.gl) {
+    if (this.gl && !helpers?.deferPrograms && !helpers?.deferShaders) {
       this.init();
     }
   }
 
-  init() {
+  getProgramSpecs() {
+    return [
+      { key: 'shadowDepth', vs: SHADOW_DEPTH_VS, fs: SHADOW_DEPTH_FS },
+      { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
+      { key: 'wave2Water', vs: WAVE2_WATER_VS, fs: WAVE2_WATER_FS },
+      { key: 'wave2HexDome', vs: WAVE2_HEX_DOME_VS, fs: WAVE2_HEX_DOME_FS },
+      { key: 'wave2Fx', vs: WAVE2_FX_VS, fs: WAVE2_FX_FS },
+    ];
+  }
+
+  init(precompiledPrograms = null) {
     if (this.initialized) return this;
     const gl = this.gl;
 
@@ -433,21 +450,23 @@ export class Wave2Renderer {
 
     if (gl) {
       const rProgs = this.renderer?.programs || {};
-      const ensureProgram = (key, vs, fs, forceNew = false) => {
-        if (!forceNew && rProgs[key]) {
+      const ensureProgram = (key, vs, fs) => {
+        if (precompiledPrograms?.[key]) {
+          this.programs[key] = precompiledPrograms[key];
+        } else if (rProgs[key]) {
           this.programs[key] = rProgs[key];
         } else {
-          const prog = compileProgram(gl, vs, fs);
+          const prog = acquireProgram(gl, vs, fs);
           this.programs[key] = prog;
           this._ownedPrograms.push(prog);
         }
       };
 
       ensureProgram('shadowDepth', SHADOW_DEPTH_VS, SHADOW_DEPTH_FS);
-      ensureProgram('meshCel', MESH_CEL_VS, MESH_CEL_FS, true);
-      ensureProgram('wave2Water', WAVE2_WATER_VS, WAVE2_WATER_FS, true);
-      ensureProgram('wave2HexDome', WAVE2_HEX_DOME_VS, WAVE2_HEX_DOME_FS, true);
-      ensureProgram('wave2Fx', WAVE2_FX_VS, WAVE2_FX_FS, true);
+      ensureProgram('meshCel', MESH_CEL_VS, MESH_CEL_FS);
+      ensureProgram('wave2Water', WAVE2_WATER_VS, WAVE2_WATER_FS);
+      ensureProgram('wave2HexDome', WAVE2_HEX_DOME_VS, WAVE2_HEX_DOME_FS);
+      ensureProgram('wave2Fx', WAVE2_FX_VS, WAVE2_FX_FS);
 
       this.fxBatch = createDynamicBuffer(gl, 16384, 49152);
       this._domeMesh = uploadMesh(gl, createHemisphereMeshData(10, 22));
@@ -2617,7 +2636,7 @@ export class Wave2Renderer {
         destroyMesh(gl, this._ownedMeshes[i]);
       }
       for (let i = 0; i < this._ownedPrograms.length; i++) {
-        gl.deleteProgram(this._ownedPrograms[i]);
+        releaseProgram(gl, this._ownedPrograms[i]);
       }
       if (this.fxBatch) {
         this.fxBatch.dispose();

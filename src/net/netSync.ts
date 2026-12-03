@@ -18,6 +18,8 @@ import {
   deriveInfoHash,
   encodeManualToken,
   decodeManualToken,
+  hasSnapSdpAttribute,
+  inspectSnapNegotiation,
 } from './p2p.js';
 import type {
   FactionId,
@@ -36,6 +38,8 @@ export {
   deriveInfoHash,
   encodeManualToken,
   decodeManualToken,
+  hasSnapSdpAttribute,
+  inspectSnapNegotiation,
 };
 
 export type { NetCommand, NetCommandName, NetSnapshot, SimulationLike };
@@ -225,6 +229,8 @@ export interface NetChatMessage {
 export interface NetRoomPeer {
   peerId: string;
   callsign?: string;
+  dataChannelOpenMs?: number | null;
+  snapNegotiated?: boolean;
   [key: string]: unknown;
 }
 
@@ -251,6 +257,9 @@ export interface NetSessionStatus {
   localPeerId: string;
   localTeam: number;
   inMatch: boolean;
+  snapNegotiated: boolean;
+  dataChannelOpenMs: number | null;
+  connectionPhase: string;
   stats: NetSessionStats;
   [key: string]: unknown;
 }
@@ -596,6 +605,34 @@ export class NetSession {
 
   getStatus(): NetSessionStatus {
     const base = typeof this.room.getStatus === 'function' ? this.room.getStatus() : {};
+    const peers = typeof this.room.getPeers === 'function' ? this.room.getPeers() : [];
+    const snapNegotiated =
+      typeof base.snapNegotiated === 'boolean' ? base.snapNegotiated : peers.some((p) => Boolean(p?.snapNegotiated));
+
+    let dataChannelOpenMs: number | null =
+      typeof base.dataChannelOpenMs === 'number' && Number.isFinite(base.dataChannelOpenMs)
+        ? base.dataChannelOpenMs
+        : null;
+    if (dataChannelOpenMs === null && peers.length > 0) {
+      const peerLatencies = peers
+        .map((p) => p?.dataChannelOpenMs)
+        .filter((ms): ms is number => typeof ms === 'number' && Number.isFinite(ms));
+      if (peerLatencies.length > 0) {
+        dataChannelOpenMs = Math.round(peerLatencies.reduce((a, b) => a + b, 0) / peerLatencies.length);
+      }
+    }
+
+    const connectionPhase =
+      typeof base.connectionPhase === 'string' && base.connectionPhase
+        ? base.connectionPhase
+        : this.role === 'offline'
+          ? 'idle'
+          : peers.length > 0
+            ? 'connected'
+            : typeof base.state === 'string'
+              ? base.state
+              : 'negotiating';
+
     return {
       ...base,
       role: this.role,
@@ -603,6 +640,9 @@ export class NetSession {
       localPeerId: this.localPeerId,
       localTeam: this.localTeam,
       inMatch: this.inMatch,
+      snapNegotiated,
+      dataChannelOpenMs,
+      connectionPhase,
       stats: { ...this.stats },
     };
   }
