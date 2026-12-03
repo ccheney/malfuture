@@ -1,7 +1,7 @@
 /**
  * RTS Perspective Camera for POSTFLESH.
  * Classic ~48 deg pitch, 45 deg yaw, 34 deg FOV, Q/E +/-20 deg yaw nudge,
- * R reset, clamped [0, 160] target, clamped [22..58] height, exponential damping.
+ * R reset, clamped [0, WORLD_SIZE] target, clamped [20..102] height, exponential damping.
  */
 
 import {
@@ -20,11 +20,11 @@ export const CAMERA_DEFAULTS = {
   yawDeg: 45,
   yawNudgeMaxDeg: 20,
   fovDeg: 34,
-  minHeight: 22,
-  maxHeight: 72,
-  defaultHeight: 42,
+  minHeight: 20,
+  maxHeight: 102,
+  defaultHeight: 48,
   near: 1.0,
-  far: 300.0,
+  far: 480.0,
   damping: 14.0,
 };
 

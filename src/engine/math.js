@@ -4,7 +4,7 @@
  */
 
 export const TILE_SIZE = 2.0;
-export const MAP_SIZE = 144;
+export const MAP_SIZE = 192;
 export const WORLD_SIZE = TILE_SIZE * MAP_SIZE;
 
 export const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
