@@ -1,5 +1,5 @@
 /**
- * Unified Map Interactable Discovery, Picking & Inspector Intel (mapObjects.js)
+ * Unified Map Interactable Discovery, Picking & Inspector Intel (mapObjects.ts)
  *
  * Allows players to click or hover any circled objective, capture spire,
  * guarded vault, singularity relic, supply cache, strongpoint, bridge, or
@@ -9,8 +9,32 @@
 
 import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen } from '../engine/math.js';
 import { SALVAGE_RELAY_RATE, SALVAGE_RELAY_VTX_RATE, SALVAGE_INFLUENCE_RADIUS } from './config.js';
+import type { MapObjectDescription, MapObjectKind, MapObjectStub, SimulationLike } from './types.js';
 
-const LANDMARK_META = {
+export type { MapObjectDescription, MapObjectKind, MapObjectStub };
+
+interface LandmarkMetaEntry {
+  title: string;
+  howToUse: string;
+  benefit: string;
+}
+
+interface CacheMetaEntry {
+  label: string;
+  benefit: string;
+}
+
+export interface MapObjectRef {
+  kind: MapObjectKind | string;
+  id: number;
+}
+
+export interface WorldPickPos {
+  wx: number;
+  wz: number;
+}
+
+const LANDMARK_META: Record<string, LandmarkMetaEntry> = {
   overwatch_spire: {
     title: 'OVERWATCH SENSOR SPIRE',
     howToUse: 'Move ground combat units or a Sapper Droid into the holographic triad to claim.',
@@ -33,7 +57,7 @@ const LANDMARK_META = {
   },
 };
 
-const CACHE_LABEL_META = {
+const CACHE_LABEL_META: Record<string, CacheMetaEntry> = {
   alloy_pallet: { label: 'Alloy Salvage', benefit: '+220 Alloy immediately upon pickup.' },
   vitrix_canister: { label: 'Vitrix Canister', benefit: '+450 Vitrix Credits immediately upon pickup.' },
   nano_kit: { label: 'Nano-Repair Kit', benefit: 'Instantly repairs nearby friendly units & nearby structures.' },
@@ -42,7 +66,13 @@ const CACHE_LABEL_META = {
   droid_squad: { label: 'Stasis Droid Pod', benefit: 'Unlocks free reinforcement Droids at the drop site.' },
 };
 
-function isExploredOrVisible(sim, localTeam, wx, wz, radiusTiles = 1) {
+function isExploredOrVisible(
+  sim: SimulationLike | null | undefined,
+  localTeam: number,
+  wx: number,
+  wz: number,
+  radiusTiles = 1
+): boolean {
   if (!sim || !sim.fog) return true;
   const fog = typeof sim.getTeamFog === 'function' ? sim.getTeamFog(localTeam) : sim.fog;
   if (!fog) return true;
@@ -61,7 +91,11 @@ function isExploredOrVisible(sim, localTeam, wx, wz, radiusTiles = 1) {
   return false;
 }
 
-function getTeamLabel(sim, team, localTeam) {
+function getTeamLabel(
+  sim: SimulationLike | null | undefined,
+  team: number | null | undefined,
+  localTeam: number
+): string {
   if (team === undefined || team === null || team < 0) return 'NEUTRAL';
   if (team === localTeam) return 'YOUR CONTROL';
   if (typeof sim?.isAllyTeam === 'function' && sim.isAllyTeam(localTeam, team)) {
@@ -70,24 +104,29 @@ function getTeamLabel(sim, team, localTeam) {
   return `HOSTILE P${team + 1}`;
 }
 
-function getTeamAccent(sim, team, localTeam, neutralHex = '#f5c438') {
+function getTeamAccent(
+  sim: SimulationLike | null | undefined,
+  team: number | null | undefined,
+  localTeam: number,
+  neutralHex = '#f5c438'
+): string {
   if (team === undefined || team === null || team < 0) return neutralHex;
   if (team === localTeam) return '#8bff54';
   if (typeof sim?.isAllyTeam === 'function' && sim.isAllyTeam(localTeam, team)) return '#2cf6ff';
   return '#ff4757';
 }
 
-function groundY(sim, x, z, fallbackY = 0) {
+function groundY(sim: SimulationLike | null | undefined, x: number, z: number, fallbackY = 0): number {
   const gy = sim?.map?.getHeightAtWorld?.(x, z);
-  return Number.isFinite(gy) ? gy : Number.isFinite(fallbackY) ? fallbackY : 0;
+  return Number.isFinite(gy) ? (gy as number) : Number.isFinite(fallbackY) ? fallbackY : 0;
 }
 
 /**
  * Returns lightweight selectable map-object stubs currently visible/explored for `localTeam`.
  */
-export function getInspectableMapObjects(sim, localTeam = 0) {
+export function getInspectableMapObjects(sim: SimulationLike | null | undefined, localTeam = 0): MapObjectStub[] {
   if (!sim) return [];
-  const items = [];
+  const items: MapObjectStub[] = [];
 
   // 1. Salvage Relays (yellow rings)
   const nodes = sim.salvageNodes || [];
@@ -367,11 +406,20 @@ export function getInspectableMapObjects(sim, localTeam = 0) {
 /**
  * Picks the best inspectable map object under screen coordinates (sx, sy) or worldPos.
  */
-export function pickMapObjectAtScreen(sim, localTeam, sx, sy, viewProj, w, h, worldPos = null) {
+export function pickMapObjectAtScreen(
+  sim: SimulationLike | null | undefined,
+  localTeam: number,
+  sx: number,
+  sy: number,
+  viewProj: ArrayLike<number> | null | undefined,
+  w: number,
+  h: number,
+  worldPos: WorldPickPos | null = null
+): MapObjectStub | null {
   const candidates = getInspectableMapObjects(sim, localTeam);
   if (candidates.length === 0) return null;
 
-  let best = null;
+  let best: MapObjectStub | null = null;
   let bestScore = Infinity;
 
   for (let i = 0; i < candidates.length; i++) {
@@ -410,7 +458,11 @@ export function pickMapObjectAtScreen(sim, localTeam, sx, sy, viewProj, w, h, wo
 /**
  * Resolves full player-facing inspector details for a `{ kind, id }` map object reference.
  */
-export function describeMapObject(sim, ref, localTeam = 0) {
+export function describeMapObject(
+  sim: SimulationLike | null | undefined,
+  ref: MapObjectRef | null | undefined,
+  localTeam = 0
+): MapObjectDescription | null {
   if (!sim || !ref || !ref.kind) return null;
   const { kind, id } = ref;
 
@@ -843,7 +895,7 @@ export function describeMapObject(sim, ref, localTeam = 0) {
     const sf = (sim.scrapFields || []).find((item) => item && item.id === id);
     if (!sf || (sf.amount ?? 0) <= 0) return null;
     const maxAmt = Math.max(1, sf.maxAmount || sf.amount || 1400);
-    const ratio = clamp(sf.amount / maxAmt, 0, 1);
+    const ratio = clamp((sf.amount ?? 0) / maxAmt, 0, 1);
     const title = sf.isWreckagePile
       ? `BATTLEFIELD WRECKAGE #${sf.id}`
       : sf.isStarter
@@ -853,13 +905,13 @@ export function describeMapObject(sim, ref, localTeam = 0) {
       kind,
       id: sf.id,
       title,
-      subtitle: `${Math.round(sf.amount)} / ${Math.round(maxAmt)} ALLOY REMAINING`,
+      subtitle: `${Math.round(sf.amount ?? 0)} / ${Math.round(maxAmt)} ALLOY REMAINING`,
       ringBadge: 'AMBER SCRAP FIELD · SALVAGER TARGET',
       accentColor: '#f5a623',
       emblemKey: 'salvage_relay',
       barLabel: 'ALLOY',
       barRatio: ratio,
-      barText: `${Math.round(sf.amount)} / ${Math.round(maxAmt)} ALY`,
+      barText: `${Math.round(sf.amount ?? 0)} / ${Math.round(maxAmt)} ALY`,
       barClass: 'cargo-fill',
       badges: [
         sf.isWreckagePile ? 'WRECK SALVAGE' : sf.isStarter ? 'BASE DEPOSIT' : 'CONTESTED YARD',

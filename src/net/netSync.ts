@@ -1,11 +1,11 @@
 /**
- * Malfuture Host-Authoritative RTS Lobby & Match Sync (`src/net/netSync.js`).
+ * Malfuture Host-Authoritative RTS Lobby & Match Sync (`src/net/netSync.ts`).
  *
  * Wraps `P2PRoom` to provide:
  *   - Authoritative Lobby state sync (map, procedural settings, credits, up to 6 slots)
  *   - Lobby & In-Game Chat (`all` / `ally` / `system`)
  *   - Deterministic Match Launch handshake (`match_start` with resolved factions, seed, slotPeerMap)
- *   - In-Game Guest -> Host validated RTS commands (16 command types)
+ *   - In-Game Guest -> Host validated RTS commands
  *   - In-Game Host -> Guest ~12 Hz (80 ms) snapshot broadcasting (`sim.packNetSnapshot` -> `onSnapshot`)
  *   - Disconnect resilience (Guest mid-match disconnect -> Normal AI takeover; Host disconnect -> clean notice)
  */
@@ -19,6 +19,14 @@ import {
   encodeManualToken,
   decodeManualToken,
 } from './p2p.js';
+import type {
+  FactionId,
+  FactionSelectionId,
+  NetCommand,
+  NetCommandName,
+  NetSnapshot,
+  SimulationLike,
+} from '../game/types.js';
 
 export {
   P2PRoom,
@@ -30,11 +38,13 @@ export {
   decodeManualToken,
 };
 
+export type { NetCommand, NetCommandName, NetSnapshot, SimulationLike };
+
 export const SNAPSHOT_INTERVAL_MS = 80; // ~12.5 Hz
 export const MAX_PLAYERS = 6;
 export const MAX_CHAT_HISTORY = 100;
 
-export const SUPPORTED_COMMAND_LIST = Object.freeze([
+export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'move',
   'attackTarget',
   'attackProp',
@@ -76,58 +86,340 @@ export const SUPPORTED_COMMAND_LIST = Object.freeze([
   'advanceWonder',
   'towTarget',
   'sabotageFactory',
+] as const);
+
+export const SUPPORTED_COMMANDS: Set<string> = new Set(SUPPORTED_COMMAND_LIST);
+
+export const VALID_FACTIONS: Set<string> = new Set<FactionSelectionId>([
+  'ironbloom',
+  'glassbone',
+  'chitin',
+  'aurelia',
+  'rustborn',
+  'random',
 ]);
+export const CONCRETE_FACTIONS: readonly FactionId[] = Object.freeze([
+  'ironbloom',
+  'glassbone',
+  'chitin',
+  'aurelia',
+  'rustborn',
+] as const);
+export const VALID_AI_DIFFICULTIES: Set<string> = new Set(['easy', 'normal', 'hard', 'brutal', 'unfair']);
+export const VALID_SLOT_TYPES: Set<string> = new Set(['human', 'ai', 'open', 'closed']);
 
-export const SUPPORTED_COMMANDS = new Set(SUPPORTED_COMMAND_LIST);
+const DEFAULT_SLOT_FACTIONS: readonly FactionId[] = [
+  'ironbloom',
+  'glassbone',
+  'chitin',
+  'aurelia',
+  'rustborn',
+  'ironbloom',
+];
 
-export const VALID_FACTIONS = new Set(['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'random']);
-export const CONCRETE_FACTIONS = Object.freeze(['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']);
-export const VALID_AI_DIFFICULTIES = new Set(['easy', 'normal', 'hard', 'brutal', 'unfair']);
-export const VALID_SLOT_TYPES = new Set(['human', 'ai', 'open', 'closed']);
+export type NetRole = 'offline' | 'host' | 'guest';
+export type LobbySlotType = 'human' | 'ai' | 'open' | 'closed';
+export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'brutal' | 'unfair';
+export type ChatScope = 'all' | 'ally' | 'system';
 
-const DEFAULT_SLOT_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
+export interface LobbyMutators {
+  relics: boolean;
+  relicVictory: boolean;
+  caches: 'off' | 'standard' | 'chaos';
+  disasters: 'off' | 'rare' | 'standard' | 'chaos';
+  bridges: boolean;
+  sacredVictory: boolean;
+}
 
-function sanitizeName(raw, fallback = 'Commander') {
+export interface LobbyProceduralConfig {
+  enabled: boolean;
+  players: number;
+  theme: string;
+  resources: string;
+  urbanDensity: string;
+  waterLevel: string;
+  seed: number;
+}
+
+export interface LobbySlot {
+  slotIndex: number;
+  type: LobbySlotType;
+  peerId: string | null;
+  name: string;
+  faction: FactionSelectionId;
+  allianceTeam: number;
+  aiDifficulty: AiDifficulty;
+  ready: boolean;
+  colorIndex: number;
+}
+
+export interface LobbyState {
+  roomCode: string;
+  mapId: string;
+  procedural: LobbyProceduralConfig;
+  mutators: LobbyMutators;
+  startingCredits: number;
+  slots: LobbySlot[];
+}
+
+export interface LobbySlotInput {
+  slotIndex?: number;
+  type?: string;
+  isHuman?: boolean;
+  peerId?: string | null;
+  name?: string;
+  faction?: string;
+  allianceTeam?: number;
+  aiDifficulty?: string;
+  difficulty?: string;
+  ready?: boolean;
+  colorIndex?: number;
+}
+
+export interface LobbyInitInput {
+  mapId?: string;
+  map?: string;
+  procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
+  mutators?: Partial<LobbyMutators> & Record<string, unknown>;
+  startingCredits?: number;
+  playerCount?: number;
+  slots?: LobbySlotInput[];
+}
+
+export interface LobbyConfigPatch {
+  mapId?: string;
+  procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
+  startingCredits?: number;
+  mutators?: Partial<LobbyMutators> & Record<string, unknown>;
+  playerCount?: number;
+}
+
+export interface HostSlotPatch {
+  type?: string;
+  faction?: string;
+  allianceTeam?: number;
+  aiDifficulty?: string;
+  difficulty?: string;
+  ready?: boolean;
+  name?: string;
+}
+
+export interface MySlotPatch {
+  faction?: string;
+  allianceTeam?: number;
+  ready?: boolean;
+  name?: string;
+}
+
+export interface NetChatMessage {
+  id: number;
+  senderPeerId: string;
+  senderName: string;
+  senderTeam: number;
+  allianceTeam: number;
+  text: string;
+  scope: ChatScope;
+  time: number;
+}
+
+export interface NetRoomPeer {
+  peerId: string;
+  callsign?: string;
+  [key: string]: unknown;
+}
+
+export interface NetPeerInfo extends NetRoomPeer {
+  slotIndex: number | null;
+  name: string | undefined;
+  faction: FactionSelectionId | null;
+  allianceTeam: number | null;
+  ready: boolean | null;
+}
+
+export interface NetSessionStats {
+  snapshotsSent: number;
+  snapshotsReceived: number;
+  commandsSent: number;
+  commandsReceived: number;
+  lastSnapshotBytes: number;
+  lastSnapshotAt: number;
+}
+
+export interface NetSessionStatus {
+  role: NetRole;
+  roomCode: string;
+  localPeerId: string;
+  localTeam: number;
+  inMatch: boolean;
+  stats: NetSessionStats;
+  [key: string]: unknown;
+}
+
+export interface ResolvedMatchSlot {
+  slotIndex: number;
+  type: 'human' | 'ai';
+  isHuman: boolean;
+  peerId: string | null;
+  name: string;
+  faction: FactionId;
+  difficulty: AiDifficulty;
+  aiDifficulty: AiDifficulty;
+  allianceTeam: number;
+  colorIndex: number;
+}
+
+export interface SlotPeerMapEntry {
+  slotIndex: number;
+  type: 'human' | 'ai';
+  peerId: string | null;
+  name: string;
+  faction: FactionId;
+  allianceTeam: number;
+  aiDifficulty: AiDifficulty;
+}
+
+export interface MatchConfigInput {
+  mapId?: string;
+  map?: string;
+  seed?: number;
+  startingCredits?: number;
+  procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
+  mutators?: Partial<LobbyMutators> & Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface ResolvedMatchConfig {
+  mapId: string;
+  map: string;
+  procedural: LobbyProceduralConfig;
+  startingCredits: number;
+  mutators: LobbyMutators;
+  playerFaction: FactionId;
+  faction: FactionId;
+  aiFaction: FactionId;
+  difficulty: AiDifficulty;
+  seed: number;
+  slots: ResolvedMatchSlot[];
+  multiplayer: boolean;
+  roomCode: string;
+  [key: string]: unknown;
+}
+
+export interface NetMatchStartPayload {
+  roomCode: string;
+  matchConfig: ResolvedMatchConfig;
+  mapSeed: number;
+  slotPeerMap: Record<number, SlotPeerMapEntry>;
+  localTeam: number;
+  role: 'host' | 'guest';
+}
+
+export interface NetRoomLike {
+  localPeerId?: string;
+  roomCode?: string;
+  peers?: Map<string, NetRoomPeer>;
+  hostRoom?: (callsign: string, roomOpts?: Record<string, unknown>) => Promise<{ roomCode: string; peerId: string }>;
+  joinRoom?: (
+    roomCode: string,
+    callsign: string,
+    roomOpts?: Record<string, unknown>
+  ) => Promise<{ roomCode: string; peerId: string }>;
+  createManualInviteToken?: (opts?: Record<string, unknown>) => Promise<string>;
+  acceptManualOfferToken?: (offerToken: string, opts?: Record<string, unknown>) => Promise<string>;
+  completeManualAnswerToken?: (answerToken: string) => Promise<unknown>;
+  send: (peerId: string, msg: Record<string, unknown>) => unknown;
+  broadcast: (msg: Record<string, unknown>, excludePeerId?: string | null) => number | void;
+  sendToHost: (msg: Record<string, unknown>) => boolean;
+  getPeers: () => NetRoomPeer[];
+  getRttMs: (peerId?: string | null) => number | null;
+  getStatus?: () => Record<string, unknown>;
+  close?: () => void;
+  onPeerJoined?: ((peer: NetRoomPeer) => void) | null;
+  onPeerLeft?: ((peerId: string, reason?: string) => void) | null;
+  onMessage?: ((peerId: string, msg: Record<string, unknown>) => void) | null;
+  onStatusChange?: (() => void) | null;
+  onError?: ((err: unknown) => void) | null;
+}
+
+export interface NetSessionOptions {
+  snapshotIntervalMs?: number;
+  callsign?: string;
+  room?: NetRoomLike;
+  roomOpts?: Record<string, unknown>;
+  onLobbyState?: (state: LobbyState | null) => void;
+  onChat?: (msg: NetChatMessage) => void;
+  onMatchStart?: (payload: NetMatchStartPayload) => void;
+  onCommand?: (team: number, cmd: NetCommandName | string, payload: Record<string, unknown>, peerId: string) => void;
+  onSnapshot?: (snap: NetSnapshot) => void;
+  onPeerDisconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
+  onHostDisconnected?: (reason: string) => void;
+  onStatusChange?: (status: NetSessionStatus) => void;
+  onError?: (err: Error) => void;
+}
+
+export interface BroadcastSnapshotOptions {
+  force?: boolean;
+  now?: number;
+}
+
+interface StampChatInput {
+  senderPeerId: string;
+  senderName: string;
+  senderTeam: number;
+  allianceTeam: number;
+  text: string;
+  scope: ChatScope;
+}
+
+function sanitizeName(raw: unknown, fallback = 'Commander'): string {
   const s = String(raw ?? '')
     .trim()
     .slice(0, 20);
   return s || fallback;
 }
 
-function sanitizeChatText(raw) {
+function sanitizeChatText(raw: unknown): string {
   return String(raw ?? '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 240);
 }
 
-function normalizeFaction(raw, fallback = 'ironbloom') {
-  return VALID_FACTIONS.has(raw) ? raw : fallback;
+function normalizeFaction(raw: unknown, fallback: FactionSelectionId = 'ironbloom'): FactionSelectionId {
+  return typeof raw === 'string' && VALID_FACTIONS.has(raw) ? (raw as FactionSelectionId) : fallback;
 }
 
-function resolveConcreteFaction(raw, seedHint = 0) {
-  if (raw && raw !== 'random' && VALID_FACTIONS.has(raw)) return raw;
+function resolveConcreteFaction(raw: unknown, seedHint = 0): FactionId {
+  if (typeof raw === 'string' && raw !== 'random' && VALID_FACTIONS.has(raw)) {
+    return raw as FactionId;
+  }
   const idx = Math.abs(Math.floor(seedHint || Math.random() * 997)) % CONCRETE_FACTIONS.length;
   return CONCRETE_FACTIONS[idx];
 }
 
-function normalizeDifficulty(raw, fallback = 'normal') {
-  return VALID_AI_DIFFICULTIES.has(raw) ? raw : fallback;
+function normalizeDifficulty(raw: unknown, fallback: AiDifficulty = 'normal'): AiDifficulty {
+  return typeof raw === 'string' && VALID_AI_DIFFICULTIES.has(raw) ? (raw as AiDifficulty) : fallback;
 }
 
-function normalizeAllianceTeam(raw, fallback) {
+function normalizeAllianceTeam(raw: unknown, fallback: number): number {
   const n = Math.floor(Number(raw));
   return Number.isFinite(n) && n >= 1 && n <= MAX_PLAYERS ? n : fallback;
 }
 
-function cloneJson(obj) {
-  return obj == null ? obj : JSON.parse(JSON.stringify(obj));
+function cloneJson<T>(obj: T): T {
+  return obj == null ? obj : (JSON.parse(JSON.stringify(obj)) as T);
 }
 
-function makeDefaultMutators(patch = {}) {
+function makeDefaultMutators(patch: Record<string, unknown> = {}): LobbyMutators {
   const src = patch && typeof patch === 'object' ? patch : {};
-  const caches = ['off', 'standard', 'chaos'].includes(src.caches) ? src.caches : 'standard';
-  const disasters = ['off', 'rare', 'standard', 'chaos'].includes(src.disasters) ? src.disasters : 'standard';
+  const caches =
+    typeof src.caches === 'string' && ['off', 'standard', 'chaos'].includes(src.caches)
+      ? (src.caches as LobbyMutators['caches'])
+      : 'standard';
+  const disasters =
+    typeof src.disasters === 'string' && ['off', 'rare', 'standard', 'chaos'].includes(src.disasters)
+      ? (src.disasters as LobbyMutators['disasters'])
+      : 'standard';
   return {
     relics: src.relics !== undefined ? Boolean(src.relics) : true,
     relicVictory: src.relicVictory !== undefined ? Boolean(src.relicVictory) : true,
@@ -138,7 +430,7 @@ function makeDefaultMutators(patch = {}) {
   };
 }
 
-function makeDefaultProcedural(patch = {}) {
+function makeDefaultProcedural(patch: Record<string, unknown> = {}): LobbyProceduralConfig {
   return {
     enabled: Boolean(patch.enabled ?? false),
     players: [2, 3, 4, 6].includes(Number(patch.players)) ? Number(patch.players) : 2,
@@ -150,8 +442,13 @@ function makeDefaultProcedural(patch = {}) {
   };
 }
 
-function makeDefaultSlot(slotIndex, overrides = {}) {
-  const type = VALID_SLOT_TYPES.has(overrides.type) ? overrides.type : slotIndex === 0 ? 'human' : 'open';
+function makeDefaultSlot(slotIndex: number, overrides: LobbySlotInput = {}): LobbySlot {
+  const type: LobbySlotType =
+    typeof overrides.type === 'string' && VALID_SLOT_TYPES.has(overrides.type)
+      ? (overrides.type as LobbySlotType)
+      : slotIndex === 0
+        ? 'human'
+        : 'open';
   const defaultName =
     type === 'human'
       ? 'Commander'
@@ -169,12 +466,43 @@ function makeDefaultSlot(slotIndex, overrides = {}) {
     allianceTeam: normalizeAllianceTeam(overrides.allianceTeam, slotIndex + 1),
     aiDifficulty: normalizeDifficulty(overrides.aiDifficulty ?? overrides.difficulty, 'normal'),
     ready: type === 'human' ? Boolean(overrides.ready ?? slotIndex === 0) : true,
-    colorIndex: Number.isInteger(overrides.colorIndex) ? overrides.colorIndex : slotIndex,
+    colorIndex: Number.isInteger(overrides.colorIndex) ? (overrides.colorIndex as number) : slotIndex,
   };
 }
 
 export class NetSession {
-  constructor(opts = {}) {
+  snapshotIntervalMs: number;
+  onLobbyState: (state: LobbyState | null) => void;
+  onChat: (msg: NetChatMessage) => void;
+  onMatchStart: (payload: NetMatchStartPayload) => void;
+  onCommand: (team: number, cmd: NetCommandName | string, payload: Record<string, unknown>, peerId: string) => void;
+  onSnapshot: (snap: NetSnapshot) => void;
+  onPeerDisconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
+  onHostDisconnected: (reason: string) => void;
+  onStatusChange: (status: NetSessionStatus) => void;
+  onError: (err: Error) => void;
+
+  room: NetRoomLike;
+  role: NetRole;
+  localPeerId: string;
+  localTeam: number;
+  callsign: string;
+  roomCode: string;
+  inMatch: boolean;
+
+  lobbyState: LobbyState | null;
+  chatHistory: NetChatMessage[];
+  _chatSeq: number;
+  _peerToSlot: Map<string, number>;
+
+  _lastEventSeq: number;
+  _lastSnapshotSentAt: number;
+  _snapshotSeq: number;
+  _lastAppliedNetSeq: number;
+  _cmdSeq: number;
+  stats: NetSessionStats;
+
+  constructor(opts: NetSessionOptions = {}) {
     this.snapshotIntervalMs = Math.max(20, Number(opts.snapshotIntervalMs) || SNAPSHOT_INTERVAL_MS);
 
     // Public callbacks
@@ -189,7 +517,7 @@ export class NetSession {
     this.onError = opts.onError || (() => {});
 
     // Transport layer (allow injected mock room for tests)
-    this.room = opts.room || new P2PRoom(opts.roomOpts || {});
+    this.room = opts.room || (new P2PRoom(opts.roomOpts || {}) as unknown as NetRoomLike);
     this._bindRoomEvents();
 
     // Session identity & state
@@ -226,34 +554,34 @@ export class NetSession {
   // Role & State Accessors
   // =========================================================================
 
-  isHost() {
+  isHost(): boolean {
     return this.role === 'host';
   }
-  isGuest() {
+  isGuest(): boolean {
     return this.role === 'guest';
   }
-  isOnline() {
+  isOnline(): boolean {
     return this.role === 'host' || this.role === 'guest';
   }
-  isOffline() {
+  isOffline(): boolean {
     return this.role === 'offline';
   }
-  getLocalTeam() {
+  getLocalTeam(): number {
     return this.localTeam;
   }
 
-  getLobbyState() {
+  getLobbyState(): LobbyState | null {
     return this.lobbyState ? cloneJson(this.lobbyState) : null;
   }
 
-  getRttMs(peerId = null) {
+  getRttMs(peerId: string | null = null): number | null {
     return this.room.getRttMs(peerId);
   }
 
-  getPeers() {
+  getPeers(): NetPeerInfo[] {
     const raw = this.room.getPeers();
     return raw.map((p) => {
-      const slotIndex = this._peerToSlot.has(p.peerId) ? this._peerToSlot.get(p.peerId) : null;
+      const slotIndex = this._peerToSlot.has(p.peerId) ? (this._peerToSlot.get(p.peerId) ?? null) : null;
       const slot = slotIndex != null && this.lobbyState?.slots?.[slotIndex] ? this.lobbyState.slots[slotIndex] : null;
       return {
         ...p,
@@ -266,7 +594,7 @@ export class NetSession {
     });
   }
 
-  getStatus() {
+  getStatus(): NetSessionStatus {
     const base = typeof this.room.getStatus === 'function' ? this.room.getStatus() : {};
     return {
       ...base,
@@ -286,7 +614,11 @@ export class NetSession {
   /**
    * Host a new multiplayer lobby.
    */
-  async host(callsign = 'Commander', initialLobby = {}, roomOpts = {}) {
+  async host(
+    callsign = 'Commander',
+    initialLobby: LobbyInitInput = {},
+    roomOpts: Record<string, unknown> = {}
+  ): Promise<{ roomCode: string; peerId: string; lobbyState: LobbyState | null }> {
     this.leave();
 
     this.callsign = sanitizeName(callsign, 'Commander');
@@ -294,7 +626,7 @@ export class NetSession {
     this.localTeam = 0;
     this.inMatch = false;
 
-    const info = await this.room.hostRoom(this.callsign, roomOpts);
+    const info = await this.room.hostRoom!(this.callsign, roomOpts);
     this.roomCode = info.roomCode;
     this.localPeerId = info.peerId;
     this._peerToSlot.clear();
@@ -312,14 +644,22 @@ export class NetSession {
   }
 
   /** Alias matching P2PRoom naming */
-  hostRoom(callsign, initialLobby, roomOpts) {
+  hostRoom(
+    callsign?: string,
+    initialLobby?: LobbyInitInput,
+    roomOpts?: Record<string, unknown>
+  ): Promise<{ roomCode: string; peerId: string; lobbyState: LobbyState | null }> {
     return this.host(callsign, initialLobby, roomOpts);
   }
 
   /**
    * Join an existing multiplayer lobby by room code (`MALF-XXXX` or `XXXX`).
    */
-  async join(roomCode, callsign = 'Commander', roomOpts = {}) {
+  async join(
+    roomCode: string,
+    callsign = 'Commander',
+    roomOpts: Record<string, unknown> = {}
+  ): Promise<{ roomCode: string; peerId: string }> {
     this.leave();
 
     this.callsign = sanitizeName(callsign, 'Commander');
@@ -328,7 +668,7 @@ export class NetSession {
     this.inMatch = false;
     this.lobbyState = null;
 
-    const info = await this.room.joinRoom(roomCode, this.callsign, roomOpts);
+    const info = await this.room.joinRoom!(roomCode, this.callsign, roomOpts);
     this.roomCode = info.roomCode;
     this.localPeerId = info.peerId;
     this._peerToSlot.clear();
@@ -341,21 +681,31 @@ export class NetSession {
   }
 
   /** Alias matching P2PRoom naming */
-  joinRoom(roomCode, callsign, roomOpts) {
+  joinRoom(
+    roomCode: string,
+    callsign?: string,
+    roomOpts?: Record<string, unknown>
+  ): Promise<{ roomCode: string; peerId: string }> {
     return this.join(roomCode, callsign, roomOpts);
   }
 
   /**
    * Manual SDP Fallback Layer (proxies to P2PRoom while keeping NetSession role in sync).
    */
-  async createManualInviteToken(opts = {}) {
+  async createManualInviteToken(
+    opts: Record<string, unknown> & { callsign?: string; initialLobby?: LobbyInitInput } = {}
+  ): Promise<string> {
     if (this.role === 'offline') {
       await this.host(opts.callsign || this.callsign, opts.initialLobby || {}, { enableTrackers: false });
     }
-    return this.room.createManualInviteToken(opts);
+    return this.room.createManualInviteToken!(opts);
   }
 
-  async acceptManualOfferToken(offerToken, callsign = null, opts = {}) {
+  async acceptManualOfferToken(
+    offerToken: string,
+    callsign: string | null = null,
+    opts: Record<string, unknown> & { callsign?: string } = {}
+  ): Promise<string> {
     const name = sanitizeName(callsign || opts.callsign || this.callsign, 'Commander');
     if (this.role !== 'guest') {
       this.leave();
@@ -364,21 +714,21 @@ export class NetSession {
       this.callsign = name;
       this.inMatch = false;
     }
-    const token = await this.room.acceptManualOfferToken(offerToken, { ...opts, callsign: name });
-    this.roomCode = this.room.roomCode;
-    this.localPeerId = this.room.localPeerId;
+    const token = await this.room.acceptManualOfferToken!(offerToken, { ...opts, callsign: name });
+    this.roomCode = this.room.roomCode || '';
+    this.localPeerId = this.room.localPeerId || '';
     this._emitStatus();
     return token;
   }
 
-  async completeManualAnswerToken(answerToken) {
-    return this.room.completeManualAnswerToken(answerToken);
+  async completeManualAnswerToken(answerToken: string): Promise<unknown> {
+    return this.room.completeManualAnswerToken!(answerToken);
   }
 
   /**
    * Leave current room and return to offline state.
    */
-  leave() {
+  leave(): void {
     const wasOnline = this.role !== 'offline';
     if (typeof this.room.close === 'function') {
       this.room.close();
@@ -407,7 +757,7 @@ export class NetSession {
     }
   }
 
-  close() {
+  close(): void {
     this.leave();
   }
 
@@ -415,7 +765,7 @@ export class NetSession {
   // Lobby State Authoritative Sync
   // =========================================================================
 
-  _buildInitialLobbyState(initial = {}) {
+  _buildInitialLobbyState(initial: LobbyInitInput = {}): LobbyState {
     const procedural = makeDefaultProcedural(initial.procedural || {});
     const mapId = initial.mapId || initial.map || (procedural.enabled ? 'procedural' : 'rustbasin');
     const desiredCount = Math.max(
@@ -427,9 +777,9 @@ export class NetSession {
       )
     );
 
-    const slots = [];
+    const slots: LobbySlot[] = [];
     for (let i = 0; i < desiredCount; i++) {
-      const src = Array.isArray(initial.slots) ? initial.slots[i] || {} : {};
+      const src: LobbySlotInput = Array.isArray(initial.slots) ? initial.slots[i] || {} : {};
       if (i === 0) {
         slots.push(
           makeDefaultSlot(0, {
@@ -441,15 +791,16 @@ export class NetSession {
           })
         );
       } else {
-        const defaultType = VALID_SLOT_TYPES.has(src.type)
-          ? src.type === 'human'
-            ? 'open'
-            : src.type
-          : i === 1
-            ? 'open'
-            : src.isHuman
+        const defaultType =
+          src.type && VALID_SLOT_TYPES.has(src.type)
+            ? src.type === 'human'
               ? 'open'
-              : 'ai';
+              : src.type
+            : i === 1
+              ? 'open'
+              : src.isHuman
+                ? 'open'
+                : 'ai';
         slots.push(
           makeDefaultSlot(i, {
             ...src,
@@ -473,7 +824,7 @@ export class NetSession {
   /**
    * Host updates lobby map / procedural / credits / slot count.
    */
-  updateLobbyConfig(patch = {}) {
+  updateLobbyConfig(patch: LobbyConfigPatch = {}): boolean {
     if (this.role !== 'host' || !this.lobbyState) return false;
     if (this.inMatch) return false;
 
@@ -509,7 +860,8 @@ export class NetSession {
     return true;
   }
 
-  _resizeLobbySlots(targetCount) {
+  _resizeLobbySlots(targetCount: number): void {
+    if (!this.lobbyState) return;
     const slots = this.lobbyState.slots;
     while (slots.length < targetCount) {
       const idx = slots.length;
@@ -547,7 +899,7 @@ export class NetSession {
   /**
    * Host updates any slot in the lobby (type, faction, allianceTeam, aiDifficulty, ready).
    */
-  updateHostSlot(slotIndex, patch = {}) {
+  updateHostSlot(slotIndex: number, patch: HostSlotPatch = {}): boolean {
     if (this.role !== 'host' || !this.lobbyState || this.inMatch) return false;
     const slot = this.lobbyState.slots[slotIndex];
     if (!slot) return false;
@@ -559,7 +911,7 @@ export class NetSession {
         this._peerToSlot.delete(kickedPeerId);
         this.room.send(kickedPeerId, { t: 'kicked', reason: 'Removed by host' });
       }
-      slot.type = patch.type;
+      slot.type = patch.type as LobbySlotType;
       slot.peerId = null;
       slot.name =
         patch.type === 'ai' ? `AI Commander ${slotIndex + 1}` : patch.type === 'closed' ? 'Closed' : 'Open Slot';
@@ -591,7 +943,7 @@ export class NetSession {
   /**
    * Local player (Host or Guest) updates their own callsign / faction / allianceTeam / ready toggle.
    */
-  updateMySlot({ faction, allianceTeam, ready, name } = {}) {
+  updateMySlot({ faction, allianceTeam, ready, name }: MySlotPatch = {}): boolean {
     if (name !== undefined) {
       this.callsign = sanitizeName(name, this.callsign || 'Commander');
     }
@@ -604,7 +956,7 @@ export class NetSession {
       });
     }
     if (this.role === 'guest') {
-      const msg = { t: 'slot_update' };
+      const msg: Record<string, unknown> = { t: 'slot_update' };
       if (faction !== undefined) msg.faction = normalizeFaction(faction, 'ironbloom');
       if (allianceTeam !== undefined) msg.allianceTeam = normalizeAllianceTeam(allianceTeam, 1);
       if (ready !== undefined) msg.ready = Boolean(ready);
@@ -614,7 +966,7 @@ export class NetSession {
     return false;
   }
 
-  _broadcastLobbyState() {
+  _broadcastLobbyState(): void {
     if (this.role !== 'host' || !this.lobbyState) return;
     const snapshot = this.getLobbyState();
     this.room.broadcast({ t: 'lobby_state', state: snapshot });
@@ -628,10 +980,10 @@ export class NetSession {
   /**
    * Send a chat message (`scope`: `'all'` or `'ally'`). Works in both Lobby and In-Game.
    */
-  sendChat(text, scope = 'all') {
+  sendChat(text: string, scope: ChatScope | string = 'all'): boolean {
     const cleanText = sanitizeChatText(text);
     if (!cleanText) return false;
-    const cleanScope = scope === 'ally' ? 'ally' : 'all';
+    const cleanScope: ChatScope = scope === 'ally' ? 'ally' : 'all';
 
     if (this.role === 'guest') {
       return this.room.sendToHost({ t: 'chat', text: cleanText, scope: cleanScope });
@@ -668,7 +1020,7 @@ export class NetSession {
   /**
    * Host posts an authoritative system notification into chat.
    */
-  postSystemChat(text) {
+  postSystemChat(text: string): boolean {
     const cleanText = sanitizeChatText(text);
     if (!cleanText) return false;
     const msg = this._stampChat({
@@ -688,7 +1040,7 @@ export class NetSession {
     return true;
   }
 
-  _stampChat({ senderPeerId, senderName, senderTeam, allianceTeam, text, scope }) {
+  _stampChat({ senderPeerId, senderName, senderTeam, allianceTeam, text, scope }: StampChatInput): NetChatMessage {
     return {
       id: ++this._chatSeq,
       senderPeerId,
@@ -701,14 +1053,14 @@ export class NetSession {
     };
   }
 
-  _recordChat(msg) {
+  _recordChat(msg: NetChatMessage): void {
     this.chatHistory.push(msg);
     if (this.chatHistory.length > MAX_CHAT_HISTORY) {
       this.chatHistory.shift();
     }
   }
 
-  _routeStampedChat(msg) {
+  _routeStampedChat(msg: NetChatMessage): void {
     if (msg.scope === 'ally') {
       const hostAlliance = this.lobbyState?.slots?.[0]?.allianceTeam ?? 1;
       if (hostAlliance === msg.allianceTeam) {
@@ -738,12 +1090,12 @@ export class NetSession {
    * Host launches the match, broadcasting `{ t: 'match_start', matchConfig, mapSeed, slotPeerMap }`
    * to all guests and firing `onMatchStart` locally.
    */
-  launchMatch(matchConfig = null) {
+  launchMatch(matchConfig: MatchConfigInput | null = null): NetMatchStartPayload {
     if (this.role !== 'host' || !this.lobbyState) {
       throw new Error('Only the host can launch a multiplayer match');
     }
 
-    const baseConfig = matchConfig ? cloneJson(matchConfig) : {};
+    const baseConfig: MatchConfigInput = matchConfig ? cloneJson(matchConfig) : {};
     const mapId = baseConfig.mapId || baseConfig.map || this.lobbyState.mapId || 'rustbasin';
     const isProc = Boolean(
       baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural'
@@ -756,8 +1108,8 @@ export class NetSession {
     const mapSeed = Number.isFinite(Number(rawSeed)) && Number(rawSeed) > 0 ? Math.floor(Number(rawSeed)) : 1337;
 
     // Filter out 'closed' slots and resolve concrete factions deterministically on Host
-    const activeSlots = [];
-    const slotPeerMap = {};
+    const activeSlots: ResolvedMatchSlot[] = [];
+    const slotPeerMap: Record<number, SlotPeerMapEntry> = {};
     this._peerToSlot.clear();
 
     const sourceSlots = this.lobbyState.slots;
@@ -765,14 +1117,14 @@ export class NetSession {
       const s = sourceSlots[i];
       if (s.type === 'closed') continue;
       // Open unfilled slots become Normal AI on match launch so teams stay balanced
-      const effectiveType = s.type === 'human' && s.peerId ? 'human' : 'ai';
+      const effectiveType: 'human' | 'ai' = s.type === 'human' && s.peerId ? 'human' : 'ai';
       const teamIdx = activeSlots.length;
       const faction = resolveConcreteFaction(s.faction, mapSeed + teamIdx * 37);
       const aiDifficulty = normalizeDifficulty(s.aiDifficulty, 'normal');
       const allianceTeam = normalizeAllianceTeam(s.allianceTeam, teamIdx + 1);
       const name = effectiveType === 'human' ? s.name : `AI Commander ${teamIdx + 1}`;
 
-      const resolvedSlot = {
+      const resolvedSlot: ResolvedMatchSlot = {
         slotIndex: teamIdx,
         type: effectiveType,
         isHuman: effectiveType === 'human',
@@ -800,10 +1152,10 @@ export class NetSession {
       }
     }
 
-    const playerFaction = activeSlots[0]?.faction || 'ironbloom';
-    const aiFaction = activeSlots[1]?.faction || (playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom');
+    const playerFaction: FactionId = activeSlots[0]?.faction || 'ironbloom';
+    const aiFaction: FactionId = activeSlots[1]?.faction || (playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom');
 
-    const resolvedMatchConfig = {
+    const resolvedMatchConfig: ResolvedMatchConfig = {
       ...baseConfig,
       mapId,
       map: mapId,
@@ -853,7 +1205,7 @@ export class NetSession {
     };
     this.room.broadcast(wirePayload);
 
-    const localPayload = {
+    const localPayload: NetMatchStartPayload = {
       roomCode: this.roomCode,
       matchConfig: cloneJson(resolvedMatchConfig),
       mapSeed,
@@ -875,19 +1227,20 @@ export class NetSession {
    * - Guest: transmits `{ t: 'cmd', cmd, payload }` to Host.
    * - Host / Offline: dispatches directly to `onCommand(0, cmd, payload, localPeerId)`.
    */
-  sendCommand(cmd, payload = {}) {
+  sendCommand(cmd: NetCommandName | string, payload: Record<string, unknown> = {}): boolean {
     if (!SUPPORTED_COMMANDS.has(cmd)) {
       this._emitError(new Error(`Unsupported multiplayer command: "${cmd}"`));
       return false;
     }
 
     if (this.role === 'guest') {
-      const ok = this.room.sendToHost({
+      const commandPacket: NetCommand = {
         t: 'cmd',
-        cmd,
+        cmd: cmd as NetCommandName,
         payload: payload || {},
         seq: ++this._cmdSeq,
-      });
+      };
+      const ok = this.room.sendToHost(commandPacket as unknown as Record<string, unknown>);
       if (ok) this.stats.commandsSent++;
       return ok;
     }
@@ -902,7 +1255,10 @@ export class NetSession {
    * Host packs and broadcasts a compact delta/state snapshot (~12 Hz / every 80 ms)
    * using `sim.packNetSnapshot(this._lastEventSeq)`.
    */
-  broadcastSnapshot(sim, { force = false, now = Date.now() } = {}) {
+  broadcastSnapshot(
+    sim: SimulationLike | null | undefined,
+    { force = false, now = Date.now() }: BroadcastSnapshotOptions = {}
+  ): boolean {
     if (this.role !== 'host' || !sim) return false;
     if (typeof sim.packNetSnapshot !== 'function') {
       this._emitError(new Error('Simulation is missing packNetSnapshot(lastEventSeq)'));
@@ -926,14 +1282,15 @@ export class NetSession {
       this._lastEventSeq = nextSeq;
     }
 
-    const packetSnap = {
+    const packetSnap: NetSnapshot = {
       ...snap,
       netSeq: ++this._snapshotSeq,
       serverTime: now,
     };
 
     const sent = this.room.broadcast({ t: 'snap', snap: packetSnap });
-    if (sent > 0 || force) {
+    const sentCount = Number(sent);
+    if (sentCount > 0 || force) {
       this._lastSnapshotSentAt = now;
       this.stats.snapshotsSent++;
       this.stats.lastSnapshotAt = now;
@@ -943,15 +1300,15 @@ export class NetSession {
         this.stats.lastSnapshotBytes = 0;
       }
     }
-    return sent > 0;
+    return sentCount > 0;
   }
 
   // =========================================================================
   // Internal Room Event Routing & Disconnect Resilience
   // =========================================================================
 
-  _bindRoomEvents() {
-    this.room.onPeerJoined = (_peer) => {
+  _bindRoomEvents(): void {
+    this.room.onPeerJoined = (_peer: NetRoomPeer) => {
       if (this.role === 'guest') {
         // Immediately introduce ourselves to Host
         this.room.sendToHost({
@@ -962,7 +1319,7 @@ export class NetSession {
       this._emitStatus();
     };
 
-    this.room.onPeerLeft = (peerId, reason) => {
+    this.room.onPeerLeft = (peerId: string, reason?: string) => {
       if (this.role === 'host') {
         this._handleGuestDisconnected(peerId, reason);
       } else if (this.role === 'guest') {
@@ -971,7 +1328,7 @@ export class NetSession {
       this._emitStatus();
     };
 
-    this.room.onMessage = (peerId, msg) => {
+    this.room.onMessage = (peerId: string, msg: Record<string, unknown>) => {
       if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return;
       if (this.role === 'host') {
         this._handleHostIncoming(peerId, msg);
@@ -984,12 +1341,12 @@ export class NetSession {
       this._emitStatus();
     };
 
-    this.room.onError = (err) => {
+    this.room.onError = (err: unknown) => {
       this._emitError(err);
     };
   }
 
-  _handleHostIncoming(peerId, msg) {
+  _handleHostIncoming(peerId: string, msg: Record<string, unknown>): void {
     switch (msg.t) {
       case 'hello':
         this._handleGuestHello(peerId, msg);
@@ -1008,7 +1365,7 @@ export class NetSession {
     }
   }
 
-  _handleGuestHello(peerId, msg) {
+  _handleGuestHello(peerId: string, msg: Record<string, unknown>): void {
     if (!this.lobbyState) return;
     const cleanName = sanitizeName(msg.name, 'Commander');
 
@@ -1023,7 +1380,7 @@ export class NetSession {
 
     // Check if peer already owns a slot
     if (this._peerToSlot.has(peerId)) {
-      const idx = this._peerToSlot.get(peerId);
+      const idx = this._peerToSlot.get(peerId)!;
       const existing = this.lobbyState.slots[idx];
       if (existing) {
         existing.name = cleanName;
@@ -1062,7 +1419,7 @@ export class NetSession {
     this.postSystemChat(`${cleanName} joined the lobby (Slot ${targetSlot.slotIndex + 1}).`);
   }
 
-  _handleGuestSlotUpdate(peerId, msg) {
+  _handleGuestSlotUpdate(peerId: string, msg: Record<string, unknown>): void {
     if (!this.lobbyState || this.inMatch) return;
     const slotIndex = this._peerToSlot.get(peerId);
     if (slotIndex == null || slotIndex <= 0) return;
@@ -1088,12 +1445,12 @@ export class NetSession {
     this._broadcastLobbyState();
   }
 
-  _handleGuestChat(peerId, msg) {
+  _handleGuestChat(peerId: string, msg: Record<string, unknown>): void {
     const cleanText = sanitizeChatText(msg.text);
     if (!cleanText) return;
     const slotIndex = this._peerToSlot.get(peerId);
     const slot = slotIndex != null ? this.lobbyState?.slots?.[slotIndex] : null;
-    const scope = msg.scope === 'ally' ? 'ally' : 'all';
+    const scope: ChatScope = msg.scope === 'ally' ? 'ally' : 'all';
 
     const stamped = this._stampChat({
       senderPeerId: peerId,
@@ -1106,19 +1463,20 @@ export class NetSession {
     this._routeStampedChat(stamped);
   }
 
-  _handleGuestCommand(peerId, msg) {
+  _handleGuestCommand(peerId: string, msg: Record<string, unknown>): void {
     if (!this.inMatch) return;
     const cmd = msg.cmd;
-    if (!SUPPORTED_COMMANDS.has(cmd)) return;
+    if (typeof cmd !== 'string' || !SUPPORTED_COMMANDS.has(cmd)) return;
 
     const slotIndex = this._peerToSlot.get(peerId);
     if (slotIndex == null || slotIndex < 1) return;
 
     this.stats.commandsReceived++;
-    this.onCommand(slotIndex, cmd, msg.payload || {}, peerId);
+    const payload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
+    this.onCommand(slotIndex, cmd as NetCommandName, payload, peerId);
   }
 
-  _handleGuestDisconnected(peerId, _reason) {
+  _handleGuestDisconnected(peerId: string, _reason?: string): void {
     const slotIndex = this._peerToSlot.get(peerId);
     this._peerToSlot.delete(peerId);
     if (slotIndex == null || !this.lobbyState) return;
@@ -1148,11 +1506,11 @@ export class NetSession {
     this.postSystemChat(`${peerName} left the lobby.`);
   }
 
-  _handleGuestIncoming(_peerId, msg) {
+  _handleGuestIncoming(_peerId: string, msg: Record<string, unknown>): void {
     switch (msg.t) {
       case 'lobby_state': {
         if (!msg.state || typeof msg.state !== 'object') return;
-        this.lobbyState = cloneJson(msg.state);
+        this.lobbyState = cloneJson(msg.state as LobbyState);
         this._peerToSlot.clear();
         let mySlot = -1;
         for (const s of this.lobbyState.slots || []) {
@@ -1170,13 +1528,14 @@ export class NetSession {
 
       case 'chat': {
         if (!msg.msg || typeof msg.msg !== 'object') return;
-        this._recordChat(msg.msg);
-        this.onChat(msg.msg);
+        const chatMsg = msg.msg as NetChatMessage;
+        this._recordChat(chatMsg);
+        this.onChat(chatMsg);
         break;
       }
 
       case 'match_start': {
-        const slotPeerMap = msg.slotPeerMap || {};
+        const slotPeerMap = (msg.slotPeerMap || {}) as Record<string, SlotPeerMapEntry>;
         this._peerToSlot.clear();
         let myTeam = this.localTeam;
         for (const key of Object.keys(slotPeerMap)) {
@@ -1193,11 +1552,11 @@ export class NetSession {
         this.inMatch = true;
         this._lastAppliedNetSeq = 0;
 
-        const payload = {
-          roomCode: msg.roomCode || this.roomCode,
-          matchConfig: msg.matchConfig,
-          mapSeed: msg.mapSeed,
-          slotPeerMap,
+        const payload: NetMatchStartPayload = {
+          roomCode: typeof msg.roomCode === 'string' && msg.roomCode ? msg.roomCode : this.roomCode,
+          matchConfig: msg.matchConfig as ResolvedMatchConfig,
+          mapSeed: Number(msg.mapSeed),
+          slotPeerMap: slotPeerMap as unknown as Record<number, SlotPeerMapEntry>,
           localTeam: this.localTeam,
           role: 'guest',
         };
@@ -1207,7 +1566,7 @@ export class NetSession {
       }
 
       case 'snap': {
-        const snap = msg.snap;
+        const snap = msg.snap as NetSnapshot | undefined;
         if (!snap || typeof snap !== 'object') return;
         if (typeof snap.netSeq === 'number' && snap.netSeq <= this._lastAppliedNetSeq) {
           return; // Ignore stale out-of-order snapshot
@@ -1222,14 +1581,18 @@ export class NetSession {
       }
 
       case 'kicked': {
-        const reason = msg.reason || 'Removed from lobby';
+        const reason = typeof msg.reason === 'string' && msg.reason ? msg.reason : 'Removed from lobby';
         this._emitError(new Error(reason));
         this._handleHostDisconnected(reason);
         break;
       }
 
       case 'error': {
-        this._emitError(new Error(msg.message || msg.code || 'Multiplayer room error'));
+        const errMsg =
+          (typeof msg.message === 'string' && msg.message) ||
+          (typeof msg.code === 'string' && msg.code) ||
+          'Multiplayer room error';
+        this._emitError(new Error(errMsg));
         break;
       }
 
@@ -1238,14 +1601,14 @@ export class NetSession {
     }
   }
 
-  _handleHostDisconnected(reason) {
+  _handleHostDisconnected(reason?: string): void {
     if (this.role !== 'guest') return;
     const msg = reason || 'Host disconnected';
     this.postSystemChat(`Connection lost: ${msg}`);
     this.onHostDisconnected(msg);
   }
 
-  _emitStatus() {
+  _emitStatus(): void {
     try {
       this.onStatusChange(this.getStatus());
     } catch {
@@ -1253,7 +1616,7 @@ export class NetSession {
     }
   }
 
-  _emitError(err) {
+  _emitError(err: unknown): void {
     try {
       this.onError(err instanceof Error ? err : new Error(String(err)));
     } catch {

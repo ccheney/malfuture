@@ -117,6 +117,10 @@ export function getEntityIconHtml(id, iconMap = null) {
 }
 
 export class HUDController {
+  /**
+   * @param {HTMLCanvasElement} overlayCanvas
+   * @param {import('../game/types.js').HudCallbacks} [callbacks]
+   */
   constructor(overlayCanvas, callbacks = {}) {
     this.overlayCanvas = overlayCanvas;
     this.overlayCtx = overlayCanvas.getContext('2d');
