@@ -26,6 +26,7 @@ import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { TILE_SIZE, clamp, projectToScreen } from '../engine/math.js';
 import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
+import { getEntityInspectorData, getMultiSelectionSummary } from '../game/entityStats.js';
 import { ExpansionHud } from './expansionHud.js';
 import { HudV2 } from './hudV2.js';
 
@@ -153,10 +154,10 @@ export class HUDController {
     this.musicJukeboxTabs = document.getElementById('music-jukebox-tabs');
     this.musicJukeboxList = document.getElementById('music-jukebox-list');
     this._musicCatalog = Array.isArray(callbacks?.musicCatalog) && callbacks.musicCatalog.length > 0
-      ? callbacks.musicCatalog
+      ? callbacks.musicCatalog.filter((t) => t && t.mood === 'ambient')
       : Object.values(SOUNDTRACK_CATALOG.tracks)
-        .filter((t) => t && t.available !== false)
-        .map((t) => ({ id: t.id, title: t.title, mood: t.mood, bpm: t.bpm, tag: t.tag }));
+        .filter((t) => t && t.available !== false && t.mood === 'ambient')
+        .map((t) => ({ id: t.id, title: t.title, mood: t.mood, beatless: Boolean(t.beatless), bpm: t.bpm, tag: t.tag }));
     this._jukeboxOpen = false;
     this._jukeboxFilter = 'all';
     this._lastActiveTrackId = null;
@@ -219,8 +220,12 @@ export class HUDController {
     this.inspectorCargoRow = document.getElementById('inspector-cargo-row');
     this.inspectorCargoFill = document.getElementById('inspector-cargo-fill');
     this.inspectorCargoText = document.getElementById('inspector-cargo-text');
+    this.inspectorDesc = document.getElementById('inspector-desc');
+    this.inspectorStats = document.getElementById('inspector-stats');
+    this.inspectorBuffs = document.getElementById('inspector-buffs');
     this.inspectorHint = document.getElementById('inspector-hint');
     this.inspectorSquadStrip = document.getElementById('inspector-squad-strip');
+    this._lastStatsKey = '';
 
     this.cmdAttackMove = document.getElementById('cmd-attack-move');
     this.cmdPatrol = document.getElementById('cmd-patrol');
@@ -1409,7 +1414,12 @@ export class HUDController {
   _renderJukeboxList() {
     if (!this.musicJukeboxList) return;
     const filter = this._jukeboxFilter || 'all';
-    const items = this._musicCatalog.filter((t) => filter === 'all' || t.mood === filter);
+    const items = this._musicCatalog.filter((t) => {
+      if (filter === 'all') return true;
+      if (filter === 'beatless') return Boolean(t.beatless);
+      if (filter === 'rhythmic') return !t.beatless;
+      return t.mood === filter;
+    });
     if (this.musicJukeboxCount) {
       this.musicJukeboxCount.textContent = `SOUNDTRACK (${items.length}/${this._musicCatalog.length})`;
     }
@@ -1431,7 +1441,7 @@ export class HUDController {
 
       const meta = document.createElement('span');
       meta.className = `music-jukebox-row-mood mood-${tr.mood}`;
-      const moodTxt = tr.mood === 'ambient' ? 'CALM' : tr.mood.toUpperCase();
+      const moodTxt = tr.beatless ? 'CHILL' : 'AMBIENT';
       meta.textContent = `${moodTxt} · ${tr.bpm || 0}`;
 
       row.title = `${tr.title} — ${tr.tag || 'Malfuture OST'} (${tr.bpm || 0} BPM)`;
@@ -1809,6 +1819,7 @@ export class HUDController {
       this.inspectorCard.hidden = true;
       this._lastInspectorKey = '';
       this._lastSquadKey = '';
+      this._lastStatsKey = '';
       return;
     }
 
@@ -1832,6 +1843,7 @@ export class HUDController {
       this.inspectorCard.hidden = true;
       this._lastInspectorKey = '';
       this._lastSquadKey = '';
+      this._lastStatsKey = '';
       return;
     }
 
@@ -2016,6 +2028,70 @@ export class HUDController {
       this._lastSquadKey = '';
     }
 
+    if (this.inspectorSquadStrip && this.inspectorDesc && this.inspectorStats && this.inspectorBuffs) {
+      const statsData = multi
+        ? getMultiSelectionSummary(sim, entities, isBuilding)
+        : getEntityInspectorData(sim, primary);
+      if (!multi && statsData.role && isOwn) {
+        this.inspectorSub.textContent = `${statsData.role.toUpperCase()} · ${this._formatEntityState(primary, isBuilding)}`;
+      }
+      const statsKey =
+        `${statsData.description}|` +
+        statsData.stats.map((s) => `${s.id}:${s.value}:${s.delta}:${s.state}`).join(',') +
+        '|' +
+        statsData.buffs.map((b) => `${b.kind}:${b.label}`).join(',');
+      if (statsKey !== this._lastStatsKey) {
+        this._lastStatsKey = statsKey;
+        if (statsData.description) {
+          this.inspectorDesc.textContent = statsData.description;
+          this.inspectorDesc.hidden = false;
+        } else {
+          this.inspectorDesc.textContent = '';
+          this.inspectorDesc.hidden = true;
+        }
+        if (statsData.stats.length > 0) {
+          this.inspectorStats.replaceChildren();
+          for (const s of statsData.stats) {
+            const cell = document.createElement('div');
+            cell.className = `insp-stat${s.state === 'buff' ? ' is-buff' : s.state === 'debuff' ? ' is-debuff' : ''}`;
+            if (s.title) cell.title = s.title;
+            const lbl = document.createElement('span');
+            lbl.className = 'insp-stat-lbl';
+            lbl.textContent = s.label;
+            const val = document.createElement('span');
+            val.className = 'insp-stat-val';
+            val.appendChild(document.createTextNode(s.value));
+            if (s.delta) {
+              const dEl = document.createElement('span');
+              dEl.className = `insp-stat-delta${s.state === 'debuff' ? ' is-debuff' : ' is-buff'}`;
+              dEl.textContent = ` (${s.delta})`;
+              val.appendChild(dEl);
+            }
+            cell.append(lbl, val);
+            this.inspectorStats.appendChild(cell);
+          }
+          this.inspectorStats.hidden = false;
+        } else {
+          this.inspectorStats.replaceChildren();
+          this.inspectorStats.hidden = true;
+        }
+        if (statsData.buffs.length > 0) {
+          this.inspectorBuffs.replaceChildren();
+          for (const b of statsData.buffs) {
+            const chip = document.createElement('span');
+            chip.className = `insp-buff-chip is-${b.kind || 'trait'}`;
+            chip.textContent = b.label;
+            if (b.title) chip.title = b.title;
+            this.inspectorBuffs.appendChild(chip);
+          }
+          this.inspectorBuffs.hidden = false;
+        } else {
+          this.inspectorBuffs.replaceChildren();
+          this.inspectorBuffs.hidden = true;
+        }
+      }
+    }
+
     const hasUnits = isOwn && selectedUnits.length > 0;
     const hasCombatUnits = isOwn && selectedUnits.some((u) => Boolean(UNITS[u.type]?.weapon));
     const hasHarv = isOwn && selectedUnits.some((u) => u.type === 'harvester');
@@ -2172,6 +2248,10 @@ export class HUDController {
 
     if (this.inspectorCargoRow) this.inspectorCargoRow.hidden = true;
     if (this.inspectorDroneRow) this.inspectorDroneRow.hidden = true;
+    if (this.inspectorDesc) this.inspectorDesc.hidden = true;
+    if (this.inspectorStats) this.inspectorStats.hidden = true;
+    if (this.inspectorBuffs) this.inspectorBuffs.hidden = true;
+    this._lastStatsKey = '';
     if (this.inspectorVet) this.inspectorVet.hidden = true;
     if (this.inspectorKills) this.inspectorKills.hidden = true;
     if (this.inspectorRad) this.inspectorRad.hidden = true;
@@ -2204,21 +2284,18 @@ export class HUDController {
       this.inspectorHint.hidden = false;
       this.inspectorHint.replaceChildren();
 
-      const appendRow = (label, text) => {
+      const appendParagraph = (text) => {
         if (!text) return;
         const row = document.createElement('div');
         row.className = 'inspector-map-row';
-        const lbl = document.createElement('span');
-        lbl.className = 'inspector-map-label';
-        lbl.textContent = label;
-        lbl.style.color = accent;
-        row.appendChild(lbl);
-        row.appendChild(document.createTextNode(' ' + text));
+        row.textContent = text;
         this.inspectorHint.appendChild(row);
       };
 
-      appendRow('HOW TO USE:', info.howToUse);
-      appendRow('BENEFIT:', info.benefit);
+      appendParagraph(info.benefit);
+      if (info.howToUse && info.howToUse !== info.benefit) {
+        appendParagraph(info.howToUse);
+      }
     }
 
     this._selectedUnfinishedIds = [];
@@ -2915,7 +2992,7 @@ export class HUDController {
       if (info) {
         const scr = projectToScreen(info.x, info.y + 1.8, info.z, viewProj, w, h);
         if (scr && scr.visible) {
-          const label = `${info.title} · CLICK FOR INFO`;
+          const label = info.title;
           ctx.save();
           ctx.font = '700 10.5px "JetBrains Mono", ui-monospace, monospace';
           const tw = ctx.measureText(label).width;

@@ -1912,6 +1912,9 @@ export class DialogsController {
     }
 
     const previewMap = this._previewMap;
+    if (isProc && this.lobbyPreviewTag) {
+      this.lobbyPreviewTag.textContent = previewMap?.proceduralConfig?.archetypeLabel || 'Seeded Gen';
+    }
     ctx.clearRect(0, 0, W, H);
     if (this._previewOffscreen) {
       ctx.imageSmoothingEnabled = true;

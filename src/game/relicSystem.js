@@ -264,6 +264,17 @@ export class RelicSystem {
     this._emitPopup(isSapper ? 'SAPPER CORE GRAB!' : 'CORE ACQUIRED!', unit.x, unit.z, unit.team, '#ffd94a');
     this._emitAudio('relic_pickup', { x: unit.x, z: unit.z, team: unit.team, relicId: bestRelic.id });
     this.sim?.pushAlert?.('relic', 'Singularity Core picked up!', unit.x, unit.z, unit.team);
+    {
+      const lt = this.sim?.localTeam ?? 0;
+      const isEnemy = this.sim?.isEnemyTeam ? this.sim.isEnemyTeam(lt, unit.team) : unit.team !== lt;
+      this.sim?.pushAlertPing?.(
+        'relic',
+        unit.x,
+        unit.z,
+        isEnemy ? 'ENEMY SEIZED SINGULARITY CORE' : 'SINGULARITY CORE RECOVERED',
+        isEnemy ? 'enemy_relic' : 'relic_picked_up',
+      );
+    }
     return bestRelic;
   }
 
@@ -292,7 +303,8 @@ export class RelicSystem {
 
     this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
     this._emitPopup('CORE DROPPED!', relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
-    this._emitAudio('relic_alert', { x: relic.x, z: relic.z, reason, relicId: relic.id });
+    this._emitAudio('relic_dropped', { x: relic.x, z: relic.z, reason, relicId: relic.id });
+    this.sim?.pushAlertPing?.('relic', relic.x, relic.z, 'SINGULARITY CORE DROPPED', 'relic_dropped');
     return relic;
   }
 
@@ -394,6 +406,17 @@ export class RelicSystem {
     this._emitPopup(`CORE SOCKETED (${total}/${MAX_VAULT_CORES})`, building.x, building.z, unit.team, '#3ef7ff');
     this._emitAudio('relic_secured', { x: building.x, z: building.z, team: unit.team, totalCores: total });
     this.sim?.pushAlert?.('relic', `Singularity Core socketed (${total} active)!`, building.x, building.z, unit.team);
+    {
+      const lt = this.sim?.localTeam ?? 0;
+      const isEnemy = this.sim?.isEnemyTeam ? this.sim.isEnemyTeam(lt, unit.team) : unit.team !== lt;
+      this.sim?.pushAlertPing?.(
+        'relic',
+        building.x,
+        building.z,
+        isEnemy ? 'ENEMY SOCKETED SINGULARITY CORE' : 'SINGULARITY CORE SOCKETED',
+        isEnemy ? 'enemy_relic_socketed' : 'relic_secured',
+      );
+    }
     return relic;
   }
 
@@ -505,6 +528,7 @@ export class RelicSystem {
       victimTeam: building.team,
       count: stolenOrEjected.length,
     });
+    this.sim?.pushAlertPing?.('relic', building.x, building.z, 'SINGULARITY CORE STOLEN', 'relic_stolen');
     return stolenOrEjected;
   }
 

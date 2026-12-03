@@ -41,9 +41,24 @@ export const SFX_MANIFEST = {
   order_move: { urls: variantUrls('order_move'), gain: 0.50, jitter: 0.03, maxConcurrent: 1 },
   order_attack: { urls: variantUrls('order_attack'), gain: 0.56, jitter: 0.03, maxConcurrent: 1 },
   build_start: { urls: ['./assets/sfx/build_start.mp3'], gain: 0.62, jitter: 0.03, maxConcurrent: 1 },
-  build_complete: { urls: ['./assets/sfx/build_complete.mp3'], gain: 0.68, jitter: 0.02, maxConcurrent: 1 },
-  research_complete: { urls: ['./assets/sfx/research_complete.mp3'], gain: 0.68, jitter: 0.02, maxConcurrent: 1 },
-  promote: { urls: ['./assets/sfx/promote.mp3'], gain: 0.66, jitter: 0.02, maxConcurrent: 1 },
+  build_complete: {
+    urls: ['./assets/sfx/build_complete.mp3', './assets/sfx/build_complete_v2.mp3', './assets/sfx/build_complete_v3.mp3'],
+    gain: 0.68,
+    jitter: 0.02,
+    maxConcurrent: 1,
+  },
+  research_complete: {
+    urls: ['./assets/sfx/research_complete.mp3', './assets/sfx/research_complete_v2.mp3', './assets/sfx/research_complete_v3.mp3'],
+    gain: 0.68,
+    jitter: 0.02,
+    maxConcurrent: 1,
+  },
+  promote: {
+    urls: ['./assets/sfx/promote.mp3', './assets/sfx/promote_v2.mp3', './assets/sfx/promote_v3.mp3'],
+    gain: 0.66,
+    jitter: 0.02,
+    maxConcurrent: 1,
+  },
   recon_sweep: { urls: ['./assets/sfx/recon_sweep.mp3'], gain: 0.62, jitter: 0.03, maxConcurrent: 1 },
   harvest: { urls: variantUrls('harvest'), gain: 0.36, jitter: 0.05, maxConcurrent: 1, postEndGapSec: 0.35 },
   unload: { urls: variantUrls('unload'), gain: 0.52, jitter: 0.05, maxConcurrent: 1 },
@@ -55,14 +70,40 @@ export const SFX_MANIFEST = {
   shot_flame: { urls: variantUrls('shot_flame'), gain: 0.58, jitter: 0.07, maxConcurrent: 2 },
   shot_prism: { urls: variantUrls('shot_prism'), gain: 0.68, jitter: 0.05, maxConcurrent: 2 },
   shot_rail: { urls: variantUrls('shot_rail'), gain: 0.78, jitter: 0.04, maxConcurrent: 2 },
-  emp_shockwave: { urls: ['./assets/sfx/emp_shockwave.mp3'], gain: 0.75, jitter: 0.04, maxConcurrent: 2 },
+  emp_shockwave: {
+    urls: ['./assets/sfx/emp_shockwave.mp3', './assets/sfx/emp_shockwave_v2.mp3', './assets/sfx/emp_shockwave_v3.mp3'],
+    gain: 0.75,
+    jitter: 0.04,
+    maxConcurrent: 2,
+  },
   explosion_small: { urls: variantUrls('explosion_small'), gain: 0.66, jitter: 0.07, maxConcurrent: 2 },
   explosion_big: { urls: variantUrls('explosion_big'), gain: 0.80, jitter: 0.05, maxConcurrent: 2 },
-  crystal_detonate: { urls: ['./assets/sfx/crystal_detonate.mp3'], gain: 0.78, jitter: 0.05, maxConcurrent: 2 },
+  crystal_detonate: {
+    urls: ['./assets/sfx/crystal_detonate.mp3', './assets/sfx/crystal_detonate_v2.mp3', './assets/sfx/crystal_detonate_v3.mp3'],
+    gain: 0.78,
+    jitter: 0.05,
+    maxConcurrent: 2,
+  },
+  wall_upgrade: { urls: ['./assets/sfx/wall_upgrade.mp3', './assets/sfx/wall_upgrade_v2.mp3'], gain: 0.68, jitter: 0.03, maxConcurrent: 2 },
+  relic_dropped: { urls: ['./assets/sfx/relic_dropped.mp3', './assets/sfx/relic_dropped_v2.mp3'], gain: 0.72, jitter: 0.03, maxConcurrent: 2 },
+  relic_stolen: { urls: ['./assets/sfx/relic_stolen.mp3', './assets/sfx/relic_stolen_v2.mp3'], gain: 0.78, jitter: 0.03, maxConcurrent: 1 },
+  sacred_pulse: { urls: ['./assets/sfx/sacred_pulse.mp3', './assets/sfx/sacred_pulse_v2.mp3'], gain: 0.62, jitter: 0.03, maxConcurrent: 2 },
+  repair_weld: { urls: ['./assets/sfx/repair_weld.mp3', './assets/sfx/repair_weld_v2.mp3'], gain: 0.56, jitter: 0.04, maxConcurrent: 2 },
+  shield_break: { urls: ['./assets/sfx/shield_break.mp3', './assets/sfx/shield_break_v2.mp3'], gain: 0.74, jitter: 0.04, maxConcurrent: 2 },
+  relay_capture: { urls: ['./assets/sfx/relay_capture.mp3', './assets/sfx/relay_capture_v2.mp3'], gain: 0.72, jitter: 0.03, maxConcurrent: 1 },
   alert: { urls: ['./assets/sfx/alert.mp3'], gain: 0.52, jitter: 0.02, maxConcurrent: 1 },
   ...EXPANSION_SFX_MANIFEST,
   ...WAVE2_SFX_MANIFEST,
 };
+
+export const VOICE_MULTI_VARIANT_CUES = new Set([
+  'under_attack',
+  'unit_under_attack',
+  'construction_complete',
+  'unit_ready',
+  'enemy_detected',
+  'enemy_relic',
+]);
 
 export const VOICE_CUES = [
   'low_power',
@@ -76,11 +117,18 @@ export const VOICE_CUES = [
   'superweapon_ready',
   'insufficient_funds',
   ...EXPANSION_VOICE_CUES,
+  'relic_picked_up',
+  'relic_dropped',
+  'enemy_relic_socketed',
+  'relic_stolen',
+  'relay_captured',
+  'harvester_under_attack',
 ];
 
 export const VOICE_COOLDOWNS = {
   under_attack: 12,
   unit_under_attack: 14,
+  harvester_under_attack: 10,
   enemy_detected: 14,
   low_power: 28,
   silos_full: 28,
@@ -89,12 +137,23 @@ export const VOICE_COOLDOWNS = {
   unit_ready: 2.5,
   research_complete: 2.5,
   superweapon_ready: 2.5,
+  relic_picked_up: 8,
+  relic_dropped: 6,
+  enemy_relic_socketed: 8,
+  relic_stolen: 6,
+  relay_captured: 6,
   ...EXPANSION_VOICE_COOLDOWNS,
 };
 
 const VOICE_PRIORITY = {
   under_attack: 4,
   superweapon_ready: 4,
+  harvester_under_attack: 4,
+  relic_stolen: 5,
+  enemy_relic_socketed: 5,
+  relic_picked_up: 4,
+  relic_dropped: 3,
+  relay_captured: 3,
   enemy_detected: 3,
   unit_under_attack: 3,
   low_power: 2,
@@ -220,6 +279,7 @@ export class AudioEngine {
 
     // Robotic vocoder announcer state
     this._voiceBuffers = new Map();
+    this._voiceVariants = new Map();
     this._voiceLoading = new Map();
     this._voiceQueue = [];
     this._voicePlaying = false;
@@ -361,6 +421,21 @@ export class AudioEngine {
     }
   }
 
+  _fetchDecodeVoice(fac, fileCue) {
+    const url = `./assets/sfx/voices/${fac}/${fileCue}.mp3`;
+    const fallbackFac = fac === 'aurelia' ? 'glassbone' : (fac === 'rustborn' ? 'ironbloom' : null);
+    return fetch(url)
+      .then((res) => {
+        if (res.ok) return res.arrayBuffer();
+        if (fallbackFac) {
+          return fetch(`./assets/sfx/voices/${fallbackFac}/${fileCue}.mp3`).then((fb) => (fb.ok ? fb.arrayBuffer() : null));
+        }
+        return null;
+      })
+      .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+      .catch(() => null);
+  }
+
   _loadVoiceBuffer(faction, cue) {
     const fac = normalizeFaction(faction, this.localFaction);
     const cacheKey = `${fac}/${cue}`;
@@ -373,19 +448,19 @@ export class AudioEngine {
     if (!this.ctx || typeof fetch !== 'function') {
       return Promise.resolve(null);
     }
-    const url = `./assets/sfx/voices/${fac}/${cue}.mp3`;
-    const fallbackFac = fac === 'aurelia' ? 'glassbone' : (fac === 'rustborn' ? 'ironbloom' : null);
-    const p = fetch(url)
-      .then((res) => {
-        if (res.ok) return res.arrayBuffer();
-        if (fallbackFac) {
-          return fetch(`./assets/sfx/voices/${fallbackFac}/${cue}.mp3`).then((fb) => (fb.ok ? fb.arrayBuffer() : null));
-        }
-        return null;
-      })
-      .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+    const p = this._fetchDecodeVoice(fac, cue)
       .then((buf) => {
-        if (buf) this._voiceBuffers.set(cacheKey, buf);
+        if (buf) {
+          this._voiceBuffers.set(cacheKey, buf);
+          const list = this._voiceVariants.get(cacheKey) || [];
+          if (!list.includes(buf)) list.unshift(buf);
+          this._voiceVariants.set(cacheKey, list);
+          if (VOICE_MULTI_VARIANT_CUES.has(cue) && list.length < 2) {
+            this._fetchDecodeVoice(fac, `${cue}_v2`).then((v2) => {
+              if (v2 && !list.includes(v2)) list.push(v2);
+            });
+          }
+        }
         this._voiceLoading.delete(cacheKey);
         return buf || null;
       })
@@ -1328,10 +1403,16 @@ export class AudioEngine {
         return;
       }
 
+      const cacheKey = `${next.faction}/${next.cue}`;
+      const variants = this._voiceVariants.get(cacheKey);
+      const chosenBuf = variants && variants.length > 1
+        ? (variants[this._pickVariant(`voice_${cacheKey}`, variants)] || buf)
+        : buf;
+
       const src = this.ctx.createBufferSource();
-      src.buffer = buf;
+      src.buffer = chosenBuf;
       const rate = FACTION_AUDIO_PROFILES[next.faction]?.vocoder?.playbackRate ?? 1.0;
-      const playDur = buf.duration / Math.max(0.5, rate);
+      const playDur = chosenBuf.duration / Math.max(0.5, rate);
       const startAt = this.ctx.currentTime + chirpDelay;
       const stopAt = startAt + playDur;
 

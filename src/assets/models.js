@@ -12,6 +12,7 @@ import { buildFactionUnits } from './factionUnits.js';
 import { buildExpansionModels } from './expansionModels.js';
 import { buildWave2Models } from './wave2Models.js';
 import { buildWave4CityProps } from './cityPropsWave4.js';
+import { buildWave5CityProps } from './cityPropsWave5.js';
 import { enhanceBuildingsForWave4Scale } from './buildingScaleWave4.js';
 
 const M = {
@@ -2652,6 +2653,7 @@ function buildProps() {
     monorailGantry: makeModel('monorailGantry', { body: makePart(monorailGantry) }),
     serverVault: makeModel('serverVault', { body: makePart(serverVault) }),
     ...buildWave4CityProps({ MeshBuilder, M, makePart, makeModel }),
+    ...buildWave5CityProps({ MeshBuilder, M, makePart, makeModel }),
   };
 }
 

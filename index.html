@@ -158,12 +158,12 @@
     <!-- Zone 2: Top-Right Audio Pod & System Menu Pod -->
     <div id="hud-system-bar" class="hud-system-bar">
       <div id="music-pill" class="comic-panel music-pill" role="region" aria-label="Audio and Soundtrack">
-        <button type="button" id="btn-music-picker" class="music-picker-btn" aria-haspopup="dialog" aria-expanded="false" title="Open Soundtrack Jukebox — Choose Any of 47 Tracks">
+        <button type="button" id="btn-music-picker" class="music-picker-btn" aria-haspopup="dialog" aria-expanded="false" title="Open Soundtrack Jukebox — Choose Any of 39 Calm Tracks">
           <span id="music-mode-badge" class="music-mode-badge">CALM</span>
           <span id="music-title" class="music-track-title" title="Active Soundtrack">RUSTBASIN DRIFT</span>
           <span class="music-picker-caret" aria-hidden="true">▾</span>
         </button>
-        <button type="button" id="btn-music-next" class="comic-btn hud-icon-btn" title="Next Soundtrack Track (All 47 Tracks)" aria-label="Next Soundtrack Track">
+        <button type="button" id="btn-music-next" class="comic-btn hud-icon-btn" title="Next Soundtrack Track (39 Calm Tracks)" aria-label="Next Soundtrack Track">
           <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
             <polygon points="2.5,3 9.5,8 2.5,13" fill="currentColor"/>
             <rect x="11" y="3" width="2.4" height="10" rx="0.5" fill="currentColor"/>
@@ -189,14 +189,13 @@
 
       <div id="music-jukebox-popover" class="comic-panel music-jukebox-popover" role="dialog" aria-label="Soundtrack Jukebox" hidden>
         <div class="music-jukebox-head">
-          <span id="music-jukebox-count" class="music-jukebox-title">SOUNDTRACK (47 TRACKS)</span>
+          <span id="music-jukebox-count" class="music-jukebox-title">SOUNDTRACK (39 TRACKS)</span>
           <button type="button" id="btn-music-mode-toggle" class="comic-btn music-jukebox-mode-btn" title="Toggle Free Play (stay on your selected track) vs Adaptive Auto-Mood">AUTO MOOD</button>
         </div>
-        <div id="music-jukebox-tabs" class="music-jukebox-tabs" role="tablist" aria-label="Filter Tracks by Mood">
+        <div id="music-jukebox-tabs" class="music-jukebox-tabs" role="tablist" aria-label="Filter Calm Tracks">
           <button type="button" class="music-jukebox-tab is-active" data-mood="all" role="tab" aria-selected="true">ALL</button>
-          <button type="button" class="music-jukebox-tab" data-mood="ambient" role="tab" aria-selected="false">CALM</button>
-          <button type="button" class="music-jukebox-tab" data-mood="battle" role="tab" aria-selected="false">BATTLE</button>
-          <button type="button" class="music-jukebox-tab" data-mood="cataclysm" role="tab" aria-selected="false">CATACLYSM</button>
+          <button type="button" class="music-jukebox-tab" data-mood="beatless" role="tab" aria-selected="false">CHILL</button>
+          <button type="button" class="music-jukebox-tab" data-mood="rhythmic" role="tab" aria-selected="false">AMBIENT</button>
         </div>
         <div id="music-jukebox-list" class="music-jukebox-list" role="listbox" aria-label="All Soundtrack Tracks"></div>
       </div>
@@ -253,6 +252,10 @@
             </div>
             <span id="inspector-cargo-text" class="bar-value">0 / 35</span>
           </div>
+
+          <p id="inspector-desc" class="inspector-desc" hidden></p>
+          <div id="inspector-stats" class="inspector-stats" hidden aria-label="Unit and Structure Stats"></div>
+          <div id="inspector-buffs" class="inspector-buffs" hidden aria-label="Active Upgrades and Modifiers"></div>
 
           <div id="inspector-hint" class="inspector-hint" hidden>SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS</div>
 

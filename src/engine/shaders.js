@@ -37,8 +37,8 @@ uniform float uIonStorm;
 uniform float uAcidLevelOffset;
 
 uniform int uPointLightCount;
-uniform vec4 uPointLightPosRad[8];
-uniform vec4 uPointLightColor[8];
+uniform vec4 uPointLightPosRad[24];
+uniform vec4 uPointLightColor[24];
 
 float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {
   if (uShadowEnabled < 0.5) return 1.0;
@@ -159,9 +159,9 @@ vec3 computeComicLighting(
     color += uSunColor * specStep * 0.38;
   }
 
-  // Up to 8 dynamic point lights (crystals, explosions, prism beams, catalyst strike)
+  // Up to 24 dynamic point lights (crystals, explosions, buildings, street lamps, neon plazas)
   vec3 pointAccum = vec3(0.0);
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 24; i++) {
     if (i >= uPointLightCount) break;
     vec4 posRad = uPointLightPosRad[i];
     vec4 colInt = uPointLightColor[i];
@@ -230,11 +230,13 @@ layout(location = 5) in vec4 iPosScale;
 layout(location = 6) in vec4 iRotPhaseType;
 
 uniform mat4 uLightViewProj;
+uniform float uPropHeightScale;
 
 void main() {
   float c = cos(iRotPhaseType.x);
   float s = sin(iRotPhaseType.x);
-  vec3 p = aPos * iPosScale.w;
+  float hScale = uPropHeightScale > 0.01 ? uPropHeightScale : 1.0;
+  vec3 p = vec3(aPos.x, aPos.y * hScale, aPos.z) * iPosScale.w;
   vec3 rotPos = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
   vec3 worldPos = rotPos + iPosScale.xyz;
   gl_Position = uLightViewProj * vec4(worldPos, 1.0);
@@ -292,6 +294,7 @@ uniform sampler2D uRootTex;
 uniform sampler2D uBiomeTex;
 uniform sampler2D uInfluenceTex;
 uniform sampler2D uSnowTrackTex;
+uniform sampler2D uRoadTex;
 uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
 uniform float uShowInfluence;
@@ -329,24 +332,11 @@ void main() {
   float marshMask = smoothstep(0.18, 0.72, splatOrg.g + (noiseA.b - 0.5) * 0.24);
   float concreteMask = smoothstep(0.26, 0.74, splatSoft.b + (noiseB.r - 0.5) * 0.22);
 
-  // Crisp unwarped road grid sampling for clean architectural cyberpunk asphalt & exact linear lane math
-  float tileUv = 2.0 / max(uMapWorldSize, 1.0);
-  float roadHere = texture(uBiomeTex, mapUv).a;
-  float rL = texture(uBiomeTex, clamp(mapUv + vec2(-tileUv * 1.25, 0.0), 0.002, 0.998)).a;
-  float rR = texture(uBiomeTex, clamp(mapUv + vec2( tileUv * 1.25, 0.0), 0.002, 0.998)).a;
-  float rD = texture(uBiomeTex, clamp(mapUv + vec2(0.0, -tileUv * 1.25), 0.002, 0.998)).a;
-  float rU = texture(uBiomeTex, clamp(mapUv + vec2(0.0,  tileUv * 1.25), 0.002, 0.998)).a;
-  float roadEW = min(
-    texture(uBiomeTex, clamp(mapUv + vec2(-tileUv * 1.6, 0.0), 0.002, 0.998)).a,
-    texture(uBiomeTex, clamp(mapUv + vec2( tileUv * 1.6, 0.0), 0.002, 0.998)).a
-  );
-  float roadNS = min(
-    texture(uBiomeTex, clamp(mapUv + vec2(0.0, -tileUv * 1.6), 0.002, 0.998)).a,
-    texture(uBiomeTex, clamp(mapUv + vec2(0.0,  tileUv * 1.6), 0.002, 0.998)).a
-  );
-
-  float asphaltMask = smoothstep(0.46, 0.54, roadHere) * (1.0 - waterMask);
-  float curbLip = smoothstep(0.43, 0.49, roadHere) * (1.0 - smoothstep(0.51, 0.57, roadHere)) * (1.0 - waterMask);
+  // Crisp pre-baked world-space road SDF & corridor mask (1 world unit per texel, zero diagonal smearing)
+  vec4 roadS = texture(uRoadTex, mapUv);
+  float roadSdf = (roadS.r - 0.5) * 12.0;
+  float asphaltMask = smoothstep(-0.08, 0.08, roadSdf) * (1.0 - waterMask);
+  float curbLip = smoothstep(-0.26, -0.04, roadSdf) * (1.0 - smoothstep(0.02, 0.14, roadSdf)) * (1.0 - waterMask);
 
   // Detect urban pavement & real-time crater depth directly from crater/influence map + vertex data
   float cDepth = clamp(max(infSample.g, vFlags.z), 0.0, 1.0);
@@ -419,86 +409,61 @@ void main() {
     }
   }
 
-  // Clean Blade-Runner / Akira dark asphalt avenues with exact linear lane markings & subtle intersections
-  float isIntersection = smoothstep(0.45, 0.65, min(roadEW, roadNS)) * asphaltMask;
-  float straightNS = smoothstep(0.55, 0.72, roadNS) * (1.0 - smoothstep(0.28, 0.52, roadEW)) * asphaltMask;
-  float straightEW = smoothstep(0.55, 0.72, roadEW) * (1.0 - smoothstep(0.28, 0.52, roadNS)) * asphaltMask;
-  float straightRoad = max(straightNS, straightEW) * (1.0 - isIntersection);
+  // Clean architectural asphalt avenues with to-scale markings driven by exact SDF & single-axis corridors
+  float corridorRaw = roadS.b;
+  float corridorMask = smoothstep(0.32, 0.78, corridorRaw) * asphaltMask;
+  float signedCenter = (roadS.g - 0.5) * 8.0;
+  float centerDist = abs(signedCenter);
 
-  // Strict linear distance from road centerline (0.0 = center, ~1.0 = lane center, ~1.5 = outer shoulder, ~1.65 = curb)
-  float centerDist = (straightNS > straightEW ? abs(rL - rR) : abs(rD - rU)) * 2.4;
-  float roadLong = straightNS > straightEW ? vWorldPos.z : vWorldPos.x;
-  float roadLatCoord = straightNS > straightEW ? vWorldPos.x : vWorldPos.z;
+  // Axis code: 0.0 = N/S, 0.333 = E/W, 0.667 = NE-SW diag, 1.0 = NW-SE diag
+  float axisCode = roadS.a;
+  float roadLong = vWorldPos.z;
+  if (axisCode >= 0.17 && axisCode < 0.50) {
+    roadLong = vWorldPos.x;
+  } else if (axisCode >= 0.50 && axisCode < 0.83) {
+    roadLong = (vWorldPos.x + vWorldPos.z) * 0.70710678;
+  } else if (axisCode >= 0.83) {
+    roadLong = (vWorldPos.x - vWorldPos.z) * 0.70710678;
+  }
 
-  // Subtle darker tire-wear tracks centered in each lane
-  float tireTrack = (1.0 - smoothstep(0.12, 0.30, abs(centerDist - 0.92))) * straightRoad;
+  // Subtle darker tire-wear tracks centered in each lane (~0.95u from centerline)
+  float tireTrack = (1.0 - smoothstep(0.10, 0.34, abs(centerDist - 0.95))) * corridorMask;
 
-  // Narrow, tasteful crosswalk ticks ONLY right at the 4 intersection approach edges (strictly inside shoulders)
-  float crossEast = min(
-    texture(uBiomeTex, clamp(mapUv + vec2( tileUv * 1.55,  tileUv * 1.6), 0.002, 0.998)).a,
-    texture(uBiomeTex, clamp(mapUv + vec2( tileUv * 1.55, -tileUv * 1.6), 0.002, 0.998)).a
-  );
-  float crossWest = min(
-    texture(uBiomeTex, clamp(mapUv + vec2(-tileUv * 1.55,  tileUv * 1.6), 0.002, 0.998)).a,
-    texture(uBiomeTex, clamp(mapUv + vec2(-tileUv * 1.55, -tileUv * 1.6), 0.002, 0.998)).a
-  );
-  float crossSouth = min(
-    texture(uBiomeTex, clamp(mapUv + vec2( tileUv * 1.6,  tileUv * 1.55), 0.002, 0.998)).a,
-    texture(uBiomeTex, clamp(mapUv + vec2(-tileUv * 1.6,  tileUv * 1.55), 0.002, 0.998)).a
-  );
-  float crossNorth = min(
-    texture(uBiomeTex, clamp(mapUv + vec2( tileUv * 1.6, -tileUv * 1.55), 0.002, 0.998)).a,
-    texture(uBiomeTex, clamp(mapUv + vec2(-tileUv * 1.6, -tileUv * 1.55), 0.002, 0.998)).a
-  );
-  float crossBand = straightNS > straightEW ? max(crossNorth, crossSouth) : max(crossEast, crossWest);
-  float crosswalkZone = smoothstep(0.46, 0.62, crossBand) * (1.0 - smoothstep(0.68, 0.78, crossBand))
-    * straightRoad * (1.0 - smoothstep(1.22, 1.38, centerDist));
-  float crosswalkTicks = crosswalkZone
-    * smoothstep(0.32, 0.42, fract(roadLatCoord * 1.65))
-    * (1.0 - smoothstep(0.64, 0.74, fract(roadLatCoord * 1.65)));
-
-  // Razor-thin dashed amber centerline, subtle weathered shoulder line & glowing cyber cat's-eye studs
-  float straightClean = straightRoad * (1.0 - crosswalkZone);
-  float dashPhase = fract(roadLong * 0.22);
-  float centerDash = smoothstep(0.14, 0.045, centerDist)
+  // Crisp, to-scale lane markings proportioned to street vehicles (~0.6u-0.75u car width)
+  float dashPhase = fract(roadLong * 0.42);
+  float centerDash = smoothstep(0.068, 0.022, centerDist)
     * smoothstep(0.18, 0.24, dashPhase)
-    * (1.0 - smoothstep(0.60, 0.66, dashPhase))
-    * straightClean;
-  float shoulderLine = smoothstep(0.095, 0.03, abs(centerDist - 1.46)) * straightClean;
-  float studCycle = fract(roadLong * 0.28);
-  float catEye = smoothstep(0.08, 0.02, abs(studCycle - 0.5))
-    * smoothstep(0.10, 0.03, abs(centerDist - 1.44))
-    * straightClean * craterDarken;
+    * (1.0 - smoothstep(0.62, 0.68, dashPhase))
+    * corridorMask;
 
-  // Ultra-subtle intersection center locator ring (clean dark asphalt, zero loud bars)
-  float cNE = texture(uBiomeTex, clamp(mapUv + vec2( tileUv * 1.45, -tileUv * 1.45), 0.002, 0.998)).a;
-  float cNW = texture(uBiomeTex, clamp(mapUv + vec2(-tileUv * 1.45, -tileUv * 1.45), 0.002, 0.998)).a;
-  float cSE = texture(uBiomeTex, clamp(mapUv + vec2( tileUv * 1.45,  tileUv * 1.45), 0.002, 0.998)).a;
-  float cSW = texture(uBiomeTex, clamp(mapUv + vec2(-tileUv * 1.45,  tileUv * 1.45), 0.002, 0.998)).a;
-  vec2 jPos = vec2((cNW + cSW) - (cNE + cSE), (cNW + cNE) - (cSW + cSE));
-  float jDist = length(jPos);
-  float jSubtleRing = isIntersection * smoothstep(0.16, 0.20, jDist) * (1.0 - smoothstep(0.22, 0.26, jDist));
-  float jSubtleDot = isIntersection * (1.0 - smoothstep(0.04, 0.075, jDist));
+  // Constant-width outer shoulder edge line inset cleanly inside curb (works around turns & intersections)
+  float shoulderLine = smoothstep(0.060, 0.018, abs(roadSdf - 0.30)) * asphaltMask;
+
+  // Subtle stop-bar right where corridors meet intersections
+  float stopZone = smoothstep(0.16, 0.28, corridorRaw) * (1.0 - smoothstep(0.36, 0.50, corridorRaw)) * asphaltMask;
+  float stopBar = stopZone * step(0.14, centerDist) * smoothstep(0.32, 0.46, roadSdf);
+
+  // Subtle recessed road edge cat's-eye reflectors every ~4 world units
+  float studCycle = fract(roadLong * 0.25);
+  float catEye = smoothstep(0.055, 0.015, abs(studCycle - 0.5))
+    * smoothstep(0.065, 0.020, abs(roadSdf - 0.26))
+    * corridorMask * craterDarken;
 
   vec3 roadAmber = vec3(0.76, 0.58, 0.20);
   vec3 roadWhite = vec3(0.74, 0.78, 0.82);
   vec3 curbConcrete = vec3(0.24, 0.27, 0.31) * mix(0.45, 1.0, craterDarken);
-  vec3 subtleCyan = vec3(0.16, 0.62, 0.72);
 
-  float tarSeam = smoothstep(0.84, 0.94, noiseB.b) * asphaltMask * craterDarken;
-  vec3 roadPainted = asphaltCol * (1.0 - tireTrack * 0.18 - tarSeam * 0.24);
-  roadPainted = mix(roadPainted, roadAmber, centerDash * 0.68 * craterDarken);
-  roadPainted = mix(roadPainted, roadWhite, clamp(shoulderLine * 0.34 + crosswalkTicks * 0.44, 0.0, 0.52) * craterDarken);
-  roadPainted = mix(roadPainted, subtleCyan, clamp(jSubtleRing * 0.18 + jSubtleDot * 0.20, 0.0, 0.22) * craterDarken);
+  float tarSeam = smoothstep(0.86, 0.95, noiseB.b) * asphaltMask * craterDarken;
+  vec3 roadPainted = asphaltCol * (1.0 - tireTrack * 0.16 - tarSeam * 0.22);
+  roadPainted = mix(roadPainted, roadAmber, centerDash * 0.72 * craterDarken);
+  roadPainted = mix(roadPainted, roadWhite, clamp(shoulderLine * 0.34 + stopBar * 0.42, 0.0, 0.48) * craterDarken);
 
   landAlbedo = mix(landAlbedo, roadPainted, asphaltMask * 0.97);
   landAlbedo = mix(landAlbedo, curbConcrete, curbLip * 0.82);
 
-  // Subtle cyber intersection locator ring + recessed avenue cat's-eye & sidewalk vent glow
-  vec3 studGlowCol = mix(vec3(0.22, 0.86, 1.0), vec3(1.0, 0.68, 0.22), step(0.5, fract(roadLong * 0.04)));
-  vec3 roadGlow = subtleCyan * (jSubtleRing * 0.14 + jSubtleDot * 0.16) * craterDarken * (1.0 + uWeatherNight * 0.85)
-    + studGlowCol * (catEye * (0.14 + uWeatherNight * 0.42))
-    + grateGlow;
+  // Subtle recessed avenue cat's-eye & sidewalk vent glow (zero intersection contour blobs)
+  vec3 studGlowCol = mix(vec3(0.22, 0.86, 1.0), vec3(1.0, 0.68, 0.22), step(0.5, fract(roadLong * 0.05)));
+  vec3 roadGlow = studGlowCol * (catEye * (0.14 + uWeatherNight * 0.42)) + grateGlow;
 
   // Damp muddy-moss bank collar before river water
   landAlbedo = mix(landAlbedo, vec3(0.18, 0.27, 0.20), shoreWetMask * 0.52);
@@ -543,6 +508,7 @@ void main() {
     pitAO = smoothstep(0.18, 0.85, cDepth);
 
     // Radial fracture spokes radiating around the upturned concrete/asphalt rim lip
+    float tileUv = 2.0 / max(uMapWorldSize, 1.0);
     float cL = texture(uInfluenceTex, clamp(mapUv + vec2(-tileUv, 0.0), 0.002, 0.998)).g;
     float cR = texture(uInfluenceTex, clamp(mapUv + vec2( tileUv, 0.0), 0.002, 0.998)).g;
     float cD = texture(uInfluenceTex, clamp(mapUv + vec2(0.0, -tileUv), 0.002, 0.998)).g;
@@ -932,6 +898,7 @@ layout(location = 6) in vec4 iRotPhaseType; // yaw, seed, 0, objectId
 
 uniform mat4 uViewProj;
 uniform mat4 uView;
+uniform float uPropHeightScale;
 
 out vec3 vWorldPos;
 out vec3 vLocalPos;
@@ -949,17 +916,19 @@ void main() {
   float yaw = iRotPhaseType.x;
   float c = cos(yaw);
   float s = sin(yaw);
+  float hScale = uPropHeightScale > 0.01 ? uPropHeightScale : 1.0;
 
-  vec3 scaledPos = aPos * iPosScale.w;
+  vec3 scaledPos = vec3(aPos.x, aPos.y * hScale, aPos.z) * iPosScale.w;
   vec3 rotPos = vec3(scaledPos.x * c + scaledPos.z * s, scaledPos.y, -scaledPos.x * s + scaledPos.z * c);
   vec3 worldPos = rotPos + iPosScale.xyz;
 
-  vec3 rotN = vec3(aNormal.x * c + aNormal.z * s, aNormal.y, -aNormal.x * s + aNormal.z * c);
+  vec3 adjN = normalize(vec3(aNormal.x, aNormal.y / hScale, aNormal.z));
+  vec3 rotN = vec3(adjN.x * c + adjN.z * s, adjN.y, -adjN.x * s + adjN.z * c);
   vec3 worldN = normalize(rotN);
   vec4 viewPos = uView * vec4(worldPos, 1.0);
 
   vLocalPos = scaledPos;
-  vLocalNormal = normalize(aNormal);
+  vLocalNormal = adjN;
   vWorldPos = worldPos;
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;

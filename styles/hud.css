@@ -815,7 +815,8 @@ body {
   display: flex;
   align-items: stretch;
   gap: 10px;
-  width: 428px;
+  width: 456px;
+  max-width: calc(100vw - 260px);
   padding: 9px;
   border-left: 3px solid var(--amber);
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
@@ -1004,6 +1005,110 @@ body {
   font-weight: 700;
   text-align: right;
   color: var(--chalk);
+}
+
+.inspector-desc {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 1.35;
+  color: #c7d6e6;
+}
+
+.inspector-desc[hidden],
+.inspector-stats[hidden],
+.inspector-buffs[hidden] {
+  display: none;
+}
+
+.inspector-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.insp-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 6px;
+  background: #0b121d;
+  border: 1px solid rgba(124, 178, 218, 0.18);
+  border-radius: 3px;
+  min-width: 0;
+}
+
+.insp-stat.is-buff {
+  border-left: 2px solid var(--viridian);
+}
+
+.insp-stat.is-debuff {
+  border-left: 2px solid var(--danger);
+}
+
+.insp-stat-lbl {
+  font-family: var(--font-ui);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #8ea3bc;
+  white-space: nowrap;
+}
+
+.insp-stat-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  color: #eef5fc;
+  white-space: nowrap;
+}
+
+.insp-stat-delta {
+  font-size: 10px;
+  font-weight: 800;
+  margin-left: 2px;
+}
+
+.insp-stat-delta.is-buff {
+  color: #6df28a;
+}
+
+.insp-stat-delta.is-debuff {
+  color: #ff6b78;
+}
+
+.inspector-buffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.insp-buff-chip {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 3px;
+  line-height: 1.25;
+}
+
+.insp-buff-chip.is-buff {
+  background: rgba(109, 242, 138, 0.14);
+  border: 1px solid rgba(109, 242, 138, 0.42);
+  color: #9cffb3;
+}
+
+.insp-buff-chip.is-debuff {
+  background: rgba(255, 71, 87, 0.16);
+  border: 1px solid rgba(255, 71, 87, 0.48);
+  color: #ff9aa4;
+}
+
+.insp-buff-chip.is-trait {
+  background: rgba(44, 246, 255, 0.10);
+  border: 1px solid rgba(44, 246, 255, 0.30);
+  color: #aeeeff;
 }
 
 .inspector-hint {

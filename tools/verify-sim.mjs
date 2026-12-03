@@ -51,10 +51,12 @@ import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
 import { WAVE2_BUILDING_IDS, WAVE2_UNIT_IDS, WAVE2_FEATURE_MODEL_IDS } from '../src/assets/wave2Models.js';
 import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, WAVE2_MUSIC_TRACKS } from '../src/engine/wave2Audio.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
+import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
 import { DOCTRINES, DIRECTIVES } from '../src/game/strategySystem.js';
 import { SUPPORTED_COMMAND_LIST, VALID_FACTIONS } from '../src/net/netSync.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
 import { getInspectableMapObjects, describeMapObject, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
+import { getEntityInspectorData, getMultiSelectionSummary } from '../src/game/entityStats.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation, HARV_STATE } from '../src/game/simulation.js';
@@ -722,6 +724,7 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
     'monorailGantry',
     'serverVault',
     ...Object.keys(WAVE4_CITY_PROP_STATS),
+    ...Object.keys(WAVE5_CITY_PROP_STATS),
   ]);
   const urbanTypes = new Set([
     'megaTower',
@@ -760,6 +763,7 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
     'monorailGantry',
     'serverVault',
     ...Object.keys(WAVE4_CITY_PROP_STATS).filter((k) => WAVE4_CITY_PROP_STATS[k]?.kind !== 'nature'),
+    ...Object.keys(WAVE5_CITY_PROP_STATS).filter((k) => WAVE5_CITY_PROP_STATS[k]?.kind !== 'nature'),
   ]);
 
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
@@ -797,7 +801,7 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
       const inNeZone = tile.tx >= neB.minX && tile.tx <= neB.maxX && tile.tz >= neB.minZ && tile.tz <= neB.maxZ;
       assert.ok(!inSwZone && !inNeZone, `${mapId}: prop at (${tile.tx},${tile.tz}) must stay clear of 21x21 spawn build zones`);
     }
-    assert.equal(seenTypes.size, 68, `${mapId}: all 68 prop categories must be represented (saw ${seenTypes.size})`);
+    assert.equal(seenTypes.size, 76, `${mapId}: all 76 prop categories must be represented (saw ${seenTypes.size})`);
     assert.ok(urbanCount >= 1400, `${mapId}: expected >= 1400 urban/industrial structures in condensed districts, got ${urbanCount}`);
 
     // Verify expanded AoE4 concrete pads are 15x15 (225 tiles), while 21x21 spawn zone remains walkable & buildable
@@ -1711,10 +1715,17 @@ test('Chitin Covenant faction: Vitrix immunity, +6 HP/s crystal regen with bio_s
   assert.ok(sawBioSpark, 'Chitin Vitrix regeneration must emit bio_spark FX');
 
   // Harvest multiplier (1.25x live harvestAccum rate on identical crystal tiles)
-  const simHarv = new Simulation({ mapId: 'caldera', playerFaction: 'chitin', aiFaction: 'ironbloom', enableAI: false });
+  const simHarv = new Simulation({
+    mapId: 'caldera',
+    playerFaction: 'chitin',
+    aiFaction: 'ironbloom',
+    enableAI: false,
+    mutators: { relics: false, caches: false, disasters: false },
+  });
   const cT0 = { tx: 42, tz: 52 };
   const cT1 = { tx: 52, tz: 52 };
   for (const t of [cT0, cT1]) {
+    clearSyntheticTile(simHarv, t.tx, t.tz);
     const cIdx = t.tz * MAP_SIZE + t.tx;
     simHarv.map.walkGrid[cIdx] = 1;
     simHarv.pathfinder.propGrid[cIdx] = 0;
@@ -1796,10 +1807,10 @@ test('6-player multi-team & 3v3 alliances: 6 spawns, 5 AI controllers, shared al
   assert.equal(sim.winner, 0, 'Human alliance must win when all enemy teams are defeated');
 });
 
-// 30 (Test #32). 47-Track OST Catalog & Audio Asset Integrity
-test('47-track OST catalog (29 ambient incl. 13 beatless + 15 battle + 3 cataclysm), all 5 factions & 21 maps mapped, and all 47 MP3 files exist on disk', () => {
+// 30 (Test #32). 57-Track OST Catalog & Audio Asset Integrity
+test('57-track OST catalog (39 ambient incl. 23+ beatless + 15 battle + 3 cataclysm), all 5 factions & 21 maps mapped, and all 57 MP3 files exist on disk', () => {
   const tracks = Object.values(SOUNDTRACK_CATALOG.tracks);
-  assert.equal(tracks.length, 47, `Expected 47 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
+  assert.equal(tracks.length, 57, `Expected 57 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
 
   let ambient = 0;
   let battle = 0;
@@ -1821,10 +1832,10 @@ test('47-track OST catalog (29 ambient incl. 13 beatless + 15 battle + 3 catacly
     assert.ok(stat.size > 1_000_000, `MP3 file ${rel} must be > 1 MB (got ${stat.size} bytes)`);
   }
 
-  assert.equal(ambient, 29, `Expected 29 ambient tracks, got ${ambient}`);
+  assert.equal(ambient, 39, `Expected 39 ambient tracks, got ${ambient}`);
   assert.equal(battle, 15, `Expected 15 battle tracks, got ${battle}`);
   assert.equal(cataclysm, 3, `Expected 3 cataclysm tracks, got ${cataclysm}`);
-  assert.ok(beatless >= 13, `Expected >= 13 pure beatless ambient tracks, got ${beatless}`);
+  assert.ok(beatless >= 23, `Expected >= 23 pure beatless ambient tracks, got ${beatless}`);
 
   for (const fId of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
     assert.ok(SOUNDTRACK_CATALOG.factions[fId], `Faction ${fId} must be mapped in SOUNDTRACK_CATALOG.factions`);
@@ -2100,19 +2111,41 @@ test('Tactical radar alert pings, 30 ElevenLabs faction voice MP3s on disk, and 
   const evs4 = sim.drainAudioEvents();
   assert.ok(evs4.some((e) => e.kind === 'announce' && e.cue === 'silos_full'), 'Full storage must emit silos_full voice cue');
 
-  // Verify all 54 ElevenLabs faction voice MP3s (10 core + 8 expansion per faction) exist on disk (> 10 KB)
+  // Enemy picking up relic emits enemy_relic announce cue + SFX
+  const relicSim = new Simulation(generateMap('relic_spire', 42), { enableAI: false });
+  relicSim.drainAudioEvents();
+  const relic = relicSim.worldMechanics?.relics?.find((r) => r.state === 'ground');
+  if (relic) {
+    const eUnit = relicSim.spawnUnit(1, 'scout', relic.x, relic.z);
+    relicSim._tryPickupRelic?.(eUnit, relic);
+    relicSim.update(SIM_DT);
+    const rev = relicSim.drainAudioEvents();
+    assert.ok(
+      rev.some((e) => e.kind === 'announce' && (e.cue === 'enemy_relic' || e.cue === 'relic_picked_up')),
+      'Enemy picking up relic must emit enemy_relic announce cue'
+    );
+  }
+
+  // Verify all 150 ElevenLabs faction voice MP3s (24 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  assert.equal(VOICE_CUES.length, 18, '18 voice cues per faction');
+  assert.equal(VOICE_CUES.length, 24, '24 voice cues per faction');
+  const v2Cues = ['under_attack', 'unit_under_attack', 'construction_complete', 'unit_ready', 'enemy_detected', 'enemy_relic'];
   let voiceFiles = 0;
-  for (const faction of ['ironbloom', 'glassbone', 'chitin']) {
+  for (const faction of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
     for (const cue of VOICE_CUES) {
       const abs = path.join(rootDir, 'assets', 'sfx', 'voices', faction, `${cue}.mp3`);
       assert.ok(fs.existsSync(abs), `Voice MP3 must exist: assets/sfx/voices/${faction}/${cue}.mp3`);
       assert.ok(fs.statSync(abs).size > 10_000, `Voice MP3 must be > 10 KB: ${faction}/${cue}.mp3`);
       voiceFiles++;
     }
+    for (const cue of v2Cues) {
+      const abs = path.join(rootDir, 'assets', 'sfx', 'voices', faction, `${cue}_v2.mp3`);
+      assert.ok(fs.existsSync(abs), `Voice v2 MP3 must exist: assets/sfx/voices/${faction}/${cue}_v2.mp3`);
+      assert.ok(fs.statSync(abs).size > 10_000, `Voice v2 MP3 must be > 10 KB: ${faction}/${cue}_v2.mp3`);
+      voiceFiles++;
+    }
   }
-  assert.equal(voiceFiles, 54, 'All 54 ElevenLabs voice MP3s verified');
+  assert.equal(voiceFiles, 150, 'All 150 ElevenLabs voice MP3s verified');
 
   // Verify MusicEngine true Fisher-Yates shuffle produces varied opening tracks across fresh starts
   const prevAudio = globalThis.Audio;
@@ -2551,11 +2584,11 @@ test('Dynamic Weather & Day/Night toggles, snow accumulation + snowTrackGrid car
   );
 });
 
-// 43 (Test #45). Road Buildability & 68 Cyberpunk Prop Mesh Integrity (40 core + 28 Wave 4)
-test('Road buildability & 68 prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
+// 43 (Test #45). Road Buildability & 76 Cyberpunk Prop Mesh Integrity (40 core + 28 Wave 4 + 8 Wave 5)
+test('Road buildability & 76 prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
   const lib = buildCpuModels();
   const propKeys = Object.keys(lib.props || {});
-  assert.equal(propKeys.length, 68, `Expected 68 cyberpunk city prop models (40 core + 28 Wave 4), got ${propKeys.length}`);
+  assert.equal(propKeys.length, 76, `Expected 76 cyberpunk city prop models (40 core + 28 Wave 4 + 8 Wave 5), got ${propKeys.length}`);
   for (const key of propKeys) {
     const mesh = lib.props[key]?.parts?.body?.mesh;
     assert.ok(mesh && mesh.vertices?.length > 0 && mesh.indices?.length > 0, `Prop ${key} must have valid geometry`);
@@ -4437,8 +4470,8 @@ await testAsync('Wave 3 unfair difficulty isolation (fair 1.0x vs opt-in 1.4x In
   assert.equal(tourney.failures.length, 0);
 });
 
-// 85. MusicEngine 47-track Jukebox & non-stuck cataclysm/nextTrack rotation
-test('MusicEngine allows listening to any of the 47 tracks and never loops only 3 cataclysm tracks', () => {
+// 85. MusicEngine 39-track Calm-Only Jukebox, Shuffled Playthroughs & Battle-Only Combat Pool
+test('MusicEngine restricts jukebox & idle shuffle to calm ambient tracks and reserves battle tracks for combat', () => {
   const prevAudio = globalThis.Audio;
   class MockAudio {
     constructor() {
@@ -4468,23 +4501,30 @@ test('MusicEngine allows listening to any of the 47 tracks and never loops only 
     eng.unlock();
 
     const catalog = eng.getCatalog();
-    assert.equal(catalog.length, 47, `getCatalog() must expose all 47 tracks (got ${catalog.length})`);
+    assert.equal(catalog.length, 39, `getCatalog() must expose strictly the 39 calm ambient tracks (got ${catalog.length})`);
+    assert.ok(catalog.every((t) => t.mood === 'ambient'), 'Every track in player jukebox catalog must be mood=ambient');
 
-    // Entering cataclysm mode must include battle tracks as well (never trapped on only 3 tracks)
+    // Battle/cataclysm tracks cannot be manually queued in the calm jukebox
+    assert.equal(eng.playTrack('scrapyard-siege', { manual: true }), false, 'Battle track must be excluded from manual jukebox');
+
+    // Entering cataclysm mode must include battle + cataclysm combat tracks (>=15)
     eng.setContext({ mode: 'cataclysm' });
     const catPool = eng._resolvePool('cataclysm');
     assert.ok(catPool.length >= 15, `Cataclysm pool must span cataclysm + battle tracks (>=15, got ${catPool.length})`);
 
-    // Clicking nextTrack() even during cataclysm mode must skip across the full 47-track catalog without getting stuck on 3 tracks
-    const seen = new Set([eng.getState().trackId]);
-    for (let i = 0; i < 22; i++) {
+    // Outside combat, nextTrack() rotates through calm ambient tracks without ever playing battle/cataclysm tracks
+    eng.setContext({ mode: 'ambient', mapId: 'megacity', mapSeed: 101 });
+    const calmSeen = new Set();
+    for (let i = 0; i < 24; i++) {
       eng.nextTrack();
-      seen.add(eng.getState().trackId);
+      const id = eng.getState().trackId;
+      calmSeen.add(id);
+      assert.equal(SOUNDTRACK_CATALOG.tracks[id]?.mood, 'ambient', `Idle nextTrack() must only play ambient tracks, got ${id}`);
     }
-    assert.ok(seen.size >= 18, `nextTrack() in cataclysm mode must visit distinct catalog tracks (>=18, got ${seen.size})`);
+    assert.ok(calmSeen.size >= 18, `Calm nextTrack() shuffle must visit distinct ambient tracks (>=18, got ${calmSeen.size})`);
 
-    // playTrack() selects any specific track and protects it in manualMode until setManualMode(false)
-    const chosenId = 'prism-overdrive';
+    // playTrack() selects any calm track and protects it in manualMode until setManualMode(false)
+    const chosenId = 'neon-solstice';
     assert.equal(eng.playTrack(chosenId, { manual: true }), true);
     assert.equal(eng.getState().trackId, chosenId);
     assert.equal(eng.getState().manualMode, true);
@@ -4749,6 +4789,164 @@ test('AoE4 vertical wall/building presence & city-centered multi-plane hover tra
     assert.ok(cityShare >= 0.75, `${mapId}: >=75% hoverTraffic must concentrate in city hubs (got ${(cityShare * 100).toFixed(1)}%)`);
     assert.ok(maxY - minY >= 8.0, `${mapId}: multi-plane hoverTraffic vertical span >= 8.0 (got ${(maxY - minY).toFixed(2)})`);
   }
+});
+
+// 93. Live Entity Stats Inspector (Units, Buildings & Research/Veterancy/Adjacency Modifiers)
+test('Entity Stats Inspector: descriptions, live boosted stats & modifier badges for units and buildings', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard, 'Expected starting Yard');
+  const yardInfo = getEntityInspectorData(sim, yard);
+  assert.ok(yardInfo && yardInfo.description.length > 10, 'Yard must have non-empty description');
+  assert.ok(yardInfo.maxHp > 0 && yardInfo.baseHp > 0, 'Yard must report live maxHp & baseHp');
+  assert.ok(yardInfo.stats.some((s) => s.id === 'sight'), 'Yard stats must include sight');
+
+  const tank = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z + 8);
+  assert.ok(tank, 'Expected spawned Tank');
+  const baseInfo = getEntityInspectorData(sim, tank);
+  assert.ok(baseInfo.description.length > 10, 'Tank must have description');
+  const dmgBase = baseInfo.stats.find((s) => s.id === 'dmg');
+  const rngBase = baseInfo.stats.find((s) => s.id === 'range');
+  const numOf = (s) => parseFloat(String(s?.value || '0'));
+  assert.ok(dmgBase && numOf(dmgBase) > 0 && rngBase && numOf(rngBase) > 0, 'Tank must report positive dmg and range');
+
+  // Unlock research upgrades & grant veterancy
+  sim.teams[0].research.add('upg_voltaic_ammo');
+  sim.teams[0].research.add('upg_armor_hp');
+  sim.teams[0].research.add('upg_sat_optics');
+  tank.vetRank = 2;
+  tank.kills = 7;
+
+  const boostedInfo = getEntityInspectorData(sim, tank);
+  const dmgBoosted = boostedInfo.stats.find((s) => s.id === 'dmg');
+  const rngBoosted = boostedInfo.stats.find((s) => s.id === 'range');
+  assert.ok(numOf(dmgBoosted) > numOf(dmgBase) && dmgBoosted.state === 'buff', 'Upgraded Tank dmg must show buff state');
+  assert.ok(numOf(rngBoosted) > numOf(rngBase) && rngBoosted.state === 'buff', 'Optics Tank range must show buff state');
+  assert.ok(boostedInfo.buffs.some((m) => m.label.includes('Voltaic') || m.label.includes('Sat-Link')), 'Tank buffs list active research');
+
+  // Upgraded T3 wall armor DR buff + multi-selection summary
+  let wall = null;
+  for (const [dx, dz] of [[-2, 0], [-3, 0], [0, -2], [5, -2], [-2, 4], [5, 4]]) {
+    wall = sim.placeBuilding(0, 'wall', yard.tx + dx, yard.tz + dz, { free: true, instant: true });
+    if (wall) break;
+  }
+  assert.ok(wall, 'Expected placed wall');
+  wall.wallTier = 3;
+  const wallInfo = getEntityInspectorData(sim, wall);
+  assert.ok(wallInfo.stats.some((s) => s.id === 'armor' && s.state === 'buff'), 'Upgraded wall shows armor DR buff');
+
+  const tank2 = sim.spawnUnit(0, 'tank', yard.x + 10, yard.z + 8);
+  const multi = getMultiSelectionSummary(sim, [tank, tank2], false);
+  assert.ok(multi && multi.stats.some((s) => s.id === 'totdps' && s.label === 'SQUAD DPS'), 'Multi-selection summarizes SQUAD DPS');
+});
+
+// 94. Wide Stratified Objective Scattering across 192x192 Sector
+test('Wide Objective Scattering: Relics, Sacred Resonators, Tech Landmarks & Relays spread without center clumping', () => {
+  const meanPairDist = (pts) => {
+    let sum = 0;
+    let cnt = 0;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        sum += Math.hypot(pts[i].tx - pts[j].tx, pts[i].tz - pts[j].tz);
+        cnt++;
+      }
+    }
+    return cnt > 0 ? sum / cnt : 0;
+  };
+
+  for (const args of [
+    ['rustbasin', undefined, {}],
+    ['blackout_megaplex', undefined, {}],
+    ['procedural', 5511, { players: 2, theme: 'megacity', resources: 'abundant', urbanDensity: 'dense', waterLevel: 'rivers' }],
+  ]) {
+    const map = generateMap(...args);
+    assert.ok(map.sacredSites.length === 3, `${args[0]}: expected 3 Sacred Sites`);
+    assert.ok(map.techLandmarks.length === 4, `${args[0]}: expected 4 Tech Landmarks`);
+    assert.ok(map.relicSpawns.length >= 3, `${args[0]}: expected >= 3 Relics`);
+    assert.ok(map.salvageNodes.length >= 4, `${args[0]}: expected >= 4 Relays`);
+
+    assert.ok(meanPairDist(map.sacredSites) > 36, `${args[0]}: Sacred Sites must be spread across map`);
+    assert.ok(meanPairDist(map.techLandmarks) > 40, `${args[0]}: Tech Landmarks must be spread across quadrants`);
+    assert.ok(meanPairDist(map.relicSpawns) > 32, `${args[0]}: Relics must be spread across map`);
+
+    for (const obj of [...map.sacredSites, ...map.techLandmarks, ...map.relicSpawns]) {
+      let minSp = Infinity;
+      for (const sp of map.spawns) {
+        const d = Math.hypot(obj.tx - sp.tx, obj.tz - sp.tz);
+        if (d < minSp) minSp = d;
+      }
+      assert.ok(minSp >= 18, `${args[0]}: Victory/Landmark objective (${obj.tx},${obj.tz}) too close to spawn (${minSp.toFixed(1)}t)`);
+    }
+  }
+});
+
+// 95. Procedural Map Seed Variety Across Archetypes & Spawn Orientations
+test('Procedural Map Variety: distinct archetypes, spawn layouts & guaranteed connectivity across seeds', () => {
+  const seeds = [101, 202, 303, 404, 505, 606, 707, 808];
+  const riverArchs = new Set();
+  const spawnAngles = [];
+  for (const s of seeds) {
+    const map = generateMap('procedural', s, {
+      players: 2,
+      theme: 'megacity',
+      resources: 'abundant',
+      urbanDensity: 'dense',
+      waterLevel: 'rivers',
+    });
+    assert.ok(map.proceduralConfig?.archetype && map.proceduralConfig?.archetypeLabel, `Seed ${s} missing archetypeLabel`);
+    riverArchs.add(map.proceduralConfig.archetype);
+    const a = Math.atan2(map.spawns[1].tz - map.spawns[0].tz, map.spawns[1].tx - map.spawns[0].tx);
+    spawnAngles.push(a);
+
+    const pf = new Pathfinder(map);
+    const p = pf.findPath(map.spawns[0].tx, map.spawns[0].tz, map.spawns[1].tx, map.spawns[1].tz);
+    assert.ok(p && p.length >= 2, `Procedural seed ${s} (${map.proceduralConfig.archetype}) spawns must remain connected`);
+  }
+  assert.ok(riverArchs.size >= 3, `Expected >= 3 distinct river archetypes across seeds, got ${[...riverArchs].join(', ')}`);
+
+  let maxAngSpan = 0;
+  for (let i = 0; i < spawnAngles.length; i++) {
+    for (let j = i + 1; j < spawnAngles.length; j++) {
+      let diff = Math.abs(spawnAngles[i] - spawnAngles[j]);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      if (diff > maxAngSpan) maxAngSpan = diff;
+    }
+  }
+  assert.ok(maxAngSpan > 0.7, `Expected varied spawn orientations across seeds (max span=${(maxAngSpan * 57.3).toFixed(1)} deg)`);
+
+  const islandArchs = new Set();
+  const dryArchs = new Set();
+  for (const s of [111, 222, 333, 444, 555, 666]) {
+    islandArchs.add(generateProceduralMap({ seed: s, waterLevel: 'islands', previewOnly: true }).proceduralConfig.archetype);
+    dryArchs.add(generateProceduralMap({ seed: s, waterLevel: 'dry', previewOnly: true }).proceduralConfig.archetype);
+  }
+  assert.ok(islandArchs.size >= 2, `Expected >= 2 island archetypes, got ${[...islandArchs].join(', ')}`);
+  assert.ok(dryArchs.size >= 3, `Expected >= 3 dry archetypes, got ${[...dryArchs].join(', ')}`);
+});
+
+// 96. Wave 5 Living Cyberpunk Buildings, Entity Stats Inspector & 24-Light Renderer Scaling
+test('Wave 5 buildings (8 finite models), Entity Stats Inspector API & 24-light Renderer config', () => {
+  const wave5Ids = Object.keys(WAVE5_CITY_PROP_STATS);
+  assert.equal(wave5Ids.length, 8, `Expected 8 Wave 5 buildings, got ${wave5Ids.length}`);
+  const lib = buildCpuModels();
+  for (const id of wave5Ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts && Object.keys(model.parts).length >= 1, `Missing Wave 5 model in lib.props: ${id}`);
+  }
+
+  const sim = new Simulation(generateMap('rustbasin', 77), { enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const unit = sim.units.find((u) => u.team === 0);
+  const bInfo = getEntityInspectorData(sim, yard);
+  const uInfo = getEntityInspectorData(sim, unit);
+  assert.ok(bInfo && bInfo.stats?.length >= 3 && bInfo.description?.length > 10, 'Building inspector must return description & stats');
+  assert.ok(uInfo && uInfo.stats?.length >= 4 && uInfo.description?.length > 10, 'Unit inspector must return description & stats');
+
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.js'), 'utf8');
+  const shaderSrc = fs.readFileSync(path.join(rootDir, 'src/engine/shaders.js'), 'utf8');
+  assert.ok(/MAX_POINT_LIGHTS\s*=\s*24/.test(rendererSrc), 'Renderer must support MAX_POINT_LIGHTS = 24');
+  assert.ok(/uPointLightPosRad\[24\]/.test(shaderSrc), 'Shaders must declare 24 point lights');
 });
 
 console.log(`

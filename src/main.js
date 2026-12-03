@@ -1578,8 +1578,14 @@ function main() {
     superweapon_ready: '✦ SUPERWEAPON READY — [B] JUMP',
     insufficient_funds: '$ INSUFFICIENT FUNDS',
     relic_detected: '◆ SINGULARITY CORE DETECTED',
+    relic_picked_up: '◆ SINGULARITY CORE RECOVERED',
+    relic_dropped: '◆ SINGULARITY CORE DROPPED',
     relic_secured: '◆ SINGULARITY CORE SOCKETED',
     enemy_relic: '⚠ ENEMY SEIZED SINGULARITY CORE',
+    enemy_relic_socketed: '⚠ ENEMY SOCKETED SINGULARITY CORE',
+    relic_stolen: '◆ SINGULARITY CORE STOLEN',
+    relay_captured: '✦ SALVAGE RELAY CAPTURED',
+    harvester_under_attack: '⚠ HARVESTER UNDER ATTACK — [B] JUMP',
     cache_recovered: '◈ SUPPLY CACHE RECOVERED',
     tech_captured: '⚡ NEUTRAL TECH LANDMARK ONLINE',
     orbital_warning: '☄ ORBITAL DERELICT RE-ENTRY WARNING',
@@ -1673,6 +1679,13 @@ function main() {
           case 'wreckage_fire':
           case 'relic_pickup':
           case 'relic_alert':
+          case 'relic_dropped':
+          case 'relic_stolen':
+          case 'sacred_pulse':
+          case 'wall_upgrade':
+          case 'repair_weld':
+          case 'shield_break':
+          case 'relay_capture':
           case 'cache_pickup':
           case 'crate_alarm':
           case 'ion_thunder':

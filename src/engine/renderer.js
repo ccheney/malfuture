@@ -63,11 +63,26 @@ import {
   getUnitVeterancyStyle,
   getUnitStealthFade,
 } from './wave2Renderer.js';
+import { WAVE5_LIGHT_EMITTERS } from '../assets/cityPropsWave5.js';
 
 const SHADOW_RES = 2048;
 const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
-const MAX_POINT_LIGHTS = 8;
+const MAX_POINT_LIGHTS = 24;
 const MAX_PARTICLES = 900;
+
+const NON_BUILDING_PROP_TYPES = new Set([
+  'streetLamp',
+  'parkedCar',
+  'cyberFence',
+  'treeCluster',
+  'bushMoss',
+  'sporeFern',
+  'rockCrag',
+  'acidIslet',
+  'cyberCrateCluster',
+  'pipeBridge',
+]);
+const isCityBuildingProp = (type) => Boolean(type && !NON_BUILDING_PROP_TYPES.has(type));
 
 // AoE4-style unit-to-building visual scaling on the battlefield (sidebar UI icons keep 1.0x)
 const UNIT_VISUAL_SCALE = {
@@ -301,6 +316,7 @@ export class ComicRenderer {
     this.rootTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.fogTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.biomeTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.roadTex = createMapDataTexture(gl, MAP_SIZE * 2, MAP_SIZE * 2, gl.LINEAR);
     this.influenceTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.snowTrackSize = 256;
     this.snowTrackTex = createTexture2D(
@@ -334,6 +350,7 @@ export class ComicRenderer {
     this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._biomePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
+    this._roadPixels = new Uint8Array(MAP_SIZE * 2 * MAP_SIZE * 2 * 4);
     this._influencePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     // Default fog to fully visible until sim provides fog array
     for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
@@ -774,6 +791,8 @@ export class ComicRenderer {
       const chunks = [];
       let totalIndex = 0;
       const instData = new Float32Array(list.length * 8);
+      const propScaleMult = isCityBuildingProp(type) ? 1.20 : 1.0;
+      const heightScale = isCityBuildingProp(type) ? 1.18 : 1.0;
       for (const bucket of chunkMap.values()) {
         const cProps = bucket.props;
         const cData = new Float32Array(cProps.length * 8);
@@ -782,7 +801,7 @@ export class ComicRenderer {
           const wx = p.x ?? 0;
           const wz = p.z ?? 0;
           const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
-          const scale = p.state === 'destroyed' ? 0.0 : (p.scale ?? 1.0);
+          const scale = p.state === 'destroyed' ? 0.0 : ((p.scale ?? 1.0) * propScaleMult);
           const yaw = p.yaw ?? 0;
           const seed = p.seed ?? ((totalIndex * 0.61803398875 + wx * 0.13 + wz * 0.07) % 100);
           const o = i * 8;
@@ -816,6 +835,8 @@ export class ComicRenderer {
       if (parts.length > 0) {
         this._propBatches.push({
           type,
+          scaleMult: propScaleMult,
+          heightScale,
           count: list.length,
           visibleCount: 0,
           vbo,
@@ -847,6 +868,7 @@ export class ComicRenderer {
       const batch = this._propBatches[b];
       const chunks = batch.chunks;
       if (!chunks) continue;
+      const scaleMult = batch.scaleMult ?? 1.0;
 
       let dirty = false;
       for (let c = 0; c < chunks.length; c++) {
@@ -859,7 +881,7 @@ export class ComicRenderer {
           const wx = p.x ?? 0;
           const wy = p.y ?? 0;
           const wz = p.z ?? 0;
-          const sc = p.state === 'destroyed' ? 0.0 : (p.scale ?? 1.0);
+          const sc = p.state === 'destroyed' ? 0.0 : ((p.scale ?? 1.0) * scaleMult);
           const yaw = p.yaw ?? 0;
           if (
             data[o] !== wx ||
@@ -1337,14 +1359,17 @@ export class ComicRenderer {
       gl.deleteTexture(this.rootTex);
       gl.deleteTexture(this.fogTex);
       gl.deleteTexture(this.biomeTex);
+      if (this.roadTex) gl.deleteTexture(this.roadTex);
       gl.deleteTexture(this.influenceTex);
       this.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this.biomeTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+      this.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR);
       this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this._rootPixels = new Uint8Array(size * size * 4);
       this._fogPixels = new Uint8Array(size * size * 4);
       this._biomePixels = new Uint8Array(size * size * 4);
+      this._roadPixels = new Uint8Array(size * 2 * size * 2 * 4);
       this._influencePixels = new Uint8Array(size * size * 4);
       for (let i = 0; i < size * size; i++) {
         this._fogPixels[i * 4] = 255;
@@ -1381,9 +1406,14 @@ export class ComicRenderer {
         }
       }
       this._uploadMapTex(this.biomeTex, bPix, size, size);
+      this._buildAndUploadRoadTex(biomes, size);
     } else if (bPix) {
       bPix.fill(0);
       this._uploadMapTex(this.biomeTex, bPix, size, size);
+      if (this._roadPixels && this.roadTex) {
+        this._roadPixels.fill(0);
+        this._uploadMapTex(this.roadTex, this._roadPixels, size * 2, size * 2);
+      }
     }
 
     this._lastFogVersion = -1;
@@ -1440,6 +1470,237 @@ export class ComicRenderer {
 
   setMap(map) {
     return this.initMap(map);
+  }
+
+  _buildAndUploadRoadTex(biomes, size) {
+    if (!this.roadTex || !this._roadPixels || !biomes) return;
+    const W = size * 2;
+    const N = W * W;
+    const rawMask = new Uint8Array(N);
+    for (let tz = 0; tz < size; tz++) {
+      const bRow = tz * size;
+      const sz0 = tz * 2;
+      for (let tx = 0; tx < size; tx++) {
+        if (biomes[bRow + tx] === 2) {
+          const sx0 = tx * 2;
+          rawMask[sz0 * W + sx0] = 1;
+          rawMask[sz0 * W + sx0 + 1] = 1;
+          rawMask[(sz0 + 1) * W + sx0] = 1;
+          rawMask[(sz0 + 1) * W + sx0 + 1] = 1;
+        }
+      }
+    }
+
+    // Gentle 1-subcell diagonal & inside-corner bevel so 45-deg roads & turns have smooth curbs
+    const mask = new Uint8Array(rawMask);
+    for (let z = 1; z < W - 1; z++) {
+      const row = z * W;
+      for (let x = 1; x < W - 1; x++) {
+        const i = row + x;
+        if (rawMask[i]) continue;
+        const n = rawMask[i - W];
+        const s = rawMask[i + W];
+        const w = rawMask[i - 1];
+        const e = rawMask[i + 1];
+        const cCount = n + s + w + e;
+        if (
+          cCount >= 3 ||
+          (n && w && !rawMask[i - W - 1]) ||
+          (n && e && !rawMask[i - W + 1]) ||
+          (s && w && !rawMask[i + W - 1]) ||
+          (s && e && !rawMask[i + W + 1])
+        ) {
+          mask[i] = 1;
+        }
+      }
+    }
+
+    // Two-pass 2D Chamfer Euclidean distance transform (in world units, 1 subcell = 1.0 world unit)
+    const INF = 1e6;
+    const SQ2 = Math.SQRT2;
+    const distIn = new Float32Array(N);
+    const distOut = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      if (mask[i]) {
+        distIn[i] = INF;
+        distOut[i] = 0;
+      } else {
+        distIn[i] = 0;
+        distOut[i] = INF;
+      }
+    }
+    const runChamfer = (arr) => {
+      for (let z = 1; z < W - 1; z++) {
+        const row = z * W;
+        for (let x = 1; x < W - 1; x++) {
+          const i = row + x;
+          let v = arr[i];
+          if (v === 0) continue;
+          const a = arr[i - 1] + 1;
+          const b = arr[i - W] + 1;
+          const c = arr[i - W - 1] + SQ2;
+          const d = arr[i - W + 1] + SQ2;
+          if (a < v) v = a;
+          if (b < v) v = b;
+          if (c < v) v = c;
+          if (d < v) v = d;
+          arr[i] = v;
+        }
+      }
+      for (let z = W - 2; z >= 1; z--) {
+        const row = z * W;
+        for (let x = W - 2; x >= 1; x--) {
+          const i = row + x;
+          let v = arr[i];
+          if (v === 0) continue;
+          const a = arr[i + 1] + 1;
+          const b = arr[i + W] + 1;
+          const c = arr[i + W + 1] + SQ2;
+          const d = arr[i + W - 1] + SQ2;
+          if (a < v) v = a;
+          if (b < v) v = b;
+          if (c < v) v = c;
+          if (d < v) v = d;
+          arr[i] = v;
+        }
+      }
+    };
+    runChamfer(distIn);
+    runChamfer(distOut);
+
+    // Measure corridor orientation & signed lateral offset along 4 principal road axes
+    const axisArr = new Int8Array(N);
+    axisArr.fill(-1);
+    const spanArr = new Float32Array(N);
+    const offsetArr = new Float32Array(N);
+    const pureCorridor = new Uint8Array(N);
+
+    const marchDist = (x0, z0, dx, dz, stepLen) => {
+      let s = 1;
+      while (s <= 10) {
+        const nx = x0 + dx * s;
+        const nz = z0 + dz * s;
+        if (nx < 0 || nx >= W || nz < 0 || nz >= W || !mask[nz * W + nx]) {
+          return (s - 0.5) * stepLen;
+        }
+        s++;
+      }
+      return 10.5 * stepLen;
+    };
+
+    for (let z = 0; z < W; z++) {
+      for (let x = 0; x < W; x++) {
+        const i = z * W + x;
+        if (!mask[i]) continue;
+        // Axis 0: N/S road (lateral E/W)
+        const dE = marchDist(x, z, 1, 0, 1.0);
+        const dW = marchDist(x, z, -1, 0, 1.0);
+        const sp0 = dE + dW;
+        // Axis 1: E/W road (lateral N/S)
+        const dS = marchDist(x, z, 0, 1, 1.0);
+        const dN = marchDist(x, z, 0, -1, 1.0);
+        const sp1 = dN + dS;
+        // Axis 2: NW-SE road (lateral NE-SW)
+        const dNE = marchDist(x, z, 1, -1, SQ2);
+        const dSW = marchDist(x, z, -1, 1, SQ2);
+        const sp2 = dNE + dSW;
+        // Axis 3: NE-SW road (lateral NW-SE)
+        const dSE = marchDist(x, z, 1, 1, SQ2);
+        const dNW = marchDist(x, z, -1, -1, SQ2);
+        const sp3 = dSE + dNW;
+
+        const spans = [sp0, sp1, sp2, sp3];
+        const offs = [
+          (dW - dE) * 0.5,
+          (dN - dS) * 0.5,
+          (dSW - dNE) * 0.5,
+          (dNW - dSE) * 0.5,
+        ];
+
+        let best = 0;
+        let second = Infinity;
+        for (let k = 1; k < 4; k++) {
+          if (spans[k] < spans[best]) best = k;
+        }
+        for (let k = 0; k < 4; k++) {
+          if (k !== best && spans[k] < second) second = spans[k];
+        }
+        const minSpan = spans[best];
+        axisArr[i] = best;
+        spanArr[i] = minSpan;
+        offsetArr[i] = offs[best];
+        if (minSpan >= 2.2 && minSpan <= 7.2 && second >= minSpan * 1.45) {
+          pureCorridor[i] = 1;
+        }
+      }
+    }
+
+    // Corridor valid ONLY when nearby asphalt subcells share the same axis (zero intersection smear)
+    const corridorMask = new Float32Array(N);
+    for (let z = 0; z < W; z++) {
+      for (let x = 0; x < W; x++) {
+        const i = z * W + x;
+        if (!pureCorridor[i]) continue;
+        const myAxis = axisArr[i];
+        let consistent = true;
+        for (let dz = -2; dz <= 2 && consistent; dz++) {
+          const nz = z + dz;
+          if (nz < 0 || nz >= W) continue;
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= W) continue;
+            const ni = nz * W + nx;
+            if (mask[ni] && (!pureCorridor[ni] || axisArr[ni] !== myAxis)) {
+              consistent = false;
+              break;
+            }
+          }
+        }
+        if (consistent) corridorMask[i] = 1.0;
+      }
+    }
+
+    // Light 1-step smooth on corridor intensity so centerlines taper before junctions
+    const corridorBlur = new Float32Array(N);
+    for (let z = 0; z < W; z++) {
+      for (let x = 0; x < W; x++) {
+        const i = z * W + x;
+        if (!mask[i]) continue;
+        const myAxis = axisArr[i];
+        let sum = 0;
+        let cnt = 0;
+        for (let dz = -1; dz <= 1; dz++) {
+          const nz = z + dz;
+          if (nz < 0 || nz >= W) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= W) continue;
+            const ni = nz * W + nx;
+            if (mask[ni] && axisArr[ni] === myAxis) {
+              sum += corridorMask[ni];
+              cnt++;
+            }
+          }
+        }
+        corridorBlur[i] = cnt > 0 ? sum / cnt : 0;
+      }
+    }
+
+    const out = this._roadPixels;
+    for (let i = 0; i < N; i++) {
+      const sdf = mask[i] ? (distIn[i] - 0.5) : -(distOut[i] - 0.5);
+      const r = clamp(Math.round((sdf / 12.0 + 0.5) * 255), 0, 255);
+      const g = mask[i] ? clamp(Math.round((offsetArr[i] / 8.0 + 0.5) * 255), 0, 255) : 128;
+      const b = Math.round(clamp(corridorBlur[i], 0, 1) * 255);
+      const a = axisArr[i] >= 0 ? Math.round((axisArr[i] / 3.0) * 255) : 0;
+      const o = i * 4;
+      out[o] = r;
+      out[o + 1] = g;
+      out[o + 2] = b;
+      out[o + 3] = a;
+    }
+
+    this._uploadMapTex(this.roadTex, out, W, W);
   }
 
   _syncDynamicTerrain(sim) {
@@ -2104,12 +2365,103 @@ export class ComicRenderer {
       }
     }
 
-    // Priority 2: brightest crystal clusters closest to camera target
+    const cx = camera.targetX;
+    const cz = camera.targetZ;
+    const nightBoost = 1.0 + (this._envUniforms?.night || 0) * 0.72 + (this._envUniforms?.wetness || 0) * 0.25;
+
+    // Priority 2: Illuminated player buildings near camera
+    const bldgs = sim?.buildings || [];
+    const bldgLights = [];
+    for (let i = 0; i < bldgs.length; i++) {
+      const b = bldgs[i];
+      if (!b || b.hp <= 0 || b.poweredOff) continue;
+      if (!this._isWorldVisible(sim, b.x, b.z)) continue;
+      const d2 = (b.x - cx) * (b.x - cx) + (b.z - cz) * (b.z - cz);
+      if (d2 > 54 * 54) continue;
+      let spec = null;
+      if (b.type === 'yard') spec = { r: 1.0, g: 0.78, b: 0.34, rad: 15.0, y: 4.5, int: 0.85 };
+      else if (b.type === 'power' || b.type === 'reactor' || b.type === 'geotap') spec = { r: 0.28, g: 0.96, b: 1.0, rad: 12.5, y: 3.4, int: 0.85 };
+      else if (b.type === 'refinery') spec = { r: 0.36, g: 1.0, b: 0.56, rad: 12.0, y: 3.2, int: 0.72 };
+      else if (b.type === 'obelisk' || b.type === 'emptower' || b.type === 'aegis_dome') spec = { r: 0.55, g: 0.72, b: 1.0, rad: 13.0, y: 4.2, int: 0.90 };
+      else if (b.type === 'wonder' || b.type === 'superweapon') spec = { r: 1.0, g: 0.54, b: 0.22, rad: 18.0, y: 6.0, int: 1.15 };
+      if (spec) bldgLights.push({ ...spec, x: b.x, y: (b.y ?? 0) + spec.y, z: b.z, d2 });
+    }
+    bldgLights.sort((a, b) => a.d2 - b.d2);
+    for (let i = 0; i < bldgLights.length && count < 11; i++) {
+      const bl = bldgLights[i];
+      pushLight(bl.x, bl.y, bl.z, bl.rad, bl.r, bl.g, bl.b, bl.int * nightBoost);
+    }
+
+    // Priority 3: Active map objectives & hazards near camera
+    const objLights = [];
+    for (const r of (sim?.relics?.relics || [])) {
+      if (!r || r.socketBuildingId) continue;
+      if (!this._isWorldVisible(sim, r.x, r.z)) continue;
+      const d2 = (r.x - cx) ** 2 + (r.z - cz) ** 2;
+      if (d2 < 56 * 56) objLights.push({ x: r.x, y: (r.y ?? 0) + 1.8, z: r.z, rad: 12.5, r: 0.30, g: 0.96, b: 1.0, int: 1.0, d2 });
+    }
+    for (const s of (sim?.worldMechanics?.sacredSites || [])) {
+      if (!s || !this._isWorldVisible(sim, s.x, s.z)) continue;
+      const d2 = (s.x - cx) ** 2 + (s.z - cz) ** 2;
+      if (d2 < 56 * 56) objLights.push({ x: s.x, y: (s.y ?? 0) + 2.4, z: s.z, rad: 13.5, r: 1.0, g: 0.78, b: 0.28, int: 0.95, d2 });
+    }
+    for (const gv of (sim?.hazards?.geoVents || [])) {
+      if (!gv || !this._isWorldVisible(sim, gv.x, gv.z)) continue;
+      const d2 = (gv.x - cx) ** 2 + (gv.z - cz) ** 2;
+      if (d2 < 48 * 48) objLights.push({ x: gv.x, y: (gv.y ?? 0) + 1.2, z: gv.z, rad: 11.0, r: 1.0, g: 0.44, b: 0.14, int: 0.85, d2 });
+    }
+    for (const cl of (sim?.hazards?.cryoLeaks || [])) {
+      if (!cl || !this._isWorldVisible(sim, cl.x, cl.z)) continue;
+      const d2 = (cl.x - cx) ** 2 + (cl.z - cz) ** 2;
+      if (d2 < 48 * 48) objLights.push({ x: cl.x, y: (cl.y ?? 0) + 1.0, z: cl.z, rad: 10.0, r: 0.34, g: 0.88, b: 1.0, int: 0.78, d2 });
+    }
+    for (const st of (sim?.hazards?.streetTransformers || [])) {
+      if (!st || st.destroyed || !this._isWorldVisible(sim, st.x, st.z)) continue;
+      const d2 = (st.x - cx) ** 2 + (st.z - cz) ** 2;
+      if (d2 < 48 * 48) objLights.push({ x: st.x, y: (st.y ?? 0) + 1.8, z: st.z, rad: 10.5, r: 0.35, g: 0.82, b: 1.0, int: 0.82, d2 });
+    }
+    objLights.sort((a, b) => a.d2 - b.d2);
+    for (let i = 0; i < objLights.length && count < 15; i++) {
+      const ol = objLights[i];
+      pushLight(ol.x, ol.y, ol.z, ol.rad, ol.r, ol.g, ol.b, ol.int * nightBoost);
+    }
+
+    // Priority 4: Glowing city architecture, street lamps & neon bazaars
+    const cityPropLights = [];
+    const sProps = this.staticProps || [];
+    const CITY_LIGHT_SPECS = {
+      ...WAVE5_LIGHT_EMITTERS,
+      streetLamp:         { r: 1.00, g: 0.78, b: 0.38, rad: 10.5, y: 2.3, intensity: 0.82 },
+      holoBillboard:      { r: 0.30, g: 0.94, b: 1.00, rad: 10.5, y: 2.2, intensity: 0.78 },
+      neonBillboardStack: { r: 1.00, g: 0.42, b: 0.78, rad: 12.0, y: 3.0, intensity: 0.85 },
+      holoMall:           { r: 0.34, g: 0.88, b: 1.00, rad: 13.0, y: 3.0, intensity: 0.75 },
+      vertSignTower:      { r: 1.00, g: 0.56, b: 0.24, rad: 12.5, y: 3.6, intensity: 0.76 },
+      nightMarketBazaar:  { r: 1.00, g: 0.72, b: 0.26, rad: 11.5, y: 1.6, intensity: 0.88 },
+      holoMonument:       { r: 0.32, g: 0.94, b: 1.00, rad: 11.5, y: 2.5, intensity: 0.80 },
+      ramenArcade:        { r: 1.00, g: 0.62, b: 0.25, rad: 11.0, y: 1.8, intensity: 0.80 },
+      transitArcade:      { r: 0.35, g: 0.88, b: 1.00, rad: 11.5, y: 2.0, intensity: 0.76 },
+    };
+    const pStride = Math.max(1, Math.floor(sProps.length / 420));
+    for (let i = 0; i < sProps.length && cityPropLights.length < 40; i += pStride) {
+      const p = sProps[i];
+      if (!p || p.state === 'destroyed') continue;
+      const spec = CITY_LIGHT_SPECS[p.type];
+      if (!spec) continue;
+      const d2 = (p.x - cx) * (p.x - cx) + (p.z - cz) * (p.z - cz);
+      if (d2 > 46 * 46) continue;
+      if (!this._isWorldVisible(sim, p.x, p.z)) continue;
+      cityPropLights.push({ ...spec, x: p.x, y: (p.y ?? 0) + spec.y, z: p.z, d2 });
+    }
+    cityPropLights.sort((a, b) => a.d2 - b.d2);
+    for (let i = 0; i < cityPropLights.length && count < MAX_POINT_LIGHTS - 4; i++) {
+      const cl = cityPropLights[i];
+      pushLight(cl.x, cl.y, cl.z, cl.rad, cl.r, cl.g, cl.b, cl.intensity * nightBoost);
+    }
+
+    // Priority 5: Brightest crystal clusters closest to camera target
     const addCrystalLights = (buf, bufCount) => {
       if (bufCount <= 0 || count >= MAX_POINT_LIGHTS) return;
       const candidates = [];
-      const cx = camera.targetX;
-      const cz = camera.targetZ;
       const step = Math.max(1, Math.floor(bufCount / 40));
       for (let i = 0; i < bufCount; i += step) {
         const o = i * 8;
@@ -2127,7 +2479,7 @@ export class ComicRenderer {
       for (let i = 0; i < candidates.length && count < MAX_POINT_LIGHTS; i++) {
         const k = candidates[i];
         const c = k.type > 0.5 ? PALETTE.vitrix.voltaicGlow : PALETTE.vitrix.viridianGlow;
-        pushLight(k.wx, k.wy + 1.0, k.wz, 6.2 + k.scale * 2.2, c[0], c[1], c[2], 0.38 * k.scale);
+        pushLight(k.wx, k.wy + 1.0, k.wz, 6.2 + k.scale * 2.2, c[0], c[1], c[2], 0.42 * k.scale * nightBoost);
       }
     };
     addCrystalLights(this._voltaicInstData, this.voltaicInstCount);
@@ -2514,7 +2866,11 @@ export class ComicRenderer {
 
       const wy = b.y ?? this.sampleTerrainHeight(wx, wz);
       const buildProg = b.buildProgress ?? (b.built === false ? 0.5 : 1.0);
-      const scaleY = buildProg < 1.0 ? 0.14 + 0.86 * buildProg : 1.0;
+      const baseScaleY = buildProg < 1.0 ? 0.14 + 0.86 * buildProg : 1.0;
+      const isWallB = Boolean(def.isWall);
+      const bSx = isWallB ? 1.0 : 1.20;
+      const bSy = baseScaleY * (isWallB ? 1.25 : 1.32);
+      const bSz = isWallB ? 1.0 : 1.20;
 
       drawList.push({
         entity: b,
@@ -2526,9 +2882,9 @@ export class ComicRenderer {
         wy,
         wz,
         yaw: b.yaw || 0,
-        sx: 1,
-        sy: scaleY,
-        sz: 1,
+        sx: bSx,
+        sy: bSy,
+        sz: bSz,
         objectId: encodeObjectId(objCounter++),
         factionColors: this._getEntityTeamColors(sim, b),
         emissiveBoost: buildProg < 1.0
@@ -2764,6 +3120,9 @@ export class ComicRenderer {
         const batch = this._propBatches[i];
         const drawCount = batch.visibleCount ?? batch.count;
         if (!batch.castShadow || drawCount <= 0) continue;
+        if (iProg._uniforms.uPropHeightScale) {
+          gl.uniform1f(iProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);
+        }
         for (let p = 0; p < batch.parts.length; p++) {
           const part = batch.parts[p];
           gl.bindVertexArray(part.vao);
@@ -2773,6 +3132,7 @@ export class ComicRenderer {
         }
       }
 
+      if (iProg._uniforms.uPropHeightScale) gl.uniform1f(iProg._uniforms.uPropHeightScale, 1.0);
       for (const key of ['hoverCar', 'groundCar']) {
         const batch = this._ambientBatches[key];
         if (!batch || !batch.castShadow || batch.count <= 0) continue;
@@ -2858,6 +3218,11 @@ export class ComicRenderer {
         gl.activeTexture(gl.TEXTURE8);
         gl.bindTexture(gl.TEXTURE_2D, this.snowTrackTex);
         if (tProg._uniforms.uSnowTrackTex) gl.uniform1i(tProg._uniforms.uSnowTrackTex, 8);
+      }
+      if (this.roadTex) {
+        gl.activeTexture(gl.TEXTURE9);
+        gl.bindTexture(gl.TEXTURE_2D, this.roadTex);
+        if (tProg._uniforms.uRoadTex) gl.uniform1i(tProg._uniforms.uRoadTex, 9);
       }
 
       let showInfluence = 0.0;
@@ -2980,6 +3345,9 @@ export class ComicRenderer {
         const batch = this._propBatches[i];
         const drawCount = batch.visibleCount ?? batch.count;
         if (drawCount <= 0) continue;
+        if (pProg._uniforms.uPropHeightScale) {
+          gl.uniform1f(pProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);
+        }
         for (let p = 0; p < batch.parts.length; p++) {
           const part = batch.parts[p];
           gl.bindVertexArray(part.vao);
@@ -2989,6 +3357,7 @@ export class ComicRenderer {
         }
       }
 
+      if (pProg._uniforms.uPropHeightScale) gl.uniform1f(pProg._uniforms.uPropHeightScale, 1.0);
       for (const key of ['hoverCar', 'groundCar', 'civilian']) {
         const batch = this._ambientBatches[key];
         if (!batch || batch.count <= 0) continue;
@@ -5715,6 +6084,7 @@ export class ComicRenderer {
     if (this.rootTex) gl.deleteTexture(this.rootTex);
     if (this.fogTex) gl.deleteTexture(this.fogTex);
     if (this.biomeTex) gl.deleteTexture(this.biomeTex);
+    if (this.roadTex) gl.deleteTexture(this.roadTex);
     if (this.influenceTex) gl.deleteTexture(this.influenceTex);
     if (this.snowTrackTex) gl.deleteTexture(this.snowTrackTex);
     if (this._crystalInstVbo) gl.deleteBuffer(this._crystalInstVbo);

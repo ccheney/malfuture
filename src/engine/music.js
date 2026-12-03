@@ -401,6 +401,106 @@ export const SOUNDTRACK_CATALOG = {
       tag: 'Deep Horizon',
       available: true,
     },
+    'neon-solstice': {
+      id: 'neon-solstice',
+      title: 'Neon Solstice',
+      url: './assets/music/neon-solstice.mp3',
+      bpm: 56,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Midnight Drift',
+      available: true,
+    },
+    'velvet-megaplex': {
+      id: 'velvet-megaplex',
+      title: 'Velvet Megaplex',
+      url: './assets/music/velvet-megaplex.mp3',
+      bpm: 58,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Soft Skyline',
+      available: true,
+    },
+    'cobalt-drizzle': {
+      id: 'cobalt-drizzle',
+      title: 'Cobalt Drizzle',
+      url: './assets/music/cobalt-drizzle.mp3',
+      bpm: 60,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Rain Echo',
+      available: true,
+    },
+    'azure-overpass': {
+      id: 'azure-overpass',
+      title: 'Azure Overpass',
+      url: './assets/music/azure-overpass.mp3',
+      bpm: 58,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Mist Highway',
+      available: true,
+    },
+    'crystal-zenith': {
+      id: 'crystal-zenith',
+      title: 'Crystal Zenith',
+      url: './assets/music/crystal-zenith.mp3',
+      bpm: 62,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Glass Horizon',
+      available: true,
+    },
+    'prism-stillness': {
+      id: 'prism-stillness',
+      title: 'Prism Stillness',
+      url: './assets/music/prism-stillness.mp3',
+      bpm: 54,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Vitrix Air',
+      available: true,
+    },
+    'copper-horizon': {
+      id: 'copper-horizon',
+      title: 'Copper Horizon',
+      url: './assets/music/copper-horizon.mp3',
+      bpm: 56,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Warm Dusk',
+      available: true,
+    },
+    'sunken-garden': {
+      id: 'sunken-garden',
+      title: 'Sunken Garden',
+      url: './assets/music/sunken-garden.mp3',
+      bpm: 60,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Bio Canopy',
+      available: true,
+    },
+    'deep-telemetry': {
+      id: 'deep-telemetry',
+      title: 'Deep Telemetry',
+      url: './assets/music/deep-telemetry.mp3',
+      bpm: 52,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Orbital Still',
+      available: true,
+    },
+    'low-orbit-calm': {
+      id: 'low-orbit-calm',
+      title: 'Low Orbit Calm',
+      url: './assets/music/low-orbit-calm.mp3',
+      bpm: 54,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Zero-G Haze',
+      available: true,
+    },
   },
   maps: {
     // 2P maps
@@ -787,8 +887,11 @@ export class MusicEngine {
   }
 
   _resolveAllTracksPool() {
-    const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
-    const ids = allAvail.map((t) => t.id);
+    // Only calm/ambient tracks belong in the jukebox shuffle list; battle/cataclysm tracks play strictly in combat
+    const calmAvail = Object.values(TRACK_MAP).filter(
+      (t) => t && t.available !== false && t.mood === 'ambient'
+    );
+    const ids = calmAvail.map((t) => t.id);
     if (ids.length <= 1) return ids;
     const recentSet = new Set(this._loadRecentTracks());
     if (this._currentTrackId) recentSet.add(this._currentTrackId);
@@ -804,15 +907,16 @@ export class MusicEngine {
   }
 
   getCatalog() {
-    const order = { ambient: 0, battle: 1, cataclysm: 2 };
+    // Expose only calm/ambient tracks to the player jukebox; battle music plays strictly in battle
     return Object.values(TRACK_MAP)
-      .filter((t) => t && t.available !== false)
+      .filter((t) => t && t.available !== false && t.mood === 'ambient')
       .slice()
-      .sort((a, b) => (order[a.mood] ?? 9) - (order[b.mood] ?? 9) || a.title.localeCompare(b.title))
+      .sort((a, b) => a.title.localeCompare(b.title))
       .map((t) => ({
         id: t.id,
         title: t.title,
         mood: t.mood,
+        beatless: Boolean(t.beatless),
         bpm: t.bpm,
         tag: t.tag,
       }));
@@ -889,10 +993,13 @@ export class MusicEngine {
       return;
     }
 
+    if (isMatchStart) {
+      this._resetAllTracksBag();
+    }
     const bag = this._resetShuffleBag(this.mode);
     const targetId = bag[0];
-    if (targetId && targetId !== this._currentTrackId) {
-      this._switchToTrack(targetId, immediate);
+    if (targetId && (isMatchStart || targetId !== this._currentTrackId)) {
+      this._switchToTrack(targetId, immediate, isMatchStart);
     }
   }
 
@@ -920,6 +1027,7 @@ export class MusicEngine {
   playTrack(trackId, { manual = true, immediate = false } = {}) {
     const track = TRACK_MAP[trackId];
     if (!track || track.available === false) return false;
+    if (manual && track.mood !== 'ambient') return false;
     this.manualMode = Boolean(manual);
     this._clearErrorRetryTimer();
     if (!this._allTracksBag || this._allTracksBag.length === 0) {
@@ -939,9 +1047,30 @@ export class MusicEngine {
   }
 
   _stepAllTracks(dir = 1) {
+    // During active combat in Auto-Mood mode, skip within combat tracks; otherwise strictly shuffle calm ambient tracks
+    if (!this.manualMode && (this.mode === 'battle' || this.mode === 'cataclysm')) {
+      this._shuffleBag = (this._shuffleBag || []).filter((id) => {
+        const t = TRACK_MAP[id];
+        return Boolean(t && t.available !== false && (t.mood === 'battle' || t.mood === 'cataclysm'));
+      });
+      if (this._shuffleBag.length === 0) this._resetShuffleBag(this.mode);
+      if (this._shuffleBag.length === 0) return;
+      const curIdx = this._shuffleBag.indexOf(this._currentTrackId);
+      let nextIdx = (curIdx >= 0 ? curIdx : this._poolIndex) + dir;
+      if (nextIdx >= this._shuffleBag.length) {
+        this._resetShuffleBag(this.mode);
+        nextIdx = 0;
+      } else if (nextIdx < 0) {
+        nextIdx = this._shuffleBag.length - 1;
+      }
+      this._poolIndex = nextIdx;
+      this._switchToTrack(this._shuffleBag[this._poolIndex], false, true);
+      return;
+    }
+
     this._allTracksBag = (this._allTracksBag || []).filter((id) => {
       const t = TRACK_MAP[id];
-      return Boolean(t && t.available !== false);
+      return Boolean(t && t.available !== false && t.mood === 'ambient');
     });
     if (this._allTracksBag.length === 0) {
       this._resetAllTracksBag();
@@ -1230,7 +1359,7 @@ export class MusicEngine {
       mode: this.mode,
       manualMode: this.manualMode,
       trackMood: track ? track.mood : this.mode,
-      totalTracks: Object.values(TRACK_MAP).filter((t) => t && t.available !== false).length,
+      totalTracks: Object.values(TRACK_MAP).filter((t) => t && t.available !== false && t.mood === 'ambient').length,
       mapId: this.mapId,
       factionId: this.factionId,
       trackId: this._currentTrackId,

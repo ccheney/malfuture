@@ -34,19 +34,31 @@ export const EXPANSION_SFX_MANIFEST = {
     postEndGapSec: 0.4,
   },
   relic_pickup: {
-    urls: ['./assets/sfx/relic_pickup.mp3'],
+    urls: [
+      './assets/sfx/relic_pickup.mp3',
+      './assets/sfx/relic_pickup_v2.mp3',
+      './assets/sfx/relic_pickup_v3.mp3',
+    ],
     gain: 0.74,
     jitter: 0.02,
     maxConcurrent: 2,
   },
   relic_alert: {
-    urls: ['./assets/sfx/relic_alert.mp3'],
+    urls: [
+      './assets/sfx/relic_alert.mp3',
+      './assets/sfx/relic_alert_v2.mp3',
+      './assets/sfx/relic_alert_v3.mp3',
+    ],
     gain: 0.68,
     jitter: 0.02,
     maxConcurrent: 1,
   },
   cache_pickup: {
-    urls: ['./assets/sfx/cache_pickup.mp3'],
+    urls: [
+      './assets/sfx/cache_pickup.mp3',
+      './assets/sfx/cache_pickup_v2.mp3',
+      './assets/sfx/cache_pickup_v3.mp3',
+    ],
     gain: 0.70,
     jitter: 0.03,
     maxConcurrent: 2,
@@ -58,7 +70,11 @@ export const EXPANSION_SFX_MANIFEST = {
     maxConcurrent: 1,
   },
   ion_thunder: {
-    urls: ['./assets/sfx/ion_thunder.mp3'],
+    urls: [
+      './assets/sfx/ion_thunder.mp3',
+      './assets/sfx/ion_thunder_v2.mp3',
+      './assets/sfx/ion_thunder_v3.mp3',
+    ],
     gain: 0.76,
     jitter: 0.05,
     maxConcurrent: 2,
@@ -70,7 +86,11 @@ export const EXPANSION_SFX_MANIFEST = {
     maxConcurrent: 1,
   },
   bridge_collapse: {
-    urls: ['./assets/sfx/bridge_collapse.mp3'],
+    urls: [
+      './assets/sfx/bridge_collapse.mp3',
+      './assets/sfx/bridge_collapse_v2.mp3',
+      './assets/sfx/bridge_collapse_v3.mp3',
+    ],
     gain: 0.82,
     jitter: 0.04,
     maxConcurrent: 2,

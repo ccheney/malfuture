@@ -57,6 +57,7 @@ import { SleeperSystem } from './sleeperSystem.js';
 import { HazardSystem } from './hazardSystem.js';
 import { StrategySystem } from './strategySystem.js';
 import { WAVE4_CITY_PROP_STATS } from '../assets/cityPropsWave4.js';
+import { WAVE5_CITY_PROP_STATS } from '../assets/cityPropsWave5.js';
 
 export const HARV_STATE = {
   SEEK_CRYSTAL: 'SEEK_CRYSTAL',
@@ -140,6 +141,7 @@ const PROP_SPECS = {
   cyberFence:       { hp: 85,  radius: 0.9,  footprint: 1, explosive: false },
   streetLamp:       { hp: 85,  radius: 0.9,  footprint: 1, explosive: false },
   ...WAVE4_CITY_PROP_STATS,
+  ...WAVE5_CITY_PROP_STATS,
 };
 
 function createTeamState(id, factionId, meta = {}) {
@@ -1760,7 +1762,7 @@ export class Simulation {
         nextTz,
         laneOffset,
         speed: rng.range(3.2, 5.8),
-        scale: rng.range(0.84, 1.12),
+        scale: rng.range(1.18, 1.48),
         colorStyle: rng.int(0, 9),
         alive: true,
         respawnTimer: 0,
@@ -5102,7 +5104,10 @@ export class Simulation {
               maxLife: 1.8,
             });
             this.pushAlert('capture', `SALVAGE RELAY ONLINE (+${SALVAGE_RELAY_RATE} ALLOY/s, +${SALVAGE_RELAY_VTX_RATE} VTX/s)`, node.x, node.z, 0);
-            this.pushAudioEvent('capture', { x: node.x, z: node.z, team: 0 });
+            this.pushAudioEvent('relay_capture', { x: node.x, z: node.z, team: soleTeam });
+            if (soleTeam === (this.localTeam ?? 0) && this._simInitialized) {
+              this.pushAlertPing('capture', node.x, node.z, 'SALVAGE RELAY CAPTURED', 'relay_captured');
+            }
           } else if (prevOwner === 0) {
             this.popups.push({
               text: 'RELAY LOST',
@@ -7901,7 +7906,11 @@ export class Simulation {
     if (unit.team === lt && !meta.isRadiation) {
       this.pushAlert('attack', 'UNDER ATTACK!', unit.x, unit.z, lt);
       if (this._simInitialized) {
-        this.pushAlertPing('unit_attack', unit.x, unit.z, 'UNIT UNDER ATTACK', 'unit_under_attack');
+        if (unit.type === 'harvester') {
+          this.pushAlertPing('unit_attack', unit.x, unit.z, 'HARVESTER UNDER ATTACK', 'harvester_under_attack');
+        } else {
+          this.pushAlertPing('unit_attack', unit.x, unit.z, 'UNIT UNDER ATTACK', 'unit_under_attack');
+        }
       }
     }
     if (unit.hp <= 0) {
