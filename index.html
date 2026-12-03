@@ -196,6 +196,7 @@
             <circle cx="8.3" cy="12.7" r="1.1" fill="currentColor"/>
           </svg>
         </button>
+        <button type="button" id="btn-surrender" class="comic-btn danger hud-menu-btn surrender-btn" title="Surrender Match (2-Click Confirm)">GIVE UP</button>
         <button type="button" id="btn-menu" class="comic-btn accent hud-menu-btn" title="Skirmish Setup / Menu">MENU</button>
       </div>
     </div>
@@ -248,6 +249,12 @@
             </button>
             <button type="button" id="cmd-stop" class="comic-btn cmd-btn" title="Stop (Z)">
               <span class="cmd-key">Z</span> STOP
+            </button>
+            <button type="button" id="cmd-pack-yard" class="comic-btn cmd-btn mcv-action" title="Pack Construction Yard into Mobile Construction Vehicle (U)" hidden>
+              <span class="cmd-key">U</span> PACK TO MCV
+            </button>
+            <button type="button" id="cmd-deploy-mcv" class="comic-btn cmd-btn mcv-action" title="Deploy MCV into Construction Yard on Clear 3×3 Ground (U)" hidden>
+              <span class="cmd-key">U</span> DEPLOY YARD
             </button>
             <div id="stance-group" class="stance-group" role="group" aria-label="Combat Stance" hidden>
               <button type="button" id="cmd-stance-agg" class="comic-btn stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue & engage freely" aria-pressed="true">AGG</button>
@@ -335,6 +342,12 @@
                 <div id="storage-fill" class="storage-fill"></div>
               </div>
               <span id="storage-text" class="storage-text">2600/2000</span>
+            </div>
+            <div class="storage-row">
+              <div class="storage-track" title="Salvage Alloy Storage Capacity — Build Alloy Vaults to expand">
+                <div id="alloy-storage-fill" class="storage-fill alloy-storage-fill"></div>
+              </div>
+              <span id="alloy-storage-text" class="storage-text">0/1600</span>
             </div>
           </div>
           <div id="low-power-banner" class="low-power-banner" hidden>LOW POWER — 50% OUTPUT</div>
@@ -650,6 +663,7 @@
           <div class="lobby-actions-left">
             <button type="button" id="btn-lobby-settings" class="comic-btn dialog-btn secondary">⚙ SETTINGS</button>
             <button type="button" id="btn-lobby-help" class="comic-btn dialog-btn secondary">FIELD MANUAL</button>
+            <button type="button" id="btn-lobby-surrender" class="comic-btn dialog-btn danger surrender-btn" hidden>SURRENDER</button>
           </div>
           <div class="lobby-actions-right">
             <span id="mp-offline-hint" class="mp-footer-hint" hidden>HOST OR JOIN A P2P ROOM ABOVE</span>
@@ -687,7 +701,7 @@
               <div><dt>WASD / Arrows</dt><dd>Pan tactical camera (or Middle-Mouse drag)</dd></div>
               <div><dt>Wheel / Q E / R</dt><dd>Zoom height / Nudge yaw ±20° / Reset yaw</dd></div>
               <div><dt>1–5 / Ctrl+1–5</dt><dd>Recall control group (2× to center) / Assign group</dd></div>
-              <div><dt>G / Z / X / V / C</dt><dd>Attack-Move / Stop / EMP Shockwave / Orbital Sat-Scan / Catalyst Strike</dd></div>
+              <div><dt>G / Z / U / X / V / C</dt><dd>Attack-Move / Stop / Pack or Deploy MCV / EMP / Orbital Sat-Scan / Catalyst Strike</dd></div>
               <div><dt>I / F2 / T / H</dt><dd>Jump Harvester / All Combat / Tech Tree / Home Yard</dd></div>
               <div><dt>Space / P / B / M / N / O / F</dt><dd>Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug</dd></div>
             </dl>
@@ -698,7 +712,8 @@
             <ul class="manual-notes">
               <li><strong class="viridian">Viridian Reefs ($7/unit):</strong> Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via Vitrix Refineries.</li>
               <li><strong class="voltaic">Voltaic Slag-Vents ($13/unit):</strong> Conductive fumaroles with heavy radiation that <strong>chain-detonate</strong> under explosive fire.</li>
-              <li><strong>Salvage Alloy:</strong> Advanced tech &amp; vehicles require <em>Alloy</em> from your Yard tether, <em>Alloy Smelters</em>, combat wreckage, and capturing field <em>Salvage Relays</em>.</li>
+              <li><strong>Salvage Alloy &amp; Vaults:</strong> Advanced units require <em>Alloy</em> capped by storage; build <em>Alloy Vaults</em> to expand capacity.</li>
+              <li><strong>MCV Relocation &amp; Multi-Factory Scaling:</strong> Pack your Yard [U] or build MCVs at a War Foundry to expand. Multiple Foundries, Droid Bays, or Helipads speed up training linearly!</li>
               <li><strong>Orbital Telemetry Pass:</strong> Your orbiting satellite sweeps the theater periodically, clearing Fog of War along its ground track.</li>
             </ul>
             <h2>FUTURE WARFARE COUNTERS</h2>

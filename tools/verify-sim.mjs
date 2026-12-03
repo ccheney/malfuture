@@ -13,9 +13,11 @@ import {
   UNITS,
   RESEARCH,
   POWERS,
+  UI_CATEGORIES,
   AI_DIFFICULTIES,
   CRYSTAL_CONFIG,
   STARTING_CREDITS,
+  BASE_ALLOY_STORAGE,
   SALVAGE_RELAY_RATE,
   SALVAGE_RELAY_VTX_RATE,
   SALVAGE_SMELTER_RATE,
@@ -1795,8 +1797,8 @@ test('42-track OST catalog (28 ambient incl. 13 beatless + 14 battle), all 3 fac
 //          SAVE/RESTORE, RADAR ALERTS + 30 VOICES, AND P2P MULTIPLAYER SYNC
 // ============================================================================
 
-// 31 (Test #33). 60 Bespoke Faction Buildings + 39 Non-Humanoid Faction Units + Debris Meshes
-test('60 faction buildings (20x3), 39 non-humanoid faction units (13x3), and debris meshes: 0 NaNs & distinct geometry per faction', () => {
+// 31 (Test #33). 63 Bespoke Faction Buildings + 42 Non-Humanoid Faction Units + Debris Meshes
+test('63 faction buildings (21x3), 42 non-humanoid faction units (14x3), and debris meshes: 0 NaNs & distinct geometry per faction', () => {
   const lib = buildCpuModels();
   assert.ok(lib.buildingsByFaction && lib.unitsByFaction, 'Model library must export buildingsByFaction & unitsByFaction');
   assert.ok(lib.debris?.rubbleMound && lib.debris?.unitWreck, 'Model library must export debris.rubbleMound & debris.unitWreck');
@@ -1804,8 +1806,8 @@ test('60 faction buildings (20x3), 39 non-humanoid faction units (13x3), and deb
   const factions = ['ironbloom', 'glassbone', 'chitin'];
   const buildingTypes = Object.keys(BUILDINGS);
   const unitTypes = Object.keys(UNITS);
-  assert.equal(buildingTypes.length, 20);
-  assert.equal(unitTypes.length, 13);
+  assert.equal(buildingTypes.length, 21);
+  assert.equal(unitTypes.length, 14);
 
   const countModelVerts = (model) => {
     let total = 0;
@@ -1830,7 +1832,7 @@ test('60 faction buildings (20x3), 39 non-humanoid faction units (13x3), and deb
     }
     assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
   }
-  assert.equal(bldCount, 60, 'All 60 faction buildings validated');
+  assert.equal(bldCount, 63, 'All 63 faction buildings validated');
 
   let unitCount = 0;
   for (const uType of unitTypes) {
@@ -1845,7 +1847,7 @@ test('60 faction buildings (20x3), 39 non-humanoid faction units (13x3), and deb
     }
     assert.ok(vertSigs.size >= 2, `Unit ${uType} must have distinct faction geometry across factions`);
   }
-  assert.equal(unitCount, 39, 'All 39 faction units validated');
+  assert.equal(unitCount, 42, 'All 42 faction units validated');
 
   assert.ok(countModelVerts(lib.debris.rubbleMound) > 0);
   assert.ok(countModelVerts(lib.debris.unitWreck) > 0);
@@ -3164,6 +3166,246 @@ test('Joined multiplayer guest and host can update callsigns live without losing
   // Host updating another human slot directly must still NOT overwrite their callsign
   hostNet.updateHostSlot(1, { name: 'OverrideAttempt' });
   assert.equal(hostNet.lobbyState.slots[1].name, 'NovaVanguard');
+});
+
+// 55. Construction Yard Unsellable, MCV Pack/Deploy Cycle & Net Commands
+test('Construction Yard cannot be sold; packs into MCV and deploys back into Yard outside influence via net commands', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard, 'Team 0 must start with a Construction Yard');
+  assert.equal(sim.sellBuilding(0, yard.id), false, 'Yard must not be sellable');
+  assert.ok(sim.buildings.some((b) => b.id === yard.id && b.hp > 0), 'Yard must remain intact after sell attempt');
+
+  assert.equal(sim.executeNetCommand(0, 'packYard', { buildingId: yard.id }), true, 'packYard net command must start packing');
+  assert.equal(yard.packing, true, 'Yard must enter packing state');
+
+  for (let i = 0; i < 65; i++) sim.step(SIM_DT);
+  const mcv = sim.units.find((u) => u.team === 0 && u.type === 'mcv' && u.hp > 0);
+  assert.ok(mcv, 'Yard must convert into MCV unit after 3s packing');
+  assert.equal(sim.buildings.some((b) => b.id === yard.id), false, 'Original Yard should be removed once packed');
+  assert.ok(sim._selectionSwaps.some((s) => s.oldId === yard.id && s.newId === mcv.id), 'Selection swap must record Yard -> MCV');
+
+  // Move/place MCV onto an empty patch far from remaining structures and deploy via net command
+  let deployX = mcv.x;
+  let deployZ = mcv.z;
+  for (let tz = 30; tz < 50; tz++) {
+    let found = false;
+    for (let tx = 30; tx < 50; tx++) {
+      if (sim.canDeployMcvAt(0, tx, tz, mcv.id)) {
+        deployX = (tx + 1.5) * TILE_SIZE;
+        deployZ = (tz + 1.5) * TILE_SIZE;
+        found = true;
+        break;
+      }
+    }
+    if (found) break;
+  }
+  mcv.x = deployX;
+  mcv.z = deployZ;
+  assert.equal(sim.executeNetCommand(0, 'deployMcv', { unitIds: [mcv.id] }), true, 'deployMcv net command must deploy Yard');
+  const newYard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard' && b.hp > 0);
+  assert.ok(newYard, 'Deployed Yard must be placed on map');
+  assert.ok(sim._selectionSwaps.some((s) => s.oldId === mcv.id && s.newId === newYard.id), 'Selection swap must record MCV -> Yard');
+
+  for (let i = 0; i < 55; i++) sim.step(SIM_DT);
+  assert.equal(newYard.buildProgress, 1.0, 'Deployed Yard must complete unpacking cleanly');
+});
+
+// 56. Alloy Storage Cap, Deposit Clamping & Alloy Vault Expansion
+test('Alloy storage cap clamps deposits and expands via Alloy Vault (alloysilo) across save/restore and netSync', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const expectedStartCap = BASE_ALLOY_STORAGE + (BUILDINGS.yard.alloyStorage || 0);
+  sim.recalculateEconomy();
+  assert.equal(sim.teams[0].alloyStorageCap, expectedStartCap, 'Starting alloy cap = base + yard');
+
+  sim.teams[0].alloy = expectedStartCap - 20;
+  const added = sim.depositAlloy(0, 500, { silent: true });
+  assert.equal(added, 20, 'depositAlloy must clamp to storage cap');
+  assert.equal(sim.teams[0].alloy, expectedStartCap, 'Alloy must not exceed alloyStorageCap');
+
+  // Place Alloy Vault (+1500 capacity)
+  sim.teams[0].credits = 8000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  let vault = null;
+  for (let dz = -6; dz <= 6 && !vault; dz++) {
+    for (let dx = -6; dx <= 6 && !vault; dx++) {
+      const tx = yard.tx + dx;
+      const tz = yard.tz + dz;
+      if (sim.canPlaceBuilding(0, 'alloysilo', tx, tz)) {
+        vault = sim.placeBuilding(0, 'alloysilo', tx, tz, { instant: true });
+      }
+    }
+  }
+  assert.ok(vault, 'Must be able to place Alloy Vault near Yard');
+  assert.equal(sim.teams[0].alloyStorageCap, expectedStartCap + BUILDINGS.alloysilo.alloyStorage, 'Alloy Vault must increase cap');
+
+  const snap = sim.packNetSnapshot();
+  const guest = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: sim.seed });
+  guest.localTeam = 1;
+  guest.applyNetSnapshot(snap);
+  assert.equal(guest.teams[0].alloyStorageCap, sim.teams[0].alloyStorageCap, 'Guest must receive alloyStorageCap via snapshot');
+
+  const saved = sim.serializeState();
+  const restored = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  restored.restoreState(saved);
+  assert.equal(restored.teams[0].alloyStorageCap, sim.teams[0].alloyStorageCap, 'Save/restore must preserve alloyStorageCap');
+});
+
+// 57. Rally Point Net Command (Plural buildingIds) & Sibling Factory Propagation
+test('setRally net command supports plural buildingIds, propagates to uncustomized siblings, and syncs to guests', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].credits = 20000;
+  sim.teams[0].alloy = 2000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+
+  const placeNear = (type) => {
+    for (let r = 3; r <= 12; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const tx = yard.tx + dx;
+          const tz = yard.tz + dz;
+          if (sim.canPlaceBuilding(0, type, tx, tz)) {
+            return sim.placeBuilding(0, type, tx, tz, { instant: true, free: true });
+          }
+        }
+      }
+    }
+    return null;
+  };
+  assert.ok(placeNear('power'));
+  assert.ok(placeNear('refinery'));
+  const f1 = placeNear('factory');
+  const f2 = placeNear('factory');
+  assert.ok(f1 && f2, 'Must place two War Foundries');
+
+  const rx = 210;
+  const rz = 215;
+  assert.equal(sim.executeNetCommand(0, 'setRally', { buildingIds: [f1.id], wx: rx, wz: rz }), true, 'Plural buildingIds setRally must succeed');
+  assert.equal(f1.rallyPoint?.x, rx);
+  assert.equal(f1.rallyPoint?.z, rz);
+  assert.equal(f2.rallyPoint?.x, rx, 'Uncustomized sibling factory must inherit rally point');
+
+  // Explicit custom rally on f2 must not be overwritten later by f1
+  assert.equal(sim.executeNetCommand(0, 'setRally', { buildingIds: [f2.id], wx: 260, wz: 265 }), true);
+  assert.equal(sim.executeNetCommand(0, 'setRally', { buildingIds: [f1.id], wx: 180, wz: 185 }), true);
+  assert.equal(f2.rallyPoint?.x, 260, 'Customized sibling factory must retain its own rally point');
+
+  const guest = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: sim.seed });
+  guest.localTeam = 1;
+  guest.applyNetSnapshot(sim.packNetSnapshot());
+  const gf1 = guest.buildings.find((b) => b.id === f1.id);
+  const gf2 = guest.buildings.find((b) => b.id === f2.id);
+  assert.equal(gf1?.rallyPoint?.x, 180, 'Guest must sync f1 rallyPoint via net snapshot');
+  assert.equal(gf2?.rallyPoint?.x, 260, 'Guest must sync f2 rallyPoint via net snapshot');
+});
+
+// 58. Multi-Factory Speed/Queue Scaling, Helipad Parallel Lane & UI Categories Coverage
+test('Multiple factories scale queue cap and build speed linearly; Helipad trains independently; UI categories cover all items', () => {
+  // Check UI category coverage
+  const validStructCats = new Set(UI_CATEGORIES.structures.map((c) => c.id));
+  const validDroidCats = new Set(UI_CATEGORIES.droids.map((c) => c.id));
+  const validVehCats = new Set(UI_CATEGORIES.vehicles.map((c) => c.id));
+  const validResCats = new Set(UI_CATEGORIES.research.map((c) => c.id));
+  for (const def of Object.values(BUILDINGS)) {
+    if (def.buildable !== false) assert.ok(validStructCats.has(def.uiCategory), `Building ${def.id} missing valid uiCategory`);
+  }
+  for (const def of Object.values(UNITS)) {
+    const set = def.category === 'droid' ? validDroidCats : validVehCats;
+    assert.ok(set.has(def.uiCategory), `Unit ${def.id} missing valid uiCategory`);
+  }
+  for (const def of Object.values(RESEARCH)) {
+    assert.ok(validResCats.has(def.uiCategory), `Research ${def.id} missing valid uiCategory`);
+  }
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].credits = 30000;
+  sim.teams[0].alloy = 3000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const placeNear = (type) => {
+    for (let r = 3; r <= 14; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (sim.canPlaceBuilding(0, type, yard.tx + dx, yard.tz + dz)) {
+            return sim.placeBuilding(0, type, yard.tx + dx, yard.tz + dz, { instant: true, free: true });
+          }
+        }
+      }
+    }
+    return null;
+  };
+  assert.ok(placeNear('power'));
+  assert.ok(placeNear('power'));
+  assert.ok(placeNear('power'));
+  assert.ok(placeNear('refinery'));
+  assert.ok(placeNear('radar'));
+  const f1 = placeNear('factory');
+  const f2 = placeNear('factory');
+  const h1 = placeNear('helipad');
+  assert.ok(f1 && f2 && h1, 'Must place 2 factories and 1 helipad');
+  assert.equal(sim.teams[0].lowPower, false, 'Test setup must stay above power deficit');
+
+  // Queue cap should scale to 5 * 2 = 10 for factory + 5 for helipad independently
+  for (let i = 0; i < 7; i++) {
+    assert.equal(sim.canQueueProduction(0, 'vehicle', 'tank'), true, `Should allow tank #${i + 1} with 2 factories`);
+    assert.ok(sim.queueProduction(0, 'vehicle', 'tank') !== false);
+  }
+  assert.equal(sim.queueProduction(0, 'vehicle', 'gunship') !== false, true, 'Must allow gunship on helipad while factory queue busy');
+
+  // Step 6.75s: Ironbloom tank buildTime is 12.5s, so with 2 factories it builds at 2x speed (~6.25s) while Helipad advances Gunship in parallel
+  const beforeTanks = sim.units.filter((u) => u.team === 0 && u.type === 'tank').length;
+  const beforeGunships = sim.units.filter((u) => u.team === 0 && u.type === 'gunship').length;
+  for (let i = 0; i < 135; i++) sim.step(SIM_DT);
+  const afterTanks = sim.units.filter((u) => u.team === 0 && u.type === 'tank').length;
+  assert.ok(afterTanks > beforeTanks, 'Two factories must complete a 12.5s Tank inside 6.75s via 2x speed scaling');
+  const gunshipItem = sim.teams[0].queues.vehicle.find((q) => q.type === 'gunship');
+  assert.ok(gunshipItem && gunshipItem.progress > 5.0, 'Helipad must advance Gunship in parallel with Factory');
+  const remTicks = Math.ceil(Math.max(1, (UNITS.gunship.buildTime - gunshipItem.progress) + 0.5) / SIM_DT);
+  for (let i = 0; i < remTicks; i++) sim.step(SIM_DT);
+  const afterGunships = sim.units.filter((u) => u.team === 0 && u.type === 'gunship').length;
+  assert.ok(afterGunships > beforeGunships, 'Helipad must complete Gunship in parallel while Foundry tanks remain queued');
+});
+
+// 59. Smarter Elimination (Walls/Turrets/Silos Don't Stall Victory) & Surrender
+test('Destroying all non-essential/core buildings defeats team despite leftover walls/turrets/silos, and surrenderTeam ends match', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[1].credits = 20000;
+  const enemyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  // Give Team 1 a leftover turret, wall, and silo (all nonEssentialForVictory)
+  for (let dz = -5; dz <= 5; dz++) {
+    for (let dx = -5; dx <= 5; dx++) {
+      if (sim.canPlaceBuilding(1, 'turret', enemyYard.tx + dx, enemyYard.tz + dz)) {
+        sim.placeBuilding(1, 'turret', enemyYard.tx + dx, enemyYard.tz + dz, { instant: true, free: true });
+        dx = 99; dz = 99;
+      }
+    }
+  }
+  for (let dz = -5; dz <= 5; dz++) {
+    for (let dx = -5; dx <= 5; dx++) {
+      if (sim.canPlaceBuilding(1, 'wall', enemyYard.tx + dx, enemyYard.tz + dz)) {
+        sim.placeBuilding(1, 'wall', enemyYard.tx + dx, enemyYard.tz + dz, { instant: true, free: true });
+        dx = 99; dz = 99;
+      }
+    }
+  }
+  // Destroy Team 1's essential buildings & any combat units, leaving turret + wall + harvester
+  for (const b of sim.buildings) {
+    if (b.team === 1 && !BUILDINGS[b.type]?.nonEssentialForVictory) b.hp = 0;
+  }
+  for (const u of sim.units) {
+    if (u.team === 1 && u.type !== 'harvester') u.hp = 0;
+  }
+  sim.step(SIM_DT);
+  assert.equal(sim.teams[1].defeated, true, 'Team 1 with only walls/turrets/harvester must be eliminated');
+  assert.equal(sim.gameOver, true, 'Match must end when opponent only has walls/turrets left');
+  assert.equal(sim.winner, 0, 'Team 0 must win');
+
+  // Test explicit surrender command on a fresh match
+  const sim2 = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  assert.equal(sim2.executeNetCommand(0, 'surrender', {}), true, 'surrender net command must succeed');
+  assert.equal(sim2.teams[0].surrendered, true);
+  assert.equal(sim2.teams[0].defeated, true);
+  assert.equal(sim2.gameOver, true);
+  assert.equal(sim2.winner, 1, 'Enemy team must win when Team 0 surrenders');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

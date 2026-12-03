@@ -943,6 +943,24 @@ body {
   color: #ffd5d8;
 }
 
+.cmd-btn.mcv-action {
+  background: rgba(44, 246, 255, 0.14);
+  border-color: rgba(44, 246, 255, 0.65);
+  color: #cffaff;
+}
+
+.surrender-btn {
+  border-color: rgba(255, 71, 87, 0.55);
+  color: #ffb8bf;
+}
+
+.surrender-btn.confirming {
+  background: rgba(255, 71, 87, 0.34);
+  border-color: #ff4757;
+  color: #ffffff;
+  animation: readyPulse 0.55s infinite alternate;
+}
+
 /* Tactical Dock (Quick Select + Commander Powers) */
 .tactical-dock {
   display: flex;
@@ -1249,6 +1267,10 @@ body {
   transition: width 120ms ease;
 }
 
+.storage-fill.alloy-storage-fill {
+  background: linear-gradient(90deg, #4f98ff, #3ef7ff);
+}
+
 .storage-fill.full {
   background: var(--danger);
 }
@@ -1375,6 +1397,41 @@ body {
   border: 1px solid var(--line-dim);
   scrollbar-width: thin;
   scrollbar-color: var(--steel-light) var(--void);
+}
+
+.prod-cat-header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 6px 2px;
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #9bb8d3;
+  background: rgba(16, 26, 40, 0.9);
+  border-left: 2px solid var(--voltaic);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-transform: uppercase;
+}
+
+.prod-cat-header[data-accent="steel"] { border-left-color: #9fb3c8; }
+.prod-cat-header[data-accent="red"] { border-left-color: #ff6b4a; }
+.prod-cat-header[data-accent="violet"] { border-left-color: #c58cff; }
+.prod-cat-header[data-accent="amber"] { border-left-color: #f5b93b; }
+.prod-cat-header[data-accent="cyan"] { border-left-color: #2cf6ff; }
+
+.prod-cat-badge {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #6df28a;
+  background: rgba(109, 242, 138, 0.12);
+  border: 1px solid rgba(109, 242, 138, 0.35);
+  padding: 0 4px;
 }
 
 .prod-card {

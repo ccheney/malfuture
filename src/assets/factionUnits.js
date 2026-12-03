@@ -406,6 +406,27 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     }, { radius: 0.90, faction: 'ironbloom' });
   }
 
+  function buildIronbloomMcv() {
+    // Brutalist Quad-Track Mobile Construction Rig with folded crane gantry & forward cab
+    const body = new MeshBuilder();
+    for (const sx of [-0.72, 0.72]) {
+      addTrackPod(body, sx, 0.24, 0.62, 0.82, 0.44, 0.34, MAT.faction1, MAT.steel);
+      addTrackPod(body, sx, 0.24, -0.62, 0.82, 0.44, 0.34, MAT.faction1, MAT.steel);
+    }
+    body.addBeveledBox(0, 0.48, 0, 1.24, 0.40, 2.08, 0.06, MAT.gunmetal);
+    // Forward armored command cab & glowing slit visor
+    body.addBeveledBox(0, 0.90, 0.62, 1.04, 0.50, 0.68, 0.05, MAT.steel);
+    body.addBox(0, 0.96, 0.96, 0.82, 0.16, 0.06, MAT.amberGlow);
+    // Folded Construction Yard core module & twin crane booms
+    body.addBeveledBox(0, 0.96, -0.34, 1.12, 0.62, 1.06, 0.06, MAT.faction1);
+    body.addBox(0, 1.32, -0.34, 0.72, 0.18, 0.78, MAT.faction2);
+    body.addCylinder(0, 1.44, -0.34, 0.22, 0.24, 0.14, 8, MAT.furnaceHot);
+    for (const sx of [-0.46, 0.46]) {
+      body.addBox(sx, 1.18, -0.10, 0.14, 0.18, 1.38, { ...MAT.steel, rot: [-0.14, 0, 0] });
+    }
+    return makeModel('mcv', { body: makePart(body) }, { radius: 1.05, faction: 'ironbloom' });
+  }
+
   function buildIronbloomScout() {
     // Ironbloom Cybertruck War-Rig: angular stainless-steel origami wedge exoskeleton + full-width LED bars + bed RWS twin autocannon
     const body = new MeshBuilder();
@@ -1079,6 +1100,25 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     }, { radius: 0.90, faction: 'glassbone' });
   }
 
+  function buildGlassboneMcv() {
+    // Sleek Stealth Hover-Arcology Command Carrier with folded composite deploy wings
+    const body = new MeshBuilder();
+    for (const sx of [-0.68, 0.68]) {
+      addHoverPad(body, sx, 0.18, 0.64, 0.42, 0.12, 0.74, MAT.obsidian, MAT.cyanGlow);
+      addHoverPad(body, sx, 0.18, -0.64, 0.42, 0.12, 0.74, MAT.obsidian, MAT.cyanGlow);
+      body.addBeveledBox(sx, 0.46, 0, 0.34, 0.36, 2.02, 0.06, MAT.chalk);
+    }
+    body.addBeveledBox(0, 0.64, 0.06, 1.18, 0.42, 1.88, 0.06, MAT.obsidian);
+    body.addPrism(0, 1.02, 0.42, 4, 0.56, 0.68, 0.38, MAT.chalk);
+    body.addBox(0, 1.00, 0.92, 0.78, 0.12, 0.08, MAT.cyanGlow);
+    // Folded stealth deployment wings & holographic spine relay
+    for (const sx of [-1, 1]) {
+      body.addBox(sx * 0.42, 1.06, -0.34, 0.24, 0.54, 1.12, { ...MAT.faction1, rot: [0, 0, -sx * 0.22] });
+    }
+    body.addBox(0, 1.18, -0.38, 0.34, 0.22, 0.92, MAT.cyanGlow);
+    return makeModel('mcv', { body: makePart(body) }, { radius: 1.05, faction: 'glassbone' });
+  }
+
   function buildGlassboneScout() {
     // Razor-Thin Stealth Delta Hover-Bike with cyan vectored thrusters
     const body = new MeshBuilder();
@@ -1633,6 +1673,23 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
     }, { radius: 0.90, faction: 'chitin' });
   }
 
+  function buildChitinMcv() {
+    // Colossal Biomechanical Queen-Walker Carrier with folded brood spire & glowing core
+    const body = new MeshBuilder();
+    const legZs = [0.68, 0.0, -0.68];
+    for (let i = 0; i < legZs.length; i++) {
+      for (const sx of [-1, 1]) {
+        body.addPipe([[sx * 0.56, 0.52, legZs[i]], [sx * 0.98, 0.36, legZs[i]], [sx * 0.94, 0.02, legZs[i]]], 0.085, 5, MAT.chitinBone);
+      }
+    }
+    body.addPrism(0, 0.64, 0, 6, 0.78, 1.12, 0.62, { ...MAT.chitinDark, aspectX: 1.02, aspectZ: 1.48 });
+    body.addPrism(0, 1.02, -0.22, 6, 0.54, 0.74, 0.44, MAT.chitinShell);
+    addCrystalSpire(body, 0, 1.24, -0.26, 0.26, 0.56, MAT.violetSoft, MAT.acidGlow, [-0.12, 0.3, 0]);
+    body.addBox(0, 0.74, 0.98, 0.68, 0.14, 0.10, MAT.acidGlow);
+    body.addBox(0, 1.04, 0.44, 0.72, 0.16, 0.48, MAT.faction1);
+    return makeModel('mcv', { body: makePart(body) }, { radius: 1.05, faction: 'chitin' });
+  }
+
   function buildChitinScout() {
     // Sleek Leaping Cyber-Locust Skimmer with swept carapace wings
     const body = new MeshBuilder();
@@ -1982,6 +2039,7 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       engineer: buildIronbloomEngineer(),
       purge: buildIronbloomPurge(),
       harvester: buildIronbloomHarvester(),
+      mcv: buildIronbloomMcv(),
       scout: buildIronbloomScout(),
       flamer: buildIronbloomFlamer(),
       tank: buildIronbloomTank(),
@@ -1997,6 +2055,7 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       engineer: buildGlassboneEngineer(),
       purge: buildGlassbonePurge(),
       harvester: buildGlassboneHarvester(),
+      mcv: buildGlassboneMcv(),
       scout: buildGlassboneScout(),
       flamer: buildGlassboneFlamer(),
       tank: buildGlassboneTank(),
@@ -2012,6 +2071,7 @@ export function buildFactionUnits({ MeshBuilder, M, makePart, makeModel }) {
       engineer: buildChitinEngineer(),
       purge: buildChitinPurge(),
       harvester: buildChitinHarvester(),
+      mcv: buildChitinMcv(),
       scout: buildChitinScout(),
       flamer: buildChitinFlamer(),
       tank: buildChitinTank(),

@@ -51,6 +51,9 @@ export const SUPPORTED_COMMAND_LIST = Object.freeze([
   'sellBuilding',
   'repairBuilding',
   'setStance',
+  'packYard',
+  'deployMcv',
+  'surrender',
 ]);
 
 export const SUPPORTED_COMMANDS = new Set(SUPPORTED_COMMAND_LIST);

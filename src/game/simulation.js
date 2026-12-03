@@ -19,6 +19,7 @@ import {
   STARTING_CREDITS,
   STARTING_ALLOY,
   BASE_STORAGE,
+  BASE_ALLOY_STORAGE,
   BUILD_RADIUS_TILES,
   BASE_ALLOY_TRICKLE,
   SALVAGE_RELAY_RATE,
@@ -155,6 +156,11 @@ function createTeamState(id, factionId, meta = {}) {
     vtxRelayIncome: 0,
     baseStorage,
     storageCap: baseStorage,
+    baseAlloyStorage: BASE_ALLOY_STORAGE,
+    alloyStorageCap: BASE_ALLOY_STORAGE,
+    _alloyAlertCooldown: 0,
+    surrendered: false,
+    _trainerRoundRobin: {},
     powerProduced: 0,
     powerConsumed: 0,
     lowPower: false,
@@ -423,6 +429,7 @@ export class Simulation {
     this._lastAlertPing = null;
     this._alertPingRecords = [];
     this._audioEvents = [];
+    this._selectionSwaps = [];
     this._announceCooldowns = {
       enemy_detected: -999,
       under_attack: -999,
@@ -2361,6 +2368,7 @@ export class Simulation {
       let produced = 0;
       let consumed = 0;
       let storage = ts.baseStorage || BASE_STORAGE;
+      let alloyStorage = ts.baseAlloyStorage || BASE_ALLOY_STORAGE;
 
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
@@ -2369,6 +2377,7 @@ export class Simulation {
         if (!def) continue;
         if (b.poweredOff) continue;
         if (def.storage) storage += def.storage;
+        if (def.alloyStorage) alloyStorage += def.alloyStorage;
 
         if (def.power > 0) {
           const gridMult = hasGridUpgrade && (b.type === 'yard' || b.type === 'power') ? 1.3 : 1.0;
@@ -2383,6 +2392,7 @@ export class Simulation {
       ts.lowPower = consumed > produced;
       ts.powerFactor = ts.lowPower ? 0.5 : 1.0;
       ts.storageCap = storage;
+      ts.alloyStorageCap = alloyStorage;
     }
 
     // Low Power announcement when localTeam flips false -> true (or persists every 32s)
@@ -2446,6 +2456,26 @@ export class Simulation {
           label: 'SILOS NEEDED',
         });
       }
+    }
+    return added;
+  }
+
+  depositAlloy(team, amount, { silent = false } = {}) {
+    const ts = this.teams[team];
+    if (!ts || !Number.isFinite(amount) || amount <= 0) return 0;
+    const cap = ts.alloyStorageCap || BASE_ALLOY_STORAGE;
+    const current = ts.alloy ?? 0;
+    const room = Math.max(0, cap - current);
+    const added = Math.min(room, amount);
+    if (added > 0) {
+      ts.alloy = current + added;
+      if (this.stats[team]) {
+        this.stats[team].alloyEarned = (this.stats[team].alloyEarned || 0) + added;
+      }
+    }
+    if (added < amount - 1e-6 && !silent && team === (this.localTeam ?? 0) && this.time - (ts._alloyAlertCooldown ?? -999) >= 20) {
+      ts._alloyAlertCooldown = this.time;
+      this.pushAlert('alloy_storage', 'Alloy Vaults needed! Alloy storage full.', 0, 0, team);
     }
     return added;
   }
@@ -2793,7 +2823,9 @@ export class Simulation {
     const instant = !!options.instant || (fromReady && !fromAIReady);
 
     const upgradeWall = this.getWallReplacementTarget(team, type, tx, tz);
-    if (this.buildings.some((b) => b.team === team && b.hp > 0)) {
+    if (options.ignoreInfluence) {
+      if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) return null;
+    } else if (this.buildings.some((b) => b.team === team && b.hp > 0)) {
       if (!this.canPlaceBuilding(team, type, tx, tz)) return null;
     } else {
       if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) return null;
@@ -2935,17 +2967,19 @@ export class Simulation {
       this.propsDirty = true;
       if (urbanSalvageCount > 0 && ts) {
         const bonusAlloy = Math.min(45, urbanSalvageCount * 15);
-        ts.alloy = (ts.alloy ?? 0) + bonusAlloy;
-        this.popups.push({
-          text: `+${bonusAlloy} ALLOY`,
-          x: (tx + def.w * 0.5) * TILE_SIZE,
-          y: 2.6,
-          z: (tz + def.h * 0.5) * TILE_SIZE,
-          team,
-          color: '#7ef0ff',
-          life: 1.3,
-          maxLife: 1.3,
-        });
+        const addedAlloy = Math.round(this.depositAlloy(team, bonusAlloy, { silent: true }) * 10) / 10;
+        if (addedAlloy > 0) {
+          this.popups.push({
+            text: `+${Math.round(addedAlloy)} ALLOY`,
+            x: (tx + def.w * 0.5) * TILE_SIZE,
+            y: 2.6,
+            z: (tz + def.h * 0.5) * TILE_SIZE,
+            team,
+            color: '#7ef0ff',
+            life: 1.3,
+            maxLife: 1.3,
+          });
+        }
       }
     }
 
@@ -3017,9 +3051,11 @@ export class Simulation {
         : (toCenterZ / toCenterLen) * 5.2;
 
     const buildSpeedMult = faction.buildSpeedMult ?? 1.0;
-    const buildDuration = this.isFreeBuild(team)
-      ? 0.6
-      : Math.max(1.5, (def.buildTime || 6) / buildSpeedMult);
+    const buildDuration = Number.isFinite(options.buildDuration)
+      ? Math.max(0.2, options.buildDuration)
+      : this.isFreeBuild(team)
+        ? 0.6
+        : Math.max(1.5, (def.buildTime || 6) / buildSpeedMult);
     const initialProgress = instant ? 1.0 : 0.0;
     const initialHp = instant ? maxHp : Math.max(25, Math.round(maxHp * 0.15));
     const hasDrones = type === 'hive' || def.droneMax > 0;
@@ -3142,6 +3178,17 @@ export class Simulation {
     return this.pathfinder.findNearestWalkable(b.tx + Math.floor(b.w / 2), b.tz + b.h, 6, b.tx, b.tz, alliance);
   }
 
+  getOnlineTrainers(team, trainerType) {
+    const out = [];
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (b && b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff && !b.packing && b.type === trainerType) {
+        out.push(b);
+      }
+    }
+    return out;
+  }
+
   canQueueProduction(team, category, type) {
     const ts = this.teams[team];
     if (!ts) return false;
@@ -3161,7 +3208,20 @@ export class Simulation {
 
     const def = UNITS[type];
     if (!def || def.category !== category) return false;
-    if (ts.queues[category].length >= 5) return false;
+    const trainerType = def.trainer || (category === 'droid' ? 'droidbay' : 'factory');
+    const trainerCount = Math.max(1, this.getOnlineTrainers(team, trainerType).length);
+    const maxQueue = Math.min(30, 5 * trainerCount);
+    let laneCount = 0;
+    const catQueue = ts.queues[category] || [];
+    if (category === 'vehicle') {
+      for (let i = 0; i < catQueue.length; i++) {
+        const qTrainer = UNITS[catQueue[i].type]?.trainer || 'factory';
+        if (qTrainer === trainerType) laneCount++;
+      }
+    } else {
+      laneCount = catQueue.length;
+    }
+    if (laneCount >= maxQueue) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
     if (!freeBuild) {
       if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
@@ -3739,6 +3799,21 @@ export class Simulation {
     if (b.constructing || (b.buildProgress ?? 1.0) < 1.0) {
       return this.cancelConstruction(team, buildingId);
     }
+    if (b.type === 'yard') {
+      if (team === (this.localTeam ?? 0)) {
+        this.popups.push({
+          text: 'USE MCV [U] TO RELOCATE',
+          x: b.x,
+          y: b.y + 3.2,
+          z: b.z,
+          team,
+          color: '#f5c438',
+          life: 1.6,
+          maxLife: 1.6,
+        });
+      }
+      return false;
+    }
     const def = BUILDINGS[b.type];
     const refund = Math.round(this.getEffectiveCost(team, def?.cost || 400) * 0.5);
     this.teams[team].credits += refund;
@@ -3761,6 +3836,147 @@ export class Simulation {
     if (team === this.localTeam) this._rebuildInfluenceField();
     this._checkVictory();
     return true;
+  }
+
+  startPackYard(team, buildingId) {
+    const b = this.buildings.find((item) => item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0);
+    if (!b || (b.buildProgress ?? 1.0) < 1.0) return false;
+    if (b.packing) {
+      b.packing = false;
+      b.packProgress = 0;
+      b.buildAnim = 1.0;
+      return true;
+    }
+    b.packing = true;
+    b.packProgress = 0;
+    b.packDuration = 3.0;
+    if (team === (this.localTeam ?? 0)) {
+      this.popups.push({
+        text: 'PACKING TO MCV...',
+        x: b.x,
+        y: b.y + 3.2,
+        z: b.z,
+        team,
+        color: '#3ef7ff',
+        life: 1.4,
+        maxLife: 1.4,
+      });
+    }
+    return true;
+  }
+
+  cancelPackYard(team, buildingId) {
+    const b = this.buildings.find((item) => item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0);
+    if (!b || !b.packing) return false;
+    b.packing = false;
+    b.packProgress = 0;
+    b.buildAnim = 1.0;
+    return true;
+  }
+
+  canDeployMcvAt(team, tx, tz, ignoreUnitId = null) {
+    const def = BUILDINGS.yard;
+    if (!def || !this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) {
+      return false;
+    }
+    const salvageNodes = this.map.salvageNodes || [];
+    for (let dz = 0; dz < def.h; dz++) {
+      for (let dx = 0; dx < def.w; dx++) {
+        const cx = tx + dx;
+        const cz = tz + dz;
+        const idx = cz * MAP_SIZE + cx;
+        const biome = this.map.biomes[idx];
+        const hasGate = this.pathfinder.gateTeamGrid ? this.pathfinder.gateTeamGrid[idx] >= 0 : false;
+        if (this.pathfinder.buildingGrid[idx] !== 0 || hasGate) return false;
+        if (biome === BIOME.SEEP) return false;
+        if (biome === BIOME.CLIFF && this.map.walkGrid[idx] === 0 && this.pathfinder.propGrid[idx] === 0) return false;
+        for (let s = 0; s < salvageNodes.length; s++) {
+          const sn = salvageNodes[s];
+          if (Math.abs(cx - sn.tx) <= 1 && Math.abs(cz - sn.tz) <= 1) return false;
+        }
+      }
+    }
+    const minX = tx * TILE_SIZE;
+    const maxX = (tx + def.w) * TILE_SIZE;
+    const minZ = tz * TILE_SIZE;
+    const maxZ = (tz + def.h) * TILE_SIZE;
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || u.hp <= 0 || u.flying || u.id === ignoreUnitId) continue;
+      if (this.isEnemyTeam(team, u.team) && u.x >= minX - u.radius && u.x <= maxX + u.radius && u.z >= minZ - u.radius && u.z <= maxZ + u.radius) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  deployMcv(team, unitId) {
+    const uIdx = this.units.findIndex((u) => u && u.id === unitId && u.team === team && u.hp > 0 && (u.type === 'mcv' || UNITS[u.type]?.isMcv));
+    if (uIdx < 0) return null;
+    const u = this.units[uIdx];
+    const baseTx = Math.round(u.x / TILE_SIZE - 1.5);
+    const baseTz = Math.round(u.z / TILE_SIZE - 1.5);
+    const offsets = [
+      [0, 0], [1, 0], [-1, 0], [0, 1], [0, -1],
+      [1, 1], [-1, 1], [1, -1], [-1, -1],
+    ];
+    let spot = null;
+    for (const [dx, dz] of offsets) {
+      const candTx = baseTx + dx;
+      const candTz = baseTz + dz;
+      if (this.canDeployMcvAt(team, candTx, candTz, u.id)) {
+        spot = { tx: candTx, tz: candTz };
+        break;
+      }
+    }
+    if (!spot) {
+      if (team === (this.localTeam ?? 0)) {
+        this.popups.push({
+          text: 'CLEAR 3x3 GROUND TO DEPLOY!',
+          x: u.x,
+          y: u.y + 2.6,
+          z: u.z,
+          team,
+          color: '#ff6b4a',
+          life: 1.5,
+          maxLife: 1.5,
+        });
+      }
+      return null;
+    }
+
+    const hpRatio = clamp(u.hp / Math.max(1, u.maxHp), 0.1, 1.0);
+    u._deadHandled = true;
+    this.units.splice(uIdx, 1);
+
+    const yard = this.placeBuilding(team, 'yard', spot.tx, spot.tz, {
+      free: true,
+      instant: false,
+      ignoreInfluence: true,
+      buildDuration: 2.5,
+    });
+    if (!yard) return null;
+    yard.maxHp = Math.max(1, yard.maxHp);
+    yard.hp = Math.max(25, Math.round(yard.maxHp * 0.15 * hpRatio));
+    yard._deployHpRatio = hpRatio;
+
+    if (team === (this.localTeam ?? 0)) {
+      this.popups.push({
+        text: 'YARD DEPLOYING!',
+        x: yard.x,
+        y: yard.y + 3.2,
+        z: yard.z,
+        team,
+        color: '#8bff54',
+        life: 1.6,
+        maxLife: 1.6,
+      });
+    }
+    this._selectionSwaps.push({ team, oldId: unitId, newId: yard.id });
+    this._recordNetEvent({ k: 'selSwap', team, oldId: unitId, newId: yard.id });
+    this.recalculateEconomy();
+    if (team === (this.localTeam ?? 0)) this._rebuildInfluenceField();
+    return yard;
   }
 
   setDayNightEnabled(enabled) {
@@ -4378,10 +4594,19 @@ export class Simulation {
   setRallyPoint(buildingId, wx, wz) {
     const b = this.buildings.find((item) => item.id === buildingId && item.hp > 0);
     if (!b) return false;
-    b.rallyPoint = {
+    const pt = {
       x: clamp(wx, 1.5, WORLD_SIZE - 1.5),
       z: clamp(wz, 1.5, WORLD_SIZE - 1.5),
     };
+    b.rallyPoint = { ...pt };
+    b.rallyCustomized = true;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const other = this.buildings[i];
+      if (!other || other.id === b.id || other.hp <= 0 || other.team !== b.team || other.type !== b.type) continue;
+      if (!other.rallyCustomized) {
+        other.rallyPoint = { ...pt };
+      }
+    }
     return true;
   }
 
@@ -4687,8 +4912,7 @@ export class Simulation {
       }
       ts.alloyIncome = rate;
       const gained = rate * dt;
-      ts.alloy = (ts.alloy ?? 0) + gained;
-      if (this.stats[t]) this.stats[t].alloyEarned = (this.stats[t].alloyEarned || 0) + gained;
+      this.depositAlloy(t, gained);
 
       const vtxRate = relayCount * SALVAGE_RELAY_VTX_RATE;
       ts.vtxRelayIncome = vtxRate;
@@ -4754,31 +4978,40 @@ export class Simulation {
         }
       }
 
-      // Droid & Vehicle queues (vehicle queue routes gunships to helipad, others to factory)
-      for (const cat of ['droid', 'vehicle']) {
+      // Per-trainer-lane independent queues: multiple buildings multiply speed & spawn round-robin
+      if (!ts._trainerRoundRobin) ts._trainerRoundRobin = {};
+      const lanes = [
+        ['droid', 'droidbay'],
+        ['vehicle', 'factory'],
+        ['vehicle', 'helipad'],
+      ];
+      for (let li = 0; li < lanes.length; li++) {
+        const [cat, trainerType] = lanes[li];
         const q = ts.queues[cat];
-        if (q.length === 0) continue;
+        if (!q || q.length === 0) continue;
 
         let activeIdx = -1;
-        let activeTrainer = null;
         for (let qi = 0; qi < q.length; qi++) {
           const uDef = UNITS[q[qi].type];
-          const trainerType = uDef?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
-          const trainer = this.buildings.find(
-            (b) => b.team === t && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff && b.type === trainerType
-          );
-          if (trainer) {
+          const needTrainer = uDef?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
+          if (needTrainer === trainerType) {
             activeIdx = qi;
-            activeTrainer = trainer;
             break;
           }
         }
-        if (activeIdx < 0 || !activeTrainer) continue;
+        if (activeIdx < 0) continue;
+
+        const trainers = this.getOnlineTrainers(t, trainerType);
+        if (trainers.length === 0) continue;
 
         const item = q[activeIdx];
-        item.progress += rate;
+        item.progress += rate * trainers.length;
         if (item.progress >= item.buildTime) {
           q.splice(activeIdx, 1);
+          const rr = ts._trainerRoundRobin[trainerType] || 0;
+          const activeTrainer = trainers[rr % trainers.length];
+          ts._trainerRoundRobin[trainerType] = (rr + 1) % trainers.length;
+
           const uDef = UNITS[item.type];
           const exitTile = uDef?.flying ? null : this.findExitTileNearBuilding(activeTrainer);
           const exitWorld = exitTile
@@ -4804,6 +5037,14 @@ export class Simulation {
   }
 
   _updateBuildings(dt) {
+    const yardCounts = new Int32Array(this.teams.length);
+    for (let yi = 0; yi < this.buildings.length; yi++) {
+      const yb = this.buildings[yi];
+      if (yb && yb.type === 'yard' && yb.hp > 0 && (yb.buildProgress ?? 1.0) >= 1.0 && !yb.poweredOff && !yb.packing) {
+        if (yb.team >= 0 && yb.team < yardCounts.length) yardCounts[yb.team]++;
+      }
+    }
+
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
       if (b.hp <= 0) continue;
@@ -4813,24 +5054,83 @@ export class Simulation {
       b.recoil *= Math.exp(-dt * 12);
       b.unloading = false;
 
-      // On-ground foundation-first construction progress
+      // Packing Construction Yard -> MCV
+      if (b.packing && b.type === 'yard') {
+        const pDur = Math.max(0.5, b.packDuration || 3.0);
+        b.packProgress = Math.min(1.0, (b.packProgress || 0) + dt / pDur);
+        b.buildAnim = clamp(1.0 - b.packProgress * 0.72, 0.28, 1.0);
+        if (b.packProgress >= 1.0) {
+          const hpRatio = clamp(b.hp / Math.max(1, b.maxHp), 0.1, 1.0);
+          const teamId = b.team;
+          const oldId = b.id;
+          const bx = b.x;
+          const by = b.y;
+          const bz = b.z;
+          this.buildings.splice(i, 1);
+          i--;
+          this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
+          this.recalculateEconomy();
+          this._influenceVersion = (this._influenceVersion || 0) + 1;
+          if (teamId === (this.localTeam ?? 0)) this._rebuildInfluenceField();
+
+          const mcv = this.spawnUnit(teamId, 'mcv', bx, bz, 0);
+          if (mcv) {
+            mcv.hp = Math.max(1, Math.round(mcv.maxHp * hpRatio));
+            mcv._prevHp = mcv.hp;
+            this._selectionSwaps.push({ team: teamId, oldId, newId: mcv.id });
+            this._recordNetEvent({ k: 'selSwap', team: teamId, oldId, newId: mcv.id });
+          }
+          this.pushEffect({
+            type: 'build_slam',
+            x: bx,
+            y: by + 0.3,
+            z: bz,
+            radius: 3.2,
+            life: 0.45,
+            maxLife: 0.45,
+          });
+          if (teamId === (this.localTeam ?? 0)) {
+            this.popups.push({
+              text: 'PACKED TO MCV!',
+              x: bx,
+              y: by + 2.8,
+              z: bz,
+              team: teamId,
+              color: '#3ef7ff',
+              life: 1.5,
+              maxLife: 1.5,
+            });
+          }
+        }
+        continue;
+      }
+
+      // On-ground foundation-first construction progress (multiple Yards boost construction up to 2x)
       const curProg = b.buildProgress ?? b.buildAnim ?? 1.0;
       if (curProg < 1.0) {
         const dur = Math.max(0.2, b.buildDuration || 6.0);
-        const powerMult = ts?.lowPower ? 0.55 : 1.0;
-        let nextProg = Math.min(1.0, curProg + (dt / dur) * powerMult);
+        const powerMult = (b.type === 'yard' && Number.isFinite(b._deployHpRatio)) ? 1.0 : (ts?.lowPower ? 0.55 : 1.0);
+        const yardCount = Math.max(1, yardCounts[b.team] || 0);
+        const yardSpeedMult = Math.min(2.0, 1.0 + Math.max(0, yardCount - 1) * 0.25);
+        let nextProg = Math.min(1.0, curProg + (dt / dur) * powerMult * yardSpeedMult);
         if (nextProg >= 0.9999) nextProg = 1.0;
         const deltaProg = nextProg - curProg;
         b.buildProgress = nextProg;
         b.buildAnim = nextProg;
+        const hpCapRatio = Number.isFinite(b._deployHpRatio) ? clamp(b._deployHpRatio, 0.1, 1.0) : 1.0;
+        const targetFinalHp = Math.max(25, Math.round(b.maxHp * hpCapRatio));
         if (deltaProg > 0) {
-          b.hp = Math.min(b.maxHp, b.hp + deltaProg * b.maxHp * 0.85);
+          b.hp = Math.min(targetFinalHp, b.hp + deltaProg * targetFinalHp * 0.85);
         }
 
         if (nextProg >= 1.0) {
           b.buildProgress = 1.0;
           b.buildAnim = 1.0;
           b.constructing = false;
+          if (Number.isFinite(b._deployHpRatio)) {
+            b.hp = Math.max(25, Math.round(b.maxHp * clamp(b._deployHpRatio, 0.1, 1.0)));
+            delete b._deployHpRatio;
+          }
           const def = BUILDINGS[b.type];
           this.pushEffect({
             type: 'build_slam',
@@ -7234,18 +7534,20 @@ export class Simulation {
 
     if (isVehicle) {
       if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, unit.team) && this.teams[attacker.team]) {
-        const wreckAlloy = unit.type === 'siege' || unit.type === 'railgun' ? 35 : 18;
-        this.teams[attacker.team].alloy = (this.teams[attacker.team].alloy ?? 0) + wreckAlloy;
-        this.popups.push({
-          text: `+${wreckAlloy} ALLOY`,
-          x: unit.x,
-          y: unit.y + 2.0,
-          z: unit.z,
-          team: attacker.team,
-          color: '#f5c438',
-          life: 1.1,
-          maxLife: 1.1,
-        });
+        const wreckAlloy = unit.type === 'siege' || unit.type === 'railgun' || unit.type === 'mcv' ? 35 : 18;
+        const addedWreck = Math.round(this.depositAlloy(attacker.team, wreckAlloy, { silent: true }));
+        if (addedWreck > 0) {
+          this.popups.push({
+            text: `+${addedWreck} ALLOY`,
+            x: unit.x,
+            y: unit.y + 2.0,
+            z: unit.z,
+            team: attacker.team,
+            color: '#f5c438',
+            life: 1.1,
+            maxLife: 1.1,
+          });
+        }
       }
       this.pushAudioEvent('explosion', { x: unit.x, z: unit.z, radius: fxRadius, big });
     this._emitAudioEvent({
@@ -7370,17 +7672,19 @@ export class Simulation {
     const def = BUILDINGS[building.type];
     if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, building.team) && this.teams[attacker.team]) {
       const salvageAlloy = def?.tier >= 3 ? 45 : 25;
-      this.teams[attacker.team].alloy = (this.teams[attacker.team].alloy ?? 0) + salvageAlloy;
-      this.popups.push({
-        text: `+${salvageAlloy} ALLOY`,
-        x: building.x,
-        y: building.y + 3.0,
-        z: building.z,
-        team: attacker.team,
-        color: '#f5c438',
-        life: 1.3,
-        maxLife: 1.3,
-      });
+      const addedSalvage = Math.round(this.depositAlloy(attacker.team, salvageAlloy, { silent: true }));
+      if (addedSalvage > 0) {
+        this.popups.push({
+          text: `+${addedSalvage} ALLOY`,
+          x: building.x,
+          y: building.y + 3.0,
+          z: building.z,
+          team: attacker.team,
+          color: '#f5c438',
+          life: 1.3,
+          maxLife: 1.3,
+        });
+      }
     }
     if (def?.volatileOnDeath) {
       this._scatterCrystalBurst(building.x, building.z, CRYSTAL_VOLTAIC, 5, 45);
@@ -7510,7 +7814,9 @@ export class Simulation {
       credits: t.credits,
       alloy: t.alloy,
       baseStorage: t.baseStorage || BASE_STORAGE,
+      baseAlloyStorage: t.baseAlloyStorage || BASE_ALLOY_STORAGE,
       defeated: Boolean(t.defeated),
+      surrendered: Boolean(t.surrendered),
       research: Array.from(t.research || []),
       readyBuilding: t.readyBuilding || null,
       readyBuildingFree: Boolean(t.readyBuildingFree),
@@ -7558,6 +7864,10 @@ export class Simulation {
         wallTier: b.wallTier || 1,
         wallMask: b.wallMask || 0,
         gateOpen: b.gateOpen || 0,
+        packing: Boolean(b.packing),
+        packProgress: b.packProgress || 0,
+        packDuration: b.packDuration || 3.0,
+        rallyCustomized: Boolean(b.rallyCustomized),
       });
     }
 
@@ -7681,7 +7991,9 @@ export class Simulation {
         });
         ts.credits = Number.isFinite(st.credits) ? st.credits : ts.credits;
         ts.alloy = Number.isFinite(st.alloy) ? st.alloy : ts.alloy;
+        ts.baseAlloyStorage = Number.isFinite(st.baseAlloyStorage) ? st.baseAlloyStorage : BASE_ALLOY_STORAGE;
         ts.defeated = Boolean(st.defeated);
+        ts.surrendered = Boolean(st.surrendered);
         ts.research = new Set(Array.isArray(st.research) ? st.research : []);
         ts.readyBuilding = st.readyBuilding || null;
         ts.readyBuildingFree = Boolean(st.readyBuildingFree);
@@ -7865,6 +8177,10 @@ export class Simulation {
           sparkTimer: 0,
           animPhase: (sb.id * 0.73) % (Math.PI * 2),
           rallyPoint: sb.rallyPoint ? { x: sb.rallyPoint.x, z: sb.rallyPoint.z } : null,
+          rallyCustomized: Boolean(sb.rallyCustomized),
+          packing: Boolean(sb.packing),
+          packProgress: sb.packProgress || 0,
+          packDuration: sb.packDuration || 3.0,
         };
         this.buildings.push(building);
         if (sb.id >= maxId) maxId = sb.id + 1;
@@ -8152,11 +8468,40 @@ export class Simulation {
       }
 
       case 'setRally': {
-        const b = ownBuilding(p.buildingId ?? p.id);
         const wx = p.x ?? p.wx;
         const wz = p.z ?? p.wz;
-        if (!b || !Number.isFinite(wx) || !Number.isFinite(wz)) return false;
-        return this.setRallyPoint(b.id, wx, wz);
+        if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
+        const ids = Array.isArray(p.buildingIds) && p.buildingIds.length > 0
+          ? p.buildingIds
+          : (p.buildingId != null || p.id != null ? [p.buildingId ?? p.id] : []);
+        let any = false;
+        for (let i = 0; i < ids.length; i++) {
+          const b = ownBuilding(ids[i]);
+          if (b && this.setRallyPoint(b.id, wx, wz)) {
+            any = true;
+          }
+        }
+        return any;
+      }
+
+      case 'packYard': {
+        const b = ownBuilding(p.buildingId ?? p.id);
+        if (!b || b.type !== 'yard') return false;
+        return this.startPackYard(team, b.id);
+      }
+
+      case 'deployMcv': {
+        const ids = ownUnitIds(p.unitIds ?? (p.unitId != null || p.id != null ? [p.unitId ?? p.id] : []));
+        if (ids.length === 0) return false;
+        let any = false;
+        for (let i = 0; i < ids.length; i++) {
+          if (this.deployMcv(team, ids[i])) any = true;
+        }
+        return any;
+      }
+
+      case 'surrender': {
+        return this.surrenderTeam(team);
       }
 
       case 'sellBuilding': {
@@ -8198,12 +8543,14 @@ export class Simulation {
       allianceTeam: t.allianceTeam,
       isHuman: Boolean(t.isHuman),
       defeated: Boolean(t.defeated),
+      surrendered: Boolean(t.surrendered),
       credits: Math.round(t.credits),
       alloy: Math.round(t.alloy),
       alloyIncome: r1(t.alloyIncome),
       alloyDrain: r1(t.alloyDrain),
       vtxRelayIncome: r1(t.vtxRelayIncome),
       storageCap: t.storageCap,
+      alloyStorageCap: t.alloyStorageCap || BASE_ALLOY_STORAGE,
       powerProduced: t.powerProduced,
       powerConsumed: t.powerConsumed,
       lowPower: Boolean(t.lowPower),
@@ -8259,8 +8606,23 @@ export class Simulation {
       if (def?.trains) {
         const q = this.teams[b.team]?.queues?.[def.trains];
         if (q && q.length > 0) {
-          qLen = q.length;
-          trainProg = q[0].buildTime > 0 ? clamp(q[0].progress / q[0].buildTime, 0, 1) : 0;
+          if (def.trains === 'vehicle') {
+            let first = null;
+            for (let qi = 0; qi < q.length; qi++) {
+              const item = q[qi];
+              const trainer = UNITS[item.type]?.trainer || 'factory';
+              if (trainer === b.type) {
+                if (!first) first = item;
+                qLen++;
+              }
+            }
+            if (first) {
+              trainProg = first.buildTime > 0 ? clamp(first.progress / first.buildTime, 0, 1) : 0;
+            }
+          } else {
+            qLen = q.length;
+            trainProg = q[0].buildTime > 0 ? clamp(q[0].progress / q[0].buildTime, 0, 1) : 0;
+          }
         }
       }
       buildings.push([
@@ -8283,6 +8645,10 @@ export class Simulation {
         b.wallMask || 0,
         Math.round((b.gateOpen || 0) * 100) / 100,
         b.selfRepairActive ? 1 : 0,
+        b.packing ? 1 : 0,
+        r2(b.packProgress || 0),
+        b.rallyPoint ? r2(b.rallyPoint.x) : null,
+        b.rallyPoint ? r2(b.rallyPoint.z) : null,
       ]);
     }
 
@@ -8412,6 +8778,7 @@ export class Simulation {
         ts.alloyDrain = st.alloyDrain ?? 0;
         ts.vtxRelayIncome = st.vtxRelayIncome ?? 0;
         ts.storageCap = st.storageCap ?? ts.storageCap;
+        ts.alloyStorageCap = st.alloyStorageCap ?? ts.alloyStorageCap ?? BASE_ALLOY_STORAGE;
         ts.powerProduced = st.powerProduced ?? ts.powerProduced;
         ts.powerConsumed = st.powerConsumed ?? ts.powerConsumed;
         ts.lowPower = Boolean(st.lowPower);
@@ -8442,6 +8809,7 @@ export class Simulation {
         }
         ts.readyBuilding = st.readyBuilding || null;
         ts.defeated = Boolean(st.defeated);
+        ts.surrendered = Boolean(st.surrendered);
         ts.isHuman = st.isHuman !== undefined ? Boolean(st.isHuman) : ts.isHuman;
         ts.isAI = !ts.isHuman;
         if (Array.isArray(st.research)) {
@@ -8586,6 +8954,10 @@ export class Simulation {
         const wallMask = row[16] || 0;
         const gateOpen = row[17] || 0;
         const selfRepairActive = Boolean(row[18]);
+        const packing = Boolean(row[19]);
+        const packProgress = row[20] || 0;
+        const rallyX = row[21];
+        const rallyZ = row[22];
 
         seenBldIds.add(id);
         const existing = existingBld.get(id);
@@ -8612,6 +8984,14 @@ export class Simulation {
           existing.poweredOff = poweredOff;
           existing.repairing = repairing;
           existing.selfRepairActive = selfRepairActive;
+          existing.packing = packing;
+          existing.packProgress = packProgress;
+          existing.packDuration = 3.0;
+          if (row.length > 21) {
+            existing.rallyPoint = (Number.isFinite(rallyX) && Number.isFinite(rallyZ))
+              ? { x: rallyX, z: rallyZ }
+              : null;
+          }
           existing.wallTier = wallTier;
           existing.wallMask = wallMask;
           existing.gateOpen = gateOpen;
@@ -8681,10 +9061,13 @@ export class Simulation {
             droneDeployed: 0,
             repairing,
             selfRepairActive,
+            packing,
+            packProgress,
+            packDuration: 3.0,
             unloading: false,
             sparkTimer: 0,
             animPhase: (id * 0.73) % (Math.PI * 2),
-            rallyPoint: null,
+            rallyPoint: (Number.isFinite(rallyX) && Number.isFinite(rallyZ)) ? { x: rallyX, z: rallyZ } : null,
           });
           buildingsChanged = true;
           if (team === this.localTeam && buildProgress >= 1.0) localInfluenceChanged = true;
@@ -8999,6 +9382,8 @@ export class Simulation {
             if (this.wreckage.length > MAX_WRECKAGE) this.wreckage.shift();
             this.wreckageVersion++;
           }
+        } else if (ev.k === 'selSwap') {
+          this._selectionSwaps.push({ team: ev.team, oldId: ev.oldId, newId: ev.newId });
         }
       }
     }
@@ -9085,28 +9470,87 @@ export class Simulation {
     }
   }
 
+  _scuttleDefeatedTeam(team) {
+    const ts = this.teams[team];
+    if (!ts) return;
+    if (ts.queues) {
+      ts.queues.building.length = 0;
+      ts.queues.droid.length = 0;
+      ts.queues.vehicle.length = 0;
+      ts.queues.research.length = 0;
+    }
+    ts.readyBuilding = null;
+    ts.readyBuildingFree = false;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.team !== team) continue;
+      b.packing = false;
+      b.packProgress = 0;
+      b.repairing = false;
+      b.poweredOff = true;
+    }
+  }
+
+  surrenderTeam(team) {
+    const ts = this.teams[team];
+    if (!ts || ts.defeated || this.gameOver) return false;
+    ts.surrendered = true;
+    ts.defeated = true;
+    this._scuttleDefeatedTeam(team);
+    this._checkVictory();
+    return true;
+  }
+
   _checkVictory() {
     if (this.gameOver) return;
     const teamCount = this.teams.length;
-    const bCount = new Int32Array(teamCount);
-    const uCount = new Int32Array(teamCount);
+    const CORE_PROD = new Set(['yard', 'droidbay', 'factory', 'helipad', 'superweapon']);
+    const essentialCount = new Int32Array(teamCount);
+    const coreProdCount = new Int32Array(teamCount);
+    const totalUnits = new Int32Array(teamCount);
+    const mcvCount = new Int32Array(teamCount);
+    const combatUnits = new Int32Array(teamCount);
 
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
-      if (!b || b.hp <= 0) continue;
-      if (b.team >= 0 && b.team < teamCount) bCount[b.team]++;
+      if (!b || b.hp <= 0 || b.team < 0 || b.team >= teamCount) continue;
+      const def = BUILDINGS[b.type];
+      if (!def || def.nonEssentialForVictory) continue;
+      essentialCount[b.team]++;
+      if (CORE_PROD.has(b.type)) coreProdCount[b.team]++;
     }
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
-      if (!u || u.hp <= 0) continue;
-      if (u.team >= 0 && u.team < teamCount) uCount[u.team]++;
+      if (!u || u.hp <= 0 || u.team < 0 || u.team >= teamCount) continue;
+      totalUnits[u.team]++;
+      if (u.type === 'mcv' || UNITS[u.type]?.isMcv) mcvCount[u.team]++;
+      else if (u.type !== 'harvester') combatUnits[u.team]++;
+    }
+
+    const capable = new Uint8Array(teamCount);
+    for (let t = 0; t < teamCount; t++) {
+      if (this.teams[t] && !this.teams[t].defeated) {
+        if (coreProdCount[t] > 0 || mcvCount[t] > 0 || combatUnits[t] > 0) capable[t] = 1;
+      }
     }
 
     for (let t = 0; t < teamCount; t++) {
       const ts = this.teams[t];
       if (!ts) continue;
-      if (bCount[t] === 0 && (uCount[t] === 0 || (this.stats[t]?.buildingsBuilt || 0) > 0)) {
+      const wasDefeated = Boolean(ts.defeated);
+      if (ts.surrendered) {
         ts.defeated = true;
+      } else if (essentialCount[t] === 0 && mcvCount[t] === 0 && (totalUnits[t] === 0 || combatUnits[t] === 0 || (this.stats[t]?.buildingsBuilt || 0) > 0)) {
+        ts.defeated = true;
+      } else if (coreProdCount[t] === 0 && mcvCount[t] === 0 && combatUnits[t] === 0 && (this.stats[t]?.buildingsBuilt || 0) > 0) {
+        let enemyCapable = false;
+        for (let o = 0; o < teamCount; o++) {
+          if (capable[o] && this.isEnemyTeam(t, o)) { enemyCapable = true; break; }
+        }
+        if (enemyCapable) ts.defeated = true;
+      }
+      if (ts.defeated && !wasDefeated) {
+        this._scuttleDefeatedTeam(t);
       }
     }
 

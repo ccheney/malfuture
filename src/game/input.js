@@ -35,6 +35,8 @@ export class InputController {
     onModeChange,
     dispatchCommand,
     onToggleChat,
+    onPackOrDeploy,
+    onUiNotify,
   }) {
     this.canvas = canvas;
     this.camera = camera;
@@ -56,6 +58,8 @@ export class InputController {
     this.onModeChange = onModeChange || (() => {});
     this.dispatchCommand = typeof dispatchCommand === 'function' ? dispatchCommand : null;
     this.onToggleChat = typeof onToggleChat === 'function' ? onToggleChat : null;
+    this.onPackOrDeploy = typeof onPackOrDeploy === 'function' ? onPackOrDeploy : null;
+    this.onUiNotify = typeof onUiNotify === 'function' ? onUiNotify : null;
 
     this.keysDown = new Set();
     this.edgeScrollEnabled = false;
@@ -738,6 +742,11 @@ export class InputController {
     const playerTeam = this._getLocalTeam(sim);
     const hitB = this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, playerTeam);
     if (hitB) {
+      if (hitB.type === 'yard') {
+        this.onUiNotify?.('Construction Yard cannot be sold — press [U] to pack into MCV');
+        this.audio?.playError?.() ?? this.audio?.playClick?.();
+        return;
+      }
       if (!this._dispatch('sellBuilding', { buildingId: hitB.id })) {
         if (typeof sim.sellBuilding === 'function') sim.sellBuilding(playerTeam, hitB.id);
       }
@@ -1219,7 +1228,15 @@ export class InputController {
   }
 
   _setRally(sim, buildingIds, wx, wz) {
-    if (this._dispatch('setRally', { buildingIds, wx, wz })) return;
+    if (this._dispatch('setRally', { buildingIds, wx, wz })) {
+      const idSet = new Set(buildingIds);
+      for (const b of sim.buildings || []) {
+        if (b && idSet.has(b.id) && BUILDINGS[b.type]?.trains) {
+          b.rallyPoint = { x: wx, z: wz };
+        }
+      }
+      return;
+    }
     if (typeof sim.setRallyPoint === 'function') {
       for (const bId of buildingIds) {
         sim.setRallyPoint(bId, wx, wz);
@@ -1338,6 +1355,9 @@ export class InputController {
         break;
       case 'KeyT':
         this.onOpenTechTree();
+        break;
+      case 'KeyU':
+        this.onPackOrDeploy?.();
         break;
       case 'KeyO':
         this.onOpenSettings();

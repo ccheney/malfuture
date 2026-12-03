@@ -135,6 +135,7 @@ export class DialogsController {
     onTechAction,
     onResumeAutosave,
     onDiscardAutosave,
+    onSurrender,
     onHostMultiplayer,
     onJoinMultiplayer,
     onLeaveMultiplayer,
@@ -153,6 +154,8 @@ export class DialogsController {
     this.onPauseChange = onPauseChange || (() => {});
     this.onReplay = onReplay || (() => {});
     this.onUiClick = onUiClick || (() => {});
+    this.onSurrender = onSurrender || (() => {});
+    this._surrenderResetTimer = null;
     this.onFactionPreview = onFactionPreview || (() => {});
     this.onSettingsChange = onSettingsChange || (() => {});
     this.onTestSfx = onTestSfx || (() => {});
@@ -182,6 +185,7 @@ export class DialogsController {
     this.btnDeploySkirmish = document.getElementById('btn-deploy-skirmish');
     this.btnLobbySettings = document.getElementById('btn-lobby-settings');
     this.btnLobbyHelp = document.getElementById('btn-lobby-help');
+    this.btnLobbySurrender = document.getElementById('btn-lobby-surrender');
 
     this.lobbyModeToggle = document.getElementById('lobby-mode-toggle');
     this.lobbyTheaterPanel = document.querySelector('.lobby-theater-panel');
@@ -639,6 +643,28 @@ export class DialogsController {
     this.btnLobbyHelp?.addEventListener('click', () => {
       this.onUiClick();
       this.openHelp({ currentlyPaused: true });
+    });
+
+    this.btnLobbySurrender?.addEventListener('click', () => {
+      if (!this.btnLobbySurrender) return;
+      this.onUiClick();
+      if (this.btnLobbySurrender.classList.contains('confirming')) {
+        clearTimeout(this._surrenderResetTimer);
+        this.btnLobbySurrender.classList.remove('confirming');
+        this.btnLobbySurrender.textContent = 'SURRENDER';
+        if (this.skirmishDialog?.open) this.skirmishDialog.close('cancel');
+        this.onSurrender();
+      } else {
+        this.btnLobbySurrender.classList.add('confirming');
+        this.btnLobbySurrender.textContent = 'CONFIRM SURRENDER?';
+        clearTimeout(this._surrenderResetTimer);
+        this._surrenderResetTimer = setTimeout(() => {
+          if (this.btnLobbySurrender) {
+            this.btnLobbySurrender.classList.remove('confirming');
+            this.btnLobbySurrender.textContent = 'SURRENDER';
+          }
+        }, 3500);
+      }
     });
 
     this.btnResumeAutosave?.addEventListener('click', () => {
@@ -2143,6 +2169,11 @@ export class DialogsController {
     if (this.btnResumeSkirmish) {
       this.btnResumeSkirmish.hidden = !(isPauseMenu && this.hasActiveMatch);
     }
+    if (this.btnLobbySurrender) {
+      this.btnLobbySurrender.hidden = !(isPauseMenu && this.hasActiveMatch);
+      this.btnLobbySurrender.classList.remove('confirming');
+      this.btnLobbySurrender.textContent = 'SURRENDER';
+    }
     this._renderLobbyAll();
     this.onPauseChange(true);
     this.skirmishDialog.showModal();
@@ -2274,9 +2305,10 @@ export class DialogsController {
       { id: 'wall', col: 1, row: 7.6, kind: 'building' },
 
       { id: 'droidbay', col: 2, row: 1.4, kind: 'building', unlocks: [getDefShort(UNITS.droid, activeFaction), getDefShort(UNITS.rocket, activeFaction)] },
-      { id: 'silo', col: 2, row: 3.4, kind: 'building' },
-      { id: 'extractor', col: 2, row: 4.8, kind: 'building' },
-      { id: 'factory', col: 2, row: 6.4, kind: 'building', unlocks: [getDefShort(UNITS.harvester, activeFaction), getDefShort(UNITS.scout, activeFaction), getDefShort(UNITS.flamer, activeFaction), getDefShort(UNITS.tank, activeFaction)] },
+      { id: 'silo', col: 2, row: 2.8, kind: 'building' },
+      { id: 'alloysilo', col: 2, row: 3.9, kind: 'building' },
+      { id: 'extractor', col: 2, row: 5.1, kind: 'building' },
+      { id: 'factory', col: 2, row: 6.4, kind: 'building', unlocks: [getDefShort(UNITS.harvester, activeFaction), getDefShort(UNITS.mcv, activeFaction), getDefShort(UNITS.scout, activeFaction), getDefShort(UNITS.flamer, activeFaction), getDefShort(UNITS.tank, activeFaction)] },
 
       { id: 'turret', col: 3, row: 0.4, kind: 'building' },
       { id: 'upg_rad_shield', col: 3, row: 1.5, kind: 'research' },

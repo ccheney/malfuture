@@ -753,6 +753,7 @@ export class AICommander {
     const refCount = this.countBuildings(myBuildings, 'refinery');
     const extractorCount = this.countBuildings(myBuildings, 'extractor');
     const siloCount = this.countBuildings(myBuildings, 'silo');
+    const alloySiloCount = this.countBuildings(myBuildings, 'alloysilo');
     const wallCount = this.countBuildings(myBuildings, 'wall');
     const wallGateCount = this.countBuildings(myBuildings, 'wallgate');
     const wallTurretCount = this.countBuildings(myBuildings, 'wallturret');
@@ -786,6 +787,12 @@ export class AICommander {
       desired = 'refinery';
     } else if (teamState.credits >= teamState.storageCap * 0.80 && siloCount < 4) {
       desired = 'silo';
+    } else if (
+      this.sim.hasPrereqs(this.team, BUILDINGS.alloysilo.prereq) &&
+      (teamState.alloy ?? 0) >= (teamState.alloyStorageCap || 1600) * 0.80 &&
+      alloySiloCount < 4
+    ) {
+      desired = 'alloysilo';
     } else if (extractorCount < 1 && (teamState.alloy ?? 0) < factoryAlloyNeed) {
       desired = 'extractor';
     } else if (waitingFactoryAlloy) {

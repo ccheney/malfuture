@@ -309,6 +309,30 @@ export function buildFactionBuildings(helpers) {
       }, { w: 2, h: 2 });
     })();
 
+    // 5b. alloysilo (2x2) — Heavy Ingot Vault Bunker with crane rails & stacked alloy bars
+    const alloysilo = (() => {
+      const body = new MeshBuilder();
+      const y0 = addIronPad(body, 2, 2);
+      body.addBeveledBox(0, y0 + 0.42, 0, 2.74, 0.84, 2.34, 0.08, FM.ironDark);
+      body.addBox(0, y0 + 0.88, 0, 2.28, 0.14, 1.88, M.steel);
+      // Stacked salvage alloy ingots in open armored bay
+      for (const sx of [-0.62, 0.62]) {
+        for (const sz of [-0.46, 0.46]) {
+          body.addBeveledBox(sx, y0 + 1.12, sz, 0.82, 0.34, 0.64, 0.04, M.faction2);
+          body.addBox(sx, y0 + 1.32, sz, 0.66, 0.12, 0.46, M.faction1);
+        }
+      }
+      // Twin overhead gantry arch frames & amber status lamp
+      for (const gz of [-0.88, 0.88]) {
+        body.addBox(-1.18, y0 + 1.24, gz, 0.18, 0.92, 0.18, M.gunmetal);
+        body.addBox(1.18, y0 + 1.24, gz, 0.18, 0.92, 0.18, M.gunmetal);
+        body.addBox(0, y0 + 1.66, gz, 2.54, 0.16, 0.18, M.steel);
+      }
+      body.addBox(0, y0 + 1.78, 0, 0.42, 0.16, 1.92, FM.furnaceGlow);
+      addHazardBar(body, 0, y0 + 0.14, 1.20, 2.10, 0.16, 0.08, 6, 'x');
+      return makeModel('alloysilo', { body: makePart(body) }, { w: 2, h: 2 });
+    })();
+
     // 6. droidbay (2x2)
     const droidbay = (() => {
       const body = new MeshBuilder();
@@ -814,14 +838,14 @@ export function buildFactionBuildings(helpers) {
     })();
 
     return {
-      yard, power, refinery, silo, extractor, droidbay, factory, radar,
+      yard, power, refinery, silo, extractor, alloysilo, droidbay, factory, radar,
       repairbay, tech, helipad, turret, hive, emptower, sam, obelisk, superweapon,
       wall, wallturret, wallgate,
     };
   }
 
   /* ==========================================================================
-   * 2. GLASSBONE COLLECTIVE — Stealth-Faceted Anduril / Corporate Arcology (19)
+   * 2. GLASSBONE COLLECTIVE — Stealth-Faceted Anduril / Corporate Arcology (20)
    * ========================================================================*/
   function buildGlassbone() {
     // 1. yard (3x3) — Sweeping split-wing F-117 stealth corporate command arcology
@@ -962,6 +986,21 @@ export function buildFactionBuildings(helpers) {
         body: makePart(body),
         ring: makePart(ring, [0, y0 + 1.62, 0]),
       }, { w: 2, h: 2 });
+    })();
+
+    // 5b. alloysilo (2x2) — Faceted Hexagonal Cryo-Alloy Vault Pods
+    const alloysilo = (() => {
+      const body = new MeshBuilder();
+      const y0 = addStealthPad(body, 2, 2);
+      body.addBeveledBox(0, y0 + 0.24, 0, 2.66, 0.48, 2.46, 0.07, FM.obsidian);
+      for (const [vx, vz] of [[-0.64, -0.58], [0.64, -0.58], [-0.64, 0.58], [0.64, 0.58]]) {
+        body.addPrism(vx, y0 + 0.88, vz, 6, 0.44, 0.52, 0.88, FM.chromeWhite);
+        body.addPrism(vx, y0 + 1.38, vz, 6, 0.28, 0.44, 0.22, M.faction1);
+        body.addCylinder(vx, y0 + 0.90, vz, 0.24, 0.24, 0.96, 6, FM.holoCyan);
+      }
+      body.addBox(0, y0 + 1.18, 0, 1.56, 0.14, 1.46, FM.stealthSlate);
+      body.addBox(0, y0 + 1.28, 0, 0.56, 0.12, 0.56, FM.holoIce);
+      return makeModel('alloysilo', { body: makePart(body) }, { w: 2, h: 2 });
     })();
 
     // 6. droidbay (2x2) — Razor-angled stealth delta drone fabrication pavilion
@@ -1377,14 +1416,14 @@ export function buildFactionBuildings(helpers) {
     })();
 
     return {
-      yard, power, refinery, silo, extractor, droidbay, factory, radar,
+      yard, power, refinery, silo, extractor, alloysilo, droidbay, factory, radar,
       repairbay, tech, helipad, turret, hive, emptower, sam, obelisk, superweapon,
       wall, wallturret, wallgate,
     };
   }
 
   /* ==========================================================================
-   * 3. CHITIN COVENANT — Bio-Cybernetic Exoskeleton / Vitrix Hive-Tech (19)
+   * 3. CHITIN COVENANT — Bio-Cybernetic Exoskeleton / Vitrix Hive-Tech (20)
    * ========================================================================*/
   function buildChitin() {
     // 1. yard (3x3) — Towering Brood Nexus Hive-Citadel
@@ -1539,6 +1578,21 @@ export function buildFactionBuildings(helpers) {
         body: makePart(body),
         ring: makePart(ring, [0, y0 + 1.32, 0]),
       }, { w: 2, h: 2 });
+    })();
+
+    // 5b. alloysilo (2x2) — Ribbed Chitin Alloy-Calcification Cistern
+    const alloysilo = (() => {
+      const body = new MeshBuilder();
+      const y0 = addChitinPad(body, 2, 2);
+      body.addPrism(0, y0 + 0.36, 0, 8, 1.24, 1.38, 0.72, FM.carapace);
+      for (const [cx, cz] of [[-0.58, 0], [0.58, 0]]) {
+        body.addPrism(cx, y0 + 0.92, cz, 7, 0.42, 0.56, 0.76, FM.chitinPlate);
+        body.addCone(cx, y0 + 1.46, cz, 0.24, 0.44, 7, FM.orchidGlow);
+      }
+      addChitinRibArch(body, 0, y0 + 0.08, -0.78, 2.38, 1.32, 0.20, FM.bioBone);
+      addChitinRibArch(body, 0, y0 + 0.08, 0.78, 2.38, 1.32, 0.20, FM.bioBone);
+      body.addBox(0, y0 + 0.82, 0, 0.48, 0.32, 1.12, FM.acidGlow);
+      return makeModel('alloysilo', { body: makePart(body) }, { w: 2, h: 2 });
     })();
 
     // 6. droidbay (2x2) — Pulsing larval bio-incubator carapace
@@ -2003,7 +2057,7 @@ export function buildFactionBuildings(helpers) {
     })();
 
     return {
-      yard, power, refinery, silo, extractor, droidbay, factory, radar,
+      yard, power, refinery, silo, extractor, alloysilo, droidbay, factory, radar,
       repairbay, tech, helipad, turret, hive, emptower, sam, obelisk, superweapon,
       wall, wallturret, wallgate,
     };

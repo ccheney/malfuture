@@ -831,9 +831,79 @@ function main() {
     startSkirmish({ ...opts, startPaused: false });
   };
 
+  const consumeSelectionSwaps = () => {
+    if (!sim || !Array.isArray(sim._selectionSwaps) || sim._selectionSwaps.length === 0) return;
+    const localTeam = getLocalTeam();
+    while (sim._selectionSwaps.length > 0) {
+      const sw = sim._selectionSwaps.shift();
+      if (!sw || sw.team !== localTeam) continue;
+      if (Array.isArray(uiState.selectedIds)) {
+        uiState.selectedIds = uiState.selectedIds.map((id) => (id === sw.oldId ? sw.newId : id));
+      }
+      if (uiState.controlGroups) {
+        for (const k of Object.keys(uiState.controlGroups)) {
+          const arr = uiState.controlGroups[k];
+          if (Array.isArray(arr)) {
+            uiState.controlGroups[k] = arr.map((id) => (id === sw.oldId ? sw.newId : id));
+          }
+        }
+      }
+    }
+  };
+
+  const handlePackYard = () => {
+    if (!sim) return false;
+    const localTeam = getLocalTeam();
+    const idSet = new Set(uiState.selectedIds || []);
+    const yard = (sim.buildings || []).find(
+      (b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard' && (b.buildProgress ?? 1) >= 1 && idSet.has(b.id)
+    );
+    if (!yard) return false;
+    if (!dispatchCommand('packYard', { buildingId: yard.id })) {
+      sim.startPackYard?.(localTeam, yard.id);
+    }
+    audio.playClick();
+    return true;
+  };
+
+  const handleDeployMcv = () => {
+    if (!sim) return false;
+    const localTeam = getLocalTeam();
+    const idSet = new Set(uiState.selectedIds || []);
+    const mcvs = (sim.units || []).filter(
+      (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv) && idSet.has(u.id)
+    );
+    if (mcvs.length === 0) return false;
+    const unitIds = mcvs.map((u) => u.id);
+    if (!dispatchCommand('deployMcv', { unitIds })) {
+      for (const id of unitIds) sim.deployMcv?.(localTeam, id);
+      consumeSelectionSwaps();
+    }
+    audio.playClick();
+    return true;
+  };
+
+  const handlePackOrDeploy = () => {
+    if (!handlePackYard()) handleDeployMcv();
+  };
+
+  const handleSurrender = () => {
+    if (!sim || sim.gameOver) return;
+    const localTeam = getLocalTeam();
+    if (!dispatchCommand('surrender', {})) {
+      sim.surrenderTeam?.(localTeam);
+    }
+    if (netSession.isOnline()) {
+      netSession.sendChat?.('I surrender!', 'all');
+    }
+    hudRef?.showToast?.('You surrendered the match.', 2800);
+    audio.playClick();
+  };
+
   const dialogs = new DialogsController({
     onDeploy: handleDeployMatch,
     onStartSkirmish: handleDeployMatch,
+    onSurrender: handleSurrender,
     onResumeAutosave: () => {
       unlockAudio();
       resumeAutosave();
@@ -976,6 +1046,7 @@ function main() {
   netSession.onSnapshot = (snap) => {
     if (sim && netSession.isGuest()) {
       sim.applyNetSnapshot?.(snap);
+      consumeSelectionSwaps();
     }
   };
   netSession.onPeerDisconnectedInGame = (slotIdx, peerName) => {
@@ -1273,6 +1344,9 @@ function main() {
       }
       audio.playClick();
     },
+    onPackYard: handlePackYard,
+    onDeployMcv: handleDeployMcv,
+    onSurrender: handleSurrender,
   });
   hudRef = hud;
 
@@ -1282,6 +1356,8 @@ function main() {
     uiState,
     audio,
     dispatchCommand,
+    onPackOrDeploy: handlePackOrDeploy,
+    onUiNotify: (msg) => hud.showToast?.(msg, 2600),
     isModalOpen: () => dialogs.isAnyModalOpen(),
     onToggleChat: () => {
       if (netSession.isOnline()) hud.toggleChatInput();
@@ -1754,6 +1830,7 @@ function main() {
           sim.step(SIM_DT);
           accumulator -= SIM_DT;
         }
+        consumeSelectionSwaps();
         if (netSession.isHost()) {
           netSession.broadcastSnapshot(sim);
         }
