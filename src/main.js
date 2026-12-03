@@ -9,7 +9,7 @@ import { AudioEngine } from './engine/audio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
-import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, POWERS } from './game/config.js';
+import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap } from './game/mapGen.js';
 import { Simulation } from './game/simulation.js';
@@ -745,7 +745,10 @@ function main() {
         return;
       }
       if (!sim.hasPrereqs(localTeam, bDef.prereq)) {
-        hud.showToast?.(`Requires ${(bDef.prereq || []).join(', ')}`, 2200);
+        const reqList = (bDef.prereq || [])
+          .map((p) => getDefName(BUILDINGS[p] || RESEARCH[p], team.faction) || p)
+          .join(', ');
+        hud.showToast?.(`Requires ${reqList}`, 2200);
         return;
       }
       const freeBuild = Boolean(sim.isFreeBuild?.(localTeam) || sim.devMode);
@@ -760,7 +763,7 @@ function main() {
           : (team.credits >= effCost && (team.alloy ?? 0) >= (bDef.alloyCost || 0)));
 
       if (!affordable) {
-        hud.showToast?.(`Insufficient funds ($${effCost}) for ${bDef.name}`, 2200);
+        hud.showToast?.(`Insufficient funds ($${effCost}) for ${getDefName(bDef, team.faction)}`, 2200);
         audio.playAnnouncement?.('insufficient_funds', team.faction);
         return;
       }

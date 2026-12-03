@@ -241,7 +241,7 @@ export const BUILDINGS = {
   power: {
     id: 'power',
     name: 'Turbine Plant',
-    short: 'POWER',
+    short: 'TURBINE',
     tier: 1,
     w: 2, h: 2,
     cost: 550,
@@ -349,7 +349,7 @@ export const BUILDINGS = {
       },
       chitin: {
         name: 'Carapace Rampart',
-        short: 'CHITIN WALL',
+        short: 'RAMPART',
         desc: 'Bio-armored chitinous ridge with Vitrix spines (+6 HP/s self-regen). Links seamlessly and upgrades to T2/T3.',
       },
     },
@@ -425,7 +425,7 @@ export const BUILDINGS = {
       chitin: {
         name: 'Spine Wall-Nest',
         short: 'SPINE WALL',
-        desc: 'Regenerating chitin wall bastion with bio-plasma dart turret. Links flush with Ramparts, converts walls in-place, and scales with Wall Tier upgrades.',
+        desc: 'Regenerating chitin wall bastion with bio-plasma dart turret. Links flush with Carapace Ramparts, converts walls in-place, and scales with Wall Tier upgrades.',
       },
     },
     tier: 1,
@@ -457,7 +457,7 @@ export const BUILDINGS = {
   turret: {
     id: 'turret',
     name: 'Flak Bunker',
-    short: 'TURRET',
+    short: 'FLAK BUNKER',
     tier: 1,
     w: 1, h: 1,
     cost: 500,
@@ -487,6 +487,11 @@ export const BUILDINGS = {
     id: 'factory',
     name: 'War Foundry',
     short: 'FOUNDRY',
+    factionNames: {
+      ironbloom: {
+        desc: 'Produces Bulk Harvesters, Cybertrucks, Thermite Crawlers, Scrapper Tanks, Hive Carriers, Aegis Disruptors, Siege Striders & Maglev Rail-Tanks.',
+      },
+    },
     tier: 2,
     w: 3, h: 2,
     cost: 2200,
@@ -500,7 +505,7 @@ export const BUILDINGS = {
     prereq: ['refinery'],
     buildable: true,
     trains: 'vehicle',
-    desc: 'Produces Harvesters, Recon Buggies, Thermite Crawlers, Tanks, Swarms, Disruptors & Rail-Tanks.',
+    desc: 'Produces Bulk Harvesters, Recon Buggies, Thermite Crawlers, Scrapper Tanks, Hive Carriers, Aegis Disruptors, Siege Striders & Maglev Rail-Tanks.',
   },
   radar: {
     id: 'radar',
@@ -519,12 +524,12 @@ export const BUILDINGS = {
     prereq: ['droidbay'],
     buildable: true,
     requiresPower: true,
-    desc: 'LEO satellite & radar uplink. Unlocks Sat-Scan, Hive/EMP tech & Sapper Droids.',
+    desc: 'LEO satellite & radar uplink. Unlocks Orbital Sat-Scan, Swarm Hive Turret, Aegis EMP Pylon & Sapper Droids.',
   },
   hive: {
     id: 'hive',
     name: 'Swarm Hive Turret',
-    short: 'HIVE POD',
+    short: 'SWARM HIVE',
     tier: 2,
     w: 2, h: 2,
     cost: 1750,
@@ -592,7 +597,7 @@ export const BUILDINGS = {
   repairbay: {
     id: 'repairbay',
     name: 'Repair Depot',
-    short: 'DEPOT',
+    short: 'REP. DEPOT',
     tier: 2,
     w: 2, h: 2,
     cost: 2500,
@@ -617,7 +622,7 @@ export const BUILDINGS = {
   },
   sam: {
     id: 'sam',
-    name: 'Missile Battery',
+    name: 'SAM Missile Battery',
     short: 'SAM SITE',
     tier: 2,
     w: 1, h: 1,
@@ -650,7 +655,7 @@ export const BUILDINGS = {
   tech: {
     id: 'tech',
     name: 'Resonance Lab',
-    short: 'TECH LAB',
+    short: 'RES. LAB',
     tier: 3,
     w: 2, h: 2,
     cost: 2800,
@@ -663,7 +668,7 @@ export const BUILDINGS = {
     storage: 0,
     prereq: ['factory', 'radar'],
     buildable: true,
-    desc: 'Tier-3 research core. Unlocks Rail-Tanks, Purge Droids, Striders, Helipad, Obelisk & Superweapon.',
+    desc: 'Tier-3 research core. Unlocks Maglev Rail-Tanks, Purge Droids, Siege Striders, Drone Helipad, Prism Obelisk & Catalyst Cannon.',
   },
   helipad: {
     id: 'helipad',
@@ -1024,7 +1029,7 @@ export const UNITS = {
   swarmer: {
     id: 'swarmer',
     name: 'Hive Carrier',
-    short: 'SWARMER',
+    short: 'CARRIER',
     tier: 2,
     category: 'vehicle',
     prereq: ['factory', 'radar'],
@@ -1174,7 +1179,7 @@ export const RESEARCH = {
     alloyCost: 160,
     buildTime: 12,
     prereq: ['radar'],
-    desc: '+3 sight range on all units & buildings; -35% Sat-Scan cooldown.',
+    desc: '+3 sight range on all units & buildings; -35% Orbital Sat-Scan cooldown.',
   },
   upg_power_grid: {
     id: 'upg_power_grid',
@@ -1184,12 +1189,12 @@ export const RESEARCH = {
     alloyCost: 320,
     buildTime: 14,
     prereq: ['tech'],
-    desc: '+30% Power output on Yards/Turbines and +20% Obelisk fire rate.',
+    desc: '+30% Power output on Construction Yards & Turbine Plants, and +20% Prism Obelisk fire rate.',
   },
   upg_sat_optics: {
     id: 'upg_sat_optics',
     name: 'Orbital Sat-Link HUD',
-    short: 'SAT-LINK',
+    short: 'SAT OPTICS',
     cost: 950,
     alloyCost: 300,
     buildTime: 16,
@@ -1214,12 +1219,23 @@ export const RESEARCH = {
     alloyCost: 450,
     buildTime: 17,
     prereq: ['tech'],
-    desc: '+4 swarm cloud clusters per Hive/Carrier salvo, +30% swarm speed/splash, & -25% EMP Shockwave cooldown.',
+    desc: '+4 swarm cloud clusters per Swarm Hive Turret / Hive Carrier salvo, +30% swarm speed/splash, & -25% EMP Shockwave cooldown.',
   },
   upg_wall_t2: {
     id: 'upg_wall_t2',
     name: 'Reinforced Bastion Walls (T2)',
     short: 'WALLS T2',
+    factionNames: {
+      ironbloom: {
+        desc: 'Upgrades all Blast Walls & Bastion Gun-Walls to Tier 2: +65% max HP, reactive armor (-18% all damage), +20% Bastion Gun-Wall damage & +1.5 range.',
+      },
+      glassbone: {
+        desc: 'Upgrades all Prism Barriers & Pulse Wall-Nodes to Tier 2: +65% max HP, reactive armor (-18% all damage), +20% Pulse Wall-Node damage & +1.5 range.',
+      },
+      chitin: {
+        desc: 'Upgrades all Carapace Ramparts & Spine Wall-Nests to Tier 2: +65% max HP, reactive armor (-18% all damage), +20% Spine Wall-Nest damage & +1.5 range.',
+      },
+    },
     cost: 750,
     alloyCost: 240,
     buildTime: 16,
@@ -1230,6 +1246,17 @@ export const RESEARCH = {
     id: 'upg_wall_t3',
     name: 'Aegis Citadel Walls (T3)',
     short: 'WALLS T3',
+    factionNames: {
+      ironbloom: {
+        desc: 'Upgrades all Blast Walls & Bastion Gun-Walls to Tier 3 Citadel armor: +145% total HP, -28% incoming damage, +10 HP/s self-repair & +40% Bastion Gun-Wall firepower.',
+      },
+      glassbone: {
+        desc: 'Upgrades all Prism Barriers & Pulse Wall-Nodes to Tier 3 Citadel armor: +145% total HP, -28% incoming damage, +10 HP/s self-repair & +40% Pulse Wall-Node firepower.',
+      },
+      chitin: {
+        desc: 'Upgrades all Carapace Ramparts & Spine Wall-Nests to Tier 3 Citadel armor: +145% total HP, -28% incoming damage, +10 HP/s self-repair & +40% Spine Wall-Nest firepower.',
+      },
+    },
     cost: 1250,
     alloyCost: 450,
     buildTime: 20,

@@ -1797,49 +1797,45 @@ function buildRailgun() {
  * ==========================================================================*/
 
 function buildCrystals() {
-  // 1. Standard Vitrix Ore Outcrop: asymmetrical, terrain-harmonized rock strata flush with soil (NO pedestals)
+  // 1. Standard Vitrix Viridian Cluster: low host-rock footing + unmistakable faceted green crystal spires
   const viridian = new MeshBuilder();
   const rockSlabs = [
-    [-0.20, 0.02, 0.14, 0.98, 0.36, 0.72, [0.16, 0.35, -0.14], M.sandstone],
-    [0.28, 0.00, -0.18, 0.86, 0.32, 0.66, [-0.18, 1.12, 0.19], M.terracotta],
-    [-0.10, 0.06, -0.34, 0.70, 0.30, 0.56, [0.22, -0.65, 0.12], M.cliff],
-    [0.40, -0.05, 0.28, 0.64, 0.26, 0.50, [-0.14, 2.05, -0.22], M.mossMid],
-    [-0.50, -0.07, -0.08, 0.54, 0.24, 0.46, [0.12, 0.85, 0.28], M.mossDark],
+    [-0.18, 0.01, 0.14, 0.86, 0.24, 0.64, [0.12, 0.35, -0.10], M.sandstone],
+    [0.24, 0.00, -0.16, 0.76, 0.22, 0.58, [-0.14, 1.12, 0.14], M.cliff],
+    [-0.10, 0.02, -0.28, 0.64, 0.20, 0.50, [0.16, -0.65, 0.10], M.mossDark],
   ];
   for (const [x, y, z, sx, sy, sz, rot, mat] of rockSlabs) {
-    viridian.addBeveledBox(x, y, z, sx, sy, sz, 0.08, { ...mat, rot });
+    viridian.addBeveledBox(x, y, z, sx, sy, sz, 0.06, { ...mat, rot, emissive: 0 });
   }
-  // Larger asymmetrical raw mineral ore veins emerging naturally through rock crevices
-  const oreSeams = [
-    [-0.04, 0.18, 0.04, 0.52, 0.28, 0.22, [0.24, 0.48, -0.18]],
-    [0.22, 0.14, 0.10, 0.42, 0.24, 0.19, [-0.28, 1.34, 0.22]],
-    [-0.26, 0.16, -0.18, 0.36, 0.24, 0.18, [0.32, -0.78, 0.16]],
-    [0.08, 0.12, -0.26, 0.30, 0.20, 0.16, [-0.18, 2.15, -0.24]],
-  ];
-  for (const [x, y, z, sx, sy, sz, rot] of oreSeams) {
-    viridian.addBeveledBox(x, y, z, sx, sy, sz, 0.04, { ...M.sporeCap, rot });
-  }
+  viridian.addCrystalCluster(0.0, 0.06, 0.0, 7, 0.62, 1.15, {
+    seed: 311,
+    coreColor: PALETTE.vitrix.viridianCore,
+    midColor: PALETTE.vitrix.viridianMid,
+    deepColor: PALETTE.vitrix.viridianDeep,
+    emissive: 1.25,
+    specHatch: 0.78,
+    tiltSpread: 0.48,
+  });
 
-  // 2. Volatile Vitrix Geothermal Fissure: fractured basalt/slate crust with vivid magma-mineral veins
+  // 2. Volatile Voltaic Cluster: dark basalt crust + electric cyan-white faceted spires
   const voltaic = new MeshBuilder();
   const volRocks = [
-    [-0.16, 0.02, 0.16, 0.90, 0.38, 0.66, [0.20, 0.52, -0.16], M.cliff],
-    [0.28, 0.01, -0.14, 0.82, 0.35, 0.62, [-0.22, 1.48, 0.18], M.asphalt],
-    [-0.08, 0.05, -0.32, 0.66, 0.32, 0.52, [0.18, -0.92, 0.22], M.basalt],
-    [0.22, -0.04, 0.34, 0.58, 0.26, 0.48, [-0.16, 2.35, -0.18], M.cliff],
+    [-0.16, 0.01, 0.16, 0.84, 0.26, 0.62, [0.14, 0.52, -0.12], M.cliff],
+    [0.24, 0.00, -0.14, 0.76, 0.24, 0.58, [-0.16, 1.48, 0.14], M.basalt],
+    [-0.08, 0.02, -0.26, 0.62, 0.22, 0.48, [0.14, -0.92, 0.16], M.asphalt],
   ];
   for (const [x, y, z, sx, sy, sz, rot, mat] of volRocks) {
-    voltaic.addBeveledBox(x, y, z, sx, sy, sz, 0.07, { ...mat, rot });
+    voltaic.addBeveledBox(x, y, z, sx, sy, sz, 0.06, { ...mat, rot, emissive: 0 });
   }
-  const volSeams = [
-    [0.02, 0.17, 0.02, 0.56, 0.26, 0.21, [0.18, 0.68, -0.20]],
-    [-0.24, 0.18, 0.12, 0.38, 0.28, 0.17, [-0.24, 1.82, 0.14]],
-    [0.20, 0.15, -0.20, 0.36, 0.24, 0.17, [0.28, -0.52, 0.22]],
-    [-0.04, 0.12, 0.24, 0.28, 0.21, 0.15, [-0.20, 2.40, -0.15]],
-  ];
-  for (const [x, y, z, sx, sy, sz, rot] of volSeams) {
-    voltaic.addBeveledBox(x, y, z, sx, sy, sz, 0.04, { ...M.slagGlow, rot });
-  }
+  voltaic.addCrystalCluster(0.0, 0.06, 0.0, 8, 0.66, 1.30, {
+    seed: 619,
+    coreColor: PALETTE.vitrix.voltaicCore,
+    midColor: PALETTE.vitrix.voltaicMid,
+    deepColor: PALETTE.vitrix.voltaicDeep,
+    emissive: 1.45,
+    specHatch: 0.85,
+    tiltSpread: 0.52,
+  });
 
   // 3. Subsided Geothermal Mineral Sinkhole (Seep Node)
   const seep = new MeshBuilder();

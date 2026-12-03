@@ -904,12 +904,6 @@ export class Simulation {
     const spawns = this.map.spawns || [];
     const spawnBounds = spawns.map((s) => getSpawnZoneBounds(s));
     const salvageNodes = this.map.salvageNodes || [];
-    const initialCrystalSet = new Set();
-    const initialCrystals = this.map.initialCrystals || [];
-    for (let i = 0; i < initialCrystals.length; i++) {
-      const c = initialCrystals[i];
-      initialCrystalSet.add(c.tz * MAP_SIZE + c.tx);
-    }
 
     const isBlockedTileAllowed = (tx, tz) => {
       if (!this.map.inBounds(tx, tz)) return false;
@@ -917,7 +911,6 @@ export class Simulation {
       const biome = this.map.biomes[idx];
       if (biome === BIOME.ASPHALT || biome === BIOME.CONCRETE) return false;
       if (this.map.walkGrid[idx] !== 1) return false;
-      if (initialCrystalSet.has(idx)) return false;
       for (let s = 0; s < spawnBounds.length; s++) {
         const b = spawnBounds[s];
         if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return false;
@@ -985,8 +978,56 @@ export class Simulation {
     }
 
     this.pathfinder.updatePropObstacles(this.destructibleProps);
+    this._rebuildCrystalObstructGrid();
     this._scrubObstructedCrystals();
     this.propsVersion++;
+  }
+
+  _rebuildCrystalObstructGrid() {
+    const N = MAP_SIZE * MAP_SIZE;
+    if (!this.crystalObstructGrid || this.crystalObstructGrid.length !== N) {
+      this.crystalObstructGrid = new Uint8Array(N);
+    } else {
+      this.crystalObstructGrid.fill(0);
+    }
+    const propGrid = this.pathfinder?.propGrid;
+    if (propGrid) {
+      for (let i = 0; i < N; i++) {
+        if (propGrid[i]) this.crystalObstructGrid[i] = 1;
+      }
+    }
+    const props = this.map?.props || [];
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p || p.state === 'collapsing' || p.state === 'destroyed') continue;
+      if (p.type === 'skyDrone' || p.type === 'acidIslet') continue;
+      const scale = Number.isFinite(p.baseScale) ? p.baseScale : (Number.isFinite(p.scale) ? p.scale : 1.0);
+      let visR = 0.85 * scale;
+      if (p.propId) {
+        visR = Math.max(1.25, (p.radius || 1.5) * 0.92);
+      } else if (p.type === 'rockCrag') {
+        visR = 1.55 * scale;
+      } else if (p.type === 'treeCluster') {
+        visR = 1.35 * scale;
+      }
+      const visR2 = visR * visR;
+      const minTx = clamp(Math.floor((p.x - visR) / TILE_SIZE), 0, MAP_SIZE - 1);
+      const maxTx = clamp(Math.floor((p.x + visR) / TILE_SIZE), 0, MAP_SIZE - 1);
+      const minTz = clamp(Math.floor((p.z - visR) / TILE_SIZE), 0, MAP_SIZE - 1);
+      const maxTz = clamp(Math.floor((p.z + visR) / TILE_SIZE), 0, MAP_SIZE - 1);
+      for (let tz = minTz; tz <= maxTz; tz++) {
+        const wz = (tz + 0.5) * TILE_SIZE;
+        const dz = wz - p.z;
+        const rowOff = tz * MAP_SIZE;
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const wx = (tx + 0.5) * TILE_SIZE;
+          const dx = wx - p.x;
+          if (dx * dx + dz * dz <= visR2) {
+            this.crystalObstructGrid[rowOff + tx] = 1;
+          }
+        }
+      }
+    }
   }
 
   _scrubObstructedCrystals() {
@@ -994,9 +1035,12 @@ export class Simulation {
     const cs = this.crystalSim;
     const propGrid = this.pathfinder.propGrid;
     const buildingGrid = this.pathfinder.buildingGrid;
+    const obstructGrid = this.crystalObstructGrid;
+    const biomes = this.map?.biomes;
     let changed = false;
     for (let i = 0; i < cs.amount.length; i++) {
-      if ((propGrid && propGrid[i]) || (buildingGrid && buildingGrid[i])) {
+      const b = biomes ? biomes[i] : 0;
+      if ((obstructGrid && obstructGrid[i]) || (propGrid && propGrid[i]) || (buildingGrid && buildingGrid[i]) || b === BIOME.CONCRETE || b === BIOME.ASPHALT) {
         if (cs.amount[i] > 0 || cs.roots[i] > 0) {
           cs.amount[i] = 0;
           cs.amountFrac[i] = 0;
@@ -1015,9 +1059,12 @@ export class Simulation {
     if (!this.map.inBounds(tx, tz)) return false;
     const idx = tz * MAP_SIZE + tx;
     if (this.crystalSim.amount[idx] <= 0 || this.crystalSim.variant[idx] === CRYSTAL_NONE) return false;
+    const biome = this.map.biomes[idx];
+    if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) return false;
     if (this.map.walkGrid[idx] !== 1) return false;
     if (this.pathfinder?.buildingGrid?.[idx]) return false;
     if (this.pathfinder?.propGrid?.[idx]) return false;
+    if (this.crystalObstructGrid?.[idx]) return false;
     return true;
   }
 
@@ -1076,6 +1123,7 @@ export class Simulation {
     prop.hp = 0;
     prop.collapseProgress = 0;
     this._collapsingProps.push(prop);
+    this._rebuildCrystalObstructGrid();
     this.propsVersion++;
     this._recordNetEvent({ k: 'prop', propId: prop.propId });
 
@@ -1284,6 +1332,9 @@ export class Simulation {
     }
 
     this.craters.push({ x: wx, z: wz, radius, depth, time: this.time });
+    if (this.crystalSim) {
+      this.crystalSim._dirty = true;
+    }
     if (this.craters.length > 120) {
       this.craters.shift();
     }
@@ -3657,19 +3708,19 @@ export class Simulation {
 
       // Seed fresh volatile Voltaic crystals around impact
       let seeded = 0;
-      const propGrid = this.pathfinder ? this.pathfinder.propGrid : null;
+      const obstructGrid = this.crystalObstructGrid || (this.pathfinder ? this.pathfinder.propGrid : null);
       for (let dz = -2; dz <= 2 && seeded < 6; dz++) {
         for (let dx = -2; dx <= 2 && seeded < 6; dx++) {
           const cx = center.tx + dx;
           const cz = center.tz + dz;
-          if (!this.crystalSim.canTileGrowCrystal(cx, cz, this.pathfinder.buildingGrid, propGrid, true)) continue;
+          if (!this.crystalSim.canTileGrowCrystal(cx, cz, this.pathfinder.buildingGrid, obstructGrid, true)) continue;
           const idx = cz * MAP_SIZE + cx;
           this.crystalSim.roots[idx] = Math.max(this.crystalSim.roots[idx], 0.85);
           if (this.crystalSim.amount[idx] === 0) {
             this.crystalSim.amount[idx] = 28;
             this.crystalSim.variant[idx] = CRYSTAL_VOLTAIC;
             this.crystalSim.rootVariant[idx] = CRYSTAL_VOLTAIC;
-            this.crystalSim.growthScale[idx] = 0.2;
+            this.crystalSim.growthScale[idx] = 0.40;
             seeded++;
           }
         }
@@ -5302,7 +5353,7 @@ export class Simulation {
       const target = this._findBestCrystalForHarvester(u);
       if (target) {
         u.targetCrystal = target;
-        const w = this.map.tileToWorld(target.tx, target.tz);
+        const w = this.crystalSim.getTileCrystalWorldPos(target.tx, target.tz);
         const path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
         if (path.length > 0) {
           u.path = path;
@@ -5326,9 +5377,9 @@ export class Simulation {
         u.state = HARV_STATE.SEEK_CRYSTAL;
         return;
       }
-      const w = this.map.tileToWorld(tx, tz);
+      const w = this.crystalSim.getTileCrystalWorldPos(tx, tz);
       const dist = Math.hypot(w.x - u.x, w.z - u.z);
-      if (dist <= 1.75) {
+      if (dist <= 1.65) {
         u.path = [];
         u.state = HARV_STATE.HARVESTING;
         u.stuckTimer = 0;
@@ -5336,7 +5387,7 @@ export class Simulation {
       }
       const arrived = this._followPath(u, dt);
       if (arrived || u.stuckTimer > 3.5) {
-        if (Math.hypot(w.x - u.x, w.z - u.z) <= 2.4) {
+        if (Math.hypot(w.x - u.x, w.z - u.z) <= 2.15) {
           u.state = HARV_STATE.HARVESTING;
         } else {
           u.badCrystalCooldown.set(tz * MAP_SIZE + tx, this.time + 5.0);
@@ -5359,8 +5410,8 @@ export class Simulation {
         const adj = this._findAdjacentCrystal(u);
         if (adj) {
           u.targetCrystal = adj;
-          const w = this.map.tileToWorld(adj.tx, adj.tz);
-          if (Math.hypot(w.x - u.x, w.z - u.z) > 2.4) {
+          const w = this.crystalSim.getTileCrystalWorldPos(adj.tx, adj.tz);
+          if (Math.hypot(w.x - u.x, w.z - u.z) > 2.15) {
             u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
             u.state = HARV_STATE.MOVE_TO_CRYSTAL;
             return;
@@ -5378,8 +5429,8 @@ export class Simulation {
         }
       }
 
-      const w = this.map.tileToWorld(tc.tx, tc.tz);
-      if (Math.hypot(w.x - u.x, w.z - u.z) > 2.8) {
+      const w = this.crystalSim.getTileCrystalWorldPos(tc.tx, tc.tz);
+      if (Math.hypot(w.x - u.x, w.z - u.z) > 2.25) {
         u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
         u.state = u.path.length > 0 ? HARV_STATE.MOVE_TO_CRYSTAL : HARV_STATE.SEEK_CRYSTAL;
         return;
@@ -5415,7 +5466,7 @@ export class Simulation {
         this.pushEffect({
           type: 'harvest_spark',
           x: w.x,
-          y: this.map.getHeightAtWorld(w.x, w.z) + 0.5,
+          y: w.y + 0.5,
           z: w.z,
           tx: u.x,
           tz: u.z,
@@ -7355,19 +7406,19 @@ export class Simulation {
     this._alertCivilians(wx, wz, 18);
 
     let placed = 0;
-    const propGrid = this.pathfinder ? this.pathfinder.propGrid : null;
+    const obstructGrid = this.crystalObstructGrid || (this.pathfinder ? this.pathfinder.propGrid : null);
     for (let dz = -2; dz <= 2 && placed < count; dz++) {
       for (let dx = -2; dx <= 2 && placed < count; dx++) {
         const tx = center.tx + dx;
         const tz = center.tz + dz;
-        if (!this.crystalSim.canTileGrowCrystal(tx, tz, this.pathfinder.buildingGrid, propGrid, true)) continue;
+        if (!this.crystalSim.canTileGrowCrystal(tx, tz, this.pathfinder.buildingGrid, obstructGrid, true)) continue;
         const idx = tz * MAP_SIZE + tx;
         this.crystalSim.roots[idx] = Math.max(this.crystalSim.roots[idx], 0.65);
         if (this.crystalSim.amount[idx] === 0) {
           this.crystalSim.amount[idx] = 14;
           this.crystalSim.variant[idx] = variant;
           this.crystalSim.rootVariant[idx] = variant;
-          this.crystalSim.growthScale[idx] = 0.15;
+          this.crystalSim.growthScale[idx] = 0.40;
           placed++;
         }
       }
@@ -7710,6 +7761,7 @@ export class Simulation {
       }
     }
     this.pathfinder.updatePropObstacles(this.destructibleProps);
+    this._rebuildCrystalObstructGrid();
     this._scrubObstructedCrystals();
     this.propsVersion++;
     this.propsDirty = true;

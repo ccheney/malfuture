@@ -513,6 +513,41 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   const maxPropCap = densityMult < 0.8 ? 2200 : densityMult > 1.05 ? 4800 : 4650;
   const occupied = new Set();
   const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
+
+  // Reserve crystal rings (1-tile hard keepout + 2-tile tall-building clearance) and Seep Mother Node rings
+  const initialCrystals = map.initialCrystals || [];
+  for (let i = 0; i < initialCrystals.length; i++) {
+    const c = initialCrystals[i];
+    for (let dz = -2; dz <= 2; dz++) {
+      const tz = c.tz + dz;
+      if (tz < 0 || tz >= MAP_SIZE) continue;
+      for (let dx = -2; dx <= 2; dx++) {
+        const tx = c.tx + dx;
+        if (tx < 0 || tx >= MAP_SIZE) continue;
+        const d2 = dx * dx + dz * dz;
+        const idx = tz * MAP_SIZE + tx;
+        if (d2 <= 2) occupied.add(idx);
+        if (d2 <= 5) crystalBuildingClearance[idx] = 1;
+      }
+    }
+  }
+  const seepNodes = map.seepNodes || [];
+  for (let i = 0; i < seepNodes.length; i++) {
+    const s = seepNodes[i];
+    for (let dz = -4; dz <= 4; dz++) {
+      const tz = s.tz + dz;
+      if (tz < 0 || tz >= MAP_SIZE) continue;
+      for (let dx = -4; dx <= 4; dx++) {
+        const tx = s.tx + dx;
+        if (tx < 0 || tx >= MAP_SIZE) continue;
+        const d2 = dx * dx + dz * dz;
+        const idx = tz * MAP_SIZE + tx;
+        if (d2 <= 9) occupied.add(idx);
+        if (d2 <= 16) crystalBuildingClearance[idx] = 1;
+      }
+    }
+  }
 
   for (const s of salvageNodes) {
     for (let dz = -2; dz <= 2; dz++) {
@@ -522,11 +557,12 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
     }
   }
 
-  const canPlaceProp = (tx, tz, allowImpassable = false, allowSeep = false) => {
+  const canPlaceProp = (tx, tz, allowImpassable = false, allowSeep = false, allowNearCrystal = false) => {
     if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
     const idx = tz * MAP_SIZE + tx;
     if (occupied.has(idx)) return false;
     if (usedCrystals.has(idx)) return false;
+    if (!allowNearCrystal && crystalBuildingClearance[idx]) return false;
     if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
     const b = biomes[idx];
     if (b === BIOME.ASPHALT || b === BIOME.CONCRETE) return false;
@@ -854,7 +890,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
         for (let dx = -r; dx <= r && !placed; dx++) {
           const tx = stx + dx;
           const tz = stz + dz;
-          if (canPlaceProp(tx, tz, !isFurniture, false)) {
+          if (canPlaceProp(tx, tz, !isFurniture, false, isFurniture)) {
             if (isFurniture) {
               addProp(kind, tx, tz, 0.94, 1.14, getCardinalRoadYaw(kind, tx, tz));
             } else {
@@ -875,7 +911,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
     for (const pool of pools) {
       for (let i = 0; i < pool.length && count < cap && props.length < maxPropCap; i++) {
         const [tx, tz] = pool[i];
-        if (!canPlaceProp(tx, tz, false, false)) continue;
+        if (!canPlaceProp(tx, tz, false, false, true)) continue;
         if (!farEnough(kind, tx, tz, minDist)) continue;
         addProp(kind, tx, tz, minScale, maxScale, getCardinalRoadYaw(kind, tx, tz));
         count++;
@@ -959,7 +995,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   for (const pool of [seepTiles, marshTiles]) {
     for (let i = 0; i < pool.length && isletCount < isletCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, true, true) || !farEnough('acidIslet', tx, tz, 5.5)) continue;
+      if (!canPlaceProp(tx, tz, true, true, true) || !farEnough('acidIslet', tx, tz, 5.5)) continue;
       addProp('acidIslet', tx, tz, 0.9, 1.45);
       isletCount++;
     }
@@ -967,7 +1003,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   if (isletCount === 0 && !allowSparseDry) {
     for (let i = 0; i < dirtScatterTiles.length && isletCount < 4; i++) {
       const [tx, tz] = dirtScatterTiles[i];
-      if (!canPlaceProp(tx, tz, false, false)) continue;
+      if (!canPlaceProp(tx, tz, false, false, true)) continue;
       addProp('acidIslet', tx, tz, 0.9, 1.25);
       isletCount++;
     }
@@ -978,7 +1014,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   for (const pool of [seepTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
     for (let i = 0; i < pool.length && skyCount < skyCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, true, true) || !farEnough('skyDrone', tx, tz, 9.5)) continue;
+      if (!canPlaceProp(tx, tz, true, true, true) || !farEnough('skyDrone', tx, tz, 9.5)) continue;
       addProp('skyDrone', tx, tz, 1.0, 1.38);
       skyCount++;
     }
@@ -1016,7 +1052,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   for (const pool of [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])]) {
     for (let i = 0; i < pool.length && fernCount < fernCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, false, false)) continue;
+      if (!canPlaceProp(tx, tz, false, false, true)) continue;
       addProp('sporeFern', tx, tz, 0.85, 1.4);
       fernCount++;
     }
@@ -1027,7 +1063,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   for (const pool of [marshTiles, riverbankTiles, roadsideTiles, dirtScatterTiles]) {
     for (let i = 0; i < pool.length && bushCount < bushCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, false, false)) continue;
+      if (!canPlaceProp(tx, tz, false, false, true)) continue;
       addProp('bushMoss', tx, tz, 0.82, 1.38);
       bushCount++;
     }

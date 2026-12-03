@@ -2196,14 +2196,14 @@ export class DialogsController {
       { id: 'refinery', col: 1, row: 5.2, kind: 'building' },
       { id: 'wall', col: 1, row: 7.6, kind: 'building' },
 
-      { id: 'droidbay', col: 2, row: 1.4, kind: 'building', unlocks: ['ENFORCER', 'ROCKET'] },
+      { id: 'droidbay', col: 2, row: 1.4, kind: 'building', unlocks: [getDefShort(UNITS.droid, activeFaction), getDefShort(UNITS.rocket, activeFaction)] },
       { id: 'silo', col: 2, row: 3.4, kind: 'building' },
       { id: 'extractor', col: 2, row: 4.8, kind: 'building' },
-      { id: 'factory', col: 2, row: 6.4, kind: 'building', unlocks: ['HARV', getDefShort(UNITS.scout, activeFaction), 'THERMITE', 'TANK'] },
+      { id: 'factory', col: 2, row: 6.4, kind: 'building', unlocks: [getDefShort(UNITS.harvester, activeFaction), getDefShort(UNITS.scout, activeFaction), getDefShort(UNITS.flamer, activeFaction), getDefShort(UNITS.tank, activeFaction)] },
 
       { id: 'turret', col: 3, row: 0.4, kind: 'building' },
       { id: 'upg_rad_shield', col: 3, row: 1.5, kind: 'research' },
-      { id: 'radar', col: 3, row: 2.7, kind: 'building', unlocks: ['SAPPER', '+SWARMER', '+DISRUPTOR'] },
+      { id: 'radar', col: 3, row: 2.7, kind: 'building', unlocks: [getDefShort(UNITS.engineer, activeFaction), `+${getDefShort(UNITS.swarmer, activeFaction)}`, `+${getDefShort(UNITS.empwalker, activeFaction)}`] },
       { id: 'repairbay', col: 3, row: 6.4, kind: 'building' },
       { id: 'wallturret', col: 3, row: 7.6, kind: 'building' },
       { id: 'upg_wall_t2', col: 3, row: 8.7, kind: 'research' },
@@ -2216,11 +2216,11 @@ export class DialogsController {
       { id: 'upg_harv_boost', col: 4, row: 5.0, kind: 'research' },
       { id: 'hive', col: 4, row: 6.0, kind: 'building' },
       { id: 'upg_armor_hp', col: 4, row: 7.0, kind: 'research' },
-      { id: 'tech', col: 4, row: 8.0, kind: 'building', unlocks: ['+PURGE', '+STRIDER', '+RAIL-TANK'] },
+      { id: 'tech', col: 4, row: 8.0, kind: 'building', unlocks: [`+${getDefShort(UNITS.purge, activeFaction)}`, `+${getDefShort(UNITS.siege, activeFaction)}`, `+${getDefShort(UNITS.railgun, activeFaction)}`] },
 
       { id: 'emp_shockwave', col: 5, row: 0.0, kind: 'power' },
       { id: 'upg_ai_telemetry', col: 5, row: 1.5, kind: 'research' },
-      { id: 'helipad', col: 5, row: 2.7, kind: 'building', unlocks: ['GUNSHIP'] },
+      { id: 'helipad', col: 5, row: 2.7, kind: 'building', unlocks: [getDefShort(UNITS.gunship, activeFaction)] },
       { id: 'obelisk', col: 5, row: 3.8, kind: 'building' },
       { id: 'upg_voltaic_ammo', col: 5, row: 4.9, kind: 'research' },
       { id: 'upg_swarm_ai', col: 5, row: 6.0, kind: 'research' },
@@ -2412,8 +2412,9 @@ export class DialogsController {
         : '';
       const prereqBadges = prereq.length
         ? prereq.map((p) => {
-          const met = ownedBuildings.has(p);
-          const lbl = BUILDINGS[p]?.short || p.toUpperCase();
+          const met = ownedBuildings.has(p) || isResearchDone(p);
+          const pDef = BUILDINGS[p] || RESEARCH[p] || UNITS[p];
+          const lbl = pDef ? getDefName(pDef, activeFaction) : p.toUpperCase();
           return `<span class="tech-insp-req ${met ? 'met' : 'miss'}">${met ? '✓' : '✕'} ${lbl}</span>`;
         }).join('')
         : '<span class="tech-insp-req met">✓ ORBITAL DROP</span>';
@@ -2557,7 +2558,7 @@ export class DialogsController {
       } else {
         const descEl = document.createElement('div');
         descEl.className = 'tech-node-subdesc';
-        descEl.textContent = n.def.name;
+        descEl.textContent = getDefName(n.def, activeFaction);
         info.appendChild(descEl);
       }
 

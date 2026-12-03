@@ -1207,32 +1207,26 @@ void main() {
     return;
   }
 
-  // Natural varied mineral ore seams (vFlags.x >= 0.1)
+  // Luminous Viridian & Voltaic Vitrix crystal spires (vFlags.x >= 0.1)
   float oreSeed = fract(vPhase * 0.754877 + vWorldPos.x * 0.03 + vWorldPos.z * 0.02);
-  vec3 stdAmber    = vec3(0.84, 0.56, 0.22);
-  vec3 stdVerdigris = vec3(0.30, 0.66, 0.52);
-  vec3 stdBronze   = vec3(0.76, 0.62, 0.28);
-  vec3 stdOlive    = vec3(0.46, 0.62, 0.26);
-  vec3 stdMid = oreSeed < 0.34
-    ? mix(stdAmber, stdVerdigris, oreSeed / 0.34)
-    : oreSeed < 0.68
-      ? mix(stdVerdigris, stdBronze, (oreSeed - 0.34) / 0.34)
-      : mix(stdBronze, stdOlive, (oreSeed - 0.68) / 0.32);
-  vec3 stdCore = min(stdMid * 1.32 + vec3(0.12), vec3(1.0));
+  vec3 stdDeep = vec3(0.10, 0.62, 0.34);
+  vec3 stdBright = vec3(0.26, 0.92, 0.44);
+  vec3 stdChartreuse = vec3(0.56, 0.98, 0.30);
+  vec3 stdMid = oreSeed < 0.5
+    ? mix(stdDeep, stdBright, oreSeed * 2.0)
+    : mix(stdBright, stdChartreuse, (oreSeed - 0.5) * 2.0);
+  vec3 stdCore = vec3(0.74, 1.0, 0.42);
 
-  vec3 volCoral   = vec3(0.90, 0.34, 0.50);
-  vec3 volViolet  = vec3(0.46, 0.44, 0.96);
-  vec3 volCyan    = vec3(0.32, 0.82, 0.90);
-  vec3 volMid = oreSeed < 0.5
-    ? mix(volCoral, volViolet, oreSeed * 2.0)
-    : mix(volViolet, volCyan, (oreSeed - 0.5) * 2.0);
-  vec3 volCore = min(volMid * 1.38 + vec3(0.15), vec3(1.0));
+  vec3 volDeep = vec3(0.10, 0.76, 0.96);
+  vec3 volBright = vec3(0.28, 0.96, 1.0);
+  vec3 volMid = mix(volDeep, volBright, oreSeed);
+  vec3 volCore = vec3(0.80, 1.0, 1.0);
 
   float isVoltaic = step(0.5, vType);
   vec3 midCol  = mix(stdMid,  volMid,  isVoltaic);
   vec3 coreCol = mix(stdCore, volCore, isVoltaic);
 
-  float hGrad = clamp(vLocalY * 0.55 + 0.25, 0.0, 1.0);
+  float hGrad = clamp(vLocalY * 0.85, 0.0, 1.0);
   float ndotl = dot(N, L) * 0.5 + 0.5;
   float facetLight = ndotl * 0.65 + hGrad * 0.35;
 
@@ -1252,8 +1246,8 @@ void main() {
   vec3 mistShard = applyAtmosphericHaze(shardCol * fogFloor, vViewPos);
   vec3 litColor = mix(uInkColor, mistShard, fogMasks.x);
 
-  float glowStrength = mix(0.38, 0.68, isVoltaic);
-  vec3 glow = mix(midCol * 0.24, coreCol * 0.55, stepHigh * 0.6 + rim * 0.4) * glowStrength * pulse * fogMasks.x * fogFloor;
+  float glowStrength = mix(0.76, 1.08, isVoltaic);
+  vec3 glow = mix(midCol * 0.42, coreCol * 0.82, stepHigh * 0.6 + rim * 0.4) * glowStrength * pulse * fogMasks.x * fogFloor;
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;

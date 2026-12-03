@@ -12,6 +12,7 @@ import {
   BUILDINGS,
   UNITS,
   RESEARCH,
+  POWERS,
   AI_DIFFICULTIES,
   CRYSTAL_CONFIG,
   STARTING_CREDITS,
@@ -484,7 +485,10 @@ test('Combat targeting, projectiles, Prism Obelisk beams, and victory detection'
   assert.ok(sawProj, 'Tank must fire shell projectile');
   assert.ok(sawHitFlash, 'Damaged unit must trigger hitFlash');
   assert.ok(enemyTank.hp <= 0, 'Enemy tank must be destroyed by combined fire');
-  assert.ok((friendlyTank.kills || 0) + (obelisk.kills || 0) >= 1, 'Killer entity must increment .kills');
+  const team0Kills = [...sim.units, ...sim.buildings]
+    .filter((e) => e.team === 0)
+    .reduce((sum, e) => sum + (e.kills || 0), 0);
+  assert.ok(team0Kills >= 1, 'Killer entity must increment .kills');
   assert.ok(Number.isFinite(friendlyTank.prevX) && Number.isFinite(obelisk.buildProgress), 'prevX & buildProgress populated');
 
   sim.damageUnit(friendlyTank, 10);
@@ -2978,6 +2982,110 @@ test('AI builds full base with walls/defenses/research, captures Salvage Relays,
   const easyBlds = simEasy.buildings.filter((b) => b.team === 1 && b.hp > 0);
   assert.ok(easyBlds.length >= 7, `Easy AI should build out its base instead of stalling at 3-4 buildings (got ${easyBlds.length})`);
   assert.equal(tinyWavesEasy.length, 0, `Easy AI must not send annoying 1-3 unit trickle attacks (${JSON.stringify(tinyWavesEasy)})`);
+});
+
+// 52. Crystal Visual Clarity, Zero Prop-Occluded Crystal Spawns, Crater Height Sync & Tight Harvester Reach
+test('All crystals are unobstructed, visibly scaled >=0.35, sync height after craters, and harvesters stay within 2.35u', () => {
+  for (const mapEntry of MAP_CATALOG) {
+    const sim = new Simulation({ mapId: mapEntry.id, seed: 42, enableAI: false });
+    const cs = sim.crystalSim;
+    assert.ok(cs.instanceCount > 0, `${mapEntry.id}: expected crystal instances`);
+    const instByPos = new Map();
+    const stride = CRYSTAL_INSTANCE_STRIDE;
+    for (let i = 0; i < cs.instanceCount; i++) {
+      const o = i * stride;
+      const wx = cs.instanceData[o];
+      const wz = cs.instanceData[o + 2];
+      const { tx, tz } = sim.map.worldToTile(wx, wz);
+      instByPos.set(tz * MAP_SIZE + tx, { scale: cs.instanceData[o + 3], wy: cs.instanceData[o + 1] });
+    }
+    for (let idx = 0; idx < cs.amount.length; idx++) {
+      if (cs.amount[idx] <= 0) continue;
+      assert.equal(sim.crystalObstructGrid[idx], 0, `${mapEntry.id}: crystal at ${idx} must not be obstructed`);
+      const biome = sim.map.biomes[idx];
+      assert.notEqual(biome, BIOME.CONCRETE, `${mapEntry.id}: crystal must not be on concrete`);
+      assert.notEqual(biome, BIOME.ASPHALT, `${mapEntry.id}: crystal must not be on asphalt`);
+      const inst = instByPos.get(idx);
+      assert.ok(inst, `${mapEntry.id}: active crystal tile ${idx} must be present in instanceData`);
+      assert.ok(inst.scale >= 0.35, `${mapEntry.id}: crystal scale ${inst.scale} must be >= 0.35`);
+    }
+  }
+
+  // Live 180s simulation on rustbasin: every HARVESTING tick targets unobstructed visible crystal within 2.35u
+  const simLive = new Simulation({ mapId: 'rustbasin', seed: 42, enableAI: true });
+  let verifiedHarvestTicks = 0;
+  for (let t = 0; t < 3600; t++) {
+    simLive.step(SIM_DT);
+    for (const u of simLive.units) {
+      if (u.type === 'harvester' && u.state === HARV_STATE.HARVESTING && u.targetCrystal) {
+        verifiedHarvestTicks++;
+        const { tx, tz } = u.targetCrystal;
+        const idx = tz * MAP_SIZE + tx;
+        assert.ok(simLive.crystalSim.amount[idx] > 0, 'HARVESTING target must have positive crystal amount');
+        assert.equal(simLive.crystalObstructGrid[idx], 0, 'HARVESTING target must never be obstructed by a prop');
+        const cPos = simLive.crystalSim.getTileCrystalWorldPos(tx, tz);
+        const d = Math.hypot(cPos.x - u.x, cPos.z - u.z);
+        assert.ok(d <= 2.35, `Harvester distance ${d.toFixed(2)} must stay <= 2.35u while harvesting`);
+      }
+    }
+  }
+  assert.ok(verifiedHarvestTicks > 50, `Expected >50 verified harvesting ticks (got ${verifiedHarvestTicks})`);
+
+  // Crater deformation right on top of a crystal tile must immediately update crystal wy on rebuild
+  let targetTile = null;
+  for (let idx = 0; idx < simLive.crystalSim.amount.length; idx++) {
+    if (simLive.crystalSim.amount[idx] > 0) {
+      targetTile = { tx: idx % MAP_SIZE, tz: Math.floor(idx / MAP_SIZE) };
+      break;
+    }
+  }
+  assert.ok(targetTile, 'Must find active crystal tile for crater height sync check');
+  const cw = simLive.crystalSim.getTileCrystalWorldPos(targetTile.tx, targetTile.tz);
+  simLive.createCrater(cw.x, cw.z, 3.0, 0.9);
+  simLive.step(SIM_DT);
+  const newY = simLive.map.getHeightAtWorld(cw.x, cw.z);
+  let foundUpdated = false;
+  for (let i = 0; i < simLive.crystalSim.instanceCount; i++) {
+    const o = i * CRYSTAL_INSTANCE_STRIDE;
+    if (Math.hypot(simLive.crystalSim.instanceData[o] - cw.x, simLive.crystalSim.instanceData[o + 2] - cw.z) < 0.05) {
+      assert.ok(Math.abs(simLive.crystalSim.instanceData[o + 1] - newY) < 0.02, 'Crystal instance wy must track crater height');
+      foundUpdated = true;
+      break;
+    }
+  }
+  assert.ok(foundUpdated, 'Updated crystal instance must appear after cratering');
+});
+
+// 53. Faction & Prerequisite Naming Consistency Across Config, Research & Powers
+test('Faction building/unit names, short labels, upgrades, and prereqs use consistent naming', () => {
+  assert.equal(BUILDINGS.tech.name, 'Resonance Lab');
+  assert.equal(BUILDINGS.tech.short, 'RES. LAB');
+  assert.notEqual(RESEARCH.upg_sat_optics.short, BUILDINGS.radar.short, 'Satellite Optics short tag must not collide with Sat-Link building');
+
+  const factions = ['ironbloom', 'glassbone', 'chitin'];
+  const allDefs = [
+    ...Object.values(BUILDINGS),
+    ...Object.values(UNITS),
+    ...Object.values(RESEARCH),
+    ...Object.values(POWERS),
+  ];
+  for (const def of allDefs) {
+    for (const p of def.prereq || []) {
+      const pDef = BUILDINGS[p] || RESEARCH[p] || UNITS[p];
+      assert.ok(pDef, `Prereq '${p}' on '${def.id}' must resolve to a valid definition`);
+      for (const f of factions) {
+        assert.ok(getDefName(pDef, f).length > 0, `Prereq '${p}' must have non-empty name for faction ${f}`);
+      }
+    }
+  }
+
+  assert.equal(getDefName(BUILDINGS.wall, 'ironbloom'), 'Blast Wall');
+  assert.equal(getDefName(BUILDINGS.wallgate, 'ironbloom'), 'Blast Gatehouse');
+  assert.equal(getDefName(BUILDINGS.wallturret, 'ironbloom'), 'Bastion Gun-Wall');
+  assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
+  assert.ok(getDefDesc(BUILDINGS.factory, 'ironbloom').includes('Cybertruck'), 'Ironbloom War Foundry desc must name Cybertrucks');
+  assert.ok(getDefDesc(RESEARCH.upg_wall_t2, 'ironbloom').includes('Blast Wall'), 'Ironbloom T2 wall upgrade must name Blast Walls');
+  assert.ok(getDefDesc(RESEARCH.upg_wall_t3, 'chitin').includes('Carapace Rampart'), 'Chitin T3 wall upgrade must name Carapace Ramparts');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

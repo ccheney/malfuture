@@ -900,10 +900,10 @@ export class HUDController {
       if (def.spawnsHarvester) bonuses.push('Includes 1 free Bulk Harvester on completion.');
       if (def.id === 'extractor') bonuses.push(`+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`);
       if (def.id === 'repairbay') bonuses.push(`Maintains ${def.droneMax || 6} destroyable base-wide repair drones (26 HP/s each, drains Alloy; lost drones regenerate).`);
-      if (def.id === 'hive') bonuses.push('Launches autonomous 3-drone rocket salvos over range 17.');
+      if (def.id === 'hive') bonuses.push('Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).');
       if (def.id === 'emptower') bonuses.push('Intercepts enemy drone swarms & unlocks [X] EMP Shockwave.');
-      if (def.id === 'radar') bonuses.push('Reveals tactical Minimap & unlocks [V] Recon Sweep.');
-      if (def.id === 'superweapon') bonuses.push('Unlocks [C] Catalyst Strike & boosts power.');
+      if (def.id === 'radar') bonuses.push('Reveals tactical Minimap & unlocks [V] Orbital Sat-Scan.');
+      if (def.id === 'superweapon') bonuses.push('Unlocks [C] Catalyst Strike (requires online grid power).');
     } else if (kind === 'unit') {
       const w = def.weapon;
       if (w?.bonusVsAir > 1) bonuses.push(`+${Math.round((w.bonusVsAir - 1) * 100)}% vs Air & Swarms`);
@@ -918,11 +918,20 @@ export class HUDController {
       bonuses.push('Permanent faction-wide upgrade applied to existing & new forces.');
     }
 
+    const factionId = factionDef?.id || team.faction || 'ironbloom';
+    const isResearchDone = (id) => {
+      if (sim && typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
+      const r = team.research;
+      if (!r) return false;
+      return r instanceof Set ? r.has(id) : Array.isArray(r) ? r.includes(id) : Boolean(r[id]);
+    };
     const prereqNames = (def.prereq || []).map((p) => {
-      const bName = BUILDINGS[p]?.short || BUILDINGS[p]?.name || p.toUpperCase();
-      return ownedTypes.has(p) ? `${bName} ✓` : bName;
+      const pDef = BUILDINGS[p] || RESEARCH[p] || UNITS[p];
+      const pName = pDef ? getDefName(pDef, factionId) : p.toUpperCase();
+      const met = ownedTypes.has(p) || isResearchDone(p);
+      return met ? `${pName} ✓` : pName;
     });
-    const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p));
+    const prereqsMet = (def.prereq || []).every((p) => ownedTypes.has(p) || isResearchDone(p));
 
     const tierText = kind === 'research' ? 'RESEARCH' : `TIER ${def.tier || 1}`;
     const freeBuild = Boolean(sim?.devMode);
@@ -1008,8 +1017,8 @@ export class HUDController {
       }
     };
 
-    syncPowerBtn(this.btnPowerEmp, this.powerEmpStatus, 'emp_shockwave', 'emp_shockwave', 'EMP REQ');
-    syncPowerBtn(this.btnPowerRecon, this.powerReconStatus, 'recon_sweep', 'recon', 'RADAR REQ');
+    syncPowerBtn(this.btnPowerEmp, this.powerEmpStatus, 'emp_shockwave', 'emp_shockwave', 'PYLON REQ');
+    syncPowerBtn(this.btnPowerRecon, this.powerReconStatus, 'recon_sweep', 'recon', 'SAT-LINK REQ');
     syncPowerBtn(this.btnPowerCatalyst, this.powerCatalystStatus, 'catalyst_strike', 'catalyst', 'CANNON REQ');
   }
 
@@ -1458,7 +1467,7 @@ export class HUDController {
       } else if (mode === 'emp_shockwave') {
         bannerText = 'EMP SHOCKWAVE TARGET';
       } else if (mode === 'recon') {
-        bannerText = 'RECON SWEEP TARGET SECTOR';
+        bannerText = 'ORBITAL SAT-SCAN TARGET SECTOR';
       } else if (mode === 'catalyst') {
         bannerText = 'CATALYST STRIKE TARGET';
       } else if (mode === 'rally') {
