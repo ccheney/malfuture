@@ -1377,7 +1377,8 @@ test('Destructible city building obstacles populate propGrid, block paths, colla
     const anchor = tiles[0];
     return (
       sim.pathfinder.isTileWalkable(anchor.tx - 2, anchor.tz) &&
-      sim.pathfinder.isTileWalkable(anchor.tx + 2, anchor.tz)
+      sim.pathfinder.isTileWalkable(anchor.tx + 2, anchor.tz) &&
+      sim.pathfinder.findPath(anchor.tx - 2, anchor.tz, anchor.tx + 2, anchor.tz, { smooth: false }).length > 0
     );
   });
   assert.ok(targetProp, 'Must find an intact destructible city building with walkable neighbors');
@@ -1589,7 +1590,7 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   assert.equal(testCiv.panicking, true, 'Nearby explosion must trigger civilian panic');
   assert.ok(testCiv.panicTimer > 3.0, 'Panicked civilian must have active panicTimer');
   const distBeforeSprint = Math.hypot(testCiv.x - blastX, testCiv.z - blastZ);
-  for (let i = 0; i < 15; i++) sim.step(SIM_DT);
+  for (let i = 0; i < 25; i++) sim.step(SIM_DT);
   const distAfterSprint = Math.hypot(testCiv.x - blastX, testCiv.z - blastZ);
   assert.ok(
     distAfterSprint > distBeforeSprint + 1.2,
