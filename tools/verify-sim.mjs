@@ -3088,5 +3088,83 @@ test('Faction building/unit names, short labels, upgrades, and prereqs use consi
   assert.ok(getDefDesc(RESEARCH.upg_wall_t3, 'chitin').includes('Carapace Rampart'), 'Chitin T3 wall upgrade must name Carapace Ramparts');
 });
 
+// 54. Multiplayer Live Callsign Updates (Guest & Host) Sync Across Lobby & Chat
+test('Joined multiplayer guest and host can update callsigns live without losing host guard on other peers', () => {
+  const peers = new Map();
+  let hostNet = null;
+  let guestNet = null;
+
+  const hostRoom = {
+    localPeerId: 'host-1',
+    peers,
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 12,
+    close() {},
+    send(peerId, msg) {
+      if (peerId === 'guest-2') guestNet.room.onMessage('host-1', msg);
+    },
+    broadcast(msg) {
+      guestNet.room.onMessage('host-1', msg);
+    },
+    sendToHost() { return false; },
+  };
+
+  const guestRoom = {
+    localPeerId: 'guest-2',
+    peers: new Map(),
+    getPeers: () => [{ peerId: 'host-1', callsign: hostNet.callsign }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 12,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost(msg) {
+      hostNet.room.onMessage('guest-2', msg);
+      return true;
+    },
+  };
+
+  hostNet = new NetSession({ room: hostRoom, callsign: 'HostAlpha' });
+  hostNet.role = 'host';
+  hostNet.localTeam = 0;
+  hostNet.roomCode = 'MALF-TEST';
+  hostNet._peerToSlot.set('host-1', 0);
+  hostNet.lobbyState = hostNet._buildInitialLobbyState({ playerCount: 2 });
+
+  guestNet = new NetSession({ room: guestRoom, callsign: 'Commander' });
+  guestNet.role = 'guest';
+  guestNet.roomCode = 'MALF-TEST';
+  peers.set('guest-2', { peerId: 'guest-2', callsign: guestNet.callsign });
+
+  // Simulate guest initial hello handshake
+  guestRoom.onPeerJoined({ peerId: 'host-1' });
+  assert.equal(hostNet.lobbyState.slots[1].name, 'Commander');
+  assert.equal(guestNet.lobbyState.slots[1].name, 'Commander');
+  assert.equal(guestNet.localTeam, 1);
+
+  // Guest changes callsign live in lobby after joining -> updates host, guest, and chat senderName
+  assert.equal(guestNet.updateMySlot({ name: 'NovaVanguard' }), true);
+  assert.equal(guestNet.callsign, 'NovaVanguard');
+  assert.equal(hostNet.lobbyState.slots[1].name, 'NovaVanguard');
+  assert.equal(guestNet.lobbyState.slots[1].name, 'NovaVanguard');
+  assert.equal(peers.get('guest-2').callsign, 'NovaVanguard');
+
+  let lastGuestChat = null;
+  hostNet.onChat = (m) => { lastGuestChat = m; };
+  guestNet.sendChat('ready to roll');
+  assert.equal(lastGuestChat?.senderName, 'NovaVanguard');
+
+  // Host changes own callsign live -> updates host & broadcasts to guest
+  assert.equal(hostNet.updateMySlot({ name: 'IronLead' }), true);
+  assert.equal(hostNet.callsign, 'IronLead');
+  assert.equal(hostNet.lobbyState.slots[0].name, 'IronLead');
+  assert.equal(guestNet.lobbyState.slots[0].name, 'IronLead');
+
+  // Host updating another human slot directly must still NOT overwrite their callsign
+  hostNet.updateHostSlot(1, { name: 'OverrideAttempt' });
+  assert.equal(hostNet.lobbyState.slots[1].name, 'NovaVanguard');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -2134,6 +2134,7 @@ dialog::backdrop {
 
 .mp-live-row {
   justify-content: space-between;
+  flex-wrap: wrap;
 }
 
 .mp-live-left,
@@ -2164,6 +2165,12 @@ dialog::backdrop {
   width: 148px;
   height: 25px;
   font-size: 10.5px;
+}
+
+.mp-callsign-live-input {
+  width: 118px;
+  height: 24px;
+  font-size: 10px;
 }
 
 .mp-room-input {

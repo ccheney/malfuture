@@ -197,6 +197,7 @@ export class DialogsController {
     this.mpOfflineCard = document.getElementById('mp-offline-card');
     this.mpLiveBar = document.getElementById('mp-live-bar');
     this.mpCallsignInput = document.getElementById('mp-callsign');
+    this.mpCallsignLiveInput = document.getElementById('mp-callsign-live');
     this.mpRoomInput = document.getElementById('mp-room-input');
     this.btnMpHost = document.getElementById('btn-mp-host');
     this.btnMpJoin = document.getElementById('btn-mp-join');
@@ -662,8 +663,76 @@ export class DialogsController {
       });
     }
 
-    // Multiplayer Host / Join / Leave / Copy / SDP / Chat / Launch / Ready
-    const getCallsign = () => (this.mpCallsignInput?.value || 'Commander').trim() || 'Commander';
+    // Multiplayer Host / Join / Leave / Copy / SDP / Chat / Launch / Ready / Live Callsign
+    const saveCallsign = (name) => {
+      try {
+        localStorage.setItem('postflesh_callsign', name);
+      } catch {
+        // Ignore storage failures
+      }
+    };
+    try {
+      const savedName = (localStorage.getItem('postflesh_callsign') || '').trim();
+      if (savedName) {
+        if (this.mpCallsignInput) this.mpCallsignInput.value = savedName.slice(0, 18);
+        if (this.mpCallsignLiveInput) this.mpCallsignLiveInput.value = savedName.slice(0, 18);
+      }
+    } catch {
+      // Ignore storage failures
+    }
+
+    const getCallsign = () => (this.mpCallsignInput?.value || this.mpCallsignLiveInput?.value || 'Commander').trim() || 'Commander';
+    let liveCallsignTimer = null;
+    const commitCallsign = (raw, { normalizeInput = false, sendLive = false } = {}) => {
+      const clean = (raw || '').trim().slice(0, 18) || 'Commander';
+      saveCallsign(clean);
+      if (this.mpCallsignInput && this.mpCallsignInput !== document.activeElement) {
+        this.mpCallsignInput.value = clean;
+      }
+      if (this.mpCallsignLiveInput && (normalizeInput || this.mpCallsignLiveInput !== document.activeElement)) {
+        this.mpCallsignLiveInput.value = clean;
+      }
+      if (sendLive && (this.mpState.role === 'host' || this.mpState.role === 'guest')) {
+        const mySlot = this.mpState.slots[this.mpState.localTeam];
+        if (!mySlot || mySlot.name !== clean) {
+          this.onMultiplayerMySlotChange({ name: clean });
+        }
+      }
+      return clean;
+    };
+
+    this.mpCallsignInput?.addEventListener('input', () => {
+      const val = this.mpCallsignInput.value;
+      const trimmed = val.trim().slice(0, 18);
+      if (this.mpCallsignLiveInput && this.mpCallsignLiveInput !== document.activeElement) {
+        this.mpCallsignLiveInput.value = val;
+      }
+      if (trimmed) saveCallsign(trimmed);
+    });
+    this.mpCallsignInput?.addEventListener('change', () => {
+      const clean = commitCallsign(this.mpCallsignInput.value, { normalizeInput: true });
+      this.mpCallsignInput.value = clean;
+    });
+
+    this.mpCallsignLiveInput?.addEventListener('input', () => {
+      const val = this.mpCallsignLiveInput.value;
+      clearTimeout(liveCallsignTimer);
+      liveCallsignTimer = setTimeout(() => {
+        if (val.trim()) commitCallsign(val, { normalizeInput: false, sendLive: true });
+      }, 220);
+    });
+    this.mpCallsignLiveInput?.addEventListener('change', () => {
+      clearTimeout(liveCallsignTimer);
+      commitCallsign(this.mpCallsignLiveInput.value, { normalizeInput: true, sendLive: true });
+    });
+    this.mpCallsignLiveInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(liveCallsignTimer);
+        commitCallsign(this.mpCallsignLiveInput.value, { normalizeInput: true, sendLive: true });
+        this.mpCallsignLiveInput.blur();
+      }
+    });
     const flashCopied = (btn, origText) => {
       if (!btn) return;
       const prev = origText || btn.textContent;
@@ -974,6 +1043,14 @@ export class DialogsController {
         this.mpStatusPill.textContent = isHost
           ? `HOSTING · ${humanCount}/${maxSlots}${pingPart}`
           : `JOINED · ${humanCount}/${maxSlots}${pingPart}`;
+      }
+      if (this.mpCallsignLiveInput && document.activeElement !== this.mpCallsignLiveInput) {
+        const mySlot = this.mpState.slots[this.mpState.localTeam];
+        const fallback = (this.mpCallsignInput?.value || 'Commander').trim() || 'Commander';
+        const nextVal = mySlot?.name || fallback;
+        if (this.mpCallsignLiveInput.value !== nextVal) {
+          this.mpCallsignLiveInput.value = nextVal;
+        }
       }
     }
 

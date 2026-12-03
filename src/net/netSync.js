@@ -513,8 +513,10 @@ export class NetSession {
     if (patch.ready !== undefined && slot.type === 'human') {
       slot.ready = Boolean(patch.ready);
     }
-    if (patch.name !== undefined && slot.type !== 'human') {
-      slot.name = sanitizeName(patch.name, slot.name);
+    if (patch.name !== undefined && (slotIndex === 0 || slot.type !== 'human')) {
+      const cleanName = sanitizeName(patch.name, slot.name);
+      slot.name = cleanName;
+      if (slotIndex === 0) this.callsign = cleanName;
     }
 
     this._broadcastLobbyState();
@@ -522,17 +524,26 @@ export class NetSession {
   }
 
   /**
-   * Local player (Host or Guest) updates their own faction / allianceTeam / ready toggle.
+   * Local player (Host or Guest) updates their own callsign / faction / allianceTeam / ready toggle.
    */
-  updateMySlot({ faction, allianceTeam, ready } = {}) {
+  updateMySlot({ faction, allianceTeam, ready, name } = {}) {
+    if (name !== undefined) {
+      this.callsign = sanitizeName(name, this.callsign || 'Commander');
+    }
     if (this.role === 'host') {
-      return this.updateHostSlot(0, { faction, allianceTeam, ready });
+      return this.updateHostSlot(0, {
+        faction,
+        allianceTeam,
+        ready,
+        name: name !== undefined ? this.callsign : undefined,
+      });
     }
     if (this.role === 'guest') {
       const msg = { t: 'slot_update' };
       if (faction !== undefined) msg.faction = normalizeFaction(faction, 'ironbloom');
       if (allianceTeam !== undefined) msg.allianceTeam = normalizeAllianceTeam(allianceTeam, 1);
       if (ready !== undefined) msg.ready = Boolean(ready);
+      if (name !== undefined) msg.name = this.callsign;
       return this.room.sendToHost(msg);
     }
     return false;
@@ -991,6 +1002,12 @@ export class NetSession {
     const slot = this.lobbyState.slots[slotIndex];
     if (!slot || slot.peerId !== peerId) return;
 
+    if (msg.name !== undefined) {
+      const cleanName = sanitizeName(msg.name, slot.name);
+      slot.name = cleanName;
+      const peer = this.room?.peers?.get?.(peerId);
+      if (peer) peer.callsign = cleanName;
+    }
     if (msg.faction !== undefined) {
       slot.faction = normalizeFaction(msg.faction, slot.faction);
     }
