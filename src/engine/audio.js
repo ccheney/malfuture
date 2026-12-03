@@ -12,6 +12,7 @@
  * - Shapes all weapons, explosions, UI, construction, tech, drone swarms,
  *   collapses, craters, and radar pings through per-faction acoustic profiles.
  */
+import { WORLD_SIZE } from './math.js';
 import {
   EXPANSION_SFX_MANIFEST,
   EXPANSION_VOICE_CUES,
@@ -228,7 +229,7 @@ export class AudioEngine {
     this.muted = false;
     this.volume = 0.72; // SFX & voice bus volume (0..1)
     this.masterVolume = 0.85; // Global master volume (0..1)
-    this.listener = { x: 144, z: 144, height: 42, yaw: 0 };
+    this.listener = { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5, height: 42, yaw: 0 };
     this._lastPlayed = new Map();
   }
 

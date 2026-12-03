@@ -709,7 +709,7 @@ export class ComicRenderer {
     }
 
     let objCounter = 40;
-    const CHUNK_GRID = 6;
+    const CHUNK_GRID = 8;
     const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
 
     for (const [type, list] of groups.entries()) {
@@ -866,7 +866,7 @@ export class ComicRenderer {
     const minZ = Math.min(camBounds.minZ, shadowBounds.minZ);
     const maxZ = Math.max(camBounds.maxZ, shadowBounds.maxZ);
 
-    const CHUNK_GRID = 6;
+    const CHUNK_GRID = 8;
     const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
     const cx0 = clamp(Math.floor(minX / chunkSize), 0, CHUNK_GRID - 1);
     const cx1 = clamp(Math.floor(maxX / chunkSize), 0, CHUNK_GRID - 1);
@@ -2111,25 +2111,32 @@ export class ComicRenderer {
     this._pointLightCount = count;
   }
 
+  _getShadowHalfSpan(camera) {
+    const camH = camera?.height ?? 48.0;
+    return clamp(camH * 1.25, 48.0, 128.0);
+  }
+
   _updateLightMatrix(camera) {
-    const halfSpan = 48.0;
+    const halfSpan = this._getShadowHalfSpan(camera);
     const texelWorld = (halfSpan * 2.0) / SHADOW_RES;
 
     // Snap target to shadow map texel grid to prevent shimmering when panning
-    const tx = Math.round(camera.targetX / texelWorld) * texelWorld;
-    const tz = Math.round(camera.targetZ / texelWorld) * texelWorld;
+    const cx = camera?.targetX ?? this.mapWorldSize * 0.5;
+    const cz = camera?.targetZ ?? this.mapWorldSize * 0.5;
+    const tx = Math.round(cx / texelWorld) * texelWorld;
+    const tz = Math.round(cz / texelWorld) * texelWorld;
 
     this._lightTarget[0] = tx;
     this._lightTarget[1] = 0;
     this._lightTarget[2] = tz;
 
-    const dist = 70.0;
+    const dist = Math.max(96.0, halfSpan * 1.75);
     this._lightEye[0] = tx + this.sunDir[0] * dist;
     this._lightEye[1] = this.sunDir[1] * dist;
     this._lightEye[2] = tz + this.sunDir[2] * dist;
 
     Mat4.lookAt(this._lightView, this._lightEye, this._lightTarget, this._lightUp);
-    Mat4.ortho(this._lightProj, -halfSpan, halfSpan, -halfSpan, halfSpan, 5.0, 155.0);
+    Mat4.ortho(this._lightProj, -halfSpan, halfSpan, -halfSpan, halfSpan, 5.0, Math.max(180.0, dist * 2.4));
     Mat4.multiply(this._lightViewProj, this._lightProj, this._lightView);
   }
 
@@ -4183,6 +4190,19 @@ export class ComicRenderer {
             );
           }
         }
+        const fpX0 = placement.tx * TILE_SIZE + 0.04;
+        const fpX1 = (placement.tx + pw) * TILE_SIZE - 0.04;
+        const fpZ0 = placement.tz * TILE_SIZE + 0.04;
+        const fpZ1 = (placement.tz + ph) * TILE_SIZE - 0.04;
+        const fpY00 = this.sampleTerrainHeight(fpX0, fpZ0) + 0.16;
+        const fpY10 = this.sampleTerrainHeight(fpX1, fpZ0) + 0.16;
+        const fpY11 = this.sampleTerrainHeight(fpX1, fpZ1) + 0.16;
+        const fpY01 = this.sampleTerrainHeight(fpX0, fpZ1) + 0.16;
+        const fpCol = !placement.valid ? badCol : (placement.willBulldoze ? bulldozeCol : validCol);
+        this._pushGroundLine(fpX0, fpY00, fpZ0, fpX1, fpY10, fpZ0, 0.09, fpCol, 1.15, 0.92, 1);
+        this._pushGroundLine(fpX1, fpY10, fpZ0, fpX1, fpY11, fpZ1, 0.09, fpCol, 1.15, 0.92, 1);
+        this._pushGroundLine(fpX1, fpY11, fpZ1, fpX0, fpY01, fpZ1, 0.09, fpCol, 1.15, 0.92, 1);
+        this._pushGroundLine(fpX0, fpY01, fpZ1, fpX0, fpY00, fpZ0, 0.09, fpCol, 1.15, 0.92, 1);
       }
 
       // Ghost Expansion Preview Ring showing how much NEW territory this structure will add
@@ -4552,13 +4572,16 @@ export class ComicRenderer {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || !b.selfRepairActive || b.hp <= 0) continue;
-      if (b.x + 6 < fxMinX || b.x - 6 > fxMaxX || b.z + 6 < fxMinZ || b.z - 6 > fxMaxZ) continue;
+      const bDef = BUILDINGS[b.type] || { w: 2, h: 2 };
+      const rx = (b.w ?? bDef.w) * TILE_SIZE * 0.48 + 0.55;
+      const rz = (b.h ?? bDef.h) * TILE_SIZE * 0.48 + 0.55;
+      const cullPad = Math.max(rx, rz) + 2.0;
+      if (b.x + cullPad < fxMinX || b.x - cullPad > fxMaxX || b.z + cullPad < fxMinZ || b.z - cullPad > fxMaxZ) continue;
       if (!this._isFriendlyTeam(sim, b.team) && !this._isWorldVisible(sim, b.x, b.z)) continue;
       const by = (b.y ?? this.sampleTerrainHeight(b.x, b.z)) + 1.4;
       const ang = time * 3.2 + (b.id || i) * 2.3;
-      const rad = Math.max(b.w || 1, b.h || 1) * TILE_SIZE * 0.48 + 0.55;
-      const mx = b.x + Math.cos(ang) * rad;
-      const mz = b.z + Math.sin(ang) * rad;
+      const mx = b.x + Math.cos(ang) * rx;
+      const mz = b.z + Math.sin(ang) * rz;
       const my = by + 0.8 + Math.sin(ang * 1.9) * 0.2;
       this._pushBillboardQuad(mx, my, mz, 0.19, 0.19, camera, PALETTE.ink, 0.0, 0.92, 5.0);
       this._pushBillboardQuad(mx, my + 0.02, mz, 0.11, 0.11, camera, PALETTE.fx.selectGreen, 1.9, 0.92, 1.0);
@@ -5375,7 +5398,7 @@ export class ComicRenderer {
     this._updateEnvironmentLighting(sim);
 
     const camBounds = this._computeAmbientCullBounds(camera);
-    const sSpan = 52.0;
+    const sSpan = this._getShadowHalfSpan(camera) + 10.0;
     const shadowBounds = {
       minX: (camera.targetX ?? 0) - sSpan,
       maxX: (camera.targetX ?? 0) + sSpan,
@@ -5530,8 +5553,10 @@ export class ComicRenderer {
       if (!b) {
         if (isBuilding) {
           const def = BUILDINGS[id] || { w: 2, h: 2 };
-          const r = Math.max(def.w, def.h) * TILE_SIZE * 0.5;
-          b = { minX: -r, maxX: r, minY: 0, maxY: Math.max(2.4, r * 1.15), minZ: -r, maxZ: r };
+          const hw = def.w * TILE_SIZE * 0.5;
+          const hd = def.h * TILE_SIZE * 0.5;
+          const r = Math.max(hw, hd);
+          b = { minX: -hw, maxX: hw, minY: 0, maxY: Math.max(2.4, r * 1.15), minZ: -hd, maxZ: hd };
         } else {
           const r = (UNITS[id]?.radius || 0.7) * 1.5;
           b = { minX: -r, maxX: r, minY: 0, maxY: Math.max(1.2, r * 1.6), minZ: -r, maxZ: r };
