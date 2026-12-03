@@ -2392,6 +2392,23 @@ export class ComicRenderer {
       pushLight(bl.x, bl.y, bl.z, bl.rad, bl.r, bl.g, bl.b, bl.int * nightBoost);
     }
 
+    // Priority 2b: Leviathan bioluminescent illumination field point lights
+    const leviUnits = sim?.units || [];
+    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    const leviInt = (1.18 + 0.12 * Math.sin((sim?.time ?? 0) * 2.1)) * nightBoost;
+    for (let i = 0; i < leviUnits.length && count < MAX_POINT_LIGHTS; i++) {
+      const u = leviUnits[i];
+      if (!u || u.hp <= 0 || (u.type !== 'leviathan' && !u.isLeviathan)) continue;
+      if (!this._isWorldVisible(sim, u.x, u.z)) continue;
+      const d2 = (u.x - cx) * (u.x - cx) + (u.z - cz) * (u.z - cz);
+      if (d2 > 58 * 58) continue;
+      const isEnemy = Boolean(sim?.isEnemyTeam?.(localTeam, u.team) ?? (u.team !== localTeam));
+      const lr = isEnemy ? 0.52 : 0.14;
+      const lg = isEnemy ? 0.40 : 0.92;
+      const lb = 1.0;
+      pushLight(u.x, (u.y ?? 0) + 2.6, u.z, 15.5, lr, lg, lb, leviInt);
+    }
+
     // Priority 3: Active map objectives & hazards near camera
     const objLights = [];
     for (const r of (sim?.relics?.relics || [])) {

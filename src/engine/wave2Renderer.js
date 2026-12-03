@@ -2080,21 +2080,31 @@ export class Wave2Renderer {
         }
       }
 
-      // Leviathan command halo
+      // Leviathan subtle bioluminescent illumination field & drifting light motes
       if (u.type === 'leviathan' || u.isLeviathan) {
-        const tCol = this._getTeamColors(sim, u.team).secondary;
         const auraR = u.auraRadius ?? 11.5;
-        const pulse = 0.92 + 0.08 * Math.sin(time * 3.0 + i);
-        this._pushGroundQuad(ux, uy + 0.14, uz, auraR * pulse, tCol, 1.55, 0.52, 3.0, 0);
-        this._pushGroundQuad(ux, uy + 0.16, uz, rad * 1.75, PALETTE.vitrix.voltaicCore, 1.8, 0.72, 3.0, 0);
-        // Rotating orbital command spokes
-        for (let s = 0; s < 4; s++) {
-          const a = time * 0.9 + (s * Math.PI) / 2;
-          this._pushGroundLine(
-            ux + Math.cos(a) * (auraR * 0.76), uy + 0.15, uz + Math.sin(a) * (auraR * 0.76),
-            ux + Math.cos(a) * auraR, uy + 0.15, uz + Math.sin(a) * auraR,
-            0.12, tCol, 1.65, 0.74, 0.0, 0,
-          );
+        const fieldCol = isFriendly ? [0.10, 0.90, 0.95] : [0.48, 0.42, 1.00];
+        const coreCol = isFriendly ? [0.45, 1.00, 0.92] : [0.68, 0.58, 1.00];
+        const shimmer = 0.985 + 0.015 * Math.sin(time * 1.6 + i);
+        const leviNight = clamp(sim.weather?.nightAmount ?? (sim.map?.forceNight ? 1.0 : 0.0), 0, 1);
+        const fieldAlpha = 0.24 + leviNight * 0.08;
+        const coreAlpha = 0.28 + leviNight * 0.08;
+
+        this._pushGroundQuad(ux, uy + 0.12, uz, auraR * shimmer, fieldCol, 1.15, fieldAlpha, 4.0, 0);
+        this._pushGroundQuad(ux, uy + 0.14, uz, rad * 1.9, coreCol, 1.3, coreAlpha, 1.0, 0);
+
+        for (let m = 0; m < 6; m++) {
+          const seed = ((Number(u.id) || (i + 1)) * 0.73) + m * 1.0472;
+          const lifePhase = (time * (0.28 + (m % 3) * 0.07) + hash01(seed)) % 1;
+          const ang = seed + time * (0.34 + (m % 2) * 0.12) * (m % 2 === 0 ? 1 : -1);
+          const orbitR = lerp(rad * 1.1, auraR * 0.58, hash01(seed * 3.1));
+          const mx = ux + Math.cos(ang) * orbitR;
+          const mz = uz + Math.sin(ang) * orbitR;
+          const my = uy + lerp(0.35, 2.15, lifePhase);
+          const fadeEnv = Math.sin(lifePhase * Math.PI);
+          const mSize = 0.18 + hash01(seed * 5.7) * 0.12;
+          const mAlpha = (0.36 + hash01(seed * 2.3) * 0.16) * fadeEnv;
+          this._pushBillboard(mx, my, mz, mSize, mSize, camera, coreCol, 1.35, mAlpha, 1.0, 0);
         }
       }
 

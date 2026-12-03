@@ -2090,6 +2090,23 @@ void main() {
     float d = length(vUv - vec2(0.5)) * 2.0;
     float ring = smoothstep(0.68, 0.78, d) * (1.0 - smoothstep(0.90, 1.0, d));
     alpha *= ring;
+  } else if (mode >= 3.5 && mode < 4.5) {
+    // Mode 4: subtle organic bioluminescent illumination field
+    vec2 p = vUv * 2.0 - 1.0;
+    float d = length(p);
+    if (d > 1.0) discard;
+    float ang = atan(p.y, p.x);
+    float wave1 = 0.5 + 0.5 * sin(ang * 5.0 - d * 7.5 + uTime * 1.15);
+    float wave2 = 0.5 + 0.5 * cos(ang * 3.0 + d * 6.0 - uTime * 0.82);
+    float caustic = pow(wave1 * wave2, 1.35);
+    float slowPulse = 0.88 + 0.12 * sin(uTime * 1.9 - d * 3.8);
+    float bodyGlow = pow(clamp(1.0 - d, 0.0, 1.0), 1.85) * (0.68 + caustic * 0.45);
+    float midVeil = smoothstep(0.18, 0.52, d) * (1.0 - smoothstep(0.55, 0.99, d)) * (0.20 + caustic * 0.48);
+    float wispEdge = smoothstep(0.86, 0.955, d) * (1.0 - smoothstep(0.955, 1.0, d)) * (0.36 + 0.28 * wave1);
+    vec3 outerCol = mix(vColor, vec3(0.16, 0.46, 0.96), 0.42);
+    vec3 coreCol = mix(vColor, vec3(0.55, 1.0, 0.95), 0.45);
+    col = mix(outerCol, coreCol, clamp(bodyGlow * 0.65 + caustic * 0.35, 0.0, 1.0)) * (1.0 + emissive * 0.55);
+    alpha *= clamp((bodyGlow * 0.72 + midVeil * 0.46 + wispEdge * 0.42) * slowPulse, 0.0, 1.0);
   } else if (mode >= 7.5 && mode < 8.5) {
     // Mode 8: persistent vehicle tire / tread track decal
     float edgeFade = smoothstep(0.0, 0.18, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
