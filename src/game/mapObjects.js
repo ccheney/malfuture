@@ -1,0 +1,814 @@
+/**
+ * Unified Map Interactable Discovery, Picking & Inspector Intel (mapObjects.js)
+ *
+ * Allows players to click or hover any circled objective, capture spire,
+ * guarded vault, singularity relic, supply cache, strongpoint, bridge, or
+ * tactical terrain hazard on the map and read clear what-it-is / how-to-use /
+ * reward details in the bottom-left inspector card.
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, projectToScreen } from '../engine/math.js';
+import {
+  SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_VTX_RATE,
+  SALVAGE_INFLUENCE_RADIUS,
+} from './config.js';
+
+const LANDMARK_META = {
+  overwatch_spire: {
+    title: 'OVERWATCH SENSOR SPIRE',
+    howToUse: 'Move ground combat units or a Sapper Droid onto the ring to claim.',
+    benefit: 'Permanently reveals a 24-tile radar zone and exposes nearby Stealth Parks & Sleeper pods.',
+  },
+  nano_gantry: {
+    title: 'NANO-REPAIR GANTRY',
+    howToUse: 'Move ground units or a Sapper Droid onto the ring to claim.',
+    benefit: 'Automatically repairs nearby friendly vehicles & droids within 12 tiles.',
+  },
+  skydrop_pad: {
+    title: 'ORBITAL SKYDROP PAD',
+    howToUse: 'Move ground units or a Sapper Droid onto the ring to claim.',
+    benefit: 'Unlocks orbital reinforcement Skydrop pods (90s cooldown).',
+  },
+  geo_reactor: {
+    title: 'GEOTHERMAL REACTOR',
+    howToUse: 'Move ground units or a Sapper Droid onto the ring to claim.',
+    benefit: 'Grants +90 global Power grid capacity and +1.5 Alloy/s passive income.',
+  },
+};
+
+const CACHE_LABEL_META = {
+  alloy_pallet: { label: 'Alloy Salvage', benefit: '+220 Alloy immediately upon pickup.' },
+  vitrix_canister: { label: 'Vitrix Canister', benefit: '+450 Vitrix Credits immediately upon pickup.' },
+  nano_kit: { label: 'Nano-Repair Kit', benefit: 'Instantly repairs nearby friendly units & nearby structures.' },
+  combat_chip: { label: 'Combat Telemetry Chip', benefit: 'Promotes the collecting squad or boosts combat XP.' },
+  recon_burst: { label: 'Orbital Recon Burst', benefit: 'Pulses temporary satellite vision across nearby Fog of War.' },
+  droid_squad: { label: 'Stasis Droid Pod', benefit: 'Unlocks free reinforcement Droids at the drop site.' },
+};
+
+function isExploredOrVisible(sim, localTeam, wx, wz, radiusTiles = 1) {
+  if (!sim || !sim.fog) return true;
+  const fog = typeof sim.getTeamFog === 'function' ? sim.getTeamFog(localTeam) : sim.fog;
+  if (!fog) return true;
+  if (typeof fog.isWorldExplored === 'function' && fog.isWorldExplored(wx, wz)) return true;
+  if (typeof fog.isExplored === 'function') {
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    for (let dz = -radiusTiles; dz <= radiusTiles; dz++) {
+      for (let dx = -radiusTiles; dx <= radiusTiles; dx++) {
+        const cx = clamp(tx + dx, 0, MAP_SIZE - 1);
+        const cz = clamp(tz + dz, 0, MAP_SIZE - 1);
+        if (fog.isExplored(cx, cz)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function getTeamLabel(sim, team, localTeam) {
+  if (team === undefined || team === null || team < 0) return 'NEUTRAL';
+  if (team === localTeam) return 'YOUR CONTROL';
+  if (typeof sim?.isAllyTeam === 'function' && sim.isAllyTeam(localTeam, team)) {
+    return `ALLY P${team + 1}`;
+  }
+  return `HOSTILE P${team + 1}`;
+}
+
+function getTeamAccent(sim, team, localTeam, neutralHex = '#f5c438') {
+  if (team === undefined || team === null || team < 0) return neutralHex;
+  if (team === localTeam) return '#8bff54';
+  if (typeof sim?.isAllyTeam === 'function' && sim.isAllyTeam(localTeam, team)) return '#2cf6ff';
+  return '#ff4757';
+}
+
+function groundY(sim, x, z, fallbackY = 0) {
+  const gy = sim?.map?.getHeightAtWorld?.(x, z);
+  return Number.isFinite(gy) ? gy : (Number.isFinite(fallbackY) ? fallbackY : 0);
+}
+
+/**
+ * Returns lightweight selectable map-object stubs currently visible/explored for `localTeam`.
+ */
+export function getInspectableMapObjects(sim, localTeam = 0) {
+  if (!sim) return [];
+  const items = [];
+
+  // 1. Salvage Relays (yellow rings)
+  const nodes = sim.salvageNodes || [];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!n) continue;
+    if (!isExploredOrVisible(sim, localTeam, n.x, n.z, 2)) continue;
+    items.push({
+      kind: 'salvage_relay',
+      id: n.id,
+      x: n.x,
+      y: groundY(sim, n.x, n.z, n.y),
+      z: n.z,
+      hitRadiusPx: 30,
+      worldRadius: 7.5,
+      priority: 8,
+    });
+  }
+
+  // 2. Sacred Resonators
+  const sacred = sim.worldMechanics?.sacredSites || [];
+  for (let i = 0; i < sacred.length; i++) {
+    const s = sacred[i];
+    if (!s) continue;
+    if (!isExploredOrVisible(sim, localTeam, s.x, s.z, 2)) continue;
+    items.push({
+      kind: 'sacred_site',
+      id: s.id,
+      x: s.x,
+      y: groundY(sim, s.x, s.z, s.y),
+      z: s.z,
+      hitRadiusPx: 32,
+      worldRadius: 6.5,
+      priority: 9,
+    });
+  }
+
+  // 3. Tech Landmarks
+  const landmarks = sim.worldMechanics?.techLandmarks || [];
+  for (let i = 0; i < landmarks.length; i++) {
+    const lm = landmarks[i];
+    if (!lm) continue;
+    if (!isExploredOrVisible(sim, localTeam, lm.x, lm.z, 2)) continue;
+    items.push({
+      kind: 'tech_landmark',
+      id: lm.id,
+      x: lm.x,
+      y: groundY(sim, lm.x, lm.z, lm.y),
+      z: lm.z,
+      hitRadiusPx: 30,
+      worldRadius: 6.0,
+      priority: 8,
+    });
+  }
+
+  // 4. Pre-Fracture Vaults (red locked ring / unlocked ring)
+  const vaults = sim.caches?.vaults || [];
+  for (let i = 0; i < vaults.length; i++) {
+    const v = vaults[i];
+    if (!v || v.collected) continue;
+    if (!isExploredOrVisible(sim, localTeam, v.x, v.z, 2)) continue;
+    items.push({
+      kind: 'vault',
+      id: v.id,
+      x: v.x,
+      y: groundY(sim, v.x, v.z, v.y),
+      z: v.z,
+      hitRadiusPx: 30,
+      worldRadius: 6.5,
+      priority: 9,
+    });
+  }
+
+  // 5. Vault Security Guardians (red ring / hostile neutrals)
+  const guards = sim.caches?.neutralEntities || [];
+  for (let i = 0; i < guards.length; i++) {
+    const g = guards[i];
+    if (!g || g.hp <= 0) continue;
+    if (!isExploredOrVisible(sim, localTeam, g.x, g.z, 1)) continue;
+    items.push({
+      kind: 'neutral_guard',
+      id: g.id,
+      x: g.x,
+      y: groundY(sim, g.x, g.z, g.y),
+      z: g.z,
+      hitRadiusPx: 26,
+      worldRadius: 4.0,
+      priority: 10,
+    });
+  }
+
+  // 6. Singularity Relics (white/holo ground pickups)
+  const relics = sim.relics?.relics || [];
+  for (let i = 0; i < relics.length; i++) {
+    const r = relics[i];
+    if (!r || r.socketBuildingId !== null || r.carrierId !== null) continue;
+    if (!r.exposed && !isExploredOrVisible(sim, localTeam, r.x, r.z, 1)) continue;
+    items.push({
+      kind: 'relic',
+      id: r.id,
+      x: r.x,
+      y: groundY(sim, r.x, r.z, r.y),
+      z: r.z,
+      hitRadiusPx: 28,
+      worldRadius: 4.5,
+      priority: 11,
+    });
+  }
+
+  // 7. Supply Caches & Orbital Drop-Pods (white/teal ring)
+  const caches = sim.caches?.caches || [];
+  for (let i = 0; i < caches.length; i++) {
+    const c = caches[i];
+    if (!c || c.collected) continue;
+    if (!isExploredOrVisible(sim, localTeam, c.x, c.z, 1)) continue;
+    items.push({
+      kind: 'cache',
+      id: c.id,
+      x: c.x,
+      y: groundY(sim, c.x, c.z, c.y),
+      z: c.z,
+      hitRadiusPx: 26,
+      worldRadius: 4.2,
+      priority: 10,
+    });
+  }
+
+  // 8. Fortified Strongpoint Garrisons
+  const garrisons = sim.worldMechanics?.garrisons || [];
+  for (let i = 0; i < garrisons.length; i++) {
+    const g = garrisons[i];
+    if (!g || g.hp <= 0) continue;
+    if (!isExploredOrVisible(sim, localTeam, g.x, g.z, 2)) continue;
+    items.push({
+      kind: 'garrison',
+      id: g.id,
+      x: g.x,
+      y: groundY(sim, g.x, g.z, g.y),
+      z: g.z,
+      hitRadiusPx: 28,
+      worldRadius: 5.5,
+      priority: 7,
+    });
+  }
+
+  // 9. Destructible / Holo Bridges
+  const bridges = sim.worldMechanics?.bridges || [];
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    if (!br) continue;
+    if (!isExploredOrVisible(sim, localTeam, br.x, br.z, 2)) continue;
+    items.push({
+      kind: 'bridge',
+      id: br.id,
+      x: br.x,
+      y: groundY(sim, br.x, br.z, br.y),
+      z: br.z,
+      hitRadiusPx: 32,
+      worldRadius: 7.5,
+      priority: 5,
+    });
+  }
+
+  // 10. Geothermal Vents
+  const geoVents = sim.hazards?.geoVents || sim.map?.geoVents || [];
+  for (let i = 0; i < geoVents.length; i++) {
+    const gv = geoVents[i];
+    if (!gv) continue;
+    const gx = gv.x ?? ((gv.tx + 0.5) * TILE_SIZE);
+    const gz = gv.z ?? ((gv.tz + 0.5) * TILE_SIZE);
+    if (!isExploredOrVisible(sim, localTeam, gx, gz, 2)) continue;
+    items.push({
+      kind: 'geovent',
+      id: gv.id ?? i + 1,
+      x: gx,
+      y: groundY(sim, gx, gz, gv.y),
+      z: gz,
+      hitRadiusPx: 28,
+      worldRadius: gv.radius || 5.0,
+      priority: 6,
+    });
+  }
+
+  // 11. Street Transformers (destructible EMP nodes)
+  const transformers = sim.hazards?.streetTransformers || [];
+  for (let i = 0; i < transformers.length; i++) {
+    const tr = transformers[i];
+    if (!tr || tr.destroyed || (tr.hp !== undefined && tr.hp <= 0)) continue;
+    if (!isExploredOrVisible(sim, localTeam, tr.x, tr.z, 1)) continue;
+    items.push({
+      kind: 'transformer',
+      id: tr.id,
+      x: tr.x,
+      y: groundY(sim, tr.x, tr.z, tr.y),
+      z: tr.z,
+      hitRadiusPx: 26,
+      worldRadius: 3.8,
+      priority: 7,
+    });
+  }
+
+  // 12. Orbital Derelict Hulks
+  const hulks = sim.disasters?.crashedHulks || [];
+  for (let i = 0; i < hulks.length; i++) {
+    const h = hulks[i];
+    if (!h || h.salvaged || h.hp <= 0) continue;
+    if (!isExploredOrVisible(sim, localTeam, h.x, h.z, 2)) continue;
+    items.push({
+      kind: 'crashed_hulk',
+      id: h.id,
+      x: h.x,
+      y: groundY(sim, h.x, h.z, h.y),
+      z: h.z,
+      hitRadiusPx: 30,
+      worldRadius: 5.5,
+      priority: 8,
+    });
+  }
+
+  // 13. Stealth Bio-Parks (area cover zones)
+  const parks = sim.hazards?.stealthParks || [];
+  for (let i = 0; i < parks.length; i++) {
+    const pk = parks[i];
+    if (!pk) continue;
+    if (!isExploredOrVisible(sim, localTeam, pk.x, pk.z, 2)) continue;
+    items.push({
+      kind: 'stealth_park',
+      id: pk.id ?? i + 1,
+      x: pk.x,
+      y: groundY(sim, pk.x, pk.z, pk.y),
+      z: pk.z,
+      hitRadiusPx: 26,
+      worldRadius: pk.radius || 8.5,
+      priority: 3,
+    });
+  }
+
+  // 14. Cryo-Coolant Leaks (hazard pools)
+  const cryo = sim.hazards?.cryoLeaks || [];
+  for (let i = 0; i < cryo.length; i++) {
+    const cl = cryo[i];
+    if (!cl) continue;
+    if (!isExploredOrVisible(sim, localTeam, cl.x, cl.z, 2)) continue;
+    items.push({
+      kind: 'cryo_leak',
+      id: cl.id ?? i + 1,
+      x: cl.x,
+      y: groundY(sim, cl.x, cl.z, cl.y),
+      z: cl.z,
+      hitRadiusPx: 24,
+      worldRadius: cl.radius || 6.5,
+      priority: 2,
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Picks the best inspectable map object under screen coordinates (sx, sy) or worldPos.
+ */
+export function pickMapObjectAtScreen(sim, localTeam, sx, sy, viewProj, w, h, worldPos = null) {
+  const candidates = getInspectableMapObjects(sim, localTeam);
+  if (candidates.length === 0) return null;
+
+  let best = null;
+  let bestScore = Infinity;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    let hit = false;
+    let score = Infinity;
+
+    if (worldPos && Number.isFinite(worldPos.wx) && Number.isFinite(worldPos.wz)) {
+      const wd = Math.hypot(worldPos.wx - c.x, worldPos.wz - c.z);
+      if (wd <= c.worldRadius) {
+        hit = true;
+        score = wd * 4 - c.priority * 10;
+      }
+    }
+
+    if (viewProj && w > 0 && h > 0) {
+      const scr = projectToScreen(c.x, c.y + 0.9, c.z, viewProj, w, h);
+      if (scr && scr.visible) {
+        const sd = Math.hypot(scr.x - sx, scr.y - sy);
+        if (sd <= c.hitRadiusPx) {
+          hit = true;
+          score = Math.min(score, sd - c.priority * 10);
+        }
+      }
+    }
+
+    if (hit && score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Resolves full player-facing inspector details for a `{ kind, id }` map object reference.
+ */
+export function describeMapObject(sim, ref, localTeam = 0) {
+  if (!sim || !ref || !ref.kind) return null;
+  const { kind, id } = ref;
+
+  if (kind === 'salvage_relay') {
+    const n = (sim.salvageNodes || []).find((item) => item && item.id === id);
+    if (!n) return null;
+    const ownerLabel = getTeamLabel(sim, n.owner, localTeam);
+    const accent = getTeamAccent(sim, n.owner, localTeam, '#f5c438');
+    const prog = n.owner >= 0 ? 1 : clamp(n.captureProgress || 0, 0, 1);
+    const ringLabel = n.owner < 0 ? 'YELLOW RING · CAPTURE POINT' : `CLAIMED RING · ${ownerLabel}`;
+    return {
+      kind,
+      id: n.id,
+      title: `SALVAGE RELAY #${n.id}`,
+      subtitle: n.owner < 0 ? 'CONTESTABLE OBJECTIVE · NEUTRAL' : `OBJECTIVE · ${ownerLabel}`,
+      ringBadge: ringLabel,
+      accentColor: accent,
+      emblemKey: 'salvage_relay',
+      barLabel: n.owner >= 0 ? 'ONLINE' : 'CAPTURE',
+      barRatio: prog,
+      barText: n.owner >= 0 ? 'ACTIVE INCOME' : `${Math.round(prog * 100)}%`,
+      barClass: n.owner >= 0 ? 'hp-fill' : 'cargo-fill',
+      badges: [
+        ringLabel,
+        `+${SALVAGE_RELAY_RATE} ALLOY/s`,
+        `+${SALVAGE_RELAY_VTX_RATE} VTX/s`,
+        `+${SALVAGE_INFLUENCE_RADIUS}T BUILD ZONE`,
+      ],
+      howToUse: 'Move any ground unit inside the yellow ring and hold uncontested for 3.5s to claim control.',
+      benefit: `Pays +${SALVAGE_RELAY_RATE} Alloy/s and +${SALVAGE_RELAY_VTX_RATE} VTX/s while projecting a friendly build zone around the relay.`,
+      x: n.x,
+      y: groundY(sim, n.x, n.z, n.y),
+      z: n.z,
+      worldRadius: 7.5,
+    };
+  }
+
+  if (kind === 'sacred_site') {
+    const s = (sim.worldMechanics?.sacredSites || []).find((item) => item && item.id === id);
+    if (!s) return null;
+    const ownerLabel = getTeamLabel(sim, s.owner, localTeam);
+    const accent = getTeamAccent(sim, s.owner, localTeam, '#ffd447');
+    const prog = s.owner >= 0 ? 1 : clamp(s.captureProgress || 0, 0, 1);
+    return {
+      kind,
+      id: s.id,
+      title: `SACRED RESONATOR #${s.id}`,
+      subtitle: s.owner < 0 ? 'KING-OF-THE-HILL SPIRE · NEUTRAL' : `RESONATOR HELD · ${ownerLabel}`,
+      ringBadge: s.owner < 0 ? 'GOLD RING · SACRED OBJECTIVE' : `HELD · ${ownerLabel}`,
+      accentColor: accent,
+      emblemKey: 'sacred_site',
+      barLabel: s.owner >= 0 ? 'HELD' : 'CAPTURE',
+      barRatio: prog,
+      barText: s.owner >= 0 ? 'CONNECTED' : `${Math.round(prog * 100)}%`,
+      barClass: 'cargo-fill voltaic',
+      badges: ['HOLD ALL 3 TO WIN', '4.5s CAPTURE'],
+      howToUse: 'Station friendly ground units on the ring for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
+      benefit: 'Controlling all 3 Sacred Resonators starts a 6-minute Sacred Ascendance Victory countdown for your alliance.',
+      x: s.x,
+      y: groundY(sim, s.x, s.z, s.y),
+      z: s.z,
+      worldRadius: 6.5,
+    };
+  }
+
+  if (kind === 'tech_landmark') {
+    const lm = (sim.worldMechanics?.techLandmarks || []).find((item) => item && item.id === id);
+    if (!lm) return null;
+    const meta = LANDMARK_META[lm.type] || {
+      title: 'PRE-FRACTURE TECH LANDMARK',
+      howToUse: 'Move ground units or a Sapper Droid onto the ring to claim.',
+      benefit: 'Grants strategic map bonuses while controlled.',
+    };
+    const ownerLabel = getTeamLabel(sim, lm.owner, localTeam);
+    const accent = getTeamAccent(sim, lm.owner, localTeam, '#2cf6ff');
+    const prog = lm.owner >= 0 ? 1 : clamp(lm.captureProgress || 0, 0, 1);
+    return {
+      kind,
+      id: lm.id,
+      title: meta.title,
+      subtitle: lm.owner < 0 ? 'TECH LANDMARK · CLAIMABLE' : `LANDMARK · ${ownerLabel}`,
+      ringBadge: lm.owner < 0 ? 'YELLOW/CYAN RING · TECH FACILITY' : `ONLINE · ${ownerLabel}`,
+      accentColor: accent,
+      emblemKey: 'tech_landmark',
+      barLabel: lm.owner >= 0 ? 'ONLINE' : 'CAPTURE',
+      barRatio: prog,
+      barText: lm.owner >= 0 ? 'ACTIVE' : `${Math.round(prog * 100)}%`,
+      barClass: 'cargo-fill',
+      badges: ['TECH FACILITY', ownerLabel],
+      howToUse: meta.howToUse,
+      benefit: meta.benefit,
+      x: lm.x,
+      y: groundY(sim, lm.x, lm.z, lm.y),
+      z: lm.z,
+      worldRadius: 6.0,
+    };
+  }
+
+  if (kind === 'vault') {
+    const v = (sim.caches?.vaults || []).find((item) => item && item.id === id);
+    if (!v || v.collected) return null;
+    const locked = (v.remainingGuards ?? 0) > 0 && !v.unlocked;
+    const accent = locked ? '#ff4757' : '#8bff54';
+    return {
+      kind,
+      id: v.id,
+      title: `PRE-FRACTURE VAULT #${v.id}`,
+      subtitle: locked
+        ? `LOCKED TREASURY · ${v.remainingGuards} GUARDIAN(S) ALIVE`
+        : 'UNLOCKED TREASURY · READY TO LOOT',
+      ringBadge: locked ? 'RED RING · GUARDED VAULT' : 'GREEN RING · UNLOCKED',
+      accentColor: accent,
+      emblemKey: 'vault',
+      barLabel: locked ? 'GUARDS' : 'VAULT',
+      barRatio: locked ? 0 : 1,
+      barText: locked ? `${v.remainingGuards} ACTIVE` : 'UNLOCKED',
+      barClass: locked ? 'hp-fill crit' : 'hp-fill',
+      badges: [locked ? 'RED RING · LOCKED' : 'OPEN PICKUP', 'JACKPOT REWARD'],
+      howToUse: locked
+        ? 'Destroy every red-circled Rogue Turret and Sentry Mech guarding this Vault, then drive any ground unit onto it.'
+        : 'All guards are eliminated! Move any friendly ground unit onto the Vault ring to claim its stockpile.',
+      benefit: 'Drops a massive VTX + Alloy stockpile, combat boost, or heavy reinforcement prize.',
+      x: v.x,
+      y: groundY(sim, v.x, v.z, v.y),
+      z: v.z,
+      worldRadius: 6.5,
+    };
+  }
+
+  if (kind === 'neutral_guard') {
+    const g = (sim.caches?.neutralEntities || []).find((item) => item && item.id === id);
+    if (!g || g.hp <= 0) return null;
+    const isMech = g.type === 'sentry_mech';
+    const ratio = clamp(g.hp / Math.max(1, g.maxHp || 380), 0, 1);
+    return {
+      kind,
+      id: g.id,
+      title: isMech ? 'PRE-FRACTURE SENTRY MECH' : 'ROGUE SECURITY TURRET',
+      subtitle: 'HOSTILE NEUTRAL GUARDIAN · TARGETABLE',
+      ringBadge: 'RED RING · VAULT SECURITY',
+      accentColor: '#ff4757',
+      emblemKey: 'neutral_guard',
+      barLabel: 'HP',
+      barRatio: ratio,
+      barText: `${Math.ceil(g.hp)} / ${Math.ceil(g.maxHp || 380)}`,
+      barClass: 'hp-fill crit',
+      badges: ['HOSTILE NEUTRAL', 'ALLOY SALVAGE'],
+      howToUse: 'Select a squad (3+ combat units or tanks recommended) and right-click this guardian to destroy it.',
+      benefit: 'Drops Alloy salvage on destruction and helps unlock the nearby Pre-Fracture Vault.',
+      x: g.x,
+      y: groundY(sim, g.x, g.z, g.y),
+      z: g.z,
+      worldRadius: 4.0,
+    };
+  }
+
+  if (kind === 'relic') {
+    const r = (sim.relics?.relics || []).find((item) => item && item.id === id);
+    if (!r || r.socketBuildingId !== null || r.carrierId !== null) return null;
+    return {
+      kind,
+      id: r.id,
+      title: `SINGULARITY CORE #${r.id}`,
+      subtitle: 'PRE-FRACTURE RELIC · COLLECTIBLE OBJECTIVE',
+      ringBadge: 'WHITE/CYAN HOLO RING · RELIC',
+      accentColor: '#2cf6ff',
+      emblemKey: 'relic',
+      barLabel: 'CORE',
+      barRatio: 1,
+      barText: 'UNCLAIMED ON GROUND',
+      barClass: 'cargo-fill voltaic',
+      badges: ['GLOBAL REVEAL ON PICKUP', '-35% CARRIER SPD', 'VAULT TIERS 1-3'],
+      howToUse: 'Right-click with any ground combat unit (Sapper Droids carry fastest), then escort the carrier back to your Yard or Tech Lab.',
+      benefit: 'Core 1: +20% Vitrix/Alloy yield & +15% build speed. Core 2: Faction Apex Protocol. 3+ Cores: triggers 300s Ascendance Victory.',
+      x: r.x,
+      y: groundY(sim, r.x, r.z, r.y),
+      z: r.z,
+      worldRadius: 4.5,
+    };
+  }
+
+  if (kind === 'cache') {
+    const c = (sim.caches?.caches || []).find((item) => item && item.id === id);
+    if (!c || c.collected) return null;
+    const isChaos = Boolean(c.isChaos || c.chaotic);
+    const meta = CACHE_LABEL_META[c.kind] || {
+      label: 'Orbital Supply Drop',
+      benefit: 'Grants instant Vitrix, Alloy, repairs, or unit reinforcements.',
+    };
+    return {
+      kind,
+      id: c.id,
+      title: isChaos ? 'VOLATILE DROP-POD' : `SUPPLY CACHE · ${meta.label.toUpperCase()}`,
+      subtitle: 'COLLECTIBLE SUPPLY CRATE',
+      ringBadge: 'WHITE/TEAL RING · INSTANT PICKUP',
+      accentColor: '#a8ff4a',
+      emblemKey: 'cache',
+      barLabel: 'CRATE',
+      barRatio: 1,
+      barText: 'READY TO COLLECT',
+      barClass: 'hp-fill',
+      badges: [c.isPod ? 'ORBITAL POD' : 'FIELD CACHE', isChaos ? 'HIGH VOLATILITY' : 'SAFE PICKUP'],
+      howToUse: 'Move any friendly ground unit directly onto the white/teal ring to open the cache immediately.',
+      benefit: meta.benefit,
+      x: c.x,
+      y: groundY(sim, c.x, c.z, c.y),
+      z: c.z,
+      worldRadius: 4.2,
+    };
+  }
+
+  if (kind === 'garrison') {
+    const g = (sim.worldMechanics?.garrisons || []).find((item) => item && item.id === id);
+    if (!g || g.hp <= 0) return null;
+    const occCount = Array.isArray(g.occupantIds) ? g.occupantIds.length : 0;
+    const cap = g.capacity || 4;
+    const ownerLabel = occCount > 0 ? getTeamLabel(sim, g.owner, localTeam) : 'EMPTY BUNKER';
+    const ratio = clamp(g.hp / Math.max(1, g.maxHp || 1200), 0, 1);
+    return {
+      kind,
+      id: g.id,
+      title: 'FORTIFIED STRONGPOINT',
+      subtitle: `GARRISONABLE STRUCTURE · ${ownerLabel} (${occCount}/${cap})`,
+      ringBadge: 'AMBER RING · INFANTRY GARRISON',
+      accentColor: getTeamAccent(sim, occCount > 0 ? g.owner : -1, localTeam, '#f5b93b'),
+      emblemKey: 'garrison',
+      barLabel: 'HP',
+      barRatio: ratio,
+      barText: `${Math.ceil(g.hp)} / ${Math.ceil(g.maxHp || 1200)} · ${occCount}/${cap} INSIDE`,
+      barClass: 'hp-fill',
+      badges: [`CAPACITY ${occCount}/${cap}`, '+COVER ARMOR', '+RANGE BONUS'],
+      howToUse: 'Select Enforcer, Rocket, Purge, or Sapper Droids and right-click the Strongpoint to garrison inside (select to eject).',
+      benefit: 'Garrisoned droids take heavily reduced damage and fire out from extended range to lock down street chokepoints.',
+      x: g.x,
+      y: groundY(sim, g.x, g.z, g.y),
+      z: g.z,
+      worldRadius: 5.5,
+    };
+  }
+
+  if (kind === 'bridge') {
+    const br = (sim.worldMechanics?.bridges || []).find((item) => item && item.id === id);
+    if (!br) return null;
+    const intact = br.state !== 'destroyed';
+    const holo = Boolean(br.holoActive);
+    const ratio = intact ? clamp(br.hp / Math.max(1, br.maxHp || 900), 0, 1) : (holo ? clamp((br.holoTimer || 0) / 45, 0, 1) : 0);
+    return {
+      kind,
+      id: br.id,
+      title: `HIGHWAY BRIDGE #${br.id}`,
+      subtitle: holo ? 'HOLO-BRIDGE ACTIVE' : intact ? 'DESTRUCTIBLE CROSSING · INTACT' : 'COLLAPSED SPAN · IMPASSABLE',
+      ringBadge: intact ? 'CROSSING · DESTRUCTIBLE' : holo ? 'CYAN HOLO-SPAN' : 'DESTROYED · HACKABLE',
+      accentColor: holo ? '#2cf6ff' : intact ? '#f5c438' : '#ff4757',
+      emblemKey: 'bridge',
+      barLabel: intact ? 'SPAN HP' : holo ? 'HOLO' : 'WRECKED',
+      barRatio: ratio,
+      barText: intact
+        ? `${Math.ceil(br.hp)} / ${Math.ceil(br.maxHp || 900)}`
+        : holo
+          ? `${Math.ceil(br.holoTimer || 0)}s LEFT`
+          : 'SEND SAPPER TO REBUILD',
+      barClass: intact ? 'hp-fill' : holo ? 'cargo-fill voltaic' : 'hp-fill crit',
+      badges: [intact ? 'GROUND PASSABLE' : holo ? 'HOLO PASSABLE' : 'BLOCKED'],
+      howToUse: intact
+        ? 'Cross freely with ground armies, or Force-Attack/target it to strand advancing enemy columns.'
+        : 'Send a Sapper Droid to the bridgehead to project a temporary 45s cyan Holo-Bridge.',
+      benefit: 'Controls heavy armor mobility across rivers, bays, and chasms (Hover Skimmers & Gunships bypass gaps).',
+      x: br.x,
+      y: groundY(sim, br.x, br.z, br.y),
+      z: br.z,
+      worldRadius: 7.5,
+    };
+  }
+
+  if (kind === 'geovent') {
+    const geoVents = sim.hazards?.geoVents || sim.map?.geoVents || [];
+    const idx = Number(id) - 1;
+    const gv = geoVents.find((item) => item && item.id === id) || geoVents[idx] || null;
+    if (!gv) return null;
+    const gx = gv.x ?? ((gv.tx + 0.5) * TILE_SIZE);
+    const gz = gv.z ?? ((gv.tz + 0.5) * TILE_SIZE);
+    const tapped = Boolean(gv.tappedByBuildingId || gv.suppressed);
+    const cycle = 45.0;
+    const timer = Number.isFinite(gv.eruptionTimer) ? gv.eruptionTimer : (gv.timer ?? 0);
+    return {
+      kind,
+      id: gv.id ?? id,
+      title: 'GEOTHERMAL STEAM VENT',
+      subtitle: tapped ? 'HARNESSED BY GEO-TAP TURBINE' : 'ACTIVE PLASMA HAZARD · BUILDABLE VENT',
+      ringBadge: tapped ? 'TAPPED · +120 POWER' : 'ORANGE HAZARD RING · GEO-VENT',
+      accentColor: tapped ? '#8bff54' : '#ff8b3d',
+      emblemKey: 'geovent',
+      barLabel: tapped ? 'TURBINE' : 'ERUPTION',
+      barRatio: tapped ? 1 : clamp(timer / cycle, 0, 1),
+      barText: tapped ? 'SUPPRESSED (+120 PWR)' : `${Math.max(0, Math.ceil(cycle - timer))}s`,
+      barClass: tapped ? 'hp-fill' : 'cargo-fill',
+      badges: ['+120 POWER W/ GEO-TAP', '45s PLASMA ERUPTION'],
+      howToUse: 'Keep units off the orange ring during eruptions, OR build a Geo-Tap Turbine right on top of this vent.',
+      benefit: 'A Geo-Tap Turbine built on a vent suppresses dangerous 110-dmg eruptions and outputs a massive +120 Power.',
+      x: gx,
+      y: groundY(sim, gx, gz, gv.y),
+      z: gz,
+      worldRadius: gv.radius || 5.0,
+    };
+  }
+
+  if (kind === 'stealth_park') {
+    const parks = sim.hazards?.stealthParks || [];
+    const idx = Number(id) - 1;
+    const pk = parks.find((item) => item && item.id === id) || parks[idx] || null;
+    if (!pk) return null;
+    return {
+      kind,
+      id: pk.id ?? id,
+      title: 'STEALTH BIO-PARK',
+      subtitle: 'TACTICAL CONCEALMENT CANOPY',
+      ringBadge: 'GREEN CANOPY · STEALTH COVER',
+      accentColor: '#45e585',
+      emblemKey: 'stealth_park',
+      barLabel: null,
+      barRatio: null,
+      barText: '',
+      barClass: '',
+      badges: ['GROUND STEALTH', 'AMBUSH COVER'],
+      howToUse: 'Park ground units inside the bio-park canopy to ambush passing columns (revealed if firing or radar-scanned).',
+      benefit: 'Conceals ground units from enemy vision outside 4.5-tile close detection range.',
+      x: pk.x,
+      y: groundY(sim, pk.x, pk.z, pk.y),
+      z: pk.z,
+      worldRadius: pk.radius || 8.5,
+    };
+  }
+
+  if (kind === 'cryo_leak') {
+    const leaks = sim.hazards?.cryoLeaks || [];
+    const idx = Number(id) - 1;
+    const cl = leaks.find((item) => item && item.id === id) || leaks[idx] || null;
+    if (!cl) return null;
+    const steam = (cl.steamTimer || 0) > 0;
+    return {
+      kind,
+      id: cl.id ?? id,
+      title: steam ? 'BOILING CRYO STEAM CLOUD' : 'CRYO-COOLANT SPILL',
+      subtitle: steam ? `BLINDING STEAM · ${Math.ceil(cl.steamTimer)}s` : 'SUB-ZERO TERRAIN HAZARD',
+      ringBadge: steam ? 'STEAM SCREEN · CONCEALMENT' : 'CYAN SPILL · -40% HEAVY SPD',
+      accentColor: '#54d9ff',
+      emblemKey: 'cryo_leak',
+      barLabel: steam ? 'STEAM' : null,
+      barRatio: steam ? clamp(cl.steamTimer / 10, 0, 1) : null,
+      barText: steam ? `${Math.ceil(cl.steamTimer)}s` : '',
+      barClass: 'cargo-fill voltaic',
+      badges: ['-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM'],
+      howToUse: 'Lure enemy Tanks/Siege Striders into the spill, or shoot it with Thermite Crawlers to flash-boil a blinding steam screen.',
+      benefit: 'Slows heavy tracked armor by 40%, and thermal hits create a 10s vision-blocking steam cloud.',
+      x: cl.x,
+      y: groundY(sim, cl.x, cl.z, cl.y),
+      z: cl.z,
+      worldRadius: cl.radius || 6.5,
+    };
+  }
+
+  if (kind === 'transformer') {
+    const tr = (sim.hazards?.streetTransformers || []).find((item) => item && item.id === id);
+    if (!tr || tr.destroyed || (tr.hp !== undefined && tr.hp <= 0)) return null;
+    const maxHp = tr.maxHp || 250;
+    const ratio = clamp((tr.hp ?? maxHp) / maxHp, 0, 1);
+    return {
+      kind,
+      id: tr.id,
+      title: 'SUB-GRID STREET TRANSFORMER',
+      subtitle: 'DESTRUCTIBLE VOLATILE EMP NODE',
+      ringBadge: 'ELECTRIC NODE · SHOOT TO DETONATE',
+      accentColor: '#3ef7ff',
+      emblemKey: 'transformer',
+      barLabel: 'HP',
+      barRatio: ratio,
+      barText: `${Math.ceil(tr.hp ?? maxHp)} / ${maxHp}`,
+      barClass: 'cargo-fill voltaic',
+      badges: ['9-TILE EMP BLAST', '4.5s STUN + 35 DMG'],
+      howToUse: 'Wait for enemy vehicles or drones to pass near this transformer, then destroy it with weapons fire.',
+      benefit: 'Detonates a 9-tile EMP chain-arc that stuns mechanized units for 4.5s and deals 35 overload damage.',
+      x: tr.x,
+      y: groundY(sim, tr.x, tr.z, tr.y),
+      z: tr.z,
+      worldRadius: 3.8,
+    };
+  }
+
+  if (kind === 'crashed_hulk') {
+    const h = (sim.disasters?.crashedHulks || []).find((item) => item && item.id === id);
+    if (!h || h.salvaged || h.hp <= 0) return null;
+    return {
+      kind,
+      id: h.id,
+      title: 'ORBITAL DERELICT HULK',
+      subtitle: 'SALVAGEABLE CRASH WRECKAGE',
+      ringBadge: 'STARFIRE SITE · TOWABLE HULK',
+      accentColor: '#ffb74a',
+      emblemKey: 'crashed_hulk',
+      barLabel: 'SALVAGE',
+      barRatio: 1,
+      barText: 'TOW TO REFINERY',
+      barClass: 'cargo-fill',
+      badges: ['TOW-RIG TARGET', 'BLUEPRINT +10% DMG'],
+      howToUse: 'Select a Salvage Tow-Rig and right-click this derelict to haul it back to your Refinery, and harvest nearby Starfire crystals.',
+      benefit: 'Delivering the hulk awards a huge Alloy jackpot and a 60s +10% Blueprint weapon damage boost.',
+      x: h.x,
+      y: groundY(sim, h.x, h.z, h.y),
+      z: h.z,
+      worldRadius: 5.5,
+    };
+  }
+
+  return null;
+}

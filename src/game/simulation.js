@@ -10140,7 +10140,7 @@ export class Simulation {
       anyAlive = true;
       if (!firstAlive) firstAlive = ts;
       aliveAlliances.add(ts.allianceTeam ?? (t + 1));
-      if (this.isEnemyTeam(lt, t)) {
+      if (t !== lt && !this.isAllyTeam(lt, t)) {
         anyAliveEnemy = true;
         if (!firstAliveEnemy) firstAliveEnemy = ts;
       }

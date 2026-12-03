@@ -53,6 +53,7 @@ import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, WAVE2_MUSIC_TRACKS } 
 import { DOCTRINES, DIRECTIVES } from '../src/game/strategySystem.js';
 import { SUPPORTED_COMMAND_LIST, VALID_FACTIONS } from '../src/net/netSync.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
+import { getInspectableMapObjects, describeMapObject, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation, HARV_STATE } from '../src/game/simulation.js';
@@ -4390,6 +4391,154 @@ await testAsync('Wave 3 unfair difficulty isolation (fair 1.0x vs opt-in 1.4x In
   const tourney = await runTournament({ matches: 1, ticks: 1200, silent: true });
   assert.equal(tourney.passed, true, `runTournament smoke failed: ${(tourney.failures || []).join('; ')}`);
   assert.equal(tourney.failures.length, 0);
+});
+
+// 85. MusicEngine 47-track Jukebox & non-stuck cataclysm/nextTrack rotation
+test('MusicEngine allows listening to any of the 47 tracks and never loops only 3 cataclysm tracks', () => {
+  const prevAudio = globalThis.Audio;
+  class MockAudio {
+    constructor() {
+      this.dataset = {};
+      this.readyState = 4;
+      this.currentTime = 0;
+      this.duration = 180;
+      this.paused = true;
+      this.ended = false;
+      this.error = null;
+      this.src = '';
+      this.volume = 1;
+      this._listeners = new Map();
+    }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+      this._listeners.get(type).add(fn);
+    }
+    pause() { this.paused = true; }
+    play() { this.paused = false; return Promise.resolve(); }
+    load() {}
+  }
+
+  globalThis.Audio = MockAudio;
+  try {
+    const eng = new MusicEngine();
+    eng.unlock();
+
+    const catalog = eng.getCatalog();
+    assert.equal(catalog.length, 47, `getCatalog() must expose all 47 tracks (got ${catalog.length})`);
+
+    // Entering cataclysm mode must include battle tracks as well (never trapped on only 3 tracks)
+    eng.setContext({ mode: 'cataclysm' });
+    const catPool = eng._resolvePool('cataclysm');
+    assert.ok(catPool.length >= 15, `Cataclysm pool must span cataclysm + battle tracks (>=15, got ${catPool.length})`);
+
+    // Clicking nextTrack() even during cataclysm mode must skip across the full 47-track catalog without getting stuck on 3 tracks
+    const seen = new Set([eng.getState().trackId]);
+    for (let i = 0; i < 22; i++) {
+      eng.nextTrack();
+      seen.add(eng.getState().trackId);
+    }
+    assert.ok(seen.size >= 18, `nextTrack() in cataclysm mode must visit distinct catalog tracks (>=18, got ${seen.size})`);
+
+    // playTrack() selects any specific track and protects it in manualMode until setManualMode(false)
+    const chosenId = 'prism-overdrive';
+    assert.equal(eng.playTrack(chosenId, { manual: true }), true);
+    assert.equal(eng.getState().trackId, chosenId);
+    assert.equal(eng.getState().manualMode, true);
+    eng.notifyCombat(10, true);
+    eng.update(0.2);
+    assert.equal(eng.getState().trackId, chosenId, 'Manual track selection must not be hijacked by combat escalation');
+
+    eng.setManualMode(false);
+    assert.equal(eng.getState().manualMode, false);
+  } finally {
+    globalThis.Audio = prevAudio;
+  }
+});
+
+// 86. 1v1 Diplomacy Guard, Ceasefire Non-Victory & HudV2 2P/3P Drawer Visibility
+test('1v1 blocks Diplomacy stance switches, 3P ceasefire never triggers false victory, and HudV2 hides Diplomacy in 2P', () => {
+  // 2P match rejects setDiplomacy('ceasefire'/'ally') and never ends prematurely
+  const sim2 = new Simulation({ mapId: 'rustbasin', difficulty: 'easy', enableAI: true, seed: 1337 });
+  assert.equal(sim2.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ceasefire' }), false);
+  assert.equal(sim2.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ally' }), false);
+  assert.equal(sim2.gameOver, false, '2P match must remain active after rejected diplomacy commands');
+
+  // 3P match: temporary ceasefire with all opponents must NOT satisfy victory
+  const sim3 = new Simulation(generateMap('hex_crossing'), {
+    enableAI: false,
+    slots: [
+      { slotIndex: 0, isHuman: true, faction: 'ironbloom', allianceTeam: 1 },
+      { slotIndex: 1, isHuman: false, faction: 'glassbone', allianceTeam: 2 },
+      { slotIndex: 2, isHuman: false, faction: 'chitin', allianceTeam: 3 },
+    ],
+  });
+  assert.ok(sim3.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ceasefire' }));
+  assert.ok(sim3.executeNetCommand(0, 'setDiplomacy', { targetTeam: 2, stance: 'ceasefire' }));
+  sim3._checkVictory();
+  assert.equal(sim3.gameOver, false, 'Temporary ceasefires must not falsely award victory while rival alliances live');
+
+  // HudV2 drawer hides in 2P and shows in 3P
+  let hiddenVal = null;
+  const stubHud = Object.create(HudV2.prototype);
+  stubHud.diplomacyEl = {};
+  stubHud.diploListEl = null;
+  stubHud._diploRowMap = new Map();
+  stubHud._setHidden = (key, _el, hide) => {
+    if (key === 'diploDrawerHide') hiddenVal = hide;
+  };
+  stubHud._setText = () => {};
+
+  stubHud._updateDiplomacyDrawer(sim2, 0, sim2.teams[0], sim2.strategy, null);
+  assert.equal(hiddenVal, true, 'HudV2 must hide Diplomacy drawer in 2P (1v1)');
+  stubHud._updateDiplomacyDrawer(sim3, 0, sim3.teams[0], sim3.strategy, null);
+  assert.equal(hiddenVal, false, 'HudV2 must show Diplomacy drawer in 3P+');
+});
+
+// 87. Clickable Map Object Inspector & Discovery
+test('Map object discovery, picking, FoW filtering & detailed tooltips work across maps', () => {
+  for (const mapId of ['sunken_harbor', 'rustbasin']) {
+    const sim = new Simulation({ mapId, difficulty: 'medium', enableAI: false, seed: 2026 });
+
+    // Initially only explored objects around spawn are returned (unexplored deep-map vaults hidden)
+    const fogVisible = getInspectableMapObjects(sim, 0);
+    const hiddenVault = (sim.caches?.vaults || []).find((v) => !sim.getTeamFog(0).isWorldExplored(v.x, v.z));
+    if (hiddenVault) {
+      assert.equal(
+        fogVisible.some((o) => o.kind === 'vault' && o.id === hiddenVault.id),
+        false,
+        `${mapId}: unexplored Vault should stay hidden behind Fog of War`
+      );
+    }
+
+    // Reveal map and inspect every discoverable interactable object
+    sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
+    const allObjects = getInspectableMapObjects(sim, 0);
+    assert.ok(allObjects.length >= 6, `${mapId}: expected >= 6 inspectable map objects when revealed, got ${allObjects.length}`);
+    assert.ok(allObjects.some((o) => o.kind === 'salvage_relay'), `${mapId}: expected salvage_relay objects`);
+
+    for (const obj of allObjects) {
+      const desc = describeMapObject(sim, obj, 0);
+      assert.ok(desc, `${mapId}: describeMapObject returned null for ${obj.kind}:${obj.id}`);
+      for (const field of ['title', 'subtitle', 'ringBadge', 'howToUse', 'benefit']) {
+        assert.ok(
+          typeof desc[field] === 'string' && desc[field].trim().length > 0,
+          `${mapId}: ${obj.kind} missing ${field}`
+        );
+        assert.equal(
+          /undefined|NaN/.test(desc[field]),
+          false,
+          `${mapId}: ${obj.kind}.${field} contains undefined/NaN: ${desc[field]}`
+        );
+      }
+    }
+
+    // Picking by world coordinate hits the targeted relay and misses empty space
+    const relay = allObjects.find((o) => o.kind === 'salvage_relay');
+    const picked = pickMapObjectAtScreen(sim, 0, 0, 0, null, 0, 0, { wx: relay.x, wz: relay.z });
+    assert.ok(picked && picked.kind === 'salvage_relay' && picked.id === relay.id, `${mapId}: relay pick mismatch`);
+    const miss = pickMapObjectAtScreen(sim, 0, 0, 0, null, 0, 0, { wx: -500, wz: -500 });
+    assert.equal(miss, null, `${mapId}: far pick should return null`);
+  }
 });
 
 console.log(`

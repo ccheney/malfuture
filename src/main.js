@@ -85,6 +85,8 @@ function main() {
       x1: 0,
       y1: 0,
     },
+    selectedMapObject: null,
+    hoveredMapObject: null,
     unitToGroup: new Map(),
     orderMarkers: [],
     paused: true,
@@ -98,6 +100,7 @@ function main() {
   let sim = null;
   let hudRef = null;
   let mpStatusAccum = 0;
+  let lastCataclysmMusic = false;
   const getLocalTeam = () => sim?.localTeam ?? sim?.playerTeam ?? 0;
 
   /**
@@ -531,6 +534,9 @@ function main() {
 
     setPaused(Boolean(opts.startPaused));
     autosaveAccum = 0;
+    lastCataclysmMusic = false;
+    uiState.selectedMapObject = null;
+    uiState.hoveredMapObject = null;
     if (!opts.startPaused) {
       pushMatchHistoryGuard();
     }
@@ -711,6 +717,7 @@ function main() {
       dialogs.setAutosaveInfo?.(null);
       setPaused(false);
       pushMatchHistoryGuard();
+      lastCataclysmMusic = false;
       music.setContext({
         mode: 'ambient',
         mapId,
@@ -1176,6 +1183,17 @@ function main() {
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
     onNextTrack: nextMusicTrack,
+    musicCatalog: music.getCatalog(),
+    onSelectTrack: (trackId) => {
+      unlockAudio();
+      music.playTrack(trackId, { manual: true });
+      audio.playClick();
+    },
+    onSetMusicManualMode: (manual) => {
+      unlockAudio();
+      music.setManualMode(manual);
+      audio.playClick();
+    },
     onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
     onOpenMenu: () => dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: uiState.paused, settings }),
     onToggleRepairMode: () => {
@@ -1465,6 +1483,17 @@ function main() {
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
     onNextTrack: nextMusicTrack,
+    musicCatalog: music.getCatalog(),
+    onSelectTrack: (trackId) => {
+      unlockAudio();
+      music.playTrack(trackId, { manual: true });
+      audio.playClick();
+    },
+    onSetMusicManualMode: (manual) => {
+      unlockAudio();
+      music.setManualMode(manual);
+      audio.playClick();
+    },
     onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
     onOpenTechTree: openTechTree,
     onOpenSettings: openSettingsModal,
@@ -1953,7 +1982,6 @@ function main() {
 
   // Main Animation & Fixed-Timestep Loop
   let prevTime = performance.now();
-  let lastCataclysmMusic = false;
   function frame(now) {
     requestAnimationFrame(frame);
 
@@ -1997,7 +2025,7 @@ function main() {
           sim.relics?.ascendance?.active ||
           sim.worldMechanics?.sacredVictory?.active
         );
-        if (catActive !== lastCataclysmMusic && !uiState.paused && !dialogs.isOpen?.()) {
+        if (!music.manualMode && catActive !== lastCataclysmMusic && !uiState.paused && !dialogs.isOpen?.()) {
           lastCataclysmMusic = catActive;
           music.setContext({ mode: catActive ? 'cataclysm' : 'ambient' });
         }
@@ -2022,6 +2050,7 @@ function main() {
     if (sim && sim.gameOver && !endgameShown) {
       endgameShown = true;
       if (!netSession.isOnline()) clearAutosave();
+      lastCataclysmMusic = false;
       music.setContext({ mode: 'ambient' });
       const localTeam = getLocalTeam();
       const st = sim.stats?.[localTeam] || sim.stats?.[0] || {};
@@ -2030,8 +2059,14 @@ function main() {
         sim.winner === localTeam ||
         Boolean(sim.isAllyTeam?.(localTeam, sim.winner)) ||
         Boolean(playerTeamObj && !playerTeamObj.defeated && sim.winner === playerTeamObj.allianceTeam);
+      const victoryReasonMap = {
+        sacred_resonator: 'ALL 3 SACRED RESONATORS HELD TO ASCENDANCE',
+        relic_ascendance: 'SINGULARITY CORE VAULT ASCENDANCE COMPLETE',
+        wonder_ascendance: 'STAGE 3 WONDER ASCENDANCE COMPLETE',
+      };
       dialogs.openEndgame({
         victory: isVictory,
+        reason: victoryReasonMap[sim.victoryReason] || undefined,
         stats: {
           duration: sim.time,
           creditsHarvested: st.earned || st.harvested || 0,

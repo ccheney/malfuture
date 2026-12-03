@@ -560,7 +560,8 @@ export class MusicEngine {
     this.pauseMuted = false;
     this.unlocked = false;
 
-    this.mode = 'menu'; // 'menu' | 'ambient' | 'battle'
+    this.mode = 'menu'; // 'menu' | 'ambient' | 'battle' | 'cataclysm'
+    this.manualMode = false;
     this.mapId = 'rustbasin';
     this.mapSeed = '';
     this.factionId = 'ironbloom';
@@ -570,6 +571,8 @@ export class MusicEngine {
     this.calmSec = 0;
 
     this._shuffleBag = [];
+    this._allTracksBag = [];
+    this._allTracksIndex = 0;
     this._poolIndex = 0;
     this._currentTrackId = null;
     this._resetShuffleBag(this.mode);
@@ -737,10 +740,17 @@ export class MusicEngine {
 
   _resolvePool(mode = this.mode) {
     if (mode === 'cataclysm') {
-      const cat = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && (t.mood === 'cataclysm' || t.mood === 'battle'));
-      const pure = cat.filter((t) => t.mood === 'cataclysm');
-      const base = (pure.length > 0 ? pure : cat).map((t) => t.id);
-      return this._fisherYatesShuffle(base);
+      const cat = this._fisherYatesShuffle(
+        Object.values(TRACK_MAP)
+          .filter((t) => t && t.available !== false && t.mood === 'cataclysm')
+          .map((t) => t.id)
+      );
+      const battle = this._fisherYatesShuffle(
+        Object.values(TRACK_MAP)
+          .filter((t) => t && t.available !== false && t.mood === 'battle')
+          .map((t) => t.id)
+      );
+      return [...cat, ...battle];
     }
     const targetMood = mode === 'battle' ? 'battle' : 'ambient';
     const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
@@ -774,6 +784,44 @@ export class MusicEngine {
       return [...shuffledFresh, ...shuffledRecent];
     }
     return shuffledRecent;
+  }
+
+  _resolveAllTracksPool() {
+    const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
+    const ids = allAvail.map((t) => t.id);
+    if (ids.length <= 1) return ids;
+    const recentSet = new Set(this._loadRecentTracks());
+    if (this._currentTrackId) recentSet.add(this._currentTrackId);
+    const fresh = [];
+    const recent = [];
+    for (const id of ids) {
+      if (recentSet.has(id)) recent.push(id);
+      else fresh.push(id);
+    }
+    const shuffledFresh = this._fisherYatesShuffle(fresh);
+    const shuffledRecent = this._fisherYatesShuffle(recent);
+    return shuffledFresh.length > 0 ? [...shuffledFresh, ...shuffledRecent] : shuffledRecent;
+  }
+
+  getCatalog() {
+    const order = { ambient: 0, battle: 1, cataclysm: 2 };
+    return Object.values(TRACK_MAP)
+      .filter((t) => t && t.available !== false)
+      .slice()
+      .sort((a, b) => (order[a.mood] ?? 9) - (order[b.mood] ?? 9) || a.title.localeCompare(b.title))
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        mood: t.mood,
+        bpm: t.bpm,
+        tag: t.tag,
+      }));
+  }
+
+  _resetAllTracksBag() {
+    this._allTracksBag = this._resolveAllTracksPool();
+    this._allTracksIndex = 0;
+    return this._allTracksBag;
   }
 
   _resetShuffleBag(mode = this.mode) {
@@ -861,7 +909,7 @@ export class MusicEngine {
   }
 
   notifyCombat(weight = 1, urgent = false) {
-    if (this.mode === 'menu') return;
+    if (this.mode === 'menu' || this.manualMode) return;
     this.combatHeat = Math.min(8.5, this.combatHeat + weight);
     if (urgent) {
       this.combatHeat = Math.max(this.combatHeat, 6.0);
@@ -869,8 +917,56 @@ export class MusicEngine {
     }
   }
 
+  playTrack(trackId, { manual = true, immediate = false } = {}) {
+    const track = TRACK_MAP[trackId];
+    if (!track || track.available === false) return false;
+    this.manualMode = Boolean(manual);
+    this._clearErrorRetryTimer();
+    if (!this._allTracksBag || this._allTracksBag.length === 0) {
+      this._resetAllTracksBag();
+    }
+    const idx = this._allTracksBag.indexOf(trackId);
+    if (idx >= 0) this._allTracksIndex = idx;
+    this._switchToTrack(trackId, immediate, true);
+    return true;
+  }
+
+  setManualMode(enabled) {
+    this.manualMode = Boolean(enabled);
+    if (!this.manualMode) {
+      this._resetShuffleBag(this.mode);
+    }
+  }
+
+  _stepAllTracks(dir = 1) {
+    this._allTracksBag = (this._allTracksBag || []).filter((id) => {
+      const t = TRACK_MAP[id];
+      return Boolean(t && t.available !== false);
+    });
+    if (this._allTracksBag.length === 0) {
+      this._resetAllTracksBag();
+    }
+    if (this._allTracksBag.length === 0) return;
+
+    const curIdx = this._allTracksBag.indexOf(this._currentTrackId);
+    let nextIdx = (curIdx >= 0 ? curIdx : this._allTracksIndex) + dir;
+    if (nextIdx >= this._allTracksBag.length) {
+      this._resetAllTracksBag();
+      nextIdx = 0;
+    } else if (nextIdx < 0) {
+      nextIdx = this._allTracksBag.length - 1;
+    }
+    this._allTracksIndex = nextIdx;
+    const targetId = this._allTracksBag[this._allTracksIndex];
+    this._switchToTrack(targetId, false, true);
+  }
+
   nextTrack() {
-    this._advanceTrack(false);
+    this._stepAllTracks(1);
+  }
+
+  prevTrack() {
+    this._stepAllTracks(-1);
   }
 
   isEffectivelyMuted() {
@@ -900,8 +996,8 @@ export class MusicEngine {
   update(rawDt) {
     const dt = Math.min(Math.max(rawDt || 0, 0), 0.25);
 
-    // Combat intensity hysteresis during active gameplay
-    if (this.mode === 'ambient' || this.mode === 'battle') {
+    // Combat intensity hysteresis during active gameplay (disabled while in manual jukebox play)
+    if (!this.manualMode && (this.mode === 'ambient' || this.mode === 'battle')) {
       const decayRate = this.mode === 'battle' ? 2.6 : 0.95;
       this.combatHeat = Math.max(0, this.combatHeat - dt * decayRate);
       if (this.combatHeat >= 3.2) {
@@ -968,6 +1064,10 @@ export class MusicEngine {
   }
 
   _advanceTrack(immediate = false) {
+    if (this.manualMode) {
+      this._stepAllTracks(1);
+      return;
+    }
     // Prune any unavailable tracks from the active shuffle bag
     this._shuffleBag = this._shuffleBag.filter((id) => {
       const t = TRACK_MAP[id];
@@ -1128,6 +1228,9 @@ export class MusicEngine {
       volume: this.volume,
       masterVolume: this.masterVolume,
       mode: this.mode,
+      manualMode: this.manualMode,
+      trackMood: track ? track.mood : this.mode,
+      totalTracks: Object.values(TRACK_MAP).filter((t) => t && t.available !== false).length,
       mapId: this.mapId,
       factionId: this.factionId,
       trackId: this._currentTrackId,

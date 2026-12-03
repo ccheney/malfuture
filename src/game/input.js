@@ -8,6 +8,7 @@
  */
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane, projectToScreen } from '../engine/math.js';
 import { BUILDINGS, UNITS } from './config.js';
+import { pickMapObjectAtScreen } from './mapObjects.js';
 
 const META_CODES = new Set(['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight']);
 const PAN_CODES = new Set([
@@ -202,10 +203,39 @@ export class InputController {
         if (this._wallPainting) {
           this._updateWallDragLine();
         }
+        this.uiState.hoveredMapObject = null;
       } else if (this.uiState.mode === 'attackMove') {
         this._updateAttackMoveHover();
-      } else if (this.uiState.hoverPropId != null) {
-        this._clearPropHover();
+        this.uiState.hoveredMapObject = null;
+      } else {
+        if (this.uiState.hoverPropId != null) {
+          this._clearPropHover();
+        }
+        const nowMs = performance.now();
+        if (!this._lastHoverPickAt || nowMs - this._lastHoverPickAt >= 75) {
+          this._lastHoverPickAt = nowMs;
+          const sim = this.getSim();
+          if (sim && !this.uiState.marquee.active && this.camera.viewProj) {
+            const playerTeam = this._getLocalTeam(sim);
+            const hitUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY);
+            const hitBuilding = hitUnit ? null : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY);
+            if (hitUnit || hitBuilding) {
+              this.uiState.hoveredMapObject = null;
+            } else {
+              const mapObj = pickMapObjectAtScreen(
+                sim,
+                playerTeam,
+                this.pointerClientX,
+                this.pointerClientY,
+                this.camera.viewProj,
+                this.canvas.clientWidth || 1,
+                this.canvas.clientHeight || 1,
+                this.screenToWorld(this.pointerClientX, this.pointerClientY)
+              );
+              this.uiState.hoveredMapObject = mapObj ? { kind: mapObj.kind, id: mapObj.id } : null;
+            }
+          }
+        }
       }
     });
 
@@ -872,10 +902,28 @@ export class InputController {
 
     if (!hit) {
       if (!e.shiftKey) {
+        const mapObj = pickMapObjectAtScreen(
+          sim,
+          playerTeam,
+          this.pointerClientX,
+          this.pointerClientY,
+          this.camera.viewProj,
+          this.canvas.clientWidth || 1,
+          this.canvas.clientHeight || 1,
+          this.screenToWorld(this.pointerClientX, this.pointerClientY)
+        );
         this.uiState.selectedIds = [];
+        if (mapObj) {
+          this.uiState.selectedMapObject = { kind: mapObj.kind, id: mapObj.id };
+          this.audio?.playClick?.();
+        } else {
+          this.uiState.selectedMapObject = null;
+        }
       }
       return;
     }
+
+    this.uiState.selectedMapObject = null;
 
     if (e.shiftKey) {
       const idx = this.uiState.selectedIds.indexOf(hit.id);
@@ -920,6 +968,7 @@ export class InputController {
       const combat = picked.filter((u) => u.type !== 'harvester');
       const finalUnits = combat.length > 0 ? combat : picked;
       const ids = finalUnits.map((u) => u.id);
+      this.uiState.selectedMapObject = null;
       if (shiftKey) {
         const set = new Set(this.uiState.selectedIds);
         for (const id of ids) set.add(id);
@@ -1554,6 +1603,7 @@ export class InputController {
           this.onModeChange();
         } else {
           this.uiState.selectedIds = [];
+          this.uiState.selectedMapObject = null;
         }
         break;
       default:
@@ -1598,6 +1648,7 @@ export class InputController {
     }
 
     this.uiState.selectedIds = aliveIds;
+    this.uiState.selectedMapObject = null;
     this.audio?.playClick?.();
 
     const now = performance.now();

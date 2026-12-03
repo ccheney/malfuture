@@ -671,7 +671,8 @@ export class HudV2 {
     const bottomStack = opts.squadContainer || document.getElementById('bottom-left-stack') || appHost;
     this._ensureSquadTabs(bottomStack, opts.squadContainer ? null : document.getElementById('tactical-dock'));
 
-    this._ensureDiplomacyDrawer(opts.diplomacyContainer || appHost);
+    const sysBarHost = typeof document !== 'undefined' ? document.getElementById('hud-system-bar') : null;
+    this._ensureDiplomacyDrawer(opts.diplomacyContainer || sysBarHost || appHost);
     this._ensureToastStack(opts.toastContainer || appHost);
 
     this._syncLensButtons();
@@ -1290,7 +1291,7 @@ export class HudV2 {
 
     const teams = Array.isArray(sim.teams) ? sim.teams : [];
     const others = teams.filter((t, idx) => t && (t.id ?? idx) !== playerTeam);
-    const hideDrawer = others.length === 0;
+    const hideDrawer = teams.length < 3 || others.length === 0;
     this._setHidden('diploDrawerHide', this.diplomacyEl, hideDrawer);
     if (hideDrawer) return;
 

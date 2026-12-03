@@ -584,10 +584,176 @@ body {
   color: #ffb8c0;
 }
 
+.music-mode-badge.cataclysm {
+  border-color: rgba(255, 119, 36, 0.72);
+  background: rgba(255, 119, 36, 0.24);
+  color: #ffd3b0;
+}
+
+.music-mode-badge.manual {
+  border-color: rgba(44, 246, 255, 0.65);
+  background: rgba(44, 246, 255, 0.18);
+  color: var(--voltaic);
+}
+
 .music-mode-badge.muted {
   border-color: var(--line-dim);
   background: rgba(10, 15, 24, 0.72);
   color: var(--muted-txt);
+}
+
+.music-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.music-picker-btn:hover .music-track-title {
+  color: var(--voltaic);
+}
+
+.music-picker-caret {
+  font-size: 9px;
+  color: var(--muted-txt);
+  margin-right: 2px;
+}
+
+.music-jukebox-popover {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  z-index: 32;
+  width: 310px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+}
+
+.music-jukebox-popover[hidden] {
+  display: none;
+}
+
+.music-jukebox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.music-jukebox-title {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--voltaic);
+}
+
+.music-jukebox-mode-btn {
+  padding: 2px 7px;
+  font-size: 8.5px;
+}
+
+.music-jukebox-mode-btn.is-manual {
+  border-color: var(--voltaic);
+  color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.15);
+}
+
+.music-jukebox-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.music-jukebox-tab {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 3px 4px;
+  border: 1px solid var(--line-dim);
+  background: rgba(10, 16, 26, 0.85);
+  color: var(--muted-txt);
+  cursor: pointer;
+}
+
+.music-jukebox-tab.is-active {
+  border-color: var(--voltaic);
+  color: #ffffff;
+  background: rgba(44, 246, 255, 0.16);
+}
+
+.music-jukebox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 274px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.music-jukebox-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  background: rgba(10, 16, 26, 0.65);
+  color: var(--chalk);
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.music-jukebox-row:hover {
+  border-color: var(--line-mid);
+  background: rgba(24, 38, 58, 0.85);
+}
+
+.music-jukebox-row.is-active {
+  border-color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.16);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.music-jukebox-row-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-jukebox-row-mood {
+  flex-shrink: 0;
+  font-size: 8px;
+  padding: 1px 4px;
+  border: 1px solid var(--line-dim);
+  color: var(--muted-txt);
+}
+
+.music-jukebox-row-mood.mood-battle {
+  color: #ffb8c0;
+  border-color: rgba(255, 71, 87, 0.45);
+}
+
+.music-jukebox-row-mood.mood-cataclysm {
+  color: #ffd3b0;
+  border-color: rgba(255, 119, 36, 0.5);
+}
+
+.music-jukebox-row-mood.mood-ambient {
+  color: var(--viridian);
+  border-color: rgba(109, 242, 138, 0.4);
 }
 
 .music-track-title {
@@ -869,6 +1035,49 @@ body {
 
 .inspector-hint[hidden] {
   display: none;
+}
+
+.inspector-card.is-map-object {
+  width: 452px;
+}
+
+.inspector-card.is-map-object .inspector-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.inspector-card.is-map-object .inspector-badges {
+  flex-wrap: wrap;
+}
+
+.inspector-hint.is-map-brief {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px;
+  font-size: 9.5px;
+  line-height: 1.32;
+  color: #e6f3ff;
+  background: rgba(12, 22, 34, 0.88);
+  border-color: rgba(44, 246, 255, 0.32);
+  white-space: normal;
+}
+
+.inspector-map-row {
+  letter-spacing: 0.02em;
+  font-weight: 500;
+}
+
+.inspector-map-label {
+  color: var(--amber);
+  font-weight: 800;
+}
+
+.map-ring-badge {
+  background: rgba(44, 246, 255, 0.14);
+  border: 1px solid rgba(44, 246, 255, 0.42);
+  color: #d6f8ff;
 }
 
 .squad-strip {

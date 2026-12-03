@@ -24,8 +24,27 @@ import {
 } from '../game/config.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { TILE_SIZE, clamp, projectToScreen } from '../engine/math.js';
+import { SOUNDTRACK_CATALOG } from '../engine/music.js';
+import { describeMapObject } from '../game/mapObjects.js';
 import { ExpansionHud } from './expansionHud.js';
 import { HudV2 } from './hudV2.js';
+
+const MAP_OBJECT_EMBLEMS = {
+  salvage_relay: `<svg viewBox="0 0 64 64"><circle cx="32" cy="42" r="18" fill="none" stroke="#f5c438" stroke-width="3" stroke-dasharray="6 4"/><polygon points="24,44 32,14 40,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="14" r="5" fill="#f5c438" stroke="#111318" stroke-width="2"/><path d="M20 22 A16 16 0 0 1 44 22" fill="none" stroke="#f5c438" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  sacred_site: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="18" fill="none" stroke="#ffd447" stroke-width="3"/><polygon points="32,8 44,32 32,52 20,32" fill="#2cf6ff" stroke="#111318" stroke-width="2.5"/><polygon points="32,16 38,32 32,44 26,32" fill="#ffd447"/></svg>`,
+  tech_landmark: `<svg viewBox="0 0 64 64"><circle cx="32" cy="44" r="17" fill="none" stroke="#2cf6ff" stroke-width="2.6" stroke-dasharray="5 3"/><rect x="20" y="22" width="24" height="24" rx="3" fill="#465362" stroke="#111318" stroke-width="2.5"/><polygon points="16,24 32,10 48,24" fill="#2cf6ff" stroke="#111318" stroke-width="2.2"/><circle cx="32" cy="34" r="5" fill="#f5c438" stroke="#111318" stroke-width="1.8"/></svg>`,
+  vault: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="19" fill="none" stroke="#ff4757" stroke-width="3"/><polygon points="14,36 32,20 50,36 32,50" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><rect x="25" y="29" width="14" height="12" rx="2" fill="#f5c438" stroke="#111318" stroke-width="2"/><circle cx="32" cy="35" r="2.5" fill="#111318"/></svg>`,
+  neutral_guard: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="18" fill="none" stroke="#ff4757" stroke-width="3"/><polygon points="18,42 26,22 38,22 46,42" fill="#465362" stroke="#111318" stroke-width="2.5"/><line x1="36" y1="28" x2="54" y2="24" stroke="#ff4757" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="4" fill="#ff4757" stroke="#111318" stroke-width="2"/></svg>`,
+  relic: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="21" fill="none" stroke="#2cf6ff" stroke-width="2.5" stroke-dasharray="4 4"/><polygon points="32,8 48,32 32,56 16,32" fill="#2cf6ff" stroke="#111318" stroke-width="2.5"/><circle cx="32" cy="32" r="7" fill="#ffffff" stroke="#111318" stroke-width="2"/></svg>`,
+  cache: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="18" fill="none" stroke="#a8ff4a" stroke-width="2.8"/><rect x="18" y="22" width="28" height="22" rx="3" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><line x1="18" y1="33" x2="46" y2="33" stroke="#a8ff4a" stroke-width="3"/><circle cx="32" cy="33" r="4" fill="#a8ff4a" stroke="#111318" stroke-width="1.8"/></svg>`,
+  garrison: `<svg viewBox="0 0 64 64"><circle cx="32" cy="42" r="18" fill="none" stroke="#f5b93b" stroke-width="2.8"/><polygon points="12,44 18,22 46,22 52,44" fill="#465362" stroke="#111318" stroke-width="2.5"/><rect x="20" y="28" width="24" height="6" fill="#111318"/><rect x="23" y="30" width="5" height="2.5" fill="#f5b93b"/><rect x="36" y="30" width="5" height="2.5" fill="#f5b93b"/></svg>`,
+  bridge: `<svg viewBox="0 0 64 64"><rect x="8" y="28" width="48" height="12" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><line x1="16" y1="28" x2="16" y2="48" stroke="#f5c438" stroke-width="3"/><line x1="48" y1="28" x2="48" y2="48" stroke="#f5c438" stroke-width="3"/><path d="M8 28 L32 16 L56 28" fill="none" stroke="#2cf6ff" stroke-width="2.2"/></svg>`,
+  geovent: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="19" fill="none" stroke="#ff8b3d" stroke-width="3"/><ellipse cx="32" cy="42" rx="14" ry="7" fill="#2c1910" stroke="#ff8b3d" stroke-width="2"/><path d="M24 38 Q28 18 32 12 Q36 18 40 38" fill="#ff8b3d" stroke="#111318" stroke-width="2"/></svg>`,
+  stealth_park: `<svg viewBox="0 0 64 64"><circle cx="32" cy="36" r="20" fill="rgba(69,229,133,0.18)" stroke="#45e585" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="24" cy="36" r="10" fill="#2f8f54" stroke="#111318" stroke-width="2"/><circle cx="38" cy="32" r="12" fill="#45e585" stroke="#111318" stroke-width="2"/></svg>`,
+  cryo_leak: `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="40" rx="20" ry="11" fill="rgba(84,217,255,0.28)" stroke="#54d9ff" stroke-width="2.5"/><path d="M32 16 L32 42 M21 23 L43 35 M43 23 L21 35" stroke="#a6eeff" stroke-width="2.6" stroke-linecap="round"/></svg>`,
+  transformer: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="18" fill="none" stroke="#3ef7ff" stroke-width="2.5" stroke-dasharray="4 3"/><rect x="20" y="20" width="24" height="26" fill="#465362" stroke="#111318" stroke-width="2.5"/><polygon points="35,21 25,35 32,35 29,46 40,31 33,31" fill="#3ef7ff" stroke="#111318" stroke-width="1.6"/></svg>`,
+  crashed_hulk: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="19" fill="none" stroke="#ffb74a" stroke-width="2.6"/><polygon points="10,40 24,20 52,28 42,46" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><polygon points="28,36 33,26 38,34 33,42" fill="#ffb74a" stroke="#111318" stroke-width="1.8"/></svg>`,
+};
 
 const POWER_SEGMENT_COUNT = 24;
 
@@ -126,8 +145,22 @@ export class HUDController {
     this.btnMute = document.getElementById('btn-mute');
     this.btnMusic = document.getElementById('btn-music');
     this.btnMusicNext = document.getElementById('btn-music-next');
+    this.btnMusicPicker = document.getElementById('btn-music-picker');
     this.musicModeBadge = document.getElementById('music-mode-badge');
     this.musicTrackTitle = document.getElementById('music-title');
+    this.musicJukeboxPopover = document.getElementById('music-jukebox-popover');
+    this.musicJukeboxCount = document.getElementById('music-jukebox-count');
+    this.musicJukeboxModeBtn = document.getElementById('btn-music-mode-toggle');
+    this.musicJukeboxTabs = document.getElementById('music-jukebox-tabs');
+    this.musicJukeboxList = document.getElementById('music-jukebox-list');
+    this._musicCatalog = Array.isArray(callbacks?.musicCatalog) && callbacks.musicCatalog.length > 0
+      ? callbacks.musicCatalog
+      : Object.values(SOUNDTRACK_CATALOG.tracks)
+        .filter((t) => t && t.available !== false)
+        .map((t) => ({ id: t.id, title: t.title, mood: t.mood, bpm: t.bpm, tag: t.tag }));
+    this._jukeboxOpen = false;
+    this._jukeboxFilter = 'all';
+    this._lastActiveTrackId = null;
     this.btnSettings = document.getElementById('btn-settings');
     this.btnHelp = document.getElementById('btn-help');
     this.btnMenu = document.getElementById('btn-menu');
@@ -182,6 +215,8 @@ export class HUDController {
     this.inspectorPower = document.getElementById('inspector-power');
     this.inspectorHpFill = document.getElementById('inspector-hp-fill');
     this.inspectorHpText = document.getElementById('inspector-hp-text');
+    this.inspectorHpRow = this.inspectorHpFill?.closest?.('.bar-row') || null;
+    this.inspectorHpLabel = this.inspectorHpRow?.querySelector?.('.bar-label') || null;
     this.inspectorCargoRow = document.getElementById('inspector-cargo-row');
     this.inspectorCargoFill = document.getElementById('inspector-cargo-fill');
     this.inspectorCargoText = document.getElementById('inspector-cargo-text');
@@ -654,6 +689,41 @@ export class HUDController {
     this.btnMute?.addEventListener('click', () => this.cb.onToggleMute?.());
     this.btnMusic?.addEventListener('click', () => this.cb.onToggleMusic?.());
     this.btnMusicNext?.addEventListener('click', () => this.cb.onNextTrack?.());
+    this.btnMusicPicker?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._setJukeboxOpen(!this._jukeboxOpen);
+    });
+    this.musicJukeboxModeBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const nextManual = !this._domCache.musicManualMode;
+      this.cb.onSetMusicManualMode?.(nextManual);
+    });
+    this.musicJukeboxTabs?.addEventListener('click', (e) => {
+      const btn = e.target?.closest?.('[data-mood]');
+      if (!btn) return;
+      this._jukeboxFilter = btn.dataset.mood || 'all';
+      for (const tab of this.musicJukeboxTabs.querySelectorAll('[data-mood]')) {
+        const active = tab.dataset.mood === this._jukeboxFilter;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-selected', String(active));
+      }
+      this._renderJukeboxList();
+    });
+    document.addEventListener('click', (e) => {
+      if (!this._jukeboxOpen) return;
+      if (
+        this.musicJukeboxPopover?.contains(e.target) ||
+        this.btnMusicPicker?.contains(e.target)
+      ) {
+        return;
+      }
+      this._setJukeboxOpen(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this._jukeboxOpen) {
+        this._setJukeboxOpen(false);
+      }
+    });
     this.btnHelp?.addEventListener('click', () => this.cb.onOpenHelp?.());
     this.btnSurrender?.addEventListener('click', () => {
       if (!this.btnSurrender) return;
@@ -1281,21 +1351,27 @@ export class HUDController {
       const userMuted = Boolean(uiState.musicMuted ?? musicState.muted);
       const pauseMuted = Boolean(musicState.pauseMuted && musicState.mode !== 'menu' && !userMuted);
       const effectivelyMuted = Boolean(userMuted || musicState.effectivelyMuted || pauseMuted);
+      const manualMode = Boolean(musicState.manualMode);
       const modeLabel = userMuted
         ? 'MUTED'
         : pauseMuted
           ? 'PAUSED'
-          : musicState.mode === 'battle'
-            ? 'BATTLE'
-            : musicState.mode === 'menu'
-              ? 'MENU'
-              : 'CALM';
+          : manualMode
+            ? 'FREE'
+            : musicState.mode === 'cataclysm'
+              ? 'CATACLYSM'
+              : musicState.mode === 'battle'
+                ? 'BATTLE'
+                : musicState.mode === 'menu'
+                  ? 'MENU'
+                  : 'CALM';
       this._setText('musicBadgeText', this.musicModeBadge, modeLabel);
-      this._setClass(
-        'musicBadgeCls',
-        this.musicModeBadge,
-        `music-mode-badge ${effectivelyMuted ? 'muted' : musicState.mode || 'ambient'}`
-      );
+      const badgeTone = effectivelyMuted
+        ? 'muted'
+        : manualMode
+          ? 'manual'
+          : musicState.mode || 'ambient';
+      this._setClass('musicBadgeCls', this.musicModeBadge, `music-mode-badge ${badgeTone}`);
       this._setText('musicTitle', this.musicTrackTitle, (musicState.title || 'OFFLINE').toUpperCase());
       const titleTip = musicState.bpm
         ? `${musicState.title} (${musicState.bpm} BPM — ${musicState.tag || 'Malfuture OST'})`
@@ -1303,6 +1379,84 @@ export class HUDController {
       if (this._domCache.musicTip !== titleTip) {
         this._domCache.musicTip = titleTip;
         this.musicTrackTitle.title = titleTip;
+      }
+
+      if (this._domCache.musicManualMode !== manualMode) {
+        this._domCache.musicManualMode = manualMode;
+        if (this.musicJukeboxModeBtn) {
+          this.musicJukeboxModeBtn.textContent = manualMode ? 'FREE PLAY' : 'AUTO MOOD';
+          this.musicJukeboxModeBtn.classList.toggle('is-manual', manualMode);
+          this.musicJukeboxModeBtn.setAttribute('aria-pressed', String(manualMode));
+        }
+      }
+      if (musicState.trackId !== this._lastActiveTrackId) {
+        this._lastActiveTrackId = musicState.trackId;
+        if (this._jukeboxOpen) this._syncJukeboxActiveRow();
+      }
+    }
+  }
+
+  _setJukeboxOpen(open) {
+    this._jukeboxOpen = Boolean(open);
+    if (this.musicJukeboxPopover) {
+      this.musicJukeboxPopover.hidden = !this._jukeboxOpen;
+    }
+    if (this.btnMusicPicker) {
+      this.btnMusicPicker.setAttribute('aria-expanded', String(this._jukeboxOpen));
+    }
+    if (this._jukeboxOpen) {
+      this._renderJukeboxList();
+    }
+  }
+
+  _renderJukeboxList() {
+    if (!this.musicJukeboxList) return;
+    const filter = this._jukeboxFilter || 'all';
+    const items = this._musicCatalog.filter((t) => filter === 'all' || t.mood === filter);
+    if (this.musicJukeboxCount) {
+      this.musicJukeboxCount.textContent = `SOUNDTRACK (${items.length}/${this._musicCatalog.length})`;
+    }
+    this.musicJukeboxList.replaceChildren();
+    for (let i = 0; i < items.length; i++) {
+      const tr = items[i];
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'music-jukebox-row';
+      row.dataset.trackId = tr.id;
+      row.setAttribute('role', 'option');
+      const isCur = tr.id === this._lastActiveTrackId;
+      if (isCur) row.classList.add('is-active');
+      row.setAttribute('aria-selected', String(isCur));
+
+      const left = document.createElement('span');
+      left.className = 'music-jukebox-row-main';
+      left.textContent = `${isCur ? '▶ ' : ''}${tr.title}`;
+
+      const meta = document.createElement('span');
+      meta.className = `music-jukebox-row-mood mood-${tr.mood}`;
+      const moodTxt = tr.mood === 'ambient' ? 'CALM' : tr.mood.toUpperCase();
+      meta.textContent = `${moodTxt} · ${tr.bpm || 0}`;
+
+      row.title = `${tr.title} — ${tr.tag || 'Malfuture OST'} (${tr.bpm || 0} BPM)`;
+      row.append(left, meta);
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cb.onSelectTrack?.(tr.id);
+      });
+      this.musicJukeboxList.appendChild(row);
+    }
+  }
+
+  _syncJukeboxActiveRow() {
+    if (!this.musicJukeboxList) return;
+    for (const row of this.musicJukeboxList.querySelectorAll('.music-jukebox-row')) {
+      const isCur = row.dataset.trackId === this._lastActiveTrackId;
+      row.classList.toggle('is-active', isCur);
+      row.setAttribute('aria-selected', String(isCur));
+      const main = row.querySelector('.music-jukebox-row-main');
+      if (main) {
+        const cleanTitle = main.textContent.replace(/^▶\s*/, '');
+        main.textContent = isCur ? `▶ ${cleanTitle}` : cleanTitle;
       }
     }
   }
@@ -1652,6 +1806,10 @@ export class HUDController {
   _updateInspector(sim, uiState) {
     const ids = uiState.selectedIds || [];
     if (!ids.length) {
+      if (uiState.selectedMapObject) {
+        this._renderMapObjectInspector(sim, uiState);
+        return;
+      }
       this.inspectorCard.hidden = true;
       this._lastInspectorKey = '';
       this._lastSquadKey = '';
@@ -1671,13 +1829,28 @@ export class HUDController {
 
     const entities = selectedUnits.length > 0 ? selectedUnits : selectedBuildings;
     if (!entities.length) {
+      if (uiState.selectedMapObject) {
+        this._renderMapObjectInspector(sim, uiState);
+        return;
+      }
       this.inspectorCard.hidden = true;
       this._lastInspectorKey = '';
       this._lastSquadKey = '';
       return;
     }
 
+    if (this.inspectorHpRow) this.inspectorHpRow.hidden = false;
+    if (this.inspectorHpLabel) this.inspectorHpLabel.textContent = 'HP';
+    if (this.inspectorEmblem) {
+      this.inspectorEmblem.style.borderColor = '';
+      this.inspectorEmblem.style.color = '';
+    }
+    if (this.inspectorHint) {
+      this.inspectorHint.classList.remove('is-map-brief');
+    }
+
     this.inspectorCard.hidden = false;
+    this.inspectorCard.classList.remove('is-map-object');
     const primary = entities[0];
     const isBuilding = selectedUnits.length === 0;
     const def = isBuilding ? BUILDINGS[primary.type] : UNITS[primary.type];
@@ -1815,6 +1988,8 @@ export class HUDController {
 
     const hasEngineer = !isBuilding && selectedUnits.some((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer);
     if (this.inspectorHint) {
+      this.inspectorHint.classList.remove('is-map-brief');
+      this.inspectorHint.textContent = 'SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS';
       this.inspectorHint.hidden = !hasEngineer;
     }
 
@@ -1901,6 +2076,9 @@ export class HUDController {
     if (this.cmdCancelConstruction) {
       this.cmdCancelConstruction.hidden = unfinishedOwnBuildings.length === 0;
     }
+    if (this.inspectorHint && this.inspectorHint.classList.contains('is-map-brief') === false) {
+      // keep existing unit/building expansion hint override below
+    }
     if (this.expansionHud || this.hudV2) {
       const expExtras = this.expansionHud?.getInspectorExtras?.(sim, uiState) || { badges: [], actions: [], hint: null };
       const stratExtras = this.hudV2?.getStrategyInspectorExtras?.(sim, uiState) || { badges: [], actions: [], hint: null };
@@ -1944,6 +2122,120 @@ export class HUDController {
         }
       }
     }
+  }
+
+  _renderMapObjectInspector(sim, uiState) {
+    const info = describeMapObject(sim, uiState.selectedMapObject);
+    if (!info) {
+      uiState.selectedMapObject = null;
+      this.inspectorCard.hidden = true;
+      this._lastInspectorKey = '';
+      this._lastSquadKey = '';
+      this._lastExpKey = '';
+      return;
+    }
+
+    this.inspectorCard.hidden = false;
+    this.inspectorCard.classList.add('is-map-object');
+    this._lastSquadKey = '';
+    this._lastExpKey = '';
+
+    const accent = info.accentColor || '#f5c438';
+    const emblemKey = `mapobj:${info.emblemKey || info.kind}`;
+    if (this._lastInspectorKey !== emblemKey && this.inspectorEmblem) {
+      this._lastInspectorKey = emblemKey;
+      this.inspectorEmblem.innerHTML =
+        MAP_OBJECT_EMBLEMS[info.emblemKey] || MAP_OBJECT_EMBLEMS[info.kind] || EMBLEM_SVGS.squad || '';
+    }
+    if (this.inspectorEmblem) {
+      this.inspectorEmblem.style.borderColor = accent;
+      this.inspectorEmblem.style.color = accent;
+    }
+
+    if (this.inspectorName) this.inspectorName.textContent = info.title || 'MAP OBJECT';
+    if (this.inspectorSub) {
+      this.inspectorSub.textContent = info.subtitle || 'INTERACTABLE';
+      this.inspectorSub.style.color = accent;
+    }
+    this.inspectorCard.style.borderColor = accent;
+
+    if (this.inspectorHpRow) {
+      if (info.barText || info.barLabel) {
+        this.inspectorHpRow.hidden = false;
+        if (this.inspectorHpLabel) this.inspectorHpLabel.textContent = info.barLabel || 'INFO';
+        const pct = clamp(Number(info.barRatio ?? 1) * 100, 0, 100);
+        if (this.inspectorHpFill) {
+          this.inspectorHpFill.style.width = `${pct.toFixed(1)}%`;
+          this.inspectorHpFill.className = `bar-fill ${info.barClass || 'hp-fill'}`;
+        }
+        if (this.inspectorHpText) this.inspectorHpText.textContent = info.barText || '';
+      } else {
+        this.inspectorHpRow.hidden = true;
+      }
+    }
+
+    if (this.inspectorCargoRow) this.inspectorCargoRow.hidden = true;
+    if (this.inspectorDroneRow) this.inspectorDroneRow.hidden = true;
+    if (this.inspectorVet) this.inspectorVet.hidden = true;
+    if (this.inspectorKills) this.inspectorKills.hidden = true;
+    if (this.inspectorRad) this.inspectorRad.hidden = true;
+    if (this.inspectorEmp) this.inspectorEmp.hidden = true;
+    if (this.inspectorPower) this.inspectorPower.hidden = true;
+    if (this.inspectorSquadStrip) this.inspectorSquadStrip.hidden = true;
+
+    if (this._expBadgesEl) {
+      this._expBadgesEl.replaceChildren();
+      if (info.ringBadge) {
+        const ringEl = document.createElement('span');
+        ringEl.className = 'badge map-ring-badge';
+        ringEl.textContent = info.ringBadge;
+        ringEl.style.borderColor = accent;
+        ringEl.style.color = accent;
+        this._expBadgesEl.appendChild(ringEl);
+      }
+      for (const bLabel of info.badges || []) {
+        if (!bLabel || bLabel === info.ringBadge) continue;
+        const sp = document.createElement('span');
+        sp.className = 'badge';
+        sp.textContent = bLabel;
+        this._expBadgesEl.appendChild(sp);
+      }
+    }
+    if (this._expActionsEl) this._expActionsEl.replaceChildren();
+
+    if (this.inspectorHint) {
+      this.inspectorHint.classList.add('is-map-brief');
+      this.inspectorHint.hidden = false;
+      this.inspectorHint.replaceChildren();
+
+      const appendRow = (label, text) => {
+        if (!text) return;
+        const row = document.createElement('div');
+        row.className = 'inspector-map-row';
+        const lbl = document.createElement('span');
+        lbl.className = 'inspector-map-label';
+        lbl.textContent = label;
+        lbl.style.color = accent;
+        row.appendChild(lbl);
+        row.appendChild(document.createTextNode(' ' + text));
+        this.inspectorHint.appendChild(row);
+      };
+
+      appendRow('HOW TO USE:', info.howToUse);
+      appendRow('BENEFIT:', info.benefit);
+    }
+
+    this._selectedUnfinishedIds = [];
+    if (this.cmdAttackMove) this.cmdAttackMove.hidden = true;
+    if (this.cmdPatrol) this.cmdPatrol.hidden = true;
+    if (this.cmdStop) this.cmdStop.hidden = true;
+    if (this.cmdPackYard) this.cmdPackYard.hidden = true;
+    if (this.cmdDeployMcv) this.cmdDeployMcv.hidden = true;
+    if (this.stanceGroup) this.stanceGroup.hidden = true;
+    if (this.cmdReturn) this.cmdReturn.hidden = true;
+    if (this.cmdRally) this.cmdRally.hidden = true;
+    if (this.cmdPowerToggle) this.cmdPowerToggle.hidden = true;
+    if (this.cmdCancelConstruction) this.cmdCancelConstruction.hidden = true;
   }
 
   _normalizeStance(raw) {
@@ -2044,6 +2336,7 @@ export class HUDController {
 
     const viewProj = camera.viewProj;
     if (viewProj && sim) {
+      this._drawMapObjectOverlay(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h);
       this._drawEntityOverlays(ctx, sim, uiState, viewProj, w, h);
       this._drawOrderMarkers(ctx, uiState, viewProj, w, h, timeSec);
@@ -2586,5 +2879,64 @@ export class HUDController {
       ctx.fillText(p.text, scr.x, scr.y);
     }
     ctx.restore();
+  }
+
+  _drawMapObjectOverlay(ctx, sim, uiState, viewProj, w, h, timeSec = 0) {
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const sel = uiState?.selectedMapObject || null;
+    const hov = uiState?.hoveredMapObject || null;
+
+    if (sel) {
+      const info = describeMapObject(sim, sel, playerTeam);
+      if (info) {
+        const scr = projectToScreen(info.x, info.y + 0.6, info.z, viewProj, w, h);
+        if (scr && scr.visible) {
+          const r = 24 + Math.sin(timeSec * 5) * 2.5;
+          const b = 8;
+          ctx.save();
+          ctx.strokeStyle = info.accentColor || '#f5c438';
+          ctx.lineWidth = 2.4;
+          const pts = [
+            [-r, -r, 1, 1],
+            [r, -r, -1, 1],
+            [r, r, -1, -1],
+            [-r, r, 1, -1],
+          ];
+          for (const [ox, oy, sx, sy] of pts) {
+            ctx.beginPath();
+            ctx.moveTo(scr.x + ox, scr.y + oy + sy * b);
+            ctx.lineTo(scr.x + ox, scr.y + oy);
+            ctx.lineTo(scr.x + ox + sx * b, scr.y + oy);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+    }
+
+    if (hov && (!sel || hov.kind !== sel.kind || hov.id !== sel.id)) {
+      const info = describeMapObject(sim, hov, playerTeam);
+      if (info) {
+        const scr = projectToScreen(info.x, info.y + 1.8, info.z, viewProj, w, h);
+        if (scr && scr.visible) {
+          const label = `${info.title} · CLICK FOR INFO`;
+          ctx.save();
+          ctx.font = '700 10.5px "JetBrains Mono", ui-monospace, monospace';
+          const tw = ctx.measureText(label).width;
+          const bw = tw + 16;
+          const bx = clamp(Math.round(scr.x - bw * 0.5), 8, w - bw - 8);
+          const by = clamp(Math.round(scr.y - 34), 48, h - 40);
+          ctx.fillStyle = 'rgba(8, 13, 21, 0.90)';
+          ctx.fillRect(bx, by, bw, 20);
+          ctx.strokeStyle = info.accentColor || '#2cf6ff';
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(bx, by, bw, 20);
+          ctx.fillStyle = info.accentColor || '#ffffff';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, bx + 8, by + 10);
+          ctx.restore();
+        }
+      }
+    }
   }
 }

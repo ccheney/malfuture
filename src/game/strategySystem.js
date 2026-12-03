@@ -1326,6 +1326,7 @@ export class StrategySystem {
     if (normStance !== 'war' && normStance !== 'ceasefire' && normStance !== 'ally') return false;
     const teams = this.sim?.teams;
     if (teams && (!teams[team] || !teams[targetTeam])) return false;
+    if (teams && teams.length < 3) return false;
 
     const key = pairKey(team, targetTeam);
     const entry = this.diplomacy[key] || { stance: 'war', cooldown: 0 };

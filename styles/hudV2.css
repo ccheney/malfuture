@@ -424,7 +424,7 @@
    ========================================================= */
 .hudv2-diplomacy-drawer {
   position: absolute;
-  top: 74px;
+  top: 96px;
   right: 294px;
   z-index: 12;
   display: flex;
@@ -433,6 +433,13 @@
   gap: 4px;
   pointer-events: none;
   max-width: 340px;
+}
+
+.hud-system-bar > .hudv2-diplomacy-drawer {
+  position: relative;
+  top: auto;
+  right: auto;
+  margin-top: 0;
 }
 
 .hudv2-diplomacy-drawer[hidden] {
