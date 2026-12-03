@@ -1,0 +1,960 @@
+/**
+ * Pillar A — Singularity Cores (RelicSystem)
+ * Standalone simulation module for collectible Singularity Cores, Carrier rules,
+ * Core Vault socketing, 3-tier Faction Apex Protocols, Base Heists, and Ascendance Victory.
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { UNITS, FACTIONS } from './config.js';
+
+export const RELIC_REVEAL_TIME = 240;
+export const MAX_VAULT_CORES = 5;
+export const ASCENDANCE_DURATION = 300;
+export const DROP_BUNKER_COOLDOWN = 75;
+export const RELIC_CARRIER_SPEED_MULT = 0.65; // -35% speed
+export const RELIC_DROP_SHOCKWAVE_RADIUS = 6.0;
+
+function resolveSpawnCoords(sim, pt) {
+  if (!pt) return null;
+  let x, z;
+  if (Number.isFinite(pt.wx) && Number.isFinite(pt.wz)) {
+    x = pt.wx;
+    z = pt.wz;
+  } else if (Number.isFinite(pt.x) && Number.isFinite(pt.z) && pt.tx === undefined) {
+    x = pt.x;
+    z = pt.z;
+  } else if (Number.isFinite(pt.tx) && Number.isFinite(pt.tz)) {
+    if (typeof sim?.map?.tileToWorld === 'function') {
+      const w = sim.map.tileToWorld(pt.tx, pt.tz);
+      x = w.x;
+      z = w.z;
+    } else {
+      x = (pt.tx + 0.5) * TILE_SIZE;
+      z = (pt.tz + 0.5) * TILE_SIZE;
+    }
+  } else {
+    return null;
+  }
+  return {
+    x: clamp(x, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
+    z: clamp(z, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
+  };
+}
+
+function getGroundY(sim, x, z) {
+  if (typeof sim?.map?.getHeightAtWorld === 'function') {
+    const y = sim.map.getHeightAtWorld(x, z);
+    return Number.isFinite(y) ? y : 0;
+  }
+  return 0;
+}
+
+function findSafeDropSpot(sim, wx, wz, maxRadius = 6) {
+  const cx = clamp(wx, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
+  const cz = clamp(wz, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
+  if (!sim?.pathfinder || sim.pathfinder.isWorldWalkable(cx, cz, -1)) {
+    return { x: cx, z: cz };
+  }
+  if (sim?.map?.worldToTile && sim?.pathfinder?.findNearestWalkable) {
+    const t = sim.map.worldToTile(cx, cz);
+    const safe = sim.pathfinder.findNearestWalkable(t.tx, t.tz, maxRadius, t.tx, t.tz, -1);
+    if (safe) {
+      const w = sim.map.tileToWorld(safe.tx, safe.tz);
+      return { x: w.x, z: w.z };
+    }
+  }
+  return { x: cx, z: cz };
+}
+
+function isEligibleCarrier(unit) {
+  if (!unit || unit.hp <= 0) return false;
+  if (unit.flying) return false;
+  if (unit.garrisonedIn) return false;
+  if (unit.type === 'harvester' || unit.type === 'mcv' || unit.isMcv) return false;
+  const def = UNITS?.[unit.type];
+  if (def?.flying || def?.isMcv || unit.type === 'harvester') return false;
+  if (unit.hasRelicId) return false;
+  if ((unit.empTimer || 0) > 1.5) return false;
+  return true;
+}
+
+function getBuildingEdgeDist(unit, building) {
+  const halfW = (building.w || 2) * TILE_SIZE * 0.5;
+  const halfH = (building.h || 2) * TILE_SIZE * 0.5;
+  const dx = Math.max(0, Math.abs(unit.x - building.x) - halfW);
+  const dz = Math.max(0, Math.abs(unit.z - building.z) - halfH);
+  return Math.hypot(dx, dz);
+}
+
+export class RelicSystem {
+  constructor(sim) {
+    this.sim = sim;
+    this.relics = [];
+    this.nextRelicId = 1;
+    this.dropBunkerCooldowns = {};
+    this.ascendance = {
+      active: false,
+      team: -1,
+      alliance: -1,
+      timeLeft: ASCENDANCE_DURATION,
+      duration: ASCENDANCE_DURATION,
+      totalCores: 0,
+    };
+    this._revealAnnounced = false;
+    this._initInitialRelics();
+  }
+
+  _initInitialRelics() {
+    const sim = this.sim;
+    if (!sim || sim.mutators?.relics === false) return;
+
+    const spawns = sim.map?.relicSpawns;
+    if (Array.isArray(spawns)) {
+      for (let i = 0; i < spawns.length; i++) {
+        const coords = resolveSpawnCoords(sim, spawns[i]);
+        if (coords) {
+          this.spawnRelicAt(coords.x, coords.z, {
+            expose: Boolean(spawns[i]?.expose),
+            revealAt: spawns[i]?.revealAt ?? RELIC_REVEAL_TIME,
+            source: 'map',
+          });
+        }
+      }
+      return;
+    }
+
+    // Fallback symmetric mid-map placements when map lacks relicSpawns
+    const mid = WORLD_SIZE * 0.5;
+    const offset = WORLD_SIZE * 0.14;
+    const fallbackPts = [
+      { x: mid, z: mid },
+      { x: mid - offset, z: mid + offset },
+      { x: mid + offset, z: mid - offset },
+    ];
+    for (let i = 0; i < fallbackPts.length; i++) {
+      this.spawnRelicAt(fallbackPts[i].x, fallbackPts[i].z, {
+        expose: false,
+        revealAt: RELIC_REVEAL_TIME,
+        source: 'map',
+      });
+    }
+  }
+
+  _emitPopup(text, x, z, team = 0, color = '#ffd94a') {
+    if (!this.sim?.popups) return;
+    this.sim.popups.push({
+      text,
+      x,
+      y: getGroundY(this.sim, x, z) + 3.0,
+      z,
+      team,
+      color,
+      life: 2.0,
+      maxLife: 2.0,
+    });
+  }
+
+  _emitAudio(kind, data = {}) {
+    if (typeof this.sim?.pushAudioEvent === 'function') {
+      this.sim.pushAudioEvent(kind, data);
+    }
+    if (typeof this.sim?._emitAudioEvent === 'function') {
+      this.sim._emitAudioEvent({ kind, ...data });
+    }
+  }
+
+  spawnRelicAt(wx, wz, opts = {}) {
+    const sim = this.sim;
+    if (sim?.mutators?.relics === false && !opts.force) return null;
+    const safe = findSafeDropSpot(sim, wx, wz, 8);
+    const revealAt = Number.isFinite(opts.revealAt) ? opts.revealAt : RELIC_REVEAL_TIME;
+    const expose = opts.expose !== undefined ? Boolean(opts.expose) : true;
+    const relic = {
+      id: this.nextRelicId++,
+      x: safe.x,
+      y: getGroundY(sim, safe.x, safe.z),
+      z: safe.z,
+      carrierId: null,
+      carrierTeam: -1,
+      socketBuildingId: null,
+      socketTeam: -1,
+      cooldown: Number.isFinite(opts.cooldown) ? Math.max(0, opts.cooldown) : 0,
+      exposed: expose || (sim?.time || 0) >= revealAt,
+      revealAt,
+      phase: ((this.nextRelicId - 1) * 1.17) % (Math.PI * 2),
+      source: opts.source || 'spawn',
+    };
+    this.relics.push(relic);
+    if (relic.exposed && sim?._simInitialized) {
+      this._emitAudio('relic_alert', { x: relic.x, z: relic.z, relicId: relic.id });
+      sim.pushAlertPing?.('relic', relic.x, relic.z, 'SINGULARITY CORE DETECTED', 'relic_detected');
+    }
+    return relic;
+  }
+
+  _applyCarrierModifiers(unit, relic) {
+    if (!unit) return;
+    if (unit._baseSpeedBeforeRelic === undefined) {
+      unit._baseSpeedBeforeRelic = unit.speed;
+    }
+    unit.hasRelicId = relic.id;
+    unit.relicSpeedMult = RELIC_CARRIER_SPEED_MULT;
+    unit.speed = unit._baseSpeedBeforeRelic * RELIC_CARRIER_SPEED_MULT;
+    unit.stealthed = false;
+    unit.isStealth = false;
+    unit.stealthBlocked = true;
+    unit.canBoardTransport = false;
+    unit.relicExposed = true;
+  }
+
+  _clearCarrierModifiers(unit) {
+    if (!unit) return;
+    if (unit._baseSpeedBeforeRelic !== undefined) {
+      unit.speed = unit._baseSpeedBeforeRelic;
+      delete unit._baseSpeedBeforeRelic;
+    } else {
+      const def = UNITS?.[unit.type];
+      const faction = this.sim?.getFaction?.(unit.team) || FACTIONS?.[this.sim?.teams?.[unit.team]?.faction];
+      if (def?.speed) {
+        unit.speed = def.speed * (faction?.speedMult ?? 1.0);
+      }
+    }
+    unit.hasRelicId = null;
+    unit.relicSpeedMult = 1.0;
+    unit.stealthBlocked = false;
+    unit.canBoardTransport = true;
+    unit.relicExposed = false;
+  }
+
+  tryPickup(unit, targetRelicId = null) {
+    if (!isEligibleCarrier(unit)) return null;
+    const isSapper = Boolean(unit.isEngineer || unit.type === 'engineer');
+    const pickupRadius = isSapper ? 2.4 * 1.35 : 2.4;
+
+    let bestRelic = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < this.relics.length; i++) {
+      const r = this.relics[i];
+      if (!r || r.carrierId !== null || r.socketBuildingId !== null || r.cooldown > 0) continue;
+      if (targetRelicId !== null && r.id !== targetRelicId) continue;
+      const d = Math.hypot(unit.x - r.x, unit.z - r.z);
+      if (d <= pickupRadius && d < bestDist) {
+        bestDist = d;
+        bestRelic = r;
+      }
+    }
+    if (!bestRelic) return null;
+
+    bestRelic.carrierId = unit.id;
+    bestRelic.carrierTeam = unit.team;
+    bestRelic.socketBuildingId = null;
+    bestRelic.socketTeam = -1;
+    bestRelic.x = unit.x;
+    bestRelic.y = unit.y;
+    bestRelic.z = unit.z;
+    bestRelic.exposed = true;
+
+    this._applyCarrierModifiers(unit, bestRelic);
+
+    // Sapper (+35% pickup priority & tactical field-patch heal on grab)
+    if (isSapper && unit.hp < unit.maxHp) {
+      unit.hp = Math.min(unit.maxHp, unit.hp + Math.round(unit.maxHp * 0.35));
+    }
+
+    this._emitPopup(isSapper ? 'SAPPER CORE GRAB!' : 'CORE ACQUIRED!', unit.x, unit.z, unit.team, '#ffd94a');
+    this._emitAudio('relic_pickup', { x: unit.x, z: unit.z, team: unit.team, relicId: bestRelic.id });
+    this.sim?.pushAlert?.('relic', 'Singularity Core picked up!', unit.x, unit.z, unit.team);
+    return bestRelic;
+  }
+
+  dropFromCarrier(unitOrId, reason = 'dropped') {
+    const unitId = typeof unitOrId === 'object' ? unitOrId?.id : unitOrId;
+    const unitObj = typeof unitOrId === 'object' ? unitOrId : this.sim?.units?.find((u) => u.id === unitId);
+    const relic = this.relics.find((r) => r.carrierId === unitId || (unitObj?.hasRelicId && r.id === unitObj.hasRelicId));
+    if (!relic) return null;
+
+    const prevTeam = relic.carrierTeam;
+    const rawX = unitObj?.x ?? relic.x;
+    const rawZ = unitObj?.z ?? relic.z;
+    const dropPos = findSafeDropSpot(this.sim, rawX, rawZ, 6);
+
+    if (unitObj) {
+      this._clearCarrierModifiers(unitObj);
+    }
+
+    relic.carrierId = null;
+    relic.carrierTeam = -1;
+    relic.x = dropPos.x;
+    relic.y = getGroundY(this.sim, dropPos.x, dropPos.z);
+    relic.z = dropPos.z;
+    relic.cooldown = reason === 'manual' ? 2.5 : 0.75;
+    relic.exposed = true;
+
+    this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
+    this._emitPopup('CORE DROPPED!', relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
+    this._emitAudio('relic_alert', { x: relic.x, z: relic.z, reason, relicId: relic.id });
+    return relic;
+  }
+
+  _triggerDropShockwave(wx, wy, wz, carrierTeam, carrierId) {
+    const sim = this.sim;
+    if (!sim) return;
+    const radius = RELIC_DROP_SHOCKWAVE_RADIUS;
+
+    sim.pushEffect?.({
+      type: 'explosion',
+      blastProfile: 'emp_plasma',
+      x: wx,
+      y: wy + 0.6,
+      z: wz,
+      radius,
+      big: true,
+      shake: 0.35,
+      life: 0.55,
+      maxLife: 0.55,
+    });
+
+    const units = sim.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.hp <= 0 || u.id === carrierId) continue;
+      const dx = u.x - wx;
+      const dz = u.z - wz;
+      const dist = Math.hypot(dx, dz);
+      if (dist > radius) continue;
+
+      const falloff = 1.0 - dist / radius;
+      // Knockback non-flying units away from drop pulse
+      if (!u.flying) {
+        const nx = dist > 1e-4 ? dx / dist : Math.cos((u.id * 1.618) % (Math.PI * 2));
+        const nz = dist > 1e-4 ? dz / dist : Math.sin((u.id * 1.618) % (Math.PI * 2));
+        const push = 1.8 * falloff;
+        const tx = clamp(u.x + nx * push, 1.0, WORLD_SIZE - 1.0);
+        const tz = clamp(u.z + nz * push, 1.0, WORLD_SIZE - 1.0);
+        if (!sim.pathfinder || sim.pathfinder.isWorldWalkable(tx, tz, sim._getAlliance?.(u.team) ?? -1)) {
+          u.x = tx;
+          u.z = tz;
+          u.y = getGroundY(sim, tx, tz);
+        }
+      }
+
+      // Pulse damage to hostile units (or all nearby if neutral drop)
+      const isHostile = carrierTeam < 0 || sim.isEnemyTeam?.(carrierTeam, u.team);
+      if (isHostile && typeof sim.damageUnit === 'function') {
+        const dmg = 32 * (0.5 + 0.5 * falloff);
+        sim.damageUnit(u, dmg, null, { isRelicShockwave: true });
+      }
+    }
+  }
+
+  getTeamSocketedRelics(team) {
+    const out = [];
+    for (let i = 0; i < this.relics.length; i++) {
+      const r = this.relics[i];
+      if (r && r.socketBuildingId !== null && r.socketTeam === team) {
+        out.push(r);
+      }
+    }
+    return out;
+  }
+
+  getTeamCoreCount(team) {
+    let count = 0;
+    for (let i = 0; i < this.relics.length; i++) {
+      const r = this.relics[i];
+      if (r && r.socketBuildingId !== null && r.socketTeam === team) count++;
+    }
+    return count;
+  }
+
+  trySocket(unit, building) {
+    if (!unit || !unit.hasRelicId || !building || building.hp <= 0) return null;
+    if ((building.buildProgress ?? 1.0) < 1.0) return null;
+    if (building.team !== unit.team) return null;
+    if (building.type !== 'yard' && building.type !== 'tech') return null;
+
+    const relic = this.relics.find((r) => r.id === unit.hasRelicId && r.carrierId === unit.id);
+    if (!relic) return null;
+
+    if (this.getTeamCoreCount(unit.team) >= MAX_VAULT_CORES) return null;
+    if (getBuildingEdgeDist(unit, building) > 3.6) return null;
+
+    this._clearCarrierModifiers(unit);
+    relic.carrierId = null;
+    relic.carrierTeam = -1;
+    relic.socketBuildingId = building.id;
+    relic.socketTeam = unit.team;
+    relic.x = building.x;
+    relic.y = building.y ?? getGroundY(this.sim, building.x, building.z);
+    relic.z = building.z;
+    relic.exposed = true;
+    relic.cooldown = 0;
+
+    const total = this.getTeamCoreCount(unit.team);
+    this._emitPopup(`CORE SOCKETED (${total}/${MAX_VAULT_CORES})`, building.x, building.z, unit.team, '#3ef7ff');
+    this._emitAudio('relic_secured', { x: building.x, z: building.z, team: unit.team, totalCores: total });
+    this.sim?.pushAlert?.('relic', `Singularity Core socketed (${total} active)!`, building.x, building.z, unit.team);
+    return relic;
+  }
+
+  releaseFromBuilding(building, reason = 'destroyed') {
+    if (!building) return [];
+    const released = [];
+    let slotIdx = 0;
+    for (let i = 0; i < this.relics.length; i++) {
+      const r = this.relics[i];
+      if (!r || r.socketBuildingId !== building.id) continue;
+      const angle = (slotIdx * 2.094) + 0.4;
+      slotIdx++;
+      const dist = 2.8 + (slotIdx % 2) * 1.1;
+      const rawX = (building.x ?? r.x) + Math.cos(angle) * dist;
+      const rawZ = (building.z ?? r.z) + Math.sin(angle) * dist;
+      const pos = findSafeDropSpot(this.sim, rawX, rawZ, 6);
+
+      r.socketBuildingId = null;
+      r.socketTeam = -1;
+      r.carrierId = null;
+      r.carrierTeam = -1;
+      r.x = pos.x;
+      r.y = getGroundY(this.sim, pos.x, pos.z);
+      r.z = pos.z;
+      r.cooldown = 1.0;
+      r.exposed = true;
+      released.push(r);
+    }
+
+    if (released.length > 0) {
+      this._emitPopup(
+        reason === 'heist' ? 'CORES EJECTED!' : 'CORE RELEASED!',
+        building.x ?? released[0].x,
+        building.z ?? released[0].z,
+        building.team ?? 0,
+        '#ff6644'
+      );
+      this._emitAudio('relic_alert', {
+        x: building.x ?? released[0].x,
+        z: building.z ?? released[0].z,
+        reason,
+        count: released.length,
+      });
+    }
+    return released;
+  }
+
+  infiltrateSocket(sapper, building) {
+    if (!sapper || sapper.hp <= 0 || !building || building.hp <= 0) return [];
+    if (!(sapper.isEngineer || sapper.type === 'engineer')) return [];
+    if (building.type !== 'yard' && building.type !== 'tech') return [];
+    if (!this.sim?.isEnemyTeam?.(sapper.team, building.team)) return [];
+    if (getBuildingEdgeDist(sapper, building) > 3.6) return [];
+
+    const socketed = this.relics.filter((r) => r.socketBuildingId === building.id);
+    if (socketed.length === 0) return [];
+
+    const stolenOrEjected = [];
+    const canCarry = !sapper.hasRelicId;
+
+    for (let i = 0; i < socketed.length; i++) {
+      const r = socketed[i];
+      r.socketBuildingId = null;
+      r.socketTeam = -1;
+      r.exposed = true;
+
+      if (i === 0 && canCarry) {
+        r.carrierId = sapper.id;
+        r.carrierTeam = sapper.team;
+        r.x = sapper.x;
+        r.y = sapper.y;
+        r.z = sapper.z;
+        r.cooldown = 0;
+        this._applyCarrierModifiers(sapper, r);
+      } else {
+        const ang = (i * 1.8) + 0.3;
+        const pos = findSafeDropSpot(
+          this.sim,
+          building.x + Math.cos(ang) * 3.2,
+          building.z + Math.sin(ang) * 3.2,
+          6
+        );
+        r.carrierId = null;
+        r.carrierTeam = -1;
+        r.x = pos.x;
+        r.y = getGroundY(this.sim, pos.x, pos.z);
+        r.z = pos.z;
+        r.cooldown = 0.75;
+      }
+      stolenOrEjected.push(r);
+    }
+
+    building.empTimer = Math.max(building.empTimer || 0, 4.0);
+    this.sim?.pushEffect?.({
+      type: 'repair_spark',
+      x: building.x,
+      y: (building.y || 0) + 1.4,
+      z: building.z,
+      bx: sapper.x,
+      bz: sapper.z,
+      life: 0.7,
+      maxLife: 0.7,
+    });
+    this._emitPopup('CORE HEIST!', building.x, building.z, sapper.team, '#3ef7ff');
+    this._emitAudio('relic_stolen', {
+      x: building.x,
+      z: building.z,
+      team: sapper.team,
+      victimTeam: building.team,
+      count: stolenOrEjected.length,
+    });
+    return stolenOrEjected;
+  }
+
+  getTeamBonuses(team) {
+    const coreCount = this.getTeamCoreCount(team);
+    const faction = this.sim?.teams?.[team]?.faction || 'ironbloom';
+    const dropBunkerCooldown = Math.max(0, this.dropBunkerCooldowns[team] || 0);
+    const tier = coreCount >= 3 ? 3 : coreCount >= 2 ? 2 : coreCount >= 1 ? 1 : 0;
+
+    return {
+      team,
+      faction,
+      coreCount,
+      tier,
+      // Tier 1 (1+): Industrial Overdrive
+      industrialOverdrive: coreCount >= 1,
+      yieldMult: coreCount >= 1 ? 1.2 : 1.0,
+      buildSpeedMult: coreCount >= 1 ? 1.15 : 1.0,
+      // Tier 2 (2+): Apex Protocol
+      apexProtocol: coreCount >= 2,
+      armorMult: coreCount >= 2 && faction === 'ironbloom' ? 1.2 : 1.0,
+      siegeSplashBonus: coreCount >= 2 && faction === 'ironbloom' ? 1.5 : 0,
+      dropBunkerReady: coreCount >= 2 && faction === 'ironbloom' && dropBunkerCooldown <= 0,
+      dropBunkerCooldown,
+      beamChainCount: coreCount >= 2 && faction === 'glassbone' ? 1 : 0,
+      vitrixRegenMult: coreCount >= 2 && faction === 'chitin' ? 2.0 : 1.0,
+      spawnSporelingsOnDeath: coreCount >= 2 && faction === 'chitin',
+      // Tier 3 (3+): Singularity Supercharge
+      singularitySupercharge: coreCount >= 3,
+      catalystCooldownMult: coreCount >= 3 ? 0.6 : 1.0,
+      defenseDamageMult: coreCount >= 3 ? 1.25 : 1.0,
+      defenseFireRateMult: coreCount >= 3 ? 1.25 : 1.0,
+    };
+  }
+
+  triggerDropBunker(team, wx, wz) {
+    const bonuses = this.getTeamBonuses(team);
+    if (!bonuses.apexProtocol || bonuses.faction !== 'ironbloom') return false;
+    if ((this.dropBunkerCooldowns[team] || 0) > 0) return false;
+
+    const pos = findSafeDropSpot(this.sim, wx, wz, 8);
+    this.dropBunkerCooldowns[team] = DROP_BUNKER_COOLDOWN;
+
+    const spawned = [];
+    if (typeof this.sim?.spawnUnit === 'function') {
+      const offsets = [
+        [-1.4, -0.8, 'droid'],
+        [1.4, -0.8, 'droid'],
+        [0, 1.5, 'rocket'],
+      ];
+      for (let i = 0; i < offsets.length; i++) {
+        const u = this.sim.spawnUnit(team, offsets[i][2], pos.x + offsets[i][0], pos.z + offsets[i][1], 0);
+        if (u) spawned.push(u);
+      }
+    }
+
+    // Attempt to deploy a defensive Drop-Bunker turret if footprint is clear
+    if (typeof this.sim?.map?.worldToTile === 'function' && typeof this.sim?.canPlaceBuilding === 'function') {
+      const t = this.sim.map.worldToTile(pos.x, pos.z);
+      if (this.sim.canPlaceBuilding(team, 'turret', t.tx, t.tz, { ignoreInfluence: true })) {
+        this.sim.placeBuilding(team, 'turret', t.tx, t.tz, { instant: true, free: true });
+      }
+    }
+
+    this.sim?.pushEffect?.({
+      type: 'explosion',
+      blastProfile: 'kinetic',
+      x: pos.x,
+      y: getGroundY(this.sim, pos.x, pos.z) + 0.5,
+      z: pos.z,
+      radius: 4.5,
+      big: true,
+      shake: 0.4,
+      life: 0.65,
+      maxLife: 0.65,
+    });
+    this._emitPopup('ORBITAL DROP-BUNKER!', pos.x, pos.z, team, '#e8b339');
+    this._emitAudio('orbital_impact', { x: pos.x, z: pos.z, team });
+    return spawned.length > 0;
+  }
+
+  getChainTarget(attacker, primaryTarget) {
+    if (!attacker || !primaryTarget) return null;
+    const bonuses = this.getTeamBonuses(attacker.team);
+    if (bonuses.beamChainCount <= 0) return null;
+    const units = this.sim?.units || [];
+    let best = null;
+    let bestDist = 7.5;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.hp <= 0 || u.id === primaryTarget.id) continue;
+      if (!this.sim?.isEnemyTeam?.(attacker.team, u.team)) continue;
+      const d = Math.hypot(u.x - primaryTarget.x, u.z - primaryTarget.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = u;
+      }
+    }
+    return best;
+  }
+
+  onUnitDeath(unit) {
+    if (!unit) return;
+    if (unit.hasRelicId) {
+      this.dropFromCarrier(unit, 'killed');
+    }
+    // Chitin Tier 2 Apex Protocol: combat units spawn volatile mini-sporelings on death
+    if (unit.type !== 'harvester' && unit.type !== 'mcv') {
+      const bonuses = this.getTeamBonuses(unit.team);
+      if (bonuses.spawnSporelingsOnDeath) {
+        this._detonateMiniSporeling(unit);
+      }
+    }
+  }
+
+  _detonateMiniSporeling(unit) {
+    const sim = this.sim;
+    if (!sim) return;
+    const radius = 3.8;
+    const dmg = 34;
+    sim.pushEffect?.({
+      type: 'spore',
+      blastProfile: 'crystal_vitrix',
+      toxic: true,
+      x: unit.x,
+      y: (unit.y || 0) + 0.5,
+      z: unit.z,
+      radius,
+      life: 0.5,
+      maxLife: 0.5,
+    });
+    const units = sim.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const other = units[i];
+      if (!other || other.hp <= 0 || other.flying || other.id === unit.id) continue;
+      if (!sim.isEnemyTeam?.(unit.team, other.team)) continue;
+      const d = Math.hypot(other.x - unit.x, other.z - unit.z);
+      if (d <= radius) {
+        sim.damageUnit?.(other, dmg * (1 - 0.4 * (d / radius)), null, { isSporeling: true });
+      }
+    }
+  }
+
+  _updateAscendance(dt) {
+    const sim = this.sim;
+    if (!sim || sim.gameOver || sim.mutators?.relicVictory === false) {
+      this.ascendance.active = false;
+      return;
+    }
+
+    const activeRelics = this.relics;
+    const totalCores = activeRelics.length;
+    this.ascendance.totalCores = totalCores;
+
+    if (totalCores < 3) {
+      this.ascendance.active = false;
+      this.ascendance.team = -1;
+      this.ascendance.alliance = -1;
+      this.ascendance.timeLeft = this.ascendance.duration;
+      return;
+    }
+
+    let soleAlliance = null;
+    let firstTeam = -1;
+    let allHeld = true;
+    for (let i = 0; i < activeRelics.length; i++) {
+      const r = activeRelics[i];
+      if (r.socketBuildingId === null || r.socketTeam < 0) {
+        allHeld = false;
+        break;
+      }
+      const alliance = sim._getAlliance?.(r.socketTeam) ?? sim.teams?.[r.socketTeam]?.allianceTeam ?? r.socketTeam;
+      if (soleAlliance === null) {
+        soleAlliance = alliance;
+        firstTeam = r.socketTeam;
+      } else if (soleAlliance !== alliance) {
+        allHeld = false;
+        break;
+      }
+    }
+
+    if (!allHeld || soleAlliance === null) {
+      this.ascendance.active = false;
+      this.ascendance.team = -1;
+      this.ascendance.alliance = -1;
+      this.ascendance.timeLeft = this.ascendance.duration;
+      return;
+    }
+
+    if (!this.ascendance.active || this.ascendance.alliance !== soleAlliance) {
+      this.ascendance.active = true;
+      this.ascendance.alliance = soleAlliance;
+      this.ascendance.team = firstTeam;
+      this.ascendance.timeLeft = Math.max(0, this.ascendance.duration - dt);
+      sim.pushAlert?.('relic', 'RELIC ASCENDANCE COUNTDOWN INITIATED!', WORLD_SIZE * 0.5, WORLD_SIZE * 0.5, firstTeam);
+      this._emitAudio('relic_alert', { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5, team: firstTeam, ascendance: true });
+    } else {
+      this.ascendance.timeLeft = Math.max(0, this.ascendance.timeLeft - dt);
+    }
+    if (this.ascendance.timeLeft <= 0) {
+      const lt = sim.localTeam ?? 0;
+      sim.gameOver = true;
+      sim.victoryReason = 'relic_ascendance';
+      if (sim.isAllyTeam?.(lt, firstTeam)) {
+        sim.winner = lt;
+      } else if ((sim.teams?.length || 2) === 2) {
+        sim.winner = firstTeam;
+      } else {
+        sim.winner = soleAlliance;
+      }
+    }
+  }
+
+  update(dt) {
+    if (!this.sim || dt <= 0) return;
+
+    // Tick Ironbloom Drop-Bunker cooldowns
+    const keys = Object.keys(this.dropBunkerCooldowns);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (this.dropBunkerCooldowns[k] > 0) {
+        this.dropBunkerCooldowns[k] = Math.max(0, this.dropBunkerCooldowns[k] - dt);
+      }
+    }
+
+    const units = this.sim.units || [];
+    const buildings = this.sim.buildings || [];
+    const unitById = new Map();
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (u) unitById.set(u.id, u);
+    }
+    const bldById = new Map();
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (b) bldById.set(b.id, b);
+    }
+
+    for (let i = 0; i < this.relics.length; i++) {
+      const r = this.relics[i];
+      r.phase = (r.phase + dt * 1.8) % (Math.PI * 2);
+      if (r.cooldown > 0) r.cooldown = Math.max(0, r.cooldown - dt);
+
+      if (!r.exposed && (this.sim.time || 0) >= (r.revealAt ?? RELIC_REVEAL_TIME)) {
+        r.exposed = true;
+        if (!this._revealAnnounced) {
+          this._revealAnnounced = true;
+          this._emitAudio('relic_detected', { x: r.x, z: r.z, relicId: r.id });
+          this.sim.pushAlertPing?.('relic', r.x, r.z, 'SINGULARITY CORES REVEALED', 'relic_detected');
+        }
+      }
+
+      if (r.carrierId !== null) {
+        const carrier = unitById.get(r.carrierId);
+        if (!carrier || carrier.hp <= 0 || carrier.garrisonedIn) {
+          this.dropFromCarrier(
+            carrier || { id: r.carrierId, x: r.x, z: r.z, team: r.carrierTeam },
+            'killed'
+          );
+          continue;
+        }
+        r.x = carrier.x;
+        r.y = carrier.y ?? getGroundY(this.sim, carrier.x, carrier.z);
+        r.z = carrier.z;
+        r.carrierTeam = carrier.team;
+        r.exposed = true;
+
+        // Check return to own Yard or Resonance Lab
+        if (this.getTeamCoreCount(carrier.team) < MAX_VAULT_CORES) {
+          for (let bi = 0; bi < buildings.length; bi++) {
+            const b = buildings[bi];
+            if (!b || b.hp <= 0 || b.team !== carrier.team) continue;
+            if ((b.buildProgress ?? 1.0) < 1.0) continue;
+            if (b.type !== 'yard' && b.type !== 'tech') continue;
+            if (getBuildingEdgeDist(carrier, b) <= 3.6) {
+              this.trySocket(carrier, b);
+              break;
+            }
+          }
+        }
+      } else if (r.socketBuildingId !== null) {
+        const b = bldById.get(r.socketBuildingId);
+        if (!b || b.hp <= 0) {
+          this.releaseFromBuilding({ id: r.socketBuildingId, x: r.x, z: r.z, team: r.socketTeam }, 'destroyed');
+        } else {
+          r.x = b.x;
+          r.y = b.y ?? getGroundY(this.sim, b.x, b.z);
+          r.z = b.z;
+          r.socketTeam = b.team;
+        }
+      } else if (r.cooldown <= 0) {
+        // Sapper (+35% priority radius) checked before general ground units
+        let picked = false;
+        for (let ui = 0; ui < units.length; ui++) {
+          const u = units[ui];
+          if (!(u?.isEngineer || u?.type === 'engineer')) continue;
+          if (!isEligibleCarrier(u)) continue;
+          if (Math.hypot(u.x - r.x, u.z - r.z) <= 2.4 * 1.35) {
+            if (this.tryPickup(u, r.id)) {
+              picked = true;
+              break;
+            }
+          }
+        }
+        if (!picked) {
+          for (let ui = 0; ui < units.length; ui++) {
+            const u = units[ui];
+            if (!isEligibleCarrier(u)) continue;
+            if (Math.hypot(u.x - r.x, u.z - r.z) <= 2.4) {
+              if (this.tryPickup(u, r.id)) break;
+            }
+          }
+        }
+      }
+    }
+
+    this._updateAscendance(dt);
+  }
+
+  getHudSummary(team = this.sim?.localTeam ?? 0) {
+    const bonuses = this.getTeamBonuses(team);
+    const teamSockets = this.getTeamSocketedRelics(team).map((r) => ({
+      id: r.id,
+      buildingId: r.socketBuildingId,
+      x: r.x,
+      z: r.z,
+    }));
+    const teamCounts = {};
+    const teams = this.sim?.teams || [];
+    for (let t = 0; t < teams.length; t++) {
+      teamCounts[t] = this.getTeamCoreCount(t);
+    }
+    return {
+      totalCores: this.relics.length,
+      teamCoreCount: bonuses.coreCount,
+      teamCounts,
+      bonuses,
+      teamSockets,
+      ascendance: { ...this.ascendance },
+      relics: this.relics.map((r) => ({
+        id: r.id,
+        x: r.x,
+        y: r.y,
+        z: r.z,
+        carrierId: r.carrierId,
+        carrierTeam: r.carrierTeam,
+        socketBuildingId: r.socketBuildingId,
+        socketTeam: r.socketTeam,
+        exposed: r.exposed,
+        cooldown: r.cooldown,
+      })),
+    };
+  }
+
+  serialize() {
+    return {
+      nextRelicId: this.nextRelicId,
+      revealAnnounced: this._revealAnnounced,
+      dropBunkerCooldowns: { ...this.dropBunkerCooldowns },
+      ascendance: { ...this.ascendance },
+      relics: this.relics.map((r) => ({ ...r })),
+    };
+  }
+
+  restore(data) {
+    if (!data || typeof data !== 'object') return false;
+    this.nextRelicId = Number.isFinite(data.nextRelicId) ? data.nextRelicId : 1;
+    this._revealAnnounced = Boolean(data.revealAnnounced);
+    this.dropBunkerCooldowns = { ...(data.dropBunkerCooldowns || {}) };
+    if (data.ascendance) {
+      this.ascendance = { ...this.ascendance, ...data.ascendance };
+    }
+    this.relics = Array.isArray(data.relics) ? data.relics.map((r) => ({ ...r })) : [];
+
+    // Re-sync carrier modifiers onto restored units
+    const units = this.sim?.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u) continue;
+      if (u.hasRelicId) this._clearCarrierModifiers(u);
+    }
+    for (let i = 0; i < this.relics.length; i++) {
+      const r = this.relics[i];
+      if (r.carrierId !== null) {
+        const carrier = units.find((u) => u && u.id === r.carrierId);
+        if (carrier) this._applyCarrierModifiers(carrier, r);
+      }
+    }
+    return true;
+  }
+
+  packNet() {
+    const r1 = (n) => Math.round((n || 0) * 10) / 10;
+    return {
+      relics: this.relics.map((r) => [
+        r.id,
+        r1(r.x),
+        r1(r.y),
+        r1(r.z),
+        r.carrierId,
+        r.carrierTeam,
+        r.socketBuildingId,
+        r.socketTeam,
+        r.exposed ? 1 : 0,
+        r1(r.cooldown),
+      ]),
+      ascendance: this.ascendance.active
+        ? [1, this.ascendance.team, this.ascendance.alliance, r1(this.ascendance.timeLeft), this.ascendance.totalCores]
+        : [0],
+      dropBunkerCooldowns: { ...this.dropBunkerCooldowns },
+    };
+  }
+
+  applyNet(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (Array.isArray(data.relics)) {
+      const byId = new Map(this.relics.map((r) => [r.id, r]));
+      const next = [];
+      for (let i = 0; i < data.relics.length; i++) {
+        const row = data.relics[i];
+        const prev = byId.get(row[0]);
+        const r = prev || { id: row[0], revealAt: RELIC_REVEAL_TIME, phase: 0, source: 'net' };
+        r.x = row[1];
+        r.y = row[2];
+        r.z = row[3];
+        r.carrierId = row[4];
+        r.carrierTeam = row[5];
+        r.socketBuildingId = row[6];
+        r.socketTeam = row[7];
+        r.exposed = Boolean(row[8]);
+        r.cooldown = row[9] || 0;
+        next.push(r);
+      }
+      this.relics = next;
+    }
+    if (Array.isArray(data.ascendance)) {
+      if (data.ascendance[0]) {
+        this.ascendance.active = true;
+        this.ascendance.team = data.ascendance[1];
+        this.ascendance.alliance = data.ascendance[2];
+        this.ascendance.timeLeft = data.ascendance[3];
+        this.ascendance.totalCores = data.ascendance[4];
+      } else {
+        this.ascendance.active = false;
+        this.ascendance.timeLeft = this.ascendance.duration;
+      }
+    }
+    if (data.dropBunkerCooldowns) {
+      this.dropBunkerCooldowns = { ...data.dropBunkerCooldowns };
+    }
+    return true;
+  }
+}
