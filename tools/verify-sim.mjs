@@ -4741,6 +4741,43 @@ test('Wave 4 Monumental non-square building footprints, 130 valid faction models
   assert.ok(newYard && newYard.w === 4 && newYard.h === 4, 'Redeployed Yard keeps 4x4 footprint');
 });
 
+// 92. AoE4 Wall/Building Vertical Presence & City-Centered Multi-Plane Hover Traffic
+test('AoE4 vertical wall/building presence & city-centered multi-plane hover traffic (sparse outside hubs)', () => {
+  const lib = buildCpuModels();
+  for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+    for (const wKey of ['wall', 'wallgate', 'wallturret']) {
+      const m = getBuildingModel(lib, wKey, fac);
+      assert.ok(m && m.bounds, `Missing ${fac}.${wKey}`);
+      const h = m.bounds.maxY - m.bounds.minY;
+      assert.ok(h >= 1.9, `${fac}.${wKey} must stand imposingly tall (height=${h.toFixed(2)})`);
+      assert.ok(Math.abs(m.bounds.minX) <= 1.15 && Math.abs(m.bounds.maxX) <= 1.15, `${fac}.${wKey} stays inside 1x1 seam X`);
+      assert.ok(Math.abs(m.bounds.minZ) <= 1.15 && Math.abs(m.bounds.maxZ) <= 1.15, `${fac}.${wKey} stays inside 1x1 seam Z`);
+    }
+  }
+
+  for (const mapId of ['rustbasin', 'quadrant_megaplex']) {
+    const sim = new Simulation({ mapId, enableAI: false });
+    const districts = sim.map.urbanDistricts || [];
+    assert.ok(districts.length >= 5);
+
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let inDistrictCount = 0;
+    for (const h of sim.hoverTraffic) {
+      if (h.y < minY) minY = h.y;
+      if (h.y > maxY) maxY = h.y;
+      const hx = h.x / TILE_SIZE;
+      const hz = h.z / TILE_SIZE;
+      if (districts.some((d) => Math.hypot(hx - d.cx, hz - d.cz) <= d.radius + 4)) {
+        inDistrictCount++;
+      }
+    }
+    const cityShare = inDistrictCount / Math.max(1, sim.hoverTraffic.length);
+    assert.ok(cityShare >= 0.75, `${mapId}: >=75% hoverTraffic must concentrate in city hubs (got ${(cityShare * 100).toFixed(1)}%)`);
+    assert.ok(maxY - minY >= 8.0, `${mapId}: multi-plane hoverTraffic vertical span >= 8.0 (got ${(maxY - minY).toFixed(2)})`);
+  }
+});
+
 console.log(`
 Summary: ${passed} passed, ${failed} failed.`);
 

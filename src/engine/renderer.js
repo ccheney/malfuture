@@ -69,6 +69,31 @@ const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
 const MAX_POINT_LIGHTS = 8;
 const MAX_PARTICLES = 900;
 
+// AoE4-style unit-to-building visual scaling on the battlefield (sidebar UI icons keep 1.0x)
+const UNIT_VISUAL_SCALE = {
+  droid: 0.54,
+  rocket: 0.54,
+  engineer: 0.54,
+  purge: 0.56,
+  scout: 0.62,
+  harvester: 0.66,
+  flamer: 0.66,
+  tank: 0.66,
+  skimmer: 0.66,
+  towrig: 0.68,
+  siege: 0.74,
+  railgun: 0.74,
+  empwalker: 0.74,
+  swarmer: 0.74,
+  mcv: 0.76,
+  gunship: 0.74,
+  leviathan: 0.88,
+};
+
+function getUnitVisualScale(type) {
+  return UNIT_VISUAL_SCALE[type] ?? 0.66;
+}
+
 const TILE_COLOR_MAP = {
   0: PALETTE.terrain.dirt,
   1: PALETTE.terrain.concrete,
@@ -2584,6 +2609,7 @@ export class ComicRenderer {
         wy = u.y;
       }
       const yaw = lerpAngle(u.prevYaw ?? u.yaw ?? 0, u.yaw ?? 0, alpha);
+      const uScale = getUnitVisualScale(u.type);
 
       drawList.push({
         entity: u,
@@ -2595,9 +2621,9 @@ export class ComicRenderer {
         wy,
         wz,
         yaw,
-        sx: 1,
-        sy: 1,
-        sz: 1,
+        sx: uScale,
+        sy: uScale,
+        sz: uScale,
         objectId: encodeObjectId(objCounter++),
         factionColors: this._getEntityTeamColors(sim, u),
         emissiveBoost: 1.0,
@@ -4040,7 +4066,7 @@ export class ComicRenderer {
       const groundY = this.sampleTerrainHeight(ux, uz);
       const isFlying = Boolean(u.flying || UNITS[u.type]?.flying);
       const uy = isFlying ? groundY : (u.y ?? groundY);
-      const rad = (u.radius ?? UNITS[u.type]?.radius ?? 0.65) + 0.3;
+      const rad = (u.radius ?? UNITS[u.type]?.radius ?? 0.65) * getUnitVisualScale(u.type) + 0.20;
 
       // Crisp dark-ink oval drop shadow & hover ring beneath flying gunships or maglev units
       if (isFlying) {

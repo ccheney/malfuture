@@ -1484,44 +1484,73 @@ export class Simulation {
     this.civilians.length = 0;
     this._roadSpawnTiles.length = 0;
 
-    // 1. 720 miniature Flying Hover-Cars in multi-lane Blade-Runner rivers across 3 altitude tiers
-    //    Tier 0 (240 cars, low street-canyon): y = 1.6..2.7, weaving along boulevard canyons
-    //    Tier 1 (260 cars, mid-tower express): y = 3.1..5.0, orthogonal streams + mid-ring skyway
-    //    Tier 2 (220 cars, high skyway):       y = 5.5..8.6, fast express lanes + orbital rings above spires
-    const canyonLanes = [44, 66, 88, 110, 132, 154, 176, 198, 220, 242, 256];
-    const expressLanes = [24, 44, 66, 88, 110, 132, 154, 176, 198, 220, 242, 260];
+    // 1. 720 miniature Flying Hover-Cars: ~85% concentrated in multi-plane city-center orbits & canyon shuttles,
+    //    ~15% sparse inter-city commuter airways flying cleanly between urban hubs
     const halfWorld = WORLD_SIZE * 0.5;
+    const rawDistricts = Array.isArray(this.map?.urbanDistricts) ? this.map.urbanDistricts : [];
+    const allHubs = rawDistricts.length > 0
+      ? rawDistricts.map((d) => ({
+          kind: d.kind,
+          hx: clamp((d.cx + 0.5) * TILE_SIZE, 18, WORLD_SIZE - 18),
+          hz: clamp((d.cz + 0.5) * TILE_SIZE, 18, WORLD_SIZE - 18),
+          rWorld: Math.max(18, (d.radius || 16) * TILE_SIZE),
+        }))
+      : [{ kind: 'megacity_core', hx: halfWorld, hz: halfWorld, rWorld: 38 }];
+    const megaHubs = allHubs.filter((h) => h.kind === 'megacity_core');
+    const secondaryHubs = allHubs.filter((h) => h.kind !== 'megacity_core');
     const hoverCount = 720;
+
+    const pickWeightedHub = (preferMegaBias = 0.82) => {
+      if (megaHubs.length > 0 && (secondaryHubs.length === 0 || rng.next() < preferMegaBias)) {
+        return megaHubs[rng.int(0, megaHubs.length - 1)];
+      }
+      return allHubs[rng.int(0, allHubs.length - 1)];
+    };
+
+    const shuttleAngles = [0, Math.PI / 6, Math.PI / 4, Math.PI / 2, (2 * Math.PI) / 3, (3 * Math.PI) / 4];
 
     for (let i = 0; i < hoverCount; i++) {
       const tier = i < 240 ? 0 : i < 500 ? 1 : 2;
-      const tierIdx = tier === 0 ? i : tier === 1 ? i - 240 : i - 500;
-      const isRing = (tier === 1 && tierIdx >= 210) || (tier === 2 && tierIdx >= 160);
+      const roleBucket = (i * 7 + (i >> 3)) % 20;
+      const isRing = roleBucket < 12; // ~60%: heavy multi-plane city-core orbital rings
+      const isShuttle = roleBucket >= 12 && roleBucket < 17; // ~25%: dense city canyon shuttles
+      // else ~15%: sparse inter-city commuter airways between districts
 
       const alt =
-        tier === 0 ? rng.range(1.68, 2.62) :
-        tier === 1 ? rng.range(3.22, 4.88) :
-        rng.range(5.66, 8.44);
+        tier === 0 ? rng.range(2.1, 3.4) :
+        tier === 1 ? rng.range(4.2, 6.8) :
+        rng.range(7.8, 12.8);
       const speed =
-        tier === 0 ? rng.range(6.5, 9.5) :
-        tier === 1 ? rng.range(10.0, 13.8) :
-        rng.range(14.0, 19.0);
+        tier === 0 ? rng.range(6.8, 9.6) :
+        tier === 1 ? rng.range(10.5, 14.5) :
+        rng.range(15.0, 21.0);
       const scale =
-        tier === 0 ? rng.range(0.82, 1.05) :
-        tier === 1 ? rng.range(0.84, 1.10) :
-        rng.range(0.80, 1.12);
-      const bobAmp = tier === 0 ? 0.08 : tier === 1 ? 0.12 : 0.16;
+        tier === 0 ? rng.range(0.76, 1.00) :
+        tier === 1 ? rng.range(0.80, 1.08) :
+        rng.range(0.78, 1.12);
+      const bobAmp = tier === 0 ? 0.08 : tier === 1 ? 0.14 : 0.22;
 
       if (isRing) {
-        const ringDir = (tierIdx % 2) === 0 ? 1 : -1;
-        const ringBands = tier === 1 ? [54, 72, 92] : [42, 68, 96, 116];
-        const ringRadius = ringBands[tierIdx % ringBands.length] + rng.range(-2.2, 2.2);
+        const hub = pickWeightedHub(0.80);
+        const ringDir = (i % 2) === 0 ? 1 : -1;
+        const rx = clamp(hub.rWorld * rng.range(0.24, 1.00), 7.5, hub.rWorld * 1.02);
+        const rz = clamp(rx * rng.range(0.72, 1.28), 7.5, hub.rWorld * 1.05);
+        const ringRadius = (rx + rz) * 0.5;
         const ringAngle = rng.range(0, Math.PI * 2);
-        const ringOmega = (ringDir * speed) / ringRadius;
-        const x = clamp(halfWorld + Math.cos(ringAngle) * ringRadius, 6, WORLD_SIZE - 6);
-        const z = clamp(halfWorld + Math.sin(ringAngle) * ringRadius, 6, WORLD_SIZE - 6);
-        const vx = -Math.sin(ringAngle) * ringRadius * ringOmega;
-        const vz = Math.cos(ringAngle) * ringRadius * ringOmega;
+        const rot = rng.range(0, Math.PI);
+        const ringCos = Math.cos(rot);
+        const ringSin = Math.sin(rot);
+        const ringOmega = (ringDir * speed) / Math.max(8, ringRadius);
+
+        const lx = Math.cos(ringAngle) * rx;
+        const lz = Math.sin(ringAngle) * rz;
+        const dlx = -Math.sin(ringAngle) * rx * ringOmega;
+        const dlz = Math.cos(ringAngle) * rz * ringOmega;
+        const x = clamp(hub.hx + lx * ringCos - lz * ringSin, 6, WORLD_SIZE - 6);
+        const z = clamp(hub.hz + lx * ringSin + lz * ringCos, 6, WORLD_SIZE - 6);
+        const vx = dlx * ringCos - dlz * ringSin;
+        const vz = dlx * ringSin + dlz * ringCos;
+
         this.hoverTraffic.push({
           x,
           y: alt,
@@ -1532,27 +1561,35 @@ export class Simulation {
           scale,
           colorStyle: rng.int(0, 9),
           tier,
+          _mode: 'city_ring',
           _baseY: alt,
           _bobAmp: bobAmp,
           _bobSeed: rng.range(0, Math.PI * 2),
+          _waveAmp: tier === 0 ? rng.range(0.12, 0.28) : rng.range(0.32, 0.92),
+          _hx: hub.hx,
+          _hz: hub.hz,
+          _rx: rx,
+          _rz: rz,
           _ringRadius: ringRadius,
           _ringAngle: ringAngle,
           _ringOmega: ringOmega,
+          _ringCos: ringCos,
+          _ringSin: ringSin,
         });
-      } else {
-        const alongX = (i % 2) === 0;
-        const dir = ((i >> 1) % 2) === 0 ? 1 : -1;
-        const lanes = tier === 0 ? canyonLanes : expressLanes;
-        const laneBase = lanes[tierIdx % lanes.length];
-        const laneSep = tier === 0 ? 0.95 : tier === 1 ? 1.55 : 2.25;
-        const laneJitter = tier === 0 ? 0.25 : tier === 1 ? 0.55 : 1.10;
-        const laneOffset = dir > 0 ? laneSep : -laneSep;
-        const posAlong = rng.range(8.0, WORLD_SIZE - 8.0);
-        const crossCoord = clamp(laneBase + laneOffset + rng.range(-laneJitter, laneJitter), 6, WORLD_SIZE - 6);
-        const x = alongX ? posAlong : crossCoord;
-        const z = alongX ? crossCoord : posAlong;
-        const vx = alongX ? dir * speed : 0;
-        const vz = alongX ? 0 : dir * speed;
+      } else if (isShuttle) {
+        const hub = pickWeightedHub(0.85);
+        const baseAng = shuttleAngles[rng.int(0, shuttleAngles.length - 1)] + ((i % 2) === 0 ? 0 : Math.PI);
+        const ux = Math.cos(baseAng);
+        const uz = Math.sin(baseAng);
+        const px = -uz;
+        const pz = ux;
+        const halfSpan = hub.rWorld * rng.range(0.62, 1.02);
+        const laneOff = rng.range(-hub.rWorld * 0.72, hub.rWorld * 0.72);
+        const pos = rng.range(-halfSpan, halfSpan);
+        const x = clamp(hub.hx + ux * pos + px * laneOff, 6, WORLD_SIZE - 6);
+        const z = clamp(hub.hz + uz * pos + pz * laneOff, 6, WORLD_SIZE - 6);
+        const vx = ux * speed;
+        const vz = uz * speed;
 
         this.hoverTraffic.push({
           x,
@@ -1564,12 +1601,73 @@ export class Simulation {
           scale,
           colorStyle: rng.int(0, 9),
           tier,
+          _mode: 'city_shuttle',
           _baseY: alt,
           _bobAmp: bobAmp,
           _bobSeed: rng.range(0, Math.PI * 2),
+          _hx: hub.hx + px * laneOff,
+          _hz: hub.hz + pz * laneOff,
+          _ux: ux,
+          _uz: uz,
+          _pos: pos,
+          _halfSpan: halfSpan,
+          _speed: speed,
           _ringRadius: 0,
-          _ringAngle: 0,
-          _ringOmega: 0,
+        });
+      } else {
+        // Sparse inter-city commuters gliding directly between urban hubs (mostly mid/high plane)
+        const commAlt = tier === 0 ? rng.range(3.6, 5.2) : alt;
+        const hubA = pickWeightedHub(0.75);
+        let hubB = hubA;
+        if (allHubs.length > 1) {
+          for (let tries = 0; tries < 6 && hubB === hubA; tries++) {
+            hubB = allHubs[rng.int(0, allHubs.length - 1)];
+          }
+          if (hubB === hubA) {
+            hubB = allHubs[(allHubs.indexOf(hubA) + 1) % allHubs.length];
+          }
+        }
+        const dirSign = (i % 2) === 0 ? 1 : -1;
+        const rawDx = hubB.hx - hubA.hx;
+        const rawDz = hubB.hz - hubA.hz;
+        const segLen = Math.max(16, Math.hypot(rawDx, rawDz));
+        const ux = rawDx / segLen;
+        const uz = rawDz / segLen;
+        const px = -uz;
+        const pz = ux;
+        const laneOff = dirSign * rng.range(1.6, 4.2);
+        const ax = hubA.hx + px * laneOff;
+        const az = hubA.hz + pz * laneOff;
+        const bx = hubB.hx + px * laneOff;
+        const bz = hubB.hz + pz * laneOff;
+        const tProg = rng.next();
+        const x = clamp(lerp(ax, bx, tProg), 6, WORLD_SIZE - 6);
+        const z = clamp(lerp(az, bz, tProg), 6, WORLD_SIZE - 6);
+        const vx = ux * dirSign * speed;
+        const vz = uz * dirSign * speed;
+
+        this.hoverTraffic.push({
+          x,
+          y: commAlt,
+          z,
+          yaw: Math.atan2(vx, vz),
+          vx,
+          vz,
+          scale,
+          colorStyle: rng.int(0, 9),
+          tier,
+          _mode: 'commuter',
+          _baseY: commAlt,
+          _bobAmp: bobAmp,
+          _bobSeed: rng.range(0, Math.PI * 2),
+          _ax: ax,
+          _az: az,
+          _dx: bx - ax,
+          _dz: bz - az,
+          _segLen: segLen,
+          _tProg: tProg,
+          _tRate: (dirSign * speed) / segLen,
+          _ringRadius: 0,
         });
       }
     }
@@ -1781,18 +1879,38 @@ export class Simulation {
       unitMask[base + MAP_SIZE] = 1;
     }
 
-    // 1. Multi-altitude flying hover-cars (orthogonal streams + orbital ring corridors, zero allocations)
+    // 1. Multi-plane city-center flying hover-cars + sparse inter-city commuter airways (zero allocations)
     for (let i = 0; i < this.hoverTraffic.length; i++) {
       const h = this.hoverTraffic[i];
-      if (h._ringRadius > 0) {
+      if (h._mode === 'city_ring') {
         h._ringAngle += h._ringOmega * dt;
         const cosA = Math.cos(h._ringAngle);
         const sinA = Math.sin(h._ringAngle);
-        h.x = clamp(halfWorld + cosA * h._ringRadius, minBound, maxBound);
-        h.z = clamp(halfWorld + sinA * h._ringRadius, minBound, maxBound);
-        h.vx = -sinA * h._ringRadius * h._ringOmega;
-        h.vz = cosA * h._ringRadius * h._ringOmega;
+        const lx = cosA * h._rx;
+        const lz = sinA * h._rz;
+        const dlx = -sinA * h._rx * h._ringOmega;
+        const dlz = cosA * h._rz * h._ringOmega;
+        h.x = clamp(h._hx + lx * h._ringCos - lz * h._ringSin, minBound, maxBound);
+        h.z = clamp(h._hz + lx * h._ringSin + lz * h._ringCos, minBound, maxBound);
+        h.vx = dlx * h._ringCos - dlz * h._ringSin;
+        h.vz = dlx * h._ringSin + dlz * h._ringCos;
         h.yaw = Math.atan2(h.vx, h.vz);
+        h.y = h._baseY
+          + Math.sin(h._ringAngle * 2.0 + h._bobSeed) * (h._waveAmp || 0.3)
+          + Math.sin(this.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
+      } else if (h._mode === 'city_shuttle') {
+        h._pos += h._speed * dt;
+        if (h._pos > h._halfSpan) h._pos -= h._halfSpan * 2.0;
+        h.x = clamp(h._hx + h._ux * h._pos, minBound, maxBound);
+        h.z = clamp(h._hz + h._uz * h._pos, minBound, maxBound);
+        h.y = h._baseY + Math.sin(this.time * 1.6 + h._bobSeed) * (h._bobAmp || 0.12);
+      } else if (h._mode === 'commuter') {
+        h._tProg += h._tRate * dt;
+        if (h._tProg > 1.0) h._tProg -= 1.0;
+        else if (h._tProg < 0.0) h._tProg += 1.0;
+        h.x = clamp(h._ax + h._dx * h._tProg, minBound, maxBound);
+        h.z = clamp(h._az + h._dz * h._tProg, minBound, maxBound);
+        h.y = h._baseY + Math.sin(this.time * 1.2 + h._bobSeed) * (h._bobAmp || 0.14);
       } else {
         h.x += h.vx * dt;
         h.z += h.vz * dt;
@@ -1800,8 +1918,8 @@ export class Simulation {
         else if (h.x < minBound) h.x = maxBound;
         if (h.z > maxBound) h.z = minBound;
         else if (h.z < minBound) h.z = maxBound;
+        h.y = h._baseY + Math.sin(this.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
       }
-      h.y = h._baseY + Math.sin(this.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
     }
 
     // 2. Two-way lane-offset ground cars following BIOME.ASPHALT network (O(1) unit yielding, zero allocations)

@@ -1505,10 +1505,11 @@ export class Wave2Renderer {
       const wz = d.z ?? d.wz ?? 0;
       if (!inBounds(wx, wz, 8.0) || !this._isVisible(sim, wx, wz)) continue;
       const gy = this._sampleHeight(sim, wx, wz);
-      const wy = d.y ?? (gy + 2.3 + Math.sin(timeSec * 3.8 + i) * 0.16);
+      const wy = d.y ?? (gy + 2.9 + Math.sin(timeSec * 3.8 + i) * 0.14);
       pushItem('logistics_drone', wx, wy, wz, {
         yaw: d.yaw ?? 0,
         rz: clamp((d.angularVel || 0) * 0.15, -0.22, 0.22),
+        scale: 0.34,
         team: d.team ?? 0,
         emissiveBoost: 1.35,
         entity: d,
@@ -2127,11 +2128,11 @@ export class Wave2Renderer {
       const dx = d.x ?? 0;
       const dz = d.z ?? 0;
       if (!inBounds(dx, dz) || !this._isVisible(sim, dx, dz)) continue;
-      const dy = d.y ?? (this._sampleHeight(sim, dx, dz) + 2.3);
+      const dy = d.y ?? (this._sampleHeight(sim, dx, dz) + 2.9);
       const yaw = d.yaw ?? 0;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
-      this._pushBeamRibbon(dx - fx * 0.35, dy, dz - fz * 0.35, dx - fx * 1.9, dy - 0.08, dz - fz * 1.9, 0.08, camera, PALETTE.vitrix.voltaicCore, 1.8, 0.62, 0.0, 0);
+      this._pushBeamRibbon(dx - fx * 0.16, dy, dz - fz * 0.16, dx - fx * 0.85, dy - 0.04, dz - fz * 0.85, 0.032, camera, PALETTE.vitrix.voltaicCore, 1.5, 0.44, 0.0, 0);
     }
 
     // 9. Neon Catenary Cables between urban towers

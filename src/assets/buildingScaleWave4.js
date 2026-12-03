@@ -189,6 +189,8 @@ function computeModelBounds(parts) {
 function filterAndTransformMesh(mesh, opts = {}) {
   const {
     scale = 1,
+    scaleXZ = scale,
+    scaleY = scale,
     dx = 0,
     dy = 0,
     dz = 0,
@@ -201,6 +203,9 @@ function filterAndTransformMesh(mesh, opts = {}) {
   const srcI = mesh.indices;
   const padHalfX = oldW * TILE_SIZE * 0.5 - 0.45;
   const padHalfZ = oldH * TILE_SIZE * 0.5 - 0.45;
+  const nonUniformY = Math.abs(scaleXZ - scaleY) > 1e-4;
+  const invXZ = scaleXZ > 1e-5 ? 1 / scaleXZ : 1;
+  const invY = scaleY > 1e-5 ? 1 / scaleY : 1;
 
   const keptVertMap = new Int32Array((srcV.length / VERTEX_STRIDE) | 0);
   keptVertMap.fill(-1);
@@ -235,14 +240,28 @@ function filterAndTransformMesh(mesh, opts = {}) {
       let mapped = keptVertMap[vi];
       if (mapped === -1) {
         const o = vi * VERTEX_STRIDE;
-        const px = srcV[o] * scale + dx;
-        const py = srcV[o + 1] * scale + dy;
-        const pz = srcV[o + 2] * scale + dz;
+        const px = srcV[o] * scaleXZ + dx;
+        const py = srcV[o + 1] * scaleY + dy;
+        const pz = srcV[o + 2] * scaleXZ + dz;
+        let nx = srcV[o + 3];
+        let ny = srcV[o + 4];
+        let nz = srcV[o + 5];
+        if (nonUniformY) {
+          nx *= invXZ;
+          ny *= invY;
+          nz *= invXZ;
+          const nLen = Math.hypot(nx, ny, nz);
+          if (nLen > 1e-6) {
+            nx /= nLen;
+            ny /= nLen;
+            nz /= nLen;
+          }
+        }
         mapped = nextVert++;
         keptVertMap[vi] = mapped;
         outVerts.push(
           px, py, pz,
-          srcV[o + 3], srcV[o + 4], srcV[o + 5],
+          nx, ny, nz,
           srcV[o + 6], srcV[o + 7],
           srcV[o + 8], srcV[o + 9], srcV[o + 10],
           srcV[o + 11], srcV[o + 12], srcV[o + 13]
@@ -724,8 +743,33 @@ export function enhanceBuildingsForWave4Scale(buildingsByFaction, helpers = {}) 
       const [oldW, oldH] = oldDims;
       const newW = def.w || oldW;
       const newH = def.h || oldH;
+      const isFortWall = id === 'wall' || id === 'wallgate' || id === 'wallturret';
       const isBastion2x2 = id === 'hive' || id === 'emptower';
       const needsScale = newW > oldW || newH > oldH;
+
+      // Imposing AoE4-style fortified walls: keep seamless 1x1 XZ snapping, elevate rampart height 1.65x
+      if (isFortWall) {
+        const wallScaleY = 1.65;
+        const newParts = {};
+        for (const [partName, part] of Object.entries(model.parts)) {
+          if (!part || !part.mesh) continue;
+          const pv = part.pivot || [0, 0, 0];
+          const transformed = filterAndTransformMesh(part.mesh, {
+            scaleXZ: 1.0,
+            scaleY: wallScaleY,
+            stripPad: false,
+          });
+          newParts[partName] = {
+            ...part,
+            mesh: transformed,
+            pivot: [pv[0], pv[1] * wallScaleY, pv[2]],
+          };
+        }
+        model.parts = newParts;
+        model.mesh = newParts.body?.mesh || model.mesh;
+        model.bounds = computeModelBounds(newParts);
+        continue;
+      }
 
       if (!needsScale && !isBastion2x2) continue;
 
@@ -733,25 +777,57 @@ export function enhanceBuildingsForWave4Scale(buildingsByFaction, helpers = {}) 
       const limZ = newH * TILE_SIZE * 0.49 - 0.02;
 
       if (!needsScale && isBastion2x2) {
-        // Keep 2x2 hive/emptower at 1.0x uniform scale, add armored bastion corner crates
+        // Scale 2x2 hive/emptower superstructure imposingly tall and add armored bastion corner crates
         const bodyMesh = model.parts.body.mesh;
         const b = bodyMesh.bounds || computeMeshBounds(bodyMesh);
-        const wingMb = new MeshBuilder();
-        addWingGeometry(wingMb, id, style, PAD_H + 0.04, limX, limZ, b, newW, newH, M);
-        if (wingMb.triangleCount > 0) {
-          const mergedMb = new MeshBuilder();
-          mergedMb.merge(bodyMesh);
-          mergedMb.merge(wingMb);
-          const built = mergedMb.build();
-          built.bounds = computeMeshBounds(built);
-          model.parts.body = { ...model.parts.body, mesh: built };
-          model.mesh = built;
-          model.bounds = computeModelBounds(model.parts);
+        let bMinX = b.minX, bMaxX = b.maxX, bMinZ = b.minZ, bMaxZ = b.maxZ;
+        for (const [partName, part] of Object.entries(model.parts)) {
+          if (partName === 'body' || !part || !part.mesh) continue;
+          const pb = part.mesh.bounds || computeMeshBounds(part.mesh);
+          const pv = part.pivot || [0, 0, 0];
+          bMinX = Math.min(bMinX, pb.minX + pv[0]);
+          bMaxX = Math.max(bMaxX, pb.maxX + pv[0]);
+          bMinZ = Math.min(bMinZ, pb.minZ + pv[2]);
+          bMaxZ = Math.max(bMaxZ, pb.maxZ + pv[2]);
         }
+        const mExtX = Math.max(Math.abs(bMinX), Math.abs(bMaxX), 0.01);
+        const mExtZ = Math.max(Math.abs(bMinZ), Math.abs(bMaxZ), 0.01);
+        const bastionXZ = clamp(1.12, 1.0, Math.min((limX - 0.04) / mExtX, (limZ - 0.04) / mExtZ));
+        const bastionY = bastionXZ * 1.32;
+
+        const newParts = {};
+        const scaledBody = filterAndTransformMesh(bodyMesh, { scaleXZ: bastionXZ, scaleY: bastionY, stripPad: false });
+        for (const [partName, part] of Object.entries(model.parts)) {
+          if (partName === 'body' || !part || !part.mesh) continue;
+          const pv = part.pivot || [0, 0, 0];
+          newParts[partName] = {
+            ...part,
+            mesh: filterAndTransformMesh(part.mesh, { scaleXZ: bastionXZ, scaleY: bastionY, stripPad: false }),
+            pivot: [pv[0] * bastionXZ, pv[1] * bastionY, pv[2] * bastionXZ],
+          };
+        }
+
+        const sb = scaledBody.bounds || computeMeshBounds(scaledBody);
+        const wingMb = new MeshBuilder();
+        addWingGeometry(wingMb, id, style, PAD_H + 0.04, limX, limZ, sb, newW, newH, M);
+        const mergedMb = new MeshBuilder();
+        mergedMb.merge(scaledBody);
+        if (wingMb.triangleCount > 0) mergedMb.merge(wingMb);
+        const built = mergedMb.build();
+        built.bounds = computeMeshBounds(built);
+        newParts.body = { ...model.parts.body, mesh: built };
+
+        const ordered = { body: newParts.body };
+        for (const k of Object.keys(model.parts)) {
+          if (k !== 'body' && newParts[k]) ordered[k] = newParts[k];
+        }
+        model.parts = ordered;
+        model.mesh = built;
+        model.bounds = computeModelBounds(ordered);
         continue;
       }
 
-      // 1. Strip the old base pad from body so we can scale the superstructure uniformly
+      // 1. Strip the old base pad from body so we can scale the superstructure imposingly
       const strippedBody = filterAndTransformMesh(model.parts.body.mesh, {
         scale: 1,
         stripPad: true,
@@ -781,18 +857,19 @@ export function enhanceBuildingsForWave4Scale(buildingsByFaction, helpers = {}) 
         subMaxZ = Math.max(subMaxZ, pb.maxZ + oz);
       }
 
-      // 3. Uniform XYZ scale factor clamped inside new footprint bounds (zero squashing)
-      const rawUScale = clamp(Math.min(newW / oldW, newH / oldH) * 1.14, 1.15, 1.48);
+      // 3. AoE4 monumental scale factor clamped strictly inside new footprint bounds
+      const rawUScale = clamp(Math.min(newW / oldW, newH / oldH) * 1.32, 1.28, 1.68);
       const maxExtX = Math.max(Math.abs(subMinX), Math.abs(subMaxX), 0.01);
       const maxExtZ = Math.max(Math.abs(subMinZ), Math.abs(subMaxZ), 0.01);
       const uScale = Math.min(rawUScale, (limX - 0.02) / maxExtX, (limZ - 0.02) / maxExtZ);
+      const scaleY = uScale * 1.24;
 
       // 4. Seat scaled superstructure flush on new base apron (y0 ~ 0.23)
       const newPadY = PAD_H + 0.05;
       const oldPadRefY = 0.225;
-      let dy = newPadY - oldPadRefY * uScale;
-      if (subMinY * uScale + dy < 0.06) {
-        dy = 0.06 - subMinY * uScale;
+      let dy = newPadY - oldPadRefY * scaleY;
+      if (subMinY * scaleY + dy < 0.06) {
+        dy = 0.06 - subMinY * scaleY;
       }
 
       // 5. Asymmetric shift when footprint is non-square (leaves room for architectural wing)
@@ -817,7 +894,8 @@ export function enhanceBuildingsForWave4Scale(buildingsByFaction, helpers = {}) 
       // 6. Scale & shift every part, keeping parent-child pivot chains exact
       const newParts = {};
       const scaledBody = filterAndTransformMesh(strippedBody, {
-        scale: uScale,
+        scaleXZ: uScale,
+        scaleY,
         dx,
         dy,
         dz,
@@ -831,11 +909,12 @@ export function enhanceBuildingsForWave4Scale(buildingsByFaction, helpers = {}) 
         const isChild = Boolean(part.parent);
         const newPivot = [
           origPivot[0] * uScale + (isChild ? 0 : dx),
-          origPivot[1] * uScale + (isChild ? 0 : dy),
+          origPivot[1] * scaleY + (isChild ? 0 : dy),
           origPivot[2] * uScale + (isChild ? 0 : dz),
         ];
         const scaledPartMesh = filterAndTransformMesh(part.mesh, {
-          scale: uScale,
+          scaleXZ: uScale,
+          scaleY,
           dx: 0,
           dy: 0,
           dz: 0,
