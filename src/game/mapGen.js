@@ -10,11 +10,17 @@
  *   3 = marsh (toxic swamp)
  *   4 = seep (glowing acid seep channels)
  *   5 = cliff (steep rocky ridges)
+ *   6 = water (deep navigable coastal/canal water)
+ *   7 = ford (shallow navigable crossing)
+ *   8 = ramp (smooth driveable switchback ramp)
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, smoothstep, SeededRNG } from '../engine/math.js';
 import { PALETTE } from '../assets/palette.js';
 import { EXPANSION_MAPS } from './expansionConfig.js';
+import { WAVE2_MAPS, WAVE2_MAP_CATALOG, WAVE2_MAP_BY_ID, WAVE2_MAP_SEEDS, WAVE2_HAZARD_CONFIG } from './wave2MapConfig.js';
+
+export { WAVE2_MAPS, WAVE2_MAP_CATALOG };
 
 export const BIOME = {
   DIRT: 0,
@@ -23,6 +29,9 @@ export const BIOME = {
   MARSH: 3,
   SEEP: 4,
   CLIFF: 5,
+  WATER: 6,
+  FORD: 7,
+  RAMP: 8,
 };
 
 export const TERRAIN_VERTEX_STRIDE = 14; // pos(3), normal(3), color(3), emissive(3), uv(2)
@@ -52,6 +61,8 @@ const MAP_SEEDS = {
   shattered_causeway: 1606739,
   resonator_spire: 1717853,
   blackout_megaplex: 1828969,
+  // Wave 2 signature maps
+  ...WAVE2_MAP_SEEDS,
 };
 
 const LEGACY_2P_MAPS = new Set(['rustbasin', 'bridgehead', 'caldera']);
@@ -341,11 +352,237 @@ function ensureCrystalPocketWalkable(cx, cz, radius, biomes, heights, walkGrid, 
       const dz = tz - cz;
       if (dx * dx + dz * dz > r2) continue;
       const idx = tz * MAP_SIZE + tx;
-      if (biomes[idx] === BIOME.CLIFF || biomes[idx] === BIOME.SEEP) {
+      if (biomes[idx] === BIOME.CLIFF || biomes[idx] === BIOME.SEEP || biomes[idx] === BIOME.WATER) {
         biomes[idx] = BIOME.DIRT;
         heights[idx] = targetHeight;
         walkGrid[idx] = 1;
         buildGrid[idx] = 1;
+      }
+    }
+  }
+}
+
+/**
+ * Adds smooth undulating rolling hills or broad armor dunes across natural DIRT tiles.
+ */
+function paintRollingHills(heights, biomes, seed, opts = {}) {
+  const baseH = opts.baseHeight ?? 0.25;
+  const amp = opts.amplitude ?? 0.62;
+  const freq = opts.frequency ?? 0.036;
+  const duneWeight = opts.duneWeight ?? 0.0;
+  const duneAngle = opts.duneAngle ?? 0.65;
+  const cosA = Math.cos(duneAngle);
+  const sinA = Math.sin(duneAngle);
+
+  for (let tz = 0; tz < MAP_SIZE; tz++) {
+    for (let tx = 0; tx < MAP_SIZE; tx++) {
+      const idx = tz * MAP_SIZE + tx;
+      if (biomes[idx] !== BIOME.DIRT) continue;
+      const roll = (fbm2D(tx * freq, tz * freq, seed + 307, 3) - 0.5) * 2.0;
+      const detail = (fbm2D(tx * freq * 2.2, tz * freq * 2.2, seed + 613, 2) - 0.5) * 0.45;
+      let h = baseH + (roll + detail * 0.4) * amp;
+      if (duneWeight > 0) {
+        const proj = tx * cosA + tz * sinA;
+        const perp = -tx * sinA + tz * cosA;
+        const warp = (fbm2D(tx * 0.03, tz * 0.03, seed + 881) - 0.5) * 9.0;
+        const wave = Math.sin((proj + warp) * 0.22) * 0.5 + Math.cos(perp * 0.09) * 0.25;
+        h += wave * duneWeight;
+      }
+      heights[idx] = h;
+    }
+  }
+}
+
+/**
+ * Stamps a flat buildable elevated plateau (>= 1.8m high) framed by a CLIFF escarpment ring.
+ */
+function paintTerracedPlateau(cx, cz, rx, rz, plateauHeight, biomes, heights, walkGrid, buildGrid, seed, spawns, opts = {}) {
+  const h = Math.max(1.85, plateauHeight);
+  const cliffThick = opts.cliffThickness ?? 2.2;
+  const minDistFromSpawn = opts.minSpawnDist ?? 13.5;
+  const chamfer = opts.chamfer ?? 0.18;
+  const minX = Math.max(2, Math.floor(cx - rx - cliffThick - 2));
+  const maxX = Math.min(MAP_SIZE - 3, Math.ceil(cx + rx + cliffThick + 2));
+  const minZ = Math.max(2, Math.floor(cz - rz - cliffThick - 2));
+  const maxZ = Math.min(MAP_SIZE - 3, Math.ceil(cz + rz + cliffThick + 2));
+
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      let tooClose = false;
+      for (let i = 0; i < spawns.length; i++) {
+        if (Math.hypot(tx - spawns[i].tx, tz - spawns[i].tz) <= minDistFromSpawn) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+      const idx = tz * MAP_SIZE + tx;
+      if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE || biomes[idx] === BIOME.RAMP) continue;
+
+      const jitter = (fbm2D(tx * 0.12, tz * 0.12, seed + 79) - 0.5) * 0.08;
+      const nx = Math.abs(tx - cx) / Math.max(1, rx);
+      const nz = Math.abs(tz - cz) / Math.max(1, rz);
+      // Rounded super-ellipse / chamfered plateau silhouette
+      const normDist = Math.pow(Math.pow(nx, 2.6) + Math.pow(nz, 2.6), 1 / 2.6) + jitter * chamfer;
+      const outerMargin = cliffThick / Math.max(2, Math.min(rx, rz));
+
+      if (normDist <= 1.0) {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = h;
+        walkGrid[idx] = 1;
+        buildGrid[idx] = 1;
+      } else if (normDist <= 1.0 + outerMargin) {
+        biomes[idx] = BIOME.CLIFF;
+        heights[idx] = Math.max(heights[idx], h * 0.72);
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      }
+    }
+  }
+}
+
+/**
+ * Carves a smooth driveable switchback ramp (BIOME.RAMP) connecting two elevations cleanly.
+ */
+function paintSwitchbackRamp(waypoints, halfWidth, hStart, hEnd, biomes, heights, walkGrid, buildGrid) {
+  if (!Array.isArray(waypoints) || waypoints.length < 2) return;
+  const segLens = [];
+  let totalLen = 0;
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const d = Math.hypot(waypoints[i + 1][0] - waypoints[i][0], waypoints[i + 1][1] - waypoints[i][1]);
+    segLens.push(d);
+    totalLen += d;
+  }
+  totalLen = Math.max(1e-4, totalLen);
+
+  let minX = MAP_SIZE - 1;
+  let maxX = 0;
+  let minZ = MAP_SIZE - 1;
+  let maxZ = 0;
+  for (const [wx, wz] of waypoints) {
+    minX = Math.min(minX, Math.floor(wx - halfWidth - 2));
+    maxX = Math.max(maxX, Math.ceil(wx + halfWidth + 2));
+    minZ = Math.min(minZ, Math.floor(wz - halfWidth - 2));
+    maxZ = Math.max(maxZ, Math.ceil(wz + halfWidth + 2));
+  }
+  minX = clamp(minX, 2, MAP_SIZE - 3);
+  maxX = clamp(maxX, 2, MAP_SIZE - 3);
+  minZ = clamp(minZ, 2, MAP_SIZE - 3);
+  maxZ = clamp(maxZ, 2, MAP_SIZE - 3);
+
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      let bestDist = Infinity;
+      let bestProgress = 0;
+      let accum = 0;
+      for (let i = 0; i < waypoints.length - 1; i++) {
+        const [ax, az] = waypoints[i];
+        const [bx, bz] = waypoints[i + 1];
+        const lenSq = (bx - ax) ** 2 + (bz - az) ** 2 || 1;
+        const t = clamp(((tx - ax) * (bx - ax) + (tz - az) * (bz - az)) / lenSq, 0, 1);
+        const px = ax + (bx - ax) * t;
+        const pz = az + (bz - az) * t;
+        const d = Math.hypot(tx - px, tz - pz);
+        if (d < bestDist) {
+          bestDist = d;
+          bestProgress = (accum + segLens[i] * t) / totalLen;
+        }
+        accum += segLens[i];
+      }
+      if (bestDist <= halfWidth) {
+        const idx = tz * MAP_SIZE + tx;
+        biomes[idx] = BIOME.RAMP;
+        heights[idx] = lerp(hStart, hEnd, bestProgress);
+        walkGrid[idx] = 1;
+        buildGrid[idx] = 0;
+      }
+    }
+  }
+}
+
+/**
+ * Paints a navigable deep teal-blue BIOME.WATER canal/river polyline.
+ */
+function paintWaterStream(points, waterRadius, bankRadius, biomes, heights, moisture, walkGrid, buildGrid, seed) {
+  for (let p = 0; p < points.length - 1; p++) {
+    const [ax, az] = points[p];
+    const [bx, bz] = points[p + 1];
+    const minX = Math.max(1, Math.floor(Math.min(ax, bx) - bankRadius - 2));
+    const maxX = Math.min(MAP_SIZE - 2, Math.ceil(Math.max(ax, bx) + bankRadius + 2));
+    const minZ = Math.max(1, Math.floor(Math.min(az, bz) - bankRadius - 2));
+    const maxZ = Math.min(MAP_SIZE - 2, Math.ceil(Math.max(az, bz) + bankRadius + 2));
+    for (let tz = minZ; tz <= maxZ; tz++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE || biomes[idx] === BIOME.RAMP) continue;
+        const rawD = distToSegment(tx, tz, ax, az, bx, bz);
+        if (rawD > bankRadius + 0.8) continue;
+        const jitter = (fbm2D(tx * 0.13, tz * 0.13, seed + 37) - 0.5) * 1.4;
+        const d = rawD + jitter;
+        if (d <= waterRadius) {
+          biomes[idx] = BIOME.WATER;
+          heights[idx] = -0.86;
+          moisture[idx] = 1.0;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        } else if (d <= bankRadius && biomes[idx] !== BIOME.WATER) {
+          heights[idx] = Math.min(heights[idx], lerp(-0.20, 0.14, (d - waterRadius) / Math.max(0.5, bankRadius - waterRadius)));
+          moisture[idx] = Math.max(moisture[idx], 0.65);
+          buildGrid[idx] = 0;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Paints an organic coastal bay / harbor basin of BIOME.WATER.
+ */
+function paintWaterBay(cx, cz, rx, rz, biomes, heights, moisture, walkGrid, buildGrid, seed) {
+  const minX = Math.max(1, Math.floor(cx - rx - 3));
+  const maxX = Math.min(MAP_SIZE - 2, Math.ceil(cx + rx + 3));
+  const minZ = Math.max(1, Math.floor(cz - rz - 3));
+  const maxZ = Math.min(MAP_SIZE - 2, Math.ceil(cz + rz + 3));
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      const idx = tz * MAP_SIZE + tx;
+      if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE || biomes[idx] === BIOME.RAMP) continue;
+      const nx = (tx - cx) / Math.max(1, rx);
+      const nz = (tz - cz) / Math.max(1, rz);
+      const jitter = (fbm2D(tx * 0.09, tz * 0.09, seed + 193) - 0.5) * 0.24;
+      const d = Math.hypot(nx, nz) + jitter;
+      if (d <= 1.0) {
+        biomes[idx] = BIOME.WATER;
+        heights[idx] = -0.88;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (d <= 1.22 && biomes[idx] !== BIOME.WATER) {
+        heights[idx] = Math.min(heights[idx], 0.08);
+        moisture[idx] = Math.max(moisture[idx], 0.68);
+      }
+    }
+  }
+}
+
+/**
+ * Paints a shallow navigable BIOME.FORD crossing across WATER or SEEP channels.
+ */
+function paintFordCrossing(ax, az, bx, bz, halfWidth, biomes, heights, moisture, walkGrid, buildGrid, depth = -0.22) {
+  const minX = Math.max(2, Math.floor(Math.min(ax, bx) - halfWidth - 1));
+  const maxX = Math.min(MAP_SIZE - 3, Math.ceil(Math.max(ax, bx) + halfWidth + 1));
+  const minZ = Math.max(2, Math.floor(Math.min(az, bz) - halfWidth - 1));
+  const maxZ = Math.min(MAP_SIZE - 3, Math.ceil(Math.max(az, bz) + halfWidth + 1));
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      if (distToSegment(tx, tz, ax, az, bx, bz) <= halfWidth) {
+        const idx = tz * MAP_SIZE + tx;
+        if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE || biomes[idx] === BIOME.RAMP) continue;
+        biomes[idx] = BIOME.FORD;
+        heights[idx] = depth;
+        moisture[idx] = Math.max(moisture[idx], 0.90);
+        walkGrid[idx] = 1;
+        buildGrid[idx] = 0;
       }
     }
   }
@@ -398,7 +635,7 @@ function stampSalvagePad(node, biomes, heights, walkGrid, buildGrid) {
       if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
         biomes[idx] = BIOME.ASPHALT;
         heights[idx] = h;
-      } else if (biomes[idx] === BIOME.CLIFF || biomes[idx] === BIOME.SEEP) {
+      } else if (biomes[idx] === BIOME.CLIFF || biomes[idx] === BIOME.SEEP || biomes[idx] === BIOME.WATER) {
         biomes[idx] = BIOME.DIRT;
         heights[idx] = h;
       }
@@ -441,7 +678,8 @@ function seedCluster(crystals, usedSet, map, cx, cz, radius, variant, baseAmount
       const idx = tz * MAP_SIZE + tx;
       if (usedSet.has(idx)) continue;
       if (map.walkGrid[idx] !== 1) continue;
-      if (map.biomes[idx] === BIOME.CONCRETE || map.biomes[idx] === BIOME.ASPHALT) continue;
+      const b = map.biomes[idx];
+      if (b === BIOME.CONCRETE || b === BIOME.ASPHALT || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP) continue;
       const d = Math.hypot(tx - cx, tz - cz);
       if (d > radius) continue;
       const prob = smoothstep(radius + 0.3, 0.3, d);
@@ -517,11 +755,11 @@ function minDistToSpawns(tx, tz, spawns) {
 
 function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   const { biomes, walkGrid, spawns, salvageNodes, props } = map;
-  const densityMult = propOpts.densityMult ?? 1.0;
+  const densityMult = propOpts.densityMult ?? 0.80;
   const allowSparseDry = !!propOpts.allowSparseDry;
-  const isLegacy2P = LEGACY_2P_MAPS.has(map.id) && densityMult === 1.0 && !map.isProcedural;
-  const scaleCount = (n) => (densityMult === 1.0 ? n : Math.max(2, Math.round(n * densityMult)));
-  const maxPropCap = densityMult < 0.8 ? 2200 : densityMult > 1.05 ? 4800 : 4650;
+  const isLegacy2P = LEGACY_2P_MAPS.has(map.id) && densityMult >= 0.72 && !map.isProcedural;
+  const scaleCount = (n) => Math.max(2, Math.round(n * densityMult));
+  const maxPropCap = densityMult < 0.65 ? 2100 : densityMult > 0.95 ? 4650 : 3650;
   const occupied = new Set();
   const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
   const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
@@ -596,6 +834,10 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   markAnchorRadius(reserveTarget, map.garrisons, 2);
   markAnchorRadius(reserveTarget, map.sacredSites, 2);
   markAnchorRadius(reserveTarget, map.collapsibleChokes, 1);
+  markAnchorRadius(reserveTarget, map.stealthParks, 2);
+  markAnchorRadius(reserveTarget, map.geoVents, 1);
+  markAnchorRadius(reserveTarget, map.cryoLeaks, 1);
+  markAnchorRadius(reserveTarget, map.streetTransformers, 1);
   if (Array.isArray(map.bridges)) {
     for (let i = 0; i < map.bridges.length; i++) {
       const br = map.bridges[i];
@@ -622,7 +864,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
     if (!allowNearCrystal && crystalBuildingClearance[idx]) return false;
     if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
     const b = biomes[idx];
-    if (b === BIOME.ASPHALT || b === BIOME.CONCRETE) return false;
+    if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP) return false;
     if (!allowSeep && b === BIOME.SEEP) return false;
     if (!allowImpassable && walkGrid[idx] !== 1) return false;
     return true;
@@ -751,7 +993,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
       const idx = tz * MAP_SIZE + tx;
       if (usedCrystals.has(idx) || occupied.has(idx) || isInsideSpawnBuildZone(tx, tz, spawns)) continue;
       const b = biomes[idx];
-      if (b === BIOME.ASPHALT || b === BIOME.CONCRETE) continue;
+      if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP) continue;
       if (b === BIOME.SEEP) {
         seepTiles.push([tx, tz]);
         continue;
@@ -761,7 +1003,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
       const isOuterEdge = tx <= 8 || tx >= MAP_SIZE - 9 || tz <= 8 || tz >= MAP_SIZE - 9;
       const isCorner = (tx <= 18 && tz <= 18) || (tx >= MAP_SIZE - 19 && tz >= MAP_SIZE - 19);
       const nearCliff = hasAdjacentBiome(biomes, tx, tz, BIOME.CLIFF, 2);
-      const nearSeep = hasAdjacentBiome(biomes, tx, tz, BIOME.SEEP, 2);
+      const nearSeep = hasAdjacentBiome(biomes, tx, tz, BIOME.SEEP, 2) || hasAdjacentBiome(biomes, tx, tz, BIOME.WATER, 2);
       const nearMarsh = hasAdjacentBiome(biomes, tx, tz, BIOME.MARSH, 2);
       const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
       const nearAsphalt = adjAsphalt || hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 2);
@@ -1196,10 +1438,10 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
     return { kind: roll < 0.97 ? 'treeCluster' : 'bushMoss', minS: 0.88, maxS: 1.38, yaw: null };
   };
 
-  // Pass 6a: Lot-grid architectural infill across all city blocks (stride 3 on standard/dense, 5 on sparse)
-  const lotStride = densityMult < 0.8 ? 5 : 3;
-  const lotMinDist = densityMult < 0.8 ? 5.6 : densityMult > 1.05 ? 2.75 : 3.0;
-  const lotFillProb = densityMult < 0.8 ? 0.55 : densityMult > 1.05 ? 0.98 : 0.94;
+  // Pass 6a: Lot-grid architectural infill across all city blocks (20% de-cluttered spacing & clear district zoning)
+  const lotStride = densityMult < 0.65 ? 5 : 3;
+  const lotMinDist = densityMult < 0.65 ? 5.8 : densityMult > 0.95 ? 2.85 : 3.55;
+  const lotFillProb = densityMult < 0.65 ? 0.52 : densityMult > 0.95 ? 0.96 : 0.80;
   const lotCoords = [];
   for (let gz = 3; gz < MAP_SIZE - 4; gz += lotStride) {
     for (let gx = 3; gx < MAP_SIZE - 4; gx += lotStride) {
@@ -1240,7 +1482,7 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
   }
 
   // Pass 6b: Strict void-elimination sweep on standard/dense maps — guarantees ZERO empty 6x6 city blocks
-  if (densityMult >= 0.85) {
+  if (densityMult >= 0.72) {
     for (let wz = 3; wz <= MAP_SIZE - 9 && props.length < maxPropCap; wz += 2) {
       for (let wx = 3; wx <= MAP_SIZE - 9 && props.length < maxPropCap; wx += 2) {
         if (hasPropInBox(wx, wz, wx + 5, wz + 5)) continue;
@@ -1276,8 +1518,8 @@ function populateRichProps(map, usedCrystals, rng, propOpts = {}) {
     }
   }
 
-  // Pass 6c: Top-up floor for dense megacity skyline richness right up to tightened curbs
-  const fillerTarget = Math.min(maxPropCap, Math.round(4350 * densityMult));
+  // Pass 6c: Top-up floor for megacity skyline richness with ~20% de-cluttered avenues
+  const fillerTarget = Math.min(maxPropCap, Math.round(3950 * densityMult));
   const filler = [...dirtScatterTiles, ...roadsideTiles, ...cliffRimTiles, ...outerRidgeTiles];
   shuffle(filler);
   for (let i = 0; i < filler.length && props.length < fillerTarget; i++) {
@@ -1354,7 +1596,7 @@ function buildBridgeDescriptor(map, id, ax, az, bx, bz, halfWidth = 1.6, preferE
         const kx = clamp(Math.round(ex + ox * step - oz * side), 4, MAP_SIZE - 5);
         const kz = clamp(Math.round(ez + oz * step + ox * side), 4, MAP_SIZE - 5);
         const kIdx = kz * MAP_SIZE + kx;
-        if (walkGrid[kIdx] !== 1 || biomes[kIdx] === BIOME.SEEP) continue;
+        if (walkGrid[kIdx] !== 1 || biomes[kIdx] === BIOME.SEEP || biomes[kIdx] === BIOME.WATER || biomes[kIdx] === BIOME.CLIFF) continue;
         if (tileSet.has(kIdx)) continue;
         if (isInsideSpawnBuildZone(kx, kz, spawns)) continue;
         if (usedCrystalSet && usedCrystalSet.has(kIdx)) continue;
@@ -1546,6 +1788,9 @@ function attachExpansionFeatures(map, rng, usedCrystalSet, extraHints = {}) {
     if (opts.requireAsphalt && biomes[idx] !== BIOME.ASPHALT) return false;
     if (opts.avoidAsphalt && biomes[idx] === BIOME.ASPHALT) return false;
     if (opts.avoidMarsh && biomes[idx] === BIOME.MARSH) return false;
+    if (biomes[idx] === BIOME.WATER || biomes[idx] === BIOME.SEEP || biomes[idx] === BIOME.CLIFF) return false;
+    if (!opts.allowOnFord && biomes[idx] === BIOME.FORD) return false;
+    if (!opts.allowOnRamp && biomes[idx] === BIOME.RAMP) return false;
     if (opts.minHeight !== undefined && heights[idx] < opts.minHeight) return false;
     if (opts.requireFlat && !isFlat3x3(tx, tz)) return false;
 
@@ -1806,6 +2051,104 @@ function attachExpansionFeatures(map, rng, usedCrystalSet, extraHints = {}) {
   map.garrisons = garrisons;
   map.sacredSites = sacredSites;
   map.collapsibleChokes = collapsibleChokes;
+
+  // 9. Wave 2 Environmental Hazards & Interactive Nodes (stealthParks, geoVents, cryoLeaks, streetTransformers)
+  const parkTargets = Array.isArray(extraHints.explicitStealthParks)
+    ? extraHints.explicitStealthParks
+    : pCount >= 4
+      ? [[46, 72], [97, 72], [72, 46], [72, 97]]
+      : [[48, 48], [95, 95], [72, 72]];
+  const stealthParks = [];
+  for (let i = 0; i < parkTargets.length; i++) {
+    const [ptx, ptz] = parkTargets[i];
+    const pt = placeAnchor(ptx, ptz, {
+      minPeerDist: 6.5,
+      reserveRadius: 3.5,
+      avoidAsphalt: true,
+      avoidMarsh: false,
+    });
+    if (pt) {
+      stealthParks.push({
+        id: `stealth_park_${stealthParks.length}`,
+        ...pt,
+        radius: WAVE2_HAZARD_CONFIG.stealthPark.defaultRadius,
+      });
+    }
+  }
+
+  const ventTargets = Array.isArray(extraHints.explicitGeoVents)
+    ? extraHints.explicitGeoVents
+    : pCount >= 4
+      ? [[36, 56], [107, 87], [56, 107], [87, 36]]
+      : [[38, 66], [105, 77], [66, 38], [77, 105]];
+  const geoVents = [];
+  for (let i = 0; i < ventTargets.length; i++) {
+    const [vtx, vtz] = ventTargets[i];
+    const pt = placeAnchor(vtx, vtz, {
+      minPeerDist: 6.5,
+      reserveRadius: 3.0,
+      avoidAsphalt: true,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      geoVents.push({
+        id: `geo_vent_${geoVents.length}`,
+        ...pt,
+        radius: WAVE2_HAZARD_CONFIG.geoVent.defaultRadius,
+      });
+    }
+  }
+
+  const cryoTargets = Array.isArray(extraHints.explicitCryoLeaks)
+    ? extraHints.explicitCryoLeaks
+    : pCount >= 4
+      ? [[60, 42], [83, 101], [42, 83], [101, 60]]
+      : [[54, 88], [89, 55], [72, 36]];
+  const cryoLeaks = [];
+  for (let i = 0; i < cryoTargets.length; i++) {
+    const [ctx2, ctz2] = cryoTargets[i];
+    const pt = placeAnchor(ctx2, ctz2, {
+      minPeerDist: 6.0,
+      reserveRadius: 3.0,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      cryoLeaks.push({
+        id: `cryo_leak_${cryoLeaks.length}`,
+        ...pt,
+        radius: WAVE2_HAZARD_CONFIG.cryoLeak.defaultRadius,
+      });
+    }
+  }
+
+  const transformerTargets = Array.isArray(extraHints.explicitTransformers)
+    ? extraHints.explicitTransformers
+    : pCount >= 4
+      ? [[44, 44], [99, 99], [44, 99], [99, 44], [72, 54], [72, 89]]
+      : [[44, 72], [99, 72], [66, 44], [77, 99]];
+  const streetTransformers = [];
+  for (let i = 0; i < transformerTargets.length; i++) {
+    const [ttx, ttz] = transformerTargets[i];
+    const pt = placeAnchor(ttx, ttz, {
+      minPeerDist: 6.0,
+      reserveRadius: 2.5,
+      requireAsphalt: false,
+      avoidMarsh: true,
+    });
+    if (pt) {
+      streetTransformers.push({
+        id: `transformer_${streetTransformers.length}`,
+        ...pt,
+        radius: WAVE2_HAZARD_CONFIG.streetTransformer.defaultRadius,
+        hp: WAVE2_HAZARD_CONFIG.streetTransformer.hp,
+      });
+    }
+  }
+
+  map.stealthParks = stealthParks;
+  map.geoVents = geoVents;
+  map.cryoLeaks = cryoLeaks;
+  map.streetTransformers = streetTransformers;
 }
 
 export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
@@ -1823,7 +2166,8 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
   }
 
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
-  const expansionMeta = EXPANSION_MAP_BY_ID[id] || null;
+  const expansionMeta = EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || null;
+  const isWave2 = !!WAVE2_MAP_BY_ID[id];
   const reqPlayers = [2, 3, 4, 6].includes(Number(extraOpts?.players))
     ? Number(extraOpts.players)
     : (expansionMeta?.players || null);
@@ -3146,6 +3490,281 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
       { tx: 36, tz: 36 },
       { tx: 107, tz: 107 }
     );
+  } else if (id === 'sunken_harbor') {
+    // Wave 2 Signature 1: Sunken Harbor (2P default, 4P supported) — Flooded coastal bays, bridges & shallow fords
+    theme = 'megacity';
+    baseHeight = 0.24;
+    preserveRoadElevation = true;
+    const pCount = reqPlayers || 2;
+    if (pCount === 2) {
+      spawns = [{ tx: 18, tz: 124 }, { tx: 125, tz: 19 }];
+    } else if (pCount === 4) {
+      spawns = [
+        { tx: 18, tz: 124 },
+        { tx: 125, tz: 19 },
+        { tx: 18, tz: 19 },
+        { tx: 125, tz: 124 },
+      ];
+    } else {
+      spawns = computeRegularSpawns(pCount, 55, 135);
+    }
+
+    for (let i = 0; i < N; i++) {
+      biomes[i] = BIOME.DIRT;
+      moisture[i] = 0.28;
+    }
+    paintRollingHills(heights, biomes, seed, { baseHeight: 0.26, amplitude: 0.44, frequency: 0.036 });
+
+    // Flanking coastal headland plateaus (>= 1.8m) with smooth switchback ramps
+    paintTerracedPlateau(26, 90, 9, 8, 1.98, biomes, heights, walkGrid, buildGrid, seed + 11, spawns);
+    paintTerracedPlateau(117, 53, 9, 8, 1.98, biomes, heights, walkGrid, buildGrid, seed + 17, spawns);
+    paintSwitchbackRamp([[26, 102], [35, 100], [29, 92]], 1.8, 0.26, 1.98, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[117, 41], [108, 43], [114, 51]], 1.8, 0.26, 1.98, biomes, heights, walkGrid, buildGrid);
+
+    // Flooded deep teal-blue harbor channel & twin tidal bays bisecting the port
+    paintWaterStream([[6, 44], [38, 52], [72, 72], [106, 92], [137, 100]], 7.5, 10.5, biomes, heights, moisture, walkGrid, buildGrid, seed + 31);
+    paintWaterBay(48, 58, 12, 10, biomes, heights, moisture, walkGrid, buildGrid, seed + 41);
+    paintWaterBay(95, 86, 12, 10, biomes, heights, moisture, walkGrid, buildGrid, seed + 43);
+    paintWaterBay(72, 72, 14, 11, biomes, heights, moisture, walkGrid, buildGrid, seed + 47);
+
+    // Shallow navigable BIOME.FORD crossings flanking the bridges
+    paintFordCrossing(21, 35, 21, 58, 2.5, biomes, heights, moisture, walkGrid, buildGrid, -0.22);
+    paintFordCrossing(56, 48, 56, 76, 2.5, biomes, heights, moisture, walkGrid, buildGrid, -0.22);
+    paintFordCrossing(88, 68, 88, 96, 2.5, biomes, heights, moisture, walkGrid, buildGrid, -0.22);
+    paintFordCrossing(122, 86, 122, 109, 2.5, biomes, heights, moisture, walkGrid, buildGrid, -0.22);
+
+    // 3 Destructible harbor highway bridges + waterfront boulevards
+    paintAsphaltPolyline([[38, 34], [38, 70]], 1.35, biomes, heights, walkGrid, buildGrid, 0.30);
+    paintAsphaltPolyline([[72, 50], [72, 94]], 1.45, biomes, heights, walkGrid, buildGrid, 0.30);
+    paintAsphaltPolyline([[106, 74], [106, 110]], 1.35, biomes, heights, walkGrid, buildGrid, 0.30);
+    paintAsphaltPolyline([[18, 108], [38, 108], [72, 94], [106, 110], [125, 110]], 1.1, biomes, heights, walkGrid, buildGrid, 0.26);
+    paintAsphaltPolyline([[18, 34], [38, 34], [72, 50], [106, 34], [125, 34]], 1.1, biomes, heights, walkGrid, buildGrid, 0.26);
+    for (const s of spawns) {
+      const targetZ = s.tz > 72 ? 108 : 34;
+      paintAsphaltPolyline([[s.tx, s.tz], [s.tx, targetZ]], 1.1, biomes, heights, walkGrid, buildGrid, 0.24);
+    }
+
+    seepNodes.push(
+      { tx: 42, tz: 88, variant: 2 },
+      { tx: 101, tz: 55, variant: 2 },
+      { tx: 30, tz: 112, variant: 1 },
+      { tx: 113, tz: 31, variant: 1 },
+      { tx: 60, tz: 104, variant: 1 },
+      { tx: 83, tz: 39, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 38, tz: 74 },
+      { tx: 106, tz: 70 },
+      { tx: 72, tz: 46 },
+      { tx: 72, tz: 98 },
+      { tx: 28, tz: 66 },
+      { tx: 115, tz: 77 }
+    );
+    roadGridLines = [24, 48, 96, 120];
+    expansionHints.explicitBridges = [
+      [38, 42, 38, 62, 1.6],
+      [72, 58, 72, 86, 1.6],
+      [106, 82, 106, 102, 1.6],
+    ];
+    expansionHints.explicitTransformers = [[38, 76], [106, 68], [72, 48], [72, 96]];
+    expansionHints.explicitStealthParks = [[50, 98], [93, 45], [26, 76]];
+  } else if (id === 'terrace_mesa') {
+    // Wave 2 Signature 2: Terrace Mesa (2P default, 4P supported) — Multi-tier plateaus + switchback ramps + geo-vents
+    theme = 'wasteland';
+    baseHeight = 0.28;
+    preserveRoadElevation = true;
+    const pCount = reqPlayers || 2;
+    if (pCount === 2) {
+      spawns = [{ tx: 16, tz: 127 }, { tx: 127, tz: 16 }];
+    } else if (pCount === 4) {
+      spawns = [
+        { tx: 18, tz: 125 },
+        { tx: 125, tz: 18 },
+        { tx: 18, tz: 18 },
+        { tx: 125, tz: 125 },
+      ];
+    } else {
+      spawns = computeRegularSpawns(pCount, 56, 135);
+    }
+
+    for (let i = 0; i < N; i++) {
+      biomes[i] = BIOME.DIRT;
+      moisture[i] = 0.14;
+    }
+    paintRollingHills(heights, biomes, seed, { baseHeight: 0.28, amplitude: 0.45, frequency: 0.038 });
+
+    // Canyon oasis water stream + shallow fords in outer NW/SE flanks
+    paintWaterStream([[12, 66], [24, 74], [32, 82]], 2.6, 4.6, biomes, heights, moisture, walkGrid, buildGrid, seed + 13);
+    paintWaterStream([[131, 77], [119, 69], [111, 61]], 2.6, 4.6, biomes, heights, moisture, walkGrid, buildGrid, seed + 19);
+    paintFordCrossing(18, 66, 26, 78, 2.2, biomes, heights, moisture, walkGrid, buildGrid, -0.20);
+    paintFordCrossing(125, 77, 117, 65, 2.2, biomes, heights, moisture, walkGrid, buildGrid, -0.20);
+
+    // Multi-tier buildable plateaus (>= 1.8m)
+    paintTerracedPlateau(72, 72, 22, 22, 2.05, biomes, heights, walkGrid, buildGrid, seed + 23, spawns);
+    paintTerracedPlateau(72, 72, 11, 11, 2.95, biomes, heights, walkGrid, buildGrid, seed + 29, spawns);
+    paintTerracedPlateau(38, 46, 12, 11, 2.15, biomes, heights, walkGrid, buildGrid, seed + 37, spawns);
+    paintTerracedPlateau(106, 98, 12, 11, 2.15, biomes, heights, walkGrid, buildGrid, seed + 41, spawns);
+
+    // Smooth driveable switchback ramps (BIOME.RAMP) climbing Tier 1 -> Tier 2 -> Tier 3
+    paintSwitchbackRamp([[42, 88], [52, 92], [55, 80]], 2.1, 0.28, 2.05, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[102, 56], [92, 52], [89, 64]], 2.1, 0.28, 2.05, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[56, 62], [60, 56], [66, 64]], 1.9, 2.05, 2.95, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[88, 82], [84, 88], [78, 80]], 1.9, 2.05, 2.95, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[24, 58], [32, 62], [35, 51]], 1.9, 0.28, 2.15, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[120, 86], [112, 82], [109, 93]], 1.9, 0.28, 2.15, biomes, heights, walkGrid, buildGrid);
+
+    // Connecting valley highways to switchback bases
+    paintAsphaltPolyline([[24, 120], [42, 88]], 1.1, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[120, 24], [102, 56]], 1.1, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[24, 112], [24, 58]], 1.05, biomes, heights, walkGrid, buildGrid, 0.28);
+    paintAsphaltPolyline([[120, 32], [120, 86]], 1.05, biomes, heights, walkGrid, buildGrid, 0.28);
+
+    seepNodes.push(
+      { tx: 72, tz: 72, variant: 3 },
+      { tx: 38, tz: 46, variant: 2 },
+      { tx: 106, tz: 98, variant: 2 },
+      { tx: 46, tz: 106, variant: 1 },
+      { tx: 97, tz: 37, variant: 1 },
+      { tx: 60, tz: 120, variant: 1 },
+      { tx: 83, tz: 23, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 58, tz: 72 },
+      { tx: 86, tz: 72 },
+      { tx: 38, tz: 88 },
+      { tx: 106, tz: 56 },
+      { tx: 54, tz: 34 },
+      { tx: 89, tz: 109 }
+    );
+    roadGridLines = [22, 122];
+    expansionHints.explicitGeoVents = [[72, 64], [72, 80], [38, 40], [106, 104], [48, 104]];
+    expansionHints.explicitSacred = [[72, 66], [66, 77], [78, 77]];
+    expansionHints.sacredMinHeight = 1.85;
+  } else if (id === 'neon_undercity') {
+    // Wave 2 Signature 3: Neon Undercity (4P default, 2P supported) — Cyberpunk avenues + stealth bio-parks + street transformers
+    theme = 'megacity';
+    baseHeight = 0.20;
+    preserveRoadElevation = true;
+    const pCount = reqPlayers || 4;
+    if (pCount === 2) {
+      spawns = [{ tx: 18, tz: 125 }, { tx: 125, tz: 18 }];
+    } else {
+      spawns = [
+        { tx: 18, tz: 125 },
+        { tx: 125, tz: 18 },
+        { tx: 18, tz: 18 },
+        { tx: 125, tz: 125 },
+      ];
+    }
+
+    for (let i = 0; i < N; i++) {
+      biomes[i] = BIOME.DIRT;
+      moisture[i] = 0.18;
+    }
+    paintRollingHills(heights, biomes, seed, { baseHeight: 0.20, amplitude: 0.22, frequency: 0.04 });
+
+    // Central elevated Sky-Plaza terrace (>= 1.8m) with 4 switchback ramps
+    paintTerracedPlateau(72, 72, 16, 16, 1.95, biomes, heights, walkGrid, buildGrid, seed + 17, spawns);
+    paintSwitchbackRamp([[72, 48], [64, 51], [68, 59]], 1.9, 0.20, 1.95, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[72, 96], [80, 93], [76, 85]], 1.9, 0.20, 1.95, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[48, 72], [51, 80], [59, 76]], 1.9, 0.20, 1.95, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[96, 72], [93, 64], [85, 68]], 1.9, 0.20, 1.95, biomes, heights, walkGrid, buildGrid);
+
+    // Urban cooling canals (BIOME.WATER) with shallow maintenance fords & highway bridges
+    paintWaterStream([[40, 26], [40, 56]], 2.6, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 51);
+    paintWaterStream([[103, 88], [103, 118]], 2.6, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 53);
+    paintFordCrossing(36, 36, 44, 36, 2.2, biomes, heights, moisture, walkGrid, buildGrid, -0.20);
+    paintFordCrossing(99, 108, 107, 108, 2.2, biomes, heights, moisture, walkGrid, buildGrid, -0.20);
+
+    // Wide cyberpunk boulevard grid & outer ring
+    paintAsphaltPolyline([[32, 48], [48, 48]], 1.25, biomes, heights, walkGrid, buildGrid, 0.22);
+    paintAsphaltPolyline([[96, 96], [112, 96]], 1.25, biomes, heights, walkGrid, buildGrid, 0.22);
+    paintRingRoad(72, 72, 42, 1.15, 24, biomes, heights, walkGrid, buildGrid, 0.20);
+    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0);
+
+    seepNodes.push(
+      { tx: 72, tz: 72, variant: 3 },
+      { tx: 54, tz: 54, variant: 2 },
+      { tx: 89, tz: 89, variant: 2 },
+      { tx: 54, tz: 89, variant: 1 },
+      { tx: 89, tz: 54, variant: 1 },
+      { tx: 28, tz: 72, variant: 1 },
+      { tx: 115, tz: 72, variant: 1 }
+    );
+    salvageNodes.push(
+      { tx: 46, tz: 96 },
+      { tx: 97, tz: 46 },
+      { tx: 30, tz: 72 },
+      { tx: 113, tz: 72 },
+      { tx: 72, tz: 30 },
+      { tx: 72, tz: 113 }
+    );
+    roadGridLines = [24, 48, 96, 120];
+    expansionHints.explicitBridges = [
+      [34, 48, 46, 48, 1.5],
+      [98, 96, 110, 96, 1.5],
+    ];
+    expansionHints.explicitStealthParks = [[34, 88], [109, 55], [55, 34], [88, 109], [72, 72]];
+    expansionHints.explicitTransformers = [[48, 48], [96, 96], [48, 96], [96, 48], [72, 46], [72, 98]];
+  } else if (id === 'nomad_badlands') {
+    // Wave 2 Signature 4: Nomad Badlands (6P default, 3P supported) — Badlands mesas + cryo leaks + broad armor dunes
+    theme = 'wasteland';
+    baseHeight = 0.28;
+    preserveRoadElevation = true;
+    const pCount = reqPlayers || 6;
+    spawns = computeRegularSpawns(pCount, 56, 150);
+
+    for (let i = 0; i < N; i++) {
+      biomes[i] = BIOME.DIRT;
+      moisture[i] = 0.12;
+    }
+    paintRollingHills(heights, biomes, seed, { baseHeight: 0.30, amplitude: 0.48, frequency: 0.030, duneWeight: 0.55, duneAngle: 0.58 });
+
+    // Badlands oasis channel & shallow fords in mid-outer sector
+    paintWaterStream([[26, 92], [38, 72], [26, 52]], 2.5, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 71);
+    paintWaterStream([[117, 52], [105, 72], [117, 92]], 2.5, 4.4, biomes, heights, moisture, walkGrid, buildGrid, seed + 73);
+    paintFordCrossing(28, 72, 42, 72, 2.4, biomes, heights, moisture, walkGrid, buildGrid, -0.18);
+    paintFordCrossing(101, 72, 115, 72, 2.4, biomes, heights, moisture, walkGrid, buildGrid, -0.18);
+    paintFordCrossing(68, 30, 76, 30, 2.2, biomes, heights, moisture, walkGrid, buildGrid, -0.18);
+
+    // Central high badlands mesa + 3 flanking terraced mesas (>= 1.8m) with smooth switchback ramps
+    paintTerracedPlateau(72, 72, 13, 13, 2.25, biomes, heights, walkGrid, buildGrid, seed + 83, spawns);
+    paintSwitchbackRamp([[54, 76], [56, 66], [62, 70]], 1.9, 0.35, 2.25, biomes, heights, walkGrid, buildGrid);
+    paintSwitchbackRamp([[90, 68], [88, 78], [82, 74]], 1.9, 0.35, 2.25, biomes, heights, walkGrid, buildGrid);
+
+    for (const deg of [30, 150, 270]) {
+      const rad = (deg * Math.PI) / 180;
+      const mx = Math.round(72 + Math.cos(rad) * 32);
+      const mz = Math.round(72 + Math.sin(rad) * 32);
+      paintTerracedPlateau(mx, mz, 9, 9, 2.05, biomes, heights, walkGrid, buildGrid, seed + deg, spawns);
+      const rx0 = Math.round(72 + Math.cos(rad) * 44);
+      const rz0 = Math.round(72 + Math.sin(rad) * 44);
+      const rxMid = Math.round(rx0 - Math.sin(rad) * 6);
+      const rzMid = Math.round(rz0 + Math.cos(rad) * 6);
+      const rxTop = Math.round(72 + Math.cos(rad) * 36);
+      const rzTop = Math.round(72 + Math.sin(rad) * 36);
+      paintSwitchbackRamp([[rx0, rz0], [rxMid, rzMid], [rxTop, rzTop]], 1.8, 0.32, 2.05, biomes, heights, walkGrid, buildGrid);
+    }
+
+    // Broad outer armor ring road + spokes
+    paintRingRoad(72, 72, 48, 1.15, 24, biomes, heights, walkGrid, buildGrid, null);
+    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0);
+
+    for (let i = 0; i < 6; i++) {
+      const rad = ((i * 60) * Math.PI) / 180;
+      seepNodes.push({
+        tx: clamp(Math.round(72 + Math.cos(rad) * 26), 10, MAP_SIZE - 11),
+        tz: clamp(Math.round(72 + Math.sin(rad) * 26), 10, MAP_SIZE - 11),
+        variant: i % 2 === 0 ? 2 : 1,
+      });
+      salvageNodes.push({
+        tx: clamp(Math.round(72 + Math.cos(rad) * (i % 2 === 0 ? 46 : 36)), 12, MAP_SIZE - 13),
+        tz: clamp(Math.round(72 + Math.sin(rad) * (i % 2 === 0 ? 46 : 36)), 12, MAP_SIZE - 13),
+      });
+    }
+    roadGridLines = [26, 118];
+    expansionHints.explicitCryoLeaks = [[50, 50], [93, 93], [50, 93], [93, 50], [72, 42]];
+    expansionHints.explicitGeoVents = [[72, 72], [44, 72], [99, 72]];
   }
 
   const starterClusters = isLegacy2P
@@ -3164,7 +3783,8 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
 
   if (!isLegacy2P) {
     for (const c of starterClusters) {
-      ensureCrystalPocketWalkable(c.tx, c.tz, 4.8, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
+      const ch = heights[c.tz * MAP_SIZE + c.tx];
+      ensureCrystalPocketWalkable(c.tx, c.tz, 4.8, biomes, heights, walkGrid, buildGrid, spawns, ch > 0.25 ? ch : 0.16);
     }
     for (const node of seepNodes) {
       const pocketH = heights[node.tz * MAP_SIZE + node.tx] > -0.2 ? heights[node.tz * MAP_SIZE + node.tx] : 0.16;
@@ -3182,6 +3802,7 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
     theme,
     isProcedural: false,
     expansion: !!expansionMeta,
+    wave2: isWave2,
     terrainFeatures: expansionMeta?.terrainFeatures ? { ...expansionMeta.terrainFeatures } : {},
     forceNight: !!expansionMeta?.terrainFeatures?.forceNight,
     neonRain: !!expansionMeta?.terrainFeatures?.neonRain,
@@ -3241,6 +3862,10 @@ export function generateMap(mapId = 'rustbasin', customSeed, procOpts = null) {
     getHeightAt(wx, wz) {
       return this.getHeightAtWorld(wx, wz);
     },
+    getBiomeAtWorld(wx, wz) {
+      const { tx, tz } = this.worldToTile(wx, wz);
+      return biomes[tz * MAP_SIZE + tx];
+    },
     sculptCrater(wx, wz, radius = 3.0, depth = 1.15) {
       return sculptCraterOnMap(this, wx, wz, radius, depth);
     },
@@ -3286,9 +3911,9 @@ const PROC_RESOURCE_PRESETS = {
 };
 
 const PROC_DENSITY_PRESETS = {
-  sparse: 0.55,
-  standard: 1.0,
-  dense: 1.14,
+  sparse: 0.48,
+  standard: 0.80,
+  dense: 1.08,
 };
 
 /**
@@ -3581,6 +4206,10 @@ export function generateProceduralMap(procOpts = {}) {
     getHeightAt(wx, wz) {
       return this.getHeightAtWorld(wx, wz);
     },
+    getBiomeAtWorld(wx, wz) {
+      const { tx, tz } = this.worldToTile(wx, wz);
+      return biomes[tz * MAP_SIZE + tx];
+    },
     sculptCrater(wx, wz, radius = 3.0, depth = 1.15) {
       return sculptCraterOnMap(this, wx, wz, radius, depth);
     },
@@ -3712,6 +4341,27 @@ export function buildTerrainMesh(map) {
         er = 0.25;
         eg = 0.75 + band * 0.3;
         eb = 0.18;
+      } else if (biome === BIOME.WATER) {
+        // Rich deep teal-blue coastal bay & canal water
+        const wave = fbm2D(tx * 0.14, tz * 0.14, map.seed + 409);
+        r = lerp(0.04, 0.10, wave) + band * 0.16;
+        g = lerp(0.24, 0.42, wave) + band * 0.22;
+        b = lerp(0.38, 0.56, wave) + band * 0.26;
+        eg = 0.03 * wave;
+        eb = 0.08 * wave;
+      } else if (biome === BIOME.FORD) {
+        // Shallow turquoise-slate crossing bed
+        const ripple = fbm2D(tx * 0.22, tz * 0.22, map.seed + 521);
+        r = lerp(0.22, 0.33, ripple) + band * 0.20;
+        g = lerp(0.45, 0.56, ripple) + band * 0.22;
+        b = lerp(0.48, 0.58, ripple) + band * 0.22;
+        eb = 0.03;
+      } else if (biome === BIOME.RAMP) {
+        // Grooved driveable switchback ramp surface
+        const tread = ((tx + tz) % 2 === 0) ? 0.025 : -0.015;
+        r = 0.42 + band * 0.20 + tread;
+        g = 0.44 + band * 0.20 + tread;
+        b = 0.48 + band * 0.20 + tread;
       } else {
         r = PALETTE.terrain.cliff[0] + band * 0.4;
         g = PALETTE.terrain.cliff[1] + band * 0.35;
@@ -3722,7 +4372,17 @@ export function buildTerrainMesh(map) {
       tileG[idx] = clamp(g, 0, 1);
       tileB[idx] = clamp(b, 0, 1);
       tileEmissive[idx] = Math.max(er, eg, eb);
-      tileSpec[idx] = biome === BIOME.CLIFF ? 0.48 : biome === BIOME.SEEP ? 0.1 : 0.22;
+      tileSpec[idx] = biome === BIOME.WATER
+        ? 0.65
+        : biome === BIOME.CLIFF
+          ? 0.48
+          : biome === BIOME.FORD
+            ? 0.38
+            : biome === BIOME.RAMP
+              ? 0.26
+              : biome === BIOME.SEEP
+                ? 0.1
+                : 0.22;
     }
   }
 

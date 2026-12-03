@@ -10,6 +10,33 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { BUILDINGS } from './config.js';
+import { BIOME } from './mapGen.js';
+
+const GROUND_STEP_THRESHOLD = 1.45;
+
+function normalizeMovementClass(movementClass) {
+  if (movementClass === 'hover' || movementClass === 'air') return movementClass;
+  return 'ground';
+}
+
+function resolvePathOptions(teamAllianceOrOptions = -1, movementClassArg = 'ground') {
+  if (teamAllianceOrOptions && typeof teamAllianceOrOptions === 'object') {
+    return {
+      teamAlliance: teamAllianceOrOptions.teamAlliance ?? -1,
+      movementClass: normalizeMovementClass(teamAllianceOrOptions.movementClass ?? movementClassArg),
+    };
+  }
+  if (typeof teamAllianceOrOptions === 'string') {
+    return {
+      teamAlliance: -1,
+      movementClass: normalizeMovementClass(teamAllianceOrOptions),
+    };
+  }
+  return {
+    teamAlliance: typeof teamAllianceOrOptions === 'number' ? teamAllianceOrOptions : -1,
+    movementClass: normalizeMovementClass(movementClassArg),
+  };
+}
 
 const SQRT2 = Math.SQRT2;
 const OCTILE_D = SQRT2 - 2.0;
@@ -169,27 +196,58 @@ export class Pathfinder {
     }
   }
 
-  isTileWalkable(tx, tz, teamAlliance = -1) {
-    if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) return false;
-    const idx = tz * MAP_SIZE + tx;
-    if (this.map.walkGrid[idx] !== 1 || this.buildingGrid[idx] !== 0 || this.propGrid[idx] !== 0) return false;
-    const gateTeam = this.gateTeamGrid[idx];
-    if (gateTeam >= 0 && gateTeam !== teamAlliance) return false;
-    return true;
+  getBiomeAtWorld(wx, wz) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !this.map?.biomes) return BIOME.DIRT;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    return this.map.biomes[tz * MAP_SIZE + tx];
   }
 
-  isWorldWalkable(wx, wz, teamAlliance = -1) {
+  canStepBetweenTiles(ax, az, bx, bz, movementClass = 'ground') {
+    if (movementClass !== 'ground') return true;
+    if (!this.map?.heights || !this.map?.biomes) return true;
+    const idxA = az * MAP_SIZE + ax;
+    const idxB = bz * MAP_SIZE + bx;
+    const bA = this.map.biomes[idxA];
+    const bB = this.map.biomes[idxB];
+    if (bA === BIOME.RAMP || bB === BIOME.RAMP) return true;
+    return Math.abs(this.map.heights[idxA] - this.map.heights[idxB]) <= GROUND_STEP_THRESHOLD;
+  }
+
+  isTileWalkable(tx, tz, teamAllianceOrOptions = -1, movementClassArg = 'ground') {
+    if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) return false;
+    const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    if (movementClass === 'air') return true;
+
+    const idx = tz * MAP_SIZE + tx;
+    if (this.buildingGrid[idx] !== 0 || this.propGrid[idx] !== 0) return false;
+    const gateTeam = this.gateTeamGrid[idx];
+    if (gateTeam >= 0 && gateTeam !== teamAlliance) return false;
+
+    const biome = this.map.biomes ? this.map.biomes[idx] : BIOME.DIRT;
+    if (movementClass === 'hover') {
+      if (biome === BIOME.CLIFF) return false;
+      if (biome === BIOME.WATER || biome === BIOME.SEEP || biome === BIOME.FORD || biome === BIOME.RAMP) return true;
+      return this.map.walkGrid[idx] === 1;
+    }
+
+    // Ground units: blocked by CLIFF, SEEP, WATER; allowed on FORD, RAMP, and walkable land
+    if (biome === BIOME.CLIFF || biome === BIOME.SEEP || biome === BIOME.WATER) return false;
+    return this.map.walkGrid[idx] === 1;
+  }
+
+  isWorldWalkable(wx, wz, teamAllianceOrOptions = -1, movementClassArg = 'ground') {
     if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
     if (wx < 0 || wx >= WORLD_SIZE || wz < 0 || wz >= WORLD_SIZE) return false;
     const tx = Math.floor(wx / TILE_SIZE);
     const tz = Math.floor(wz / TILE_SIZE);
-    return this.isTileWalkable(tx, tz, teamAlliance);
+    return this.isTileWalkable(tx, tz, teamAllianceOrOptions, movementClassArg);
   }
 
-  findNearestWalkable(tx, tz, maxRadius = 14, preferTowardsX = tx, preferTowardsZ = tz, teamAlliance = -1) {
+  findNearestWalkable(tx, tz, maxRadius = 14, preferTowardsX = tx, preferTowardsZ = tz, teamAllianceOrOptions = -1, movementClassArg = 'ground') {
     const cx = clamp(tx, 0, MAP_SIZE - 1);
     const cz = clamp(tz, 0, MAP_SIZE - 1);
-    if (this.isTileWalkable(cx, cz, teamAlliance)) return { tx: cx, tz: cz };
+    if (this.isTileWalkable(cx, cz, teamAllianceOrOptions, movementClassArg)) return { tx: cx, tz: cz };
 
     let best = null;
     let bestScore = Infinity;
@@ -200,7 +258,7 @@ export class Pathfinder {
           if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
           const nx = cx + dx;
           const nz = cz + dz;
-          if (!this.isTileWalkable(nx, nz, teamAlliance)) continue;
+          if (!this.isTileWalkable(nx, nz, teamAllianceOrOptions, movementClassArg)) continue;
           const dGoal = Math.hypot(nx - cx, nz - cz);
           const dStart = Math.hypot(nx - preferTowardsX, nz - preferTowardsZ);
           const score = dGoal + dStart * 0.05;
@@ -216,9 +274,14 @@ export class Pathfinder {
   }
 
   /**
-   * Supercover grid line-of-sight check that also blocks diagonal corner cuts.
+   * Supercover grid line-of-sight check that also blocks diagonal corner cuts and steep steps.
    */
-  hasLineOfSight(x0, z0, x1, z1, teamAlliance = -1) {
+  hasLineOfSight(x0, z0, x1, z1, teamAllianceOrOptions = -1, movementClassArg = 'ground') {
+    const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    if (movementClass === 'air') {
+      return x0 >= 0 && x0 < MAP_SIZE && z0 >= 0 && z0 < MAP_SIZE && x1 >= 0 && x1 < MAP_SIZE && z1 >= 0 && z1 < MAP_SIZE;
+    }
+
     let cx = x0;
     let cz = z0;
     const dx = Math.abs(x1 - x0);
@@ -228,7 +291,7 @@ export class Pathfinder {
     let err = dx - dz;
 
     while (true) {
-      if (!this.isTileWalkable(cx, cz, teamAlliance)) return false;
+      if (!this.isTileWalkable(cx, cz, teamAlliance, movementClass)) return false;
       if (cx === x1 && cz === z1) return true;
       const e2 = 2 * err;
       let steppedX = false;
@@ -247,27 +310,40 @@ export class Pathfinder {
       }
       // Check both orthogonal corners on diagonal or simultaneous steps
       if (steppedX && steppedZ) {
-        if (!this.isTileWalkable(cx + sx, cz, teamAlliance) || !this.isTileWalkable(cx, cz + sz, teamAlliance)) {
+        if (
+          !this.isTileWalkable(cx + sx, cz, teamAlliance, movementClass) ||
+          !this.isTileWalkable(cx, cz + sz, teamAlliance, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz, cx + sx, cz, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz, cx, cz + sz, movementClass) ||
+          !this.canStepBetweenTiles(cx + sx, cz, nx, nz, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz + sz, nx, nz, movementClass)
+        ) {
           return false;
         }
-      } else if (steppedX && !this.isTileWalkable(nx, cz, teamAlliance)) {
-        return false;
-      } else if (steppedZ && !this.isTileWalkable(cx, nz, teamAlliance)) {
-        return false;
+      } else if (steppedX) {
+        if (!this.isTileWalkable(nx, cz, teamAlliance, movementClass) || !this.canStepBetweenTiles(cx, cz, nx, cz, movementClass)) {
+          return false;
+        }
+      } else if (steppedZ) {
+        if (!this.isTileWalkable(cx, nz, teamAlliance, movementClass) || !this.canStepBetweenTiles(cx, cz, cx, nz, movementClass)) {
+          return false;
+        }
       }
       cx = nx;
       cz = nz;
     }
   }
 
-  smoothTilePath(tilePath, teamAlliance = -1) {
+  smoothTilePath(tilePath, teamAllianceOrOptions = -1, movementClassArg = 'ground') {
     if (!tilePath || tilePath.length <= 2) return tilePath;
+    const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    if (movementClass === 'air') return [tilePath[0], tilePath[tilePath.length - 1]];
     const out = [tilePath[0]];
     let anchor = 0;
     while (anchor < tilePath.length - 1) {
       let farthest = anchor + 1;
       for (let probe = tilePath.length - 1; probe > anchor + 1; probe--) {
-        if (this.hasLineOfSight(tilePath[anchor].tx, tilePath[anchor].tz, tilePath[probe].tx, tilePath[probe].tz, teamAlliance)) {
+        if (this.hasLineOfSight(tilePath[anchor].tx, tilePath[anchor].tz, tilePath[probe].tx, tilePath[probe].tz, teamAlliance, movementClass)) {
           farthest = probe;
           break;
         }
@@ -280,25 +356,32 @@ export class Pathfinder {
 
   /**
    * Computes a tile path [{tx, tz}, ...] from (startTx, startTz) to (goalTx, goalTz).
+   * Supports options.movementClass = 'ground' | 'hover' | 'air'.
    * Returns [] if unreachable.
    */
   findPath(startTx, startTz, goalTx, goalTz, options = {}) {
-    const smooth = options.smooth !== false;
-    const teamAlliance = typeof options === 'number' ? options : (options.teamAlliance ?? -1);
+    const smooth = typeof options === 'object' ? options.smooth !== false : true;
+    const allowPartial = typeof options === 'object' ? !!options.allowPartial : false;
+    const { teamAlliance, movementClass } = resolvePathOptions(options);
     let sx = clamp(Math.round(startTx), 0, MAP_SIZE - 1);
     let sz = clamp(Math.round(startTz), 0, MAP_SIZE - 1);
     let gx = clamp(Math.round(goalTx), 0, MAP_SIZE - 1);
     let gz = clamp(Math.round(goalTz), 0, MAP_SIZE - 1);
 
-    if (!this.isTileWalkable(sx, sz, teamAlliance)) {
-      const nearestStart = this.findNearestWalkable(sx, sz, 6, gx, gz, teamAlliance);
+    if (movementClass === 'air') {
+      if (sx === gx && sz === gz) return [{ tx: gx, tz: gz }];
+      return [{ tx: sx, tz: sz }, { tx: gx, tz: gz }];
+    }
+
+    if (!this.isTileWalkable(sx, sz, teamAlliance, movementClass)) {
+      const nearestStart = this.findNearestWalkable(sx, sz, 6, gx, gz, teamAlliance, movementClass);
       if (!nearestStart) return [];
       sx = nearestStart.tx;
       sz = nearestStart.tz;
     }
 
-    if (!this.isTileWalkable(gx, gz, teamAlliance)) {
-      const nearestGoal = this.findNearestWalkable(gx, gz, 14, sx, sz, teamAlliance);
+    if (!this.isTileWalkable(gx, gz, teamAlliance, movementClass)) {
+      const nearestGoal = this.findNearestWalkable(gx, gz, 14, sx, sz, teamAlliance, movementClass);
       if (!nearestGoal) return [];
       gx = nearestGoal.tx;
       gz = nearestGoal.tz;
@@ -353,16 +436,25 @@ export class Pathfinder {
         const nIdx = nz * MAP_SIZE + nx;
         if (this._closedStamp[nIdx] === stamp) continue;
 
-        if (!this.isTileWalkable(nx, nz, teamAlliance)) continue;
+        if (!this.isTileWalkable(nx, nz, teamAlliance, movementClass)) continue;
+        if (!this.canStepBetweenTiles(cx, cz, nx, nz, movementClass)) continue;
 
         // Prevent diagonal corner cutting
         if (isDiag) {
-          if (!this.isTileWalkable(cx + dx, cz, teamAlliance) || !this.isTileWalkable(cx, cz + dz, teamAlliance)) {
+          if (
+            !this.isTileWalkable(cx + dx, cz, teamAlliance, movementClass) ||
+            !this.isTileWalkable(cx, cz + dz, teamAlliance, movementClass) ||
+            !this.canStepBetweenTiles(cx, cz, cx + dx, cz, movementClass) ||
+            !this.canStepBetweenTiles(cx, cz, cx, cz + dz, movementClass)
+          ) {
             continue;
           }
         }
 
-        const tentativeG = curG + cost;
+        const stepCost = (movementClass === 'ground' && this.map.biomes && this.map.biomes[nIdx] === BIOME.FORD)
+          ? cost * 1.25
+          : cost;
+        const tentativeG = curG + stepCost;
         if (this._openStamp[nIdx] !== stamp || tentativeG < this._gScore[nIdx]) {
           this._cameFrom[nIdx] = curIdx;
           this._gScore[nIdx] = tentativeG;
@@ -377,7 +469,7 @@ export class Pathfinder {
       }
     }
 
-    const endIdx = found ? goalIdx : (options.allowPartial ? closestIdx : -1);
+    const endIdx = found ? goalIdx : (allowPartial ? closestIdx : -1);
     if (endIdx < 0 || endIdx === startIdx) return [];
 
     const reversed = [];
@@ -391,7 +483,7 @@ export class Pathfinder {
     reversed.push({ tx: sx, tz: sz });
     reversed.reverse();
 
-    return smooth ? this.smoothTilePath(reversed, teamAlliance) : reversed;
+    return smooth ? this.smoothTilePath(reversed, teamAlliance, movementClass) : reversed;
   }
 
   /**
@@ -409,10 +501,10 @@ export class Pathfinder {
     }
 
     // If the final goal tile was directly walkable, snap final waypoint to exact requested world coords
-    const teamAlliance = typeof options === 'number' ? options : (options.teamAlliance ?? -1);
+    const { teamAlliance, movementClass } = resolvePathOptions(options);
     if (tilePath.length > 0) {
       const last = tilePath[tilePath.length - 1];
-      if (last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkable(wx1, wz1, teamAlliance)) {
+      if (last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkable(wx1, wz1, teamAlliance, movementClass)) {
         if (waypoints.length === 0) {
           waypoints.push({ x: clamp(wx1, 1, WORLD_SIZE - 1), z: clamp(wz1, 1, WORLD_SIZE - 1) });
         } else {
