@@ -1,0 +1,229 @@
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyAmbient;
+uniform vec3 uShadowTint;
+uniform vec3 uInkColor;
+uniform vec3 uFogExploredTint;
+uniform vec3 uHazeColor;
+uniform vec3 uCameraPos;
+uniform mat4 uLightViewProj;
+uniform sampler2D uShadowMap;
+uniform sampler2D uHatchTex;
+uniform sampler2D uFogTex;
+uniform sampler2D uPanelInkTex;
+uniform sampler2D uCityGlowTex;
+uniform float uMapWorldSize;
+uniform float uIgnoreFog;
+uniform float uTime;
+uniform float uShadowEnabled;
+uniform float uWeatherSnow;
+uniform float uWeatherWetness;
+uniform float uWeatherNight;
+uniform float uWeatherLightning;
+uniform float uDisasterReentry;
+uniform float uIonStorm;
+uniform float uAcidLevelOffset;
+
+uniform int uPointLightCount;
+uniform vec4 uPointLightPosRad[24];
+uniform vec4 uPointLightColor[24];
+
+float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {
+  if (uShadowEnabled < 0.5) return 1.0;
+  float ndotl = max(dot(worldNormal, normalize(uSunDir)), 0.0);
+  vec3 offsetPos = worldPos + worldNormal * (0.045 + 0.075 * (1.0 - ndotl));
+  vec4 lightClip = uLightViewProj * vec4(offsetPos, 1.0);
+  vec3 proj = lightClip.xyz / max(lightClip.w, 0.0001);
+  vec3 uvDepth = proj * 0.5 + 0.5;
+
+  if (uvDepth.x <= 0.002 || uvDepth.x >= 0.998 ||
+      uvDepth.y <= 0.002 || uvDepth.y >= 0.998 ||
+      uvDepth.z >= 0.999) {
+    return 1.0;
+  }
+
+  vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+  float bias = 0.0014 + 0.0028 * (1.0 - ndotl);
+  float shadow = 0.0;
+
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      float closest = texture(uShadowMap, uvDepth.xy + vec2(float(x), float(y)) * texel).r;
+      shadow += (uvDepth.z - bias <= closest) ? 1.0 : 0.0;
+    }
+  }
+  return shadow / 9.0;
+}
+
+vec2 sampleFogMasks(vec3 worldPos) {
+  if (uIgnoreFog > 0.5) {
+    return vec2(1.0, 1.0);
+  }
+  vec2 uv = clamp(worldPos.xz / uMapWorldSize, 0.001, 0.999);
+  float f = texture(uFogTex, uv).r;
+  float explored = smoothstep(0.12, 0.36, f);
+  float visible = smoothstep(0.62, 0.86, f);
+  return vec2(explored, visible);
+}
+
+vec3 applyExploredTwilight(vec3 color, float visibleMask) {
+  float lum = dot(color, vec3(0.299, 0.587, 0.114));
+  vec3 twilight = mix(vec3(lum) * uFogExploredTint * 2.4, uFogExploredTint * 1.15 + color * 0.24, 0.45);
+  return mix(twilight, color, visibleMask);
+}
+
+vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos) {
+  float dist = length(viewPos);
+  float mist = smoothstep(52.0, 126.0, dist) * 0.42;
+  vec3 hazeCol = uHazeColor;
+  if (uDisasterReentry > 0.001) {
+    hazeCol = mix(hazeCol, vec3(0.95, 0.34, 0.14), clamp(uDisasterReentry * 0.65, 0.0, 0.85));
+  }
+  if (uIonStorm > 0.001) {
+    hazeCol = mix(hazeCol, vec3(0.32, 0.18, 0.56), clamp(uIonStorm * 0.65, 0.0, 0.85));
+  }
+  return mix(color, hazeCol, mist);
+}
+
+vec3 sampleFogCloud(vec3 worldPos, out vec3 cloudEmissive) {
+  vec3 rayDir = worldPos - uCameraPos;
+  vec2 cloudXZ = rayDir.y < -0.001
+    ? (uCameraPos.xz + rayDir.xz * ((3.0 - uCameraPos.y) / rayDir.y))
+    : worldPos.xz;
+
+  // 3 drifting cloud octaves from uPanelInkTex.b (seamless periodic noise)
+  float c1 = texture(uPanelInkTex, cloudXZ * 0.011 + vec2(uTime * 0.007, uTime * 0.003)).b;
+  float c2 = texture(uPanelInkTex, cloudXZ * 0.023 + vec2(-uTime * 0.005, uTime * 0.009)).b;
+  float c3 = texture(uPanelInkTex, cloudXZ * 0.049 + vec2(uTime * 0.011, -uTime * 0.006)).b;
+  float cloudDensity = clamp(c1 * 0.52 + c2 * 0.32 + c3 * 0.16, 0.0, 1.0);
+  float thinPocket = smoothstep(0.76, 0.24, cloudDensity);
+  float billow = smoothstep(0.28, 0.78, cloudDensity);
+
+  // Subtly refract cloudXZ before sampling diffused city neon glow
+  vec2 refractOffset = vec2(c2 - 0.5, c3 - 0.5) * 4.2;
+  vec2 glowUv = (cloudXZ + refractOffset) / max(uMapWorldSize, 1.0);
+  float edgeFade = smoothstep(0.0, 0.06, glowUv.x) * smoothstep(1.0, 0.94, glowUv.x)
+                 * smoothstep(0.0, 0.06, glowUv.y) * smoothstep(1.0, 0.94, glowUv.y);
+  vec3 cityNeon = texture(uCityGlowTex, clamp(glowUv, 0.002, 0.998)).rgb * edgeFade;
+
+  float nightScale = mix(0.76, 1.18, uWeatherNight);
+  vec3 slateDeep = mix(vec3(0.075, 0.095, 0.135), vec3(0.045, 0.058, 0.092), uWeatherNight);
+  vec3 slateHigh = mix(vec3(0.145, 0.175, 0.230), vec3(0.088, 0.108, 0.155), uWeatherNight);
+  vec3 cloudCol = mix(slateDeep, slateHigh, billow);
+
+  float transmit = mix(0.24, 0.78, thinPocket) * nightScale;
+  vec3 neonUnder = cityNeon * transmit;
+  cloudCol += neonUnder * 0.52;
+
+  if (uWeatherLightning > 0.01) {
+    cloudCol += vec3(0.45, 0.55, 0.75) * (uWeatherLightning * 0.26 * (0.4 + 0.6 * billow));
+  }
+
+  cloudEmissive = neonUnder * 0.30;
+  return cloudCol;
+}
+
+float sampleTriplanarPanelInk(vec3 localPos, vec3 localNormal, out float brushVar) {
+  vec3 nAbs = abs(normalize(localNormal));
+  vec3 wTri = pow(nAbs, vec3(4.0));
+  wTri /= max(wTri.x + wTri.y + wTri.z, 0.0001);
+
+  float scale = 0.36;
+  vec4 sX = texture(uPanelInkTex, localPos.zy * scale);
+  vec4 sY = texture(uPanelInkTex, localPos.xz * scale);
+  vec4 sZ = texture(uPanelInkTex, localPos.xy * scale);
+
+  brushVar = sX.a * wTri.x + sY.a * wTri.y + sZ.a * wTri.z;
+  return sX.r * wTri.x + sY.r * wTri.y + sZ.r * wTri.z;
+}
+
+vec3 computeComicLighting(
+  vec3 albedo,
+  vec3 worldPos,
+  vec3 worldNormal,
+  vec3 viewPos,
+  float specHatch,
+  out vec2 fogMasks
+) {
+  vec3 N = normalize(worldNormal);
+  vec3 L = normalize(uSunDir);
+  vec3 V = normalize(uCameraPos - worldPos);
+
+  float ndotl = dot(N, L);
+  float shadow = sampleShadowPCF(worldPos, N);
+  float lit = ndotl * mix(0.28, 1.0, shadow);
+
+  // 3-step comic cel bands with tight anti-aliased transitions
+  float midBand = smoothstep(0.08, 0.14, lit);
+  float highBand = smoothstep(0.50, 0.56, lit);
+
+  vec3 darkTone = albedo * uShadowTint * 1.45;
+  vec3 midTone = albedo * (uSkyAmbient * 0.88 + uSunColor * 0.44);
+  vec3 highTone = albedo * (uSunColor * 1.04 + uSkyAmbient * 0.24);
+
+  vec3 color = mix(darkTone, midTone, midBand);
+  color = mix(color, highTone, highBand);
+
+  // Dramatic comic ground & cast shadows using cool shadow tint
+  float inShadow = 1.0 - shadow;
+  color = mix(color, darkTone * 1.08, inShadow * 0.72);
+
+  // World-projected comic cross-hatching in shadowed bands (prevents camera-pan swim)
+  vec2 hatchUv = worldPos.xz * 0.16 + vec2(worldPos.y * 0.16, -worldPos.y * 0.16);
+  vec4 hatch = texture(uHatchTex, hatchUv);
+
+  float shadowWeight = clamp((1.0 - midBand) * clamp(0.45 + specHatch * 0.55, 0.35, 1.0) + inShadow * 0.55, 0.0, 1.0);
+  float deepShadowWeight = (1.0 - smoothstep(-0.22, -0.06, lit)) * clamp(0.35 + specHatch * 0.5, 0.3, 0.9);
+  float inkMask = mix(1.0, hatch.r, shadowWeight * 0.65);
+  inkMask = min(inkMask, mix(1.0, hatch.g, deepShadowWeight * 0.72));
+  color = mix(uInkColor * 1.15, color, inkMask);
+
+  // Stepped metallic/comic specular highlight
+  if (specHatch > 0.15) {
+    vec3 H = normalize(L + V);
+    float specStep = smoothstep(0.84, 0.88, max(dot(N, H), 0.0)) * shadow * specHatch;
+    color += uSunColor * specStep * 0.38;
+  }
+
+  // Up to 24 dynamic point lights (crystals, explosions, buildings, street lamps, neon plazas)
+  vec3 pointAccum = vec3(0.0);
+  for (int i = 0; i < 24; i++) {
+    if (i >= uPointLightCount) break;
+    vec4 posRad = uPointLightPosRad[i];
+    vec4 colInt = uPointLightColor[i];
+    vec3 toLight = posRad.xyz - worldPos;
+    float d = length(toLight);
+    float rad = max(posRad.w, 0.01);
+    if (d < rad) {
+      float att = 1.0 - (d / rad);
+      att = att * att;
+      vec3 pDir = toLight / max(d, 0.001);
+      float pNdotL = clamp(dot(N, pDir) * 0.7 + 0.3, 0.12, 1.0);
+      float celLight = smoothstep(0.15, 0.45, pNdotL) * 0.55 + 0.45;
+      pointAccum += colInt.rgb * (colInt.w * att * celLight);
+    }
+  }
+  pointAccum = pointAccum / (vec3(1.0) + pointAccum * 0.85);
+  color += albedo * pointAccum * 0.48 + pointAccum * 0.14;
+
+  // Optional expansion atmospheric disaster rim-light & sky tint (off by default at 0.0)
+  if (uDisasterReentry > 0.001) {
+    float reentryRim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.2);
+    vec3 reentryCol = vec3(1.0, 0.38, 0.14);
+    color = mix(color, color * vec3(1.12, 0.86, 0.72), clamp(uDisasterReentry * 0.38, 0.0, 0.55));
+    color += reentryCol * (reentryRim * clamp(uDisasterReentry, 0.0, 1.5) * 0.48);
+  }
+  if (uIonStorm > 0.001) {
+    float ionRim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.4);
+    vec3 ionCol = vec3(0.56, 0.34, 1.0);
+    color = mix(color, color * vec3(0.84, 0.86, 1.14), clamp(uIonStorm * 0.36, 0.0, 0.55));
+    color += ionCol * (ionRim * clamp(uIonStorm, 0.0, 1.5) * 0.42);
+  }
+
+  // Apply Fog of War twilight + subtle far sunlit-mint atmospheric haze (cloud blend happens per-shader)
+  fogMasks = sampleFogMasks(worldPos);
+  color = applyExploredTwilight(color, fogMasks.y);
+  color = applyAtmosphericHaze(color, viewPos);
+
+  return color;
+}

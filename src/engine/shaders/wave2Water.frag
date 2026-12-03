@@ -1,0 +1,110 @@
+#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vWorldNormal;
+in vec3 vViewPos;
+in vec3 vViewNormal;
+in vec2 vUv;
+in vec3 vColor;
+in vec3 vFlags;
+
+uniform int uWakeCount;
+uniform vec4 uWakePoints[24]; // x: wx, y: wz, z: radius, w: intensity
+
+// @include ./commonLighting.glsl
+
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outNormalDepthId;
+layout(location = 2) out vec4 outEmissive;
+
+void main() {
+  float isFord = clamp(vColor.r, 0.0, 1.0);
+  float shoreProx = clamp(vColor.g, 0.0, 1.0);
+  float waterDepth = clamp(vColor.b, 0.0, 1.5);
+
+  vec2 uv1 = vWorldPos.xz * 0.058 + vec2(uTime * 0.042, uTime * 0.021);
+  vec2 uv2 = vWorldPos.xz * 0.105 + vec2(-uTime * 0.031, uTime * 0.048);
+  float n1 = texture(uPanelInkTex, uv1).b;
+  float n2 = texture(uPanelInkTex, uv2).b;
+  float trigWave = 0.5 + 0.5 * sin(vWorldPos.x * 0.85 + vWorldPos.z * 0.62 - uTime * 2.2 + n1 * 2.8);
+  float waveField = n1 * 0.45 + n2 * 0.35 + trigWave * 0.20;
+
+  // Stepped Moebius cel water bands & Ligne-Claire ink contour lines
+  float bandMid = smoothstep(0.42, 0.52, waveField);
+  float bandCrest = smoothstep(0.72, 0.82, waveField);
+  float contourPhase = abs(fract(waveField * 3.4) - 0.5) * 2.0;
+  float inkContour = (1.0 - smoothstep(0.035, 0.11, contourPhase)) * (1.0 - shoreProx * 0.65);
+
+  // Deep teal-blue water vs translucent shallow ford crossing
+  vec3 deepTeal = vec3(0.055, 0.275, 0.400);
+  vec3 midTeal = vec3(0.105, 0.495, 0.615);
+  vec3 crestTeal = vec3(0.320, 0.785, 0.840);
+
+  vec3 fordShallow = vec3(0.165, 0.505, 0.485);
+  vec3 fordBright = vec3(0.375, 0.745, 0.665);
+  vec3 fordPebble = vec3(0.420, 0.460, 0.420);
+
+  vec3 baseWater = mix(deepTeal, midTeal, bandMid);
+  baseWater = mix(baseWater, crestTeal, bandCrest * 0.82);
+
+  // Subtle submerged riverstone texture visible through shallow fords
+  float pebbleCell = fract(sin(dot(floor(vWorldPos.xz * 2.5), vec2(127.1, 311.7))) * 43758.5453);
+  vec3 fordCol = mix(fordShallow, fordBright, bandMid * 0.65 + bandCrest * 0.35);
+  fordCol = mix(fordCol, fordPebble, pebbleCell * 0.24 * (1.0 - bandCrest));
+  vec3 waterCol = mix(baseWater, fordCol, isFord);
+
+  // Animated shoreline wave-foam + ford edge ripples
+  float lapWave = 0.5 + 0.5 * sin(shoreProx * 14.0 - uTime * 3.1 + n2 * 4.5);
+  float shoreFoam = smoothstep(0.46, 0.86, shoreProx + (n1 - 0.5) * 0.24) * smoothstep(0.28, 0.78, lapWave + shoreProx * 0.65);
+  float fordRipples = isFord * smoothstep(0.62, 0.84, fract(vWorldPos.x * 0.35 + vWorldPos.z * 0.35 - uTime * 0.8 + n1 * 0.6)) * 0.32;
+
+  // Dynamic unit ripple wakes (shallow-ford ground units & hovering skimmers)
+  float wakeFoam = 0.0;
+  for (int i = 0; i < 24; i++) {
+    if (i >= uWakeCount) break;
+    vec4 wk = uWakePoints[i];
+    float d = length(vWorldPos.xz - wk.xy);
+    float maxR = max(wk.z, 0.4) * 2.5;
+    if (d < maxR) {
+      float normD = d / maxR;
+      float ringWave = 0.5 + 0.5 * sin(d * 6.5 - uTime * 7.2);
+      float ringMask = smoothstep(0.56, 0.88, ringWave) * (1.0 - smoothstep(0.35, 1.0, normD));
+      wakeFoam = max(wakeFoam, ringMask * wk.w);
+    }
+  }
+
+  vec3 foamCol = vec3(0.86, 0.98, 0.96);
+  float totalFoam = clamp(shoreFoam * 0.92 + fordRipples + wakeFoam * 0.95, 0.0, 1.0);
+  waterCol = mix(waterCol, uInkColor * 1.15, inkContour * 0.42 * (1.0 - totalFoam));
+  waterCol = mix(waterCol, foamCol, totalFoam * 0.88);
+
+  // Comic shadow & specular glint
+  vec3 N = normalize(vWorldNormal);
+  vec3 L = normalize(uSunDir);
+  vec3 V = normalize(uCameraPos - vWorldPos);
+  vec3 H = normalize(L + V);
+  float wShadow = sampleShadowPCF(vWorldPos, N);
+  float specStep = smoothstep(0.86, 0.91, max(dot(N, H), 0.0)) * wShadow;
+  waterCol *= mix(0.68, 1.04, wShadow);
+  waterCol += uSunColor * (specStep * 0.42);
+
+  // Subtle depth darkening in deep channels
+  waterCol *= mix(1.06, 0.86, smoothstep(0.15, 1.1, waterDepth) * (1.0 - isFord));
+
+  vec2 fogMasks = sampleFogMasks(vWorldPos);
+  waterCol = applyExploredTwilight(waterCol, fogMasks.y);
+  waterCol = applyAtmosphericHaze(waterCol, vViewPos);
+  vec3 cloudEmissive = vec3(0.0);
+  vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  waterCol = mix(fogCloudCol, waterCol, fogMasks.x);
+
+  vec3 waterGlow = (crestTeal * bandCrest * 0.20 + foamCol * wakeFoam * 0.24) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  waterGlow += cloudEmissive * (1.0 - fogMasks.x);
+  vec3 viewN = normalize(vViewNormal);
+  float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+
+  outColor = vec4(clamp(waterCol, 0.0, 1.0), 1.0);
+  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
+  outEmissive = vec4(waterGlow, 0.58 * fogMasks.x);
+}
