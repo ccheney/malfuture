@@ -32,6 +32,9 @@ uniform float uWeatherSnow;
 uniform float uWeatherWetness;
 uniform float uWeatherNight;
 uniform float uWeatherLightning;
+uniform float uDisasterReentry;
+uniform float uIonStorm;
+uniform float uAcidLevelOffset;
 
 uniform int uPointLightCount;
 uniform vec4 uPointLightPosRad[8];
@@ -84,7 +87,14 @@ vec3 applyExploredTwilight(vec3 color, float visibleMask) {
 vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos) {
   float dist = length(viewPos);
   float mist = smoothstep(52.0, 126.0, dist) * 0.42;
-  return mix(color, uHazeColor, mist);
+  vec3 hazeCol = uHazeColor;
+  if (uDisasterReentry > 0.001) {
+    hazeCol = mix(hazeCol, vec3(0.95, 0.34, 0.14), clamp(uDisasterReentry * 0.65, 0.0, 0.85));
+  }
+  if (uIonStorm > 0.001) {
+    hazeCol = mix(hazeCol, vec3(0.32, 0.18, 0.56), clamp(uIonStorm * 0.65, 0.0, 0.85));
+  }
+  return mix(color, hazeCol, mist);
 }
 
 float sampleTriplanarPanelInk(vec3 localPos, vec3 localNormal, out float brushVar) {
@@ -169,6 +179,20 @@ vec3 computeComicLighting(
   }
   pointAccum = pointAccum / (vec3(1.0) + pointAccum * 0.85);
   color += albedo * pointAccum * 0.48 + pointAccum * 0.14;
+
+  // Optional expansion atmospheric disaster rim-light & sky tint (off by default at 0.0)
+  if (uDisasterReentry > 0.001) {
+    float reentryRim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.2);
+    vec3 reentryCol = vec3(1.0, 0.38, 0.14);
+    color = mix(color, color * vec3(1.12, 0.86, 0.72), clamp(uDisasterReentry * 0.38, 0.0, 0.55));
+    color += reentryCol * (reentryRim * clamp(uDisasterReentry, 0.0, 1.5) * 0.48);
+  }
+  if (uIonStorm > 0.001) {
+    float ionRim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.4);
+    vec3 ionCol = vec3(0.56, 0.34, 1.0);
+    color = mix(color, color * vec3(0.84, 0.86, 1.14), clamp(uIonStorm * 0.36, 0.0, 0.55));
+    color += ionCol * (ionRim * clamp(uIonStorm, 0.0, 1.5) * 0.42);
+  }
 
   // Apply Fog of War + subtle far sunlit-mint atmospheric haze
   fogMasks = sampleFogMasks(worldPos);
@@ -294,8 +318,14 @@ void main() {
   vec4 splatOrg = texture(uBiomeTex, clamp(mapUv + organicWarp, 0.002, 0.998));
   vec4 splatSoft = texture(uBiomeTex, clamp(mapUv + organicWarp * 0.45, 0.002, 0.998));
 
-  float waterMask = smoothstep(0.42, 0.58, splatOrg.r);
-  float shoreWetMask = smoothstep(0.14, 0.46, splatOrg.r);
+  float acidSurge = clamp(uAcidLevelOffset, 0.0, 2.0);
+  float floodElev = -0.35 + acidSurge * 0.68;
+  float elevFloodMask = acidSurge > 0.001
+    ? smoothstep(floodElev + 0.14, floodElev - 0.16, vWorldPos.y + (noiseA.r - 0.5) * 0.14)
+      * smoothstep(0.02, 0.28, splatOrg.r + splatOrg.g * 0.6 + acidSurge * 0.25)
+    : 0.0;
+  float waterMask = clamp(max(smoothstep(0.42, 0.58, splatOrg.r), elevFloodMask), 0.0, 1.0);
+  float shoreWetMask = smoothstep(0.14, 0.46, max(splatOrg.r, elevFloodMask * 0.75));
   float marshMask = smoothstep(0.18, 0.72, splatOrg.g + (noiseA.b - 0.5) * 0.24);
   float concreteMask = smoothstep(0.26, 0.74, splatSoft.b + (noiseB.r - 0.5) * 0.22);
 
@@ -539,29 +569,40 @@ void main() {
     slagGlow = emberCol * (hotMask * emberPulse * 0.68);
   }
 
-  // Subterranean Vitrix bio-mineral soil staining & capillary veins (R=std, G=volatile, B=moisture)
+  // Subterranean Vitrix bio-mineral soil staining & capillary veins (R=std, G=volatile, B=moisture; R+G=Starfire)
   float viridianRoot = rootSample.r;
   float voltaicRoot = rootSample.g;
   float moisture = rootSample.b;
+  float starfireRoot = smoothstep(0.18, 0.42, min(viridianRoot, voltaicRoot));
+  float virSolo = viridianRoot * (1.0 - starfireRoot);
+  float volSolo = voltaicRoot * (1.0 - starfireRoot);
 
-  float stainVir = smoothstep(0.06, 0.52, viridianRoot) * isNatural;
-  float stainVol = smoothstep(0.06, 0.52, voltaicRoot) * isNatural;
+  float stainVir = smoothstep(0.06, 0.52, virSolo) * isNatural;
+  float stainVol = smoothstep(0.06, 0.52, volSolo) * isNatural;
+  float stainStar = smoothstep(0.08, 0.50, starfireRoot) * isNatural;
   vec3 virSoil = vec3(0.24, 0.21, 0.16);
   vec3 volSoil = vec3(0.16, 0.15, 0.22);
+  vec3 starSoil = vec3(0.26, 0.14, 0.22);
   landAlbedo = mix(landAlbedo, virSoil, stainVir * 0.50);
   landAlbedo = mix(landAlbedo, volSoil, stainVol * 0.55);
+  landAlbedo = mix(landAlbedo, starSoil, stainStar * 0.58);
   landAlbedo = mix(landAlbedo, landAlbedo * vec3(0.84, 0.88, 0.82), moisture * 0.35 * isNatural);
 
   float vein = smoothstep(0.68, 0.92, max(noiseA.g * 0.85, noiseB.b * 0.92));
-  float virMask = smoothstep(0.16, 0.54, viridianRoot) * vein * isNatural;
-  float volMask = smoothstep(0.16, 0.54, voltaicRoot) * vein * isNatural;
+  float virMask = smoothstep(0.16, 0.54, virSolo) * vein * isNatural;
+  float volMask = smoothstep(0.16, 0.54, volSolo) * vein * isNatural;
+  float starMask = smoothstep(0.14, 0.50, starfireRoot) * vein * isNatural;
 
   float pulse = 0.78 + 0.22 * sin(uTime * 2.2 + vWorldPos.x * 0.4 + vWorldPos.z * 0.4);
+  float starPulse = 0.82 + 0.18 * sin(uTime * 3.6 + vWorldPos.x * 0.55 - vWorldPos.z * 0.45);
   float virIntensity = min(virMask * 0.22 * pulse, 0.24);
   float volIntensity = min(volMask * 0.34 * pulse, 0.36);
+  float starIntensity = min(starMask * 0.52 * starPulse, 0.56);
   vec3 virGlow = vec3(0.68, 0.46, 0.20) * virIntensity;
   vec3 volGlow = vec3(0.62, 0.28, 0.74) * volIntensity;
-  vec3 rootGlow = min(virGlow + volGlow + roadGlow, vec3(0.44));
+  vec3 starVeinCol = mix(vec3(1.00, 0.22, 0.68), vec3(1.00, 0.84, 0.32), 0.5 + 0.5 * sin(uTime * 2.8 + noiseA.r * 6.283));
+  vec3 starGlow = starVeinCol * starIntensity;
+  vec3 rootGlow = min(min(virGlow + volGlow + roadGlow, vec3(0.44)) + starGlow, vec3(0.68));
 
   vec2 fogMasks;
   vec3 litLand = computeComicLighting(landAlbedo, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
@@ -596,23 +637,24 @@ void main() {
   }
 
   vec3 landGlow = (rootGlow + slagGlow) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
-  float veinBlend = clamp(max(virMask, volMask) * 0.48, 0.0, 0.58) * fogMasks.x;
+  float veinBlend = clamp(max(max(virMask, volMask), starMask) * 0.48, 0.0, 0.58) * fogMasks.x;
   litLand = mix(litLand, landGlow * 1.1, veinBlend);
   litLand += landGlow * 0.42;
 
   // Animated organic luminous acid-green river water seamlessly blended along curved shorelines
-  vec2 wUv1 = vWorldPos.xz * 0.065 + vec2(uTime * 0.045, uTime * 0.020);
-  vec2 wUv2 = vWorldPos.xz * 0.115 + vec2(-uTime * 0.028, uTime * 0.046);
+  float surgeSpeed = 1.0 + acidSurge * 0.85;
+  vec2 wUv1 = vWorldPos.xz * 0.065 + vec2(uTime * 0.045 * surgeSpeed, uTime * 0.020 * surgeSpeed);
+  vec2 wUv2 = vWorldPos.xz * 0.115 + vec2(-uTime * 0.028 * surgeSpeed, uTime * 0.046 * surgeSpeed);
   float w1 = texture(uPanelInkTex, wUv1).b;
   float w2 = texture(uPanelInkTex, wUv2).b;
   float waveField = w1 * 0.56 + w2 * 0.44;
   float rippleBand = abs(fract(waveField * 3.1) - 0.5) * 2.0;
   float rippleLine = 1.0 - smoothstep(0.04, 0.14, rippleBand);
   float crestMask = smoothstep(0.60, 0.82, waveField);
-  float shoreFoam = smoothstep(0.74, 0.44, splatOrg.r + (noiseB.r - 0.5) * 0.18) * waterMask;
+  float shoreFoam = smoothstep(0.74, 0.44, max(splatOrg.r, elevFloodMask * 0.82) + (noiseB.r - 0.5) * 0.18) * waterMask;
 
-  vec3 seepBase = vec3(0.525, 0.859, 0.388);
-  vec3 seepMint = vec3(0.682, 0.949, 0.533);
+  vec3 seepBase = mix(vec3(0.525, 0.859, 0.388), vec3(0.60, 0.96, 0.34), clamp(acidSurge * 0.65, 0.0, 1.0));
+  vec3 seepMint = mix(vec3(0.682, 0.949, 0.533), vec3(0.84, 1.00, 0.52), clamp(acidSurge * 0.65, 0.0, 1.0));
   vec3 oliveInk = vec3(0.14, 0.31, 0.14);
 
   vec3 waterCol = mix(seepBase, seepMint, crestMask * 0.62 + shoreFoam * 0.78);
@@ -623,7 +665,7 @@ void main() {
   waterCol = applyAtmosphericHaze(waterCol, vViewPos);
   waterCol = mix(uInkColor, waterCol, fogMasks.x);
 
-  float waterPulse = 0.84 + 0.16 * sin(uTime * 2.2 + noiseA.r * 6.283);
+  float waterPulse = (0.84 + 0.16 * sin(uTime * 2.2 + noiseA.r * 6.283)) * (1.0 + acidSurge * 0.25);
   vec3 riverGlow = mix(seepBase * 0.38, seepMint * 0.65, crestMask * 0.5 + shoreFoam * 0.5);
   riverGlow *= waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
 
@@ -1122,7 +1164,7 @@ layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor;
 layout(location = 4) in vec3 aFlags;
 layout(location = 5) in vec4 iPosScale;     // wx, wy, wz, scale
-layout(location = 6) in vec4 iRotPhaseType; // yaw, phase, type (0=viridian, 1=voltaic), objectId
+layout(location = 6) in vec4 iRotPhaseType; // yaw, phase, type (0=viridian, 1=voltaic, 2 or 3=starfire), objectId
 
 uniform mat4 uViewProj;
 uniform mat4 uView;
@@ -1144,7 +1186,9 @@ void main() {
   float c = cos(yaw);
   float s = sin(yaw);
 
-  vec3 scaledPos = aPos * iPosScale.w;
+  float isStarfire = step(1.5, iRotPhaseType.z);
+  float starShimmer = 1.0 + isStarfire * (0.045 * sin(uTime * 4.4 + iRotPhaseType.y * 6.283 + aPos.y * 2.8));
+  vec3 scaledPos = aPos * (iPosScale.w * starShimmer);
   vec3 rotPos = vec3(scaledPos.x * c - scaledPos.z * s, scaledPos.y, scaledPos.x * s + scaledPos.z * c);
   vec3 worldPos = rotPos + iPosScale.xyz;
 
@@ -1207,7 +1251,7 @@ void main() {
     return;
   }
 
-  // Luminous Viridian & Voltaic Vitrix crystal spires (vFlags.x >= 0.1)
+  // Luminous Viridian, Voltaic & Starfire (variant == 3) Vitrix crystal spires (vFlags.x >= 0.1)
   float oreSeed = fract(vPhase * 0.754877 + vWorldPos.x * 0.03 + vWorldPos.z * 0.02);
   vec3 stdDeep = vec3(0.10, 0.62, 0.34);
   vec3 stdBright = vec3(0.26, 0.92, 0.44);
@@ -1222,9 +1266,16 @@ void main() {
   vec3 volMid = mix(volDeep, volBright, oreSeed);
   vec3 volCore = vec3(0.80, 1.0, 1.0);
 
-  float isVoltaic = step(0.5, vType);
-  vec3 midCol  = mix(stdMid,  volMid,  isVoltaic);
-  vec3 coreCol = mix(stdCore, volCore, isVoltaic);
+  // Starfire Vitrix: radiant white-gold / neon-magenta faceted crystalline palette
+  vec3 starMagenta = vec3(0.96, 0.18, 0.68);
+  vec3 starGold = vec3(1.00, 0.84, 0.34);
+  vec3 starMid = mix(starMagenta, starGold, oreSeed * 0.75 + 0.12);
+  vec3 starCore = vec3(1.00, 0.97, 0.88);
+
+  float isStarfire = step(1.5, vType);
+  float isVoltaic = step(0.5, vType) * (1.0 - isStarfire);
+  vec3 midCol  = mix(mix(stdMid,  volMid,  isVoltaic), starMid,  isStarfire);
+  vec3 coreCol = mix(mix(stdCore, volCore, isVoltaic), starCore, isStarfire);
 
   float hGrad = clamp(vLocalY * 0.85, 0.0, 1.0);
   float ndotl = dot(N, L) * 0.5 + 0.5;
@@ -1237,16 +1288,19 @@ void main() {
   shardCol = mix(shardCol, coreCol, stepHigh * 0.72);
 
   float rim = pow(clamp(1.0 - abs(dot(viewN, V)), 0.0, 1.0), 2.4);
-  shardCol = mix(shardCol, coreCol, rim * 0.28);
+  shardCol = mix(shardCol, coreCol, rim * (0.28 + isStarfire * 0.22));
 
-  float pulse = 0.88 + 0.12 * sin(uTime * 2.0 + vPhase);
+  float starShimmer = 0.5 + 0.5 * sin(uTime * 5.2 + vPhase * 6.283 + dot(N, vec3(3.1, 4.7, 2.3)));
+  shardCol = mix(shardCol, starCore, isStarfire * starShimmer * 0.34);
+
+  float pulse = mix(0.88 + 0.12 * sin(uTime * 2.0 + vPhase), 0.92 + 0.22 * sin(uTime * 4.2 + vPhase * 6.283), isStarfire);
 
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   float fogFloor = mix(0.50, 1.0, fogMasks.y);
   vec3 mistShard = applyAtmosphericHaze(shardCol * fogFloor, vViewPos);
   vec3 litColor = mix(uInkColor, mistShard, fogMasks.x);
 
-  float glowStrength = mix(0.76, 1.08, isVoltaic);
+  float glowStrength = mix(mix(0.76, 1.08, isVoltaic), 1.38, isStarfire);
   vec3 glow = mix(midCol * 0.42, coreCol * 0.82, stepHigh * 0.6 + rim * 0.4) * glowStrength * pulse * fogMasks.x * fogFloor;
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
@@ -1454,6 +1508,8 @@ uniform float uOutlineStrength;
 uniform float uWeatherLightning;
 uniform float uRayTraceStrength;
 uniform float uWeatherNight;
+uniform float uDisasterReentry;
+uniform float uIonStorm;
 
 out vec4 outColor;
 
@@ -1539,6 +1595,14 @@ void main() {
   }
   if (uWeatherLightning > 0.01) {
     finalCol += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.14);
+  }
+  if (uDisasterReentry > 0.001) {
+    float rAmt = clamp(uDisasterReentry * 0.42, 0.0, 0.55);
+    finalCol = mix(finalCol, finalCol * vec3(1.16, 0.84, 0.68) + vec3(0.08, 0.025, 0.01), rAmt);
+  }
+  if (uIonStorm > 0.001) {
+    float iAmt = clamp(uIonStorm * 0.42, 0.0, 0.55);
+    finalCol = mix(finalCol, finalCol * vec3(0.82, 0.84, 1.16) + vec3(0.03, 0.02, 0.09), iAmt);
   }
 
   // Subtle warm Moebius comic paper tone & crisp S-curve contrast
