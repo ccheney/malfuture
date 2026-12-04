@@ -279,6 +279,9 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
     for (const bp of deferredBridgeProps) {
       assert.ok(!seenTypes.has(bp), `${mapId}: bridge-shaped prop ${bp} must not be placed by scatter`);
     }
+    // Coverage, not "every type on every map": at seed 1337 master placed 100-111 of its 112 types per
+    // map and no map had all 112, so the old exact check only held at the old per-map test seeds. This
+    // branch places 98-109 of 109. Becomes a per-theme coverage check when theme packs land (Phase 3, #78).
     const minPropTypes = Math.max(80, Math.floor((allowedProps.size - deferredBridgeProps.size) * 0.85));
     assert.ok(
       seenTypes.size >= minPropTypes,

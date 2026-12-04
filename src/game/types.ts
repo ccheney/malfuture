@@ -6,6 +6,10 @@
 /** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1 living maps). */
 export const MAPGEN_VERSION = 2;
 
+/**
+ * A map id (preset id or 'procedural'). Plain alias of `string`: it documents intent but the
+ * compiler accepts any string, so it does not catch a mistyped map id.
+ */
 export type MapId = string;
 
 export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rustborn';
