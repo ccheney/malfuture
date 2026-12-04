@@ -2163,6 +2163,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       cryoLeaks: (mapData.cryoLeaks || []).length,
       chokes: (mapData.collapsibleChokes || []).length,
       bridges: (mapData.bridges || []).length,
+      tunnels: (mapData.tunnels || []).length,
       stealthParks: (mapData.stealthParks || []).length,
       geoVents: (mapData.geoVents || []).length,
       streetTransformers: (mapData.streetTransformers || []).length,
