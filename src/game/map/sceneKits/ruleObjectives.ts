@@ -377,9 +377,99 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
       { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'chevronPostRow', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#54d9ff',
+    lightColor: '#aaf4ff',
     emitterKind: 'steam',
-    emitterColor: '#54d9ff',
+    emitterColor: '#aaf4ff',
     sound: 'amb_cryo_pump',
   }),
+];
+
+function makeHazardGroundingKit(
+  id: string,
+  name: string,
+  nucleusProp: string,
+  fenceProp: string,
+  needs: Array<'pipeline' | 'power'>,
+  emitterKind: 'vent' | 'hologram' | 'mist',
+  warningHue?: string
+): SceneKit {
+  return {
+    id,
+    name,
+    tier: 'minor',
+    zones: ALL_ZONES,
+    access: 'none',
+    needs,
+    feeds: [],
+    site: {
+      want: [['flat', 1]],
+      veto: ['spawnZone'],
+      spacing: 8,
+      footprint: [5, 5],
+    },
+    ground: { padRadius: 0, padBiome: 'none', markings: 'none', stain: 'none' },
+    nucleus: { propType: nucleusProp, dx: 0, dz: 0, surface: 'land', blocksPath: true },
+    satellites: [{ propType: fenceProp, dx: 3, dz: 0, surface: 'land', blocksPath: true, optional: true }],
+    lights: warningHue ? [{ dx: 0, dz: 0, color: warningHue, radius: 7.5, intensity: 0.7 }] : [],
+    emitters: warningHue ? [{ dx: 0, dz: 0, kind: emitterKind, intensity: 0.82, color: warningHue }] : [],
+    signs: [],
+    states: ['intact'],
+    blocking: 'none',
+    maxCount: 0,
+  };
+}
+
+export const HAZARD_GROUNDING_KITS: readonly SceneKit[] = [
+  makeHazardGroundingKit(
+    'hazard_geo_wellhead',
+    'Geothermal Wellhead',
+    'geothermalWellhead',
+    'jerseyBarrierRun',
+    ['pipeline'],
+    'vent',
+    '#ff9914'
+  ),
+  makeHazardGroundingKit(
+    'hazard_cryo_rupture',
+    'Ruptured Cryo Conduit',
+    'pipelineJunctionValve',
+    'checkpointBarricade',
+    ['pipeline'],
+    'mist',
+    '#aaf4ff'
+  ),
+  makeHazardGroundingKit(
+    'hazard_transformer_node',
+    'Substation Feeder Node',
+    'plasmaSubstation',
+    'checkpointBarricade',
+    ['power'],
+    'hologram',
+    '#b34dff'
+  ),
+  makeHazardGroundingKit(
+    'hazard_stealth_edge',
+    'Overgrown Bio-Park Glade',
+    'overgrownConservatoryArch',
+    'jerseyBarrierRun',
+    [],
+    'mist'
+  ),
+  makeHazardGroundingKit(
+    'hazard_choke_perimeter',
+    'Choke Warning Gate',
+    'jerseyBarrierRun',
+    'jerseyBarrierRun',
+    [],
+    'hologram'
+  ),
+  makeHazardGroundingKit(
+    'hazard_acid_outfall',
+    'Acid Outfall Weir',
+    'outfallWeir',
+    'concreteRetainingWall',
+    [],
+    'mist',
+    '#66ff33'
+  ),
 ];

@@ -108,6 +108,7 @@ export interface SceneSite {
   propIds: number[];
   rule?: KitRule;
   anchorId?: string | number;
+  hazardKind?: 'acid' | 'cryo' | 'heat' | 'emp' | 'stealth' | 'choke';
 }
 
 export interface Place {

@@ -1475,8 +1475,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   }
   const sceneKinds = [...sceneKindsSet].sort();
 
-  const scenicScenesCount = sceneSites.filter((s) => !s.rule || s.access !== 'none').length;
-  const ruleScenesCount = sceneSites.filter((s) => Boolean(s.rule) && s.access === 'none').length;
+  const scenicScenesCount = sceneSites.filter((s) => (!s.rule && !s.hazardKind) || s.access !== 'none').length;
+  const ruleScenesCount = sceneSites.filter(
+    (s) => (Boolean(s.rule) || Boolean(s.hazardKind)) && s.access === 'none'
+  ).length;
   let roadServedScenesCount = 0;
   let roadServedScenesMissingSpurCount = 0;
   const linksById = new Map((mapData.worldGraph?.links || []).map((l) => [l.id, l]));

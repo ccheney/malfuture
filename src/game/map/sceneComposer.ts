@@ -38,6 +38,8 @@ import {
   BIOME,
   COLORED_URBAN_TYPES,
   DEAD_COLOR_STYLE,
+  HAZARD_FAMILY_HUES,
+  HAZARD_RESERVED_HUE_SET,
   deriveStablePropId,
   hash2D,
   isInsideSpawnBuildZone,
@@ -93,6 +95,8 @@ export interface SceneComposerOptions {
   tileSize?: number;
   /** Skip MapTheme kit filtering when running isolated synthetic kit unit tests. */
   ignoreTheme?: boolean;
+  /** Skip automatic hazard cause & perimeter anchoring (default false for full compositions). */
+  skipHazardAnchors?: boolean;
 }
 
 export interface SceneComposerResult {
@@ -1254,6 +1258,7 @@ export function composeSceneKits(
     if (!isRuleHostKit && scenicSitesCount >= maxSitesTotal) continue;
     const zoneSet = new Set<ZoneId>(kit.zones);
     const targetCount = kit.maxCount ?? (kit.tier === 'hero' ? 1 : kit.tier === 'major' ? 2 : 3);
+    if (targetCount <= 0) continue;
     const [fpW, fpH] = kit.site.footprint;
     const halfW = Math.max(1, Math.floor(fpW * 0.5));
     const halfH = Math.max(1, Math.floor(fpH * 0.5));
@@ -2843,8 +2848,9 @@ export function composeSceneKits(
             const etx = clampInt(Math.round(cand.tx + rx * em.dx + fx * em.dz), 2, size - 3);
             const etz = clampInt(Math.round(cand.tz + rz * em.dx + fz * em.dz), 2, size - 3);
             const ew = map.tileToWorld(etx, etz);
-            const entry: AmbientEmitterAnchor = em.color
-              ? { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.85, color: em.color }
+            const safeColor = em.color && HAZARD_RESERVED_HUE_SET.has(em.color.toLowerCase()) ? '#78d8ff' : em.color;
+            const entry: AmbientEmitterAnchor = safeColor
+              ? { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.85, color: safeColor }
               : { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.85 };
             map.ambientEmitters.push(entry);
           }
@@ -2963,6 +2969,296 @@ export function composeSceneKits(
       }
       utilityLinksAdded = Math.max(0, utilityLinksAdded - dropped.site.utilityLinkIds.length);
       droppedForValidation++;
+    }
+  }
+
+  // Ground hazards with physical causes, utility links, warning perimeters (sq_hazard), and reserved hues (#80)
+  if (!options.skipHazardAnchors && kits.length > 5) {
+    const ringOffsets: Array<readonly [number, number]> = [];
+    for (let dz = -7; dz <= 7; dz++) {
+      for (let dx = -7; dx <= 7; dx++) {
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= 4 && d2 <= 50) ringOffsets.push([dx, dz]);
+      }
+    }
+    ringOffsets.sort((a, b) => {
+      const da = a[0] * a[0] + a[1] * a[1];
+      const db = b[0] * b[0] + b[1] * b[1];
+      const prefA = da >= 9 && da <= 36 ? 0 : 1;
+      const prefB = db >= 9 && db <= 36 ? 0 : 1;
+      if (prefA !== prefB) return prefA - prefB;
+      return da - db || a[0] - b[0] || a[1] - b[1];
+    });
+    const isHazardOffsetValid = (
+      tx: number,
+      tz: number,
+      allowResourceTile: boolean,
+      allowPlaza = false,
+      allowFieldLane = false
+    ): boolean => {
+      if (tx < 3 || tx >= size - 3 || tz < 3 || tz >= size - 3) return false;
+      const wIdx = tz * size + tx;
+      if (occupied.has(wIdx) || crystalTiles.has(wIdx) || bridgeDeckTiles.has(wIdx)) return false;
+      if (isInsideSpawnBuildZone(tx, tz, map.spawns)) return false;
+      if (!allowResourceTile && resourceKeepout[wIdx]) return false;
+      if (linkCoreMask[wIdx] || (!allowFieldLane && fields.lanes[wIdx])) return false;
+      if (map.walkGrid[wIdx] !== 1) return false;
+      const b = map.biomes[wIdx];
+      return b === BIOME.DIRT || b === BIOME.MARSH || b === BIOME.CONCRETE || (allowPlaza && b === BIOME.ASPHALT);
+    };
+    const placeHazardProp = (
+      stage: string,
+      propType: string,
+      anchorTx: number,
+      anchorTz: number,
+      allowResourceTile: boolean,
+      propIds: number[]
+    ): MapProp | null => {
+      for (let pass = 0; pass < 3; pass++) {
+        const allowRes = allowResourceTile || pass >= 1;
+        const allowPlaza = pass >= 1;
+        const allowFieldLane = pass >= 2;
+        for (let oi = 0; oi < ringOffsets.length; oi++) {
+          const wtx = anchorTx + ringOffsets[oi][0];
+          const wtz = anchorTz + ringOffsets[oi][1];
+          if (!isHazardOffsetValid(wtx, wtz, allowRes, allowPlaza, allowFieldLane)) continue;
+          const wIdx = wtz * size + wtx;
+          const { x: wx, z: wz } = map.tileToWorld(wtx, wtz);
+          const wy = map.getHeightAtWorld(wx, wz);
+          const prop: MapProp = {
+            id: allocatePropId(stage, wtx, wtz),
+            stage,
+            type: propType,
+            x: wx,
+            y: wy,
+            z: wz,
+            yaw: oi % 2 === 0 ? 0 : PI_4 * 2,
+            scale: 1.0,
+            colorStyle: -1,
+          };
+          map.props.push(prop);
+          occupied.add(wIdx);
+          if (!PASSABLE_SCENE_PROP_TYPES.has(propType)) {
+            blockedPropsGrid[wIdx] = 1;
+          }
+          if (prop.id !== undefined) propIds.push(prop.id);
+          return prop;
+        }
+      }
+      return null;
+    };
+
+    const ensureHazardAnchored = (
+      kind: 'heat' | 'cryo' | 'emp' | 'stealth' | 'choke' | 'acid',
+      kitId: string,
+      name: string,
+      anchorId: string | number,
+      tx: number,
+      tz: number,
+      causeProp: string | null,
+      fenceProp: string,
+      utilityCls: 'pipeline' | 'power' | null,
+      warningHue: string | null,
+      allowResourceTile = false
+    ): void => {
+      const stage = `scene_${kitId}`;
+      const existing = acceptedSites.find(
+        (s) =>
+          Boolean(s.hazardKind) &&
+          !s.rule &&
+          ((s.anchorId !== undefined && s.anchorId === anchorId) ||
+            (s.hazardKind === kind && Math.hypot(s.tx - tx, s.tz - tz) <= 4.0))
+      );
+      if (existing) {
+        if (utilityCls && existing.utilityLinkIds.length === 0 && map.worldGraph) {
+          let placeId = existing.placeId;
+          if (placeId === null || placeId === undefined) {
+            const np =
+              findPlaceNear(map.worldGraph, 'scene', tx, tz, 6) ??
+              addPlace(map.worldGraph, 'scene', tx, tz, existing.name);
+            placeId = np.id;
+            existing.placeId = placeId;
+          }
+          const nearHub = map.worldGraph.places
+            .filter((p) => p.id !== placeId && (p.kind === 'district' || p.kind === 'base' || p.kind === 'scene'))
+            .sort((a, b) => (a.tx - tx) ** 2 + (a.tz - tz) ** 2 - ((b.tx - tx) ** 2 + (b.tz - tz) ** 2))[0];
+          if (nearHub && (nearHub.tx - tx) ** 2 + (nearHub.tz - tz) ** 2 <= MAX_UTILITY_DISTANCE ** 2) {
+            const lnk = addLink(
+              map.worldGraph,
+              utilityCls,
+              nearHub.id,
+              placeId,
+              [
+                [nearHub.tx, nearHub.tz],
+                [tx, tz],
+              ],
+              [],
+              'intact'
+            );
+            existing.utilityLinkIds.push(lnk.id);
+            utilityLinksAdded++;
+          }
+        }
+        return;
+      }
+
+      const propIds: number[] = [];
+      const fencePropPlaced = placeHazardProp(stage, fenceProp, tx, tz, allowResourceTile, propIds);
+      if (!fencePropPlaced) return;
+      if (causeProp) placeHazardProp(stage, causeProp, tx, tz, allowResourceTile, propIds);
+
+      let placeId: number | null = null;
+      const utilityLinkIds: number[] = [];
+      if (utilityCls && map.worldGraph) {
+        const hp = findPlaceNear(map.worldGraph, 'scene', tx, tz, 4) ?? addPlace(map.worldGraph, 'scene', tx, tz, name);
+        placeId = hp.id;
+        const nearHub = map.worldGraph.places
+          .filter((p) => p.id !== hp.id && (p.kind === 'district' || p.kind === 'base' || p.kind === 'scene'))
+          .sort((a, b) => (a.tx - tx) ** 2 + (a.tz - tz) ** 2 - ((b.tx - tx) ** 2 + (b.tz - tz) ** 2))[0];
+        if (nearHub && (nearHub.tx - tx) ** 2 + (nearHub.tz - tz) ** 2 <= MAX_UTILITY_DISTANCE ** 2) {
+          const lnk = addLink(
+            map.worldGraph,
+            utilityCls,
+            nearHub.id,
+            hp.id,
+            [
+              [nearHub.tx, nearHub.tz],
+              [tx, tz],
+            ],
+            [],
+            'intact'
+          );
+          utilityLinkIds.push(lnk.id);
+          utilityLinksAdded++;
+        }
+      }
+
+      if (warningHue && Array.isArray(map.ambientEmitters) && map.ambientEmitters.length < 240) {
+        const wPos = map.tileToWorld(tx, tz);
+        map.ambientEmitters.push({
+          x: wPos.x,
+          z: wPos.z,
+          kind: kind === 'heat' ? 'vent' : kind === 'emp' ? 'hologram' : 'mist',
+          intensity: 0.82,
+          color: warningHue,
+        });
+      }
+
+      const centerW = map.tileToWorld(tx, tz);
+      acceptedSites.push({
+        id: `scene_${kitId}_${anchorId}`,
+        kitId,
+        name,
+        zone: getZoneAt(zones, tx, tz) ?? 'open_flats',
+        state: 'intact',
+        tier: 'minor',
+        blocking: 'none',
+        access: 'none',
+        tx,
+        tz,
+        x: centerW.x,
+        z: centerW.z,
+        yaw: 0,
+        footprint: [5, 5],
+        placeId,
+        spurLinkId: null,
+        utilityLinkIds,
+        propIds,
+        anchorId,
+        hazardKind: kind,
+      });
+    };
+
+    for (let i = 0; i < (map.geoVents || []).length; i++) {
+      const gv = map.geoVents![i];
+      ensureHazardAnchored(
+        'heat',
+        'hazard_geo_wellhead',
+        'Geothermal Wellhead',
+        gv.id ?? `geo_vent_${i}`,
+        gv.tx,
+        gv.tz,
+        'geothermalWellhead',
+        'jerseyBarrierRun',
+        'pipeline',
+        HAZARD_FAMILY_HUES.heat
+      );
+    }
+    for (let i = 0; i < (map.cryoLeaks || []).length; i++) {
+      const cl = map.cryoLeaks![i];
+      ensureHazardAnchored(
+        'cryo',
+        'hazard_cryo_rupture',
+        'Ruptured Cryo Conduit',
+        cl.id ?? `cryo_leak_${i}`,
+        cl.pumpTx ?? cl.tx,
+        cl.pumpTz ?? cl.tz,
+        'pipelineJunctionValve',
+        'checkpointBarricade',
+        'pipeline',
+        HAZARD_FAMILY_HUES.cryo
+      );
+    }
+    for (let i = 0; i < (map.streetTransformers || []).length; i++) {
+      const st = map.streetTransformers![i];
+      ensureHazardAnchored(
+        'emp',
+        'hazard_transformer_node',
+        'Substation Feeder Node',
+        st.id ?? `transformer_${i}`,
+        st.tx,
+        st.tz,
+        'plasmaSubstation',
+        'checkpointBarricade',
+        'power',
+        HAZARD_FAMILY_HUES.emp
+      );
+    }
+    for (let i = 0; i < (map.stealthParks || []).length; i++) {
+      const sp = map.stealthParks![i];
+      ensureHazardAnchored(
+        'stealth',
+        'hazard_stealth_edge',
+        'Overgrown Bio-Park Glade',
+        sp.id ?? `stealth_park_${i}`,
+        sp.tx,
+        sp.tz,
+        'overgrownConservatoryArch',
+        'jerseyBarrierRun',
+        null,
+        null
+      );
+    }
+    for (let i = 0; i < (map.collapsibleChokes || []).length; i++) {
+      const ch = map.collapsibleChokes![i];
+      ensureHazardAnchored(
+        'choke',
+        'hazard_choke_perimeter',
+        'Choke Warning Gate',
+        ch.id ?? `choke_${i}`,
+        ch.tx,
+        ch.tz,
+        null,
+        'jerseyBarrierRun',
+        null,
+        null
+      );
+    }
+    for (let i = 0; i < (map.seepNodes || []).length; i++) {
+      const sn = map.seepNodes[i];
+      ensureHazardAnchored(
+        'acid',
+        'hazard_acid_outfall',
+        'Acid Outfall Weir',
+        `seep_${i}`,
+        sn.tx,
+        sn.tz,
+        'outfallWeir',
+        'concreteRetainingWall',
+        null,
+        HAZARD_FAMILY_HUES.acid,
+        true
+      );
     }
   }
 

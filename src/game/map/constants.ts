@@ -52,6 +52,15 @@ export const LEGACY_GEN_SIZE = 144;
 export const DEFAULT_ROAD_GRID_LINES = [28, 58, 88, 118, 148, 174];
 export const DEAD_COLOR_STYLE = 10;
 
+export const HAZARD_FAMILY_HUES = {
+  acid: '#66ff33',
+  cryo: '#aaf4ff',
+  heat: '#ff9914',
+  emp: '#b34dff',
+} as const;
+
+export const HAZARD_RESERVED_HUE_SET: ReadonlySet<string> = new Set<string>(Object.values(HAZARD_FAMILY_HUES));
+
 export const BIOME = {
   DIRT: 0,
   CONCRETE: 1,

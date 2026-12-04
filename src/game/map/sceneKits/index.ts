@@ -7,12 +7,13 @@ import type { SceneKit } from './types.js';
 import { TIER1_VIGNETTE_KITS } from './tier1Vignettes.js';
 import { TIER2_SCATTER_KITS } from './tier2Scatter.js';
 import { TIER3_PLACE_KITS } from './tier3Places.js';
-import { RULE_OBJECTIVE_KITS } from './ruleObjectives.js';
+import { HAZARD_GROUNDING_KITS, RULE_OBJECTIVE_KITS } from './ruleObjectives.js';
 
-export { TIER1_VIGNETTE_KITS, TIER2_SCATTER_KITS, TIER3_PLACE_KITS, RULE_OBJECTIVE_KITS };
+export { HAZARD_GROUNDING_KITS, TIER1_VIGNETTE_KITS, TIER2_SCATTER_KITS, TIER3_PLACE_KITS, RULE_OBJECTIVE_KITS };
 
 export const DEFAULT_SCENE_KITS: readonly SceneKit[] = [
   ...RULE_OBJECTIVE_KITS,
+  ...HAZARD_GROUNDING_KITS,
   ...TIER1_VIGNETTE_KITS,
   ...TIER3_PLACE_KITS,
   ...TIER2_SCATTER_KITS,

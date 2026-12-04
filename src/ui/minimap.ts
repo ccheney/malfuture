@@ -1510,7 +1510,7 @@ export class MinimapController {
       const memCl = getRememberedCryoLeak(sim, cl, playerTeam, !fog, fog);
       const px = (pxWorld / WORLD_SIZE) * W;
       const py = (pzWorld / WORLD_SIZE) * H;
-      const col = memCl.sealed ? '#8bff54' : '#54d9ff';
+      const col = memCl.sealed ? '#8bff54' : '#aaf4ff';
       const r = 3.1;
       ctx.save();
       ctx.beginPath();
@@ -1525,6 +1525,60 @@ export class MinimapController {
       ctx.lineWidth = 1.25;
       ctx.stroke();
       ctx.fillStyle = col;
+      ctx.fillRect(px - 0.9, py - 0.9, 1.8, 1.8);
+      ctx.restore();
+    }
+
+    // Geothermal Vents (strictly explored-gated amber warning triangle, muted green when geo-tapped)
+    const geoVents = sim.hazards?.geoVents || sim.map?.geoVents || [];
+    for (const gv of geoVents) {
+      if (!gv) continue;
+      const pos = this._entityWorldPos(gv);
+      if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      const suppressed = Boolean(gv.suppressed || gv.tappedBuildingId != null);
+      const col = suppressed ? '#70c890' : '#ff9914';
+      const r = 3.0;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(px, py - r);
+      ctx.lineTo(px + r * 0.9, py + r * 0.72);
+      ctx.lineTo(px - r * 0.9, py + r * 0.72);
+      ctx.closePath();
+      ctx.fillStyle = '#080c12';
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(px, py + 0.5, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Street Transformers (strictly explored-gated violet EMP mark, hidden once destroyed)
+    const transformers = sim.hazards?.streetTransformers || sim.map?.streetTransformers || [];
+    for (const st of transformers) {
+      if (!st || st.destroyed || (typeof st.hp === 'number' && st.hp <= 0)) continue;
+      const pos = this._entityWorldPos(st);
+      if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      ctx.save();
+      ctx.fillStyle = '#080c12';
+      ctx.fillRect(px - 2.6, py - 2.6, 5.2, 5.2);
+      ctx.strokeStyle = '#b34dff';
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(px - 2.1, py - 2.1, 4.2, 4.2);
+      ctx.fillStyle = '#b34dff';
       ctx.fillRect(px - 0.9, py - 0.9, 1.8, 1.8);
       ctx.restore();
     }

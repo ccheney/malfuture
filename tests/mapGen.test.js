@@ -29,7 +29,7 @@ import {
   WAVE7_PASSABLE_PROP_TYPES,
   WAVE7_CRASHED_HULK_PARTS,
 } from '../src/assets/cityPropsWave7.js';
-import { DEAD_COLOR_STYLE } from '../src/game/map/constants.js';
+import { DEAD_COLOR_STYLE, HAZARD_FAMILY_HUES, HAZARD_RESERVED_HUE_SET } from '../src/game/map/constants.js';
 import { ARCHETYPE_THEMES, NATURAL_SETS, getThemeAllowedKitIds } from '../src/game/map/mapThemes.js';
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
 
@@ -322,7 +322,7 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
     assert.ok(map.mapTheme, `${mapId}: expected map.mapTheme to be resolved`);
     const allowedKitIds = getThemeAllowedKitIds(map.mapTheme);
     for (const site of map.sceneSites || []) {
-      if (!site.rule) {
+      if (!site.rule && !site.hazardKind) {
         assert.ok(
           allowedKitIds.has(site.kitId),
           `${mapId}: sceneSite ${site.id} uses disallowed kit "${site.kitId}" for theme "${map.mapTheme.id}"`
@@ -497,8 +497,10 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   // 2. Ground units slow inside deep craters while flying Gunships maintain full speed
   const simSpeed = new Simulation({ mapId: 'caldera', enableAI: false });
   simSpeed.map.walkGrid.fill(1);
+  simSpeed.map.biomes.fill(0);
   simSpeed.pathfinder.propGrid.fill(0);
   simSpeed.map.craterDepth.fill(0);
+  simSpeed.hazards.cryoLeaks = [];
   // Carve cratered strip along z = 96..104 (tile tz = 48..52), leave z = 128..136 (tz = 64..68) flat
   for (let tx = 30; tx <= 55; tx++) {
     for (let tz = 47; tz <= 53; tz++) {
@@ -723,7 +725,7 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
     const allowedKitIds = getThemeAllowedKitIds(map.mapTheme);
     const natAllowed = NATURAL_SETS[map.mapTheme.naturalSet]?.allowedProps;
     for (const site of map.sceneSites || []) {
-      if (!site.rule) {
+      if (!site.rule && !site.hazardKind) {
         assert.ok(
           allowedKitIds.has(site.kitId),
           `${entry.id}: site ${site.id} kit "${site.kitId}" disallowed by theme "${map.mapTheme.id}"`
@@ -1577,7 +1579,7 @@ test('Phase 3 Tier-3 Scene Kits: 14 Wave 7 places, crashed ship uses expansion p
       report.scenicScenesCount >= 40 && report.scenicScenesCount <= 60,
       `${mapId}: expected 40-60 scenic scenes, got ${report.scenicScenesCount}`
     );
-    const nonRuleKits = new Set(map.sceneSites.filter((s) => !s.rule).map((s) => s.kitId));
+    const nonRuleKits = new Set(map.sceneSites.filter((s) => !s.rule && !s.hazardKind).map((s) => s.kitId));
     assert.ok(nonRuleKits.size >= 10, `${mapId}: expected >=10 distinct non-rule kits placed, got ${nonRuleKits.size}`);
   }
 });
@@ -1679,6 +1681,117 @@ test('Phase 3 Preset & Procedural MapThemes: 21 preset packs, 4 procedural packs
   assert.equal(simBlackout.dayNight.forceNight, true);
   assert.equal(simBlackout.dayNight.timeOfDay, 0.85);
   assert.equal(simBlackout.weather.neonRain, true);
+});
+
+test('Phase 3 Hazard Grounding: cause scenes, warning perimeter sq_hazard tiles, exclusive hazard hues, explored minimap marks & round-trip (#80)', async () => {
+  const { PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const { MinimapController } = await import('../src/ui/minimap.js');
+
+  const hazardSignTypes = new Set(
+    Object.entries(PROP_SIGNAGE_MOUNTS)
+      .filter(([, mounts]) => mounts.some((m) => m.slotType === 'hazard'))
+      .map(([type]) => type)
+  );
+  assert.ok(hazardSignTypes.has('jerseyBarrierRun'), 'jerseyBarrierRun must carry sq_hazard mount');
+  assert.ok(hazardSignTypes.has('checkpointBarricade'), 'checkpointBarricade must carry sq_hazard mount');
+
+  for (const mapId of ['neon_undercity', 'terrace_mesa', 'nomad_badlands', 'sunken_harbor']) {
+    const map = generateMap(mapId);
+    const propById = new Map(map.props.map((p) => [p.id, p]));
+    const hazardSites = map.sceneSites.filter((s) => Boolean(s.hazardKind));
+    assert.ok(hazardSites.length >= 6, `${mapId}: expected grounded hazard sites`);
+
+    for (const hs of hazardSites) {
+      assert.ok(hs.propIds.length >= 1, `${mapId}: hazard site ${hs.id} must place perimeter/cause props`);
+      const hasHazardSign = hs.propIds.some((pid) => hazardSignTypes.has(propById.get(pid)?.type));
+      assert.ok(hasHazardSign, `${mapId}: hazard site ${hs.id} must mount sq_hazard perimeter tile`);
+    }
+
+    for (const gv of map.geoVents || []) {
+      const site = hazardSites.find((s) => s.anchorId === gv.id || Math.hypot(s.tx - gv.tx, s.tz - gv.tz) <= 5.5);
+      assert.ok(site, `${mapId}: geoVent ${gv.id} must have a grounded wellhead scene`);
+      assert.ok(site.utilityLinkIds.length >= 1, `${mapId}: geoVent ${gv.id} must link to worldGraph pipeline`);
+    }
+    for (const cl of map.cryoLeaks || []) {
+      const site = hazardSites.find((s) => s.anchorId === cl.id);
+      assert.ok(site, `${mapId}: cryoLeak ${cl.id} must have a grounded rupture/pump scene`);
+      assert.ok(site.utilityLinkIds.length >= 1, `${mapId}: cryoLeak ${cl.id} must link to worldGraph pipeline`);
+    }
+    for (const st of map.streetTransformers || []) {
+      const site = hazardSites.find((s) => s.anchorId === st.id || Math.hypot(s.tx - st.tx, s.tz - st.tz) <= 5.5);
+      assert.ok(site, `${mapId}: transformer ${st.id} must have a grounded feeder scene`);
+      assert.ok(site.utilityLinkIds.length >= 1, `${mapId}: transformer ${st.id} must link to worldGraph power`);
+    }
+
+    // Regular scenic sites must never emit reserved hazard warning hues
+    const hazardWorldPts = [
+      ...(map.geoVents || []).map((h) => ({ x: h.x, z: h.z })),
+      ...(map.cryoLeaks || []).map((h) => ({ x: h.x, z: h.z })),
+      ...(map.streetTransformers || []).map((h) => ({ x: h.x, z: h.z })),
+      ...(map.seepNodes || []).map((n) => map.tileToWorld(n.tx, n.tz)),
+    ];
+    for (const em of map.ambientEmitters || []) {
+      if (em.color && HAZARD_RESERVED_HUE_SET.has(em.color.toLowerCase())) {
+        const nearHazard = hazardWorldPts.some((hp) => Math.hypot(hp.x - em.x, hp.z - em.z) <= 6.0);
+        assert.ok(nearHazard, `${mapId}: reserved hazard hue ${em.color} appeared outside a hazard anchor`);
+      }
+    }
+  }
+
+  // Minimap renders explored-only glyphs for vents, leaks, transformers, bio-parks & chokes + save/net parity
+  const sim = new Simulation({ mapId: 'terrace_mesa', enableAI: false });
+  const sim2 = new Simulation({ mapId: 'terrace_mesa', enableAI: false });
+  sim2.restoreState(sim.serializeState());
+  const netSnap = sim.packNetSnapshot(0);
+  assert.equal(sim2.hazards.geoVents.length, sim.hazards.geoVents.length);
+  assert.equal(sim2.applyNetSnapshot(netSnap), true);
+
+  const strokes = [];
+  const mockCtx = {
+    strokeStyle: '',
+    fillStyle: '',
+    lineWidth: 1,
+    globalAlpha: 1,
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    fill() {},
+    fillRect() {},
+    strokeRect() {
+      strokes.push(this.strokeStyle);
+    },
+    stroke() {
+      strokes.push(this.strokeStyle);
+    },
+    translate() {},
+    rotate() {},
+    setLineDash() {},
+    fillText() {},
+  };
+  const fakeCtrl = {
+    _entityWorldPos: MinimapController.prototype._entityWorldPos,
+    _isTileExplored: MinimapController.prototype._isTileExplored,
+    _isTileVisible: MinimapController.prototype._isTileVisible,
+    _teamColorHex: () => '#3899ff',
+  };
+
+  // Unexplored fog draws zero hazard marks
+  const fogEmpty = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  MinimapController.prototype._drawExpansionFeatures.call(fakeCtrl, mockCtx, sim, fogEmpty, 0, 200, 200, 0);
+  assert.equal(strokes.length, 0, 'Unexplored fog must suppress all hazard minimap marks');
+
+  // Fully explored fog draws vents (amber), leaks (cyan-white), transformers (violet), parks & chokes
+  const fogFull = new Uint8Array(MAP_SIZE * MAP_SIZE).fill(1);
+  MinimapController.prototype._drawExpansionFeatures.call(fakeCtrl, mockCtx, sim, fogFull, 0, 200, 200, 0);
+  assert.ok(strokes.includes(HAZARD_FAMILY_HUES.heat), 'Expected geoVent amber mark on explored minimap');
+  assert.ok(strokes.includes(HAZARD_FAMILY_HUES.cryo), 'Expected cryoLeak cyan-white mark on explored minimap');
+  assert.ok(strokes.includes(HAZARD_FAMILY_HUES.emp), 'Expected streetTransformer violet mark on explored minimap');
+  assert.ok(strokes.includes('#3ee88b'), 'Expected stealthPark mark on explored minimap');
+  assert.ok(strokes.includes('#f5b93b'), 'Expected collapsibleChoke mark on explored minimap');
 });
 
 test('Phase 2a Objective Kits: every objective hosts one passable framing rule outside a 5u capture radius (#51)', async () => {
