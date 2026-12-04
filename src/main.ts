@@ -21,7 +21,14 @@ import { createModelLibrary } from './assets/models.js';
 import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
-import { Simulation, type SimBuildingState, type SimFog, type SimUnitState } from './game/simulation.js';
+import {
+  Simulation,
+  validateSavedMatchPayload,
+  type SimBuildingState,
+  type SimFog,
+  type SimUnitState,
+} from './game/simulation.js';
+import { VersionMismatchError, versionRefusalMessage } from './game/versionRefusal.js';
 import {
   InputController,
   type InputAudioLike,
@@ -65,12 +72,13 @@ import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
 import { LocalAiManager, FACTION_AI_PERSONAS } from './ai/localAi.js';
 import {
   computeReviewPoses,
+  computeSceneReviewPoses,
   normalizeTimeOfDay,
   PRESET_MAP_IDS,
   REVIEW_FIXED_TIME_SEC,
   REVIEW_NIGHT_TIME_OF_DAY,
   type ReviewPose,
-} from './game/reviewPoses.js';
+} from './dev/reviewPoses.js';
 import {
   applyReviewPoseToCamera,
   parseReviewUrlParams,
@@ -1374,11 +1382,8 @@ async function main(): Promise<void> {
             ...(currentMatchOpts.procedural || {}),
           }
         : null;
-    const explicitSeed =
-      mapId === 'procedural'
-        ? (opts.procedural?.seed ?? opts.seed ?? procedural?.seed)
-        : (opts.seed ?? opts.procedural?.seed);
-    const mapSeed = resolveMapSeed(mapId, explicitSeed);
+    // A preset only honours an explicit top-level seed; procedural.seed is read for procedural maps only.
+    const mapSeed = resolveMapSeed(mapId, opts.seed, opts.procedural?.seed ?? opts.seed ?? procedural?.seed);
     const startingCredits = opts.startingCredits ?? currentMatchOpts.startingCredits;
     const mutators = opts.mutators ?? currentMatchOpts.mutators ?? null;
     const slots = Array.isArray(opts.slots) && opts.slots.length >= 2 ? opts.slots.map((s) => ({ ...s })) : null;
@@ -1645,17 +1650,15 @@ async function main(): Promise<void> {
     if (!saved || saved.v !== 1 || !saved.sim || !saved.matchConfig) {
       return false;
     }
-    const savedMapgen = saved.mapgenVersion ?? (saved.sim as { mapgenVersion?: unknown }).mapgenVersion;
-    if (savedMapgen !== MAPGEN_VERSION) {
-      const gotLabel = savedMapgen === undefined ? 'unversioned' : String(savedMapgen);
-      throw new Error(`Cannot load save: map generator version mismatch (${gotLabel}, expected ${MAPGEN_VERSION}).`);
-    }
+    // Validate the outer stamp, the inner snapshot and their agreement before anything in the
+    // running match is replaced. Throws a plain message; restoreState re-checks as a backstop.
+    validateSavedMatchPayload(saved, MAPGEN_VERSION);
     localAi.releaseSessions?.();
     stopReplayPlayback();
     const cfg = saved.matchConfig || {};
     const mapId = cfg.mapId || cfg.map || 'rustbasin';
     const procedural = cfg.procedural ? { ...cfg.procedural } : null;
-    const mapSeed = resolveMapSeed(mapId, cfg.procedural?.seed ?? cfg.seed);
+    const mapSeed = resolveMapSeed(mapId, cfg.seed, cfg.procedural?.seed ?? cfg.seed);
     const map = generateMap(mapId, mapSeed, procedural || undefined);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
@@ -1746,14 +1749,35 @@ async function main(): Promise<void> {
     return true;
   };
 
+  // One-time notice for an autosave refused because it came from another game version.
+  let pendingAutosaveRefusal: string | null = null;
+  let autosaveRefusalShown = false;
+  const notifyAutosaveRefused = () => {
+    if (!pendingAutosaveRefusal || autosaveRefusalShown) return;
+    autosaveRefusalShown = true;
+    const message = pendingAutosaveRefusal;
+    pendingAutosaveRefusal = null;
+    // The HUD toast strip is hidden while the lobby is open, so the lobby shows the same message
+    // in the slot where the resume banner would have been.
+    dialogsRef?.setAutosaveNotice?.(message);
+    hudRef?.showToast?.(message, 6000);
+  };
+
   const loadAutosavePayload = async (): Promise<SavedMatchPayload | null> => {
     try {
       const parsed = (await storage.loadAutosave()) as Partial<SavedMatchPayload> | null;
       if (!parsed || parsed.v !== 1 || !parsed.sim || !parsed.matchConfig || !parsed.summary) {
         return null;
       }
-      const savedMapgen = parsed.mapgenVersion ?? (parsed.sim as { mapgenVersion?: unknown }).mapgenVersion;
-      if (savedMapgen !== MAPGEN_VERSION) {
+      try {
+        validateSavedMatchPayload(parsed, MAPGEN_VERSION);
+      } catch (err) {
+        // Incompatible autosave: drop it and tell the player once (see notifyAutosaveRefused).
+        void storage.deleteSlot('autosave').catch(() => {});
+        pendingAutosaveRefusal =
+          err instanceof VersionMismatchError
+            ? versionRefusalMessage('autosave', err.got, err.expected)
+            : getErrMsg(err) || versionRefusalMessage('autosave');
         return null;
       }
       return parsed as SavedMatchPayload;
@@ -1789,6 +1813,7 @@ async function main(): Promise<void> {
     const saved = await loadAutosavePayload();
     if (!saved) {
       clearAutosave();
+      notifyAutosaveRefused();
       return false;
     }
     try {
@@ -1796,6 +1821,7 @@ async function main(): Promise<void> {
     } catch (err) {
       console.error('Failed to resume autosave:', err);
       clearAutosave();
+      hudRef?.showToast?.(getErrMsg(err) || 'Could not resume the saved match.', 5000);
       return false;
     }
   };
@@ -2371,7 +2397,10 @@ async function main(): Promise<void> {
         }
         startReplayPlayback(replayData);
       } catch (err) {
-        hudRef?.showToast?.(`Invalid .malfreplay file: ${getErrMsg(err)}`, 3400);
+        hudRef?.showToast?.(
+          err instanceof VersionMismatchError ? err.message : `Invalid .malfreplay file: ${getErrMsg(err)}`,
+          3400
+        );
       }
     },
     onPlayStoredReplay: async (replayId: string) => {
@@ -2384,7 +2413,10 @@ async function main(): Promise<void> {
         const replayData = await replayManager.importReplayData(bytes);
         startReplayPlayback(replayData);
       } catch (err) {
-        hudRef?.showToast?.(`Failed to load replay: ${getErrMsg(err)}`, 3200);
+        hudRef?.showToast?.(
+          err instanceof VersionMismatchError ? err.message : `Failed to load replay: ${getErrMsg(err)}`,
+          3200
+        );
       }
     },
     onDeleteStoredReplay: async (replayId: string) => {
@@ -2667,7 +2699,7 @@ async function main(): Promise<void> {
     const cfgMapId = cfg.mapId || cfg.map || 'rustbasin';
     startSkirmish({
       ...cfg,
-      seed: resolveMapSeed(cfgMapId, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed),
+      seed: resolveMapSeed(cfgMapId, mapSeed ?? cfg?.seed, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed),
       localTeam: Number.isInteger(localTeam) ? localTeam : netSession.getLocalTeam(),
       isNetClient: role === 'guest',
       isMultiplayer: true,
@@ -4186,7 +4218,12 @@ async function main(): Promise<void> {
               setReviewHudHidden(opts.hideHud ?? true);
               syncCanvasSize(true);
               ensureFrameLoop();
-              devReviewPoses = sim?.map ? computeReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }) : [];
+              devReviewPoses = sim?.map
+                ? [
+                    ...computeReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }),
+                    ...computeSceneReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }),
+                  ]
+                : [];
               if (devReviewPoses.length > 0) {
                 applyReviewPoseToCamera(camera, devReviewPoses[0], renderer);
               }
@@ -4688,6 +4725,7 @@ async function main(): Promise<void> {
   bootSplash.setStage(96, 'CALIBRATING AUDIO & COMMAND LOBBY');
   const bootAutosave = await getAutosaveSummary();
   dialogs.setAutosaveInfo?.(bootAutosave);
+  notifyAutosaveRefused();
   void localAi.getStatus().then((st) => dialogs.setLocalAiStatus?.(st));
   ensureFrameLoop();
   await nextFrame();

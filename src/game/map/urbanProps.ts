@@ -16,9 +16,10 @@ import {
   INDUSTRIAL_ACCENTS,
   BIO_CIVIC_PROPS,
   BIO_CIVIC_ACCENTS,
-  hasAdjacentBiome,
+  createBiomeAdjacency,
   minDistToSpawns,
   isInsideSpawnBuildZone,
+  createStageRng,
   deriveStablePropId,
   type TilePoint,
   type MapProp,
@@ -30,13 +31,21 @@ import { getZoneAt } from './landUse.js';
 import {
   buildLinkCoreMask,
   COLORED_WAVE6_PROP_TYPES,
+  PASSABLE_OVERHEAD_PROPS,
+  type VignettePlacementContext,
+} from './propPlacement.js';
+import {
   placeDistrictSkirtsAndGateways,
   placeGraphBridgeProps,
-  placeUtilityLinkDressing,
+  placePlannedUtilityProps,
   populateHighwayAndBridgeDressing,
-  type VignettePlacementContext,
 } from './networkDressing.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
+
+/** Tiles around an objective kit's site kept free of district props: its capture radius (#51). */
+const OBJECTIVE_SITE_CLEAR_RADIUS = 3;
+/** Passable street accents that stand on a district kerb tile where a blocking pick would close a lane. */
+const KERB_PASSABLE_ACCENTS = ['steamVentGrate', 'hologramProjectorPad', 'neonLanternArch', 'crosswalkSignalArch'];
 
 export interface PopulatePropsOptions {
   densityMult?: number;
@@ -71,6 +80,9 @@ export function populateRichProps(
   const scaleCount = (n: number): number => Math.max(2, Math.round(n * densityMult));
   const maxPropCap = densityMult < 0.65 ? 2500 : densityMult > 0.95 ? 4600 : 4300;
   const occupied = new Set<number>();
+  // The prop stage repaints only DIRT tiles to CONCRETE (outpost and service pads), after the last
+  // CONCRETE query, so the cached adjacency stays exact for every query below.
+  const hasBiomeNear = createBiomeAdjacency(biomes);
   const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
   const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
   let placementAttempts = 0;
@@ -81,17 +93,21 @@ export function populateRichProps(
     const t = map.worldToTile(props[i].x, props[i].z);
     occupied.add(t.tz * MAP_SIZE + t.tx);
   }
+  // A scenic site reserves its footprint (an odd-sized square centred on its tile). An objective kit frames
+  // an objective that already reserves its anchor (below) and its own parts hold their tiles (above), so
+  // it reserves only its clear capture disk (OBJECTIVE_SITE_CLEAR_RADIUS), not its whole framing square.
   if (Array.isArray(map.sceneSites)) {
     for (let i = 0; i < map.sceneSites.length; i++) {
       const site = map.sceneSites[i];
-      const hw = Math.max(1, Math.ceil((site.footprint?.[0] ?? 3) * 0.5));
-      const hh = Math.max(1, Math.ceil((site.footprint?.[1] ?? 3) * 0.5));
+      const r2 = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS * OBJECTIVE_SITE_CLEAR_RADIUS : Infinity;
+      const hw = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS : Math.max(1, Math.floor((site.footprint?.[0] ?? 3) * 0.5));
+      const hh = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS : Math.max(1, Math.floor((site.footprint?.[1] ?? 3) * 0.5));
       for (let dz = -hh; dz <= hh; dz++) {
         const tz = site.tz + dz;
         if (tz < 0 || tz >= MAP_SIZE) continue;
         for (let dx = -hw; dx <= hw; dx++) {
           const tx = site.tx + dx;
-          if (tx < 0 || tx >= MAP_SIZE) continue;
+          if (tx < 0 || tx >= MAP_SIZE || dx * dx + dz * dz > r2) continue;
           occupied.add(tz * MAP_SIZE + tx);
         }
       }
@@ -227,13 +243,20 @@ export function populateRichProps(
     const b = biomes[idx];
     if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
       return false;
-    if (linkCoreMask[idx]) return false;
-    if (!allowImpassable && lanesMask && lanesMask[idx]) return false;
-    if (!allowImpassable && hasAdjacentBiome(biomes, tx, tz, BIOME.RAMP, 2)) return false;
+    if (!allowImpassable && hasBiomeNear(tx, tz, BIOME.RAMP, 2)) return false;
     if (!allowSeep && b === BIOME.SEEP) return false;
     if (!allowImpassable && walkGrid[idx] !== 1) return false;
     return true;
   };
+
+  // Link lane clearance (#47): a blocking prop never stands on a link core (`buildLinkCoreMask`, which
+  // takes in the kerb ring beside a road); a prop units pass through or under may, as on master, where
+  // only asphalt is refused (`canPlaceProp`). On a kerb tile inside a district a refused blocking pick
+  // gives way to a passable street accent, so the kerb keeps its dressing and the lane stays open.
+  const blocksLane = (kind: string, tx: number, tz: number): boolean =>
+    !PASSABLE_OVERHEAD_PROPS.has(kind) && linkCoreMask[tz * MAP_SIZE + tx] === 1;
+  const kerbAccent = (tx: number, tz: number): string =>
+    KERB_PASSABLE_ACCENTS[(tx * 7 + tz * 3) % KERB_PASSABLE_ACCENTS.length];
 
   // Spatial hash for fast O(1) distance queries across props
   const cellSize = 10;
@@ -310,21 +333,23 @@ export function populateRichProps(
     scaleMax: number,
     yawOverride: number | null = null,
     jitter = 0.32,
-    stageOverride?: string
+    stageOverride?: string,
+    stageRng?: SeededRNG
   ): MapProp => {
     const stage = stageOverride || activeStage;
+    const r = stageRng ?? rng;
     const idx = tz * MAP_SIZE + tx;
     occupied.add(idx);
     propTileMap[idx] = 1;
     const { x, z } = map.tileToWorld(tx, tz);
-    const wx = clamp(x + (jitter > 0 ? rng.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
-    const wz = clamp(z + (jitter > 0 ? rng.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
+    const wx = clamp(x + (jitter > 0 ? r.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
+    const wz = clamp(z + (jitter > 0 ? r.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
     const wy = map.getHeightAtWorld(wx, wz);
     const dIdx = districtTileIndex[idx];
     const districtBias =
       dIdx >= 0 ? (dIdx * 3 + Math.floor(tx / 32)) % 10 : (Math.floor(tx / 24) * 3 + Math.floor(tz / 24)) % 10;
     const isColored = COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type);
-    const colorStyle = isColored ? (rng.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : rng.int(0, 9)) : -1;
+    const colorStyle = isColored ? (r.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : r.int(0, 9)) : -1;
     const prop: MapProp = {
       id: allocatePropId(stage, tx, tz),
       stage,
@@ -332,8 +357,8 @@ export function populateRichProps(
       x: wx,
       y: wy,
       z: wz,
-      yaw: yawOverride !== null ? yawOverride : rng.range(0, Math.PI * 2),
-      scale: rng.range(scaleMin, scaleMax),
+      yaw: yawOverride !== null ? yawOverride : r.range(0, Math.PI * 2),
+      scale: r.range(scaleMin, scaleMax),
       colorStyle,
     };
     props.push(prop);
@@ -382,14 +407,7 @@ export function populateRichProps(
   for (let tz = 2; tz < MAP_SIZE - 2; tz++) {
     for (let tx = 2; tx < MAP_SIZE - 2; tx++) {
       const idx = tz * MAP_SIZE + tx;
-      if (
-        usedCrystals.has(idx) ||
-        occupied.has(idx) ||
-        (lanesMask && lanesMask[idx]) ||
-        isInsideSpawnBuildZone(tx, tz, spawns)
-      ) {
-        continue;
-      }
+      if (usedCrystals.has(idx) || occupied.has(idx) || isInsideSpawnBuildZone(tx, tz, spawns)) continue;
       const b = biomes[idx];
       if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
         continue;
@@ -399,7 +417,7 @@ export function populateRichProps(
       }
 
       const dIdx = districtTileIndex[idx];
-      const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+      const adjAsphalt = hasBiomeNear(tx, tz, BIOME.ASPHALT, 1);
 
       if (dIdx >= 0) {
         const d = districts[dIdx];
@@ -423,12 +441,11 @@ export function populateRichProps(
       const dSpawn = minDistToSpawns(tx, tz, spawns);
       const isOuterEdge = tx <= 10 || tx >= MAP_SIZE - 11 || tz <= 10 || tz >= MAP_SIZE - 11;
       const isCorner = (tx <= 22 && tz <= 22) || (tx >= MAP_SIZE - 23 && tz >= MAP_SIZE - 23);
-      const nearCliff = hasAdjacentBiome(biomes, tx, tz, BIOME.CLIFF, 2);
-      const nearSeep =
-        hasAdjacentBiome(biomes, tx, tz, BIOME.SEEP, 2) || hasAdjacentBiome(biomes, tx, tz, BIOME.WATER, 2);
-      const nearMarsh = hasAdjacentBiome(biomes, tx, tz, BIOME.MARSH, 2);
-      const nearAsphalt = adjAsphalt || hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 2);
-      const nearConcrete = hasAdjacentBiome(biomes, tx, tz, BIOME.CONCRETE, 4);
+      const nearCliff = hasBiomeNear(tx, tz, BIOME.CLIFF, 2);
+      const nearSeep = hasBiomeNear(tx, tz, BIOME.SEEP, 2) || hasBiomeNear(tx, tz, BIOME.WATER, 2);
+      const nearMarsh = hasBiomeNear(tx, tz, BIOME.MARSH, 2);
+      const nearAsphalt = adjAsphalt || hasBiomeNear(tx, tz, BIOME.ASPHALT, 2);
+      const nearConcrete = hasBiomeNear(tx, tz, BIOME.CONCRETE, 4);
 
       if (b === BIOME.CLIFF) {
         cliffSlopeTiles.push([tx, tz]);
@@ -478,6 +495,30 @@ export function populateRichProps(
     shuffle(b.allTiles);
     shuffle(b.curbTiles);
   }
+
+  // Planned utility dressing goes down before any other stage places a prop, at the sites the graph
+  // stage chose (#45), after the tile pools are built and shuffled. The network stages draw jitter,
+  // scale and colour from their own streams (#21), so a pylon more or fewer changes no other stage's
+  // random draws; it only takes its own tile.
+  const networkBridgesRng = createStageRng(map.seed, 'network_bridges');
+  const networkUtilityRng = createStageRng(map.seed, 'network_utility');
+  if (map.utilityPlan) {
+    placePlannedUtilityProps(map, map.utilityPlan, (site, stage, scaleMin, scaleMax) =>
+      addProp(
+        site.type,
+        site.tx,
+        site.tz,
+        scaleMin,
+        scaleMax,
+        site.yaw,
+        0.04,
+        stage,
+        stage === 'network_bridges' ? networkBridgesRng : networkUtilityRng
+      )
+    );
+  }
+  // Prop budgets below count props from the first district stage on, as before planned props existed.
+  const plannedPropCount = props.length;
 
   const farEnough = (type: string | null, tx: number, tz: number, minDist: number): boolean => {
     const wx = (tx + 0.5) * TILE_SIZE;
@@ -529,6 +570,7 @@ export function populateRichProps(
         const [tx, tz] = tiles[(cursor + tries) % tiles.length];
         if (!isFurn && isTacticalAvenue(tx, tz)) continue;
         if (!canPlaceProp(tx, tz, allowImpassable, false, isFurn)) continue;
+        if (blocksLane(kind, tx, tz)) continue;
         if (!farEnough(null, tx, tz, minDist)) continue;
         const yaw = getDistrictBlockYaw(kind, tx, tz);
         addProp(kind, tx, tz, minScale, maxScale, yaw);
@@ -564,7 +606,7 @@ export function populateRichProps(
       const [tx, tz] = bucket.curbTiles[i];
       if (!canPlaceProp(tx, tz, false, false, true)) continue;
       if (!farEnough(null, tx, tz, 3.1)) continue;
-      const kind =
+      const streetKind =
         d.kind === 'megacity_core'
           ? MEGA_STREET_ACCENTS[i % MEGA_STREET_ACCENTS.length]
           : i % 3 === 0
@@ -572,6 +614,7 @@ export function populateRichProps(
             : i % 3 === 1
               ? 'cyberFence'
               : 'parkedCar';
+      const kind = blocksLane(streetKind, tx, tz) ? kerbAccent(tx, tz) : streetKind;
       const isFurn = STREET_FURNITURE_TYPES.has(kind);
       addProp(kind, tx, tz, 0.92, 1.15, isFurn ? getCardinalRoadYaw(kind, tx, tz) : null);
       curbCount++;
@@ -610,7 +653,7 @@ export function populateRichProps(
     tz: number
   ): { kind: string; minS: number; maxS: number; yaw: number | null } => {
     const distRatio = Math.hypot(tx - district.cx, tz - district.cz) / Math.max(1, district.radius);
-    const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+    const adjAsphalt = hasBiomeNear(tx, tz, BIOME.ASPHALT, 1);
     const roll = rng.next();
 
     const clampFootprint = (spec: {
@@ -699,7 +742,7 @@ export function populateRichProps(
 
   activeStage = 'district_lot';
   const span = lotStride - 1;
-  for (let i = 0; i < lotCoords.length && props.length < districtBudget; i++) {
+  for (let i = 0; i < lotCoords.length && props.length - plannedPropCount < districtBudget; i++) {
     const [gx, gz, di] = lotCoords[i];
     if (hasPropInBox(gx, gz, gx + span, gz + span)) continue;
 
@@ -723,24 +766,26 @@ export function populateRichProps(
       const [tx, tz] = cands[(startIdx + k) % cands.length];
       if (!farEnough(null, tx, tz, lotMinDist)) continue;
       const spec = pickDistrictProp(districts[di], tx, tz);
-      addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+      if (blocksLane(spec.kind, tx, tz)) addProp(kerbAccent(tx, tz), tx, tz, 0.92, 1.12, null);
+      else addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
       break;
     }
   }
 
   // Second tight district infill pass inside megacity_core / industrial_hub / bio_civic so cores feel super dense
   activeStage = 'district_infill';
-  if (props.length < districtBudget) {
+  if (props.length - plannedPropCount < districtBudget) {
     const tightMinDist = densityMult < 0.65 ? 2.65 : 1.95;
-    for (let di = 0; di < districts.length && props.length < districtBudget; di++) {
+    for (let di = 0; di < districts.length && props.length - plannedPropCount < districtBudget; di++) {
       const tiles = districtTileBuckets[di].allTiles;
-      for (let i = 0; i < tiles.length && props.length < districtBudget; i++) {
+      for (let i = 0; i < tiles.length && props.length - plannedPropCount < districtBudget; i++) {
         const [tx, tz] = tiles[i];
         if (!canPlaceProp(tx, tz, false, false)) continue;
         if (isTacticalAvenue(tx, tz)) continue;
         if (!farEnough(null, tx, tz, tightMinDist)) continue;
         const spec = pickDistrictProp(districts[di], tx, tz);
-        addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+        if (blocksLane(spec.kind, tx, tz)) addProp(kerbAccent(tx, tz), tx, tz, 0.92, 1.12, null);
+        else addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
       }
     }
   }
@@ -802,13 +847,30 @@ export function populateRichProps(
     },
   };
   activeStage = 'network_bridges';
-  placeGraphBridgeProps(vignetteCtx);
-  activeStage = 'network_utility';
-  placeUtilityLinkDressing(vignetteCtx);
+  placeGraphBridgeProps({
+    ...vignetteCtx,
+    registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
+      if (props.length >= maxPropCap) return null;
+      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, undefined, networkBridgesRng);
+    },
+  });
+  // District skirts and highway dressing draw from their own streams too (#22), so a prop more or
+  // fewer in one of them changes no other stage's draws.
+  const withStageRng = (stage: string): VignettePlacementContext => {
+    const stageRng = createStageRng(map.seed, stage);
+    return {
+      ...vignetteCtx,
+      rng: stageRng,
+      registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08, stageOverride) => {
+        if (props.length >= maxPropCap) return null;
+        return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, stageOverride, stageRng);
+      },
+    };
+  };
   activeStage = 'district_skirt';
-  placeDistrictSkirtsAndGateways(vignetteCtx);
+  placeDistrictSkirtsAndGateways(withStageRng('district_skirt'));
   activeStage = 'highway_dressing';
-  populateHighwayAndBridgeDressing(vignetteCtx);
+  populateHighwayAndBridgeDressing(withStageRng('highway_dressing'));
   if (!map.sceneSites?.some((s) => Boolean(s.rule))) {
     activeStage = 'expansion_frame';
     frameExpansionFeatures(vignetteCtx);

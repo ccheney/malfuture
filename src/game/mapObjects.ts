@@ -625,6 +625,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
       z: vz,
       hitRadiusPx: 26,
       worldRadius: 5.5,
+      // Below every objective (lowest is 2), so a click at an objective never opens a scene card (#51).
       priority: 1,
     });
   }

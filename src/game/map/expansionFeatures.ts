@@ -14,6 +14,7 @@ import {
   type ExpansionHints,
   type ExplicitCoordEntry,
   type GameMapLike,
+  type MapBridge,
   type WorldTilePoint,
   type MapFeatureAnchor,
   type MapTechLandmarkAnchor,
@@ -23,21 +24,15 @@ import {
   type MapHazardAnchor,
   type TilePoint,
 } from './constants.js';
-import { buildMapBridges, buildMapViaducts } from './roadsAndUrban.js';
 import {
   rebalanceContestedSalvageNodes,
   scatterSectorPoints,
   type ScatterAvoidPoint,
 } from './resourcesAndObjectives.js';
 import { stampSalvagePad } from './terrainSculpting.js';
-import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './networkDressing.js';
+import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './propPlacement.js';
 import { computeSpawnWalkableDistanceFields, FIELD_DIST_UNREACHABLE } from './fields.js';
-import {
-  attachBridgeIdsToCrossings,
-  findRoadLinksAtTile,
-  hasAlternateRoadRoute,
-  registerMaglevLinks,
-} from './worldGraph.js';
+import { findRoadLinksAtTile, hasAlternateRoadRoute, registerMaglevLinks } from './worldGraph.js';
 
 interface PlaceAnchorOptions {
   minSpawnDist?: number;
@@ -66,7 +61,7 @@ interface MaglevRouteWaypoint {
 
 function avoidMaglevBridgeIntersections(
   route: MaglevRouteWaypoint[],
-  bridges: ReturnType<typeof buildMapBridges>,
+  bridges: readonly MapBridge[],
   map: GameMapLike
 ): void {
   const obbs = getBridgeObbList(bridges);
@@ -216,7 +211,8 @@ export function attachExpansionFeatures(
     arr: ReadonlyArray<[number, number, ...T]>
   ): Array<[number, number, ...T]> => arr.map(([x, z, ...rest]) => [sc(x), sc(z), ...rest]);
 
-  const bridges = buildMapBridges(map, usedCrystalSet, extraHints);
+  // Bridges and viaducts were built in the road stage (finalizeRoadStage), before crystals.
+  const bridges = map.bridges || [];
   const bridgeTileSet = new Set<number>();
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
@@ -1114,15 +1110,11 @@ export function attachExpansionFeatures(
   map.techLandmarks = techLandmarks;
   map.maglevRoute = maglevRoute;
   map.waystations = waystations;
-  map.bridges = bridges;
-  const viaducts = buildMapViaducts(map, usedCrystalSet);
-  map.viaducts = viaducts;
   map.garrisons = garrisons;
   map.sacredSites = sacredSites;
   map.collapsibleChokes = collapsibleChokes;
 
   if (map.worldGraph) {
-    attachBridgeIdsToCrossings(map.worldGraph, [...bridges, ...viaducts]);
     registerMaglevLinks(map.worldGraph, maglevRoute, true);
   }
 

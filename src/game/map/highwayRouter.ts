@@ -18,6 +18,7 @@ import {
   type UrbanDistrict,
 } from './constants.js';
 import {
+  chooseCrossingKind,
   inspectPolylineAndStampCrossings,
   precomputeCrossingCandidates,
   segmentTouchesObstacle,
@@ -30,13 +31,18 @@ import {
   createWorldGraph,
   distanceToPath,
   findPlaceNear,
+  isWithinPlaceReach,
+  polylineCumulative,
+  projectOntoPolyline,
   registerBaseAndDistrictPlaces,
+  attachRoadEnd as attachSharedRoadEnd,
   type Crossing,
   type LinkClass,
   type Place,
   type WorldGraph,
 } from './worldGraph.js';
 import { cleanAsphaltArtifacts } from './roadsAndUrban.js';
+import { adoptPresetRoads } from './presetRoadAdoption.js';
 
 export interface HighwayRouterInput {
   biomes: Uint8Array;
@@ -64,7 +70,12 @@ export interface HighwayRouterResult {
   edgePortals: MapEdgePortal[];
   highwayPolylines: Array<Array<[number, number]>>;
   worldGraph: WorldGraph;
+  /** Coarse cells expanded routing inter-settlement roads (the Phase 0 meaning of this counter). */
   routerNodeExpansions: number;
+  /** Coarse cells expanded routing portal roads and bridgehead connectors (new in Phase 1). */
+  networkNodeExpansions: number;
+  /** Coarse cells expanded routing power and pipeline links (new in Phase 1). */
+  utilityNodeExpansions: number;
 }
 
 interface HubNode {
@@ -325,6 +336,10 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     isSpawn: p.kind === 'base',
   }));
   let routerNodeExpansions = 0;
+  let networkNodeExpansions = 0;
+  let utilityNodeExpansions = 0;
+  // Which counter coarse-search expansions go to: set at the start of each routing step.
+  let searchCategory: 'road' | 'network' | 'utility' = 'road';
 
   // Coarse 4x4 planning grid (48x48 for MAP_SIZE=192)
   const cellStep = 4;
@@ -380,7 +395,31 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     return cached;
   };
 
-  const sampleCellCost = (
+  // Utility lines skirt district footprints (they end at the district edge, #45), pipelines avoid
+  // crossing roads where they can (each crossing needs a pipe bridge), and a pipeline keeps off the
+  // coarse cells a power line already takes, so the two never trace one corridor.
+  const fineDistrict = new Uint8Array(gridSize * gridSize);
+  for (let i = 0; i < districts.length; i++) {
+    const d = districts[i];
+    const r2 = d.radius * d.radius;
+    for (
+      let z = Math.max(0, Math.floor(d.cz - d.radius));
+      z <= Math.min(gridSize - 1, Math.ceil(d.cz + d.radius));
+      z++
+    ) {
+      for (
+        let x = Math.max(0, Math.floor(d.cx - d.radius));
+        x <= Math.min(gridSize - 1, Math.ceil(d.cx + d.radius));
+        x++
+      ) {
+        if ((x - d.cx) ** 2 + (z - d.cz) ** 2 <= r2) fineDistrict[z * gridSize + x] = 1;
+      }
+    }
+  }
+  const powerCells = new Uint8Array(cN);
+  const UTILITY_DISTRICT_COST: Readonly<Partial<Record<PathMode, number>>> = { power: 260, pipeline: 420 };
+  const PIPELINE_ON_POWER_COST = 140;
+  const baseCellCost = (
     gx: number,
     gz: number,
     mode: PathMode
@@ -398,7 +437,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     }
     if (b === BIOME.ASPHALT) {
       if (mode === 'power') return { cost: 190, isWater: false, isCliff: false };
-      if (mode === 'pipeline') return { cost: 320, isWater: false, isCliff: false };
+      if (mode === 'pipeline') return { cost: 900, isWater: false, isCliff: false };
       // Loop arterials should actually create a bypass instead of tracing a 1.5x+ MST detour on existing asphalt
       return { cost: mode === 'arterial' ? 95 : 25, isWater: false, isCliff: false };
     }
@@ -431,6 +470,20 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     if (b === BIOME.FORD)
       return { cost: mode === 'power' ? 140 : mode === 'pipeline' ? 220 : 150, isWater: false, isCliff: false };
     return { cost: 100, isWater: false, isCliff: false };
+  };
+
+  const sampleCellCost = (
+    gx: number,
+    gz: number,
+    mode: PathMode
+  ): { cost: number; isWater: boolean; isCliff: boolean } => {
+    const info = baseCellCost(gx, gz, mode);
+    if (mode !== 'power' && mode !== 'pipeline') return info;
+    const tx = clamp(gx * cellStep + 2, 2, gridSize - 3);
+    const tz = clamp(gz * cellStep + 2, 2, gridSize - 3);
+    let extra = fineDistrict[tz * gridSize + tx] ? (UTILITY_DISTRICT_COST[mode] ?? 0) : 0;
+    if (mode === 'pipeline' && powerCells[gz * cw + gx]) extra += PIPELINE_ON_POWER_COST;
+    return extra > 0 ? { cost: info.cost + extra, isWater: info.isWater, isCliff: info.isCliff } : info;
   };
 
   const snapDryCoarseCell = (gx: number, gz: number, mode: PathMode): [number, number] => {
@@ -535,7 +588,9 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
 
     while (heap.length > 0) {
       const cur = popHeap();
-      routerNodeExpansions++;
+      if (searchCategory === 'road') routerNodeExpansions++;
+      else if (searchCategory === 'network') networkNodeExpansions++;
+      else utilityNodeExpansions++;
       if (cur === goalIdx) {
         const rev: Array<[number, number]> = [[bx, bz]];
         let trace = cur;
@@ -715,22 +770,11 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   };
 
   // 0. Adopt explicit preset bridges and hand-painted preset roads into worldGraph first
+  const districtRadiusById = new Map<number, number>();
+  for (let i = 0; i < districtPlaces.length; i++) {
+    if (districts[i]) districtRadiusById.set(districtPlaces[i].id, districts[i].radius);
+  }
   const requiredBridgeCrossings: Crossing[] = [];
-  const findNearestPlace = (tx: number, tz: number, maxDist = Infinity): Place | null => {
-    const allPlaces = [...hubPlaces, ...scenePlaces, ...worldGraph.places.filter((p) => p.kind === 'junction')];
-    let best: Place | null = null;
-    let bestD = maxDist;
-    for (let i = 0; i < allPlaces.length; i++) {
-      const p = allPlaces[i];
-      const d = Math.hypot(p.tx - tx, p.tz - tz);
-      if (d <= bestD) {
-        bestD = d;
-        best = p;
-      }
-    }
-    return best;
-  };
-
   for (let i = 0; i < explicitBridges.length; i++) {
     const [ax, az, bx, bz, hw] = explicitBridges[i];
     const rAx = clamp(Math.round(ax), 2, gridSize - 3);
@@ -743,100 +787,90 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     const mz = (rAz + rBz) * 0.5;
     seenBridgeMidpoints.push({ ax: rAx, az: rAz, bx: rBx, bz: rBz, mx, mz });
     autoBridges.push([ax, az, bx, bz, hw ?? 1.6]);
+    // The crossing kind follows the same rule as every routed crossing (chooseCrossingKind).
+    let obstacleTiles = 0;
+    let seepTiles = 0;
+    const steps = Math.max(1, Math.ceil(span));
+    for (let k = 0; k <= steps; k++) {
+      const tx = Math.round(rAx + ((rBx - rAx) * k) / steps);
+      const tz = Math.round(rAz + ((rBz - rAz) * k) / steps);
+      const b = biomes[tz * gridSize + tx];
+      if (b === BIOME.WATER || b === BIOME.SEEP) obstacleTiles++;
+      if (b === BIOME.SEEP) seepTiles++;
+    }
     requiredBridgeCrossings.push({
-      kind: span >= 22 ? 'causeway' : 'bridge',
+      kind: chooseCrossingKind({
+        obstacleKind: 'water',
+        spanTiles: span,
+        obstacleTiles,
+        seepTiles,
+        linkClass: 'highway',
+      }),
       a: [rAx, rAz],
       b: [rBx, rBz],
     });
   }
 
-  const matchedRequiredIdx = new Set<number>();
+  const adoptedPolylines: Array<Array<[number, number]>> = [];
   for (let ri = 0; ri < presetRoads.length; ri++) {
     const rawPoly = presetRoads[ri];
     if (!Array.isArray(rawPoly) || rawPoly.length < 2) continue;
-    const pts: Array<[number, number]> = rawPoly.map(([x, z]) => [
-      clamp(Math.round(x), 2, gridSize - 3),
-      clamp(Math.round(z), 2, gridSize - 3),
-    ]);
+    const pts: Array<[number, number]> = [];
+    for (let k = 0; k < rawPoly.length; k++) {
+      const x = clamp(Math.round(rawPoly[k][0]), 2, gridSize - 3);
+      const z = clamp(Math.round(rawPoly[k][1]), 2, gridSize - 3);
+      const last = pts[pts.length - 1];
+      if (!last || last[0] !== x || last[1] !== z) pts.push([x, z]);
+    }
+    if (pts.length < 2) continue;
     highwayPolylines.push(pts);
-
-    // Collect crossings along this preset road
-    const polyCrossings: Crossing[] = [];
-    for (let bi = 0; bi < requiredBridgeCrossings.length; bi++) {
-      const cr = requiredBridgeCrossings[bi];
-      const mx = (cr.a[0] + cr.b[0]) * 0.5;
-      const mz = (cr.a[1] + cr.b[1]) * 0.5;
-      if (distanceToPath(mx, mz, pts) <= 5.0) {
-        polyCrossings.push(cr);
-        matchedRequiredIdx.add(bi);
-      }
-    }
-
-    // Match places along the preset road
-    const hitPlaces: Array<{ place: Place; distAlong: number }> = [];
-    const seenPid = new Set<number>();
-    const candidatePlaces = [...hubPlaces, ...scenePlaces];
-    for (let pi = 0; pi < candidatePlaces.length; pi++) {
-      const pl = candidatePlaces[pi];
-      const reach = pl.kind === 'district' ? 22 : pl.kind === 'base' ? 18 : 10;
-      if (distanceToPath(pl.tx, pl.tz, pts) <= reach && !seenPid.has(pl.id)) {
-        seenPid.add(pl.id);
-        let bestS = 0;
-        let bestD = Infinity;
-        let accum = 0;
-        for (let s = 0; s < pts.length - 1; s++) {
-          const [ax, az] = pts[s];
-          const [bx, bz] = pts[s + 1];
-          const segL = Math.hypot(bx - ax, bz - az) || 1;
-          const t = clamp(((pl.tx - ax) * (bx - ax) + (pl.tz - az) * (bz - az)) / (segL * segL), 0, 1);
-          const d = Math.hypot(pl.tx - (ax + (bx - ax) * t), pl.tz - (az + (bz - az) * t));
-          if (d < bestD) {
-            bestD = d;
-            bestS = accum + segL * t;
-          }
-          accum += segL;
-        }
-        hitPlaces.push({ place: pl, distAlong: bestS });
-      }
-    }
-    hitPlaces.sort((a, b) => a.distAlong - b.distAlong || a.place.id - b.place.id);
-
-    if (hitPlaces.length >= 2) {
-      for (let k = 0; k < hitPlaces.length - 1; k++) {
-        const fromP = hitPlaces[k].place;
-        const toP = hitPlaces[k + 1].place;
-        if (fromP.id === toP.id) continue;
-        addLink(worldGraph, 'highway', fromP.id, toP.id, pts, k === 0 ? polyCrossings : [], 'intact');
-      }
-    } else {
-      const pStart =
-        findPlaceNear(worldGraph, null, pts[0][0], pts[0][1], 18) ||
-        findNearestPlace(pts[0][0], pts[0][1], 36) ||
-        addPlace(worldGraph, 'junction', pts[0][0], pts[0][1], `Road Junction ${worldGraph.places.length + 1}`);
-      const endPt = pts[pts.length - 1];
-      const pEnd =
-        findPlaceNear(worldGraph, null, endPt[0], endPt[1], 18) ||
-        findNearestPlace(endPt[0], endPt[1], 36) ||
-        addPlace(worldGraph, 'junction', endPt[0], endPt[1], `Road Junction ${worldGraph.places.length + 1}`);
-      if (pStart.id !== pEnd.id || polyCrossings.length > 0) {
-        addLink(worldGraph, 'highway', pStart.id, pEnd.id, pts, polyCrossings, 'intact');
-      }
-    }
+    adoptedPolylines.push(pts);
   }
+  const { matchedCrossings: matchedRequiredIdx } = adoptPresetRoads({
+    graph: worldGraph,
+    polylines: adoptedPolylines,
+    places: [...hubPlaces, ...scenePlaces],
+    districtRadiusById,
+    requiredCrossings: requiredBridgeCrossings,
+  });
 
-  // Ensure every required preset bridge not yet matched to a presetRoad link gets its own worldGraph link
+  // A required preset bridge that no preset road carries joins the graph at its two bridgeheads (a
+  // place in reach, or a junction). ensureBridgeEndpointsConnected (step 4) routes any bridgehead that
+  // does not reach the road network, so the span is a crossing on a routed link rather than a
+  // straight line to a place its path never reaches.
+  const unmatchedBridgeheads: Place[] = [];
+  const bridgeheadPlace = (x: number, z: number, name: string): Place => {
+    for (let i = 0; i < hubPlaces.length; i++) {
+      const pl = hubPlaces[i];
+      if (isWithinPlaceReach(pl, x, z, districtRadiusById.get(pl.id))) return pl;
+    }
+    return findPlaceNear(worldGraph, 'junction', x, z, 1.5) || addPlace(worldGraph, 'junction', x, z, name);
+  };
   for (let bi = 0; bi < requiredBridgeCrossings.length; bi++) {
     if (matchedRequiredIdx.has(bi)) continue;
     const cr = requiredBridgeCrossings[bi];
-    const pA =
-      findNearestPlace(cr.a[0], cr.a[1], 48) ||
-      addPlace(worldGraph, 'junction', cr.a[0], cr.a[1], `Bridgehead A ${bi + 1}`);
-    const pB =
-      findNearestPlace(cr.b[0], cr.b[1], 48) ||
-      addPlace(worldGraph, 'junction', cr.b[0], cr.b[1], `Bridgehead B ${bi + 1}`);
+    const pA = bridgeheadPlace(cr.a[0], cr.a[1], `Bridgehead A ${bi + 1}`);
+    let pB = bridgeheadPlace(cr.b[0], cr.b[1], `Bridgehead B ${bi + 1}`);
+    if (pA.id === pB.id) {
+      // Both banks lie within one place's reach: the far bank gets its own junction, so the span is
+      // still a link (and a built bridge) rather than a self link.
+      pB =
+        findPlaceNear(worldGraph, 'junction', cr.b[0], cr.b[1], 1.5) ||
+        addPlace(worldGraph, 'junction', cr.b[0], cr.b[1], `Bridgehead B ${bi + 1}`);
+      if (pA.id === pB.id) continue;
+    }
     addLink(worldGraph, 'highway', pA.id, pB.id, [cr.a, cr.b], [cr], 'intact');
+    if (pA.kind === 'junction') unmatchedBridgeheads.push(pA);
+    if (pB.kind === 'junction') unmatchedBridgeheads.push(pB);
   }
 
+  (globalThis as any).__dbg0 = {
+    req: JSON.stringify(requiredBridgeCrossings),
+    matched: [...matchedRequiredIdx],
+    links: worldGraph.links.map(
+      (l) => `${l.id}:${l.from}->${l.to} cr=${JSON.stringify(l.crossings)} p=${JSON.stringify(l.path)}`
+    ),
+  }; // DBG
   // Helper: trace whether two hubs are already connected by existing BIOME.ASPHALT roads on the coarse grid
   const findExistingAsphaltPath = (ax: number, az: number, bx: number, bz: number): Array<[number, number]> | null => {
     const sx = clamp(Math.floor(ax / cellStep), 1, cw - 2);
@@ -912,6 +946,12 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     }
     return null;
   };
+
+  // Place for a road end at (x, z): a place whose reach covers the point, else a junction where the
+  // point meets a paved link (splitting that link), else a new junction. A link that ends at the
+  // returned place therefore always ends within its reach.
+  const attachRoadEnd = (x: number, z: number, name: string): Place =>
+    attachSharedRoadEnd(worldGraph, x, z, districtRadiusById, name);
 
   // 1. Inter-settlement MST + detour-ratio arterial loop links (only route what is missing!)
   const plannedEdges = planDistrictRoadEdges(hubNodes);
@@ -1184,18 +1224,82 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   }
 
   // 2. Map-edge portals: preserve valid pre-painted edge portals and route 2..4 perimeter portals
+  searchCategory = 'network';
   const edgePad = 5;
   const portalLabels = ['SECTOR 01 EXPRESSWAY', 'SECTOR 05 FREIGHTWAY', 'OUTER BELTWAY NORTH', 'MEGAPLEX ARTERIAL'];
   const existingPortals = detectMapEdgePortals(biomes, walkGrid, gridSize).slice(0, 4);
   const edgePortals: MapEdgePortal[] = [];
   const portalOwnerIds = new Set<number>();
 
+  // A highway that leaves the map runs on to the last paintable tile (1 or gridSize - 2) along the
+  // edge normal, three tiles wide, stopping early at water, seep, cliff, concrete or a spawn build
+  // zone. Returns the new road end; the portal place moves there.
+  const extendPortalToEdge = (
+    tx: number,
+    tz: number,
+    inDx: number,
+    inDz: number,
+    setHeight: (idx: number) => void
+  ): [number, number] => {
+    let endTx = tx;
+    let endTz = tz;
+    for (;;) {
+      const nx = endTx - inDx;
+      const nz = endTz - inDz;
+      if (nx < 1 || nx > gridSize - 2 || nz < 1 || nz > gridSize - 2) break;
+      let clear = true;
+      for (let w = -1; w <= 1 && clear; w++) {
+        const sx = nx + (inDx === 0 ? w : 0);
+        const sz = nz + (inDz === 0 ? w : 0);
+        if (sx < 1 || sx > gridSize - 2 || sz < 1 || sz > gridSize - 2) continue;
+        const sb = biomes[sz * gridSize + sx];
+        if (
+          sb === BIOME.WATER ||
+          sb === BIOME.SEEP ||
+          sb === BIOME.CLIFF ||
+          sb === BIOME.CONCRETE ||
+          isInsideSpawnBuildZone(sx, sz, spawns)
+        ) {
+          clear = false;
+        }
+      }
+      if (!clear) break;
+      for (let w = -1; w <= 1; w++) {
+        const sx = nx + (inDx === 0 ? w : 0);
+        const sz = nz + (inDz === 0 ? w : 0);
+        if (sx < 1 || sx > gridSize - 2 || sz < 1 || sz > gridSize - 2) continue;
+        const sIdx = sz * gridSize + sx;
+        biomes[sIdx] = BIOME.ASPHALT;
+        setHeight(sIdx);
+        walkGrid[sIdx] = 1;
+        buildGrid[sIdx] = 1;
+      }
+      endTx = nx;
+      endTz = nz;
+    }
+    return [endTx, endTz];
+  };
+
   for (let i = 0; i < existingPortals.length; i++) {
-    const ep = existingPortals[i];
-    if (isInsideSpawnBuildZone(ep.tx, ep.tz, spawns)) continue;
-    const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
+    const found = existingPortals[i];
+    if (isInsideSpawnBuildZone(found.tx, found.tz, spawns)) continue;
+    // Pre-painted portal roads also run on to the edge; joins and routes still use the detected tile.
+    const ox = found.tx;
+    const oz = found.tz;
+    const toEdge = [oz, gridSize - 1 - oz, ox, gridSize - 1 - ox];
+    const side = toEdge.indexOf(Math.min(...toEdge));
+    const inDx = side === 2 ? 1 : side === 3 ? -1 : 0;
+    const inDz = side === 0 ? 1 : side === 1 ? -1 : 0;
+    const roadH = heights[oz * gridSize + ox];
+    const [ex, ez] = extendPortalToEdge(ox, oz, inDx, inDz, (idx) => {
+      heights[idx] = roadH;
+    });
+    const tail: Array<[number, number]> = ex !== ox || ez !== oz ? [[ex, ez]] : [];
+    const ep: MapEdgePortal = { ...found, tx: ex, tz: ez, x: (ex + 0.5) * TILE_SIZE, z: (ez + 0.5) * TILE_SIZE };
     edgePortals.push(ep);
-    if (hubPlaces.length > 0) {
+    if (hubPlaces.length === 0) {
+      addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
+    } else {
       let nearest = hubPlaces[0];
       let bestD = Infinity;
       for (let hi = 0; hi < hubPlaces.length; hi++) {
@@ -1208,19 +1312,30 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       portalOwnerIds.add(nearest.id);
       let nearbyLink: (typeof worldGraph.links)[number] | null = null;
       for (let li = 0; li < worldGraph.links.length; li++) {
-        if (distanceToPath(ep.tx, ep.tz, worldGraph.links[li].path) <= 6) {
+        if (distanceToPath(ox, oz, worldGraph.links[li].path) <= 6) {
           nearbyLink = worldGraph.links[li];
           break;
         }
       }
       if (nearbyLink) {
-        addLink(worldGraph, 'highway', nearest.id, portalPlace.id, nearbyLink.path, [], 'intact');
+        // The portal sits on an existing road: join it where that road passes, on its own short
+        // stretch. The join place is chosen before the portal exists, so it is never the portal.
+        const cum = polylineCumulative(nearbyLink.path);
+        const proj = projectOntoPolyline(nearbyLink.path, cum, ox, oz);
+        const joinPlace = attachRoadEnd(proj.x, proj.z, `Portal Junction ${worldGraph.places.length + 1}`);
+        const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
+        const jx = Math.round(proj.x);
+        const jz = Math.round(proj.z);
+        const start: [number, number] = jx === ox && jz === oz ? [joinPlace.tx, joinPlace.tz] : [jx, jz];
+        const joinPath: Array<[number, number]> = [start, [ox, oz], ...tail];
+        addLink(worldGraph, 'highway', joinPlace.id, portalPlace.id, joinPath, [], 'intact');
       } else {
-        const rawP = findCoarsePath(nearest.tx, nearest.tz, ep.tx, ep.tz, 'portal');
+        const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
+        const rawP = findCoarsePath(nearest.tx, nearest.tz, ox, oz, 'portal');
         const pPts =
           rawP && rawP.length >= 2
             ? simplifyPolyline(rawP)
-            : [[nearest.tx, nearest.tz] as [number, number], [ep.tx, ep.tz] as [number, number]];
+            : [[nearest.tx, nearest.tz] as [number, number], [ox, oz] as [number, number]];
         const stamped = inspectAndPaintRoad(pPts, {
           linkClass: 'portal',
           allowBridges: true,
@@ -1228,7 +1343,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           paintAsphalt: !!rawP,
           halfWidth: 1.35,
         });
-        addLink(worldGraph, 'highway', nearest.id, portalPlace.id, pPts, stamped.crossings, 'intact');
+        addLink(worldGraph, 'highway', nearest.id, portalPlace.id, [...pPts, ...tail], stamped.crossings, 'intact');
       }
     }
   }
@@ -1415,7 +1530,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
             }
           }
         }
-        crossingCandidateCache.clear();
+        // The cached crossing candidates only go stale when the apron repaints a tile.
+        if (savedApron.length > 0) crossingCandidateCache.clear();
       }
 
       const rawPortalPath = findCoarsePath(bestCand.hub.tx, bestCand.hub.tz, bestCand.tx, bestCand.tz, 'portal');
@@ -1468,23 +1584,30 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         }
       }
 
+      const [endTx, endTz] = extendPortalToEdge(bestCand.tx, bestCand.tz, bestCand.inDx, bestCand.inDz, (idx) => {
+        heights[idx] = Math.max(heights[idx], portalLandH);
+      });
+      const portalPath: Array<[number, number]> = portalPts.slice();
+      if (endTx !== bestCand.tx || endTz !== bestCand.tz) portalPath.push([endTx, endTz]);
+
       const label = portalLabels[edgePortals.length % portalLabels.length];
       const ep: MapEdgePortal = {
         id: `edge_portal_${edgePortals.length}`,
-        tx: bestCand.tx,
-        tz: bestCand.tz,
-        x: (bestCand.tx + 0.5) * TILE_SIZE,
-        z: (bestCand.tz + 0.5) * TILE_SIZE,
+        tx: endTx,
+        tz: endTz,
+        x: (endTx + 0.5) * TILE_SIZE,
+        z: (endTz + 0.5) * TILE_SIZE,
         yaw: bestCand.yaw,
         label,
       };
       edgePortals.push(ep);
       const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label);
-      addLink(worldGraph, 'highway', bestCand.hub.id, portalPlace.id, portalPts, portalCrossings, 'intact');
+      addLink(worldGraph, 'highway', bestCand.hub.id, portalPlace.id, portalPath, portalCrossings, 'intact');
     }
   }
 
-  // 3. Register resource places (salvage relays + seep clusters) and route non-paving 'track' links (Decision 4)
+  // 3. Register resource places (salvage relays + seep clusters). Their 'track' links are routed in
+  // the road stage (trackRouter), once the road terrain is final.
   const seepResourcePlaces: Array<{ place: Place; isVoltaic: boolean }> = [];
   const salvageResourcePlaces: Place[] = [];
   if (hubPlaces.length > 0) {
@@ -1515,27 +1638,6 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       const resPlace = addPlace(worldGraph, 'resource', rs.tx, rs.tz, rs.name);
       if (rs.kind === 'seep') seepResourcePlaces.push({ place: resPlace, isVoltaic: rs.isVoltaic });
       else salvageResourcePlaces.push(resPlace);
-      let nearestHub = hubPlaces[0];
-      let bestD = Infinity;
-      for (let hi = 0; hi < hubPlaces.length; hi++) {
-        const d = Math.hypot(hubPlaces[hi].tx - rs.tx, hubPlaces[hi].tz - rs.tz);
-        if (d < bestD) {
-          bestD = d;
-          nearestHub = hubPlaces[hi];
-        }
-      }
-      const rawTrack = findCoarsePath(nearestHub.tx, nearestHub.tz, resPlace.tx, resPlace.tz, 'track');
-      const trackPts =
-        rawTrack && rawTrack.length >= 2
-          ? simplifyPolyline(rawTrack)
-          : [[nearestHub.tx, nearestHub.tz] as [number, number], [resPlace.tx, resPlace.tz] as [number, number]];
-      const trackStamped = inspectAndPaintRoad(trackPts, {
-        linkClass: 'track',
-        allowBridges: false,
-        allowTunnels: false,
-        paintAsphalt: false,
-      });
-      addLink(worldGraph, 'track', nearestHub.id, resPlace.id, trackPts, trackStamped.crossings, 'intact');
     }
   }
 
@@ -1557,7 +1659,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
 
     const computeRoadConnectivity = (
       excludeBridgeIdx: number
-    ): { compId: Int32Array; compReachesPlace: Uint8Array } => {
+    ): { compId: Int32Array; compReachesPlace: Uint8Array; mask: Uint8Array } => {
       const N = gridSize * gridSize;
       const mask = new Uint8Array(N);
       if (excludeBridgeIdx >= 0) {
@@ -1628,7 +1730,112 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           }
         }
       }
-      return { compId, compReachesPlace };
+      return { compId, compReachesPlace, mask };
+    };
+
+    // A connector tile must take paint from inspectAndPaintRoad (which skips obstacles, marsh,
+    // concrete and tiles pinched between wet tiles), or the painted connector would have gaps.
+    const isWetTile = (x: number, z: number): boolean => {
+      if (x < 0 || x >= gridSize || z < 0 || z >= gridSize) return false;
+      const b = biomes[z * gridSize + x];
+      return b === BIOME.WATER || b === BIOME.SEEP;
+    };
+    const isConnectorPaintable = (x: number, z: number): boolean => {
+      const b = biomes[z * gridSize + x];
+      if (b !== BIOME.DIRT && b !== BIOME.ASPHALT && b !== BIOME.RAMP) return false;
+      const wetN = isWetTile(x, z - 1) || isWetTile(x, z - 2);
+      const wetS = isWetTile(x, z + 1) || isWetTile(x, z + 2);
+      const wetE = isWetTile(x + 1, z) || isWetTile(x + 2, z);
+      const wetW = isWetTile(x - 1, z) || isWetTile(x - 2, z);
+      return !((wetN && wetS) || (wetE && wetW));
+    };
+
+    // Shortest walk over paintable land (8-neighbour BFS, fixed neighbour order) from a bridge end to
+    // the nearest road tile whose component reaches a place without crossing the bridge being checked.
+    // Water, seep, marsh and the bridge span itself are impassable (a cliff may be tunnelled), so the
+    // connector never re-crosses the obstacle the bridge spans. Returns null when the far bank holds
+    // no such road.
+    const dryLandConnector = (
+      compId: Int32Array,
+      compReachesPlace: Uint8Array,
+      mask: Uint8Array,
+      sx: number,
+      sz: number
+    ): Array<[number, number]> | null => {
+      const N = gridSize * gridSize;
+      const startX = clamp(Math.round(sx), 1, gridSize - 2);
+      const startZ = clamp(Math.round(sz), 1, gridSize - 2);
+      const start = startZ * gridSize + startX;
+      const prev = new Int32Array(N).fill(-1);
+      const q = new Int32Array(N);
+      let head = 0;
+      let tail = 0;
+      prev[start] = start;
+      q[tail++] = start;
+      let goal = -1;
+      while (head < tail) {
+        const cur = q[head++];
+        const cx = cur % gridSize;
+        const cz = (cur - cx) / gridSize;
+        const cid = compId[cur];
+        if (cur !== start && cid >= 0 && compReachesPlace[cid] === 1 && !isInsideSpawnBuildZone(cx, cz, spawns)) {
+          goal = cur;
+          break;
+        }
+        for (let d = 0; d < OCTO_INT.length; d++) {
+          const nx = cx + OCTO_INT[d][0];
+          const nz = cz + OCTO_INT[d][1];
+          if (nx < 1 || nx >= gridSize - 1 || nz < 1 || nz >= gridSize - 1) continue;
+          const nIdx = nz * gridSize + nx;
+          if (prev[nIdx] >= 0 || mask[nIdx]) continue;
+          if (!isConnectorPaintable(nx, nz) && biomes[nIdx] !== BIOME.CLIFF) continue;
+          prev[nIdx] = cur;
+          q[tail++] = nIdx;
+        }
+      }
+      if (goal < 0) return null;
+      const gx = goal % gridSize;
+      const gz = (goal - gx) / gridSize;
+      // Prefer the coarse highway route to that tile (it can tunnel through a cliff) when it stays
+      // off water, seep and marsh; otherwise keep the walk itself.
+      const coarse = findCoarsePath(startX, startZ, gx, gz, 'highway');
+      if (coarse && coarse.length >= 2) {
+        const simplified = simplifyPolyline(coarse);
+        let dry = true;
+        for (let k = 0; k < simplified.length - 1 && dry; k++) {
+          const [x0, z0] = simplified[k];
+          const [x1, z1] = simplified[k + 1];
+          const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) * 2));
+          for (let t = 0; t <= steps; t++) {
+            const b =
+              biomes[Math.round(z0 + ((z1 - z0) * t) / steps) * gridSize + Math.round(x0 + ((x1 - x0) * t) / steps)];
+            if (b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.MARSH) {
+              dry = false;
+              break;
+            }
+          }
+        }
+        if (dry) return simplified;
+      }
+      const raw: Array<[number, number]> = [];
+      for (let cur = goal; ; cur = prev[cur]) {
+        raw.push([cur % gridSize, Math.floor(cur / gridSize)]);
+        if (cur === start) break;
+      }
+      raw.reverse();
+      if (raw.length < 2) return null;
+      // Keep every turn (only collinear runs merge), so the painted line never cuts a corner across
+      // a tile the walk avoided.
+      const pts: Array<[number, number]> = [raw[0]];
+      for (let i = 1; i < raw.length - 1; i++) {
+        const dx0 = raw[i][0] - raw[i - 1][0];
+        const dz0 = raw[i][1] - raw[i - 1][1];
+        const dx1 = raw[i + 1][0] - raw[i][0];
+        const dz1 = raw[i + 1][1] - raw[i][1];
+        if (dx0 !== dx1 || dz0 !== dz1) pts.push(raw[i]);
+      }
+      pts.push(raw[raw.length - 1]);
+      return pts;
     };
 
     const sideReachesPlace = (compId: Int32Array, compReachesPlace: Uint8Array, sx: number, sz: number): boolean => {
@@ -1646,58 +1853,16 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       return false;
     };
 
-    const findNearestConnectedRoadTile = (
-      compId: Int32Array,
-      compReachesPlace: Uint8Array,
-      sx: number,
-      sz: number
-    ): { tx: number; tz: number; place: Place | null } => {
-      let bestTx = -1;
-      let bestTz = -1;
-      let bestD2 = Infinity;
-      for (let tz = 2; tz < gridSize - 2; tz += 2) {
-        for (let tx = 2; tx < gridSize - 2; tx += 2) {
-          const cid = compId[tz * gridSize + tx];
-          if (cid < 0 || compReachesPlace[cid] !== 1) continue;
-          if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
-          const d2 = (tx - sx) ** 2 + (tz - sz) ** 2;
-          if (d2 < bestD2) {
-            bestD2 = d2;
-            bestTx = tx;
-            bestTz = tz;
-          }
-        }
-      }
-      let bestPlace: Place | null = null;
-      let bestPlD = Infinity;
-      for (let i = 0; i < placePositions.length; i++) {
-        const pl = placePositions[i];
-        const d = Math.hypot(pl.tx - sx, pl.tz - sz);
-        if (d < bestPlD) {
-          bestPlD = d;
-          bestPlace = worldGraph.places[pl.id] || null;
-        }
-      }
-      if (bestTx < 0 && bestPlace) {
-        bestTx = bestPlace.tx;
-        bestTz = bestPlace.tz;
-      }
-      return { tx: bestTx, tz: bestTz, place: bestPlace };
-    };
-
     for (let bi = 0; bi < autoBridges.length; bi++) {
       const [ax, az, bx, bz] = autoBridges[bi];
-      const { compId, compReachesPlace } = computeRoadConnectivity(bi);
+      const { compId, compReachesPlace, mask } = computeRoadConnectivity(bi);
       const ends: Array<[number, number]> = [];
       if (!sideReachesPlace(compId, compReachesPlace, ax, az)) ends.push([ax, az]);
       if (!sideReachesPlace(compId, compReachesPlace, bx, bz)) ends.push([bx, bz]);
       for (let ei = 0; ei < ends.length; ei++) {
         const [ex, ez] = ends[ei];
-        const target = findNearestConnectedRoadTile(compId, compReachesPlace, ex, ez);
-        if (target.tx < 0) continue;
-        const rawConn = findCoarsePath(ex, ez, target.tx, target.tz, 'highway');
-        if (!rawConn || rawConn.length < 2) continue;
-        const connPts = simplifyPolyline(rawConn);
+        const connPts = dryLandConnector(compId, compReachesPlace, mask, ex, ez);
+        if (!connPts) continue;
         const stamped = inspectAndPaintRoad(connPts, {
           linkClass: 'highway',
           allowBridges: false,
@@ -1707,13 +1872,10 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           halfWidth: 1.25,
         });
         if (!stamped.rejected) {
-          const fromPl =
-            findPlaceNear(worldGraph, null, ex, ez, 10) ||
-            addPlace(worldGraph, 'junction', ex, ez, `Bridgehead ${worldGraph.places.length + 1}`);
-          const toPl =
-            target.place ||
-            findPlaceNear(worldGraph, null, target.tx, target.tz, 16) ||
-            addPlace(worldGraph, 'junction', target.tx, target.tz, `Road Link ${worldGraph.places.length + 1}`);
+          const startPt = connPts[0];
+          const endPt = connPts[connPts.length - 1];
+          const fromPl = attachRoadEnd(startPt[0], startPt[1], `Bridgehead ${worldGraph.places.length + 1}`);
+          const toPl = attachRoadEnd(endPt[0], endPt[1], `Road Link ${worldGraph.places.length + 1}`);
           if (fromPl.id !== toPl.id) {
             addLink(worldGraph, 'highway', fromPl.id, toPl.id, connPts, stamped.crossings, 'intact');
           }
@@ -1724,6 +1886,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   ensureBridgeEndpointsConnected();
 
   // 5. Route 'power' and 'pipeline' utility links between bases, districts, and resource/utility nodes (#45)
+  searchCategory = 'utility';
   const simplifyUtilityPolyline = (pts: Array<[number, number]>): Array<[number, number]> => {
     if (pts.length <= 2) return pts;
     const out: Array<[number, number]> = [pts[0]];
@@ -1743,6 +1906,19 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     }
     out.push(pts[pts.length - 1]);
     return out;
+  };
+
+  const markPowerCells = (pts: ReadonlyArray<readonly [number, number]>): void => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[i + 1];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+      for (let k = 0; k <= steps; k++) {
+        const gx = clamp(Math.round((ax + ((bx - ax) * k) / steps - 2) / cellStep), 0, cw - 1);
+        const gz = clamp(Math.round((az + ((bz - az) * k) / steps - 2) / cellStep), 0, cw - 1);
+        powerCells[gz * cw + gx] = 1;
+      }
+    }
   };
 
   const routeMstUtilityLinks = (nodes: Place[], cls: 'power' | 'pipeline'): void => {
@@ -1784,6 +1960,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           ? simplifyUtilityPolyline(rawPath)
           : [[a.tx, a.tz] as [number, number], [b.tx, b.tz] as [number, number]];
       addLink(worldGraph, cls, a.id, b.id, pts, [], 'intact');
+      if (cls === 'power') markPowerCells(pts);
     }
   };
 
@@ -1870,6 +2047,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     highwayPolylines,
     worldGraph,
     routerNodeExpansions,
+    networkNodeExpansions,
+    utilityNodeExpansions,
   };
 }
 

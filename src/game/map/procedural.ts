@@ -32,12 +32,7 @@ import {
   cleanAsphaltArtifacts,
   generateUrbanDistricts,
 } from './roadsAndUrban.js';
-import {
-  routeInterCityHighways,
-  paintDistrictStreetGrids,
-  connectBasePadsToRoads,
-  reconcileRoadEndsAndFragments,
-} from './highwayRouter.js';
+import { routeInterCityHighways, paintDistrictStreetGrids, connectBasePadsToRoads } from './highwayRouter.js';
 import {
   createMapObject,
   paintCliffMesa,
@@ -60,15 +55,12 @@ import {
   populateScrapFields,
 } from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
-import { computeMapFields } from './fields.js';
-import { assignLandUseZones } from './landUse.js';
-import { composeSceneKits } from './sceneComposer.js';
-import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
+import { runSceneStage } from './sceneComposer.js';
+import { finalizeRoadStage } from './roadStage.js';
 import { populateRichProps } from './urbanProps.js';
 import { assignSeededPlaceNames } from './placeNames.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
-  const genStartMs = typeof performance !== 'undefined' ? performance.now() : 0;
   const players = [2, 3, 4, 6].includes(Number(procOpts.players)) ? Number(procOpts.players) : 2;
   const theme =
     procOpts.theme && ['megacity', 'wasteland', 'acid_marsh', 'voltaic_caldera'].includes(procOpts.theme)
@@ -842,22 +834,6 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     seepNodes,
     salvageNodes
   );
-  reconcileRoadEndsAndFragments({
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    spawns,
-    districts: urbanDistricts,
-    salvageNodes,
-    starterClusters,
-    seepNodes,
-    edgePortals: highwayPlan.edgePortals,
-    tunnels: highwayPlan.tunnels,
-    worldGraph: highwayPlan.worldGraph,
-    preserveElevation: false,
-    gridSize: MAP_SIZE,
-  });
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -921,6 +897,22 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     }
   }
 
+  // Road stage: bridges, viaducts, the one road cleanup pass, the severed overpass and resource tracks, before any
+  // crystal, anchor or prop is placed. Corner heights follow the final road terrain.
+  const trackCounter = { expansions: 0 };
+  finalizeRoadStage(map, {
+    trackCounter,
+    usedTiles: used,
+    hints: { autoBridges: highwayPlan.autoBridges },
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    preserveElevation: false,
+  });
+  map.cornerHeights.set(buildCornerHeights(heights));
+  map.baseCornerHeights.set(map.cornerHeights);
+
   const starterRad = clamp(2.8 * Math.sqrt(resSpec.crystalMult), 2.5, 3.2);
   const starterTiles = resources === 'scarce' ? 10 : resources === 'abundant' ? 14 : resources === 'rich' ? 13 : 12;
   const starterAmt = Math.round(clamp(82 * Math.pow(resSpec.crystalMult, 0.2), 74, 88));
@@ -944,37 +936,15 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   }
 
   const procScrapCount = resources === 'abundant' || players >= 6 ? 6 : resources === 'rich' || players >= 3 ? 5 : 4;
-  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, procScrapCount);
+  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, procScrapCount, trackCounter);
 
   attachExpansionFeatures(map, rng, used, {
     midAngles,
     autoBridges: highwayPlan.autoBridges,
   });
-  reconcileRoadEndsAndFragments({
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    spawns,
-    districts: urbanDistricts,
-    salvageNodes,
-    starterClusters,
-    seepNodes,
-    edgePortals: map.edgePortals,
-    tunnels: map.tunnels,
-    bridges: map.bridges,
-    worldGraph: map.worldGraph,
-    preserveElevation: true,
-    gridSize: MAP_SIZE,
-  });
-
-  map.fields = computeMapFields(map);
-  map.zones = assignLandUseZones(map, map.fields);
-  if (previewOnly) {
-    map.sceneSites = [];
-  } else {
-    composeSceneKits(map, DEFAULT_SCENE_KITS);
-  }
+  // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
+  // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
+  const sceneStats = runSceneStage(map, used, previewOnly);
 
   const propStats = previewOnly
     ? { placementAttempts: 0, propsPlaced: 0 }
@@ -985,12 +955,14 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
   assignSeededPlaceNames(map, seed);
 
-  const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);
   map.generationMetrics = {
-    generationMs: Math.round(generationMs * 1000) / 1000,
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
+    networkNodeExpansions: highwayPlan.networkNodeExpansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + sceneStats.utilityExpansions,
+    sceneNodeExpansions: sceneStats.sceneExpansions,
+    trackNodeExpansions: trackCounter.expansions,
   };
 
   return map;

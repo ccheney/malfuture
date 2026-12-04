@@ -52,7 +52,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     sound: 'amb_solar_hum',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'listening_post',
@@ -86,7 +86,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     sound: 'amb_radar_sweep',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'water_works',
@@ -120,7 +120,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     sound: 'amb_pump_wash',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'crate_depot',
@@ -154,7 +154,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     sound: 'amb_depot_idle',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'billboard_forest',
@@ -188,7 +188,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     sound: 'amb_neon_buzz',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'severed_overpass',
@@ -284,7 +284,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     sound: 'amb_pump_station',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'relay_checkpoint',
@@ -316,7 +316,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'roadside_motor_pool',
@@ -348,7 +348,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'capacitor_bank',
@@ -379,7 +379,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 5,
   },
   {
     id: 'scrap_salvage_lot',
@@ -409,7 +409,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['ruined', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'neon_shanty_cluster',
@@ -440,7 +440,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'comm_array_outpost',
@@ -471,7 +471,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'hydroponic_outpost',
@@ -501,7 +501,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['intact', 'overgrown', 'crystal'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'transit_kiosk_plaza',
@@ -532,7 +532,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'marsh_monitoring_rig',
@@ -561,7 +561,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['intact', 'overgrown', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
   {
     id: 'frontier_sign_gantry',
@@ -591,6 +591,6 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
     signs: [],
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 3,
+    maxCount: 6,
   },
 ];

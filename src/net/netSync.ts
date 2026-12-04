@@ -31,6 +31,7 @@ import {
   type SimulationLike,
 } from '../game/types.js';
 import { resolveMapSeed } from '../game/map/constants.js';
+import { versionMismatchError, versionRefusalMessage } from '../game/versionRefusal.js';
 
 export {
   P2PRoom,
@@ -1155,18 +1156,18 @@ export class NetSession {
     const isProc = Boolean(
       baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural'
     );
-    const rawSeed = isProc
+    const validSeed = (raw: unknown): number | undefined =>
+      raw !== undefined && raw !== null && Number.isFinite(Number(raw)) && Number(raw) > 0
+        ? Math.floor(Number(raw))
+        : undefined;
+    // A preset only honours an explicit top-level seed; procedural.seed is read for procedural maps only.
+    const procSeed = isProc
       ? (baseConfig.seed ??
         baseConfig.procedural?.seed ??
         this.lobbyState.procedural?.seed ??
         Math.floor(Math.random() * 999999) + 1)
-      : (baseConfig.seed ?? baseConfig.procedural?.seed);
-    const mapSeed = resolveMapSeed(
-      mapId,
-      rawSeed !== undefined && Number.isFinite(Number(rawSeed)) && Number(rawSeed) > 0
-        ? Math.floor(Number(rawSeed))
-        : undefined
-    );
+      : undefined;
+    const mapSeed = resolveMapSeed(mapId, validSeed(baseConfig.seed), validSeed(procSeed));
 
     // Filter out 'closed' slots and resolve concrete factions deterministically on Host
     const activeSlots: ResolvedMatchSlot[] = [];
@@ -1435,15 +1436,14 @@ export class NetSession {
     const cleanName = sanitizeName(msg.name, 'Commander');
 
     if (msg.mapgenVersion !== this.mapgenVersion) {
-      const peerVer = msg.mapgenVersion === undefined ? 'unversioned' : String(msg.mapgenVersion);
-      const message = `Incompatible map generator version (${peerVer}); host requires version ${this.mapgenVersion}.`;
+      const hostErr = versionMismatchError('lobbyPeer', msg.mapgenVersion, this.mapgenVersion);
       this.room.send(peerId, {
         t: 'error',
         code: 'MAPGEN_VERSION_MISMATCH',
-        message,
+        message: versionRefusalMessage('lobbyHost'),
         mapgenVersion: this.mapgenVersion,
       });
-      this._emitError(new Error(message));
+      this._emitError(hostErr);
       return;
     }
 
@@ -1590,11 +1590,7 @@ export class NetSession {
         if (!msg.state || typeof msg.state !== 'object') return;
         const incomingState = msg.state as LobbyState;
         if (incomingState.mapgenVersion !== this.mapgenVersion) {
-          const hostVer =
-            incomingState.mapgenVersion === undefined ? 'unversioned' : String(incomingState.mapgenVersion);
-          const message = `Incompatible lobby map generator version (${hostVer}); client requires version ${this.mapgenVersion}.`;
-          this._emitError(new Error(message));
-          this._handleHostDisconnected(message);
+          this._refuseHostVersion(incomingState.mapgenVersion);
           return;
         }
         this.lobbyState = cloneJson(incomingState);
@@ -1625,10 +1621,7 @@ export class NetSession {
         const incomingCfg = msg.matchConfig as ResolvedMatchConfig | undefined;
         const hostVer = msg.mapgenVersion !== undefined ? msg.mapgenVersion : incomingCfg?.mapgenVersion;
         if (hostVer !== this.mapgenVersion) {
-          const hostLabel = hostVer === undefined ? 'unversioned' : String(hostVer);
-          const message = `Incompatible match map generator version (${hostLabel}); client requires version ${this.mapgenVersion}.`;
-          this._emitError(new Error(message));
-          this._handleHostDisconnected(message);
+          this._refuseHostVersion(hostVer);
           return;
         }
         const slotPeerMap = (msg.slotPeerMap || {}) as Record<string, SlotPeerMapEntry>;
@@ -1666,9 +1659,9 @@ export class NetSession {
         const snap = msg.snap as NetSnapshot | undefined;
         if (!snap || typeof snap !== 'object') return;
         if (snap.mapgenVersion !== this.mapgenVersion) {
-          const hostLabel = snap.mapgenVersion === undefined ? 'unversioned' : String(snap.mapgenVersion);
-          const message = `Incompatible snapshot map generator version (${hostLabel}); client requires version ${this.mapgenVersion}.`;
-          this._emitError(new Error(message));
+          // Unreachable after the hello / lobby / match-start checks; if it is ever hit, report
+          // once and disconnect instead of erroring on every snapshot.
+          this._refuseHostVersion(snap.mapgenVersion);
           return;
         }
         if (typeof snap.netSeq === 'number' && snap.netSeq <= this._lastAppliedNetSeq) {
@@ -1695,16 +1688,29 @@ export class NetSession {
           (typeof msg.message === 'string' && msg.message) ||
           (typeof msg.code === 'string' && msg.code) ||
           'Multiplayer room error';
-        this._emitError(new Error(errMsg));
         if (msg.code === 'MAPGEN_VERSION_MISMATCH') {
-          this._handleHostDisconnected(errMsg);
+          this._refuseHostVersion(msg.mapgenVersion);
+          break;
         }
+        this._emitError(new Error(errMsg));
         break;
       }
 
       default:
         break;
     }
+  }
+
+  /**
+   * Refuse a host running another map generator version: one plain report, then leave the room.
+   * Leaving sets the role to offline, so later messages from that host are no longer handled.
+   */
+  _refuseHostVersion(hostVersion: unknown): void {
+    if (this.role !== 'guest') return;
+    const err = versionMismatchError('lobbyHost', hostVersion, this.mapgenVersion);
+    this._emitError(err);
+    this._handleHostDisconnected(err.message);
+    this.leave();
   }
 
   _handleHostDisconnected(reason?: string): void {

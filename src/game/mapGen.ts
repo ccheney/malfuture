@@ -29,6 +29,8 @@ import {
   MAP_SEEDS,
   LEGACY_2P_MAPS,
   deriveStablePropId,
+  propStageKey24,
+  PROP_ID_STAGES,
   resolveMapSeed,
   getSpawnZoneBounds,
   computeStarterClusters,
@@ -46,18 +48,10 @@ import {
   type SalvageNode,
   type ZoneId,
 } from './map/constants.js';
-import { computeMapFields } from './map/fields.js';
-import { assignLandUseZones } from './map/landUse.js';
-import { composeSceneKits } from './map/sceneComposer.js';
-import { DEFAULT_SCENE_KITS } from './map/sceneKits/index.js';
+import { runSceneStage } from './map/sceneComposer.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
-import {
-  routeInterCityHighways,
-  paintDistrictStreetGrids,
-  connectBasePadsToRoads,
-  reconcileRoadEndsAndFragments,
-} from './map/highwayRouter.js';
+import { routeInterCityHighways, paintDistrictStreetGrids, connectBasePadsToRoads } from './map/highwayRouter.js';
 import {
   areBasesConnectedByPavedLinks,
   countPavedConnectedBases,
@@ -88,6 +82,7 @@ import {
   populateScrapFields,
 } from './map/resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './map/expansionFeatures.js';
+import { finalizeRoadStage } from './map/roadStage.js';
 import { populateRichProps } from './map/urbanProps.js';
 import { assignSeededPlaceNames } from './map/placeNames.js';
 import { runLegacyMapRecipe } from './map/legacyMaps.js';
@@ -124,6 +119,8 @@ export {
   BIOME,
   TERRAIN_VERTEX_STRIDE,
   deriveStablePropId,
+  propStageKey24,
+  PROP_ID_STAGES,
   resolveMapSeed,
   getSpawnZoneBounds,
   generateProceduralMap,
@@ -158,16 +155,15 @@ export function generateMap(
     return generateProceduralMap(opts);
   }
 
-  const genStartMs = typeof performance !== 'undefined' ? performance.now() : 0;
-
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
   const expansionMeta = EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || null;
   const isWave2 = !!WAVE2_MAP_BY_ID[id];
   const reqPlayers = [2, 3, 4, 6].includes(Number(extraOpts?.players))
     ? Number(extraOpts?.players)
     : expansionMeta?.players || null;
-  const rawSeed = customSeed && typeof customSeed === 'object' ? customSeed.seed : customSeed;
-  const seed = resolveMapSeed(id, rawSeed);
+  // An options object carries a procedural seed, which a preset never reads (see resolveMapSeed).
+  const explicitSeed = customSeed && typeof customSeed === 'object' ? undefined : customSeed;
+  const seed = resolveMapSeed(id, explicitSeed, extraOpts?.seed);
   const rng = new SeededRNG(seed);
   const isLegacy2P = LEGACY_2P_MAPS.has(id);
 
@@ -386,22 +382,6 @@ export function generateMap(
     salvageNodes
   );
   const edgePortals = highwayPlan.edgePortals;
-  reconcileRoadEndsAndFragments({
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    spawns,
-    districts: urbanDistricts,
-    salvageNodes,
-    starterClusters,
-    seepNodes,
-    edgePortals,
-    tunnels: highwayPlan.tunnels,
-    worldGraph: highwayPlan.worldGraph,
-    preserveElevation: preserveRoadElevation,
-    gridSize: MAP_SIZE,
-  });
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -453,6 +433,22 @@ export function generateMap(
     }
   }
 
+  // Road stage: bridges, viaducts, the one road cleanup pass, the severed overpass and resource tracks, before any
+  // crystal, anchor or prop is placed. Corner heights follow the final road terrain.
+  const trackCounter = { expansions: 0 };
+  finalizeRoadStage(map, {
+    trackCounter,
+    usedTiles: used,
+    hints: expansionHints,
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    preserveElevation: preserveRoadElevation,
+  });
+  map.cornerHeights.set(buildCornerHeights(heights));
+  map.baseCornerHeights.set(map.cornerHeights);
+
   for (const c of starterClusters) {
     seedCluster(initialCrystals, used, map, c.tx, c.tz, 2.8, 1, 82, rng, { targetTiles: 12 });
   }
@@ -470,45 +466,35 @@ export function generateMap(
   }
 
   const contestedScrapCount = spawns.length >= 6 ? 6 : spawns.length >= 3 ? 5 : 4;
-  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, contestedScrapCount);
-
-  attachExpansionFeatures(map, rng, used, expansionHints);
-  reconcileRoadEndsAndFragments({
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
+  populateScrapFields(
+    map,
     spawns,
-    districts: urbanDistricts,
-    salvageNodes,
     starterClusters,
     seepNodes,
-    edgePortals: map.edgePortals,
-    tunnels: map.tunnels,
-    bridges: map.bridges,
-    worldGraph: map.worldGraph,
-    preserveElevation: true,
-    gridSize: MAP_SIZE,
-  });
+    salvageNodes,
+    used,
+    rng,
+    contestedScrapCount,
+    trackCounter
+  );
 
-  map.fields = computeMapFields(map);
-  map.zones = assignLandUseZones(map, map.fields);
-  if (previewOnly) {
-    map.sceneSites = [];
-  } else {
-    composeSceneKits(map, DEFAULT_SCENE_KITS);
-  }
+  attachExpansionFeatures(map, rng, used, expansionHints);
+  // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
+  // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
+  const sceneStats = runSceneStage(map, used, previewOnly);
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
   // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
   assignSeededPlaceNames(map, seed);
 
-  const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);
   map.generationMetrics = {
-    generationMs: Math.round(generationMs * 1000) / 1000,
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
+    networkNodeExpansions: highwayPlan.networkNodeExpansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + sceneStats.utilityExpansions,
+    sceneNodeExpansions: sceneStats.sceneExpansions,
+    trackNodeExpansions: trackCounter.expansions,
   };
 
   return map;

@@ -1893,76 +1893,97 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
   assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');
 });
 
-test('SignagePass mounts sq_hazard (slot 10) and bldg_power (slot 22) on explored tiles within 1024 quad cap', async () => {
+test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (slot 22) on explored tiles within 1024 quad cap', async () => {
   const { getAtlasSlotUv, SIGNAGE_SLOTS_BY_KIND } = await import('../src/engine/htmlSignageAtlas.js');
-  const { PROP_SIGNAGE_MOUNTS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+  const { PROP_SIGNAGE_MOUNTS, HAZARD_SIGN_RADIUS_TILES, collectVisibleSignageQuads, resolvePropSignageMounts } =
+    await import('../src/engine/render/signagePass.js');
 
   assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.hazard, [10]);
   assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.power, [22]);
 
-  for (const propType of [
+  const HAZARD_TYPES = [
     'jerseyBarrierRun',
     'checkpointBarricade',
     'concreteRetainingWall',
     'pipelineJunctionValve',
     'pipelineSegmentRun',
-  ]) {
+  ];
+  for (const propType of HAZARD_TYPES) {
     assert.ok(
       PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'hazard'),
       `${propType} must mount sq_hazard (slotType='hazard')`
     );
   }
-  for (const propType of ['substationRelayTower', 'plasmaSubstation', 'utilityPowerPylon']) {
+  for (const propType of ['substationRelayTower', 'plasmaSubstation']) {
     assert.ok(
       PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'power'),
       `${propType} must mount bldg_power (slotType='power')`
     );
   }
+  assert.equal(PROP_SIGNAGE_MOUNTS.utilityPowerPylon, undefined, 'pylon carries no bldg_power plate');
 
   const hazardUv = getAtlasSlotUv(10);
   const powerUv = getAtlasSlotUv(22);
   const uvMatches = (a, b) => a.every((v, idx) => Math.abs(v - b[idx]) < 1e-6);
+  const hazardRadius = HAZARD_SIGN_RADIUS_TILES * TILE_SIZE;
 
   const sim = new Simulation({ mapId: 'blackout_megaplex', seed: 1337, enableAI: false });
-  const hazardProp = sim.map.props.find((p) => p.type === 'jerseyBarrierRun' || p.type === 'concreteRetainingWall');
-  const powerProp = sim.map.props.find((p) => p.type === 'substationRelayTower' || p.type === 'plasmaSubstation');
-  assert.ok(hazardProp, 'Match must contain at least one hazard-framing prop');
-  assert.ok(powerProp, 'Match must contain at least one substation/transformer prop');
+  const anchors = [...sim.hazards.geoVents, ...sim.hazards.cryoLeaks].map((a) => [a.x, a.z]);
+  assert.ok(anchors.length > 0, 'Match must have geo vents or cryo leaks');
+  const distToHazard = (x, z) => Math.min(...anchors.map(([ax, az]) => Math.hypot(x - ax, z - az)));
 
-  // Place synthetic unexplored vs explored props to verify FoW gating strictly
+  // Synthetic props: a barrier beside a hazard, one far from any hazard, and fog-gated copies.
+  const [hx, hz] = anchors[0];
+  const nearX = hx + TILE_SIZE * 2;
+  const nearZ = hz;
+  const farX = sim.map.spawns[0].tx * TILE_SIZE;
+  const farZ = sim.map.spawns[0].tz * TILE_SIZE;
   const unexpX = 20;
   const unexpZ = 20;
-  const expX = sim.map.spawns[0].tx * TILE_SIZE;
-  const expZ = sim.map.spawns[0].tz * TILE_SIZE;
+  assert.ok(distToHazard(farX, farZ) > hazardRadius, 'far barrier fixture must be away from every hazard');
+  assert.ok(distToHazard(unexpX, unexpZ) > hazardRadius);
   sim.fog.grid.fill(0);
-  sim.fog.revealCircle(expX / TILE_SIZE, expZ / TILE_SIZE, 12);
+  sim.fog.revealCircle(nearX / TILE_SIZE, nearZ / TILE_SIZE, 6);
+  sim.fog.revealCircle(farX / TILE_SIZE, farZ / TILE_SIZE, 12);
 
   const testProps = [
     { type: 'jerseyBarrierRun', x: unexpX, z: unexpZ, yaw: 0, scale: 1 },
     { type: 'substationRelayTower', x: unexpX + 4, z: unexpZ, yaw: 0, scale: 1 },
-    { type: 'jerseyBarrierRun', x: expX, z: expZ, yaw: 0, scale: 1 },
-    { type: 'substationRelayTower', x: expX + 4, z: expZ, yaw: 0, scale: 1 },
+    { type: 'jerseyBarrierRun', x: nearX, z: nearZ, yaw: 0, scale: 1 },
+    { type: 'jerseyBarrierRun', x: farX, z: farZ, yaw: 0, scale: 1 },
+    { type: 'substationRelayTower', x: farX + 4, z: farZ, yaw: 0, scale: 1 },
   ];
-
-  const fogGatedQuads = collectVisibleSignageQuads({
+  const quads = collectVisibleSignageQuads({
     staticProps: testProps,
     sim,
-    camTargetX: expX,
-    camTargetZ: expZ,
-    maxDist: 500,
+    camTargetX: farX,
+    camTargetZ: farZ,
+    maxDist: 1e6,
     ignoreFog: false,
   });
-  assert.equal(fogGatedQuads.length, 2, 'Only explored hazard and substation props may emit signage quads');
-  assert.ok(
-    fogGatedQuads.some((q) => uvMatches(q.uv, hazardUv)),
-    'Explored hazard prop must emit sq_hazard (slot 10)'
-  );
-  assert.ok(
-    fogGatedQuads.some((q) => uvMatches(q.uv, powerUv)),
-    'Explored substation prop must emit bldg_power (slot 22)'
-  );
+  const hazardQuads = quads.filter((q) => uvMatches(q.uv, hazardUv));
+  const powerQuads = quads.filter((q) => uvMatches(q.uv, powerUv));
+  assert.equal(hazardQuads.length, 1, 'Only the explored barrier beside a hazard emits sq_hazard');
+  assert.ok(Math.hypot(hazardQuads[0].cx - nearX, hazardQuads[0].cz - nearZ) < 3, 'sq_hazard sits on the near barrier');
+  assert.equal(powerQuads.length, 1, 'Only the explored substation emits bldg_power');
+  assert.equal(quads.length, 2, 'A barrier far from any hazard and unexplored props emit nothing');
 
-  // Verify real map match emits both slots when centered near a hazard/substation and stays <= 1024 quads
+  // Real match props: the hazard mount follows distance to a vent or leak, not prop type.
+  const candidates = sim.map.props.filter((p) => HAZARD_TYPES.includes(p.type));
+  const near = candidates.filter((p) => distToHazard(p.x, p.z) <= hazardRadius);
+  const far = candidates.filter((p) => distToHazard(p.x, p.z) > hazardRadius);
+  assert.ok(near.length > 0 && far.length > 0, 'blackout_megaplex has framing props both near and far from hazards');
+  for (const p of near) {
+    assert.ok(resolvePropSignageMounts(p.type, p.x, p.z, anchors).some((m) => m.slotType === 'hazard'));
+  }
+  for (const p of far) {
+    assert.equal(resolvePropSignageMounts(p.type, p.x, p.z, anchors).length, 0, `${p.type} far from hazards`);
+  }
+
+  // Verify a real match emits both slots when centred near a hazard / substation and stays <= 1024 quads
+  const hazardProp = near[0];
+  const powerProp = sim.map.props.find((p) => p.type === 'substationRelayTower' || p.type === 'plasmaSubstation');
+  assert.ok(powerProp, 'Match must contain at least one substation/transformer prop');
   sim.fog.grid.fill(FOG_VISIBLE);
   const nearHazardQuads = collectVisibleSignageQuads({
     staticProps: sim.map.props,
@@ -1976,7 +1997,7 @@ test('SignagePass mounts sq_hazard (slot 10) and bldg_power (slot 22) on explore
   assert.ok(nearHazardQuads.length <= 1024, `Sign quad count must stay <= 1024 (got ${nearHazardQuads.length})`);
   assert.ok(
     nearHazardQuads.some((q) => uvMatches(q.uv, hazardUv)),
-    'Match must emit sq_hazard (slot 10) quads'
+    'Match must emit sq_hazard (slot 10) quads near a hazard'
   );
 
   const nearPowerQuads = collectVisibleSignageQuads({
