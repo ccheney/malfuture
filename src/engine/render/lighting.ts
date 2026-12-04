@@ -50,6 +50,7 @@ export interface CityLightSpec {
 interface AmbientEmitterLike {
   x?: number;
   y?: number;
+  yOffset?: number;
   z?: number;
   tx?: number;
   tz?: number;
@@ -61,6 +62,119 @@ interface AmbientEmitterLike {
   radius?: number;
   intensity?: number;
   kind?: string;
+  hero?: boolean;
+}
+
+export const SCENERY_LIGHT_PRIORITY = {
+  PROP: 0,
+  EMITTER: 1,
+  HERO: 2,
+} as const;
+
+export interface PropScanPhase {
+  stride: number;
+  startIndex: number;
+  sampleCount: number;
+}
+
+function gcd(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
+
+/**
+ * Compute a smoothly rotating start index and stride for sampling large static prop arrays
+ * so consecutive frames visit every modulo residue and array slice without index bias.
+ */
+export function computePropScanPhase(propCount: number, phaseTick: number, maxSamples = 420): PropScanPhase {
+  const count = Math.max(0, Math.floor(Number.isFinite(propCount) ? propCount : 0));
+  if (count === 0) return { stride: 1, startIndex: 0, sampleCount: 0 };
+  const budget = Math.max(1, Math.floor(Number.isFinite(maxSamples) ? maxSamples : 420));
+  const stride = Math.max(1, Math.floor(count / budget));
+  const sampleCount = Math.ceil(count / stride);
+  const tick = Math.max(0, Math.floor(Number.isFinite(phaseTick) ? phaseTick : 0));
+  const residue = tick % stride;
+  const coarseStep = stride > 1 ? Math.floor(tick / stride) : tick;
+  const buckets = Math.max(1, sampleCount);
+  let jump = Math.max(1, Math.round(buckets * 0.381966011));
+  if (buckets > 1) {
+    jump = jump % buckets || 1;
+    while (gcd(jump, buckets) !== 1) {
+      jump = (jump + 1) % buckets || 1;
+    }
+  }
+  const coarseBucket = (coarseStep * jump) % buckets;
+  const startIndex = (coarseBucket * stride + residue) % count;
+  return { stride, startIndex, sampleCount };
+}
+
+/**
+ * Classify scenery light priority: scene-kit hero lights (`warm`, `beacon`, or `hero: true`)
+ * claim priority over general ambient emitters, which claim priority over sampled static props.
+ */
+export function classifyAmbientEmitterPriority(ae: AmbientEmitterLike | null | undefined): number {
+  if (!ae) return SCENERY_LIGHT_PRIORITY.PROP;
+  if (ae.hero === true || ae.kind === 'warm' || ae.kind === 'beacon') {
+    return SCENERY_LIGHT_PRIORITY.HERO;
+  }
+  return SCENERY_LIGHT_PRIORITY.EMITTER;
+}
+
+/**
+ * Sort scenery light candidates by descending priority tier, then ascending squared distance.
+ */
+export function compareSceneryLightPriority(
+  a: { priority?: number; d2: number },
+  b: { priority?: number; d2: number }
+): number {
+  const pa = a.priority ?? 0;
+  const pb = b.priority ?? 0;
+  if (pa !== pb) return pb - pa;
+  return a.d2 - b.d2;
+}
+
+export interface SceneryLightSelectionOptions {
+  maxEnvLights: number;
+  maxRemainingPointLights: number;
+  minDistSq?: number;
+}
+
+/**
+ * Pure helper to select prioritized scenery lights under the scenery and point-light caps
+ * with minimum spatial separation.
+ */
+export function selectPrioritizedSceneryLights<T extends { x: number; z: number; d2: number; priority?: number }>(
+  candidates: readonly T[],
+  options: SceneryLightSelectionOptions
+): T[] {
+  const cap = Math.min(
+    Math.max(0, Math.floor(options.maxEnvLights)),
+    Math.max(0, Math.floor(options.maxRemainingPointLights))
+  );
+  if (cap === 0 || candidates.length === 0) return [];
+  const minDistSq = options.minDistSq ?? 8.0 * 8.0;
+  const sorted = candidates.slice().sort(compareSceneryLightPriority);
+  const chosen: T[] = [];
+  for (let i = 0; i < sorted.length && chosen.length < cap; i++) {
+    const c = sorted[i];
+    let tooClose = false;
+    for (let j = 0; j < chosen.length; j++) {
+      const dx = c.x - chosen[j].x;
+      const dz = c.z - chosen[j].z;
+      if (dx * dx + dz * dz < minDistSq) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (!tooClose) chosen.push(c);
+  }
+  return chosen;
 }
 
 const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
@@ -102,6 +216,7 @@ interface CityLightCandidate extends CityLightSpec {
   x: number;
   z: number;
   d2: number;
+  priority: number;
 }
 
 interface CrystalLightCandidate {
@@ -341,7 +456,9 @@ export const lightingMethods = {
     const cz = camera.targetZ ?? 0;
     const nightBoost = 1.0 + (this._envUniforms?.night || 0) * 0.72 + (this._envUniforms?.wetness || 0) * 0.25;
 
-    const lHolder = this as { _pointLightPools?: PointLightPools };
+    const lHolder = this as { _pointLightPools?: PointLightPools; _propScanTick?: number };
+    const scanTick = ((lHolder._propScanTick ?? -1) + 1) | 0;
+    lHolder._propScanTick = scanTick;
     let pools = lHolder._pointLightPools;
     if (!pools) {
       pools = {
@@ -522,7 +639,7 @@ export const lightingMethods = {
       pushLight(ol.x, ol.y, ol.z, ol.rad, ol.r, ol.g, ol.b, ol.int * nightBoost);
     }
 
-    // Priority 4: Glowing city architecture, Wave 6 props, ambientEmitters, tunnels & edge portals
+    // Priority 4: Scene-kit hero lights, ambientEmitters, tunnels, edge portals, and rotating-phase static props
     const cityPropLights = pools.cityList;
     const cityPool = pools.cityPool;
     cityPropLights.length = 0;
@@ -535,12 +652,13 @@ export const lightingMethods = {
       b: number,
       rad: number,
       intensity: number,
-      d2: number
+      d2: number,
+      priority: number
     ): void => {
       const idx = cityPropLights.length;
       let slot = cityPool[idx];
       if (!slot) {
-        slot = { x, y, z, r, g, b, rad, intensity, d2 };
+        slot = { x, y, z, r, g, b, rad, intensity, d2, priority };
         cityPool[idx] = slot;
       } else {
         slot.x = x;
@@ -552,28 +670,16 @@ export const lightingMethods = {
         slot.rad = rad;
         slot.intensity = intensity;
         slot.d2 = d2;
+        slot.priority = priority;
       }
       cityPropLights[idx] = slot;
     };
-    const sProps = this.staticProps || [];
-    const pStride = Math.max(1, Math.floor(sProps.length / 420));
-    for (let i = 0; i < sProps.length && cityPropLights.length < 48; i += pStride) {
-      const p = sProps[i];
-      const spec = resolveStaticPropPointLight(p);
-      if (!spec) continue;
-      const px = p.x ?? 0;
-      const pz = p.z ?? 0;
-      const d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
-      if (d2 > 46 * 46) continue;
-      if (!this._isWorldVisible(sim, px, pz)) continue;
-      pushCityLight(px, (p.y ?? 0) + spec.y, pz, spec.r, spec.g, spec.b, spec.rad, spec.intensity, d2);
-    }
 
     const activeMap = sim?.map || this.map;
     const ambientEmitters = (activeMap as { ambientEmitters?: AmbientEmitterLike[] } | null | undefined)
       ?.ambientEmitters;
     if (Array.isArray(ambientEmitters)) {
-      for (let i = 0; i < ambientEmitters.length && cityPropLights.length < 64; i++) {
+      for (let i = 0; i < ambientEmitters.length; i++) {
         const ae = ambientEmitters[i];
         if (!ae) continue;
         const ax = ae.x ?? (ae.tx !== undefined ? (ae.tx + 0.5) * TILE_SIZE : undefined);
@@ -582,29 +688,31 @@ export const lightingMethods = {
         const d2 = (ax - cx) * (ax - cx) + (az - cz) * (az - cz);
         if (d2 > 48 * 48) continue;
         if (!this._isWorldVisible(sim, ax, az)) continue;
-        const warm = ae.kind === 'warm' || ae.kind === 'flare' || ae.kind === 'beacon';
+        const isBeacon = ae.kind === 'beacon';
+        const warm = ae.kind === 'warm' || ae.kind === 'flare';
         const parsedColor =
           typeof ae.color === 'string' ? hexToRgb(ae.color) : Array.isArray(ae.color) ? ae.color : null;
         const r =
           typeof parsedColor?.[0] === 'number' && Number.isFinite(parsedColor[0])
             ? parsedColor[0]
-            : (ae.r ?? (warm ? 1.0 : 0.28));
+            : (ae.r ?? (isBeacon ? 1.0 : warm ? 1.0 : 0.28));
         const g =
           typeof parsedColor?.[1] === 'number' && Number.isFinite(parsedColor[1])
             ? parsedColor[1]
-            : (ae.g ?? (warm ? 0.62 : 0.92));
+            : (ae.g ?? (isBeacon ? 0.28 : warm ? 0.62 : 0.92));
         const b =
           typeof parsedColor?.[2] === 'number' && Number.isFinite(parsedColor[2])
             ? parsedColor[2]
-            : (ae.b ?? (warm ? 0.22 : 1.0));
-        const ay = ae.y ?? this.sampleTerrainHeight(ax, az) + 1.8;
-        pushCityLight(ax, ay, az, r, g, b, ae.rad ?? ae.radius ?? 10.5, ae.intensity ?? 0.78, d2);
+            : (ae.b ?? (isBeacon ? 0.22 : warm ? 0.22 : 1.0));
+        const ay = ae.y ?? this.sampleTerrainHeight(ax, az) + (ae.yOffset ?? 1.8);
+        const priority = classifyAmbientEmitterPriority(ae);
+        pushCityLight(ax, ay, az, r, g, b, ae.rad ?? ae.radius ?? 10.5, ae.intensity ?? 0.78, d2, priority);
       }
     }
 
     const tunnels = activeMap?.tunnels;
     if (Array.isArray(tunnels)) {
-      for (let i = 0; i < tunnels.length && cityPropLights.length < 72; i++) {
+      for (let i = 0; i < tunnels.length; i++) {
         const tun = tunnels[i];
         if (!tun) continue;
         if (typeof tun.ax === 'number' && typeof tun.az === 'number') {
@@ -612,15 +720,37 @@ export const lightingMethods = {
           const ez = (tun.az + 0.5) * TILE_SIZE;
           const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
           if (d2 <= 48 * 48 && this._isWorldVisible(sim, ex, ez)) {
-            pushCityLight(ex, this.sampleTerrainHeight(ex, ez) + 2.4, ez, 1.0, 0.6, 0.2, 10.5, 0.76, d2);
+            pushCityLight(
+              ex,
+              this.sampleTerrainHeight(ex, ez) + 2.4,
+              ez,
+              1.0,
+              0.6,
+              0.2,
+              10.5,
+              0.76,
+              d2,
+              SCENERY_LIGHT_PRIORITY.EMITTER
+            );
           }
         }
-        if (typeof tun.bx === 'number' && typeof tun.bz === 'number' && cityPropLights.length < 72) {
+        if (typeof tun.bx === 'number' && typeof tun.bz === 'number') {
           const ex = (tun.bx + 0.5) * TILE_SIZE;
           const ez = (tun.bz + 0.5) * TILE_SIZE;
           const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
           if (d2 <= 48 * 48 && this._isWorldVisible(sim, ex, ez)) {
-            pushCityLight(ex, this.sampleTerrainHeight(ex, ez) + 2.4, ez, 1.0, 0.6, 0.2, 10.5, 0.76, d2);
+            pushCityLight(
+              ex,
+              this.sampleTerrainHeight(ex, ez) + 2.4,
+              ez,
+              1.0,
+              0.6,
+              0.2,
+              10.5,
+              0.76,
+              d2,
+              SCENERY_LIGHT_PRIORITY.EMITTER
+            );
           }
         }
       }
@@ -628,7 +758,7 @@ export const lightingMethods = {
 
     const edgePortals = activeMap?.edgePortals;
     if (Array.isArray(edgePortals)) {
-      for (let i = 0; i < edgePortals.length && cityPropLights.length < 80; i++) {
+      for (let i = 0; i < edgePortals.length; i++) {
         const ep = edgePortals[i];
         if (!ep) continue;
         const ex = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : undefined;
@@ -638,8 +768,35 @@ export const lightingMethods = {
         if (d2 > 48 * 48) continue;
         if (!this._isWorldVisible(sim, ex, ez)) continue;
         const ey = this.sampleTerrainHeight(ex, ez) + 2.5;
-        pushCityLight(ex, ey, ez, 0.36, 0.88, 1.0, 11.5, 0.82, d2);
+        pushCityLight(ex, ey, ez, 0.36, 0.88, 1.0, 11.5, 0.82, d2, SCENERY_LIGHT_PRIORITY.EMITTER);
       }
+    }
+
+    const sProps = this.staticProps || [];
+    const scan = computePropScanPhase(sProps.length, scanTick, 420);
+    for (let step = 0, sampledProps = 0; step < scan.sampleCount && sampledProps < 48; step++) {
+      const idx = (scan.startIndex + step * scan.stride) % sProps.length;
+      const p = sProps[idx];
+      const spec = resolveStaticPropPointLight(p);
+      if (!spec) continue;
+      const px = p.x ?? 0;
+      const pz = p.z ?? 0;
+      const d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+      if (d2 > 46 * 46) continue;
+      if (!this._isWorldVisible(sim, px, pz)) continue;
+      pushCityLight(
+        px,
+        (p.y ?? 0) + spec.y,
+        pz,
+        spec.r,
+        spec.g,
+        spec.b,
+        spec.rad,
+        spec.intensity,
+        d2,
+        SCENERY_LIGHT_PRIORITY.PROP
+      );
+      sampledProps++;
     }
 
     const rawMaxEnvLights = this.perfRelief?.maxEnvLights;
@@ -648,7 +805,7 @@ export const lightingMethods = {
         ? Math.max(0, Math.floor(rawMaxEnvLights))
         : 14;
 
-    cityPropLights.sort((a, b) => a.d2 - b.d2);
+    cityPropLights.sort(compareSceneryLightPriority);
     const minEnvLightDist2 = 8.0 * 8.0;
     const acceptedEnvPool = pools.envPool;
     let acceptedEnvCount = 0;

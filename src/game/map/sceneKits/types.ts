@@ -81,6 +81,8 @@ export interface LightSpec {
   intensity: number;
   /** At most two dynamic lights per kit; remaining lights are baked/static. */
   dynamic?: boolean;
+  /** Optional emitter classification for dynamic light priority ('warm' or 'beacon'). */
+  kind?: 'warm' | 'beacon';
 }
 
 export interface EmitterSpec {

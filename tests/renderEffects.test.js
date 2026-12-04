@@ -1,0 +1,146 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import {
+  SCENERY_LIGHT_PRIORITY,
+  classifyAmbientEmitterPriority,
+  compareSceneryLightPriority,
+  computePropScanPhase,
+  lightingMethods,
+  selectPrioritizedSceneryLights,
+} from '../src/engine/render/lighting.js';
+import { DEAD_COLOR_STYLE, MAX_POINT_LIGHTS } from '../src/engine/render/programsAndBuffers.js';
+import { generateMap } from '../src/game/mapGen.js';
+
+function makeFakeLightingRenderer(overrides = {}) {
+  return {
+    ignoreFog: true,
+    perfRelief: {},
+    _envUniforms: { night: 0.5, wetness: 0.0 },
+    _pointLightPosRad: new Float32Array(MAX_POINT_LIGHTS * 4),
+    _pointLightColor: new Float32Array(MAX_POINT_LIGHTS * 4),
+    _pointLightCount: 0,
+    _cursorLight: null,
+    staticProps: [],
+    crystalInstCount: 0,
+    crystalInstData: new Float32Array(0),
+    voltaicInstCount: 0,
+    _voltaicInstData: new Float32Array(0),
+    sampleTerrainHeight: () => 0,
+    _isWorldVisible: () => true,
+    ...overrides,
+  };
+}
+
+test('#84: hero scenery lights (warm, beacon, hero) claim slots before closer sampled prop lights', () => {
+  assert.equal(classifyAmbientEmitterPriority({ kind: 'warm' }), SCENERY_LIGHT_PRIORITY.HERO);
+  assert.equal(classifyAmbientEmitterPriority({ kind: 'beacon' }), SCENERY_LIGHT_PRIORITY.HERO);
+  assert.equal(classifyAmbientEmitterPriority({ kind: 'flare', hero: true }), SCENERY_LIGHT_PRIORITY.HERO);
+  assert.equal(classifyAmbientEmitterPriority({ kind: 'steam' }), SCENERY_LIGHT_PRIORITY.EMITTER);
+
+  const candidates = [
+    { id: 'prop_near_1', x: 1, z: 0, d2: 1, priority: SCENERY_LIGHT_PRIORITY.PROP },
+    { id: 'prop_near_2', x: 11, z: 0, d2: 4, priority: SCENERY_LIGHT_PRIORITY.PROP },
+    { id: 'emitter_mid', x: 22, z: 0, d2: 100, priority: SCENERY_LIGHT_PRIORITY.EMITTER },
+    { id: 'hero_warm', x: 35, z: 0, d2: 400, priority: SCENERY_LIGHT_PRIORITY.HERO },
+    { id: 'hero_beacon', x: 45, z: 0, d2: 625, priority: SCENERY_LIGHT_PRIORITY.HERO },
+  ];
+
+  // Even under tight PerfGovernor level 4 cap (maxEnvLights = 2), hero lights win both slots
+  const lvl4 = selectPrioritizedSceneryLights(candidates, { maxEnvLights: 2, maxRemainingPointLights: 20 });
+  assert.deepEqual(
+    lvl4.map((c) => c.id),
+    ['hero_warm', 'hero_beacon']
+  );
+
+  // Under level 3 (maxEnvLights = 4): heroes first, then emitter, then closest prop
+  const lvl3 = selectPrioritizedSceneryLights(candidates, { maxEnvLights: 4, maxRemainingPointLights: 20 });
+  assert.deepEqual(
+    lvl3.map((c) => c.id),
+    ['hero_warm', 'hero_beacon', 'emitter_mid', 'prop_near_1']
+  );
+
+  // _gatherPointLights honors hero priority and maxEnvLights shedding (14->10->6->4->2)
+  const staticProps = Array.from({ length: 16 }, (_, idx) => ({
+    type: 'streetLamp',
+    x: 10 + idx * 10,
+    y: 0,
+    z: 10,
+    colorStyle: 0,
+  }));
+  const deadHeroProp = {
+    type: 'streetLamp',
+    x: 10,
+    y: 0,
+    z: 10,
+    colorStyle: DEAD_COLOR_STYLE,
+  };
+  const fakeRenderer = makeFakeLightingRenderer({
+    perfRelief: { maxEnvLights: 2 },
+    staticProps: [deadHeroProp, ...staticProps],
+  });
+  const fakeSim = {
+    map: {
+      ambientEmitters: [
+        { x: 40, z: 40, kind: 'warm', intensity: 1.0, color: '#ffb848', hero: true },
+        { x: 35, z: -10, kind: 'beacon', intensity: 0.9, color: '#ff4838', hero: true },
+      ],
+    },
+  };
+  lightingMethods._gatherPointLights.call(fakeRenderer, fakeSim, { targetX: 12, targetZ: 12 });
+  assert.equal(fakeRenderer._pointLightCount, 2, 'Expected maxEnvLights=2 to admit the 2 hero lights');
+  const lx0 = fakeRenderer._pointLightPosRad[0];
+  const lx1 = fakeRenderer._pointLightPosRad[4];
+  assert.deepEqual([lx0, lx1], [35, 40], 'Farther hero warm/beacon lights must beat closer streetLamps');
+
+  // Verify comparator ordering explicitly
+  assert.ok(
+    compareSceneryLightPriority(
+      { priority: SCENERY_LIGHT_PRIORITY.HERO, d2: 900 },
+      { priority: SCENERY_LIGHT_PRIORITY.PROP, d2: 1 }
+    ) < 0
+  );
+});
+
+test('#84: computePropScanPhase rotates starting phase smoothly across frames without index bias', () => {
+  const propCount = 2100; // stride = floor(2100/420) = 5
+  const seenStarts = new Set();
+  const seenResidues = new Set();
+  const seenIndices = new Set();
+
+  for (let tick = 0; tick < 12; tick++) {
+    const phase = computePropScanPhase(propCount, tick, 420);
+    assert.equal(phase.stride, 5);
+    assert.ok(phase.startIndex >= 0 && phase.startIndex < propCount);
+    seenStarts.add(phase.startIndex);
+    seenResidues.add(phase.startIndex % phase.stride);
+    for (let step = 0; step < Math.min(phase.sampleCount, 12); step++) {
+      seenIndices.add((phase.startIndex + step * phase.stride) % propCount);
+    }
+  }
+
+  assert.equal(seenStarts.size, 12, 'Each tick should advance to a distinct start index');
+  assert.equal(seenResidues.size, 5, 'Consecutive ticks must cover every stride residue');
+  assert.ok(seenIndices.size > 80, `Rotating scan should cover broad prop indices, saw ${seenIndices.size}`);
+
+  // When stride === 1, consecutive ticks also rotate across the full array
+  const smallStarts = new Set();
+  for (let tick = 0; tick < 20; tick++) {
+    const phase = computePropScanPhase(50, tick, 420);
+    assert.equal(phase.stride, 1);
+    smallStarts.add(phase.startIndex);
+  }
+  assert.equal(smallStarts.size, 20, 'Small prop arrays must also rotate start index across ticks');
+});
+
+test('#84: map generation emits warm/beacon hero emitters within cap and deterministic across seeds', () => {
+  const m1 = generateMap('rustbasin', 1337);
+  const m2 = generateMap('rustbasin', 1337);
+  assert.ok(Array.isArray(m1.ambientEmitters));
+  assert.deepEqual(m1.ambientEmitters, m2.ambientEmitters, 'ambientEmitters must remain deterministic');
+  const heroCount = m1.ambientEmitters.filter((e) => e.kind === 'warm' || e.kind === 'beacon' || e.hero).length;
+  assert.ok(heroCount >= 1, 'Expected scene-kit warm/beacon hero emitters to be emitted on generated map');
+  const nonHazardCount = m1.ambientEmitters.filter(
+    (e) => !e.color || !/^#(66ff33|aaf4ff|ff9914|b34dff)$/i.test(e.color)
+  ).length;
+  assert.ok(nonHazardCount <= 160, `Expected <= 160 non-hazard ambientEmitters, got ${nonHazardCount}`);
+});

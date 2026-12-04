@@ -312,10 +312,14 @@ export interface MapEdgePortal {
 export interface AmbientEmitterAnchor {
   x: number;
   z: number;
-  kind: 'flare' | 'steam' | 'mist' | 'vent' | 'hologram';
+  y?: number;
+  yOffset?: number;
+  kind: 'flare' | 'steam' | 'mist' | 'vent' | 'hologram' | 'warm' | 'beacon';
   intensity?: number;
+  radius?: number;
   color?: string;
   sound?: string;
+  hero?: boolean;
 }
 
 export interface CatenaryLink {

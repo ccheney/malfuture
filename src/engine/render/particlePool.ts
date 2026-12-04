@@ -549,6 +549,7 @@ export const particlePoolMethods = {
             if (this._randP() > clamp(0.32 * inten, 0.12, 0.65)) continue;
             const gy = this.sampleTerrainHeight(ae.x, ae.z);
             const kLower = String(ae.kind || 'steam').toLowerCase();
+            if (kLower === 'warm' || kLower === 'beacon') continue;
             if (kLower.includes('flare')) {
               const hot = this._randP() > 0.35;
               this._emitPooledParticle(
