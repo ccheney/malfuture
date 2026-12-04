@@ -661,7 +661,7 @@ function findSpurPathToRoad(
             }
           }
         }
-        if (adjBlocked && dCur + 1 < maxSteps) continue;
+        if (adjBlocked) continue;
       } else {
         if (b !== BIOME.DIRT || walkGrid[nIdx] !== 1) continue;
         if (occupied.has(nIdx)) continue;
@@ -953,6 +953,45 @@ export function composeSceneKits(
   const resourceKeepout = buildResourceKeepoutMask(map);
   const structureKeepout = buildStructureKeepoutMask(map);
   const linkCoreMask = buildLinkCoreMask(map, { excludeSevered: true, trimSceneTerminusRadius: 2.25 });
+  const stampSpurSegmentsIntoLinkCore = (
+    path: ReadonlyArray<readonly [number, number]>,
+    access: string,
+    siteTx: number,
+    siteTz: number
+  ): void => {
+    const spurR = access === 'highway' ? 1.5 : access === 'arterial' ? 1.15 : access === 'track' ? 0.95 : 0;
+    if (spurR <= 0 || path.length < 2) return;
+    const spurR2 = spurR * spurR;
+    const trimPadR2 = 2.25 * 2.25;
+    for (let s = 0; s < path.length - 1; s++) {
+      const [ax, az] = path[s];
+      const [bx, bz] = path[s + 1];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const lenSq = dx * dx + dz * dz;
+      const x0 = clampInt(Math.floor(Math.min(ax, bx) - spurR), 0, size - 1);
+      const x1 = clampInt(Math.ceil(Math.max(ax, bx) + spurR), 0, size - 1);
+      const z0 = clampInt(Math.floor(Math.min(az, bz) - spurR), 0, size - 1);
+      const z1 = clampInt(Math.ceil(Math.max(az, bz) + spurR), 0, size - 1);
+      for (let tz = z0; tz <= z1; tz++) {
+        const row = tz * size;
+        for (let tx = x0; tx <= x1; tx++) {
+          if ((tx - siteTx) * (tx - siteTx) + (tz - siteTz) * (tz - siteTz) <= trimPadR2) continue;
+          let d2: number;
+          if (lenSq < 1e-6) {
+            d2 = (tx - ax) * (tx - ax) + (tz - az) * (tz - az);
+          } else {
+            const rawT = ((tx - ax) * dx + (tz - az) * dz) / lenSq;
+            const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+            const px = ax + dx * t;
+            const pz = az + dz * t;
+            d2 = (tx - px) * (tx - px) + (tz - pz) * (tz - pz);
+          }
+          if (d2 <= spurR2) linkCoreMask[row + tx] = 1;
+        }
+      }
+    }
+  };
 
   const occupied = new Set<number>();
   const blockedPropsGrid = new Uint8Array(N);
@@ -1453,6 +1492,10 @@ export function composeSceneKits(
         };
         acceptedRecords.push(siteRecord);
         acceptedSites.push(siteRecord.site);
+        if (portalSpurPath) {
+          const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
+          stampSpurSegmentsIntoLinkCore(portalSpurPath, linkCls, ep.tx, ep.tz);
+        }
       }
       continue;
     }
@@ -1477,22 +1520,16 @@ export function composeSceneKits(
         const hubPlace = findNearestPlace(map.worldGraph.places, tun.cx, tun.cz, (p) => p.kind !== 'resource');
         let placeId: number | null = null;
         let spurLinkId: number | null = null;
+        let tunnelSpurPath: Array<[number, number]> | null = null;
         if (hubPlace) {
           const scenePlace = addPlace(map.worldGraph, 'scene', tun.cx, tun.cz, siteName);
           placeId = scenePlace.id;
           const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
-          const link = addLink(
-            map.worldGraph,
-            linkCls,
-            hubPlace.id,
-            scenePlace.id,
-            [
-              [hubPlace.tx, hubPlace.tz],
-              [tun.cx, tun.cz],
-            ],
-            [],
-            'intact'
-          );
+          tunnelSpurPath = [
+            [hubPlace.tx, hubPlace.tz],
+            [tun.cx, tun.cz],
+          ];
+          const link = addLink(map.worldGraph, linkCls, hubPlace.id, scenePlace.id, tunnelSpurPath, [], 'intact');
           spurLinkId = link.id;
           spursAdded++;
         }
@@ -1655,6 +1692,10 @@ export function composeSceneKits(
         };
         acceptedRecords.push(siteRecord);
         acceptedSites.push(siteRecord.site);
+        if (tunnelSpurPath) {
+          const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
+          stampSpurSegmentsIntoLinkCore(tunnelSpurPath, linkCls, tun.cx, tun.cz);
+        }
         scenicSitesCount++;
         if (!occupied.has(centerIdx)) occupied.add(centerIdx);
       }
@@ -2126,6 +2167,10 @@ export function composeSceneKits(
         };
         acceptedRecords.push(siteRecord);
         acceptedSites.push(siteRecord.site);
+        if (juncSpurPath && spurLinkId !== null) {
+          const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
+          stampSpurSegmentsIntoLinkCore(juncSpurPath, linkCls, placedCand.tx, placedCand.tz);
+        }
         scenicSitesCount++;
         placedCloverleafs.push({ tx: placedCand.tx, tz: placedCand.tz });
       }
@@ -2701,28 +2746,8 @@ export function composeSceneKits(
           }
         }
         // Mark newly added spur asphalt & link corridor in linkCoreMask (outside inner site pad)
-        if (spurResult && (kit.access === 'highway' || kit.access === 'arterial')) {
-          const spurR = kit.access === 'highway' ? 1.5 : 1.15;
-          const spurR2 = spurR * spurR;
-          const trimPadR2 = 2.25 * 2.25;
-          const pList = spurResult.path;
-          for (let pi = 0; pi < pList.length; pi++) {
-            const [stx, stz] = pList[pi];
-            if ((stx - cand.tx) * (stx - cand.tx) + (stz - cand.tz) * (stz - cand.tz) <= trimPadR2) continue;
-            for (let dz = -2; dz <= 2; dz++) {
-              const nz = stz + dz;
-              if (nz < 0 || nz >= size) continue;
-              for (let dx = -2; dx <= 2; dx++) {
-                const nx = stx + dx;
-                if (nx < 0 || nx >= size) continue;
-                if (dx * dx + dz * dz <= spurR2) {
-                  if ((nx - cand.tx) * (nx - cand.tx) + (nz - cand.tz) * (nz - cand.tz) > trimPadR2) {
-                    linkCoreMask[nz * size + nx] = 1;
-                  }
-                }
-              }
-            }
-          }
+        if (spurLinkPath) {
+          stampSpurSegmentsIntoLinkCore(spurLinkPath, kit.access, cand.tx, cand.tz);
         }
         break;
       }

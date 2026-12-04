@@ -2742,6 +2742,7 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
   ];
 
   const isBlockingProp = (p) =>
+    Boolean(PROP_SPECS[p.type]) &&
     p.type !== 'skyDrone' &&
     p.type !== 'acidIslet' &&
     !WAVE6_PASSABLE_PROP_TYPES.has(p.type) &&

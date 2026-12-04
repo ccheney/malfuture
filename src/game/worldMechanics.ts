@@ -11,7 +11,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
-import { TECH_LANDMARKS } from './expansionConfig.js';
+import { GARRISON_TYPES, TECH_LANDMARKS } from './expansionConfig.js';
 import type { SimulationLike, TeamState, UnitState } from './types.js';
 
 export const SKYDROP_COOLDOWN = 90.0;
@@ -39,6 +39,7 @@ export interface WorldPosInput {
   bz?: number;
   yaw?: number;
   hp?: number;
+  maxOccupants?: number;
 }
 
 export interface TileSpanEntry {
@@ -173,6 +174,7 @@ export interface GarrisonOccupant {
 
 export interface GarrisonEntry {
   id: number | string;
+  type?: string;
   tx: number;
   tz: number;
   x: number;
@@ -181,6 +183,8 @@ export interface GarrisonEntry {
   owner: number;
   hp: number;
   maxHp: number;
+  maxOccupants?: number;
+  armor?: number;
   destroyed: boolean;
   occupants: GarrisonOccupant[];
   occupantCount?: number;
@@ -1022,16 +1026,23 @@ export class WorldMechanics {
         tx: Math.floor(pos.x / TILE_SIZE),
         tz: Math.floor(pos.z / TILE_SIZE),
       };
+      const gType = g?.type || 'garrison_strongpoint';
+      const spec = GARRISON_TYPES[gType as keyof typeof GARRISON_TYPES];
+      const maxOcc = g?.maxOccupants ?? spec?.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
+      const maxHp = g?.hp ?? spec?.hp ?? 1100;
       this.garrisons.push({
         id: g?.id ?? i + 1,
+        type: gType,
         tx: g?.tx ?? tile.tx,
         tz: g?.tz ?? tile.tz,
         x: pos.x,
         y: getGroundY(sim, pos.x, pos.z),
         z: pos.z,
         owner: -1,
-        hp: g?.hp || 1100,
-        maxHp: g?.hp || 1100,
+        hp: maxHp,
+        maxHp,
+        maxOccupants: maxOcc,
+        armor: spec?.armor ?? 0.35,
         destroyed: false,
         occupants: [],
         cooldown: 0,
@@ -1401,7 +1412,8 @@ export class WorldMechanics {
     let bestDist = 4.2;
     for (let i = 0; i < this.garrisons.length; i++) {
       const g = this.garrisons[i];
-      if (g.destroyed || g.occupants.length >= MAX_GARRISON_OCCUPANTS) continue;
+      const maxOcc = g.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
+      if (g.destroyed || g.occupants.length >= maxOcc) continue;
       if (strongpointId !== null && g.id !== strongpointId) continue;
       if (g.owner >= 0 && !this.sim?.isAllyTeam?.(g.owner, unit.team) && g.owner !== unit.team) continue;
       const d = Math.hypot(unit.x - g.x, unit.z - g.z);
@@ -1433,7 +1445,8 @@ export class WorldMechanics {
       this.sim?.unitById?.delete?.(unit.id);
     }
 
-    this._emitPopup(`GARRISONED (${sp.occupants.length}/${MAX_GARRISON_OCCUPANTS})`, sp.x, sp.z, unit.team, '#a8ff4a');
+    const spMaxOcc = sp.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
+    this._emitPopup(`GARRISONED (${sp.occupants.length}/${spMaxOcc})`, sp.x, sp.z, unit.team, '#a8ff4a');
     return true;
   }
 
@@ -1490,7 +1503,7 @@ export class WorldMechanics {
     const sp = this.garrisons.find((g) => g.id === strongpointId);
     if (!sp || sp.destroyed || !Number.isFinite(dmg) || dmg <= 0) return false;
 
-    let mult = 1.0;
+    let mult = 1.0 - clamp(sp.armor ?? 0, 0, 0.75);
     if (attacker?.weapon?.bonusVsBuilding) mult *= attacker.weapon.bonusVsBuilding;
     const proj = meta?.projectile || attacker?.weapon?.projectile || '';
     const isClearer = attacker?.type === 'flamer' || attacker?.type === 'purge' || proj === 'flame' || proj === 'chem';
@@ -2027,7 +2040,10 @@ export class WorldMechanics {
         else droidCount++;
       }
 
-      const range = rocketCount > 0 ? 14.0 : 12.0;
+      const spec = g.type ? GARRISON_TYPES[g.type as keyof typeof GARRISON_TYPES] : undefined;
+      const rangeDiff = spec ? spec.rangeBonus - 2.5 : 0;
+      const range = (rocketCount > 0 ? 14.0 : 12.0) + rangeDiff;
+      const cooldownBase = 0.75 / Math.max(0.5, (spec?.fireRateMult ?? 1.15) / 1.15);
       const canHitAir = rocketCount > 0;
 
       let target: UnitState | null = null;
@@ -2074,7 +2090,7 @@ export class WorldMechanics {
       if (target) {
         g.turretYaw = lerpAngle(g.turretYaw, Math.atan2(target.x - g.x, target.z - g.z), clamp(dt * 8.0, 0, 1));
         if (g.cooldown <= 0) {
-          g.cooldown = 0.75;
+          g.cooldown = cooldownBase;
           const totalDmg = droidCount * 14 + rocketCount * 24;
           sim?.pushEffect?.({
             type: 'muzzle',
@@ -2210,9 +2226,10 @@ export class WorldMechanics {
       bridges: this.bridges.map((b) => ({ id: b.id, state: b.state, hp: b.hp, maxHp: b.maxHp, x: b.x, z: b.z })),
       garrisons: this.garrisons.map((g) => ({
         id: g.id,
+        type: g.type,
         owner: g.owner,
         count: g.occupants.length,
-        max: MAX_GARRISON_OCCUPANTS,
+        max: g.maxOccupants ?? MAX_GARRISON_OCCUPANTS,
         destroyed: g.destroyed,
         x: g.x,
         z: g.z,

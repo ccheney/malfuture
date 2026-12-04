@@ -873,13 +873,19 @@ export function describeMapObject(
       : Array.isArray(g.occupantIds)
         ? g.occupantIds.length
         : 0;
-    const cap = g.capacity || 4;
+    const cap = g.maxOccupants || g.capacity || 4;
     const ownerLabel = occCount > 0 ? getTeamLabel(sim, g.owner, localTeam) : 'EMPTY BUNKER';
     const ratio = clamp(g.hp / Math.max(1, g.maxHp || 1200), 0, 1);
+    const title =
+      g.type === 'fortified_ruin'
+        ? 'FORTIFIED RUIN'
+        : g.type === 'precinct_bunker'
+          ? 'PRECINCT WATCHHOUSE'
+          : 'FORTIFIED STRONGPOINT';
     return {
       kind,
       id: g.id,
-      title: 'FORTIFIED STRONGPOINT',
+      title,
       subtitle: `GARRISONABLE STRUCTURE · ${ownerLabel} (${occCount}/${cap})`,
       ringBadge: 'AMBER RING · INFANTRY GARRISON',
       accentColor: getTeamAccent(sim, occCount > 0 ? g.owner : -1, localTeam, '#f5b93b'),

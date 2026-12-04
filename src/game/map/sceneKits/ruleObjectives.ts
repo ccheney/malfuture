@@ -207,6 +207,21 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     emitterColor: '#48e6ff',
     sound: 'amb_precinct_hum',
   }),
+  makeObjectiveRuleKit({
+    id: 'rule_fortified_ruin',
+    name: 'Fortified Ruin Alcove',
+    rule: { host: 'garrison', type: 'fortified_ruin' },
+    tier: 'minor',
+    nucleusProp: 'tunnelPortalArch',
+    satellites: [
+      { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
+    ],
+    lightColor: '#f5b93b',
+    emitterKind: 'mist',
+    emitterColor: '#f5b93b',
+    sound: 'amb_ruin_creak',
+  }),
 
   // Collapsible Chokes (2)
   makeObjectiveRuleKit({

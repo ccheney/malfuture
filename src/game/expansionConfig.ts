@@ -453,6 +453,17 @@ export const GARRISON_TYPES = {
     allowedRoles: ['infantry', 'rocket'],
     desc: 'Hardened security precinct commanding surrounding street intersections.',
   },
+  fortified_ruin: {
+    id: 'fortified_ruin',
+    name: 'Fortified Ruin',
+    maxOccupants: 3,
+    hp: 850,
+    armor: 0.2,
+    rangeBonus: 1.5,
+    fireRateMult: 1.05,
+    allowedRoles: ['infantry', 'rocket'],
+    desc: 'Half-collapsed masonry cover holding up to 3 infantry with lighter armor and range bonuses.',
+  },
 };
 
 export const COLLAPSIBLE_TYPES = {

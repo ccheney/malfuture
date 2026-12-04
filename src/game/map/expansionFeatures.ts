@@ -43,6 +43,7 @@ interface PlaceAnchorOptions {
   minHeight?: number;
   requireFlat?: boolean;
   requireClear5x5?: boolean;
+  avoidDistricts?: boolean;
 }
 
 interface MaglevRouteWaypoint {
@@ -285,6 +286,12 @@ export function attachExpansionFeatures(
     if (opts.minHeight !== undefined && heights[idx] < opts.minHeight) return false;
     if (opts.requireFlat && !isFlat3x3(tx, tz)) return false;
     if (opts.requireClear5x5 && !isClear5x5(tx, tz)) return false;
+    if (opts.avoidDistricts && Array.isArray(map.urbanDistricts)) {
+      for (let i = 0; i < map.urbanDistricts.length; i++) {
+        const d = map.urbanDistricts[i];
+        if (Math.hypot(tx - d.cx, tz - d.cz) <= d.radius + 1.5) return false;
+      }
+    }
 
     const minPeerDist = opts.minPeerDist ?? 5.5;
     for (let i = 0; i < placedPoints.length; i++) {
@@ -301,7 +308,7 @@ export function attachExpansionFeatures(
     const maxR = opts.maxSearch ?? sc(24);
     const passes: PlaceAnchorOptions[] = [
       opts,
-      { ...opts, avoidAsphalt: false, avoidMarsh: false, requireFlat: false, minHeight: undefined },
+      { ...opts, avoidAsphalt: false, avoidMarsh: false, avoidDistricts: false, requireFlat: false, minHeight: undefined },
       { minSpawnDist: 12.0, minPeerDist: 3.0, allowOnBridge: opts.allowOnBridge },
     ];
     for (let pIdx = 0; pIdx < passes.length; pIdx++) {
@@ -895,6 +902,24 @@ export function attachExpansionFeatures(
     }
   }
 
+  // Contested Fortified Ruins (up to 3 total, within <= 2 per player + 4 new-anchor cap, <= 15% path diff, >= 18t from spawns)
+  const ruinCount = pCount >= 4 ? 3 : 2;
+  const ruinPts = placeContestedPoints(ruinCount, {
+    minSpawnDist: 18.5,
+    minPeerDist: 22,
+    reserveRadius: 3.5,
+    avoidRadius: 8.0,
+    maxDiff: 0.12,
+  });
+  for (let i = 0; i < ruinPts.length; i++) {
+    garrisons.push({
+      id: `fortified_ruin_${i}`,
+      type: 'fortified_ruin',
+      ...ruinPts[i],
+      maxOccupants: 3,
+    });
+  }
+
   // 7. Collapsible Urban Chokepoints (2-4 avenue gantry/arch tiles)
   const chokeTargets = scPairs<['z' | 'x']>([
     [44, 72, 'z'],
@@ -1008,6 +1033,8 @@ export function attachExpansionFeatures(
       reserveRadius: 3.5,
       avoidAsphalt: true,
       avoidMarsh: false,
+      requireClear5x5: true,
+      avoidDistricts: true,
     });
     if (pt) {
       stealthParks.push({
