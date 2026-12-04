@@ -10,8 +10,9 @@
  * them; the ruins and landmarks continue the same list later, with the relays as fixed points.
  *
  * The spacing floor starts at `CONTESTED_FLOOR_START` tiles and steps down one tile at a time to
- * `CONTESTED_FLOOR_MIN` on maps whose band cannot hold the whole set; the floor a map used is
- * recorded on the map (`contestedAnchorFloor`) and reported by the audit.
+ * `CONTESTED_FLOOR_MIN` on maps whose band cannot hold the whole set; the floor a map met is
+ * recorded on the map (`contestedAnchorFloor`) and reported by the audit. A map whose site rules
+ * leave too few tiles even for `CONTESTED_FLOOR_MIN` records the gap it reached, rounded down.
  */
 
 import { RAW_COST_INF } from './fields.js';
@@ -206,11 +207,12 @@ export function pickContestedFromTiers(
 
 /**
  * The spacing floor a set with smallest pairwise gap `minGap` meets: `CONTESTED_FLOOR_START`,
- * stepped down one tile at a time while the gap is below it, never below `CONTESTED_FLOOR_MIN`.
+ * stepped down one tile at a time while the gap is below it. Under `CONTESTED_FLOOR_MIN` the map did
+ * not meet the minimum, and the gap rounded down is recorded so the audit row reads true.
  */
 export function contestedFloorFor(minGap: number): number {
   if (!(minGap < CONTESTED_FLOOR_START)) return CONTESTED_FLOOR_START;
-  return Math.max(CONTESTED_FLOOR_MIN, Math.floor(minGap));
+  return Math.floor(minGap);
 }
 
 /** Smallest pairwise distance in `points` (Infinity for fewer than two). */
