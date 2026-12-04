@@ -167,22 +167,26 @@ export const productionMethods = {
     if (ts.queues.research.some((r) => r.id === researchId || r.type === researchId)) return false;
     if (ts.queues.research.length >= 6) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
-    if (ts.credits < def.cost) return false;
+    const resMult = this.strategy?.getDirectiveBonuses?.(team)?.researchCostMult ?? 1.0;
+    const creditCost = Math.round(def.cost * resMult);
+    if (ts.credits < creditCost) return false;
     if ((ts.alloy ?? 0) < (def.alloyCost || 0)) return false;
     return true;
   },
 
   queueResearch(this: Simulation, team: number, researchId: string): boolean {
+    const resMult = this.strategy?.getDirectiveBonuses?.(team)?.researchCostMult ?? 1.0;
     if (!this.canQueueResearch(team, researchId)) {
       const tsCheck = this.teams[team];
       const defCheck = RESEARCH[researchId];
+      const creditCost = defCheck ? Math.round(defCheck.cost * resMult) : 0;
       if (
         tsCheck &&
         defCheck &&
         team === (this.localTeam ?? 0) &&
         !tsCheck.research.has(researchId) &&
         this.hasPrereqs(team, defCheck.prereq) &&
-        (tsCheck.credits < defCheck.cost || (tsCheck.alloy ?? 0) < (defCheck.alloyCost || 0))
+        (tsCheck.credits < creditCost || (tsCheck.alloy ?? 0) < (defCheck.alloyCost || 0))
       ) {
         this._emitInsufficientFunds(team);
       }
@@ -190,7 +194,7 @@ export const productionMethods = {
     }
     const ts = this.teams[team];
     const def = RESEARCH[researchId];
-    const creditCost = def.cost;
+    const creditCost = Math.round(def.cost * resMult);
     const alloyCost = def.alloyCost || 0;
     ts.credits -= creditCost;
     ts.alloy -= alloyCost;
@@ -303,6 +307,31 @@ export const productionMethods = {
           life: 1.8,
           maxLife: 1.8,
         });
+      }
+    }
+
+    if (
+      researchId === 'upg_edict_overdrive' ||
+      researchId === 'upg_edict_silent_grid' ||
+      researchId === 'upg_edict_scorched'
+    ) {
+      if (team === (this.localTeam ?? 0)) {
+        const anchorBld =
+          this.buildings.find((b) => b && b.team === team && b.hp > 0 && b.type === 'yard') ||
+          this.buildings.find((b) => b && b.team === team && b.hp > 0);
+        const rDef = RESEARCH[researchId];
+        if (anchorBld) {
+          this.popups.push({
+            text: `${rDef?.short || 'EDICT'} UNLOCKED!`,
+            x: anchorBld.x,
+            y: (anchorBld.y ?? 0) + 3.4,
+            z: anchorBld.z,
+            team,
+            color: '#c842ff',
+            life: 2.2,
+            maxLife: 2.2,
+          });
+        }
       }
     }
   },

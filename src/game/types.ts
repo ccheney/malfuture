@@ -393,10 +393,19 @@ export interface RelicTeamBonuses {
 
 export interface StrategyDirectiveBonuses {
   id?: string;
+  activeId?: string | null;
+  activeTimer?: number;
+  cooldownTimer?: number;
   label?: string;
   rofMult?: number;
   speedMult?: number;
   buildSpeedMult?: number;
+  prodSpeedMult?: number;
+  powerEffMult?: number;
+  detectRadiusMult?: number;
+  researchCostMult?: number;
+  siegeDmgMult?: number;
+  volatileWrecks?: boolean;
   [key: string]: unknown;
 }
 
@@ -627,6 +636,8 @@ export interface SimulationLike {
   } | null;
   strategy?: {
     getDirectiveBonuses?: (team: number) => StrategyDirectiveBonuses | null;
+    getUnlockedDirectives?: (team: number) => string[];
+    isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
     getDoctrineBonuses?: (team: number) => StrategyDoctrineBonuses | null;
     getAdjacencyBonus?: (building: BuildingState) => StrategyAdjacencyBonuses | null;
     getLeviathanAura?: (unit: UnitState) => LeviathanAuraBonuses | null;

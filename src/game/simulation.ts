@@ -1028,13 +1028,9 @@ export interface SimStrategySystem {
   diplomacy?: Record<string, { stance: string; [key: string]: unknown }>;
   update: (dt: number) => void;
   getTeamPowerBonus?: (team: number) => number;
-  getDirectiveBonuses?: (team: number) =>
-    | (StrategyDirectiveBonuses & {
-        prodSpeedMult?: number;
-        siegeDmgMult?: number;
-        volatileWrecks?: boolean;
-      })
-    | null;
+  getDirectiveBonuses?: (team: number) => StrategyDirectiveBonuses | null;
+  getUnlockedDirectives?: (team: number) => string[];
+  isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
   getDoctrineBonuses?: (team: number) => StrategyDoctrineBonuses | null;
   getLogisticsBoost?: (team: number) => number;
   getAdjacencyBonus?: (building: SimBuildingState) => StrategyAdjacencyBonuses | null;

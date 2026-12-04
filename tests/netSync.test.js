@@ -534,7 +534,8 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
   });
   const sw = simA.map.spawns[0];
   simA.placeBuilding(0, 'sleeper', sw.tx + 5, sw.tz, { free: true, instant: true, ignoreInfluence: true });
-  simA.executeNetCommand(0, 'setDirective', { edictId: 'silent_grid' });
+  simA.teams[0].research.add('upg_edict_silent_grid');
+  assert.ok(simA.executeNetCommand(0, 'setDirective', { edictId: 'silent_grid' }));
   simA.executeNetCommand(0, 'postBounty', { targetTeam: 1, amount: 300 });
   simA.step(SIM_DT);
 
@@ -546,6 +547,7 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
     enableAI: false,
   });
   assert.equal(simB.restoreState(saved), true);
+  assert.equal(simB.teams[0].research.has('upg_edict_silent_grid'), true);
   assert.equal(simB.strategy.getDirectiveBonuses(0).activeId, 'silent_grid');
   assert.equal(simB.strategy.bounties[1].total, 300);
 
@@ -557,6 +559,7 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
     isNetClient: true,
   });
   assert.equal(client.applyNetSnapshot(simA.packNetSnapshot(0)), true);
+  assert.equal(client.teams[0].research.has('upg_edict_silent_grid'), true);
   assert.equal(client.strategy.getDirectiveBonuses(0).activeId, 'silent_grid');
 
   const hud2 = new HudV2({});
@@ -611,6 +614,72 @@ test('1v1 blocks Diplomacy stance switches, 3P ceasefire never triggers false vi
   assert.equal(hiddenVal, true, 'HudV2 must hide Diplomacy drawer in 2P (1v1)');
   stubHud._updateDiplomacyDrawer(sim3, 0, sim3.teams[0], sim3.strategy, null);
   assert.equal(hiddenVal, false, 'HudV2 must show Diplomacy drawer in 3P+');
+});
+
+test('HudV2 hides Edicts bar until researched and drives live active/cooldown/busy states', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const makeStubEl = () => {
+    const attrs = new Map();
+    return {
+      hidden: false,
+      className: '',
+      textContent: '',
+      style: { width: '' },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+    };
+  };
+
+  const stub = Object.create(HudV2.prototype);
+  stub._domCache = Object.create(null);
+  stub.commandBarEl = makeStubEl();
+  stub.directivesRowEl = makeStubEl();
+  stub.edictStatusEl = makeStubEl();
+  stub.doctrineStripEl = makeStubEl();
+  stub.doctrineChoicesEl = null;
+  stub.doctrineBadgeEl = makeStubEl();
+  stub.directiveButtons = new Map([
+    ['martial_overdrive', { btn: makeStubEl(), timerEl: makeStubEl(), fillEl: makeStubEl() }],
+    ['silent_grid', { btn: makeStubEl(), timerEl: makeStubEl(), fillEl: makeStubEl() }],
+    ['scorched_earth', { btn: makeStubEl(), timerEl: makeStubEl(), fillEl: makeStubEl() }],
+  ]);
+
+  // 1. Zero edicts unlocked -> bar hidden
+  stub._updateDirectivesAndDoctrines(sim, 0, sim.teams[0], sim.strategy, sim.strategy.getHudSummary(0));
+  assert.equal(stub.directivesRowEl.hidden, true, 'Edicts row must be hidden before any edict is researched');
+  assert.equal(stub.commandBarEl.hidden, true, 'Command bar hidden when neither edicts nor doctrines are available');
+
+  // 2. Unlock 2 edicts -> bar visible, only those 2 buttons visible
+  sim.teams[0].research.add('upg_edict_overdrive');
+  sim.teams[0].research.add('upg_edict_silent_grid');
+  stub._updateDirectivesAndDoctrines(sim, 0, sim.teams[0], sim.strategy, sim.strategy.getHudSummary(0));
+  assert.equal(stub.directivesRowEl.hidden, false);
+  assert.equal(stub.directiveButtons.get('martial_overdrive').btn.hidden, false);
+  assert.equal(stub.directiveButtons.get('silent_grid').btn.hidden, false);
+  assert.equal(stub.directiveButtons.get('scorched_earth').btn.hidden, true);
+  assert.equal(stub.directiveButtons.get('martial_overdrive').timerEl.textContent, 'READY');
+  assert.equal(stub.directiveButtons.get('martial_overdrive').btn.className.includes('is-ready'), true);
+
+  // 3. Activate Overdrive -> Overdrive shows ACTIVE countdown, Silent Grid shows busy CD countdown
+  assert.ok(sim.executeNetCommand(0, 'setDirective', { edictId: 'martial_overdrive' }));
+  stub._updateDirectivesAndDoctrines(sim, 0, sim.teams[0], sim.strategy, sim.strategy.getHudSummary(0));
+  const odRefs = stub.directiveButtons.get('martial_overdrive');
+  const sgRefs = stub.directiveButtons.get('silent_grid');
+  assert.equal(odRefs.btn.className.includes('is-active'), true, 'Active edict must have is-active class');
+  assert.equal(odRefs.timerEl.textContent, 'ACTIVE 45s', 'Active edict must display remaining duration');
+  assert.equal(odRefs.fillEl.style.width, '100.0%');
+  assert.equal(odRefs.btn.getAttribute('aria-disabled'), 'true');
+  assert.equal(sgRefs.btn.className.includes('is-busy'), true, 'Other unlocked edict shows busy while one runs');
+  assert.equal(sgRefs.timerEl.textContent, 'CD 1:30');
+  assert.equal(stub.edictStatusEl.hidden, false);
+  assert.equal(stub.edictStatusEl.textContent, 'RUNNING · 45s');
+
+  // 4. Advance past active duration into cooldown -> both buttons show CD state
+  for (let i = 0; i < 460; i++) sim.strategy.update(0.1);
+  stub._updateDirectivesAndDoctrines(sim, 0, sim.teams[0], sim.strategy, sim.strategy.getHudSummary(0));
+  assert.equal(odRefs.btn.className.includes('is-cooldown'), true, 'Post-active edict shows is-cooldown');
+  assert.ok(odRefs.timerEl.textContent.startsWith('CD '), 'Cooldown timer displays remaining CD');
+  assert.equal(stub.edictStatusEl.textContent.startsWith('CD '), true);
 });
 
 test('Launchpad net command & orbitalSats passes/rockets/burnup snapshot parity', () => {

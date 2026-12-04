@@ -3716,6 +3716,8 @@ export class DialogsController {
         ],
       },
       { id: 'launchpad', col: 4, row: 9.0, kind: 'building' },
+      { id: 'upg_edict_overdrive', col: 4, row: 10.0, kind: 'research' },
+      { id: 'upg_edict_silent_grid', col: 4, row: 11.0, kind: 'research' },
 
       { id: 'emp_shockwave', col: 5, row: 0.0, kind: 'power' },
       { id: 'upg_ai_telemetry', col: 5, row: 1.5, kind: 'research' },
@@ -3726,6 +3728,7 @@ export class DialogsController {
       { id: 'upg_power_grid', col: 5, row: 7.1, kind: 'research' },
       { id: 'superweapon', col: 5, row: 8.1, kind: 'building' },
       { id: 'upg_wall_t3', col: 5, row: 9.2, kind: 'research' },
+      { id: 'upg_edict_scorched', col: 5, row: 10.3, kind: 'research' },
 
       { id: 'catalyst_strike', col: 6, row: 8.2, kind: 'power' },
     ];
@@ -3737,7 +3740,7 @@ export class DialogsController {
     const rowStep = 84;
     const padX = 18;
     const headerH = 44;
-    const maxRow = 9.2;
+    const maxRow = 11.0;
 
     const totalW = padX * 2 + eras.length * colW + (eras.length - 1) * colGap;
     const totalH = headerH + (maxRow + 1) * rowStep + 22;

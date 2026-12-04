@@ -75,6 +75,7 @@ export type TowTargetKind = 'unit' | 'wreck' | 'hulk';
 export interface DirectiveDef {
   readonly id: string;
   readonly name: string;
+  readonly requiredResearch: string;
   readonly duration: number;
   readonly cooldown: number;
   readonly speedMult: number;
@@ -358,6 +359,7 @@ export const DIRECTIVES = Object.freeze({
   martial_overdrive: Object.freeze({
     id: 'martial_overdrive',
     name: 'Martial Overdrive',
+    requiredResearch: 'upg_edict_overdrive',
     duration: DIRECTIVE_DURATION,
     cooldown: DIRECTIVE_COOLDOWN,
     speedMult: 1.2,
@@ -372,6 +374,7 @@ export const DIRECTIVES = Object.freeze({
   silent_grid: Object.freeze({
     id: 'silent_grid',
     name: 'Silent Grid',
+    requiredResearch: 'upg_edict_silent_grid',
     duration: DIRECTIVE_DURATION,
     cooldown: DIRECTIVE_COOLDOWN,
     speedMult: 1.0,
@@ -386,6 +389,7 @@ export const DIRECTIVES = Object.freeze({
   scorched_earth: Object.freeze({
     id: 'scorched_earth',
     name: 'Scorched Earth',
+    requiredResearch: 'upg_edict_scorched',
     duration: DIRECTIVE_DURATION,
     cooldown: DIRECTIVE_COOLDOWN,
     speedMult: 1.0,
@@ -1085,6 +1089,24 @@ export class StrategySystem {
   // -------------------------------------------------------------------------
   // 4. Corporate Directives / Edicts
   // -------------------------------------------------------------------------
+  isDirectiveUnlocked(team: number, edictId: string): boolean {
+    const def = (DIRECTIVES as Record<string, DirectiveDef>)[edictId];
+    if (!def || team === undefined || team === null || team < 0) return false;
+    const ts = this.sim?.teams?.[team];
+    if (!ts) return false;
+    const req = def.requiredResearch;
+    if (!req) return true;
+    const research = ts.research as Set<string> | string[] | Record<string, boolean> | undefined;
+    if (!research) return false;
+    if (research instanceof Set) return research.has(req);
+    if (Array.isArray(research)) return research.includes(req);
+    return Boolean(research[req]);
+  }
+
+  getUnlockedDirectives(team: number): string[] {
+    return Object.keys(DIRECTIVES).filter((id) => this.isDirectiveUnlocked(team, id));
+  }
+
   activateDirective(
     team: number,
     edictId: string
@@ -1092,6 +1114,7 @@ export class StrategySystem {
     const def = (DIRECTIVES as Record<string, DirectiveDef>)[edictId];
     if (!def || team === undefined || team === null || team < 0) return false;
     if (this.sim?.teams && !this.sim.teams[team]) return false;
+    if (!this.isDirectiveUnlocked(team, def.id)) return false;
 
     const state = this.directives[team] || {
       activeId: null,
@@ -1968,6 +1991,7 @@ export class StrategySystem {
     return {
       marketPrice: this.marketPrice,
       directive: dir,
+      unlockedDirectives: this.getUnlockedDirectives(team),
       doctrine: doc,
       blueprintBuff: bp,
       logisticsDronesCount: this.logisticsDrones.filter((d) => d.team === team).length,

@@ -220,6 +220,9 @@ export const EMBLEM_SVGS: Record<string, string> = {
   upg_ai_telemetry: `<svg viewBox="0 0 64 64"><polygon points="32,10 52,22 52,42 32,54 12,42 12,22" fill="#182a34" stroke="#111318" stroke-width="2.8"/><circle cx="32" cy="32" r="9" fill="none" stroke="#2cf6ff" stroke-width="2.6"/><path d="M16 18 L24 24 M48 18 L40 24 M16 46 L24 40 M48 46 L40 40" stroke="#f5c438" stroke-width="2.4" stroke-linecap="round"/><circle cx="32" cy="32" r="3.5" fill="#c6ffff"/></svg>`,
   upg_swarm_ai: `<svg viewBox="0 0 64 64"><circle cx="32" cy="34" r="10" fill="#e25236" stroke="#111318" stroke-width="2.4"/><polygon points="14,18 23,14 21,24" fill="#2cf6ff" stroke="#111318" stroke-width="2"/><polygon points="41,14 50,18 43,24" fill="#2cf6ff" stroke="#111318" stroke-width="2"/><polygon points="27,48 37,48 32,58" fill="#f5c438" stroke="#111318" stroke-width="2"/></svg>`,
   upg_power_grid: `<svg viewBox="0 0 64 64"><rect x="10" y="18" width="14" height="30" rx="3" fill="#465362" stroke="#111318" stroke-width="2.5"/><rect x="40" y="18" width="14" height="30" rx="3" fill="#465362" stroke="#111318" stroke-width="2.5"/><rect x="14" y="24" width="6" height="18" fill="#a8ff4a" stroke="#111318" stroke-width="1.5"/><rect x="44" y="24" width="6" height="18" fill="#2cf6ff" stroke="#111318" stroke-width="1.5"/><polygon points="34,12 24,33 32,33 29,52 41,29 33,29" fill="#f5c438" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/></svg>`,
+  upg_edict_overdrive: `<svg viewBox="0 0 64 64"><polygon points="32,8 54,20 54,44 32,56 10,44 10,20" fill="#231630" stroke="#111318" stroke-width="2.8" stroke-linejoin="round"/><polygon points="35,14 21,35 31,35 27,51 44,29 34,29" fill="#f5b93b" stroke="#111318" stroke-width="2.3" stroke-linejoin="round"/><path d="M16 23 L22 26 M48 23 L42 26 M16 41 L22 38 M48 41 L42 38" stroke="#c842ff" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+  upg_edict_silent_grid: `<svg viewBox="0 0 64 64"><polygon points="32,8 54,20 54,44 32,56 10,44 10,20" fill="#12212b" stroke="#111318" stroke-width="2.8" stroke-linejoin="round"/><circle cx="32" cy="32" r="13" fill="none" stroke="#2cf6ff" stroke-width="2.4" stroke-dasharray="5 3"/><circle cx="32" cy="32" r="6" fill="#c842ff" stroke="#111318" stroke-width="2"/><line x1="17" y1="47" x2="47" y2="17" stroke="#2cf6ff" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+  upg_edict_scorched: `<svg viewBox="0 0 64 64"><polygon points="32,8 54,20 54,44 32,56 10,44 10,20" fill="#2b1218" stroke="#111318" stroke-width="2.8" stroke-linejoin="round"/><path d="M32 13 C39 22 46 27 44 38 C43 45 38 49 32 49 C26 49 21 45 20 38 C18 27 25 22 32 13 Z" fill="#ff4757" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M32 24 C36 29 38 34 36 40 C35 43 29 43 28 40 C26 34 28 29 32 24 Z" fill="#f5b93b" stroke="#111318" stroke-width="1.6"/></svg>`,
   emp_shockwave: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" fill="#122b36" stroke="#111318" stroke-width="3"/><circle cx="32" cy="32" r="14" fill="none" stroke="#2cf6ff" stroke-width="2.5" stroke-dasharray="4 3"/><polygon points="34,14 23,34 31,34 28,50 41,29 33,29" fill="#2cf6ff" stroke="#111318" stroke-width="2"/></svg>`,
   recon_sweep: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="21" fill="#182a34" stroke="#111318" stroke-width="3"/><circle cx="32" cy="32" r="13" fill="none" stroke="#2cf6ff" stroke-width="2.2" stroke-dasharray="4 3"/><path d="M32 32 L50 20 A21 21 0 0 1 52 38 Z" fill="#2cf6ff" fill-opacity="0.45"/><circle cx="32" cy="32" r="4" fill="#c6ffff" stroke="#111318" stroke-width="2"/></svg>`,
   catalyst_strike: `<svg viewBox="0 0 64 64"><polygon points="24,8 40,8 37,42 27,42" fill="#2cf6ff" stroke="#111318" stroke-width="2.5"/><polygon points="29,8 35,8 34,42 30,42" fill="#c6ffff"/><ellipse cx="32" cy="48" rx="22" ry="8" fill="#a8ff4a" fill-opacity="0.45" stroke="#111318" stroke-width="2.4"/><path d="M14 48 L22 36 M50 48 L42 36 M32 56 L32 44" stroke="#2cf6ff" stroke-width="2.6" stroke-linecap="round"/></svg>`,
@@ -1860,7 +1863,11 @@ export class HUDController {
       if (def.isEngineer) bonuses.push('Captures Salvage Relays & enemy structures instantly');
       if (factionDef) bonuses.push(`${factionDef.name}: ${factionDef.tagline}`);
     } else if (kind === 'research') {
-      bonuses.push('Permanent faction-wide upgrade applied to existing & new forces.');
+      if (def.uiCategory === 'edicts') {
+        bonuses.push('Unlocks repeatable Commander Edict in the Edicts bar (45s active · 90s cooldown).');
+      } else {
+        bonuses.push('Permanent faction-wide upgrade applied to existing & new forces.');
+      }
     }
 
     const factionId = factionDef?.id || team.faction || 'ironbloom';
@@ -1883,9 +1890,11 @@ export class HUDController {
     const prereqsMet = prereqList.every((p: string) => ownedTypes.has(p) || isResearchDone(p));
 
     const tierText = kind === 'research' ? 'RESEARCH' : `TIER ${def.tier || 1}`;
+    const researchCostMult =
+      kind === 'research' ? (sim?.strategy?.getDirectiveBonuses?.(playerTeam)?.researchCostMult ?? 1.0) : 1.0;
     const effCost =
       kind === 'research'
-        ? def.cost
+        ? Math.round(def.cost * researchCostMult)
         : typeof sim?.getEffectiveCost === 'function'
           ? sim.getEffectiveCost(playerTeam, def.cost)
           : Math.round(def.cost * (factionDef?.costMult ?? 1.0));
@@ -2499,6 +2508,7 @@ export class HUDController {
     const popUsedQueued = popUsage ? (popUsage.used || 0) + (popUsage.queued || 0) : 0;
     const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
 
+    const researchCostMult = sim.strategy?.getDirectiveBonuses?.(playerTeam)?.researchCostMult ?? 1.0;
     for (const entry of this._cards.values()) {
       const { btn, nameEl, progress, readyTag, doneTag, popBadge, popCapTag, queueBadge, costEl, def, kind } = entry;
       const cardShort = getDefShort(def, localFactionId);
@@ -2506,7 +2516,7 @@ export class HUDController {
       const alloy = team.alloy ?? 0;
       const effCost =
         kind === 'research'
-          ? def.cost
+          ? Math.round(def.cost * researchCostMult)
           : typeof sim.getEffectiveCost === 'function'
             ? sim.getEffectiveCost(playerTeam, def.cost)
             : Math.round(def.cost * factionCostMult);

@@ -1279,17 +1279,57 @@ test('StrategySystem Adjacency bonuses, relay_pylon influence, aegis_dome shield
   assert.ok(sim.strategy.getLogisticsBoost(0) >= 1.0, 'Logistics boost query works cleanly');
 });
 
-// 75. Directives, Dynamic Black-Market Exchange & Branching Doctrines (All 5 Factions)
-test('Directives, Black-Market exchange price shift, and mutually-exclusive Branching Doctrines for all 5 factions', () => {
+// 75. Directives (Research-Gated), Silent Grid Discount, Black-Market Exchange & Branching Doctrines (All 5 Factions)
+test('Directives require research unlock, track active/cooldown timers, apply Silent Grid discount, and Doctrines lock mutually exclusive', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const sw = sim.map.spawns[0];
   sim.teams[0].credits = 5000;
   sim.teams[0].alloy = 600;
+  sim.placeBuilding(0, 'radar', sw.tx + 2, sw.tz - 3, { free: true, instant: true });
   sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 3, { free: true, instant: true });
 
+  assert.equal(sim.strategy.isDirectiveUnlocked(0, 'martial_overdrive'), false);
+  assert.deepEqual(sim.strategy.getUnlockedDirectives(0), []);
+  assert.equal(
+    sim.executeNetCommand(0, 'setDirective', { edictId: 'martial_overdrive' }),
+    false,
+    'Directive must be rejected until its research upgrade completes'
+  );
+
+  // Unlock & activate Martial Overdrive
+  sim.teams[0].research.add('upg_edict_overdrive');
+  assert.equal(sim.strategy.isDirectiveUnlocked(0, 'martial_overdrive'), true);
+  assert.deepEqual(sim.strategy.getUnlockedDirectives(0), ['martial_overdrive']);
+
   assert.ok(sim.executeNetCommand(0, 'setDirective', { edictId: 'martial_overdrive' }));
-  assert.equal(sim.strategy.getDirectiveBonuses(0).activeId, 'martial_overdrive');
-  assert.ok(sim.strategy.getDirectiveBonuses(0).speedMult > 1.0);
+  const activeBonus = sim.strategy.getDirectiveBonuses(0);
+  assert.equal(activeBonus.activeId, 'martial_overdrive');
+  assert.equal(activeBonus.activeTimer, 45);
+  assert.equal(activeBonus.cooldownTimer, 90);
+  assert.ok(activeBonus.speedMult > 1.0);
+
+  // Advance past active duration (45s) -> enters post-active cooldown (45s left) and blocks re-trigger
+  for (let i = 0; i < 460; i++) sim.strategy.update(0.1);
+  const cdBonus = sim.strategy.getDirectiveBonuses(0);
+  assert.equal(cdBonus.activeId, null);
+  assert.equal(cdBonus.activeTimer, 0);
+  assert.ok(cdBonus.cooldownTimer > 0 && cdBonus.cooldownTimer < 45);
+  assert.equal(
+    sim.executeNetCommand(0, 'setDirective', { edictId: 'martial_overdrive' }),
+    false,
+    'Directive remains locked during cooldown'
+  );
+
+  // Advance past remaining cooldown -> Silent Grid unlocked & discounted research VTX cost works
+  for (let i = 0; i < 450; i++) sim.strategy.update(0.1);
+  assert.equal(sim.strategy.getDirectiveBonuses(0).cooldownTimer, 0);
+
+  sim.teams[0].research.add('upg_edict_silent_grid');
+  assert.ok(sim.executeNetCommand(0, 'setDirective', { edictId: 'silent_grid' }));
+  const creditsBeforeDiscount = sim.teams[0].credits;
+  const expectedDiscountedCost = Math.round(RESEARCH.upg_voltaic_ammo.cost * 0.75);
+  assert.ok(sim.queueResearch(0, 'upg_voltaic_ammo'));
+  assert.equal(creditsBeforeDiscount - sim.teams[0].credits, expectedDiscountedCost);
 
   const priceBefore = sim.strategy.marketPrice;
   assert.ok(sim.executeNetCommand(0, 'tradeMarket', { action: 'buy_alloy', amount: 400 }));

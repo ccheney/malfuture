@@ -299,6 +299,7 @@ export interface AISimulationLike {
     bounties?: Record<number, { contributors?: Record<number, number> } | undefined>;
     getDiplomacy?: (teamA: number, teamB: number) => string;
     isBuildingLockedDown?: (building: never) => boolean;
+    isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
   } | null;
   getEffectiveCost?: (team: number, baseCost: number) => number;
   getInfluenceSources?: (

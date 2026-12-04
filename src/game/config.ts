@@ -1649,6 +1649,39 @@ export const RESEARCH: Record<string, ResearchDef> = {
     prereq: ['tech', 'upg_wall_t2'],
     desc: 'Upgrades all Walls & Wall Turrets to Tier 3 Citadel armor: +145% total HP, -28% incoming damage, +10 HP/s self-repair & +25% Wall Turret firepower.',
   },
+  upg_edict_overdrive: {
+    id: 'upg_edict_overdrive',
+    name: 'Edict: Martial Overdrive',
+    short: 'EDICT: OVERDRIVE',
+    uiCategory: 'edicts',
+    cost: 750,
+    alloyCost: 200,
+    buildTime: 14,
+    prereq: ['radar'],
+    desc: 'Unlocks the Martial Overdrive Commander Edict (+20% unit speed, fire rate & production speed for 45s at -10% power grid efficiency; 90s cooldown).',
+  },
+  upg_edict_silent_grid: {
+    id: 'upg_edict_silent_grid',
+    name: 'Edict: Silent Grid',
+    short: 'EDICT: SILENT GRID',
+    uiCategory: 'edicts',
+    cost: 650,
+    alloyCost: 160,
+    buildTime: 12,
+    prereq: ['radar'],
+    desc: 'Unlocks the Silent Grid Commander Edict (-40% enemy detection radius & -25% research VTX cost for 45s; 90s cooldown).',
+  },
+  upg_edict_scorched: {
+    id: 'upg_edict_scorched',
+    name: 'Edict: Scorched Earth',
+    short: 'EDICT: SCORCHED',
+    uiCategory: 'edicts',
+    cost: 1050,
+    alloyCost: 340,
+    buildTime: 16,
+    prereq: ['tech'],
+    desc: 'Unlocks the Scorched Earth Commander Edict (+25% siege & structural damage + volatile exploding unit wrecks for 45s; 90s cooldown).',
+  },
 };
 
 export const RESEARCH_ORDER = [
@@ -1663,6 +1696,9 @@ export const RESEARCH_ORDER = [
   'upg_sat_optics',
   'upg_ai_telemetry',
   'upg_swarm_ai',
+  'upg_edict_overdrive',
+  'upg_edict_silent_grid',
+  'upg_edict_scorched',
 ];
 
 export const UI_CATEGORIES = {
@@ -1687,6 +1723,7 @@ export const UI_CATEGORIES = {
     { id: 'combat', label: 'COMBAT & ARMOR', accent: 'red' },
     { id: 'fortifications', label: 'FORTIFICATIONS', accent: 'steel' },
     { id: 'tactical', label: 'TACTICAL & DRONE AI', accent: 'cyan' },
+    { id: 'edicts', label: 'COMMANDER EDICTS', accent: 'violet' },
   ],
 };
 

@@ -222,45 +222,155 @@
 
 .hudv2-directives-row {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: stretch;
   gap: 4px;
-  padding: 4px 7px;
-  background: linear-gradient(180deg, rgba(20, 29, 43, 0.90) 0%, rgba(10, 15, 24, 0.93) 100%);
+  width: 212px;
+  padding: 6px 8px;
+  background: linear-gradient(180deg, rgba(16, 24, 38, 0.92) 0%, rgba(8, 12, 20, 0.95) 100%);
   backdrop-filter: blur(10px);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.22));
   border-right: 3px solid var(--orchid, #c842ff);
-  box-shadow: inset 0 1px 0 var(--line-hi, rgba(186, 234, 255, 0.10)), 0 6px 18px rgba(0, 0, 0, 0.50);
+  box-shadow: inset 0 1px 0 var(--line-hi, rgba(186, 234, 255, 0.10)), 0 8px 22px rgba(0, 0, 0, 0.56);
   clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px);
+}
+
+.hudv2-directives-row[hidden] {
+  display: none;
+}
+
+.hudv2-directives-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 0 0 3px 0;
+  border-bottom: 1px solid rgba(124, 178, 218, 0.16);
 }
 
 .hudv2-bar-kicker {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 8.5px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   color: var(--orchid, #c842ff);
-  margin-right: 2px;
+}
+
+.hudv2-edict-status {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border: 1px solid rgba(200, 66, 255, 0.45);
+  background: rgba(200, 66, 255, 0.16);
+  color: #f4d6ff;
+  white-space: nowrap;
+}
+
+.hudv2-edict-status[hidden] {
+  display: none;
+}
+
+.hudv2-edict-status.is-active {
+  border-color: rgba(200, 66, 255, 0.85);
+  background: rgba(200, 66, 255, 0.26);
+  color: #ffffff;
+  box-shadow: 0 0 8px rgba(200, 66, 255, 0.35);
+}
+
+.hudv2-edict-status.is-cooldown {
+  border-color: rgba(245, 185, 59, 0.45);
+  background: rgba(245, 185, 59, 0.12);
+  color: #ffe29a;
+}
+
+.hudv2-directives-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
 }
 
 .hudv2-directive-btn {
-  display: inline-flex;
+  position: relative;
+  overflow: hidden;
+  display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 7px;
-  font-size: 9px;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+  padding: 4px 7px 6px;
+  font-size: 8.5px;
+  border-color: rgba(124, 178, 218, 0.28);
+  transition: transform 110ms ease, border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.hudv2-directive-btn[hidden] {
+  display: none;
+}
+
+.hudv2-directive-btn.is-ready:hover {
+  transform: translateY(-1px);
+  border-color: rgba(200, 66, 255, 0.72);
+  box-shadow: 0 0 10px rgba(200, 66, 255, 0.22);
+}
+
+.hudv2-directive-btn[aria-disabled='true'] {
+  cursor: default;
+}
+
+.hudv2-directive-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--viridian, #6df28a);
+  box-shadow: 0 0 6px rgba(109, 242, 138, 0.65);
 }
 
 .hudv2-directive-btn.is-active {
-  background: rgba(200, 66, 255, 0.24);
+  background: linear-gradient(180deg, rgba(200, 66, 255, 0.32) 0%, rgba(114, 24, 158, 0.28) 100%);
   border-color: var(--orchid, #c842ff);
-  color: #f6dbff;
-  box-shadow: 0 0 10px rgba(200, 66, 255, 0.28);
+  color: #ffffff;
+  animation: hudv2EdictPulse 1.7s ease-in-out infinite;
+}
+
+.hudv2-directive-btn.is-active .hudv2-directive-dot {
+  background: #ffffff;
+  box-shadow: 0 0 8px #ffffff, 0 0 12px var(--orchid, #c842ff);
+}
+
+.hudv2-directive-btn.is-busy {
+  opacity: 0.62;
+  border-color: rgba(124, 178, 218, 0.18);
+  color: var(--muted-txt, #899bb0);
+}
+
+.hudv2-directive-btn.is-busy .hudv2-directive-dot {
+  background: rgba(137, 155, 176, 0.55);
+  box-shadow: none;
 }
 
 .hudv2-directive-btn.is-cooldown {
-  opacity: 0.58;
+  opacity: 0.78;
+  border-color: rgba(245, 185, 59, 0.35);
+  background: rgba(18, 22, 30, 0.88);
+  color: #cbd5e1;
+}
+
+.hudv2-directive-btn.is-cooldown .hudv2-directive-dot {
+  background: var(--amber, #f5b93b);
+  box-shadow: 0 0 5px rgba(245, 185, 59, 0.45);
+}
+
+.hudv2-directive-name {
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin-right: auto;
+  text-align: left;
 }
 
 .hudv2-directive-timer {
@@ -268,24 +378,165 @@
   font-variant-numeric: tabular-nums;
   font-size: 8px;
   font-weight: 800;
-  padding: 0 4px;
-  background: rgba(5, 8, 13, 0.85);
+  padding: 1px 4px;
+  background: rgba(5, 8, 13, 0.88);
   border: 1px solid rgba(124, 178, 218, 0.22);
   color: var(--muted-txt, #899bb0);
 }
 
 .hudv2-directive-btn.is-ready .hudv2-directive-timer {
   color: var(--viridian, #6df28a);
-  border-color: rgba(109, 242, 138, 0.45);
+  border-color: rgba(109, 242, 138, 0.48);
 }
 
 .hudv2-directive-btn.is-active .hudv2-directive-timer {
   color: #ffffff;
+  background: rgba(200, 66, 255, 0.36);
+  border-color: rgba(246, 219, 255, 0.72);
+}
+
+.hudv2-directive-btn.is-cooldown .hudv2-directive-timer,
+.hudv2-directive-btn.is-busy .hudv2-directive-timer {
+  color: var(--amber, #f5b93b);
+  border-color: rgba(245, 185, 59, 0.38);
+}
+
+.hudv2-directive-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: rgba(5, 8, 13, 0.78);
+}
+
+.hudv2-directive-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  transition: width 120ms linear;
+}
+
+.hudv2-directive-btn.is-active .hudv2-directive-fill {
+  background: linear-gradient(90deg, #c842ff 0%, #2cf6ff 100%);
+  box-shadow: 0 0 8px rgba(200, 66, 255, 0.75);
+}
+
+.hudv2-directive-btn.is-cooldown .hudv2-directive-fill,
+.hudv2-directive-btn.is-busy .hudv2-directive-fill {
+  background: linear-gradient(90deg, rgba(245, 185, 59, 0.7) 0%, #f5b93b 100%);
+}
+
+@keyframes hudv2EdictPulse {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(200, 66, 255, 0.32), inset 0 0 8px rgba(200, 66, 255, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(200, 66, 255, 0.62), inset 0 0 12px rgba(44, 246, 255, 0.20);
+  }
+}
+
+/* HUD 2.0 In-Game Directive / Doctrine Popover Tooltip */
+.hudv2-info-card {
+  border-color: rgba(200, 66, 255, 0.52);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.80),
+    0 0 20px rgba(200, 66, 255, 0.16);
+}
+
+@supports (position-area: inline-start) {
+  .hudv2-info-card[popover][data-placement='left'] {
+    position-area: inline-start span-block-start;
+    margin-inline-end: 10px;
+    margin-block-end: 0;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+.hudv2-info-card[popover][data-placement='left']:not([data-fallback-positioned='1'])::after {
+  left: 100%;
+  right: auto;
+  top: auto;
+  bottom: 14px;
+  border-left-color: rgba(200, 66, 255, 0.62);
+  border-right-color: transparent;
+}
+
+.hudv2-tip-badge.is-ready {
+  color: var(--viridian, #6df28a);
+  border-color: rgba(109, 242, 138, 0.55);
+}
+
+.hudv2-tip-badge.is-active {
+  color: #ffffff;
+  background: rgba(200, 66, 255, 0.32);
   border-color: var(--orchid, #c842ff);
 }
 
-.hudv2-directive-btn.is-cooldown .hudv2-directive-timer {
+.hudv2-tip-badge.is-cooldown,
+.hudv2-tip-badge.is-busy {
   color: var(--amber, #f5b93b);
+  border-color: rgba(245, 185, 59, 0.55);
+}
+
+.hudv2-tip-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px;
+  background: rgba(5, 8, 13, 0.85);
+  border: 1px solid rgba(124, 178, 218, 0.22);
+}
+
+.hudv2-tip-progress-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 9px;
+  font-weight: 800;
+  color: #e6eef8;
+}
+
+.hudv2-tip-progress-track {
+  height: 4px;
+  background: rgba(14, 21, 32, 0.95);
+  border: 1px solid rgba(124, 178, 218, 0.16);
+  overflow: hidden;
+}
+
+.hudv2-tip-progress-fill {
+  height: 100%;
+  transition: width 120ms linear;
+}
+
+.hudv2-tip-progress.is-active .hudv2-tip-progress-fill {
+  background: linear-gradient(90deg, #c842ff 0%, #2cf6ff 100%);
+}
+
+.hudv2-tip-progress.is-cooldown .hudv2-tip-progress-fill {
+  background: linear-gradient(90deg, rgba(245, 185, 59, 0.72) 0%, #f5b93b 100%);
+}
+
+.hudv2-stat-pos {
+  color: var(--viridian, #6df28a) !important;
+}
+
+.hudv2-stat-neg {
+  color: #ff8e80 !important;
+}
+
+.hudv2-stat-neutral {
+  color: var(--voltaic, #2cf6ff) !important;
+}
+
+.info-card-bonus.is-active-note {
+  background: rgba(200, 66, 255, 0.14);
+  border-left-color: var(--orchid, #c842ff);
+  color: #f5d8ff;
 }
 
 /* Branching Doctrine Selector Strip / Modal */

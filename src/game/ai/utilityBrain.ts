@@ -702,25 +702,28 @@ export class AIUtilityBrain {
       }
     }
 
-    // 2. Activate Directives (martial_overdrive, silent_grid, scorched_earth)
+    // 2. Activate Directives (martial_overdrive, silent_grid, scorched_earth — only if researched/unlocked)
     const dirState = sim.strategy?.directives?.[this.teamId];
     const directiveReady = !dirState || (dirState.activeTimer <= 0 && dirState.cooldownTimer <= 0);
     if (directiveReady) {
       let chosenEdict: string | null = null;
       const obsWalls = snap?.observedThreats?.walls || 0;
       const directiveMap = DIRECTIVES as Record<string, unknown>;
-      if (goal.shouldAttackWave && obsWalls >= 2 && directiveMap.scorched_earth) {
+      const isUnlocked = (id: string): boolean => Boolean(sim.strategy?.isDirectiveUnlocked?.(this.teamId, id));
+      if (goal.shouldAttackWave && obsWalls >= 2 && directiveMap.scorched_earth && isUnlocked('scorched_earth')) {
         chosenEdict = 'scorched_earth';
       } else if (
         (goal.shouldAttackWave || (goal.shouldDefend && (goal.readyCombatCount || 0) >= 5)) &&
-        directiveMap.martial_overdrive
+        directiveMap.martial_overdrive &&
+        isUnlocked('martial_overdrive')
       ) {
         chosenEdict = 'martial_overdrive';
       } else if (
         (goal.topGoal === 'techUp' || goal.shouldTech) &&
         !goal.shouldDefend &&
         (sim.time || 0) >= 90 &&
-        directiveMap.silent_grid
+        directiveMap.silent_grid &&
+        isUnlocked('silent_grid')
       ) {
         chosenEdict = 'silent_grid';
       }

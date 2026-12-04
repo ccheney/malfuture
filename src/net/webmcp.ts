@@ -1521,6 +1521,7 @@ export class WebMcpBridge {
             activeId: activeDirectiveId,
             activeTimer: round1(dirBonuses?.activeTimer ?? 0),
             cooldownTimer: round1(dirBonuses?.cooldownTimer ?? 0),
+            unlocked: sim.strategy?.getUnlockedDirectives?.(localTeam) ?? [],
           },
           buildings,
           units,

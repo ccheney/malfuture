@@ -13,6 +13,14 @@ import type { HudCallbacks, SimulationLike } from '../game/types.js';
 import type { InspectorAction, InspectorBadge, InspectorExtras } from './expansionHud.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
+import { DIRECTIVES } from '../game/strategySystem.js';
+import {
+  attachFallbackTooltip,
+  installAnchoredContainerQueries,
+  installSafariHintGuard,
+  isPopoverOpen,
+  refreshActiveTooltip,
+} from './popoverHelpers.js';
 
 export type Hud2Lens = 'standard' | 'economy' | 'threat' | 'power';
 
@@ -59,24 +67,70 @@ const LENS_META: ReadonlyArray<{ id: Hud2Lens; short: string; label: string }> =
   { id: 'power', short: 'PWR', label: 'Power & Adjacency Lens — Power Grid, Geo-Vents & Brownouts' },
 ]);
 
-const DIRECTIVES_META = Object.freeze([
+interface DirectiveMeta {
+  id: string;
+  short: string;
+  label: string;
+  requiredResearch: string;
+  duration: number;
+  cooldown: number;
+  accent: 'amber' | 'cyan' | 'crimson';
+  desc: string;
+  stats: ReadonlyArray<readonly [string, string, 'pos' | 'neg' | 'neutral']>;
+  usageNote: string;
+}
+
+const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
   {
     id: 'martial_overdrive',
     short: 'OVERDRIVE',
     label: 'Martial Overdrive',
-    tip: '+20% Unit Speed & ROF, -10% Grid Efficiency (45s / 90s CD)',
+    requiredResearch: DIRECTIVES.martial_overdrive.requiredResearch,
+    duration: DIRECTIVES.martial_overdrive.duration,
+    cooldown: DIRECTIVES.martial_overdrive.cooldown,
+    accent: 'amber',
+    desc: 'Overclocks combat servos and assembly lines across all friendly forces, straining grid efficiency.',
+    stats: [
+      ['UNIT SPEED', '+20%', 'pos'],
+      ['FIRE RATE', '+20%', 'pos'],
+      ['PRODUCTION', '+20%', 'pos'],
+      ['POWER EFF', '-10%', 'neg'],
+    ],
+    usageNote: 'Ideal for decisive pushes or emergency base defense.',
   },
   {
     id: 'silent_grid',
     short: 'SILENT GRID',
     label: 'Silent Grid',
-    tip: 'Radar Masking & Cheaper Research (45s / 90s CD)',
+    requiredResearch: DIRECTIVES.silent_grid.requiredResearch,
+    duration: DIRECTIVES.silent_grid.duration,
+    cooldown: DIRECTIVES.silent_grid.cooldown,
+    accent: 'cyan',
+    desc: 'Engages ECM radar masking across your grid and cuts VTX costs on queued research upgrades.',
+    stats: [
+      ['ENEMY DETECT', '-40%', 'pos'],
+      ['RESEARCH VTX', '-25%', 'pos'],
+      ['DURATION', `${DIRECTIVES.silent_grid.duration}s`, 'neutral'],
+      ['COOLDOWN', `${DIRECTIVES.silent_grid.cooldown}s`, 'neutral'],
+    ],
+    usageNote: 'Activate before queuing costly tech or staging stealth flanks.',
   },
   {
     id: 'scorched_earth',
     short: 'SCORCHED',
     label: 'Scorched Earth',
-    tip: '+25% Siege & Structural Damage + Volatile Wrecks (45s / 90s CD)',
+    requiredResearch: DIRECTIVES.scorched_earth.requiredResearch,
+    duration: DIRECTIVES.scorched_earth.duration,
+    cooldown: DIRECTIVES.scorched_earth.cooldown,
+    accent: 'crimson',
+    desc: 'Loads siege thermite charges and arms friendly vehicles to detonate violently when destroyed.',
+    stats: [
+      ['VS STRUCTURES', '+25%', 'pos'],
+      ['UNIT WRECKS', 'VOLATILE', 'pos'],
+      ['DURATION', `${DIRECTIVES.scorched_earth.duration}s`, 'neutral'],
+      ['COOLDOWN', `${DIRECTIVES.scorched_earth.cooldown}s`, 'neutral'],
+    ],
+    usageNote: 'Devastating during fortified sieges and close-quarters armor brawls.',
   },
 ]);
 
@@ -613,10 +667,17 @@ export class HudV2 {
   lensButtons: HTMLButtonElement[];
   commandBarEl: HTMLElement | null;
   directivesRowEl: HTMLElement | null;
-  directiveButtons: Map<string, { btn: HTMLButtonElement; timerEl: HTMLElement | null }>;
+  edictStatusEl: HTMLElement | null;
+  directiveButtons: Map<string, { btn: HTMLButtonElement; timerEl: HTMLElement | null; fillEl: HTMLElement | null }>;
   doctrineStripEl: HTMLElement | null;
   doctrineChoicesEl: HTMLElement | null;
   doctrineBadgeEl: HTMLElement | null;
+  infoCardEl: HTMLElement | null;
+  private _directiveTooltipCleanups: Array<() => void>;
+  private _doctrineTooltipCleanups: Array<() => void>;
+  private _badgeTooltipCleanup: (() => void) | null;
+  private _lastDirState: { activeId: string | null; activeTimer: number; cooldownTimer: number };
+  private _lastChosenDoctrineMeta: { id: string; label: string; tip: string } | null;
   squadTabsEl: HTMLElement | null;
   squadButtons: Array<{ num: number; btn: HTMLButtonElement; countEl: HTMLElement | null }>;
   diplomacyEl: HTMLElement | null;
@@ -671,10 +732,17 @@ export class HudV2 {
 
     this.commandBarEl = null;
     this.directivesRowEl = null;
+    this.edictStatusEl = null;
     this.directiveButtons = new Map();
     this.doctrineStripEl = null;
     this.doctrineChoicesEl = null;
     this.doctrineBadgeEl = null;
+    this.infoCardEl = null;
+    this._directiveTooltipCleanups = [];
+    this._doctrineTooltipCleanups = [];
+    this._badgeTooltipCleanup = null;
+    this._lastDirState = { activeId: null, activeTimer: 0, cooldownTimer: 0 };
+    this._lastChosenDoctrineMeta = null;
 
     this.squadTabsEl = null;
     this.squadButtons = [];
@@ -752,6 +820,12 @@ export class HudV2 {
     el.setAttribute(attr, s);
   }
 
+  _setStyleWidth(key: string, el: HTMLElement | null, val: string): void {
+    if (!el || this._domCache[key] === val) return;
+    this._domCache[key] = val;
+    if (el.style) el.style.width = val;
+  }
+
   getLens(): Hud2Lens {
     return this.activeLens;
   }
@@ -793,6 +867,7 @@ export class HudV2 {
     const minimapFrame = opts.lensContainer || document.querySelector<HTMLElement>('.minimap-frame');
     this._ensureLensStrip(minimapFrame, opts.lensContainer ? null : minimapFrame, appHost);
 
+    this._ensureInfoCard(appHost);
     this._ensureCommandBar(opts.directivesContainer || appHost);
 
     const bottomStack = opts.squadContainer || document.getElementById('bottom-left-stack') || appHost;
@@ -909,7 +984,133 @@ export class HudV2 {
     }
   }
 
+  _ensureInfoCard(host: HTMLElement | null): void {
+    if (typeof document === 'undefined') return;
+    installSafariHintGuard(document);
+    installAnchoredContainerQueries(document);
+    if (!this.infoCardEl) {
+      const existing = document.getElementById('hudv2-info-card');
+      if (existing) {
+        this.infoCardEl = existing;
+      } else {
+        const card = document.createElement('aside');
+        card.id = 'hudv2-info-card';
+        card.className = 'comic-panel build-info-card hudv2-info-card';
+        card.setAttribute('popover', 'hint');
+        card.setAttribute('role', 'tooltip');
+        card.setAttribute('aria-hidden', 'true');
+        this.infoCardEl = card;
+      }
+    }
+    if (host && this.infoCardEl.parentElement !== host) {
+      host.appendChild(this.infoCardEl);
+    }
+  }
+
+  _renderDirectiveTooltip(edictId: string): void {
+    const card = this.infoCardEl;
+    const meta = DIRECTIVES_META.find((d) => d.id === edictId);
+    if (!card || !meta) return;
+
+    const { activeId, activeTimer, cooldownTimer } = this._lastDirState;
+    const isRunning = activeId === meta.id && activeTimer > 0.05;
+    const otherActive = Boolean(activeId && activeTimer > 0.05 && activeId !== meta.id);
+    const onCooldown = !isRunning && !otherActive && cooldownTimer > 0.05;
+    const otherMeta = otherActive ? DIRECTIVES_META.find((d) => d.id === activeId) : null;
+
+    let badgeText = 'READY';
+    let badgeTone = 'is-ready';
+    let footerClass = 'info-card-bonus';
+    let footerText = `${meta.usageNote} Click to activate (shares ${meta.cooldown}s cooldown with other Edicts).`;
+    let progressHtml = '';
+
+    if (isRunning) {
+      const pct = Math.round(clamp(activeTimer / Math.max(1, meta.duration), 0, 1) * 100);
+      badgeText = `ACTIVE · ${_formatClockSec(activeTimer)}`;
+      badgeTone = 'is-active';
+      footerClass = 'info-card-bonus is-active-note';
+      footerText = `RUNNING NOW — ${_formatClockSec(activeTimer)} active time remaining (${_formatClockSec(cooldownTimer)} total cooldown).`;
+      progressHtml = `
+        <div class="hudv2-tip-progress is-active">
+          <div class="hudv2-tip-progress-head">
+            <span>ACTIVE DURATION</span>
+            <span>${_formatClockSec(activeTimer)} / ${meta.duration}s</span>
+          </div>
+          <div class="hudv2-tip-progress-track"><div class="hudv2-tip-progress-fill" style="width:${pct}%"></div></div>
+        </div>
+      `;
+    } else if (otherActive) {
+      const pct = Math.round(clamp(1 - cooldownTimer / Math.max(1, meta.cooldown), 0, 1) * 100);
+      badgeText = `WAIT · ${_formatClockSec(cooldownTimer)}`;
+      badgeTone = 'is-busy';
+      footerClass = 'info-card-req locked';
+      footerText = `${otherMeta?.label || 'Another Edict'} is currently running (${_formatClockSec(activeTimer)} left). Ready in ${_formatClockSec(cooldownTimer)}.`;
+      progressHtml = `
+        <div class="hudv2-tip-progress is-cooldown">
+          <div class="hudv2-tip-progress-head">
+            <span>GRID BUSY · ${otherMeta?.short || 'EDICT'}</span>
+            <span>CD ${_formatClockSec(cooldownTimer)}</span>
+          </div>
+          <div class="hudv2-tip-progress-track"><div class="hudv2-tip-progress-fill" style="width:${pct}%"></div></div>
+        </div>
+      `;
+    } else if (onCooldown) {
+      const rechargeWindow = Math.max(1, meta.cooldown - meta.duration);
+      const pct = Math.round(clamp(1 - cooldownTimer / rechargeWindow, 0, 1) * 100);
+      badgeText = `CD · ${_formatClockSec(cooldownTimer)}`;
+      badgeTone = 'is-cooldown';
+      footerClass = 'info-card-req';
+      footerText = `COOLDOWN — Edicts recharge in ${_formatClockSec(cooldownTimer)}.`;
+      progressHtml = `
+        <div class="hudv2-tip-progress is-cooldown">
+          <div class="hudv2-tip-progress-head">
+            <span>RECHARGING EDICTS</span>
+            <span>${_formatClockSec(cooldownTimer)} LEFT</span>
+          </div>
+          <div class="hudv2-tip-progress-track"><div class="hudv2-tip-progress-fill" style="width:${pct}%"></div></div>
+        </div>
+      `;
+    }
+
+    card.innerHTML = `
+      <div class="info-card-head">
+        <h3 class="info-card-title">${meta.label}</h3>
+        <span class="info-card-tier hudv2-tip-badge ${badgeTone}">${badgeText}</span>
+      </div>
+      <div class="info-card-costs">
+        <span class="info-cost-chip vtx">COMMANDER EDICT</span>
+        <span class="info-cost-chip time">${meta.duration}s ACTIVE</span>
+        <span class="info-cost-chip alloy">${meta.cooldown}s COOLDOWN</span>
+      </div>
+      ${progressHtml}
+      <p class="info-card-desc">${meta.desc}</p>
+      <div class="info-card-stats">
+        ${meta.stats
+          .map(
+            ([k, v, tone]) =>
+              `<div class="info-stat"><span>${k}</span><span class="hudv2-stat-${tone}">${v}</span></div>`
+          )
+          .join('')}
+      </div>
+      <div class="${footerClass}">${footerText}</div>
+    `;
+  }
+
+  _renderDoctrineTooltip(title: string, badge: string, desc: string, note: string): void {
+    const card = this.infoCardEl;
+    if (!card) return;
+    card.innerHTML = `
+      <div class="info-card-head">
+        <h3 class="info-card-title">${title}</h3>
+        <span class="info-card-tier hudv2-tip-badge is-ready">${badge}</span>
+      </div>
+      <p class="info-card-desc">${desc}</p>
+      <div class="info-card-bonus">${note}</div>
+    `;
+  }
+
   _ensureCommandBar(host: HTMLElement | null): void {
+    this._ensureInfoCard(this.root || host);
     if (!this.commandBarEl) {
       const existing = document.getElementById('hudv2-command-bar');
       if (existing) {
@@ -918,22 +1119,30 @@ export class HudV2 {
         const el = document.createElement('section');
         el.id = 'hudv2-command-bar';
         el.className = 'hudv2-command-bar';
+        el.hidden = true;
         el.setAttribute('aria-label', 'Directives and Doctrines');
         el.innerHTML = `
           <div id="hudv2-doctrine-strip" class="hudv2-doctrine-strip" hidden>
             <span class="hudv2-doctrine-kicker">TECH LAB DOCTRINE</span>
             <div id="hudv2-doctrine-choices" class="hudv2-doctrine-choices" style="display:inline-flex;gap:4px;flex-wrap:wrap;"></div>
           </div>
-          <div id="hudv2-doctrine-badge" class="hudv2-doctrine-badge" hidden></div>
-          <div id="hudv2-directives-row" class="hudv2-directives-row" role="group" aria-label="Commander Directives">
-            <span class="hudv2-bar-kicker">EDICTS</span>
-            ${DIRECTIVES_META.map(
-              (d) =>
-                `<button type="button" class="comic-btn hudv2-directive-btn is-ready" data-directive="${d.id}" title="${d.tip}">
-                  <span>${d.short}</span>
-                  <span class="hudv2-directive-timer">READY</span>
-                </button>`
-            ).join('')}
+          <div id="hudv2-doctrine-badge" class="hudv2-doctrine-badge" tabindex="0" hidden></div>
+          <div id="hudv2-directives-row" class="hudv2-directives-row" role="group" aria-label="Commander Edicts" hidden>
+            <div class="hudv2-directives-head">
+              <span class="hudv2-bar-kicker">EDICTS</span>
+              <span id="hudv2-edict-status" class="hudv2-edict-status" hidden></span>
+            </div>
+            <div class="hudv2-directives-list">
+              ${DIRECTIVES_META.map(
+                (d) =>
+                  `<button type="button" class="comic-btn hudv2-directive-btn is-ready" data-directive="${d.id}" data-accent="${d.accent}" hidden>
+                    <span class="hudv2-directive-dot" aria-hidden="true"></span>
+                    <span class="hudv2-directive-name">${d.short}</span>
+                    <span class="hudv2-directive-timer">READY</span>
+                    <span class="hudv2-directive-bar" aria-hidden="true"><span class="hudv2-directive-fill"></span></span>
+                  </button>`
+              ).join('')}
+            </div>
           </div>
         `;
         this.commandBarEl = el;
@@ -943,20 +1152,56 @@ export class HudV2 {
       this.doctrineChoicesEl = this.commandBarEl.querySelector('#hudv2-doctrine-choices');
       this.doctrineBadgeEl = this.commandBarEl.querySelector('#hudv2-doctrine-badge');
       this.directivesRowEl = this.commandBarEl.querySelector('#hudv2-directives-row');
+      this.edictStatusEl = this.commandBarEl.querySelector('#hudv2-edict-status');
+
+      if (this.doctrineBadgeEl && this.infoCardEl && !this._badgeTooltipCleanup) {
+        const badgeEl = this.doctrineBadgeEl;
+        this._badgeTooltipCleanup = attachFallbackTooltip(
+          badgeEl,
+          this.infoCardEl,
+          () => {
+            const info = this._lastChosenDoctrineMeta;
+            this._renderDoctrineTooltip(
+              info ? `Doctrine: ${info.label}` : 'Active Doctrine',
+              'LOCKED IN',
+              info?.tip || 'Permanent faction specialization selected from Resonance Lab.',
+              'Mutually exclusive Tech Lab doctrine active for the remainder of the match.'
+            );
+          },
+          { placement: 'left', gap: 10 }
+        );
+      }
 
       this.directiveButtons.clear();
+      for (const cleanup of this._directiveTooltipCleanups) cleanup();
+      this._directiveTooltipCleanups = [];
+
       for (const btn of this.commandBarEl.querySelectorAll<HTMLButtonElement>('.hudv2-directive-btn')) {
         const id = btn.dataset.directive || '';
         this.directiveButtons.set(id, {
           btn,
           timerEl: btn.querySelector('.hudv2-directive-timer'),
+          fillEl: btn.querySelector('.hudv2-directive-fill'),
         });
         if (!btn.dataset.bound) {
           btn.dataset.bound = '1';
+          btn.removeAttribute('title');
           btn.addEventListener('click', () => {
+            if (btn.getAttribute('aria-disabled') === 'true') return;
             this.cb.onUiClick?.();
             this.cb.onActivateDirective?.(id);
           });
+        }
+        if (this.infoCardEl) {
+          const cleanup = attachFallbackTooltip(
+            btn,
+            this.infoCardEl,
+            () => {
+              this._renderDirectiveTooltip(id);
+            },
+            { placement: 'left', gap: 10 }
+          );
+          this._directiveTooltipCleanups.push(cleanup);
         }
       }
     }
@@ -1178,6 +1423,9 @@ export class HudV2 {
     this._updateDirectivesAndDoctrines(sim, playerTeam, team, strat, summary);
     this._updateSquadTabs(sim, playerTeam, uiState);
     this._updateDiplomacyDrawer(sim, playerTeam, team, strat, summary);
+    if (this.infoCardEl && isPopoverOpen(this.infoCardEl)) {
+      refreshActiveTooltip(this.infoCardEl);
+    }
   }
 
   _estimateVtxPerMin(sim: AnyRecord, team: AnyRecord, summary: AnyRecord | null): number {
@@ -1283,34 +1531,92 @@ export class HudV2 {
   ): void {
     if (!this.commandBarEl) return;
 
-    const dirMap = summary?.directives || strat?.directives?.[playerTeam] || team.directives || {};
+    const teamDir =
+      summary?.directive ||
+      (typeof strat?.getDirectiveBonuses === 'function' ? strat.getDirectiveBonuses(playerTeam) : null) ||
+      strat?.directives?.[playerTeam] ||
+      team.directives ||
+      {};
+    const activeId: string | null = teamDir?.activeId ?? null;
+    const activeLeft = Math.max(0, Number(teamDir?.activeTimer ?? 0));
+    const cdLeft = Math.max(0, Number(teamDir?.cooldownTimer ?? 0));
+    this._lastDirState = { activeId, activeTimer: activeLeft, cooldownTimer: cdLeft };
+
+    const rawUnlocked =
+      (Array.isArray(summary?.unlockedDirectives) ? summary.unlockedDirectives : null) ??
+      (typeof strat?.getUnlockedDirectives === 'function' ? strat.getUnlockedDirectives(playerTeam) : null);
+    const unlockedSet = new Set<string>();
+    if (Array.isArray(rawUnlocked)) {
+      for (const id of rawUnlocked) unlockedSet.add(String(id));
+    } else {
+      const research = team.research;
+      const hasResearch = (req: string): boolean => {
+        if (!research) return false;
+        if (research instanceof Set) return research.has(req);
+        if (Array.isArray(research)) return research.includes(req);
+        return Boolean(research[req]);
+      };
+      for (const meta of DIRECTIVES_META) {
+        if (hasResearch(meta.requiredResearch)) unlockedSet.add(meta.id);
+      }
+    }
+
+    const anyEdictUnlocked = unlockedSet.size > 0;
+    this._setHidden('dirRowHide', this.directivesRowEl, !anyEdictUnlocked);
+
+    const hasActiveEdict = Boolean(activeId && activeLeft > 0.05);
+    const onGlobalCooldown = !hasActiveEdict && cdLeft > 0.05;
+
+    if (this.edictStatusEl) {
+      if (!anyEdictUnlocked || (!hasActiveEdict && !onGlobalCooldown)) {
+        this._setHidden('dirStatHide', this.edictStatusEl, true);
+      } else if (hasActiveEdict) {
+        this._setHidden('dirStatHide', this.edictStatusEl, false);
+        this._setClass('dirStatCls', this.edictStatusEl, 'hudv2-edict-status is-active');
+        this._setText('dirStatTxt', this.edictStatusEl, `RUNNING · ${_formatClockSec(activeLeft)}`);
+      } else {
+        this._setHidden('dirStatHide', this.edictStatusEl, false);
+        this._setClass('dirStatCls', this.edictStatusEl, 'hudv2-edict-status is-cooldown');
+        this._setText('dirStatTxt', this.edictStatusEl, `CD ${_formatClockSec(cdLeft)}`);
+      }
+    }
+
     for (const meta of DIRECTIVES_META) {
       const refs = this.directiveButtons.get(meta.id);
       if (!refs) continue;
-      const state = dirMap?.[meta.id] || {};
-      const activeLeft = Math.max(
-        0,
-        Number(state.activeTimer ?? state.timeLeft ?? (state.active ? (state.remaining ?? 1) : 0))
-      );
-      const cdLeft = Math.max(0, Number(state.cooldownTimer ?? state.cooldown ?? state.cd ?? 0));
-      const isActive = Boolean(state.active || activeLeft > 0.05);
-      const onCooldown = !isActive && cdLeft > 0.05;
+      const unlocked = unlockedSet.has(meta.id);
+      this._setHidden(`dirBtnHide_${meta.id}`, refs.btn, !unlocked);
+      if (!unlocked) continue;
+
+      const isThisActive = hasActiveEdict && activeId === meta.id;
+      const isBusy = hasActiveEdict && activeId !== meta.id;
+      const isCooldown = !hasActiveEdict && cdLeft > 0.05;
 
       let cls = 'comic-btn hudv2-directive-btn ';
       let timerTxt = 'READY';
-      if (isActive) {
+      let fillPct = '0%';
+      if (isThisActive) {
         cls += 'is-active';
-        timerTxt = activeLeft > 0.05 ? _formatClockSec(activeLeft) : 'ACTIVE';
-      } else if (onCooldown) {
+        timerTxt = `ACTIVE ${_formatClockSec(activeLeft)}`;
+        fillPct = `${(clamp(activeLeft / Math.max(1, meta.duration), 0, 1) * 100).toFixed(1)}%`;
+      } else if (isBusy) {
+        cls += 'is-busy';
+        timerTxt = `CD ${_formatClockSec(cdLeft)}`;
+        fillPct = `${(clamp(1 - cdLeft / Math.max(1, meta.cooldown), 0, 1) * 100).toFixed(1)}%`;
+      } else if (isCooldown) {
         cls += 'is-cooldown';
-        timerTxt = _formatClockSec(cdLeft);
+        timerTxt = `CD ${_formatClockSec(cdLeft)}`;
+        const rechargeWindow = Math.max(1, meta.cooldown - meta.duration);
+        fillPct = `${(clamp(1 - cdLeft / rechargeWindow, 0, 1) * 100).toFixed(1)}%`;
       } else {
         cls += 'is-ready';
       }
 
       this._setClass(`dirCls_${meta.id}`, refs.btn, cls);
       this._setText(`dirTxt_${meta.id}`, refs.timerEl, timerTxt);
-      this._setDisabled(`dirDis_${meta.id}`, refs.btn, isActive || onCooldown);
+      this._setStyleWidth(`dirFill_${meta.id}`, refs.fillEl, fillPct);
+      // Never set native btn.disabled = true so hover/interestfor tooltips stay inspectable during active/cooldown.
+      this._setAttr(`dirAriaDis_${meta.id}`, refs.btn, 'aria-disabled', isThisActive || isBusy || isCooldown);
     }
 
     // Branching Doctrines (unlocked once Tech Lab is online)
@@ -1340,6 +1646,8 @@ export class HudV2 {
       DOCTRINE_BRANCHES[faction] ||
       DOCTRINE_BRANCHES.ironbloom;
 
+    let showDoctrineStrip = false;
+    let showDoctrineBadge = false;
     if (chosenDoctrine) {
       const chosenObj =
         (sumDoc && typeof sumDoc === 'object' && (sumDoc.doctrineId || sumDoc.id) ? sumDoc : null) ||
@@ -1348,21 +1656,22 @@ export class HudV2 {
           .flat()
           .find((d) => d.id === chosenDoctrine);
       const label = chosenObj?.short || chosenObj?.name || String(chosenDoctrine).toUpperCase().replace(/_/g, ' ');
+      const tip = chosenObj?.tip || chosenObj?.desc || 'Active Branching Doctrine';
+      this._lastChosenDoctrineMeta = { id: String(chosenDoctrine), label, tip };
+      showDoctrineBadge = true;
       this._setHidden('docStripHide', this.doctrineStripEl, true);
       this._setHidden('docBadgeHide', this.doctrineBadgeEl, false);
       this._setText('docBadgeTxt', this.doctrineBadgeEl, `DOCTRINE: ${label}`);
-      this._setTitle(
-        'docBadgeTip',
-        this.doctrineBadgeEl,
-        chosenObj?.tip || chosenObj?.desc || 'Active Branching Doctrine'
-      );
     } else if (techOnline && Array.isArray(available) && available.length > 0) {
+      showDoctrineStrip = true;
       this._setHidden('docBadgeHide', this.doctrineBadgeEl, true);
       this._setHidden('docStripHide', this.doctrineStripEl, false);
       const key = available.map((d) => d.id).join('|');
       if (this._domCache.docChoicesKey !== key && this.doctrineChoicesEl) {
         const choicesEl = this.doctrineChoicesEl;
         this._domCache.docChoicesKey = key;
+        for (const cleanup of this._doctrineTooltipCleanups) cleanup();
+        this._doctrineTooltipCleanups = [];
         choicesEl.replaceChildren();
         available.forEach((doc: DoctrineChoiceMeta, idx: number) => {
           const btn = document.createElement('button');
@@ -1370,12 +1679,27 @@ export class HudV2 {
           btn.className = `comic-btn hudv2-doctrine-btn ${idx % 2 === 0 ? 'branch-a' : 'branch-b'}`;
           btn.dataset.doctrine = doc.id;
           btn.textContent = doc.short || doc.name || doc.id.toUpperCase();
-          const docTip = doc.tip || doc.desc;
-          if (docTip) btn.title = docTip;
+          const docTip = doc.tip || doc.desc || 'Permanent Resonance Lab specialization.';
           btn.addEventListener('click', () => {
             this.cb.onUiClick?.();
             this.cb.onChooseDoctrine?.(doc.id);
           });
+          if (this.infoCardEl) {
+            const cleanup = attachFallbackTooltip(
+              btn,
+              this.infoCardEl,
+              () => {
+                this._renderDoctrineTooltip(
+                  doc.name || doc.short || doc.id.toUpperCase(),
+                  idx % 2 === 0 ? 'BRANCH A' : 'BRANCH B',
+                  docTip,
+                  'Click to lock in this Resonance Lab doctrine (mutually exclusive for this match).'
+                );
+              },
+              { placement: 'left', gap: 10 }
+            );
+            this._doctrineTooltipCleanups.push(cleanup);
+          }
           choicesEl.appendChild(btn);
         });
       }
@@ -1383,6 +1707,9 @@ export class HudV2 {
       this._setHidden('docStripHide', this.doctrineStripEl, true);
       this._setHidden('docBadgeHide', this.doctrineBadgeEl, true);
     }
+
+    const commandBarVisible = anyEdictUnlocked || showDoctrineStrip || showDoctrineBadge;
+    this._setHidden('cmdBarHide', this.commandBarEl, !commandBarVisible);
   }
 
   _updateSquadTabs(sim: AnyRecord, playerTeam: number, uiState: AnyRecord = {}): void {
@@ -1759,5 +2086,11 @@ export class HudV2 {
       clearTimeout(timer);
     }
     this._toastTimers.clear();
+    for (const cleanup of this._directiveTooltipCleanups) cleanup();
+    this._directiveTooltipCleanups = [];
+    for (const cleanup of this._doctrineTooltipCleanups) cleanup();
+    this._doctrineTooltipCleanups = [];
+    this._badgeTooltipCleanup?.();
+    this._badgeTooltipCleanup = null;
   }
 }
