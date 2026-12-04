@@ -1,0 +1,791 @@
+/**
+ * Full simulation save-state serialization and restoration.
+ */
+
+import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
+import { BASE_STORAGE, BASE_ALLOY_STORAGE, BUILDINGS, CRYSTAL_CONFIG } from '../config.js';
+import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
+import { AIController } from '../ai.js';
+import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
+import type {
+  SimAIController,
+  SimActiveSwarm,
+  SimBuildingState,
+  SimOrbitalSat,
+  SimQueueItem,
+  SimRepairDrone,
+  SimRubblePile,
+  SimScrapField,
+  SimStats,
+  SimWreckage,
+  Simulation,
+} from '../simulation.js';
+import { createTeamState } from './economy.js';
+import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+import { VALID_STANCES } from './commands.js';
+
+interface SavedTeamState {
+  id?: number;
+  faction?: string;
+  colorIndex?: number;
+  allianceTeam?: number;
+  isHuman?: boolean;
+  isAI?: boolean;
+  difficulty?: string;
+  aiDifficulty?: string;
+  credits?: number;
+  alloy?: number;
+  baseStorage?: number;
+  baseAlloyStorage?: number;
+  defeated?: boolean;
+  surrendered?: boolean;
+  research?: string[];
+  readyBuilding?: string | null;
+  readyBuildingFree?: boolean;
+  activeBuild?: SimQueueItem | null;
+  queues?: {
+    building?: SimQueueItem[];
+    droid?: SimQueueItem[];
+    vehicle?: SimQueueItem[];
+    research?: SimQueueItem[];
+  };
+  powerCooldowns?: {
+    recon_sweep?: number;
+    emp_shockwave?: number;
+    catalyst_strike?: number;
+  };
+  stats?: Partial<SimStats>;
+}
+
+interface SavedBuildingState {
+  id: number;
+  type: string;
+  team: number;
+  tx: number;
+  tz: number;
+  hp: number;
+  maxHp?: number;
+  constructing?: boolean;
+  buildDuration?: number;
+  buildProgress?: number;
+  paidCredits?: number | null;
+  paidAlloy?: number | null;
+  droneMax?: number;
+  droneReserve?: number;
+  droneDeployed?: number;
+  poweredOff?: boolean;
+  repairing?: boolean;
+  selfRepairCooldown?: number;
+  selfRepairActive?: boolean;
+  dispatchCooldown?: number;
+  rallyPoint?: { x: number; z: number } | null;
+  turretYaw?: number;
+  kills?: number;
+  wallTier?: number;
+  wallMask?: number;
+  gateOpen?: number;
+  yardTier?: number;
+  upgradingTier?: number;
+  upgradeProgress?: number;
+  upgradePaidCredits?: number;
+  upgradePaidAlloy?: number;
+  baseMaxHp?: number | null;
+  packing?: boolean;
+  packProgress?: number;
+  packDuration?: number;
+  rallyCustomized?: boolean;
+}
+
+interface SavedUnitState {
+  id: number;
+  type: string;
+  team: number;
+  x: number;
+  y?: number;
+  z: number;
+  yaw?: number;
+  turretYaw?: number;
+  hp: number;
+  maxHp?: number;
+  droneMax?: number;
+  droneReserve?: number;
+  droneDeployed?: number;
+  selfRepairCooldown?: number;
+  selfRepairActive?: boolean;
+  cargo?: number;
+  cargoValue?: number;
+  cargoViridian?: number;
+  cargoVoltaic?: number;
+  cargoVariant?: number;
+  kills?: number;
+  veterancy?: number;
+  stance?: string;
+  state?: string;
+  targetScrapId?: number | null;
+  targetSmelterId?: number | null;
+  yardTier?: number;
+  moveTarget?: { x: number; z: number } | null;
+}
+
+interface SavedSalvageNode {
+  id: number;
+  owner?: number;
+  captureTeam?: number;
+  captureProgress?: number;
+}
+
+interface SavedCrater {
+  wx?: number;
+  wz?: number;
+  x?: number;
+  z?: number;
+  radius?: number;
+  depth?: number;
+}
+
+interface SavedSnapshot {
+  v?: number;
+  time?: number;
+  tick?: number;
+  nextEntityId?: number;
+  winner?: number | null;
+  gameOver?: boolean;
+  teams?: SavedTeamState[];
+  buildings?: SavedBuildingState[];
+  units?: SavedUnitState[];
+  activeSwarms?: SimActiveSwarm[];
+  repairDrones?: SimRepairDrone[];
+  salvageNodes?: SavedSalvageNode[];
+  scrapFields?: SimScrapField[];
+  nextScrapFieldId?: number;
+  seepReserves?: number[];
+  destroyedPropIds?: number[];
+  rubblePiles?: SimRubblePile[];
+  wreckage?: SimWreckage[];
+  craters?: SavedCrater[];
+  crystals?: number[];
+  orbitalSats?: Array<Partial<SimOrbitalSat>>;
+  dayNight?: Record<string, unknown> | null;
+  weather?: Record<string, unknown> | null;
+  explored?: string;
+  mutators?: Record<string, unknown> | null;
+  victoryReason?: string | null;
+  relics?: Record<string, unknown> | null;
+  caches?: Record<string, unknown> | null;
+  worldMechanics?: Record<string, unknown> | null;
+  disasters?: Record<string, unknown> | null;
+  sleepers?: Record<string, unknown> | null;
+  hazards?: Record<string, unknown> | null;
+  strategy?: Record<string, unknown> | null;
+}
+
+export const serializationMethods = {
+  serializeState(this: Simulation): Record<string, unknown> {
+    const encodeBytes = (u8: Uint8Array): string => {
+      if (typeof Buffer !== 'undefined') {
+        return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString('base64');
+      }
+      let bin = '';
+      for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+      return btoa(bin);
+    };
+
+    const teams = this.teams.map((t, idx) => ({
+      id: t.id,
+      faction: t.faction,
+      colorIndex: t.colorIndex,
+      allianceTeam: t.allianceTeam,
+      isHuman: Boolean(t.isHuman),
+      isAI: !t.isHuman,
+      difficulty: t.difficulty,
+      aiDifficulty: t.difficulty,
+      credits: t.credits,
+      alloy: t.alloy,
+      baseStorage: t.baseStorage || BASE_STORAGE,
+      baseAlloyStorage: t.baseAlloyStorage || BASE_ALLOY_STORAGE,
+      defeated: Boolean(t.defeated),
+      surrendered: Boolean(t.surrendered),
+      research: Array.from(t.research || []),
+      readyBuilding: t.readyBuilding || null,
+      readyBuildingFree: Boolean(t.readyBuildingFree),
+      activeBuild: t.queues?.building?.[0] ? { ...t.queues.building[0] } : null,
+      queues: {
+        building: (t.queues?.building || []).map((q) => ({ ...q })),
+        droid: (t.queues?.droid || []).map((q) => ({ ...q })),
+        vehicle: (t.queues?.vehicle || []).map((q) => ({ ...q })),
+        research: (t.queues?.research || []).map((q) => ({ ...q })),
+      },
+      powerCooldowns: { ...(t.powerCooldowns || {}) },
+      stats: { ...(this.stats[idx] || {}) },
+    }));
+
+    const buildings: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0) continue;
+      buildings.push({
+        id: b.id,
+        type: b.type,
+        team: b.team,
+        tx: b.tx,
+        tz: b.tz,
+        hp: b.hp,
+        maxHp: b.maxHp,
+        constructing: Boolean(b.constructing),
+        buildDuration: b.buildDuration || 6,
+        buildProgress: b.buildProgress ?? b.buildAnim ?? 1.0,
+        paidCredits: b._paidCredits ?? null,
+        paidAlloy: b._paidAlloy ?? null,
+        droneMax: b.droneMax || 0,
+        droneReserve: b.droneReserve || 0,
+        droneDeployed: b.droneDeployed || 0,
+        poweredOff: Boolean(b.poweredOff),
+        repairing: Boolean(b.repairing),
+        selfRepairCooldown: b.selfRepairCooldown || 0,
+        selfRepairActive: Boolean(b.selfRepairActive),
+        dispatchCooldown: b.dispatchCooldown || 0,
+        rallyPoint: b.rallyPoint ? { x: b.rallyPoint.x, z: b.rallyPoint.z } : null,
+        queue: null,
+        trainingProgress: 0,
+        turretYaw: b.turretYaw ?? 0,
+        kills: b.kills || 0,
+        wallTier: b.wallTier || 1,
+        wallMask: b.wallMask || 0,
+        gateOpen: b.gateOpen || 0,
+        yardTier: b.yardTier || 1,
+        upgradingTier: b.upgradingTier || 0,
+        upgradeProgress: b.upgradeProgress || 0,
+        upgradePaidCredits: b._upgradePaidCredits || 0,
+        upgradePaidAlloy: b._upgradePaidAlloy || 0,
+        baseMaxHp: b._baseMaxHp || null,
+        packing: Boolean(b.packing),
+        packProgress: b.packProgress || 0,
+        packDuration: b.packDuration || 3.0,
+        rallyCustomized: Boolean(b.rallyCustomized),
+      });
+    }
+
+    const units: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || u.hp <= 0) continue;
+      units.push({
+        id: u.id,
+        type: u.type,
+        team: u.team,
+        x: u.x,
+        y: u.y,
+        z: u.z,
+        yaw: u.yaw,
+        turretYaw: u.turretYaw ?? u.yaw,
+        hp: u.hp,
+        maxHp: u.maxHp,
+        droneMax: u.droneMax || 0,
+        droneReserve: u.droneReserve || 0,
+        droneDeployed: u.droneDeployed || 0,
+        selfRepairCooldown: u.selfRepairCooldown || 0,
+        selfRepairActive: Boolean(u.selfRepairActive),
+        cargo: u.cargo || 0,
+        cargoValue: u.cargoValue || 0,
+        cargoViridian: u.cargoViridian || 0,
+        cargoVoltaic: u.cargoVoltaic || 0,
+        cargoVariant: u.cargoVariant || 0,
+        kills: u.kills || 0,
+        veterancy: u.vetRank || 0,
+        stance: u.stance || 'aggressive',
+        state: u.state,
+        targetScrapId: u.targetScrapId ?? null,
+        targetSmelterId: u.targetSmelterId ?? null,
+        yardTier: u.yardTier || 1,
+        moveTarget: u.moveGoal ? { x: u.moveGoal.x, z: u.moveGoal.z } : null,
+      });
+    }
+
+    const salvageNodes = this.salvageNodes.map((n) => ({
+      id: n.id,
+      owner: n.owner,
+      captureTeam: n.captureTeam,
+      captureProgress: n.captureProgress,
+    }));
+
+    const destroyedPropIds: number[] = [];
+    for (let i = 0; i < this.destructibleProps.length; i++) {
+      const p = this.destructibleProps[i];
+      if (p && p.state !== 'intact') {
+        destroyedPropIds.push(p.propId);
+      }
+    }
+
+    const crystals: number[] = [];
+    const amtArr = this.crystalSim.amount;
+    const varArr = this.crystalSim.variant;
+    for (let idx = 0; idx < amtArr.length; idx++) {
+      if (amtArr[idx] > 0) {
+        crystals.push(idx, amtArr[idx], varArr[idx] || CRYSTAL_VIRIDIAN);
+      }
+    }
+
+    const exploredBytes = new Uint8Array(this.fog.grid.length);
+    for (let i = 0; i < this.fog.grid.length; i++) {
+      exploredBytes[i] = this.fog.grid[i] > 0 ? 1 : 0;
+    }
+
+    return {
+      v: 1,
+      time: this.time,
+      tick: this.tick,
+      nextEntityId: this.nextEntityId,
+      winner: this.winner,
+      gameOver: this.gameOver,
+      teams,
+      buildings,
+      units,
+      activeSwarms: this.activeSwarms.map((s) => ({ ...s })),
+      repairDrones: this.repairDrones.map((d) => ({ ...d })),
+      salvageNodes,
+      scrapFields: (this.scrapFields || []).map((sf) => ({ ...sf })),
+      nextScrapFieldId: this._nextScrapFieldId || 1,
+      seepReserves: (this.map?.seepNodes || []).map((n) => n.reserve ?? 0),
+      destroyedPropIds,
+      rubblePiles: this.rubblePiles.map((r) => ({ ...r })),
+      wreckage: this.wreckage.map((w) => ({ ...w })),
+      craters: (this._craterHistory || []).map((c) => ({ ...c })),
+      crystals,
+      orbitalSats: (this.orbitalSats || []).map(({ lanes: _lanes, ...rest }) => ({ ...rest })),
+      dayNight: this.dayNight ? { ...this.dayNight } : null,
+      weather: this.weather ? { ...this.weather } : null,
+      explored: encodeBytes(exploredBytes),
+      mutators: this.mutators ? { ...this.mutators } : null,
+      victoryReason: this.victoryReason || null,
+      relics: this.relics?.serialize?.() || null,
+      caches: this.caches?.serialize?.() || null,
+      worldMechanics: this.worldMechanics?.serialize?.() || null,
+      disasters: this.disasters?.serialize?.() || null,
+      sleepers: this.sleepers?.serialize?.() || null,
+      hazards: this.hazards?.serialize?.() || null,
+      strategy: this.strategy?.serialize?.() || null,
+    };
+  },
+
+  restoreState(this: Simulation, rawSnap: Record<string, unknown>): boolean {
+    const snap = rawSnap as SavedSnapshot;
+    if (!snap || snap.v !== 1) return false;
+
+    const decodeBytes = (b64: unknown): Uint8Array | null => {
+      if (typeof b64 !== 'string' || b64.length === 0) return null;
+      if (typeof Buffer !== 'undefined') {
+        const buf = Buffer.from(b64, 'base64');
+        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      }
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    };
+
+    this.time = snap.time !== undefined && Number.isFinite(snap.time) ? snap.time : 0;
+    this.tick = snap.tick !== undefined && Number.isFinite(snap.tick) ? snap.tick : 0;
+    this.winner = snap.winner ?? null;
+    this.gameOver = Boolean(snap.gameOver);
+
+    // 1. Restore teams & stats
+    if (Array.isArray(snap.teams) && snap.teams.length > 0) {
+      this.teams = snap.teams.map((st, idx) => {
+        const ts = createTeamState(st.id ?? idx, st.faction || 'ironbloom', {
+          allianceTeam: st.allianceTeam,
+          colorIndex: st.colorIndex,
+          difficulty: st.aiDifficulty || st.difficulty || 'normal',
+          isHuman: st.isHuman !== undefined ? Boolean(st.isHuman) : !st.isAI,
+          startingCredits: st.credits,
+          baseStorage: st.baseStorage || BASE_STORAGE,
+        });
+        ts.credits = st.credits !== undefined && Number.isFinite(st.credits) ? st.credits : ts.credits;
+        ts.alloy = st.alloy !== undefined && Number.isFinite(st.alloy) ? st.alloy : ts.alloy;
+        ts.baseAlloyStorage =
+          st.baseAlloyStorage !== undefined && Number.isFinite(st.baseAlloyStorage)
+            ? st.baseAlloyStorage
+            : BASE_ALLOY_STORAGE;
+        ts.defeated = Boolean(st.defeated);
+        ts.surrendered = Boolean(st.surrendered);
+        ts.research = new Set(Array.isArray(st.research) ? st.research : []);
+        ts.readyBuilding = st.readyBuilding || null;
+        ts.readyBuildingFree = Boolean(st.readyBuildingFree);
+        if (st.queues) {
+          ts.queues = {
+            building: (st.queues.building || []).map((q) => ({ ...q })),
+            droid: (st.queues.droid || []).map((q) => ({ ...q })),
+            vehicle: (st.queues.vehicle || []).map((q) => ({ ...q })),
+            research: (st.queues.research || []).map((q) => ({ ...q })),
+          };
+        } else if (st.activeBuild) {
+          ts.queues.building = [{ ...st.activeBuild }];
+        }
+        if (st.powerCooldowns) {
+          ts.powerCooldowns = {
+            recon_sweep: st.powerCooldowns.recon_sweep || 0,
+            emp_shockwave: st.powerCooldowns.emp_shockwave || 0,
+            catalyst_strike: st.powerCooldowns.catalyst_strike || 0,
+          };
+        }
+        return ts;
+      });
+      this.stats = snap.teams.map((st) => ({
+        harvested: st.stats?.harvested || 0,
+        earned: st.stats?.earned || 0,
+        alloyEarned: st.stats?.alloyEarned || 0,
+        unitsBuilt: st.stats?.unitsBuilt || 0,
+        unitsLost: st.stats?.unitsLost || 0,
+        buildingsBuilt: st.stats?.buildingsBuilt || 0,
+        kills: st.stats?.kills || 0,
+      }));
+    }
+
+    // 2. Clear live entities & transient queues
+    this.buildings.length = 0;
+    this.units.length = 0;
+    this.projectiles.length = 0;
+    this.activeSwarms.length = 0;
+    this.repairDrones.length = 0;
+    this.beams.length = 0;
+    this.effects.length = 0;
+    this.popups.length = 0;
+    this.alerts.length = 0;
+    this.alertPings.length = 0;
+    this._alertPingRecords.length = 0;
+    this._lastAlertPing = null;
+    this._audioEvents.length = 0;
+    this.lights.length = 0;
+    this.reconZones.length = 0;
+    this._collapsingProps.length = 0;
+    this.pathfinder.buildingGrid.fill(0);
+
+    // 3. Restore destroyed city props
+    const destroyedSet = new Set(Array.isArray(snap.destroyedPropIds) ? snap.destroyedPropIds : []);
+    for (let i = 0; i < this.destructibleProps.length; i++) {
+      const p = this.destructibleProps[i];
+      if (!p) continue;
+      if (destroyedSet.has(p.propId)) {
+        p.state = 'destroyed';
+        p.collapsed = true;
+        p.collapseT = 1.0;
+        p.collapseProgress = 1.0;
+        p.hp = 0;
+        p.scale = 0.0;
+        p.blocksPath = false;
+        this._unlockDemolishedTiles(p.blockedTiles);
+      } else {
+        p.state = 'intact';
+        p.collapsed = false;
+        p.collapseT = 0;
+        p.collapseProgress = 0;
+        p.hp = p.maxHp;
+        p.scale = p.baseScale;
+        p.y = p.baseY;
+        p.yaw = p.baseYaw ?? p.yaw;
+        p.blocksPath = true;
+      }
+    }
+    this.pathfinder.updatePropObstacles(this.destructibleProps);
+    this._rebuildCrystalObstructGrid();
+    this._scrubObstructedCrystals();
+    this.propsVersion++;
+    this.propsDirty = true;
+
+    // 4. Reset terrain to baseCornerHeights (if available) and re-apply crater history
+    if (this.map.baseCornerHeights && this.map.cornerHeights) {
+      this.map.cornerHeights.set(this.map.baseCornerHeights);
+    }
+    if (this.map.craterDepth) {
+      this.map.craterDepth.fill(0);
+    }
+    this.craters.length = 0;
+    this._craterHistory = [];
+    if (Array.isArray(snap.craters)) {
+      for (let i = 0; i < snap.craters.length; i++) {
+        const c = snap.craters[i];
+        if (!c) continue;
+        this.createCrater((c.wx ?? c.x) as number, (c.wz ?? c.z) as number, c.radius, c.depth);
+      }
+    }
+
+    // 5. Restore Salvage Relays, Scrap Fields & Seep Reserves
+    if (Array.isArray(snap.salvageNodes)) {
+      for (let i = 0; i < snap.salvageNodes.length; i++) {
+        const sn = snap.salvageNodes[i];
+        const target = this.salvageNodes.find((n) => n.id === sn.id) || this.salvageNodes[i];
+        if (target) {
+          target.owner = sn.owner ?? -1;
+          target.captureTeam = sn.captureTeam ?? -1;
+          target.captureProgress = sn.captureProgress ?? 0;
+        }
+      }
+    }
+    if (Array.isArray(snap.scrapFields)) {
+      this.scrapFields = snap.scrapFields.map((sf) => ({ ...sf }));
+      this._nextScrapFieldId = Math.max(
+        snap.nextScrapFieldId || 1,
+        this.scrapFields.reduce((m, sf) => Math.max(m, sf.id || 0), 0) + 1
+      );
+    }
+    if (Array.isArray(snap.seepReserves) && Array.isArray(this.map?.seepNodes)) {
+      for (let i = 0; i < this.map.seepNodes.length && i < snap.seepReserves.length; i++) {
+        const rVal = snap.seepReserves[i];
+        if (Number.isFinite(rVal)) {
+          this.map.seepNodes[i].reserve = rVal;
+          if (this.crystalSim?.seepReserves) this.crystalSim.seepReserves[i] = rVal;
+        }
+      }
+    }
+
+    // 6. Recreate exact buildings & flatten their foundations
+    let maxId = snap.nextEntityId !== undefined && Number.isFinite(snap.nextEntityId) ? snap.nextEntityId : 1;
+    if (Array.isArray(snap.buildings)) {
+      for (let i = 0; i < snap.buildings.length; i++) {
+        const sb = snap.buildings[i];
+        const def = BUILDINGS[sb.type];
+        if (!def) continue;
+        if (typeof this.map.flattenCraterArea === 'function') {
+          this.map.flattenCraterArea(sb.tx, sb.tz, def.w, def.h);
+        }
+        const wx = (sb.tx + def.w * 0.5) * TILE_SIZE;
+        const wz = (sb.tz + def.h * 0.5) * TILE_SIZE;
+        const wy = this.map.getHeightAtWorld(wx, wz);
+        const ts = this.teams[sb.team];
+        const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
+        const prog = sb.buildProgress !== undefined && Number.isFinite(sb.buildProgress) ? sb.buildProgress : 1.0;
+        const hasDrones = sb.type === 'hive' || (def.droneMax ?? 0) > 0;
+        const droneMax = sb.droneMax || (hasDrones ? (def.droneMax ?? 80) : 0);
+        const building: SimBuildingState = {
+          id: sb.id,
+          kind: 'building',
+          type: sb.type,
+          team: sb.team,
+          tx: sb.tx,
+          tz: sb.tz,
+          w: def.w,
+          h: def.h,
+          x: wx,
+          y: wy,
+          z: wz,
+          hp: sb.hp,
+          maxHp: sb.maxHp || def.hp,
+          sight: def.sight + sightBonus,
+          weapon: def.weapon ? { ...def.weapon } : null,
+          requiresPower: !!def.requiresPower,
+          poweredOff: Boolean(sb.poweredOff),
+          turretYaw: sb.turretYaw !== undefined && Number.isFinite(sb.turretYaw) ? sb.turretYaw : 0,
+          cooldown: 0,
+          recoil: 0,
+          charge: 0,
+          hitFlash: 0,
+          empTimer: 0,
+          kills: sb.kills || 0,
+          constructing: sb.constructing !== undefined ? Boolean(sb.constructing) : prog < 1.0,
+          buildDuration: sb.buildDuration || Math.max(1.5, def.buildTime || 6),
+          buildAnim: prog,
+          buildProgress: prog,
+          wallTier: sb.wallTier || (def.isWall ? this.getWallTier(sb.team) : 1),
+          wallMask: sb.wallMask || 0,
+          gateOpen: sb.gateOpen || 0,
+          yardTier: sb.yardTier || 1,
+          upgradingTier: sb.upgradingTier || 0,
+          upgradeProgress: sb.upgradeProgress || 0,
+          _upgradePaidCredits: sb.upgradePaidCredits || 0,
+          _upgradePaidAlloy: sb.upgradePaidAlloy || 0,
+          _baseMaxHp:
+            sb.baseMaxHp ||
+            (sb.type === 'yard' ? Math.round((def.hp || 1800) * (this.getFaction(sb.team)?.hpMult ?? 1.0)) : undefined),
+          allianceTeam: this._getAlliance(sb.team),
+          _paidCredits: sb.paidCredits ?? null,
+          _paidAlloy: sb.paidAlloy ?? null,
+          droneMax,
+          droneReserve: sb.droneReserve !== undefined ? sb.droneReserve : droneMax,
+          droneDeployed: sb.droneDeployed || 0,
+          droneRegenRate: hasDrones ? (def.droneRegenRate ?? 3.5) : 0,
+          droneSortieSize: hasDrones ? (def.droneSortieSize ?? (sb.type === 'repairbay' ? 1 : 18)) : 0,
+          droneLossMin: hasDrones ? (def.droneLossMin ?? 0.22) : 0,
+          droneLossMax: hasDrones ? (def.droneLossMax ?? 0.35) : 0,
+          repairing: Boolean(sb.repairing),
+          selfRepairCooldown: sb.selfRepairCooldown || 0,
+          selfRepairActive: Boolean(sb.selfRepairActive),
+          _prevHp: sb.hp,
+          dispatchCooldown: sb.dispatchCooldown || 0,
+          unloading: false,
+          sparkTimer: 0,
+          animPhase: (sb.id * 0.73) % (Math.PI * 2),
+          rallyPoint: sb.rallyPoint ? { x: sb.rallyPoint.x, z: sb.rallyPoint.z } : null,
+          rallyCustomized: Boolean(sb.rallyCustomized),
+          packing: Boolean(sb.packing),
+          packProgress: sb.packProgress || 0,
+          packDuration: sb.packDuration || 3.0,
+        };
+        this.buildings.push(building);
+        if (sb.id >= maxId) maxId = sb.id + 1;
+      }
+      this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
+    }
+
+    // 7. Recreate exact units
+    if (Array.isArray(snap.units)) {
+      for (let i = 0; i < snap.units.length; i++) {
+        const su = snap.units[i];
+        const u = this.spawnUnit(su.team, su.type, su.x, su.z, su.yaw || 0);
+        if (!u) continue;
+        // Compensate spawnUnit's stats increment since we restored stats directly
+        if (this.stats[su.team]) this.stats[su.team].unitsBuilt = Math.max(0, this.stats[su.team].unitsBuilt - 1);
+        u.id = su.id;
+        u.x = su.x;
+        u.z = su.z;
+        u.y = this.map.getHeightAtWorld(su.x, su.z) + (u.hoverHeight || 0);
+        u.prevX = u.x;
+        u.prevZ = u.z;
+        u.yaw = su.yaw || 0;
+        u.prevYaw = u.yaw;
+        u.turretYaw = su.turretYaw ?? u.yaw;
+        u.kills = su.kills || 0;
+        u.vetRank = su.veterancy || 0;
+        this._recalcUnitStats(u);
+        u.maxHp = su.maxHp || u.maxHp;
+        u.hp = clamp(su.hp, 1, u.maxHp);
+        if ((su.droneMax ?? 0) > 0) u.droneMax = su.droneMax!;
+        if (su.droneReserve !== undefined) u.droneReserve = su.droneReserve;
+        if (su.droneDeployed !== undefined) u.droneDeployed = su.droneDeployed;
+        u.selfRepairCooldown = su.selfRepairCooldown || 0;
+        u.selfRepairActive = Boolean(su.selfRepairActive);
+        u._prevHp = u.hp;
+        u.cargo = su.cargo || 0;
+        u.cargoValue = su.cargoValue || 0;
+        u.cargoViridian = su.cargoViridian || 0;
+        u.cargoVoltaic = su.cargoVoltaic || 0;
+        u.cargoVariant = su.cargoVariant || 0;
+        u.stance = su.stance && VALID_STANCES.has(su.stance) ? su.stance : 'aggressive';
+        u.state =
+          su.state ||
+          (u.type === 'harvester'
+            ? HARV_STATE.SEEK_CRYSTAL
+            : u.type === 'salvager' || u.isSalvager
+              ? SALVAGER_STATE.SEEK_SCRAP
+              : 'IDLE');
+        if (su.targetScrapId !== undefined) u.targetScrapId = su.targetScrapId;
+        if (su.targetSmelterId !== undefined) u.targetSmelterId = su.targetSmelterId;
+        if (su.yardTier !== undefined) u.yardTier = su.yardTier;
+        if (su.moveTarget && Number.isFinite(su.moveTarget.x) && Number.isFinite(su.moveTarget.z)) {
+          u.moveGoal = { x: su.moveTarget.x, z: su.moveTarget.z };
+          u.path = this._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
+        }
+        if (su.id >= maxId) maxId = su.id + 1;
+      }
+    }
+    this.nextEntityId = maxId;
+
+    // 7b. Restore active returning drone swarms & repair drones
+    if (Array.isArray(snap.activeSwarms)) {
+      let maxSwarmId = this._nextSwarmId || 1;
+      for (let i = 0; i < snap.activeSwarms.length; i++) {
+        const ss = snap.activeSwarms[i];
+        if (!ss) continue;
+        this.activeSwarms.push({ ...ss });
+        if ((ss.id || 0) >= maxSwarmId) maxSwarmId = ss.id + 1;
+      }
+      this._nextSwarmId = maxSwarmId;
+    }
+    if (Array.isArray(snap.repairDrones)) {
+      for (let i = 0; i < snap.repairDrones.length; i++) {
+        const rd = snap.repairDrones[i];
+        if (!rd) continue;
+        this.repairDrones.push({ ...rd });
+        if ((rd.id || 0) >= this.nextEntityId) this.nextEntityId = rd.id + 1;
+      }
+    }
+    this._influenceVersion = (this._influenceVersion || 0) + 1;
+
+    // 8. Restore persistent rubble & wreckage
+    this.rubblePiles = Array.isArray(snap.rubblePiles) ? snap.rubblePiles.map((r) => ({ ...r })) : [];
+    this.wreckage = Array.isArray(snap.wreckage) ? snap.wreckage.map((w) => ({ ...w })) : [];
+    this.rubbleVersion++;
+    this.wreckageVersion++;
+
+    // 9. Restore crystals
+    if (Array.isArray(snap.crystals)) {
+      this.crystalSim.amount.fill(0);
+      this.crystalSim.variant.fill(0);
+      this.crystalSim.growthScale.fill(0);
+      const step = snap.crystals.length % 3 === 0 ? 3 : 2;
+      for (let i = 0; i + step - 1 < snap.crystals.length; i += step) {
+        const idx = snap.crystals[i];
+        const amt = snap.crystals[i + 1];
+        const variant = step === 3 ? snap.crystals[i + 2] || CRYSTAL_VIRIDIAN : CRYSTAL_VIRIDIAN;
+        if (idx >= 0 && idx < this.crystalSim.amount.length && amt > 0) {
+          this.crystalSim.amount[idx] = clamp(Math.round(amt), 1, CRYSTAL_CONFIG.maxAmount);
+          this.crystalSim.variant[idx] = variant;
+          this.crystalSim.rootVariant[idx] = variant;
+          this.crystalSim.roots[idx] = Math.max(this.crystalSim.roots[idx], 0.85);
+          this.crystalSim.growthScale[idx] = 1.0;
+        }
+      }
+      this.crystalSim.rebuildRenderData();
+    }
+
+    // 10. Restore per-team orbital radar satellites, explored Fog of War & refresh live vision
+    if (Array.isArray(snap.orbitalSats) && snap.orbitalSats.length > 0) {
+      this.orbitalSats = this.teams.map((_, ti) => {
+        const base = this._createTeamOrbitalSat(ti);
+        const saved = snap.orbitalSats![ti];
+        return saved ? { ...base, ...saved, team: ti, lanes: base.lanes } : base;
+      });
+    } else {
+      this.orbitalSats = this.teams.map((_, ti) => this._createTeamOrbitalSat(ti));
+    }
+    this.orbitalSat = this.orbitalSats[this.localTeam ?? 0] || this.orbitalSats[0] || null;
+
+    this.fog.reset();
+    const expBytes = decodeBytes(snap.explored);
+    if (expBytes && expBytes.length === this.fog.grid.length) {
+      for (let i = 0; i < expBytes.length; i++) {
+        if (expBytes[i]) this.fog.grid[i] = 1; // FOG_EXPLORED
+      }
+    }
+    this._updateFog();
+
+    // 11. Rebuild AI controllers if active, economy, influence, spatial hash & terrain dirty flags
+    if (this.aiControllers && this.aiControllers.length > 0) {
+      this.aiControllers = [];
+      for (let i = 0; i < this.teams.length; i++) {
+        if (!this.teams[i].isHuman) {
+          this.aiControllers.push(
+            new AIController(this, i, { difficulty: this.teams[i].difficulty }) as unknown as SimAIController
+          );
+        }
+      }
+      this.ai = this.aiControllers[0] || null;
+    }
+
+    if (snap.dayNight && this.dayNight) {
+      Object.assign(this.dayNight, snap.dayNight);
+    }
+    if (snap.weather && this.weather) {
+      Object.assign(this.weather, snap.weather);
+    }
+
+    if (snap.mutators) {
+      this.mutators = { ...MUTATOR_DEFAULTS, ...snap.mutators };
+    }
+    this.victoryReason = snap.victoryReason || null;
+    if (snap.relics) this.relics?.restore?.(snap.relics);
+    if (snap.caches) this.caches?.restore?.(snap.caches);
+    if (snap.worldMechanics) this.worldMechanics?.restore?.(snap.worldMechanics);
+    if (snap.disasters) this.disasters?.restore?.(snap.disasters);
+    if (snap.sleepers) this.sleepers?.restore?.(snap.sleepers);
+    if (snap.hazards) this.hazards?.restore?.(snap.hazards);
+    if (snap.strategy) this.strategy?.restore?.(snap.strategy);
+
+    this.terrainFullDirty = true;
+    this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
+    this._updateWallConnections();
+    this.recalculateEconomy();
+    this._rebuildInfluenceField();
+    this._rebuildUnitSpatialGrid();
+    this._checkVictory();
+    return true;
+  },
+};

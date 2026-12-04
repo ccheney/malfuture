@@ -107,23 +107,23 @@
   </div>
 
   <script type="module">
-    import { Mat4 } from '../src/engine/math.js';
-    import { PALETTE } from '../src/assets/palette.js';
-    import { createModelLibrary } from '../src/assets/models.js';
-    import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
+    import { Mat4 } from '../src/engine/math.ts';
+    import { PALETTE } from '../src/assets/palette.ts';
+    import { createModelLibrary } from '../src/assets/models.ts';
+    import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.ts';
 
     // Optional integration with engine-builder modules when available
     let engineGL = null;
     let engineShaders = null;
     let engineTex = null;
     try {
-      engineGL = await import('../src/engine/gl.js');
+      engineGL = await import('../src/engine/gl.ts');
     } catch (_) {}
     try {
-      engineShaders = await import('../src/engine/shaders.js');
+      engineShaders = await import('../src/engine/shaders.ts');
     } catch (_) {}
     try {
-      engineTex = await import('../src/engine/proceduralTextures.js');
+      engineTex = await import('../src/engine/proceduralTextures.ts');
     } catch (_) {}
 
     const createGL = engineGL?.createGL || ((canvas) => {

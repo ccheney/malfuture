@@ -1630,7 +1630,7 @@ test('Yard 4-Tier Upgrades (32->56->84->120), Pop Cap enforcement, upgradeYard/c
 test('Boot screen START COMMAND button, reserved building exit aprons & Harvester/Salvager path-blocked alert', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
-  const splashSrc = fs.readFileSync(path.join(rootDir, 'src/ui/bootSplash.js'), 'utf8');
+  const splashSrc = fs.readFileSync(path.join(rootDir, 'src/ui/bootSplash.ts'), 'utf8');
   assert.ok(
     html.includes('id="boot-start-btn"') && html.includes('START COMMAND'),
     'index.html must include #boot-start-btn'

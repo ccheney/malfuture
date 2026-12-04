@@ -1,0 +1,330 @@
+/**
+ * Deterministic 192x192 Skirmish Map Generator & 14-float Terrain Mesh Builder.
+ * Right-handed Y-up: X = East, Y = Up, Z = South.
+ * WORLD_SIZE = 384.0 (TILE_SIZE = 2.0).
+ *
+ * Biomes:
+ *   0 = dirt (terracotta)
+ *   1 = concrete (industrial base pads)
+ *   2 = asphalt (highways / causeways / relay pads)
+ *   3 = marsh (toxic swamp)
+ *   4 = seep (glowing acid seep channels)
+ *   5 = cliff (steep rocky ridges)
+ *   6 = water (deep navigable coastal/canal water)
+ *   7 = ford (shallow navigable crossing)
+ *   8 = ramp (smooth driveable switchback ramp)
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, SeededRNG } from '../engine/math.js';
+import {
+  BIOME,
+  TERRAIN_VERTEX_STRIDE,
+  LEGACY_GEN_SIZE,
+  DEFAULT_ROAD_GRID_LINES,
+  EXPANSION_MAP_BY_ID,
+  WAVE2_MAP_BY_ID,
+  WAVE2_MAPS,
+  WAVE2_MAP_CATALOG,
+  MAP_SEEDS,
+  LEGACY_2P_MAPS,
+  normalizeSeed,
+  getSpawnZoneBounds,
+  computeStarterClusters,
+  type CrystalTile,
+  type ExplicitCoordEntry,
+  type ExpansionHints,
+  type GameMapLike,
+  type MapProp,
+  type ProceduralMapOptions,
+  type SeepNode,
+  type SpawnPoint,
+  type SalvageNode,
+} from './map/constants.js';
+import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
+import { paintCityRoadGrid, cleanAsphaltArtifacts } from './map/roadsAndUrban.js';
+import {
+  createMapObject,
+  ensureCrystalPocketWalkable,
+  stampSalvagePad,
+  stampBaseZones,
+  upsampleTerrainToMapSize,
+  ensureMapConnectivity,
+} from './map/terrainSculpting.js';
+import { spreadSalvageNodes, seedCluster, populateScrapFields } from './map/resourcesAndObjectives.js';
+import { attachExpansionFeatures } from './map/expansionFeatures.js';
+import { populateRichProps } from './map/urbanProps.js';
+import { runLegacyMapRecipe } from './map/legacyMaps.js';
+import { generateProceduralMap } from './map/procedural.js';
+
+export type {
+  GameMapLike,
+  ProceduralMapOptions,
+  ExpansionHints,
+  SpawnPoint,
+  SeepNode,
+  SalvageNode,
+  CrystalTile,
+  MapProp,
+};
+
+export {
+  WAVE2_MAPS,
+  WAVE2_MAP_CATALOG,
+  BIOME,
+  TERRAIN_VERTEX_STRIDE,
+  getSpawnZoneBounds,
+  generateProceduralMap,
+  buildTerrainMesh,
+  deformTerrainVertices,
+};
+
+export function generateMap(
+  mapId = 'rustbasin',
+  customSeed?: number | string | ProceduralMapOptions,
+  procOpts: ProceduralMapOptions | null = null
+): GameMapLike {
+  const extraOpts: ProceduralMapOptions | null =
+    customSeed && typeof customSeed === 'object'
+      ? customSeed
+      : procOpts && typeof procOpts === 'object'
+        ? procOpts
+        : null;
+  const previewOnly = !!extraOpts?.previewOnly;
+
+  if (mapId === 'procedural') {
+    const opts: ProceduralMapOptions = extraOpts ? { ...extraOpts } : {};
+    if (customSeed !== undefined && typeof customSeed !== 'object') {
+      opts.seed = customSeed;
+    }
+    return generateProceduralMap(opts);
+  }
+
+  const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
+  const expansionMeta = EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || null;
+  const isWave2 = !!WAVE2_MAP_BY_ID[id];
+  const reqPlayers = [2, 3, 4, 6].includes(Number(extraOpts?.players))
+    ? Number(extraOpts?.players)
+    : expansionMeta?.players || null;
+  const rawSeed = customSeed && typeof customSeed === 'object' ? customSeed.seed : customSeed;
+  const seed = rawSeed !== undefined ? normalizeSeed(rawSeed, MAP_SEEDS[id]) : MAP_SEEDS[id];
+  const rng = new SeededRNG(seed);
+  const isLegacy2P = LEGACY_2P_MAPS.has(id);
+
+  const GEN_SIZE = LEGACY_GEN_SIZE;
+  const recipe = runLegacyMapRecipe(id, seed, reqPlayers, GEN_SIZE);
+
+  const N = MAP_SIZE * MAP_SIZE;
+  const heights = new Float32Array(N);
+  const biomes = new Uint8Array(N);
+  const moisture = new Float32Array(N);
+  const walkGrid = new Uint8Array(N);
+  const buildGrid = new Uint8Array(N);
+
+  upsampleTerrainToMapSize(
+    GEN_SIZE,
+    MAP_SIZE,
+    {
+      heights: recipe.genHeights,
+      biomes: recipe.genBiomes,
+      moisture: recipe.genMoisture,
+      walkGrid: recipe.genWalkGrid,
+      buildGrid: recipe.genBuildGrid,
+    },
+    { heights, biomes, moisture, walkGrid, buildGrid }
+  );
+
+  const SCALE = MAP_SIZE / GEN_SIZE;
+  const scaleCoord = (v: number, pad = 2): number => clamp(Math.round(v * SCALE), pad, MAP_SIZE - pad - 1);
+  const scalePairList = (list?: ExplicitCoordEntry[]): ExplicitCoordEntry[] | undefined =>
+    Array.isArray(list) ? list.map(([x, z, ...rest]) => [scaleCoord(x, 4), scaleCoord(z, 4), ...rest]) : undefined;
+
+  const spawns: SpawnPoint[] = recipe.spawns.map((s) => ({ ...s, tx: scaleCoord(s.tx, 12), tz: scaleCoord(s.tz, 12) }));
+  const seepNodes: SeepNode[] = recipe.seepNodes.map((n) => ({
+    ...n,
+    tx: scaleCoord(n.tx, 4),
+    tz: scaleCoord(n.tz, 4),
+    reserve: n.reserve ?? 850,
+    maxReserve: n.maxReserve ?? 850,
+  }));
+  const salvageNodes: SalvageNode[] = recipe.salvageNodes.map((n) => ({
+    ...n,
+    tx: scaleCoord(n.tx, 4),
+    tz: scaleCoord(n.tz, 4),
+  }));
+  const initialCrystals: CrystalTile[] = [];
+  const props: MapProp[] = [];
+  const baseHeight = recipe.baseHeight;
+  const theme = recipe.theme;
+  const preserveRoadElevation = recipe.preserveRoadElevation;
+  const roadGridLines = recipe.roadGridLines
+    ? recipe.roadGridLines.map((v) => scaleCoord(v, 4))
+    : DEFAULT_ROAD_GRID_LINES;
+
+  const rawHints = recipe.expansionHints || {};
+  const expansionHints: ExpansionHints = { ...rawHints };
+  if (Array.isArray(rawHints.explicitBridges)) {
+    expansionHints.explicitBridges = rawHints.explicitBridges.map(([ax, az, bx, bz, hw]) => [
+      ax * SCALE,
+      az * SCALE,
+      bx * SCALE,
+      bz * SCALE,
+      (hw ?? 1.6) * SCALE,
+    ]);
+  }
+  const coordHintKeys = [
+    'explicitRelics',
+    'explicitVaults',
+    'explicitMaglev',
+    'explicitWaystations',
+    'explicitGarrisons',
+    'explicitSacred',
+    'explicitStealthParks',
+    'explicitGeoVents',
+    'explicitCryoLeaks',
+    'explicitTransformers',
+  ] as const;
+  for (const key of coordHintKeys) {
+    const rawList = rawHints[key];
+    if (Array.isArray(rawList)) {
+      expansionHints[key] = scalePairList(rawList);
+    }
+  }
+
+  const legacyClusterOff = Math.round(13 * SCALE);
+  const starterClusters = isLegacy2P
+    ? [
+        { tx: spawns[0].tx + legacyClusterOff, tz: spawns[0].tz - legacyClusterOff },
+        { tx: spawns[1].tx - legacyClusterOff, tz: spawns[1].tz + legacyClusterOff },
+      ]
+    : computeStarterClusters(spawns);
+
+  if (!isLegacy2P && id !== 'shattered_causeway' && id !== 'orbital_graveyard') {
+    spreadSalvageNodes(salvageNodes, {
+      rng: new SeededRNG((seed ^ 0x517cc1b7) >>> 0),
+      spawns,
+      walkGrid,
+      biomes,
+      heights,
+      seepNodes,
+      starterClusters,
+      minPeerDist: 36,
+      minSpawnDist: 32,
+    });
+  }
+
+  paintCityRoadGrid(
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    seepNodes,
+    salvageNodes,
+    starterClusters,
+    roadGridLines,
+    preserveRoadElevation
+  );
+  cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
+  stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
+
+  for (let i = 0; i < salvageNodes.length; i++) {
+    stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
+  }
+
+  if (!isLegacy2P) {
+    for (const c of starterClusters) {
+      const ch = heights[c.tz * MAP_SIZE + c.tx];
+      ensureCrystalPocketWalkable(
+        c.tx,
+        c.tz,
+        4.8 * SCALE,
+        biomes,
+        heights,
+        walkGrid,
+        buildGrid,
+        spawns,
+        ch > 0.25 ? ch : 0.16
+      );
+    }
+    for (const node of seepNodes) {
+      const pocketH = heights[node.tz * MAP_SIZE + node.tx] > -0.2 ? heights[node.tz * MAP_SIZE + node.tx] : 0.16;
+      ensureCrystalPocketWalkable(node.tx, node.tz, 4.2 * SCALE, biomes, heights, walkGrid, buildGrid, spawns, pocketH);
+    }
+  }
+
+  ensureMapConnectivity({ spawns, biomes, walkGrid, buildGrid, heights, size: MAP_SIZE });
+  cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
+
+  const cornerHeights = buildCornerHeights(heights);
+  const baseCornerHeights = new Float32Array(cornerHeights);
+  const craterDepth = new Float32Array(N);
+
+  const map = createMapObject({
+    id,
+    seed,
+    theme,
+    isProcedural: false,
+    expansion: !!expansionMeta,
+    wave2: isWave2,
+    terrainFeatures: expansionMeta?.terrainFeatures ? { ...expansionMeta.terrainFeatures } : {},
+    forceNight: !!expansionMeta?.terrainFeatures?.forceNight,
+    neonRain: !!expansionMeta?.terrainFeatures?.neonRain,
+    ionStormBias: expansionMeta?.terrainFeatures?.ionStormBias || null,
+    size: MAP_SIZE,
+    tileSize: TILE_SIZE,
+    worldSize: WORLD_SIZE,
+    heights,
+    cornerHeights,
+    baseCornerHeights,
+    craterDepth,
+    biomes,
+    moisture,
+    walkGrid,
+    buildGrid,
+    tiles: biomes,
+    seepNodes,
+    seeps: seepNodes,
+    salvageNodes,
+    initialCrystals,
+    props,
+    urbanDistricts: [],
+    spawns,
+  });
+
+  // Seed initial starter bio-mineral fields right near base vistas + rich expansion blooms
+  const used = new Set<number>();
+  for (const s of salvageNodes) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        used.add((s.tz + dz) * MAP_SIZE + (s.tx + dx));
+      }
+    }
+  }
+
+  for (const c of starterClusters) {
+    seedCluster(initialCrystals, used, map, c.tx, c.tz, 2.8, 1, 82, rng, { targetTiles: 12 });
+  }
+
+  for (const node of seepNodes) {
+    const nodeVariant = node.variant ?? 0;
+    const rad = clamp(nodeVariant === 2 ? 3.2 : 3.0, 2.8, 3.4);
+    const baseAmt = nodeVariant >= 2 ? 80 : 76;
+    const nodeVar = nodeVariant >= 2 ? nodeVariant : 2;
+    const starCore = nodeVariant >= 2 ? 2 : 1;
+    seedCluster(initialCrystals, used, map, node.tx, node.tz, rad, nodeVar, baseAmt, rng, {
+      targetTiles: 16,
+      starfireCore: starCore,
+    });
+  }
+
+  const contestedScrapCount = spawns.length >= 6 ? 6 : spawns.length >= 3 ? 5 : 4;
+  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, contestedScrapCount);
+
+  attachExpansionFeatures(map, rng, used, expansionHints);
+
+  if (!previewOnly) {
+    populateRichProps(map, used, rng);
+  }
+
+  return map;
+}

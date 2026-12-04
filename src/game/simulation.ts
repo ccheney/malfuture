@@ -1,0 +1,2004 @@
+/**
+ * Authoritative 20 Hz Deterministic RTS Simulation Engine for POSTFLESH.
+ * Pure ES module with zero DOM/WebGL dependencies.
+ */
+
+import { MAP_SIZE, WORLD_SIZE, clamp, SeededRNG } from '../engine/math.js';
+import {
+  SIM_DT,
+  STARTING_CREDITS,
+  BASE_STORAGE,
+  FACTIONS,
+  FACTION_ORDER,
+  AI_DIFFICULTIES,
+  BUILDINGS,
+  UNITS,
+} from './config.js';
+import { generateMap } from './mapGen.js';
+import { createCrystalSim, updateCrystalSim, type CrystalSeepNode, type CrystalSimLike } from './crystalSim.js';
+import { Pathfinder } from './pathfinding.js';
+import { FogOfWar } from './fogOfWar.js';
+import { AIController } from './ai.js';
+import { MUTATOR_DEFAULTS } from './expansionConfig.js';
+import { RelicSystem } from './relicSystem.js';
+import { CacheVaultSystem, type CacheEntry, type VaultEntry } from './cacheVaultSystem.js';
+import { WorldMechanics } from './worldMechanics.js';
+import { DisasterSystem } from './disasterSystem.js';
+import { SleeperSystem } from './sleeperSystem.js';
+import { HazardSystem } from './hazardSystem.js';
+import { StrategySystem } from './strategySystem.js';
+import type {
+  BlueprintBuff,
+  BuildingState,
+  FactionId,
+  LeviathanAuraBonuses,
+  ProductionQueueItem,
+  RelicTeamBonuses,
+  StrategyAdjacencyBonuses,
+  StrategyDirectiveBonuses,
+  StrategyDoctrineBonuses,
+  TeamState,
+  UnitState,
+  WeaponDef,
+} from './types.js';
+export { HARV_STATE, SALVAGER_STATE } from './sim/harvesters.js';
+import { MAX_EFFECTS, propsAndCratersMethods } from './sim/propsAndCraters.js';
+import { cityAmbientMethods } from './sim/cityAmbient.js';
+import { environmentAndFogMethods } from './sim/environmentAndFog.js';
+import { createTeamState, economyMethods } from './sim/economy.js';
+import { placementMethods } from './sim/placement.js';
+import { productionMethods } from './sim/production.js';
+import { buildingsAndPowersMethods } from './sim/buildingsAndPowers.js';
+import { harvesterMethods } from './sim/harvesters.js';
+import { combatMethods } from './sim/combat.js';
+import { weaponsAndProjectilesMethods } from './sim/weaponsAndProjectiles.js';
+import { repairDronesMethods } from './sim/repairDrones.js';
+import { combatDamageMethods } from './sim/combatDamage.js';
+import { commandsMethods } from './sim/commands.js';
+import { serializationMethods } from './sim/serialization.js';
+import { netCommandsMethods } from './sim/netCommands.js';
+import { netSnapshotApplyMethods } from './sim/netSnapshotApply.js';
+
+export interface SimQueueItem extends ProductionQueueItem {
+  cost?: number;
+  alloyCost?: number;
+}
+
+export interface SimTeamState extends TeamState {
+  isAI?: boolean;
+  readyBuildingFree?: boolean;
+  _readyFromAI?: boolean;
+  _readyPaidCredits?: number;
+  _readyPaidAlloy?: number;
+  _alloyAlertCooldown?: number;
+  _trainerRoundRobin?: Record<string, number>;
+  queues: {
+    building: SimQueueItem[];
+    droid: SimQueueItem[];
+    vehicle: SimQueueItem[];
+    research: SimQueueItem[];
+    [key: string]: SimQueueItem[];
+  };
+}
+
+export interface SimWaypoint {
+  x: number;
+  z: number;
+  attackMove?: boolean;
+}
+
+export interface SimUnitState extends UnitState {
+  prevX: number;
+  prevZ: number;
+  vx: number;
+  vz: number;
+  prevYaw: number;
+  roll: number;
+  windRoll: number;
+  snowCover: number;
+  hitFlash: number;
+  cooldown: number;
+  recoil: number;
+  walkPhase: number;
+  takingRad: boolean;
+  firingRevealTimer?: number;
+  droneDeployed: number;
+  droneRegenRate: number;
+  droneSortieSize: number;
+  droneLossMin: number;
+  droneLossMax: number;
+  guardAnchor: { x: number; z: number } | null;
+  path: Array<{ x: number; z: number }>;
+  waypoints: SimWaypoint[];
+  patrolPoints: Array<{ x: number; z: number }>;
+  patrolIndex: number;
+  attackMove: boolean;
+  attackTargetId: number | string | null;
+  attackPropId: number | null;
+  engineerTargetId: number | null;
+  moveGoal: { x: number; z: number } | null;
+  stuckTimer: number;
+  lastDistToWaypoint: number;
+  unloadTime: number;
+  selfRepair: number;
+  selfRepairCooldown: number;
+  _prevHp: number;
+  cargoValue: number;
+  cargoViridian: number;
+  cargoVoltaic: number;
+  cargoStarfire?: number;
+  cargoVariant: number;
+  harvestAccum: number;
+  scoopPhase: number;
+  sparkTimer: number;
+  unloadTimer: number;
+  targetCrystal: { tx: number; tz: number } | null;
+  targetRefineryId: number | null;
+  badCrystalCooldown: Map<number, number>;
+  targetScrapId: number | null;
+  targetSmelterId: number | null;
+  badScrapCooldown: Map<number, number>;
+  yardTier?: number;
+  _deadHandled?: boolean;
+  _pendingGarrisonId?: number;
+  wasVisibleToLocal?: boolean;
+  _blockedSec?: number;
+  _nextBlockedAlertAt?: number;
+  _netX?: number;
+  _netY?: number;
+  _netZ?: number;
+  _netYaw?: number;
+  _netTurretYaw?: number;
+}
+
+export interface InfluenceSource {
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  radiusTiles: number;
+  radiusWorld: number;
+}
+
+export interface SimBuildingState extends BuildingState {
+  cooldown: number;
+  recoil: number;
+  charge: number;
+  hitFlash: number;
+  droneDeployed: number;
+  droneRegenRate?: number;
+  droneSortieSize?: number;
+  droneLossMin?: number;
+  droneLossMax?: number;
+  selfRepairCooldown?: number;
+  _prevHp?: number;
+  dispatchCooldown?: number;
+  unloading: boolean;
+  sparkTimer: number;
+  animPhase: number;
+  _baseMaxHp?: number;
+  _paidCredits?: number | null;
+  _paidAlloy?: number | null;
+  _upgradePaidCredits?: number;
+  _upgradePaidAlloy?: number;
+  packDuration?: number;
+  rallyCustomized?: boolean;
+  _deployHpRatio?: number;
+  _deadHandled?: boolean;
+  wasVisibleToLocal?: boolean;
+  _infSources?: InfluenceSource[];
+  _infTick?: number;
+  _infVer?: number;
+}
+
+export interface SimRepairDrone {
+  id: number;
+  kind: 'repair_drone';
+  team: number;
+  depotId: number;
+  targetId?: number | string | null;
+  targetKind?: string;
+  x: number;
+  y: number;
+  z: number;
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  speed?: number;
+  healRate?: number;
+  hoverHeight?: number;
+  radius: number;
+  flying: boolean;
+  hitFlash: number;
+  empTimer?: number;
+  phase: string;
+  sparkTimer?: number;
+  orbitPhase?: number;
+  beamActive: boolean;
+  beamX: number;
+  beamY: number;
+  beamZ: number;
+  _deadHandled?: boolean;
+  _netX?: number;
+  _netY?: number;
+  _netZ?: number;
+  _netYaw?: number;
+}
+
+export interface SimActiveSwarm {
+  id: number;
+  launcherId: number | null;
+  launcherIsBuilding?: boolean;
+  team: number;
+  faction: string;
+  x: number;
+  y: number;
+  z: number;
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  launchX?: number;
+  launchY?: number;
+  launchZ?: number;
+  targetId?: number | string | null;
+  targetPropId?: number | null;
+  targetIsBuilding?: boolean;
+  targetX: number;
+  targetY?: number;
+  targetZ: number;
+  count: number;
+  maxCount: number;
+  phase: string;
+  timer: number;
+  attackDuration?: number;
+  speed?: number;
+  splash?: number;
+  totalDmg?: number;
+  dmgApplied?: number;
+  lossMin?: number;
+  lossMax?: number;
+  targetLost?: number;
+  lostSoFar?: number;
+  sparkTimer?: number;
+  weaveSeed: number;
+  canHitAir?: boolean;
+  bonusVsAir?: number;
+  bonusVsVehicle?: number;
+  bonusVsDroid?: number;
+  bonusVsBuilding?: number;
+  _netX?: number;
+  _netY?: number;
+  _netZ?: number;
+}
+
+export interface SimProjectile {
+  type: string;
+  team: number;
+  attackerId: number;
+  fromPurge: boolean;
+  interceptable: boolean;
+  targetId: number | string | null;
+  targetPropId: number | null;
+  x: number;
+  y: number;
+  z: number;
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  startX: number;
+  startY: number;
+  startZ: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  speed: number;
+  progress: number;
+  duration: number;
+  damage: number;
+  splash: number;
+  empDuration: number;
+  canHitAir: boolean;
+  bonusVsAir: number;
+  bonusVsVehicle: number;
+  bonusVsDroid: number;
+  bonusVsBuilding: number;
+  weavePhase?: number;
+  weaveAmp?: number;
+  liftHeight?: number;
+}
+
+export interface SimProp {
+  type: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  propId: number;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  explosive: boolean;
+  blocksPath: boolean;
+  state: 'intact' | 'collapsing' | 'destroyed';
+  collapseProgress: number;
+  collapsed?: boolean;
+  collapseT?: number;
+  baseY: number;
+  baseScale: number;
+  baseYaw: number;
+  blockedTiles: number[];
+  [key: string]: unknown;
+}
+
+export interface SimExternalTarget {
+  id: number | string;
+  _rawId?: number | string;
+  kind: 'neutral' | 'garrison' | 'bridge' | 'choke' | 'maglev' | 'prop';
+  x: number;
+  y: number;
+  z: number;
+  hp: number;
+  maxHp?: number;
+  team?: number;
+  flying?: boolean;
+  radius?: number;
+  w?: number;
+  h?: number;
+  propId?: number;
+  _propRef?: SimProp;
+  [key: string]: unknown;
+}
+
+export type SimTarget = SimUnitState | SimBuildingState | SimRepairDrone | SimExternalTarget;
+
+export interface SimEffect {
+  id?: number;
+  type: string;
+  blastProfile?: string;
+  toxic?: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw?: number;
+  projectile?: string;
+  tx?: number;
+  ty?: number;
+  tz?: number;
+  bx?: number;
+  bz?: number;
+  variant?: number;
+  radius?: number;
+  height?: number;
+  big?: boolean;
+  shake?: number;
+  color?: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface SimBeam {
+  kind: string;
+  x0: number;
+  y0: number;
+  z0: number;
+  x1: number;
+  y1: number;
+  z1: number;
+  team: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface SimPopup {
+  text: string;
+  x: number;
+  y: number;
+  z: number;
+  team: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface SimAlert {
+  type: string;
+  kind?: string;
+  message: string;
+  x: number;
+  z: number;
+  team: number;
+  time: number;
+  life: number;
+}
+
+export interface SimAlertPing {
+  id: number;
+  kind: string;
+  x: number;
+  z: number;
+  label: string;
+  cue: string | null;
+  age: number;
+  life: number;
+  maxLife: number;
+  duration: number;
+  time: number;
+}
+
+export interface SimLight {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  g: number;
+  b: number;
+  intensity: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface SimReconZone {
+  team: number;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  radiusTiles: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface SimSalvageNode {
+  id: number;
+  tx: number;
+  tz: number;
+  x: number;
+  y: number;
+  z: number;
+  owner: number;
+  captureTeam: number;
+  captureProgress: number;
+  animPhase: number;
+}
+
+export interface SimScrapField {
+  id: number;
+  tx: number;
+  tz: number;
+  x: number;
+  y: number;
+  z: number;
+  radius?: number;
+  amount: number;
+  maxAmount: number;
+  isStarter: boolean;
+  isWreckagePile: boolean;
+}
+
+export interface SimOrbitalSat {
+  team: number;
+  active: boolean;
+  passIndex: number;
+  progress: number;
+  passDuration: number;
+  gapDuration: number;
+  gapTimer: number;
+  radiusTiles: number;
+  lanes: Array<[number, number, number, number]>;
+  startX: number;
+  startZ: number;
+  endX: number;
+  endZ: number;
+  x: number;
+  z: number;
+}
+
+export interface SimStats {
+  harvested: number;
+  earned: number;
+  alloyEarned: number;
+  unitsBuilt: number;
+  unitsLost: number;
+  buildingsBuilt: number;
+  kills: number;
+  [key: string]: number;
+}
+
+export interface SimAudioEvent {
+  seq: number;
+  type: string;
+  time: number;
+  [key: string]: unknown;
+}
+
+export interface SimBusAudioEvent {
+  kind: string;
+  cue?: string;
+  pingKind?: string;
+  blastKind?: string;
+  weaponType?: string;
+  projectile?: string;
+  size?: string;
+  big?: boolean;
+  faction?: string;
+  powerId?: string;
+  targetTeam?: number;
+  stance?: string;
+  amount?: number;
+  wx?: number;
+  wz?: number;
+  x?: number;
+  z?: number;
+  label?: string;
+  [key: string]: unknown;
+}
+
+export interface SimNetEvent {
+  seq?: number;
+  k: string;
+  fx?: Partial<SimEffect>;
+  kind?: string;
+  x0?: number;
+  y0?: number;
+  z0?: number;
+  x1?: number;
+  y1?: number;
+  z1?: number;
+  team?: number;
+  life?: number;
+  maxLife?: number;
+  propId?: number;
+  wx?: number;
+  wz?: number;
+  radius?: number;
+  depth?: number;
+  tx?: number;
+  tz?: number;
+  w?: number;
+  h?: number;
+  id?: number;
+  x?: number;
+  z?: number;
+  yaw?: number;
+  scale?: number;
+  colorStyle?: number;
+  oldId?: number;
+  newId?: number;
+  [key: string]: unknown;
+}
+
+export interface SimDayNight {
+  enabled: boolean;
+  timeOfDay: number;
+  cycleDurationSec: number;
+}
+
+export interface SimWeather {
+  enabled: boolean;
+  type: string;
+  targetType: string;
+  transitionTimer: number;
+  intensity: number;
+  precipIntensity: number;
+  snowDepth: number;
+  wetness: number;
+  windAngle: number;
+  windSpeed: number;
+  windX: number;
+  windZ: number;
+  gustPhase: number;
+  lightningFlash: number;
+  lightningCooldown: number;
+  [key: string]: unknown;
+}
+
+export interface SimCrater {
+  x: number;
+  z: number;
+  radius: number;
+  depth: number;
+  time: number;
+}
+
+export interface SimRubblePile {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  kind: string;
+  bornAt: number;
+  smokeUntil: number;
+  tx: number;
+  tz: number;
+}
+
+export interface SimWreckage {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  colorStyle: number;
+  bornAt: number;
+  smokeUntil: number;
+}
+
+export interface SimHoverTraffic {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+  scale: number;
+  colorStyle: number;
+  tier: number;
+  _mode: string;
+  _baseY: number;
+  _bobAmp: number;
+  _bobSeed: number;
+  _waveAmp?: number;
+  _hx?: number;
+  _hz?: number;
+  _rx?: number;
+  _rz?: number;
+  _ringRadius: number;
+  _ringAngle?: number;
+  _ringOmega?: number;
+  _ringCos?: number;
+  _ringSin?: number;
+  _ux?: number;
+  _uz?: number;
+  _pos?: number;
+  _halfSpan?: number;
+  _speed?: number;
+  _ax?: number;
+  _az?: number;
+  _dx?: number;
+  _dz?: number;
+  _segLen?: number;
+  _tProg?: number;
+  _tRate?: number;
+}
+
+export interface SimGroundTraffic {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  tx: number;
+  tz: number;
+  nextTx: number;
+  nextTz: number;
+  laneOffset: number;
+  speed: number;
+  scale: number;
+  colorStyle: number;
+  alive: boolean;
+  respawnTimer: number;
+  _pauseTimer: number;
+}
+
+export interface SimCivilian {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+  speed: number;
+  scale: number;
+  colorStyle: number;
+  bobPhase: number;
+  panicking: boolean;
+  panicTimer: number;
+  _baseSpeed: number;
+  _turnTimer: number;
+}
+
+export interface SimMap {
+  id?: string;
+  name?: string;
+  width?: number;
+  size: number;
+  seed?: number;
+  spawns: Array<{ tx: number; tz: number; [key: string]: unknown }>;
+  biomes: Uint8Array;
+  heights: Float32Array;
+  cornerHeights: Float32Array;
+  baseCornerHeights?: Float32Array;
+  walkGrid: Uint8Array;
+  buildGrid: Uint8Array;
+  moisture: Float32Array;
+  craterDepth?: Float32Array;
+  props?: SimProp[];
+  urbanDistricts?: Array<{ kind: string; cx: number; cz: number; radius?: number }>;
+  salvageNodes?: Array<{ tx: number; tz: number }>;
+  scrapFields?: Array<{
+    id?: number;
+    tx: number;
+    tz: number;
+    x?: number;
+    y?: number;
+    z?: number;
+    amount?: number;
+    maxAmount?: number;
+    isStarter?: boolean;
+    isWreckagePile?: boolean;
+  }>;
+  initialCrystals: Array<{ tx: number; tz: number; amount: number; variant?: number }>;
+  seepNodes: CrystalSeepNode[];
+  geoVents?: Array<Record<string, unknown>>;
+  inBounds: (tx: number, tz: number) => boolean;
+  worldToTile: (wx: number, wz: number) => { tx: number; tz: number };
+  tileToWorld: (tx: number, tz: number) => { x: number; z: number };
+  getHeightAtWorld: (wx: number, wz: number) => number;
+  sculptCrater?: (
+    wx: number,
+    wz: number,
+    radius?: number,
+    depth?: number
+  ) => { minTx?: number; maxTx?: number; minTz?: number; maxTz?: number } | null;
+  flattenCraterArea?: (
+    tx: number,
+    tz: number,
+    w?: number,
+    h?: number
+  ) => {
+    minTx?: number;
+    maxTx?: number;
+    minTz?: number;
+    maxTz?: number;
+    minVx?: number;
+    maxVx?: number;
+    minVz?: number;
+    maxVz?: number;
+  } | null;
+  [key: string]: unknown;
+}
+
+export interface SimCrystalSim {
+  roots: Float32Array;
+  amount: Uint8Array;
+  variant: Uint8Array;
+  amountFrac: Float32Array;
+  growthScale: Float32Array;
+  rootVariant: Uint8Array;
+  seepReserves?: number[];
+  _dirty?: boolean;
+  canTileGrowCrystal: (
+    tx: number,
+    tz: number,
+    buildingGrid?: Uint8Array,
+    obstructGrid?: Uint8Array | null,
+    ignoreRoot?: boolean
+  ) => boolean;
+  rebuildRenderData: () => void;
+  getTileCrystalWorldPos: (tx: number, tz: number) => { x: number; y: number; z: number };
+  harvestTile: (tx: number, tz: number, want: number) => { harvested: number; value: number; variant: number };
+  [key: string]: unknown;
+}
+
+export interface SimPathfinder {
+  buildingGrid: Uint8Array;
+  propGrid: Uint8Array;
+  gateTeamGrid?: Int8Array;
+  updateBuildingObstacles: (buildings: SimBuildingState[], teams: SimTeamState[]) => void;
+  updatePropObstacles: (props: SimProp[]) => void;
+  clearPropTiles: (tiles?: number[]) => void;
+  isTileWalkable: (tx: number, tz: number, teamAlliance?: number, movementClass?: string) => boolean;
+  isWorldWalkable: (
+    wx: number,
+    wz: number,
+    opts?: number | { teamAlliance?: number; movementClass?: string }
+  ) => boolean;
+  findNearestWalkable: (
+    tx: number,
+    tz: number,
+    maxRadius?: number,
+    avoidTx?: number,
+    avoidTz?: number,
+    teamAlliance?: number,
+    movementClass?: string
+  ) => { tx: number; tz: number } | null;
+  findPathWorld: (
+    sx: number,
+    sz: number,
+    tx: number,
+    tz: number,
+    opts?: { teamAlliance?: number; movementClass?: string; allowPartial?: boolean }
+  ) => Array<{ x: number; z: number }>;
+  [key: string]: unknown;
+}
+
+export interface SimFog {
+  grid: Uint8Array;
+  version: number;
+  update: (sim: Simulation, team: number) => void;
+  revealCircle: (tx: number, tz: number, radiusTiles: number) => void;
+  syncTexData: () => void;
+  reset: () => void;
+  isWorldExplored: (wx: number, wz: number) => boolean;
+  isExplored: (tx: number, tz: number) => boolean;
+  [key: string]: unknown;
+}
+
+export interface SimRelicSystem {
+  relics: Array<{
+    id: number;
+    x: number;
+    y?: number;
+    z: number;
+    exposed?: boolean;
+    socketBuildingId?: number | null;
+    carrierId?: number | null;
+    [key: string]: unknown;
+  }>;
+  cores: Array<{ socketBuildingId?: number | null; [key: string]: unknown }>;
+  ascendance?: { active?: boolean; [key: string]: unknown } | null;
+  update: (dt: number) => void;
+  getTeamBonuses: (team: number) =>
+    | (RelicTeamBonuses & {
+        catalystCooldownMult?: number;
+        siegeSplashBonus?: number;
+      })
+    | null;
+  infiltrateSocket?: (u: SimUnitState, target: SimBuildingState) => unknown[];
+  onUnitDeath?: (unit: SimUnitState) => void;
+  releaseFromBuilding?: (building: SimBuildingState, reason: string) => void;
+  getChainTarget?: (attacker: SimUnitState | SimBuildingState, target: SimTarget) => SimTarget | null;
+  tryPickup: (u: SimUnitState, relicId: number) => boolean;
+  dropFromCarrier: (unitId: number, reason: string) => boolean;
+  triggerDropBunker: (team: number, wx: number, wz: number) => boolean;
+  packNet?: () => Record<string, unknown> | null;
+  applyNet?: (data: Record<string, unknown>) => void;
+  serialize?: () => Record<string, unknown> | null;
+  restore?: (data: Record<string, unknown>) => void;
+  [key: string]: unknown;
+}
+
+export interface SimCacheVaultSystem {
+  vaults: VaultEntry[];
+  neutralEntities: Array<SimExternalTarget & { id: number }>;
+  caches: CacheEntry[];
+  update: (dt: number) => void;
+  getNearestNeutralTarget: (x: number, z: number, maxRange: number) => (SimExternalTarget & { id: number }) | null;
+  damageNeutralEntity: (id: number | string, dmg: number, attacker: unknown) => void;
+  damageNeutralEntitiesInRadius?: (wx: number, wz: number, radius: number, dmg: number, attacker: unknown) => void;
+  packNet?: () => Record<string, unknown> | null;
+  applyNet?: (data: Record<string, unknown>) => void;
+  serialize?: () => Record<string, unknown> | null;
+  restore?: (data: Record<string, unknown>) => void;
+  [key: string]: unknown;
+}
+
+export interface SimWorldMechanics {
+  sacredSites: Array<Record<string, unknown>>;
+  techLandmarks: Array<{
+    id: number;
+    type: string;
+    owner: number;
+    x: number;
+    z: number;
+    visionRadius?: number;
+    [key: string]: unknown;
+  }>;
+  garrisons: Array<{
+    id: number;
+    x: number;
+    y?: number;
+    z: number;
+    owner: number;
+    destroyed?: boolean;
+    radius?: number;
+    occupants?: unknown[];
+    [key: string]: unknown;
+  }>;
+  bridges: Array<{
+    id: number;
+    x: number;
+    y?: number;
+    z: number;
+    state?: string;
+    kioskX?: number;
+    kioskZ?: number;
+    [key: string]: unknown;
+  }>;
+  collapsibleChokes: Array<{ id: number; x: number; z: number; state?: string; [key: string]: unknown }>;
+  maglev?: { train?: { hp: number; x: number; y: number; z: number; [key: string]: unknown } | null } | null;
+  sacredVictory?: { active?: boolean; [key: string]: unknown } | null;
+  update: (dt: number) => void;
+  getTeamPowerBonus?: (team: number) => number;
+  enterGarrison: (unit: SimUnitState, garrisonId: number) => boolean;
+  ejectGarrison: (team: number, garrisonId: number) => unknown[];
+  damageGarrison: (id: number | string, dmg: number, attacker: unknown, weaponInfo?: unknown) => void;
+  damageBridge: (id: number | string, dmg: number, weaponInfo?: unknown) => void;
+  damageChoke: (id: number | string, dmg: number, attacker: unknown) => void;
+  damageTrain: (dmg: number, opts?: { isEmp?: boolean }) => void;
+  hackBridge: (unit: SimUnitState, bridgeId: number) => boolean;
+  captureLandmark: (unit: SimUnitState, landmarkId: number) => boolean;
+  triggerDropPod: (team: number, wx: number, wz: number) => boolean;
+  getHighGroundBonus?: (attacker: unknown, target: unknown) => { dmgMult?: number } | null;
+  packNet?: () => Record<string, unknown> | null;
+  applyNet?: (data: Record<string, unknown>) => void;
+  serialize?: () => Record<string, unknown> | null;
+  restore?: (data: Record<string, unknown>) => void;
+  [key: string]: unknown;
+}
+
+export interface SimDisasterSystem {
+  activeDisaster?: {
+    type?: string;
+    phase?: string;
+    x: number;
+    z: number;
+    radius?: number;
+    [key: string]: unknown;
+  } | null;
+  crashedHulks?: Array<{ id: number; x: number; z: number; scrapped?: boolean; [key: string]: unknown }>;
+  update: (dt: number) => void;
+  getSortieRangeMult: (entity: { x: number; z: number }) => number;
+  getUnitSpeedMult?: (unit: SimUnitState) => number;
+  triggerDisaster?: (type: string, payload?: Record<string, unknown>) => boolean;
+  packNet?: () => Record<string, unknown> | null;
+  applyNet?: (data: Record<string, unknown>) => void;
+  serialize?: () => Record<string, unknown> | null;
+  restore?: (data: Record<string, unknown>) => void;
+  [key: string]: unknown;
+}
+
+export interface SimSleeperSystem {
+  update: (dt: number) => void;
+  exposeInRadius?: (gx: number, gz: number, radius: number, duration: number, team: number) => void;
+  registerSleeper?: (building: SimBuildingState) => void;
+  isVisibleToTeam: (building: SimBuildingState, team: number) => boolean;
+  springSleeper?: (team: number, id: unknown) => boolean;
+  packNet?: () => Record<string, unknown> | null;
+  applyNet?: (data: Record<string, unknown>) => void;
+  serialize?: () => Record<string, unknown> | null;
+  restore?: (data: Record<string, unknown>) => void;
+  [key: string]: unknown;
+}
+
+export interface SimHazardSystem {
+  geoVents: Array<{ x: number; z: number; radius?: number; [key: string]: unknown }>;
+  streetTransformers: Array<{
+    id: number;
+    x: number;
+    z: number;
+    hp: number;
+    destroyed?: boolean;
+    [key: string]: unknown;
+  }>;
+  stealthParks: Array<Record<string, unknown>>;
+  cryoLeaks: Array<Record<string, unknown>>;
+  update: (dt: number) => void;
+  getGeoTapPowerBonus?: (team: number) => number;
+  getTerrainSpeedMult?: (unit: SimUnitState) => number;
+  isUnitConcealed?: (unit: SimUnitState, team: number) => boolean;
+  damageTransformer: (id: number, dmg: number, attacker: unknown) => void;
+  getAccuracyMult?: (attacker: unknown) => number;
+  triggerFlashBoil?: (wx: number, wz: number, radius: number) => void;
+  packNet?: () => Record<string, unknown> | null;
+  applyNet?: (data: Record<string, unknown>) => void;
+  serialize?: () => Record<string, unknown> | null;
+  restore?: (data: Record<string, unknown>) => void;
+  [key: string]: unknown;
+}
+
+export interface SimStrategySystem {
+  diplomacy?: Record<string, { stance: string; [key: string]: unknown }>;
+  update: (dt: number) => void;
+  getTeamPowerBonus?: (team: number) => number;
+  getDirectiveBonuses?: (team: number) =>
+    | (StrategyDirectiveBonuses & {
+        prodSpeedMult?: number;
+        siegeDmgMult?: number;
+        volatileWrecks?: boolean;
+      })
+    | null;
+  getDoctrineBonuses?: (team: number) => StrategyDoctrineBonuses | null;
+  getLogisticsBoost?: (team: number) => number;
+  getAdjacencyBonus?: (building: SimBuildingState) => StrategyAdjacencyBonuses | null;
+  getLeviathanAura?: (unit: SimUnitState) => LeviathanAuraBonuses | null;
+  getBlueprintBuff?: (team: number) => BlueprintBuff | null;
+  isBuildingLockedDown?: (building: SimBuildingState) => boolean;
+  isBuildingSabotaged?: (building: SimBuildingState) => boolean;
+  getExtraInfluenceSources?: (team: number) => InfluenceSource[];
+  absorbDomeDamage?: (entity: SimUnitState | SimBuildingState, dmg: number) => { remainingDmg: number };
+  awardBounty?: (victimTeam: number, attackerTeam: number) => void;
+  activateDirective?: (team: number, edictId: unknown) => boolean;
+  chooseDoctrine?: (team: number, doctrineId: unknown) => boolean;
+  tradeMarket?: (team: number, action: unknown, amount: number) => boolean;
+  triggerLockdown?: (team: number, buildingId: unknown) => boolean;
+  setDiplomacy?: (team: number, targetTeam: unknown, stance: unknown, payload?: Record<string, unknown>) => boolean;
+  postBounty?: (team: number, targetTeam: unknown, amount: unknown) => boolean;
+  advanceWonder?: (team: number, wonderId: unknown) => boolean;
+  towTarget: (rig: SimUnitState, targetId: unknown) => boolean;
+  sabotageFactory: (sapper: SimUnitState, building: SimBuildingState) => boolean;
+  packNet?: () => Record<string, unknown> | null;
+  applyNet?: (data: Record<string, unknown>) => void;
+  serialize?: () => Record<string, unknown> | null;
+  restore?: (data: Record<string, unknown>) => void;
+  [key: string]: unknown;
+}
+
+export interface SimAIController {
+  team: number;
+  update: (dt: number) => void;
+}
+
+export interface SimulationSlot {
+  isHuman?: boolean;
+  isAI?: boolean;
+  type?: 'human' | 'ai' | string;
+  faction?: FactionId | 'random' | string;
+  difficulty?: string;
+  aiDifficulty?: string;
+  allianceTeam?: number;
+  colorIndex?: number;
+}
+
+export interface SimulationOptions {
+  map?: SimMap | null;
+  mapId?: string;
+  procedural?: Record<string, unknown> | null;
+  playerFaction?: FactionId | 'random' | string;
+  aiFaction?: FactionId | 'random' | string;
+  difficulty?: string;
+  seed?: number;
+  enableAI?: boolean;
+  slots?: SimulationSlot[] | null;
+  startingCredits?: number;
+  localTeam?: number;
+  playerTeam?: number;
+  isNetClient?: boolean;
+  mutators?: Record<string, unknown> | null;
+  dayNightEnabled?: boolean;
+  timeOfDay?: number;
+  weatherEnabled?: boolean;
+}
+
+export type WeaponLike = WeaponDef | SimActiveSwarm | SimProjectile;
+
+export class Simulation {
+  isNetClient: boolean;
+  mutators: Record<string, unknown>;
+  victoryReason: string | null;
+  seed: number;
+  speed?: number;
+  paused?: boolean;
+  rng: SeededRNG;
+  tick: number;
+  time: number;
+  accumulator: number;
+  nextEntityId: number;
+  map: SimMap;
+  crystalSim: SimCrystalSim;
+  pathfinder: SimPathfinder;
+  fog: SimFog;
+  teamFogs: SimFog[];
+  dayNight: SimDayNight;
+  weather: SimWeather;
+  snowTrackSize: number;
+  snowTrackGrid: Uint8Array;
+  snowTrackVersion: number;
+  _snowTrackDirty: boolean;
+  _snowTrackHasAny?: boolean;
+  _snowTrackUploadAccum: number;
+  _snowTrackDecayAccum: number;
+  teams: SimTeamState[];
+  localTeam: number;
+  playerTeam: number;
+  _netEvents: SimNetEvent[];
+  _netEventSeq: number;
+  _lastAppliedEventSeq: number;
+  _netFogAccum: number;
+  buildings: SimBuildingState[];
+  units: SimUnitState[];
+  projectiles: SimProjectile[];
+  activeSwarms: SimActiveSwarm[];
+  _nextSwarmId: number;
+  repairDrones: SimRepairDrone[];
+  _influenceVersion: number;
+  beams: SimBeam[];
+  effects: SimEffect[];
+  popups: SimPopup[];
+  alerts: SimAlert[];
+  lights: SimLight[];
+  reconZones: SimReconZone[];
+  audioEvents: SimAudioEvent[];
+  nextAudioSeq: number;
+  _fxSeq: number;
+  destructibleProps: SimProp[];
+  _collapsingProps: SimProp[];
+  _propById: Map<number, SimProp>;
+  craters: SimCrater[];
+  _craterHistory?: Array<{ wx: number; wz: number; x?: number; z?: number; radius: number; depth: number }>;
+  rubblePiles: SimRubblePile[];
+  wreckage: SimWreckage[];
+  _debrisSeq: number;
+  rubbleVersion: number;
+  wreckageVersion: number;
+  propsVersion: number;
+  propsDirty?: boolean;
+  terrainVersion: number;
+  terrainDirtyBounds: { minTx: number; maxTx: number; minTz: number; maxTz: number } | null;
+  terrainFullDirty?: boolean;
+  _propHash: Map<number, SimProp[]>;
+  _collapseDepth: number;
+  _collateralDepth: number;
+  crystalObstructGrid?: Uint8Array;
+  influenceField: Uint8Array;
+  influenceDirty: boolean;
+  _unitGridCellSize: number;
+  _unitGridDim: number;
+  _unitGridCells: SimUnitState[][];
+  _unitGridGroundCells: SimUnitState[][];
+  _unitGridAirCells: SimUnitState[][];
+  _unitGridDirtyCells: number[];
+  _unitGridBuiltTick: number;
+  _ambientRng: SeededRNG;
+  _ambientUnitMask: Uint8Array;
+  hoverTraffic: SimHoverTraffic[];
+  groundTraffic: SimGroundTraffic[];
+  civilians: SimCivilian[];
+  _roadSpawnTiles: Array<[number, number]>;
+  salvageNodes: SimSalvageNode[];
+  scrapFields: SimScrapField[];
+  _nextScrapFieldId: number;
+  orbitalSats: SimOrbitalSat[];
+  orbitalSat: SimOrbitalSat | null;
+  stats: SimStats[];
+  winner: number | null;
+  gameOver: boolean;
+  alertPings: SimAlertPing[];
+  _nextAlertPingId: number;
+  _lastAlertPing: { x: number; z: number; kind: string; label: string; cue: string | null; time: number } | null;
+  _alertPingRecords: Array<{ kind: string; x: number; z: number; time: number }>;
+  _audioEvents: SimBusAudioEvent[];
+  _selectionSwaps: Array<{ team: number; oldId: number; newId: number }>;
+  _announceCooldowns: Record<string, number>;
+  _prevLocalLowPower: boolean;
+  _prevLocalSuperweaponReady: boolean;
+  _simInitialized: boolean;
+  _popCapWarnAt?: number;
+  relics: SimRelicSystem;
+  caches: SimCacheVaultSystem;
+  worldMechanics: SimWorldMechanics;
+  disasters: SimDisasterSystem;
+  sleepers: SimSleeperSystem;
+  hazards: SimHazardSystem;
+  strategy: SimStrategySystem;
+  aiControllers: SimAIController[];
+  ai: SimAIController | null;
+
+  constructor(mapOrOptions: SimMap | SimulationOptions = {}, maybeOptions: SimulationOptions | null = null) {
+    let providedMap: SimMap | null = null;
+    let options: SimulationOptions = {};
+    const maybeMap = mapOrOptions as Partial<SimMap> | null;
+    if (maybeMap && typeof maybeMap === 'object' && Array.isArray(maybeMap.spawns) && maybeMap.biomes) {
+      providedMap = maybeMap as SimMap;
+      options = maybeOptions && typeof maybeOptions === 'object' ? maybeOptions : {};
+    } else {
+      options = mapOrOptions && typeof mapOrOptions === 'object' ? (mapOrOptions as SimulationOptions) : {};
+      if (options.map && Array.isArray(options.map.spawns) && options.map.biomes) {
+        providedMap = options.map;
+      }
+    }
+
+    const {
+      mapId = 'rustbasin',
+      procedural = null,
+      playerFaction = 'ironbloom',
+      aiFaction = playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom',
+      difficulty = 'normal',
+      seed = providedMap?.seed ?? 1337,
+      enableAI = true,
+      slots = null,
+      startingCredits = STARTING_CREDITS,
+      localTeam = options.playerTeam ?? 0,
+      isNetClient = false,
+      mutators = null,
+    } = options;
+
+    this.isNetClient = Boolean(isNetClient);
+    this.mutators = {
+      ...MUTATOR_DEFAULTS,
+      ...(mutators && typeof mutators === 'object' ? mutators : {}),
+    };
+    this.victoryReason = null;
+    this.seed = (seed ?? 1337) >>> 0;
+    this.rng = new SeededRNG(this.seed);
+    this.tick = 0;
+    this.time = 0;
+    this.accumulator = 0;
+    this.nextEntityId = 1;
+
+    this.map = (providedMap || generateMap(mapId, this.seed, procedural)) as SimMap;
+    if (!this.map.craterDepth) {
+      this.map.craterDepth = new Float32Array(MAP_SIZE * MAP_SIZE);
+    }
+    this.crystalSim = createCrystalSim(this.map, this.rng) as unknown as SimCrystalSim;
+    this.pathfinder = new Pathfinder(this.map) as unknown as SimPathfinder;
+    this.fog = new FogOfWar(this.map.size) as unknown as SimFog;
+    this.teamFogs = [];
+
+    // Dynamic Day/Night cycle & multi-state Weather simulation (both toggleable in Settings)
+    const initTimeOfDay = options.timeOfDay;
+    this.dayNight = {
+      enabled: options.dayNightEnabled !== false,
+      timeOfDay: initTimeOfDay !== undefined && Number.isFinite(initTimeOfDay) ? ((initTimeOfDay % 1) + 1) % 1 : 0.28,
+      cycleDurationSec: 240,
+    };
+    this.weather = {
+      enabled: options.weatherEnabled !== false,
+      type: 'clear',
+      targetType: 'clear',
+      transitionTimer: 68,
+      intensity: 0,
+      precipIntensity: 0,
+      snowDepth: 0,
+      wetness: 0,
+      windAngle: 0.65,
+      windSpeed: 1.4,
+      windX: 1.1,
+      windZ: 0.85,
+      gustPhase: 0,
+      lightningFlash: 0,
+      lightningCooldown: 6,
+    };
+    this.snowTrackSize = 256;
+    this.snowTrackGrid = new Uint8Array(this.snowTrackSize * this.snowTrackSize);
+    this.snowTrackVersion = 1;
+    this._snowTrackDirty = false;
+    this._snowTrackUploadAccum = 0;
+    this._snowTrackDecayAccum = 0;
+
+    const resolveFaction = (raw: string | undefined, fallbackIdx: number): string => {
+      if (raw === 'random') {
+        return FACTION_ORDER[this.rng.int(0, FACTION_ORDER.length - 1)];
+      }
+      if (raw && FACTIONS[raw]) return raw;
+      return FACTION_ORDER[fallbackIdx % FACTION_ORDER.length] || 'ironbloom';
+    };
+
+    const spawnCount = Math.max(2, this.map.spawns?.length || 2);
+    const maxSlots = Math.min(6, spawnCount);
+    const baseStorage =
+      Number.isFinite(startingCredits) && startingCredits > BASE_STORAGE ? startingCredits : BASE_STORAGE;
+
+    const resolvedSlots: Array<{
+      slotIndex: number;
+      isHuman: boolean;
+      faction: string;
+      difficulty: string;
+      allianceTeam: number;
+      colorIndex: number;
+    }> = [];
+    if (Array.isArray(slots) && slots.length >= 2) {
+      const activeCount = Math.min(slots.length, maxSlots);
+      for (let i = 0; i < activeCount; i++) {
+        const s = slots[i] || {};
+        const slotIsHuman =
+          s.isHuman !== undefined
+            ? Boolean(s.isHuman)
+            : s.isAI !== undefined
+              ? !s.isAI
+              : s.type === 'human'
+                ? true
+                : s.type === 'ai'
+                  ? false
+                  : i === 0;
+        resolvedSlots.push({
+          slotIndex: i,
+          isHuman: slotIsHuman,
+          faction: resolveFaction(s.faction, i),
+          difficulty: s.difficulty || s.aiDifficulty || difficulty,
+          allianceTeam: s.allianceTeam !== undefined ? s.allianceTeam : i + 1,
+          colorIndex: s.colorIndex !== undefined ? s.colorIndex : i,
+        });
+      }
+    } else {
+      const p0Faction = resolveFaction(playerFaction, 0);
+      const p1Faction = resolveFaction(
+        options.aiFaction !== undefined ? aiFaction : p0Faction === 'ironbloom' ? 'glassbone' : 'ironbloom',
+        1
+      );
+      for (let i = 0; i < maxSlots; i++) {
+        const f = i === 0 ? p0Faction : i === 1 ? p1Faction : FACTION_ORDER[i % FACTION_ORDER.length];
+        resolvedSlots.push({
+          slotIndex: i,
+          isHuman: i === 0,
+          faction: f,
+          difficulty,
+          allianceTeam: i + 1,
+          colorIndex: i,
+        });
+      }
+    }
+
+    this.teams = resolvedSlots.map((slot, idx) =>
+      createTeamState(idx, slot.faction, {
+        allianceTeam: slot.allianceTeam,
+        colorIndex: slot.colorIndex,
+        difficulty: slot.difficulty,
+        isHuman: slot.isHuman,
+        startingCredits,
+        baseStorage,
+      })
+    );
+    for (let i = 0; i < this.teams.length; i++) {
+      this.teams[i].isAI = !this.teams[i].isHuman;
+    }
+
+    this.localTeam = clamp(Math.floor(Number(localTeam) || 0), 0, Math.max(0, this.teams.length - 1));
+    this.playerTeam = this.localTeam;
+    this._netEvents = [];
+    this._netEventSeq = 0;
+    this._lastAppliedEventSeq = 0;
+    this._netFogAccum = 0;
+
+    this.buildings = [];
+    this.units = [];
+    this.projectiles = [];
+    this.activeSwarms = [];
+    this._nextSwarmId = 1;
+    this.repairDrones = [];
+    this._influenceVersion = 1;
+    this.beams = [];
+    this.effects = [];
+    this.popups = [];
+    this.alerts = [];
+    this.lights = [];
+    this.reconZones = [];
+    this.audioEvents = [];
+    this.nextAudioSeq = 1;
+    this._fxSeq = 1;
+
+    // Destructible urban obstacles, dynamic terrain craters, persistent debris & living ambient city
+    this.destructibleProps = [];
+    this._collapsingProps = [];
+    this._propById = new Map();
+    this.craters = [];
+    this.rubblePiles = [];
+    this.wreckage = [];
+    this._debrisSeq = 1;
+    this.rubbleVersion = 1;
+    this.wreckageVersion = 1;
+    this.propsVersion = 1;
+    this.terrainVersion = 0;
+    this.terrainDirtyBounds = null;
+    this._propHash = new Map();
+    this._collapseDepth = 0;
+    this._collateralDepth = 0;
+
+    // Unified Team 0 base influence field (144x144 Uint8Array: 0=outside, 128=border, 255=inside)
+    this.influenceField = new Uint8Array(MAP_SIZE * MAP_SIZE);
+    this.influenceDirty = true;
+
+    // Pre-allocated zero-allocation unit spatial hash grid (cellSize = 10 -> 29x29 = 841 cells)
+    this._unitGridCellSize = 10;
+    this._unitGridDim = Math.ceil(WORLD_SIZE / 10);
+    const unitGridTotal = this._unitGridDim * this._unitGridDim;
+    this._unitGridCells = Array.from({ length: unitGridTotal }, () => []);
+    this._unitGridGroundCells = Array.from({ length: unitGridTotal }, () => []);
+    this._unitGridAirCells = Array.from({ length: unitGridTotal }, () => []);
+    this._unitGridDirtyCells = [];
+    this._unitGridBuiltTick = -1;
+
+    this._ambientRng = new SeededRNG((this.seed ^ 0x9e3779b9) >>> 0);
+    this._ambientUnitMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
+    this.hoverTraffic = [];
+    this.groundTraffic = [];
+    this.civilians = [];
+    this._roadSpawnTiles = [];
+
+    // Neutral map Salvage Relays (captured by ground/air presence to generate Alloy/s)
+    this.salvageNodes = (this.map.salvageNodes || []).map((n, idx) => {
+      const w = this.map.tileToWorld(n.tx, n.tz);
+      return {
+        id: idx + 1,
+        tx: n.tx,
+        tz: n.tz,
+        x: w.x,
+        y: this.map.getHeightAtWorld(w.x, w.z),
+        z: w.z,
+        owner: -1,
+        captureTeam: -1,
+        captureProgress: 0,
+        animPhase: (idx * 1.37) % (Math.PI * 2),
+      };
+    });
+
+    // Finite Scrap Fields & Salvage Yards (harvested by Salvage Crawlers)
+    this.scrapFields = (this.map.scrapFields || []).map((sf, idx) => {
+      const w = this.map.tileToWorld(sf.tx, sf.tz);
+      return {
+        id: sf.id ?? idx + 1,
+        tx: sf.tx,
+        tz: sf.tz,
+        x: sf.x ?? w.x,
+        y: sf.y ?? this.map.getHeightAtWorld(w.x, w.z),
+        z: sf.z ?? w.z,
+        amount: sf.amount ?? (sf.isStarter ? 1400 : 3200),
+        maxAmount: sf.maxAmount ?? sf.amount ?? (sf.isStarter ? 1400 : 3200),
+        isStarter: Boolean(sf.isStarter),
+        isWreckagePile: Boolean(sf.isWreckagePile),
+      };
+    });
+    this._nextScrapFieldId = this.scrapFields.reduce((m, sf) => Math.max(m, sf.id || 0), 0) + 1;
+
+    // Per-team Orbiting LEO Space Infrastructure Sweep (each commander owns an independent radar starting near their own frontier)
+    this.orbitalSats = this.teams.map((_, ti) => this._createTeamOrbitalSat(ti));
+    this.orbitalSat = this.orbitalSats[this.localTeam] || this.orbitalSats[0] || null;
+
+    this.stats = this.teams.map(() => ({
+      harvested: 0,
+      earned: 0,
+      alloyEarned: 0,
+      unitsBuilt: 0,
+      unitsLost: 0,
+      buildingsBuilt: 0,
+      kills: 0,
+    }));
+
+    this.winner = null;
+    this.gameOver = false;
+
+    // Tactical Radar Alert Pings & Faction-Tagged Audio Event Bus
+    this.alertPings = [];
+    this._nextAlertPingId = 1;
+    this._lastAlertPing = null;
+    this._alertPingRecords = [];
+    this._audioEvents = [];
+    this._selectionSwaps = [];
+    this._announceCooldowns = {
+      enemy_detected: -999,
+      under_attack: -999,
+      unit_under_attack: -999,
+      low_power: -999,
+      silos_full: -999,
+      insufficient_funds: -999,
+      superweapon_ready: -999,
+    };
+    this._prevLocalLowPower = false;
+    this._prevLocalSuperweaponReady = false;
+    this._simInitialized = false;
+
+    this._initDestructibleProps();
+    this._initStartingForces();
+    this._initAmbientCity();
+    this.relics = new RelicSystem(
+      this as unknown as ConstructorParameters<typeof RelicSystem>[0]
+    ) as unknown as SimRelicSystem;
+    this.caches = new CacheVaultSystem(
+      this as unknown as ConstructorParameters<typeof CacheVaultSystem>[0]
+    ) as unknown as SimCacheVaultSystem;
+    this.worldMechanics = new WorldMechanics(
+      this as unknown as ConstructorParameters<typeof WorldMechanics>[0]
+    ) as unknown as SimWorldMechanics;
+    this.disasters = new DisasterSystem(
+      this as unknown as ConstructorParameters<typeof DisasterSystem>[0]
+    ) as unknown as SimDisasterSystem;
+    this.sleepers = new SleeperSystem(
+      this as unknown as ConstructorParameters<typeof SleeperSystem>[0]
+    ) as unknown as SimSleeperSystem;
+    this.hazards = new HazardSystem(
+      this as unknown as ConstructorParameters<typeof HazardSystem>[0]
+    ) as unknown as SimHazardSystem;
+    this.strategy = new StrategySystem(
+      this as unknown as ConstructorParameters<typeof StrategySystem>[0]
+    ) as unknown as SimStrategySystem;
+    this.recalculateEconomy();
+    this._rebuildInfluenceField();
+    this.teamFogs = this.teams.map((_, ti) =>
+      ti === (this.localTeam ?? 0)
+        ? this.fog
+        : (new FogOfWar(this.map.size, { trackTexture: false }) as unknown as SimFog)
+    );
+    this._revealOpeningVista();
+    this._updateWallConnections();
+    this._prevLocalLowPower = Boolean(this.teams[this.localTeam ?? 0]?.lowPower);
+    this._simInitialized = true;
+
+    this.aiControllers = [];
+    if (enableAI && !this.isNetClient) {
+      for (let i = 0; i < this.teams.length; i++) {
+        if (!this.teams[i].isHuman && this.teams[i].isAI !== false) {
+          this.aiControllers.push(
+            new AIController(this, i, { difficulty: this.teams[i].difficulty }) as unknown as SimAIController
+          );
+        }
+      }
+    }
+    this.ai = this.aiControllers[0] || null;
+  }
+
+  enableAIForTeam(teamIndex: number, difficulty = 'normal'): boolean {
+    if (this.isNetClient) return false;
+    const ts = this.teams[teamIndex];
+    if (!ts || ts.defeated) return false;
+    ts.isHuman = false;
+    ts.isAI = true;
+    ts.difficulty = AI_DIFFICULTIES[difficulty as keyof typeof AI_DIFFICULTIES] ? difficulty : 'normal';
+    const existing = this.aiControllers.find((c) => c && c.team === teamIndex);
+    if (existing) return true;
+    const ctrl = new AIController(this, teamIndex, { difficulty: ts.difficulty }) as unknown as SimAIController;
+    this.aiControllers.push(ctrl);
+    if (!this.ai) this.ai = ctrl;
+    return true;
+  }
+
+  _recordNetEvent(ev: SimNetEvent | null): void {
+    if (this.isNetClient || !ev) return;
+    ev.seq = ++this._netEventSeq;
+    this._netEvents.push(ev);
+    if (this._netEvents.length > 300) {
+      this._netEvents.shift();
+    }
+  }
+
+  isEnemyTeam(teamA: number | null | undefined, teamB: number | null | undefined): boolean {
+    if (teamA === undefined || teamA === null || teamB === undefined || teamB === null) return false;
+    if (teamA < 0 || teamB < 0) return false;
+    if (teamA === teamB) return false;
+    const key = teamA < teamB ? `${teamA}:${teamB}` : `${teamB}:${teamA}`;
+    const diplo = this.strategy?.diplomacy?.[key];
+    if (diplo) {
+      return diplo.stance === 'war';
+    }
+    const a = this.teams[teamA];
+    const b = this.teams[teamB];
+    if (a && b && a.allianceTeam !== undefined && b.allianceTeam !== undefined) {
+      return a.allianceTeam !== b.allianceTeam;
+    }
+    return teamA !== teamB;
+  }
+
+  isAllyTeam(teamA: number | null | undefined, teamB: number | null | undefined): boolean {
+    if (teamA === undefined || teamA === null || teamB === undefined || teamB === null) return false;
+    if (teamA < 0 || teamB < 0) return false;
+    if (teamA === teamB) return true;
+    const key = teamA < teamB ? `${teamA}:${teamB}` : `${teamB}:${teamA}`;
+    const diplo = this.strategy?.diplomacy?.[key];
+    if (diplo) {
+      return diplo.stance === 'ally';
+    }
+    const a = this.teams[teamA];
+    const b = this.teams[teamB];
+    if (a && b && a.allianceTeam !== undefined && b.allianceTeam !== undefined) {
+      return a.allianceTeam === b.allianceTeam;
+    }
+    return false;
+  }
+
+  pushEffect(fx: SimEffect | null): SimEffect | null {
+    if (!fx) return null;
+    fx.id = this._fxSeq++;
+    if (this.effects.length >= MAX_EFFECTS) {
+      let dropIdx = -1;
+      for (let i = 0; i < this.effects.length; i++) {
+        const e = this.effects[i];
+        if (
+          e.type === 'muzzle' ||
+          e.type === 'impact' ||
+          e.type === 'harvest_spark' ||
+          e.type === 'repair_spark' ||
+          e.type === 'bio_spark' ||
+          e.type === 'spore' ||
+          e.blastProfile === 'debris_puff'
+        ) {
+          dropIdx = i;
+          break;
+        }
+      }
+      this.effects.splice(dropIdx >= 0 ? dropIdx : 0, 1);
+    }
+    this.effects.push(fx);
+    if (!this.isNetClient && fx.type !== 'muzzle' && fx.type !== 'harvest_spark' && fx.type !== 'impact') {
+      this._recordNetEvent({
+        k: 'fx',
+        fx: {
+          type: fx.type,
+          blastProfile: fx.blastProfile,
+          toxic: fx.toxic,
+          x: Math.round((fx.x || 0) * 10) / 10,
+          y: Math.round((fx.y || 0) * 10) / 10,
+          z: Math.round((fx.z || 0) * 10) / 10,
+          radius: fx.radius,
+          height: fx.height,
+          big: fx.big,
+          shake: fx.shake,
+          color: fx.color,
+          life: fx.life,
+          maxLife: fx.maxLife,
+        },
+      });
+    }
+    return fx;
+  }
+
+  _getAlliance(team: number): number {
+    return this.teams?.[team]?.allianceTeam ?? team ?? -1;
+  }
+
+  findEntityById(id: number | string | null | undefined): SimTarget | null {
+    if (id == null) return null;
+    if (typeof id === 'string') {
+      if (id.startsWith('neutral:')) {
+        const rawId = Number(id.slice(8));
+        const n = this.caches?.neutralEntities?.find((e) => e && e.id === rawId);
+        return n ? { ...n, id, _rawId: n.id, kind: 'neutral' } : null;
+      }
+      if (id.startsWith('garrison:')) {
+        const rawId = Number(id.slice(9));
+        const g = this.worldMechanics?.garrisons?.find((e) => e && e.id === rawId && !e.destroyed);
+        return g ? { ...g, y: g.y ?? 0, hp: (g.hp as number) ?? 1, id, _rawId: g.id, kind: 'garrison' } : null;
+      }
+      if (id.startsWith('bridge:')) {
+        const rawId = Number(id.slice(7));
+        const b = this.worldMechanics?.bridges?.find((e) => e && e.id === rawId && e.state !== 'destroyed');
+        return b ? { ...b, y: b.y ?? 0, hp: (b.hp as number) ?? 1, id, _rawId: b.id, kind: 'bridge' } : null;
+      }
+      if (id.startsWith('choke:')) {
+        const rawId = Number(id.slice(6));
+        const c = this.worldMechanics?.collapsibleChokes?.find((e) => e && e.id === rawId);
+        return c ? { ...c, y: (c.y as number) ?? 0, hp: (c.hp as number) ?? 1, id, _rawId: c.id, kind: 'choke' } : null;
+      }
+      if (id === 'maglev:train') {
+        const tr = this.worldMechanics?.maglev?.train;
+        return tr && tr.hp > 0 ? { ...tr, id, _rawId: 'train', kind: 'maglev' } : null;
+      }
+    }
+    for (let i = 0; i < this.units.length; i++) {
+      if (this.units[i].id === id) return this.units[i];
+    }
+    for (let i = 0; i < this.buildings.length; i++) {
+      if (this.buildings[i].id === id) return this.buildings[i];
+    }
+    for (let i = 0; i < this.repairDrones.length; i++) {
+      if (this.repairDrones[i].id === id) return this.repairDrones[i];
+    }
+    return null;
+  }
+
+  update(frameDt: number): void {
+    if (!Number.isFinite(frameDt) || frameDt <= 0) return;
+    this.accumulator += Math.min(frameDt, 0.25);
+    while (this.accumulator >= SIM_DT) {
+      this.step(SIM_DT);
+      this.accumulator -= SIM_DT;
+    }
+  }
+
+  step(dt = SIM_DT): void {
+    const stepDt = typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : SIM_DT;
+    if (this.gameOver) return;
+
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u) continue;
+      u.prevX = u.x;
+      u.prevZ = u.z;
+      u.prevYaw = u.yaw;
+      u.hitFlash = Math.max(0, (u.hitFlash || 0) - stepDt * 6);
+      u.empTimer = Math.max(0, (u.empTimer || 0) - stepDt);
+    }
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (!p) continue;
+      p.prevX = p.x;
+      p.prevY = p.y;
+      p.prevZ = p.z;
+    }
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b) continue;
+      b.hitFlash = Math.max(0, (b.hitFlash || 0) - stepDt * 6);
+      b.empTimer = Math.max(0, (b.empTimer || 0) - stepDt);
+      if (b.buildProgress === undefined) {
+        b.buildProgress = b.buildAnim ?? 1.0;
+      } else {
+        b.buildAnim = b.buildProgress;
+      }
+    }
+
+    for (let i = 0; i < this.repairDrones.length; i++) {
+      const d = this.repairDrones[i];
+      if (!d) continue;
+      d.prevX = d.x;
+      d.prevY = d.y;
+      d.prevZ = d.z;
+      d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
+      d.empTimer = Math.max(0, (d.empTimer || 0) - stepDt);
+    }
+
+    this.tick++;
+    this.time += stepDt;
+    for (let t = 0; t < this.teams.length; t++) {
+      if (this.teams[t]) this.teams[t].alloyDrain = 0;
+    }
+    this._updateEnvironment(stepDt);
+
+    // Tick commander power cooldowns and active recon zones
+    for (let t = 0; t < this.teams.length; t++) {
+      const cds = this.teams[t].powerCooldowns;
+      cds.recon_sweep = Math.max(0, cds.recon_sweep - stepDt);
+      cds.emp_shockwave = Math.max(0, (cds.emp_shockwave || 0) - stepDt);
+      cds.catalyst_strike = Math.max(0, cds.catalyst_strike - stepDt);
+    }
+    for (let i = this.reconZones.length - 1; i >= 0; i--) {
+      this.reconZones[i].life -= stepDt;
+      if (this.reconZones[i].life <= 0) {
+        this.reconZones.splice(i, 1);
+      }
+    }
+
+    this._rebuildUnitSpatialGrid();
+    this._updateOrbitalSatellite(stepDt);
+    this._updateSalvageAndAlloy(stepDt);
+    this._updateProduction(stepDt);
+    this._updateBuildings(stepDt);
+
+    for (let i = 0; i < this.aiControllers.length; i++) {
+      this.aiControllers[i].update(stepDt);
+    }
+
+    this._updateUnits(stepDt);
+    this._updateProjectiles(stepDt);
+    this._updateActiveSwarms(stepDt);
+    this._updateRepairDrones(stepDt);
+    this._updateCollapsingProps(stepDt);
+    this._updateAmbientCity(stepDt);
+    updateCrystalSim(this as unknown as CrystalSimLike, stepDt);
+    this.relics?.update(stepDt);
+    this.caches?.update(stepDt);
+    this.worldMechanics?.update(stepDt);
+    this.disasters?.update(stepDt);
+    this.sleepers?.update(stepDt);
+    this.hazards?.update(stepDt);
+    this.strategy?.update(stepDt);
+    this._cleanupDead();
+    this._updateVisualQueues(stepDt);
+    this._updateAlertPings(stepDt);
+
+    if (this.tick % 2 === 0 || this.tick === 1) {
+      this._updateFog();
+    }
+    if (this.tick % 10 === 0) {
+      this._checkLocalAlerts();
+    }
+
+    this._checkVictory();
+  }
+
+  _cleanupDead(): void {
+    let buildingsRemoved = false;
+    for (let i = this.buildings.length - 1; i >= 0; i--) {
+      if (this.buildings[i].hp <= 0) {
+        if (!this.buildings[i]._deadHandled) this.killBuilding(this.buildings[i]);
+        this.buildings.splice(i, 1);
+        buildingsRemoved = true;
+      }
+    }
+    if (buildingsRemoved) {
+      this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
+      this._updateWallConnections();
+      this.recalculateEconomy();
+      this._influenceVersion = (this._influenceVersion || 0) + 1;
+    }
+
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      if (this.units[i].hp <= 0) {
+        if (!this.units[i]._deadHandled) this.killUnit(this.units[i]);
+        this.units.splice(i, 1);
+      }
+    }
+  }
+
+  _scuttleDefeatedTeam(team: number): void {
+    const ts = this.teams[team];
+    if (!ts) return;
+    if (ts.queues) {
+      ts.queues.building.length = 0;
+      ts.queues.droid.length = 0;
+      ts.queues.vehicle.length = 0;
+      ts.queues.research.length = 0;
+    }
+    ts.readyBuilding = null;
+    ts.readyBuildingFree = false;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.team !== team) continue;
+      b.packing = false;
+      b.packProgress = 0;
+      b.repairing = false;
+      b.poweredOff = true;
+    }
+  }
+
+  surrenderTeam(team: number): boolean {
+    const ts = this.teams[team];
+    if (!ts || ts.defeated || this.gameOver) return false;
+    ts.surrendered = true;
+    ts.defeated = true;
+    this._scuttleDefeatedTeam(team);
+    this._checkVictory();
+    return true;
+  }
+
+  _checkVictory(): void {
+    if (this.gameOver) return;
+    const teamCount = this.teams.length;
+    const CORE_PROD = new Set(['yard', 'droidbay', 'factory', 'helipad', 'superweapon']);
+    const essentialCount = new Int32Array(teamCount);
+    const coreProdCount = new Int32Array(teamCount);
+    const totalUnits = new Int32Array(teamCount);
+    const mcvCount = new Int32Array(teamCount);
+    const combatUnits = new Int32Array(teamCount);
+
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0 || b.team < 0 || b.team >= teamCount) continue;
+      const def = BUILDINGS[b.type];
+      if (!def || def.nonEssentialForVictory) continue;
+      essentialCount[b.team]++;
+      if (CORE_PROD.has(b.type)) coreProdCount[b.team]++;
+    }
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || u.hp <= 0 || u.team < 0 || u.team >= teamCount) continue;
+      totalUnits[u.team]++;
+      if (u.type === 'mcv' || UNITS[u.type]?.isMcv) mcvCount[u.team]++;
+      else if (u.type !== 'harvester') combatUnits[u.team]++;
+    }
+
+    const capable = new Uint8Array(teamCount);
+    for (let t = 0; t < teamCount; t++) {
+      if (this.teams[t] && !this.teams[t].defeated) {
+        if (coreProdCount[t] > 0 || mcvCount[t] > 0 || combatUnits[t] > 0) capable[t] = 1;
+      }
+    }
+
+    for (let t = 0; t < teamCount; t++) {
+      const ts = this.teams[t];
+      if (!ts) continue;
+      const wasDefeated = Boolean(ts.defeated);
+      if (ts.surrendered) {
+        ts.defeated = true;
+      } else if (
+        essentialCount[t] === 0 &&
+        mcvCount[t] === 0 &&
+        (totalUnits[t] === 0 || combatUnits[t] === 0 || (this.stats[t]?.buildingsBuilt || 0) > 0)
+      ) {
+        ts.defeated = true;
+      } else if (
+        coreProdCount[t] === 0 &&
+        mcvCount[t] === 0 &&
+        combatUnits[t] === 0 &&
+        (this.stats[t]?.buildingsBuilt || 0) > 0
+      ) {
+        let enemyCapable = false;
+        for (let o = 0; o < teamCount; o++) {
+          if (capable[o] && this.isEnemyTeam(t, o)) {
+            enemyCapable = true;
+            break;
+          }
+        }
+        if (enemyCapable) ts.defeated = true;
+      }
+      if (ts.defeated && !wasDefeated) {
+        this._scuttleDefeatedTeam(t);
+      }
+    }
+
+    const lt = this.localTeam ?? 0;
+    let humanCount = 0;
+    let anyAlive = false;
+    let firstAlive: SimTeamState | null = null;
+    let anyAliveEnemy = false;
+    let firstAliveEnemy: SimTeamState | null = null;
+    const aliveAlliances = new Set<number>();
+
+    for (let t = 0; t < teamCount; t++) {
+      const ts = this.teams[t];
+      if (!ts) continue;
+      if (ts.isHuman) humanCount++;
+      if (ts.defeated) continue;
+      anyAlive = true;
+      if (!firstAlive) firstAlive = ts;
+      aliveAlliances.add(ts.allianceTeam ?? t + 1);
+      if (t !== lt && !this.isAllyTeam(lt, t)) {
+        anyAliveEnemy = true;
+        if (!firstAliveEnemy) firstAliveEnemy = ts;
+      }
+    }
+
+    if (!anyAlive || !firstAlive) {
+      this.gameOver = true;
+      this.winner = -1;
+    } else if (aliveAlliances.size === 1) {
+      this.gameOver = true;
+      if (this.isAllyTeam(lt, firstAlive.id)) {
+        this.winner = lt;
+      } else {
+        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
+      }
+    } else if (humanCount <= 1 && this.teams[lt]?.defeated) {
+      this.gameOver = true;
+      if (firstAliveEnemy) {
+        this.winner = teamCount === 2 ? firstAliveEnemy.id : (firstAliveEnemy.allianceTeam ?? firstAliveEnemy.id);
+      } else {
+        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
+      }
+    } else if (!anyAliveEnemy) {
+      this.gameOver = true;
+      this.winner = lt;
+    }
+  }
+}
+
+type PropsAndCratersMethods = typeof propsAndCratersMethods;
+type CityAmbientMethods = typeof cityAmbientMethods;
+type EnvironmentAndFogMethods = typeof environmentAndFogMethods;
+type EconomyMethods = typeof economyMethods;
+type PlacementMethods = typeof placementMethods;
+type ProductionMethods = typeof productionMethods;
+type BuildingsAndPowersMethods = typeof buildingsAndPowersMethods;
+type HarvesterMethods = typeof harvesterMethods;
+type CombatMethods = typeof combatMethods;
+type WeaponsAndProjectilesMethods = typeof weaponsAndProjectilesMethods;
+type RepairDronesMethods = typeof repairDronesMethods;
+type CombatDamageMethods = typeof combatDamageMethods;
+type CommandsMethods = typeof commandsMethods;
+type SerializationMethods = typeof serializationMethods;
+type NetCommandsMethods = typeof netCommandsMethods;
+type NetSnapshotApplyMethods = typeof netSnapshotApplyMethods;
+
+export interface Simulation
+  extends
+    PropsAndCratersMethods,
+    CityAmbientMethods,
+    EnvironmentAndFogMethods,
+    EconomyMethods,
+    PlacementMethods,
+    ProductionMethods,
+    BuildingsAndPowersMethods,
+    HarvesterMethods,
+    CombatMethods,
+    WeaponsAndProjectilesMethods,
+    RepairDronesMethods,
+    CombatDamageMethods,
+    CommandsMethods,
+    SerializationMethods,
+    NetCommandsMethods,
+    NetSnapshotApplyMethods {}
+
+Object.assign(
+  Simulation.prototype,
+  propsAndCratersMethods,
+  cityAmbientMethods,
+  environmentAndFogMethods,
+  economyMethods,
+  placementMethods,
+  productionMethods,
+  buildingsAndPowersMethods,
+  harvesterMethods,
+  combatMethods,
+  weaponsAndProjectilesMethods,
+  repairDronesMethods,
+  combatDamageMethods,
+  commandsMethods,
+  serializationMethods,
+  netCommandsMethods,
+  netSnapshotApplyMethods
+);

@@ -1,0 +1,749 @@
+/**
+ * Shared constants, map presets metadata, urban prop catalogs, and pure noise/grid helpers.
+ */
+
+import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
+import { EXPANSION_MAPS } from '../expansionConfig.js';
+import {
+  WAVE2_MAPS,
+  WAVE2_MAP_CATALOG,
+  WAVE2_MAP_BY_ID,
+  WAVE2_MAP_SEEDS,
+  WAVE2_HAZARD_CONFIG,
+} from '../wave2MapConfig.js';
+
+export { WAVE2_MAPS, WAVE2_MAP_CATALOG, WAVE2_MAP_BY_ID, WAVE2_HAZARD_CONFIG, EXPANSION_MAPS };
+
+export const LEGACY_GEN_SIZE = 144;
+export const DEFAULT_ROAD_GRID_LINES = [28, 58, 88, 118, 148, 174];
+
+export const BIOME = {
+  DIRT: 0,
+  CONCRETE: 1,
+  ASPHALT: 2,
+  MARSH: 3,
+  SEEP: 4,
+  CLIFF: 5,
+  WATER: 6,
+  FORD: 7,
+  RAMP: 8,
+};
+
+export const TERRAIN_VERTEX_STRIDE = 14; // pos(3), normal(3), color(3), emissive(3), uv(2)
+
+export const EXPANSION_MAP_BY_ID: Record<string, (typeof EXPANSION_MAPS)[number]> = Object.fromEntries(
+  EXPANSION_MAPS.map((m) => [m.id, m])
+);
+
+export const MAP_SEEDS: Record<string, number> = {
+  // 2P (locked deterministic seeds)
+  rustbasin: 104729,
+  bridgehead: 224737,
+  caldera: 350377,
+  // 3P
+  triad_foundry: 412903,
+  hex_crossing: 523841,
+  slag_delta: 639119,
+  // 4P
+  quadrant_megaplex: 741287,
+  fourway_overpass: 852913,
+  vitrix_basin: 963421,
+  // 6P
+  six_sector_ring: 1074209,
+  spire_citadel_hex: 1185317,
+  grand_causeway: 1296443,
+  // Expansion maps
+  orbital_graveyard: 1384511,
+  maglev_ringline: 1495627,
+  shattered_causeway: 1606739,
+  resonator_spire: 1717853,
+  blackout_megaplex: 1828969,
+  // Wave 2 signature maps
+  ...WAVE2_MAP_SEEDS,
+};
+
+export const LEGACY_2P_MAPS = new Set(['rustbasin', 'bridgehead', 'caldera']);
+
+export interface TilePoint {
+  tx: number;
+  tz: number;
+}
+
+export interface WorldTilePoint extends TilePoint {
+  x: number;
+  z: number;
+}
+
+export interface SpawnPoint extends TilePoint {
+  team?: number;
+}
+
+export interface SeepNode extends TilePoint {
+  radius?: number;
+  variant?: number;
+  reserve?: number;
+  maxReserve?: number;
+}
+
+export interface SalvageNode extends TilePoint {
+  [key: string]: unknown;
+}
+
+export interface CrystalTile extends TilePoint {
+  amount: number;
+  variant?: number;
+  maxAmount?: number;
+  starfire?: boolean;
+}
+
+export interface ScrapFieldSpec extends WorldTilePoint {
+  id: number;
+  y: number;
+  amount: number;
+  maxAmount: number;
+  isStarter: boolean;
+  isWreckagePile?: boolean;
+}
+
+export interface MapProp {
+  type: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  colorStyle?: number;
+  tx?: number;
+  tz?: number;
+  radius?: number;
+  hp?: number;
+  maxHp?: number;
+  destructible?: boolean;
+}
+
+export interface UrbanDistrict {
+  id: string;
+  kind: string;
+  cx: number;
+  cz: number;
+  radius: number;
+  label: string;
+}
+
+export interface MapBridge {
+  id: string;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  length: number;
+  axis: string;
+  kioskTx: number;
+  kioskTz: number;
+  kioskX: number;
+  kioskZ: number;
+  tiles: TilePoint[];
+}
+
+export interface MapFeatureAnchor extends WorldTilePoint {
+  id: string;
+}
+
+export interface MapTechLandmarkAnchor extends MapFeatureAnchor {
+  type: string;
+  kind: string;
+}
+
+export interface MapWaystationAnchor extends MapFeatureAnchor {
+  routeIndex: number;
+}
+
+export interface MapGarrisonAnchor extends MapFeatureAnchor {
+  type: string;
+  maxOccupants: number;
+}
+
+export interface MapChokeAnchor extends MapFeatureAnchor {
+  type: string;
+  axis: string;
+  tiles: TilePoint[];
+}
+
+export interface MapHazardAnchor extends MapFeatureAnchor {
+  radius: number;
+  hp?: number;
+}
+
+export type ExplicitCoordEntry = [number, number, ...Array<number | string>];
+
+export interface ExpansionHints {
+  explicitBridges?: Array<[number, number, number, number, number?]>;
+  explicitRelics?: ExplicitCoordEntry[];
+  explicitVaults?: ExplicitCoordEntry[];
+  explicitMaglev?: ExplicitCoordEntry[];
+  explicitWaystations?: ExplicitCoordEntry[];
+  explicitGarrisons?: ExplicitCoordEntry[];
+  explicitSacred?: ExplicitCoordEntry[];
+  explicitLandmarks?: ExplicitCoordEntry[];
+  explicitStealthParks?: ExplicitCoordEntry[];
+  explicitGeoVents?: ExplicitCoordEntry[];
+  explicitCryoLeaks?: ExplicitCoordEntry[];
+  explicitTransformers?: ExplicitCoordEntry[];
+  sacredMinHeight?: number;
+  midAngles?: number[];
+}
+
+export interface LegacyMapRecipe {
+  genHeights: Float32Array;
+  genBiomes: Uint8Array;
+  genMoisture: Float32Array;
+  genWalkGrid: Uint8Array;
+  genBuildGrid: Uint8Array;
+  spawns: SpawnPoint[];
+  seepNodes: SeepNode[];
+  salvageNodes: SalvageNode[];
+  baseHeight: number;
+  theme: string;
+  preserveRoadElevation: boolean;
+  roadGridLines: number[] | null;
+  expansionHints: ExpansionHints;
+}
+
+export interface LegacyMapContext {
+  id: string;
+  seed: number;
+  reqPlayers: number | null;
+  GS: number;
+  GC: number;
+  GN: number;
+  heights: Float32Array;
+  biomes: Uint8Array;
+  moisture: Float32Array;
+  walkGrid: Uint8Array;
+  buildGrid: Uint8Array;
+  spawns: SpawnPoint[];
+  seepNodes: SeepNode[];
+  salvageNodes: SalvageNode[];
+  baseHeight: number;
+  theme: string;
+  preserveRoadElevation: boolean;
+  roadGridLines: number[] | null;
+  expansionHints: ExpansionHints;
+}
+
+export interface ProceduralMapOptions {
+  players?: number;
+  theme?: string;
+  resources?: string;
+  urbanDensity?: string;
+  waterLevel?: string;
+  seed?: number | string;
+  previewOnly?: boolean;
+}
+
+export interface ProceduralConfigSummary {
+  players: number;
+  theme: string;
+  resources: string;
+  urbanDensity: string;
+  waterLevel: string;
+  seed?: number;
+  archetype: string;
+  archetypeLabel: string;
+  spawnLayout: string;
+  roadTopology?: string;
+}
+
+export interface MapDataFields {
+  id: string;
+  seed: number;
+  theme: string;
+  isProcedural: boolean;
+  expansion: boolean;
+  wave2?: boolean;
+  terrainFeatures: Record<string, unknown>;
+  forceNight: boolean;
+  neonRain: boolean;
+  ionStormBias: unknown;
+  size: number;
+  tileSize: number;
+  worldSize: number;
+  heights: Float32Array;
+  cornerHeights: Float32Array;
+  baseCornerHeights: Float32Array;
+  craterDepth: Float32Array;
+  biomes: Uint8Array;
+  moisture: Float32Array;
+  walkGrid: Uint8Array;
+  buildGrid: Uint8Array;
+  tiles: Uint8Array;
+  seepNodes: SeepNode[];
+  seeps: SeepNode[];
+  salvageNodes: SalvageNode[];
+  initialCrystals: CrystalTile[];
+  props: MapProp[];
+  urbanDistricts: UrbanDistrict[];
+  spawns: SpawnPoint[];
+  proceduralConfig?: ProceduralConfigSummary;
+  relicSpawns?: MapFeatureAnchor[];
+  cacheSpawns?: MapFeatureAnchor[];
+  vaultSpawns?: MapFeatureAnchor[];
+  techLandmarks?: MapTechLandmarkAnchor[];
+  maglevRoute?: WorldTilePoint[];
+  waystations?: MapWaystationAnchor[];
+  bridges?: MapBridge[];
+  garrisons?: MapGarrisonAnchor[];
+  sacredSites?: MapHazardAnchor[];
+  collapsibleChokes?: MapChokeAnchor[];
+  stealthParks?: MapHazardAnchor[];
+  geoVents?: MapHazardAnchor[];
+  cryoLeaks?: MapHazardAnchor[];
+  streetTransformers?: MapHazardAnchor[];
+  scrapFields?: ScrapFieldSpec[];
+  _baseCornerR?: Float32Array;
+  _baseCornerG?: Float32Array;
+  _baseCornerB?: Float32Array;
+}
+
+export interface CraterBounds {
+  minTx: number;
+  maxTx: number;
+  minTz: number;
+  maxTz: number;
+}
+
+export interface FlattenCraterBounds extends CraterBounds {
+  minVx: number;
+  maxVx: number;
+  minVz: number;
+  maxVz: number;
+}
+
+export interface GameMapLike extends MapDataFields {
+  inBounds(tx: number, tz: number): boolean;
+  worldToTile(wx: number, wz: number): TilePoint;
+  tileToWorld(tx: number, tz: number): { x: number; z: number };
+  getHeightAtWorld(wx: number, wz: number): number;
+  getHeightAt(wx: number, wz: number): number;
+  getBiomeAtWorld(wx: number, wz: number): number;
+  sculptCrater(wx: number, wz: number, radius?: number, depth?: number): CraterBounds | null;
+  flattenCraterArea(tx: number, tz: number, w?: number, h?: number): FlattenCraterBounds | null;
+}
+
+export const PROC_RESOURCE_PRESETS: Record<string, { crystalMult: number; salvageCount: number }> = {
+  scarce: { crystalMult: 0.65, salvageCount: 2 },
+  standard: { crystalMult: 1.0, salvageCount: 4 },
+  rich: { crystalMult: 1.4, salvageCount: 5 },
+  abundant: { crystalMult: 1.85, salvageCount: 6 },
+};
+
+export const PROC_DENSITY_PRESETS: Record<string, number> = {
+  sparse: 0.48,
+  standard: 0.8,
+  dense: 1.08,
+};
+
+export const ARCHETYPES_BY_WATER: Record<string, Array<[string, string]>> = {
+  rivers: [
+    ['winding_river', 'Winding River'],
+    ['twin_braided', 'Twin Canals'],
+    ['delta_forks', 'Delta Forks'],
+    ['serpentine_canyon', 'Serpentine Canyon'],
+    ['central_lake', 'Central Basin Lake'],
+    ['cross_streams', 'Cross Streams'],
+  ],
+  islands: [
+    ['archipelago', 'Archipelago'],
+    ['atoll_ring', 'Atoll Ring'],
+    ['split_continents', 'Split Continents'],
+  ],
+  dry: [
+    ['highland_mesas', 'Highland Mesas'],
+    ['central_crater', 'Impact Crater'],
+    ['twin_ridges', 'Twin Ridges'],
+    ['rolling_dunes', 'Rolling Dunes'],
+    ['urban_tiered', 'Tiered Sector'],
+  ],
+};
+
+export const COLORED_URBAN_TYPES = new Set([
+  'megaTower',
+  'cyberSpire',
+  'habBlock',
+  'arcologyBlock',
+  'megaplexBlock',
+  'skylineCitadel',
+  'urbanCanopyBlock',
+  'industrialComplex',
+  'holoBillboard',
+  'neonSign',
+  'pyramidZiggurat',
+  'hexArcology',
+  'neonShantyStack',
+  'dataMonolith',
+  'domeConservatory',
+  'vertSignTower',
+  'refinerySiloBlock',
+  'cantileverPlaza',
+  'commsRelayTower',
+  'transitArcade',
+  'neoPagoda',
+  'holoMall',
+  'skybridgeTwin',
+  'ramenArcade',
+  'corpPyramid',
+  'neonBillboardStack',
+  'monorailGantry',
+  'serverVault',
+  'cyberFence',
+  'streetLamp',
+  'parkedCar',
+  // Wave 4 urban/infrastructure/bio-civic props
+  'coolingTowerTwin',
+  'solarConcentrator',
+  'plasmaSubstation',
+  'desalinationPlant',
+  'wasteIncinerator',
+  'cryoStorageSpheres',
+  'scrapRecyclerYard',
+  'cargoContainerYard',
+  'orbitalRailTerminal',
+  'droneHangarBay',
+  'automatedDockCrane',
+  'neonFuelDepot',
+  'highwayCloverleaf',
+  'freightSiloRow',
+  'hydroponicFarm',
+  'botanicalBiodome',
+  'verticalGreenhouse',
+  'sewageTreatmentBasin',
+  'waterTankGantry',
+  'civicArenaDome',
+  'nightMarketBazaar',
+  'holoMonument',
+  'modularClinicBlock',
+  'civicCourthousePlaza',
+  'radarDishArray',
+  'cyberParkFountain',
+  'transitHubPavilion',
+  'solarMarketCanopy',
+  // Wave 5 Neon Monolith illuminated city buildings
+  'neonCapsuleHotel',
+  'monorailStation',
+  'skyGardenTerrace',
+  'synthBroadcastSpire',
+  'holoArcadePlaza',
+  'orbitalLiftAnchor',
+  'substationRelayTower',
+  'cyberBazaarPavilion',
+]);
+
+export const STREET_FURNITURE_TYPES = new Set(['cyberFence', 'streetLamp', 'parkedCar']);
+
+export const MEGA_TOWERS = [
+  'megaTower',
+  'cyberSpire',
+  'skylineCitadel',
+  'corpPyramid',
+  'skybridgeTwin',
+  'pyramidZiggurat',
+  'hexArcology',
+  'vertSignTower',
+  'dataMonolith',
+  'neoPagoda',
+  'holoMall',
+  'cantileverPlaza',
+  'neonCapsuleHotel',
+  'synthBroadcastSpire',
+  'orbitalLiftAnchor',
+];
+
+export const MEGA_MID_BLOCKS = [
+  'arcologyBlock',
+  'megaplexBlock',
+  'urbanCanopyBlock',
+  'habBlock',
+  'neonShantyStack',
+  'serverVault',
+  'commsRelayTower',
+  'transitArcade',
+  'ramenArcade',
+  'monorailGantry',
+  'skyGardenTerrace',
+  'monorailStation',
+];
+
+export const MEGA_PLAZA_LANDMARKS = [
+  'orbitalRailTerminal',
+  'civicArenaDome',
+  'nightMarketBazaar',
+  'holoMonument',
+  'transitHubPavilion',
+  'holoArcadePlaza',
+  'cyberBazaarPavilion',
+];
+
+export const MEGA_STREET_ACCENTS = [
+  'streetLamp',
+  'streetLamp',
+  'parkedCar',
+  'cyberFence',
+  'neonBillboardStack',
+  'holoBillboard',
+  'neonSign',
+];
+
+export const INDUSTRIAL_PROPS = [
+  'coolingTowerTwin',
+  'cargoContainerYard',
+  'plasmaSubstation',
+  'desalinationPlant',
+  'wasteIncinerator',
+  'cryoStorageSpheres',
+  'scrapRecyclerYard',
+  'automatedDockCrane',
+  'neonFuelDepot',
+  'freightSiloRow',
+  'droneHangarBay',
+  'refinerySiloBlock',
+  'industrialComplex',
+  'substationRelayTower',
+  'orbitalLiftAnchor',
+  'monorailStation',
+];
+
+export const INDUSTRIAL_ACCENTS = ['pipeBridge', 'cyberCrateCluster', 'streetLamp', 'cyberFence', 'parkedCar'];
+
+export const BIO_CIVIC_PROPS = [
+  'hydroponicFarm',
+  'botanicalBiodome',
+  'verticalGreenhouse',
+  'solarConcentrator',
+  'waterTankGantry',
+  'sewageTreatmentBasin',
+  'modularClinicBlock',
+  'civicCourthousePlaza',
+  'cyberParkFountain',
+  'solarMarketCanopy',
+  'domeConservatory',
+  'skyGardenTerrace',
+  'treeCluster',
+  'bushMoss',
+];
+
+export const BIO_CIVIC_ACCENTS = [
+  'sporeFern',
+  'nightMarketBazaar',
+  'holoArcadePlaza',
+  'cyberBazaarPavilion',
+  'holoMonument',
+  'transitHubPavilion',
+  'streetLamp',
+  'cyberFence',
+];
+
+export const FRONTIER_OUTSKIRT_SPECS: Array<[string, string[], number, number]> = [
+  ['cargoContainerYard', ['baseRim', 'roadside', 'dirtScatter'], 22, 15.0],
+  ['droneHangarBay', ['baseRim', 'roadside', 'dirtScatter'], 16, 16.5],
+  ['plasmaSubstation', ['baseRim', 'roadside', 'dirtScatter'], 20, 15.0],
+  ['neonFuelDepot', ['baseRim', 'roadside', 'dirtScatter'], 18, 15.5],
+  ['coolingTowerTwin', ['riverbank', 'baseRim', 'dirtScatter'], 16, 16.5],
+  ['freightSiloRow', ['roadside', 'baseRim', 'dirtScatter'], 18, 15.5],
+  ['hydroponicFarm', ['riverbank', 'baseRim', 'dirtScatter'], 20, 15.0],
+  ['botanicalBiodome', ['riverbank', 'cliffRim', 'dirtScatter'], 16, 16.5],
+  ['verticalGreenhouse', ['baseRim', 'riverbank', 'dirtScatter'], 16, 16.0],
+  ['nightMarketBazaar', ['baseRim', 'roadside', 'dirtScatter'], 16, 16.5],
+  ['modularClinicBlock', ['baseRim', 'roadside', 'dirtScatter'], 14, 17.0],
+  ['transitHubPavilion', ['curb', 'roadside', 'baseRim'], 16, 16.0],
+  ['solarMarketCanopy', ['baseRim', 'roadside', 'dirtScatter'], 18, 15.5],
+  ['cyberParkFountain', ['baseRim', 'roadside', 'dirtScatter'], 14, 17.5],
+  ['holoMonument', ['baseRim', 'cliffRim', 'roadside'], 14, 18.0],
+  ['neonCapsuleHotel', ['curb', 'roadside', 'baseRim'], 14, 16.5],
+  ['monorailStation', ['roadside', 'curb', 'baseRim'], 12, 17.5],
+  ['skyGardenTerrace', ['riverbank', 'baseRim', 'cliffRim'], 12, 17.5],
+  ['synthBroadcastSpire', ['cliffRim', 'outerRidge', 'baseRim'], 14, 17.0],
+  ['holoArcadePlaza', ['curb', 'roadside', 'baseRim'], 14, 16.5],
+  ['orbitalLiftAnchor', ['cliffRim', 'baseRim', 'dirtScatter'], 10, 18.5],
+  ['substationRelayTower', ['roadside', 'baseRim', 'dirtScatter'], 16, 15.5],
+  ['cyberBazaarPavilion', ['curb', 'roadside', 'baseRim'], 16, 15.5],
+];
+
+export function normalizeSeed(raw: unknown, fallback = 1337): number {
+  if (raw === undefined || raw === null || raw === '') return fallback >>> 0;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.floor(raw) >>> 0;
+  const str = String(raw).trim();
+  if (!str) return fallback >>> 0;
+  const num = Number(str);
+  if (Number.isFinite(num)) return Math.floor(num) >>> 0;
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+export function hash2D(ix: number, iz: number, seed: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+export function valueNoise2D(x: number, z: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2D(ix, iz, seed);
+  const b = hash2D(ix + 1, iz, seed);
+  const c = hash2D(ix, iz + 1, seed);
+  const d = hash2D(ix + 1, iz + 1, seed);
+  return lerp(lerp(a, b, ux), lerp(c, d, ux), uz);
+}
+
+export function fbm2D(x: number, z: number, seed: number, octaves = 3): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += valueNoise2D(x * freq, z * freq, seed + i * 97) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.02;
+  }
+  return sum / (norm || 1);
+}
+
+export function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
+  const t = clamp(((px - ax) * dx + (pz - az) * dz) / lenSq, 0, 1);
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+export function paintDisk(
+  arr: Float32Array | Uint8Array,
+  cx: number,
+  cz: number,
+  radius: number,
+  val: number,
+  gridSize = MAP_SIZE
+): void {
+  const r2 = radius * radius;
+  const minX = Math.max(0, Math.floor(cx - radius));
+  const maxX = Math.min(gridSize - 1, Math.ceil(cx + radius));
+  const minZ = Math.max(0, Math.floor(cz - radius));
+  const maxZ = Math.min(gridSize - 1, Math.ceil(cz + radius));
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      const dx = tx - cx;
+      const dz = tz - cz;
+      if (dx * dx + dz * dz <= r2) {
+        arr[tz * gridSize + tx] = val;
+      }
+    }
+  }
+}
+
+export function hasAdjacentBiome(biomes: Uint8Array, tx: number, tz: number, targetBiome: number, radius = 1): boolean {
+  for (let dz = -radius; dz <= radius; dz++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      if (dx === 0 && dz === 0) continue;
+      const nx = tx + dx;
+      const nz = tz + dz;
+      if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
+      if (biomes[nz * MAP_SIZE + nx] === targetBiome) return true;
+    }
+  }
+  return false;
+}
+
+export function minDistToSpawns(tx: number, tz: number, spawns: readonly TilePoint[]): number {
+  let m = Infinity;
+  for (let i = 0; i < spawns.length; i++) {
+    const d = Math.hypot(tx - spawns[i].tx, tz - spawns[i].tz);
+    if (d < m) m = d;
+  }
+  return m;
+}
+
+export function getSpawnZoneBounds(spawn: TilePoint): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const minX = clamp(spawn.tx - 10, 2, MAP_SIZE - 3);
+  const maxX = clamp(spawn.tx + 10, 2, MAP_SIZE - 3);
+  const minZ = clamp(spawn.tz - 10, 2, MAP_SIZE - 3);
+  const maxZ = clamp(spawn.tz + 10, 2, MAP_SIZE - 3);
+  return { minX, maxX, minZ, maxZ };
+}
+
+export function isInsideSpawnBuildZone(tx: number, tz: number, spawns: readonly TilePoint[]): boolean {
+  for (let i = 0; i < spawns.length; i++) {
+    const b = getSpawnZoneBounds(spawns[i]);
+    if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
+  }
+  return false;
+}
+
+export function computeRegularSpawns(
+  players: number,
+  radius = 54,
+  angleOffsetDeg = 135,
+  gridSize = MAP_SIZE
+): SpawnPoint[] {
+  const cx = gridSize * 0.5;
+  const cz = gridSize * 0.5;
+  const toPoint = (deg: number): SpawnPoint => {
+    const rad = (deg * Math.PI) / 180;
+    return {
+      tx: clamp(Math.round(cx + Math.cos(rad) * radius), 16, gridSize - 17),
+      tz: clamp(Math.round(cz + Math.sin(rad) * radius), 16, gridSize - 17),
+    };
+  };
+  if (players === 2) {
+    return [toPoint(angleOffsetDeg), toPoint(angleOffsetDeg + 180)];
+  }
+  if (players === 3) {
+    return [toPoint(angleOffsetDeg), toPoint(angleOffsetDeg + 120), toPoint(angleOffsetDeg + 240)];
+  }
+  if (players === 4) {
+    return [
+      toPoint(angleOffsetDeg),
+      toPoint(angleOffsetDeg + 180),
+      toPoint(angleOffsetDeg + 90),
+      toPoint(angleOffsetDeg + 270),
+    ];
+  }
+  // 6 players: opposite pairs so Slot 0 vs Slot 1 is always symmetric
+  return [
+    toPoint(angleOffsetDeg),
+    toPoint(angleOffsetDeg + 180),
+    toPoint(angleOffsetDeg + 60),
+    toPoint(angleOffsetDeg + 240),
+    toPoint(angleOffsetDeg + 120),
+    toPoint(angleOffsetDeg + 300),
+  ];
+}
+
+export function computeStarterClusters(spawns: readonly TilePoint[], gridSize = MAP_SIZE): TilePoint[] {
+  const cx = gridSize * 0.5;
+  const cz = gridSize * 0.5;
+  const scale = gridSize / LEGACY_GEN_SIZE;
+  return spawns.map((s) => {
+    const dx = cx - s.tx;
+    const dz = cz - s.tz;
+    const len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len;
+    const uz = dz / len;
+    const px = -uz;
+    const pz = ux;
+    return {
+      tx: clamp(Math.round(s.tx + ux * (14.5 * scale) + px * (6.5 * scale)), 8, gridSize - 9),
+      tz: clamp(Math.round(s.tz + uz * (14.5 * scale) + pz * (6.5 * scale)), 8, gridSize - 9),
+    };
+  });
+}

@@ -937,7 +937,7 @@ test('Wave 5 buildings (8 finite models), Entity Stats Inspector API & 24-light 
   );
 
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.js'), 'utf8');
+  const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.ts'), 'utf8');
   assert.ok(/MAX_POINT_LIGHTS\s*=\s*24/.test(rendererSrc), 'Renderer must support MAX_POINT_LIGHTS = 24');
   assert.ok(/uPointLightPosRad\[24\]/.test(TERRAIN_CEL_FS), 'Shaders must declare 24 point lights');
 });
@@ -947,7 +947,7 @@ test('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config & Core Vault
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   const loadingCss = fs.readFileSync(path.join(rootDir, 'styles/loading.css'), 'utf8');
-  const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.js'), 'utf8');
+  const rendererSrc = fs.readFileSync(path.join(rootDir, 'src/engine/renderer.ts'), 'utf8');
 
   assert.ok(fs.existsSync(path.join(rootDir, 'assets/loading-bg.jpg')), 'assets/loading-bg.jpg must exist');
   assert.ok(

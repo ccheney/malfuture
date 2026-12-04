@@ -7,7 +7,7 @@
  * reward details in the bottom-left inspector card.
  */
 
-import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen } from '../engine/math.js';
+import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen, type Mat4Like } from '../engine/math.js';
 import { SALVAGE_RELAY_RATE, SALVAGE_RELAY_VTX_RATE, SALVAGE_INFLUENCE_RADIUS } from './config.js';
 import type { MapObjectDescription, MapObjectKind, MapObjectStub, SimulationLike } from './types.js';
 
@@ -411,7 +411,7 @@ export function pickMapObjectAtScreen(
   localTeam: number,
   sx: number,
   sy: number,
-  viewProj: ArrayLike<number> | null | undefined,
+  viewProj: Mat4Like | null | undefined,
   w: number,
   h: number,
   worldPos: WorldPickPos | null = null

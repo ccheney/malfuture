@@ -1,0 +1,177 @@
+/**
+ * Post-processing pipeline: half-res emissive bloom blur, screen-space ray-traced
+ * neon GI & bilateral denoiser, and final cel-ink Sobel composite pass.
+ */
+
+import type { RendererContext } from './programsAndBuffers.js';
+
+export const postProcessMethods = {
+  _drawBloomPass(this: RendererContext): void {
+    const gl = this.gl;
+    const b = this.bloom;
+    const gb = this.gbuffer;
+    const prog = this.programs.bloomBlur;
+    if (!b || !gb || !prog) return;
+    const u = prog._uniforms;
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gl.useProgram(prog);
+    gl.bindVertexArray(this.quad.vao);
+    gl.uniform2f(u.uTexelSize, 1 / b.width, 1 / b.height);
+
+    // Pass 1: Horizontal RT2 -> bloomA
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboA);
+    gl.viewport(0, 0, b.width, b.height);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gb.rt2);
+    gl.uniform1i(u.uTex, 0);
+    gl.uniform2f(u.uDirection, 1, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // Pass 2: Vertical bloomA -> bloomB
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboB);
+    gl.bindTexture(gl.TEXTURE_2D, b.texA);
+    gl.uniform2f(u.uDirection, 0, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // Pass 3 & 4: Soften wide glow radius
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboA);
+    gl.bindTexture(gl.TEXTURE_2D, b.texB);
+    gl.uniform2f(u.uDirection, 1.5, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboB);
+    gl.bindTexture(gl.TEXTURE_2D, b.texA);
+    gl.uniform2f(u.uDirection, 0, 1.5);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    this._stats.drawCalls += 4;
+    this._stats.triangles += 8;
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  },
+
+  _drawRayTracePass(this: RendererContext, time: number): void {
+    const gl = this.gl;
+    const rt = this.rtgi;
+    const gb = this.gbuffer;
+    const giProg = this.programs.rtGi;
+    const bProg = this.programs.rtBlur;
+    if (!rt || !gb || !giProg || !bProg) return;
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(this.quad.vao);
+
+    // Pass 1: Half-res Screen-Space Ray-Traced Neon GI & Reflections -> rt.fboA
+    const giU = giProg._uniforms;
+    gl.useProgram(giProg);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fboA);
+    gl.viewport(0, 0, rt.width, rt.height);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gb.rt0);
+    gl.uniform1i(giU.uColorTex, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, gb.rt1);
+    gl.uniform1i(giU.uNormalDepthIdTex, 1);
+
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, gb.rt2);
+    gl.uniform1i(giU.uEmissiveTex, 2);
+
+    if (giU.uResolution) gl.uniform2f(giU.uResolution, rt.width, rt.height);
+    if (giU.uTime) gl.uniform1f(giU.uTime, time);
+    if (giU.uWeatherNight) gl.uniform1f(giU.uWeatherNight, this._envUniforms.night);
+    if (giU.uWeatherWetness) gl.uniform1f(giU.uWeatherWetness, this._envUniforms.wetness);
+    if (giU.uWeatherSnow) gl.uniform1f(giU.uWeatherSnow, this._envUniforms.snow);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // Pass 2 & 3: Separable depth-aware bilateral denoiser (rt.texA -> rt.fboB -> rt.fboA)
+    const bU = bProg._uniforms;
+    gl.useProgram(bProg);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, gb.rt1);
+    gl.uniform1i(bU.uNormalDepthIdTex, 1);
+    gl.uniform2f(bU.uTexelSize, 1 / rt.width, 1 / rt.height);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fboB);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, rt.texA);
+    gl.uniform1i(bU.uTex, 0);
+    gl.uniform2f(bU.uDirection, 1, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fboA);
+    gl.bindTexture(gl.TEXTURE_2D, rt.texB);
+    gl.uniform2f(bU.uDirection, 0, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    this._stats.drawCalls += 3;
+    this._stats.triangles += 6;
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  },
+
+  _drawCompositePass(this: RendererContext): void {
+    const gl = this.gl;
+    const prog = this.programs.composite;
+    const gb = this.gbuffer;
+    const b = this.bloom;
+    if (!prog || !gb || !b) return;
+    const u = prog._uniforms;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+
+    gl.useProgram(prog);
+    gl.bindVertexArray(this.quad.vao);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gb.rt0);
+    gl.uniform1i(u.uColorTex, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, gb.rt1);
+    gl.uniform1i(u.uNormalDepthIdTex, 1);
+
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, b.texB);
+    gl.uniform1i(u.uBloomTex, 2);
+
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, gb.rt2);
+    gl.uniform1i(u.uEmissiveTex, 3);
+
+    if (this.rtgi && u.uRayTraceTex) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.rtgi.texA);
+      gl.uniform1i(u.uRayTraceTex, 4);
+    }
+
+    gl.uniform2f(u.uResolution, this.width, this.height);
+    gl.uniform3fv(u.uInkColor, this.inkColor);
+    gl.uniform1f(u.uBloomStrength, this.graphics.bloom ? 0.92 : 0.0);
+    if (u.uOutlineStrength) gl.uniform1f(u.uOutlineStrength, this.graphics.outlines ? 1.0 : 0.0);
+    if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
+    const rtActive = Boolean(this.graphics.rayTracing && !this.perfRelief?.disableRtGi);
+    if (u.uRayTraceStrength) gl.uniform1f(u.uRayTraceStrength, rtActive ? 1.0 : 0.0);
+    if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
+    if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
+    if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
+    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+    if (u.uHdrPeak) gl.uniform1f(u.uHdrPeak, this.hdrPeak ?? 2.6);
+    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    this._stats.drawCalls++;
+    this._stats.triangles += 2;
+    gl.bindVertexArray(null);
+  },
+};

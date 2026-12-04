@@ -1,0 +1,1180 @@
+/**
+ * Cortana-Style Faction Holo-Comms Portrait & Signal-Loss Defeat Controller (Issue #14).
+ * - Renders 5 faction-matched cyberpunk commander holograms inside `#holo-comms-panel`
+ *   with Web Audio `AnalyserNode` waveform reactivity (and animated fallback).
+ * - Supports `showTransmission(...)`, escalating Construction Yard damage interference
+ *   via `notifyYardDamage(hpRatio)`, and the ~2.2s CRT signal-loss + fade-to-black
+ *   defeat sequence via `playSignalLossDefeat(...)` with instant click/Space/Esc skip.
+ */
+
+import type { FactionId } from '../game/types.js';
+
+export type TransmissionSeverity = 'normal' | 'alert' | 'critical';
+
+export interface HoloFactionProfile {
+  id: FactionId;
+  callsign: string;
+  factionLabel: string;
+  primary: string;
+  secondary: string;
+  glow: string;
+  bgTint: string;
+}
+
+export interface TransmissionMeta {
+  title: string;
+  subtitle: string;
+  severity: TransmissionSeverity;
+  durationMs: number;
+}
+
+export interface HoloCommsAudioLike {
+  getVoiceAnalyser?: () => AnalyserNode | null;
+  getVoiceLevel?: () => number;
+  playStaticBurst?: (duration?: number, gain?: number) => boolean;
+  fadeOutForDefeat?: (durationSec?: number) => void;
+  resetMixAfterDefeat?: () => void;
+}
+
+export interface HoloCommsState {
+  active: boolean;
+  faction: FactionId;
+  title: string;
+  subtitle: string;
+  severity: TransmissionSeverity;
+  yardHpRatio: number;
+  glitchLevel: number;
+  defeatActive: boolean;
+}
+
+export interface HoloCommsOptions {
+  rootEl?: HTMLElement | null;
+  overlayEl?: HTMLElement | null;
+  audio?: HoloCommsAudioLike | null;
+  defaultFaction?: string;
+  onStateChange?: ((state: HoloCommsState) => void) | null;
+}
+
+export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfile>> = Object.freeze({
+  ironbloom: {
+    id: 'ironbloom',
+    callsign: 'FORGE-MARSHAL',
+    factionLabel: 'IRONBLOOM SYNDICATE',
+    primary: '#ff8a38',
+    secondary: '#ff3d2e',
+    glow: 'rgba(255, 138, 56, 0.42)',
+    bgTint: 'rgba(42, 16, 10, 0.84)',
+  },
+  glassbone: {
+    id: 'glassbone',
+    callsign: 'PRISM TACTICAL AI',
+    factionLabel: 'GLASSBONE COLLECTIVE',
+    primary: '#35d8ff',
+    secondary: '#f5c438',
+    glow: 'rgba(53, 216, 255, 0.45)',
+    bgTint: 'rgba(8, 28, 44, 0.84)',
+  },
+  chitin: {
+    id: 'chitin',
+    callsign: 'SWARM ORACLE',
+    factionLabel: 'CHITIN COVENANT',
+    primary: '#c842ff',
+    secondary: '#9eff38',
+    glow: 'rgba(200, 66, 255, 0.44)',
+    bgTint: 'rgba(28, 10, 40, 0.84)',
+  },
+  aurelia: {
+    id: 'aurelia',
+    callsign: 'ORBITAL DIRECTOR',
+    factionLabel: 'AURELIA DIRECTORATE',
+    primary: '#7ef9ff',
+    secondary: '#f6d465',
+    glow: 'rgba(126, 249, 255, 0.46)',
+    bgTint: 'rgba(14, 26, 46, 0.84)',
+  },
+  rustborn: {
+    id: 'rustborn',
+    callsign: 'SCRAPYARD OPERATOR',
+    factionLabel: 'RUSTBORN NOMADS',
+    primary: '#f59b2e',
+    secondary: '#ff5938',
+    glow: 'rgba(245, 155, 46, 0.42)',
+    bgTint: 'rgba(34, 20, 10, 0.84)',
+  },
+});
+
+export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> = Object.freeze({
+  voice_online: {
+    title: 'VOICE UPLINK ONLINE',
+    subtitle: 'On-device tactical speech ready.',
+    severity: 'normal',
+    durationMs: 2400,
+  },
+  voice_cmd_ack: {
+    title: 'ORDER CONFIRMED',
+    subtitle: 'Executing tactical directive.',
+    severity: 'normal',
+    durationMs: 1800,
+  },
+  voice_cmd_denied: {
+    title: 'UNABLE TO COMPLY',
+    subtitle: 'Insufficient resources or invalid target.',
+    severity: 'alert',
+    durationMs: 2200,
+  },
+  yard_under_attack: {
+    title: 'CONSTRUCTION YARD HIT',
+    subtitle: 'Core command hub under enemy fire!',
+    severity: 'alert',
+    durationMs: 3200,
+  },
+  yard_critical: {
+    title: 'YARD INTEGRITY CRITICAL',
+    subtitle: 'SIGNAL DEGRADING // DEFEND HQ!',
+    severity: 'critical',
+    durationMs: 3800,
+  },
+  yard_lost: {
+    title: 'COMMAND UPLINK LOST',
+    subtitle: 'Construction Yard destroyed.',
+    severity: 'critical',
+    durationMs: 2600,
+  },
+  under_attack: {
+    title: 'BASE UNDER ATTACK',
+    subtitle: 'Hostile contact within perimeter.',
+    severity: 'alert',
+    durationMs: 2800,
+  },
+  unit_under_attack: {
+    title: 'FORCES ENGAGED',
+    subtitle: 'Friendly units taking fire.',
+    severity: 'alert',
+    durationMs: 2400,
+  },
+  harvester_under_attack: {
+    title: 'HARVESTER UNDER FIRE',
+    subtitle: 'Escort resource collectors.',
+    severity: 'alert',
+    durationMs: 2600,
+  },
+  superweapon_ready: {
+    title: 'CATALYST READY',
+    subtitle: 'Orbital strike weapon charged.',
+    severity: 'normal',
+    durationMs: 2800,
+  },
+  orbital_warning: {
+    title: 'ORBITAL ALERT',
+    subtitle: 'Incoming orbital strike signature!',
+    severity: 'critical',
+    durationMs: 3000,
+  },
+  ion_storm: {
+    title: 'ION STORM SURGE',
+    subtitle: 'Atmospheric interference rising.',
+    severity: 'alert',
+    durationMs: 2800,
+  },
+  low_power: {
+    title: 'LOW GRID POWER',
+    subtitle: 'Construct additional Turbine Plants.',
+    severity: 'alert',
+    durationMs: 2600,
+  },
+  silos_full: {
+    title: 'SILOS AT CAPACITY',
+    subtitle: 'Build Crystal Silos to store Vitrix.',
+    severity: 'normal',
+    durationMs: 2400,
+  },
+  insufficient_funds: {
+    title: 'INSUFFICIENT CREDITS',
+    subtitle: 'Additional Vitrix required.',
+    severity: 'alert',
+    durationMs: 2000,
+  },
+  construction_complete: {
+    title: 'CONSTRUCTION COMPLETE',
+    subtitle: 'Structure online and operational.',
+    severity: 'normal',
+    durationMs: 2200,
+  },
+  unit_ready: {
+    title: 'UNIT DEPLOYED',
+    subtitle: 'Reinforcements reporting for duty.',
+    severity: 'normal',
+    durationMs: 2000,
+  },
+  research_complete: {
+    title: 'RESEARCH COMPLETE',
+    subtitle: 'Tech upgrade integrated.',
+    severity: 'normal',
+    durationMs: 2400,
+  },
+  enemy_detected: {
+    title: 'HOSTILE CONTACT',
+    subtitle: 'Enemy forces spotted on sensors.',
+    severity: 'alert',
+    durationMs: 2400,
+  },
+  relic_detected: {
+    title: 'RELIC SIGNATURE',
+    subtitle: 'Unclaimed Vitrix relic located.',
+    severity: 'normal',
+    durationMs: 2600,
+  },
+  relic_picked_up: {
+    title: 'RELIC SECURED',
+    subtitle: 'Escort carrier to Construction Yard.',
+    severity: 'normal',
+    durationMs: 2400,
+  },
+  relic_secured: {
+    title: 'RELIC SOCKETED',
+    subtitle: 'Singularity convergence advancing.',
+    severity: 'normal',
+    durationMs: 2600,
+  },
+  relic_stolen: {
+    title: 'RELIC STOLEN',
+    subtitle: 'Intercept hostile carrier!',
+    severity: 'critical',
+    durationMs: 3000,
+  },
+  enemy_relic: {
+    title: 'HOSTILE RELIC',
+    subtitle: 'Enemy squad advancing with relic!',
+    severity: 'alert',
+    durationMs: 2600,
+  },
+  enemy_relic_socketed: {
+    title: 'ENEMY CONVERGENCE',
+    subtitle: 'Rival faction socketed a relic!',
+    severity: 'critical',
+    durationMs: 3000,
+  },
+  relic_dropped: {
+    title: 'RELIC DROPPED',
+    subtitle: 'Relic exposed on the battlefield.',
+    severity: 'alert',
+    durationMs: 2400,
+  },
+  cache_recovered: {
+    title: 'CACHE RECOVERED',
+    subtitle: 'Supply vault resources credited.',
+    severity: 'normal',
+    durationMs: 2200,
+  },
+  tech_captured: {
+    title: 'TECH CAPTURED',
+    subtitle: 'Neutral facility secured.',
+    severity: 'normal',
+    durationMs: 2400,
+  },
+  relay_captured: {
+    title: 'RELAY CAPTURED',
+    subtitle: 'Tactical uplink expanded.',
+    severity: 'normal',
+    durationMs: 2200,
+  },
+  bridge_destroyed: {
+    title: 'BRIDGE COLLAPSED',
+    subtitle: 'Causeway crossing severed.',
+    severity: 'alert',
+    durationMs: 2600,
+  },
+});
+
+const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
+
+function normalizeFaction(faction: unknown, fallback: FactionId = 'ironbloom'): FactionId {
+  if (typeof faction === 'string') {
+    const key = faction.toLowerCase() as FactionId;
+    if (key in FACTION_HOLO_PROFILES) return key;
+  }
+  return fallback in FACTION_HOLO_PROFILES ? fallback : 'ironbloom';
+}
+
+export function getTransmissionMetaForCue(cue: unknown): TransmissionMeta {
+  if (!cue || typeof cue !== 'string') {
+    return { title: 'COMMAND TRANSMISSION', subtitle: '', severity: 'normal', durationMs: 2400 };
+  }
+  const key = cue.toLowerCase();
+  if (CUE_TRANSMISSION_META[key]) {
+    return CUE_TRANSMISSION_META[key];
+  }
+  return {
+    title: key.replaceAll('_', ' ').toUpperCase(),
+    subtitle: 'Tactical command channel.',
+    severity: 'normal',
+    durationMs: 2300,
+  };
+}
+
+export class HoloCommsController {
+  doc: Document | null;
+  rootEl: HTMLElement | null;
+  overlayEl: HTMLElement | null;
+  audio: HoloCommsAudioLike | null;
+  onStateChange: ((state: HoloCommsState) => void) | null;
+  faction: FactionId;
+  title: string;
+  subtitle: string;
+  severity: TransmissionSeverity;
+  active: boolean;
+  yardHpRatio: number;
+  private _lastHpRatio: number;
+  private _glitchLevel: number;
+  private _explosionFlash: number;
+  private _crtSquash: number;
+  private _phase: number;
+  private _hideTimer: ReturnType<typeof setTimeout> | null;
+  private _rafId: number | null;
+  private _lastFrameMs: number;
+  private _freqBuf: Uint8Array<ArrayBuffer> | null;
+  private _defeatActive: boolean;
+  private _defeatRafId: number | null;
+  private _defeatTimers: Array<ReturnType<typeof setTimeout>>;
+  private _defeatCleanup: (() => void) | null;
+  private _defeatCompleteCb: (() => void) | null;
+  canvas: HTMLCanvasElement | null;
+  ctx: CanvasRenderingContext2D | null;
+  titleEl: HTMLElement | null;
+  subtitleEl: HTMLElement | null;
+  factionEl: HTMLElement | null;
+  signalEl: HTMLElement | null;
+
+  constructor(options: HoloCommsOptions = {}) {
+    this.doc = typeof document !== 'undefined' ? document : null;
+    this.rootEl = options.rootEl ?? (this.doc ? this.doc.getElementById('holo-comms-panel') : null);
+    this.overlayEl = options.overlayEl ?? (this.doc ? this.doc.getElementById('defeat-signal-loss-overlay') : null);
+    this.audio = options.audio || null;
+    this.onStateChange = typeof options.onStateChange === 'function' ? options.onStateChange : null;
+
+    this.faction = normalizeFaction(options.defaultFaction || 'ironbloom');
+    this.title = '';
+    this.subtitle = '';
+    this.severity = 'normal';
+    this.active = false;
+    this.yardHpRatio = 1.0;
+    this._lastHpRatio = 1.0;
+    this._glitchLevel = 0; // 0 = clean, 1 = light, 2 = heavy, 3 = critical
+    this._explosionFlash = 0;
+    this._crtSquash = 0;
+    this._phase = 0;
+
+    this._hideTimer = null;
+    this._rafId = null;
+    this._lastFrameMs = 0;
+    this._freqBuf = null;
+
+    this._defeatActive = false;
+    this._defeatRafId = null;
+    this._defeatTimers = [];
+    this._defeatCleanup = null;
+    this._defeatCompleteCb = null;
+
+    this.canvas = null;
+    this.ctx = null;
+    this.titleEl = null;
+    this.subtitleEl = null;
+    this.factionEl = null;
+    this.signalEl = null;
+
+    this._bindDom();
+    this._applyFactionVars();
+  }
+
+  setAudioEngine(audio: HoloCommsAudioLike | null): void {
+    this.audio = audio || null;
+  }
+
+  _bindDom(): void {
+    if (!this.rootEl || !this.doc) return;
+    if (!this.rootEl.querySelector('canvas')) {
+      this.rootEl.innerHTML = `
+        <div class="holo-comms-frame">
+          <div class="holo-comms-viewport">
+            <canvas class="holo-comms-canvas" width="156" height="156" aria-hidden="true"></canvas>
+            <div class="holo-comms-scanlines" aria-hidden="true"></div>
+          </div>
+          <div class="holo-comms-meta">
+            <div class="holo-comms-header">
+              <span class="holo-comms-faction"></span>
+              <span class="holo-comms-signal">LINK OK</span>
+            </div>
+            <div class="holo-comms-title"></div>
+            <div class="holo-comms-subtitle"></div>
+          </div>
+        </div>
+      `;
+    }
+    this.canvas = (this.rootEl.querySelector('.holo-comms-canvas') ||
+      this.rootEl.querySelector('canvas')) as HTMLCanvasElement | null;
+    try {
+      this.ctx = this.canvas?.getContext?.('2d') || null;
+    } catch {
+      this.ctx = null;
+    }
+    this.titleEl = this.rootEl.querySelector('.holo-comms-title');
+    this.subtitleEl = this.rootEl.querySelector('.holo-comms-subtitle');
+    this.factionEl = this.rootEl.querySelector('.holo-comms-faction');
+    this.signalEl = this.rootEl.querySelector('.holo-comms-signal');
+  }
+
+  _applyFactionVars(): void {
+    if (!this.rootEl) return;
+    const prof = FACTION_HOLO_PROFILES[this.faction] || FACTION_HOLO_PROFILES.ironbloom;
+    this.rootEl.dataset.faction = prof.id;
+    this.rootEl.style?.setProperty?.('--holo-primary', prof.primary);
+    this.rootEl.style?.setProperty?.('--holo-secondary', prof.secondary);
+    this.rootEl.style?.setProperty?.('--holo-glow', prof.glow);
+    this.rootEl.style?.setProperty?.('--holo-bg', prof.bgTint);
+    if (this.factionEl) {
+      this.factionEl.textContent = prof.callsign;
+    }
+  }
+
+  _clearHideTimer(): void {
+    if (this._hideTimer !== null) {
+      clearTimeout(this._hideTimer);
+      this._hideTimer = null;
+    }
+  }
+
+  /**
+   * Open or update the holographic commander transmission card.
+   */
+  showTransmission({
+    faction,
+    title,
+    subtitle,
+    durationMs,
+    severity,
+    cue = null,
+  }: {
+    faction?: string;
+    title?: string;
+    subtitle?: string;
+    durationMs?: number;
+    severity?: TransmissionSeverity;
+    cue?: string | null;
+  } = {}): void {
+    if (this._defeatActive && severity !== 'critical') return;
+
+    const cueMeta = cue ? getTransmissionMetaForCue(cue) : null;
+    this.faction = normalizeFaction(faction || this.faction, this.faction);
+    this.title = title ?? cueMeta?.title ?? 'COMMAND UPLINK';
+    this.subtitle = subtitle ?? cueMeta?.subtitle ?? '';
+    this.severity = severity || cueMeta?.severity || 'normal';
+    const showMs = Math.max(400, Number(durationMs ?? cueMeta?.durationMs ?? 2500));
+
+    this._applyFactionVars();
+    this.active = true;
+
+    if (this.rootEl) {
+      this.rootEl.hidden = false;
+      this.rootEl.setAttribute?.('aria-hidden', 'false');
+      this.rootEl.dataset.severity = this.severity;
+      this.rootEl.classList?.add('is-active');
+      this.rootEl.classList?.toggle('is-severity-alert', this.severity === 'alert');
+      this.rootEl.classList?.toggle('is-severity-critical', this.severity === 'critical');
+    }
+    if (this.titleEl) this.titleEl.textContent = this.title;
+    if (this.subtitleEl) this.subtitleEl.textContent = this.subtitle;
+    this._syncSignalBadge();
+
+    this._clearHideTimer();
+    if (!this._defeatActive) {
+      this._hideTimer = setTimeout(() => {
+        this._hideTimer = null;
+        if (!this._defeatActive && this._glitchLevel < 2) {
+          this.hideTransmission();
+        } else if (!this._defeatActive && this._glitchLevel >= 2) {
+          // Keep damaged uplink visible briefly until yard stabilizes or recovers
+          this.hideTransmission();
+        }
+      }, showMs);
+    }
+
+    this._startLoop();
+    this.renderFrame(0.016);
+    this._emitState();
+  }
+
+  hideTransmission(): void {
+    this._clearHideTimer();
+    this.active = false;
+    if (this.rootEl) {
+      this.rootEl.classList?.remove('is-active', 'is-severity-alert', 'is-severity-critical');
+      this.rootEl.setAttribute?.('aria-hidden', 'true');
+    }
+    this._stopLoop();
+    this._emitState();
+  }
+
+  _syncSignalBadge(): void {
+    if (!this.signalEl) return;
+    if (this._glitchLevel >= 3) {
+      this.signalEl.textContent = 'SIGNAL CRITICAL';
+    } else if (this._glitchLevel === 2) {
+      this.signalEl.textContent = 'SIGNAL DEGRADING';
+    } else if (this._glitchLevel === 1) {
+      this.signalEl.textContent = 'INTERFERENCE';
+    } else {
+      this.signalEl.textContent = 'LINK OK';
+    }
+  }
+
+  /**
+   * Escalate holographic glitch, shake, and explosion interference based on Yard HP ratio.
+   */
+  notifyYardDamage(hpRatio: number, opts: { faction?: string; forceOpen?: boolean; durationMs?: number } = {}): void {
+    const ratio = clamp(Number.isFinite(hpRatio) ? hpRatio : 1.0, 0, 1);
+    const prev = this._lastHpRatio;
+    this.yardHpRatio = ratio;
+    if (ratio < prev - 0.01) {
+      this._explosionFlash = 1.0;
+    }
+    this._lastHpRatio = ratio;
+
+    let nextLevel = 0;
+    let signalState = 'nominal';
+    if (ratio <= 0.25) {
+      nextLevel = 3;
+      signalState = 'critical';
+    } else if (ratio <= 0.5) {
+      nextLevel = 2;
+      signalState = 'degraded';
+    } else if (ratio < 0.995) {
+      nextLevel = 1;
+      signalState = 'interference';
+    }
+    this._glitchLevel = nextLevel;
+
+    if (this.rootEl) {
+      this.rootEl.dataset.signal = signalState;
+      this.rootEl.classList?.toggle('is-glitch-light', nextLevel === 1);
+      this.rootEl.classList?.toggle('is-glitch-heavy', nextLevel >= 2);
+      this.rootEl.classList?.toggle('is-critical', nextLevel >= 3);
+    }
+    this._syncSignalBadge();
+
+    if (nextLevel > 0 && opts.forceOpen !== false && !this._defeatActive) {
+      const title =
+        nextLevel >= 3 ? 'YARD INTEGRITY CRITICAL' : nextLevel === 2 ? 'YARD TAKING HEAVY FIRE' : 'PERIMETER IMPACT';
+      const subtitle =
+        nextLevel >= 3
+          ? 'SIGNAL DEGRADING // DEFEND CONSTRUCTION YARD'
+          : nextLevel === 2
+            ? 'Structural armor below 50%!'
+            : 'Construction Yard under attack.';
+      this.showTransmission({
+        faction: opts.faction || this.faction,
+        title,
+        subtitle,
+        durationMs: opts.durationMs ?? (nextLevel >= 3 ? 3600 : 2800),
+        severity: nextLevel >= 3 ? 'critical' : 'alert',
+      });
+    } else {
+      this._emitState();
+    }
+  }
+
+  clearYardDamage(): void {
+    this.yardHpRatio = 1.0;
+    this._lastHpRatio = 1.0;
+    this._glitchLevel = 0;
+    this._explosionFlash = 0;
+    if (this.rootEl) {
+      this.rootEl.dataset.signal = 'nominal';
+      this.rootEl.classList?.remove('is-glitch-light', 'is-glitch-heavy', 'is-critical');
+    }
+    this._syncSignalBadge();
+    this._emitState();
+  }
+
+  /**
+   * Run the ~2.2s Yard-destruction signal cut + static snow + fade-to-black sequence
+   * before opening `#endgame-dialog`. Supports instant skip via click, Space, or Escape.
+   */
+  playSignalLossDefeat({
+    faction,
+    overlayEl = null,
+    onComplete = null,
+    durationMs = 2200,
+  }: {
+    faction?: string;
+    overlayEl?: HTMLElement | null;
+    onComplete?: (() => void) | null;
+    durationMs?: number;
+  } = {}): void {
+    if (this._defeatActive) return;
+    this._defeatActive = true;
+    this._clearHideTimer();
+
+    const targetOverlay =
+      overlayEl ||
+      this.overlayEl ||
+      this.doc?.getElementById('defeat-signal-loss-overlay') ||
+      this.doc?.getElementById('cinematic-fade-overlay') ||
+      null;
+    this.overlayEl = targetOverlay;
+    this._defeatCompleteCb = typeof onComplete === 'function' ? onComplete : null;
+
+    if (faction) {
+      this.faction = normalizeFaction(faction, this.faction);
+    }
+    this._glitchLevel = 3;
+    this._explosionFlash = 1.0;
+    this._crtSquash = 0;
+
+    if (this.rootEl) {
+      this.rootEl.dataset.signal = 'lost';
+      this.rootEl.classList?.add('is-active', 'is-glitch-heavy', 'is-critical', 'is-signal-cut');
+    }
+    this.showTransmission({
+      faction: this.faction,
+      title: 'CRITICAL FAILURE',
+      subtitle: 'COMMAND UPLINK LOST',
+      durationMs: durationMs + 500,
+      severity: 'critical',
+    });
+
+    this.audio?.playStaticBurst?.(0.85, 0.52);
+    this.audio?.fadeOutForDefeat?.(durationMs / 1000);
+
+    let staticCanvas: HTMLCanvasElement | null = null;
+    let staticCtx: CanvasRenderingContext2D | null = null;
+    let statusLabel: HTMLElement | null = null;
+    if (targetOverlay) {
+      if (!targetOverlay.querySelector('canvas') && !targetOverlay.querySelector('.defeat-signal-label')) {
+        targetOverlay.innerHTML = `
+          <canvas class="defeat-static-canvas" width="320" height="180" aria-hidden="true"></canvas>
+          <div class="defeat-signal-hud">
+            <div class="defeat-signal-label">CRITICAL FAILURE // COMMAND UPLINK LOST</div>
+            <div class="defeat-skip-hint">Click or press [Space] / [Esc] to continue</div>
+          </div>
+        `;
+      }
+      staticCanvas = (targetOverlay.querySelector('.defeat-static-canvas') ||
+        targetOverlay.querySelector('canvas')) as HTMLCanvasElement | null;
+      try {
+        staticCtx = staticCanvas?.getContext?.('2d') || null;
+      } catch {
+        staticCtx = null;
+      }
+      statusLabel = targetOverlay.querySelector('.defeat-signal-label');
+      if (statusLabel) {
+        statusLabel.textContent = 'CRITICAL FAILURE // COMMAND UPLINK LOST';
+      }
+      targetOverlay.hidden = false;
+      targetOverlay.setAttribute?.('aria-hidden', 'false');
+      targetOverlay.classList?.add('is-active', 'is-signal-loss');
+      targetOverlay.classList?.remove('is-fading-black');
+    }
+
+    const totalMs = Math.max(400, Number(durationMs) || 2200);
+    const tCut = Math.round(totalMs * 0.38);
+    const tFade = Math.round(totalMs * 0.68);
+
+    const finishDefeat = () => {
+      if (!this._defeatActive) return;
+      this._cleanupDefeatRuntime();
+      this._defeatActive = false;
+      this.hideTransmission();
+      if (targetOverlay) {
+        targetOverlay.classList?.add('is-fading-black');
+      }
+      const cb = this._defeatCompleteCb;
+      this._defeatCompleteCb = null;
+      cb?.();
+      this._emitState();
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.code === 'Space' || ev.code === 'Escape' || ev.key === ' ') {
+        ev.preventDefault?.();
+        finishDefeat();
+      }
+    };
+    const onPointerSkip = () => {
+      finishDefeat();
+    };
+
+    if (this.doc) {
+      this.doc.addEventListener('keydown', onKeyDown, true);
+      targetOverlay?.addEventListener?.('click', onPointerSkip);
+    }
+
+    // Drive CRT static snow and squash transition
+    const startMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const tickStatic = () => {
+      if (!this._defeatActive) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const elapsed = now - startMs;
+      const p = clamp(elapsed / totalMs, 0, 1);
+      if (p > 0.35) {
+        this._crtSquash = clamp((p - 0.35) / 0.32, 0, 1);
+      }
+      if (staticCtx && staticCanvas) {
+        this._drawStaticSnow(staticCtx, staticCanvas.width || 320, staticCanvas.height || 180, p);
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        this._defeatRafId = requestAnimationFrame(tickStatic);
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      this._defeatRafId = requestAnimationFrame(tickStatic);
+    }
+
+    this._defeatTimers.push(
+      setTimeout(() => {
+        if (!this._defeatActive) return;
+        this._crtSquash = 1;
+        this.audio?.playStaticBurst?.(0.55, 0.38);
+        if (targetOverlay) {
+          targetOverlay.classList?.add('is-static-burst');
+        }
+        if (statusLabel) {
+          statusLabel.textContent = 'NO SIGNAL';
+        }
+      }, tCut),
+      setTimeout(() => {
+        if (!this._defeatActive) return;
+        if (targetOverlay) {
+          targetOverlay.classList?.add('is-fading-black');
+        }
+      }, tFade),
+      setTimeout(finishDefeat, totalMs)
+    );
+
+    this._defeatCleanup = () => {
+      if (this.doc) {
+        this.doc.removeEventListener('keydown', onKeyDown, true);
+      }
+      targetOverlay?.removeEventListener?.('click', onPointerSkip);
+      for (const id of this._defeatTimers) {
+        clearTimeout(id);
+      }
+      this._defeatTimers = [];
+      if (this._defeatRafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this._defeatRafId);
+        this._defeatRafId = null;
+      }
+    };
+
+    this._emitState();
+  }
+
+  skipSignalLossDefeat(): void {
+    if (!this._defeatActive) return;
+    const overlay = this.overlayEl;
+    const cb = this._defeatCompleteCb;
+    this._cleanupDefeatRuntime();
+    this._defeatActive = false;
+    this._defeatCompleteCb = null;
+    this.hideTransmission();
+    if (overlay) {
+      overlay.classList?.add('is-fading-black');
+    }
+    cb?.();
+    this._emitState();
+  }
+
+  resetDefeatOverlay(): void {
+    this._cleanupDefeatRuntime();
+    this._defeatActive = false;
+    this._defeatCompleteCb = null;
+    this._crtSquash = 0;
+    this.clearYardDamage();
+    this.rootEl?.classList?.remove('is-signal-cut');
+    if (this.overlayEl) {
+      this.overlayEl.classList?.remove('is-active', 'is-signal-loss', 'is-static-burst', 'is-fading-black');
+      this.overlayEl.setAttribute?.('aria-hidden', 'true');
+      this.overlayEl.hidden = true;
+    }
+    this.audio?.resetMixAfterDefeat?.();
+    this._emitState();
+  }
+
+  _cleanupDefeatRuntime(): void {
+    if (this._defeatCleanup) {
+      this._defeatCleanup();
+      this._defeatCleanup = null;
+    }
+  }
+
+  _startLoop(): void {
+    if (this._rafId !== null || typeof requestAnimationFrame !== 'function') return;
+    this._lastFrameMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const step = (now: number) => {
+      this._rafId = null;
+      if (!this.active && !this._defeatActive) return;
+      const dt = clamp((now - this._lastFrameMs) * 0.001, 0.001, 0.1);
+      this._lastFrameMs = now;
+      this.renderFrame(dt);
+      if (this.active || this._defeatActive) {
+        this._rafId = requestAnimationFrame(step);
+      }
+    };
+    this._rafId = requestAnimationFrame(step);
+  }
+
+  _stopLoop(): void {
+    if (this._rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+  }
+
+  _sampleAudioSpectrum(t: number): { bins: Float32Array; level: number } {
+    const analyser = this.audio?.getVoiceAnalyser?.() || null;
+    const bins = 36;
+    const out = new Float32Array(bins);
+    let level = 0;
+
+    if (analyser && typeof analyser.getByteFrequencyData === 'function') {
+      const len = analyser.frequencyBinCount || 128;
+      if (!this._freqBuf || this._freqBuf.length !== len) {
+        this._freqBuf = new Uint8Array(len);
+      }
+      try {
+        analyser.getByteFrequencyData(this._freqBuf);
+        const step = Math.max(1, Math.floor((len * 0.65) / bins));
+        let acc = 0;
+        for (let i = 0; i < bins; i++) {
+          const val = (this._freqBuf[Math.min(len - 1, i * step)] || 0) / 255;
+          out[i] = val;
+          acc += val;
+        }
+        level = clamp((acc / bins) * 1.8, 0, 1);
+      } catch {
+        level = 0;
+      }
+    }
+
+    // Smooth animated fallback when AudioContext / Analyser is silent or unavailable
+    if (level < 0.03 && this.active) {
+      const speechPulse = 0.22 + 0.2 * Math.max(0, Math.sin(t * 7.2)) + 0.14 * Math.max(0, Math.sin(t * 13.7 + 1.1));
+      for (let i = 0; i < bins; i++) {
+        const wave = 0.5 + 0.5 * Math.sin(t * 9.5 + i * 0.55) * Math.cos(t * 4.3 - i * 0.28);
+        out[i] = clamp(speechPulse * (0.45 + 0.55 * wave), 0.04, 0.92);
+      }
+      level = clamp(speechPulse, 0.15, 0.75);
+    }
+
+    return { bins: out, level };
+  }
+
+  renderFrame(dt = 0.016): void {
+    this._phase += dt;
+    if (this._explosionFlash > 0) {
+      this._explosionFlash = Math.max(0, this._explosionFlash - dt * 2.4);
+    }
+
+    const ctx = this.ctx;
+    const canvas = this.canvas;
+    if (!ctx || !canvas) return;
+
+    const w = canvas.width || 156;
+    const h = canvas.height || 156;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const t = this._phase;
+    const prof = FACTION_HOLO_PROFILES[this.faction] || FACTION_HOLO_PROFILES.ironbloom;
+    const { bins, level } = this._sampleAudioSpectrum(t);
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle radial backdrop glow
+    const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.52);
+    bgGrad.addColorStop(0, prof.glow);
+    bgGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // CRT squash transform during final signal-loss collapse
+    const squashY = this._crtSquash > 0 ? Math.max(0.03, 1 - this._crtSquash * 0.97) : 1;
+    const shakeAmp = this._glitchLevel >= 3 ? 3.8 : this._glitchLevel === 2 ? 2.1 : this._glitchLevel === 1 ? 0.9 : 0;
+    const jitterX = shakeAmp > 0 ? (Math.sin(t * 53) + Math.cos(t * 37)) * 0.5 * shakeAmp : 0;
+    const jitterY = Math.sin(t * 2.2) * 2.2 + (shakeAmp > 0 ? Math.sin(t * 61) * 0.45 * shakeAmp : 0);
+
+    ctx.save();
+    ctx.translate(cx + jitterX, cy + jitterY);
+    ctx.scale(1 + this._crtSquash * 0.22, squashY);
+
+    // Audio-reactive waveform ring
+    const baseRadius = Math.min(w, h) * 0.36;
+    ctx.beginPath();
+    for (let i = 0; i <= bins.length; i++) {
+      const idx = i % bins.length;
+      const angle = (idx / bins.length) * Math.PI * 2 - Math.PI * 0.5;
+      const amp = bins[idx] * (8 + level * 9);
+      const r = baseRadius + amp;
+      const px = Math.cos(angle) * r;
+      const py = Math.sin(angle) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = prof.primary;
+    ctx.lineWidth = 1.6 + level * 1.4;
+    ctx.stroke();
+
+    // Inner counter-rotating dashed orbital reticle
+    ctx.save();
+    ctx.rotate(t * 0.45);
+    ctx.strokeStyle = prof.secondary;
+    ctx.globalAlpha = 0.55 + level * 0.3;
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([7, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, baseRadius - 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Draw faction-matched cyberpunk commander silhouette
+    this._drawFactionCommander(ctx, prof, baseRadius * 0.78, t, level);
+
+    ctx.restore();
+
+    // Horizontal scanlines
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    for (let y = 0; y < h; y += 3) {
+      ctx.fillRect(0, y, w, 1);
+    }
+    ctx.restore();
+
+    // Chromatic glitch slices & explosion flash when Yard is damaged
+    if (this._glitchLevel > 0) {
+      const sliceCount = this._glitchLevel * 3;
+      for (let i = 0; i < sliceCount; i++) {
+        const sy = Math.floor(((Math.sin(t * 23 + i * 7.3) * 0.5 + 0.5) * h) % h);
+        const sh = 2 + (i % 4);
+        const sx = Math.sin(t * 47 + i * 11.1) * (6 + this._glitchLevel * 6);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 50, 70, 0.28)' : 'rgba(60, 245, 255, 0.26)';
+        ctx.fillRect(Math.max(0, sx), sy, w - Math.abs(sx), sh);
+      }
+    }
+
+    if (this._explosionFlash > 0.01) {
+      const flashGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, w * 0.55);
+      flashGrad.addColorStop(0, `rgba(255, 235, 180, ${this._explosionFlash * 0.68})`);
+      flashGrad.addColorStop(0.5, `rgba(255, 90, 35, ${this._explosionFlash * 0.35})`);
+      flashGrad.addColorStop(1, 'rgba(255, 40, 20, 0)');
+      ctx.fillStyle = flashGrad;
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+
+  _drawFactionCommander(
+    ctx: CanvasRenderingContext2D,
+    prof: HoloFactionProfile,
+    r: number,
+    t: number,
+    level: number
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = prof.primary;
+    ctx.fillStyle = prof.bgTint;
+    ctx.lineWidth = 1.8;
+
+    const pulse = 0.72 + level * 0.28;
+    const fac = prof.id;
+
+    // Shoulders / armored bust silhouette
+    ctx.beginPath();
+    if (fac === 'ironbloom') {
+      ctx.moveTo(-r * 0.92, r * 0.92);
+      ctx.lineTo(-r * 0.78, r * 0.34);
+      ctx.lineTo(-r * 0.42, r * 0.22);
+      ctx.lineTo(0, r * 0.34);
+      ctx.lineTo(r * 0.42, r * 0.22);
+      ctx.lineTo(r * 0.78, r * 0.34);
+      ctx.lineTo(r * 0.92, r * 0.92);
+    } else if (fac === 'chitin') {
+      ctx.moveTo(-r * 0.85, r * 0.92);
+      ctx.quadraticCurveTo(-r * 0.74, r * 0.36, -r * 0.3, r * 0.24);
+      ctx.lineTo(0, r * 0.38);
+      ctx.lineTo(r * 0.3, r * 0.24);
+      ctx.quadraticCurveTo(r * 0.74, r * 0.36, r * 0.85, r * 0.92);
+    } else if (fac === 'rustborn') {
+      ctx.moveTo(-r * 0.9, r * 0.92);
+      ctx.lineTo(-r * 0.75, r * 0.28);
+      ctx.lineTo(-r * 0.36, r * 0.28);
+      ctx.lineTo(0, r * 0.36);
+      ctx.lineTo(r * 0.46, r * 0.18);
+      ctx.lineTo(r * 0.86, r * 0.42);
+      ctx.lineTo(r * 0.88, r * 0.92);
+    } else {
+      ctx.moveTo(-r * 0.78, r * 0.92);
+      ctx.lineTo(-r * 0.56, r * 0.34);
+      ctx.lineTo(-r * 0.28, r * 0.22);
+      ctx.lineTo(0, r * 0.35);
+      ctx.lineTo(r * 0.28, r * 0.22);
+      ctx.lineTo(r * 0.56, r * 0.34);
+      ctx.lineTo(r * 0.78, r * 0.92);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Head / helm geometry
+    ctx.beginPath();
+    if (fac === 'ironbloom') {
+      // Heavy angular forge-helm
+      ctx.moveTo(-r * 0.34, -r * 0.48);
+      ctx.lineTo(r * 0.34, -r * 0.48);
+      ctx.lineTo(r * 0.42, -r * 0.06);
+      ctx.lineTo(r * 0.24, r * 0.24);
+      ctx.lineTo(-r * 0.24, r * 0.24);
+      ctx.lineTo(-r * 0.42, -r * 0.06);
+    } else if (fac === 'glassbone') {
+      // Faceted prism AI diamond head
+      ctx.moveTo(0, -r * 0.64);
+      ctx.lineTo(r * 0.36, -r * 0.14);
+      ctx.lineTo(r * 0.22, r * 0.26);
+      ctx.lineTo(-r * 0.22, r * 0.26);
+      ctx.lineTo(-r * 0.36, -r * 0.14);
+    } else if (fac === 'chitin') {
+      // Bio-neural oracle carapace & crest
+      ctx.moveTo(0, -r * 0.66);
+      ctx.quadraticCurveTo(r * 0.44, -r * 0.32, r * 0.28, r * 0.22);
+      ctx.lineTo(0, r * 0.32);
+      ctx.lineTo(-r * 0.28, r * 0.22);
+      ctx.quadraticCurveTo(-r * 0.44, -r * 0.32, 0, -r * 0.66);
+    } else if (fac === 'aurelia') {
+      // Executive orbital crown + visor
+      ctx.moveTo(-r * 0.28, -r * 0.54);
+      ctx.lineTo(0, -r * 0.66);
+      ctx.lineTo(r * 0.28, -r * 0.54);
+      ctx.lineTo(r * 0.34, -r * 0.08);
+      ctx.lineTo(r * 0.18, r * 0.25);
+      ctx.lineTo(-r * 0.18, r * 0.25);
+      ctx.lineTo(-r * 0.34, -r * 0.08);
+    } else {
+      // Rustborn wasteland cowl + antenna
+      ctx.moveTo(-r * 0.32, -r * 0.5);
+      ctx.lineTo(r * 0.28, -r * 0.54);
+      ctx.lineTo(r * 0.36, -r * 0.04);
+      ctx.lineTo(r * 0.2, r * 0.24);
+      ctx.lineTo(-r * 0.22, r * 0.24);
+      ctx.lineTo(-r * 0.36, -r * 0.06);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing visor / eyes / faction crest details
+    ctx.save();
+    ctx.fillStyle = prof.secondary;
+    ctx.strokeStyle = prof.secondary;
+    ctx.globalAlpha = pulse;
+
+    if (fac === 'ironbloom') {
+      ctx.fillRect(-r * 0.28, -r * 0.18, r * 0.56, r * 0.11);
+      // Voice modulator grille
+      for (let i = -2; i <= 2; i++) {
+        ctx.fillRect(i * r * 0.08 - 1.5, r * 0.04, 3, r * 0.1 + level * 4);
+      }
+    } else if (fac === 'glassbone') {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.28, -r * 0.14);
+      ctx.lineTo(0, -r * 0.22);
+      ctx.lineTo(r * 0.28, -r * 0.14);
+      ctx.lineTo(0, -r * 0.04);
+      ctx.closePath();
+      ctx.fill();
+    } else if (fac === 'chitin') {
+      // Tri-optic swarm cluster + neural tendrils
+      for (const [ex, ey, er] of [
+        [-r * 0.15, -r * 0.14, 3.2],
+        [r * 0.15, -r * 0.14, 3.2],
+        [0, -r * 0.28, 2.4],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(ex, ey, er, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.24, -r * 0.44);
+      ctx.quadraticCurveTo(-r * 0.45, -r * 0.72, -r * 0.32, -r * 0.85 + Math.sin(t * 4) * 3);
+      ctx.moveTo(r * 0.24, -r * 0.44);
+      ctx.quadraticCurveTo(r * 0.45, -r * 0.72, r * 0.32, -r * 0.85 + Math.cos(t * 4) * 3);
+      ctx.stroke();
+    } else if (fac === 'aurelia') {
+      // Sleek gold/cyan executive visor + orbital halo arc
+      ctx.fillRect(-r * 0.26, -r * 0.18, r * 0.52, r * 0.08);
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.48, r * 0.42, r * 0.12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // Asymmetric wasteland optics + bent shoulder antenna
+      ctx.beginPath();
+      ctx.arc(-r * 0.14, -r * 0.14, r * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(r * 0.04, -r * 0.19, r * 0.22, r * 0.09);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.38, r * 0.2);
+      ctx.lineTo(r * 0.52, -r * 0.68);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+
+  _drawStaticSnow(ctx: CanvasRenderingContext2D, w: number, h: number, progress: number): void {
+    ctx.clearRect(0, 0, w, h);
+    const fadeAlpha = progress > 0.68 ? clamp(1 - (progress - 0.68) / 0.32, 0, 1) : 1;
+    ctx.fillStyle = `rgba(4, 6, 10, ${0.75 + (1 - fadeAlpha) * 0.25})`;
+    ctx.fillRect(0, 0, w, h);
+
+    if (fadeAlpha <= 0.02) return;
+    const cols = 48;
+    const rows = 28;
+    const cw = w / cols;
+    const ch = h / rows;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (Math.random() > 0.48) {
+          const lum = Math.floor(80 + Math.random() * 175);
+          ctx.fillStyle = `rgba(${lum}, ${lum}, ${Math.min(255, lum + 15)}, ${0.38 * fadeAlpha})`;
+          ctx.fillRect(x * cw, y * ch, cw, ch);
+        }
+      }
+    }
+    // Horizontal CRT collapse line during static burst
+    if (progress > 0.35 && progress < 0.72) {
+      ctx.fillStyle = `rgba(180, 245, 255, ${0.8 * fadeAlpha})`;
+      ctx.fillRect(0, h * 0.5 - 1.5, w, 3);
+    }
+  }
+
+  _emitState(): void {
+    this.onStateChange?.(this.getState());
+  }
+
+  getState(): HoloCommsState {
+    return {
+      active: this.active,
+      faction: this.faction,
+      title: this.title,
+      subtitle: this.subtitle,
+      severity: this.severity,
+      yardHpRatio: this.yardHpRatio,
+      glitchLevel: this._glitchLevel,
+      defeatActive: this._defeatActive,
+    };
+  }
+
+  destroy(): void {
+    this._clearHideTimer();
+    this._stopLoop();
+    this._cleanupDefeatRuntime();
+    this._defeatActive = false;
+    this._defeatCompleteCb = null;
+  }
+}

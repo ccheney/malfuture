@@ -1,0 +1,1216 @@
+/**
+ * ComicRenderer — Zero-dependency WebGL2 MRT + Shadow Map + Bloom + Sobel Ink Pipeline.
+ *
+ * G-Buffer Layout:
+ *   RT0 (RGBA8)                    : 3-step cel-shaded albedo + cross-hatching + 2048 shadow PCF + 24 point lights + Fog of War
+ *   RT1 (RGBA16F or RGBA8 fallback): View normal (N.xy * 0.5 + 0.5), linear depth (dist/160), objectId
+ *   RT2 (RGBA8)                    : Selective emissive glow (crystals, neon, beacons, obelisks, acid seeps)
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, Mat4, Vec3 } from './math.js';
+import { PALETTE } from '../assets/palette.js';
+import { BUILDINGS, UNITS } from '../game/config.js';
+import { buildTerrainMesh } from '../game/mapGen.js';
+import {
+  VERTEX_STRIDE_FLOATS,
+  createGL,
+  uploadMesh,
+  destroyMesh,
+  createDynamicBuffer,
+  createFullscreenQuad,
+  createTexture2D,
+  getShaderRegistry,
+  invalidateShaderRegistry,
+  releaseProgram,
+  compileProgramsAsync,
+  detectDisplayColorCaps,
+  watchDisplayColorCaps,
+  configureHdrDrawingBuffer,
+  type DisplayColorCaps,
+  type HdrBufferConfig,
+  type CompileProgramsAsyncOptions,
+} from './gl.js';
+import { createProceduralTextures, createMapDataTexture } from './proceduralTextures.js';
+import { ExpansionRenderer } from './expansionRenderer.js';
+import { Wave2Renderer } from './wave2Renderer.js';
+import { HtmlSignageAtlas, type SignageState } from './htmlSignageAtlas.js';
+import {
+  getRendererProgramSpecs,
+  createRendererPrograms,
+  programsAndBuffersMethods,
+  type RendererProgramMap,
+  type ModelLibraryLike,
+  type RenderMapLike,
+  type RenderSimulationLike,
+  type RenderUiStateLike,
+  type RenderStats,
+  type GraphicsOptions,
+  type PerfReliefOptions,
+  type CameraLike,
+  type GBufferTargets,
+  type PingPongTargets,
+  type CullBounds,
+  type EnvUniforms,
+  type PropInstanceLike,
+  type PropBatch,
+  type AmbientBatches,
+  type DebrisBatches,
+  type PooledParticle,
+  type UploadedMeshLike,
+  type ModelPartLike,
+  type ProgramLike,
+  type FullscreenQuadLike,
+  type DynamicBufferLike,
+  type ProceduralTexturesLike,
+} from './render/programsAndBuffers.js';
+import { lightingMethods } from './render/lighting.js';
+import { terrainPassMethods } from './render/terrainPass.js';
+import { instancedBatchesMethods } from './render/instancedBatches.js';
+import { entityPassMethods } from './render/entityPass.js';
+import { placementOverlayMethods } from './render/placementOverlay.js';
+import { blastParticleMethods } from './render/blastParticles.js';
+import { particlePoolMethods } from './render/particlePool.js';
+import { fxPrimitivesMethods } from './render/fxPrimitives.js';
+import { fxDronesAndTrafficMethods } from './render/fxDronesAndTraffic.js';
+import { fxPassMethods } from './render/fxPass.js';
+import { postProcessMethods } from './render/postProcess.js';
+import { iconBakerMethods } from './render/iconBaker.js';
+import { SignagePass } from './render/signagePass.js';
+
+export interface ComicRendererOptions extends CompileProgramsAsyncOptions {
+  hdrEnabled?: boolean;
+  hdrPeak?: number;
+  liveSignageEnabled?: boolean;
+  deferShaders?: boolean;
+  deferPrograms?: boolean;
+}
+
+export interface GraphicsOptionsInput extends GraphicsOptions {
+  liveSignage?: boolean;
+  hdrEnabled?: boolean;
+}
+
+export interface RenderCameraLike extends CameraLike {
+  setAspect: (w: number, h: number) => void;
+}
+
+export interface ShaderCompileStats {
+  uniquePrograms: number;
+  parallelShaderCompile: boolean;
+  ready: boolean;
+}
+
+export interface HdrStatus {
+  hdrEnabled: boolean;
+  hdrActive: boolean;
+  colorSpace: string;
+  hdrPeak: number;
+  displayColorCaps: DisplayColorCaps;
+  drawingBufferStorageSupported: boolean;
+  colorBufferFloat: boolean;
+}
+
+export interface PreviewRenderOptions {
+  distance?: number;
+  pitch?: number;
+  yaw?: number;
+  poweredOff?: boolean;
+  state?: string;
+  moving?: boolean;
+}
+
+export interface PreviewRenderer {
+  gl: WebGL2RenderingContext;
+  renderer: ComicRenderer;
+  resize: (w: number, h: number) => void;
+  renderModel: (key: string, faction?: string, time?: number, options?: PreviewRenderOptions) => void;
+  dispose: () => void;
+}
+
+type ComicRendererMixins = typeof programsAndBuffersMethods &
+  typeof lightingMethods &
+  typeof terrainPassMethods &
+  typeof instancedBatchesMethods &
+  typeof entityPassMethods &
+  typeof placementOverlayMethods &
+  typeof blastParticleMethods &
+  typeof particlePoolMethods &
+  typeof fxPrimitivesMethods &
+  typeof fxDronesAndTrafficMethods &
+  typeof fxPassMethods &
+  typeof postProcessMethods &
+  typeof iconBakerMethods;
+
+const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
+const MAX_POINT_LIGHTS = 24;
+
+export interface ComicRenderer extends ComicRendererMixins {}
+
+export class ComicRenderer {
+  canvas: HTMLCanvasElement;
+  gl: WebGL2RenderingContext;
+  _initOptions: ComicRendererOptions;
+  _contextLost: boolean;
+  hasFloatRT1: boolean;
+  width: number;
+  height: number;
+  ignoreFog: boolean;
+  graphics: Required<GraphicsOptions>;
+  hdrEnabled: boolean;
+  hdrPeak: number;
+  displayColorCaps: DisplayColorCaps;
+  hdrActive: boolean;
+  hdrColorSpace: string;
+  _unwatchColorCaps: (() => void) | null;
+  perfRelief: PerfReliefOptions;
+  _shadowFrameIdx: number;
+  liveSignageEnabled: boolean;
+  signageAtlas: HtmlSignageAtlas | null;
+  signagePass: SignagePass | null;
+  sunDir: Float32Array;
+  sunColor: Float32Array;
+  skyAmbient: Float32Array;
+  shadowTint: Float32Array;
+  inkColor: Float32Array;
+  fogExploredTint: Float32Array;
+  hazeColor: Float32Array;
+  _modelMat: Float32Array;
+  _partMat: Float32Array;
+  _invPivotMat: Float32Array;
+  _localPartMat: Float32Array;
+  _worldPartMat: Float32Array;
+  _tmpMatA: Float32Array;
+  _tmpMatB: Float32Array;
+  _tmpMatC: Float32Array;
+  _normalMat: Float32Array;
+  _lightView: Float32Array;
+  _lightProj: Float32Array;
+  _lightViewProj: Float32Array;
+  _lightEye: Float32Array;
+  _lightTarget: Float32Array;
+  _lightUp: Float32Array;
+  _pointLightPosRad: Float32Array;
+  _pointLightColor: Float32Array;
+  _pointLightCount: number;
+  programs: RendererProgramMap;
+  _shadersReady: boolean;
+  procTex: ProceduralTexturesLike;
+  mapSize: number;
+  mapWorldSize: number;
+  rootTex: WebGLTexture | null;
+  fogTex: WebGLTexture | null;
+  biomeTex: WebGLTexture | null;
+  roadTex: WebGLTexture | null;
+  influenceTex: WebGLTexture | null;
+  cityGlowSize: number;
+  cityGlowTex: WebGLTexture | null;
+  _cityGlowPixels: Uint8Array;
+  snowTrackSize: number;
+  snowTrackTex: WebGLTexture | null;
+  _lastSnowTrackVersion: number;
+  _envUniforms: EnvUniforms;
+  expansionRenderer: ExpansionRenderer | null;
+  wave2Renderer: Wave2Renderer | null;
+  _baseSunDir: Float32Array;
+  _rootPixels: Uint8Array;
+  _fogPixels: Uint8Array;
+  _biomePixels: Uint8Array;
+  _roadPixels: Uint8Array;
+  _influencePixels: Uint8Array;
+  quad: FullscreenQuadLike;
+  fxBatch: DynamicBufferLike;
+  _fxVerts: Float32Array;
+  _fxIndices: Uint32Array;
+  _fxVertCount: number;
+  _fxIndexCount: number;
+  shadowDepthTex: WebGLTexture | null = null;
+  shadowFbo: WebGLFramebuffer | null = null;
+  gbuffer: GBufferTargets | null;
+  bloom: PingPongTargets | null;
+  rtgi: PingPongTargets | null = null;
+  crystalInstData: Float32Array;
+  crystalInstCount: number;
+  _viridianMesh: ModelPartLike | UploadedMeshLike | null;
+  _voltaicMesh: ModelPartLike | UploadedMeshLike | null;
+  viridianInstCount: number;
+  voltaicInstCount: number;
+  _crystalInstVbo: WebGLBuffer | null;
+  _voltaicInstData: Float32Array;
+  _voltaicInstVbo: WebGLBuffer | null;
+  _crystalVaos: Map<ModelPartLike | UploadedMeshLike, WebGLVertexArrayObject>;
+  map: RenderMapLike | null;
+  terrainMesh: UploadedMeshLike | null;
+  _terrainVerts: Float32Array | null;
+  _ownsTerrainMesh: boolean;
+  staticProps: PropInstanceLike[];
+  _propBatches: PropBatch[];
+  _ambientBatches: AmbientBatches;
+  _debrisBatches: DebrisBatches;
+  modelLibrary: ModelLibraryLike | null;
+  _lastFogVersion: number;
+  _lastRootVersion: number;
+  _lastCrystalVersion: number;
+  _lastPropsVersion: number;
+  _lastTerrainVersion: number;
+  _lastCraterTexVersion: number;
+  _lastInfluenceSim: unknown;
+  _lastCraterHeatRefresh: number;
+  _lastFogRef: unknown;
+  _lastRootRef: unknown;
+  _lastCrystalRef: unknown;
+  _ambientCullBounds: CullBounds | null;
+  _shadowCullBounds: CullBounds | null;
+  _particles: PooledParticle[];
+  _particleCursor: number;
+  _particleRng: number;
+  _seenFxIds: Set<string | number>;
+  _lastRenderTime: number | null;
+  _ruinSmokeAccum: number;
+  _constructSparkAccum: number;
+  _iconCache: Record<string, Record<string, string>>;
+  _iconFbo: WebGLFramebuffer | null;
+  _iconColorTex: WebGLTexture | null;
+  _iconDepthRb: WebGLRenderbuffer | null;
+  _iconProgram: ProgramLike | null;
+  _iconCanvas: HTMLCanvasElement | null;
+  _iconPixels: Uint8Array | null;
+  _stats: RenderStats;
+  _onContextLost: (e: Event) => void;
+  _onContextRestored: () => void;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    modelLibrary: ModelLibraryLike | null = null,
+    options: ComicRendererOptions = {}
+  ) {
+    this.canvas = canvas;
+    this.gl = createGL(canvas);
+    const gl = this.gl;
+    this._initOptions = options || {};
+    this._contextLost = false;
+
+    this.hasFloatRT1 = Boolean(gl._caps?.colorBufferFloat);
+    this.width = Math.max(1, canvas.width || canvas.clientWidth || 1280);
+    this.height = Math.max(1, canvas.height || canvas.clientHeight || 720);
+    this.ignoreFog = false;
+    this.graphics = {
+      quality: 'high',
+      shadows: true,
+      outlines: true,
+      bloom: true,
+      rayTracing: true,
+    };
+
+    // Issue #9: True HDR & Wide-Gamut display capability tracking
+    this.hdrEnabled = options.hdrEnabled !== undefined ? Boolean(options.hdrEnabled) : true;
+    this.hdrPeak = options.hdrPeak !== undefined && Number.isFinite(options.hdrPeak) ? options.hdrPeak : 2.6;
+    this.displayColorCaps = detectDisplayColorCaps();
+    this.hdrActive = false;
+    this.hdrColorSpace = 'srgb';
+    this._configureHdrBuffer(this.width, this.height, false);
+    this._unwatchColorCaps = watchDisplayColorCaps((caps) => {
+      this.displayColorCaps = caps;
+      this._configureHdrBuffer(this.width, this.height, true);
+    });
+
+    // Issue #11: Non-destructive temporary PerfGovernor relief parameters
+    this.perfRelief = {
+      level: 0,
+      dprCap: null,
+      maxParticles: null,
+      maxPointLights: null,
+      disableRtGi: false,
+      shadowSkip: 1,
+      trimAmbientFx: false,
+    };
+    this._shadowFrameIdx = 0;
+
+    // Issue #8: HTML-in-Canvas Cyberpunk Signage
+    this.liveSignageEnabled = options.liveSignageEnabled !== undefined ? Boolean(options.liveSignageEnabled) : true;
+    this.signageAtlas = new HtmlSignageAtlas(gl, canvas);
+    this.signageAtlas.setEnabled(this.liveSignageEnabled);
+    this.signagePass = new SignagePass(gl);
+
+    // Sun lighting constants
+    this.sunDir = Vec3.normalize(new Float32Array(3), [0.65, 0.68, 0.34]);
+    this.sunColor = new Float32Array(PALETTE.sunLight);
+    this.skyAmbient = new Float32Array(PALETTE.skyAmbient);
+    this.shadowTint = new Float32Array(PALETTE.shadowTint);
+    this.inkColor = new Float32Array(PALETTE.ink);
+    this.fogExploredTint = new Float32Array(PALETTE.fogExploredTint);
+    this.hazeColor = new Float32Array(PALETTE.haze);
+
+    // Scratch matrices
+    this._modelMat = Mat4.create();
+    this._partMat = Mat4.create();
+    this._invPivotMat = Mat4.create();
+    this._localPartMat = Mat4.create();
+    this._worldPartMat = Mat4.create();
+    this._tmpMatA = Mat4.create();
+    this._tmpMatB = Mat4.create();
+    this._tmpMatC = Mat4.create();
+    this._normalMat = new Float32Array(9);
+    this._lightView = Mat4.create();
+    this._lightProj = Mat4.create();
+    this._lightViewProj = Mat4.create();
+    this._lightEye = new Float32Array(3);
+    this._lightTarget = new Float32Array(3);
+    this._lightUp = new Float32Array([0, 1, 0]);
+
+    // Dynamic point lights scratch
+    this._pointLightPosRad = new Float32Array(MAX_POINT_LIGHTS * 4);
+    this._pointLightColor = new Float32Array(MAX_POINT_LIGHTS * 4);
+    this._pointLightCount = 0;
+
+    // Compile all shader programs (or defer for async KHR_parallel_shader_compile)
+    const deferShaders = Boolean(options.deferShaders || options.deferPrograms);
+    if (deferShaders) {
+      this.programs = {};
+      this._shadersReady = false;
+    } else {
+      this.programs = createRendererPrograms(gl);
+      this._shadersReady = true;
+    }
+
+    // Procedural textures & map textures
+    this.procTex = createProceduralTextures(gl);
+    this.mapSize = MAP_SIZE;
+    this.mapWorldSize = WORLD_SIZE;
+    this.rootTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.fogTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.biomeTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.roadTex = createMapDataTexture(gl, MAP_SIZE * 2, MAP_SIZE * 2, gl.LINEAR);
+    this.influenceTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.cityGlowSize = 128;
+    this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
+    this._cityGlowPixels = new Uint8Array(this.cityGlowSize * this.cityGlowSize * 4);
+    for (let i = 0; i < this.cityGlowSize * this.cityGlowSize; i++) {
+      this._cityGlowPixels[i * 4 + 3] = 255;
+    }
+    this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
+    this.snowTrackSize = 256;
+    this.snowTrackTex = createTexture2D(
+      gl,
+      this.snowTrackSize,
+      this.snowTrackSize,
+      gl.R8,
+      gl.RED,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array(this.snowTrackSize * this.snowTrackSize),
+      {
+        minFilter: gl.LINEAR,
+        magFilter: gl.LINEAR,
+        wrapS: gl.CLAMP_TO_EDGE,
+        wrapT: gl.CLAMP_TO_EDGE,
+      }
+    );
+    this._lastSnowTrackVersion = -1;
+    this._envUniforms = {
+      snow: 0,
+      wetness: 0,
+      night: 0,
+      lightning: 0,
+      disasterReentry: 0,
+      ionStorm: 0,
+      acidLevelOffset: 0,
+    };
+    this.expansionRenderer = deferShaders
+      ? new ExpansionRenderer(gl, this, null)
+      : new ExpansionRenderer(gl, this, null).init();
+    this.wave2Renderer = new Wave2Renderer(gl, { renderer: this, deferPrograms: deferShaders });
+    this._baseSunDir = Vec3.normalize(new Float32Array(3), [0.65, 0.68, 0.34]);
+    this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
+    this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
+    this._biomePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
+    this._roadPixels = new Uint8Array(MAP_SIZE * 2 * MAP_SIZE * 2 * 4);
+    this._influencePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
+    // Default fog to fully visible until sim provides fog array
+    for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+      this._fogPixels[i * 4] = 255;
+      this._fogPixels[i * 4 + 3] = 255;
+    }
+    this._uploadMapTex(this.fogTex, this._fogPixels, MAP_SIZE, MAP_SIZE);
+
+    // Fullscreen quad & dynamic FX batch (65k verts supports huge buzzing drone swarm clouds)
+    this.quad = createFullscreenQuad(gl);
+    this.fxBatch = createDynamicBuffer(gl, 65536, 196608);
+    this._fxVerts = new Float32Array(65536 * VERTEX_STRIDE_FLOATS);
+    this._fxIndices = new Uint32Array(196608);
+    this._fxVertCount = 0;
+    this._fxIndexCount = 0;
+
+    // Shadow FBO (2048x2048)
+    this._initShadowMap();
+
+    // G-Buffer & Bloom FBOs
+    this.gbuffer = null;
+    this.bloom = null;
+    this._initRenderTargets(this.width, this.height);
+
+    // Crystal instancing data
+    this.crystalInstData = new Float32Array(MAX_CRYSTAL_INSTANCES * 8);
+    this.crystalInstCount = 0;
+    this._viridianMesh = null;
+    this._voltaicMesh = null;
+    this.viridianInstCount = 0;
+    this.voltaicInstCount = 0;
+    this._crystalInstVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._crystalInstVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this.crystalInstData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this._voltaicInstData = new Float32Array(MAX_CRYSTAL_INSTANCES * 8);
+    this._voltaicInstVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._voltaicInstVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this._voltaicInstData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this._crystalVaos = new Map();
+
+    // Map & model library
+    this.map = null;
+    this.terrainMesh = null;
+    this._terrainVerts = null;
+    this._ownsTerrainMesh = false;
+    this.staticProps = [];
+    this._propBatches = [];
+    this._ambientBatches = { hoverCar: null, groundCar: null, civilian: null };
+    this._debrisBatches = { rubbleMound: null, unitWreck: null };
+    this.modelLibrary = null;
+    this._lastFogVersion = -1;
+    this._lastRootVersion = -1;
+    this._lastCrystalVersion = -1;
+    this._lastPropsVersion = -1;
+    this._lastTerrainVersion = -1;
+    this._lastCraterTexVersion = -1;
+    this._lastSnowTrackVersion = -1;
+    this._lastInfluenceSim = null;
+    this._lastCraterHeatRefresh = -10;
+    this._lastFogRef = null;
+    this._lastRootRef = null;
+    this._lastCrystalRef = null;
+    this._ambientCullBounds = null;
+    this._shadowCullBounds = null;
+
+    // Pooled battlefield particle physics system
+    this._particles = [];
+    this._particleCursor = 0;
+    this._particleRng = 0x51f23a1d;
+    this._seenFxIds = new Set();
+    this._lastRenderTime = null;
+    this._ruinSmokeAccum = 0;
+    this._constructSparkAccum = 0;
+
+    // 3D studio icon baker cache & resources
+    this._iconCache = {};
+    this._iconFbo = null;
+    this._iconColorTex = null;
+    this._iconDepthRb = null;
+    this._iconProgram = null;
+    this._iconCanvas = null;
+    this._iconPixels = null;
+
+    if (modelLibrary) {
+      this.setModelLibrary(modelLibrary);
+    }
+
+    // Frame stats
+    this._stats = {
+      drawCalls: 0,
+      triangles: 0,
+      crystalInstances: 0,
+      pointLights: 0,
+      fxVertices: 0,
+      signageQuads: 0,
+      hasFloatRT1: this.hasFloatRT1,
+      hdrActive: this.hdrActive,
+      colorSpace: this.hdrColorSpace,
+      resolution: [this.width, this.height],
+    };
+
+    // Context loss / restoration handlers
+    this._onContextLost = (e: Event): void => {
+      e?.preventDefault?.();
+      this._contextLost = true;
+      invalidateShaderRegistry(this.gl, false);
+    };
+    this._onContextRestored = (): void => {
+      this._contextLost = false;
+      this._handleContextRestored();
+    };
+    canvas.addEventListener?.('webglcontextlost', this._onContextLost);
+    canvas.addEventListener?.('webglcontextrestored', this._onContextRestored);
+  }
+
+  /**
+   * Create and asynchronously compile all shaders via KHR_parallel_shader_compile.
+   */
+  static async createAsync(
+    canvas: HTMLCanvasElement,
+    modelLibrary: ModelLibraryLike | null = null,
+    options: ComicRendererOptions = {}
+  ): Promise<ComicRenderer> {
+    const renderer = new ComicRenderer(canvas, modelLibrary, { ...options, deferShaders: true });
+    await renderer.initAsync(options);
+    return renderer;
+  }
+
+  /**
+   * Compile all core + Expansion + Wave2 shader programs asynchronously without stalling the main thread.
+   */
+  async compileShadersAsync(options: ComicRendererOptions = {}): Promise<RendererProgramMap> {
+    const gl = this.gl;
+    if (this._shadersReady && Object.keys(this.programs).length > 0) {
+      options.onProgress?.({ completed: 1, total: 1, ratio: 1, key: null });
+      return this.programs;
+    }
+
+    const coreSpecs = getRendererProgramSpecs();
+    const expSpecs = this.expansionRenderer?.getProgramSpecs?.() || [];
+    const w2Specs = this.wave2Renderer?.getProgramSpecs?.() || [];
+    const combinedSpecs = [...coreSpecs];
+    const seenKeys = new Set(coreSpecs.map((s) => s.key));
+    for (const s of [...expSpecs, ...w2Specs]) {
+      if (!seenKeys.has(s.key)) {
+        seenKeys.add(s.key);
+        combinedSpecs.push(s);
+      }
+    }
+
+    const compiled = await compileProgramsAsync(gl, combinedSpecs, options);
+    this.programs = compiled as RendererProgramMap;
+    this.expansionRenderer?.init?.(compiled);
+    this.wave2Renderer?.init?.(compiled);
+    this._shadersReady = true;
+    return this.programs;
+  }
+
+  async initAsync(options: ComicRendererOptions = {}): Promise<this> {
+    await this.compileShadersAsync(options);
+    return this;
+  }
+
+  getShaderCompileStats(): ShaderCompileStats {
+    return {
+      uniquePrograms: getShaderRegistry(this.gl).size,
+      parallelShaderCompile: Boolean(this.gl._caps?.parallelShaderCompile),
+      ready: Boolean(this._shadersReady),
+    };
+  }
+
+  _configureHdrBuffer(width: number, height: number, reinitTargets = true): HdrBufferConfig {
+    const prevActive = this.hdrActive;
+    const prevSpace = this.hdrColorSpace;
+    const res = configureHdrDrawingBuffer(this.gl, width, height, {
+      hdrEnabled: this.hdrEnabled,
+      caps: this.displayColorCaps,
+    });
+    this.hdrActive = res.hdrActive;
+    this.hdrColorSpace = res.colorSpace;
+    if (this._stats) {
+      this._stats.hdrActive = this.hdrActive;
+      this._stats.colorSpace = this.hdrColorSpace;
+    }
+    if (reinitTargets && (prevActive !== this.hdrActive || prevSpace !== this.hdrColorSpace)) {
+      this._initRenderTargets(this.width, this.height);
+    }
+    return res;
+  }
+
+  setHdrEnabled(enabled: boolean): HdrStatus {
+    this.hdrEnabled = Boolean(enabled);
+    this._configureHdrBuffer(this.width, this.height, true);
+    return this.getHdrStatus();
+  }
+
+  getHdrStatus(): HdrStatus {
+    return {
+      hdrEnabled: this.hdrEnabled,
+      hdrActive: this.hdrActive,
+      colorSpace: this.hdrColorSpace,
+      hdrPeak: this.hdrPeak,
+      displayColorCaps: { ...this.displayColorCaps },
+      drawingBufferStorageSupported: typeof this.gl.drawingBufferStorage === 'function',
+      colorBufferFloat: Boolean(this.gl._caps?.colorBufferFloat),
+    };
+  }
+
+  setLiveSignageEnabled(enabled: boolean): void {
+    this.liveSignageEnabled = Boolean(enabled);
+    this.signageAtlas?.setEnabled(this.liveSignageEnabled);
+  }
+
+  updateSignageState(state: Partial<SignageState> = {}): void {
+    this.signageAtlas?.updateState(state);
+  }
+
+  setPerfRelief(relief: PerfReliefOptions = {}): void {
+    const nextMaxP =
+      relief.maxParticles != null && Number.isFinite(relief.maxParticles)
+        ? Math.max(1, Math.floor(relief.maxParticles))
+        : null;
+    this.perfRelief = {
+      level: relief.level ?? 0,
+      dprCap: relief.dprCap != null && Number.isFinite(relief.dprCap) ? relief.dprCap : null,
+      maxParticles: nextMaxP,
+      maxPointLights:
+        relief.maxPointLights != null && Number.isFinite(relief.maxPointLights)
+          ? Math.max(0, Math.floor(relief.maxPointLights))
+          : null,
+      disableRtGi: Boolean(relief.disableRtGi),
+      shadowSkip: Math.max(1, Math.floor(relief.shadowSkip ?? 1)),
+      trimAmbientFx: Boolean(relief.trimAmbientFx),
+    };
+    if (nextMaxP !== null && this._particles.length > nextMaxP) {
+      this._particles.length = nextMaxP;
+      this._particleCursor %= nextMaxP;
+    }
+  }
+
+  getPerfRelief(): PerfReliefOptions {
+    return { ...this.perfRelief };
+  }
+
+  getEffectiveDprCap(): number | null {
+    return this.perfRelief?.dprCap ?? null;
+  }
+
+  _handleContextRestored(): void {
+    const gl = this.gl;
+    if (!gl || gl.isContextLost?.()) return;
+    this._configureHdrBuffer(this.width, this.height, false);
+    this.programs = createRendererPrograms(gl);
+    this._shadersReady = true;
+    this.procTex = createProceduralTextures(gl);
+    this._initShadowMap();
+    this._initRenderTargets(this.width, this.height);
+    if (this.signageAtlas) {
+      this.signageAtlas.dispose();
+      this.signageAtlas = new HtmlSignageAtlas(gl, this.canvas);
+      this.signageAtlas.setEnabled(this.liveSignageEnabled);
+    }
+    if (this.signagePass) {
+      this.signagePass.dispose();
+      this.signagePass = new SignagePass(gl);
+    }
+    if (this.expansionRenderer) {
+      this.expansionRenderer.initialized = false;
+      this.expansionRenderer.init(this.programs);
+    }
+    if (this.wave2Renderer) {
+      this.wave2Renderer.initialized = false;
+      this.wave2Renderer.init(this.programs);
+    }
+    if (this.map) {
+      this.initMap(this.map);
+    }
+  }
+
+  resize(w: number, h: number): void {
+    const nextW = Math.max(1, Math.floor(w));
+    const nextH = Math.max(1, Math.floor(h));
+    if (nextW === this.width && nextH === this.height && this.gbuffer) {
+      return;
+    }
+    this.width = nextW;
+    this.height = nextH;
+    if (this.canvas.width !== nextW) this.canvas.width = nextW;
+    if (this.canvas.height !== nextH) this.canvas.height = nextH;
+    this._configureHdrBuffer(nextW, nextH, false);
+    this._initRenderTargets(nextW, nextH);
+    this._stats.resolution = [nextW, nextH];
+  }
+
+  /**
+   * Initialize terrain geometry and static map props from map data.
+   */
+  initMap(map: RenderMapLike | null): void {
+    const gl = this.gl;
+    this.map = map;
+
+    if (this._ownsTerrainMesh && this.terrainMesh) {
+      destroyMesh(gl, this.terrainMesh);
+      this.terrainMesh = null;
+      this._ownsTerrainMesh = false;
+    }
+
+    const size = map?.width || map?.size || MAP_SIZE;
+    this.mapSize = size;
+    this.mapWorldSize = size * TILE_SIZE;
+
+    if (size !== MAP_SIZE) {
+      gl.deleteTexture(this.rootTex);
+      gl.deleteTexture(this.fogTex);
+      gl.deleteTexture(this.biomeTex);
+      if (this.roadTex) gl.deleteTexture(this.roadTex);
+      gl.deleteTexture(this.influenceTex);
+      this.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+      this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+      this.biomeTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+      this.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR);
+      this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+      this._rootPixels = new Uint8Array(size * size * 4);
+      this._fogPixels = new Uint8Array(size * size * 4);
+      this._biomePixels = new Uint8Array(size * size * 4);
+      this._roadPixels = new Uint8Array(size * 2 * size * 2 * 4);
+      this._influencePixels = new Uint8Array(size * size * 4);
+      for (let i = 0; i < size * size; i++) {
+        this._fogPixels[i * 4] = 255;
+        this._fogPixels[i * 4 + 3] = 255;
+      }
+      this._uploadMapTex(this.fogTex, this._fogPixels, size, size);
+    }
+
+    // Build smooth 3x3-blurred 4-channel biome splat texture (R=SEEP, G=MARSH, B=CONCRETE, A=ASPHALT)
+    const bPix = this._biomePixels;
+    if (map?.biomes && bPix && map.biomes.length >= size * size) {
+      const biomes = map.biomes;
+      for (let z = 0; z < size; z++) {
+        for (let x = 0; x < size; x++) {
+          let rS = 0,
+            gS = 0,
+            bS = 0,
+            aS = 0,
+            wS = 0;
+          for (let dz = -1; dz <= 1; dz++) {
+            const nz = clamp(z + dz, 0, size - 1);
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = clamp(x + dx, 0, size - 1);
+              const w = dx === 0 && dz === 0 ? 4 : dx === 0 || dz === 0 ? 2 : 1;
+              const bm = biomes[nz * size + nx];
+              if (bm === 4) rS += w;
+              else if (bm === 3) gS += w;
+              else if (bm === 1) bS += w;
+              else if (bm === 2) aS += w;
+              wS += w;
+            }
+          }
+          const o = (z * size + x) * 4;
+          bPix[o] = Math.round((rS / wS) * 255);
+          bPix[o + 1] = Math.round((gS / wS) * 255);
+          bPix[o + 2] = Math.round((bS / wS) * 255);
+          bPix[o + 3] = Math.round((aS / wS) * 255);
+        }
+      }
+      this._uploadMapTex(this.biomeTex, bPix, size, size);
+      this._buildAndUploadRoadTex(biomes, size);
+    } else if (bPix) {
+      bPix.fill(0);
+      this._uploadMapTex(this.biomeTex, bPix, size, size);
+      if (this._roadPixels && this.roadTex) {
+        this._roadPixels.fill(0);
+        this._uploadMapTex(this.roadTex, this._roadPixels, size * 2, size * 2);
+      }
+    }
+
+    this._lastFogVersion = -1;
+    this._lastRootVersion = -1;
+    this._lastCrystalVersion = -1;
+    this._lastPropsVersion = -1;
+    this._lastTerrainVersion = -1;
+    this._lastCraterTexVersion = -1;
+    this._lastSnowTrackVersion = -1;
+    this._lastInfluenceSim = null;
+    this._lastCraterHeatRefresh = -10;
+    this._lastFogRef = null;
+    this._lastRootRef = null;
+    this._lastCrystalRef = null;
+    this._terrainVerts = null;
+    this._particles.length = 0;
+    this._particleCursor = 0;
+    this._seenFxIds.clear();
+    this._ruinSmokeAccum = 0;
+    if (this._influencePixels) {
+      this._influencePixels.fill(0);
+      this._uploadMapTex(this.influenceTex, this._influencePixels, size, size);
+    }
+
+    if (map?.terrainMesh) {
+      const tm = map.terrainMesh;
+      const verts =
+        tm.vertices instanceof Float32Array ? tm.vertices : tm.vertices ? new Float32Array(tm.vertices) : null;
+      if (tm.vao) {
+        this.terrainMesh = {
+          ...tm,
+          vao: tm.vao,
+          indexCount: tm.indexCount ?? 0,
+        };
+        this._terrainVerts = verts;
+        this._ownsTerrainMesh = false;
+      } else {
+        const safeVerts = verts ?? new Float32Array(0);
+        const safeIndices =
+          tm.indices instanceof Uint32Array
+            ? tm.indices
+            : tm.indices
+              ? new Uint32Array(tm.indices)
+              : new Uint32Array(0);
+        this._terrainVerts = safeVerts;
+        this.terrainMesh = uploadMesh(gl, { vertices: safeVerts, indices: safeIndices }, { dynamic: true });
+        this._ownsTerrainMesh = true;
+      }
+    } else if (map?.cornerHeights && map?.biomes && size === MAP_SIZE) {
+      const built = buildTerrainMesh(map as Parameters<typeof buildTerrainMesh>[0]);
+      this._terrainVerts = built.vertices;
+      this.terrainMesh = uploadMesh(gl, built, { dynamic: true });
+      this._ownsTerrainMesh = true;
+    } else {
+      const built = this._buildTerrainMesh(map, size);
+      this._terrainVerts = built.vertices;
+      this.terrainMesh = uploadMesh(gl, built, { dynamic: true });
+      this._ownsTerrainMesh = true;
+    }
+
+    // Cache static map props & build per-prop-type hardware instance VBOs
+    this.staticProps = Array.isArray(map?.props) ? map.props : [];
+    this._rebuildPropBatches();
+    this._buildAndUploadCityGlowTex(map);
+  }
+
+  uploadMap(map: RenderMapLike | null): void {
+    return this.initMap(map);
+  }
+
+  setMap(map: RenderMapLike | null): void {
+    return this.initMap(map);
+  }
+
+  setGraphicsOptions(opts: GraphicsOptionsInput = {}): void {
+    this.graphics = {
+      ...this.graphics,
+      ...opts,
+    };
+    if (opts.liveSignage !== undefined) {
+      this.setLiveSignageEnabled(opts.liveSignage);
+    }
+    if (opts.hdrEnabled !== undefined) {
+      this.setHdrEnabled(opts.hdrEnabled);
+    }
+  }
+
+  _drawSignagePass(
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number,
+    camBounds: CullBounds
+  ): void {
+    if (
+      !this.liveSignageEnabled ||
+      !this.signageAtlas ||
+      !this.signagePass ||
+      !this.programs.signage ||
+      !this.gbuffer
+    ) {
+      this._stats.signageQuads = 0;
+      return;
+    }
+    this.signageAtlas.update(sim, this._envUniforms, time);
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
+    gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
+    this.signagePass.draw({
+      program: this.programs.signage,
+      atlas: this.signageAtlas,
+      sim,
+      camera,
+      time,
+      staticProps: this.staticProps,
+      camBounds,
+      ignoreFog: this.ignoreFog,
+      isBuildingExplored: this._isBuildingExplored?.bind(this),
+      bindCommonLightingUniforms: this._bindCommonLightingUniforms.bind(this),
+      hdrEnabled: this.hdrActive,
+      stats: this._stats,
+    });
+    this._stats.signageQuads = this.signagePass.lastQuadCount;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  /**
+   * Render a full battlefield frame from sim state, camera, and UI overlay state.
+   */
+  render(
+    sim: RenderSimulationLike | null | undefined,
+    camera: RenderCameraLike,
+    uiState: RenderUiStateLike | null = null,
+    time = 0,
+    alpha = 1
+  ): void {
+    if (this._contextLost || !this._shadersReady || !this.programs?.composite) {
+      return;
+    }
+    this._stats.drawCalls = 0;
+    this._stats.triangles = 0;
+    this._stats.fxVertices = 0;
+    this._stats.signageQuads = 0;
+
+    const dt = this._lastRenderTime !== null ? clamp(time - this._lastRenderTime, 0, 0.05) : 0.016;
+    this._lastRenderTime = time;
+
+    camera.setAspect(this.width, this.height);
+    this._updateEnvironmentLighting(sim);
+
+    const camBounds = this._computeAmbientCullBounds(camera);
+    const sSpan = this._getShadowHalfSpan(camera) + 10.0;
+    const shadowBounds: CullBounds = {
+      minX: (camera.targetX ?? 0) - sSpan,
+      maxX: (camera.targetX ?? 0) + sSpan,
+      minZ: (camera.targetZ ?? 0) - sSpan,
+      maxZ: (camera.targetZ ?? 0) + sSpan,
+    };
+    this._ambientCullBounds = camBounds;
+    this._shadowCullBounds = shadowBounds;
+
+    this._syncDynamicProps(sim);
+    this._prepareVisiblePropBatches(camBounds, shadowBounds);
+    this._syncDynamicTerrain(sim);
+    this._updateInfluenceAndCraterTex(sim);
+    this._updateAmbientBatches(sim, camera);
+    this._updateDebrisBatches(sim, camBounds);
+    this._ingestAndStepParticles(sim, camera, uiState?.paused ? 0 : dt);
+    const maxParticles = this.perfRelief?.maxParticles ?? null;
+    if (maxParticles !== null && this._particles.length > maxParticles) {
+      this._particles.length = maxParticles;
+      this._particleCursor %= maxParticles;
+    }
+
+    this._updateMapDataTextures(sim);
+    this._gatherCrystalInstances(sim, time);
+    this._gatherPointLights(sim, camera);
+    const maxPointLights = this.perfRelief?.maxPointLights ?? null;
+    if (maxPointLights !== null && this._pointLightCount > maxPointLights) {
+      this._pointLightCount = maxPointLights;
+    }
+    this._updateLightMatrix(camera);
+
+    this._stats.crystalInstances = this.crystalInstCount;
+    this._stats.pointLights = this._pointLightCount;
+
+    const drawList = this._buildRenderables(sim, time, alpha, camBounds, shadowBounds);
+    this.wave2Renderer?.update?.(sim, time, uiState?.paused ? 0 : dt);
+
+    if (this.graphics.shadows) {
+      this._shadowFrameIdx = (this._shadowFrameIdx + 1) | 0;
+      const shadowSkip = this.perfRelief?.shadowSkip ?? 1;
+      if (shadowSkip <= 1 || this._shadowFrameIdx % shadowSkip === 1) {
+        this._drawShadowPass(drawList, sim, time);
+      }
+    }
+    this._drawGBufferPass(drawList, sim, camera, time, uiState);
+    this._drawSignagePass(sim, camera, time, camBounds);
+    if (this.graphics.bloom) {
+      this._drawBloomPass();
+    }
+    if (this.graphics.rayTracing && !this.perfRelief?.disableRtGi && this.rtgi) {
+      this._drawRayTracePass(time);
+    }
+    this._drawCompositePass();
+
+    this._buildFxBatch(sim, camera, uiState, time, alpha);
+    this._drawFxPass(camera, time);
+    this.expansionRenderer?.renderFx?.(sim, { sim, camera, uiState, time, alpha, stats: this._stats });
+    this.wave2Renderer?.drawComposite?.(camera.viewProj, sim, time);
+  }
+
+  getStats(): RenderStats {
+    return { ...this._stats };
+  }
+
+  dispose(): void {
+    const gl = this.gl;
+    this._unwatchColorCaps?.();
+    this._unwatchColorCaps = null;
+    if (this.canvas) {
+      this.canvas.removeEventListener?.('webglcontextlost', this._onContextLost);
+      this.canvas.removeEventListener?.('webglcontextrestored', this._onContextRestored);
+    }
+    this.signageAtlas?.dispose();
+    this.signagePass?.dispose();
+    this._disposePropBatches();
+    this._disposeAmbientBatches();
+    this._disposeDebrisBatches();
+    this._disposeRenderTargets();
+    if (this._iconFbo) gl.deleteFramebuffer(this._iconFbo);
+    if (this._iconColorTex) gl.deleteTexture(this._iconColorTex);
+    if (this._iconDepthRb) gl.deleteRenderbuffer(this._iconDepthRb);
+    if (this._iconProgram) gl.deleteProgram(this._iconProgram);
+    if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
+    if (this.shadowDepthTex) gl.deleteTexture(this.shadowDepthTex);
+    if (this.rootTex) gl.deleteTexture(this.rootTex);
+    if (this.fogTex) gl.deleteTexture(this.fogTex);
+    if (this.biomeTex) gl.deleteTexture(this.biomeTex);
+    if (this.roadTex) gl.deleteTexture(this.roadTex);
+    if (this.influenceTex) gl.deleteTexture(this.influenceTex);
+    if (this.cityGlowTex) gl.deleteTexture(this.cityGlowTex);
+    if (this.snowTrackTex) gl.deleteTexture(this.snowTrackTex);
+    if (this._crystalInstVbo) gl.deleteBuffer(this._crystalInstVbo);
+    if (this._voltaicInstVbo) gl.deleteBuffer(this._voltaicInstVbo);
+    for (const vao of this._crystalVaos.values()) {
+      gl.deleteVertexArray(vao);
+    }
+    this._crystalVaos.clear();
+    if (this._ownsTerrainMesh && this.terrainMesh) {
+      destroyMesh(gl, this.terrainMesh);
+    }
+    this.expansionRenderer?.dispose?.();
+    this.wave2Renderer?.dispose?.();
+    this.procTex.dispose();
+    this.quad.dispose();
+    this.fxBatch.dispose();
+    for (const prog of Object.values(this.programs)) {
+      releaseProgram(gl, prog);
+    }
+    this.programs = {};
+  }
+}
+
+Object.assign(
+  ComicRenderer.prototype,
+  programsAndBuffersMethods,
+  lightingMethods,
+  terrainPassMethods,
+  instancedBatchesMethods,
+  entityPassMethods,
+  placementOverlayMethods,
+  blastParticleMethods,
+  particlePoolMethods,
+  fxPrimitivesMethods,
+  fxDronesAndTrafficMethods,
+  fxPassMethods,
+  postProcessMethods,
+  iconBakerMethods
+);
+
+const origPushTrafficLightTrailsFx = ComicRenderer.prototype._pushTrafficLightTrailsFx;
+ComicRenderer.prototype._pushTrafficLightTrailsFx = function (
+  this: ComicRenderer,
+  sim: RenderSimulationLike | null | undefined,
+  camera: CameraLike
+): void {
+  if (this.perfRelief?.trimAmbientFx) return;
+  return origPushTrafficLightTrailsFx.call(this, sim, camera);
+};
+
+/**
+ * Lightweight preview renderer for tools/mesh-preview.html.
+ * Renders a single unit, building, crystal, or prop on an orbital turntable
+ * using the full MRT + Sobel ink + cel-shading + bloom pipeline.
+ */
+export function createPreviewRenderer(
+  canvas: HTMLCanvasElement,
+  modelLibrary: ModelLibraryLike | null = null
+): PreviewRenderer {
+  const renderer = new ComicRenderer(canvas, modelLibrary);
+  renderer.ignoreFog = true;
+
+  // Build a small concrete/dirt preview plinth (16x16 tiles centered at (80, 80))
+  const size = 16;
+  const tiles = new Array<string>(size * size).fill('concrete');
+  const heights = new Float32Array(size * size);
+  renderer.initMap({ size, tiles, heights });
+
+  const view = Mat4.create();
+  const proj = Mat4.create();
+  const viewProj = Mat4.create();
+  const invViewProj = Mat4.create();
+  const eye = new Float32Array(3);
+  const target = new Float32Array([16, 1.2, 16]);
+  const up = new Float32Array([0, 1, 0]);
+
+  const previewCam: RenderCameraLike = {
+    targetX: 16,
+    targetZ: 16,
+    eye,
+    view,
+    proj,
+    viewProj,
+    invViewProj,
+    setAspect(w: number, h: number): void {
+      Mat4.perspective(proj, (34 * Math.PI) / 180, Math.max(0.1, w / Math.max(1, h)), 0.5, 160);
+    },
+  };
+
+  return {
+    gl: renderer.gl,
+    renderer,
+    resize(w: number, h: number): void {
+      renderer.resize(w, h);
+    },
+    renderModel(key: string, faction = 'ironbloom', time = 0, options: PreviewRenderOptions = {}): void {
+      const dist = options.distance ?? (key === 'megaTower' ? 20.0 : 13.5);
+      const pitch = options.pitch ?? 0.48;
+      const yaw = options.yaw ?? time * 0.55;
+
+      const isBuilding = Boolean(
+        (BUILDINGS as Record<string, unknown>)[key] ||
+        modelLibrary?.buildingsByFaction?.[faction]?.[key] ||
+        modelLibrary?.buildings?.[key]
+      );
+      const isUnit = Boolean(
+        (UNITS as Record<string, unknown>)[key] ||
+        modelLibrary?.unitsByFaction?.[faction]?.[key] ||
+        modelLibrary?.units?.[key]
+      );
+      const isProp = Boolean(modelLibrary?.props?.[key]);
+      const isFlying = Boolean((UNITS as Record<string, { flying?: boolean } | undefined>)[key]?.flying);
+
+      target[1] = key === 'megaTower' ? 3.2 : isFlying ? 2.0 : 1.2;
+
+      eye[0] = target[0] + Math.sin(yaw) * Math.cos(pitch) * dist;
+      eye[1] = target[1] + Math.sin(pitch) * dist;
+      eye[2] = target[2] + Math.cos(yaw) * Math.cos(pitch) * dist;
+      Mat4.lookAt(view, eye, target, up);
+      previewCam.setAspect(renderer.width, renderer.height);
+      Mat4.multiply(viewProj, proj, view);
+      Mat4.invert(invViewProj, viewProj);
+
+      const sim: RenderSimulationLike = {
+        buildings: isBuilding
+          ? [
+              {
+                id: 1,
+                type: key,
+                faction,
+                x: 16,
+                z: 16,
+                y: 0,
+                yaw: 0,
+                built: true,
+                buildProgress: 1,
+                active: true,
+                charge: 0.5,
+                poweredOff: Boolean(options.poweredOff),
+              },
+            ]
+          : [],
+        units: isUnit
+          ? [
+              {
+                id: 1,
+                type: key,
+                faction,
+                x: 16,
+                z: 16,
+                y: 0,
+                yaw: 0,
+                state: options.state || 'idle',
+                cargo: 20,
+                cargoCap: 35,
+                walkPhase: time * 5.0,
+                moving: Boolean(options.moving),
+                flying: isFlying,
+                hoverHeight: isFlying ? 1.6 : 0,
+              },
+            ]
+          : [],
+        crystals:
+          key === 'viridian' || key === 'voltaic' ? [{ x: 16, z: 16, y: 0, amount: 95, type: key, scale: 1.25 }] : [],
+        seeps: key === 'seep' ? [{ x: 16, z: 16, y: 0 }] : [],
+        previewProp: isProp ? { type: key, x: 16, z: 16, y: 0, yaw: 0, scale: 1.0 } : null,
+      };
+
+      renderer.render(sim, previewCam, null, time, 1);
+    },
+    dispose(): void {
+      renderer.dispose();
+    },
+  };
+}

@@ -1,0 +1,1763 @@
+/**
+ * HUD 2.0 & Tactical UI Controller.
+ * Manages:
+ *  1. Economy /min Rates (+VTX/min, +ALLOY/min) + Live Black-Market Ticker
+ *  2. 4 Minimap Tactical Lenses (STD, ECO, THR, PWR) + canvas overlay renderer
+ *  3. Directives / Edicts & Branching Doctrines Bar
+ *  4. Clickable Squad Tabs ([1]..[5]) with live unit counts
+ *  5. 3P-6P Live Diplomacy & Public Bounty Drawer
+ *  6. Strategy Inspector Extras (SLEEPER: SPRING, COMPOUND LOCKDOWN, ADVANCE WONDER, SABOTAGE)
+ *  7. Animated Comic Toast Stack (pushToast)
+ */
+import type { HudCallbacks, SimulationLike } from '../game/types.js';
+import type { InspectorAction, InspectorBadge, InspectorExtras } from './expansionHud.js';
+import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { PALETTE, getTeamColor } from '../assets/palette.js';
+
+export type Hud2Lens = 'standard' | 'economy' | 'threat' | 'power';
+
+export const HUD2_LENSES: readonly Hud2Lens[] = Object.freeze(['standard', 'economy', 'threat', 'power'] as const);
+
+export interface HudV2Callbacks extends Omit<HudCallbacks, 'onSpringSleeper' | 'onTriggerLockdown'> {
+  onSpringSleeper?: (ids: number | number[], allIds?: number[]) => void;
+  onTriggerLockdown?: (buildingId: number, allIds?: number[]) => void;
+}
+
+export interface HudV2MountContainers {
+  app?: HTMLElement | null;
+  economyContainer?: HTMLElement | null;
+  lensContainer?: HTMLElement | null;
+  directivesContainer?: HTMLElement | null;
+  squadContainer?: HTMLElement | null;
+  diplomacyContainer?: HTMLElement | null;
+  toastContainer?: HTMLElement | null;
+}
+
+export interface ToastEntry {
+  id: number;
+  title: string;
+  detail: string;
+  tone: string;
+  createdAt: number;
+}
+
+interface DoctrineChoiceMeta {
+  id: string;
+  short: string;
+  tip: string;
+  name?: string;
+  desc?: string;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyRecord = Record<string, any>;
+
+const LENS_META: ReadonlyArray<{ id: Hud2Lens; short: string; label: string }> = Object.freeze([
+  { id: 'standard', short: 'STD', label: 'Standard Tactical Minimap' },
+  { id: 'economy', short: 'ECO', label: 'Economy Lens — Vitrix Reefs, Relays, Caches & Harvesters' },
+  { id: 'threat', short: 'THR', label: 'Threat Lens — Enemy Heat, Towers, Sleepers & Alerts' },
+  { id: 'power', short: 'PWR', label: 'Power & Adjacency Lens — Power Grid, Geo-Vents & Brownouts' },
+]);
+
+const DIRECTIVES_META = Object.freeze([
+  {
+    id: 'martial_overdrive',
+    short: 'OVERDRIVE',
+    label: 'Martial Overdrive',
+    tip: '+20% Unit Speed & ROF, -10% Grid Efficiency (45s / 90s CD)',
+  },
+  {
+    id: 'silent_grid',
+    short: 'SILENT GRID',
+    label: 'Silent Grid',
+    tip: 'Radar Masking & Cheaper Research (45s / 90s CD)',
+  },
+  {
+    id: 'scorched_earth',
+    short: 'SCORCHED',
+    label: 'Scorched Earth',
+    tip: '+25% Siege & Structural Damage + Volatile Wrecks (45s / 90s CD)',
+  },
+]);
+
+const DOCTRINE_BRANCHES: Readonly<Record<string, readonly DoctrineChoiceMeta[]>> = Object.freeze({
+  ironbloom: [
+    { id: 'ironbloom_bastion', short: 'BASTION', tip: '+18% Armor, +15% HP & +5% Firepower' },
+    { id: 'ironbloom_armored_spearhead', short: 'SPEARHEAD', tip: '+18% Damage & +10% Unit Speed' },
+  ],
+  glassbone: [
+    { id: 'glassbone_prism_grid', short: 'PRISM GRID', tip: '+20% Power, +15% Range & +15% Shield Pool' },
+    { id: 'glassbone_phantom_raiders', short: 'PHANTOM', tip: '+15% Damage & +15% Unit Speed' },
+  ],
+  chitin: [
+    { id: 'chitin_symbiosis', short: 'SYMBIOSIS', tip: '+35% Regen & +15% Unit HP' },
+    { id: 'chitin_brood_swarm', short: 'BROOD SWARM', tip: '+18% Speed, +15% Build Speed & -8% Cost' },
+  ],
+  aurelia: [
+    { id: 'aurelia_orbital_aegis', short: 'ORBITAL AEGIS', tip: '+25% Shield Pool & +15% Power Output' },
+    { id: 'aurelia_precision_strike', short: 'PRECISION', tip: '+20% Damage & +12% Weapon Range' },
+  ],
+  rustborn: [
+    { id: 'rustborn_scrap_fortress', short: 'SCRAP FORTRESS', tip: '+25% Salvage Yield & +16% Armor' },
+    { id: 'rustborn_diesel_convoy', short: 'DIESEL CONVOY', tip: '+18% Damage & -10% Unit Cost' },
+  ],
+});
+
+const TOWER_TYPES = new Set(['turret', 'sam', 'obelisk', 'emptower', 'superweapon', 'rogue_turret']);
+const POWER_NODE_TYPES = new Set(['power', 'geotap', 'relay_pylon', 'yard', 'aegis_dome']);
+const ADJ_CONSUMER_TYPES = new Set([
+  'factory',
+  'droidbay',
+  'tech',
+  'refinery',
+  'helipad',
+  'turret',
+  'sam',
+  'obelisk',
+  'emptower',
+  'superweapon',
+  'sleeper',
+  'aegis_dome',
+  'wonder',
+]);
+const SABOTAGE_TARGETS = new Set(['factory', 'droidbay', 'helipad', 'tech', 'refinery', 'wonder']);
+const DEFENSE_RANGES: Record<string, number> = {
+  turret: 18,
+  sam: 22,
+  obelisk: 24,
+  emptower: 20,
+  superweapon: 32,
+  rogue_turret: 17,
+};
+
+function _entityPos(obj: AnyRecord | number[] | null | undefined): { wx: number; wz: number } | null {
+  if (!obj) return null;
+  if (Array.isArray(obj) && obj.length >= 2) return { wx: obj[0], wz: obj[1] };
+  const rec = obj as AnyRecord;
+  if (rec.wx != null && rec.wz != null) return { wx: rec.wx, wz: rec.wz };
+  if (rec.x != null && rec.z != null) return { wx: rec.x, wz: rec.z };
+  if (rec.tx != null && rec.tz != null) {
+    return { wx: (rec.tx + 0.5) * TILE_SIZE, wz: (rec.tz + 0.5) * TILE_SIZE };
+  }
+  return null;
+}
+
+function _getFogArray(sim: AnyRecord | null | undefined, playerTeam: number): Uint8Array | number[] | null {
+  if (!sim) return null;
+  if (sim.fog?.grid instanceof Uint8Array) return sim.fog.grid;
+  if (sim.fogOfWar?.grid instanceof Uint8Array) return sim.fogOfWar.grid;
+  if (sim.fog instanceof Uint8Array || Array.isArray(sim.fog)) return sim.fog;
+  if (sim.fogOfWar instanceof Uint8Array || Array.isArray(sim.fogOfWar)) return sim.fogOfWar;
+  const teamObj = sim.teams?.[playerTeam] || sim.players?.[playerTeam];
+  if (teamObj?.fog?.grid instanceof Uint8Array) return teamObj.fog.grid;
+  if (teamObj?.fog) return teamObj.fog;
+  return null;
+}
+
+function _isTileExplored(fog: Uint8Array | number[] | null, wx: number, wz: number): boolean {
+  if (!fog) return true;
+  const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+  const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+  return fog[tz * MAP_SIZE + tx] >= 1;
+}
+
+function _isTileVisible(fog: Uint8Array | number[] | null, wx: number, wz: number): boolean {
+  if (!fog) return true;
+  const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+  const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+  return fog[tz * MAP_SIZE + tx] >= 2;
+}
+
+function _isFriendlyTeam(
+  sim: AnyRecord | null | undefined,
+  playerTeam: number,
+  teamId: number | null | undefined
+): boolean {
+  if (teamId === playerTeam) return true;
+  if (teamId == null || teamId < 0) return false;
+  if (typeof sim?.isEnemyTeam === 'function') return !sim.isEnemyTeam(playerTeam, teamId);
+  const pAll = sim?.teams?.[playerTeam]?.allianceTeam;
+  const oAll = sim?.teams?.[teamId]?.allianceTeam;
+  if (pAll !== undefined && oAll !== undefined) return pAll === oAll;
+  return false;
+}
+
+function _teamColorHex(sim: AnyRecord | null | undefined, team: number): string {
+  const teams = Array.isArray(sim?.teams) ? sim.teams : [];
+  const teamObj = teams[team] || sim?.players?.[team] || null;
+  if (teamObj?.colorHex) return teamObj.colorHex;
+  const faction = teamObj?.faction || (team === 1 ? 'glassbone' : team === 2 ? 'chitin' : 'ironbloom');
+  if (teams.length <= 2 && team <= 1 && PALETTE?.factions?.[faction]?.primaryHex) {
+    return PALETTE.factions[faction].primaryHex;
+  }
+  return getTeamColor(teamObj?.colorIndex ?? team)?.primaryHex || '#2cf6ff';
+}
+
+function _formatClockSec(sec: unknown): string {
+  const s = Math.max(0, Math.ceil(Number(sec) || 0));
+  if (s >= 60) {
+    const m = Math.floor(s / 60);
+    const r = String(s % 60).padStart(2, '0');
+    return `${m}:${r}`;
+  }
+  return `${s}s`;
+}
+
+function _normalizeStance(raw: unknown): 'ally' | 'truce' | 'war' {
+  const s = String(raw || 'war').toLowerCase();
+  if (s === 'ally' || s === 'allied' || s === 'friendly') return 'ally';
+  if (s === 'truce' || s === 'ceasefire' || s === 'neutral') return 'truce';
+  return 'war';
+}
+
+function _formatRatePerMin(val: unknown): string {
+  const n = Math.round(Number(val) || 0);
+  return `${n >= 0 ? '+' : ''}${n}/m`;
+}
+
+/**
+ * Draws the tactical minimap lens overlay (`economy`, `threat`, `power`) on top
+ * of the base minimap canvas before the camera frustum.
+ */
+export function renderMinimapLensOverlay(
+  ctx: CanvasRenderingContext2D | null | undefined,
+  sim: AnyRecord | null | undefined,
+  lens: string,
+  W: number,
+  H: number,
+  timeSec = 0
+): void {
+  if (!ctx || !sim || !lens || lens === 'standard') return;
+  const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+  const fog = _getFogArray(sim, playerTeam);
+  const scaleX = W / WORLD_SIZE;
+  const scaleY = H / WORLD_SIZE;
+
+  ctx.save();
+
+  if (lens === 'economy') {
+    ctx.fillStyle = 'rgba(6, 20, 14, 0.24)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Coarse 4x4 Vitrix crystal heat clusters
+    const crystals = sim.crystalSim || sim.crystals;
+    const amounts = crystals?.amount || sim.crystalAmount;
+    const variants = crystals?.variant || crystals?.type || sim.crystalVariant || sim.crystalType;
+    if (amounts) {
+      const stride = 4;
+      for (let tz = 0; tz < MAP_SIZE; tz += stride) {
+        for (let tx = 0; tx < MAP_SIZE; tx += stride) {
+          let sum = 0;
+          let hasStar = false;
+          let hasVolt = false;
+          let explored = !fog;
+          for (let dz = 0; dz < stride && tz + dz < MAP_SIZE; dz++) {
+            for (let dx = 0; dx < stride && tx + dx < MAP_SIZE; dx++) {
+              const idx = (tz + dz) * MAP_SIZE + (tx + dx);
+              if (fog && fog[idx] >= 1) explored = true;
+              const a = amounts[idx];
+              if (a > 0 && (!fog || fog[idx] >= 1)) {
+                sum += a;
+                const v = variants ? variants[idx] : 1;
+                if (v === 3 || v === 'starfire') hasStar = true;
+                else if (v === 2 || v === 'voltaic') hasVolt = true;
+              }
+            }
+          }
+          if (!explored || sum <= 15) continue;
+          const px = ((tx + stride * 0.5) / MAP_SIZE) * W;
+          const py = ((tz + stride * 0.5) / MAP_SIZE) * H;
+          const rad = clamp(2.5 + Math.sqrt(sum) * 0.14, 3, 9);
+          ctx.fillStyle = hasStar
+            ? 'rgba(255, 224, 102, 0.34)'
+            : hasVolt
+              ? 'rgba(44, 246, 255, 0.30)'
+              : 'rgba(158, 255, 56, 0.28)';
+          ctx.beginPath();
+          ctx.arc(px, py, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Salvage Relays & Waystations
+    const relays = [...(sim.salvageNodes || []), ...(sim.world?.waystations || sim.map?.waystations || [])];
+    for (const node of relays) {
+      const pos = _entityPos(node);
+      if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      const owner = node.owner ?? node.team ?? -1;
+      ctx.strokeStyle = owner === playerTeam ? '#9eff38' : '#f5b93b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(px, py, 5.5 + 1.2 * Math.sin(timeSec * 3.5), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Supply Caches & Guarded Vaults
+    const cacheSys = sim.caches || sim.cacheVaults || sim.cacheVaultSystem || null;
+    for (const c of cacheSys?.caches || cacheSys?.items || []) {
+      if (!c || c.collected || c.pickedUp) continue;
+      const pos = _entityPos(c);
+      if (!pos || (!c.exposed && !_isTileExplored(fog, pos.wx, pos.wz))) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      ctx.strokeStyle = '#a8ff4a';
+      ctx.lineWidth = 1.3;
+      ctx.strokeRect(px - 3.5, py - 3.5, 7, 7);
+    }
+    for (const v of cacheSys?.vaults || sim.map?.vaultSpawns || []) {
+      if (!v || v.cracked || v.opened || v.looted) continue;
+      const pos = _entityPos(v);
+      if (!pos || (!v.exposed && !_isTileExplored(fog, pos.wx, pos.wz))) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      ctx.strokeStyle = '#ff9f43';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px - 5, py - 5, 10, 10);
+    }
+
+    // Harvesters & Refineries / Extractors
+    const ecoBuildings = [];
+    for (const b of sim.buildings || []) {
+      if (!b || b.dead || b.hp <= 0) continue;
+      if (b.type !== 'refinery' && b.type !== 'extractor' && b.type !== 'silo') continue;
+      const pos = _entityPos(b);
+      if (!pos) continue;
+      if (!_isFriendlyTeam(sim, playerTeam, b.team) && !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+      ecoBuildings.push(b);
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      ctx.strokeStyle = b.team === playerTeam ? '#9eff38' : _teamColorHex(sim, b.team);
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px - 4.5, py - 4.5, 9, 9);
+    }
+    for (const u of sim.units || []) {
+      if (!u || u.dead || u.hp <= 0 || u.type !== 'harvester') continue;
+      const pos = _entityPos(u);
+      if (!pos) continue;
+      if (!_isFriendlyTeam(sim, playerTeam, u.team) && !_isTileVisible(fog, pos.wx, pos.wz)) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      ctx.strokeStyle = '#f5c438';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+      ctx.stroke();
+      if (u.team === playerTeam && (u.cargo ?? 0) > 0 && ecoBuildings.length > 0) {
+        let best = null;
+        let bestD = Infinity;
+        for (const b of ecoBuildings) {
+          if (b.team !== playerTeam || b.type !== 'refinery') continue;
+          const bp = _entityPos(b);
+          if (!bp) continue;
+          const d = Math.hypot(bp.wx - pos.wx, bp.wz - pos.wz);
+          if (d < bestD) {
+            bestD = d;
+            best = bp;
+          }
+        }
+        if (best) {
+          ctx.strokeStyle = 'rgba(245, 196, 56, 0.55)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 2]);
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(best.wx * scaleX, best.wz * scaleY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+    }
+  } else if (lens === 'threat') {
+    ctx.fillStyle = 'rgba(26, 6, 10, 0.25)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Enemy combat unit thermal heat blobs
+    for (const u of sim.units || []) {
+      if (!u || u.dead || u.hp <= 0) continue;
+      if (_isFriendlyTeam(sim, playerTeam, u.team)) continue;
+      const pos = _entityPos(u);
+      if (!pos || !_isTileVisible(fog, pos.wx, pos.wz)) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      const isHeavy =
+        u.type === 'tank' ||
+        u.type === 'siege' ||
+        u.type === 'railgun' ||
+        u.type === 'leviathan' ||
+        u.type === 'gunship';
+      const heatR = isHeavy ? 8.5 : 5.5;
+      ctx.fillStyle = isHeavy ? 'rgba(255, 59, 92, 0.34)' : 'rgba(255, 94, 58, 0.24)';
+      ctx.beginPath();
+      ctx.arc(px, py, heatR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Defense towers & weapon range rings
+    for (const b of sim.buildings || []) {
+      if (!b || b.dead || b.hp <= 0 || !TOWER_TYPES.has(b.type)) continue;
+      const pos = _entityPos(b);
+      if (!pos) continue;
+      const friendly = _isFriendlyTeam(sim, playerTeam, b.team);
+      if (!friendly && !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      const worldRange = DEFENSE_RANGES[b.type] || 18;
+      const pr = Math.max(6, worldRange * scaleX);
+      ctx.strokeStyle = friendly ? 'rgba(44, 246, 255, 0.45)' : 'rgba(255, 71, 87, 0.72)';
+      ctx.fillStyle = friendly ? 'rgba(44, 246, 255, 0.06)' : 'rgba(255, 71, 87, 0.10)';
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Sleeper ambush pods & trigger radii
+    const sleeperSys = sim.sleepers || sim.sleeperSystem || null;
+    const rawSleepers = sleeperSys?.sleepers || sleeperSys?.pods || [];
+    const seenIds = new Set();
+    const sleeperList = [];
+    for (const s of rawSleepers) {
+      if (s && s.id != null) seenIds.add(s.id);
+      if (s) sleeperList.push(s);
+    }
+    for (const b of sim.buildings || []) {
+      if (b && !b.dead && b.hp > 0 && b.type === 'sleeper' && !seenIds.has(b.id)) {
+        sleeperList.push(b);
+      }
+    }
+    for (const s of sleeperList) {
+      if (s.dead || (s.hp != null && s.hp <= 0)) continue;
+      const pos = _entityPos(s);
+      if (!pos) continue;
+      const sTeam = s.team ?? -1;
+      const friendly = _isFriendlyTeam(sim, playerTeam, sTeam);
+      const visible =
+        friendly ||
+        (typeof sleeperSys?.isVisibleToTeam === 'function' ? sleeperSys.isVisibleToTeam(s, playerTeam) : false) ||
+        Boolean((s.exposedTimer ?? 0) > 0 || s.state === 'sprung' || !s.stealthed);
+      if (!visible) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      const trigR = Math.max(5, Number(s.triggerRadius ?? 7.5) * TILE_SIZE * scaleX * 0.5);
+      const pulse = 0.55 + 0.45 * Math.sin(timeSec * 6.0);
+      ctx.strokeStyle = friendly ? `rgba(200, 66, 255, ${(0.55 + 0.3 * pulse).toFixed(2)})` : '#ff3b5c';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      ctx.arc(px, py, trigR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = friendly ? '#c842ff' : '#ff3b5c';
+      ctx.beginPath();
+      ctx.moveTo(px, py - 3.5);
+      ctx.lineTo(px + 3.5, py);
+      ctx.lineTo(px, py + 3.5);
+      ctx.lineTo(px - 3.5, py);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Amplified alert crosshairs
+    for (const p of sim.alertPings || []) {
+      if (!p) continue;
+      const pos = _entityPos(p);
+      if (!pos) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      const ring = 8 + ((timeSec * 14) % 10);
+      ctx.strokeStyle = 'rgba(255, 71, 87, 0.72)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(px, py, ring, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (lens === 'power') {
+    ctx.fillStyle = 'rgba(8, 16, 28, 0.24)';
+    ctx.fillRect(0, 0, W, H);
+
+    const team = sim.teams?.[playerTeam] || sim.players?.[playerTeam] || {};
+    const gridLowPower = Boolean(team.lowPower || (team.powerProduced ?? 0) < (team.powerConsumed ?? 0));
+
+    const ownSources = [];
+    const ownConsumers = [];
+    const ownGeoTaps = [];
+    for (const b of sim.buildings || []) {
+      if (!b || b.dead || b.hp <= 0 || b.team !== playerTeam) continue;
+      const pos = _entityPos(b);
+      if (!pos) continue;
+      const item = { b, pos, px: pos.wx * scaleX, py: pos.wz * scaleY };
+      if (POWER_NODE_TYPES.has(b.type)) ownSources.push(item);
+      if (ADJ_CONSUMER_TYPES.has(b.type)) ownConsumers.push(item);
+      if (b.type === 'geotap') ownGeoTaps.push(item);
+    }
+
+    // Power / adjacency links & relay/aegis radii
+    for (const src of ownSources) {
+      if (src.b.type === 'relay_pylon') {
+        const infR = Math.max(8, Number(src.b.influenceRadius ?? 18) * scaleX);
+        ctx.strokeStyle = 'rgba(44, 246, 255, 0.58)';
+        ctx.fillStyle = 'rgba(44, 246, 255, 0.08)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 2]);
+        ctx.beginPath();
+        ctx.arc(src.px, src.py, infR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (src.b.type === 'aegis_dome') {
+        const shieldR = Math.max(7, Number(src.b.shieldRadius ?? 14) * scaleX);
+        ctx.strokeStyle = 'rgba(109, 242, 138, 0.72)';
+        ctx.fillStyle = 'rgba(44, 246, 255, 0.12)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(src.px, src.py, shieldR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      for (const dst of ownConsumers) {
+        if (dst.b.id === src.b.id) continue;
+        const d = Math.hypot(dst.pos.wx - src.pos.wx, dst.pos.wz - src.pos.wz);
+        if (d <= 14) {
+          ctx.strokeStyle =
+            src.b.type === 'power' || src.b.type === 'geotap' ? 'rgba(158, 255, 56, 0.70)' : 'rgba(44, 246, 255, 0.55)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(src.px, src.py);
+          ctx.lineTo(dst.px, dst.py);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Geo-vents (amber pulsing if untapped, bright emerald if geo-tapped)
+    const geoVents = sim.hazards?.geoVents || sim.map?.geoVents || [];
+    for (const gv of geoVents) {
+      const pos = _entityPos(gv);
+      if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      const tapped =
+        Boolean(gv.tapped || gv.suppressed) ||
+        ownGeoTaps.some((gt) => Math.hypot(gt.pos.wx - pos.wx, gt.pos.wz - pos.wz) <= 5.5);
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4.5);
+      ctx.strokeStyle = tapped ? '#6df28a' : '#ff7a38';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5 + (tapped ? 0.5 : pulse * 2.5), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = tapped ? '#6df28a' : '#f5b93b';
+      ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+    }
+
+    // Street Transformers
+    for (const st of sim.hazards?.streetTransformers || sim.map?.streetTransformers || []) {
+      if (!st || st.destroyed || (st.hp != null && st.hp <= 0)) continue;
+      const pos = _entityPos(st);
+      if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      ctx.fillStyle = '#2cf6ff';
+      ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+    }
+
+    // Low-power warning triangles on affected friendly structures
+    const flash = 0.45 + 0.55 * Math.abs(Math.sin(timeSec * 7.5));
+    for (const item of ownConsumers) {
+      const b = item.b;
+      const bLow = Boolean(b.poweredOff || b.powerDisabled || b.lowPower || (gridLowPower && Number(b.power ?? 0) < 0));
+      if (!bLow) continue;
+      ctx.globalAlpha = flash;
+      ctx.fillStyle = b.poweredOff || b.powerDisabled ? '#f5b93b' : '#ff4757';
+      ctx.beginPath();
+      ctx.moveTo(item.px, item.py - 5);
+      ctx.lineTo(item.px + 4, item.py + 3);
+      ctx.lineTo(item.px - 4, item.py + 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  ctx.restore();
+}
+
+export class HudV2 {
+  root: HTMLElement | null;
+  cb: HudV2Callbacks;
+  activeLens: Hud2Lens;
+  private _diplomacyOpen: boolean;
+  private _domCache: Record<string, unknown>;
+  private _vtxEvents: Array<{ t: number; amount: number }>;
+  private _lastCredits: number | null;
+  private _lastSimRef: AnyRecord | null;
+  private _lastSimTime: number | null;
+  private _lastMarketPrice: number | null;
+  private _toasts: ToastEntry[];
+  private _toastSeq: number;
+  private _toastTimers: Set<ReturnType<typeof setTimeout>>;
+  marketBarEl: HTMLElement | null;
+  vtxRateEl: HTMLElement | null;
+  alloyRateEl: HTMLElement | null;
+  marketPriceEl: HTMLElement | null;
+  marketTrendEl: HTMLElement | null;
+  btnBuyAlloy: HTMLButtonElement | null;
+  btnSellAlloy: HTMLButtonElement | null;
+  lensStripEl: HTMLElement | null;
+  lensButtons: HTMLButtonElement[];
+  commandBarEl: HTMLElement | null;
+  directivesRowEl: HTMLElement | null;
+  directiveButtons: Map<string, { btn: HTMLButtonElement; timerEl: HTMLElement | null }>;
+  doctrineStripEl: HTMLElement | null;
+  doctrineChoicesEl: HTMLElement | null;
+  doctrineBadgeEl: HTMLElement | null;
+  squadTabsEl: HTMLElement | null;
+  squadButtons: Array<{ num: number; btn: HTMLButtonElement; countEl: HTMLElement | null }>;
+  diplomacyEl: HTMLElement | null;
+  diploToggleBtn: HTMLButtonElement | null;
+  diploCountEl: HTMLElement | null;
+  diploBountyPillEl: HTMLElement | null;
+  diploBodyEl: HTMLElement | null;
+  diploListEl: HTMLElement | null;
+  private _diploRowMap: Map<
+    number,
+    {
+      row: HTMLElement;
+      bountyBadge: HTMLElement | null;
+      stanceBtns: HTMLButtonElement[];
+      bountyBtn: HTMLButtonElement | null;
+    }
+  >;
+  private _lastDiploTeamKey: string;
+  toastStackEl: HTMLElement | null;
+
+  constructor({ root = null, callbacks = {} }: { root?: HTMLElement | null; callbacks?: HudV2Callbacks } = {}) {
+    this.root = root || (typeof document !== 'undefined' ? document.getElementById('app') : null);
+    this.cb = callbacks || {};
+
+    this.activeLens = 'standard';
+    this._diplomacyOpen = false;
+    this._domCache = Object.create(null);
+
+    // VTX/min rolling income estimator (handles harvester burst deposits smoothly)
+    this._vtxEvents = [];
+    this._lastCredits = null;
+    this._lastSimRef = null;
+    this._lastSimTime = null;
+    this._lastMarketPrice = null;
+
+    // Toast stack state (kept even headless for unit inspection)
+    this._toasts = [];
+    this._toastSeq = 0;
+    this._toastTimers = new Set();
+
+    // DOM elements
+    this.marketBarEl = null;
+    this.vtxRateEl = null;
+    this.alloyRateEl = null;
+    this.marketPriceEl = null;
+    this.marketTrendEl = null;
+    this.btnBuyAlloy = null;
+    this.btnSellAlloy = null;
+
+    this.lensStripEl = null;
+    this.lensButtons = [];
+
+    this.commandBarEl = null;
+    this.directivesRowEl = null;
+    this.directiveButtons = new Map();
+    this.doctrineStripEl = null;
+    this.doctrineChoicesEl = null;
+    this.doctrineBadgeEl = null;
+
+    this.squadTabsEl = null;
+    this.squadButtons = [];
+
+    this.diplomacyEl = null;
+    this.diploToggleBtn = null;
+    this.diploCountEl = null;
+    this.diploBountyPillEl = null;
+    this.diploBodyEl = null;
+    this.diploListEl = null;
+    this._diploRowMap = new Map();
+    this._lastDiploTeamKey = '';
+
+    this.toastStackEl = null;
+  }
+
+  static renderMinimapLensOverlay(
+    ctx: CanvasRenderingContext2D | null | undefined,
+    sim: AnyRecord | null | undefined,
+    lens: string,
+    W: number,
+    H: number,
+    timeSec = 0
+  ): void {
+    return renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec);
+  }
+
+  renderMinimapLensOverlay(
+    ctx: CanvasRenderingContext2D | null | undefined,
+    sim: AnyRecord | null | undefined,
+    lens: string = this.activeLens,
+    W = 228,
+    H = 228,
+    timeSec = 0
+  ): void {
+    return renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec);
+  }
+
+  _setText(key: string, el: HTMLElement | null, val: string): void {
+    if (!el || this._domCache[key] === val) return;
+    this._domCache[key] = val;
+    el.textContent = val;
+  }
+
+  _setHidden(key: string, el: HTMLElement | null, val: boolean): void {
+    const b = Boolean(val);
+    if (!el || this._domCache[key] === b) return;
+    this._domCache[key] = b;
+    el.hidden = b;
+  }
+
+  _setClass(key: string, el: HTMLElement | null, val: string): void {
+    if (!el || this._domCache[key] === val) return;
+    this._domCache[key] = val;
+    el.className = val;
+  }
+
+  _setTitle(key: string, el: HTMLElement | null, val: string): void {
+    if (!el || this._domCache[key] === val) return;
+    this._domCache[key] = val;
+    el.title = val;
+  }
+
+  _setDisabled(key: string, el: HTMLButtonElement | null, val: boolean): void {
+    const b = Boolean(val);
+    if (!el || this._domCache[key] === b) return;
+    this._domCache[key] = b;
+    el.disabled = b;
+  }
+
+  _setAttr(key: string, el: HTMLElement | null, attr: string, val: string | boolean): void {
+    const s = String(val);
+    if (!el || this._domCache[key] === s) return;
+    this._domCache[key] = s;
+    el.setAttribute(attr, s);
+  }
+
+  getLens(): Hud2Lens {
+    return this.activeLens;
+  }
+
+  setLens(lens: string): Hud2Lens {
+    const next: Hud2Lens = (HUD2_LENSES as readonly string[]).includes(lens) ? (lens as Hud2Lens) : 'standard';
+    if (this.activeLens !== next) {
+      this.activeLens = next;
+      this._syncLensButtons();
+      this.cb.onLensChange?.(next);
+    } else {
+      this._syncLensButtons();
+    }
+    return this.activeLens;
+  }
+
+  _syncLensButtons(): void {
+    for (const btn of this.lensButtons) {
+      const id = btn.dataset.lens || '';
+      const active = id === this.activeLens;
+      this._setClass(`lensCls_${id}`, btn, `hudv2-lens-btn${active ? ' is-active' : ''}`);
+      this._setAttr(`lensPress_${id}`, btn, 'aria-pressed', active);
+    }
+  }
+
+  /**
+   * Mounts all HUD 2.0 widgets into explicit or auto-discovered containers.
+   */
+  mount(containers: HudV2MountContainers | HTMLElement = {}): this {
+    if (typeof document === 'undefined') return this;
+    const isEl = typeof HTMLElement !== 'undefined' && containers instanceof HTMLElement;
+    const opts: HudV2MountContainers = isEl ? { app: containers } : (containers as HudV2MountContainers) || {};
+    const appHost = opts.app || this.root || document.getElementById('app') || document.body;
+
+    const sidebarHeader =
+      opts.economyContainer || document.querySelector<HTMLElement>('#command-sidebar .sidebar-header') || appHost;
+    this._ensureMarketBar(sidebarHeader, Boolean(opts.economyContainer));
+
+    const minimapFrame = opts.lensContainer || document.querySelector<HTMLElement>('.minimap-frame');
+    this._ensureLensStrip(minimapFrame, opts.lensContainer ? null : minimapFrame, appHost);
+
+    this._ensureCommandBar(opts.directivesContainer || appHost);
+
+    const bottomStack = opts.squadContainer || document.getElementById('bottom-left-stack') || appHost;
+    this._ensureSquadTabs(bottomStack, opts.squadContainer ? null : document.getElementById('tactical-dock'));
+
+    const sysBarHost = typeof document !== 'undefined' ? document.getElementById('hud-system-bar') : null;
+    this._ensureDiplomacyDrawer(opts.diplomacyContainer || sysBarHost || appHost);
+    this._ensureToastStack(opts.toastContainer || appHost);
+
+    this._syncLensButtons();
+    return this;
+  }
+
+  _ensureMarketBar(host: HTMLElement | null, appendDirectly: boolean): void {
+    if (!this.marketBarEl) {
+      const existing = document.getElementById('hudv2-market-bar');
+      if (existing) {
+        this.marketBarEl = existing;
+      } else {
+        const el = document.createElement('div');
+        el.id = 'hudv2-market-bar';
+        el.className = 'hudv2-market-bar';
+        el.setAttribute('aria-label', 'Economy Rates and Black Market');
+        el.innerHTML = `
+          <div class="hudv2-rates-row">
+            <span id="hudv2-vtx-rate" class="hudv2-rate-pill vtx" title="Estimated Vitrix income per minute">VTX +0/m</span>
+            <span id="hudv2-alloy-rate" class="hudv2-rate-pill alloy" title="Net Salvage Alloy income per minute">ALY +0/m</span>
+          </div>
+          <div class="hudv2-ticker-row">
+            <span class="hudv2-market-price" title="Black-Market Exchange Rate (100 Alloy)">
+              <span class="hudv2-mkt-tag">MKT</span>
+              <span id="hudv2-mkt-val" class="hudv2-mkt-val">100A:320V</span>
+              <span id="hudv2-mkt-trend" class="hudv2-market-trend flat">—</span>
+            </span>
+            <span class="hudv2-market-actions">
+              <button type="button" id="hudv2-buy-alloy" class="comic-btn hudv2-mkt-btn buy" title="Buy 100 Alloy with VTX">BUY 100</button>
+              <button type="button" id="hudv2-sell-alloy" class="comic-btn hudv2-mkt-btn sell" title="Sell 100 Alloy for VTX">SELL 100</button>
+            </span>
+          </div>
+        `;
+        this.marketBarEl = el;
+      }
+
+      this.vtxRateEl = this.marketBarEl.querySelector('#hudv2-vtx-rate');
+      this.alloyRateEl = this.marketBarEl.querySelector('#hudv2-alloy-rate');
+      this.marketPriceEl = this.marketBarEl.querySelector('#hudv2-mkt-val');
+      this.marketTrendEl = this.marketBarEl.querySelector('#hudv2-mkt-trend');
+      this.btnBuyAlloy = this.marketBarEl.querySelector('#hudv2-buy-alloy');
+      this.btnSellAlloy = this.marketBarEl.querySelector('#hudv2-sell-alloy');
+
+      if (this.btnBuyAlloy && !this.btnBuyAlloy.dataset.bound) {
+        this.btnBuyAlloy.dataset.bound = '1';
+        this.btnBuyAlloy.addEventListener('click', () => {
+          this.cb.onUiClick?.();
+          this.cb.onTradeMarket?.('buy_alloy', 100);
+        });
+      }
+      if (this.btnSellAlloy && !this.btnSellAlloy.dataset.bound) {
+        this.btnSellAlloy.dataset.bound = '1';
+        this.btnSellAlloy.addEventListener('click', () => {
+          this.cb.onUiClick?.();
+          this.cb.onTradeMarket?.('sell_alloy', 100);
+        });
+      }
+    }
+
+    if (host && this.marketBarEl.parentElement !== host) {
+      if (appendDirectly) host.appendChild(this.marketBarEl);
+      else host.appendChild(this.marketBarEl);
+    }
+  }
+
+  _ensureLensStrip(
+    explicitOrMinimap: HTMLElement | null,
+    insertAfterEl: HTMLElement | null,
+    fallbackHost: HTMLElement | null
+  ): void {
+    if (!this.lensStripEl) {
+      const existing = document.getElementById('hudv2-lens-strip');
+      if (existing) {
+        this.lensStripEl = existing;
+      } else {
+        const el = document.createElement('div');
+        el.id = 'hudv2-lens-strip';
+        el.className = 'hudv2-lens-strip';
+        el.setAttribute('role', 'group');
+        el.setAttribute('aria-label', 'Minimap Tactical Lenses');
+        el.innerHTML = LENS_META.map(
+          (l) =>
+            `<button type="button" class="hudv2-lens-btn${l.id === this.activeLens ? ' is-active' : ''}" data-lens="${l.id}" aria-pressed="${l.id === this.activeLens}" title="${l.label}">${l.short}</button>`
+        ).join('');
+        this.lensStripEl = el;
+      }
+
+      this.lensButtons = Array.from(this.lensStripEl.querySelectorAll<HTMLButtonElement>('.hudv2-lens-btn'));
+      for (const btn of this.lensButtons) {
+        if (btn.dataset.bound) continue;
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', () => {
+          this.cb.onUiClick?.();
+          this.setLens(btn.dataset.lens || 'standard');
+        });
+      }
+    }
+
+    if (insertAfterEl && insertAfterEl.parentElement) {
+      if (this.lensStripEl.previousElementSibling !== insertAfterEl) {
+        insertAfterEl.insertAdjacentElement('afterend', this.lensStripEl);
+      }
+    } else if (explicitOrMinimap && this.lensStripEl.parentElement !== explicitOrMinimap) {
+      explicitOrMinimap.appendChild(this.lensStripEl);
+    } else if (fallbackHost && !this.lensStripEl.parentElement) {
+      fallbackHost.appendChild(this.lensStripEl);
+    }
+  }
+
+  _ensureCommandBar(host: HTMLElement | null): void {
+    if (!this.commandBarEl) {
+      const existing = document.getElementById('hudv2-command-bar');
+      if (existing) {
+        this.commandBarEl = existing;
+      } else {
+        const el = document.createElement('section');
+        el.id = 'hudv2-command-bar';
+        el.className = 'hudv2-command-bar';
+        el.setAttribute('aria-label', 'Directives and Doctrines');
+        el.innerHTML = `
+          <div id="hudv2-doctrine-strip" class="hudv2-doctrine-strip" hidden>
+            <span class="hudv2-doctrine-kicker">TECH LAB DOCTRINE</span>
+            <div id="hudv2-doctrine-choices" class="hudv2-doctrine-choices" style="display:inline-flex;gap:4px;flex-wrap:wrap;"></div>
+          </div>
+          <div id="hudv2-doctrine-badge" class="hudv2-doctrine-badge" hidden></div>
+          <div id="hudv2-directives-row" class="hudv2-directives-row" role="group" aria-label="Commander Directives">
+            <span class="hudv2-bar-kicker">EDICTS</span>
+            ${DIRECTIVES_META.map(
+              (d) =>
+                `<button type="button" class="comic-btn hudv2-directive-btn is-ready" data-directive="${d.id}" title="${d.tip}">
+                  <span>${d.short}</span>
+                  <span class="hudv2-directive-timer">READY</span>
+                </button>`
+            ).join('')}
+          </div>
+        `;
+        this.commandBarEl = el;
+      }
+
+      this.doctrineStripEl = this.commandBarEl.querySelector('#hudv2-doctrine-strip');
+      this.doctrineChoicesEl = this.commandBarEl.querySelector('#hudv2-doctrine-choices');
+      this.doctrineBadgeEl = this.commandBarEl.querySelector('#hudv2-doctrine-badge');
+      this.directivesRowEl = this.commandBarEl.querySelector('#hudv2-directives-row');
+
+      this.directiveButtons.clear();
+      for (const btn of this.commandBarEl.querySelectorAll<HTMLButtonElement>('.hudv2-directive-btn')) {
+        const id = btn.dataset.directive || '';
+        this.directiveButtons.set(id, {
+          btn,
+          timerEl: btn.querySelector('.hudv2-directive-timer'),
+        });
+        if (!btn.dataset.bound) {
+          btn.dataset.bound = '1';
+          btn.addEventListener('click', () => {
+            this.cb.onUiClick?.();
+            this.cb.onActivateDirective?.(id);
+          });
+        }
+      }
+    }
+
+    if (host && this.commandBarEl.parentElement !== host) {
+      host.appendChild(this.commandBarEl);
+    }
+  }
+
+  _ensureSquadTabs(host: HTMLElement | null, insertBeforeEl: HTMLElement | null): void {
+    if (!this.squadTabsEl) {
+      const existing = document.getElementById('hudv2-squad-tabs');
+      if (existing) {
+        this.squadTabsEl = existing;
+      } else {
+        const el = document.createElement('div');
+        el.id = 'hudv2-squad-tabs';
+        el.className = 'hudv2-squad-tabs';
+        el.setAttribute('role', 'group');
+        el.setAttribute('aria-label', 'Control Group Squad Tabs');
+        el.innerHTML =
+          `<span class="hudv2-squad-label">SQUADS</span>` +
+          [1, 2, 3, 4, 5]
+            .map(
+              (n) =>
+                `<button type="button" class="comic-btn hudv2-squad-tab is-empty" data-group="${n}" title="Recall Control Group ${n} (Press ${n}; Ctrl+${n} to assign)">
+                  <span class="hudv2-squad-key">[${n}]</span>
+                  <span class="hudv2-squad-count">0</span>
+                </button>`
+            )
+            .join('');
+        this.squadTabsEl = el;
+      }
+
+      this.squadButtons = Array.from(this.squadTabsEl.querySelectorAll<HTMLButtonElement>('.hudv2-squad-tab')).map(
+        (btn) => ({
+          num: Number(btn.dataset.group),
+          btn,
+          countEl: btn.querySelector('.hudv2-squad-count'),
+        })
+      );
+
+      for (const item of this.squadButtons) {
+        if (item.btn.dataset.bound) continue;
+        item.btn.dataset.bound = '1';
+        item.btn.addEventListener('click', () => {
+          this.cb.onUiClick?.();
+          this.cb.onSelectGroup?.(item.num);
+        });
+      }
+    }
+
+    if (host) {
+      if (insertBeforeEl && insertBeforeEl.parentElement === host) {
+        if (this.squadTabsEl.nextElementSibling !== insertBeforeEl) {
+          host.insertBefore(this.squadTabsEl, insertBeforeEl);
+        }
+      } else if (this.squadTabsEl.parentElement !== host) {
+        host.appendChild(this.squadTabsEl);
+      }
+    }
+  }
+
+  _ensureDiplomacyDrawer(host: HTMLElement | null): void {
+    if (!this.diplomacyEl) {
+      const existing = document.getElementById('hudv2-diplomacy-drawer');
+      if (existing) {
+        this.diplomacyEl = existing;
+      } else {
+        const el = document.createElement('aside');
+        el.id = 'hudv2-diplomacy-drawer';
+        el.className = 'hudv2-diplomacy-drawer';
+        el.setAttribute('aria-label', 'Diplomacy and Public Bounties');
+        el.hidden = true;
+        el.innerHTML = `
+          <button type="button" id="hudv2-diplo-toggle" class="comic-btn hudv2-diplo-toggle" aria-expanded="false">
+            <span>DIPLOMACY</span>
+            <span id="hudv2-diplo-count" class="dock-count">2P</span>
+            <span id="hudv2-diplo-bounty-pill" class="hudv2-diplo-bounty-pill" hidden>$0 BOUNTY</span>
+          </button>
+          <div id="hudv2-diplo-body" class="hudv2-diplo-body" hidden>
+            <div class="hudv2-diplo-head">
+              <span>COMMANDER STANDINGS</span>
+              <span>STANCE &amp; BOUNTIES</span>
+            </div>
+            <div id="hudv2-diplo-list" class="hudv2-diplo-list"></div>
+          </div>
+        `;
+        this.diplomacyEl = el;
+      }
+
+      this.diploToggleBtn = this.diplomacyEl.querySelector('#hudv2-diplo-toggle');
+      this.diploCountEl = this.diplomacyEl.querySelector('#hudv2-diplo-count');
+      this.diploBountyPillEl = this.diplomacyEl.querySelector('#hudv2-diplo-bounty-pill');
+      this.diploBodyEl = this.diplomacyEl.querySelector('#hudv2-diplo-body');
+      this.diploListEl = this.diplomacyEl.querySelector('#hudv2-diplo-list');
+
+      if (this.diploToggleBtn && !this.diploToggleBtn.dataset.bound) {
+        this.diploToggleBtn.dataset.bound = '1';
+        this.diploToggleBtn.addEventListener('click', () => {
+          this.cb.onUiClick?.();
+          this._diplomacyOpen = !this._diplomacyOpen;
+          this._setAttr('diploExp', this.diploToggleBtn, 'aria-expanded', this._diplomacyOpen);
+          this._setHidden('diploBodyHidden', this.diploBodyEl, !this._diplomacyOpen);
+        });
+      }
+    }
+
+    if (host && this.diplomacyEl.parentElement !== host) {
+      host.appendChild(this.diplomacyEl);
+    }
+  }
+
+  _ensureToastStack(host: HTMLElement | null): void {
+    if (!this.toastStackEl) {
+      const existing = document.getElementById('hudv2-toast-stack');
+      if (existing) {
+        this.toastStackEl = existing;
+      } else {
+        const el = document.createElement('div');
+        el.id = 'hudv2-toast-stack';
+        el.className = 'hudv2-toast-stack';
+        el.setAttribute('aria-live', 'polite');
+        el.setAttribute('aria-atomic', 'false');
+        this.toastStackEl = el;
+      }
+    }
+
+    if (host && this.toastStackEl.parentElement !== host) {
+      host.appendChild(this.toastStackEl);
+    }
+  }
+
+  /**
+   * Pushes an animated comic-framed toast notification onto the toast stack.
+   * Safe to call in headless Node environments as well as browser DOM.
+   */
+  pushToast(title: string, detail = '', tone = 'info', durationMs = 4200): number {
+    const cleanTitle = String(title || 'ALERT').trim();
+    const cleanDetail = String(detail || '').trim();
+    const cleanTone = ['info', 'success', 'warning', 'amber', 'danger', 'alert', 'orchid', 'doctrine'].includes(tone)
+      ? tone
+      : 'info';
+    const ttl = clamp(Number(durationMs) || 4200, 800, 15000);
+    const id = ++this._toastSeq;
+    const entry = { id, title: cleanTitle, detail: cleanDetail, tone: cleanTone, createdAt: Date.now() };
+
+    this._toasts.push(entry);
+    if (this._toasts.length > 8) this._toasts.shift();
+
+    if (typeof document === 'undefined' || !this.toastStackEl) {
+      return id;
+    }
+
+    while (this.toastStackEl.children.length >= 4) {
+      this.toastStackEl.firstElementChild?.remove();
+    }
+
+    const card = document.createElement('div');
+    card.className = `hudv2-toast tone-${cleanTone}`;
+    card.dataset.toastId = String(id);
+    card.setAttribute('role', 'status');
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'hudv2-toast-title';
+    titleEl.textContent = cleanTitle;
+    card.appendChild(titleEl);
+
+    if (cleanDetail) {
+      const detailEl = document.createElement('div');
+      detailEl.className = 'hudv2-toast-detail';
+      detailEl.textContent = cleanDetail;
+      card.appendChild(detailEl);
+    }
+
+    let dismissed = false;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      card.classList.add('is-leaving');
+      const rmTimer = setTimeout(() => {
+        this._toastTimers.delete(rmTimer);
+        card.remove();
+      }, 220);
+      this._toastTimers.add(rmTimer);
+    };
+
+    card.addEventListener('click', dismiss);
+    const lifeTimer = setTimeout(() => {
+      this._toastTimers.delete(lifeTimer);
+      dismiss();
+    }, ttl);
+    this._toastTimers.add(lifeTimer);
+
+    this.toastStackEl.appendChild(card);
+    return id;
+  }
+
+  getToasts(): ToastEntry[] {
+    return this._toasts.slice();
+  }
+
+  /**
+   * Updates all HUD 2.0 widgets from the live simulation & UI state.
+   */
+  update(sim: (SimulationLike & AnyRecord) | null | undefined, uiState: AnyRecord = {}): void {
+    if (!sim) return;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const team = sim.teams?.[playerTeam] || sim.players?.[playerTeam] || {};
+    const strat = sim.strategy || sim.strategySystem || null;
+    const summary = typeof strat?.getHudSummary === 'function' ? strat.getHudSummary(playerTeam) : null;
+
+    if (uiState.minimapLens && HUD2_LENSES.includes(uiState.minimapLens) && uiState.minimapLens !== this.activeLens) {
+      this.activeLens = uiState.minimapLens;
+      this._syncLensButtons();
+    }
+
+    this._updateEconomyAndMarket(sim, team, strat, summary);
+    this._updateDirectivesAndDoctrines(sim, playerTeam, team, strat, summary);
+    this._updateSquadTabs(sim, playerTeam, uiState);
+    this._updateDiplomacyDrawer(sim, playerTeam, team, strat, summary);
+  }
+
+  _estimateVtxPerMin(sim: AnyRecord, team: AnyRecord, summary: AnyRecord | null): number {
+    if (summary?.vtxPerMin != null && Number.isFinite(Number(summary.vtxPerMin))) {
+      return Number(summary.vtxPerMin);
+    }
+    if (team.vtxPerMin != null && Number.isFinite(Number(team.vtxPerMin))) {
+      return Number(team.vtxPerMin);
+    }
+
+    const now = Number(sim.time ?? 0);
+    const credits = Number(team.credits ?? 0);
+
+    if (this._lastSimRef !== sim || this._lastSimTime == null || now < this._lastSimTime - 1) {
+      this._lastSimRef = sim;
+      this._lastSimTime = now;
+      this._lastCredits = credits;
+      this._vtxEvents.length = 0;
+    } else if (now > this._lastSimTime && this._lastCredits != null) {
+      const delta = credits - this._lastCredits;
+      // Record positive non-refund mining/relay deposits (ignore large instant refunds/starting spikes)
+      if (delta > 0.01 && delta < 450) {
+        this._vtxEvents.push({ t: now, amount: delta });
+      }
+      this._lastCredits = credits;
+      this._lastSimTime = now;
+    } else {
+      this._lastCredits = credits;
+    }
+
+    const windowSec = 25;
+    while (this._vtxEvents.length > 0 && now - this._vtxEvents[0].t > windowSec) {
+      this._vtxEvents.shift();
+    }
+
+    let windowSum = 0;
+    for (const ev of this._vtxEvents) windowSum += ev.amount;
+    if (this._vtxEvents.length >= 2 && now > 2) {
+      const span = clamp(now - this._vtxEvents[0].t + 1, 5, windowSec);
+      return (windowSum / span) * 60;
+    }
+
+    // Immediate baseline from relays + active friendly harvesters before first harvest cycle completes
+    const relayPerMin = Number(team.vtxRelayIncome ?? 0) * 60;
+    let harvCount = 0;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    for (const u of sim.units || []) {
+      if (u && !u.dead && u.hp > 0 && u.team === playerTeam && u.type === 'harvester') harvCount++;
+    }
+    return relayPerMin + harvCount * 220;
+  }
+
+  _updateEconomyAndMarket(sim: AnyRecord, team: AnyRecord, strat: AnyRecord | null, summary: AnyRecord | null): void {
+    if (!this.marketBarEl) return;
+
+    const vtxPerMin = this._estimateVtxPerMin(sim, team, summary);
+    const alloyNetPerSec =
+      summary?.alloyPerMin != null
+        ? Number(summary.alloyPerMin) / 60
+        : Number(team.alloyIncome ?? 0) - Number(team.alloyDrain ?? 0);
+    const alloyPerMin = alloyNetPerSec * 60;
+
+    this._setText('vtxRate', this.vtxRateEl, `VTX ${_formatRatePerMin(vtxPerMin)}`);
+    this._setText('alloyRate', this.alloyRateEl, `ALY ${_formatRatePerMin(alloyPerMin)}`);
+    this._setClass(
+      'alloyRateCls',
+      this.alloyRateEl,
+      `hudv2-rate-pill alloy${alloyPerMin < -0.5 ? ' is-negative' : ''}`
+    );
+
+    const rawPrice = Number(strat?.marketPrice ?? summary?.marketPrice ?? 320);
+    const cost100 = rawPrice > 0 && rawPrice < 40 ? Math.round(rawPrice * 100) : Math.max(50, Math.round(rawPrice));
+    const sell100 = Math.round(cost100 * 0.85);
+
+    this._setText('mktVal', this.marketPriceEl, `100A:${cost100}V`);
+
+    if (this.marketTrendEl) {
+      let trend = 'flat';
+      let glyph = '—';
+      if (this._lastMarketPrice != null && Math.abs(cost100 - this._lastMarketPrice) >= 2) {
+        trend = cost100 > this._lastMarketPrice ? 'up' : 'down';
+        glyph = trend === 'up' ? '▲' : '▼';
+      }
+      this._lastMarketPrice = cost100;
+      this._setText('mktTrend', this.marketTrendEl, glyph);
+      this._setClass('mktTrendCls', this.marketTrendEl, `hudv2-market-trend ${trend}`);
+    }
+
+    const credits = Number(team.credits ?? 0);
+    const alloy = Number(team.alloy ?? 0);
+    this._setDisabled('buyDis', this.btnBuyAlloy, credits < cost100);
+    this._setDisabled('sellDis', this.btnSellAlloy, alloy < 100);
+    this._setTitle('buyTip', this.btnBuyAlloy, `Buy 100 Alloy for ${cost100} VTX`);
+    this._setTitle('sellTip', this.btnSellAlloy, `Sell 100 Alloy for ~${sell100} VTX`);
+  }
+
+  _updateDirectivesAndDoctrines(
+    sim: AnyRecord,
+    playerTeam: number,
+    team: AnyRecord,
+    strat: AnyRecord | null,
+    summary: AnyRecord | null
+  ): void {
+    if (!this.commandBarEl) return;
+
+    const dirMap = summary?.directives || strat?.directives?.[playerTeam] || team.directives || {};
+    for (const meta of DIRECTIVES_META) {
+      const refs = this.directiveButtons.get(meta.id);
+      if (!refs) continue;
+      const state = dirMap?.[meta.id] || {};
+      const activeLeft = Math.max(
+        0,
+        Number(state.activeTimer ?? state.timeLeft ?? (state.active ? (state.remaining ?? 1) : 0))
+      );
+      const cdLeft = Math.max(0, Number(state.cooldownTimer ?? state.cooldown ?? state.cd ?? 0));
+      const isActive = Boolean(state.active || activeLeft > 0.05);
+      const onCooldown = !isActive && cdLeft > 0.05;
+
+      let cls = 'comic-btn hudv2-directive-btn ';
+      let timerTxt = 'READY';
+      if (isActive) {
+        cls += 'is-active';
+        timerTxt = activeLeft > 0.05 ? _formatClockSec(activeLeft) : 'ACTIVE';
+      } else if (onCooldown) {
+        cls += 'is-cooldown';
+        timerTxt = _formatClockSec(cdLeft);
+      } else {
+        cls += 'is-ready';
+      }
+
+      this._setClass(`dirCls_${meta.id}`, refs.btn, cls);
+      this._setText(`dirTxt_${meta.id}`, refs.timerEl, timerTxt);
+      this._setDisabled(`dirDis_${meta.id}`, refs.btn, isActive || onCooldown);
+    }
+
+    // Branching Doctrines (unlocked once Tech Lab is online)
+    const techOnline = Boolean(
+      summary?.techLabOnline ??
+      summary?.canChooseDoctrine ??
+      (sim.buildings || []).some(
+        (b: AnyRecord) =>
+          b &&
+          !b.dead &&
+          b.hp > 0 &&
+          b.team === playerTeam &&
+          b.type === 'tech' &&
+          (b.buildProgress === undefined || b.buildProgress >= 1)
+      )
+    );
+    const sumDoc = summary?.doctrine;
+    const chosenDoctrine =
+      (typeof sumDoc === 'string' ? sumDoc : sumDoc?.doctrineId || sumDoc?.id || null) ??
+      strat?.doctrines?.[playerTeam] ??
+      team.doctrine ??
+      null;
+    const faction = team.faction || team.factionId || 'ironbloom';
+    const available =
+      summary?.availableDoctrines ||
+      strat?.getAvailableDoctrines?.(playerTeam) ||
+      DOCTRINE_BRANCHES[faction] ||
+      DOCTRINE_BRANCHES.ironbloom;
+
+    if (chosenDoctrine) {
+      const chosenObj =
+        (sumDoc && typeof sumDoc === 'object' && (sumDoc.doctrineId || sumDoc.id) ? sumDoc : null) ||
+        (Array.isArray(available) ? available.find((d) => d.id === chosenDoctrine) : null) ||
+        Object.values(DOCTRINE_BRANCHES)
+          .flat()
+          .find((d) => d.id === chosenDoctrine);
+      const label = chosenObj?.short || chosenObj?.name || String(chosenDoctrine).toUpperCase().replace(/_/g, ' ');
+      this._setHidden('docStripHide', this.doctrineStripEl, true);
+      this._setHidden('docBadgeHide', this.doctrineBadgeEl, false);
+      this._setText('docBadgeTxt', this.doctrineBadgeEl, `DOCTRINE: ${label}`);
+      this._setTitle(
+        'docBadgeTip',
+        this.doctrineBadgeEl,
+        chosenObj?.tip || chosenObj?.desc || 'Active Branching Doctrine'
+      );
+    } else if (techOnline && Array.isArray(available) && available.length > 0) {
+      this._setHidden('docBadgeHide', this.doctrineBadgeEl, true);
+      this._setHidden('docStripHide', this.doctrineStripEl, false);
+      const key = available.map((d) => d.id).join('|');
+      if (this._domCache.docChoicesKey !== key && this.doctrineChoicesEl) {
+        const choicesEl = this.doctrineChoicesEl;
+        this._domCache.docChoicesKey = key;
+        choicesEl.replaceChildren();
+        available.forEach((doc: DoctrineChoiceMeta, idx: number) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `comic-btn hudv2-doctrine-btn ${idx % 2 === 0 ? 'branch-a' : 'branch-b'}`;
+          btn.dataset.doctrine = doc.id;
+          btn.textContent = doc.short || doc.name || doc.id.toUpperCase();
+          const docTip = doc.tip || doc.desc;
+          if (docTip) btn.title = docTip;
+          btn.addEventListener('click', () => {
+            this.cb.onUiClick?.();
+            this.cb.onChooseDoctrine?.(doc.id);
+          });
+          choicesEl.appendChild(btn);
+        });
+      }
+    } else {
+      this._setHidden('docStripHide', this.doctrineStripEl, true);
+      this._setHidden('docBadgeHide', this.doctrineBadgeEl, true);
+    }
+  }
+
+  _updateSquadTabs(sim: AnyRecord, playerTeam: number, uiState: AnyRecord = {}): void {
+    if (!this.squadTabsEl) return;
+
+    const aliveIds = new Set<number>();
+    for (const u of sim.units || []) {
+      if (u && !u.dead && u.hp > 0 && u.team === playerTeam) aliveIds.add(u.id);
+    }
+    for (const b of sim.buildings || []) {
+      if (b && !b.dead && b.hp > 0 && b.team === playerTeam) aliveIds.add(b.id);
+    }
+
+    const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    const groupIds: Record<number, number[]> = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+
+    const rawGroups = uiState.controlGroups || uiState.groups || null;
+    if (rawGroups) {
+      for (const n of [1, 2, 3, 4, 5]) {
+        const list = rawGroups instanceof Map ? rawGroups.get(n) : rawGroups[n] || rawGroups[String(n)];
+        if (!list) continue;
+        for (const id of list) {
+          if (aliveIds.has(id)) {
+            counts[n]++;
+            groupIds[n].push(id);
+          }
+        }
+      }
+    } else if (uiState.unitToGroup instanceof Map) {
+      for (const [id, num] of uiState.unitToGroup.entries()) {
+        if (counts[num] !== undefined && aliveIds.has(id)) {
+          counts[num]++;
+          groupIds[num].push(id);
+        }
+      }
+    }
+
+    const selectedSet = new Set(Array.isArray(uiState.selectedIds) ? uiState.selectedIds : []);
+    for (const item of this.squadButtons) {
+      const cnt = counts[item.num] || 0;
+      const isSelected = cnt > 0 && selectedSet.size > 0 && groupIds[item.num].some((id) => selectedSet.has(id));
+      this._setText(`sqCnt_${item.num}`, item.countEl, String(cnt));
+      this._setClass(
+        `sqCls_${item.num}`,
+        item.btn,
+        `comic-btn hudv2-squad-tab${cnt === 0 ? ' is-empty' : ''}${isSelected ? ' is-active' : ''}`
+      );
+    }
+  }
+
+  _updateDiplomacyDrawer(
+    sim: AnyRecord,
+    playerTeam: number,
+    team: AnyRecord,
+    strat: AnyRecord | null,
+    summary: AnyRecord | null
+  ): void {
+    if (!this.diplomacyEl) return;
+
+    const teams: AnyRecord[] = Array.isArray(sim.teams) ? sim.teams : [];
+    const others = teams.filter((t, idx) => t && (t.id ?? idx) !== playerTeam);
+    const hideDrawer = teams.length < 3 || others.length === 0;
+    this._setHidden('diploDrawerHide', this.diplomacyEl, hideDrawer);
+    if (hideDrawer) return;
+
+    const totalPlayers = teams.length;
+    this._setText('diploCount', this.diploCountEl, `${totalPlayers}P`);
+
+    const bountiesMap = summary?.bounties || strat?.bounties || {};
+    let totalBounty = 0;
+    for (const t of others) {
+      const tid = t.id ?? teams.indexOf(t);
+      totalBounty += Math.max(0, Number(bountiesMap?.[tid] ?? t.bounty ?? 0));
+    }
+    this._setHidden('diploBountyHide', this.diploBountyPillEl, totalBounty <= 0);
+    if (totalBounty > 0) {
+      this._setText('diploBountyTxt', this.diploBountyPillEl, `$${Math.round(totalBounty)} BOUNTY`);
+    }
+
+    const teamKey = others.map((t, idx) => `${t.id ?? idx}:${t.faction || ''}`).join('|');
+    if (teamKey !== this._lastDiploTeamKey && this.diploListEl) {
+      this._lastDiploTeamKey = teamKey;
+      this._diploRowMap.clear();
+      this.diploListEl.replaceChildren();
+
+      for (const other of others) {
+        const targetId = other.id ?? teams.indexOf(other);
+        const row = document.createElement('div');
+        row.className = 'hudv2-diplo-row';
+        row.dataset.team = String(targetId);
+
+        const factionLabel = String(other.faction || 'COMMAND').toUpperCase();
+        const roleLabel = other.isHuman ? 'P2P' : 'AI';
+        const swatchHex = _teamColorHex(sim, targetId);
+
+        row.innerHTML = `
+          <div class="hudv2-diplo-row-top">
+            <span class="hudv2-diplo-cmdr">
+              <span class="hudv2-diplo-swatch" style="background:${swatchHex};"></span>
+              <span class="hudv2-diplo-name">P${targetId + 1} ${factionLabel} · ${roleLabel}</span>
+            </span>
+            <span class="hudv2-diplo-bounty-badge" hidden>$0</span>
+          </div>
+          <div class="hudv2-diplo-controls">
+            <div class="hudv2-stance-pills" role="group" aria-label="Stance vs P${targetId + 1}">
+              <button type="button" class="hudv2-stance-btn" data-stance="war">WAR</button>
+              <button type="button" class="hudv2-stance-btn" data-stance="truce">TRUCE</button>
+              <button type="button" class="hudv2-stance-btn" data-stance="ally">ALLY</button>
+            </div>
+            <button type="button" class="comic-btn hudv2-bounty-btn">+BOUNTY $300</button>
+          </div>
+        `;
+
+        const stanceBtns = Array.from(row.querySelectorAll<HTMLButtonElement>('.hudv2-stance-btn'));
+        for (const sb of stanceBtns) {
+          sb.addEventListener('click', () => {
+            this.cb.onUiClick?.();
+            this.cb.onSetDiplomacy?.(targetId, sb.dataset.stance || 'war');
+          });
+        }
+        const bountyBtn = row.querySelector<HTMLButtonElement>('.hudv2-bounty-btn');
+        bountyBtn?.addEventListener('click', () => {
+          this.cb.onUiClick?.();
+          this.cb.onPostBounty?.(targetId, 300);
+        });
+
+        this._diploRowMap.set(targetId, {
+          row,
+          bountyBadge: row.querySelector('.hudv2-diplo-bounty-badge'),
+          stanceBtns,
+          bountyBtn,
+        });
+        this.diploListEl.appendChild(row);
+      }
+    }
+
+    const playerCredits = Number(team.credits ?? 0);
+    for (const other of others) {
+      const targetId = other.id ?? teams.indexOf(other);
+      const refs = this._diploRowMap.get(targetId);
+      if (!refs) continue;
+      const defeated = Boolean(other.defeated || other.surrendered);
+      this._setClass(`diploRowCls_${targetId}`, refs.row, `hudv2-diplo-row${defeated ? ' is-defeated' : ''}`);
+
+      const rawStance =
+        summary?.diplomacy?.[targetId] ??
+        strat?.getDiplomacyStance?.(playerTeam, targetId) ??
+        (typeof sim.isEnemyTeam === 'function'
+          ? sim.isEnemyTeam(playerTeam, targetId)
+            ? 'war'
+            : 'ally'
+          : team.allianceTeam != null && team.allianceTeam === other.allianceTeam
+            ? 'ally'
+            : 'war');
+      const stance = _normalizeStance(rawStance);
+
+      for (const sb of refs.stanceBtns) {
+        const s = sb.dataset.stance;
+        const active = s === stance;
+        this._setClass(`diploStCls_${targetId}_${s}`, sb, `hudv2-stance-btn${active ? ' is-active' : ''}`);
+        this._setDisabled(`diploStDis_${targetId}_${s}`, sb, defeated);
+      }
+
+      const bounty = Math.max(0, Number(bountiesMap?.[targetId] ?? other.bounty ?? 0));
+      this._setHidden(`diploBntHide_${targetId}`, refs.bountyBadge, bounty <= 0);
+      if (bounty > 0) {
+        this._setText(`diploBntTxt_${targetId}`, refs.bountyBadge, `$${Math.round(bounty)} BOUNTY`);
+      }
+      this._setDisabled(`diploBntDis_${targetId}`, refs.bountyBtn, defeated || playerCredits < 300);
+    }
+  }
+
+  /**
+   * Computes Wave 2 Strategy / Sleeper contextual inspector badges and action buttons
+   * (`SLEEPER: SPRING`, `COMPOUND LOCKDOWN`, `ADVANCE WONDER`, `SABOTAGE`)
+   * in the same `{ badges, actions, hint }` format as `ExpansionHud.getInspectorExtras`.
+   */
+  getStrategyInspectorExtras(
+    sim: (SimulationLike & AnyRecord) | null | undefined,
+    uiState: AnyRecord = {}
+  ): InspectorExtras {
+    const badges: InspectorBadge[] = [];
+    const actions: InspectorAction[] = [];
+    let hint: string | null = null;
+
+    if (!sim) return { badges, actions, hint };
+
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const ids: number[] = Array.isArray(uiState.selectedIds) ? uiState.selectedIds : [];
+    const idSet = new Set(ids);
+
+    const selectedUnits: AnyRecord[] = [];
+    const selectedBuildings: AnyRecord[] = [];
+    for (const u of sim.units || []) {
+      if (u && !u.dead && u.hp > 0 && idSet.has(u.id)) selectedUnits.push(u);
+    }
+    for (const b of sim.buildings || []) {
+      if (b && !b.dead && b.hp > 0 && idSet.has(b.id)) selectedBuildings.push(b);
+    }
+
+    const strat = sim.strategy || sim.strategySystem || null;
+    const sleeperSys = sim.sleepers || sim.sleeperSystem || null;
+
+    // 1. SLEEPER: SPRING (owned sleeper building or ambush pod)
+    const selectedSleepers = selectedBuildings.filter(
+      (b) => b.team === playerTeam && (b.type === 'sleeper' || b.isSleeper)
+    );
+    if (selectedSleepers.length > 0) {
+      const sleeperIds = selectedSleepers.map((b) => b.id);
+      const primary = selectedSleepers[0];
+      const sState = sleeperSys?.getSleeperState?.(primary.id) || primary;
+      const stateName = String(
+        sState.state || (sState.sprung ? 'sprung' : sState.stealthed ? 'armed' : 'charging')
+      ).toUpperCase();
+      const battery = sState.battery != null ? ` ${Math.round(sState.battery)}%` : '';
+      badges.push({
+        id: 'sleeper-status',
+        label: `SLEEPER: ${stateName}${battery}`,
+        className: 'badge badge-sleeper',
+        tone: 'orchid',
+        title: 'Sleeper Ambush Pod stealth & battery state',
+      });
+      if (stateName !== 'SPRUNG') {
+        actions.push({
+          id: 'sleeper-spring',
+          label: 'SLEEPER: SPRING',
+          keyHint: null,
+          className: 'comic-btn cmd-btn hudv2-action hudv2-sleeper-spring',
+          tone: 'orchid',
+          title: 'Manually detonate Sleeper Ambush Pod to release micro-drones & EMP pulse',
+          disabled: false,
+          payload: { sleeperId: primary.id, sleeperIds },
+          onClick: () => this.cb.onSpringSleeper?.(primary.id, sleeperIds),
+        });
+        hint = 'SLEEPER POD: ARMED STEALTH AMBUSH — SPRING MANUALLY OR ON ENEMY PROXIMITY';
+      }
+    }
+
+    // 2. COMPOUND LOCKDOWN (owned finished buildings)
+    const ownFinishedBuildings = selectedBuildings.filter(
+      (b) => b.team === playerTeam && b.type !== 'wall' && (b.buildProgress === undefined || b.buildProgress >= 1)
+    );
+    if (ownFinishedBuildings.length > 0) {
+      const primary = ownFinishedBuildings[0];
+      const buildingIds = ownFinishedBuildings.map((b) => b.id);
+      const lockTimer = Math.max(0, Number(primary.lockdownTimer ?? strat?.getLockdownTimer?.(primary.id) ?? 0));
+      const lockCd = Math.max(0, Number(primary.lockdownCooldown ?? strat?.getLockdownCooldown?.(primary.id) ?? 0));
+      const isLocked = Boolean(primary.lockedDown || lockTimer > 0.05);
+      if (isLocked) {
+        badges.push({
+          id: 'compound-lockdown-active',
+          label: `LOCKDOWN ${Math.ceil(lockTimer)}s`,
+          className: 'badge badge-lockdown',
+          tone: 'amber',
+          title: '+60% Armor Damage Reduction active (production paused)',
+        });
+      }
+      actions.push({
+        id: 'compound-lockdown',
+        label: isLocked ? 'LOCKDOWN ACTIVE' : 'COMPOUND LOCKDOWN',
+        keyHint: null,
+        className: 'comic-btn cmd-btn hudv2-action hudv2-lockdown',
+        tone: 'amber',
+        title: 'Fortify structure (+60% armor DR for 12s, pauses training)',
+        disabled: isLocked || lockCd > 0.05,
+        payload: { buildingId: primary.id, buildingIds },
+        onClick: () => this.cb.onTriggerLockdown?.(primary.id, buildingIds),
+      });
+    }
+
+    // 3. ADVANCE WONDER (owned finished wonder)
+    const selectedWonder = ownFinishedBuildings.find((b) => b.type === 'wonder') || null;
+    if (selectedWonder) {
+      const stage = clamp(Number(selectedWonder.wonderStage ?? selectedWonder.stage ?? 1), 1, 3);
+      badges.push({
+        id: 'wonder-stage',
+        label: `WONDER STAGE ${stage}/3`,
+        className: 'badge badge-wonder',
+        tone: 'cyan',
+        title:
+          stage >= 3
+            ? 'Final Monument Stage Online — Wonder Ascendance Active'
+            : 'Advance Wonder toward Stage 3 Ascendance Victory',
+      });
+      if (stage < 3) {
+        const wonderId = selectedWonder.id;
+        actions.push({
+          id: 'advance-wonder',
+          label: 'ADVANCE WONDER',
+          keyHint: null,
+          className: 'comic-btn cmd-btn hudv2-action hudv2-wonder',
+          tone: 'cyan',
+          title: `Upgrade Wonder from Stage ${stage} to Stage ${stage + 1}`,
+          disabled: Boolean(selectedWonder.advancing),
+          payload: { buildingId: wonderId, stage },
+          onClick: () => this.cb.onAdvanceWonder?.(wonderId),
+        });
+        hint = `WONDER STAGE ${stage}/3: ADVANCE TO STAGE 3 TO TRIGGER VICTORY COUNTDOWN`;
+      }
+    }
+
+    // 4. SABOTAGE (owned Sapper near enemy factory/tech/refinery/wonder)
+    const ownSapper = selectedUnits.find((u) => u.team === playerTeam && (u.type === 'engineer' || u.isEngineer));
+    if (ownSapper) {
+      const sx = Number(ownSapper.wx ?? ownSapper.x ?? 0);
+      const sz = Number(ownSapper.wz ?? ownSapper.z ?? 0);
+      let targetFactory: AnyRecord | null = null;
+      let bestDist = 18;
+      for (const b of sim.buildings || []) {
+        if (!b || b.dead || b.hp <= 0) continue;
+        if (_isFriendlyTeam(sim, playerTeam, b.team)) continue;
+        if (!SABOTAGE_TARGETS.has(b.type)) continue;
+        if (uiState.selectedSabotageTargetId && b.id === uiState.selectedSabotageTargetId) {
+          targetFactory = b;
+          break;
+        }
+        const bx = Number(b.wx ?? b.x ?? 0);
+        const bz = Number(b.wz ?? b.z ?? 0);
+        const d = Math.hypot(bx - sx, bz - sz);
+        if (d <= bestDist) {
+          bestDist = d;
+          targetFactory = b;
+        }
+      }
+      if (targetFactory) {
+        const sapperId = ownSapper.id;
+        const buildingId = targetFactory.id;
+        actions.push({
+          id: 'sabotage-factory',
+          label: 'SABOTAGE',
+          keyHint: null,
+          className: 'comic-btn cmd-btn hudv2-action hudv2-sabotage',
+          tone: 'danger',
+          title: 'Sabotage enemy production facility (stalls queues 15s & siphons credits)',
+          disabled: false,
+          payload: { sapperId, buildingId },
+          onClick: () => this.cb.onSabotageFactory?.(sapperId, buildingId),
+        });
+      }
+    }
+
+    // 5. Helpful adjacency / shield badges on single building
+    if (selectedBuildings.length === 1) {
+      const b = selectedBuildings[0];
+      const adj = strat?.getAdjacencyBonus?.(b);
+      const speedBoost = Number(adj?.prodSpeedMult ?? b.adjProdMult ?? 1);
+      if (speedBoost > 1.01) {
+        badges.push({
+          id: 'adjacency-bonus',
+          label: `ADJ +${Math.round((speedBoost - 1) * 100)}%`,
+          className: 'badge badge-adjacency',
+          tone: 'viridian',
+          title: 'Adjacency District Bonus from neighboring Power / Support structures',
+        });
+      }
+      const maxShield = Number(b.maxShieldHp ?? 0);
+      if (maxShield > 0) {
+        const curShield = Math.max(0, Math.round(b.shieldHp ?? maxShield));
+        badges.push({
+          id: 'aegis-shield',
+          label: `SHIELD ${curShield}/${Math.round(maxShield)}`,
+          className: 'badge badge-garrison',
+          tone: 'cyan',
+          title: 'Aegis Shield Pool',
+        });
+      }
+    }
+
+    return { badges, actions, hint };
+  }
+
+  dispose(): void {
+    for (const timer of this._toastTimers) {
+      clearTimeout(timer);
+    }
+    this._toastTimers.clear();
+  }
+}

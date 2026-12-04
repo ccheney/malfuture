@@ -1,0 +1,3059 @@
+/**
+ * Wave2Renderer — Wave 2 Visual Graphics & Shader Overhaul for POSTFLESH.
+ *
+ * Implements Moebius / Ligne-Claire WebGL2 rendering alongside ComicRenderer & ExpansionRenderer:
+ *  1. Animated Moebius water shader & wave-foam rendering (BIOME.WATER & BIOME.FORD)
+ *     with live ripple wakes underneath shallow-ford ground units and hovering skimmers.
+ *  2. Persistent terrain tire/tread tracks & dust puffs behind moving heavy ground vehicles.
+ *  3. Secondary motion helper getUnitSecondaryMotion(unit, timeSec) (barrel recoil kick,
+ *     chassis acceleration/brake pitch, antenna whip/bob) + low-HP damage smoke & sparks.
+ *  4. Veterancy gold/chrome chevron trim color & scale overrides on promoted units (vetRank >= 1).
+ *  5. Visual FX overlays & 3D instances for Wave 2 features:
+ *     - Stealth Bio-Park translucent mist canopy & concealed unit silhouette fade
+ *     - Geothermal vent steam/plasma geysers & Geo-Tap turbine spin
+ *     - Cryo-Coolant slick cyan shimmer & flash-boil steam clouds
+ *     - Street Transformer sparks & Aegis Dome translucent hexagonal energy domes
+ *     - Sleeper Ambush reveal ring pulse, Wonder 3-stage monument glow & beacon,
+ *       Tow-Rig magnetic tether beam, Leviathan command halo, Logistics Drones,
+ *       directional sunbeam shafts & neon catenary cables.
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, Mat4 } from './math.js';
+import { PALETTE, getTeamColor, hexToRgb } from '../assets/palette.js';
+import { MeshBuilder } from './meshBuilder.js';
+import { BIOME as MAP_BIOME } from '../game/mapGen.js';
+import {
+  VERTEX_STRIDE_FLOATS,
+  acquireProgram,
+  releaseProgram,
+  uploadMesh,
+  destroyMesh,
+  createDynamicBuffer,
+  type GpuMesh,
+  type DynamicBufferState,
+  type CpuMeshInput,
+} from './gl.js';
+import {
+  SHADOW_DEPTH_VS,
+  SHADOW_DEPTH_FS,
+  MESH_CEL_VS,
+  MESH_CEL_FS,
+  WAVE2_WATER_VS,
+  WAVE2_WATER_FS,
+  WAVE2_HEX_DOME_VS,
+  WAVE2_HEX_DOME_FS,
+  WAVE2_FX_VS,
+  WAVE2_FX_FS,
+} from './shaders.js';
+
+export type Wave2RgbColor = readonly [number, number, number] | number[];
+
+export interface UnitMotionState {
+  lastX: number;
+  lastZ: number;
+  trackX: number;
+  trackZ: number;
+  vx: number;
+  vz: number;
+  speed: number;
+  yaw: number;
+  angularVel: number;
+  smoothedAccel: number;
+  pitch: number;
+}
+
+export interface UnitSecondaryMotion {
+  barrelRecoil: number;
+  barrelOffsetZ: number;
+  barrelPitch: number;
+  chassisPitch: number;
+  chassisRoll: number;
+  chassisBob: number;
+  antennaWhipX: number;
+  antennaWhipZ: number;
+  antennaBob: number;
+}
+
+export interface UnitVeterancyStyle {
+  vetRank: number;
+  tier: 'standard' | 'veteran' | 'elite';
+  scaleMult: number;
+  trimColor: Wave2RgbColor | null;
+  chevronColor: Wave2RgbColor | null;
+  emissiveBoost: number;
+  tint: [number, number, number];
+}
+
+export interface Wave2CameraLike {
+  viewProj?: Float32Array;
+  view?: Float32Array;
+  eye?: Float32Array;
+  targetX?: number;
+  targetZ?: number;
+  height?: number;
+}
+
+export interface Wave2TeamColors {
+  primary: Wave2RgbColor;
+  secondary: Wave2RgbColor;
+  accent: Wave2RgbColor;
+}
+
+export interface Wave2RendererHost {
+  programs?: Record<string, WebGLProgram | undefined>;
+  modelLibrary?: unknown;
+  camera?: Wave2CameraLike | null;
+  width?: number;
+  height?: number;
+  ignoreFog?: boolean;
+  _lightViewProj?: Float32Array;
+  _ambientCullBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
+  _envUniforms?: { snow?: number } | null;
+  _stats?: { drawCalls: number; triangles: number; fxVertices: number };
+  gbuffer?: { rt1?: WebGLTexture | null } | null;
+  sampleTerrainHeight?: (wx: number, wz: number) => number;
+  _isFriendlyTeam?: (sim: any, teamId: number) => boolean;
+  _getEntityTeamColors?: (sim: any, entity: { team?: number }) => Wave2TeamColors;
+  _computeNormalMat3?: (m: Float32Array) => Float32Array;
+  _computeAmbientCullBounds?: (camera: any) => { minX: number; maxX: number; minZ: number; maxZ: number };
+  _bindCommonLightingUniforms?: (program: any, camera: any, time: number) => void;
+}
+
+export interface Wave2Helpers extends Wave2RendererHost {
+  renderer?: Wave2RendererHost | null;
+  deferPrograms?: boolean;
+  deferShaders?: boolean;
+  models?: unknown;
+  sampleHeight?: (wx: number, wz: number) => number;
+  isVisible?: (sim: any, wx: number, wz: number) => boolean;
+  isExplored?: (sim: any, wx: number, wz: number) => boolean;
+  getTeamColors?: (sim: any, teamId: number) => Wave2TeamColors;
+  getCamera?: () => Wave2CameraLike | null;
+}
+
+export interface Wave2PassContext {
+  pass?: string;
+  camera?: Wave2CameraLike | null;
+  viewProj?: Float32Array | null;
+  lightViewProj?: Float32Array | null;
+  view?: Float32Array | null;
+  time?: number;
+  width?: number;
+  height?: number;
+}
+
+export interface Wave2ProgramSpec {
+  key: string;
+  vs: string;
+  fs: string;
+}
+
+export interface NormalizedWave2Part extends Partial<GpuMesh> {
+  vertices: Float32Array | ArrayLike<number> | null;
+  role: string;
+  pivot: readonly [number, number, number] | number[];
+  parent: string | null;
+  vao?: WebGLVertexArrayObject | null;
+  indexCount?: number;
+}
+
+export interface NormalizedWave2Model {
+  id?: string;
+  parts: NormalizedWave2Part[];
+  [key: string]: any;
+}
+
+export interface Wave2DrawItem {
+  model: NormalizedWave2Model;
+  modelKey: string;
+  wx: number;
+  wy: number;
+  wz: number;
+  rx: number;
+  yaw: number;
+  rz: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  team: number;
+  factionColors: Wave2TeamColors;
+  emissiveBoost: number;
+  hitFlash: number;
+  buildProgress: number;
+  vetRank: number;
+  stealthFade: number;
+  castShadow: boolean;
+  entity: any;
+  objectId: number;
+}
+
+export interface Wave2Particle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  size: number;
+  endSize: number;
+  life: number;
+  maxLife: number;
+  gravity?: number;
+  drag?: number;
+  col: Wave2RgbColor;
+  emissive: number;
+  alpha: number;
+  mode: number;
+}
+
+export interface Wave2TrackMark {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  hw: number;
+  col: Wave2RgbColor;
+  life: number;
+  maxLife: number;
+}
+
+export interface Wave2Catenary {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  sag: number;
+  color: Wave2RgbColor;
+  seed: number;
+}
+
+const BIOME_ID = {
+  DIRT: MAP_BIOME?.DIRT ?? 0,
+  CONCRETE: MAP_BIOME?.CONCRETE ?? 1,
+  ASPHALT: MAP_BIOME?.ASPHALT ?? 2,
+  MARSH: MAP_BIOME?.MARSH ?? 3,
+  SEEP: MAP_BIOME?.SEEP ?? 4,
+  CLIFF: MAP_BIOME?.CLIFF ?? 5,
+  WATER: MAP_BIOME?.WATER ?? 6,
+  FORD: MAP_BIOME?.FORD ?? 7,
+  RAMP: MAP_BIOME?.RAMP ?? 8,
+};
+
+const MAX_WAVE2_PARTICLES = 520;
+const MAX_TRACK_MARKS = 900;
+const MAX_WATER_WAKES = 24;
+
+const HEAVY_TRACKED_TYPES = new Set([
+  'tank',
+  'siege',
+  'railgun',
+  'harvester',
+  'mcv',
+  'towrig',
+  'leviathan',
+  'artillery',
+]);
+
+const LIGHT_WHEELED_TYPES = new Set(['scout', 'jeep', 'buggy']);
+
+const VET_GOLD_TRIM: Wave2RgbColor = [0.98, 0.8, 0.28];
+const VET_GOLD_CHEVRON: Wave2RgbColor = [1.0, 0.86, 0.3];
+const VET_CHROME_TRIM: Wave2RgbColor = [0.9, 0.96, 1.0];
+const VET_CHROME_CHEVRON: Wave2RgbColor = [0.88, 0.97, 1.0];
+
+function hash01(n: number): number {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+function encodeWave2ObjectId(index: number): number {
+  const slot = 1 + ((index + 210) % 254);
+  return slot / 255.0;
+}
+
+function isMatrix16(v: unknown): v is Float32Array | number[] {
+  return Boolean(v && typeof (v as ArrayLike<number>).length === 'number' && (v as ArrayLike<number>).length >= 16);
+}
+
+function createHemisphereMeshData(latSegs = 10, lonSegs = 22): CpuMeshInput {
+  const verts: number[] = [];
+  const indices: number[] = [];
+
+  for (let lat = 0; lat <= latSegs; lat++) {
+    const theta = (lat / latSegs) * (Math.PI * 0.5);
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+    for (let lon = 0; lon <= lonSegs; lon++) {
+      const phi = (lon / lonSegs) * Math.PI * 2;
+      const nx = Math.cos(phi) * sinT;
+      const ny = cosT;
+      const nz = Math.sin(phi) * sinT;
+      verts.push(nx, ny, nz, nx, ny, nz, lon / lonSegs, lat / latSegs, 0.24, 0.9, 1.0, 1.0, 0.2, 0.0);
+    }
+  }
+
+  const stride = lonSegs + 1;
+  for (let lat = 0; lat < latSegs; lat++) {
+    for (let lon = 0; lon < lonSegs; lon++) {
+      const a = lat * stride + lon;
+      const b = a + stride;
+      const c = a + 1;
+      const d = b + 1;
+      indices.push(a, b, c, c, b, d);
+    }
+  }
+
+  return {
+    vertices: new Float32Array(verts),
+    indices: new Uint32Array(indices),
+  };
+}
+
+function buildFallbackFeatureMeshes() {
+  const gunmetal = { color: PALETTE.metal.gunmetal, specHatch: 0.65, emissive: 0.0, factionMask: 0.0 };
+  const steel = { color: PALETTE.metal.deepSteel, specHatch: 0.78, emissive: 0.0, factionMask: 0.0 };
+  const chalk = { color: PALETTE.metal.chalk, specHatch: 0.25, emissive: 0.0, factionMask: 0.0 };
+  const cyanGlow = { color: PALETTE.vitrix.voltaicMid, specHatch: 0.8, emissive: 1.4, factionMask: 0.0 };
+  const goldGlow = { color: hexToRgb('#ffdf66'), specHatch: 0.8, emissive: 1.45, factionMask: 0.0 };
+  const faction1 = { color: PALETTE.factions.ironbloom.primary, specHatch: 0.62, emissive: 0.0, factionMask: 1.0 };
+
+  const droneBody = new MeshBuilder();
+  droneBody.addBeveledBox(0, 0.14, 0, 0.42, 0.18, 0.64, 0.04, chalk);
+  droneBody.addBox(0, 0.18, -0.08, 0.56, 0.08, 0.22, faction1);
+  droneBody.addBox(0, 0.14, 0.34, 0.2, 0.08, 0.08, cyanGlow);
+
+  const rotor = new MeshBuilder();
+  rotor.addBox(0, 0.02, 0, 0.84, 0.03, 0.1, gunmetal);
+  rotor.addBox(0, 0.02, 0, 0.1, 0.03, 0.84, steel);
+
+  const crown = new MeshBuilder();
+  crown.addPrism(0, 0, 0, 8, 1.35, 1.35, 0.18, goldGlow);
+  crown.addPrism(0, 0.22, 0, 6, 0.82, 0.82, 0.16, cyanGlow);
+
+  const ventCollar = new MeshBuilder();
+  ventCollar.addPrism(0, 0.16, 0, 7, 1.15, 0.72, 0.32, steel);
+
+  const xformer = new MeshBuilder();
+  xformer.addBeveledBox(0, 0.55, 0, 0.85, 1.1, 0.75, 0.05, gunmetal);
+  xformer.addPrism(-0.22, 1.25, 0, 6, 0.14, 0.12, 0.36, cyanGlow);
+  xformer.addPrism(0.22, 1.25, 0, 6, 0.14, 0.12, 0.36, cyanGlow);
+
+  const cryoTank = new MeshBuilder();
+  cryoTank.addBeveledBox(0, 0.32, 0, 1.05, 0.56, 0.56, 0.08, chalk);
+  cryoTank.addBox(0, 0.34, 0, 0.82, 0.32, 0.6, cyanGlow);
+
+  return {
+    logistics_drone: {
+      id: 'logistics_drone',
+      parts: [
+        { role: 'body', mesh: droneBody.build(), pivot: [0, 0, 0], parent: null },
+        { role: 'rotor', mesh: rotor.build(), pivot: [0, 0.26, 0], parent: null },
+      ],
+    },
+    wonder_crown: {
+      id: 'wonder_crown',
+      parts: [{ role: 'ring', mesh: crown.build(), pivot: [0, 0, 0], parent: null }],
+    },
+    geovent_plume: {
+      id: 'geovent_plume',
+      parts: [{ role: 'body', mesh: ventCollar.build(), pivot: [0, 0, 0], parent: null }],
+    },
+    street_transformer: {
+      id: 'street_transformer',
+      parts: [{ role: 'body', mesh: xformer.build(), pivot: [0, 0, 0], parent: null }],
+    },
+    cryo_leak_tank: {
+      id: 'cryo_leak_tank',
+      parts: [{ role: 'body', mesh: cryoTank.build(), pivot: [0, 0, 0], parent: null }],
+    },
+  };
+}
+
+/**
+ * Compute secondary motion transforms for any combat/support unit:
+ * barrel recoil kick, chassis acceleration/brake pitch & roll, and antenna whip/bob.
+ *
+ * @param {object} unit
+ * @param {number} timeSec
+ * @param {object|null} motionState Optional tracked motion state from Wave2Renderer.
+ * @returns {{
+ *   barrelRecoil: number,
+ *   barrelOffsetZ: number,
+ *   barrelPitch: number,
+ *   chassisPitch: number,
+ *   chassisRoll: number,
+ *   chassisBob: number,
+ *   antennaWhipX: number,
+ *   antennaWhipZ: number,
+ *   antennaBob: number,
+ * }}
+ */
+export function getUnitSecondaryMotion(
+  unit: any,
+  timeSec = 0,
+  motionState: UnitMotionState | null = null
+): UnitSecondaryMotion {
+  if (!unit) {
+    return {
+      barrelRecoil: 0,
+      barrelOffsetZ: 0,
+      barrelPitch: 0,
+      chassisPitch: 0,
+      chassisRoll: 0,
+      chassisBob: 0,
+      antennaWhipX: 0,
+      antennaWhipZ: 0,
+      antennaBob: 0,
+    };
+  }
+
+  const t = Number.isFinite(timeSec) ? timeSec : 0;
+  const phase = ((Number(unit.id) || 0) * 1.37) % (Math.PI * 2);
+
+  // Barrel recoil kick
+  let rawRecoil = Number(unit.recoil) || 0;
+  if (rawRecoil <= 0 && Number.isFinite(unit.fireFlash) && unit.fireFlash > 0) {
+    rawRecoil = unit.fireFlash;
+  }
+  if (rawRecoil <= 0 && Number.isFinite(unit.lastFireTime) && t >= unit.lastFireTime) {
+    const dtFire = t - unit.lastFireTime;
+    if (dtFire < 0.28) {
+      rawRecoil = Math.exp(-dtFire * 13.0);
+    }
+  }
+  const barrelRecoil = clamp(Math.abs(rawRecoil), 0, 1.5);
+  const barrelOffsetZ = -0.44 * barrelRecoil;
+  const barrelPitch = 0.085 * barrelRecoil;
+
+  // Chassis acceleration/brake pitch + turn roll
+  const yaw = Number(unit.yaw) || 0;
+  const vx = Number(unit.vx) || 0;
+  const vz = Number(unit.vz) || 0;
+  const speed = motionState ? motionState.speed : Math.hypot(vx, vz);
+  const moving = Boolean(unit.moving || speed > 0.15);
+  const speedNorm = clamp(speed / 6.0, 0, 1.5);
+
+  let accel = motionState ? motionState.smoothedAccel : 0;
+  if (!motionState && Number.isFinite(unit.accel)) {
+    accel = Number(unit.accel);
+  } else if (!motionState && Number.isFinite(unit.prevVx) && Number.isFinite(unit.prevVz)) {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const dvx = vx - unit.prevVx;
+    const dvz = vz - unit.prevVz;
+    accel = (dvx * fx + dvz * fz) * 12.0;
+  }
+
+  // Positive accel pitches nose slightly up (-rx), braking pitches nose forward (+rx)
+  const recoilRock = barrelRecoil * 0.045;
+  const rawPitch = clamp(-accel * 0.018 + recoilRock, -0.14, 0.14);
+  const chassisPitch = motionState ? lerp(motionState.pitch || 0, rawPitch, 0.35) : rawPitch;
+
+  const angVel = motionState ? motionState.angularVel : Number(unit.angularVel) || 0;
+  const rawRoll = Number.isFinite(unit.roll) ? Number(unit.roll) : clamp(angVel * 0.09, -0.16, 0.16);
+  const chassisRoll = rawRoll + (Number(unit.windRoll) || 0);
+
+  const walkFreq = unit.type === 'droid' || unit.type === 'purge' ? 11.0 : 8.5;
+  const chassisBob = moving ? Math.abs(Math.sin(t * walkFreq + phase)) * 0.045 * clamp(speedNorm, 0.25, 1.0) : 0;
+
+  // Antenna whip & bob
+  const whipImpulse = clamp(-accel * 0.025, -0.22, 0.22);
+  const antennaWhipX = -speedNorm * 0.16 + whipImpulse + Math.sin(t * 8.2 + phase) * (0.035 + speedNorm * 0.11);
+  const antennaWhipZ = Math.cos(t * 6.4 + phase) * (0.03 + speedNorm * 0.06) - clamp(angVel * 0.1, -0.22, 0.22);
+  const antennaBob = Math.sin(t * 10.4 + phase) * (0.012 + speedNorm * 0.026);
+
+  return {
+    barrelRecoil,
+    barrelOffsetZ,
+    barrelPitch,
+    chassisPitch,
+    chassisRoll,
+    chassisBob,
+    antennaWhipX,
+    antennaWhipZ,
+    antennaBob,
+  };
+}
+
+/**
+ * Veterancy visual style override for promoted units (vetRank >= 1).
+ * Rank 1 -> Gold trim & 1.06x scale.
+ * Rank 2+ -> Chrome trim & 1.12x scale.
+ */
+export function getUnitVeterancyStyle(unit: any): UnitVeterancyStyle {
+  const rank = Math.max(0, Math.floor(Number(unit?.vetRank ?? unit?.veterancy ?? 0) || 0));
+  if (rank >= 2) {
+    return {
+      vetRank: rank,
+      tier: 'elite',
+      scaleMult: 1.12,
+      trimColor: VET_CHROME_TRIM,
+      chevronColor: VET_CHROME_CHEVRON,
+      emissiveBoost: 1.35,
+      tint: [1.04, 1.08, 1.14],
+    };
+  }
+  if (rank >= 1) {
+    return {
+      vetRank: 1,
+      tier: 'veteran',
+      scaleMult: 1.06,
+      trimColor: VET_GOLD_TRIM,
+      chevronColor: VET_GOLD_CHEVRON,
+      emissiveBoost: 1.18,
+      tint: [1.05, 1.02, 0.92],
+    };
+  }
+  return {
+    vetRank: 0,
+    tier: 'standard',
+    scaleMult: 1.0,
+    trimColor: null,
+    chevronColor: null,
+    emissiveBoost: 1.0,
+    tint: [1, 1, 1],
+  };
+}
+
+/**
+ * Returns 0..1 silhouette fade for concealed units (Stealth Bio-Parks or stealthed pods).
+ */
+export function getUnitStealthFade(unit: any, sim: any = null): number {
+  if (!unit) return 0;
+  if ((unit.firingRevealTimer || 0) > 0 || (unit.exposedTimer || 0) > 0) return 0;
+  if (unit.inStealthPark || unit.stealthed || unit.concealed) return 0.72;
+  const parks = sim?.map?.stealthParks || sim?.hazards?.stealthParks || sim?.stealthParks;
+  if (Array.isArray(parks) && parks.length > 0 && !unit.flying) {
+    const ux = unit.x ?? 0;
+    const uz = unit.z ?? 0;
+    for (let i = 0; i < parks.length; i++) {
+      const pk = parks[i];
+      if (!pk) continue;
+      const px = pk.x ?? ((pk.tx ?? 0) + 0.5) * TILE_SIZE;
+      const pz = pk.z ?? ((pk.tz ?? 0) + 0.5) * TILE_SIZE;
+      const r = pk.radius ?? 6.0;
+      if ((ux - px) * (ux - px) + (uz - pz) * (uz - pz) <= r * r) {
+        return 0.72;
+      }
+    }
+  }
+  return 0;
+}
+
+export class Wave2Renderer {
+  gl: WebGL2RenderingContext | null;
+  helpers: Wave2Helpers | null;
+  renderer: Wave2RendererHost | null;
+  models: Record<string, any>;
+  _fallbackModels: Record<string, any>;
+  _ownedMeshes: GpuMesh[];
+  _ownedPrograms: WebGLProgram[];
+  programs: Record<string, WebGLProgram>;
+  initialized: boolean;
+  _modelMat: Float32Array;
+  _localPartMat: Float32Array;
+  _worldPartMat: Float32Array;
+  _tmpMatA: Float32Array;
+  _tmpMatB: Float32Array;
+  _tmpMatC: Float32Array;
+  _identityMat: Float32Array;
+  _normalMat: Float32Array;
+  _fallbackCamera: { viewProj: Float32Array; view: Float32Array; eye: Float32Array };
+  fxBatch: DynamicBufferState | null;
+  _fxVerts: Float32Array;
+  _fxIndices: Uint32Array;
+  _fxVertCount: number;
+  _fxIndexCount: number;
+  _waterMesh: GpuMesh | null;
+  _waterTileCount: number;
+  _lastMapRef: unknown;
+  _lastMapSeed: unknown;
+  _wakePoints: Float32Array;
+  _wakeCount: number;
+  _domeMesh: GpuMesh | null;
+  _catenaries: Wave2Catenary[];
+  _lastCatenaryMapRef: unknown;
+  _tracks: Wave2TrackMark[];
+  _trackCursor: number;
+  _particles: Wave2Particle[];
+  _particleCursor: number;
+  _unitMotion: Map<string | number, UnitMotionState>;
+  _lastCamera: Wave2CameraLike | null;
+  _lastUiState: unknown;
+  _lastTime: number | null;
+  _emitAccum: number;
+  _sparkAccum: number;
+  _rngState: number;
+
+  /**
+   * @param {WebGL2RenderingContext|null} gl
+   * @param {object|null} helpers Host ComicRenderer or `{ renderer, sampleHeight, isVisible, isExplored, getTeamColors, camera, uiState }`.
+   */
+  constructor(gl: WebGL2RenderingContext | null, helpers: Wave2Helpers | null = null) {
+    this.gl = gl || null;
+    this.helpers = helpers || null;
+    this.renderer = helpers?.renderer || (helpers?.programs || helpers?.sampleTerrainHeight ? helpers : null);
+
+    this.models = {};
+    this._fallbackModels = buildFallbackFeatureMeshes();
+    this._ownedMeshes = [];
+    this._ownedPrograms = [];
+    this.programs = {};
+    this.initialized = false;
+
+    this._modelMat = Mat4.create();
+    this._localPartMat = Mat4.create();
+    this._worldPartMat = Mat4.create();
+    this._tmpMatA = Mat4.create();
+    this._tmpMatB = Mat4.create();
+    this._tmpMatC = Mat4.create();
+    this._identityMat = Mat4.create();
+    this._normalMat = new Float32Array(9);
+    this._fallbackCamera = {
+      viewProj: this._identityMat,
+      view: this._identityMat,
+      eye: new Float32Array([WORLD_SIZE * 0.5, 44, WORLD_SIZE * 0.5 + 30]),
+    };
+
+    this.fxBatch = null;
+    this._fxVerts = new Float32Array(16384 * VERTEX_STRIDE_FLOATS);
+    this._fxIndices = new Uint32Array(49152);
+    this._fxVertCount = 0;
+    this._fxIndexCount = 0;
+
+    // Water & ford surface mesh cache
+    this._waterMesh = null;
+    this._waterTileCount = 0;
+    this._lastMapRef = null;
+    this._lastMapSeed = null;
+    this._wakePoints = new Float32Array(MAX_WATER_WAKES * 4);
+    this._wakeCount = 0;
+
+    // Aegis dome hemisphere mesh
+    this._domeMesh = null;
+
+    // Catenary urban cable cache
+    this._catenaries = [];
+    this._lastCatenaryMapRef = null;
+
+    // Persistent tire/tread tracks ring buffer
+    this._tracks = [];
+    this._trackCursor = 0;
+
+    // Pooled Wave 2 particles (damage smoke/sparks, dust, steam, cryo boil, transformer sparks)
+    this._particles = [];
+    this._particleCursor = 0;
+
+    // Per-unit motion state for secondary motion & track stamping
+    this._unitMotion = new Map();
+
+    // Cached camera context across passes
+    this._lastCamera = null;
+    this._lastUiState = null;
+    this._lastTime = null;
+    this._emitAccum = 0;
+    this._sparkAccum = 0;
+    this._rngState = 0x51a9c3d7;
+
+    if (this.gl && !helpers?.deferPrograms && !helpers?.deferShaders) {
+      this.init();
+    }
+  }
+
+  getProgramSpecs(): Wave2ProgramSpec[] {
+    return [
+      { key: 'shadowDepth', vs: SHADOW_DEPTH_VS, fs: SHADOW_DEPTH_FS },
+      { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
+      { key: 'wave2Water', vs: WAVE2_WATER_VS, fs: WAVE2_WATER_FS },
+      { key: 'wave2HexDome', vs: WAVE2_HEX_DOME_VS, fs: WAVE2_HEX_DOME_FS },
+      { key: 'wave2Fx', vs: WAVE2_FX_VS, fs: WAVE2_FX_FS },
+    ];
+  }
+
+  init(precompiledPrograms: Record<string, WebGLProgram | undefined> | null = null): this {
+    if (this.initialized) return this;
+    const gl = this.gl;
+
+    if (this.helpers?.models || this.renderer?.modelLibrary) {
+      this.setModels(this.helpers?.models || this.renderer?.modelLibrary);
+    } else {
+      this._uploadFallbackModels();
+    }
+
+    if (gl) {
+      const rProgs = this.renderer?.programs || {};
+      const ensureProgram = (key: string, vs: string, fs: string): void => {
+        const pre = precompiledPrograms?.[key];
+        const shared = rProgs[key];
+        if (pre) {
+          this.programs[key] = pre;
+        } else if (shared) {
+          this.programs[key] = shared;
+        } else {
+          const prog = acquireProgram(gl, vs, fs);
+          this.programs[key] = prog;
+          this._ownedPrograms.push(prog);
+        }
+      };
+
+      ensureProgram('shadowDepth', SHADOW_DEPTH_VS, SHADOW_DEPTH_FS);
+      ensureProgram('meshCel', MESH_CEL_VS, MESH_CEL_FS);
+      ensureProgram('wave2Water', WAVE2_WATER_VS, WAVE2_WATER_FS);
+      ensureProgram('wave2HexDome', WAVE2_HEX_DOME_VS, WAVE2_HEX_DOME_FS);
+      ensureProgram('wave2Fx', WAVE2_FX_VS, WAVE2_FX_FS);
+
+      this.fxBatch = createDynamicBuffer(gl, 16384, 49152);
+      this._domeMesh = uploadMesh(gl, createHemisphereMeshData(10, 22));
+      this._ownedMeshes.push(this._domeMesh);
+    }
+
+    this.initialized = true;
+    return this;
+  }
+
+  _uploadFallbackModels(): void {
+    for (const [key, item] of Object.entries(this._fallbackModels)) {
+      if (!this.models[key]) {
+        const norm = this._normalizeModel(item);
+        if (norm) this.models[key] = norm;
+      }
+    }
+  }
+
+  /**
+   * Register/upload Wave 2 models (features, buildingsByFaction, unitsByFaction, or flat map).
+   */
+  setModels(models: any): this {
+    this.models = {};
+    if (models && typeof models === 'object') {
+      const ingestMap = (obj: any): void => {
+        if (!obj || typeof obj !== 'object') return;
+        for (const [key, item] of Object.entries(obj)) {
+          if (!item) continue;
+          if (
+            key === 'buildings' ||
+            key === 'units' ||
+            key === 'buildingsByFaction' ||
+            key === 'unitsByFaction' ||
+            key === 'crystals' ||
+            key === 'props' ||
+            key === 'ambient' ||
+            key === 'debris' ||
+            key === 'features' ||
+            key === 'wave2'
+          ) {
+            continue;
+          }
+          const norm = this._normalizeModel(item);
+          if (norm) this.models[key] = norm;
+        }
+      };
+
+      ingestMap(models);
+      ingestMap(models.features);
+      ingestMap(models.wave2);
+      if (models.buildingsByFaction) this.models.buildingsByFaction = models.buildingsByFaction;
+      if (models.unitsByFaction) this.models.unitsByFaction = models.unitsByFaction;
+    }
+
+    this._uploadFallbackModels();
+    return this;
+  }
+
+  setModelLibrary(modelLib: any): this {
+    return this.setModels(modelLib);
+  }
+
+  _normalizeModel(item: any): NormalizedWave2Model | null {
+    if (!item) return null;
+    const gl = this.gl;
+
+    const uploadPart = (role: string, part: any): NormalizedWave2Part | null => {
+      if (!part) return null;
+      const rawMesh = part.mesh || part;
+      let gpu = rawMesh;
+      if (gl && !rawMesh.vao && rawMesh.vertices && rawMesh.indices) {
+        gpu = uploadMesh(gl, rawMesh);
+        this._ownedMeshes.push(gpu);
+      }
+      return {
+        ...gpu,
+        vertices: rawMesh.vertices || gpu.vertices || null,
+        role: part.role || role,
+        pivot: part.pivot || [0, 0, 0],
+        parent: part.parent || null,
+      };
+    };
+
+    if (Array.isArray(item.parts)) {
+      const parts = item.parts
+        .map((p: any, idx: number) => uploadPart(p.role || `part${idx}`, p))
+        .filter((p: NormalizedWave2Part | null): p is NormalizedWave2Part => Boolean(p));
+      return { ...item, parts };
+    }
+    if (item.parts && typeof item.parts === 'object') {
+      const order: Record<string, number> = {
+        body: 0,
+        turret: 1,
+        barrel: 2,
+        antenna: 3,
+        turbine: 4,
+        rotor: 5,
+        ring: 6,
+        ringInner: 7,
+        crystal: 8,
+        holo: 9,
+      };
+      const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
+      const parts = entries
+        .map(([role, part]) => uploadPart(role, part))
+        .filter((p: NormalizedWave2Part | null): p is NormalizedWave2Part => Boolean(p));
+      return { ...item, parts };
+    }
+    if (item.vertices && item.indices) {
+      const uploaded = uploadPart('body', item);
+      return { ...item, parts: uploaded ? [uploaded] : [] };
+    }
+    return null;
+  }
+
+  getUnitSecondaryMotion(unit: any, timeSec = 0): UnitSecondaryMotion {
+    const motion = unit?.id != null ? this._unitMotion.get(unit.id) || null : null;
+    return getUnitSecondaryMotion(unit, timeSec, motion);
+  }
+
+  getUnitVeterancyStyle(unit: any): UnitVeterancyStyle {
+    return getUnitVeterancyStyle(unit);
+  }
+
+  getUnitStealthFade(unit: any, sim: any = null): number {
+    return getUnitStealthFade(unit, sim);
+  }
+
+  _rand(): number {
+    let x = this._rngState | 0;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this._rngState = x;
+    return ((x >>> 0) & 0x7fffffff) / 0x80000000;
+  }
+
+  _sampleHeight(sim: any, wx: number, wz: number): number {
+    if (typeof this.helpers?.sampleHeight === 'function') {
+      return this.helpers.sampleHeight(wx, wz);
+    }
+    if (this.renderer && typeof this.renderer.sampleTerrainHeight === 'function') {
+      return this.renderer.sampleTerrainHeight(wx, wz);
+    }
+    if (sim?.map?.getHeightAtWorld) return sim.map.getHeightAtWorld(wx, wz);
+    if (sim?.map?.getHeightAt) return sim.map.getHeightAt(wx, wz);
+    const heights = sim?.map?.heights;
+    if (!heights) return 0;
+    const size = sim.map.size || MAP_SIZE;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, size - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, size - 1);
+    return heights[tz * size + tx] || 0;
+  }
+
+  _getBiomeAt(sim: any, wx: number, wz: number): number {
+    const biomes = sim?.map?.biomes;
+    if (!biomes) return BIOME_ID.DIRT;
+    const size = sim.map.size || MAP_SIZE;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, size - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, size - 1);
+    return biomes[tz * size + tx] ?? BIOME_ID.DIRT;
+  }
+
+  _isVisible(sim: any, wx: number, wz: number): boolean {
+    if (typeof this.helpers?.isVisible === 'function') return this.helpers.isVisible(sim, wx, wz);
+    if (this.renderer?.ignoreFog) return true;
+    if (!sim?.fog) return true;
+    if (typeof sim.fog.isWorldVisible === 'function') return sim.fog.isWorldVisible(wx, wz);
+    return true;
+  }
+
+  _isExplored(sim: any, wx: number, wz: number): boolean {
+    if (typeof this.helpers?.isExplored === 'function') return this.helpers.isExplored(sim, wx, wz);
+    if (this.renderer?.ignoreFog) return true;
+    if (!sim?.fog) return true;
+    const size = sim.map?.size || MAP_SIZE;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, size - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, size - 1);
+    if (typeof sim.fog.isExplored === 'function') return sim.fog.isExplored(tx, tz);
+    if (typeof sim.fog.isWorldVisible === 'function') return sim.fog.isWorldVisible(wx, wz);
+    return true;
+  }
+
+  _isFriendlyTeam(sim: any, teamId: number): boolean {
+    if (teamId === undefined || teamId === null || teamId < 0) return false;
+    if (this.renderer && typeof this.renderer._isFriendlyTeam === 'function') {
+      return this.renderer._isFriendlyTeam(sim, teamId);
+    }
+    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    if (teamId === localTeam) return true;
+    return Boolean(sim?.strategy?.isAllied?.(localTeam, teamId));
+  }
+
+  _getTeamColors(sim: any, teamId: number): Wave2TeamColors {
+    if (typeof this.helpers?.getTeamColors === 'function') {
+      return this.helpers.getTeamColors(sim, teamId);
+    }
+    if (teamId === undefined || teamId === null || teamId < 0) {
+      return {
+        primary: PALETTE.metal.gunmetal,
+        secondary: PALETTE.fx.gold,
+        accent: PALETTE.vitrix.voltaicMid,
+      };
+    }
+    if (this.renderer && typeof this.renderer._getEntityTeamColors === 'function') {
+      return this.renderer._getEntityTeamColors(sim, { team: teamId });
+    }
+    const tc = getTeamColor(teamId);
+    return {
+      primary: tc.primary,
+      secondary: tc.secondary,
+      accent: tc.accent,
+    };
+  }
+
+  _computeNormalMat3(m: Float32Array): Float32Array {
+    if (this.renderer && typeof this.renderer._computeNormalMat3 === 'function') {
+      return this.renderer._computeNormalMat3(m);
+    }
+    const a00 = m[0],
+      a01 = m[1],
+      a02 = m[2];
+    const a10 = m[4],
+      a11 = m[5],
+      a12 = m[6];
+    const a20 = m[8],
+      a21 = m[9],
+      a22 = m[10];
+    const b01 = a22 * a11 - a12 * a21;
+    const b11 = -a22 * a10 + a12 * a20;
+    const b21 = a21 * a10 - a11 * a20;
+    let det = a00 * b01 + a01 * b11 + a02 * b21;
+    if (!det) {
+      this._normalMat.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+      return this._normalMat;
+    }
+    det = 1.0 / det;
+    const out = this._normalMat;
+    out[0] = b01 * det;
+    out[1] = (-a22 * a01 + a02 * a21) * det;
+    out[2] = (a12 * a01 - a02 * a11) * det;
+    out[3] = b11 * det;
+    out[4] = (a22 * a00 - a02 * a20) * det;
+    out[5] = (-a12 * a00 + a02 * a10) * det;
+    out[6] = b21 * det;
+    out[7] = (-a21 * a00 + a01 * a20) * det;
+    out[8] = (a11 * a00 - a01 * a10) * det;
+    return out;
+  }
+
+  setCamera(camera: Wave2CameraLike | null): this {
+    this._lastCamera = camera || null;
+    return this;
+  }
+
+  _resolvePassContext(
+    viewProjOrCtx: Float32Array | Wave2PassContext | Wave2CameraLike | null | undefined,
+    sim: any,
+    timeSec?: number
+  ): {
+    viewProj: Float32Array | null;
+    view: Float32Array | null;
+    camera: Wave2CameraLike | null;
+    ctxObj: Wave2PassContext | null;
+    time: number;
+  } {
+    const isMat = isMatrix16(viewProjOrCtx);
+    const ctxObj =
+      !isMat && viewProjOrCtx && typeof viewProjOrCtx === 'object' ? (viewProjOrCtx as Wave2PassContext) : null;
+    const isDirectCam = Boolean(ctxObj && ctxObj.viewProj && ctxObj.view);
+    const camera: Wave2CameraLike | null = isDirectCam
+      ? (ctxObj as Wave2CameraLike)
+      : ctxObj?.camera ||
+        (typeof this.helpers?.getCamera === 'function' ? this.helpers.getCamera() : null) ||
+        this.helpers?.camera ||
+        this.renderer?.camera ||
+        this._lastCamera ||
+        null;
+    if (camera) this._lastCamera = camera;
+
+    const viewProj: Float32Array | null = isMat
+      ? (viewProjOrCtx as Float32Array)
+      : ctxObj?.viewProj || ctxObj?.lightViewProj || camera?.viewProj || null;
+    const view: Float32Array | null = ctxObj?.view || camera?.view || null;
+    const time: number = timeSec ?? ctxObj?.time ?? sim?.time ?? 0;
+
+    return { viewProj, view, camera, ctxObj, time };
+  }
+
+  _computeCullBounds(camera: Wave2CameraLike | null): { minX: number; maxX: number; minZ: number; maxZ: number } {
+    if (this.renderer && typeof this.renderer._computeAmbientCullBounds === 'function' && camera) {
+      return this.renderer._computeAmbientCullBounds(camera);
+    }
+    if (!camera && this.renderer?._ambientCullBounds) {
+      return this.renderer._ambientCullBounds;
+    }
+    const cx = camera?.targetX ?? WORLD_SIZE * 0.5;
+    const cz = camera?.targetZ ?? WORLD_SIZE * 0.5;
+    const span = Math.max(60.0, (camera?.height || 44.0) * 1.7);
+    return { minX: cx - span, maxX: cx + span, minZ: cz - span, maxZ: cz + span };
+  }
+
+  _bindLightingUniforms(
+    program: WebGLProgram,
+    viewProj: Float32Array | null,
+    camera: Wave2CameraLike | null,
+    time: number,
+    sim: any
+  ): void {
+    const gl = this.gl;
+    if (!gl) return;
+    const u = program._uniforms ?? {};
+
+    if (!camera) {
+      const b = this.renderer?._ambientCullBounds;
+      const cx = b ? (b.minX + b.maxX) * 0.5 : WORLD_SIZE * 0.5;
+      const cz = b ? (b.minZ + b.maxZ) * 0.5 : WORLD_SIZE * 0.5;
+      this._fallbackCamera.viewProj = viewProj || this._identityMat;
+      this._fallbackCamera.eye[0] = cx;
+      this._fallbackCamera.eye[1] = 44.0;
+      this._fallbackCamera.eye[2] = cz + 30.0;
+    }
+
+    const activeCam = camera || this._fallbackCamera;
+    if (this.renderer && typeof this.renderer._bindCommonLightingUniforms === 'function') {
+      this.renderer._bindCommonLightingUniforms(program, activeCam, time);
+      if (u.uViewProj && viewProj) gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
+      return;
+    }
+
+    if (u.uViewProj && (viewProj || activeCam.viewProj)) {
+      gl.uniformMatrix4fv(u.uViewProj, false, (viewProj || activeCam.viewProj)!);
+    }
+    if (u.uView) gl.uniformMatrix4fv(u.uView, false, activeCam.view || this._identityMat);
+    if (u.uCameraPos) gl.uniform3fv(u.uCameraPos, activeCam.eye || this._fallbackCamera.eye);
+    if (u.uSunDir) gl.uniform3f(u.uSunDir, 0.58, 0.72, 0.38);
+    if (u.uSunColor) gl.uniform3fv(u.uSunColor, PALETTE.sunLight);
+    if (u.uSkyAmbient) gl.uniform3fv(u.uSkyAmbient, PALETTE.skyAmbient);
+    if (u.uShadowTint) gl.uniform3fv(u.uShadowTint, PALETTE.shadowTint);
+    if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
+    if (u.uFogExploredTint) gl.uniform3fv(u.uFogExploredTint, PALETTE.fogExploredTint);
+    if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, PALETTE.haze);
+    if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, (sim?.map?.size || MAP_SIZE) * TILE_SIZE);
+    if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.renderer?.ignoreFog ? 1.0 : 0.0);
+    if (u.uTime) gl.uniform1f(u.uTime, time);
+    if (u.uShadowEnabled) gl.uniform1f(u.uShadowEnabled, 0.0);
+  }
+
+  // ---- Map Water Mesh & Catenary Cache ----
+
+  _syncMapCaches(sim: any): void {
+    const map = sim?.map;
+    if (!map) return;
+    if (map === this._lastMapRef && map.seed === this._lastMapSeed) return;
+    this._lastMapRef = map;
+    this._lastMapSeed = map.seed;
+    this._buildWaterMesh(map);
+    this._buildCatenaryCache(map, sim);
+  }
+
+  _buildWaterMesh(map: any): void {
+    if (this._waterMesh && this.gl) {
+      destroyMesh(this.gl, this._waterMesh);
+    }
+    this._waterMesh = null;
+    this._waterTileCount = 0;
+
+    const biomes = map?.biomes;
+    if (!biomes || !biomes.length) return;
+    const size = map.size || Math.round(Math.sqrt(biomes.length)) || MAP_SIZE;
+    const stride = size + 1;
+    const ch = map.cornerHeights;
+
+    const isAquatic = (tx: number, tz: number): boolean => {
+      if (tx < 0 || tz < 0 || tx >= size || tz >= size) return false;
+      const b = biomes[tz * size + tx];
+      return b === BIOME_ID.WATER || b === BIOME_ID.FORD;
+    };
+
+    const waterTiles: Array<[number, number, number]> = [];
+    for (let tz = 0; tz < size; tz++) {
+      for (let tx = 0; tx < size; tx++) {
+        const b = biomes[tz * size + tx];
+        if (b === BIOME_ID.WATER || b === BIOME_ID.FORD) {
+          waterTiles.push([tx, tz, b === BIOME_ID.FORD ? 1.0 : 0.0]);
+        }
+      }
+    }
+    if (waterTiles.length === 0) return;
+
+    // Estimate corner water level from nearby shoreline bank heights
+    const cornerN = stride * stride;
+    const waterCornerY = new Float32Array(cornerN);
+    const cornerLocked = new Uint8Array(cornerN);
+    const defaultLevel = Number.isFinite(map.waterLevel) ? map.waterLevel : -0.04;
+    waterCornerY.fill(defaultLevel);
+
+    const getCornerBed = (cx: number, cz: number): number => {
+      if (ch && ch.length >= cornerN) return ch[cz * stride + cx] || 0;
+      const tx = clamp(cx, 0, size - 1);
+      const tz = clamp(cz, 0, size - 1);
+      return map.heights?.[tz * size + tx] || 0;
+    };
+
+    for (let cz = 0; cz <= size; cz++) {
+      for (let cx = 0; cx <= size; cx++) {
+        let touchesAquatic = false;
+        let minLandH = Infinity;
+        let maxBedH = -Infinity;
+        let hasFord = false;
+
+        for (let dz = -1; dz <= 0; dz++) {
+          for (let dx = -1; dx <= 0; dx++) {
+            const tx = cx + dx;
+            const tz = cz + dz;
+            if (tx < 0 || tz < 0 || tx >= size || tz >= size) continue;
+            const b = biomes[tz * size + tx];
+            if (b === BIOME_ID.WATER || b === BIOME_ID.FORD) {
+              touchesAquatic = true;
+              if (b === BIOME_ID.FORD) hasFord = true;
+              maxBedH = Math.max(maxBedH, getCornerBed(cx, cz));
+            } else if (b !== BIOME_ID.CLIFF) {
+              minLandH = Math.min(minLandH, getCornerBed(cx, cz));
+            }
+          }
+        }
+
+        const cIdx = cz * stride + cx;
+        if (touchesAquatic && minLandH < Infinity) {
+          const bankSurface = minLandH - 0.08;
+          waterCornerY[cIdx] = hasFord
+            ? clamp(bankSurface, maxBedH + 0.06, maxBedH + 0.24)
+            : Math.max(maxBedH + 0.08, bankSurface);
+          cornerLocked[cIdx] = 1;
+        } else if (touchesAquatic) {
+          waterCornerY[cIdx] = Math.max(maxBedH + 0.12, defaultLevel);
+        }
+      }
+    }
+
+    // Smooth interior water corners cleanly toward shoreline elevation
+    for (let pass = 0; pass < 6; pass++) {
+      for (let cz = 1; cz < size; cz++) {
+        for (let cx = 1; cx < size; cx++) {
+          const cIdx = cz * stride + cx;
+          if (cornerLocked[cIdx]) continue;
+          const anyWater =
+            isAquatic(cx - 1, cz - 1) || isAquatic(cx, cz - 1) || isAquatic(cx - 1, cz) || isAquatic(cx, cz);
+          if (!anyWater) continue;
+          const avg =
+            (waterCornerY[cIdx - 1] +
+              waterCornerY[cIdx + 1] +
+              waterCornerY[cIdx - stride] +
+              waterCornerY[cIdx + stride]) *
+            0.25;
+          waterCornerY[cIdx] = avg;
+        }
+      }
+    }
+
+    const numTiles = waterTiles.length;
+    const vertices = new Float32Array(numTiles * 4 * VERTEX_STRIDE_FLOATS);
+    const indices = new Uint32Array(numTiles * 6);
+    const worldSize = size * TILE_SIZE;
+
+    const getShoreProx = (cx: number, cz: number): number => {
+      let touchesLand = false;
+      let nearLand = false;
+      for (let dz = -1; dz <= 0; dz++) {
+        for (let dx = -1; dx <= 0; dx++) {
+          if (!isAquatic(cx + dx, cz + dz)) touchesLand = true;
+        }
+      }
+      if (touchesLand) return 1.0;
+      for (let dz = -2; dz <= 1; dz++) {
+        for (let dx = -2; dx <= 1; dx++) {
+          if (!isAquatic(cx + dx, cz + dz)) nearLand = true;
+        }
+      }
+      return nearLand ? 0.42 : 0.0;
+    };
+
+    let vOff = 0;
+    let iOff = 0;
+    let vBase = 0;
+
+    for (let i = 0; i < numTiles; i++) {
+      const [tx, tz, isFord] = waterTiles[i];
+      const x0 = tx * TILE_SIZE;
+      const x1 = (tx + 1) * TILE_SIZE;
+      const z0 = tz * TILE_SIZE;
+      const z1 = (tz + 1) * TILE_SIZE;
+
+      const cIdx0 = tz * stride + tx;
+      const cIdx1 = tz * stride + tx + 1;
+      const cIdx2 = (tz + 1) * stride + tx + 1;
+      const cIdx3 = (tz + 1) * stride + tx;
+
+      const corners: Array<[number, number, number, number, number]> = [
+        [x0, z0, cIdx0, tx, tz],
+        [x1, z0, cIdx1, tx + 1, tz],
+        [x1, z1, cIdx2, tx + 1, tz + 1],
+        [x0, z1, cIdx3, tx, tz + 1],
+      ];
+
+      for (let c = 0; c < 4; c++) {
+        const [wx, wz, cIdx, cx, cz] = corners[c];
+        const bedH = getCornerBed(cx, cz);
+        let wy = waterCornerY[cIdx];
+        if (isFord > 0.5) {
+          wy = clamp(wy, bedH + 0.06, bedH + 0.24);
+        } else {
+          wy = Math.max(wy, bedH + 0.08);
+        }
+        const shoreProx = getShoreProx(cx, cz);
+        const depth = clamp(wy - bedH, 0.05, 1.5);
+
+        vertices[vOff++] = wx;
+        vertices[vOff++] = wy;
+        vertices[vOff++] = wz;
+        vertices[vOff++] = 0;
+        vertices[vOff++] = 1;
+        vertices[vOff++] = 0;
+        vertices[vOff++] = wx / worldSize;
+        vertices[vOff++] = wz / worldSize;
+        vertices[vOff++] = isFord;
+        vertices[vOff++] = shoreProx;
+        vertices[vOff++] = depth;
+        vertices[vOff++] = 0;
+        vertices[vOff++] = 0.2;
+        vertices[vOff++] = 0;
+      }
+
+      // CCW upward winding matching mapGen.js
+      indices[iOff++] = vBase;
+      indices[iOff++] = vBase + 3;
+      indices[iOff++] = vBase + 1;
+      indices[iOff++] = vBase + 1;
+      indices[iOff++] = vBase + 3;
+      indices[iOff++] = vBase + 2;
+      vBase += 4;
+    }
+
+    this._waterTileCount = numTiles;
+    if (this.gl) {
+      this._waterMesh = uploadMesh(this.gl, { vertices, indices });
+      this._ownedMeshes.push(this._waterMesh);
+    }
+  }
+
+  _buildCatenaryCache(map: any, sim: any): void {
+    this._catenaries = [];
+    this._lastCatenaryMapRef = map;
+    const props = Array.isArray(map?.props) ? map.props : [];
+    if (props.length < 2) return;
+
+    const poles: Array<{ x: number; y: number; z: number }> = [];
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p) continue;
+      const t = String(p.type || '');
+      const isAnchor =
+        t.includes('Tower') ||
+        t.includes('Pole') ||
+        t.includes('Lamp') ||
+        t.includes('Sign') ||
+        t.includes('Pylon') ||
+        t.includes('Block') ||
+        t.includes('Spire') ||
+        t.includes('Building') ||
+        t.includes('Pagoda');
+      if (!isAnchor) continue;
+      const px = p.x ?? p.wx;
+      const pz = p.z ?? p.wz;
+      if (!Number.isFinite(px) || !Number.isFinite(pz)) continue;
+      const py = (p.y ?? this._sampleHeight(sim, px, pz)) + (p.scale || 1.0) * 3.6;
+      poles.push({ x: px, y: py, z: pz });
+      if (poles.length >= 220) break;
+    }
+
+    const usedPairs = new Set<string>();
+    const paletteCols: Wave2RgbColor[] = [PALETTE.vitrix.voltaicMid, [1.0, 0.28, 0.72], PALETTE.fx.gold];
+
+    for (let i = 0; i < poles.length && this._catenaries.length < 96; i++) {
+      const a = poles[i];
+      let bestIdx = -1;
+      let bestDistSq = 18 * 18;
+      for (let j = i + 1; j < poles.length; j++) {
+        const b = poles[j];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq >= 36 && dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestIdx = j;
+        }
+      }
+      if (bestIdx >= 0) {
+        const key = `${i}:${bestIdx}`;
+        if (usedPairs.has(key)) continue;
+        usedPairs.add(key);
+        const b = poles[bestIdx];
+        const dist = Math.sqrt(bestDistSq);
+        this._catenaries.push({
+          ax: a.x,
+          ay: a.y,
+          az: a.z,
+          bx: b.x,
+          by: b.y,
+          bz: b.z,
+          sag: clamp(dist * 0.11, 0.65, 2.2),
+          color: paletteCols[this._catenaries.length % paletteCols.length],
+          seed: this._catenaries.length * 2.17,
+        });
+      }
+    }
+  }
+
+  // ---- Simulation Tracking, Particle Emitters & Tire Tracks ----
+
+  _spawnParticle(p: Wave2Particle): void {
+    if (this._particles.length < MAX_WAVE2_PARTICLES) {
+      this._particles.push(p);
+    } else {
+      this._particles[this._particleCursor] = p;
+      this._particleCursor = (this._particleCursor + 1) % MAX_WAVE2_PARTICLES;
+    }
+  }
+
+  _stampTrack(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    halfGauge: number,
+    treadWidth: number,
+    col: Wave2RgbColor
+  ): void {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.05) return;
+    const nx = -dz / len;
+    const nz = dx / len;
+
+    for (const side of [-1, 1]) {
+      const ox = nx * halfGauge * side;
+      const oz = nz * halfGauge * side;
+      const mark: Wave2TrackMark = {
+        ax: ax + ox,
+        ay: ay + 0.035,
+        az: az + oz,
+        bx: bx + ox,
+        by: by + 0.035,
+        bz: bz + oz,
+        hw: treadWidth,
+        col,
+        life: 18.0,
+        maxLife: 18.0,
+      };
+      if (this._tracks.length < MAX_TRACK_MARKS) {
+        this._tracks.push(mark);
+      } else {
+        this._tracks[this._trackCursor] = mark;
+        this._trackCursor = (this._trackCursor + 1) % MAX_TRACK_MARKS;
+      }
+    }
+  }
+
+  /**
+   * Step particle emitters, persistent terrain tracks, unit secondary motion tracking,
+   * and live water wakes.
+   */
+  update(sim: any, timeSec = 0, dt: number | undefined = undefined): void {
+    const time = Number.isFinite(timeSec) ? timeSec : (sim?.time ?? 0);
+    const stepDt =
+      dt !== undefined ? clamp(dt, 0, 0.05) : this._lastTime !== null ? clamp(time - this._lastTime, 0, 0.05) : 0.016;
+    this._lastTime = time;
+
+    if (sim) {
+      this._syncMapCaches(sim);
+    }
+
+    // Age persistent tire/tread tracks
+    if (stepDt > 0) {
+      for (let i = this._tracks.length - 1; i >= 0; i--) {
+        const tr = this._tracks[i];
+        tr.life -= stepDt;
+        if (tr.life <= 0) {
+          this._tracks[i] = this._tracks[this._tracks.length - 1];
+          this._tracks.pop();
+        }
+      }
+      if (this._trackCursor >= this._tracks.length) this._trackCursor = 0;
+
+      // Step pooled particles
+      for (let i = this._particles.length - 1; i >= 0; i--) {
+        const p = this._particles[i];
+        p.life -= stepDt;
+        if (p.life <= 0) {
+          this._particles[i] = this._particles[this._particles.length - 1];
+          this._particles.pop();
+          continue;
+        }
+        p.x += p.vx * stepDt;
+        p.y += p.vy * stepDt;
+        p.z += p.vz * stepDt;
+        if (p.gravity) p.vy -= p.gravity * stepDt;
+      }
+      if (this._particleCursor >= this._particles.length) this._particleCursor = 0;
+    }
+
+    if (!sim) return;
+
+    this._emitAccum += stepDt;
+    this._sparkAccum += stepDt;
+    const doEmit = stepDt > 0 && this._emitAccum >= 0.055;
+    const doSpark = stepDt > 0 && this._sparkAccum >= 0.11;
+    if (doEmit) this._emitAccum = 0;
+    if (doSpark) this._sparkAccum = 0;
+
+    // 1. Update unit motion states, tracks, wakes, dust & low-HP damage smoke/sparks
+    const units = sim.units || [];
+    const seenIds = new Set();
+    let wakeIdx = 0;
+
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
+
+      const ux = u.x ?? 0;
+      const uz = u.z ?? 0;
+      const uy = u.y ?? this._sampleHeight(sim, ux, uz);
+      const yaw = u.yaw ?? 0;
+      const isFlying = Boolean(u.flying);
+      const isHover = Boolean(u.movementClass === 'hover' || u.type === 'skimmer' || u.maglev);
+      const concealed = !this._isFriendlyTeam(sim, u.team) && getUnitStealthFade(u, sim) > 0.1;
+
+      if (u.id != null) {
+        seenIds.add(u.id);
+        let st = this._unitMotion.get(u.id);
+        if (!st) {
+          st = {
+            lastX: ux,
+            lastZ: uz,
+            trackX: ux,
+            trackZ: uz,
+            vx: u.vx ?? 0,
+            vz: u.vz ?? 0,
+            speed: 0,
+            yaw,
+            angularVel: 0,
+            smoothedAccel: 0,
+            pitch: 0,
+          };
+          this._unitMotion.set(u.id, st);
+        }
+
+        if (stepDt > 0.0001) {
+          const nvx = u.vx !== undefined ? u.vx : (ux - st.lastX) / stepDt;
+          const nvz = u.vz !== undefined ? u.vz : (uz - st.lastZ) / stepDt;
+          const nSpeed = Math.hypot(nvx, nvz);
+          const fx = Math.sin(yaw);
+          const fz = Math.cos(yaw);
+          const rawAccel = ((nvx - st.vx) * fx + (nvz - st.vz) * fz) / stepDt;
+          st.smoothedAccel = lerp(st.smoothedAccel, clamp(rawAccel, -28, 28), 0.25);
+
+          let dYaw = (yaw - st.yaw + Math.PI) % (Math.PI * 2);
+          if (dYaw < 0) dYaw += Math.PI * 2;
+          dYaw -= Math.PI;
+          st.angularVel = lerp(st.angularVel, clamp(dYaw / stepDt, -6, 6), 0.3);
+
+          const m = getUnitSecondaryMotion(u, time, st);
+          st.pitch = m.chassisPitch;
+          st.vx = nvx;
+          st.vz = nvz;
+          st.speed = nSpeed;
+          st.yaw = yaw;
+          st.lastX = ux;
+          st.lastZ = uz;
+        }
+
+        const biome = this._getBiomeAt(sim, ux, uz);
+        const inAquatic = biome === BIOME_ID.WATER || biome === BIOME_ID.FORD;
+
+        // Water ripple wakes beneath shallow-ford ground units and hovering skimmers
+        if ((inAquatic || (isHover && biome === BIOME_ID.SEEP)) && !isFlying && !concealed) {
+          if ((biome === BIOME_ID.FORD || isHover) && wakeIdx < MAX_WATER_WAKES) {
+            const rad = (u.radius ?? 0.75) * (isHover ? 1.45 : 1.15);
+            const intensity = clamp(0.45 + st.speed * 0.14, 0.45, 1.0);
+            const o = wakeIdx * 4;
+            this._wakePoints[o] = ux;
+            this._wakePoints[o + 1] = uz;
+            this._wakePoints[o + 2] = rad;
+            this._wakePoints[o + 3] = intensity;
+            wakeIdx++;
+          }
+        }
+
+        // Persistent terrain tire/tread tracks & dust puffs behind moving heavy ground vehicles
+        const isTracked = HEAVY_TRACKED_TYPES.has(u.type) || (!isFlying && !isHover && (u.radius ?? 0) >= 0.78);
+        const isWheeled = LIGHT_WHEELED_TYPES.has(u.type);
+        if ((isTracked || isWheeled) && !isFlying && !isHover && biome !== BIOME_ID.WATER && !concealed) {
+          const td = Math.hypot(ux - st.trackX, uz - st.trackZ);
+          if (td >= 0.56) {
+            const prevY = this._sampleHeight(sim, st.trackX, st.trackZ);
+            const gauge = (u.radius ?? 0.8) * (isTracked ? 0.64 : 0.54);
+            const treadW = isTracked ? (u.type === 'leviathan' || u.type === 'mcv' ? 0.24 : 0.16) : 0.1;
+            const trackCol =
+              biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE
+                ? [0.09, 0.1, 0.12]
+                : biome === BIOME_ID.FORD || biome === BIOME_ID.MARSH
+                  ? [0.1, 0.17, 0.15]
+                  : [0.16, 0.12, 0.1];
+            this._stampTrack(st.trackX, prevY, st.trackZ, ux, uy, uz, gauge, treadW, trackCol);
+            st.trackX = ux;
+            st.trackZ = uz;
+          }
+
+          if (doEmit && isTracked && st.speed > 0.65 && this._isVisible(sim, ux, uz)) {
+            const r = u.radius ?? 0.85;
+            const bx = ux - Math.sin(yaw) * r * 0.9;
+            const bz = uz - Math.cos(yaw) * r * 0.9;
+            const isFord = biome === BIOME_ID.FORD;
+            const dustCol = isFord
+              ? [0.76, 0.94, 0.92]
+              : biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE
+                ? [0.46, 0.48, 0.52]
+                : [0.64, 0.46, 0.34];
+            this._spawnParticle({
+              x: bx + (this._rand() - 0.5) * 0.45,
+              y: uy + 0.18,
+              z: bz + (this._rand() - 0.5) * 0.45,
+              vx: (this._rand() - 0.5) * 0.7 - Math.sin(yaw) * 0.4,
+              vy: isFord ? 0.85 + this._rand() * 0.6 : 0.55 + this._rand() * 0.5,
+              vz: (this._rand() - 0.5) * 0.7 - Math.cos(yaw) * 0.4,
+              size: isFord ? 0.24 : 0.28,
+              endSize: isFord ? 0.65 : 0.88,
+              life: isFord ? 0.55 : 0.85,
+              maxLife: isFord ? 0.55 : 0.85,
+              col: dustCol,
+              emissive: isFord ? 0.25 : 0.0,
+              alpha: isFord ? 0.52 : 0.42,
+              mode: 2.0,
+              gravity: isFord ? 1.2 : 0,
+            });
+          }
+        }
+      }
+
+      // Low-HP damage smoke & electrical spark emitters (hp < maxHp * 0.5)
+      if (!concealed && u.maxHp > 0 && u.hp < u.maxHp * 0.5 && this._isVisible(sim, ux, uz)) {
+        const sev = clamp(1.0 - u.hp / (u.maxHp * 0.5), 0.1, 1.0);
+        if (doEmit && this._rand() < 0.35 + sev * 0.45) {
+          this._spawnParticle({
+            x: ux + (this._rand() - 0.5) * 0.45,
+            y: uy + (isFlying ? 1.4 : 0.65),
+            z: uz + (this._rand() - 0.5) * 0.45,
+            vx: (this._rand() - 0.5) * 0.55,
+            vy: 1.1 + this._rand() * 1.1,
+            vz: (this._rand() - 0.5) * 0.55,
+            size: 0.24,
+            endSize: 0.78 + sev * 0.4,
+            life: 1.15,
+            maxLife: 1.15,
+            col: u.hp < u.maxHp * 0.25 ? [0.12, 0.13, 0.16] : [0.22, 0.24, 0.28],
+            emissive: 0.0,
+            alpha: 0.62,
+            mode: 2.0,
+          });
+        }
+        if (doSpark && this._rand() < 0.28 + sev * 0.55) {
+          const cyan = this._rand() > 0.35;
+          this._spawnParticle({
+            x: ux + (this._rand() - 0.5) * 0.4,
+            y: uy + (isFlying ? 1.3 : 0.55),
+            z: uz + (this._rand() - 0.5) * 0.4,
+            vx: (this._rand() - 0.5) * 4.2,
+            vy: 1.6 + this._rand() * 2.4,
+            vz: (this._rand() - 0.5) * 4.2,
+            size: 0.14,
+            endSize: 0.05,
+            life: 0.36,
+            maxLife: 0.36,
+            col: cyan ? [0.46, 0.94, 1.0] : [1.0, 0.74, 0.22],
+            emissive: 2.2,
+            alpha: 0.96,
+            mode: 12.0,
+            gravity: 7.5,
+          });
+        }
+      }
+    }
+    this._wakeCount = wakeIdx;
+
+    // Prune dead units from motion map
+    if (this._unitMotion.size > seenIds.size + 40) {
+      for (const id of this._unitMotion.keys()) {
+        if (!seenIds.has(id)) this._unitMotion.delete(id);
+      }
+    }
+
+    // 2. Building low-HP smoke/sparks
+    const buildings = sim.buildings || [];
+    if (doEmit || doSpark) {
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        if (!b || b.hp <= 0 || !b.maxHp || b.hp >= b.maxHp * 0.5) continue;
+        const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
+        const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+        if (!this._isVisible(sim, bx, bz)) continue;
+        const by = b.y ?? this._sampleHeight(sim, bx, bz);
+        const sev = clamp(1.0 - b.hp / (b.maxHp * 0.5), 0.1, 1.0);
+        if (doEmit && this._rand() < 0.42 + sev * 0.4) {
+          this._spawnParticle({
+            x: bx + (this._rand() - 0.5) * 1.6,
+            y: by + 1.2 + this._rand() * 0.8,
+            z: bz + (this._rand() - 0.5) * 1.6,
+            vx: (this._rand() - 0.5) * 0.65,
+            vy: 1.4 + this._rand() * 1.3,
+            vz: (this._rand() - 0.5) * 0.65,
+            size: 0.45,
+            endSize: 1.45 + sev * 0.5,
+            life: 1.6,
+            maxLife: 1.6,
+            col: [0.16, 0.18, 0.22],
+            emissive: 0.0,
+            alpha: 0.64,
+            mode: 2.0,
+          });
+        }
+        if (doSpark && this._rand() < 0.35 + sev * 0.45) {
+          this._spawnParticle({
+            x: bx + (this._rand() - 0.5) * 1.5,
+            y: by + 0.9 + this._rand() * 0.9,
+            z: bz + (this._rand() - 0.5) * 1.5,
+            vx: (this._rand() - 0.5) * 4.6,
+            vy: 1.8 + this._rand() * 2.8,
+            vz: (this._rand() - 0.5) * 4.6,
+            size: 0.18,
+            endSize: 0.06,
+            life: 0.4,
+            maxLife: 0.4,
+            col: this._rand() > 0.4 ? [0.46, 0.94, 1.0] : [1.0, 0.68, 0.18],
+            emissive: 2.2,
+            alpha: 0.96,
+            mode: 12.0,
+            gravity: 8.0,
+          });
+        }
+      }
+    }
+
+    // 3. Wave 2 Hazard emitters (Geo-Vents, Cryo Flash-Boil, Street Transformers)
+    if (doEmit || doSpark) {
+      const geoVents = sim.map?.geoVents || sim.hazards?.geoVents || sim.geoVents || [];
+      for (let i = 0; i < geoVents.length; i++) {
+        const gv = geoVents[i];
+        if (!gv) continue;
+        const gx = gv.x ?? gv.wx ?? ((gv.tx ?? 0) + 0.5) * TILE_SIZE;
+        const gz = gv.z ?? gv.wz ?? ((gv.tz ?? 0) + 0.5) * TILE_SIZE;
+        if (!this._isExplored(sim, gx, gz)) continue;
+        const gy = gv.y ?? this._sampleHeight(sim, gx, gz);
+        const erupting = Boolean(gv.erupting || (gv.eruptionDurationLeft ?? 0) > 0);
+        const suppressed = Boolean(gv.suppressed || gv.tapped);
+
+        if (doEmit && this._rand() < (erupting ? 0.95 : suppressed ? 0.35 : 0.65)) {
+          this._spawnParticle({
+            x: gx + (this._rand() - 0.5) * (erupting ? 1.4 : 0.7),
+            y: gy + (suppressed ? 1.7 : 0.4),
+            z: gz + (this._rand() - 0.5) * (erupting ? 1.4 : 0.7),
+            vx: (this._rand() - 0.5) * (erupting ? 2.4 : 0.7),
+            vy: erupting ? 5.5 + this._rand() * 4.5 : 1.6 + this._rand() * 1.4,
+            vz: (this._rand() - 0.5) * (erupting ? 2.4 : 0.7),
+            size: erupting ? 0.65 : 0.32,
+            endSize: erupting ? 2.4 : 1.15,
+            life: erupting ? 1.35 : 1.2,
+            maxLife: erupting ? 1.35 : 1.2,
+            col: erupting ? [1.0, 0.74, 0.42] : [0.76, 0.92, 0.94],
+            emissive: erupting ? 1.6 : 0.35,
+            alpha: erupting ? 0.85 : 0.48,
+            mode: 2.0,
+          });
+        }
+      }
+
+      const cryoLeaks = sim.map?.cryoLeaks || sim.hazards?.cryoLeaks || sim.cryoLeaks || [];
+      for (let i = 0; i < cryoLeaks.length; i++) {
+        const cl = cryoLeaks[i];
+        if (!cl) continue;
+        const cx = cl.x ?? cl.wx ?? ((cl.tx ?? 0) + 0.5) * TILE_SIZE;
+        const cz = cl.z ?? cl.wz ?? ((cl.tz ?? 0) + 0.5) * TILE_SIZE;
+        if (!this._isExplored(sim, cx, cz)) continue;
+        const cy = cl.y ?? this._sampleHeight(sim, cx, cz);
+        const boiling = (cl.steamTimer || cl.flashBoilTimer || 0) > 0;
+        if (doEmit && this._rand() < (boiling ? 0.92 : 0.38)) {
+          const rad = cl.radius ?? 4.2;
+          this._spawnParticle({
+            x: cx + (this._rand() - 0.5) * rad * 1.1,
+            y: cy + 0.25,
+            z: cz + (this._rand() - 0.5) * rad * 1.1,
+            vx: (this._rand() - 0.5) * (boiling ? 1.8 : 0.45),
+            vy: boiling ? 1.8 + this._rand() * 1.6 : 0.45 + this._rand() * 0.4,
+            vz: (this._rand() - 0.5) * (boiling ? 1.8 : 0.45),
+            size: boiling ? 0.85 : 0.35,
+            endSize: boiling ? 2.6 : 1.0,
+            life: boiling ? 1.45 : 1.05,
+            maxLife: boiling ? 1.45 : 1.05,
+            col: boiling ? [0.88, 0.97, 1.0] : [0.56, 0.92, 1.0],
+            emissive: boiling ? 0.55 : 0.4,
+            alpha: boiling ? 0.72 : 0.36,
+            mode: 2.0,
+          });
+        }
+      }
+
+      const transformers =
+        sim.map?.streetTransformers || sim.hazards?.streetTransformers || sim.streetTransformers || [];
+      for (let i = 0; i < transformers.length; i++) {
+        const tr = transformers[i];
+        if (!tr) continue;
+        const tx = tr.x ?? tr.wx ?? ((tr.tx ?? 0) + 0.5) * TILE_SIZE;
+        const tz = tr.z ?? tr.wz ?? ((tr.tz ?? 0) + 0.5) * TILE_SIZE;
+        if (!this._isVisible(sim, tx, tz)) continue;
+        const ty = tr.y ?? this._sampleHeight(sim, tx, tz);
+        const blown = Boolean(tr.destroyed || (tr.hp !== undefined && tr.hp <= 0) || (tr.empTimer || 0) > 0);
+        if (doSpark && this._rand() < (blown ? 0.88 : 0.36)) {
+          this._spawnParticle({
+            x: tx + (this._rand() - 0.5) * 0.7,
+            y: ty + 1.1,
+            z: tz + (this._rand() - 0.5) * 0.7,
+            vx: (this._rand() - 0.5) * (blown ? 7.5 : 3.2),
+            vy: (blown ? 2.6 : 1.2) + this._rand() * 2.5,
+            vz: (this._rand() - 0.5) * (blown ? 7.5 : 3.2),
+            size: blown ? 0.24 : 0.14,
+            endSize: 0.06,
+            life: blown ? 0.48 : 0.32,
+            maxLife: blown ? 0.48 : 0.32,
+            col: this._rand() > 0.3 ? [0.36, 0.95, 1.0] : [0.76, 0.48, 1.0],
+            emissive: 2.4,
+            alpha: 0.96,
+            mode: 12.0,
+            gravity: 7.0,
+          });
+        }
+      }
+    }
+  }
+
+  // ---- Shadow & G-Buffer Mesh Collection ----
+
+  _collectWave2MeshItems(sim: any, timeSec: number, camera: Wave2CameraLike | null): Wave2DrawItem[] {
+    const items: Wave2DrawItem[] = [];
+    const bounds = camera ? this._computeCullBounds(camera) : { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
+    const { minX, maxX, minZ, maxZ } = bounds;
+    const inBounds = (wx: number, wz: number, pad = 10.0): boolean =>
+      wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+    let objIdx = 1;
+
+    const pushItem = (
+      modelKey: string,
+      wx: number,
+      wy: number,
+      wz: number,
+      opts: {
+        rx?: number;
+        yaw?: number;
+        rz?: number;
+        scale?: number | [number, number, number];
+        team?: number;
+        emissiveBoost?: number;
+        hitFlash?: number;
+        buildProgress?: number;
+        vetRank?: number;
+        stealthFade?: number;
+        castShadow?: boolean;
+        entity?: any;
+      } = {}
+    ): void => {
+      const model = this.models[modelKey] as NormalizedWave2Model | undefined;
+      if (!model || !model.parts || model.parts.length === 0) return;
+      const sc = opts.scale ?? 1.0;
+      items.push({
+        model,
+        modelKey,
+        wx,
+        wy,
+        wz,
+        rx: opts.rx ?? 0,
+        yaw: opts.yaw ?? 0,
+        rz: opts.rz ?? 0,
+        sx: Array.isArray(sc) ? sc[0] : sc,
+        sy: Array.isArray(sc) ? sc[1] : sc,
+        sz: Array.isArray(sc) ? sc[2] : sc,
+        team: opts.team ?? -1,
+        factionColors: this._getTeamColors(sim, opts.team ?? -1),
+        emissiveBoost: opts.emissiveBoost ?? 1.0,
+        hitFlash: opts.hitFlash ?? 0.0,
+        buildProgress: opts.buildProgress ?? 1.0,
+        vetRank: opts.vetRank ?? 0,
+        stealthFade: opts.stealthFade ?? 0,
+        castShadow: opts.castShadow !== false,
+        entity: opts.entity || null,
+        objectId: encodeWave2ObjectId(objIdx++),
+      });
+    };
+
+    // 1. Base Logistics Drones
+    const drones = sim?.strategy?.logisticsDrones || sim?.logisticsDrones || [];
+    for (let i = 0; i < drones.length; i++) {
+      const d = drones[i];
+      if (!d) continue;
+      const wx = d.x ?? d.wx ?? 0;
+      const wz = d.z ?? d.wz ?? 0;
+      if (!inBounds(wx, wz, 8.0) || !this._isVisible(sim, wx, wz)) continue;
+      const gy = this._sampleHeight(sim, wx, wz);
+      const wy = d.y ?? gy + 2.9 + Math.sin(timeSec * 3.8 + i) * 0.14;
+      pushItem('logistics_drone', wx, wy, wz, {
+        yaw: d.yaw ?? 0,
+        rz: clamp((d.angularVel || 0) * 0.15, -0.22, 0.22),
+        scale: 0.34,
+        team: d.team ?? 0,
+        emissiveBoost: 1.35,
+        entity: d,
+      });
+    }
+
+    // 2. Wonder 3-stage monument crown rings above active Wonder buildings
+    const buildings = sim?.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0 || b.type !== 'wonder') continue;
+      if ((b.buildProgress ?? 1) < 0.99) continue;
+      const wx = b.x ?? ((b.tx ?? 0) + (b.w ?? 3) * 0.5) * TILE_SIZE;
+      const wz = b.z ?? ((b.tz ?? 0) + (b.h ?? 3) * 0.5) * TILE_SIZE;
+      if (!inBounds(wx, wz, 10.0) || !this._isExplored(sim, wx, wz)) continue;
+      const wy = (b.y ?? this._sampleHeight(sim, wx, wz)) + 3.2;
+      const stage = clamp(b.wonderStage ?? b.stage ?? 1, 1, 3);
+      const stageModel = this.models[`wonder_stage${stage}`] ? `wonder_stage${stage}` : 'wonder_crown';
+      pushItem(stageModel, wx, wy + Math.sin(timeSec * 2.2) * 0.18, wz, {
+        yaw: timeSec * (0.45 + stage * 0.35),
+        scale: 0.75 + stage * 0.22,
+        team: b.team ?? 0,
+        emissiveBoost: 1.15 + stage * 0.35,
+        castShadow: false,
+        entity: b,
+      });
+    }
+
+    // 3. Geothermal Vent collars (when uncapped)
+    const geoVents = sim?.map?.geoVents || sim?.hazards?.geoVents || sim?.geoVents || [];
+    for (let i = 0; i < geoVents.length; i++) {
+      const gv = geoVents[i];
+      if (!gv || gv.tapped) continue;
+      const gx = gv.x ?? gv.wx ?? ((gv.tx ?? 0) + 0.5) * TILE_SIZE;
+      const gz = gv.z ?? gv.wz ?? ((gv.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(gx, gz, 8.0) || !this._isExplored(sim, gx, gz)) continue;
+      const gy = gv.y ?? this._sampleHeight(sim, gx, gz);
+      pushItem('geovent_plume', gx, gy, gz, {
+        yaw: (i * 1.1) % (Math.PI * 2),
+        emissiveBoost: gv.erupting ? 1.65 : 1.0,
+        entity: gv,
+      });
+    }
+
+    // 4. Cryo-Coolant leak tanks
+    const cryoLeaks = sim?.map?.cryoLeaks || sim?.hazards?.cryoLeaks || sim?.cryoLeaks || [];
+    for (let i = 0; i < cryoLeaks.length; i++) {
+      const cl = cryoLeaks[i];
+      if (!cl) continue;
+      const cx = cl.x ?? cl.wx ?? ((cl.tx ?? 0) + 0.5) * TILE_SIZE;
+      const cz = cl.z ?? cl.wz ?? ((cl.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(cx, cz, 8.0) || !this._isExplored(sim, cx, cz)) continue;
+      const cy = cl.y ?? this._sampleHeight(sim, cx, cz);
+      pushItem('cryo_leak_tank', cx, cy, cz, {
+        yaw: cl.yaw ?? i * 0.85,
+        rz: 0.16,
+        emissiveBoost: 1.25,
+        entity: cl,
+      });
+    }
+
+    // 5. Street Transformers
+    const transformers =
+      sim?.map?.streetTransformers || sim?.hazards?.streetTransformers || sim?.streetTransformers || [];
+    for (let i = 0; i < transformers.length; i++) {
+      const tr = transformers[i];
+      if (!tr) continue;
+      const tx = tr.x ?? tr.wx ?? ((tr.tx ?? 0) + 0.5) * TILE_SIZE;
+      const tz = tr.z ?? tr.wz ?? ((tr.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(tx, tz, 8.0) || !this._isExplored(sim, tx, tz)) continue;
+      const ty = tr.y ?? this._sampleHeight(sim, tx, tz);
+      const destroyed = Boolean(tr.destroyed || (tr.hp !== undefined && tr.hp <= 0));
+      pushItem('street_transformer', tx, ty, tz, {
+        yaw: tr.yaw ?? i * 1.57,
+        rx: destroyed ? 0.34 : 0,
+        emissiveBoost: destroyed ? 0.25 : 1.35,
+        hitFlash: tr.hitFlash || 0,
+        entity: tr,
+      });
+    }
+
+    return items;
+  }
+
+  _computePartMatrix(
+    out: Float32Array,
+    parentMat: Float32Array,
+    part: NormalizedWave2Part,
+    item: Wave2DrawItem,
+    time: number
+  ): void {
+    const role = part.role || 'body';
+    const pivot = part.pivot || [0, 0, 0];
+    let rx = 0,
+      ry = 0,
+      rz = 0;
+    let tx = 0,
+      ty = 0,
+      tz = 0;
+    const entity = item.entity;
+
+    if (role === 'rotor') {
+      ry = time * 16.0;
+    } else if (role === 'turbine') {
+      ry = time * (entity?.suppressed || entity?.active !== false ? 6.4 : 2.2);
+    } else if (role === 'ring') {
+      ry = time * 1.3;
+    } else if (role === 'ringInner') {
+      ry = -time * 2.1;
+      rx = Math.sin(time * 1.6) * 0.18;
+    } else if (role === 'antenna') {
+      const m = this.getUnitSecondaryMotion(entity, time);
+      rx = m.antennaWhipX;
+      rz = m.antennaWhipZ;
+      ty = m.antennaBob;
+    } else if (role === 'barrel') {
+      const m = this.getUnitSecondaryMotion(entity, time);
+      tz = m.barrelOffsetZ;
+      rx = m.barrelPitch;
+    }
+
+    const [px, py, pz] = pivot;
+    if (px === 0 && py === 0 && pz === 0 && rx === 0 && ry === 0 && rz === 0 && tx === 0 && ty === 0 && tz === 0) {
+      out.set(parentMat);
+      return;
+    }
+    Mat4.fromTRS(this._localPartMat, px + tx, py + ty, pz + tz, rx, ry, rz, 1, 1, 1);
+    Mat4.multiply(out, parentMat, this._localPartMat);
+  }
+
+  // ---- Pass Entry Points ----
+
+  drawShadow(
+    viewProj: Float32Array | Wave2PassContext | Wave2CameraLike | null | undefined,
+    sim: any,
+    timeSec = 0
+  ): void {
+    if (!this.initialized) this.init();
+    const gl = this.gl;
+    const prog = this.programs.shadowDepth;
+    if (!gl || !prog || !sim) return;
+
+    const { viewProj: vp, camera, ctxObj, time } = this._resolvePassContext(viewProj, sim, timeSec);
+    const lightVP = ctxObj?.lightViewProj || this.renderer?._lightViewProj || vp;
+    if (!lightVP) return;
+
+    const items = this._collectWave2MeshItems(sim, time, camera);
+    if (items.length === 0) return;
+
+    const u = prog._uniforms ?? {};
+    gl.useProgram(prog);
+    if (u.uLightViewProj) {
+      gl.uniformMatrix4fv(u.uLightViewProj, false, lightVP);
+    }
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item.castShadow) continue;
+      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
+      const parts = item.model.parts;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        if (!part?.vao || !part.indexCount) continue;
+        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
+        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
+        gl.bindVertexArray(part.vao);
+        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+      }
+    }
+    gl.bindVertexArray(null);
+  }
+
+  drawGBuffer(
+    viewProj: Float32Array | Wave2PassContext | Wave2CameraLike | null | undefined,
+    sim: any,
+    timeSec = 0
+  ): void {
+    if (!this.initialized) this.init();
+    const gl = this.gl;
+    if (!gl || !sim) return;
+
+    const { viewProj: vp, camera, time } = this._resolvePassContext(viewProj, sim, timeSec);
+    this._syncMapCaches(sim);
+
+    // 1. Animated Moebius Water & Shallow Ford Surface (BIOME.WATER & BIOME.FORD)
+    const waterProg = this.programs.wave2Water;
+    if (waterProg && this._waterMesh && this._waterMesh.vao && this._waterTileCount > 0) {
+      const wu = waterProg._uniforms ?? {};
+      gl.useProgram(waterProg);
+      this._bindLightingUniforms(waterProg, vp, camera, time, sim);
+
+      if (wu.uWakeCount) gl.uniform1i(wu.uWakeCount, this._wakeCount);
+      if (wu['uWakePoints[0]'] || wu.uWakePoints) {
+        gl.uniform4fv(wu['uWakePoints[0]'] || wu.uWakePoints, this._wakePoints);
+      }
+
+      gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-1.0, -2.0);
+      gl.bindVertexArray(this._waterMesh.vao);
+      gl.drawElements(gl.TRIANGLES, this._waterMesh.indexCount, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.bindVertexArray(null);
+
+      if (this.renderer?._stats) {
+        this.renderer._stats.drawCalls++;
+        this.renderer._stats.triangles += this._waterMesh.indexCount / 3;
+      }
+    }
+
+    // 2. Wave 2 3D Feature Meshes (Logistics Drones, Wonder Crown, Geo-Vent Collars, Cryo Tanks, Transformers)
+    const mProg = this.programs.meshCel;
+    if (!mProg) return;
+    const items = this._collectWave2MeshItems(sim, time, camera);
+    if (items.length === 0) return;
+
+    const u = mProg._uniforms ?? {};
+    gl.useProgram(mProg);
+    this._bindLightingUniforms(mProg, vp, camera, time, sim);
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
+
+      if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
+      if (u.uFactionPrimary) gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
+      if (u.uFactionSecondary) gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
+      if (u.uFactionAccent) gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
+      if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
+      if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
+      if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
+      if (u.uEntitySnow)
+        gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
+      if (u.uTint) gl.uniform3f(u.uTint, 1, 1, 1);
+      if (u.uVetRank) gl.uniform1f(u.uVetRank, item.vetRank);
+      if (u.uStealthFade) gl.uniform1f(u.uStealthFade, item.stealthFade);
+
+      const parts = item.model.parts;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        if (!part?.vao || !part.indexCount) continue;
+        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
+        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
+        if (u.uNormalMat) gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._worldPartMat));
+        gl.bindVertexArray(part.vao);
+        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+        if (this.renderer?._stats) {
+          this.renderer._stats.drawCalls++;
+          this.renderer._stats.triangles += part.indexCount / 3;
+        }
+      }
+    }
+    gl.bindVertexArray(null);
+  }
+
+  // ---- Dynamic FX Batch Builders ----
+
+  _ensureFxCapacity(extraVerts: number, extraIndices: number): void {
+    if (this._fxVertCount + extraVerts > this._fxVerts.length / VERTEX_STRIDE_FLOATS) {
+      const next = new Float32Array(this._fxVerts.length * 2);
+      next.set(this._fxVerts);
+      this._fxVerts = next;
+    }
+    if (this._fxIndexCount + extraIndices > this._fxIndices.length) {
+      const next = new Uint32Array(this._fxIndices.length * 2);
+      next.set(this._fxIndices);
+      this._fxIndices = next;
+    }
+  }
+
+  _pushFxVert(
+    x: number,
+    y: number,
+    z: number,
+    u: number,
+    v: number,
+    r: number,
+    g: number,
+    b: number,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth = 0,
+    paramY = 1,
+    paramZ = 0
+  ): number {
+    const o = this._fxVertCount * VERTEX_STRIDE_FLOATS;
+    const arr = this._fxVerts;
+    arr[o] = x;
+    arr[o + 1] = y;
+    arr[o + 2] = z;
+    arr[o + 3] = skipDepth;
+    arr[o + 4] = paramY;
+    arr[o + 5] = paramZ;
+    arr[o + 6] = u;
+    arr[o + 7] = v;
+    arr[o + 8] = r;
+    arr[o + 9] = g;
+    arr[o + 10] = b;
+    arr[o + 11] = emissive;
+    arr[o + 12] = alpha;
+    arr[o + 13] = mode;
+    return this._fxVertCount++;
+  }
+
+  _pushFxQuad(
+    p0: readonly [number, number, number] | number[],
+    p1: readonly [number, number, number] | number[],
+    p2: readonly [number, number, number] | number[],
+    p3: readonly [number, number, number] | number[],
+    col: Wave2RgbColor,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth = 0,
+    paramY = 1,
+    paramZ = 0
+  ): void {
+    this._ensureFxCapacity(4, 6);
+    const v0 = this._pushFxVert(
+      p0[0],
+      p0[1],
+      p0[2],
+      0,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v1 = this._pushFxVert(
+      p1[0],
+      p1[1],
+      p1[2],
+      1,
+      0,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v2 = this._pushFxVert(
+      p2[0],
+      p2[1],
+      p2[2],
+      1,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const v3 = this._pushFxVert(
+      p3[0],
+      p3[1],
+      p3[2],
+      0,
+      1,
+      col[0],
+      col[1],
+      col[2],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+    const idx = this._fxIndices;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v1;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v3;
+  }
+
+  _pushGroundQuad(
+    cx: number,
+    cy: number,
+    cz: number,
+    radius: number,
+    col: Wave2RgbColor,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth = 0
+  ): void {
+    this._pushFxQuad(
+      [cx - radius, cy, cz - radius],
+      [cx + radius, cy, cz - radius],
+      [cx + radius, cy, cz + radius],
+      [cx - radius, cy, cz + radius],
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth
+    );
+  }
+
+  _pushGroundLine(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    halfW: number,
+    col: Wave2RgbColor,
+    emissive: number,
+    alpha: number,
+    mode = 0.0,
+    skipDepth = 0
+  ): void {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz) || 1;
+    const px = (-dz / len) * halfW;
+    const pz = (dx / len) * halfW;
+    this._pushFxQuad(
+      [ax - px, ay, az - pz],
+      [ax + px, ay, az + pz],
+      [bx + px, by, bz + pz],
+      [bx - px, by, bz - pz],
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth
+    );
+  }
+
+  _pushBeamRibbon(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    halfW: number,
+    camera: Wave2CameraLike | null,
+    col: Wave2RgbColor,
+    emissive: number,
+    alpha: number,
+    mode = 0.0,
+    skipDepth = 0
+  ): void {
+    const v = camera?.view;
+    let sx = 0,
+      sy = 0,
+      sz = 0;
+    if (v) {
+      const fx = -v[2],
+        fy = -v[6],
+        fz = -v[10];
+      const dx = bx - ax,
+        dy = by - ay,
+        dz = bz - az;
+      sx = dy * fz - dz * fy;
+      sy = dz * fx - dx * fz;
+      sz = dx * fy - dy * fx;
+      const len = Math.hypot(sx, sy, sz) || 1;
+      sx = (sx / len) * halfW;
+      sy = (sy / len) * halfW;
+      sz = (sz / len) * halfW;
+    } else {
+      sx = halfW;
+    }
+    this._pushFxQuad(
+      [ax - sx, ay - sy, az - sz],
+      [ax + sx, ay + sy, az + sz],
+      [bx + sx, by + sy, bz + sz],
+      [bx - sx, by - sy, bz - sz],
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth
+    );
+  }
+
+  _pushBillboard(
+    cx: number,
+    cy: number,
+    cz: number,
+    hw: number,
+    hh: number,
+    camera: Wave2CameraLike | null,
+    col: Wave2RgbColor,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth = 0
+  ): void {
+    const v = camera?.view;
+    const rx = v ? v[0] : 1,
+      ry = v ? v[4] : 0,
+      rz = v ? v[8] : 0;
+    const ux = v ? v[1] : 0,
+      uy = v ? v[5] : 1,
+      uz = v ? v[9] : 0;
+    this._pushFxQuad(
+      [cx - rx * hw - ux * hh, cy - ry * hw - uy * hh, cz - rz * hw - uz * hh],
+      [cx + rx * hw - ux * hh, cy + ry * hw - uy * hh, cz + rz * hw - uz * hh],
+      [cx + rx * hw + ux * hh, cy + ry * hw + uy * hh, cz + rz * hw + uz * hh],
+      [cx - rx * hw + ux * hh, cy - ry * hw + uy * hh, cz - rz * hw + uz * hh],
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth
+    );
+  }
+
+  _pushVerticalColumn(
+    cx: number,
+    baseY: number,
+    cz: number,
+    height: number,
+    halfW: number,
+    camera: Wave2CameraLike | null,
+    col: Wave2RgbColor,
+    emissive: number,
+    alpha: number,
+    skipDepth = 0
+  ): void {
+    const v = camera?.view;
+    const rx = v ? v[0] : 1;
+    const rz = v ? v[8] : 0;
+    const hLen = Math.hypot(rx, rz) || 1;
+    const hx = (rx / hLen) * halfW;
+    const hz = (rz / hLen) * halfW;
+    this._pushFxQuad(
+      [cx - hx, baseY, cz - hz],
+      [cx + hx, baseY, cz + hz],
+      [cx + hx, baseY + height, cz + hz],
+      [cx - hx, baseY + height, cz - hz],
+      col,
+      emissive,
+      alpha,
+      6.0,
+      skipDepth
+    );
+  }
+
+  _buildCompositeFxGeometry(sim: any, camera: Wave2CameraLike | null, time: number): void {
+    const bounds = this._computeCullBounds(camera);
+    const { minX, maxX, minZ, maxZ } = bounds;
+    const inBounds = (wx: number, wz: number, pad = 14.0): boolean =>
+      wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+
+    // 1. Persistent terrain tire/tread tracks (Mode 8)
+    for (let i = 0; i < this._tracks.length; i++) {
+      const tr = this._tracks[i];
+      if (!inBounds(tr.ax, tr.az, 4.0)) continue;
+      const fade = clamp(tr.life / 4.0, 0, 1);
+      this._pushGroundLine(tr.ax, tr.ay, tr.az, tr.bx, tr.by, tr.bz, tr.hw, tr.col, 0.0, 0.56 * fade, 8.0, 0);
+    }
+
+    // 2. Cryo-Coolant slick cyan shimmer & flash-boil steam clouds
+    const cryoLeaks = sim.map?.cryoLeaks || sim.hazards?.cryoLeaks || sim.cryoLeaks || [];
+    for (let i = 0; i < cryoLeaks.length; i++) {
+      const cl = cryoLeaks[i];
+      if (!cl) continue;
+      const cx = cl.x ?? cl.wx ?? ((cl.tx ?? 0) + 0.5) * TILE_SIZE;
+      const cz = cl.z ?? cl.wz ?? ((cl.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(cx, cz) || !this._isExplored(sim, cx, cz)) continue;
+      const cy = (cl.y ?? this._sampleHeight(sim, cx, cz)) + 0.06;
+      const rad = cl.radius ?? 4.2;
+      this._pushGroundQuad(cx, cy, cz, rad, [0.22, 0.9, 1.0], 1.25, 0.72, 10.0, 0);
+
+      const boilLeft = cl.steamTimer || cl.flashBoilTimer || 0;
+      if (boilLeft > 0) {
+        const boilFade = clamp(boilLeft / 2.0, 0.25, 1.0);
+        this._pushGroundQuad(cx, cy + 0.45, cz, rad * 1.18, [0.82, 0.97, 1.0], 0.85, 0.58 * boilFade, 11.0, 0);
+        this._pushBillboard(
+          cx,
+          cy + 1.5,
+          cz,
+          rad * 0.85,
+          rad * 0.55,
+          camera,
+          [0.84, 0.98, 1.0],
+          0.6,
+          0.46 * boilFade,
+          11.0,
+          0
+        );
+      }
+    }
+
+    // 3. Stealth Bio-Park translucent mist canopy
+    const parks = sim.map?.stealthParks || sim.hazards?.stealthParks || sim.stealthParks || [];
+    for (let i = 0; i < parks.length; i++) {
+      const pk = parks[i];
+      if (!pk) continue;
+      const px = pk.x ?? pk.wx ?? ((pk.tx ?? 0) + 0.5) * TILE_SIZE;
+      const pz = pk.z ?? pk.wz ?? ((pk.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(px, pz) || !this._isExplored(sim, px, pz)) continue;
+      const py = (pk.y ?? this._sampleHeight(sim, px, pz)) + 0.14;
+      const rad = pk.radius ?? 6.2;
+      const breath = 0.94 + 0.06 * Math.sin(time * 1.6 + i);
+      this._pushGroundQuad(px, py, pz, rad * breath, [0.16, 0.78, 0.56], 0.75, 0.48, 11.0, 0);
+      this._pushGroundQuad(px, py + 0.85, pz, rad * 0.84 * breath, [0.28, 0.94, 0.72], 0.95, 0.34, 11.0, 0);
+    }
+
+    // 4. Geothermal Vents & Geo-Tap thermal aura / geyser plumes
+    const geoVents = sim.map?.geoVents || sim.hazards?.geoVents || sim.geoVents || [];
+    for (let i = 0; i < geoVents.length; i++) {
+      const gv = geoVents[i];
+      if (!gv) continue;
+      const gx = gv.x ?? gv.wx ?? ((gv.tx ?? 0) + 0.5) * TILE_SIZE;
+      const gz = gv.z ?? gv.wz ?? ((gv.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(gx, gz) || !this._isExplored(sim, gx, gz)) continue;
+      const gy = (gv.y ?? this._sampleHeight(sim, gx, gz)) + 0.08;
+      const erupting = Boolean(gv.erupting || (gv.eruptionDurationLeft ?? 0) > 0);
+      const imminent = !gv.suppressed && !gv.tapped && (gv.eruptionTimer ?? 99) <= 3.0;
+
+      if (erupting) {
+        this._pushGroundQuad(gx, gy + 0.05, gz, gv.radius ?? 5.0, [1.0, 0.48, 0.14], 1.9, 0.65, 3.0, 0);
+        this._pushVerticalColumn(gx, gy, gz, 11.0, 1.35, camera, [1.0, 0.64, 0.24], 2.1, 0.62, 0);
+        this._pushVerticalColumn(gx, gy, gz, 12.5, 0.55, camera, [0.72, 0.98, 1.0], 2.4, 0.78, 0);
+      } else if (imminent) {
+        const warnPulse = 0.55 + 0.45 * Math.sin(time * 12.0);
+        this._pushGroundQuad(gx, gy + 0.05, gz, (gv.radius ?? 5.0) * warnPulse, [1.0, 0.58, 0.16], 1.8, 0.72, 3.0, 0);
+      } else if (gv.suppressed || gv.tapped) {
+        this._pushGroundQuad(gx, gy + 0.05, gz, 2.4, PALETTE.vitrix.voltaicMid, 1.15, 0.26, 1.0, 0);
+      }
+    }
+
+    // 5. Street Transformer EMP arcs
+    const transformers = sim.map?.streetTransformers || sim.hazards?.streetTransformers || sim.streetTransformers || [];
+    for (let i = 0; i < transformers.length; i++) {
+      const tr = transformers[i];
+      if (!tr) continue;
+      const tx = tr.x ?? tr.wx ?? ((tr.tx ?? 0) + 0.5) * TILE_SIZE;
+      const tz = tr.z ?? tr.wz ?? ((tr.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(tx, tz) || !this._isVisible(sim, tx, tz)) continue;
+      const ty = (tr.y ?? this._sampleHeight(sim, tx, tz)) + 1.1;
+      const blown = Boolean(tr.destroyed || (tr.hp !== undefined && tr.hp <= 0) || (tr.empTimer || 0) > 0);
+      if (blown) {
+        const pulse = (time * 1.8 + i * 0.3) % 1.0;
+        this._pushGroundQuad(
+          tx,
+          ty - 0.98,
+          tz,
+          1.2 + pulse * 5.2,
+          [0.36, 0.94, 1.0],
+          2.1,
+          (1.0 - pulse) * 0.82,
+          3.0,
+          0
+        );
+        for (let k = 0; k < 3; k++) {
+          const ang = time * 9.0 + k * 2.09 + i;
+          const ex = tx + Math.cos(ang) * 3.4;
+          const ez = tz + Math.sin(ang) * 3.4;
+          this._pushBeamRibbon(tx, ty, tz, ex, ty - 0.6, ez, 0.14, camera, [0.58, 0.96, 1.0], 2.3, 0.92, 12.0, 0);
+        }
+      }
+    }
+
+    // 6. Sleeper Ambush reveal ring pulse & Buildings (Wonder Beacon, Geo-Tap glow)
+    const sleepers = sim.sleepers?.sleepers || sim.sleepers?.pods || sim.sleepers?.items || [];
+    for (let i = 0; i < sleepers.length; i++) {
+      const sp = sleepers[i];
+      if (!sp || sp.hp <= 0) continue;
+      const sx = sp.x ?? sp.wx ?? ((sp.tx ?? 0) + 0.5) * TILE_SIZE;
+      const sz = sp.z ?? sp.wz ?? ((sp.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(sx, sz)) continue;
+      const isFriendly = this._isFriendlyTeam(sim, sp.team);
+      const exposed = (sp.exposedTimer || 0) > 0 || sp.state === 'sprung' || sp.sprung;
+      if (!isFriendly && !exposed) continue;
+
+      const sy = (sp.y ?? this._sampleHeight(sim, sx, sz)) + 0.12;
+      if (exposed) {
+        const ringPhase = (time * 1.4 + i * 0.25) % 1.0;
+        const maxR = sp.triggerRadius || 7.5;
+        this._pushGroundQuad(
+          sx,
+          sy,
+          sz,
+          maxR * (0.25 + 0.75 * ringPhase),
+          [1.0, 0.34, 0.24],
+          2.1,
+          (1.0 - ringPhase) * 0.92,
+          3.0,
+          1
+        );
+        this._pushGroundQuad(sx, sy + 0.04, sz, 2.2, [0.36, 0.94, 1.0], 2.0, 0.85, 3.0, 1);
+      } else {
+        const pulse = 0.78 + 0.22 * Math.sin(time * 3.4 + i);
+        this._pushGroundQuad(
+          sx,
+          sy,
+          sz,
+          (sp.triggerRadius || 7.5) * 0.36 * pulse,
+          [0.22, 0.92, 0.74],
+          1.4,
+          0.45,
+          3.0,
+          0
+        );
+      }
+    }
+
+    const buildings = sim.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0) continue;
+      const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
+      const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+      if (!inBounds(bx, bz) || !this._isExplored(sim, bx, bz)) continue;
+      const by = (b.y ?? this._sampleHeight(sim, bx, bz)) + 0.14;
+
+      if (b.type === 'wonder' && (b.buildProgress ?? 1) >= 0.99) {
+        const stage = clamp(b.wonderStage ?? b.stage ?? 1, 1, 3);
+        const tCol = this._getTeamColors(sim, b.team).secondary;
+        const pulse = 0.8 + 0.2 * Math.sin(time * (2.5 + stage));
+        const beamH = 10.0 + stage * 11.5;
+        this._pushGroundQuad(bx, by, bz, (3.2 + stage * 1.1) * pulse, tCol, 1.7 + stage * 0.25, 0.78, 3.0, 0);
+        this._pushVerticalColumn(
+          bx,
+          by + 2.2,
+          bz,
+          beamH,
+          (0.45 + stage * 0.24) * pulse,
+          camera,
+          tCol,
+          2.0,
+          0.44 + stage * 0.12,
+          0
+        );
+        this._pushVerticalColumn(bx, by + 2.2, bz, beamH, 0.24, camera, [1.0, 0.97, 0.84], 2.3, 0.74, 0);
+      } else if (b.type === 'geotap' && (b.buildProgress ?? 1) >= 0.99 && !b.poweredOff) {
+        const spin = (time * 3.8) % (Math.PI * 2);
+        const r = 1.25;
+        this._pushGroundLine(
+          bx - Math.cos(spin) * r,
+          by + 1.8,
+          bz - Math.sin(spin) * r,
+          bx + Math.cos(spin) * r,
+          by + 1.8,
+          bz + Math.sin(spin) * r,
+          0.14,
+          PALETTE.vitrix.voltaicCore,
+          1.8,
+          0.65,
+          0.0,
+          0
+        );
+      } else if (b.type === 'sleeper') {
+        const isFriendly = this._isFriendlyTeam(sim, b.team);
+        const exposed = (b.exposedTimer || 0) > 0 || b.state === 'sprung' || b.sprung;
+        if (isFriendly || exposed) {
+          const ringPhase = (time * 1.4 + i) % 1.0;
+          const col = exposed ? [1.0, 0.34, 0.24] : [0.22, 0.92, 0.74];
+          this._pushGroundQuad(
+            bx,
+            by,
+            bz,
+            exposed ? 2.0 + ringPhase * 5.2 : 2.6,
+            col,
+            1.8,
+            exposed ? (1.0 - ringPhase) * 0.85 : 0.45,
+            3.0,
+            0
+          );
+        }
+      }
+    }
+
+    // 7. Units: Ripple Wakes, Veterancy Chevrons, Concealed Silhouette Fade, Tow-Rig Tether, Leviathan Halo
+    const units = sim.units || [];
+    const unitById = new Map();
+    for (let i = 0; i < units.length; i++) {
+      if (units[i]?.id != null) unitById.set(units[i].id, units[i]);
+    }
+
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
+      const ux = u.x ?? 0;
+      const uz = u.z ?? 0;
+      if (!inBounds(ux, uz)) continue;
+      const isFriendly = this._isFriendlyTeam(sim, u.team);
+      if (!isFriendly && !this._isVisible(sim, ux, uz)) continue;
+
+      const stealthFade = getUnitStealthFade(u, sim);
+      if (!isFriendly && stealthFade > 0.1) continue;
+
+      const uy = u.y ?? this._sampleHeight(sim, ux, uz);
+      const rad = u.radius ?? 0.75;
+      const biome = this._getBiomeAt(sim, ux, uz);
+      const isHover = Boolean(u.movementClass === 'hover' || u.type === 'skimmer' || u.maglev);
+
+      // Ripple wake rings under shallow-ford ground units and hovering skimmers
+      if (
+        !u.flying &&
+        (biome === BIOME_ID.FORD || (isHover && (biome === BIOME_ID.WATER || biome === BIOME_ID.SEEP)))
+      ) {
+        const wakePhase = (time * 1.6 + i * 0.37) % 1.0;
+        const wakeR = rad * (0.9 + wakePhase * 1.45);
+        this._pushGroundQuad(ux, uy + 0.08, uz, wakeR, [0.76, 0.98, 0.96], 1.25, (1.0 - wakePhase) * 0.68, 3.0, 0);
+      }
+
+      // Concealed Bio-Park holographic silhouette fade ring for friendly units
+      if (stealthFade > 0.1) {
+        const shimmer = 0.65 + 0.35 * Math.sin(time * 5.0 + i);
+        this._pushGroundQuad(ux, uy + 0.12, uz, rad * 1.28, [0.24, 0.94, 0.7], 1.6, 0.56 * shimmer, 3.0, 0);
+        this._pushBillboard(
+          ux,
+          uy + 0.85,
+          uz,
+          rad * 0.85,
+          rad * 0.85,
+          camera,
+          [0.22, 0.9, 0.68],
+          1.2,
+          0.32 * shimmer,
+          11.0,
+          0
+        );
+      }
+
+      // Veterancy gold/chrome chevron trim markers (vetRank >= 1)
+      const vet = getUnitVeterancyStyle(u);
+      if (vet.vetRank >= 1 && vet.chevronColor) {
+        const chevCol = vet.chevronColor;
+        const chevY = uy + (u.flying ? 2.2 : 1.35);
+        const chevCount = vet.vetRank >= 2 ? 2 : 1;
+        for (let c = 0; c < chevCount; c++) {
+          const cy = chevY + c * 0.22;
+          const w = 0.22;
+          const h = 0.14;
+          this._pushBeamRibbon(
+            ux - w,
+            cy - h * 0.5,
+            uz,
+            ux,
+            cy + h * 0.5,
+            uz,
+            0.045,
+            camera,
+            chevCol,
+            1.85,
+            0.92,
+            0.0,
+            1
+          );
+          this._pushBeamRibbon(
+            ux,
+            cy + h * 0.5,
+            uz,
+            ux + w,
+            cy - h * 0.5,
+            uz,
+            0.045,
+            camera,
+            chevCol,
+            1.85,
+            0.92,
+            0.0,
+            1
+          );
+        }
+      }
+
+      // Leviathan subtle bioluminescent illumination field & drifting light motes
+      if (u.type === 'leviathan' || u.isLeviathan) {
+        const auraR = u.auraRadius ?? 11.5;
+        const fieldCol = isFriendly ? [0.1, 0.9, 0.95] : [0.48, 0.42, 1.0];
+        const coreCol = isFriendly ? [0.45, 1.0, 0.92] : [0.68, 0.58, 1.0];
+        const shimmer = 0.985 + 0.015 * Math.sin(time * 1.6 + i);
+        const leviNight = clamp(sim.weather?.nightAmount ?? (sim.map?.forceNight ? 1.0 : 0.0), 0, 1);
+        const fieldAlpha = 0.24 + leviNight * 0.08;
+        const coreAlpha = 0.28 + leviNight * 0.08;
+
+        this._pushGroundQuad(ux, uy + 0.12, uz, auraR * shimmer, fieldCol, 1.15, fieldAlpha, 4.0, 0);
+        this._pushGroundQuad(ux, uy + 0.14, uz, rad * 1.9, coreCol, 1.3, coreAlpha, 1.0, 0);
+
+        for (let m = 0; m < 6; m++) {
+          const seed = (Number(u.id) || i + 1) * 0.73 + m * 1.0472;
+          const lifePhase = (time * (0.28 + (m % 3) * 0.07) + hash01(seed)) % 1;
+          const ang = seed + time * (0.34 + (m % 2) * 0.12) * (m % 2 === 0 ? 1 : -1);
+          const orbitR = lerp(rad * 1.1, auraR * 0.58, hash01(seed * 3.1));
+          const mx = ux + Math.cos(ang) * orbitR;
+          const mz = uz + Math.sin(ang) * orbitR;
+          const my = uy + lerp(0.35, 2.15, lifePhase);
+          const fadeEnv = Math.sin(lifePhase * Math.PI);
+          const mSize = 0.18 + hash01(seed * 5.7) * 0.12;
+          const mAlpha = (0.36 + hash01(seed * 2.3) * 0.16) * fadeEnv;
+          this._pushBillboard(mx, my, mz, mSize, mSize, camera, coreCol, 1.35, mAlpha, 1.0, 0);
+        }
+      }
+
+      // Tow-Rig magnetic tether beam
+      if (u.type === 'towrig' || u.isTowRig) {
+        const target = u.towTarget || (u.towTargetId != null ? unitById.get(u.towTargetId) : null) || u.tetherPos;
+        if (target && target.x !== undefined && target.z !== undefined) {
+          const tx = target.x;
+          const tz = target.z;
+          const ty = (target.y ?? this._sampleHeight(sim, tx, tz)) + 0.55;
+          const sx = ux - Math.sin(u.yaw ?? 0) * (rad * 0.85);
+          const sz = uz - Math.cos(u.yaw ?? 0) * (rad * 0.85);
+          const sy = uy + 0.75;
+          this._pushBeamRibbon(sx, sy, sz, tx, ty, tz, 0.14, camera, PALETTE.ink, 0.0, 0.8, 0.0, 0);
+          this._pushBeamRibbon(sx, sy, sz, tx, ty, tz, 0.08, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.94, 0.0, 0);
+          // Helical pulsing node midway along magnetic tether
+          const mx = lerp(sx, tx, 0.5 + 0.35 * Math.sin(time * 7.5));
+          const my = lerp(sy, ty, 0.5 + 0.35 * Math.sin(time * 7.5));
+          const mz = lerp(sz, tz, 0.5 + 0.35 * Math.sin(time * 7.5));
+          this._pushBillboard(mx, my, mz, 0.32, 0.32, camera, PALETTE.fx.gold, 2.0, 0.9, 1.0, 0);
+          this._pushGroundQuad(tx, ty - 0.4, tz, 1.15, PALETTE.vitrix.voltaicMid, 1.7, 0.78, 3.0, 0);
+        }
+      }
+    }
+
+    // 8. Logistics Drones thruster contrails
+    const drones = sim.strategy?.logisticsDrones || sim.logisticsDrones || [];
+    for (let i = 0; i < drones.length; i++) {
+      const d = drones[i];
+      if (!d) continue;
+      const dx = d.x ?? 0;
+      const dz = d.z ?? 0;
+      if (!inBounds(dx, dz) || !this._isVisible(sim, dx, dz)) continue;
+      const dy = d.y ?? this._sampleHeight(sim, dx, dz) + 2.9;
+      const yaw = d.yaw ?? 0;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      this._pushBeamRibbon(
+        dx - fx * 0.16,
+        dy,
+        dz - fz * 0.16,
+        dx - fx * 0.85,
+        dy - 0.04,
+        dz - fz * 0.85,
+        0.032,
+        camera,
+        PALETTE.vitrix.voltaicCore,
+        1.5,
+        0.44,
+        0.0,
+        0
+      );
+    }
+
+    // 9. Neon Catenary Cables between urban towers
+    const nightAmt = clamp(sim.weather?.nightAmount ?? (sim.map?.forceNight ? 1.0 : 0.0), 0, 1);
+    for (let i = 0; i < this._catenaries.length; i++) {
+      const cat = this._catenaries[i];
+      const mx = (cat.ax + cat.bx) * 0.5;
+      const mz = (cat.az + cat.bz) * 0.5;
+      if (!inBounds(mx, mz, 12.0) || !this._isExplored(sim, mx, mz)) continue;
+
+      const segs = 6;
+      const sway = Math.sin(time * 1.8 + cat.seed) * 0.08;
+      let px = cat.ax,
+        py = cat.ay,
+        pz = cat.az;
+      for (let s = 1; s <= segs; s++) {
+        const f = s / segs;
+        const drop = cat.sag * 4.0 * f * (1.0 - f);
+        const nx = lerp(cat.ax, cat.bx, f) + sway * Math.sin(f * Math.PI);
+        const ny = lerp(cat.ay, cat.by, f) - drop;
+        const nz = lerp(cat.az, cat.bz, f);
+        this._pushBeamRibbon(px, py, pz, nx, ny, nz, 0.045, camera, PALETTE.ink, 0.0, 0.78, 0.0, 0);
+        if (s === 2 || s === 4) {
+          this._pushBillboard(
+            nx,
+            ny - 0.08,
+            nz,
+            0.16,
+            0.16,
+            camera,
+            cat.color,
+            1.4 + nightAmt * 1.1,
+            0.65 + nightAmt * 0.32,
+            1.0,
+            0
+          );
+        }
+        px = nx;
+        py = ny;
+        pz = nz;
+      }
+    }
+
+    // 10. Directional Sunbeam Shafts (soft golden-hour rays, cooled to moonlight at night)
+    const cx = camera?.targetX ?? WORLD_SIZE * 0.5;
+    const cz = camera?.targetZ ?? WORLD_SIZE * 0.5;
+    const sunCol = nightAmt > 0.5 ? [0.52, 0.78, 1.0] : [1.0, 0.94, 0.74];
+    const shaftAlpha = nightAmt > 0.5 ? 0.055 : 0.085;
+    for (let i = 0; i < 6; i++) {
+      const ox = (hash01(i * 11.3 + 1.7) - 0.5) * 44.0;
+      const oz = (hash01(i * 19.7 + 4.3) - 0.5) * 44.0;
+      const drift = Math.sin(time * 0.25 + i * 1.9) * 2.5;
+      const bx = cx + ox + drift;
+      const bz = cz + oz;
+      if (!this._isExplored(sim, bx, bz)) continue;
+      const by = this._sampleHeight(sim, bx, bz);
+      const tx = bx + 13.5;
+      const ty = by + 22.0;
+      const tz = bz + 8.8;
+      this._pushBeamRibbon(tx, ty, tz, bx, by, bz, 2.2 + (i % 2) * 0.9, camera, sunCol, 0.45, shaftAlpha, 9.0, 1);
+    }
+
+    // 11. Pooled Wave 2 Particles
+    for (let i = 0; i < this._particles.length; i++) {
+      const p = this._particles[i];
+      if (!inBounds(p.x, p.z)) continue;
+      const prog = clamp(1.0 - p.life / Math.max(0.01, p.maxLife), 0, 1);
+      const fade = clamp((1.0 - prog) * Math.min(1.0, prog * 4.0 + 0.4), 0, 1);
+      const sz = lerp(p.size, p.endSize, prog);
+      this._pushBillboard(p.x, p.y, p.z, sz, sz, camera, p.col, p.emissive, p.alpha * fade, p.mode, 0);
+    }
+  }
+
+  _drawAegisHexDomes(sim: any, vp: Float32Array | null, camera: Wave2CameraLike | null, time: number): void {
+    const gl = this.gl;
+    const prog = this.programs.wave2HexDome;
+    if (!gl || !prog || !this._domeMesh?.vao) return;
+
+    const bounds = this._computeCullBounds(camera);
+    const buildings = sim?.buildings || [];
+    const domes: Array<{
+      wx: number;
+      wy: number;
+      wz: number;
+      radius: number;
+      ratio: number;
+      hitPulse: number;
+      color: Wave2RgbColor;
+    }> = [];
+
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0 || b.type !== 'aegis_dome') continue;
+      if ((b.buildProgress ?? 1) < 0.99 || b.poweredOff) continue;
+      const shieldHp = b.shieldHp ?? b.aegisShield ?? 650;
+      const maxShieldHp = Math.max(1, b.maxShieldHp ?? 650);
+      if (shieldHp <= 0) continue;
+
+      const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
+      const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+      const rad = b.shieldRadius ?? b.radius ?? 9.5;
+      if (bx + rad < bounds.minX || bx - rad > bounds.maxX || bz + rad < bounds.minZ || bz - rad > bounds.maxZ) {
+        continue;
+      }
+      if (!this._isExplored(sim, bx, bz)) continue;
+      domes.push({
+        wx: bx,
+        wy: (b.y ?? this._sampleHeight(sim, bx, bz)) - 0.25,
+        wz: bz,
+        radius: rad,
+        ratio: clamp(shieldHp / maxShieldHp, 0, 1),
+        hitPulse: clamp(b.shieldHitFlash ?? b.hitFlash ?? 0, 0, 1),
+        color: this._getTeamColors(sim, b.team).secondary,
+      });
+    }
+
+    if (domes.length === 0) return;
+
+    const u = prog._uniforms ?? {};
+    const width = this.renderer?.width || 1280;
+    const height = this.renderer?.height || 720;
+    const gbufferRt1 = this.renderer?.gbuffer?.rt1 ?? null;
+    const hasDepth = Boolean(gbufferRt1 && camera?.view);
+
+    gl.useProgram(prog);
+    if (u.uViewProj && vp) gl.uniformMatrix4fv(u.uViewProj, false, vp);
+    if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera?.view || this._identityMat);
+    if (u.uCameraPos) gl.uniform3fv(u.uCameraPos, camera?.eye || this._fallbackCamera.eye);
+    if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
+    if (u.uTime) gl.uniform1f(u.uTime, time);
+    if (u.uSkipDepthTest) gl.uniform1f(u.uSkipDepthTest, hasDepth ? 0.0 : 1.0);
+
+    if (hasDepth && gbufferRt1 && u.uDepthTex) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, gbufferRt1);
+      gl.uniform1i(u.uDepthTex, 0);
+    }
+
+    gl.bindVertexArray(this._domeMesh.vao);
+    for (let i = 0; i < domes.length; i++) {
+      const d = domes[i];
+      Mat4.fromTRS(this._modelMat, d.wx, d.wy, d.wz, 0, 0, 0, d.radius, d.radius * 0.85, d.radius);
+      if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._modelMat);
+      if (u.uNormalMat) gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._modelMat));
+      if (u.uColor) gl.uniform3fv(u.uColor, d.color);
+      if (u.uShieldRatio) gl.uniform1f(u.uShieldRatio, d.ratio);
+      if (u.uHitPulse) gl.uniform1f(u.uHitPulse, d.hitPulse);
+      gl.drawElements(gl.TRIANGLES, this._domeMesh.indexCount, gl.UNSIGNED_INT, 0);
+      if (this.renderer?._stats) {
+        this.renderer._stats.drawCalls++;
+        this.renderer._stats.triangles += this._domeMesh.indexCount / 3;
+      }
+    }
+    gl.bindVertexArray(null);
+  }
+
+  drawComposite(
+    viewProj: Float32Array | Wave2PassContext | Wave2CameraLike | null | undefined,
+    sim: any,
+    timeSec = 0
+  ): void {
+    if (!this.initialized) this.init();
+    const gl = this.gl;
+    if (!gl || !sim) return;
+
+    const { viewProj: vp, view, camera, ctxObj, time } = this._resolvePassContext(viewProj, sim, timeSec);
+    this._syncMapCaches(sim);
+
+    this._fxVertCount = 0;
+    this._fxIndexCount = 0;
+    this._buildCompositeFxGeometry(sim, camera, time);
+
+    const width = this.renderer?.width || ctxObj?.width || 1280;
+    const height = this.renderer?.height || ctxObj?.height || 720;
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    // 1. Extended Wave 2 FX Batch (tracks, cryo slicks, bio-park mist, wakes, beams, catenaries, sunbeams, particles)
+    if (this._fxIndexCount > 0 && this.fxBatch && this.programs.wave2Fx) {
+      this.fxBatch.update(this._fxVerts, this._fxVertCount, this._fxIndices, this._fxIndexCount);
+
+      const prog = this.programs.wave2Fx;
+      const u = prog._uniforms ?? {};
+      const gbufferRt1 = this.renderer?.gbuffer?.rt1 ?? null;
+      const hasDepth = Boolean(gbufferRt1 && view);
+      gl.useProgram(prog);
+      if (u.uViewProj && vp) gl.uniformMatrix4fv(u.uViewProj, false, vp);
+      if (u.uView) gl.uniformMatrix4fv(u.uView, false, view || this._identityMat);
+      if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
+      if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
+      if (u.uTime) gl.uniform1f(u.uTime, time);
+      if (u.uSkipDepthTest) gl.uniform1f(u.uSkipDepthTest, hasDepth ? 0.0 : 1.0);
+
+      if (hasDepth && gbufferRt1 && u.uDepthTex) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, gbufferRt1);
+        gl.uniform1i(u.uDepthTex, 0);
+      }
+
+      gl.bindVertexArray(this.fxBatch.vao);
+      gl.drawElements(gl.TRIANGLES, this._fxIndexCount, gl.UNSIGNED_INT, 0);
+
+      if (this.renderer?._stats) {
+        this.renderer._stats.drawCalls++;
+        this.renderer._stats.triangles += this._fxIndexCount / 3;
+        this.renderer._stats.fxVertices += this._fxVertCount;
+      }
+    }
+
+    // 2. Aegis Dome Translucent Hexagonal Energy Domes
+    this._drawAegisHexDomes(sim, vp, camera, time);
+
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
+  }
+
+  // ---- ExpansionRenderer-Compatible Aliases ----
+
+  renderShadow(sim: any, ctx: Wave2PassContext = {}): void {
+    return this.drawShadow(ctx, sim, ctx?.time ?? sim?.time ?? 0);
+  }
+
+  renderGBuffer(sim: any, ctx: Wave2PassContext = {}): void {
+    return this.drawGBuffer(ctx, sim, ctx?.time ?? sim?.time ?? 0);
+  }
+
+  renderFx(sim: any, ctx: Wave2PassContext = {}): void {
+    return this.drawComposite(ctx, sim, ctx?.time ?? sim?.time ?? 0);
+  }
+
+  render(sim: any, ctx: Wave2PassContext = {}): void {
+    const pass = ctx?.pass;
+    if (pass === 'shadow') return this.renderShadow(sim, ctx);
+    if (pass === 'gbuffer') return this.renderGBuffer(sim, ctx);
+    if (pass === 'fx') return this.renderFx(sim, ctx);
+    this.renderGBuffer(sim, ctx);
+    this.renderFx(sim, ctx);
+  }
+
+  dispose(): void {
+    const gl = this.gl;
+    if (gl) {
+      for (let i = 0; i < this._ownedMeshes.length; i++) {
+        destroyMesh(gl, this._ownedMeshes[i]);
+      }
+      for (let i = 0; i < this._ownedPrograms.length; i++) {
+        releaseProgram(gl, this._ownedPrograms[i]);
+      }
+      if (this.fxBatch) {
+        this.fxBatch.dispose();
+      }
+    }
+    this._ownedMeshes = [];
+    this._ownedPrograms = [];
+    this.fxBatch = null;
+    this._waterMesh = null;
+    this._domeMesh = null;
+    this._tracks.length = 0;
+    this._particles.length = 0;
+    this._unitMotion.clear();
+    this._catenaries.length = 0;
+    this.initialized = false;
+  }
+}

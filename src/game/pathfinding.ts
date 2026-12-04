@@ -1,0 +1,652 @@
+/**
+ * Binary-Heap A* Pathfinding on 80x80 grid with:
+ * - Octile heuristic
+ * - Diagonal corner-cut prevention
+ * - Dynamic building obstacle grid
+ * - Nearest-walkable fallback when goal is blocked
+ * - Supercover line-of-sight path smoothing
+ * - Smooth local steering & unit separation
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { BUILDINGS } from './config.js';
+import { BIOME } from './mapGen.js';
+import type { BuildingState, TeamState, UnitState } from './types.js';
+
+const GROUND_STEP_THRESHOLD = 1.45;
+
+export type MovementClass = 'ground' | 'hover' | 'air';
+
+export interface TileCoord {
+  tx: number;
+  tz: number;
+}
+
+export interface WorldCoord {
+  x: number;
+  z: number;
+}
+
+export interface PathOptions {
+  teamAlliance?: number;
+  movementClass?: MovementClass | string;
+  smooth?: boolean;
+  allowPartial?: boolean;
+}
+
+export type PathOptionInput = number | MovementClass | string | PathOptions;
+
+export interface PathfinderMapLike {
+  biomes?: Uint8Array;
+  heights?: Float32Array;
+  walkGrid: Uint8Array;
+  worldToTile: (wx: number, wz: number) => TileCoord;
+  tileToWorld: (tx: number, tz: number) => WorldCoord;
+}
+
+export interface PropObstacleLike {
+  state?: string;
+  blocksPath?: boolean;
+  blockedTiles?: Array<number | TileCoord>;
+}
+
+function normalizeMovementClass(movementClass: string | undefined): MovementClass {
+  if (movementClass === 'hover' || movementClass === 'air') return movementClass;
+  return 'ground';
+}
+
+function resolvePathOptions(
+  teamAllianceOrOptions: PathOptionInput = -1,
+  movementClassArg: string = 'ground'
+): { teamAlliance: number; movementClass: MovementClass } {
+  if (teamAllianceOrOptions && typeof teamAllianceOrOptions === 'object') {
+    return {
+      teamAlliance: teamAllianceOrOptions.teamAlliance ?? -1,
+      movementClass: normalizeMovementClass(teamAllianceOrOptions.movementClass ?? movementClassArg),
+    };
+  }
+  if (typeof teamAllianceOrOptions === 'string') {
+    return {
+      teamAlliance: -1,
+      movementClass: normalizeMovementClass(teamAllianceOrOptions),
+    };
+  }
+  return {
+    teamAlliance: typeof teamAllianceOrOptions === 'number' ? teamAllianceOrOptions : -1,
+    movementClass: normalizeMovementClass(movementClassArg),
+  };
+}
+
+const SQRT2 = Math.SQRT2;
+const OCTILE_D = SQRT2 - 2.0;
+
+const NEIGHBORS: ReadonlyArray<readonly [number, number, number, boolean]> = [
+  [1, 0, 1.0, false],
+  [-1, 0, 1.0, false],
+  [0, 1, 1.0, false],
+  [0, -1, 1.0, false],
+  [1, 1, SQRT2, true],
+  [-1, 1, SQRT2, true],
+  [1, -1, SQRT2, true],
+  [-1, -1, SQRT2, true],
+];
+
+class MinHeap {
+  nodes: number[];
+  scores: number[];
+
+  constructor() {
+    this.nodes = [];
+    this.scores = [];
+  }
+  clear(): void {
+    this.nodes.length = 0;
+    this.scores.length = 0;
+  }
+  get size(): number {
+    return this.nodes.length;
+  }
+  push(node: number, score: number): void {
+    let idx = this.nodes.length;
+    this.nodes.push(node);
+    this.scores.push(score);
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      if (this.scores[parent] <= score) break;
+      this.nodes[idx] = this.nodes[parent];
+      this.scores[idx] = this.scores[parent];
+      idx = parent;
+    }
+    this.nodes[idx] = node;
+    this.scores[idx] = score;
+  }
+  pop(): number {
+    const top = this.nodes[0];
+    const lastNode = this.nodes.pop()!;
+    const lastScore = this.scores.pop()!;
+    const len = this.nodes.length;
+    if (len > 0) {
+      let idx = 0;
+      while (true) {
+        const left = (idx << 1) + 1;
+        const right = left + 1;
+        let smallest = idx;
+        let smallestScore = lastScore;
+        if (left < len && this.scores[left] < smallestScore) {
+          smallest = left;
+          smallestScore = this.scores[left];
+        }
+        if (right < len && this.scores[right] < smallestScore) {
+          smallest = right;
+        }
+        if (smallest === idx) break;
+        this.nodes[idx] = this.nodes[smallest];
+        this.scores[idx] = this.scores[smallest];
+        idx = smallest;
+      }
+      this.nodes[idx] = lastNode;
+      this.scores[idx] = lastScore;
+    }
+    return top;
+  }
+}
+
+export function octileHeuristic(ax: number, az: number, bx: number, bz: number): number {
+  const dx = Math.abs(bx - ax);
+  const dz = Math.abs(bz - az);
+  return dx + dz + OCTILE_D * (dx < dz ? dx : dz);
+}
+
+export class Pathfinder {
+  map: PathfinderMapLike;
+  buildingGrid: Uint8Array;
+  gateTeamGrid: Int8Array;
+  propGrid: Uint8Array;
+  _gScore: Float32Array;
+  _cameFrom: Int32Array;
+  _openStamp: Uint32Array;
+  _closedStamp: Uint32Array;
+  _stamp: number;
+  _heap: MinHeap;
+
+  constructor(map: PathfinderMapLike) {
+    this.map = map;
+    const N = MAP_SIZE * MAP_SIZE;
+    this.buildingGrid = new Uint8Array(N);
+    this.gateTeamGrid = new Int8Array(N);
+    this.gateTeamGrid.fill(-1);
+    this.propGrid = new Uint8Array(N);
+
+    // Pre-allocated A* scratch buffers (stamp-based, zero per-query allocations)
+    this._gScore = new Float32Array(N);
+    this._cameFrom = new Int32Array(N);
+    this._openStamp = new Uint32Array(N);
+    this._closedStamp = new Uint32Array(N);
+    this._stamp = 1;
+    this._heap = new MinHeap();
+  }
+
+  updateBuildingObstacles(buildings: BuildingState[] | null | undefined, teams: TeamState[] | null = null): void {
+    this.buildingGrid.fill(0);
+    this.gateTeamGrid.fill(-1);
+    if (!buildings) return;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0) continue;
+      if (BUILDINGS[b.type]?.isGate) {
+        const alliance = teams?.[b.team]?.allianceTeam ?? b.allianceTeam ?? b.team ?? 0;
+        for (let dz = 0; dz < b.h; dz++) {
+          for (let dx = 0; dx < b.w; dx++) {
+            const x = b.tx + dx;
+            const z = b.tz + dz;
+            if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
+              this.gateTeamGrid[z * MAP_SIZE + x] = alliance;
+            }
+          }
+        }
+        continue;
+      }
+      this.setBuildingFootprint(b.tx, b.tz, b.w, b.h, 1);
+    }
+  }
+
+  updatePropObstacles(props: PropObstacleLike[] | null | undefined): void {
+    this.propGrid.fill(0);
+    if (!props) return;
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p || p.state === 'destroyed' || !p.blocksPath || !Array.isArray(p.blockedTiles)) continue;
+      for (let j = 0; j < p.blockedTiles.length; j++) {
+        const t: number | TileCoord = p.blockedTiles[j];
+        const idx = typeof t === 'number' ? t : t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1;
+        if (idx >= 0 && idx < this.propGrid.length) {
+          this.propGrid[idx] = 1;
+        }
+      }
+    }
+  }
+
+  clearPropTiles(tiles: Array<number | TileCoord> | null | undefined): void {
+    if (!Array.isArray(tiles)) return;
+    for (let i = 0; i < tiles.length; i++) {
+      const t: number | TileCoord = tiles[i];
+      const idx = typeof t === 'number' ? t : t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1;
+      if (idx >= 0 && idx < this.propGrid.length) {
+        this.propGrid[idx] = 0;
+      }
+    }
+  }
+
+  setBuildingFootprint(tx: number, tz: number, w: number, h: number, blocked: number | boolean = 1): void {
+    for (let dz = 0; dz < h; dz++) {
+      for (let dx = 0; dx < w; dx++) {
+        const x = tx + dx;
+        const z = tz + dz;
+        if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
+          this.buildingGrid[z * MAP_SIZE + x] = blocked ? 1 : 0;
+        }
+      }
+    }
+  }
+
+  getBiomeAtWorld(wx: number, wz: number): number {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !this.map?.biomes) return BIOME.DIRT;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    return this.map.biomes[tz * MAP_SIZE + tx];
+  }
+
+  canStepBetweenTiles(ax: number, az: number, bx: number, bz: number, movementClass: string = 'ground'): boolean {
+    if (movementClass !== 'ground') return true;
+    if (!this.map?.heights || !this.map?.biomes) return true;
+    const idxA = az * MAP_SIZE + ax;
+    const idxB = bz * MAP_SIZE + bx;
+    const bA = this.map.biomes[idxA];
+    const bB = this.map.biomes[idxB];
+    if (bA === BIOME.RAMP || bB === BIOME.RAMP) return true;
+    return Math.abs(this.map.heights[idxA] - this.map.heights[idxB]) <= GROUND_STEP_THRESHOLD;
+  }
+
+  isTileWalkable(
+    tx: number,
+    tz: number,
+    teamAllianceOrOptions: PathOptionInput = -1,
+    movementClassArg: string = 'ground'
+  ): boolean {
+    if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) return false;
+    const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    if (movementClass === 'air') return true;
+
+    const idx = tz * MAP_SIZE + tx;
+    if (this.buildingGrid[idx] !== 0 || this.propGrid[idx] !== 0) return false;
+    const gateTeam = this.gateTeamGrid[idx];
+    if (gateTeam >= 0 && gateTeam !== teamAlliance) return false;
+
+    const biome = this.map.biomes ? this.map.biomes[idx] : BIOME.DIRT;
+    if (movementClass === 'hover') {
+      if (biome === BIOME.CLIFF) return false;
+      if (biome === BIOME.WATER || biome === BIOME.SEEP || biome === BIOME.FORD || biome === BIOME.RAMP) return true;
+      return this.map.walkGrid[idx] === 1;
+    }
+
+    // Ground units: blocked by CLIFF, SEEP, WATER; allowed on FORD, RAMP, and walkable land
+    if (biome === BIOME.CLIFF || biome === BIOME.SEEP || biome === BIOME.WATER) return false;
+    return this.map.walkGrid[idx] === 1;
+  }
+
+  isWorldWalkable(
+    wx: number,
+    wz: number,
+    teamAllianceOrOptions: PathOptionInput = -1,
+    movementClassArg: string = 'ground'
+  ): boolean {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
+    if (wx < 0 || wx >= WORLD_SIZE || wz < 0 || wz >= WORLD_SIZE) return false;
+    const tx = Math.floor(wx / TILE_SIZE);
+    const tz = Math.floor(wz / TILE_SIZE);
+    return this.isTileWalkable(tx, tz, teamAllianceOrOptions, movementClassArg);
+  }
+
+  findNearestWalkable(
+    tx: number,
+    tz: number,
+    maxRadius = 14,
+    preferTowardsX = tx,
+    preferTowardsZ = tz,
+    teamAllianceOrOptions: PathOptionInput = -1,
+    movementClassArg: string = 'ground'
+  ): TileCoord | null {
+    const cx = clamp(tx, 0, MAP_SIZE - 1);
+    const cz = clamp(tz, 0, MAP_SIZE - 1);
+    if (this.isTileWalkable(cx, cz, teamAllianceOrOptions, movementClassArg)) return { tx: cx, tz: cz };
+
+    let best: TileCoord | null = null;
+    let bestScore = Infinity;
+
+    for (let r = 1; r <= maxRadius; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const nx = cx + dx;
+          const nz = cz + dz;
+          if (!this.isTileWalkable(nx, nz, teamAllianceOrOptions, movementClassArg)) continue;
+          const dGoal = Math.hypot(nx - cx, nz - cz);
+          const dStart = Math.hypot(nx - preferTowardsX, nz - preferTowardsZ);
+          const score = dGoal + dStart * 0.05;
+          if (score < bestScore) {
+            bestScore = score;
+            best = { tx: nx, tz: nz };
+          }
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  /**
+   * Supercover grid line-of-sight check that also blocks diagonal corner cuts and steep steps.
+   */
+  hasLineOfSight(
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    teamAllianceOrOptions: PathOptionInput = -1,
+    movementClassArg: string = 'ground'
+  ): boolean {
+    const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    if (movementClass === 'air') {
+      return (
+        x0 >= 0 && x0 < MAP_SIZE && z0 >= 0 && z0 < MAP_SIZE && x1 >= 0 && x1 < MAP_SIZE && z1 >= 0 && z1 < MAP_SIZE
+      );
+    }
+
+    let cx = x0;
+    let cz = z0;
+    const dx = Math.abs(x1 - x0);
+    const dz = Math.abs(z1 - z0);
+    const sx = x0 < x1 ? 1 : -1;
+    const sz = z0 < z1 ? 1 : -1;
+    let err = dx - dz;
+
+    while (true) {
+      if (!this.isTileWalkable(cx, cz, teamAlliance, movementClass)) return false;
+      if (cx === x1 && cz === z1) return true;
+      const e2 = 2 * err;
+      let steppedX = false;
+      let steppedZ = false;
+      let nx = cx;
+      let nz = cz;
+      if (e2 > -dz) {
+        err -= dz;
+        nx += sx;
+        steppedX = true;
+      }
+      if (e2 < dx) {
+        err += dx;
+        nz += sz;
+        steppedZ = true;
+      }
+      // Check both orthogonal corners on diagonal or simultaneous steps
+      if (steppedX && steppedZ) {
+        if (
+          !this.isTileWalkable(cx + sx, cz, teamAlliance, movementClass) ||
+          !this.isTileWalkable(cx, cz + sz, teamAlliance, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz, cx + sx, cz, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz, cx, cz + sz, movementClass) ||
+          !this.canStepBetweenTiles(cx + sx, cz, nx, nz, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz + sz, nx, nz, movementClass)
+        ) {
+          return false;
+        }
+      } else if (steppedX) {
+        if (
+          !this.isTileWalkable(nx, cz, teamAlliance, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz, nx, cz, movementClass)
+        ) {
+          return false;
+        }
+      } else if (steppedZ) {
+        if (
+          !this.isTileWalkable(cx, nz, teamAlliance, movementClass) ||
+          !this.canStepBetweenTiles(cx, cz, cx, nz, movementClass)
+        ) {
+          return false;
+        }
+      }
+      cx = nx;
+      cz = nz;
+    }
+  }
+
+  smoothTilePath(
+    tilePath: TileCoord[],
+    teamAllianceOrOptions: PathOptionInput = -1,
+    movementClassArg: string = 'ground'
+  ): TileCoord[] {
+    if (!tilePath || tilePath.length <= 2) return tilePath;
+    const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    if (movementClass === 'air') return [tilePath[0], tilePath[tilePath.length - 1]];
+    const out: TileCoord[] = [tilePath[0]];
+    let anchor = 0;
+    while (anchor < tilePath.length - 1) {
+      let farthest = anchor + 1;
+      for (let probe = tilePath.length - 1; probe > anchor + 1; probe--) {
+        if (
+          this.hasLineOfSight(
+            tilePath[anchor].tx,
+            tilePath[anchor].tz,
+            tilePath[probe].tx,
+            tilePath[probe].tz,
+            teamAlliance,
+            movementClass
+          )
+        ) {
+          farthest = probe;
+          break;
+        }
+      }
+      out.push(tilePath[farthest]);
+      anchor = farthest;
+    }
+    return out;
+  }
+
+  /**
+   * Computes a tile path [{tx, tz}, ...] from (startTx, startTz) to (goalTx, goalTz).
+   * Supports options.movementClass = 'ground' | 'hover' | 'air'.
+   * Returns [] if unreachable.
+   */
+  findPath(startTx: number, startTz: number, goalTx: number, goalTz: number, options: PathOptions = {}): TileCoord[] {
+    const smooth = typeof options === 'object' ? options.smooth !== false : true;
+    const allowPartial = typeof options === 'object' ? !!options.allowPartial : false;
+    const { teamAlliance, movementClass } = resolvePathOptions(options);
+    let sx = clamp(Math.round(startTx), 0, MAP_SIZE - 1);
+    let sz = clamp(Math.round(startTz), 0, MAP_SIZE - 1);
+    let gx = clamp(Math.round(goalTx), 0, MAP_SIZE - 1);
+    let gz = clamp(Math.round(goalTz), 0, MAP_SIZE - 1);
+
+    if (movementClass === 'air') {
+      if (sx === gx && sz === gz) return [{ tx: gx, tz: gz }];
+      return [
+        { tx: sx, tz: sz },
+        { tx: gx, tz: gz },
+      ];
+    }
+
+    if (!this.isTileWalkable(sx, sz, teamAlliance, movementClass)) {
+      const nearestStart = this.findNearestWalkable(sx, sz, 6, gx, gz, teamAlliance, movementClass);
+      if (!nearestStart) return [];
+      sx = nearestStart.tx;
+      sz = nearestStart.tz;
+    }
+
+    if (!this.isTileWalkable(gx, gz, teamAlliance, movementClass)) {
+      const nearestGoal = this.findNearestWalkable(gx, gz, 14, sx, sz, teamAlliance, movementClass);
+      if (!nearestGoal) return [];
+      gx = nearestGoal.tx;
+      gz = nearestGoal.tz;
+    }
+
+    if (sx === gx && sz === gz) {
+      return [{ tx: gx, tz: gz }];
+    }
+
+    this._stamp = (this._stamp + 1) >>> 0;
+    if (this._stamp === 0) {
+      this._openStamp.fill(0);
+      this._closedStamp.fill(0);
+      this._stamp = 1;
+    }
+    const stamp = this._stamp;
+
+    const startIdx = sz * MAP_SIZE + sx;
+    const goalIdx = gz * MAP_SIZE + gx;
+
+    const heap = this._heap;
+    heap.clear();
+
+    this._gScore[startIdx] = 0;
+    this._cameFrom[startIdx] = -1;
+    this._openStamp[startIdx] = stamp;
+    heap.push(startIdx, octileHeuristic(sx, sz, gx, gz));
+
+    let found = false;
+    let closestIdx = startIdx;
+    let closestH = octileHeuristic(sx, sz, gx, gz);
+
+    while (heap.size > 0) {
+      const curIdx = heap.pop();
+      if (curIdx === goalIdx) {
+        found = true;
+        break;
+      }
+      if (this._closedStamp[curIdx] === stamp) continue;
+      this._closedStamp[curIdx] = stamp;
+
+      const cx = curIdx % MAP_SIZE;
+      const cz = (curIdx - cx) / MAP_SIZE;
+      const curG = this._gScore[curIdx];
+
+      for (let i = 0; i < NEIGHBORS.length; i++) {
+        const [dx, dz, cost, isDiag] = NEIGHBORS[i];
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
+
+        const nIdx = nz * MAP_SIZE + nx;
+        if (this._closedStamp[nIdx] === stamp) continue;
+
+        if (!this.isTileWalkable(nx, nz, teamAlliance, movementClass)) continue;
+        if (!this.canStepBetweenTiles(cx, cz, nx, nz, movementClass)) continue;
+
+        // Prevent diagonal corner cutting
+        if (isDiag) {
+          if (
+            !this.isTileWalkable(cx + dx, cz, teamAlliance, movementClass) ||
+            !this.isTileWalkable(cx, cz + dz, teamAlliance, movementClass) ||
+            !this.canStepBetweenTiles(cx, cz, cx + dx, cz, movementClass) ||
+            !this.canStepBetweenTiles(cx, cz, cx, cz + dz, movementClass)
+          ) {
+            continue;
+          }
+        }
+
+        const stepCost =
+          movementClass === 'ground' && this.map.biomes && this.map.biomes[nIdx] === BIOME.FORD ? cost * 1.25 : cost;
+        const tentativeG = curG + stepCost;
+        if (this._openStamp[nIdx] !== stamp || tentativeG < this._gScore[nIdx]) {
+          this._cameFrom[nIdx] = curIdx;
+          this._gScore[nIdx] = tentativeG;
+          this._openStamp[nIdx] = stamp;
+          const h = octileHeuristic(nx, nz, gx, gz);
+          if (h < closestH) {
+            closestH = h;
+            closestIdx = nIdx;
+          }
+          heap.push(nIdx, tentativeG + h);
+        }
+      }
+    }
+
+    const endIdx = found ? goalIdx : allowPartial ? closestIdx : -1;
+    if (endIdx < 0 || endIdx === startIdx) return [];
+
+    const reversed: TileCoord[] = [];
+    let trace = endIdx;
+    while (trace !== -1 && trace !== startIdx) {
+      const tx = trace % MAP_SIZE;
+      const tz = (trace - tx) / MAP_SIZE;
+      reversed.push({ tx, tz });
+      trace = this._cameFrom[trace];
+    }
+    reversed.push({ tx: sx, tz: sz });
+    reversed.reverse();
+
+    return smooth ? this.smoothTilePath(reversed, teamAlliance, movementClass) : reversed;
+  }
+
+  /**
+   * Returns world-space waypoints [{x, z}, ...] omitting the start tile.
+   */
+  findPathWorld(wx0: number, wz0: number, wx1: number, wz1: number, options: PathOptions = {}): WorldCoord[] {
+    const start = this.map.worldToTile(wx0, wz0);
+    const goal = this.map.worldToTile(wx1, wz1);
+    const tilePath = this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
+    if (tilePath.length === 0) return [];
+
+    const waypoints: WorldCoord[] = [];
+    for (let i = 1; i < tilePath.length; i++) {
+      waypoints.push(this.map.tileToWorld(tilePath[i].tx, tilePath[i].tz));
+    }
+
+    // If the final goal tile was directly walkable, snap final waypoint to exact requested world coords
+    const { teamAlliance, movementClass } = resolvePathOptions(options);
+    if (tilePath.length > 0) {
+      const last = tilePath[tilePath.length - 1];
+      if (last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkable(wx1, wz1, teamAlliance, movementClass)) {
+        if (waypoints.length === 0) {
+          waypoints.push({ x: clamp(wx1, 1, WORLD_SIZE - 1), z: clamp(wz1, 1, WORLD_SIZE - 1) });
+        } else {
+          waypoints[waypoints.length - 1] = {
+            x: clamp(wx1, 1, WORLD_SIZE - 1),
+            z: clamp(wz1, 1, WORLD_SIZE - 1),
+          };
+        }
+      }
+    }
+    return waypoints;
+  }
+}
+
+/**
+ * Computes smooth local separation steering vector { sx, sz } for `unit` against nearby units.
+ */
+export function computeSeparation(unit: UnitState, units: UnitState[], strength = 2.6): { sx: number; sz: number } {
+  let sx = 0;
+  let sz = 0;
+  const rA = unit.radius || 0.5;
+  for (let i = 0; i < units.length; i++) {
+    const other = units[i];
+    if (!other || other === unit || other.hp <= 0) continue;
+    const dx = unit.x - other.x;
+    const dz = unit.z - other.z;
+    const distSq = dx * dx + dz * dz;
+    const minDist = rA + (other.radius || 0.5) + 0.35;
+    if (distSq < minDist * minDist) {
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.001) {
+        const push = ((minDist - dist) / minDist) * strength;
+        sx += (dx / dist) * push;
+        sz += (dz / dist) * push;
+      } else {
+        // Deterministic fallback nudge if exactly overlapped
+        const angle = ((unit.id * 1.618) % 1) * Math.PI * 2;
+        sx += Math.cos(angle) * strength * 0.5;
+        sz += Math.sin(angle) * strength * 0.5;
+      }
+    }
+  }
+  return { sx, sz };
+}

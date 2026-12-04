@@ -1,0 +1,813 @@
+/**
+ * Unit spatial grid, separation steering, unit update loop, engineer actions, combat targeting, and path following.
+ */
+
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
+import { REPAIR_CONFIG, BUILDINGS, VETERANCY } from '../config.js';
+import type { WeaponDef } from '../types.js';
+import type { SimTarget, SimUnitState, Simulation } from '../simulation.js';
+import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+
+function attackerFallbackPos(sim: Simulation, team: number): { x: number; z: number } {
+  const b = sim?.buildings?.find((x) => x && x.team === team && x.hp > 0);
+  return b || { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 };
+}
+
+export const combatMethods = {
+  _rebuildUnitSpatialGrid(this: Simulation): void {
+    const dirty = this._unitGridDirtyCells;
+    const allCells = this._unitGridCells;
+    const gCells = this._unitGridGroundCells;
+    const aCells = this._unitGridAirCells;
+    for (let i = 0; i < dirty.length; i++) {
+      const cIdx = dirty[i];
+      allCells[cIdx].length = 0;
+      gCells[cIdx].length = 0;
+      aCells[cIdx].length = 0;
+    }
+    dirty.length = 0;
+
+    const invCell = 1.0 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const maxC = dim - 1;
+    const units = this.units;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.hp <= 0) continue;
+      const cx = clamp(Math.floor(u.x * invCell), 0, maxC);
+      const cz = clamp(Math.floor(u.z * invCell), 0, maxC);
+      const cIdx = cz * dim + cx;
+      const cell = allCells[cIdx];
+      if (cell.length === 0) dirty.push(cIdx);
+      cell.push(u);
+      if (u.flying) aCells[cIdx].push(u);
+      else gCells[cIdx].push(u);
+    }
+    this._unitGridBuiltTick = this.tick;
+  },
+
+  _computeSeparationFast(
+    this: Simulation,
+    unit: SimUnitState,
+    isFlying: boolean,
+    strength = 2.4
+  ): { sx: number; sz: number } {
+    let sx = 0;
+    let sz = 0;
+    const rA = unit.radius || 0.5;
+    const invCell = 1.0 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const maxC = dim - 1;
+    const cx0 = clamp(Math.floor(unit.x * invCell), 0, maxC);
+    const cz0 = clamp(Math.floor(unit.z * invCell), 0, maxC);
+    const minCx = cx0 > 0 ? cx0 - 1 : 0;
+    const maxCx = cx0 < maxC ? cx0 + 1 : maxC;
+    const minCz = cz0 > 0 ? cz0 - 1 : 0;
+    const maxCz = cz0 < maxC ? cz0 + 1 : maxC;
+    const grid = isFlying ? this._unitGridAirCells : this._unitGridGroundCells;
+
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      const rowOff = cz * dim;
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const cell = grid[rowOff + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const other = cell[i];
+          if (other === unit || other.hp <= 0) continue;
+          const dx = unit.x - other.x;
+          const dz = unit.z - other.z;
+          const minDist = rA + (other.radius || 0.5) + 0.35;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < minDist * minDist) {
+            if (distSq > 1e-6) {
+              const dist = Math.sqrt(distSq);
+              const push = ((minDist - dist) / minDist) * strength;
+              sx += (dx / dist) * push;
+              sz += (dz / dist) * push;
+            } else {
+              const angle = ((unit.id * 1.618) % 1) * Math.PI * 2;
+              sx += Math.cos(angle) * strength * 0.5;
+              sz += Math.sin(angle) * strength * 0.5;
+            }
+          }
+        }
+      }
+    }
+    return { sx, sz };
+  },
+
+  _updateUnits(this: Simulation, dt: number): void {
+    const groundUnits: SimUnitState[] = [];
+    const flyingUnits: SimUnitState[] = [];
+
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || u.hp <= 0) continue;
+
+      u.cooldown = Math.max(0, u.cooldown - dt * ((u.empTimer || 0) > 0 ? 0.35 : 1.0));
+      u.recoil *= Math.exp(-dt * 12);
+
+      // Regenerate ONLY destroyed drones in Swarmer magazine
+      if (u.droneMax > 0 && u.droneRegenRate > 0) {
+        const deployed = u.droneDeployed || 0;
+        const reserve = u.droneReserve || 0;
+        const missing = Math.max(0, u.droneMax - reserve - deployed);
+        if (missing > 0) {
+          const maxCap = Math.max(0, u.droneMax - deployed);
+          u.droneReserve = Math.min(maxCap, reserve + Math.min(missing, u.droneRegenRate * dt));
+        }
+      }
+
+      // Harvester self-repair + Elite Veterancy regen
+      if (u.hp < (u._prevHp ?? u.hp)) {
+        u.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
+        u.selfRepairActive = false;
+      }
+      u.selfRepairCooldown = Math.max(0, (u.selfRepairCooldown || 0) - dt);
+
+      const unitRegenMult = this.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0;
+      if (u.selfRepair > 0 && u.hp < u.maxHp) {
+        u.hp = Math.min(u.maxHp, u.hp + u.selfRepair * unitRegenMult * dt);
+      }
+      const vetRegen = VETERANCY[u.vetRank || 0]?.regen || 0;
+      if (vetRegen > 0 && u.hp < u.maxHp) {
+        u.hp = Math.min(u.maxHp, u.hp + vetRegen * unitRegenMult * dt);
+      }
+
+      // Built-in vehicle self-repair micro-drones (slow trickle out of combat, drains Alloy)
+      if (u.category === 'vehicle' && u.hp < u.maxHp && u.selfRepairCooldown <= 0) {
+        const wantHeal = Math.min(u.maxHp - u.hp, REPAIR_CONFIG.vehicleSelfRate * dt);
+        const actualHeal = this._consumeRepairAlloy(u.team, wantHeal, REPAIR_CONFIG.selfAlloyPerHp, dt);
+        if (actualHeal > 0) {
+          u.hp = Math.min(u.maxHp, u.hp + actualHeal);
+          u.selfRepairActive = true;
+        } else {
+          u.selfRepairActive = false;
+        }
+      } else {
+        u.selfRepairActive = false;
+      }
+      u._prevHp = u.hp;
+
+      if (u._pendingGarrisonId != null && this.worldMechanics) {
+        if (this.worldMechanics.enterGarrison(u, u._pendingGarrisonId)) {
+          delete u._pendingGarrisonId;
+          continue;
+        }
+      }
+      if (u.type === 'harvester') {
+        this._updateHarvester(u, dt);
+      } else if (u.type === 'salvager' || u.isSalvager) {
+        this._updateSalvager(u, dt);
+      } else if (u.isEngineer) {
+        this._updateEngineer(u, dt);
+      } else {
+        this._updateCombatUnit(u, dt);
+      }
+
+      if (u.hp > 0 && u.flying) {
+        this._applyWindToFlyingUnit(u, dt);
+      }
+
+      // Update per-unit snow accumulation & carve ground tracks in snow
+      if (u.hp > 0) {
+        const w = this.weather;
+        const snowDepth = w?.snowDepth || 0;
+        const movedDist = Math.hypot(u.x - (u.prevX ?? u.x), u.z - (u.prevZ ?? u.z));
+        if (!u.flying && snowDepth > 0.08 && movedDist > 0.14) {
+          this._stampSnowTrack(u);
+        }
+        if (snowDepth > 0.01 && !u.flying) {
+          const moving = movedDist > 0.04;
+          const targetSnow = moving ? snowDepth * 0.34 : snowDepth;
+          const accel = moving ? 0.35 : 0.06;
+          u.snowCover = lerp(u.snowCover || 0, targetSnow, Math.min(1, dt * accel));
+        } else {
+          u.snowCover = Math.max(0, (u.snowCover || 0) - dt * (u.flying ? 0.45 : 0.15));
+        }
+      }
+
+      if (u.hp > 0) {
+        if (u.flying) flyingUnits.push(u);
+        else groundUnits.push(u);
+      }
+    }
+
+    // Refresh spatial hash with post-movement positions for O(1) separation queries
+    this._rebuildUnitSpatialGrid();
+
+    // Apply gentle separation steering separately for ground and air units
+    for (let i = 0; i < groundUnits.length; i++) {
+      const u = groundUnits[i];
+      if (
+        u.state === HARV_STATE.UNLOADING ||
+        u.state === HARV_STATE.HARVESTING ||
+        u.state === SALVAGER_STATE.GATHER_SCRAP ||
+        u.state === SALVAGER_STATE.UNLOAD_SCRAP
+      )
+        continue;
+      const { sx, sz } = this._computeSeparationFast(u, false, 2.4);
+      if (sx !== 0 || sz !== 0) {
+        const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
+        const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
+        const mCls = u.movementClass || (u.maglev ? 'hover' : 'ground');
+        if (
+          this.pathfinder.isWorldWalkable(nextX, nextZ, {
+            teamAlliance: this._getAlliance(u.team),
+            movementClass: mCls,
+          })
+        ) {
+          u.x = nextX;
+          u.z = nextZ;
+          u.y = this.map.getHeightAtWorld(u.x, u.z) + (mCls === 'hover' ? u.hoverOffset || 0.35 : 0);
+        }
+      }
+    }
+
+    for (let i = 0; i < flyingUnits.length; i++) {
+      const u = flyingUnits[i];
+      const { sx, sz } = this._computeSeparationFast(u, true, 2.4);
+      if (sx !== 0 || sz !== 0) {
+        u.x = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
+        u.z = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
+        u.y = this.map.getHeightAtWorld(u.x, u.z) + u.hoverHeight;
+      }
+    }
+  },
+
+  _advanceWaypointOrPatrol(this: Simulation, u: SimUnitState): boolean {
+    if (u.waypoints && u.waypoints.length > 0) {
+      const nextWp = u.waypoints.shift()!;
+      u.moveGoal = { x: nextWp.x, z: nextWp.z };
+      u.attackMove = !!nextWp.attackMove;
+      u.path = this._computePathForUnit(u, nextWp.x, nextWp.z);
+      u.state = nextWp.attackMove ? 'ATTACK_MOVE' : 'MOVING';
+      u.guardAnchor = u.stance === 'guard' ? { x: nextWp.x, z: nextWp.z } : null;
+      u.stuckTimer = 0;
+      return true;
+    }
+
+    if (u.patrolPoints && u.patrolPoints.length >= 2) {
+      u.patrolIndex = (u.patrolIndex + 1) % u.patrolPoints.length;
+      const goal = u.patrolPoints[u.patrolIndex];
+      u.moveGoal = { x: goal.x, z: goal.z };
+      u.attackMove = true;
+      u.path = this._computePathForUnit(u, goal.x, goal.z);
+      u.state = 'ATTACK_MOVE';
+      u.stuckTimer = 0;
+      return true;
+    }
+
+    u.state = 'IDLE';
+    return false;
+  },
+
+  _updateEngineer(this: Simulation, u: SimUnitState, dt: number): void {
+    if (u.state === 'ENGINEER_ACTION') {
+      const target = this.buildings.find((b) => b.id === u.engineerTargetId && b.hp > 0);
+      if (!target) {
+        u.engineerTargetId = null;
+        u.state = 'IDLE';
+        return;
+      }
+
+      const halfW = target.w * TILE_SIZE * 0.5;
+      const halfH = target.h * TILE_SIZE * 0.5;
+      const edgeDx = Math.max(0, Math.abs(u.x - target.x) - halfW);
+      const edgeDz = Math.max(0, Math.abs(u.z - target.z) - halfH);
+      const edgeDist = Math.hypot(edgeDx, edgeDz);
+
+      if (edgeDist > 2.4) {
+        if (u.path.length === 0 || this.tick % 15 === 0) {
+          u.path = this._computePathForUnit(u, target.x, target.z);
+        }
+        this._followPath(u, dt);
+        return;
+      }
+
+      // Within range 2.4 of target building edge
+      u.path = [];
+      u.vx = 0;
+      u.vz = 0;
+      const faceYaw = Math.atan2(target.x - u.x, target.z - u.z);
+      u.yaw = lerpAngle(u.yaw, faceYaw, clamp(u.turnRate * dt, 0, 1));
+      u.turretYaw = u.yaw;
+
+      if (this.isAllyTeam(u.team, target.team)) {
+        // Friendly or allied building: repair continuously at 45 HP/s
+        if (target.hp < target.maxHp) {
+          target.hp = Math.min(target.maxHp, target.hp + 45 * dt);
+          u.sparkTimer = Math.max(0, (u.sparkTimer || 0) - dt);
+          if (u.sparkTimer <= 0) {
+            u.sparkTimer = 0.35;
+            this.pushEffect({
+              type: 'repair_spark',
+              x: target.x,
+              y: target.y + 1.0,
+              z: target.z,
+              bx: u.x,
+              bz: u.z,
+              life: 0.3,
+              maxLife: 0.3,
+            });
+          }
+        } else {
+          u.engineerTargetId = null;
+          u.state = 'IDLE';
+        }
+      } else {
+        const stolenRelics = this.relics?.infiltrateSocket?.(u, target);
+        if (stolenRelics && stolenRelics.length > 0) {
+          u.engineerTargetId = null;
+          u.state = 'IDLE';
+          return;
+        }
+        // Enemy building: CAPTURE!
+        const prevTeam = target.team;
+        target.team = u.team;
+        target.repairing = false;
+        target.poweredOff = false;
+        target.cooldown = 0;
+        u.engineerTargetId = null;
+
+        this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
+        this.recalculateEconomy();
+        if (prevTeam === this.localTeam || u.team === this.localTeam) {
+          this._rebuildInfluenceField();
+        }
+
+        // Consume Sapper Droid without combat-death penalty
+        u.hp = 0;
+        u._deadHandled = true;
+
+        this.pushEffect({
+          type: 'repair_spark',
+          x: target.x,
+          y: target.y + 1.4,
+          z: target.z,
+          bx: u.x,
+          bz: u.z,
+          life: 0.6,
+          maxLife: 0.6,
+        });
+        this.popups.push({
+          text: 'CAPTURED!',
+          x: target.x,
+          y: target.y + 3.2,
+          z: target.z,
+          team: u.team,
+          color: '#3ef7ff',
+          life: 1.8,
+          maxLife: 1.8,
+        });
+        this.pushAlert('capture', 'STRUCTURE CAPTURED!', target.x, target.z, u.team);
+        this.pushAudioEvent('capture', { x: target.x, z: target.z, team: u.team });
+        if (u.team === 0) this._updateFog();
+      }
+      return;
+    }
+
+    if (u.state === 'MOVING' || u.state === 'ATTACK_MOVE') {
+      const arrived = this._followPath(u, dt);
+      if (arrived) {
+        this._advanceWaypointOrPatrol(u);
+      }
+      return;
+    }
+
+    u.vx = 0;
+    u.vz = 0;
+    u.roll *= Math.exp(-dt * 8);
+  },
+
+  _updateCombatUnit(this: Simulation, u: SimUnitState, dt: number): void {
+    const weapon = u.weapon;
+    const stance = u.stance || 'aggressive';
+
+    // 0. Explicit force-fire order against a destructible city building/prop
+    if (u.state === 'ATTACK_PROP' && weapon) {
+      const prop = u.attackPropId != null ? this._propById.get(u.attackPropId) : null;
+      if (!prop || prop.state !== 'intact') {
+        u.attackPropId = null;
+        u.state = 'IDLE';
+        u.path = [];
+        return;
+      }
+      const dist = Math.hypot(prop.x - u.x, prop.z - u.z);
+      const propRad = prop.radius || 1.2;
+      const effRange = this._getEffectiveRange(u.team, weapon, u) + propRad;
+      const targetYaw = Math.atan2(prop.x - u.x, prop.z - u.z);
+
+      if (dist > effRange) {
+        if (u.path.length === 0 || this.tick % 10 === 0) {
+          u.path = this._computePathForUnit(u, prop.x, prop.z);
+        }
+        this._followPath(u, dt);
+        u.turretYaw = lerpAngle(u.turretYaw, targetYaw, clamp(u.turnRate * 2.0 * dt, 0, 1));
+      } else {
+        u.path = [];
+        u.vx = 0;
+        u.vz = 0;
+        u.turretYaw = lerpAngle(u.turretYaw, targetYaw, clamp(u.turnRate * 2.2 * dt, 0, 1));
+        u.yaw = lerpAngle(u.yaw, targetYaw, clamp(u.turnRate * dt, 0, 1));
+        if ((u.empTimer || 0) <= 1.5 && u.cooldown <= 0 && Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.45) {
+          const propTarget: SimTarget = {
+            id: null as unknown as number,
+            kind: 'prop',
+            propId: prop.propId,
+            x: prop.x,
+            y: prop.y + 0.8,
+            z: prop.z,
+            hp: prop.hp,
+            radius: propRad,
+            flying: false,
+            _propRef: prop,
+          };
+          this._fireWeapon(u, weapon, propTarget);
+        }
+      }
+      return;
+    }
+
+    // 1. Validate explicit attack target
+    let target = u.attackTargetId ? this.findEntityById(u.attackTargetId) : null;
+    if (target && (target.hp <= 0 || (target.flying && !weapon?.canHitAir))) {
+      u.attackTargetId = null;
+      target = null;
+    }
+
+    // 2. Auto-acquire enemy when IDLE or ATTACK_MOVE based on stance
+    const effWeaponRange = weapon ? this._getEffectiveRange(u.team, weapon, u) : 0;
+    if (!target && weapon && (u.state === 'IDLE' || u.state === 'ATTACK_MOVE')) {
+      let scanRange: number;
+      if (stance === 'hold') {
+        scanRange = effWeaponRange;
+      } else if (stance === 'guard') {
+        scanRange = effWeaponRange * 1.4;
+      } else {
+        // aggressive: actively engages threats in sight
+        scanRange = Math.max(u.sight || 8, effWeaponRange + 4.0);
+      }
+
+      if (stance === 'guard' && u.guardAnchor && u.state === 'IDLE') {
+        target = this._findBestTarget(u.guardAnchor.x, u.guardAnchor.z, u.team, scanRange, weapon);
+      } else {
+        target = this._findBestTarget(u.x, u.z, u.team, scanRange, weapon);
+      }
+    }
+
+    // 3. Pure MOVING (ignores chasing, fires opportunistically within range)
+    if (u.state === 'MOVING') {
+      const arrived = this._followPath(u, dt);
+      if (arrived) {
+        this._advanceWaypointOrPatrol(u);
+      }
+      if (weapon) {
+        const opp = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon);
+        if (opp) this._aimAndFire(u, opp, dt);
+        else u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
+      }
+      return;
+    }
+
+    // 4. Stance target leash enforcement
+    if (target && weapon) {
+      const dist = Math.hypot(target.x - u.x, target.z - u.z);
+      const targetRadius =
+        target.kind === 'building' ? Math.max(target.w ?? 1, target.h ?? 1) * 0.8 : target.radius || 0.5;
+      const effectiveRange = effWeaponRange + targetRadius;
+
+      if (stance === 'hold' && dist > effectiveRange) {
+        // 'hold' never chases out of weapon range
+        u.attackTargetId = null;
+        target = null;
+        if (u.state === 'ATTACKING') u.state = 'IDLE';
+      } else if (stance === 'guard' && u.guardAnchor && dist > effectiveRange && u.state !== 'ATTACKING') {
+        const anchorDist = Math.hypot(target.x - u.guardAnchor.x, target.z - u.guardAnchor.z);
+        if (anchorDist > effWeaponRange * 1.4 + targetRadius) {
+          target = null;
+        }
+      }
+    }
+
+    // 5. Engage or chase acquired target
+    if (target && weapon) {
+      const dist = Math.hypot(target.x - u.x, target.z - u.z);
+      const targetRadius =
+        target.kind === 'building' ? Math.max(target.w ?? 1, target.h ?? 1) * 0.8 : target.radius || 0.5;
+      const effectiveRange = effWeaponRange + targetRadius;
+
+      if (dist > effectiveRange) {
+        if (stance === 'guard' && !u.guardAnchor) {
+          u.guardAnchor = { x: u.x, z: u.z };
+        }
+        if (u.path.length === 0 || this.tick % 10 === 0) {
+          u.path = this._computePathForUnit(u, target.x, target.z);
+        }
+        this._followPath(u, dt);
+        this._aimAndFire(u, target, dt, false);
+      } else {
+        if (u.state === 'ATTACKING') u.path = [];
+        this._aimAndFire(u, target, dt, true);
+      }
+      return;
+    }
+
+    // 6. Resume ATTACK_MOVE / patrol / waypoints if target cleared
+    if (u.state === 'ATTACK_MOVE') {
+      if (u.path.length === 0 && u.moveGoal) {
+        const dGoal = Math.hypot(u.moveGoal.x - u.x, u.moveGoal.z - u.z);
+        if (dGoal > 1.2) {
+          u.path = this._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
+        }
+      }
+      const arrived = this._followPath(u, dt);
+      if (arrived) {
+        this._advanceWaypointOrPatrol(u);
+      }
+      if (weapon) {
+        u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
+      }
+      return;
+    }
+
+    // 7. Guard stance returns to anchor after chasing
+    if (stance === 'guard' && u.guardAnchor) {
+      const dHome = Math.hypot(u.guardAnchor.x - u.x, u.guardAnchor.z - u.z);
+      if (dHome > 1.2) {
+        if (u.path.length === 0 || this.tick % 20 === 0) {
+          u.path = this._computePathForUnit(u, u.guardAnchor.x, u.guardAnchor.z);
+        }
+        this._followPath(u, dt);
+        return;
+      }
+    }
+
+    if (u.state === 'ATTACKING') {
+      u.state = 'IDLE';
+    }
+
+    // IDLE
+    u.vx = 0;
+    u.vz = 0;
+    u.roll *= Math.exp(-dt * 8);
+    if (weapon) {
+      u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
+    }
+  },
+
+  _aimAndFire(this: Simulation, u: SimUnitState, target: SimTarget, dt: number, canFire = true): void {
+    if (!u.weapon || !target || target.hp <= 0) return;
+    const targetYaw = Math.atan2(target.x - u.x, target.z - u.z);
+    const slewRate = u.weapon.projectile === 'shell' ? u.turnRate * 1.8 : u.turnRate * 2.2;
+    u.turretYaw = lerpAngle(u.turretYaw, targetYaw, clamp(slewRate * dt, 0, 1));
+    if (u.state !== 'MOVING' && u.state !== 'ATTACK_MOVE') {
+      u.yaw = lerpAngle(u.yaw, targetYaw, clamp(u.turnRate * dt, 0, 1));
+    }
+
+    if (!canFire || (u.empTimer || 0) > 1.5) return;
+    const dist = Math.hypot(target.x - u.x, target.z - u.z);
+    const targetRadius =
+      target.kind === 'building' ? Math.max(target.w ?? 1, target.h ?? 1) * 0.8 : target.radius || 0.5;
+    const effRange = this._getEffectiveRange(u.team, u.weapon, u);
+    if (dist <= effRange + targetRadius && u.cooldown <= 0 && Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.4) {
+      this._fireWeapon(u, u.weapon, target);
+    }
+  },
+
+  _followPath(this: Simulation, u: SimUnitState, dt: number): boolean {
+    if (!u.path || u.path.length === 0) {
+      u.vx = 0;
+      u.vz = 0;
+      u.roll *= Math.exp(-dt * 8);
+      return true;
+    }
+
+    const wp = u.path[0];
+    const dx = wp.x - u.x;
+    const dz = wp.z - u.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist < (u.flying ? 0.65 : 0.45)) {
+      u.path.shift();
+      u.stuckTimer = 0;
+      u.lastDistToWaypoint = Infinity;
+      return u.path.length === 0;
+    }
+
+    if (dist >= u.lastDistToWaypoint - 0.02) {
+      u.stuckTimer += dt;
+    } else {
+      u.stuckTimer = Math.max(0, u.stuckTimer - dt);
+    }
+    u.lastDistToWaypoint = dist;
+
+    const desiredYaw = Math.atan2(dx, dz);
+    const prevYaw = u.yaw;
+    u.yaw = lerpAngle(u.yaw, desiredYaw, clamp(u.turnRate * dt, 0, 1));
+    const angVel = angleDiff(prevYaw, u.yaw) / dt;
+    u.roll = clamp(angVel * 0.15, -0.18, 0.18);
+
+    const empSpeedMult = (u.empTimer || 0) > 0 ? 0.35 : 1.0;
+    let craterSpeedMult = 1.0;
+    if (!u.flying && this.map.craterDepth) {
+      const cTile = this.map.worldToTile(u.x, u.z);
+      const craterVal = this.map.craterDepth[cTile.tz * MAP_SIZE + cTile.tx] || 0;
+      if (craterVal > 0.12) {
+        craterSpeedMult = clamp(1.0 - craterVal * 0.45, 0.52, 1.0);
+      }
+    }
+    const disasterSpeedMult = this.disasters?.getUnitSpeedMult?.(u) ?? 1.0;
+    const terrainSpeedMult = this.hazards?.getTerrainSpeedMult?.(u) ?? 1.0;
+    const docSpeedMult = this.strategy?.getDoctrineBonuses?.(u.team)?.speedMult ?? 1.0;
+    const dirSpeedMult = this.strategy?.getDirectiveBonuses?.(u.team)?.speedMult ?? 1.0;
+    const stepDist = Math.min(
+      dist,
+      u.speed * empSpeedMult * craterSpeedMult * disasterSpeedMult * terrainSpeedMult * docSpeedMult * dirSpeedMult * dt
+    );
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
+    const nx = clamp(u.x + dirX * stepDist, 1.0, WORLD_SIZE - 1.0);
+    const nz = clamp(u.z + dirZ * stepDist, 1.0, WORLD_SIZE - 1.0);
+
+    const alliance = this._getAlliance(u.team);
+    const movementClass = u.movementClass || (u.flying ? 'air' : u.maglev ? 'hover' : 'ground');
+    const moveOpts = { teamAlliance: alliance, movementClass };
+    const hoverLift = movementClass === 'hover' ? u.hoverOffset || 0.35 : 0;
+    if (u.flying) {
+      // Flying Gunships soar smoothly over rivers, cliffs, and structures
+      u.vx = (nx - u.x) / dt;
+      u.vz = (nz - u.z) / dt;
+      u.x = nx;
+      u.z = nz;
+      u.y = this.map.getHeightAtWorld(u.x, u.z) + u.hoverHeight;
+    } else if (this.pathfinder.isWorldWalkable(nx, nz, moveOpts)) {
+      u.vx = (nx - u.x) / dt;
+      u.vz = (nz - u.z) / dt;
+      u.x = nx;
+      u.z = nz;
+      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+    } else if (this.pathfinder.isWorldWalkable(nx, u.z, moveOpts)) {
+      u.x = nx;
+      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+    } else if (this.pathfinder.isWorldWalkable(u.x, nz, moveOpts)) {
+      u.z = nz;
+      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+    } else {
+      u.stuckTimer += dt * 2;
+    }
+
+    u.walkPhase += stepDist * 2.2;
+    return false;
+  },
+
+  _findBestTarget(
+    this: Simulation,
+    x: number,
+    z: number,
+    team: number,
+    maxRange: number,
+    weapon: WeaponDef | null = null
+  ): SimTarget | null {
+    const canHitAir = Boolean(weapon?.canHitAir);
+    let best: SimTarget | null = null;
+    let bestScore = Infinity;
+
+    // Use pre-allocated O(1) unit spatial hash when populated this tick
+    if (this._unitGridBuiltTick !== this.tick && this.units.length > 0) {
+      this._rebuildUnitSpatialGrid();
+    }
+    const invCell = 1.0 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const maxC = dim - 1;
+    const searchR = maxRange + 1.5;
+    const minCx = clamp(Math.floor((x - searchR) * invCell), 0, maxC);
+    const maxCx = clamp(Math.floor((x + searchR) * invCell), 0, maxC);
+    const minCz = clamp(Math.floor((z - searchR) * invCell), 0, maxC);
+    const maxCz = clamp(Math.floor((z + searchR) * invCell), 0, maxC);
+    const allCells = this._unitGridCells;
+
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      const rowOff = cz * dim;
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const cell = allCells[rowOff + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const u = cell[i];
+          if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
+          if (u.flying && !canHitAir) continue;
+          if (this.hazards?.isUnitConcealed?.(u, team)) continue;
+          const dx = u.x - x;
+          const dz = u.z - z;
+          const lim = maxRange + (u.radius || 0.5);
+          const d2 = dx * dx + dz * dz;
+          if (d2 <= lim * lim) {
+            const d = Math.sqrt(d2);
+            const airBonus = u.flying && weapon?.bonusVsAir ? -2.0 : 0;
+            const score = d + (u.type === 'harvester' ? 2.0 : 0) + airBonus;
+            if (score < bestScore) {
+              bestScore = score;
+              best = u;
+            }
+          }
+        }
+      }
+    }
+
+    if (best) return best;
+
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
+      if (b.type === 'sleeper' && this.sleepers && !this.sleepers.isVisibleToTeam(b, team)) continue;
+      const bRadius = Math.max(b.w, b.h) * 0.8;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d <= maxRange + bRadius) {
+        const score = d + (b.weapon ? -1.5 : 3.0);
+        if (score < bestScore) {
+          bestScore = score;
+          best = b;
+        }
+      }
+    }
+
+    if (canHitAir && this.repairDrones && this.repairDrones.length > 0) {
+      for (let i = 0; i < this.repairDrones.length; i++) {
+        const d = this.repairDrones[i];
+        if (!d || d.hp <= 0 || !this.isEnemyTeam(team, d.team)) continue;
+        const dist = Math.hypot(d.x - x, d.z - z);
+        if (dist <= maxRange + (d.radius || 0.45)) {
+          const score = dist + 3.0;
+          if (score < bestScore) {
+            bestScore = score;
+            best = d;
+          }
+        }
+      }
+    }
+
+    if (!best && this.worldMechanics?.garrisons) {
+      for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
+        const g = this.worldMechanics.garrisons[i];
+        if (!g || g.destroyed || !g.occupants?.length || g.owner < 0 || !this.isEnemyTeam(team, g.owner)) continue;
+        const dist = Math.hypot(g.x - x, g.z - z);
+        if (dist <= maxRange + (g.radius || 2.2) && dist < bestScore) {
+          bestScore = dist;
+          best = {
+            ...g,
+            y: g.y ?? 0,
+            hp: (g.hp as number) ?? 1,
+            id: 'garrison:' + g.id,
+            _rawId: g.id,
+            kind: 'garrison',
+          };
+        }
+      }
+    }
+
+    if (!best && this.caches) {
+      const nt = this.caches.getNearestNeutralTarget(x, z, maxRange);
+      if (nt && (!nt.flying || canHitAir)) {
+        best = { ...nt, id: 'neutral:' + nt.id, _rawId: nt.id, kind: 'neutral' };
+      }
+    }
+
+    return best;
+  },
+
+  isUnitBehindFriendlyWall(
+    this: Simulation,
+    unit: SimUnitState | { flying?: boolean; x: number; z: number; team: number }
+  ): boolean {
+    if (!unit || unit.flying) return false;
+    const ux = unit.x;
+    const uz = unit.z;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+      if (!BUILDINGS[b.type]?.isWall) continue;
+      if (!this.isAllyTeam(unit.team, b.team)) continue;
+      const dx = ux - b.x;
+      const dz = uz - b.z;
+      if (dx * dx + dz * dz <= 20.25) return true; // <= 4.5 world units (~2.25 tiles)
+    }
+    return false;
+  },
+
+  _getEffectiveRange(
+    this: Simulation,
+    team: number,
+    weapon: WeaponDef | null,
+    unit: SimUnitState | null = null
+  ): number {
+    if (!weapon) return 0;
+    const ts = this.teams[team];
+    const docRangeMult = this.strategy?.getDoctrineBonuses?.(team)?.rangeMult ?? 1.0;
+    let r = weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0) * docRangeMult;
+    if (unit && this.isUnitBehindFriendlyWall(unit)) {
+      r *= 1.15;
+    }
+    if (weapon?.projectile === 'swarm' && this.disasters) {
+      r *= this.disasters.getSortieRangeMult(unit || attackerFallbackPos(this, team));
+    }
+    return r;
+  },
+};
