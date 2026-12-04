@@ -113,6 +113,10 @@ function summarizeReports(label, reports) {
     avgOutskirtsOnLink: +(sum((r) => r.outskirtsStructuresOnLink) / n).toFixed(1),
     avgOutskirtsOutsideScene: +(sum((r) => r.outskirtsStructuresOutsideScene) / n).toFixed(1),
     maxOutskirtsOutsideScene: max((r) => r.outskirtsStructuresOutsideScene),
+    avgEmptyOutskirtsRatio: +(sum((r) => r.emptyOutskirtsRatio) / n).toFixed(4),
+    minEmptyOutskirtsRatio: +min((r) => r.emptyOutskirtsRatio).toFixed(4),
+    minTotalProps: min((r) => r.totalPropsCount),
+    maxTotalProps: max((r) => r.totalPropsCount),
     scenesRange: `${min((r) => r.scenesCount)}..${max((r) => r.scenesCount)}`,
     tunnelsTotal: sum((r) => r.tunnelsCount),
     mapsWithTunnels: reports.filter((r) => r.tunnelsCount > 0).length,
@@ -197,6 +201,10 @@ test('Phase 1 Map Audit: all 21 presets enforce all 7 infrastructure checks, pav
     assert.ok(
       report.outskirtsStructuresOutsideScene < 40,
       `${preset.id}: expected <40 loose outskirts built structures outside scenes/links (#50), got ${report.outskirtsStructuresOutsideScene}`
+    );
+    assert.ok(
+      report.emptyOutskirtsRatio >= 0.7,
+      `${preset.id}: expected emptyOutskirtsRatio >= 0.70 (#54), got ${report.emptyOutskirtsRatio}`
     );
     assert.ok(
       report.generationMetrics.routerNodeExpansions > 0 && report.generationMetrics.routerNodeExpansions <= 10000,
@@ -318,6 +326,14 @@ test('Phase 1 Map Audit: 200-seed procedural sweep enforces all 7 infrastructure
       report.standaloneFrontierOutpostPropsCount,
       0,
       `procedural(${cfg.seed}): expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
+    );
+    assert.ok(
+      report.outskirtsStructuresOutsideScene < 40,
+      `procedural(${cfg.seed}): expected <40 loose outskirts built structures outside scenes/links (#50/#54), got ${report.outskirtsStructuresOutsideScene}`
+    );
+    assert.ok(
+      report.emptyOutskirtsRatio >= 0.7,
+      `procedural(${cfg.seed}): expected emptyOutskirtsRatio >= 0.70 (#54), got ${report.emptyOutskirtsRatio}`
     );
     assert.ok(
       report.generationMetrics.routerNodeExpansions > 0 && report.generationMetrics.routerNodeExpansions <= 20000,

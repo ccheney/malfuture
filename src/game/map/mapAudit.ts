@@ -4,6 +4,7 @@
  */
 
 import type { MapDataFields, MapGenerationMetrics } from './constants.js';
+import { buildWalkableOutskirtsMask } from './landUse.js';
 import {
   countPavedConnectedBases,
   distanceToPath,
@@ -97,6 +98,9 @@ export interface MapAuditReport {
   outskirtsStructuresInScene: number;
   outskirtsStructuresOnLink: number;
   outskirtsStructuresOutsideScene: number;
+  outskirtsTilesTotal: number;
+  outskirtsTilesEmpty: number;
+  emptyOutskirtsRatio: number;
   standaloneFrontierOutpostPropsCount: number;
   frontierOutpostPropsTotal: number;
   frontierOutpostPropsOutsideDistricts: number;
@@ -878,6 +882,31 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   for (let i = 0; i < sceneSites.length; i++) {
     sceneKindsSet.add(sceneSites[i].kitId);
   }
+
+  // Empty outskirts ratio: walkable outskirts tiles free of props & paved scene pads (#54)
+  const outskirtsMask = buildWalkableOutskirtsMask(mapData);
+  const outskirtsOccupied = new Uint8Array(size * size);
+  for (let i = 0; i < indexedProps.length; i++) {
+    const ip = indexedProps[i];
+    if (ip.tx < 0 || ip.tx >= size || ip.tz < 0 || ip.tz >= size) continue;
+    const idx = ip.tz * size + ip.tx;
+    if (outskirtsMask[idx] === 1) outskirtsOccupied[idx] = 1;
+  }
+  for (let idx = 0; idx < outskirtsMask.length; idx++) {
+    if (outskirtsMask[idx] === 1 && biomes[idx] === AUDIT_BIOME.CONCRETE) {
+      outskirtsOccupied[idx] = 1;
+    }
+  }
+  let outskirtsTilesTotal = 0;
+  let outskirtsTilesEmpty = 0;
+  for (let idx = 0; idx < outskirtsMask.length; idx++) {
+    if (outskirtsMask[idx] === 1) {
+      outskirtsTilesTotal++;
+      if (outskirtsOccupied[idx] === 0) outskirtsTilesEmpty++;
+    }
+  }
+  const emptyOutskirtsRatio =
+    outskirtsTilesTotal > 0 ? Math.round((outskirtsTilesEmpty / outskirtsTilesTotal) * 10000) / 10000 : 1;
   for (let i = 0; i < vignettes.length; i++) {
     sceneKindsSet.add(vignettes[i].kind);
   }
@@ -958,6 +987,9 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     outskirtsStructuresInScene,
     outskirtsStructuresOnLink,
     outskirtsStructuresOutsideScene,
+    outskirtsTilesTotal,
+    outskirtsTilesEmpty,
+    emptyOutskirtsRatio,
     standaloneFrontierOutpostPropsCount,
     frontierOutpostPropsTotal,
     frontierOutpostPropsOutsideDistricts,

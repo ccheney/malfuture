@@ -80,6 +80,8 @@ import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
 import { findDistrictHighwayEntries } from '../src/game/map/worldGraph.js';
 import { buildLinkCoreMask, GATEWAY_SIGN_MOUNT_TYPES } from '../src/game/map/networkDressing.js';
+import { getZoneAt } from '../src/game/map/landUse.js';
+import { auditMap } from '../src/game/map/mapAudit.js';
 import { classifyRoadLinkWeights, ROAD_WEIGHT_HIGHWAY, ROAD_WEIGHT_SPUR } from '../src/game/sim/cityAmbient.js';
 import { assertAllFinite, placeNearSpawn } from './helpers.js';
 
@@ -2824,5 +2826,115 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
       hwCars > spurCars && (spurTiles === 0 || hwDensity > spurDensity * 3.0),
       `${mapId}: expected highways (cars=${hwCars}, density=${hwDensity.toFixed(2)}) to carry >3x per-tile traffic vs spurs (cars=${spurCars}, density=${spurDensity.toFixed(2)})`
     );
+  }
+});
+
+test('Natural-only outskirts scatter filtered by terrain mask and zone, off scenes, districts, links & lanes (#54)', () => {
+  const NATURAL_OUTSKIRTS_PROPS = new Set([
+    'acidIslet',
+    'rockCrag',
+    'treeCluster',
+    'cyberPineGrove',
+    'sporeFern',
+    'bushMoss',
+  ]);
+  const SCATTER_STAGES = new Set(['acid_islet', 'rock_crag', 'tree_cluster', 'spore_fern', 'bush_moss']);
+  const FORBIDDEN_SCATTER_STAGES = new Set(['sky_drone', 'frontier_outpost', 'scatter']);
+  const ALLOWED_ZONES_BY_PROP = {
+    acidIslet: new Set(['waterfront', 'crystal_blight', 'scrap_wastes', 'open_flats', 'border']),
+    rockCrag: new Set(['energy_belt', 'border', 'scrap_wastes', 'open_flats', 'crystal_blight', 'industrial_fringe']),
+    treeCluster: new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']),
+    cyberPineGrove: new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']),
+    sporeFern: new Set(['crystal_blight', 'waterfront', 'scrap_wastes', 'open_flats']),
+    bushMoss: new Set(['waterfront', 'crystal_blight', 'market_fringe', 'open_flats', 'border', 'scrap_wastes']),
+  };
+
+  const maps = [
+    generateMap('rustbasin', 1337),
+    generateMap('bridgehead', 1337),
+    generateMap('caldera', 1337),
+    generateMap('quadrant_megaplex', 1337),
+    generateProceduralMap({ players: 4, theme: 'megacity', waterLevel: 'rivers', seed: 4242 }),
+    generateProceduralMap({ players: 4, theme: 'acid_marsh', waterLevel: 'islands', seed: 888 }),
+  ];
+
+  for (const map of maps) {
+    assert.ok(
+      map.props.length >= 1800 && map.props.length <= 4800,
+      `${map.id}: expected prop count 1800..4800, got ${map.props.length}`
+    );
+
+    const linkCoreMask = buildLinkCoreMask(map);
+    const lanesMask = map.fields?.lanes;
+    const report = auditMap(map);
+    assert.equal(report.outskirtsStructuresOutsideScene, 0, `${map.id}: expected 0 built scatter outside scenes/links`);
+    assert.ok(
+      report.emptyOutskirtsRatio >= 0.7,
+      `${map.id}: expected emptyOutskirtsRatio >= 0.70, got ${report.emptyOutskirtsRatio} (${report.outskirtsTilesEmpty}/${report.outskirtsTilesTotal}, scenes=${map.sceneSites?.length}, props=${map.props.length})`
+    );
+
+    const sceneTiles = new Set();
+    for (const site of map.sceneSites || []) {
+      const hw = Math.max(1, Math.ceil((site.footprint?.[0] ?? 3) * 0.5));
+      const hh = Math.max(1, Math.ceil((site.footprint?.[1] ?? 3) * 0.5));
+      for (let dz = -hh; dz <= hh; dz++) {
+        for (let dx = -hw; dx <= hw; dx++) {
+          sceneTiles.add((site.tz + dz) * MAP_SIZE + (site.tx + dx));
+        }
+      }
+    }
+
+    let naturalScatterCount = 0;
+    for (const p of map.props) {
+      assert.equal(
+        FORBIDDEN_SCATTER_STAGES.has(p.stage),
+        false,
+        `${map.id}: legacy outskirts stage ${p.stage} must be removed`
+      );
+      if (!SCATTER_STAGES.has(p.stage)) continue;
+      naturalScatterCount++;
+      assert.ok(
+        NATURAL_OUTSKIRTS_PROPS.has(p.type),
+        `${map.id}: outskirts scatter stage ${p.stage} placed non-natural ${p.type}`
+      );
+
+      const pt = map.worldToTile(p.x, p.z);
+      const idx = pt.tz * MAP_SIZE + pt.tx;
+      assert.equal(
+        sceneTiles.has(idx),
+        false,
+        `${map.id}: ${p.type} scattered inside scene footprint at (${pt.tx},${pt.tz})`
+      );
+      assert.equal(linkCoreMask[idx], 0, `${map.id}: ${p.type} scattered onto linkCoreMask at (${pt.tx},${pt.tz})`);
+      if (lanesMask) {
+        assert.equal(lanesMask[idx], 0, `${map.id}: ${p.type} scattered onto tactical lane at (${pt.tx},${pt.tz})`);
+      }
+      for (const d of map.urbanDistricts) {
+        assert.ok(
+          Math.hypot(pt.tx - d.cx, pt.tz - d.cz) > d.radius + 2 - 1e-6,
+          `${map.id}: ${p.type} scattered inside district ${d.label} footprint at (${pt.tx},${pt.tz})`
+        );
+      }
+
+      const z = getZoneAt(map.zones, pt.tx, pt.tz);
+      if (z !== null) {
+        assert.ok(
+          ALLOWED_ZONES_BY_PROP[p.type].has(z),
+          `${map.id}: ${p.type} scattered in disallowed land-use zone "${z}" at (${pt.tx},${pt.tz})`
+        );
+      }
+    }
+    assert.ok(
+      naturalScatterCount > 20,
+      `${map.id}: expected natural terrain-filtered scatter, got ${naturalScatterCount}`
+    );
+
+    // Verify skyDrones now reside over urbanDistricts rather than outskirts
+    const skyDrones = map.props.filter((p) => p.type === 'skyDrone');
+    for (const sd of skyDrones) {
+      const pt = map.worldToTile(sd.x, sd.z);
+      const inDist = map.urbanDistricts.some((d) => Math.hypot(pt.tx - d.cx, pt.tz - d.cz) <= d.radius + 2);
+      assert.ok(inDist, `${map.id}: skyDrone at (${pt.tx},${pt.tz}) must stay over urbanDistricts`);
+    }
   }
 });
