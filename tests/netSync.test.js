@@ -524,7 +524,8 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
   assert.ok(SUPPORTED_COMMAND_LIST.includes('setDirective'));
   assert.ok(SUPPORTED_COMMAND_LIST.includes('chooseDoctrine'));
   assert.ok(SUPPORTED_COMMAND_LIST.includes('tradeMarket'));
-  assert.equal(HUD2_LENSES.length, 4);
+  assert.equal(HUD2_LENSES.length, 5);
+  assert.ok(HUD2_LENSES.includes('transit'), 'HUD2_LENSES must include transit lens');
 
   const simA = new Simulation({
     mapId: 'neon_undercity',

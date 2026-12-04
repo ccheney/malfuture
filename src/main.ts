@@ -672,6 +672,9 @@ async function main(): Promise<void> {
   let sectorNewsHeadline = '';
   let lastTickerRefreshSec = -999;
   let tickerFetchInFlight = false;
+  let lastDestroyedBridgeCount = 0;
+  let lastTickerDisaster = '';
+  let lastCapturedRelics = 0;
 
   const btnVoicePtt = document.getElementById('btn-voice-ptt');
   const syncVoiceBtnUi = () => {
@@ -1439,6 +1442,9 @@ async function main(): Promise<void> {
     lastCataclysmMusic = false;
     sectorNewsHeadline = '';
     lastTickerRefreshSec = -999;
+    lastDestroyedBridgeCount = 0;
+    lastTickerDisaster = '';
+    lastCapturedRelics = 0;
     uiState.selectedMapObject = null;
     uiState.hoveredMapObject = null;
     if (!opts.startPaused) {
@@ -4012,6 +4018,9 @@ async function main(): Promise<void> {
       disableRtGi: !relief.allowRtGi,
       shadowSkip: relief.shadowCadence,
       trimAmbientFx: relief.level > 0,
+      signageIntervalMs: relief.signageIntervalMs,
+      maxEnvLights: relief.maxEnvLights,
+      enableWetCurbSsr: relief.enableWetCurbSsr,
     });
 
     syncCanvasSize();
@@ -4245,7 +4254,28 @@ async function main(): Promise<void> {
       };
       const alpha = uiState.paused ? 1 : clamp(accumulator / SIM_DT, 0, 1);
 
-      if (!uiState.paused && timeSec - lastTickerRefreshSec >= 22) {
+      const destroyedBridgesNow = (sim.worldMechanics?.bridges || []).filter(
+        (b) => b && b.state === 'destroyed'
+      ).length;
+      const disasterNow = String(
+        (sim.disasters as { activeDisaster?: { type?: string } | null } | undefined)?.activeDisaster?.type ?? ''
+      );
+      const relicsNow = (sim.relics?.relics || []).filter(
+        (r) => r && r.socketTeam != null && Number(r.socketTeam) >= 0
+      ).length;
+      const hasBreakingEvent =
+        destroyedBridgesNow !== lastDestroyedBridgeCount ||
+        disasterNow !== lastTickerDisaster ||
+        relicsNow !== lastCapturedRelics;
+      if (hasBreakingEvent) {
+        lastDestroyedBridgeCount = destroyedBridgesNow;
+        lastTickerDisaster = disasterNow;
+        lastCapturedRelics = relicsNow;
+      }
+      if (
+        !uiState.paused &&
+        ((hasBreakingEvent && timeSec - lastTickerRefreshSec >= 6) || timeSec - lastTickerRefreshSec >= 22)
+      ) {
         refreshSectorNewsTicker(sim, timeSec);
       }
       if (renderer) {

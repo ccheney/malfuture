@@ -616,9 +616,64 @@ export const cityAmbientMethods = {
         } else if (straightTx >= 0) {
           chosenTx = straightTx;
           chosenTz = straightTz;
-        } else if (backTx >= 0) {
-          chosenTx = backTx;
-          chosenTz = backTz;
+        } else {
+          // Check Sector Edge Blast Portals: wrap dead-end border commuters seamlessly to another portal
+          const edgePortals = (this.map as { edgePortals?: Array<{ tx?: number; tz?: number }> } | undefined)
+            ?.edgePortals;
+          let wrapped = false;
+          if (Array.isArray(edgePortals) && edgePortals.length >= 2) {
+            let curPortalIdx = -1;
+            for (let p = 0; p < edgePortals.length; p++) {
+              const ep = edgePortals[p];
+              if (
+                ep &&
+                typeof ep.tx === 'number' &&
+                typeof ep.tz === 'number' &&
+                (ep.tx - curTx) * (ep.tx - curTx) + (ep.tz - curTz) * (ep.tz - curTz) <= 12.25
+              ) {
+                curPortalIdx = p;
+                break;
+              }
+            }
+            if (curPortalIdx >= 0) {
+              let destIdx = rng.int(0, edgePortals.length - 1);
+              if (destIdx === curPortalIdx) destIdx = (destIdx + 1) % edgePortals.length;
+              const dest = edgePortals[destIdx];
+              if (dest && typeof dest.tx === 'number' && typeof dest.tz === 'number') {
+                let ntx = dest.tx;
+                let ntz = dest.tz;
+                for (let d = 0; d < 4; d++) {
+                  const candX = dest.tx + CARDINAL_DIRS[d][0];
+                  const candZ = dest.tz + CARDINAL_DIRS[d][1];
+                  if (isAsphalt(candX, candZ)) {
+                    ntx = candX;
+                    ntz = candZ;
+                    break;
+                  }
+                }
+                car.tx = dest.tx;
+                car.tz = dest.tz;
+                car.nextTx = ntx;
+                car.nextTz = ntz;
+                car.x = clamp((dest.tx + 0.5) * TILE_SIZE, 2.0, WORLD_SIZE - 2.0);
+                car.z = clamp((dest.tz + 0.5) * TILE_SIZE, 2.0, WORLD_SIZE - 2.0);
+                car.y = this.map.getHeightAtWorld(car.x, car.z);
+                car.yaw = Math.atan2(ntx - dest.tx, ntz - dest.tz);
+                wrapped = true;
+              }
+            }
+          }
+          if (!wrapped) {
+            if (backTx >= 0) {
+              chosenTx = backTx;
+              chosenTz = backTz;
+            }
+            car.tx = curTx;
+            car.tz = curTz;
+            car.nextTx = chosenTx;
+            car.nextTz = chosenTz;
+          }
+          continue;
         }
 
         car.tx = curTx;

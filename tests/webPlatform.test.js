@@ -240,9 +240,11 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
 
   const geoRes = JSON.parse(await registered.get('get_sector_geography').tool.execute({}));
   assert.equal(geoRes.ok, true);
-  assert.ok(Array.isArray(geoRes.urbanDistricts) && Array.isArray(geoRes.bridges));
+  assert.ok(Array.isArray(geoRes.urbanDistricts) && geoRes.urbanDistricts.length > 0 && Array.isArray(geoRes.bridges));
+  assert.ok(geoRes.urbanDistricts[0].x > 0 && geoRes.urbanDistricts[0].z > 0 && geoRes.urbanDistricts[0].radius > 0);
   assert.ok(Array.isArray(geoRes.tunnels) && Array.isArray(geoRes.edgePortals));
-  assert.ok(Array.isArray(geoRes.vignettes) && geoRes.hazards);
+  assert.ok(Array.isArray(geoRes.vignettes) && geoRes.vignettes.length > 0 && geoRes.hazards);
+  assert.ok(geoRes.vignettes[0].x > 0 && geoRes.vignettes[0].z > 0);
   assert.equal(registered.get('sell_building').tool.annotations?.consequentialHint, true);
   assert.equal(registered.get('trigger_superweapon').tool.annotations?.consequentialHint, true);
   assert.equal(registered.get('surrender').tool.annotations?.consequentialHint, true);

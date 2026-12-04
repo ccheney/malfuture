@@ -1572,19 +1572,22 @@ export class WebMcpBridge {
         };
 
         const urbanDistricts = (Array.isArray(map.urbanDistricts) ? map.urbanDistricts : []).map((d, idx) => {
-          const tx = Number(d.tx ?? 0);
-          const tz = Number(d.tz ?? 0);
-          const tw = Number(d.w ?? d.width ?? 0);
-          const th = Number(d.h ?? d.height ?? 0);
-          const x = toWorldCoord(tx + tw * 0.5 - 0.5, d.x ?? d.wx);
-          const z = toWorldCoord(tz + th * 0.5 - 0.5, d.z ?? d.wz);
+          const rec = d as unknown as Record<string, unknown>;
+          const tx = Number(rec.cx ?? rec.tx ?? 0);
+          const tz = Number(rec.cz ?? rec.tz ?? 0);
+          const tw = Number(rec.w ?? rec.width ?? 0);
+          const th = Number(rec.h ?? rec.height ?? 0);
+          const x = toWorldCoord(tw > 0 ? tx + tw * 0.5 - 0.5 : tx, rec.x ?? rec.wx);
+          const z = toWorldCoord(th > 0 ? tz + th * 0.5 - 0.5 : tz, rec.z ?? rec.wz);
+          const rawRadius = Number(rec.radius ?? 0);
+          const radius = rawRadius > 0 ? round1(rawRadius * TILE_SIZE) : round1(Math.max(tw, th) * TILE_SIZE * 0.5);
           return {
-            id: d.id ?? `district_${idx}`,
-            name: d.name ?? d.label ?? `District ${idx + 1}`,
-            archetype: d.archetype ?? d.kind ?? d.type ?? 'commercial',
+            id: (rec.id as string) ?? `district_${idx}`,
+            name: (rec.name as string) ?? (rec.label as string) ?? `District ${idx + 1}`,
+            archetype: (rec.archetype as string) ?? (rec.kind as string) ?? (rec.type as string) ?? 'commercial',
             x,
             z,
-            radius: round1(Number(d.radius ?? Math.max(tw, th) * TILE_SIZE * 0.5)),
+            radius,
             explored: isWorldExplored(x, z),
           };
         });
@@ -1596,31 +1599,78 @@ export class WebMcpBridge {
           const b = br as Record<string, unknown>;
           const x = toWorldCoord(b.tx, b.x ?? b.wx);
           const z = toWorldCoord(b.tz, b.z ?? b.wz);
+          const explored = isWorldExplored(x, z);
+          const rawState = b.state ?? ((b.hp as number | undefined) === 0 ? 'destroyed' : 'intact');
           return {
             id: b.id ?? `bridge_${idx}`,
             name: b.name ?? b.label ?? 'Highway Span',
-            state: b.state ?? ((b.hp as number | undefined) === 0 ? 'destroyed' : 'intact'),
+            state: explored ? rawState : 'unknown',
             x,
             z,
-            x1: typeof b.x1 === 'number' ? round1(b.x1) : undefined,
-            z1: typeof b.z1 === 'number' ? round1(b.z1) : undefined,
-            x2: typeof b.x2 === 'number' ? round1(b.x2) : undefined,
-            z2: typeof b.z2 === 'number' ? round1(b.z2) : undefined,
-            explored: isWorldExplored(x, z),
+            x1:
+              typeof b.x1 === 'number'
+                ? round1(b.x1)
+                : typeof b.ax === 'number'
+                  ? round1((b.ax + 0.5) * TILE_SIZE)
+                  : undefined,
+            z1:
+              typeof b.z1 === 'number'
+                ? round1(b.z1)
+                : typeof b.az === 'number'
+                  ? round1((b.az + 0.5) * TILE_SIZE)
+                  : undefined,
+            x2:
+              typeof b.x2 === 'number'
+                ? round1(b.x2)
+                : typeof b.bx === 'number'
+                  ? round1((b.bx + 0.5) * TILE_SIZE)
+                  : undefined,
+            z2:
+              typeof b.z2 === 'number'
+                ? round1(b.z2)
+                : typeof b.bz === 'number'
+                  ? round1((b.bz + 0.5) * TILE_SIZE)
+                  : undefined,
+            yaw: typeof b.yaw === 'number' && Number.isFinite(b.yaw) ? round1(b.yaw) : undefined,
+            explored,
           };
         });
 
         const tunnels = (Array.isArray(map.tunnels) ? map.tunnels : []).map((tn, idx) => {
-          const x = toWorldCoord(tn.tx, tn.x ?? tn.wx ?? tn.x1);
-          const z = toWorldCoord(tn.tz, tn.z ?? tn.wz ?? tn.z1);
+          const tRec = tn as unknown as Record<string, unknown>;
+          const x = toWorldCoord(tRec.tx ?? tRec.cx, tRec.x ?? tRec.wx ?? tRec.x1);
+          const z = toWorldCoord(tRec.tz ?? tRec.cz, tRec.z ?? tRec.wz ?? tRec.z1);
           return {
-            id: tn.id ?? `tunnel_${idx}`,
-            name: tn.name ?? tn.label ?? 'Sub-Arterial Tunnel',
-            kind: tn.kind ?? tn.type ?? 'tunnel',
+            id: tRec.id ?? `tunnel_${idx}`,
+            name: tRec.name ?? tRec.label ?? 'Sub-Arterial Tunnel',
+            kind: tRec.kind ?? tRec.type ?? 'tunnel',
             x,
             z,
-            x2: typeof tn.x2 === 'number' ? round1(tn.x2) : undefined,
-            z2: typeof tn.z2 === 'number' ? round1(tn.z2) : undefined,
+            x1:
+              typeof tRec.x1 === 'number'
+                ? round1(tRec.x1)
+                : typeof tRec.ax === 'number'
+                  ? round1((tRec.ax + 0.5) * TILE_SIZE)
+                  : undefined,
+            z1:
+              typeof tRec.z1 === 'number'
+                ? round1(tRec.z1)
+                : typeof tRec.az === 'number'
+                  ? round1((tRec.az + 0.5) * TILE_SIZE)
+                  : undefined,
+            x2:
+              typeof tRec.x2 === 'number'
+                ? round1(tRec.x2)
+                : typeof tRec.bx === 'number'
+                  ? round1((tRec.bx + 0.5) * TILE_SIZE)
+                  : undefined,
+            z2:
+              typeof tRec.z2 === 'number'
+                ? round1(tRec.z2)
+                : typeof tRec.bz === 'number'
+                  ? round1((tRec.bz + 0.5) * TILE_SIZE)
+                  : undefined,
+            yaw: typeof tRec.yaw === 'number' && Number.isFinite(tRec.yaw) ? round1(tRec.yaw) : undefined,
             explored: isWorldExplored(x, z),
           };
         });
@@ -1639,14 +1689,16 @@ export class WebMcpBridge {
         });
 
         const vignettes = (Array.isArray(map.vignettes) ? map.vignettes : []).map((vg, idx) => {
-          const x = toWorldCoord(vg.tx, vg.x ?? vg.wx);
-          const z = toWorldCoord(vg.tz, vg.z ?? vg.wz);
+          const vRec = vg as unknown as Record<string, unknown>;
+          const x = toWorldCoord(vRec.tx, vRec.x ?? vRec.cx ?? vRec.wx);
+          const z = toWorldCoord(vRec.tz, vRec.z ?? vRec.cz ?? vRec.wz);
           return {
-            id: vg.id ?? `vignette_${idx}`,
-            name: vg.name ?? vg.label ?? vg.kind ?? 'Sector Landmark',
-            kind: vg.kind ?? vg.type ?? 'vignette',
+            id: vRec.id ?? `vignette_${idx}`,
+            name: vRec.name ?? vRec.label ?? vRec.kind ?? 'Sector Landmark',
+            kind: vRec.kind ?? vRec.type ?? 'vignette',
             x,
             z,
+            yaw: typeof vRec.yaw === 'number' && Number.isFinite(vRec.yaw) ? round1(vRec.yaw) : undefined,
             explored: isWorldExplored(x, z),
           };
         });
@@ -1660,13 +1712,15 @@ export class WebMcpBridge {
             const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
             const x = toWorldCoord(rec.tx, rec.x ?? rec.wx);
             const z = toWorldCoord(rec.tz, rec.z ?? rec.wz);
+            const explored = isWorldExplored(x, z);
+            const isActive = rec.active !== false && rec.triggered !== true && rec.collapsed !== true;
             return {
               id: rec.id ?? `${kind}_${idx}`,
               kind,
               x,
               z,
-              active: rec.active !== false && rec.triggered !== true && rec.collapsed !== true,
-              explored: isWorldExplored(x, z),
+              active: explored ? isActive : false,
+              explored,
             };
           });
 

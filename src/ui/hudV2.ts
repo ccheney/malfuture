@@ -22,9 +22,15 @@ import {
   refreshActiveTooltip,
 } from './popoverHelpers.js';
 
-export type Hud2Lens = 'standard' | 'economy' | 'threat' | 'power';
+export type Hud2Lens = 'standard' | 'economy' | 'threat' | 'power' | 'transit';
 
-export const HUD2_LENSES: readonly Hud2Lens[] = Object.freeze(['standard', 'economy', 'threat', 'power'] as const);
+export const HUD2_LENSES: readonly Hud2Lens[] = Object.freeze([
+  'standard',
+  'economy',
+  'threat',
+  'power',
+  'transit',
+] as const);
 
 export interface HudV2Callbacks extends Omit<HudCallbacks, 'onSpringSleeper' | 'onTriggerLockdown'> {
   onSpringSleeper?: (ids: number | number[], allIds?: number[]) => void;
@@ -75,6 +81,7 @@ const LENS_META: ReadonlyArray<{ id: Hud2Lens; short: string; label: string }> =
   { id: 'economy', short: 'ECO', label: 'Economy Lens — Vitrix Reefs, Relays, Caches & Harvesters' },
   { id: 'threat', short: 'THR', label: 'Threat Lens — Enemy Heat, Towers, Sleepers & Alerts' },
   { id: 'power', short: 'PWR', label: 'Power & Adjacency Lens — Power Grid, Geo-Vents & Brownouts' },
+  { id: 'transit', short: 'TRN', label: 'District & Transit Lens — Districts, Bridges, Tunnels & Edge Portals' },
 ]);
 
 interface DirectiveMeta {
@@ -646,6 +653,94 @@ export function renderMinimapLensOverlay(
       ctx.closePath();
       ctx.fill();
       ctx.globalAlpha = 1;
+    }
+  } else if (lens === 'transit') {
+    ctx.fillStyle = 'rgba(6, 12, 22, 0.26)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Explored urban district boundaries + callouts
+    const districts = Array.isArray(sim.map?.urbanDistricts) ? sim.map.urbanDistricts : [];
+    ctx.save();
+    ctx.font = '600 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < districts.length; i++) {
+      const d = districts[i];
+      if (!d) continue;
+      const wx = ((d.cx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = ((d.cz ?? 0) + 0.5) * TILE_SIZE;
+      if (!_isTileExplored(fog, wx, wz)) continue;
+      const px = wx * scaleX;
+      const py = wz * scaleY;
+      const radPx = Math.max(6, Number(d.radius ?? 14) * TILE_SIZE * scaleX);
+      const isInd = d.kind === 'industrial_hub';
+      const isBio = d.kind === 'bio_civic';
+      ctx.fillStyle = isInd
+        ? 'rgba(255, 168, 56, 0.10)'
+        : isBio
+          ? 'rgba(102, 242, 168, 0.10)'
+          : 'rgba(44, 246, 255, 0.10)';
+      ctx.strokeStyle = isInd
+        ? 'rgba(255, 168, 56, 0.55)'
+        : isBio
+          ? 'rgba(102, 242, 168, 0.55)'
+          : 'rgba(44, 246, 255, 0.55)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(px, py, radPx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const rawLabel = String(d.label || d.id || `SEC-${i + 1}`).toUpperCase();
+      const shortLabel = rawLabel.length > 10 ? rawLabel.slice(0, 10) : rawLabel;
+      ctx.fillStyle = 'rgba(230, 248, 255, 0.9)';
+      ctx.fillText(shortLabel, px, py);
+    }
+    ctx.restore();
+
+    // State-coded bridge bars (cyan intact, violet holo, red destroyed)
+    const bridges = sim.worldMechanics?.bridges || sim.bridges || sim.map?.bridges || [];
+    for (let i = 0; i < bridges.length; i++) {
+      const br = bridges[i];
+      if (!br) continue;
+      const pos = _entityPos(br);
+      if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      ctx.strokeStyle = br.state === 'destroyed' ? '#ff3b5c' : br.state === 'holo' ? '#c842ff' : '#3ce8ff';
+      ctx.lineWidth = 2.6;
+      const yaw = Number.isFinite(br.yaw) ? Number(br.yaw) : br.axis === 'x' ? Math.PI * 0.5 : 0;
+      const halfSpan = Math.max(4, Number(br.length ?? 6) * TILE_SIZE * scaleX * 0.48);
+      const dx = Math.sin(yaw) * halfSpan;
+      const dy = Math.cos(yaw) * halfSpan;
+      ctx.beginPath();
+      ctx.moveTo(px - dx, py - dy);
+      ctx.lineTo(px + dx, py + dy);
+      ctx.stroke();
+    }
+
+    // Tunnel & edge portal beacon rings
+    const tunnels = Array.isArray(sim.map?.tunnels) ? sim.map.tunnels : [];
+    for (let i = 0; i < tunnels.length; i++) {
+      const tn = tunnels[i];
+      const pos = _entityPos(tn);
+      if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+      ctx.strokeStyle = '#f5b93b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(pos.wx * scaleX, pos.wz * scaleY, 4.2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const edgePortals = Array.isArray(sim.map?.edgePortals) ? sim.map.edgePortals : [];
+    for (let i = 0; i < edgePortals.length; i++) {
+      const ep = edgePortals[i];
+      const pos = _entityPos(ep);
+      if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+      ctx.strokeStyle = '#c842ff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(pos.wx * scaleX, pos.wz * scaleY, 4.8, 0, Math.PI * 2);
+      ctx.stroke();
     }
   }
 

@@ -81,6 +81,10 @@ export interface SignageState {
   hasSuperweaponBuilding?: boolean;
   activeEdict?: string | null;
   economyHistory?: number[];
+  bridgesDestroyed?: number;
+  bridgesHolo?: number;
+  nextGeoEruptionSec?: number | null;
+  cryoBreachCount?: number;
 }
 
 export interface SignageTileDescriptor {
@@ -497,6 +501,33 @@ export function extractSignageStateFromSim(
   const localSummary = teamSummaries[localTeam] || teamSummaries[0] || null;
   const localTeamObj = teams[localTeam] || teams[0] || null;
 
+  const wmBridges = Array.isArray(sim?.worldMechanics?.bridges) ? sim.worldMechanics.bridges : [];
+  let bridgesDestroyed = 0;
+  let bridgesHolo = 0;
+  for (let i = 0; i < wmBridges.length; i++) {
+    const br = wmBridges[i];
+    if (!br) continue;
+    if (br.state === 'destroyed') bridgesDestroyed++;
+    else if (br.state === 'holo') bridgesHolo++;
+  }
+
+  const geoVents = Array.isArray(sim?.hazards?.geoVents) ? sim.hazards.geoVents : [];
+  let nextGeoEruptionSec: number | null = null;
+  for (let i = 0; i < geoVents.length; i++) {
+    const gv = geoVents[i];
+    if (!gv || gv.suppressed || (typeof gv.tappedByTeam === 'number' && gv.tappedByTeam >= 0)) continue;
+    if (typeof gv.eruptionTimer === 'number' && Number.isFinite(gv.eruptionTimer) && gv.eruptionTimer >= 0) {
+      if (nextGeoEruptionSec === null || gv.eruptionTimer < nextGeoEruptionSec) {
+        nextGeoEruptionSec = gv.eruptionTimer;
+      }
+    }
+  }
+  const cryoLeaks = Array.isArray(sim?.hazards?.cryoLeaks) ? sim.hazards.cryoLeaks : [];
+  let cryoBreachCount = 0;
+  for (let i = 0; i < cryoLeaks.length; i++) {
+    if (cryoLeaks[i] && !cryoLeaks[i].suppressed) cryoBreachCount++;
+  }
+
   return {
     time: Number.isFinite(timeSec) ? timeSec : (sim?.time ?? 0),
     disasterReentry,
@@ -538,6 +569,10 @@ export function extractSignageStateFromSim(
       )
     ),
     activeEdict: localSummary?.activeEdict ?? null,
+    bridgesDestroyed,
+    bridgesHolo,
+    nextGeoEruptionSec,
+    cryoBreachCount,
   };
 }
 
@@ -759,6 +794,7 @@ export class HtmlSignageAtlas {
   private _paintPending: boolean;
   private _atlasEl: HTMLDivElement | null;
   private _tileEls: SignageTileRefs[];
+  private _pendingDirtySlots: Set<number>;
   private _boundOnPaint: (() => void) | null;
   private _fallbackCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _fallbackCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
@@ -801,6 +837,7 @@ export class HtmlSignageAtlas {
     this._atlasEl = null;
     this._tileEls = [];
     this.slotSignatures = new Array<string>(SIGNAGE_SLOTS.length).fill('');
+    this._pendingDirtySlots = new Set<number>();
     this._boundOnPaint = null;
 
     this._fallbackCanvas = null;
@@ -841,11 +878,28 @@ export class HtmlSignageAtlas {
     this._texHeight = targetH;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const glExt = gl as WebGL2RenderingContext & {
+      getExtension?: (name: string) => {
+        TEXTURE_MAX_ANISOTROPY_EXT: number;
+        MAX_TEXTURE_MAX_ANISOTROPY_EXT: number;
+      } | null;
+      getParameter?: (pname: number) => number;
+    };
+    const anisoExt =
+      glExt.getExtension?.('EXT_texture_filter_anisotropic') ||
+      glExt.getExtension?.('WEBKIT_EXT_texture_filter_anisotropic');
+    if (anisoExt && typeof glExt.getParameter === 'function') {
+      const maxAniso = glExt.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+      if (Number.isFinite(maxAniso) && maxAniso >= 2) {
+        gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxAniso));
+      }
+    }
     if (typeof gl.generateMipmap === 'function') {
       gl.generateMipmap(gl.TEXTURE_2D);
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
     this.slotSignatures.fill('');
+    this._pendingDirtySlots.clear();
   }
 
   private _createSlotSvg(
@@ -1004,8 +1058,29 @@ export class HtmlSignageAtlas {
           if (!this.texture || !this._atlasEl || this.gl.isContextLost?.()) return;
           try {
             this._ensureTextureSize(true);
+            const drawableGl = this.gl as DrawableWebGL2Context;
             this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
-            (this.gl as DrawableWebGL2Context).texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, 0, 0, this._atlasEl);
+            const dirtyIds = Array.from(this._pendingDirtySlots);
+            this._pendingDirtySlots.clear();
+            let subUploaded = false;
+            if (dirtyIds.length > 0 && dirtyIds.length < SIGNAGE_SLOTS.length) {
+              try {
+                for (let k = 0; k < dirtyIds.length; k++) {
+                  const idx = dirtyIds[k];
+                  const slot = SIGNAGE_SLOTS[idx];
+                  const tile = this._tileEls[idx];
+                  if (slot && tile?.el) {
+                    drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, slot.x, slot.y, tile.el);
+                  }
+                }
+                subUploaded = true;
+              } catch {
+                subUploaded = false;
+              }
+            }
+            if (!subUploaded) {
+              drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, 0, 0, this._atlasEl);
+            }
             if (typeof this.gl.generateMipmap === 'function') {
               this.gl.generateMipmap(this.gl.TEXTURE_2D);
             }
@@ -1073,7 +1148,11 @@ export class HtmlSignageAtlas {
       prev.localLowPower !== next.localLowPower ||
       prev.localSuperweaponCharge !== next.localSuperweaponCharge ||
       prev.localSuperweaponReady !== next.localSuperweaponReady ||
-      prev.activeEdict !== next.activeEdict
+      prev.activeEdict !== next.activeEdict ||
+      prev.bridgesDestroyed !== next.bridgesDestroyed ||
+      prev.bridgesHolo !== next.bridgesHolo ||
+      prev.cryoBreachCount !== next.cryoBreachCount ||
+      Math.ceil(prev.nextGeoEruptionSec ?? -1) !== Math.ceil(next.nextGeoEruptionSec ?? -1)
     ) {
       return true;
     }
@@ -1383,12 +1462,34 @@ export class HtmlSignageAtlas {
         svgAlert: lowPwr,
       },
       {
-        kicker: 'REACTOR',
-        title: acid ? 'HAZARD' : 'HIGH V',
-        sub: 'FUEL & POWER',
-        border: '#ffaa38',
+        kicker:
+          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
+            ? 'GEOTHERMAL VENT'
+            : (st.cryoBreachCount ?? 0) > 0
+              ? 'CRYO PIPELINE'
+              : 'REACTOR',
+        title:
+          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
+            ? `ERUPTION ${Math.max(1, Math.ceil(st.nextGeoEruptionSec))}S`
+            : (st.cryoBreachCount ?? 0) > 0
+              ? '-184°C BREACH'
+              : acid
+                ? 'HAZARD'
+                : 'HIGH V',
+        sub:
+          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
+            ? 'SEISMIC PRESSURE HIGH'
+            : (st.cryoBreachCount ?? 0) > 0
+              ? 'CRYOGENIC SLIP ZONE'
+              : 'FUEL & POWER',
+        border:
+          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10
+            ? '#ff3850'
+            : (st.cryoBreachCount ?? 0) > 0
+              ? '#3ce8ff'
+              : '#ffaa38',
         accent: '#ff4444',
-        alert: reentry || acid,
+        alert: reentry || acid || (st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10),
         ion,
       },
       {
@@ -1442,11 +1543,18 @@ export class HtmlSignageAtlas {
       // 16..19: Wave 6 Infrastructure
       {
         kicker: 'EXPRESSWAY // RT-04',
-        title: reentry ? 'LOCKDOWN ACTIVE' : 'HEAVY FREIGHT LANE',
-        sub: 'ARTERIAL TRANSIT CORRIDOR',
-        border: reentry ? '#ff3850' : '#2eeeff',
+        title: reentry
+          ? 'LOCKDOWN ACTIVE'
+          : (st.bridgesDestroyed ?? 0) > 0
+            ? '✕ BRIDGE OUT // REROUTE'
+            : (st.bridgesHolo ?? 0) > 0
+              ? '◈ HOLO-SPAN ACTIVE'
+              : 'HEAVY FREIGHT LANE ▼ ▼',
+        sub: (st.bridgesDestroyed ?? 0) > 0 ? 'ENGINEER REPAIR NEEDED' : 'ARTERIAL TRANSIT CORRIDOR',
+        border:
+          reentry || (st.bridgesDestroyed ?? 0) > 0 ? '#ff3850' : (st.bridgesHolo ?? 0) > 0 ? '#c842ff' : '#2eeeff',
         accent: '#ffd666',
-        alert: reentry,
+        alert: reentry || (st.bridgesDestroyed ?? 0) > 0,
         ion,
       },
       {
@@ -1558,6 +1666,7 @@ export class HtmlSignageAtlas {
       const sig = this._computeSlotSignature(i, d);
       if (this.slotSignatures[i] === sig) continue;
       this.slotSignatures[i] = sig;
+      this._pendingDirtySlots.add(i);
       dirtyCount++;
 
       refs.el.className = `sg-tile sg-${slot.kind}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}`;

@@ -2376,6 +2376,42 @@ export class ExpansionRenderer {
             }
           }
         }
+      } else if (
+        br.state === 'destroyed' &&
+        inBounds(bwx, bwz, lenWorld * 0.65 + 8.0) &&
+        this._isExplored(sim, bwx, bwz)
+      ) {
+        const yaw = Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
+        const dx = Math.sin(yaw);
+        const dz = Math.cos(yaw);
+        const px = Math.cos(yaw);
+        const pz = -Math.sin(yaw);
+        const deckY = br.y ?? 0.22;
+        for (const endSide of [-1, 1]) {
+          const baseOff = endSide * (lenWorld * 0.5 - 1.2);
+          for (const side of [-1, 1]) {
+            const sx = bwx + dx * baseOff + px * side * 2.1;
+            const sz = bwz + dz * baseOff + pz * side * 2.1;
+            const sway = Math.sin(time * 4.5 + i + side * 1.4 + endSide) * 0.28;
+            const ex = sx - dx * endSide * 2.4 + px * sway;
+            const ez = sz - dz * endSide * 2.4 + pz * sway;
+            const arcFlicker = Math.sin(time * 16.0 + i * 3.1 + endSide * 2.2) > 0.35;
+            this._pushBeamRibbon(
+              sx,
+              deckY + 1.05,
+              sz,
+              ex,
+              Math.max(0.05, deckY - 0.12),
+              ez,
+              0.045,
+              camera,
+              arcFlicker ? PALETTE.vitrix.voltaicCore : PALETTE.metal.gunmetal,
+              arcFlicker ? 2.1 : 0.2,
+              arcFlicker ? 0.92 : 0.72,
+              0
+            );
+          }
+        }
       }
 
       const kx = br.kioskX ?? (br.kioskTx !== undefined ? (br.kioskTx + 0.5) * TILE_SIZE : null);

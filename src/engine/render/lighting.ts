@@ -483,9 +483,22 @@ export const lightingMethods = {
         : 14;
 
     cityPropLights.sort((a, b) => a.d2 - b.d2);
+    const minEnvLightDist2 = 8.0 * 8.0;
+    const acceptedEnvLights: Array<{ x: number; z: number }> = [];
     let envLightsAdded = 0;
     for (let i = 0; i < cityPropLights.length && envLightsAdded < maxEnvLights && count < MAX_POINT_LIGHTS - 4; i++) {
       const cl = cityPropLights[i];
+      let tooClose = false;
+      for (let j = 0; j < acceptedEnvLights.length; j++) {
+        const dx = cl.x - acceptedEnvLights[j].x;
+        const dz = cl.z - acceptedEnvLights[j].z;
+        if (dx * dx + dz * dz < minEnvLightDist2) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+      acceptedEnvLights.push({ x: cl.x, z: cl.z });
       pushLight(cl.x, cl.y, cl.z, cl.rad, cl.r, cl.g, cl.b, cl.intensity * nightBoost);
       envLightsAdded++;
     }

@@ -570,6 +570,7 @@ export interface RenderMapLike {
   getHeightAtWorld?: (wx: number, wz: number) => number;
   worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
   geoVents?: Array<Record<string, any>>;
+  bridges?: Array<Record<string, any>>;
   tunnels?: Array<Record<string, any>>;
   edgePortals?: Array<Record<string, any>>;
   ambientEmitters?: Array<Record<string, any>>;
@@ -2014,16 +2015,58 @@ export const programsAndBuffersMethods = {
       splat(p.x ?? 0, p.z ?? 0, r, g, b, weight);
     }
 
-    // 2. Subtle neutral crystal seep & acid glows from static map terrain/nodes
+    // 2. Subtle neutral crystal seep, acid, highway arteries, bridge/tunnel portals & flare glow
     const mapTiles = map?.width || map?.size || this.mapSize || MAP_SIZE;
     if (map?.biomes && map.biomes.length >= mapTiles * mapTiles) {
       const biomes = map.biomes;
       for (let tz = 0; tz < mapTiles; tz++) {
         for (let tx = 0; tx < mapTiles; tx++) {
-          if (biomes[tz * mapTiles + tx] === 4) {
+          const b = biomes[tz * mapTiles + tx];
+          if (b === 4) {
             splat((tx + 0.5) * TILE_SIZE, (tz + 0.5) * TILE_SIZE, 0.38, 0.88, 0.32, 0.14);
+          } else if (b === 2 && ((tx + tz) & 1) === 0) {
+            splat((tx + 0.5) * TILE_SIZE, (tz + 0.5) * TILE_SIZE, 1.0, 0.72, 0.28, 0.065);
           }
         }
+      }
+    }
+    const bridges = Array.isArray(map?.bridges) ? map.bridges : [];
+    for (let i = 0; i < bridges.length; i++) {
+      const br = bridges[i] as Record<string, unknown> | null | undefined;
+      if (!br) continue;
+      const bx = typeof br.x === 'number' ? br.x : typeof br.tx === 'number' ? (br.tx + 0.5) * TILE_SIZE : undefined;
+      const bz = typeof br.z === 'number' ? br.z : typeof br.tz === 'number' ? (br.tz + 0.5) * TILE_SIZE : undefined;
+      if (bx !== undefined && bz !== undefined) {
+        splat(bx, bz, 0.28, 0.88, 1.0, 0.55);
+      }
+    }
+    const tunnels = Array.isArray(map?.tunnels) ? map.tunnels : [];
+    for (let i = 0; i < tunnels.length; i++) {
+      const tun = tunnels[i] as Record<string, unknown> | null | undefined;
+      if (!tun) continue;
+      if (typeof tun.ax === 'number' && typeof tun.az === 'number') {
+        splat((tun.ax + 0.5) * TILE_SIZE, (tun.az + 0.5) * TILE_SIZE, 1.0, 0.62, 0.22, 0.75);
+      }
+      if (typeof tun.bx === 'number' && typeof tun.bz === 'number') {
+        splat((tun.bx + 0.5) * TILE_SIZE, (tun.bz + 0.5) * TILE_SIZE, 1.0, 0.62, 0.22, 0.75);
+      }
+    }
+    const edgePortals = Array.isArray(map?.edgePortals) ? map.edgePortals : [];
+    for (let i = 0; i < edgePortals.length; i++) {
+      const ep = edgePortals[i] as Record<string, unknown> | null | undefined;
+      if (!ep) continue;
+      const ex = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : undefined;
+      const ez = typeof ep.z === 'number' ? ep.z : typeof ep.tz === 'number' ? (ep.tz + 0.5) * TILE_SIZE : undefined;
+      if (ex !== undefined && ez !== undefined) {
+        splat(ex, ez, 0.42, 0.86, 1.0, 0.8);
+      }
+    }
+    const ambientEmitters = Array.isArray(map?.ambientEmitters) ? map.ambientEmitters : [];
+    for (let i = 0; i < ambientEmitters.length; i++) {
+      const ae = ambientEmitters[i] as Record<string, unknown> | null | undefined;
+      if (!ae || typeof ae.x !== 'number' || typeof ae.z !== 'number') continue;
+      if (String(ae.kind || '').toLowerCase() === 'flare') {
+        splat(ae.x, ae.z, 1.0, 0.44, 0.14, 0.72);
       }
     }
     const seeps = map?.seepNodes || map?.seeps || [];

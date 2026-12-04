@@ -474,6 +474,113 @@ export const particlePoolMethods = {
           );
           ambientEmitted++;
         }
+
+        // Map ambientEmitters (flare stacks, steam/tunnel vents, harbor/waterfall mist, hologram motes)
+        const ambientEmitters = (
+          sim?.map as
+            | {
+                ambientEmitters?: Array<{
+                  x?: number;
+                  z?: number;
+                  kind?: string;
+                  intensity?: number;
+                }>;
+              }
+            | null
+            | undefined
+        )?.ambientEmitters;
+        if (Array.isArray(ambientEmitters) && ambientEmitters.length > 0 && ambientEmitted < 10) {
+          const aeStride = Math.max(1, Math.floor(ambientEmitters.length / 28));
+          const aePhase = Math.floor((sim?.time ?? 0) * 5) % aeStride;
+          for (let i = aePhase; i < ambientEmitters.length && ambientEmitted < 10; i += aeStride) {
+            const ae = ambientEmitters[i];
+            if (!ae || typeof ae.x !== 'number' || typeof ae.z !== 'number') continue;
+            if (ae.x < cMinX || ae.x > cMaxX || ae.z < cMinZ || ae.z > cMaxZ) continue;
+            if (!this._isWorldVisible(sim, ae.x, ae.z)) continue;
+            const inten = clamp(ae.intensity ?? 1.0, 0.3, 1.8);
+            if (this._randP() > clamp(0.32 * inten, 0.12, 0.65)) continue;
+            const gy = this.sampleTerrainHeight(ae.x, ae.z);
+            const kLower = String(ae.kind || 'steam').toLowerCase();
+            if (kLower.includes('flare')) {
+              const hot = this._randP() > 0.35;
+              this._emitPooledParticle(
+                'flare_ember',
+                ae.x + this._randRange(-0.22, 0.22),
+                gy + 4.6,
+                ae.z + this._randRange(-0.22, 0.22),
+                this._randRange(-0.75, 0.75),
+                this._randRange(2.2, 4.0),
+                this._randRange(-0.75, 0.75),
+                this._randRange(0.08, 0.15),
+                0.03,
+                this._randRange(0.7, 1.3),
+                -0.35,
+                0.9,
+                0.0,
+                this._randRange(0, 6.28),
+                this._randRange(-3.5, 3.5),
+                1.0,
+                hot ? 0.72 : 0.45,
+                hot ? 0.22 : 0.12,
+                2.2,
+                0.92,
+                1.0
+              );
+              ambientEmitted++;
+            } else if (kLower.includes('hologram')) {
+              this._emitPooledParticle(
+                'holo_mote',
+                ae.x + this._randRange(-0.5, 0.5),
+                gy + this._randRange(0.6, 1.8),
+                ae.z + this._randRange(-0.5, 0.5),
+                this._randRange(-0.22, 0.22),
+                this._randRange(0.5, 1.0),
+                this._randRange(-0.22, 0.22),
+                0.1,
+                0.04,
+                this._randRange(1.0, 1.6),
+                -0.15,
+                1.0,
+                0.0,
+                this._randRange(0, 6.28),
+                this._randRange(-2.0, 2.0),
+                0.24,
+                0.94,
+                1.0,
+                1.8,
+                0.72,
+                1.0
+              );
+              ambientEmitted++;
+            } else {
+              const isMist = kLower.includes('mist') || kLower.includes('waterfall');
+              this._emitPooledParticle(
+                'steam_wisp',
+                ae.x + this._randRange(-0.38, 0.38),
+                gy + 0.35,
+                ae.z + this._randRange(-0.38, 0.38),
+                this._randRange(-0.26, 0.26),
+                this._randRange(0.75, 1.45),
+                this._randRange(-0.26, 0.26),
+                isMist ? 0.36 : 0.28,
+                isMist ? 1.4 : 1.15,
+                this._randRange(1.3, 2.1),
+                -0.3,
+                1.0,
+                0.0,
+                this._randRange(0, 6.28),
+                this._randRange(-0.8, 0.8),
+                isMist ? 0.62 : 0.84,
+                isMist ? 0.94 : 0.9,
+                isMist ? 0.88 : 0.96,
+                isMist ? 0.25 : 0.14,
+                0.32,
+                1.0
+              );
+              ambientEmitted++;
+            }
+          }
+        }
       }
     } else {
       _ambientAccumByCtx.set(this, nextAmbientAccum);

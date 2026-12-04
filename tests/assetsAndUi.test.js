@@ -1101,11 +1101,19 @@ test('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config & Core Vault
 });
 
 test('Phase 5 Neon Atlas: HTML-in-Canvas 2048x2048 slots, callsign sanitization, building signage mounts & AI sector ticker', async () => {
-  const { sanitizeCallsignForSignage, getHqSlotIndex, SIGNAGE_ATLAS_WIDTH, SIGNAGE_ATLAS_HEIGHT, SIGNAGE_SLOTS } =
-    await import('../src/engine/htmlSignageAtlas.js');
+  const {
+    extractSignageStateFromSim,
+    HtmlSignageAtlas,
+    sanitizeCallsignForSignage,
+    getHqSlotIndex,
+    SIGNAGE_ATLAS_WIDTH,
+    SIGNAGE_ATLAS_HEIGHT,
+    SIGNAGE_SLOTS,
+  } = await import('../src/engine/htmlSignageAtlas.js');
   const { BUILDING_SIGNAGE_MOUNTS, PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
   const { generateSectorTickerHeadline } = await import('../src/ai/localAi.js');
   const { PERF_RELIEF_LEVELS } = await import('../src/engine/perfGovernor.js');
+  const { HUD2_LENSES, renderMinimapLensOverlay } = await import('../src/ui/hudV2.js');
 
   assert.equal(SIGNAGE_ATLAS_WIDTH, 2048);
   assert.equal(SIGNAGE_ATLAS_HEIGHT, 2048);
@@ -1122,6 +1130,29 @@ test('Phase 5 Neon Atlas: HTML-in-Canvas 2048x2048 slots, callsign sanitization,
   assert.ok(BUILDING_SIGNAGE_MOUNTS.refinery?.length >= 1, 'Refinery must define signage mounts');
   assert.ok(BUILDING_SIGNAGE_MOUNTS.superweapon?.length >= 1, 'Superweapon must define signage mounts');
   assert.ok(PROP_SIGNAGE_MOUNTS.highwayGantrySpan?.length >= 1, 'Wave 6 highwayGantrySpan must define signage mounts');
+
+  const signageState = extractSignageStateFromSim({
+    worldMechanics: { bridges: [{ state: 'destroyed' }] },
+    hazards: { geoVents: [{ suppressed: false, tappedByTeam: -1, eruptionTimer: 8.2 }] },
+  });
+  assert.equal(signageState.bridgesDestroyed, 1);
+  assert.ok(signageState.nextGeoEruptionSec <= 9);
+  const fakeProto = { _economyHistory: [1.0, 1.1] };
+  const descriptors = HtmlSignageAtlas.prototype._buildTileDescriptors.call(fakeProto, signageState);
+  assert.ok(descriptors[16].title.includes('BRIDGE OUT'), 'wide_highway must react to destroyed bridges');
+  assert.ok(descriptors[10].title.includes('ERUPTION'), 'sq_hazard must react to geo-vent eruption countdown');
+
+  assert.ok(HUD2_LENSES.includes('transit'), 'HUD2_LENSES must include transit lens');
+  assert.doesNotThrow(() =>
+    renderMinimapLensOverlay(
+      null,
+      { map: { urbanDistricts: [{ id: 'd1', cx: 30, cz: 30, radius: 14, label: 'HELIOS' }] } },
+      'transit',
+      160,
+      160,
+      1.0
+    )
+  );
 
   const ticker = await generateSectorTickerHeadline({
     mapId: 'rustbasin',
