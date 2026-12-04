@@ -75,6 +75,15 @@ import {
   SETTLEMENT_PASSABLE_PROP_TYPES,
   SETTLEMENT_PROP_STATS,
 } from './wave7/settlement.js';
+import {
+  BORDER_SECURITY_LIGHT_EMITTERS,
+  BORDER_SECURITY_NON_BUILDING_PROP_TYPES,
+  BORDER_SECURITY_NON_SHADOW_PROP_TYPES,
+  BORDER_SECURITY_PASSABLE_PROP_TYPES,
+  BORDER_SECURITY_PROP_STATS,
+  BORDER_SECURITY_RECOLORABLE_PROP_TYPES,
+  buildBorderSecurityProps,
+} from './wave7/borderSecurity.js';
 
 export interface Wave7CityPropStat extends CityPropStat {
   passable?: boolean;
@@ -104,6 +113,7 @@ export const WAVE7_PASSABLE_PROP_TYPES = new Set<string>([
   ...RUINS_MEGASTRUCTURE_PASSABLE_PROP_TYPES,
   ...CROSSING_HARDWARE_PASSABLE_PROP_TYPES,
   ...SETTLEMENT_PASSABLE_PROP_TYPES,
+  ...BORDER_SECURITY_PASSABLE_PROP_TYPES,
 ]);
 
 export const WAVE7_NON_SHADOW_PROPS = new Set<string>([
@@ -114,6 +124,7 @@ export const WAVE7_NON_SHADOW_PROPS = new Set<string>([
   ...RUINS_MEGASTRUCTURE_NON_SHADOW_PROP_TYPES,
   ...CROSSING_HARDWARE_NON_SHADOW_PROP_TYPES,
   ...SETTLEMENT_NON_SHADOW_PROP_TYPES,
+  ...BORDER_SECURITY_NON_SHADOW_PROP_TYPES,
 ]);
 export const WAVE7_NON_SHADOW_PROP_TYPES = WAVE7_NON_SHADOW_PROPS;
 
@@ -129,6 +140,7 @@ export const WAVE7_NON_BUILDING_PROP_TYPES = new Set<string>([
   ...RUINS_MEGASTRUCTURE_NON_BUILDING_PROP_TYPES,
   ...CROSSING_HARDWARE_NON_BUILDING_PROP_TYPES,
   ...SETTLEMENT_NON_BUILDING_PROP_TYPES,
+  ...BORDER_SECURITY_NON_BUILDING_PROP_TYPES,
 ]);
 
 export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
@@ -143,6 +155,7 @@ export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
   // 5. Settlement (#72)
   ...SETTLEMENT_PROP_STATS,
   // 6. Border & Security (#73)
+  ...BORDER_SECURITY_PROP_STATS,
   // 7. Crossing Hardware (#71)
   ...CROSSING_HARDWARE_PROP_STATS,
   // 8. Natural Variety (#74)
@@ -157,6 +170,7 @@ export const WAVE7_COLORED_PROP_TYPES: string[] = [
   ...RUINS_MEGASTRUCTURE_COLORED_PROP_TYPES,
   ...CROSSING_HARDWARE_COLORED_PROP_TYPES,
   ...SETTLEMENT_COLORED_PROP_TYPES,
+  ...BORDER_SECURITY_RECOLORABLE_PROP_TYPES,
 ];
 export const WAVE7_RECOLORABLE_PROP_TYPES = WAVE7_COLORED_PROP_TYPES;
 
@@ -167,6 +181,7 @@ export const WAVE7_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
   ...RUINS_MEGASTRUCTURE_LIGHT_EMITTERS,
   ...CROSSING_HARDWARE_LIGHT_EMITTERS,
   ...SETTLEMENT_LIGHT_EMITTERS,
+  ...BORDER_SECURITY_LIGHT_EMITTERS,
 };
 export const WAVE7_PROP_LIGHT_SPECS = WAVE7_LIGHT_EMITTERS;
 
@@ -219,6 +234,7 @@ export function buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
     ...buildRuinsMegastructureProps({ MeshBuilder, M, makePart, makeModel }),
     ...buildCrossingHardwareProps({ MeshBuilder, M, makePart, makeModel }),
     ...buildSettlementProps({ MeshBuilder, M, makePart, makeModel }),
+    ...buildBorderSecurityProps({ MeshBuilder, M, makePart, makeModel }),
     barrelCluster: wrap('barrelCluster', barrelCluster),
   };
 }

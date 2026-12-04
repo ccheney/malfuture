@@ -3351,3 +3351,40 @@ test('Wave 7 settlement (#72): 8 prop models, median tri budget, light emitters,
   const overallMedian = allTris[Math.floor(allTris.length / 2)];
   assert.ok(overallMedian <= 320, `Expected Stage 3B-2 overall median <= 320, got ${overallMedian}`);
 });
+
+test('Wave 7 border and security props (#73): finite geometry, triangle budget, light emitters, and offLane non-building specs', () => {
+  const lib = buildCpuModels();
+  const ids = ['borderWallSegment', 'searchlightWatchtower', 'securityBarrierArm', 'chevronPostRow', 'tankTrapCluster'];
+
+  const triCounts = [];
+  for (const id of ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing border/security prop model: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.borderSecurity.${id}.vertices`);
+    assert.ok(mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id} tris out of bounds (${mesh.triangleCount})`);
+    triCounts.push(mesh.triangleCount);
+
+    assert.ok(WAVE7_CITY_PROP_STATS[id], `Missing WAVE7_CITY_PROP_STATS for ${id}`);
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS for ${id}`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be in NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id} must not be classified as a city building`);
+  }
+
+  triCounts.sort((a, b) => a - b);
+  const median = triCounts[Math.floor(triCounts.length / 2)];
+  assert.ok(median <= 400, `Border/security median triangle count too high: ${median}`);
+
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('chevronPostRow'), 'chevronPostRow must be passable');
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('chevronPostRow'), 'chevronPostRow must be non-shadow');
+  assert.ok(NON_SHADOW_PROP_TYPES.has('chevronPostRow'), 'chevronPostRow must be in NON_SHADOW_PROP_TYPES');
+
+  assert.equal(WAVE7_PASSABLE_PROP_TYPES.has('borderWallSegment'), false, 'borderWallSegment blocks off-lane movement');
+  assert.equal(WAVE7_PASSABLE_PROP_TYPES.has('tankTrapCluster'), false, 'tankTrapCluster blocks off-lane movement');
+
+  for (const litId of ['searchlightWatchtower', 'securityBarrierArm']) {
+    const emitter = WAVE7_LIGHT_EMITTERS[litId];
+    assert.ok(emitter && emitter.rad > 0 && emitter.intensity > 0, `Expected light emitter for ${litId}`);
+  }
+});
