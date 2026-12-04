@@ -212,9 +212,9 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     name: 'Fortified Ruin Alcove',
     rule: { host: 'garrison', type: 'fortified_ruin' },
     tier: 'minor',
-    nucleusProp: 'tunnelPortalArch',
+    nucleusProp: 'megastructureRib',
     satellites: [
-      { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'fallenDeckSlab', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
     ],
     lightColor: '#f5b93b',

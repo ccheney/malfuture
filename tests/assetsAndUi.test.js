@@ -3157,3 +3157,55 @@ test('Wave 7 #67-#69: Energy/Signal, Extraction/Process & Logistics/Waste 25 pro
     assert.ok(PROP_SIGNAGE_MOUNTS[signedId]?.length >= 1, `Missing PROP_SIGNAGE_MOUNTS for ${signedId}`);
   }
 });
+
+test('Wave 7 ruins & megastructure (#70): 8 prop models, median tri budget, dead sign mounts & fortified_ruin host', async () => {
+  const { RUINS_MEGASTRUCTURE_PROP_STATS } = await import('../src/assets/wave7/ruinsMegastructure.js');
+  const { PROP_SIGNAGE_MOUNTS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+  const lib = buildCpuModels();
+  const ids = Object.keys(RUINS_MEGASTRUCTURE_PROP_STATS);
+  assert.deepEqual(ids.sort(), [
+    'brokenPylon',
+    'collapsedSpan',
+    'damSegment',
+    'deadBillboardFrame',
+    'fallenDeckSlab',
+    'megastructureRib',
+    'ruinedWallCorner',
+    'signBoneyardHeap',
+  ]);
+
+  const tris = [];
+  for (const id of ids) {
+    const mesh = lib.props[id]?.parts?.body?.mesh;
+    assert.ok(mesh && mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id}: invalid tri count`);
+    tris.push(mesh.triangleCount);
+    assert.ok(PROP_SPECS[id], `${id}: missing PROP_SPECS entry`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id}: must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id}: must keep 1.0x scale with no building glow`);
+  }
+  tris.sort((a, b) => a - b);
+  const medianTris = tris[Math.floor(tris.length / 2)];
+  assert.ok(medianTris <= 350, `Expected ruins median tris near ~232, got ${medianTris} (${tris.join(', ')})`);
+
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('megastructureRib'));
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('fallenDeckSlab'));
+  assert.ok(WAVE7_LIGHT_EMITTERS.megastructureRib, 'megastructureRib must expose surviving light row emitter');
+
+  for (const deadId of ['deadBillboardFrame', 'signBoneyardHeap']) {
+    const mounts = PROP_SIGNAGE_MOUNTS[deadId];
+    assert.ok(Array.isArray(mounts) && mounts.length >= 1, `${deadId}: expected dead sign mount`);
+    assert.equal(mounts[0].dead, true, `${deadId}: mount must be flagged dead`);
+    const quads = collectVisibleSignageQuads({
+      staticProps: [{ type: deadId, x: 100, y: 0, z: 100, yaw: 0, scale: 1 }],
+      camTargetX: 100,
+      camTargetZ: 100,
+      ignoreFog: true,
+    });
+    assert.equal(quads.length, mounts.length, `${deadId}: dead sign mount must emit quad`);
+    assert.equal(quads[0].emissive, 0, `${deadId}: dead sign quad must be unlit (emissive=0)`);
+    assert.equal(quads[0].glitchAmt, 1.0, `${deadId}: dead sign quad must carry full dead/glitch flag`);
+  }
+
+  const fortifiedRuinKit = RULE_OBJECTIVE_KITS.find((k) => k.id === 'rule_fortified_ruin');
+  assert.equal(fortifiedRuinKit?.nucleus.propType, 'megastructureRib');
+});

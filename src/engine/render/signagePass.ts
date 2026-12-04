@@ -39,6 +39,7 @@ export interface SignageMount {
   h: number;
   yaw?: number;
   slotType: string;
+  dead?: boolean;
 }
 
 export interface SignageQuad {
@@ -241,6 +242,10 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   pipelineJunctionValve: [{ x: -0.36, y: 0.82, z: 0.545, w: 0.48, h: 0.48, yaw: 0, slotType: 'hazard' }],
   pipelineSegmentRun: [{ x: 0, y: 0.68, z: 0.635, w: 0.44, h: 0.44, yaw: 0, slotType: 'hazard' }],
   ...WAVE7_SIGNAGE_MOUNTS,
+
+  // Wave 7 Ruins & Megastructure dead/unlit sign mounts (#70)
+  deadBillboardFrame: [{ x: 0, y: 2.07, z: 0.1, w: 2.18, h: 0.96, yaw: 0, slotType: 'wide', dead: true }],
+  signBoneyardHeap: [{ x: -0.18, y: 0.82, z: -0.2, w: 1.42, h: 0.74, yaw: 0.28, slotType: 'wide', dead: true }],
 };
 
 /**
@@ -567,9 +572,9 @@ export function collectVisibleSignageQuads({
         hw,
         hh,
         uv,
-        tint,
-        glitchAmt,
-        emissive: isExpansionEntity ? 1.35 : 1.25,
+        tint: mt.dead ? PALETTE.metal.gunmetal : tint,
+        glitchAmt: mt.dead ? 1.0 : glitchAmt,
+        emissive: mt.dead ? 0.0 : isExpansionEntity ? 1.35 : 1.25,
         seed: (seedBase + m) * 0.13,
       });
     }
