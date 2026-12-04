@@ -160,6 +160,22 @@
 
 ---
 
+### Living maps Phase 2b (#64) — Mirror-match balance: open
+
+`npm run balance` (`tools/mirror-balance.mjs`, outside `verify:all`) plays two sides of the same faction, difficulty and personality on a symmetric preset, once with `sceneRules: true` and once with `sceneRules: false` on the same seed. A match ends with side 0 winning, side 1 winning, or undecided at the tick cap. There is no score fallback, and win rate and median length are taken over decided matches only.
+
+Quick run, 4 presets, 1 seed each, cap 36,000 ticks (1,800 s of game time), 3,500 starting credits, 1,530 s wall:
+
+| Preset | Rules on: decided / total | Rules off: decided / total |
+|---|---:|---:|
+| `rustbasin` | 0 / 1 | 0 / 1 |
+| `caldera` | 0 / 1 | 0 / 1 |
+| `terrace_mesa` | 0 / 1 | 0 / 1 |
+| `sunken_harbor` | 1 / 1 (side 0, elimination at 1,191.5 s) | 0 / 1 |
+| **Overall** | **1 / 4 (25%)** | **0 / 4 (0%)** |
+
+A second quick run at 72,000 ticks and 10,000 starting credits was stopped before it finished, so it has no result. Fewer than 70% of matches are decided, so the 45-55% side 0 row and the 15% median length row are not measured. No row was loosened. The owner decides the next step (a longer cap, more credits, or a victory rule that ends matches sooner).
+
 ## How to Run
 ```bash
 node tools/serve.mjs
