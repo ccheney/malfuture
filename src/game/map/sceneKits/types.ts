@@ -89,6 +89,7 @@ export interface EmitterSpec {
   kind: 'flare' | 'steam' | 'mist' | 'vent' | 'hologram';
   intensity?: number;
   color?: string;
+  sound?: string;
 }
 
 export interface SignSlot {

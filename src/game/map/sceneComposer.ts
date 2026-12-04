@@ -1690,9 +1690,15 @@ export function composeSceneKits(
         const etz = clampInt(Math.round(cand.tz + rz * em.dx + fz * em.dz), 2, size - 3);
         const ew = map.tileToWorld(etx, etz);
         const safeColor = em.color && HAZARD_RESERVED_HUE_SET.has(em.color.toLowerCase()) ? '#78d8ff' : em.color;
-        const entry: AmbientEmitterAnchor = safeColor
-          ? { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.85, color: safeColor }
-          : { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.85 };
+        const resolvedSound = em.sound ?? kit.sound ?? kit.soundId;
+        const entry: AmbientEmitterAnchor = {
+          x: ew.x,
+          z: ew.z,
+          kind: em.kind,
+          intensity: em.intensity ?? 0.85,
+          ...(safeColor ? { color: safeColor } : {}),
+          ...(resolvedSound ? { sound: resolvedSound } : {}),
+        };
         map.ambientEmitters.push(entry);
       }
     }
@@ -1718,6 +1724,7 @@ export function composeSceneKits(
         utilityLinkIds,
         propIds,
         ...(kit.rule ? { rule: kit.rule } : {}),
+        ...(kit.sound || kit.soundId ? { sound: kit.sound ?? kit.soundId } : {}),
       },
       terrain: terrainUndo,
       addedPropsStart,
@@ -1890,11 +1897,15 @@ export function composeSceneKits(
           for (let ei = 0; ei < kit.emitters.length && map.ambientEmitters.length < 240; ei++) {
             const em = kit.emitters[ei];
             const ew = map.tileToWorld(anchor.tx, anchor.tz);
-            map.ambientEmitters.push(
-              em.color
-                ? { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.8, color: em.color }
-                : { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.8 }
-            );
+            const resolvedSound = em.sound ?? kit.sound ?? kit.soundId;
+            map.ambientEmitters.push({
+              x: ew.x,
+              z: ew.z,
+              kind: em.kind,
+              intensity: em.intensity ?? 0.8,
+              ...(em.color ? { color: em.color } : {}),
+              ...(resolvedSound ? { sound: resolvedSound } : {}),
+            });
           }
         }
         const anchorW = map.tileToWorld(anchor.tx, anchor.tz);
@@ -1920,6 +1931,7 @@ export function composeSceneKits(
             propIds,
             rule: kit.rule,
             anchorId: anchor.anchorId,
+            ...(kit.sound || kit.soundId ? { sound: kit.sound ?? kit.soundId } : {}),
           },
           terrain: [],
           addedPropsStart,
@@ -2054,8 +2066,16 @@ export function composeSceneKits(
             placePortalPart('highwayLightPylon', lx, lz, 'land', ep.yaw);
           }
         }
+        const siteSound = kit.sound ?? kit.soundId;
         if (map.ambientEmitters.length < 160) {
-          map.ambientEmitters.push({ x: ep.x, z: ep.z, kind: 'hologram', intensity: 1.0, color: '#44f0ff' });
+          map.ambientEmitters.push({
+            x: ep.x,
+            z: ep.z,
+            kind: 'hologram',
+            intensity: 1.0,
+            color: '#44f0ff',
+            ...(siteSound ? { sound: siteSound } : {}),
+          });
         }
         if (map.ambientEmitters.length < 160) {
           map.ambientEmitters.push({
@@ -2064,6 +2084,7 @@ export function composeSceneKits(
             kind: 'vent',
             intensity: 0.85,
             color: '#ffaa44',
+            ...(siteSound ? { sound: siteSound } : {}),
           });
         }
 
@@ -2087,6 +2108,7 @@ export function composeSceneKits(
             spurLinkId,
             utilityLinkIds: [],
             propIds,
+            ...(siteSound ? { sound: siteSound } : {}),
           },
           terrain: terrainUndo,
           addedPropsStart,
@@ -2281,11 +2303,27 @@ export function composeSceneKits(
           }
           if (map.ambientEmitters.length < 160) {
             const ew = map.tileToWorld(ex, ez);
-            map.ambientEmitters.push({ x: ew.x, z: ew.z, kind: 'vent', intensity: 0.95, color: '#ff8e3c' });
+            const siteSound = kit.sound ?? kit.soundId;
+            map.ambientEmitters.push({
+              x: ew.x,
+              z: ew.z,
+              kind: 'vent',
+              intensity: 0.95,
+              color: '#ff8e3c',
+              ...(siteSound ? { sound: siteSound } : {}),
+            });
           }
         }
+        const tunnelSound = kit.sound ?? kit.soundId;
         if (map.ambientEmitters.length < 160) {
-          map.ambientEmitters.push({ x: tun.x, z: tun.z, kind: 'vent', intensity: 1.0, color: '#ff8e3c' });
+          map.ambientEmitters.push({
+            x: tun.x,
+            z: tun.z,
+            kind: 'vent',
+            intensity: 1.0,
+            color: '#ff8e3c',
+            ...(tunnelSound ? { sound: tunnelSound } : {}),
+          });
         }
 
         const siteRecord: SiteUndoRecord = {
@@ -2308,6 +2346,7 @@ export function composeSceneKits(
             spurLinkId,
             utilityLinkIds: [],
             propIds,
+            ...(tunnelSound ? { sound: tunnelSound } : {}),
           },
           terrain: terrainUndo,
           addedPropsStart,
@@ -2584,8 +2623,16 @@ export function composeSceneKits(
         placeSevPart('cantileverSignMast', mx + rpx * 2.6 + mfx * 3.4, mz + rpz * 2.6 + mfz * 3.4, myaw);
 
         const scenePlace = addPlace(map.worldGraph, 'scene', mx, mz, kit.name || 'Severed Overpass');
+        const sevSound = kit.sound ?? kit.soundId;
         if (map.ambientEmitters.length < 160) {
-          map.ambientEmitters.push({ x: nucProp.x, z: nucProp.z, kind: 'flare', intensity: 0.85, color: '#ff5c28' });
+          map.ambientEmitters.push({
+            x: nucProp.x,
+            z: nucProp.z,
+            kind: 'flare',
+            intensity: 0.85,
+            color: '#ff5c28',
+            ...(sevSound ? { sound: sevSound } : {}),
+          });
         }
         const siteW = map.tileToWorld(mx, mz);
         const siteRecord: SiteUndoRecord = {
@@ -2608,6 +2655,7 @@ export function composeSceneKits(
             spurLinkId: null,
             utilityLinkIds: [],
             propIds,
+            ...(sevSound ? { sound: sevSound } : {}),
           },
           terrain: terrainUndo,
           addedPropsStart,
@@ -2824,6 +2872,7 @@ export function composeSceneKits(
             spurLinkId,
             utilityLinkIds: [],
             propIds,
+            ...(kit.sound || kit.soundId ? { sound: kit.sound ?? kit.soundId } : {}),
           },
           terrain: [],
           addedPropsStart,

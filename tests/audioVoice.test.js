@@ -2,7 +2,13 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AudioEngine, VOICE_CUES } from '../src/engine/audio.js';
+import { AudioEngine, VOICE_CUES, computeSpatialParams } from '../src/engine/audio.js';
+import {
+  AmbienceAudioEngine,
+  SOUND_BED_URLS,
+  AMBIENCE_ONESHOT_URLS,
+  selectAmbienceSlotAssignments,
+} from '../src/engine/ambienceAudio.js';
 import { MusicEngine } from '../src/engine/music.js';
 import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
 import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
@@ -114,9 +120,15 @@ function createMockAudioContextClass({ rejectHardwareHint = false, playbackStats
     createBufferSource() {
       return createMockNode({
         buffer: null,
+        loop: false,
         playbackRate: createMockAudioParam(1),
         start() {},
         stop() {},
+      });
+    }
+    createStereoPanner() {
+      return createMockNode({
+        pan: createMockAudioParam(0),
       });
     }
     createOscillator() {
@@ -770,5 +782,275 @@ test('Orbital Dreadnought cataclysm synth cues render multi-stage Web Audio grap
       true,
       `Expected playExpansionSynthFallback to synthesize ${cue}`
     );
+  }
+});
+
+test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest on-screen emitters, and stays outside AudioEngine 12-voice cap', () => {
+  const MockCtx = createMockAudioContextClass();
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = { AudioContext: MockCtx };
+  globalThis.fetch = () => Promise.resolve({ ok: false, status: 404 });
+
+  try {
+    // Clamp slot cap strictly inside 4..6
+    const clampedLow = new AmbienceAudioEngine({ maxSlots: 2 });
+    const clampedHigh = new AmbienceAudioEngine({ maxSlots: 12 });
+    assert.equal(clampedLow.maxSlots, 4);
+    assert.equal(clampedHigh.maxSlots, 6);
+
+    const audio = new AudioEngine();
+    audio.unlock();
+    const ambience = new AmbienceAudioEngine({ maxSlots: 5 });
+    assert.equal(ambience.unlock(audio.ctx), true);
+
+    // Camera frustum covers [70..124] x [70..124]; put 2 off-screen emitters behind frustum
+    // and 5 on-screen emitters inside frustum at increasing distances.
+    const camera = {
+      targetX: 96,
+      targetZ: 96,
+      height: 48,
+      yaw: 0,
+      getFrustumGroundQuad: () => [
+        [70, 70],
+        [124, 70],
+        [124, 124],
+        [70, 124],
+      ],
+    };
+
+    const map = {
+      seed: 4242,
+      mapTheme: { ambience: 'wind_dust' },
+      ambientEmitters: [
+        // Off-screen (outside frustum)
+        { x: 52, z: 52, kind: 'flare', intensity: 1.0, sound: 'amb_refinery_flare' },
+        { x: 46, z: 96, kind: 'mist', intensity: 1.0, sound: 'amb_harbor_wash' },
+        // On-screen emitters
+        { x: 98, z: 96, kind: 'steam', intensity: 0.9, sound: 'amb_tank_farm' }, // ~2m -> pipeline
+        { x: 105, z: 96, kind: 'vent', intensity: 0.9, sound: 'amb_geo_flare' }, // ~9m -> geothermal
+        { x: 112, z: 96, kind: 'hologram', intensity: 0.9, sound: 'amb_neon_buzz' }, // ~16m -> neon_crowd
+        { x: 118, z: 96, kind: 'flare', intensity: 0.9, sound: 'amb_flare_roar' }, // ~22m -> flare
+        { x: 122, z: 120, kind: 'mist', intensity: 0.9, sound: 'amb_relic_hum' }, // ~35m -> crystal
+      ],
+      urbanDistricts: [{ id: 'd0', kind: 'commercial', cx: 110, cz: 110, radius: 18 }],
+    };
+
+    ambience.update(0.05, { sim: { weather: { enabled: true, type: 'clear' } }, map, camera });
+
+    assert.ok(ambience.getActiveLoopCount() <= 5, 'Must never exceed maxSlots (5)');
+    assert.ok(ambience.getActiveLoopCount() >= 4, 'Should populate active beds + fallback within 4..6 budget');
+
+    const slots = ambience.getSlotStates();
+    const activeBeds = slots.filter((s) => s.active).map((s) => s.bedKind);
+    assert.ok(activeBeds.includes('wind'), 'Default open-land wind fallback bed must remain active');
+    assert.ok(activeBeds.includes('pipeline'), 'Nearest on-screen emitter (pipeline) must claim a slot');
+    assert.ok(activeBeds.includes('geothermal'), 'Second nearest on-screen emitter (geothermal) must claim a slot');
+    assert.ok(activeBeds.includes('neon_crowd'), 'Third nearest on-screen emitter (neon_crowd) must claim a slot');
+    assert.ok(!activeBeds.includes('harbor'), 'Off-screen emitter must not displace closer on-screen emitters');
+
+    // AudioEngine's 12-voice one-shot SFX cap must remain completely untouched
+    assert.equal(audio.getAudioTelemetry().activeVoices, 0);
+
+    // Open-land fallback check: away from all scenes, wind/theme bed still plays smoothly
+    for (let i = 0; i < 12; i++) {
+      ambience.update(0.1, {
+        sim: { weather: { enabled: false, type: 'clear' } },
+        map: { seed: 4242, mapTheme: { ambience: 'crystal_chime' }, ambientEmitters: [], sceneSites: [] },
+        camera: { targetX: 20, targetZ: 20, height: 48, yaw: 0 },
+      });
+    }
+    const openLandBeds = ambience.getSlotStates().filter((s) => s.active && s.targetGain > 0.05);
+    assert.equal(openLandBeds.length, 1);
+    assert.equal(openLandBeds[0].bedKind, 'crystal');
+
+    // Verify all 10 beds & 5 one-shots URLs are exposed
+    assert.equal(Object.keys(SOUND_BED_URLS).length, 10);
+    assert.equal(Object.keys(AMBIENCE_ONESHOT_URLS).length, 5);
+
+    ambience.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+  }
+});
+
+test('AmbienceAudioEngine spatial pan/zoom attenuation matches AudioEngine._spatialParams identically', () => {
+  const MockCtx = createMockAudioContextClass();
+  const prevWindow = globalThis.window;
+  globalThis.window = { AudioContext: MockCtx };
+  try {
+    const audio = new AudioEngine();
+    const cases = [
+      { listener: { x: 96, z: 96, height: 24, yaw: 0 }, wx: 114, wz: 96 },
+      { listener: { x: 96, z: 96, height: 72, yaw: 0 }, wx: 72, wz: 110 },
+      { listener: { x: 50, z: 120, height: 48, yaw: Math.PI / 4 }, wx: 85, wz: 92 },
+      { listener: { x: 100, z: 100, height: 36, yaw: -0.35 }, wx: 100, wz: 170 },
+    ];
+
+    for (const c of cases) {
+      audio.setListener(c.listener.x, c.listener.z, c.listener.height, c.listener.yaw);
+      const expected = audio._spatialParams(c.wx, c.wz, {
+        maxDist: 78,
+        minGain: 0,
+        panScale: 0.76,
+        heightInfluence: 1.0,
+      });
+      const shared = computeSpatialParams(c.listener, c.wx, c.wz, {
+        maxDist: 78,
+        minGain: 0,
+        panScale: 0.76,
+        heightInfluence: 1.0,
+      });
+      assert.deepEqual(shared, expected);
+
+      const assignments = selectAmbienceSlotAssignments(
+        {
+          map: {
+            mapTheme: { ambience: 'wind_dust' },
+            ambientEmitters: [{ x: c.wx, z: c.wz, kind: 'flare', intensity: 1.0 }],
+          },
+          camera: {
+            targetX: c.listener.x,
+            targetZ: c.listener.z,
+            height: c.listener.height,
+            yaw: c.listener.yaw,
+          },
+        },
+        5
+      );
+      const emCand = assignments.find((a) => a.sourceType === 'emitter');
+      if (expected.audible) {
+        assert.ok(emCand, 'Audible emitter must be selected');
+        assert.ok(Math.abs(emCand.spatial.pan - expected.pan) < 1e-9);
+        assert.ok(Math.abs(emCand.spatial.gain - expected.gain) < 1e-9);
+        assert.equal(emCand.spatial.airFreq, expected.airFreq);
+      }
+    }
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test('AmbienceAudioEngine crossfades smoothly with setTargetAtTime and zero sudden gain jumps on camera pan', () => {
+  const MockCtx = createMockAudioContextClass();
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = { AudioContext: MockCtx };
+  globalThis.fetch = () => Promise.resolve({ ok: false, status: 404 });
+
+  try {
+    const ambience = new AmbienceAudioEngine({ maxSlots: 5 });
+    ambience.unlock();
+
+    const map = {
+      seed: 99,
+      mapTheme: { ambience: 'wind_dust' },
+      ambientEmitters: [
+        { x: 40, z: 96, kind: 'flare', intensity: 1.0, sound: 'amb_refinery_flare' },
+        { x: 160, z: 96, kind: 'steam', intensity: 1.0, sound: 'amb_tank_farm' },
+      ],
+    };
+
+    // Start near flare emitter and warm up for ~0.8s
+    const camLeft = { targetX: 40, targetZ: 96, height: 32, yaw: 0 };
+    for (let i = 0; i < 20; i++) {
+      ambience.update(0.04, { map, camera: camLeft });
+    }
+    const flareSlotBefore = ambience.getSlotStates().find((s) => s.bedKind === 'flare');
+    assert.ok(flareSlotBefore && flareSlotBefore.currentGain > 0.35);
+
+    // Suddenly pan camera far right across to the pipeline emitter; verify single-frame step never jumps instantaneously
+    const camRight = { targetX: 160, targetZ: 96, height: 32, yaw: 0 };
+    ambience.update(0.016, { map, camera: camRight });
+
+    const flareSlotAfterStep = ambience.getSlotStates().find((s) => s.index === flareSlotBefore.index);
+    const pipelineSlotAfterStep = ambience.getSlotStates().find((s) => s.bedKind === 'pipeline');
+    assert.ok(flareSlotAfterStep);
+    assert.ok(
+      Math.abs(flareSlotAfterStep.currentGain - flareSlotBefore.currentGain) < 0.12,
+      `Fade-out gain step too large: ${flareSlotBefore.currentGain} -> ${flareSlotAfterStep.currentGain}`
+    );
+    assert.ok(pipelineSlotAfterStep);
+    assert.ok(
+      pipelineSlotAfterStep.currentGain < 0.12,
+      `Fade-in gain started too high in 16ms: ${pipelineSlotAfterStep.currentGain}`
+    );
+
+    // Verify AudioParam used smooth setTargetAtTime (tau >= 0.08s) rather than abrupt jump
+    const internalSlot = ambience._slots[pipelineSlotAfterStep.index];
+    assert.ok(internalSlot.gainNode.gain.lastTau >= 0.15, 'Slot gain ramp must use smooth time constant');
+
+    // Sweep 1.5s more: flare fades cleanly to idle and pipeline settles up
+    for (let i = 0; i < 30; i++) {
+      ambience.update(0.05, { map, camera: camRight });
+    }
+    const pipelineSettled = ambience.getSlotStates().find((s) => s.bedKind === 'pipeline');
+    const flareSettled = ambience.getSlotStates().find((s) => s.bedKind === 'flare');
+    assert.ok(pipelineSettled && pipelineSettled.currentGain > 0.35);
+    assert.equal(flareSettled, undefined, 'Off-range flare slot should cleanly retire after fading out');
+
+    ambience.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+  }
+});
+
+test('AmbienceAudioEngine one-shot scheduler is seed-deterministic, handles 404 MP3s gracefully, and never mutates sim', () => {
+  const MockCtx = createMockAudioContextClass();
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = { AudioContext: MockCtx };
+  globalThis.fetch = () => Promise.resolve({ ok: false, status: 404 });
+
+  try {
+    const runWithSeed = (seed) => {
+      const ambience = new AmbienceAudioEngine({ maxSlots: 5 });
+      ambience.unlock();
+      const sim = Object.freeze({
+        tick: 100,
+        time: 5.0,
+        weather: Object.freeze({ enabled: true, type: 'rain', precipIntensity: 0.7 }),
+        audioEvents: Object.freeze([]),
+      });
+      const map = Object.freeze({
+        seed,
+        mapTheme: Object.freeze({ ambience: 'urban_hum' }),
+        ambientEmitters: Object.freeze([
+          Object.freeze({ x: 92, z: 96, kind: 'hologram', intensity: 1.0, sound: 'amb_transit_chime' }),
+          Object.freeze({ x: 108, z: 96, kind: 'mist', intensity: 1.0, sound: 'amb_harbor_wash' }),
+        ]),
+        sceneSites: Object.freeze([]),
+        urbanDistricts: Object.freeze([]),
+      });
+      const camera = Object.freeze({ targetX: 96, targetZ: 96, height: 42, yaw: 0 });
+      const simSnapshot = JSON.stringify(sim);
+      const mapSnapshot = JSON.stringify(map);
+
+      for (let i = 0; i < 200; i++) {
+        ambience.update(0.2, { sim, map, camera });
+      }
+      assert.equal(JSON.stringify(sim), simSnapshot, 'AmbienceAudioEngine must never mutate sim');
+      assert.equal(JSON.stringify(map), mapSnapshot, 'AmbienceAudioEngine must never mutate map');
+
+      const history = ambience.getOneShotHistory().slice();
+      ambience.destroy();
+      return history;
+    };
+
+    const runA1 = runWithSeed(7777);
+    const runA2 = runWithSeed(7777);
+    const runB = runWithSeed(8888);
+
+    assert.ok(runA1.length >= 3, `Expected multiple seeded one-shots over 40s, got ${runA1.length}`);
+    assert.deepEqual(runA1, runA2, 'Same map seed must yield identical one-shot schedule');
+    assert.notDeepEqual(runA1, runB, 'Different map seeds should yield distinct one-shot schedules');
+  } finally {
+    globalThis.window = prevWindow;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
   }
 });

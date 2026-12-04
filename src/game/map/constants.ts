@@ -315,6 +315,7 @@ export interface AmbientEmitterAnchor {
   kind: 'flare' | 'steam' | 'mist' | 'vent' | 'hologram';
   intensity?: number;
   color?: string;
+  sound?: string;
 }
 
 export interface CatenaryLink {
