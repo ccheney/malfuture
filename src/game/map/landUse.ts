@@ -187,29 +187,45 @@ export function assignLandUseZones(mapData: MapDataFields, fields: MapFields): M
 
   const outskirtsMask = buildWalkableOutskirtsMask(mapData);
   const seeds: ZoneSeed[] = [];
+  const zoneMix = fields.zoneMix ?? mapData.mapTheme?.zoneMix;
+  const scaledSteps = (zoneId: ZoneId, baseSteps: number): number => {
+    const mult = zoneMix?.[zoneId];
+    if (typeof mult !== 'number' || mult < 0) return baseSteps;
+    if (mult === 0) return 0;
+    return clampInt(Math.round(baseSteps * mult), 3, 28);
+  };
 
   // 1. energy_belt: geothermal vents + high open ground
   const energyIdx = ZONE_INDEX_BY_ID.energy_belt;
+  const energySteps = scaledSteps('energy_belt', 16);
   const geoVents = mapData.geoVents || [];
-  for (let i = 0; i < geoVents.length; i++) {
-    pushAnchorSeeds(seeds, geoVents[i].tx, geoVents[i].tz, energyIdx, 16, size, outskirtsMask, 5);
-  }
-  const medianH = estimateMedianOutskirtsHeight(mapData.heights, outskirtsMask);
-  const highGroundMinH = Math.max(0.65, medianH + 0.42);
-  for (let i = 0; i < N; i++) {
-    if (!outskirtsMask[i]) continue;
-    if (mapData.heights[i] >= highGroundMinH && fields.slope[i] <= 0.35 && fields.distToDistrict[i] >= 3) {
-      seeds.push({ idx: i, zoneIdx: energyIdx, maxSteps: 5 });
+  if (energySteps > 0) {
+    for (let i = 0; i < geoVents.length; i++) {
+      pushAnchorSeeds(seeds, geoVents[i].tx, geoVents[i].tz, energyIdx, energySteps, size, outskirtsMask, 5);
+    }
+    const medianH = estimateMedianOutskirtsHeight(mapData.heights, outskirtsMask);
+    const highGroundMinH = Math.max(0.65, medianH + 0.42);
+    const highSteps = scaledSteps('energy_belt', 5);
+    for (let i = 0; i < N; i++) {
+      if (!outskirtsMask[i]) continue;
+      if (mapData.heights[i] >= highGroundMinH && fields.slope[i] <= 0.35 && fields.distToDistrict[i] >= 3) {
+        seeds.push({ idx: i, zoneIdx: energyIdx, maxSteps: highSteps });
+      }
     }
   }
 
   // 2. industrial_fringe & 7. market_fringe: district edge rims
   const indIdx = ZONE_INDEX_BY_ID.industrial_fringe;
   const marketIdx = ZONE_INDEX_BY_ID.market_fringe;
+  const indSteps = scaledSteps('industrial_fringe', 14);
+  const marketSteps = scaledSteps('market_fringe', 14);
   const districts = mapData.urbanDistricts || [];
   for (let di = 0; di < districts.length; di++) {
     const d = districts[di];
-    const zoneIdx = d.kind === 'industrial_hub' ? indIdx : marketIdx;
+    const isInd = d.kind === 'industrial_hub';
+    const zoneIdx = isInd ? indIdx : marketIdx;
+    const zoneSteps = isInd ? indSteps : marketSteps;
+    if (zoneSteps <= 0) continue;
     const innerR = Math.max(1, Math.round(d.radius));
     const outerR = innerR + 3;
     const innerR2 = innerR * innerR;
@@ -227,7 +243,7 @@ export function assignLandUseZones(mapData: MapDataFields, fields: MapFields): M
         if (d2 > innerR2 && d2 <= outerR2) {
           const idx = row + tx;
           if (outskirtsMask[idx]) {
-            seeds.push({ idx, zoneIdx, maxSteps: 14 });
+            seeds.push({ idx, zoneIdx, maxSteps: zoneSteps });
           }
         }
       }
@@ -236,60 +252,90 @@ export function assignLandUseZones(mapData: MapDataFields, fields: MapFields): M
 
   // 3. scrap_wastes: salvage nodes and scrap fields
   const scrapIdx = ZONE_INDEX_BY_ID.scrap_wastes;
-  const salvageNodes = mapData.salvageNodes || [];
-  for (let i = 0; i < salvageNodes.length; i++) {
-    pushAnchorSeeds(seeds, salvageNodes[i].tx, salvageNodes[i].tz, scrapIdx, 16, size, outskirtsMask, 5);
+  const salvageSteps = scaledSteps('scrap_wastes', 16);
+  const scrapFieldSteps = scaledSteps('scrap_wastes', 12);
+  if (salvageSteps > 0) {
+    const salvageNodes = mapData.salvageNodes || [];
+    for (let i = 0; i < salvageNodes.length; i++) {
+      pushAnchorSeeds(seeds, salvageNodes[i].tx, salvageNodes[i].tz, scrapIdx, salvageSteps, size, outskirtsMask, 5);
+    }
   }
-  const scrapFields = mapData.scrapFields || [];
-  for (let i = 0; i < scrapFields.length; i++) {
-    pushAnchorSeeds(seeds, scrapFields[i].tx, scrapFields[i].tz, scrapIdx, 12, size, outskirtsMask, 4);
+  if (scrapFieldSteps > 0) {
+    const scrapFields = mapData.scrapFields || [];
+    for (let i = 0; i < scrapFields.length; i++) {
+      pushAnchorSeeds(seeds, scrapFields[i].tx, scrapFields[i].tz, scrapIdx, scrapFieldSteps, size, outskirtsMask, 4);
+    }
   }
 
   // 4. crystal_blight: crystal fields and seep nodes
   const crystalIdx = ZONE_INDEX_BY_ID.crystal_blight;
-  const crystals = mapData.initialCrystals || [];
-  for (let i = 0; i < crystals.length; i++) {
-    pushAnchorSeeds(seeds, crystals[i].tx, crystals[i].tz, crystalIdx, 10, size, outskirtsMask, 4);
+  const crystalSteps = scaledSteps('crystal_blight', 10);
+  const seepSteps = scaledSteps('crystal_blight', 14);
+  if (crystalSteps > 0) {
+    const crystals = mapData.initialCrystals || [];
+    for (let i = 0; i < crystals.length; i++) {
+      pushAnchorSeeds(seeds, crystals[i].tx, crystals[i].tz, crystalIdx, crystalSteps, size, outskirtsMask, 4);
+    }
   }
-  const seepNodes = mapData.seepNodes || [];
-  for (let i = 0; i < seepNodes.length; i++) {
-    pushAnchorSeeds(seeds, seepNodes[i].tx, seepNodes[i].tz, crystalIdx, 14, size, outskirtsMask, 5);
+  if (seepSteps > 0) {
+    const seepNodes = mapData.seepNodes || [];
+    for (let i = 0; i < seepNodes.length; i++) {
+      pushAnchorSeeds(seeds, seepNodes[i].tx, seepNodes[i].tz, crystalIdx, seepSteps, size, outskirtsMask, 5);
+    }
   }
 
   // 5. waterfront: shores near water/seep/ford
   const waterfrontIdx = ZONE_INDEX_BY_ID.waterfront;
-  for (let i = 0; i < N; i++) {
-    if (!outskirtsMask[i]) continue;
-    const dw = fields.distToWater[i];
-    if (dw >= 1 && dw <= 3) {
-      seeds.push({ idx: i, zoneIdx: waterfrontIdx, maxSteps: 8 });
+  const waterfrontSteps = scaledSteps('waterfront', 8);
+  if (waterfrontSteps > 0) {
+    for (let i = 0; i < N; i++) {
+      if (!outskirtsMask[i]) continue;
+      const dw = fields.distToWater[i];
+      if (dw >= 1 && dw <= 3) {
+        seeds.push({ idx: i, zoneIdx: waterfrontIdx, maxSteps: waterfrontSteps });
+      }
     }
   }
 
   // 6. border: map-edge portals, tunnels, and border chokepoints
   const borderIdx = ZONE_INDEX_BY_ID.border;
-  const edgePortals = mapData.edgePortals || [];
-  for (let i = 0; i < edgePortals.length; i++) {
-    pushAnchorSeeds(seeds, edgePortals[i].tx, edgePortals[i].tz, borderIdx, 15, size, outskirtsMask, 5);
+  const portalBorderSteps = scaledSteps('border', 15);
+  const edgeBorderSteps = scaledSteps('border', 10);
+  if (portalBorderSteps > 0) {
+    const edgePortals = mapData.edgePortals || [];
+    for (let i = 0; i < edgePortals.length; i++) {
+      pushAnchorSeeds(
+        seeds,
+        edgePortals[i].tx,
+        edgePortals[i].tz,
+        borderIdx,
+        portalBorderSteps,
+        size,
+        outskirtsMask,
+        5
+      );
+    }
   }
-  const tunnels = mapData.tunnels || [];
-  for (let i = 0; i < tunnels.length; i++) {
-    pushAnchorSeeds(seeds, tunnels[i].ax, tunnels[i].az, borderIdx, 10, size, outskirtsMask, 4);
-    pushAnchorSeeds(seeds, tunnels[i].bx, tunnels[i].bz, borderIdx, 10, size, outskirtsMask, 4);
-  }
-  const chokes = mapData.collapsibleChokes || [];
-  for (let i = 0; i < chokes.length; i++) {
-    pushAnchorSeeds(seeds, chokes[i].tx, chokes[i].tz, borderIdx, 10, size, outskirtsMask, 4);
-  }
-  // Also seed perimeter approaches near roads if no portals covered that edge
-  for (let tz = 0; tz < size; tz++) {
-    const onBorderRim = tz <= 6 || tz >= size - 7;
-    const row = tz * size;
-    for (let tx = 0; tx < size; tx++) {
-      if (!onBorderRim && tx > 6 && tx < size - 7) continue;
-      const idx = row + tx;
-      if (outskirtsMask[idx] && fields.distToRoad[idx] <= 4) {
-        seeds.push({ idx, zoneIdx: borderIdx, maxSteps: 10 });
+  if (edgeBorderSteps > 0) {
+    const tunnels = mapData.tunnels || [];
+    for (let i = 0; i < tunnels.length; i++) {
+      pushAnchorSeeds(seeds, tunnels[i].ax, tunnels[i].az, borderIdx, edgeBorderSteps, size, outskirtsMask, 4);
+      pushAnchorSeeds(seeds, tunnels[i].bx, tunnels[i].bz, borderIdx, edgeBorderSteps, size, outskirtsMask, 4);
+    }
+    const chokes = mapData.collapsibleChokes || [];
+    for (let i = 0; i < chokes.length; i++) {
+      pushAnchorSeeds(seeds, chokes[i].tx, chokes[i].tz, borderIdx, edgeBorderSteps, size, outskirtsMask, 4);
+    }
+    // Also seed perimeter approaches near roads if no portals covered that edge
+    for (let tz = 0; tz < size; tz++) {
+      const onBorderRim = tz <= 6 || tz >= size - 7;
+      const row = tz * size;
+      for (let tx = 0; tx < size; tx++) {
+        if (!onBorderRim && tx > 6 && tx < size - 7) continue;
+        const idx = row + tx;
+        if (outskirtsMask[idx] && fields.distToRoad[idx] <= 4) {
+          seeds.push({ idx, zoneIdx: borderIdx, maxSteps: edgeBorderSteps });
+        }
       }
     }
   }

@@ -766,7 +766,10 @@ export function populateScrapFields(
     }
   }
 
-  // 2. 4-6 contested mid-map salvage yards (3200 Alloy each, stratified spread)
+  const scrapBias = map.mapTheme?.zoneMix?.scrap_wastes ?? 1.0;
+  const contestedScrapReserve = scrapBias >= 1.35 ? 3600 : scrapBias <= 0.8 ? 2900 : 3200;
+
+  // 2. 4-6 contested mid-map salvage yards (theme-tuned Alloy reserve, stratified spread)
   const targetContested = clamp(Math.round(contestedCount), 4, 6);
   const avoidPoints = [
     ...seepNodes.map((n) => ({ tx: n.tx, tz: n.tz, r: 7.0 })),
@@ -791,7 +794,7 @@ export function populateScrapFields(
     gridSize: MAP_SIZE,
   });
   for (let i = 0; i < scattered.length; i++) {
-    reserveScrapSpot(scattered[i].tx, scattered[i].tz, 3200, false);
+    reserveScrapSpot(scattered[i].tx, scattered[i].tz, contestedScrapReserve, false);
   }
   // Ensure at least 4 contested scrap yards even on constrained island maps
   let contestedNow = scrapFields.filter((s) => !s.isStarter).length;
@@ -800,7 +803,7 @@ export function populateScrapFields(
     const tz = rng.int(16, MAP_SIZE - 17);
     if (minDistToSpawns(tx, tz, spawns) < 22) continue;
     if (!isTileClearForScrap(tx, tz, 1)) continue;
-    reserveScrapSpot(tx, tz, 3200, false);
+    reserveScrapSpot(tx, tz, contestedScrapReserve, false);
     contestedNow++;
   }
 

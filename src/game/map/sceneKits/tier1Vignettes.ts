@@ -400,7 +400,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
       footprint: [5, 5],
     },
     access: 'arterial',
-    nucleus: { propType: 'substationYard', dx: 0, dz: 0, surface: 'concrete_floor', blocksPath: true },
+    nucleus: { propType: 'substationYard', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
       { propType: 'batteryBank', dx: 0, dz: -2, surface: 'land', optional: true },
       { propType: 'relayMast', dx: 2, dz: 0, surface: 'land', optional: true },

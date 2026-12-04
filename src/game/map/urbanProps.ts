@@ -27,6 +27,7 @@ import {
 } from './constants.js';
 import { generateUrbanDistricts } from './roadsAndUrban.js';
 import { getZoneAt } from './landUse.js';
+import { getThemeNaturalSet, resolveRegionDistrictStyle } from './mapThemes.js';
 import {
   buildLinkCoreMask,
   COLORED_WAVE6_PROP_TYPES,
@@ -324,11 +325,16 @@ export function populateRichProps(
     const wz = clamp(z + (jitter > 0 ? rng.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
     const wy = map.getHeightAtWorld(wx, wz);
     const dIdx = districtTileIndex[idx];
-    const districtBias =
-      dIdx >= 0 ? (dIdx * 3 + Math.floor(tx / 32)) % 10 : (Math.floor(tx / 24) * 3 + Math.floor(tz / 24)) % 10;
+    const districtBias = resolveRegionDistrictStyle(map.mapTheme, dIdx, tx, tz, MAP_SIZE);
     const isColored =
       COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type) || COLORED_WAVE7_PROP_TYPES.has(type);
-    const colorStyle = isColored ? (rng.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : rng.int(0, 9)) : -1;
+    const colorStyle = isColored
+      ? map.mapTheme?.districtStyles?.length
+        ? districtBias
+        : rng.next() < (dIdx >= 0 ? 0.62 : 0.42)
+          ? districtBias
+          : rng.int(0, 9)
+      : -1;
     const prop: MapProp = {
       id: allocatePropId(stage, tx, tz),
       stage,
@@ -921,43 +927,50 @@ export function populateRichProps(
   const FERN_ZONES = new Set(['crystal_blight', 'waterfront', 'scrap_wastes', 'open_flats']);
   const BUSH_ZONES = new Set(['waterfront', 'crystal_blight', 'market_fringe', 'open_flats', 'border', 'scrap_wastes']);
 
+  const naturalSet = getThemeNaturalSet(map.mapTheme);
+
   // River/chasm natural islets (acidIslet)
   activeStage = 'acid_islet';
-  const isletCap = scaleCount(44);
+  const isletCap = naturalSet.isletProps.length > 0 ? scaleCount(44) : 0;
   let isletCount = 0;
   for (const pool of [seepTiles, marshTiles]) {
     for (let i = 0; i < pool.length && isletCount < isletCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceNaturalOutskirts(tx, tz, ISLET_ZONES, true, true, true) || !farEnough('acidIslet', tx, tz, 6.2))
         continue;
-      addProp('acidIslet', tx, tz, 0.9, 1.42);
+      const isletKind = naturalSet.isletProps[rng.int(0, naturalSet.isletProps.length - 1)];
+      addProp(isletKind, tx, tz, 0.9, 1.42);
       isletCount++;
     }
   }
-  if (isletCount === 0 && !allowSparseDry) {
+  if (isletCount === 0 && !allowSparseDry && isletCap > 0) {
     for (let i = 0; i < dirtScatterTiles.length && isletCount < 3 && props.length < maxPropCap; i++) {
       const [tx, tz] = dirtScatterTiles[i];
       if (!canPlaceNaturalOutskirts(tx, tz, ISLET_ZONES, false, false, true)) continue;
-      addProp('acidIslet', tx, tz, 0.9, 1.25);
+      const isletKind = naturalSet.isletProps[rng.int(0, naturalSet.isletProps.length - 1)];
+      addProp(isletKind, tx, tz, 0.9, 1.25);
       isletCount++;
     }
   }
 
-  // Geological crags along cliff slopes & outer ridges
+  // Geological crags & Wave 7 boulder/spire formations along cliff slopes & outer ridges
   activeStage = 'rock_crag';
+  const rockPool = naturalSet.rockProps.length > 0 ? naturalSet.rockProps : ['rockCrag'];
   const cragCap = scaleCount(112);
   let cragCount = 0;
   for (const pool of [cliffSlopeTiles, cliffRimTiles, ...(isLegacy2P ? [] : [outerRidgeTiles])]) {
     for (let i = 0; i < pool.length && cragCount < cragCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceNaturalOutskirts(tx, tz, CRAG_ZONES, true, false) || !farEnough('rockCrag', tx, tz, 5.2)) continue;
-      addProp('rockCrag', tx, tz, 0.9, 1.45);
+      const rockKind = rockPool[rng.int(0, rockPool.length - 1)];
+      addProp(rockKind, tx, tz, 0.9, 1.45);
       cragCount++;
     }
   }
 
-  // Natural frontier trees, moss bushes & spore ferns (strictly off scenes, districts, links & lanes!)
+  // Natural frontier trees, dead trees, stumps, moss bushes & ferns filtered by theme.naturalSet
   activeStage = 'tree_cluster';
+  const treePool = naturalSet.treeProps.length > 0 ? naturalSet.treeProps : ['treeCluster'];
   const treeCap = scaleCount(300);
   let treeCount = 0;
   for (const pool of [riverbankTiles, cliffRimTiles, marshTiles, baseRimTiles, dirtScatterTiles]) {
@@ -970,7 +983,9 @@ export function populateRichProps(
       if (!farEnough('treeCluster', tx, tz, dist)) continue;
       const zone = getEffectiveZone(tx, tz);
       const treeKind =
-        (zone === 'waterfront' || zone === 'market_fringe') && rng.next() < 0.22 ? 'cyberPineGrove' : 'treeCluster';
+        (zone === 'waterfront' || zone === 'market_fringe') && treePool.includes('cyberPineGrove') && rng.next() < 0.28
+          ? 'cyberPineGrove'
+          : treePool[rng.int(0, treePool.length - 1)];
       addProp(treeKind, tx, tz, 0.92, 1.52);
       treeCount++;
       here++;
@@ -978,6 +993,7 @@ export function populateRichProps(
   }
 
   activeStage = 'spore_fern';
+  const fernPool = naturalSet.fernProps.length > 0 ? naturalSet.fernProps : ['sporeFern'];
   const fernCap = scaleCount(130);
   let fernCount = 0;
   for (const pool of [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])]) {
@@ -985,12 +1001,14 @@ export function populateRichProps(
       const [tx, tz] = pool[i];
       if (!canPlaceNaturalOutskirts(tx, tz, FERN_ZONES, false, false, true) || !farEnough('sporeFern', tx, tz, 5.5))
         continue;
-      addProp('sporeFern', tx, tz, 0.85, 1.38);
+      const fernKind = fernPool[rng.int(0, fernPool.length - 1)];
+      addProp(fernKind, tx, tz, 0.85, 1.38);
       fernCount++;
     }
   }
 
   activeStage = 'bush_moss';
+  const bushPool = naturalSet.bushProps.length > 0 ? naturalSet.bushProps : ['bushMoss'];
   const bushCap = scaleCount(178);
   let bushCount = 0;
   for (const pool of [marshTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
@@ -998,7 +1016,8 @@ export function populateRichProps(
       const [tx, tz] = pool[i];
       if (!canPlaceNaturalOutskirts(tx, tz, BUSH_ZONES, false, false, true) || !farEnough('bushMoss', tx, tz, 5.5))
         continue;
-      addProp('bushMoss', tx, tz, 0.82, 1.36);
+      const bushKind = bushPool[rng.int(0, bushPool.length - 1)];
+      addProp(bushKind, tx, tz, 0.82, 1.36);
       bushCount++;
     }
   }

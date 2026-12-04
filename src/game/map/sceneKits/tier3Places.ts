@@ -28,7 +28,7 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
       footprint: [5, 5],
     },
     access: 'arterial',
-    nucleus: { propType: 'refineryColumnCluster', dx: 0, dz: 0, surface: 'concrete_floor', blocksPath: true },
+    nucleus: { propType: 'refineryColumnCluster', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
       { propType: 'industrialFlareStack', dx: 2, dz: -2, surface: 'land', optional: true },
       { propType: 'sphericalTank', dx: -2, dz: 0, surface: 'land', optional: true },
@@ -67,7 +67,7 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
       footprint: [5, 5],
     },
     access: 'arterial',
-    nucleus: { propType: 'sphericalTank', dx: 0, dz: 0, surface: 'concrete_floor', blocksPath: true },
+    nucleus: { propType: 'sphericalTank', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
       { propType: 'sphericalTank', dx: 2, dz: 0, surface: 'land', optional: true },
       { propType: 'storageTankCluster', dx: -2, dz: 0, surface: 'land', optional: true },
@@ -103,7 +103,7 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
       footprint: [5, 5],
     },
     access: 'arterial',
-    nucleus: { propType: 'substationYard', dx: 0, dz: 0, surface: 'concrete_floor', blocksPath: true },
+    nucleus: { propType: 'substationYard', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
       { propType: 'batteryBank', dx: 2, dz: 0, surface: 'land', optional: true },
       { propType: 'relayMast', dx: -2, dz: -2, surface: 'land', optional: true },
@@ -137,7 +137,7 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
       footprint: [5, 5],
     },
     access: 'arterial',
-    nucleus: { propType: 'gantryCrane', dx: 0, dz: 0, surface: 'concrete_floor', blocksPath: true },
+    nucleus: { propType: 'gantryCrane', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
       { propType: 'containerStack', dx: 2, dz: 0, surface: 'land', optional: true },
       { propType: 'containerStack', dx: -2, dz: 0, surface: 'land', optional: true },
@@ -235,6 +235,7 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
     site: {
       want: [
         ['nearWater', 2],
+        ['nearRoad', 1],
         ['flat', 2],
       ],
       veto: ['spawnZone', 'resourceKeepout', 'onWater', 'lane'],
@@ -242,7 +243,7 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
       footprint: [5, 5],
     },
     access: 'arterial',
-    nucleus: { propType: 'frontierGreenhouseTunnel', dx: 0, dz: 0, surface: 'concrete_floor', blocksPath: true },
+    nucleus: { propType: 'frontierGreenhouseTunnel', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
       { propType: 'frontierGreenhouseTunnel', dx: 2, dz: 0, surface: 'land', optional: true },
       { propType: 'waterCollector', dx: -2, dz: 0, surface: 'land', optional: true },

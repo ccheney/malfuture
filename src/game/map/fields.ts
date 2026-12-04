@@ -596,5 +596,6 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     distToDistrict,
     spawnPathDistances,
     lanes,
+    ...(mapData.mapTheme?.zoneMix ? { zoneMix: { ...mapData.mapTheme.zoneMix } } : {}),
   };
 }

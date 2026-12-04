@@ -70,7 +70,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
       footprint: [5, 5],
     },
     access: 'arterial',
-    nucleus: { propType: 'searchlightWatchtower', dx: 0, dz: 0, surface: 'concrete_floor', blocksPath: true },
+    nucleus: { propType: 'searchlightWatchtower', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
       { propType: 'relayMast', dx: 2, dz: 0, surface: 'land' },
       { propType: 'batteryBank', dx: -2, dz: 0, surface: 'land', optional: true },

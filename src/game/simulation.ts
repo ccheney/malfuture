@@ -32,6 +32,7 @@ import type {
   BuildingState,
   FactionId,
   LeviathanAuraBonuses,
+  MapTheme,
   ProductionQueueItem,
   RelicTeamBonuses,
   StrategyAdjacencyBonuses,
@@ -820,6 +821,7 @@ export interface SimMap {
   seepNodes: CrystalSeepNode[];
   geoVents?: Array<Record<string, unknown>>;
   terrainFeatures?: Record<string, unknown>;
+  mapTheme?: MapTheme;
   forceNight?: boolean;
   neonRain?: boolean;
   ionStormBias?: unknown;
@@ -1378,9 +1380,10 @@ export class Simulation {
 
     // Dynamic Day/Night cycle & multi-state Weather simulation (both toggleable in Settings)
     const mapFeatures = this.map?.terrainFeatures as Record<string, unknown> | undefined;
-    const forceNight = Boolean(this.map?.forceNight || mapFeatures?.forceNight);
-    const neonRain = Boolean(this.map?.neonRain || mapFeatures?.neonRain);
-    const initTimeOfDay = options.timeOfDay;
+    const sky = this.map?.mapTheme?.sky;
+    const forceNight = Boolean(this.map?.forceNight || mapFeatures?.forceNight || sky?.lockNight);
+    const neonRain = Boolean(this.map?.neonRain || mapFeatures?.neonRain || sky?.weatherBias === 'neon_rain');
+    const initTimeOfDay = options.timeOfDay ?? sky?.time;
     this.dayNight = {
       enabled: forceNight ? true : options.dayNightEnabled !== false,
       timeOfDay: forceNight
@@ -1391,22 +1394,28 @@ export class Simulation {
       cycleDurationSec: 240,
       forceNight,
     };
+    const weatherEnabled = neonRain ? true : options.weatherEnabled !== false;
+    const bias = sky?.weatherBias ?? (neonRain ? 'neon_rain' : null);
+    const immediateInit = neonRain ? 'rain' : bias === 'rain' || bias === 'snow' ? bias : 'clear';
+    const initWeather = weatherEnabled ? immediateInit : 'clear';
     const rainAngle = 0.65;
-    const rainSpeed = 4.2;
+    const initWindSpeed = initWeather === 'snow' ? 3.8 : initWeather === 'rain' ? 4.2 : 1.4;
+    const initPrecip = initWeather === 'rain' || initWeather === 'snow' ? 0.65 : 0;
     this.weather = {
-      enabled: neonRain ? true : options.weatherEnabled !== false,
+      enabled: weatherEnabled,
       neonRain,
-      type: neonRain ? 'rain' : 'clear',
-      targetType: neonRain ? 'rain' : 'clear',
-      transitionTimer: 68,
-      intensity: neonRain ? 0.65 : 0,
-      precipIntensity: neonRain ? 0.65 : 0,
-      snowDepth: 0,
-      wetness: neonRain ? 0.72 : 0,
+      bias,
+      type: initWeather,
+      targetType: initWeather,
+      transitionTimer: bias && bias !== 'clear' ? 24 : 68,
+      intensity: initPrecip,
+      precipIntensity: initPrecip,
+      snowDepth: initWeather === 'snow' ? 0.72 : 0,
+      wetness: initWeather === 'rain' ? 0.72 : 0,
       windAngle: rainAngle,
-      windSpeed: neonRain ? rainSpeed : 1.4,
-      windX: neonRain ? Math.cos(rainAngle) * rainSpeed : 1.1,
-      windZ: neonRain ? Math.sin(rainAngle) * rainSpeed : 0.85,
+      windSpeed: initWindSpeed,
+      windX: Math.cos(rainAngle) * initWindSpeed,
+      windZ: Math.sin(rainAngle) * initWindSpeed,
       gustPhase: 0,
       lightningFlash: 0,
       lightningCooldown: 6,

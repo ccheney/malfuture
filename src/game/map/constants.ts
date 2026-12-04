@@ -12,6 +12,7 @@ import {
   type MapFields,
   type MapId,
   type MapLandUseZones,
+  type MapTheme,
   type Place,
   type PlaceKind,
   type SceneSite,
@@ -377,6 +378,7 @@ export interface MapDataFields {
   id: string;
   seed: number;
   theme: string;
+  mapTheme?: MapTheme;
   isProcedural: boolean;
   expansion: boolean;
   wave2?: boolean;

@@ -20,6 +20,32 @@ export type ZoneId =
   | 'market_fringe'
   | 'open_flats';
 
+export type NaturalSetId = 'arid' | 'urban_scrub' | 'marsh' | 'volcanic' | 'coastal' | 'highland';
+export type SignTone = 'corporate' | 'industrial' | 'frontier' | 'bio' | 'military' | 'blackout';
+
+export interface MapThemeSky {
+  time?: number;
+  lockNight?: boolean;
+  weatherBias?: 'clear' | 'rain' | 'downpour' | 'snow' | 'blizzard' | 'windstorm' | 'neon_rain' | null;
+  haze: string;
+  ionStormBias?: number | null;
+}
+
+export interface MapTheme {
+  id: string;
+  brief: string;
+  ground: [string, string, string?];
+  zoneMix: Partial<Record<ZoneId, number>>;
+  kits: string[];
+  hero: string;
+  districtStyles: number[];
+  naturalSet: NaturalSetId;
+  sky: MapThemeSky;
+  signTone: SignTone;
+  ambience: string;
+  music: string;
+}
+
 export interface MapFields {
   size: number;
   /** Quantized max neighbor height delta per tile (steps of 1/64). */
@@ -36,6 +62,8 @@ export interface MapFields {
   spawnPathDistances: Uint16Array[];
   /** Widened mask (1 = lane, 0 = off-lane) covering spawn-to-spawn and spawn-to-resource corridors. */
   lanes: Uint8Array;
+  /** Optional theme-driven zone weight multipliers propagated from MapTheme.zoneMix. */
+  zoneMix?: Partial<Record<ZoneId, number>>;
 }
 
 export interface MapLandUseZones {

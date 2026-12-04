@@ -30,6 +30,7 @@ import {
   WAVE7_CRASHED_HULK_PARTS,
 } from '../src/assets/cityPropsWave7.js';
 import { DEAD_COLOR_STYLE } from '../src/game/map/constants.js';
+import { ARCHETYPE_THEMES, NATURAL_SETS, getThemeAllowedKitIds } from '../src/game/map/mapThemes.js';
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
 
 const CORE_PROP_TYPES = [
@@ -317,14 +318,20 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
         );
       }
     }
-    // Wave 7 prop families (#67-#75) are registered in Stage 3B prior to Stage 3C scene-kit/theme placement;
-    // keep the 85% active-representation floor anchored to pre-Wave-7 + starter props while validating all types above.
-    const activeCatalogSize =
-      allowedProps.size - graphBridgeProps.size - Math.max(0, Object.keys(WAVE7_CITY_PROP_STATS).length - 1);
-    const minPropTypes = Math.max(80, Math.floor(activeCatalogSize * 0.85));
+    // Theme-scoped representation floor: every map uses only kits its MapTheme allows and differs regionally by districtStyle
+    assert.ok(map.mapTheme, `${mapId}: expected map.mapTheme to be resolved`);
+    const allowedKitIds = getThemeAllowedKitIds(map.mapTheme);
+    for (const site of map.sceneSites || []) {
+      if (!site.rule) {
+        assert.ok(
+          allowedKitIds.has(site.kitId),
+          `${mapId}: sceneSite ${site.id} uses disallowed kit "${site.kitId}" for theme "${map.mapTheme.id}"`
+        );
+      }
+    }
     assert.ok(
-      seenTypes.size >= minPropTypes,
-      `${mapId}: expected >= ${minPropTypes} represented active prop categories (of ${activeCatalogSize}), got ${seenTypes.size}`
+      seenTypes.size >= 38,
+      `${mapId}: expected >= 38 represented prop categories under theme "${map.mapTheme.id}", got ${seenTypes.size}`
     );
     assert.ok(
       urbanCount >= 1400,
@@ -709,8 +716,20 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
     'monorailGantry',
   ]);
 
+  const globalSeenTypes = new Set();
   for (const entry of prebuilt) {
     const map = generateMap(entry.id);
+    assert.ok(map.mapTheme, `${entry.id}: expected map.mapTheme`);
+    const allowedKitIds = getThemeAllowedKitIds(map.mapTheme);
+    const natAllowed = NATURAL_SETS[map.mapTheme.naturalSet]?.allowedProps;
+    for (const site of map.sceneSites || []) {
+      if (!site.rule) {
+        assert.ok(
+          allowedKitIds.has(site.kitId),
+          `${entry.id}: site ${site.id} kit "${site.kitId}" disallowed by theme "${map.mapTheme.id}"`
+        );
+      }
+    }
     assert.equal(
       map.spawns.length,
       entry.players,
@@ -729,6 +748,20 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
 
     for (const p of map.props) {
       seenTypes.add(p.type);
+      globalSeenTypes.add(p.type);
+      if (
+        natAllowed &&
+        (p.stage === 'acid_islet' ||
+          p.stage === 'rock_crag' ||
+          p.stage === 'tree_cluster' ||
+          p.stage === 'spore_fern' ||
+          p.stage === 'bush_moss')
+      ) {
+        assert.ok(
+          natAllowed.has(p.type),
+          `${entry.id}: natural prop "${p.type}" disallowed by naturalSet "${map.mapTheme.naturalSet}"`
+        );
+      }
       const tile = map.worldToTile(p.x, p.z);
       const idx = tile.tz * MAP_SIZE + tile.tx;
       if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type) && !WAVE7_PASSABLE_PROP_TYPES.has(p.type)) {
@@ -749,9 +782,28 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
       }
     }
     assert.ok(
-      seenTypes.size >= 62,
-      `${entry.id}: expected >= 62 represented prop types (of ${REGISTERED_PROP_TYPES.size} registered), got ${seenTypes.size}`
+      seenTypes.size >= 36,
+      `${entry.id}: expected >= 36 represented prop types under theme "${map.mapTheme.id}", got ${seenTypes.size}`
     );
+
+    // Distinct urban regions on one map differ in district colorStyle
+    if (map.urbanDistricts.length >= 2) {
+      const districtStylesSeen = new Set();
+      for (let di = 0; di < map.urbanDistricts.length; di++) {
+        const d = map.urbanDistricts[di];
+        for (const p of map.props) {
+          if (p.colorStyle < 0 || p.colorStyle === DEAD_COLOR_STYLE) continue;
+          const pt = map.worldToTile(p.x, p.z);
+          if (Math.hypot(pt.tx - d.cx, pt.tz - d.cz) <= d.radius) {
+            districtStylesSeen.add(p.colorStyle);
+          }
+        }
+      }
+      assert.ok(
+        districtStylesSeen.size >= 2,
+        `${entry.id}: expected >= 2 distinct districtStyles across regions, got ${[...districtStylesSeen].join(',')}`
+      );
+    }
 
     // All spawns connected via A* with propGrid active AND intact paved worldGraph links (#46)
     const pf = new Pathfinder(map);
@@ -765,6 +817,26 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
       `${entry.id}: spawns must be connected by intact paved links (highway/arterial) in worldGraph (#46)`
     );
   }
+
+  for (const procTheme of ['wasteland', 'megacity', 'acid_marsh', 'voltaic_caldera']) {
+    const pm = generateProceduralMap({ players: 2, theme: procTheme, seed: 4242 });
+    for (const p of pm.props) globalSeenTypes.add(p.type);
+  }
+  // Viaduct piers/decks only spawn on maps with plateau-to-plateau dry valleys (br.kind === 'viaduct')
+  for (const s of [111, 222, 333, 444, 555, 666, 777, 888]) {
+    const dryPm = generateProceduralMap({ players: 2, theme: 'voltaic_caldera', waterLevel: 'dry', seed: s });
+    for (const p of dryPm.props) globalSeenTypes.add(p.type);
+    if (globalSeenTypes.has('viaductPier') && globalSeenTypes.has('viaductDeck')) break;
+  }
+  const CONDITIONAL_CROSSING_ONLY = new Set(['viaductPier', 'viaductDeck']);
+  const missingWave7 = [...Object.keys(WAVE7_CITY_PROP_STATS), ...WAVE7_CRASHED_HULK_PARTS].filter(
+    (t) => !CONDITIONAL_CROSSING_ONLY.has(t) && !globalSeenTypes.has(t)
+  );
+  assert.deepEqual(
+    missingWave7,
+    [],
+    `Every Wave 7 prop type must appear on at least one map (missing: ${missingWave7.join(', ')})`
+  );
 });
 
 // 27 (Test #29). Procedural Map Generator (2P/3P/4P/6P, Themes, Resource/Urban/Water Scaling, Determinism)
@@ -1508,6 +1580,74 @@ test('Phase 3 Tier-3 Scene Kits: 14 Wave 7 places, crashed ship uses expansion p
     const nonRuleKits = new Set(map.sceneSites.filter((s) => !s.rule).map((s) => s.kitId));
     assert.ok(nonRuleKits.size >= 10, `${mapId}: expected >=10 distinct non-rule kits placed, got ${nonRuleKits.size}`);
   }
+});
+
+test('Phase 3 MapTheme: theme contract, signTone naming, zoneMix, regional districtStyles & sky init (#78)', async () => {
+  const { assignSeededPlaceNames } = await import('../src/game/map/placeNames.js');
+  const { assignLandUseZones } = await import('../src/game/map/landUse.js');
+  const { computeMapFields } = await import('../src/game/map/fields.js');
+
+  for (const [id, theme] of Object.entries(ARCHETYPE_THEMES)) {
+    assert.equal(theme.id, id);
+    assert.ok(theme.brief.length > 10);
+    assert.ok(theme.ground.length >= 2);
+    assert.ok(theme.kits.length >= 10 && theme.kits.length <= 14, `${id}: kits=${theme.kits.length}`);
+    assert.ok(theme.kits.includes(theme.hero), `${id}: theme.kits must include hero ${theme.hero}`);
+    assert.ok(new Set(theme.districtStyles).size >= 2, `${id}: must define >=2 distinct districtStyles`);
+  }
+
+  const mapA = generateMap('rustbasin', 1337, { previewOnly: true });
+  const mapB = generateMap('rustbasin', 1337, { previewOnly: true });
+  mapA.mapTheme = { ...mapA.mapTheme, signTone: 'frontier' };
+  mapB.mapTheme = { ...mapB.mapTheme, signTone: 'blackout' };
+  assignSeededPlaceNames(mapA, 1337);
+  assignSeededPlaceNames(mapB, 1337);
+  const namesA = mapA.worldGraph.places.map((p) => p.name);
+  const namesB = mapB.worldGraph.places.map((p) => p.name);
+  assert.notDeepEqual(namesA, namesB, 'signTone must alter generated place names');
+  assert.equal(new Set(namesB.map((n) => n.toLowerCase())).size, namesB.length, 'place names remain unique');
+
+  mapA.mapTheme = { ...mapA.mapTheme, zoneMix: { scrap_wastes: 2.0, energy_belt: 0.5 } };
+  mapB.mapTheme = { ...mapB.mapTheme, zoneMix: { scrap_wastes: 0.4, energy_belt: 2.0 } };
+  const zonesA = assignLandUseZones(mapA, computeMapFields(mapA));
+  const zonesB = assignLandUseZones(mapB, computeMapFields(mapB));
+  const countZone = (z, target) => {
+    const idx = z.zoneByIndex.indexOf(target);
+    let n = 0;
+    for (let i = 0; i < z.grid.length; i++) if (z.grid[i] === idx) n++;
+    return n;
+  };
+  assert.ok(
+    countZone(zonesA, 'scrap_wastes') > countZone(zonesB, 'scrap_wastes'),
+    'zoneMix must scale land-use zone footprints'
+  );
+
+  const baseMap = generateMap('rustbasin');
+  baseMap.mapTheme = {
+    ...baseMap.mapTheme,
+    sky: { time: 0.72, lockNight: false, weatherBias: 'rain', haze: '#102030' },
+  };
+  const sim = new Simulation(baseMap, { enableAI: false });
+  assert.equal(sim.weather.type, 'rain');
+  assert.equal(sim.weather.bias, 'rain');
+  assert.ok(Math.abs(sim.dayNight.timeOfDay - 0.72) < 1e-4, `expected timeOfDay=0.72, got ${sim.dayNight.timeOfDay}`);
+  const saved = sim.serializeState();
+  const sim2 = new Simulation(baseMap, { enableAI: false });
+  sim2.restoreState(saved);
+  assert.equal(sim2.weather.type, 'rain');
+  assert.equal(sim2.weather.bias, 'rain');
+  assert.ok(Math.abs(sim2.dayNight.timeOfDay - 0.72) < 1e-4);
+
+  const nightMap = generateMap('rustbasin');
+  nightMap.mapTheme = {
+    ...nightMap.mapTheme,
+    sky: { time: 0.4, lockNight: true, weatherBias: 'neon_rain', haze: '#0c1020' },
+  };
+  const simNight = new Simulation(nightMap, { enableAI: false });
+  assert.equal(simNight.dayNight.forceNight, true);
+  assert.equal(simNight.dayNight.timeOfDay, 0.85);
+  assert.equal(simNight.weather.neonRain, true);
+  assert.equal(simNight.weather.type, 'rain');
 });
 
 test('Phase 2a Objective Kits: every objective hosts one passable framing rule outside a 5u capture radius (#51)', async () => {
@@ -2869,7 +3009,16 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
       for (const p of simCheck.map.props) {
         if (!isBlockingProp(p)) continue;
         const pt = simCheck.map.worldToTile(p.x, p.z);
-        blockingPropTiles.add(pt.tz * MAP_SIZE + pt.tx);
+        const fp = PROP_SPECS[p.type]?.footprint ?? 1;
+        for (let dz = 0; dz < fp; dz++) {
+          for (let dx = 0; dx < fp; dx++) {
+            const bx = pt.tx + dx;
+            const bz = pt.tz + dz;
+            if (bx >= 0 && bx < MAP_SIZE && bz >= 0 && bz < MAP_SIZE) {
+              blockingPropTiles.add(bz * MAP_SIZE + bx);
+            }
+          }
+        }
       }
       for (const m of map.trackMarkers) {
         assert.ok(
@@ -2926,20 +3075,47 @@ test('Natural-only outskirts scatter filtered by terrain mask and zone, off scen
   const NATURAL_OUTSKIRTS_PROPS = new Set([
     'acidIslet',
     'rockCrag',
+    'boulderField',
+    'rockSpire',
     'treeCluster',
     'cyberPineGrove',
+    'deadTree',
+    'stumpCluster',
     'sporeFern',
+    'reedBed',
+    'marshFungus',
+    'dryGrassTuft',
+    'thornScrub',
     'bushMoss',
   ]);
   const SCATTER_STAGES = new Set(['acid_islet', 'rock_crag', 'tree_cluster', 'spore_fern', 'bush_moss']);
   const FORBIDDEN_SCATTER_STAGES = new Set(['sky_drone', 'frontier_outpost', 'scatter']);
+  const rockZones = new Set([
+    'energy_belt',
+    'border',
+    'scrap_wastes',
+    'open_flats',
+    'crystal_blight',
+    'industrial_fringe',
+  ]);
+  const treeZones = new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']);
+  const fernZones = new Set(['crystal_blight', 'waterfront', 'scrap_wastes', 'open_flats', 'market_fringe', 'border']);
+  const bushZones = new Set(['waterfront', 'crystal_blight', 'market_fringe', 'open_flats', 'border', 'scrap_wastes']);
   const ALLOWED_ZONES_BY_PROP = {
     acidIslet: new Set(['waterfront', 'crystal_blight', 'scrap_wastes', 'open_flats', 'border']),
-    rockCrag: new Set(['energy_belt', 'border', 'scrap_wastes', 'open_flats', 'crystal_blight', 'industrial_fringe']),
-    treeCluster: new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']),
-    cyberPineGrove: new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']),
-    sporeFern: new Set(['crystal_blight', 'waterfront', 'scrap_wastes', 'open_flats']),
-    bushMoss: new Set(['waterfront', 'crystal_blight', 'market_fringe', 'open_flats', 'border', 'scrap_wastes']),
+    rockCrag: rockZones,
+    boulderField: rockZones,
+    rockSpire: rockZones,
+    treeCluster: treeZones,
+    cyberPineGrove: treeZones,
+    deadTree: treeZones,
+    stumpCluster: treeZones,
+    sporeFern: fernZones,
+    reedBed: new Set([...fernZones, ...bushZones]),
+    marshFungus: new Set([...fernZones, ...bushZones]),
+    dryGrassTuft: new Set([...fernZones, ...bushZones]),
+    thornScrub: new Set([...fernZones, ...bushZones]),
+    bushMoss: bushZones,
   };
 
   const maps = [

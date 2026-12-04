@@ -62,6 +62,7 @@ import {
 import { attachExpansionFeatures } from './expansionFeatures.js';
 import { computeMapFields } from './fields.js';
 import { assignLandUseZones } from './landUse.js';
+import { resolveMapTheme, selectThemeSceneKits } from './mapThemes.js';
 import { composeSceneKits } from './sceneComposer.js';
 import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
 import { populateRichProps } from './urbanProps.js';
@@ -863,18 +864,20 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const baseCornerHeights = new Float32Array(cornerHeights);
   const craterDepth = new Float32Array(N);
   const previewOnly = !!procOpts.previewOnly;
+  const mapTheme = resolveMapTheme('procedural', theme);
 
   const map = createMapObject({
     mapgenVersion: MAPGEN_VERSION,
     id: 'procedural',
     seed,
     theme,
+    mapTheme,
     isProcedural: true,
     expansion: false,
     terrainFeatures: {},
-    forceNight: false,
-    neonRain: false,
-    ionStormBias: null,
+    forceNight: Boolean(mapTheme.sky.lockNight),
+    neonRain: Boolean(mapTheme.sky.weatherBias === 'neon_rain'),
+    ionStormBias: mapTheme.sky.ionStormBias ?? null,
     proceduralConfig: {
       players,
       theme,
@@ -973,7 +976,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   if (previewOnly) {
     map.sceneSites = [];
   } else {
-    composeSceneKits(map, DEFAULT_SCENE_KITS);
+    composeSceneKits(map, selectThemeSceneKits(DEFAULT_SCENE_KITS, mapTheme));
   }
 
   const propStats = previewOnly

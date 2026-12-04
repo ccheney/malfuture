@@ -48,6 +48,7 @@ import {
 } from './constants.js';
 import { computeMapFields, FIELD_DIST_UNREACHABLE } from './fields.js';
 import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt } from './landUse.js';
+import { resolveRegionDistrictStyle, selectThemeSceneKits } from './mapThemes.js';
 import { buildLinkCoreMask, isNearMajorRoadStructure, verifyRoadNetworkAndLoopIntact } from './networkDressing.js';
 import type { FieldId, PartSpec, PartSurface, SceneKit } from './sceneKits/types.js';
 import {
@@ -90,6 +91,8 @@ export interface SceneComposerOptions {
   baseKeepoutRadius?: number;
   /** Override tileSize if map.tileSize is omitted. */
   tileSize?: number;
+  /** Skip MapTheme kit filtering when running isolated synthetic kit unit tests. */
+  ignoreTheme?: boolean;
 }
 
 export interface SceneComposerResult {
@@ -1071,10 +1074,12 @@ export function composeSceneKits(
   // Baseline spawn-to-spawn path distances for Step 8 (<= 2% path delta guarantee)
   const baselinePairDists = computeSpawnPairDistances(map, blockedPropsGrid);
 
-  // Step 3: Order kits — rule anchors first, then hero, feeder major/minor, remaining major, minor
+  // Step 3: Order kits — apply MapTheme filter when composing full kit registry, then sort rule/hero/feeder/tier
+  const effectiveKits =
+    !options.ignoreTheme && map.mapTheme && kits.length > 25 ? selectThemeSceneKits(kits, map.mapTheme) : kits;
   const tierRank = (k: SceneKit): number => (k.rule ? 0 : k.tier === 'hero' ? 1 : k.tier === 'major' ? 2 : 3);
   const feedRank = (k: SceneKit): number => (Array.isArray(k.feeds) && k.feeds.length > 0 ? 0 : 1);
-  const orderedKits = kits
+  const orderedKits = effectiveKits
     .map((kit, idx) => ({ kit, idx }))
     .sort((a, b) => tierRank(a.kit) - tierRank(b.kit) || feedRank(a.kit) - feedRank(b.kit) || a.idx - b.idx)
     .map((entry) => entry.kit);
@@ -1343,7 +1348,7 @@ export function composeSceneKits(
             z: wz,
             yaw: siteYaw + (part.dyaw ?? 0),
             scale,
-            colorStyle: isColored ? Math.floor(hash2D(chosenTx, chosenTz, map.seed) * 10) % 10 : -1,
+            colorStyle: isColored ? resolveRegionDistrictStyle(map.mapTheme, -1, chosenTx, chosenTz, size) : -1,
           };
           map.props.push(prop);
           occupied.add(wIdx);
@@ -1494,7 +1499,7 @@ export function composeSceneKits(
             z: wz,
             yaw: pyaw,
             scale: 1.05,
-            colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
+            colorStyle: isColored ? resolveRegionDistrictStyle(map.mapTheme, -1, rx2, rz2, size) : -1,
           };
           map.props.push(prop);
           occupied.add(wIdx);
@@ -1694,7 +1699,7 @@ export function composeSceneKits(
             z: wz,
             yaw: pyaw,
             scale: 1.04,
-            colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
+            colorStyle: isColored ? resolveRegionDistrictStyle(map.mapTheme, -1, rx2, rz2, size) : -1,
           };
           map.props.push(prop);
           occupied.add(wIdx);
@@ -2021,7 +2026,7 @@ export function composeSceneKits(
             z: wz,
             yaw: pyaw,
             scale: 1.04,
-            colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
+            colorStyle: isColored ? resolveRegionDistrictStyle(map.mapTheme, -1, rx2, rz2, size) : -1,
           };
           map.props.push(prop);
           occupied.add(wIdx);
@@ -2244,7 +2249,7 @@ export function composeSceneKits(
             z: wz,
             yaw: pyaw,
             scale: 1.04,
-            colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
+            colorStyle: isColored ? resolveRegionDistrictStyle(map.mapTheme, -1, rx2, rz2, size) : -1,
           };
           map.props.push(prop);
           occupied.add(wIdx);
@@ -2757,7 +2762,7 @@ export function composeSceneKits(
             chosenState === 'abandoned'
               ? DEAD_COLOR_STYLE
               : isColored
-                ? Math.floor(hash2D(wtx, wtz, map.seed) * 10) % 10
+                ? resolveRegionDistrictStyle(map.mapTheme, -1, wtx, wtz, size)
                 : -1;
           const stage = `scene_${kit.id}`;
           const prop: MapProp = {

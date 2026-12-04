@@ -21,7 +21,30 @@ import {
   getRememberedWaystation,
 } from '../game/fogMemory.js';
 import { getStarlinkPositions } from '../game/sim/buildingsAndPowers.js';
+import { resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
 import { renderMinimapLensOverlay } from './hudV2.js';
+
+const DISTRICT_STYLE_HEX: readonly string[] = [
+  '#ff2e9e', // 0: Neo-Tokyo Magenta
+  '#ffa82e', // 1: Brutalist Terracotta
+  '#33f58f', // 2: Bio-Corp Ceramic
+  '#ff3847', // 3: Syndicate Crimson
+  '#3899ff', // 4: Arcology Cobalt
+  '#c2ff38', // 5: Acid Ochre Yard
+  '#ad52ff', // 6: Ultraviolet Market
+  '#ffd147', // 7: Chalk Solar-Tech
+  '#3ee0c2', // 8: Verdigris Foundry
+  '#8c9ab0', // 9: Stealth Blacknet
+];
+
+function parseHexRgb(hex: unknown): readonly [number, number, number] | null {
+  if (typeof hex !== 'string') return null;
+  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
+  if (clean.length !== 6) return null;
+  const n = Number.parseInt(clean, 16);
+  if (!Number.isFinite(n)) return null;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 
 const BIOME_RGB: Record<string | number, readonly [number, number, number]> = {
   0: [64, 52, 46], // BIOME.DIRT
@@ -268,6 +291,8 @@ export class MinimapController {
     const terrain = sim.terrain || sim.map || sim;
     const biomes = terrain.biomes || terrain.biome || terrain.tiles;
     const heights = terrain.heights || terrain.height;
+    const groundPrimary = parseHexRgb(sim.map?.mapTheme?.ground?.[0]);
+    const groundSecondary = parseHexRgb(sim.map?.mapTheme?.ground?.[1]);
 
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
@@ -279,7 +304,19 @@ export class MinimapController {
         } else if (typeof sim.getTileBiome === 'function') {
           b = sim.getTileBiome(tx, tz);
         }
-        const rgb = BIOME_RGB[b] || BIOME_RGB.dirt;
+        const baseRgb = BIOME_RGB[b] || BIOME_RGB.dirt;
+        let rgbR = baseRgb[0];
+        let rgbG = baseRgb[1];
+        let rgbB = baseRgb[2];
+        if ((b === 0 || b === 'dirt') && groundPrimary) {
+          rgbR = rgbR * 0.62 + groundPrimary[0] * 0.38;
+          rgbG = rgbG * 0.62 + groundPrimary[1] * 0.38;
+          rgbB = rgbB * 0.62 + groundPrimary[2] * 0.38;
+        } else if ((b === 1 || b === 'concrete' || b === 5 || b === 'cliff' || b === 'rock') && groundSecondary) {
+          rgbR = rgbR * 0.72 + groundSecondary[0] * 0.28;
+          rgbG = rgbG * 0.72 + groundSecondary[1] * 0.28;
+          rgbB = rgbB * 0.72 + groundSecondary[2] * 0.28;
+        }
         const h = heights ? heights[idx] || 0 : 0;
         const hL = heights && tx > 0 ? heights[idx - 1] || h : h;
         const hR = heights && tx < MAP_SIZE - 1 ? heights[idx + 1] || h : h;
@@ -289,9 +326,9 @@ export class MinimapController {
         const dz = hD - hU;
         const shade = clamp(0.92 + h * 0.055 - dx * 0.14 - dz * 0.12, 0.58, 1.32);
         const p = idx * 4;
-        data[p] = clamp(Math.round(rgb[0] * shade), 0, 255);
-        data[p + 1] = clamp(Math.round(rgb[1] * shade), 0, 255);
-        data[p + 2] = clamp(Math.round(rgb[2] * shade), 0, 255);
+        data[p] = clamp(Math.round(rgbR * shade), 0, 255);
+        data[p + 1] = clamp(Math.round(rgbG * shade), 0, 255);
+        data[p + 2] = clamp(Math.round(rgbB * shade), 0, 255);
         data[p + 3] = 255;
       }
     }
@@ -1172,6 +1209,29 @@ export class MinimapController {
       ctx.strokeStyle = 'rgba(8, 12, 18, 0.92)';
       ctx.lineWidth = 1.0;
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Explored-only District Style Markers (reflecting theme.districtStyles palette per region)
+    const districts = Array.isArray(sim.map?.urbanDistricts) ? sim.map.urbanDistricts : [];
+    for (let di = 0; di < districts.length; di++) {
+      const d = districts[di];
+      if (!d || !this._isTileExplored(fog, Math.round(d.cx), Math.round(d.cz))) continue;
+      const styleIdx = resolveRegionDistrictStyle(sim.map?.mapTheme, di, d.cx, d.cz, MAP_SIZE);
+      const styleHex = DISTRICT_STYLE_HEX[((styleIdx % 10) + 10) % 10] || '#3899ff';
+      const px = ((d.cx * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * W;
+      const py = ((d.cz * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * H;
+      const rad = clamp(((d.radius || 8) * TILE_SIZE * W) / WORLD_SIZE, 4, 18);
+      ctx.save();
+      ctx.strokeStyle = styleHex;
+      ctx.globalAlpha = 0.42;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 0.88;
+      ctx.fillStyle = styleHex;
+      ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
       ctx.restore();
     }
   }

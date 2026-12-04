@@ -48,6 +48,7 @@ import {
 } from './map/constants.js';
 import { computeMapFields } from './map/fields.js';
 import { assignLandUseZones } from './map/landUse.js';
+import { resolveMapTheme, selectThemeSceneKits } from './map/mapThemes.js';
 import { composeSceneKits } from './map/sceneComposer.js';
 import { DEFAULT_SCENE_KITS } from './map/sceneKits/index.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
@@ -220,6 +221,7 @@ export function generateMap(
   const props: MapProp[] = [];
   const baseHeight = recipe.baseHeight;
   const theme = recipe.theme;
+  const mapTheme = resolveMapTheme(id, theme);
   const preserveRoadElevation = recipe.preserveRoadElevation;
 
   const rawHints = recipe.expansionHints || {};
@@ -412,13 +414,14 @@ export function generateMap(
     id,
     seed,
     theme,
+    mapTheme,
     isProcedural: false,
     expansion: !!expansionMeta,
     wave2: isWave2,
     terrainFeatures: expansionMeta?.terrainFeatures ? { ...expansionMeta.terrainFeatures } : {},
-    forceNight: !!expansionMeta?.terrainFeatures?.forceNight,
-    neonRain: !!expansionMeta?.terrainFeatures?.neonRain,
-    ionStormBias: expansionMeta?.terrainFeatures?.ionStormBias || null,
+    forceNight: Boolean(expansionMeta?.terrainFeatures?.forceNight || mapTheme.sky.lockNight),
+    neonRain: Boolean(expansionMeta?.terrainFeatures?.neonRain || mapTheme.sky.weatherBias === 'neon_rain'),
+    ionStormBias: expansionMeta?.terrainFeatures?.ionStormBias ?? mapTheme.sky.ionStormBias ?? null,
     size: MAP_SIZE,
     tileSize: TILE_SIZE,
     worldSize: WORLD_SIZE,
@@ -496,7 +499,7 @@ export function generateMap(
   if (previewOnly) {
     map.sceneSites = [];
   } else {
-    composeSceneKits(map, DEFAULT_SCENE_KITS);
+    composeSceneKits(map, selectThemeSceneKits(DEFAULT_SCENE_KITS, mapTheme));
   }
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
