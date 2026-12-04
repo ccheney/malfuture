@@ -4,7 +4,7 @@
  */
 
 import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
-import { PALETTE, getTeamColor } from '../../assets/palette.js';
+import { PALETTE, getTeamColor, hexToRgb } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import {
   SHADOW_RES,
@@ -52,7 +52,7 @@ interface AmbientEmitterLike {
   r?: number;
   g?: number;
   b?: number;
-  color?: readonly [number, number, number] | number[];
+  color?: string | readonly [number, number, number] | number[];
   rad?: number;
   radius?: number;
   intensity?: number;
@@ -194,15 +194,26 @@ export const lightingMethods = {
       intensity: number
     ): void => {
       if (count >= MAX_POINT_LIGHTS) return;
+      if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(z) ||
+        !Number.isFinite(radius) ||
+        !Number.isFinite(intensity) ||
+        radius <= 0 ||
+        intensity <= 0
+      ) {
+        return;
+      }
       const o = count * 4;
       posRad[o] = x;
       posRad[o + 1] = y;
       posRad[o + 2] = z;
       posRad[o + 3] = radius;
-      colInt[o] = r;
-      colInt[o + 1] = g;
-      colInt[o + 2] = b;
-      colInt[o + 3] = intensity;
+      colInt[o] = clamp(Number.isFinite(r) ? r : 0, 0, 4);
+      colInt[o + 1] = clamp(Number.isFinite(g) ? g : 0, 0, 4);
+      colInt[o + 2] = clamp(Number.isFinite(b) ? b : 0, 0, 4);
+      colInt[o + 3] = clamp(intensity, 0, 8);
       count++;
     };
 
@@ -214,8 +225,8 @@ export const lightingMethods = {
         : this.sampleTerrainHeight(cursorLight.worldX, cursorLight.worldZ);
       const night = this._envUniforms?.night || 0;
       const wetness = this._envUniforms?.wetness || 0;
-      const cursorBoost = (0.95 + night * 0.65 + wetness * 0.28) * cursorLight.intensity;
-      pushLight(cursorLight.worldX, groundY + 3.2, cursorLight.worldZ, 16.5, 0.42, 0.88, 1.0, cursorBoost);
+      const cursorBoost = (0.52 + night * 0.48 + wetness * 0.2) * cursorLight.intensity;
+      pushLight(cursorLight.worldX, groundY + 1.4, cursorLight.worldZ, 12.0, 0.38, 0.84, 0.98, cursorBoost);
     }
 
     // Priority 1: explicit simulation dynamic lights + active explosion/prism FX
@@ -395,9 +406,20 @@ export const lightingMethods = {
         if (d2 > 48 * 48) continue;
         if (!this._isWorldVisible(sim, ax, az)) continue;
         const warm = ae.kind === 'warm' || ae.kind === 'flare' || ae.kind === 'beacon';
-        const r = ae.color?.[0] ?? ae.r ?? (warm ? 1.0 : 0.28);
-        const g = ae.color?.[1] ?? ae.g ?? (warm ? 0.62 : 0.92);
-        const b = ae.color?.[2] ?? ae.b ?? (warm ? 0.22 : 1.0);
+        const parsedColor =
+          typeof ae.color === 'string' ? hexToRgb(ae.color) : Array.isArray(ae.color) ? ae.color : null;
+        const r =
+          typeof parsedColor?.[0] === 'number' && Number.isFinite(parsedColor[0])
+            ? parsedColor[0]
+            : (ae.r ?? (warm ? 1.0 : 0.28));
+        const g =
+          typeof parsedColor?.[1] === 'number' && Number.isFinite(parsedColor[1])
+            ? parsedColor[1]
+            : (ae.g ?? (warm ? 0.62 : 0.92));
+        const b =
+          typeof parsedColor?.[2] === 'number' && Number.isFinite(parsedColor[2])
+            ? parsedColor[2]
+            : (ae.b ?? (warm ? 0.22 : 1.0));
         const ay = ae.y ?? this.sampleTerrainHeight(ax, az) + 1.8;
         cityPropLights.push({
           x: ax,

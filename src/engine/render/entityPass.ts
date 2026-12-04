@@ -765,11 +765,14 @@ export const entityPassMethods = {
       }
       if (u.uEntitySnow) {
         const entitySnow = optNum(item.entity?.snowCover);
-        const snowAmt = item.isBuilding
+        let snowAmt = item.isBuilding
           ? item.buildProgress >= 0.99
             ? (entitySnow ?? this._envUniforms.snow * 0.92)
             : 0.0
           : (entitySnow ?? (item.entity?.flying ? 0.0 : this._envUniforms.snow * 0.5));
+        if (!item.isBuilding && (item.entity?.inCryoLeak || numVal(item.entity?.cryoChillTimer, 0) > 0)) {
+          snowAmt = Math.max(snowAmt, 0.78);
+        }
         gl.uniform1f(u.uEntitySnow, clamp(snowAmt, 0, 1));
       }
 
@@ -847,5 +850,87 @@ export const entityPassMethods = {
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  },
+
+  _drawUnitZoomOutlines(
+    this: RendererContext,
+    drawList: RenderableItem[],
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number
+  ): void {
+    if (drawList.length === 0 || !this.gbuffer?.rt1) return;
+    const camH = camera.height ?? camera.eye?.[1] ?? 48;
+    const rawT = clamp((camH - 46.0) / 30.0, 0.0, 1.0);
+    const zoomT = rawT * rawT * (3.0 - 2.0 * rawT);
+    if (zoomT <= 0.01) return;
+
+    const prog = this.programs.unitOutline;
+    if (!prog) return;
+    const gl = this.gl;
+    const u = prog._uniforms;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    gl.useProgram(prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
+    if (u.uNormalDepthIdTex) gl.uniform1i(u.uNormalDepthIdTex, 0);
+    if (u.uResolution) gl.uniform2f(u.uResolution, this.width, this.height);
+    if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+    if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera.view);
+    if (u.uOutlineAlpha) gl.uniform1f(u.uOutlineAlpha, 1.0);
+    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+
+    const cssW = Math.max(1, this.canvas?.clientWidth || this.width);
+    const dpr = clamp(this.width / cssW, 1.0, 3.0);
+    const radiusPx = lerp(0.55, 2.85, zoomT) * dpr;
+    if (u.uOutlineRadiusNdc) {
+      gl.uniform2f(
+        u.uOutlineRadiusNdc,
+        (radiusPx * 2.0) / Math.max(1, this.width),
+        (radiusPx * 2.0) / Math.max(1, this.height)
+      );
+    }
+
+    for (let i = 0; i < drawList.length; i++) {
+      const item = drawList[i];
+      if (!item.inCamera || item.isBuilding || typeof item.entity?.team !== 'number') continue;
+      const col = item.factionColors.primary;
+      // Lift very dark faction primaries slightly so comic outlines pop against dark asphalt
+      const maxC = Math.max(col[0] ?? 0, col[1] ?? 0, col[2] ?? 0, 0.001);
+      const lift = maxC < 0.72 ? 0.78 / maxC : 1.05;
+      if (u.uOutlineColor) {
+        gl.uniform3f(
+          u.uOutlineColor,
+          clamp((col[0] ?? 1) * lift, 0, 1.2),
+          clamp((col[1] ?? 1) * lift, 0, 1.2),
+          clamp((col[2] ?? 1) * lift, 0, 1.2)
+        );
+      }
+      if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
+
+      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
+      const parts = item.model.parts;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        if (this._shouldSkipPart(part, item.entity, false)) continue;
+        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item.entity, false, time, sim, parts);
+        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
+        gl.bindVertexArray(part.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0, 8);
+        this._stats.drawCalls++;
+        this._stats.triangles += (part.indexCount / 3) * 8;
+      }
+    }
+
+    gl.bindVertexArray(null);
   },
 };

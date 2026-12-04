@@ -36,6 +36,8 @@ import {
   COMPOSITE_FS,
   FX_OVERLAY_VS,
   FX_OVERLAY_FS,
+  UNIT_OUTLINE_VS,
+  UNIT_OUTLINE_FS,
   SIGNAGE_VS,
   SIGNAGE_FS,
 } from '../shaders.js';
@@ -65,6 +67,7 @@ export interface RendererProgramMap {
   rtBlur?: ProgramLike;
   composite?: ProgramLike;
   fxOverlay?: ProgramLike;
+  unitOutline?: ProgramLike;
   signage?: ProgramLike;
   iconStudio?: ProgramLike;
   [key: string]: ProgramLike | undefined;
@@ -972,6 +975,7 @@ export interface Wave2RendererLike {
 }
 
 export interface RendererContext {
+  canvas?: HTMLCanvasElement;
   gl: GLContextLike;
   width: number;
   height: number;
@@ -1132,6 +1136,12 @@ export interface RendererContext {
   ) => void;
   _drawInstancedGBuffer: (camera: CameraLike, time: number) => void;
   _drawEntitiesGBuffer: (
+    drawList: RenderableItem[],
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number
+  ) => void;
+  _drawUnitZoomOutlines: (
     drawList: RenderableItem[],
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
@@ -1534,6 +1544,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'rtBlur', vs: FULLSCREEN_VS, fs: RT_BLUR_FS },
     { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
     { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
+    { key: 'unitOutline', vs: UNIT_OUTLINE_VS, fs: UNIT_OUTLINE_FS },
     { key: 'signage', vs: SIGNAGE_VS, fs: SIGNAGE_FS },
     { key: 'iconStudio', vs: ICON_STUDIO_VS, fs: ICON_STUDIO_FS },
   ];

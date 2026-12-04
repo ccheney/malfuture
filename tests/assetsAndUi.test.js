@@ -1188,3 +1188,115 @@ test('Phase 5 Neon Atlas: HTML-in-Canvas 2048x2048 slots, callsign sanitization,
     )
   );
 });
+
+test('Bugfix regressions: lighting parses hex ambientEmitters without NaN and minimap gates maglev/sacred under FoW', async () => {
+  const { lightingMethods } = await import('../src/engine/render/lighting.js');
+  const { MinimapController } = await import('../src/ui/minimap.js');
+
+  const fakeRenderer = {
+    ignoreFog: true,
+    perfRelief: {},
+    _envUniforms: { night: 0.4, wetness: 0.1 },
+    _pointLightPosRad: new Float32Array(24 * 4),
+    _pointLightColor: new Float32Array(24 * 4),
+    _pointLightCount: 0,
+    _cursorLight: { active: true, intensity: 1.0, worldX: 50, worldY: 0, worldZ: 50 },
+    staticProps: [],
+    crystalInstCount: 0,
+    crystalInstData: new Float32Array(0),
+    voltaicInstCount: 0,
+    _voltaicInstData: new Float32Array(0),
+    sampleTerrainHeight: () => 0,
+    _isWorldVisible: () => true,
+  };
+  const fakeSim = {
+    map: {
+      ambientEmitters: [
+        { x: 52, z: 52, kind: 'hologram', intensity: 1.0, color: '#38ecff' },
+        { x: 54, z: 54, kind: 'flare', intensity: 0.9, color: '#ff6d2e' },
+      ],
+    },
+  };
+  lightingMethods._gatherPointLights.call(fakeRenderer, fakeSim, { targetX: 50, targetZ: 50 });
+  assert.ok(fakeRenderer._pointLightCount >= 2, 'Expected cursor + ambient emitter point lights');
+  for (let i = 0; i < fakeRenderer._pointLightCount * 4; i++) {
+    assert.ok(Number.isFinite(fakeRenderer._pointLightPosRad[i]), 'Point light pos/rad must be finite');
+    assert.ok(Number.isFinite(fakeRenderer._pointLightColor[i]), 'Point light color must never be NaN');
+  }
+
+  let drawCalls = 0;
+  const mockCtx = {
+    save() {},
+    restore() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {
+      drawCalls++;
+    },
+    closePath() {},
+    stroke() {
+      drawCalls++;
+    },
+    fill() {
+      drawCalls++;
+    },
+    fillRect() {
+      drawCalls++;
+    },
+    arc() {},
+    translate() {},
+    rotate() {},
+    setLineDash() {},
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+  };
+  const miniSim = {
+    localTeam: 0,
+    teams: [{ id: 0, faction: 'ironbloom' }],
+    worldMechanics: {
+      maglev: { active: true, train: { wx: 120, wz: 120, yaw: 0 } },
+      maglevRoute: [
+        { wx: 100, wz: 100 },
+        { wx: 140, wz: 100 },
+        { wx: 140, wz: 140 },
+      ],
+      bridges: [{ tx: 60, tz: 60, length: 6, axis: 'z', state: 'intact' }],
+      sacredSites: [{ wx: 120, wz: 120, owner: -1 }],
+    },
+  };
+  const hiddenFog = new Uint8Array(192 * 192);
+  const miniProto = MinimapController.prototype;
+  const ctxSelf = {
+    _isTileExplored: miniProto._isTileExplored,
+    _isTileVisible: miniProto._isTileVisible,
+    _entityWorldPos: miniProto._entityWorldPos,
+    _teamColorHex: () => '#ff6030',
+  };
+  miniProto._drawExpansionInfrastructure.call(ctxSelf, mockCtx, miniSim, hiddenFog, 228, 228, 1.0);
+  miniProto._drawExpansionFeatures.call(ctxSelf, mockCtx, miniSim, hiddenFog, 0, 228, 228, 1.0);
+  assert.equal(drawCalls, 0, 'Unexplored sacred sites, bridges, maglev track & train must stay hidden under FoW');
+
+  const exploredOnlyFog = new Uint8Array(192 * 192).fill(1);
+  drawCalls = 0;
+  miniProto._drawExpansionFeatures.call(
+    ctxSelf,
+    mockCtx,
+    {
+      ...miniSim,
+      worldMechanics: { ...miniSim.worldMechanics, sacredSites: [] },
+    },
+    exploredOnlyFog,
+    0,
+    228,
+    228,
+    1.0
+  );
+  assert.equal(drawCalls, 0, 'Moving maglev train must stay hidden in explored-but-unseen FoW');
+
+  const visibleFog = new Uint8Array(192 * 192).fill(2);
+  drawCalls = 0;
+  miniProto._drawExpansionInfrastructure.call(ctxSelf, mockCtx, miniSim, visibleFog, 228, 228, 1.0);
+  miniProto._drawExpansionFeatures.call(ctxSelf, mockCtx, miniSim, visibleFog, 0, 228, 228, 1.0);
+  assert.ok(drawCalls > 0, 'Explored/visible sacred sites, bridges, maglev track & train must render on minimap');
+});

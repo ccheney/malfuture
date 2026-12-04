@@ -843,6 +843,13 @@ export class MinimapController {
     return fog[cz * MAP_SIZE + cx] >= 1;
   }
 
+  _isTileVisible(fog: Uint8Array | number[] | null, tx: number, tz: number): boolean {
+    if (!fog) return true;
+    const cx = clamp(Math.floor(tx), 0, MAP_SIZE - 1);
+    const cz = clamp(Math.floor(tz), 0, MAP_SIZE - 1);
+    return fog[cz * MAP_SIZE + cx] >= 2;
+  }
+
   _entityWorldPos(obj: AnyRecord | number[] | null | undefined): { wx: number; wz: number } | null {
     if (!obj) return null;
     if (Array.isArray(obj) && obj.length >= 2) return { wx: obj[0], wz: obj[1] };
@@ -863,7 +870,7 @@ export class MinimapController {
   ): void {
     const worldSys = sim.world || sim.worldMechanics || null;
 
-    // Maglev Freight Rail Loop (smooth filleted path before Fog shroud)
+    // Maglev Freight Rail Loop (smooth filleted path gated by Fog of War exploration)
     const rawRoute = worldSys?.maglevRoute || worldSys?.maglev?.waypoints || sim.maglevRoute || sim.map?.maglevRoute;
     const rawRoutePts = Array.isArray(rawRoute) ? rawRoute : rawRoute?.points || rawRoute?.waypoints || null;
     if (Array.isArray(rawRoutePts) && rawRoutePts.length >= 2) {
@@ -873,19 +880,33 @@ export class MinimapController {
         .map((p) => ({ x: p.wx, z: p.wz }));
       const splinePts = buildFilletedMaglevPath(worldPts, 8.0, 6).points;
       const drawPts = splinePts.length >= 2 ? splinePts : worldPts;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(84, 217, 255, 0.32)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      drawPts.forEach((p, idx) => {
-        const px = (p.x / WORLD_SIZE) * W;
-        const py = (p.z / WORLD_SIZE) * H;
-        if (idx === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      if (rawRoute?.closed !== false) ctx.closePath();
-      ctx.stroke();
-      ctx.restore();
+      const closed = rawRoute?.closed !== false;
+      const segLimit = closed ? drawPts.length : drawPts.length - 1;
+      let started = false;
+      for (let idx = 0; idx < segLimit; idx++) {
+        const p0 = drawPts[idx];
+        const p1 = drawPts[(idx + 1) % drawPts.length];
+        const mx = (p0.x + p1.x) * 0.5;
+        const mz = (p0.z + p1.z) * 0.5;
+        const explored =
+          this._isTileExplored(fog, p0.x / TILE_SIZE, p0.z / TILE_SIZE) ||
+          this._isTileExplored(fog, mx / TILE_SIZE, mz / TILE_SIZE) ||
+          this._isTileExplored(fog, p1.x / TILE_SIZE, p1.z / TILE_SIZE);
+        if (!explored) continue;
+        if (!started) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(84, 217, 255, 0.32)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          started = true;
+        }
+        ctx.moveTo((p0.x / WORLD_SIZE) * W, (p0.z / WORLD_SIZE) * H);
+        ctx.lineTo((p1.x / WORLD_SIZE) * W, (p1.z / WORLD_SIZE) * H);
+      }
+      if (started) {
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Destructible & Repairable Bridges (sleek slate-steel vs destroyed dashed red vs holo cyan)
@@ -897,6 +918,10 @@ export class MinimapController {
         let y0;
         let x1;
         let y1;
+        let tx0: number;
+        let tz0: number;
+        let tx1: number;
+        let tz1: number;
         if (Array.isArray(br.tiles) && br.tiles.length > 0) {
           let minTx = Infinity;
           let minTz = Infinity;
@@ -910,6 +935,10 @@ export class MinimapController {
             if (tx > maxTx) maxTx = tx;
             if (tz > maxTz) maxTz = tz;
           }
+          tx0 = minTx;
+          tz0 = minTz;
+          tx1 = maxTx;
+          tz1 = maxTz;
           x0 = ((minTx + 0.5) / MAP_SIZE) * W;
           y0 = ((minTz + 0.5) / MAP_SIZE) * H;
           x1 = ((maxTx + 0.5) / MAP_SIZE) * W;
@@ -919,11 +948,21 @@ export class MinimapController {
           const tz = br.tz ?? Math.floor((br.wz ?? br.z ?? 0) / TILE_SIZE);
           const len = Math.max(2, br.length ?? 6);
           const vertical = br.axis === 'z' || br.axis === 'vertical';
+          tx0 = tx;
+          tz0 = tz;
+          tx1 = vertical ? tx : tx + len - 1;
+          tz1 = vertical ? tz + len - 1 : tz;
           x0 = ((tx + 0.5) / MAP_SIZE) * W;
           y0 = ((tz + 0.5) / MAP_SIZE) * H;
           x1 = (((vertical ? tx : tx + len - 1) + 0.5) / MAP_SIZE) * W;
           y1 = (((vertical ? tz + len - 1 : tz) + 0.5) / MAP_SIZE) * H;
         }
+
+        const bridgeExplored =
+          this._isTileExplored(fog, tx0, tz0) ||
+          this._isTileExplored(fog, (tx0 + tx1) * 0.5, (tz0 + tz1) * 0.5) ||
+          this._isTileExplored(fog, tx1, tz1);
+        if (!bridgeExplored) continue;
 
         const state = br.state || (br.destroyed ? 'destroyed' : br.holo ? 'holo' : 'intact');
         ctx.save();
@@ -1168,15 +1207,18 @@ export class MinimapController {
       ctx.restore();
     }
 
-    // Tier 2: Sacred Resonators (crisp 4-point star glyph, zero bulky outer ring)
+    // Tier 2: Sacred Resonators (crisp 4-point star glyph, gated by Fog of War exploration)
     const sacredSites = worldSys?.sacredSites || sim.map?.sacredSites || [];
     for (let i = 0; i < sacredSites.length; i++) {
       const s = sacredSites[i];
       const pos = this._entityWorldPos(s);
       if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      const owner = s.owner ?? s.team ?? -1;
+      if (owner !== playerTeam && !this._isTileExplored(fog, tx, tz)) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
-      const owner = s.owner ?? s.team ?? -1;
       const col = owner >= 0 ? this._teamColorHex(sim, owner) : '#e2f7ff';
       const rOut = 4.2;
       const rIn = 1.45;
@@ -1199,11 +1241,11 @@ export class MinimapController {
       ctx.restore();
     }
 
-    // Live Moving Maglev Train Blip
+    // Live Moving Maglev Train Blip (visible only within active Fog of War vision)
     const train = worldSys?.maglevTrain || worldSys?.maglev?.train || worldSys?.train || sim.maglevTrain || null;
     if (train && worldSys?.maglev?.active !== false) {
       const pos = this._entityWorldPos(train);
-      if (pos) {
+      if (pos && this._isTileVisible(fog, Math.floor(pos.wx / TILE_SIZE), Math.floor(pos.wz / TILE_SIZE))) {
         const px = (pos.wx / WORLD_SIZE) * W;
         const py = (pos.wz / WORLD_SIZE) * H;
         const ang =

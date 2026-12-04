@@ -99,7 +99,7 @@ export const postProcessMethods = {
     const cl = this._cursorLight;
     if (cl && cl.intensity > 0.005 && camera?.view && camera?.viewProj) {
       const lx = cl.worldX;
-      const ly = (Number.isFinite(cl.worldY) ? cl.worldY : this.sampleTerrainHeight(cl.worldX, cl.worldZ)) + 3.2;
+      const ly = (Number.isFinite(cl.worldY) ? cl.worldY : this.sampleTerrainHeight(cl.worldX, cl.worldZ)) + 0.15;
       const lz = cl.worldZ;
       const v = camera.view;
       const vx = v[0] * lx + v[4] * ly + v[8] * lz + v[12];
@@ -126,7 +126,7 @@ export const postProcessMethods = {
     }
     if (giU.uCursorLightColor) {
       const cBoost = 1.0 + (this._envUniforms?.night || 0) * 0.22 + (this._envUniforms?.wetness || 0) * 0.12;
-      gl.uniform3f(giU.uCursorLightColor, 0.42 * cBoost, 0.88 * cBoost, 1.0 * cBoost);
+      gl.uniform3f(giU.uCursorLightColor, 0.36 * cBoost, 0.8 * cBoost, 0.94 * cBoost);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 

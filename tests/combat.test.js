@@ -978,7 +978,18 @@ test('HazardSystem handles Stealth Bio-Parks, Geo-Vents/+120 Geo-Tap power, Cryo
   const tank = sim.spawnUnit(0, 'tank', cryo.x, cryo.z);
   tank.x = cryo.x;
   tank.z = cryo.z;
+  const scout = sim.spawnUnit(0, 'scout', cryo.x + 0.5, cryo.z);
+  scout.x = cryo.x + 0.5;
+  scout.z = cryo.z;
+  const skimmer = sim.spawnUnit(0, 'skimmer', cryo.x, cryo.z + 0.5);
+  skimmer.x = cryo.x;
+  skimmer.z = cryo.z + 0.5;
   assert.ok(sim.hazards.getTerrainSpeedMult(tank) <= 0.65, 'Cryo leak slows heavy vehicle by 40%');
+  assert.ok(sim.hazards.getTerrainSpeedMult(scout) <= 0.8, 'Cryo leak slows light ground vehicle');
+  assert.equal(sim.hazards.getTerrainSpeedMult(skimmer), 1.0, 'Hover unit glides above cryo leak');
+  sim.hazards.update(0.1);
+  assert.equal(tank.inCryoLeak, true, 'Ground unit inside cryo leak gets inCryoLeak flag');
+  assert.ok((tank.cryoChillTimer ?? 0) > 0, 'Ground unit inside cryo leak accumulates cryoChillTimer');
   sim.hazards.triggerFlashBoil(cryo.x, cryo.z, 3.0);
   sim.hazards.update(0.1);
   assert.ok(

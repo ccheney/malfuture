@@ -29,6 +29,8 @@ import rtBlurFs from './shaders/rtBlur.frag?raw';
 import compositeFs from './shaders/composite.frag?raw';
 import fxOverlayVs from './shaders/fxOverlay.vert?raw';
 import fxOverlayFs from './shaders/fxOverlay.frag?raw';
+import unitOutlineVs from './shaders/unitOutline.vert?raw';
+import unitOutlineFs from './shaders/unitOutline.frag?raw';
 import wave2WaterVs from './shaders/wave2Water.vert?raw';
 import wave2WaterFs from './shaders/wave2Water.frag?raw';
 import wave2HexDomeVs from './shaders/wave2HexDome.vert?raw';
@@ -59,6 +61,8 @@ export const RT_BLUR_FS: string = rtBlurFs;
 export const COMPOSITE_FS: string = compositeFs;
 export const FX_OVERLAY_VS: string = fxOverlayVs;
 export const FX_OVERLAY_FS: string = fxOverlayFs;
+export const UNIT_OUTLINE_VS: string = unitOutlineVs;
+export const UNIT_OUTLINE_FS: string = unitOutlineFs;
 
 // ============================================================================
 // Wave 2 Overhaul Shaders: Moebius Water/Ford, Aegis Hex Domes, Extended FX

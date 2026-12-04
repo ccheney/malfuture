@@ -31,6 +31,8 @@ export const GEOTAP_POWER_BONUS = 120;
 
 export const CRYO_LEAK_DEFAULT_RADIUS = 6.5;
 export const CRYO_HEAVY_SPEED_MULT = 0.6;
+export const CRYO_LIGHT_SPEED_MULT = 0.78;
+export const CRYO_CHILL_LINGER = 1.6;
 export const CRYO_STEAM_DURATION = 10.0;
 export const CRYO_STEAM_RADIUS = 8.0;
 export const FORD_SPEED_MULT = 0.75;
@@ -558,12 +560,12 @@ export class HazardSystem {
       }
     }
 
-    // 2. Cryo-Coolant Leaks -> 0.6 (-40%) for heavy ground vehicles (when not flash-boiled into steam)
-    if (HEAVY_CRYO_VEHICLES.has(unit.type)) {
+    // 2. Cryo-Coolant Leaks -> -40% heavy ground vehicles, -22% light ground units (hover/airships unaffected)
+    if (unit.movementClass !== 'hover' && !unit.hover) {
       for (let i = 0; i < this.cryoLeaks.length; i++) {
         const c = this.cryoLeaks[i];
         if (c.steamTimer <= 0 && Math.hypot(unit.x - c.x, unit.z - c.z) <= c.radius) {
-          mult *= CRYO_HEAVY_SPEED_MULT;
+          mult *= HEAVY_CRYO_VEHICLES.has(unit.type) ? CRYO_HEAVY_SPEED_MULT : CRYO_LIGHT_SPEED_MULT;
           break;
         }
       }
@@ -766,13 +768,32 @@ export class HazardSystem {
       if (firingReveal > 0) {
         u.firingRevealTimer = Math.max(0, firingReveal - dt);
       }
+      const chillLeft = typeof u.cryoChillTimer === 'number' ? u.cryoChillTimer : 0;
+      if (chillLeft > 0) {
+        u.cryoChillTimer = Math.max(0, chillLeft - dt);
+      }
       if (u.flying || u.garrisonedIn) {
         u.inStealthPark = false;
         u.inSteamCloud = false;
+        u.inCryoLeak = false;
         continue;
       }
       u.inStealthPark = this._isInStealthParkPos(u.x, u.z);
       u.inSteamCloud = this._isInSteamCloudPos(u.x, u.z);
+      let inCryo = false;
+      if (u.movementClass !== 'hover' && !u.hover) {
+        for (let ci = 0; ci < this.cryoLeaks.length; ci++) {
+          const c = this.cryoLeaks[ci];
+          if (c.steamTimer <= 0 && Math.hypot(u.x - c.x, u.z - c.z) <= c.radius) {
+            inCryo = true;
+            break;
+          }
+        }
+      }
+      u.inCryoLeak = inCryo;
+      if (inCryo) {
+        u.cryoChillTimer = CRYO_CHILL_LINGER;
+      }
     }
 
     // 2. Geothermal Vents

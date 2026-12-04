@@ -17,7 +17,7 @@ import { TILE_SIZE, MAP_SIZE, clamp, lerp, Mat4 } from './math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { buildExpansionModels } from '../assets/expansionModels.js';
 import { MeshBuilder } from './meshBuilder.js';
-import { buildFilletedMaglevPath, sampleClosedPath } from '../game/worldMechanics.js';
+import { buildFilletedMaglevPath, computeMaglevBridgeClearanceY, sampleClosedPath } from '../game/worldMechanics.js';
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
@@ -330,7 +330,8 @@ export class ExpansionRenderer {
           this._sampleHeight(sim, sNext.x, sNext.z)) /
         3.0;
       const groundY = this._sampleHeight(sim, s.x, s.z);
-      const deckY = Math.max(groundY + 0.68, avgGround + 0.82);
+      const baseDeckY = Math.max(groundY + 0.68, avgGround + 0.82);
+      const deckY = computeMaglevBridgeClearanceY(sim, s.x, s.z, baseDeckY);
       const fx = Math.sin(s.yaw);
       const fz = Math.cos(s.yaw);
       rings.push({ x: s.x, z: s.z, y: deckY, groundY, rx: fz, rz: -fx, yaw: s.yaw });
@@ -1113,7 +1114,8 @@ export class ExpansionRenderer {
       const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
       const derailed = Boolean(train.derailed || train.state === 'derailed');
       if (inBounds(tx, tz, 16.0) && this._isVisible(sim, tx, tz)) {
-        const ty = Math.max(train.y ?? 0, this._sampleHeight(sim, tx, tz) + (derailed ? 0.15 : 1.08));
+        const baseTrainY = this._sampleHeight(sim, tx, tz) + (derailed ? 0.15 : 1.08);
+        const ty = Math.max(train.y ?? 0, computeMaglevBridgeClearanceY(sim, tx, tz, baseTrainY));
         const yaw = train.yaw ?? 0;
         const derailedRoll = derailed ? 0.28 : 0;
         pushMesh('maglev_train', tx, ty, tz, {
@@ -1133,7 +1135,8 @@ export class ExpansionRenderer {
           const cx = car ? car.x : tx - fx * ((cIdx + 1) * 4.7);
           const cz = car ? car.z : tz - fz * ((cIdx + 1) * 4.7);
           if (!this._isVisible(sim, cx, cz)) continue;
-          const cy = this._sampleHeight(sim, cx, cz) + (derailed ? 0.15 : 1.04);
+          const baseCarY = this._sampleHeight(sim, cx, cz) + (derailed ? 0.15 : 1.04);
+          const cy = computeMaglevBridgeClearanceY(sim, cx, cz, baseCarY);
           const cYaw = car ? car.yaw : yaw;
           pushMesh(carModel, cx, cy, cz, {
             yaw: cYaw,
@@ -1594,7 +1597,8 @@ export class ExpansionRenderer {
     col: RgbColor,
     emissive: number,
     alpha: number,
-    skipDepth = 0
+    skipDepth = 0,
+    mode = 0.0
   ): void {
     const dx = bx - ax;
     const dz = bz - az;
@@ -1609,7 +1613,7 @@ export class ExpansionRenderer {
       col,
       emissive,
       alpha,
-      0.0,
+      mode,
       skipDepth
     );
   }
@@ -2208,8 +2212,8 @@ export class ExpansionRenderer {
         const mx = (p0.x + p1.x) * 0.5;
         const mz = (p0.z + p1.z) * 0.5;
         if (!inBounds(mx, mz, 8.0) || !this._isExplored(sim, mx, mz)) continue;
-        const y0 = this._sampleHeight(sim, p0.x, p0.z) + 1.16;
-        const y1 = this._sampleHeight(sim, p1.x, p1.z) + 1.16;
+        const y0 = computeMaglevBridgeClearanceY(sim, p0.x, p0.z, this._sampleHeight(sim, p0.x, p0.z) + 1.16);
+        const y1 = computeMaglevBridgeClearanceY(sim, p1.x, p1.z, this._sampleHeight(sim, p1.x, p1.z) + 1.16);
         const rx = Math.cos(p0.yaw) * 0.85;
         const rz = -Math.sin(p0.yaw) * 0.85;
         this._pushGroundLine(
@@ -2219,11 +2223,12 @@ export class ExpansionRenderer {
           p1.x + rx,
           y1,
           p1.z + rz,
-          0.14,
-          PALETTE.vitrix.voltaicCore,
-          2.0,
-          0.72,
-          0
+          0.08,
+          PALETTE.vitrix.voltaicMid,
+          0.95,
+          0.36,
+          0,
+          6.0
         );
         this._pushGroundLine(
           p0.x - rx,
@@ -2232,11 +2237,12 @@ export class ExpansionRenderer {
           p1.x - rx,
           y1,
           p1.z - rz,
-          0.14,
-          PALETTE.vitrix.voltaicCore,
-          2.0,
-          0.72,
-          0
+          0.08,
+          PALETTE.vitrix.voltaicMid,
+          0.95,
+          0.36,
+          0,
+          6.0
         );
       }
     }
@@ -2250,15 +2256,20 @@ export class ExpansionRenderer {
     ) {
       const tx = lerp(train.prevX ?? train.x ?? 0, train.x ?? 0, alpha);
       const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
-      const ty = Math.max(train.y ?? 0, this._sampleHeight(sim, tx, tz) + 1.08);
+      const ty = Math.max(
+        train.y ?? 0,
+        computeMaglevBridgeClearanceY(sim, tx, tz, this._sampleHeight(sim, tx, tz) + 1.08)
+      );
       const yaw = train.yaw ?? 0;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
+      const px = -fz;
+      const pz = fx;
       const derailed = Boolean(train.derailed || train.state === 'derailed');
       const docked = train.state === 'docked';
       if (!derailed) {
-        // Magnetic hover plasma underglow along lead locomotive + 2 articulated coaches
-        const pulseCol = docked ? PALETTE.fx.selectGreen : PALETTE.vitrix.voltaicCore;
+        // Magnetic hover plasma underglow along lead locomotive + 2 articulated coaches (soft feathered ribbons)
+        const pulseCol = docked ? PALETTE.fx.selectGreen : PALETTE.vitrix.voltaicMid;
         this._pushGroundLine(
           tx - fx * 1.4,
           ty + 0.04,
@@ -2266,17 +2277,18 @@ export class ExpansionRenderer {
           tx + fx * 2.1,
           ty + 0.04,
           tz + fz * 2.1,
-          1.15,
+          0.95,
           pulseCol,
-          1.6,
-          0.42,
-          0
+          1.1,
+          0.3,
+          0,
+          6.0
         );
         const cars = Array.isArray(train.cars) ? train.cars : [];
         for (let cIdx = 0; cIdx < cars.length; cIdx++) {
           const car = cars[cIdx];
           if (!this._isVisible(sim, car.x, car.z)) continue;
-          const cy = this._sampleHeight(sim, car.x, car.z) + 1.06;
+          const cy = computeMaglevBridgeClearanceY(sim, car.x, car.z, this._sampleHeight(sim, car.x, car.z) + 1.06);
           const cfx = Math.sin(car.yaw);
           const cfz = Math.cos(car.yaw);
           this._pushGroundLine(
@@ -2286,27 +2298,32 @@ export class ExpansionRenderer {
             car.x + cfx * 1.5,
             cy + 0.04,
             car.z + cfz * 1.5,
-            0.98,
+            0.85,
             PALETTE.vitrix.voltaicMid,
-            1.4,
-            0.34,
-            0
+            0.95,
+            0.25,
+            0,
+            6.0
           );
         }
-        // Forward locomotive headlight beams
-        const beamLen = docked ? 4.2 : 8.5;
-        const beamAlpha = docked ? 0.28 + 0.14 * Math.sin(time * 5.0) : 0.48;
-        this._pushGroundLine(
-          tx + fx * 2.7,
-          ty + 0.48,
-          tz + fz * 2.7,
-          tx + fx * (2.7 + beamLen),
-          ty + 0.12,
-          tz + fz * (2.7 + beamLen),
-          0.56,
-          PALETTE.fx.explosionCore,
-          1.9,
+        // Soft tapered volumetric locomotive headlight cone (no solid white plank)
+        const beamLen = docked ? 3.2 : 5.4;
+        const beamAlpha = docked ? 0.13 + 0.05 * Math.sin(time * 5.0) : 0.22;
+        const nX = tx + fx * 2.55;
+        const nZ = tz + fz * 2.55;
+        const fX = tx + fx * (2.55 + beamLen);
+        const fZ = tz + fz * (2.55 + beamLen);
+        const nearW = 0.28;
+        const farW = docked ? 0.72 : 1.05;
+        this._pushFxQuad(
+          [nX - px * nearW, ty + 0.42, nZ - pz * nearW],
+          [nX + px * nearW, ty + 0.42, nZ + pz * nearW],
+          [fX + px * farW, ty + 0.1, fZ + pz * farW],
+          [fX - px * farW, ty + 0.1, fZ - pz * farW],
+          [0.74, 0.94, 1.0],
+          0.75,
           beamAlpha,
+          6.0,
           0
         );
         if (docked) {

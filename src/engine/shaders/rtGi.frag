@@ -139,8 +139,8 @@ void main() {
       float nightBoost = 1.0 + uWeatherNight * 0.72;
 
       // Indirect cursor bounce GI modulated by surface normal & albedo
-      vec3 cursorBounce = uCursorLightColor * mix(vec3(0.32), centerAlbedo * 1.35, 0.65)
-        * (radialFalloff * nDotCursor * visibility * 0.55 * nightBoost);
+      vec3 cursorBounce = uCursorLightColor * mix(vec3(0.28), centerAlbedo * 1.25, 0.65)
+        * (radialFalloff * nDotCursor * visibility * 0.34 * nightBoost);
 
       // Surface-normal wet-puddle specular shimmer under cursor beam
       vec3 cursorSpec = vec3(0.0);
@@ -149,13 +149,13 @@ void main() {
         float wetAmount = max(surfaceReflect, uWeatherWetness * 0.32);
         float spec = pow(max(dot(viewN, halfVec), 0.0), 12.0) * wetAmount;
         float shimmer = 0.84 + 0.16 * sin(vUv.x * 52.0 + vUv.y * 44.0 - uTime * 3.6);
-        cursorSpec = uCursorLightColor * (spec * radialFalloff * visibility * shimmer * (0.45 + uWeatherNight * 0.45) * (1.0 - uWeatherSnow * 0.85));
+        cursorSpec = uCursorLightColor * (spec * radialFalloff * visibility * shimmer * (0.36 + uWeatherNight * 0.40) * (1.0 - uWeatherSnow * 0.85));
       }
 
-      // Soft volumetric flashlight cone & halo around hovered cursor
-      float halo = exp(-screenDist * mix(16.0, 26.0, smoothstep(0.08, 0.65, centerD)));
-      float cone = radialFalloff * (0.18 + 0.82 * visibility);
-      vec3 cursorVolumetric = uCursorLightColor * ((halo * 0.34 + cone * 0.16) * (0.55 + uWeatherNight * 0.65));
+      // Grounded soft beam falloff directly centered at cursor (zero detached bright orb)
+      float halo = exp(-screenDist * mix(10.0, 18.0, smoothstep(0.08, 0.65, centerD)));
+      float cone = radialFalloff * (0.14 + 0.86 * visibility);
+      vec3 cursorVolumetric = uCursorLightColor * ((halo * 0.045 + cone * 0.075) * (0.45 + uWeatherNight * 0.55));
 
       cursorRT = (cursorBounce + cursorSpec + cursorVolumetric) * cursorIntensity;
     }

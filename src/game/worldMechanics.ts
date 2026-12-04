@@ -464,6 +464,90 @@ export function sampleClosedPath(
   };
 }
 
+export interface BridgeObb {
+  cx: number;
+  cz: number;
+  dx: number;
+  dz: number;
+  px: number;
+  pz: number;
+  halfLen: number;
+  halfWid: number;
+  deckY: number;
+}
+
+export function getBridgeObbList(bridges: ReadonlyArray<Record<string, any>> | undefined | null): BridgeObb[] {
+  if (!Array.isArray(bridges) || bridges.length === 0) return [];
+  const out: BridgeObb[] = [];
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    if (!br || br.state === 'destroyed') continue;
+    const lenTiles = Number(br.length) || 6;
+    const axis = br.axis || 'z';
+    const cx =
+      typeof br.x === 'number'
+        ? br.x
+        : typeof br.wx === 'number'
+          ? br.wx
+          : ((Number(br.tx) || 0) + (axis === 'x' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
+    const cz =
+      typeof br.z === 'number'
+        ? br.z
+        : typeof br.wz === 'number'
+          ? br.wz
+          : ((Number(br.tz) || 0) + (axis === 'z' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
+    const yaw = typeof br.yaw === 'number' && Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
+    const dx = Math.sin(yaw);
+    const dz = Math.cos(yaw);
+    out.push({
+      cx,
+      cz,
+      dx,
+      dz,
+      px: Math.cos(yaw),
+      pz: -Math.sin(yaw),
+      halfLen: lenTiles * TILE_SIZE * 0.5 + 1.8,
+      halfWid: 3.4,
+      deckY: typeof br.y === 'number' && Number.isFinite(br.y) ? br.y : 0.22,
+    });
+  }
+  return out;
+}
+
+export function distanceToBridgeObb(wx: number, wz: number, obb: BridgeObb, padLong = 0, padLat = 0): number {
+  const vx = wx - obb.cx;
+  const vz = wz - obb.cz;
+  const along = Math.abs(vx * obb.dx + vz * obb.dz) - (obb.halfLen + padLong);
+  const perp = Math.abs(vx * obb.px + vz * obb.pz) - (obb.halfWid + padLat);
+  const ox = Math.max(along, 0);
+  const oz = Math.max(perp, 0);
+  return Math.hypot(ox, oz);
+}
+
+export function computeMaglevBridgeClearanceY(
+  sim: WorldMechanicsSimLike | Record<string, any> | null | undefined,
+  wx: number,
+  wz: number,
+  baseY: number
+): number {
+  const s = sim as Record<string, any> | null | undefined;
+  const bridges = s?.worldMechanics?.bridges || s?.bridges || s?.map?.bridges;
+  const obbs = getBridgeObbList(bridges);
+  if (obbs.length === 0) return baseY;
+  let y = baseY;
+  const rampRange = 11.0;
+  for (let i = 0; i < obbs.length; i++) {
+    const obb = obbs[i];
+    const dist = distanceToBridgeObb(wx, wz, obb, 1.5, 2.2);
+    if (dist < rampRange) {
+      const t = 0.5 + 0.5 * Math.cos((dist / rampRange) * Math.PI);
+      const overY = Math.max(baseY, obb.deckY + 6.9) * t + baseY * (1 - t);
+      if (overY > y) y = overY;
+    }
+  }
+  return y;
+}
+
 function normalizeTileList(
   sim: WorldMechanicsSimLike | null | undefined,
   rawTiles: Array<number | { tx: number; tz: number }> | undefined,
@@ -812,7 +896,7 @@ export class WorldMechanics {
       train.prevX = lead.x;
       train.prevZ = lead.z;
       train.yaw = lead.yaw;
-      train.y = getGroundY(sim, lead.x, lead.z) + 1.08;
+      train.y = computeMaglevBridgeClearanceY(sim, lead.x, lead.z, getGroundY(sim, lead.x, lead.z) + 1.08);
       train.cars = [sampleClosedPath(spline, startArc - 4.8), sampleClosedPath(spline, startArc - 9.6)];
     }
   }
@@ -1695,7 +1779,7 @@ export class WorldMechanics {
     const lead = sampleClosedPath(spline, arcDist);
     train.x = lead.x;
     train.z = lead.z;
-    train.y = getGroundY(sim, lead.x, lead.z) + 1.08;
+    train.y = computeMaglevBridgeClearanceY(sim, lead.x, lead.z, getGroundY(sim, lead.x, lead.z) + 1.08);
     train.yaw = lerpAngle(train.yaw, lead.yaw, clamp(dt * 12, 0, 1));
     train.cars = [sampleClosedPath(spline, arcDist - 4.8), sampleClosedPath(spline, arcDist - 9.6)];
 

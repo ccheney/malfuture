@@ -1243,6 +1243,7 @@ export class ComicRenderer {
       this._drawRayTracePass(time, camera);
     }
     this._drawCompositePass();
+    this._drawUnitZoomOutlines(drawList, sim, camera, time);
 
     this._buildFxBatch(sim, camera, uiState, time, alpha);
     this._drawFxPass(camera, time);

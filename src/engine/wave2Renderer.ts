@@ -2408,8 +2408,10 @@ export class Wave2Renderer {
       this._pushGroundLine(tr.ax, tr.ay, tr.az, tr.bx, tr.by, tr.bz, tr.hw, tr.col, 0.0, 0.56 * fade, 8.0, 0);
     }
 
-    // 2. Cryo-Coolant slick cyan shimmer & flash-boil steam clouds
-    const cryoLeaks = sim.map?.cryoLeaks || sim.hazards?.cryoLeaks || sim.cryoLeaks || [];
+    // 2. Cryo-Coolant slick cyan shimmer & flash-boil steam clouds (prefer live sim.hazards state)
+    const cryoLeaks = sim.hazards?.cryoLeaks?.length
+      ? sim.hazards.cryoLeaks
+      : sim.map?.cryoLeaks || sim.cryoLeaks || [];
     for (let i = 0; i < cryoLeaks.length; i++) {
       const cl = cryoLeaks[i];
       if (!cl) continue;
@@ -2417,13 +2419,13 @@ export class Wave2Renderer {
       const cz = cl.z ?? cl.wz ?? ((cl.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(cx, cz) || !this._isExplored(sim, cx, cz)) continue;
       const cy = (cl.y ?? this._sampleHeight(sim, cx, cz)) + 0.06;
-      const rad = cl.radius ?? 4.2;
-      this._pushGroundQuad(cx, cy, cz, rad, [0.22, 0.9, 1.0], 1.25, 0.72, 10.0, 0);
+      const rad = cl.radius ?? 5.5;
+      this._pushGroundQuad(cx, cy, cz, rad, [0.34, 0.92, 1.0], 0.42, 0.58, 10.0, 0);
 
       const boilLeft = cl.steamTimer || cl.flashBoilTimer || 0;
       if (boilLeft > 0) {
         const boilFade = clamp(boilLeft / 2.0, 0.25, 1.0);
-        this._pushGroundQuad(cx, cy + 0.45, cz, rad * 1.18, [0.82, 0.97, 1.0], 0.85, 0.58 * boilFade, 11.0, 0);
+        this._pushGroundQuad(cx, cy + 0.45, cz, rad * 1.15, [0.82, 0.97, 1.0], 0.55, 0.48 * boilFade, 13.0, 0);
         this._pushBillboard(
           cx,
           cy + 1.5,
@@ -2432,31 +2434,40 @@ export class Wave2Renderer {
           rad * 0.55,
           camera,
           [0.84, 0.98, 1.0],
-          0.6,
-          0.46 * boilFade,
-          11.0,
+          0.45,
+          0.4 * boilFade,
+          13.0,
           0
         );
       }
     }
 
-    // 3. Stealth Bio-Park translucent mist canopy
-    const parks = sim.map?.stealthParks || sim.hazards?.stealthParks || sim.stealthParks || [];
+    // 3. Stealth Bio-Park translucent botanical perimeter canopy + rising spores
+    const parks = sim.hazards?.stealthParks?.length
+      ? sim.hazards.stealthParks
+      : sim.map?.stealthParks || sim.stealthParks || [];
     for (let i = 0; i < parks.length; i++) {
       const pk = parks[i];
       if (!pk) continue;
       const px = pk.x ?? pk.wx ?? ((pk.tx ?? 0) + 0.5) * TILE_SIZE;
       const pz = pk.z ?? pk.wz ?? ((pk.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(px, pz) || !this._isExplored(sim, px, pz)) continue;
-      const py = (pk.y ?? this._sampleHeight(sim, px, pz)) + 0.14;
-      const rad = pk.radius ?? 6.2;
-      const breath = 0.94 + 0.06 * Math.sin(time * 1.6 + i);
-      this._pushGroundQuad(px, py, pz, rad * breath, [0.16, 0.78, 0.56], 0.75, 0.48, 11.0, 0);
-      this._pushGroundQuad(px, py + 0.85, pz, rad * 0.84 * breath, [0.28, 0.94, 0.72], 0.95, 0.34, 11.0, 0);
+      const py = (pk.y ?? this._sampleHeight(sim, px, pz)) + 0.1;
+      const rad = pk.radius ?? 7.0;
+      const breath = 0.97 + 0.03 * Math.sin(time * 1.4 + i);
+      this._pushGroundQuad(px, py, pz, rad * breath, [0.22, 0.88, 0.62], 0.42, 0.58, 11.0, 0);
+      for (let m = 0; m < 4; m++) {
+        const ang = time * 0.55 + (m * Math.PI) / 2 + i * 1.1;
+        const rOrbit = rad * (0.42 + 0.3 * ((m % 2) * 0.7));
+        const mx = px + Math.cos(ang) * rOrbit;
+        const mz = pz + Math.sin(ang) * rOrbit;
+        const my = py + 0.45 + ((time * 0.65 + m * 0.9) % 1.8);
+        this._pushBillboard(mx, my, mz, 0.2, 0.2, camera, [0.36, 0.98, 0.72], 1.35, 0.72, 1.0, 0);
+      }
     }
 
     // 4. Geothermal Vents & Geo-Tap thermal aura / geyser plumes
-    const geoVents = sim.map?.geoVents || sim.hazards?.geoVents || sim.geoVents || [];
+    const geoVents = sim.hazards?.geoVents?.length ? sim.hazards.geoVents : sim.map?.geoVents || sim.geoVents || [];
     for (let i = 0; i < geoVents.length; i++) {
       const gv = geoVents[i];
       if (!gv) continue;
@@ -2480,7 +2491,9 @@ export class Wave2Renderer {
     }
 
     // 5. Street Transformer EMP arcs
-    const transformers = sim.map?.streetTransformers || sim.hazards?.streetTransformers || sim.streetTransformers || [];
+    const transformers = sim.hazards?.streetTransformers?.length
+      ? sim.hazards.streetTransformers
+      : sim.map?.streetTransformers || sim.streetTransformers || [];
     for (let i = 0; i < transformers.length; i++) {
       const tr = transformers[i];
       if (!tr) continue;
@@ -3032,7 +3045,7 @@ export class Wave2Renderer {
       const wy = wyOpt ?? this._sampleHeight(sim, wx, wz);
       const rad = radOpt ?? 3.8;
       const pulse = 0.94 + 0.06 * Math.sin(time * 1.8 + mistIdx);
-      this._pushGroundQuad(wx, wy + 0.16, wz, rad * pulse, [0.74, 0.95, 1.0], 0.72, 0.3, 11.0, 0);
+      this._pushGroundQuad(wx, wy + 0.16, wz, rad * pulse, [0.74, 0.95, 1.0], 0.5, 0.24, 13.0, 0);
       this._pushBillboard(
         wx + Math.sin(time * 0.9 + mistIdx) * 0.38,
         wy + 0.95,
@@ -3041,9 +3054,9 @@ export class Wave2Renderer {
         rad * 0.46,
         camera,
         [0.84, 0.98, 1.0],
-        0.55,
-        0.22,
-        11.0,
+        0.4,
+        0.18,
+        13.0,
         0
       );
       mistIdx++;

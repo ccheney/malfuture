@@ -475,6 +475,50 @@ export const particlePoolMethods = {
           ambientEmitted++;
         }
 
+        const cryoLeaks = (sim?.hazards?.cryoLeaks ||
+          (sim?.map as { cryoLeaks?: Array<GeoVentEmitterItem & { radius?: number; steamTimer?: number }> } | null)
+            ?.cryoLeaks ||
+          []) as Array<GeoVentEmitterItem & { radius?: number; steamTimer?: number }>;
+        for (let i = 0; i < cryoLeaks.length && ambientEmitted < 9; i++) {
+          const cl = cryoLeaks[i];
+          if (!cl) continue;
+          const wx = cl.x ?? cl.wx ?? (cl.tx !== undefined ? (cl.tx + 0.5) * 2 : undefined);
+          const wz = cl.z ?? cl.wz ?? (cl.tz !== undefined ? (cl.tz + 0.5) * 2 : undefined);
+          if (wx === undefined || wz === undefined) continue;
+          if (wx < cMinX || wx > cMaxX || wz < cMinZ || wz > cMaxZ) continue;
+          if (!this._isWorldVisible(sim, wx, wz)) continue;
+          if (this._randP() > 0.55) continue;
+          const rSpread = Math.min(4.8, (cl.radius ?? 5.5) * 0.65);
+          const ox = wx + this._randRange(-rSpread, rSpread);
+          const oz = wz + this._randRange(-rSpread, rSpread);
+          const wy = cl.y !== undefined ? cl.y : this.sampleTerrainHeight(ox, oz);
+          const boiling = (cl.steamTimer ?? 0) > 0;
+          this._emitPooledParticle(
+            boiling ? 'steam_wisp' : 'holo_mote',
+            ox,
+            wy + (boiling ? 0.4 : 0.25),
+            oz,
+            this._randRange(-0.35, 0.35),
+            this._randRange(0.45, boiling ? 1.55 : 0.9),
+            this._randRange(-0.35, 0.35),
+            boiling ? 0.38 : 0.14,
+            boiling ? 1.45 : 0.05,
+            this._randRange(1.0, 1.8),
+            boiling ? -0.35 : -0.1,
+            1.1,
+            0.0,
+            this._randRange(0, 6.28),
+            this._randRange(-1.5, 1.5),
+            boiling ? 0.85 : 0.58,
+            boiling ? 0.96 : 0.94,
+            1.0,
+            boiling ? 0.3 : 1.25,
+            boiling ? 0.42 : 0.68,
+            1.0
+          );
+          ambientEmitted++;
+        }
+
         // Map ambientEmitters (flare stacks, steam/tunnel vents, harbor/waterfall mist, hologram motes)
         const ambientEmitters = (
           sim?.map as

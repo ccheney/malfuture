@@ -1241,3 +1241,21 @@ test('Phases 2-3 Neon Atlas: frontier vignettes, passable props clear propGrid, 
   }
   assert.ok(passableSeen >= 6, `Expected >=6 passable Wave 6 props in simulation, saw ${passableSeen}`);
 });
+
+// 98. Maglev Freight Route avoids intersecting Bridge Spans & Pylons
+test('Maglev filleted route avoids intersecting bridge spans across generated maps', async () => {
+  const { buildFilletedMaglevPath, distanceToBridgeObb, getBridgeObbList } =
+    await import('../src/game/worldMechanics.js');
+  for (const mapId of ['rustbasin', 'bridgehead', 'caldera', 'quadrant_megaplex', 'sunken_harbor', 'maglev_ringline']) {
+    const map = generateMap(mapId);
+    const obbs = getBridgeObbList(map.bridges);
+    if (obbs.length === 0 || !Array.isArray(map.maglevRoute) || map.maglevRoute.length < 3) continue;
+    const spline = buildFilletedMaglevPath(map.maglevRoute, 8.0, 8);
+    for (const sp of spline.points) {
+      for (const obb of obbs) {
+        const d = distanceToBridgeObb(sp.x, sp.z, obb, 1.0, 1.0);
+        assert.ok(d > 0.01, `${mapId}: maglev spline point (${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}) intersects bridge`);
+      }
+    }
+  }
+});

@@ -3,7 +3,8 @@
  * Vaults, Waystations, Garrisons, Collapsible Chokes, Caches, and Wave 2 Hazards.
  */
 
-import { MAP_SIZE, clamp, SeededRNG } from '../../engine/math.js';
+import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, SeededRNG } from '../../engine/math.js';
+import { buildFilletedMaglevPath, distanceToBridgeObb, getBridgeObbList, type BridgeObb } from '../worldMechanics.js';
 import {
   BIOME,
   LEGACY_GEN_SIZE,
@@ -39,6 +40,152 @@ interface PlaceAnchorOptions {
   allowOnRamp?: boolean;
   minHeight?: number;
   requireFlat?: boolean;
+}
+
+interface MaglevRouteWaypoint {
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+}
+
+function avoidMaglevBridgeIntersections(
+  route: MaglevRouteWaypoint[],
+  bridges: ReturnType<typeof buildMapBridges>,
+  map: GameMapLike
+): void {
+  const obbs = getBridgeObbList(bridges);
+  if (route.length < 2 || obbs.length === 0) return;
+
+  const padLong = 4.2;
+  const padLat = 4.8;
+  const mapMid = WORLD_SIZE * 0.5;
+  const clampTile = (v: number): number => clamp(Math.round(v), 6, MAP_SIZE - 7);
+
+  const nudgePointOutside = (wx: number, wz: number, obb: BridgeObb): { x: number; z: number } => {
+    const vx = wx - obb.cx;
+    const vz = wz - obb.cz;
+    const along = vx * obb.dx + vz * obb.dz;
+    const lat = vx * obb.px + vz * obb.pz;
+    const signAlong = along >= 0 ? 1 : -1;
+    const signLat =
+      Math.abs(lat) > 0.25 ? (lat > 0 ? 1 : -1) : (obb.cx - mapMid) * obb.px + (obb.cz - mapMid) * obb.pz >= 0 ? 1 : -1;
+    const needLong = obb.halfLen + padLong + 1.5 - Math.abs(along);
+    const needLat = obb.halfWid + padLat + 1.5 - Math.abs(lat);
+    if (needLong <= 0 || needLat <= 0) return { x: wx, z: wz };
+
+    if (needLong < needLat) {
+      return {
+        x: wx + obb.dx * signAlong * needLong,
+        z: wz + obb.dz * signAlong * needLong,
+      };
+    }
+    return {
+      x: wx + obb.px * signLat * needLat,
+      z: wz + obb.pz * signLat * needLat,
+    };
+  };
+
+  for (let pass = 0; pass < 10; pass++) {
+    let adjusted = false;
+
+    // 1. Push any waypoint inside or too close to a bridge OBB cleanly outside
+    for (let i = 0; i < route.length; i++) {
+      const wp = route[i];
+      for (let b = 0; b < obbs.length; b++) {
+        if (distanceToBridgeObb(wp.x, wp.z, obbs[b], padLong, padLat) <= 0.05) {
+          const moved = nudgePointOutside(wp.x, wp.z, obbs[b]);
+          wp.tx = clampTile(moved.x / TILE_SIZE - 0.5);
+          wp.tz = clampTile(moved.z / TILE_SIZE - 0.5);
+          const worldPt = map.tileToWorld(wp.tx, wp.tz);
+          wp.x = worldPt.x;
+          wp.z = worldPt.z;
+          adjusted = true;
+        }
+      }
+    }
+
+    // 2. Check straight chords AND filleted spline points for bridge intersections
+    for (let i = 0; i < route.length; i++) {
+      const a = route[i];
+      const b = route[(i + 1) % route.length];
+      let hitObb: BridgeObb | null = null;
+      let hitX = 0;
+      let hitZ = 0;
+      for (let s = 1; s <= 7 && !hitObb; s++) {
+        const t = s / 8;
+        const sx = a.x + (b.x - a.x) * t;
+        const sz = a.z + (b.z - a.z) * t;
+        for (let bi = 0; bi < obbs.length; bi++) {
+          if (distanceToBridgeObb(sx, sz, obbs[bi], padLong, padLat) <= 0.05) {
+            hitObb = obbs[bi];
+            hitX = sx;
+            hitZ = sz;
+            break;
+          }
+        }
+      }
+      if (!hitObb) continue;
+
+      const moved = nudgePointOutside(hitX, hitZ, hitObb);
+      const bx = clampTile(moved.x / TILE_SIZE - 0.5);
+      const bz = clampTile(moved.z / TILE_SIZE - 0.5);
+      const worldBend = map.tileToWorld(bx, bz);
+      if (
+        route.length < 18 &&
+        Math.hypot(worldBend.x - a.x, worldBend.z - a.z) > 6 &&
+        Math.hypot(worldBend.x - b.x, worldBend.z - b.z) > 6
+      ) {
+        route.splice(i + 1, 0, { tx: bx, tz: bz, x: worldBend.x, z: worldBend.z });
+      } else {
+        const pushDx = moved.x - hitX;
+        const pushDz = moved.z - hitZ;
+        for (const end of [a, b]) {
+          end.tx = clampTile((end.x + pushDx) / TILE_SIZE - 0.5);
+          end.tz = clampTile((end.z + pushDz) / TILE_SIZE - 0.5);
+          const w = map.tileToWorld(end.tx, end.tz);
+          end.x = w.x;
+          end.z = w.z;
+        }
+      }
+      adjusted = true;
+      break;
+    }
+
+    if (!adjusted) {
+      // Final check along actual filleted path
+      const spline = buildFilletedMaglevPath(route, 8.0, 8);
+      let splineHit = false;
+      for (let si = 0; si < spline.points.length && !splineHit; si++) {
+        const sp = spline.points[si];
+        for (let bi = 0; bi < obbs.length; bi++) {
+          if (distanceToBridgeObb(sp.x, sp.z, obbs[bi], padLong * 0.75, padLat * 0.75) <= 0.05) {
+            const moved = nudgePointOutside(sp.x, sp.z, obbs[bi]);
+            let bestIdx = 0;
+            let bestD2 = Infinity;
+            for (let wi = 0; wi < route.length; wi++) {
+              const d2 = (route[wi].x - sp.x) ** 2 + (route[wi].z - sp.z) ** 2;
+              if (d2 < bestD2) {
+                bestD2 = d2;
+                bestIdx = wi;
+              }
+            }
+            const targetWp = route[bestIdx];
+            targetWp.tx = clampTile((targetWp.x + (moved.x - sp.x)) / TILE_SIZE - 0.5);
+            targetWp.tz = clampTile((targetWp.z + (moved.z - sp.z)) / TILE_SIZE - 0.5);
+            const nw = map.tileToWorld(targetWp.tx, targetWp.tz);
+            targetWp.x = nw.x;
+            targetWp.z = nw.z;
+            splineHit = true;
+            adjusted = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!adjusted) break;
+  }
 }
 
 export function attachExpansionFeatures(
@@ -342,6 +489,7 @@ export function attachExpansionFeatures(
     const w = map.tileToWorld(tx, tz);
     return { tx, tz, x: w.x, z: w.z };
   });
+  avoidMaglevBridgeIntersections(maglevRoute, bridges, map);
 
   const waystationSpecs: ExplicitCoordEntry[] = Array.isArray(extraHints.explicitWaystations)
     ? extraHints.explicitWaystations
@@ -367,7 +515,11 @@ export function attachExpansionFeatures(
   const waystations: MapWaystationAnchor[] = [];
   for (let i = 0; i < waystationSpecs.length; i++) {
     const [wtx, wtz, rIdx] = waystationSpecs[i];
-    const pt = placeAnchor(wtx, wtz, {
+    const mappedWp =
+      !Array.isArray(extraHints.explicitWaystations) && maglevRoute.length > 0
+        ? maglevRoute[clamp(Number(rIdx ?? i), 0, maglevRoute.length - 1)]
+        : null;
+    const pt = placeAnchor(mappedWp ? mappedWp.tx : wtx, mappedWp ? mappedWp.tz : wtz, {
       minPeerDist: 7.0,
       reserveRadius: 4.0,
       requireFlat: true,
