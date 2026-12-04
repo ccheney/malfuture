@@ -1071,7 +1071,7 @@ export class WorldMechanics {
         hp: maxHp,
         maxHp,
         maxOccupants: maxOcc,
-        armor: spec?.armor ?? 0.35,
+        armor: spec?.armor ?? 0,
         destroyed: false,
         occupants: [],
         cooldown: 0,
@@ -1642,6 +1642,22 @@ export class WorldMechanics {
     sp.owner = -1;
     this._emitPopup('GARRISON EJECTED', sp.x, sp.z, team, '#f5c438');
     return ejected;
+  }
+
+  /**
+   * Fire range of a garrison, in world units: 12 (14 with a rocket droid inside) for the
+   * `GARRISON_TYPES` rangeBonus of 2.5 the strongpoint and the bunker have, as on master, and less for
+   * a smaller bonus (the fortified ruin's 1.5).
+   */
+  garrisonFireRange(g: GarrisonEntry, hasRocket: boolean): number {
+    const spec = g.type ? GARRISON_TYPES[g.type as keyof typeof GARRISON_TYPES] : undefined;
+    return (hasRocket ? 14.0 : 12.0) + (spec ? spec.rangeBonus - 2.5 : 0);
+  }
+
+  /** Seconds between garrison volleys: 0.75 at the strongpoint's fireRateMult of 1.15, longer below it. */
+  garrisonFireCooldown(g: GarrisonEntry): number {
+    const spec = g.type ? GARRISON_TYPES[g.type as keyof typeof GARRISON_TYPES] : undefined;
+    return 0.75 / Math.max(0.5, (spec?.fireRateMult ?? 1.15) / 1.15);
   }
 
   damageGarrison(
@@ -2215,10 +2231,8 @@ export class WorldMechanics {
         else droidCount++;
       }
 
-      const spec = g.type ? GARRISON_TYPES[g.type as keyof typeof GARRISON_TYPES] : undefined;
-      const rangeDiff = spec ? spec.rangeBonus - 2.5 : 0;
-      const range = (rocketCount > 0 ? 14.0 : 12.0) + rangeDiff;
-      const cooldownBase = 0.75 / Math.max(0.5, (spec?.fireRateMult ?? 1.15) / 1.15);
+      const range = this.garrisonFireRange(g, rocketCount > 0);
+      const cooldownBase = this.garrisonFireCooldown(g);
       const canHitAir = rocketCount > 0;
 
       let target: UnitState | null = null;
