@@ -41,7 +41,7 @@ export const environmentAndFogMethods = {
       const midTz = clamp(spawn.tz - Math.floor(rh / 2), 1, MAP_SIZE - rh - 1);
       const midTx = clamp(spawn.tx - Math.floor(rw / 2), 1, MAP_SIZE - rw - 1);
       if (isClassic2P) {
-        const refTx = team === 0 ? spawn.tx + Math.ceil(yw / 2) + 1 : spawn.tx - Math.floor(yw / 2) - 1 - rw;
+        const refTx = ux >= 0 ? spawn.tx + Math.ceil(yw / 2) + 1 : spawn.tx - Math.floor(yw / 2) - 1 - rw;
         refPlaced = this.placeBuilding(team, 'refinery', refTx, midTz, { free: true, instant: true });
       }
       if (!refPlaced) {

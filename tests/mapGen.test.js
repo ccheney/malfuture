@@ -29,7 +29,13 @@ import {
   WAVE7_PASSABLE_PROP_TYPES,
   WAVE7_CRASHED_HULK_PARTS,
 } from '../src/assets/cityPropsWave7.js';
-import { DEAD_COLOR_STYLE, HAZARD_FAMILY_HUES, HAZARD_RESERVED_HUE_SET } from '../src/game/map/constants.js';
+import {
+  DEAD_COLOR_STYLE,
+  HAZARD_FAMILY_HUES,
+  HAZARD_RESERVED_HUE_SET,
+  SKYLINE_SIGN_PROP_TYPES,
+  isTileInStartViewport,
+} from '../src/game/map/constants.js';
 import { ARCHETYPE_THEMES, NATURAL_SETS, getThemeAllowedKitIds } from '../src/game/map/mapThemes.js';
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
 
@@ -1792,6 +1798,142 @@ test('Phase 3 Hazard Grounding: cause scenes, warning perimeter sq_hazard tiles,
   assert.ok(strokes.includes(HAZARD_FAMILY_HUES.emp), 'Expected streetTransformer violet mark on explored minimap');
   assert.ok(strokes.includes('#3ee88b'), 'Expected stealthPark mark on explored minimap');
   assert.ok(strokes.includes('#f5b93b'), 'Expected collapsibleChoke mark on explored minimap');
+});
+
+test('Phase 3 Start Viewports: 100% of spawns across all 21 presets + procedural maps show road, lit scene & skyline sign (#81)', async () => {
+  const { Camera } = await import('../src/engine/camera.js');
+  const { PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const { getSceneKitById } = await import('../src/game/map/sceneKits/index.js');
+  const { SCENE_BASE_KEEPOUT_RADIUS } = await import('../src/game/map/sceneComposer.js');
+
+  // Verify pure isTileInStartViewport agrees with RTSCamera projection at CAMERA_DEFAULTS (16:9)
+  const cam = new Camera();
+  cam.jumpTo(101, 101, true);
+  for (const [dtx, dtz, expectIn] of [
+    [18, 0, true],
+    [0, -18, true],
+    [19, -2, true],
+    [14, -14, false],
+    [-18, 0, false],
+  ]) {
+    const p = cam.worldToScreen((50 + dtx + 0.5) * 2, 0, (50 + dtz + 0.5) * 2, 1600, 900);
+    assert.equal(
+      isTileInStartViewport(50, 50, 50 + dtx, 50 + dtz, 16 / 9),
+      expectIn,
+      `Pure projection mismatch at offset (${dtx}, ${dtz}) (cam=${JSON.stringify(p)})`
+    );
+  }
+
+  const mapsToVerify = [
+    ...MAP_CATALOG.map((m) => ({ label: m.id, map: generateMap(m.id) })),
+    ...[
+      { players: 2, theme: 'urban', seed: 9101 },
+      { players: 3, theme: 'mesa', seed: 9202 },
+      { players: 4, theme: 'archipelago', seed: 9303 },
+      { players: 6, theme: 'wasteland', seed: 9404 },
+    ].map((cfg) => ({
+      label: `procedural-${cfg.players}p-${cfg.theme}-${cfg.seed}`,
+      map: generateProceduralMap({ ...cfg }),
+    })),
+  ];
+
+  let checkedSpawns = 0;
+  let standoffMetCount = 0;
+  for (const { label, map } of mapsToVerify) {
+    assert.ok(map.spawns.length >= 2, `${label}: expected >=2 spawns`);
+    for (let si = 0; si < map.spawns.length; si++) {
+      const sp = map.spawns[si];
+      checkedSpawns++;
+
+      // (a) Road connected to spawn apron leaves the default 16:9 start viewport frame
+      const visited = new Set();
+      const queue = [];
+      for (let dz = -12; dz <= 12; dz++) {
+        for (let dx = -12; dx <= 12; dx++) {
+          if (dx * dx + dz * dz > 144) continue;
+          const rtx = sp.tx + dx;
+          const rtz = sp.tz + dz;
+          if (rtx < 0 || rtx >= map.size || rtz < 0 || rtz >= map.size) continue;
+          const idx = rtz * map.size + rtx;
+          if (map.biomes[idx] === BIOME.ASPHALT) {
+            visited.add(idx);
+            queue.push(idx);
+          }
+        }
+      }
+      let roadExitsViewport = false;
+      for (let qi = 0; qi < queue.length && !roadExitsViewport; qi++) {
+        const idx = queue[qi];
+        const tx = idx % map.size;
+        const tz = (idx - tx) / map.size;
+        if (!isTileInStartViewport(sp.tx, sp.tz, tx, tz, 16 / 9)) continue;
+        if (tx <= 2 || tx >= map.size - 3 || tz <= 2 || tz >= map.size - 3) {
+          roadExitsViewport = true;
+          break;
+        }
+        for (let dz = -1; dz <= 1 && !roadExitsViewport; dz++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dz === 0) continue;
+            const ntx = tx + dx;
+            const ntz = tz + dz;
+            if (ntx < 0 || ntx >= map.size || ntz < 0 || ntz >= map.size) continue;
+            const nIdx = ntz * map.size + ntx;
+            if (map.biomes[nIdx] !== BIOME.ASPHALT) continue;
+            if (!isTileInStartViewport(sp.tx, sp.tz, ntx, ntz, 16 / 9)) {
+              roadExitsViewport = true;
+              break;
+            }
+            if (!visited.has(nIdx)) {
+              visited.add(nIdx);
+              queue.push(nIdx);
+            }
+          }
+        }
+      }
+      assert.ok(roadExitsViewport, `${label} spawn ${si} (${sp.tx},${sp.tz}): road must leave start viewport`);
+
+      // (b) >=1 lit non-abandoned scenic site inside start viewport & strictly outside 21x21 Yard build-pad
+      const outsideYardPad = (tx, tz) => Math.abs(tx - sp.tx) > 10 || Math.abs(tz - sp.tz) > 10;
+      const litScene = (map.sceneSites || []).find((s) => {
+        if (s.rule || s.hazardKind || s.state === 'abandoned') return false;
+        const kit = getSceneKitById(s.kitId);
+        if (!kit || kit.lights.length === 0) return false;
+        if (!outsideYardPad(s.tx, s.tz)) return false;
+        return isTileInStartViewport(sp.tx, sp.tz, s.tx, s.tz, 16 / 9);
+      });
+      assert.ok(
+        litScene,
+        `${label} spawn ${si} (${sp.tx},${sp.tz}): expected >=1 lit scenic site in start viewport outside Yard build-pad`
+      );
+      if (Math.hypot(litScene.tx - sp.tx, litScene.tz - sp.tz) >= SCENE_BASE_KEEPOUT_RADIUS) {
+        standoffMetCount++;
+      }
+
+      // (c) >=1 live skyline sign prop inside start viewport & strictly outside 21x21 Yard build-pad
+      const hasSkylineSign = (map.props || []).some((p) => {
+        if (!SKYLINE_SIGN_PROP_TYPES.has(p.type)) return false;
+        if (p.colorStyle === DEAD_COLOR_STYLE) return false;
+        if (!p.stage || !p.stage.startsWith('scene_')) return false;
+        const mounts = PROP_SIGNAGE_MOUNTS[p.type];
+        if (!mounts || mounts.every((m) => m.dead)) return false;
+        const pt = map.worldToTile(p.x, p.z);
+        if (!outsideYardPad(pt.tx, pt.tz)) return false;
+        return isTileInStartViewport(sp.tx, sp.tz, pt.tx, pt.tz, 16 / 9);
+      });
+      assert.ok(
+        hasSkylineSign,
+        `${label} spawn ${si} (${sp.tx},${sp.tz}): expected >=1 live skyline sign prop in start viewport outside Yard build-pad`
+      );
+    }
+  }
+  assert.ok(
+    checkedSpawns >= 80,
+    `Expected >=80 checked spawns across 21 presets + 4 procedural maps, got ${checkedSpawns}`
+  );
+  assert.ok(
+    standoffMetCount >= Math.floor(checkedSpawns * 0.9),
+    `Expected >=90% of spawns to place vista outside ${SCENE_BASE_KEEPOUT_RADIUS}t stand-off (${standoffMetCount}/${checkedSpawns})`
+  );
 });
 
 test('Phase 2a Objective Kits: every objective hosts one passable framing rule outside a 5u capture radius (#51)', async () => {

@@ -61,6 +61,93 @@ export const HAZARD_FAMILY_HUES = {
 
 export const HAZARD_RESERVED_HUE_SET: ReadonlySet<string> = new Set<string>(Object.values(HAZARD_FAMILY_HUES));
 
+/**
+ * Live (non-dead) signage prop types carrying skyline, wide, tall, marquee,
+ * highway, or beacon mounts in PROP_SIGNAGE_MOUNTS (#81).
+ */
+export const SKYLINE_SIGN_PROP_TYPES: ReadonlySet<string> = new Set<string>([
+  'holoBillboard',
+  'neonSign',
+  'neonBillboardStack',
+  'vertSignTower',
+  'holoMall',
+  'holoArcadePlaza',
+  'neonCapsuleHotel',
+  'holoMonument',
+  'dataMonolith',
+  'rail_waystation',
+  'monorailStation',
+  'megaTower',
+  'cyberSpire',
+  'habBlock',
+  'arcologyBlock',
+  'megaplexBlock',
+  'skylineCitadel',
+  'urbanCanopyBlock',
+  'neonShantyStack',
+  'ramenArcade',
+  'transitArcade',
+  'nightMarketBazaar',
+  'neonFuelDepot',
+  'civicArenaDome',
+  'highwayGantrySpan',
+  'cantileverSignMast',
+  'highwayTollBooth',
+  'neonLanternArch',
+  'hologramProjectorPad',
+  'fuelCanopyBay',
+  'vendingKioskRow',
+  'harborBeaconLighthouse',
+  'tunnelPortalArch',
+  'bridgeSuspensionPylon',
+  'sectorEdgeBlastPortal',
+  'viaductPier',
+  'viaductDeck',
+  'roofedTunnelPortal',
+  'causewayCulvert',
+  'marketStall',
+  'shrineGate',
+]);
+
+// Precomputed CAMERA_DEFAULTS ground projection constants (height=48, pitch=48deg, yaw=45deg, fov=34deg)
+const START_CAM_EYE_X = -30.560726665478168;
+const START_CAM_EYE_Y = 48;
+const START_CAM_EYE_Z = 30.560726665478175;
+const START_CAM_FX = 0.47314678925581505;
+const START_CAM_FY = -0.7431448254773942;
+const START_CAM_FZ = -0.47314678925581516;
+const START_CAM_RX = 0.7071067811865476;
+const START_CAM_RZ = 0.7071067811865475;
+const START_CAM_UX = 0.5254827454987588;
+const START_CAM_UY = 0.6691306063588583;
+const START_CAM_UZ = -0.5254827454987588;
+const START_CAM_TAN_HALF_FOV = 0.3057306814586604;
+
+/**
+ * Pure projection test returning true when tile (tx, tz) projects within the default
+ * RTS start viewport centered on (spawnTx, spawnTz) at y=0 ground height.
+ */
+export function isTileInStartViewport(
+  spawnTx: number,
+  spawnTz: number,
+  tx: number,
+  tz: number,
+  aspect = 16 / 9,
+  ndcMargin = 0.95,
+  tileSize = 2
+): boolean {
+  const vx = (tx - spawnTx) * tileSize - START_CAM_EYE_X;
+  const vy = -START_CAM_EYE_Y;
+  const vz = (tz - spawnTz) * tileSize - START_CAM_EYE_Z;
+  const zc = vx * START_CAM_FX + vy * START_CAM_FY + vz * START_CAM_FZ;
+  if (zc <= 1.0) return false;
+  const xc = vx * START_CAM_RX + vz * START_CAM_RZ;
+  const yc = vx * START_CAM_UX + vy * START_CAM_UY + vz * START_CAM_UZ;
+  const halfY = zc * START_CAM_TAN_HALF_FOV * ndcMargin;
+  const halfX = halfY * aspect;
+  return xc >= -halfX && xc <= halfX && yc >= -halfY && yc <= halfY;
+}
+
 export const BIOME = {
   DIRT: 0,
   CONCRETE: 1,

@@ -108,6 +108,7 @@ export function runSingleMirrorMatch(deps, spec) {
   const {
     mapId,
     sceneRules = true,
+    swapSpawns = false,
     seed = 1337,
     faction = 'ironbloom',
     difficulty = 'brutal',
@@ -116,7 +117,22 @@ export function runSingleMirrorMatch(deps, spec) {
     maxTicks = DEFAULT_FULL_TICKS,
   } = spec;
 
-  const map = generateMap(mapId, seed);
+  const baseMap = generateMap(mapId, seed);
+  let map = baseMap;
+  if (swapSpawns && Array.isArray(baseMap.spawns) && baseMap.spawns.length >= 2) {
+    const activeCount = baseMap.spawns.length === 3 ? 2 : baseMap.spawns.length;
+    const order = Array.from({ length: activeCount }, (_, i) => i).sort(
+      (a, b) =>
+        baseMap.spawns[a].tx - baseMap.spawns[a].tz - (baseMap.spawns[b].tx - baseMap.spawns[b].tz) ||
+        baseMap.spawns[a].tx - baseMap.spawns[b].tx ||
+        a - b
+    );
+    const swappedSpawns = [...baseMap.spawns];
+    for (let rank = 0; rank < order.length; rank++) {
+      swappedSpawns[order[rank]] = baseMap.spawns[order[order.length - 1 - rank]];
+    }
+    map = { ...baseMap, spawns: swappedSpawns };
+  }
   const slots = buildSymmetricSlots(map.spawns, faction, difficulty);
   const n = slots.length;
 
@@ -177,6 +193,7 @@ export function runSingleMirrorMatch(deps, spec) {
   return {
     mapId,
     sceneRules,
+    swapSpawns: Boolean(swapSpawns),
     seed,
     spawnCount: n,
     faction,
@@ -200,7 +217,7 @@ export function buildMirrorSchedule(options = {}) {
       : quick
         ? QUICK_MIRROR_PRESETS
         : ALL_21_PRESETS;
-  const seedsPerMap = Math.max(1, Number(options.seedsPerMap ?? (quick ? 4 : 2)));
+  const seedsPerMap = Math.max(1, Number(options.seedsPerMap ?? (quick ? 2 : 1)));
   const maxTicks = Math.max(1000, Number(options.ticks ?? (quick ? DEFAULT_QUICK_TICKS : DEFAULT_FULL_TICKS)));
   const difficulty = options.difficulty || 'brutal';
   const baseSeed = Number(options.baseSeed ?? 1200);
@@ -214,17 +231,20 @@ export function buildMirrorSchedule(options = {}) {
       const seed = baseSeed + idx * 97;
       const faction = ROTATED_FACTIONS[idx % ROTATED_FACTIONS.length];
       const personality = options.syncPersonality === false ? null : ROTATED_PERSONALITIES[idx % ROTATED_PERSONALITIES.length];
-      for (const sceneRules of [true, false]) {
-        jobs.push({
-          mapId,
-          sceneRules,
-          seed,
-          faction,
-          difficulty,
-          personality,
-          startingCredits,
-          maxTicks,
-        });
+      for (const swapSpawns of [false, true]) {
+        for (const sceneRules of [true, false]) {
+          jobs.push({
+            mapId,
+            sceneRules,
+            swapSpawns,
+            seed,
+            faction,
+            difficulty,
+            personality,
+            startingCredits,
+            maxTicks,
+          });
+        }
       }
     }
   }
@@ -401,12 +421,14 @@ export async function runMirrorBalance(options = {}) {
     );
     if (options.verbose) {
       const onList = results.filter((r) => r.sceneRules);
-      const offByKey = new Map(results.filter((r) => !r.sceneRules).map((r) => [`${r.mapId}:${r.seed}`, r]));
+      const offByKey = new Map(
+        results.filter((r) => !r.sceneRules).map((r) => [`${r.mapId}:${r.seed}:${r.swapSpawns ? 1 : 0}`, r])
+      );
       for (let i = 0; i < onList.length; i++) {
         const on = onList[i];
-        const off = offByKey.get(`${on.mapId}:${on.seed}`);
+        const off = offByKey.get(`${on.mapId}:${on.seed}:${on.swapSpawns ? 1 : 0}`);
         console.log(
-          `  ${on.mapId.padEnd(19)} seed=${on.seed} ON:${on.gameOver ? 'W' : 'T'}${on.winnerSide} ${String(on.timeSec).padStart(6)}s ${on.reason.padEnd(17)} | OFF:${off?.gameOver ? 'W' : 'T'}${off?.winnerSide} ${String(off?.timeSec).padStart(6)}s ${off?.reason}`
+          `  ${on.mapId.padEnd(19)} seed=${on.seed} swap=${on.swapSpawns ? 1 : 0} ON:${on.gameOver ? 'W' : 'T'}${on.winnerSide} ${String(on.timeSec).padStart(6)}s ${on.reason.padEnd(17)} | OFF:${off?.gameOver ? 'W' : 'T'}${off?.winnerSide} ${String(off?.timeSec).padStart(6)}s ${off?.reason}`
         );
       }
     }

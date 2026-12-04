@@ -40,9 +40,11 @@ import {
   DEAD_COLOR_STYLE,
   HAZARD_FAMILY_HUES,
   HAZARD_RESERVED_HUE_SET,
+  SKYLINE_SIGN_PROP_TYPES,
   deriveStablePropId,
   hash2D,
   isInsideSpawnBuildZone,
+  isTileInStartViewport,
   minDistToSpawns,
   type AmbientEmitterAnchor,
   type GameMapLike,
@@ -97,6 +99,8 @@ export interface SceneComposerOptions {
   ignoreTheme?: boolean;
   /** Skip automatic hazard cause & perimeter anchoring (default false for full compositions). */
   skipHazardAnchors?: boolean;
+  /** Skip deterministic start-viewport road/lit-scene/skyline-sign guarantee (default false). */
+  skipStartViewportGuarantee?: boolean;
 }
 
 export interface SceneComposerResult {
@@ -125,6 +129,7 @@ interface SiteUndoRecord {
   addedOccupied: number[];
   addedBlockedTiles: number[];
   hadBlockingProp: boolean;
+  protectedStartVista?: boolean;
   onRollback?: () => void;
 }
 
@@ -1096,6 +1101,15 @@ export function composeSceneKits(
   const slotCounters = new Map<string, number>();
   let spursAdded = 0;
   let utilityLinksAdded = 0;
+  let roadsEdited = false;
+  const startVistaReserve =
+    !options.skipStartViewportGuarantee && kits.length > 5 && map.spawns.length > 0 ? map.spawns.length : 0;
+  const scenicLoopMax =
+    startVistaReserve > 0 && maxSitesTotal > 40 ? Math.max(40, maxSitesTotal - startVistaReserve) : maxSitesTotal;
+  const litKitIds = new Set<string>();
+  for (let i = 0; i < kits.length; i++) {
+    if (kits[i].lights.length > 0) litKitIds.add(kits[i].id);
+  }
 
   const allocatePropId = (stage: string, tx: number, tz: number): number => {
     const tileIdx = tz * size + tx;
@@ -1252,10 +1266,514 @@ export function composeSceneKits(
     return out;
   };
 
+  const isKitFootprintValid = (
+    kit: SceneKit,
+    tx: number,
+    tz: number,
+    halfW: number,
+    halfH: number,
+    allowSlopeRelaxed = false,
+    minKeepoutRadius = baseKeepoutRadius,
+    ignoreLaneFootprint = false
+  ): boolean => {
+    let minH = Infinity;
+    let maxH = -Infinity;
+    const partMinDist = minKeepoutRadius < baseKeepoutRadius ? minKeepoutRadius : baseKeepoutRadius - 2;
+    for (let fz = -halfH; fz <= halfH; fz++) {
+      for (let fx = -halfW; fx <= halfW; fx++) {
+        const ptx = tx + fx;
+        const ptz = tz + fz;
+        if (ptx < 3 || ptx >= size - 3 || ptz < 3 || ptz >= size - 3) return false;
+        const pIdx = ptz * size + ptx;
+        if (occupied.has(pIdx) || resourceKeepout[pIdx] || structureKeepout[pIdx]) return false;
+        if (isInsideSpawnBuildZone(ptx, ptz, map.spawns) || minDistToSpawns(ptx, ptz, map.spawns) < partMinDist) {
+          return false;
+        }
+        const pb = map.biomes[pIdx];
+        const isCenterTile = fx === 0 && fz === 0;
+        const allowShoreWater =
+          kit.nucleus.surface === 'bank' && !isCenterTile && (pb === BIOME.WATER || pb === BIOME.SEEP);
+        if (
+          (!allowShoreWater && (pb === BIOME.WATER || pb === BIOME.SEEP)) ||
+          pb === BIOME.CLIFF ||
+          pb === BIOME.RAMP ||
+          pb === BIOME.FORD ||
+          (kit.nucleus.surface !== 'asphalt_overhead' && pb === BIOME.ASPHALT)
+        ) {
+          return false;
+        }
+        if (kit.blocking === 'offLane' && !ignoreLaneFootprint && fields.lanes[pIdx]) return false;
+        const h = map.heights[pIdx];
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+    }
+    if (!allowSlopeRelaxed && kit.ground.padRadius > 0 && kit.ground.padBiome !== 'none' && maxH - minH > 0.65) {
+      return false;
+    }
+    return true;
+  };
+
+  const tryComposeScenicCandidate = (
+    kit: SceneKit,
+    cand: { tx: number; tz: number; idx: number; ownerSpawn: number },
+    halfW: number,
+    halfH: number,
+    placedForKit: SceneSite[],
+    sectorCounts: Int32Array,
+    opts: { requireIntact?: boolean; protectedStartVista?: boolean; minKeepoutRadius?: number } = {}
+  ): SceneSite | null => {
+    const [fpW, fpH] = kit.site.footprint;
+    const terrainUndo: TerrainUndoEntry[] = [];
+    const terrainSeen = new Set<number>();
+    const addedPropsStart = map.props.length;
+    const addedPlaceStart = map.worldGraph.places.length;
+    const addedLinkStart = map.worldGraph.links.length;
+    const addedEmitterStart = map.ambientEmitters?.length ?? 0;
+    const addedCatenaryStart = map.catenaryLinks?.length ?? 0;
+    const addedOccupied: number[] = [];
+    const addedBlockedTiles: number[] = [];
+
+    const zone = getZoneAt(zones, cand.tx, cand.tz) ?? 'open_flats';
+    const siteName = kit.name || kit.id;
+    const siteId = `scene_${kit.id}_${acceptedSites.length}`;
+
+    let spurResult: { path: Array<[number, number]>; joinTx: number; joinTz: number } | null = null;
+    let spurLinkPath: Array<[number, number]> | null = null;
+    let placeId: number | null = null;
+    let spurLinkId: number | null = null;
+    const utilityLinkIds: number[] = [];
+    let failed = false;
+
+    if (kit.access === 'highway' || kit.access === 'arterial') {
+      spurResult = findSpurPathToRoad(
+        cand.tx,
+        cand.tz,
+        map,
+        resourceKeepout,
+        occupied,
+        blockedPropsGrid,
+        MAX_SPUR_DISTANCE
+      );
+      if (!spurResult || spurResult.path.length < 1) {
+        failed = true;
+      } else {
+        const roadPlace =
+          findNearestPlace(map.worldGraph.places, spurResult.joinTx, spurResult.joinTz, (p) => p.kind !== 'resource') ||
+          findNearestPlace(map.worldGraph.places, spurResult.joinTx, spurResult.joinTz);
+        if (!roadPlace) {
+          failed = true;
+        } else {
+          const scenePlace = addPlace(map.worldGraph, 'scene', cand.tx, cand.tz, siteName);
+          placeId = scenePlace.id;
+          const linkPath = simplifyPolyline(spurResult.path);
+          spurLinkPath = linkPath;
+          const spurLink = addLink(map.worldGraph, kit.access, roadPlace.id, scenePlace.id, linkPath, [], 'intact');
+          spurLinkId = spurLink.id;
+        }
+      }
+    } else if (kit.access === 'track') {
+      const hubPlace =
+        findNearestPlace(
+          map.worldGraph.places,
+          cand.tx,
+          cand.tz,
+          (p) =>
+            p.kind !== 'resource' &&
+            isStraightCorridorClearOfProps(
+              blockedPropsGrid,
+              size,
+              p.tx,
+              p.tz,
+              cand.tx,
+              cand.tz,
+              0.95,
+              cand.tx,
+              cand.tz,
+              p.kind !== 'scene'
+            )
+        ) || findNearestPlace(map.worldGraph.places, cand.tx, cand.tz, (p) => p.kind !== 'resource');
+      if (!hubPlace) {
+        failed = true;
+      } else {
+        const scenePlace = addPlace(map.worldGraph, 'scene', cand.tx, cand.tz, siteName);
+        placeId = scenePlace.id;
+        spurLinkPath = [
+          [hubPlace.tx, hubPlace.tz],
+          [cand.tx, cand.tz],
+        ];
+        const trackLink = addLink(map.worldGraph, 'track', hubPlace.id, scenePlace.id, spurLinkPath, [], 'intact');
+        spurLinkId = trackLink.id;
+      }
+    }
+
+    let unmetNeeds = false;
+    if (!failed && Array.isArray(kit.needs) && kit.needs.length > 0) {
+      for (let ni = 0; ni < kit.needs.length; ni++) {
+        const needCls = kit.needs[ni];
+        const srcPlace = findUtilitySourcePlace(map, needCls, cand.tx, cand.tz, placeId, feedsByPlaceId);
+        if (!srcPlace) {
+          unmetNeeds = true;
+          continue;
+        }
+        if (placeId === null) {
+          const scenePlace = addPlace(map.worldGraph, 'scene', cand.tx, cand.tz, siteName);
+          placeId = scenePlace.id;
+        }
+        const utilLink = addLink(
+          map.worldGraph,
+          needCls,
+          srcPlace.id,
+          placeId,
+          [
+            [srcPlace.tx, srcPlace.tz],
+            [cand.tx, cand.tz],
+          ],
+          [],
+          'intact'
+        );
+        utilityLinkIds.push(utilLink.id);
+      }
+    }
+
+    let chosenState: SceneState = kit.states.includes('intact') ? 'intact' : (kit.states[0] ?? 'intact');
+    if (unmetNeeds) {
+      chosenState = 'abandoned';
+    } else if (zone === 'crystal_blight' && kit.states.includes('crystal')) {
+      chosenState = 'crystal';
+    }
+    if (opts.requireIntact && chosenState === 'abandoned') {
+      failed = true;
+    }
+
+    let fx = 0;
+    let fz = 1;
+    const wantsShore = kit.site.want.some(([f]) => f === 'shore');
+    const waterVec = wantsShore ? computeWaterFacingVector(map.biomes, size, cand.tx, cand.tz) : null;
+    if (waterVec) {
+      fx = waterVec[0];
+      fz = waterVec[1];
+    } else if (kit.nucleus.surface === 'asphalt_overhead') {
+      const [rfx, rfz] = computeRoadForwardVector(map.biomes, size, cand.tx, cand.tz);
+      fx = rfx;
+      fz = rfz;
+    } else if (spurResult && spurResult.path.length >= 2) {
+      const [jx, jz] = spurResult.path[Math.max(0, spurResult.path.length - 3)];
+      const vx = jx - cand.tx;
+      const vz = jz - cand.tz;
+      const vLen = sqrtApprox(vx * vx + vz * vz);
+      if (vLen > 0.2) {
+        fx = vx / vLen;
+        fz = vz / vLen;
+      }
+    } else {
+      const mapHalf = size * 0.5;
+      const vx = mapHalf - cand.tx;
+      const vz = mapHalf - cand.tz;
+      const vLen = sqrtApprox(vx * vx + vz * vz);
+      if (vLen > 0.2) {
+        fx = vx / vLen;
+        fz = vz / vLen;
+      }
+    }
+    const rx = -fz;
+    const rz = fx;
+    const siteYaw = vectorToYaw(fx, fz);
+
+    if (!failed && kit.ground.padRadius > 0 && kit.ground.padBiome && kit.ground.padBiome !== 'none') {
+      const padBiomeVal =
+        kit.ground.padBiome === 'concrete'
+          ? BIOME.CONCRETE
+          : kit.ground.padBiome === 'asphalt'
+            ? BIOME.ASPHALT
+            : BIOME.DIRT;
+      const pr = kit.ground.padRadius;
+      let hSum = 0;
+      let hCnt = 0;
+      const padTiles: number[] = [];
+      for (let dz = -pr; dz <= pr; dz++) {
+        for (let dx = -pr; dx <= pr; dx++) {
+          const ptx = cand.tx + dx;
+          const ptz = cand.tz + dz;
+          if (ptx < 3 || ptx >= size - 3 || ptz < 3 || ptz >= size - 3) continue;
+          const pIdx = ptz * size + ptx;
+          if (map.biomes[pIdx] === BIOME.DIRT || map.biomes[pIdx] === BIOME.MARSH) {
+            hSum += map.heights[pIdx];
+            hCnt++;
+            padTiles.push(pIdx);
+          }
+        }
+      }
+      const flatH = hCnt > 0 ? hSum / hCnt : map.heights[cand.idx];
+      for (let ti = 0; ti < padTiles.length; ti++) {
+        const pIdx = padTiles[ti];
+        recordTerrainTile(terrainUndo, terrainSeen, map, pIdx);
+        map.biomes[pIdx] = padBiomeVal;
+        map.heights[pIdx] = flatH;
+        map.walkGrid[pIdx] = 1;
+        if (padBiomeVal === BIOME.CONCRETE) map.buildGrid[pIdx] = 0;
+      }
+    }
+
+    if (!failed && spurResult && (kit.access === 'highway' || kit.access === 'arterial')) {
+      const keepCoreClearR = kit.nucleus.surface === 'asphalt_overhead' ? -1 : Math.max(1, kit.ground.padRadius);
+      const keepCoreClearR2 = keepCoreClearR >= 0 ? keepCoreClearR * keepCoreClearR : -1;
+      const spurHalfW2 = kit.access === 'highway' ? 1 : 0;
+      const pList = spurResult.path;
+      for (let pi = 0; pi < pList.length; pi++) {
+        const [stx, stz] = pList[pi];
+        for (let dz = -1; dz <= 1; dz++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx * dx + dz * dz > spurHalfW2) continue;
+            const nx = stx + dx;
+            const nz = stz + dz;
+            if (nx < 2 || nx >= size - 2 || nz < 2 || nz >= size - 2) continue;
+            const distSiteSq = (nx - cand.tx) * (nx - cand.tx) + (nz - cand.tz) * (nz - cand.tz);
+            if (keepCoreClearR2 >= 0 && distSiteSq <= keepCoreClearR2) continue;
+            const nIdx = nz * size + nx;
+            if (occupied.has(nIdx)) continue;
+            if (isInsideSpawnBuildZone(nx, nz, map.spawns) || resourceKeepout[nIdx]) continue;
+            const curB = map.biomes[nIdx];
+            if (
+              curB === BIOME.WATER ||
+              curB === BIOME.SEEP ||
+              curB === BIOME.CLIFF ||
+              curB === BIOME.RAMP ||
+              curB === BIOME.FORD ||
+              curB === BIOME.CONCRETE
+            ) {
+              continue;
+            }
+            if (isPinchedWet(map.biomes, size, nx, nz)) continue;
+            recordTerrainTile(terrainUndo, terrainSeen, map, nIdx);
+            map.biomes[nIdx] = BIOME.ASPHALT;
+            map.walkGrid[nIdx] = 1;
+            map.buildGrid[nIdx] = 1;
+          }
+        }
+      }
+    }
+
+    const placePart = (part: PartSpec, isMandatory: boolean): MapProp | null => {
+      if (kit.blocking === 'none' && !isPartPassable(part)) {
+        if (isMandatory) failed = true;
+        return null;
+      }
+      const wtx = clampInt(Math.round(cand.tx + rx * part.dx + fx * part.dz), 3, size - 4);
+      const wtz = clampInt(Math.round(cand.tz + rz * part.dx + fz * part.dz), 3, size - 4);
+      const wIdx = wtz * size + wtx;
+      if (!kit.rule && structureKeepout[wIdx]) {
+        if (isMandatory) failed = true;
+        return null;
+      }
+      const passable = isPartPassable(part);
+      if (!passable && spurLinkPath && spurLinkPath.length >= 2) {
+        const spurR = kit.access === 'highway' ? 1.5 : kit.access === 'arterial' ? 1.15 : 0.95;
+        if (
+          (wtx - cand.tx) * (wtx - cand.tx) + (wtz - cand.tz) * (wtz - cand.tz) > 2.25 * 2.25 &&
+          distanceToPath(wtx, wtz, spurLinkPath) <= spurR
+        ) {
+          if (isMandatory) failed = true;
+          return null;
+        }
+      }
+      if (kit.blocking === 'offLane' && !passable) {
+        if (fields.lanes[wIdx] || isInsideSpawnBuildZone(wtx, wtz, map.spawns) || resourceKeepout[wIdx]) {
+          if (isMandatory) failed = true;
+          return null;
+        }
+      }
+      const surface: PartSurface = part.surface ?? 'land';
+      if (
+        !canPlacePartAt(
+          map,
+          part.propType,
+          wtx,
+          wtz,
+          surface,
+          occupied,
+          resourceKeepout,
+          opts.minKeepoutRadius ?? baseKeepoutRadius,
+          undefined,
+          linkCoreMask
+        )
+      ) {
+        if (isMandatory) failed = true;
+        return null;
+      }
+      const { x: wx, z: wz } = map.tileToWorld(wtx, wtz);
+      const wy = map.getHeightAtWorld(wx, wz);
+      const scale = Array.isArray(part.scale) ? (part.scale[0] + part.scale[1]) * 0.5 : (part.scale ?? 1.0);
+      const isColored = isColoredSceneProp(part.propType);
+      const colorStyle =
+        chosenState === 'abandoned'
+          ? DEAD_COLOR_STYLE
+          : isColored
+            ? resolveRegionDistrictStyle(map.mapTheme, -1, wtx, wtz, size)
+            : -1;
+      const stage = `scene_${kit.id}`;
+      const prop: MapProp = {
+        id: allocatePropId(stage, wtx, wtz),
+        stage,
+        type: part.propType,
+        x: wx,
+        y: wy,
+        z: wz,
+        yaw: siteYaw + (part.dyaw ?? 0),
+        scale,
+        colorStyle,
+      };
+      map.props.push(prop);
+      occupied.add(wIdx);
+      addedOccupied.push(wIdx);
+      if (!passable) {
+        blockedPropsGrid[wIdx] = 1;
+        addedBlockedTiles.push(wIdx);
+      }
+      return prop;
+    };
+
+    const propIds: number[] = [];
+    let tankProp: MapProp | null = null;
+    let valveProp: MapProp | null = null;
+    if (!failed) {
+      const nuc = placePart(kit.nucleus, true);
+      if (nuc && nuc.id !== undefined) propIds.push(nuc.id);
+    }
+    if (!failed) {
+      for (let si = 0; si < kit.satellites.length && !failed; si++) {
+        const sat = kit.satellites[si];
+        const placedSat = placePart(sat, !sat.optional);
+        if (placedSat) {
+          if (placedSat.id !== undefined) propIds.push(placedSat.id);
+          if (placedSat.type === 'storageTankCluster' && !tankProp) tankProp = placedSat;
+          if (placedSat.type === 'pipelineJunctionValve' && !valveProp) valveProp = placedSat;
+        }
+      }
+    }
+    if (!failed && chosenState !== 'abandoned' && tankProp && valveProp && kit.feeds?.includes('pipeline')) {
+      if (Array.isArray(map.catenaryLinks) && map.catenaryLinks.length < 512) {
+        map.catenaryLinks.push({
+          x0: tankProp.x,
+          y0: tankProp.y + 2.1,
+          z0: tankProp.z,
+          x1: valveProp.x,
+          y1: valveProp.y + 1.6,
+          z1: valveProp.z,
+          sag: 0.55,
+          kind: 'pipe',
+        });
+      }
+    }
+
+    if (!failed && chosenState !== 'abandoned') {
+      for (let si = 0; si < kit.signs.length; si++) {
+        const sign = kit.signs[si];
+        const signProp = placePart(
+          {
+            propType: sign.propType ?? 'cantileverSignMast',
+            dx: sign.dx,
+            dz: sign.dz,
+            dyaw: sign.dyaw,
+            surface: 'land',
+            optional: true,
+          },
+          false
+        );
+        if (signProp && signProp.id !== undefined) propIds.push(signProp.id);
+      }
+
+      for (let ei = 0; ei < kit.emitters.length; ei++) {
+        if (!map.ambientEmitters || map.ambientEmitters.length >= 160) break;
+        const em = kit.emitters[ei];
+        const etx = clampInt(Math.round(cand.tx + rx * em.dx + fx * em.dz), 2, size - 3);
+        const etz = clampInt(Math.round(cand.tz + rz * em.dx + fz * em.dz), 2, size - 3);
+        const ew = map.tileToWorld(etx, etz);
+        const safeColor = em.color && HAZARD_RESERVED_HUE_SET.has(em.color.toLowerCase()) ? '#78d8ff' : em.color;
+        const entry: AmbientEmitterAnchor = safeColor
+          ? { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.85, color: safeColor }
+          : { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.85 };
+        map.ambientEmitters.push(entry);
+      }
+    }
+
+    const recordBase: SiteUndoRecord = {
+      site: {
+        id: siteId,
+        kitId: kit.id,
+        name: siteName,
+        zone,
+        state: chosenState,
+        tier: kit.tier,
+        blocking: kit.blocking,
+        access: kit.access,
+        tx: cand.tx,
+        tz: cand.tz,
+        x: (cand.tx + 0.5) * tileSize,
+        z: (cand.tz + 0.5) * tileSize,
+        yaw: siteYaw,
+        footprint: [fpW, fpH],
+        placeId,
+        spurLinkId,
+        utilityLinkIds,
+        propIds,
+        ...(kit.rule ? { rule: kit.rule } : {}),
+      },
+      terrain: terrainUndo,
+      addedPropsStart,
+      addedPlaceStart,
+      addedLinkStart,
+      addedEmitterStart,
+      addedCatenaryStart,
+      addedOccupied,
+      addedBlockedTiles,
+      hadBlockingProp: addedBlockedTiles.length > 0,
+      ...(opts.protectedStartVista ? { protectedStartVista: true } : {}),
+    };
+
+    if (failed) {
+      rollbackSite(recordBase, map, occupied, blockedPropsGrid);
+      return null;
+    }
+
+    acceptedRecords.push(recordBase);
+    acceptedSites.push(recordBase.site);
+    scenicSitesCount++;
+    placedForKit.push(recordBase.site);
+    if (cand.ownerSpawn >= 0 && cand.ownerSpawn < sectorCounts.length) {
+      sectorCounts[cand.ownerSpawn]++;
+    }
+    if (spurLinkId !== null && (kit.access === 'highway' || kit.access === 'arterial')) {
+      spursAdded++;
+    }
+    utilityLinksAdded += utilityLinkIds.length;
+    if (placeId !== null && Array.isArray(kit.feeds) && kit.feeds.length > 0) {
+      let fSet = feedsByPlaceId.get(placeId);
+      if (!fSet) {
+        fSet = new Set<LinkClass>();
+        feedsByPlaceId.set(placeId, fSet);
+      }
+      for (let fi = 0; fi < kit.feeds.length; fi++) fSet.add(kit.feeds[fi]);
+    }
+    for (let fz = -halfH; fz <= halfH; fz++) {
+      for (let fx2 = -halfW; fx2 <= halfW; fx2++) {
+        const pIdx = (cand.tz + fz) * size + (cand.tx + fx2);
+        if (!occupied.has(pIdx)) {
+          occupied.add(pIdx);
+          recordBase.addedOccupied.push(pIdx);
+        }
+      }
+    }
+    if (spurLinkPath) {
+      stampSpurSegmentsIntoLinkCore(spurLinkPath, kit.access, cand.tx, cand.tz);
+    }
+    return recordBase.site;
+  };
+
   for (let ki = 0; ki < orderedKits.length; ki++) {
     const kit = orderedKits[ki];
     const isRuleHostKit = Boolean(kit.rule && kit.access === 'none');
-    if (!isRuleHostKit && scenicSitesCount >= maxSitesTotal) continue;
+    if (!isRuleHostKit && scenicSitesCount >= scenicLoopMax) continue;
     const zoneSet = new Set<ZoneId>(kit.zones);
     const targetCount = kit.maxCount ?? (kit.tier === 'hero' ? 1 : kit.tier === 'major' ? 2 : 3);
     if (targetCount <= 0) continue;
@@ -2357,55 +2875,7 @@ export function composeSceneKits(
         }
         if (vetoed) continue;
 
-        // Footprint validity check (within walkable outskirts, flat enough if pad stamped)
-        let fpOk = true;
-        let minH = Infinity;
-        let maxH = -Infinity;
-        for (let fz = -halfH; fz <= halfH && fpOk; fz++) {
-          for (let fx = -halfW; fx <= halfW; fx++) {
-            const ptx = tx + fx;
-            const ptz = tz + fz;
-            if (ptx < 3 || ptx >= size - 3 || ptz < 3 || ptz >= size - 3) {
-              fpOk = false;
-              break;
-            }
-            const pIdx = ptz * size + ptx;
-            if (occupied.has(pIdx) || resourceKeepout[pIdx] || structureKeepout[pIdx]) {
-              fpOk = false;
-              break;
-            }
-            if (
-              isInsideSpawnBuildZone(ptx, ptz, map.spawns) ||
-              minDistToSpawns(ptx, ptz, map.spawns) < baseKeepoutRadius - 2
-            ) {
-              fpOk = false;
-              break;
-            }
-            const pb = map.biomes[pIdx];
-            const isCenterTile = fx === 0 && fz === 0;
-            const allowShoreWater =
-              kit.nucleus.surface === 'bank' && !isCenterTile && (pb === BIOME.WATER || pb === BIOME.SEEP);
-            if (
-              (!allowShoreWater && (pb === BIOME.WATER || pb === BIOME.SEEP)) ||
-              pb === BIOME.CLIFF ||
-              pb === BIOME.RAMP ||
-              pb === BIOME.FORD ||
-              (kit.nucleus.surface !== 'asphalt_overhead' && pb === BIOME.ASPHALT)
-            ) {
-              fpOk = false;
-              break;
-            }
-            if (kit.blocking === 'offLane' && fields.lanes[pIdx]) {
-              fpOk = false;
-              break;
-            }
-            const h = map.heights[pIdx];
-            if (h < minH) minH = h;
-            if (h > maxH) maxH = h;
-          }
-        }
-        if (!fpOk) continue;
-        if (kit.ground.padRadius > 0 && kit.ground.padBiome !== 'none' && maxH - minH > 0.65) continue;
+        if (!isKitFootprintValid(kit, tx, tz, halfW, halfH)) continue;
 
         let score = 1.0;
         for (let wi = 0; wi < kit.site.want.length; wi++) {
@@ -2425,14 +2895,12 @@ export function composeSceneKits(
     const sectorCounts = new Int32Array(Math.max(1, map.spawns.length));
     const placedForKit: SceneSite[] = [];
 
-    for (let slot = 0; slot < targetCount && scenicSitesCount < maxSitesTotal; slot++) {
-      // Fairness quota: prefer spawn sectors with fewer placements of this kit
+    for (let slot = 0; slot < targetCount && scenicSitesCount < scenicLoopMax; slot++) {
       let minSectorCount = Infinity;
       for (let s = 0; s < sectorCounts.length; s++) {
         if (sectorCounts[s] < minSectorCount) minSectorCount = sectorCounts[s];
       }
 
-      // Build ordered candidate list prioritizing under-served sectors first, then remaining sectors
       const orderedCands: typeof candidates = [];
       for (let pass = 0; pass < 2; pass++) {
         for (let ci = 0; ci < candidates.length; ci++) {
@@ -2448,7 +2916,6 @@ export function composeSceneKits(
       for (let ci = 0; ci < orderedCands.length && attempts < MAX_SITE_RETRIES_PER_SLOT; ci++) {
         const cand = orderedCands[ci];
 
-        // Check spacing against same-kit sites and footprint separation against all accepted sites
         let tooClose = false;
         for (let pi = 0; pi < placedForKit.length; pi++) {
           const dx = cand.tx - placedForKit[pi].tx;
@@ -2472,461 +2939,417 @@ export function composeSceneKits(
         if (tooClose) continue;
 
         attempts++;
+        if (tryComposeScenicCandidate(kit, cand, halfW, halfH, placedForKit, sectorCounts)) {
+          break;
+        }
+      }
+    }
+  }
 
-        // Begin atomic site composition + undo record
-        const terrainUndo: TerrainUndoEntry[] = [];
-        const terrainSeen = new Set<number>();
-        const addedPropsStart = map.props.length;
-        const addedPlaceStart = map.worldGraph.places.length;
-        const addedLinkStart = map.worldGraph.links.length;
-        const addedEmitterStart = map.ambientEmitters?.length ?? 0;
-        const addedCatenaryStart = map.catenaryLinks?.length ?? 0;
-        const addedOccupied: number[] = [];
-        const addedBlockedTiles: number[] = [];
+  // Deterministic Start-Viewport Quota Pass (#81):
+  // Guarantee 100% of spawns have (a) road leaving start viewport, (b) >=1 lit scene outside stand-off,
+  // and (c) >=1 live skyline sign mount outside base stand-off.
+  if (!options.skipStartViewportGuarantee && kits.length > 5 && map.spawns.length > 0) {
+    const baseKeepoutSq = baseKeepoutRadius * baseKeepoutRadius;
+    const countPlacedByKit = (kitId: string): number => {
+      let c = 0;
+      for (let i = 0; i < acceptedSites.length; i++) {
+        if (acceptedSites[i].kitId === kitId) c++;
+      }
+      return c;
+    };
+    const kitHasSkylineSign = (k: SceneKit): boolean => {
+      if (SKYLINE_SIGN_PROP_TYPES.has(k.nucleus.propType)) return true;
+      for (let i = 0; i < k.satellites.length; i++) {
+        if (SKYLINE_SIGN_PROP_TYPES.has(k.satellites[i].propType)) return true;
+      }
+      for (let i = 0; i < k.signs.length; i++) {
+        if (SKYLINE_SIGN_PROP_TYPES.has(k.signs[i].propType ?? 'cantileverSignMast')) return true;
+      }
+      return false;
+    };
+    const isClearFromAccepted = (tx: number, tz: number, halfW: number, tight = false): boolean => {
+      for (let i = 0; i < acceptedSites.length; i++) {
+        const other = acceptedSites[i];
+        if (other.rule || other.hazardKind) continue;
+        const minSep = tight ? halfW + 2 : Math.max(5, halfW + Math.ceil((other.footprint[0] || 2) * 0.5) + 1);
+        const dx = tx - other.tx;
+        const dz = tz - other.tz;
+        if (dx * dx + dz * dz < minSep * minSep) return false;
+      }
+      return true;
+    };
 
-        const zone = getZoneAt(zones, cand.tx, cand.tz) ?? 'open_flats';
-        const siteName = kit.name || kit.id;
-        const siteId = `scene_${kit.id}_${acceptedSites.length}`;
+    const scenicVistaKits = orderedKits
+      .filter(
+        (k) => !k.rule && !k.anchorBind && (k.maxCount ?? 1) > 0 && k.lights.length > 0 && k.states.includes('intact')
+      )
+      .sort(
+        (a, b) =>
+          (a.blocking === 'none' ? 0 : 1) - (b.blocking === 'none' ? 0 : 1) ||
+          ((a.maxCount ?? (a.tier === 'hero' ? 1 : a.tier === 'major' ? 2 : 3)) >= map.spawns.length ? 0 : 1) -
+            ((b.maxCount ?? (b.tier === 'hero' ? 1 : b.tier === 'major' ? 2 : 3)) >= map.spawns.length ? 0 : 1) ||
+          (kitHasSkylineSign(a) ? 0 : 1) - (kitHasSkylineSign(b) ? 0 : 1) ||
+          ((a.needs?.length ?? 0) === 0 ? 0 : 1) - ((b.needs?.length ?? 0) === 0 ? 0 : 1) ||
+          a.site.footprint[0] - b.site.footprint[0]
+      );
 
-        let spurResult: { path: Array<[number, number]>; joinTx: number; joinTz: number } | null = null;
-        let spurLinkPath: Array<[number, number]> | null = null;
-        let placeId: number | null = null;
-        let spurLinkId: number | null = null;
-        const utilityLinkIds: number[] = [];
-        let failed = false;
+    const mapMid = size * 0.5;
+    for (let si = 0; si < map.spawns.length; si++) {
+      const sp = map.spawns[si];
+      const inVecX = mapMid - sp.tx;
+      const inVecZ = mapMid - sp.tz;
+      const inMag = Math.hypot(inVecX, inVecZ) || 1;
+      const inDirX = inVecX / inMag;
+      const inDirZ = inVecZ / inMag;
+      const symCoord = (tx: number, tz: number): number => {
+        const dx = tx - sp.tx;
+        const dz = tz - sp.tz;
+        const radial = dx * inDirX + dz * inDirZ;
+        const tang = -dx * inDirZ + dz * inDirX;
+        return Math.round(radial * 100) * 10000 + Math.round(tang * 100);
+      };
 
-        // Step 4: Spur & WorldGraph Place
-        if (kit.access === 'highway' || kit.access === 'arterial') {
-          spurResult = findSpurPathToRoad(
-            cand.tx,
-            cand.tz,
-            map,
-            resourceKeepout,
-            occupied,
-            blockedPropsGrid,
-            MAX_SPUR_DISTANCE
-          );
-          if (!spurResult || spurResult.path.length < 1) {
-            failed = true;
-          } else {
-            const roadPlace =
-              findNearestPlace(
-                map.worldGraph.places,
-                spurResult.joinTx,
-                spurResult.joinTz,
-                (p) => p.kind !== 'resource'
-              ) || findNearestPlace(map.worldGraph.places, spurResult.joinTx, spurResult.joinTz);
-            if (!roadPlace) {
-              failed = true;
-            } else {
-              const scenePlace = addPlace(map.worldGraph, 'scene', cand.tx, cand.tz, siteName);
-              placeId = scenePlace.id;
-              const linkPath = simplifyPolyline(spurResult.path);
-              spurLinkPath = linkPath;
-              const spurLink = addLink(map.worldGraph, kit.access, roadPlace.id, scenePlace.id, linkPath, [], 'intact');
-              spurLinkId = spurLink.id;
-            }
-          }
-        } else if (kit.access === 'track') {
-          const hubPlace =
-            findNearestPlace(
-              map.worldGraph.places,
-              cand.tx,
-              cand.tz,
-              (p) =>
-                p.kind !== 'resource' &&
-                isStraightCorridorClearOfProps(
-                  blockedPropsGrid,
-                  size,
-                  p.tx,
-                  p.tz,
-                  cand.tx,
-                  cand.tz,
-                  0.95,
-                  cand.tx,
-                  cand.tz,
-                  p.kind !== 'scene'
-                )
-            ) || findNearestPlace(map.worldGraph.places, cand.tx, cand.tz, (p) => p.kind !== 'resource');
-          if (!hubPlace) {
-            failed = true;
-          } else {
-            const scenePlace = addPlace(map.worldGraph, 'scene', cand.tx, cand.tz, siteName);
-            placeId = scenePlace.id;
-            spurLinkPath = [
-              [hubPlace.tx, hubPlace.tz],
-              [cand.tx, cand.tz],
-            ];
-            const trackLink = addLink(map.worldGraph, 'track', hubPlace.id, scenePlace.id, spurLinkPath, [], 'intact');
-            spurLinkId = trackLink.id;
+      // (a) Road leaving start viewport frame
+      const visitedAsphalt = new Set<number>();
+      const queue: number[] = [];
+      for (let dz = -12; dz <= 12; dz++) {
+        for (let dx = -12; dx <= 12; dx++) {
+          if (dx * dx + dz * dz > 144) continue;
+          const rtx = sp.tx + dx;
+          const rtz = sp.tz + dz;
+          if (rtx < 0 || rtx >= size || rtz < 0 || rtz >= size) continue;
+          const idx = rtz * size + rtx;
+          if (map.biomes[idx] === BIOME.ASPHALT) {
+            visitedAsphalt.add(idx);
+            queue.push(idx);
           }
         }
+      }
+      let roadExitsViewport = false;
+      const reachedTiles: Array<{ tx: number; tz: number }> = [];
+      for (let qi = 0; qi < queue.length && !roadExitsViewport; qi++) {
+        const curIdx = queue[qi];
+        const ctx = curIdx % size;
+        const ctz = (curIdx - ctx) / size;
+        if (!isTileInStartViewport(sp.tx, sp.tz, ctx, ctz, 16 / 9)) continue;
+        reachedTiles.push({ tx: ctx, tz: ctz });
+        if (ctx <= 2 || ctx >= size - 3 || ctz <= 2 || ctz >= size - 3) {
+          roadExitsViewport = true;
+          break;
+        }
+        for (let d = 0; d < OCTO_WEIGHTED.length; d++) {
+          const ntx = ctx + OCTO_WEIGHTED[d][0];
+          const ntz = ctz + OCTO_WEIGHTED[d][1];
+          if (ntx < 0 || ntx >= size || ntz < 0 || ntz >= size) continue;
+          const nIdx = ntz * size + ntx;
+          if (map.biomes[nIdx] !== BIOME.ASPHALT) continue;
+          if (!isTileInStartViewport(sp.tx, sp.tz, ntx, ntz, 16 / 9)) {
+            roadExitsViewport = true;
+            break;
+          }
+          if (!visitedAsphalt.has(nIdx)) {
+            visitedAsphalt.add(nIdx);
+            queue.push(nIdx);
+          }
+        }
+      }
+      if (!roadExitsViewport) {
+        let bestRoot = reachedTiles[0] ?? { tx: clampInt(sp.tx + 9, 3, size - 4), tz: sp.tz };
+        let bestRootDist = -1;
+        for (let ri = 0; ri < reachedTiles.length; ri++) {
+          const rt = reachedTiles[ri];
+          const d2 = (rt.tx - sp.tx) * (rt.tx - sp.tx) + (rt.tz - sp.tz) * (rt.tz - sp.tz);
+          if (d2 > bestRootDist) {
+            bestRootDist = d2;
+            bestRoot = rt;
+          }
+        }
+        const rawDirs: ReadonlyArray<readonly [number, number]> = [
+          [1, 0],
+          [0, -1],
+          [1, -1],
+          [-1, -1],
+          [1, 1],
+          [-1, 0],
+          [0, 1],
+          [-1, 1],
+        ];
+        const dirCandidates: Array<readonly [number, number]> = [...rawDirs].sort((a, b) => {
+          const al = Math.hypot(a[0], a[1]) || 1;
+          const bl = Math.hypot(b[0], b[1]) || 1;
+          const dotA = (a[0] * inDirX + a[1] * inDirZ) / al;
+          const dotB = (b[0] * inDirX + b[1] * inDirZ) / bl;
+          if (Math.abs(dotB - dotA) > 1e-4) return dotB - dotA;
+          const crossA = (-a[0] * inDirZ + a[1] * inDirX) / al;
+          const crossB = (-b[0] * inDirZ + b[1] * inDirX) / bl;
+          return crossB - crossA;
+        });
+        let chosenDir: readonly [number, number] = [1, 0];
+        let bestSteps = Infinity;
+        for (let di = 0; di < dirCandidates.length; di++) {
+          const [ddx, ddz] = dirCandidates[di];
+          let cx = bestRoot.tx;
+          let cz = bestRoot.tz;
+          let steps = 0;
+          let ok = true;
+          while (steps < 40 && isTileInStartViewport(sp.tx, sp.tz, cx, cz, 16 / 9)) {
+            cx += ddx;
+            cz += ddz;
+            steps++;
+            if (cx < 2 || cx >= size - 2 || cz < 2 || cz >= size - 2) {
+              ok = false;
+              break;
+            }
+            const cIdx = cz * size + cx;
+            if (map.biomes[cIdx] === BIOME.WATER || map.biomes[cIdx] === BIOME.CLIFF) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok && steps < bestSteps) {
+            bestSteps = steps;
+            chosenDir = dirCandidates[di];
+          }
+        }
+        let cx = bestRoot.tx;
+        let cz = bestRoot.tz;
+        for (let st = 0; st < 42; st++) {
+          const inside = isTileInStartViewport(sp.tx, sp.tz, cx, cz, 16 / 9);
+          if (cx >= 2 && cx < size - 2 && cz >= 2 && cz < size - 2) {
+            const cIdx = cz * size + cx;
+            const cb = map.biomes[cIdx];
+            if (
+              cb !== BIOME.WATER &&
+              cb !== BIOME.SEEP &&
+              cb !== BIOME.CLIFF &&
+              !crystalTiles.has(cIdx) &&
+              !(Math.abs(cx - sp.tx) <= 7 && Math.abs(cz - sp.tz) <= 7)
+            ) {
+              map.biomes[cIdx] = BIOME.ASPHALT;
+              map.walkGrid[cIdx] = 1;
+              map.buildGrid[cIdx] = 1;
+              roadsEdited = true;
+            }
+          }
+          if (!inside && st > 1) break;
+          cx += chosenDir[0];
+          cz += chosenDir[1];
+        }
+      }
 
-        // Step 6 (Dependencies check & routing): determines if unmet needs force 'abandoned' state
-        let unmetNeeds = false;
-        if (!failed && Array.isArray(kit.needs) && kit.needs.length > 0) {
-          for (let ni = 0; ni < kit.needs.length; ni++) {
-            const needCls = kit.needs[ni];
-            const srcPlace = findUtilitySourcePlace(map, needCls, cand.tx, cand.tz, placeId, feedsByPlaceId);
-            if (!srcPlace) {
-              unmetNeeds = true;
+      // (b) Lit non-abandoned scenic site inside start viewport & outside base stand-off (or outside 21x21 Yard build-pad if rim-boxed)
+      let litSite: SceneSite | undefined = acceptedSites.find(
+        (s) =>
+          !s.rule &&
+          !s.hazardKind &&
+          s.state !== 'abandoned' &&
+          litKitIds.has(s.kitId) &&
+          (s.tx - sp.tx) * (s.tx - sp.tx) + (s.tz - sp.tz) * (s.tz - sp.tz) >= baseKeepoutSq &&
+          isTileInStartViewport(sp.tx, sp.tz, s.tx, s.tz, 16 / 9)
+      );
+
+      if (!litSite && scenicSitesCount < maxSitesTotal) {
+        const vistaCands: Array<{
+          tx: number;
+          tz: number;
+          idx: number;
+          outside18: number;
+          in43: number;
+          outskirt: number;
+          clearLane: number;
+          isAsphalt: boolean;
+          d2: number;
+          sym: number;
+        }> = [];
+        const vMinX = Math.max(4, sp.tx - 32);
+        const vMaxX = Math.min(size - 5, sp.tx + 32);
+        const vMinZ = Math.max(4, sp.tz - 32);
+        const vMaxZ = Math.min(size - 5, sp.tz + 32);
+        for (let tz = vMinZ; tz <= vMaxZ; tz++) {
+          for (let tx = vMinX; tx <= vMaxX; tx++) {
+            const d2 = (tx - sp.tx) * (tx - sp.tx) + (tz - sp.tz) * (tz - sp.tz);
+            if (d2 < 121 || d2 > 1024) continue;
+            if (!isTileInStartViewport(sp.tx, sp.tz, tx, tz, 16 / 9)) continue;
+            const minSpawnDist = minDistToSpawns(tx, tz, map.spawns);
+            if (minSpawnDist < 11) continue;
+            const idx = tz * size + tx;
+            if (
+              occupied.has(idx) ||
+              structureKeepout[idx] ||
+              resourceKeepout[idx] ||
+              crystalTiles.has(idx) ||
+              bridgeDeckTiles.has(idx)
+            ) {
               continue;
             }
-            if (placeId === null) {
-              const scenePlace = addPlace(map.worldGraph, 'scene', cand.tx, cand.tz, siteName);
-              placeId = scenePlace.id;
-            }
-            const utilLink = addLink(
-              map.worldGraph,
-              needCls,
-              srcPlace.id,
-              placeId,
-              [
-                [srcPlace.tx, srcPlace.tz],
-                [cand.tx, cand.tz],
-              ],
-              [],
-              'intact'
-            );
-            utilityLinkIds.push(utilLink.id);
-          }
-        }
-
-        // Determine scene state
-        let chosenState: SceneState = kit.states.includes('intact') ? 'intact' : (kit.states[0] ?? 'intact');
-        if (unmetNeeds) {
-          chosenState = 'abandoned';
-        } else if (zone === 'crystal_blight' && kit.states.includes('crystal')) {
-          chosenState = 'crystal';
-        }
-
-        // Step 5: Build — facing toward water (for shore kits), road tangent (for on-road), or spur
-        let fx = 0;
-        let fz = 1;
-        const wantsShore = kit.site.want.some(([f]) => f === 'shore');
-        const waterVec = wantsShore ? computeWaterFacingVector(map.biomes, size, cand.tx, cand.tz) : null;
-        if (waterVec) {
-          fx = waterVec[0];
-          fz = waterVec[1];
-        } else if (kit.nucleus.surface === 'asphalt_overhead') {
-          const [rfx, rfz] = computeRoadForwardVector(map.biomes, size, cand.tx, cand.tz);
-          fx = rfx;
-          fz = rfz;
-        } else if (spurResult && spurResult.path.length >= 2) {
-          const [jx, jz] = spurResult.path[Math.max(0, spurResult.path.length - 3)];
-          const vx = jx - cand.tx;
-          const vz = jz - cand.tz;
-          const vLen = sqrtApprox(vx * vx + vz * vz);
-          if (vLen > 0.2) {
-            fx = vx / vLen;
-            fz = vz / vLen;
-          }
-        } else {
-          const mapHalf = size * 0.5;
-          const vx = mapHalf - cand.tx;
-          const vz = mapHalf - cand.tz;
-          const vLen = sqrtApprox(vx * vx + vz * vz);
-          if (vLen > 0.2) {
-            fx = vx / vLen;
-            fz = vz / vLen;
-          }
-        }
-        const rx = -fz;
-        const rz = fx;
-        const siteYaw = vectorToYaw(fx, fz);
-
-        // Stamp ground pad FIRST (if configured)
-        if (!failed && kit.ground.padRadius > 0 && kit.ground.padBiome && kit.ground.padBiome !== 'none') {
-          const padBiomeVal =
-            kit.ground.padBiome === 'concrete'
-              ? BIOME.CONCRETE
-              : kit.ground.padBiome === 'asphalt'
-                ? BIOME.ASPHALT
-                : BIOME.DIRT;
-          const pr = kit.ground.padRadius;
-          let hSum = 0;
-          let hCnt = 0;
-          const padTiles: number[] = [];
-          for (let dz = -pr; dz <= pr; dz++) {
-            for (let dx = -pr; dx <= pr; dx++) {
-              const ptx = cand.tx + dx;
-              const ptz = cand.tz + dz;
-              if (ptx < 3 || ptx >= size - 3 || ptz < 3 || ptz >= size - 3) continue;
-              const pIdx = ptz * size + ptx;
-              if (map.biomes[pIdx] === BIOME.DIRT || map.biomes[pIdx] === BIOME.MARSH) {
-                hSum += map.heights[pIdx];
-                hCnt++;
-                padTiles.push(pIdx);
-              }
-            }
-          }
-          const flatH = hCnt > 0 ? hSum / hCnt : map.heights[cand.idx];
-          for (let ti = 0; ti < padTiles.length; ti++) {
-            const pIdx = padTiles[ti];
-            recordTerrainTile(terrainUndo, terrainSeen, map, pIdx);
-            map.biomes[pIdx] = padBiomeVal;
-            map.heights[pIdx] = flatH;
-            map.walkGrid[pIdx] = 1;
-            if (padBiomeVal === BIOME.CONCRETE) map.buildGrid[pIdx] = 0;
-          }
-        }
-
-        // Paint road spur asphalt AFTER pad so concrete pad never breaks asphalt continuity,
-        // stopping outside the nucleus/pad core so land props place cleanly on the pad.
-        if (!failed && spurResult && (kit.access === 'highway' || kit.access === 'arterial')) {
-          const keepCoreClearR = kit.nucleus.surface === 'asphalt_overhead' ? -1 : Math.max(1, kit.ground.padRadius);
-          const keepCoreClearR2 = keepCoreClearR >= 0 ? keepCoreClearR * keepCoreClearR : -1;
-          const spurHalfW2 = kit.access === 'highway' ? 1 : 0;
-          const pList = spurResult.path;
-          for (let pi = 0; pi < pList.length; pi++) {
-            const [stx, stz] = pList[pi];
-            for (let dz = -1; dz <= 1; dz++) {
-              for (let dx = -1; dx <= 1; dx++) {
-                if (dx * dx + dz * dz > spurHalfW2) continue;
-                const nx = stx + dx;
-                const nz = stz + dz;
-                if (nx < 2 || nx >= size - 2 || nz < 2 || nz >= size - 2) continue;
-                const distSiteSq = (nx - cand.tx) * (nx - cand.tx) + (nz - cand.tz) * (nz - cand.tz);
-                if (keepCoreClearR2 >= 0 && distSiteSq <= keepCoreClearR2) continue;
-                const nIdx = nz * size + nx;
-                if (occupied.has(nIdx)) continue;
-                if (isInsideSpawnBuildZone(nx, nz, map.spawns) || resourceKeepout[nIdx]) continue;
-                const curB = map.biomes[nIdx];
-                if (
-                  curB === BIOME.WATER ||
-                  curB === BIOME.SEEP ||
-                  curB === BIOME.CLIFF ||
-                  curB === BIOME.RAMP ||
-                  curB === BIOME.FORD ||
-                  curB === BIOME.CONCRETE
-                ) {
-                  continue;
-                }
-                if (isPinchedWet(map.biomes, size, nx, nz)) continue;
-                recordTerrainTile(terrainUndo, terrainSeen, map, nIdx);
-                map.biomes[nIdx] = BIOME.ASPHALT;
-                map.walkGrid[nIdx] = 1;
-                map.buildGrid[nIdx] = 1;
-              }
-            }
-          }
-        }
-
-        const placePart = (part: PartSpec, isMandatory: boolean): MapProp | null => {
-          if (kit.blocking === 'none' && !isPartPassable(part)) {
-            if (isMandatory) failed = true;
-            return null;
-          }
-          const wtx = clampInt(Math.round(cand.tx + rx * part.dx + fx * part.dz), 3, size - 4);
-          const wtz = clampInt(Math.round(cand.tz + rz * part.dx + fz * part.dz), 3, size - 4);
-          const wIdx = wtz * size + wtx;
-          if (!kit.rule && structureKeepout[wIdx]) {
-            if (isMandatory) failed = true;
-            return null;
-          }
-          const passable = isPartPassable(part);
-          if (!passable && spurLinkPath && spurLinkPath.length >= 2) {
-            const spurR = kit.access === 'highway' ? 1.5 : kit.access === 'arterial' ? 1.15 : 0.95;
-            if (
-              (wtx - cand.tx) * (wtx - cand.tx) + (wtz - cand.tz) * (wtz - cand.tz) > 2.25 * 2.25 &&
-              distanceToPath(wtx, wtz, spurLinkPath) <= spurR
-            ) {
-              if (isMandatory) failed = true;
-              return null;
-            }
-          }
-          if (kit.blocking === 'offLane' && !passable) {
-            if (fields.lanes[wIdx] || isInsideSpawnBuildZone(wtx, wtz, map.spawns) || resourceKeepout[wIdx]) {
-              if (isMandatory) failed = true;
-              return null;
-            }
-          }
-          const surface: PartSurface = part.surface ?? 'land';
-          if (
-            !canPlacePartAt(
-              map,
-              part.propType,
-              wtx,
-              wtz,
-              surface,
-              occupied,
-              resourceKeepout,
-              baseKeepoutRadius,
-              undefined,
-              linkCoreMask
-            )
-          ) {
-            if (isMandatory) failed = true;
-            return null;
-          }
-          const { x: wx, z: wz } = map.tileToWorld(wtx, wtz);
-          const wy = map.getHeightAtWorld(wx, wz);
-          const scale = Array.isArray(part.scale) ? (part.scale[0] + part.scale[1]) * 0.5 : (part.scale ?? 1.0);
-          const isColored = isColoredSceneProp(part.propType);
-          const colorStyle =
-            chosenState === 'abandoned'
-              ? DEAD_COLOR_STYLE
-              : isColored
-                ? resolveRegionDistrictStyle(map.mapTheme, -1, wtx, wtz, size)
-                : -1;
-          const stage = `scene_${kit.id}`;
-          const prop: MapProp = {
-            id: allocatePropId(stage, wtx, wtz),
-            stage,
-            type: part.propType,
-            x: wx,
-            y: wy,
-            z: wz,
-            yaw: siteYaw + (part.dyaw ?? 0),
-            scale,
-            colorStyle,
-          };
-          map.props.push(prop);
-          occupied.add(wIdx);
-          addedOccupied.push(wIdx);
-          if (!passable) {
-            blockedPropsGrid[wIdx] = 1;
-            addedBlockedTiles.push(wIdx);
-          }
-          return prop;
-        };
-
-        const propIds: number[] = [];
-        let tankProp: MapProp | null = null;
-        let valveProp: MapProp | null = null;
-        if (!failed) {
-          const nuc = placePart(kit.nucleus, true);
-          if (nuc && nuc.id !== undefined) propIds.push(nuc.id);
-        }
-        if (!failed) {
-          for (let si = 0; si < kit.satellites.length && !failed; si++) {
-            const sat = kit.satellites[si];
-            const placedSat = placePart(sat, !sat.optional);
-            if (placedSat) {
-              if (placedSat.id !== undefined) propIds.push(placedSat.id);
-              if (placedSat.type === 'storageTankCluster' && !tankProp) tankProp = placedSat;
-              if (placedSat.type === 'pipelineJunctionValve' && !valveProp) valveProp = placedSat;
-            }
-          }
-        }
-        if (!failed && chosenState !== 'abandoned' && tankProp && valveProp && kit.feeds?.includes('pipeline')) {
-          if (Array.isArray(map.catenaryLinks) && map.catenaryLinks.length < 512) {
-            map.catenaryLinks.push({
-              x0: tankProp.x,
-              y0: tankProp.y + 2.1,
-              z0: tankProp.z,
-              x1: valveProp.x,
-              y1: valveProp.y + 1.6,
-              z1: valveProp.z,
-              sag: 0.55,
-              kind: 'pipe',
+            if (isInsideSpawnBuildZone(tx, tz, map.spawns) || map.walkGrid[idx] !== 1) continue;
+            const b = map.biomes[idx];
+            if (b !== BIOME.DIRT && b !== BIOME.MARSH && b !== BIOME.CONCRETE && b !== BIOME.ASPHALT) continue;
+            vistaCands.push({
+              tx,
+              tz,
+              idx,
+              outside18: d2 >= baseKeepoutSq && minSpawnDist >= baseKeepoutRadius ? 0 : 1,
+              in43: isTileInStartViewport(sp.tx, sp.tz, tx, tz, 4 / 3) ? 0 : 1,
+              outskirt: outskirtsMask[idx] ? 0 : 1,
+              clearLane: !fields.lanes[idx] && !linkCoreMask[idx] ? 0 : 1,
+              isAsphalt: b === BIOME.ASPHALT,
+              d2,
+              sym: symCoord(tx, tz),
             });
           }
         }
+        vistaCands.sort(
+          (a, b) =>
+            a.outside18 - b.outside18 ||
+            a.outskirt - b.outskirt ||
+            a.in43 - b.in43 ||
+            a.clearLane - b.clearLane ||
+            a.d2 - b.d2 ||
+            a.sym - b.sym ||
+            a.idx - b.idx
+        );
 
-        // Signs & Emitters (omitted when state === 'abandoned')
-        if (!failed && chosenState !== 'abandoned') {
-          for (let si = 0; si < kit.signs.length; si++) {
-            const sign = kit.signs[si];
-            const signProp = placePart(
-              {
-                propType: sign.propType ?? 'cantileverSignMast',
-                dx: sign.dx,
-                dz: sign.dz,
-                dyaw: sign.dyaw,
-                surface: 'land',
-                optional: true,
-              },
-              false
-            );
-            if (signProp && signProp.id !== undefined) propIds.push(signProp.id);
-          }
-
-          for (let ei = 0; ei < kit.emitters.length; ei++) {
-            if (map.ambientEmitters.length >= 160) break;
-            const em = kit.emitters[ei];
-            const etx = clampInt(Math.round(cand.tx + rx * em.dx + fx * em.dz), 2, size - 3);
-            const etz = clampInt(Math.round(cand.tz + rz * em.dx + fz * em.dz), 2, size - 3);
-            const ew = map.tileToWorld(etx, etz);
-            const safeColor = em.color && HAZARD_RESERVED_HUE_SET.has(em.color.toLowerCase()) ? '#78d8ff' : em.color;
-            const entry: AmbientEmitterAnchor = safeColor
-              ? { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.85, color: safeColor }
-              : { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.85 };
-            map.ambientEmitters.push(entry);
-          }
-        }
-
-        const recordBase: SiteUndoRecord = {
-          site: {
-            id: siteId,
-            kitId: kit.id,
-            name: siteName,
-            zone,
-            state: chosenState,
-            tier: kit.tier,
-            blocking: kit.blocking,
-            access: kit.access,
-            tx: cand.tx,
-            tz: cand.tz,
-            x: (cand.tx + 0.5) * tileSize,
-            z: (cand.tz + 0.5) * tileSize,
-            yaw: siteYaw,
-            footprint: [fpW, fpH],
-            placeId,
-            spurLinkId,
-            utilityLinkIds,
-            propIds,
-            ...(kit.rule ? { rule: kit.rule } : {}),
-          },
-          terrain: terrainUndo,
-          addedPropsStart,
-          addedPlaceStart,
-          addedLinkStart,
-          addedEmitterStart,
-          addedCatenaryStart,
-          addedOccupied,
-          addedBlockedTiles,
-          hadBlockingProp: addedBlockedTiles.length > 0,
-        };
-
-        if (failed) {
-          rollbackSite(recordBase, map, occupied, blockedPropsGrid);
-          continue;
-        }
-
-        // Commit accepted site
-        acceptedRecords.push(recordBase);
-        acceptedSites.push(recordBase.site);
-        scenicSitesCount++;
-        placedForKit.push(recordBase.site);
-        sectorCounts[cand.ownerSpawn]++;
-        if (spurLinkId !== null && (kit.access === 'highway' || kit.access === 'arterial')) {
-          spursAdded++;
-        }
-        utilityLinksAdded += utilityLinkIds.length;
-        if (placeId !== null && Array.isArray(kit.feeds) && kit.feeds.length > 0) {
-          let fSet = feedsByPlaceId.get(placeId);
-          if (!fSet) {
-            fSet = new Set<LinkClass>();
-            feedsByPlaceId.set(placeId, fSet);
-          }
-          for (let fi = 0; fi < kit.feeds.length; fi++) fSet.add(kit.feeds[fi]);
-        }
-        // Mark footprint occupied so future kits keep clear
-        for (let fz = -halfH; fz <= halfH; fz++) {
-          for (let fx2 = -halfW; fx2 <= halfW; fx2++) {
-            const pIdx = (cand.tz + fz) * size + (cand.tx + fx2);
-            if (!occupied.has(pIdx)) {
-              occupied.add(pIdx);
-              recordBase.addedOccupied.push(pIdx);
+        for (let pass = 0; pass < 4 && !litSite; pass++) {
+          const minKeep = pass < 3 ? baseKeepoutRadius : 11;
+          for (let ki = 0; ki < scenicVistaKits.length && !litSite; ki++) {
+            const vKit = scenicVistaKits[ki];
+            const cap = vKit.maxCount ?? (vKit.tier === 'hero' ? 1 : vKit.tier === 'major' ? 2 : 3);
+            if (countPlacedByKit(vKit.id) >= cap) continue;
+            const wantsAsphalt = vKit.nucleus.surface === 'asphalt_overhead';
+            const [fpW, fpH] = vKit.site.footprint;
+            const halfW = Math.max(1, Math.floor(fpW * 0.5));
+            const halfH = Math.max(1, Math.floor(fpH * 0.5));
+            const dummySector = new Int32Array(Math.max(1, map.spawns.length));
+            const dummyPlaced: SceneSite[] = [];
+            for (let ci = 0; ci < vistaCands.length; ci++) {
+              const vc = vistaCands[ci];
+              if (pass < 3 && vc.outside18 !== 0) continue;
+              if (vc.isAsphalt !== wantsAsphalt) continue;
+              if (!isClearFromAccepted(vc.tx, vc.tz, halfW, pass >= 2)) continue;
+              if (!isKitFootprintValid(vKit, vc.tx, vc.tz, halfW, halfH, pass >= 1, minKeep, pass >= 3)) continue;
+              const placed = tryComposeScenicCandidate(
+                vKit,
+                { tx: vc.tx, tz: vc.tz, idx: vc.idx, ownerSpawn: si },
+                halfW,
+                halfH,
+                dummyPlaced,
+                dummySector,
+                { requireIntact: true, protectedStartVista: true, minKeepoutRadius: minKeep }
+              );
+              if (placed) {
+                litSite = placed;
+                break;
+              }
             }
           }
         }
-        // Mark newly added spur asphalt & link corridor in linkCoreMask (outside inner site pad)
-        if (spurLinkPath) {
-          stampSpurSegmentsIntoLinkCore(spurLinkPath, kit.access, cand.tx, cand.tz);
+      }
+
+      // (c) Live skyline sign mount inside start viewport & outside base stand-off / Yard build-pad
+      let hasSkylineSign = false;
+      for (let pi = 0; pi < map.props.length; pi++) {
+        const p = map.props[pi];
+        if (!SKYLINE_SIGN_PROP_TYPES.has(p.type)) continue;
+        if (p.colorStyle === DEAD_COLOR_STYLE) continue;
+        if (!p.stage || !p.stage.startsWith('scene_')) continue;
+        const pt = map.worldToTile(p.x, p.z);
+        if (isInsideSpawnBuildZone(pt.tx, pt.tz, map.spawns)) continue;
+        if (minDistToSpawns(pt.tx, pt.tz, map.spawns) < 11) continue;
+        if (
+          (pt.tx - sp.tx) * (pt.tx - sp.tx) + (pt.tz - sp.tz) * (pt.tz - sp.tz) < baseKeepoutSq &&
+          litSite &&
+          (litSite.tx - sp.tx) * (litSite.tx - sp.tx) + (litSite.tz - sp.tz) * (litSite.tz - sp.tz) >= baseKeepoutSq
+        ) {
+          continue;
         }
-        break;
+        if (isTileInStartViewport(sp.tx, sp.tz, pt.tx, pt.tz, 16 / 9)) {
+          hasSkylineSign = true;
+          break;
+        }
+      }
+      if (!hasSkylineSign) {
+        const hostSite =
+          litSite ??
+          acceptedSites.find(
+            (s) =>
+              !s.rule &&
+              !s.hazardKind &&
+              s.state !== 'abandoned' &&
+              !isInsideSpawnBuildZone(s.tx, s.tz, map.spawns) &&
+              isTileInStartViewport(sp.tx, sp.tz, s.tx, s.tz, 16 / 9)
+          );
+        if (hostSite) {
+          const signCands: Array<{
+            tx: number;
+            tz: number;
+            idx: number;
+            outside18: number;
+            in43: number;
+            clearLane: number;
+            hostD2: number;
+            sym: number;
+          }> = [];
+          const sMinX = Math.max(4, sp.tx - 32);
+          const sMaxX = Math.min(size - 5, sp.tx + 32);
+          const sMinZ = Math.max(4, sp.tz - 32);
+          const sMaxZ = Math.min(size - 5, sp.tz + 32);
+          for (let tz = sMinZ; tz <= sMaxZ; tz++) {
+            for (let tx = sMinX; tx <= sMaxX; tx++) {
+              const d2 = (tx - sp.tx) * (tx - sp.tx) + (tz - sp.tz) * (tz - sp.tz);
+              if (d2 < 121 || d2 > 1024) continue;
+              if (!isTileInStartViewport(sp.tx, sp.tz, tx, tz, 16 / 9)) continue;
+              const minSpawnDist = minDistToSpawns(tx, tz, map.spawns);
+              if (minSpawnDist < 11) continue;
+              const idx = tz * size + tx;
+              if (occupied.has(idx) || crystalTiles.has(idx) || bridgeDeckTiles.has(idx)) continue;
+              if (isInsideSpawnBuildZone(tx, tz, map.spawns) || resourceKeepout[idx] || structureKeepout[idx]) continue;
+              if (linkCoreMask[idx] || map.walkGrid[idx] !== 1) continue;
+              const b = map.biomes[idx];
+              if (b !== BIOME.DIRT && b !== BIOME.MARSH && b !== BIOME.CONCRETE) continue;
+              signCands.push({
+                tx,
+                tz,
+                idx,
+                outside18: d2 >= baseKeepoutSq && minSpawnDist >= baseKeepoutRadius ? 0 : 1,
+                in43: isTileInStartViewport(sp.tx, sp.tz, tx, tz, 4 / 3) ? 0 : 1,
+                clearLane: fields.lanes[idx] ? 1 : 0,
+                hostD2: (tx - hostSite.tx) * (tx - hostSite.tx) + (tz - hostSite.tz) * (tz - hostSite.tz),
+                sym: symCoord(tx, tz),
+              });
+            }
+          }
+          signCands.sort(
+            (a, b) =>
+              a.outside18 - b.outside18 ||
+              a.clearLane - b.clearLane ||
+              a.in43 - b.in43 ||
+              a.hostD2 - b.hostD2 ||
+              a.sym - b.sym ||
+              a.idx - b.idx
+          );
+          const pick = signCands[0];
+          if (pick) {
+            const stage = `scene_${hostSite.kitId}`;
+            const { x: wx, z: wz } = map.tileToWorld(pick.tx, pick.tz);
+            const wy = map.getHeightAtWorld(wx, wz);
+            const signProp: MapProp = {
+              id: allocatePropId(stage, pick.tx, pick.tz),
+              stage,
+              type: 'cantileverSignMast',
+              x: wx,
+              y: wy,
+              z: wz,
+              yaw: hostSite.yaw,
+              scale: 1.0,
+              colorStyle: -1,
+            };
+            map.props.push(signProp);
+            occupied.add(pick.idx);
+            if (signProp.id !== undefined) hostSite.propIds.push(signProp.id);
+          }
+        }
       }
     }
   }
@@ -2950,9 +3373,17 @@ export function composeSceneKits(
     while (!checkPathsValid()) {
       let dropIdx = -1;
       for (let i = acceptedRecords.length - 1; i >= 0; i--) {
-        if (acceptedRecords[i].hadBlockingProp) {
+        if (acceptedRecords[i].hadBlockingProp && !acceptedRecords[i].protectedStartVista) {
           dropIdx = i;
           break;
+        }
+      }
+      if (dropIdx < 0) {
+        for (let i = acceptedRecords.length - 1; i >= 0; i--) {
+          if (acceptedRecords[i].hadBlockingProp) {
+            dropIdx = i;
+            break;
+          }
         }
       }
       if (dropIdx < 0) break;
@@ -3006,6 +3437,7 @@ export function composeSceneKits(
       const b = map.biomes[wIdx];
       return b === BIOME.DIRT || b === BIOME.MARSH || b === BIOME.CONCRETE || (allowPlaza && b === BIOME.ASPHALT);
     };
+    const hazardMid = size * 0.5;
     const placeHazardProp = (
       stage: string,
       propType: string,
@@ -3014,13 +3446,37 @@ export function composeSceneKits(
       allowResourceTile: boolean,
       propIds: number[]
     ): MapProp | null => {
+      let rx = anchorTx - hazardMid;
+      let rz = anchorTz - hazardMid;
+      const rMag = Math.hypot(rx, rz);
+      if (rMag < 1e-3) {
+        rx = 1;
+        rz = 0;
+      } else {
+        rx /= rMag;
+        rz /= rMag;
+      }
+      const radialOrderedOffsets = [...ringOffsets].sort((a, b) => {
+        const da = a[0] * a[0] + a[1] * a[1];
+        const db = b[0] * b[0] + b[1] * b[1];
+        const prefA = da >= 9 && da <= 36 ? 0 : 1;
+        const prefB = db >= 9 && db <= 36 ? 0 : 1;
+        if (prefA !== prefB) return prefA - prefB;
+        if (da !== db) return da - db;
+        const dotA = a[0] * rx + a[1] * rz;
+        const dotB = b[0] * rx + b[1] * rz;
+        if (Math.abs(dotB - dotA) > 1e-4) return dotB - dotA;
+        const crossA = -a[0] * rz + a[1] * rx;
+        const crossB = -b[0] * rz + b[1] * rx;
+        return crossB - crossA;
+      });
       for (let pass = 0; pass < 3; pass++) {
         const allowRes = allowResourceTile || pass >= 1;
         const allowPlaza = pass >= 1;
         const allowFieldLane = pass >= 2;
-        for (let oi = 0; oi < ringOffsets.length; oi++) {
-          const wtx = anchorTx + ringOffsets[oi][0];
-          const wtz = anchorTz + ringOffsets[oi][1];
+        for (let oi = 0; oi < radialOrderedOffsets.length; oi++) {
+          const wtx = anchorTx + radialOrderedOffsets[oi][0];
+          const wtz = anchorTz + radialOrderedOffsets[oi][1];
           if (!isHazardOffsetValid(wtx, wtz, allowRes, allowPlaza, allowFieldLane)) continue;
           const wIdx = wtz * size + wtx;
           const { x: wx, z: wz } = map.tileToWorld(wtx, wtz);
@@ -3273,8 +3729,8 @@ export function composeSceneKits(
       map.vignettes.push({ kind: s.kitId, name: s.name, cx: s.x, cz: s.z, yaw: s.yaw });
     }
   }
-  // Refresh fields/zones if any spurs/pads altered asphalt/concrete tiles
-  if (spursAdded > 0) {
+  // Refresh fields/zones if any spurs/pads/roads altered asphalt/concrete tiles
+  if (spursAdded > 0 || roadsEdited) {
     map.fields = computeMapFields(map);
     map.zones = assignLandUseZones(map, map.fields);
   }
