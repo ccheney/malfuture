@@ -1,7 +1,11 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { SIM_DT } from '../src/game/config.js';
-import { MAPGEN_VERSION, generateMap } from '../src/game/mapGen.js';
+import { MAP_CATALOG, SIM_DT } from '../src/game/config.js';
+import { MAPGEN_VERSION, generateMap, resolveMapSeed } from '../src/game/mapGen.js';
+import { TILE_SIZE } from '../src/engine/math.js';
+import { FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import { getRememberedTechLandmark } from '../src/game/fogMemory.js';
+import { describeMapObject } from '../src/game/mapObjects.js';
 import { Simulation } from '../src/game/simulation.js';
 import { VersionMismatchError, versionRefusalMessage } from '../src/game/versionRefusal.js';
 import fs from 'node:fs';
@@ -641,4 +645,62 @@ test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve sub
     'Substation stays inert during sceneRules=false replay'
   );
   assert.equal(simPlayRep.worldMechanics.getTeamPowerBonus(0), simLiveRep.worldMechanics.getTeamPowerBonus(0));
+});
+
+// #59: restore loads chokes before bridges and re-blocks every closed crossing last, so a save with
+// every span destroyed and every choke and tunnel collapsed loads with the same walk grid, on every preset.
+test('Phase 2b (#59): a save with every bridge destroyed and every choke collapsed restores the same walk grid on every preset', () => {
+  for (const { id: mapId } of MAP_CATALOG.filter((m) => m.id !== 'procedural')) {
+    const seed = resolveMapSeed(mapId);
+    const simA = new Simulation({ mapId, seed, enableAI: false });
+    const wm = simA.worldMechanics;
+    for (const b of wm.bridges) wm.destroyBridge(b.id);
+    for (const c of wm.collapsibleChokes) wm.collapseChoke(c.id);
+    const walkA = new Uint8Array(simA.map.walkGrid);
+    const simB = new Simulation({ mapId, seed, enableAI: false });
+    assert.equal(simB.restoreState(simA.serializeState()), true, `${mapId}: restore`);
+    assert.deepEqual(new Uint8Array(simB.map.walkGrid), walkA, `${mapId}: restored walk grid matches the saved one`);
+    assert.deepEqual(
+      simB.map.worldGraph.links.map((l) => l.state),
+      simA.map.worldGraph.links.map((l) => l.state),
+      `${mapId}: restored link states match`
+    );
+  }
+});
+
+// #61: what a team last saw under fog is saved with the match. A landmark captured in sight, then
+// lost out of sight, still shows its last-seen owner after a load.
+test('Phase 2b (#61): fog memory survives save and load, and an object never seen shows its generated state', () => {
+  const simA = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const lm = simA.worldMechanics.techLandmarks.find((l) => l.type === 'substation');
+  const other = simA.worldMechanics.techLandmarks.find((l) => l !== lm && l.type === 'watch_post');
+  assert.ok(lm && other);
+  const fog = simA.getTeamFog(0).grid;
+  const size = Math.round(Math.sqrt(fog.length));
+  const tileOf = (o) => Math.floor(o.z / TILE_SIZE) * size + Math.floor(o.x / TILE_SIZE);
+
+  // Seen while team 1 holds it.
+  fog.fill(FOG_EXPLORED);
+  fog[tileOf(lm)] = FOG_VISIBLE;
+  lm.owner = 1;
+  assert.equal(getRememberedTechLandmark(simA, lm, 0).owner, 1);
+  // Lost to team 0 out of sight: the memory keeps team 1.
+  fog[tileOf(lm)] = FOG_EXPLORED;
+  lm.owner = 0;
+  assert.equal(getRememberedTechLandmark(simA, lm, 0).owner, 1, 'out of sight: last-seen owner');
+  // Captured out of sight and never seen: the generated state (unowned), not the live owner.
+  other.owner = 1;
+  assert.equal(getRememberedTechLandmark(simA, other, 0).owner, -1, 'never seen: generated state');
+
+  const simB = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  assert.equal(simB.restoreState(simA.serializeState()), true);
+  const lmB = simB.worldMechanics.techLandmarks.find((l) => l.id === lm.id);
+  const otherB = simB.worldMechanics.techLandmarks.find((l) => l.id === other.id);
+  assert.equal(lmB.owner, 0, 'live owner restored');
+  assert.notEqual(simB.getTeamFog(0).grid[tileOf(lmB)], FOG_VISIBLE, 'the landmark is out of sight after load');
+  assert.equal(getRememberedTechLandmark(simB, lmB, 0).owner, 1, 'after load: last-seen owner');
+  assert.equal(getRememberedTechLandmark(simB, otherB, 0).owner, -1, 'after load: never seen stays unowned');
+  const card = describeMapObject(simB, { kind: 'tech_landmark', id: lmB.id }, 0);
+  assert.match(card.subtitle, /LANDMARK · /, 'inspector shows the last-seen owner, not CLAIMABLE');
+  assert.notEqual(card.subtitle, 'TECH LANDMARK · CLAIMABLE');
 });
