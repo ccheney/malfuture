@@ -11,7 +11,8 @@ import { PALETTE, getTeamColor } from '../../assets/palette.js';
 import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
-import { getAtlasSlotUv, getHqSlotIndex, SIGNAGE_SLOTS_BY_KIND } from '../htmlSignageAtlas.js';
+import { getAtlasSlotUv, getHqSlotIndex, SIGNAGE_SLOTS_BY_KIND, type SignageState } from '../htmlSignageAtlas.js';
+import { sampleTileFogState } from './groundLayers.js';
 import {
   WayfindingAtlas,
   getWayfindingSlotUv,
@@ -29,6 +30,7 @@ import {
   type GLContextLike,
   type ProgramLike,
   type PropInstanceLike,
+  type RenderMapLike,
   type RenderSimulationLike,
   type RenderStats,
   type RgbTuple,
@@ -125,6 +127,7 @@ export interface SignageCollectOptions {
   buildings?: ReadonlyArray<BuildingSignageLike>;
   sim?: RenderSimulationLike | null;
   wayfindingPlan?: WayfindingPlan | null;
+  reactiveState?: ReactiveSignState | null;
   camBounds?: CullBounds | null;
   camTargetX?: number;
   camTargetZ?: number;
@@ -141,6 +144,45 @@ export interface SignageAtlasLike {
   texture?: WebGLTexture | null;
   canvas?: HTMLCanvasElement | null;
   updateIntervalMs?: number;
+  updateState?: (partialState: Partial<SignageState>) => void;
+}
+
+export interface DistrictReactiveMemory {
+  id: string;
+  cx: number;
+  cz: number;
+  radius: number;
+  lastSeenOwner: number;
+  lastSeenTint: RgbTuple | null;
+}
+
+export interface SubstationReactiveMemory {
+  id: string;
+  tx: number;
+  tz: number;
+  radius: number;
+  initialOwner: number;
+  lastSeenOwner: number;
+  lastSeenPowerLost: boolean;
+  lastSeenTint: RgbTuple | null;
+}
+
+export interface ReactiveSignState {
+  mapRef: unknown;
+  districts: Map<string, DistrictReactiveMemory>;
+  substations: Map<string, SubstationReactiveMemory>;
+  lastSeenDisasterSec: number | null;
+  anyVisiblePowerLost: boolean;
+}
+
+export function createReactiveSignState(): ReactiveSignState {
+  return {
+    mapRef: null,
+    districts: new Map(),
+    substations: new Map(),
+    lastSeenDisasterSec: null,
+    anyVisiblePowerLost: false,
+  };
 }
 
 export interface SignageDrawOptions {
@@ -477,6 +519,262 @@ function getSignageSpatialIndex(
   return index;
 }
 
+interface AbandonedSiteArea {
+  wx: number;
+  wz: number;
+  radius: number;
+}
+
+function collectAbandonedAreas(sim: RenderSimulationLike | null | undefined): AbandonedSiteArea[] {
+  const sites = (
+    sim?.map as
+      | {
+          sceneSites?: ReadonlyArray<{
+            state?: string;
+            tx?: number;
+            tz?: number;
+            x?: number;
+            z?: number;
+            footprint?: readonly [number, number];
+            padRadius?: number;
+          }>;
+        }
+      | undefined
+  )?.sceneSites;
+  if (!Array.isArray(sites) || sites.length === 0) return [];
+  const out: AbandonedSiteArea[] = [];
+  for (let i = 0; i < sites.length; i++) {
+    const s = sites[i];
+    if (!s || s.state !== 'abandoned') continue;
+    const wx = s.x ?? ((s.tx ?? 0) + 0.5) * TILE_SIZE;
+    const wz = s.z ?? ((s.tz ?? 0) + 0.5) * TILE_SIZE;
+    const fpMax = Math.max(s.footprint?.[0] ?? 4, s.footprint?.[1] ?? 4, (s.padRadius ?? 2) * 2);
+    out.push({ wx, wz, radius: (fpMax * 0.5 + 3.5) * TILE_SIZE });
+  }
+  return out;
+}
+
+function isPropInAbandonedZone(
+  p: PropInstanceLike,
+  wx: number,
+  wz: number,
+  abandonedAreas: readonly AbandonedSiteArea[]
+): boolean {
+  if ((p.state as string | undefined) === 'abandoned') return true;
+  if (!isDeadPropColorStyle(p.colorStyle)) return false;
+  for (let i = 0; i < abandonedAreas.length; i++) {
+    const a = abandonedAreas[i];
+    const dx = wx - a.wx;
+    const dz = wz - a.wz;
+    if (dx * dx + dz * dz <= a.radius * a.radius) return true;
+  }
+  return false;
+}
+
+/**
+ * FoW-gated reactive sign state updater (#96).
+ * Strictly read-only on `sim` and `sim.map`; only updates a district, substation,
+ * or disaster warning entry while its tile is currently visible (`fogState === 2`),
+ * otherwise retaining last-seen state across fog-of-war.
+ */
+export function updateReactiveSigns(
+  state: ReactiveSignState,
+  sim: RenderSimulationLike | null | undefined,
+  ignoreFog = false
+): ReactiveSignState {
+  if (!sim) return state;
+  const map = sim.map as
+    | (RenderMapLike & {
+        urbanDistricts?: ReadonlyArray<{ id?: string; cx: number; cz: number; radius?: number }>;
+        sceneSites?: ReadonlyArray<{
+          id?: string;
+          kitId?: string;
+          tx: number;
+          tz: number;
+          rule?: { host?: string; type?: string };
+        }>;
+        techLandmarks?: ReadonlyArray<{
+          id?: string | number;
+          type?: string;
+          tx?: number;
+          tz?: number;
+          x?: number;
+          z?: number;
+        }>;
+        streetTransformers?: ReadonlyArray<{ id?: string | number; tx?: number; tz?: number; x?: number; z?: number }>;
+      })
+    | undefined;
+  const mapSize = map?.size ?? map?.width ?? 192;
+
+  if (map && state.mapRef !== map) {
+    state.mapRef = map;
+    state.districts.clear();
+    state.substations.clear();
+    state.lastSeenDisasterSec = null;
+    state.anyVisiblePowerLost = false;
+  }
+
+  const localTeam =
+    (sim as { localTeam?: number; playerTeam?: number }).localTeam ?? (sim as { playerTeam?: number }).playerTeam ?? 0;
+  const teams = Array.isArray(sim.teams) ? sim.teams : [];
+  const buildings = Array.isArray(sim.buildings) ? (sim.buildings as BuildingSignageLike[]) : [];
+
+  // 1. Districts: owner determined by live buildings inside district perimeter (FoW-gated)
+  const districts = map?.urbanDistricts || [];
+  for (let i = 0; i < districts.length; i++) {
+    const d = districts[i];
+    const did = d.id || `district_${i}`;
+    let mem = state.districts.get(did);
+    if (!mem) {
+      mem = {
+        id: did,
+        cx: d.cx,
+        cz: d.cz,
+        radius: d.radius ?? 14,
+        lastSeenOwner: -1,
+        lastSeenTint: null,
+      };
+      state.districts.set(did, mem);
+    }
+
+    const tx = clamp(Math.round(d.cx), 0, mapSize - 1);
+    const tz = clamp(Math.round(d.cz), 0, mapSize - 1);
+    if (sampleTileFogState(sim, ignoreFog, tx, tz, mapSize) >= 2) {
+      const dWx = (d.cx + 0.5) * TILE_SIZE;
+      const dWz = (d.cz + 0.5) * TILE_SIZE;
+      const radW = (d.radius ?? 14) * TILE_SIZE + 8;
+      const radSq = radW * radW;
+      let owner = -1;
+      let bestDistSq = Infinity;
+      for (let bi = 0; bi < buildings.length; bi++) {
+        const b = buildings[bi];
+        if (!b || b.dead || (b.hp !== undefined && b.hp <= 0) || (b.buildProgress ?? 1) < 0.98) continue;
+        if (typeof b.team !== 'number' || b.team < 0) continue;
+        const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
+        const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+        const d2 = (bx - dWx) * (bx - dWx) + (bz - dWz) * (bz - dWz);
+        if (d2 <= radSq && d2 < bestDistSq) {
+          bestDistSq = d2;
+          owner = b.team;
+        }
+      }
+      mem.lastSeenOwner = owner;
+      mem.lastSeenTint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
+    }
+  }
+
+  // 2. Zone substations & power landmarks: track ownership changes & lost power (FoW-gated)
+  const techLandmarks =
+    (sim.worldMechanics as { techLandmarks?: ReadonlyArray<Record<string, unknown>> } | undefined)?.techLandmarks ||
+    map?.techLandmarks ||
+    [];
+  for (let i = 0; i < techLandmarks.length; i++) {
+    const lm = techLandmarks[i] as Record<string, unknown>;
+    if (!lm) continue;
+    const lmType = String(lm.type || '').toLowerCase();
+    const lmId = String(lm.id ?? `lm_${i}`);
+    if (
+      !lmType.includes('reactor') &&
+      !lmType.includes('power') &&
+      !lmType.includes('substation') &&
+      !lmId.includes('substation')
+    ) {
+      continue;
+    }
+    const tx = typeof lm.tx === 'number' ? Math.round(lm.tx) : Math.floor(Number(lm.x ?? 0) / TILE_SIZE);
+    const tz = typeof lm.tz === 'number' ? Math.round(lm.tz) : Math.floor(Number(lm.z ?? 0) / TILE_SIZE);
+    let mem = state.substations.get(lmId);
+    const owner = typeof lm.owner === 'number' ? lm.owner : -1;
+    if (!mem) {
+      mem = {
+        id: lmId,
+        tx,
+        tz,
+        radius: 26,
+        initialOwner: owner,
+        lastSeenOwner: owner,
+        lastSeenPowerLost: Boolean(lm.powerLost),
+        lastSeenTint: owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null,
+      };
+      state.substations.set(lmId, mem);
+    }
+
+    if (sampleTileFogState(sim, ignoreFog, clamp(tx, 0, mapSize - 1), clamp(tz, 0, mapSize - 1), mapSize) >= 2) {
+      const prevOwner = mem.lastSeenOwner;
+      const ownerChanged = prevOwner !== -1 && owner !== prevOwner;
+      const ownerLowPower = owner >= 0 && Boolean((teams[owner] as { lowPower?: boolean } | undefined)?.lowPower);
+      mem.lastSeenOwner = owner;
+      mem.lastSeenTint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
+      mem.lastSeenPowerLost = Boolean(lm.powerLost) || ownerLowPower || (ownerChanged && owner !== localTeam);
+    }
+  }
+
+  // Also check streetTransformers / substation sites
+  const transformers =
+    (sim.hazards as { streetTransformers?: ReadonlyArray<Record<string, unknown>> } | undefined)?.streetTransformers ||
+    map?.streetTransformers ||
+    [];
+  for (let i = 0; i < transformers.length; i++) {
+    const tr = transformers[i] as Record<string, unknown>;
+    if (!tr) continue;
+    const trId = `tr_${String(tr.id ?? i)}`;
+    const tx = typeof tr.tx === 'number' ? Math.round(tr.tx) : Math.floor(Number(tr.x ?? 0) / TILE_SIZE);
+    const tz = typeof tr.tz === 'number' ? Math.round(tr.tz) : Math.floor(Number(tr.z ?? 0) / TILE_SIZE);
+    const owner = typeof tr.owner === 'number' ? tr.owner : -1;
+    let mem = state.substations.get(trId);
+    if (!mem) {
+      mem = {
+        id: trId,
+        tx,
+        tz,
+        radius: 18,
+        initialOwner: owner,
+        lastSeenOwner: owner,
+        lastSeenPowerLost: Boolean(tr.destroyed || tr.powerLost),
+        lastSeenTint: owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null,
+      };
+      state.substations.set(trId, mem);
+    }
+    if (sampleTileFogState(sim, ignoreFog, clamp(tx, 0, mapSize - 1), clamp(tz, 0, mapSize - 1), mapSize) >= 2) {
+      const ownerChanged = mem.lastSeenOwner !== -1 && owner !== mem.lastSeenOwner;
+      mem.lastSeenOwner = owner;
+      mem.lastSeenTint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
+      mem.lastSeenPowerLost = Boolean(tr.destroyed || tr.powerLost || (ownerChanged && owner !== localTeam));
+    }
+  }
+
+  let anyPowerLost = Boolean((teams[localTeam] as { lowPower?: boolean } | undefined)?.lowPower);
+  for (const sub of state.substations.values()) {
+    if (sub.lastSeenPowerLost) {
+      anyPowerLost = true;
+      break;
+    }
+  }
+  state.anyVisiblePowerLost = anyPowerLost;
+
+  // 3. Disaster warning countdown (FoW-gated to impact reticle tile when fog exists)
+  const dVis =
+    (sim.disasters as { getVisualState?: () => Record<string, unknown> } | undefined)?.getVisualState?.() ||
+    sim.disasters;
+  const warnRet = (dVis as { warningReticle?: { tx?: number; tz?: number; timeLeft?: number } } | undefined)
+    ?.warningReticle;
+  const activeDis = (
+    dVis as { activeDisaster?: { phase?: string; tx?: number; tz?: number; timeLeft?: number } } | undefined
+  )?.activeDisaster;
+  const warnObj = warnRet || (activeDis?.phase === 'warning' ? activeDis : null);
+  if (warnObj && typeof warnObj.timeLeft === 'number' && Number.isFinite(warnObj.timeLeft) && warnObj.timeLeft > 0) {
+    const wtx = typeof warnObj.tx === 'number' ? clamp(Math.round(warnObj.tx), 0, mapSize - 1) : -1;
+    const wtz = typeof warnObj.tz === 'number' ? clamp(Math.round(warnObj.tz), 0, mapSize - 1) : -1;
+    if (wtx < 0 || wtz < 0 || sampleTileFogState(sim, ignoreFog, wtx, wtz, mapSize) >= 2) {
+      state.lastSeenDisasterSec = warnObj.timeLeft;
+    }
+  } else if (!warnObj) {
+    state.lastSeenDisasterSec = null;
+  }
+
+  return state;
+}
+
 /**
  * Collect world-space signage quad descriptors for visible, explored, non-destroyed props & waystations.
  * Pure helper usable by both `SignagePass` and unit tests.
@@ -487,6 +785,7 @@ export function collectVisibleSignageQuads({
   buildings = [],
   sim = null,
   wayfindingPlan = null,
+  reactiveState = null,
   camBounds = null,
   camTargetX = 0,
   camTargetZ = 0,
@@ -498,6 +797,7 @@ export function collectVisibleSignageQuads({
   const skylineQuads: SignageQuad[] = [];
   const streetQuads: SignageQuad[] = [];
   const maxD2 = maxDist * maxDist;
+  const abandonedAreas = collectAbandonedAreas(sim);
 
   const isExplored = (wx: number, wz: number): boolean => {
     const fog =
@@ -558,6 +858,7 @@ export function collectVisibleSignageQuads({
     m: number,
     isExpansionEntity: boolean,
     tier: 'skyline' | 'street',
+    isDeadSign: boolean,
     infCache: Map<PropInstanceLike, RgbTuple | null> | null
   ): SignageQuad => {
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
@@ -579,13 +880,42 @@ export function collectVisibleSignageQuads({
 
     const maxHp = p.maxHp ?? p.hpMax ?? 0;
     const hpRatio = maxHp > 0 && p.hp !== undefined ? clamp(p.hp / maxHp, 0, 1) : 1.0;
-    const glitchAmt = hpRatio < 0.6 ? clamp((0.6 - hpRatio) / 0.6, 0.18, 1.0) : 0.0;
-    const tint = resolveTint(p, wx, wz, infCache);
+    let glitchAmt = hpRatio < 0.6 ? clamp((0.6 - hpRatio) / 0.6, 0.18, 1.0) : 0.0;
+    let tint = resolveTint(p, wx, wz, infCache);
     const seedBase = Math.round((p.seed ?? i * 7 + wx * 0.3 + wz * 0.5) * 10);
 
     const wfSlot = !isExpansionEntity ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType) : -1;
-    const isWayfinding = wfSlot >= 0;
-    const slotIndex = isWayfinding ? wfSlot : selectSlotIndex(mt.slotType, seedBase + m);
+    let isWayfinding = wfSlot >= 0;
+    let slotIndex = isWayfinding ? wfSlot : selectSlotIndex(mt.slotType, seedBase + m);
+
+    // Apply FoW-gated reactive district tint & substation ownership / "POWER LOST" state (#96)
+    if (!isDeadSign && reactiveState) {
+      const tx = wx / TILE_SIZE;
+      const tz = wz / TILE_SIZE;
+      for (const distMem of reactiveState.districts.values()) {
+        if (distMem.lastSeenTint && Math.hypot(tx - distMem.cx, tz - distMem.cz) <= distMem.radius + 6) {
+          tint = distMem.lastSeenTint;
+          break;
+        }
+      }
+      for (const subMem of reactiveState.substations.values()) {
+        if (Math.hypot(tx - subMem.tx, tz - subMem.tz) <= subMem.radius) {
+          if (subMem.lastSeenTint) {
+            tint = subMem.lastSeenTint;
+          }
+          if (
+            subMem.lastSeenPowerLost &&
+            (mt.slotType === 'power' || mt.slotType === 'wide' || mt.slotType === 'highway')
+          ) {
+            isWayfinding = false;
+            slotIndex = 9; // sq_telemetry ("POWER LOST") in live atlas
+            glitchAmt = Math.max(glitchAmt, 0.35);
+          }
+          break;
+        }
+      }
+    }
+
     const uv = (isWayfinding ? getWayfindingSlotUv(slotIndex) : getAtlasSlotUv(slotIndex)) as [
       number,
       number,
@@ -628,13 +958,14 @@ export function collectVisibleSignageQuads({
       hw,
       hh,
       uv,
-      tint: mt.dead ? PALETTE.metal.gunmetal : tint,
-      glitchAmt: mt.dead ? 1.0 : glitchAmt,
-      emissive: mt.dead ? 0.0 : tier === 'skyline' ? 1.42 : isExpansionEntity ? 1.35 : 1.25,
+      tint: isDeadSign ? PALETTE.metal.gunmetal : tint,
+      glitchAmt: mt.dead ? 1.0 : isDeadSign ? 0.0 : glitchAmt,
+      emissive: mt.dead ? 0 : isDeadSign ? 0.18 : tier === 'skyline' ? 1.42 : isExpansionEntity ? 1.35 : 1.25,
       seed: (seedBase + m) * 0.13,
       atlas: isWayfinding ? 'wayfinding' : 'live',
       tier,
       slotIndex,
+      dead: isDeadSign,
     };
   };
 
@@ -739,6 +1070,7 @@ export function collectVisibleSignageQuads({
                 mIdx,
                 false,
                 'skyline',
+                Boolean(mounts[mIdx].dead),
                 staticIndex.tintCache
               )
             );
@@ -776,7 +1108,16 @@ export function collectVisibleSignageQuads({
         const mIdx = pickSkylineMountIdx(mounts);
         claimedSkylineKeys.add(`${entry.idx}:${mIdx}`);
         skylineQuads.push(
-          buildPropMountQuad(p, entry.idx, mounts[mIdx], mIdx, false, 'skyline', staticIndex.tintCache)
+          buildPropMountQuad(
+            p,
+            entry.idx,
+            mounts[mIdx],
+            mIdx,
+            false,
+            'skyline',
+            Boolean(mounts[mIdx].dead),
+            staticIndex.tintCache
+          )
         );
       }
     }
@@ -789,7 +1130,7 @@ export function collectVisibleSignageQuads({
     isExpansionEntity: boolean,
     infCache: Map<PropInstanceLike, RgbTuple | null> | null
   ): void => {
-    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) return;
+    if (!p || p.state === 'destroyed') return;
     if (p.hp !== undefined && p.hp <= 0) return;
 
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
@@ -798,6 +1139,9 @@ export function collectVisibleSignageQuads({
 
     const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
     const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+
+    const abandonedProp = !isExpansionEntity && isPropInAbandonedZone(p, wx, wz, abandonedAreas);
+    if (isDeadPropColorStyle(p.colorStyle) && !abandonedProp) return;
 
     if (camBounds) {
       if (wx + 6 < camBounds.minX || wx - 6 > camBounds.maxX || wz + 6 < camBounds.minZ || wz - 6 > camBounds.maxZ) {
@@ -811,7 +1155,8 @@ export function collectVisibleSignageQuads({
 
     for (let m = 0; m < mounts.length && streetQuads.length < MAX_STREET_QUADS; m++) {
       if (!isExpansionEntity && claimedSkylineKeys.has(`${i}:${m}`)) continue;
-      streetQuads.push(buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, 'street', infCache));
+      const isDeadSign = abandonedProp || Boolean(mounts[m].dead);
+      streetQuads.push(buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, 'street', isDeadSign, infCache));
     }
   };
 
@@ -946,6 +1291,7 @@ export class SignagePass {
   gl: GLContextLike;
   batch: DynamicBufferLike | null;
   wayfindingAtlas: WayfindingAtlas | null;
+  reactiveState: ReactiveSignState;
   _verts: Float32Array;
   _indices: Uint32Array;
   lastQuadCount: number;
@@ -954,6 +1300,7 @@ export class SignagePass {
     this.gl = gl;
     this.batch = createDynamicBuffer(gl, MAX_SIGNAGE_VERTS, MAX_SIGNAGE_INDICES) as DynamicBufferLike;
     this.wayfindingAtlas = null;
+    this.reactiveState = createReactiveSignState();
     this._verts = new Float32Array(MAX_SIGNAGE_VERTS * VERTEX_STRIDE_FLOATS);
     this._indices = new Uint32Array(MAX_SIGNAGE_INDICES);
     this.lastQuadCount = 0;
@@ -1006,6 +1353,13 @@ export class SignagePass {
     if (wfAtlas && sim?.map) {
       wfAtlas.ensureBaked(sim.map as unknown as WayfindingMapInput, resolvedPerfLevel);
     }
+    if (sim) {
+      updateReactiveSigns(this.reactiveState, sim, ignoreFog);
+      atlas.updateState?.({
+        disasterWarningSec: this.reactiveState.lastSeenDisasterSec,
+        zonePowerLost: this.reactiveState.anyVisiblePowerLost,
+      });
+    }
 
     const waystations =
       (sim?.worldMechanics as { maglev?: { waystations?: PropInstanceLike[] } } | null | undefined)?.maglev
@@ -1020,6 +1374,7 @@ export class SignagePass {
       buildings: buildings ?? (sim?.buildings as BuildingSignageLike[] | undefined) ?? [],
       sim,
       wayfindingPlan: wfAtlas?.plan ?? null,
+      reactiveState: this.reactiveState,
       camBounds,
       camTargetX: camera?.targetX ?? 0,
       camTargetZ: camera?.targetZ ?? 0,
@@ -1150,6 +1505,7 @@ export class SignagePass {
     gl.activeTexture(tex12);
     gl.bindTexture(gl.TEXTURE_2D, wfAtlas?.texture ?? atlas.texture);
     if (u.uWayfindingTex) gl.uniform1i(u.uWayfindingTex, 12);
+    if (u.uDeadSignBrightness) gl.uniform1f(u.uDeadSignBrightness, 0.22);
     if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrEnabled ? 1.0 : 0.0);
 
     gl.enable(gl.DEPTH_TEST);

@@ -112,6 +112,11 @@ test('terrainCel.frag stays within 16 texture units and UBO shaders declare Comm
   const signageSamplers = shaderExports.SIGNAGE_FS.match(/uniform\s+sampler2D\s+/g) || [];
   assert.ok(signageSamplers.length <= 16, `Expected <= 16 samplers in signage.frag, found ${signageSamplers.length}`);
   assert.ok(shaderExports.SIGNAGE_FS.includes('uWayfindingTex'), 'signage.frag must declare uWayfindingTex');
+  assert.ok(shaderExports.SIGNAGE_FS.includes('uDeadSignBrightness'), 'signage.frag must declare uDeadSignBrightness');
+  assert.ok(
+    shaderExports.SIGNAGE_FS.includes('missingLetterMask'),
+    'signage.frag must include dead missing-letter mask'
+  );
 });
 
 test('Dead colour style (#77): DEAD_COLOR_STYLE === 10 exported cleanly and propInstanced shaders handle abandoned props', () => {

@@ -11,6 +11,7 @@ in vec3 vFlags;
 
 uniform sampler2D uSignageTex;
 uniform sampler2D uWayfindingTex;
+uniform float uDeadSignBrightness;
 
 // @include ./commonLighting.glsl
 
@@ -158,15 +159,31 @@ void main() {
   // Apply subtle territory influence tinting without washing out signage contrast
   vec3 signCol = mix(texSample.rgb, texSample.rgb * (vec3(0.55) + vColor * 0.72), 0.28);
 
+  // Dead signs (#96): abandoned/DEAD_COLOR_STYLE signs reuse the same atlas tile at low brightness
+  // with a procedural missing-letter mask and seeded flicker (zero new atlas cells).
+  float deadGlowScale = 1.0;
+  if (isDeadSign > 0.5) {
+    vec2 letterCell = vec2(floor(vUv.x * 18.0 + seed * 3.7), floor(vUv.y * 6.0));
+    float letterHash = fract(sin(dot(letterCell, vec2(41.3, 97.7)) + floor(seed * 19.0) * 17.1) * 43758.5453);
+    float missingLetterMask = mix(0.10, 1.0, step(0.38, letterHash));
+    float deadTick = floor(uTime * 7.5 + seed * 23.0);
+    float deadRand = fract(sin(deadTick * 91.7 + seed * 43.3) * 43758.5453);
+    float deadFlicker = mix(0.26, 1.0, step(0.84, deadRand));
+    float deadDim = clamp(uDeadSignBrightness > 0.001 ? uDeadSignBrightness : 0.22, 0.05, 0.45);
+    signCol *= missingLetterMask * deadDim * deadFlicker;
+    flicker = deadFlicker;
+    deadGlowScale = 0.14 * missingLetterMask;
+  }
+
   // Ion storm / orbital re-entry electromagnetic interference shimmer
-  if (uIonStorm > 0.05) {
+  if (uIonStorm > 0.05 && isDeadSign < 0.5) {
     float ionWave = 0.5 + 0.5 * sin(vUv.y * 40.0 - uTime * 24.0 + seed * 11.0);
     signCol = mix(signCol, vec3(0.45, 0.42, 1.0), clamp(uIonStorm * 0.18 * ionWave, 0.0, 0.3));
   }
 
   float fogVis = fogMasks.x * mix(0.26, 1.0, fogMasks.y);
   float nightBoost = 1.0 + uWeatherNight * 0.85;
-  float glowStrength = emBoost * nightBoost * flicker * scanline;
+  float glowStrength = emBoost * nightBoost * flicker * scanline * deadGlowScale;
 
   vec3 litColor = signCol * scanline * flicker * mix(0.55, 1.0, fogMasks.y);
   litColor = applyAtmosphericHaze(litColor, vViewPos);

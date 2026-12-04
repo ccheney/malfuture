@@ -878,3 +878,148 @@ test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 
     'Only hazard rings (3) add bloom glow; road text 10..15 stay sharp'
   );
 });
+
+test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated read-only reactive signs', async () => {
+  const { collectVisibleSignageQuads, createReactiveSignState, updateReactiveSigns } =
+    await import('../src/engine/render/signagePass.js');
+  const { HtmlSignageAtlas, SIGNAGE_SLOTS, extractSignageStateFromSim } =
+    await import('../src/engine/htmlSignageAtlas.js');
+
+  // 1. Abandoned scene kit with DEAD_COLOR_STYLE prop emits dead sign quad with zero new atlas slots
+  const abandonedProps = [
+    { type: 'holoBillboard', x: 60, y: 0, z: 60, yaw: 0, scale: 1, colorStyle: DEAD_COLOR_STYLE },
+  ];
+  const abandonedQuads = collectVisibleSignageQuads({
+    staticProps: abandonedProps,
+    sim: {
+      map: {
+        size: 192,
+        sceneSites: [{ id: 'ab1', kitId: 'strip_mall', state: 'abandoned', tx: 30, tz: 30, x: 60, z: 60 }],
+      },
+    },
+    camTargetX: 60,
+    camTargetZ: 60,
+    ignoreFog: true,
+  });
+  assert.equal(abandonedQuads.length, 1, 'Abandoned scene kit prop must emit 1 dead sign quad');
+  assert.equal(abandonedQuads[0].dead, true);
+  assert.ok(abandonedQuads[0].emissive <= 0.25, 'Dead sign quad must use low brightness');
+  assert.ok(
+    abandonedQuads[0].slotIndex >= 0 && abandonedQuads[0].slotIndex < SIGNAGE_SLOTS.length,
+    'Dead sign must reuse existing atlas slots with zero new atlas cells'
+  );
+
+  // 2. FoW-gated reactive signs: strictly read-only on sim
+  const mapSize = 64;
+  const fogGrid = new Uint8Array(mapSize * mapSize).fill(1); // explored (not visible) initially
+  const sim = {
+    time: 40,
+    localTeam: 0,
+    fog: { grid: fogGrid },
+    teams: [
+      { id: 0, faction: 'ironbloom', lowPower: false },
+      { id: 1, faction: 'glassbone', lowPower: false },
+    ],
+    buildings: [{ id: 1, type: 'yard', team: 0, tx: 20, tz: 20, w: 2, h: 2, hp: 1000, buildProgress: 1 }],
+    worldMechanics: {
+      techLandmarks: [{ id: 'substation_north', type: 'geo_reactor', tx: 40, tz: 40, owner: 0, powerLost: false }],
+    },
+    disasters: {
+      getVisualState: () => ({
+        warningReticle: { tx: 20, tz: 20, timeLeft: 9.2, duration: 12 },
+      }),
+    },
+    map: {
+      size: mapSize,
+      urbanDistricts: [{ id: 'd_center', kind: 'commercial', cx: 20, cz: 20, radius: 10 }],
+    },
+  };
+  const reactive = createReactiveSignState();
+  // While district (20,20) and substation (40,40) are in explored fog (1), owner tint & disaster countdown do NOT update
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.districts.get('d_center').lastSeenTint, null, 'Fogged district must not leak live owner tint');
+  assert.equal(reactive.lastSeenDisasterSec, null, 'Fogged disaster warning must not update until visible');
+
+  // Reveal district (20,20) -> visible (2): owner tint (team 0) & disaster countdown update
+  fogGrid[20 * mapSize + 20] = 2;
+  updateReactiveSigns(reactive, sim, false);
+  const team0Tint = reactive.districts.get('d_center').lastSeenTint;
+  assert.ok(Array.isArray(team0Tint) && team0Tint.length === 3, 'Visible district must resolve owner tint');
+  assert.ok(Math.abs((reactive.lastSeenDisasterSec ?? 0) - 9.2) < 0.01);
+
+  // District changes owner to team 1 while tile is back in fog (1): sign keeps last-seen team 0 tint
+  fogGrid[20 * mapSize + 20] = 1;
+  sim.buildings[0].team = 1;
+  updateReactiveSigns(reactive, sim, false);
+  assert.deepEqual(
+    reactive.districts.get('d_center').lastSeenTint,
+    team0Tint,
+    'Sign in fog must continue showing last-seen owner tint'
+  );
+
+  // Tile becomes visible again (2) -> updates to team 1 tint
+  fogGrid[20 * mapSize + 20] = 2;
+  updateReactiveSigns(reactive, sim, false);
+  const team1Tint = reactive.districts.get('d_center').lastSeenTint;
+  assert.notDeepEqual(team1Tint, team0Tint, 'Visible district must update tint to new owner');
+
+  // Substation (40,40) changes hands to enemy while fogged -> hidden; when visible -> triggers POWER LOST
+  sim.worldMechanics.techLandmarks[0].owner = 1;
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, false);
+
+  fogGrid[40 * mapSize + 40] = 2;
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, true);
+  assert.equal(reactive.anyVisiblePowerLost, true);
+
+  // Zone sign near substation routes to POWER LOST telemetry tile (slot 9) with substation owner tint
+  const zoneQuads = collectVisibleSignageQuads({
+    staticProps: [{ type: 'substationRelayTower', x: 82, y: 0, z: 82, yaw: 0, colorStyle: 0 }],
+    sim,
+    reactiveState: reactive,
+    camTargetX: 82,
+    camTargetZ: 82,
+    ignoreFog: true,
+  });
+  assert.equal(zoneQuads.length, 1);
+  assert.equal(
+    zoneQuads[0].slotIndex,
+    9,
+    'Zone sign under compromised substation must display POWER LOST telemetry slot'
+  );
+
+  // Verify HtmlSignageAtlas descriptors render disaster countdown & POWER LOST
+  const st = extractSignageStateFromSim(sim, null, 40);
+  st.zonePowerLost = reactive.anyVisiblePowerLost;
+  st.disasterWarningSec = reactive.lastSeenDisasterSec;
+  const descriptors = HtmlSignageAtlas.prototype._buildTileDescriptors.call(
+    { _economyHistory: [1, 1.1], _persistedCallsigns: {}, _persistedHeadline: '' },
+    st
+  );
+  assert.equal(descriptors[9].title, 'POWER LOST');
+  assert.equal(descriptors[22].title, 'POWER LOST');
+  assert.equal(descriptors[10].title, 'IMPACT IN 10S');
+
+  // Verify strictly read-only on frozen sim
+  const frozenBefore = JSON.stringify({
+    buildings: sim.buildings,
+    techLandmarks: sim.worldMechanics.techLandmarks,
+    urbanDistricts: sim.map.urbanDistricts,
+  });
+  Object.freeze(sim.buildings[0]);
+  Object.freeze(sim.worldMechanics.techLandmarks[0]);
+  Object.freeze(sim.map.urbanDistricts[0]);
+  Object.freeze(sim.map);
+  Object.freeze(sim);
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(
+    JSON.stringify({
+      buildings: sim.buildings,
+      techLandmarks: sim.worldMechanics.techLandmarks,
+      urbanDistricts: sim.map.urbanDistricts,
+    }),
+    frozenBefore,
+    'updateReactiveSigns must never mutate sim or sim.map'
+  );
+});

@@ -85,6 +85,8 @@ export interface SignageState {
   bridgesHolo?: number;
   nextGeoEruptionSec?: number | null;
   cryoBreachCount?: number;
+  disasterWarningSec?: number | null;
+  zonePowerLost?: boolean;
 }
 
 export interface SignageTileDescriptor {
@@ -536,6 +538,22 @@ export function extractSignageStateFromSim(
     if (cryoLeaks[i] && !cryoLeaks[i].suppressed && !cryoLeaks[i].sealed) cryoBreachCount++;
   }
 
+  // Disaster warning window countdown (#96)
+  let disasterWarningSec: number | null = null;
+  const activeDis = dVis?.activeDisaster;
+  const warnRet = dVis?.warningReticle;
+  if (warnRet && typeof warnRet.timeLeft === 'number' && Number.isFinite(warnRet.timeLeft) && warnRet.timeLeft > 0) {
+    disasterWarningSec = warnRet.timeLeft;
+  } else if (
+    activeDis &&
+    activeDis.phase === 'warning' &&
+    typeof activeDis.timeLeft === 'number' &&
+    Number.isFinite(activeDis.timeLeft) &&
+    activeDis.timeLeft > 0
+  ) {
+    disasterWarningSec = activeDis.timeLeft;
+  }
+
   return {
     time: Number.isFinite(timeSec) ? timeSec : (sim?.time ?? 0),
     disasterReentry,
@@ -570,6 +588,8 @@ export function extractSignageStateFromSim(
     bridgesHolo,
     nextGeoEruptionSec,
     cryoBreachCount,
+    disasterWarningSec,
+    zonePowerLost: Boolean(localSummary?.lowPower ?? localTeamObj?.lowPower),
   };
 }
 
@@ -1149,7 +1169,9 @@ export class HtmlSignageAtlas {
       prev.bridgesDestroyed !== next.bridgesDestroyed ||
       prev.bridgesHolo !== next.bridgesHolo ||
       prev.cryoBreachCount !== next.cryoBreachCount ||
-      Math.ceil(prev.nextGeoEruptionSec ?? -1) !== Math.ceil(next.nextGeoEruptionSec ?? -1)
+      Math.ceil(prev.nextGeoEruptionSec ?? -1) !== Math.ceil(next.nextGeoEruptionSec ?? -1) ||
+      Math.ceil(prev.disasterWarningSec ?? -1) !== Math.ceil(next.disasterWarningSec ?? -1) ||
+      Boolean(prev.zonePowerLost) !== Boolean(next.zonePowerLost)
     ) {
       return true;
     }
@@ -1452,45 +1474,56 @@ export class HtmlSignageAtlas {
       },
       {
         kicker: 'DATA NODE',
-        title: ion ? 'ERR//99' : lowPwr ? 'LOW PWR' : 'SYNC OK',
-        sub: `GRID ${prod}/${cons} MW`,
-        border: lowPwr ? '#ffaa38' : '#3ce8ff',
-        accent: '#62ff9c',
-        alert: false,
+        title: st.zonePowerLost ? 'POWER LOST' : ion ? 'ERR//99' : lowPwr ? 'LOW PWR' : 'SYNC OK',
+        sub: st.zonePowerLost ? 'SUBSTATION OFFLINE' : `GRID ${prod}/${cons} MW`,
+        border: st.zonePowerLost ? '#ff3850' : lowPwr ? '#ffaa38' : '#3ce8ff',
+        accent: st.zonePowerLost ? '#ffd666' : '#62ff9c',
+        alert: Boolean(st.zonePowerLost),
         ion,
         svgKind: 'powerbar',
-        svgRatio: pwrRatio,
-        svgAlert: lowPwr,
+        svgRatio: st.zonePowerLost ? 0.1 : pwrRatio,
+        svgAlert: Boolean(st.zonePowerLost || lowPwr),
       },
       {
         kicker:
-          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
-            ? 'GEOTHERMAL VENT'
-            : (st.cryoBreachCount ?? 0) > 0
-              ? 'CRYO PIPELINE'
-              : 'REACTOR',
+          st.disasterWarningSec != null && st.disasterWarningSec > 0
+            ? 'DISASTER WARNING'
+            : st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
+              ? 'GEOTHERMAL VENT'
+              : (st.cryoBreachCount ?? 0) > 0
+                ? 'CRYO PIPELINE'
+                : 'REACTOR',
         title:
-          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
-            ? `ERUPTION ${Math.max(1, Math.ceil(st.nextGeoEruptionSec))}S`
-            : (st.cryoBreachCount ?? 0) > 0
-              ? '-184°C BREACH'
-              : acid
-                ? 'HAZARD'
-                : 'HIGH V',
+          st.disasterWarningSec != null && st.disasterWarningSec > 0
+            ? `IMPACT IN ${Math.max(1, Math.ceil(st.disasterWarningSec))}S`
+            : st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
+              ? `ERUPTION ${Math.max(1, Math.ceil(st.nextGeoEruptionSec))}S`
+              : (st.cryoBreachCount ?? 0) > 0
+                ? '-184°C BREACH'
+                : acid
+                  ? 'HAZARD'
+                  : 'HIGH V',
         sub:
-          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
-            ? 'SEISMIC PRESSURE HIGH'
-            : (st.cryoBreachCount ?? 0) > 0
-              ? 'CRYOGENIC SLIP ZONE'
-              : 'FUEL & POWER',
+          st.disasterWarningSec != null && st.disasterWarningSec > 0
+            ? 'EVACUATE IMPACT ZONE'
+            : st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
+              ? 'SEISMIC PRESSURE HIGH'
+              : (st.cryoBreachCount ?? 0) > 0
+                ? 'CRYOGENIC SLIP ZONE'
+                : 'FUEL & POWER',
         border:
-          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10
+          (st.disasterWarningSec != null && st.disasterWarningSec > 0) ||
+          (st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10)
             ? '#ff3850'
             : (st.cryoBreachCount ?? 0) > 0
               ? '#3ce8ff'
               : '#ffaa38',
         accent: '#ff4444',
-        alert: reentry || acid || (st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10),
+        alert:
+          (st.disasterWarningSec != null && st.disasterWarningSec > 0) ||
+          reentry ||
+          acid ||
+          (st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10),
         ion,
       },
       {
@@ -1533,11 +1566,16 @@ export class HtmlSignageAtlas {
       },
       {
         kicker: 'SECTOR DISPATCH',
-        title: emergencyKicker || 'ALL TRANSIT CORRIDORS CLEAR',
+        title:
+          st.disasterWarningSec != null && st.disasterWarningSec > 0
+            ? `DISASTER COUNTDOWN // T-${Math.max(1, Math.ceil(st.disasterWarningSec))}S`
+            : st.zonePowerLost
+              ? 'POWER LOST // SUBSTATION ALERT'
+              : emergencyKicker || 'ALL TRANSIT CORRIDORS CLEAR',
         sub: 'GRID TELEMETRY',
-        border: emergencyKicker ? '#ff3850' : '#62ff9c',
+        border: st.disasterWarningSec || st.zonePowerLost || emergencyKicker ? '#ff3850' : '#62ff9c',
         accent: '#ffd666',
-        alert: Boolean(emergencyKicker),
+        alert: Boolean(st.disasterWarningSec || st.zonePowerLost || emergencyKicker),
         ion,
       },
 
@@ -1612,15 +1650,19 @@ export class HtmlSignageAtlas {
       },
       {
         kicker: `TECH GRID // ${edictLabel}`,
-        title: lowPwr ? `BROWNOUT ${prod}/${cons} MW` : `POWER SURPLUS ${prod}/${cons} MW`,
-        sub: `${brand.name} RESONANCE NETWORK`,
-        border: lowPwr ? '#ff3850' : '#62ff9c',
+        title: st.zonePowerLost
+          ? 'POWER LOST'
+          : lowPwr
+            ? `BROWNOUT ${prod}/${cons} MW`
+            : `POWER SURPLUS ${prod}/${cons} MW`,
+        sub: st.zonePowerLost ? 'ZONE SUBSTATION COMPROMISED' : `${brand.name} RESONANCE NETWORK`,
+        border: st.zonePowerLost || lowPwr ? '#ff3850' : '#62ff9c',
         accent: '#ffd666',
-        alert: lowPwr,
+        alert: Boolean(st.zonePowerLost || lowPwr),
         ion,
         svgKind: 'powerbar',
-        svgRatio: pwrRatio,
-        svgAlert: lowPwr,
+        svgRatio: st.zonePowerLost ? 0.1 : pwrRatio,
+        svgAlert: Boolean(st.zonePowerLost || lowPwr),
       },
 
       // 23..28: Multiplayer HQ Callsign Marquees (Teams 0..5)
