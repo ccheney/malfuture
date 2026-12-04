@@ -120,6 +120,11 @@ export interface SceneKit {
   needs?: LinkClass[];
   feeds?: LinkClass[];
   lights: LightSpec[];
+  /**
+   * Ambient emitters, in priority order. A site lights at most `SCENE_EMITTERS_PER_SITE[tier]` of them
+   * (objective kits use `rule`: 1; hero 3, major 2, minor 1) and none when `abandoned`. The scene stage
+   * spends at most `SCENE_EMITTER_BUDGET` (96) per map, objective kits first, then hero, major and minor.
+   */
   emitters: EmitterSpec[];
   signs: SignSlot[];
   sound?: string;
