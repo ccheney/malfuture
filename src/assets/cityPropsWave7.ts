@@ -13,11 +13,9 @@
  *   - WAVE7_CRASHED_HULK_PARTS -> disaster system 3-piece crashed hulk reused by crashed-ship scenes
  */
 
-import type { MeshBuilder as MeshBuilderType } from '../engine/meshBuilder.js';
 import type { CityPropStat } from './cityPropsWave4.js';
 import type { CityLightEmitter } from './cityPropsWave5.js';
-import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from './models.js';
-import { PALETTE } from './palette.js';
+import type { CpuMesh, ModelFactoryHelpers, ModelMap } from './models.js';
 import {
   buildEnergySignalProps,
   ENERGY_SIGNAL_LIGHT_EMITTERS,
@@ -85,6 +83,15 @@ import {
   buildBorderSecurityProps,
 } from './wave7/borderSecurity.js';
 import {
+  GROUND_CLUTTER_LIGHT_EMITTERS,
+  GROUND_CLUTTER_NON_BUILDING_PROP_TYPES,
+  GROUND_CLUTTER_NON_SHADOW_PROP_TYPES,
+  GROUND_CLUTTER_PASSABLE_PROP_TYPES,
+  GROUND_CLUTTER_PROP_STATS,
+  GROUND_CLUTTER_RECOLORABLE_PROP_TYPES,
+  buildGroundClutterProps,
+} from './wave7/groundClutter.js';
+import {
   NATURAL_VARIETY_LIGHT_EMITTERS,
   NATURAL_VARIETY_NON_BUILDING_PROP_TYPES,
   NATURAL_VARIETY_NON_SHADOW_PROP_TYPES,
@@ -124,10 +131,10 @@ export const WAVE7_PASSABLE_PROP_TYPES = new Set<string>([
   ...SETTLEMENT_PASSABLE_PROP_TYPES,
   ...BORDER_SECURITY_PASSABLE_PROP_TYPES,
   ...NATURAL_VARIETY_PASSABLE_PROP_TYPES,
+  ...GROUND_CLUTTER_PASSABLE_PROP_TYPES,
 ]);
 
 export const WAVE7_NON_SHADOW_PROPS = new Set<string>([
-  'barrelCluster',
   ...ENERGY_SIGNAL_NON_SHADOW_PROP_TYPES,
   ...EXTRACTION_PROCESS_NON_SHADOW_PROP_TYPES,
   ...LOGISTICS_WASTE_NON_SHADOW_PROP_TYPES,
@@ -136,6 +143,7 @@ export const WAVE7_NON_SHADOW_PROPS = new Set<string>([
   ...SETTLEMENT_NON_SHADOW_PROP_TYPES,
   ...BORDER_SECURITY_NON_SHADOW_PROP_TYPES,
   ...NATURAL_VARIETY_NON_SHADOW_PROP_TYPES,
+  ...GROUND_CLUTTER_NON_SHADOW_PROP_TYPES,
 ]);
 export const WAVE7_NON_SHADOW_PROP_TYPES = WAVE7_NON_SHADOW_PROPS;
 
@@ -144,7 +152,6 @@ export const WAVE7_NON_SHADOW_PROP_TYPES = WAVE7_NON_SHADOW_PROPS;
  * so the renderer keeps 1.0x scale and suppresses the 1.2x building scale-up & city building glow.
  */
 export const WAVE7_NON_BUILDING_PROP_TYPES = new Set<string>([
-  'barrelCluster',
   ...ENERGY_SIGNAL_NON_BUILDING_PROP_TYPES,
   ...EXTRACTION_PROCESS_NON_BUILDING_PROP_TYPES,
   ...LOGISTICS_WASTE_NON_BUILDING_PROP_TYPES,
@@ -153,6 +160,7 @@ export const WAVE7_NON_BUILDING_PROP_TYPES = new Set<string>([
   ...SETTLEMENT_NON_BUILDING_PROP_TYPES,
   ...BORDER_SECURITY_NON_BUILDING_PROP_TYPES,
   ...NATURAL_VARIETY_NON_BUILDING_PROP_TYPES,
+  ...GROUND_CLUTTER_NON_BUILDING_PROP_TYPES,
 ]);
 
 export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
@@ -172,8 +180,8 @@ export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
   ...CROSSING_HARDWARE_PROP_STATS,
   // 8. Natural Variety (#74)
   ...NATURAL_VARIETY_PROP_STATS,
-  // 9. Ground Clutter (#75)
-  barrelCluster: { hp: 85, radius: 0.9, footprint: 1, explosive: true, kind: 'urban', nonBuilding: true },
+  // 9. Ground Clutter & Ambient Movers (#75)
+  ...GROUND_CLUTTER_PROP_STATS,
 };
 
 export const WAVE7_COLORED_PROP_TYPES: string[] = [
@@ -185,6 +193,7 @@ export const WAVE7_COLORED_PROP_TYPES: string[] = [
   ...SETTLEMENT_COLORED_PROP_TYPES,
   ...BORDER_SECURITY_RECOLORABLE_PROP_TYPES,
   ...NATURAL_VARIETY_RECOLORABLE_PROP_TYPES,
+  ...GROUND_CLUTTER_RECOLORABLE_PROP_TYPES,
 ];
 export const WAVE7_RECOLORABLE_PROP_TYPES = WAVE7_COLORED_PROP_TYPES;
 
@@ -197,6 +206,7 @@ export const WAVE7_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
   ...SETTLEMENT_LIGHT_EMITTERS,
   ...BORDER_SECURITY_LIGHT_EMITTERS,
   ...NATURAL_VARIETY_LIGHT_EMITTERS,
+  ...GROUND_CLUTTER_LIGHT_EMITTERS,
 };
 export const WAVE7_PROP_LIGHT_SPECS = WAVE7_LIGHT_EMITTERS;
 
@@ -209,49 +219,17 @@ export const WAVE7_SIGNAGE_MOUNTS: Record<string, Wave7SignageMount[]> = {
 /**
  * Build all Wave 7 frontier prop geometries using the standard 14-float MeshBuilder pipeline.
  */
-export function buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }: ModelFactoryHelpers): ModelMap<CpuMesh> {
-  const wrap = (id: string, mb: MeshBuilderType) => makeModel(id, { body: makePart(mb) });
-
-  // Matte vermilion drum steel without factionMask so non-building clutter keeps its true palette
-  const drumRed: MaterialDef = {
-    color: PALETTE.factions.ironbloom.primary,
-    specHatch: 0.25,
-    emissive: 0.0,
-    factionMask: 0.0,
-  };
-
-  const addSteelDrum = (mb: MeshBuilderType, x: number, y: number, z: number, openBurn = false): void => {
-    mb.addCylinder(x, y + 0.38, z, 0.23, 0.23, 0.76, 8, drumRed);
-    mb.addCylinder(x, y + 0.38, z, 0.245, 0.245, 0.14, 8, M.steel);
-    if (openBurn) {
-      mb.addCylinder(x, y + 0.75, z, 0.19, 0.19, 0.04, 8, M.recess);
-      mb.addPrism(x, y + 0.92, z, 5, 0.02, 0.15, 0.32, M.amberGlow);
-      mb.addPrism(x + 0.04, y + 0.87, z - 0.03, 4, 0.015, 0.1, 0.22, M.redNeon);
-    } else {
-      mb.addCylinder(x, y + 0.76, z, 0.21, 0.21, 0.04, 8, M.gunmetal);
-    }
-  };
-
-  // ============================================================================
-  // 9. GROUND CLUTTER (#75 starter: barrelCluster)
-  // ============================================================================
-
-  // barrelCluster: Trio of 55-gallon industrial drums with one open burn barrel (docs/references/ref_w7_ground_clutter_day.png)
-  const barrelCluster = new MeshBuilder();
-  addSteelDrum(barrelCluster, -0.28, 0, -0.22, false);
-  addSteelDrum(barrelCluster, 0.3, 0, -0.16, false);
-  addSteelDrum(barrelCluster, 0.02, 0, 0.28, true);
-
+export function buildWave7CityProps(helpers: ModelFactoryHelpers): ModelMap<CpuMesh> {
   return {
-    ...buildEnergySignalProps({ MeshBuilder, M, makePart, makeModel }),
-    ...buildExtractionProcessProps({ MeshBuilder, M, makePart, makeModel }),
-    ...buildLogisticsWasteProps({ MeshBuilder, M, makePart, makeModel }),
-    ...buildRuinsMegastructureProps({ MeshBuilder, M, makePart, makeModel }),
-    ...buildCrossingHardwareProps({ MeshBuilder, M, makePart, makeModel }),
-    ...buildSettlementProps({ MeshBuilder, M, makePart, makeModel }),
-    ...buildBorderSecurityProps({ MeshBuilder, M, makePart, makeModel }),
-    ...buildNaturalVarietyProps({ MeshBuilder, M, makePart, makeModel }),
-    barrelCluster: wrap('barrelCluster', barrelCluster),
+    ...buildEnergySignalProps(helpers),
+    ...buildExtractionProcessProps(helpers),
+    ...buildLogisticsWasteProps(helpers),
+    ...buildRuinsMegastructureProps(helpers),
+    ...buildCrossingHardwareProps(helpers),
+    ...buildSettlementProps(helpers),
+    ...buildBorderSecurityProps(helpers),
+    ...buildNaturalVarietyProps(helpers),
+    ...buildGroundClutterProps(helpers),
   };
 }
 

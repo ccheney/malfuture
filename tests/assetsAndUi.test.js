@@ -3437,3 +3437,64 @@ test('Wave 7 natural variety props (#74): strictly unlit, non-building nature sp
   const median = triCounts[Math.floor(triCounts.length / 2)];
   assert.ok(median <= 350, `Natural variety median triangle count too high: ${median}`);
 });
+
+test('Wave 7 ground clutter and ambient movers (#75): passable, non-shadow, non-building, zero pathing/buildable impact, and triangle budget', () => {
+  const lib = buildCpuModels();
+  const ids = [
+    'barrelCluster',
+    'tyreStack',
+    'coneRow',
+    'cableSpool',
+    'palletStack',
+    'tarpedCargo',
+    'scavengerDroneFlock',
+    'frontierHaulTruck',
+    'dustDevilVortex',
+    'ashMothSwarm',
+  ];
+  const triCounts = [];
+
+  for (const id of ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing ground clutter/mover model: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.groundClutter.${id}.vertices`);
+    assert.ok(mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id} tris out of bounds (${mesh.triangleCount})`);
+    triCounts.push(mesh.triangleCount);
+
+    assert.ok(WAVE7_CITY_PROP_STATS[id], `Missing WAVE7_CITY_PROP_STATS for ${id}`);
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS for ${id}`);
+    assert.ok(WAVE7_PASSABLE_PROP_TYPES.has(id), `${id} must be in WAVE7_PASSABLE_PROP_TYPES`);
+    assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_SHADOW_PROP_TYPES`);
+    assert.ok(NON_SHADOW_PROP_TYPES.has(id), `${id} must be in NON_SHADOW_PROP_TYPES`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be in NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id} must not be classified as a city building`);
+  }
+
+  triCounts.sort((a, b) => a - b);
+  const median = triCounts[Math.floor(triCounts.length / 2)];
+  assert.ok(median <= 350, `Ground clutter median triangle count too high: ${median}`);
+
+  // Verify clutter & ambient movers never block unit pathing or buildable land when initialized in Simulation
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const basePropGridSum = sim.pathfinder.propGrid.reduce((acc, v) => acc + v, 0);
+  const extraClutter = ids.map((type, idx) => ({
+    id: 990000 + idx,
+    type,
+    x: 40 + idx * 4,
+    y: sim.map.getHeightAtWorld(40 + idx * 4, 40),
+    z: 40,
+    yaw: 0,
+    scale: 1,
+    stage: 'clutter_test',
+  }));
+  sim.map.props.push(...extraClutter);
+  sim._initDestructibleProps();
+  const afterPropGridSum = sim.pathfinder.propGrid.reduce((acc, v) => acc + v, 0);
+  assert.equal(afterPropGridSum, basePropGridSum, 'Clutter and ambient movers must not change pathfinder propGrid');
+  for (const cp of extraClutter) {
+    assert.equal(cp.blocksPath, false, `${cp.type} must have blocksPath === false`);
+    assert.equal(cp.blockedTiles.length, 0, `${cp.type} must have empty blockedTiles`);
+  }
+});
