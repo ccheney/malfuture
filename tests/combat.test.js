@@ -416,7 +416,10 @@ test('Commander Powers: Recon Sweep fog reveal/cooldown & Catalyst Strike beam/d
   assert.ok(radar && tech && superw);
   assert.equal(sim.teams[0].lowPower, false);
 
-  // Recon Sweep on deep unexplored tile (45, 45) -> world (91, 91)
+  // Recon Sweep on deep unexplored tile (45, 45) -> world (91, 91). Master used tile (100, 100): the
+  // start-of-match reveal of the nearest relay now covers it, because #64 moves the relays onto
+  // contested ground, which on caldera includes the map centre. Pick another unexplored tile if the
+  // relays move again; it is not a fog bug.
   assert.equal(sim.fog.isWorldVisible(91, 91), false);
   assert.equal(sim.castPower(0, 'recon_sweep', 91, 91), true);
   assert.equal(sim.teams[0].powerCooldowns.recon_sweep, 35);
