@@ -1364,6 +1364,61 @@ test('Phase 2a Scene Kits: 12 Tier-1 vignette kits compose from registry with sp
   assert.ok(passableSeen >= 6, `Expected >=6 passable Wave 6 props in simulation, saw ${passableSeen}`);
 });
 
+test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loose built props <40, and degrade unmet needs (#50)', async () => {
+  const { DEFAULT_SCENE_KITS, TIER2_SCATTER_KITS } = await import('../src/game/map/sceneKits/index.js');
+  const { composeSceneKits } = await import('../src/game/map/sceneComposer.js');
+  const { createWorldGraph } = await import('../src/game/map/worldGraph.js');
+  const { auditMap } = await import('../src/game/map/mapAudit.js');
+
+  assert.ok(
+    DEFAULT_SCENE_KITS.length >= 30,
+    `Expected >=30 total kits in DEFAULT_SCENE_KITS, got ${DEFAULT_SCENE_KITS.length}`
+  );
+  const tier2Ids = new Set(TIER2_SCATTER_KITS.map((k) => k.id));
+  for (const requiredId of [
+    'solar_field',
+    'listening_post',
+    'water_works',
+    'crate_depot',
+    'billboard_forest',
+    'severed_overpass',
+    'highway_interchange',
+    'pump_station',
+  ]) {
+    assert.ok(tier2Ids.has(requiredId), `Expected Tier-2 kit ${requiredId} in registry`);
+  }
+
+  for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
+    const map = generateMap(mapId);
+    const report = auditMap(map);
+    assert.ok(
+      map.props.length >= 1800 && map.props.length <= 4800,
+      `${mapId}: props out of 1800..4800 (${map.props.length})`
+    );
+    assert.ok(
+      map.sceneSites.length >= 40,
+      `${mapId}: expected >=40 composed scenes (#50), got ${map.sceneSites.length}`
+    );
+    assert.ok(
+      report.outskirtsStructuresOutsideScene < 40,
+      `${mapId}: expected <40 built structures outside scenes/links, got ${report.outskirtsStructuresOutsideScene}`
+    );
+    const tier2Placed = map.sceneSites.filter((s) => tier2Ids.has(s.kitId));
+    assert.ok(tier2Placed.length >= 12, `${mapId}: expected >=12 Tier-2 scenes placed, got ${tier2Placed.length}`);
+  }
+
+  // Unmet power/pipeline needs on Tier-2 kits fall back cleanly to 'abandoned' state
+  const preview = generateMap('rustbasin', resolveMapSeed('rustbasin'), { previewOnly: true });
+  preview.worldGraph = createWorldGraph();
+  const waterWorks = TIER2_SCATTER_KITS.find((k) => k.id === 'water_works');
+  assert.ok(waterWorks);
+  const res = composeSceneKits(preview, [{ ...waterWorks, access: 'none' }], { candidateStride: 2 });
+  assert.ok(res.sites.length >= 1, 'Expected water_works to compose even without power/pipeline utility nodes');
+  for (const site of res.sites) {
+    assert.equal(site.state, 'abandoned', `Expected unmet needs kit ${site.id} to degrade to 'abandoned'`);
+  }
+});
+
 // 98. Maglev Freight Route avoids intersecting Bridge Spans & Pylons
 test('Maglev filleted route avoids intersecting bridge spans across generated maps', async () => {
   const { buildFilletedMaglevPath, distanceToBridgeObb, getBridgeObbList } =

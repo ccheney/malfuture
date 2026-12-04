@@ -126,8 +126,8 @@ export interface SceneKit {
   states: SceneState[];
   blocking: SceneBlocking;
   rule?: KitRule;
-  /** Optional map infrastructure anchor binding for pre-placed tunnels or edge portals. */
-  anchorBind?: 'tunnel' | 'edgePortal';
+  /** Optional map infrastructure anchor binding for tunnels, edge portals, severed links, or highway junctions. */
+  anchorBind?: 'tunnel' | 'edgePortal' | 'severedLink' | 'highwayJunction';
   /** Maximum placements of this kit per map (defaults by tier if omitted). */
   maxCount?: number;
 }

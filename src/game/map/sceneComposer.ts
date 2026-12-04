@@ -37,8 +37,17 @@ import {
 } from './constants.js';
 import { computeMapFields, FIELD_DIST_UNREACHABLE } from './fields.js';
 import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt } from './landUse.js';
+import { isNearMajorRoadStructure, verifyRoadNetworkAndLoopIntact } from './networkDressing.js';
 import type { FieldId, PartSpec, PartSurface, SceneKit } from './sceneKits/types.js';
-import { addLink, addPlace, findPlaceNear } from './worldGraph.js';
+import {
+  addLink,
+  addPlace,
+  findHighwayJunctions,
+  findPlaceNear,
+  findSeverableRoadLinks,
+  hasAlternateRoadRoute,
+  type Link,
+} from './worldGraph.js';
 
 export const SCENE_BASE_KEEPOUT_RADIUS = 18;
 const MAX_SITE_RETRIES_PER_SLOT = 16;
@@ -96,6 +105,7 @@ interface SiteUndoRecord {
   addedOccupied: number[];
   addedBlockedTiles: number[];
   hadBlockingProp: boolean;
+  onRollback?: () => void;
 }
 
 function clampInt(v: number, lo: number, hi: number): number {
@@ -415,6 +425,51 @@ function buildStructureKeepoutMask(map: GameMapLike): Uint8Array {
     mark(t.bx, t.bz, 5);
   }
   for (const ep of map.edgePortals || []) mark(ep.tx, ep.tz, 6);
+  const markSquare = (list: ReadonlyArray<{ tx: number; tz: number }> | undefined, r: number): void => {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a || !Number.isFinite(a.tx) || !Number.isFinite(a.tz)) continue;
+      for (let dz = -r; dz <= r; dz++) {
+        const tz = a.tz + dz;
+        if (tz < 0 || tz >= size) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const tx = a.tx + dx;
+          if (tx >= 0 && tx < size) mask[tz * size + tx] = 1;
+        }
+      }
+    }
+  };
+  markSquare(map.relicSpawns, 1);
+  markSquare(map.cacheSpawns, 1);
+  markSquare(map.vaultSpawns, 2);
+  markSquare(map.techLandmarks, 2);
+  markSquare(map.waystations, 2);
+  markSquare(map.garrisons, 2);
+  markSquare(map.sacredSites, 2);
+  markSquare(map.collapsibleChokes, 1);
+  markSquare(map.stealthParks, 2);
+  markSquare(map.geoVents, 1);
+  markSquare(map.cryoLeaks, 1);
+  markSquare(map.streetTransformers, 1);
+  for (const br of map.bridges || []) {
+    if (
+      br.kioskTx !== undefined &&
+      br.kioskTz !== undefined &&
+      Number.isFinite(br.kioskTx) &&
+      Number.isFinite(br.kioskTz)
+    ) {
+      markSquare([{ tx: br.kioskTx, tz: br.kioskTz }], 1);
+    }
+    if (Array.isArray(br.tiles)) {
+      for (let j = 0; j < br.tiles.length; j++) {
+        const t = br.tiles[j];
+        if (t && t.tx >= 0 && t.tx < size && t.tz >= 0 && t.tz < size) {
+          mask[t.tz * size + t.tx] = 1;
+        }
+      }
+    }
+  }
   return mask;
 }
 
@@ -755,6 +810,7 @@ function rollbackSite(
   for (let i = 0; i < record.addedBlockedTiles.length; i++) {
     blockedPropsGrid[record.addedBlockedTiles[i]] = 0;
   }
+  if (record.onRollback) record.onRollback();
 }
 
 function canPlacePartAt(
@@ -867,11 +923,12 @@ export function composeSceneKits(
   // Baseline spawn-to-spawn path distances for Step 8 (<= 2% path delta guarantee)
   const baselinePairDists = computeSpawnPairDistances(map, blockedPropsGrid);
 
-  // Step 3: Order kits — rule anchors first, then hero, major, minor
+  // Step 3: Order kits — rule anchors first, then hero, feeder major/minor, remaining major, minor
   const tierRank = (k: SceneKit): number => (k.rule ? 0 : k.tier === 'hero' ? 1 : k.tier === 'major' ? 2 : 3);
+  const feedRank = (k: SceneKit): number => (Array.isArray(k.feeds) && k.feeds.length > 0 ? 0 : 1);
   const orderedKits = kits
     .map((kit, idx) => ({ kit, idx }))
-    .sort((a, b) => tierRank(a.kit) - tierRank(b.kit) || a.idx - b.idx)
+    .sort((a, b) => tierRank(a.kit) - tierRank(b.kit) || feedRank(a.kit) - feedRank(b.kit) || a.idx - b.idx)
     .map((entry) => entry.kit);
 
   const acceptedRecords: SiteUndoRecord[] = [];
@@ -924,9 +981,10 @@ export function composeSceneKits(
         if (hubPlace) {
           const scenePlace = addPlace(map.worldGraph, 'scene', ep.tx, ep.tz, siteName);
           placeId = scenePlace.id;
+          const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
           const link = addLink(
             map.worldGraph,
-            'highway',
+            linkCls,
             hubPlace.id,
             scenePlace.id,
             [
@@ -1072,9 +1130,10 @@ export function composeSceneKits(
         if (hubPlace) {
           const scenePlace = addPlace(map.worldGraph, 'scene', tun.cx, tun.cz, siteName);
           placeId = scenePlace.id;
+          const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
           const link = addLink(
             map.worldGraph,
-            'highway',
+            linkCls,
             hubPlace.id,
             scenePlace.id,
             [
@@ -1234,6 +1293,427 @@ export function composeSceneKits(
         acceptedRecords.push(siteRecord);
         acceptedSites.push(siteRecord.site);
         if (!occupied.has(centerIdx)) occupied.add(centerIdx);
+      }
+      continue;
+    }
+
+    if (kit.anchorBind === 'severedLink') {
+      const graph = map.worldGraph;
+      const existingSevered = graph.links.filter(
+        (l) => l.state === 'severed' && hasAlternateRoadRoute(graph, l.id, l.from, l.to)
+      );
+      const linkCandidates: Link[] =
+        existingSevered.length > 0 ? existingSevered.slice(0, 1) : findSeverableRoadLinks(graph);
+
+      const computeMidpointNoTrig = (
+        path: ReadonlyArray<readonly [number, number]>
+      ): { tx: number; tz: number; fx: number; fz: number; yaw: number } => {
+        if (path.length === 0) return { tx: 0, tz: 0, fx: 0, fz: 1, yaw: 0 };
+        if (path.length === 1) return { tx: Math.round(path[0][0]), tz: Math.round(path[0][1]), fx: 0, fz: 1, yaw: 0 };
+        let totalLen = 0;
+        for (let i = 0; i < path.length - 1; i++) {
+          const dx = path[i + 1][0] - path[i][0];
+          const dz = path[i + 1][1] - path[i][1];
+          totalLen += sqrtApprox(dx * dx + dz * dz);
+        }
+        const target = totalLen * 0.5;
+        let accum = 0;
+        for (let i = 0; i < path.length - 1; i++) {
+          const [ax, az] = path[i];
+          const [bx, bz] = path[i + 1];
+          const dx = bx - ax;
+          const dz = bz - az;
+          const segLen = sqrtApprox(dx * dx + dz * dz);
+          if (accum + segLen >= target && segLen > 1e-4) {
+            const f = (target - accum) / segLen;
+            const nfx = dx / segLen;
+            const nfz = dz / segLen;
+            return {
+              tx: Math.round(ax + dx * f),
+              tz: Math.round(az + dz * f),
+              fx: nfx,
+              fz: nfz,
+              yaw: vectorToYaw(nfx, nfz),
+            };
+          }
+          accum += segLen;
+        }
+        const last = path[path.length - 1];
+        const prev = path[path.length - 2];
+        const dx = last[0] - prev[0];
+        const dz = last[1] - prev[1];
+        const len = Math.max(1e-4, sqrtApprox(dx * dx + dz * dz));
+        return {
+          tx: Math.round(last[0]),
+          tz: Math.round(last[1]),
+          fx: dx / len,
+          fz: dz / len,
+          yaw: vectorToYaw(dx / len, dz / len),
+        };
+      };
+
+      for (let li = 0; li < linkCandidates.length && acceptedSites.length < maxSitesTotal; li++) {
+        const link = linkCandidates[li];
+        const { tx: mx, tz: mz, fx: mfx, fz: mfz, yaw: myaw } = computeMidpointNoTrig(link.path);
+        if (mx < 8 || mx >= size - 9 || mz < 8 || mz >= size - 9) continue;
+        const midIdx = mz * size + mx;
+        if (isInsideSpawnBuildZone(mx, mz, map.spawns)) continue;
+        if (minDistToSpawns(mx, mz, map.spawns) < 24) continue;
+        if (!outskirtsMask[midIdx]) continue;
+        const zone = getZoneAt(zones, mx, mz);
+        if (!zone) continue;
+        if (isNearMajorRoadStructure(map, mx, mz, 10)) continue;
+        if (acceptedSites.some((s) => (s.tx - mx) * (s.tx - mx) + (s.tz - mz) * (s.tz - mz) < 14 * 14)) continue;
+        if (occupied.has(midIdx) || resourceKeepout[midIdx] || structureKeepout[midIdx]) continue;
+        if (fields.lanes[midIdx]) continue;
+
+        let nearAsphalt = false;
+        let nearBadBiome = false;
+        for (let dz = -2; dz <= 2 && !nearBadBiome; dz++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const b = map.biomes[(mz + dz) * size + (mx + dx)];
+            if (b === BIOME.ASPHALT) nearAsphalt = true;
+            if (
+              b === BIOME.WATER ||
+              b === BIOME.SEEP ||
+              b === BIOME.CLIFF ||
+              b === BIOME.RAMP ||
+              b === BIOME.FORD ||
+              b === BIOME.CONCRETE
+            ) {
+              nearBadBiome = true;
+              break;
+            }
+          }
+        }
+        if (!nearAsphalt || nearBadBiome) continue;
+
+        const cutTiles = new Set<number>();
+        for (let dz = -2; dz <= 2; dz++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            if (dx * dx + dz * dz > 2.75) continue;
+            const ntx = mx + dx;
+            const ntz = mz + dz;
+            if (ntx < 3 || ntx >= size - 3 || ntz < 3 || ntz >= size - 3) continue;
+            const nIdx = ntz * size + ntx;
+            if (map.biomes[nIdx] === BIOME.ASPHALT && map.walkGrid[nIdx] === 1) {
+              cutTiles.add(nIdx);
+            }
+          }
+        }
+        if (cutTiles.size > 0 && !verifyRoadNetworkAndLoopIntact(map, cutTiles)) continue;
+
+        const terrainUndo: TerrainUndoEntry[] = [];
+        const terrainSeen = new Set<number>();
+        const addedPropsStart = map.props.length;
+        const addedPlaceStart = map.worldGraph.places.length;
+        const addedLinkStart = map.worldGraph.links.length;
+        const addedEmitterStart = map.ambientEmitters?.length ?? 0;
+        const addedCatenaryStart = map.catenaryLinks?.length ?? 0;
+        const addedOccupied: number[] = [];
+        const addedBlockedTiles: number[] = [];
+        const prevLinkState = link.state;
+
+        link.state = 'severed';
+        for (const cIdx of cutTiles) {
+          recordTerrainTile(terrainUndo, terrainSeen, map, cIdx);
+          map.biomes[cIdx] = BIOME.DIRT;
+          map.buildGrid[cIdx] = 0;
+        }
+
+        if (!canPlacePartAt(map, 'ruinedOverpass', mx, mz, 'land', occupied, resourceKeepout, baseKeepoutRadius, 20)) {
+          for (let t = terrainUndo.length - 1; t >= 0; t--) {
+            const te = terrainUndo[t];
+            map.biomes[te.idx] = te.biome;
+            map.heights[te.idx] = te.height;
+            map.walkGrid[te.idx] = te.walk;
+            map.buildGrid[te.idx] = te.build;
+          }
+          link.state = prevLinkState;
+          continue;
+        }
+
+        const stage = `scene_${kit.id}`;
+        const propIds: number[] = [];
+        const placeSevPart = (propType: string, ptx: number, ptz: number, pyaw: number, minSp = 18): MapProp | null => {
+          const rx2 = clampInt(Math.round(ptx), 3, size - 4);
+          const rz2 = clampInt(Math.round(ptz), 3, size - 4);
+          const wIdx = rz2 * size + rx2;
+          if (
+            fields.lanes[wIdx] ||
+            !canPlacePartAt(map, propType, rx2, rz2, 'land', occupied, resourceKeepout, baseKeepoutRadius, minSp)
+          ) {
+            return null;
+          }
+          const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
+          const wy = map.getHeightAtWorld(wx, wz);
+          const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
+          const prop: MapProp = {
+            id: allocatePropId(stage, rx2, rz2),
+            stage,
+            type: propType,
+            x: wx,
+            y: wy,
+            z: wz,
+            yaw: pyaw,
+            scale: 1.04,
+            colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
+          };
+          map.props.push(prop);
+          occupied.add(wIdx);
+          addedOccupied.push(wIdx);
+          if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
+            blockedPropsGrid[wIdx] = 1;
+            addedBlockedTiles.push(wIdx);
+          }
+          if (prop.id !== undefined) propIds.push(prop.id);
+          return prop;
+        };
+
+        const nucProp = placeSevPart('ruinedOverpass', mx, mz, myaw, 20);
+        if (!nucProp) {
+          for (let t = terrainUndo.length - 1; t >= 0; t--) {
+            const te = terrainUndo[t];
+            map.biomes[te.idx] = te.biome;
+            map.heights[te.idx] = te.height;
+            map.walkGrid[te.idx] = te.walk;
+            map.buildGrid[te.idx] = te.build;
+          }
+          link.state = prevLinkState;
+          continue;
+        }
+
+        const rpx = -mfz;
+        const rpz = mfx;
+        placeSevPart('checkpointBarricade', mx + rpx * 2.1 + mfx * 1.9, mz + rpz * 2.1 + mfz * 1.9, myaw);
+        placeSevPart('checkpointBarricade', mx - rpx * 2.1 - mfx * 1.9, mz - rpz * 2.1 - mfz * 1.9, myaw + PI);
+        placeSevPart('jerseyBarrierRun', mx - rpx * 2.0 + mfx * 1.6, mz - rpz * 2.0 + mfz * 1.6, myaw);
+        placeSevPart('jerseyBarrierRun', mx + rpx * 2.0 - mfx * 1.6, mz + rpz * 2.0 - mfz * 1.6, myaw);
+        placeSevPart('cantileverSignMast', mx + rpx * 2.6 + mfx * 3.4, mz + rpz * 2.6 + mfz * 3.4, myaw);
+
+        const scenePlace = addPlace(map.worldGraph, 'scene', mx, mz, kit.name || 'Severed Overpass');
+        if (map.ambientEmitters.length < 160) {
+          map.ambientEmitters.push({ x: nucProp.x, z: nucProp.z, kind: 'flare', intensity: 0.85, color: '#ff5c28' });
+        }
+        const siteW = map.tileToWorld(mx, mz);
+        const siteRecord: SiteUndoRecord = {
+          site: {
+            id: `scene_${kit.id}_${acceptedSites.length}`,
+            kitId: kit.id,
+            name: kit.name || 'Severed Overpass',
+            zone,
+            state: 'ruined',
+            tier: kit.tier,
+            blocking: kit.blocking,
+            access: kit.access,
+            tx: mx,
+            tz: mz,
+            x: siteW.x,
+            z: siteW.z,
+            yaw: myaw,
+            footprint: [fpW, fpH],
+            placeId: scenePlace.id,
+            spurLinkId: null,
+            utilityLinkIds: [],
+            propIds,
+          },
+          terrain: terrainUndo,
+          addedPropsStart,
+          addedPlaceStart,
+          addedLinkStart,
+          addedEmitterStart,
+          addedCatenaryStart,
+          addedOccupied,
+          addedBlockedTiles,
+          hadBlockingProp: addedBlockedTiles.length > 0,
+          onRollback: () => {
+            link.state = prevLinkState;
+          },
+        };
+        acceptedRecords.push(siteRecord);
+        acceptedSites.push(siteRecord.site);
+        break;
+      }
+      continue;
+    }
+
+    if (kit.anchorBind === 'highwayJunction') {
+      const junctions = findHighwayJunctions(map.worldGraph, { minHubDist: 12, minSpacing: 22 });
+      const spiralR4: Array<[number, number]> = [];
+      for (let dz = -4; dz <= 4; dz++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          if (dx * dx + dz * dz <= 16) spiralR4.push([dx, dz]);
+        }
+      }
+      spiralR4.sort((a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]) || a[1] - b[1] || a[0] - b[0]);
+
+      const placedCloverleafs: Array<{ tx: number; tz: number }> = [];
+      for (
+        let ji = 0;
+        ji < junctions.length && placedCloverleafs.length < targetCount && acceptedSites.length < maxSitesTotal;
+        ji++
+      ) {
+        const j = junctions[ji];
+        if (j.tx < 6 || j.tx >= size - 6 || j.tz < 6 || j.tz >= size - 6) continue;
+        if (minDistToSpawns(j.tx, j.tz, map.spawns) < 20) continue;
+        if (!outskirtsMask[j.tz * size + j.tx]) continue;
+        if (isNearMajorRoadStructure(map, j.tx, j.tz, 8)) continue;
+        if (
+          acceptedSites.some(
+            (s) => s.kitId === 'severed_overpass' && (j.tx - s.tx) * (j.tx - s.tx) + (j.tz - s.tz) * (j.tz - s.tz) < 256
+          )
+        ) {
+          continue;
+        }
+        if (placedCloverleafs.some((p) => (p.tx - j.tx) * (p.tx - j.tx) + (p.tz - j.tz) * (p.tz - j.tz) < 24 * 24)) {
+          continue;
+        }
+
+        let placedCand: { tx: number; tz: number; zone: ZoneId } | null = null;
+        for (let oi = 0; oi < spiralR4.length; oi++) {
+          const candX = j.tx + spiralR4[oi][0];
+          const candZ = j.tz + spiralR4[oi][1];
+          if (candX < 4 || candX >= size - 4 || candZ < 4 || candZ >= size - 4) continue;
+          const candIdx = candZ * size + candX;
+          if (!outskirtsMask[candIdx]) continue;
+          const zId = getZoneAt(zones, candX, candZ);
+          if (!zId) continue;
+          if (fields.lanes[candIdx] || structureKeepout[candIdx] || resourceKeepout[candIdx]) continue;
+          if (
+            !canPlacePartAt(
+              map,
+              'highwayCloverleaf',
+              candX,
+              candZ,
+              'land',
+              occupied,
+              resourceKeepout,
+              baseKeepoutRadius,
+              18
+            )
+          ) {
+            continue;
+          }
+          placedCand = { tx: candX, tz: candZ, zone: zId };
+          break;
+        }
+        if (!placedCand) continue;
+
+        const addedPropsStart = map.props.length;
+        const addedPlaceStart = map.worldGraph.places.length;
+        const addedLinkStart = map.worldGraph.links.length;
+        const addedEmitterStart = map.ambientEmitters?.length ?? 0;
+        const addedCatenaryStart = map.catenaryLinks?.length ?? 0;
+        const addedOccupied: number[] = [];
+        const addedBlockedTiles: number[] = [];
+        const propIds: number[] = [];
+        const stage = `scene_${kit.id}`;
+
+        const placeJuncPart = (propType: string, ptx: number, ptz: number, pyaw: number): MapProp | null => {
+          const rx2 = clampInt(Math.round(ptx), 3, size - 4);
+          const rz2 = clampInt(Math.round(ptz), 3, size - 4);
+          const wIdx = rz2 * size + rx2;
+          if (
+            fields.lanes[wIdx] ||
+            !canPlacePartAt(map, propType, rx2, rz2, 'land', occupied, resourceKeepout, baseKeepoutRadius, 18)
+          ) {
+            return null;
+          }
+          const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
+          const wy = map.getHeightAtWorld(wx, wz);
+          const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
+          const prop: MapProp = {
+            id: allocatePropId(stage, rx2, rz2),
+            stage,
+            type: propType,
+            x: wx,
+            y: wy,
+            z: wz,
+            yaw: pyaw,
+            scale: 1.04,
+            colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
+          };
+          map.props.push(prop);
+          occupied.add(wIdx);
+          addedOccupied.push(wIdx);
+          if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
+            blockedPropsGrid[wIdx] = 1;
+            addedBlockedTiles.push(wIdx);
+          }
+          if (prop.id !== undefined) propIds.push(prop.id);
+          return prop;
+        };
+
+        const clover = placeJuncPart('highwayCloverleaf', placedCand.tx, placedCand.tz, j.yaw);
+        if (!clover) continue;
+
+        placeJuncPart('highwayLightPylon', placedCand.tx + 2, placedCand.tz + 2, j.yaw);
+        placeJuncPart('roadsideGuardrail', placedCand.tx - 2, placedCand.tz + 2, j.yaw);
+        placeJuncPart('cantileverSignMast', placedCand.tx + 2, placedCand.tz - 2, j.yaw);
+
+        const hubPlace = findNearestPlace(
+          map.worldGraph.places,
+          placedCand.tx,
+          placedCand.tz,
+          (p) => p.kind !== 'resource'
+        );
+        let placeId: number | null = null;
+        let spurLinkId: number | null = null;
+        if (hubPlace) {
+          const scenePlace = addPlace(map.worldGraph, 'scene', placedCand.tx, placedCand.tz, kit.name || kit.id);
+          placeId = scenePlace.id;
+          const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
+          const link = addLink(
+            map.worldGraph,
+            linkCls,
+            hubPlace.id,
+            scenePlace.id,
+            [
+              [hubPlace.tx, hubPlace.tz],
+              [placedCand.tx, placedCand.tz],
+            ],
+            [],
+            'intact'
+          );
+          spurLinkId = link.id;
+          spursAdded++;
+        }
+
+        const siteW = map.tileToWorld(placedCand.tx, placedCand.tz);
+        const siteRecord: SiteUndoRecord = {
+          site: {
+            id: `scene_${kit.id}_${acceptedSites.length}`,
+            kitId: kit.id,
+            name: kit.name || kit.id,
+            zone: placedCand.zone,
+            state: 'intact',
+            tier: kit.tier,
+            blocking: kit.blocking,
+            access: kit.access,
+            tx: placedCand.tx,
+            tz: placedCand.tz,
+            x: siteW.x,
+            z: siteW.z,
+            yaw: j.yaw,
+            footprint: [fpW, fpH],
+            placeId,
+            spurLinkId,
+            utilityLinkIds: [],
+            propIds,
+          },
+          terrain: [],
+          addedPropsStart,
+          addedPlaceStart,
+          addedLinkStart,
+          addedEmitterStart,
+          addedCatenaryStart,
+          addedOccupied,
+          addedBlockedTiles,
+          hadBlockingProp: addedBlockedTiles.length > 0,
+        };
+        acceptedRecords.push(siteRecord);
+        acceptedSites.push(siteRecord.site);
+        placedCloverleafs.push({ tx: placedCand.tx, tz: placedCand.tz });
       }
       continue;
     }
@@ -1606,6 +2086,10 @@ export function composeSceneKits(
           const wtx = clampInt(Math.round(cand.tx + rx * part.dx + fx * part.dz), 3, size - 4);
           const wtz = clampInt(Math.round(cand.tz + rz * part.dx + fz * part.dz), 3, size - 4);
           const wIdx = wtz * size + wtx;
+          if (!kit.rule && structureKeepout[wIdx]) {
+            if (isMandatory) failed = true;
+            return null;
+          }
           const passable = isPartPassable(part);
           if (kit.blocking === 'offLane' && !passable) {
             if (fields.lanes[wIdx] || isInsideSpawnBuildZone(wtx, wtz, map.spawns) || resourceKeepout[wIdx]) {

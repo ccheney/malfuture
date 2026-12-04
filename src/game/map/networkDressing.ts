@@ -336,7 +336,7 @@ function computePolylineMidpoint(path: ReadonlyArray<readonly [number, number]>)
   };
 }
 
-function isNearMajorRoadStructure(map: GameMapLike, tx: number, tz: number, minDist = 10): boolean {
+export function isNearMajorRoadStructure(map: GameMapLike, tx: number, tz: number, minDist = 10): boolean {
   const bridges = map.bridges || [];
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
@@ -371,7 +371,7 @@ function isNearMajorRoadStructure(map: GameMapLike, tx: number, tz: number, minD
   return false;
 }
 
-function verifyRoadNetworkAndLoopIntact(map: GameMapLike, excludedIndices: ReadonlySet<number>): boolean {
+export function verifyRoadNetworkAndLoopIntact(map: GameMapLike, excludedIndices: ReadonlySet<number>): boolean {
   const size = map.size || DEFAULT_GRID_SIZE;
   const N = size * size;
   const { biomes, spawns } = map;
@@ -638,11 +638,20 @@ export function placeGraphBridgeProps(ctx: VignettePlacementContext): void {
   const graph = map.worldGraph;
   if (!graph) return;
 
-  // 1. ruinedOverpass: <= 1 severed-link scene where an alternate road route stays intact
-  const severedSite = placeSeveredOverpassScene(ctx);
+  const existingSeveredSite = (map.sceneSites || []).find((s) => s.kitId === 'severed_overpass');
+  const hasSeveredOrComposer = Array.isArray(map.sceneSites) && map.sceneSites.length > 0;
 
-  // 2. highwayCloverleaf: ONLY at junctions of two highway links
-  const junctions = findHighwayJunctions(graph, { minHubDist: 12, minSpacing: 22 });
+  // 1. ruinedOverpass: <= 1 severed-link scene where an alternate road route stays intact
+  const severedSite = existingSeveredSite
+    ? { tx: existingSeveredSite.tx, tz: existingSeveredSite.tz }
+    : hasSeveredOrComposer
+      ? null
+      : placeSeveredOverpassScene(ctx);
+
+  // 2. highwayCloverleaf: ONLY at junctions of two highway links (unless composed via highway_interchange kit)
+  const hasInterchangeKit =
+    hasSeveredOrComposer && (map.sceneSites || []).some((s) => s.kitId === 'highway_interchange');
+  const junctions = hasInterchangeKit ? [] : findHighwayJunctions(graph, { minHubDist: 12, minSpacing: 22 });
   let cloverleafCount = 0;
   for (let ji = 0; ji < junctions.length && cloverleafCount < 3 && map.props.length < ctx.maxPropCap; ji++) {
     const j = junctions[ji];

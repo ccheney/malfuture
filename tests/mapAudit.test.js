@@ -110,7 +110,9 @@ function summarizeReports(label, reports) {
     powerPylonsNotOnLinkTotal: sum((r) => r.powerPylonsNotOnLink),
     standaloneFrontierOutpostPropsTotal: sum((r) => r.standaloneFrontierOutpostPropsCount),
     avgOutskirtsInScene: +(sum((r) => r.outskirtsStructuresInScene) / n).toFixed(1),
+    avgOutskirtsOnLink: +(sum((r) => r.outskirtsStructuresOnLink) / n).toFixed(1),
     avgOutskirtsOutsideScene: +(sum((r) => r.outskirtsStructuresOutsideScene) / n).toFixed(1),
+    maxOutskirtsOutsideScene: max((r) => r.outskirtsStructuresOutsideScene),
     scenesRange: `${min((r) => r.scenesCount)}..${max((r) => r.scenesCount)}`,
     tunnelsTotal: sum((r) => r.tunnelsCount),
     mapsWithTunnels: reports.filter((r) => r.tunnelsCount > 0).length,
@@ -191,6 +193,10 @@ test('Phase 1 Map Audit: all 21 presets enforce all 7 infrastructure checks, pav
       report.standaloneFrontierOutpostPropsCount,
       0,
       `${preset.id}: expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
+    );
+    assert.ok(
+      report.outskirtsStructuresOutsideScene < 40,
+      `${preset.id}: expected <40 loose outskirts built structures outside scenes/links (#50), got ${report.outskirtsStructuresOutsideScene}`
     );
     assert.ok(
       report.generationMetrics.routerNodeExpansions > 0 && report.generationMetrics.routerNodeExpansions <= 10000,

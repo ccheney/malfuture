@@ -95,6 +95,7 @@ export interface MapAuditReport {
   totalPropsCount: number;
   outskirtsStructuresTotal: number;
   outskirtsStructuresInScene: number;
+  outskirtsStructuresOnLink: number;
   outskirtsStructuresOutsideScene: number;
   standaloneFrontierOutpostPropsCount: number;
   frontierOutpostPropsTotal: number;
@@ -706,8 +707,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   let bridgePropsNearWaterCount = 0;
   let powerPylonsNotOnLink = 0;
 
+  const LINK_DRESSED_STAGES = new Set(['network_utility', 'network_bridges', 'highway_dressing']);
   let outskirtsStructuresTotal = 0;
   let outskirtsStructuresInScene = 0;
+  let outskirtsStructuresOnLink = 0;
   let outskirtsStructuresOutsideScene = 0;
   let frontierOutpostPropsTotal = 0;
   let frontierOutpostPropsOutsideDistricts = 0;
@@ -724,6 +727,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
 
   interface IndexedProp {
     id: number | undefined;
+    stage: string | undefined;
     type: string;
     tx: number;
     tz: number;
@@ -746,7 +750,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
         break;
       }
     }
-    indexedProps[i] = { id: p.id, type: p.type, tx, tz, x: p.x, z: p.z, inDistrict };
+    indexedProps[i] = { id: p.id, stage: p.stage, type: p.type, tx, tz, x: p.x, z: p.z, inDistrict };
   }
 
   const vignetteR2 = 10 * tileSize * (10 * tileSize);
@@ -856,6 +860,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       outskirtsStructuresTotal++;
       if (isInsideAnyScene(ip)) {
         outskirtsStructuresInScene++;
+      } else if (ip.stage && LINK_DRESSED_STAGES.has(ip.stage)) {
+        outskirtsStructuresOnLink++;
       } else {
         outskirtsStructuresOutsideScene++;
       }
@@ -944,6 +950,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     totalPropsCount: props.length,
     outskirtsStructuresTotal,
     outskirtsStructuresInScene,
+    outskirtsStructuresOnLink,
     outskirtsStructuresOutsideScene,
     standaloneFrontierOutpostPropsCount,
     frontierOutpostPropsTotal,

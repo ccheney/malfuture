@@ -5,10 +5,11 @@
 export * from './types.js';
 import type { SceneKit } from './types.js';
 import { TIER1_VIGNETTE_KITS } from './tier1Vignettes.js';
+import { TIER2_SCATTER_KITS } from './tier2Scatter.js';
 
-export { TIER1_VIGNETTE_KITS };
+export { TIER1_VIGNETTE_KITS, TIER2_SCATTER_KITS };
 
-export const DEFAULT_SCENE_KITS: readonly SceneKit[] = [...TIER1_VIGNETTE_KITS];
+export const DEFAULT_SCENE_KITS: readonly SceneKit[] = [...TIER1_VIGNETTE_KITS, ...TIER2_SCATTER_KITS];
 
 const KIT_BY_ID = new Map<string, SceneKit>(DEFAULT_SCENE_KITS.map((k) => [k.id, k]));
 
