@@ -55,6 +55,7 @@ import {
 } from './ui/dialogs.js';
 import { BootSplashController } from './ui/bootSplash.js';
 import { HoloCommsController } from './ui/holoComms.js';
+import { createMatchIntroOverlay } from './ui/matchIntro.js';
 import { installSafariHintGuard, installAnchoredContainerQueries } from './ui/popoverHelpers.js';
 import {
   NetSession,
@@ -793,51 +794,7 @@ async function main(): Promise<void> {
   }
   let activeIntro: ActiveMatchIntroState | null = null;
   let externalIntroHooks: MatchIntroHooks | null = null;
-
-  const createFallbackIntroOverlay = (): MatchIntroOverlayAdapter => {
-    let curtainEl: HTMLDivElement | null = null;
-    const ensureCurtain = (): HTMLDivElement | null => {
-      if (typeof document === 'undefined' || !document.body) return null;
-      if (!curtainEl) {
-        curtainEl = document.createElement('div');
-        curtainEl.id = 'match-intro-curtain';
-        curtainEl.style.cssText =
-          'position:fixed;inset:0;background:#04060a;pointer-events:none;z-index:8800;opacity:0;transition:none;';
-        document.body.appendChild(curtainEl);
-      }
-      return curtainEl;
-    };
-    return {
-      setCurtainOpacity: (opacity: number) => {
-        const el = ensureCurtain();
-        if (!el) return;
-        const clamped = clamp(opacity, 0, 1);
-        el.style.opacity = clamped.toFixed(3);
-        el.hidden = clamped <= 0.001;
-      },
-      showLetterbox: () => {},
-      showTitleCard: () => {},
-      showReducedMotionTitle: () => {},
-      retractLetterboxAndShowHud: () => {
-        document.body?.classList?.remove('is-match-intro');
-      },
-      skipImmediate: () => {
-        if (curtainEl) {
-          curtainEl.style.opacity = '0';
-          curtainEl.hidden = true;
-        }
-        document.body?.classList?.remove('is-match-intro');
-      },
-      reset: () => {
-        if (curtainEl) {
-          curtainEl.style.opacity = '0';
-          curtainEl.hidden = true;
-        }
-        document.body?.classList?.remove('is-match-intro');
-      },
-    };
-  };
-  let introOverlay: MatchIntroOverlayAdapter = createFallbackIntroOverlay();
+  const introOverlay: MatchIntroOverlayAdapter = createMatchIntroOverlay(document.getElementById('app'));
 
   const SIGN_TONE_ACCENTS: Record<string, string> = {
     corporate: '#2cf6ff',
