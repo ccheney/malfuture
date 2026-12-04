@@ -91,6 +91,8 @@
     <button id="rotate-btn" class="active">Turntable: ON</button>
     <button id="anim-btn" class="active">Animate Parts: ON</button>
     <button id="ink-btn" class="active">Sobel Ink: ON</button>
+    <button id="game-cam-btn" title="Snap to Game Camera preset (48 deg pitch, 45 deg yaw, 34 deg FOV)">Game Cam (48°): OFF</button>
+    <button id="bg-btn" title="Toggle neutral #7d828a studio-grey background for reference sheet comparison">BG: Dark</button>
     <label>Zoom
       <input id="zoom-slider" type="range" min="1.5" max="14.0" step="0.1" value="5.2" />
       <span id="zoom-val">5.2</span>
@@ -103,7 +105,7 @@
     <div class="title" id="hud-title">Loading...</div>
     <div id="hud-stats"></div>
     <div class="parts" id="hud-parts"></div>
-    <div class="hint">Drag to orbit · Scroll to zoom · Keys [ / ] switch models · F faction · R turntable</div>
+    <div class="hint">Drag to orbit · Scroll to zoom · Keys [ / ] switch models · F faction · R turntable · G 48° Game Cam · B Studio Grey BG</div>
   </div>
 
   <script type="module">
@@ -382,11 +384,24 @@
     const rotateBtn = document.getElementById('rotate-btn');
     const animBtn = document.getElementById('anim-btn');
     const inkBtn = document.getElementById('ink-btn');
+    const gameCamBtn = document.getElementById('game-cam-btn');
+    const bgBtn = document.getElementById('bg-btn');
     const zoomSlider = document.getElementById('zoom-slider');
     const zoomVal = document.getElementById('zoom-val');
     const hudTitle = document.getElementById('hud-title');
     const hudStats = document.getElementById('hud-stats');
     const hudParts = document.getElementById('hud-parts');
+
+    const DEFAULT_CAM = {
+      yaw: 0.68,
+      pitch: 0.56,
+      fovDeg: 36,
+    };
+    const GAME_CAM = {
+      pitch: (48 * Math.PI) / 180,
+      yaw: (45 * Math.PI) / 180,
+      fovDeg: 34,
+    };
 
     const state = {
       category: 'buildings',
@@ -395,8 +410,11 @@
       autoRotate: true,
       animateParts: true,
       inkOn: true,
-      yaw: 0.68,
-      pitch: 0.56,
+      gameCam: false,
+      studioGrey: false,
+      yaw: DEFAULT_CAM.yaw,
+      pitch: DEFAULT_CAM.pitch,
+      fovDeg: DEFAULT_CAM.fovDeg,
       zoom: 5.2,
     };
 
@@ -440,8 +458,10 @@
       const footprint = model.w ? `Footprint ${model.w}x${model.h} tiles`
         : model.radius ? `Radius ${model.radius}`
         : 'Static Prop/Crystal';
+      const pitchDeg = (state.pitch * 180) / Math.PI;
+      const yawDeg = ((((state.yaw * 180) / Math.PI) % 360) + 360) % 360;
       hudTitle.textContent = `${state.category.toUpperCase()} // ${state.modelId.toUpperCase()}`;
-      hudStats.textContent = `${footprint} | ${verts} verts | ${tris} tris | Faction: ${state.faction}`;
+      hudStats.textContent = `${footprint} | ${verts} verts | ${tris} tris | Faction: ${state.faction} | Cam: ${pitchDeg.toFixed(0)}°P / ${yawDeg.toFixed(0)}°Y / ${state.fovDeg}°FOV`;
       hudParts.textContent = `Parts: ${partInfos.join('  |  ')}`;
     }
 
@@ -485,6 +505,31 @@
       inkBtn.textContent = `Sobel Ink: ${state.inkOn ? 'ON' : 'OFF'}`;
       inkBtn.classList.toggle('active', state.inkOn);
     });
+    gameCamBtn.addEventListener('click', () => {
+      state.gameCam = !state.gameCam;
+      if (state.gameCam) {
+        state.pitch = GAME_CAM.pitch;
+        state.yaw = GAME_CAM.yaw;
+        state.fovDeg = GAME_CAM.fovDeg;
+        if (state.autoRotate) {
+          state.autoRotate = false;
+          rotateBtn.textContent = 'Turntable: OFF';
+          rotateBtn.classList.remove('active');
+        }
+      } else {
+        state.pitch = DEFAULT_CAM.pitch;
+        state.yaw = DEFAULT_CAM.yaw;
+        state.fovDeg = DEFAULT_CAM.fovDeg;
+      }
+      gameCamBtn.textContent = `Game Cam (48°): ${state.gameCam ? 'ON' : 'OFF'}`;
+      gameCamBtn.classList.toggle('active', state.gameCam);
+      updateHud();
+    });
+    bgBtn.addEventListener('click', () => {
+      state.studioGrey = !state.studioGrey;
+      bgBtn.textContent = state.studioGrey ? 'BG: Studio #7d828a' : 'BG: Dark';
+      bgBtn.classList.toggle('active', state.studioGrey);
+    });
     zoomSlider.addEventListener('input', () => setZoom(parseFloat(zoomSlider.value)));
 
     // Orbit camera controls
@@ -498,6 +543,7 @@
       state.yaw -= (e.clientX - lastX) * 0.01;
       state.pitch = Math.max(0.12, Math.min(1.42, state.pitch + (e.clientY - lastY) * 0.01));
       lastX = e.clientX; lastY = e.clientY;
+      updateHud();
     });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -508,6 +554,8 @@
       else if (e.key === ']') stepModel(1);
       else if (e.key === 'f' || e.key === 'F') factionBtn.click();
       else if (e.key === 'r' || e.key === 'R') rotateBtn.click();
+      else if (e.key === 'g' || e.key === 'G') gameCamBtn.click();
+      else if (e.key === 'b' || e.key === 'B') bgBtn.click();
     });
 
     populateModelSelect();
@@ -600,7 +648,7 @@
       const camZ = Math.cos(state.pitch) * Math.cos(state.yaw) * state.zoom;
 
       Mat4.lookAt(view, [camX, camY, camZ], [0, targetY, 0], [0, 1, 0]);
-      Mat4.perspective(proj, (36 * Math.PI) / 180, w / h, 0.2, 100);
+      Mat4.perspective(proj, (state.fovDeg * Math.PI) / 180, w / h, 0.2, 100);
       Mat4.multiply(viewProj, proj, view);
 
       // Pass 1: Render into Color + NormalDepth FBO
@@ -609,7 +657,11 @@
       gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
-      gl.clearColor(0.11, 0.14, 0.18, 1.0);
+      if (state.studioGrey) {
+        gl.clearColor(0x7d / 255, 0x82 / 255, 0x8a / 255, 1.0);
+      } else {
+        gl.clearColor(0.11, 0.14, 0.18, 1.0);
+      }
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
       gl.useProgram(progScene);

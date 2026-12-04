@@ -22,8 +22,8 @@
 
 ## Locked Architecture & Conventions
 
-- **Coordinate System**: Right-handed Y-up (`X` East, `Y` Up, `Z` South). `TILE_SIZE = 2.0`. Map = `144 × 144` tiles (`288 × 288` world units).
-- **Camera**: ~48° pitch, 45° yaw, 34° FOV classic RTS perspective (`Q`/`E` ±20° yaw nudge, `R` reset, height `22..72`, `far = 300`).
+- **Coordinate System**: Right-handed Y-up (`X` East, `Y` Up, `Z` South). `TILE_SIZE = 2.0`. Map = `192 × 192` tiles (`384 × 384` world units; expanded from `144 × 144` in Living Maps Phase 0–2b).
+- **Camera**: ~48° pitch, 45° yaw, 34° FOV classic RTS perspective (`Q`/`E` ±20° yaw nudge, `R` reset, height `20..102`, `far = 480`).
 - **Art Palette**:
   - Ink outlines: `#111318`
   - Terrain: Terracotta `#c4734d`, Concrete `#9c9b8f`, Asphalt `#4d5662`, Toxic Marsh `#2d5948`, Acid Seep `#72c85c`
@@ -47,6 +47,34 @@
 | REF-G3 | `docs/references/ref_buildings_sheet.png` | 9 building silhouettes on concrete pads | Locked |
 | REF-G4 | `docs/references/ref_hud_vfx.png` | Right-hand comic sidebar HUD & crystal/combat VFX | Locked |
 | REF-G5 | `docs/references/ref_droids_sheet.png` | Enforcer Droid, Purge Droid, and Droid Assembly robotic designs | Locked |
+
+---
+
+## Current Asset Inventory (Verified on Disk)
+
+| Category | Path Pattern | Verified Count | Breakdown & Provenance / Licensing Notes |
+|---|---|---:|---|
+| **Music OST** | `assets/music/*.mp3` | **67** | `44` ambient (incl. `23+` beatless) + `20` battle + `3` cataclysm; pinned by `tests/assetsAndUi.test.js`. Commercial release of Suno compositions requires an active paid plan with downloads inside the monthly allotment. |
+| **Sound Effects (SFX)** | `assets/sfx/*.mp3` | **125** | Core ElevenLabs `eleven_text_to_sound_v3` cues + variations + Wave 1 (`11`) & Wave 2 SFX (`assets/sfx/*.mp3`). Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
+| **Faction Voice Lines** | `assets/sfx/voices/<faction>/*.mp3` | **190** | `32` tactical cues + `6` `_v2` takes × `5` factions (`ironbloom`, `glassbone`, `chitin`, `aurelia`, `rustborn`); pinned by `tests/assetsAndUi.test.js`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
+
+---
+
+## Wave 7 Reference Sheet Registry & Provenance Log
+
+Shared template: neutral `#7d828a` studio-grey background, 48° hero pitch (`45°` yaw, `34°` FOV), 3 elevations at uniform scale, 5 swatches derived from `src/assets/palette.ts`, and emissive/beacon call-outs. Night variants edit lighting only with fixed geometry.
+
+| ID | Family | Day & Night Sheet Paths | Tool / Model | Date | Prompt Summary |
+|---|---|---|---|---|---|
+| `W7-01` | Energy & Signal | `docs/references/ref_w7_energy_signal_day.png`<br>`docs/references/ref_w7_energy_signal_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: substation yard, heliostat receiver tower, relay mast, wind turbine, battery bank, geothermal wellhead (daylit & cold-flood / red-beacon night lighting edit). |
+| `W7-02` | Extraction & Process | `docs/references/ref_w7_extraction_process_day.png`<br>`docs/references/ref_w7_extraction_process_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: refinery column cluster, spherical tank, pump house, pipeline straight/elbow/expansion loop, quarry crusher, conveyor run, mine headframe, outfall weir (day & flare/valve-lit night). |
+| `W7-03` | Logistics & Waste | `docs/references/ref_w7_logistics_waste_day.png`<br>`docs/references/ref_w7_logistics_waste_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: gantry crane, container stack, magnet crane, scrap piles (S/M/L), crushed-car stack, landfill mound, drone charging pad (day & high-mast / pad-ring night). |
+| `W7-04` | Ruins & Megastructure | `docs/references/ref_w7_ruins_megastructure_day.png`<br>`docs/references/ref_w7_ruins_megastructure_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: megastructure rib, collapsed span, fallen deck slab, dam segment, dead billboard frame, sign boneyard heap, ruined wall corner, broken pylon (day & sparse surviving-strip night). |
+| `W7-05` | Settlement | `docs/references/ref_w7_settlement_day.png`<br>`docs/references/ref_w7_settlement_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: shanty huts (2 forms), market stall, string-light pole, frontier greenhouse tunnel, water collector, brazier, shrine gate (day & warm window / string-light night). |
+| `W7-06` | Border & Security | `docs/references/ref_w7_border_security_day.png`<br>`docs/references/ref_w7_border_security_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: wall segment, watchtower with searchlight, barrier arm, chevron post row, tank traps (day & searchlight/strobe night). |
+| `W7-07` | Crossing Hardware | `docs/references/ref_w7_crossing_hardware_day.png`<br>`docs/references/ref_w7_crossing_hardware_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: viaduct pier & deck, roofed tunnel portal, causeway culvert, interchange ramp, reflector posts (day & deck-lamp / portal-spill night). |
+| `W7-08` | Natural Variety | `docs/references/ref_w7_natural_variety_day.png`<br>`docs/references/ref_w7_natural_variety_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: dead tree, stump cluster, boulder field, rock spire, reed bed, dry grass tuft, thorn scrub, marsh fungus (day & cool moonlight / bioluminescent night). |
+| `W7-09` | Ground Clutter | `docs/references/ref_w7_ground_clutter_day.png`<br>`docs/references/ref_w7_ground_clutter_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: barrel cluster, tyre stack, cone row, cable spool, pallet stack, tarped cargo (day & barrel-fire / reflector night). |
 
 ---
 
@@ -162,10 +190,13 @@
 
 ## How to Run
 ```bash
-node tools/serve.mjs
-# Open http://127.0.0.1:4173/ (or http://127.0.0.1:4173/tools/mesh-preview.html for 3D Mesh Lab)
+npm run dev
+# Game:     http://localhost:5173/
+# Mesh Lab: http://localhost:5173/tools/mesh-preview.html
 ```
-Verify headless simulation anytime:
+Verify full TypeScript, lint, format, GLSL shaders, Vitest suites, and production build anytime:
 ```bash
-node tools/verify-sim.mjs
+npm run verify:all
+# Or run simulation/asset Vitest suites directly:
+npm run test
 ```

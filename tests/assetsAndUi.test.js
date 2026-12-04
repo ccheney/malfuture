@@ -231,8 +231,8 @@ test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and de
   assert.ok(countModelVerts(lib.debris.unitWreck) > 0);
 });
 
-// 35 (Test #37). Tactical Radar Alert Pings, 32 ElevenLabs Voice Cues (190 MP3s) & OST True Shuffle
-test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and 42-track OST true Fisher-Yates shuffle', () => {
+// 35 (Test #37). Tactical Radar Alert Pings, 32 ElevenLabs Voice Cues (190 MP3s) & 67-Track OST True Shuffle
+test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and 67-track OST true Fisher-Yates shuffle', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   sim.drainAudioEvents(); // flush init events
 
