@@ -16,7 +16,14 @@ import {
   getDefDesc,
 } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
-import { SOUNDTRACK_CATALOG, MusicEngine, THEME_MUSIC_PACKS, DISCOVERY_STINGERS } from '../src/engine/music.js';
+import {
+  SOUNDTRACK_CATALOG,
+  MusicEngine,
+  THEME_MUSIC_PACKS,
+  DISCOVERY_STINGERS,
+  MAP_INTRO_STINGERS,
+  resolveIntroStinger,
+} from '../src/engine/music.js';
 import { VOICE_CUES } from '../src/engine/audio.js';
 import { buildCpuModels, getBuildingModel, getUnitModel } from '../src/assets/models.js';
 import { VALID_FACTIONS } from '../src/net/netSync.js';
@@ -3745,4 +3752,76 @@ test('Phase 5 (#99): minimap draws canonical seeded place names strictly on expl
   assert.ok(aiDesc);
   assert.equal(aiDesc.title, scenicSite.name, 'AI lore override must preserve canonical site.name');
   assert.equal(aiDesc.benefit, 'Neon freight drones idle beside the bay.');
+});
+
+test('Phase 6 (#106): all 21 map intro stingers exist on disk (>50 KB), match each map ambient track BPM, and MusicEngine handles headless playback/stop', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const presetMapIds = Object.keys(SOUNDTRACK_CATALOG.maps);
+  assert.equal(presetMapIds.length, 21, 'Expected 21 preset maps in SOUNDTRACK_CATALOG.maps');
+
+  for (const mapId of presetMapIds) {
+    const spec = MAP_INTRO_STINGERS[mapId];
+    assert.ok(spec, `Missing MAP_INTRO_STINGERS entry for preset map "${mapId}"`);
+    assert.equal(spec.mapId, mapId);
+    const ambId = SOUNDTRACK_CATALOG.maps[mapId].ambient;
+    assert.equal(spec.ambientTrack, ambId, `${mapId}: intro stinger ambientTrack mismatch`);
+    const ambBpm = SOUNDTRACK_CATALOG.tracks[ambId]?.bpm;
+    assert.equal(
+      spec.bpm,
+      ambBpm,
+      `${mapId}: intro stinger BPM (${spec.bpm}) must match ambient track ${ambId} (${ambBpm})`
+    );
+    assert.ok(spec.key.length > 0, `${mapId}: intro stinger key required`);
+
+    const rel = spec.url.replace(/^\.\//, '');
+    const abs = path.join(rootDir, rel);
+    assert.ok(fs.existsSync(abs), `Missing intro stinger MP3 on disk: ${rel}`);
+    const stat = fs.statSync(abs);
+    assert.ok(stat.size > 50_000, `Intro stinger ${rel} too small (${stat.size} bytes)`);
+  }
+
+  // Procedural theme fallback resolves cleanly
+  assert.equal(resolveIntroStinger('procedural', 'neon_pulse').mapId, 'blackout_megaplex');
+  assert.equal(resolveIntroStinger('procedural', 'toxic_drift').mapId, 'slag_delta');
+  assert.equal(resolveIntroStinger('procedural', 'reactor_surge').mapId, 'caldera');
+  assert.equal(resolveIntroStinger('procedural', 'frontier_rust').mapId, 'rustbasin');
+
+  // MusicEngine playback / stop safety via mock Audio
+  const prevAudio = globalThis.Audio;
+  const createdAudio = [];
+  globalThis.Audio = class MockIntroAudio {
+    constructor() {
+      this.src = '';
+      this.preload = '';
+      this.loop = false;
+      this.volume = 1;
+      this.currentTime = 0;
+      this.paused = true;
+      this.dataset = {};
+      createdAudio.push(this);
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    load() {}
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+  };
+  try {
+    const engine = new MusicEngine();
+    engine.unlock();
+    assert.equal(engine.playIntroStinger('blackout_megaplex'), true);
+    const stingerEl = createdAudio.find((a) => String(a.src).includes('intro-blackout_megaplex.mp3'));
+    assert.ok(stingerEl, 'Expected intro stinger element playing intro-blackout_megaplex.mp3');
+    assert.equal(stingerEl.paused, false);
+    engine.stopIntroStinger();
+    assert.equal(stingerEl.paused, true);
+    assert.equal(stingerEl.currentTime, 0);
+  } finally {
+    globalThis.Audio = prevAudio;
+  }
 });

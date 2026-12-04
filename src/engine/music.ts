@@ -72,6 +72,16 @@ export interface DiscoveryStingerSpec {
   kitIds: readonly string[];
 }
 
+export interface MapIntroStingerSpec {
+  id: string;
+  mapId: string;
+  title: string;
+  url: string;
+  bpm: number;
+  key: string;
+  ambientTrack: string;
+}
+
 export interface PlayTrackOptions {
   manual?: boolean;
   immediate?: boolean;
@@ -1032,6 +1042,218 @@ export function resolveDiscoveryStinger(kitId: string): DiscoveryStingerSpec | n
   }
   return null;
 }
+
+/**
+ * Twenty-one 8-second Suno Platinum match-intro stingers matched to each preset map's ambient BPM & key (#106).
+ */
+export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> = {
+  rustbasin: {
+    id: 'intro-rustbasin',
+    mapId: 'rustbasin',
+    title: 'Rustbasin Intro Stinger',
+    url: './assets/music/stingers/intro-rustbasin.mp3',
+    bpm: 96,
+    key: 'Dm',
+    ambientTrack: 'rustbasin-drift',
+  },
+  bridgehead: {
+    id: 'intro-bridgehead',
+    mapId: 'bridgehead',
+    title: 'Bridgehead Intro Stinger',
+    url: './assets/music/stingers/intro-bridgehead.mp3',
+    bpm: 76,
+    key: 'Cm',
+    ambientTrack: 'neon-underpass',
+  },
+  caldera: {
+    id: 'intro-caldera',
+    mapId: 'caldera',
+    title: 'Caldera Intro Stinger',
+    url: './assets/music/stingers/intro-caldera.mp3',
+    bpm: 106,
+    key: 'Gm',
+    ambientTrack: 'voltaic-bloom',
+  },
+  triad_foundry: {
+    id: 'intro-triad_foundry',
+    mapId: 'triad_foundry',
+    title: 'Triad Foundry Intro Stinger',
+    url: './assets/music/stingers/intro-triad_foundry.mp3',
+    bpm: 90,
+    key: 'C#m',
+    ambientTrack: 'sublevel-haze',
+  },
+  hex_crossing: {
+    id: 'intro-hex_crossing',
+    mapId: 'hex_crossing',
+    title: 'Hex Crossing Intro Stinger',
+    url: './assets/music/stingers/intro-hex_crossing.mp3',
+    bpm: 94,
+    key: 'Em',
+    ambientTrack: 'amber-relay',
+  },
+  slag_delta: {
+    id: 'intro-slag_delta',
+    mapId: 'slag_delta',
+    title: 'Slag Delta Intro Stinger',
+    url: './assets/music/stingers/intro-slag_delta.mp3',
+    bpm: 86,
+    key: 'Fm',
+    ambientTrack: 'slag-rain',
+  },
+  quadrant_megaplex: {
+    id: 'intro-quadrant_megaplex',
+    mapId: 'quadrant_megaplex',
+    title: 'Quadrant Megaplex Intro Stinger',
+    url: './assets/music/stingers/intro-quadrant_megaplex.mp3',
+    bpm: 76,
+    key: 'Cm',
+    ambientTrack: 'neon-underpass',
+  },
+  fourway_overpass: {
+    id: 'intro-fourway_overpass',
+    mapId: 'fourway_overpass',
+    title: 'Fourway Overpass Intro Stinger',
+    url: './assets/music/stingers/intro-fourway_overpass.mp3',
+    bpm: 88,
+    key: 'Em',
+    ambientTrack: 'chrome-horizon',
+  },
+  vitrix_basin: {
+    id: 'intro-vitrix_basin',
+    mapId: 'vitrix_basin',
+    title: 'Vitrix Basin Intro Stinger',
+    url: './assets/music/stingers/intro-vitrix_basin.mp3',
+    bpm: 80,
+    key: 'Gm',
+    ambientTrack: 'vitrix-nocturne',
+  },
+  six_sector_ring: {
+    id: 'intro-six_sector_ring',
+    mapId: 'six_sector_ring',
+    title: 'Six Sector Ring Intro Stinger',
+    url: './assets/music/stingers/intro-six_sector_ring.mp3',
+    bpm: 74,
+    key: 'Am',
+    ambientTrack: 'dust-orbit',
+  },
+  spire_citadel_hex: {
+    id: 'intro-spire_citadel_hex',
+    mapId: 'spire_citadel_hex',
+    title: 'Spire Citadel Hex Intro Stinger',
+    url: './assets/music/stingers/intro-spire_citadel_hex.mp3',
+    bpm: 78,
+    key: 'F#m',
+    ambientTrack: 'ghost-frequency',
+  },
+  grand_causeway: {
+    id: 'intro-grand_causeway',
+    mapId: 'grand_causeway',
+    title: 'Grand Causeway Intro Stinger',
+    url: './assets/music/stingers/intro-grand_causeway.mp3',
+    bpm: 86,
+    key: 'Fm',
+    ambientTrack: 'slag-rain',
+  },
+  orbital_graveyard: {
+    id: 'intro-orbital_graveyard',
+    mapId: 'orbital_graveyard',
+    title: 'Orbital Graveyard Intro Stinger',
+    url: './assets/music/stingers/intro-orbital_graveyard.mp3',
+    bpm: 74,
+    key: 'Dm',
+    ambientTrack: 'dust-orbit',
+  },
+  maglev_ringline: {
+    id: 'intro-maglev_ringline',
+    mapId: 'maglev_ringline',
+    title: 'Maglev Ringline Intro Stinger',
+    url: './assets/music/stingers/intro-maglev_ringline.mp3',
+    bpm: 76,
+    key: 'Cm',
+    ambientTrack: 'neon-underpass',
+  },
+  shattered_causeway: {
+    id: 'intro-shattered_causeway',
+    mapId: 'shattered_causeway',
+    title: 'Shattered Causeway Intro Stinger',
+    url: './assets/music/stingers/intro-shattered_causeway.mp3',
+    bpm: 88,
+    key: 'Em',
+    ambientTrack: 'chrome-horizon',
+  },
+  resonator_spire: {
+    id: 'intro-resonator_spire',
+    mapId: 'resonator_spire',
+    title: 'Resonator Spire Intro Stinger',
+    url: './assets/music/stingers/intro-resonator_spire.mp3',
+    bpm: 78,
+    key: 'F#m',
+    ambientTrack: 'ghost-frequency',
+  },
+  blackout_megaplex: {
+    id: 'intro-blackout_megaplex',
+    mapId: 'blackout_megaplex',
+    title: 'Blackout Megaplex Intro Stinger',
+    url: './assets/music/stingers/intro-blackout_megaplex.mp3',
+    bpm: 80,
+    key: 'Cm',
+    ambientTrack: 'vitrix-nocturne',
+  },
+  sunken_harbor: {
+    id: 'intro-sunken_harbor',
+    mapId: 'sunken_harbor',
+    title: 'Sunken Harbor Intro Stinger',
+    url: './assets/music/stingers/intro-sunken_harbor.mp3',
+    bpm: 86,
+    key: 'Fm',
+    ambientTrack: 'slag-rain',
+  },
+  terrace_mesa: {
+    id: 'intro-terrace_mesa',
+    mapId: 'terrace_mesa',
+    title: 'Terrace Mesa Intro Stinger',
+    url: './assets/music/stingers/intro-terrace_mesa.mp3',
+    bpm: 74,
+    key: 'Am',
+    ambientTrack: 'dust-orbit',
+  },
+  neon_undercity: {
+    id: 'intro-neon_undercity',
+    mapId: 'neon_undercity',
+    title: 'Neon Undercity Intro Stinger',
+    url: './assets/music/stingers/intro-neon_undercity.mp3',
+    bpm: 76,
+    key: 'Cm',
+    ambientTrack: 'neon-underpass',
+  },
+  nomad_badlands: {
+    id: 'intro-nomad_badlands',
+    mapId: 'nomad_badlands',
+    title: 'Nomad Badlands Intro Stinger',
+    url: './assets/music/stingers/intro-nomad_badlands.mp3',
+    bpm: 96,
+    key: 'Dm',
+    ambientTrack: 'rustbasin-drift',
+  },
+};
+
+export function resolveIntroStinger(mapId?: string, themeMusic?: string): MapIntroStingerSpec {
+  if (mapId && MAP_INTRO_STINGERS[mapId]) {
+    return MAP_INTRO_STINGERS[mapId];
+  }
+  const key = (themeMusic || '').toLowerCase();
+  if (key.includes('megacity') || key.includes('blackout') || key.includes('neon') || key.includes('ringline')) {
+    return MAP_INTRO_STINGERS.blackout_megaplex;
+  }
+  if (key.includes('acid') || key.includes('harbor') || key.includes('sunken') || key.includes('toxic')) {
+    return MAP_INTRO_STINGERS.slag_delta;
+  }
+  if (key.includes('voltaic') || key.includes('reactor') || key.includes('smelter') || key.includes('citadel')) {
+    return MAP_INTRO_STINGERS.caldera;
+  }
+  return MAP_INTRO_STINGERS.rustbasin;
+}
 const MAX_RECENT_PER_MOOD = 6;
 let _memoryRecentTracks: string[] = [];
 
@@ -1054,6 +1276,7 @@ export class MusicEngine {
   calmSec: number;
   private _discoveredStingers: Set<string>;
   private _stingerEl: HTMLAudioElement | null;
+  private _introStingerEl: HTMLAudioElement | null;
   private _shuffleBag: string[];
   private _allTracksBag: string[];
   private _allTracksIndex: number;
@@ -1105,6 +1328,7 @@ export class MusicEngine {
     this.calmSec = 0;
     this._discoveredStingers = new Set();
     this._stingerEl = null;
+    this._introStingerEl = null;
 
     this._shuffleBag = [];
     this._allTracksBag = [];
@@ -2111,5 +2335,42 @@ export class MusicEngine {
 
   getDiscoveredStingers(): string[] {
     return DISCOVERY_STINGERS.map((s) => s.id).filter((id) => this._discoveredStingers.has(id));
+  }
+
+  /**
+   * Play the 8-second map-matched intro stinger during the staged match opening (#106),
+   * softening the ambient pad beneath the cue so music opens into the ambient track at hand-over.
+   */
+  playIntroStinger(mapId?: string, themeMusic?: string): boolean {
+    const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
+    if (!this.unlocked || this.isEffectivelyMuted()) return false;
+    this.setVoiceDucking(true, { factor: 0.28, holdMs: 4200, attackSec: 0.08, releaseSec: 0.7 });
+    try {
+      if (typeof Audio !== 'undefined') {
+        const audio = this._introStingerEl ?? new Audio();
+        this._introStingerEl = audio;
+        audio.src = spec.url;
+        audio.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.92));
+        audio.currentTime = 0;
+        const p = audio.play?.();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+        return true;
+      }
+    } catch {
+      // Headless / restricted Audio environment
+    }
+    return false;
+  }
+
+  stopIntroStinger(): void {
+    try {
+      if (this._introStingerEl) {
+        this._introStingerEl.pause?.();
+        this._introStingerEl.currentTime = 0;
+      }
+    } catch {
+      // Ignore headless Audio cleanup errors
+    }
+    this.setVoiceDucking(false, { releaseSec: 0.45 });
   }
 }
