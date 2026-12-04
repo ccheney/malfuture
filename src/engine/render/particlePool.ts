@@ -6,6 +6,7 @@
 import { clamp, lerp } from '../math.js';
 import {
   MAX_PARTICLES,
+  isDeadPropColorStyle,
   type CameraLike,
   type PooledParticle,
   type RenderSimulationLike,
@@ -333,7 +334,7 @@ export const particlePoolMethods = {
 
         for (let i = 0; i < sProps.length && ambientEmitted < 5; i += pStride) {
           const p = sProps[i];
-          if (!p || p.state === 'destroyed') continue;
+          if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
           const pt = p.type;
           const isFlare = pt === 'industrialFlareStack';
           const isSteam = pt === 'steamVentGrate';

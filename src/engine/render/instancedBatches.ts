@@ -6,8 +6,10 @@
 
 import { TILE_SIZE, clamp } from '../math.js';
 import {
+  DEAD_COLOR_STYLE,
   MAX_CRYSTAL_INSTANCES,
   isCityBuildingProp,
+  isDeadPropColorStyle,
   encodeObjectId,
   type CameraLike,
   type CullBounds,
@@ -21,6 +23,8 @@ import {
   type RendererContext,
   type UploadedMeshLike,
 } from './programsAndBuffers.js';
+
+export { DEAD_COLOR_STYLE, isDeadPropColorStyle };
 
 interface DebrisPackItem {
   id?: number;
@@ -524,12 +528,21 @@ export const instancedBatchesMethods = {
           const wz = p.z ?? 0;
           const sc = p.state === 'destroyed' ? 0.0 : (p.scale ?? 1.0) * scaleMult;
           const yaw = p.yaw ?? 0;
-          if (data[o] !== wx || data[o + 1] !== wy || data[o + 2] !== wz || data[o + 3] !== sc || data[o + 4] !== yaw) {
+          const styleIdx = p.colorStyle !== undefined && Number.isFinite(p.colorStyle) ? p.colorStyle : -1.0;
+          if (
+            data[o] !== wx ||
+            data[o + 1] !== wy ||
+            data[o + 2] !== wz ||
+            data[o + 3] !== sc ||
+            data[o + 4] !== yaw ||
+            data[o + 6] !== styleIdx
+          ) {
             data[o] = wx;
             data[o + 1] = wy;
             data[o + 2] = wz;
             data[o + 3] = sc;
             data[o + 4] = yaw;
+            data[o + 6] = styleIdx;
             dirty = true;
           }
         }

@@ -14,9 +14,11 @@ import {
   WAVE6_LIGHT_EMITTERS,
   WAVE7_LIGHT_EMITTERS,
   getFactionColors,
+  isDeadPropColorStyle,
   type CameraLike,
   type FactionColorSet,
   type ProgramLike,
+  type PropInstanceLike,
   type RenderEntityData,
   type RenderFogLike,
   type RenderSimulationLike,
@@ -75,6 +77,15 @@ const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
   ramenArcade: { r: 1.0, g: 0.62, b: 0.25, rad: 11.0, y: 1.8, intensity: 0.8 },
   transitArcade: { r: 0.35, g: 0.88, b: 1.0, rad: 11.5, y: 2.0, intensity: 0.76 },
 };
+
+/**
+ * Resolve the point-light emitter spec for a static map prop, suppressing destroyed props
+ * and dead-style (DEAD_COLOR_STYLE === 10) abandoned props.
+ */
+export function resolveStaticPropPointLight(prop: PropInstanceLike | null | undefined): CityLightSpec | null {
+  if (!prop || prop.state === 'destroyed' || isDeadPropColorStyle(prop.colorStyle)) return null;
+  return PROP_LIGHT_EMITTERS[prop.type] ?? null;
+}
 
 /**
  * Register or override static prop point-light emitter specs (extensible for Wave 6+ props).
@@ -548,8 +559,7 @@ export const lightingMethods = {
     const pStride = Math.max(1, Math.floor(sProps.length / 420));
     for (let i = 0; i < sProps.length && cityPropLights.length < 48; i += pStride) {
       const p = sProps[i];
-      if (!p || p.state === 'destroyed') continue;
-      const spec = PROP_LIGHT_EMITTERS[p.type];
+      const spec = resolveStaticPropPointLight(p);
       if (!spec) continue;
       const px = p.x ?? 0;
       const pz = p.z ?? 0;

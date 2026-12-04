@@ -15,6 +15,7 @@ import { getAtlasSlotUv, getHqSlotIndex, SIGNAGE_SLOTS_BY_KIND } from '../htmlSi
 import {
   getFactionColors,
   isCityBuildingProp,
+  isDeadPropColorStyle,
   type CameraLike,
   type CullBounds,
   type DynamicBufferLike,
@@ -484,7 +485,7 @@ export function collectVisibleSignageQuads({
     isExpansionEntity: boolean,
     infCache: Map<PropInstanceLike, RgbTuple | null> | null
   ): void => {
-    if (!p || p.state === 'destroyed') return;
+    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) return;
     if (p.hp !== undefined && p.hp <= 0) return;
 
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
