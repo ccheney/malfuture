@@ -412,6 +412,12 @@ body.in-lobby #app > *:not(#game-canvas) {
   padding: 0 32px 24px;
 }
 
+.boot-footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .boot-hint {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 10px;
@@ -419,6 +425,34 @@ body.in-lobby #app > *:not(#game-canvas) {
   letter-spacing: 0.12em;
   color: rgba(156, 178, 201, 0.72);
   text-transform: uppercase;
+}
+
+.boot-footer-sep {
+  font-size: 10px;
+  color: rgba(156, 178, 201, 0.36);
+  user-select: none;
+}
+
+.boot-github-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: rgba(156, 178, 201, 0.58);
+  transition: color 140ms ease, transform 140ms ease;
+}
+
+.boot-github-link:hover {
+  color: #dce8f5;
+  transform: translateY(-1px);
+}
+
+.boot-github-link:focus-visible {
+  color: #dce8f5;
+  outline: 2px solid #2cf6ff;
+  outline-offset: 2px;
 }
 
 .boot-audio-btn {

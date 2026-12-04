@@ -163,6 +163,7 @@ export class BootSplashController {
 
     this._onRootPointerDown = (e: PointerEvent) => {
       if (this._dismissed) return;
+      if (e.target instanceof Element && e.target.closest('a')) return;
       if (this.audioBtn && e.target instanceof Node && this.audioBtn.contains(e.target)) return;
       this._unlockMusic();
     };
@@ -188,6 +189,7 @@ export class BootSplashController {
 
     this._onKeyDown = (e: KeyboardEvent) => {
       if (!this._readyToStart || this._dismissed || this._dismissing) return;
+      if (e.target instanceof Element && e.target.closest('a')) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         this._triggerStart();
