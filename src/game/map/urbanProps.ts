@@ -43,6 +43,11 @@ export interface PopulatePropsOptions {
   }) => void;
 }
 
+export interface PopulatePropsResult {
+  placementAttempts: number;
+  propsPlaced: number;
+}
+
 interface DistrictTileBucket {
   coreTiles: Array<[number, number]>;
   allTiles: Array<[number, number]>;
@@ -54,7 +59,7 @@ export function populateRichProps(
   usedCrystals: Set<number>,
   rng: SeededRNG,
   propOpts: PopulatePropsOptions = {}
-): void {
+): PopulatePropsResult {
   const { biomes, walkGrid, spawns, salvageNodes, props } = map;
   const densityMult = propOpts.densityMult ?? 0.8;
   const allowSparseDry = !!propOpts.allowSparseDry;
@@ -64,6 +69,7 @@ export function populateRichProps(
   const occupied = new Set<number>();
   const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
   const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  let placementAttempts = 0;
 
   // Reserve crystal rings (1-tile hard keepout + 2-tile tall-building clearance) and Seep Mother Node rings
   const initialCrystals = map.initialCrystals || [];
@@ -182,6 +188,7 @@ export function populateRichProps(
     allowSeep = false,
     allowNearCrystal = false
   ): boolean => {
+    placementAttempts++;
     if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
     const idx = tz * MAP_SIZE + tx;
     if (occupied.has(idx)) return false;
@@ -782,6 +789,7 @@ export function populateRichProps(
     });
   }
   // Cohesive Wave 6 Frontier Diorama Vignettes, Highway/Bridge/Tunnel/Portal Dressing & Expansion Framing
+  const vignetteStats = { placementAttempts: 0 };
   const vignetteCtx: VignettePlacementContext = {
     map,
     rng,
@@ -791,6 +799,7 @@ export function populateRichProps(
     crystalBuildingClearance,
     districtTileIndex,
     maxPropCap,
+    stats: vignetteStats,
     farEnough,
     registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
       if (props.length >= maxPropCap) return null;
@@ -803,6 +812,7 @@ export function populateRichProps(
   populateHighwayAndBridgeDressing(vignetteCtx);
   activeStage = 'expansion_frame';
   frameExpansionFeatures(vignetteCtx);
+  placementAttempts += vignetteStats.placementAttempts;
 
   // Frontier utility & tactical outposts clustered around flat concrete pads (never placed singly, #29)
   activeStage = 'frontier_outpost';
@@ -839,6 +849,7 @@ export function populateRichProps(
   ];
 
   const isPadSiteClear = (cx: number, cz: number): { flatH: number } | null => {
+    placementAttempts++;
     if (cx < 5 || cx >= MAP_SIZE - 5 || cz < 5 || cz >= MAP_SIZE - 5) return null;
     if (minDistToSpawns(cx, cz, spawns) < 22) return null;
     for (let i = 0; i < salvageNodes.length; i++) {
@@ -1052,4 +1063,9 @@ export function populateRichProps(
     }
     props.length = writeIdx;
   }
+
+  return {
+    placementAttempts,
+    propsPlaced: props.length,
+  };
 }

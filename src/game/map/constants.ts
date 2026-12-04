@@ -315,6 +315,13 @@ export interface ProceduralConfigSummary {
   roadTopology?: string;
 }
 
+export interface MapGenerationMetrics {
+  generationMs: number;
+  routerNodeExpansions: number;
+  placementAttempts: number;
+  propsPlaced: number;
+}
+
 export interface MapDataFields {
   mapgenVersion?: number;
   id: string;
@@ -367,6 +374,7 @@ export interface MapDataFields {
   ambientEmitters?: AmbientEmitterAnchor[];
   catenaryLinks?: CatenaryLink[];
   vignettes?: MapVignetteAnchor[];
+  generationMetrics?: MapGenerationMetrics;
   _baseCornerR?: Float32Array;
   _baseCornerG?: Float32Array;
   _baseCornerB?: Float32Array;

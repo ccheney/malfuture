@@ -53,6 +53,7 @@ import { attachExpansionFeatures } from './expansionFeatures.js';
 import { populateRichProps } from './urbanProps.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
+  const genStartMs = typeof performance !== 'undefined' ? performance.now() : 0;
   const players = [2, 3, 4, 6].includes(Number(procOpts.players)) ? Number(procOpts.players) : 2;
   const theme =
     procOpts.theme && ['megacity', 'wasteland', 'acid_marsh', 'voltaic_caldera'].includes(procOpts.theme)
@@ -836,12 +837,19 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     autoBridges: highwayPlan.autoBridges,
   });
 
-  if (!previewOnly) {
-    populateRichProps(map, used, rng, {
-      densityMult,
-      allowSparseDry: waterLevel === 'dry',
-    });
-  }
+  const propStats = previewOnly
+    ? { placementAttempts: 0, propsPlaced: 0 }
+    : populateRichProps(map, used, rng, {
+        densityMult,
+        allowSparseDry: waterLevel === 'dry',
+      });
+  const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);
+  map.generationMetrics = {
+    generationMs: Math.round(generationMs * 1000) / 1000,
+    routerNodeExpansions: highwayPlan.routerNodeExpansions,
+    placementAttempts: propStats.placementAttempts,
+    propsPlaced: map.props.length,
+  };
 
   return map;
 }

@@ -38,6 +38,7 @@ export interface VignettePlacementContext {
   crystalBuildingClearance: Uint8Array;
   districtTileIndex: Int16Array;
   maxPropCap: number;
+  stats?: { placementAttempts: number };
   farEnough: (type: string | null, tx: number, tz: number, minDist: number) => boolean;
   registerProp: (
     type: string,
@@ -164,6 +165,7 @@ export function canPlaceOnSurface(
   surface: PlacementSurface,
   options: { minSpawnDist?: number; allowNearDistrict?: boolean; allowNearBridge?: boolean } = {}
 ): boolean {
+  if (ctx.stats) ctx.stats.placementAttempts++;
   const { map, occupied, usedCrystals, crystalBuildingClearance } = ctx;
   if (map.props.length >= ctx.maxPropCap) return false;
   if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
