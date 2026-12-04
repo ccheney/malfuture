@@ -80,7 +80,9 @@ export function populateRichProps(
   const initialPropCount = props.length;
   for (let i = 0; i < initialPropCount; i++) {
     const t = map.worldToTile(props[i].x, props[i].z);
-    occupied.add(t.tz * MAP_SIZE + t.tx);
+    const pIdx = t.tz * MAP_SIZE + t.tx;
+    occupied.add(pIdx);
+    propTileMap[pIdx] = 1;
   }
   if (Array.isArray(map.sceneSites)) {
     for (let i = 0; i < map.sceneSites.length; i++) {

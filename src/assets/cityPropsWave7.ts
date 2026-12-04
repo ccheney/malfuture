@@ -57,6 +57,15 @@ import {
   RUINS_MEGASTRUCTURE_PASSABLE_PROP_TYPES,
   RUINS_MEGASTRUCTURE_PROP_STATS,
 } from './wave7/ruinsMegastructure.js';
+import {
+  buildCrossingHardwareProps,
+  CROSSING_HARDWARE_COLORED_PROP_TYPES,
+  CROSSING_HARDWARE_LIGHT_EMITTERS,
+  CROSSING_HARDWARE_NON_BUILDING_PROP_TYPES,
+  CROSSING_HARDWARE_NON_SHADOW_PROP_TYPES,
+  CROSSING_HARDWARE_PASSABLE_PROP_TYPES,
+  CROSSING_HARDWARE_PROP_STATS,
+} from './wave7/crossingHardware.js';
 
 export interface Wave7CityPropStat extends CityPropStat {
   passable?: boolean;
@@ -84,6 +93,7 @@ export const WAVE7_PASSABLE_PROP_TYPES = new Set<string>([
   ...EXTRACTION_PROCESS_PASSABLE_PROP_TYPES,
   ...LOGISTICS_WASTE_PASSABLE_PROP_TYPES,
   ...RUINS_MEGASTRUCTURE_PASSABLE_PROP_TYPES,
+  ...CROSSING_HARDWARE_PASSABLE_PROP_TYPES,
 ]);
 
 export const WAVE7_NON_SHADOW_PROPS = new Set<string>([
@@ -92,6 +102,7 @@ export const WAVE7_NON_SHADOW_PROPS = new Set<string>([
   ...EXTRACTION_PROCESS_NON_SHADOW_PROP_TYPES,
   ...LOGISTICS_WASTE_NON_SHADOW_PROP_TYPES,
   ...RUINS_MEGASTRUCTURE_NON_SHADOW_PROP_TYPES,
+  ...CROSSING_HARDWARE_NON_SHADOW_PROP_TYPES,
 ]);
 export const WAVE7_NON_SHADOW_PROP_TYPES = WAVE7_NON_SHADOW_PROPS;
 
@@ -105,6 +116,7 @@ export const WAVE7_NON_BUILDING_PROP_TYPES = new Set<string>([
   ...EXTRACTION_PROCESS_NON_BUILDING_PROP_TYPES,
   ...LOGISTICS_WASTE_NON_BUILDING_PROP_TYPES,
   ...RUINS_MEGASTRUCTURE_NON_BUILDING_PROP_TYPES,
+  ...CROSSING_HARDWARE_NON_BUILDING_PROP_TYPES,
 ]);
 
 export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
@@ -119,6 +131,7 @@ export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
   // 5. Settlement (#72)
   // 6. Border & Security (#73)
   // 7. Crossing Hardware (#71)
+  ...CROSSING_HARDWARE_PROP_STATS,
   // 8. Natural Variety (#74)
   // 9. Ground Clutter (#75)
   barrelCluster: { hp: 85, radius: 0.9, footprint: 1, explosive: true, kind: 'urban', nonBuilding: true },
@@ -129,6 +142,7 @@ export const WAVE7_COLORED_PROP_TYPES: string[] = [
   ...EXTRACTION_PROCESS_RECOLORABLE_PROP_TYPES,
   ...LOGISTICS_WASTE_RECOLORABLE_PROP_TYPES,
   ...RUINS_MEGASTRUCTURE_COLORED_PROP_TYPES,
+  ...CROSSING_HARDWARE_COLORED_PROP_TYPES,
 ];
 export const WAVE7_RECOLORABLE_PROP_TYPES = WAVE7_COLORED_PROP_TYPES;
 
@@ -137,6 +151,7 @@ export const WAVE7_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
   ...EXTRACTION_PROCESS_LIGHT_EMITTERS,
   ...LOGISTICS_WASTE_LIGHT_EMITTERS,
   ...RUINS_MEGASTRUCTURE_LIGHT_EMITTERS,
+  ...CROSSING_HARDWARE_LIGHT_EMITTERS,
 };
 export const WAVE7_PROP_LIGHT_SPECS = WAVE7_LIGHT_EMITTERS;
 
@@ -187,6 +202,7 @@ export function buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
     ...buildExtractionProcessProps({ MeshBuilder, M, makePart, makeModel }),
     ...buildLogisticsWasteProps({ MeshBuilder, M, makePart, makeModel }),
     ...buildRuinsMegastructureProps({ MeshBuilder, M, makePart, makeModel }),
+    ...buildCrossingHardwareProps({ MeshBuilder, M, makePart, makeModel }),
     barrelCluster: wrap('barrelCluster', barrelCluster),
   };
 }

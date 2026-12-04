@@ -1705,7 +1705,7 @@ export function composeSceneKits(
 
         for (const step of [0, 1, -1, 2, -2]) {
           if (
-            placeTunnelPart('tunnelPortalArch', tun.ax + tfx * step, tun.az + tfz * step, 'asphalt_overhead', tun.yaw)
+            placeTunnelPart('roofedTunnelPortal', tun.ax + tfx * step, tun.az + tfz * step, 'asphalt_overhead', tun.yaw)
           ) {
             break;
           }
@@ -1713,7 +1713,7 @@ export function composeSceneKits(
         for (const step of [0, -1, 1, -2, 2]) {
           if (
             placeTunnelPart(
-              'tunnelPortalArch',
+              'roofedTunnelPortal',
               tun.bx + tfx * step,
               tun.bz + tfz * step,
               'asphalt_overhead',

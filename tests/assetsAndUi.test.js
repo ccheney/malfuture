@@ -3209,3 +3209,72 @@ test('Wave 7 ruins & megastructure (#70): 8 prop models, median tri budget, dead
   const fortifiedRuinKit = RULE_OBJECTIVE_KITS.find((k) => k.id === 'rule_fortified_ruin');
   assert.equal(fortifiedRuinKit?.nucleus.propType, 'megastructureRib');
 });
+
+test('Wave 7 crossing hardware (#71): 6 prop models, crossing-plate mounts, causeway/tunnel placement & intact pathing', async () => {
+  const { CROSSING_HARDWARE_PROP_STATS } = await import('../src/assets/wave7/crossingHardware.js');
+  const { PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const { Pathfinder } = await import('../src/game/pathfinding.js');
+  const lib = buildCpuModels();
+  const ids = Object.keys(CROSSING_HARDWARE_PROP_STATS);
+  assert.deepEqual(ids.sort(), [
+    'causewayCulvert',
+    'interchangeRamp',
+    'reflectorPostRow',
+    'roofedTunnelPortal',
+    'viaductDeck',
+    'viaductPier',
+  ]);
+
+  const tris = [];
+  for (const id of ids) {
+    const mesh = lib.props[id]?.parts?.body?.mesh;
+    assert.ok(mesh && mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id}: invalid tri count`);
+    tris.push(mesh.triangleCount);
+    assert.ok(PROP_SPECS[id], `${id}: missing PROP_SPECS entry`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id}: must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id}: must keep 1.0x scale with no building glow`);
+  }
+  tris.sort((a, b) => a - b);
+  const medianTris = tris[Math.floor(tris.length / 2)];
+  assert.ok(
+    medianTris <= 350,
+    `Expected crossing hardware median tris near ~232, got ${medianTris} (${tris.join(', ')})`
+  );
+
+  for (const passableId of [
+    'viaductDeck',
+    'roofedTunnelPortal',
+    'causewayCulvert',
+    'interchangeRamp',
+    'reflectorPostRow',
+  ]) {
+    assert.ok(WAVE7_PASSABLE_PROP_TYPES.has(passableId), `${passableId}: must be passable`);
+  }
+  assert.equal(WAVE7_PASSABLE_PROP_TYPES.has('viaductPier'), false, 'viaductPier must remain non-passable off-lane');
+
+  for (const signedId of [
+    'bridgeSuspensionPylon',
+    'viaductPier',
+    'viaductDeck',
+    'roofedTunnelPortal',
+    'causewayCulvert',
+  ]) {
+    const mounts = PROP_SIGNAGE_MOUNTS[signedId];
+    assert.ok(Array.isArray(mounts) && mounts.length >= 1, `${signedId}: expected crossing-plate sign mount`);
+  }
+
+  // Verify orbital_graveyard places roofedTunnelPortal & causewayCulvert while keeping crossings & spawns A* passable
+  const sim = new Simulation({ mapId: 'orbital_graveyard', enableAI: false, seed: 4242 });
+  const portals = sim.destructibleProps.filter((p) => p.type === 'roofedTunnelPortal');
+  const culverts = sim.destructibleProps.filter((p) => p.type === 'causewayCulvert');
+  assert.ok(portals.length >= 1, 'Expected roofedTunnelPortal on orbital_graveyard cliff tunnels');
+  assert.ok(culverts.length >= 1, 'Expected causewayCulvert on orbital_graveyard causeway');
+  for (const p of [...portals, ...culverts]) {
+    assert.equal(p.blocksPath, false, `${p.type} must not block unit pathing over/under crossings`);
+    assert.equal(p.blockedTiles.length, 0, `${p.type} must have empty blockedTiles`);
+  }
+  const pf = new Pathfinder(sim.map);
+  pf.updatePropObstacles(sim.destructibleProps);
+  const path = pf.findPath(sim.map.spawns[0].tx, sim.map.spawns[0].tz, sim.map.spawns[1].tx, sim.map.spawns[1].tz);
+  assert.ok(path.length >= 2, 'Crossings with Wave 7 hardware must remain 100% A* connected between spawns');
+});

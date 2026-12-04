@@ -230,7 +230,14 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   vendingKioskRow: [{ x: 0, y: 1.15, z: 0.58, w: 1.85, h: 0.32, yaw: 0, slotType: 'marquee' }],
   harborBeaconLighthouse: [{ x: 0, y: 3.7, z: 0.62, w: 1.1, h: 0.44, yaw: 0, slotType: 'harbor' }],
   tunnelPortalArch: [{ x: 0, y: 2.8, z: 0.92, w: 2.6, h: 0.52, yaw: 0, slotType: 'tunnel' }],
+  bridgeSuspensionPylon: [{ x: 0, y: 4.16, z: 0.28, w: 1.24, h: 0.22, yaw: 0, slotType: 'highway' }],
   sectorEdgeBlastPortal: [{ x: 0, y: 3.25, z: 0.88, w: 2.85, h: 0.58, yaw: 0, slotType: 'portal' }],
+
+  // Wave 7 Crossing Hardware crossing-plate mounts (#71)
+  viaductPier: [{ x: 0, y: 1.5, z: 0.44, w: 0.58, h: 0.26, yaw: 0, slotType: 'highway' }],
+  viaductDeck: [{ x: 1.79, y: 0.3, z: 0, w: 1.24, h: 0.24, yaw: Math.PI * 0.5, slotType: 'highway' }],
+  roofedTunnelPortal: [{ x: 0, y: 2.22, z: 1.17, w: 2.04, h: 0.28, yaw: 0, slotType: 'tunnel' }],
+  causewayCulvert: [{ x: 1.9, y: 0.92, z: 0, w: 0.86, h: 0.24, yaw: Math.PI * 0.5, slotType: 'highway' }],
 
   // Hazard perimeter & substation/transformer mounts (sq_hazard slot 10, bldg_power slot 22)
   substationRelayTower: [{ x: -0.36, y: 1.02, z: 0.805, w: 0.96, h: 0.24, yaw: 0, slotType: 'power' }],

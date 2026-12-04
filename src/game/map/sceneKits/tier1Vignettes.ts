@@ -240,7 +240,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
       footprint: [3, 3],
     },
     access: 'highway',
-    nucleus: { propType: 'tunnelPortalArch', dx: 0, dz: 0, surface: 'asphalt_overhead', blocksPath: false },
+    nucleus: { propType: 'roofedTunnelPortal', dx: 0, dz: 0, surface: 'asphalt_overhead', blocksPath: false },
     satellites: [
       { propType: 'tunnelRoofVentDeck', dx: 0, dz: 3, surface: 'asphalt_overhead', blocksPath: false, optional: true },
       { propType: 'tunnelRoofVentDeck', dx: 0, dz: -3, surface: 'asphalt_overhead', blocksPath: false, optional: true },

@@ -192,6 +192,9 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
     'bridgePierColumn',
     'bridgeSuspensionPylon',
     'bridgeAbutmentWall',
+    'viaductPier',
+    'viaductDeck',
+    'causewayCulvert',
   ]);
   const DIORAMA_CONCRETE_PAD_PROPS = new Set([
     ...Object.keys(WAVE6_CITY_PROP_STATS),
@@ -686,6 +689,9 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
     'bridgePierColumn',
     'bridgeSuspensionPylon',
     'bridgeAbutmentWall',
+    'viaductPier',
+    'viaductDeck',
+    'causewayCulvert',
   ]);
   const CONCRETE_PAD_PREBUILT = new Set([
     ...Object.keys(WAVE6_CITY_PROP_STATS),
@@ -1916,12 +1922,12 @@ test('Viaduct crossings span dry low ground between plateaus and cliff tunnels g
   assert.equal(autoBridges.length, 0, 'Dry-ground viaduct must not leak into water-only autoBridges');
   assert.ok(heights[32 * size + 30] >= 0.65, 'Viaduct deck across dry low ground must stay elevated');
 
-  // Verify cliff tunnels receive roofed portal arches and roof vent decks
+  // Verify cliff tunnels receive Wave 7 roofed tunnel portals and roof vent decks
   const orb = generateMap('orbital_graveyard', 4242);
   assert.ok(orb.tunnels.length >= 1, 'orbital_graveyard must include >=1 cliff tunnel');
   assert.ok(
-    orb.props.some((p) => p.type === 'tunnelPortalArch') && orb.props.some((p) => p.type === 'tunnelRoofVentDeck'),
-    'Cliff tunnels must be framed with tunnelPortalArch and tunnelRoofVentDeck props'
+    orb.props.some((p) => p.type === 'roofedTunnelPortal') && orb.props.some((p) => p.type === 'tunnelRoofVentDeck'),
+    'Cliff tunnels must be framed with roofedTunnelPortal and tunnelRoofVentDeck props'
   );
 });
 
