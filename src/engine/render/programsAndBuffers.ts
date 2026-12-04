@@ -760,6 +760,29 @@ export interface RenderSimulationLike {
     beamY?: number;
     beamZ?: number;
   }>;
+  unitRepairDrones?: Array<{
+    id?: number;
+    team: number;
+    ownerUnitId?: number;
+    slotIndex?: number;
+    slotCount?: number;
+    hp: number;
+    maxHp?: number;
+    hitFlash?: number;
+    phase?: string;
+    orbitSeed?: number;
+    x?: number;
+    y?: number;
+    z?: number;
+    prevX?: number;
+    prevY?: number;
+    prevZ?: number;
+    yaw?: number;
+    beamActive?: boolean;
+    beamX?: number;
+    beamY?: number;
+    beamZ?: number;
+  }>;
   alertPings?: Array<{
     x?: number;
     z?: number;
@@ -1185,6 +1208,23 @@ export interface RendererContext {
     emissive: number,
     alpha: number,
     skipDepth?: number
+  ) => void;
+  _pushTaperedBeam: (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    widthA: number,
+    widthB: number,
+    camera: CameraLike,
+    col: RgbTuple,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth?: number,
+    phaseSeed?: number
   ) => void;
   _pushOrbitalContactPings: (
     sim: RenderSimulationLike | null | undefined,

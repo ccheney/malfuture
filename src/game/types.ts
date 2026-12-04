@@ -321,6 +321,8 @@ export interface UnitState {
   droneMax: number;
   droneReserve: number;
   selfRepairActive: boolean;
+  selfRepairDrones?: number;
+  selfRepairDronesMax?: number;
   [key: string]: unknown;
 }
 
@@ -543,6 +545,7 @@ export interface NetSnapshot {
   buildings: unknown[][];
   activeSwarms?: unknown[][];
   repairDrones?: unknown[][];
+  unitRepairDrones?: unknown[][];
   salvageNodes?: unknown[][];
   scrapFields?: unknown[][];
   orbitalSats?: Array<Record<string, unknown>>;

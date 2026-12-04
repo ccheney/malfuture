@@ -296,26 +296,204 @@ export const fxDronesAndTrafficMethods = {
       }
     }
 
-    // Orbiting built-in self-repair micro-drones on actively trickle-repairing units & buildings
-    const units = sim?.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i] as RenderEntityData | undefined;
-      if (!u || !u.selfRepairActive || (u.hp ?? 0) <= 0) continue;
-      const uXVal = numVal(u.x, 0);
-      const uZVal = numVal(u.z, 0);
-      const ux = lerp(numVal(u.prevX, uXVal), uXVal, alpha);
-      const uz = lerp(numVal(u.prevZ, uZVal), uZVal, alpha);
-      if (ux + 3 < fxMinX || ux - 3 > fxMaxX || uz + 3 < fxMinZ || uz - 3 > fxMaxZ) continue;
-      if (!this._isFriendlyTeam(sim, numVal(u.team, 0)) && !this._isWorldVisible(sim, ux, uz)) continue;
-      const uy = (optNum(u.y) ?? this.sampleTerrainHeight(ux, uz)) + (u.flying ? 0.5 : 0.95);
-      const ang = time * 4.4 + numVal(u.id, i) * 1.9;
-      const rad = (u.radius || 0.7) + 0.55;
-      const mx = ux + Math.cos(ang) * rad;
-      const mz = uz + Math.sin(ang) * rad;
-      const my = uy + 0.45 + Math.sin(ang * 2.1) * 0.14;
-      this._pushBillboardQuad(mx, my, mz, 0.17, 0.17, camera, PALETTE.ink, 0.0, 0.92, 5.0);
-      this._pushBillboardQuad(mx, my + 0.02, mz, 0.1, 0.1, camera, PALETTE.fx.selectGreen, 1.9, 0.92, 1.0);
-      this._pushGroundLine(mx, my, mz, ux, uy - 0.15, uz, 0.032, PALETTE.fx.gold, 1.6, 0.72, 0);
+    // Ethereal micro-drones & nanite repair cones for self-repairing units and structures
+    const renderMicroDrone = (
+      mx: number,
+      my: number,
+      mz: number,
+      tx: number,
+      ty: number,
+      tz: number,
+      vxDir: number,
+      vzDir: number,
+      droneColor: RgbTuple,
+      beamColor: RgbTuple,
+      showBeam: boolean,
+      phaseSeed: number,
+      hitFlash = 0,
+      scaleMult = 1.0
+    ): void => {
+      const fLen = Math.hypot(vxDir, vzDir) || 1;
+      const fx = vxDir / fLen;
+      const fz = vzDir / fLen;
+      const rx = fz;
+      const rz = -fx;
+
+      // Faint ethereal flight wake behind weaving micro-drone
+      this._pushTaperedBeam(
+        mx - fx * 0.22 * scaleMult,
+        my,
+        mz - fz * 0.22 * scaleMult,
+        mx,
+        my,
+        mz,
+        0.004 * scaleMult,
+        0.018 * scaleMult,
+        camera,
+        beamColor,
+        1.1,
+        0.34,
+        1.0,
+        0,
+        phaseSeed
+      );
+
+      // Tiny miniature fuselage (true-to-scale relative to units), ethereal aura halo, and twin flutter rotors
+      const auraSz = 0.115 * scaleMult;
+      const hullSz = 0.068 * scaleMult;
+      const coreSz = 0.044 * scaleMult;
+      const wingOff = 0.064 * scaleMult;
+      const flutter = Math.sin(time * 36.0 + phaseSeed * 17.3) * 0.014 * scaleMult;
+      const hitFlashCol: RgbTuple = [1.0, 0.94, 0.88];
+      const bodyCol = hitFlash > 0.1 ? hitFlashCol : droneColor;
+
+      this._pushBillboardQuad(mx, my, mz, auraSz, auraSz, camera, beamColor, 1.35, 0.26 + hitFlash * 0.35, 1.0);
+      this._pushBillboardQuad(mx, my, mz, hullSz, hullSz, camera, PALETTE.ink, 0.0, 0.92, 5.0);
+      this._pushBillboardQuad(mx, my + 0.008, mz, coreSz, coreSz, camera, bodyCol, 1.85 + hitFlash, 0.94, 1.0);
+
+      // Twin miniature winglet thrusters
+      this._pushBillboardQuad(
+        mx + rx * wingOff,
+        my + 0.014 + flutter,
+        mz + rz * wingOff,
+        0.032 * scaleMult,
+        0.032 * scaleMult,
+        camera,
+        PALETTE.ink,
+        0.0,
+        0.88,
+        5.0
+      );
+      this._pushBillboardQuad(
+        mx - rx * wingOff,
+        my + 0.014 - flutter,
+        mz - rz * wingOff,
+        0.032 * scaleMult,
+        0.032 * scaleMult,
+        camera,
+        PALETTE.ink,
+        0.0,
+        0.88,
+        5.0
+      );
+      this._pushBillboardQuad(
+        mx + rx * wingOff,
+        my + 0.018 + flutter,
+        mz + rz * wingOff,
+        0.022 * scaleMult,
+        0.022 * scaleMult,
+        camera,
+        beamColor,
+        1.9,
+        0.9,
+        1.0
+      );
+      this._pushBillboardQuad(
+        mx - rx * wingOff,
+        my + 0.018 - flutter,
+        mz - rz * wingOff,
+        0.022 * scaleMult,
+        0.022 * scaleMult,
+        camera,
+        beamColor,
+        1.9,
+        0.9,
+        1.0
+      );
+
+      if (showBeam) {
+        // Ethereal shimmering nanite repair cone from tiny drone emitter down to hull weld spot
+        this._pushTaperedBeam(
+          mx,
+          my - 0.02 * scaleMult,
+          mz,
+          tx,
+          ty,
+          tz,
+          0.042 * scaleMult,
+          0.165 * scaleMult,
+          camera,
+          beamColor,
+          2.15,
+          0.9,
+          17.0,
+          0,
+          phaseSeed
+        );
+        const weldPulse = (0.15 + 0.045 * Math.sin(time * 14.0 + phaseSeed * 11.0)) * scaleMult;
+        this._pushBillboardQuad(tx, ty + 0.02, tz, weldPulse, weldPulse, camera, beamColor, 2.1, 0.72, 1.0);
+        this._pushBillboardQuad(
+          tx,
+          ty + 0.02,
+          tz,
+          weldPulse * 1.35,
+          weldPulse * 1.35,
+          camera,
+          beamColor,
+          1.7,
+          0.48,
+          3.0
+        );
+
+        // Three tiny rising nanite motes around weld target
+        for (let m = 0; m < 3; m++) {
+          const moteT = (time * 1.65 + phaseSeed * 3.1 + m * 0.333) % 1.0;
+          const moteAng = moteT * 5.4 + m * ((Math.PI * 2) / 3) + phaseSeed * 6.0;
+          const spX = tx + Math.cos(moteAng) * 0.11 * scaleMult;
+          const spZ = tz + Math.sin(moteAng) * 0.11 * scaleMult;
+          const spY = ty + moteT * 0.32 * scaleMult;
+          this._pushBillboardQuad(
+            spX,
+            spY,
+            spZ,
+            0.036 * scaleMult,
+            0.036 * scaleMult,
+            camera,
+            beamColor,
+            2.1,
+            (1.0 - moteT) * 0.72,
+            1.0
+          );
+        }
+      }
+    };
+
+    const unitRepairDrones = sim?.unitRepairDrones || [];
+    for (let i = 0; i < unitRepairDrones.length; i++) {
+      const dr = unitRepairDrones[i];
+      if (!dr || dr.hp <= 0) continue;
+      const dx = lerp(dr.prevX ?? dr.x ?? 0, dr.x ?? 0, alpha);
+      const dz = lerp(dr.prevZ ?? dr.z ?? 0, dr.z ?? 0, alpha);
+      const fallbackY = this.sampleTerrainHeight(dx, dz) + 0.75;
+      const dy = lerp(dr.prevY ?? dr.y ?? fallbackY, dr.y ?? fallbackY, alpha);
+      if (dx + 3 < fxMinX || dx - 3 > fxMaxX || dz + 3 < fxMinZ || dz - 3 > fxMaxZ) continue;
+      if (!this._isFriendlyTeam(sim, numVal(dr.team, 0)) && !this._isWorldVisible(sim, dx, dz)) continue;
+
+      const fName = strVal(sim?.teams?.[dr.team]?.faction) || 'ironbloom';
+      const etherealCol: RgbTuple =
+        fName === 'chitin' ? [0.42, 1.0, 0.74] : fName === 'glassbone' ? [0.35, 0.96, 1.0] : [0.32, 0.95, 0.88];
+      const coreCol: RgbTuple = fName === 'chitin' ? [0.74, 1.0, 0.52] : [0.78, 1.0, 0.96];
+      const yaw = dr.yaw || 0;
+      const bx = dr.beamX ?? dx;
+      const by = dr.beamY ?? dy - 0.35;
+      const bz = dr.beamZ ?? dz;
+
+      renderMicroDrone(
+        dx,
+        dy,
+        dz,
+        bx,
+        by,
+        bz,
+        Math.sin(yaw),
+        Math.cos(yaw),
+        coreCol,
+        etherealCol,
+        Boolean(dr.beamActive),
+        dr.orbitSeed ?? i * 0.37,
+        dr.hitFlash || 0,
+        1.0
+      );
     }
 
     const buildings = sim?.buildings || [];
@@ -324,21 +502,41 @@ export const fxDronesAndTrafficMethods = {
       if (!b || !b.selfRepairActive || (b.hp ?? 0) <= 0) continue;
       const bType = strVal(b.type);
       const bDef = BUILDINGS[bType] || { w: 2, h: 2 };
-      const rx = (b.w ?? bDef.w) * TILE_SIZE * 0.48 + 0.55;
-      const rz = (b.h ?? bDef.h) * TILE_SIZE * 0.48 + 0.55;
+      const rx = (b.w ?? bDef.w) * TILE_SIZE * 0.44 + 0.4;
+      const rz = (b.h ?? bDef.h) * TILE_SIZE * 0.44 + 0.4;
       const cullPad = Math.max(rx, rz) + 2.0;
       const bx = b.x ?? 0;
       const bz = b.z ?? 0;
       if (bx + cullPad < fxMinX || bx - cullPad > fxMaxX || bz + cullPad < fxMinZ || bz - cullPad > fxMaxZ) continue;
       if (!this._isFriendlyTeam(sim, numVal(b.team, 0)) && !this._isWorldVisible(sim, bx, bz)) continue;
-      const by = (optNum(b.y) ?? this.sampleTerrainHeight(bx, bz)) + 1.4;
-      const ang = time * 3.2 + numVal(b.id, i) * 2.3;
-      const mx = bx + Math.cos(ang) * rx;
-      const mz = bz + Math.sin(ang) * rz;
-      const my = by + 0.8 + Math.sin(ang * 1.9) * 0.2;
-      this._pushBillboardQuad(mx, my, mz, 0.19, 0.19, camera, PALETTE.ink, 0.0, 0.92, 5.0);
-      this._pushBillboardQuad(mx, my + 0.02, mz, 0.11, 0.11, camera, PALETTE.fx.selectGreen, 1.9, 0.92, 1.0);
-      this._pushGroundLine(mx, my, mz, bx, by, bz, 0.035, PALETTE.fx.gold, 1.6, 0.72, 0);
+      const by = (optNum(b.y) ?? this.sampleTerrainHeight(bx, bz)) + 1.25;
+      const bDroneCount = Math.max(2, Math.min(3, Math.round(Math.max(b.w ?? 2, b.h ?? 2))));
+      for (let d = 0; d < bDroneCount; d++) {
+        const seed = numVal(b.id, i) * 1.7 + d * 2.094;
+        const tLoc = time * (1.85 + d * 0.35) + seed;
+        const mx = bx + Math.cos(tLoc) * rx + Math.sin(tLoc * 2.3) * 0.25;
+        const mz = bz + Math.sin(tLoc * 0.92) * rz + Math.cos(tLoc * 1.9) * 0.25;
+        const my = by + 0.72 + Math.sin(tLoc * 2.4) * 0.22;
+        const vxDir = -Math.sin(tLoc) * rx;
+        const vzDir = Math.cos(tLoc * 0.92) * rz;
+        const weldOn = Math.sin(tLoc * 1.3 + d) > -0.25;
+        renderMicroDrone(
+          mx,
+          my,
+          mz,
+          bx + Math.cos(tLoc) * rx * 0.55,
+          by + 0.2,
+          bz + Math.sin(tLoc * 0.92) * rz * 0.55,
+          vxDir,
+          vzDir,
+          [0.78, 1.0, 0.96],
+          [0.32, 0.95, 0.88],
+          weldOn,
+          (seed * 0.19) % 1,
+          0,
+          1.15
+        );
+      }
     }
   },
 

@@ -317,6 +317,68 @@ export const fxPrimitivesMethods = {
     );
   },
 
+  _pushTaperedBeam(
+    this: RendererContext,
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    widthA: number,
+    widthB: number,
+    camera: CameraLike,
+    col: RgbTuple,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth = 0,
+    phaseSeed = 0
+  ): void {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-4) return;
+    const dirX = dx / len;
+    const dirY = dy / len;
+    const dirZ = dz / len;
+
+    const v = camera.view;
+    const camX = v[2];
+    const camY = v[6];
+    const camZ = v[10];
+
+    // Screen-aligned perpendicular = normalize(dir x camForward)
+    let px = dirY * camZ - dirZ * camY;
+    let py = dirZ * camX - dirX * camZ;
+    let pz = dirX * camY - dirY * camX;
+    let pLen = Math.hypot(px, py, pz);
+    if (pLen < 1e-4) {
+      px = v[0];
+      py = v[4];
+      pz = v[8];
+      pLen = Math.hypot(px, py, pz) || 1;
+    }
+    px /= pLen;
+    py /= pLen;
+    pz /= pLen;
+
+    this._pushFxQuad(
+      [ax - px * widthA, ay - py * widthA, az - pz * widthA],
+      [ax + px * widthA, ay + py * widthA, az + pz * widthA],
+      [bx + px * widthB, by + py * widthB, bz + pz * widthB],
+      [bx - px * widthB, by - py * widthB, bz - pz * widthB],
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      phaseSeed,
+      0
+    );
+  },
+
   _pushOrbitalContactPings(
     this: RendererContext,
     sim: RenderSimulationLike | null | undefined,

@@ -122,6 +122,8 @@ export interface SimUnitState extends UnitState {
   unloadTime: number;
   selfRepair: number;
   selfRepairCooldown: number;
+  selfRepairDrones: number;
+  selfRepairDronesMax: number;
   _prevHp: number;
   cargoValue: number;
   cargoViridian: number;
@@ -217,6 +219,46 @@ export interface SimRepairDrone {
   phase: string;
   sparkTimer?: number;
   orbitPhase?: number;
+  beamActive: boolean;
+  beamX: number;
+  beamY: number;
+  beamZ: number;
+  _deadHandled?: boolean;
+  _netX?: number;
+  _netY?: number;
+  _netZ?: number;
+  _netYaw?: number;
+}
+
+export interface SimUnitRepairDrone {
+  id: number;
+  kind: 'unit_repair_drone';
+  team: number;
+  ownerUnitId: number;
+  slotIndex: number;
+  slotCount: number;
+  x: number;
+  y: number;
+  z: number;
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  flying: boolean;
+  hitFlash: number;
+  empTimer: number;
+  phase: 'deploying' | 'darting' | 'welding' | 'returning';
+  phaseTimer: number;
+  orbitSeed: number;
+  targetOffX: number;
+  targetOffY: number;
+  targetOffZ: number;
+  weldOffX: number;
+  weldOffY: number;
+  weldOffZ: number;
   beamActive: boolean;
   beamX: number;
   beamY: number;
@@ -353,7 +395,7 @@ export interface SimExternalTarget {
   [key: string]: unknown;
 }
 
-export type SimTarget = SimUnitState | SimBuildingState | SimRepairDrone | SimExternalTarget;
+export type SimTarget = SimUnitState | SimBuildingState | SimRepairDrone | SimUnitRepairDrone | SimExternalTarget;
 
 export interface SimEffect {
   id?: number;
@@ -1134,6 +1176,7 @@ export class Simulation {
   activeSwarms: SimActiveSwarm[];
   _nextSwarmId: number;
   repairDrones: SimRepairDrone[];
+  unitRepairDrones: SimUnitRepairDrone[];
   _influenceVersion: number;
   beams: SimBeam[];
   effects: SimEffect[];
@@ -1379,6 +1422,7 @@ export class Simulation {
     this.activeSwarms = [];
     this._nextSwarmId = 1;
     this.repairDrones = [];
+    this.unitRepairDrones = [];
     this._influenceVersion = 1;
     this.beams = [];
     this.effects = [];
@@ -1694,6 +1738,9 @@ export class Simulation {
     for (let i = 0; i < this.repairDrones.length; i++) {
       if (this.repairDrones[i].id === id) return this.repairDrones[i];
     }
+    for (let i = 0; i < this.unitRepairDrones.length; i++) {
+      if (this.unitRepairDrones[i].id === id) return this.unitRepairDrones[i];
+    }
     return null;
   }
 
@@ -1747,6 +1794,15 @@ export class Simulation {
       d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
       d.empTimer = Math.max(0, (d.empTimer || 0) - stepDt);
     }
+    for (let i = 0; i < this.unitRepairDrones.length; i++) {
+      const d = this.unitRepairDrones[i];
+      if (!d) continue;
+      d.prevX = d.x;
+      d.prevY = d.y;
+      d.prevZ = d.z;
+      d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
+      d.empTimer = Math.max(0, (d.empTimer || 0) - stepDt);
+    }
 
     this.tick++;
     this.time += stepDt;
@@ -1783,6 +1839,7 @@ export class Simulation {
     this._updateProjectiles(stepDt);
     this._updateActiveSwarms(stepDt);
     this._updateRepairDrones(stepDt);
+    this._updateUnitRepairDrones(stepDt);
     this._updateCollapsingProps(stepDt);
     this._updateAmbientCity(stepDt);
     updateCrystalSim(this as unknown as CrystalSimLike, stepDt);

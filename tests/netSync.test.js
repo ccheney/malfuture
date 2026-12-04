@@ -533,11 +533,18 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
     enableAI: false,
   });
   const sw = simA.map.spawns[0];
+  const yardA = simA.buildings.find((b) => b.team === 0 && b.type === 'yard');
   simA.placeBuilding(0, 'sleeper', sw.tx + 5, sw.tz, { free: true, instant: true, ignoreInfluence: true });
+  const tank = simA.spawnUnit(0, 'tank', (yardA?.x ?? sw.tx * 2) + 3, (yardA?.z ?? sw.tz * 2) + 3);
+  simA.teams[0].alloy = 200;
+  simA.damageUnit(tank, 120, null);
+  tank._prevHp = tank.hp;
+  tank.selfRepairCooldown = 0;
   simA.teams[0].research.add('upg_edict_silent_grid');
   assert.ok(simA.executeNetCommand(0, 'setDirective', { edictId: 'silent_grid' }));
   simA.executeNetCommand(0, 'postBounty', { targetTeam: 1, amount: 300 });
   simA.step(SIM_DT);
+  assert.equal(simA.unitRepairDrones.length, 3, 'Damaged tank spawns 3 unit repair micro-drones');
 
   const saved = simA.serializeState();
   const simB = new Simulation({
@@ -550,6 +557,9 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
   assert.equal(simB.teams[0].research.has('upg_edict_silent_grid'), true);
   assert.equal(simB.strategy.getDirectiveBonuses(0).activeId, 'silent_grid');
   assert.equal(simB.strategy.bounties[1].total, 300);
+  assert.equal(simB.unitRepairDrones.length, 3, 'Unit repair micro-drones round-trip via save/restore');
+  const tankB = simB.units.find((u) => u.id === tank.id);
+  assert.equal(tankB.selfRepairDrones, 3);
 
   const client = new Simulation({
     mapId: 'neon_undercity',
@@ -561,6 +571,9 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
   assert.equal(client.applyNetSnapshot(simA.packNetSnapshot(0)), true);
   assert.equal(client.teams[0].research.has('upg_edict_silent_grid'), true);
   assert.equal(client.strategy.getDirectiveBonuses(0).activeId, 'silent_grid');
+  assert.equal(client.unitRepairDrones.length, 3, 'Unit repair micro-drones sync via netSnapshot');
+  const tankC = client.units.find((u) => u.id === tank.id);
+  assert.equal(tankC.selfRepairDrones, 3);
 
   const hud2 = new HudV2({});
   hud2.setLens('threat');

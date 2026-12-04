@@ -431,7 +431,7 @@ void main() {
       clamp(leadCore * 0.92 + nadirCore * 0.9 + brackets * 0.38 + phasedArray * 0.55, 0.0, 1.0)
     ) * (1.0 + emissive * 0.28 + leadCore * 0.42);
     alpha *= swathShape * footprint * edgeFade;
-  } else if (mode >= 15.5) {
+  } else if (mode >= 15.5 && mode < 16.5) {
     // Mode 16: Orbital Downlink Atmospheric Beam Curtain (from space to ground scan bar)
     float horizEnv = smoothstep(0.0, 0.18, vUv.x) * (1.0 - smoothstep(0.82, 1.0, vUv.x));
     float vertEnv = smoothstep(0.0, 0.07, vUv.y) * pow(max(0.0, 1.0 - vUv.y), 1.45);
@@ -440,6 +440,19 @@ void main() {
     float curtain = horizEnv * vertEnv * (0.28 + 0.52 * fil1 + 0.38 * fil2);
     col = mix(vColor, vec3(0.84, 0.98, 1.0), clamp(fil1 * 0.45 + (1.0 - vUv.y) * 0.35, 0.0, 1.0)) * (1.0 + emissive * 0.35);
     alpha *= curtain;
+  } else if (mode >= 16.5) {
+    // Mode 17: Ethereal Shimmering Nanite Repair Cone (vUv.y = 0 drone emitter -> 1 hull weld target)
+    float crossDist = abs(vUv.x - 0.5) * 2.0;
+    float radial = exp(-crossDist * crossDist * 2.1) * (1.0 - smoothstep(0.78, 1.0, crossDist));
+    float endFade = smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
+    float wavePhase = vRadarParam.x * 6.2831853;
+    float naniteWave1 = 0.5 + 0.5 * sin(vUv.y * 22.0 - uTime * 10.5 + wavePhase);
+    float naniteWave2 = 0.5 + 0.5 * sin(vUv.y * 37.0 - uTime * 16.0 - wavePhase * 1.7 + crossDist * 5.0);
+    float shimmer = 0.48 + 0.38 * pow(naniteWave1, 2.0) + 0.28 * pow(naniteWave2, 3.0);
+    float filament = exp(-crossDist * crossDist * 7.5) * (0.55 + 0.45 * naniteWave1);
+    vec3 spectralIce = vec3(0.84, 1.0, 0.97);
+    col = mix(vColor, spectralIce, clamp(filament * 0.8 + 0.16, 0.0, 1.0)) * (1.0 + emissive * 0.55 + filament * 0.45);
+    alpha *= clamp((radial * shimmer * 0.9 + filament * 0.65) * endFade, 0.0, 0.95);
   }
 
   if (alpha < 0.01) discard;

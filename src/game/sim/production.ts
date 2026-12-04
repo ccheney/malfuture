@@ -3,7 +3,7 @@
  */
 
 import { WORLD_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS, UNITS, RESEARCH, VETERANCY } from '../config.js';
+import { BUILDINGS, UNITS, RESEARCH, VETERANCY, getUnitSelfRepairDroneCount } from '../config.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
@@ -542,6 +542,7 @@ export const productionMethods = {
 
     const hasDrones = type === 'swarmer' || (def.droneMax ?? 0) > 0;
     const droneMax = hasDrones ? (def.droneMax ?? 120) : 0;
+    const selfRepairDronesMax = getUnitSelfRepairDroneCount(def);
 
     const unit: SimUnitState = {
       id: this.nextEntityId++,
@@ -618,6 +619,8 @@ export const productionMethods = {
       selfRepair: def.selfRepair || 0,
       selfRepairCooldown: 0,
       selfRepairActive: false,
+      selfRepairDrones: selfRepairDronesMax,
+      selfRepairDronesMax,
       _prevHp: maxHp,
       cargo: 0,
       cargoValue: 0,

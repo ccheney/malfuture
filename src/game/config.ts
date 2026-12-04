@@ -120,7 +120,24 @@ export const REPAIR_CONFIG = {
   wallSelfRate: 1.1,
   selfAlloyPerHp: 0.015,
   depotAlloyPerHp: 0.035,
+  unitMicroDroneHp: 22,
+  unitMicroDroneRadius: 0.22,
+  unitMicroDroneReturnSpeed: 4.5,
 };
+
+export function getUnitSelfRepairDroneCount(
+  def: { category?: string; radius?: number; hp?: number; popCost?: number } | null | undefined
+): number {
+  if (!def || def.category !== 'vehicle') return 0;
+  const hp = def.hp ?? 0;
+  const r = def.radius ?? 0;
+  const pop = def.popCost ?? 0;
+  if (hp >= 1800 || r >= 1.2 || pop >= 7) return 6;
+  if (hp >= 1200 || r >= 1.02) return 5;
+  if (hp >= 760 || r >= 0.9) return 4;
+  if (hp >= 500 || r >= 0.8) return 3;
+  return 2;
+}
 
 export const FACTIONS: Record<string, FactionDef> = {
   ironbloom: {

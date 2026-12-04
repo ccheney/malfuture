@@ -17,6 +17,7 @@ import type {
   SimRubblePile,
   SimScrapField,
   SimStats,
+  SimUnitRepairDrone,
   SimWreckage,
   Simulation,
 } from '../simulation.js';
@@ -77,6 +78,8 @@ interface SavedBuildingState {
   repairing?: boolean;
   selfRepairCooldown?: number;
   selfRepairActive?: boolean;
+  selfRepairDrones?: number;
+  selfRepairDronesMax?: number;
   dispatchCooldown?: number;
   rallyPoint?: { x: number; z: number } | null;
   turretYaw?: number;
@@ -116,6 +119,8 @@ interface SavedUnitState {
   droneDeployed?: number;
   selfRepairCooldown?: number;
   selfRepairActive?: boolean;
+  selfRepairDrones?: number;
+  selfRepairDronesMax?: number;
   cargo?: number;
   cargoValue?: number;
   cargoViridian?: number;
@@ -167,6 +172,7 @@ interface SavedSnapshot {
   units?: SavedUnitState[];
   activeSwarms?: SimActiveSwarm[];
   repairDrones?: SimRepairDrone[];
+  unitRepairDrones?: SimUnitRepairDrone[];
   salvageNodes?: SavedSalvageNode[];
   scrapFields?: SimScrapField[];
   nextScrapFieldId?: number;
@@ -301,6 +307,8 @@ export const serializationMethods = {
         droneDeployed: u.droneDeployed || 0,
         selfRepairCooldown: u.selfRepairCooldown || 0,
         selfRepairActive: Boolean(u.selfRepairActive),
+        selfRepairDrones: u.selfRepairDrones ?? 0,
+        selfRepairDronesMax: u.selfRepairDronesMax ?? 0,
         cargo: u.cargo || 0,
         cargoValue: u.cargoValue || 0,
         cargoViridian: u.cargoViridian || 0,
@@ -369,6 +377,7 @@ export const serializationMethods = {
       units,
       activeSwarms: this.activeSwarms.map((s) => ({ ...s })),
       repairDrones: this.repairDrones.map((d) => ({ ...d })),
+      unitRepairDrones: this.unitRepairDrones.map((d) => ({ ...d })),
       salvageNodes,
       scrapFields: (this.scrapFields || []).map((sf) => ({ ...sf })),
       nextScrapFieldId: this._nextScrapFieldId || 1,
@@ -473,6 +482,7 @@ export const serializationMethods = {
     this.projectiles.length = 0;
     this.activeSwarms.length = 0;
     this.repairDrones.length = 0;
+    this.unitRepairDrones.length = 0;
     this.beams.length = 0;
     this.effects.length = 0;
     this.popups.length = 0;
@@ -683,6 +693,8 @@ export const serializationMethods = {
         if (su.droneDeployed !== undefined) u.droneDeployed = su.droneDeployed;
         u.selfRepairCooldown = su.selfRepairCooldown || 0;
         u.selfRepairActive = Boolean(su.selfRepairActive);
+        if (su.selfRepairDronesMax !== undefined) u.selfRepairDronesMax = su.selfRepairDronesMax;
+        if (su.selfRepairDrones !== undefined) u.selfRepairDrones = su.selfRepairDrones;
         u._prevHp = u.hp;
         u.cargo = su.cargo || 0;
         u.cargoValue = su.cargoValue || 0;
@@ -741,6 +753,14 @@ export const serializationMethods = {
         const rd = snap.repairDrones[i];
         if (!rd) continue;
         this.repairDrones.push({ ...rd });
+        if ((rd.id || 0) >= this.nextEntityId) this.nextEntityId = rd.id + 1;
+      }
+    }
+    if (Array.isArray(snap.unitRepairDrones)) {
+      for (let i = 0; i < snap.unitRepairDrones.length; i++) {
+        const rd = snap.unitRepairDrones[i];
+        if (!rd) continue;
+        this.unitRepairDrones.push({ ...rd });
         if ((rd.id || 0) >= this.nextEntityId) this.nextEntityId = rd.id + 1;
       }
     }

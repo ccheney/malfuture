@@ -73,6 +73,11 @@ export const combatDamageMethods = {
       this.damageRepairDrone(target, baseDmg * mult, attacker);
       return;
     }
+    if (target.kind === 'unit_repair_drone') {
+      const mult = weaponInfo?.bonusVsAir || 1.0;
+      this.damageUnitRepairDrone(target, baseDmg * mult, attacker);
+      return;
+    }
     let mult = 1.0;
     if (target.kind === 'unit') {
       if (target.flying && weaponInfo?.bonusVsAir) {
@@ -138,6 +143,18 @@ export const combatDamageMethods = {
         const d = Math.hypot(dr.x - wx, dr.z - wz);
         if (d <= radius + (dr.radius || 0.45)) {
           const falloff = 1.0 - 0.5 * clamp(d / (radius + (dr.radius || 0.45)), 0, 1);
+          this._applyWeaponDamage(dr, splashDmg * falloff, weaponInfo, attacker);
+        }
+      }
+    }
+    if (this.unitRepairDrones && this.unitRepairDrones.length > 0) {
+      for (let i = 0; i < this.unitRepairDrones.length; i++) {
+        const dr = this.unitRepairDrones[i];
+        if (!dr || dr.hp <= 0 || dr.id === excludeId) continue;
+        if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, dr.team)) continue;
+        const d = Math.hypot(dr.x - wx, dr.z - wz);
+        if (d <= radius + (dr.radius || 0.22)) {
+          const falloff = 1.0 - 0.5 * clamp(d / (radius + (dr.radius || 0.22)), 0, 1);
           this._applyWeaponDamage(dr, splashDmg * falloff, weaponInfo, attacker);
         }
       }
@@ -217,6 +234,24 @@ export const combatDamageMethods = {
     unit.hp -= finalAmount;
     unit.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
     unit.selfRepairActive = false;
+    if (!meta.isRadiation && this.unitRepairDrones && this.unitRepairDrones.length > 0) {
+      let nearestDrone = null;
+      let nearestDist = (unit.radius || 0.7) + 1.6;
+      for (let i = 0; i < this.unitRepairDrones.length; i++) {
+        const dr = this.unitRepairDrones[i];
+        if (!dr || dr.hp <= 0 || dr.ownerUnitId !== unit.id) continue;
+        dr.phase = 'returning';
+        dr.beamActive = false;
+        const dd = Math.hypot(dr.x - unit.x, dr.z - unit.z);
+        if (dd <= nearestDist) {
+          nearestDist = dd;
+          nearestDrone = dr;
+        }
+      }
+      if (nearestDrone) {
+        this.damageUnitRepairDrone(nearestDrone, finalAmount * 0.45, attacker);
+      }
+    }
     if (!meta.isRadiation) {
       unit.hitFlash = 1.0;
     }
@@ -292,6 +327,7 @@ export const combatDamageMethods = {
   killUnit(this: Simulation, unit: SimUnitState, attacker: AttackerLike | null = null): void {
     if (unit._deadHandled) return;
     unit._deadHandled = true;
+    this._clearUnitRepairDronesForOwner(unit.id, true);
     unit.hp = 0;
     this.stats[unit.team].unitsLost++;
     if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, unit.team)) {

@@ -65,6 +65,14 @@ export const weaponsAndProjectilesMethods = {
         killed++;
       }
     }
+    for (let i = this.unitRepairDrones.length - 1; i >= 0; i--) {
+      const d = this.unitRepairDrones[i];
+      if (!d || d.hp <= 0 || !this.isEnemyTeam(friendlyTeam, d.team)) continue;
+      if (Math.hypot(d.x - wx, d.z - wz) <= radius + 1.0) {
+        this.damageUnitRepairDrone(d, 120, null);
+        killed++;
+      }
+    }
     return killed;
   },
 

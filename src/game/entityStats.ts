@@ -244,6 +244,23 @@ export function getEntityInspectorData(
   if ((entity.type === 'hive' || entity.type === 'swarmer') && research.has('upg_swarm_ai')) {
     buffs.push({ label: 'Swarm AI +4 Drones · +30% Spd', kind: 'buff', title: RESEARCH.upg_swarm_ai?.desc });
   }
+  if (unitEntity && (unitEntity.selfRepairDronesMax ?? 0) > 0) {
+    const curD = unitEntity.selfRepairDrones ?? unitEntity.selfRepairDronesMax ?? 0;
+    const maxD = unitEntity.selfRepairDronesMax ?? curD;
+    if (curD <= 0) {
+      buffs.push({
+        label: `Repair Drones 0/${maxD} · Offline`,
+        kind: 'debuff',
+        title: 'All onboard self-repair micro-drones have been destroyed.',
+      });
+    } else {
+      buffs.push({
+        label: `Repair Drones ${curD}/${maxD}${unitEntity.selfRepairActive ? ' · Active' : ''}`,
+        kind: unitEntity.selfRepairActive ? 'buff' : 'trait',
+        title: 'Destroyable size-scaled micro-drones that slowly repair this unit out of combat.',
+      });
+    }
+  }
   if (buildingEntity && buildingDef?.isWall) {
     const wTier = buildingEntity.wallTier || 1;
     if (wTier >= 3)

@@ -3,7 +3,7 @@
  */
 
 import { TILE_SIZE } from '../../engine/math.js';
-import { BASE_ALLOY_STORAGE, BUILDINGS } from '../config.js';
+import { BASE_ALLOY_STORAGE, BUILDINGS, REPAIR_CONFIG } from '../config.js';
 import type { NetSnapshot } from '../types.js';
 import type {
   SimActiveSwarm,
@@ -13,6 +13,7 @@ import type {
   SimReconZone,
   SimRepairDrone,
   SimScrapField,
+  SimUnitRepairDrone,
   SimUnitState,
   Simulation,
 } from '../simulation.js';
@@ -127,6 +128,8 @@ export const netSnapshotApplyMethods = {
         const droneMax = row[16] as number | undefined;
         const selfRepairActive = Boolean(row[17]);
         const waypoints = restoreWaypoints(row[18]);
+        const selfRepairDrones = row[19] as number | undefined;
+        const selfRepairDronesMax = row[20] as number | undefined;
 
         seenUnitIds.add(id);
         let u = existingById.get(id);
@@ -148,6 +151,8 @@ export const netSnapshotApplyMethods = {
           u.waypoints = waypoints;
           if (droneReserve !== undefined) u.droneReserve = droneReserve;
           if (droneMax !== undefined) u.droneMax = droneMax;
+          if (selfRepairDrones !== undefined) u.selfRepairDrones = selfRepairDrones;
+          if (selfRepairDronesMax !== undefined) u.selfRepairDronesMax = selfRepairDronesMax;
           u._netX = x;
           u._netY = y;
           u._netZ = z;
@@ -176,6 +181,8 @@ export const netSnapshotApplyMethods = {
             u.waypoints = waypoints;
             if (droneReserve !== undefined) u.droneReserve = droneReserve;
             if (droneMax !== undefined) u.droneMax = droneMax;
+            if (selfRepairDrones !== undefined) u.selfRepairDrones = selfRepairDrones;
+            if (selfRepairDronesMax !== undefined) u.selfRepairDronesMax = selfRepairDronesMax;
             u._netX = x;
             u._netY = y;
             u._netZ = z;
@@ -515,6 +522,95 @@ export const netSnapshotApplyMethods = {
         }
       }
       this.repairDrones = nextDrones;
+    }
+
+    // 3d. Reconcile active unit self-repair micro-drones by ID
+    if (Array.isArray(snap.unitRepairDrones)) {
+      const existingMicro = new Map<number, SimUnitRepairDrone>();
+      for (let i = 0; i < this.unitRepairDrones.length; i++) {
+        existingMicro.set(this.unitRepairDrones[i].id, this.unitRepairDrones[i]);
+      }
+      const nextMicro: SimUnitRepairDrone[] = [];
+      for (let i = 0; i < snap.unitRepairDrones.length; i++) {
+        const row = snap.unitRepairDrones[i];
+        const id = row[0] as number;
+        const team = row[1] as number;
+        const ownerUnitId = row[2] as number;
+        const slotIndex = (row[3] as number | undefined) ?? 0;
+        const slotCount = (row[4] as number | undefined) ?? 1;
+        const x = row[5] as number;
+        const y = row[6] as number;
+        const z = row[7] as number;
+        const yaw = (row[8] as number | undefined) ?? 0;
+        const hp = row[9] as number;
+        const maxHp = row[10] as number;
+        const phase = ((row[11] as string) || 'darting') as SimUnitRepairDrone['phase'];
+        const beamActive = Boolean(row[12]);
+        const beamX = (row[13] as number | undefined) ?? x;
+        const beamY = (row[14] as number | undefined) ?? y;
+        const beamZ = (row[15] as number | undefined) ?? z;
+        const orbitSeed = (row[16] as number | undefined) ?? 0;
+        const existing = existingMicro.get(id);
+        if (existing) {
+          existing.team = team;
+          existing.ownerUnitId = ownerUnitId;
+          existing.slotIndex = slotIndex;
+          existing.slotCount = slotCount;
+          existing.hp = hp;
+          existing.maxHp = maxHp;
+          existing.phase = phase;
+          existing.beamActive = beamActive;
+          existing.beamX = beamX;
+          existing.beamY = beamY;
+          existing.beamZ = beamZ;
+          existing.orbitSeed = orbitSeed;
+          existing._netX = x;
+          existing._netY = y;
+          existing._netZ = z;
+          existing._netYaw = yaw;
+          nextMicro.push(existing);
+        } else {
+          nextMicro.push({
+            id,
+            kind: 'unit_repair_drone',
+            team,
+            ownerUnitId,
+            slotIndex,
+            slotCount,
+            x,
+            y,
+            z,
+            prevX: x,
+            prevY: y,
+            prevZ: z,
+            yaw,
+            hp,
+            maxHp,
+            radius: REPAIR_CONFIG.unitMicroDroneRadius || 0.22,
+            flying: true,
+            hitFlash: 0,
+            empTimer: 0,
+            phase,
+            phaseTimer: 0.8,
+            orbitSeed,
+            targetOffX: 0,
+            targetOffY: 0.6,
+            targetOffZ: 0,
+            weldOffX: 0,
+            weldOffY: 0.3,
+            weldOffZ: 0,
+            beamActive,
+            beamX,
+            beamY,
+            beamZ,
+            _netX: x,
+            _netY: y,
+            _netZ: z,
+            _netYaw: yaw,
+          });
+        }
+      }
+      this.unitRepairDrones = nextMicro;
     }
 
     // 4. Sync Salvage Relays, Orbital Satellite & Recon Zones

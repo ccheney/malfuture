@@ -135,16 +135,16 @@ export const combatMethods = {
       }
 
       // Built-in vehicle self-repair micro-drones (slow trickle out of combat, drains Alloy)
-      if (u.category === 'vehicle' && u.hp < u.maxHp && u.selfRepairCooldown <= 0) {
-        const wantHeal = Math.min(u.maxHp - u.hp, REPAIR_CONFIG.vehicleSelfRate * dt);
-        const actualHeal = this._consumeRepairAlloy(u.team, wantHeal, REPAIR_CONFIG.selfAlloyPerHp, dt);
-        if (actualHeal > 0) {
-          u.hp = Math.min(u.maxHp, u.hp + actualHeal);
-          u.selfRepairActive = true;
-        } else {
-          u.selfRepairActive = false;
-        }
-      } else {
+      const wantsSelfRepair =
+        u.category === 'vehicle' &&
+        u.hp < u.maxHp &&
+        u.selfRepairCooldown <= 0 &&
+        (u.selfRepairDrones ?? 1) > 0 &&
+        u.state !== 'attack' &&
+        (this.teams[u.team]?.alloy ?? 0) > 0.005;
+      if (wantsSelfRepair) {
+        this._ensureUnitRepairDronesDeployed(u);
+      } else if (u.category !== 'vehicle') {
         u.selfRepairActive = false;
       }
       u._prevHp = u.hp;
@@ -848,6 +848,21 @@ export const combatMethods = {
         const dist = Math.hypot(d.x - x, d.z - z);
         if (dist <= maxRange + (d.radius || 0.45)) {
           const score = dist + 3.0;
+          if (score < bestScore) {
+            bestScore = score;
+            best = d;
+          }
+        }
+      }
+    }
+
+    if ((canHitAir || !weapon?.splash) && this.unitRepairDrones && this.unitRepairDrones.length > 0) {
+      for (let i = 0; i < this.unitRepairDrones.length; i++) {
+        const d = this.unitRepairDrones[i];
+        if (!d || d.hp <= 0 || !this.isEnemyTeam(team, d.team)) continue;
+        const dist = Math.hypot(d.x - x, d.z - z);
+        if (dist <= maxRange + (d.radius || 0.22)) {
+          const score = dist + 2.6;
           if (score < bestScore) {
             bestScore = score;
             best = d;

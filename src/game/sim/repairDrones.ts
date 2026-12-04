@@ -3,16 +3,36 @@
  */
 
 import { TILE_SIZE, clamp, lerp } from '../../engine/math.js';
-import { REPAIR_CONFIG, BUILDINGS } from '../config.js';
+import { REPAIR_CONFIG, BUILDINGS, UNITS, getUnitSelfRepairDroneCount } from '../config.js';
 import type {
   InfluenceSource,
   SimBuildingState,
   SimRepairDrone,
   SimTarget,
+  SimUnitRepairDrone,
   SimUnitState,
   Simulation,
 } from '../simulation.js';
 import type { AttackerLike } from './combatDamage.js';
+
+function pickMicroDronePerch(sim: Simulation, u: SimUnitState, drone: SimUnitRepairDrone): void {
+  const unitRadius = Math.max(0.42, u.radius || 0.7);
+  const slotFrac = (drone.slotIndex + 0.5) / Math.max(1, drone.slotCount);
+  // Wide angular wander around the vehicle silhouette + erratic radial & vertical jitter
+  const ang = drone.orbitSeed * Math.PI * 2 + slotFrac * Math.PI * 2 + (sim.rng.next() - 0.5) * Math.PI * 1.45;
+  const perchR = unitRadius * (0.76 + sim.rng.next() * 0.44);
+  const baseHoverY = (u.flying ? 0.42 : 0.62) + unitRadius * 0.24;
+  drone.targetOffX = Math.cos(ang) * perchR;
+  drone.targetOffZ = Math.sin(ang) * perchR;
+  drone.targetOffY = baseHoverY + (sim.rng.next() - 0.35) * 0.38;
+
+  // Target specific surface armor / wheel-well / turret patch on the unit's hull
+  const weldAng = ang + (sim.rng.next() - 0.5) * 0.7;
+  const weldR = unitRadius * (0.28 + sim.rng.next() * 0.36);
+  drone.weldOffX = Math.cos(weldAng) * weldR;
+  drone.weldOffZ = Math.sin(weldAng) * weldR;
+  drone.weldOffY = (u.flying ? 0.08 : 0.22) + sim.rng.next() * Math.max(0.24, unitRadius * 0.36);
+}
 
 export const repairDronesMethods = {
   _updateActiveSwarms(this: Simulation, dt: number): void {
@@ -512,6 +532,267 @@ export const repairDronesMethods = {
         const cap = Math.max(0, (depot.droneMax || 6) - depot.droneDeployed);
         depot.droneReserve = Math.min(cap, (depot.droneReserve || 0) + 1);
         this.repairDrones.splice(i, 1);
+      }
+    }
+  },
+
+  _ensureUnitRepairDronesDeployed(this: Simulation, unit: SimUnitState): void {
+    if (!unit || unit.hp <= 0 || unit.category !== 'vehicle') return;
+    if (unit.selfRepairDronesMax === undefined) {
+      const def = UNITS[unit.type];
+      unit.selfRepairDronesMax = getUnitSelfRepairDroneCount(def);
+      if (unit.selfRepairDrones === undefined) {
+        unit.selfRepairDrones = unit.selfRepairDronesMax;
+      }
+    }
+    const desiredCount = Math.max(0, Math.min(unit.selfRepairDrones ?? 0, unit.selfRepairDronesMax ?? 0));
+    if (desiredCount <= 0) return;
+
+    const existingSlots = new Set<number>();
+    for (let i = 0; i < this.unitRepairDrones.length; i++) {
+      const dr = this.unitRepairDrones[i];
+      if (!dr || dr.hp <= 0 || dr.ownerUnitId !== unit.id) continue;
+      dr.slotCount = desiredCount;
+      if (dr.phase === 'returning') {
+        dr.phase = 'darting';
+        dr.phaseTimer = 0.45 + this.rng.next() * 0.45;
+        pickMicroDronePerch(this, unit, dr);
+      }
+      existingSlots.add(dr.slotIndex);
+    }
+
+    const baseY = (unit.y ?? this.map.getHeightAtWorld(unit.x, unit.z)) + (unit.flying ? 0.3 : 0.48);
+    for (let slot = 0; slot < desiredCount; slot++) {
+      if (existingSlots.size >= desiredCount) break;
+      if (existingSlots.has(slot)) continue;
+      const microHp = REPAIR_CONFIG.unitMicroDroneHp || 22;
+      const drone: SimUnitRepairDrone = {
+        id: this.nextEntityId++,
+        kind: 'unit_repair_drone',
+        team: unit.team,
+        ownerUnitId: unit.id,
+        slotIndex: slot,
+        slotCount: desiredCount,
+        x: unit.x,
+        y: baseY,
+        z: unit.z,
+        prevX: unit.x,
+        prevY: baseY,
+        prevZ: unit.z,
+        yaw: unit.yaw + ((slot + 0.5) / desiredCount) * Math.PI * 2,
+        hp: microHp,
+        maxHp: microHp,
+        radius: REPAIR_CONFIG.unitMicroDroneRadius || 0.22,
+        flying: true,
+        hitFlash: 0,
+        empTimer: 0,
+        phase: 'deploying',
+        phaseTimer: 0.15 + (slot % 4) * 0.12 + this.rng.next() * 0.15,
+        orbitSeed: this.rng.next(),
+        targetOffX: 0,
+        targetOffY: 0.6,
+        targetOffZ: 0,
+        weldOffX: 0,
+        weldOffY: 0.3,
+        weldOffZ: 0,
+        beamActive: false,
+        beamX: unit.x,
+        beamY: baseY,
+        beamZ: unit.z,
+      };
+      pickMicroDronePerch(this, unit, drone);
+      this.unitRepairDrones.push(drone);
+      existingSlots.add(slot);
+    }
+  },
+
+  damageUnitRepairDrone(
+    this: Simulation,
+    drone: SimUnitRepairDrone,
+    amount: number,
+    attacker: AttackerLike | null = null
+  ): void {
+    if (!drone || drone.hp <= 0 || amount <= 0) return;
+    drone.hp -= amount;
+    drone.hitFlash = 1.0;
+    if (drone.hp <= 0) {
+      drone.hp = 0;
+      this.killUnitRepairDrone(drone, attacker);
+    }
+  },
+
+  killUnitRepairDrone(this: Simulation, drone: SimUnitRepairDrone, _attacker: AttackerLike | null = null): void {
+    if (!drone || drone._deadHandled) return;
+    drone._deadHandled = true;
+    drone.hp = 0;
+    drone.beamActive = false;
+
+    const owner = this.units.find((u) => u && u.id === drone.ownerUnitId);
+    if (owner) {
+      owner.selfRepairDrones = Math.max(0, (owner.selfRepairDrones ?? 1) - 1);
+      if (owner.selfRepairDrones <= 0) {
+        owner.selfRepairActive = false;
+      }
+    }
+
+    this.pushEffect({
+      type: 'impact',
+      blastProfile: 'cyber_droid',
+      x: drone.x,
+      y: drone.y,
+      z: drone.z,
+      radius: 0.44,
+      life: 0.22,
+      maxLife: 0.22,
+    });
+  },
+
+  _clearUnitRepairDronesForOwner(this: Simulation, unitId: number, fizzle = true): void {
+    if (!this.unitRepairDrones || this.unitRepairDrones.length === 0) return;
+    for (let i = this.unitRepairDrones.length - 1; i >= 0; i--) {
+      const dr = this.unitRepairDrones[i];
+      if (!dr || dr.ownerUnitId !== unitId) continue;
+      if (fizzle && !dr._deadHandled) {
+        this.pushEffect({
+          type: 'impact',
+          blastProfile: 'cyber_droid',
+          x: dr.x,
+          y: dr.y,
+          z: dr.z,
+          radius: 0.42,
+          life: 0.22,
+          maxLife: 0.22,
+        });
+      }
+      this.unitRepairDrones.splice(i, 1);
+    }
+  },
+
+  _updateUnitRepairDrones(this: Simulation, dt: number): void {
+    if (!this.unitRepairDrones || this.unitRepairDrones.length === 0) return;
+    const ownerMap = new Map<number, SimUnitState>();
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (u && u.hp > 0 && !u._deadHandled) {
+        ownerMap.set(u.id, u);
+        u.selfRepairActive = false;
+      }
+    }
+
+    const retSpeed = REPAIR_CONFIG.unitMicroDroneReturnSpeed || 4.5;
+
+    for (let i = this.unitRepairDrones.length - 1; i >= 0; i--) {
+      const d = this.unitRepairDrones[i];
+      if (!d || d.hp <= 0 || d._deadHandled) {
+        this.unitRepairDrones.splice(i, 1);
+        continue;
+      }
+      const owner = ownerMap.get(d.ownerUnitId);
+      if (!owner) {
+        this.pushEffect({
+          type: 'impact',
+          blastProfile: 'cyber_droid',
+          x: d.x,
+          y: d.y,
+          z: d.z,
+          radius: 0.42,
+          life: 0.2,
+          maxLife: 0.2,
+        });
+        this.unitRepairDrones.splice(i, 1);
+        continue;
+      }
+
+      const ts = this.teams[owner.team];
+      const canStayOut =
+        owner.hp < owner.maxHp &&
+        (owner.selfRepairCooldown ?? 0) <= 0 &&
+        (owner.selfRepairDrones ?? 0) > 0 &&
+        owner.state !== 'attack' &&
+        (ts?.alloy ?? 0) > 0.005;
+
+      if (!canStayOut) {
+        d.phase = 'returning';
+        d.beamActive = false;
+      }
+
+      const ownerY = owner.y ?? this.map.getHeightAtWorld(owner.x, owner.z);
+      const hullY = ownerY + (owner.flying ? 0.3 : 0.48);
+
+      if (d.phase === 'returning') {
+        const dx = owner.x - d.x;
+        const dy = hullY - d.y;
+        const dz = owner.z - d.z;
+        const dist = Math.hypot(dx, dy, dz);
+        const step = Math.min(dist, retSpeed * dt);
+        if (dist > 0.001) {
+          d.x += (dx / dist) * step;
+          d.y += (dy / dist) * step;
+          d.z += (dz / dist) * step;
+          d.yaw = Math.atan2(dx, dz);
+        }
+        if (dist <= 0.38) {
+          this.unitRepairDrones.splice(i, 1);
+        }
+        continue;
+      }
+
+      d.phaseTimer -= dt;
+      const empMult = (d.empTimer || 0) > 0 ? 0.25 : 1.0;
+
+      if (d.phase === 'deploying' && d.phaseTimer <= 0) {
+        d.phase = 'welding';
+        d.phaseTimer = 1.25 + this.rng.next() * 1.05;
+      } else if (d.phase === 'darting' && d.phaseTimer <= 0) {
+        d.phase = 'welding';
+        d.phaseTimer = 1.25 + this.rng.next() * 1.05;
+      } else if (d.phase === 'welding' && d.phaseTimer <= 0) {
+        pickMicroDronePerch(this, owner, d);
+        d.phase = 'darting';
+        d.phaseTimer = 0.4 + this.rng.next() * 0.4;
+      }
+
+      // Organic figure-8 / Lissajous micro-weave layered around the chosen hull perch
+      const weaveT = this.time * (3.1 + (d.slotIndex % 3) * 0.65) + d.orbitSeed * 19.7;
+      const wobbleAmp = d.phase === 'darting' ? 0.22 : 0.08;
+      const desiredX = owner.x + d.targetOffX + Math.sin(weaveT * 1.37) * wobbleAmp;
+      const desiredZ = owner.z + d.targetOffZ + Math.cos(weaveT * 1.13) * wobbleAmp;
+      const desiredY =
+        ownerY + d.targetOffY + Math.sin(weaveT * 2.15 + d.slotIndex) * (d.phase === 'darting' ? 0.14 : 0.06);
+
+      const moveRate = (d.phase === 'darting' ? 7.8 : 6.2) * empMult;
+      const blend = clamp(dt * moveRate, 0, 1);
+      const stepDx = (desiredX - d.x) * blend;
+      const stepDz = (desiredZ - d.z) * blend;
+      d.x += stepDx;
+      d.y = lerp(d.y, desiredY, clamp(dt * 7.5 * empMult, 0, 1));
+      d.z += stepDz;
+
+      if (d.phase === 'darting' && Math.hypot(stepDx, stepDz) > 0.008) {
+        d.yaw = Math.atan2(stepDx, stepDz);
+      } else {
+        d.yaw = Math.atan2(owner.x + d.weldOffX - d.x, owner.z + d.weldOffZ - d.z);
+      }
+
+      // Slow trickle heal split across unit's max drone complement so losing drones slows & eventually stops repair
+      const isEmpped = (d.empTimer || 0) > 1.2;
+      if (!isEmpped) {
+        const perDroneRate = REPAIR_CONFIG.vehicleSelfRate / Math.max(1, owner.selfRepairDronesMax || 1);
+        const wantHeal = Math.min(owner.maxHp - owner.hp, perDroneRate * dt);
+        const healed = this._consumeRepairAlloy(owner.team, wantHeal, REPAIR_CONFIG.selfAlloyPerHp, dt);
+        if (healed > 0) {
+          owner.hp = Math.min(owner.maxHp, owner.hp + healed);
+          owner.selfRepairActive = true;
+          d.beamActive = d.phase === 'welding' || d.phase === 'deploying';
+          d.beamX = owner.x + d.weldOffX + Math.sin(weaveT * 2.4) * 0.04;
+          d.beamY = ownerY + d.weldOffY;
+          d.beamZ = owner.z + d.weldOffZ + Math.cos(weaveT * 2.1) * 0.04;
+        } else {
+          d.beamActive = false;
+          d.phase = 'returning';
+        }
+      } else {
+        d.beamActive = false;
       }
     }
   },

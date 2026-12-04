@@ -551,8 +551,10 @@ export const netCommandsMethods = {
         Math.round(u.droneReserve || 0),
         u.droneMax || 0,
         u.selfRepairActive ? 1 : 0,
+        wps || null,
+        u.selfRepairDrones ?? 0,
+        u.selfRepairDronesMax ?? 0,
       ];
-      if (wps) row.push(wps);
       units.push(row);
     }
 
@@ -659,6 +661,31 @@ export const netCommandsMethods = {
       ]);
     }
 
+    const unitRepairDrones: unknown[][] = [];
+    for (let i = 0; i < this.unitRepairDrones.length; i++) {
+      const d = this.unitRepairDrones[i];
+      if (!d || d.hp <= 0) continue;
+      unitRepairDrones.push([
+        d.id,
+        d.team,
+        d.ownerUnitId,
+        d.slotIndex,
+        d.slotCount,
+        r2(d.x),
+        r2(d.y),
+        r2(d.z),
+        r2(d.yaw),
+        Math.round(d.hp),
+        Math.round(d.maxHp),
+        d.phase,
+        d.beamActive ? 1 : 0,
+        r2(d.beamX),
+        r2(d.beamY),
+        r2(d.beamZ),
+        r2(d.orbitSeed),
+      ]);
+    }
+
     const salvageNodes = this.salvageNodes.map((n) => [n.id, n.owner, n.captureTeam, r2(n.captureProgress)]);
     const scrapFields = (this.scrapFields || []).map((sf) => [
       sf.id,
@@ -752,6 +779,7 @@ export const netCommandsMethods = {
       buildings,
       activeSwarms,
       repairDrones,
+      unitRepairDrones,
       salvageNodes,
       scrapFields,
       orbitalSats,
@@ -823,6 +851,21 @@ export const netCommandsMethods = {
 
     for (let i = 0; i < this.repairDrones.length; i++) {
       const d = this.repairDrones[i];
+      if (!d) continue;
+      d.prevX = d.x;
+      d.prevY = d.y;
+      d.prevZ = d.z;
+      d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
+      if (d._netX !== undefined && Number.isFinite(d._netX) && d._netZ !== undefined && Number.isFinite(d._netZ)) {
+        d.x = lerp(d.x, d._netX, alpha);
+        d.y = lerp(d.y, d._netY ?? d.y, alpha);
+        d.z = lerp(d.z, d._netZ, alpha);
+        d.yaw = lerpAngle(d.yaw || 0, d._netYaw ?? d.yaw ?? 0, alpha);
+      }
+    }
+
+    for (let i = 0; i < this.unitRepairDrones.length; i++) {
+      const d = this.unitRepairDrones[i];
       if (!d) continue;
       d.prevX = d.x;
       d.prevY = d.y;

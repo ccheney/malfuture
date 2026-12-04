@@ -19,6 +19,7 @@ import {
   MAP_CATALOG,
   SALVAGE_INFLUENCE_RADIUS,
   getDefName,
+  getUnitSelfRepairDroneCount,
 } from '../src/game/config.js';
 import { generateMap, BIOME } from '../src/game/mapGen.js';
 import {
@@ -1041,6 +1042,71 @@ test('Self-repair micro-drones, base-wide destroyable Repair Depot drones, and A
     `Depot must slowly regenerate destroyed repair drones (afterKill=${totalAfterKill}, now=${depot.droneReserve + depot.droneDeployed})`
   );
   assert.ok(resBeforeKill <= depot.droneMax);
+});
+
+// 49b. Unit Self-Repair Micro-Drones: Size-Scaled Complement, Vulnerability, Retraction & Permanent Loss
+test('Unit self-repair micro-drones scale with unit size, deploy in multiples, take damage in battle, and disable repair if all destroyed', () => {
+  assert.equal(getUnitSelfRepairDroneCount(UNITS.droid), 0, 'Droids have 0 vehicle micro-drones');
+  assert.equal(getUnitSelfRepairDroneCount(UNITS.scout), 2, 'Light scout gets 2 micro-drones');
+  assert.equal(getUnitSelfRepairDroneCount(UNITS.tank), 3, 'Medium tank gets 3 micro-drones');
+  assert.equal(getUnitSelfRepairDroneCount(UNITS.harvester), 4, 'Heavy harvester gets 4 micro-drones');
+  assert.equal(getUnitSelfRepairDroneCount(UNITS.siege), 4, 'Siege walker gets 4 micro-drones');
+  assert.equal(getUnitSelfRepairDroneCount(UNITS.mcv), 5, 'MCV gets 5 micro-drones');
+  assert.equal(getUnitSelfRepairDroneCount(UNITS.leviathan), 6, 'Super-heavy Leviathan gets 6 micro-drones');
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 777 });
+  sim.teams[0].alloy = 200;
+  const sp = sim.map.spawns[0];
+  const scoutPos = sim.map.tileToWorld(sp.tx + 4, sp.tz - 2);
+  const tankPos = sim.map.tileToWorld(sp.tx + 7, sp.tz - 2);
+  const scout = sim.spawnUnit(0, 'scout', scoutPos.x, scoutPos.z);
+  const tank = sim.spawnUnit(0, 'tank', tankPos.x, tankPos.z);
+  sim.setUnitStance([scout.id, tank.id], 'hold');
+
+  sim.damageUnit(scout, 90, null);
+  sim.damageUnit(tank, 160, null);
+  assert.equal(scout.selfRepairDrones, 2);
+  assert.equal(tank.selfRepairDrones, 3);
+
+  // Wait out 4s combat delay + 1.5s deploy window
+  for (let i = 0; i < 110; i++) sim.step(SIM_DT);
+
+  const scoutDrones = sim.unitRepairDrones.filter((d) => d.ownerUnitId === scout.id && d.hp > 0);
+  const tankDrones = sim.unitRepairDrones.filter((d) => d.ownerUnitId === tank.id && d.hp > 0);
+  assert.equal(scoutDrones.length, 2, 'Scout deploys 2 micro-drones');
+  assert.equal(tankDrones.length, 3, 'Tank deploys 3 micro-drones');
+  assert.equal(scout.selfRepairActive, true);
+  assert.equal(tank.selfRepairActive, true);
+
+  // Bringing a unit into battle (enemy fire while drones are out) exposes drones to crossfire & triggers non-instant return
+  const hpBeforeShot = tank.hp;
+  sim.damageUnit(tank, 30, { team: 1, kind: 'unit' });
+  const liveTankDrones = sim.unitRepairDrones.filter((d) => d.ownerUnitId === tank.id && d.hp > 0);
+  assert.ok(
+    liveTankDrones.every((d) => d.phase === 'returning'),
+    'Remaining drones physically fly back to retract rather than vanishing instantly'
+  );
+  // 30 * 0.45 = 13.5 damage vs 22 HP micro-drone -> let's finish off 1 drone via splash/weapon
+  sim._applyWeaponDamage(liveTankDrones[0], 30, { bonusVsAir: 1.0 }, { team: 1, kind: 'unit' });
+  assert.equal(tank.selfRepairDrones, 2, 'Destroying 1 micro-drone permanently reduces unit complement');
+
+  // Step out of combat: only 2 drones deploy & repair at 2/3 speed
+  for (let i = 0; i < 120; i++) sim.step(SIM_DT);
+  const twoDroneList = sim.unitRepairDrones.filter((d) => d.ownerUnitId === tank.id && d.hp > 0);
+  assert.equal(twoDroneList.length, 2, 'Damaged unit deploys only its 2 surviving drones');
+  assert.ok(tank.hp > hpBeforeShot - 30, 'Surviving 2 drones still slowly repair tank');
+
+  // Destroy ALL remaining micro-drones on scout -> self-repair permanently stops even out of combat
+  const allScoutDrones = sim.unitRepairDrones.filter((d) => d.ownerUnitId === scout.id);
+  for (const dr of allScoutDrones) {
+    sim.damageUnitRepairDrone(dr, 999, { team: 1, kind: 'unit' });
+  }
+  assert.equal(scout.selfRepairDrones, 0);
+  assert.equal(scout.selfRepairActive, false);
+  const scoutFrozenHp = scout.hp;
+  for (let i = 0; i < 140; i++) sim.step(SIM_DT);
+  assert.equal(scout.hp, scoutFrozenHp, 'Unit with 0 remaining repair drones cannot self-repair anymore');
+  assert.equal(scout.selfRepairActive, false);
 });
 
 // 50. Harvester Ghost-Crystal Fix: Zero crystals under urban props & no render overflow
