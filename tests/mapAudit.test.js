@@ -126,6 +126,18 @@ function summarizeReports(label, reports) {
     maxSpawnPathDeltaPct: +(max((r) => r.spawnToSpawnPathDeltaRatio) * 100).toFixed(3),
     linkLaneBlockingViolationsTotal: sum((r) => r.linkLaneBlockingViolationsCount),
     unreachableAnchorsTotal: sum((r) => r.anchorFairness.unreachableAnchorsCount),
+    maxNewRuleAnchorsRatio: +max(
+      (r) => r.anchorFairness.newRuleAnchorsCount / Math.max(1, r.anchorFairness.newRuleAnchorsCap)
+    ).toFixed(3),
+    maxNewMirroredSpreadPct: +(max((r) => r.anchorFairness.maxNewMirroredSpreadRatio) * 100).toFixed(2),
+    maxUniqueContestedDiffPct: +(max((r) => r.anchorFairness.maxUniqueLandmarkContestedDiffRatio) * 100).toFixed(2),
+    maxFortifiedRuinContestedDiffPct: +(max((r) => r.anchorFairness.maxFortifiedRuinContestedDiffRatio) * 100).toFixed(
+      2
+    ),
+    maxRelayContestedDiffPct: +(max((r) => r.anchorFairness.maxRelayContestedDiffRatio) * 100).toFixed(2),
+    minAnchorSpawnDistance: +min((r) => r.anchorFairness.minAnchorSpawnDistance).toFixed(2),
+    anchorsWithin18TilesTotal: sum((r) => r.anchorFairness.anchorsWithin18TilesCount),
+    cutCrossingsDisconnectingSpawnsTotal: sum((r) => r.cutCrossingsDisconnectingSpawnsCount),
     avgTechLandmarkContestedDiffPct: +(
       (sum((r) => r.anchorFairness.avgTechLandmarkContestedDiffRatio) / n) *
       100
@@ -142,6 +154,54 @@ function summarizeReports(label, reports) {
     maxRouterExpansions: max((r) => r.generationMetrics.routerNodeExpansions),
     maxPlacementAttempts: max((r) => r.generationMetrics.placementAttempts),
   };
+}
+
+function assertPhase2bFairnessAndCaps(label, report) {
+  const af = report.anchorFairness;
+  assert.ok(
+    af.newRuleAnchorsCount <= af.newRuleAnchorsCap,
+    `${label}: new rule anchors (${af.newRuleAnchorsCount}) exceeded cap ${af.newRuleAnchorsCap}`
+  );
+  assert.equal(
+    af.substationCount,
+    report.spawnCount,
+    `${label}: expected 1 substation per player (${report.spawnCount}), got ${af.substationCount}`
+  );
+  assert.equal(
+    af.watchPostCount,
+    report.spawnCount,
+    `${label}: expected 1 watch_post per player (${report.spawnCount}), got ${af.watchPostCount}`
+  );
+  assert.ok(
+    af.substationMirroredSpreadRatio <= 0.1,
+    `${label}: substation mirroredSpreadRatio ${(af.substationMirroredSpreadRatio * 100).toFixed(1)}% exceeded 10%`
+  );
+  assert.ok(
+    af.watchPostMirroredSpreadRatio <= 0.1,
+    `${label}: watch_post mirroredSpreadRatio ${(af.watchPostMirroredSpreadRatio * 100).toFixed(1)}% exceeded 10%`
+  );
+  assert.ok(
+    af.maxUniqueLandmarkContestedDiffRatio <= 0.15,
+    `${label}: unique landmarks max contestedDiffRatio ${(af.maxUniqueLandmarkContestedDiffRatio * 100).toFixed(1)}% exceeded 15%`
+  );
+  assert.ok(
+    af.maxFortifiedRuinContestedDiffRatio <= 0.15,
+    `${label}: fortified_ruin max contestedDiffRatio ${(af.maxFortifiedRuinContestedDiffRatio * 100).toFixed(1)}% exceeded 15%`
+  );
+  assert.ok(
+    af.maxRelayContestedDiffRatio <= 0.15,
+    `${label}: salvageRelay max contestedDiffRatio ${(af.maxRelayContestedDiffRatio * 100).toFixed(1)}% exceeded 15%`
+  );
+  assert.equal(
+    af.anchorsWithin18TilesCount,
+    0,
+    `${label}: expected 0 rule anchors within 18 tiles of any spawn (minDist=${af.minAnchorSpawnDistance})`
+  );
+  assert.equal(
+    report.cutCrossingsDisconnectingSpawnsCount,
+    0,
+    `${label}: expected 0 cut crossings/chokes disconnecting spawns, got ${report.cutCrossingsDisconnectingSpawnsCount}`
+  );
 }
 
 test('mapAudit.ts remains pure and imports nothing from engine, ui, or ai', () => {
@@ -303,6 +363,7 @@ test('Phase 1 & 2a Map Audit: all 21 presets enforce infrastructure, scene, link
         `${preset.id}: anchor ${anchor.kind}:${anchor.id} has non-finite spawn distance`
       );
     }
+    assertPhase2bFairnessAndCaps(preset.id, report);
   }
 
   const summary = summarizeReports('presets-21', reports);
@@ -506,6 +567,7 @@ test('Phase 1 & 2a Map Audit: 200-seed procedural sweep enforces infrastructure,
       0,
       `procedural(${cfg.seed}): expected all rule anchors reachable from all spawns`
     );
+    assertPhase2bFairnessAndCaps(`procedural(${cfg.seed})`, report);
   }
 
   // Verify deterministic work counters & audit output across repeated generation

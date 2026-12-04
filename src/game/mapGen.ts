@@ -81,7 +81,12 @@ import {
   upsampleTerrainToMapSize,
   ensureMapConnectivity,
 } from './map/terrainSculpting.js';
-import { spreadSalvageNodes, seedCluster, populateScrapFields } from './map/resourcesAndObjectives.js';
+import {
+  spreadSalvageNodes,
+  rebalanceContestedSalvageNodes,
+  seedCluster,
+  populateScrapFields,
+} from './map/resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './map/expansionFeatures.js';
 import { populateRichProps } from './map/urbanProps.js';
 import { assignSeededPlaceNames } from './map/placeNames.js';
@@ -317,10 +322,6 @@ export function generateMap(
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
   stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
 
-  for (let i = 0; i < salvageNodes.length; i++) {
-    stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
-  }
-
   if (!isLegacy2P) {
     for (const c of starterClusters) {
       const ch = heights[c.tz * MAP_SIZE + c.tx];
@@ -355,6 +356,21 @@ export function generateMap(
   });
   if (highwayPlan.autoBridges.length > 0) {
     expansionHints.autoBridges = highwayPlan.autoBridges;
+  }
+  rebalanceContestedSalvageNodes({
+    salvageNodes,
+    spawns,
+    biomes,
+    heights,
+    walkGrid,
+    seepNodes,
+    starterClusters,
+    urbanDistricts,
+    worldGraph: highwayPlan.worldGraph,
+    autoBridges: [...(expansionHints.explicitBridges || []), ...(highwayPlan.autoBridges || [])],
+  });
+  for (let i = 0; i < salvageNodes.length; i++) {
+    stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
   }
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
   connectBasePadsToRoads(

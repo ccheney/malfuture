@@ -11,6 +11,7 @@ import { AIUtilityBrain, AI_PERSONALITIES, selectPersonality } from '../src/game
 import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
 import { AISquadCommander } from '../src/game/ai/squadCommander.js';
 import { runTournament, countWall2x2Blobs } from '../tools/ai-tournament.mjs';
+import { runMirrorBalance } from '../tools/mirror-balance.mjs';
 import { assertAllFinite, placeNearSpawn } from './helpers.js';
 
 // 11. 2400-Tick AI & Economy Skirmish Stress Test (Zero NaNs)
@@ -101,9 +102,10 @@ test('6-player multi-team & 3v3 alliances: 6 spawns, 5 AI controllers, shared al
   const allyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
   assert.equal(sim.fog.isWorldVisible(allyYard.x, allyYard.z), true, 'Ally buildings must reveal Team 0 Fog of War');
 
-  // Allied units do not attack each other
-  const u0 = sim.spawnUnit(0, 'tank', 140, 140);
-  const u1 = sim.spawnUnit(1, 'tank', 144, 140);
+  // Allied units do not attack each other (place safely inside Team 0 base keepout, away from neutral vault guards)
+  const sp0W = sim.map.tileToWorld(sim.map.spawns[0].tx, sim.map.spawns[0].tz);
+  const u0 = sim.spawnUnit(0, 'tank', sp0W.x + 6, sp0W.z + 6);
+  const u1 = sim.spawnUnit(1, 'tank', sp0W.x + 10, sp0W.z + 6);
   const u0Hp = u0.hp;
   const u1Hp = u1.hp;
   for (let i = 0; i < 60; i++) sim.step(SIM_DT);
@@ -1080,3 +1082,26 @@ test('Phase 2b (#62): AI uses watch_post, fortified_ruin, cryo leak pump sealing
     'AI defenders near an enemy-occupied intact tunnel portal must target choke to collapse it'
   );
 });
+
+test(
+  'Phase 2b (#64): Headless symmetric AI mirror matches verify 45-55% spawn parity & <=15% median duration delta',
+  { timeout: 240000 },
+  async () => {
+    const mirror = await runMirrorBalance({
+      quick: true,
+      workers: 14,
+      silent: true,
+    });
+    assert.equal(mirror.summary.pairs, 28, 'Expected 28 symmetric 2P mirror pairs across 7 presets');
+    assert.equal(mirror.summary.nonFiniteTotal, 0, 'Expected zero non-finite coordinates across mirror matches');
+    assert.ok(
+      mirror.summary.side0WinRateOn >= 0.45 && mirror.summary.side0WinRateOn <= 0.55,
+      `Expected sceneRules:true spawn Side 0 win rate within 45%-55%, got ${(mirror.summary.side0WinRateOn * 100).toFixed(1)}%`
+    );
+    assert.ok(
+      mirror.summary.medianTimeDiffRatio <= 0.15,
+      `Expected median match duration delta <= 15%, got ${(mirror.summary.medianTimeDiffRatio * 100).toFixed(2)}%`
+    );
+    assert.equal(mirror.summary.passed, true, `Mirror balance failed: ${(mirror.summary.failures || []).join('; ')}`);
+  }
+);

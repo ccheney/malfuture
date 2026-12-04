@@ -95,7 +95,8 @@ export type RuleAnchorKind =
   | 'relic'
   | 'stealthPark'
   | 'waystation'
-  | 'choke';
+  | 'choke'
+  | 'cryoLeak';
 
 export interface AnchorFairnessEntry {
   kind: RuleAnchorKind;
@@ -122,6 +123,21 @@ export interface AnchorKindFairnessSummary {
 export interface AnchorFairnessReport {
   totalRuleAnchors: number;
   unreachableAnchorsCount: number;
+  newRuleAnchorsCount: number;
+  newRuleAnchorsCap: number;
+  substationCount: number;
+  watchPostCount: number;
+  fortifiedRuinCount: number;
+  cryoPumpCount: number;
+  substationMirroredSpreadRatio: number;
+  watchPostMirroredSpreadRatio: number;
+  maxNewMirroredSpreadRatio: number;
+  maxUniqueLandmarkContestedDiffRatio: number;
+  maxFortifiedRuinContestedDiffRatio: number;
+  maxRelayContestedDiffRatio: number;
+  maxContestedSetDiffRatio: number;
+  minAnchorSpawnDistance: number;
+  anchorsWithin18TilesCount: number;
   maxTechLandmarkContestedDiffRatio: number;
   avgTechLandmarkContestedDiffRatio: number;
   maxMirroredSpreadRatio: number;
@@ -760,6 +776,7 @@ function buildAnchorFairnessReport(
     'stealthPark',
     'waystation',
     'choke',
+    'cryoLeak',
   ];
 
   const rawAnchors: Array<{ kind: RuleAnchorKind; id: string; subType?: string; tx: number; tz: number }> = [];
@@ -804,6 +821,16 @@ function buildAnchorFairnessReport(
   for (let i = 0; i < (mapData.collapsibleChokes || []).length; i++) {
     const a = mapData.collapsibleChokes![i];
     rawAnchors.push({ kind: 'choke', id: a.id || `choke_${i}`, subType: a.type, tx: a.tx, tz: a.tz });
+  }
+  for (let i = 0; i < (mapData.cryoLeaks || []).length; i++) {
+    const a = mapData.cryoLeaks![i];
+    rawAnchors.push({
+      kind: 'cryoLeak',
+      id: a.id || `cryo_leak_${i}`,
+      subType: 'cryo_pump_station',
+      tx: a.pumpTx ?? a.tx,
+      tz: a.pumpTz ?? a.tz,
+    });
   }
 
   let unreachableAnchorsCount = 0;
@@ -920,9 +947,96 @@ function buildAnchorFairnessReport(
   const maxTechLandmarkContestedDiffRatio = byKind.techLandmark.maxContestedDiffRatio;
   const avgTechLandmarkContestedDiffRatio = byKind.techLandmark.avgContestedDiffRatio;
 
+  const computeMirroredSpread = (entries: ReadonlyArray<AnchorFairnessEntry>): number => {
+    if (entries.length === 0 || spawnCount < 2) return 0;
+    const nearestByPlayer: number[] = new Array(spawnCount).fill(Infinity);
+    for (let ei = 0; ei < entries.length; ei++) {
+      for (let si = 0; si < spawnCount; si++) {
+        const d = entries[ei].spawnDistances[si];
+        if (d < nearestByPlayer[si]) nearestByPlayer[si] = d;
+      }
+    }
+    if (!nearestByPlayer.every((d) => Number.isFinite(d))) return 1;
+    let minP = Infinity;
+    let maxP = 0;
+    let sumP = 0;
+    for (let si = 0; si < spawnCount; si++) {
+      const d = nearestByPlayer[si];
+      if (d < minP) minP = d;
+      if (d > maxP) maxP = d;
+      sumP += d;
+    }
+    const meanP = sumP / spawnCount;
+    return Math.round(((maxP - minP) / Math.max(1, meanP)) * 10000) / 10000;
+  };
+
+  const substations = techLandmarks.filter((a) => a.subType === 'substation');
+  const watchPosts = techLandmarks.filter((a) => a.subType === 'watch_post');
+  const uniqueLandmarks = techLandmarks.filter((a) => a.subType !== 'substation' && a.subType !== 'watch_post');
+  const fortifiedRuins = anchors.filter((a) => a.kind === 'garrison' && a.subType === 'fortified_ruin');
+  const relays = anchors.filter((a) => a.kind === 'salvageRelay');
+  const cryoPumps = anchors.filter((a) => a.kind === 'cryoLeak');
+
+  const substationCount = substations.length;
+  const watchPostCount = watchPosts.length;
+  const fortifiedRuinCount = fortifiedRuins.length;
+  const cryoPumpCount = cryoPumps.length;
+  const newRuleAnchorsCount = substationCount + watchPostCount + fortifiedRuinCount + cryoPumpCount;
+  const newRuleAnchorsCap = 2 * spawnCount + 4;
+
+  const substationMirroredSpreadRatio = computeMirroredSpread(substations);
+  const watchPostMirroredSpreadRatio = computeMirroredSpread(watchPosts);
+  const maxNewMirroredSpreadRatio = Math.max(substationMirroredSpreadRatio, watchPostMirroredSpreadRatio);
+
+  const maxOf = (entries: ReadonlyArray<AnchorFairnessEntry>): number => {
+    let m = 0;
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].contestedDiffRatio > m) m = entries[i].contestedDiffRatio;
+    }
+    return m;
+  };
+  const maxUniqueLandmarkContestedDiffRatio = maxOf(uniqueLandmarks);
+  const maxFortifiedRuinContestedDiffRatio = maxOf(fortifiedRuins);
+  const maxRelayContestedDiffRatio = maxOf(relays);
+  const maxContestedSetDiffRatio = Math.max(
+    maxUniqueLandmarkContestedDiffRatio,
+    maxFortifiedRuinContestedDiffRatio,
+    maxRelayContestedDiffRatio
+  );
+
+  const spawns = mapData.spawns || [];
+  let minAnchorSpawnDistance = anchors.length > 0 ? Infinity : 0;
+  let anchorsWithin18TilesCount = 0;
+  for (let i = 0; i < anchors.length; i++) {
+    const a = anchors[i];
+    let minEuclid = Infinity;
+    for (let si = 0; si < spawns.length; si++) {
+      const d = Math.hypot(a.tx - spawns[si].tx, a.tz - spawns[si].tz);
+      if (d < minEuclid) minEuclid = d;
+    }
+    const effDist = Math.min(a.nearestSpawnDistance, minEuclid);
+    if (effDist < minAnchorSpawnDistance) minAnchorSpawnDistance = Math.round(effDist * 100) / 100;
+    if (effDist < 18) anchorsWithin18TilesCount++;
+  }
+
   return {
     totalRuleAnchors: anchors.length,
     unreachableAnchorsCount,
+    newRuleAnchorsCount,
+    newRuleAnchorsCap,
+    substationCount,
+    watchPostCount,
+    fortifiedRuinCount,
+    cryoPumpCount,
+    substationMirroredSpreadRatio,
+    watchPostMirroredSpreadRatio,
+    maxNewMirroredSpreadRatio,
+    maxUniqueLandmarkContestedDiffRatio,
+    maxFortifiedRuinContestedDiffRatio,
+    maxRelayContestedDiffRatio,
+    maxContestedSetDiffRatio,
+    minAnchorSpawnDistance,
+    anchorsWithin18TilesCount,
     maxTechLandmarkContestedDiffRatio,
     avgTechLandmarkContestedDiffRatio,
     maxMirroredSpreadRatio,
@@ -1438,13 +1552,15 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
 
   let cutCrossingsDisconnectingSpawnsCount = 0;
   if (allSpawnsConnectedByPavedLinks && mapData.worldGraph && Array.isArray(mapData.worldGraph.links)) {
+    const chokes = mapData.collapsibleChokes || [];
     for (let i = 0; i < mapData.worldGraph.links.length; i++) {
       const link = mapData.worldGraph.links[i];
       if (!link || link.state !== 'intact') continue;
       if (link.cls !== 'highway' && link.cls !== 'arterial') continue;
-      const hasCutCrossing = link.crossings.some(
-        (cr) => cr.kind === 'bridge' || cr.kind === 'causeway' || cr.kind === 'viaduct' || cr.kind === 'tunnel'
-      );
+      const hasCutCrossing =
+        link.crossings.some(
+          (cr) => cr.kind === 'bridge' || cr.kind === 'causeway' || cr.kind === 'viaduct' || cr.kind === 'tunnel'
+        ) || chokes.some((ch) => distanceToPath(ch.tx, ch.tz, link.path) <= 4.5);
       if (!hasCutCrossing) continue;
       link.state = 'severed';
       const { connectedBases } = countPavedConnectedBases(mapData.worldGraph);

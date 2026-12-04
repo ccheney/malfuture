@@ -42,6 +42,7 @@ import type { FieldId, PartSpec, PartSurface, SceneKit } from './sceneKits/types
 import {
   addLink,
   addPlace,
+  areBasesConnectedByPavedLinks,
   distanceToPath,
   findHighwayJunctions,
   findPlaceNear,
@@ -1891,6 +1892,33 @@ export function composeSceneKits(
           }
         }
         if (cutTiles.size > 0 && !verifyRoadNetworkAndLoopIntact(map, cutTiles)) continue;
+
+        // Ensure severing this link does not leave any bridge/crossing or collapsible choke as a single point of failure
+        const prevCheckState = link.state;
+        link.state = 'severed';
+        let leavesSinglePointCut = !areBasesConnectedByPavedLinks(graph);
+        if (!leavesSinglePointCut) {
+          const chokes = map.collapsibleChokes || [];
+          for (let oi = 0; oi < graph.links.length; oi++) {
+            const other = graph.links[oi];
+            if (!other || other.id === link.id || other.state !== 'intact') continue;
+            if (other.cls !== 'highway' && other.cls !== 'arterial') continue;
+            const otherCuttable =
+              other.crossings.some(
+                (cr) => cr.kind === 'bridge' || cr.kind === 'causeway' || cr.kind === 'viaduct' || cr.kind === 'tunnel'
+              ) || chokes.some((ch) => distanceToPath(ch.tx, ch.tz, other.path) <= 4.5);
+            if (!otherCuttable) continue;
+            other.state = 'severed';
+            const ok = areBasesConnectedByPavedLinks(graph);
+            other.state = 'intact';
+            if (!ok) {
+              leavesSinglePointCut = true;
+              break;
+            }
+          }
+        }
+        link.state = prevCheckState;
+        if (leavesSinglePointCut) continue;
 
         const terrainUndo: TerrainUndoEntry[] = [];
         const terrainSeen = new Set<number>();

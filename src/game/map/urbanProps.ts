@@ -76,7 +76,8 @@ export function populateRichProps(
   let placementAttempts = 0;
 
   // Respect any props and sceneSites already placed by earlier stages (e.g. composeSceneKits)
-  for (let i = 0; i < props.length; i++) {
+  const initialPropCount = props.length;
+  for (let i = 0; i < initialPropCount; i++) {
     const t = map.worldToTile(props[i].x, props[i].z);
     occupied.add(t.tz * MAP_SIZE + t.tx);
   }
@@ -208,6 +209,7 @@ export function populateRichProps(
   }
 
   const linkCoreMask = buildLinkCoreMask(map);
+  const lanesMask = map.fields?.lanes;
   const canPlaceProp = (
     tx: number,
     tz: number,
@@ -218,7 +220,7 @@ export function populateRichProps(
     placementAttempts++;
     if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
     const idx = tz * MAP_SIZE + tx;
-    if (occupied.has(idx)) return false;
+    if (occupied.has(idx) || anchorClearSet.has(idx)) return false;
     if (usedCrystals.has(idx)) return false;
     if (!allowNearCrystal && crystalBuildingClearance[idx]) return false;
     if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
@@ -226,6 +228,7 @@ export function populateRichProps(
     if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
       return false;
     if (linkCoreMask[idx]) return false;
+    if (!allowImpassable && lanesMask && lanesMask[idx]) return false;
     if (!allowImpassable && hasAdjacentBiome(biomes, tx, tz, BIOME.RAMP, 2)) return false;
     if (!allowSeep && b === BIOME.SEEP) return false;
     if (!allowImpassable && walkGrid[idx] !== 1) return false;
@@ -379,7 +382,14 @@ export function populateRichProps(
   for (let tz = 2; tz < MAP_SIZE - 2; tz++) {
     for (let tx = 2; tx < MAP_SIZE - 2; tx++) {
       const idx = tz * MAP_SIZE + tx;
-      if (usedCrystals.has(idx) || occupied.has(idx) || isInsideSpawnBuildZone(tx, tz, spawns)) continue;
+      if (
+        usedCrystals.has(idx) ||
+        occupied.has(idx) ||
+        (lanesMask && lanesMask[idx]) ||
+        isInsideSpawnBuildZone(tx, tz, spawns)
+      ) {
+        continue;
+      }
       const b = biomes[idx];
       if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
         continue;
@@ -859,7 +869,6 @@ export function populateRichProps(
     }
   }
 
-  const lanesMask = map.fields?.lanes;
   const getEffectiveZone = (tx: number, tz: number): string | null => {
     if (!map.zones) return null;
     const direct = getZoneAt(map.zones, tx, tz);
@@ -995,7 +1004,7 @@ export function populateRichProps(
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
       const tile = map.worldToTile(p.x, p.z);
-      if (!anchorClearSet.has(tile.tz * MAP_SIZE + tile.tx)) {
+      if (i < initialPropCount || p.stage === 'highway_dressing' || !anchorClearSet.has(tile.tz * MAP_SIZE + tile.tx)) {
         props[writeIdx++] = p;
       }
     }

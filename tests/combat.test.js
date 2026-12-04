@@ -416,12 +416,12 @@ test('Commander Powers: Recon Sweep fog reveal/cooldown & Catalyst Strike beam/d
   assert.ok(radar && tech && superw);
   assert.equal(sim.teams[0].lowPower, false);
 
-  // Recon Sweep on deep unexplored tile (100, 100) -> world (201, 201)
-  assert.equal(sim.fog.isWorldVisible(201, 201), false);
-  assert.equal(sim.castPower(0, 'recon_sweep', 201, 201), true);
+  // Recon Sweep on deep unexplored tile (45, 45) -> world (91, 91)
+  assert.equal(sim.fog.isWorldVisible(91, 91), false);
+  assert.equal(sim.castPower(0, 'recon_sweep', 91, 91), true);
   assert.equal(sim.teams[0].powerCooldowns.recon_sweep, 35);
   assert.equal(sim.reconZones.length, 1);
-  assert.equal(sim.fog.isWorldVisible(201, 201), true, 'Recon Sweep must reveal Fog of War');
+  assert.equal(sim.fog.isWorldVisible(91, 91), true, 'Recon Sweep must reveal Fog of War');
   assert.ok(
     sim.effects.some((e) => e.type === 'recon_ring'),
     'Recon Sweep must emit recon_ring FX'

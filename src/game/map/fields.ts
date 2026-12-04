@@ -480,6 +480,28 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
 
   const crystalAnchors = extractCrystalClusterAnchors(mapData.initialCrystals || [], size);
 
+  const objectiveAnchors: Array<{ tx: number; tz: number; spawnLimit: number }> = [];
+  for (const lm of mapData.techLandmarks || []) {
+    if (Number.isFinite(lm.tx) && Number.isFinite(lm.tz)) {
+      const mirrored = lm.type === 'substation' || lm.type === 'watch_post';
+      objectiveAnchors.push({
+        tx: clampInt(Math.round(lm.tx), 0, size - 1),
+        tz: clampInt(Math.round(lm.tz), 0, size - 1),
+        spawnLimit: mirrored ? 1 : 2,
+      });
+    }
+  }
+  for (const g of mapData.garrisons || []) {
+    if (g.type === 'fortified_ruin' && Number.isFinite(g.tx) && Number.isFinite(g.tz)) {
+      objectiveAnchors.push({
+        tx: clampInt(Math.round(g.tx), 0, size - 1),
+        tz: clampInt(Math.round(g.tz), 0, size - 1),
+        spawnLimit: 2,
+      });
+    }
+  }
+  objectiveAnchors.sort((a, b) => a.tz * size + a.tx - (b.tz * size + b.tx));
+
   for (let si = 0; si < spawnResults.length; si++) {
     const res = spawnResults[si];
     if (res.startIdx < 0) continue;
@@ -521,6 +543,25 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
         res.distances
       );
       markShortestPath(res.parent, res.startIdx, goalIdx, laneCore);
+    }
+  }
+
+  for (let k = 0; k < objectiveAnchors.length; k++) {
+    const anchor = objectiveAnchors[k];
+    const rankedSpawns: Array<{ si: number; goalIdx: number; dist: number }> = [];
+    for (let si = 0; si < spawnResults.length; si++) {
+      const res = spawnResults[si];
+      if (res.startIdx < 0) continue;
+      const goalIdx = pickClosestWalkableTarget(anchor.tx, anchor.tz, 4, size, biomes, walkGrid, res.distances);
+      if (goalIdx >= 0 && res.distances[goalIdx] < FIELD_DIST_UNREACHABLE) {
+        rankedSpawns.push({ si, goalIdx, dist: res.distances[goalIdx] });
+      }
+    }
+    rankedSpawns.sort((a, b) => a.dist - b.dist || a.si - b.si);
+    for (let r = 0; r < Math.min(anchor.spawnLimit, rankedSpawns.length); r++) {
+      const item = rankedSpawns[r];
+      const res = spawnResults[item.si];
+      markShortestPath(res.parent, res.startIdx, item.goalIdx, laneCore);
     }
   }
 

@@ -53,7 +53,12 @@ import {
   stampBaseZones,
   ensureMapConnectivity,
 } from './terrainSculpting.js';
-import { scatterSectorPoints, seedCluster, populateScrapFields } from './resourcesAndObjectives.js';
+import {
+  scatterSectorPoints,
+  rebalanceContestedSalvageNodes,
+  seedCluster,
+  populateScrapFields,
+} from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
 import { computeMapFields } from './fields.js';
 import { assignLandUseZones } from './landUse.js';
@@ -791,10 +796,6 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
   stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
 
-  for (let i = 0; i < salvageNodes.length; i++) {
-    stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
-  }
-
   for (const c of starterClusters) {
     ensureCrystalPocketWalkable(c.tx, c.tz, 4.8 * scale, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
   }
@@ -813,6 +814,21 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     autoBridges: highwayPlan.autoBridges,
     tunnels: highwayPlan.tunnels,
   });
+  rebalanceContestedSalvageNodes({
+    salvageNodes,
+    spawns,
+    biomes,
+    heights,
+    walkGrid,
+    seepNodes,
+    starterClusters,
+    urbanDistricts,
+    worldGraph: highwayPlan.worldGraph,
+    autoBridges: highwayPlan.autoBridges,
+  });
+  for (let i = 0; i < salvageNodes.length; i++) {
+    stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
+  }
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
   connectBasePadsToRoads(
     biomes,

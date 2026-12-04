@@ -16,7 +16,8 @@ import {
   type ScrapFieldSpec,
   type GameMapLike,
 } from './constants.js';
-import { addLink, addPlace, findPlaceNear, type Place } from './worldGraph.js';
+import { addLink, addPlace, findPlaceNear, getPlaceById, type Place, type WorldGraph } from './worldGraph.js';
+import { computeSpawnWalkableDistanceFields, FIELD_DIST_UNREACHABLE } from './fields.js';
 
 export interface ScatterAvoidPoint extends TilePoint {
   r?: number;
@@ -300,6 +301,248 @@ export function spreadSalvageNodes(
   for (let i = 0; i < Math.min(pts.length, salvageNodes.length); i++) {
     salvageNodes[i].tx = pts[i].tx;
     salvageNodes[i].tz = pts[i].tz;
+  }
+}
+
+export interface RebalanceSalvageOptions {
+  salvageNodes: SalvageNode[];
+  spawns: readonly SpawnPoint[];
+  biomes: Uint8Array;
+  heights: Float32Array;
+  walkGrid: Uint8Array;
+  seepNodes?: readonly SeepNode[];
+  starterClusters?: readonly TilePoint[];
+  urbanDistricts?: ReadonlyArray<{ cx: number; cz: number; radius: number }>;
+  worldGraph?: WorldGraph | null;
+  autoBridges?: ReadonlyArray<readonly [number, number, number, number, number?]>;
+  gridSize?: number;
+}
+
+/**
+ * Rebalance Salvage Relays onto contested ground (path distance difference between the two
+ * nearest spawns <= 15%, stand-off >= 18 tiles from all spawns) once connectivity & bridges exist.
+ */
+export function rebalanceContestedSalvageNodes({
+  salvageNodes,
+  spawns,
+  biomes,
+  heights,
+  walkGrid,
+  seepNodes = [],
+  starterClusters = [],
+  urbanDistricts = [],
+  worldGraph = null,
+  autoBridges = [],
+  gridSize = MAP_SIZE,
+}: RebalanceSalvageOptions): void {
+  if (!Array.isArray(salvageNodes) || salvageNodes.length === 0 || spawns.length < 2) return;
+
+  const pCount = spawns.length;
+  const spawnPathDists = computeSpawnWalkableDistanceFields(spawns, gridSize, biomes, heights, walkGrid);
+  const cx = gridSize * 0.5;
+  const cz = gridSize * 0.5;
+
+  const isPadSafe = (tx: number, tz: number, strictPad: boolean): boolean => {
+    if (tx < 8 || tx > gridSize - 9 || tz < 8 || tz > gridSize - 9) return false;
+    const cIdx = tz * gridSize + tx;
+    if (walkGrid[cIdx] !== 1) return false;
+    const cb = biomes[cIdx];
+    if (
+      cb === BIOME.WATER ||
+      cb === BIOME.SEEP ||
+      cb === BIOME.CLIFF ||
+      cb === BIOME.FORD ||
+      cb === BIOME.RAMP ||
+      cb === BIOME.ASPHALT ||
+      cb === BIOME.CONCRETE
+    ) {
+      return false;
+    }
+    if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
+    if (minDistToSpawns(tx, tz, spawns) < 18.5) return false;
+
+    const cH = heights[cIdx];
+    if (strictPad) {
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = tx + dx;
+          const nz = tz + dz;
+          if (nx < 3 || nx >= gridSize - 3 || nz < 3 || nz >= gridSize - 3) return false;
+          const nIdx = nz * gridSize + nx;
+          const nb = biomes[nIdx];
+          if (nb === BIOME.ASPHALT) return false;
+          if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
+            if (walkGrid[nIdx] !== 1) return false;
+            if (nb === BIOME.WATER || nb === BIOME.SEEP || nb === BIOME.CLIFF) return false;
+            if (Math.abs(heights[nIdx] - cH) > 0.9) return false;
+          }
+        }
+      }
+    } else {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = tx + dx;
+          const nz = tz + dz;
+          if (nx < 3 || nx >= gridSize - 3 || nz < 3 || nz >= gridSize - 3) return false;
+          const nIdx = nz * gridSize + nx;
+          const nb = biomes[nIdx];
+          if (nb === BIOME.WATER || nb === BIOME.SEEP || nb === BIOME.CLIFF) {
+            if (dx === 0 || dz === 0) return false;
+          }
+        }
+      }
+    }
+
+    const minSeepDist = strictPad ? 6.5 : 4.2;
+    for (let i = 0; i < seepNodes.length; i++) {
+      if (Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) < minSeepDist) return false;
+    }
+    for (let i = 0; i < starterClusters.length; i++) {
+      if (Math.hypot(tx - starterClusters[i].tx, tz - starterClusters[i].tz) < 7.0) return false;
+    }
+    for (let i = 0; i < autoBridges.length; i++) {
+      const [ax, az, bx, bz] = autoBridges[i];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const l2 = dx * dx + dz * dz;
+      const t = l2 < 1e-6 ? 0 : clamp(((tx - ax) * dx + (tz - az) * dz) / l2, 0, 1);
+      if (Math.hypot(tx - (ax + dx * t), tz - (az + dz * t)) < (strictPad ? 5.5 : 3.2)) return false;
+    }
+    return true;
+  };
+
+  interface RelayCand {
+    tx: number;
+    tz: number;
+    idx: number;
+    contestedDiff: number;
+  }
+
+  const collect = (stride: number, districtPad: number, strictPad: boolean, maxDiff: number): RelayCand[] => {
+    const out: RelayCand[] = [];
+    for (let tz = 8; tz < gridSize - 8; tz += stride) {
+      for (let tx = 8; tx < gridSize - 8; tx += stride) {
+        if (!isPadSafe(tx, tz, strictPad)) continue;
+        if (districtPad >= 0) {
+          let inDistrict = false;
+          for (let di = 0; di < urbanDistricts.length; di++) {
+            const d = urbanDistricts[di];
+            if (Math.hypot(tx - d.cx, tz - d.cz) <= d.radius + districtPad) {
+              inDistrict = true;
+              break;
+            }
+          }
+          if (inDistrict) continue;
+        }
+        const idx = tz * gridSize + tx;
+        let d0 = FIELD_DIST_UNREACHABLE;
+        let d1 = FIELD_DIST_UNREACHABLE;
+        let unreachable = false;
+        for (let s = 0; s < pCount; s++) {
+          const d = spawnPathDists[s][idx];
+          if (d >= FIELD_DIST_UNREACHABLE || d < 18.5) {
+            unreachable = true;
+            break;
+          }
+          if (d < d0) {
+            d1 = d0;
+            d0 = d;
+          } else if (d < d1) {
+            d1 = d;
+          }
+        }
+        if (unreachable || d1 >= FIELD_DIST_UNREACHABLE) continue;
+        const contestedDiff = (d1 - d0) / Math.max(1, (d0 + d1) * 0.5);
+        if (contestedDiff > maxDiff) continue;
+        out.push({ tx, tz, idx, contestedDiff });
+      }
+    }
+    return out;
+  };
+
+  let chosen: RelayCand[] = [];
+  const targetCount = salvageNodes.length;
+  const passConfigs: ReadonlyArray<{
+    stride: number;
+    districtPad: number;
+    strictPad: boolean;
+    maxDiff: number;
+    peerDists: readonly number[];
+  }> = [
+    { stride: 2, districtPad: 4.5, strictPad: true, maxDiff: 0.08, peerDists: [24, 16] },
+    { stride: 2, districtPad: 2.5, strictPad: true, maxDiff: 0.11, peerDists: [22, 14] },
+    { stride: 1, districtPad: 1.5, strictPad: false, maxDiff: 0.12, peerDists: [16, 11, 7.5] },
+    { stride: 1, districtPad: 0.0, strictPad: false, maxDiff: 0.135, peerDists: [11, 7.5, 5.0] },
+    { stride: 1, districtPad: -1, strictPad: false, maxDiff: 0.135, peerDists: [8, 5.5, 3.5] },
+  ];
+
+  for (let pi = 0; pi < passConfigs.length && chosen.length < targetCount; pi++) {
+    const cfg = passConfigs[pi];
+    const cands = collect(cfg.stride, cfg.districtPad, cfg.strictPad, cfg.maxDiff);
+    if (cands.length === 0) continue;
+
+    for (let pdi = 0; pdi < cfg.peerDists.length && chosen.length < targetCount; pdi++) {
+      const peerSq = cfg.peerDists[pdi] * cfg.peerDists[pdi];
+      const attempt: RelayCand[] = [];
+      for (let slot = 0; slot < targetCount; slot++) {
+        let best: RelayCand | null = null;
+        let bestScore = -Infinity;
+        for (let ci = 0; ci < cands.length; ci++) {
+          const c = cands[ci];
+          let minSq = Infinity;
+          for (let k = 0; k < attempt.length; k++) {
+            const sq = (c.tx - attempt[k].tx) ** 2 + (c.tz - attempt[k].tz) ** 2;
+            if (sq < minSq) minSq = sq;
+          }
+          if (attempt.length > 0 && minSq < peerSq) continue;
+          const distScore =
+            attempt.length === 0 ? Math.min(3600, (c.tx - cx) ** 2 + (c.tz - cz) ** 2) : Math.min(3600, minSq);
+          const score = distScore - c.contestedDiff * 2400;
+          if (score > bestScore) {
+            bestScore = score;
+            best = c;
+          }
+        }
+        if (!best) break;
+        attempt.push(best);
+      }
+      if (attempt.length > chosen.length) {
+        chosen = attempt;
+      }
+      if (chosen.length >= targetCount) break;
+    }
+  }
+
+  for (let i = 0; i < Math.min(chosen.length, salvageNodes.length); i++) {
+    salvageNodes[i].tx = chosen[i].tx;
+    salvageNodes[i].tz = chosen[i].tz;
+    if (worldGraph) {
+      const label = `Salvage Relay ${i + 1}`;
+      const place = worldGraph.places.find((p) => p.kind === 'resource' && p.name === label);
+      if (place) {
+        place.tx = chosen[i].tx;
+        place.tz = chosen[i].tz;
+        for (let li = 0; li < worldGraph.links.length; li++) {
+          const link = worldGraph.links[li];
+          if (link.cls !== 'track') continue;
+          if (link.to === place.id) {
+            const fromPlace = getPlaceById(worldGraph, link.from);
+            link.path = [
+              [fromPlace ? fromPlace.tx : chosen[i].tx, fromPlace ? fromPlace.tz : chosen[i].tz],
+              [chosen[i].tx, chosen[i].tz],
+            ];
+            link.crossings = [];
+          } else if (link.from === place.id) {
+            const toPlace = getPlaceById(worldGraph, link.to);
+            link.path = [
+              [chosen[i].tx, chosen[i].tz],
+              [toPlace ? toPlace.tx : chosen[i].tx, toPlace ? toPlace.tz : chosen[i].tz],
+            ];
+            link.crossings = [];
+          }
+        }
+      }
+    }
   }
 }
 
