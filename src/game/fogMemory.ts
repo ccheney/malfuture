@@ -6,11 +6,13 @@
  * vault, or cache) is visible (`>= FOG_VISIBLE`), its state and owner are
  * recorded per `(sim, team)`. While explored under fog (`=== FOG_EXPLORED`),
  * renderers, minimap, and inspector read the last-seen state instead of live
- * state captured out of sight.
+ * state captured out of sight; with no record yet they read the object's
+ * generation-time state (unowned, intact), never the live one (#61). The memory
+ * is saved with the match (`exportFogMemory` / `importFogMemory`).
  */
 
 import { MAP_SIZE, TILE_SIZE, clamp } from '../engine/math.js';
-import { FOG_EXPLORED, FOG_VISIBLE } from './fogOfWar.js';
+import { FOG_VISIBLE } from './fogOfWar.js';
 
 export interface FogGridLike {
   size?: number;
@@ -85,6 +87,38 @@ function getBucket(sim: unknown, team: number, create = true): TeamMemoryBucket 
 export function clearFogMemory(sim: unknown): void {
   if (!sim || typeof sim !== 'object') return;
   SIM_MEMORY.delete(sim);
+}
+
+/** Saved form of the fog memory: per team, its `[key, record]` pairs in insertion order. */
+export type FogMemorySnapshot = Array<[number, Array<[string, unknown]>]>;
+
+/** The fog memory of every team in `sim`, as plain data for a save (#61). */
+export function exportFogMemory(sim: unknown): FogMemorySnapshot {
+  if (!sim || typeof sim !== 'object') return [];
+  const teamMap = SIM_MEMORY.get(sim);
+  if (!teamMap) return [];
+  const out: FogMemorySnapshot = [];
+  for (const [team, bucket] of teamMap) {
+    out.push([team, [...bucket].map(([key, rec]): [string, unknown] => [key, { ...(rec as object) }])]);
+  }
+  return out;
+}
+
+/** Replace the fog memory of `sim` with a saved `exportFogMemory` snapshot. */
+export function importFogMemory(sim: unknown, data: unknown): void {
+  if (!sim || typeof sim !== 'object') return;
+  SIM_MEMORY.delete(sim);
+  if (!Array.isArray(data)) return;
+  for (const entry of data) {
+    if (!Array.isArray(entry) || !Array.isArray(entry[1])) continue;
+    const bucket = getBucket(sim, Number(entry[0]), true);
+    if (!bucket) continue;
+    for (const pair of entry[1]) {
+      if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[1] && typeof pair[1] === 'object') {
+        bucket.set(pair[0], { ...(pair[1] as object) });
+      }
+    }
+  }
 }
 
 interface ResolvedGrid {
@@ -194,7 +228,7 @@ export function getRememberedTechLandmark(
   }
   const saved = bucket?.get(key) as RememberedOwnerState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, captureTeam: -1, captureProgress: 0 };
 }
 
 function readGarrisonLive(g: {
@@ -243,9 +277,7 @@ export function getRememberedGarrison(
   }
   const saved = bucket?.get(key) as RememberedGarrisonState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED
-    ? live
-    : { owner: -1, occupantsCount: 0, destroyed: false, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, occupantsCount: 0, destroyed: false, captureTeam: -1, captureProgress: 0 };
 }
 
 function readWaystationLive(ws: {
@@ -285,7 +317,7 @@ export function getRememberedWaystation(
   }
   const saved = bucket?.get(key) as RememberedOwnerState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, captureTeam: -1, captureProgress: 0 };
 }
 
 export function getRememberedSacredSite(
@@ -318,7 +350,7 @@ export function getRememberedSacredSite(
   }
   const saved = bucket?.get(key) as RememberedOwnerState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, captureTeam: -1, captureProgress: 0 };
 }
 
 export function getRememberedSalvageNode(
@@ -350,7 +382,7 @@ export function getRememberedSalvageNode(
   }
   const saved = bucket?.get(key) as RememberedOwnerState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, captureTeam: -1, captureProgress: 0 };
 }
 
 function bridgeVisibility(
@@ -412,7 +444,7 @@ export function getRememberedBridge(
   }
   const saved = bucket?.get(key) as RememberedBridgeState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { state: 'intact', holoTeam: -1, hp: br.maxHp ?? br.hp ?? 0 };
+  return { state: 'intact', holoTeam: -1, hp: br.maxHp ?? br.hp ?? 0 };
 }
 
 export function getRememberedChoke(
@@ -456,7 +488,7 @@ export function getRememberedChoke(
   }
   const saved = bucket?.get(key) as RememberedChokeState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { state: 'intact', hp: ch.maxHp ?? ch.hp ?? 0, clearTimer: 0 };
+  return { state: 'intact', hp: ch.maxHp ?? ch.hp ?? 0, clearTimer: 0 };
 }
 
 export function getRememberedCryoLeak(
@@ -494,7 +526,7 @@ export function getRememberedCryoLeak(
   }
   const saved = bucket?.get(key) as RememberedCryoLeakState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { sealed: false, sealProgress: 0 };
+  return { sealed: false, sealProgress: 0 };
 }
 
 export function getRememberedVault(
@@ -534,17 +566,15 @@ export function getRememberedVault(
   }
   const saved = bucket?.get(key) as RememberedVaultState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED
-    ? live
-    : {
-        state: 'locked',
-        unlocked: false,
-        cracked: false,
-        opened: false,
-        owner: -1,
-        hackTeam: -1,
-        hackProgress: 0,
-      };
+  return {
+    state: 'locked',
+    unlocked: false,
+    cracked: false,
+    opened: false,
+    owner: -1,
+    hackTeam: -1,
+    hackProgress: 0,
+  };
 }
 
 export function getRememberedCache(
@@ -576,7 +606,7 @@ export function getRememberedCache(
   }
   const saved = bucket?.get(key) as RememberedCacheState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { collected: false, open: false, owner: -1 };
+  return { collected: false, open: false, owner: -1 };
 }
 
 /**

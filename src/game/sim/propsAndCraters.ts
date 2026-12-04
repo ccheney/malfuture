@@ -308,8 +308,12 @@ export const propsAndCratersMethods = {
         fallbackSlotCounts.set(slotKey, slot + 1);
         propId = deriveStablePropId(stage, tileIndex, slot);
       }
-      while (this._propById.has(propId)) {
-        propId++;
+      if (this._propById.has(propId)) {
+        // Ids are unique by construction (stage, anchor tile, slot). Renumbering here would hide a
+        // generator bug and point saved destroyedPropIds at the wrong prop, so fail loudly instead.
+        throw new Error(
+          `Duplicate prop id ${propId} (${p.type}, stage ${String(p.stage ?? 'sim_prop')}): map generator bug`
+        );
       }
       p.id = propId;
       p.propId = propId;

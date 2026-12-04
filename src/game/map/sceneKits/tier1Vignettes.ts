@@ -51,7 +51,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_highway_checkpoint',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
   {
     id: 'convoy_wreckage',
@@ -87,7 +87,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_wreckage_smolder',
     states: ['ruined', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
   {
     id: 'orbital_refuel_stop',
@@ -122,7 +122,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_refuel_hum',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
   {
     id: 'geothermal_flare_station',
@@ -155,7 +155,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_flare_roar',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
   {
     id: 'monorail_transfer_overpass',
@@ -188,7 +188,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_transit_chime',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
   {
     id: 'waterfront_cargo_harbor',
@@ -223,7 +223,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_harbor_wash',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
   {
     id: 'tunnel_portal_deck',
@@ -317,7 +317,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_conservatory_mist',
     states: ['intact', 'overgrown', 'crystal'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
   {
     id: 'logistics_helipad_depot',
@@ -350,7 +350,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_depot_beacon',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
   {
     id: 'acid_sluice_control',
@@ -382,7 +382,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_sluice_drain',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
   {
     id: 'grid_power_substation',
@@ -415,6 +415,6 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     sound: 'amb_substation_hum',
     states: ['intact', 'abandoned'],
     blocking: 'offLane',
-    maxCount: 2,
+    maxCount: 4,
   },
 ];

@@ -120,6 +120,11 @@ export interface SceneKit {
   needs?: LinkClass[];
   feeds?: LinkClass[];
   lights: LightSpec[];
+  /**
+   * Ambient emitters, in priority order. A site lights at most `SCENE_EMITTERS_PER_SITE[tier]` of them
+   * (objective kits use `rule`: 1; hero 3, major 2, minor 1) and none when `abandoned`. The scene stage
+   * spends at most `SCENE_EMITTER_BUDGET` (96) per map, objective kits first, then hero, major and minor.
+   */
   emitters: EmitterSpec[];
   signs: SignSlot[];
   sound?: string;
@@ -129,6 +134,10 @@ export interface SceneKit {
   rule?: KitRule;
   /** Optional map infrastructure anchor binding for tunnels, edge portals, severed links, or highway junctions. */
   anchorBind?: 'tunnel' | 'edgePortal' | 'severedLink' | 'highwayJunction';
-  /** Maximum placements of this kit per map (defaults by tier if omitted). */
+  /**
+   * Maximum placements of this kit per map. On a map that is still short of the #55 minimum after the
+   * ordinary passes (small island maps), the composer's last fill pass lets a kit already in use reach
+   * `SCENE_RELAXED_MAX_COUNT_FACTOR` times this and stand in any outskirts zone.
+   */
   maxCount?: number;
 }

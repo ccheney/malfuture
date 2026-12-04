@@ -2,9 +2,11 @@
  * Full simulation save-state serialization and restoration.
  */
 
+import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
 import { BASE_STORAGE, BASE_ALLOY_STORAGE, BUILDINGS, CRYSTAL_CONFIG } from '../config.js';
 import { MAPGEN_VERSION } from '../types.js';
+import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
 import { AIController } from '../ai.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
@@ -163,6 +165,45 @@ interface SavedCrater {
 
 export const SAVE_VERSION = 1;
 
+/**
+ * Pure check of a saved simulation snapshot (`serializeState()` output). Throws a plain,
+ * player-facing error if it cannot be restored on this build. Call it before replacing a running
+ * simulation; `restoreState` runs it again as a backstop.
+ */
+export function validateSavedSnapshot(rawSnap: unknown, expectedMapgen: number = MAPGEN_VERSION): void {
+  if (!rawSnap || typeof rawSnap !== 'object') {
+    throw new Error('This save file is damaged and cannot be loaded.');
+  }
+  const snap = rawSnap as { v?: unknown; mapgenVersion?: unknown };
+  if (snap.v !== SAVE_VERSION) {
+    throw versionMismatchError('save', snap.v, SAVE_VERSION, 'save format version');
+  }
+  if (snap.mapgenVersion !== expectedMapgen) {
+    throw versionMismatchError('save', snap.mapgenVersion, expectedMapgen);
+  }
+}
+
+/**
+ * Pure check of a full saved-match payload (`{ v, mapgenVersion, sim, matchConfig }` as written by
+ * the game's save slots and autosave). Validates the outer stamp, the inner snapshot, and that the
+ * two agree, so a bad save is refused before anything in the running match is replaced.
+ */
+export function validateSavedMatchPayload(rawSaved: unknown, expectedMapgen: number = MAPGEN_VERSION): void {
+  const saved = rawSaved as { v?: unknown; mapgenVersion?: unknown; sim?: unknown; matchConfig?: unknown } | null;
+  if (!saved || typeof saved !== 'object' || saved.v !== 1 || !saved.sim || !saved.matchConfig) {
+    throw new Error('This save file is damaged and cannot be loaded.');
+  }
+  const innerMapgen = (saved.sim as { mapgenVersion?: unknown }).mapgenVersion;
+  const outerMapgen = saved.mapgenVersion ?? innerMapgen;
+  if (outerMapgen !== expectedMapgen) {
+    throw versionMismatchError('save', outerMapgen, expectedMapgen);
+  }
+  if (innerMapgen !== outerMapgen) {
+    throw versionMismatchError('save', innerMapgen, expectedMapgen);
+  }
+  validateSavedSnapshot(saved.sim, expectedMapgen);
+}
+
 interface SavedSnapshot {
   v?: number;
   mapgenVersion?: number;
@@ -195,6 +236,8 @@ interface SavedSnapshot {
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
   worldMechanics?: Record<string, unknown> | null;
+  /** Per-team last-seen state of rule objects under fog (#61); absent in older saves. */
+  fogMemory?: FogMemorySnapshot;
   disasters?: Record<string, unknown> | null;
   sleepers?: Record<string, unknown> | null;
   hazards?: Record<string, unknown> | null;
@@ -401,6 +444,7 @@ export const serializationMethods = {
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
       worldMechanics: this.worldMechanics?.serialize?.() || null,
+      fogMemory: exportFogMemory(this),
       disasters: this.disasters?.serialize?.() || null,
       sleepers: this.sleepers?.serialize?.() || null,
       hazards: this.hazards?.serialize?.() || null,
@@ -409,18 +453,9 @@ export const serializationMethods = {
   },
 
   restoreState(this: Simulation, rawSnap: Record<string, unknown>): boolean {
+    // Backstop: callers validate with validateSavedSnapshot before replacing a running match.
+    validateSavedSnapshot(rawSnap, this.map?.mapgenVersion ?? MAPGEN_VERSION);
     const snap = rawSnap as SavedSnapshot;
-    if (!snap || typeof snap !== 'object') {
-      throw new Error('Cannot load save: invalid save payload.');
-    }
-    if (snap.v !== SAVE_VERSION) {
-      throw new Error(`Cannot load save: unsupported save version "${String(snap.v)}".`);
-    }
-    const expectedMapgen = this.map?.mapgenVersion ?? MAPGEN_VERSION;
-    if (snap.mapgenVersion !== expectedMapgen) {
-      const gotLabel = snap.mapgenVersion === undefined ? 'unversioned' : String(snap.mapgenVersion);
-      throw new Error(`Cannot load save: map generator version mismatch (${gotLabel}, expected ${expectedMapgen}).`);
-    }
 
     const decodeBytes = (b64: unknown): Uint8Array | null => {
       if (typeof b64 !== 'string' || b64.length === 0) return null;
@@ -855,6 +890,8 @@ export const serializationMethods = {
     if (snap.relics) this.relics?.restore?.(snap.relics);
     if (snap.caches) this.caches?.restore?.(snap.caches);
     if (snap.worldMechanics) this.worldMechanics?.restore?.(snap.worldMechanics);
+    // After worldMechanics.restore, which clears the memory: what each team last saw under fog (#61).
+    importFogMemory(this, snap.fogMemory);
     if (snap.disasters) this.disasters?.restore?.(snap.disasters);
     if (snap.sleepers) this.sleepers?.restore?.(snap.sleepers);
     if (snap.hazards) this.hazards?.restore?.(snap.hazards);

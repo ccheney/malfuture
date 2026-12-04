@@ -64,6 +64,11 @@ export interface MapFields {
   lanes: Uint8Array;
   /** Optional theme-driven zone weight multipliers propagated from MapTheme.zoneMix. */
   zoneMix?: Partial<Record<ZoneId, number>>;
+  /**
+   * Phase 2b anchor lanes (#64): the stretch of the walk path from each new rule anchor that leaves
+   * asphalt and `lanes`, widened by one tile. Blocking props are refused on it.
+   */
+  anchorLanes?: Uint8Array;
 }
 
 export interface MapLandUseZones {
@@ -102,8 +107,13 @@ export interface SceneSite {
   z: number;
   yaw: number;
   footprint: [number, number];
+  /** The `'scene'` place of a site with a spur or a utility tap, else null. */
   placeId: number | null;
+  /** The routed, paved `'arterial'` spur from the road network to `placeId`, else null. */
   spurLinkId: number | null;
+  /** The road link a site stands on (portal, tunnel deck, toll, gantry, interchange, severed overpass), else null. */
+  hostLinkId: number | null;
+  /** Utility links that feed the site: its taps, or the line it stands beside. */
   utilityLinkIds: number[];
   propIds: number[];
   rule?: KitRule;
@@ -141,6 +151,10 @@ export interface WorldGraph {
   links: Link[];
 }
 
+/**
+ * A map id (preset id or 'procedural'). Plain alias of `string`: it documents intent but the
+ * compiler accepts any string, so it does not catch a mistyped map id.
+ */
 export type MapId = string;
 
 export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rustborn';

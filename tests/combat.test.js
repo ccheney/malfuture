@@ -416,7 +416,10 @@ test('Commander Powers: Recon Sweep fog reveal/cooldown & Catalyst Strike beam/d
   assert.ok(radar && tech && superw);
   assert.equal(sim.teams[0].lowPower, false);
 
-  // Recon Sweep on deep unexplored tile (45, 45) -> world (91, 91)
+  // Recon Sweep on deep unexplored tile (45, 45) -> world (91, 91). Master used tile (100, 100): the
+  // start-of-match reveal of the nearest relay now covers it, because #64 moves the relays onto
+  // contested ground, which on caldera includes the map centre. Pick another unexplored tile if the
+  // relays move again; it is not a fog bug.
   assert.equal(sim.fog.isWorldVisible(91, 91), false);
   assert.equal(sim.castPower(0, 'recon_sweep', 91, 91), true);
   assert.equal(sim.teams[0].powerCooldowns.recon_sweep, 35);
@@ -1225,7 +1228,7 @@ test('Phase 2b (#56-#59): Watch Post 10u radar, Fortified Ruin 3-unit cap, Seala
   const wpTz = Math.floor(wp0.z / TILE_SIZE);
   assert.equal(simWp.fog.isVisible(wpTx + 9, wpTz), true, 'Watch Post must reveal 10-tile radar radius');
 
-  // 2. Fortified Ruin (#57): max 3 infantry & lighter armor than Urban Strongpoint
+  // 2. Fortified Ruin (#57): max 3 infantry, and less HP than an Urban Strongpoint (neither has armour)
   const ruins = simWp.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
   const strongpoints = simWp.worldMechanics.garrisons.filter((g) => g.type === 'garrison_strongpoint');
   assert.ok(ruins.length >= 2 && strongpoints.length >= 1, 'Expected fortified_ruin and garrison_strongpoint');
@@ -1237,13 +1240,11 @@ test('Phase 2b (#56-#59): Watch Post 10u radar, Fortified Ruin 3-unit cap, Seala
   }
   const d4 = simWp.spawnUnit(0, 'droid', ruin.x + 0.5, ruin.z);
   assert.equal(simWp.worldMechanics.enterGarrison(d4, ruin.id), false, 'fortified_ruin must cap at 3 infantry');
-  const ruinHp0 = ruin.hp;
-  const strongHp0 = strong.hp;
-  simWp.worldMechanics.damageGarrison(ruin.id, 100);
-  simWp.worldMechanics.damageGarrison(strong.id, 100);
+  assert.equal(ruin.maxHp, 850, 'fortified_ruin has 850 HP');
+  assert.ok(ruin.maxHp < strong.maxHp, 'fortified_ruin must hold less HP than garrison_strongpoint');
   assert.ok(
-    ruinHp0 - ruin.hp > strongHp0 - strong.hp,
-    'fortified_ruin (armor 0.2) must take more damage per hit than garrison_strongpoint (armor 0.35)'
+    simWp.worldMechanics.garrisonFireRange(ruin, false) < simWp.worldMechanics.garrisonFireRange(strong, false),
+    'fortified_ruin must fire over a shorter range than garrison_strongpoint'
   );
 
   // 3. Sealable Cryo Leak (#58): engineer contact at pump house seals leak; inert when sceneRules=false
@@ -1343,4 +1344,28 @@ test('Phase 2b (#56-#59): Watch Post 10u radar, Fortified Ruin 3-unit cap, Seala
   assert.equal(tunLink.state, 'severed', 'Collapsed tunnel marks matching worldGraph link severed');
   assert.equal(wm.clearChoke(tunChoke.id), true, 'Clearing tunnel reopens route');
   assert.equal(tunLink.state, 'intact', 'Clearing tunnel restores worldGraph link state to intact');
+});
+
+// Phase 2b (#57, #60): the strongpoint and the bunker play as on master, with sceneRules on and off:
+// no armour, 1,100 HP, and master's 12-unit range (14 with a rocket droid) and 0.75 s volleys.
+test('Phase 2b (#60): strongpoints and bunkers keep master HP, damage, range and fire rate', () => {
+  for (const sceneRules of [true, false]) {
+    const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 1337, mutators: { sceneRules } });
+    const wm = sim.worldMechanics;
+    for (const type of ['garrison_strongpoint', 'precinct_bunker']) {
+      const g = wm.garrisons.find((it) => it.type === type);
+      assert.ok(g, `${type} present (sceneRules ${sceneRules})`);
+      assert.equal(g.maxHp, 1100, `${type} max HP is 1,100 (sceneRules ${sceneRules})`);
+      const hp0 = g.hp;
+      wm.damageGarrison(g.id, 100);
+      assert.equal(hp0 - g.hp, 100, `100 damage removes 100 HP from ${type} (sceneRules ${sceneRules})`);
+      assert.equal(wm.garrisonFireRange(g, false), 12, `${type} range 12 (sceneRules ${sceneRules})`);
+      assert.equal(
+        wm.garrisonFireRange(g, true),
+        14,
+        `${type} range 14 with a rocket droid (sceneRules ${sceneRules})`
+      );
+      assert.equal(wm.garrisonFireCooldown(g), 0.75, `${type} fires every 0.75 s (sceneRules ${sceneRules})`);
+    }
+  }
 });
