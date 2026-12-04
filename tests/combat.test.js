@@ -1360,7 +1360,11 @@ test('Phase 2b (#60): strongpoints and bunkers keep master HP, damage, range and
       wm.damageGarrison(g.id, 100);
       assert.equal(hp0 - g.hp, 100, `100 damage removes 100 HP from ${type} (sceneRules ${sceneRules})`);
       assert.equal(wm.garrisonFireRange(g, false), 12, `${type} range 12 (sceneRules ${sceneRules})`);
-      assert.equal(wm.garrisonFireRange(g, true), 14, `${type} range 14 with a rocket droid (sceneRules ${sceneRules})`);
+      assert.equal(
+        wm.garrisonFireRange(g, true),
+        14,
+        `${type} range 14 with a rocket droid (sceneRules ${sceneRules})`
+      );
       assert.equal(wm.garrisonFireCooldown(g), 0.75, `${type} fires every 0.75 s (sceneRules ${sceneRules})`);
     }
   }
