@@ -44,7 +44,12 @@ import {
 } from './map/constants.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
-import { routeInterCityHighways, paintDistrictStreetGrids, pruneDeadEndRoadStubs } from './map/highwayRouter.js';
+import {
+  routeInterCityHighways,
+  paintDistrictStreetGrids,
+  connectBasePadsToRoads,
+  reconcileRoadEndsAndFragments,
+} from './map/highwayRouter.js';
 import {
   createWorldGraph,
   findRoadLinksAtTile,
@@ -334,8 +339,35 @@ export function generateMap(
     expansionHints.autoBridges = highwayPlan.autoBridges;
   }
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
-  pruneDeadEndRoadStubs(biomes, walkGrid, MAP_SIZE);
+  connectBasePadsToRoads(
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    preserveRoadElevation,
+    MAP_SIZE,
+    starterClusters,
+    seepNodes,
+    salvageNodes
+  );
   const edgePortals = highwayPlan.edgePortals;
+  reconcileRoadEndsAndFragments({
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    edgePortals,
+    tunnels: highwayPlan.tunnels,
+    worldGraph: highwayPlan.worldGraph,
+    preserveElevation: preserveRoadElevation,
+    gridSize: MAP_SIZE,
+  });
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -407,6 +439,23 @@ export function generateMap(
   populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, contestedScrapCount);
 
   attachExpansionFeatures(map, rng, used, expansionHints);
+  reconcileRoadEndsAndFragments({
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    edgePortals: map.edgePortals,
+    tunnels: map.tunnels,
+    bridges: map.bridges,
+    worldGraph: map.worldGraph,
+    preserveElevation: true,
+    gridSize: MAP_SIZE,
+  });
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
   const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);

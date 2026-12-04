@@ -8,6 +8,7 @@ import { MAP_SIZE, TILE_SIZE, clamp, SeededRNG } from '../../engine/math.js';
 import {
   BIOME,
   isInsideSpawnBuildZone,
+  type MapBridge,
   type MapEdgePortal,
   type MapTunnel,
   type SalvageNode,
@@ -34,6 +35,7 @@ import {
   type Place,
   type WorldGraph,
 } from './worldGraph.js';
+import { cleanAsphaltArtifacts } from './roadsAndUrban.js';
 
 export interface HighwayRouterInput {
   biomes: Uint8Array;
@@ -1539,7 +1541,12 @@ export function paintDistrictStreetGrids(
 /**
  * Remove tiny isolated 1-3 tile asphalt islands/stubs left behind after keepout carving.
  */
-export function pruneDeadEndRoadStubs(biomes: Uint8Array, walkGrid: Uint8Array | null, gridSize = MAP_SIZE): void {
+export function pruneDeadEndRoadStubs(
+  biomes: Uint8Array,
+  walkGrid: Uint8Array | null,
+  gridSize = MAP_SIZE,
+  protectedMask: Uint8Array | null = null
+): void {
   const N = gridSize * gridSize;
   const visited = new Uint8Array(N);
   const queue = new Int32Array(256);
@@ -1577,9 +1584,841 @@ export function pruneDeadEndRoadStubs(biomes: Uint8Array, walkGrid: Uint8Array |
     if (comp.length <= 4) {
       for (let k = 0; k < comp.length; k++) {
         const idx = comp[k];
+        if (protectedMask && protectedMask[idx]) continue;
         if (!walkGrid || walkGrid[idx] === 1) {
           biomes[idx] = BIOME.DIRT;
         }
+      }
+    }
+  }
+}
+
+export interface RoadCleanupContext {
+  biomes: Uint8Array;
+  heights: Float32Array;
+  walkGrid: Uint8Array;
+  buildGrid: Uint8Array;
+  spawns: readonly SpawnPoint[];
+  districts: readonly UrbanDistrict[];
+  salvageNodes: readonly SalvageNode[];
+  starterClusters?: readonly TilePoint[];
+  seepNodes?: readonly SeepNode[];
+  edgePortals?: readonly MapEdgePortal[];
+  tunnels?: readonly MapTunnel[];
+  bridges?: readonly MapBridge[];
+  worldGraph?: WorldGraph;
+  preserveElevation?: boolean;
+  gridSize?: number;
+}
+
+const OCTO_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, -1],
+  [0, -1],
+  [1, -1],
+  [-1, 0],
+  [1, 0],
+  [-1, 1],
+  [0, 1],
+  [1, 1],
+];
+
+function labelAsphalt8(
+  biomes: Uint8Array,
+  gridSize: number,
+  excludeMask: Uint8Array | null = null
+): { compId: Int32Array; compSizes: number[]; compTiles: number[][] } {
+  const N = gridSize * gridSize;
+  const compId = new Int32Array(N).fill(-1);
+  const compSizes: number[] = [];
+  const compTiles: number[][] = [];
+  const q = new Int32Array(N);
+
+  for (let i = 0; i < N; i++) {
+    if (biomes[i] !== BIOME.ASPHALT || compId[i] >= 0 || (excludeMask && excludeMask[i])) continue;
+    const cid = compSizes.length;
+    let head = 0;
+    let tail = 0;
+    q[tail++] = i;
+    compId[i] = cid;
+    const tiles: number[] = [];
+    while (head < tail) {
+      const cur = q[head++];
+      tiles.push(cur);
+      const cx = cur % gridSize;
+      const cz = (cur - cx) / gridSize;
+      for (let d = 0; d < OCTO_DIRS.length; d++) {
+        const nx = cx + OCTO_DIRS[d][0];
+        const nz = cz + OCTO_DIRS[d][1];
+        if (nx < 0 || nx >= gridSize || nz < 0 || nz >= gridSize) continue;
+        const nIdx = nz * gridSize + nx;
+        if (compId[nIdx] >= 0 || biomes[nIdx] !== BIOME.ASPHALT || (excludeMask && excludeMask[nIdx])) continue;
+        compId[nIdx] = cid;
+        q[tail++] = nIdx;
+      }
+    }
+    compSizes.push(tiles.length);
+    compTiles.push(tiles);
+  }
+  return { compId, compSizes, compTiles };
+}
+
+function findPrimaryRoadCid(
+  compId: Int32Array,
+  compSizes: readonly number[],
+  spawns: readonly SpawnPoint[],
+  gridSize: number
+): number {
+  if (compSizes.length === 0) return -1;
+  let primaryCid = -1;
+  let bestSize = -1;
+  if (spawns.length > 0) {
+    const sx = spawns[0].tx;
+    const sz = spawns[0].tz;
+    const r2 = 13 * 13;
+    for (let z = Math.max(0, sz - 13); z <= Math.min(gridSize - 1, sz + 13); z++) {
+      for (let x = Math.max(0, sx - 13); x <= Math.min(gridSize - 1, sx + 13); x++) {
+        if ((x - sx) * (x - sx) + (z - sz) * (z - sz) > r2) continue;
+        const cid = compId[z * gridSize + x];
+        if (cid >= 0 && compSizes[cid] > bestSize) {
+          bestSize = compSizes[cid];
+          primaryCid = cid;
+        }
+      }
+    }
+  }
+  if (primaryCid < 0) {
+    for (let cid = 0; cid < compSizes.length; cid++) {
+      if (compSizes[cid] > bestSize) {
+        bestSize = compSizes[cid];
+        primaryCid = cid;
+      }
+    }
+  }
+  return primaryCid;
+}
+
+function buildBlockedRoadPaintMask(
+  biomes: Uint8Array,
+  heights: Float32Array,
+  walkGrid: Uint8Array,
+  spawns: readonly SpawnPoint[],
+  starterClusters: readonly TilePoint[],
+  seepNodes: readonly SeepNode[],
+  salvageNodes: readonly SalvageNode[],
+  gridSize: number
+): Uint8Array {
+  const N = gridSize * gridSize;
+  const blocked = new Uint8Array(N);
+  const isWet = (tx: number, tz: number): boolean => {
+    if (tx < 0 || tx >= gridSize || tz < 0 || tz >= gridSize) return false;
+    const b = biomes[tz * gridSize + tx];
+    return b === BIOME.WATER || b === BIOME.SEEP;
+  };
+  for (let tz = 0; tz < gridSize; tz++) {
+    for (let tx = 0; tx < gridSize; tx++) {
+      const i = tz * gridSize + tx;
+      const b = biomes[i];
+      if (walkGrid[i] !== 1 || (b !== BIOME.DIRT && b !== BIOME.ASPHALT) || heights[i] < -0.02) {
+        blocked[i] = 1;
+        continue;
+      }
+      if (b !== BIOME.ASPHALT) {
+        const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
+        const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
+        const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
+        const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
+        if ((wetN && wetS) || (wetE && wetW)) {
+          blocked[i] = 1;
+        }
+      }
+    }
+  }
+  const blockDisk = (cx: number, cz: number, r: number): void => {
+    const r2 = r * r;
+    for (let z = Math.max(0, Math.floor(cz - r)); z <= Math.min(gridSize - 1, Math.ceil(cz + r)); z++) {
+      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(gridSize - 1, Math.ceil(cx + r)); x++) {
+        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= r2) {
+          blocked[z * gridSize + x] = 1;
+        }
+      }
+    }
+  };
+  for (let i = 0; i < spawns.length; i++) {
+    const s = spawns[i];
+    for (let z = Math.max(0, s.tz - 7); z <= Math.min(gridSize - 1, s.tz + 7); z++) {
+      for (let x = Math.max(0, s.tx - 7); x <= Math.min(gridSize - 1, s.tx + 7); x++) {
+        blocked[z * gridSize + x] = 1;
+      }
+    }
+  }
+  for (let i = 0; i < starterClusters.length; i++) blockDisk(starterClusters[i].tx, starterClusters[i].tz, 4.2);
+  for (let i = 0; i < seepNodes.length; i++) blockDisk(seepNodes[i].tx, seepNodes[i].tz, 3.2);
+  for (let i = 0; i < salvageNodes.length; i++) blockDisk(salvageNodes[i].tx, salvageNodes[i].tz, 2.2);
+  return blocked;
+}
+
+function paintApronPath(
+  pathIndices: readonly number[],
+  biomes: Uint8Array,
+  heights: Float32Array,
+  walkGrid: Uint8Array,
+  buildGrid: Uint8Array,
+  blocked: Uint8Array,
+  preserveElevation: boolean,
+  gridSize: number
+): void {
+  const halfWidth = 1.05;
+  const r2 = halfWidth * halfWidth;
+  const rad = Math.ceil(halfWidth);
+  for (let p = 0; p < pathIndices.length; p++) {
+    const idx = pathIndices[p];
+    const cx = idx % gridSize;
+    const cz = (idx - cx) / gridSize;
+    for (let dz = -rad; dz <= rad; dz++) {
+      const tz = cz + dz;
+      if (tz < 2 || tz >= gridSize - 2) continue;
+      for (let dx = -rad; dx <= rad; dx++) {
+        const tx = cx + dx;
+        if (tx < 2 || tx >= gridSize - 2) continue;
+        if (dx * dx + dz * dz > r2) continue;
+        const nIdx = tz * gridSize + tx;
+        if (blocked[nIdx] || walkGrid[nIdx] !== 1) continue;
+        const b = biomes[nIdx];
+        if (b !== BIOME.DIRT && b !== BIOME.ASPHALT) continue;
+        biomes[nIdx] = BIOME.ASPHALT;
+        if (!preserveElevation) heights[nIdx] = Math.max(0.08, heights[nIdx]);
+        walkGrid[nIdx] = 1;
+        buildGrid[nIdx] = 1;
+      }
+    }
+  }
+}
+
+function findShortestWalkableLink(
+  starts: readonly number[],
+  isGoalTile: (idx: number) => boolean,
+  blocked: Uint8Array,
+  biomes: Uint8Array,
+  heights: Float32Array,
+  maxSteps: number,
+  gridSize: number,
+  bounds?: { minX: number; maxX: number; minZ: number; maxZ: number },
+  maxStepDh = 0.6
+): number[] | null {
+  if (starts.length === 0) return null;
+  const N = gridSize * gridSize;
+  const dist = new Int16Array(N).fill(-1);
+  const parent = new Int32Array(N).fill(-1);
+  const q: number[] = [];
+
+  for (let i = 0; i < starts.length; i++) {
+    const s = starts[i];
+    if (dist[s] >= 0) continue;
+    dist[s] = 0;
+    q.push(s);
+  }
+
+  let goal = -1;
+  let head = 0;
+  while (head < q.length) {
+    const cur = q[head++];
+    const dCur = dist[cur];
+    if (dCur > 0 && isGoalTile(cur)) {
+      goal = cur;
+      break;
+    }
+    if (dCur >= maxSteps) continue;
+    const cx = cur % gridSize;
+    const cz = (cur - cx) / gridSize;
+    const hCur = heights[cur];
+    for (let d = 0; d < OCTO_DIRS.length; d++) {
+      const nx = cx + OCTO_DIRS[d][0];
+      const nz = cz + OCTO_DIRS[d][1];
+      if (nx < 2 || nx >= gridSize - 2 || nz < 2 || nz >= gridSize - 2) continue;
+      if (bounds && (nx < bounds.minX || nx > bounds.maxX || nz < bounds.minZ || nz > bounds.maxZ)) continue;
+      const nIdx = nz * gridSize + nx;
+      if (dist[nIdx] >= 0) continue;
+      const b = biomes[nIdx];
+      if (b !== BIOME.ASPHALT && (blocked[nIdx] || b !== BIOME.DIRT)) continue;
+      if (maxStepDh > 0 && Math.abs(heights[nIdx] - hCur) > maxStepDh) continue;
+      dist[nIdx] = dCur + 1;
+      parent[nIdx] = cur;
+      q.push(nIdx);
+    }
+  }
+
+  if (goal < 0) return null;
+  const path: number[] = [];
+  let cur = goal;
+  while (cur >= 0) {
+    path.push(cur);
+    cur = parent[cur];
+  }
+  path.reverse();
+  return path;
+}
+
+/**
+ * Connect every base pad (`CONCRETE` +-7) cleanly to arriving highways with a short
+ * perimeter apron lane (`+-8..9`) and walkable apron links so bases never isolate
+ * road halves or stop 3 tiles short of concrete.
+ */
+export function connectBasePadsToRoads(
+  biomes: Uint8Array,
+  heights: Float32Array,
+  walkGrid: Uint8Array,
+  buildGrid: Uint8Array,
+  spawns: readonly SpawnPoint[],
+  preserveElevation = false,
+  gridSize = MAP_SIZE,
+  starterClusters: readonly TilePoint[] = [],
+  seepNodes: readonly SeepNode[] = [],
+  salvageNodes: readonly SalvageNode[] = []
+): void {
+  const blocked = buildBlockedRoadPaintMask(
+    biomes,
+    heights,
+    walkGrid,
+    spawns,
+    starterClusters,
+    seepNodes,
+    salvageNodes,
+    gridSize
+  );
+
+  for (let i = 0; i < spawns.length; i++) {
+    const s = spawns[i];
+    const apronTiles: number[] = [];
+    for (let dz = -9; dz <= 9; dz++) {
+      const tz = s.tz + dz;
+      if (tz < 2 || tz >= gridSize - 2) continue;
+      for (let dx = -9; dx <= 9; dx++) {
+        const tx = s.tx + dx;
+        if (tx < 2 || tx >= gridSize - 2) continue;
+        const dCheb = Math.max(Math.abs(dx), Math.abs(dz));
+        if (dCheb !== 8 && dCheb !== 9) continue;
+        const idx = tz * gridSize + tx;
+        if (blocked[idx] || walkGrid[idx] !== 1) continue;
+        const b = biomes[idx];
+        if (b !== BIOME.DIRT && b !== BIOME.ASPHALT) continue;
+        biomes[idx] = BIOME.ASPHALT;
+        if (!preserveElevation) heights[idx] = Math.max(0.08, heights[idx]);
+        walkGrid[idx] = 1;
+        buildGrid[idx] = 1;
+        apronTiles.push(idx);
+      }
+    }
+    if (apronTiles.length === 0) continue;
+
+    // Connect any distinct ASPHALT component within 28 tiles of this spawn directly to its apron lane.
+    const { compId } = labelAsphalt8(biomes, gridSize);
+    const apronCids = new Set<number>();
+    for (let k = 0; k < apronTiles.length; k++) {
+      const cid = compId[apronTiles[k]];
+      if (cid >= 0) apronCids.add(cid);
+    }
+
+    const nearbyCids = new Set<number>();
+    const maxR = 28;
+    const r2 = maxR * maxR;
+    for (let z = Math.max(2, s.tz - maxR); z <= Math.min(gridSize - 3, s.tz + maxR); z++) {
+      for (let x = Math.max(2, s.tx - maxR); x <= Math.min(gridSize - 3, s.tx + maxR); x++) {
+        if ((x - s.tx) * (x - s.tx) + (z - s.tz) * (z - s.tz) > r2) continue;
+        const cid = compId[z * gridSize + x];
+        if (cid >= 0 && !apronCids.has(cid)) {
+          nearbyCids.add(cid);
+        }
+      }
+    }
+
+    const sortedCids = [...nearbyCids].sort((a, b) => a - b);
+    const bounds = {
+      minX: Math.max(2, s.tx - 32),
+      maxX: Math.min(gridSize - 3, s.tx + 32),
+      minZ: Math.max(2, s.tz - 32),
+      maxZ: Math.min(gridSize - 3, s.tz + 32),
+    };
+    for (let c = 0; c < sortedCids.length; c++) {
+      const targetCid = sortedCids[c];
+      const path =
+        findShortestWalkableLink(
+          apronTiles,
+          (idx) => compId[idx] === targetCid,
+          blocked,
+          biomes,
+          heights,
+          34,
+          gridSize,
+          bounds,
+          0.6
+        ) ??
+        findShortestWalkableLink(
+          apronTiles,
+          (idx) => compId[idx] === targetCid,
+          blocked,
+          biomes,
+          heights,
+          34,
+          gridSize,
+          bounds,
+          0
+        );
+      if (path) {
+        paintApronPath(path, biomes, heights, walkGrid, buildGrid, blocked, preserveElevation, gridSize);
+      }
+    }
+
+    // Link cardinal side road exits (10..15 tiles out) directly across base-edge ramps onto the apron
+    // so multi-exit bases (e.g. rustbasin plateaus) never leave a dirt gap on a narrow exit ramp.
+    const exitBounds = {
+      minX: Math.max(2, s.tx - 16),
+      maxX: Math.min(gridSize - 3, s.tx + 16),
+      minZ: Math.max(2, s.tz - 16),
+      maxZ: Math.min(gridSize - 3, s.tz + 16),
+    };
+    const dirs: ReadonlyArray<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (let dir = 0; dir < dirs.length; dir++) {
+      const [ux, uz] = dirs[dir];
+      const localApron: number[] = [];
+      for (let k = 0; k < apronTiles.length; k++) {
+        const idx = apronTiles[k];
+        const dx = (idx % gridSize) - s.tx;
+        const dz = (idx - (idx % gridSize)) / gridSize - s.tz;
+        if (dx * ux + dz * uz >= 7 && Math.abs(dx * -uz + dz * ux) <= 5) {
+          localApron.push(idx);
+        }
+      }
+      if (localApron.length === 0) continue;
+      const targetIdxSet = new Set<number>();
+      for (let d = 10; d <= 15; d++) {
+        for (let off = -5; off <= 5; off++) {
+          const tx = s.tx + ux * d - uz * off;
+          const tz = s.tz + uz * d + ux * off;
+          if (tx < 2 || tx >= gridSize - 2 || tz < 2 || tz >= gridSize - 2) continue;
+          const idx = tz * gridSize + tx;
+          if (biomes[idx] === BIOME.ASPHALT) targetIdxSet.add(idx);
+        }
+      }
+      if (targetIdxSet.size === 0) continue;
+      const connectedLocally = findShortestWalkableLink(
+        localApron,
+        (idx) => targetIdxSet.has(idx),
+        blocked,
+        biomes,
+        heights,
+        10,
+        gridSize,
+        exitBounds,
+        0.6
+      );
+      if (connectedLocally) {
+        let hasDirtStep = false;
+        for (let p = 0; p < connectedLocally.length; p++) {
+          if (biomes[connectedLocally[p]] !== BIOME.ASPHALT) {
+            hasDirtStep = true;
+            break;
+          }
+        }
+        if (hasDirtStep) {
+          paintApronPath(connectedLocally, biomes, heights, walkGrid, buildGrid, blocked, preserveElevation, gridSize);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Reconcile all disconnected orphan asphalt islands and unexplained coarse road dead-ends:
+ * 1) Reconnect place-bound / substantial asphalt islands on walkable land, else revert leftover islands to DIRT.
+ * 2) Extend dead-ends that stop just short of a place/road, or peel unexplained dead-end branches back to their last junction.
+ */
+export function reconcileRoadEndsAndFragments(ctx: RoadCleanupContext): void {
+  const gridSize = ctx.gridSize ?? MAP_SIZE;
+  const {
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    districts,
+    salvageNodes,
+    starterClusters = [],
+    seepNodes = [],
+    edgePortals = [],
+    tunnels = [],
+    bridges = [],
+    worldGraph,
+    preserveElevation = false,
+  } = ctx;
+
+  const N = gridSize * gridSize;
+  const blocked = buildBlockedRoadPaintMask(
+    biomes,
+    heights,
+    walkGrid,
+    spawns,
+    starterClusters,
+    seepNodes,
+    salvageNodes,
+    gridSize
+  );
+
+  // Collect crossing endpoints (bridges, viaducts, tunnels) from worldGraph + tunnels
+  const crossingPts: Array<{ tx: number; tz: number }> = [];
+  const protectedMask = new Uint8Array(N);
+  const markProtected = (cx: number, cz: number, r: number): void => {
+    const r2 = r * r;
+    for (let z = Math.max(0, Math.floor(cz - r)); z <= Math.min(gridSize - 1, Math.ceil(cz + r)); z++) {
+      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(gridSize - 1, Math.ceil(cx + r)); x++) {
+        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= r2) {
+          protectedMask[z * gridSize + x] = 1;
+        }
+      }
+    }
+  };
+
+  for (let i = 0; i < spawns.length; i++) {
+    const s = spawns[i];
+    for (let z = Math.max(0, s.tz - 9); z <= Math.min(gridSize - 1, s.tz + 9); z++) {
+      for (let x = Math.max(0, s.tx - 9); x <= Math.min(gridSize - 1, s.tx + 9); x++) {
+        protectedMask[z * gridSize + x] = 1;
+      }
+    }
+  }
+  for (let i = 0; i < tunnels.length; i++) {
+    const t = tunnels[i];
+    crossingPts.push({ tx: t.ax, tz: t.az }, { tx: t.bx, tz: t.bz }, { tx: t.cx, tz: t.cz });
+    markProtected(t.cx, t.cz, 4);
+  }
+  for (let i = 0; i < edgePortals.length; i++) {
+    markProtected(edgePortals[i].tx, edgePortals[i].tz, 2.0);
+  }
+  const bridgeCovered = new Uint8Array(N);
+  const markBridgeCov = (cx: number, cz: number, r: number): void => {
+    const r2 = r * r;
+    for (let z = Math.max(0, Math.floor(cz - r)); z <= Math.min(gridSize - 1, Math.ceil(cz + r)); z++) {
+      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(gridSize - 1, Math.ceil(cx + r)); x++) {
+        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= r2) {
+          bridgeCovered[z * gridSize + x] = 1;
+          protectedMask[z * gridSize + x] = 1;
+        }
+      }
+    }
+  };
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    crossingPts.push({ tx: br.tx, tz: br.tz });
+    if (br.ax !== undefined && br.az !== undefined) crossingPts.push({ tx: br.ax, tz: br.az });
+    if (br.bx !== undefined && br.bz !== undefined) crossingPts.push({ tx: br.bx, tz: br.bz });
+    if (Array.isArray(br.tiles)) {
+      for (let j = 0; j < br.tiles.length; j++) markBridgeCov(br.tiles[j].tx, br.tiles[j].tz, 2.5);
+    }
+    if (br.ax !== undefined && br.az !== undefined && br.bx !== undefined && br.bz !== undefined) {
+      const steps = Math.max(4, Math.ceil(Math.hypot(br.bx - br.ax, br.bz - br.az)));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        markBridgeCov(br.ax + (br.bx - br.ax) * t, br.az + (br.bz - br.az) * t, 2.5);
+      }
+    }
+  }
+  if (worldGraph) {
+    for (let i = 0; i < worldGraph.links.length; i++) {
+      const link = worldGraph.links[i];
+      for (let j = 0; j < link.crossings.length; j++) {
+        const cr = link.crossings[j];
+        if (cr.kind === 'bridge' || cr.kind === 'causeway' || cr.kind === 'viaduct' || cr.kind === 'tunnel') {
+          const ax = cr.a[0];
+          const az = cr.a[1];
+          const bx = cr.b[0];
+          const bz = cr.b[1];
+          crossingPts.push({ tx: ax, tz: az }, { tx: bx, tz: bz });
+          const steps = Math.max(4, Math.ceil(Math.hypot(bx - ax, bz - az) * 1.5));
+          for (let s = 0; s <= steps; s++) {
+            const frac = s / steps;
+            const px = ax + (bx - ax) * frac;
+            const pz = az + (bz - az) * frac;
+            markProtected(px, pz, 2.5);
+            if (bridges.length === 0 && cr.kind !== 'tunnel') {
+              markBridgeCov(px, pz, 2.5);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Never leave bare ASPHALT pinched between WATER/SEEP outside bridge decks.
+  const isWetTile = (tx: number, tz: number): boolean => {
+    if (tx < 0 || tx >= gridSize || tz < 0 || tz >= gridSize) return false;
+    const b = biomes[tz * gridSize + tx];
+    return b === BIOME.WATER || b === BIOME.SEEP;
+  };
+  for (let tz = 2; tz < gridSize - 2; tz++) {
+    for (let tx = 2; tx < gridSize - 2; tx++) {
+      const idx = tz * gridSize + tx;
+      if (biomes[idx] !== BIOME.ASPHALT || bridgeCovered[idx] || walkGrid[idx] !== 1) continue;
+      const wetN = isWetTile(tx, tz - 1) || isWetTile(tx, tz - 2);
+      const wetS = isWetTile(tx, tz + 1) || isWetTile(tx, tz + 2);
+      const wetE = isWetTile(tx + 1, tz) || isWetTile(tx + 2, tz);
+      const wetW = isWetTile(tx - 1, tz) || isWetTile(tx - 2, tz);
+      if ((wetN && wetS) || (wetE && wetW)) {
+        biomes[idx] = BIOME.DIRT;
+      }
+    }
+  }
+
+  const isNearPlace = (tx: number, tz: number, margin = 0): boolean => {
+    for (let i = 0; i < spawns.length; i++) {
+      if (Math.hypot(tx - spawns[i].tx, tz - spawns[i].tz) <= 16 + margin) return true;
+    }
+    for (let i = 0; i < districts.length; i++) {
+      if (Math.hypot(tx - districts[i].cx, tz - districts[i].cz) <= districts[i].radius + 5 + margin) return true;
+    }
+    for (let i = 0; i < salvageNodes.length; i++) {
+      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) <= 7 + margin) return true;
+    }
+    for (let i = 0; i < edgePortals.length; i++) {
+      if (Math.hypot(tx - edgePortals[i].tx, tz - edgePortals[i].tz) <= 8 + margin) return true;
+    }
+    for (let i = 0; i < crossingPts.length; i++) {
+      if (Math.hypot(tx - crossingPts[i].tx, tz - crossingPts[i].tz) <= 8 + margin) return true;
+    }
+    return false;
+  };
+
+  for (let outer = 0; outer < 6; outer++) {
+    // Pass 1: Iteratively peel unexplained coarse 6x6 road dead-ends back to their last junction or valid place.
+    const cellSize = 6;
+    const cw = Math.ceil(gridSize / cellSize);
+    for (let iter = 0; iter < 24; iter++) {
+      const coarse = new Uint8Array(cw * cw);
+      for (let tz = 0; tz < gridSize; tz++) {
+        const gz = Math.floor(tz / cellSize);
+        const row = tz * gridSize;
+        for (let tx = 0; tx < gridSize; tx++) {
+          if (biomes[row + tx] === BIOME.ASPHALT) {
+            coarse[gz * cw + Math.floor(tx / cellSize)] = 1;
+          }
+        }
+      }
+
+      const deadCells: Array<{ gx: number; gz: number }> = [];
+      for (let gz = 0; gz < cw; gz++) {
+        for (let gx = 0; gx < cw; gx++) {
+          if (!coarse[gz * cw + gx]) continue;
+          let nb = 0;
+          for (let d = 0; d < OCTO_DIRS.length; d++) {
+            const nx = gx + OCTO_DIRS[d][0];
+            const nz = gz + OCTO_DIRS[d][1];
+            if (nx >= 0 && nx < cw && nz >= 0 && nz < cw && coarse[nz * cw + nx]) nb++;
+          }
+          if (nb <= 1) {
+            const centerTx = gx * cellSize + cellSize * 0.5;
+            const centerTz = gz * cellSize + cellSize * 0.5;
+            if (!isNearPlace(centerTx, centerTz, 0)) {
+              deadCells.push({ gx, gz });
+            }
+          }
+        }
+      }
+
+      if (deadCells.length === 0) break;
+
+      let trimmedAny = false;
+      for (let dc = 0; dc < deadCells.length; dc++) {
+        const { gx, gz } = deadCells[dc];
+        const x0 = gx * cellSize;
+        const x1 = Math.min(gridSize, x0 + cellSize);
+        const z0 = gz * cellSize;
+        const z1 = Math.min(gridSize, z0 + cellSize);
+        for (let tz = z0; tz < z1; tz++) {
+          for (let tx = x0; tx < x1; tx++) {
+            const idx = tz * gridSize + tx;
+            if (biomes[idx] !== BIOME.ASPHALT || protectedMask[idx]) continue;
+            if (walkGrid[idx] === 1) {
+              biomes[idx] = BIOME.DIRT;
+              trimmedAny = true;
+            }
+          }
+        }
+      }
+      if (!trimmedAny) break;
+    }
+
+    cleanAsphaltArtifacts(biomes, walkGrid, gridSize, protectedMask);
+    pruneDeadEndRoadStubs(biomes, walkGrid, gridSize, protectedMask);
+
+    let healedBridgeSide = false;
+    if (bridges.length > 0) {
+      // Heal short walkable breaks on bridge approaches after trimming so neither bridge side is stranded.
+      const nonBridge = labelAsphalt8(biomes, gridSize, bridgeCovered);
+      if (nonBridge.compSizes.length > 1) {
+        const reachesPlace = new Uint8Array(nonBridge.compSizes.length);
+        const markCidsNear = (cx: number, cz: number, r: number): void => {
+          const r2 = r * r;
+          for (let z = Math.max(0, Math.floor(cz - r)); z <= Math.min(gridSize - 1, Math.ceil(cz + r)); z++) {
+            for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(gridSize - 1, Math.ceil(cx + r)); x++) {
+              if ((x - cx) * (x - cx) + (z - cz) * (z - cz) > r2) continue;
+              const cid = nonBridge.compId[z * gridSize + x];
+              if (cid >= 0) reachesPlace[cid] = 1;
+            }
+          }
+        };
+        for (let i = 0; i < spawns.length; i++) markCidsNear(spawns[i].tx, spawns[i].tz, 13);
+        for (let i = 0; i < districts.length; i++)
+          markCidsNear(districts[i].cx, districts[i].cz, districts[i].radius + 2);
+        for (let i = 0; i < edgePortals.length; i++) markCidsNear(edgePortals[i].tx, edgePortals[i].tz, 6);
+        for (let i = 0; i < tunnels.length; i++) {
+          markCidsNear(tunnels[i].ax, tunnels[i].az, 6);
+          markCidsNear(tunnels[i].bx, tunnels[i].bz, 6);
+        }
+        if (worldGraph) {
+          for (let i = 0; i < worldGraph.places.length; i++) {
+            const p = worldGraph.places[i];
+            if (p.kind === 'portal' || p.kind === 'scene') markCidsNear(p.tx, p.tz, 6);
+          }
+        }
+        for (let cid = 0; cid < nonBridge.compSizes.length; cid++) {
+          if (reachesPlace[cid]) continue;
+          const path =
+            findShortestWalkableLink(
+              nonBridge.compTiles[cid],
+              (idx) => {
+                const tCid = nonBridge.compId[idx];
+                return tCid >= 0 && reachesPlace[tCid] === 1;
+              },
+              blocked,
+              biomes,
+              heights,
+              20,
+              gridSize
+            ) ??
+            findShortestWalkableLink(
+              nonBridge.compTiles[cid],
+              (idx) => {
+                const tCid = nonBridge.compId[idx];
+                return tCid >= 0 && reachesPlace[tCid] === 1;
+              },
+              blocked,
+              biomes,
+              heights,
+              20,
+              gridSize,
+              undefined,
+              0
+            );
+          if (path) {
+            paintApronPath(path, biomes, heights, walkGrid, buildGrid, blocked, preserveElevation, gridSize);
+            reachesPlace[cid] = 1;
+            healedBridgeSide = true;
+          }
+        }
+      }
+    }
+
+    // Pass 2: Reconnect important secondary ASPHALT components, then clear remaining orphans.
+    const labeled = labelAsphalt8(biomes, gridSize);
+    const primaryCid = findPrimaryRoadCid(labeled.compId, labeled.compSizes, spawns, gridSize);
+    let clearedOrphan = false;
+    if (primaryCid >= 0 && labeled.compSizes.length > 1) {
+      const mergedCids = new Uint8Array(labeled.compSizes.length);
+      mergedCids[primaryCid] = 1;
+      const order = labeled.compSizes
+        .map((sz, cid) => ({ sz, cid }))
+        .filter((e) => e.cid !== primaryCid)
+        .sort((a, b) => b.sz - a.sz || a.cid - b.cid);
+
+      for (let k = 0; k < order.length; k++) {
+        const { sz, cid } = order[k];
+        const tiles = labeled.compTiles[cid];
+        const nearPlace = tiles.some((idx) => {
+          const tx = idx % gridSize;
+          const tz = (idx - tx) / gridSize;
+          return isNearPlace(tx, tz, -1);
+        });
+        if (!nearPlace && sz < 24) continue;
+
+        const path =
+          findShortestWalkableLink(
+            tiles,
+            (idx) => {
+              const tCid = labeled.compId[idx];
+              return tCid >= 0 && mergedCids[tCid] === 1;
+            },
+            blocked,
+            biomes,
+            heights,
+            28,
+            gridSize
+          ) ??
+          findShortestWalkableLink(
+            tiles,
+            (idx) => {
+              const tCid = labeled.compId[idx];
+              return tCid >= 0 && mergedCids[tCid] === 1;
+            },
+            blocked,
+            biomes,
+            heights,
+            28,
+            gridSize,
+            undefined,
+            0
+          );
+        if (path) {
+          paintApronPath(path, biomes, heights, walkGrid, buildGrid, blocked, preserveElevation, gridSize);
+          mergedCids[cid] = 1;
+        }
+      }
+
+      // Remove any still-disconnected ASPHALT fragments so orphanAsphaltFragments drops cleanly to 0.
+      const afterRelink = labelAsphalt8(biomes, gridSize);
+      const keepCid = findPrimaryRoadCid(afterRelink.compId, afterRelink.compSizes, spawns, gridSize);
+      for (let cid = 0; cid < afterRelink.compTiles.length; cid++) {
+        if (cid === keepCid) continue;
+        const tiles = afterRelink.compTiles[cid];
+        for (let t = 0; t < tiles.length; t++) {
+          const idx = tiles[t];
+          if (walkGrid[idx] === 1) {
+            biomes[idx] = BIOME.DIRT;
+            clearedOrphan = true;
+          }
+        }
+      }
+    }
+
+    if (!clearedOrphan && !healedBridgeSide) {
+      const finalLabels = labelAsphalt8(biomes, gridSize);
+      if (finalLabels.compSizes.length <= 1) {
+        let remainingEnds = 0;
+        const cw2 = Math.ceil(gridSize / 6);
+        const c2 = new Uint8Array(cw2 * cw2);
+        for (let tz = 0; tz < gridSize; tz++) {
+          const gz = Math.floor(tz / 6);
+          for (let tx = 0; tx < gridSize; tx++) {
+            if (biomes[tz * gridSize + tx] === BIOME.ASPHALT) c2[gz * cw2 + Math.floor(tx / 6)] = 1;
+          }
+        }
+        for (let gz = 0; gz < cw2 && remainingEnds === 0; gz++) {
+          for (let gx = 0; gx < cw2 && remainingEnds === 0; gx++) {
+            if (!c2[gz * cw2 + gx]) continue;
+            let nb = 0;
+            for (let d = 0; d < OCTO_DIRS.length; d++) {
+              const nx = gx + OCTO_DIRS[d][0];
+              const nz = gz + OCTO_DIRS[d][1];
+              if (nx >= 0 && nx < cw2 && nz >= 0 && nz < cw2 && c2[nz * cw2 + nx]) nb++;
+            }
+            if (nb <= 1 && !isNearPlace(gx * 6 + 3, gz * 6 + 3, 0)) {
+              remainingEnds++;
+            }
+          }
+        }
+        if (remainingEnds === 0) break;
       }
     }
   }

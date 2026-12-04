@@ -271,8 +271,18 @@ export function paintSpawnSpokesAndRing(
   }
 }
 
-export function cleanAsphaltArtifacts(biomes: Uint8Array, walkGrid: Uint8Array | null, gridSize = MAP_SIZE): void {
+export function cleanAsphaltArtifacts(
+  biomes: Uint8Array,
+  walkGrid: Uint8Array | null,
+  gridSize = MAP_SIZE,
+  protectedMask: Uint8Array | null = null
+): void {
   const N = gridSize * gridSize;
+  const isWet = (tx: number, tz: number): boolean => {
+    if (tx < 0 || tx >= gridSize || tz < 0 || tz >= gridSize) return false;
+    const b = biomes[tz * gridSize + tx];
+    return b === BIOME.WATER || b === BIOME.SEEP;
+  };
   const fillIdx: number[] = [];
   for (let tz = 2; tz < gridSize - 2; tz++) {
     for (let tx = 2; tx < gridSize - 2; tx++) {
@@ -281,6 +291,11 @@ export function cleanAsphaltArtifacts(biomes: Uint8Array, walkGrid: Uint8Array |
       const b = biomes[idx];
       if (b === BIOME.ASPHALT) continue;
       if (b !== BIOME.DIRT && b !== BIOME.CONCRETE && b !== BIOME.MARSH) continue;
+      const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
+      const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
+      const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
+      const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
+      if ((wetN && wetS) || (wetE && wetW)) continue;
       let card = 0;
       if (biomes[idx - 1] === BIOME.ASPHALT) card++;
       if (biomes[idx + 1] === BIOME.ASPHALT) card++;
@@ -295,7 +310,7 @@ export function cleanAsphaltArtifacts(biomes: Uint8Array, walkGrid: Uint8Array |
   for (let tz = 2; tz < gridSize - 2; tz++) {
     for (let tx = 2; tx < gridSize - 2; tx++) {
       const idx = tz * gridSize + tx;
-      if (biomes[idx] !== BIOME.ASPHALT) continue;
+      if (biomes[idx] !== BIOME.ASPHALT || (protectedMask && protectedMask[idx])) continue;
       let card = 0;
       if (biomes[idx - 1] === BIOME.ASPHALT) card++;
       if (biomes[idx + 1] === BIOME.ASPHALT) card++;

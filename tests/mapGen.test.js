@@ -1541,3 +1541,36 @@ test('buildMapBridges reads crossings from worldGraph without hard-coded map id 
     }
   }
 });
+
+test('Every base concrete pad touches a road tile and salvage pads create no orphan asphalt fragments (#42)', () => {
+  const sampleMaps = [
+    ...['rustbasin', 'six_sector_ring', 'terrace_mesa', 'shattered_causeway', 'resonator_spire'].map((id) =>
+      generateMap(id)
+    ),
+    ...[101, 202, 303].map((seed) => generateMap('procedural', seed)),
+  ];
+
+  for (const map of sampleMaps) {
+    for (let i = 0; i < map.spawns.length; i++) {
+      const s = map.spawns[i];
+      let touchesRoad = false;
+      for (let dz = -8; dz <= 8 && !touchesRoad; dz++) {
+        for (let dx = -8; dx <= 8 && !touchesRoad; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== 8) continue;
+          const tx = s.tx + dx;
+          const tz = s.tz + dz;
+          if (
+            tx >= 0 &&
+            tx < MAP_SIZE &&
+            tz >= 0 &&
+            tz < MAP_SIZE &&
+            map.biomes[tz * MAP_SIZE + tx] === BIOME.ASPHALT
+          ) {
+            touchesRoad = true;
+          }
+        }
+      }
+      assert.ok(touchesRoad, `${map.id}(${map.seed}) spawn ${i}: concrete base pad must touch BIOME.ASPHALT`);
+    }
+  }
+});

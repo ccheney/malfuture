@@ -32,7 +32,12 @@ import {
   cleanAsphaltArtifacts,
   generateUrbanDistricts,
 } from './roadsAndUrban.js';
-import { routeInterCityHighways, paintDistrictStreetGrids, pruneDeadEndRoadStubs } from './highwayRouter.js';
+import {
+  routeInterCityHighways,
+  paintDistrictStreetGrids,
+  connectBasePadsToRoads,
+  reconcileRoadEndsAndFragments,
+} from './highwayRouter.js';
 import {
   createMapObject,
   paintCliffMesa,
@@ -801,7 +806,34 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     tunnels: highwayPlan.tunnels,
   });
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
-  pruneDeadEndRoadStubs(biomes, walkGrid, MAP_SIZE);
+  connectBasePadsToRoads(
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    false,
+    MAP_SIZE,
+    starterClusters,
+    seepNodes,
+    salvageNodes
+  );
+  reconcileRoadEndsAndFragments({
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    edgePortals: highwayPlan.edgePortals,
+    tunnels: highwayPlan.tunnels,
+    worldGraph: highwayPlan.worldGraph,
+    preserveElevation: false,
+    gridSize: MAP_SIZE,
+  });
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -893,6 +925,23 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   attachExpansionFeatures(map, rng, used, {
     midAngles,
     autoBridges: highwayPlan.autoBridges,
+  });
+  reconcileRoadEndsAndFragments({
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    edgePortals: map.edgePortals,
+    tunnels: map.tunnels,
+    bridges: map.bridges,
+    worldGraph: map.worldGraph,
+    preserveElevation: true,
+    gridSize: MAP_SIZE,
   });
 
   const propStats = previewOnly

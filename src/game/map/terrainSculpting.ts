@@ -491,7 +491,7 @@ export function stampSalvagePad(
       if (tx < 1 || tx >= MAP_SIZE - 1 || tz < 1 || tz >= MAP_SIZE - 1) continue;
       const idx = tz * MAP_SIZE + tx;
       if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
-        biomes[idx] = BIOME.ASPHALT;
+        biomes[idx] = BIOME.CONCRETE;
         heights[idx] = h;
       } else if (biomes[idx] === BIOME.CLIFF || biomes[idx] === BIOME.SEEP || biomes[idx] === BIOME.WATER) {
         biomes[idx] = BIOME.DIRT;
