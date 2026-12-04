@@ -3388,3 +3388,52 @@ test('Wave 7 border and security props (#73): finite geometry, triangle budget, 
     assert.ok(emitter && emitter.rad > 0 && emitter.intensity > 0, `Expected light emitter for ${litId}`);
   }
 });
+
+test('Wave 7 natural variety props (#74): strictly unlit, non-building nature specs, passable/non-shadow scrub, and triangle budget', () => {
+  const lib = buildCpuModels();
+  const ids = [
+    'deadTree',
+    'stumpCluster',
+    'boulderField',
+    'rockSpire',
+    'reedBed',
+    'dryGrassTuft',
+    'thornScrub',
+    'marshFungus',
+  ];
+  const passableExpected = new Set(['reedBed', 'dryGrassTuft', 'thornScrub', 'marshFungus']);
+  const triCounts = [];
+
+  for (const id of ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing natural variety prop model: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.naturalVariety.${id}.vertices`);
+    assert.ok(mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id} tris out of bounds (${mesh.triangleCount})`);
+    triCounts.push(mesh.triangleCount);
+
+    // Verify every vertex is strictly unlit (emissive === 0 at offset +11 in 14-float stride)
+    for (let v = 0; v < mesh.vertexCount; v++) {
+      assert.equal(mesh.vertices[v * 14 + 11], 0, `${id} vertex ${v} must be strictly unlit (emissive === 0)`);
+    }
+
+    assert.equal(WAVE7_LIGHT_EMITTERS[id], undefined, `${id} must carry zero WAVE7_LIGHT_EMITTERS entries`);
+    assert.equal(WAVE7_CITY_PROP_STATS[id]?.kind, 'nature', `${id} must have kind: 'nature'`);
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS for ${id}`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be in NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id} must not be classified as a city building`);
+
+    if (passableExpected.has(id)) {
+      assert.ok(WAVE7_PASSABLE_PROP_TYPES.has(id), `${id} must be passable`);
+      assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has(id), `${id} must be non-shadow`);
+      assert.ok(NON_SHADOW_PROP_TYPES.has(id), `${id} must be in NON_SHADOW_PROP_TYPES`);
+    } else {
+      assert.equal(WAVE7_PASSABLE_PROP_TYPES.has(id), false, `${id} should remain a solid natural obstacle`);
+    }
+  }
+
+  triCounts.sort((a, b) => a - b);
+  const median = triCounts[Math.floor(triCounts.length / 2)];
+  assert.ok(median <= 350, `Natural variety median triangle count too high: ${median}`);
+});
