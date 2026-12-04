@@ -18,10 +18,30 @@ import type { CityPropStat } from './cityPropsWave4.js';
 import type { CityLightEmitter } from './cityPropsWave5.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from './models.js';
 import { PALETTE } from './palette.js';
+import {
+  buildEnergySignalProps,
+  ENERGY_SIGNAL_LIGHT_EMITTERS,
+  ENERGY_SIGNAL_NON_BUILDING_PROP_TYPES,
+  ENERGY_SIGNAL_NON_SHADOW_PROP_TYPES,
+  ENERGY_SIGNAL_PASSABLE_PROP_TYPES,
+  ENERGY_SIGNAL_PROP_STATS,
+  ENERGY_SIGNAL_RECOLORABLE_PROP_TYPES,
+  ENERGY_SIGNAL_SIGNAGE_MOUNTS,
+} from './wave7/energySignal.js';
 
 export interface Wave7CityPropStat extends CityPropStat {
   passable?: boolean;
   nonBuilding?: boolean;
+}
+
+export interface Wave7SignageMount {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  yaw?: number;
+  slotType: string;
 }
 
 /**
@@ -30,19 +50,23 @@ export interface Wave7CityPropStat extends CityPropStat {
  */
 export const WAVE7_CRASHED_HULK_PARTS = ['crashed_hulk_bow', 'crashed_hulk_mid', 'crashed_hulk_stern'] as const;
 
-export const WAVE7_PASSABLE_PROP_TYPES = new Set<string>([]);
+export const WAVE7_PASSABLE_PROP_TYPES = new Set<string>([...ENERGY_SIGNAL_PASSABLE_PROP_TYPES]);
 
-export const WAVE7_NON_SHADOW_PROPS = new Set<string>(['barrelCluster']);
+export const WAVE7_NON_SHADOW_PROPS = new Set<string>(['barrelCluster', ...ENERGY_SIGNAL_NON_SHADOW_PROP_TYPES]);
 export const WAVE7_NON_SHADOW_PROP_TYPES = WAVE7_NON_SHADOW_PROPS;
 
 /**
  * Every Wave 7 non-building prop (rocks, clutter, ruins, infrastructure hardware, etc.) MUST be listed here
  * so the renderer keeps 1.0x scale and suppresses the 1.2x building scale-up & city building glow.
  */
-export const WAVE7_NON_BUILDING_PROP_TYPES = new Set<string>(['barrelCluster']);
+export const WAVE7_NON_BUILDING_PROP_TYPES = new Set<string>([
+  'barrelCluster',
+  ...ENERGY_SIGNAL_NON_BUILDING_PROP_TYPES,
+]);
 
 export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
   // 1. Energy & Signal (#67)
+  ...ENERGY_SIGNAL_PROP_STATS,
   // 2. Extraction & Process (#68)
   // 3. Logistics & Waste (#69)
   // 4. Ruins & Megastructure (#70)
@@ -54,11 +78,17 @@ export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
   barrelCluster: { hp: 85, radius: 0.9, footprint: 1, explosive: true, kind: 'urban', nonBuilding: true },
 };
 
-export const WAVE7_COLORED_PROP_TYPES: string[] = [];
+export const WAVE7_COLORED_PROP_TYPES: string[] = [...ENERGY_SIGNAL_RECOLORABLE_PROP_TYPES];
 export const WAVE7_RECOLORABLE_PROP_TYPES = WAVE7_COLORED_PROP_TYPES;
 
-export const WAVE7_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {};
+export const WAVE7_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
+  ...ENERGY_SIGNAL_LIGHT_EMITTERS,
+};
 export const WAVE7_PROP_LIGHT_SPECS = WAVE7_LIGHT_EMITTERS;
+
+export const WAVE7_SIGNAGE_MOUNTS: Record<string, Wave7SignageMount[]> = {
+  ...ENERGY_SIGNAL_SIGNAGE_MOUNTS,
+};
 
 /**
  * Build all Wave 7 frontier prop geometries using the standard 14-float MeshBuilder pipeline.
@@ -97,6 +127,7 @@ export function buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
   addSteelDrum(barrelCluster, 0.02, 0, 0.28, true);
 
   return {
+    ...buildEnergySignalProps({ MeshBuilder, M, makePart, makeModel }),
     barrelCluster: wrap('barrelCluster', barrelCluster),
   };
 }

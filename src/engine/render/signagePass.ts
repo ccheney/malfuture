@@ -8,6 +8,7 @@
 
 import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE, getTeamColor } from '../../assets/palette.js';
+import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { getAtlasSlotUv, getHqSlotIndex, SIGNAGE_SLOTS_BY_KIND } from '../htmlSignageAtlas.js';
@@ -239,6 +240,7 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   concreteRetainingWall: [{ x: 0, y: 1.08, z: 0.055, w: 0.52, h: 0.52, yaw: 0, slotType: 'hazard' }],
   pipelineJunctionValve: [{ x: -0.36, y: 0.82, z: 0.545, w: 0.48, h: 0.48, yaw: 0, slotType: 'hazard' }],
   pipelineSegmentRun: [{ x: 0, y: 0.68, z: 0.635, w: 0.44, h: 0.44, yaw: 0, slotType: 'hazard' }],
+  ...WAVE7_SIGNAGE_MOUNTS,
 };
 
 /**
