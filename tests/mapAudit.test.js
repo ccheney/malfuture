@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MAP_CATALOG } from '../src/game/config.js';
-import { generateMap } from '../src/game/mapGen.js';
+import { generateMap, MAPGEN_VERSION } from '../src/game/mapGen.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
 
 const PRESETS = MAP_CATALOG.filter((m) => m.id !== 'procedural');
@@ -116,38 +116,58 @@ test('mapAudit.ts remains pure and imports nothing from engine, ui, or ai', () =
   assert.equal(/\b(?:Math\.random|Date\.now|window|document)\b/.test(src), false, 'mapAudit.ts must remain pure');
 });
 
-test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
-  assert.equal(PRESETS.length, 21, 'Expected 21 preset maps');
-  const reports = [];
+// Reports are generated once per suite run and shared by the tests below.
+let collected = null;
+function collectReports() {
+  if (collected) return collected;
+  const presets = [];
+  const sweep = [];
   const wallMs = new Map();
-
   for (const preset of PRESETS) {
     const { map, ms } = timedGenerate(preset.id);
-    const report = auditMap(map);
-    reports.push(report);
+    presets.push(auditMap(map));
     wallMs.set(preset.id, ms);
+  }
+  for (const cfg of PROCEDURAL_SWEEP) {
+    const { map, ms } = timedGenerate('procedural', cfg.seed, cfg);
+    sweep.push({ key: sweepKey(cfg), report: auditMap(map) });
+    wallMs.set(sweepKey(cfg), ms);
+  }
+  collected = { presets, sweep, wallMs };
+  return collected;
+}
 
+function sweepKey(cfg) {
+  return `procedural-${cfg.seed}`;
+}
+
+test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
+  assert.equal(PRESETS.length, 21, 'Expected 21 preset maps');
+  const { presets: reports, wallMs } = collectReports();
+
+  for (const report of reports) {
+    const id = report.mapId;
     assert.equal(
       report.standaloneBridgePropsCount,
       0,
-      `${preset.id}: expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
+      `${id}: expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
     );
     assert.equal(
       report.standaloneFrontierOutpostPropsCount,
       0,
-      `${preset.id}: expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
+      `${id}: expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
     );
     assert.ok(
       report.generationMetrics.routerNodeExpansions > 0,
-      `${preset.id}: expected routerNodeExpansions > 0, got ${report.generationMetrics.routerNodeExpansions}`
+      `${id}: expected routerNodeExpansions > 0, got ${report.generationMetrics.routerNodeExpansions}`
     );
     assert.ok(
       report.generationMetrics.placementAttempts > 0,
-      `${preset.id}: expected placementAttempts > 0, got ${report.generationMetrics.placementAttempts}`
+      `${id}: expected placementAttempts > 0, got ${report.generationMetrics.placementAttempts}`
     );
     assert.ok(
       report.totalPropsCount >= 1600 && report.totalPropsCount <= 4800,
-      `${preset.id}: prop budget out of range (${report.totalPropsCount})`
+      `${id}: prop budget out of range (${report.totalPropsCount})`
     );
   }
 
@@ -161,64 +181,37 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
 
   const summary = summarizeReports('presets-21', reports);
   console.info('[mapAudit] Presets Summary:', JSON.stringify(summary));
+  // Wall-clock time is printed for the record only; it is never committed or asserted.
   console.info(
-    '[mapAudit] Presets Baseline Counters:',
-    JSON.stringify(
-      reports.map((r) => ({
-        id: r.mapId,
-        ms: +(wallMs.get(r.mapId) ?? 0).toFixed(1),
-        exp: r.generationMetrics.routerNodeExpansions,
-        att: r.generationMetrics.placementAttempts,
-        props: r.totalPropsCount,
-        bridges: r.realBridgesCount,
-        tunnels: r.tunnelsCount,
-        portals: r.edgePortalsCount,
-        scenes: r.scenesCount,
-        roadEnds: r.roadEndsNotAtPlace,
-        orphans: r.orphanAsphaltFragments,
-      }))
-    )
+    '[mapAudit] Presets wall-clock ms (not committed):',
+    JSON.stringify(Object.fromEntries(reports.map((r) => [r.mapId, +(wallMs.get(r.mapId) ?? 0).toFixed(1)])))
   );
 });
 
 test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, determinism & work counters', () => {
-  const reports = [];
+  const { sweep } = collectReports();
+  const reports = sweep.map((s) => s.report);
 
-  for (const cfg of PROCEDURAL_SWEEP) {
-    const map = generateMap('procedural', cfg.seed, cfg);
-    const report = auditMap(map);
-    reports.push(report);
-
+  for (const { key, report } of sweep) {
     assert.equal(
       report.standaloneBridgePropsCount,
       0,
-      `procedural(${cfg.seed}): expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
+      `${key}: expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
     );
     assert.equal(
       report.standaloneFrontierOutpostPropsCount,
       0,
-      `procedural(${cfg.seed}): expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
+      `${key}: expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
     );
-    assert.ok(
-      report.generationMetrics.routerNodeExpansions > 0,
-      `procedural(${cfg.seed}): expected routerNodeExpansions > 0`
-    );
-    assert.ok(
-      report.generationMetrics.placementAttempts > 0,
-      `procedural(${cfg.seed}): expected placementAttempts > 0`
-    );
+    assert.ok(report.generationMetrics.routerNodeExpansions > 0, `${key}: expected routerNodeExpansions > 0`);
+    assert.ok(report.generationMetrics.placementAttempts > 0, `${key}: expected placementAttempts > 0`);
   }
 
   // Verify deterministic work counters & audit output across repeated generation
   const sampleCfg = PROCEDURAL_SWEEP[0];
   const mapA = generateMap('procedural', sampleCfg.seed, sampleCfg);
   const mapB = generateMap('procedural', sampleCfg.seed, sampleCfg);
-  const repA = auditMap(mapA);
-  const repB = auditMap(mapB);
-  assert.equal(repA.generationMetrics.routerNodeExpansions, repB.generationMetrics.routerNodeExpansions);
-  assert.equal(repA.generationMetrics.placementAttempts, repB.generationMetrics.placementAttempts);
-  assert.equal(repA.generationMetrics.propsPlaced, repB.generationMetrics.propsPlaced);
-  assert.deepEqual(repA, repB);
+  assert.deepEqual(auditMap(mapA), auditMap(mapB));
   assert.deepEqual(
     mapDataOnly(mapA),
     mapDataOnly(mapB),
@@ -227,6 +220,88 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
 
   const summary = summarizeReports('procedural-24', reports);
   console.info('[mapAudit] Procedural Sweep Summary:', JSON.stringify(summary));
+});
+
+// ---------------------------------------------------------------------------
+// Committed per-map baseline (#30): deterministic work counters and report-only audit rows.
+//
+// Regenerate after an intended generator change with:
+//   UPDATE_MAP_AUDIT_BASELINE=1 npx vitest run tests/mapAudit.test.js
+// Without the flag the suite only reads the file, so two runs never change it. Wall-clock time is
+// never written to it.
+// ---------------------------------------------------------------------------
+const BASELINE_PATH = path.resolve(process.cwd(), 'tests/fixtures/mapAuditBaseline.json');
+const WORK_COUNTER_CAP = 1.25;
+const WORK_COUNTERS = ['routerNodeExpansions', 'placementAttempts'];
+
+function baselineRow(report) {
+  const gm = report.generationMetrics;
+  return {
+    routerNodeExpansions: gm.routerNodeExpansions,
+    placementAttempts: gm.placementAttempts,
+    propsPlaced: gm.propsPlaced,
+    spawnCount: report.spawnCount,
+    districtCount: report.districtCount,
+    walkableConnectedSpawns: report.walkableConnectedSpawns,
+    roadJoinedBases: report.roadJoinedBases,
+    roadJoinedDistricts: report.roadJoinedDistricts,
+    realBridgesCount: report.realBridgesCount,
+    bridgeSidesReachingNoPlace: report.bridgeSidesReachingNoPlace,
+    bridgesShorterThan8Tiles: report.bridgesShorterThan8Tiles,
+    tunnelsCount: report.tunnelsCount,
+    standaloneBridgePropsCount: report.standaloneBridgePropsCount,
+    standaloneFrontierOutpostPropsCount: report.standaloneFrontierOutpostPropsCount,
+    outskirtsStructuresInScene: report.outskirtsStructuresInScene,
+    outskirtsStructuresOutsideScene: report.outskirtsStructuresOutsideScene,
+    scenesCount: report.scenesCount,
+    roadEndsNotAtPlace: report.roadEndsNotAtPlace,
+    orphanAsphaltFragments: report.orphanAsphaltFragments,
+    asphaltOnWaterNoStructure: report.asphaltOnWaterNoStructure,
+    edgePortalsCount: report.edgePortalsCount,
+  };
+}
+
+function buildBaseline() {
+  const { presets, sweep } = collectReports();
+  return {
+    regenerate: 'UPDATE_MAP_AUDIT_BASELINE=1 npx vitest run tests/mapAudit.test.js',
+    mapgenVersion: MAPGEN_VERSION,
+    workCounterCap: WORK_COUNTER_CAP,
+    presets: Object.fromEntries(presets.map((r) => [r.mapId, baselineRow(r)])),
+    proceduralSweep: Object.fromEntries(sweep.map(({ key, report }) => [key, baselineRow(report)])),
+  };
+}
+
+test('Map audit baseline: work counters stay within 25% of the committed per-map baseline', () => {
+  const current = buildBaseline();
+  if (process.env.UPDATE_MAP_AUDIT_BASELINE === '1') {
+    fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
+    fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(current, null, 2)}\n`);
+  }
+  assert.ok(fs.existsSync(BASELINE_PATH), `Missing ${BASELINE_PATH}; run: ${current.regenerate}`);
+  const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
+
+  for (const group of ['presets', 'proceduralSweep']) {
+    for (const [key, row] of Object.entries(current[group])) {
+      const base = baseline[group][key];
+      assert.ok(base, `${group}.${key} has no baseline row; run: ${current.regenerate}`);
+      for (const counter of WORK_COUNTERS) {
+        const limit = Math.floor(base[counter] * WORK_COUNTER_CAP);
+        assert.ok(
+          row[counter] <= limit,
+          `${key}: ${counter} ${row[counter]} exceeds the baseline ${base[counter]} by more than 25% (limit ${limit})`
+        );
+      }
+    }
+  }
+});
+
+test('Map audit baseline: the cap check fails on a counter more than 25% over baseline', () => {
+  const base = { routerNodeExpansions: 1000, placementAttempts: 400 };
+  const within = (row) => WORK_COUNTERS.every((c) => row[c] <= Math.floor(base[c] * WORK_COUNTER_CAP));
+  assert.equal(within({ routerNodeExpansions: 1250, placementAttempts: 500 }), true);
+  assert.equal(within({ routerNodeExpansions: 1251, placementAttempts: 400 }), false);
+  assert.equal(within({ routerNodeExpansions: 1000, placementAttempts: 501 }), false);
 });
 
 // ---------------------------------------------------------------------------
