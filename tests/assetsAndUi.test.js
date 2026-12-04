@@ -35,7 +35,7 @@ import { Simulation } from '../src/game/simulation.js';
 import { assertAllFinite } from './helpers.js';
 
 // 30 (Test #32). 57-Track OST Catalog & Audio Asset Integrity
-test('57-track OST catalog (39 ambient incl. 23+ beatless + 15 battle + 3 cataclysm), all 5 factions & 21 maps mapped, and all 57 MP3 files exist on disk', () => {
+test('57-track OST catalog (34 ambient incl. 23+ beatless + 20 battle + 3 cataclysm), all 5 factions & 21 maps mapped, and all 57 MP3 files exist on disk', () => {
   const tracks = Object.values(SOUNDTRACK_CATALOG.tracks);
   assert.equal(tracks.length, 57, `Expected 57 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
 
@@ -59,10 +59,70 @@ test('57-track OST catalog (39 ambient incl. 23+ beatless + 15 battle + 3 catacl
     assert.ok(stat.size > 1_000_000, `MP3 file ${rel} must be > 1 MB (got ${stat.size} bytes)`);
   }
 
-  assert.equal(ambient, 39, `Expected 39 ambient tracks, got ${ambient}`);
-  assert.equal(battle, 15, `Expected 15 battle tracks, got ${battle}`);
+  assert.equal(ambient, 34, `Expected 34 ambient tracks, got ${ambient}`);
+  assert.equal(battle, 20, `Expected 20 battle tracks, got ${battle}`);
   assert.equal(cataclysm, 3, `Expected 3 cataclysm tracks, got ${cataclysm}`);
   assert.ok(beatless >= 23, `Expected >= 23 pure beatless ambient tracks, got ${beatless}`);
+
+  const combatIds = [
+    'voltage-riot',
+    'swarm-blackout',
+    'singularity-chase',
+    'scrapyard-siege',
+    'railgun-protocol',
+    'prism-overdrive',
+    'orbital-burn',
+    'obsidian-breaker',
+    'nomad-convoy',
+    'meltdown-foundry',
+    'megaplex-zero',
+    'ironbloom-foundry',
+    'ion-maelstrom',
+    'glassbone-resonance',
+    'dreadnought-fall',
+    'crawler-crush',
+    'chitin-stampede',
+    'chasm-crossfire',
+    'chain-detonation',
+    'causeway-neon',
+    'blast-plate-advance',
+    'aurelia-citadel',
+    'acid-harbor',
+  ];
+  for (const id of combatIds) {
+    const tr = SOUNDTRACK_CATALOG.tracks[id];
+    assert.ok(tr, `Missing combat track ${id}`);
+    assert.ok(
+      tr.mood === 'battle' || tr.mood === 'cataclysm',
+      `Track ${id} must be combat (battle/cataclysm), got ${tr.mood}`
+    );
+  }
+
+  for (const [key, slot] of [
+    ...Object.entries(SOUNDTRACK_CATALOG.maps),
+    ...Object.entries(SOUNDTRACK_CATALOG.factions),
+  ]) {
+    assert.equal(
+      SOUNDTRACK_CATALOG.tracks[slot.ambient]?.mood,
+      'ambient',
+      `${key}.ambient (${slot.ambient}) must have mood='ambient'`
+    );
+    assert.equal(
+      SOUNDTRACK_CATALOG.tracks[slot.beatless]?.mood,
+      'ambient',
+      `${key}.beatless (${slot.beatless}) must have mood='ambient'`
+    );
+    assert.equal(
+      SOUNDTRACK_CATALOG.tracks[slot.beatless]?.beatless,
+      true,
+      `${key}.beatless (${slot.beatless}) must have beatless=true`
+    );
+    const battleMood = SOUNDTRACK_CATALOG.tracks[slot.battle]?.mood;
+    assert.ok(
+      battleMood === 'battle' || battleMood === 'cataclysm',
+      `${key}.battle (${slot.battle}) must have mood='battle' or 'cataclysm'`
+    );
+  }
 
   for (const fId of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
     assert.ok(SOUNDTRACK_CATALOG.factions[fId], `Faction ${fId} must be mapped in SOUNDTRACK_CATALOG.factions`);
@@ -631,7 +691,7 @@ test('Wave 2 Factions (aurelia, rustborn), models (135 blds / 85 units / 8 featu
   }
 });
 
-// 85. MusicEngine 39-track Calm-Only Jukebox, Shuffled Playthroughs & Battle-Only Combat Pool
+// 85. MusicEngine 34-track Calm-Only Jukebox, Shuffled Playthroughs & Battle-Only Combat Pool
 test('MusicEngine restricts jukebox & idle shuffle to calm ambient tracks and reserves battle tracks for combat', () => {
   const prevAudio = globalThis.Audio;
   class MockAudio {
@@ -669,8 +729,8 @@ test('MusicEngine restricts jukebox & idle shuffle to calm ambient tracks and re
     const catalog = eng.getCatalog();
     assert.equal(
       catalog.length,
-      39,
-      `getCatalog() must expose strictly the 39 calm ambient tracks (got ${catalog.length})`
+      34,
+      `getCatalog() must expose strictly the 34 calm ambient tracks (got ${catalog.length})`
     );
     assert.ok(
       catalog.every((t) => t.mood === 'ambient'),
@@ -678,11 +738,20 @@ test('MusicEngine restricts jukebox & idle shuffle to calm ambient tracks and re
     );
 
     // Battle/cataclysm tracks cannot be manually queued in the calm jukebox
-    assert.equal(
-      eng.playTrack('scrapyard-siege', { manual: true }),
-      false,
-      'Battle track must be excluded from manual jukebox'
-    );
+    for (const battleId of [
+      'scrapyard-siege',
+      'causeway-neon',
+      'ironbloom-foundry',
+      'glassbone-resonance',
+      'aurelia-citadel',
+      'acid-harbor',
+    ]) {
+      assert.equal(
+        eng.playTrack(battleId, { manual: true }),
+        false,
+        `Battle track ${battleId} must be excluded from manual jukebox`
+      );
+    }
 
     // Entering cataclysm mode must include battle + cataclysm combat tracks (>=15)
     eng.setContext({ mode: 'cataclysm' });

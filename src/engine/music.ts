@@ -125,7 +125,7 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       title: 'Causeway Neon',
       url: './assets/music/causeway-neon.mp3',
       bpm: 102,
-      mood: 'ambient',
+      mood: 'battle',
       tag: 'Acid Bridgehead',
       available: true,
     },
@@ -172,7 +172,7 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       title: 'Ironbloom Foundry',
       url: './assets/music/ironbloom-foundry.mp3',
       bpm: 98,
-      mood: 'ambient',
+      mood: 'battle',
       tag: 'Ironbloom Command',
       available: true,
     },
@@ -190,7 +190,7 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       title: 'Glassbone Resonance',
       url: './assets/music/glassbone-resonance.mp3',
       bpm: 112,
-      mood: 'ambient',
+      mood: 'battle',
       tag: 'Glassbone Command',
       available: true,
     },
@@ -316,7 +316,7 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       title: 'Acid Harbor',
       url: './assets/music/acid-harbor.mp3',
       bpm: 92,
-      mood: 'ambient',
+      mood: 'battle',
       tag: 'Toxic Docks',
       available: true,
     },
@@ -613,7 +613,7 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       battle: 'scrapyard-siege',
     },
     bridgehead: {
-      ambient: 'causeway-neon',
+      ambient: 'neon-underpass',
       beatless: 'neon-fog',
       battle: 'chasm-crossfire',
     },
@@ -666,7 +666,7 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       battle: 'obsidian-breaker',
     },
     grand_causeway: {
-      ambient: 'acid-harbor',
+      ambient: 'slag-rain',
       beatless: 'rain-on-chrome',
       battle: 'railgun-protocol',
     },
@@ -682,7 +682,7 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       battle: 'singularity-chase',
     },
     shattered_causeway: {
-      ambient: 'causeway-neon',
+      ambient: 'chrome-horizon',
       beatless: 'rain-on-chrome',
       battle: 'chasm-crossfire',
     },
@@ -698,7 +698,7 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
     },
     // Wave 2 signature maps
     sunken_harbor: {
-      ambient: 'acid-harbor',
+      ambient: 'slag-rain',
       beatless: 'rain-on-chrome',
       battle: 'chasm-crossfire',
     },
@@ -720,12 +720,12 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
   },
   factions: {
     ironbloom: {
-      ambient: 'ironbloom-foundry',
+      ambient: 'sublevel-haze',
       beatless: 'quiet-foundry',
       battle: 'blast-plate-advance',
     },
     glassbone: {
-      ambient: 'glassbone-resonance',
+      ambient: 'vitrix-nocturne',
       beatless: 'cyber-sanctuary',
       battle: 'prism-overdrive',
     },
@@ -735,9 +735,9 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       battle: 'chitin-stampede',
     },
     aurelia: {
-      ambient: 'aurelia-citadel',
+      ambient: 'chrome-horizon',
       beatless: 'cyber-sanctuary',
-      battle: 'prism-overdrive',
+      battle: 'aurelia-citadel',
     },
     rustborn: {
       ambient: 'rustbasin-drift',
@@ -822,7 +822,7 @@ export class MusicEngine {
     this._poolIndex = 0;
     this._currentTrackId = '';
     this._resetShuffleBag(this.mode);
-    this._currentTrackId = this._shuffleBag[0] || 'ironbloom-foundry';
+    this._currentTrackId = this._shuffleBag[0] || 'rustbasin-drift';
     if (this._currentTrackId) {
       this._recordRecentTrack(this._currentTrackId);
     }
@@ -999,7 +999,7 @@ export class MusicEngine {
       const id = list[i];
       const track = TRACK_MAP[id];
       if (!track) continue;
-      const mood = track.mood === 'battle' ? 'battle' : 'ambient';
+      const mood = track.mood === 'battle' || track.mood === 'cataclysm' ? 'battle' : 'ambient';
       if (counts[mood] < MAX_RECENT_PER_MOOD) {
         counts[mood]++;
         keptRev.push(id);

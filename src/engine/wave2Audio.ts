@@ -231,7 +231,7 @@ export const WAVE2_MUSIC_TRACKS: Record<string, Wave2MusicTrack> = {
     title: 'Aurelia Citadel',
     url: './assets/music/aurelia-citadel.mp3',
     bpm: 108,
-    mood: 'ambient',
+    mood: 'battle',
     tag: 'Aurelia Directorate',
     available: true,
   },
