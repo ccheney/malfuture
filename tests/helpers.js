@@ -36,3 +36,12 @@ export function placeNearSpawn(sim, team, type, opts = { free: true, instant: tr
   }
   return null;
 }
+
+/**
+ * `type:tx,tz` of every network utility site (planned before scenes, no `tap` flag). These keep the
+ * tiles master gives them, so the lane clearance checks in the map tests exempt them; scene-tap sites are held
+ * to it. The audit baseline caps how many network sites stand on a lane core per map.
+ */
+export function networkUtilitySiteKeys(map) {
+  return new Set((map.utilityPlan?.sites || []).filter((s) => !s.tap).map((s) => `${s.type}:${s.tx},${s.tz}`));
+}
