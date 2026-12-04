@@ -30,6 +30,7 @@ import { getZoneAt } from './landUse.js';
 import {
   buildLinkCoreMask,
   COLORED_WAVE6_PROP_TYPES,
+  COLORED_WAVE7_PROP_TYPES,
   placeDistrictSkirtsAndGateways,
   placeGraphBridgeProps,
   placeUtilityLinkDressing,
@@ -323,7 +324,8 @@ export function populateRichProps(
     const dIdx = districtTileIndex[idx];
     const districtBias =
       dIdx >= 0 ? (dIdx * 3 + Math.floor(tx / 32)) % 10 : (Math.floor(tx / 24) * 3 + Math.floor(tz / 24)) % 10;
-    const isColored = COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type);
+    const isColored =
+      COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type) || COLORED_WAVE7_PROP_TYPES.has(type);
     const colorStyle = isColored ? (rng.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : rng.int(0, 9)) : -1;
     const prop: MapProp = {
       id: allocatePropId(stage, tx, tz),

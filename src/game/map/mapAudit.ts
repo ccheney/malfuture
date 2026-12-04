@@ -4,6 +4,7 @@
  */
 
 import { WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
+import { WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
 import type { MapDataFields, MapGenerationMetrics } from './constants.js';
 import { buildWalkableOutskirtsMask } from './landUse.js';
 import { buildLinkLaneClearanceMask } from './networkDressing.js';
@@ -619,7 +620,11 @@ function countRoadEndsNotAtPlace(mapData: MapDataFields): number {
 }
 
 function isBlockingAuditPropType(type: string): boolean {
-  return !WAVE6_PASSABLE_PROP_TYPES.has(type) && !NON_BLOCKING_AMBIENT_PROPS.has(type);
+  return (
+    !WAVE6_PASSABLE_PROP_TYPES.has(type) &&
+    !WAVE7_PASSABLE_PROP_TYPES.has(type) &&
+    !NON_BLOCKING_AMBIENT_PROPS.has(type)
+  );
 }
 
 function isWalkableAuditTile(biomes: Uint8Array, walkGrid: Uint8Array, idx: number): boolean {

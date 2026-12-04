@@ -24,6 +24,7 @@ import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave6.js';
+import { WAVE7_CITY_PROP_STATS, WAVE7_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave7.js';
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
 
 const CORE_PROP_TYPES = [
@@ -74,6 +75,7 @@ const REGISTERED_PROP_TYPES = new Set([
   ...Object.keys(WAVE4_CITY_PROP_STATS),
   ...Object.keys(WAVE5_CITY_PROP_STATS),
   ...Object.keys(WAVE6_CITY_PROP_STATS),
+  ...Object.keys(WAVE7_CITY_PROP_STATS),
 ]);
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
@@ -193,6 +195,7 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
   ]);
   const DIORAMA_CONCRETE_PAD_PROPS = new Set([
     ...Object.keys(WAVE6_CITY_PROP_STATS),
+    ...Object.keys(WAVE7_CITY_PROP_STATS),
     'holoBillboard',
     'streetLamp',
     'cyberCrateCluster',
@@ -239,6 +242,7 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
     ...Object.keys(WAVE4_CITY_PROP_STATS).filter((k) => WAVE4_CITY_PROP_STATS[k]?.kind !== 'nature'),
     ...Object.keys(WAVE5_CITY_PROP_STATS).filter((k) => WAVE5_CITY_PROP_STATS[k]?.kind !== 'nature'),
     ...Object.keys(WAVE6_CITY_PROP_STATS).filter((k) => WAVE6_CITY_PROP_STATS[k]?.kind !== 'nature'),
+    ...Object.keys(WAVE7_CITY_PROP_STATS).filter((k) => WAVE7_CITY_PROP_STATS[k]?.kind !== 'nature'),
   ]);
 
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
@@ -267,7 +271,7 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
       const tile = map.worldToTile(p.x, p.z);
       const idx = tile.tz * MAP_SIZE + tile.tx;
       const isNonBlockingAmbient = p.type === 'skyDrone' || p.type === 'acidIslet';
-      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type) && !WAVE7_PASSABLE_PROP_TYPES.has(p.type)) {
         assert.notEqual(
           map.biomes[idx],
           BIOME.ASPHALT,
@@ -681,6 +685,7 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
   ]);
   const CONCRETE_PAD_PREBUILT = new Set([
     ...Object.keys(WAVE6_CITY_PROP_STATS),
+    ...Object.keys(WAVE7_CITY_PROP_STATS),
     'holoBillboard',
     'streetLamp',
     'cyberCrateCluster',
@@ -711,7 +716,7 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
       seenTypes.add(p.type);
       const tile = map.worldToTile(p.x, p.z);
       const idx = tile.tz * MAP_SIZE + tile.tx;
-      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type) && !WAVE7_PASSABLE_PROP_TYPES.has(p.type)) {
         assert.notEqual(map.biomes[idx], BIOME.ASPHALT, `${entry.id}: blocking prop (${p.type}) on ASPHALT`);
       }
       if (!CONCRETE_PAD_PREBUILT.has(p.type)) {
@@ -730,7 +735,7 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
     }
     assert.ok(
       seenTypes.size >= 62,
-      `${entry.id}: expected >= 62 represented prop types (all 68 total available), got ${seenTypes.size}`
+      `${entry.id}: expected >= 62 represented prop types (of ${REGISTERED_PROP_TYPES.size} registered), got ${seenTypes.size}`
     );
 
     // All spawns connected via A* with propGrid active AND intact paved worldGraph links (#46)
@@ -1385,7 +1390,7 @@ test('Phase 2a Scene Kits: 12 Tier-1 vignette kits compose from registry with sp
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   let passableSeen = 0;
   for (const p of sim.destructibleProps) {
-    if (WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+    if (WAVE6_PASSABLE_PROP_TYPES.has(p.type) || WAVE7_PASSABLE_PROP_TYPES.has(p.type)) {
       passableSeen++;
       assert.equal(p.blocksPath, false, `Passable prop ${p.type} must not block unit paths`);
       assert.equal(p.blockedTiles.length, 0, `Passable prop ${p.type} must have empty blockedTiles`);
@@ -1475,7 +1480,7 @@ test('Phase 2a Objective Kits: every objective hosts one passable framing rule o
         const prop = propById.get(pid);
         assert.ok(prop, `${mapId}: rule site ${site.id} prop ${pid} must exist in map.props`);
         assert.ok(
-          WAVE6_PASSABLE_PROP_TYPES.has(prop.type),
+          WAVE6_PASSABLE_PROP_TYPES.has(prop.type) || WAVE7_PASSABLE_PROP_TYPES.has(prop.type),
           `${mapId}: rule site ${site.id} prop ${prop.type} must be passable`
         );
         const dist = Math.hypot(prop.x - site.x, prop.z - site.z);
@@ -2749,6 +2754,7 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
     p.type !== 'skyDrone' &&
     p.type !== 'acidIslet' &&
     !WAVE6_PASSABLE_PROP_TYPES.has(p.type) &&
+    !WAVE7_PASSABLE_PROP_TYPES.has(p.type) &&
     PROP_SPECS[p.type]?.passable !== true;
 
   for (const map of sampleMaps) {

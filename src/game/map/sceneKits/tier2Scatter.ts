@@ -145,6 +145,7 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
       { propType: 'craneGantryRail', dx: 2, dz: -2, surface: 'land', optional: true },
       { propType: 'checkpointBarricade', dx: -2, dz: 2, surface: 'land', optional: true },
       { propType: 'streetLamp', dx: 2, dz: 2, surface: 'land', optional: true },
+      { propType: 'barrelCluster', dx: -2, dz: -2, surface: 'land', optional: true },
     ],
     ground: { padRadius: 1, padBiome: 'concrete', markings: 'depot', stain: 'oil' },
     needs: ['power'],

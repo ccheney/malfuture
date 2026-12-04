@@ -10,6 +10,7 @@ import { CRYSTAL_NONE } from '../crystalSim.js';
 import { WAVE4_CITY_PROP_STATS } from '../../assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
+import { WAVE7_CITY_PROP_STATS, WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
 import type { SimBuildingState, SimProp, SimUnitState, Simulation } from '../simulation.js';
 
 export const MAX_RUBBLE_PILES = 300;
@@ -87,6 +88,7 @@ export const PROP_SPECS: Record<string, PropSpec> = {
   ...WAVE4_CITY_PROP_STATS,
   ...WAVE5_CITY_PROP_STATS,
   ...WAVE6_CITY_PROP_STATS,
+  ...WAVE7_CITY_PROP_STATS,
 };
 
 export interface AttackerRef {
@@ -263,7 +265,9 @@ export const propsAndCratersMethods = {
       const spec = PROP_SPECS[p.type];
       if (!spec) continue;
 
-      const isPassable = Boolean(spec.passable || WAVE6_PASSABLE_PROP_TYPES.has(p.type));
+      const isPassable = Boolean(
+        spec.passable || WAVE6_PASSABLE_PROP_TYPES.has(p.type) || WAVE7_PASSABLE_PROP_TYPES.has(p.type)
+      );
       const blockedTiles: number[] = [];
       if (!isPassable) {
         if (spec.footprint >= 2) {

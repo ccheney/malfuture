@@ -12,10 +12,18 @@ import {
   WAVE6_COLORED_PROP_TYPES,
   WAVE6_PASSABLE_PROP_TYPES,
 } from '../../assets/cityPropsWave6.js';
+import {
+  WAVE7_CITY_PROP_STATS,
+  WAVE7_COLORED_PROP_TYPES,
+  WAVE7_PASSABLE_PROP_TYPES,
+} from '../../assets/cityPropsWave7.js';
 
 const WAVE6_COLORED_SET = new Set<string>(WAVE6_COLORED_PROP_TYPES);
+const WAVE7_COLORED_SET = new Set<string>(WAVE7_COLORED_PROP_TYPES);
+const PASSABLE_SCENE_PROP_TYPES = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
 const CONCRETE_PAD_LAND_PROPS = new Set<string>([
   ...Object.keys(WAVE6_CITY_PROP_STATS),
+  ...Object.keys(WAVE7_CITY_PROP_STATS),
   'holoBillboard',
   'streetLamp',
   'cyberCrateCluster',
@@ -206,7 +214,11 @@ function minDistToMaglevRoute(map: GameMapLike, tx: number, tz: number): number 
 function isPartPassable(part: PartSpec): boolean {
   if (part.blocksPath === false) return true;
   if (part.blocksPath === true) return false;
-  return WAVE6_PASSABLE_PROP_TYPES.has(part.propType);
+  return PASSABLE_SCENE_PROP_TYPES.has(part.propType);
+}
+
+function isColoredSceneProp(propType: string): boolean {
+  return COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType) || WAVE7_COLORED_SET.has(propType);
 }
 
 function isWetBiome(b: number): boolean {
@@ -915,7 +927,7 @@ function canPlacePartAt(
   if (minDistToSpawns(tx, tz, map.spawns) < minSpawnDist) return false;
 
   const b = map.biomes[idx];
-  const passable = WAVE6_PASSABLE_PROP_TYPES.has(propType);
+  const passable = PASSABLE_SCENE_PROP_TYPES.has(propType);
   if (!passable && linkCoreMask && linkCoreMask[idx]) return false;
 
   if (surface === 'asphalt_overhead') {
@@ -1044,7 +1056,7 @@ export function composeSceneKits(
     const t = map.worldToTile(p.x, p.z);
     const idx = t.tz * size + t.tx;
     occupied.add(idx);
-    if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+    if (!PASSABLE_SCENE_PROP_TYPES.has(p.type)) {
       blockedPropsGrid[idx] = 1;
     }
   }
@@ -1257,7 +1269,7 @@ export function composeSceneKits(
 
       const canPlaceRulePassable = (wtx: number, wtz: number, anchor: RuleAnchorRef, propType: string): boolean => {
         if (wtx < 3 || wtx >= size - 3 || wtz < 3 || wtz >= size - 3) return false;
-        if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) return false;
+        if (!PASSABLE_SCENE_PROP_TYPES.has(propType)) return false;
         const dx = wtx - anchor.tx;
         const dz = wtz - anchor.tz;
         // Clear 5u capture radius (TILE_SIZE=2 -> >=2.5 tiles; dx^2+dz^2 >= 7 ensures >=5.29u)
@@ -1318,7 +1330,7 @@ export function composeSceneKits(
           const { x: wx, z: wz } = map.tileToWorld(chosenTx, chosenTz);
           const wy = map.getHeightAtWorld(wx, wz);
           const scale = Array.isArray(part.scale) ? (part.scale[0] + part.scale[1]) * 0.5 : (part.scale ?? 1.0);
-          const isColored = COLORED_URBAN_TYPES.has(part.propType) || WAVE6_COLORED_SET.has(part.propType);
+          const isColored = isColoredSceneProp(part.propType);
           const prop: MapProp = {
             id: allocatePropId(stage, chosenTx, chosenTz),
             stage,
@@ -1443,7 +1455,7 @@ export function composeSceneKits(
           const rz2 = clampInt(Math.round(ptz), 2, size - 3);
           const wIdx = rz2 * size + rx2;
           if (
-            !WAVE6_PASSABLE_PROP_TYPES.has(propType) &&
+            !PASSABLE_SCENE_PROP_TYPES.has(propType) &&
             portalSpurPath &&
             (rx2 - ep.tx) ** 2 + (rz2 - ep.tz) ** 2 > 2.25 * 2.25 &&
             distanceToPath(rx2, rz2, portalSpurPath) <= (kit.access === 'highway' ? 1.5 : 1.15)
@@ -1469,7 +1481,7 @@ export function composeSceneKits(
           const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
           const wy = map.getHeightAtWorld(wx, wz);
           const stage = `scene_${kit.id}`;
-          const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
+          const isColored = isColoredSceneProp(propType);
           const prop: MapProp = {
             id: allocatePropId(stage, rx2, rz2),
             stage,
@@ -1484,7 +1496,7 @@ export function composeSceneKits(
           map.props.push(prop);
           occupied.add(wIdx);
           addedOccupied.push(wIdx);
-          if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
+          if (!PASSABLE_SCENE_PROP_TYPES.has(propType)) {
             blockedPropsGrid[wIdx] = 1;
             addedBlockedTiles.push(wIdx);
           }
@@ -1668,7 +1680,7 @@ export function composeSceneKits(
           const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
           const wy = map.getHeightAtWorld(wx, wz);
           const stage = `scene_${kit.id}`;
-          const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
+          const isColored = isColoredSceneProp(propType);
           const prop: MapProp = {
             id: allocatePropId(stage, rx2, rz2),
             stage,
@@ -1683,7 +1695,7 @@ export function composeSceneKits(
           map.props.push(prop);
           occupied.add(wIdx);
           addedOccupied.push(wIdx);
-          if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
+          if (!PASSABLE_SCENE_PROP_TYPES.has(propType)) {
             blockedPropsGrid[wIdx] = 1;
             addedBlockedTiles.push(wIdx);
           }
@@ -1995,7 +2007,7 @@ export function composeSceneKits(
           }
           const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
           const wy = map.getHeightAtWorld(wx, wz);
-          const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
+          const isColored = isColoredSceneProp(propType);
           const prop: MapProp = {
             id: allocatePropId(stage, rx2, rz2),
             stage,
@@ -2010,7 +2022,7 @@ export function composeSceneKits(
           map.props.push(prop);
           occupied.add(wIdx);
           addedOccupied.push(wIdx);
-          if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
+          if (!PASSABLE_SCENE_PROP_TYPES.has(propType)) {
             blockedPropsGrid[wIdx] = 1;
             addedBlockedTiles.push(wIdx);
           }
@@ -2192,7 +2204,7 @@ export function composeSceneKits(
           const rz2 = clampInt(Math.round(ptz), 3, size - 4);
           const wIdx = rz2 * size + rx2;
           if (
-            !WAVE6_PASSABLE_PROP_TYPES.has(propType) &&
+            !PASSABLE_SCENE_PROP_TYPES.has(propType) &&
             juncSpurPath &&
             (rx2 - placedCand.tx) ** 2 + (rz2 - placedCand.tz) ** 2 > 2.25 * 2.25 &&
             distanceToPath(rx2, rz2, juncSpurPath) <= juncSpurR
@@ -2218,7 +2230,7 @@ export function composeSceneKits(
           }
           const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
           const wy = map.getHeightAtWorld(wx, wz);
-          const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
+          const isColored = isColoredSceneProp(propType);
           const prop: MapProp = {
             id: allocatePropId(stage, rx2, rz2),
             stage,
@@ -2233,7 +2245,7 @@ export function composeSceneKits(
           map.props.push(prop);
           occupied.add(wIdx);
           addedOccupied.push(wIdx);
-          if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
+          if (!PASSABLE_SCENE_PROP_TYPES.has(propType)) {
             blockedPropsGrid[wIdx] = 1;
             addedBlockedTiles.push(wIdx);
           }
@@ -2736,7 +2748,7 @@ export function composeSceneKits(
           const { x: wx, z: wz } = map.tileToWorld(wtx, wtz);
           const wy = map.getHeightAtWorld(wx, wz);
           const scale = Array.isArray(part.scale) ? (part.scale[0] + part.scale[1]) * 0.5 : (part.scale ?? 1.0);
-          const isColored = COLORED_URBAN_TYPES.has(part.propType) || WAVE6_COLORED_SET.has(part.propType);
+          const isColored = isColoredSceneProp(part.propType);
           const colorStyle = isColored ? Math.floor(hash2D(wtx, wtz, map.seed) * 10) % 10 : -1;
           const stage = `scene_${kit.id}`;
           const prop: MapProp = {

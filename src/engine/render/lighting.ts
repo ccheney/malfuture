@@ -12,6 +12,7 @@ import {
   MAX_POINT_LIGHTS,
   NON_SHADOW_PROP_TYPES,
   WAVE6_LIGHT_EMITTERS,
+  WAVE7_LIGHT_EMITTERS,
   getFactionColors,
   type CameraLike,
   type FactionColorSet,
@@ -63,6 +64,7 @@ interface AmbientEmitterLike {
 const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
   ...WAVE5_LIGHT_EMITTERS,
   ...WAVE6_LIGHT_EMITTERS,
+  ...WAVE7_LIGHT_EMITTERS,
   streetLamp: { r: 1.0, g: 0.78, b: 0.38, rad: 10.5, y: 2.3, intensity: 0.82 },
   holoBillboard: { r: 0.3, g: 0.94, b: 1.0, rad: 10.5, y: 2.2, intensity: 0.78 },
   neonBillboardStack: { r: 1.0, g: 0.42, b: 0.78, rad: 12.0, y: 3.0, intensity: 0.85 },

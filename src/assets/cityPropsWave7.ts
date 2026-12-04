@@ -1,0 +1,104 @@
+/**
+ * Wave 7 Living Maps Frontier, Energy, Extraction, Logistics, Ruins, Settlement,
+ * Security, Crossing, Natural & Ground Clutter Prop Models for MALFUTURE: Neon Monolith.
+ *
+ * Exports:
+ *   - buildWave7CityProps / buildWave7CityPropGeometry -> Wave 7 prop models
+ *   - WAVE7_CITY_PROP_STATS -> destructibility, footprint, explosive, passable & nonBuilding stats
+ *   - WAVE7_PASSABLE_PROP_TYPES -> Set of arch/grate/pad/flat props units drive under or over
+ *   - WAVE7_NON_SHADOW_PROPS / WAVE7_NON_SHADOW_PROP_TYPES -> low/small props excluded from shadow pass
+ *   - WAVE7_NON_BUILDING_PROP_TYPES -> non-building props kept at 1.0x scale with no building glow
+ *   - WAVE7_COLORED_PROP_TYPES / WAVE7_RECOLORABLE_PROP_TYPES -> props supporting district colorStyle tinting
+ *   - WAVE7_LIGHT_EMITTERS / WAVE7_PROP_LIGHT_SPECS -> point light colors & radii
+ *   - WAVE7_CRASHED_HULK_PARTS -> disaster system 3-piece crashed hulk reused by crashed-ship scenes
+ */
+
+import type { MeshBuilder as MeshBuilderType } from '../engine/meshBuilder.js';
+import type { CityPropStat } from './cityPropsWave4.js';
+import type { CityLightEmitter } from './cityPropsWave5.js';
+import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from './models.js';
+import { PALETTE } from './palette.js';
+
+export interface Wave7CityPropStat extends CityPropStat {
+  passable?: boolean;
+  nonBuilding?: boolean;
+}
+
+/**
+ * Disaster system's 3-piece crashed hulk models in `expansionModels.ts` (`buildCpuModels().expansion`).
+ * Reused directly by crashed-ship scenes with no duplicate prop mesh required.
+ */
+export const WAVE7_CRASHED_HULK_PARTS = ['crashed_hulk_bow', 'crashed_hulk_mid', 'crashed_hulk_stern'] as const;
+
+export const WAVE7_PASSABLE_PROP_TYPES = new Set<string>([]);
+
+export const WAVE7_NON_SHADOW_PROPS = new Set<string>(['barrelCluster']);
+export const WAVE7_NON_SHADOW_PROP_TYPES = WAVE7_NON_SHADOW_PROPS;
+
+/**
+ * Every Wave 7 non-building prop (rocks, clutter, ruins, infrastructure hardware, etc.) MUST be listed here
+ * so the renderer keeps 1.0x scale and suppresses the 1.2x building scale-up & city building glow.
+ */
+export const WAVE7_NON_BUILDING_PROP_TYPES = new Set<string>(['barrelCluster']);
+
+export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
+  // 1. Energy & Signal (#67)
+  // 2. Extraction & Process (#68)
+  // 3. Logistics & Waste (#69)
+  // 4. Ruins & Megastructure (#70)
+  // 5. Settlement (#71)
+  // 6. Border & Security (#72)
+  // 7. Crossing Hardware (#73)
+  // 8. Natural Variety (#74)
+  // 9. Ground Clutter (#75)
+  barrelCluster: { hp: 85, radius: 0.9, footprint: 1, explosive: true, kind: 'urban', nonBuilding: true },
+};
+
+export const WAVE7_COLORED_PROP_TYPES: string[] = [];
+export const WAVE7_RECOLORABLE_PROP_TYPES = WAVE7_COLORED_PROP_TYPES;
+
+export const WAVE7_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {};
+export const WAVE7_PROP_LIGHT_SPECS = WAVE7_LIGHT_EMITTERS;
+
+/**
+ * Build all Wave 7 frontier prop geometries using the standard 14-float MeshBuilder pipeline.
+ */
+export function buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }: ModelFactoryHelpers): ModelMap<CpuMesh> {
+  const wrap = (id: string, mb: MeshBuilderType) => makeModel(id, { body: makePart(mb) });
+
+  // Matte vermilion drum steel without factionMask so non-building clutter keeps its true palette
+  const drumRed: MaterialDef = {
+    color: PALETTE.factions.ironbloom.primary,
+    specHatch: 0.25,
+    emissive: 0.0,
+    factionMask: 0.0,
+  };
+
+  const addSteelDrum = (mb: MeshBuilderType, x: number, y: number, z: number, openBurn = false): void => {
+    mb.addCylinder(x, y + 0.38, z, 0.23, 0.23, 0.76, 8, drumRed);
+    mb.addCylinder(x, y + 0.38, z, 0.245, 0.245, 0.14, 8, M.steel);
+    if (openBurn) {
+      mb.addCylinder(x, y + 0.75, z, 0.19, 0.19, 0.04, 8, M.recess);
+      mb.addPrism(x, y + 0.92, z, 5, 0.02, 0.15, 0.32, M.amberGlow);
+      mb.addPrism(x + 0.04, y + 0.87, z - 0.03, 4, 0.015, 0.1, 0.22, M.redNeon);
+    } else {
+      mb.addCylinder(x, y + 0.76, z, 0.21, 0.21, 0.04, 8, M.gunmetal);
+    }
+  };
+
+  // ============================================================================
+  // 9. GROUND CLUTTER (#75 starter: barrelCluster)
+  // ============================================================================
+
+  // barrelCluster: Trio of 55-gallon industrial drums with one open burn barrel (docs/references/ref_w7_ground_clutter_day.png)
+  const barrelCluster = new MeshBuilder();
+  addSteelDrum(barrelCluster, -0.28, 0, -0.22, false);
+  addSteelDrum(barrelCluster, 0.3, 0, -0.16, false);
+  addSteelDrum(barrelCluster, 0.02, 0, 0.28, true);
+
+  return {
+    barrelCluster: wrap('barrelCluster', barrelCluster),
+  };
+}
+
+export const buildWave7CityPropGeometry = buildWave7CityProps;

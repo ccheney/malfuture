@@ -112,6 +112,7 @@
     import { Mat4 } from '../src/engine/math.ts';
     import { PALETTE } from '../src/assets/palette.ts';
     import { createModelLibrary } from '../src/assets/models.ts';
+    import { WAVE7_CITY_PROP_STATS, WAVE7_NON_BUILDING_PROP_TYPES } from '../src/assets/cityPropsWave7.ts';
     import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.ts';
 
     // Optional integration with engine-builder modules when available
@@ -403,9 +404,13 @@
       fovDeg: 34,
     };
 
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialCategory = urlParams.get('category');
+    const initialModel = urlParams.get('model');
+
     const state = {
-      category: 'buildings',
-      modelId: 'yard',
+      category: initialCategory && library[initialCategory] ? initialCategory : 'buildings',
+      modelId: initialModel || 'yard',
       faction: 'ironbloom',
       autoRotate: true,
       animateParts: true,
@@ -417,6 +422,7 @@
       fovDeg: DEFAULT_CAM.fovDeg,
       zoom: 5.2,
     };
+    catSelect.value = state.category;
 
     function populateModelSelect() {
       const group = library[state.category];
@@ -457,7 +463,9 @@
       }
       const footprint = model.w ? `Footprint ${model.w}x${model.h} tiles`
         : model.radius ? `Radius ${model.radius}`
-        : 'Static Prop/Crystal';
+        : state.category === 'props' && WAVE7_CITY_PROP_STATS[state.modelId]
+          ? `Wave 7 Prop (${WAVE7_NON_BUILDING_PROP_TYPES.has(state.modelId) ? '1.0x Non-Building' : 'Building'})`
+          : 'Static Prop/Crystal';
       const pitchDeg = (state.pitch * 180) / Math.PI;
       const yawDeg = ((((state.yaw * 180) / Math.PI) % 360) + 360) % 360;
       hudTitle.textContent = `${state.category.toUpperCase()} // ${state.modelId.toUpperCase()}`;

@@ -26,6 +26,23 @@ import { WAVE2_BUILDING_IDS, WAVE2_UNIT_IDS, WAVE2_FEATURE_MODEL_IDS } from '../
 import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, WAVE2_MUSIC_TRACKS } from '../src/engine/wave2Audio.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
+import {
+  WAVE7_CITY_PROP_STATS,
+  WAVE7_NON_BUILDING_PROP_TYPES,
+  WAVE7_NON_SHADOW_PROP_TYPES,
+  WAVE7_PASSABLE_PROP_TYPES,
+  WAVE7_PROP_LIGHT_SPECS,
+  WAVE7_RECOLORABLE_PROP_TYPES,
+  WAVE7_CRASHED_HULK_PARTS,
+  buildWave7CityPropGeometry,
+} from '../src/assets/cityPropsWave7.js';
+import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
+import {
+  NON_BUILDING_PROP_TYPES,
+  NON_SHADOW_PROP_TYPES,
+  WAVE7_LIGHT_EMITTERS,
+  isCityBuildingProp,
+} from '../src/engine/render/programsAndBuffers.js';
 import { getInspectableMapObjects, describeMapObject, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary } from '../src/game/entityStats.js';
 import { TERRAIN_CEL_FS, CRYSTAL_INSTANCED_FS } from '../src/engine/shaders.js';
@@ -2988,4 +3005,58 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   const css = fs.readFileSync(cssPath, 'utf8');
   assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
+});
+
+test('Wave 7 scaffolding (#66): cityPropsWave7 exports, non-building 1.0x scale / no building glow, triangle budget, and match placement', () => {
+  const lib = buildCpuModels();
+  const w7Ids = Object.keys(WAVE7_CITY_PROP_STATS);
+  assert.ok(w7Ids.length >= 1, 'Expected at least 1 starter Wave 7 prop in WAVE7_CITY_PROP_STATS');
+  assert.equal(typeof buildWave7CityPropGeometry, 'function');
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES instanceof Set);
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES instanceof Set);
+  assert.ok(WAVE7_NON_BUILDING_PROP_TYPES instanceof Set);
+  assert.ok(Array.isArray(WAVE7_RECOLORABLE_PROP_TYPES));
+  assert.equal(typeof WAVE7_PROP_LIGHT_SPECS, 'object');
+  assert.equal(WAVE7_LIGHT_EMITTERS, WAVE7_PROP_LIGHT_SPECS);
+
+  // Reused 3-piece crashed hulk exists in expansion models with no duplicate prop mesh
+  for (const partId of WAVE7_CRASHED_HULK_PARTS) {
+    assert.ok(lib.expansion?.[partId]?.parts?.body?.mesh, `Missing reused crashed hulk part: ${partId}`);
+  }
+
+  for (const id of w7Ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing Wave 7 prop model in lib.props: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.props.${id}.vertices`);
+    assert.ok(
+      mesh.triangleCount > 0 && mesh.triangleCount <= 2308,
+      `Wave 7 prop ${id} tris out of bounds (${mesh.triangleCount})`
+    );
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS entry for Wave 7 prop ${id}`);
+    if (WAVE7_NON_BUILDING_PROP_TYPES.has(id)) {
+      assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be registered in NON_BUILDING_PROP_TYPES`);
+      assert.equal(
+        isCityBuildingProp(id),
+        false,
+        `${id} must not be classified as a city building (no 1.2x scale or building glow)`
+      );
+    }
+    if (WAVE7_NON_SHADOW_PROP_TYPES.has(id)) {
+      assert.ok(NON_SHADOW_PROP_TYPES.has(id), `${id} must be registered in NON_SHADOW_PROP_TYPES`);
+    }
+  }
+
+  // Starter Wave 7 prop (barrelCluster) stays near median tri budget and spawns cleanly in a real match
+  assert.ok(
+    lib.props.barrelCluster.parts.body.mesh.triangleCount <= 350,
+    `Expected starter barrelCluster <= 350 tris, got ${lib.props.barrelCluster.parts.body.mesh.triangleCount}`
+  );
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const spawnedBarrel = sim.destructibleProps.find((p) => p.type === 'barrelCluster');
+  assert.ok(spawnedBarrel, 'Expected starter Wave 7 prop barrelCluster to place in rustbasin match');
+  assert.ok(
+    Number.isFinite(spawnedBarrel.propId) && spawnedBarrel.propId !== 0 && spawnedBarrel.id === spawnedBarrel.propId,
+    'Starter Wave 7 prop must receive stable non-zero propId'
+  );
 });

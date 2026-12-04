@@ -18,6 +18,11 @@ import {
   WAVE6_COLORED_PROP_TYPES,
   WAVE6_PASSABLE_PROP_TYPES,
 } from '../../assets/cityPropsWave6.js';
+import {
+  WAVE7_CITY_PROP_STATS,
+  WAVE7_COLORED_PROP_TYPES,
+  WAVE7_PASSABLE_PROP_TYPES,
+} from '../../assets/cityPropsWave7.js';
 
 const DEFAULT_GRID_SIZE = 192;
 
@@ -37,10 +42,12 @@ import {
 } from './worldGraph.js';
 
 export const WAVE6_PROP_TYPES = new Set<string>(Object.keys(WAVE6_CITY_PROP_STATS));
+export const WAVE7_PROP_TYPES = new Set<string>(Object.keys(WAVE7_CITY_PROP_STATS));
 
-export const PASSABLE_OVERHEAD_PROPS = WAVE6_PASSABLE_PROP_TYPES;
+export const PASSABLE_OVERHEAD_PROPS = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
 
 export const COLORED_WAVE6_PROP_TYPES = new Set<string>(WAVE6_COLORED_PROP_TYPES);
+export const COLORED_WAVE7_PROP_TYPES = new Set<string>(WAVE7_COLORED_PROP_TYPES);
 
 export interface SeededRngLike {
   next(): number;
