@@ -65,8 +65,11 @@ import {
   distanceToPath,
   findDistrictHighwayEntries,
   findHighwayJunctions,
+  findPipelineCrossings,
   findPlaceNear,
   getPlaceById,
+  PIPE_APPROACH_OFFSET,
+  pointAtArcLength,
   polylineCumulative,
   projectOntoPolyline,
   PYLON_PATH_REACH,
@@ -95,15 +98,26 @@ export const SCENE_RELAXED_MAX_COUNT_FACTOR = 2;
 export const SCENE_TAP_MAX_DISTANCE = 20;
 /** A tap splits its host link at least this far (along the path) from either end of the host. */
 const TAP_HOST_END_GAP = 12;
-/** Spur tiles and spur joins keep this far from a pipeline where a crossing is fragile (see `buildPipeSpurClear`). */
-const PIPE_SPUR_CLEAR = 2.5;
-/** ...within this many tiles of a pipeline end: a new crossing there leaves no room for a pipe piece on both approaches. */
-const PIPE_END_GUARD = 10;
 /**
- * A road is not split for a spur join within this many tiles of a planned pipe bridge (past the
- * 10-tile crossing merge gap): the split re-rounds the host path and can move the crossing.
+ * Spur tiles keep this far from a pipeline outside its crossing slots (see `buildPipeSpurClear`).
+ * Under 2 tiles: a spur that keeps it adds no crossing, since `findPipelineCrossings` reads asphalt
+ * under the pipeline and roads within 1.25 tiles of it.
+ */
+const PIPE_SPUR_CLEAR = 1.9;
+/**
+ * A road is not split for a spur join within this many tiles of a planned pipe bridge or a pipeline
+ * end: the split re-rounds the host path and can move the crossing (`findPipelineCrossings`).
  */
 const PIPE_BRIDGE_GUARD = 14;
+/** Crossing slots: this far along the pipeline from either end, apart from each other, and from any crossing. */
+const PIPE_SLOT_END_GAP = 16;
+const PIPE_SLOT_STEP = 4;
+const PIPE_SLOT_SPACING = 16;
+/** A slot needs a network pipe piece on each side, this many tiles along the pipeline from it (min, max). */
+const PIPE_SLOT_PIECE_NEAR = 4;
+const PIPE_SLOT_PIECE_FAR = 8;
+/** Spur tiles may enter the pipeline clearance within this many tiles of a slot. */
+const PIPE_SLOT_RADIUS = 2;
 /** Lane radius `buildLinkCoreMask` stamps around an arterial spur. */
 const SPUR_LANE_RADIUS = 1.15;
 /** A site this close to a utility line is fed by the line itself and needs no tap. */
@@ -364,8 +378,8 @@ interface PlanContext {
   /** Tiles within 1.5 of a pipeline: a spur there would make a road crossing the pipeline has no bridge for. */
   pipeCorridor: Uint8Array;
   /**
-   * `buildPipeSpurClear`. Spurs keep off it: a road beside a pipeline adds a crossing the network
-   * did not bridge, or moves or merges one (`findPipelineCrossings`) away from its planned pipe bridge.
+   * `buildPipeSpurClear`. Spurs keep off it, so they cross a pipeline only at a slot where the tap
+   * pass can bridge the crossing, and never move or merge a crossing the network has bridged.
    */
   pipeSpurClear: Uint8Array;
   /** Tiles within `SPUR_LANE_RADIUS` of a planned network utility site off the lanes: spurs keep off them. */
@@ -483,7 +497,7 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
   const pipeCorridor = new Uint8Array(N);
   const links = map.worldGraph?.links || [];
   for (const l of links) if (l.cls === 'pipeline' && l.path.length >= 2) stampPath(pipeCorridor, size, l.path, 1.5);
-  const pipeSpurClear = buildPipeSpurClear(map, false);
+  const pipeSpurClear = buildPipeSpurClear(map);
 
   const spurJoin = buildSpurJoinMask(map);
   const pinchedWet = new Uint8Array(N);
@@ -578,26 +592,75 @@ function recordSite(ctx: PlanContext, site: SceneSite): void {
 }
 
 /**
- * Tiles within `PIPE_SPUR_CLEAR` of a pipeline and within `PIPE_END_GUARD` of one of its ends, and,
- * with `bridges`, within `PIPE_BRIDGE_GUARD` of a planned network pipe bridge. A spur elsewhere may
- * cross a pipeline: the tap pass bridges the new crossing, with pipe pieces on both approaches.
+ * Points where a spur may cross a pipeline: away from its ends and from every crossing, with a
+ * network pipe piece on both sides within reach. The tap pass bridges a crossing there, and those
+ * pieces are its approaches (`placeApproach` keeps a piece already between the bridge and its reach).
  */
-function buildPipeSpurClear(map: GameMapLike, bridges: boolean): Uint8Array {
+function findPipeCrossingSlots(map: GameMapLike): Array<[number, number]> {
+  const graph = map.worldGraph;
+  const plan = map.utilityPlan;
+  if (!graph || !plan) return [];
+  const pieces = plan.sites.filter((st) => st.type === 'pipelineSegmentRun' || st.type === 'pipelineJunctionValve');
+  const taken: Array<[number, number]> = [];
+  for (const c of findPipelineCrossings(graph, map.biomes, map.size)) taken.push([c.tx, c.tz]);
+  for (const st of plan.sites) if (st.type === 'pipeBridge') taken.push([st.tx, st.tz]);
+  const clearOf = (x: number, z: number): boolean =>
+    taken.every(([tx, tz]) => (tx - x) * (tx - x) + (tz - z) * (tz - z) >= PIPE_SLOT_SPACING * PIPE_SLOT_SPACING);
+  const slots: Array<[number, number]> = [];
+  for (const l of graph.links) {
+    if (l.cls !== 'pipeline' || l.state !== 'intact' || l.path.length < 2) continue;
+    const cum = polylineCumulative(l.path);
+    const total = cum[cum.length - 1];
+    const along = pieces
+      .map((st) => projectOntoPolyline(l.path, cum, st.tx, st.tz))
+      .filter((pr) => pr.d <= PIPE_APPROACH_OFFSET - 0.5)
+      .map((pr) => pr.s);
+    for (let s = PIPE_SLOT_END_GAP; s <= total - PIPE_SLOT_END_GAP; s += PIPE_SLOT_STEP) {
+      const before = along.some((a) => a >= s - PIPE_SLOT_PIECE_FAR && a <= s - PIPE_SLOT_PIECE_NEAR);
+      const after = along.some((a) => a >= s + PIPE_SLOT_PIECE_NEAR && a <= s + PIPE_SLOT_PIECE_FAR);
+      if (!before || !after) continue;
+      const p = pointAtArcLength(l.path, cum, s);
+      const x = Math.round(p[0]);
+      const z = Math.round(p[1]);
+      if (!clearOf(x, z)) continue;
+      slots.push([x, z]);
+      taken.push([x, z]);
+    }
+  }
+  return slots;
+}
+
+/** Tiles within `PIPE_SPUR_CLEAR` of a pipeline, except within `PIPE_SLOT_RADIUS` of a crossing slot. */
+function buildPipeSpurClear(map: GameMapLike): Uint8Array {
+  const size = map.size;
+  const out = new Uint8Array(size * size);
+  for (const l of map.worldGraph?.links || []) {
+    if (l.cls === 'pipeline' && l.path.length >= 2) stampPath(out, size, l.path, PIPE_SPUR_CLEAR);
+  }
+  const open = new Uint8Array(size * size);
+  for (const [x, z] of findPipeCrossingSlots(map)) stampDisk(open, size, x, z, PIPE_SLOT_RADIUS);
+  for (let i = 0; i < out.length; i++) if (open[i]) out[i] = 0;
+  return out;
+}
+
+/**
+ * Tiles within `PIPE_SPUR_CLEAR` of a pipeline and within `PIPE_BRIDGE_GUARD` of a planned network
+ * pipe bridge or a pipeline end: no road there is split for a spur join.
+ */
+function buildPipeJoinGuard(map: GameMapLike): Uint8Array {
   const size = map.size;
   const out = new Uint8Array(size * size);
   const guard = new Uint8Array(size * size);
-  if (bridges) {
-    for (const st of map.utilityPlan?.sites || []) {
-      if (st.type === 'pipeBridge') stampDisk(guard, size, st.tx, st.tz, PIPE_BRIDGE_GUARD);
-    }
+  for (const st of map.utilityPlan?.sites || []) {
+    if (st.type === 'pipeBridge') stampDisk(guard, size, st.tx, st.tz, PIPE_BRIDGE_GUARD);
   }
   for (const l of map.worldGraph?.links || []) {
     if (l.cls !== 'pipeline' || l.path.length < 2) continue;
     stampPath(out, size, l.path, PIPE_SPUR_CLEAR);
     const a = l.path[0];
     const b = l.path[l.path.length - 1];
-    stampDisk(guard, size, a[0], a[1], PIPE_END_GUARD);
-    stampDisk(guard, size, b[0], b[1], PIPE_END_GUARD);
+    stampDisk(guard, size, a[0], a[1], PIPE_BRIDGE_GUARD);
+    stampDisk(guard, size, b[0], b[1], PIPE_BRIDGE_GUARD);
   }
   for (let i = 0; i < out.length; i++) if (!guard[i]) out[i] = 0;
   return out;
@@ -640,7 +703,7 @@ function buildSpurJoinMask(map: GameMapLike): Uint8Array {
   for (const pl of graph?.places || []) if (pl.kind === 'base' || pl.kind === 'district') settlement.add(pl.id);
   // Roads that pass a pipeline are not split for a spur: the split re-rounds the host path
   // (`subPolyline`), which can move a crossing run and lose the network's pipe bridge.
-  const pipeNear = buildPipeSpurClear(map, true);
+  const pipeNear = buildPipeJoinGuard(map);
   const protectedNear = new Uint8Array(N);
   const otherNear = new Uint8Array(N);
   for (const l of graph?.links || []) {
@@ -833,6 +896,9 @@ function findSpurPath(ctx: PlanContext, siteTx: number, siteTz: number): Array<[
   const { biomes, heights, walkGrid } = map;
   const start = siteTz * size + siteTx;
   if (biomes[start] === BIOME.ASPHALT) return null;
+  // The spur's last leg runs to the site centre: a centre within 1.5 tiles of a pipeline puts the
+  // spur within the 1.25 tiles `findPipelineCrossings` reads as a crossing, allowed only at a slot.
+  if (ctx.pipeCorridor[start] && ctx.pipeSpurClear[start]) return null;
   const minX = Math.max(2, siteTx - SCENE_SPUR_MAX_STEPS);
   const maxX = Math.min(size - 3, siteTx + SCENE_SPUR_MAX_STEPS);
   const minZ = Math.max(2, siteTz - SCENE_SPUR_MAX_STEPS);
@@ -878,7 +944,7 @@ function findSpurPath(ctx: PlanContext, siteTx: number, siteTz: number): Array<[
       if (visit[nIdx] === stamp) continue;
       const b = biomes[nIdx];
       if (b === BIOME.ASPHALT) {
-        if (!ctx.spurJoin[nIdx] || nearBlocked(nx, nz)) continue;
+        if (!ctx.spurJoin[nIdx] || nearBlocked(nx, nz) || ctx.utilityClear[nIdx]) continue;
       } else {
         if ((b !== BIOME.DIRT && b !== BIOME.MARSH) || walkGrid[nIdx] !== 1) continue;
         if (occupied[nIdx] || ctx.buildZone[nIdx] || ctx.resourceKeepout[nIdx] || ctx.pipeSpurClear[nIdx]) continue;
@@ -922,7 +988,7 @@ function spurReachField(ctx: PlanContext): Uint16Array {
   const q = new Int32Array(N);
   let tail = 0;
   for (let i = 0; i < N; i++) {
-    if (ctx.spurJoin[i]) {
+    if (ctx.spurJoin[i] && !ctx.utilityClear[i]) {
       dist[i] = 0;
       q[tail++] = i;
     }

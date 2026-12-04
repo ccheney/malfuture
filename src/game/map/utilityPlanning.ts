@@ -180,12 +180,9 @@ function isNearBridgeEndOrSalvage(map: GameMapLike, tx: number, tz: number, pad:
 interface PlanMasks {
   reserved: Uint8Array;
   landKeepout: Uint8Array;
-  /** Road, track and maglev cores (`buildLinkLaneClearanceMask`): pylons, pipe pieces and pipe bridges stay off them. */
+  /** Road, track and maglev cores (`buildLinkLaneClearanceMask`): scene-tap sites stay off them. Empty in the network pass. */
   laneCore: Uint8Array;
-  /**
-   * The network pass: a site search that finds nothing off `laneCore` searches again without it, so
-   * the network keeps every link and bridge it had before scenes were planned. Scene taps never do.
-   */
+  /** The network pass: every site is placed by master's rule, lane cores ignored, so it keeps master's tiles. */
   laneSoft: boolean;
   districtIndex: Int16Array;
   /** `isInsideSpawnBuildZone`. */
@@ -204,7 +201,8 @@ function buildPlanMasks(map: GameMapLike, usedTiles: ReadonlySet<number>, sceneR
   return {
     reserved: buildReservedMask(map, usedTiles, sceneRules),
     landKeepout: buildLandKeepout(map),
-    laneCore: buildLinkLaneClearanceMask(map),
+    // Only the tap pass reads the lane cores; the network pass places sites by master's rule.
+    laneCore: sceneRules ? buildLinkLaneClearanceMask(map) : new Uint8Array(0),
     laneSoft: !sceneRules,
     districtIndex: buildDistrictTileIndex(map),
     inSpawnZone: (tx, tz) => {
@@ -351,28 +349,9 @@ function attemptPlan(
   const { reserved, landKeepout, laneCore, laneSoft, districtIndex, inSpawnZone, spawnDist, nearBridge } = masks;
   const n = map.size || DEFAULT_GRID_SIZE;
   const graph = map.worldGraph;
-  let laneStrict = true;
-  const offLaneCores = <T>(search: () => T): T => {
-    laneStrict = false;
-    const r = search();
-    laneStrict = true;
-    return r;
-  };
-  /**
-   * A pylon search runs off the lane cores; in the network pass it runs again on them when that finds
-   * nothing, so no link loses a pylon it had before scenes were planned.
-   */
-  const pylonSearch = <T>(search: () => T, found: (r: T) => boolean): T => {
-    const r = search();
-    return found(r) || !laneSoft ? r : offLaneCores(search);
-  };
-  /**
-   * Pipe bridges and pipe pieces: the network pass keeps the tiles it chose before the lane mask was
-   * added (moving a bridge off the kerb breaks its approach pieces and drops pipelines); scene taps
-   * stay off the lane cores.
-   */
-  const pipeSearch = <T>(search: () => T): T => (laneSoft ? offLaneCores(search) : search());
-  const isAt = (r: [number, number] | null): boolean => r !== null;
+  // The network pass places every site by master's rule, so it lands on master's tiles (a few on a
+  // road kerb); scene taps stay off the lane cores.
+  const laneStrict = !laneSoft;
   const { biomes, walkGrid } = map;
   const allCrossings: PipelineCrossing[] = findPipelineCrossings(graph, biomes, n);
   const atCrossing = (tx: number, tz: number): boolean =>
@@ -503,17 +482,12 @@ function attemptPlan(
       const p = pointAtArcLength(link.path, cum, smp.s);
       let idx = nearestOfType('utilityPowerPylon', p[0], p[1], PYLON_REUSE_DIST);
       if (idx < 0) {
-        const at = pylonSearch(
-          () =>
-            slide(
-              link.path,
-              cum,
-              smp.s,
-              SLIDE_ALONG,
-              (tx, tz) =>
-                landOk(tx, tz, 16, false, false) && nearestOfType('utilityPowerPylon', tx, tz, PYLON_MIN_GAP) < 0
-            ),
-          isAt
+        const at = slide(
+          link.path,
+          cum,
+          smp.s,
+          SLIDE_ALONG,
+          (tx, tz) => landOk(tx, tz, 16, false, false) && nearestOfType('utilityPowerPylon', tx, tz, PYLON_MIN_GAP) < 0
         );
         if (at) idx = addSite({ type: 'utilityPowerPylon', tx: at[0], tz: at[1], yaw: smp.yaw });
       }
@@ -605,7 +579,7 @@ function attemptPlan(
   };
   for (let ci = 0; ci < crossings.length; ci++) {
     const pc = crossings[ci];
-    const at = pipeSearch(() => {
+    const at = ((): [number, number] | null => {
       for (let oi = 0; oi < OFFSETS_R5.length; oi++) {
         const tx = pc.tx + OFFSETS_R5[oi][0];
         const tz = pc.tz + OFFSETS_R5[oi][1];
@@ -616,7 +590,7 @@ function attemptPlan(
         return [tx, tz] as [number, number];
       }
       return null;
-    });
+    })();
     const bridge = at ? addSite({ type: 'pipeBridge', tx: at[0], tz: at[1], yaw: pc.yaw }) : -1;
     if (bridge < 0) {
       fail(graph.links[pc.linkId]);
@@ -639,8 +613,8 @@ function attemptPlan(
     }
     const cum = cums.get(best.id) as Float64Array;
     const sb = projectOntoPolyline(best.path, cum, b.tx, b.tz).s;
-    const before = pipeSearch(() => placeApproach(best, cum, sb, -1));
-    const after = pipeSearch(() => placeApproach(best, cum, sb, 1));
+    const before = placeApproach(best, cum, sb, -1);
+    const after = placeApproach(best, cum, sb, 1);
     if (!before || !after) fail(best);
   }
 
@@ -661,7 +635,7 @@ function attemptPlan(
         continue;
       }
       const valve = smp.isBend && si % 2 === 1 && nearestOfType('pipelineJunctionValve', p[0], p[1], VALVE_MIN_GAP) < 0;
-      const at = pipeSearch(() => slide(link.path, cum, smp.s, SLIDE_ALONG.slice(0, 7), pipeOk));
+      const at = slide(link.path, cum, smp.s, SLIDE_ALONG.slice(0, 7), pipeOk);
       if (!at) continue;
       addSite({
         type: valve ? 'pipelineJunctionValve' : 'pipelineSegmentRun',
