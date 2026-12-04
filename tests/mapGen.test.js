@@ -11,6 +11,9 @@ import {
   deformTerrainVertices,
   BIOME,
   TERRAIN_VERTEX_STRIDE,
+  PROP_ID_STAGES,
+  propStageKey24,
+  deriveStablePropId,
 } from '../src/game/mapGen.js';
 import { buildCpuModels, getBuildingModel } from '../src/assets/models.js';
 import { EXPANSION_MAPS } from '../src/game/expansionConfig.js';
@@ -1328,4 +1331,27 @@ test('resolveMapSeed unifies preset and procedural seed resolution across game a
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   assert.equal(sim.seed, resolveMapSeed('rustbasin'));
   assert.equal(sim.map.seed, resolveMapSeed('rustbasin'));
+});
+
+test('Every prop id stage maps to a distinct, positive 24-bit stage key, and generated stages are registered (#31)', () => {
+  const keys = new Map();
+  for (const stage of PROP_ID_STAGES) {
+    const key = propStageKey24(stage);
+    assert.ok(Number.isInteger(key) && key >= 1 && key <= 0xffffff, `${stage}: stage key ${key} out of range`);
+    assert.ok(!keys.has(key), `${stage} and ${keys.get(key)} share stage key ${key}; rename one`);
+    keys.set(key, stage);
+    const id = deriveStablePropId(stage, 0xffff, 0xfff);
+    assert.ok(Number.isSafeInteger(id) && id > 0, `${stage}: prop id ${id} must be a positive safe integer`);
+  }
+
+  const seenStages = new Set();
+  for (const id of ['rustbasin', 'caldera', 'sunken_harbor', 'blackout_megaplex', 'nomad_badlands']) {
+    for (const p of generateMap(id).props) {
+      if (p.stage) seenStages.add(p.stage);
+      if (p.id !== undefined) assert.ok(Number.isSafeInteger(p.id) && p.id > 0, `${id}: ${p.type} id ${p.id}`);
+    }
+  }
+  for (const stage of seenStages) {
+    assert.ok(PROP_ID_STAGES.includes(stage), `stage "${stage}" stamps prop ids but is not in PROP_ID_STAGES`);
+  }
 });

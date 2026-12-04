@@ -620,16 +620,48 @@ export const BIO_CIVIC_ACCENTS = [
 ];
 
 /**
- * Derive a deterministic positive safe-integer prop ID from `(stage, anchorTile, slot)`
- * so adding or removing props in other generation stages leaves existing IDs unchanged.
+ * Every generation stage that stamps prop ids (`MapProp.stage`), plus `sim_prop`, the simulation's
+ * fallback for props placed without a generator id. Each name must map to a distinct
+ * `propStageKey24`, or two stages would share one id space (checked in tests/mapGen.test.js).
  */
-export function deriveStablePropId(stage: string, anchorTile: number, slot = 0): number {
+export const PROP_ID_STAGES: readonly string[] = Object.freeze([
+  'scatter',
+  'district_core',
+  'district_curb',
+  'district_lot',
+  'district_infill',
+  'maglev_rail',
+  'frontier_hardware',
+  'vignettes',
+  'highway_dressing',
+  'expansion_frame',
+  'frontier_outpost',
+  'acid_islet',
+  'sky_drone',
+  'rock_crag',
+  'tree_cluster',
+  'spore_fern',
+  'bush_moss',
+  'sim_prop',
+]);
+
+/** 24-bit, non-zero key of a stage name (FNV-1a folded), the high part of every prop id. */
+export function propStageKey24(stage: string): number {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < stage.length; i++) {
     h ^= stage.charCodeAt(i);
     h = Math.imul(h, 16777619) >>> 0;
   }
-  const stage24 = ((h ^ (h >>> 16)) % 0xffffff) + 1;
+  // `>>> 0` keeps the fold unsigned; a signed fold gave negative ids for about half the stages.
+  return (((h ^ (h >>> 16)) >>> 0) % 0xffffff) + 1;
+}
+
+/**
+ * Derive a deterministic positive safe-integer prop ID from `(stage, anchorTile, slot)`
+ * so adding or removing props in other generation stages leaves existing IDs unchanged.
+ */
+export function deriveStablePropId(stage: string, anchorTile: number, slot = 0): number {
+  const stage24 = propStageKey24(stage);
   const tile16 = Math.max(0, Math.floor(anchorTile)) & 0xffff;
   const slot12 = Math.max(0, Math.floor(slot)) & 0xfff;
   return stage24 * 0x10000000 + tile16 * 0x1000 + slot12 + 1;
