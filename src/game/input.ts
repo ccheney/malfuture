@@ -347,7 +347,13 @@ export class InputController {
   _lastCursorMode: CursorMode = 'normal';
   _lastCursorModeAt = 0;
   _lastPlacementActive = false;
-  _rawUpdateActive = false;
+  _lastUnlockedClientX = Number.NaN;
+  _lastUnlockedClientY = Number.NaN;
+  _lastCalibEvent: Event | null = null;
+  _calibratedDpr = 0;
+  _movementScale = 1.0;
+  _movementScaleVotesPhysical = 0;
+  _movementScaleVotesCss = 0;
   _moveHoverDirty = false;
   _lockedHoverDirty = false;
   _lastPointerWorkAt = 0;
@@ -850,19 +856,9 @@ export class InputController {
     if (this.isPointerLocked()) return true;
 
     try {
-      let result: Promise<void> | void | null = null;
-      try {
-        result = this.canvas.requestPointerLock({ unadjustedMovement: true });
-      } catch {
-        result = this.canvas.requestPointerLock();
-      }
+      const result = this.canvas.requestPointerLock();
       if (result && typeof (result as Promise<void>).then === 'function') {
-        await (result as Promise<void>).catch(async () => {
-          const fallback = this.canvas.requestPointerLock() as unknown as Promise<void> | void;
-          if (fallback && typeof (fallback as Promise<void>).then === 'function') {
-            await fallback;
-          }
-        });
+        await result;
       }
       return true;
     } catch {
@@ -920,7 +916,8 @@ export class InputController {
     }
     this._leftDown = false;
     this._midDragging = false;
-    this._rawUpdateActive = false;
+    this._lastUnlockedClientX = Number.NaN;
+    this._lastUnlockedClientY = Number.NaN;
     this._pointerOverHud = false;
     this._lockedMinimapDragging = false;
     this._lockedMinimapEl = null;
@@ -980,6 +977,7 @@ export class InputController {
             return;
           }
           if (!this.isPointerLocked()) {
+            this._sampleUnlockedMovementScale(e);
             this._pointerOverHud = Boolean(e.target && e.target !== this.canvas && e.target !== window);
             this._updatePointerPos(e);
             if (this._isFullscreenRtsCursorActive()) {
@@ -995,6 +993,8 @@ export class InputController {
       window.addEventListener(
         'pointerleave',
         () => {
+          this._lastUnlockedClientX = Number.NaN;
+          this._lastUnlockedClientY = Number.NaN;
           if (!this.isPointerLocked()) {
             this.pointerInside = false;
           }
@@ -1016,7 +1016,7 @@ export class InputController {
         }
         this.audio?.unlock?.();
         this.pointerInside = true;
-        this._updatePointerPos(e);
+        this._updatePointerPos(e, true);
 
         if (this.nativeRtsControls && typeof document !== 'undefined' && document.fullscreenElement) {
           if (!this._keyboardLocked) {
@@ -1134,23 +1134,6 @@ export class InputController {
       opts
     );
 
-    if (typeof window !== 'undefined' && 'onpointerrawupdate' in window) {
-      this.canvas.addEventListener(
-        'pointerrawupdate' as keyof HTMLElementEventMap,
-        ((e: PointerEvent) => {
-          if (!e.isTrusted || this._isBlocked() || this._midDragging) return;
-          this._rawUpdateActive = true;
-          this._pointerOverHud = false;
-          this._updatePointerPos(e, false);
-          this.pointerInside = true;
-          if (this.isPointerLocked() && this.edgeScrollEnabled) {
-            this._syncVirtualCursorState(false);
-          }
-        }) as EventListener,
-        opts
-      );
-    }
-
     this.canvas.addEventListener(
       'pointermove',
       (e) => {
@@ -1163,10 +1146,14 @@ export class InputController {
         if (this._midDragging) {
           const locked = this.isPointerLocked();
           if (!locked) {
+            this._sampleUnlockedMovementScale(e);
             this._updatePointerPos(e);
           }
-          const dx = Number.isFinite(e.movementX) && locked ? e.movementX : e.clientX - this._midLastX;
-          const dy = Number.isFinite(e.movementY) && locked ? e.movementY : e.clientY - this._midLastY;
+          const scale = locked ? this._getLockedMovementScale(e) : 1.0;
+          const rawDx = Number.isFinite(e.movementX) && locked ? e.movementX * scale : e.clientX - this._midLastX;
+          const rawDy = Number.isFinite(e.movementY) && locked ? e.movementY * scale : e.clientY - this._midLastY;
+          const dx = locked && e.isTrusted && Math.abs(rawDx) > 500 ? 0 : rawDx;
+          const dy = locked && e.isTrusted && Math.abs(rawDy) > 500 ? 0 : rawDy;
           this._midLastX = e.clientX;
           this._midLastY = e.clientY;
           this._panByScreenDelta(dx, dy);
@@ -1174,19 +1161,17 @@ export class InputController {
         }
 
         const locked = this.isPointerLocked();
-        const skipLockedDelta = Boolean(locked && e.isTrusted && this._rawUpdateActive);
         if (!locked) {
+          this._sampleUnlockedMovementScale(e);
           this._pointerOverHud = false;
         }
-        this._updatePointerPos(e, skipLockedDelta);
+        this._updatePointerPos(e);
         this.pointerInside = true;
         if (locked) {
           if (!this.edgeScrollEnabled) {
             this.releasePointerLock();
           } else {
-            if (!skipLockedDelta) {
-              this._syncVirtualCursorState(false);
-            }
+            this._syncVirtualCursorState(false);
             const rect = this._getCanvasRect();
             const vx = rect.left + this.pointerClientX;
             const vy = rect.top + this.pointerClientY;
@@ -1504,7 +1489,8 @@ export class InputController {
         'pointerlockchange',
         () => {
           this._invalidateCanvasRect();
-          this._rawUpdateActive = false;
+          this._lastUnlockedClientX = Number.NaN;
+          this._lastUnlockedClientY = Number.NaN;
           if (document.pointerLockElement === this.canvas) {
             if (!this.nativeRtsControls || !this.edgeScrollEnabled || this._isBlocked() || document.hidden) {
               this.releasePointerLock();
@@ -1570,8 +1556,83 @@ export class InputController {
     }
   }
 
+  _sampleUnlockedMovementScale(e: {
+    clientX?: number;
+    clientY?: number;
+    movementX?: number;
+    movementY?: number;
+    isTrusted?: boolean;
+  }): void {
+    const evtRef = e as unknown as Event;
+    if (!e.isTrusted || evtRef === this._lastCalibEvent) return;
+    this._lastCalibEvent = evtRef;
+    if (
+      typeof e.clientX !== 'number' ||
+      !Number.isFinite(e.clientX) ||
+      typeof e.clientY !== 'number' ||
+      !Number.isFinite(e.clientY)
+    ) {
+      return;
+    }
+    const dpr =
+      typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+        ? window.devicePixelRatio
+        : 1;
+    if (Math.abs(dpr - this._calibratedDpr) > 0.01) {
+      this._calibratedDpr = dpr;
+      this._movementScale = 1.0;
+      this._movementScaleVotesPhysical = 0;
+      this._movementScaleVotesCss = 0;
+    }
+    if (dpr <= 1.05) {
+      this._movementScale = 1.0;
+      this._lastUnlockedClientX = e.clientX;
+      this._lastUnlockedClientY = e.clientY;
+      return;
+    }
+    if (
+      Number.isFinite(this._lastUnlockedClientX) &&
+      Number.isFinite(this._lastUnlockedClientY) &&
+      e.movementX !== undefined &&
+      Number.isFinite(e.movementX) &&
+      e.movementY !== undefined &&
+      Number.isFinite(e.movementY)
+    ) {
+      const clientDist = Math.hypot(e.clientX - this._lastUnlockedClientX, e.clientY - this._lastUnlockedClientY);
+      const moveDist = Math.hypot(e.movementX, e.movementY);
+      if (clientDist >= 4 && clientDist <= 400 && moveDist > 0.5) {
+        const ratio = moveDist / clientDist;
+        const mid = (1 + dpr) * 0.5;
+        if (ratio >= mid && ratio <= dpr * 1.35) {
+          this._movementScaleVotesPhysical++;
+        } else if (ratio >= 0.65 && ratio < mid) {
+          this._movementScaleVotesCss++;
+        }
+        this._movementScale = this._movementScaleVotesPhysical > this._movementScaleVotesCss ? 1 / dpr : 1.0;
+      }
+    }
+    this._lastUnlockedClientX = e.clientX;
+    this._lastUnlockedClientY = e.clientY;
+  }
+
+  _getLockedMovementScale(e: { isTrusted?: boolean }): number {
+    if (!e.isTrusted) return 1.0;
+    const dpr =
+      typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+        ? window.devicePixelRatio
+        : 1;
+    if (dpr <= 1.05) return 1.0;
+    if (this._movementScaleVotesPhysical + this._movementScaleVotesCss > 0) {
+      return this._movementScale;
+    }
+    return typeof window !== 'undefined' && 'onpointerrawupdate' in window ? 1 / dpr : 1.0;
+  }
+
   _updatePointerPos(
-    e: PointerEvent | MouseEvent | { clientX: number; clientY: number; movementX?: number; movementY?: number },
+    e:
+      | PointerEvent
+      | MouseEvent
+      | { clientX: number; clientY: number; movementX?: number; movementY?: number; isTrusted?: boolean },
     skipLockedDelta = false
   ): void {
     const rect = this._getCanvasRect();
@@ -1579,8 +1640,15 @@ export class InputController {
     const h = this.canvas.clientHeight || rect.height || 1;
     if (this.isPointerLocked()) {
       if (skipLockedDelta) return;
-      const dx = e.movementX !== undefined && Number.isFinite(e.movementX) ? e.movementX : 0;
-      const dy = e.movementY !== undefined && Number.isFinite(e.movementY) ? e.movementY : 0;
+      const scale = this._getLockedMovementScale(e);
+      let dx = e.movementX !== undefined && Number.isFinite(e.movementX) ? e.movementX * scale : 0;
+      let dy = e.movementY !== undefined && Number.isFinite(e.movementY) ? e.movementY * scale : 0;
+      if (e.isTrusted) {
+        const maxJumpX = Math.max(500, w * 0.75);
+        const maxJumpY = Math.max(500, h * 0.75);
+        if (Math.abs(dx) > maxJumpX) dx = 0;
+        if (Math.abs(dy) > maxJumpY) dy = 0;
+      }
       this.pointerClientX = clamp(this.pointerClientX + dx, 0, Math.max(0, w - 1));
       this.pointerClientY = clamp(this.pointerClientY + dy, 0, Math.max(0, h - 1));
       return;

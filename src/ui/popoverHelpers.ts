@@ -811,8 +811,8 @@ export function attachFallbackTooltip(
     );
   }
 
-  const onPointerEnter = () => {
-    if (nativeInterest) return;
+  const onPointerEnter = (event: Event) => {
+    if (nativeInterest && event.isTrusted) return;
     if (ctrl.hideTimer) {
       clearTimeout(ctrl.hideTimer);
       ctrl.hideTimer = null;
@@ -833,8 +833,8 @@ export function attachFallbackTooltip(
     }
   };
 
-  const onPointerLeave = () => {
-    if (nativeInterest) return;
+  const onPointerLeave = (event: Event) => {
+    if (nativeInterest && event.isTrusted) return;
     scheduleHide();
   };
 
@@ -848,18 +848,18 @@ export function attachFallbackTooltip(
     scheduleHide();
   };
 
+  triggerEl.addEventListener('pointerenter', onPointerEnter);
+  triggerEl.addEventListener('pointerleave', onPointerLeave);
   if (!nativeInterest) {
-    triggerEl.addEventListener('pointerenter', onPointerEnter);
-    triggerEl.addEventListener('pointerleave', onPointerLeave);
     triggerEl.addEventListener('focusin', onFocusIn);
     triggerEl.addEventListener('focusout', onFocusOut);
   }
 
   return () => {
     ariaCleanup();
+    triggerEl.removeEventListener('pointerenter', onPointerEnter);
+    triggerEl.removeEventListener('pointerleave', onPointerLeave);
     if (!nativeInterest) {
-      triggerEl.removeEventListener('pointerenter', onPointerEnter);
-      triggerEl.removeEventListener('pointerleave', onPointerLeave);
       triggerEl.removeEventListener('focusin', onFocusIn);
       triggerEl.removeEventListener('focusout', onFocusOut);
     }

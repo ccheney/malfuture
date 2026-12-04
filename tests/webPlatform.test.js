@@ -1319,7 +1319,11 @@ test('InputController supports 1..9 control groups, F1..F4 bookmarks, ./, idle c
 
     const ptrOk = await controller.requestConfinedPointer();
     assert.equal(ptrOk, true);
-    assert.deepEqual(pointerLockOptions[0], { unadjustedMovement: true });
+    assert.notEqual(
+      pointerLockOptions[0]?.unadjustedMovement,
+      true,
+      'Fullscreen RTS pointer lock should keep OS-adjusted tracking speed'
+    );
     assert.equal(controller.isPointerLocked(), true);
     assert.equal(controller.getVirtualCursor().active, true);
 
@@ -1889,5 +1893,235 @@ test('Fullscreen RTS mode keeps pointer lock across HUD hover/clicks, routes Shi
     else globalThis.PointerEvent = prevPointerEvent;
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
     else delete globalThis.navigator;
+  }
+});
+
+test('InputController normalizes HiDPI locked movementX/Y via self-calibration and clamps OS lock spikes', async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const makeTarget = (extra = {}) => {
+    const map = new Map();
+    return {
+      ...extra,
+      addEventListener(t, fn) {
+        if (!map.has(t)) map.set(t, []);
+        map.get(t).push(fn);
+      },
+      removeEventListener(t, fn) {
+        const list = map.get(t);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      dispatchEvent(evt) {
+        for (const fn of map.get(evt.type) || []) fn(evt);
+      },
+    };
+  };
+
+  let pointerLockEl = null;
+  let canvas = null;
+  const mockWindow = makeTarget({ innerWidth: 1280, innerHeight: 720, devicePixelRatio: 2 });
+  const mockDocument = {
+    ...makeTarget(),
+    hidden: false,
+    get fullscreenElement() {
+      return canvas;
+    },
+    get pointerLockElement() {
+      return pointerLockEl;
+    },
+    exitPointerLock() {
+      pointerLockEl = null;
+      mockDocument.dispatchEvent({ type: 'pointerlockchange' });
+    },
+  };
+  canvas = makeTarget({
+    clientWidth: 1280,
+    clientHeight: 720,
+    style: { cursor: '' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+    requestPointerLock() {
+      pointerLockEl = canvas;
+      mockDocument.dispatchEvent({ type: 'pointerlockchange' });
+      return Promise.resolve();
+    },
+  });
+  globalThis.window = mockWindow;
+  globalThis.document = mockDocument;
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 901 });
+  const camera = { targetX: 50, targetZ: 50, goalTargetX: 50, goalTargetZ: 50, yaw: 0.78, height: 32 };
+  const makeUiState = () => ({
+    selectedIds: [],
+    selectedMapObject: null,
+    mode: 'normal',
+    placement: { active: false, type: null },
+    marquee: { active: false, x0: 0, y0: 0, x1: 0, y1: 0 },
+    orderMarkers: [],
+  });
+
+  try {
+    // 1. Physical-pixel movementX (ratio ~ 2.0 on DPR=2) -> scale 0.5
+    const ctrlPhys = new InputController(canvas, {
+      camera,
+      getSim: () => sim,
+      uiState: makeUiState(),
+      nativeRtsControls: true,
+      edgeScrollEnabled: true,
+    });
+    mockWindow.dispatchEvent({
+      type: 'pointermove',
+      isTrusted: true,
+      clientX: 100,
+      clientY: 100,
+      movementX: 0,
+      movementY: 0,
+    });
+    mockWindow.dispatchEvent({
+      type: 'pointermove',
+      isTrusted: true,
+      clientX: 120,
+      clientY: 110,
+      movementX: 40,
+      movementY: 20,
+    });
+    await ctrlPhys.requestConfinedPointer();
+    const x0 = ctrlPhys.pointerClientX;
+    const y0 = ctrlPhys.pointerClientY;
+    canvas.dispatchEvent({
+      type: 'pointermove',
+      isTrusted: true,
+      clientX: 0,
+      clientY: 0,
+      movementX: 40,
+      movementY: -20,
+    });
+    assert.equal(ctrlPhys.pointerClientX, x0 + 20, 'Physical-pixel movementX must scale by 1/DPR (0.5)');
+    assert.equal(ctrlPhys.pointerClientY, y0 - 10, 'Physical-pixel movementY must scale by 1/DPR (0.5)');
+    // Glitch spike > maxJump must be ignored cleanly
+    canvas.dispatchEvent({
+      type: 'pointermove',
+      isTrusted: true,
+      clientX: 0,
+      clientY: 0,
+      movementX: 5000,
+      movementY: 0,
+    });
+    assert.equal(ctrlPhys.pointerClientX, x0 + 20, 'Extreme OS pointer-lock delta spikes must be ignored');
+    ctrlPhys.destroy();
+
+    // 2. CSS-pixel movementX (ratio ~ 1.0 on DPR=2) -> scale 1.0
+    const ctrlCss = new InputController(canvas, {
+      camera,
+      getSim: () => sim,
+      uiState: makeUiState(),
+      nativeRtsControls: true,
+      edgeScrollEnabled: true,
+    });
+    mockWindow.dispatchEvent({
+      type: 'pointermove',
+      isTrusted: true,
+      clientX: 100,
+      clientY: 100,
+      movementX: 0,
+      movementY: 0,
+    });
+    mockWindow.dispatchEvent({
+      type: 'pointermove',
+      isTrusted: true,
+      clientX: 120,
+      clientY: 110,
+      movementX: 20,
+      movementY: 10,
+    });
+    await ctrlCss.requestConfinedPointer();
+    const cx0 = ctrlCss.pointerClientX;
+    canvas.dispatchEvent({ type: 'pointermove', isTrusted: true, clientX: 0, clientY: 0, movementX: 40, movementY: 0 });
+    assert.equal(ctrlCss.pointerClientX, cx0 + 40, 'CSS-pixel movementX must preserve 1.0x speed');
+    ctrlCss.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+  }
+});
+
+test('attachFallbackTooltip handles synthetic virtual-cursor hovers even when native interestfor is present', async () => {
+  const { attachFallbackTooltip } = await import('../src/ui/popoverHelpers.js');
+  const prevHtmlButton = globalThis.HTMLButtonElement;
+  function MockHtmlButtonElement() {}
+  MockHtmlButtonElement.prototype = { interestForElement: null };
+  globalThis.HTMLButtonElement = MockHtmlButtonElement;
+
+  const makeEl = (id) => {
+    const listeners = new Map();
+    const attrs = new Map();
+    const classes = new Set();
+    return Object.assign(Object.create(MockHtmlButtonElement.prototype), {
+      id,
+      dataset: {},
+      style: {
+        setProperty() {},
+        removeProperty() {},
+      },
+      offsetWidth: 280,
+      offsetHeight: 120,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      hasAttribute: (k) => attrs.has(k),
+      removeAttribute: (k) => attrs.delete(k),
+      getBoundingClientRect: () => ({ left: 900, top: 200, right: 980, bottom: 260, width: 80, height: 60 }),
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = listeners.get(type);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      dispatchEvent(evt) {
+        for (const fn of listeners.get(evt.type) || []) fn(evt);
+      },
+    });
+  };
+
+  try {
+    const trigger = makeEl('prod-droid-btn');
+    const popover = makeEl('build-info-card');
+    let updates = 0;
+    const cleanup = attachFallbackTooltip(
+      trigger,
+      popover,
+      () => {
+        updates++;
+      },
+      { startDelayMs: 0, endDelayMs: 5 }
+    );
+
+    // Real trusted OS pointerenter is deferred to Chrome's native interestfor
+    trigger.dispatchEvent({ type: 'pointerenter', isTrusted: true });
+    assert.equal(updates, 0, 'Trusted pointerenter defers to native interestfor');
+    assert.equal(popover.classList.contains('is-open'), false);
+
+    // Synthetic Fullscreen RTS virtual-cursor pointerenter opens the info card
+    trigger.dispatchEvent({ type: 'pointerenter', isTrusted: false });
+    assert.equal(updates, 1, 'Synthetic virtual-cursor hover must render HUD info card');
+    assert.equal(trigger.classList.contains('interest-source'), true);
+    assert.equal(popover.classList.contains('is-open'), true);
+
+    trigger.dispatchEvent({ type: 'pointerleave', isTrusted: false });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(popover.classList.contains('is-open'), false, 'Synthetic pointerleave closes HUD info card');
+    cleanup();
+  } finally {
+    if (prevHtmlButton === undefined) delete globalThis.HTMLButtonElement;
+    else globalThis.HTMLButtonElement = prevHtmlButton;
   }
 });
