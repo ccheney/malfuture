@@ -22,15 +22,14 @@ const DEFAULT_GRID_SIZE = 192;
 function clampInt(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
+import { sqrtApprox, unitDir, vectorToYaw, yawToDir } from './direction.js';
 import { isNearMajorRoadStructure } from './networkPlanning.js';
 import { findArterialJunctions, findDistrictHighwayEntries, findHighwayJunctions } from './worldGraph.js';
 import {
   GATEWAY_SIGN_MOUNT_TYPES,
   buildLinkCoreMask,
   canPlaceOnSurface,
-  ensureVignetteArrays,
   isNearBridgeOrSalvage,
-  pushAmbientEmitter,
   pushCatenaryLink,
   type PlacementSurface,
   type VignettePlacementContext,
@@ -52,49 +51,9 @@ function buildSpiralOffsets(maxRadius: number): Array<[number, number]> {
 const OFFSETS_R4 = buildSpiralOffsets(4);
 
 /**
- * Dress the severed-overpass site that the road stage cut (`cutSeveredOverpass`): the ruined span
- * at the centre, plus barriers and a sign on the shoulders where they fit. The centre tiles were
- * kept clear of crystals and of earlier prop stages, so the ruined span always lands.
- */
-function placeSeveredOverpassScene(ctx: VignettePlacementContext): { tx: number; tz: number } | null {
-  const { map } = ctx;
-  const gridSize = map.size || DEFAULT_GRID_SIZE;
-  const site = map.severedOverpass;
-  if (!site || map.worldGraph?.links[site.linkId]?.state !== 'severed') return null;
-  const { tx: mx, tz: mz, yaw } = site;
-  const overpass = ctx.registerProp('ruinedOverpass', mx, mz, 1.0, 1.14, yaw, 0.04);
-  if (!overpass) return null;
-
-  // Barriers and detour cues on the dry shoulders flanking the collapsed span
-  const fx = Math.sin(yaw);
-  const fz = Math.cos(yaw);
-  const px = Math.cos(yaw);
-  const pz = -Math.sin(yaw);
-
-  const tryShoulder = (type: string, tx: number, tz: number, propYaw: number): MapProp | null => {
-    const rx = clampInt(Math.round(tx), 3, gridSize - 4);
-    const rz = clampInt(Math.round(tz), 3, gridSize - 4);
-    if (!canPlaceOnSurface(ctx, type, rx, rz, 'land', { minSpawnDist: 18 })) return null;
-    return ctx.registerProp(type, rx, rz, 0.94, 1.08, propYaw, 0.05);
-  };
-
-  tryShoulder('checkpointBarricade', mx + px * 2.1 + fx * 1.9, mz + pz * 2.1 + fz * 1.9, yaw);
-  tryShoulder('checkpointBarricade', mx - px * 2.1 - fx * 1.9, mz - pz * 2.1 - fz * 1.9, yaw + Math.PI);
-  tryShoulder('jerseyBarrierRun', mx - px * 2.0 + fx * 1.6, mz - pz * 2.0 + fz * 1.6, yaw);
-  tryShoulder('jerseyBarrierRun', mx + px * 2.0 - fx * 1.6, mz + pz * 2.0 - fz * 1.6, yaw);
-  tryShoulder('cantileverSignMast', mx + px * 2.6 + fx * 3.4, mz + pz * 2.6 + fz * 3.4, yaw);
-
-  const { vignettes } = ensureVignetteArrays(map);
-  const w = map.tileToWorld(mx, mz);
-  vignettes.push({ kind: 'severed_overpass', name: 'Severed Overpass', cx: w.x, cz: w.z, yaw });
-  pushAmbientEmitter(map, overpass.x, overpass.z, 'flare', 0.85, '#ff5c28');
-  return { tx: mx, tz: mz };
-}
-
-/**
- * Place the road bridge-shaped props (`ruinedOverpass`, `highwayCloverleaf`) strictly from
- * `worldGraph` links and junctions (#44). `pipeBridge` comes from the utility plan
- * (`placePlannedUtilityProps`).
+ * Place `highwayCloverleaf` props strictly at `worldGraph` highway junctions (#44) that no
+ * `highway_interchange` scene holds. `ruinedOverpass` belongs to the `severed_overpass` scene kit and
+ * `pipeBridge` to the utility plan (`placePlannedUtilityProps`).
  */
 export function placeGraphBridgeProps(ctx: VignettePlacementContext): void {
   const { map, districtTileIndex } = ctx;
@@ -102,12 +61,14 @@ export function placeGraphBridgeProps(ctx: VignettePlacementContext): void {
   const graph = map.worldGraph;
   if (!graph) return;
 
-  // 1. ruinedOverpass: <= 1 severed-link scene where an alternate road route stays intact
-  const severedSite = placeSeveredOverpassScene(ctx);
+  // The severed overpass is dressed by its scene kit (`severed_overpass`), and a junction that holds a
+  // `highway_interchange` scene already has that kit's cloverleaf: each has exactly one owner.
+  const severedSite = map.severedOverpass ?? null;
+  const interchangeSites = (map.sceneSites || []).filter((s) => s.kitId === 'highway_interchange');
 
-  // 2. highwayCloverleaf: ONLY at junctions of two highway links
+  // highwayCloverleaf: ONLY at junctions of two highway links
   const junctions = findHighwayJunctions(graph, { minHubDist: 12, minSpacing: 22 });
-  let cloverleafCount = 0;
+  let cloverleafCount = interchangeSites.length;
   for (let ji = 0; ji < junctions.length && cloverleafCount < 3 && map.props.length < ctx.maxPropCap; ji++) {
     const j = junctions[ji];
     if (j.tx < 6 || j.tx >= gridSize - 6 || j.tz < 6 || j.tz >= gridSize - 6) continue;
@@ -115,6 +76,7 @@ export function placeGraphBridgeProps(ctx: VignettePlacementContext): void {
     if (districtTileIndex[j.tz * gridSize + j.tx] >= 0) continue;
     if (isNearMajorRoadStructure(map, j.tx, j.tz, 8)) continue;
     if (severedSite && Math.hypot(j.tx - severedSite.tx, j.tz - severedSite.tz) < 16) continue;
+    if (interchangeSites.some((s) => (j.tx - s.tx) ** 2 + (j.tz - s.tz) ** 2 < 24 * 24)) continue;
 
     for (let oi = 0; oi < OFFSETS_R4.length; oi++) {
       const [ox, oz] = OFFSETS_R4[oi];
@@ -208,7 +170,13 @@ function tryPlaceDressingProp(
   return ctx.registerProp(type, rx, rz, scaleMin, scaleMax, yaw, options.jitter ?? 0.08, options.stage);
 }
 
-function computeRoadYaw(biomes: Uint8Array, gridSize: number, tx: number, tz: number): number {
+/** Road direction at a tile from nearby asphalt: unit forward vector and its stored yaw. */
+function computeRoadDir(
+  biomes: Uint8Array,
+  gridSize: number,
+  tx: number,
+  tz: number
+): { fx: number; fz: number; yaw: number } {
   const isRoad = (x: number, z: number): boolean =>
     x >= 0 && x < gridSize && z >= 0 && z < gridSize && biomes[z * gridSize + x] === BIOME.ASPHALT;
   let sx = 0;
@@ -222,8 +190,9 @@ function computeRoadYaw(biomes: Uint8Array, gridSize: number, tx: number, tz: nu
       sz += dz * dot;
     }
   }
-  if (Math.hypot(sx, sz) < 0.1) return 0;
-  return Math.atan2(sx, sz);
+  if (sx * sx + sz * sz < 0.01) return { fx: 0, fz: 1, yaw: 0 };
+  const [fx, fz] = unitDir(sx, sz);
+  return { fx, fz, yaw: vectorToYaw(sx, sz) };
 }
 
 const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
@@ -236,7 +205,11 @@ const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
 interface SampledUtilityNode {
   tx: number;
   tz: number;
+  /** Stored render angle of `(fx, fz)`. */
   yaw: number;
+  /** Unit forward vector of the segment. */
+  fx: number;
+  fz: number;
   isBend: boolean;
 }
 
@@ -252,16 +225,18 @@ function sampleLinkBendsAndSpacing(
     const [bx, bz] = path[i + 1];
     const dx = bx - ax;
     const dz = bz - az;
-    const segLen = Math.hypot(dx, dz);
+    const segLen = sqrtApprox(dx * dx + dz * dz);
     if (segLen < 0.5) continue;
-    const yaw = Math.atan2(dx, dz);
+    const yaw = vectorToYaw(dx, dz);
+    const fx = dx / segLen;
+    const fz = dz / segLen;
 
     let isBend = false;
     if (i > 0) {
       const [px, pz] = path[i - 1];
       const pdx = ax - px;
       const pdz = az - pz;
-      const plen = Math.hypot(pdx, pdz);
+      const plen = sqrtApprox(pdx * pdx + pdz * pdz);
       if (plen > 0.5) {
         const dot = (pdx * dx + pdz * dz) / (plen * segLen);
         if (dot < 0.94) isBend = true;
@@ -269,7 +244,7 @@ function sampleLinkBendsAndSpacing(
     }
 
     if (isBend || i === 0) {
-      out.push({ tx: Math.round(ax), tz: Math.round(az), yaw, isBend });
+      out.push({ tx: Math.round(ax), tz: Math.round(az), yaw, fx, fz, isBend });
       sinceLast = 0;
     }
 
@@ -280,6 +255,8 @@ function sampleLinkBendsAndSpacing(
         tx: Math.round(ax + dx * t),
         tz: Math.round(az + dz * t),
         yaw,
+        fx,
+        fz,
         isBend: false,
       });
       d += spacing;
@@ -288,10 +265,13 @@ function sampleLinkBendsAndSpacing(
   }
   const last = path[path.length - 1];
   const prev = path[path.length - 2];
+  const [lfx, lfz] = unitDir(last[0] - prev[0], last[1] - prev[1]);
   out.push({
     tx: Math.round(last[0]),
     tz: Math.round(last[1]),
-    yaw: Math.atan2(last[0] - prev[0], last[1] - prev[1]),
+    yaw: vectorToYaw(last[0] - prev[0], last[1] - prev[1]),
+    fx: lfx,
+    fz: lfz,
     isBend: false,
   });
   return out;
@@ -322,10 +302,9 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
     const entry = entries[ei];
     if (hasSignageMountNear(entry.tx, entry.tz, 4.2)) continue;
 
-    const fx = Math.sin(entry.yaw);
-    const fz = Math.cos(entry.yaw);
-    const px = Math.cos(entry.yaw);
-    const pz = -Math.sin(entry.yaw);
+    const [fx, fz] = yawToDir(entry.yaw);
+    const px = fz;
+    const pz = -fx;
 
     let placed: MapProp | null = null;
     for (const step of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) {
@@ -364,12 +343,14 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
       }
     }
 
-    // Final fallback when a highway curves immediately at a bridge/scene footprint around the entry point
+    // Final fallback when a highway curves immediately at a bridge/scene footprint around the entry
+    // point: rings out to 6 tiles (an entry on a long bridge deck has nothing closer), kept within
+    // 6.4 tiles of the entry.
     if (!placed) {
-      for (let rad = 1; rad <= 5 && !placed; rad++) {
+      for (let rad = 1; rad <= 6 && !placed; rad++) {
         for (let dz = -rad; dz <= rad && !placed; dz++) {
           for (let dx = -rad; dx <= rad && !placed; dx++) {
-            if (Math.max(Math.abs(dx), Math.abs(dz)) !== rad) continue;
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== rad || dx * dx + dz * dz > 6.4 * 6.4) continue;
             const cx = clampInt(entry.tx + dx, 2, gridSize - 3);
             const cz = clampInt(entry.tz + dz, 2, gridSize - 3);
             placed =
@@ -424,7 +405,7 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
         const idx = tz * gridSize + tx;
         if (occupied.has(idx) || linkCoreMask[idx]) continue;
         if (biomes[idx] !== BIOME.DIRT && biomes[idx] !== BIOME.MARSH) continue;
-        const outYaw = Math.atan2(dx, dz);
+        const outYaw = vectorToYaw(dx, dz);
         const normAng = ((outYaw % twoPi) + twoPi) % twoPi;
         const secIdx = Math.min(sectorCount - 1, Math.floor((normAng / twoPi) * sectorCount));
         let adjRoad = false;
@@ -467,7 +448,7 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
           });
           if (prop) {
             // Pair car park with a second car or curb streetLamp nearby
-            const alt = cands.find((o) => o !== c && Math.hypot(o.tx - c.tx, o.tz - c.tz) >= 1.5);
+            const alt = cands.find((o) => o !== c && (o.tx - c.tx) ** 2 + (o.tz - c.tz) ** 2 >= 1.5 * 1.5);
             if (alt) {
               const buddy = rng.next() < 0.6 ? 'parkedCar' : 'streetLamp';
               if (
@@ -525,12 +506,11 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
     const az = br.az ?? br.tz;
     const bx = br.bx ?? br.tx;
     const bz = br.bz ?? br.tz;
-    const yaw = br.yaw ?? Math.atan2(bx - ax, bz - az);
-    const px = Math.cos(yaw);
-    const pz = -Math.sin(yaw);
-
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
+    const hasAxis = bx !== ax || bz !== az;
+    const yaw = br.yaw ?? vectorToYaw(bx - ax, bz - az);
+    const [fx, fz] = hasAxis ? unitDir(bx - ax, bz - az) : yawToDir(yaw);
+    const px = fz;
+    const pz = -fx;
     for (const [ex, ez, dir] of [
       [ax, az, -1],
       [bx, bz, 1],
@@ -639,8 +619,8 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
         if (biomes[idx] === BIOME.ASPHALT && walkGrid[idx] === 1) {
           hwOverheadSamples.push([s.tx, s.tz, s.yaw]);
         }
-        const px = Math.cos(s.yaw);
-        const pz = -Math.sin(s.yaw);
+        const px = s.fz;
+        const pz = -s.fx;
         const side = (s.tx + s.tz + si) % 2 === 0 ? 1 : -1;
         const stx = Math.round(s.tx + px * side * 2.2);
         const stz = Math.round(s.tz + pz * side * 2.2);
@@ -658,10 +638,11 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
         if (isInsideSpawnBuildZone(tx, tz, map.spawns)) continue;
         if (minDistToSpawns(tx, tz, map.spawns) < 16) continue;
         if (isNearBridgeOrSalvage(map, tx, tz, 4.0)) continue;
-        const yaw = computeRoadYaw(biomes, gridSize, tx, tz);
+        const road = computeRoadDir(biomes, gridSize, tx, tz);
+        const yaw = road.yaw;
         if (districtTileIndex[idx] < 0) hwOverheadSamples.push([tx, tz, yaw]);
-        const px = Math.cos(yaw);
-        const pz = -Math.sin(yaw);
+        const px = road.fz;
+        const pz = -road.fx;
         const side = (tx + tz) % 2 === 0 ? 1 : -1;
         const stx = Math.round(tx + px * side * 2.0);
         const stz = Math.round(tz + pz * side * 2.0);
@@ -769,7 +750,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
         if (districtTileIndex[idx] !== di) continue;
         if (biomes[idx] !== BIOME.ASPHALT || walkGrid[idx] !== 1) continue;
         if (isInsideSpawnBuildZone(tx, tz, map.spawns) || minDistToSpawns(tx, tz, map.spawns) < 14) continue;
-        const yaw = computeRoadYaw(biomes, gridSize, tx, tz);
+        const yaw = computeRoadDir(biomes, gridSize, tx, tz).yaw;
         if (d.kind === 'bio_civic' && distLanternCount < 10) {
           if (
             tryPlaceDressingProp(ctx, 'neonLanternArch', tx, tz, 'asphalt_overhead', 0.98, 1.1, yaw, {
@@ -800,8 +781,9 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       const j = artJunctions[ji];
       if (j.tx < 5 || j.tx >= gridSize - 5 || j.tz < 5 || j.tz >= gridSize - 5) continue;
       if (isInsideSpawnBuildZone(j.tx, j.tz, map.spawns) || minDistToSpawns(j.tx, j.tz, map.spawns) < 15) continue;
-      const px = Math.cos(j.yaw);
-      const pz = -Math.sin(j.yaw);
+      const [jfx, jfz] = yawToDir(j.yaw);
+      const px = jfz;
+      const pz = -jfx;
 
       let placedLamp = false;
       for (const side of [1, -1]) {
@@ -850,8 +832,8 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       const samples = sampleLinkBendsAndSpacing(trackLinks[li].path, 9.0);
       for (let si = 0; si < samples.length; si++) {
         const s = samples[si];
-        const px = Math.cos(s.yaw);
-        const pz = -Math.sin(s.yaw);
+        const px = s.fz;
+        const pz = -s.fx;
         const side = si % 2 === 0 ? 1 : -1;
         const mtx = clampInt(Math.round(s.tx + px * side * 1.15), 2, gridSize - 3);
         const mtz = clampInt(Math.round(s.tz + pz * side * 1.15), 2, gridSize - 3);
@@ -880,8 +862,8 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       let prevAnchor: { x: number; y: number; z: number } | null = null;
       for (let si = 0; si < samples.length; si++) {
         const s = samples[si];
-        const px = Math.cos(s.yaw);
-        const pz = -Math.sin(s.yaw);
+        const px = s.fz;
+        const pz = -s.fx;
         let mast: MapProp | null = null;
         if (
           s.tx >= 4 &&
@@ -912,7 +894,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
               return { x: w.x, y: map.getHeightAtWorld(w.x, w.z) + 3.8, z: w.z };
             })();
         if (prevAnchor) {
-          const span = Math.hypot(curAnchor.x - prevAnchor.x, curAnchor.z - prevAnchor.z);
+          const span = sqrtApprox((curAnchor.x - prevAnchor.x) ** 2 + (curAnchor.z - prevAnchor.z) ** 2);
           if (span >= 6 && span <= 44) {
             pushCatenaryLink(map, prevAnchor, curAnchor, 0.45, 'neon');
           }

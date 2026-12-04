@@ -3,6 +3,7 @@
  * Strictly independent of src/engine, src/ui, and src/ai.
  */
 
+import { sqrtApprox, vectorToYaw } from './direction.js';
 import type { Crossing, CrossingKind, Link, LinkClass, Place, PlaceKind, WorldGraph } from '../types.js';
 
 export type { Crossing, CrossingKind, Link, LinkClass, Place, PlaceKind, WorldGraph };
@@ -1265,20 +1266,20 @@ export function findDistrictHighwayEntries(
 
       let prevX = pts[0][0];
       let prevZ = pts[0][1];
-      let prevInside = Math.hypot(prevX - d.cx, prevZ - d.cz) <= entryR;
+      let prevInside = sqrtApprox((prevX - d.cx) ** 2 + (prevZ - d.cz) ** 2) <= entryR;
 
       for (let s = 0; s < pts.length - 1; s++) {
         const [ax, az] = pts[s];
         const [bx, bz] = pts[s + 1];
-        const segLen = Math.hypot(bx - ax, bz - az);
+        const segLen = sqrtApprox((bx - ax) ** 2 + (bz - az) ** 2);
         if (segLen < 0.25) continue;
-        const segYaw = Math.atan2(bx - ax, bz - az);
+        const segYaw = vectorToYaw(bx - ax, bz - az);
         const steps = Math.max(1, Math.ceil(segLen));
         for (let k = 1; k <= steps; k++) {
           const t = k / steps;
           const px = ax + (bx - ax) * t;
           const pz = az + (bz - az) * t;
-          const inside = Math.hypot(px - d.cx, pz - d.cz) <= entryR;
+          const inside = sqrtApprox((px - d.cx) ** 2 + (pz - d.cz) ** 2) <= entryR;
           if (inside !== prevInside) {
             const mx = Math.round((prevX + px) * 0.5);
             const mz = Math.round((prevZ + pz) * 0.5);
@@ -1294,18 +1295,18 @@ export function findDistrictHighwayEntries(
       if (!foundCrossing && touchesPlace) {
         let bestTx = Math.round(pts[0][0]);
         let bestTz = Math.round(pts[0][1]);
-        let bestYaw = Math.atan2(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+        let bestYaw = vectorToYaw(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
         let bestErr = Infinity;
         for (let s = 0; s < pts.length - 1; s++) {
           const [ax, az] = pts[s];
           const [bx, bz] = pts[s + 1];
-          const segYaw = Math.atan2(bx - ax, bz - az);
-          const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+          const segYaw = vectorToYaw(bx - ax, bz - az);
+          const steps = Math.max(1, Math.ceil(sqrtApprox((bx - ax) ** 2 + (bz - az) ** 2)));
           for (let k = 0; k <= steps; k++) {
             const t = k / steps;
             const px = ax + (bx - ax) * t;
             const pz = az + (bz - az) * t;
-            const err = Math.abs(Math.hypot(px - d.cx, pz - d.cz) - entryR);
+            const err = Math.abs(sqrtApprox((px - d.cx) ** 2 + (pz - d.cz) ** 2) - entryR);
             if (err < bestErr) {
               bestErr = err;
               bestTx = Math.round(px);
@@ -1379,8 +1380,8 @@ export function findArterialJunctions(
     };
 
     // Endpoints (where the arterial joins a hub/road/scene)
-    addCand(p0[0], p0[1], Math.atan2(p1[0] - p0[0], p1[1] - p0[1]));
-    addCand(pn[0], pn[1], Math.atan2(pn[0] - pn1[0], pn[1] - pn1[1]));
+    addCand(p0[0], p0[1], vectorToYaw(p1[0] - p0[0], p1[1] - p0[1]));
+    addCand(pn[0], pn[1], vectorToYaw(pn[0] - pn1[0], pn[1] - pn1[1]));
 
     // Interior intersections with other highway/arterial links
     for (let j = 0; j < roadLinks.length; j++) {
@@ -1394,7 +1395,7 @@ export function findArterialJunctions(
           const [dx, dz] = other.path[sb + 1];
           const hit = segmentIntersect2D(ax, az, bx, bz, cx, cz, dx, dz, 0.35);
           if (hit) {
-            addCand(hit[0], hit[1], Math.atan2(bx - ax, bz - az));
+            addCand(hit[0], hit[1], vectorToYaw(bx - ax, bz - az));
           }
         }
       }
@@ -1465,9 +1466,9 @@ export function findPowerCrossings(
     for (let s = 0; s < pts.length - 1; s++) {
       const [ax, az] = pts[s];
       const [bx, bz] = pts[s + 1];
-      const segLen = Math.hypot(bx - ax, bz - az);
+      const segLen = sqrtApprox((bx - ax) ** 2 + (bz - az) ** 2);
       if (segLen < 0.25) continue;
-      const segYaw = Math.atan2(bx - ax, bz - az);
+      const segYaw = vectorToYaw(bx - ax, bz - az);
       const steps = Math.max(2, Math.ceil(segLen * 1.2));
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
