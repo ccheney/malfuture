@@ -376,6 +376,7 @@ export const instancedBatchesMethods = {
     this._disposePropBatches();
     const gl = this.gl;
     const propModels = this.modelLibrary?.props;
+    const expansionModels = this.modelLibrary?.expansion as typeof propModels;
     if (!propModels || !this.staticProps || this.staticProps.length === 0) return;
 
     const groups = new Map<string, PropInstanceLike[]>();
@@ -385,7 +386,7 @@ export const instancedBatchesMethods = {
     for (let i = 0; i < this.staticProps.length; i++) {
       const p = this.staticProps[i];
       if (!p) continue;
-      const resolvedType = propModels[p.type] ? p.type : fallbackType;
+      const resolvedType = propModels[p.type] || expansionModels?.[p.type] ? p.type : fallbackType;
       let list = groups.get(resolvedType);
       if (!list) {
         list = [];
@@ -399,7 +400,7 @@ export const instancedBatchesMethods = {
     const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
 
     for (const [type, list] of groups.entries()) {
-      const pm = propModels[type];
+      const pm = propModels[type] ?? expansionModels?.[type];
       if (!pm || list.length === 0) continue;
       const rawParts: ModelPartLike[] = Array.isArray(pm.parts) ? pm.parts : [pm as ModelPartLike];
       const validParts = rawParts.filter((part) => part && part.vao && part.indexCount > 0);

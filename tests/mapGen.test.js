@@ -24,7 +24,12 @@ import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave6.js';
-import { WAVE7_CITY_PROP_STATS, WAVE7_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave7.js';
+import {
+  WAVE7_CITY_PROP_STATS,
+  WAVE7_PASSABLE_PROP_TYPES,
+  WAVE7_CRASHED_HULK_PARTS,
+} from '../src/assets/cityPropsWave7.js';
+import { DEAD_COLOR_STYLE } from '../src/game/map/constants.js';
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
 
 const CORE_PROP_TYPES = [
@@ -182,7 +187,7 @@ test('A* pathfinding prevents diagonal corner cutting and falls back to nearest 
 
 // 13. Dense Cyberpunk Urban Map Overhaul, Salvage Relays & Opening Reconnaissance Vista
 test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban structures), 6 Salvage Relays, 15x15 concrete pads, clear 21x21 build zones, and Opening Vista', () => {
-  const allowedProps = REGISTERED_PROP_TYPES;
+  const allowedProps = new Set([...REGISTERED_PROP_TYPES, ...WAVE7_CRASHED_HULK_PARTS]);
   const WATER_OR_BRIDGE_PROPS = new Set([
     'acidIslet',
     'skyDrone',
@@ -1464,6 +1469,47 @@ test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loos
   }
 });
 
+test('Phase 3 Tier-3 Scene Kits: 14 Wave 7 places, crashed ship uses expansion parts, 40-60 scenic scenes, 0 outskirts structures outside scenes (#76)', async () => {
+  const { DEFAULT_SCENE_KITS, TIER3_PLACE_KITS, getSceneKitById } = await import('../src/game/map/sceneKits/index.js');
+  const { auditMap } = await import('../src/game/map/mapAudit.js');
+  assert.equal(TIER3_PLACE_KITS.length, 14, 'Expected all 14 Tier-3 Wave 7 place kits in registry');
+  assert.ok(DEFAULT_SCENE_KITS.length >= 30, `Expected >=30 kits total, got ${DEFAULT_SCENE_KITS.length}`);
+
+  for (const kit of TIER3_PLACE_KITS) {
+    assert.ok(Array.isArray(kit.zones) && kit.zones.length > 0, `Tier-3 kit ${kit.id} missing zones`);
+    assert.ok(typeof kit.access === 'string', `Tier-3 kit ${kit.id} missing access class`);
+    assert.ok(Array.isArray(kit.lights), `Tier-3 kit ${kit.id} missing lights array`);
+    assert.ok(Array.isArray(kit.emitters), `Tier-3 kit ${kit.id} missing emitters array`);
+    assert.ok(Array.isArray(kit.signs), `Tier-3 kit ${kit.id} missing signs array`);
+    assert.ok(Array.isArray(kit.states) && kit.states.length > 0, `Tier-3 kit ${kit.id} missing states`);
+    assert.ok(typeof kit.soundId === 'string' && kit.soundId.length > 0, `Tier-3 kit ${kit.id} missing soundId`);
+    assert.equal(getSceneKitById(kit.id)?.id, kit.id, `Expected getSceneKitById(${kit.id}) to resolve`);
+  }
+
+  const crashedShip = getSceneKitById('crashed_ship');
+  assert.ok(crashedShip, 'Expected crashed_ship kit');
+  const crashedPartTypes = new Set([crashedShip.nucleus.propType, ...crashedShip.satellites.map((s) => s.propType)]);
+  for (const part of WAVE7_CRASHED_HULK_PARTS) {
+    assert.ok(crashedPartTypes.has(part), `crashed_ship kit must reuse ${part} from WAVE7_CRASHED_HULK_PARTS`);
+  }
+
+  for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
+    const map = generateMap(mapId);
+    const report = auditMap(map);
+    assert.equal(
+      report.outskirtsStructuresOutsideScene,
+      0,
+      `${mapId}: outskirtsStructuresOutsideScene must be 0, got ${report.outskirtsStructuresOutsideScene}`
+    );
+    assert.ok(
+      report.scenicScenesCount >= 40 && report.scenicScenesCount <= 60,
+      `${mapId}: expected 40-60 scenic scenes, got ${report.scenicScenesCount}`
+    );
+    const nonRuleKits = new Set(map.sceneSites.filter((s) => !s.rule).map((s) => s.kitId));
+    assert.ok(nonRuleKits.size >= 10, `${mapId}: expected >=10 distinct non-rule kits placed, got ${nonRuleKits.size}`);
+  }
+});
+
 test('Phase 2a Objective Kits: every objective hosts one passable framing rule outside a 5u capture radius (#51)', async () => {
   const { RULE_OBJECTIVE_KITS, DEFAULT_SCENE_KITS } = await import('../src/game/map/sceneKits/index.js');
   assert.ok(
@@ -2469,6 +2515,10 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
     'Abandoned site must omit signs'
   );
   assert.equal(unmetMap.ambientEmitters.length, 0, 'Abandoned site must omit lights/emitters');
+  assert.ok(unmetMap.props.length >= 1, 'Abandoned site must still place its nucleus prop');
+  for (const p of unmetMap.props) {
+    assert.equal(p.colorStyle, DEAD_COLOR_STYLE, 'Abandoned site props must use DEAD_COLOR_STYLE');
+  }
 
   // 4. Fixed-order drop when a blocking site lengthens spawn-to-spawn path > 2%
   const sz = 64;
@@ -2760,7 +2810,7 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
   ];
 
   const isBlockingProp = (p) =>
-    Boolean(PROP_SPECS[p.type]) &&
+    (Boolean(PROP_SPECS[p.type]) || WAVE7_CRASHED_HULK_PARTS.includes(p.type)) &&
     p.type !== 'skyDrone' &&
     p.type !== 'acidIslet' &&
     !WAVE6_PASSABLE_PROP_TYPES.has(p.type) &&

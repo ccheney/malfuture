@@ -45,6 +45,17 @@ const NATURE_AND_AMBIENT_PROPS = new Set([
   'acidIslet',
   'skyDrone',
   'cyberPineGrove',
+  'deadTree',
+  'stumpCluster',
+  'boulderField',
+  'rockSpire',
+  'reedBed',
+  'dryGrassTuft',
+  'thornScrub',
+  'marshFungus',
+  'scavengerDroneFlock',
+  'dustDevilVortex',
+  'ashMothSwarm',
 ]);
 
 const NON_BLOCKING_AMBIENT_PROPS = new Set([
@@ -54,6 +65,13 @@ const NON_BLOCKING_AMBIENT_PROPS = new Set([
   'rockCrag',
   'acidIslet',
   'skyDrone',
+  'reedBed',
+  'dryGrassTuft',
+  'thornScrub',
+  'marshFungus',
+  'scavengerDroneFlock',
+  'dustDevilVortex',
+  'ashMothSwarm',
 ]);
 
 const OCTO_WEIGHTED: ReadonlyArray<readonly [number, number, number]> = [

@@ -15,6 +15,7 @@ import {
 import {
   WAVE7_CITY_PROP_STATS,
   WAVE7_COLORED_PROP_TYPES,
+  WAVE7_CRASHED_HULK_PARTS,
   WAVE7_PASSABLE_PROP_TYPES,
 } from '../../assets/cityPropsWave7.js';
 
@@ -24,6 +25,7 @@ const PASSABLE_SCENE_PROP_TYPES = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES,
 const CONCRETE_PAD_LAND_PROPS = new Set<string>([
   ...Object.keys(WAVE6_CITY_PROP_STATS),
   ...Object.keys(WAVE7_CITY_PROP_STATS),
+  ...WAVE7_CRASHED_HULK_PARTS,
   'holoBillboard',
   'streetLamp',
   'cyberCrateCluster',
@@ -35,6 +37,7 @@ import type { KitRule, LinkClass, MapFields, Place, SceneSite, SceneState, ZoneI
 import {
   BIOME,
   COLORED_URBAN_TYPES,
+  DEAD_COLOR_STYLE,
   deriveStablePropId,
   hash2D,
   isInsideSpawnBuildZone,
@@ -992,7 +995,7 @@ export function composeSceneKits(
   const tileSize = options.tileSize ?? map.tileSize ?? 2;
   const baseKeepoutRadius = options.baseKeepoutRadius ?? SCENE_BASE_KEEPOUT_RADIUS;
   const stride = Math.max(1, options.candidateStride ?? 2);
-  const maxSitesTotal = options.maxSitesTotal ?? 64;
+  const maxSitesTotal = options.maxSitesTotal ?? 56;
 
   const crystalTiles = new Set<number>();
   for (const c of map.initialCrystals || []) {
@@ -1573,6 +1576,7 @@ export function composeSceneKits(
           const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
           stampSpurSegmentsIntoLinkCore(portalSpurPath, linkCls, ep.tx, ep.tz);
         }
+        scenicSitesCount++;
       }
       continue;
     }
@@ -2749,7 +2753,12 @@ export function composeSceneKits(
           const wy = map.getHeightAtWorld(wx, wz);
           const scale = Array.isArray(part.scale) ? (part.scale[0] + part.scale[1]) * 0.5 : (part.scale ?? 1.0);
           const isColored = isColoredSceneProp(part.propType);
-          const colorStyle = isColored ? Math.floor(hash2D(wtx, wtz, map.seed) * 10) % 10 : -1;
+          const colorStyle =
+            chosenState === 'abandoned'
+              ? DEAD_COLOR_STYLE
+              : isColored
+                ? Math.floor(hash2D(wtx, wtz, map.seed) * 10) % 10
+                : -1;
           const stage = `scene_${kit.id}`;
           const prop: MapProp = {
             id: allocatePropId(stage, wtx, wtz),

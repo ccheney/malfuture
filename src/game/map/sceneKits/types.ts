@@ -123,6 +123,7 @@ export interface SceneKit {
   emitters: EmitterSpec[];
   signs: SignSlot[];
   sound?: string;
+  soundId?: string;
   states: SceneState[];
   blocking: SceneBlocking;
   rule?: KitRule;

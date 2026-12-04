@@ -49,6 +49,7 @@ export {
 
 export const LEGACY_GEN_SIZE = 144;
 export const DEFAULT_ROAD_GRID_LINES = [28, 58, 88, 118, 148, 174];
+export const DEAD_COLOR_STYLE = 10;
 
 export const BIOME = {
   DIRT: 0,

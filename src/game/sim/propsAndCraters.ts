@@ -91,6 +91,13 @@ export const PROP_SPECS: Record<string, PropSpec> = {
   ...WAVE7_CITY_PROP_STATS,
 };
 
+/** Expansion prop meshes placed directly into map.props (kept separate from PROP_SPECS so PROP_SPECS keys match lib.props). */
+const EXPANSION_PROP_SPECS: Record<string, PropSpec> = {
+  crashed_hulk_bow: { hp: 460, radius: 2.2, footprint: 1, explosive: false },
+  crashed_hulk_mid: { hp: 460, radius: 2.2, footprint: 1, explosive: false },
+  crashed_hulk_stern: { hp: 460, radius: 2.2, footprint: 1, explosive: false },
+};
+
 export interface AttackerRef {
   team?: number;
   kind?: string;
@@ -262,7 +269,7 @@ export const propsAndCratersMethods = {
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
       if (!p) continue;
-      const spec = PROP_SPECS[p.type];
+      const spec = PROP_SPECS[p.type] || EXPANSION_PROP_SPECS[p.type];
       if (!spec) continue;
 
       const isPassable = Boolean(
