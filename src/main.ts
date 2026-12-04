@@ -63,6 +63,21 @@ import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
 import { LocalAiManager, FACTION_AI_PERSONAS } from './ai/localAi.js';
+import {
+  computeReviewPoses,
+  normalizeTimeOfDay,
+  PRESET_MAP_IDS,
+  REVIEW_FIXED_TIME_SEC,
+  REVIEW_NIGHT_TIME_OF_DAY,
+  type ReviewPose,
+} from './game/reviewPoses.js';
+import {
+  applyReviewPoseToCamera,
+  parseReviewUrlParams,
+  setReviewHudHidden,
+  type ReviewDebugApi,
+  type ReviewLoadMapOptions,
+} from './dev/reviewMode.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike } from './game/types.js';
 
 interface MainSettings extends DialogsSettingsState {
@@ -218,6 +233,7 @@ interface PostfleshDebugApi {
   sendP2PChat: (text: string, scope?: ChatScope) => unknown;
   selectBuilding: (buildingId: number) => boolean;
   startSkirmish: (opts?: MatchOpts) => void;
+  review?: ReviewDebugApi;
 }
 
 declare global {
@@ -914,6 +930,10 @@ async function main(): Promise<void> {
   } catch {
     // Ignore malformed query strings
   }
+  const devReviewUrlOpts = import.meta.env.DEV ? parseReviewUrlParams(window.location.search) : null;
+  let devReviewActive = false;
+  let devReviewTimeOfDay = REVIEW_NIGHT_TIME_OF_DAY;
+  let devReviewPoses: ReviewPose[] = [];
 
   const bootSplash = new BootSplashController({
     music,
@@ -4130,6 +4150,82 @@ async function main(): Promise<void> {
       syncCanvasSize(true);
       ensureFrameLoop();
     },
+    ...(import.meta.env.DEV
+      ? {
+          review: {
+            getPresetMapIds: () => [...PRESET_MAP_IDS],
+            getPoses: () => [...devReviewPoses],
+            loadMap: (opts: ReviewLoadMapOptions) => {
+              devReviewActive = true;
+              devReviewTimeOfDay = normalizeTimeOfDay(opts.timeOfDay);
+              externalMatchStarted = true;
+              bootSplash?.skipImmediate();
+              dialogs._wasPausedBeforeModal = false;
+              dialogs.closeAll();
+              dialogs.hasActiveMatch = true;
+              document.body?.classList?.remove('in-lobby');
+              perfGovernor.setEnabled(false);
+              startSkirmish({
+                mapId: opts.mapId,
+                seed: opts.seed,
+                startPaused: true,
+                immediateAudio: false,
+              });
+              cameraGlide = null;
+              setPaused(true);
+              if (renderer) {
+                renderer.ignoreFog = true;
+                renderer._shadowDirty = true;
+              }
+              if (sim?.dayNight) {
+                sim.dayNight.enabled = true;
+                sim.dayNight.timeOfDay = devReviewTimeOfDay;
+              }
+              lastSignageExtractTick = -1;
+              lastSignageExtractSec = -999;
+              setReviewHudHidden(opts.hideHud ?? true);
+              syncCanvasSize(true);
+              ensureFrameLoop();
+              devReviewPoses = sim?.map ? computeReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }) : [];
+              if (devReviewPoses.length > 0) {
+                applyReviewPoseToCamera(camera, devReviewPoses[0], renderer);
+              }
+              return [...devReviewPoses];
+            },
+            applyPose: (poseOrId: string | number | ReviewPose) => {
+              if (!devReviewActive) devReviewActive = true;
+              let targetPose: ReviewPose | undefined;
+              if (typeof poseOrId === 'number') {
+                targetPose = devReviewPoses[poseOrId];
+              } else if (typeof poseOrId === 'string') {
+                targetPose = devReviewPoses.find((p) => p.id === poseOrId);
+              } else if (poseOrId && typeof poseOrId === 'object') {
+                targetPose = poseOrId;
+              }
+              if (!targetPose) return null;
+              cameraGlide = null;
+              if (renderer) {
+                renderer.ignoreFog = true;
+              }
+              if (sim?.dayNight) {
+                sim.dayNight.enabled = true;
+                sim.dayNight.timeOfDay = targetPose.timeOfDay;
+              }
+              applyReviewPoseToCamera(camera, targetPose, renderer);
+              lastSignageExtractTick = -1;
+              lastSignageExtractSec = -999;
+              return targetPose;
+            },
+            exit: () => {
+              devReviewActive = false;
+              devReviewPoses = [];
+              setReviewHudHidden(false);
+              if (renderer) renderer.ignoreFog = false;
+              perfGovernor.setEnabled(settings.perfGovernorEnabled);
+            },
+          },
+        }
+      : {}),
   };
 
   // Main Animation & Fixed-Timestep Loop
@@ -4455,7 +4551,7 @@ async function main(): Promise<void> {
 
     const renderT0 = performance.now();
     if (sim) {
-      const timeSec = now * 0.001;
+      const timeSec = import.meta.env.DEV && devReviewActive ? REVIEW_FIXED_TIME_SEC : now * 0.001;
       const simTick = sim.tick ?? -1;
       const tickChanged = simTick !== lastFrameSimTick;
       if (tickChanged) {
@@ -4570,7 +4666,19 @@ async function main(): Promise<void> {
   // Stage 4: Initialize background match & city glow map
   bootSplash.setStage(84, 'GENERATING SECTOR TERRAIN & CITY GLOW');
   await nextFrame();
-  if (!externalMatchStarted) {
+  if (import.meta.env.DEV && devReviewUrlOpts?.enabled) {
+    const poses = window.__POSTFLESH__?.review?.loadMap({
+      mapId: devReviewUrlOpts.mapId,
+      seed: devReviewUrlOpts.seed,
+      timeOfDay: devReviewUrlOpts.timeOfDay,
+      hideHud: devReviewUrlOpts.hideHud,
+    });
+    if (devReviewUrlOpts.pose && poses) {
+      const idx = /^\d+$/.test(devReviewUrlOpts.pose) ? Number(devReviewUrlOpts.pose) : devReviewUrlOpts.pose;
+      window.__POSTFLESH__?.review?.applyPose(idx);
+    }
+    bootSplash.syncAudio(music.getState());
+  } else if (!externalMatchStarted) {
     startSkirmish({ ...currentMatchOpts, startPaused: true });
     syncCanvasSize();
     bootSplash.syncAudio(music.getState());
