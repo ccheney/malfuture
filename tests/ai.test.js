@@ -731,3 +731,352 @@ test('Wave 3 unfair difficulty isolation (fair 1.0x vs opt-in 1.4x Insane) & ai-
   assert.equal(tourney.passed, true, `runTournament smoke failed: ${(tourney.failures || []).join('; ')}`);
   assert.equal(tourney.failures.length, 0);
 });
+
+// Phase 2b (#62): AI Substation power priority, Watch Post, Fortified Ruin, Cryo Pump sealing, Crossings/Tunnels & Strict FoW gating
+test('Phase 2b (#62): AI prioritizes known substation when short of power & NEVER targets unexplored anchors', () => {
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    playerFaction: 'ironbloom',
+    aiFaction: 'glassbone',
+    difficulty: 'hard',
+    seed: 1337,
+    enableAI: false,
+  });
+  const ne = sim.map.spawns[1];
+  const neW = sim.map.tileToWorld(ne.tx, ne.tz);
+  const subs = sim.worldMechanics.techLandmarks.filter((l) => l.type === 'substation');
+  assert.ok(subs.length >= 2, 'rustbasin must have mirrored substation landmarks');
+
+  // Pick a substation far enough from AI spawn to be unexplored initially
+  const targetSub = [...subs].sort(
+    (a, b) => Math.hypot(b.x - neW.x, b.z - neW.z) - Math.hypot(a.x - neW.x, a.z - neW.z)
+  )[0];
+  const wps = sim.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
+  assert.ok(wps.length >= 2, 'rustbasin must have mirrored watch_post landmarks');
+  const targetWp = [...wps].sort(
+    (a, b) => Math.hypot(b.x - neW.x, b.z - neW.z) - Math.hypot(a.x - neW.x, a.z - neW.z)
+  )[0];
+  const ruins = sim.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
+  assert.ok(ruins.length >= 2, 'rustbasin must have fortified_ruin garrisons');
+  const targetRuin = [...ruins].sort(
+    (a, b) => Math.hypot(b.x - neW.x, b.z - neW.z) - Math.hypot(a.x - neW.x, a.z - neW.z)
+  )[0];
+
+  // Ensure an unsealed cryo leak pump house exists outside Team 1 initial fog
+  const farCryo = {
+    id: 'cryo_unexp_test',
+    x: sim.map.tileToWorld(sim.map.spawns[0].tx, sim.map.spawns[0].tz).x + 6,
+    z: sim.map.tileToWorld(sim.map.spawns[0].tx, sim.map.spawns[0].tz).z,
+    y: 0,
+    radius: 6.5,
+    steamRadius: 10,
+    steamTimer: 0,
+    sealed: false,
+    pumpX: sim.map.tileToWorld(sim.map.spawns[0].tx, sim.map.spawns[0].tz).x + 9,
+    pumpZ: sim.map.tileToWorld(sim.map.spawns[0].tx, sim.map.spawns[0].tz).z,
+  };
+  sim.hazards.cryoLeaks.push(farCryo);
+
+  const perc = new AIPerception(sim, 1, AI_DIFFICULTIES.hard);
+  const imap = new AIInfluenceMap(WORLD_SIZE);
+  const brain = new AIUtilityBrain(1, 'glassbone', AI_DIFFICULTIES.hard, 1337);
+  const solver = new AIEconomicSolver(sim, 1, AI_DIFFICULTIES.hard);
+  const cmd = new AISquadCommander(sim, 1, AI_DIFFICULTIES.hard);
+
+  // Set Team 1 short of power & advance sim.time past scoutGraceSec
+  sim.teams[1].credits = 2500;
+  sim.teams[1].alloy = 800;
+  sim.teams[1].powerProduced = 40;
+  sim.teams[1].powerConsumed = 120;
+  sim.teams[1].lowPower = true;
+  sim.placeBuilding(1, 'droidbay', ne.tx + 4, ne.tz + 2, { free: true, instant: true, ignoreInfluence: true });
+  sim.placeBuilding(1, 'radar', ne.tx - 4, ne.tz + 2, { free: true, instant: true, ignoreInfluence: true });
+
+  // Verify ALL targets are unexplored in Team 1 fog
+  sim._updateFog();
+  const team1Fog = sim.updateTeamFog(1);
+  assert.equal(team1Fog.isWorldExplored(targetSub.x, targetSub.z), false, 'target substation starts unexplored');
+  assert.equal(team1Fog.isWorldExplored(targetWp.x, targetWp.z), false, 'target watch_post starts unexplored');
+  assert.equal(team1Fog.isWorldExplored(targetRuin.x, targetRuin.z), false, 'target fortified_ruin starts unexplored');
+  assert.equal(team1Fog.isWorldExplored(farCryo.pumpX, farCryo.pumpZ), false, 'target pump house starts unexplored');
+
+  // Remove any closer landmarks/ruins so ONLY unexplored anchors exist
+  sim.worldMechanics.techLandmarks = [targetSub, targetWp];
+  sim.worldMechanics.garrisons = [targetRuin];
+
+  sim.time = 100;
+  const snapUnexp = perc.update(1.0);
+  assert.equal(snapUnexp.knownLandmarks.length, 0, 'Unexplored substation/watch_post must NOT enter knownLandmarks');
+  assert.equal(snapUnexp.knownGarrisons.length, 0, 'Unexplored fortified_ruin must NOT enter knownGarrisons');
+  assert.equal(
+    snapUnexp.knownCryoLeaks.some((c) => c.id === farCryo.id),
+    false,
+    'Unexplored cryo pump house must NOT enter knownCryoLeaks'
+  );
+
+  // EconomicSolver must count landmarks strictly from knownLandmarks (not sim.worldMechanics.techLandmarks)
+  const bldgs1 = sim.buildings.filter((b) => b.team === 1 && b.hp > 0);
+  const engUnit = sim.spawnUnit(1, 'engineer', neW.x + 2, neW.z);
+  const droid1 = sim.spawnUnit(1, 'droid', neW.x + 3, neW.z + 1);
+  const units1 = [engUnit, droid1];
+  // With 1 existing engineer and 0 knownLandmarks, engCap is 1 so engineer is NOT queued despite unowned sim.techLandmarks
+  const pickUnexp = solver.chooseNextUnit('droid', sim.teams[1], bldgs1, units1, snapUnexp, null);
+  assert.notEqual(
+    pickUnexp,
+    'engineer',
+    'AIEconomicSolver must NOT see unexplored techLandmarks in sim.worldMechanics to raise engCap'
+  );
+
+  // SquadCommander must NEVER target unexplored substation / watch_post / fortified_ruin / pump house
+  const netCmdLog = [];
+  const origNetCmd = sim.executeNetCommand.bind(sim);
+  sim.executeNetCommand = (team, command, payload) => {
+    netCmdLog.push({ team, command, payload });
+    return origNetCmd(team, command, payload);
+  };
+  const moveLog = [];
+  const origMove = sim.issueMove.bind(sim);
+  sim.issueMove = (ids, wx, wz, opts) => {
+    moveLog.push({ ids: [...ids], wx, wz, opts });
+    return origMove(ids, wx, wz, opts);
+  };
+
+  imap.update(sim, 1, snapUnexp, true);
+  const goalUnexp = brain.evaluate(sim, snapUnexp, imap, 2.0);
+  cmd.update(1.0, snapUnexp, imap, goalUnexp);
+
+  assert.equal(
+    netCmdLog.filter((e) => e.command === 'captureLandmark' || e.command === 'garrison').length,
+    0,
+    'AI must NEVER issue captureLandmark or garrison commands toward unexplored anchors'
+  );
+  for (const m of moveLog) {
+    assert.ok(
+      Math.hypot(m.wx - targetSub.x, m.wz - targetSub.z) > 10,
+      'AI must NEVER move toward unexplored substation'
+    );
+    assert.ok(Math.hypot(m.wx - targetWp.x, m.wz - targetWp.z) > 10, 'AI must NEVER move toward unexplored watch_post');
+    assert.ok(
+      Math.hypot(m.wx - targetRuin.x, m.wz - targetRuin.z) > 10,
+      'AI must NEVER move toward unexplored fortified_ruin'
+    );
+    assert.ok(
+      Math.hypot(m.wx - farCryo.pumpX, m.wz - farCryo.pumpZ) > 10,
+      'AI must NEVER move toward unexplored cryo pump house'
+    );
+  }
+
+  // Now explore ONLY targetSub (e.g. a scout passes near it) -> AI must prioritize and capture it!
+  const scoutNearSub = sim.spawnUnit(1, 'scout', targetSub.x + 2, targetSub.z);
+  sim.setUnitStance([scoutNearSub.id], 'hold');
+  sim._updateFog();
+  const snapSubKnown = perc.update(1.0);
+  assert.ok(
+    snapSubKnown.knownLandmarks.some((l) => l.id === targetSub.id),
+    'Scouted substation must enter knownLandmarks'
+  );
+  assert.equal(
+    snapSubKnown.knownLandmarks.some((l) => l.id === targetWp.id),
+    false,
+    'Unexplored watch_post must still remain absent from knownLandmarks'
+  );
+
+  // EconomicSolver now sees known substation while lowPower=true -> prioritizes engineer when 0 engineers exist
+  const noEngUnits = [droid1, scoutNearSub];
+  assert.equal(
+    solver.chooseNextUnit('droid', sim.teams[1], bldgs1, noEngUnits, snapSubKnown, null),
+    'engineer',
+    'AIEconomicSolver must prioritize engineer when short of power with a known substation'
+  );
+
+  // UtilityBrain values captureObjectives higher when short of power with known substation vs plenty of power
+  imap.update(sim, 1, snapSubKnown, true);
+  const goalLowPower = brain.evaluate(sim, snapSubKnown, imap, 2.0);
+  sim.teams[1].lowPower = false;
+  sim.teams[1].powerProduced = 300;
+  const goalHighPower = brain.evaluate(sim, snapSubKnown, imap, 2.0);
+  assert.ok(
+    goalLowPower.scores.captureObjectives > goalHighPower.scores.captureObjectives,
+    `Low power (${goalLowPower.scores.captureObjectives.toFixed(3)}) must boost captureObjectives vs high power (${goalHighPower.scores.captureObjectives.toFixed(3)})`
+  );
+
+  // Restore lowPower and verify AI captures the known substation and gains +60 power
+  sim.teams[1].lowPower = true;
+  sim.teams[1].powerProduced = 40;
+  engUnit.x = targetSub.x + 2.5;
+  engUnit.z = targetSub.z;
+  engUnit.state = 'IDLE';
+  netCmdLog.length = 0;
+  cmd.update(1.0, snapSubKnown, imap, goalLowPower);
+  assert.ok(
+    netCmdLog.some((e) => e.command === 'captureLandmark' && e.payload?.landmarkId === targetSub.id),
+    'AI must dispatch engineer to capture known substation when short of power'
+  );
+  assert.equal(targetSub.owner, 1, 'Team 1 must own substation after capture');
+  assert.equal(sim.worldMechanics.getTeamPowerBonus(1), 60, 'Captured substation grants +60 grid power');
+
+  // With sceneRules: false, inert watch_post must NOT enter knownLandmarks or be captured
+  sim.mutators.sceneRules = false;
+  const scoutNearWp = sim.spawnUnit(1, 'scout', targetWp.x + 2, targetWp.z);
+  sim._updateFog();
+  const snapRulesOff = perc.update(1.0);
+  assert.equal(
+    snapRulesOff.knownLandmarks.some((l) => l.id === targetWp.id),
+    false,
+    'When sceneRules is false, watch_post must stay ignored by AI perception'
+  );
+  scoutNearWp.hp = 0;
+});
+
+test('Phase 2b (#62): AI uses watch_post, fortified_ruin, cryo leak pump sealing, and crossings/tunnels once scouted', () => {
+  const sim = new Simulation({
+    mapId: 'orbital_graveyard',
+    playerFaction: 'ironbloom',
+    aiFaction: 'glassbone',
+    difficulty: 'hard',
+    seed: 101,
+    enableAI: false,
+  });
+  const ne = sim.map.spawns[1];
+  const neW = sim.map.tileToWorld(ne.tx, ne.tz);
+  const perc = new AIPerception(sim, 1, AI_DIFFICULTIES.hard);
+  const imap = new AIInfluenceMap(WORLD_SIZE);
+  const brain = new AIUtilityBrain(1, 'glassbone', AI_DIFFICULTIES.hard, 101);
+  const cmd = new AISquadCommander(sim, 1, AI_DIFFICULTIES.hard);
+  sim.time = 100;
+
+  // 1. Watch Post capture when scouted
+  const wp = sim.worldMechanics.techLandmarks.find((l) => l.type === 'watch_post');
+  assert.ok(wp, 'Expected watch_post landmark');
+  const s1 = sim.spawnUnit(1, 'scout', wp.x + 2, wp.z);
+  const eng = sim.spawnUnit(1, 'engineer', wp.x + 2.5, wp.z);
+  sim.worldMechanics.techLandmarks = [wp];
+  sim._updateFog();
+  let snap = perc.update(1.0);
+  imap.update(sim, 1, snap, true);
+  let goal = brain.evaluate(sim, snap, imap, 2.0);
+  cmd.update(1.0, snap, imap, goal);
+  assert.equal(wp.owner, 1, 'AI sapper must capture scouted watch_post for 10-tile radar');
+  s1.hp = 0;
+
+  // 2. Fortified Ruin garrisoning from infantry reserve
+  const ruin = sim.worldMechanics.garrisons.find((g) => g.type === 'fortified_ruin');
+  assert.ok(ruin, 'Expected fortified_ruin garrison');
+  sim.worldMechanics.garrisons = [ruin];
+  const d1 = sim.spawnUnit(1, 'droid', ruin.x + 1.5, ruin.z);
+  const d2 = sim.spawnUnit(1, 'rocket', ruin.x - 1.5, ruin.z);
+  sim._updateFog();
+  snap = perc.update(1.0);
+  assert.ok(
+    snap.knownGarrisons.some((g) => g.id === ruin.id && g.type === 'fortified_ruin'),
+    'Scouted fortified_ruin enters knownGarrisons'
+  );
+  imap.update(sim, 1, snap, true);
+  cmd.update(1.0, snap, imap, goal);
+  assert.equal(ruin.owner, 1, 'AI must garrison known fortified_ruin from infantry reserve');
+  assert.equal(ruin.occupants.length, 2, 'Both reserve infantry units enter fortified_ruin');
+  assert.equal(d1.garrisonedIn, ruin.id);
+  assert.equal(d2.garrisonedIn, ruin.id);
+
+  // 3. Cryo leak pump sealing along AI route
+  const leak = {
+    id: 'cryo_lane_test',
+    x: neW.x - 12,
+    z: neW.z + 12,
+    y: 0,
+    radius: 6.5,
+    steamRadius: 10,
+    steamTimer: 0,
+    sealed: false,
+    pumpX: neW.x - 10,
+    pumpZ: neW.z + 12,
+  };
+  sim.hazards.cryoLeaks = [leak];
+  eng.x = leak.pumpX + 2.0;
+  eng.z = leak.pumpZ;
+  eng.state = 'IDLE';
+  sim._updateFog();
+  snap = perc.update(1.0);
+  assert.ok(
+    snap.knownCryoLeaks.some((c) => c.id === leak.id && !c.sealed),
+    'Scouted unsealed cryo leak enters knownCryoLeaks'
+  );
+  imap.update(sim, 1, snap, true);
+  cmd.update(1.0, snap, imap, goal);
+  assert.equal(leak.sealed, true, 'AI must dispatch engineer to pump house to seal lane cryo leak');
+
+  // 4. Destroyable crossings (bridge/causeway/viaduct) hacked by sapper & collapsed tunnel portal cleared by combat units
+  const br = sim.worldMechanics.bridges[0] || {
+    id: 'causeway_test_ai',
+    kind: 'causeway',
+    tx: Math.floor((neW.x - 16) / TILE_SIZE),
+    tz: Math.floor(neW.z / TILE_SIZE),
+    length: 6,
+    axis: 'x',
+    yaw: 0,
+    x: neW.x - 16,
+    y: 0,
+    z: neW.z,
+    kioskTx: Math.floor((neW.x - 16) / TILE_SIZE),
+    kioskTz: Math.floor(neW.z / TILE_SIZE),
+    kioskX: neW.x - 16,
+    kioskZ: neW.z,
+    state: 'intact',
+    hp: 800,
+    maxHp: 800,
+    holoTeam: -1,
+    tiles: [],
+  };
+  if (!sim.worldMechanics.bridges.includes(br)) sim.worldMechanics.bridges.push(br);
+  sim.worldMechanics.destroyBridge(br.id);
+  eng.x = br.kioskX + 2.0;
+  eng.z = br.kioskZ;
+  eng.state = 'IDLE';
+
+  const tun = sim.worldMechanics.collapsibleChokes.find((c) => c.kind === 'tunnel');
+  assert.ok(tun, 'orbital_graveyard must have a collapsible tunnel portal');
+  sim.worldMechanics.collapseChoke(tun.id);
+  const tSpot = sim.spawnUnit(1, 'tank', tun.x + 3.0, tun.z);
+  sim.setUnitStance([tSpot.id], 'hold');
+  sim._updateFog();
+  snap = perc.update(1.0);
+  assert.ok(
+    snap.knownBridges.some((b) => b.id === br.id && b.state === 'destroyed'),
+    'Destroyed crossing enters knownBridges'
+  );
+  assert.ok(
+    snap.knownChokes.some((c) => c.id === tun.id && c.state === 'collapsed'),
+    'Collapsed tunnel portal enters knownChokes'
+  );
+  imap.update(sim, 1, snap, true);
+  cmd.update(1.0, snap, imap, goal);
+  assert.equal(br.state, 'holo', 'AI sapper must hack destroyed crossing into holo span');
+  assert.equal(
+    tSpot.attackTargetId,
+    `choke:${tun.id}`,
+    'AI combat unit must target collapsed tunnel portal to clear route'
+  );
+
+  // 5. Defensive choke collapse when enemy units cross an intact tunnel portal with no allies on span
+  sim.worldMechanics.clearChoke(tun.id);
+  tun.state = 'intact';
+  tun.hp = tun.maxHp;
+  tSpot.x = tun.x + 14;
+  tSpot.z = tun.z;
+  tSpot.state = 'IDLE';
+  tSpot.attackTargetId = null;
+  const tGuard = sim.spawnUnit(1, 'tank', tun.x + 15, tun.z + 2);
+  sim.setUnitStance([tGuard.id], 'hold');
+  const e1 = sim.spawnUnit(0, 'tank', tun.x + 1.5, tun.z);
+  const e2 = sim.spawnUnit(0, 'tank', tun.x - 1.5, tun.z);
+  sim.setUnitStance([e1.id, e2.id], 'hold');
+  sim._updateFog();
+  snap = perc.update(1.0);
+  imap.update(sim, 1, snap, true);
+  cmd.update(1.0, snap, imap, goal);
+  assert.equal(
+    tSpot.attackTargetId === `choke:${tun.id}` || tGuard.attackTargetId === `choke:${tun.id}`,
+    true,
+    'AI defenders near an enemy-occupied intact tunnel portal must target choke to collapse it'
+  );
+});

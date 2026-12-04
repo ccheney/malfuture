@@ -1910,7 +1910,10 @@ export class Simulation {
       if (id.startsWith('choke:')) {
         const rawKey = id.slice(6);
         const c = this.worldMechanics?.collapsibleChokes?.find((e) => e && String(e.id) === rawKey);
-        return c ? { ...c, y: (c.y as number) ?? 0, hp: (c.hp as number) ?? 1, id, _rawId: c.id, kind: 'choke' } : null;
+        if (!c || c.state === 'cleared') return null;
+        const chokeHp =
+          c.state === 'collapsed' ? ((c.debrisHp as number | undefined) ?? 0) : ((c.hp as number | undefined) ?? 1);
+        return chokeHp > 0 ? { ...c, y: (c.y as number) ?? 0, hp: chokeHp, id, _rawId: c.id, kind: 'choke' } : null;
       }
       if (id === 'maglev:train') {
         const tr = this.worldMechanics?.maglev?.train;
