@@ -13,6 +13,7 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
 import { GARRISON_TYPES, TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import { clearFogMemory } from './fogMemory.js';
+import { tunnelCrossSectionTiles } from './map/crossings.js';
 import type { CrossingKind, Link, SimulationLike, TeamState, UnitState } from './types.js';
 
 export const SKYDROP_COOLDOWN = 90.0;
@@ -1164,7 +1165,29 @@ export class WorldMechanics {
             ? 'z'
             : 'x';
       const length = c.length || 3;
-      const tiles = normalizeTileList(sim, c.tiles, tx, tz, length, axis, 0);
+      // A tunnel portal closes the tunnel's whole cross-section (#59), not just its centreline.
+      const walkGrid = sim?.map?.walkGrid;
+      const rawTiles =
+        isTunnel &&
+        walkGrid &&
+        Array.isArray(c.tiles) &&
+        c.ax !== undefined &&
+        c.az !== undefined &&
+        c.bx !== undefined &&
+        c.bz !== undefined
+          ? tunnelCrossSectionTiles(
+              {
+                ax: c.ax,
+                az: c.az,
+                bx: c.bx,
+                bz: c.bz,
+                tiles: c.tiles.filter((t): t is { tx: number; tz: number } => typeof t !== 'number'),
+              },
+              walkGrid,
+              MAP_SIZE
+            )
+          : c.tiles;
+      const tiles = normalizeTileList(sim, rawTiles, tx, tz, length, axis, 0);
       const maxHp = c.hp || (isTunnel ? 320 : 240);
       const debrisMaxHp = isTunnel ? 420 : 350;
 
@@ -1351,16 +1374,8 @@ export class WorldMechanics {
 
   // ---- 3. DESTRUCTIBLE & HOLO-REPAIRABLE BRIDGES ----
 
-  private _findLinksForCrossing(
-    id: number | string,
-    tx: number,
-    tz: number,
-    kind: CrossingKind,
-    ax?: number,
-    az?: number,
-    bx?: number,
-    bz?: number
-  ): Link[] {
+  // A link belongs to a crossing only when one of its crossings names that span's id (#59).
+  private _findLinksForCrossing(id: number | string): Link[] {
     const links = this.sim?.map?.worldGraph?.links;
     if (!Array.isArray(links) || links.length === 0) return [];
     const idStr = String(id);
@@ -1370,40 +1385,6 @@ export class WorldMechanics {
       if (!l || !Array.isArray(l.crossings)) continue;
       if (l.crossings.some((cr) => cr && cr.bridgeId !== undefined && String(cr.bridgeId) === idStr)) {
         matched.push(l);
-      }
-    }
-    if (matched.length > 0) return matched;
-
-    const midX = ax !== undefined && bx !== undefined ? (ax + bx) * 0.5 : tx;
-    const midZ = az !== undefined && bz !== undefined ? (az + bz) * 0.5 : tz;
-    for (let i = 0; i < links.length; i++) {
-      const l = links[i];
-      if (!l || (l.cls !== 'highway' && l.cls !== 'arterial' && l.cls !== 'track' && l.cls !== 'maglev')) continue;
-      const byCrossing =
-        Array.isArray(l.crossings) &&
-        l.crossings.some(
-          (cr) =>
-            cr &&
-            cr.kind === kind &&
-            Math.hypot((cr.a[0] + cr.b[0]) * 0.5 - midX, (cr.a[1] + cr.b[1]) * 0.5 - midZ) <= 10
-        );
-      if (byCrossing) {
-        matched.push(l);
-        continue;
-      }
-      if (Array.isArray(l.path) && l.path.length >= 2) {
-        let minD = Infinity;
-        for (let s = 0; s < l.path.length - 1; s++) {
-          const [pax, paz] = l.path[s];
-          const [pbx, pbz] = l.path[s + 1];
-          const dx = pbx - pax;
-          const dz = pbz - paz;
-          const l2 = dx * dx + dz * dz;
-          const t = l2 < 1e-6 ? 0 : clamp(((midX - pax) * dx + (midZ - paz) * dz) / l2, 0, 1);
-          const d = Math.hypot(midX - (pax + dx * t), midZ - (paz + dz * t));
-          if (d < minD) minD = d;
-        }
-        if (minD <= 4.5) matched.push(l);
       }
     }
     return matched;
@@ -1417,13 +1398,13 @@ export class WorldMechanics {
     for (let i = 0; i < this.bridges.length; i++) {
       const b = this.bridges[i];
       if (b.state !== 'destroyed') continue;
-      const matches = this._findLinksForCrossing(b.id, b.tx, b.tz, b.kind, b.ax, b.az, b.bx, b.bz);
+      const matches = this._findLinksForCrossing(b.id);
       for (let k = 0; k < matches.length; k++) severed.add(matches[k].id);
     }
     for (let i = 0; i < this.collapsibleChokes.length; i++) {
       const c = this.collapsibleChokes[i];
       if (c.state !== 'collapsed') continue;
-      const matches = this._findLinksForCrossing(c.id, c.tx, c.tz, c.kind);
+      const matches = this._findLinksForCrossing(c.id);
       for (let k = 0; k < matches.length; k++) severed.add(matches[k].id);
     }
 
@@ -2508,6 +2489,21 @@ export class WorldMechanics {
       this.maglev.cargoDrops = (data.maglev.cargoDrops || []).map((d) => ({ ...d }));
       this._syncMaglevSplineAndStations();
     }
+    // Chokes first, then bridges (#59): a choke that shares tiles with a causeway writes its saved
+    // walk value back when it is cleared, which must not reopen a destroyed span applied after it.
+    if (Array.isArray(data.collapsibleChokes)) {
+      for (let i = 0; i < this.collapsibleChokes.length; i++) {
+        this._setChokeWalkability(this.collapsibleChokes[i], false);
+      }
+      this.collapsibleChokes = data.collapsibleChokes.map((c) => ({
+        ...c,
+        tiles: (c.tiles || []).map((t) => ({ ...t })),
+      }));
+      for (let i = 0; i < this.collapsibleChokes.length; i++) {
+        const c = this.collapsibleChokes[i];
+        this._setChokeWalkability(c, c.state === 'collapsed');
+      }
+    }
     if (Array.isArray(data.bridges)) {
       for (let i = 0; i < this.bridges.length; i++) {
         this._setBridgeWalkability(this.bridges[i], true);
@@ -2526,21 +2522,24 @@ export class WorldMechanics {
     if (data.sacredVictory) {
       this.sacredVictory = { ...this.sacredVictory, ...data.sacredVictory };
     }
-    if (Array.isArray(data.collapsibleChokes)) {
-      for (let i = 0; i < this.collapsibleChokes.length; i++) {
-        this._setChokeWalkability(this.collapsibleChokes[i], false);
-      }
-      this.collapsibleChokes = data.collapsibleChokes.map((c) => ({
-        ...c,
-        tiles: (c.tiles || []).map((t) => ({ ...t })),
-      }));
-      for (let i = 0; i < this.collapsibleChokes.length; i++) {
-        const c = this.collapsibleChokes[i];
-        this._setChokeWalkability(c, c.state === 'collapsed');
-      }
-    }
+    this._reblockClosedCrossings();
     this._syncWorldGraphCrossingStates();
     return true;
+  }
+
+  /**
+   * Block the tiles of every destroyed span and collapsed choke again. A span or choke opened after
+   * another closed one that shares its tiles writes walkable ground over them; this runs last.
+   */
+  private _reblockClosedCrossings(): void {
+    for (let i = 0; i < this.collapsibleChokes.length; i++) {
+      const c = this.collapsibleChokes[i];
+      if (c.state === 'collapsed') this._setChokeWalkability(c, true);
+    }
+    for (let i = 0; i < this.bridges.length; i++) {
+      const b = this.bridges[i];
+      if (b.state === 'destroyed') this._setBridgeWalkability(b, false);
+    }
   }
 
   packNet() {
@@ -2669,6 +2668,24 @@ export class WorldMechanics {
       }
     }
     let graphDirty = false;
+    // Chokes first, then bridges, as in restore().
+    if (Array.isArray(data.chokes)) {
+      for (let i = 0; i < data.chokes.length; i++) {
+        const row = data.chokes[i];
+        const c = this.collapsibleChokes.find((item) => item.id === row[0]);
+        if (c) {
+          const prevState = c.state;
+          c.state = row[1];
+          c.hp = row[2];
+          c.debrisHp = row[3];
+          if (row[4]) c.kind = row[4];
+          if (prevState !== c.state) {
+            this._setChokeWalkability(c, c.state === 'collapsed');
+            graphDirty = true;
+          }
+        }
+      }
+    }
     if (Array.isArray(data.bridges)) {
       if (data.bridges.length === 0 && this.sim?.mutators?.bridges === false && this.bridges.length > 0) {
         for (let i = 0; i < this.bridges.length; i++) {
@@ -2728,24 +2745,10 @@ export class WorldMechanics {
         this.sacredVictory.timeLeft = this.sacredVictory.duration;
       }
     }
-    if (Array.isArray(data.chokes)) {
-      for (let i = 0; i < data.chokes.length; i++) {
-        const row = data.chokes[i];
-        const c = this.collapsibleChokes.find((item) => item.id === row[0]);
-        if (c) {
-          const prevState = c.state;
-          c.state = row[1];
-          c.hp = row[2];
-          c.debrisHp = row[3];
-          if (row[4]) c.kind = row[4];
-          if (prevState !== c.state) {
-            this._setChokeWalkability(c, c.state === 'collapsed');
-            graphDirty = true;
-          }
-        }
-      }
+    if (graphDirty) {
+      this._reblockClosedCrossings();
+      this._syncWorldGraphCrossingStates();
     }
-    if (graphDirty) this._syncWorldGraphCrossingStates();
     return true;
   }
 }

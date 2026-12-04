@@ -14,7 +14,7 @@ import { reconcileRoadEndsAndFragments } from './highwayRouter.js';
 import { cutSeveredOverpass } from './networkPlanning.js';
 import { buildMapBridges, buildMapViaducts } from './roadsAndUrban.js';
 import { addTrackLink } from './trackRouter.js';
-import { attachBridgeIdsToCrossings, districtRadiusByPlaceId } from './worldGraph.js';
+import { attachBridgeIdsToCrossings, attachTunnelIdsToCrossings, districtRadiusByPlaceId } from './worldGraph.js';
 
 export interface RoadStageOptions {
   /** Tiles later stages must keep free (crystals, props). Bridge kiosks and the severed site are added. */
@@ -39,7 +39,10 @@ export function finalizeRoadStage(map: GameMapLike, opts: RoadStageOptions): voi
       opts.usedTiles.add(span.kioskTz * MAP_SIZE + span.kioskTx);
     }
   }
-  if (map.worldGraph) attachBridgeIdsToCrossings(map.worldGraph, [...bridges, ...viaducts]);
+  if (map.worldGraph) {
+    attachBridgeIdsToCrossings(map.worldGraph, [...bridges, ...viaducts]);
+    attachTunnelIdsToCrossings(map.worldGraph, map.tunnels || []);
+  }
 
   reconcileRoadEndsAndFragments({
     biomes: map.biomes,
