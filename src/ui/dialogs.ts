@@ -3454,7 +3454,10 @@ export class DialogsController {
       map: mapId,
       faction: playerFaction,
       difficulty: resolvedSlots[1]?.difficulty || 'normal',
-      seed,
+      // The seed field belongs to the procedural card: a preset plays its curated seed (#79), so the
+      // top-level seed, which startSkirmish and launchMatch read as an explicit override, is sent only
+      // for a procedural map.
+      ...(isProc ? { seed } : {}),
     };
   }
 

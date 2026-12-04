@@ -1,9 +1,10 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, SeededRNG } from '../src/engine/math.js';
-import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE } from '../src/game/config.js';
+import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE, MAP_CATALOG } from '../src/game/config.js';
 import { MAPGEN_VERSION, deriveStablePropId, generateMap, resolveMapSeed } from '../src/game/mapGen.js';
-import { MAP_SEEDS } from '../src/game/map/constants.js';
+import { MAP_SEEDS, resolveSkirmishSeed } from '../src/game/map/constants.js';
+import { DialogsController } from '../src/ui/dialogs.js';
 import { populateRichProps } from '../src/game/map/urbanProps.js';
 import {
   NetSession,
@@ -1170,6 +1171,73 @@ test('A preset never reads procedural.seed: skirmish, generateMap and launchMatc
   const lobbyPresetStart = host.launchMatch({ procedural: { ...procOnly, enabled: true } });
   assert.equal(lobbyPresetStart.matchConfig.mapId, 'rustbasin');
   assert.equal(lobbyPresetStart.mapSeed, PRESET_SEED, 'A preset lobby map plays at the preset seed');
+});
+
+test('A preset started from the lobby, single player or multiplayer, plays its curated seed (#79)', () => {
+  // The options the lobby sends: DialogsController.getSkirmishOptions on a default lobby state, whose
+  // procedural card keeps its default seed 1337 while a preset is selected.
+  const lobbyOptionsFor = (mapId, players) =>
+    DialogsController.prototype.getSkirmishOptions.call({
+      lobbyState: {
+        mapId,
+        procedural: {
+          enabled: false,
+          players,
+          theme: 'megacity',
+          resources: 'standard',
+          urbanDensity: 'standard',
+          waterLevel: 'rivers',
+          seed: 1337,
+          seedText: '1337',
+        },
+        startingCredits: 1500,
+        mutators: {},
+        slots: Array.from({ length: 6 }, (_, i) => ({
+          faction: 'ironbloom',
+          difficulty: 'normal',
+          allianceTeam: i + 1,
+        })),
+      },
+      _getActivePlayerCount: () => players,
+    });
+  const room = {
+    localPeerId: 'host-1',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost() {
+      return false;
+    },
+  };
+  const host = new NetSession({ room, callsign: 'Host' });
+  host.role = 'host';
+  host.localTeam = 0;
+  host.roomCode = 'MALF-SEED';
+  host._peerToSlot.set('host-1', 0);
+  host.lobbyState = host._buildInitialLobbyState({ playerCount: 2 });
+  const wrong = [];
+  for (const entry of MAP_CATALOG) {
+    if (entry.id === 'procedural') continue;
+    const opts = lobbyOptionsFor(entry.id, entry.players || 2);
+    const single = resolveSkirmishSeed(opts.mapId, opts, opts.procedural);
+    if (single !== MAP_SEEDS[entry.id]) wrong.push(`${entry.id}: single player ${single}`);
+    host.lobbyState.mapId = entry.id;
+    const multi = host.launchMatch(opts).mapSeed;
+    if (multi !== MAP_SEEDS[entry.id]) wrong.push(`${entry.id}: multiplayer ${multi}`);
+  }
+  assert.deepEqual(wrong, [], 'every preset started from the lobby must play MAP_SEEDS[id]');
+
+  // A procedural map still plays the seed on the procedural card.
+  const procOpts = lobbyOptionsFor('procedural', 2);
+  procOpts.procedural.enabled = true;
+  procOpts.seed = procOpts.procedural.seed = 4242;
+  assert.equal(resolveSkirmishSeed(procOpts.mapId, procOpts, procOpts.procedural), 4242);
+  // A rematch reuses the resolved match config, whose top-level seed is the seed just played.
+  assert.equal(resolveSkirmishSeed('rustbasin', { seed: MAP_SEEDS.rustbasin }), MAP_SEEDS.rustbasin);
 });
 
 // Phase 2b (#58-#60): sceneRules mutator, lobby handshake, inertness/ring-hiding & sealed/crossing round-trip

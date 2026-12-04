@@ -899,8 +899,7 @@ export const DEFAULT_PRESET_MAP_SEED = 1337;
  *   map falls back to `DEFAULT_PRESET_MAP_SEED`, so tests and gameplay generate the same maps.
  */
 export function resolveMapSeed(mapId: MapId, explicitSeed?: unknown, proceduralSeed?: unknown): number {
-  const fallback =
-    mapId === 'procedural' ? DEFAULT_PRESET_MAP_SEED : (MAP_SEEDS[mapId] ?? DEFAULT_PRESET_MAP_SEED);
+  const fallback = mapId === 'procedural' ? DEFAULT_PRESET_MAP_SEED : (MAP_SEEDS[mapId] ?? DEFAULT_PRESET_MAP_SEED);
   const hasValue = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
   if (mapId === 'procedural' && hasValue(proceduralSeed)) {
     return normalizeSeed(proceduralSeed, fallback);
@@ -909,6 +908,20 @@ export function resolveMapSeed(mapId: MapId, explicitSeed?: unknown, proceduralS
     return normalizeSeed(explicitSeed, fallback);
   }
   return fallback >>> 0;
+}
+
+/**
+ * The seed a skirmish start plays (`startSkirmish` in main.ts): an explicit top-level `seed`
+ * (replay, save, review tool, a host's resolved multiplayer seed) wins; otherwise a procedural map
+ * reads its procedural seed and a preset its curated seed. `procedural` is the config the start
+ * built when `opts.procedural` is absent.
+ */
+export function resolveSkirmishSeed(
+  mapId: MapId,
+  opts: { seed?: unknown; procedural?: { seed?: unknown } | null },
+  procedural?: { seed?: unknown } | null
+): number {
+  return resolveMapSeed(mapId, opts.seed, opts.procedural?.seed ?? opts.seed ?? procedural?.seed);
 }
 
 export function normalizeSeed(raw: unknown, fallback = DEFAULT_PRESET_MAP_SEED): number {
