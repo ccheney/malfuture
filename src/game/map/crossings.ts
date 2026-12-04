@@ -521,6 +521,9 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
   const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(rAx, rBx) + halfWidth + 1));
   const minZ = Math.max(2, Math.floor(Math.min(rAz, rBz) - halfWidth - 1));
   const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(rAz, rBz) + halfWidth + 1));
+
+  // Collect valid deck tile indices first so we never paint a partial <4-tile deck over water
+  const deckIndices: number[] = [];
   for (let tz = minZ; tz <= maxZ; tz++) {
     for (let tx = minX; tx <= maxX; tx++) {
       if (distToSeg2D(tx, tz, rAx, rAz, rBx, rBz) > halfWidth) continue;
@@ -528,11 +531,17 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
       const idx = tz * gridSize + tx;
       if (fineKeepout && fineKeepout[idx]) continue;
       if (biomes[idx] === BIOME.CONCRETE) continue;
-      biomes[idx] = BIOME.ASPHALT;
-      heights[idx] = deckH;
-      walkGrid[idx] = 1;
-      buildGrid[idx] = 1;
+      deckIndices.push(idx);
     }
+  }
+  if (deckIndices.length < 4) return null;
+
+  for (let di = 0; di < deckIndices.length; di++) {
+    const idx = deckIndices[di];
+    biomes[idx] = BIOME.ASPHALT;
+    heights[idx] = deckH;
+    walkGrid[idx] = 1;
+    buildGrid[idx] = 1;
   }
 
   const crossing: Crossing = { kind, a: [rAx, rAz], b: [rBx, rBz] };

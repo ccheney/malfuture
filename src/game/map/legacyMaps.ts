@@ -42,6 +42,7 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     buildGrid,
     seepNodes,
     salvageNodes,
+    presetRoads,
     expansionHints,
   } = ctx;
 
@@ -81,9 +82,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     }
 
     // Crisp 2-tile metro ring boulevards + 6 radial spokes to compact central intersection
-    paintRingRoad(GC, GC, 23, 1.05, 24, biomes, heights, walkGrid, buildGrid, 0.14, GS);
-    paintRingRoad(GC, GC, 48, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.14, GS);
-    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.5, GS);
+    paintRingRoad(GC, GC, 23, 1.05, 24, biomes, heights, walkGrid, buildGrid, 0.14, GS, false, presetRoads);
+    paintRingRoad(GC, GC, 48, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.14, GS, false, presetRoads);
+    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.5, GS, false, presetRoads);
 
     for (const deg of [0, 60, 120, 180, 240, 300]) {
       const rad = (deg * Math.PI) / 180;
@@ -155,7 +156,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
         walkGrid,
         buildGrid,
         (t) => lerp(0.85, 0.25, t),
-        GS
+        GS,
+        false,
+        presetRoads
       );
       paintAsphaltPolyline(
         [moatOuter, citadelEdge],
@@ -165,14 +168,33 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
         walkGrid,
         buildGrid,
         (t) => lerp(0.25, 1.35, t),
-        GS
+        GS,
+        false,
+        presetRoads
       );
     }
     paintDisk(biomes, GC, GC, 2.4, BIOME.ASPHALT, GS);
     paintDisk(heights, GC, GC, 2.4, 1.35, GS);
     paintDisk(walkGrid, GC, GC, 2.4, 1, GS);
     paintDisk(buildGrid, GC, GC, 2.4, 0, GS);
-    paintRingRoad(GC, GC, 46, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.65, GS);
+    paintRingRoad(GC, GC, 46, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.65, GS, false, presetRoads);
+    const spireBridges: Array<[number, number, number, number, number]> = [];
+    for (let i = 0; i < spawns.length; i++) {
+      const s = spawns[i];
+      const dx = GC - s.tx;
+      const dz = GC - s.tz;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      spireBridges.push([
+        Math.round(GC - ux * 29),
+        Math.round(GC - uz * 29),
+        Math.round(GC - ux * 16),
+        Math.round(GC - uz * 16),
+        1.6,
+      ]);
+    }
+    expansionHints.explicitBridges = spireBridges;
 
     for (const [cx, cz, cr] of [
       [10, 10, 6.2],
@@ -260,7 +282,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
         walkGrid,
         buildGrid,
         0.28,
-        GS
+        GS,
+        false,
+        presetRoads
       );
     }
     paintAsphaltPolyline(
@@ -274,7 +298,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -287,7 +313,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -300,7 +328,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -313,7 +343,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -326,7 +358,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -339,7 +373,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -352,7 +388,9 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -365,8 +403,17 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
+    expansionHints.explicitBridges = [25, 49, 95, 118].map((bz): [number, number, number, number, number] => [
+      56,
+      bz - 0.5,
+      87,
+      bz - 0.5,
+      1.5,
+    ]);
 
     seepNodes.push(
       { tx: GC, tz: 65, variant: 2 },
@@ -508,8 +555,8 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     }
 
     // Broad outer armor ring road + spokes
-    paintRingRoad(GC, GC, 48, 1.15, 24, biomes, heights, walkGrid, buildGrid, null, GS, true);
-    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS, true);
+    paintRingRoad(GC, GC, 48, 1.15, 24, biomes, heights, walkGrid, buildGrid, null, GS, true, presetRoads);
+    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS, true, presetRoads);
 
     for (let i = 0; i < 6; i++) {
       const rad = (i * 60 * Math.PI) / 180;
@@ -575,6 +622,7 @@ export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number 
     theme: 'megacity',
     roadGridLines: null,
     preserveRoadElevation: false,
+    presetRoads: [],
     expansionHints: {},
   };
 
@@ -601,6 +649,7 @@ export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number 
     theme: ctx.theme,
     roadGridLines: ctx.roadGridLines,
     preserveRoadElevation: ctx.preserveRoadElevation,
+    presetRoads: ctx.presetRoads,
     expansionHints: ctx.expansionHints,
   };
 }

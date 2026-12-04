@@ -152,6 +152,7 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
       0,
       `${preset.id}: expected 0 bare asphalt tiles on water without structure (#40)`
     );
+    assert.equal(report.bridgeSidesReachingNoPlace, 0, `${preset.id}: expected 0 bridge sides reaching no place (#41)`);
   }
 
   const summary = summarizeReports('presets-21', reports);
@@ -219,6 +220,11 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
       report.asphaltOnWaterNoStructure,
       0,
       `procedural(${cfg.seed}): expected 0 bare asphalt tiles on water without structure (#40)`
+    );
+    assert.equal(
+      report.bridgeSidesReachingNoPlace,
+      0,
+      `procedural(${cfg.seed}): expected 0 bridge sides reaching no place (#41)`
     );
   }
 

@@ -573,7 +573,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   let bridgeSidesReachingNoPlace = 0;
   if (bridges.length > 0) {
     const nonBridgeRoad = labelAsphaltComponents(biomes, size, bridgeMask);
-    const compReachesPlace = new Uint8Array(nonBridgeRoad.compSizes.length);
+    const numComps = nonBridgeRoad.compSizes.length;
+    const compReachesPlace = new Uint8Array(numComps);
     for (let i = 0; i < spawns.length; i++) {
       for (const cid of componentNearPoint(nonBridgeRoad.compId, size, spawns[i].tx, spawns[i].tz, 13)) {
         compReachesPlace[cid] = 1;
@@ -585,7 +586,24 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
         compReachesPlace[cid] = 1;
       }
     }
+    for (let i = 0; i < edgePortals.length; i++) {
+      const ep = edgePortals[i];
+      for (const cid of componentNearPoint(nonBridgeRoad.compId, size, ep.tx, ep.tz, 8)) {
+        compReachesPlace[cid] = 1;
+      }
+    }
+    const wgPlaces = mapData.worldGraph?.places || [];
+    for (let i = 0; i < wgPlaces.length; i++) {
+      const pl = wgPlaces[i];
+      if (pl.kind !== 'portal' && pl.kind !== 'scene') continue;
+      for (const cid of componentNearPoint(nonBridgeRoad.compId, size, pl.tx, pl.tz, 8)) {
+        compReachesPlace[cid] = 1;
+      }
+    }
 
+    // Build road-component adjacency across bridges so multi-span stepping-stone causeways propagate place reachability
+    const brEnds: Array<{ aComps: number[]; bComps: number[] }> = new Array(bridges.length);
+    const compAdj: Array<Array<{ toComp: number; bridgeIdx: number }>> = Array.from({ length: numComps }, () => []);
     for (let i = 0; i < bridges.length; i++) {
       const br = bridges[i];
       const ax = br.ax ?? br.tx;
@@ -594,10 +612,52 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       const bz = br.bz ?? br.tz;
       const aComps = componentNearPoint(nonBridgeRoad.compId, size, ax, az, 4);
       const bComps = componentNearPoint(nonBridgeRoad.compId, size, bx, bz, 4);
-      if (!aComps.some((cid) => compReachesPlace[cid] === 1)) {
+      brEnds[i] = { aComps, bComps };
+      for (let ai = 0; ai < aComps.length; ai++) {
+        for (let bi = 0; bi < bComps.length; bi++) {
+          const ca = aComps[ai];
+          const cb = bComps[bi];
+          if (ca !== cb) {
+            compAdj[ca].push({ toComp: cb, bridgeIdx: i });
+            compAdj[cb].push({ toComp: ca, bridgeIdx: i });
+          }
+        }
+      }
+    }
+
+    const canReachPlaceWithoutBridge = (startComps: number[], blockedBridgeIdx: number): boolean => {
+      if (startComps.length === 0) return false;
+      const seen = new Uint8Array(numComps);
+      const q: number[] = [];
+      for (let i = 0; i < startComps.length; i++) {
+        const c = startComps[i];
+        if (compReachesPlace[c] === 1) return true;
+        if (!seen[c]) {
+          seen[c] = 1;
+          q.push(c);
+        }
+      }
+      let qh = 0;
+      while (qh < q.length) {
+        const u = q[qh++];
+        const edges = compAdj[u];
+        for (let k = 0; k < edges.length; k++) {
+          const e = edges[k];
+          if (e.bridgeIdx === blockedBridgeIdx || seen[e.toComp]) continue;
+          if (compReachesPlace[e.toComp] === 1) return true;
+          seen[e.toComp] = 1;
+          q.push(e.toComp);
+        }
+      }
+      return false;
+    };
+
+    for (let i = 0; i < bridges.length; i++) {
+      const { aComps, bComps } = brEnds[i];
+      if (!canReachPlaceWithoutBridge(aComps, i)) {
         bridgeSidesReachingNoPlace++;
       }
-      if (!bComps.some((cid) => compReachesPlace[cid] === 1)) {
+      if (!canReachPlaceWithoutBridge(bComps, i)) {
         bridgeSidesReachingNoPlace++;
       }
     }

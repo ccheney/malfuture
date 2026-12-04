@@ -30,8 +30,12 @@ export function paintAsphaltPolyline(
   buildGrid: Uint8Array,
   targetHeight: HeightOrSampler = null,
   gridSize = MAP_SIZE,
-  skipObstacles = false
+  skipObstacles = false,
+  recordTo?: Array<Array<[number, number]>>
 ): void {
+  if (recordTo && points.length >= 2) {
+    recordTo.push(points.map(([x, z]) => [x, z]));
+  }
   for (let p = 0; p < points.length - 1; p++) {
     const [ax, az] = points[p];
     const [bx, bz] = points[p + 1];
@@ -158,7 +162,8 @@ export function paintRingRoad(
   buildGrid: Uint8Array,
   targetHeight: number | null = 0.14,
   gridSize = MAP_SIZE,
-  skipObstacles = false
+  skipObstacles = false,
+  recordTo?: Array<Array<[number, number]>>
 ): void {
   const pts: Array<[number, number]> = [];
   for (let i = 0; i <= segments; i++) {
@@ -168,7 +173,18 @@ export function paintRingRoad(
       clamp(Math.round(cz + Math.sin(a) * radius), 5, gridSize - 6),
     ]);
   }
-  paintAsphaltPolyline(pts, halfWidth, biomes, heights, walkGrid, buildGrid, targetHeight, gridSize, skipObstacles);
+  paintAsphaltPolyline(
+    pts,
+    halfWidth,
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    targetHeight,
+    gridSize,
+    skipObstacles,
+    recordTo
+  );
 }
 
 export function paintSpawnSpokesAndRing(
@@ -181,7 +197,8 @@ export function paintSpawnSpokesAndRing(
   targetHeight: number | null = 0.14,
   centerRadius = 2.4,
   gridSize = MAP_SIZE,
-  skipObstacles = false
+  skipObstacles = false,
+  recordTo?: Array<Array<[number, number]>>
 ): void {
   const cx = gridSize * 0.5;
   const cz = gridSize * 0.5;
@@ -225,7 +242,8 @@ export function paintSpawnSpokesAndRing(
       buildGrid,
       targetHeight,
       gridSize,
-      skipObstacles
+      skipObstacles,
+      recordTo
     );
   }
   // Cyclic perimeter ring connecting spawns in angular order
@@ -246,7 +264,8 @@ export function paintSpawnSpokesAndRing(
         buildGrid,
         targetHeight,
         gridSize,
-        skipObstacles
+        skipObstacles,
+        recordTo
       );
     }
   }
@@ -505,7 +524,13 @@ export function buildBridgeDescriptor(
   }
   if (requireWaterCrossing && waterCrossCount < 2) return null;
 
-  const tiles: TilePoint[] = [];
+  const dx = bx - ax;
+  const dz = bz - az;
+  const spanLen = Math.hypot(dx, dz) || 1;
+  const lenSq = dx * dx + dz * dz || 1;
+
+  const allSpanTiles: TilePoint[] = [];
+  const interiorTiles: TilePoint[] = [];
   const tileSet = new Set<number>();
   for (let tz = minZ; tz <= maxZ; tz++) {
     for (let tx = minX; tx <= maxX; tx++) {
@@ -522,16 +547,23 @@ export function buildBridgeDescriptor(
         }
       }
       if (nearSalvage) continue;
-      tiles.push({ tx, tz });
-      tileSet.add(idx);
+      const tProj = clamp(((tx - ax) * dx + (tz - az) * dz) / lenSq, 0, 1);
+      const distFromStart = tProj * spanLen;
+      const distFromEnd = (1 - tProj) * spanLen;
+      allSpanTiles.push({ tx, tz });
+      if (distFromStart > 1.2 && distFromEnd > 1.2) {
+        interiorTiles.push({ tx, tz });
+        tileSet.add(idx);
+      }
     }
+  }
+  const tiles = interiorTiles.length >= 4 ? interiorTiles : allSpanTiles;
+  if (tiles === allSpanTiles) {
+    for (const t of allSpanTiles) tileSet.add(t.tz * MAP_SIZE + t.tx);
   }
   if (tiles.length < 4) return null;
 
   // Ensure both bridge endpoints anchor cleanly onto walkable dry approaches
-  const dx = bx - ax;
-  const dz = bz - az;
-  const spanLen = Math.hypot(dx, dz) || 1;
   const ux = dx / spanLen;
   const uz = dz / spanLen;
   const yaw = Math.atan2(dx, dz);
@@ -634,88 +666,53 @@ export function buildMapBridges(
   extraHints: ExpansionHints = {}
 ): MapBridge[] {
   const scale = MAP_SIZE / LEGACY_GEN_SIZE;
-  const sc = (v: number): number => Math.round(v * scale);
-  const half = MAP_SIZE * 0.5;
   const specs: Array<[number, number, number, number, number?]> = [];
-  if (Array.isArray(extraHints.explicitBridges) && extraHints.explicitBridges.length > 0) {
-    specs.push(...extraHints.explicitBridges);
-  } else if (map.id === 'rustbasin') {
-    specs.push(
-      [sc(37), sc(45), sc(51), sc(33), 1.5 * scale],
-      [sc(63), sc(81), sc(81), sc(63), 1.5 * scale],
-      [sc(92), sc(110), sc(106), sc(98), 1.5 * scale]
+  const hintPool: Array<[number, number, number, number, number?]> = [
+    ...(Array.isArray(extraHints.explicitBridges) ? extraHints.explicitBridges : []),
+    ...(Array.isArray(extraHints.autoBridges) ? extraHints.autoBridges : []),
+  ];
+
+  const matchHintWidth = (ax: number, az: number, bx: number, bz: number): number | undefined => {
+    for (let i = 0; i < hintPool.length; i++) {
+      const h = hintPool[i];
+      const forward =
+        distToSegment(ax, az, h[0], h[1], h[2], h[3]) <= 2.5 && distToSegment(bx, bz, h[0], h[1], h[2], h[3]) <= 2.5;
+      if (forward) return h[4];
+    }
+    return undefined;
+  };
+
+  const addSpec = (ax: number, az: number, bx: number, bz: number, hw?: number): void => {
+    const dup = specs.some(
+      ([ex0, ez0, ex1, ez1]) =>
+        distToSegment(ax, az, ex0, ez0, ex1, ez1) <= 2.5 && distToSegment(bx, bz, ex0, ez0, ex1, ez1) <= 2.5
     );
-  } else if (map.id === 'bridgehead') {
-    specs.push(
-      [sc(25), sc(45), sc(45), sc(25), 1.5 * scale],
-      [sc(98), sc(118), sc(118), sc(98), 1.5 * scale],
-      [sc(43), sc(81), sc(62), sc(62), 1.5 * scale],
-      [sc(82), sc(102), sc(102), sc(82), 1.5 * scale],
-      [sc(53), sc(91), sc(64), sc(80), 1.5 * scale],
-      [sc(80), sc(64), sc(91), sc(53), 1.5 * scale]
-    );
-  } else if (map.id === 'slag_delta') {
-    for (const deg of [90, 210, 330]) {
-      const rad = (deg * Math.PI) / 180;
-      const ux = Math.cos(rad);
-      const uz = Math.sin(rad);
-      const px = -uz;
-      const pz = ux;
-      for (const r of [22 * scale, 46 * scale]) {
-        const cx = half + ux * r;
-        const cz = half + uz * r;
-        const span = 6 * scale;
-        specs.push([
-          Math.round(cx - px * span),
-          Math.round(cz - pz * span),
-          Math.round(cx + px * span),
-          Math.round(cz + pz * span),
-          1.6 * scale,
-        ]);
+    if (!dup) specs.push([ax, az, bx, bz, hw]);
+  };
+
+  // Primary source: crossings recorded in worldGraph links
+  if (map.worldGraph && Array.isArray(map.worldGraph.links)) {
+    for (let li = 0; li < map.worldGraph.links.length; li++) {
+      const link = map.worldGraph.links[li];
+      for (let ci = 0; ci < link.crossings.length; ci++) {
+        const cr = link.crossings[ci];
+        if (cr.kind !== 'bridge' && cr.kind !== 'causeway') continue;
+        const [ax, az] = cr.a;
+        const [bx, bz] = cr.b;
+        const hw = matchHintWidth(ax, az, bx, bz);
+        addSpec(ax, az, bx, bz, hw);
       }
-    }
-  } else if (map.id === 'fourway_overpass') {
-    specs.push(
-      [sc(63), 44.5 * scale, sc(81), 44.5 * scale, 1.5 * scale],
-      [sc(63), 100.5 * scale, sc(81), 100.5 * scale, 1.5 * scale],
-      [44.5 * scale, sc(63), 44.5 * scale, sc(81), 1.5 * scale],
-      [100.5 * scale, sc(63), 100.5 * scale, sc(81), 1.5 * scale]
-    );
-  } else if (map.id === 'grand_causeway') {
-    for (const bz of [25, 49, 95, 118]) {
-      specs.push([sc(56), (bz - 0.5) * scale, sc(87), (bz - 0.5) * scale, 1.5 * scale]);
-    }
-  } else if (map.id === 'spire_citadel_hex') {
-    for (let i = 0; i < map.spawns.length; i++) {
-      const s = map.spawns[i];
-      const dx = half - s.tx;
-      const dz = half - s.tz;
-      const len = Math.hypot(dx, dz) || 1;
-      const ux = dx / len;
-      const uz = dz / len;
-      specs.push([
-        Math.round(half - ux * (29 * scale)),
-        Math.round(half - uz * (29 * scale)),
-        Math.round(half - ux * (16 * scale)),
-        Math.round(half - uz * (16 * scale)),
-        1.6 * scale,
-      ]);
     }
   }
 
-  // Merge validated highway water-crossings (autoBridges), deduplicating against explicit specs
-  if (Array.isArray(extraHints.autoBridges) && extraHints.autoBridges.length > 0) {
-    for (const ab of extraHints.autoBridges) {
-      const dup = specs.some(
-        ([ex0, ez0, ex1, ez1]) =>
-          distToSegment(ab[0], ab[1], ex0, ez0, ex1, ez1) <= 2.5 &&
-          distToSegment(ab[2], ab[3], ex0, ez0, ex1, ez1) <= 2.5
-      );
-      if (!dup) specs.push(ab);
-    }
+  // Fallback for hints added after routing (e.g. connectivity repair or direct caller)
+  for (let i = 0; i < hintPool.length; i++) {
+    const [ax, az, bx, bz, hw] = hintPool[i];
+    addSpec(ax, az, bx, bz, hw);
   }
 
   const bridges: MapBridge[] = [];
+  const rejectedSpecs: Array<[number, number, number, number]> = [];
   for (let i = 0; i < specs.length; i++) {
     const [ax, az, bx, bz, hw] = specs[i];
     const br = buildBridgeDescriptor(
@@ -731,6 +728,295 @@ export function buildMapBridges(
       true
     );
     if (br) bridges.push(br);
+    else rejectedSpecs.push([ax, az, bx, bz]);
   }
-  return bridges;
+  for (let i = 0; i < rejectedSpecs.length; i++) {
+    const [ax, az, bx, bz] = rejectedSpecs[i];
+    revertBridgeWaterDeck(map, ax, az, bx, bz);
+  }
+
+  return reconcileBridgeSidesWithPlaces(map, bridges);
+}
+
+function revertBridgeWaterDeck(map: GameMapLike, brAx: number, brAz: number, brBx: number, brBz: number): void {
+  const { biomes, heights, walkGrid, buildGrid } = map;
+  const minX = Math.max(1, Math.floor(Math.min(brAx, brBx) - 3));
+  const maxX = Math.min(MAP_SIZE - 2, Math.ceil(Math.max(brAx, brBx) + 3));
+  const minZ = Math.max(1, Math.floor(Math.min(brAz, brBz) - 3));
+  const maxZ = Math.min(MAP_SIZE - 2, Math.ceil(Math.max(brAz, brBz) + 3));
+  for (let pass = 0; pass < 2; pass++) {
+    for (let tz = minZ; tz <= maxZ; tz++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        if (distToSegment(tx, tz, brAx, brAz, brBx, brBz) > 2.8) continue;
+        const idx = tz * MAP_SIZE + tx;
+        if (biomes[idx] !== BIOME.ASPHALT) continue;
+        let wetBiome: number | null = null;
+        let wetN = 0;
+        let wetS = 0;
+        let wetE = 0;
+        let wetW = 0;
+        for (let d = 1; d <= 3; d++) {
+          if (tz - d >= 0) {
+            const b = biomes[(tz - d) * MAP_SIZE + tx];
+            if (b === BIOME.WATER || b === BIOME.SEEP) {
+              wetN++;
+              wetBiome = b;
+            }
+          }
+          if (tz + d < MAP_SIZE) {
+            const b = biomes[(tz + d) * MAP_SIZE + tx];
+            if (b === BIOME.WATER || b === BIOME.SEEP) {
+              wetS++;
+              wetBiome = b;
+            }
+          }
+          if (tx + d < MAP_SIZE) {
+            const b = biomes[tz * MAP_SIZE + (tx + d)];
+            if (b === BIOME.WATER || b === BIOME.SEEP) {
+              wetE++;
+              wetBiome = b;
+            }
+          }
+          if (tx - d >= 0) {
+            const b = biomes[tz * MAP_SIZE + (tx - d)];
+            if (b === BIOME.WATER || b === BIOME.SEEP) {
+              wetW++;
+              wetBiome = b;
+            }
+          }
+        }
+        if (wetBiome !== null && ((wetN > 0 && wetS > 0) || (wetE > 0 && wetW > 0))) {
+          biomes[idx] = wetBiome;
+          heights[idx] = wetBiome === BIOME.SEEP ? -0.78 : -0.86;
+          walkGrid[idx] = 0;
+          buildGrid[idx] = 0;
+        }
+      }
+    }
+  }
+  if (map.worldGraph) {
+    for (const link of map.worldGraph.links) {
+      link.crossings = link.crossings.filter(
+        (cr) =>
+          (cr.kind !== 'bridge' && cr.kind !== 'causeway') ||
+          distToSegment(cr.a[0], cr.a[1], brAx, brAz, brBx, brBz) > 2.5 ||
+          distToSegment(cr.b[0], cr.b[1], brAx, brAz, brBx, brBz) > 2.5
+      );
+    }
+  }
+}
+
+function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]): MapBridge[] {
+  if (bridges.length === 0) return bridges;
+  const { biomes, heights, walkGrid, buildGrid, spawns } = map;
+  const districts = map.urbanDistricts || [];
+  const edgePortals = map.edgePortals || [];
+  const wgPlaces = map.worldGraph?.places || [];
+  const N = MAP_SIZE * MAP_SIZE;
+  const OCTO: ReadonlyArray<readonly [number, number]> = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1],
+  ];
+
+  const analyze = (list: readonly MapBridge[]) => {
+    const bridgeMask = new Uint8Array(N);
+    for (let i = 0; i < list.length; i++) {
+      for (let j = 0; j < list[i].tiles.length; j++) {
+        const t = list[i].tiles[j];
+        if (t.tx >= 0 && t.tx < MAP_SIZE && t.tz >= 0 && t.tz < MAP_SIZE) {
+          bridgeMask[t.tz * MAP_SIZE + t.tx] = 1;
+        }
+      }
+    }
+    const compId = new Int32Array(N).fill(-1);
+    const compSizes: number[] = [];
+    const q = new Int32Array(N);
+    for (let i = 0; i < N; i++) {
+      if (biomes[i] !== BIOME.ASPHALT || compId[i] >= 0 || bridgeMask[i]) continue;
+      const cid = compSizes.length;
+      let head = 0;
+      let tail = 0;
+      compId[i] = cid;
+      q[tail++] = i;
+      while (head < tail) {
+        const cur = q[head++];
+        const cx = cur % MAP_SIZE;
+        const cz = (cur - cx) / MAP_SIZE;
+        for (let d = 0; d < OCTO.length; d++) {
+          const nx = cx + OCTO[d][0];
+          const nz = cz + OCTO[d][1];
+          if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
+          const nIdx = nz * MAP_SIZE + nx;
+          if (compId[nIdx] >= 0 || biomes[nIdx] !== BIOME.ASPHALT || bridgeMask[nIdx]) continue;
+          compId[nIdx] = cid;
+          q[tail++] = nIdx;
+        }
+      }
+      compSizes.push(tail);
+    }
+
+    const nearComps = (cx: number, cz: number, r: number): number[] => {
+      const seen = new Set<number>();
+      const r2 = r * r;
+      const x0 = Math.max(0, Math.floor(cx - r));
+      const x1 = Math.min(MAP_SIZE - 1, Math.ceil(cx + r));
+      const z0 = Math.max(0, Math.floor(cz - r));
+      const z1 = Math.min(MAP_SIZE - 1, Math.ceil(cz + r));
+      for (let z = z0; z <= z1; z++) {
+        for (let x = x0; x <= x1; x++) {
+          if ((x - cx) ** 2 + (z - cz) ** 2 > r2) continue;
+          const cid = compId[z * MAP_SIZE + x];
+          if (cid >= 0) seen.add(cid);
+        }
+      }
+      return [...seen];
+    };
+
+    const reachesPlace = new Uint8Array(compSizes.length);
+    for (let i = 0; i < spawns.length; i++) {
+      for (const cid of nearComps(spawns[i].tx, spawns[i].tz, 13)) reachesPlace[cid] = 1;
+    }
+    for (let i = 0; i < districts.length; i++) {
+      const d = districts[i];
+      for (const cid of nearComps(d.cx, d.cz, d.radius + 2)) reachesPlace[cid] = 1;
+    }
+    for (let i = 0; i < edgePortals.length; i++) {
+      for (const cid of nearComps(edgePortals[i].tx, edgePortals[i].tz, 8)) reachesPlace[cid] = 1;
+    }
+    for (let i = 0; i < wgPlaces.length; i++) {
+      const pl = wgPlaces[i];
+      if (pl.kind !== 'portal' && pl.kind !== 'scene') continue;
+      for (const cid of nearComps(pl.tx, pl.tz, 8)) reachesPlace[cid] = 1;
+    }
+
+    const brEnds: Array<{ aComps: number[]; bComps: number[] }> = new Array(list.length);
+    const compAdj: Array<Array<{ toComp: number; bridgeIdx: number }>> = Array.from(
+      { length: compSizes.length },
+      () => []
+    );
+    for (let i = 0; i < list.length; i++) {
+      const br = list[i];
+      const ax = br.ax ?? br.tx;
+      const az = br.az ?? br.tz;
+      const bx = br.bx ?? br.tx;
+      const bz = br.bz ?? br.tz;
+      const aComps = nearComps(ax, az, 4);
+      const bComps = nearComps(bx, bz, 4);
+      brEnds[i] = { aComps, bComps };
+      for (const ca of aComps) {
+        for (const cb of bComps) {
+          if (ca !== cb) {
+            compAdj[ca].push({ toComp: cb, bridgeIdx: i });
+            compAdj[cb].push({ toComp: ca, bridgeIdx: i });
+          }
+        }
+      }
+    }
+
+    const sideOk = (startComps: number[], blockedBridgeIdx: number): boolean => {
+      if (startComps.length === 0) return false;
+      const seen = new Uint8Array(compSizes.length);
+      const qq: number[] = [];
+      for (const c of startComps) {
+        if (reachesPlace[c]) return true;
+        if (!seen[c]) {
+          seen[c] = 1;
+          qq.push(c);
+        }
+      }
+      for (let qh = 0; qh < qq.length; qh++) {
+        for (const e of compAdj[qq[qh]]) {
+          if (e.bridgeIdx === blockedBridgeIdx || seen[e.toComp]) continue;
+          if (reachesPlace[e.toComp]) return true;
+          seen[e.toComp] = 1;
+          qq.push(e.toComp);
+        }
+      }
+      return false;
+    };
+
+    return { compId, reachesPlace, brEnds, sideOk };
+  };
+
+  // Pass 1: link any dangling bridge side along dry land to the nearest road/place reaching a place
+  const pass1 = analyze(bridges);
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    const ax = br.ax ?? br.tx;
+    const az = br.az ?? br.tz;
+    const bx = br.bx ?? br.tx;
+    const bz = br.bz ?? br.tz;
+    const badEnds: Array<[number, number]> = [];
+    if (!pass1.sideOk(pass1.brEnds[i].aComps, i)) badEnds.push([ax, az]);
+    if (!pass1.sideOk(pass1.brEnds[i].bComps, i)) badEnds.push([bx, bz]);
+    for (const [ex, ez] of badEnds) {
+      let bestTx = -1;
+      let bestTz = -1;
+      let bestD2 = 28 * 28;
+      for (let tz = Math.max(2, Math.floor(ez - 24)); tz <= Math.min(MAP_SIZE - 3, Math.ceil(ez + 24)); tz++) {
+        for (let tx = Math.max(2, Math.floor(ex - 24)); tx <= Math.min(MAP_SIZE - 3, Math.ceil(ex + 24)); tx++) {
+          const cid = pass1.compId[tz * MAP_SIZE + tx];
+          if (cid < 0 || !pass1.reachesPlace[cid]) continue;
+          const d2 = (tx - ex) ** 2 + (tz - ez) ** 2;
+          if (d2 < bestD2 && d2 >= 2) {
+            bestD2 = d2;
+            bestTx = tx;
+            bestTz = tz;
+          }
+        }
+      }
+      if (bestTx >= 0) {
+        paintAsphaltPolyline(
+          [
+            [ex, ez],
+            [bestTx, bestTz],
+          ],
+          1.2,
+          biomes,
+          heights,
+          walkGrid,
+          buildGrid,
+          null,
+          MAP_SIZE,
+          true
+        );
+      }
+    }
+  }
+
+  // Pass 2: drop any remaining bridge whose side reaches no place and clean its over-water deck
+  let active = bridges.slice();
+  for (let iter = 0; iter < 4; iter++) {
+    const res = analyze(active);
+    const keep: MapBridge[] = [];
+    let droppedAny = false;
+    for (let i = 0; i < active.length; i++) {
+      const br = active[i];
+      const aOk = res.sideOk(res.brEnds[i].aComps, i);
+      const bOk = res.sideOk(res.brEnds[i].bComps, i);
+      if (aOk && bOk) {
+        keep.push(br);
+      } else {
+        droppedAny = true;
+        const brAx = br.ax ?? br.tx;
+        const brAz = br.az ?? br.tz;
+        const brBx = br.bx ?? br.tx;
+        const brBz = br.bz ?? br.tz;
+        revertBridgeWaterDeck(map, brAx, brAz, brBx, brBz);
+      }
+    }
+    active = keep;
+    if (!droppedAny) break;
+  }
+
+  for (let i = 0; i < active.length; i++) {
+    active[i].id = `bridge_${i}`;
+  }
+  return active;
 }

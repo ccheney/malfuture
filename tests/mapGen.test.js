@@ -1514,3 +1514,30 @@ test('crossings.ts remains pure and a water run straddling a polyline vertex get
   assert.equal(biomes[32 * size + 32], BIOME.ASPHALT, 'Bridge deck at mid-river vertex must be walkable asphalt');
   assert.equal(walkGrid[32 * size + 32], 1);
 });
+
+test('buildMapBridges reads crossings from worldGraph without hard-coded map id branches (#41)', () => {
+  const roadsPath = path.resolve(process.cwd(), 'src/game/map/roadsAndUrban.ts');
+  const src = fs.readFileSync(roadsPath, 'utf8');
+  assert.equal(/\bmap\.id\s*===\s*['"]/.test(src), false, 'buildMapBridges must not branch on hard-coded map IDs');
+
+  for (const id of [
+    'rustbasin',
+    'bridgehead',
+    'slag_delta',
+    'fourway_overpass',
+    'grand_causeway',
+    'spire_citadel_hex',
+  ]) {
+    const map = generateMap(id);
+    assert.ok(map.bridges.length >= 3, `${id}: expected >= 3 bridges built from worldGraph crossings`);
+    const bridgeIdsInGraph = new Set();
+    for (const link of map.worldGraph.links) {
+      for (const cr of link.crossings) {
+        if (cr.bridgeId) bridgeIdsInGraph.add(cr.bridgeId);
+      }
+    }
+    for (const br of map.bridges) {
+      assert.ok(bridgeIdsInGraph.has(br.id), `${id}: bridge ${br.id} must be backed by a worldGraph crossing`);
+    }
+  }
+});

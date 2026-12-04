@@ -170,6 +170,10 @@ export function generateMap(
   const scaleCoord = (v: number, pad = 2): number => clamp(Math.round(v * SCALE), pad, MAP_SIZE - pad - 1);
   const scalePairList = (list?: ExplicitCoordEntry[]): ExplicitCoordEntry[] | undefined =>
     Array.isArray(list) ? list.map(([x, z, ...rest]) => [scaleCoord(x, 4), scaleCoord(z, 4), ...rest]) : undefined;
+  const scalePolylineList = (list?: Array<Array<[number, number]>>): Array<Array<[number, number]>> | undefined =>
+    Array.isArray(list)
+      ? list.map((poly) => poly.map(([x, z]): [number, number] => [scaleCoord(x, 2), scaleCoord(z, 2)]))
+      : undefined;
 
   const spawns: SpawnPoint[] = recipe.spawns.map((s) => ({ ...s, tx: scaleCoord(s.tx, 12), tz: scaleCoord(s.tz, 12) }));
   const seepNodes: SeepNode[] = recipe.seepNodes.map((n) => ({
@@ -200,6 +204,10 @@ export function generateMap(
       bz * SCALE,
       (hw ?? 1.6) * SCALE,
     ]);
+  }
+  const scaledPresetRoads = scalePolylineList(recipe.presetRoads);
+  if (scaledPresetRoads) {
+    expansionHints.presetRoads = scaledPresetRoads;
   }
   const coordHintKeys = [
     'explicitRelics',
@@ -263,6 +271,9 @@ export function generateMap(
     starterClusters,
     roadHeight: preserveRoadElevation ? null : 0.12,
     seed,
+    explicitBridges: expansionHints.explicitBridges,
+    presetRoads: expansionHints.presetRoads,
+    explicitVaults: expansionHints.explicitVaults,
   });
   if (highwayPlan.autoBridges.length > 0) {
     expansionHints.autoBridges = highwayPlan.autoBridges;

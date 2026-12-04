@@ -263,6 +263,7 @@ export type ExplicitCoordEntry = [number, number, ...Array<number | string>];
 export interface ExpansionHints {
   explicitBridges?: Array<[number, number, number, number, number?]>;
   autoBridges?: Array<[number, number, number, number, number?]>;
+  presetRoads?: Array<Array<[number, number]>>;
   explicitRelics?: ExplicitCoordEntry[];
   explicitVaults?: ExplicitCoordEntry[];
   explicitMaglev?: ExplicitCoordEntry[];
@@ -291,6 +292,7 @@ export interface LegacyMapRecipe {
   theme: string;
   preserveRoadElevation: boolean;
   roadGridLines: number[] | null;
+  presetRoads?: Array<Array<[number, number]>>;
   expansionHints: ExpansionHints;
 }
 
@@ -313,6 +315,7 @@ export interface LegacyMapContext {
   theme: string;
   preserveRoadElevation: boolean;
   roadGridLines: number[] | null;
+  presetRoads: Array<Array<[number, number]>>;
   expansionHints: ExpansionHints;
 }
 

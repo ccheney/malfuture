@@ -29,6 +29,7 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
     buildGrid,
     seepNodes,
     salvageNodes,
+    presetRoads,
     expansionHints,
   } = ctx;
 
@@ -137,7 +138,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.3,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -150,7 +153,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.3,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -163,7 +168,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.3,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -179,7 +186,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.26,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -195,7 +204,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.26,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     for (const s of spawns) {
       const targetZ = s.tz > GC ? 108 : 34;
@@ -210,7 +221,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
         walkGrid,
         buildGrid,
         0.24,
-        GS
+        GS,
+        false,
+        presetRoads
       );
     }
 
@@ -426,7 +439,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -439,7 +454,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -452,7 +469,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -465,7 +484,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
 
     seepNodes.push(
@@ -639,7 +660,9 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.22,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -652,10 +675,12 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.22,
-      GS
+      GS,
+      false,
+      presetRoads
     );
-    paintRingRoad(GC, GC, 42, 1.15, 24, biomes, heights, walkGrid, buildGrid, 0.2, GS);
-    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS);
+    paintRingRoad(GC, GC, 42, 1.15, 24, biomes, heights, walkGrid, buildGrid, 0.2, GS, false, presetRoads);
+    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS, false, presetRoads);
 
     seepNodes.push(
       { tx: GC, tz: GC, variant: 3 },

@@ -9,7 +9,21 @@ import { paintAsphaltPolyline, paintRingRoad, paintSpawnSpokesAndRing } from './
 import { paintCliffMesa, paintSeepStream } from './terrainSculpting.js';
 
 export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
-  const { id, seed, GS, GC, heights, biomes, moisture, walkGrid, buildGrid, seepNodes, salvageNodes } = ctx;
+  const {
+    id,
+    seed,
+    GS,
+    GC,
+    heights,
+    biomes,
+    moisture,
+    walkGrid,
+    buildGrid,
+    seepNodes,
+    salvageNodes,
+    presetRoads,
+    expansionHints,
+  } = ctx;
 
   if (id === 'triad_foundry') {
     // 3P Megacity: Three heavy smelter districts converging on a central foundry core
@@ -49,8 +63,8 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     }
 
     // Tight central foundry intersection + 3 crisp 2-tile smelter highways + perimeter & inner rings
-    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, 0.16, 2.6, GS);
-    paintRingRoad(GC, GC, 28, 1.05, 18, biomes, heights, walkGrid, buildGrid, 0.16, GS);
+    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, 0.16, 2.6, GS, false, presetRoads);
+    paintRingRoad(GC, GC, 28, 1.05, 18, biomes, heights, walkGrid, buildGrid, 0.16, GS, false, presetRoads);
 
     for (const deg of [90, 210, 330]) {
       const rad = (deg * Math.PI) / 180;
@@ -128,8 +142,8 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     }
 
     // Crisp 2-tile tri-axis highways crossing the central nexus + hexagonal inner bypass ring
-    paintRingRoad(GC, GC, 24, 1.05, 6, biomes, heights, walkGrid, buildGrid, 0.24, GS, true);
-    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, 0.24, 0, GS, true);
+    paintRingRoad(GC, GC, 24, 1.05, 6, biomes, heights, walkGrid, buildGrid, 0.24, GS, true, presetRoads);
+    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, 0.24, 0, GS, true, presetRoads);
 
     for (const deg of [75, 195, 315]) {
       const rad = (deg * Math.PI) / 180;
@@ -191,9 +205,30 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     }
 
     // Elevated 2-tile causeway bridges spanning all 3 estuary branches + compact central hub
-    paintRingRoad(GC, GC, 22, 1.3, 18, biomes, heights, walkGrid, buildGrid, 0.26, GS);
-    paintRingRoad(GC, GC, 46, 1.3, 24, biomes, heights, walkGrid, buildGrid, 0.26, GS);
-    paintSpawnSpokesAndRing(spawns, 1.3, biomes, heights, walkGrid, buildGrid, 0.26, 2.4, GS, true);
+    paintRingRoad(GC, GC, 22, 1.3, 18, biomes, heights, walkGrid, buildGrid, 0.26, GS, false, presetRoads);
+    paintRingRoad(GC, GC, 46, 1.3, 24, biomes, heights, walkGrid, buildGrid, 0.26, GS, false, presetRoads);
+    paintSpawnSpokesAndRing(spawns, 1.3, biomes, heights, walkGrid, buildGrid, 0.26, 2.4, GS, true, presetRoads);
+    const slagBridges: Array<[number, number, number, number, number]> = [];
+    for (const deg of [90, 210, 330]) {
+      const rad = (deg * Math.PI) / 180;
+      const ux = Math.cos(rad);
+      const uz = Math.sin(rad);
+      const px = -uz;
+      const pz = ux;
+      for (const r of [22, 46]) {
+        const cx = GC + ux * r;
+        const cz = GC + uz * r;
+        const span = 6;
+        slagBridges.push([
+          Math.round(cx - px * span),
+          Math.round(cz - pz * span),
+          Math.round(cx + px * span),
+          Math.round(cz + pz * span),
+          1.6,
+        ]);
+      }
+    }
+    expansionHints.explicitBridges = slagBridges;
 
     for (const deg of [30, 150, 270]) {
       const rad = (deg * Math.PI) / 180;
@@ -313,7 +348,9 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.14,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -326,9 +363,11 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.14,
-      GS
+      GS,
+      false,
+      presetRoads
     );
-    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.5, GS, true);
+    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.5, GS, true, presetRoads);
 
     seepNodes.push(
       { tx: 57, tz: 57, variant: 2 },
@@ -420,9 +459,17 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.28,
-      GS
+      GS,
+      false,
+      presetRoads
     );
-    paintSpawnSpokesAndRing(spawns, 1.25, biomes, heights, walkGrid, buildGrid, 0.28, 2.2, GS);
+    paintSpawnSpokesAndRing(spawns, 1.25, biomes, heights, walkGrid, buildGrid, 0.28, 2.2, GS, false, presetRoads);
+    expansionHints.explicitBridges = [
+      [63, 44.5, 81, 44.5, 1.5],
+      [63, 100.5, 81, 100.5, 1.5],
+      [44.5, 63, 44.5, 81, 1.5],
+      [100.5, 63, 100.5, 81, 1.5],
+    ];
 
     seepNodes.push(
       { tx: 65, tz: 65, variant: 2 },
@@ -528,13 +575,15 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
         walkGrid,
         buildGrid,
         (t) => lerp(1.45, 0.25, t),
-        GS
+        GS,
+        false,
+        presetRoads
       );
     }
 
     // Crisp 2-tile inner basin ring + perimeter rim highway
-    paintRingRoad(GC, GC, 24, 1.05, 24, biomes, heights, walkGrid, buildGrid, 0.22, GS);
-    paintRingRoad(GC, GC, 46, 1.05, 28, biomes, heights, walkGrid, buildGrid, 0.95, GS);
+    paintRingRoad(GC, GC, 24, 1.05, 24, biomes, heights, walkGrid, buildGrid, 0.22, GS, false, presetRoads);
+    paintRingRoad(GC, GC, 46, 1.05, 28, biomes, heights, walkGrid, buildGrid, 0.95, GS, false, presetRoads);
 
     seepNodes.push(
       { tx: 60, tz: 60, variant: 2 },
