@@ -255,6 +255,7 @@ export function generateMap(
     heights,
     walkGrid,
     buildGrid,
+    moisture,
     spawns,
     districts: urbanDistricts,
     seepNodes,
@@ -307,7 +308,20 @@ export function generateMap(
     }
   }
 
-  ensureMapConnectivity({ spawns, biomes, walkGrid, buildGrid, heights, size: MAP_SIZE });
+  ensureMapConnectivity({
+    spawns,
+    biomes,
+    walkGrid,
+    buildGrid,
+    heights,
+    moisture,
+    size: MAP_SIZE,
+    autoBridges: highwayPlan.autoBridges,
+    tunnels: highwayPlan.tunnels,
+  });
+  if (highwayPlan.autoBridges.length > 0) {
+    expansionHints.autoBridges = highwayPlan.autoBridges;
+  }
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
   pruneDeadEndRoadStubs(biomes, walkGrid, MAP_SIZE);
   const edgePortals = highwayPlan.edgePortals;

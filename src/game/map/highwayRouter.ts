@@ -16,7 +16,12 @@ import {
   type TilePoint,
   type UrbanDistrict,
 } from './constants.js';
-import { paintAsphaltPolyline } from './roadsAndUrban.js';
+import {
+  inspectPolylineAndStampCrossings,
+  precomputeCrossingCandidates,
+  segmentTouchesObstacle,
+  type CrossingCandidate,
+} from './crossings.js';
 import {
   addLink,
   addPlace,
@@ -34,6 +39,7 @@ export interface HighwayRouterInput {
   heights: Float32Array;
   walkGrid: Uint8Array;
   buildGrid: Uint8Array;
+  moisture?: Float32Array;
   spawns: readonly SpawnPoint[];
   districts: readonly UrbanDistrict[];
   seepNodes: readonly SeepNode[];
@@ -276,6 +282,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     heights,
     walkGrid,
     buildGrid,
+    moisture,
     spawns,
     districts,
     seepNodes,
@@ -326,9 +333,32 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   const gScore = new Int32Array(cN);
   const fScore = new Int32Array(cN);
   const cameFrom = new Int32Array(cN);
+  const cameCrossing: Array<CrossingCandidate | null> = new Array(cN).fill(null);
   const state = new Uint8Array(cN); // 0=unvisited, 1=open, 2=closed
 
   type PathMode = 'highway' | 'arterial' | 'portal' | 'track';
+
+  const crossingCandidateCache = new Map<string, Map<number, CrossingCandidate[]>>();
+  const getCrossingCandidates = (mode: PathMode, maxBridgeSpan: number): Map<number, CrossingCandidate[]> => {
+    const key = `${mode}:${maxBridgeSpan}`;
+    let cached = crossingCandidateCache.get(key);
+    if (!cached) {
+      cached = precomputeCrossingCandidates({
+        biomes,
+        heights,
+        walkGrid,
+        fineKeepout,
+        spawns,
+        gridSize,
+        cellStep,
+        cw,
+        mode,
+        maxBridgeSpan,
+      });
+      crossingCandidateCache.set(key, cached);
+    }
+    return cached;
+  };
 
   const sampleCellCost = (
     gx: number,
@@ -357,23 +387,52 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     return { cost: 100, isWater: false, isCliff: false };
   };
 
-  const findCoarsePath = (
+  const snapDryCoarseCell = (gx: number, gz: number, mode: PathMode): [number, number] => {
+    const info0 = sampleCellCost(gx, gz, mode);
+    if (!info0.isWater && !info0.isCliff) return [gx, gz];
+    let bestX = gx;
+    let bestZ = gz;
+    let bestD2 = Infinity;
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = clamp(gx + dx, 1, cw - 2);
+        const nz = clamp(gz + dz, 1, cw - 2);
+        const info = sampleCellCost(nx, nz, mode);
+        if (info.isWater || info.isCliff) continue;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestX = nx;
+          bestZ = nz;
+        }
+      }
+    }
+    return [bestX, bestZ];
+  };
+
+  const runCoarseSearch = (
     ax: number,
     az: number,
     bx: number,
     bz: number,
-    mode: PathMode = 'highway'
+    mode: PathMode,
+    maxBridgeSpan: number
   ): Array<[number, number]> | null => {
-    const sx = clamp(Math.floor(ax / cellStep), 1, cw - 2);
-    const sz = clamp(Math.floor(az / cellStep), 1, cw - 2);
-    const ex = clamp(Math.floor(bx / cellStep), 1, cw - 2);
-    const ez = clamp(Math.floor(bz / cellStep), 1, cw - 2);
+    const rawSx = clamp(Math.floor(ax / cellStep), 1, cw - 2);
+    const rawSz = clamp(Math.floor(az / cellStep), 1, cw - 2);
+    const rawEx = clamp(Math.floor(bx / cellStep), 1, cw - 2);
+    const rawEz = clamp(Math.floor(bz / cellStep), 1, cw - 2);
+    const [sx, sz] = snapDryCoarseCell(rawSx, rawSz, mode);
+    const [ex, ez] = mode === 'track' ? [rawEx, rawEz] : snapDryCoarseCell(rawEx, rawEz, mode);
 
     const INF = 0x3fffffff;
     gScore.fill(INF);
     fScore.fill(INF);
     cameFrom.fill(-1);
+    cameCrossing.fill(null);
     state.fill(0);
+
+    const crossingMap = getCrossingCandidates(mode, maxBridgeSpan);
 
     const octileHeuristic = (gx: number, gz: number): number => {
       const dx = Math.abs(ex - gx);
@@ -432,12 +491,21 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       routerNodeExpansions++;
       if (cur === goalIdx) {
         const rev: Array<[number, number]> = [[bx, bz]];
-        let trace = cameFrom[cur];
+        let trace = cur;
         while (trace >= 0 && trace !== startIdx) {
-          const tx = clamp((trace % cw) * cellStep + 2, 4, gridSize - 5);
-          const tz = clamp(Math.floor(trace / cw) * cellStep + 2, 4, gridSize - 5);
-          rev.push([tx, tz]);
-          trace = cameFrom[trace];
+          const cross = cameCrossing[trace];
+          if (cross) {
+            rev.push([cross.bx, cross.bz]);
+            rev.push([cross.ax, cross.az]);
+            trace = cameFrom[trace];
+          } else {
+            trace = cameFrom[trace];
+            if (trace >= 0 && trace !== startIdx) {
+              const tx = clamp((trace % cw) * cellStep + 2, 4, gridSize - 5);
+              const tz = clamp(Math.floor(trace / cw) * cellStep + 2, 4, gridSize - 5);
+              rev.push([tx, tz]);
+            }
+          }
         }
         rev.push([ax, az]);
         rev.reverse();
@@ -449,10 +517,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       const cTx = clamp(cx * cellStep + 2, 2, gridSize - 3);
       const cTz = clamp(cz * cellStep + 2, 2, gridSize - 3);
       const ch = heights[cTz * gridSize + cTx];
-      const prevIdx = cameFrom[cur];
-      const pdx = prevIdx >= 0 ? cx - (prevIdx % cw) : 0;
-      const pdz = prevIdx >= 0 ? cz - Math.floor(prevIdx / cw) : 0;
 
+      // 1. Standard 1-cell moves strictly on non-obstacle tiles (never step into water/cliff except track goal)
       for (let d = 0; d < OCTO_INT.length; d++) {
         const [ox, oz, stepDist] = OCTO_INT[d];
         const nx = cx + ox;
@@ -462,14 +528,21 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         if (state[nIdx] === 2) continue;
 
         const info = sampleCellCost(nx, nz, mode);
+        const isTrackGoal = mode === 'track' && nIdx === goalIdx;
+        if ((info.isWater || info.isCliff) && !isTrackGoal) continue;
+
         const nTx = clamp(nx * cellStep + 2, 2, gridSize - 3);
         const nTz = clamp(nz * cellStep + 2, 2, gridSize - 3);
+        if (!isTrackGoal && mode !== 'track' && segmentTouchesObstacle(cTx, cTz, nTx, nTz, biomes, gridSize)) {
+          continue;
+        }
+
         const nh = heights[nTz * gridSize + nTx];
         const slopePen = !info.isWater && !info.isCliff ? Math.round(Math.max(0, Math.abs(nh - ch) - 0.35) * 600) : 0;
-        const turnPen = (info.isWater || info.isCliff) && (ox !== pdx || oz !== pdz) ? 250 : 0;
-        const tentG = gScore[cur] + Math.round((stepDist * info.cost) / 100) + slopePen + turnPen;
+        const tentG = gScore[cur] + Math.round((stepDist * info.cost) / 100) + slopePen;
         if (tentG < gScore[nIdx]) {
           cameFrom[nIdx] = cur;
+          cameCrossing[nIdx] = null;
           gScore[nIdx] = tentG;
           fScore[nIdx] = tentG + octileHeuristic(nx, nz);
           if (state[nIdx] === 0) {
@@ -478,11 +551,46 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           }
         }
       }
+
+      // 2. Precomputed crossing arcs from bank/cliff cells in 8 directions
+      const cands: CrossingCandidate[] | undefined = crossingMap.get(cur);
+      if (cands) {
+        for (let ci = 0; ci < cands.length; ci++) {
+          const cand: CrossingCandidate = cands[ci];
+          const nIdx = cand.toCell;
+          if (state[nIdx] === 2) continue;
+          const tentG = gScore[cur] + cand.arcCost;
+          if (tentG < gScore[nIdx]) {
+            cameFrom[nIdx] = cur;
+            cameCrossing[nIdx] = cand;
+            gScore[nIdx] = tentG;
+            const nx = nIdx % cw;
+            const nz = Math.floor(nIdx / cw);
+            fScore[nIdx] = tentG + octileHeuristic(nx, nz);
+            if (state[nIdx] === 0) {
+              state[nIdx] = 1;
+              pushHeap(nIdx);
+            }
+          }
+        }
+      }
     }
     return null;
   };
 
-  // Smooth jagged 4-tile steps by removing redundant collinear/near-collinear waypoints when clear
+  const findCoarsePath = (
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    mode: PathMode = 'highway'
+  ): Array<[number, number]> | null => {
+    const first = runCoarseSearch(ax, az, bx, bz, mode, 36);
+    if (first) return first;
+    return runCoarseSearch(ax, az, bx, bz, mode, mode === 'portal' ? 44 : 52);
+  };
+
+  // Smooth jagged 4-tile steps by removing redundant collinear/near-collinear waypoints when clear of obstacles
   const simplifyPolyline = (pts: Array<[number, number]>): Array<[number, number]> => {
     if (pts.length <= 2) return pts;
     const out: Array<[number, number]> = [pts[0]];
@@ -496,7 +604,11 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       const dz2 = nz - cz;
       const cross = Math.abs(dx1 * dz2 - dz1 * dx2);
       const d = Math.hypot(cx - px, cz - pz);
-      if (cross > 1.5 || d >= 10) {
+      const keepForObstacle =
+        segmentTouchesObstacle(px, pz, cx, cz, biomes, gridSize) ||
+        segmentTouchesObstacle(cx, cz, nx, nz, biomes, gridSize) ||
+        segmentTouchesObstacle(px, pz, nx, nz, biomes, gridSize);
+      if (keepForObstacle || cross > 1.5 || d >= 10) {
         out.push([cx, cz]);
       }
     }
@@ -504,192 +616,43 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     return out;
   };
 
-  const seenBridgeMidpoints: Array<{ x: number; z: number }> = [];
+  const seenBridgeMidpoints: Array<{ ax: number; az: number; bx: number; bz: number; mx: number; mz: number }> = [];
   const seenTunnelMidpoints: Array<{ x: number; z: number }> = [];
 
   const inspectAndPaintRoad = (
     pts: ReadonlyArray<readonly [number, number]>,
-    options: { allowBridges: boolean; allowTunnels: boolean; paintAsphalt: boolean; halfWidth?: number }
-  ): Crossing[] => {
-    const linkCrossings: Crossing[] = [];
-    const halfWidth = options.halfWidth ?? 1.45;
-
-    for (let s = 0; s < pts.length - 1; s++) {
-      const [ax, az] = pts[s];
-      const [bx, bz] = pts[s + 1];
-      const segLen = Math.hypot(bx - ax, bz - az);
-      if (segLen < 2) continue;
-      const steps = Math.max(4, Math.ceil(segLen * 1.5));
-
-      let inWater = false;
-      let wStart: [number, number] | null = null;
-      let wCount = 0;
-
-      let inCliff = false;
-      let cStart: [number, number] | null = null;
-      let cCount = 0;
-      let cMinH = 0.16;
-
-      let inFord = false;
-      let fStart: [number, number] | null = null;
-
-      for (let k = 0; k <= steps; k++) {
-        const t = k / steps;
-        const tx = clamp(Math.round(ax + (bx - ax) * t), 2, gridSize - 3);
-        const tz = clamp(Math.round(az + (bz - az) * t), 2, gridSize - 3);
-        const idx = tz * gridSize + tx;
-        const bio = biomes[idx];
-        const isW = bio === BIOME.WATER || bio === BIOME.SEEP;
-        const isC = bio === BIOME.CLIFF;
-        const isF = bio === BIOME.FORD;
-
-        if (isF) {
-          if (!inFord) {
-            inFord = true;
-            fStart = [tx, tz];
-          }
-        } else if (inFord && fStart) {
-          linkCrossings.push({ kind: 'ford', a: fStart, b: [tx, tz] });
-          inFord = false;
-          fStart = null;
-        }
-
-        if (isW) {
-          if (!inWater) {
-            inWater = true;
-            const prevT = Math.max(0, (k - 1) / steps);
-            wStart = [Math.round(ax + (bx - ax) * prevT), Math.round(az + (bz - az) * prevT)];
-            wCount = 0;
-          }
-          wCount++;
-        } else if (inWater && wStart) {
-          const wEnd: [number, number] = [tx, tz];
-          const span = Math.hypot(wEnd[0] - wStart[0], wEnd[1] - wStart[1]);
-          if (options.allowBridges && wCount >= 3 && span >= 4.0 && span <= 28.0) {
-            const mx = (wStart[0] + wEnd[0]) * 0.5;
-            const mz = (wStart[1] + wEnd[1]) * 0.5;
-            const dup = seenBridgeMidpoints.some((m) => Math.hypot(m.x - mx, m.z - mz) < 12.0);
-            if (!dup && !isInsideSpawnBuildZone(Math.round(mx), Math.round(mz), spawns)) {
-              seenBridgeMidpoints.push({ x: mx, z: mz });
-              autoBridges.push([wStart[0], wStart[1], wEnd[0], wEnd[1], 1.45]);
-              linkCrossings.push({
-                kind: 'bridge',
-                a: [wStart[0], wStart[1]],
-                b: [wEnd[0], wEnd[1]],
-              });
-            }
-          }
-          inWater = false;
-          wStart = null;
-        }
-
-        if (isC) {
-          if (!inCliff) {
-            inCliff = true;
-            const prevT = Math.max(0, (k - 1) / steps);
-            cStart = [Math.round(ax + (bx - ax) * prevT), Math.round(az + (bz - az) * prevT)];
-            cMinH = heights[Math.round(cStart[1]) * gridSize + Math.round(cStart[0])];
-            cCount = 0;
-          }
-          cCount++;
-        } else if (inCliff && cStart) {
-          const cEnd: [number, number] = [tx, tz];
-          const span = Math.hypot(cEnd[0] - cStart[0], cEnd[1] - cStart[1]);
-          if (options.allowTunnels && cCount >= 3 && span >= 4.0 && span <= 18.0) {
-            const mx = (cStart[0] + cEnd[0]) * 0.5;
-            const mz = (cStart[1] + cEnd[1]) * 0.5;
-            const dup = seenTunnelMidpoints.some((m) => Math.hypot(m.x - mx, m.z - mz) < 12.0);
-            if (!dup && !isInsideSpawnBuildZone(Math.round(mx), Math.round(mz), spawns)) {
-              seenTunnelMidpoints.push({ x: mx, z: mz });
-              const yaw = Math.atan2(cEnd[0] - cStart[0], cEnd[1] - cStart[1]);
-              const tTiles: TilePoint[] = [];
-              const tTileSet = new Set<number>();
-              const tSteps = Math.max(4, Math.ceil(span));
-              for (let ti = 0; ti <= tSteps; ti++) {
-                const tt = ti / tSteps;
-                const ttx = clamp(Math.round(cStart[0] + (cEnd[0] - cStart[0]) * tt), 2, gridSize - 3);
-                const ttz = clamp(Math.round(cStart[1] + (cEnd[1] - cStart[1]) * tt), 2, gridSize - 3);
-                const tKey = ttz * gridSize + ttx;
-                if (!tTileSet.has(tKey)) {
-                  tTileSet.add(tKey);
-                  tTiles.push({ tx: ttx, tz: ttz });
-                }
-              }
-              const cx = clamp(Math.round(mx), 4, gridSize - 5);
-              const cz = clamp(Math.round(mz), 4, gridSize - 5);
-              const endH = heights[cEnd[1] * gridSize + cEnd[0]];
-              const passH = clamp((cMinH + endH) * 0.5, 0.12, 0.45);
-              paintAsphaltPolyline([cStart, cEnd], 1.35, biomes, heights, walkGrid, buildGrid, passH, gridSize);
-              tunnels.push({
-                id: `tunnel_${tunnels.length}`,
-                ax: cStart[0],
-                az: cStart[1],
-                bx: cEnd[0],
-                bz: cEnd[1],
-                cx,
-                cz,
-                x: (cx + 0.5) * TILE_SIZE,
-                z: (cz + 0.5) * TILE_SIZE,
-                yaw,
-                length: Math.max(4, Math.round(span)),
-                tiles: tTiles,
-              });
-              linkCrossings.push({
-                kind: 'tunnel',
-                a: [cStart[0], cStart[1]],
-                b: [cEnd[0], cEnd[1]],
-              });
-            }
-          }
-          inCliff = false;
-          cStart = null;
-        }
-      }
+    options: {
+      linkClass: PathMode;
+      allowBridges: boolean;
+      allowTunnels: boolean;
+      allowFords?: boolean;
+      paintAsphalt: boolean;
+      halfWidth?: number;
     }
-
-    if (options.paintAsphalt) {
-      for (let s = 0; s < pts.length - 1; s++) {
-        const [ax, az] = pts[s];
-        const [bx, bz] = pts[s + 1];
-        const ha = heights[clamp(Math.round(az), 0, gridSize - 1) * gridSize + clamp(Math.round(ax), 0, gridSize - 1)];
-        const hb = heights[clamp(Math.round(bz), 0, gridSize - 1) * gridSize + clamp(Math.round(bx), 0, gridSize - 1)];
-        const segMinX = Math.max(2, Math.floor(Math.min(ax, bx) - 2));
-        const segMaxX = Math.min(gridSize - 3, Math.ceil(Math.max(ax, bx) + 2));
-        const segMinZ = Math.max(2, Math.floor(Math.min(az, bz) - 2));
-        const segMaxZ = Math.min(gridSize - 3, Math.ceil(Math.max(az, bz) + 2));
-        const dx = bx - ax;
-        const dz = bz - az;
-        const lenSq = dx * dx + dz * dz || 1;
-
-        for (let tz = segMinZ; tz <= segMaxZ; tz++) {
-          for (let tx = segMinX; tx <= segMaxX; tx++) {
-            if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
-            const idx = tz * gridSize + tx;
-            if (fineKeepout[idx]) continue;
-            const tProj = clamp(((tx - ax) * dx + (tz - az) * dz) / lenSq, 0, 1);
-            const px = ax + dx * tProj;
-            const pz = az + dz * tProj;
-            if (Math.hypot(tx - px, tz - pz) > halfWidth) continue;
-            const curB = biomes[idx];
-            if (curB === BIOME.CONCRETE) continue;
-            biomes[idx] = BIOME.ASPHALT;
-            const targetH =
-              roadHeight !== null
-                ? curB === BIOME.WATER || curB === BIOME.SEEP
-                  ? Math.max(roadHeight, 0.2)
-                  : roadHeight
-                : curB === BIOME.WATER || curB === BIOME.SEEP || curB === BIOME.CLIFF
-                  ? Math.max(0.18, ha + (hb - ha) * tProj)
-                  : Math.max(0.08, ha + (hb - ha) * tProj);
-            heights[idx] = targetH;
-            walkGrid[idx] = 1;
-            buildGrid[idx] = 1;
-          }
-        }
-      }
-    }
-
-    return linkCrossings;
+  ): { crossings: Crossing[]; rejected: boolean } => {
+    return inspectPolylineAndStampCrossings({
+      pts,
+      linkClass: options.linkClass,
+      allowBridges: options.allowBridges,
+      allowTunnels: options.allowTunnels,
+      allowFords: options.allowFords ?? true,
+      paintAsphalt: options.paintAsphalt,
+      halfWidth: options.halfWidth ?? 1.45,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      moisture,
+      spawns,
+      fineKeepout,
+      roadHeight,
+      gridSize,
+      tileSize: TILE_SIZE,
+      seenBridgeMidpoints,
+      seenTunnelMidpoints,
+      autoBridges,
+      tunnels,
+    });
   };
 
   // 1. Inter-settlement MST + detour-ratio arterial loop links
@@ -702,14 +665,16 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     const rawPath = findCoarsePath(a.tx, a.tz, b.tx, b.tz, pathMode);
     if (!rawPath || rawPath.length < 2) continue;
     const pts = simplifyPolyline(rawPath);
-    highwayPolylines.push(pts);
-    const linkCrossings = inspectAndPaintRoad(pts, {
+    const stamped = inspectAndPaintRoad(pts, {
+      linkClass: pathMode,
       allowBridges: true,
       allowTunnels: true,
       paintAsphalt: true,
       halfWidth: edge.cls === 'arterial' ? 1.25 : 1.45,
     });
-    addLink(worldGraph, edge.cls, a.id, b.id, pts, linkCrossings, 'intact');
+    if (stamped.rejected) continue;
+    highwayPolylines.push(pts);
+    addLink(worldGraph, edge.cls, a.id, b.id, pts, stamped.crossings, 'intact');
   }
 
   // 2. Map-edge portals: preserve valid pre-painted edge portals and route 2..4 perimeter portals
@@ -748,7 +713,14 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           rawP && rawP.length >= 2
             ? simplifyPolyline(rawP)
             : [[nearest.tx, nearest.tz] as [number, number], [ep.tx, ep.tz] as [number, number]];
-        addLink(worldGraph, 'highway', nearest.id, portalPlace.id, pPts, [], 'intact');
+        const stamped = inspectAndPaintRoad(pPts, {
+          linkClass: 'portal',
+          allowBridges: true,
+          allowTunnels: true,
+          paintAsphalt: !!rawP,
+          halfWidth: 1.35,
+        });
+        addLink(worldGraph, 'highway', nearest.id, portalPlace.id, pPts, stamped.crossings, 'intact');
       }
     }
   }
@@ -778,7 +750,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       else if (ep.tx >= gridSize - 1 - edgePad - 1) sideUsed.add('E');
     }
 
-    const candidates: PortalCandidate[] = [];
+    const dryCandidates: PortalCandidate[] = [];
+    const coastalCandidates: PortalCandidate[] = [];
     const edgeSpecs: ReadonlyArray<{ side: EdgeSide; yaw: number; inDx: number; inDz: number }> = [
       { side: 'N', yaw: 0, inDx: 0, inDz: 1 },
       { side: 'S', yaw: Math.PI, inDx: 0, inDz: -1 },
@@ -802,6 +775,18 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         let dryTiles = 0;
         let wetTiles = 0;
         let asphaltBonus = 0;
+        let padHasObstacle = false;
+        for (let dz = -2; dz <= 2 && !padHasObstacle; dz++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const px = clamp(tx + dx, 1, gridSize - 2);
+            const pz = clamp(tz + dz, 1, gridSize - 2);
+            const pb = biomes[pz * gridSize + px];
+            if (pb === BIOME.WATER || pb === BIOME.SEEP || pb === BIOME.CLIFF) {
+              padHasObstacle = true;
+              break;
+            }
+          }
+        }
         for (let step = 0; step <= 6; step++) {
           const sx = clamp(tx + spec.inDx * step, 2, gridSize - 3);
           const sz = clamp(tz + spec.inDz * step, 2, gridSize - 3);
@@ -831,7 +816,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           }
         }
 
-        candidates.push({
+        const cand: PortalCandidate = {
           tx,
           tz,
           yaw: spec.yaw,
@@ -842,23 +827,33 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           dryScore,
           hub: bestHub,
           hubDist: Math.hypot(bestHub.tx - tx, bestHub.tz - tz),
-        });
+        };
+        if (padHasObstacle) {
+          coastalCandidates.push(cand);
+        } else {
+          dryCandidates.push(cand);
+        }
       }
     }
 
     // Sort deterministically by tile index before scoring
-    candidates.sort((a, b) => a.tileIdx - b.tileIdx);
+    dryCandidates.sort((a, b) => a.tileIdx - b.tileIdx);
+    coastalCandidates.sort((a, b) => a.tileIdx - b.tileIdx);
 
-    const maxPortalAttempts = 12;
+    const maxPortalAttempts = 18;
     let attempts = 0;
     while (edgePortals.length < targetPortalCount && attempts < maxPortalAttempts) {
       attempts++;
       const minPortalSpacing = edgePortals.length < 2 && attempts > 6 ? 20 : 32;
+      const pool = dryCandidates.length > 0 ? dryCandidates : coastalCandidates;
+      if (pool.length === 0) break;
+
       let bestCand: PortalCandidate | null = null;
+      let bestPoolIdx = -1;
       let bestTotalScore = -Infinity;
 
-      for (let i = 0; i < candidates.length; i++) {
-        const c = candidates[i];
+      for (let i = 0; i < pool.length; i++) {
+        const c = pool[i];
         let tooClose = false;
         for (let pi = 0; pi < edgePortals.length; pi++) {
           if (Math.hypot(c.tx - edgePortals[pi].tx, c.tz - edgePortals[pi].tz) < minPortalSpacing) {
@@ -875,35 +870,89 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         if (total > bestTotalScore) {
           bestTotalScore = total;
           bestCand = c;
+          bestPoolIdx = i;
         }
       }
 
-      if (!bestCand) break;
-      sideUsed.add(bestCand.side);
-      portalOwnerIds.add(bestCand.hub.id);
+      if (!bestCand) {
+        if (pool === dryCandidates && coastalCandidates.length > 0) {
+          dryCandidates.length = 0;
+          continue;
+        }
+        break;
+      }
+
+      const portalLandH = Math.max(roadHeight ?? 0.16, 0.16);
+      const savedApron: Array<{ idx: number; b: number; h: number; w: number; bd: number }> = [];
+      if (pool === coastalCandidates) {
+        for (let dz = -4; dz <= 4; dz++) {
+          for (let dx = -4; dx <= 4; dx++) {
+            if (dx * dx + dz * dz > 18) continue;
+            const ptx = clamp(bestCand.tx + dx, 1, gridSize - 2);
+            const ptz = clamp(bestCand.tz + dz, 1, gridSize - 2);
+            if (isInsideSpawnBuildZone(ptx, ptz, spawns)) continue;
+            const pIdx = ptz * gridSize + ptx;
+            if (biomes[pIdx] === BIOME.WATER || biomes[pIdx] === BIOME.SEEP || biomes[pIdx] === BIOME.CLIFF) {
+              savedApron.push({
+                idx: pIdx,
+                b: biomes[pIdx],
+                h: heights[pIdx],
+                w: walkGrid[pIdx],
+                bd: buildGrid[pIdx],
+              });
+              biomes[pIdx] = BIOME.DIRT;
+              heights[pIdx] = portalLandH;
+              walkGrid[pIdx] = 1;
+              buildGrid[pIdx] = 0;
+            }
+          }
+        }
+        crossingCandidateCache.clear();
+      }
 
       const rawPortalPath = findCoarsePath(bestCand.hub.tx, bestCand.hub.tz, bestCand.tx, bestCand.tz, 'portal');
-      const portalPts =
-        rawPortalPath && rawPortalPath.length >= 2
-          ? simplifyPolyline(rawPortalPath)
-          : [[bestCand.hub.tx, bestCand.hub.tz] as [number, number], [bestCand.tx, bestCand.tz] as [number, number]];
-      highwayPolylines.push(portalPts);
-
-      const portalCrossings = inspectAndPaintRoad(portalPts, {
-        allowBridges: false,
+      const restoreApron = (): void => {
+        for (let ai = 0; ai < savedApron.length; ai++) {
+          const s = savedApron[ai];
+          biomes[s.idx] = s.b;
+          heights[s.idx] = s.h;
+          walkGrid[s.idx] = s.w;
+          buildGrid[s.idx] = s.bd;
+        }
+        if (savedApron.length > 0) crossingCandidateCache.clear();
+      };
+      if (!rawPortalPath || rawPortalPath.length < 2) {
+        restoreApron();
+        pool.splice(bestPoolIdx, 1);
+        continue;
+      }
+      const portalPts = simplifyPolyline(rawPortalPath);
+      const portalStamped = inspectAndPaintRoad(portalPts, {
+        linkClass: 'portal',
+        allowBridges: true,
         allowTunnels: true,
         paintAsphalt: true,
         halfWidth: 1.45,
       });
+      if (portalStamped.rejected) {
+        restoreApron();
+        pool.splice(bestPoolIdx, 1);
+        continue;
+      }
+      sideUsed.add(bestCand.side);
+      portalOwnerIds.add(bestCand.hub.id);
+      highwayPolylines.push(portalPts);
+      const portalCrossings = portalStamped.crossings;
 
-      // Ensure a dry walkable asphalt landing right at the edge portal so vignette mount + pruning stay solid
-      const portalLandH = Math.max(roadHeight ?? 0.16, 0.16);
+      // Ensure a dry walkable asphalt landing right at the edge portal without paving water/cliff
       for (let dz = -1; dz <= 1; dz++) {
         for (let dx = -1; dx <= 1; dx++) {
           const ptx = clamp(bestCand.tx + dx, 2, gridSize - 3);
           const ptz = clamp(bestCand.tz + dz, 2, gridSize - 3);
           if (isInsideSpawnBuildZone(ptx, ptz, spawns)) continue;
           const pIdx = ptz * gridSize + ptx;
+          const curB = biomes[pIdx];
+          if (curB === BIOME.WATER || curB === BIOME.SEEP || curB === BIOME.CLIFF || curB === BIOME.CONCRETE) continue;
           biomes[pIdx] = BIOME.ASPHALT;
           heights[pIdx] = Math.max(heights[pIdx], portalLandH);
           walkGrid[pIdx] = 1;
@@ -959,12 +1008,13 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         rawTrack && rawTrack.length >= 2
           ? simplifyPolyline(rawTrack)
           : [[nearestHub.tx, nearestHub.tz] as [number, number], [resPlace.tx, resPlace.tz] as [number, number]];
-      const trackCrossings = inspectAndPaintRoad(trackPts, {
+      const trackStamped = inspectAndPaintRoad(trackPts, {
+        linkClass: 'track',
         allowBridges: false,
         allowTunnels: false,
         paintAsphalt: false,
       });
-      addLink(worldGraph, 'track', nearestHub.id, resPlace.id, trackPts, trackCrossings, 'intact');
+      addLink(worldGraph, 'track', nearestHub.id, resPlace.id, trackPts, trackStamped.crossings, 'intact');
     }
   }
 

@@ -8,7 +8,6 @@ import {
   LEGACY_GEN_SIZE,
   DEFAULT_ROAD_GRID_LINES,
   distToSegment,
-  paintDisk,
   isInsideSpawnBuildZone,
   type TilePoint,
   type SpawnPoint,
@@ -30,7 +29,8 @@ export function paintAsphaltPolyline(
   walkGrid: Uint8Array,
   buildGrid: Uint8Array,
   targetHeight: HeightOrSampler = null,
-  gridSize = MAP_SIZE
+  gridSize = MAP_SIZE,
+  skipObstacles = false
 ): void {
   for (let p = 0; p < points.length - 1; p++) {
     const [ax, az] = points[p];
@@ -45,6 +45,30 @@ export function paintAsphaltPolyline(
         const d = distToSegment(tx, tz, ax, az, bx, bz);
         if (d <= halfWidth) {
           const idx = tz * gridSize + tx;
+          if (skipObstacles) {
+            const cur = biomes[idx];
+            if (
+              cur === BIOME.WATER ||
+              cur === BIOME.SEEP ||
+              cur === BIOME.CLIFF ||
+              cur === BIOME.FORD ||
+              cur === BIOME.RAMP ||
+              cur === BIOME.CONCRETE ||
+              cur === BIOME.MARSH
+            ) {
+              continue;
+            }
+            const isWet = (wx: number, wz: number): boolean => {
+              if (wx < 0 || wx >= gridSize || wz < 0 || wz >= gridSize) return false;
+              const wb = biomes[wz * gridSize + wx];
+              return wb === BIOME.WATER || wb === BIOME.SEEP;
+            };
+            const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
+            const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
+            const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
+            const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
+            if ((wetN && wetS) || (wetE && wetW)) continue;
+          }
           biomes[idx] = BIOME.ASPHALT;
           if (targetHeight !== null) {
             if (typeof targetHeight === 'function') {
@@ -133,7 +157,8 @@ export function paintRingRoad(
   walkGrid: Uint8Array,
   buildGrid: Uint8Array,
   targetHeight: number | null = 0.14,
-  gridSize = MAP_SIZE
+  gridSize = MAP_SIZE,
+  skipObstacles = false
 ): void {
   const pts: Array<[number, number]> = [];
   for (let i = 0; i <= segments; i++) {
@@ -143,7 +168,7 @@ export function paintRingRoad(
       clamp(Math.round(cz + Math.sin(a) * radius), 5, gridSize - 6),
     ]);
   }
-  paintAsphaltPolyline(pts, halfWidth, biomes, heights, walkGrid, buildGrid, targetHeight, gridSize);
+  paintAsphaltPolyline(pts, halfWidth, biomes, heights, walkGrid, buildGrid, targetHeight, gridSize, skipObstacles);
 }
 
 export function paintSpawnSpokesAndRing(
@@ -155,17 +180,35 @@ export function paintSpawnSpokesAndRing(
   buildGrid: Uint8Array,
   targetHeight: number | null = 0.14,
   centerRadius = 2.4,
-  gridSize = MAP_SIZE
+  gridSize = MAP_SIZE,
+  skipObstacles = false
 ): void {
   const cx = gridSize * 0.5;
   const cz = gridSize * 0.5;
   if (centerRadius > 0) {
-    paintDisk(biomes, cx, cz, centerRadius, BIOME.ASPHALT, gridSize);
-    if (targetHeight !== null) {
-      paintDisk(heights, cx, cz, centerRadius, targetHeight, gridSize);
+    const cMinX = Math.max(0, Math.floor(cx - centerRadius));
+    const cMaxX = Math.min(gridSize - 1, Math.ceil(cx + centerRadius));
+    const cMinZ = Math.max(0, Math.floor(cz - centerRadius));
+    const cMaxZ = Math.min(gridSize - 1, Math.ceil(cz + centerRadius));
+    for (let tz = cMinZ; tz <= cMaxZ; tz++) {
+      for (let tx = cMinX; tx <= cMaxX; tx++) {
+        if ((tx - cx) ** 2 + (tz - cz) ** 2 > centerRadius * centerRadius) continue;
+        const idx = tz * gridSize + tx;
+        if (
+          skipObstacles &&
+          (biomes[idx] === BIOME.WATER ||
+            biomes[idx] === BIOME.SEEP ||
+            biomes[idx] === BIOME.CLIFF ||
+            biomes[idx] === BIOME.FORD)
+        ) {
+          continue;
+        }
+        biomes[idx] = BIOME.ASPHALT;
+        if (targetHeight !== null) heights[idx] = targetHeight;
+        walkGrid[idx] = 1;
+        buildGrid[idx] = 1;
+      }
     }
-    paintDisk(walkGrid, cx, cz, centerRadius, 1, gridSize);
-    paintDisk(buildGrid, cx, cz, centerRadius, 1, gridSize);
   }
   // Radial spokes from every spawn to center
   for (let i = 0; i < spawns.length; i++) {
@@ -181,7 +224,8 @@ export function paintSpawnSpokesAndRing(
       walkGrid,
       buildGrid,
       targetHeight,
-      gridSize
+      gridSize,
+      skipObstacles
     );
   }
   // Cyclic perimeter ring connecting spawns in angular order
@@ -201,7 +245,8 @@ export function paintSpawnSpokesAndRing(
         walkGrid,
         buildGrid,
         targetHeight,
-        gridSize
+        gridSize,
+        skipObstacles
       );
     }
   }
@@ -604,7 +649,7 @@ export function buildMapBridges(
     specs.push(
       [sc(25), sc(45), sc(45), sc(25), 1.5 * scale],
       [sc(98), sc(118), sc(118), sc(98), 1.5 * scale],
-      [sc(44), sc(80), sc(58), sc(66), 1.5 * scale],
+      [sc(43), sc(81), sc(62), sc(62), 1.5 * scale],
       [sc(82), sc(102), sc(102), sc(82), 1.5 * scale],
       [sc(53), sc(91), sc(64), sc(80), 1.5 * scale],
       [sc(80), sc(64), sc(91), sc(53), 1.5 * scale]
@@ -661,9 +706,11 @@ export function buildMapBridges(
   // Merge validated highway water-crossings (autoBridges), deduplicating against explicit specs
   if (Array.isArray(extraHints.autoBridges) && extraHints.autoBridges.length > 0) {
     for (const ab of extraHints.autoBridges) {
-      const mx = (ab[0] + ab[2]) * 0.5;
-      const mz = (ab[1] + ab[3]) * 0.5;
-      const dup = specs.some(([ex0, ez0, ex1, ez1]) => Math.hypot((ex0 + ex1) * 0.5 - mx, (ez0 + ez1) * 0.5 - mz) < 12);
+      const dup = specs.some(
+        ([ex0, ez0, ex1, ez1]) =>
+          distToSegment(ab[0], ab[1], ex0, ez0, ex1, ez1) <= 2.5 &&
+          distToSegment(ab[2], ab[3], ex0, ez0, ex1, ez1) <= 2.5
+      );
       if (!dup) specs.push(ab);
     }
   }

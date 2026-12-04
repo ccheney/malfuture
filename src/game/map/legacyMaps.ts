@@ -508,8 +508,8 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     }
 
     // Broad outer armor ring road + spokes
-    paintRingRoad(GC, GC, 48, 1.15, 24, biomes, heights, walkGrid, buildGrid, null, GS);
-    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS);
+    paintRingRoad(GC, GC, 48, 1.15, 24, biomes, heights, walkGrid, buildGrid, null, GS, true);
+    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS, true);
 
     for (let i = 0; i < 6; i++) {
       const rad = (i * 60 * Math.PI) / 180;

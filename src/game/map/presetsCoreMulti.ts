@@ -128,8 +128,8 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     }
 
     // Crisp 2-tile tri-axis highways crossing the central nexus + hexagonal inner bypass ring
-    paintRingRoad(GC, GC, 24, 1.05, 6, biomes, heights, walkGrid, buildGrid, 0.24, GS);
-    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, 0.24, 0, GS);
+    paintRingRoad(GC, GC, 24, 1.05, 6, biomes, heights, walkGrid, buildGrid, 0.24, GS, true);
+    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, 0.24, 0, GS, true);
 
     for (const deg of [75, 195, 315]) {
       const rad = (deg * Math.PI) / 180;
@@ -193,7 +193,7 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     // Elevated 2-tile causeway bridges spanning all 3 estuary branches + compact central hub
     paintRingRoad(GC, GC, 22, 1.3, 18, biomes, heights, walkGrid, buildGrid, 0.26, GS);
     paintRingRoad(GC, GC, 46, 1.3, 24, biomes, heights, walkGrid, buildGrid, 0.26, GS);
-    paintSpawnSpokesAndRing(spawns, 1.3, biomes, heights, walkGrid, buildGrid, 0.26, 2.4, GS);
+    paintSpawnSpokesAndRing(spawns, 1.3, biomes, heights, walkGrid, buildGrid, 0.26, 2.4, GS, true);
 
     for (const deg of [30, 150, 270]) {
       const rad = (deg * Math.PI) / 180;
@@ -328,7 +328,7 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
       0.14,
       GS
     );
-    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.5, GS);
+    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.5, GS, true);
 
     seepNodes.push(
       { tx: 57, tz: 57, variant: 2 },

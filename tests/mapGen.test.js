@@ -1451,3 +1451,66 @@ test('worldGraph adds resource places with non-paving tracks, 2-4 edge portals, 
     }
   }
 });
+
+test('crossings.ts remains pure and a water run straddling a polyline vertex gets a bridge (#40)', async () => {
+  const crossingsPath = path.resolve(process.cwd(), 'src/game/map/crossings.ts');
+  const src = fs.readFileSync(crossingsPath, 'utf8');
+  assert.equal(/\bfrom\s+['"][^'"]*(?:engine|ui|ai)\b/.test(src), false, 'crossings.ts must not import engine/ui/ai');
+  assert.equal(/\b(?:Math\.random|Date\.now|window|document)\b/.test(src), false, 'crossings.ts must remain pure');
+
+  const { inspectPolylineAndStampCrossings } = await import('../src/game/map/crossings.js');
+  const size = 64;
+  const biomes = new Uint8Array(size * size);
+  const heights = new Float32Array(size * size).fill(0.2);
+  const walkGrid = new Uint8Array(size * size).fill(1);
+  const buildGrid = new Uint8Array(size * size).fill(1);
+  const moisture = new Float32Array(size * size).fill(0.2);
+
+  // Paint an 8-tile-wide vertical river at x = 28..35
+  for (let z = 0; z < size; z++) {
+    for (let x = 28; x <= 35; x++) {
+      const idx = z * size + x;
+      biomes[idx] = BIOME.WATER;
+      heights[idx] = -0.8;
+      walkGrid[idx] = 0;
+      buildGrid[idx] = 0;
+    }
+  }
+
+  // Polyline with a vertex at (32, 32) directly in the middle of the water run!
+  const pts = [
+    [16, 32],
+    [32, 32],
+    [48, 32],
+  ];
+  const autoBridges = [];
+  const tunnels = [];
+  const result = inspectPolylineAndStampCrossings({
+    pts,
+    linkClass: 'highway',
+    allowBridges: true,
+    allowTunnels: true,
+    paintAsphalt: true,
+    halfWidth: 1.45,
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    moisture,
+    spawns: [{ tx: 8, tz: 8 }],
+    roadHeight: null,
+    gridSize: size,
+    seenBridgeMidpoints: [],
+    seenTunnelMidpoints: [],
+    autoBridges,
+    tunnels,
+  });
+
+  assert.equal(result.rejected, false, 'Polyline crossing water across vertex must not be rejected');
+  assert.equal(autoBridges.length, 1, 'Water run straddling a polyline vertex must produce 1 bridge');
+  assert.equal(result.crossings.length, 1, 'Expected 1 bridge crossing record');
+  assert.equal(result.crossings[0].kind, 'bridge');
+  assert.ok(result.crossings[0].a[0] <= 27 && result.crossings[0].b[0] >= 36, 'Bridge must anchor on both dry banks');
+  assert.equal(biomes[32 * size + 32], BIOME.ASPHALT, 'Bridge deck at mid-river vertex must be walkable asphalt');
+  assert.equal(walkGrid[32 * size + 32], 1);
+});

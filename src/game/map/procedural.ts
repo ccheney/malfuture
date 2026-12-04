@@ -565,11 +565,35 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const spokeHalfW = waterLevel === 'dry' ? 1.25 : 1.45;
   let procGridLines = [];
   if (roadTopology === 'radial_hub') {
-    paintSpawnSpokesAndRing(spawns, spokeHalfW, biomes, heights, walkGrid, buildGrid, roadH, 2.4 * scale);
-    paintRingRoad(cx, cz, Math.round(rng.range(26, 36) * scale), 1.2, 28, biomes, heights, walkGrid, buildGrid, roadH);
+    paintSpawnSpokesAndRing(
+      spawns,
+      spokeHalfW,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      roadH,
+      2.4 * scale,
+      MAP_SIZE,
+      true
+    );
+    paintRingRoad(
+      cx,
+      cz,
+      Math.round(rng.range(26, 36) * scale),
+      1.2,
+      28,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      roadH,
+      MAP_SIZE,
+      true
+    );
     procGridLines = theme === 'megacity' ? [44, 148] : [];
   } else if (roadTopology === 'orthogonal_grid') {
-    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, roadH, 0);
+    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, roadH, 0, MAP_SIZE, true);
     procGridLines = theme === 'megacity' ? [34, 68, 124, 158] : [40, 96, 152];
   } else if (roadTopology === 'twin_highways') {
     const hwOff = rng.range(18, 28) * scale;
@@ -590,7 +614,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         heights,
         walkGrid,
         buildGrid,
-        roadH
+        roadH,
+        MAP_SIZE,
+        true
       );
     }
     paintAsphaltPolyline(
@@ -603,7 +629,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
       heights,
       walkGrid,
       buildGrid,
-      roadH
+      roadH,
+      MAP_SIZE,
+      true
     );
     if (spawns[1])
       paintAsphaltPolyline(
@@ -616,12 +644,27 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         heights,
         walkGrid,
         buildGrid,
-        roadH
+        roadH,
+        MAP_SIZE,
+        true
       );
     procGridLines = theme === 'megacity' ? [56, 136] : [];
   } else {
     // beltway_loop
-    paintRingRoad(cx, cz, Math.round(rng.range(38, 48) * scale), 1.35, 32, biomes, heights, walkGrid, buildGrid, roadH);
+    paintRingRoad(
+      cx,
+      cz,
+      Math.round(rng.range(38, 48) * scale),
+      1.35,
+      32,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      roadH,
+      MAP_SIZE,
+      true
+    );
     for (const s of spawns) {
       const ang = Math.atan2(s.tz - cz, s.tx - cx);
       const joinX = Math.round(cx + Math.cos(ang) * 42 * scale);
@@ -636,7 +679,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         heights,
         walkGrid,
         buildGrid,
-        roadH
+        roadH,
+        MAP_SIZE,
+        true
       );
     }
     procGridLines = theme === 'megacity' ? [30, 96, 162] : [];
@@ -706,6 +751,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     heights,
     walkGrid,
     buildGrid,
+    moisture,
     spawns,
     districts: urbanDistricts,
     seepNodes,
@@ -743,7 +789,17 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     ensureCrystalPocketWalkable(node.tx, node.tz, 4.2 * scale, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
   }
 
-  ensureMapConnectivity({ spawns, biomes, walkGrid, buildGrid, heights, size: MAP_SIZE });
+  ensureMapConnectivity({
+    spawns,
+    biomes,
+    walkGrid,
+    buildGrid,
+    heights,
+    moisture,
+    size: MAP_SIZE,
+    autoBridges: highwayPlan.autoBridges,
+    tunnels: highwayPlan.tunnels,
+  });
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
   pruneDeadEndRoadStubs(biomes, walkGrid, MAP_SIZE);
 

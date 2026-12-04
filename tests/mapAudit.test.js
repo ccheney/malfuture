@@ -147,6 +147,11 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
       false,
       `${preset.id}: expected settlement loop when >=3 settlements (#39)`
     );
+    assert.equal(
+      report.asphaltOnWaterNoStructure,
+      0,
+      `${preset.id}: expected 0 bare asphalt tiles on water without structure (#40)`
+    );
   }
 
   const summary = summarizeReports('presets-21', reports);
@@ -209,6 +214,11 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
       report.threePlusSettlementsNoLoop,
       false,
       `procedural(${cfg.seed}): expected settlement loop when >=3 settlements (#39)`
+    );
+    assert.equal(
+      report.asphaltOnWaterNoStructure,
+      0,
+      `procedural(${cfg.seed}): expected 0 bare asphalt tiles on water without structure (#40)`
     );
   }
 

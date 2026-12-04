@@ -120,9 +120,9 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
         GS
       );
     }
-    paintRingRoad(GC, GC, 46, 1.05, 28, biomes, heights, walkGrid, buildGrid, 0.52, GS);
-    paintRingRoad(GC, GC, 24, 1.0, 20, biomes, heights, walkGrid, buildGrid, 0.25, GS);
-    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS);
+    paintRingRoad(GC, GC, 46, 1.05, 28, biomes, heights, walkGrid, buildGrid, 0.52, GS, true);
+    paintRingRoad(GC, GC, 24, 1.0, 20, biomes, heights, walkGrid, buildGrid, 0.25, GS, true);
+    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS, true);
 
     // Starfire Vitrix pockets (variant: 3) along the dreadnought spine + Voltaic outer fields
     seepNodes.push(
@@ -529,7 +529,14 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       { tx: 48, tz: GC },
       { tx: 95, tz: GC }
     );
-    expansionHints.explicitBridges = bridgeRows.map((bz) => [56, bz - 0.5, 87, bz - 0.5, 1.6]);
+    expansionHints.explicitBridges = [
+      ...bridgeRows.map((bz): [number, number, number, number, number] => [56, bz - 0.5, 87, bz - 0.5, 1.6]),
+      ...islandSpecs.map((isl): [number, number, number, number, number] => {
+        const ax = Math.min(isl.shoreX, isl.cx);
+        const bx = Math.max(isl.shoreX, isl.cx);
+        return [ax, isl.cz, bx, isl.cz, 1.5];
+      }),
+    ];
     expansionHints.explicitVaults = islandSpecs.map((isl) => [isl.cx, isl.cz]);
     return true;
   }
