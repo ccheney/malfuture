@@ -57,6 +57,7 @@
 | **Music OST** | `assets/music/*.mp3`<br>`assets/music/stingers/*.mp3` | **75 + 8** | `49` ambient (incl. `24` beatless) + `23` battle + `3` cataclysm (`75` OST tracks, incl. `8` Phase 4 `#92` Suno `v6` theme-pack tracks) + `8` two-second Suno discovery stingers; pinned by `tests/assetsAndUi.test.js`. Commercial release of Suno compositions requires an active paid plan with downloads inside the monthly allotment. |
 | **Sound Effects (SFX)** | `assets/sfx/*.mp3` | **140** | Core ElevenLabs `eleven_text_to_sound_v3` cues + variations + Wave 1 (`11`) & Wave 2 SFX (`125` baseline) + Phase 4 (`#91`) `10` looping ambience beds (`amb_*.mp3`) & `5` environmental one-shots (`amb_oneshot_*.mp3`) generated with `eleven_text_to_sound_v2`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
 | **Faction Voice Lines** | `assets/sfx/voices/<faction>/*.mp3` | **190** | `32` tactical cues + `6` `_v2` takes × `5` factions (`ironbloom`, `glassbone`, `chitin`, `aurelia`, `rustborn`); pinned by `tests/assetsAndUi.test.js`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
+| **Signage Posters** | `assets/posters/poster_*.png` | **8** | Phase 5 (`#98`) `256×256` PNG poster tiles generated via Nano Banana (`gemini-3.1-flash-image`) and wired into `HtmlSignageAtlas` (HTML-in-Canvas + Canvas2D fallback); pinned by `tests/assetsAndUi.test.js`. |
 
 ---
 
@@ -124,6 +125,21 @@ Shared style block across all 8 theme tracks: `dark cyberpunk industrial sci-fi 
 | `bio-glade` (`c300b43d-e884-4d7b-b2be-a50adfc29c2b`) | `assets/music/stingers/discover-bio-glade.mp3` | Stinger (4.8s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, bio conservatory bell chord |
 | `tunnel-portal` (`99bf317c-04e6-4022-8721-0234cc65a3ec`) | `assets/music/stingers/discover-tunnel-portal.mp3` | Stinger (5.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, tunnel voltage chime |
 | `grid-substation` (`94fca948-ffb2-4a27-8d0b-a1226dc310b8`) | `assets/music/stingers/discover-grid-substation.mp3` | Stinger (5.6s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, substation voltage chime |
+
+## Phase 5 Signage Poster Art Provenance (`#98`, Nano Banana `gemini-3.1-flash-image`, 2026-12-04)
+
+Shared technical target: `256×256` PNG sprites in `assets/posters/` converted via `sips`, Moebius ligne-claire sci-fi graphic design aesthetic matching MALFUTURE palette, high-contrast ink linework & dark framing for crisp world-space neon overlay.
+
+| Poster ID | File Path | Signage Slot | Model / Date | Subject & Generation Prompt Summary |
+|---|---|---|---|---|
+| `ironbloom_corp` | `assets/posters/poster_ironbloom_corp.png` | `wide_faction` (slot 2, default / Ironbloom) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | Industrial corporate propaganda poster for Ironbloom Forge Union: heavy geometric amber/orange monolith crane silhouette, bold orange-gold & charcoal industrial foundry poster composition. |
+| `glassbone_grid` | `assets/posters/poster_glassbone_grid.png` | `sq_monument` (slot 8, + `wide_faction` Glassbone) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | High-tech stealth corporate ad for Glassbone Prism Corp: sleek faceted stealth obsidian prism & cyan laser optical grid lines on deep navy void. |
+| `chitin_covenant` | `assets/posters/poster_chitin_covenant.png` | `wide_synth` (slot 3, + `wide_faction` Chitin) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | Bioluminescent bio-synth billboard poster for Chitin Covenant: chitinous carapace spire emblem glowing emerald-green and violet-magenta with symbiotic spores. |
+| `vitrix_hazard` | `assets/posters/poster_vitrix_hazard.png` | `sq_hazard` (slot 10) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | High-voltage industrial Vitrix hazard placard: geometric radiation/crystal warning triangle, diagonal yellow-black hazard chevrons, scorching crimson/amber reactor glow. |
+| `noodle_bazaar` | `assets/posters/poster_noodle_bazaar.png` | `sq_bazaar` (slot 11) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | Neo-Tokyo cyberpunk night-market noodle stall poster: steaming ramen bowl icon framed in hot magenta & warm amber neon tubes on dark midnight slate. |
+| `salvage_depot` | `assets/posters/poster_salvage_depot.png` | `wide_fuel` (slot 29) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | Frontier scrapyard salvage & refueling depot sign art: silhouette gantry crane hook over stacked steel drums and synth-diesel tanks in rust-orange and cyan. |
+| `maglev_ringline` | `assets/posters/poster_maglev_ringline.png` | `wide_highway` (slot 16) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | Brutalist metro transit authority poster: stylized maglev ring-line loop diagram, directional arrows, and sleek streamlined monorail nose in electric cyan & gold. |
+| `blackout_sector` | `assets/posters/poster_blackout_sector.png` | `wide_portal` (slot 19) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | Dark industrial perimeter sector alert poster: fractured blast-gate aperture lit by cold violet arc discharges and crimson perimeter beacons against storm sky. |
 
 ---
 

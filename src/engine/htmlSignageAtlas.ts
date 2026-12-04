@@ -93,6 +93,73 @@ export interface SignageState {
   zonePowerLost?: boolean;
 }
 
+export interface SignagePosterMeta {
+  id: string;
+  url: string;
+  slotId: string;
+  slotIndex: number;
+  subject: string;
+}
+
+export const SIGNAGE_POSTERS: readonly SignagePosterMeta[] = [
+  {
+    id: 'ironbloom_corp',
+    url: './assets/posters/poster_ironbloom_corp.png',
+    slotId: 'wide_faction',
+    slotIndex: 2,
+    subject: 'Ironbloom heavy industry foundry & orbital forge union',
+  },
+  {
+    id: 'glassbone_grid',
+    url: './assets/posters/poster_glassbone_grid.png',
+    slotId: 'sq_monument',
+    slotIndex: 8,
+    subject: 'Glassbone stealth prism security lattice showcase',
+  },
+  {
+    id: 'chitin_covenant',
+    url: './assets/posters/poster_chitin_covenant.png',
+    slotId: 'wide_synth',
+    slotIndex: 3,
+    subject: 'Chitin Covenant bioluminescent bio-synthesis emblem',
+  },
+  {
+    id: 'vitrix_hazard',
+    url: './assets/posters/poster_vitrix_hazard.png',
+    slotId: 'sq_hazard',
+    slotIndex: 10,
+    subject: 'High-voltage Vitrix refinery reactor hazard placard',
+  },
+  {
+    id: 'noodle_bazaar',
+    url: './assets/posters/poster_noodle_bazaar.png',
+    slotId: 'sq_bazaar',
+    slotIndex: 11,
+    subject: 'Night-market synth-noodle cyber bazaar neon sign',
+  },
+  {
+    id: 'salvage_depot',
+    url: './assets/posters/poster_salvage_depot.png',
+    slotId: 'wide_fuel',
+    slotIndex: 29,
+    subject: 'Scrapyard alloy crane & refueling gantry depot poster',
+  },
+  {
+    id: 'maglev_ringline',
+    url: './assets/posters/poster_maglev_ringline.png',
+    slotId: 'wide_highway',
+    slotIndex: 16,
+    subject: 'Maglev transit ringline & arterial expressway corridor map',
+  },
+  {
+    id: 'blackout_sector',
+    url: './assets/posters/poster_blackout_sector.png',
+    slotId: 'wide_portal',
+    slotIndex: 19,
+    subject: 'Blackout frontier perimeter storm lockdown advisory',
+  },
+];
+
 export interface SignageTileDescriptor {
   kicker: string;
   title: string;
@@ -101,6 +168,7 @@ export interface SignageTileDescriptor {
   accent: string;
   alert: boolean;
   ion: boolean;
+  posterUrl?: string;
   svgKind?: SignageSvgKind | null;
   svgRatio?: number;
   svgValues?: number[];
@@ -110,6 +178,7 @@ export interface SignageTileDescriptor {
 
 interface SignageTileRefs {
   el: HTMLDivElement;
+  posterImg?: HTMLImageElement | null;
   kicker: HTMLDivElement;
   title: HTMLDivElement;
   sub: HTMLDivElement;
@@ -640,11 +709,37 @@ function injectAtlasStylesOnce(): void {
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    #world-signage-atlas .sg-tile > .sg-poster {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.34;
+      pointer-events: none;
+      z-index: 0;
+      display: none;
+    }
+    #world-signage-atlas .sg-tile.has-poster::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+      background: linear-gradient(135deg, rgba(6, 10, 20, 0.72), rgba(6, 10, 20, 0.44));
+    }
+    #world-signage-atlas .sg-tile > .sg-kicker,
+    #world-signage-atlas .sg-tile > .sg-title,
+    #world-signage-atlas .sg-tile > .sg-sub {
+      position: relative;
+      z-index: 2;
+    }
     #world-signage-atlas .sg-tile::after {
       content: '';
       position: absolute;
       inset: 0;
       pointer-events: none;
+      z-index: 2;
       background: repeating-linear-gradient(
         to bottom,
         rgba(255, 255, 255, 0.04) 0px,
@@ -690,6 +785,7 @@ function injectAtlasStylesOnce(): void {
       right: 18px;
       bottom: 16px;
       pointer-events: none;
+      z-index: 2;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -699,10 +795,11 @@ function injectAtlasStylesOnce(): void {
       right: 20px;
       bottom: 18px;
       height: 34px;
+      pointer-events: none;
+      z-index: 2;
       display: flex;
       align-items: flex-end;
       gap: 4px;
-      pointer-events: none;
     }
     #world-signage-atlas .sg-eq-bar {
       width: 10px;
@@ -827,6 +924,8 @@ export class HtmlSignageAtlas {
   private _fallbackCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   private _scratchCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _scratchCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  private _posterImages: Map<string, HTMLImageElement | null>;
+  private _slotPosterUrls: string[];
 
   constructor(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | null = null) {
     this.gl = gl;
@@ -877,6 +976,8 @@ export class HtmlSignageAtlas {
     this._fallbackCtx = null;
     this._scratchCanvas = null;
     this._scratchCtx = null;
+    this._posterImages = new Map();
+    this._slotPosterUrls = new Array<string>(SIGNAGE_SLOTS.length).fill('');
 
     this._initBackend();
   }
@@ -1041,6 +1142,24 @@ export class HtmlSignageAtlas {
           el.style.height = `${slot.h}px`;
           this._elToSlotIdx.set(el, slotIdx);
 
+          const posterImg = document.createElement('img');
+          posterImg.className = 'sg-poster';
+          posterImg.alt = '';
+          posterImg.decoding = 'async';
+          posterImg.addEventListener('load', () => {
+            this.slotSignatures[slotIdx] = '';
+            this._pendingDirtySlots.add(slotIdx);
+            this._dirty = true;
+            if (!this._paintPending && typeof this.canvas?.requestPaint === 'function') {
+              this._paintPending = true;
+              try {
+                this.canvas.requestPaint();
+              } catch {
+                this._paintPending = false;
+              }
+            }
+          });
+
           const kicker = document.createElement('div');
           kicker.className = 'sg-kicker';
           const title = document.createElement('div');
@@ -1048,6 +1167,7 @@ export class HtmlSignageAtlas {
           const sub = document.createElement('div');
           sub.className = 'sg-sub';
 
+          el.appendChild(posterImg);
           el.appendChild(kicker);
           el.appendChild(title);
           el.appendChild(sub);
@@ -1080,7 +1200,7 @@ export class HtmlSignageAtlas {
           }
 
           root.appendChild(el);
-          return { el, kicker, title, sub, svgWrap, svgPrimary, svgSecondary, svgBars };
+          return { el, posterImg, kicker, title, sub, svgWrap, svgPrimary, svgSecondary, svgBars };
         });
 
         canvas.appendChild(root);
@@ -1384,12 +1504,47 @@ export class HtmlSignageAtlas {
     }
   }
 
+  private _getOrLoadPosterImage(url: string, slotIdx: number): HTMLImageElement | null {
+    this._slotPosterUrls[slotIdx] = url;
+    if (this._posterImages.has(url)) {
+      return this._posterImages.get(url) ?? null;
+    }
+    if (typeof Image === 'undefined') {
+      this._posterImages.set(url, null);
+      return null;
+    }
+    try {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        for (let i = 0; i < this._slotPosterUrls.length; i++) {
+          if (this._slotPosterUrls[i] === url) {
+            this.slotSignatures[i] = '';
+          }
+        }
+        this._dirty = true;
+      };
+      img.onerror = () => {
+        this._posterImages.set(url, null);
+      };
+      img.src = url;
+      this._posterImages.set(url, img);
+      return img;
+    } catch {
+      this._posterImages.set(url, null);
+      return null;
+    }
+  }
+
   private _computeSlotSignature(slotIdx: number, d: SignageTileDescriptor): string {
     const svgPart = d.svgKind
       ? `|${d.svgKind}:${Math.round((d.svgRatio ?? 0) * 100)}:${(d.svgValues || []).slice(-6).join(',')}:${d.svgAlert ? 1 : 0}`
       : '';
+    const posterImg = d.posterUrl ? this._posterImages.get(d.posterUrl) : null;
+    const posterReady = posterImg && posterImg.complete && posterImg.naturalWidth > 0 ? 1 : 0;
+    const posterPart = d.posterUrl ? `|p:${d.posterUrl}:${posterReady}` : '';
     const animPart = d.animBucket !== undefined ? `|a:${d.animBucket}` : '';
-    return `${slotIdx}|${d.kicker}|${d.title}|${d.sub}|${d.border}|${d.accent}|${d.alert ? 1 : 0}|${d.ion ? 1 : 0}${svgPart}${animPart}`;
+    return `${slotIdx}|${d.kicker}|${d.title}|${d.sub}|${d.border}|${d.accent}|${d.alert ? 1 : 0}|${d.ion ? 1 : 0}${svgPart}${posterPart}${animPart}`;
   }
 
   _buildTileDescriptors(st: SignageState): SignageTileDescriptor[] {
@@ -1488,6 +1643,12 @@ export class HtmlSignageAtlas {
         accent: brand.accent,
         alert: false,
         ion,
+        posterUrl:
+          st.dominantFaction === 'glassbone'
+            ? './assets/posters/poster_glassbone_grid.png'
+            : st.dominantFaction === 'chitin'
+              ? './assets/posters/poster_chitin_covenant.png'
+              : './assets/posters/poster_ironbloom_corp.png',
       },
       {
         kicker: 'SYNTH BROADCAST // 88.4',
@@ -1497,6 +1658,7 @@ export class HtmlSignageAtlas {
         accent: '#3ce8ff',
         alert: acid && !ion,
         ion,
+        posterUrl: './assets/posters/poster_chitin_covenant.png',
       },
 
       // 4..7: Tall
@@ -1546,6 +1708,7 @@ export class HtmlSignageAtlas {
         accent: brand.primary,
         alert: false,
         ion,
+        posterUrl: './assets/posters/poster_glassbone_grid.png',
       },
       {
         kicker: 'DATA NODE',
@@ -1600,6 +1763,7 @@ export class HtmlSignageAtlas {
           acid ||
           (st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10),
         ion,
+        posterUrl: './assets/posters/poster_vitrix_hazard.png',
       },
       {
         kicker: 'BAZAAR',
@@ -1609,6 +1773,7 @@ export class HtmlSignageAtlas {
         accent: '#ffdf66',
         alert: false,
         ion,
+        posterUrl: './assets/posters/poster_noodle_bazaar.png',
       },
 
       // 12..15: Marquee
@@ -1670,6 +1835,7 @@ export class HtmlSignageAtlas {
         accent: '#ffd666',
         alert: reentry || (st.bridgesDestroyed ?? 0) > 0,
         ion,
+        posterUrl: './assets/posters/poster_maglev_ringline.png',
       },
       {
         kicker: 'HARBOR CONTROL // SEAPORT',
@@ -1697,6 +1863,7 @@ export class HtmlSignageAtlas {
         accent: '#3ce8ff',
         alert: reentry,
         ion,
+        posterUrl: './assets/posters/poster_blackout_sector.png',
       },
 
       // 20..22: Player Structure Telemetry w/ SVG Vector Gauges
@@ -1752,6 +1919,7 @@ export class HtmlSignageAtlas {
         accent: '#2eeeff',
         alert: false,
         ion,
+        posterUrl: './assets/posters/poster_salvage_depot.png',
       },
       {
         kicker: 'HIGHWAY TOLL GANTRY',
@@ -1802,7 +1970,23 @@ export class HtmlSignageAtlas {
       dirtyCount++;
 
       const isHeroPulse = d.animBucket !== undefined && d.animBucket % 2 === 1;
-      refs.el.className = `sg-tile sg-${slot.kind}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}${isHeroPulse ? ' is-hero-pulse' : ''}`;
+      const hasPoster = Boolean(d.posterUrl);
+      refs.el.className = `sg-tile sg-${slot.kind}${hasPoster ? ' has-poster' : ''}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}${isHeroPulse ? ' is-hero-pulse' : ''}`;
+      if (refs.posterImg) {
+        if (d.posterUrl) {
+          if (refs.posterImg.dataset.posterSrc !== d.posterUrl) {
+            refs.posterImg.dataset.posterSrc = d.posterUrl;
+            refs.posterImg.src = d.posterUrl;
+          }
+          refs.posterImg.style.display = 'block';
+        } else {
+          if (refs.posterImg.dataset.posterSrc) {
+            delete refs.posterImg.dataset.posterSrc;
+            refs.posterImg.removeAttribute('src');
+          }
+          refs.posterImg.style.display = 'none';
+        }
+      }
       refs.el.style.setProperty('--sg-border', d.border);
       refs.el.style.setProperty('--sg-accent', d.accent);
       if (d.animBucket !== undefined) {
@@ -1849,6 +2033,31 @@ export class HtmlSignageAtlas {
     // Background
     ctx.fillStyle = d.alert ? '#26080f' : d.ion ? '#170b2b' : '#091224';
     ctx.fillRect(s.x + 2, s.y + 2, s.w - 4, s.h - 4);
+
+    // #98: Optional Nano Banana 256x256 poster artwork behind text with dark contrast scrim
+    if (d.posterUrl) {
+      const posterImg = this._getOrLoadPosterImage(d.posterUrl, slotIdx);
+      if (posterImg && posterImg.complete && posterImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(s.x + 2, s.y + 2, s.w - 4, s.h - 4);
+        ctx.clip();
+        const dstW = s.w - 4;
+        const dstH = s.h - 4;
+        const imgAspect = posterImg.naturalWidth / Math.max(1, posterImg.naturalHeight);
+        const dstAspect = dstW / Math.max(1, dstH);
+        const drawW = imgAspect > dstAspect ? dstH * imgAspect : dstW;
+        const drawH = imgAspect > dstAspect ? dstH : dstW / Math.max(0.01, imgAspect);
+        const drawX = s.x + 2 + (dstW - drawW) * 0.5;
+        const drawY = s.y + 2 + (dstH - drawH) * 0.5;
+        ctx.globalAlpha = 0.34;
+        ctx.drawImage(posterImg, drawX, drawY, drawW, drawH);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(6, 10, 20, 0.54)';
+        ctx.fillRect(s.x + 2, s.y + 2, dstW, dstH);
+        ctx.restore();
+      }
+    }
 
     // Neon border
     ctx.strokeStyle = d.border;

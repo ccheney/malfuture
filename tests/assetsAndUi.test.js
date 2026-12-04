@@ -57,6 +57,7 @@ import { MinimapController } from '../src/ui/minimap.js';
 import { ExpansionHud, collectOwnedAnchors } from '../src/ui/expansionHud.js';
 import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
+import { SIGNAGE_POSTERS, HtmlSignageAtlas, extractSignageStateFromSim } from '../src/engine/htmlSignageAtlas.js';
 import { assertAllFinite } from './helpers.js';
 
 // 30 (Test #32). 75-Track OST Catalog (67 base + 8 Phase 4 Suno Theme Packs), 8 Discovery Stingers & Audio Asset Integrity
@@ -3561,4 +3562,80 @@ test('Wave 7 ground clutter and ambient movers (#75): passable, non-shadow, non-
     assert.equal(cp.blocksPath, false, `${cp.type} must have blocksPath === false`);
     assert.equal(cp.blockedTiles.length, 0, `${cp.type} must have empty blockedTiles`);
   }
+});
+
+test('Phase 5 signage poster art (#98): all 8 PNGs are 256x256 on disk and wired into HtmlSignageAtlas with safe headless fallback', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const expectedFiles = [
+    'assets/posters/poster_ironbloom_corp.png',
+    'assets/posters/poster_glassbone_grid.png',
+    'assets/posters/poster_chitin_covenant.png',
+    'assets/posters/poster_vitrix_hazard.png',
+    'assets/posters/poster_noodle_bazaar.png',
+    'assets/posters/poster_salvage_depot.png',
+    'assets/posters/poster_maglev_ringline.png',
+    'assets/posters/poster_blackout_sector.png',
+  ];
+
+  assert.equal(SIGNAGE_POSTERS.length, 8, 'SIGNAGE_POSTERS must list all 8 poster sprites');
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  for (const rel of expectedFiles) {
+    const abs = path.join(rootDir, rel);
+    assert.ok(fs.existsSync(abs), `Missing poster PNG on disk: ${rel}`);
+    const buf = fs.readFileSync(abs);
+    assert.ok(buf.length >= 24, `Poster PNG too small: ${rel}`);
+    assert.ok(buf.subarray(0, 8).equals(pngMagic), `Invalid PNG magic header for ${rel}`);
+    assert.equal(buf.subarray(12, 16).toString('ascii'), 'IHDR', `Expected IHDR chunk in ${rel}`);
+    assert.equal(buf.readUInt32BE(16), 256, `Poster width must be 256px for ${rel}`);
+    assert.equal(buf.readUInt32BE(20), 256, `Poster height must be 256px for ${rel}`);
+  }
+
+  const metaUrls = new Set(SIGNAGE_POSTERS.map((p) => p.url));
+  for (const rel of expectedFiles) {
+    assert.ok(metaUrls.has(`./${rel}`), `SIGNAGE_POSTERS must include ./${rel}`);
+  }
+
+  const mockGl = {
+    RGBA8: 0x8058,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    TEXTURE_2D: 0x0de1,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    LINEAR_MIPMAP_LINEAR: 0x2703,
+    LINEAR: 0x2601,
+    CLAMP_TO_EDGE: 0x812f,
+    createTexture: () => ({}),
+    bindTexture: () => {},
+    texParameteri: () => {},
+    texParameterf: () => {},
+    texImage2D: () => {},
+    texSubImage2D: () => {},
+    generateMipmap: () => {},
+    deleteTexture: () => {},
+    isContextLost: () => false,
+  };
+
+  const atlas = new HtmlSignageAtlas(mockGl, null);
+  assert.equal(atlas.useHtmlInCanvas, false, 'Headless Node without canvas must fall back cleanly');
+
+  const wiredUrls = new Set();
+  for (const faction of ['ironbloom', 'glassbone', 'chitin']) {
+    const state = { ...extractSignageStateFromSim(null, null, 1.0), dominantFaction: faction };
+    const descriptors = atlas._buildTileDescriptors(state);
+    assert.equal(descriptors.length, 32);
+    for (const d of descriptors) {
+      if (d.posterUrl) wiredUrls.add(d.posterUrl);
+    }
+    atlas.updateState(state);
+    atlas.update(null, null, 1.0, 200);
+  }
+
+  for (const rel of expectedFiles) {
+    assert.ok(wiredUrls.has(`./${rel}`), `Poster ./${rel} must be actively wired into signage descriptors`);
+  }
+  atlas.dispose();
 });
