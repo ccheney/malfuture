@@ -227,6 +227,8 @@ const MAX_EXP_PARTICLES = 2400;
  * than 220 spans (6 below that, which still fits), for every span the map may hold.
  */
 const CATENARY_VERT_BUDGET = CATENARY_LINK_CAP * 4 * 4;
+/** Track marker posts: two ribbons (8 vertices) each, for up to 256 posts. */
+const TRACK_MARKER_VERT_BUDGET = 256 * 8;
 
 function encodeExpansionObjectId(index: number): number {
   const slot = 1 + ((index + 170) % 254);
@@ -2703,8 +2705,9 @@ export class ExpansionRenderer {
         | undefined
     )?.trackMarkers;
     if (Array.isArray(trackMarkers)) {
+      const markerVertEnd = this._fxVertCount + TRACK_MARKER_VERT_BUDGET;
       for (let i = 0; i < trackMarkers.length; i++) {
-        if (this._fxVertCount + 12 >= 16200) break;
+        if (this._fxVertCount + 8 > markerVertEnd) break;
         const mk = trackMarkers[i];
         if (!mk || !inBounds(mk.x, mk.z, 2.0)) continue;
         if (!this._isExplored(sim, mk.x, mk.z)) continue;
