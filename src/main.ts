@@ -2028,7 +2028,8 @@ async function main(): Promise<void> {
       collapsibleChokes?: Array<unknown>;
     };
 
-    const rawResetCamera = opts.resetCameraAtStart !== undefined ? Boolean(opts.resetCameraAtStart) : Boolean(settings.resetCameraAtStart);
+    const rawResetCamera =
+      opts.resetCameraAtStart !== undefined ? Boolean(opts.resetCameraAtStart) : Boolean(settings.resetCameraAtStart);
     const effectiveSavedHeight =
       typeof opts.savedZoom === 'number' && Number.isFinite(opts.savedZoom)
         ? clamp(opts.savedZoom, camera.minHeight, camera.maxHeight)
@@ -2079,7 +2080,12 @@ async function main(): Promise<void> {
     });
     const shouldPlayIntro = introDecision.play && !opts.skipIntro;
     const isReducedMotionIntro =
-      !opts.skipIntro && !opts.startPaused && !opts.isReplay && !opts.isReconnect && !opts.isLoadedSave && introDecision.reason === 'reduced_motion';
+      !opts.skipIntro &&
+      !opts.startPaused &&
+      !opts.isReplay &&
+      !opts.isReconnect &&
+      !opts.isLoadedSave &&
+      introDecision.reason === 'reduced_motion';
 
     const mapDisplayName = mapGeo.name || MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : mapId);
     const themeLine = mapGeo.mapTheme?.brief || MAPS[mapId]?.subtitle || 'ORBITAL SECTOR DEPLOYMENT';

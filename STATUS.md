@@ -305,6 +305,25 @@ Shared style block across all 21 one-shot stingers (matching `#92`): `Eight-seco
     - `16..19` (`wide_highway..wide_portal`), `20..22` (`bldg_*` w/ SVG sparkline/ring/powerbar gauges), `23..28` (`hq_team_0..5`), `29..30` (`wide_fuel`, `wide_toll`): Identical words and matching gauge geometry; `31` (`wide_news`) truncates with CSS `text-overflow: ellipsis` on HTML vs horizontal `maxWidth` scaling on Canvas2D.
   - **Comparison Captures (`/tmp/phase5_html_check/`)**: `match_html.png`, `match_canvas2d.png`, `atlas_html.png`, `atlas_c2d.png`, `city_html.png`, `city_canvas2d.png`.
 
+### Living Maps Phase 6 — Intro Acceptance & PerfGovernor-0 Telemetry (#111)
+- **Acceptance Suite (`tests/matchIntro.test.js`, `5 / 5` PASS)**:
+  - **Final Intro Pose === Default Pose**: Fixed `48°` pitch (`CAMERA_PATH_FIXED_PITCH_DEG`), exact `(x, z, height)` termination on `defaultPose`, preserving `savedCameraHeight` when `resetCameraAtStart === false` and resetting to `CAMERA_DEFAULTS.defaultHeight` when `true`.
+  - **Zero Fog Exploration**: Full 10s intro (`601` 60 Hz samples on `blackout_megaplex` and `rustbasin`) leaves `sim.fog.grid` and `sim.fog.version` unchanged (`0` tiles explored) while keeping every waypoint strictly on the player's side and excluding enemy bases, `rule` kits, and hazards.
+  - **Instant Skip `< 100 ms`**: `MatchIntroSession.skip()` and `MatchIntroOverlay.skipImmediate()` unlock camera, HUD, and DOM synchronously in `< 1 ms` (`< 100 ms`), with `pointerdown`/`mousedown`/`click`/`wheel`/`keydown` listeners and replay/reconnect/saved-game/reduced-motion guards verified.
+  - **SP Clock Hold & MP Start Tick Sync**: Single-player `advanceHeldSimulation` holds `sim.tick === 0` during the 10s intro (`0` AI head start); multiplayer `intro_ready` + `intro_start` produces identical `startTick` (`0`) across host + 2 guests on both early skip-all (`reason: 'all_ready'`) and timeout fallback (`reason: 'timeout'`).
+  - **100% Start-Viewport Readability**: Verified across all `21` preset maps in `MAP_CATALOG` / `PRESET_MAP_THEMES` (`66+` total spawns): every spawn has a connected `worldGraph` road link exiting the 16:9 start viewport, a lit non-abandoned scenic site outside the Yard pad, and live skyline/street signage returned by `collectVisibleSignageQuads`.
+- **Headless Chrome PerfGovernor-0 Telemetry (`HeadlessChrome/158.0.0.0`, `1280×720`, `quality: 'high'`, `matchIntroMode: 'always'`, `perfGovernorEnabled: true`)**:
+  - **`blackout_megaplex` (seed `7541`)**:
+    - Duration: `9,789.1 ms`, `587` intro frames across `['curtain', 'highway', 'landmark', 'settle', 'unlock', 'complete']`, PerfGovernor locked at **level `0`** (`min: 0`, `max: 0`, `end: 0`).
+    - `renderMs`: **`100%` (`587 / 587`) `< 16.7 ms`** — median **`1.800 ms`**, p95 **`2.500 ms`**, max **`3.500 ms`**.
+    - `rAF` frame delta: **`95.91%` `<= 16.75 ms`** (60 Hz vsync at Chrome `0.1 ms` timer quantization; `84.67%` `< 16.70 ms`, `99.83%` `<= 17.50 ms`), median **`16.700 ms`**, p95 **`16.700 ms`**, max **`216.600 ms`** (single frame `idx: 0` during synchronous `startSkirmish` curtain warmup, `1.20 ms` `renderMs`), **`58.80 FPS`** avg (`60.00 FPS` steady).
+    - Intro invariants: **`0` tiles explored** (`fogStart: 1672`, `fogMaxDelta: 0`), `maxTickDuringIntro: 0`, **`0` console/page errors**, final camera `(48, 334, h=48)`.
+    - Live browser instant skip (`KeyboardEvent('keydown', { key: 'Space' })`): **`14.700 ms`** (`< 100 ms`), unlocking `is-match-intro` & hiding `#match-intro-overlay` immediately.
+  - **`rustbasin` (seed `104729`)**:
+    - Duration: `9,749.0 ms`, `585` intro frames, PerfGovernor locked at **level `0`** (`max: 0`), **`0` console/page errors**.
+    - `renderMs`: **`100%` (`585 / 585`) `< 16.7 ms`** — median **`1.900 ms`**, p95 **`2.600 ms`**, max **`3.700 ms`**.
+    - `rAF` frame delta: **`95.90%` `<= 16.75 ms`** (`71.79%` `< 16.70 ms`, `99.83%` `<= 20.00 ms`), median **`16.700 ms`**, p95 **`16.700 ms`**, max **`283.200 ms`** (frame `idx: 0` curtain warmup, `1.60 ms` `renderMs`), **`58.41 FPS`** avg (`60.03 FPS` steady).
+
 ---
 
 ## How to Run
