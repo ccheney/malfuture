@@ -66,6 +66,7 @@ import {
   type LobbyState,
   type MatchConfigInput,
   type MySlotPatch,
+  type NetIntroStartPayload,
   type NetMatchStartPayload,
   type NetSnapshot,
 } from './net/netSync.js';
@@ -93,6 +94,7 @@ import {
   DEFAULT_MATCH_INTRO_MODE,
   DEFAULT_RESET_CAMERA_AT_START,
   MatchIntroSession,
+  advanceHeldSimulation,
   loadIntroSettings,
   markMapVisited,
   normalizeMatchIntroMode,
@@ -1001,13 +1003,7 @@ async function main(): Promise<void> {
     activeIntro = null;
     cameraGlide = null;
     introArmed = false;
-    if (sessionPlaying) {
-      if (skipped) {
-        introSession.skip();
-      } else {
-        introSession.finish();
-      }
-    }
+    const sessionRes = sessionPlaying ? (skipped ? introSession.skip() : introSession.finish()) : null;
     if (intro) {
       applyCameraPathPose(camera, intro.defaultPose);
     } else if (introTargetPose) {
@@ -1056,6 +1052,9 @@ async function main(): Promise<void> {
       extIntro?.skip?.();
     } else {
       extIntro?.finish?.();
+    }
+    if (sessionRes?.shouldNotifyReady && netSession.isOnline()) {
+      netSession.notifyIntroReady({ startTick: sim?.tick ?? 0 });
     }
     return true;
   };
@@ -3367,6 +3366,32 @@ async function main(): Promise<void> {
     });
     setPaused(false);
     updateHudNetStatus();
+    if (!introSession.introPlaying && netSession.isOnline()) {
+      netSession.notifyIntroReady({ startTick: sim?.tick ?? 0 });
+    }
+  };
+  netSession.onIntroStart = ({ startTick }: NetIntroStartPayload) => {
+    accumulator = 0;
+    if (sim && sim.tick < startTick) {
+      sim.tick = startTick;
+      sim.time = startTick * SIM_DT;
+    }
+    const wasPlaying = introSession.introPlaying || Boolean(activeIntro);
+    introSession.applyNetIntroStart(startTick);
+    if (wasPlaying) {
+      if (activeIntro) {
+        finishMatchIntro(false);
+      } else {
+        introArmed = false;
+        cameraGlide = null;
+        document.body?.classList?.remove('intro-active');
+        document.body?.classList?.remove('is-match-intro');
+        if (introTargetPose) {
+          applyIntroTargetPose(introTargetPose);
+        }
+        (window as unknown as { __POSTFLESH_INTRO__?: { finish?: () => void } }).__POSTFLESH_INTRO__?.finish?.();
+      }
+    }
   };
 
   minimap = new MinimapController(minimapCanvas, {
@@ -5191,7 +5216,7 @@ async function main(): Promise<void> {
     metrics.camH = camera.height;
 
     const simT0 = performance.now();
-    if (sim && !uiState.paused && !sim.gameOver && !activeIntro?.holdSimulation) {
+    if (sim && !uiState.paused && !sim.gameOver) {
       if (replayManager.playback) {
         const stepped = replayManager.updatePlayback(rawDt, sim as unknown as ReplaySimLike);
         if (stepped.length > 0) {
@@ -5199,16 +5224,17 @@ async function main(): Promise<void> {
           dispatchAudioCues();
         }
         syncReplayBarUi();
+      } else if (introSession.simClockHeld || activeIntro?.holdSimulation) {
+        accumulator = 0;
       } else if (netSession.isGuest()) {
         sim.stepNetClient?.(rawDt);
         dispatchAudioCues();
       } else {
-        accumulator += rawDt * (netSession.isOnline() ? 1 : uiState.simSpeed || 1);
-        while (accumulator >= SIM_DT) {
-          sim.step(SIM_DT);
-          replayManager.advanceTick(sim.tick);
-          accumulator -= SIM_DT;
-        }
+        const simSpeed = netSession.isOnline() ? 1 : uiState.simSpeed || 1;
+        const stepped = advanceHeldSimulation(introSession, sim, accumulator, rawDt, SIM_DT, simSpeed, () =>
+          replayManager.advanceTick(sim!.tick)
+        );
+        accumulator = stepped.accumulator;
         const simWithShake = sim as unknown as { cameraShake?: number };
         if ((simWithShake.cameraShake ?? 0) > 0) {
           camera.addShake(simWithShake.cameraShake!);

@@ -49,6 +49,7 @@ export type { NetCommand, NetCommandName, NetSnapshot, SimulationLike };
 export const SNAPSHOT_INTERVAL_MS = 80; // ~12.5 Hz
 export const MAX_PLAYERS = 6;
 export const MAX_CHAT_HISTORY = 100;
+export const INTRO_SYNC_TIMEOUT_MS = 12_000;
 
 export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'move',
@@ -330,6 +331,13 @@ export interface NetMatchStartPayload {
   role: 'host' | 'guest';
 }
 
+export interface NetIntroStartPayload {
+  startTick: number;
+  reason: 'all_ready' | 'timeout';
+  readyPeers: string[];
+  timedOut: boolean;
+}
+
 export interface NetRoomLike {
   localPeerId?: string;
   roomCode?: string;
@@ -360,12 +368,14 @@ export interface NetRoomLike {
 export interface NetSessionOptions {
   mapgenVersion?: number;
   snapshotIntervalMs?: number;
+  introTimeoutMs?: number;
   callsign?: string;
   room?: NetRoomLike;
   roomOpts?: Record<string, unknown>;
   onLobbyState?: (state: LobbyState | null) => void;
   onChat?: (msg: NetChatMessage) => void;
   onMatchStart?: (payload: NetMatchStartPayload) => void;
+  onIntroStart?: (payload: NetIntroStartPayload) => void;
   onCommand?: (team: number, cmd: NetCommandName | string, payload: Record<string, unknown>, peerId: string) => void;
   onSnapshot?: (snap: NetSnapshot) => void;
   onPeerDisconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
@@ -491,9 +501,11 @@ function makeDefaultSlot(slotIndex: number, overrides: LobbySlotInput = {}): Lob
 export class NetSession {
   mapgenVersion: number;
   snapshotIntervalMs: number;
+  introTimeoutMs: number;
   onLobbyState: (state: LobbyState | null) => void;
   onChat: (msg: NetChatMessage) => void;
   onMatchStart: (payload: NetMatchStartPayload) => void;
+  onIntroStart: (payload: NetIntroStartPayload) => void;
   onCommand: (team: number, cmd: NetCommandName | string, payload: Record<string, unknown>, peerId: string) => void;
   onSnapshot: (snap: NetSnapshot) => void;
   onPeerDisconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
@@ -519,6 +531,13 @@ export class NetSession {
   _snapshotSeq: number;
   _lastAppliedNetSeq: number;
   _cmdSeq: number;
+  _introExpectedPeers: Set<string>;
+  _introReadyPeers: Set<string>;
+  _introStartAnnounced: boolean;
+  _introStartTick: number | null;
+  _introLocalReady: boolean;
+  _introPendingStartTick: number;
+  _introTimer: ReturnType<typeof setTimeout> | null;
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
@@ -527,11 +546,13 @@ export class NetSession {
         ? opts.mapgenVersion
         : MAPGEN_VERSION;
     this.snapshotIntervalMs = Math.max(20, Number(opts.snapshotIntervalMs) || SNAPSHOT_INTERVAL_MS);
+    this.introTimeoutMs = Math.max(10, Number(opts.introTimeoutMs) || INTRO_SYNC_TIMEOUT_MS);
 
     // Public callbacks
     this.onLobbyState = opts.onLobbyState || (() => {});
     this.onChat = opts.onChat || (() => {});
     this.onMatchStart = opts.onMatchStart || (() => {});
+    this.onIntroStart = opts.onIntroStart || (() => {});
     this.onCommand = opts.onCommand || (() => {});
     this.onSnapshot = opts.onSnapshot || (() => {});
     this.onPeerDisconnectedInGame = opts.onPeerDisconnectedInGame || (() => {});
@@ -563,6 +584,13 @@ export class NetSession {
     this._snapshotSeq = 0;
     this._lastAppliedNetSeq = 0;
     this._cmdSeq = 0;
+    this._introExpectedPeers = new Set();
+    this._introReadyPeers = new Set();
+    this._introStartAnnounced = false;
+    this._introStartTick = null;
+    this._introLocalReady = false;
+    this._introPendingStartTick = 0;
+    this._introTimer = null;
     this.stats = {
       snapshotsSent: 0,
       snapshotsReceived: 0,
@@ -784,6 +812,7 @@ export class NetSession {
    */
   leave(): void {
     const wasOnline = this.role !== 'offline';
+    this._resetIntroSync();
     if (typeof this.room.close === 'function') {
       this.room.close();
     }
@@ -1257,6 +1286,7 @@ export class NetSession {
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
+    this._beginHostIntroSync(activeSlots);
 
     const wirePayload = {
       t: 'match_start',
@@ -1280,6 +1310,116 @@ export class NetSession {
     this._emitStatus();
     this.onMatchStart(localPayload);
     return localPayload;
+  }
+
+  // =========================================================================
+  // Match Intro Sync (`intro_ready` / `intro_start` lobby transport only)
+  // =========================================================================
+
+  _clearIntroTimer(): void {
+    if (this._introTimer !== null) {
+      clearTimeout(this._introTimer);
+      this._introTimer = null;
+    }
+  }
+
+  _resetIntroSync(): void {
+    this._clearIntroTimer();
+    this._introExpectedPeers.clear();
+    this._introReadyPeers.clear();
+    this._introStartAnnounced = false;
+    this._introStartTick = null;
+    this._introLocalReady = false;
+    this._introPendingStartTick = 0;
+  }
+
+  _hostIntroPeerKey(): string {
+    return this.localPeerId || '__host__';
+  }
+
+  _beginHostIntroSync(activeSlots: ResolvedMatchSlot[]): void {
+    this._resetIntroSync();
+    this._introExpectedPeers.add(this._hostIntroPeerKey());
+    for (let i = 0; i < activeSlots.length; i++) {
+      const slot = activeSlots[i];
+      if (slot && slot.type === 'human' && slot.peerId) {
+        this._introExpectedPeers.add(slot.peerId);
+      }
+    }
+    this._introTimer = setTimeout(() => {
+      this._introTimer = null;
+      if (this.role === 'host' && this.inMatch && !this._introStartAnnounced) {
+        this._announceIntroStart('timeout', this._introPendingStartTick);
+      }
+    }, this.introTimeoutMs);
+    const maybeTimer = this._introTimer as { unref?: () => void } | null;
+    maybeTimer?.unref?.();
+  }
+
+  /**
+   * Notifies the session that the local peer finished or skipped the match intro.
+   * Unlocks local control immediately; host announces `intro_start` once all connected
+   * human peers are ready or when `introTimeoutMs` expires.
+   */
+  notifyIntroReady(opts: { startTick?: number } = {}): boolean {
+    if (!this.inMatch || this.role === 'offline') return false;
+    if (this.role === 'host') {
+      if (opts.startTick !== undefined && Number.isFinite(Number(opts.startTick))) {
+        this._introPendingStartTick = Math.max(0, Math.floor(Number(opts.startTick)));
+      }
+      if (!this._introLocalReady) {
+        this._introLocalReady = true;
+        this._introReadyPeers.add(this._hostIntroPeerKey());
+      }
+      this._maybeAnnounceIntroStart(this._introPendingStartTick);
+      return true;
+    }
+    if (this._introLocalReady) return true;
+    this._introLocalReady = true;
+    return this.room.sendToHost({
+      t: 'intro_ready',
+      peerId: this.localPeerId,
+    });
+  }
+
+  isIntroStarted(): boolean {
+    if (!this.isOnline()) return true;
+    return this._introStartAnnounced;
+  }
+
+  getAgreedStartTick(): number | null {
+    return this._introStartTick;
+  }
+
+  _maybeAnnounceIntroStart(startTick = this._introPendingStartTick): void {
+    if (this.role !== 'host' || !this.inMatch || this._introStartAnnounced) return;
+    for (const expectedId of this._introExpectedPeers) {
+      if (!this._introReadyPeers.has(expectedId)) return;
+    }
+    this._announceIntroStart('all_ready', startTick);
+  }
+
+  _announceIntroStart(reason: 'all_ready' | 'timeout', rawStartTick = 0): void {
+    if (this.role !== 'host' || !this.inMatch || this._introStartAnnounced) return;
+    this._clearIntroTimer();
+    const startTick = Math.max(0, Math.floor(Number(rawStartTick) || 0));
+    this._introStartAnnounced = true;
+    this._introStartTick = startTick;
+    const readyPeers = [...this._introReadyPeers];
+    const timedOut = reason === 'timeout';
+    this.room.broadcast({
+      t: 'intro_start',
+      startTick,
+      reason,
+      readyPeers,
+      timedOut,
+    });
+    this.onIntroStart({
+      startTick,
+      reason,
+      readyPeers,
+      timedOut,
+    });
   }
 
   // =========================================================================
@@ -1425,6 +1565,9 @@ export class NetSession {
       case 'cmd':
         this._handleGuestCommand(peerId, msg);
         break;
+      case 'intro_ready':
+        this._handleGuestIntroReady(peerId);
+        break;
       default:
         break;
     }
@@ -1554,6 +1697,13 @@ export class NetSession {
     this.onCommand(slotIndex, cmd as NetCommandName, payload, peerId);
   }
 
+  _handleGuestIntroReady(peerId: string): void {
+    if (!this.inMatch || this.role !== 'host') return;
+    if (!this._peerToSlot.has(peerId)) return;
+    this._introReadyPeers.add(peerId);
+    this._maybeAnnounceIntroStart(this._introPendingStartTick);
+  }
+
   _handleGuestDisconnected(peerId: string, _reason?: string): void {
     const slotIndex = this._peerToSlot.get(peerId);
     this._peerToSlot.delete(peerId);
@@ -1571,6 +1721,9 @@ export class NetSession {
       }
       this.postSystemChat(`${peerName} disconnected — AI Commander (Normal) took over Slot ${slotIndex + 1}.`);
       this.onPeerDisconnectedInGame(slotIndex, peerName, peerId);
+      this._introExpectedPeers.delete(peerId);
+      this._introReadyPeers.delete(peerId);
+      this._maybeAnnounceIntroStart(this._introPendingStartTick);
       return;
     }
 
@@ -1647,6 +1800,7 @@ export class NetSession {
         this.localTeam = myTeam >= 0 ? myTeam : 1;
         this.inMatch = true;
         this._lastAppliedNetSeq = 0;
+        this._resetIntroSync();
 
         const payload: NetMatchStartPayload = {
           mapgenVersion: this.mapgenVersion,
@@ -1659,6 +1813,23 @@ export class NetSession {
         };
         this._emitStatus();
         this.onMatchStart(payload);
+        break;
+      }
+
+      case 'intro_start': {
+        if (!this.inMatch || this._introStartAnnounced) return;
+        const startTick = Math.max(0, Math.floor(Number(msg.startTick) || 0));
+        const reason: 'all_ready' | 'timeout' = msg.reason === 'timeout' ? 'timeout' : 'all_ready';
+        const timedOut = Boolean(msg.timedOut ?? reason === 'timeout');
+        const readyPeers = Array.isArray(msg.readyPeers) ? msg.readyPeers.map(String) : [];
+        this._introStartAnnounced = true;
+        this._introStartTick = startTick;
+        this.onIntroStart({
+          startTick,
+          reason,
+          readyPeers,
+          timedOut,
+        });
         break;
       }
 

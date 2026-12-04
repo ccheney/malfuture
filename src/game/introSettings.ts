@@ -390,3 +390,35 @@ export class MatchIntroSession {
     this.unlockedAtMs = null;
   }
 }
+
+export interface AdvanceHeldSimulationResult {
+  steppedTicks: number;
+  accumulator: number;
+}
+
+/**
+ * Advances simulation at fixed `simDt` unless `introSession.simClockHeld` is active,
+ * holding single-player tick 0 until intro completion/skip so AI gets zero head start.
+ */
+export function advanceHeldSimulation(
+  introSession: Pick<MatchIntroSession, 'simClockHeld'>,
+  sim: { step: (dt: number) => void },
+  accumulator: number,
+  rawDt: number,
+  simDt: number,
+  simSpeed = 1,
+  onTickStepped?: () => void
+): AdvanceHeldSimulationResult {
+  if (introSession.simClockHeld) {
+    return { steppedTicks: 0, accumulator: 0 };
+  }
+  let nextAcc = accumulator + rawDt * simSpeed;
+  let steppedTicks = 0;
+  while (nextAcc >= simDt) {
+    sim.step(simDt);
+    onTickStepped?.();
+    nextAcc -= simDt;
+    steppedTicks++;
+  }
+  return { steppedTicks, accumulator: nextAcc };
+}
