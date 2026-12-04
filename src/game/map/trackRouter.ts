@@ -47,7 +47,7 @@ export interface TrackRoute {
 }
 
 /** Min-heap of numeric keys `cost * stride + cell`, so equal costs pop in cell-index order. */
-class KeyHeap {
+export class KeyHeap {
   private data: number[] = [];
   get size(): number {
     return this.data.length;

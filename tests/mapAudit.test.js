@@ -357,6 +357,26 @@ function assertPhase1Rows(key, report) {
   );
   assert.equal(report.selfLinks, 0, `${key}: expected no self links, got ${report.selfLinks}`);
   assert.equal(
+    report.linksSharingPath,
+    0,
+    `${key}: expected no two links to share a path, got ${report.linksSharingPath}`
+  );
+  assert.equal(
+    report.pipelineCrossingsWithoutBridge,
+    0,
+    `${key}: expected a pipeBridge at every pipeline crossing (#44/#45), got ${report.pipelineCrossingsWithoutBridge} bare`
+  );
+  assert.equal(
+    report.pipeBridgesWithoutPipeOnBothApproaches,
+    0,
+    `${key}: expected pipe on both approaches of every pipeBridge (#45), got ${report.pipeBridgesWithoutPipeOnBothApproaches}`
+  );
+  assert.equal(
+    report.powerLinksWithFewerThanTwoPylons,
+    0,
+    `${key}: expected >= 2 pylons on every power link (#45), got ${report.powerLinksWithFewerThanTwoPylons}`
+  );
+  assert.equal(
     report.crystalTilesOnAsphalt,
     0,
     `${key}: expected no crystal tile on asphalt, got ${report.crystalTilesOnAsphalt}`

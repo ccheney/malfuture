@@ -356,10 +356,25 @@ export interface MapGenerationMetrics {
   propsPlaced: number;
   /** Coarse cells expanded routing portal roads and bridgehead connectors (Phase 1). */
   networkNodeExpansions?: number;
-  /** Coarse cells expanded routing power and pipeline links (Phase 1). */
+  /** Cells expanded routing power and pipeline links: coarse router cells plus fine cells of pipeline reroutes (Phase 1). */
   utilityNodeExpansions?: number;
   /** Fine cells expanded routing tracks to resource places (Phase 1). */
   trackNodeExpansions?: number;
+}
+
+/** One planned utility prop: the prop stage places it at exactly this tile. */
+export interface UtilityPlanSite {
+  type: 'utilityPowerPylon' | 'pipelineSegmentRun' | 'pipelineJunctionValve' | 'pipeBridge';
+  tx: number;
+  tz: number;
+  yaw: number;
+}
+
+/** Utility dressing planned in the graph stage (#45). */
+export interface UtilityPlan {
+  sites: UtilityPlanSite[];
+  /** Per power link, the indices into `sites` of its pylons in path order; catenary spans join neighbours. */
+  powerRuns: number[][];
 }
 
 export interface MapDataFields {
@@ -415,6 +430,8 @@ export interface MapDataFields {
   ambientEmitters?: AmbientEmitterAnchor[];
   catenaryLinks?: CatenaryLink[];
   vignettes?: MapVignetteAnchor[];
+  /** Utility dressing sites chosen in the graph stage (`planUtilityDressing`), placed by the prop stage. */
+  utilityPlan?: UtilityPlan;
   /** The severed-overpass site chosen in the road stage (`cutSeveredOverpass`), if any. */
   severedOverpass?: { tx: number; tz: number; yaw: number; linkId: number };
   worldGraph: WorldGraph;

@@ -17,7 +17,6 @@ import {
   type MapVignetteAnchor,
 } from './constants.js';
 
-import { type PipelineCrossing } from './worldGraph.js';
 import {
   WAVE6_CITY_PROP_STATS,
   WAVE6_COLORED_PROP_TYPES,
@@ -41,7 +40,6 @@ export interface VignettePlacementContext {
   reservedClearSet?: Set<number>;
   maxPropCap: number;
   stats?: { placementAttempts: number };
-  pipeCrossings?: PipelineCrossing[];
   farEnough: (type: string | null, tx: number, tz: number, minDist: number) => boolean;
   registerProp: (
     type: string,

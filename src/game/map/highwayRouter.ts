@@ -394,7 +394,31 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     return cached;
   };
 
-  const sampleCellCost = (
+  // Utility lines skirt district footprints (they end at the district edge, #45), pipelines avoid
+  // crossing roads where they can (each crossing needs a pipe bridge), and a pipeline keeps off the
+  // coarse cells a power line already takes, so the two never trace one corridor.
+  const fineDistrict = new Uint8Array(gridSize * gridSize);
+  for (let i = 0; i < districts.length; i++) {
+    const d = districts[i];
+    const r2 = d.radius * d.radius;
+    for (
+      let z = Math.max(0, Math.floor(d.cz - d.radius));
+      z <= Math.min(gridSize - 1, Math.ceil(d.cz + d.radius));
+      z++
+    ) {
+      for (
+        let x = Math.max(0, Math.floor(d.cx - d.radius));
+        x <= Math.min(gridSize - 1, Math.ceil(d.cx + d.radius));
+        x++
+      ) {
+        if ((x - d.cx) ** 2 + (z - d.cz) ** 2 <= r2) fineDistrict[z * gridSize + x] = 1;
+      }
+    }
+  }
+  const powerCells = new Uint8Array(cN);
+  const UTILITY_DISTRICT_COST: Readonly<Partial<Record<PathMode, number>>> = { power: 260, pipeline: 420 };
+  const PIPELINE_ON_POWER_COST = 140;
+  const baseCellCost = (
     gx: number,
     gz: number,
     mode: PathMode
@@ -412,7 +436,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     }
     if (b === BIOME.ASPHALT) {
       if (mode === 'power') return { cost: 190, isWater: false, isCliff: false };
-      if (mode === 'pipeline') return { cost: 320, isWater: false, isCliff: false };
+      if (mode === 'pipeline') return { cost: 900, isWater: false, isCliff: false };
       // Loop arterials should actually create a bypass instead of tracing a 1.5x+ MST detour on existing asphalt
       return { cost: mode === 'arterial' ? 95 : 25, isWater: false, isCliff: false };
     }
@@ -445,6 +469,20 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     if (b === BIOME.FORD)
       return { cost: mode === 'power' ? 140 : mode === 'pipeline' ? 220 : 150, isWater: false, isCliff: false };
     return { cost: 100, isWater: false, isCliff: false };
+  };
+
+  const sampleCellCost = (
+    gx: number,
+    gz: number,
+    mode: PathMode
+  ): { cost: number; isWater: boolean; isCliff: boolean } => {
+    const info = baseCellCost(gx, gz, mode);
+    if (mode !== 'power' && mode !== 'pipeline') return info;
+    const tx = clamp(gx * cellStep + 2, 2, gridSize - 3);
+    const tz = clamp(gz * cellStep + 2, 2, gridSize - 3);
+    let extra = fineDistrict[tz * gridSize + tx] ? (UTILITY_DISTRICT_COST[mode] ?? 0) : 0;
+    if (mode === 'pipeline' && powerCells[gz * cw + gx]) extra += PIPELINE_ON_POWER_COST;
+    return extra > 0 ? { cost: info.cost + extra, isWater: info.isWater, isCliff: info.isCliff } : info;
   };
 
   const snapDryCoarseCell = (gx: number, gz: number, mode: PathMode): [number, number] => {
@@ -1739,6 +1777,19 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     return out;
   };
 
+  const markPowerCells = (pts: ReadonlyArray<readonly [number, number]>): void => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[i + 1];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+      for (let k = 0; k <= steps; k++) {
+        const gx = clamp(Math.round((ax + ((bx - ax) * k) / steps - 2) / cellStep), 0, cw - 1);
+        const gz = clamp(Math.round((az + ((bz - az) * k) / steps - 2) / cellStep), 0, cw - 1);
+        powerCells[gz * cw + gx] = 1;
+      }
+    }
+  };
+
   const routeMstUtilityLinks = (nodes: Place[], cls: 'power' | 'pipeline'): void => {
     if (nodes.length < 2) return;
     const n = nodes.length;
@@ -1778,6 +1829,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           ? simplifyUtilityPolyline(rawPath)
           : [[a.tx, a.tz] as [number, number], [b.tx, b.tz] as [number, number]];
       addLink(worldGraph, cls, a.id, b.id, pts, [], 'intact');
+      if (cls === 'power') markPowerCells(pts);
     }
   };
 

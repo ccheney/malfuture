@@ -8,6 +8,10 @@ import {
   BASE_ROAD_REACH,
   CROSSING_END_REACH,
   DISTRICT_ROAD_MARGIN,
+  PIPE_APPROACH_OFFSET,
+  PIPE_APPROACH_REACH,
+  PIPE_BRIDGE_SITE_REACH,
+  PYLON_PATH_REACH,
   countPavedConnectedBases,
   distanceToPath,
   districtRadiusLookup,
@@ -50,15 +54,16 @@ const NATURE_AND_AMBIENT_PROPS = new Set([
   'cyberPineGrove',
 ]);
 
-// The reach constants live in worldGraph.ts so the router and this audit share one definition.
-export { BASE_ROAD_REACH, DISTRICT_ROAD_MARGIN, CROSSING_END_REACH } from './worldGraph.js';
-
-/** A pipeline crossing counts as bridged when a `pipeBridge` stands within this many tiles of it. */
-export const PIPE_BRIDGE_SITE_REACH = 5.5;
-/** Pipe approach pieces must lie within this many tiles of the pipeline path. */
-export const PIPE_APPROACH_OFFSET = 4;
-/** ...and within this much path length of the bridge, on each side. */
-export const PIPE_APPROACH_REACH = 12;
+// The reach constants live in worldGraph.ts so the router, the utility planner and this audit share one definition.
+export {
+  BASE_ROAD_REACH,
+  DISTRICT_ROAD_MARGIN,
+  CROSSING_END_REACH,
+  PIPE_BRIDGE_SITE_REACH,
+  PIPE_APPROACH_OFFSET,
+  PIPE_APPROACH_REACH,
+  PYLON_PATH_REACH,
+} from './worldGraph.js';
 
 const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -1200,7 +1205,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     for (let li = 0; li < powerLinks.length; li++) {
       let n = 0;
       for (let k = 0; k < pylonTiles.length && n < 2; k++) {
-        if (distanceToPath(pylonTiles[k].tx, pylonTiles[k].tz, powerLinks[li].path) <= 4) n++;
+        if (distanceToPath(pylonTiles[k].tx, pylonTiles[k].tz, powerLinks[li].path) <= PYLON_PATH_REACH) n++;
       }
       if (n < 2) powerLinksWithFewerThanTwoPylons++;
     }

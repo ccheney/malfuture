@@ -51,6 +51,7 @@ import {
 import { scatterSectorPoints, seedCluster, populateScrapFields } from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
 import { finalizeRoadStage } from './roadStage.js';
+import { planUtilityDressing } from './utilityPlanning.js';
 import { populateRichProps } from './urbanProps.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
@@ -924,6 +925,8 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     midAngles,
     autoBridges: highwayPlan.autoBridges,
   });
+  // Utility dressing sites and the utility links that can be drawn, before any prop stage (#45).
+  const utilityPlanStats = planUtilityDressing(map, used);
 
   const propStats = previewOnly
     ? { placementAttempts: 0, propsPlaced: 0 }
@@ -936,7 +939,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
     networkNodeExpansions: highwayPlan.networkNodeExpansions,
-    utilityNodeExpansions: highwayPlan.utilityNodeExpansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + utilityPlanStats.expansions,
     trackNodeExpansions: trackCounter.expansions,
   };
 

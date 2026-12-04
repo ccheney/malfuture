@@ -73,6 +73,7 @@ import {
 import { spreadSalvageNodes, seedCluster, populateScrapFields } from './map/resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './map/expansionFeatures.js';
 import { finalizeRoadStage } from './map/roadStage.js';
+import { planUtilityDressing } from './map/utilityPlanning.js';
 import { populateRichProps } from './map/urbanProps.js';
 import { runLegacyMapRecipe } from './map/legacyMaps.js';
 import { generateProceduralMap } from './map/procedural.js';
@@ -452,6 +453,8 @@ export function generateMap(
   );
 
   attachExpansionFeatures(map, rng, used, expansionHints);
+  // Utility dressing sites and the utility links that can be drawn, before any prop stage (#45).
+  const utilityPlanStats = planUtilityDressing(map, used);
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
   map.generationMetrics = {
@@ -459,7 +462,7 @@ export function generateMap(
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
     networkNodeExpansions: highwayPlan.networkNodeExpansions,
-    utilityNodeExpansions: highwayPlan.utilityNodeExpansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + utilityPlanStats.expansions,
     trackNodeExpansions: trackCounter.expansions,
   };
 

@@ -23,6 +23,15 @@ export const DISTRICT_ROAD_MARGIN = 2;
 /** A bridge or tunnel end links to the asphalt components within this many tiles of it. */
 export const CROSSING_END_REACH = 4;
 
+/** A pipeline crossing counts as bridged when a `pipeBridge` stands within this many tiles of it. */
+export const PIPE_BRIDGE_SITE_REACH = 5.5;
+/** A pipe approach piece lies within this many tiles of the pipeline path... */
+export const PIPE_APPROACH_OFFSET = 4;
+/** ...and within this much path length of the bridge, on each side. */
+export const PIPE_APPROACH_REACH = 12;
+/** A pylon counts for a power link when it stands within this many tiles of the link path. */
+export const PYLON_PATH_REACH = 4;
+
 /**
  * Reach of a place for link ends: a link's first and last path points must lie within the reach of
  * its `from` and `to` places. The values are the audit's road reaches: a base reaches `BASE_ROAD_REACH`

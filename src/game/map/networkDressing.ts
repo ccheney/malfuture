@@ -1,9 +1,18 @@
 /**
  * Graph-driven link dressing & bridge-shaped prop placement (#44, #45).
  * Strictly independent of src/engine, src/ui, and src/ai.
+ *
+ * Pylons, pipe pieces and pipe bridges are not searched for here: the graph stage chose their sites
+ * (`planUtilityDressing`) and dropped the links it could not dress, so this module only places them.
  */
 
-import { minDistToSpawns, type MapProp } from './constants.js';
+import {
+  minDistToSpawns,
+  type GameMapLike,
+  type MapProp,
+  type UtilityPlan,
+  type UtilityPlanSite,
+} from './constants.js';
 
 const DEFAULT_GRID_SIZE = 192;
 
@@ -11,7 +20,7 @@ function clampInt(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 import { isNearMajorRoadStructure } from './networkPlanning.js';
-import { findHighwayJunctions, findPipelineCrossings } from './worldGraph.js';
+import { findHighwayJunctions } from './worldGraph.js';
 import {
   canPlaceOnSurface,
   ensureVignetteArrays,
@@ -33,7 +42,6 @@ function buildSpiralOffsets(maxRadius: number): Array<[number, number]> {
   return offsets;
 }
 
-const OFFSETS_R3 = buildSpiralOffsets(3);
 const OFFSETS_R4 = buildSpiralOffsets(4);
 
 /**
@@ -77,8 +85,9 @@ function placeSeveredOverpassScene(ctx: VignettePlacementContext): { tx: number;
 }
 
 /**
- * Place the 3 bridge-shaped props (`ruinedOverpass`, `highwayCloverleaf`, `pipeBridge`)
- * strictly from `worldGraph` links/junctions/crossings (#44).
+ * Place the road bridge-shaped props (`ruinedOverpass`, `highwayCloverleaf`) strictly from
+ * `worldGraph` links and junctions (#44). `pipeBridge` comes from the utility plan
+ * (`placePlannedUtilityProps`).
  */
 export function placeGraphBridgeProps(ctx: VignettePlacementContext): void {
   const { map, districtTileIndex } = ctx;
@@ -114,209 +123,55 @@ export function placeGraphBridgeProps(ctx: VignettePlacementContext): void {
       }
     }
   }
-
-  // 3. pipeBridge: ONLY where a pipeline link crosses a road or water
-  const pipeCrossings = findPipelineCrossings(graph, map.biomes, gridSize);
-  ctx.pipeCrossings = pipeCrossings;
-  for (let pi = 0; pi < pipeCrossings.length && map.props.length < ctx.maxPropCap; pi++) {
-    const pc = pipeCrossings[pi];
-    const offsets = pc.kind === 'water' ? OFFSETS_R4 : OFFSETS_R3;
-    for (let oi = 0; oi < offsets.length; oi++) {
-      const [ox, oz] = offsets[oi];
-      const candX = pc.tx + ox;
-      const candZ = pc.tz + oz;
-      if (candX < 3 || candX >= gridSize - 3 || candZ < 3 || candZ >= gridSize - 3) continue;
-      const surface = pc.kind === 'water' ? 'bank' : 'land';
-      if (
-        !canPlaceOnSurface(ctx, 'pipeBridge', candX, candZ, surface, {
-          minSpawnDist: 16,
-          allowNearBridge: true,
-        })
-      ) {
-        continue;
-      }
-      if (!ctx.farEnough('pipeBridge', candX, candZ, 8.0)) continue;
-      if (ctx.registerProp('pipeBridge', candX, candZ, 0.96, 1.1, pc.yaw, 0.04)) {
-        break;
-      }
-    }
-  }
 }
 
-interface SampledUtilityNode {
-  tx: number;
-  tz: number;
-  yaw: number;
-  isBend: boolean;
-}
-
-function sampleLinkBendsAndSpacing(
-  path: ReadonlyArray<readonly [number, number]>,
-  spacing: number
-): SampledUtilityNode[] {
-  if (path.length < 2) return [];
-  const out: SampledUtilityNode[] = [];
-  let sinceLast = spacing;
-  for (let i = 0; i < path.length - 1; i++) {
-    const [ax, az] = path[i];
-    const [bx, bz] = path[i + 1];
-    const dx = bx - ax;
-    const dz = bz - az;
-    const segLen = Math.hypot(dx, dz);
-    if (segLen < 0.5) continue;
-    const yaw = Math.atan2(dx, dz);
-
-    let isBend = false;
-    if (i > 0) {
-      const [px, pz] = path[i - 1];
-      const pdx = ax - px;
-      const pdz = az - pz;
-      const plen = Math.hypot(pdx, pdz);
-      if (plen > 0.5) {
-        const dot = (pdx * dx + pdz * dz) / (plen * segLen);
-        if (dot < 0.94) isBend = true;
-      }
-    }
-
-    if (isBend || i === 0) {
-      out.push({ tx: Math.round(ax), tz: Math.round(az), yaw, isBend });
-      sinceLast = 0;
-    }
-
-    let d = spacing - sinceLast;
-    while (d < segLen - 1.5) {
-      const t = d / segLen;
-      out.push({
-        tx: Math.round(ax + dx * t),
-        tz: Math.round(az + dz * t),
-        yaw,
-        isBend: false,
-      });
-      d += spacing;
-    }
-    sinceLast = segLen - (d - spacing);
-  }
-  const last = path[path.length - 1];
-  const prev = path[path.length - 2];
-  out.push({
-    tx: Math.round(last[0]),
-    tz: Math.round(last[1]),
-    yaw: Math.atan2(last[0] - prev[0], last[1] - prev[1]),
-    isBend: false,
-  });
-  return out;
-}
+const PLANNED_SCALE: Record<UtilityPlanSite['type'], readonly [number, number]> = {
+  pipeBridge: [0.96, 1.1],
+  utilityPowerPylon: [0.98, 1.12],
+  pipelineSegmentRun: [0.96, 1.08],
+  pipelineJunctionValve: [0.96, 1.08],
+};
 
 /**
- * Dress worldGraph `power` and `pipeline` links (#45):
- * - `power`: place `utilityPowerPylon` at bends & fixed spacing, plus `CatenaryLink` spans across all links
- * - `pipeline`: place `pipelineSegmentRun` (and occasional `pipelineJunctionValve` at bends), keeping `pipeBridge` crossings clear.
+ * Place every planned utility prop (#45) at its planned tile, pipe bridges in the `network_bridges`
+ * stage and pylons and pipe pieces in `network_utility`, then hang catenary spans between neighbouring
+ * pylons of each power link. `place` must not refuse a site: the plan already cleared it.
  */
-export function placeUtilityLinkDressing(ctx: VignettePlacementContext): void {
-  const { map, districtTileIndex } = ctx;
-  const gridSize = map.size || DEFAULT_GRID_SIZE;
-  const graph = map.worldGraph;
-  if (!graph) return;
-
-  const placedPylons: MapProp[] = [];
-  const findNearestExistingPylon = (wx: number, wz: number, maxDist: number): MapProp | null => {
-    let best: MapProp | null = null;
-    let bestD = maxDist;
-    for (let i = 0; i < placedPylons.length; i++) {
-      const d = Math.hypot(placedPylons[i].x - wx, placedPylons[i].z - wz);
-      if (d <= bestD) {
-        bestD = d;
-        best = placedPylons[i];
-      }
-    }
-    return best;
-  };
-
-  // 1. Power links: pylons at bends & fixed 10-tile spacing + catenary spans
-  const powerLinks = graph.links.filter((l) => l.cls === 'power' && l.path.length >= 2);
-  for (let li = 0; li < powerLinks.length && map.props.length < ctx.maxPropCap; li++) {
-    const link = powerLinks[li];
-    const samples = sampleLinkBendsAndSpacing(link.path, 10);
-    let prevPylon: MapProp | null = null;
-
-    for (let si = 0; si < samples.length && map.props.length < ctx.maxPropCap; si++) {
-      const s = samples[si];
-      const sw = map.tileToWorld(s.tx, s.tz);
-      let pylon = findNearestExistingPylon(sw.x, sw.z, 13.0);
-
-      if (!pylon) {
-        for (let oi = 0; oi < OFFSETS_R3.length; oi++) {
-          const [ox, oz] = OFFSETS_R3[oi];
-          const candX = s.tx + ox;
-          const candZ = s.tz + oz;
-          if (candX < 4 || candX >= gridSize - 4 || candZ < 4 || candZ >= gridSize - 4) continue;
-          if (districtTileIndex[candZ * gridSize + candX] >= 0) continue;
-          if (!canPlaceOnSurface(ctx, 'utilityPowerPylon', candX, candZ, 'land', { minSpawnDist: 16 })) continue;
-          if (!ctx.farEnough('utilityPowerPylon', candX, candZ, 8.0)) continue;
-          pylon = ctx.registerProp('utilityPowerPylon', candX, candZ, 0.98, 1.12, s.yaw, 0.04);
-          if (pylon) {
-            placedPylons.push(pylon);
-            break;
-          }
-        }
-      }
-
-      if (pylon) {
-        if (prevPylon && prevPylon !== pylon) {
-          const span = Math.hypot(pylon.x - prevPylon.x, pylon.z - prevPylon.z);
-          if (span >= 6 && span <= 48) {
-            pushCatenaryLink(
-              map,
-              { x: prevPylon.x, y: prevPylon.y + 4.1 * prevPylon.scale, z: prevPylon.z },
-              { x: pylon.x, y: pylon.y + 4.1 * pylon.scale, z: pylon.z },
-              clampInt(Math.round(span * 8) / 100, 0.65, 1.9),
-              'power'
-            );
-          }
-        }
-        prevPylon = pylon;
-      }
+export function placePlannedUtilityProps(
+  map: GameMapLike,
+  plan: UtilityPlan,
+  place: (
+    site: UtilityPlanSite,
+    stage: 'network_bridges' | 'network_utility',
+    scaleMin: number,
+    scaleMax: number
+  ) => MapProp
+): void {
+  const placed: Array<MapProp | null> = plan.sites.map(() => null);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < plan.sites.length; i++) {
+      const site = plan.sites[i];
+      const isBridge = site.type === 'pipeBridge';
+      if ((pass === 0) !== isBridge) continue;
+      const [lo, hi] = PLANNED_SCALE[site.type];
+      placed[i] = place(site, isBridge ? 'network_bridges' : 'network_utility', lo, hi);
     }
   }
-
-  // 2. Pipeline links: pipe segments along routes (respecting pipeBridge crossings)
-  const pipeCrossings = ctx.pipeCrossings ?? findPipelineCrossings(graph, map.biomes, gridSize);
-  const nearPipeCrossing = (tx: number, tz: number): boolean => {
-    for (let i = 0; i < pipeCrossings.length; i++) {
-      const dx = tx - pipeCrossings[i].tx;
-      const dz = tz - pipeCrossings[i].tz;
-      if (dx * dx + dz * dz < 12.25) return true;
-    }
-    return false;
-  };
-
-  const pipeLinks = graph.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
-  for (let li = 0; li < pipeLinks.length && map.props.length < ctx.maxPropCap; li++) {
-    const link = pipeLinks[li];
-    const samples = sampleLinkBendsAndSpacing(link.path, 7.5);
-    for (let si = 0; si < samples.length && map.props.length < ctx.maxPropCap; si++) {
-      const s = samples[si];
-      if (nearPipeCrossing(s.tx, s.tz)) continue;
-      // pipelineSegmentRun geometry runs along local X -> rotate by +PI/2 so it aligns with link tangent
-      const pipeYaw = s.isBend ? s.yaw : s.yaw + Math.PI * 0.5;
-      const tryType =
-        s.isBend && si % 2 === 1 && ctx.farEnough('pipelineJunctionValve', s.tx, s.tz, 16)
-          ? 'pipelineJunctionValve'
-          : 'pipelineSegmentRun';
-
-      for (let oi = 0; oi < OFFSETS_R3.length; oi++) {
-        const [ox, oz] = OFFSETS_R3[oi];
-        const candX = s.tx + ox;
-        const candZ = s.tz + oz;
-        if (candX < 4 || candX >= gridSize - 4 || candZ < 4 || candZ >= gridSize - 4) continue;
-        if (districtTileIndex[candZ * gridSize + candX] >= 0) continue;
-        if (nearPipeCrossing(candX, candZ)) continue;
-        if (!canPlaceOnSurface(ctx, tryType, candX, candZ, 'land', { minSpawnDist: 17 })) continue;
-        if (!ctx.farEnough(tryType, candX, candZ, tryType === 'pipelineJunctionValve' ? 16 : 6.0)) continue;
-        if (ctx.registerProp(tryType, candX, candZ, 0.96, 1.08, pipeYaw, 0.04)) {
-          break;
-        }
-      }
+  for (let r = 0; r < plan.powerRuns.length; r++) {
+    const run = plan.powerRuns[r];
+    for (let k = 1; k < run.length; k++) {
+      const a = placed[run[k - 1]];
+      const b = placed[run[k]];
+      if (!a || !b || a === b) continue;
+      const span = Math.hypot(b.x - a.x, b.z - a.z);
+      if (span < 6 || span > 48) continue;
+      pushCatenaryLink(
+        map,
+        { x: a.x, y: a.y + 4.1 * a.scale, z: a.z },
+        { x: b.x, y: b.y + 4.1 * b.scale, z: b.z },
+        clampInt(Math.round(span * 8) / 100, 0.65, 1.9),
+        'power'
+      );
     }
   }
 }

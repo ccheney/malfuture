@@ -34,7 +34,7 @@ import {
   stampConcretePad,
   type VignettePlacementContext,
 } from './vignettes.js';
-import { placeGraphBridgeProps, placeUtilityLinkDressing } from './networkDressing.js';
+import { placeGraphBridgeProps, placePlannedUtilityProps } from './networkDressing.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
 
 export interface PopulatePropsOptions {
@@ -436,6 +436,30 @@ export function populateRichProps(
     shuffle(b.curbTiles);
   }
 
+  // Planned utility dressing goes down before any other stage places a prop, at the sites the graph
+  // stage chose (#45), after the tile pools are built and shuffled. The network stages draw jitter,
+  // scale and colour from their own streams (#21), so a pylon more or fewer changes no other stage's
+  // random draws; it only takes its own tile.
+  const networkBridgesRng = createStageRng(map.seed, 'network_bridges');
+  const networkUtilityRng = createStageRng(map.seed, 'network_utility');
+  if (map.utilityPlan) {
+    placePlannedUtilityProps(map, map.utilityPlan, (site, stage, scaleMin, scaleMax) =>
+      addProp(
+        site.type,
+        site.tx,
+        site.tz,
+        scaleMin,
+        scaleMax,
+        site.yaw,
+        0.04,
+        stage,
+        stage === 'network_bridges' ? networkBridgesRng : networkUtilityRng
+      )
+    );
+  }
+  // Prop budgets below count props from the first district stage on, as before planned props existed.
+  const plannedPropCount = props.length;
+
   const farEnough = (type: string | null, tx: number, tz: number, minDist: number): boolean => {
     const wx = (tx + 0.5) * TILE_SIZE;
     const wz = (tz + 0.5) * TILE_SIZE;
@@ -656,7 +680,7 @@ export function populateRichProps(
 
   activeStage = 'district_lot';
   const span = lotStride - 1;
-  for (let i = 0; i < lotCoords.length && props.length < districtBudget; i++) {
+  for (let i = 0; i < lotCoords.length && props.length - plannedPropCount < districtBudget; i++) {
     const [gx, gz, di] = lotCoords[i];
     if (hasPropInBox(gx, gz, gx + span, gz + span)) continue;
 
@@ -687,11 +711,11 @@ export function populateRichProps(
 
   // Second tight district infill pass inside megacity_core / industrial_hub / bio_civic so cores feel super dense
   activeStage = 'district_infill';
-  if (props.length < districtBudget) {
+  if (props.length - plannedPropCount < districtBudget) {
     const tightMinDist = densityMult < 0.65 ? 2.65 : 1.95;
-    for (let di = 0; di < districts.length && props.length < districtBudget; di++) {
+    for (let di = 0; di < districts.length && props.length - plannedPropCount < districtBudget; di++) {
       const tiles = districtTileBuckets[di].allTiles;
-      for (let i = 0; i < tiles.length && props.length < districtBudget; i++) {
+      for (let i = 0; i < tiles.length && props.length - plannedPropCount < districtBudget; i++) {
         const [tx, tz] = tiles[i];
         if (!canPlaceProp(tx, tz, false, false)) continue;
         if (isTacticalAvenue(tx, tz)) continue;
@@ -814,20 +838,13 @@ export function populateRichProps(
   };
   activeStage = 'vignettes';
   populateFrontierVignettes(vignetteCtx);
-  // The network stages draw jitter, scale and colour from their own streams (#21), so a pylon or pipe
-  // piece more or fewer never shifts the shared stream the later stages draw from.
-  const stageRegister =
-    (stageRng: SeededRNG): VignettePlacementContext['registerProp'] =>
-    (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
-      if (props.length >= maxPropCap) return null;
-      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, undefined, stageRng);
-    };
   activeStage = 'network_bridges';
-  placeGraphBridgeProps({ ...vignetteCtx, registerProp: stageRegister(createStageRng(map.seed, 'network_bridges')) });
-  activeStage = 'network_utility';
-  placeUtilityLinkDressing({
+  placeGraphBridgeProps({
     ...vignetteCtx,
-    registerProp: stageRegister(createStageRng(map.seed, 'network_utility')),
+    registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
+      if (props.length >= maxPropCap) return null;
+      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, undefined, networkBridgesRng);
+    },
   });
   activeStage = 'highway_dressing';
   populateHighwayAndBridgeDressing(vignetteCtx);
