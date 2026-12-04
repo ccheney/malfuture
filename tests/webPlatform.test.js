@@ -63,13 +63,27 @@ import { InputController, NATIVE_RTS_LOCK_KEYS } from '../src/game/input.js';
 import { PerfGovernor, PERF_RELIEF_LEVELS } from '../src/engine/perfGovernor.js';
 import { WakeLockManager } from '../src/engine/wakeLock.js';
 import {
-  supportsHintPopover,
-  installSafariHintGuard,
-  installAnchoredContainerQueries,
-  wirePopoverAria,
-  positionAnchoredFallback,
   attachFallbackTooltip,
+  installAnchoredContainerQueries,
+  installSafariHintGuard,
+  positionAnchoredFallback,
+  supportsHintPopover,
+  wirePopoverAria,
 } from '../src/ui/popoverHelpers.js';
+import {
+  clearIntroSettingsMemoryFallback,
+  DEFAULT_MATCH_INTRO_MODE,
+  DEFAULT_RESET_CAMERA_AT_START,
+  hasVisitedMap,
+  INTRO_SETTINGS_STORAGE_KEY,
+  loadIntroSettings,
+  markMapVisited,
+  MatchIntroSession,
+  prefersReducedMotion,
+  resolveMatchCameraPose,
+  saveIntroSettings,
+  shouldPlayMatchIntro,
+} from '../src/game/introSettings.js';
 
 function createEventTargetMock(extra = {}) {
   const listeners = new Map();
@@ -2855,4 +2869,128 @@ test('WebMcpBridge tour_map (#110): visits explored place names only, rejects ID
   assert.equal(sim.units.length, unitsBefore);
   assert.equal(sim.buildings.length, buildingsBefore);
   bridge.destroy();
+});
+
+test('Match intro settings persist safely (SSR/Node fallback), honor reduced motion & guards, preserve zoom, and skip in <100ms (#107)', () => {
+  // 1. SSR/Node fallback without global localStorage
+  clearIntroSettingsMemoryFallback();
+  const initialFallback = loadIntroSettings();
+  assert.equal(initialFallback.matchIntroMode, DEFAULT_MATCH_INTRO_MODE);
+  assert.equal(initialFallback.matchIntroMode, 'first_visit');
+  assert.equal(initialFallback.resetCameraAtStart, DEFAULT_RESET_CAMERA_AT_START);
+  assert.deepEqual(initialFallback.visitedMapIds, []);
+
+  saveIntroSettings({ matchIntroMode: 'always', resetCameraAtStart: true, savedCameraHeight: 68 });
+  const reloadedFallback = loadIntroSettings();
+  assert.equal(reloadedFallback.matchIntroMode, 'always');
+  assert.equal(reloadedFallback.resetCameraAtStart, true);
+  assert.equal(reloadedFallback.savedCameraHeight, 68);
+  clearIntroSettingsMemoryFallback();
+
+  // 2. Explicit localStorage mock + malformed JSON & quota error resilience
+  const backing = new Map();
+  const mockStorage = {
+    getItem: (k) => (backing.has(k) ? backing.get(k) : null),
+    setItem: (k, v) => backing.set(k, String(v)),
+    removeItem: (k) => backing.delete(k),
+  };
+  backing.set(INTRO_SETTINGS_STORAGE_KEY, '{not-valid-json');
+  assert.equal(loadIntroSettings(mockStorage).matchIntroMode, 'first_visit');
+
+  saveIntroSettings({ matchIntroMode: 'first_visit', resetCameraAtStart: false }, mockStorage);
+  assert.equal(
+    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: loadIntroSettings(mockStorage), reducedMotion: false }).play,
+    true
+  );
+
+  const afterVisit = markMapVisited('rustbasin', mockStorage);
+  assert.equal(hasVisitedMap('rustbasin', afterVisit), true);
+  assert.equal(
+    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: afterVisit, reducedMotion: false }).reason,
+    'already_visited'
+  );
+  assert.equal(shouldPlayMatchIntro({ mapId: 'bridgehead', settings: afterVisit, reducedMotion: false }).play, true);
+
+  // 'always' plays even on visited maps; 'never' suppresses even on unvisited maps
+  assert.equal(
+    shouldPlayMatchIntro({
+      mapId: 'rustbasin',
+      settings: { matchIntroMode: 'always', visitedMapIds: ['rustbasin'] },
+      reducedMotion: false,
+    }).play,
+    true
+  );
+  assert.equal(
+    shouldPlayMatchIntro({
+      mapId: 'bridgehead',
+      settings: { matchIntroMode: 'never', visitedMapIds: [] },
+      reducedMotion: false,
+    }).reason,
+    'setting_never'
+  );
+
+  // 3. Replays, reconnects, loaded saves, startPaused, and prefers-reduced-motion NEVER play intro
+  const alwaysSettings = { matchIntroMode: 'always', visitedMapIds: [] };
+  assert.equal(
+    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, isReplay: true, reducedMotion: false }).reason,
+    'replay'
+  );
+  assert.equal(
+    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, isReconnect: true, reducedMotion: false })
+      .reason,
+    'reconnect'
+  );
+  assert.equal(
+    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, isLoadedSave: true, reducedMotion: false })
+      .reason,
+    'loaded_save'
+  );
+  assert.equal(
+    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, startPaused: true, reducedMotion: false })
+      .reason,
+    'start_paused'
+  );
+  assert.equal(
+    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, reducedMotion: true }).reason,
+    'reduced_motion'
+  );
+  assert.equal(prefersReducedMotion(null), false);
+  assert.equal(
+    prefersReducedMotion({ matchMedia: (q) => ({ matches: q.includes('prefers-reduced-motion: reduce') }) }),
+    true
+  );
+
+  // 4. Reset camera off preserves saved zoom; Reset camera on returns to default pose
+  const defaultPose = { x: 40, z: 240, height: 48, yaw: Math.PI * 0.25 };
+  const preserved = resolveMatchCameraPose(defaultPose, 76, false);
+  assert.equal(preserved.x, 40);
+  assert.equal(preserved.z, 240);
+  assert.equal(preserved.height, 76);
+
+  const resetPose = resolveMatchCameraPose(defaultPose, 76, true);
+  assert.equal(resetPose.height, 48);
+  assert.equal(resetPose.yaw, defaultPose.yaw);
+
+  // 5. Instant skip from frame 0 unlocks camera & HUD synchronously in < 100ms
+  const session = new MatchIntroSession();
+  const t0 = performance.now();
+  session.start({ playIntro: true, isMultiplayer: false, nowMs: t0 });
+  assert.equal(session.introPlaying, true);
+  assert.equal(session.cameraLocked, true);
+  assert.equal(session.hudLocked, true);
+  const skipRes = session.skip(performance.now());
+  assert.equal(skipRes.skipped, true);
+  assert.ok(skipRes.elapsedMs < 100, `Skip must complete in < 100ms (got ${skipRes.elapsedMs.toFixed(2)}ms)`);
+  assert.equal(session.cameraLocked, false);
+  assert.equal(session.hudLocked, false);
+  assert.equal(session.simClockHeld, false);
+
+  // 6. Settings modal HTML & DialogsController wiring check
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  assert.ok(indexHtml.includes('id="set-match-intro"'), 'Settings modal must expose #set-match-intro');
+  assert.ok(indexHtml.includes('id="set-reset-camera"'), 'Settings modal must expose #set-reset-camera');
+  assert.ok(indexHtml.includes('value="first_visit"'), '#set-match-intro must include first_visit');
+  assert.ok(indexHtml.includes('value="always"'), '#set-match-intro must include always');
+  assert.ok(indexHtml.includes('value="never"'), '#set-match-intro must include never');
 });

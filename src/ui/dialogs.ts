@@ -26,6 +26,7 @@ import { drawWorldGraphDiagram, resolveThemeAccentColor } from './worldGraphDiag
 import { EMBLEM_SVGS } from './hud.js';
 import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { attachFallbackTooltip } from './popoverHelpers.js';
+import { normalizeMatchIntroMode, type MatchIntroMode } from '../game/introSettings.js';
 import { normalizeRoomCode } from '../net/p2p.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
@@ -130,6 +131,8 @@ export interface DialogsSettingsState {
   dayNightEnabled?: boolean;
   weather?: boolean;
   weatherEnabled?: boolean;
+  matchIntroMode?: MatchIntroMode;
+  resetCameraAtStart?: boolean;
   [key: string]: unknown;
 }
 
@@ -565,6 +568,8 @@ export class DialogsController {
   localAiStatus: HTMLElement | null;
   setDayNight: HTMLInputElement | null;
   setWeather: HTMLInputElement | null;
+  setMatchIntro: HTMLSelectElement | null;
+  setResetCamera: HTMLInputElement | null;
 
   menuMasterVol: HTMLInputElement | null;
   menuValMasterVol: HTMLElement | null;
@@ -860,6 +865,8 @@ export class DialogsController {
     this.localAiStatus = document.getElementById('local-ai-status');
     this.setDayNight = document.getElementById('set-day-night') as HTMLInputElement | null;
     this.setWeather = document.getElementById('set-weather') as HTMLInputElement | null;
+    this.setMatchIntro = document.getElementById('set-match-intro') as HTMLSelectElement | null;
+    this.setResetCamera = document.getElementById('set-reset-camera') as HTMLInputElement | null;
 
     // Mirrored Menu Screen Controls
     this.menuMasterVol = document.getElementById('menu-master-vol') as HTMLInputElement | null;
@@ -1099,6 +1106,12 @@ export class DialogsController {
     bindSwitch(this.setLocalAi, 'localAiEnabled');
     bindSwitch(this.setDayNight, 'dayNightEnabled');
     bindSwitch(this.setWeather, 'weatherEnabled');
+    if (this.setMatchIntro) {
+      this.setMatchIntro.addEventListener('change', () => {
+        this.onSettingsChange({ matchIntroMode: normalizeMatchIntroMode(this.setMatchIntro?.value) });
+      });
+    }
+    bindSwitch(this.setResetCamera, 'resetCameraAtStart');
     bindSwitch(this.menuOutlines, 'outlines');
     bindSwitch(this.menuShadows, 'shadows');
     bindSwitch(this.menuBloom, 'bloom');
@@ -3253,6 +3266,10 @@ export class DialogsController {
     syncChk(this.setLocalAi, settings.localAiEnabled);
     syncChk(this.setDayNight, settings.dayNightEnabled);
     syncChk(this.setWeather, settings.weatherEnabled);
+    if (this.setMatchIntro && settings.matchIntroMode != null) {
+      this.setMatchIntro.value = normalizeMatchIntroMode(settings.matchIntroMode);
+    }
+    syncChk(this.setResetCamera, settings.resetCameraAtStart);
     syncChk(this.menuOutlines, settings.outlines);
     syncChk(this.menuShadows, settings.shadows);
     syncChk(this.menuBloom, settings.bloom);

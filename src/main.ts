@@ -89,6 +89,20 @@ import {
   type ReviewLoadMapOptions,
 } from './dev/reviewMode.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike } from './game/types.js';
+import {
+  DEFAULT_MATCH_INTRO_MODE,
+  DEFAULT_RESET_CAMERA_AT_START,
+  MatchIntroSession,
+  loadIntroSettings,
+  markMapVisited,
+  normalizeMatchIntroMode,
+  prefersReducedMotion,
+  resolveMatchCameraPose,
+  saveIntroSettings,
+  shouldPlayMatchIntro,
+  type IntroCameraPose,
+  type MatchIntroMode,
+} from './game/introSettings.js';
 
 interface MainSettings extends DialogsSettingsState {
   masterVol: number;
@@ -117,6 +131,8 @@ interface MainSettings extends DialogsSettingsState {
   localAiEnabled: boolean;
   dayNightEnabled: boolean;
   weatherEnabled: boolean;
+  matchIntroMode: MatchIntroMode;
+  resetCameraAtStart: boolean;
 }
 
 interface ProceduralOpts {
@@ -641,12 +657,21 @@ async function main(): Promise<void> {
     localAiEnabled: true,
     dayNightEnabled: true,
     weatherEnabled: true,
+    matchIntroMode: DEFAULT_MATCH_INTRO_MODE,
+    resetCameraAtStart: DEFAULT_RESET_CAMERA_AT_START,
   };
 
   const loadSettings = (): MainSettings => {
+    const introSettings = loadIntroSettings();
     try {
       const raw = window.localStorage?.getItem(SETTINGS_KEY);
-      if (!raw) return { ...DEFAULT_SETTINGS };
+      if (!raw) {
+        return {
+          ...DEFAULT_SETTINGS,
+          matchIntroMode: introSettings.matchIntroMode,
+          resetCameraAtStart: introSettings.resetCameraAtStart,
+        };
+      }
       const parsed = JSON.parse(raw) as Partial<MainSettings>;
       const migratedRts = Boolean(parsed.rtsDefaultsV2);
       return {
@@ -683,19 +708,43 @@ async function main(): Promise<void> {
         localAiEnabled: parsed.localAiEnabled !== undefined ? Boolean(parsed.localAiEnabled) : true,
         dayNightEnabled: parsed.dayNightEnabled !== undefined ? Boolean(parsed.dayNightEnabled) : true,
         weatherEnabled: parsed.weatherEnabled !== undefined ? Boolean(parsed.weatherEnabled) : true,
+        matchIntroMode:
+          parsed.matchIntroMode !== undefined
+            ? normalizeMatchIntroMode(parsed.matchIntroMode)
+            : introSettings.matchIntroMode,
+        resetCameraAtStart:
+          parsed.resetCameraAtStart !== undefined
+            ? Boolean(parsed.resetCameraAtStart)
+            : introSettings.resetCameraAtStart,
       };
     } catch {
-      return { ...DEFAULT_SETTINGS };
+      return {
+        ...DEFAULT_SETTINGS,
+        matchIntroMode: introSettings.matchIntroMode,
+        resetCameraAtStart: introSettings.resetCameraAtStart,
+      };
     }
   };
 
   let settings: MainSettings = loadSettings();
+  let savedCameraHeight: number = (() => {
+    const h = loadIntroSettings().savedCameraHeight;
+    return typeof h === 'number' && Number.isFinite(h) ? clamp(h, camera.minHeight, camera.maxHeight) : camera.height;
+  })();
+  let lastPersistedCameraHeight = savedCameraHeight;
+  let cameraHeightSaveAccum = 0;
+
   const saveSettings = () => {
     try {
       window.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
     } catch {
       // Ignore storage quota / private mode failures
     }
+    saveIntroSettings({
+      matchIntroMode: settings.matchIntroMode,
+      resetCameraAtStart: settings.resetCameraAtStart,
+      savedCameraHeight,
+    });
   };
 
   const perfGovernor = new PerfGovernor({ enabled: settings.perfGovernorEnabled });
@@ -765,6 +814,9 @@ async function main(): Promise<void> {
     toHeight: number;
   }
   let cameraGlide: OpeningCameraGlideState | null = null;
+  const introSession = new MatchIntroSession();
+  let introTargetPose: IntroCameraPose | null = null;
+  let introArmed = false;
   let cameraTourPath: { path: CameraPath; elapsed: number } | null = null;
   interface ActiveMatchIntroState {
     elapsed: number;
@@ -929,13 +981,40 @@ async function main(): Promise<void> {
   const isMatchIntroInputLocked = (): boolean =>
     Boolean(activeIntro && !activeIntro.reducedMotion && activeIntro.elapsed < 9.0);
 
+  const applyIntroTargetPose = (pose: IntroCameraPose | null) => {
+    if (!pose) return;
+    camera.targetX = pose.x;
+    camera.goalTargetX = pose.x;
+    camera.targetZ = pose.z;
+    camera.goalTargetZ = pose.z;
+    camera.height = clamp(pose.height, camera.minHeight, camera.maxHeight);
+    camera.goalHeight = camera.height;
+    camera.yaw = pose.yaw;
+    camera.goalYaw = pose.yaw;
+    camera.updateMatrices();
+  };
+
   const finishMatchIntro = (skipped: boolean): boolean => {
     const intro = activeIntro;
-    if (!intro) return false;
+    const sessionPlaying = introSession.introPlaying;
+    if (!intro && !sessionPlaying) return false;
     activeIntro = null;
     cameraGlide = null;
-    applyCameraPathPose(camera, intro.defaultPose);
+    introArmed = false;
+    if (sessionPlaying) {
+      if (skipped) {
+        introSession.skip();
+      } else {
+        introSession.finish();
+      }
+    }
+    if (intro) {
+      applyCameraPathPose(camera, intro.defaultPose);
+    } else if (introTargetPose) {
+      applyIntroTargetPose(introTargetPose);
+    }
     renderer?.clearIntroPowerWave?.();
+    (music as unknown as { stopIntroStinger?: () => void })?.stopIntroStinger?.();
     if (skipped) {
       introOverlay.skipImmediate();
     } else {
@@ -943,7 +1022,8 @@ async function main(): Promise<void> {
       introOverlay.retractLetterboxAndShowHud();
     }
     document.body?.classList?.remove('is-match-intro');
-    if (!intro.ambientOpened) {
+    document.body?.classList?.remove('intro-active');
+    if (intro && !intro.ambientOpened) {
       intro.ambientOpened = true;
       music.setContext({
         mode: 'ambient',
@@ -953,28 +1033,36 @@ async function main(): Promise<void> {
         themeMusic: intro.themeMusic,
       });
     }
-    const snap: MatchIntroSnapshot = {
-      active: false,
-      elapsed: skipped ? intro.elapsed : intro.duration,
-      duration: intro.duration,
-      stage: skipped ? 'skipped' : 'complete',
-      mapId: intro.mapId,
-      mapName: intro.mapName,
-      reducedMotion: intro.reducedMotion,
-    };
-    if (skipped) {
-      intro.onSkip?.(snap);
-      externalIntroHooks?.onSkip?.(snap);
+    if (intro) {
+      const snap: MatchIntroSnapshot = {
+        active: false,
+        elapsed: skipped ? intro.elapsed : intro.duration,
+        duration: intro.duration,
+        stage: skipped ? 'skipped' : 'complete',
+        mapId: intro.mapId,
+        mapName: intro.mapName,
+        reducedMotion: intro.reducedMotion,
+      };
+      if (skipped) {
+        intro.onSkip?.(snap);
+        externalIntroHooks?.onSkip?.(snap);
+      }
+      intro.onComplete?.(snap);
+      externalIntroHooks?.onComplete?.(snap);
     }
-    intro.onComplete?.(snap);
-    externalIntroHooks?.onComplete?.(snap);
+    const extIntro = (window as unknown as { __POSTFLESH_INTRO__?: { skip?: () => void; finish?: () => void } })
+      .__POSTFLESH_INTRO__;
+    if (skipped) {
+      extIntro?.skip?.();
+    } else {
+      extIntro?.finish?.();
+    }
     return true;
   };
 
-  const skipMatchIntro = (): boolean => {
-    if (!activeIntro) return false;
-    return finishMatchIntro(true);
-  };
+  const completeMatchIntro = (isSkip: boolean): boolean => finishMatchIntro(isSkip);
+
+  const skipMatchIntro = (): boolean => finishMatchIntro(true);
   let cinematicReturnCam: { x: number; z: number; height: number } | null = null;
   let wasCinematicActive = false;
   const cataclysmOverlayEl = document.getElementById('cataclysm-cinematic-overlay') as HTMLElement | null;
@@ -1095,6 +1183,12 @@ async function main(): Promise<void> {
         patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(settings.dayNightEnabled),
       weatherEnabled:
         patch.weatherEnabled !== undefined ? Boolean(patch.weatherEnabled) : Boolean(settings.weatherEnabled),
+      matchIntroMode:
+        patch.matchIntroMode !== undefined ? normalizeMatchIntroMode(patch.matchIntroMode) : settings.matchIntroMode,
+      resetCameraAtStart:
+        patch.resetCameraAtStart !== undefined
+          ? Boolean(patch.resetCameraAtStart)
+          : Boolean(settings.resetCameraAtStart),
     };
     uiState.muted = Boolean(settings.sfxMuted);
     uiState.musicMuted = Boolean(settings.musicMuted);
@@ -1935,38 +2029,72 @@ async function main(): Promise<void> {
       collapsibleChokes?: Array<unknown>;
     };
 
-    const resolvedSavedZoom =
+    const rawResetCamera = opts.resetCameraAtStart !== undefined ? Boolean(opts.resetCameraAtStart) : Boolean(settings.resetCameraAtStart);
+    const effectiveSavedHeight =
       typeof opts.savedZoom === 'number' && Number.isFinite(opts.savedZoom)
         ? clamp(opts.savedZoom, camera.minHeight, camera.maxHeight)
-        : opts.resetCameraAtStart === false
-          ? clamp(camera.height, camera.minHeight, camera.maxHeight)
-          : CAMERA_DEFAULTS.defaultHeight;
-    const defaultPose: CameraPose = {
+        : savedCameraHeight;
+    const baseDefaultPose: IntroCameraPose = {
       x: startX,
       z: startZ,
-      height: resolvedSavedZoom,
+      height: CAMERA_DEFAULTS.defaultHeight,
+      yaw: camera.defaultYaw,
+    };
+    const targetPose = resolveMatchCameraPose(
+      baseDefaultPose,
+      effectiveSavedHeight,
+      rawResetCamera,
+      camera.minHeight,
+      camera.maxHeight
+    );
+    introTargetPose = targetPose;
+    const defaultPose: CameraPose = {
+      x: targetPose.x,
+      z: targetPose.z,
+      height: targetPose.height,
       pitchDeg: CAMERA_DEFAULTS.pitchDeg,
     };
 
     activeIntro = null;
     cameraGlide = null;
+    introArmed = false;
     introOverlay.reset();
     renderer?.clearIntroPowerWave?.();
+    (music as unknown as { stopIntroStinger?: () => void })?.stopIntroStinger?.();
     document.body?.classList?.remove('is-match-intro');
+    document.body?.classList?.remove('intro-active');
 
-    const shouldPlayIntro =
-      !opts.startPaused &&
-      !opts.isReplay &&
-      !opts.isReconnect &&
-      !opts.isLoadedSave &&
-      !opts.skipIntro &&
-      opts.matchIntroMode !== 'never';
+    const introSettingsState = loadIntroSettings();
+    const activeIntroMode = opts.matchIntroMode ?? settings.matchIntroMode;
+    const introDecision = shouldPlayMatchIntro({
+      mapId,
+      settings: {
+        matchIntroMode: activeIntroMode,
+        visitedMapIds: introSettingsState.visitedMapIds,
+      },
+      isReplay: Boolean(opts.isReplay),
+      isReconnect: Boolean(opts.isReconnect),
+      isLoadedSave: Boolean(opts.isLoadedSave),
+      startPaused: Boolean(opts.startPaused),
+      reducedMotion: prefersReducedMotion(),
+    });
+    const shouldPlayIntro = introDecision.play && !opts.skipIntro;
+    const isReducedMotionIntro =
+      !opts.skipIntro && !opts.startPaused && !opts.isReplay && !opts.isReconnect && !opts.isLoadedSave && introDecision.reason === 'reduced_motion';
 
     const mapDisplayName = mapGeo.name || MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : mapId);
     const themeLine = mapGeo.mapTheme?.brief || MAPS[mapId]?.subtitle || 'ORBITAL SECTOR DEPLOYMENT';
     const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
 
     if (shouldPlayIntro) {
+      markMapVisited(mapId);
+      introSession.start({
+        playIntro: true,
+        isMultiplayer: Boolean(opts.isMultiplayer),
+        isReplay: Boolean(opts.isReplay),
+        isReconnect: Boolean(opts.isReconnect),
+        isLoadedSave: Boolean(opts.isLoadedSave),
+      });
       const enemySpawns: Array<{ x: number; z: number }> = [];
       const allSpawns = Array.isArray(mapGeo.spawns) ? mapGeo.spawns : [];
       for (let i = 0; i < allSpawns.length; i++) {
@@ -1981,87 +2109,102 @@ async function main(): Promise<void> {
         enemySpawns,
         durationSec: 10.0,
       });
-      const reducedMotion =
-        typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
-      if (reducedMotion) {
-        applyCameraPathPose(camera, defaultPose);
-        renderer?.clearIntroPowerWave?.();
-        renderer?.warmUpMatch?.(
-          sim as unknown as RenderSimulationLike,
-          camera as unknown as RenderCameraLike,
-          renderUiStateObj as unknown as RenderUiStateLike
-        );
-        introOverlay.showReducedMotionTitle({
-          mapName: mapDisplayName,
-          themeLine,
-          accentColor,
-        });
-        const reducedSnap: MatchIntroSnapshot = {
-          active: false,
-          elapsed: 0,
-          duration: 0,
-          stage: 'reduced',
-          mapId,
-          mapName: mapDisplayName,
-          reducedMotion: true,
-        };
-        opts.onIntroStart?.(reducedSnap);
-        externalIntroHooks?.onStart?.(reducedSnap);
-        opts.onIntroTitleHit?.(reducedSnap);
-        externalIntroHooks?.onTitleHit?.(reducedSnap);
-        opts.onIntroComplete?.(reducedSnap);
-        externalIntroHooks?.onComplete?.(reducedSnap);
-      } else {
-        const startPose = sampleCameraPath(introPath, 0);
-        const waveOrigin = introPath.waypoints[0] || [startPose.x, startPose.z];
-        const waveMaxDist = Math.max(96, Math.hypot(defaultPose.x - waveOrigin[0], defaultPose.z - waveOrigin[1]) + 72);
-        applyCameraPathPose(camera, startPose);
-        introOverlay.setCurtainOpacity(1.0);
-        introOverlay.showLetterbox();
-        document.body?.classList?.add('is-match-intro');
-        renderer?.setIntroPowerWave?.(waveOrigin[0], waveOrigin[1], -30, 1.0);
-        renderer?.warmUpMatch?.(
-          sim as unknown as RenderSimulationLike,
-          camera as unknown as RenderCameraLike,
-          renderUiStateObj as unknown as RenderUiStateLike
-        );
+      const startPose = sampleCameraPath(introPath, 0);
+      const waveOrigin = introPath.waypoints[0] || [startPose.x, startPose.z];
+      const waveMaxDist = Math.max(96, Math.hypot(defaultPose.x - waveOrigin[0], defaultPose.z - waveOrigin[1]) + 72);
+      applyCameraPathPose(camera, startPose);
+      introOverlay.setCurtainOpacity(1.0);
+      introOverlay.showLetterbox();
+      document.body?.classList?.add('is-match-intro');
+      document.body?.classList?.add('intro-active');
+      renderer?.setIntroPowerWave?.(waveOrigin[0], waveOrigin[1], -30, 1.0);
+      renderer?.warmUpMatch?.(
+        sim as unknown as RenderSimulationLike,
+        camera as unknown as RenderCameraLike,
+        renderUiStateObj as unknown as RenderUiStateLike
+      );
 
-        activeIntro = {
-          elapsed: 0,
-          duration: introPath.durationSec,
-          path: introPath,
-          defaultPose,
-          mapId,
-          mapName: mapDisplayName,
-          themeLine,
-          accentColor,
-          factionId: resolvedPlayerFaction,
-          mapSeed: map?.seed ?? mapSeed,
-          themeMusic: map?.mapTheme?.music,
-          waveOriginX: waveOrigin[0],
-          waveOriginZ: waveOrigin[1],
-          waveMaxDist,
-          stingerTriggered: false,
-          titleTriggered: false,
-          ambientOpened: false,
-          letterboxRetracted: false,
-          reducedMotion: false,
-          holdSimulation: Boolean(opts.holdSimulationDuringIntro),
-          canSkip: false,
-          onStart: opts.onIntroStart,
-          onTitleHit: opts.onIntroTitleHit,
-          onComplete: opts.onIntroComplete,
-          onSkip: opts.onIntroSkip,
-        };
-        queueMicrotask(() => {
-          if (activeIntro) activeIntro.canSkip = true;
-        });
-        const startSnap = getMatchIntroSnapshot();
-        opts.onIntroStart?.(startSnap);
-        externalIntroHooks?.onStart?.(startSnap);
-      }
+      activeIntro = {
+        elapsed: 0,
+        duration: introPath.durationSec,
+        path: introPath,
+        defaultPose,
+        mapId,
+        mapName: mapDisplayName,
+        themeLine,
+        accentColor,
+        factionId: resolvedPlayerFaction,
+        mapSeed: map?.seed ?? mapSeed,
+        themeMusic: map?.mapTheme?.music,
+        waveOriginX: waveOrigin[0],
+        waveOriginZ: waveOrigin[1],
+        waveMaxDist,
+        stingerTriggered: false,
+        titleTriggered: false,
+        ambientOpened: false,
+        letterboxRetracted: false,
+        reducedMotion: false,
+        holdSimulation: Boolean(opts.holdSimulationDuringIntro),
+        canSkip: false,
+        onStart: opts.onIntroStart,
+        onTitleHit: opts.onIntroTitleHit,
+        onComplete: opts.onIntroComplete,
+        onSkip: opts.onIntroSkip,
+      };
+      queueMicrotask(() => {
+        if (activeIntro) activeIntro.canSkip = true;
+        if (introSession.introPlaying) introArmed = true;
+      });
+      const startSnap = getMatchIntroSnapshot();
+      opts.onIntroStart?.(startSnap);
+      externalIntroHooks?.onStart?.(startSnap);
+    } else if (isReducedMotionIntro) {
+      markMapVisited(mapId);
+      introSession.start({
+        playIntro: false,
+        isMultiplayer: Boolean(opts.isMultiplayer),
+        isReplay: Boolean(opts.isReplay),
+        isReconnect: Boolean(opts.isReconnect),
+        isLoadedSave: Boolean(opts.isLoadedSave),
+      });
+      applyIntroTargetPose(targetPose);
+      applyCameraPathPose(camera, defaultPose);
+      renderer?.clearIntroPowerWave?.();
+      renderer?.warmUpMatch?.(
+        sim as unknown as RenderSimulationLike,
+        camera as unknown as RenderCameraLike,
+        renderUiStateObj as unknown as RenderUiStateLike
+      );
+      introOverlay.showReducedMotionTitle({
+        mapName: mapDisplayName,
+        themeLine,
+        accentColor,
+      });
+      const reducedSnap: MatchIntroSnapshot = {
+        active: false,
+        elapsed: 0,
+        duration: 0,
+        stage: 'reduced',
+        mapId,
+        mapName: mapDisplayName,
+        reducedMotion: true,
+      };
+      opts.onIntroStart?.(reducedSnap);
+      externalIntroHooks?.onStart?.(reducedSnap);
+      opts.onIntroTitleHit?.(reducedSnap);
+      externalIntroHooks?.onTitleHit?.(reducedSnap);
+      opts.onIntroComplete?.(reducedSnap);
+      externalIntroHooks?.onComplete?.(reducedSnap);
     } else {
+      introSession.start({
+        playIntro: false,
+        isMultiplayer: Boolean(opts.isMultiplayer),
+        isReplay: Boolean(opts.isReplay),
+        isReconnect: Boolean(opts.isReconnect),
+        isLoadedSave: Boolean(opts.isLoadedSave),
+      });
+      applyIntroTargetPose(targetPose);
       applyCameraPathPose(camera, defaultPose);
     }
 
@@ -2251,6 +2394,10 @@ async function main(): Promise<void> {
     lastReadyBuilding = sim.teams?.[0]?.readyBuilding || null;
     harvCycleIdx = 0;
 
+    introSession.reset();
+    introArmed = false;
+    introTargetPose = null;
+    document.body?.classList?.remove('intro-active');
     if (saved.camera) {
       const cx = Number.isFinite(saved.camera.x) ? saved.camera.x : camera.targetX;
       const cz = Number.isFinite(saved.camera.z) ? saved.camera.z : camera.targetZ;
@@ -2267,6 +2414,8 @@ async function main(): Promise<void> {
       camera.height = clamp(ch, camera.minHeight, camera.maxHeight);
       camera.goalHeight = camera.height;
       camera.updateMatrices();
+    } else {
+      cancelCameraGlide();
     }
 
     dialogs._wasPausedBeforeModal = false;
@@ -3983,11 +4132,13 @@ async function main(): Promise<void> {
   );
 
   const interruptGlideOnUserInput = () => {
-    if (sim?.isCinematicLocked?.()) return;
-    if (activeIntro && activeIntro.canSkip && !dialogs.isAnyModalOpen()) {
+    if (dialogs.isAnyModalOpen()) return;
+    if (activeIntro || introSession.introPlaying) {
+      if (!(activeIntro?.canSkip || introArmed)) return;
       skipMatchIntro();
       return;
     }
+    if (sim?.isCinematicLocked?.()) return;
     if (cameraGlide || cameraTourPath) {
       cancelCameraGlide();
     }
@@ -4060,7 +4211,7 @@ async function main(): Promise<void> {
     onPackOrDeploy: handlePackOrDeploy,
     onUiNotify: (msg: string) => hud.showToast?.(msg, 2600),
     isModalOpen: () => dialogs.isAnyModalOpen(),
-    isInputLocked: () => Boolean(sim?.isCinematicLocked?.() || isMatchIntroInputLocked()),
+    isInputLocked: () => Boolean(sim?.isCinematicLocked?.() || isMatchIntroInputLocked() || introSession.cameraLocked),
     onToggleChat: () => {
       if (netSession.isOnline()) hud.toggleChatInput();
     },
@@ -4997,10 +5148,30 @@ async function main(): Promise<void> {
       camera.height = curH;
       camera.goalHeight = curH;
       if (rawT >= 1) {
-        cameraGlide = null;
+        if (introSession.introPlaying) {
+          completeMatchIntro(false);
+        } else {
+          cameraGlide = null;
+        }
       }
     }
     camera.update(rawDt);
+    if (!introSession.introPlaying && !cameraGlide && !activeCin && dialogs.hasActiveMatch && !uiState.paused) {
+      const clampedGoalH = clamp(camera.goalHeight, camera.minHeight, camera.maxHeight);
+      if (Math.abs(clampedGoalH - savedCameraHeight) > 0.25) {
+        savedCameraHeight = clampedGoalH;
+      }
+      if (Math.abs(savedCameraHeight - lastPersistedCameraHeight) > 0.25) {
+        cameraHeightSaveAccum += rawDt;
+        if (cameraHeightSaveAccum >= 0.4) {
+          cameraHeightSaveAccum = 0;
+          lastPersistedCameraHeight = savedCameraHeight;
+          saveIntroSettings({ savedCameraHeight });
+        }
+      } else {
+        cameraHeightSaveAccum = 0;
+      }
+    }
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
     audio.update(rawDt);
     const activeSimForAmbience = dialogs.hasActiveMatch && sim && !sim.gameOver ? sim : null;
