@@ -1083,3 +1083,113 @@ test('3-Stage Wonder completion starts Ascendance countdown; 3P+ Diplomacy chang
   sim3.damageBuilding(enemyYard, enemyYard.maxHp + 500, killer);
   assert.ok(sim3.teams[0].credits > cBefore, 'Destroying bountied enemy Yard pays out Bounty');
 });
+
+// 78. Forced-Watch Cataclysm Cinematics, AI/Unit Freeze, Fog Reveal, Yard Blast & Sync Parity
+test('Cataclysm cinematics lock AI/units, reveal fog around focal zone, damage Yards on crash & round-trip state', () => {
+  const sim = new Simulation({ mapId: 'blackout_megaplex', enableAI: true, seed: 909 });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard);
+  const sw = sim.map.spawns[0];
+  const mover = sim.spawnUnit(0, 'tank', (sw.tx + 2) * TILE_SIZE, (sw.tz + 2) * TILE_SIZE);
+  sim.issueMove([mover.id], mover.x + 24, mover.z);
+  const moverX0 = mover.x;
+  assert.ok(moverX0 > 0);
+
+  // Seed both Voltaic and Viridian crystals inside the upcoming crash zone to verify detonation/clearing
+  const cTx1 = Math.min(MAP_SIZE - 3, yard.tx + 2);
+  const cTz1 = Math.min(MAP_SIZE - 3, yard.tz + 2);
+  const cTx2 = Math.min(MAP_SIZE - 2, cTx1 + 1);
+  const cIdx1 = cTz1 * MAP_SIZE + cTx1;
+  const cIdx2 = cTz1 * MAP_SIZE + cTx2;
+  sim.map.walkGrid[cIdx1] = 1;
+  sim.map.walkGrid[cIdx2] = 1;
+  sim.map.biomes[cIdx1] = BIOME.DIRT;
+  sim.map.biomes[cIdx2] = BIOME.DIRT;
+  sim.crystalSim.amount[cIdx1] = 80;
+  sim.crystalSim.variant[cIdx1] = CRYSTAL_VOLTAIC;
+  sim.crystalSim.amount[cIdx2] = 80;
+  sim.crystalSim.variant[cIdx2] = CRYSTAL_VIRIDIAN;
+  sim.crystalSim.rebuildRenderData();
+
+  // 1. Trigger Dreadnought (orbital_crash) over Yard -> warning first, then impact enters forced-watch cinematic lock
+  const res = sim.disasters.triggerDisaster('orbital_crash', { wx: yard.x, wz: yard.z });
+  assert.equal(Boolean(res?.active), true);
+  assert.equal(sim.isCinematicLocked(), false, 'Warning phase must still let players react before reentry lock');
+
+  for (let i = 0; i < 165; i++) sim.step(SIM_DT);
+  assert.equal(sim.isCinematicLocked(), true, 'Dreadnought reentry phase must activate cinematic lock');
+  assert.equal(sim.disasters.cinematic?.type, 'orbital_crash');
+  assert.ok(
+    (sim.disasters.activeDisaster?.freighterPos?.scale ?? 0) >= 5.0,
+    'Descending Dreadnought must use >=5.0x colossal scale'
+  );
+
+  const moverLockedX = mover.x;
+  for (let i = 0; i < 6; i++) sim.step(SIM_DT);
+  assert.equal(mover.x, moverLockedX, 'Units must stay frozen while sim.isCinematicLocked() is true');
+
+  const cin = sim.disasters.cinematic;
+  assert.ok(cin && cin.active);
+  const fTx = Math.floor(cin.focusX / TILE_SIZE);
+  const fTz = Math.floor(cin.focusZ / TILE_SIZE);
+  assert.equal(sim.fog.isExplored(fTx, fTz), true, 'Cinematic focal tile must be revealed in Fog of War');
+
+  // Verify serializeState/restoreState and packNetSnapshot/applyNetSnapshot preserve cinematic state
+  const saved = sim.serializeState();
+  const simRestored = new Simulation({ mapId: 'blackout_megaplex', enableAI: false, seed: 111 });
+  simRestored.restoreState(saved);
+  assert.equal(simRestored.disasters.cinematic?.active, true);
+  assert.equal(simRestored.disasters.cinematic?.type, 'orbital_crash');
+
+  const snap = sim.packNetSnapshot();
+  const simClient = new Simulation({ mapId: 'blackout_megaplex', enableAI: false, seed: 222 });
+  simClient.applyNetSnapshot(snap);
+  assert.equal(simClient.disasters.cinematic?.active, true);
+  assert.equal(simClient.disasters.cinematic?.type, 'orbital_crash');
+
+  // Advance through touchdown impact
+  const yardHpBefore = yard.hp;
+  for (let i = 0; i < 200; i++) sim.disasters.update(SIM_DT);
+  assert.ok(sim.disasters.crashedHulks.length >= 1, 'Dreadnought must leave crashed hulk after touchdown');
+  assert.ok(
+    (sim.disasters.crashedHulks[0]?.pieces?.[0]?.scale ?? 0) >= 2.5,
+    'Crashed Dreadnought hulk must be scaled >=2.5x'
+  );
+  assert.equal(sim.crystalSim.amount[cIdx1], 0, 'Voltaic crystals inside Dreadnought impact must detonate');
+  assert.equal(sim.crystalSim.amount[cIdx2], 0, 'Viridian crystals inside Dreadnought impact must vaporize');
+  assert.ok(
+    yard.hp < yardHpBefore || yard.hp <= 0,
+    'Dreadnought blast must damage even Construction Yards inside blast radius'
+  );
+
+  // Verify Ion Storm & Acid Surge also activate forced-watch cinematics
+  assert.equal(Boolean(sim.disasters.triggerDisaster('ion_storm')?.active), true);
+  assert.equal(sim.isCinematicLocked(), true);
+  assert.equal(sim.disasters.cinematic?.type, 'ion_storm');
+
+  assert.equal(Boolean(sim.disasters.triggerDisaster('acid_surge')?.active), true);
+  assert.equal(sim.isCinematicLocked(), true);
+  assert.equal(sim.disasters.cinematic?.type, 'acid_surge');
+});
+
+// 79. Map Claimability: Unlocked Vault Crack Radius (4.0u) & Ground-Unit Tech Landmark Capture
+test('Unlocked Corporate Vaults crack for adjacent units (4.0u) and ground combat units capture Tech Landmarks', () => {
+  const sim = new Simulation({ mapId: 'shattered_causeway', enableAI: false, seed: 777 });
+  const vault = sim.caches.vaults[0];
+  assert.ok(vault);
+  for (const gid of vault.guardIds) {
+    sim.caches.damageNeutralEntity(gid, 9999, { team: 0 });
+  }
+  assert.equal(vault.unlocked, true);
+
+  const looter = sim.spawnUnit(0, 'tank', vault.x + 4.0, vault.z);
+  assert.ok(looter);
+  sim.step(SIM_DT);
+  assert.equal(vault.cracked, true, 'Unlocked vault must crack cleanly for unit parked at 4.0u perimeter');
+
+  const lm = sim.worldMechanics.techLandmarks.find((item) => item.owner !== 0);
+  assert.ok(lm);
+  sim.spawnUnit(0, 'tank', lm.x + 3.2, lm.z);
+  for (let i = 0; i < 80; i++) sim.step(SIM_DT);
+  assert.equal(lm.owner, 0, 'Any ground unit holding uncontested inside landmark radius must claim it over 3.5s');
+});

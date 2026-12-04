@@ -15,6 +15,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { isCityBuildingProp } from '../engine/render/programsAndBuffers.js';
 import { BIOME } from './mapGen.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';
 
@@ -115,6 +116,8 @@ export interface StreetTransformer {
 export interface HazardSimLike extends Omit<SimulationLike, 'map'> {
   map?: NonNullable<SimulationLike['map']> & {
     biomes?: Uint8Array;
+    walkGrid?: Uint8Array;
+    props?: Array<{ type?: string; x?: number; z?: number; scale?: number; state?: string }>;
     stealthParks?: HazardPosInput[];
     geoVents?: HazardPosInput[];
     cryoLeaks?: HazardPosInput[];
@@ -196,6 +199,61 @@ function getBuildingEdgeDist(wx: number, wz: number, b: BuildingState): number {
   const dx = Math.max(0, Math.abs(wx - b.x) - halfW);
   const dz = Math.max(0, Math.abs(wz - b.z) - halfH);
   return Math.hypot(dx, dz);
+}
+
+function isOpenCryoSpot(sim: HazardSimLike | null | undefined, wx: number, wz: number): boolean {
+  const map = sim?.map;
+  if (!map) return true;
+  const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+  const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+  const idx = tz * MAP_SIZE + tx;
+  const biome = map.biomes ? map.biomes[idx] : BIOME.CONCRETE;
+  if (biome === BIOME.SEEP || biome === BIOME.CLIFF || biome === BIOME.WATER) return false;
+  if (map.walkGrid && map.walkGrid[idx] !== 1) return false;
+
+  const buildings = sim?.buildings || [];
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.hp <= 0) continue;
+    if (getBuildingEdgeDist(wx, wz, b) < 2.2) return false;
+  }
+
+  const props = map.props || [];
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p || p.state === 'destroyed') continue;
+    const px = p.x ?? 0;
+    const pz = p.z ?? 0;
+    if (isCityBuildingProp(p.type)) {
+      const clearR = 3.6 + (p.scale ?? 1.0) * 1.1;
+      if (Math.hypot(px - wx, pz - wz) < clearR) return false;
+    }
+  }
+  return true;
+}
+
+function snapCryoToOpenGround(sim: HazardSimLike | null | undefined, wx: number, wz: number): { x: number; z: number } {
+  if (isOpenCryoSpot(sim, wx, wz)) {
+    return { x: wx, z: wz };
+  }
+  const baseTx = clamp(Math.floor(wx / TILE_SIZE), 2, MAP_SIZE - 3);
+  const baseTz = clamp(Math.floor(wz / TILE_SIZE), 2, MAP_SIZE - 3);
+  for (let r = 1; r <= 14; r++) {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+        const tx = baseTx + dx;
+        const tz = baseTz + dz;
+        if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) continue;
+        const cx = (tx + 0.5) * TILE_SIZE;
+        const cz = (tz + 0.5) * TILE_SIZE;
+        if (isOpenCryoSpot(sim, cx, cz)) {
+          return { x: cx, z: cz };
+        }
+      }
+    }
+  }
+  return { x: wx, z: wz };
 }
 
 export class HazardSystem {
@@ -350,12 +408,13 @@ export class HazardSystem {
       }
     }
 
-    // 3. Cryo-Coolant Leaks
+    // 3. Cryo-Coolant Leaks (snapped cleanly onto open walkable pavement away from skyscrapers/buildings)
     if (Array.isArray(map?.cryoLeaks)) {
       for (let i = 0; i < map.cryoLeaks.length; i++) {
         const pt = map.cryoLeaks[i];
-        const pos = resolvePos(sim, pt);
-        if (!pos) continue;
+        const rawPos = resolvePos(sim, pt);
+        if (!rawPos) continue;
+        const pos = snapCryoToOpenGround(sim, rawPos.x, rawPos.z);
         this.cryoLeaks.push({
           id: pt.id ?? this._nextCryoId++,
           x: pos.x,
@@ -375,12 +434,12 @@ export class HazardSystem {
         { x: mid - off, z: mid + off },
       ];
       for (let i = 0; i < defaults.length; i++) {
-        const p = defaults[i];
+        const pos = snapCryoToOpenGround(sim, defaults[i].x, defaults[i].z);
         this.cryoLeaks.push({
           id: this._nextCryoId++,
-          x: p.x,
-          y: getGroundY(sim, p.x, p.z),
-          z: p.z,
+          x: pos.x,
+          y: getGroundY(sim, pos.x, pos.z),
+          z: pos.z,
           radius: CRYO_LEAK_DEFAULT_RADIUS,
           steamRadius: CRYO_STEAM_RADIUS,
           steamTimer: 0,

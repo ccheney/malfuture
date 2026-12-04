@@ -1535,3 +1535,54 @@ test('Shadow cadence & GL depthMask regressions: outlines restore depthMask, pas
   assert.equal(updateLightCalls, 2, 'Camera pan must immediately refresh _updateLightMatrix + shadow pass');
   assert.equal(drawShadowCalls, 2);
 });
+
+// 92. UI Hover Card Pass-Through, Sunbeam Gating, Cataclysm HUD, Fullscreen Cursor & Claimable Map Object States
+test('HUD hover cards pass pointer events through, sunbeams gate on weather/night, cinema/RTS CSS & Vault inspector states stay accurate', () => {
+  const cmdDockCss = fs.readFileSync(path.resolve('styles/hud/commandDock.css'), 'utf8');
+  const hudV2Css = fs.readFileSync(path.resolve('styles/hudV2.css'), 'utf8');
+  assert.match(cmdDockCss, /\.build-info-card\s*\{[\s\S]*pointer-events:\s*none;/);
+  assert.match(hudV2Css, /\.hudv2-info-card\s*\{[\s\S]*pointer-events:\s*none;/);
+
+  const rendererTs = fs.readFileSync(path.resolve('src/engine/renderer.ts'), 'utf8');
+  const wave2Ts = fs.readFileSync(path.resolve('src/engine/wave2Renderer.ts'), 'utf8');
+  assert.match(rendererTs, /wave2Renderer\?\.drawComposite\?\.\(\s*\{[^}]*viewProj:\s*camera\.viewProj/);
+  assert.match(wave2Ts, /disasterEnv\.ionStorm\s*\?\?\s*0/);
+  assert.match(wave2Ts, /nightAmt\s*\/\s*0\.32/);
+
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  const expCss = fs.readFileSync(path.resolve('styles/expansion.css'), 'utf8');
+  const tokensCss = fs.readFileSync(path.resolve('styles/hud/tokens.css'), 'utf8');
+  const holoCss = fs.readFileSync(path.resolve('styles/hud/holoComms.css'), 'utf8');
+  assert.ok(html.includes('id="cataclysm-cinematic-overlay"'));
+  assert.ok(html.includes('id="virtual-cursor-overlay"') && html.includes('z-index:10000'));
+  assert.match(expCss, /\.cataclysm-cinematic-overlay\s*\{[\s\S]*pointer-events:\s*none;/);
+  assert.match(tokensCss, /body\.rts-fullscreen-cursor\s*,/);
+  assert.match(holoCss, /#holo-comms-panel[\s\S]*right:\s*292px;[\s\S]*bottom:\s*14px;/);
+
+  const sim = new Simulation({ mapId: 'blackout_megaplex', difficulty: 'medium', enableAI: false, seed: 2026 });
+  sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
+  const vault = sim.caches?.vaults?.[0];
+  assert.ok(vault, 'Map must include a Pre-Fracture Vault');
+
+  const lockedDesc = describeMapObject(sim, { kind: 'vault', id: vault.id }, 0);
+  assert.ok(lockedDesc && lockedDesc.subtitle.includes('GUARDIAN'), 'Locked vault must show live guardian count');
+  assert.equal(/\b0 ACTIVE\b/.test(lockedDesc.barText), false);
+
+  for (const gid of vault.guardIds) {
+    sim.caches.damageNeutralEntity(gid, 9999, { team: 0 });
+  }
+  const unlockedDesc = describeMapObject(sim, { kind: 'vault', id: vault.id }, 0);
+  assert.ok(unlockedDesc && unlockedDesc.subtitle.includes('UNLOCKED'));
+
+  vault.cracked = true;
+  assert.equal(
+    describeMapObject(sim, { kind: 'vault', id: vault.id }, 0),
+    null,
+    'Cracked vault must not inspect as claimable'
+  );
+  assert.equal(
+    getInspectableMapObjects(sim, 0).some((o) => o.kind === 'vault' && o.id === vault.id),
+    false,
+    'Cracked vault must be omitted from getInspectableMapObjects'
+  );
+});

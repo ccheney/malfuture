@@ -28,13 +28,21 @@ export function getStarlinkPositions(sat: Partial<SimOrbitalSat> | null | undefi
   const px = -uz;
   const pz = ux;
   const count = Math.max(1, sat.satCount || LAUNCHPAD_CONFIG.satCount || 5);
-  const baseProg = sat.progress ?? 0;
+  let baseProg = sat.progress;
+  if (typeof baseProg !== 'number' || !Number.isFinite(baseProg)) {
+    const lenSq = vx * vx + vz * vz;
+    if (lenSq > 0.01 && typeof sat.x === 'number' && typeof sat.z === 'number') {
+      baseProg = clamp(((sat.x - sx) * vx + (sat.z - sz) * vz) / lenSq, 0, 1);
+    } else {
+      baseProg = 0;
+    }
+  }
   const out: StarlinkNode[] = [];
   for (let i = 0; i < count; i++) {
-    const t = clamp(baseProg - i * 0.036, 0, 1);
+    // Sleek LEO orbital string-of-pearls train with narrow alternating echelon separation
+    const t = clamp(baseProg - i * 0.024, 0, 1);
     const sideSign = i === 0 ? 0 : i % 2 === 1 ? 1 : -1;
-    const rank = Math.ceil(i / 2);
-    const lat = sideSign * rank * 3.8;
+    const lat = sideSign * (i === 0 ? 0 : 1.15);
     out.push({
       index: i,
       x: clamp(lerp(sx, ex, t) + px * lat, 4, WORLD_SIZE - 4),
@@ -570,34 +578,56 @@ export const buildingsAndPowersMethods = {
           if (sat.passesRemaining > 0) {
             sat.gapTimer = hasSatLink ? 2.2 : sat.gapDuration || LAUNCHPAD_CONFIG.gapDuration;
           } else {
-            // Constellation decayed after max passes -> trigger atmospheric re-entry burn-up!
+            // Constellation decayed after max passes -> trigger visible atmospheric re-entry burn-up cascade!
             if (!Array.isArray(sat.burnupSats)) sat.burnupSats = [];
             const nSats = Math.max(3, sat.satCount || LAUNCHPAD_CONFIG.satCount);
-            const dropCx = clamp(lerp(sat.startX, sat.endX, 0.82), 16, WORLD_SIZE - 16);
-            const dropCz = clamp(lerp(sat.startZ, sat.endZ, 0.82), 16, WORLD_SIZE - 16);
+            const dropCx = clamp(lerp(sat.startX, sat.endX, 0.34), 26, WORLD_SIZE - 26);
+            const dropCz = clamp(lerp(sat.startZ, sat.endZ, 0.34), 26, WORLD_SIZE - 26);
             for (let k = 0; k < nSats; k++) {
               const sideSign = k === 0 ? 0 : k % 2 === 1 ? 1 : -1;
-              const rank = Math.ceil(k / 2);
-              const lat = sideSign * rank * 5.2;
-              const back = -k * 6.5;
-              const sx = clamp(dropCx + ux * back + px * lat, 8, WORLD_SIZE - 8);
-              const sz = clamp(dropCz + uz * back + pz * lat, 8, WORLD_SIZE - 8);
+              const lat = sideSign * (k === 0 ? 0 : 2.2);
+              const back = -k * 5.2;
+              const sx = clamp(dropCx + ux * back + px * lat, 12, WORLD_SIZE - 12);
+              const sz = clamp(dropCz + uz * back + pz * lat, 12, WORLD_SIZE - 12);
+              const speed = 11.8 + (k % 3) * 1.4;
               sat.burnupSats.push({
                 id: this.nextEntityId++,
                 x: sx,
-                y: 62 + k * 3.5,
+                y: 34 + k * 1.6,
                 z: sz,
-                vx: ux * (15 + (k % 3) * 2.2) + px * sideSign * 1.4,
-                vy: -13.0 - (k % 2) * 1.6,
-                vz: uz * (15 + (k % 3) * 2.2) + pz * sideSign * 1.4,
-                age: -k * 0.24,
+                vx: ux * speed + px * sideSign * 0.9,
+                vy: -5.8 - (k % 2) * 0.6,
+                vz: uz * speed + pz * sideSign * 0.9,
+                age: -k * 0.22,
                 duration: LAUNCHPAD_CONFIG.burnupDuration,
                 seed: (sat.passIndex + 1) * 31 + k * 17,
+              });
+            }
+            if (Array.isArray(this.lights)) {
+              this.lights.push({
+                x: dropCx,
+                y: 26,
+                z: dropCz,
+                r: 1.0,
+                g: 0.56,
+                b: 0.16,
+                intensity: 3.4,
+                radius: 24.0,
+                life: 1.8,
+                maxLife: 1.8,
               });
             }
             this.pushAudioEvent('sat_burnup', { team: t, x: exitX, z: exitZ });
             this._emitAudioEvent({ kind: 'sat_burnup', faction: this._getTeamFactionId(t), wx: dropCx, wz: dropCz });
             if (t === (this.localTeam ?? 0)) {
+              this.pushAlertPing(
+                'recon',
+                dropCx,
+                dropCz,
+                'STARLINK DEORBITING — ATMOSPHERIC BURN-UP',
+                'sat_burnup',
+                6.0
+              );
               this.popups.push({
                 text: 'STARLINK ARRAY DEORBITING — ATMOSPHERIC BURN-UP',
                 x: dropCx,
@@ -605,8 +635,8 @@ export const buildingsAndPowersMethods = {
                 z: dropCz,
                 team: t,
                 color: '#ff7b39',
-                life: 2.4,
-                maxLife: 2.4,
+                life: 2.6,
+                maxLife: 2.6,
               });
             }
           }
@@ -640,7 +670,17 @@ export const buildingsAndPowersMethods = {
             b.y += b.vy * dt;
             b.z += b.vz * dt;
           }
-          if (b.age >= b.duration || b.y <= 3.5) {
+          if (b.age >= b.duration || b.y <= 7.5) {
+            this.pushEffect({
+              type: 'explosion',
+              blastProfile: 'emp_plasma',
+              x: b.x,
+              y: b.y,
+              z: b.z,
+              radius: 4.5,
+              life: 0.7,
+              maxLife: 0.7,
+            });
             sat.burnupSats.splice(bi, 1);
           }
         }

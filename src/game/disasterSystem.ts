@@ -11,8 +11,8 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, SeededRNG } from '../engine/math.js';
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
-import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN } from './crystalSim.js';
-import type { CrystalSim } from './crystalSim.js';
+import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, detonateCrystalsInRadius } from './crystalSim.js';
+import type { CrystalSim, CrystalSimLike } from './crystalSim.js';
 import { CRYSTAL_CONFIG } from './config.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';
 
@@ -38,18 +38,20 @@ export const DISASTER_CADENCE = Object.freeze({
   chaos: Object.freeze({ enabled: true, firstMin: 340, firstMax: 460, repeatMin: 300, repeatMax: 440 }),
 });
 
-const ORBITAL_WARNING_DURATION = 12.0;
-const ORBITAL_IMPACT_DURATION = 3.0;
-const ORBITAL_TOUCHDOWN_TIME = 0.35;
-const ORBITAL_AFTERSHOCK_TIME = 1.2;
-const ORBITAL_RETICLE_RADIUS = 11;
-const ORBITAL_CRATER_RADIUS = 11.5;
-const ORBITAL_CRATER_DEPTH = 2.8;
-const ORBITAL_BLAST_RADIUS = 12.5;
-const ORBITAL_YARD_SAFE_TILES = 18;
+const ORBITAL_WARNING_DURATION = 8.0;
+const ORBITAL_IMPACT_DURATION = 7.2;
+const ORBITAL_TOUCHDOWN_TIME = 3.6;
+const ORBITAL_AFTERSHOCK_TIME = 4.9;
+const ORBITAL_RETICLE_RADIUS = 16;
+const ORBITAL_CRATER_RADIUS = 18.0;
+const ORBITAL_CRATER_DEPTH = 3.8;
+const ORBITAL_BLAST_RADIUS = 22.0;
+const ORBITAL_YARD_SAFE_TILES = 4;
 
 const ION_STORM_DURATION = 45.0;
+const ION_CINEMATIC_DURATION = 4.2;
 const ACID_SURGE_DURATION = 60.0;
+const ACID_CINEMATIC_DURATION = 4.2;
 
 const TALL_TARGET_TYPES = new Set([
   'superweapon',
@@ -81,7 +83,28 @@ export interface FreighterPos {
   z: number;
   yaw: number;
   pitch: number;
+  roll?: number;
+  scale?: number;
   progress: number;
+  dirX?: number;
+  dirY?: number;
+  dirZ?: number;
+}
+
+export interface DisasterCinematicState {
+  active: boolean;
+  disasterId: number;
+  type: DisasterType | string;
+  label: string;
+  subtitle: string;
+  phase: string;
+  focusX: number;
+  focusZ: number;
+  targetHeight: number;
+  elapsed: number;
+  duration: number;
+  timeLeft: number;
+  revealRadius: number;
 }
 
 export interface ActiveDisasterState {
@@ -261,6 +284,7 @@ export class DisasterSystem {
   acidLevelOffset: number;
   minimapStatic: boolean;
   cameraShakeImpulse: number;
+  cinematic: DisasterCinematicState | null;
   crashedHulks: CrashedHulk[];
   lightningBolts: LightningBolt[];
   shockwaves: ShockwaveEntry[];
@@ -292,6 +316,7 @@ export class DisasterSystem {
     this.acidLevelOffset = 0;
     this.minimapStatic = false;
     this.cameraShakeImpulse = 0;
+    this.cinematic = null;
 
     this.crashedHulks = [];
     this.lightningBolts = [];
@@ -641,6 +666,81 @@ export class DisasterSystem {
     return chosen;
   }
 
+  isCinematicLocked(): boolean {
+    return Boolean(this.cinematic && this.cinematic.active && this.cinematic.timeLeft > 0);
+  }
+
+  _pickIonFocalSpot(): { x: number; z: number } {
+    const sim = this.sim;
+    const tallBuildings = (sim?.buildings || []).filter((b) => b && b.hp > 0 && TALL_TARGET_TYPES.has(b.type));
+    if (tallBuildings.length > 0) {
+      const b = tallBuildings[this._randInt(0, tallBuildings.length - 1)];
+      return { x: b.x, z: b.z };
+    }
+    const landmarks = (sim?.world?.techLandmarks || []).filter((l) => l && Number.isFinite(l.x));
+    if (landmarks.length > 0) {
+      const lm = landmarks[this._randInt(0, landmarks.length - 1)];
+      return { x: lm.x, z: lm.z };
+    }
+    return { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 };
+  }
+
+  _pickAcidFocalSpot(): { x: number; z: number } {
+    const map = this.sim?.map;
+    if (Array.isArray(map?.seepNodes) && map.seepNodes.length > 0) {
+      const node = map.seepNodes[this._randInt(0, map.seepNodes.length - 1)];
+      const w = map.tileToWorld
+        ? map.tileToWorld(node.tx, node.tz)
+        : { x: (node.tx + 0.5) * TILE_SIZE, z: (node.tz + 0.5) * TILE_SIZE };
+      return { x: w.x, z: w.z };
+    }
+    if (map?.biomes && map.biomes.length >= MAP_SIZE * MAP_SIZE) {
+      let sumX = 0;
+      let sumZ = 0;
+      let count = 0;
+      for (let tz = 8; tz < MAP_SIZE - 8; tz += 2) {
+        for (let tx = 8; tx < MAP_SIZE - 8; tx += 2) {
+          if (map.biomes[tz * MAP_SIZE + tx] === BIOME.SEEP) {
+            sumX += (tx + 0.5) * TILE_SIZE;
+            sumZ += (tz + 0.5) * TILE_SIZE;
+            count++;
+          }
+        }
+      }
+      if (count > 0) return { x: sumX / count, z: sumZ / count };
+    }
+    return { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 };
+  }
+
+  _startCinematic(
+    disaster: ActiveDisasterState,
+    opts: {
+      subtitle: string;
+      focusX: number;
+      focusZ: number;
+      targetHeight: number;
+      duration: number;
+      revealRadius: number;
+    }
+  ): void {
+    const dur = Math.max(0.5, opts.duration);
+    this.cinematic = {
+      active: true,
+      disasterId: disaster.id,
+      type: disaster.type,
+      label: disaster.label,
+      subtitle: opts.subtitle,
+      phase: disaster.phase,
+      focusX: clamp(opts.focusX, 12, WORLD_SIZE - 12),
+      focusZ: clamp(opts.focusZ, 12, WORLD_SIZE - 12),
+      targetHeight: clamp(opts.targetHeight, 34, 82),
+      elapsed: 0,
+      duration: dur,
+      timeLeft: dur,
+      revealRadius: opts.revealRadius,
+    };
+  }
+
   _startOrbitalCrash(opts: DisasterTriggerOptions = {}) {
     const spot = this.pickImpactSpot(opts);
     const groundY = this.sim?.map?.getHeightAtWorld ? this.sim.map.getHeightAtWorld(spot.wx, spot.wz) : 0;
@@ -652,17 +752,22 @@ export class DisasterSystem {
           : ORBITAL_WARNING_DURATION;
     const impactDuration =
       typeof opts.impactDuration === 'number' && Number.isFinite(opts.impactDuration)
-        ? Math.max(0.5, opts.impactDuration)
+        ? Math.max(1.2, opts.impactDuration)
         : ORBITAL_IMPACT_DURATION;
 
     const entryAngle =
       typeof opts.entryAngle === 'number' && Number.isFinite(opts.entryAngle)
         ? opts.entryAngle
         : this._randRange(-Math.PI * 0.85, -Math.PI * 0.15);
-    const approachDist = 78;
+    const approachDist = 135;
     const startX = clamp(spot.wx - Math.cos(entryAngle) * approachDist, 4, WORLD_SIZE - 4);
     const startZ = clamp(spot.wz - Math.sin(entryAngle) * approachDist, 4, WORLD_SIZE - 4);
-    const startY = groundY + 76;
+    const startY = groundY + 128;
+    const dx = spot.wx - startX;
+    const dz = spot.wz - startZ;
+    const dy = groundY - startY;
+    const shipYaw = Math.atan2(dx, dz);
+    const shipPitch = Math.atan2(-dy, Math.max(1, Math.hypot(dx, dz)));
 
     const startInImpact = warningDuration <= 0;
     const disaster: ActiveDisasterState = {
@@ -681,11 +786,20 @@ export class DisasterSystem {
       wz: spot.wz,
       groundY,
       radius: ORBITAL_RETICLE_RADIUS,
-      entryAngle,
+      entryAngle: shipYaw,
       corridorStart: { x: startX, y: startY, z: startZ },
       corridorEnd: { x: spot.wx, y: groundY, z: spot.wz },
       freighterPos: startInImpact
-        ? { x: startX, y: startY, z: startZ, yaw: entryAngle, pitch: -0.78, progress: 0 }
+        ? {
+            x: startX,
+            y: startY,
+            z: startZ,
+            yaw: shipYaw,
+            pitch: shipPitch,
+            roll: 0.14,
+            scale: 5.5,
+            progress: 0,
+          }
         : null,
       reentryCueSent: false,
       impactTriggered: false,
@@ -727,23 +841,43 @@ export class DisasterSystem {
       this._emitAudio('orbital_reentry', { x: disaster.wx, z: disaster.wz, radius: disaster.radius });
     }
 
-    // Stage 1 camera shake: supersonic atmospheric shockwave
-    this._addCameraShake(0.55);
+    // Stage 1 camera shake: supersonic atmospheric shockwave + forced watch cinematic
+    this._addCameraShake(0.75);
+    const sx = disaster.corridorStart?.x ?? disaster.wx;
+    const sz = disaster.corridorStart?.z ?? disaster.wz;
+    const dx = disaster.wx - sx;
+    const dz = disaster.wz - sz;
+    const dy = (disaster.groundY ?? 0) - (disaster.corridorStart?.y ?? 86);
+    const shipYaw = Math.atan2(dx, dz);
+    const shipPitch = Math.atan2(-dy, Math.max(1, Math.hypot(dx, dz)));
+    disaster.entryAngle = shipYaw;
     if (disaster.corridorStart) {
       disaster.freighterPos = {
-        x: disaster.corridorStart.x,
+        x: sx,
         y: disaster.corridorStart.y,
-        z: disaster.corridorStart.z,
-        yaw: disaster.entryAngle ?? 0,
-        pitch: -0.78,
+        z: sz,
+        yaw: shipYaw,
+        pitch: shipPitch,
+        roll: 0.14,
+        scale: 5.5,
         progress: 0,
       };
     }
+
+    this._startCinematic(disaster, {
+      subtitle: 'ORBITAL DREADNOUGHT ENTERING ATMOSPHERE — ALL COMMANDS LOCKED',
+      focusX: lerp(sx, disaster.wx, 0.45),
+      focusZ: lerp(sz, disaster.wz, 0.45),
+      targetHeight: 74,
+      duration: disaster.duration,
+      revealRadius: 28,
+    });
   }
 
   _executeOrbitalImpact(disaster: ActiveDisasterState): void {
     if (disaster.impactTriggered) return;
     disaster.impactTriggered = true;
+    disaster.freighterPos = null;
 
     const sim = this.sim;
     const { wx, wz, tx, tz } = disaster;
@@ -751,64 +885,96 @@ export class DisasterSystem {
     disaster.groundY = groundY;
 
     // Stage 2 camera shake: main seismic impact
-    this._addCameraShake(1.85);
+    this._addCameraShake(2.2);
     this._emitAudio('orbital_impact', { x: wx, z: wz, radius: ORBITAL_CRATER_RADIUS, big: true });
 
-    // White-orange shockwave dome + bright flash light
+    // Staggered dual seismic shockwave domes + perimeter fireballs + blinding flash light
     this.shockwaves.push({
       id: this._nextShockwaveId++,
       x: wx,
       y: groundY + 0.4,
       z: wz,
-      radius: 2.0,
-      maxRadius: 24.0,
-      life: 1.8,
-      maxLife: 1.8,
-      colorCore: '#fff2d0',
+      radius: 3.5,
+      maxRadius: 44.0,
+      life: 2.8,
+      maxLife: 2.8,
+      colorCore: '#fff6dc',
       colorRim: '#ff6a1a',
+    });
+    this.shockwaves.push({
+      id: this._nextShockwaveId++,
+      x: wx,
+      y: groundY + 0.6,
+      z: wz,
+      radius: 5.0,
+      maxRadius: 56.0,
+      life: 2.2,
+      maxLife: 2.2,
+      colorCore: '#ffd994',
+      colorRim: '#ff3b1a',
     });
     if (typeof sim?.pushEffect === 'function') {
       sim.pushEffect({
         type: 'orbital_shockwave',
         blastProfile: 'orbital_impact',
         x: wx,
-        y: groundY + 0.8,
+        y: groundY + 1.0,
         z: wz,
         radius: ORBITAL_CRATER_RADIUS,
         big: true,
-        shake: 1.6,
-        life: 1.8,
-        maxLife: 1.8,
+        shake: 2.2,
+        life: 2.6,
+        maxLife: 2.6,
       });
+      for (let bIdx = 0; bIdx < 8; bIdx++) {
+        const ang = (bIdx / 8) * Math.PI * 2 + 0.25;
+        const dist = bIdx % 2 === 0 ? 9.5 : 14.5;
+        const bx = clamp(wx + Math.cos(ang) * dist, 4, WORLD_SIZE - 4);
+        const bz = clamp(wz + Math.sin(ang) * dist, 4, WORLD_SIZE - 4);
+        sim.pushEffect({
+          type: 'explosion',
+          blastProfile: 'fuel_thermobaric',
+          x: bx,
+          y: groundY + 1.4,
+          z: bz,
+          radius: 7.5,
+          big: true,
+          life: 1.35,
+          maxLife: 1.35,
+        });
+      }
     }
     if (Array.isArray(sim?.lights)) {
       sim.lights.push({
         x: wx,
-        y: groundY + 6.5,
+        y: groundY + 10.5,
         z: wz,
         r: 1.0,
-        g: 0.62,
-        b: 0.24,
-        intensity: 6.5,
-        radius: 34.0,
-        life: 0.75,
-        maxLife: 0.75,
+        g: 0.64,
+        b: 0.28,
+        intensity: 12.0,
+        radius: 68.0,
+        life: 1.5,
+        maxLife: 1.5,
       });
     }
 
-    // Shatter props & deal heavy AoE splash to units/buildings inside blast radius
+    // Chain-detonate Voltaic crystal veins and blast any Vitrix crystals across the crash zone
+    detonateCrystalsInRadius(wx, wz, ORBITAL_BLAST_RADIUS, sim as unknown as CrystalSimLike);
+
+    // Shatter props & deal heavy AoE splash to units/buildings (including bases) inside blast radius
     this.destroyPropsInRadius(wx, wz, ORBITAL_CRATER_RADIUS);
     this._applyOrbitalBlastDamage(wx, wz, ORBITAL_BLAST_RADIUS);
 
-    // Sculpt massive 11.5-radius crater
+    // Sculpt colossal 18.0-radius crater
     sim?.createCrater?.(wx, wz, ORBITAL_CRATER_RADIUS, ORBITAL_CRATER_DEPTH);
 
     const postCraterY = sim?.map?.getHeightAtWorld ? sim.map.getHeightAtWorld(wx, wz) : groundY - 1.5;
 
-    // Spawn permanent 3-piece crashedHulk landmark
+    // Spawn permanent massive 3-piece crashedHulk landmark aligned along +Z = (sin(yaw), cos(yaw))
     const yaw = disaster.entryAngle ?? 0;
-    const fwdX = Math.cos(yaw);
-    const fwdZ = Math.sin(yaw);
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
     const hulk: CrashedHulk = {
       id: this._nextHulkId++,
       tx,
@@ -821,46 +987,46 @@ export class DisasterSystem {
       pieces: [
         {
           part: 'crashed_hulk_bow',
-          x: clamp(wx + fwdX * 4.8, 3, WORLD_SIZE - 3),
-          y: postCraterY - 0.3,
-          z: clamp(wz + fwdZ * 4.8, 3, WORLD_SIZE - 3),
+          x: clamp(wx + fwdX * 12.5, 4, WORLD_SIZE - 4),
+          y: postCraterY - 0.6,
+          z: clamp(wz + fwdZ * 12.5, 4, WORLD_SIZE - 4),
           yaw: yaw + 0.08,
           pitch: -0.22,
           roll: 0.14,
-          scale: 1.0,
+          scale: 2.6,
         },
         {
           part: 'crashed_hulk_mid',
           x: wx,
-          y: postCraterY - 0.15,
+          y: postCraterY - 0.3,
           z: wz,
           yaw,
           pitch: -0.08,
           roll: -0.1,
-          scale: 1.0,
+          scale: 2.6,
         },
         {
           part: 'crashed_hulk_stern',
-          x: clamp(wx - fwdX * 5.0, 3, WORLD_SIZE - 3),
-          y: postCraterY + 0.25,
-          z: clamp(wz - fwdZ * 5.0, 3, WORLD_SIZE - 3),
+          x: clamp(wx - fwdX * 13.0, 4, WORLD_SIZE - 4),
+          y: postCraterY + 0.4,
+          z: clamp(wz - fwdZ * 13.0, 4, WORLD_SIZE - 4),
           yaw: yaw - 0.1,
           pitch: 0.18,
           roll: 0.08,
-          scale: 1.0,
+          scale: 2.6,
         },
       ],
       bridgePos: {
-        x: clamp(wx + fwdX * 3.8, 3, WORLD_SIZE - 3),
-        y: postCraterY + 0.4,
-        z: clamp(wz + fwdZ * 3.8, 3, WORLD_SIZE - 3),
+        x: clamp(wx + fwdX * 9.5, 4, WORLD_SIZE - 4),
+        y: postCraterY + 0.6,
+        z: clamp(wz + fwdZ * 9.5, 4, WORLD_SIZE - 4),
       },
     };
     this.crashedHulks.push(hulk);
 
-    // Seed dense Starfire Vitrix crystal ring around the crater rim
+    // Seed dense Starfire Vitrix crystal ring around the outer crater rim
     const cs = this._getCrystalSim();
-    cs?.seedStarfireRing?.(tx, tz, 6, sim as unknown as Parameters<CrystalSim['seedStarfireRing']>[3]);
+    cs?.seedStarfireRing?.(tx, tz, 9, sim as unknown as Parameters<CrystalSim['seedStarfireRing']>[3]);
 
     // Spawn 4-6 high-yield Alloy Caches around the crash perimeter
     const cacheCount = this._randInt(4, 6);
@@ -902,7 +1068,7 @@ export class DisasterSystem {
   _applyOrbitalBlastDamage(wx: number, wz: number, radius: number): void {
     const sim = this.sim;
     if (!sim) return;
-    const baseDmg = 540;
+    const baseDmg = 2400;
 
     if (Array.isArray(sim.units)) {
       for (let i = sim.units.length - 1; i >= 0; i--) {
@@ -911,7 +1077,7 @@ export class DisasterSystem {
         const effR = radius + (u.radius || 0.5);
         const d = Math.hypot(u.x - wx, u.z - wz);
         if (d <= effR) {
-          const falloff = 1.0 - 0.65 * clamp(d / effR, 0, 1);
+          const falloff = 1.0 - 0.6 * clamp(d / effR, 0, 1);
           const dmg = baseDmg * falloff;
           if (typeof sim.damageUnit === 'function') {
             sim.damageUnit(u, dmg, null, { isDisaster: true });
@@ -925,12 +1091,12 @@ export class DisasterSystem {
     if (Array.isArray(sim.buildings)) {
       for (let i = sim.buildings.length - 1; i >= 0; i--) {
         const b = sim.buildings[i];
-        if (!b || b.hp <= 0 || b.type === 'yard') continue;
-        const effR = radius + Math.max(b.w || 2, b.h || 2) * 0.8;
+        if (!b || b.hp <= 0) continue;
+        const effR = radius + Math.max(b.w || 2, b.h || 2) * 0.85;
         const d = Math.hypot(b.x - wx, b.z - wz);
         if (d <= effR) {
-          const falloff = 1.0 - 0.6 * clamp(d / effR, 0, 1);
-          const dmg = baseDmg * 0.8 * falloff;
+          const falloff = 1.0 - 0.55 * clamp(d / effR, 0, 1);
+          const dmg = baseDmg * 0.92 * falloff;
           if (typeof sim.damageBuilding === 'function') {
             sim.damageBuilding(b, dmg, null, { isDisaster: true });
           } else {
@@ -950,6 +1116,7 @@ export class DisasterSystem {
       typeof opts.duration === 'number' && Number.isFinite(opts.duration)
         ? Math.max(1, opts.duration)
         : ION_STORM_DURATION;
+    const focal = this._pickIonFocalSpot();
     const disaster: ActiveDisasterState = {
       id: this._nextDisasterId++,
       type: DISASTER_TYPES.ION_STORM,
@@ -958,10 +1125,10 @@ export class DisasterSystem {
       duration,
       timeLeft: duration,
       elapsed: 0,
-      tx: Math.floor(MAP_SIZE * 0.5),
-      tz: Math.floor(MAP_SIZE * 0.5),
-      wx: WORLD_SIZE * 0.5,
-      wz: WORLD_SIZE * 0.5,
+      tx: clamp(Math.floor(focal.x / TILE_SIZE), 0, MAP_SIZE - 1),
+      tz: clamp(Math.floor(focal.z / TILE_SIZE), 0, MAP_SIZE - 1),
+      wx: focal.x,
+      wz: focal.z,
       radius: WORLD_SIZE * 0.5,
     };
 
@@ -970,7 +1137,7 @@ export class DisasterSystem {
     this.minimapStatic = true;
     this.skyTint = 'ion';
     this.skyTintIntensity = 1.0;
-    this._stormStrikeTimer = 0.6;
+    this._stormStrikeTimer = 0.55;
 
     if (this.sim) {
       this.sim.ionStormActive = true;
@@ -981,12 +1148,21 @@ export class DisasterSystem {
     }
 
     this._applyIonStormEntityModifiers();
-    this._emitAudio('ion_storm', { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 });
-    this._emitAnnouncement('ion_storm', 'ELECTROMAGNETIC ION STORM', WORLD_SIZE * 0.5, WORLD_SIZE * 0.5);
+    this._spawnIonLightning(focal.x, focal.z);
+    this._startCinematic(disaster, {
+      subtitle: 'ELECTROMAGNETIC ION STORM ERUPTING — ALL COMMANDS LOCKED',
+      focusX: focal.x,
+      focusZ: focal.z,
+      targetHeight: 52,
+      duration: Math.min(duration, ION_CINEMATIC_DURATION),
+      revealRadius: 18,
+    });
+    this._emitAudio('ion_storm', { x: focal.x, z: focal.z });
+    this._emitAnnouncement('ion_storm', 'ELECTROMAGNETIC ION STORM', focal.x, focal.z);
     this._emitAlert(
       'ION STORM ACTIVE: Gunships slowed, Drone Sorties disrupted, Voltaic crystals surging!',
-      WORLD_SIZE * 0.5,
-      WORLD_SIZE * 0.5,
+      focal.x,
+      focal.z,
       'ion_storm',
       'ion_storm',
       8.0
@@ -1092,34 +1268,42 @@ export class DisasterSystem {
     }
   }
 
-  _spawnIonLightning(): void {
+  _spawnIonLightning(biasX?: number, biasZ?: number): void {
     const sim = this.sim;
     if (!sim) return;
 
-    let targetX = this._randRange(24, WORLD_SIZE - 24);
-    let targetZ = this._randRange(24, WORLD_SIZE - 24);
+    let targetX =
+      typeof biasX === 'number'
+        ? clamp(biasX + this._randRange(-14, 14), 12, WORLD_SIZE - 12)
+        : this._randRange(24, WORLD_SIZE - 24);
+    let targetZ =
+      typeof biasZ === 'number'
+        ? clamp(biasZ + this._randRange(-14, 14), 12, WORLD_SIZE - 12)
+        : this._randRange(24, WORLD_SIZE - 24);
     let targetBuilding: BuildingState | null = null;
     let targetUnit: UnitState | null = null;
 
-    // Prefer tall spires, power plants, radar, or world landmarks
-    const tallBuildings = (sim.buildings || []).filter((b) => b && b.hp > 0 && TALL_TARGET_TYPES.has(b.type));
-    const landmarks = (sim.world?.techLandmarks || []).filter((l) => l && Number.isFinite(l.x));
+    if (typeof biasX !== 'number') {
+      // Prefer tall spires, power plants, radar, or world landmarks
+      const tallBuildings = (sim.buildings || []).filter((b) => b && b.hp > 0 && TALL_TARGET_TYPES.has(b.type));
+      const landmarks = (sim.world?.techLandmarks || []).filter((l) => l && Number.isFinite(l.x));
 
-    if (tallBuildings.length > 0 && this._rand() < 0.72) {
-      targetBuilding = tallBuildings[this._randInt(0, tallBuildings.length - 1)];
-      targetX = targetBuilding.x;
-      targetZ = targetBuilding.z;
-    } else if (landmarks.length > 0 && this._rand() < 0.5) {
-      const lm = landmarks[this._randInt(0, landmarks.length - 1)];
-      targetX = lm.x;
-      targetZ = lm.z;
-    } else if (Array.isArray(sim.units) && sim.units.length > 0 && this._rand() < 0.45) {
-      targetUnit = sim.units[this._randInt(0, sim.units.length - 1)];
-      if (targetUnit && targetUnit.hp > 0) {
-        targetX = targetUnit.x;
-        targetZ = targetUnit.z;
-      } else {
-        targetUnit = null;
+      if (tallBuildings.length > 0 && this._rand() < 0.72) {
+        targetBuilding = tallBuildings[this._randInt(0, tallBuildings.length - 1)];
+        targetX = targetBuilding.x;
+        targetZ = targetBuilding.z;
+      } else if (landmarks.length > 0 && this._rand() < 0.5) {
+        const lm = landmarks[this._randInt(0, landmarks.length - 1)];
+        targetX = lm.x;
+        targetZ = lm.z;
+      } else if (Array.isArray(sim.units) && sim.units.length > 0 && this._rand() < 0.45) {
+        targetUnit = sim.units[this._randInt(0, sim.units.length - 1)];
+        if (targetUnit && targetUnit.hp > 0) {
+          targetX = targetUnit.x;
+          targetZ = targetUnit.z;
+        } else {
+          targetUnit = null;
+        }
       }
     }
 
@@ -1239,6 +1423,7 @@ export class DisasterSystem {
       typeof opts.duration === 'number' && Number.isFinite(opts.duration)
         ? Math.max(1, opts.duration)
         : ACID_SURGE_DURATION;
+    const focal = this._pickAcidFocalSpot();
     const disaster: ActiveDisasterState = {
       id: this._nextDisasterId++,
       type: DISASTER_TYPES.ACID_SURGE,
@@ -1247,34 +1432,42 @@ export class DisasterSystem {
       duration,
       timeLeft: duration,
       elapsed: 0,
-      tx: Math.floor(MAP_SIZE * 0.5),
-      tz: Math.floor(MAP_SIZE * 0.5),
-      wx: WORLD_SIZE * 0.5,
-      wz: WORLD_SIZE * 0.5,
+      tx: clamp(Math.floor(focal.x / TILE_SIZE), 0, MAP_SIZE - 1),
+      tz: clamp(Math.floor(focal.z / TILE_SIZE), 0, MAP_SIZE - 1),
+      wx: focal.x,
+      wz: focal.z,
       radius: WORLD_SIZE * 0.5,
     };
 
     this.activeDisaster = disaster;
     this.acidSurgeActive = true;
-    this.acidLevelOffset = 1.0;
+    this.acidLevelOffset = 0.2;
     this.skyTint = 'acid';
     this.skyTintIntensity = 0.85;
     this._surgePulseTimer = 0.35;
 
     if (this.sim) {
       this.sim.acidSurgeActive = true;
-      this.sim.acidLevelOffset = 1.0;
+      this.sim.acidLevelOffset = 0.2;
     }
     const cs = this._getCrystalSim();
     if (cs) {
       cs.hyperBloomMult = 2.4;
     }
 
-    this._emitAudio('acid_surge', { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 });
+    this._startCinematic(disaster, {
+      subtitle: 'ACID SEEP SURGE RISING — ALL COMMANDS LOCKED',
+      focusX: focal.x,
+      focusZ: focal.z,
+      targetHeight: 52,
+      duration: Math.min(duration, ACID_CINEMATIC_DURATION),
+      revealRadius: 18,
+    });
+    this._emitAudio('acid_surge', { x: focal.x, z: focal.z });
     this._emitAlert(
       'ACID SEEP SURGE: Lowlands flooding! Vitrix crystal fields hyper-blooming!',
-      WORLD_SIZE * 0.5,
-      WORLD_SIZE * 0.5,
+      focal.x,
+      focal.z,
       'acid_surge',
       null,
       8.0
@@ -1487,6 +1680,9 @@ export class DisasterSystem {
     });
     if (this.history.length > 24) this.history.shift();
 
+    if (this.cinematic && this.cinematic.disasterId === d.id) {
+      this.cinematic = null;
+    }
     this.activeDisaster = null;
     this.skyTint = 'none';
     this.skyTintIntensity = 0;
@@ -1500,6 +1696,15 @@ export class DisasterSystem {
 
     // Decay transient camera shake impulse
     this.cameraShakeImpulse = Math.max(0, this.cameraShakeImpulse - dt * 2.5);
+
+    if (this.cinematic && this.cinematic.active) {
+      this.cinematic.elapsed += dt;
+      this.cinematic.timeLeft = Math.max(0, this.cinematic.timeLeft - dt);
+      if (this.cinematic.timeLeft <= 0) {
+        this.cinematic.active = false;
+        this.cinematic = null;
+      }
+    }
 
     // Sync mutator mode if lobby/settings changed
     const currentMode = this._resolveMode();
@@ -1568,25 +1773,124 @@ export class DisasterSystem {
           this.skyTint = 'reentry';
           this.skyTintIntensity = clamp(d.timeLeft / Math.max(0.01, impactDur), 0.15, 1.0);
 
-          const fallProgress = clamp(d.elapsed / ORBITAL_TOUCHDOWN_TIME, 0, 1);
-          if (d.corridorStart && d.corridorEnd) {
-            d.freighterPos = {
-              x: lerp(d.corridorStart.x, d.corridorEnd.x, fallProgress),
-              y: lerp(d.corridorStart.y, d.corridorEnd.y + 0.5, fallProgress),
-              z: lerp(d.corridorStart.z, d.corridorEnd.z, fallProgress),
-              yaw: d.entryAngle ?? 0,
-              pitch: -0.78,
-              progress: fallProgress,
-            };
+          if (!d.impactTriggered && d.elapsed < ORBITAL_TOUCHDOWN_TIME) {
+            const rawProg = clamp(d.elapsed / ORBITAL_TOUCHDOWN_TIME, 0, 1);
+            const fallProgress = Math.pow(rawProg, 1.35);
+            if (d.corridorStart && d.corridorEnd) {
+              const dx = d.corridorEnd.x - d.corridorStart.x;
+              const dz = d.corridorEnd.z - d.corridorStart.z;
+              const dy = d.corridorEnd.y - d.corridorStart.y;
+              const shipYaw = Math.atan2(dx, dz);
+              const shipPitch = Math.atan2(-dy, Math.max(1, Math.hypot(dx, dz)));
+              const fx = lerp(d.corridorStart.x, d.corridorEnd.x, fallProgress);
+              const fy = lerp(d.corridorStart.y, d.corridorEnd.y + 1.2, fallProgress);
+              const fz = lerp(d.corridorStart.z, d.corridorEnd.z, fallProgress);
+              d.freighterPos = {
+                x: fx,
+                y: fy,
+                z: fz,
+                yaw: shipYaw,
+                pitch: shipPitch,
+                roll: 0.14 + Math.sin(d.elapsed * 4.2) * 0.08,
+                scale: 5.5,
+                progress: rawProg,
+                dirX: dx,
+                dirY: dy,
+                dirZ: dz,
+              };
+              if (this.cinematic && this.cinematic.active && this.cinematic.disasterId === d.id) {
+                const trackFrac = clamp(0.45 + 0.55 * fallProgress, 0, 1);
+                this.cinematic.focusX = lerp(d.corridorStart.x, d.corridorEnd.x, trackFrac);
+                this.cinematic.focusZ = lerp(d.corridorStart.z, d.corridorEnd.z, trackFrac);
+              }
+              if (
+                Array.isArray(this.sim?.lights) &&
+                Math.floor((d.elapsed - dt) / 0.3) !== Math.floor(d.elapsed / 0.3)
+              ) {
+                this.sim.lights.push({
+                  x: fx,
+                  y: fy,
+                  z: fz,
+                  r: 1.0,
+                  g: 0.55,
+                  b: 0.16,
+                  intensity: 7.5,
+                  radius: 42.0,
+                  life: 0.35,
+                  maxLife: 0.35,
+                });
+              }
+              if (
+                typeof this.sim?.pushEffect === 'function' &&
+                Math.floor((d.elapsed - dt) / 0.45) !== Math.floor(d.elapsed / 0.45)
+              ) {
+                this.sim.pushEffect({
+                  type: 'explosion',
+                  blastProfile: 'fuel_thermobaric',
+                  x: fx + (this._rand() - 0.5) * 8.0,
+                  y: fy + (this._rand() - 0.5) * 4.0,
+                  z: fz + (this._rand() - 0.5) * 8.0,
+                  radius: 4.5,
+                  big: false,
+                  life: 0.85,
+                  maxLife: 0.85,
+                });
+              }
+            }
           }
 
           if (!d.impactTriggered && d.elapsed >= ORBITAL_TOUCHDOWN_TIME) {
+            if (this.cinematic && this.cinematic.active && this.cinematic.disasterId === d.id) {
+              this.cinematic.focusX = d.wx;
+              this.cinematic.focusZ = d.wz;
+            }
             this._executeOrbitalImpact(d);
           }
           if (!d.aftershockSent && d.elapsed >= ORBITAL_AFTERSHOCK_TIME) {
             d.aftershockSent = true;
-            // Stage 3 camera shake: secondary reactor aftershock
-            this._addCameraShake(0.75);
+            // Stage 3 camera shake: secondary reactor breach aftershock + shockwave
+            this._addCameraShake(1.25);
+            this._emitAudio('orbital_aftershock', { x: d.wx, z: d.wz, radius: 14, big: true });
+            this.shockwaves.push({
+              id: this._nextShockwaveId++,
+              x: d.wx,
+              y: (d.groundY ?? 0) + 0.5,
+              z: d.wz,
+              radius: 2.0,
+              maxRadius: 28.0,
+              life: 1.8,
+              maxLife: 1.8,
+              colorCore: '#fff0cc',
+              colorRim: '#ff4e22',
+            });
+            if (typeof this.sim?.pushEffect === 'function') {
+              this.sim.pushEffect({
+                type: 'explosion',
+                blastProfile: 'orbital_impact',
+                x: d.wx,
+                y: (d.groundY ?? 0) + 2.2,
+                z: d.wz,
+                radius: 11.0,
+                big: true,
+                shake: 1.1,
+                life: 1.4,
+                maxLife: 1.4,
+              });
+            }
+            if (Array.isArray(this.sim?.lights)) {
+              this.sim.lights.push({
+                x: d.wx,
+                y: (d.groundY ?? 0) + 8.0,
+                z: d.wz,
+                r: 1.0,
+                g: 0.52,
+                b: 0.22,
+                intensity: 9.0,
+                radius: 48.0,
+                life: 1.1,
+                maxLife: 1.1,
+              });
+            }
           }
 
           if (d.timeLeft <= 0) {
@@ -1601,8 +1905,9 @@ export class DisasterSystem {
 
         this._stormStrikeTimer -= dt;
         if (this._stormStrikeTimer <= 0) {
-          this._stormStrikeTimer = this._randRange(2.2, 3.8);
-          this._spawnIonLightning();
+          const inIntro = Boolean(this.cinematic && this.cinematic.active && this.cinematic.disasterId === d.id);
+          this._stormStrikeTimer = inIntro ? 0.95 : this._randRange(2.2, 3.8);
+          this._spawnIonLightning(inIntro ? d.wx : undefined, inIntro ? d.wz : undefined);
         }
 
         if (d.timeLeft <= 0) {
@@ -1611,8 +1916,9 @@ export class DisasterSystem {
       } else if (d.type === DISASTER_TYPES.ACID_SURGE) {
         this.skyTint = 'acid';
         this.skyTintIntensity = clamp(Math.min(1.0, d.timeLeft / 5.0), 0.25, 1.0);
-        this.acidLevelOffset = 1.0;
-        if (this.sim) this.sim.acidLevelOffset = 1.0;
+        const surgeRamp = clamp(0.2 + (d.elapsed / 2.4) * 0.8, 0.2, 1.0);
+        this.acidLevelOffset = surgeRamp;
+        if (this.sim) this.sim.acidLevelOffset = surgeRamp;
 
         this._applyAcidSurgeHazards(dt);
 
@@ -1680,6 +1986,7 @@ export class DisasterSystem {
       acidLevelOffset: this.acidLevelOffset,
       skyTint: this.skyTint,
       minimapStatic: this.minimapStatic,
+      cinematic: this.cinematic ? { ...this.cinematic } : null,
       crashedHulkCount: this.crashedHulks.length,
     };
   }
@@ -1698,6 +2005,7 @@ export class DisasterSystem {
       acidLevelOffset: this.acidLevelOffset,
       minimapStatic: this.minimapStatic,
       cameraShakeImpulse: this.cameraShakeImpulse,
+      cinematic: this.cinematic ? { ...this.cinematic } : null,
       activeDisaster: d
         ? {
             id: d.id,
@@ -1765,6 +2073,7 @@ export class DisasterSystem {
       lastAutoType: this._lastAutoType,
       stormStrikeTimer: this._stormStrikeTimer,
       surgePulseTimer: this._surgePulseTimer,
+      cinematic: this.cinematic ? { ...this.cinematic } : null,
     };
   }
 
@@ -1788,6 +2097,7 @@ export class DisasterSystem {
           lastAutoType?: DisasterType | null;
           stormStrikeTimer?: number;
           surgePulseTimer?: number;
+          cinematic?: DisasterCinematicState | null;
         }
       | null
       | undefined
@@ -1833,6 +2143,7 @@ export class DisasterSystem {
       typeof data.stormStrikeTimer === 'number' && Number.isFinite(data.stormStrikeTimer) ? data.stormStrikeTimer : 1.0;
     this._surgePulseTimer =
       typeof data.surgePulseTimer === 'number' && Number.isFinite(data.surgePulseTimer) ? data.surgePulseTimer : 1.0;
+    this.cinematic = data.cinematic ? { ...data.cinematic } : null;
     this.lightningBolts = [];
     this.shockwaves = [];
 
@@ -1914,6 +2225,7 @@ export class DisasterSystem {
         life: s.life,
         maxLife: s.maxLife,
       })),
+      cinematic: this.cinematic ? { ...this.cinematic } : null,
     };
   }
 
@@ -1931,6 +2243,7 @@ export class DisasterSystem {
           crashedHulks?: CrashedHulk[];
           lightningBolts?: LightningBolt[];
           shockwaves?: ShockwaveEntry[];
+          cinematic?: DisasterCinematicState | null;
         }
       | null
       | undefined
@@ -1946,6 +2259,7 @@ export class DisasterSystem {
       typeof data.acidLevelOffset === 'number' && Number.isFinite(data.acidLevelOffset) ? data.acidLevelOffset : 0;
     this.minimapStatic = Boolean(data.minimapStatic);
     this.activeDisaster = data.activeDisaster ? { ...data.activeDisaster } : null;
+    this.cinematic = data.cinematic ? { ...data.cinematic } : null;
 
     if (Array.isArray(data.crashedHulks)) {
       this.crashedHulks = data.crashedHulks.map((h) => ({

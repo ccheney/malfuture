@@ -438,6 +438,7 @@
 
 /* HUD 2.0 In-Game Directive / Doctrine Popover Tooltip */
 .hudv2-info-card {
+  pointer-events: none;
   border-color: rgba(200, 66, 255, 0.52);
   box-shadow:
     0 14px 36px rgba(0, 0, 0, 0.80),

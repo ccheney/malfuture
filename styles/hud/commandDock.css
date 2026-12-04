@@ -673,9 +673,14 @@
     0 14px 36px rgba(0, 0, 0, 0.78),
     0 0 18px rgba(44, 246, 255, 0.12);
   color: var(--chalk);
-  pointer-events: auto;
+  pointer-events: none;
   overflow: visible;
   display: none;
+}
+
+.build-info-card,
+.build-info-card * {
+  pointer-events: none;
 }
 
 .build-info-card[data-fallback-positioned='1'] {

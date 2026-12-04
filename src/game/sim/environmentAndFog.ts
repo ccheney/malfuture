@@ -260,6 +260,10 @@ export const environmentAndFogMethods = {
         }
       }
     }
+    const cin = this.disasters?.cinematic;
+    if (cin && cin.active && cin.timeLeft > 0) {
+      tFog.revealCircle(cin.focusX / TILE_SIZE, cin.focusZ / TILE_SIZE, cin.revealRadius || 18);
+    }
     tFog.version++;
     return tFog;
   },
@@ -342,6 +346,12 @@ export const environmentAndFogMethods = {
           extraReveal = true;
         }
       }
+    }
+
+    const cin = this.disasters?.cinematic;
+    if (cin && cin.active && cin.timeLeft > 0) {
+      this.fog.revealCircle(cin.focusX / TILE_SIZE, cin.focusZ / TILE_SIZE, cin.revealRadius || 18);
+      extraReveal = true;
     }
 
     if (extraReveal) {

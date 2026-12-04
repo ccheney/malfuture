@@ -536,14 +536,15 @@ export const fxPrimitivesMethods = {
       1
     );
 
-    // 4. High-altitude 5-node Starlink staggered constellation glint train + solar wings + optical laser links
-    const satAltY = sy + 44.0;
+    // 4. High-altitude 5-node Starlink orbital train + solar wings + optical laser links
+    const satAltY = sy + 26.0;
     const glintCol: RgbTuple = [0.85, 0.99, 1.0];
     const wingCol: RgbTuple = [0.16, 0.72, 1.0];
     const laserCol: RgbTuple = [0.25, 0.96, 1.0];
     const nodes = getStarlinkPositions({
       x: sat.x,
       z: sat.z,
+      progress: prog,
       startX: sat.startX,
       startZ: sat.startZ,
       endX: sat.endX,
@@ -555,10 +556,26 @@ export const fxPrimitivesMethods = {
       const n = nodes[k];
       const gx = n.x;
       const gz = n.z;
-      const gy = satAltY + (k % 2 === 0 ? 1.2 : 0.0);
+      const gy = satAltY + (k % 2 === 0 ? 0.9 : 0.0);
       nodeCoords.push({ x: gx, y: gy, z: gz });
-      const coreSize = k === 0 ? 0.68 : 0.5;
-      this._pushBillboardQuad(gx, gy, gz, coreSize, coreSize, camera, glintCol, 2.35, 0.9 * edgeFade, 1.0, 1);
+      const coreSize = k === 0 ? 0.62 : 0.46;
+      this._pushBillboardQuad(gx, gy, gz, coreSize, coreSize, camera, glintCol, 2.35, 0.92 * edgeFade, 1.0, 1);
+      // Faint downlink beam thread tying orbital nodes directly to the scanning SAR swath
+      if (k === 0 || k === 2) {
+        this._pushGroundLine(
+          gx,
+          gy,
+          gz,
+          sat.x + (k === 0 ? dirX * hl * 0.45 : -dirX * hl * 0.25),
+          sy,
+          sat.z + (k === 0 ? dirZ * hl * 0.45 : -dirZ * hl * 0.25),
+          0.07,
+          laserCol,
+          1.4,
+          0.14 * edgeFade,
+          1
+        );
+      }
       // Twin Starlink solar-array wing panels
       const wingSpan = 1.65;
       const wingChord = 0.34;
@@ -755,13 +772,15 @@ export const fxPrimitivesMethods = {
         }
       }
 
-      // Atmospheric re-entry burn-up satellites: blazing plasma fireball + fiery falling streak + fragments
+      // Atmospheric re-entry burn-up satellites: blazing plasma fireball + fiery falling streak + mid-air breakup
       const burnups = sat.burnupSats || [];
       for (let i = 0; i < burnups.length; i++) {
         const bs = burnups[i];
         if (!bs) continue;
-        const duration = Math.max(0.5, numVal(bs.duration, 4.5));
-        const age = clamp(numVal(bs.age, 0), 0, duration);
+        const rawAge = numVal(bs.age, 0);
+        if (rawAge < 0) continue;
+        const duration = Math.max(0.5, numVal(bs.duration, 4.6));
+        const age = clamp(rawAge, 0, duration);
         const t = age / duration;
         if (t >= 1.0) continue;
         const fade = Math.sin(Math.min(1.0, t * 4.5) * Math.PI * 0.5) * (1.0 - t * t);
@@ -769,96 +788,152 @@ export const fxPrimitivesMethods = {
         const by = bs.y;
         const bz = bs.z;
 
-        const vx = numVal(bs.vx, -6.0);
-        const vy = numVal(bs.vy, -9.5);
-        const vz = numVal(bs.vz, 5.0);
+        const vx = numVal(bs.vx, 8.0);
+        const vy = numVal(bs.vy, -5.8);
+        const vz = numVal(bs.vz, 8.0);
         const vLen = Math.hypot(vx, vy, vz) || 1.0;
         const tx = -vx / vLen;
         const ty = -vy / vLen;
         const tz = -vz / vLen;
-        const tailLen = 11.0 + 4.0 * Math.sin(time * 17.0 + i);
+        const tailLen = 17.5 + 4.5 * Math.sin(time * 18.0 + i);
 
-        // Multi-stage plasma streak behind the tumbling hull
+        // Multi-stage plasma streak behind the tumbling hull (white-gold core -> orange sheath -> crimson ionization tail)
         this._pushGroundLine(
           bx,
           by,
           bz,
-          bx + tx * (tailLen * 0.45),
-          by + ty * (tailLen * 0.45),
-          bz + tz * (tailLen * 0.45),
-          0.32,
+          bx + tx * (tailLen * 0.42),
+          by + ty * (tailLen * 0.42),
+          bz + tz * (tailLen * 0.42),
+          0.42,
           flameCore,
-          3.4,
-          0.92 * fade,
+          3.8,
+          0.95 * fade,
           1
         );
         this._pushGroundLine(
-          bx + tx * (tailLen * 0.3),
-          by + ty * (tailLen * 0.3),
-          bz + tz * (tailLen * 0.3),
+          bx + tx * (tailLen * 0.2),
+          by + ty * (tailLen * 0.2),
+          bz + tz * (tailLen * 0.2),
+          bx + tx * (tailLen * 0.72),
+          by + ty * (tailLen * 0.72),
+          bz + tz * (tailLen * 0.72),
+          0.32,
+          reEntryPlasma,
+          3.0,
+          0.78 * fade,
+          1
+        );
+        this._pushGroundLine(
+          bx + tx * (tailLen * 0.45),
+          by + ty * (tailLen * 0.45),
+          bz + tz * (tailLen * 0.45),
           bx + tx * tailLen,
           by + ty * tailLen,
           bz + tz * tailLen,
           0.22,
           reEntryCrimson,
-          2.6,
-          0.62 * fade,
+          2.4,
+          0.55 * fade,
           1
         );
 
-        // Incandescent atmospheric bow-shock fireball head
-        const headSz = 1.05 * (0.85 + 0.25 * Math.sin(time * 24.0 + i));
-        this._pushBillboardQuad(bx, by, bz, headSz, headSz, camera, flameCore, 3.6, 0.96 * fade, 1.0, 1);
+        // Incandescent atmospheric bow-shock fireball head + outer heat-shield flare
+        const headSz = 1.25 * (0.85 + 0.28 * Math.sin(time * 24.0 + i));
+        this._pushBillboardQuad(bx, by, bz, headSz, headSz, camera, flameCore, 3.8, 0.98 * fade, 1.0, 1);
         this._pushBillboardQuad(
           bx,
           by,
           bz,
-          headSz * 1.9,
-          headSz * 1.9,
+          headSz * 2.15,
+          headSz * 2.15,
           camera,
           reEntryPlasma,
-          2.2,
-          0.45 * fade,
+          2.5,
+          0.54 * fade,
           1.0,
           1
         );
 
-        // Tumbling glowing debris fragments trailing the plasma wake
+        // Thermal upper-atmosphere breakup flash ring in the final 18% of burn-up
+        if (t > 0.82) {
+          const popT = clamp((t - 0.82) / 0.18, 0, 1);
+          const popR = 1.4 + popT * 4.2;
+          this._pushFxQuad(
+            [bx - popR, by, bz - popR],
+            [bx + popR, by, bz - popR],
+            [bx + popR, by, bz + popR],
+            [bx - popR, by, bz + popR],
+            flameCore,
+            3.2,
+            (1.0 - popT) * 0.85,
+            3.0,
+            1
+          );
+        }
+
+        // Tumbling glowing debris & flaking solar-wing fragments trailing the plasma wake
         for (let f = 1; f <= 3; f++) {
-          const dist = 2.1 * f + Math.sin(time * 9.0 + f * 1.7 + i) * 0.4;
-          const wobble = Math.sin(time * 13.0 + f * 3.1 + i) * (0.45 * f);
+          const dist = 2.6 * f + Math.sin(time * 9.0 + f * 1.7 + i) * 0.45;
+          const wobble = Math.sin(time * 13.0 + f * 3.1 + i) * (0.52 * f);
           const fx = bx + tx * dist + wobble;
           const fy = by + ty * dist + wobble * 0.4;
           const fz = bz + tz * dist - wobble * 0.7;
-          const fSz = Math.max(0.2, 0.5 - f * 0.1);
-          this._pushBillboardQuad(fx, fy, fz, fSz, fSz, camera, reEntryPlasma, 2.8, 0.72 * fade, 1.0, 1);
+          const fSz = Math.max(0.24, 0.56 - f * 0.1);
+          this._pushBillboardQuad(fx, fy, fz, fSz, fSz, camera, reEntryPlasma, 2.9, 0.78 * fade, 1.0, 1);
         }
 
-        // Trailing ember sparks shedding off the heat shield
-        if (this._randP() < 0.75) {
+        // Trailing ember sparks + fiery smoke plumes shedding off the heat shield
+        if (this._randP() < 0.82) {
           this._pushParticle({
             kind: 'spark',
-            x: bx + (this._randP() - 0.5) * 0.8,
-            y: by + (this._randP() - 0.5) * 0.8,
-            z: bz + (this._randP() - 0.5) * 0.8,
-            vx: tx * (3.0 + this._randP() * 4.5) + (this._randP() - 0.5) * 3.0,
-            vy: ty * (2.5 + this._randP() * 3.5) + (this._randP() - 0.5) * 2.0,
-            vz: tz * (3.0 + this._randP() * 4.5) + (this._randP() - 0.5) * 3.0,
-            size: 0.26,
-            endSize: 0.05,
-            life: 0.55,
-            maxLife: 0.55,
-            gravity: 2.8,
-            drag: 1.5,
+            x: bx + (this._randP() - 0.5) * 0.9,
+            y: by + (this._randP() - 0.5) * 0.9,
+            z: bz + (this._randP() - 0.5) * 0.9,
+            vx: tx * (3.2 + this._randP() * 4.8) + (this._randP() - 0.5) * 3.2,
+            vy: ty * (2.6 + this._randP() * 3.6) + (this._randP() - 0.5) * 2.2,
+            vz: tz * (3.2 + this._randP() * 4.8) + (this._randP() - 0.5) * 3.2,
+            size: 0.3,
+            endSize: 0.06,
+            life: 0.6,
+            maxLife: 0.6,
+            gravity: 2.5,
+            drag: 1.4,
             bounce: 0.0,
             rot: this._randP() * Math.PI * 2,
             vrot: 7.0,
             r: 1.0,
-            g: 0.48 + this._randP() * 0.35,
+            g: 0.48 + this._randP() * 0.38,
             b: 0.14,
-            emissive: 3.0,
-            alpha: 0.92 * fade,
+            emissive: 3.1,
+            alpha: 0.94 * fade,
             fxMode: 1.0,
+          });
+        }
+        if (this._randP() < 0.45) {
+          this._pushParticle({
+            kind: 'smoke',
+            x: bx + tx * 2.2 + (this._randP() - 0.5) * 0.8,
+            y: by + ty * 2.2 + (this._randP() - 0.5) * 0.6,
+            z: bz + tz * 2.2 + (this._randP() - 0.5) * 0.8,
+            vx: tx * 1.4 + (this._randP() - 0.5) * 0.9,
+            vy: 0.6 + this._randP() * 0.9,
+            vz: tz * 1.4 + (this._randP() - 0.5) * 0.9,
+            size: 0.65,
+            endSize: 2.2,
+            life: 1.15,
+            maxLife: 1.15,
+            gravity: -0.35,
+            drag: 1.8,
+            bounce: 0.0,
+            rot: this._randP() * Math.PI * 2,
+            vrot: 1.8,
+            r: 0.72,
+            g: 0.34,
+            b: 0.18,
+            emissive: 0.6,
+            alpha: 0.36 * fade,
+            fxMode: 2.0,
           });
         }
       }

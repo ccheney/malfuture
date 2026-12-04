@@ -241,6 +241,7 @@ export interface InputControllerOptions {
   uiState: InputUiStateLike;
   audio?: InputAudioLike | null;
   isModalOpen?: () => boolean;
+  isInputLocked?: () => boolean;
   onTogglePause?: () => void;
   onToggleMute?: () => void;
   onToggleMusic?: () => void;
@@ -302,6 +303,7 @@ export class InputController {
   uiState: InputUiStateLike;
   audio: InputAudioLike | null | undefined;
   isModalOpen: () => boolean;
+  isInputLocked: () => boolean;
   onTogglePause: () => void;
   onToggleMute: () => void;
   onToggleMusic: () => void;
@@ -335,6 +337,10 @@ export class InputController {
   _pointerOverHud = false;
   _lastLockedHudCheckAt = 0;
   _lastLockedHudResult = false;
+  _lockedHoverEl: HTMLElement | null = null;
+  _lockedHoverChain: HTMLElement[] = [];
+  _lockedMinimapEl: HTMLElement | null = null;
+  _lockedMinimapDragging = false;
   _lastCursorMode: CursorMode = 'normal';
   _lastCursorModeAt = 0;
   _lastPlacementActive = false;
@@ -367,6 +373,7 @@ export class InputController {
       uiState,
       audio,
       isModalOpen,
+      isInputLocked,
       onTogglePause,
       onToggleMute,
       onToggleMusic,
@@ -394,6 +401,7 @@ export class InputController {
     this.uiState = uiState;
     this.audio = audio;
     this.isModalOpen = isModalOpen || (() => false);
+    this.isInputLocked = isInputLocked || (() => false);
     this.onTogglePause = onTogglePause || (() => {});
     this.onToggleMute = onToggleMute || (() => {});
     this.onToggleMusic = onToggleMusic || (() => {});
@@ -552,16 +560,124 @@ export class InputController {
     return this._pointerOverHud;
   }
 
-  _isHudOrModalAtVirtualCursor(): boolean {
-    if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return false;
+  private _isBlocked(): boolean {
+    return this.isModalOpen() || this.isInputLocked();
+  }
+
+  private _isFullscreenRtsCursorActive(): boolean {
+    return Boolean(
+      this.nativeRtsControls &&
+      !this._isBlocked() &&
+      !this._isTextInputFocused() &&
+      typeof document !== 'undefined' &&
+      !document.hidden &&
+      Boolean(document.fullscreenElement)
+    );
+  }
+
+  _getHudElementAtVirtualCursor(): { el: HTMLElement | null; vx: number; vy: number } {
     const rect = this._getCanvasRect();
     const vx = rect.left + this.pointerClientX;
     const vy = rect.top + this.pointerClientY;
-    const el = document.elementFromPoint(vx, vy);
-    if (!el) return false;
-    if (el === this.canvas || el.id === 'ui-overlay' || el.id === 'virtual-cursor-overlay') return false;
-    if (typeof el.closest === 'function' && el.closest('#virtual-cursor-overlay')) return false;
+    if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
+      return { el: null, vx, vy };
+    }
+    const el = document.elementFromPoint(vx, vy) as HTMLElement | null;
+    if (
+      !el ||
+      el === (this.canvas as unknown as HTMLElement) ||
+      el.id === 'ui-overlay' ||
+      el.id === 'virtual-cursor-overlay'
+    ) {
+      return { el: null, vx, vy };
+    }
+    if (typeof el.closest === 'function' && el.closest('#virtual-cursor-overlay')) {
+      return { el: null, vx, vy };
+    }
+    return { el, vx, vy };
+  }
+
+  _clearLockedHudHover(vx?: number, vy?: number): void {
+    if (this._lockedHoverChain.length > 0) {
+      const cx = vx ?? this._getCanvasRect().left + this.pointerClientX;
+      const cy = vy ?? this._getCanvasRect().top + this.pointerClientY;
+      for (let i = 0; i < this._lockedHoverChain.length; i++) {
+        const node = this._lockedHoverChain[i];
+        node.classList?.remove?.('rts-virtual-hover');
+        if (typeof node.dispatchEvent === 'function') {
+          if (typeof PointerEvent === 'function') {
+            node.dispatchEvent(
+              new PointerEvent('pointerleave', { bubbles: false, clientX: cx, clientY: cy, pointerType: 'mouse' })
+            );
+          }
+          if (typeof MouseEvent === 'function') {
+            node.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false, clientX: cx, clientY: cy }));
+          }
+        }
+      }
+      this._lockedHoverChain = [];
+    }
+    this._lockedHoverEl = null;
+    this._lastLockedHudResult = false;
+    this._lastLockedHudCheckAt = 0;
+  }
+
+  _syncLockedHudHover(vx: number, vy: number): boolean {
+    const { el } = this._getHudElementAtVirtualCursor();
+    if (!el) {
+      this._clearLockedHudHover(vx, vy);
+      return false;
+    }
+    if (el === this._lockedHoverEl) {
+      return true;
+    }
+    const nextChain: HTMLElement[] = [];
+    let cur: HTMLElement | null = el;
+    while (cur && cur.tagName !== 'BODY' && cur.tagName !== 'HTML') {
+      nextChain.push(cur);
+      cur = cur.parentElement;
+    }
+    const prevSet = new Set(this._lockedHoverChain);
+    const nextSet = new Set(nextChain);
+    for (let i = 0; i < this._lockedHoverChain.length; i++) {
+      const node = this._lockedHoverChain[i];
+      if (!nextSet.has(node)) {
+        node.classList?.remove?.('rts-virtual-hover');
+        if (typeof node.dispatchEvent === 'function') {
+          if (typeof PointerEvent === 'function') {
+            node.dispatchEvent(
+              new PointerEvent('pointerleave', { bubbles: false, clientX: vx, clientY: vy, pointerType: 'mouse' })
+            );
+          }
+          if (typeof MouseEvent === 'function') {
+            node.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false, clientX: vx, clientY: vy }));
+          }
+        }
+      }
+    }
+    for (let i = nextChain.length - 1; i >= 0; i--) {
+      const node = nextChain[i];
+      if (!prevSet.has(node)) {
+        node.classList?.add?.('rts-virtual-hover');
+        if (typeof node.dispatchEvent === 'function') {
+          if (typeof PointerEvent === 'function') {
+            node.dispatchEvent(
+              new PointerEvent('pointerenter', { bubbles: false, clientX: vx, clientY: vy, pointerType: 'mouse' })
+            );
+          }
+          if (typeof MouseEvent === 'function') {
+            node.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, clientX: vx, clientY: vy }));
+          }
+        }
+      }
+    }
+    this._lockedHoverEl = el;
+    this._lockedHoverChain = nextChain;
     return true;
+  }
+
+  _isHudOrModalAtVirtualCursor(): boolean {
+    return this._getHudElementAtVirtualCursor().el !== null;
   }
 
   _isHoveringHarvestTarget(): boolean {
@@ -615,7 +731,12 @@ export class InputController {
       this._lastCursorModeAt = now;
       this._lastPlacementActive = placementActive;
     }
-    const active = Boolean(this._pointerLocked && this.nativeRtsControls && !this.isModalOpen());
+    const active = Boolean(
+      (this._pointerLocked || this._isFullscreenRtsCursorActive()) &&
+      this.nativeRtsControls &&
+      !this._isBlocked() &&
+      !this._isTextInputFocused()
+    );
     const rect = this._getCanvasRect();
     const vx = rect.left + this.pointerClientX;
     const vy = rect.top + this.pointerClientY;
@@ -664,7 +785,7 @@ export class InputController {
   }
 
   async acquireKeyboardLock(): Promise<boolean> {
-    if (!this.nativeRtsControls || this.isModalOpen() || this._isTextInputFocused()) return false;
+    if (!this.nativeRtsControls || this._isBlocked() || this._isTextInputFocused()) return false;
     if (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement)) return false;
     const kb = typeof navigator !== 'undefined' ? navigator.keyboard : null;
     if (!kb || typeof kb.lock !== 'function') return false;
@@ -682,7 +803,7 @@ export class InputController {
       await Promise.resolve(kb.lock([...NATIVE_RTS_LOCK_KEYS]));
       if (
         !this.nativeRtsControls ||
-        this.isModalOpen() ||
+        this._isBlocked() ||
         this._isTextInputFocused() ||
         (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement))
       ) {
@@ -713,7 +834,7 @@ export class InputController {
   }
 
   async requestConfinedPointer(): Promise<boolean> {
-    if (!this.nativeRtsControls || !this._edgeScrollEnabled || this.isModalOpen() || this._isTextInputFocused()) {
+    if (!this.nativeRtsControls || !this._edgeScrollEnabled || this._isBlocked() || this._isTextInputFocused()) {
       return false;
     }
     if (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement)) return false;
@@ -753,6 +874,9 @@ export class InputController {
       }
     }
     this._pointerLocked = false;
+    this._lockedMinimapDragging = false;
+    this._lockedMinimapEl = null;
+    this._clearLockedHudHover();
     this._syncVirtualCursorState();
   }
 
@@ -764,7 +888,7 @@ export class InputController {
   async syncPlatformLocks() {
     if (
       !this.nativeRtsControls ||
-      this.isModalOpen() ||
+      this._isBlocked() ||
       this._isTextInputFocused() ||
       (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement))
     ) {
@@ -790,6 +914,9 @@ export class InputController {
     this._midDragging = false;
     this._rawUpdateActive = false;
     this._pointerOverHud = false;
+    this._lockedMinimapDragging = false;
+    this._lockedMinimapEl = null;
+    this._clearLockedHudHover();
     if (this.uiState?.marquee) {
       this.uiState.marquee.active = false;
     }
@@ -813,7 +940,7 @@ export class InputController {
     this.canvas.addEventListener(
       'pointerenter',
       () => {
-        this.pointerInside = !this.isModalOpen();
+        this.pointerInside = !this._isBlocked();
       },
       opts
     );
@@ -840,13 +967,16 @@ export class InputController {
       window.addEventListener(
         'pointermove',
         (e) => {
-          if (this.isModalOpen()) {
+          if (this._isBlocked()) {
             this.pointerInside = false;
             return;
           }
           if (!this.isPointerLocked()) {
             this._pointerOverHud = Boolean(e.target && e.target !== this.canvas && e.target !== window);
             this._updatePointerPos(e);
+            if (this._isFullscreenRtsCursorActive()) {
+              this._syncVirtualCursorState(false);
+            }
           }
           this.pointerInside = true;
         },
@@ -869,7 +999,7 @@ export class InputController {
     this.canvas.addEventListener(
       'pointerdown',
       (e) => {
-        if (this.isModalOpen()) {
+        if (this._isBlocked()) {
           this.releaseLocks();
           return;
         }
@@ -880,11 +1010,6 @@ export class InputController {
         this.pointerInside = true;
         this._updatePointerPos(e);
 
-        if (this.isPointerLocked() && this._isHudOrModalAtVirtualCursor()) {
-          this.releasePointerLock();
-          return;
-        }
-
         if (this.nativeRtsControls && typeof document !== 'undefined' && document.fullscreenElement) {
           if (!this._keyboardLocked) {
             void this.acquireKeyboardLock();
@@ -894,24 +1019,93 @@ export class InputController {
           }
         }
 
-        // In pointer-locked RTS mode, let virtual cursor clicks pass through to HUD buttons cleanly
-        if (
-          e.button === 0 &&
-          this.isPointerLocked() &&
-          !this._isTextInputFocused() &&
-          typeof document !== 'undefined' &&
-          typeof document.elementFromPoint === 'function'
-        ) {
-          const domTarget = document.elementFromPoint(this.pointerClientX, this.pointerClientY) as HTMLElement | null;
-          if (domTarget && domTarget !== this.canvas) {
-            const interactive = domTarget.closest?.('button, a, input, select, [role="button"], .minimap-wrap') as
-              | HTMLElement
-              | null
-              | undefined;
-            if (interactive && typeof interactive.click === 'function') {
-              interactive.click();
+        // Route pointer-locked virtual cursor clicks cleanly onto HUD & minimap without dropping pointer lock
+        if (this.isPointerLocked() && !this._midDragging && !this._leftDown && !this._wallPainting) {
+          const { el: domTarget, vx, vy } = this._getHudElementAtVirtualCursor();
+          if (domTarget) {
+            if (isTextInputElement(domTarget) || domTarget.tagName === 'SELECT') {
+              this.releaseLocks();
+              domTarget.focus?.();
               return;
             }
+            const minimapCanvas =
+              domTarget.id === 'minimap-canvas'
+                ? domTarget
+                : (domTarget.closest?.('#minimap-canvas') as HTMLElement | null);
+            if (minimapCanvas && (e.button === 0 || e.button === 2)) {
+              if (e.button === 0) {
+                this._lockedMinimapDragging = true;
+                this._lockedMinimapEl = minimapCanvas;
+              }
+              if (typeof PointerEvent === 'function' && typeof minimapCanvas.dispatchEvent === 'function') {
+                minimapCanvas.dispatchEvent(
+                  new PointerEvent('pointerdown', {
+                    bubbles: true,
+                    cancelable: true,
+                    button: e.button,
+                    buttons: e.button === 0 ? 1 : 2,
+                    clientX: vx,
+                    clientY: vy,
+                    shiftKey: e.shiftKey,
+                    ctrlKey: e.ctrlKey,
+                    altKey: e.altKey,
+                    pointerId: e.pointerId,
+                    pointerType: 'mouse',
+                  })
+                );
+              }
+              return;
+            }
+            if (e.button === 2) {
+              const ctxTarget =
+                (domTarget.closest?.(
+                  'button, [role="button"], .build-card, .hudv2-build-card'
+                ) as HTMLElement | null) || domTarget;
+              if (typeof MouseEvent === 'function' && typeof ctxTarget.dispatchEvent === 'function') {
+                ctxTarget.dispatchEvent(
+                  new MouseEvent('contextmenu', {
+                    bubbles: true,
+                    cancelable: true,
+                    button: 2,
+                    clientX: vx,
+                    clientY: vy,
+                    shiftKey: e.shiftKey,
+                  })
+                );
+              }
+              return;
+            }
+            if (e.button === 0) {
+              const interactive = domTarget.closest?.(
+                'button, a, input, select, label, [role="button"], [tabindex], .build-card, .group-hdr, .hudv2-card, .hudv2-toast, .minimap-wrap'
+              ) as HTMLElement | null;
+              if (interactive) {
+                if (isTextInputElement(interactive) || interactive.tagName === 'SELECT') {
+                  this.releaseLocks();
+                  interactive.focus?.();
+                  return;
+                }
+                if (interactive.tagName === 'INPUT' || interactive.tagName === 'LABEL') {
+                  interactive.click?.();
+                } else if (typeof MouseEvent === 'function' && typeof interactive.dispatchEvent === 'function') {
+                  interactive.dispatchEvent(
+                    new MouseEvent('click', {
+                      bubbles: true,
+                      cancelable: true,
+                      button: 0,
+                      clientX: vx,
+                      clientY: vy,
+                      shiftKey: e.shiftKey,
+                      ctrlKey: e.ctrlKey,
+                      altKey: e.altKey,
+                    })
+                  );
+                } else {
+                  interactive.click?.();
+                }
+              }
+            }
+            return;
           }
         }
 
@@ -936,7 +1130,7 @@ export class InputController {
       this.canvas.addEventListener(
         'pointerrawupdate' as keyof HTMLElementEventMap,
         ((e: PointerEvent) => {
-          if (!e.isTrusted || this.isModalOpen() || this._midDragging) return;
+          if (!e.isTrusted || this._isBlocked() || this._midDragging) return;
           this._rawUpdateActive = true;
           this._pointerOverHud = false;
           this._updatePointerPos(e, false);
@@ -952,7 +1146,7 @@ export class InputController {
     this.canvas.addEventListener(
       'pointermove',
       (e) => {
-        if (this.isModalOpen()) {
+        if (this._isBlocked()) {
           this.pointerInside = false;
           this.releaseLocks();
           return;
@@ -979,11 +1173,46 @@ export class InputController {
         this._updatePointerPos(e, skipLockedDelta);
         this.pointerInside = true;
         if (locked) {
-          if (!this.edgeScrollEnabled || (!this._leftDown && !this._wallPainting && this._checkLockedHudThrottled())) {
+          if (!this.edgeScrollEnabled) {
             this.releasePointerLock();
-          } else if (!skipLockedDelta) {
-            this._syncVirtualCursorState(false);
+          } else {
+            if (!skipLockedDelta) {
+              this._syncVirtualCursorState(false);
+            }
+            const rect = this._getCanvasRect();
+            const vx = rect.left + this.pointerClientX;
+            const vy = rect.top + this.pointerClientY;
+            if (this._lockedMinimapDragging && this._lockedMinimapEl) {
+              if (typeof PointerEvent === 'function' && typeof this._lockedMinimapEl.dispatchEvent === 'function') {
+                this._lockedMinimapEl.dispatchEvent(
+                  new PointerEvent('pointermove', {
+                    bubbles: true,
+                    cancelable: true,
+                    buttons: 1,
+                    clientX: vx,
+                    clientY: vy,
+                    pointerType: 'mouse',
+                  })
+                );
+              }
+              return;
+            }
+            if (!this._leftDown && !this._wallPainting) {
+              const overHud = this._syncLockedHudHover(vx, vy);
+              this._pointerOverHud = overHud;
+              this._lastLockedHudResult = overHud;
+              this._lastLockedHudCheckAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              if (overHud) {
+                this.uiState.hoveredMapObject = null;
+                if (this.uiState.hoverPropId != null) {
+                  this._clearPropHover();
+                }
+                return;
+              }
+            }
           }
+        } else if (this._isFullscreenRtsCursorActive()) {
+          this._syncVirtualCursorState(false);
         }
 
         if (this._leftDown && !this.uiState.placement.active && this.uiState.mode === 'normal') {
@@ -1044,6 +1273,28 @@ export class InputController {
     );
 
     const endPointer = (e: PointerEvent) => {
+      if (this._lockedMinimapDragging) {
+        const target = this._lockedMinimapEl;
+        this._lockedMinimapDragging = false;
+        this._lockedMinimapEl = null;
+        if (target && typeof PointerEvent === 'function' && typeof target.dispatchEvent === 'function') {
+          const rect = this._getCanvasRect();
+          target.dispatchEvent(
+            new PointerEvent('pointerup', {
+              bubbles: true,
+              cancelable: true,
+              button: e.button,
+              buttons: 0,
+              clientX: rect.left + this.pointerClientX,
+              clientY: rect.top + this.pointerClientY,
+              pointerId: e.pointerId,
+              pointerType: 'mouse',
+            })
+          );
+        }
+        return;
+      }
+
       if (this._midDragging && (e.button === 1 || e.button === 0)) {
         this._midDragging = false;
         if (this.canvas.hasPointerCapture?.(e.pointerId)) {
@@ -1081,7 +1332,28 @@ export class InputController {
     this.canvas.addEventListener(
       'wheel',
       (e) => {
+        if (this.isInputLocked()) {
+          e.preventDefault();
+          return;
+        }
         if (this.isModalOpen()) return;
+        if (this.isPointerLocked()) {
+          let cur: HTMLElement | null = this._getHudElementAtVirtualCursor().el;
+          while (cur && cur.tagName !== 'BODY' && cur.tagName !== 'HTML') {
+            if (cur.scrollHeight > cur.clientHeight + 1) {
+              const oy =
+                typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+                  ? window.getComputedStyle(cur).overflowY
+                  : '';
+              if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') {
+                cur.scrollTop += e.deltaY;
+                e.preventDefault();
+                return;
+              }
+            }
+            cur = cur.parentElement;
+          }
+        }
         e.preventDefault();
         if (typeof this.camera.zoomBy === 'function') {
           this.camera.zoomBy(e.deltaY * 0.03);
@@ -1099,6 +1371,10 @@ export class InputController {
       window.addEventListener(
         'wheel',
         (e) => {
+          if (this.isInputLocked()) {
+            e.preventDefault();
+            return;
+          }
           if (Math.abs(e.deltaX) <= 0) return;
           if (e.target && typeof (e.target as Element).closest === 'function') {
             if ((e.target as Element).closest('.tech-tree-viewport, .lobby-tablist')) return;
@@ -1106,6 +1382,25 @@ export class InputController {
           e.preventDefault();
         },
         nonPassiveOpts
+      );
+
+      window.addEventListener(
+        'pointerdown',
+        (e: PointerEvent) => {
+          if (
+            this._isBlocked() ||
+            this.isPointerLocked() ||
+            !this._isFullscreenRtsCursorActive() ||
+            !this.edgeScrollEnabled
+          ) {
+            return;
+          }
+          const t = e.target as HTMLElement | null;
+          if (t && (isTextInputElement(t) || t.tagName === 'SELECT')) return;
+          void this.acquireKeyboardLock();
+          void this.requestConfinedPointer();
+        },
+        captureOpts
       );
 
       window.addEventListener('keydown', (e) => this._onKeyDown(e), opts);
@@ -1164,8 +1459,12 @@ export class InputController {
         'fullscreenchange',
         () => {
           this._invalidateCanvasRect();
-          if (document.fullscreenElement && this.nativeRtsControls && !this.isModalOpen() && !document.hidden) {
+          if (document.fullscreenElement && this.nativeRtsControls && !this._isBlocked() && !document.hidden) {
             void this.acquireKeyboardLock();
+            if (this.edgeScrollEnabled && !this.isPointerLocked()) {
+              void this.requestConfinedPointer();
+            }
+            this._syncVirtualCursorState();
           } else {
             this.releaseLocks();
           }
@@ -1180,7 +1479,7 @@ export class InputController {
           this._invalidateCanvasRect();
           this._rawUpdateActive = false;
           if (document.pointerLockElement === this.canvas) {
-            if (!this.nativeRtsControls || !this.edgeScrollEnabled || this.isModalOpen() || document.hidden) {
+            if (!this.nativeRtsControls || !this.edgeScrollEnabled || this._isBlocked() || document.hidden) {
               this.releasePointerLock();
               return;
             }
@@ -1201,6 +1500,9 @@ export class InputController {
             this._syncVirtualCursorState();
           } else {
             this._pointerLocked = false;
+            this._lockedMinimapDragging = false;
+            this._lockedMinimapEl = null;
+            this._clearLockedHudHover();
             this._syncVirtualCursorState();
           }
         },
@@ -1232,7 +1534,7 @@ export class InputController {
         'focusout',
         (e) => {
           const nextTarget = (e as FocusEvent).relatedTarget;
-          if (!isTextInputElement(nextTarget) && !this.isModalOpen()) {
+          if (!isTextInputElement(nextTarget) && !this._isBlocked()) {
             void this.syncPlatformLocks();
           }
         },
@@ -2560,7 +2862,7 @@ export class InputController {
       this.keysDown.clear();
       return;
     }
-    if (this.isModalOpen()) {
+    if (this._isBlocked()) {
       this.keysDown.clear();
       this.releaseLocks();
       return;
@@ -2969,7 +3271,7 @@ export class InputController {
   }
 
   update(dt: number): void {
-    if (this.isModalOpen() || this._isTextInputFocused() || (typeof document !== 'undefined' && document.hidden)) {
+    if (this._isBlocked() || this._isTextInputFocused() || (typeof document !== 'undefined' && document.hidden)) {
       if (this._keyboardLocked || this.isPointerLocked()) {
         this.releaseLocks();
       }

@@ -472,6 +472,7 @@ const PRESERVED_CRITICAL_CUES = new Set([
   'wonder_stage',
   'orbital_reentry',
   'orbital_impact',
+  'orbital_aftershock',
 ]);
 
 export const FACTION_AUDIO_PROFILES: Record<string, FactionAudioProfile> = {
@@ -3313,14 +3314,15 @@ export class AudioEngine {
     if (!this._ready(`exp_${cue}`, 0.12)) return false;
     if (this.muted || this.volume <= 0.005 || this.masterVolume <= 0.005) return false;
     const isNonCritical = NON_CRITICAL_RAPID_CUES.has(cue);
+    const isCataclysmCue = cue === 'orbital_reentry' || cue === 'orbital_impact' || cue === 'orbital_aftershock';
     let pan = 0;
     let airFreq = 14500;
     let finalGain = gain;
     if (typeof wx === 'number' && typeof wz === 'number' && Number.isFinite(wx) && Number.isFinite(wz)) {
       const sp = this._spatialParams(wx, wz, {
-        maxDist: 120,
-        minGain: isNonCritical ? 0 : 0.12,
-        panScale: 0.72,
+        maxDist: isCataclysmCue ? 260 : 120,
+        minGain: isCataclysmCue ? 0.72 : isNonCritical ? 0 : 0.12,
+        panScale: isCataclysmCue ? 0.45 : 0.72,
         nonCritical: isNonCritical,
       });
       if (!sp.audible) return false;
@@ -3328,8 +3330,17 @@ export class AudioEngine {
       airFreq = sp.airFreq;
       finalGain *= sp.gain;
     }
-    const res = this._playSample(cue, { gain: finalGain, pan, airFreq, faction });
-    if (res === 'played') return true;
+    const sampleCue = cue === 'orbital_aftershock' ? 'orbital_impact' : cue;
+    const res = this._playSample(sampleCue, { gain: finalGain, pan, airFreq, faction });
+    if (res === 'played') {
+      if (isCataclysmCue && this.ctx && this.sfxGain) {
+        const layerBus = this.ctx.createGain();
+        layerBus.gain.value = 1;
+        this._routeGain(layerBus, { pan, airFreq, faction });
+        playExpansionSynthFallback(this.ctx, layerBus, cue, Math.min(1.0, finalGain * 0.85));
+      }
+      return true;
+    }
     if (res === 'blocked') return false;
     if (!this.ctx || !this.sfxGain) return false;
     if (!this._canPlayVoice(cue, false)) return false;

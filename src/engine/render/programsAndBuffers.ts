@@ -971,7 +971,25 @@ export interface Wave2RendererLike {
   initialized?: boolean;
   setModels?: (modelLibrary: ModelLibraryLike) => void;
   drawShadow?: (lightViewProj: Float32Array, sim: RenderSimulationLike | null | undefined, time: number) => void;
-  drawGBuffer?: (viewProj: Float32Array, sim: RenderSimulationLike | null | undefined, time: number) => void;
+  drawGBuffer?: (
+    viewProj: Float32Array | { viewProj: Float32Array; view?: Float32Array; camera?: CameraLike; time?: number },
+    sim: RenderSimulationLike | null | undefined,
+    time: number
+  ) => void;
+  drawComposite?: (
+    viewProj:
+      | Float32Array
+      | {
+          viewProj: Float32Array;
+          view?: Float32Array;
+          camera?: CameraLike;
+          width?: number;
+          height?: number;
+          time?: number;
+        },
+    sim: RenderSimulationLike | null | undefined,
+    time: number
+  ) => void;
 }
 
 export interface RendererContext {

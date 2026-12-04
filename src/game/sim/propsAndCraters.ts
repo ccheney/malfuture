@@ -682,6 +682,7 @@ export const propsAndCratersMethods = {
       this._mergeTerrainDirtyBounds(minTx - 1, maxTx + 1, minTz - 1, maxTz + 1);
     }
 
+    this.pathfinder?.invalidateReachabilityCache?.();
     this.craters.push({ x: wx, z: wz, radius, depth, time: this.time });
     if (this.crystalSim) {
       this.crystalSim._dirty = true;

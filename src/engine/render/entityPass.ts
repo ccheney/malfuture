@@ -848,7 +848,7 @@ export const entityPassMethods = {
     this._drawInstancedGBuffer(camera, time);
 
     this.expansionRenderer?.renderGBuffer?.(sim, { sim, camera, time, uiState, stats: this._stats });
-    this.wave2Renderer?.drawGBuffer?.(camera.viewProj, sim, time);
+    this.wave2Renderer?.drawGBuffer?.({ viewProj: camera.viewProj, view: camera.view, camera, time }, sim, time);
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

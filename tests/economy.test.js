@@ -35,6 +35,7 @@ import { DOCTRINES } from '../src/game/strategySystem.js';
 import { getInspectableMapObjects, describeMapObject } from '../src/game/mapObjects.js';
 import { getEntityInspectorData } from '../src/game/entityStats.js';
 import { Simulation, HARV_STATE, SALVAGER_STATE } from '../src/game/simulation.js';
+import { getStarlinkPositions } from '../src/game/sim/buildingsAndPowers.js';
 import { assertAllFinite, placeNearSpawn } from './helpers.js';
 
 // 2. Crystal Spread & 2.2x Moisture Boost
@@ -1867,6 +1868,14 @@ test('Orbital Launchpad 3-stage launch, 2-pass 5-sat Starlink sweep & burn-up + 
   assert.equal(sim.orbitalSat.passesRemaining, 2);
   assert.equal(sim.orbitalSat.satCount, 5);
 
+  const satPos0 = getStarlinkPositions({ ...sim.orbitalSat, progress: 0.1 });
+  const satPos1 = getStarlinkPositions({ ...sim.orbitalSat, progress: 0.85 });
+  assert.equal(satPos0.length, 5);
+  assert.ok(
+    Math.hypot(satPos1[0].x - satPos0[0].x, satPos1[0].z - satPos0[0].z) > 10,
+    'getStarlinkPositions must advance satellite coordinates along swath as progress increases'
+  );
+
   // Advance across pass 1 (42s), gap (3.5s), and pass 2 (42s) -> atmospheric burn-up
   for (let i = 0; i < 1800; i++) {
     sim.step(SIM_DT);
@@ -1875,6 +1884,10 @@ test('Orbital Launchpad 3-stage launch, 2-pass 5-sat Starlink sweep & burn-up + 
   assert.ok(
     sim.orbitalSat.burnupSats.length >= 1,
     'Starlink constellation must enter atmospheric burnupSats after completing final pass'
+  );
+  assert.ok(
+    sim.orbitalSat.burnupSats.every((bs) => bs.y <= 50),
+    'Burn-up satellites must spawn within visible sky altitude (y <= 50)'
   );
   assert.equal(sim.orbitalSat.active, false);
   assert.equal(sim.orbitalSat.passesRemaining, 0);

@@ -417,7 +417,7 @@ export class RelicSystem {
   tryPickup(unit: UnitState, targetRelicId: number | null = null): RelicEntry | null {
     if (!isEligibleCarrier(unit)) return null;
     const isSapper = Boolean(unit.isEngineer || unit.type === 'engineer');
-    const pickupRadius = isSapper ? 2.4 * 1.35 : 2.4;
+    const pickupRadius = isSapper ? 3.0 * 1.35 : 3.0;
 
     let bestRelic: RelicEntry | null = null;
     let bestDist = Infinity;
@@ -1049,7 +1049,7 @@ export class RelicSystem {
           const u = units[ui];
           if (!(u?.isEngineer || u?.type === 'engineer')) continue;
           if (!isEligibleCarrier(u)) continue;
-          if (Math.hypot(u.x - r.x, u.z - r.z) <= 2.4 * 1.35) {
+          if (Math.hypot(u.x - r.x, u.z - r.z) <= 3.0 * 1.35) {
             if (this.tryPickup(u, r.id)) {
               picked = true;
               break;
@@ -1060,7 +1060,7 @@ export class RelicSystem {
           for (let ui = 0; ui < units.length; ui++) {
             const u = units[ui];
             if (!isEligibleCarrier(u)) continue;
-            if (Math.hypot(u.x - r.x, u.z - r.z) <= 2.4) {
+            if (Math.hypot(u.x - r.x, u.z - r.z) <= 3.0) {
               if (this.tryPickup(u, r.id)) break;
             }
           }

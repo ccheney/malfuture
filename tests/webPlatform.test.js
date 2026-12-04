@@ -1724,3 +1724,170 @@ test('popoverHelpers coerces popover="hint" in Safari guard, wires WCAG ARIA, cl
     else globalThis.HTMLButtonElement = prevHtmlBtn;
   }
 });
+
+// ============================================================================
+// #19 Fullscreen RTS Persistent Pointer Lock over HUD & Cinematic Input Lock
+// ============================================================================
+test('Fullscreen RTS mode keeps pointer lock across HUD hover/clicks, routes Shift+Click & hover, and honors isInputLocked()', async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevMouseEvent = globalThis.MouseEvent;
+  const prevPointerEvent = globalThis.PointerEvent;
+
+  class MockMouseEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      Object.assign(this, init);
+    }
+  }
+  class MockPointerEvent extends MockMouseEvent {}
+  globalThis.MouseEvent = MockMouseEvent;
+  globalThis.PointerEvent = MockPointerEvent;
+
+  const mockWindow = createEventTargetMock();
+  const mockDocEl = createEventTargetMock();
+  let fullscreenEl = mockDocEl;
+  let pointerLockEl = null;
+  let hoverTarget = null;
+
+  const hudBtn = createDomElementMock('button', { id: 'hud-test-build-btn' });
+  hudBtn.parentElement = null;
+  hudBtn.closest = (sel) => (sel.includes('button') || sel.includes('.build-card') ? hudBtn : null);
+  const hudEvents = [];
+  for (const evt of ['pointerenter', 'pointerleave', 'click']) {
+    hudBtn.addEventListener(evt, (ev) => hudEvents.push({ type: evt, shiftKey: Boolean(ev.shiftKey) }));
+  }
+
+  const mockDocument = createEventTargetMock({
+    documentElement: mockDocEl,
+    body: { tagName: 'BODY' },
+    get fullscreenElement() {
+      return fullscreenEl;
+    },
+    get pointerLockElement() {
+      return pointerLockEl;
+    },
+    hidden: false,
+    elementFromPoint() {
+      return hoverTarget;
+    },
+    exitPointerLock() {
+      pointerLockEl = null;
+      mockDocument.dispatchEvent({ type: 'pointerlockchange' });
+    },
+  });
+
+  globalThis.window = mockWindow;
+  globalThis.document = mockDocument;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      keyboard: {
+        async lock() {},
+        unlock() {},
+      },
+      permissions: {
+        async query() {
+          return { state: 'granted' };
+        },
+      },
+    },
+  });
+
+  const canvas = createEventTargetMock({
+    clientWidth: 1280,
+    clientHeight: 720,
+    style: { cursor: '' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+    requestPointerLock() {
+      pointerLockEl = canvas;
+      mockDocument.dispatchEvent({ type: 'pointerlockchange' });
+      return Promise.resolve();
+    },
+  });
+  hoverTarget = canvas;
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 818 });
+  const camera = { targetX: 50, targetZ: 50, goalTargetX: 50, goalTargetZ: 50, yaw: 0.78, height: 32 };
+  const uiState = {
+    selectedIds: [],
+    selectedMapObject: null,
+    mode: 'normal',
+    placement: { active: false, type: null },
+    marquee: { active: false, x0: 0, y0: 0, x1: 0, y1: 0 },
+    orderMarkers: [],
+  };
+  let inputLocked = false;
+
+  const controller = new InputController(canvas, {
+    camera,
+    getSim: () => sim,
+    uiState,
+    nativeRtsControls: true,
+    edgeScrollEnabled: true,
+    isModalOpen: () => false,
+    isInputLocked: () => inputLocked,
+  });
+
+  try {
+    // Even in fullscreen before pointer lock engages, RTS virtual cursor remains active
+    mockWindow.dispatchEvent({ type: 'pointermove', clientX: 600, clientY: 360 });
+    assert.equal(
+      controller.getVirtualCursor().active,
+      true,
+      'Fullscreen RTS must keep virtual cursor active even pre-lock'
+    );
+
+    await controller.acquireKeyboardLock();
+    await controller.requestConfinedPointer();
+    assert.equal(controller.isPointerLocked(), true);
+
+    // Moving onto a HUD button must NOT drop pointer lock and must emit synthetic hover & Shift+Click
+    hoverTarget = hudBtn;
+    canvas.dispatchEvent({ type: 'pointermove', movementX: 40, movementY: 20, clientX: 0, clientY: 0 });
+    assert.equal(controller.isPointerLocked(), true, 'Hovering HUD in fullscreen RTS must NEVER drop pointer lock');
+    assert.equal(controller.isPointerOverHud(), true);
+    assert.equal(hudBtn.classList.contains('rts-virtual-hover'), true);
+    assert.ok(hudEvents.some((e) => e.type === 'pointerenter'));
+
+    canvas.dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      shiftKey: true,
+      clientX: 0,
+      clientY: 0,
+      preventDefault() {},
+    });
+    assert.equal(controller.isPointerLocked(), true, 'Clicking HUD in fullscreen RTS must keep pointer lock active');
+    assert.ok(
+      hudEvents.some((e) => e.type === 'click' && e.shiftKey === true),
+      'Locked HUD click must preserve shiftKey'
+    );
+
+    // Moving back onto map clears HUD hover state without dropping lock
+    hoverTarget = canvas;
+    canvas.dispatchEvent({ type: 'pointermove', movementX: -40, movementY: -20, clientX: 0, clientY: 0 });
+    assert.equal(controller.isPointerLocked(), true);
+    assert.equal(controller.isPointerOverHud(), false);
+    assert.equal(hudBtn.classList.contains('rts-virtual-hover'), false);
+    assert.ok(hudEvents.some((e) => e.type === 'pointerleave'));
+
+    // Cinematic lock via isInputLocked() releases locks cleanly in update()
+    inputLocked = true;
+    controller.update(0.016);
+    assert.equal(controller.isKeyboardLocked(), false);
+    assert.equal(controller.isPointerLocked(), false);
+
+    controller.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    if (prevMouseEvent === undefined) delete globalThis.MouseEvent;
+    else globalThis.MouseEvent = prevMouseEvent;
+    if (prevPointerEvent === undefined) delete globalThis.PointerEvent;
+    else globalThis.PointerEvent = prevPointerEvent;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+  }
+});

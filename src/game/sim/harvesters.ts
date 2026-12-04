@@ -30,6 +30,8 @@ export const harvesterMethods = {
     u.pathBlocked = false;
     u.pathBlockedReason = undefined;
     u._blockedSec = 0;
+    u._blockedRepathAt = 0;
+    u._blockedGridVer = undefined;
   },
 
   _reportWorkerPathBlocked(this: Simulation, u: SimUnitState, reasonText: string): void {
@@ -129,6 +131,13 @@ export const harvesterMethods = {
         u.path = [];
         return;
       }
+      if (u._blockedGridVer === this.pathfinder._gridVersion && this.time < (u._blockedRepathAt || 0)) {
+        u._blockedSec = (u._blockedSec || 0) + dt;
+        if (u._blockedSec >= 1.2) {
+          this._reportWorkerPathBlocked(u, 'HARVESTER TRAPPED — CANNOT REACH VITRIX');
+        }
+        return;
+      }
       const target = this._findBestCrystalForHarvester(u);
       if (target) {
         u.targetCrystal = target;
@@ -154,6 +163,10 @@ export const harvesterMethods = {
         } else {
           u.badCrystalCooldown.set(target.tz * MAP_SIZE + target.tx, this.time + 5.0);
           u._blockedSec = (u._blockedSec || 0) + dt;
+          if (u._blockedSec >= 0.25) {
+            u._blockedRepathAt = this.time + 0.75;
+            u._blockedGridVer = this.pathfinder._gridVersion;
+          }
           if (u._blockedSec >= 1.2) {
             this._reportWorkerPathBlocked(u, 'HARVESTER TRAPPED — CANNOT REACH VITRIX');
           }
@@ -343,22 +356,26 @@ export const harvesterMethods = {
       }
 
       if (u.path.length === 0) {
+        if (u._blockedGridVer === this.pathfinder._gridVersion && this.time < (u._blockedRepathAt || 0)) {
+          u._blockedSec = (u._blockedSec || 0) + dt;
+          if (u._blockedSec >= 1.2) {
+            this._reportWorkerPathBlocked(u, 'HARVESTER BLOCKED — CANNOT REACH REFINERY');
+          }
+          return;
+        }
         let route = this._findReachableDropoffPath(u, ref, { x: dockX, z: dockZ });
         if (!route) {
-          const altRef = this.buildings.find(
-            (b) =>
-              b &&
-              b.id !== ref!.id &&
-              b.team === u.team &&
-              b.hp > 0 &&
-              (b.buildProgress ?? 1.0) >= 1.0 &&
-              b.type === 'refinery' &&
-              this._findReachableDropoffPath(u, b)
-          );
-          if (altRef) {
-            ref = altRef;
-            u.targetRefineryId = altRef.id;
-            route = this._findReachableDropoffPath(u, altRef);
+          for (let bi = 0; bi < this.buildings.length; bi++) {
+            const b = this.buildings[bi];
+            if (!b || b.id === ref.id || b.team !== u.team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+            if (b.type !== 'refinery') continue;
+            const altRoute = this._findReachableDropoffPath(u, b);
+            if (altRoute) {
+              ref = b;
+              u.targetRefineryId = b.id;
+              route = altRoute;
+              break;
+            }
           }
         }
         if (route) {
@@ -366,6 +383,8 @@ export const harvesterMethods = {
           u.path = route.path;
         } else {
           u._blockedSec = (u._blockedSec || 0) + dt;
+          u._blockedRepathAt = this.time + 1.0;
+          u._blockedGridVer = this.pathfinder._gridVersion;
           if (u._blockedSec >= 1.2) {
             this._reportWorkerPathBlocked(u, 'HARVESTER BLOCKED — CANNOT REACH REFINERY');
           }
@@ -533,6 +552,13 @@ export const harvesterMethods = {
         u.path = [];
         return;
       }
+      if (u._blockedGridVer === this.pathfinder._gridVersion && this.time < (u._blockedRepathAt || 0)) {
+        u._blockedSec = (u._blockedSec || 0) + dt;
+        if (u._blockedSec >= 1.2) {
+          this._reportWorkerPathBlocked(u, 'SALVAGER TRAPPED — CANNOT REACH SCRAP');
+        }
+        return;
+      }
       const target = this._findBestScrapForSalvager(u);
       if (target) {
         u.targetScrapId = target.id;
@@ -549,6 +575,10 @@ export const harvesterMethods = {
         } else {
           u.badScrapCooldown.set(target.id, this.time + 5.0);
           u._blockedSec = (u._blockedSec || 0) + dt;
+          if (u._blockedSec >= 0.25) {
+            u._blockedRepathAt = this.time + 0.75;
+            u._blockedGridVer = this.pathfinder._gridVersion;
+          }
           if (u._blockedSec >= 1.2) {
             this._reportWorkerPathBlocked(u, 'SALVAGER TRAPPED — CANNOT REACH SCRAP');
           }
@@ -712,22 +742,26 @@ export const harvesterMethods = {
       }
 
       if (u.path.length === 0) {
+        if (u._blockedGridVer === this.pathfinder._gridVersion && this.time < (u._blockedRepathAt || 0)) {
+          u._blockedSec = (u._blockedSec || 0) + dt;
+          if (u._blockedSec >= 1.2) {
+            this._reportWorkerPathBlocked(u, 'SALVAGER BLOCKED — CANNOT REACH SMELTER');
+          }
+          return;
+        }
         let route = this._findReachableDropoffPath(u, drop);
         if (!route) {
-          const altDrop = this.buildings.find(
-            (b) =>
-              b &&
-              b.id !== drop!.id &&
-              b.team === u.team &&
-              b.hp > 0 &&
-              (b.buildProgress ?? 1.0) >= 1.0 &&
-              (b.type === 'extractor' || b.type === 'yard') &&
-              this._findReachableDropoffPath(u, b)
-          );
-          if (altDrop) {
-            drop = altDrop;
-            u.targetSmelterId = altDrop.id;
-            route = this._findReachableDropoffPath(u, altDrop);
+          for (let bi = 0; bi < this.buildings.length; bi++) {
+            const b = this.buildings[bi];
+            if (!b || b.id === drop.id || b.team !== u.team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+            if (b.type !== 'extractor' && b.type !== 'yard') continue;
+            const altRoute = this._findReachableDropoffPath(u, b);
+            if (altRoute) {
+              drop = b;
+              u.targetSmelterId = b.id;
+              route = altRoute;
+              break;
+            }
           }
         }
         if (route) {
@@ -735,6 +769,8 @@ export const harvesterMethods = {
           u.path = route.path;
         } else {
           u._blockedSec = (u._blockedSec || 0) + dt;
+          u._blockedRepathAt = this.time + 1.0;
+          u._blockedGridVer = this.pathfinder._gridVersion;
           if (u._blockedSec >= 1.2) {
             this._reportWorkerPathBlocked(u, 'SALVAGER BLOCKED — CANNOT REACH SMELTER');
           }

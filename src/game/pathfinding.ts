@@ -168,6 +168,12 @@ export class Pathfinder {
   _closedStamp: Uint32Array;
   _stamp: number;
   _heap: MinHeap;
+  _gridVersion: number;
+  _lastExhaustedStamp: number;
+  _lastExhaustedStartIdx: number;
+  _lastExhaustedAlliance: number;
+  _lastExhaustedMoveClass: string;
+  _lastExhaustedGridVer: number;
 
   constructor(map: PathfinderMapLike) {
     this.map = map;
@@ -184,9 +190,22 @@ export class Pathfinder {
     this._closedStamp = new Uint32Array(N);
     this._stamp = 1;
     this._heap = new MinHeap();
+    this._gridVersion = 1;
+    this._lastExhaustedStamp = 0;
+    this._lastExhaustedStartIdx = -1;
+    this._lastExhaustedAlliance = -2;
+    this._lastExhaustedMoveClass = '';
+    this._lastExhaustedGridVer = 0;
+  }
+
+  invalidateReachabilityCache(): void {
+    this._gridVersion = (this._gridVersion + 1) >>> 0;
+    if (this._gridVersion === 0) this._gridVersion = 1;
+    this._lastExhaustedStamp = 0;
   }
 
   updateBuildingObstacles(buildings: BuildingState[] | null | undefined, teams: TeamState[] | null = null): void {
+    this.invalidateReachabilityCache();
     this.buildingGrid.fill(0);
     this.gateTeamGrid.fill(-1);
     if (!buildings) return;
@@ -211,6 +230,7 @@ export class Pathfinder {
   }
 
   updatePropObstacles(props: PropObstacleLike[] | null | undefined): void {
+    this.invalidateReachabilityCache();
     this.propGrid.fill(0);
     if (!props) return;
     for (let i = 0; i < props.length; i++) {
@@ -228,6 +248,7 @@ export class Pathfinder {
 
   clearPropTiles(tiles: Array<number | TileCoord> | null | undefined): void {
     if (!Array.isArray(tiles)) return;
+    this.invalidateReachabilityCache();
     for (let i = 0; i < tiles.length; i++) {
       const t: number | TileCoord = tiles[i];
       const idx = typeof t === 'number' ? t : t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1;
@@ -238,6 +259,7 @@ export class Pathfinder {
   }
 
   setBuildingFootprint(tx: number, tz: number, w: number, h: number, blocked: number | boolean = 1): void {
+    this.invalidateReachabilityCache();
     for (let dz = 0; dz < h; dz++) {
       for (let dx = 0; dx < w; dx++) {
         const x = tx + dx;
@@ -493,6 +515,20 @@ export class Pathfinder {
       return [{ tx: gx, tz: gz }];
     }
 
+    const startIdx = sz * MAP_SIZE + sx;
+    const goalIdx = gz * MAP_SIZE + gx;
+    if (
+      !allowPartial &&
+      this._lastExhaustedStamp === this._stamp &&
+      this._lastExhaustedGridVer === this._gridVersion &&
+      this._lastExhaustedStartIdx === startIdx &&
+      this._lastExhaustedAlliance === teamAlliance &&
+      this._lastExhaustedMoveClass === movementClass &&
+      this._closedStamp[goalIdx] !== this._stamp
+    ) {
+      return [];
+    }
+
     this._stamp = (this._stamp + 1) >>> 0;
     if (this._stamp === 0) {
       this._openStamp.fill(0);
@@ -500,9 +536,6 @@ export class Pathfinder {
       this._stamp = 1;
     }
     const stamp = this._stamp;
-
-    const startIdx = sz * MAP_SIZE + sx;
-    const goalIdx = gz * MAP_SIZE + gx;
 
     const heap = this._heap;
     heap.clear();
@@ -568,6 +601,16 @@ export class Pathfinder {
           heap.push(nIdx, tentativeG + h);
         }
       }
+    }
+
+    if (!found) {
+      this._lastExhaustedStamp = stamp;
+      this._lastExhaustedStartIdx = startIdx;
+      this._lastExhaustedAlliance = teamAlliance;
+      this._lastExhaustedMoveClass = movementClass;
+      this._lastExhaustedGridVer = this._gridVersion;
+    } else {
+      this._lastExhaustedStamp = 0;
     }
 
     const endIdx = found ? goalIdx : allowPartial ? closestIdx : -1;

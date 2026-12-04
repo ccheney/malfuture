@@ -12,8 +12,8 @@
   --holo-bg: rgba(7, 13, 22, 0.86);
 
   position: fixed;
-  right: 296px;
-  bottom: 138px;
+  right: 292px;
+  bottom: 14px;
   z-index: 36;
   width: 296px;
   max-width: calc(100vw - 320px);
@@ -46,6 +46,11 @@
 
 #holo-comms-panel[hidden] {
   display: none;
+}
+
+body:has(.hudv2-command-bar:not([hidden])) #holo-comms-panel,
+body:has(.hudv2-command-bar:not([hidden])) .holo-comms-panel {
+  bottom: 64px;
 }
 
 #holo-comms-panel.is-active,

@@ -145,6 +145,8 @@ export interface SimUnitState extends UnitState {
   _pendingGarrisonId?: number;
   wasVisibleToLocal?: boolean;
   _blockedSec?: number;
+  _blockedRepathAt?: number;
+  _blockedGridVer?: number;
   _nextBlockedAlertAt?: number;
   _netX?: number;
   _netY?: number;
@@ -888,6 +890,8 @@ export interface SimPathfinder {
     tz: number,
     opts?: { teamAlliance?: number; movementClass?: string; allowPartial?: boolean }
   ) => Array<{ x: number; z: number }>;
+  _gridVersion?: number;
+  invalidateReachabilityCache?: () => void;
   [key: string]: unknown;
 }
 
@@ -1016,6 +1020,25 @@ export interface SimDisasterSystem {
     [key: string]: unknown;
   } | null;
   crashedHulks?: Array<{ id: number; x: number; z: number; scrapped?: boolean; [key: string]: unknown }>;
+  cinematic?: {
+    active: boolean;
+    type: string;
+    label: string;
+    subtitle: string;
+    phase: string;
+    kind?: string;
+    title?: string;
+    disasterId: number;
+    focusX: number;
+    focusZ: number;
+    targetHeight: number;
+    elapsed: number;
+    duration: number;
+    timeLeft: number;
+    revealRadius: number;
+  } | null;
+  cameraShakeImpulse?: number;
+  isCinematicLocked?: () => boolean;
   update: (dt: number) => void;
   getSortieRangeMult: (entity: { x: number; z: number }) => number;
   getUnitSpeedMult?: (unit: SimUnitState) => number;
@@ -1825,31 +1848,40 @@ export class Simulation {
       }
     }
 
-    this._rebuildUnitSpatialGrid();
-    this._updateOrbitalSatellite(stepDt);
-    this._updateSalvageAndAlloy(stepDt);
-    this._updateProduction(stepDt);
-    this._updateBuildings(stepDt);
+    const cinLocked = this.isCinematicLocked();
 
-    for (let i = 0; i < this.aiControllers.length; i++) {
-      this.aiControllers[i].update(stepDt);
+    if (!cinLocked) {
+      this._rebuildUnitSpatialGrid();
+      this._updateOrbitalSatellite(stepDt);
+      this._updateSalvageAndAlloy(stepDt);
+      this._updateProduction(stepDt);
+      this._updateBuildings(stepDt);
+
+      for (let i = 0; i < this.aiControllers.length; i++) {
+        this.aiControllers[i].update(stepDt);
+      }
+
+      this._updateUnits(stepDt);
+      this._updateProjectiles(stepDt);
+      this._updateActiveSwarms(stepDt);
+      this._updateRepairDrones(stepDt);
+      this._updateUnitRepairDrones(stepDt);
+      this._updateAmbientCity(stepDt);
+      updateCrystalSim(this as unknown as CrystalSimLike, stepDt);
+      this.relics?.update(stepDt);
+      this.caches?.update(stepDt);
+      this.worldMechanics?.update(stepDt);
     }
 
-    this._updateUnits(stepDt);
-    this._updateProjectiles(stepDt);
-    this._updateActiveSwarms(stepDt);
-    this._updateRepairDrones(stepDt);
-    this._updateUnitRepairDrones(stepDt);
     this._updateCollapsingProps(stepDt);
-    this._updateAmbientCity(stepDt);
-    updateCrystalSim(this as unknown as CrystalSimLike, stepDt);
-    this.relics?.update(stepDt);
-    this.caches?.update(stepDt);
-    this.worldMechanics?.update(stepDt);
     this.disasters?.update(stepDt);
-    this.sleepers?.update(stepDt);
-    this.hazards?.update(stepDt);
-    this.strategy?.update(stepDt);
+
+    if (!cinLocked) {
+      this.sleepers?.update(stepDt);
+      this.hazards?.update(stepDt);
+      this.strategy?.update(stepDt);
+    }
+
     this._cleanupDead();
     this._updateVisualQueues(stepDt);
     this._updateAlertPings(stepDt);
@@ -1862,6 +1894,11 @@ export class Simulation {
     }
 
     this._checkVictory();
+  }
+
+  /** Whether an active cataclysm cinematic locks tactical input and AI/unit simulation. */
+  isCinematicLocked(): boolean {
+    return Boolean(this.disasters?.isCinematicLocked?.());
   }
 
   _cleanupDead(): void {

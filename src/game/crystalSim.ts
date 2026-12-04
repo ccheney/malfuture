@@ -662,6 +662,170 @@ export function detonateCrystal(tx: number, tz: number, power = 1.0, sim?: Cryst
 }
 
 /**
+ * Chain-detonates Voltaic veins and explosively vaporizes all Vitrix crystals inside a world blast radius.
+ * Returns total detonated/vaporized crystal tiles.
+ */
+export function detonateCrystalsInRadius(wx: number, wz: number, radius: number, sim?: CrystalSimLike | null): number {
+  if (!sim || !sim.crystalSim || !sim.map || !Number.isFinite(radius) || radius <= 0) return 0;
+  const cs = sim.crystalSim;
+  const map = sim.map;
+  const center = map.worldToTile(wx, wz);
+  const tileR = Math.ceil(radius / TILE_SIZE);
+  let totalDetonated = 0;
+
+  // Pass 1: Chain-detonate any Voltaic veins touching the blast zone
+  for (let dz = -tileR; dz <= tileR; dz++) {
+    const tz = center.tz + dz;
+    if (tz < 0 || tz >= MAP_SIZE) continue;
+    for (let dx = -tileR; dx <= tileR; dx++) {
+      const tx = center.tx + dx;
+      if (!map.inBounds(tx, tz)) continue;
+      const w = map.tileToWorld(tx, tz);
+      if (Math.hypot(w.x - wx, w.z - wz) > radius) continue;
+      const idx = tz * MAP_SIZE + tx;
+      if (cs.amount[idx] > 0 && cs.variant[idx] === CRYSTAL_VOLTAIC) {
+        totalDetonated += detonateCrystal(tx, tz, 1.8, sim);
+      }
+    }
+  }
+
+  // Pass 2: Explosively vaporize remaining Viridian/Starfire crystals in the impact/blast basin
+  const vaporR = radius * 0.88;
+  const vaporTileR = Math.ceil(vaporR / TILE_SIZE);
+  let fxEmitted = 0;
+  let splashEmitted = 0;
+  let audioSent = false;
+
+  for (let dz = -vaporTileR; dz <= vaporTileR; dz++) {
+    const tz = center.tz + dz;
+    if (tz < 0 || tz >= MAP_SIZE) continue;
+    for (let dx = -vaporTileR; dx <= vaporTileR; dx++) {
+      const tx = center.tx + dx;
+      if (!map.inBounds(tx, tz)) continue;
+      const w = map.tileToWorld(tx, tz);
+      if (Math.hypot(w.x - wx, w.z - wz) > vaporR) continue;
+      const idx = tz * MAP_SIZE + tx;
+      if (cs.amount[idx] <= 0 || cs.variant[idx] === CRYSTAL_NONE) continue;
+
+      const prevVar = cs.variant[idx];
+      cs.amount[idx] = 0;
+      cs.amountFrac[idx] = 0;
+      cs.variant[idx] = CRYSTAL_NONE;
+      cs.growthScale[idx] = 0;
+      cs.roots[idx] = 0.12;
+      totalDetonated++;
+
+      if (!audioSent && typeof sim.pushAudioEvent === 'function') {
+        sim.pushAudioEvent('crystal_detonate', { x: w.x, z: w.z, radius: 5.5 });
+        audioSent = true;
+      }
+
+      const wy = map.getHeightAtWorld(w.x, w.z);
+      if (fxEmitted < 18 && (tx + tz) % 2 === 0) {
+        fxEmitted++;
+        if (typeof sim.pushEffect === 'function') {
+          sim.pushEffect({
+            type: 'explosion',
+            blastProfile: 'crystal_vitrix',
+            x: w.x,
+            y: wy + 0.5,
+            z: w.z,
+            radius: 4.8,
+            big: true,
+            life: 0.75,
+            maxLife: 0.75,
+          });
+          sim.pushEffect({
+            type: 'spore',
+            x: w.x,
+            y: wy + 0.7,
+            z: w.z,
+            variant: prevVar,
+            life: 1.15,
+            maxLife: 1.15,
+          });
+        } else if (Array.isArray(sim.effects)) {
+          sim.effects.push({
+            type: 'explosion',
+            blastProfile: 'crystal_vitrix',
+            x: w.x,
+            y: wy + 0.5,
+            z: w.z,
+            radius: 4.8,
+            big: true,
+            life: 0.75,
+            maxLife: 0.75,
+          });
+          sim.effects.push({
+            type: 'spore',
+            x: w.x,
+            y: wy + 0.7,
+            z: w.z,
+            variant: prevVar,
+            life: 1.15,
+            maxLife: 1.15,
+          });
+        }
+        if (Array.isArray(sim.lights)) {
+          sim.lights.push({
+            x: w.x,
+            y: wy + 2.2,
+            z: w.z,
+            r: 0.42,
+            g: 1.0,
+            b: 0.72,
+            intensity: 4.2,
+            radius: 12.0,
+            life: 0.25,
+            maxLife: 0.25,
+          });
+        }
+      }
+
+      if (splashEmitted < 10 && (tx * 3 + tz) % 3 === 0) {
+        splashEmitted++;
+        const splashRadius = 4.5;
+        if (Array.isArray(sim.units)) {
+          for (let ui = sim.units.length - 1; ui >= 0; ui--) {
+            const u = sim.units[ui];
+            if (!u || u.hp <= 0) continue;
+            const d = Math.hypot(u.x - w.x, u.z - w.z);
+            if (d <= splashRadius + (u.radius || 0.5)) {
+              const falloff = 1.0 - 0.5 * clamp(d / splashRadius, 0, 1);
+              const dmg = 95 * falloff;
+              if (typeof sim.damageUnit === 'function') {
+                sim.damageUnit(u, dmg, null, { isCrystalBlast: true });
+              } else {
+                u.hp = Math.max(0, u.hp - dmg);
+              }
+            }
+          }
+        }
+        if (Array.isArray(sim.buildings)) {
+          for (let bi = sim.buildings.length - 1; bi >= 0; bi--) {
+            const b = sim.buildings[bi];
+            if (!b || b.hp <= 0) continue;
+            const d = Math.hypot(b.x - w.x, b.z - w.z);
+            if (d <= splashRadius + 1.5) {
+              const falloff = 1.0 - 0.5 * clamp(d / (splashRadius + 1.5), 0, 1);
+              const dmg = 95 * falloff * 0.75;
+              if (typeof sim.damageBuilding === 'function') {
+                sim.damageBuilding(b, dmg, null);
+              } else {
+                b.hp = Math.max(0, b.hp - dmg);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  cs.rebuildRenderData();
+  return totalDetonated;
+}
+
+/**
  * Updates crystal root spread, sprouting, seep pulses, growth easing,
  * radiation damage on unshielded units, and render data buffers.
  */

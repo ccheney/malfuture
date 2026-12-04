@@ -82,29 +82,53 @@ void main() {
     float lug = 0.55 + 0.45 * step(0.42, fract(vUv.y * 5.0));
     alpha *= edgeFade * sideFade * lug;
   } else if (mode >= 8.5 && mode < 9.5) {
-    // Mode 9: directional volumetric sunbeam shaft
-    float crossFade = 1.0 - smoothstep(0.05, 1.0, abs(vUv.x - 0.5) * 2.0);
-    crossFade = crossFade * crossFade;
-    float lengthFade = smoothstep(0.0, 0.22, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
-    float mote = 0.88 + 0.12 * sin(vUv.y * 18.0 - uTime * 1.4 + vUv.x * 9.0);
+    // Mode 9: subtle atmospheric daytime sunbeam shaft (soft Gaussian cross-profile, zero hard cigar silhouette)
+    float crossFade = 1.0 - smoothstep(0.0, 1.0, abs(vUv.x - 0.5) * 2.0);
+    crossFade = pow(crossFade, 2.25);
+    float lengthFade = smoothstep(0.0, 0.28, vUv.y) * (1.0 - smoothstep(0.46, 1.0, vUv.y));
+    float mote = 0.90 + 0.10 * sin(vUv.y * 14.0 - uTime * 1.1 + vUv.x * 7.0);
     alpha *= crossFade * lengthFade * mote;
   } else if (mode >= 9.5 && mode < 10.5) {
-    // Mode 10: cryo-coolant slick — crisp frosted crystalline spill & perimeter rime (no opaque blob)
+    // Mode 10: cel-inked sub-zero crystalline cryo-coolant ice slick (sharp frost shards + fracture veins, zero blurry blobs)
     vec2 p = vUv * 2.0 - 1.0;
     float d = length(p);
     if (d > 1.0) discard;
     float ang = atan(p.y, p.x);
-    float lobe = 0.84 + 0.09 * sin(ang * 5.0 + 1.2) + 0.05 * cos(ang * 3.0 - 0.7);
-    float pool = 1.0 - smoothstep(lobe - 0.06, lobe, d);
-    float outerRim = smoothstep(lobe - 0.10, lobe - 0.04, d) * pool;
-    float crystalA = abs(sin((p.x * 7.5 + p.y * 5.5) + uTime * 0.25));
-    float crystalB = abs(cos((p.x * 5.5 - p.y * 8.0) - uTime * 0.2));
-    float crackLine = 1.0 - smoothstep(0.03, 0.11, min(crystalA, crystalB));
-    float rimeRing = smoothstep(0.42, 0.48, abs(d - 0.52));
-    vec3 frostTint = mix(col, vec3(0.76, 0.96, 1.0), clamp(outerRim * 0.78 + crackLine * 0.65, 0.0, 1.0));
-    col = mix(frostTint, vec3(0.08, 0.16, 0.24), crackLine * (1.0 - outerRim) * 0.32);
-    float interiorFill = pool * (0.14 + 0.16 * (1.0 - smoothstep(0.0, lobe, d)) + (1.0 - rimeRing) * 0.08);
-    alpha *= clamp(interiorFill + outerRim * 0.68 + crackLine * pool * 0.34, 0.0, 0.86);
+    float tri6 = abs(fract(ang * (6.0 / 6.2831853) + 0.15) - 0.5) * 2.0;
+    float tri9 = abs(fract(ang * (9.0 / 6.2831853) - 0.35) - 0.5) * 2.0;
+    float jaggedEdge = 0.74 + 0.11 * tri6 + 0.07 * tri9 + 0.04 * sin(ang * 3.0 + 0.9);
+    float inside = 1.0 - smoothstep(jaggedEdge - 0.025, jaggedEdge, d);
+    if (inside < 0.01) discard;
+
+    // Crisp comic-ink outer frost border + frosty white-cyan rime edge
+    float inkBorder = smoothstep(jaggedEdge - 0.045, jaggedEdge - 0.015, d) * inside;
+    float rimeBand = smoothstep(jaggedEdge - 0.13, jaggedEdge - 0.045, d) * inside;
+
+    // Angular crystalline fracture veins across 3 crystal lattice planes
+    vec2 r1 = vec2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866);
+    vec2 r2 = vec2(p.x * 0.5 + p.y * 0.866, -p.x * 0.866 + p.y * 0.5);
+    float v1 = abs(fract(p.x * 3.1 + p.y * 1.7 + sin(p.y * 4.5) * 0.12) - 0.5) * 2.0;
+    float v2 = abs(fract(r1.x * 2.8 - r1.y * 1.9 + cos(r1.y * 4.0) * 0.10) - 0.5) * 2.0;
+    float v3 = abs(fract(r2.x * 2.5 + r2.y * 2.2) - 0.5) * 2.0;
+    float veinDist = min(v1, min(v2, v3));
+    float fracture = (1.0 - smoothstep(0.018, 0.055, veinDist)) * inside;
+    float highlightVein = (1.0 - smoothstep(0.015, 0.042, max(0.0, veinDist - 0.022))) * inside;
+
+    // Subtle animated cryogenic liquid shimmer near ruptured tank center
+    float corePool = 1.0 - smoothstep(0.08, 0.42, d);
+    float chillWave = 0.5 + 0.5 * sin(d * 20.0 - uTime * 2.2 + ang * 2.0);
+    vec3 deepIce = mix(vColor * 0.55, vec3(0.12, 0.48, 0.72), 0.55);
+    vec3 midIce = mix(vColor, vec3(0.46, 0.90, 1.0), 0.45);
+    vec3 frostWhite = vec3(0.86, 0.98, 1.0);
+
+    col = mix(deepIce, midIce, corePool * 0.65 + rimeBand * 0.45 + chillWave * 0.18);
+    col = mix(col, frostWhite, clamp(rimeBand * 0.82 + highlightVein * 0.62 + corePool * chillWave * 0.25, 0.0, 1.0));
+    col = mix(col, vec3(0.05, 0.14, 0.24), fracture * 0.48);
+    col = mix(col, uInkColor, inkBorder * 0.88);
+    col *= 1.0 + emissive * (corePool * 0.35 + rimeBand * 0.25);
+
+    float glazeAlpha = (0.18 + corePool * 0.22) * inside;
+    alpha *= clamp(glazeAlpha + rimeBand * 0.44 + fracture * 0.24 + inkBorder * 0.55, 0.0, 0.82);
   } else if (mode >= 10.5 && mode < 11.5) {
     // Mode 11: Stealth Bio-Park — crisp translucent tactical canopy ring + delicate botanical veins
     vec2 p = vUv * 2.0 - 1.0;

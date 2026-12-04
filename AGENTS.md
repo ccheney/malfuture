@@ -4,7 +4,7 @@
 - **Zero runtime npm dependencies**: `package.json` must contain `devDependencies` only (`@moreplease/glslang`, `@types/node`, `oxfmt`, `oxlint`, `typescript`, `vite`, `vitest`). The shipped browser bundle has zero runtime libraries.
 - **Preserve core engine & UI**: Keep the custom WebGL2 deferred cel-ink + bloom + 24-point-light renderer (`src/engine/`) and direct DOM HUD (`src/ui/`). Do NOT rewrite into React, Three.js, Babylon, or Phaser.
 - **Facade + submodule architecture**: `simulation.ts`, `mapGen.ts`, `renderer.ts`, and `styles/hud.css` are stable public facades backed by focused domain submodules (`src/game/sim/`, `src/game/map/`, `src/engine/render/`, `styles/hud/`). Place new logic in the relevant submodule rather than bloating facades.
-- **100% strict TypeScript**: `src/` is 100% `.ts` (0 `.js` files); `tsconfig.json` runs `strict: true`, `isolatedModules: true`, `allowJs: false`, `noEmit: true` over `src/**/*` (keeping relative ES imports ending in `.js`). Keep shared contracts in `src/game/types.ts` and keep `npm run verify:all` green.
+- **100% strict TypeScript**: `src/` and `api/` are 100% `.ts` (0 `.js` files); `tsconfig.json` runs `strict: true`, `isolatedModules: true`, `allowJs: false`, `noEmit: true` over `src/**/*` and `api/**/*` (keeping relative ES imports ending in `.js`). Keep shared contracts in `src/game/types.ts` and keep `npm run verify:all` green.
 
 ## Module Map & Ownership Boundaries
 | Directory / File | Responsibility | Key Entry Points & Submodules |
@@ -21,9 +21,9 @@
 | `src/engine/shaders/` | External GLSL ES 3.00 shaders & shared lighting include | `*.vert`, `*.frag` (25 shaders), `commonLighting.glsl` (shared via `// @include ./commonLighting.glsl`) |
 | `src/assets/` | Procedural 3D origami meshes, palettes, city props | `models.ts`, `factionBuildings.ts`, `factionUnits.ts`, `wave2Models.ts`, `expansionModels.ts`, `palette.ts`, `cityPropsWave4.ts`, `cityPropsWave5.ts`, `buildingScaleWave4.ts` |
 | `src/ui/` | Boot splash, tactical minimap, lobby/modals, HUD, holo-comms, popovers | `bootSplash.ts`, `minimap.ts`, `hud.ts`, `hudV2.ts`, `expansionHud.ts`, `holoComms.ts`, `popoverHelpers.ts`, `dialogs.ts` |
-| `src/net/` | Lockstep/snapshot P2P transport (SNAP), matchmaking, WebMCP bridge | `netSync.ts`, `p2p.ts`, `matchmaker.ts`, `webmcp.ts` |
+| `src/net/` | Lockstep/snapshot P2P transport (SNAP), matchmaking, PQC, WebMCP bridge | `netSync.ts`, `p2p.ts`, `matchmaker.ts`, `pqc.ts`, `webmcp.ts` |
 | `styles/` | Hand-authored modular CSS (`hud.css` cascade manifest + `hud/*.css`) | `hud.css`, `hud/{tokens,topbar,inspector,commandDock,modals,multiplayer,lobbyMaps,lobbyRosterSettings,techTree,holoComms,responsive}.css`, `loading.css`, `hudV2.css`, `expansion.css` |
-| `api/` | CommonJS Vercel serverless matchmaking API (`"type": "commonjs"`) | `api/matchmake.js`, `api/package.json` |
+| `api/` | TypeScript ESM Vercel serverless matchmaking API with native `node:crypto` NIST PQC (`ML-KEM-768` / `X25519-ML-KEM-768` + `ML-DSA-65`) | `api/matchmake.ts`, `api/_pqc.ts` |
 | `assets/` | Static runtime audio (`music/`, `sfx/`) & images copied to `dist/assets/` | `loading-bg.jpg`, `og-image.png`, `favicon.svg` |
 | `tools/` | Build & offline validation scripts | `verify-shaders.mjs` |
 | `tests/` | Parallel Vitest domain & web-platform suites (`forks` pool) | `mapGen.test.js`, `economy.test.js`, `combat.test.js`, `ai.test.js`, `aiPacing.test.js`, `netSync.test.js`, `assetsAndUi.test.js`, `audioVoice.test.js`, `shaders.test.js`, `storageReplay.test.js`, `webPlatform.test.js`, `helpers.js` |
@@ -38,7 +38,7 @@
 2. **Snapshot & save parity**: Any new unit/building/system state must round-trip through `serializeState`/`restoreState` (`src/game/sim/serialization.ts`, re-exported by `simulation.ts`) and `packNetSnapshot`/`applyNetSnapshot` (`src/net/netSync.ts` + `src/game/sim/netSnapshotApply.ts`).
 3. **Zero-cheat Fog of War**: Fair AI difficulties (`easy`, `medium`, `hard`, `brutal`) run at `1.0x` economic/build rates with no stipends and strictly scout-gated vision via `AIPerception` (`insane` resource multiplier is opt-in only).
 4. **Reserve building exits & finite economy**: Production/cargo buildings reserve a 1-tile south exit apron (`hasExitApron`), `SALVAGE_SMELTER_RATE === 0` (Alloy comes from Salvage Crawlers/Relays), and Construction Yard `YARD_TIERS` gate population caps (`32 -> 56 -> 84 -> 120`).
-5. **External GLSL & Vite static assets**: Shader files in `src/engine/shaders/*.{vert,frag}` are imported via `?raw` in `src/engine/shaders.ts` and resolved offline by `tools/verify-shaders.mjs` using `@moreplease/glslang` (keep `// @include ./commonLighting.glsl` syntax intact). Root `assets/` is copied to `dist/assets/` by `vite.config.js` so `./assets/music/*.mp3` and `./assets/sfx/**/*.mp3` URLs stay intact. Keep `api/package.json` as `"type": "commonjs"`.
+5. **External GLSL & Vite static assets**: Shader files in `src/engine/shaders/*.{vert,frag}` are imported via `?raw` in `src/engine/shaders.ts` and resolved offline by `tools/verify-shaders.mjs` using `@moreplease/glslang` (keep `// @include ./commonLighting.glsl` syntax intact). Root `assets/` is copied to `dist/assets/` by `vite.config.js` so `./assets/music/*.mp3` and `./assets/sfx/**/*.mp3` URLs stay intact. Helper modules in `api/` must be `_`-prefixed (`api/_pqc.ts`) so Vercel only exposes `api/matchmake.ts` as `/api/matchmake`.
 
 ## TypeScript Contracts
 - `src/game/types.ts` defines core shared types (`FactionId`, `MapId`, `UnitStats`, `BuildingStats`, `MapObjectDef`, `NetSnapshot`, `NetCommand`, `GameState`, etc.).

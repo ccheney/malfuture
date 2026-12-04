@@ -186,7 +186,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const vaults = sim.caches?.vaults || [];
   for (let i = 0; i < vaults.length; i++) {
     const v = vaults[i];
-    if (!v || v.collected) continue;
+    if (!v || v.cracked || v.opened || v.collected) continue;
     if (!isExploredOrVisible(sim, localTeam, v.x, v.z, 2)) continue;
     items.push({
       kind: 'vault',
@@ -691,22 +691,23 @@ export function describeMapObject(
 
   if (kind === 'vault') {
     const v = (sim.caches?.vaults || []).find((item) => item && item.id === id);
-    if (!v || v.collected) return null;
-    const locked = (v.remainingGuards ?? 0) > 0 && !v.unlocked;
+    if (!v || v.cracked || v.opened || v.collected) return null;
+    const aliveGuards = (sim.caches?.neutralEntities || []).filter(
+      (e) => e && e.vaultId === v.id && (e.hp ?? 0) > 0
+    ).length;
+    const locked = !v.unlocked && aliveGuards > 0;
     const accent = locked ? '#ff4757' : '#8bff54';
     return {
       kind,
       id: v.id,
       title: `PRE-FRACTURE VAULT #${v.id}`,
-      subtitle: locked
-        ? `LOCKED TREASURY · ${v.remainingGuards} GUARDIAN(S) ALIVE`
-        : 'UNLOCKED TREASURY · READY TO LOOT',
+      subtitle: locked ? `LOCKED TREASURY · ${aliveGuards} GUARDIAN(S) ALIVE` : 'UNLOCKED TREASURY · READY TO LOOT',
       ringBadge: locked ? 'RED HEX LOCK · GUARDED VAULT' : 'OPEN HEX · UNLOCKED',
       accentColor: accent,
       emblemKey: 'vault',
       barLabel: locked ? 'GUARDS' : 'VAULT',
       barRatio: locked ? 0 : 1,
-      barText: locked ? `${v.remainingGuards} ACTIVE` : 'UNLOCKED',
+      barText: locked ? `${aliveGuards} ACTIVE` : 'UNLOCKED',
       barClass: locked ? 'hp-fill crit' : 'hp-fill',
       badges: [locked ? 'RED HEX · LOCKED' : 'OPEN PICKUP', 'JACKPOT REWARD'],
       howToUse: locked
@@ -777,7 +778,7 @@ export function describeMapObject(
   if (kind === 'cache') {
     const c = (sim.caches?.caches || []).find((item) => item && item.id === id);
     if (!c || c.collected) return null;
-    const isChaos = Boolean(c.isChaos || c.chaotic);
+    const isChaos = Boolean(c.kind === 'voltaic_decoy' || c.isChaos || c.chaotic);
     const meta = CACHE_LABEL_META[c.kind] || {
       label: 'Orbital Supply Drop',
       benefit: 'Grants instant Vitrix, Alloy, repairs, or unit reinforcements.',
@@ -794,7 +795,7 @@ export function describeMapObject(
       barRatio: 1,
       barText: 'READY TO COLLECT',
       barClass: 'hp-fill',
-      badges: [c.isPod ? 'ORBITAL POD' : 'FIELD CACHE', isChaos ? 'HIGH VOLATILITY' : 'SAFE PICKUP'],
+      badges: [c.isDropPod || c.isPod ? 'ORBITAL POD' : 'FIELD CACHE', isChaos ? 'HIGH VOLATILITY' : 'SAFE PICKUP'],
       howToUse: 'Move any friendly ground unit directly onto the drop-zone chevrons to open the cache immediately.',
       benefit: meta.benefit,
       x: c.x,
@@ -807,7 +808,11 @@ export function describeMapObject(
   if (kind === 'garrison') {
     const g = (sim.worldMechanics?.garrisons || []).find((item) => item && item.id === id);
     if (!g || g.hp <= 0) return null;
-    const occCount = Array.isArray(g.occupantIds) ? g.occupantIds.length : 0;
+    const occCount = Array.isArray(g.occupants)
+      ? g.occupants.length
+      : Array.isArray(g.occupantIds)
+        ? g.occupantIds.length
+        : 0;
     const cap = g.capacity || 4;
     const ownerLabel = occCount > 0 ? getTeamLabel(sim, g.owner, localTeam) : 'EMPTY BUNKER';
     const ratio = clamp(g.hp / Math.max(1, g.maxHp || 1200), 0, 1);
@@ -880,7 +885,7 @@ export function describeMapObject(
       };
     }
     const intact = br.state !== 'destroyed';
-    const holo = Boolean(br.holoActive);
+    const holo = br.state === 'holo' || Boolean(br.holoActive);
     const ratio = intact
       ? clamp(br.hp / Math.max(1, br.maxHp || 900), 0, 1)
       : holo

@@ -1281,7 +1281,11 @@ export class ComicRenderer {
     this._buildFxBatch(sim, camera, uiState, time, alpha);
     this._drawFxPass(camera, time);
     this.expansionRenderer?.renderFx?.(sim, { sim, camera, uiState, time, alpha, stats: this._stats });
-    this.wave2Renderer?.drawComposite?.(camera.viewProj, sim, time);
+    this.wave2Renderer?.drawComposite?.(
+      { viewProj: camera.viewProj, view: camera.view, camera, width: this.width, height: this.height, time },
+      sim,
+      time
+    );
   }
 
   getStats(): RenderStats {

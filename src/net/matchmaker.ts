@@ -1,19 +1,49 @@
 /**
  * Client-side helper for the `/api/matchmake` public room bulletin board.
- * Coordinates Quick Match, Open Lobbies listing, 15s host heartbeats, and tab-close cleanup.
+ * Coordinates Quick Match, Open Lobbies listing, 15s host heartbeats, tab-close cleanup,
+ * and NIST Post-Quantum Cryptography (ML-KEM-768 / X25519-ML-KEM-768 + ML-DSA-65).
  */
+
+import {
+  detectWebCryptoPqcSupport,
+  generateHostKemKeyPair,
+  generateHostPqcIdentity,
+  openResponseEnvelope,
+  sealRequestEnvelope,
+  signHostAction,
+  verifyServerKeyBundle,
+  verifySignedResponsePayload,
+} from './pqc.js';
+import type {
+  PqcHostIdentity,
+  PqcHostKemKeyPair,
+  PqcPublicKeyBundle,
+  PqcResponseEnvelope,
+  PqcResponseSignature,
+} from './pqc.js';
 
 export const MATCHMAKE_ENDPOINT = '/api/matchmake';
 export const HEARTBEAT_INTERVAL_MS = 15000;
 export const STALE_JOIN_TIMEOUT_MS = 8000;
 
+export type MatchmakerPqcMode = 'auto' | 'required' | 'off';
+
+export interface MatchmakerRoomPqcInfo {
+  kemAlg?: string;
+  kemPublicKey?: string;
+  dsaAlg?: string;
+  dsaPublicKey?: string;
+}
+
 export interface MatchmakerRoomInfo {
+  code?: string;
   roomCode?: string;
   hostName?: string;
   players?: number;
   maxPlayers?: number;
   mapId?: string;
   mapName?: string;
+  pqc?: MatchmakerRoomPqcInfo;
   [key: string]: unknown;
 }
 
@@ -21,11 +51,16 @@ export interface MatchmakerState {
   activeCode: string;
   isListed: boolean;
   isPublicMode: boolean;
+  pqcActive: boolean;
+  pqcAlg: string | null;
+  pqcKeyId: string | null;
 }
 
 export interface MatchmakerClientOptions {
   endpoint?: string;
   heartbeatIntervalMs?: number;
+  pqcMode?: MatchmakerPqcMode;
+  usePqcHostAuth?: boolean;
   onStateChange?: (state: MatchmakerState) => void;
 }
 
@@ -40,60 +75,283 @@ export interface MatchmakerRoomPayload {
 export interface MatchmakerApiResponse {
   ok?: boolean;
   error?: string;
+  code?: string;
   mode?: string;
   roomCode?: string;
   hostSecret?: string;
   listed?: boolean;
   rooms?: MatchmakerRoomInfo[];
   room?: MatchmakerRoomInfo;
+  pqc?: unknown;
+  pqcSignature?: PqcResponseSignature;
   [key: string]: unknown;
 }
 
 export interface MatchmakerError extends Error {
   status?: number;
+  code?: string;
+}
+
+function makeMatchmakerError(message: string, status?: number, code?: string): MatchmakerError {
+  const err: MatchmakerError = new Error(message);
+  if (status !== undefined) err.status = status;
+  if (code !== undefined) err.code = code;
+  return err;
 }
 
 export class MatchmakerClient {
   endpoint: string;
   heartbeatIntervalMs: number;
+  pqcMode: MatchmakerPqcMode;
+  usePqcHostAuth: boolean;
   onStateChange: (state: MatchmakerState) => void;
   activeCode: string;
   hostSecret: string;
   isListed: boolean;
+  pqcActive: boolean;
+  pqcAlg: string | null;
+  pqcKeyId: string | null;
   private _lastPayload: MatchmakerRoomPayload | null;
   private _heartbeatTimer: ReturnType<typeof setInterval> | null;
   private _syncDebounceTimer: ReturnType<typeof setTimeout> | null;
   private _beaconBound: boolean;
   private _onPageHideBound: () => void;
+  private _pqcBundle: PqcPublicKeyBundle | null;
+  private _pqcUnsupported: boolean;
+  private _pqcFetchPromise: Promise<PqcPublicKeyBundle | null> | null;
+  private _hostPqcIdentity: PqcHostIdentity | null;
+  private _hostKemKeyPair: PqcHostKemKeyPair | null;
 
   constructor(opts: MatchmakerClientOptions = {}) {
     this.endpoint = opts.endpoint || MATCHMAKE_ENDPOINT;
     this.heartbeatIntervalMs = Number(opts.heartbeatIntervalMs) || HEARTBEAT_INTERVAL_MS;
+    this.pqcMode = opts.pqcMode || 'auto';
+    this.usePqcHostAuth = opts.usePqcHostAuth !== false;
     this.onStateChange = opts.onStateChange || (() => {});
 
     this.activeCode = '';
     this.hostSecret = '';
     this.isListed = false;
+    this.pqcActive = false;
+    this.pqcAlg = null;
+    this.pqcKeyId = null;
 
     this._lastPayload = null;
     this._heartbeatTimer = null;
     this._syncDebounceTimer = null;
     this._beaconBound = false;
     this._onPageHideBound = () => this._handlePageHide();
+    this._pqcBundle = null;
+    this._pqcUnsupported = false;
+    this._pqcFetchPromise = null;
+    this._hostPqcIdentity = null;
+    this._hostKemKeyPair = null;
   }
 
   getState(): MatchmakerState {
     return {
       activeCode: this.activeCode,
       isListed: this.isListed,
-      isPublicMode: Boolean(this.activeCode && this.hostSecret),
+      isPublicMode: Boolean(this.activeCode && (this.hostSecret || this._hostPqcIdentity)),
+      pqcActive: this.pqcActive,
+      pqcAlg: this.pqcAlg,
+      pqcKeyId: this.pqcKeyId,
+    };
+  }
+
+  getHostKemKeyPair(): PqcHostKemKeyPair | null {
+    return this._hostKemKeyPair;
+  }
+
+  getHostPqcIdentity(): PqcHostIdentity | null {
+    return this._hostPqcIdentity;
+  }
+
+  async fetchPqcCapabilities(forceRefresh = false): Promise<PqcPublicKeyBundle | null> {
+    if (this.pqcMode === 'off') {
+      return null;
+    }
+    if (!forceRefresh && this._pqcBundle) {
+      return this._pqcBundle;
+    }
+    if (!forceRefresh && this._pqcUnsupported && this.pqcMode !== 'required') {
+      return null;
+    }
+    if (!forceRefresh && this._pqcFetchPromise) {
+      return this._pqcFetchPromise;
+    }
+
+    const run = async (): Promise<PqcPublicKeyBundle | null> => {
+      const caps = await detectWebCryptoPqcSupport();
+      if (!caps.supported) {
+        this._pqcUnsupported = true;
+        this._pqcBundle = null;
+        if (this.pqcMode === 'required') {
+          throw makeMatchmakerError(
+            'Browser WebCrypto does not support ML-KEM-768 / ML-DSA-65',
+            501,
+            'PQC_UNSUPPORTED'
+          );
+        }
+        return null;
+      }
+
+      const sep = this.endpoint.includes('?') ? '&' : '?';
+      let resp: Response;
+      try {
+        resp = await fetch(`${this.endpoint}${sep}pqc=1`, {
+          method: 'GET',
+          cache: 'no-store',
+        });
+      } catch (err) {
+        if (this.pqcMode === 'required') {
+          throw makeMatchmakerError(err instanceof Error ? err.message : 'Failed to fetch PQC key bundle');
+        }
+        return null;
+      }
+
+      let data: MatchmakerApiResponse | null = null;
+      try {
+        data = (await resp.json()) as MatchmakerApiResponse;
+      } catch {
+        data = null;
+      }
+
+      if (!resp.ok || !data?.ok || !data.pqc || typeof data.pqc !== 'object') {
+        if (this.pqcMode === 'required') {
+          throw makeMatchmakerError(data?.error || `PQC discovery failed (HTTP ${resp.status})`, resp.status);
+        }
+        this._pqcUnsupported = true;
+        return null;
+      }
+
+      const candidate = data.pqc as Partial<PqcPublicKeyBundle>;
+      if (!candidate.supported) {
+        this._pqcUnsupported = true;
+        this._pqcBundle = null;
+        if (this.pqcMode === 'required') {
+          throw makeMatchmakerError('Server does not support post-quantum cryptography', 501, 'PQC_UNAVAILABLE');
+        }
+        return null;
+      }
+
+      const bundle = candidate as PqcPublicKeyBundle;
+      const valid = await verifyServerKeyBundle(bundle);
+      if (!valid) {
+        this._pqcBundle = null;
+        if (this.pqcMode === 'required') {
+          throw makeMatchmakerError(
+            'Server PQC public key bundle signature verification failed',
+            502,
+            'PQC_BAD_BUNDLE'
+          );
+        }
+        this._pqcUnsupported = true;
+        return null;
+      }
+
+      this._pqcUnsupported = false;
+      this._pqcBundle = bundle;
+      this.pqcKeyId = bundle.keyId;
+      return bundle;
+    };
+
+    const promise = run().finally(() => {
+      if (this._pqcFetchPromise === promise) {
+        this._pqcFetchPromise = null;
+      }
+    });
+    this._pqcFetchPromise = promise;
+    return promise;
+  }
+
+  private async _ensureHostPqcKeys(): Promise<{
+    hostPqcPublicKey?: string;
+    hostPqcAlg?: string;
+    hostKemPublicKey?: string;
+    hostKemAlg?: string;
+  }> {
+    if (this.pqcMode === 'off' || !this.usePqcHostAuth) {
+      return {};
+    }
+    const caps = await detectWebCryptoPqcSupport();
+    if (!caps.supported) {
+      if (this.pqcMode === 'required') {
+        throw makeMatchmakerError(
+          'Browser WebCrypto PQC is unavailable for host authentication',
+          501,
+          'PQC_UNSUPPORTED'
+        );
+      }
+      return {};
+    }
+    if (!this._hostPqcIdentity) {
+      this._hostPqcIdentity = await generateHostPqcIdentity('ML-DSA-65');
+    }
+    if (!this._hostKemKeyPair) {
+      this._hostKemKeyPair = await generateHostKemKeyPair('ML-KEM-768');
+    }
+    return {
+      hostPqcPublicKey: this._hostPqcIdentity.publicKey,
+      hostPqcAlg: this._hostPqcIdentity.alg,
+      hostKemPublicKey: this._hostKemKeyPair.publicKey,
+      hostKemAlg: this._hostKemKeyPair.alg,
     };
   }
 
   async _post(
     body: Record<string, unknown>,
-    { keepalive = false }: { keepalive?: boolean } = {}
+    { keepalive = false }: { keepalive?: boolean } = {},
+    _retryAttempt = 0
   ): Promise<MatchmakerApiResponse> {
+    let bundle: PqcPublicKeyBundle | null = null;
+    if (this.pqcMode !== 'off') {
+      bundle = keepalive ? this._pqcBundle : await this.fetchPqcCapabilities(false);
+    }
+
+    if (bundle) {
+      const { envelope, session } = await sealRequestEnvelope(bundle, body);
+      const resp = await fetch(this.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'pqc_envelope', pqc: envelope }),
+        keepalive,
+      });
+
+      let rawData: MatchmakerApiResponse | null = null;
+      try {
+        rawData = (await resp.json()) as MatchmakerApiResponse;
+      } catch {
+        rawData = null;
+      }
+
+      if (resp.status === 409 && rawData?.code === 'PQC_KEY_ROTATED' && _retryAttempt === 0) {
+        await this.fetchPqcCapabilities(true);
+        return this._post(body, { keepalive }, 1);
+      }
+
+      if (rawData?.pqc && typeof rawData.pqc === 'object') {
+        const unsealed = await openResponseEnvelope<MatchmakerApiResponse>(
+          bundle,
+          session,
+          rawData.pqc as PqcResponseEnvelope
+        );
+        this.pqcActive = true;
+        this.pqcAlg = session.alg;
+        this.pqcKeyId = session.keyId;
+        if (!resp.ok || !unsealed?.ok) {
+          throw makeMatchmakerError(unsealed?.error || `Matchmaker HTTP ${resp.status}`, resp.status, unsealed?.code);
+        }
+        return unsealed;
+      }
+
+      throw makeMatchmakerError(rawData?.error || `Matchmaker HTTP ${resp.status}`, resp.status, rawData?.code);
+    }
+
+    if (this.pqcMode === 'required') {
+      throw makeMatchmakerError('Post-quantum cryptography is required but unavailable', 501, 'PQC_REQUIRED');
+    }
+
     const resp = await fetch(this.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -107,9 +365,7 @@ export class MatchmakerClient {
       data = null;
     }
     if (!resp.ok || !data?.ok) {
-      const err: MatchmakerError = new Error(data?.error || `Matchmaker HTTP ${resp.status}`);
-      err.status = resp.status;
-      throw err;
+      throw makeMatchmakerError(data?.error || `Matchmaker HTTP ${resp.status}`, resp.status, data?.code);
     }
     return data;
   }
@@ -120,8 +376,29 @@ export class MatchmakerClient {
     unavailable: boolean;
     error: string | null;
   }> {
+    if (this.pqcMode === 'required') {
+      try {
+        const res = await this._post({ action: 'list' });
+        return {
+          ok: true,
+          rooms: Array.isArray(res.rooms) ? res.rooms : [],
+          unavailable: false,
+          error: null,
+        };
+      } catch (err) {
+        const mErr = err as MatchmakerError;
+        return {
+          ok: false,
+          rooms: [],
+          unavailable: mErr.status === 503,
+          error: mErr.message || 'Network error',
+        };
+      }
+    }
+
     try {
-      const resp = await fetch(this.endpoint, {
+      const signQuery = this.pqcMode !== 'off' && this._pqcBundle ? '?sign=1' : '';
+      const resp = await fetch(`${this.endpoint}${signQuery}`, {
         method: 'GET',
         cache: 'no-store',
       });
@@ -139,6 +416,20 @@ export class MatchmakerClient {
           error: data?.error || `HTTP ${resp.status}`,
         };
       }
+
+      if (data.pqcSignature && this._pqcBundle) {
+        const { pqcSignature, ...unsignedPayload } = data;
+        const validSig = await verifySignedResponsePayload(this._pqcBundle, unsignedPayload, pqcSignature);
+        if (!validSig) {
+          return {
+            ok: false,
+            rooms: [],
+            unavailable: false,
+            error: 'Invalid PQC response signature',
+          };
+        }
+      }
+
       return {
         ok: true,
         rooms: Array.isArray(data.rooms) ? data.rooms : [],
@@ -171,6 +462,7 @@ export class MatchmakerClient {
     exclude?: string[];
   } = {}): Promise<MatchmakerApiResponse> {
     await this.closeRoom();
+    const pqcKeys = await this._ensureHostPqcKeys();
     const res = await this._post({
       action: 'quickmatch',
       callsign,
@@ -179,6 +471,7 @@ export class MatchmakerClient {
       mapId,
       mapName,
       exclude: Array.isArray(exclude) ? exclude : [],
+      ...pqcKeys,
     });
     if (res.mode === 'host' && res.roomCode && res.hostSecret) {
       this._activatePublicHost(
@@ -217,6 +510,12 @@ export class MatchmakerClient {
     if (existingCode && existingCode !== roomCode) {
       await this.closeRoom();
     }
+    const pqcKeys = await this._ensureHostPqcKeys();
+    const pqcAuth =
+      existingCode === roomCode && this._hostPqcIdentity && roomCode
+        ? await signHostAction(this._hostPqcIdentity, 'register', roomCode)
+        : undefined;
+
     const payload: MatchmakerRoomPayload = {
       hostName: hostName || 'Commander',
       players: Math.max(1, Number(players) || 1),
@@ -228,6 +527,8 @@ export class MatchmakerClient {
       action: 'register',
       roomCode,
       hostSecret: existingSecret || undefined,
+      ...(pqcAuth ? { pqcAuth } : {}),
+      ...pqcKeys,
       ...payload,
     });
     if (res.listed && res.hostSecret) {
@@ -253,7 +554,7 @@ export class MatchmakerClient {
     mapId?: string;
     mapName?: string;
   } = {}): Promise<MatchmakerApiResponse | null> {
-    if (!this.activeCode || !this.hostSecret) return Promise.resolve(null);
+    if (!this.activeCode || (!this.hostSecret && !this._hostPqcIdentity)) return Promise.resolve(null);
 
     const p = Math.max(1, Number(players) || 1);
     const m = Math.max(2, Math.min(6, Number(maxPlayers) || 2));
@@ -294,7 +595,8 @@ export class MatchmakerClient {
 
     const code = this.activeCode;
     const secret = this.hostSecret;
-    const wasPublic = Boolean(code && secret);
+    const identity = this._hostPqcIdentity;
+    const wasPublic = Boolean(code && (secret || identity));
 
     this.activeCode = '';
     this.hostSecret = '';
@@ -304,7 +606,16 @@ export class MatchmakerClient {
     if (wasPublic) {
       this.onStateChange(this.getState());
       try {
-        await this._post({ action: 'close', roomCode: code, hostSecret: secret }, { keepalive: true });
+        const pqcAuth = identity ? await signHostAction(identity, 'close', code) : undefined;
+        await this._post(
+          {
+            action: 'close',
+            roomCode: code,
+            ...(secret ? { hostSecret: secret } : {}),
+            ...(pqcAuth ? { pqcAuth } : {}),
+          },
+          { keepalive: true }
+        );
       } catch {
         // Ignore network errors when closing; TTL handles fallback
       }
@@ -326,14 +637,24 @@ export class MatchmakerClient {
   }
 
   async _sendHeartbeat(): Promise<MatchmakerApiResponse | null> {
-    if (!this.activeCode || !this.hostSecret || !this._lastPayload) return null;
+    if (!this.activeCode || (!this.hostSecret && !this._hostPqcIdentity) || !this._lastPayload) return null;
     const code = this.activeCode;
     const secret = this.hostSecret;
     try {
+      const pqcAuth = this._hostPqcIdentity
+        ? await signHostAction(this._hostPqcIdentity, 'heartbeat', code)
+        : undefined;
       const res = await this._post({
         action: 'heartbeat',
         roomCode: code,
-        hostSecret: secret,
+        ...(secret ? { hostSecret: secret } : {}),
+        ...(pqcAuth ? { pqcAuth } : {}),
+        ...(this._hostPqcIdentity
+          ? { hostPqcPublicKey: this._hostPqcIdentity.publicKey, hostPqcAlg: this._hostPqcIdentity.alg }
+          : {}),
+        ...(this._hostKemKeyPair
+          ? { hostKemPublicKey: this._hostKemKeyPair.publicKey, hostKemAlg: this._hostKemKeyPair.alg }
+          : {}),
         ...this._lastPayload,
       });
       if (this.activeCode !== code) return res;
@@ -357,7 +678,7 @@ export class MatchmakerClient {
   _startHeartbeat(): void {
     if (this._heartbeatTimer) return;
     this._heartbeatTimer = setInterval(() => {
-      if (!this.activeCode || !this.hostSecret) {
+      if (!this.activeCode || (!this.hostSecret && !this._hostPqcIdentity)) {
         this._stopHeartbeat();
         return;
       }

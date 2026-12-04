@@ -395,14 +395,19 @@ async function main(): Promise<void> {
   let lastVcActive: boolean | null = null;
   let lastVcMode = '';
   const updateVirtualCursorEl = (vc?: { active?: boolean; x?: number; y?: number; mode?: string } | null) => {
-    if (!virtualCursorEl) return;
     const active = Boolean(vc?.active);
     if (active !== lastVcActive) {
       lastVcActive = active;
-      virtualCursorEl.hidden = !active;
-      virtualCursorEl.setAttribute('aria-hidden', active ? 'false' : 'true');
-      virtualCursorEl.style.display = active ? 'block' : 'none';
+      if (typeof document !== 'undefined') {
+        document.body?.classList?.toggle?.('rts-fullscreen-cursor', active);
+      }
+      if (virtualCursorEl) {
+        virtualCursorEl.hidden = !active;
+        virtualCursorEl.setAttribute('aria-hidden', active ? 'false' : 'true');
+        virtualCursorEl.style.display = active ? 'block' : 'none';
+      }
     }
+    if (!virtualCursorEl) return;
     if (active && vc) {
       const mode = vc.mode || 'normal';
       if (mode !== lastVcMode) {
@@ -422,6 +427,9 @@ async function main(): Promise<void> {
    * - When Offline or Host: returns `false` so local execution runs authoritatively without duplication.
    */
   const dispatchCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
+    if (sim?.isCinematicLocked?.()) {
+      return true;
+    }
     if (replayManager.playback?.playing) {
       return true;
     }
@@ -677,6 +685,11 @@ async function main(): Promise<void> {
     toHeight: number;
   }
   let cameraGlide: OpeningCameraGlideState | null = null;
+  let cinematicReturnCam: { x: number; z: number; height: number } | null = null;
+  let wasCinematicActive = false;
+  const cataclysmOverlayEl = document.getElementById('cataclysm-cinematic-overlay') as HTMLElement | null;
+  const cataclysmLabelEl = document.getElementById('cataclysm-cinematic-label') as HTMLElement | null;
+  const cataclysmSubtitleEl = document.getElementById('cataclysm-cinematic-subtitle') as HTMLElement | null;
   let sectorNewsHeadline = '';
   let lastTickerRefreshSec = -999;
   let tickerFetchInFlight = false;
@@ -998,7 +1011,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHomeYard = () => {
-    if (!sim) return;
+    if (!sim || sim.isCinematicLocked?.()) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
@@ -1023,6 +1036,9 @@ async function main(): Promise<void> {
           await target.requestFullscreen();
         }
         await inputRef?.syncPlatformLocks?.();
+        if (settings.nativeRtsControls && settings.edgeScroll && !dialogs.isAnyModalOpen()) {
+          await inputRef?.requestConfinedPointer?.();
+        }
       }
     } catch {
       hudRef?.showToast?.('Fullscreen requires browser permission — try clicking again', 2400);
@@ -1044,7 +1060,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToAlert = () => {
-    if (!sim) return;
+    if (!sim || sim.isCinematicLocked?.()) return;
     cancelCameraGlide();
     const ping = typeof sim.getLatestAlertPing === 'function' ? sim.getLatestAlertPing() : null;
     if (ping && Number.isFinite(ping.x) && Number.isFinite(ping.z)) {
@@ -1072,7 +1088,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHarvester = () => {
-    if (!sim) return;
+    if (!sim || sim.isCinematicLocked?.()) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const harvs = sim.units.filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && u.type === 'harvester');
@@ -2565,11 +2581,12 @@ async function main(): Promise<void> {
 
   minimap = new MinimapController(minimapCanvas, {
     onPanCamera: (wx: number, wz: number) => {
+      if (sim?.isCinematicLocked?.()) return;
       cancelCameraGlide();
       camera.jumpTo(wx, wz);
     },
     onIssueMove: (wx: number, wz: number, queue = false) => {
-      if (!sim) return;
+      if (!sim || sim.isCinematicLocked?.()) return;
       const localTeam = getLocalTeam();
       const selectedUnits = sim.units.filter(
         (u) => u && u.hp > 0 && u.team === localTeam && uiState.selectedIds.includes(u.id)
@@ -2654,6 +2671,7 @@ async function main(): Promise<void> {
       audio.playClick();
     },
     onJumpToTarget: (pos: { x: number; z: number }) => {
+      if (sim?.isCinematicLocked?.()) return;
       if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
       camera.jumpTo?.(pos.x, pos.z);
     },
@@ -3011,6 +3029,9 @@ async function main(): Promise<void> {
   hudRef = hud;
 
   const dispatchInputCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
+    if (sim?.isCinematicLocked?.()) {
+      return true;
+    }
     if (cmd === 'move' && !payload.attackMove && !payload.queue && sim) {
       const unitIds = Array.isArray(payload.unitIds) ? (payload.unitIds as number[]) : [];
       const wx = (payload.wx ?? payload.x) as number | undefined;
@@ -3321,6 +3342,7 @@ async function main(): Promise<void> {
   );
 
   const interruptGlideOnUserInput = () => {
+    if (sim?.isCinematicLocked?.()) return;
     if (cameraGlide) {
       cancelCameraGlide();
     }
@@ -3354,6 +3376,7 @@ async function main(): Promise<void> {
         : { ok: false, remote: false, error: `Command "${cmd}" failed simulation validation` };
     },
     setCameraFocus: (x, z) => {
+      if (sim?.isCinematicLocked?.()) return;
       camera.jumpTo(x, z);
     },
     setPaused: (p) => {
@@ -3378,6 +3401,7 @@ async function main(): Promise<void> {
     onPackOrDeploy: handlePackOrDeploy,
     onUiNotify: (msg: string) => hud.showToast?.(msg, 2600),
     isModalOpen: () => dialogs.isAnyModalOpen(),
+    isInputLocked: () => Boolean(sim?.isCinematicLocked?.()),
     onToggleChat: () => {
       if (netSession.isOnline()) hud.toggleChatInput();
     },
@@ -3643,6 +3667,7 @@ async function main(): Promise<void> {
             break;
           case 'orbital_reentry':
           case 'orbital_impact':
+          case 'orbital_aftershock':
           case 'wreckage_fire':
           case 'relic_pickup':
           case 'relic_alert':
@@ -3658,8 +3683,18 @@ async function main(): Promise<void> {
           case 'maglev_horn':
           case 'bridge_collapse':
           case 'bridge_holo':
-            audio.playExpansionSfx?.(ev.kind, { wx, wz, faction: fac });
-            if (ev.kind === 'orbital_impact' || ev.kind === 'ion_thunder' || ev.kind === 'relic_alert') {
+            audio.playExpansionSfx?.(ev.kind, {
+              wx,
+              wz,
+              faction: fac,
+              gain: ev.kind === 'orbital_impact' || ev.kind === 'orbital_aftershock' ? 1.0 : undefined,
+            });
+            if (
+              ev.kind === 'orbital_impact' ||
+              ev.kind === 'orbital_aftershock' ||
+              ev.kind === 'ion_thunder' ||
+              ev.kind === 'relic_alert'
+            ) {
               music.notifyCombat(3.5, true);
             }
             break;
@@ -3948,7 +3983,10 @@ async function main(): Promise<void> {
       return Boolean(v);
     },
     openSettings: openSettingsModal,
-    jumpCamera: (wx: number, wz: number) => camera.jumpTo(wx, wz, true),
+    jumpCamera: (wx: number, wz: number) => {
+      if (sim?.isCinematicLocked?.()) return;
+      camera.jumpTo(wx, wz, true);
+    },
     pauseForViewport: () => {
       if (sim && !uiState.paused) setPaused(true);
     },
@@ -4032,8 +4070,62 @@ async function main(): Promise<void> {
     });
 
     syncCanvasSize();
+    const rawCin = sim?.disasters?.cinematic;
+    const activeCin = !sim?.gameOver && rawCin && rawCin.active && rawCin.timeLeft > 0 ? rawCin : null;
+    if (activeCin && !wasCinematicActive) {
+      cinematicReturnCam = { x: camera.targetX, z: camera.targetZ, height: camera.height };
+      cameraGlide = null;
+      input.releaseLocks?.();
+      input.resetInputState?.();
+    } else if (wasCinematicActive && !activeCin) {
+      if (cataclysmOverlayEl) {
+        cataclysmOverlayEl.classList.remove('is-active');
+        cataclysmOverlayEl.hidden = true;
+        cataclysmOverlayEl.setAttribute('aria-hidden', 'true');
+      }
+      if (cinematicReturnCam && sim && !sim.gameOver) {
+        cameraGlide = {
+          elapsed: 0,
+          duration: 0.9,
+          fromX: camera.targetX,
+          fromZ: camera.targetZ,
+          fromHeight: camera.height,
+          toX: cinematicReturnCam.x,
+          toZ: cinematicReturnCam.z,
+          toHeight: cinematicReturnCam.height,
+        };
+      }
+      cinematicReturnCam = null;
+    }
+    wasCinematicActive = Boolean(activeCin);
+    if (activeCin && cataclysmOverlayEl) {
+      cataclysmOverlayEl.hidden = false;
+      cataclysmOverlayEl.setAttribute('aria-hidden', 'false');
+      cataclysmOverlayEl.dataset.kind = activeCin.type || activeCin.kind || 'orbital_crash';
+      cataclysmOverlayEl.classList.add('is-active');
+      const cinTitle = activeCin.label || activeCin.title;
+      if (cataclysmLabelEl && cinTitle) {
+        cataclysmLabelEl.textContent = cinTitle;
+      }
+      if (cataclysmSubtitleEl && activeCin.subtitle) {
+        cataclysmSubtitleEl.textContent = activeCin.subtitle;
+      }
+    }
+
     input.update(rawDt);
-    if (cameraGlide && !uiState.paused && !dialogs.isAnyModalOpen()) {
+    if (activeCin && !uiState.paused && !dialogs.isAnyModalOpen()) {
+      const trackBlend = clamp(1 - Math.exp(-rawDt * 6.5), 0, 1);
+      const followBlend = clamp(1 - Math.exp(-rawDt * 10.0), 0, 1);
+      const goalH = clamp(activeCin.targetHeight || 74, camera.minHeight, camera.maxHeight);
+      const gx = clamp(activeCin.focusX, camera.worldMin, camera.worldMax);
+      const gz = clamp(activeCin.focusZ, camera.worldMin, camera.worldMax);
+      camera.goalTargetX = camera.goalTargetX + (gx - camera.goalTargetX) * trackBlend;
+      camera.goalTargetZ = camera.goalTargetZ + (gz - camera.goalTargetZ) * trackBlend;
+      camera.goalHeight = camera.goalHeight + (goalH - camera.goalHeight) * trackBlend;
+      camera.targetX = camera.targetX + (camera.goalTargetX - camera.targetX) * followBlend;
+      camera.targetZ = camera.targetZ + (camera.goalTargetZ - camera.targetZ) * followBlend;
+      camera.height = camera.height + (camera.goalHeight - camera.height) * followBlend;
+    } else if (cameraGlide && !uiState.paused && !dialogs.isAnyModalOpen()) {
       cameraGlide.elapsed += rawDt;
       const rawT = clamp(cameraGlide.elapsed / cameraGlide.duration, 0, 1);
       const easeT = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
@@ -4078,6 +4170,11 @@ async function main(): Promise<void> {
           sim.step(SIM_DT);
           replayManager.advanceTick(sim.tick);
           accumulator -= SIM_DT;
+        }
+        const simWithShake = sim as unknown as { cameraShake?: number };
+        if ((simWithShake.cameraShake ?? 0) > 0) {
+          camera.addShake(simWithShake.cameraShake!);
+          simWithShake.cameraShake = 0;
         }
         consumeSelectionSwaps();
         if (netSession.isHost()) {

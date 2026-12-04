@@ -6,6 +6,7 @@ import { AudioEngine, VOICE_CUES } from '../src/engine/audio.js';
 import { MusicEngine } from '../src/engine/music.js';
 import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
 import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
+import { playExpansionSynthFallback } from '../src/engine/expansionAudio.js';
 
 function createMockAudioParam(initial = 0) {
   return {
@@ -757,5 +758,17 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     else globalThis.requestAnimationFrame = prevRaf;
     if (prevCancelRaf === undefined) delete globalThis.cancelAnimationFrame;
     else globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});
+
+test('Orbital Dreadnought cataclysm synth cues render multi-stage Web Audio graphs', () => {
+  const MockCtx = createMockAudioContextClass();
+  const ctx = new MockCtx();
+  for (const cue of ['orbital_reentry', 'orbital_impact', 'orbital_aftershock']) {
+    assert.equal(
+      playExpansionSynthFallback(ctx, ctx.destination, cue, 1.0),
+      true,
+      `Expected playExpansionSynthFallback to synthesize ${cue}`
+    );
   }
 });

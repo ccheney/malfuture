@@ -200,3 +200,12 @@ body {
   border-color: var(--danger);
   color: #ffffff;
 }
+
+body.rts-fullscreen-cursor,
+body.rts-fullscreen-cursor * {
+  cursor: none !important;
+}
+
+.rts-virtual-hover:is(button, .build-card, .hudv2-build-card, .tactical-btn, .hud-tab, [role='button']) {
+  filter: brightness(1.14);
+}

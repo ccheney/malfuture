@@ -1041,7 +1041,7 @@ export const LAUNCHPAD_CONFIG = {
   maxPasses: 2,
   passDuration: 42,
   gapDuration: 3.5,
-  burnupDuration: 4.5,
+  burnupDuration: 4.6,
 } as const;
 
 export const UNITS: Record<string, UnitDef> = {

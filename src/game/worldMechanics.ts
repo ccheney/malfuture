@@ -1077,12 +1077,28 @@ export class WorldMechanics {
 
   // ---- 1. TECH LANDMARKS ----
 
+  private _onLandmarkCaptured(target: TechLandmark, team: number, prevOwner: number): void {
+    if (target.type === 'geo_reactor' || prevOwner >= 0) {
+      this.sim?.recalculateEconomy?.();
+    }
+
+    const labelMap: Record<string, string> = {
+      overwatch_spire: 'OVERWATCH SPIRE ONLINE (24-TILE RADAR)',
+      nano_gantry: 'NANO-GANTRY ONLINE (+2.5 HP/s REPAIR)',
+      skydrop_pad: 'SKYDROP PAD ONLINE (FREE PODS)',
+      geo_reactor: 'GEO-REACTOR ONLINE (+180 POWER)',
+    };
+    this._emitPopup(labelMap[target.type] || 'TECH LANDMARK CAPTURED!', target.x, target.z, team, '#3ef7ff');
+    this._emitAudio('tech_captured', { x: target.x, z: target.z, team, landmarkType: target.type });
+    this.sim?.pushAlert?.('capture', labelMap[target.type] || 'Tech Landmark captured!', target.x, target.z, team);
+  }
+
   captureLandmark(sapper: UnitState | null | undefined, landmarkId: number | null = null): TechLandmark | null {
     if (!sapper || sapper.hp <= 0) return null;
     if (!(sapper.isEngineer || sapper.type === 'engineer')) return null;
 
     let target: TechLandmark | null = null;
-    let bestDist = 4.0;
+    let bestDist = 4.5;
     for (let i = 0; i < this.techLandmarks.length; i++) {
       const lm = this.techLandmarks[i];
       if (landmarkId !== null && lm.id !== landmarkId) continue;
@@ -1099,26 +1115,7 @@ export class WorldMechanics {
     target.owner = sapper.team;
     target.captureTeam = -1;
     target.captureProgress = 0;
-
-    if (target.type === 'geo_reactor' || prevOwner >= 0) {
-      this.sim?.recalculateEconomy?.();
-    }
-
-    const labelMap: Record<string, string> = {
-      overwatch_spire: 'OVERWATCH SPIRE ONLINE (24-TILE RADAR)',
-      nano_gantry: 'NANO-GANTRY ONLINE (+2.5 HP/s REPAIR)',
-      skydrop_pad: 'SKYDROP PAD ONLINE (FREE PODS)',
-      geo_reactor: 'GEO-REACTOR ONLINE (+180 POWER)',
-    };
-    this._emitPopup(labelMap[target.type] || 'TECH LANDMARK CAPTURED!', target.x, target.z, sapper.team, '#3ef7ff');
-    this._emitAudio('tech_captured', { x: target.x, z: target.z, team: sapper.team, landmarkType: target.type });
-    this.sim?.pushAlert?.(
-      'capture',
-      labelMap[target.type] || 'Tech Landmark captured!',
-      target.x,
-      target.z,
-      sapper.team
-    );
+    this._onLandmarkCaptured(target, sapper.team, prevOwner);
     return target;
   }
 
@@ -1602,14 +1599,22 @@ export class WorldMechanics {
       const lm = this.techLandmarks[i];
       lm.animPhase = (lm.animPhase + dt * 1.4) % (Math.PI * 2);
 
-      // Sapper proximity capture
+      // Sapper instant proximity capture, or ground combat unit capture hold (3.5s)
+      let capturedBySapper = false;
       for (let ui = 0; ui < units.length; ui++) {
         const u = units[ui];
         if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
         if (u.team === lm.owner) continue;
-        if (Math.hypot(u.x - lm.x, u.z - lm.z) <= 2.8) {
+        if (Math.hypot(u.x - lm.x, u.z - lm.z) <= 4.2) {
           this.captureLandmark(u, lm.id);
+          capturedBySapper = true;
           break;
+        }
+      }
+      if (!capturedBySapper) {
+        const res = this._updateCapturePoint(lm, 4.8, 3.5, dt);
+        if (res.captured && res.newOwner !== undefined) {
+          this._onLandmarkCaptured(lm, res.newOwner, res.prevOwner ?? -1);
         }
       }
 
@@ -1702,7 +1707,7 @@ export class WorldMechanics {
     for (let i = 0; i < this.maglev.waystations.length; i++) {
       const ws = this.maglev.waystations[i];
       if (ws.passCooldown > 0) ws.passCooldown = Math.max(0, ws.passCooldown - dt);
-      const res = this._updateCapturePoint(ws, 4.0, 3.0, dt);
+      const res = this._updateCapturePoint(ws, 4.8, 3.0, dt);
       if (res.captured) {
         this._emitPopup('WAYSTATION CAPTURED!', ws.x, ws.z, ws.owner, '#f5c438');
         this._emitAudio('capture', { x: ws.x, z: ws.z, team: ws.owner });
@@ -1901,7 +1906,7 @@ export class WorldMechanics {
     const sim = this.sim;
     for (let i = 0; i < this.sacredSites.length; i++) {
       const s = this.sacredSites[i];
-      const res = this._updateCapturePoint(s, 4.5, 4.0, dt);
+      const res = this._updateCapturePoint(s, 5.2, 4.0, dt);
       if (res.captured) {
         this._emitPopup('RESONATOR CLAIMED!', s.x, s.z, s.owner, '#c842ff');
         this._emitAudio('capture', { x: s.x, z: s.z, team: s.owner });

@@ -455,7 +455,7 @@ export const economyMethods = {
         if (Math.hypot(u.x - node.x, u.z - node.z) <= 7.5) {
           if (soleTeam === -1) {
             soleTeam = u.team;
-          } else if (soleTeam !== u.team) {
+          } else if (soleTeam !== u.team && !this.isAllyTeam(soleTeam, u.team)) {
             contested = true;
             break;
           }

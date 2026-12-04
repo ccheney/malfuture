@@ -111,7 +111,8 @@ export interface Wave2RendererHost {
   ignoreFog?: boolean;
   _lightViewProj?: Float32Array;
   _ambientCullBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
-  _envUniforms?: { snow?: number } | null;
+  _envUniforms?: { snow?: number; night?: number; ionStorm?: number; disasterReentry?: number } | null;
+  sunDir?: ArrayLike<number> | Float32Array | number[] | null;
   _stats?: { drawCalls: number; triangles: number; fxVertices: number };
   staticProps?: Array<Record<string, any>>;
   gbuffer?: { rt1?: WebGLTexture | null } | null;
@@ -347,8 +348,13 @@ function buildFallbackFeatureMeshes() {
   xformer.addPrism(0.22, 1.25, 0, 6, 0.14, 0.12, 0.36, cyanGlow);
 
   const cryoTank = new MeshBuilder();
-  cryoTank.addBeveledBox(0, 0.32, 0, 1.05, 0.56, 0.56, 0.08, chalk);
-  cryoTank.addBox(0, 0.34, 0, 0.82, 0.32, 0.6, cyanGlow);
+  cryoTank.addBeveledBox(0, 0.1, 0, 1.52, 0.2, 1.66, 0.04, steel);
+  cryoTank.addBeveledBox(0, 0.28, -0.58, 1.24, 0.24, 0.22, 0.03, gunmetal);
+  cryoTank.addBeveledBox(0, 0.28, 0.58, 1.24, 0.24, 0.22, 0.03, gunmetal);
+  cryoTank.addCylinder(0, 0.7, 0, 0.56, 0.56, 1.84, 10, { ...chalk, axis: 'z' });
+  cryoTank.addCylinder(0, 0.7, 0.84, 0.28, 0.56, 0.22, 10, { ...goldGlow, axis: 'z' });
+  cryoTank.addBox(0, 1.22, 0, 0.26, 0.18, 0.76, cyanGlow);
+  cryoTank.addCylinder(0.66, 0.36, 0.42, 0.14, 0.2, 0.58, 8, { ...steel, rot: [0.65, 0.35, -0.85] });
 
   return {
     logistics_drone: {
@@ -1861,8 +1867,8 @@ export class Wave2Renderer {
       });
     }
 
-    // 3. Geothermal Vent collars (when uncapped)
-    const geoVents = sim?.map?.geoVents || sim?.hazards?.geoVents || sim?.geoVents || [];
+    // 3. Geothermal Vent collars (when uncapped — prefer live hazards state)
+    const geoVents = sim?.hazards?.geoVents?.length ? sim.hazards.geoVents : sim?.map?.geoVents || sim?.geoVents || [];
     for (let i = 0; i < geoVents.length; i++) {
       const gv = geoVents[i];
       if (!gv || gv.tapped) continue;
@@ -1877,8 +1883,10 @@ export class Wave2Renderer {
       });
     }
 
-    // 4. Cryo-Coolant leak tanks
-    const cryoLeaks = sim?.map?.cryoLeaks || sim?.hazards?.cryoLeaks || sim?.cryoLeaks || [];
+    // 4. Cryo-Coolant leak tanks (prefer live snapped sim.hazards positions)
+    const cryoLeaks = sim?.hazards?.cryoLeaks?.length
+      ? sim.hazards.cryoLeaks
+      : sim?.map?.cryoLeaks || sim?.cryoLeaks || [];
     for (let i = 0; i < cryoLeaks.length; i++) {
       const cl = cryoLeaks[i];
       if (!cl) continue;
@@ -1888,15 +1896,16 @@ export class Wave2Renderer {
       const cy = cl.y ?? this._sampleHeight(sim, cx, cz);
       pushItem('cryo_leak_tank', cx, cy, cz, {
         yaw: cl.yaw ?? i * 0.85,
-        rz: 0.16,
-        emissiveBoost: 1.25,
+        rz: 0.08,
+        emissiveBoost: 1.35,
         entity: cl,
       });
     }
 
-    // 5. Street Transformers
-    const transformers =
-      sim?.map?.streetTransformers || sim?.hazards?.streetTransformers || sim?.streetTransformers || [];
+    // 5. Street Transformers (prefer live hazards state)
+    const transformers = sim?.hazards?.streetTransformers?.length
+      ? sim.hazards.streetTransformers
+      : sim?.map?.streetTransformers || sim?.streetTransformers || [];
     for (let i = 0; i < transformers.length; i++) {
       const tr = transformers[i];
       if (!tr) continue;
@@ -2408,7 +2417,7 @@ export class Wave2Renderer {
       this._pushGroundLine(tr.ax, tr.ay, tr.az, tr.bx, tr.by, tr.bz, tr.hw, tr.col, 0.0, 0.56 * fade, 8.0, 0);
     }
 
-    // 2. Cryo-Coolant slick cyan shimmer & flash-boil steam clouds (prefer live sim.hazards state)
+    // 2. Cryo-Coolant crystalline frost spill, core puddle & sub-zero cold vapor wisps
     const cryoLeaks = sim.hazards?.cryoLeaks?.length
       ? sim.hazards.cryoLeaks
       : sim.map?.cryoLeaks || sim.cryoLeaks || [];
@@ -2418,9 +2427,29 @@ export class Wave2Renderer {
       const cx = cl.x ?? cl.wx ?? ((cl.tx ?? 0) + 0.5) * TILE_SIZE;
       const cz = cl.z ?? cl.wz ?? ((cl.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(cx, cz) || !this._isExplored(sim, cx, cz)) continue;
-      const cy = (cl.y ?? this._sampleHeight(sim, cx, cz)) + 0.06;
+      const cy = (cl.y ?? this._sampleHeight(sim, cx, cz)) + 0.05;
       const rad = cl.radius ?? 5.5;
-      this._pushGroundQuad(cx, cy, cz, rad, [0.34, 0.92, 1.0], 0.42, 0.58, 10.0, 0);
+      this._pushGroundQuad(cx, cy, cz, rad, [0.34, 0.9, 1.0], 0.36, 0.72, 10.0, 0);
+      this._pushGroundQuad(cx, cy + 0.03, cz, rad * 0.48, [0.68, 0.96, 1.0], 0.52, 0.65, 10.0, 0);
+      // Drifting low-lying cryogenic cold vapor hugging the ruptured tank
+      for (let v = 0; v < 2; v++) {
+        const ang = time * 0.45 + v * Math.PI + i * 1.3;
+        const vx = cx + Math.cos(ang) * (rad * 0.28);
+        const vz = cz + Math.sin(ang) * (rad * 0.28);
+        this._pushBillboard(
+          vx,
+          cy + 0.42 + 0.12 * Math.sin(time * 1.4 + v),
+          vz,
+          rad * 0.34,
+          rad * 0.2,
+          camera,
+          [0.78, 0.96, 1.0],
+          0.32,
+          0.18,
+          13.0,
+          0
+        );
+      }
 
       const boilLeft = cl.steamTimer || cl.flashBoilTimer || 0;
       if (boilLeft > 0) {
@@ -2810,7 +2839,13 @@ export class Wave2Renderer {
     }
 
     // 9. Neon Catenary Cables between urban towers
-    const nightAmt = clamp(sim.weather?.nightAmount ?? (sim.map?.forceNight ? 1.0 : 0.0), 0, 1);
+    const nightAmt = clamp(
+      this.renderer?._envUniforms?.night ?? sim.weather?.nightAmount ?? (sim.map?.forceNight ? 1.0 : 0.0),
+      0,
+      1
+    );
+    const precipAmt = clamp(sim.weather?.precipIntensity ?? 0, 0, 1);
+    const snowAmt = clamp(this.renderer?._envUniforms?.snow ?? sim.weather?.snowDepth ?? 0, 0, 1);
     for (let i = 0; i < this._catenaries.length; i++) {
       const cat = this._catenaries[i];
       const mx = (cat.ax + cat.bx) * 0.5;
@@ -2850,23 +2885,55 @@ export class Wave2Renderer {
       }
     }
 
-    // 10. Directional Sunbeam Shafts (soft golden-hour rays, cooled to moonlight at night)
-    const cx = camera?.targetX ?? WORLD_SIZE * 0.5;
-    const cz = camera?.targetZ ?? WORLD_SIZE * 0.5;
-    const sunCol = nightAmt > 0.5 ? [0.52, 0.78, 1.0] : [1.0, 0.94, 0.74];
-    const shaftAlpha = nightAmt > 0.5 ? 0.055 : 0.085;
-    for (let i = 0; i < 6; i++) {
-      const ox = (hash01(i * 11.3 + 1.7) - 0.5) * 44.0;
-      const oz = (hash01(i * 19.7 + 4.3) - 0.5) * 44.0;
-      const drift = Math.sin(time * 0.25 + i * 1.9) * 2.5;
-      const bx = cx + ox + drift;
-      const bz = cz + oz;
-      if (!this._isExplored(sim, bx, bz)) continue;
-      const by = this._sampleHeight(sim, bx, bz);
-      const tx = bx + 13.5;
-      const ty = by + 22.0;
-      const tz = bz + 8.8;
-      this._pushBeamRibbon(tx, ty, tz, bx, by, bz, 2.2 + (i % 2) * 0.9, camera, sunCol, 0.45, shaftAlpha, 9.0, 1);
+    // 10. Clear-Daytime World-Grid Sunbeam Shafts aligned with actual sunDir (suppressed at night / rain / snow / storms)
+    const disasterEnv = this.renderer?._envUniforms;
+    const clearSky =
+      clamp(1.0 - nightAmt / 0.32, 0, 1) *
+      clamp(1.0 - precipAmt / 0.18, 0, 1) *
+      clamp(1.0 - snowAmt / 0.3, 0, 1) *
+      (disasterEnv && ((disasterEnv.ionStorm ?? 0) > 0.1 || (disasterEnv.disasterReentry ?? 0) > 0.1) ? 0 : 1);
+    if (clearSky > 0.05) {
+      const cx = camera?.targetX ?? WORLD_SIZE * 0.5;
+      const cz = camera?.targetZ ?? WORLD_SIZE * 0.5;
+      const sunCol: Wave2RgbColor = [1.0, 0.95, 0.78];
+      const shaftAlpha = 0.036 * clearSky;
+      const sDir = this.renderer?.sunDir;
+      const sunOffX = (sDir ? sDir[0] : 0.65) * 28.0;
+      const sunOffY = Math.max(14.0, (sDir ? sDir[1] : 0.68) * 32.0);
+      const sunOffZ = (sDir ? sDir[2] : 0.34) * 28.0;
+      const gridStep = 48.0;
+      const gx0 = Math.floor((cx - 48.0) / gridStep);
+      const gz0 = Math.floor((cz - 48.0) / gridStep);
+      let emittedShafts = 0;
+      for (let gz = gz0; gz <= gz0 + 2 && emittedShafts < 4; gz++) {
+        for (let gx = gx0; gx <= gx0 + 2 && emittedShafts < 4; gx++) {
+          const seed = gx * 73.1 + gz * 137.3;
+          if (hash01(seed + 5.9) < 0.42) continue;
+          const bx = gx * gridStep + (hash01(seed + 1.1) * 0.68 + 0.16) * gridStep;
+          const bz = gz * gridStep + (hash01(seed + 2.7) * 0.68 + 0.16) * gridStep;
+          if (!inBounds(bx, bz, 4.0) || !this._isExplored(sim, bx, bz)) continue;
+          const by = this._sampleHeight(sim, bx, bz);
+          const tx = bx + sunOffX;
+          const ty = by + sunOffY;
+          const tz = bz + sunOffZ;
+          this._pushBeamRibbon(
+            tx,
+            ty,
+            tz,
+            bx,
+            by,
+            bz,
+            3.8 + hash01(seed + 4.3) * 1.4,
+            camera,
+            sunCol,
+            0.35,
+            shaftAlpha,
+            9.0,
+            0
+          );
+          emittedShafts++;
+        }
+      }
     }
 
     // 10b. Tunnel & Edge-Portal Dark-Depth Recesses, Light-Curtains & Caution Beacons

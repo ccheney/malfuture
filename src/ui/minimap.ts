@@ -172,7 +172,11 @@ export class MinimapController {
     this.canvas.addEventListener('pointerdown', (e: PointerEvent) => {
       if (e.button === 0) {
         this._draggingLeft = true;
-        this.canvas.setPointerCapture?.(e.pointerId);
+        try {
+          this.canvas.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Synthetic pointer-locked clicks may not have an active browser pointerId
+        }
         const { wx, wz } = this._eventToWorld(e);
         this.onPanCamera(wx, wz);
       } else if (e.button === 2) {
@@ -190,8 +194,12 @@ export class MinimapController {
     const endDrag = (e: PointerEvent) => {
       if (this._draggingLeft) {
         this._draggingLeft = false;
-        if (this.canvas.hasPointerCapture?.(e.pointerId)) {
-          this.canvas.releasePointerCapture(e.pointerId);
+        try {
+          if (this.canvas.hasPointerCapture?.(e.pointerId)) {
+            this.canvas.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Synthetic pointer-locked release does not own native pointer capture
         }
       }
     };

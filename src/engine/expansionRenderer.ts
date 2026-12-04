@@ -190,7 +190,7 @@ interface ExpansionParticle {
   mode: number;
 }
 
-const MAX_EXP_PARTICLES = 360;
+const MAX_EXP_PARTICLES = 2400;
 
 function encodeExpansionObjectId(index: number): number {
   const slot = 1 + ((index + 170) % 254);
@@ -953,7 +953,7 @@ export class ExpansionRenderer {
       const wy = this._sampleHeight(sim, wx, wz);
       pushMesh('corporate_vault', wx, wy, wz, {
         yaw: v.yaw ?? 0,
-        emissiveBoost: v.cracked || v.opened ? 0.45 : 1.25,
+        emissiveBoost: v.cracked || v.opened ? 0.15 : v.unlocked ? 1.5 : 1.15,
       });
     }
 
@@ -976,7 +976,12 @@ export class ExpansionRenderer {
     }
 
     // 4. Neutral/Capturable Tech Landmarks
-    const landmarks = sim?.worldMechanics?.landmarks || sim?.techLandmarks || sim?.map?.techLandmarks || [];
+    const landmarks =
+      sim?.worldMechanics?.techLandmarks ||
+      sim?.worldMechanics?.landmarks ||
+      sim?.techLandmarks ||
+      sim?.map?.techLandmarks ||
+      [];
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i];
       if (!lm) continue;
@@ -1228,11 +1233,11 @@ export class ExpansionRenderer {
       if (fp && fp.x !== undefined && fp.z !== undefined) {
         const fy = fp.y ?? this._sampleHeight(sim, fp.x, fp.z) + 12.0;
         pushMesh('orbital_freighter', fp.x, fy, fp.z, {
-          rx: fp.pitch ?? -0.44,
+          rx: fp.pitch ?? 0.65,
           yaw: fp.yaw ?? 0.65,
           rz: fp.roll ?? 0.14,
-          scale: fp.scale ?? 1.15,
-          emissiveBoost: 1.65,
+          scale: fp.scale ?? 5.5,
+          emissiveBoost: 2.4,
         });
       }
 
@@ -1798,27 +1803,70 @@ export class ExpansionRenderer {
       if (this._emitAccum >= 0.06) {
         this._emitAccum = 0;
 
-        // Descending freighter plasma wake & smoke trail
+        // Descending freighter colossal plasma wake & smoke trail (scaled for 5.5x Dreadnought)
         const fp = dVis.freighterPos || dVis.orbitalFreighter || null;
         if (fp && fp.x !== undefined && fp.z !== undefined) {
           const fy = fp.y ?? this._sampleHeight(sim, fp.x, fp.z) + 12.0;
-          for (let k = 0; k < 3; k++) {
-            const smoke = k === 0;
+          const sc = fp.scale ?? 5.5;
+          const yaw = fp.yaw ?? 0.65;
+          const pitch = fp.pitch ?? 0.65;
+          const bx = -Math.sin(yaw) * Math.cos(pitch);
+          const by = Math.sin(pitch);
+          const bz = -Math.cos(yaw) * Math.cos(pitch);
+          const wingX = Math.cos(yaw);
+          const wingZ = -Math.sin(yaw);
+          for (let ex = 0; ex < 10; ex++) {
+            const smoke = ex < 4;
+            const distBack = (0.8 + this._rand() * 11.0) * sc * 0.72;
+            const lat = (this._rand() - 0.5) * 20.0;
             this._spawnParticle({
-              x: fp.x + (this._rand() - 0.5) * 2.2,
-              y: fy + (this._rand() - 0.5) * 1.4,
-              z: fp.z + (this._rand() - 0.5) * 2.2,
-              vx: (this._rand() - 0.5) * 3.5,
-              vy: 1.5 + this._rand() * 3.2,
-              vz: (this._rand() - 0.5) * 3.5,
-              size: smoke ? 1.2 : 0.75,
-              endSize: smoke ? 3.8 : 0.25,
-              life: smoke ? 1.8 : 0.65,
-              maxLife: smoke ? 1.8 : 0.65,
-              col: smoke ? [0.2, 0.21, 0.25] : [1.0, 0.52, 0.14],
-              emissive: smoke ? 0.0 : 2.1,
-              alpha: smoke ? 0.72 : 0.95,
+              x: fp.x + bx * distBack + wingX * lat + (this._rand() - 0.5) * 3.5,
+              y: fy + by * distBack + (this._rand() - 0.5) * 5.0,
+              z: fp.z + bz * distBack + wingZ * lat + (this._rand() - 0.5) * 3.5,
+              vx: bx * (11.0 + this._rand() * 9.0) + (this._rand() - 0.5) * 5.5,
+              vy: by * (11.0 + this._rand() * 9.0) + 1.5 + this._rand() * 3.5,
+              vz: bz * (11.0 + this._rand() * 9.0) + (this._rand() - 0.5) * 5.5,
+              size: smoke ? 2.4 : 1.1,
+              endSize: smoke ? 10.5 : 0.22,
+              life: smoke ? 2.2 : 1.05,
+              maxLife: smoke ? 2.2 : 1.05,
+              col: smoke ? [0.16, 0.15, 0.19] : this._rand() > 0.35 ? [1.0, 0.62, 0.18] : [0.98, 0.96, 1.0],
+              emissive: smoke ? 0.08 : 2.6,
+              alpha: smoke ? 0.68 : 0.96,
               mode: smoke ? 2.0 : 1.0,
+            });
+          }
+        }
+
+        // Acid Surge bubbling geyser mist & corrosive droplets
+        if (dVis.acidSurgeActive) {
+          const cin = dVis.cinematic;
+          const fallbackX = dVis.activeDisaster?.x ?? (sim?.map?.width ? sim.map.width * TILE_SIZE * 0.5 : 64);
+          const fallbackZ = dVis.activeDisaster?.z ?? (sim?.map?.height ? sim.map.height * TILE_SIZE * 0.5 : 64);
+          const isAcidCin = Boolean(cin?.active && (cin.type ?? cin.kind) === 'acid_surge');
+          const fx = isAcidCin ? cin.focusX : fallbackX;
+          const fz = isAcidCin ? cin.focusZ : fallbackZ;
+          for (let ap = 0; ap < 2; ap++) {
+            const ang = this._rand() * Math.PI * 2;
+            const rad = this._rand() * 14.0;
+            const px = fx + Math.cos(ang) * rad;
+            const pz = fz + Math.sin(ang) * rad;
+            const py = this._sampleHeight(sim, px, pz) + 0.2;
+            this._spawnParticle({
+              x: px,
+              y: py,
+              z: pz,
+              vx: (this._rand() - 0.5) * 1.4,
+              vy: 1.8 + this._rand() * 2.6,
+              vz: (this._rand() - 0.5) * 1.4,
+              size: 0.45 + this._rand() * 0.55,
+              endSize: 2.1,
+              life: 1.4,
+              maxLife: 1.4,
+              col: this._rand() > 0.4 ? [0.46, 0.98, 0.24] : [0.76, 1.0, 0.42],
+              emissive: 1.9,
+              alpha: 0.78,
+              mode: 1.0,
             });
           }
         }
@@ -2064,15 +2112,15 @@ export class ExpansionRenderer {
     const vaults = sim?.caches?.vaults || sim?.vaults || [];
     for (let i = 0; i < vaults.length; i++) {
       const v = vaults[i];
-      if (!v) continue;
+      if (!v || v.cracked || v.opened) continue;
       const wx = v.x ?? v.wx ?? 0;
       const wz = v.z ?? v.wz ?? 0;
       if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
       const wy = this._sampleHeight(sim, wx, wz) + 0.14;
-      const locked = !v.cracked && !v.opened;
-      const col = locked ? PALETTE.fx.attackRed : PALETTE.fx.gold;
+      const locked = !v.unlocked;
+      const col = locked ? PALETTE.fx.attackRed : PALETTE.fx.selectGreen;
       const seed = i * 0.7;
-      this._pushGroundGlyph(wx, wy, wz, 3.0, col, 1.5, locked ? 0.82 : 0.62, 11.0, 0, locked ? 1.0 : 0.0, seed);
+      this._pushGroundGlyph(wx, wy, wz, 3.0, col, 1.5, locked ? 0.82 : 0.74, 11.0, 0, locked ? 1.0 : 0.0, seed);
       if (locked) {
         const rot = time * 0.22 + seed;
         for (let k = 0; k < 6; k++) {
@@ -2094,7 +2142,12 @@ export class ExpansionRenderer {
     }
 
     // 3. Tech Landmarks, Sacred Resonators & Garrison Banners / Muzzle Slits
-    const landmarks = sim?.worldMechanics?.landmarks || sim?.techLandmarks || sim?.map?.techLandmarks || [];
+    const landmarks =
+      sim?.worldMechanics?.techLandmarks ||
+      sim?.worldMechanics?.landmarks ||
+      sim?.techLandmarks ||
+      sim?.map?.techLandmarks ||
+      [];
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i];
       if (!lm) continue;
@@ -2513,23 +2566,27 @@ export class ExpansionRenderer {
       }
     }
 
-    // 6. Cataclysm VFX: Warning Reticle/Corridor, Shockwave Dome, Forked 3D Cel-Lightning
+    // 6. Cataclysm VFX: Warning Reticle/Corridor, Reentry Envelope, Shockwave Dome, Forked 3D Cel-Lightning, Acid Seeps
     const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
     if (dVis) {
       // Ballistic warning reticle & atmospheric corridor
-      const warn = dVis.warning || (dVis.activeKind === 'dreadnought' && dVis.phase === 'warning' ? dVis : null);
-      if (warn && warn.x !== undefined && warn.z !== undefined) {
-        const wx = warn.x;
-        const wz = warn.z;
+      const warn =
+        dVis.warningReticle ||
+        dVis.warning ||
+        (dVis.activeKind === 'dreadnought' && dVis.phase === 'warning' ? dVis : null);
+      const wx = warn ? (warn.wx ?? warn.x) : undefined;
+      const wz = warn ? (warn.wz ?? warn.z) : undefined;
+      if (warn && wx !== undefined && wz !== undefined) {
         const wy = this._sampleHeight(sim, wx, wz) + 0.18;
-        const rad = warn.radius || 11.0;
+        const rad = warn.radius || 12.0;
         const urgency = 0.65 + 0.35 * Math.sin(time * 12.0);
-        const warnCol = [1.0, 0.28, 0.14];
-        const amberCol = [1.0, 0.72, 0.18];
+        const warnCol: RgbColor = [1.0, 0.28, 0.14];
+        const amberCol: RgbColor = [1.0, 0.72, 0.18];
 
-        this._pushRing(wx, wy, wz, rad, warnCol, 2.0, 0.92 * urgency, 1);
+        this._pushRing(wx, wy, wz, rad, warnCol, 2.0, 0.94 * urgency, 1);
+        this._pushRing(wx, wy + 0.02, wz, rad * 0.62, amberCol, 2.0, 0.78 * urgency, 1);
         const innerPhase = (time * 0.9) % 1.0;
-        this._pushRing(wx, wy + 0.04, wz, rad * (0.2 + 0.8 * innerPhase), amberCol, 2.2, (1.0 - innerPhase) * 0.95, 1);
+        this._pushRing(wx, wy + 0.04, wz, rad * (0.2 + 0.8 * innerPhase), amberCol, 2.3, (1.0 - innerPhase) * 0.95, 1);
 
         // Rotating crosshair spokes
         for (let k = 0; k < 4; k++) {
@@ -2541,20 +2598,136 @@ export class ExpansionRenderer {
             wx + Math.cos(a) * rad,
             wy + 0.05,
             wz + Math.sin(a) * rad,
-            0.22,
+            0.26,
             warnCol,
             1.9,
-            0.85 * urgency,
+            0.88 * urgency,
             1
           );
         }
 
-        // Angled ballistic atmospheric corridor streak
-        const cx0 = wx - 22.0,
-          cy0 = wy + 44.0,
-          cz0 = wz - 18.0;
-        this._pushBeamRibbon(cx0, cy0, cz0, wx, wy, wz, 0.75 * urgency, camera, warnCol, 1.8, 0.45, 1);
-        this._pushBeamRibbon(cx0, cy0, cz0, wx, wy, wz, 0.26, camera, amberCol, 2.3, 0.72, 1);
+        // Angled ballistic atmospheric corridor streak (prefer authored start/end corridor)
+        const cs = warn.corridorStart;
+        const ce = warn.corridorEnd;
+        const cx0 = cs?.x ?? wx - 28.0;
+        const cy0 = cs?.y ?? wy + 52.0;
+        const cz0 = cs?.z ?? wz - 22.0;
+        const cx1 = ce?.x ?? wx;
+        const cy1 = ce?.y ?? wy;
+        const cz1 = ce?.z ?? wz;
+        this._pushBeamRibbon(cx0, cy0, cz0, cx1, cy1, cz1, 0.95 * urgency, camera, warnCol, 1.9, 0.42, 1);
+        this._pushBeamRibbon(cx0, cy0, cz0, cx1, cy1, cz1, 0.34, camera, amberCol, 2.4, 0.78, 1);
+      }
+
+      // Descending Dreadnought reentry bow-shock plasma envelope, 92u wake ribbons & tumbling debris shards
+      const fp = dVis.freighterPos || dVis.orbitalFreighter || null;
+      if (fp && fp.x !== undefined && fp.z !== undefined) {
+        const fx = fp.x;
+        const fz = fp.z;
+        const fy = fp.y ?? this._sampleHeight(sim, fx, fz) + 12.0;
+        const sc = fp.scale ?? 5.5;
+        const yaw = fp.yaw ?? 0.65;
+        const pitch = fp.pitch ?? 0.65;
+        const fwdX = Math.sin(yaw) * Math.cos(pitch);
+        const fwdY = -Math.sin(pitch);
+        const fwdZ = Math.cos(yaw) * Math.cos(pitch);
+        const backX = -fwdX;
+        const backY = -fwdY;
+        const backZ = -fwdZ;
+
+        // Scaled bow-shock plasma fireball halo around colossal prow & hull
+        const noseDist = 6.6 * sc * 0.55;
+        const noseX = fx + fwdX * noseDist;
+        const noseY = fy + fwdY * noseDist;
+        const noseZ = fz + fwdZ * noseDist;
+        const plasmaPulse = 0.88 + 0.12 * Math.sin(time * 28.0);
+        this._pushBillboard(
+          noseX,
+          noseY,
+          noseZ,
+          2.8 * sc * plasmaPulse,
+          2.8 * sc * plasmaPulse,
+          camera,
+          [1.0, 0.38, 0.1],
+          2.1,
+          0.48,
+          1.0,
+          0
+        );
+        this._pushBillboard(
+          noseX,
+          noseY,
+          noseZ,
+          1.8 * sc * plasmaPulse,
+          1.8 * sc * plasmaPulse,
+          camera,
+          [1.0, 0.72, 0.26],
+          2.4,
+          0.68,
+          1.0,
+          0
+        );
+        this._pushBillboard(
+          noseX,
+          noseY,
+          noseZ,
+          1.0 * sc * plasmaPulse,
+          1.0 * sc * plasmaPulse,
+          camera,
+          [1.0, 0.96, 0.82],
+          2.8,
+          0.9,
+          1.0,
+          0
+        );
+
+        // 92u layered plasma reentry wake ribbons
+        const wakeLen = 92.0;
+        const tx = fx + backX * wakeLen;
+        const ty = fy + backY * wakeLen;
+        const tz = fz + backZ * wakeLen;
+        this._pushBeamRibbon(noseX, noseY, noseZ, tx, ty, tz, 1.6 * sc, camera, [1.0, 0.34, 0.12], 1.9, 0.4, 0);
+        this._pushBeamRibbon(fx, fy, fz, tx, ty, tz, 0.8 * sc, camera, [1.0, 0.72, 0.24], 2.35, 0.74, 0);
+        this._pushBeamRibbon(
+          fx,
+          fy,
+          fz,
+          fx + backX * 56.0,
+          fy + backY * 56.0,
+          fz + backZ * 56.0,
+          0.36 * sc,
+          camera,
+          [1.0, 0.97, 0.86],
+          2.8,
+          0.94,
+          0
+        );
+
+        // 12 tumbling glowing hull-plate & heat-shield debris shards across wingspan
+        const perpX = Math.cos(yaw);
+        const perpZ = -Math.sin(yaw);
+        for (let sh = 0; sh < 12; sh++) {
+          const phase = (time * 2.1 + sh * 0.13) % 1.0;
+          const dist = 6.0 + phase * 68.0;
+          const lat = Math.sin(time * 5.2 + sh * 1.9) * (4.5 + phase * 12.0);
+          const sx = fx + backX * dist + perpX * lat;
+          const sy = fy + backY * dist + Math.cos(time * 4.5 + sh * 1.6) * (3.2 + phase * 3.0);
+          const sz = fz + backZ * dist + perpZ * lat;
+          this._pushBeamRibbon(
+            sx,
+            sy,
+            sz,
+            sx + backX * 3.6,
+            sy + backY * 3.6,
+            sz + backZ * 3.6,
+            0.42,
+            camera,
+            sh % 3 === 0 ? [1.0, 0.86, 0.45] : [1.0, 0.56, 0.18],
+            2.4,
+            (1.0 - phase) * 0.9,
+            0
+          );
+        }
       }
 
       // Expanding orbital impact shockwave dome(s)
@@ -2567,17 +2740,34 @@ export class ExpansionRenderer {
         const sy = this._sampleHeight(sim, sx, sz) + 0.2;
         const t = clamp(shock.progress ?? 1.0 - (shock.life || 0) / Math.max(0.01, shock.maxLife || 1.5), 0, 1);
         const fade = 1.0 - t;
-        const maxR = shock.maxRadius || shock.radius || 22.0;
+        const maxR = shock.maxRadius || shock.radius || 38.0;
         const r = maxR * (0.15 + 0.85 * Math.sqrt(t));
-        this._pushRing(sx, sy, sz, r, [1.0, 0.56, 0.14], 2.2, fade * 0.95, 1);
-        this._pushRing(sx, sy + 0.3, sz, r * 0.75, [1.0, 0.92, 0.68], 2.5, fade * 0.88, 1);
-        // Volumetric shockwave dome ribs
-        for (let h = 1; h <= 3; h++) {
-          const elev = (h / 4) * (r * 0.45);
-          const ringR = Math.sqrt(Math.max(0.1, r * r - elev * elev * 2.2));
-          this._pushRing(sx, sy + elev, sz, ringR, [1.0, 0.42, 0.12], 1.9, fade * (0.55 - h * 0.1), 1);
+        this._pushRing(sx, sy, sz, r, [1.0, 0.56, 0.14], 2.3, fade * 0.96, 1);
+        this._pushRing(sx, sy + 0.18, sz, r * 1.18, [1.0, 0.34, 0.12], 2.0, fade * 0.65, 1);
+        this._pushRing(sx, sy + 0.35, sz, r * 0.72, [1.0, 0.94, 0.74], 2.7, fade * 0.92, 1);
+        // 5 Volumetric shockwave dome ribs
+        for (let h = 1; h <= 5; h++) {
+          const elev = (h / 6) * (r * 0.62);
+          const ringR = Math.sqrt(Math.max(0.1, r * r - elev * elev * 2.1));
+          this._pushRing(sx, sy + elev, sz, ringR, [1.0, 0.44, 0.14], 2.0, fade * (0.62 - h * 0.08), 1);
         }
-        this._pushVerticalColumn(sx, sy, sz, 38.0, 3.2 * fade, camera, [1.0, 0.72, 0.28], 2.3, fade * 0.7, 1);
+        if (t < 0.5) {
+          const flashFade = (1.0 - t * 2.0) * fade;
+          this._pushBillboard(
+            sx,
+            sy + 4.5,
+            sz,
+            34.0 * flashFade,
+            34.0 * flashFade,
+            camera,
+            [1.0, 0.96, 0.84],
+            3.0,
+            flashFade * 0.9,
+            1.0,
+            1
+          );
+        }
+        this._pushVerticalColumn(sx, sy, sz, 85.0, 6.4 * fade, camera, [1.0, 0.76, 0.32], 2.6, fade * 0.78, 1);
       }
 
       // Forked 3D cel-lightning bolts during Ion Storms
@@ -2587,6 +2777,102 @@ export class ExpansionRenderer {
         if (!b) continue;
         const fade = b.life !== undefined ? clamp(b.life / Math.max(0.01, b.maxLife || 0.35), 0, 1) : 1.0;
         if (fade <= 0.02) continue;
+
+        if (Array.isArray(b.trunk) && b.trunk.length >= 2) {
+          for (let s = 1; s < b.trunk.length; s++) {
+            const p0 = b.trunk[s - 1];
+            const p1 = b.trunk[s];
+            if (!p0 || !p1) continue;
+            this._pushBeamRibbon(
+              p0[0],
+              p0[1],
+              p0[2],
+              p1[0],
+              p1[1],
+              p1[2],
+              0.42 * fade,
+              camera,
+              PALETTE.ink,
+              0.0,
+              0.88 * fade,
+              0
+            );
+            this._pushBeamRibbon(
+              p0[0],
+              p0[1],
+              p0[2],
+              p1[0],
+              p1[1],
+              p1[2],
+              0.28 * fade,
+              camera,
+              [0.58, 0.32, 1.0],
+              2.1,
+              0.85 * fade,
+              0
+            );
+            this._pushBeamRibbon(
+              p0[0],
+              p0[1],
+              p0[2],
+              p1[0],
+              p1[1],
+              p1[2],
+              0.13 * fade,
+              camera,
+              [0.86, 0.99, 1.0],
+              2.6,
+              0.99 * fade,
+              0
+            );
+          }
+          if (Array.isArray(b.branches)) {
+            for (let bi = 0; bi < b.branches.length; bi++) {
+              const br = b.branches[bi];
+              if (Array.isArray(br) && br.length >= 2 && typeof br[0] === 'object') {
+                for (let bs = 1; bs < br.length; bs++) {
+                  const bp0 = br[bs - 1];
+                  const bp1 = br[bs];
+                  if (!bp0 || !bp1) continue;
+                  this._pushBeamRibbon(
+                    bp0[0],
+                    bp0[1],
+                    bp0[2],
+                    bp1[0],
+                    bp1[1],
+                    bp1[2],
+                    0.16 * fade,
+                    camera,
+                    [0.68, 0.48, 1.0],
+                    2.2,
+                    0.85 * fade,
+                    0
+                  );
+                  this._pushBeamRibbon(
+                    bp0[0],
+                    bp0[1],
+                    bp0[2],
+                    bp1[0],
+                    bp1[1],
+                    bp1[2],
+                    0.08 * fade,
+                    camera,
+                    [0.88, 0.99, 1.0],
+                    2.5,
+                    0.8 * fade,
+                    0
+                  );
+                }
+              }
+            }
+          }
+          const lastPt = b.trunk[b.trunk.length - 1];
+          const gx = lastPt?.[0] ?? b.x ?? 0;
+          const gz = lastPt?.[2] ?? b.z ?? 0;
+          const gy = lastPt?.[1] ?? this._sampleHeight(sim, gx, gz);
+          this._pushRing(gx, gy + 0.18, gz, 3.2 * (1.25 - fade * 0.4), [0.58, 0.92, 1.0], 2.4, fade * 0.94, 1);
+          continue;
+        }
 
         const tx = b.x1 ?? b.targetX ?? b.x ?? 0;
         const tz = b.z1 ?? b.targetZ ?? b.z ?? 0;
@@ -2628,6 +2914,37 @@ export class ExpansionRenderer {
           pz = nz;
         }
         this._pushRing(tx, ty + 0.16, tz, 2.8 * (1.2 - fade * 0.4), [0.58, 0.92, 1.0], 2.2, fade * 0.9, 1);
+      }
+
+      // Acid Surge luminous geyser rings & rising corrosive mist around seep nodes / focal spot
+      if (dVis.acidSurgeActive) {
+        const cin = dVis.cinematic;
+        const isAcidCin = Boolean(cin?.active && (cin.type ?? cin.kind) === 'acid_surge');
+        const fx = isAcidCin ? cin.focusX : (camera?.targetX ?? 64);
+        const fz = isAcidCin ? cin.focusZ : (camera?.targetZ ?? 64);
+        for (let g = 0; g < 6; g++) {
+          const ang = (g / 6) * Math.PI * 2 + 0.35;
+          const dist = g === 0 ? 0.5 : 4.5 + (g % 3) * 3.8;
+          const gx = fx + Math.cos(ang) * dist;
+          const gz = fz + Math.sin(ang) * dist;
+          const gy = this._sampleHeight(sim, gx, gz) + 0.22;
+          const pulse = (time * 0.75 + g * 0.19) % 1.0;
+          const gCol: RgbColor = [0.48, 0.98, 0.24];
+          this._pushRing(gx, gy, gz, 1.4 + pulse * 3.6, gCol, 2.1, (1.0 - pulse) * 0.88, 1);
+          this._pushGroundGlyph(gx, gy + 0.02, gz, 1.9, [0.72, 1.0, 0.38], 1.85, 0.72, 10.0, 1, 0.5, g);
+          this._pushVerticalColumn(
+            gx,
+            gy,
+            gz,
+            4.5 + pulse * 3.2,
+            0.45 * (1.0 - pulse * 0.5),
+            camera,
+            gCol,
+            1.9,
+            (1.0 - pulse) * 0.52,
+            1
+          );
+        }
       }
     }
 

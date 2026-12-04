@@ -2204,15 +2204,24 @@ function buildWave2Features(): ModelMap<CpuMesh> {
     return makeModel('geovent_plume', { body: makePart(body, [0, 0, 0], null, M.basalt) });
   })();
 
-  // 6. cryo_leak_tank
+  // 6. cryo_leak_tank — armored sub-zero pressurized tank + frosted containment sight-glass & ruptured valve
   const cryo_leak_tank = (() => {
     const body = new MeshBuilder();
-    body.addBox(-0.62, 0.1, 0, 0.28, 0.2, 1.48, M.steel);
-    body.addBox(0.62, 0.1, 0, 0.28, 0.2, 1.48, M.steel);
-    body.addCylinder(0, 0.62, 0, 0.56, 0.56, 1.78, 10, { ...M.chalk, axis: 'z', rot: [0.12, 0.08, 0] });
-    body.addCylinder(0, 0.62, 0.88, 0.24, 0.56, 0.24, 10, { ...M.gunmetal, axis: 'z', rot: [0.12, 0.08, 0] });
-    body.addBox(0.32, 0.52, 0.28, 0.24, 0.28, 0.68, M.cyanGlow);
-    body.addPrism(0.46, 0.06, 0.52, 8, 0.92, 1.05, 0.08, M.cyanSoft);
+    // Heavy steel skid base runners + end cradles
+    body.addBeveledBox(0, 0.1, 0, 1.52, 0.2, 1.66, 0.04, M.steel);
+    body.addBeveledBox(0, 0.28, -0.58, 1.24, 0.24, 0.22, 0.03, M.gunmetal);
+    body.addBeveledBox(0, 0.28, 0.58, 1.24, 0.24, 0.22, 0.03, M.gunmetal);
+    // Horizontal pressurized insulated cryogenic cylinder + ribbed bands + amber pressure end-cap
+    body.addCylinder(0, 0.7, 0, 0.56, 0.56, 1.84, 10, { ...M.chalk, axis: 'z' });
+    body.addCylinder(0, 0.7, -0.84, 0.28, 0.56, 0.22, 10, { ...M.gunmetal, axis: 'z' });
+    body.addCylinder(0, 0.7, 0.84, 0.28, 0.56, 0.22, 10, { ...M.amberGlow, axis: 'z' });
+    body.addCylinder(0, 0.7, -0.28, 0.6, 0.6, 0.14, 10, { ...M.gunmetal, axis: 'z' });
+    body.addCylinder(0, 0.7, 0.28, 0.6, 0.6, 0.14, 10, { ...M.gunmetal, axis: 'z' });
+    // Glowing sub-zero coolant sight-glass manifold & ruptured side valve pipe
+    body.addBox(0, 1.18, 0, 0.42, 0.22, 0.88, M.gunmetal);
+    body.addBox(0, 1.24, 0, 0.24, 0.16, 0.74, M.cyanGlow);
+    body.addBox(0.54, 0.58, 0.22, 0.18, 0.22, 0.92, M.cyanGlow);
+    body.addCylinder(0.68, 0.36, 0.44, 0.14, 0.2, 0.58, 8, { ...M.steel, rot: [0.65, 0.35, -0.85] });
     return makeModel('cryo_leak_tank', { body: makePart(body, [0, 0, 0], null, M.chalk) });
   })();
 

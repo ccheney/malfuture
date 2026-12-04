@@ -469,79 +469,177 @@ export function playExpansionSynthFallback(ctx: BaseAudioContext, dest: AudioNod
 
   switch (key) {
     case 'orbital_reentry': {
-      // Descending supersonic plasma whistle + atmospheric hull shriek + sonic boom tail
+      // 3.4s Multi-stage supersonic plasma descent shriek, atmospheric pressure roar, dual sonic booms & pre-impact sub swell
       _tone(ctx, dest, {
         type: 'sawtooth',
-        f0: 980,
-        f1: 115,
-        dur: 1.25,
-        peak: 0.14 * g,
+        f0: 1180,
+        f1: 92,
+        dur: 3.1,
+        peak: 0.18 * g,
         filterType: 'bandpass',
-        filterF0: 2200,
-        filterF1: 320,
-        q: 1.8,
+        filterF0: 2600,
+        filterF1: 240,
+        q: 1.7,
         drive: true,
       });
       _noise(ctx, dest, {
         mode: 'brown',
         filterType: 'lowpass',
-        f0: 1900,
-        f1: 180,
+        f0: 2100,
+        f1: 140,
         q: 0.9,
-        dur: 1.35,
-        peak: 0.24 * g,
-        attack: 0.08,
+        dur: 3.4,
+        peak: 0.32 * g,
+        attack: 0.12,
         drive: true,
       });
+      // Dual supersonic shock-cone booms
+      for (const boomDelay of [0.65, 1.95]) {
+        _tone(ctx, dest, {
+          type: 'sine',
+          f0: 145,
+          f1: 24,
+          dur: 0.65,
+          peak: 0.34 * g,
+          delay: boomDelay,
+          drive: true,
+        });
+        _noise(ctx, dest, {
+          mode: 'white',
+          filterType: 'bandpass',
+          f0: 1800,
+          f1: 260,
+          q: 1.2,
+          dur: 0.42,
+          peak: 0.2 * g,
+          delay: boomDelay,
+        });
+      }
       _fm(ctx, dest, {
-        c0: 360,
-        c1: 72,
-        modFreq: 88,
-        modDepth: 190,
-        dur: 0.95,
-        peak: 0.11 * g,
-        delay: 0.15,
-        filterF0: 1400,
-        filterF1: 280,
+        c0: 420,
+        c1: 58,
+        modFreq: 96,
+        modDepth: 230,
+        dur: 2.4,
+        peak: 0.14 * g,
+        delay: 0.25,
+        filterF0: 1650,
+        filterF1: 210,
+        drive: true,
       });
-      _tone(ctx, dest, { type: 'sine', f0: 120, f1: 28, dur: 0.55, peak: 0.26 * g, delay: 0.85, drive: true });
+      // Pre-impact ominous sub-bass swell leading into touchdown
+      _tone(ctx, dest, {
+        type: 'sine',
+        f0: 32,
+        f1: 84,
+        dur: 1.15,
+        peak: 0.32 * g,
+        delay: 2.25,
+        attack: 0.45,
+        drive: true,
+      });
       return true;
     }
 
     case 'orbital_impact': {
-      // Cataclysmic seismic thump + shattering steel & concrete blast
-      _tone(ctx, dest, { type: 'sine', f0: 115, f1: 18, dur: 1.15, peak: 0.34 * g, drive: true });
+      // 3.4s Apocalyptic seismic impact: sub-bass drop, blinding shock crack, pyroclastic roar & tearing hull shear
+      _tone(ctx, dest, { type: 'sine', f0: 130, f1: 18, dur: 2.1, peak: 0.42 * g, drive: true });
+      _tone(ctx, dest, { type: 'triangle', f0: 68, f1: 21, dur: 2.8, peak: 0.32 * g, delay: 0.04, drive: true });
+      // Initial supersonic shockwave snap
+      _noise(ctx, dest, {
+        mode: 'white',
+        filterType: 'highpass',
+        f0: 950,
+        f1: 320,
+        q: 0.8,
+        dur: 0.38,
+        peak: 0.28 * g,
+        drive: true,
+      });
+      // Sustained pyroclastic blast wave roar
       _noise(ctx, dest, {
         mode: 'brown',
         filterType: 'lowpass',
-        f0: 1200,
-        f1: 75,
+        f0: 1650,
+        f1: 68,
         q: 0.85,
-        dur: 1.35,
+        dur: 2.6,
+        peak: 0.38 * g,
+        drive: true,
+      });
+      // Tearing battleship steel hull shear FM crunch
+      _fm(ctx, dest, {
+        c0: 260,
+        c1: 34,
+        modFreq: 62,
+        modDepth: 260,
+        dur: 1.45,
+        peak: 0.2 * g,
+        delay: 0.02,
+        filterF0: 1450,
+        filterF1: 160,
+        drive: true,
+      });
+      // Staggered secondary debris & fireball eruptions
+      for (const tailDelay of [0.6, 1.05, 1.55]) {
+        _noise(ctx, dest, {
+          mode: 'warm',
+          filterType: 'bandpass',
+          f0: 1600 - tailDelay * 450,
+          f1: 180,
+          q: 1.1,
+          dur: 0.95,
+          peak: 0.2 * g,
+          delay: tailDelay,
+          drive: true,
+        });
+        _tone(ctx, dest, {
+          type: 'sine',
+          f0: 92,
+          f1: 24,
+          dur: 0.72,
+          peak: 0.22 * g,
+          delay: tailDelay,
+          drive: true,
+        });
+      }
+      return true;
+    }
+
+    case 'orbital_aftershock': {
+      // 1.9s Secondary dreadnought reactor breach detonation + plasma surge + buckling wreckage groan
+      _tone(ctx, dest, { type: 'sine', f0: 105, f1: 20, dur: 1.55, peak: 0.36 * g, drive: true });
+      _noise(ctx, dest, {
+        mode: 'brown',
+        filterType: 'lowpass',
+        f0: 1300,
+        f1: 95,
+        q: 0.9,
+        dur: 1.85,
         peak: 0.3 * g,
+        drive: true,
+      });
+      _fm(ctx, dest, {
+        c0: 310,
+        c1: 52,
+        modFreq: 48,
+        modDepth: 210,
+        dur: 1.2,
+        peak: 0.16 * g,
+        delay: 0.05,
+        filterF0: 1200,
+        filterF1: 190,
         drive: true,
       });
       _noise(ctx, dest, {
         mode: 'warm',
         filterType: 'bandpass',
-        f0: 2400,
-        f1: 320,
-        q: 1.1,
-        dur: 0.65,
+        f0: 2100,
+        f1: 380,
+        q: 1.4,
+        dur: 0.85,
         peak: 0.16 * g,
-        delay: 0.03,
-      });
-      _fm(ctx, dest, {
-        c0: 210,
-        c1: 38,
-        modFreq: 54,
-        modDepth: 180,
-        dur: 0.72,
-        peak: 0.15 * g,
-        delay: 0.02,
-        filterF0: 1100,
-        filterF1: 180,
-        drive: true,
+        delay: 0.28,
       });
       return true;
     }

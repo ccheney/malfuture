@@ -9,8 +9,8 @@ import { RESEARCH, RESEARCH_ORDER, VETERANCY } from './config.js';
 import { detonateCrystal } from './crystalSim.js';
 import type { SimulationLike, TeamState, UnitState } from './types.js';
 
-export const CACHE_PICKUP_RADIUS = 2.6;
-export const VAULT_CRACK_RADIUS = 3.2;
+export const CACHE_PICKUP_RADIUS = 3.2;
+export const VAULT_CRACK_RADIUS = 4.6;
 export const ORBITAL_POD_INTERVAL = 110.0;
 export const NEUTRAL_TEAM = -2;
 
@@ -978,7 +978,7 @@ export class CacheVaultSystem {
       for (let ui = 0; ui < units.length; ui++) {
         const u = units[ui];
         if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
-        if (Math.hypot(u.x - v.x, u.z - v.z) <= v.radius) {
+        if (Math.hypot(u.x - v.x, u.z - v.z) <= Math.max(v.radius || 0, VAULT_CRACK_RADIUS)) {
           this._crackVault(v, u);
           break;
         }
