@@ -83,11 +83,20 @@ export const GATEWAY_SIGN_MOUNT_TYPES = new Set<string>([
   'sectorEdgeBlastPortal',
 ]);
 
+export interface LinkCoreMaskOptions {
+  /** Skip links whose state is `'severed'` (used for intact lane clearance checks). */
+  excludeSevered?: boolean;
+  /** Link IDs to exclude from the mask (e.g. a severed link being bridged by ruinedOverpass). */
+  excludeLinkIds?: ReadonlySet<number>;
+  /** Trim this many tiles from the `'scene'` Place end of a spur link where the road meets the scene pad. */
+  trimSceneTerminusRadius?: number;
+}
+
 /**
  * Build a tile mask covering `BIOME.ASPHALT` and the lane cores of all `highway`, `arterial`,
  * `track`, and `maglev` links so blocking props never obstruct any link corridor.
  */
-export function buildLinkCoreMask(map: GameMapLike): Uint8Array {
+export function buildLinkCoreMask(map: GameMapLike, options: LinkCoreMaskOptions = {}): Uint8Array {
   const size = map.size || DEFAULT_GRID_SIZE;
   const mask = new Uint8Array(size * size);
   const { biomes } = map;
@@ -122,22 +131,84 @@ export function buildLinkCoreMask(map: GameMapLike): Uint8Array {
     }
   };
 
+  const placesById = new Map((map.worldGraph?.places || []).map((p) => [p.id, p]));
+  const trimR = options.trimSceneTerminusRadius ?? 0;
+  const trimRSq = trimR * trimR;
   const links = map.worldGraph?.links || [];
   for (let li = 0; li < links.length; li++) {
     const l = links[li];
     if (l.path.length < 2) continue;
+    if (options.excludeSevered && l.state === 'severed') continue;
+    if (options.excludeLinkIds && options.excludeLinkIds.has(l.id)) continue;
     let r = 0;
     if (l.cls === 'highway') r = 1.5;
     else if (l.cls === 'arterial') r = 1.15;
     else if (l.cls === 'track') r = 0.95;
     else if (l.cls === 'maglev') r = 1.05;
     if (r <= 0) continue;
+
+    const fromPlace = trimR > 0 ? placesById.get(l.from) : undefined;
+    const toPlace = trimR > 0 ? placesById.get(l.to) : undefined;
+    const startPt = l.path[0];
+    const endPt = l.path[l.path.length - 1];
+    const trimFrom = Boolean(
+      trimR > 0 &&
+      fromPlace?.kind === 'scene' &&
+      (startPt[0] - fromPlace.tx) ** 2 + (startPt[1] - fromPlace.tz) ** 2 <= 2.25
+    );
+    const trimTo = Boolean(
+      trimR > 0 && toPlace?.kind === 'scene' && (endPt[0] - toPlace.tx) ** 2 + (endPt[1] - toPlace.tz) ** 2 <= 2.25
+    );
+
     for (let s = 0; s < l.path.length - 1; s++) {
-      stampSegment(l.path[s][0], l.path[s][1], l.path[s + 1][0], l.path[s + 1][1], r);
+      const ax = l.path[s][0];
+      const az = l.path[s][1];
+      const bx = l.path[s + 1][0];
+      const bz = l.path[s + 1][1];
+      if (!trimFrom && !trimTo) {
+        stampSegment(ax, az, bx, bz, r);
+        continue;
+      }
+      // Stamp segment while keeping the inner scene pad/apron around the scene Place clear
+      const r2 = r * r;
+      const dx = bx - ax;
+      const dz = bz - az;
+      const lenSq = dx * dx + dz * dz;
+      const x0 = clampInt(Math.floor(Math.min(ax, bx) - r), 0, size - 1);
+      const x1 = clampInt(Math.ceil(Math.max(ax, bx) + r), 0, size - 1);
+      const z0 = clampInt(Math.floor(Math.min(az, bz) - r), 0, size - 1);
+      const z1 = clampInt(Math.ceil(Math.max(az, bz) + r), 0, size - 1);
+      for (let tz = z0; tz <= z1; tz++) {
+        const row = tz * size;
+        for (let tx = x0; tx <= x1; tx++) {
+          if (trimFrom && fromPlace && (tx - fromPlace.tx) ** 2 + (tz - fromPlace.tz) ** 2 <= trimRSq) continue;
+          if (trimTo && toPlace && (tx - toPlace.tx) ** 2 + (tz - toPlace.tz) ** 2 <= trimRSq) continue;
+          let d2: number;
+          if (lenSq < 1e-6) {
+            d2 = (tx - ax) * (tx - ax) + (tz - az) * (tz - az);
+          } else {
+            const rawT = ((tx - ax) * dx + (tz - az) * dz) / lenSq;
+            const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+            const px = ax + dx * t;
+            const pz = az + dz * t;
+            d2 = (tx - px) * (tx - px) + (tz - pz) * (tz - pz);
+          }
+          if (d2 <= r2) mask[row + tx] = 1;
+        }
+      }
     }
   }
 
   return mask;
+}
+
+/**
+ * Build the intact link-lane clearance mask covering `BIOME.ASPHALT` and all intact
+ * `highway`, `arterial`, `track`, and `maglev` corridors (excluding severed links and
+ * the inner pad terminus where a spur meets its scene anchor).
+ */
+export function buildLinkLaneClearanceMask(map: GameMapLike): Uint8Array {
+  return buildLinkCoreMask(map, { excludeSevered: true, trimSceneTerminusRadius: 2.25 });
 }
 
 export type PlacementSurface = 'land' | 'asphalt_overhead' | 'concrete_floor' | 'water' | 'water_or_seep' | 'bank';

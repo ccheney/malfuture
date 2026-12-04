@@ -79,7 +79,11 @@ import { Pathfinder } from '../src/game/pathfinding.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
 import { findDistrictHighwayEntries } from '../src/game/map/worldGraph.js';
-import { buildLinkCoreMask, GATEWAY_SIGN_MOUNT_TYPES } from '../src/game/map/networkDressing.js';
+import {
+  buildLinkCoreMask,
+  buildLinkLaneClearanceMask,
+  GATEWAY_SIGN_MOUNT_TYPES,
+} from '../src/game/map/networkDressing.js';
 import { getZoneAt } from '../src/game/map/landUse.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
 import { classifyRoadLinkWeights, ROAD_WEIGHT_HIGHWAY, ROAD_WEIGHT_SPUR } from '../src/game/sim/cityAmbient.js';
@@ -252,6 +256,7 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
     const ne = map.spawns[1];
     const swB = getSpawnZoneBounds(sw);
     const neB = getSpawnZoneBounds(ne);
+    const linkLaneMask = buildLinkLaneClearanceMask(map);
 
     for (const p of map.props) {
       assert.ok(allowedProps.has(p.type), `Invalid prop type: ${p.type}`);
@@ -261,12 +266,20 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
 
       const tile = map.worldToTile(p.x, p.z);
       const idx = tile.tz * MAP_SIZE + tile.tx;
+      const isNonBlockingAmbient = p.type === 'skyDrone' || p.type === 'acidIslet';
       if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
         assert.notEqual(
           map.biomes[idx],
           BIOME.ASPHALT,
           `${mapId}: blocking prop (${p.type}) must not block asphalt road`
         );
+        if (!isNonBlockingAmbient && !PROP_SPECS[p.type]?.passable) {
+          assert.equal(
+            linkLaneMask[idx],
+            0,
+            `${mapId}: blocking prop ${p.type} (${p.stage}) must keep link lane clearance at (${tile.tx},${tile.tz})`
+          );
+        }
       }
       if (!DIORAMA_CONCRETE_PAD_PROPS.has(p.type)) {
         assert.notEqual(map.biomes[idx], BIOME.CONCRETE, `${mapId}: prop (${p.type}) must not sit on concrete pad`);
@@ -2743,8 +2756,8 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
     const skirtProps = map.props.filter((p) => p.stage === 'district_skirt');
     assert.ok(skirtProps.length > 0, `${map.id}: expected district_skirt perimeter props`);
 
-    // 3. Link lane clearance: blocking props never sit on asphalt or link cores
-    const linkCoreMask = buildLinkCoreMask(map);
+    // 3. Link lane clearance: blocking props never sit on asphalt or intact link lanes (all stages)
+    const linkLaneMask = buildLinkLaneClearanceMask(map);
     for (const p of map.props) {
       if (!isBlockingProp(p)) continue;
       const tx = Math.floor(p.x / TILE_SIZE);
@@ -2756,13 +2769,11 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
         BIOME.ASPHALT,
         `${map.id}: blocking prop ${p.type} (${p.stage}) sat on ASPHALT at (${tx},${tz})`
       );
-      if (p.stage !== 'network_utility' && p.stage !== 'network_bridges' && !p.stage?.startsWith('scene_')) {
-        assert.equal(
-          linkCoreMask[idx],
-          0,
-          `${map.id}: blocking prop ${p.type} (${p.stage}) violated linkCoreMask at (${tx},${tz})`
-        );
-      }
+      assert.equal(
+        linkLaneMask[idx],
+        0,
+        `${map.id}: blocking prop ${p.type} (${p.stage}) violated link lane clearance at (${tx},${tz})`
+      );
     }
 
     // 4. Track markers remain strictly render-only and never alter walkGrid, buildGrid, or propGrid

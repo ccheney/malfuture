@@ -37,11 +37,12 @@ import {
 } from './constants.js';
 import { computeMapFields, FIELD_DIST_UNREACHABLE } from './fields.js';
 import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt } from './landUse.js';
-import { isNearMajorRoadStructure, verifyRoadNetworkAndLoopIntact } from './networkDressing.js';
+import { buildLinkCoreMask, isNearMajorRoadStructure, verifyRoadNetworkAndLoopIntact } from './networkDressing.js';
 import type { FieldId, PartSpec, PartSurface, SceneKit } from './sceneKits/types.js';
 import {
   addLink,
   addPlace,
+  distanceToPath,
   findHighwayJunctions,
   findPlaceNear,
   findSeverableRoadLinks,
@@ -599,6 +600,7 @@ function findSpurPathToRoad(
   map: GameMapLike,
   resourceKeepout: Uint8Array,
   occupied: Set<number>,
+  blockedPropsGrid: Uint8Array,
   maxSteps: number
 ): { path: Array<[number, number]>; joinTx: number; joinTz: number } | null {
   const size = map.size;
@@ -643,9 +645,43 @@ function findSpurPathToRoad(
       if (dist[nIdx] >= 0) continue;
 
       const b = biomes[nIdx];
-      if (b !== BIOME.ASPHALT) {
+      const farFromSite = (nx - siteTx) * (nx - siteTx) + (nz - siteTz) * (nz - siteTz) > 5;
+      if (b === BIOME.ASPHALT) {
+        // Avoid joining an asphalt tile right beside an existing blocking prop so spur link clearance stays intact
+        let adjBlocked = false;
+        for (let bdz = -1; bdz <= 1 && !adjBlocked; bdz++) {
+          const bz = nz + bdz;
+          if (bz < 0 || bz >= size) continue;
+          for (let bdx = -1; bdx <= 1; bdx++) {
+            const bx = nx + bdx;
+            if (bx < 0 || bx >= size) continue;
+            if (blockedPropsGrid[bz * size + bx]) {
+              adjBlocked = true;
+              break;
+            }
+          }
+        }
+        if (adjBlocked && dCur + 1 < maxSteps) continue;
+      } else {
         if (b !== BIOME.DIRT || walkGrid[nIdx] !== 1) continue;
         if (occupied.has(nIdx)) continue;
+        // Keep spur clearance (up to r = 1.5) off already-placed blocking props outside this site's own pad
+        if (farFromSite) {
+          let nearBlocked = false;
+          for (let bdz = -1; bdz <= 1 && !nearBlocked; bdz++) {
+            const bz = nz + bdz;
+            if (bz < 0 || bz >= size) continue;
+            for (let bdx = -1; bdx <= 1; bdx++) {
+              const bx = nx + bdx;
+              if (bx < 0 || bx >= size) continue;
+              if (blockedPropsGrid[bz * size + bx]) {
+                nearBlocked = true;
+                break;
+              }
+            }
+          }
+          if (nearBlocked) continue;
+        }
         if (isInsideSpawnBuildZone(nx, nz, spawns)) continue;
         if (resourceKeepout[nIdx]) continue;
         if (isPinchedWet(biomes, size, nx, nz)) continue;
@@ -822,7 +858,8 @@ function canPlacePartAt(
   occupied: Set<number>,
   resourceKeepout: Uint8Array,
   baseKeepoutRadius: number,
-  minSpawnDistOverride?: number
+  minSpawnDistOverride?: number,
+  linkCoreMask?: Uint8Array
 ): boolean {
   const size = map.size;
   if (tx < 2 || tx >= size - 2 || tz < 2 || tz >= size - 2) return false;
@@ -835,6 +872,7 @@ function canPlacePartAt(
 
   const b = map.biomes[idx];
   const passable = WAVE6_PASSABLE_PROP_TYPES.has(propType);
+  if (!passable && linkCoreMask && linkCoreMask[idx]) return false;
 
   if (surface === 'asphalt_overhead') {
     return passable && (b === BIOME.ASPHALT || b === BIOME.DIRT) && map.walkGrid[idx] === 1;
@@ -914,6 +952,7 @@ export function composeSceneKits(
   const outskirtsMask = buildWalkableOutskirtsMask(map);
   const resourceKeepout = buildResourceKeepoutMask(map);
   const structureKeepout = buildStructureKeepoutMask(map);
+  const linkCoreMask = buildLinkCoreMask(map, { excludeSevered: true, trimSceneTerminusRadius: 2.25 });
 
   const occupied = new Set<number>();
   const blockedPropsGrid = new Uint8Array(N);
@@ -1274,22 +1313,16 @@ export function composeSceneKits(
           findNearestPlace(map.worldGraph.places, ep.tx, ep.tz, (p) => p.kind !== 'resource');
         let placeId: number | null = null;
         let spurLinkId: number | null = null;
+        let portalSpurPath: Array<[number, number]> | null = null;
         if (hubPlace) {
           const scenePlace = addPlace(map.worldGraph, 'scene', ep.tx, ep.tz, siteName);
           placeId = scenePlace.id;
           const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
-          const link = addLink(
-            map.worldGraph,
-            linkCls,
-            hubPlace.id,
-            scenePlace.id,
-            [
-              [hubPlace.tx, hubPlace.tz],
-              [ep.tx, ep.tz],
-            ],
-            [],
-            'intact'
-          );
+          portalSpurPath = [
+            [hubPlace.tx, hubPlace.tz],
+            [ep.tx, ep.tz],
+          ];
+          const link = addLink(map.worldGraph, linkCls, hubPlace.id, scenePlace.id, portalSpurPath, [], 'intact');
           spurLinkId = link.id;
           spursAdded++;
         }
@@ -1305,7 +1338,28 @@ export function composeSceneKits(
           const rx2 = clampInt(Math.round(ptx), 2, size - 3);
           const rz2 = clampInt(Math.round(ptz), 2, size - 3);
           const wIdx = rz2 * size + rx2;
-          if (!canPlacePartAt(map, propType, rx2, rz2, surface, occupied, resourceKeepout, baseKeepoutRadius, 14)) {
+          if (
+            !WAVE6_PASSABLE_PROP_TYPES.has(propType) &&
+            portalSpurPath &&
+            (rx2 - ep.tx) ** 2 + (rz2 - ep.tz) ** 2 > 2.25 * 2.25 &&
+            distanceToPath(rx2, rz2, portalSpurPath) <= (kit.access === 'highway' ? 1.5 : 1.15)
+          ) {
+            return null;
+          }
+          if (
+            !canPlacePartAt(
+              map,
+              propType,
+              rx2,
+              rz2,
+              surface,
+              occupied,
+              resourceKeepout,
+              baseKeepoutRadius,
+              14,
+              linkCoreMask
+            )
+          ) {
             return null;
           }
           const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
@@ -1463,7 +1517,20 @@ export function composeSceneKits(
           const rx2 = clampInt(Math.round(ptx), 2, size - 3);
           const rz2 = clampInt(Math.round(ptz), 2, size - 3);
           const wIdx = rz2 * size + rx2;
-          if (!canPlacePartAt(map, propType, rx2, rz2, surface, occupied, resourceKeepout, baseKeepoutRadius, 10)) {
+          if (
+            !canPlacePartAt(
+              map,
+              propType,
+              rx2,
+              rz2,
+              surface,
+              occupied,
+              resourceKeepout,
+              baseKeepoutRadius,
+              10,
+              linkCoreMask
+            )
+          ) {
             return null;
           }
           if (minPeerDist > 0) {
@@ -1718,7 +1785,27 @@ export function composeSceneKits(
           map.buildGrid[cIdx] = 0;
         }
 
-        if (!canPlacePartAt(map, 'ruinedOverpass', mx, mz, 'land', occupied, resourceKeepout, baseKeepoutRadius, 20)) {
+        const otherLinkCoreMask = buildLinkCoreMask(map, {
+          excludeSevered: true,
+          excludeLinkIds: new Set([link.id]),
+          trimSceneTerminusRadius: 2.25,
+        });
+        // Forbid blocking props on OTHER intact links (or cut asphalt)
+        if (
+          otherLinkCoreMask[midIdx] ||
+          !canPlacePartAt(
+            map,
+            'ruinedOverpass',
+            mx,
+            mz,
+            'land',
+            occupied,
+            resourceKeepout,
+            baseKeepoutRadius,
+            20,
+            otherLinkCoreMask
+          )
+        ) {
           for (let t = terrainUndo.length - 1; t >= 0; t--) {
             const te = terrainUndo[t];
             map.biomes[te.idx] = te.biome;
@@ -1738,7 +1825,18 @@ export function composeSceneKits(
           const wIdx = rz2 * size + rx2;
           if (
             fields.lanes[wIdx] ||
-            !canPlacePartAt(map, propType, rx2, rz2, 'land', occupied, resourceKeepout, baseKeepoutRadius, minSp)
+            !canPlacePartAt(
+              map,
+              propType,
+              rx2,
+              rz2,
+              'land',
+              occupied,
+              resourceKeepout,
+              baseKeepoutRadius,
+              minSp,
+              otherLinkCoreMask
+            )
           ) {
             return null;
           }
@@ -1838,9 +1936,9 @@ export function composeSceneKits(
     if (kit.anchorBind === 'highwayJunction') {
       const junctions = findHighwayJunctions(map.worldGraph, { minHubDist: 12, minSpacing: 22 });
       const spiralR4: Array<[number, number]> = [];
-      for (let dz = -4; dz <= 4; dz++) {
-        for (let dx = -4; dx <= 4; dx++) {
-          if (dx * dx + dz * dz <= 16) spiralR4.push([dx, dz]);
+      for (let dz = -5; dz <= 5; dz++) {
+        for (let dx = -5; dx <= 5; dx++) {
+          if (dx * dx + dz * dz <= 25) spiralR4.push([dx, dz]);
         }
       }
       spiralR4.sort((a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]) || a[1] - b[1] || a[0] - b[0]);
@@ -1887,7 +1985,8 @@ export function composeSceneKits(
               occupied,
               resourceKeepout,
               baseKeepoutRadius,
-              18
+              18,
+              linkCoreMask
             )
           ) {
             continue;
@@ -1907,13 +2006,46 @@ export function composeSceneKits(
         const propIds: number[] = [];
         const stage = `scene_${kit.id}`;
 
+        const hubPlace = findNearestPlace(
+          map.worldGraph.places,
+          placedCand.tx,
+          placedCand.tz,
+          (p) => p.kind !== 'resource'
+        );
+        const juncSpurPath: Array<[number, number]> | null = hubPlace
+          ? [
+              [hubPlace.tx, hubPlace.tz],
+              [placedCand.tx, placedCand.tz],
+            ]
+          : null;
+        const juncSpurR = kit.access === 'highway' ? 1.5 : 1.15;
+
         const placeJuncPart = (propType: string, ptx: number, ptz: number, pyaw: number): MapProp | null => {
           const rx2 = clampInt(Math.round(ptx), 3, size - 4);
           const rz2 = clampInt(Math.round(ptz), 3, size - 4);
           const wIdx = rz2 * size + rx2;
           if (
+            !WAVE6_PASSABLE_PROP_TYPES.has(propType) &&
+            juncSpurPath &&
+            (rx2 - placedCand.tx) ** 2 + (rz2 - placedCand.tz) ** 2 > 2.25 * 2.25 &&
+            distanceToPath(rx2, rz2, juncSpurPath) <= juncSpurR
+          ) {
+            return null;
+          }
+          if (
             fields.lanes[wIdx] ||
-            !canPlacePartAt(map, propType, rx2, rz2, 'land', occupied, resourceKeepout, baseKeepoutRadius, 18)
+            !canPlacePartAt(
+              map,
+              propType,
+              rx2,
+              rz2,
+              'land',
+              occupied,
+              resourceKeepout,
+              baseKeepoutRadius,
+              18,
+              linkCoreMask
+            )
           ) {
             return null;
           }
@@ -1949,30 +2081,13 @@ export function composeSceneKits(
         placeJuncPart('roadsideGuardrail', placedCand.tx - 2, placedCand.tz + 2, j.yaw);
         placeJuncPart('cantileverSignMast', placedCand.tx + 2, placedCand.tz - 2, j.yaw);
 
-        const hubPlace = findNearestPlace(
-          map.worldGraph.places,
-          placedCand.tx,
-          placedCand.tz,
-          (p) => p.kind !== 'resource'
-        );
         let placeId: number | null = null;
         let spurLinkId: number | null = null;
-        if (hubPlace) {
+        if (hubPlace && juncSpurPath) {
           const scenePlace = addPlace(map.worldGraph, 'scene', placedCand.tx, placedCand.tz, kit.name || kit.id);
           placeId = scenePlace.id;
           const linkCls: LinkClass = kit.access === 'none' ? 'arterial' : kit.access;
-          const link = addLink(
-            map.worldGraph,
-            linkCls,
-            hubPlace.id,
-            scenePlace.id,
-            [
-              [hubPlace.tx, hubPlace.tz],
-              [placedCand.tx, placedCand.tz],
-            ],
-            [],
-            'intact'
-          );
+          const link = addLink(map.worldGraph, linkCls, hubPlace.id, scenePlace.id, juncSpurPath, [], 'intact');
           spurLinkId = link.id;
           spursAdded++;
         }
@@ -2033,6 +2148,7 @@ export function composeSceneKits(
         if (kit.blocking === 'offLane') {
           if (fields.lanes[idx] || resourceKeepout[idx]) continue;
         }
+        if (!isPartPassable(kit.nucleus) && linkCoreMask[idx]) continue;
         let vetoed = false;
         for (let vi = 0; vi < kit.site.veto.length; vi++) {
           if (
@@ -2176,6 +2292,7 @@ export function composeSceneKits(
         const siteId = `scene_${kit.id}_${acceptedSites.length}`;
 
         let spurResult: { path: Array<[number, number]>; joinTx: number; joinTz: number } | null = null;
+        let spurLinkPath: Array<[number, number]> | null = null;
         let placeId: number | null = null;
         let spurLinkId: number | null = null;
         const utilityLinkIds: number[] = [];
@@ -2183,7 +2300,15 @@ export function composeSceneKits(
 
         // Step 4: Spur & WorldGraph Place
         if (kit.access === 'highway' || kit.access === 'arterial') {
-          spurResult = findSpurPathToRoad(cand.tx, cand.tz, map, resourceKeepout, occupied, MAX_SPUR_DISTANCE);
+          spurResult = findSpurPathToRoad(
+            cand.tx,
+            cand.tz,
+            map,
+            resourceKeepout,
+            occupied,
+            blockedPropsGrid,
+            MAX_SPUR_DISTANCE
+          );
           if (!spurResult || spurResult.path.length < 1) {
             failed = true;
           } else {
@@ -2200,6 +2325,7 @@ export function composeSceneKits(
               const scenePlace = addPlace(map.worldGraph, 'scene', cand.tx, cand.tz, siteName);
               placeId = scenePlace.id;
               const linkPath = simplifyPolyline(spurResult.path);
+              spurLinkPath = linkPath;
               const spurLink = addLink(map.worldGraph, kit.access, roadPlace.id, scenePlace.id, linkPath, [], 'intact');
               spurLinkId = spurLink.id;
             }
@@ -2211,18 +2337,11 @@ export function composeSceneKits(
           } else {
             const scenePlace = addPlace(map.worldGraph, 'scene', cand.tx, cand.tz, siteName);
             placeId = scenePlace.id;
-            const trackLink = addLink(
-              map.worldGraph,
-              'track',
-              hubPlace.id,
-              scenePlace.id,
-              [
-                [hubPlace.tx, hubPlace.tz],
-                [cand.tx, cand.tz],
-              ],
-              [],
-              'intact'
-            );
+            spurLinkPath = [
+              [hubPlace.tx, hubPlace.tz],
+              [cand.tx, cand.tz],
+            ];
+            const trackLink = addLink(map.worldGraph, 'track', hubPlace.id, scenePlace.id, spurLinkPath, [], 'intact');
             spurLinkId = trackLink.id;
           }
         }
@@ -2390,6 +2509,16 @@ export function composeSceneKits(
             return null;
           }
           const passable = isPartPassable(part);
+          if (!passable && spurLinkPath && spurLinkPath.length >= 2) {
+            const spurR = kit.access === 'highway' ? 1.5 : kit.access === 'arterial' ? 1.15 : 0.95;
+            if (
+              (wtx - cand.tx) * (wtx - cand.tx) + (wtz - cand.tz) * (wtz - cand.tz) > 2.25 * 2.25 &&
+              distanceToPath(wtx, wtz, spurLinkPath) <= spurR
+            ) {
+              if (isMandatory) failed = true;
+              return null;
+            }
+          }
           if (kit.blocking === 'offLane' && !passable) {
             if (fields.lanes[wIdx] || isInsideSpawnBuildZone(wtx, wtz, map.spawns) || resourceKeepout[wIdx]) {
               if (isMandatory) failed = true;
@@ -2397,7 +2526,20 @@ export function composeSceneKits(
             }
           }
           const surface: PartSurface = part.surface ?? 'land';
-          if (!canPlacePartAt(map, part.propType, wtx, wtz, surface, occupied, resourceKeepout, baseKeepoutRadius)) {
+          if (
+            !canPlacePartAt(
+              map,
+              part.propType,
+              wtx,
+              wtz,
+              surface,
+              occupied,
+              resourceKeepout,
+              baseKeepoutRadius,
+              undefined,
+              linkCoreMask
+            )
+          ) {
             if (isMandatory) failed = true;
             return null;
           }
@@ -2555,6 +2697,30 @@ export function composeSceneKits(
             if (!occupied.has(pIdx)) {
               occupied.add(pIdx);
               recordBase.addedOccupied.push(pIdx);
+            }
+          }
+        }
+        // Mark newly added spur asphalt & link corridor in linkCoreMask (outside inner site pad)
+        if (spurResult && (kit.access === 'highway' || kit.access === 'arterial')) {
+          const spurR = kit.access === 'highway' ? 1.5 : 1.15;
+          const spurR2 = spurR * spurR;
+          const trimPadR2 = 2.25 * 2.25;
+          const pList = spurResult.path;
+          for (let pi = 0; pi < pList.length; pi++) {
+            const [stx, stz] = pList[pi];
+            if ((stx - cand.tx) * (stx - cand.tx) + (stz - cand.tz) * (stz - cand.tz) <= trimPadR2) continue;
+            for (let dz = -2; dz <= 2; dz++) {
+              const nz = stz + dz;
+              if (nz < 0 || nz >= size) continue;
+              for (let dx = -2; dx <= 2; dx++) {
+                const nx = stx + dx;
+                if (nx < 0 || nx >= size) continue;
+                if (dx * dx + dz * dz <= spurR2) {
+                  if ((nx - cand.tx) * (nx - cand.tx) + (nz - cand.tz) * (nz - cand.tz) > trimPadR2) {
+                    linkCoreMask[nz * size + nx] = 1;
+                  }
+                }
+              }
             }
           }
         }

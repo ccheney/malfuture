@@ -117,7 +117,20 @@ function summarizeReports(label, reports) {
     minEmptyOutskirtsRatio: +min((r) => r.emptyOutskirtsRatio).toFixed(4),
     minTotalProps: min((r) => r.totalPropsCount),
     maxTotalProps: max((r) => r.totalPropsCount),
+    kitsAvailable: reports[0]?.kitsAvailableCount ?? 0,
     scenesRange: `${min((r) => r.scenesCount)}..${max((r) => r.scenesCount)}`,
+    scenicScenesRange: `${min((r) => r.scenicScenesCount)}..${max((r) => r.scenicScenesCount)}`,
+    sceneKindsRange: `${min((r) => r.sceneKindsCount)}..${max((r) => r.sceneKindsCount)}`,
+    roadServedScenesTotal: sum((r) => r.roadServedScenesCount),
+    roadServedScenesMissingSpurTotal: sum((r) => r.roadServedScenesMissingSpurCount),
+    maxSpawnPathDeltaPct: +(max((r) => r.spawnToSpawnPathDeltaRatio) * 100).toFixed(3),
+    linkLaneBlockingViolationsTotal: sum((r) => r.linkLaneBlockingViolationsCount),
+    unreachableAnchorsTotal: sum((r) => r.anchorFairness.unreachableAnchorsCount),
+    avgTechLandmarkContestedDiffPct: +(
+      (sum((r) => r.anchorFairness.avgTechLandmarkContestedDiffRatio) / n) *
+      100
+    ).toFixed(1),
+    maxTechLandmarkContestedDiffPct: +(max((r) => r.anchorFairness.maxTechLandmarkContestedDiffRatio) * 100).toFixed(1),
     tunnelsTotal: sum((r) => r.tunnelsCount),
     mapsWithTunnels: reports.filter((r) => r.tunnelsCount > 0).length,
     avgRoadEndsNotAtPlace: +(sum((r) => r.roadEndsNotAtPlace) / n).toFixed(2),
@@ -138,7 +151,7 @@ test('mapAudit.ts remains pure and imports nothing from engine, ui, or ai', () =
   assert.equal(/\b(?:Math\.random|Date\.now|window|document)\b/.test(src), false, 'mapAudit.ts must remain pure');
 });
 
-test('Phase 1 Map Audit: all 21 presets enforce all 7 infrastructure checks, paved worldGraph connectivity & work-counter caps (#46)', () => {
+test('Phase 1 & 2a Map Audit: all 21 presets enforce infrastructure, scene, link-clearance & fairness checks (#46, #55)', () => {
   assert.equal(PRESETS.length, 21, 'Expected 21 preset maps');
   const reports = [];
 
@@ -243,10 +256,85 @@ test('Phase 1 Map Audit: all 21 presets enforce all 7 infrastructure checks, pav
     assert.equal(report.bridgeSidesReachingNoPlace, 0, `${preset.id}: expected 0 bridge sides reaching no place (#41)`);
     assert.equal(report.roadEndsNotAtPlace, 0, `${preset.id}: expected 0 unexplained road ends (#42)`);
     assert.equal(report.orphanAsphaltFragments, 0, `${preset.id}: expected 0 orphan asphalt fragments (#42)`);
+
+    // Phase 2a Scene Audit Checks & Anchor Fairness Report (#55)
+    assert.ok(
+      report.kitsAvailableCount >= 30,
+      `${preset.id}: expected >= 30 kits available, got ${report.kitsAvailableCount}`
+    );
+    assert.ok(report.scenesCount >= 40, `${preset.id}: expected >= 40 total scenes, got ${report.scenesCount}`);
+    assert.ok(
+      report.scenicScenesCount >= 40,
+      `${preset.id}: expected >= 40 scenic scenes, got ${report.scenicScenesCount}`
+    );
+    assert.ok(
+      report.sceneKindsCount >= 10,
+      `${preset.id}: expected >= 10 scene kinds used, got ${report.sceneKindsCount}`
+    );
+    assert.ok(report.roadServedScenesCount > 0, `${preset.id}: expected > 0 road-served scenes`);
+    assert.equal(
+      report.roadServedScenesMissingSpurCount,
+      0,
+      `${preset.id}: every road-served scene must have a valid worldGraph spur link`
+    );
+    assert.ok(
+      report.spawnToSpawnPathDeltaRatio <= 0.02,
+      `${preset.id}: spawn-to-spawn path delta after scenes exceeded 2% (${(report.spawnToSpawnPathDeltaRatio * 100).toFixed(2)}%)`
+    );
+    assert.equal(
+      report.linkLaneBlockingViolationsCount,
+      0,
+      `${preset.id}: expected 0 blocking props on asphalt or intact link lanes, got ${report.linkLaneBlockingViolationsCount}`
+    );
+    assert.ok(report.anchorFairness.totalRuleAnchors > 0, `${preset.id}: expected rule anchors in fairness report`);
+    assert.equal(
+      report.anchorFairness.unreachableAnchorsCount,
+      0,
+      `${preset.id}: expected all rule anchors reachable from all spawns`
+    );
+    for (const anchor of report.anchorFairness.anchors) {
+      assert.equal(
+        anchor.spawnDistances.length,
+        report.spawnCount,
+        `${preset.id}: anchor ${anchor.kind}:${anchor.id} must report distance from every spawn`
+      );
+      assert.ok(
+        anchor.spawnDistances.every((d) => Number.isFinite(d) && d >= 0),
+        `${preset.id}: anchor ${anchor.kind}:${anchor.id} has non-finite spawn distance`
+      );
+    }
   }
 
   const summary = summarizeReports('presets-21', reports);
   console.info('[mapAudit] Presets Summary:', JSON.stringify(summary));
+  console.info(
+    '[mapAudit] Presets Anchor Fairness Report (21 presets):',
+    JSON.stringify(
+      reports.map((r) => ({
+        id: r.mapId,
+        players: r.spawnCount,
+        totalRuleAnchors: r.anchorFairness.totalRuleAnchors,
+        maxTechContestedPct: +(r.anchorFairness.maxTechLandmarkContestedDiffRatio * 100).toFixed(1),
+        avgTechContestedPct: +(r.anchorFairness.avgTechLandmarkContestedDiffRatio * 100).toFixed(1),
+        techLandmarks: r.anchorFairness.techLandmarks.map((lm) => ({
+          id: lm.id,
+          dists: lm.spawnDistances,
+          contestedPct: +(lm.contestedDiffRatio * 100).toFixed(1),
+          spreadPct: +(lm.allSpawnsSpreadRatio * 100).toFixed(1),
+        })),
+        byKindSpreadPct: Object.fromEntries(
+          Object.entries(r.anchorFairness.byKind).map(([k, v]) => [
+            k,
+            {
+              n: v.count,
+              mirroredSpreadPct: +(v.mirroredSpreadRatio * 100).toFixed(1),
+              maxContestedPct: +(v.maxContestedDiffRatio * 100).toFixed(1),
+            },
+          ])
+        ),
+      }))
+    )
+  );
   console.info(
     '[mapAudit] Presets Baseline Counters:',
     JSON.stringify(
@@ -267,7 +355,7 @@ test('Phase 1 Map Audit: all 21 presets enforce all 7 infrastructure checks, pav
   );
 });
 
-test('Phase 1 Map Audit: 200-seed procedural sweep enforces all 7 infrastructure checks, paved connectivity, determinism & work-counter caps (#46)', () => {
+test('Phase 1 & 2a Map Audit: 200-seed procedural sweep enforces infrastructure, scene, link-clearance & fairness checks (#46, #55)', () => {
   assert.equal(PROCEDURAL_SWEEP_200.length, 200, 'Expected 200 procedural configs');
   const reports = [];
 
@@ -379,6 +467,44 @@ test('Phase 1 Map Audit: 200-seed procedural sweep enforces all 7 infrastructure
       report.orphanAsphaltFragments,
       0,
       `procedural(${cfg.seed}): expected 0 orphan asphalt fragments (#42)`
+    );
+
+    // Phase 2a Scene Audit Checks & Anchor Fairness Report (#55)
+    assert.ok(
+      report.kitsAvailableCount >= 30,
+      `procedural(${cfg.seed}): expected >= 30 kits available, got ${report.kitsAvailableCount}`
+    );
+    assert.ok(
+      report.scenesCount >= 40,
+      `procedural(${cfg.seed}): expected >= 40 total scenes, got ${report.scenesCount}`
+    );
+    assert.ok(
+      report.sceneKindsCount >= 10,
+      `procedural(${cfg.seed}): expected >= 10 scene kinds used, got ${report.sceneKindsCount}`
+    );
+    assert.ok(report.roadServedScenesCount > 0, `procedural(${cfg.seed}): expected > 0 road-served scenes`);
+    assert.equal(
+      report.roadServedScenesMissingSpurCount,
+      0,
+      `procedural(${cfg.seed}): every road-served scene must have a valid worldGraph spur link`
+    );
+    assert.ok(
+      report.spawnToSpawnPathDeltaRatio <= 0.02,
+      `procedural(${cfg.seed}): spawn-to-spawn path delta after scenes exceeded 2% (${(report.spawnToSpawnPathDeltaRatio * 100).toFixed(2)}%)`
+    );
+    assert.equal(
+      report.linkLaneBlockingViolationsCount,
+      0,
+      `procedural(${cfg.seed}): expected 0 blocking props on asphalt or intact link lanes, got ${report.linkLaneBlockingViolationsCount}`
+    );
+    assert.ok(
+      report.anchorFairness.totalRuleAnchors > 0,
+      `procedural(${cfg.seed}): expected rule anchors in fairness report`
+    );
+    assert.equal(
+      report.anchorFairness.unreachableAnchorsCount,
+      0,
+      `procedural(${cfg.seed}): expected all rule anchors reachable from all spawns`
     );
   }
 

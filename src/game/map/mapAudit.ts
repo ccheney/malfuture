@@ -3,8 +3,11 @@
  * Must remain strictly independent of src/engine, src/ui, and src/ai.
  */
 
+import { WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import type { MapDataFields, MapGenerationMetrics } from './constants.js';
 import { buildWalkableOutskirtsMask } from './landUse.js';
+import { buildLinkLaneClearanceMask } from './networkDressing.js';
+import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
 import {
   countPavedConnectedBases,
   distanceToPath,
@@ -43,6 +46,28 @@ const NATURE_AND_AMBIENT_PROPS = new Set([
   'cyberPineGrove',
 ]);
 
+const NON_BLOCKING_AMBIENT_PROPS = new Set([
+  'treeCluster',
+  'bushMoss',
+  'sporeFern',
+  'rockCrag',
+  'acidIslet',
+  'skyDrone',
+]);
+
+const OCTO_WEIGHTED: ReadonlyArray<readonly [number, number, number]> = [
+  [1, 0, 5],
+  [-1, 0, 5],
+  [0, 1, 5],
+  [0, -1, 5],
+  [1, 1, 7],
+  [-1, 1, 7],
+  [1, -1, 7],
+  [-1, -1, 7],
+];
+
+const WALK_INF = 0x3fffffff;
+
 const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
   [-1, 0],
@@ -60,6 +85,51 @@ const OCTO_8: ReadonlyArray<readonly [number, number]> = [
   [-1, 1],
   [-1, -1],
 ];
+
+export type RuleAnchorKind =
+  | 'techLandmark'
+  | 'garrison'
+  | 'salvageRelay'
+  | 'cache'
+  | 'vault'
+  | 'relic'
+  | 'stealthPark'
+  | 'waystation'
+  | 'choke';
+
+export interface AnchorFairnessEntry {
+  kind: RuleAnchorKind;
+  id: string;
+  subType?: string;
+  tx: number;
+  tz: number;
+  spawnDistances: number[];
+  nearestSpawnIndex: number;
+  nearestSpawnDistance: number;
+  secondNearestSpawnDistance: number;
+  contestedDiffRatio: number;
+  allSpawnsSpreadRatio: number;
+}
+
+export interface AnchorKindFairnessSummary {
+  count: number;
+  nearestSpawnDistancesByPlayer: number[];
+  mirroredSpreadRatio: number;
+  maxContestedDiffRatio: number;
+  avgContestedDiffRatio: number;
+}
+
+export interface AnchorFairnessReport {
+  totalRuleAnchors: number;
+  unreachableAnchorsCount: number;
+  maxTechLandmarkContestedDiffRatio: number;
+  avgTechLandmarkContestedDiffRatio: number;
+  maxMirroredSpreadRatio: number;
+  maxContestedDiffRatio: number;
+  byKind: Record<RuleAnchorKind, AnchorKindFairnessSummary>;
+  techLandmarks: AnchorFairnessEntry[];
+  anchors: AnchorFairnessEntry[];
+}
 
 export interface MapAuditReport {
   mapId: string;
@@ -105,8 +175,16 @@ export interface MapAuditReport {
   frontierOutpostPropsTotal: number;
   frontierOutpostPropsOutsideDistricts: number;
   scenesCount: number;
+  scenicScenesCount: number;
+  ruleScenesCount: number;
+  kitsAvailableCount: number;
   sceneKindsCount: number;
   sceneKinds: string[];
+  roadServedScenesCount: number;
+  roadServedScenesMissingSpurCount: number;
+  spawnToSpawnPathDeltaRatio: number;
+  linkLaneBlockingViolationsCount: number;
+  anchorFairness: AnchorFairnessReport;
   roadEndsNotAtPlace: number;
   orphanAsphaltFragments: number;
   asphaltOnWaterNoStructure: number;
@@ -523,6 +601,337 @@ function countRoadEndsNotAtPlace(mapData: MapDataFields): number {
   return deadEnds;
 }
 
+function isBlockingAuditPropType(type: string): boolean {
+  return !WAVE6_PASSABLE_PROP_TYPES.has(type) && !NON_BLOCKING_AMBIENT_PROPS.has(type);
+}
+
+function isWalkableAuditTile(biomes: Uint8Array, walkGrid: Uint8Array, idx: number): boolean {
+  if (walkGrid[idx] !== 1) return false;
+  const b = biomes[idx];
+  return b !== AUDIT_BIOME.CLIFF && b !== AUDIT_BIOME.WATER && b !== AUDIT_BIOME.SEEP;
+}
+
+function canStepAuditTile(biomes: Uint8Array, heights: Float32Array, aIdx: number, bIdx: number): boolean {
+  if (biomes[aIdx] === AUDIT_BIOME.RAMP || biomes[bIdx] === AUDIT_BIOME.RAMP) return true;
+  return Math.abs(heights[aIdx] - heights[bIdx]) <= 1.45;
+}
+
+function findNearestWalkableAuditTile(
+  tx: number,
+  tz: number,
+  size: number,
+  biomes: Uint8Array,
+  walkGrid: Uint8Array,
+  blockedProps: Uint8Array | null
+): number {
+  const cx = clampInt(Math.round(tx), 0, size - 1);
+  const cz = clampInt(Math.round(tz), 0, size - 1);
+  const cIdx = cz * size + cx;
+  if (isWalkableAuditTile(biomes, walkGrid, cIdx) && (!blockedProps || !blockedProps[cIdx])) return cIdx;
+  let best = -1;
+  let bestR2 = Infinity;
+  for (let dz = -6; dz <= 6; dz++) {
+    const nz = cz + dz;
+    if (nz < 0 || nz >= size) continue;
+    for (let dx = -6; dx <= 6; dx++) {
+      const nx = cx + dx;
+      if (nx < 0 || nx >= size) continue;
+      const idx = nz * size + nx;
+      if (!isWalkableAuditTile(biomes, walkGrid, idx) || (blockedProps && blockedProps[idx])) continue;
+      const r2 = dx * dx + dz * dz;
+      if (r2 < bestR2 || (r2 === bestR2 && idx < best)) {
+        bestR2 = r2;
+        best = idx;
+      }
+    }
+  }
+  return best;
+}
+
+function computeSpawnWalkCosts(
+  mapData: MapDataFields,
+  startTx: number,
+  startTz: number,
+  blockedProps: Uint8Array | null
+): { startIdx: number; costs: Int32Array } {
+  const size = mapData.size;
+  const N = size * size;
+  const { biomes, heights, walkGrid } = mapData;
+  const costs = new Int32Array(N);
+  costs.fill(WALK_INF);
+
+  const startIdx = findNearestWalkableAuditTile(startTx, startTz, size, biomes, walkGrid, blockedProps);
+  if (startIdx < 0) return { startIdx: -1, costs };
+
+  costs[startIdx] = 0;
+  const buckets: number[][] = [[], [], [], [], [], [], [], []];
+  buckets[0].push(startIdx);
+  let active = 1;
+  let curCost = 0;
+  let head = 0;
+
+  while (active > 0) {
+    let slot = curCost & 7;
+    while (head >= buckets[slot].length) {
+      buckets[slot].length = 0;
+      head = 0;
+      curCost++;
+      slot = curCost & 7;
+    }
+    const cur = buckets[slot][head++];
+    active--;
+    if (costs[cur] !== curCost) continue;
+
+    const cx = cur % size;
+    const cz = (cur - cx) / size;
+    for (let d = 0; d < OCTO_WEIGHTED.length; d++) {
+      const [ox, oz, w] = OCTO_WEIGHTED[d];
+      const nx = cx + ox;
+      const nz = cz + oz;
+      if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
+      const nIdx = nz * size + nx;
+      if (!isWalkableAuditTile(biomes, walkGrid, nIdx) || (blockedProps && blockedProps[nIdx])) continue;
+      if (!canStepAuditTile(biomes, heights, cur, nIdx)) continue;
+      if (d >= 4) {
+        const axIdx = cz * size + nx;
+        const azIdx = nz * size + cx;
+        if (
+          !isWalkableAuditTile(biomes, walkGrid, axIdx) ||
+          (blockedProps && blockedProps[axIdx]) ||
+          !canStepAuditTile(biomes, heights, cur, axIdx) ||
+          !isWalkableAuditTile(biomes, walkGrid, azIdx) ||
+          (blockedProps && blockedProps[azIdx]) ||
+          !canStepAuditTile(biomes, heights, cur, azIdx)
+        ) {
+          continue;
+        }
+      }
+      const nextCost = curCost + w;
+      if (nextCost < costs[nIdx]) {
+        costs[nIdx] = nextCost;
+        buckets[nextCost & 7].push(nIdx);
+        active++;
+      }
+    }
+  }
+
+  return { startIdx, costs };
+}
+
+function measureAnchorWalkDist(costs: Int32Array, size: number, tx: number, tz: number): number {
+  const cx = clampInt(Math.round(tx), 0, size - 1);
+  const cz = clampInt(Math.round(tz), 0, size - 1);
+  const cVal = costs[cz * size + cx];
+  if (cVal < WALK_INF) return Math.round((cVal / 5) * 100) / 100;
+
+  for (const radius of [2, 4]) {
+    let best = WALK_INF;
+    const r2 = radius * radius;
+    for (let dz = -radius; dz <= radius; dz++) {
+      const nz = cz + dz;
+      if (nz < 0 || nz >= size) continue;
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (dx * dx + dz * dz > r2) continue;
+        const nx = cx + dx;
+        if (nx < 0 || nx >= size) continue;
+        const val = costs[nz * size + nx];
+        if (val < best) best = val;
+      }
+    }
+    if (best < WALK_INF) return Math.round((best / 5) * 100) / 100;
+  }
+  return Infinity;
+}
+
+function buildAnchorFairnessReport(
+  mapData: MapDataFields,
+  spawnFields: ReadonlyArray<{ startIdx: number; costs: Int32Array }>
+): AnchorFairnessReport {
+  const size = mapData.size;
+  const spawnCount = spawnFields.length;
+  const kinds: RuleAnchorKind[] = [
+    'techLandmark',
+    'garrison',
+    'salvageRelay',
+    'cache',
+    'vault',
+    'relic',
+    'stealthPark',
+    'waystation',
+    'choke',
+  ];
+
+  const rawAnchors: Array<{ kind: RuleAnchorKind; id: string; subType?: string; tx: number; tz: number }> = [];
+  for (let i = 0; i < (mapData.techLandmarks || []).length; i++) {
+    const a = mapData.techLandmarks![i];
+    rawAnchors.push({
+      kind: 'techLandmark',
+      id: a.id || `techLandmark_${i}`,
+      subType: a.type || a.kind,
+      tx: a.tx,
+      tz: a.tz,
+    });
+  }
+  for (let i = 0; i < (mapData.garrisons || []).length; i++) {
+    const a = mapData.garrisons![i];
+    rawAnchors.push({ kind: 'garrison', id: a.id || `garrison_${i}`, subType: a.type, tx: a.tx, tz: a.tz });
+  }
+  for (let i = 0; i < (mapData.salvageNodes || []).length; i++) {
+    const a = mapData.salvageNodes[i];
+    rawAnchors.push({ kind: 'salvageRelay', id: `relay_${i}`, tx: a.tx, tz: a.tz });
+  }
+  for (let i = 0; i < (mapData.cacheSpawns || []).length; i++) {
+    const a = mapData.cacheSpawns![i];
+    rawAnchors.push({ kind: 'cache', id: a.id || `cache_${i}`, tx: a.tx, tz: a.tz });
+  }
+  for (let i = 0; i < (mapData.vaultSpawns || []).length; i++) {
+    const a = mapData.vaultSpawns![i];
+    rawAnchors.push({ kind: 'vault', id: a.id || `vault_${i}`, tx: a.tx, tz: a.tz });
+  }
+  for (let i = 0; i < (mapData.relicSpawns || []).length; i++) {
+    const a = mapData.relicSpawns![i];
+    rawAnchors.push({ kind: 'relic', id: a.id || `relic_${i}`, tx: a.tx, tz: a.tz });
+  }
+  for (let i = 0; i < (mapData.stealthParks || []).length; i++) {
+    const a = mapData.stealthParks![i];
+    rawAnchors.push({ kind: 'stealthPark', id: a.id || `stealth_park_${i}`, tx: a.tx, tz: a.tz });
+  }
+  for (let i = 0; i < (mapData.waystations || []).length; i++) {
+    const a = mapData.waystations![i];
+    rawAnchors.push({ kind: 'waystation', id: a.id || `waystation_${i}`, tx: a.tx, tz: a.tz });
+  }
+  for (let i = 0; i < (mapData.collapsibleChokes || []).length; i++) {
+    const a = mapData.collapsibleChokes![i];
+    rawAnchors.push({ kind: 'choke', id: a.id || `choke_${i}`, subType: a.type, tx: a.tx, tz: a.tz });
+  }
+
+  let unreachableAnchorsCount = 0;
+  const anchors: AnchorFairnessEntry[] = rawAnchors.map((raw) => {
+    const spawnDistances = spawnFields.map((sf) => measureAnchorWalkDist(sf.costs, size, raw.tx, raw.tz));
+    let nearestIdx = 0;
+    let d0 = Infinity;
+    let d1 = Infinity;
+    let dMax = 0;
+    let sum = 0;
+    let finiteCount = 0;
+
+    for (let si = 0; si < spawnDistances.length; si++) {
+      const d = spawnDistances[si];
+      if (!Number.isFinite(d)) {
+        unreachableAnchorsCount++;
+        continue;
+      }
+      finiteCount++;
+      sum += d;
+      if (d > dMax) dMax = d;
+      if (d < d0) {
+        d1 = d0;
+        d0 = d;
+        nearestIdx = si;
+      } else if (d < d1) {
+        d1 = d;
+      }
+    }
+
+    const contestedDiffRatio =
+      spawnDistances.length < 2
+        ? 0
+        : Number.isFinite(d0) && Number.isFinite(d1)
+          ? Math.round(((d1 - d0) / Math.max(1, (d0 + d1) * 0.5)) * 10000) / 10000
+          : 1;
+    const mean = finiteCount > 0 ? sum / finiteCount : 0;
+    const allSpawnsSpreadRatio =
+      spawnDistances.length < 2
+        ? 0
+        : finiteCount === spawnDistances.length && mean > 0
+          ? Math.round(((dMax - d0) / Math.max(1, mean)) * 10000) / 10000
+          : 1;
+
+    return {
+      kind: raw.kind,
+      id: raw.id,
+      ...(raw.subType ? { subType: raw.subType } : {}),
+      tx: raw.tx,
+      tz: raw.tz,
+      spawnDistances,
+      nearestSpawnIndex: nearestIdx,
+      nearestSpawnDistance: d0,
+      secondNearestSpawnDistance: d1,
+      contestedDiffRatio,
+      allSpawnsSpreadRatio,
+    };
+  });
+
+  const byKind = {} as Record<RuleAnchorKind, AnchorKindFairnessSummary>;
+  let maxMirroredSpreadRatio = 0;
+  let maxContestedDiffRatio = 0;
+
+  for (const kind of kinds) {
+    const entries = anchors.filter((a) => a.kind === kind);
+    const nearestByPlayer: number[] = new Array(spawnCount).fill(Infinity);
+    let maxContested = 0;
+    let sumContested = 0;
+
+    for (let ei = 0; ei < entries.length; ei++) {
+      const e = entries[ei];
+      if (e.contestedDiffRatio > maxContested) maxContested = e.contestedDiffRatio;
+      sumContested += e.contestedDiffRatio;
+      for (let si = 0; si < spawnCount; si++) {
+        const d = e.spawnDistances[si];
+        if (d < nearestByPlayer[si]) nearestByPlayer[si] = d;
+      }
+    }
+
+    let mirroredSpreadRatio = 0;
+    if (entries.length > 0 && spawnCount >= 2) {
+      const allFinite = nearestByPlayer.every((d) => Number.isFinite(d));
+      if (!allFinite) {
+        mirroredSpreadRatio = 1;
+      } else {
+        let minP = Infinity;
+        let maxP = 0;
+        let sumP = 0;
+        for (let si = 0; si < spawnCount; si++) {
+          const d = nearestByPlayer[si];
+          if (d < minP) minP = d;
+          if (d > maxP) maxP = d;
+          sumP += d;
+        }
+        const meanP = sumP / spawnCount;
+        mirroredSpreadRatio = Math.round(((maxP - minP) / Math.max(1, meanP)) * 10000) / 10000;
+      }
+    }
+
+    const avgContestedDiffRatio = entries.length > 0 ? Math.round((sumContested / entries.length) * 10000) / 10000 : 0;
+    if (mirroredSpreadRatio > maxMirroredSpreadRatio) maxMirroredSpreadRatio = mirroredSpreadRatio;
+    if (maxContested > maxContestedDiffRatio) maxContestedDiffRatio = maxContested;
+
+    byKind[kind] = {
+      count: entries.length,
+      nearestSpawnDistancesByPlayer: nearestByPlayer,
+      mirroredSpreadRatio,
+      maxContestedDiffRatio: maxContested,
+      avgContestedDiffRatio,
+    };
+  }
+
+  const techLandmarks = anchors.filter((a) => a.kind === 'techLandmark');
+  const maxTechLandmarkContestedDiffRatio = byKind.techLandmark.maxContestedDiffRatio;
+  const avgTechLandmarkContestedDiffRatio = byKind.techLandmark.avgContestedDiffRatio;
+
+  return {
+    totalRuleAnchors: anchors.length,
+    unreachableAnchorsCount,
+    maxTechLandmarkContestedDiffRatio,
+    avgTechLandmarkContestedDiffRatio,
+    maxMirroredSpreadRatio,
+    maxContestedDiffRatio,
+    byKind,
+    techLandmarks,
+    anchors,
+  };
+}
+
 /**
  * Compute a pure, deterministic audit report for any generated skirmish map.
  */
@@ -805,8 +1214,24 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   const maxDistWorldSq = maxDistWorld * maxDistWorld;
   const nearVigDistSq = 6.5 * tileSize * (6.5 * tileSize);
 
+  const N = size * size;
+  const sceneBlockedProps = new Uint8Array(N);
+  const allBlockedProps = new Uint8Array(N);
+  const linkLaneMask = buildLinkLaneClearanceMask(mapData as Parameters<typeof buildLinkLaneClearanceMask>[0]);
+  let linkLaneBlockingViolationsCount = 0;
+
   for (let i = 0; i < indexedProps.length; i++) {
     const ip = indexedProps[i];
+    if (isBlockingAuditPropType(ip.type)) {
+      const idx = ip.tz * size + ip.tx;
+      allBlockedProps[idx] = 1;
+      if (ip.stage?.startsWith('scene_')) {
+        sceneBlockedProps[idx] = 1;
+      }
+      if (linkLaneMask[idx]) {
+        linkLaneBlockingViolationsCount++;
+      }
+    }
 
     if (BRIDGE_SHAPED_PROPS.has(ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge')) {
       const bType = ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge';
@@ -912,6 +1337,62 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   }
   const sceneKinds = [...sceneKindsSet].sort();
 
+  const scenicScenesCount = sceneSites.filter((s) => !s.rule || s.access !== 'none').length;
+  const ruleScenesCount = sceneSites.filter((s) => Boolean(s.rule) && s.access === 'none').length;
+  let roadServedScenesCount = 0;
+  let roadServedScenesMissingSpurCount = 0;
+  const linksById = new Map((mapData.worldGraph?.links || []).map((l) => [l.id, l]));
+  const placesById = new Map((mapData.worldGraph?.places || []).map((p) => [p.id, p]));
+  for (let i = 0; i < sceneSites.length; i++) {
+    const site = sceneSites[i];
+    if (site.access === 'none') continue;
+    roadServedScenesCount++;
+    const pl = site.placeId !== null && site.placeId !== undefined ? placesById.get(site.placeId) : undefined;
+    const lnk = site.spurLinkId !== null && site.spurLinkId !== undefined ? linksById.get(site.spurLinkId) : undefined;
+    const validPlace = Boolean(pl && pl.kind === 'scene');
+    const validLink = Boolean(
+      lnk &&
+      lnk.cls === site.access &&
+      lnk.path.length >= 1 &&
+      placesById.has(lnk.from) &&
+      placesById.has(lnk.to) &&
+      (lnk.from === site.placeId || lnk.to === site.placeId)
+    );
+    if (!validPlace || !validLink) {
+      roadServedScenesMissingSpurCount++;
+    }
+  }
+
+  // Spawn-to-spawn path delta after scenes & anchor fairness walkable path distances
+  let spawnToSpawnPathDeltaRatio = 0;
+  const baseSpawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, null));
+  const sceneSpawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, sceneBlockedProps));
+  const allPropSpawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, allBlockedProps));
+  if (spawns.length >= 2) {
+    for (let i = 0; i < spawns.length - 1; i++) {
+      for (let j = i + 1; j < spawns.length; j++) {
+        const dstIdx = sceneSpawnFields[j].startIdx >= 0 ? sceneSpawnFields[j].startIdx : baseSpawnFields[j].startIdx;
+        if (dstIdx < 0) continue;
+        const baseCost = baseSpawnFields[i].costs[dstIdx];
+        const sceneCost = sceneSpawnFields[i].costs[dstIdx];
+        if (baseCost >= WALK_INF) continue;
+        if (sceneCost >= WALK_INF) {
+          spawnToSpawnPathDeltaRatio = Infinity;
+          break;
+        }
+        if (baseCost > 0) {
+          const delta = Math.max(0, sceneCost / baseCost - 1);
+          if (delta > spawnToSpawnPathDeltaRatio) spawnToSpawnPathDeltaRatio = delta;
+        }
+      }
+      if (!Number.isFinite(spawnToSpawnPathDeltaRatio)) break;
+    }
+    if (Number.isFinite(spawnToSpawnPathDeltaRatio)) {
+      spawnToSpawnPathDeltaRatio = Math.round(spawnToSpawnPathDeltaRatio * 100000) / 100000;
+    }
+  }
+  const anchorFairness = buildAnchorFairnessReport(mapData, allPropSpawnFields);
+
   const roadEndsNotAtPlace = countRoadEndsNotAtPlace(mapData);
   const asphaltOnWaterNoStructure = countAsphaltOnWaterNoStructure(mapData);
   const settlementCount = spawns.length + districts.length;
@@ -994,8 +1475,16 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     frontierOutpostPropsTotal,
     frontierOutpostPropsOutsideDistricts,
     scenesCount: Math.max(sceneSites.length, vignettes.length),
+    scenicScenesCount,
+    ruleScenesCount,
+    kitsAvailableCount: DEFAULT_SCENE_KITS.length,
     sceneKindsCount: sceneKinds.length,
     sceneKinds,
+    roadServedScenesCount,
+    roadServedScenesMissingSpurCount,
+    spawnToSpawnPathDeltaRatio,
+    linkLaneBlockingViolationsCount,
+    anchorFairness,
     roadEndsNotAtPlace,
     orphanAsphaltFragments,
     asphaltOnWaterNoStructure,
