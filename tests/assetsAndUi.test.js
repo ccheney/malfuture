@@ -3825,3 +3825,496 @@ test('Phase 6 (#106): all 21 map intro stingers exist on disk (>50 KB), match ea
     globalThis.Audio = prevAudio;
   }
 });
+
+// ============================================================================
+// Phase 6 (#109): worldGraph Lobby Map Cards & Progressive Loading Screen
+// ============================================================================
+test('Phase 6 (#109): worldGraph diagram drawer renders districts, road links, and bases while excluding rule kits, caches, and hazards', async () => {
+  const { drawWorldGraphDiagram, extractWorldGraphDiagramData } = await import('../src/ui/worldGraphDiagram.js');
+
+  const createTrackingCtx = () => {
+    const ops = {
+      arcs: [],
+      rects: [],
+      paths: [],
+      currentPath: null,
+    };
+    return {
+      ops,
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: '',
+      lineJoin: '',
+      globalAlpha: 1,
+      save() {},
+      restore() {},
+      setLineDash() {},
+      beginPath() {
+        ops.currentPath = [];
+      },
+      moveTo(x, y) {
+        if (ops.currentPath) ops.currentPath.push([x, y]);
+      },
+      lineTo(x, y) {
+        if (ops.currentPath) ops.currentPath.push([x, y]);
+      },
+      arc(x, y, r) {
+        ops.arcs.push({ x, y, r, fillStyle: this.fillStyle, strokeStyle: this.strokeStyle });
+      },
+      fill() {},
+      stroke() {
+        if (ops.currentPath && ops.currentPath.length >= 2) {
+          ops.paths.push({ pts: ops.currentPath, strokeStyle: this.strokeStyle, lineWidth: this.lineWidth });
+        }
+      },
+      fillRect(x, y, w, h) {
+        ops.rects.push({ kind: 'fill', x, y, w, h });
+      },
+      strokeRect(x, y, w, h) {
+        ops.rects.push({ kind: 'stroke', x, y, w, h });
+      },
+    };
+  };
+
+  // 1. Real generated map with sceneSites (rule kits, caches, vaults, hazards) + utility links
+  const fullMap = generateMap('bridgehead', 4242);
+  const extracted = extractWorldGraphDiagramData(fullMap);
+  assert.ok(extracted.bases.length >= 2, 'Expected player bases in extracted worldGraph diagram');
+  assert.ok(extracted.districts.length >= 1, 'Expected districts in extracted worldGraph diagram');
+  assert.ok(extracted.links.length >= 1, 'Expected road links in extracted worldGraph diagram');
+  for (const link of extracted.links) {
+    assert.ok(
+      link.cls === 'highway' || link.cls === 'arterial' || link.cls === 'track',
+      `Unexpected non-road link class in diagram: ${link.cls}`
+    );
+  }
+
+  // 2. Synthetic worldGraph containing disallowed scene/vault/cache/hazard/ruleKit nodes & links
+  const syntheticMap = {
+    size: 100,
+    worldGraph: {
+      places: [
+        { id: 0, kind: 'base', tx: 10, tz: 10, name: 'Base 1' },
+        { id: 1, kind: 'base', tx: 90, tz: 90, name: 'Base 2' },
+        { id: 2, kind: 'district', tx: 50, tz: 50, name: 'Central Core' },
+        { id: 3, kind: 'scene', tx: 25, tz: 75, name: 'Vault Site 1' },
+        { id: 4, kind: 'scene', tx: 75, tz: 25, name: 'Supply Cache' },
+        { id: 5, kind: 'scene', tx: 30, tz: 30, name: 'Cryo Leak Hazard', hazardKind: 'cryo' },
+        { id: 6, kind: 'resource', tx: 80, tz: 20, name: 'Vitrix Node' },
+        { id: 7, kind: 'district', tx: 40, tz: 60, name: 'Rule Host', rule: { host: 'cache' } },
+      ],
+      links: [
+        {
+          id: 10,
+          cls: 'highway',
+          from: 0,
+          to: 2,
+          path: [
+            [10, 10],
+            [50, 50],
+          ],
+          crossings: [],
+          state: 'intact',
+        },
+        {
+          id: 11,
+          cls: 'arterial',
+          from: 2,
+          to: 1,
+          path: [
+            [50, 50],
+            [90, 90],
+          ],
+          crossings: [],
+          state: 'intact',
+        },
+        {
+          id: 12,
+          cls: 'track',
+          from: 0,
+          to: 1,
+          path: [
+            [10, 10],
+            [10, 90],
+            [90, 90],
+          ],
+          crossings: [],
+          state: 'intact',
+        },
+        // Must be excluded: non-road links & links touching scene/rule/vault/hazard places
+        {
+          id: 13,
+          cls: 'power',
+          from: 0,
+          to: 2,
+          path: [
+            [10, 10],
+            [50, 50],
+          ],
+          crossings: [],
+          state: 'intact',
+        },
+        {
+          id: 14,
+          cls: 'pipeline',
+          from: 2,
+          to: 1,
+          path: [
+            [50, 50],
+            [90, 90],
+          ],
+          crossings: [],
+          state: 'intact',
+        },
+        {
+          id: 15,
+          cls: 'highway',
+          from: 2,
+          to: 3,
+          path: [
+            [50, 50],
+            [25, 75],
+          ],
+          crossings: [],
+          state: 'intact',
+        },
+        {
+          id: 16,
+          cls: 'track',
+          from: 2,
+          to: 5,
+          path: [
+            [50, 50],
+            [30, 30],
+          ],
+          crossings: [],
+          state: 'intact',
+        },
+      ],
+    },
+    sceneSites: [{ id: 'rule_site', tx: 65, tz: 65, rule: { host: 'vault' }, hazardKind: 'emp' }],
+    vaultSpawns: [{ id: 'v0', tx: 25, tz: 75 }],
+    cacheSpawns: [{ id: 'c0', tx: 75, tz: 25 }],
+    cryoLeaks: [{ id: 'cr0', tx: 30, tz: 30 }],
+  };
+
+  const synData = extractWorldGraphDiagramData(syntheticMap);
+  assert.equal(synData.bases.length, 2, 'Only valid base places should remain');
+  assert.equal(synData.districts.length, 1, 'Only non-rule district places should remain');
+  assert.equal(synData.links.length, 3, 'Only valid road links (excluding power/pipeline/scene spurs) should remain');
+
+  // Verify draw coordinates never touch forbidden coords (25,75), (75,25), (30,30), (40,60), (65,65), (80,20)
+  const ctxFull = createTrackingCtx();
+  const fullStats = drawWorldGraphDiagram(ctxFull, syntheticMap, {
+    width: 100,
+    height: 100,
+    padding: 0,
+    drawBackdrop: false,
+    revealedLinks: 3,
+  });
+  assert.equal(fullStats.totalLinks, 3);
+  assert.equal(fullStats.drawnLinks, 3);
+  assert.equal(fullStats.basesDrawn, 2);
+  assert.equal(fullStats.districtsDrawn, 1);
+
+  const forbiddenCoords = [
+    [25, 75],
+    [75, 25],
+    [30, 30],
+    [40, 60],
+    [65, 65],
+    [80, 20],
+  ];
+  for (const [fx, fy] of forbiddenCoords) {
+    assert.equal(
+      ctxFull.ops.arcs.some((a) => Math.hypot(a.x - fx, a.y - fy) < 2),
+      false,
+      `Forbidden vault/cache/hazard/rule coordinate (${fx},${fy}) must never be drawn as arc`
+    );
+    assert.equal(
+      ctxFull.ops.rects.some((r) => Math.hypot(r.x + r.w * 0.5 - fx, r.y + r.h * 0.5 - fy) < 2),
+      false,
+      `Forbidden vault/cache/hazard/rule coordinate (${fx},${fy}) must never be drawn as rect`
+    );
+    assert.equal(
+      ctxFull.ops.paths.some((p) => p.pts.some(([px, py]) => Math.hypot(px - fx, py - fy) < 2)),
+      false,
+      `Forbidden coordinate (${fx},${fy}) must never appear in drawn road links`
+    );
+  }
+
+  // 3. Verify progressive link-by-link drawing (0 -> 1 -> 1.5 -> 3)
+  const ctxZero = createTrackingCtx();
+  const zeroStats = drawWorldGraphDiagram(ctxZero, syntheticMap, {
+    width: 100,
+    height: 100,
+    padding: 0,
+    revealedLinks: 0,
+  });
+  assert.equal(zeroStats.drawnLinks, 0);
+  assert.equal(zeroStats.activeTip, null);
+  assert.equal(ctxZero.ops.paths.length, 0);
+
+  const ctxPartial = createTrackingCtx();
+  const partialStats = drawWorldGraphDiagram(ctxPartial, syntheticMap, {
+    width: 100,
+    height: 100,
+    padding: 0,
+    revealedLinks: 1.5,
+  });
+  assert.equal(partialStats.drawnLinks, 2, '1.5 revealedLinks must draw 1 full link + 1 partial link');
+  assert.ok(partialStats.activeTip, 'Partial link must emit activeTip tracer coordinate');
+  assert.ok(Math.abs(partialStats.activeTip[0] - 70) < 1e-3 && Math.abs(partialStats.activeTip[1] - 70) < 1e-3);
+});
+
+test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and BootSplash displays MapTheme + link-by-link road progress', async () => {
+  const { DialogsController } = await import('../src/ui/dialogs.js');
+  const { BootSplashController } = await import('../src/ui/bootSplash.js');
+  const { resolveMapTheme } = await import('../src/game/map/mapThemes.js');
+
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const lobbyCss = fs.readFileSync(path.join(rootDir, 'styles', 'hud', 'lobbyMaps.css'), 'utf8');
+  const loadingCss = fs.readFileSync(path.join(rootDir, 'styles', 'loading.css'), 'utf8');
+  assert.match(lobbyCss, /\.lobby-map-card-thumb/, 'lobbyMaps.css must style .lobby-map-card-thumb');
+  assert.match(lobbyCss, /\.lobby-map-card-canvas/, 'lobbyMaps.css must style .lobby-map-card-canvas');
+  assert.match(loadingCss, /\.boot-match-meta/, 'loading.css must style .boot-match-meta');
+  assert.match(loadingCss, /\.boot-map-name/, 'loading.css must style .boot-map-name');
+  assert.match(loadingCss, /\.boot-map-theme/, 'loading.css must style .boot-map-theme');
+
+  const prevDoc = globalThis.document;
+  const cardCanvasDrawCounts = [];
+  const makeMock2dCtx = () => {
+    let strokes = 0;
+    let arcs = 0;
+    let rects = 0;
+    return {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: '',
+      lineJoin: '',
+      globalAlpha: 1,
+      save() {},
+      restore() {},
+      setLineDash() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {
+        arcs++;
+      },
+      fill() {},
+      stroke() {
+        strokes++;
+      },
+      fillRect() {
+        rects++;
+      },
+      strokeRect() {
+        rects++;
+      },
+      getCounts: () => ({ strokes, arcs, rects }),
+    };
+  };
+
+  const makeEl = (tag) => {
+    const el = {
+      tagName: String(tag || 'div').toUpperCase(),
+      id: '',
+      className: '',
+      type: '',
+      textContent: '',
+      hidden: false,
+      width: 0,
+      height: 0,
+      dataset: {},
+      attributes: {},
+      children: [],
+      style: {
+        props: new Map(),
+        setProperty(k, v) {
+          this.props.set(k, v);
+        },
+        removeProperty(k) {
+          this.props.delete(k);
+        },
+      },
+      classList: {
+        _set: new Set(),
+        add(...names) {
+          for (const n of names) this._set.add(n);
+        },
+        remove(...names) {
+          for (const n of names) this._set.delete(n);
+        },
+        contains(n) {
+          return this._set.has(n);
+        },
+      },
+      setAttribute(k, v) {
+        this.attributes[k] = String(v);
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      appendChild(child) {
+        this.children.push(child);
+        return child;
+      },
+      insertBefore(child, ref) {
+        const idx = this.children.indexOf(ref);
+        if (idx >= 0) this.children.splice(idx, 0, child);
+        else this.children.push(child);
+        return child;
+      },
+      replaceChildren() {
+        this.children.length = 0;
+      },
+      querySelector(sel) {
+        const match = (node) => {
+          if (sel.startsWith('#')) return node.id === sel.slice(1);
+          if (sel.startsWith('.'))
+            return String(node.className || '')
+              .split(/\s+/)
+              .includes(sel.slice(1));
+          return false;
+        };
+        const walk = (node) => {
+          for (const c of node.children || []) {
+            if (match(c)) return c;
+            const found = walk(c);
+            if (found) return found;
+          }
+          return null;
+        };
+        return walk(el);
+      },
+      querySelectorAll() {
+        return [];
+      },
+    };
+    if (el.tagName === 'CANVAS') {
+      const ctx = makeMock2dCtx();
+      cardCanvasDrawCounts.push(ctx);
+      el.getContext = () => ctx;
+    }
+    return el;
+  };
+
+  const bootRoot = makeEl('section');
+  bootRoot.id = 'boot-splash';
+  const bootCenter = makeEl('main');
+  bootCenter.className = 'boot-center';
+  const bootProgress = makeEl('div');
+  bootProgress.className = 'boot-progress-panel';
+  bootCenter.appendChild(bootProgress);
+  bootRoot.appendChild(bootCenter);
+
+  const byId = new Map([['boot-splash', bootRoot]]);
+  globalThis.document = {
+    createElement: (tag) => makeEl(tag),
+    getElementById: (id) => byId.get(id) || null,
+    querySelectorAll: () => [],
+    body: makeEl('body'),
+  };
+
+  try {
+    // 1. Test Lobby Map Cards (_renderMapCards) + previewOnly cache
+    const cardsHost = makeEl('div');
+    const mockLobbySelf = {
+      lobbyMapCards: cardsHost,
+      lobbyState: {
+        category: '2',
+        mapId: 'rustbasin',
+        slots: [
+          { colorIndex: 0, faction: 'ironbloom', allianceTeam: 1, isHuman: true },
+          { colorIndex: 1, faction: 'glassbone', allianceTeam: 2, isHuman: false },
+        ],
+      },
+      _previewMapCache: new Map(),
+      _getCachedPreviewMap: DialogsController.prototype._getCachedPreviewMap,
+      _renderMapPreview: () => {},
+      _renderSummaryPill: () => {},
+      _notifyMpHostConfig: () => {},
+      onUiClick: () => {},
+    };
+
+    const twoPlayerMaps = MAP_CATALOG.filter((m) => m.players === 2);
+    DialogsController.prototype._renderMapCards.call(mockLobbySelf);
+    assert.equal(cardsHost.children.length, twoPlayerMaps.length);
+    assert.equal(mockLobbySelf._previewMapCache.size, twoPlayerMaps.length);
+
+    for (const mapMeta of twoPlayerMaps) {
+      const cached = mockLobbySelf._previewMapCache.get(`map:${mapMeta.id}`);
+      assert.ok(cached?.worldGraph, `Cached preview for ${mapMeta.id} must have worldGraph`);
+      assert.equal(cached.sceneSites.length, 0, `Cached preview for ${mapMeta.id} must use previewOnly: true`);
+    }
+    assert.ok(
+      cardCanvasDrawCounts.length >= twoPlayerMaps.length &&
+        cardCanvasDrawCounts.every((c) => {
+          const counts = c.getCounts();
+          return counts.strokes > 0 && counts.arcs >= 2 && counts.rects > 0;
+        }),
+      'Every lobby map card canvas must render worldGraph road links, player bases, and districts'
+    );
+
+    // Re-rendering cards reuses cached previewOnly entries without growing cache
+    DialogsController.prototype._renderMapCards.call(mockLobbySelf);
+    assert.equal(mockLobbySelf._previewMapCache.size, twoPlayerMaps.length);
+
+    // 2. Test BootSplashController: crisp pre-match boot vs active match theme + link-by-link progression
+    const splash = new BootSplashController({ minDisplayMs: 0, fadeDurationMs: 0 });
+    assert.equal(splash.getWorldGraphState().active, false);
+    assert.equal(splash.matchMetaEl?.hidden, true, 'Initial pre-match boot splash must hide match meta banner');
+    assert.equal(
+      splash.drawWorldGraphOverlay(makeMock2dCtx(), 800, 600),
+      null,
+      'Pre-match boot splash must draw zero worldGraph overlay when no map graph is active'
+    );
+
+    const rustPreview = mockLobbySelf._previewMapCache.get('map:rustbasin');
+    const rustTheme = resolveMapTheme('rustbasin', 'wasteland');
+    splash.setMatchContext({
+      mapId: 'rustbasin',
+      mapName: 'Rustbasin Gulch',
+      mapTheme: rustTheme,
+      worldGraph: rustPreview,
+      linkProgress: 0,
+    });
+
+    assert.equal(splash.matchMetaEl?.hidden, false);
+    assert.equal(splash.mapNameEl?.textContent, 'RUSTBASIN GULCH');
+    assert.ok(
+      splash.mapThemeEl?.textContent?.includes(rustTheme.brief),
+      'Loading screen must display active MapTheme theme line'
+    );
+
+    const state0 = splash.getWorldGraphState();
+    assert.equal(state0.active, true);
+    assert.ok(state0.totalLinks >= 2 && state0.bases >= 2);
+
+    const bootCtx0 = makeMock2dCtx();
+    const res0 = splash.drawWorldGraphOverlay(bootCtx0, 800, 600);
+    assert.equal(res0?.drawnLinks, 0, 'linkProgress=0 must draw 0 road links initially');
+
+    splash.setRoadProgress(0.5);
+    const bootCtxHalf = makeMock2dCtx();
+    const resHalf = splash.drawWorldGraphOverlay(bootCtxHalf, 800, 600);
+    assert.ok(
+      resHalf && resHalf.drawnLinks > 0 && resHalf.drawnLinks <= state0.totalLinks,
+      'linkProgress=0.5 must progressively draw intermediate road links'
+    );
+
+    splash.setRoadProgress(1);
+    const bootCtxFull = makeMock2dCtx();
+    const resFull = splash.drawWorldGraphOverlay(bootCtxFull, 800, 600);
+    assert.equal(resFull?.drawnLinks, state0.totalLinks, 'linkProgress=1 must draw all filtered road links');
+
+    splash.clearMatchContext();
+    assert.equal(splash.getWorldGraphState().active, false);
+    assert.equal(splash.matchMetaEl?.hidden, true);
+    splash.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

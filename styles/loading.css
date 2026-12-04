@@ -283,6 +283,60 @@ body.in-lobby #app > *:not(#game-canvas) {
 .boot-faction-chip[data-faction="aurelia"]   { --chip-accent: #f2c144; }
 .boot-faction-chip[data-faction="rustborn"]  { --chip-accent: #d96326; }
 
+/* Active Match Name & MapTheme Banner (hidden on initial pre-match boot splash) */
+.boot-match-meta {
+  width: min(620px, 88vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 18px 11px;
+  background: linear-gradient(180deg, rgba(10, 17, 28, 0.88) 0%, rgba(6, 10, 17, 0.92) 100%);
+  border: 1px solid rgba(124, 178, 218, 0.26);
+  border-left: 3px solid var(--boot-theme-accent, #2cf6ff);
+  border-right: 3px solid var(--boot-theme-accent, #2cf6ff);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+}
+
+.boot-match-meta[hidden] {
+  display: none !important;
+}
+
+.boot-match-kicker {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: var(--boot-theme-accent, #2cf6ff);
+  text-transform: uppercase;
+}
+
+.boot-map-name {
+  font-family: var(--font-display, "DIN Alternate", "Bahnschrift", system-ui, sans-serif);
+  font-size: clamp(20px, 2.8vw, 28px);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f4f9ff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.78);
+}
+
+.boot-map-theme {
+  margin: 0;
+  font-family: var(--font-ui, "Avenir Next", "Segoe UI", system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: #bfd3e8;
+  max-width: 540px;
+}
+
+.boot-splash.has-match-context .boot-faction-strip {
+  display: none;
+}
+
 /* Progress & Telemetry Module */
 .boot-progress-panel {
   width: min(620px, 88vw);

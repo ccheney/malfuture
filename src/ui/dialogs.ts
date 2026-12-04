@@ -22,6 +22,7 @@ import {
 import { getTeamColor } from '../assets/palette.js';
 import { generateMap, BIOME } from '../game/mapGen.js';
 import { MAP_SIZE } from '../engine/math.js';
+import { drawWorldGraphDiagram, resolveThemeAccentColor } from './worldGraphDiagram.js';
 import { EMBLEM_SVGS } from './hud.js';
 import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { attachFallbackTooltip } from './popoverHelpers.js';
@@ -610,6 +611,7 @@ export class DialogsController {
   _lastSettings: DialogsSettingsState;
   _previewCacheKey: string | null;
   _previewMap: GeneratedMapPreview | null;
+  _previewMapCache: Map<string, GeneratedMapPreview>;
   _previewOffscreen: HTMLCanvasElement | null;
   _previewDebounceTimer: ReturnType<typeof setTimeout> | null;
   _autosaveSummary: AutosaveSummary | null;
@@ -905,6 +907,7 @@ export class DialogsController {
     this._lastSettings = {};
     this._previewCacheKey = null;
     this._previewMap = null;
+    this._previewMapCache = new Map();
     this._previewOffscreen = null;
     this._previewDebounceTimer = null;
     this._autosaveSummary = null;
@@ -2274,11 +2277,63 @@ export class DialogsController {
     }
   }
 
+  _getCachedPreviewMap(
+    mapId: string,
+    procOpts?: {
+      players: number;
+      theme: string;
+      resources: string;
+      urbanDensity: string;
+      waterLevel: string;
+      seed: number;
+    }
+  ): GeneratedMapPreview {
+    const isProc = mapId === 'procedural' && Boolean(procOpts);
+    const cacheKey =
+      isProc && procOpts
+        ? `proc:${procOpts.players}:${procOpts.theme}:${procOpts.resources}:${procOpts.urbanDensity}:${procOpts.waterLevel}:${procOpts.seed}`
+        : `map:${mapId}`;
+    const hit = this._previewMapCache.get(cacheKey);
+    if (hit) return hit;
+
+    const previewMap =
+      isProc && procOpts
+        ? generateMap('procedural', procOpts.seed, {
+            players: procOpts.players,
+            theme: procOpts.theme,
+            resources: procOpts.resources,
+            urbanDensity: procOpts.urbanDensity,
+            waterLevel: procOpts.waterLevel,
+            seed: procOpts.seed,
+            previewOnly: true,
+          })
+        : generateMap(mapId, undefined, { previewOnly: true });
+
+    if (isProc) {
+      let procCount = 0;
+      let firstProcKey: string | null = null;
+      for (const k of this._previewMapCache.keys()) {
+        if (k.startsWith('proc:')) {
+          if (firstProcKey === null) firstProcKey = k;
+          procCount++;
+        }
+      }
+      if (procCount >= 8 && firstProcKey) {
+        this._previewMapCache.delete(firstProcKey);
+      }
+    }
+    this._previewMapCache.set(cacheKey, previewMap);
+    return previewMap;
+  }
+
   _renderMapCards(): void {
     if (!this.lobbyMapCards || this.lobbyState.category === 'procedural') return;
     const targetPlayers = Number(this.lobbyState.category) || 2;
     const maps = MAP_CATALOG.filter((m) => m.players === targetPlayers);
     this.lobbyMapCards.replaceChildren();
+
+    const activeSlots = this.lobbyState.slots.slice(0, targetPlayers);
+    const baseColors = activeSlots.map((s) => getTeamColor(s.colorIndex).primaryHex);
 
     for (const m of maps) {
       const selected = m.id === this.lobbyState.mapId;
@@ -2288,15 +2343,47 @@ export class DialogsController {
       btn.dataset.mapId = m.id;
       btn.setAttribute('aria-pressed', String(selected));
 
-      const themeLabel = THEME_LABELS[m.theme] || m.theme;
-      btn.innerHTML = `
-        <div class="lobby-map-card-top">
-          <strong class="lobby-map-card-name">${m.name}</strong>
-          <div class="lobby-map-card-badges">
-            <span class="lobby-map-theme-chip theme-${m.theme}">${themeLabel}</span>
-          </div>
-        </div>
-      `;
+      const thumb = document.createElement('div');
+      thumb.className = 'lobby-map-card-thumb';
+      thumb.setAttribute('aria-hidden', 'true');
+      const miniCanvas = document.createElement('canvas');
+      miniCanvas.className = 'lobby-map-card-canvas';
+      miniCanvas.width = 76;
+      miniCanvas.height = 76;
+      miniCanvas.setAttribute('aria-hidden', 'true');
+      thumb.appendChild(miniCanvas);
+
+      const previewMap = this._getCachedPreviewMap(m.id);
+      const miniCtx = miniCanvas.getContext?.('2d');
+      if (miniCtx) {
+        drawWorldGraphDiagram(miniCtx, previewMap, {
+          width: miniCanvas.width,
+          height: miniCanvas.height,
+          drawBackdrop: true,
+          compact: true,
+          accentColor: resolveThemeAccentColor(previewMap.mapTheme || m.theme),
+          baseColors,
+        });
+      }
+
+      const top = document.createElement('div');
+      top.className = 'lobby-map-card-top';
+      const nameEl = document.createElement('strong');
+      nameEl.className = 'lobby-map-card-name';
+      nameEl.textContent = m.name;
+
+      const badges = document.createElement('div');
+      badges.className = 'lobby-map-card-badges';
+      const chip = document.createElement('span');
+      chip.className = `lobby-map-theme-chip theme-${m.theme}`;
+      chip.textContent = THEME_LABELS[m.theme] || m.theme;
+      badges.appendChild(chip);
+
+      top.appendChild(nameEl);
+      top.appendChild(badges);
+      btn.appendChild(thumb);
+      btn.appendChild(top);
+
       btn.addEventListener('click', () => {
         this.lobbyState.mapId = m.id;
         this.lobbyState.procedural.enabled = false;
@@ -2983,16 +3070,15 @@ export class DialogsController {
 
     if (this._previewCacheKey !== cacheKey || !this._previewMap) {
       const previewMap = isProc
-        ? generateMap('procedural', seed, {
+        ? this._getCachedPreviewMap('procedural', {
             players: playerCount,
             theme,
             resources,
             urbanDensity,
             waterLevel,
             seed,
-            previewOnly: true,
           })
-        : generateMap(mapMeta.id, undefined, { previewOnly: true });
+        : this._getCachedPreviewMap(mapMeta.id);
       this._previewMap = previewMap;
       this._previewCacheKey = cacheKey;
       this._bakePreviewTerrain(previewMap, theme);
