@@ -249,6 +249,9 @@
           <button type="button" class="comic-btn strip-btn replay-speed-btn" data-replay-speed="2" aria-pressed="false">2×</button>
           <button type="button" class="comic-btn strip-btn replay-speed-btn" data-replay-speed="4" aria-pressed="false">4×</button>
         </div>
+        <select id="replay-pov-select" class="lobby-select" aria-label="Replay Fog-of-War Perspective" title="Switch Fog-of-War Perspective" style="height:24px;padding:0 8px;font-size:10.5px;">
+          <option value="observer">OBSERVER (ALL MAP)</option>
+        </select>
         <button type="button" id="btn-replay-exit" class="comic-btn strip-btn danger-btn">EXIT</button>
       </div>
 
@@ -869,7 +872,7 @@
               <div><dt>F1–F4 / Ctrl+F1–F4</dt><dd>Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark</dd></div>
               <div><dt>. / ,</dt><dd>Cycle idle workers / Cycle idle combat units</dd></div>
               <div><dt>G / Z / U / X / V / C</dt><dd>Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst</dd></div>
-              <div><dt>I / T / H / Esc</dt><dd>Harvester / Tech Tree / Home Yard / Cancel (Fullscreen Key Lock)</dd></div>
+              <div><dt>I / T / H / Esc</dt><dd>Harvester / Tech Tree / Home Yard / Cancel (Hold Esc to exit fullscreen)</dd></div>
               <div><dt>V (Voice ON) / MIC</dt><dd>Push-to-talk local Voice Commander</dd></div>
               <div><dt>Space / P / B / M / N / O / F</dt><dd>Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug</dd></div>
             </dl>
@@ -934,6 +937,7 @@
         </div>
 
         <div id="tech-inspector" class="tech-inspector" aria-live="polite"></div>
+        <aside id="tech-node-tooltip" class="comic-panel build-info-card" popover="hint" role="tooltip" aria-hidden="true"></aside>
 
         <form method="dialog" class="dialog-actions">
           <button type="submit" value="close" class="comic-btn dialog-btn primary">RETURN TO COMMAND</button>
@@ -993,16 +997,20 @@
             </div>
             <h2 style="margin-top:8px;">CONTROLS, VOICE &amp; PLATFORM AI</h2>
             <div class="setting-switch-row">
-              <label for="set-native-rts" class="switch-label">NATIVE RTS CONTROLS (LOCK KEYS)</label>
+              <label for="set-native-rts" class="switch-label">NATIVE RTS CONTROLS (LOCK KEYS)<br><span style="font-size:10px;font-weight:500;color:#8fa3bc;">Hold Esc to exit fullscreen when key lock is active</span></label>
               <input type="checkbox" switch id="set-native-rts" class="pf-switch" checked>
             </div>
             <div class="setting-switch-row">
-              <label for="set-wake-lock" class="switch-label">PREVENT SCREEN SLEEP</label>
+              <label for="set-wake-lock" class="switch-label">PREVENT SCREEN SLEEP <span id="set-wake-lock-note" style="font-size:10px;font-weight:500;color:#8fa3bc;" hidden>· Unsupported in this browser</span></label>
               <input type="checkbox" switch id="set-wake-lock" class="pf-switch" checked>
             </div>
             <div class="setting-switch-row">
               <label for="set-voice-cmd" class="switch-label">LOCAL VOICE COMMANDS (HOLD V)</label>
               <input type="checkbox" switch id="set-voice-cmd" class="pf-switch">
+            </div>
+            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
+              <button type="button" id="btn-install-voice-pack" class="comic-btn strip-btn">INSTALL VOICE PACK</button>
+              <span id="voice-pack-status" class="setting-val" style="font-size:10px;">CHECKING…</span>
             </div>
             <div class="setting-switch-row">
               <label for="set-webmcp" class="switch-label">WEBMCP CO-PILOT TOOLS</label>
@@ -1045,8 +1053,15 @@
               <input type="checkbox" switch id="set-raytracing" class="pf-switch" checked>
             </div>
             <div class="setting-switch-row">
+              <label for="set-cursor-light" class="switch-label">CURSOR RAY-TRACED GLOW</label>
+              <input type="checkbox" switch id="set-cursor-light" class="pf-switch" checked>
+            </div>
+            <div class="setting-switch-row">
               <label for="set-hdr" class="switch-label">TRUE HDR &amp; P3 DISPLAY</label>
-              <input type="checkbox" switch id="set-hdr" class="pf-switch" checked>
+              <div style="display:inline-flex;align-items:center;gap:8px;">
+                <span id="set-hdr-status" class="setting-val" style="font-size:10px;">CHECKING…</span>
+                <input type="checkbox" switch id="set-hdr" class="pf-switch" checked>
+              </div>
             </div>
             <div class="setting-switch-row">
               <label for="set-live-signage" class="switch-label">LIVE CYBERPUNK SIGNAGE</label>
@@ -1143,6 +1158,7 @@
         <div class="settings-grid">
           <section class="help-block settings-block">
             <h2>SAVE SLOTS (SLOT-1 TO SLOT-5)</h2>
+            <input type="text" id="save-slot-name-input" class="lobby-seed-input" maxlength="40" autocomplete="off" placeholder="Optional custom save label (e.g. Bridge Push)..." style="width:100%;margin-bottom:6px;">
             <div id="save-slots-list" style="display:flex;flex-direction:column;gap:7px;"></div>
           </section>
 
@@ -1153,6 +1169,7 @@
               <button type="button" id="btn-replay-import" class="comic-btn strip-btn">Import .malfreplay</button>
               <input type="file" id="replay-file-input" accept=".malfreplay,.gz,.json,application/gzip,application/json" hidden>
             </div>
+            <div id="saves-replay-drop-hint" style="font-size:10px;color:#8fa3bc;margin-top:4px;">Drag &amp; drop a <code>.malfreplay</code> file onto this window to import &amp; play.</div>
             <div class="setting-switch-row" style="margin-top:4px;">
               <span class="switch-label">PLAYBACK SPEED</span>
               <div id="saves-replay-speed-group" class="quality-group" role="group" aria-label="Replay Playback Speed">

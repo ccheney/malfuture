@@ -3,7 +3,8 @@
  * neon GI & bilateral denoiser, and final cel-ink Sobel composite pass.
  */
 
-import type { RendererContext } from './programsAndBuffers.js';
+import { clamp } from '../math.js';
+import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
 export const postProcessMethods = {
   _drawBloomPass(this: RendererContext): void {
@@ -53,7 +54,7 @@ export const postProcessMethods = {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
 
-  _drawRayTracePass(this: RendererContext, time: number): void {
+  _drawRayTracePass(this: RendererContext, time: number, camera?: CameraLike | null): void {
     const gl = this.gl;
     const rt = this.rtgi;
     const gb = this.gbuffer;
@@ -89,6 +90,44 @@ export const postProcessMethods = {
     if (giU.uWeatherNight) gl.uniform1f(giU.uWeatherNight, this._envUniforms.night);
     if (giU.uWeatherWetness) gl.uniform1f(giU.uWeatherWetness, this._envUniforms.wetness);
     if (giU.uWeatherSnow) gl.uniform1f(giU.uWeatherSnow, this._envUniforms.snow);
+    if (giU.uHdrEnabled) gl.uniform1f(giU.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+
+    let cUvX = 0.5;
+    let cUvY = 0.5;
+    let cViewDepth = 0.0;
+    let cIntensity = 0.0;
+    const cl = this._cursorLight;
+    if (cl && cl.intensity > 0.005 && camera?.view && camera?.viewProj) {
+      const lx = cl.worldX;
+      const ly = (Number.isFinite(cl.worldY) ? cl.worldY : this.sampleTerrainHeight(cl.worldX, cl.worldZ)) + 3.2;
+      const lz = cl.worldZ;
+      const v = camera.view;
+      const vx = v[0] * lx + v[4] * ly + v[8] * lz + v[12];
+      const vy = v[1] * lx + v[5] * ly + v[9] * lz + v[13];
+      const vz = v[2] * lx + v[6] * ly + v[10] * lz + v[14];
+      cViewDepth = clamp(Math.hypot(vx, vy, vz) / 160.0, 0.0, 1.0);
+
+      const vp = camera.viewProj;
+      const cx = vp[0] * lx + vp[4] * ly + vp[8] * lz + vp[12];
+      const cy = vp[1] * lx + vp[5] * ly + vp[9] * lz + vp[13];
+      const cw = vp[3] * lx + vp[7] * ly + vp[11] * lz + vp[15];
+      if (cw > 0.001) {
+        const uvX = (cx / cw) * 0.5 + 0.5;
+        const uvY = (cy / cw) * 0.5 + 0.5;
+        if (uvX >= -0.5 && uvX <= 1.5 && uvY >= -0.5 && uvY <= 1.5) {
+          cUvX = uvX;
+          cUvY = uvY;
+          cIntensity = cl.intensity;
+        }
+      }
+    }
+    if (giU.uCursorLightScreen) {
+      gl.uniform4f(giU.uCursorLightScreen, cUvX, cUvY, cViewDepth, cIntensity);
+    }
+    if (giU.uCursorLightColor) {
+      const cBoost = 1.0 + (this._envUniforms?.night || 0) * 0.22 + (this._envUniforms?.wetness || 0) * 0.12;
+      gl.uniform3f(giU.uCursorLightColor, 0.42 * cBoost, 0.88 * cBoost, 1.0 * cBoost);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
     // Pass 2 & 3: Separable depth-aware bilateral denoiser (rt.texA -> rt.fboB -> rt.fboA)

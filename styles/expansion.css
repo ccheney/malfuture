@@ -846,14 +846,12 @@
 }
 
 .relic-vault-popover {
-  position: absolute;
-  top: 38px;
-  left: 0;
+  position: fixed;
   z-index: 45;
   width: 348px;
   max-width: min(360px, calc(100vw - 24px));
   padding: 9px 11px;
-  display: flex;
+  display: none;
   flex-direction: column;
   gap: 8px;
   background: linear-gradient(180deg, rgba(16, 24, 38, 0.97) 0%, rgba(8, 12, 20, 0.98) 100%);
@@ -861,6 +859,11 @@
   border-left: 3px solid var(--amber, #f5b93b);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.82), 0 0 18px rgba(245, 185, 59, 0.16);
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+}
+
+.relic-vault-popover:popover-open,
+.relic-vault-popover.is-open {
+  display: flex;
 }
 
 .relic-vault-popover[hidden] {

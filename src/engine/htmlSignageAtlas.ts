@@ -174,66 +174,109 @@ export function extractSignageStateFromSim(
   timeSec = 0
 ): SignageState {
   const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
+  const reentryActive = Boolean(
+    dVis?.skyTint === 'reentry' || dVis?.reentryActive || dVis?.warningReticle || dVis?.warning?.active
+  );
   const disasterReentry = clamp(
-    envUniforms?.disasterReentry ??
-      (dVis?.skyTint === 'reentry' || dVis?.reentryActive || dVis?.warning?.active
-        ? (dVis.reentryIntensity ?? 0.9)
-        : 0),
+    envUniforms?.disasterReentry ?? (reentryActive ? (dVis?.reentryIntensity ?? dVis?.skyTintIntensity ?? 0.9) : 0),
     0,
     1.5
   );
+  const ionActive = Boolean(dVis?.ionStormActive || dVis?.skyTint === 'ion');
   const ionStorm = clamp(
-    envUniforms?.ionStorm ?? (dVis?.ionStormActive || dVis?.skyTint === 'ion' ? (dVis.ionIntensity ?? 0.9) : 0),
+    envUniforms?.ionStorm ?? (ionActive ? (dVis?.ionIntensity ?? dVis?.skyTintIntensity ?? 0.9) : 0),
     0,
     1.5
   );
   const acidSurge = clamp(envUniforms?.acidLevelOffset ?? dVis?.acidLevelOffset ?? 0, 0, 2);
 
-  // Market exchange rate (Vitrix -> Alloy)
-  const market = sim?.tradeMarket || sim?.market || null;
+  // Market exchange rate (Vitrix -> Alloy); never read sim.tradeMarket when it's a method
+  const market =
+    typeof sim?.tradeMarket === 'object' && sim.tradeMarket !== null
+      ? sim.tradeMarket
+      : typeof sim?.market === 'object' && sim.market !== null
+        ? sim.market
+        : null;
+  const stratMarketPrice = sim?.strategy?.marketPrice;
+  const stratMarketDemand = sim?.strategy?.marketDemand;
   const marketRate: number = Number.isFinite(market?.vitrixToAlloyRate)
     ? market.vitrixToAlloyRate
     : Number.isFinite(market?.rate)
       ? market.rate
-      : 1.0 + Math.sin((timeSec || 0) * 0.25) * 0.14;
-  const marketTrend: number = Number.isFinite(market?.trend) ? market.trend : Math.cos((timeSec || 0) * 0.25);
+      : Number.isFinite(stratMarketPrice)
+        ? stratMarketPrice / 100
+        : 1.0 + Math.sin((timeSec || 0) * 0.25) * 0.14;
+  const marketTrend: number = Number.isFinite(market?.trend)
+    ? market.trend
+    : Number.isFinite(stratMarketDemand)
+      ? stratMarketDemand
+      : Math.cos((timeSec || 0) * 0.25);
 
-  // Active bounties
+  // Active bounties (supports array or Record<teamId, { total, contributors }>)
   const rawBounties = sim?.bounties || sim?.strategy?.bounties || [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let topBounty: any = null;
+  let topBountyAmt = 0;
   if (Array.isArray(rawBounties)) {
     for (let i = 0; i < rawBounties.length; i++) {
       const b = rawBounties[i];
-      if (b && (b.active === undefined || b.active) && (b.reward ?? 0) > 0) {
-        if (!topBounty || (b.reward ?? 0) > (topBounty.reward ?? 0)) {
+      const amt = Number(b?.total ?? b?.reward ?? 0);
+      if (b && (b.active === undefined || b.active) && amt > 0) {
+        if (!topBounty || amt > topBountyAmt) {
           topBounty = b;
+          topBountyAmt = amt;
         }
       }
     }
   } else if (rawBounties && typeof rawBounties === 'object') {
-    for (const b of Object.values(rawBounties) as Array<{ reward?: number } | null | undefined>) {
-      if (b && (b.reward ?? 0) > 0) {
-        topBounty = b;
-        break;
+    for (const [key, rawVal] of Object.entries(rawBounties)) {
+      if (rawVal == null) continue;
+      const b =
+        typeof rawVal === 'number'
+          ? { total: rawVal }
+          : (rawVal as {
+              total?: number;
+              reward?: number;
+              active?: boolean;
+              targetTeam?: number;
+              targetFaction?: string;
+              faction?: string;
+            });
+      const amt = Number(b.total ?? b.reward ?? 0);
+      if ((b.active === undefined || b.active) && amt > 0 && (!topBounty || amt > topBountyAmt)) {
+        const parsedTeam = Number(key);
+        topBounty = {
+          ...b,
+          targetTeam: b.targetTeam ?? (Number.isFinite(parsedTeam) ? parsedTeam : undefined),
+        };
+        topBountyAmt = amt;
       }
     }
   }
 
-  // Maglev train status
-  const train = sim?.worldMechanics?.train || sim?.maglevTrain || null;
+  // Maglev train status (check sim.worldMechanics.maglev.train first)
+  const maglev = sim?.worldMechanics?.maglev || null;
+  const train = maglev?.train || sim?.worldMechanics?.train || sim?.maglevTrain || null;
   let trainStatus = 'ONLINE';
   let trainEtaSec = 12;
   if (train) {
-    if (train.derailed) {
+    if (train.derailed || train.state === 'derailed') {
       trainStatus = 'DERAILED';
-      trainEtaSec = 0;
-    } else if (train.stopped || train.docked) {
+      trainEtaSec = Math.max(0, Math.round(train.derailTimer ?? 0));
+    } else if (train.stopped || train.docked || train.state === 'boarding') {
       trainStatus = 'BOARDING';
       trainEtaSec = Math.max(0, Math.round(train.waitTimer ?? 4));
     } else {
       trainStatus = 'EXPRESS';
-      trainEtaSec = Math.max(1, Math.round(train.eta ?? 14 - ((timeSec || 0) % 14)));
+      if (Number.isFinite(train.eta)) {
+        trainEtaSec = Math.max(1, Math.round(train.eta));
+      } else if (Number.isFinite(train.segIdx) && Number.isFinite(train.segT)) {
+        const segRem = 1.0 - clamp(Number(train.segT), 0, 1);
+        const speed = Math.max(1, Number(train.speed) || 10);
+        trainEtaSec = Math.max(1, Math.round((segRem * 64) / speed));
+      } else {
+        trainEtaSec = Math.max(1, Math.round(14 - ((timeSec || 0) % 14)));
+      }
     }
   }
 
@@ -255,7 +298,7 @@ export function extractSignageStateFromSim(
       ? {
           targetFaction:
             topBounty.targetFaction || topBounty.faction || teams[topBounty.targetTeam]?.faction || 'SYNDICATE',
-          reward: Math.round(topBounty.reward || 250),
+          reward: Math.round(topBountyAmt || 250),
         }
       : null,
     trainStatus,
@@ -292,6 +335,20 @@ function injectAtlasStylesOnce(): void {
       justify-content: space-between;
       overflow: hidden;
       box-shadow: inset 0 0 26px rgba(46, 238, 255, 0.22);
+      animation: sg-neon-flicker 4.2s ease-in-out infinite;
+    }
+    #world-signage-atlas .sg-tile::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.04) 0px,
+        rgba(255, 255, 255, 0.04) 2px,
+        transparent 2px,
+        transparent 12px
+      );
     }
     #world-signage-atlas .sg-tile.is-alert {
       border-color: #ff3850;
@@ -321,6 +378,30 @@ function injectAtlasStylesOnce(): void {
       color: #b7d2eb;
       letter-spacing: 0.08em;
     }
+    #world-signage-atlas .sg-wide .sg-sub,
+    #world-signage-atlas .sg-square .sg-sub {
+      padding-right: 126px;
+    }
+    #world-signage-atlas .sg-eq {
+      position: absolute;
+      right: 20px;
+      bottom: 18px;
+      height: 34px;
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      pointer-events: none;
+    }
+    #world-signage-atlas .sg-eq-bar {
+      width: 10px;
+      height: 100%;
+      transform-origin: bottom center;
+      background: var(--sg-border, #2eeeff);
+      animation: sg-eq-bounce 0.85s ease-in-out infinite alternate;
+    }
+    #world-signage-atlas .sg-eq-bar:nth-child(odd) {
+      background: var(--sg-accent, #ffd666);
+    }
     #world-signage-atlas .sg-tall .sg-title {
       writing-mode: vertical-rl;
       text-orientation: upright;
@@ -332,6 +413,24 @@ function injectAtlasStylesOnce(): void {
       font-size: 32px;
       white-space: nowrap;
       animation: sg-ticker-scroll 7s linear infinite;
+    }
+    @keyframes sg-neon-flicker {
+      0%, 92%, 100% {
+        box-shadow: inset 0 0 26px rgba(46, 238, 255, 0.22);
+        filter: brightness(1);
+      }
+      94% {
+        box-shadow: inset 0 0 14px rgba(46, 238, 255, 0.10);
+        filter: brightness(0.84);
+      }
+      96% {
+        box-shadow: inset 0 0 30px rgba(46, 238, 255, 0.30);
+        filter: brightness(1.08);
+      }
+    }
+    @keyframes sg-eq-bounce {
+      0% { transform: scaleY(0.24); }
+      100% { transform: scaleY(1.0); }
     }
     @keyframes sg-alert-pulse {
       from { filter: brightness(0.95); }
@@ -359,6 +458,8 @@ export class HtmlSignageAtlas {
   useHtmlInCanvas: boolean;
   updateIntervalMs: number;
   texture: WebGLTexture | null;
+  private _texWidth: number;
+  private _texHeight: number;
   private _state: SignageState;
   private _lastUploadMs: number;
   private _dirty: boolean;
@@ -385,6 +486,8 @@ export class HtmlSignageAtlas {
       wrapS: gl.CLAMP_TO_EDGE,
       wrapT: gl.CLAMP_TO_EDGE,
     });
+    this._texWidth = this.width;
+    this._texHeight = this.height;
 
     this._state = extractSignageStateFromSim(null, null, 0);
     this._lastUploadMs = -Infinity;
@@ -402,6 +505,30 @@ export class HtmlSignageAtlas {
     this._initBackend();
   }
 
+  private _getEffectiveDpr(): number {
+    const raw =
+      typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+        ? Math.max(1, window.devicePixelRatio)
+        : 1;
+    const maxTex =
+      this.gl?._caps?.maxTextureSize && this.gl._caps.maxTextureSize > 0 ? this.gl._caps.maxTextureSize : 8192;
+    return Math.min(raw, Math.max(1, maxTex / Math.max(1, this.width)));
+  }
+
+  private _ensureTextureSize(useDpr: boolean): void {
+    const gl = this.gl;
+    if (!gl || !this.texture || gl.isContextLost?.()) return;
+    const scale = useDpr ? this._getEffectiveDpr() : 1;
+    const targetW = Math.max(1, Math.round(this.width * scale));
+    const targetH = Math.max(1, Math.round(this.height * scale));
+    if (this._texWidth === targetW && this._texHeight === targetH) return;
+    this._texWidth = targetW;
+    this._texHeight = targetH;
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
   private _initBackend(): void {
     const canvas = this.canvas;
     if (canvas && isHtmlInCanvasSupported(this.gl, canvas)) {
@@ -416,7 +543,7 @@ export class HtmlSignageAtlas {
         root.setAttribute('drawable', '');
         root.setAttribute('aria-hidden', 'true');
 
-        this._tileEls = SIGNAGE_SLOTS.map((slot) => {
+        this._tileEls = SIGNAGE_SLOTS.map((slot, slotIdx) => {
           const el = document.createElement('div');
           el.className = `sg-tile sg-${slot.kind}`;
           el.dataset.slot = slot.id;
@@ -435,17 +562,34 @@ export class HtmlSignageAtlas {
           el.appendChild(kicker);
           el.appendChild(title);
           el.appendChild(sub);
+
+          if (slot.kind === 'wide' || slot.kind === 'square') {
+            const eq = document.createElement('div');
+            eq.className = 'sg-eq';
+            for (let b = 0; b < 8; b++) {
+              const bar = document.createElement('div');
+              bar.className = 'sg-eq-bar';
+              bar.style.animationDelay = `${-((slotIdx * 0.19 + b * 0.11) % 1.2).toFixed(2)}s`;
+              bar.style.animationDuration = `${(0.55 + ((b * 3 + slotIdx) % 5) * 0.12).toFixed(2)}s`;
+              eq.appendChild(bar);
+            }
+            el.appendChild(eq);
+          }
+
           root.appendChild(el);
           return { el, kicker, title, sub };
         });
 
         canvas.appendChild(root);
         this._atlasEl = root;
+        this.useHtmlInCanvas = true;
+        this._ensureTextureSize(true);
 
         this._boundOnPaint = () => {
           this._paintPending = false;
           if (!this.texture || !this._atlasEl || this.gl.isContextLost?.()) return;
           try {
+            this._ensureTextureSize(true);
             this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
             (this.gl as DrawableWebGL2Context).texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, 0, 0, this._atlasEl);
             this.gl.bindTexture(this.gl.TEXTURE_2D, null);
@@ -457,7 +601,6 @@ export class HtmlSignageAtlas {
           }
         };
         canvas.addEventListener('paint', this._boundOnPaint);
-        this.useHtmlInCanvas = true;
       } catch {
         this._teardownDomBackend();
       }
@@ -470,6 +613,7 @@ export class HtmlSignageAtlas {
 
   private _initFallbackCanvas(): void {
     this.useHtmlInCanvas = false;
+    this._ensureTextureSize(false);
     if (typeof document !== 'undefined') {
       const c = document.createElement('canvas');
       c.width = this.width;
@@ -496,18 +640,52 @@ export class HtmlSignageAtlas {
     this.useHtmlInCanvas = false;
   }
 
+  private _stateChanged(next: SignageState): boolean {
+    const prev = this._state;
+    if (
+      prev.disasterReentry !== next.disasterReentry ||
+      prev.ionStorm !== next.ionStorm ||
+      prev.acidSurge !== next.acidSurge ||
+      prev.weatherNight !== next.weatherNight ||
+      prev.weatherWetness !== next.weatherWetness ||
+      prev.marketRate !== next.marketRate ||
+      prev.marketTrend !== next.marketTrend ||
+      prev.trainStatus !== next.trainStatus ||
+      prev.trainEtaSec !== next.trainEtaSec ||
+      prev.dominantFaction !== next.dominantFaction
+    ) {
+      return true;
+    }
+    const prevB = prev.bounty;
+    const nextB = next.bounty;
+    if (Boolean(prevB) !== Boolean(nextB)) return true;
+    if (prevB && nextB && (prevB.targetFaction !== nextB.targetFaction || prevB.reward !== nextB.reward)) {
+      return true;
+    }
+    return false;
+  }
+
   setEnabled(enabled: boolean): void {
-    this.enabled = Boolean(enabled);
-    if (this.enabled) this._dirty = true;
+    const next = Boolean(enabled);
+    if (next && !this.enabled) {
+      this._dirty = true;
+    } else if (next) {
+      this._dirty = true;
+    }
+    this.enabled = next;
   }
 
   updateState(partialState: Partial<SignageState> = {}): void {
-    this._state = { ...this._state, ...partialState };
-    this._dirty = true;
+    const nextState: SignageState = { ...this._state, ...partialState };
+    if (this._stateChanged(nextState) || this._lastUploadMs < 0) {
+      this._dirty = true;
+    }
+    this._state = nextState;
   }
 
   /**
-   * Update signage state from sim & throttle GPU atlas repaint/upload to ~12.5 Hz.
+   * Update signage state from sim & throttle GPU atlas repaint/upload to ~12.5 Hz
+   * (updating promptly when `setEnabled(true)` or meaningful `updateState()` marks dirty).
    */
   update(
     sim: unknown,
@@ -518,13 +696,14 @@ export class HtmlSignageAtlas {
     if (!this.enabled) return;
 
     if (sim || envUniforms) {
-      this._state = extractSignageStateFromSim(sim, envUniforms, timeSec);
+      const nextState = extractSignageStateFromSim(sim, envUniforms, timeSec);
+      if (this._stateChanged(nextState)) {
+        this._dirty = true;
+      }
+      this._state = nextState;
     }
 
     if (!this._dirty && nowMs - this._lastUploadMs < this.updateIntervalMs) {
-      return;
-    }
-    if (nowMs - this._lastUploadMs < this.updateIntervalMs && this._lastUploadMs > 0) {
       return;
     }
 

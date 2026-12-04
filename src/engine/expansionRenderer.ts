@@ -50,6 +50,9 @@ export interface ExpansionRendererHost {
   ignoreFog?: boolean;
   width?: number;
   height?: number;
+  hdrActive?: boolean;
+  hdrColorSpace?: string;
+  hdrPeak?: number;
   gbuffer?: { rt1?: WebGLTexture | null } | null;
   _lightViewProj?: Float32Array;
   _envUniforms?: { snow?: number } | null;
@@ -819,14 +822,16 @@ export class ExpansionRenderer {
     }
 
     // 8. Maglev Waystations & Gliding Armored Train
-    const waystations = sim?.worldMechanics?.waystations || sim?.waystations || sim?.map?.waystations || [];
+    const maglev = sim?.worldMechanics?.maglev || null;
+    const waystations =
+      maglev?.waystations || sim?.worldMechanics?.waystations || sim?.waystations || sim?.map?.waystations || [];
     for (let i = 0; i < waystations.length; i++) {
       const ws = waystations[i];
       if (!ws) continue;
       const wx = ws.x ?? ws.wx ?? ((ws.tx ?? 0) + 0.5) * TILE_SIZE;
       const wz = ws.z ?? ws.wz ?? ((ws.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(wx, wz, 9.0) || !this._isExplored(sim, wx, wz)) continue;
-      const wy = ws.y ?? this._sampleHeight(sim, wx, wz);
+      const wy = typeof ws.y === 'number' && Number.isFinite(ws.y) ? ws.y : this._sampleHeight(sim, wx, wz);
       const owner = ws.owner ?? ws.team ?? -1;
       pushMesh('rail_waystation', wx, wy, wz, {
         yaw: ws.yaw ?? 0,
@@ -835,19 +840,22 @@ export class ExpansionRenderer {
       });
     }
 
-    const train = sim?.worldMechanics?.train || sim?.maglevTrain || null;
+    const train = maglev?.train || sim?.worldMechanics?.train || sim?.maglevTrain || null;
     if (train) {
+      const isDerailed = Boolean(train.derailed || train.state === 'derailed');
       const tx = lerp(train.prevX ?? train.x ?? 0, train.x ?? 0, alpha);
       const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
       if (inBounds(tx, tz, 12.0) && this._isVisible(sim, tx, tz)) {
-        const ty = (train.y ?? this._sampleHeight(sim, tx, tz)) + (train.derailed ? 0.05 : 0.35);
+        const ty =
+          (typeof train.y === 'number' && Number.isFinite(train.y) ? train.y : this._sampleHeight(sim, tx, tz)) +
+          (isDerailed ? 0.05 : 0.35);
         const yaw = train.yaw ?? 0;
-        const derailedRoll = train.derailed ? 0.28 : 0;
+        const derailedRoll = isDerailed ? 0.28 : 0;
         pushMesh('maglev_train', tx, ty, tz, {
           yaw,
           rz: derailedRoll,
           scale: 1.15,
-          emissiveBoost: train.derailed ? 0.35 : 1.35,
+          emissiveBoost: isDerailed ? 0.35 : 1.35,
           hitFlash: train.hitFlash || 0,
         });
         // Two articulated freight cars trailing smoothly along heading
@@ -856,12 +864,12 @@ export class ExpansionRenderer {
         for (let cIdx = 1; cIdx <= 2; cIdx++) {
           const cx = tx - fx * (cIdx * 4.4);
           const cz = tz - fz * (cIdx * 4.4);
-          const cy = this._sampleHeight(sim, cx, cz) + (train.derailed ? 0.05 : 0.35);
+          const cy = this._sampleHeight(sim, cx, cz) + (isDerailed ? 0.05 : 0.35);
           pushMesh('maglev_train', cx, cy, cz, {
             yaw,
             rz: derailedRoll * (cIdx % 2 === 0 ? -0.7 : 0.8),
             scale: [1.05, 0.94, 0.96],
-            emissiveBoost: train.derailed ? 0.25 : 1.15,
+            emissiveBoost: isDerailed ? 0.25 : 1.15,
           });
         }
       }
@@ -1903,7 +1911,9 @@ export class ExpansionRenderer {
     }
 
     // 4. Maglev Rail Spline & Train Lights
-    const route = sim?.worldMechanics?.maglevRoute || sim?.maglevRoute || sim?.map?.maglevRoute || [];
+    const maglevFx = sim?.worldMechanics?.maglev || null;
+    const route =
+      maglevFx?.waypoints || sim?.worldMechanics?.maglevRoute || sim?.maglevRoute || sim?.map?.maglevRoute || [];
     if (route.length >= 2) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const toWorld = (pt: any): [number, number] => {
@@ -1984,7 +1994,7 @@ export class ExpansionRenderer {
       }
     }
 
-    const train = sim?.worldMechanics?.train || sim?.maglevTrain || null;
+    const train = maglevFx?.train || sim?.worldMechanics?.train || sim?.maglevTrain || null;
     if (train && inBounds(train.x ?? 0, train.z ?? 0) && this._isVisible(sim, train.x ?? 0, train.z ?? 0)) {
       const tx = lerp(train.prevX ?? train.x ?? 0, train.x ?? 0, alpha);
       const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
@@ -1992,7 +2002,7 @@ export class ExpansionRenderer {
       const yaw = train.yaw ?? 0;
       const fx = Math.sin(yaw),
         fz = Math.cos(yaw);
-      if (!train.derailed) {
+      if (!train.derailed && train.state !== 'derailed') {
         this._pushGroundLine(
           tx + fx * 2.5,
           ty,
@@ -2191,7 +2201,7 @@ export class ExpansionRenderer {
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 
     gl.useProgram(prog);
     if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
@@ -2199,6 +2209,10 @@ export class ExpansionRenderer {
     if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
     if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
     if (u.uTime) gl.uniform1f(u.uTime, time);
+    const hdrActive = Boolean(this.renderer?.hdrActive);
+    const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
+    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
+    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
 
     if (this.renderer?.gbuffer?.rt1 && u.uDepthTex) {
       gl.activeTexture(gl.TEXTURE0);

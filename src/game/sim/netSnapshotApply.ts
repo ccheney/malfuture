@@ -17,6 +17,7 @@ import type {
   Simulation,
 } from '../simulation.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
+import { restoreWaypoints } from './commands.js';
 
 export const netSnapshotApplyMethods = {
   applyNetSnapshot(this: Simulation, snap: NetSnapshot): boolean {
@@ -125,6 +126,7 @@ export const netSnapshotApplyMethods = {
         const droneReserve = row[15] as number | undefined;
         const droneMax = row[16] as number | undefined;
         const selfRepairActive = Boolean(row[17]);
+        const waypoints = restoreWaypoints(row[18]);
 
         seenUnitIds.add(id);
         let u = existingById.get(id);
@@ -143,6 +145,7 @@ export const netSnapshotApplyMethods = {
           u.vetRank = vetRank;
           u.empTimer = empTimer;
           u.selfRepairActive = selfRepairActive;
+          u.waypoints = waypoints;
           if (droneReserve !== undefined) u.droneReserve = droneReserve;
           if (droneMax !== undefined) u.droneMax = droneMax;
           u._netX = x;
@@ -170,6 +173,7 @@ export const netSnapshotApplyMethods = {
             u.vetRank = vetRank;
             u.empTimer = empTimer;
             u.selfRepairActive = selfRepairActive;
+            u.waypoints = waypoints;
             if (droneReserve !== undefined) u.droneReserve = droneReserve;
             if (droneMax !== undefined) u.droneMax = droneMax;
             u._netX = x;

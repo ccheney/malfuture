@@ -279,6 +279,7 @@ export interface StrategySimLike extends Omit<SimulationLike, 'teams' | 'buildin
   isAllyTeam?: (a: number, b: number) => boolean;
   _getAlliance?: (team: number) => number;
   pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
+  _emitAudioEvent?: (ev: Record<string, unknown>) => void;
   pushAlert?: (kind: string, msg: string, x: number, z: number, team?: number) => void;
   pushAlertPing?: (kind: string, x: number, z: number, label: string, subkind?: string) => void;
   recalculateEconomy?: () => void;
@@ -751,6 +752,21 @@ export class StrategySystem {
   _emitAudio(kind: string, data: Record<string, unknown> = {}): void {
     if (typeof this.sim?.pushAudioEvent === 'function') {
       this.sim.pushAudioEvent(kind, data);
+    }
+    if (typeof this.sim?._emitAudioEvent === 'function') {
+      const teamIdx =
+        typeof data.team === 'number' ? data.team : typeof data.killerTeam === 'number' ? data.killerTeam : undefined;
+      const faction =
+        typeof data.faction === 'string' && data.faction
+          ? data.faction
+          : teamIdx !== undefined
+            ? this.sim?.teams?.[teamIdx]?.faction
+            : undefined;
+      this.sim._emitAudioEvent({
+        kind,
+        ...(faction ? { faction } : {}),
+        ...data,
+      });
     }
   }
 
@@ -1742,7 +1758,15 @@ export class StrategySystem {
       }
     }
 
-    this._emitAudio('diplomacy_changed', { team, targetTeam, stance: normStance });
+    const faction = this.sim?.teams?.[team]?.faction;
+    const targetFaction = this.sim?.teams?.[targetTeam]?.faction;
+    this._emitAudio('diplomacy_changed', {
+      team,
+      targetTeam,
+      stance: normStance,
+      ...(faction ? { faction } : {}),
+      ...(targetFaction ? { targetFaction } : {}),
+    });
     return { ok: true, team, targetTeam, stance: normStance, cooldown: entry.cooldown };
   }
 
@@ -1767,7 +1791,15 @@ export class StrategySystem {
     this.bounties[targetTeam].total += amt;
     this.bounties[targetTeam].contributors[team] = (this.bounties[targetTeam].contributors[team] || 0) + amt;
 
-    this._emitAudio('bounty_posted', { team, targetTeam, amount: amt });
+    const faction = this.sim?.teams?.[team]?.faction;
+    const targetFaction = this.sim?.teams?.[targetTeam]?.faction;
+    this._emitAudio('bounty_posted', {
+      team,
+      targetTeam,
+      amount: amt,
+      ...(faction ? { faction } : {}),
+      ...(targetFaction ? { targetFaction } : {}),
+    });
     this.sim?.pushAlert?.(
       'bounty',
       `BOUNTY $${amt} ON TEAM ${targetTeam + 1}`,

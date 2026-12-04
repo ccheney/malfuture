@@ -13,6 +13,7 @@ const REPLAYS_DIR = 'replays';
 
 export interface SaveSlotMeta {
   slotId: string;
+  name?: string;
   occupied: boolean;
   savedAt: number | null;
   summary: Record<string, unknown> | null;
@@ -29,6 +30,7 @@ export interface ReplayMeta {
 }
 
 export interface SavePayloadLike {
+  name?: string;
   savedAt?: number;
   summary?: Record<string, unknown> | null;
   [key: string]: unknown;
@@ -194,6 +196,12 @@ export async function gunzipToString(bytes: Uint8Array | ArrayBufferLike): Promi
   return new TextDecoder().decode(plain);
 }
 
+export function sanitizeSlotName(rawName: unknown): string | undefined {
+  if (typeof rawName !== 'string') return undefined;
+  const trimmed = rawName.trim().slice(0, 64);
+  return trimmed || undefined;
+}
+
 export function buildSlotMeta(
   slotId: string,
   payload: SavePayloadLike | null | undefined,
@@ -202,8 +210,10 @@ export function buildSlotMeta(
   compressed: boolean
 ): SaveSlotMeta {
   const summary = payload?.summary && typeof payload.summary === 'object' ? { ...payload.summary } : null;
+  const name = sanitizeSlotName(payload?.name) ?? sanitizeSlotName(summary?.name);
   return {
     slotId,
+    ...(name ? { name } : {}),
     occupied: true,
     savedAt: typeof payload?.savedAt === 'number' && Number.isFinite(payload.savedAt) ? payload.savedAt : Date.now(),
     summary,
@@ -312,53 +322,96 @@ async function writeFileAtomic(
   await removeFileIfExists(dirHandle, tmpName).catch(() => {});
 }
 
-async function pruneOldAutoReplays(): Promise<number> {
-  try {
-    const replaysDir = await getSubDir(REPLAYS_DIR);
-    const candidates: Array<{ replayId: string; savedAt: number }> = [];
-    for await (const [name] of replaysDir.entries()) {
-      if (name.endsWith('.tmp') || name.endsWith('.tmp.gz')) {
-        await removeFileIfExists(replaysDir, name).catch(() => {});
-        continue;
-      }
-      if (name.startsWith('auto-') && name.endsWith('.meta.json')) {
-        const raw = await readFileBytes(replaysDir, name);
-        if (raw) {
-          try {
-            const meta = JSON.parse(new TextDecoder().decode(raw)) as { savedAt?: unknown };
-            candidates.push({
-              replayId: name.slice(0, -'.meta.json'.length),
-              savedAt: Number(meta?.savedAt) || 0,
-            });
-          } catch {
-            candidates.push({ replayId: name.slice(0, -'.meta.json'.length), savedAt: 0 });
-          }
-        }
-      }
-    }
-    candidates.sort((a, b) => a.savedAt - b.savedAt);
-    let removed = 0;
-    for (let i = 0; i < candidates.length && i < 3; i++) {
-      const id = candidates[i].replayId;
-      await removeFileIfExists(replaysDir, `${id}.malfreplay`).catch(() => {});
-      await removeFileIfExists(replaysDir, `${id}.meta.json`).catch(() => {});
-      removed++;
-    }
-    return removed;
-  } catch {
-    return 0;
-  }
+export function selectReplaysToPrune(
+  entries: ReadonlyArray<{ replayId: string; savedAt: number }>,
+  excludeReplayId?: string,
+  maxToRemove = 3
+): string[] {
+  const candidates = entries
+    .filter(
+      (entry) =>
+        entry &&
+        entry.replayId &&
+        entry.replayId !== excludeReplayId &&
+        (entry.replayId.startsWith('auto-') || entry.replayId.startsWith('replay-'))
+    )
+    .sort((a, b) => {
+      const aAuto = a.replayId.startsWith('auto-') ? 0 : 1;
+      const bAuto = b.replayId.startsWith('auto-') ? 0 : 1;
+      if (aAuto !== bAuto) return aAuto - bAuto;
+      return (Number(a.savedAt) || 0) - (Number(b.savedAt) || 0);
+    });
+  return candidates.slice(0, Math.max(0, maxToRemove)).map((c) => c.replayId);
 }
 
-async function cleanStaleTempFiles(dirHandle: OpfsDirectoryHandle): Promise<void> {
+async function cleanStaleTempFiles(dirHandle: OpfsDirectoryHandle): Promise<number> {
+  let removed = 0;
   try {
     for await (const [name] of dirHandle.entries()) {
       if (name.endsWith('.tmp.gz') || name.endsWith('.tmp')) {
-        await removeFileIfExists(dirHandle, name).catch(() => {});
+        if (await removeFileIfExists(dirHandle, name).catch(() => false)) {
+          removed++;
+        }
       }
     }
   } catch {
     // Ignore directory iteration failures
+  }
+  return removed;
+}
+
+async function pruneOldAutoReplays(excludeReplayId?: string): Promise<number> {
+  try {
+    const replaysDir = await getSubDir(REPLAYS_DIR);
+    let tmpRemoved = 0;
+    const byId = new Map<string, number>();
+
+    for await (const [name] of replaysDir.entries()) {
+      if (name.endsWith('.tmp') || name.endsWith('.tmp.gz')) {
+        if (await removeFileIfExists(replaysDir, name).catch(() => false)) {
+          tmpRemoved++;
+        }
+        continue;
+      }
+      if (name.endsWith('.meta.json')) {
+        const replayId = name.slice(0, -'.meta.json'.length);
+        if (replayId === excludeReplayId) continue;
+        if (!replayId.startsWith('auto-') && !replayId.startsWith('replay-')) continue;
+        const raw = await readFileBytes(replaysDir, name);
+        let savedAt = 0;
+        if (raw) {
+          try {
+            const meta = JSON.parse(new TextDecoder().decode(raw)) as { savedAt?: unknown };
+            savedAt = Number(meta?.savedAt) || 0;
+          } catch {
+            savedAt = 0;
+          }
+        }
+        byId.set(replayId, savedAt);
+      } else if (name.endsWith('.malfreplay')) {
+        const replayId = name.slice(0, -'.malfreplay'.length);
+        if (replayId === excludeReplayId) continue;
+        if (!replayId.startsWith('auto-') && !replayId.startsWith('replay-')) continue;
+        if (!byId.has(replayId)) {
+          byId.set(replayId, 0);
+        }
+      }
+    }
+
+    const candidates = Array.from(byId.entries(), ([replayId, savedAt]) => ({ replayId, savedAt }));
+    const toRemove = selectReplaysToPrune(candidates, excludeReplayId, 3);
+    let removed = 0;
+    for (let i = 0; i < toRemove.length; i++) {
+      const id = toRemove[i];
+      const r1 = await removeFileIfExists(replaysDir, `${id}.malfreplay`).catch(() => false);
+      const r2 = await removeFileIfExists(replaysDir, `${id}.meta.json`).catch(() => false);
+      const r3 = await removeFileIfExists(replaysDir, `${id}.tmp.gz`).catch(() => false);
+      const r4 = await removeFileIfExists(replaysDir, `${id}.tmp`).catch(() => false);
+      if (r1 || r2 || r3 || r4) removed++;
+    }
+    return removed + tmpRemoved;
+  } catch {
+    return 0;
   }
 }
 
@@ -374,44 +427,31 @@ async function handleSaveSlot(slotIdRaw: unknown, payload: SavePayloadLike | und
   const tmpName = `${slotId}.tmp.gz`;
   const metaName = `${slotId}.meta.json`;
 
-  try {
-    await writeFileAtomic(savesDir, finalName, tmpName, bytes);
-    await writeFileBytes(savesDir, metaName, metaBytes);
-    return { ok: true, slotId, meta };
-  } catch (err) {
-    await removeFileIfExists(savesDir, tmpName).catch(() => {});
-    if (isQuotaExceededError(err)) {
-      await cleanStaleTempFiles(savesDir);
-      const pruned = await pruneOldAutoReplays();
-      if (pruned > 0) {
-        try {
-          await writeFileAtomic(savesDir, finalName, tmpName, bytes);
-          await writeFileBytes(savesDir, metaName, metaBytes);
-          return { ok: true, slotId, meta };
-        } catch (retryErr) {
-          await removeFileIfExists(savesDir, tmpName).catch(() => {});
-          if (isQuotaExceededError(retryErr)) {
-            return {
-              ok: false,
-              slotId,
-              errorCode: 'QuotaExceededError',
-              error:
-                getErrorInfo(retryErr).message ||
-                'Storage quota exceeded. Delete older saves or replays to free space.',
-            };
-          }
-          throw retryErr;
-        }
+  let lastQuotaErr: unknown = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      await writeFileAtomic(savesDir, finalName, tmpName, bytes);
+      await writeFileBytes(savesDir, metaName, metaBytes);
+      return { ok: true, slotId, meta };
+    } catch (err) {
+      await removeFileIfExists(savesDir, tmpName).catch(() => {});
+      if (!isQuotaExceededError(err)) {
+        throw err;
       }
-      return {
-        ok: false,
-        slotId,
-        errorCode: 'QuotaExceededError',
-        error: getErrorInfo(err).message || 'Storage quota exceeded. Delete older saves or replays to free space.',
-      };
+      lastQuotaErr = err;
+      const freedTemp = await cleanStaleTempFiles(savesDir);
+      const pruned = await pruneOldAutoReplays();
+      if (freedTemp + pruned <= 0) {
+        break;
+      }
     }
-    throw err;
   }
+  return {
+    ok: false,
+    slotId,
+    errorCode: 'QuotaExceededError',
+    error: getErrorInfo(lastQuotaErr).message || 'Storage quota exceeded. Delete older saves or replays to free space.',
+  };
 }
 
 async function handleLoadSlot(slotIdRaw: unknown) {
@@ -528,22 +568,32 @@ async function handleSaveReplay(
   const finalName = `${replayId}.malfreplay`;
   const tmpName = `${replayId}.tmp.gz`;
 
-  try {
-    await writeFileAtomic(replaysDir, finalName, tmpName, gz.bytes);
-    await writeFileBytes(replaysDir, `${replayId}.meta.json`, metaBytes);
-    return { ok: true, replayId, meta };
-  } catch (err) {
-    await removeFileIfExists(replaysDir, tmpName).catch(() => {});
-    if (isQuotaExceededError(err)) {
-      return {
-        ok: false,
-        replayId,
-        errorCode: 'QuotaExceededError',
-        error: getErrorInfo(err).message || 'Storage quota exceeded while saving replay.',
-      };
+  let lastQuotaErr: unknown = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      await writeFileAtomic(replaysDir, finalName, tmpName, gz.bytes);
+      await writeFileBytes(replaysDir, `${replayId}.meta.json`, metaBytes);
+      return { ok: true, replayId, meta };
+    } catch (err) {
+      await removeFileIfExists(replaysDir, tmpName).catch(() => {});
+      if (!isQuotaExceededError(err)) {
+        throw err;
+      }
+      lastQuotaErr = err;
+      const savesDir = await getSubDir(SAVES_DIR).catch(() => null);
+      const freedSavesTemp = savesDir ? await cleanStaleTempFiles(savesDir) : 0;
+      const pruned = await pruneOldAutoReplays(replayId);
+      if (freedSavesTemp + pruned <= 0) {
+        break;
+      }
     }
-    throw err;
   }
+  return {
+    ok: false,
+    replayId,
+    errorCode: 'QuotaExceededError',
+    error: getErrorInfo(lastQuotaErr).message || 'Storage quota exceeded while saving replay.',
+  };
 }
 
 async function handleLoadReplay(replayIdRaw: unknown) {

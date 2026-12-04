@@ -38,6 +38,7 @@ export interface BanterContext {
 
 export interface MatchStatsSummary {
   duration?: number;
+  durationSec?: number;
   creditsHarvested?: number;
   unitsTrained?: number;
   enemiesDestroyed?: number;
@@ -46,11 +47,25 @@ export interface MatchStatsSummary {
   [key: string]: unknown;
 }
 
+export interface MatchTeamSummary {
+  id?: number;
+  faction?: string;
+  allianceTeam?: number;
+  isHuman?: boolean;
+  defeated?: boolean;
+  kills?: number;
+  unitsBuilt?: number;
+  [key: string]: unknown;
+}
+
 export interface MatchSummaryInput {
   victory?: boolean;
   faction?: string;
+  localTeam?: number;
+  mapName?: string;
   stats?: MatchStatsSummary;
   duration?: number;
+  durationSec?: number;
   reason?: string;
   victoryReason?: string;
   creditsHarvested?: number;
@@ -58,6 +73,7 @@ export interface MatchSummaryInput {
   enemiesDestroyed?: number;
   buildingsBuilt?: number;
   unitsLost?: number;
+  teams?: MatchTeamSummary[];
   [key: string]: unknown;
 }
 
@@ -456,6 +472,40 @@ function clampProgress(val: unknown): number {
   return Math.max(0, Math.min(1, n));
 }
 
+function summarizeOpponents(matchSummary: MatchSummaryInput): string {
+  const teams = Array.isArray(matchSummary.teams) ? matchSummary.teams : [];
+  if (teams.length === 0) return '';
+  const localFaction = matchSummary.faction ? normalizeFactionId(matchSummary.faction) : null;
+  const localTeamObj =
+    (typeof matchSummary.localTeam === 'number'
+      ? teams.find((t) => t && t.id === matchSummary.localTeam)
+      : undefined) ||
+    teams.find((t) => t && t.isHuman) ||
+    (localFaction ? teams.find((t) => t && normalizeFactionId(t.faction) === localFaction) : undefined);
+  const localId = localTeamObj?.id;
+  const localAlliance = localTeamObj?.allianceTeam;
+
+  const opponents = teams.filter((t) => {
+    if (!t) return false;
+    if (localId !== undefined && t.id === localId) return false;
+    if (localAlliance !== undefined && t.allianceTeam !== undefined && t.allianceTeam === localAlliance) return false;
+    if (localId === undefined && localFaction && normalizeFactionId(t.faction) === localFaction) return false;
+    return true;
+  });
+
+  if (opponents.length === 0) return '';
+  return opponents
+    .slice(0, 5)
+    .map((t) => {
+      const facKey = normalizeFactionId(t.faction);
+      const facName = FACTION_AI_PERSONAS[facKey]?.name || sanitizePlainText(t.faction || 'Opponent', 24);
+      const status = t.defeated ? 'defeated' : 'active';
+      const kills = typeof t.kills === 'number' && t.kills > 0 ? `, ${t.kills} kills` : '';
+      return `${facName} (${status}${kills})`;
+    })
+    .join('; ');
+}
+
 /**
  * Deterministic Orbital Tactical Debrief fallback (never blocks `#endgame-dialog`).
  */
@@ -465,7 +515,10 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
   const persona = FACTION_AI_PERSONAS[faction] || FACTION_AI_PERSONAS.ironbloom;
   const stats = matchSummary.stats && typeof matchSummary.stats === 'object' ? matchSummary.stats : matchSummary;
 
-  const duration = Math.max(0, Number(stats.duration ?? matchSummary.duration ?? 0));
+  const duration = Math.max(
+    0,
+    Number(matchSummary.durationSec ?? matchSummary.duration ?? stats.durationSec ?? stats.duration ?? 0)
+  );
   const creditsHarvested = Math.max(0, Number(stats.creditsHarvested ?? 0));
   const unitsTrained = Math.max(0, Number(stats.unitsTrained ?? 0));
   const enemiesDestroyed = Math.max(0, Number(stats.enemiesDestroyed ?? 0));
@@ -490,26 +543,28 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
   else if (score >= 40) tacticalGrade = 'C';
   else tacticalGrade = 'D';
 
-  const reasonStr = sanitizePlainText(matchSummary.reason || matchSummary.victoryReason || '', 80);
+  const reasonStr = sanitizePlainText(matchSummary.victoryReason || matchSummary.reason || '', 80);
+  const opponentSummary = sanitizePlainText(summarizeOpponents(matchSummary), 110);
   const headline = victory
     ? sanitizePlainText(`${persona.name}: Sector Secured (${tacticalGrade}-Rank)`, 90)
     : sanitizePlainText(`${persona.name}: Command Uplink Lost (${tacticalGrade}-Rank)`, 90);
 
   let turningPoint;
+  const vsClause = opponentSummary ? ` against ${opponentSummary}` : '';
   if (reasonStr) {
     turningPoint = sanitizePlainText(
-      `${victory ? 'Decisive outcome achieved' : 'Match decided'} via ${reasonStr.toLowerCase()} after ${Math.round(mins)} min (${enemiesDestroyed} kills vs ${unitsLost} losses).`,
-      220
+      `${victory ? 'Decisive outcome achieved' : 'Match decided'}${vsClause} via ${reasonStr.toLowerCase()} after ${Math.round(mins)} min (${enemiesDestroyed} kills vs ${unitsLost} losses).`,
+      240
     );
   } else if (victory) {
     turningPoint = sanitizePlainText(
-      `Sustained combat efficiency (${enemiesDestroyed} enemy kills, $${Math.round(creditsHarvested).toLocaleString()} harvested) overwhelmed hostile production.`,
-      220
+      `Sustained combat efficiency${vsClause} (${enemiesDestroyed} enemy kills, $${Math.round(creditsHarvested).toLocaleString()} harvested over ${Math.round(mins)} min) overwhelmed hostile production.`,
+      240
     );
   } else {
     turningPoint = sanitizePlainText(
-      `Attrition tilted against your forces (${unitsLost} losses vs ${enemiesDestroyed} kills) before late-tier infrastructure stabilized.`,
-      220
+      `Attrition${vsClause} tilted against your forces after ${Math.round(mins)} min (${unitsLost} losses vs ${enemiesDestroyed} kills) before late-tier infrastructure stabilized.`,
+      240
     );
   }
 
@@ -600,7 +655,7 @@ export class LocalAiManager {
     this._baseSessionPromise = null;
     this._detector = null;
     this._translators = new Map();
-    this._cooldowns = new Map(); // `${faction}:${eventKey}` -> timestamp
+    this._cooldowns = new Map(); // factionId -> timestamp
     this._banterRotation = new Map();
     this._inflightBanter = 0;
     this._activeControllers = new Set();
@@ -844,7 +899,8 @@ export class LocalAiManager {
   }
 
   /**
-   * Generate dynamic or fallback faction banter with per-(faction, event) cooldowns.
+   * Generate dynamic or fallback faction banter with per-faction/speaker cooldowns (>= 35s default)
+   * and burst-overflow suppression when concurrent AI banter hits `MAX_INFLIGHT_BANTER`.
    */
   async generateFactionBanter({
     faction = 'ironbloom',
@@ -859,11 +915,11 @@ export class LocalAiManager {
   } = {}): Promise<BanterResult> {
     const factionId = normalizeFactionId(faction);
     const eventKey = normalizeEventKey(event);
-    const cooldownKey = `${factionId}:${eventKey}`;
+    const rotKey = `${factionId}:${eventKey}`;
     const now = this._now();
 
     if (!bypassCooldown && this._banterCooldownMs > 0) {
-      const lastAt = this._cooldowns.get(cooldownKey);
+      const lastAt = this._cooldowns.get(factionId);
       if (lastAt !== undefined && now - lastAt < this._banterCooldownMs) {
         return {
           text: null,
@@ -875,27 +931,26 @@ export class LocalAiManager {
       }
     }
 
-    // Reserve cooldown timestamp immediately to prevent concurrent burst spam
-    this._cooldowns.set(cooldownKey, now);
-
-    const staticBank = STATIC_BANTER_BANK[factionId] || STATIC_BANTER_BANK.ironbloom;
-    const lines = staticBank[eventKey] || staticBank.generic;
-    const rotIdx = this._banterRotation.get(cooldownKey) ?? 0;
-    this._banterRotation.set(cooldownKey, rotIdx + 1);
-    const fallbackText = sanitizePlainText(formatStaticTemplate(lines[rotIdx % lines.length], context), 200);
-
-    if (this._destroyed || !this._enabled || this._inflightBanter >= MAX_INFLIGHT_BANTER) {
+    if (this._inflightBanter >= MAX_INFLIGHT_BANTER) {
       return {
-        text: fallbackText,
+        text: null,
         faction: factionId,
         event: eventKey,
-        source: 'fallback',
-        suppressed: false,
+        source: 'cooldown',
+        suppressed: true,
       };
     }
 
-    const baseSession = await this._ensureReadyBaseSession();
-    if (!baseSession) {
+    // Reserve per-speaker cooldown timestamp immediately to prevent concurrent burst spam
+    this._cooldowns.set(factionId, now);
+
+    const staticBank = STATIC_BANTER_BANK[factionId] || STATIC_BANTER_BANK.ironbloom;
+    const lines = staticBank[eventKey] || staticBank.generic;
+    const rotIdx = this._banterRotation.get(rotKey) ?? 0;
+    this._banterRotation.set(rotKey, rotIdx + 1);
+    const fallbackText = sanitizePlainText(formatStaticTemplate(lines[rotIdx % lines.length], context), 200);
+
+    if (this._destroyed || !this._enabled) {
       return {
         text: fallbackText,
         faction: factionId,
@@ -906,9 +961,20 @@ export class LocalAiManager {
     }
 
     this._inflightBanter++;
+    let baseSession: LocalLanguageModelSession | null = null;
     let cloned: LocalLanguageModelSession | null = null;
     const { signal, cleanup } = this._trackAbortSignal(this._promptTimeoutMs);
     try {
+      baseSession = await this._ensureReadyBaseSession();
+      if (!baseSession) {
+        return {
+          text: fallbackText,
+          faction: factionId,
+          event: eventKey,
+          source: 'fallback',
+          suppressed: false,
+        };
+      }
       cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
       const persona = FACTION_AI_PERSONAS[factionId];
       const ctxSummary = sanitizePlainText(JSON.stringify(context || {}), 180);
@@ -965,13 +1031,32 @@ export class LocalAiManager {
       cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
       const factionId = normalizeFactionId(matchSummary.faction);
       const persona = FACTION_AI_PERSONAS[factionId];
-      const compactSummary = sanitizePlainText(JSON.stringify(matchSummary), 700);
+      const stats = matchSummary.stats && typeof matchSummary.stats === 'object' ? matchSummary.stats : matchSummary;
+      const durationSec = Math.max(
+        0,
+        Number(matchSummary.durationSec ?? matchSummary.duration ?? stats.durationSec ?? stats.duration ?? 0)
+      );
+      const reasonLabel = sanitizePlainText(matchSummary.victoryReason || matchSummary.reason || '', 80);
+      const opponentSummary = sanitizePlainText(summarizeOpponents(matchSummary), 160);
+      const compactSummary = sanitizePlainText(
+        JSON.stringify({
+          ...matchSummary,
+          durationSec: Math.round(durationSec),
+          ...(reasonLabel ? { victoryReason: reasonLabel } : {}),
+          ...(opponentSummary ? { opponents: opponentSummary } : {}),
+        }),
+        900
+      );
       const prompt = [
         `${persona.primer}`,
         `Analyze this completed RTS match telemetry and produce a concise Orbital Tactical Debrief JSON:`,
         compactSummary,
-        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, 1-2 sentence turningPoint, 2-3 strengths, 2 improvements, and a short commanderSignoff.`,
-      ].join('\n');
+        reasonLabel ? `Victory condition / reason: ${reasonLabel}.` : '',
+        opponentSummary ? `Opponents faced: ${opponentSummary}.` : '',
+        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, 1-2 sentence turningPoint referencing match outcome/opponents, 2-3 strengths, 2 improvements, and a short commanderSignoff.`,
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       const raw = await cloned.prompt(prompt, {
         responseConstraint: DEBRIEF_JSON_SCHEMA,
@@ -1157,6 +1242,14 @@ export class LocalAiManager {
       } catch {}
     }
     this._translators.clear();
+  }
+
+  /**
+   * Release cached on-device AI sessions (`LanguageModel`, `LanguageDetector`, `Translator`)
+   * without permanently marking this manager as destroyed.
+   */
+  releaseSessions(): void {
+    this._destroySessionsOnly();
   }
 
   destroy(): void {

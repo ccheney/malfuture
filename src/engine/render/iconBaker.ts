@@ -5,7 +5,7 @@
 import { TILE_SIZE, Mat4 } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
-import { compileProgram } from '../gl.js';
+import { acquireProgram } from '../gl.js';
 import {
   getFactionColors,
   type MeshBounds,
@@ -14,7 +14,7 @@ import {
   type RendererContext,
 } from './programsAndBuffers.js';
 
-const ICON_STUDIO_VS = /* glsl */ `#version 300 es
+export const ICON_STUDIO_VS = /* glsl */ `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
@@ -41,7 +41,7 @@ void main() {
 }
 `;
 
-const ICON_STUDIO_FS = /* glsl */ `#version 300 es
+export const ICON_STUDIO_FS = /* glsl */ `#version 300 es
 precision highp float;
 in vec3 vWorldPos;
 in vec3 vWorldNormal;
@@ -112,7 +112,8 @@ export const iconBakerMethods = {
 
     const ICON_SIZE = 96;
     if (!this._iconProgram) {
-      this._iconProgram = compileProgram(gl, ICON_STUDIO_VS, ICON_STUDIO_FS) as ProgramLike;
+      this._iconProgram =
+        this.programs?.iconStudio || (acquireProgram(gl, ICON_STUDIO_VS, ICON_STUDIO_FS) as ProgramLike);
     }
     if (!this._iconFbo) {
       this._iconColorTex = gl.createTexture();

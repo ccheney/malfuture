@@ -381,6 +381,49 @@ test('AudioEngine playbackStats underrun shedding/recovery and voice ducking wit
     assert.equal(music.getState().voiceDucking, false);
     for (let i = 0; i < 30; i++) music.update(0.05);
     assert.ok(music.getState().voiceDuckFactor > 0.95, 'Music duck factor must recover toward 1.0');
+
+    // Input PTT ducking synchronizes AudioEngine and MusicEngine cleanly
+    audio.setInputDucking(true, { sfxFactor: 0.35, musicFactor: 0.28, attackSec: 0.04 });
+    assert.equal(audio.getAudioTelemetry().inputDucking, true);
+    assert.equal(music.getState().inputDucking, true);
+    for (let i = 0; i < 12; i++) music.update(0.05);
+    assert.ok(music.getState().inputDuckFactor < 0.4, 'Music input duck factor must smooth toward ~0.28');
+
+    audio.setInputDucking(false, { releaseSec: 0.2 });
+    assert.equal(audio.getAudioTelemetry().inputDucking, false);
+    assert.equal(music.getState().inputDucking, false);
+    for (let i = 0; i < 30; i++) music.update(0.05);
+    assert.ok(music.getState().inputDuckFactor > 0.95, 'Music input duck factor must recover toward 1.0');
+
+    // playExpansionSfx non-critical shedding (repair_weld) respects global voice cap, per-cue cap, and distance culling
+    audio.samples.set('repair_weld', [audio.ctx.createBuffer(1, 128, 48000)]);
+    audio.ctx.currentTime = 35.0;
+    mockStats.fallbackFramesEvents = 6;
+    mockStats.fallbackFramesDuration = 0.01;
+    audio.pollPlaybackStats(true);
+    assert.equal(audio.getAudioTelemetry().shedLevel, 1);
+    audio.setListener(0, 0);
+    assert.equal(
+      audio.playExpansionSfx('repair_weld', { wx: 220, wz: 220 }),
+      false,
+      'Distant non-critical repair_weld must cull beyond maxDist under shedding'
+    );
+    audio.ctx.currentTime += 0.25;
+    audio._totalActiveVoices = audio.getEffectiveMaxGlobalVoices();
+    assert.equal(
+      audio.playExpansionSfx('repair_weld', { wx: 0, wz: 0 }),
+      false,
+      'repair_weld must respect global voice cap instead of bypassing via ignoreGlobalCap'
+    );
+    audio._totalActiveVoices = 0;
+    audio.ctx.currentTime += 0.25;
+    assert.equal(audio.playExpansionSfx('repair_weld', { wx: 0, wz: 0 }), true);
+    audio.ctx.currentTime += 0.25;
+    assert.equal(
+      audio.playExpansionSfx('repair_weld', { wx: 0, wz: 0 }),
+      false,
+      'repair_weld maxConcurrent must clamp to 1 at shedLevel >= 1'
+    );
   } finally {
     music?._clearErrorRetryTimer?.();
     globalThis.window = prevWindow;
@@ -460,11 +503,17 @@ test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps Speec
     const received = [];
     const interim = [];
     const errors = [];
+    const inputDuckCalls = [];
     const vc = new VoiceCommander({
       enabled: true,
       lang: 'en-US',
       processLocally: true,
       SpeechRecognitionCtor: MockSpeechRecognition,
+      audio: {
+        setInputDucking(active) {
+          inputDuckCalls.push(Boolean(active));
+        },
+      },
       onCommand: (cmd, meta) => received.push({ cmd, meta }),
       onInterim: (txt) => interim.push(txt),
       onError: (err) => errors.push(err),
@@ -480,6 +529,7 @@ test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps Speec
 
     assert.equal(vc.setPushToTalk(true), true);
     assert.equal(vc.isListening(), true);
+    assert.deepEqual(inputDuckCalls, [true]);
     assert.ok(lastInstance, 'MockSpeechRecognition instance created');
     assert.equal(lastInstance.processLocally, true, 'Must enforce processLocally = true');
     assert.equal(lastInstance.phrases.length, SPEECH_BIASING_PHRASES.length);
@@ -507,13 +557,14 @@ test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps Speec
 
     vc.setPushToTalk(false);
     assert.equal(vc.isListening(), false);
+    assert.deepEqual(inputDuckCalls, [true, false]);
     vc.destroy();
   } finally {
     globalThis.SpeechRecognitionPhrase = prevPhrase;
   }
 });
 
-test('All 30 new ElevenLabs v4 MP3s (6 new cues x 5 factions) exist on disk and are > 10 KB each', () => {
+test('All 30 new ElevenLabs v4 MP3s + 10 victory/defeat signoff MP3s exist on disk and are > 10 KB each', () => {
   const newCues = [
     'voice_online',
     'voice_cmd_ack',
@@ -522,10 +573,11 @@ test('All 30 new ElevenLabs v4 MP3s (6 new cues x 5 factions) exist on disk and 
     'yard_critical',
     'yard_lost',
   ];
+  const signoffCues = ['victory_signoff', 'defeat_signoff'];
   const factions = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'];
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
-  for (const cue of newCues) {
+  for (const cue of [...newCues, ...signoffCues]) {
     assert.ok(VOICE_CUES.includes(cue), `VOICE_CUES must include ${cue}`);
   }
 
@@ -541,13 +593,41 @@ test('All 30 new ElevenLabs v4 MP3s (6 new cues x 5 factions) exist on disk and 
     }
   }
   assert.equal(verified, 30);
+
+  let verifiedSignoffs = 0;
+  for (const faction of factions) {
+    for (const cue of signoffCues) {
+      const rel = `assets/sfx/voices/${faction}/${cue}.mp3`;
+      const abs = path.join(rootDir, rel);
+      assert.ok(fs.existsSync(abs), `Missing signoff MP3: ${rel}`);
+      const size = fs.statSync(abs).size;
+      assert.ok(size > 10_000, `Expected ${rel} > 10 KB, got ${size} bytes`);
+      verifiedSignoffs++;
+    }
+  }
+  assert.equal(verifiedSignoffs, 10);
 });
 
-test('HoloCommsController handles 5 faction transmissions, Yard damage glitch states, and signal-loss defeat skip/reset', () => {
+test('HoloCommsController handles 5 faction transmissions, Yard damage glitch states, double-RAF guard, and signal-loss defeat timing/skip/reset', async () => {
   const prevDocument = globalThis.document;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
   const docListeners = new Map();
   const rootEl = createMockElement('div');
   const overlayEl = createMockElement('div');
+  let rafSeq = 0;
+  const scheduledRafs = new Map();
+  const canceledRafs = [];
+
+  globalThis.requestAnimationFrame = (fn) => {
+    const id = ++rafSeq;
+    scheduledRafs.set(id, fn);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    canceledRafs.push(id);
+    scheduledRafs.delete(id);
+  };
 
   const mockDoc = {
     getElementById(id) {
@@ -613,12 +693,30 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     assert.equal(holo.getState().glitchLevel, 0);
     assert.equal(rootEl.classList.contains('is-critical'), false);
 
-    // Signal-loss defeat sequence + instant skip callback + reset
+    // Double-RAF guard: renderFrame() cancels any pending internal RAF and prevents competing _startLoop() RAFs
+    const drawCallsBefore = holo._phase;
+    holo.renderFrame(0.016);
+    assert.ok(holo._phase > drawCallsBefore, 'renderFrame draws when active and visible');
+    const rafsBeforeShow = scheduledRafs.size;
+    holo.showTransmission({ faction: 'ironbloom', cue: 'unit_ready', durationMs: 800 });
+    assert.equal(
+      scheduledRafs.size,
+      rafsBeforeShow,
+      'Internal _startLoop must not spawn a second RAF after renderFrame()'
+    );
+    holo.setExternalLoop(true);
+    rootEl.hidden = true;
+    const phaseWhileHidden = holo._phase;
+    holo.renderFrame(0.05);
+    assert.equal(holo._phase, phaseWhileHidden, 'renderFrame must skip drawing when rootEl.hidden is true');
+    rootEl.hidden = false;
+
+    // Signal-loss defeat sequence: is-signal-cut is false at t = 0 and true after t >= tCut
     let completedCount = 0;
     holo.playSignalLossDefeat({
       faction: 'aurelia',
       overlayEl,
-      durationMs: 2200,
+      durationMs: 400,
       onComplete: () => {
         completedCount++;
       },
@@ -626,9 +724,14 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     assert.equal(holo.getState().defeatActive, true);
     assert.equal(overlayEl.classList.contains('is-active'), true);
     assert.equal(overlayEl.classList.contains('is-signal-loss'), true);
-    assert.equal(rootEl.classList.contains('is-signal-cut'), true);
+    assert.equal(rootEl.classList.contains('is-signal-cut'), false, 'is-signal-cut must NOT be added at t = 0');
     assert.ok(audioCalls.staticBurst >= 1);
     assert.equal(audioCalls.fadeOut, 1);
+
+    // Wait past tCut (0.38 * 400ms = 152ms) and verify signal cut engages
+    await new Promise((r) => setTimeout(r, 185));
+    assert.equal(rootEl.classList.contains('is-signal-cut'), true, 'is-signal-cut must engage at t >= tCut');
+    assert.equal(rootEl.dataset.signal, 'lost');
 
     holo.skipSignalLossDefeat();
     assert.equal(completedCount, 1);
@@ -642,8 +745,17 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     assert.equal(rootEl.classList.contains('is-signal-cut'), false);
     assert.equal(audioCalls.resetMix, 1);
 
+    // Also verify renderFrame skips drawing when inactive
+    const phaseAfterReset = holo._phase;
+    holo.renderFrame(0.05);
+    assert.equal(holo._phase, phaseAfterReset, 'renderFrame must skip drawing when inactive and not in defeat');
+
     holo.destroy();
   } finally {
     globalThis.document = prevDocument;
+    if (prevRaf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = prevRaf;
+    if (prevCancelRaf === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = prevCancelRaf;
   }
 });

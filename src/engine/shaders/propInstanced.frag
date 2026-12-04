@@ -13,6 +13,8 @@ in float vSeed;
 in float vStyleIdx;
 in float vObjectId;
 
+uniform float uHdrEnabled;
+
 // @include ./commonLighting.glsl
 
 void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neonA, out vec3 neonB) {
@@ -201,8 +203,12 @@ void main() {
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
-  float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
-  outGlow /= maxGlow;
+  if (uHdrEnabled < 0.5) {
+    float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
+    outGlow /= maxGlow;
+  } else {
+    outGlow = clamp(outGlow, vec3(0.0), vec3(2.6));
+  }
 
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);

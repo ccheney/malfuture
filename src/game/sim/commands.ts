@@ -5,10 +5,108 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
 import { BIOME } from '../mapGen.js';
-import type { SimBuildingState, SimScrapField, SimUnitState, Simulation } from '../simulation.js';
+import type { SimBuildingState, SimScrapField, SimUnitState, SimWaypoint, Simulation } from '../simulation.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
 export const VALID_STANCES = new Set(['aggressive', 'guard', 'hold']);
+
+export type QueuedWaypointKind = 'move' | 'attack' | 'harvest' | 'salvage' | 'returnCargo';
+
+export interface ExtendedWaypoint extends SimWaypoint {
+  kind?: QueuedWaypointKind;
+  targetId?: number | string | null;
+  tx?: number;
+  tz?: number;
+  scrapFieldId?: number | null;
+  refineryId?: number | null;
+}
+
+export const BUSY_QUEUE_STATES = new Set<string>([
+  'MOVING',
+  'ATTACK_MOVE',
+  'ATTACKING',
+  'ATTACK_PROP',
+  'ENGINEER_ACTION',
+  HARV_STATE.MOVE_TO_CRYSTAL,
+  HARV_STATE.HARVESTING,
+  HARV_STATE.RETURN_REFINERY,
+  HARV_STATE.UNLOADING,
+  SALVAGER_STATE.MOVE_TO_SCRAP,
+  SALVAGER_STATE.GATHER_SCRAP,
+  SALVAGER_STATE.RETURN_SMELTER,
+  SALVAGER_STATE.UNLOAD_SCRAP,
+]);
+
+function isUnitBusyForQueue(u: SimUnitState): boolean {
+  return BUSY_QUEUE_STATES.has(u.state) || (Array.isArray(u.waypoints) && u.waypoints.length > 0);
+}
+
+export function serializeWaypoints(
+  waypoints: ReadonlyArray<SimWaypoint> | null | undefined,
+  roundCoord = false
+): Array<Record<string, unknown>> | undefined {
+  if (!Array.isArray(waypoints) || waypoints.length === 0) return undefined;
+  const r2 = (n: number): number => (roundCoord ? Math.round(n * 100) / 100 : n);
+  const out: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < waypoints.length; i++) {
+    const wp = waypoints[i] as ExtendedWaypoint | undefined;
+    if (!wp || !Number.isFinite(wp.x) || !Number.isFinite(wp.z)) continue;
+    const item: Record<string, unknown> = { x: r2(wp.x), z: r2(wp.z) };
+    if (wp.attackMove) item.attackMove = true;
+    if (wp.kind && wp.kind !== 'move') item.kind = wp.kind;
+    if (wp.targetId != null) item.targetId = wp.targetId;
+    if (typeof wp.tx === 'number' && Number.isFinite(wp.tx)) item.tx = wp.tx;
+    if (typeof wp.tz === 'number' && Number.isFinite(wp.tz)) item.tz = wp.tz;
+    if (wp.scrapFieldId != null) item.scrapFieldId = wp.scrapFieldId;
+    if (wp.refineryId != null) item.refineryId = wp.refineryId;
+    out.push(item);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function restoreWaypoints(raw: unknown): ExtendedWaypoint[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ExtendedWaypoint[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i] as Record<string, unknown> | null | undefined;
+    if (
+      !item ||
+      typeof item.x !== 'number' ||
+      !Number.isFinite(item.x) ||
+      typeof item.z !== 'number' ||
+      !Number.isFinite(item.z)
+    ) {
+      continue;
+    }
+    const wp: ExtendedWaypoint = {
+      x: item.x,
+      z: item.z,
+      attackMove: Boolean(item.attackMove),
+    };
+    if (
+      item.kind === 'move' ||
+      item.kind === 'attack' ||
+      item.kind === 'harvest' ||
+      item.kind === 'salvage' ||
+      item.kind === 'returnCargo'
+    ) {
+      wp.kind = item.kind;
+    }
+    if (typeof item.targetId === 'number' || typeof item.targetId === 'string') {
+      wp.targetId = item.targetId;
+    }
+    if (typeof item.tx === 'number' && Number.isFinite(item.tx)) wp.tx = item.tx;
+    if (typeof item.tz === 'number' && Number.isFinite(item.tz)) wp.tz = item.tz;
+    if (typeof item.scrapFieldId === 'number' && Number.isFinite(item.scrapFieldId)) {
+      wp.scrapFieldId = item.scrapFieldId;
+    }
+    if (typeof item.refineryId === 'number' && Number.isFinite(item.refineryId)) {
+      wp.refineryId = item.refineryId;
+    }
+    out.push(wp);
+  }
+  return out;
+}
 
 export const commandsMethods = {
   _computePathForUnit(this: Simulation, u: SimUnitState, tx: number, tz: number): Array<{ x: number; z: number }> {
@@ -81,9 +179,10 @@ export const commandsMethods = {
       const tx = clamp(gx + offX, 1.5, WORLD_SIZE - 1.5);
       const tz = clamp(gz + offZ, 1.5, WORLD_SIZE - 1.5);
 
-      const isBusy = u.state === 'MOVING' || u.state === 'ATTACK_MOVE' || (u.waypoints && u.waypoints.length > 0);
+      const isBusy = isUnitBusyForQueue(u);
       if (queue && isBusy) {
-        u.waypoints.push({ x: tx, z: tz, attackMove });
+        const wp: ExtendedWaypoint = { x: tx, z: tz, attackMove, kind: 'move' };
+        u.waypoints.push(wp);
         u.patrolPoints = [];
       } else {
         u.waypoints = [];
@@ -126,7 +225,7 @@ export const commandsMethods = {
         continue;
       }
 
-      const isMoving = u.state === 'MOVING' || u.state === 'ATTACK_MOVE' || (u.waypoints && u.waypoints.length > 0);
+      const isMoving = isUnitBusyForQueue(u);
       if (queue && isMoving) {
         u.waypoints = u.waypoints || [];
         const anchor = u.waypoints.length > 0 ? u.waypoints[u.waypoints.length - 1] : u.moveGoal || { x: u.x, z: u.z };
@@ -156,8 +255,14 @@ export const commandsMethods = {
     }
   },
 
-  issueEngineerAction(this: Simulation, unitIds: number | number[], targetBuildingId: number | string): boolean {
+  issueEngineerAction(
+    this: Simulation,
+    unitIds: number | number[],
+    targetBuildingId: number | string,
+    options: { queue?: boolean } = {}
+  ): boolean {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    const queue = Boolean(options?.queue);
     const target = this.buildings.find((b) => b.id === targetBuildingId && b.hp > 0);
     if (!target) return false;
 
@@ -167,6 +272,20 @@ export const commandsMethods = {
         (item) => item.id === ids[i] && item.hp > 0 && (item.isEngineer || item.type === 'engineer')
       );
       if (!u) continue;
+      if (queue && isUnitBusyForQueue(u)) {
+        u.waypoints = u.waypoints || [];
+        const wp: ExtendedWaypoint = {
+          x: target.x,
+          z: target.z,
+          attackMove: false,
+          kind: 'attack',
+          targetId: target.id,
+        };
+        u.waypoints.push(wp);
+        u.patrolPoints = [];
+        assigned = true;
+        continue;
+      }
       u.engineerTargetId = target.id;
       u.attackTargetId = null;
       u.attackPropId = null;
@@ -182,8 +301,14 @@ export const commandsMethods = {
     return assigned;
   },
 
-  issueAttack(this: Simulation, unitIds: number | number[], targetId: number | string): void {
+  issueAttack(
+    this: Simulation,
+    unitIds: number | number[],
+    targetId: number | string,
+    options: { queue?: boolean } = {}
+  ): void {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    const queue = Boolean(options?.queue);
     const target = this.findEntityById(targetId);
     if (!target || target.hp <= 0) return;
 
@@ -191,11 +316,25 @@ export const commandsMethods = {
       const u = this.units.find((item) => item.id === ids[i] && item.hp > 0);
       if (!u) continue;
       if (u.isEngineer && target.kind === 'building') {
-        this.issueEngineerAction([u.id], target.id);
+        this.issueEngineerAction([u.id], target.id, { queue });
         continue;
       }
       if (!u.weapon) continue;
       if (target.flying && !u.weapon.canHitAir) continue;
+
+      if (queue && isUnitBusyForQueue(u)) {
+        u.waypoints = u.waypoints || [];
+        const wp: ExtendedWaypoint = {
+          x: target.x,
+          z: target.z,
+          attackMove: false,
+          kind: 'attack',
+          targetId: target.id,
+        };
+        u.waypoints.push(wp);
+        u.patrolPoints = [];
+        continue;
+      }
 
       u.waypoints = [];
       u.patrolPoints = [];
@@ -220,12 +359,20 @@ export const commandsMethods = {
     for (let i = 0; i < ids.length; i++) {
       const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && item.type === 'harvester');
       if (!u) continue;
-      const isMoving = u.state === 'MOVING' || (u.waypoints && u.waypoints.length > 0);
-      if (queue && isMoving && this._isHarvestableCrystalTile(tx, tz)) {
+      const isBusy = isUnitBusyForQueue(u);
+      if (queue && isBusy && this._isHarvestableCrystalTile(tx, tz)) {
         const w = this.map.tileToWorld(tx, tz);
         u.waypoints = u.waypoints || [];
-        u.waypoints.push({ x: w.x, z: w.z, attackMove: false });
-        u.targetCrystal = { tx, tz };
+        const wp: ExtendedWaypoint = {
+          x: w.x,
+          z: w.z,
+          attackMove: false,
+          kind: 'harvest',
+          tx,
+          tz,
+        };
+        u.waypoints.push(wp);
+        u.patrolPoints = [];
         continue;
       }
       u.waypoints = [];
@@ -241,8 +388,14 @@ export const commandsMethods = {
     }
   },
 
-  issueReturnCargo(this: Simulation, unitIds: number | number[], refineryId: number | null = null): void {
+  issueReturnCargo(
+    this: Simulation,
+    unitIds: number | number[],
+    refineryId: number | null = null,
+    options: { queue?: boolean } = {}
+  ): void {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    const queue = Boolean(options?.queue);
     const explicitRef =
       refineryId != null ? this.buildings.find((b) => b.id === refineryId && b.hp > 0 && b.type === 'refinery') : null;
     for (let i = 0; i < ids.length; i++) {
@@ -254,7 +407,21 @@ export const commandsMethods = {
       );
       if (!u) continue;
       if (u.type === 'salvager' || u.isSalvager) {
-        this.issueReturnScrap([u.id], refineryId);
+        this.issueReturnScrap([u.id], refineryId, options);
+        continue;
+      }
+      if (queue && isUnitBusyForQueue(u)) {
+        const ref = explicitRef && explicitRef.team === u.team ? explicitRef : this._findNearestRefinery(u);
+        u.waypoints = u.waypoints || [];
+        const wp: ExtendedWaypoint = {
+          x: ref ? ref.x : u.x,
+          z: ref ? ref.z : u.z,
+          attackMove: false,
+          kind: 'returnCargo',
+          refineryId: explicitRef && explicitRef.team === u.team ? explicitRef.id : (ref?.id ?? null),
+        };
+        u.waypoints.push(wp);
+        u.patrolPoints = [];
         continue;
       }
       u.waypoints = [];
@@ -303,11 +470,18 @@ export const commandsMethods = {
         (item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager)
       );
       if (!u) continue;
-      const isMoving = u.state === 'MOVING' || (u.waypoints && u.waypoints.length > 0);
-      if (queue && isMoving && targetField) {
+      const isBusy = isUnitBusyForQueue(u);
+      if (queue && isBusy && targetField) {
         u.waypoints = u.waypoints || [];
-        u.waypoints.push({ x: targetField.x, z: targetField.z, attackMove: false });
-        u.targetScrapId = targetField.id;
+        const wp: ExtendedWaypoint = {
+          x: targetField.x,
+          z: targetField.z,
+          attackMove: false,
+          kind: 'salvage',
+          scrapFieldId: targetField.id,
+        };
+        u.waypoints.push(wp);
+        u.patrolPoints = [];
         ordered = true;
         continue;
       }
@@ -327,8 +501,14 @@ export const commandsMethods = {
     return ordered;
   },
 
-  issueReturnScrap(this: Simulation, unitIds: number | number[], buildingId: number | null = null): boolean {
+  issueReturnScrap(
+    this: Simulation,
+    unitIds: number | number[],
+    buildingId: number | null = null,
+    options: { queue?: boolean } = {}
+  ): boolean {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    const queue = Boolean(options?.queue);
     const explicitDrop =
       buildingId != null
         ? this.buildings.find((b) => b.id === buildingId && b.hp > 0 && (b.type === 'extractor' || b.type === 'yard'))
@@ -339,6 +519,23 @@ export const commandsMethods = {
         (item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager)
       );
       if (!u) continue;
+      if (queue && isUnitBusyForQueue(u)) {
+        const drop = explicitDrop && explicitDrop.team === u.team ? explicitDrop : this._findNearestAlloyDropoff(u);
+        u.waypoints = u.waypoints || [];
+        const wp: ExtendedWaypoint = {
+          x: drop ? drop.x : u.x,
+          z: drop ? drop.z : u.z,
+          attackMove: false,
+          kind: 'returnCargo',
+          refineryId: explicitDrop && explicitDrop.team === u.team ? explicitDrop.id : (drop?.id ?? null),
+        };
+        u.waypoints.push(wp);
+        u.patrolPoints = [];
+        ordered = true;
+        continue;
+      }
+      u.waypoints = [];
+      u.patrolPoints = [];
       u.targetSmelterId = explicitDrop && explicitDrop.team === u.team ? explicitDrop.id : null;
       u.state = SALVAGER_STATE.RETURN_SMELTER;
       u.path = [];

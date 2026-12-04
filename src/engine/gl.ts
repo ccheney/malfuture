@@ -224,7 +224,8 @@ export function configureHdrDrawingBuffer(
   const w = Math.max(1, Math.floor(width || gl?.drawingBufferWidth || 1));
   const h = Math.max(1, Math.floor(height || gl?.drawingBufferHeight || 1));
 
-  const hasStorageFn = Boolean(gl && typeof gl.drawingBufferStorage === 'function');
+  const hasAlpha = gl?.getContextAttributes?.()?.alpha !== false;
+  const hasStorageFn = Boolean(gl && hasAlpha && typeof gl.drawingBufferStorage === 'function');
   const hasFloatColor = Boolean(gl?._caps?.colorBufferFloat);
   const canHdr = Boolean(hdrEnabled && caps.hdrDisplay && hasStorageFn && hasFloatColor);
 
@@ -233,31 +234,30 @@ export function configureHdrDrawingBuffer(
   let colorSpace = 'srgb';
 
   if (canHdr) {
-    let appliedColorSpace = false;
+    let appliedLinearColorSpace = false;
     if ('drawingBufferColorSpace' in gl) {
-      for (const candidate of ['display-p3-linear', 'srgb-linear', 'display-p3', 'srgb']) {
+      for (const candidate of ['display-p3-linear', 'srgb-linear']) {
         try {
           gl.drawingBufferColorSpace = candidate;
           if (gl.drawingBufferColorSpace === candidate) {
             colorSpace = candidate;
-            appliedColorSpace = true;
+            appliedLinearColorSpace = true;
             break;
           }
         } catch {
-          // Try next color space candidate
+          // Try next linear color space candidate
         }
       }
     }
-    try {
-      gl.drawingBufferStorage?.(gl.RGBA16F, w, h);
-      hdrActive = true;
-      storageFormat = 'RGBA16F';
-      if (!appliedColorSpace && 'drawingBufferColorSpace' in gl) {
-        colorSpace = gl.drawingBufferColorSpace || 'srgb';
+    if (appliedLinearColorSpace) {
+      try {
+        gl.drawingBufferStorage?.(gl.RGBA16F, w, h);
+        hdrActive = true;
+        storageFormat = 'RGBA16F';
+      } catch {
+        hdrActive = false;
+        storageFormat = 'RGBA8';
       }
-    } catch {
-      hdrActive = false;
-      storageFormat = 'RGBA8';
     }
   }
 
@@ -295,13 +295,39 @@ export function configureHdrDrawingBuffer(
 }
 
 /**
+ * Probe and attach WebGL2 extension capabilities onto the given context.
+ * Safe to call both at context creation and after `webglcontextrestored`.
+ */
+export function refreshGLCaps(gl: WebGL2RenderingContext): GLCaps {
+  const extColorBufferFloat = gl.getExtension('EXT_color_buffer_float');
+  const extFloatLinear = gl.getExtension('OES_texture_float_linear');
+  const extParallelCompile = gl.getExtension('KHR_parallel_shader_compile') as KHRParallelShaderCompile | null;
+
+  const prevCaps = gl._caps;
+  const caps: GLCaps = {
+    colorBufferFloat: Boolean(extColorBufferFloat),
+    floatLinear: Boolean(extFloatLinear),
+    parallelShaderCompile: Boolean(extParallelCompile),
+    drawingBufferStorage: typeof gl.drawingBufferStorage === 'function',
+    maxColorAttachments: Number(gl.getParameter(gl.MAX_COLOR_ATTACHMENTS)) || 0,
+    maxTextureSize: Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 0,
+    hdrActive: prevCaps?.hdrActive ?? false,
+    colorSpace: prevCaps?.colorSpace ?? 'srgb',
+    storageFormat: prevCaps?.storageFormat ?? 'RGBA8',
+  };
+  gl._caps = caps;
+  gl._parallelShaderExt = extParallelCompile || null;
+  return caps;
+}
+
+/**
  * Initialize a WebGL2 context on the given canvas and probe float color buffer support.
  * Attaches capability flags directly onto the returned WebGL2RenderingContext.
  */
 export function createGL(canvas: HTMLCanvasElement, options: WebGLContextAttributes = {}): WebGL2RenderingContext {
   const gl = canvas.getContext('webgl2', {
     antialias: false,
-    alpha: false,
+    alpha: true,
     depth: true,
     stencil: false,
     powerPreference: 'high-performance',
@@ -313,22 +339,7 @@ export function createGL(canvas: HTMLCanvasElement, options: WebGLContextAttribu
     throw new Error('WebGL2 is required for POSTFLESH but is unavailable on this device.');
   }
 
-  const extColorBufferFloat = gl.getExtension('EXT_color_buffer_float');
-  const extFloatLinear = gl.getExtension('OES_texture_float_linear');
-  const extParallelCompile = gl.getExtension('KHR_parallel_shader_compile') as KHRParallelShaderCompile | null;
-
-  gl._caps = {
-    colorBufferFloat: Boolean(extColorBufferFloat),
-    floatLinear: Boolean(extFloatLinear),
-    parallelShaderCompile: Boolean(extParallelCompile),
-    drawingBufferStorage: typeof gl.drawingBufferStorage === 'function',
-    maxColorAttachments: Number(gl.getParameter(gl.MAX_COLOR_ATTACHMENTS)) || 0,
-    maxTextureSize: Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 0,
-    hdrActive: false,
-    colorSpace: 'srgb',
-    storageFormat: 'RGBA8',
-  };
-  gl._parallelShaderExt = extParallelCompile || null;
+  refreshGLCaps(gl);
 
   return gl;
 }
@@ -629,39 +640,12 @@ export async function compileProgramsAsync(
     return result;
   }
 
-  // Phase 1: Queue all shader compiles and program links upfront without calling getShaderParameter/getProgramParameter
-  for (const item of pendingItems) {
-    if (signal?.aborted) {
-      throw new DOMException('Shader compilation aborted', 'AbortError');
-    }
-    const vs = gl.createShader(gl.VERTEX_SHADER);
-    const fs = gl.createShader(gl.FRAGMENT_SHADER);
-    const program = gl.createProgram();
-    if (!vs || !fs || !program) {
-      if (vs) gl.deleteShader(vs);
-      if (fs) gl.deleteShader(fs);
-      if (program) gl.deleteProgram(program);
-      throw new Error('Failed to allocate WebGLShader or WebGLProgram during async compilation');
-    }
-    gl.shaderSource(vs, item.vsSrc);
-    gl.compileShader(vs);
-    gl.shaderSource(fs, item.fsSrc);
-    gl.compileShader(fs);
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-
-    item.vsShader = vs;
-    item.fsShader = fs;
-    item.program = program;
-  }
-
   const ext =
     gl._parallelShaderExt ||
     (gl.getExtension?.('KHR_parallel_shader_compile') as KHRParallelShaderCompile | null) ||
     null;
-  if (ext && gl._caps) {
-    gl._caps.parallelShaderCompile = true;
+  if (gl._caps) {
+    gl._caps.parallelShaderCompile = Boolean(ext);
     gl._parallelShaderExt = ext;
   }
 
@@ -675,6 +659,47 @@ export async function compileProgramsAsync(
       item.program = null;
     }
   };
+
+  const queueItem = (item: PendingCompileItem): void => {
+    const vs = gl.createShader(gl.VERTEX_SHADER);
+    const fs = gl.createShader(gl.FRAGMENT_SHADER);
+    const program = gl.createProgram();
+    if (!vs || !fs || !program) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      if (program) gl.deleteProgram(program);
+      cleanupPending();
+      throw new Error('Failed to allocate WebGLShader or WebGLProgram during async compilation');
+    }
+    gl.shaderSource(vs, item.vsSrc);
+    gl.compileShader(vs);
+    gl.shaderSource(fs, item.fsSrc);
+    gl.compileShader(fs);
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+
+    item.vsShader = vs;
+    item.fsShader = fs;
+    item.program = program;
+  };
+
+  // Phase 1: When KHR_parallel_shader_compile is present, queue all shader compiles & program links upfront
+  // without blocking queries. When absent, spread compileShader/linkProgram across frames via fallbackBatchSize.
+  if (ext) {
+    for (const item of pendingItems) {
+      if (signal?.aborted) {
+        cleanupPending();
+        throw new DOMException('Shader compilation aborted', 'AbortError');
+      }
+      if (gl.isContextLost?.()) {
+        cleanupPending();
+        invalidateShaderRegistry(gl, false);
+        throw new Error('WebGL2 context lost during async shader compilation');
+      }
+      queueItem(item);
+    }
+  }
 
   const finalizeItem = (item: PendingCompileItem): void => {
     const { vsShader, fsShader, program, vsSrc, fsSrc, keys } = item;
@@ -713,7 +738,7 @@ export async function compileProgramsAsync(
     onProgress?.({ completed, total, ratio: completed / total, key: keys[0] });
   };
 
-  // Phase 2: Poll COMPLETION_STATUS_KHR (or yield per fallbackBatchSize) across animation frames
+  // Phase 2: Poll COMPLETION_STATUS_KHR (or compile+link per fallbackBatchSize) across animation frames
   onProgress?.({ completed, total, ratio: completed / total, key: null });
 
   while (pendingItems.length > 0) {
@@ -748,6 +773,7 @@ export async function compileProgramsAsync(
         const item = pendingItems.shift();
         if (!item) break;
         try {
+          queueItem(item);
           finalizeItem(item);
         } catch (err) {
           cleanupPending();

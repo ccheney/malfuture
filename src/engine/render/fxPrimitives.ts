@@ -981,7 +981,7 @@ export const fxPrimitivesMethods = {
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 
     gl.useProgram(prog);
     gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);

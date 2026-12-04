@@ -28,9 +28,18 @@ interface HoverTriggerEntry {
   options: PopoverPositionOptions;
 }
 
+interface SharedPopoverAriaState {
+  hintRefs: number;
+  expandedTriggers: Map<HTMLElement, PopoverKind>;
+  bound: boolean;
+  onToggle: (event: Event) => void;
+}
+
 interface HoverController {
   triggers: Map<HTMLElement, HoverTriggerEntry>;
   activeTrigger: HTMLElement | null;
+  appliedSource: HTMLElement | null;
+  activeIsNative: boolean;
   showTimer: ReturnType<typeof setTimeout> | null;
   hideTimer: ReturnType<typeof setTimeout> | null;
   isOpen: boolean;
@@ -41,14 +50,14 @@ interface HoverController {
 let _popoverUid = 0;
 const _guardedRoots = new WeakSet<Document | HTMLElement>();
 const _anchoredStylesDocs = new WeakSet<Document>();
+const _popoverAriaStates = new WeakMap<HTMLElement, SharedPopoverAriaState>();
 const _hoverControllers = new WeakMap<HTMLElement, HoverController>();
 const _activeAnchorByPopover = new WeakMap<HTMLElement, HTMLElement>();
 
 const ANCHORED_CONTAINER_CSS = `
 @supports (container-type: anchored) {
   .build-info-card[popover],
-  .hud-tooltip-popover[popover],
-  .inspector-tooltip-popover[popover] {
+  .hud-tooltip-popover[popover] {
     container-type: anchored;
   }
 
@@ -63,8 +72,59 @@ const ANCHORED_CONTAINER_CSS = `
 
   @container anchored(fallback: flip-block) {
     .build-info-card[data-placement='top']::after,
-    .hud-tooltip-popover[data-placement='top']::after,
-    .inspector-tooltip-popover::after {
+    .hud-tooltip-popover[data-placement='top']::after {
+      top: auto;
+      bottom: 100%;
+      border-top-color: transparent;
+      border-bottom-color: rgba(44, 246, 255, 0.55);
+    }
+
+    .hud-tooltip-popover[data-placement='bottom']::after {
+      bottom: auto;
+      top: 100%;
+      border-bottom-color: transparent;
+      border-top-color: rgba(44, 246, 255, 0.55);
+    }
+  }
+
+  @container anchored(fallback: flip-inline flip-block) {
+    .build-info-card[data-placement='left']::after {
+      left: auto;
+      right: 100%;
+      top: auto;
+      bottom: 16px;
+      border-left-color: transparent;
+      border-right-color: rgba(44, 246, 255, 0.55);
+    }
+
+    .build-info-card[data-placement='top']::after,
+    .hud-tooltip-popover[data-placement='top']::after {
+      top: auto;
+      bottom: 100%;
+      border-top-color: transparent;
+      border-bottom-color: rgba(44, 246, 255, 0.55);
+    }
+
+    .hud-tooltip-popover[data-placement='bottom']::after {
+      bottom: auto;
+      top: 100%;
+      border-bottom-color: transparent;
+      border-top-color: rgba(44, 246, 255, 0.55);
+    }
+  }
+
+  @container anchored(fallback: flip-block flip-inline) {
+    .build-info-card[data-placement='left']::after {
+      left: auto;
+      right: 100%;
+      top: auto;
+      bottom: 16px;
+      border-left-color: transparent;
+      border-right-color: rgba(44, 246, 255, 0.55);
+    }
+
+    .build-info-card[data-placement='top']::after,
+    .hud-tooltip-popover[data-placement='top']::after {
       top: auto;
       bottom: 100%;
       border-top-color: transparent;
@@ -277,8 +337,49 @@ export function installSafariHintGuard(
   };
 }
 
+function getSharedPopoverAriaState(popoverEl: HTMLElement): SharedPopoverAriaState {
+  let state = _popoverAriaStates.get(popoverEl);
+  if (state) return state;
+
+  const expandedTriggers = new Map<HTMLElement, PopoverKind>();
+  state = {
+    hintRefs: 0,
+    expandedTriggers,
+    bound: false,
+    onToggle: (event: Event) => {
+      const toggleEvt = event as ToggleEvent & { source?: HTMLElement | null };
+      const open = toggleEvt.newState ? toggleEvt.newState === 'open' : isPopoverOpen(popoverEl);
+      const current = _popoverAriaStates.get(popoverEl);
+      if (!current) return;
+
+      let hasToggletip = false;
+      const source = toggleEvt.source ?? null;
+      const sourceTracked = Boolean(source && current.expandedTriggers.has(source));
+
+      for (const [trg, trgKind] of current.expandedTriggers) {
+        if (trgKind === 'toggletip') hasToggletip = true;
+        const expanded = open ? (sourceTracked ? trg === source : true) : false;
+        trg.setAttribute('aria-expanded', String(expanded));
+      }
+
+      if (current.hintRefs > 0 || hasToggletip) {
+        popoverEl.setAttribute('aria-hidden', open ? 'false' : 'true');
+      }
+    },
+  };
+  _popoverAriaStates.set(popoverEl, state);
+  return state;
+}
+
+function maybeUnbindSharedPopoverAria(popoverEl: HTMLElement, state: SharedPopoverAriaState): void {
+  if (state.hintRefs === 0 && state.expandedTriggers.size === 0 && state.bound) {
+    popoverEl.removeEventListener('toggle', state.onToggle, { capture: true });
+    state.bound = false;
+  }
+}
+
 /**
- * Wires upfront WCAG 1.4.13 / 3.2.1 ARIA attributes and capturing `toggle` listeners.
+ * Wires upfront WCAG 1.4.13 / 3.2.1 ARIA attributes and a single shared capturing `toggle` listener per popover.
  */
 export function wirePopoverAria(
   triggerEl: HTMLElement | null,
@@ -293,7 +394,15 @@ export function wirePopoverAria(
     popoverEl.id = `hud-popover-${++_popoverUid}`;
   }
 
+  const state = getSharedPopoverAriaState(popoverEl);
+  if (!state.bound) {
+    popoverEl.addEventListener('toggle', state.onToggle, { capture: true });
+    state.bound = true;
+  }
+
   const isHint = kind === 'tooltip' || kind === 'hint';
+  let cleaned = false;
+
   if (isHint) {
     if (!popoverEl.hasAttribute('role')) {
       popoverEl.setAttribute('role', 'tooltip');
@@ -305,20 +414,20 @@ export function wirePopoverAria(
       triggerEl.setAttribute('aria-describedby', tokens.join(' '));
     }
     popoverEl.setAttribute('aria-hidden', isPopoverOpen(popoverEl) ? 'false' : 'true');
+    state.hintRefs += 1;
 
-    const onHintToggle = (event: Event) => {
-      const toggleEvt = event as ToggleEvent;
-      const open = toggleEvt.newState ? toggleEvt.newState === 'open' : isPopoverOpen(popoverEl);
-      popoverEl.setAttribute('aria-hidden', open ? 'false' : 'true');
-    };
-    popoverEl.addEventListener('toggle', onHintToggle, { capture: true });
     return () => {
-      popoverEl.removeEventListener('toggle', onHintToggle, { capture: true });
+      if (cleaned) return;
+      cleaned = true;
+      state.hintRefs = Math.max(0, state.hintRefs - 1);
+      maybeUnbindSharedPopoverAria(popoverEl, state);
     };
   }
 
   if (kind === 'dialog' && !popoverEl.hasAttribute('role')) {
     popoverEl.setAttribute('role', 'dialog');
+  } else if (kind === 'toggletip' && !popoverEl.hasAttribute('role')) {
+    popoverEl.setAttribute('role', 'tooltip');
   }
   if (!triggerEl.hasAttribute('aria-controls')) {
     triggerEl.setAttribute('aria-controls', popoverEl.id);
@@ -326,20 +435,19 @@ export function wirePopoverAria(
   if (kind === 'dialog' && !triggerEl.hasAttribute('aria-haspopup')) {
     triggerEl.setAttribute('aria-haspopup', 'dialog');
   }
-  triggerEl.setAttribute('aria-expanded', String(isPopoverOpen(popoverEl)));
+  const currentlyOpen = isPopoverOpen(popoverEl);
+  triggerEl.setAttribute('aria-expanded', String(currentlyOpen));
+  if (kind === 'toggletip') {
+    popoverEl.setAttribute('aria-hidden', currentlyOpen ? 'false' : 'true');
+  }
 
-  const onAutoToggle = (event: Event) => {
-    const toggleEvt = event as ToggleEvent;
-    const open = toggleEvt.newState ? toggleEvt.newState === 'open' : isPopoverOpen(popoverEl);
-    triggerEl.setAttribute('aria-expanded', String(open));
-    if (kind === 'toggletip') {
-      popoverEl.setAttribute('aria-hidden', open ? 'false' : 'true');
-    }
-  };
-  popoverEl.addEventListener('toggle', onAutoToggle, { capture: true });
+  state.expandedTriggers.set(triggerEl, kind);
 
   return () => {
-    popoverEl.removeEventListener('toggle', onAutoToggle, { capture: true });
+    if (cleaned) return;
+    cleaned = true;
+    state.expandedTriggers.delete(triggerEl);
+    maybeUnbindSharedPopoverAria(popoverEl, state);
   };
 }
 
@@ -360,8 +468,21 @@ export function positionAnchoredFallback(
 
   const rect = triggerEl.getBoundingClientRect();
   const popRect = popoverEl.getBoundingClientRect();
-  const popW = popoverEl.offsetWidth || popRect.width || 280;
-  const popH = popoverEl.offsetHeight || popRect.height || 140;
+  let cssW = NaN;
+  let cssH = NaN;
+  if ((!popoverEl.offsetWidth && !popRect.width) || (!popoverEl.offsetHeight && !popRect.height)) {
+    if (typeof Element !== 'undefined' && popoverEl instanceof Element && typeof getComputedStyle === 'function') {
+      try {
+        const computed = getComputedStyle(popoverEl);
+        cssW = parseFloat(computed.width);
+        cssH = parseFloat(computed.height) || parseFloat(computed.maxHeight);
+      } catch {
+        // Ignore non-DOM mock elements
+      }
+    }
+  }
+  const popW = popoverEl.offsetWidth || popRect.width || (Number.isFinite(cssW) && cssW > 0 ? cssW : 280);
+  const popH = popoverEl.offsetHeight || popRect.height || (Number.isFinite(cssH) && cssH > 0 ? cssH : 140);
   const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
 
@@ -435,6 +556,8 @@ function getHoverController(popoverEl: HTMLElement): HoverController {
   ctrl = {
     triggers: new Map(),
     activeTrigger: null,
+    appliedSource: null,
+    activeIsNative: false,
     showTimer: null,
     hideTimer: null,
     isOpen: false,
@@ -518,11 +641,12 @@ export function attachFallbackTooltip(
   const entry: HoverTriggerEntry = { contentUpdater, options: { placement, gap, margin, rightReserve } };
   ctrl.triggers.set(triggerEl, entry);
 
-  const nativeInterest = supportsInterestFor();
+  const nativeInterest = supportsInterestFor() && 'interestForElement' in triggerEl;
   const nativeAnchor = supportsAnchorPositioning();
 
   const applyContentAndPosition = (targetTrigger: HTMLElement, triggerEntry: HoverTriggerEntry | undefined) => {
     const opts = triggerEntry?.options || { placement, gap, margin, rightReserve };
+    ctrl.appliedSource = targetTrigger;
     popoverEl.dataset.placement = opts.placement || 'top';
     triggerEntry?.contentUpdater?.(targetTrigger, popoverEl);
     if (nativeAnchor) {
@@ -550,6 +674,8 @@ export function attachFallbackTooltip(
       ctrl.activeTrigger.classList.remove('interest-source');
     }
     ctrl.activeTrigger = null;
+    ctrl.appliedSource = null;
+    ctrl.activeIsNative = false;
     if (ctrl.isOpen) {
       ctrl.lastClosedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     }
@@ -581,6 +707,7 @@ export function attachFallbackTooltip(
       ctrl.activeTrigger.classList.remove('interest-source');
     }
     ctrl.activeTrigger = targetTrigger;
+    ctrl.activeIsNative = false;
     targetTrigger.classList.add('interest-source');
 
     applyContentAndPosition(targetTrigger, triggerEntry);
@@ -595,15 +722,16 @@ export function attachFallbackTooltip(
   if (!ctrl.boundPopover) {
     ctrl.boundPopover = true;
 
-    if (nativeInterest) {
+    if (supportsInterestFor()) {
       popoverEl.addEventListener('interest', (event: Event) => {
-        const source = (event as Event & { source?: HTMLElement | null }).source || ctrl.activeTrigger;
+        const source = (event as Event & { source?: HTMLElement | null }).source;
         if (!source) return;
         const triggerEntry = ctrl.triggers.get(source);
         if (ctrl.activeTrigger && ctrl.activeTrigger !== source) {
           ctrl.activeTrigger.classList.remove('interest-source');
         }
         ctrl.activeTrigger = source;
+        ctrl.activeIsNative = true;
         source.classList.add('interest-source');
         ctrl.isOpen = true;
         applyContentAndPosition(source, triggerEntry);
@@ -613,28 +741,54 @@ export function attachFallbackTooltip(
           ctrl.activeTrigger.classList.remove('interest-source');
         }
         ctrl.activeTrigger = null;
+        ctrl.appliedSource = null;
+        ctrl.activeIsNative = false;
         ctrl.isOpen = false;
         ctrl.lastClosedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
         clearDynamicAnchor(popoverEl);
       });
-    } else {
-      popoverEl.addEventListener('pointerenter', () => {
-        if (ctrl.hideTimer) {
-          clearTimeout(ctrl.hideTimer);
-          ctrl.hideTimer = null;
+    }
+
+    popoverEl.addEventListener('pointerenter', () => {
+      if (ctrl.activeIsNative) return;
+      if (ctrl.hideTimer) {
+        clearTimeout(ctrl.hideTimer);
+        ctrl.hideTimer = null;
+      }
+    });
+    popoverEl.addEventListener('pointerleave', () => {
+      if (ctrl.activeIsNative) return;
+      if (ctrl.activeTrigger && !ctrl.activeIsNative) {
+        scheduleHide();
+      }
+    });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('keydown', (event: KeyboardEvent) => {
+        if (ctrl.activeIsNative) return;
+        if (event.key === 'Escape' && (ctrl.isOpen || isPopoverOpen(popoverEl))) {
+          hideNow();
         }
       });
-      popoverEl.addEventListener('pointerleave', () => {
-        scheduleHide();
-      });
-      if (typeof document !== 'undefined') {
-        document.addEventListener('keydown', (event: KeyboardEvent) => {
-          if (event.key === 'Escape' && (ctrl.isOpen || isPopoverOpen(popoverEl))) {
-            hideNow();
-          }
-        });
-      }
     }
+
+    popoverEl.addEventListener(
+      'beforetoggle',
+      (event: Event) => {
+        const toggleEvt = event as ToggleEvent & { source?: HTMLElement | null };
+        if (toggleEvt.newState !== 'open') return;
+        const source = toggleEvt.source || ctrl.activeTrigger;
+        if (!source || !ctrl.triggers.has(source)) return;
+        const triggerEntry = ctrl.triggers.get(source);
+        ctrl.activeTrigger = source;
+        ctrl.isOpen = true;
+        if (ctrl.appliedSource !== source) {
+          applyContentAndPosition(source, triggerEntry);
+        } else if (!nativeAnchor) {
+          positionAnchoredFallback(source, popoverEl, triggerEntry?.options);
+        }
+      },
+      { capture: true }
+    );
 
     popoverEl.addEventListener(
       'toggle',
@@ -646,6 +800,8 @@ export function attachFallbackTooltip(
             ctrl.activeTrigger.classList.remove('interest-source');
           }
           ctrl.activeTrigger = null;
+          ctrl.appliedSource = null;
+          ctrl.activeIsNative = false;
           ctrl.isOpen = false;
           ctrl.lastClosedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
           clearDynamicAnchor(popoverEl);
@@ -656,14 +812,7 @@ export function attachFallbackTooltip(
   }
 
   const onPointerEnter = () => {
-    if (nativeInterest) {
-      if (ctrl.activeTrigger && ctrl.activeTrigger !== triggerEl) {
-        ctrl.activeTrigger.classList.remove('interest-source');
-      }
-      ctrl.activeTrigger = triggerEl;
-      triggerEl.classList.add('interest-source');
-      return;
-    }
+    if (nativeInterest) return;
     if (ctrl.hideTimer) {
       clearTimeout(ctrl.hideTimer);
       ctrl.hideTimer = null;
@@ -690,11 +839,7 @@ export function attachFallbackTooltip(
   };
 
   const onFocusIn = () => {
-    if (nativeInterest) {
-      ctrl.activeTrigger = triggerEl;
-      triggerEl.classList.add('interest-source');
-      return;
-    }
+    if (nativeInterest) return;
     showFor(triggerEl);
   };
 
@@ -703,22 +848,84 @@ export function attachFallbackTooltip(
     scheduleHide();
   };
 
-  triggerEl.addEventListener('pointerenter', onPointerEnter);
-  triggerEl.addEventListener('pointerleave', onPointerLeave);
-  triggerEl.addEventListener('focusin', onFocusIn);
-  triggerEl.addEventListener('focusout', onFocusOut);
+  if (!nativeInterest) {
+    triggerEl.addEventListener('pointerenter', onPointerEnter);
+    triggerEl.addEventListener('pointerleave', onPointerLeave);
+    triggerEl.addEventListener('focusin', onFocusIn);
+    triggerEl.addEventListener('focusout', onFocusOut);
+  }
 
   return () => {
     ariaCleanup();
-    triggerEl.removeEventListener('pointerenter', onPointerEnter);
-    triggerEl.removeEventListener('pointerleave', onPointerLeave);
-    triggerEl.removeEventListener('focusin', onFocusIn);
-    triggerEl.removeEventListener('focusout', onFocusOut);
+    if (!nativeInterest) {
+      triggerEl.removeEventListener('pointerenter', onPointerEnter);
+      triggerEl.removeEventListener('pointerleave', onPointerLeave);
+      triggerEl.removeEventListener('focusin', onFocusIn);
+      triggerEl.removeEventListener('focusout', onFocusOut);
+    }
     triggerEl.classList.remove('interest-source');
     ctrl.triggers.delete(triggerEl);
     if (ctrl.activeTrigger === triggerEl) {
       hideNow();
     }
+  };
+}
+
+/**
+ * Wires a dedicated toggletip button (`interestfor` + `popovertarget="show"` + click fallback)
+ * with Safari `popover="hint"` coercion guard and WCAG `aria-expanded` synchronization.
+ */
+export function wireToggletipButton(
+  triggerEl: HTMLElement | null,
+  popoverEl: HTMLElement | null,
+  contentUpdater: TooltipContentUpdater | null = null,
+  options: Omit<AttachTooltipOptions, 'toggletip'> = {}
+): () => void {
+  if (!triggerEl || !popoverEl) {
+    return () => {};
+  }
+
+  const doc = triggerEl.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  installSafariHintGuard(doc);
+
+  const detachTooltip = attachFallbackTooltip(triggerEl, popoverEl, contentUpdater, {
+    ...options,
+    toggletip: true,
+  });
+
+  const onClick = () => {
+    if (supportsNativePopover(popoverEl)) return;
+    const ctrl = getHoverController(popoverEl);
+    const entry = ctrl.triggers.get(triggerEl);
+    if (ctrl.hideTimer) {
+      clearTimeout(ctrl.hideTimer);
+      ctrl.hideTimer = null;
+    }
+    if (ctrl.activeTrigger && ctrl.activeTrigger !== triggerEl) {
+      ctrl.activeTrigger.classList.remove('interest-source');
+    }
+    ctrl.activeTrigger = triggerEl;
+    ctrl.activeIsNative = false;
+    triggerEl.classList.add('interest-source');
+    const opts = entry?.options || options;
+    popoverEl.dataset.placement = opts.placement || 'top';
+    contentUpdater?.(triggerEl, popoverEl);
+    if (supportsAnchorPositioning()) {
+      setDynamicAnchor(popoverEl, triggerEl);
+    } else {
+      clearDynamicAnchor(popoverEl);
+      positionAnchoredFallback(triggerEl, popoverEl, opts);
+    }
+    popoverEl.setAttribute('aria-hidden', 'false');
+    openPopover(popoverEl, triggerEl);
+    triggerEl.setAttribute('aria-expanded', 'true');
+    ctrl.isOpen = true;
+  };
+
+  triggerEl.addEventListener('click', onClick);
+  return () => {
+    triggerEl.removeEventListener('click', onClick);
+    detachTooltip();
   };
 }
 

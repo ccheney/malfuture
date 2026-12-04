@@ -15,6 +15,7 @@ import { TILE_SIZE, MAP_SIZE } from '../engine/math.js';
 import {
   BUILDINGS,
   BUILDING_ORDER,
+  FACTIONS,
   UNITS,
   UNIT_ORDER,
   RESEARCH,
@@ -42,6 +43,9 @@ export const WEBMCP_ACTION_TOOL_NAMES = Object.freeze([
   'research_tech',
   'sell_building',
   'trigger_superweapon',
+  'set_camera_focus',
+  'toggle_pause',
+  'surrender',
 ] as const);
 
 export const WEBMCP_TOOL_NAMES = Object.freeze([...WEBMCP_READONLY_TOOL_NAMES, ...WEBMCP_ACTION_TOOL_NAMES]);
@@ -85,6 +89,7 @@ export interface WebMcpSimLike extends Omit<
   }>;
   mutators?: Record<string, unknown>;
   victoryReason?: string | null;
+  isNetClient?: boolean;
   disasters?: {
     activeDisaster?: { type?: string } | null;
     getSortieRangeMult?: (entity: UnitState | BuildingState) => number;
@@ -261,15 +266,25 @@ export interface ModelContextBridgeLike {
   clearContext?: () => void;
 }
 
+export interface WebMcpDispatchResult {
+  ok: boolean;
+  remote?: boolean;
+  error?: string;
+}
+
 export interface WebMcpBridgeOptions {
   modelContext?: ModelContextBridgeLike | null;
   getSim?: () => WebMcpSimLike | null;
   sim?: WebMcpSimLike | null;
   getLocalTeam?: () => number;
-  dispatchCommand?: (cmd: string, payload: Record<string, unknown>) => boolean;
+  dispatchCommand?: (cmd: string, payload: Record<string, unknown>) => boolean | WebMcpDispatchResult;
+  setCameraFocus?: (x: number, z: number, opts?: { entityId?: number }) => boolean | void;
+  setPaused?: (paused: boolean) => boolean | void;
+  togglePause?: () => boolean | void;
   isPaused?: () => boolean;
   paused?: boolean;
   isOnline?: () => boolean;
+  isReplay?: () => boolean;
   onAction?: (info: { cmd: string; payload: Record<string, unknown>; summary: string; remote: boolean }) => void;
   enabled?: boolean;
 }
@@ -775,13 +790,38 @@ function findValidBuildingPlacement(
   return null;
 }
 
+function computeMissingPrereqs(sim: WebMcpSimLike, team: number, prereqs: string[] | undefined): string[] {
+  if (!prereqs || prereqs.length === 0) return [];
+  const ts = sim.teams?.[team];
+  const missing: string[] = [];
+  for (const req of prereqs) {
+    if (RESEARCH[req]) {
+      if (!ts?.research?.has?.(req)) {
+        missing.push(req);
+      }
+      continue;
+    }
+    const hasBuilding = (sim.buildings || []).some(
+      (b) => b && b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === req
+    );
+    if (!hasBuilding) {
+      missing.push(req);
+    }
+  }
+  return missing;
+}
+
 export class WebMcpBridge {
   private _modelContext: ModelContextBridgeLike | null;
   private _getSim: () => WebMcpSimLike | null;
   private _getLocalTeam: () => number;
-  private _dispatchCommand: ((cmd: string, payload: Record<string, unknown>) => boolean) | null;
+  private _dispatchCommand: ((cmd: string, payload: Record<string, unknown>) => boolean | WebMcpDispatchResult) | null;
+  private _setCameraFocus: ((x: number, z: number, opts?: { entityId?: number }) => boolean | void) | null;
+  private _setPaused: ((paused: boolean) => boolean | void) | null;
+  private _togglePause: (() => boolean | void) | null;
   private _isPaused: () => boolean;
   private _isOnline: () => boolean;
+  private _isReplay: () => boolean;
   private _onAction: (info: {
     cmd: string;
     payload: Record<string, unknown>;
@@ -802,8 +842,12 @@ export class WebMcpBridge {
     this._getLocalTeam =
       typeof opts.getLocalTeam === 'function' ? opts.getLocalTeam : () => this._getSim()?.localTeam ?? 0;
     this._dispatchCommand = typeof opts.dispatchCommand === 'function' ? opts.dispatchCommand : null;
+    this._setCameraFocus = typeof opts.setCameraFocus === 'function' ? opts.setCameraFocus : null;
+    this._setPaused = typeof opts.setPaused === 'function' ? opts.setPaused : null;
+    this._togglePause = typeof opts.togglePause === 'function' ? opts.togglePause : null;
     this._isPaused = typeof opts.isPaused === 'function' ? opts.isPaused : () => Boolean(opts.paused);
     this._isOnline = typeof opts.isOnline === 'function' ? opts.isOnline : () => false;
+    this._isReplay = typeof opts.isReplay === 'function' ? opts.isReplay : () => false;
     this._onAction = typeof opts.onAction === 'function' ? opts.onAction : () => {};
     this._enabled = opts.enabled !== false;
 
@@ -863,7 +907,7 @@ export class WebMcpBridge {
   }
 
   /**
-   * Register all 13 structured tools with per-tool `AbortController` cleanup.
+   * Register all 16 structured tools with per-tool `AbortController` cleanup.
    */
   registerAll(): boolean {
     this.unregisterAll();
@@ -879,6 +923,16 @@ export class WebMcpBridge {
           const controller = new AbortController();
           this._toolControllers.push(controller);
           const disposable = mc.registerTool(tool, { signal: controller.signal });
+          if (
+            disposable &&
+            (typeof disposable === 'object' || typeof disposable === 'function') &&
+            'catch' in disposable &&
+            typeof (disposable as { catch?: unknown }).catch === 'function'
+          ) {
+            // Native Chrome `document.modelContext.registerTool` returns a Promise that rejects
+            // with AbortError when `controller.abort()` unregisters the tool.
+            (disposable as Promise<unknown>).catch(() => {});
+          }
           if (
             disposable &&
             typeof disposable === 'object' &&
@@ -955,6 +1009,9 @@ export class WebMcpBridge {
     if (!SUPPORTED_COMMANDS.has(cmd)) {
       return { ok: false, error: `Unsupported command "${cmd}"` };
     }
+    if (this._isReplay()) {
+      return { ok: false, error: 'Cannot execute command during replay playback' };
+    }
     if (this._isPaused()) {
       return { ok: false, error: 'Cannot execute command while match is paused' };
     }
@@ -968,12 +1025,33 @@ export class WebMcpBridge {
 
     const localTeam = this._getLocalTeam();
     if (typeof this._dispatchCommand === 'function') {
-      const handledRemotely = Boolean(this._dispatchCommand(cmd, payload));
-      if (handledRemotely) {
+      const dispatchResult = this._dispatchCommand(cmd, payload);
+      if (dispatchResult && typeof dispatchResult === 'object') {
+        if (!dispatchResult.ok) {
+          return {
+            ok: false,
+            remote: Boolean(dispatchResult.remote),
+            error: dispatchResult.error || `Command "${cmd}" was rejected`,
+          };
+        }
+        const remote = Boolean(dispatchResult.remote ?? true);
+        try {
+          this._onAction({ cmd, payload, summary: actionSummary, remote });
+        } catch {}
+        return { ok: true, remote, cmd, payload };
+      }
+      if (dispatchResult === true) {
         try {
           this._onAction({ cmd, payload, summary: actionSummary, remote: true });
         } catch {}
         return { ok: true, remote: true, cmd, payload };
+      }
+      if (sim.isNetClient) {
+        return {
+          ok: false,
+          remote: true,
+          error: `Remote command "${cmd}" was rejected or failed to send`,
+        };
       }
     }
 
@@ -1051,6 +1129,42 @@ export class WebMcpBridge {
             z: round1(a.z),
           }));
 
+        const damagedUnits = (sim.units || []).filter(
+          (u) =>
+            u &&
+            u.hp > 0 &&
+            u.team === localTeam &&
+            ((Number(u.selfRepairCooldown) || 0) > 0 || (Number(u.hitFlash) || 0) > 0)
+        );
+        const damagedBuildings = (sim.buildings || []).filter(
+          (b) =>
+            b &&
+            b.hp > 0 &&
+            b.team === localTeam &&
+            ((Number(b.selfRepairCooldown) || 0) > 0 || (Number(b.hitFlash) || 0) > 0)
+        );
+        const underAttack = {
+          active: damagedUnits.length > 0 || damagedBuildings.length > 0,
+          unitCount: damagedUnits.length,
+          buildingCount: damagedBuildings.length,
+          units: damagedUnits.slice(0, 8).map((u) => ({
+            id: u.id,
+            type: u.type,
+            x: round1(u.x),
+            z: round1(u.z),
+            hp: Math.round(u.hp),
+            maxHp: Math.round(u.maxHp || u.hp),
+          })),
+          buildings: damagedBuildings.slice(0, 8).map((b) => ({
+            id: b.id,
+            type: b.type,
+            x: round1(b.x),
+            z: round1(b.z),
+            hp: Math.round(b.hp),
+            maxHp: Math.round(b.maxHp || b.hp),
+          })),
+        };
+
         return {
           ok: true,
           mapId,
@@ -1067,6 +1181,7 @@ export class WebMcpBridge {
           allianceTeam: ts?.allianceTeam ?? localTeam + 1,
           mutators: sim.mutators || {},
           activeDisaster: sim.disasters?.activeDisaster?.type || null,
+          underAttack,
           alerts: ownAlerts,
           teams: (sim.teams || []).map((t) => ({
             id: t.id,
@@ -1093,6 +1208,18 @@ export class WebMcpBridge {
         if (!ts) throw new Error(`Invalid local team ${localTeam}`);
         const pop = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(localTeam) : { used: 0, queued: 0, cap: 0 };
         const yard = (sim.buildings || []).find((b) => b && b.team === localTeam && b.hp > 0 && b.type === 'yard');
+        const harvesters = (sim.units || []).filter(
+          (u) => u && u.hp > 0 && u.team === localTeam && u.type === 'harvester'
+        );
+        const activeHarvesters = harvesters.filter(
+          (u) => !u.pathBlocked && String(u.state || '').toUpperCase() !== 'IDLE'
+        );
+        const factionDef = FACTIONS[ts.faction as keyof typeof FACTIONS];
+        const harvestMult = factionDef?.harvestMult ?? factionDef?.harvestRateMult ?? 1.0;
+        const yieldMult = sim.relics?.getTeamBonuses?.(localTeam)?.yieldMult ?? 1.0;
+        const relayIncome = Number(ts.vtxRelayIncome ?? 0);
+        const harvesterIncomeRate = round1(activeHarvesters.length * 6.0 * harvestMult * yieldMult);
+        const vtxNetIncome = round1(relayIncome + harvesterIncomeRate);
 
         return {
           ok: true,
@@ -1103,7 +1230,13 @@ export class WebMcpBridge {
           alloyStorageCap: ts.alloyStorageCap ?? 0,
           alloyIncome: round1(ts.alloyIncome),
           alloyDrain: round1(ts.alloyDrain),
-          vtxRelayIncome: round1(ts.vtxRelayIncome),
+          alloyNetIncome: round1((ts.alloyIncome ?? 0) - (ts.alloyDrain ?? 0)),
+          vtxRelayIncome: round1(relayIncome),
+          harvesterCount: harvesters.length,
+          activeHarvesterCount: activeHarvesters.length,
+          harvesterIncomeRate,
+          vtxNetIncome,
+          vtxIncomePerMin: Math.round((relayIncome + harvesterIncomeRate) * 60),
           powerProduced: ts.powerProduced ?? 0,
           powerConsumed: ts.powerConsumed ?? 0,
           lowPower: Boolean(ts.lowPower),
@@ -1287,6 +1420,7 @@ export class WebMcpBridge {
             const cost = getCost(def.cost);
             const alloyCost = getCost(def.alloyCost || 0);
             const prereqsMet = hasPrereqs(def.prereq);
+            const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
             const affordable = ts.credits >= cost && (ts.alloy ?? 0) >= alloyCost;
             return {
               id: def.id,
@@ -1298,6 +1432,7 @@ export class WebMcpBridge {
               power: def.power,
               prereq: def.prereq || [],
               prereqsMet,
+              missingPrereqs,
               affordable,
               canQueue: prereqsMet && affordable,
             };
@@ -1309,6 +1444,7 @@ export class WebMcpBridge {
             const cost = getCost(def.cost);
             const alloyCost = getCost(def.alloyCost || 0);
             const prereqsMet = hasPrereqs(def.prereq);
+            const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
             const canQueue =
               typeof sim.canQueueProduction === 'function'
                 ? Boolean(sim.canQueueProduction(localTeam, def.category, def.id))
@@ -1322,41 +1458,70 @@ export class WebMcpBridge {
               popCost: def.popCost ?? 1,
               prereq: def.prereq || [],
               prereqsMet,
+              missingPrereqs,
               canQueue,
             };
           });
 
         const research = RESEARCH_ORDER.map((id) => RESEARCH[id])
           .filter(Boolean)
-          .map((def) => ({
-            id: def.id,
-            name: def.name,
-            cost: def.cost,
-            alloyCost: def.alloyCost || 0,
-            prereq: def.prereq || [],
-            completed: Boolean(ts.research?.has?.(def.id)),
-            canQueue:
-              typeof sim.canQueueResearch === 'function' ? Boolean(sim.canQueueResearch(localTeam, def.id)) : false,
-          }));
+          .map((def) => {
+            const prereqsMet = hasPrereqs(def.prereq);
+            const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
+            return {
+              id: def.id,
+              name: def.name,
+              cost: def.cost,
+              alloyCost: def.alloyCost || 0,
+              prereq: def.prereq || [],
+              prereqsMet,
+              missingPrereqs,
+              completed: Boolean(ts.research?.has?.(def.id)),
+              canQueue:
+                typeof sim.canQueueResearch === 'function' ? Boolean(sim.canQueueResearch(localTeam, def.id)) : false,
+            };
+          });
 
         const powers = Object.values(POWERS).map((p) => {
           const prereqsMet = hasPrereqs(p.prereq);
+          const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, p.prereq);
           const cooldownRemaining = round1(ts.powerCooldowns?.[p.id] || 0);
           return {
             id: p.id,
             name: p.name,
             prereq: p.prereq || [],
             prereqsMet,
+            missingPrereqs,
             cooldownRemaining,
             ready: prereqsMet && cooldownRemaining <= 0 && (p.id !== 'catalyst_strike' || !ts.lowPower),
           };
         });
+
+        const docBonuses = sim.strategy?.getDoctrineBonuses?.(localTeam) ?? null;
+        const dirBonuses = sim.strategy?.getDirectiveBonuses?.(localTeam) ?? null;
+        const stratMap = sim.strategy as { doctrines?: Record<string, string> } | null | undefined;
+        const activeDoctrineId =
+          (docBonuses?.doctrineId as string | null | undefined) ??
+          docBonuses?.id ??
+          stratMap?.doctrines?.[localTeam] ??
+          null;
+        const activeDirectiveId = (dirBonuses?.activeId as string | null | undefined) ?? dirBonuses?.id ?? null;
 
         return {
           ok: true,
           localTeam,
           faction: ts.faction,
           completedResearch: Array.from(ts.research || []),
+          doctrines: {
+            activeId: activeDoctrineId,
+            branch: (docBonuses?.branch as string | null | undefined) ?? null,
+            name: (docBonuses?.name as string | null | undefined) ?? null,
+          },
+          directives: {
+            activeId: activeDirectiveId,
+            activeTimer: round1(dirBonuses?.activeTimer ?? 0),
+            cooldownTimer: round1(dirBonuses?.cooldownTimer ?? 0),
+          },
           buildings,
           units,
           research,
@@ -1464,20 +1629,33 @@ export class WebMcpBridge {
       {
         name: 'issue_unit_order',
         description:
-          'Issue tactical orders (move, attackMove, patrol, stop, attackTarget, harvest, salvage, setStance) to owned units.',
+          'Issue tactical orders (move, attackMove, patrol, stop, attackTarget, harvest, salvage, capture, setStance) to owned units.',
         inputSchema: {
           type: 'object',
           properties: {
             unitIds: { type: 'array', items: { type: 'integer' } },
             order: {
               type: 'string',
-              enum: ['move', 'attackMove', 'patrol', 'stop', 'attackTarget', 'harvest', 'salvage', 'setStance'],
+              enum: [
+                'move',
+                'attackMove',
+                'patrol',
+                'stop',
+                'attackTarget',
+                'harvest',
+                'salvage',
+                'capture',
+                'setStance',
+              ],
             },
             x: { type: 'number' },
             z: { type: 'number' },
             tx: { type: 'integer' },
             tz: { type: 'integer' },
             targetId: { type: 'integer' },
+            landmarkId: { type: 'integer' },
+            scrapFieldId: { type: 'integer' },
+            returnCargo: { type: 'boolean' },
             stance: { type: 'string', enum: ['aggressive', 'guard', 'hold'] },
             queue: { type: 'boolean' },
           },
@@ -1494,6 +1672,9 @@ export class WebMcpBridge {
         tx?: number;
         tz?: number;
         targetId?: number;
+        landmarkId?: number;
+        scrapFieldId?: number;
+        returnCargo?: boolean;
         stance?: string;
         queue?: boolean;
       }) => {
@@ -1501,9 +1682,10 @@ export class WebMcpBridge {
           return { ok: false, error: 'unitIds must contain at least one unit ID' };
         }
         const { sim, localTeam } = requireActiveSim();
-        const ownIds = input.unitIds.filter((id) =>
-          (sim.units || []).some((u) => u && u.id === id && u.hp > 0 && u.team === localTeam)
+        const matchedOwnUnits = (sim.units || []).filter(
+          (u) => u && u.hp > 0 && u.team === localTeam && input.unitIds.includes(u.id)
         );
+        const ownIds = matchedOwnUnits.map((u) => u.id);
         if (ownIds.length === 0) {
           return { ok: false, error: 'No alive local-team units matched unitIds' };
         }
@@ -1572,8 +1754,84 @@ export class WebMcpBridge {
             break;
           }
           case 'salvage': {
+            if (input.returnCargo === true) {
+              cmd = 'salvage';
+              payload = {
+                unitIds: ownIds,
+                returnCargo: true,
+                ...(Number.isInteger(input.targetId) ? { buildingId: input.targetId } : {}),
+              };
+              break;
+            }
+            if (input.scrapFieldId !== undefined) {
+              const sf = (sim.scrapFields || []).find((f) => f && f.id === input.scrapFieldId && (f.amount ?? 0) > 0);
+              if (!sf) {
+                return { ok: false, error: `Scrap field ${input.scrapFieldId} not found or depleted` };
+              }
+              if (!isWorldPositionVisible(sim, sf.x, sf.z, localTeam)) {
+                return { ok: false, error: `Scrap field ${input.scrapFieldId} is hidden in Fog of War` };
+              }
+              cmd = 'salvage';
+              payload = { unitIds: ownIds, scrapFieldId: sf.id };
+              break;
+            }
+            if (
+              (!Number.isInteger(input.tx) || !Number.isInteger(input.tz)) &&
+              (!Number.isFinite(input.x) || !Number.isFinite(input.z))
+            ) {
+              return {
+                ok: false,
+                error: 'Order "salvage" requires returnCargo: true, scrapFieldId, (tx, tz), or (x, z)',
+              };
+            }
             cmd = 'salvage';
             payload = { unitIds: ownIds, tx: input.tx, tz: input.tz, x: input.x, z: input.z };
+            break;
+          }
+          case 'capture': {
+            const engineerIds = matchedOwnUnits
+              .filter((u) => Boolean(u.isEngineer || u.type === 'engineer'))
+              .map((u) => u.id);
+            if (engineerIds.length === 0) {
+              return { ok: false, error: 'Order "capture" requires at least one engineer unit' };
+            }
+            const landmarks = sim.worldMechanics?.techLandmarks || [];
+            const rawLandmarkId = input.landmarkId ?? input.targetId;
+            let lm: { id: number; type?: string; x: number; z: number; owner?: number } | undefined;
+            if (rawLandmarkId !== undefined) {
+              lm = landmarks.find((l) => l && l.id === rawLandmarkId);
+              if (!lm) {
+                return { ok: false, error: `Tech Landmark ${rawLandmarkId} not found` };
+              }
+              if (!isAllyOrOwn(sim, localTeam, lm.owner) && !isWorldPositionVisible(sim, lm.x, lm.z, localTeam)) {
+                return { ok: false, error: `Tech Landmark ${rawLandmarkId} is hidden in Fog of War` };
+              }
+            } else if (Number.isFinite(input.x) && Number.isFinite(input.z)) {
+              const tx = Number(input.x);
+              const tz = Number(input.z);
+              let bestDist = 14;
+              for (const cand of landmarks) {
+                if (!cand) continue;
+                if (
+                  !isAllyOrOwn(sim, localTeam, cand.owner) &&
+                  !isWorldPositionVisible(sim, cand.x, cand.z, localTeam)
+                ) {
+                  continue;
+                }
+                const d = Math.hypot(cand.x - tx, cand.z - tz);
+                if (d <= bestDist) {
+                  bestDist = d;
+                  lm = cand;
+                }
+              }
+              if (!lm) {
+                return { ok: false, error: 'No visible Tech Landmark found near target coordinates' };
+              }
+            } else {
+              return { ok: false, error: 'Order "capture" requires landmarkId (or targetId) or (x, z)' };
+            }
+            cmd = 'captureLandmark';
+            payload = { unitIds: engineerIds, landmarkId: lm.id };
             break;
           }
           case 'setStance': {
@@ -1692,6 +1950,145 @@ export class WebMcpBridge {
       }
     );
 
+    // 14. set_camera_focus
+    const setCameraFocus = this._wrapTool(
+      {
+        name: 'set_camera_focus',
+        description:
+          'Move the tactical camera to world coordinates (x, z) or focus on a visible unit/building entityId (Fog-of-War safe).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            x: { type: 'number' },
+            z: { type: 'number' },
+            entityId: { type: 'integer' },
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+      },
+      (input: { x?: number; z?: number; entityId?: number }) => {
+        let targetX = input.x;
+        let targetZ = input.z;
+
+        if (input.entityId !== undefined) {
+          const { sim, localTeam } = requireActiveSim();
+          const entity =
+            (sim.units || []).find((u) => u && u.id === input.entityId && u.hp > 0) ||
+            (sim.buildings || []).find((b) => b && b.id === input.entityId && b.hp > 0);
+          if (!entity) {
+            return { ok: false, error: `Entity ${input.entityId} not found` };
+          }
+          if (isEnemy(sim, localTeam, entity.team)) {
+            const visible =
+              entity.kind === 'building'
+                ? !entity.stealthed &&
+                  !(entity.type === 'sleeper' && entity.state === 'armed') &&
+                  isBuildingFootprintVisible(sim, entity, localTeam)
+                : !entity.cloaked && !entity.stealthed && isWorldPositionVisible(sim, entity.x, entity.z, localTeam);
+            if (!visible) {
+              return { ok: false, error: `Entity ${input.entityId} is hidden in Fog of War` };
+            }
+          }
+          targetX = entity.x;
+          targetZ = entity.z;
+        }
+
+        if (!Number.isFinite(targetX) || !Number.isFinite(targetZ)) {
+          return { ok: false, error: 'set_camera_focus requires finite (x, z) or a valid entityId' };
+        }
+        if (typeof this._setCameraFocus !== 'function') {
+          return { ok: false, error: 'Camera focus callback is unavailable' };
+        }
+        const ok = this._setCameraFocus(Number(targetX), Number(targetZ), { entityId: input.entityId });
+        if (ok === false) {
+          return { ok: false, error: 'Failed to update camera focus' };
+        }
+        const x = round1(targetX);
+        const z = round1(targetZ);
+        try {
+          this._onAction({
+            cmd: 'setCameraFocus',
+            payload: { x, z, ...(input.entityId !== undefined ? { entityId: input.entityId } : {}) },
+            summary: `Focus camera (${x}, ${z})`,
+            remote: false,
+          });
+        } catch {}
+        return {
+          ok: true,
+          x,
+          z,
+          ...(input.entityId !== undefined ? { entityId: input.entityId } : {}),
+        };
+      }
+    );
+
+    // 15. toggle_pause
+    const togglePause = this._wrapTool(
+      {
+        name: 'toggle_pause',
+        description: 'Pause, unpause, or toggle pause state in single-player skirmish matches.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            paused: { type: 'boolean' },
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+      },
+      (input: { paused?: boolean }) => {
+        if (this._isOnline()) {
+          return { ok: false, error: 'Cannot pause during online multiplayer' };
+        }
+        const currentPaused = Boolean(this._isPaused());
+        const nextPaused = typeof input.paused === 'boolean' ? input.paused : !currentPaused;
+
+        if (this._setPaused) {
+          const res = this._setPaused(nextPaused);
+          if (res === false) {
+            return { ok: false, error: 'Pause state could not be changed' };
+          }
+        } else if (this._togglePause) {
+          if (typeof input.paused !== 'boolean' || nextPaused !== currentPaused) {
+            const res = this._togglePause();
+            if (res === false) {
+              return { ok: false, error: 'Pause state could not be toggled' };
+            }
+          }
+        } else {
+          return { ok: false, error: 'Pause callback is unavailable' };
+        }
+
+        const resolvedPaused =
+          typeof this._setPaused === 'function' || typeof this._togglePause === 'function' ? nextPaused : currentPaused;
+        try {
+          this._onAction({
+            cmd: 'togglePause',
+            payload: { paused: resolvedPaused },
+            summary: resolvedPaused ? 'Pause match' : 'Resume match',
+            remote: false,
+          });
+        } catch {}
+        return { ok: true, paused: Boolean(this._isPaused?.() ?? resolvedPaused) };
+      }
+    );
+
+    // 16. surrender (consequentialHint: true)
+    const surrender = this._wrapTool(
+      {
+        name: 'surrender',
+        description: 'Surrender and forfeit the current match immediately (irreversible).',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: false, consequentialHint: true },
+      },
+      () => {
+        const res = this._runCommand('surrender', {}, 'Surrender match');
+        if (!res.ok) return res;
+        return { ok: true, remote: res.remote, action: 'surrender' };
+      }
+    );
+
     return [
       getMatchStatus,
       getEconomyStatus,
@@ -1706,6 +2103,9 @@ export class WebMcpBridge {
       researchTech,
       sellBuilding,
       triggerSuperweapon,
+      setCameraFocus,
+      togglePause,
+      surrender,
     ];
   }
 }

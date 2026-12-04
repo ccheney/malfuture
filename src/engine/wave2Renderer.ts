@@ -105,6 +105,9 @@ export interface Wave2RendererHost {
   camera?: Wave2CameraLike | null;
   width?: number;
   height?: number;
+  hdrActive?: boolean;
+  hdrColorSpace?: string;
+  hdrPeak?: number;
   ignoreFog?: boolean;
   _lightViewProj?: Float32Array;
   _ambientCullBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
@@ -2921,6 +2924,10 @@ export class Wave2Renderer {
     if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
     if (u.uTime) gl.uniform1f(u.uTime, time);
     if (u.uSkipDepthTest) gl.uniform1f(u.uSkipDepthTest, hasDepth ? 0.0 : 1.0);
+    const hdrActive = Boolean(this.renderer?.hdrActive);
+    const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
+    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
+    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
 
     if (hasDepth && gbufferRt1 && u.uDepthTex) {
       gl.activeTexture(gl.TEXTURE0);
@@ -2968,7 +2975,7 @@ export class Wave2Renderer {
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 
     // 1. Extended Wave 2 FX Batch (tracks, cryo slicks, bio-park mist, wakes, beams, catenaries, sunbeams, particles)
     if (this._fxIndexCount > 0 && this.fxBatch && this.programs.wave2Fx) {
@@ -2985,6 +2992,10 @@ export class Wave2Renderer {
       if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
       if (u.uTime) gl.uniform1f(u.uTime, time);
       if (u.uSkipDepthTest) gl.uniform1f(u.uSkipDepthTest, hasDepth ? 0.0 : 1.0);
+      const hdrActive = Boolean(this.renderer?.hdrActive);
+      const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
+      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
+      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
 
       if (hasDepth && gbufferRt1 && u.uDepthTex) {
         gl.activeTexture(gl.TEXTURE0);
@@ -3047,13 +3058,18 @@ export class Wave2Renderer {
     }
     this._ownedMeshes = [];
     this._ownedPrograms = [];
+    this.programs = {};
     this.fxBatch = null;
     this._waterMesh = null;
+    this._waterTileCount = 0;
+    this._lastMapRef = null;
+    this._lastMapSeed = null;
     this._domeMesh = null;
     this._tracks.length = 0;
     this._particles.length = 0;
     this._unitMotion.clear();
     this._catenaries.length = 0;
+    this._lastCatenaryMapRef = null;
     this.initialized = false;
   }
 }

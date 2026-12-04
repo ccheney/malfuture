@@ -11,6 +11,9 @@ uniform float uTime;
 uniform float uWeatherNight;
 uniform float uWeatherWetness;
 uniform float uWeatherSnow;
+uniform float uHdrEnabled;
+uniform vec4 uCursorLightScreen;
+uniform vec3 uCursorLightColor;
 
 out vec4 outColor;
 
@@ -94,6 +97,74 @@ void main() {
     ssrAccum = (ssrAccum / 3.8) * surfaceReflect * (0.28 + uWeatherNight * 0.26) * (1.0 - uWeatherSnow * 0.85);
   }
 
-  vec3 totalRT = (indirectGI * mix(0.62, 1.12, uWeatherNight) + ssrAccum) * 0.5;
-  outColor = vec4(clamp(totalRT, 0.0, 1.0), 1.0);
+  // Ray-traced cursor flashlight occlusion, indirect bounce GI, wet-puddle shimmer & volumetric glow
+  vec3 cursorRT = vec3(0.0);
+  if (uCursorLightScreen.w > 0.005) {
+    vec2 cursorUv = uCursorLightScreen.xy;
+    float cursorDepth = uCursorLightScreen.z;
+    float cursorIntensity = uCursorLightScreen.w;
+    float aspect = uResolution.x / max(uResolution.y, 1.0);
+    vec2 toCursor = cursorUv - vUv;
+    float screenDist = length(vec2(toCursor.x * aspect, toCursor.y));
+    float maxScreenRad = mix(0.38, 0.16, smoothstep(0.08, 0.65, centerD));
+
+    if (screenDist < maxScreenRad) {
+      float distNorm = screenDist / maxScreenRad;
+      float radialFalloff = pow(clamp(1.0 - distNorm, 0.0, 1.0), 1.85);
+
+      // 12-step screen-space ray-marched occlusion test toward cursor light
+      float visibility = 1.0;
+      float jitterStep = (ignHash(floor(gl_FragCoord.xy)) - 0.5) * 0.035;
+      for (int k = 1; k <= 12; k++) {
+        float t = clamp((float(k) + 0.35) / 13.0 + jitterStep, 0.04, 0.96);
+        vec2 sUv = mix(vUv, cursorUv, t);
+        if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) continue;
+
+        vec4 sg = texture(uNormalDepthIdTex, sUv);
+        float sampleD = sg.z;
+        if (sampleD > 0.985) continue;
+
+        float rayD = mix(centerD, cursorDepth, t);
+        float occluderBias = (centerId > 0.002 && abs(sg.w - centerId) < 0.002 && k <= 2) ? 0.014 : 0.0055;
+        float occDelta = rayD - sampleD;
+        if (occDelta > occluderBias) {
+          float stepOcc = smoothstep(occluderBias, occluderBias + 0.018, occDelta) * (1.0 - t * 0.3);
+          visibility *= clamp(1.0 - stepOcc * 0.85, 0.06, 1.0);
+          if (visibility < 0.04) break;
+        }
+      }
+
+      vec3 toCursorView = normalize(vec3(toCursor.x * aspect, toCursor.y, max(0.04, centerD - cursorDepth) * 4.0 + 0.25));
+      float nDotCursor = clamp(dot(viewN, toCursorView) * 0.65 + 0.35, 0.18, 1.0);
+      float nightBoost = 1.0 + uWeatherNight * 0.72;
+
+      // Indirect cursor bounce GI modulated by surface normal & albedo
+      vec3 cursorBounce = uCursorLightColor * mix(vec3(0.32), centerAlbedo * 1.35, 0.65)
+        * (radialFalloff * nDotCursor * visibility * 0.55 * nightBoost);
+
+      // Surface-normal wet-puddle specular shimmer under cursor beam
+      vec3 cursorSpec = vec3(0.0);
+      if (isTerrain > 0.5 && (surfaceReflect > 0.04 || uWeatherWetness > 0.05) && viewN.y > 0.2) {
+        vec3 halfVec = normalize(toCursorView + vec3(0.0, 0.0, 1.0));
+        float wetAmount = max(surfaceReflect, uWeatherWetness * 0.32);
+        float spec = pow(max(dot(viewN, halfVec), 0.0), 12.0) * wetAmount;
+        float shimmer = 0.84 + 0.16 * sin(vUv.x * 52.0 + vUv.y * 44.0 - uTime * 3.6);
+        cursorSpec = uCursorLightColor * (spec * radialFalloff * visibility * shimmer * (0.45 + uWeatherNight * 0.45) * (1.0 - uWeatherSnow * 0.85));
+      }
+
+      // Soft volumetric flashlight cone & halo around hovered cursor
+      float halo = exp(-screenDist * mix(16.0, 26.0, smoothstep(0.08, 0.65, centerD)));
+      float cone = radialFalloff * (0.18 + 0.82 * visibility);
+      vec3 cursorVolumetric = uCursorLightColor * ((halo * 0.34 + cone * 0.16) * (0.55 + uWeatherNight * 0.65));
+
+      cursorRT = (cursorBounce + cursorSpec + cursorVolumetric) * cursorIntensity;
+    }
+  }
+
+  vec3 totalRT = (indirectGI * mix(0.62, 1.12, uWeatherNight) + ssrAccum + cursorRT) * 0.5;
+  if (uHdrEnabled > 0.5) {
+    outColor = vec4(clamp(totalRT, vec3(0.0), vec3(2.6)), 1.0);
+  } else {
+    outColor = vec4(clamp(totalRT, 0.0, 1.0), 1.0);
+  }
 }

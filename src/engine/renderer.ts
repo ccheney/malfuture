@@ -14,6 +14,7 @@ import { buildTerrainMesh } from '../game/mapGen.js';
 import {
   VERTEX_STRIDE_FLOATS,
   createGL,
+  refreshGLCaps,
   uploadMesh,
   destroyMesh,
   createDynamicBuffer,
@@ -35,10 +36,12 @@ import { ExpansionRenderer } from './expansionRenderer.js';
 import { Wave2Renderer } from './wave2Renderer.js';
 import { HtmlSignageAtlas, type SignageState } from './htmlSignageAtlas.js';
 import {
+  MAX_PARTICLES,
   getRendererProgramSpecs,
   createRendererPrograms,
   programsAndBuffersMethods,
   type RendererProgramMap,
+  type CursorLightState,
   type ModelLibraryLike,
   type RenderMapLike,
   type RenderSimulationLike,
@@ -81,6 +84,7 @@ export interface ComicRendererOptions extends CompileProgramsAsyncOptions {
   hdrEnabled?: boolean;
   hdrPeak?: number;
   liveSignageEnabled?: boolean;
+  cursorLightEnabled?: boolean;
   deferShaders?: boolean;
   deferPrograms?: boolean;
 }
@@ -88,6 +92,7 @@ export interface ComicRendererOptions extends CompileProgramsAsyncOptions {
 export interface GraphicsOptionsInput extends GraphicsOptions {
   liveSignage?: boolean;
   hdrEnabled?: boolean;
+  cursorLight?: boolean;
 }
 
 export interface RenderCameraLike extends CameraLike {
@@ -165,6 +170,9 @@ export class ComicRenderer {
   perfRelief: PerfReliefOptions;
   _shadowFrameIdx: number;
   liveSignageEnabled: boolean;
+  cursorLightEnabled: boolean;
+  _cursorLight: CursorLightState;
+  _compileAbort: AbortController | null;
   signageAtlas: HtmlSignageAtlas | null;
   signagePass: SignagePass | null;
   sunDir: Float32Array;
@@ -293,12 +301,14 @@ export class ComicRenderer {
     this.width = Math.max(1, canvas.width || canvas.clientWidth || 1280);
     this.height = Math.max(1, canvas.height || canvas.clientHeight || 720);
     this.ignoreFog = false;
+    const initialCursorLight = options.cursorLightEnabled !== undefined ? Boolean(options.cursorLightEnabled) : true;
     this.graphics = {
       quality: 'high',
       shadows: true,
       outlines: true,
       bloom: true,
       rayTracing: true,
+      cursorLight: initialCursorLight,
     };
 
     // Issue #9: True HDR & Wide-Gamut display capability tracking
@@ -317,16 +327,32 @@ export class ComicRenderer {
     this.perfRelief = {
       level: 0,
       dprCap: null,
-      maxParticles: null,
+      maxParticles: MAX_PARTICLES,
       maxPointLights: null,
       disableRtGi: false,
       shadowSkip: 1,
       trimAmbientFx: false,
+      ambientTrafficScale: 1.0,
     };
     this._shadowFrameIdx = 0;
 
-    // Issue #8: HTML-in-Canvas Cyberpunk Signage
-    this.liveSignageEnabled = options.liveSignageEnabled !== undefined ? Boolean(options.liveSignageEnabled) : true;
+    // Issue #8: HTML-in-Canvas Cyberpunk Signage (disabled on low quality)
+    const initialLiveSignage = options.liveSignageEnabled !== undefined ? Boolean(options.liveSignageEnabled) : true;
+    this.liveSignageEnabled = this.graphics.quality === 'low' ? false : initialLiveSignage;
+
+    // Ray-Traced Cursor Flashlight & Volumetric Glow
+    this.cursorLightEnabled = options.cursorLightEnabled !== undefined ? Boolean(options.cursorLightEnabled) : true;
+    this._cursorLight = {
+      active: false,
+      intensity: 0,
+      worldX: 0,
+      worldY: 0,
+      worldZ: 0,
+      targetX: 0,
+      targetY: 0,
+      targetZ: 0,
+    };
+    this._compileAbort = null;
     this.signageAtlas = new HtmlSignageAtlas(gl, canvas);
     this.signageAtlas.setEnabled(this.liveSignageEnabled);
     this.signagePass = new SignagePass(gl);
@@ -530,6 +556,8 @@ export class ComicRenderer {
     this._onContextLost = (e: Event): void => {
       e?.preventDefault?.();
       this._contextLost = true;
+      this._compileAbort?.abort();
+      this._compileAbort = null;
       invalidateShaderRegistry(this.gl, false);
     };
     this._onContextRestored = (): void => {
@@ -575,7 +603,13 @@ export class ComicRenderer {
       }
     }
 
-    const compiled = await compileProgramsAsync(gl, combinedSpecs, options);
+    const compileOpts = this._compileAbort
+      ? { ...options, signal: options.signal ?? this._compileAbort.signal }
+      : options;
+    const compiled = await compileProgramsAsync(gl, combinedSpecs, compileOpts);
+    if (compileOpts.signal?.aborted || this._contextLost) {
+      return this.programs;
+    }
     this.programs = compiled as RendererProgramMap;
     this.expansionRenderer?.init?.(compiled);
     this.wave2Renderer?.init?.(compiled);
@@ -601,6 +635,7 @@ export class ComicRenderer {
     const prevSpace = this.hdrColorSpace;
     const res = configureHdrDrawingBuffer(this.gl, width, height, {
       hdrEnabled: this.hdrEnabled,
+      wideGamutSdr: true,
       caps: this.displayColorCaps,
     });
     this.hdrActive = res.hdrActive;
@@ -638,17 +673,107 @@ export class ComicRenderer {
     this.signageAtlas?.setEnabled(this.liveSignageEnabled);
   }
 
+  setCursorLightEnabled(enabled: boolean): void {
+    this.cursorLightEnabled = Boolean(enabled);
+    this.graphics.cursorLight = this.cursorLightEnabled;
+    if (!this.cursorLightEnabled) {
+      this._cursorLight.active = false;
+    }
+  }
+
+  getCursorLightEnabled(): boolean {
+    return this.cursorLightEnabled;
+  }
+
+  _updateCursorLight(uiState: RenderUiStateLike | null | undefined, dt: number): void {
+    const cl = this._cursorLight;
+    const hw = uiState?.hoverWorld;
+    const wx = hw?.wx ?? hw?.x;
+    const wz = hw?.wz ?? hw?.z;
+    const isHoverValid =
+      this.cursorLightEnabled &&
+      !uiState?.modalOpen &&
+      Boolean(hw) &&
+      hw?.active !== false &&
+      typeof wx === 'number' &&
+      Number.isFinite(wx) &&
+      typeof wz === 'number' &&
+      Number.isFinite(wz);
+
+    if (isHoverValid && wx !== undefined && wz !== undefined) {
+      const groundY =
+        typeof hw?.wy === 'number' && Number.isFinite(hw.wy)
+          ? hw.wy
+          : typeof hw?.y === 'number' && Number.isFinite(hw.y)
+            ? hw.y
+            : this.sampleTerrainHeight(wx, wz);
+      const wasActive = cl.active;
+      cl.active = true;
+      cl.targetX = wx;
+      cl.targetY = groundY;
+      cl.targetZ = wz;
+      if (!wasActive && cl.intensity <= 0.01) {
+        cl.worldX = wx;
+        cl.worldY = groundY;
+        cl.worldZ = wz;
+      } else {
+        const smooth = dt > 0 ? 1 - Math.exp(-dt * 18) : 1;
+        cl.worldX += (wx - cl.worldX) * smooth;
+        cl.worldY += (groundY - cl.worldY) * smooth;
+        cl.worldZ += (wz - cl.worldZ) * smooth;
+      }
+      cl.intensity = Math.min(1, cl.intensity + (dt > 0 ? dt * 6.5 : 1));
+    } else {
+      cl.active = false;
+      cl.intensity = Math.max(0, cl.intensity - (dt > 0 ? dt * 5.0 : 1));
+    }
+  }
+
+  _trimParticlePool(cap: number): void {
+    const n = this._particles.length;
+    if (n <= cap) return;
+    if (cap <= 0) {
+      this._particles.length = 0;
+      this._particleCursor = 0;
+      return;
+    }
+    if (this._particleCursor === 0 || n < MAX_PARTICLES) {
+      this._particles = this._particles.slice(n - cap);
+    } else {
+      const kept: PooledParticle[] = new Array(cap);
+      const start = (this._particleCursor - cap + n) % n;
+      for (let i = 0; i < cap; i++) {
+        kept[i] = this._particles[(start + i) % n]!;
+      }
+      this._particles = kept;
+    }
+    this._particleCursor = 0;
+  }
+
   updateSignageState(state: Partial<SignageState> = {}): void {
     this.signageAtlas?.updateState(state);
   }
 
   setPerfRelief(relief: PerfReliefOptions = {}): void {
+    const level = relief.level ?? 0;
     const nextMaxP =
       relief.maxParticles != null && Number.isFinite(relief.maxParticles)
-        ? Math.max(1, Math.floor(relief.maxParticles))
-        : null;
+        ? Math.max(1, Math.min(MAX_PARTICLES, Math.floor(relief.maxParticles)))
+        : level >= 2
+          ? 250
+          : level === 1
+            ? 500
+            : MAX_PARTICLES;
+    const nextTrafficScale =
+      relief.ambientTrafficScale != null && Number.isFinite(relief.ambientTrafficScale)
+        ? clamp(relief.ambientTrafficScale, 0, 1)
+        : relief.trimAmbientFx
+          ? level >= 2
+            ? 0.2
+            : 0.5
+          : 1.0;
     this.perfRelief = {
-      level: relief.level ?? 0,
+      level,
       dprCap: relief.dprCap != null && Number.isFinite(relief.dprCap) ? relief.dprCap : null,
       maxParticles: nextMaxP,
       maxPointLights:
@@ -658,30 +783,107 @@ export class ComicRenderer {
       disableRtGi: Boolean(relief.disableRtGi),
       shadowSkip: Math.max(1, Math.floor(relief.shadowSkip ?? 1)),
       trimAmbientFx: Boolean(relief.trimAmbientFx),
+      ambientTrafficScale: nextTrafficScale,
     };
-    if (nextMaxP !== null && this._particles.length > nextMaxP) {
-      this._particles.length = nextMaxP;
-      this._particleCursor %= nextMaxP;
-    }
+    this._trimParticlePool(nextMaxP);
   }
 
   getPerfRelief(): PerfReliefOptions {
     return { ...this.perfRelief };
   }
 
-  getEffectiveDprCap(): number | null {
-    return this.perfRelief?.dprCap ?? null;
+  getEffectiveDprCap(baseDpr?: number | null): number | null {
+    const cap = this.perfRelief?.dprCap ?? null;
+    if (baseDpr != null && Number.isFinite(baseDpr)) {
+      return cap !== null ? Math.min(baseDpr, cap) : baseDpr;
+    }
+    return cap;
   }
 
   _handleContextRestored(): void {
     const gl = this.gl;
     if (!gl || gl.isContextLost?.()) return;
+
+    // Issue #9 & #15: Refresh WebGL2 capabilities (EXT_color_buffer_float, OES_texture_float_linear, KHR_parallel_shader_compile)
+    refreshGLCaps(gl);
+    this.hasFloatRT1 = Boolean(gl._caps?.colorBufferFloat);
+    if (this._stats) {
+      this._stats.hasFloatRT1 = this.hasFloatRT1;
+    }
     this._configureHdrBuffer(this.width, this.height, false);
-    this.programs = createRendererPrograms(gl);
-    this._shadersReady = true;
+
+    // Clear stale GPU resources before recreating objects for the new context
+    this._disposePropBatches();
+    this._disposeAmbientBatches();
+    this._disposeDebrisBatches();
+    this._disposeRenderTargets();
+    this._iconFbo = null;
+    this._iconColorTex = null;
+    this._iconDepthRb = null;
+    this._iconProgram = null;
+    this._iconCache = {};
+    this._crystalVaos.clear();
+    this._viridianMesh = null;
+    this._voltaicMesh = null;
+    this._ownsTerrainMesh = false;
+    this.terrainMesh = null;
+    this.expansionRenderer?.dispose?.();
+    this.wave2Renderer?.dispose?.();
+    this.programs = {};
+    this._shadersReady = false;
+
+    // Recreate procedural, map, and FX GPU objects
     this.procTex = createProceduralTextures(gl);
+    const size = this.mapSize || MAP_SIZE;
+    this.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+    this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+    this.biomeTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+    this.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR);
+    this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+    this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
+    this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
+    this._uploadMapTex(this.fogTex, this._fogPixels, size, size);
+    this.snowTrackTex = createTexture2D(
+      gl,
+      this.snowTrackSize,
+      this.snowTrackSize,
+      gl.R8,
+      gl.RED,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array(this.snowTrackSize * this.snowTrackSize),
+      {
+        minFilter: gl.LINEAR,
+        magFilter: gl.LINEAR,
+        wrapS: gl.CLAMP_TO_EDGE,
+        wrapT: gl.CLAMP_TO_EDGE,
+      }
+    );
+    this._lastFogVersion = -1;
+    this._lastRootVersion = -1;
+    this._lastCrystalVersion = -1;
+    this._lastPropsVersion = -1;
+    this._lastTerrainVersion = -1;
+    this._lastCraterTexVersion = -1;
+    this._lastSnowTrackVersion = -1;
+    this._lastInfluenceSim = null;
+    this._lastFogRef = null;
+    this._lastRootRef = null;
+    this._lastCrystalRef = null;
+
+    this.quad = createFullscreenQuad(gl);
+    this.fxBatch = createDynamicBuffer(gl, 65536, 196608);
+    this._crystalInstVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._crystalInstVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this.crystalInstData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this._voltaicInstVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._voltaicInstVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this._voltaicInstData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
     this._initShadowMap();
     this._initRenderTargets(this.width, this.height);
+
     if (this.signageAtlas) {
       this.signageAtlas.dispose();
       this.signageAtlas = new HtmlSignageAtlas(gl, this.canvas);
@@ -691,17 +893,31 @@ export class ComicRenderer {
       this.signagePass.dispose();
       this.signagePass = new SignagePass(gl);
     }
-    if (this.expansionRenderer) {
-      this.expansionRenderer.initialized = false;
-      this.expansionRenderer.init(this.programs);
-    }
-    if (this.wave2Renderer) {
-      this.wave2Renderer.initialized = false;
-      this.wave2Renderer.init(this.programs);
+    if (this.modelLibrary) {
+      const lib = this.modelLibrary as unknown as Record<
+        string,
+        { vao?: WebGLVertexArrayObject | null; parts?: Array<{ vao?: WebGLVertexArrayObject | null }> }
+      >;
+      for (const entry of Object.values(lib)) {
+        if (!entry || typeof entry !== 'object') continue;
+        if ('vao' in entry) entry.vao = null;
+        if (Array.isArray(entry.parts)) {
+          for (const part of entry.parts) {
+            if (part && typeof part === 'object') part.vao = null;
+          }
+        }
+      }
+      this.setModelLibrary(this.modelLibrary);
     }
     if (this.map) {
       this.initMap(this.map);
     }
+
+    // Issue #15: Recompile all shaders asynchronously with freshly probed KHR_parallel_shader_compile
+    this._compileAbort?.abort();
+    const ac = new AbortController();
+    this._compileAbort = ac;
+    void this.compileShadersAsync({ ...this._initOptions, signal: ac.signal }).catch(() => {});
   }
 
   resize(w: number, h: number): void {
@@ -874,15 +1090,24 @@ export class ComicRenderer {
   }
 
   setGraphicsOptions(opts: GraphicsOptionsInput = {}): void {
+    const prevQuality = this.graphics.quality;
     this.graphics = {
       ...this.graphics,
       ...opts,
     };
-    if (opts.liveSignage !== undefined) {
+    if (this.graphics.quality === 'low') {
+      this.setLiveSignageEnabled(false);
+    } else if (opts.liveSignage !== undefined) {
       this.setLiveSignageEnabled(opts.liveSignage);
     }
     if (opts.hdrEnabled !== undefined) {
       this.setHdrEnabled(opts.hdrEnabled);
+    }
+    if (opts.cursorLight !== undefined) {
+      this.setCursorLightEnabled(opts.cursorLight);
+    }
+    if (opts.quality !== undefined && opts.quality !== prevQuality) {
+      this._initRenderTargets(this.width, this.height);
     }
   }
 
@@ -916,6 +1141,7 @@ export class ComicRenderer {
       camBounds,
       ignoreFog: this.ignoreFog,
       isBuildingExplored: this._isBuildingExplored?.bind(this),
+      sampleTerrainHeight: this.sampleTerrainHeight.bind(this),
       bindCommonLightingUniforms: this._bindCommonLightingUniforms.bind(this),
       hdrEnabled: this.hdrActive,
       stats: this._stats,
@@ -947,6 +1173,7 @@ export class ComicRenderer {
 
     camera.setAspect(this.width, this.height);
     this._updateEnvironmentLighting(sim);
+    this._updateCursorLight(uiState, dt);
 
     const camBounds = this._computeAmbientCullBounds(camera);
     const sSpan = this._getShadowHalfSpan(camera) + 10.0;
@@ -968,8 +1195,7 @@ export class ComicRenderer {
     this._ingestAndStepParticles(sim, camera, uiState?.paused ? 0 : dt);
     const maxParticles = this.perfRelief?.maxParticles ?? null;
     if (maxParticles !== null && this._particles.length > maxParticles) {
-      this._particles.length = maxParticles;
-      this._particleCursor %= maxParticles;
+      this._trimParticlePool(maxParticles);
     }
 
     this._updateMapDataTextures(sim);
@@ -1000,7 +1226,7 @@ export class ComicRenderer {
       this._drawBloomPass();
     }
     if (this.graphics.rayTracing && !this.perfRelief?.disableRtGi && this.rtgi) {
-      this._drawRayTracePass(time);
+      this._drawRayTracePass(time, camera);
     }
     this._drawCompositePass();
 
@@ -1016,6 +1242,8 @@ export class ComicRenderer {
 
   dispose(): void {
     const gl = this.gl;
+    this._compileAbort?.abort();
+    this._compileAbort = null;
     this._unwatchColorCaps?.();
     this._unwatchColorCaps = null;
     if (this.canvas) {
@@ -1031,7 +1259,10 @@ export class ComicRenderer {
     if (this._iconFbo) gl.deleteFramebuffer(this._iconFbo);
     if (this._iconColorTex) gl.deleteTexture(this._iconColorTex);
     if (this._iconDepthRb) gl.deleteRenderbuffer(this._iconDepthRb);
-    if (this._iconProgram) gl.deleteProgram(this._iconProgram);
+    if (this._iconProgram && this._iconProgram !== this.programs.iconStudio) {
+      releaseProgram(gl, this._iconProgram);
+    }
+    this._iconProgram = null;
     if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
     if (this.shadowDepthTex) gl.deleteTexture(this.shadowDepthTex);
     if (this.rootTex) gl.deleteTexture(this.rootTex);
@@ -1079,14 +1310,89 @@ Object.assign(
   iconBakerMethods
 );
 
+function subsampleAmbientList<T>(list: T[] | undefined, scale: number): T[] | undefined {
+  if (!list || list.length === 0 || scale >= 0.999) return list;
+  if (scale <= 0.01) return [];
+  const out: T[] = [];
+  for (let i = 0; i < list.length; i++) {
+    if (Math.floor((i + 1) * scale) > Math.floor(i * scale)) {
+      out.push(list[i]!);
+    }
+  }
+  return out;
+}
+
+function getTrafficScaledSim(
+  sim: RenderSimulationLike | null | undefined,
+  scale: number
+): RenderSimulationLike | null | undefined {
+  if (!sim || scale >= 0.999) return sim;
+  return {
+    ...sim,
+    hoverTraffic: subsampleAmbientList(sim.hoverTraffic, scale),
+    groundTraffic: subsampleAmbientList(sim.groundTraffic, scale),
+    civilians: subsampleAmbientList(sim.civilians, scale),
+  };
+}
+
+function getEffectiveAmbientTrafficScale(relief: PerfReliefOptions | undefined): number {
+  if (relief?.ambientTrafficScale != null && Number.isFinite(relief.ambientTrafficScale)) {
+    return clamp(relief.ambientTrafficScale, 0, 1);
+  }
+  if (relief?.trimAmbientFx) {
+    return (relief.level ?? 0) >= 2 ? 0.2 : 0.5;
+  }
+  return 1.0;
+}
+
+const origUpdateAmbientBatches = ComicRenderer.prototype._updateAmbientBatches;
+ComicRenderer.prototype._updateAmbientBatches = function (
+  this: ComicRenderer,
+  sim: RenderSimulationLike | null | undefined,
+  camera: CameraLike
+): void {
+  const scale = getEffectiveAmbientTrafficScale(this.perfRelief);
+  return origUpdateAmbientBatches.call(this, getTrafficScaledSim(sim, scale), camera);
+};
+
 const origPushTrafficLightTrailsFx = ComicRenderer.prototype._pushTrafficLightTrailsFx;
 ComicRenderer.prototype._pushTrafficLightTrailsFx = function (
   this: ComicRenderer,
   sim: RenderSimulationLike | null | undefined,
   camera: CameraLike
 ): void {
-  if (this.perfRelief?.trimAmbientFx) return;
-  return origPushTrafficLightTrailsFx.call(this, sim, camera);
+  const scale = getEffectiveAmbientTrafficScale(this.perfRelief);
+  if (scale <= 0.01) return;
+  return origPushTrafficLightTrailsFx.call(this, getTrafficScaledSim(sim, scale), camera);
+};
+
+const origDrawFxPass = ComicRenderer.prototype._drawFxPass;
+ComicRenderer.prototype._drawFxPass = function (this: ComicRenderer, camera: CameraLike, time: number): void {
+  const fxProg = this.programs?.fxOverlay;
+  if (!fxProg) return origDrawFxPass.call(this, camera, time);
+  const gl = this.gl;
+  const origUseProgram = gl.useProgram.bind(gl);
+  const hdrVal = this.hdrActive ? 1.0 : 0.0;
+  const p3Val = this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0;
+  gl.useProgram = (program: WebGLProgram | null): void => {
+    origUseProgram(program);
+    if (program === fxProg) {
+      const uniforms = fxProg._uniforms || (fxProg._uniforms = {});
+      if (uniforms.uHdrEnabled === undefined) {
+        uniforms.uHdrEnabled = gl.getUniformLocation(fxProg, 'uHdrEnabled');
+      }
+      if (uniforms.uHdrP3 === undefined) {
+        uniforms.uHdrP3 = gl.getUniformLocation(fxProg, 'uHdrP3');
+      }
+      if (uniforms.uHdrEnabled) gl.uniform1f(uniforms.uHdrEnabled, hdrVal);
+      if (uniforms.uHdrP3) gl.uniform1f(uniforms.uHdrP3, p3Val);
+    }
+  };
+  try {
+    return origDrawFxPass.call(this, camera, time);
+  } finally {
+    gl.useProgram = origUseProgram;
+  }
 };
 
 /**

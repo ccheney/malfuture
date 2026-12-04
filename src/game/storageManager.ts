@@ -10,6 +10,8 @@ import {
   SAVE_SLOT_IDS,
   LEGACY_AUTOSAVE_KEY,
   sanitizeSlotId,
+  sanitizeSlotName,
+  selectReplaysToPrune,
   isGzipSupported,
   isGzipBytes,
   isQuotaExceededError,
@@ -349,6 +351,74 @@ export class StorageManager {
     }
   }
 
+  async _fallbackPruneOldReplays(excludeReplayId?: string): Promise<number> {
+    let removed = 0;
+
+    if (this._backend === 'indexeddb') {
+      const db = await this._ensureFallbackDb();
+      if (db) {
+        try {
+          const readTx = db.transaction(IDB_REPLAYS_STORE, 'readonly');
+          const all = (await idbReqPromise(readTx.objectStore(IDB_REPLAYS_STORE).getAll())) as
+            | IdbReplayRecord[]
+            | undefined;
+          const entries = (all || [])
+            .filter((rec) => rec && rec.replayId)
+            .map((rec) => ({ replayId: rec.replayId, savedAt: Number(rec.meta?.savedAt) || 0 }));
+          const toPrune = selectReplaysToPrune(entries, excludeReplayId, 3);
+          if (toPrune.length > 0) {
+            const writeTx = db.transaction(IDB_REPLAYS_STORE, 'readwrite');
+            const store = writeTx.objectStore(IDB_REPLAYS_STORE);
+            for (const id of toPrune) {
+              await idbReqPromise(store.delete(id));
+              removed++;
+            }
+          }
+        } catch {
+          // Ignore IDB prune failures
+        }
+      }
+    }
+
+    const ls = this._getLocalStorage();
+    if (ls && this._backend !== 'memory') {
+      try {
+        const byId = new Map<string, number>();
+        for (let i = 0; i < ls.length; i++) {
+          const key = ls.key(i);
+          if (!key) continue;
+          if (key.startsWith(LS_REPLAY_META_PREFIX)) {
+            const replayId = key.slice(LS_REPLAY_META_PREFIX.length);
+            let savedAt = 0;
+            try {
+              const rawMeta = ls.getItem(key);
+              if (rawMeta) {
+                savedAt = Number((JSON.parse(rawMeta) as { savedAt?: unknown })?.savedAt) || 0;
+              }
+            } catch {
+              savedAt = 0;
+            }
+            byId.set(replayId, savedAt);
+          } else if (key.startsWith(LS_REPLAY_PREFIX)) {
+            const replayId = key.slice(LS_REPLAY_PREFIX.length);
+            if (!byId.has(replayId)) byId.set(replayId, 0);
+          }
+        }
+        const entries = Array.from(byId.entries(), ([replayId, savedAt]) => ({ replayId, savedAt }));
+        const toPrune = selectReplaysToPrune(entries, excludeReplayId, 3);
+        for (const id of toPrune) {
+          ls.removeItem(`${LS_REPLAY_PREFIX}${id}`);
+          ls.removeItem(`${LS_REPLAY_META_PREFIX}${id}`);
+          removed++;
+        }
+      } catch {
+        // Ignore localStorage prune failures
+      }
+    }
+
+    return removed;
+  }
+
   async _fallbackSaveSlot(slotId: string, payload: SavePayloadLike): Promise<StorageResult> {
     const json = JSON.stringify(payload);
     const { bytes, compressed, uncompressedBytes } = await gzipString(json);
@@ -357,14 +427,18 @@ export class StorageManager {
     if (this._backend === 'indexeddb') {
       const db = await this._ensureFallbackDb();
       if (db) {
-        try {
-          const tx = db.transaction(IDB_SAVES_STORE, 'readwrite');
-          const store = tx.objectStore(IDB_SAVES_STORE);
-          await idbReqPromise(store.put({ slotId, meta, bytes, compressed }));
-          return { ok: true, slotId, meta };
-        } catch (err) {
-          if (isQuotaExceededError(err)) {
-            return { ok: false, slotId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
+        for (let attempt = 0; attempt < 6; attempt++) {
+          try {
+            const tx = db.transaction(IDB_SAVES_STORE, 'readwrite');
+            const store = tx.objectStore(IDB_SAVES_STORE);
+            await idbReqPromise(store.put({ slotId, meta, bytes, compressed }));
+            return { ok: true, slotId, meta };
+          } catch (err) {
+            if (!isQuotaExceededError(err)) break;
+            const pruned = await this._fallbackPruneOldReplays();
+            if (pruned <= 0) {
+              return { ok: false, slotId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
+            }
           }
         }
       }
@@ -372,14 +446,25 @@ export class StorageManager {
 
     const ls = this._getLocalStorage();
     if (ls && this._backend !== 'memory') {
-      try {
-        const storedValue = compressed ? `gz:${encodeBase64(bytes)}` : json;
-        ls.setItem(`${LS_SAVE_PREFIX}${slotId}`, storedValue);
-        ls.setItem(`${LS_META_PREFIX}${slotId}`, JSON.stringify(meta));
-        return { ok: true, slotId, meta };
-      } catch (err) {
-        if (isQuotaExceededError(err)) {
-          return { ok: false, slotId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
+      const storedValue = compressed ? `gz:${encodeBase64(bytes)}` : json;
+      const metaJson = JSON.stringify(meta);
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try {
+          ls.setItem(`${LS_SAVE_PREFIX}${slotId}`, storedValue);
+          ls.setItem(`${LS_META_PREFIX}${slotId}`, metaJson);
+          return { ok: true, slotId, meta };
+        } catch (err) {
+          try {
+            ls.removeItem(`${LS_SAVE_PREFIX}${slotId}`);
+            ls.removeItem(`${LS_META_PREFIX}${slotId}`);
+          } catch {
+            // Ignore cleanup failure
+          }
+          if (!isQuotaExceededError(err)) break;
+          const pruned = await this._fallbackPruneOldReplays();
+          if (pruned <= 0) {
+            return { ok: false, slotId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
+          }
         }
       }
     }
@@ -558,9 +643,12 @@ export class StorageManager {
     return this._fallbackSaveSlot(slotId, payload);
   }
 
-  async saveSlot(slotId: unknown, payload: SavePayloadLike): Promise<StorageResult> {
+  async saveSlot(slotId: unknown, payload: SavePayloadLike, options?: { name?: string }): Promise<StorageResult> {
     await this.init();
-    return this._saveSlotInternal(slotId, payload);
+    const customName = sanitizeSlotName(options?.name);
+    const effectivePayload =
+      customName && payload && typeof payload === 'object' ? { ...payload, name: customName } : payload;
+    return this._saveSlotInternal(slotId, effectivePayload);
   }
 
   async loadSlot(slotIdRaw: unknown): Promise<unknown> {
@@ -715,13 +803,17 @@ export class StorageManager {
     if (this._backend === 'indexeddb') {
       const db = await this._ensureFallbackDb();
       if (db) {
-        try {
-          const tx = db.transaction(IDB_REPLAYS_STORE, 'readwrite');
-          await idbReqPromise(tx.objectStore(IDB_REPLAYS_STORE).put({ replayId, meta: fullMeta, bytes: gz.bytes }));
-          return { ok: true, replayId, meta: fullMeta };
-        } catch (err) {
-          if (isQuotaExceededError(err)) {
-            return { ok: false, replayId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
+        for (let attempt = 0; attempt < 6; attempt++) {
+          try {
+            const tx = db.transaction(IDB_REPLAYS_STORE, 'readwrite');
+            await idbReqPromise(tx.objectStore(IDB_REPLAYS_STORE).put({ replayId, meta: fullMeta, bytes: gz.bytes }));
+            return { ok: true, replayId, meta: fullMeta };
+          } catch (err) {
+            if (!isQuotaExceededError(err)) break;
+            const pruned = await this._fallbackPruneOldReplays(replayId);
+            if (pruned <= 0) {
+              return { ok: false, replayId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
+            }
           }
         }
       }
@@ -729,13 +821,25 @@ export class StorageManager {
 
     const ls = this._getLocalStorage();
     if (ls && this._backend !== 'memory') {
-      try {
-        ls.setItem(`${LS_REPLAY_PREFIX}${replayId}`, encodeBase64(gz.bytes));
-        ls.setItem(`${LS_REPLAY_META_PREFIX}${replayId}`, JSON.stringify(fullMeta));
-        return { ok: true, replayId, meta: fullMeta };
-      } catch (err) {
-        if (isQuotaExceededError(err)) {
-          return { ok: false, replayId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
+      const b64 = encodeBase64(gz.bytes);
+      const metaJson = JSON.stringify(fullMeta);
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try {
+          ls.setItem(`${LS_REPLAY_PREFIX}${replayId}`, b64);
+          ls.setItem(`${LS_REPLAY_META_PREFIX}${replayId}`, metaJson);
+          return { ok: true, replayId, meta: fullMeta };
+        } catch (err) {
+          try {
+            ls.removeItem(`${LS_REPLAY_PREFIX}${replayId}`);
+            ls.removeItem(`${LS_REPLAY_META_PREFIX}${replayId}`);
+          } catch {
+            // Ignore cleanup failure
+          }
+          if (!isQuotaExceededError(err)) break;
+          const pruned = await this._fallbackPruneOldReplays(replayId);
+          if (pruned <= 0) {
+            return { ok: false, replayId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
+          }
         }
       }
     }

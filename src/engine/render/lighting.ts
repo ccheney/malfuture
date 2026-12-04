@@ -163,6 +163,18 @@ export const lightingMethods = {
       count++;
     };
 
+    // Priority 0: Tactical cursor flashlight spotlight (injected before Priority 1 so it survives light caps)
+    const cursorLight = this._cursorLight;
+    if (cursorLight && cursorLight.intensity > 0.01) {
+      const groundY = Number.isFinite(cursorLight.worldY)
+        ? cursorLight.worldY
+        : this.sampleTerrainHeight(cursorLight.worldX, cursorLight.worldZ);
+      const night = this._envUniforms?.night || 0;
+      const wetness = this._envUniforms?.wetness || 0;
+      const cursorBoost = (0.95 + night * 0.65 + wetness * 0.28) * cursorLight.intensity;
+      pushLight(cursorLight.worldX, groundY + 3.2, cursorLight.worldZ, 16.5, 0.42, 0.88, 1.0, cursorBoost);
+    }
+
     // Priority 1: explicit simulation dynamic lights + active explosion/prism FX
     const simLights = sim?.lights || [];
     for (let i = 0; i < simLights.length && count < MAX_POINT_LIGHTS; i++) {
@@ -496,6 +508,8 @@ export const lightingMethods = {
     if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
     if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
     if (u.uAcidLevelOffset) gl.uniform1f(u.uAcidLevelOffset, this._envUniforms.acidLevelOffset || 0);
+    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
 
     if (u.uPointLightCount) gl.uniform1i(u.uPointLightCount, this._pointLightCount);
     if (u['uPointLightPosRad[0]'] || u.uPointLightPosRad) {

@@ -22,7 +22,7 @@ import type {
 } from '../simulation.js';
 import { createTeamState } from './economy.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
-import { VALID_STANCES } from './commands.js';
+import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
 
 interface SavedTeamState {
   id?: number;
@@ -123,8 +123,16 @@ interface SavedUnitState {
   state?: string;
   targetScrapId?: number | null;
   targetSmelterId?: number | null;
+  targetCrystal?: { tx: number; tz: number } | null;
+  targetRefineryId?: number | null;
+  attackTargetId?: number | string | null;
+  engineerTargetId?: number | null;
+  attackMove?: boolean;
   yardTier?: number;
   moveTarget?: { x: number; z: number } | null;
+  waypoints?: Array<Record<string, unknown>>;
+  patrolPoints?: Array<{ x: number; z: number }>;
+  patrolIndex?: number;
 }
 
 interface SavedSalvageNode {
@@ -296,8 +304,19 @@ export const serializationMethods = {
         state: u.state,
         targetScrapId: u.targetScrapId ?? null,
         targetSmelterId: u.targetSmelterId ?? null,
+        targetCrystal: u.targetCrystal ? { tx: u.targetCrystal.tx, tz: u.targetCrystal.tz } : null,
+        targetRefineryId: u.targetRefineryId ?? null,
+        attackTargetId: u.attackTargetId ?? null,
+        engineerTargetId: u.engineerTargetId ?? null,
+        attackMove: Boolean(u.attackMove),
         yardTier: u.yardTier || 1,
         moveTarget: u.moveGoal ? { x: u.moveGoal.x, z: u.moveGoal.z } : null,
+        waypoints: serializeWaypoints(u.waypoints),
+        patrolPoints:
+          Array.isArray(u.patrolPoints) && u.patrolPoints.length > 0
+            ? u.patrolPoints.map((p) => ({ x: p.x, z: p.z }))
+            : undefined,
+        patrolIndex: u.patrolIndex || 0,
       });
     }
 
@@ -668,10 +687,26 @@ export const serializationMethods = {
               : 'IDLE');
         if (su.targetScrapId !== undefined) u.targetScrapId = su.targetScrapId;
         if (su.targetSmelterId !== undefined) u.targetSmelterId = su.targetSmelterId;
+        if (su.targetCrystal && Number.isFinite(su.targetCrystal.tx) && Number.isFinite(su.targetCrystal.tz)) {
+          u.targetCrystal = { tx: su.targetCrystal.tx, tz: su.targetCrystal.tz };
+        }
+        if (su.targetRefineryId !== undefined) u.targetRefineryId = su.targetRefineryId;
+        if (su.attackTargetId !== undefined) u.attackTargetId = su.attackTargetId;
+        if (su.engineerTargetId !== undefined) u.engineerTargetId = su.engineerTargetId;
+        u.attackMove = Boolean(su.attackMove || u.state === 'ATTACK_MOVE');
         if (su.yardTier !== undefined) u.yardTier = su.yardTier;
         if (su.moveTarget && Number.isFinite(su.moveTarget.x) && Number.isFinite(su.moveTarget.z)) {
           u.moveGoal = { x: su.moveTarget.x, z: su.moveTarget.z };
           u.path = this._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
+        }
+        u.waypoints = restoreWaypoints(su.waypoints);
+        if (Array.isArray(su.patrolPoints)) {
+          u.patrolPoints = su.patrolPoints
+            .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
+            .map((p) => ({ x: p.x, z: p.z }));
+        }
+        if (typeof su.patrolIndex === 'number' && Number.isFinite(su.patrolIndex)) {
+          u.patrolIndex = su.patrolIndex;
         }
         if (su.id >= maxId) maxId = su.id + 1;
       }

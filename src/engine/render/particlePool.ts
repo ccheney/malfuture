@@ -35,11 +35,17 @@ export const particlePoolMethods = {
   },
 
   _pushParticle(this: RendererContext, p: PooledParticle): void {
-    if (this._particles.length < MAX_PARTICLES) {
+    const rawCap = this.perfRelief?.maxParticles;
+    const cap =
+      rawCap !== null && rawCap !== undefined && Number.isFinite(rawCap)
+        ? clamp(Math.floor(rawCap), 1, MAX_PARTICLES)
+        : MAX_PARTICLES;
+    if (this._particles.length < cap) {
       this._particles.push(p);
     } else {
-      this._particles[this._particleCursor] = p;
-      this._particleCursor = (this._particleCursor + 1) % MAX_PARTICLES;
+      const idx = this._particleCursor % cap;
+      this._particles[idx] = p;
+      this._particleCursor = (idx + 1) % cap;
     }
   },
 

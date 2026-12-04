@@ -6,6 +6,7 @@ import { clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, UNITS } from '../config.js';
 import type { NetCommandName, NetSnapshot } from '../types.js';
 import type { SimBuildingState, SimNetEvent, Simulation } from '../simulation.js';
+import { serializeWaypoints } from './commands.js';
 
 export const netCommandsMethods = {
   executeNetCommand(
@@ -53,7 +54,7 @@ export const netCommandsMethods = {
           const az = typeof p.az === 'number' ? p.az : wz;
           const bx = typeof p.bx === 'number' ? p.bx : undefined;
           const bz = typeof p.bz === 'number' ? p.bz : undefined;
-          this.issuePatrol(ids, ax, az, bx, bz);
+          this.issuePatrol(ids, ax, az, bx, bz, { queue: Boolean(p.queue) });
         } else {
           this.issueMove(ids, wx, wz, { attackMove: Boolean(p.attackMove), queue: Boolean(p.queue) });
         }
@@ -64,7 +65,7 @@ export const netCommandsMethods = {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         const targetId = p.targetId ?? p.id;
         if (ids.length === 0 || (typeof targetId !== 'number' && typeof targetId !== 'string')) return false;
-        this.issueAttack(ids, targetId);
+        this.issueAttack(ids, targetId, { queue: Boolean(p.queue) });
         return true;
       }
 
@@ -85,9 +86,10 @@ export const netCommandsMethods = {
       case 'harvest': {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         if (ids.length === 0) return false;
+        const queue = Boolean(p.queue);
         if (p.returnCargo || p.refineryId != null) {
           const ref = p.refineryId != null ? ownBuilding(p.refineryId) : null;
-          this.issueReturnCargo(ids, ref ? ref.id : null);
+          this.issueReturnCargo(ids, ref ? ref.id : null, { queue });
           return true;
         }
         let tx = p.tx;
@@ -104,7 +106,7 @@ export const netCommandsMethods = {
         if (typeof tx !== 'number' || !Number.isFinite(tx) || typeof tz !== 'number' || !Number.isFinite(tz)) {
           return false;
         }
-        this.issueHarvest(ids, tx, tz);
+        this.issueHarvest(ids, tx, tz, { queue });
         return true;
       }
 
@@ -232,13 +234,14 @@ export const netCommandsMethods = {
       case 'salvage': {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         if (ids.length === 0) return false;
+        const queue = Boolean(p.queue);
         if (p.returnCargo || p.buildingId != null) {
           const drop = p.buildingId != null ? ownBuilding(p.buildingId) : null;
-          return this.issueReturnScrap(ids, drop ? drop.id : null);
+          return this.issueReturnScrap(ids, drop ? drop.id : null, { queue });
         }
         const fieldId = p.scrapFieldId ?? p.id;
         if (typeof fieldId === 'number') {
-          return this.issueSalvage(ids, fieldId);
+          return this.issueSalvage(ids, fieldId, null, { queue });
         }
         let tx = p.tx;
         let tz = p.tz;
@@ -254,7 +257,7 @@ export const netCommandsMethods = {
         if (typeof tx !== 'number' || !Number.isFinite(tx) || typeof tz !== 'number' || !Number.isFinite(tz)) {
           return false;
         }
-        return this.issueSalvage(ids, tx, tz);
+        return this.issueSalvage(ids, tx, tz, { queue });
       }
 
       case 'surrender': {
@@ -521,7 +524,8 @@ export const netCommandsMethods = {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u || u.hp <= 0) continue;
-      units.push([
+      const wps = serializeWaypoints(u.waypoints, true);
+      const row: unknown[] = [
         u.id,
         u.type,
         u.team,
@@ -540,7 +544,9 @@ export const netCommandsMethods = {
         Math.round(u.droneReserve || 0),
         u.droneMax || 0,
         u.selfRepairActive ? 1 : 0,
-      ]);
+      ];
+      if (wps) row.push(wps);
+      units.push(row);
     }
 
     const buildings: unknown[][] = [];

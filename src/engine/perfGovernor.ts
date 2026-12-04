@@ -17,6 +17,8 @@ export type ReliefSource = 'none' | 'disabled' | 'pressure-observer' | 'long-ani
 
 export interface PerfReliefSpec {
   readonly level: ReliefLevel;
+  readonly dprCap: number | null;
+  readonly maxParticles: number;
   readonly dprScale: number;
   readonly particleScale: number;
   readonly maxPointLights: number;
@@ -77,6 +79,8 @@ export const DEFAULT_MAX_POINT_LIGHTS = 24;
 export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> = Object.freeze({
   0: Object.freeze({
     level: 0 as const,
+    dprCap: null,
+    maxParticles: 900,
     dprScale: 1.0,
     particleScale: 1.0,
     maxPointLights: DEFAULT_MAX_POINT_LIGHTS,
@@ -88,9 +92,11 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
   }),
   1: Object.freeze({
     level: 1 as const,
+    dprCap: 1.25,
+    maxParticles: 500,
     dprScale: 0.85,
     particleScale: 0.6,
-    maxPointLights: DEFAULT_MAX_POINT_LIGHTS,
+    maxPointLights: 18,
     allowRtGi: true,
     allowExtraShadows: false,
     shadowCadence: 2,
@@ -99,9 +105,11 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
   }),
   2: Object.freeze({
     level: 2 as const,
+    dprCap: 1.0,
+    maxParticles: 250,
     dprScale: 0.7,
     particleScale: 0.35,
-    maxPointLights: 10,
+    maxPointLights: 12,
     allowRtGi: false,
     allowExtraShadows: false,
     shadowCadence: 2,
@@ -360,6 +368,8 @@ export class PerfGovernor {
       enabled: this._enabled,
       pressureState,
       source,
+      dprCap: spec.dprCap,
+      maxParticles: spec.maxParticles,
       dprScale: spec.dprScale,
       particleScale: spec.particleScale,
       maxPointLights: spec.maxPointLights,
@@ -537,8 +547,8 @@ export class PerfGovernor {
 
     const effectiveFrameDemand = frameDemand === null ? Math.min(this._level, 1) : frameDemand;
     const desiredLevel = Math.max(pressureDemand, effectiveFrameDemand);
-    const frameIsCalm = frameDemand === 0;
-    const pressureIsCalm = pressureDemand < this._level;
+    const frameAllowsStepDown = this._level === 2 ? effectiveFrameDemand <= 1 : frameDemand === 0;
+    const pressureAllowsStepDown = pressureDemand === 0;
 
     if (desiredLevel > this._level) {
       this._calmSinceMs = null;
@@ -587,7 +597,7 @@ export class PerfGovernor {
       this._l2SinceMs = null;
       if (desiredLevel === 0) this._l1SinceMs = null;
 
-      if (pressureIsCalm && frameIsCalm) {
+      if (pressureAllowsStepDown && frameAllowsStepDown) {
         if (this._calmSinceMs === null) {
           this._calmSinceMs = now;
         } else if (now - this._calmSinceMs >= this._cooldownMs) {

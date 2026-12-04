@@ -52,6 +52,7 @@ export interface HoloCommsOptions {
   overlayEl?: HTMLElement | null;
   audio?: HoloCommsAudioLike | null;
   defaultFaction?: string;
+  externalRenderLoop?: boolean;
   onStateChange?: ((state: HoloCommsState) => void) | null;
 }
 
@@ -139,6 +140,18 @@ export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> =
     subtitle: 'Construction Yard destroyed.',
     severity: 'critical',
     durationMs: 2600,
+  },
+  victory_signoff: {
+    title: 'SECTOR SECURED',
+    subtitle: 'Hostile command neutralized. Victory confirmed.',
+    severity: 'normal',
+    durationMs: 3600,
+  },
+  defeat_signoff: {
+    title: 'COMMAND SIGNAL LOST',
+    subtitle: 'All command assets destroyed. Evacuating uplink.',
+    severity: 'critical',
+    durationMs: 2800,
   },
   under_attack: {
     title: 'BASE UNDER ATTACK',
@@ -332,6 +345,8 @@ export class HoloCommsController {
   private _hideTimer: ReturnType<typeof setTimeout> | null;
   private _rafId: number | null;
   private _lastFrameMs: number;
+  private _externalLoop: boolean;
+  private _lastExternalRenderMs: number;
   private _freqBuf: Uint8Array<ArrayBuffer> | null;
   private _defeatActive: boolean;
   private _defeatRafId: number | null;
@@ -367,6 +382,8 @@ export class HoloCommsController {
     this._hideTimer = null;
     this._rafId = null;
     this._lastFrameMs = 0;
+    this._externalLoop = Boolean(options.externalRenderLoop ?? false);
+    this._lastExternalRenderMs = -Infinity;
     this._freqBuf = null;
 
     this._defeatActive = false;
@@ -388,6 +405,13 @@ export class HoloCommsController {
 
   setAudioEngine(audio: HoloCommsAudioLike | null): void {
     this.audio = audio || null;
+  }
+
+  setExternalLoop(enabled: boolean): void {
+    this._externalLoop = Boolean(enabled);
+    if (this._externalLoop) {
+      this._stopLoop();
+    }
   }
 
   _bindDom(): void {
@@ -477,6 +501,9 @@ export class HoloCommsController {
       this.rootEl.hidden = false;
       this.rootEl.setAttribute?.('aria-hidden', 'false');
       this.rootEl.dataset.severity = this.severity;
+      if (!this._defeatActive) {
+        this.rootEl.classList?.remove('is-signal-cut');
+      }
       this.rootEl.classList?.add('is-active');
       this.rootEl.classList?.toggle('is-severity-alert', this.severity === 'alert');
       this.rootEl.classList?.toggle('is-severity-critical', this.severity === 'critical');
@@ -489,17 +516,14 @@ export class HoloCommsController {
     if (!this._defeatActive) {
       this._hideTimer = setTimeout(() => {
         this._hideTimer = null;
-        if (!this._defeatActive && this._glitchLevel < 2) {
-          this.hideTransmission();
-        } else if (!this._defeatActive && this._glitchLevel >= 2) {
-          // Keep damaged uplink visible briefly until yard stabilizes or recovers
+        if (!this._defeatActive) {
           this.hideTransmission();
         }
       }, showMs);
     }
 
     this._startLoop();
-    this.renderFrame(0.016);
+    this._drawFrame(0.016);
     this._emitState();
   }
 
@@ -631,8 +655,9 @@ export class HoloCommsController {
     this._crtSquash = 0;
 
     if (this.rootEl) {
-      this.rootEl.dataset.signal = 'lost';
-      this.rootEl.classList?.add('is-active', 'is-glitch-heavy', 'is-critical', 'is-signal-cut');
+      this.rootEl.dataset.signal = 'critical';
+      this.rootEl.classList?.remove('is-signal-cut');
+      this.rootEl.classList?.add('is-active', 'is-glitch-heavy', 'is-critical');
     }
     this.showTransmission({
       faction: this.faction,
@@ -734,6 +759,13 @@ export class HoloCommsController {
         if (!this._defeatActive) return;
         this._crtSquash = 1;
         this.audio?.playStaticBurst?.(0.55, 0.38);
+        if (this.rootEl) {
+          this.rootEl.dataset.signal = 'lost';
+          this.rootEl.classList?.add('is-signal-cut');
+        }
+        if (this.signalEl) {
+          this.signalEl.textContent = 'SIGNAL LOST';
+        }
         if (targetOverlay) {
           targetOverlay.classList?.add('is-static-burst');
         }
@@ -807,14 +839,20 @@ export class HoloCommsController {
   }
 
   _startLoop(): void {
+    if (this._externalLoop) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastExternalRenderMs < 250) return;
     if (this._rafId !== null || typeof requestAnimationFrame !== 'function') return;
-    this._lastFrameMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const step = (now: number) => {
+    this._lastFrameMs = now;
+    const step = (frameNow: number) => {
       this._rafId = null;
+      if (this._externalLoop || frameNow - this._lastExternalRenderMs < 250) return;
       if (!this.active && !this._defeatActive) return;
-      const dt = clamp((now - this._lastFrameMs) * 0.001, 0.001, 0.1);
-      this._lastFrameMs = now;
-      this.renderFrame(dt);
+      const dt = clamp((frameNow - this._lastFrameMs) * 0.001, 0.001, 0.1);
+      this._lastFrameMs = frameNow;
+      if (!this.rootEl?.hidden) {
+        this._drawFrame(dt);
+      }
       if (this.active || this._defeatActive) {
         this._rafId = requestAnimationFrame(step);
       }
@@ -869,6 +907,16 @@ export class HoloCommsController {
   }
 
   renderFrame(dt = 0.016): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this._lastExternalRenderMs = now;
+    if (this._rafId !== null) {
+      this._stopLoop();
+    }
+    if ((!this.active && !this._defeatActive) || this.rootEl?.hidden) return;
+    this._drawFrame(dt);
+  }
+
+  private _drawFrame(dt = 0.016): void {
     this._phase += dt;
     if (this._explosionFlash > 0) {
       this._explosionFlash = Math.max(0, this._explosionFlash - dt * 2.4);

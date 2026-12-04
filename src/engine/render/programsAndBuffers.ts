@@ -38,6 +38,7 @@ import {
   SIGNAGE_VS,
   SIGNAGE_FS,
 } from '../shaders.js';
+import { ICON_STUDIO_VS, ICON_STUDIO_FS } from './iconBaker.js';
 
 export type GLContextLike = WebGL2RenderingContext;
 
@@ -64,6 +65,7 @@ export interface RendererProgramMap {
   composite?: ProgramLike;
   fxOverlay?: ProgramLike;
   signage?: ProgramLike;
+  iconStudio?: ProgramLike;
   [key: string]: ProgramLike | undefined;
 }
 
@@ -216,6 +218,7 @@ export interface PerfReliefOptions {
   disableRtGi?: boolean;
   shadowSkip?: number;
   trimAmbientFx?: boolean;
+  ambientTrafficScale?: number | null;
 }
 
 export interface GraphicsOptions {
@@ -224,6 +227,18 @@ export interface GraphicsOptions {
   outlines?: boolean;
   bloom?: boolean;
   rayTracing?: boolean;
+  cursorLight?: boolean;
+}
+
+export interface CursorLightState {
+  active: boolean;
+  intensity: number;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
 }
 
 export interface RenderStats {
@@ -814,8 +829,20 @@ export interface RenderPlacementState {
   lineTiles?: Array<{ tx: number; tz: number; valid?: boolean; willBulldoze?: boolean }>;
 }
 
+export interface RenderHoverWorld {
+  wx?: number;
+  wy?: number;
+  wz?: number;
+  x?: number;
+  y?: number;
+  z?: number;
+  active?: boolean;
+}
+
 export interface RenderUiStateLike {
   paused?: boolean;
+  modalOpen?: boolean;
+  hoverWorld?: RenderHoverWorld | null;
   selectedIds?: Set<number> | null;
   placement?: RenderPlacementState | null;
   ripples?: Array<{ x: number; z: number; startTime?: number; duration?: number; radius?: number; color?: RgbTuple }>;
@@ -852,6 +879,8 @@ export interface RendererContext {
   hdrActive: boolean;
   hdrPeak: number;
   hdrColorSpace: string;
+  cursorLightEnabled: boolean;
+  _cursorLight: CursorLightState;
   graphics: GraphicsOptions;
   perfRelief: PerfReliefOptions;
   programs: RendererProgramMap;
@@ -1206,6 +1235,7 @@ export interface RendererContext {
     uiState: RenderUiStateLike | null | undefined,
     time: number
   ) => void;
+  _drawFxPass?: (camera: CameraLike, time?: number) => void;
 }
 
 export const SHADOW_RES = 2048;
@@ -1339,6 +1369,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
     { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
     { key: 'signage', vs: SIGNAGE_VS, fs: SIGNAGE_FS },
+    { key: 'iconStudio', vs: ICON_STUDIO_VS, fs: ICON_STUDIO_FS },
   ];
 }
 
@@ -1658,9 +1689,12 @@ export const programsAndBuffersMethods = {
     const gl = this.gl;
     this._disposeRenderTargets();
 
-    // Preserve floating-point headroom across MRT emissive, bloom & RT-GI when HDR is active
-    const useHdrFloat = Boolean(this.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear);
-    const useFloatRt0 = Boolean(useHdrFloat && this.graphics?.quality !== 'low');
+    // Preserve floating-point headroom across MRT emissive, bloom & RT-GI when HDR is active,
+    // while enforcing RGBA8 across all render targets on low quality.
+    const isLowQuality = this.graphics?.quality === 'low';
+    const useHdrFloat = Boolean(!isLowQuality && this.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear);
+    const useFloatRt0 = useHdrFloat;
+    const useFloatRt1 = Boolean(!isLowQuality && this.hasFloatRT1);
 
     const rt0 = useFloatRt0
       ? createTexture2D(gl, w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, {
@@ -1672,8 +1706,8 @@ export const programsAndBuffersMethods = {
           magFilter: gl.LINEAR,
         });
 
-    // RT1: RGBA16F when EXT_color_buffer_float is available, else clean RGBA8 packed fallback
-    const rt1 = this.hasFloatRT1
+    // RT1: RGBA16F when EXT_color_buffer_float is available (and not low quality), else clean RGBA8 fallback
+    const rt1 = useFloatRt1
       ? createTexture2D(gl, w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, {
           minFilter: gl.NEAREST,
           magFilter: gl.NEAREST,

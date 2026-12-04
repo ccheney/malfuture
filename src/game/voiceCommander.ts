@@ -242,11 +242,17 @@ export interface SpeechRecognitionCtorLike {
   prototype?: Record<string, unknown>;
 }
 
+export interface VoiceCommanderAudioLike {
+  setInputDucking?: (active: boolean) => void;
+}
+
 export interface VoiceCommanderOptions {
   enabled?: boolean;
   lang?: string;
   processLocally?: boolean;
   phrases?: SpeechBiasingPhrase[];
+  audio?: VoiceCommanderAudioLike | null;
+  onPushToTalk?: ((active: boolean) => void) | null;
   onCommand?: (cmd: VoiceCommandResult, meta: { transcript: string; confidence: number }) => boolean | void;
   onUnrecognized?: (transcript: string) => void;
   onInterim?: (transcript: string) => void;
@@ -604,6 +610,8 @@ export class VoiceCommander {
   lang: string;
   preferLocal: boolean;
   phrases: readonly SpeechBiasingPhrase[];
+  audio: VoiceCommanderAudioLike | null;
+  onPushToTalk: ((active: boolean) => void) | null;
   onCommand: ((cmd: VoiceCommandResult, meta: { transcript: string; confidence: number }) => boolean | void) | null;
   onUnrecognized: ((transcript: string) => void) | null;
   onInterim: ((transcript: string) => void) | null;
@@ -613,6 +621,7 @@ export class VoiceCommander {
   _recognition: SpeechRecognitionInstanceLike | null;
   _listening: boolean;
   _pttPressed: boolean;
+  _inputDucked: boolean;
   _localActive: boolean;
   _availability: string;
   _status: string;
@@ -625,6 +634,8 @@ export class VoiceCommander {
     this.lang = typeof options.lang === 'string' && options.lang ? options.lang : 'en-US';
     this.preferLocal = options.processLocally !== false;
     this.phrases = Array.isArray(options.phrases) ? options.phrases : SPEECH_BIASING_PHRASES;
+    this.audio = options.audio || null;
+    this.onPushToTalk = typeof options.onPushToTalk === 'function' ? options.onPushToTalk : null;
 
     this.onCommand = typeof options.onCommand === 'function' ? options.onCommand : null;
     this.onUnrecognized = typeof options.onUnrecognized === 'function' ? options.onUnrecognized : null;
@@ -636,6 +647,7 @@ export class VoiceCommander {
     this._recognition = null;
     this._listening = false;
     this._pttPressed = false;
+    this._inputDucked = false;
     this._localActive = false;
     this._availability = 'unknown'; // 'unknown' | 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'legacy'
     this._status = this.isSupported() ? 'idle' : 'unsupported';
@@ -751,16 +763,36 @@ export class VoiceCommander {
     return this._listening;
   }
 
+  setAudioEngine(audio: VoiceCommanderAudioLike | null): void {
+    this.audio = audio || null;
+  }
+
+  private _syncInputDucking(active: boolean): void {
+    const next = Boolean(active);
+    if (next === this._inputDucked) return;
+    this._inputDucked = next;
+    this.audio?.setInputDucking?.(next);
+    this.onPushToTalk?.(next);
+  }
+
   setPushToTalk(pressed: boolean): boolean {
     const next = Boolean(pressed);
     if (next === this._pttPressed) return this._listening;
     this._pttPressed = next;
     if (next) {
       if (this.enabled) {
-        this.start();
+        const started = this.start();
+        this._syncInputDucking(started);
+      } else {
+        this._emitStatus();
       }
-    } else if (this._listening) {
-      this.stop();
+    } else {
+      this._syncInputDucking(false);
+      if (this._listening) {
+        this.stop();
+      } else {
+        this._emitStatus();
+      }
     }
     return this._listening;
   }
@@ -812,6 +844,7 @@ export class VoiceCommander {
 
   stop(): boolean {
     this._pttPressed = false;
+    this._syncInputDucking(false);
     if (!this._recognition) {
       this._listening = false;
       this._status = this.isSupported() ? 'idle' : 'unsupported';
@@ -880,6 +913,7 @@ export class VoiceCommander {
       rec.onend = () => {
         if (this._destroyed) return;
         this._listening = false;
+        this._syncInputDucking(false);
         if (this._status === 'listening') {
           this._status = 'idle';
         }
@@ -891,6 +925,7 @@ export class VoiceCommander {
         const code = ev?.error || 'unknown';
         const message = ev?.message || code;
         this._listening = false;
+        this._syncInputDucking(false);
         if (code === 'not-allowed' || code === 'service-not-allowed') {
           this._status = 'permission-denied';
         } else if (code === 'language-not-supported') {

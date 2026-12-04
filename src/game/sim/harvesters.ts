@@ -6,6 +6,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../../engine/
 import { UNITS } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../crystalSim.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, Simulation } from '../simulation.js';
+import type { ExtendedWaypoint } from './commands.js';
 
 export const HARV_STATE = {
   SEEK_CRYSTAL: 'SEEK_CRYSTAL',
@@ -170,13 +171,17 @@ export const harvesterMethods = {
 
     if (u.state === HARV_STATE.MOVE_TO_CRYSTAL) {
       if (!u.targetCrystal) {
-        u.state = HARV_STATE.SEEK_CRYSTAL;
+        if (!this._advanceWaypointOrPatrol(u)) {
+          u.state = HARV_STATE.SEEK_CRYSTAL;
+        }
         return;
       }
       const { tx, tz } = u.targetCrystal;
       if (!this._isHarvestableCrystalTile(tx, tz)) {
         u.targetCrystal = null;
-        u.state = HARV_STATE.SEEK_CRYSTAL;
+        if (!this._advanceWaypointOrPatrol(u)) {
+          u.state = HARV_STATE.SEEK_CRYSTAL;
+        }
         return;
       }
       const w = this.crystalSim.getTileCrystalWorldPos(tx, tz);
@@ -193,7 +198,9 @@ export const harvesterMethods = {
           u.state = HARV_STATE.HARVESTING;
         } else {
           u.badCrystalCooldown.set(tz * MAP_SIZE + tx, this.time + 5.0);
-          u.state = HARV_STATE.SEEK_CRYSTAL;
+          if (!this._advanceWaypointOrPatrol(u)) {
+            u.state = HARV_STATE.SEEK_CRYSTAL;
+          }
         }
       }
       return;
@@ -201,6 +208,10 @@ export const harvesterMethods = {
 
     if (u.state === HARV_STATE.HARVESTING) {
       if (u.cargo >= u.cargoCapacity) {
+        const nextKind = (u.waypoints?.[0] as ExtendedWaypoint | undefined)?.kind;
+        if ((nextKind === 'returnCargo' || nextKind === 'move') && this._advanceWaypointOrPatrol(u)) {
+          return;
+        }
         u.targetRefineryId = null;
         u.state = HARV_STATE.RETURN_REFINERY;
         u.path = [];
@@ -209,6 +220,9 @@ export const harvesterMethods = {
 
       let tc = u.targetCrystal;
       if (!tc || !this._isHarvestableCrystalTile(tc.tx, tc.tz)) {
+        if (u.waypoints && u.waypoints.length > 0 && this._advanceWaypointOrPatrol(u)) {
+          return;
+        }
         const adj = this._findAdjacentCrystal(u);
         if (adj) {
           u.targetCrystal = adj;
@@ -286,6 +300,10 @@ export const harvesterMethods = {
       }
 
       if (u.cargo >= u.cargoCapacity) {
+        const nextKind = (u.waypoints?.[0] as ExtendedWaypoint | undefined)?.kind;
+        if ((nextKind === 'returnCargo' || nextKind === 'move') && this._advanceWaypointOrPatrol(u)) {
+          return;
+        }
         u.targetRefineryId = null;
         u.state = HARV_STATE.RETURN_REFINERY;
         u.path = [];
@@ -410,7 +428,9 @@ export const harvesterMethods = {
         if (payout > 0) {
           this.depositCredits(u.team, payout, ref.x, ref.z);
         }
-        u.state = HARV_STATE.SEEK_CRYSTAL;
+        if (!this._advanceWaypointOrPatrol(u)) {
+          u.state = HARV_STATE.SEEK_CRYSTAL;
+        }
       }
     }
   },
@@ -553,7 +573,9 @@ export const harvesterMethods = {
       const field = (this.scrapFields || []).find((sf) => sf && sf.id === u.targetScrapId && sf.amount > 0);
       if (!field) {
         u.targetScrapId = null;
-        u.state = SALVAGER_STATE.SEEK_SCRAP;
+        if (!this._advanceWaypointOrPatrol(u)) {
+          u.state = SALVAGER_STATE.SEEK_SCRAP;
+        }
         return;
       }
       const dist = Math.hypot(field.x - u.x, field.z - u.z);
@@ -574,7 +596,9 @@ export const harvesterMethods = {
         } else {
           u.badScrapCooldown.set(field.id, this.time + 5.0);
           u.targetScrapId = null;
-          u.state = SALVAGER_STATE.SEEK_SCRAP;
+          if (!this._advanceWaypointOrPatrol(u)) {
+            u.state = SALVAGER_STATE.SEEK_SCRAP;
+          }
         }
       }
       return;
@@ -582,6 +606,10 @@ export const harvesterMethods = {
 
     if (u.state === SALVAGER_STATE.GATHER_SCRAP) {
       if (u.cargo >= cap) {
+        const nextKind = (u.waypoints?.[0] as ExtendedWaypoint | undefined)?.kind;
+        if ((nextKind === 'returnCargo' || nextKind === 'move') && this._advanceWaypointOrPatrol(u)) {
+          return;
+        }
         u.targetSmelterId = null;
         u.state = SALVAGER_STATE.RETURN_SMELTER;
         u.path = [];
@@ -591,6 +619,9 @@ export const harvesterMethods = {
       const field = fieldIdx >= 0 ? this.scrapFields[fieldIdx] : null;
       if (!field) {
         u.targetScrapId = null;
+        if (u.waypoints && u.waypoints.length > 0 && this._advanceWaypointOrPatrol(u)) {
+          return;
+        }
         if (u.cargo >= cap * 0.5) {
           u.targetSmelterId = null;
           u.state = SALVAGER_STATE.RETURN_SMELTER;
@@ -643,6 +674,10 @@ export const harvesterMethods = {
       }
 
       if (u.cargo >= cap) {
+        const nextKind = (u.waypoints?.[0] as ExtendedWaypoint | undefined)?.kind;
+        if ((nextKind === 'returnCargo' || nextKind === 'move') && this._advanceWaypointOrPatrol(u)) {
+          return;
+        }
         u.targetSmelterId = null;
         u.state = SALVAGER_STATE.RETURN_SMELTER;
         u.path = [];
@@ -773,7 +808,9 @@ export const harvesterMethods = {
             });
           }
         }
-        u.state = SALVAGER_STATE.SEEK_SCRAP;
+        if (!this._advanceWaypointOrPatrol(u)) {
+          u.state = SALVAGER_STATE.SEEK_SCRAP;
+        }
       }
     }
   },

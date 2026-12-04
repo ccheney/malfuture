@@ -10,6 +10,8 @@ import {
   gunzipBytes,
   gzipString,
   gunzipToString,
+  selectReplaysToPrune,
+  sanitizeSlotName,
 } from '../src/game/storageWorker.js';
 import {
   ReplayManager,
@@ -24,10 +26,17 @@ import {
 function createMockLocalStorage({ quotaAtByteLimit = Infinity } = {}) {
   const store = new Map();
   let totalBytes = 0;
+  let currentLimit = quotaAtByteLimit;
 
   return {
     get length() {
       return store.size;
+    },
+    _setQuotaLimit(limit) {
+      currentLimit = limit;
+    },
+    _getTotalBytes() {
+      return totalBytes;
     },
     key(index) {
       return Array.from(store.keys())[index] ?? null;
@@ -39,7 +48,7 @@ function createMockLocalStorage({ quotaAtByteLimit = Infinity } = {}) {
       const strVal = String(value);
       const prevLen = store.has(key) ? store.get(key).length : 0;
       const nextTotal = totalBytes - prevLen + strVal.length;
-      if (nextTotal > quotaAtByteLimit) {
+      if (nextTotal > currentLimit) {
         const err = new Error('Storage quota exceeded');
         err.name = 'QuotaExceededError';
         err.code = 22;
@@ -185,6 +194,62 @@ test('StorageManager handles invalid legacy payloads and QuotaExceededError clea
   assert.equal(errRes.errorCode, 'QuotaExceededError');
   assert.equal(typeof errRes.error, 'string');
   await m2.destroy();
+});
+
+test('StorageManager prunes oldest auto-* and replay-* entries on QuotaExceededError and persists custom Save Slot names', async () => {
+  // 1. selectReplaysToPrune prioritizes auto-* before replay-* and oldest savedAt first, honoring excludeReplayId
+  const prunedOrder = selectReplaysToPrune(
+    [
+      { replayId: 'replay-2', savedAt: 200 },
+      { replayId: 'replay-1', savedAt: 100 },
+      { replayId: 'auto-2', savedAt: 500 },
+      { replayId: 'auto-1', savedAt: 50 },
+      { replayId: 'match-custom', savedAt: 10 },
+    ],
+    'replay-2',
+    3
+  );
+  assert.deepEqual(prunedOrder, ['auto-1', 'auto-2', 'replay-1']);
+
+  // 2. End-to-end QuotaExceededError recovery in StorageManager prunes old replays and completes save
+  const ls = createMockLocalStorage();
+  const manager = new StorageManager({ useWorker: false, indexedDB: null, localStorage: ls });
+  await manager.init();
+
+  const replayPayload = new Uint8Array(Array.from({ length: 180 }, (_, i) => (i * 17) & 0xff));
+  assert.equal((await manager.saveReplay('auto-old', replayPayload, { savedAt: 1000 })).ok, true);
+  assert.equal((await manager.saveReplay('replay-oldest', replayPayload, { savedAt: 2000 })).ok, true);
+  assert.equal((await manager.saveReplay('replay-newer', replayPayload, { savedAt: 3000 })).ok, true);
+
+  const bytesBeforeLimit = ls._getTotalBytes();
+  // Allow enough room for the new save once auto-old + replay-oldest are pruned, but fail before pruning
+  ls._setQuotaLimit(bytesBeforeLimit + 120);
+
+  const namedSave = makeSampleSave('fortress', 420);
+  const saveRes = await manager.saveSlot('slot-4', namedSave, { name: '  Iron Citadel Push  ' });
+  assert.equal(saveRes.ok, true, 'saveSlot must recover from QuotaExceededError after pruning old replays');
+  assert.equal(saveRes.meta?.name, 'Iron Citadel Push');
+
+  const remainingReplays = await manager.listReplays();
+  assert.equal(
+    remainingReplays.some((r) => r.replayId === 'auto-old'),
+    false,
+    'auto-old replay must be pruned'
+  );
+
+  // Verify custom slot name persistence and 64-char trimming via sanitizeSlotName + listSlots
+  const longRaw = `   ${'X'.repeat(80)}   `;
+  assert.equal(sanitizeSlotName(longRaw), 'X'.repeat(64));
+  const saveLong = await manager.saveSlot('slot-5', makeSampleSave('long', 600), { name: longRaw });
+  assert.equal(saveLong.ok, true);
+
+  const slots = await manager.listSlots({ includeEmpty: false });
+  const slot4Meta = slots.find((s) => s.slotId === 'slot-4');
+  const slot5Meta = slots.find((s) => s.slotId === 'slot-5');
+  assert.equal(slot4Meta?.name, 'Iron Citadel Push');
+  assert.equal(slot5Meta?.name, 'X'.repeat(64));
+
+  await manager.destroy();
 });
 
 test('20 Hz .malfreplay recording, gzipped export/import, and 1x/2x/4x PlaybackController parity against Simulation', async () => {

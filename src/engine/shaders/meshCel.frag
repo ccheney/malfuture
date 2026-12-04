@@ -23,6 +23,7 @@ uniform float uEntitySnow;
 uniform float uVetRank;
 uniform vec3 uVetTrimColor;
 uniform float uStealthFade;
+uniform float uHdrEnabled;
 
 // @include ./commonLighting.glsl
 
@@ -144,8 +145,12 @@ void main() {
   // Hue-preserving normalization so bright greens never clip independently in RGBA8
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
-  float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
-  outGlow /= maxGlow;
+  if (uHdrEnabled < 0.5) {
+    float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
+    outGlow /= maxGlow;
+  } else {
+    outGlow = clamp(outGlow, vec3(0.0), vec3(2.6));
+  }
 
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);

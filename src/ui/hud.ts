@@ -85,11 +85,24 @@ export interface HudMultiplayerStatus {
 }
 
 export interface HudChatMessage {
+  id?: string | number;
+  msgId?: string | number;
   scope?: string;
   senderTeam?: number;
   senderName?: string;
   text?: string;
+  originalText?: string;
+  translatedText?: string;
+  sourceLang?: string;
+  targetLang?: string;
   time?: number;
+}
+
+export interface HudChatTranslationPatch {
+  translated?: string | null;
+  sourceLang?: string | null;
+  targetLang?: string | null;
+  original?: string | null;
 }
 
 export interface HudMusicPlaybackState {
@@ -367,7 +380,6 @@ export class HUDController {
   buildInfoCard: HTMLElement | null;
   hudTooltipPopover: HTMLElement | null;
   perfPillEl: HTMLElement | null;
-  _infoHideTimer: ReturnType<typeof setTimeout> | null;
   _activeInfoTrigger: HTMLElement | null;
   _activeInfoMeta: { kind: string; def: HudEntityDef; key?: string } | null;
   _lastSim: HudSimLike | null;
@@ -445,6 +457,7 @@ export class HUDController {
   _chatScope: string;
   _chatOpen: boolean;
   _chatFadeTimer: ReturnType<typeof setTimeout> | null;
+  _chatMsgSeq: number;
   _expBadgesHost: HTMLElement | null = null;
   _expBadgesEl: HTMLElement | null = null;
   _expActionsEl: HTMLElement | null = null;
@@ -539,7 +552,6 @@ export class HUDController {
     this.buildInfoCard = document.getElementById('build-info-card');
     this.hudTooltipPopover = this._ensureHudTooltipPopover();
     this.perfPillEl = this._ensurePerfGovernorPill();
-    this._infoHideTimer = null;
     this._activeInfoTrigger = null;
     this._activeInfoMeta = null;
     this._lastSim = null;
@@ -614,6 +626,7 @@ export class HUDController {
     this._chatScope = 'all';
     this._chatOpen = false;
     this._chatFadeTimer = null;
+    this._chatMsgSeq = 0;
 
     this.expansionHud = new ExpansionHud({
       callbacks: {
@@ -974,9 +987,62 @@ export class HUDController {
     this._setText('mpStatusLabel', this._mpStatusEl, label);
   }
 
-  appendChatMessage(msg: HudChatMessage | null | undefined): void {
-    if (!msg || !this._chatFeed || !this._chatRoot) return;
+  _renderHudChatLine(line: HTMLElement): void {
+    line.replaceChildren();
+    const senderColor = line.dataset.senderColor || '#7ef9ff';
+    const who = document.createElement('span');
+    who.style.color = senderColor;
+    who.style.fontWeight = '800';
+    who.textContent = line.dataset.senderPrefix || '';
+
+    const orig = line.dataset.originalText || '';
+    const trans = line.dataset.translatedText || '';
+    const hasTrans = Boolean(trans && trans !== orig);
+    const showTrans = Boolean(hasTrans && line.dataset.showTranslated !== '0');
+
+    const body = document.createElement('span');
+    body.textContent = showTrans ? trans : orig;
+    line.append(who, body);
+
+    if (hasTrans) {
+      const src = (line.dataset.sourceLang || 'AI').toUpperCase();
+      const tgt = (line.dataset.targetLang || 'EN').toUpperCase();
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = `hud-mp-chat-trans-pill ${showTrans ? 'is-translated' : 'is-original'}`;
+      pill.dataset.mode = showTrans ? 'translated' : 'original';
+      pill.setAttribute('aria-pressed', String(showTrans));
+      pill.setAttribute(
+        'aria-label',
+        showTrans
+          ? `Translated (${src} to ${tgt}) — click to view Original`
+          : `Original (${src}) — click to view Translated`
+      );
+      pill.title = showTrans
+        ? `Translated (${src}→${tgt}) · Click for Original`
+        : `Original (${src}) · Click for Translated (${src}→${tgt})`;
+      pill.textContent = showTrans ? `[${src}→${tgt}]` : `[ORIG ${src}]`;
+      pill.addEventListener('click', (e: MouseEvent) => {
+        e.stopPropagation();
+        line.dataset.showTranslated = line.dataset.showTranslated === '0' ? '1' : '0';
+        this._renderHudChatLine(line);
+        this._scheduleChatFade();
+      });
+      line.appendChild(pill);
+    }
+  }
+
+  pushMpChatMessage(msg: HudChatMessage | null | undefined): string | null {
+    return this.appendChatMessage(msg);
+  }
+
+  appendChatMessage(msg: HudChatMessage | null | undefined): string | null {
+    if (!msg || !this._chatFeed || !this._chatRoot) return null;
+    const rawId = msg.msgId ?? msg.id;
+    const msgId = rawId != null && String(rawId).trim() !== '' ? String(rawId) : `hud-msg-${++this._chatMsgSeq}`;
+
     const line = document.createElement('div');
+    line.className = 'hud-mp-chat-line';
     const isSystem = msg.scope === 'system';
     const isAlly = msg.scope === 'ally';
     const senderColor = isSystem
@@ -999,15 +1065,16 @@ export class HUDController {
     ].join(';');
 
     const tag = isSystem ? '[SYS]' : isAlly ? '[ALLY]' : '';
-    const who = document.createElement('span');
-    who.style.color = senderColor;
-    who.style.fontWeight = '800';
-    who.textContent = isSystem ? `${tag} ` : `${tag ? `${tag} ` : ''}${msg.senderName || 'Commander'}: `;
+    line.dataset.msgId = msgId;
+    line.dataset.senderColor = senderColor;
+    line.dataset.senderPrefix = isSystem ? `${tag} ` : `${tag ? `${tag} ` : ''}${msg.senderName || 'Commander'}: `;
+    line.dataset.originalText = String(msg.originalText ?? msg.text ?? '');
+    line.dataset.translatedText = String(msg.translatedText ?? '');
+    line.dataset.sourceLang = String(msg.sourceLang ?? '');
+    line.dataset.targetLang = String(msg.targetLang ?? 'en');
+    line.dataset.showTranslated = msg.translatedText ? '1' : '0';
 
-    const body = document.createElement('span');
-    body.textContent = String(msg.text || '');
-
-    line.append(who, body);
+    this._renderHudChatLine(line);
     this._chatFeed.appendChild(line);
     while (this._chatFeed.children.length > 6) {
       (this._chatFeed.firstChild as ChildNode | null)?.remove?.();
@@ -1015,6 +1082,36 @@ export class HUDController {
 
     this._chatRoot.style.opacity = '1';
     this._scheduleChatFade();
+    return msgId;
+  }
+
+  updateMpChatTranslation(msgId: string | number | null | undefined, patch: HudChatTranslationPatch = {}): boolean {
+    if (msgId == null || !this._chatFeed) return false;
+    const key = String(msgId);
+    let targetLine: HTMLElement | null = null;
+    for (const child of this._chatFeed.children) {
+      const el = child as HTMLElement;
+      if (el.dataset?.msgId === key) {
+        targetLine = el;
+        break;
+      }
+    }
+    if (!targetLine || !patch.translated) return false;
+    const orig = patch.original != null ? String(patch.original) : targetLine.dataset.originalText || '';
+    const translated = String(patch.translated);
+    if (!translated || translated === orig) return false;
+
+    targetLine.dataset.originalText = orig;
+    targetLine.dataset.translatedText = translated;
+    targetLine.dataset.sourceLang = String(patch.sourceLang || targetLine.dataset.sourceLang || 'AI');
+    targetLine.dataset.targetLang = String(patch.targetLang || targetLine.dataset.targetLang || 'EN');
+    targetLine.dataset.showTranslated = '1';
+    this._renderHudChatLine(targetLine);
+    if (this._chatRoot) {
+      this._chatRoot.style.opacity = '1';
+    }
+    this._scheduleChatFade();
+    return true;
   }
 
   _scheduleChatFade(): void {
@@ -1192,6 +1289,12 @@ export class HUDController {
           const toggleEvt = e as ToggleEvent;
           if (toggleEvt.newState === 'open') {
             this._renderJukeboxList();
+            if (!supportsAnchorPositioning() && this.btnMusicPicker) {
+              positionAnchoredFallback(this.btnMusicPicker, jukeboxPopover, {
+                placement: 'bottom-end',
+                gap: 6,
+              });
+            }
           }
         },
         { capture: true }
@@ -1204,12 +1307,6 @@ export class HUDController {
           this._jukeboxOpen = open;
           if (open) {
             this._renderJukeboxList();
-            if (!supportsAnchorPositioning() && this.btnMusicPicker) {
-              positionAnchoredFallback(this.btnMusicPicker, jukeboxPopover, {
-                placement: 'bottom-end',
-                gap: 6,
-              });
-            }
           }
         },
         { capture: true }
@@ -1575,53 +1672,6 @@ export class HUDController {
         this._activeInfoMeta.key || ''
       );
     }
-  }
-
-  _showBuildInfoCard(btn: HTMLElement | null, kind: string, def: HudEntityDef | null): void {
-    if (!this.buildInfoCard || !btn || !def) return;
-    if (this._infoHideTimer) {
-      clearTimeout(this._infoHideTimer);
-      this._infoHideTimer = null;
-    }
-    this._activeInfoTrigger = btn;
-    this._activeInfoMeta = { kind, def };
-    this.buildInfoCard.dataset.placement = kind === 'power' || kind === 'dock' ? 'top' : 'left';
-    this._renderBuildInfoCard(kind, def, this._lastSim);
-
-    this.buildInfoCard.setAttribute('aria-hidden', 'false');
-    openPopover(this.buildInfoCard, btn);
-    if (!supportsAnchorPositioning()) {
-      positionAnchoredFallback(
-        btn,
-        this.buildInfoCard,
-        kind === 'power' || kind === 'dock'
-          ? { placement: 'top', gap: 10 }
-          : { placement: 'left', gap: 10, rightReserve: 294 }
-      );
-    }
-  }
-
-  _scheduleHideBuildInfoCard(): void {
-    if (this._infoHideTimer) clearTimeout(this._infoHideTimer);
-    this._infoHideTimer = setTimeout(() => {
-      this._hideBuildInfoCard(true);
-    }, 90);
-  }
-
-  _hideBuildInfoCard(immediate = false): void {
-    if (!immediate) {
-      this._scheduleHideBuildInfoCard();
-      return;
-    }
-    if (this._infoHideTimer) {
-      clearTimeout(this._infoHideTimer);
-      this._infoHideTimer = null;
-    }
-    this._activeInfoTrigger = null;
-    this._activeInfoMeta = null;
-    if (!this.buildInfoCard) return;
-    this.buildInfoCard.setAttribute('aria-hidden', 'true');
-    closePopover(this.buildInfoCard);
   }
 
   _renderBuildInfoCard(
@@ -2872,12 +2922,12 @@ export class HUDController {
         if (statsData.buffs.length > 0) {
           this.inspectorBuffs.replaceChildren();
           for (const b of statsData.buffs) {
-            const chip = document.createElement('span');
+            const chip = document.createElement('button');
+            chip.type = 'button';
             chip.className = `insp-buff-chip is-${b.kind || 'trait'}`;
             chip.textContent = b.label;
             if (b.title) {
               chip.dataset.tooltip = b.title;
-              chip.tabIndex = 0;
               if (this.hudTooltipPopover) {
                 const cleanup = attachFallbackTooltip(
                   chip,

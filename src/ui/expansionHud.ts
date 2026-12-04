@@ -449,14 +449,22 @@ export class ExpansionHud {
 
       if (!this.vaultPopoverEl.dataset.bound) {
         this.vaultPopoverEl.dataset.bound = '1';
-        wirePopoverAria(this.vaultToggleBtn || this.vaultEl, this.vaultPopoverEl, { kind: 'dialog' });
+        this.vaultEl.removeAttribute('aria-expanded');
+        if (this.vaultToggleBtn) {
+          wirePopoverAria(this.vaultToggleBtn, this.vaultPopoverEl, { kind: 'dialog' });
+        }
 
         this.vaultPopoverEl.addEventListener(
           'beforetoggle',
           (e: Event) => {
             const toggleEvt = e as ToggleEvent;
-            if (toggleEvt.newState === 'open' && this._lastVaultPopoverData) {
-              this._renderVaultPopover(this._lastVaultPopoverData);
+            if (toggleEvt.newState === 'open') {
+              if (this._lastVaultPopoverData) {
+                this._renderVaultPopover(this._lastVaultPopoverData);
+              }
+              if (!supportsAnchorPositioning() && this.vaultEl) {
+                positionAnchoredFallback(this.vaultEl, this.vaultPopoverEl, { placement: 'bottom-start', gap: 6 });
+              }
             }
           },
           { capture: true }
@@ -468,14 +476,9 @@ export class ExpansionHud {
             const toggleEvt = e as ToggleEvent;
             const open = toggleEvt.newState ? toggleEvt.newState === 'open' : isPopoverOpen(this.vaultPopoverEl);
             this._vaultPopoverOpen = open;
-            this.vaultEl?.setAttribute('aria-expanded', String(open));
-            if (open) {
-              if (this._lastVaultPopoverData) {
-                this._renderVaultPopover(this._lastVaultPopoverData);
-              }
-              if (!supportsAnchorPositioning() && this.vaultEl) {
-                positionAnchoredFallback(this.vaultEl, this.vaultPopoverEl, { placement: 'bottom-start', gap: 6 });
-              }
+            this.vaultEl?.classList.toggle('is-popover-open', open);
+            if (open && this._lastVaultPopoverData) {
+              this._renderVaultPopover(this._lastVaultPopoverData);
             }
           },
           { capture: true }
@@ -521,7 +524,7 @@ export class ExpansionHud {
     } else {
       closePopover(this.vaultPopoverEl);
     }
-    this.vaultEl.setAttribute('aria-expanded', String(shouldShow));
+    this.vaultEl.classList.toggle('is-popover-open', shouldShow);
     this.vaultToggleBtn?.setAttribute('aria-expanded', String(shouldShow));
   }
 

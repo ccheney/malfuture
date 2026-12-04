@@ -25,6 +25,7 @@ import {
   hasSnapSdpAttribute,
   inspectSnapNegotiation,
 } from '../src/net/netSync.js';
+import { P2PRoom } from '../src/net/p2p.js';
 import {
   HtmlSignageAtlas,
   SIGNAGE_ATLAS_WIDTH,
@@ -39,13 +40,15 @@ import {
   detectDisplayColorCaps,
   configureHdrDrawingBuffer,
 } from '../src/engine/gl.js';
-import { COMPOSITE_FS } from '../src/engine/shaders.js';
+import { ComicRenderer } from '../src/engine/renderer.js';
+import { COMPOSITE_FS, RT_GI_FS } from '../src/engine/shaders.js';
 import { InputController, NATIVE_RTS_LOCK_KEYS } from '../src/game/input.js';
 import { PerfGovernor, PERF_RELIEF_LEVELS } from '../src/engine/perfGovernor.js';
 import { WakeLockManager } from '../src/engine/wakeLock.js';
 import {
   supportsHintPopover,
   installSafariHintGuard,
+  installAnchoredContainerQueries,
   wirePopoverAria,
   positionAnchoredFallback,
   attachFallbackTooltip,
@@ -171,7 +174,7 @@ function createDomElementMock(
 // ============================================================================
 // #5 WebMcpBridge
 // ============================================================================
-test('WebMcpBridge registers 13 tools with AbortController teardown, consequentialHint, FoW filtering, and no-op safety', async () => {
+test('WebMcpBridge registers 16 tools with AbortController teardown, consequentialHint, FoW filtering, camera/pause/surrender, capture/salvage, guest/replay guards, and Permissions-Policy', async () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
   // Graceful no-op when document.modelContext is unavailable
   const noopBridge = new WebMcpBridge({ getSim: () => sim });
@@ -195,29 +198,47 @@ test('WebMcpBridge registers 13 tools with AbortController teardown, consequenti
   };
 
   const dispatched = [];
+  const cameraMoves = [];
+  let pausedState = false;
+  let onlineState = false;
+  let replayState = false;
+  let dispatchReturnValue = true;
+
   const bridge = new WebMcpBridge({
     modelContext: mockModelContext,
     getSim: () => sim,
     getLocalTeam: () => 0,
+    setCameraFocus: (x, z, opts) => {
+      cameraMoves.push({ x, z, opts });
+      return true;
+    },
+    setPaused: (p) => {
+      pausedState = Boolean(p);
+      return true;
+    },
+    isPaused: () => pausedState,
+    isOnline: () => onlineState,
+    isReplay: () => replayState,
     dispatchCommand: (cmd, payload) => {
       dispatched.push({ cmd, payload });
-      return true;
+      return dispatchReturnValue;
     },
   });
 
   assert.equal(bridge.isSupported(), true);
   assert.equal(bridge.syncMatchState({ inMatch: true, modalOpen: false }), true);
   assert.equal(bridge.isRegistered(), true);
-  assert.equal(registered.size, 13);
+  assert.equal(registered.size, 16);
   assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_TOOL_NAMES]);
 
-  // Verify 7 readOnlyHint tools and consequentialHint on sell_building & trigger_superweapon
+  // Verify 7 readOnlyHint tools and 9 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
   for (const name of WEBMCP_READONLY_TOOL_NAMES) {
     assert.equal(registered.get(name).tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
   }
-  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 6);
+  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 9);
   assert.equal(registered.get('sell_building').tool.annotations?.consequentialHint, true);
   assert.equal(registered.get('trigger_superweapon').tool.annotations?.consequentialHint, true);
+  assert.equal(registered.get('surrender').tool.annotations?.consequentialHint, true);
 
   // Strict sim.fog zero-cheat filtering: hidden & cloaked enemies stay invisible
   const enemyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
@@ -248,7 +269,7 @@ test('WebMcpBridge registers 13 tools with AbortController teardown, consequenti
   assert.equal(visibleEnemiesRes.unitCount, 0);
   assert.equal(visibleEnemiesRes.buildingCount, 0);
 
-  // Attack order against fogged enemy must be rejected
+  // Attack order & set_camera_focus against fogged enemy must be rejected
   const ownUnit = sim.units.find((u) => u.team === 0);
   const fogOrderRes = JSON.parse(
     await registered.get('issue_unit_order').tool.execute({
@@ -259,6 +280,10 @@ test('WebMcpBridge registers 13 tools with AbortController teardown, consequenti
   );
   assert.equal(fogOrderRes.ok, false);
   assert.match(fogOrderRes.error, /Fog of War/i);
+
+  const fogCamRes = JSON.parse(await registered.get('set_camera_focus').tool.execute({ entityId: fogHiddenTank.id }));
+  assert.equal(fogCamRes.ok, false);
+  assert.match(fogCamRes.error, /Fog of War/i);
 
   // Reveal all fog: uncloaked enemy appears, cloaked enemy remains hidden
   sim.fog.grid.fill(FOG_VISIBLE);
@@ -276,25 +301,115 @@ test('WebMcpBridge registers 13 tools with AbortController teardown, consequenti
     true
   );
 
+  // set_camera_focus, toggle_pause, and surrender tools
+  const camRes = JSON.parse(await registered.get('set_camera_focus').tool.execute({ x: 84, z: 96 }));
+  assert.equal(camRes.ok, true);
+  assert.equal(cameraMoves[0].x, 84);
+  assert.equal(cameraMoves[0].z, 96);
+
+  const pauseRes = JSON.parse(await registered.get('toggle_pause').tool.execute({ paused: true }));
+  assert.equal(pauseRes.ok, true);
+  assert.equal(pauseRes.paused, true);
+  assert.equal(pausedState, true);
+
+  onlineState = true;
+  const onlinePauseRes = JSON.parse(await registered.get('toggle_pause').tool.execute({ paused: false }));
+  assert.equal(onlinePauseRes.ok, false);
+  onlineState = false;
+  pausedState = false;
+
+  // 'capture' order validation (requires engineer + visible techLandmark) & 'salvage' validation
+  const nonEngCapture = JSON.parse(
+    await registered.get('issue_unit_order').tool.execute({
+      unitIds: [ownUnit.id],
+      order: 'capture',
+      landmarkId: 999,
+    })
+  );
+  assert.equal(nonEngCapture.ok, false);
+  assert.match(nonEngCapture.error, /engineer/i);
+
+  const eng = sim.spawnUnit(0, 'engineer', ownYard.x + 4, ownYard.z);
+  sim.worldMechanics = sim.worldMechanics || {};
+  sim.worldMechanics.techLandmarks = [{ id: 707, type: 'relay', x: ownYard.x + 12, z: ownYard.z, owner: -1 }];
+  const capRes = JSON.parse(
+    await registered.get('issue_unit_order').tool.execute({
+      unitIds: [eng.id],
+      order: 'capture',
+      landmarkId: 707,
+    })
+  );
+  assert.equal(capRes.ok, true);
+  assert.equal(dispatched[dispatched.length - 1].cmd, 'captureLandmark');
+  assert.equal(dispatched[dispatched.length - 1].payload.landmarkId, 707);
+
+  const badSalvage = JSON.parse(
+    await registered.get('issue_unit_order').tool.execute({
+      unitIds: [ownUnit.id],
+      order: 'salvage',
+    })
+  );
+  assert.equal(badSalvage.ok, false);
+  sim.scrapFields = [{ id: 808, x: ownYard.x + 8, z: ownYard.z + 4, amount: 400 }];
+  const salvageRes = JSON.parse(
+    await registered.get('issue_unit_order').tool.execute({
+      unitIds: [ownUnit.id],
+      order: 'salvage',
+      scrapFieldId: 808,
+    })
+  );
+  assert.equal(salvageRes.ok, true);
+  assert.equal(dispatched[dispatched.length - 1].cmd, 'salvage');
+  assert.equal(dispatched[dispatched.length - 1].payload.scrapFieldId, 808);
+
   // Action tools route through dispatchCommand
+  const prevLen = dispatched.length;
   const sellRes = JSON.parse(await registered.get('sell_building').tool.execute({ buildingId: ownYard.id }));
   assert.equal(sellRes.ok, true);
-  assert.equal(dispatched[0].cmd, 'sellBuilding');
+  assert.equal(dispatched[prevLen].cmd, 'sellBuilding');
 
   const swRes = JSON.parse(
     await registered.get('trigger_superweapon').tool.execute({ powerId: 'catalyst_strike', x: 100, z: 120 })
   );
   assert.equal(swRes.ok, true);
-  assert.equal(dispatched[1].cmd, 'usePower');
+  assert.equal(dispatched[prevLen + 1].cmd, 'usePower');
+
+  const surrRes = JSON.parse(await registered.get('surrender').tool.execute({}));
+  assert.equal(surrRes.ok, true);
+  assert.equal(dispatched[prevLen + 2].cmd, 'surrender');
+
+  // Dropped guest (sim.isNetClient && dispatchCommand returns false) & replay mode return { ok: false }
+  sim.isNetClient = true;
+  dispatchReturnValue = false;
+  const droppedGuestRes = JSON.parse(await registered.get('surrender').tool.execute({}));
+  assert.equal(droppedGuestRes.ok, false);
+  assert.equal(droppedGuestRes.remote, true);
+  sim.isNetClient = false;
+  dispatchReturnValue = true;
+
+  replayState = true;
+  const replayActionRes = JSON.parse(await registered.get('surrender').tool.execute({}));
+  assert.equal(replayActionRes.ok, false);
+  assert.match(replayActionRes.error, /replay/i);
+  replayState = false;
+
+  // Verify vercel.json defines Permissions-Policy: tools=(self)
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
+  const rootHeaders = (vercelCfg.headers || []).find((h) => h.source === '/(.*)')?.headers || [];
+  assert.ok(
+    rootHeaders.some((h) => h.key === 'Permissions-Policy' && h.value.includes('tools=(self)')),
+    'vercel.json must expose Permissions-Policy: tools=(self)'
+  );
 
   // AbortController teardown on modal open / disable / match teardown
   bridge.syncMatchState({ inMatch: true, modalOpen: true });
   assert.equal(bridge.isRegistered(), false);
   assert.equal(registered.size, 0);
-  assert.equal(abortedSignals.length, 13);
+  assert.equal(abortedSignals.length, 16);
 
   bridge.syncMatchState({ inMatch: true, modalOpen: false });
-  assert.equal(registered.size, 13);
+  assert.equal(registered.size, 16);
   bridge.setEnabled(false);
   assert.equal(registered.size, 0);
   bridge.destroy();
@@ -472,16 +587,67 @@ test('LocalAiManager checks availability without auto-download, supports explici
   assert.equal(tr.sourceLang, 'es');
   assert.equal(tr.targetLang, 'en-US');
 
+  // Default >= 35s per-speaker cooldown blocks different events from the same speaker
+  const speakerAi = new LocalAiManager({
+    LanguageModel: mockLanguageModel,
+    LanguageDetector: mockDetector,
+    Translator: mockTranslator,
+    now: () => clockMs,
+  });
+  const firstSpeak = await speakerAi.generateFactionBanter({ faction: 'ironbloom', event: 'match_start' });
+  assert.equal(firstSpeak.source, 'ai');
+  const crossEventThrottled = await speakerAi.generateFactionBanter({
+    faction: 'ironbloom',
+    event: 'superweapon',
+  });
+  assert.equal(crossEventThrottled.source, 'cooldown');
+  assert.equal(crossEventThrottled.suppressed, true);
+  // Different speaker is unaffected
+  const otherSpeaker = await speakerAi.generateFactionBanter({ faction: 'rustborn', event: 'superweapon' });
+  assert.equal(otherSpeaker.source, 'ai');
+  clockMs += 34_999;
+  assert.equal((await speakerAi.generateFactionBanter({ faction: 'ironbloom', event: 'disaster' })).source, 'cooldown');
+  clockMs += 2;
+  assert.equal((await speakerAi.generateFactionBanter({ faction: 'ironbloom', event: 'disaster' })).source, 'ai');
+
+  // durationSec debrief accuracy (both deterministic fallback & AI prompt telemetry)
+  const shortDebrief = buildDeterministicOrbitalDebrief({
+    victory: true,
+    faction: 'ironbloom',
+    durationSec: 180,
+    victoryReason: 'Elimination',
+    teams: [
+      { id: 0, faction: 'ironbloom', allianceTeam: 0, isHuman: true },
+      { id: 1, faction: 'chitin', allianceTeam: 1, defeated: true, kills: 3 },
+    ],
+    creditsHarvested: 6000,
+    enemiesDestroyed: 10,
+    unitsLost: 2,
+    buildingsBuilt: 6,
+  });
+  assert.ok(shortDebrief.turningPoint.includes('3 min'));
+  assert.ok(shortDebrief.turningPoint.includes('Chitin'));
+
+  // releaseSessions() destroys cached sessions while keeping LocalAiManager reusable
+  const destroyedBeforeRelease = promptSessionDestroyed;
+  await speakerAi.detectAndTranslate('Hola', 'en');
+  speakerAi.releaseSessions();
+  assert.ok(promptSessionDestroyed > destroyedBeforeRelease, 'releaseSessions must destroy cached base session');
+  clockMs += 36_000;
+  const reusedAfterRelease = await speakerAi.generateFactionBanter({ faction: 'ironbloom', event: 'match_start' });
+  assert.equal(reusedAfterRelease.source, 'ai', 'LocalAiManager must remain reusable after releaseSessions()');
+  speakerAi.destroy();
+
   ai.destroy();
   assert.ok(promptSessionDestroyed >= 1);
-  assert.equal(detectorDestroyed, 1);
-  assert.equal(translatorDestroyed, 1);
+  assert.equal(detectorDestroyed, 2);
+  assert.equal(translatorDestroyed, 2);
 });
 
 // ============================================================================
 // #7 WebRTC SNAP & Vercel 301 Redirect
 // ============================================================================
-test('WebRTC SNAP SDP attributes survive token encode/decode, handle mixed handshakes, expose NetSession telemetry, and vercel.json defines 301 redirect', () => {
+test('WebRTC SNAP SDP attributes survive token encode/decode, handle mixed handshakes, expose NetSession telemetry, and vercel.json defines 301 redirect', async () => {
   const snapSdp = [
     'v=0',
     'o=- 123456 2 IN IP4 127.0.0.1',
@@ -561,6 +727,71 @@ test('WebRTC SNAP SDP attributes survive token encode/decode, handle mixed hands
     legacyRedirect,
     'vercel.json must define statusCode: 301 redirect from malfuture.cheney.dev -> https://malfuture.com/:path*'
   );
+
+  // Verify P2PRoom handshakeStartedAt timing & onReconnectFailed on transient guest drop
+  const reconnectEvents = [];
+  const prevBc = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = class MockBC {
+    constructor() {
+      this.onmessage = null;
+    }
+    postMessage() {}
+    close() {}
+  };
+  try {
+    const room = new P2PRoom({
+      reconnectTimeoutMs: 50,
+      enableTrackers: false,
+      createBroadcastChannel: () => new globalThis.BroadcastChannel('test'),
+      onReconnectFailed: (info) => reconnectEvents.push(info),
+    });
+    room.role = 'guest';
+    room.roomCode = 'MALF-9999';
+
+    // 1. handshakeStartedAt measures actual handshake instead of stale idle offerCreatedAt
+    const now = Date.now();
+    const peer = room._registerPeer('-MF0100-HOST99999999', {
+      pc: { localDescription: { sdp: snapSdp }, remoteDescription: { sdp: snapSdp }, close() {} },
+      dc: null,
+      role: 'host',
+      callsign: 'Host',
+      transport: 'webrtc',
+      offerCreatedAt: now - 30_000,
+      handshakeStartedAt: now - 25,
+    });
+    const fakeDc = {
+      readyState: 'open',
+      send() {},
+      close() {},
+      onopen: null,
+      onmessage: null,
+      onerror: null,
+      onclose: null,
+    };
+    room._attachDataChannel(peer, fakeDc);
+    fakeDc.onopen();
+    assert.ok(
+      typeof peer.dataChannelOpenMs === 'number' && peer.dataChannelOpenMs < 2000,
+      `dataChannelOpenMs must track handshakeStartedAt (~25ms), got ${peer.dataChannelOpenMs}`
+    );
+
+    // 2. Transient in-lobby guest drop triggers reconnect attempt, then onReconnectFailed
+    room.hostPeerId = peer.peerId;
+    peer.joinedEmitted = true;
+    room.setInMatch(false);
+    room._removePeer(peer.peerId, 'dc_closed');
+    assert.equal(room._reconnecting, true);
+
+    await new Promise((r) => setTimeout(r, 90));
+    assert.equal(reconnectEvents.length, 1);
+    assert.equal(reconnectEvents[0].roomCode, 'MALF-9999');
+    assert.equal(reconnectEvents[0].reason, 'dc_closed');
+    assert.equal(room.state, 'closed');
+    room.close();
+  } finally {
+    if (prevBc === undefined) delete globalThis.BroadcastChannel;
+    else globalThis.BroadcastChannel = prevBc;
+  }
 });
 
 // ============================================================================
@@ -681,6 +912,37 @@ test('HtmlSignageAtlas falls back to Canvas2D, extracts disaster/prop-HP state; 
     assert.equal(simState.bounty?.reward, 450);
     assert.equal(simState.dominantFaction, 'aurelia');
 
+    // Real simulation shapes: sim.tradeMarket as a method, sim.strategy.marketPrice / bounties Record, and maglev.train
+    const realShapeState = extractSignageStateFromSim(
+      {
+        tradeMarket() {
+          throw new Error('Method must not be read as market object');
+        },
+        strategy: {
+          marketPrice: 142,
+          marketDemand: 0.65,
+          bounties: {
+            1: { total: 650, contributors: [0] },
+          },
+        },
+        worldMechanics: {
+          maglev: {
+            train: { state: 'boarding', waitTimer: 3 },
+          },
+        },
+        teams: [{ faction: 'ironbloom' }, { faction: 'rustborn' }],
+        localTeam: 0,
+      },
+      null,
+      12
+    );
+    assert.equal(realShapeState.marketRate, 1.42);
+    assert.equal(realShapeState.marketTrend, 0.65);
+    assert.equal(realShapeState.bounty?.reward, 650);
+    assert.equal(realShapeState.bounty?.targetFaction, 'rustborn');
+    assert.equal(realShapeState.trainStatus, 'BOARDING');
+    assert.equal(realShapeState.trainEtaSec, 3);
+
     atlas.update(
       { disasters: { reentryActive: true, reentryIntensity: 1.0 }, teams: [{ faction: 'ironbloom' }] },
       null,
@@ -697,13 +959,16 @@ test('HtmlSignageAtlas falls back to Canvas2D, extracts disaster/prop-HP state; 
         { type: 'holoBillboard', x: 10, z: 10, hp: 20, maxHp: 100 },
         { type: 'holoBillboard', x: 12, z: 10, hp: 90, maxHp: 100 },
       ],
+      waystations: [{ x: 14, z: 10, yaw: 0 }],
       camTargetX: 10,
       camTargetZ: 10,
       ignoreFog: true,
+      sampleTerrainHeight: () => 3.5,
     });
-    assert.equal(quads.length, 2);
+    assert.equal(quads.length, 3);
     assert.ok(quads[0].glitchAmt > 0.5, 'Damaged prop (<60% HP) must set glitchAmt > 0');
     assert.equal(quads[1].glitchAmt, 0, 'Healthy prop (>=60% HP) must have glitchAmt === 0');
+    assert.ok(quads[2].cy > 3.5, 'Waystation signage quad must elevate by sampleTerrainHeight fallback');
 
     // 2. HDR + Display-P3 caps & composite.frag uniforms
     const capsHeadless = detectDisplayColorCaps();
@@ -958,16 +1223,67 @@ test('InputController supports 1..9 control groups, F1..F4 bookmarks, ./, idle c
     assert.notEqual(firstIdle, secondIdle, 'Repeated Comma must cycle across idle combat units');
 
     // Shift-queued orders: Simulation waypoint/patrol queueing & InputController Shift+orders
+    assert.ok(NATIVE_RTS_LOCK_KEYS.includes('KeyT'), 'NATIVE_RTS_LOCK_KEYS must include KeyT');
+    assert.ok(NATIVE_RTS_LOCK_KEYS.includes('KeyN'), 'NATIVE_RTS_LOCK_KEYS must include KeyN');
+
     uiState.selectedIds = [tank1.id];
     sim.issueMove([tank1.id], tank1.x + 4, tank1.z);
     sim.issueMove([tank1.id], tank1.x + 8, tank1.z, { queue: true });
     assert.equal(tank1.waypoints.length, 1, 'Shift/queued move must append waypoint');
+
+    // issueAttack({ queue: true }) queues attack waypoint when unit is busy
+    const enemyTarget = sim.spawnUnit(1, 'scout', tank1.x + 14, tank1.z);
+    sim.issueAttack([tank1.id], enemyTarget.id, { queue: true });
+    assert.equal(tank1.waypoints.length, 2, 'Queued attack must append attack waypoint');
+    assert.equal(tank1.waypoints[1].kind, 'attack');
+    assert.equal(tank1.waypoints[1].targetId, enemyTarget.id);
+
+    // serializeState / restoreState and packNetSnapshot / applyNetSnapshot round-trip waypoints
+    const savedState = sim.serializeState();
+    const simRestored = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 505 });
+    simRestored.restoreState(savedState);
+    const restoredTank1 = simRestored.units.find((u) => u.id === tank1.id);
+    assert.equal(restoredTank1.waypoints.length, 2, 'serializeState/restoreState must round-trip unit waypoints');
+    assert.equal(restoredTank1.waypoints[1].kind, 'attack');
+
+    const netSnap = sim.packNetSnapshot(0);
+    const simSnapTarget = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 505 });
+    simSnapTarget.applyNetSnapshot(netSnap);
+    const snappedTank1 = simSnapTarget.units.find((u) => u.id === tank1.id);
+    assert.equal(snappedTank1.waypoints.length, 2, 'packNetSnapshot/applyNetSnapshot must round-trip unit waypoints');
+    assert.equal(snappedTank1.waypoints[1].targetId, enemyTarget.id);
+
+    // combat.ts drains queued waypoints after killing an immediate attack target
+    const weakEnemy = sim.spawnUnit(1, 'droid', tank2.x + 3, tank2.z);
+    weakEnemy.hp = 1;
+    sim.issueAttack([tank2.id], weakEnemy.id);
+    sim.issueMove([tank2.id], tank2.x + 12, tank2.z + 4, { queue: true });
+    assert.equal(tank2.waypoints.length, 1);
+    for (let s = 0; s < 40 && weakEnemy.hp > 0; s++) sim.step(0.05);
+    assert.ok(weakEnemy.hp <= 0, 'Weak enemy must be killed');
+    for (let s = 0; s < 10 && tank2.waypoints.length > 0; s++) sim.step(0.05);
+    assert.equal(tank2.waypoints.length, 0, 'combat.ts must drain queued waypoint after kill');
+    assert.equal(tank2.state, 'MOVING', 'Tank must transition to queued move waypoint after kill');
+
     sim.issuePatrol([tank1.id], tank1.x + 8, tank1.z + 4, undefined, undefined, { queue: true });
     assert.ok(
       Array.isArray(tank1.patrolPoints) && tank1.patrolPoints.length >= 2,
       'Queued patrol must set patrolPoints'
     );
 
+    // 'harvest' cursor mode when hovering scrap field or crystal with worker selected
+    sim.scrapFields = [{ id: 901, x: harv.x + 6, z: harv.z + 6, amount: 500, radius: 3 }];
+    const salvager = sim.spawnUnit(0, 'salvager', harv.x + 2, harv.z);
+    uiState.selectedIds = [salvager.id];
+    uiState.mode = 'normal';
+    controller.screenToWorld = () => ({ wx: harv.x + 6, wz: harv.z + 6 });
+    assert.equal(
+      controller._getCursorMode(),
+      'harvest',
+      'Hovering scrap field with salvager must yield harvest cursor'
+    );
+
+    uiState.selectedIds = [tank1.id];
     controller.screenToWorld = () => ({ wx: tank1.x + 12, wz: tank1.z + 6 });
     dispatched.length = 0;
     controller._issueAttackMoveAtPointer({ shiftKey: true });
@@ -1046,6 +1362,14 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
   });
   gov.onChange((st) => transitions.push(st.level));
 
+  // Verify dprCap & maxParticles across L0, L1, L2
+  assert.equal(PERF_RELIEF_LEVELS[0].dprCap, null);
+  assert.equal(PERF_RELIEF_LEVELS[0].maxParticles, 900);
+  assert.equal(PERF_RELIEF_LEVELS[1].dprCap, 1.25);
+  assert.equal(PERF_RELIEF_LEVELS[1].maxParticles, 500);
+  assert.equal(PERF_RELIEF_LEVELS[2].dprCap, 1.0);
+  assert.equal(PERF_RELIEF_LEVELS[2].maxParticles, 250);
+
   // Sustained serious -> L1 after 4s
   observerCallback([{ state: 'serious' }]);
   assert.equal(gov.getReliefState().level, 0);
@@ -1053,6 +1377,8 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
   observerCallback([{ state: 'serious' }]);
   assert.equal(gov.getReliefState().level, 1);
   assert.equal(gov.getReliefState().label, PERF_RELIEF_LEVELS[1].label);
+  assert.equal(gov.getReliefState().dprCap, 1.25);
+  assert.equal(gov.getReliefState().maxParticles, 500);
 
   // Sustained critical -> L2 after 3s
   nowMs = 4500;
@@ -1061,7 +1387,9 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
   nowMs = 7500;
   observerCallback([{ state: 'critical' }]);
   assert.equal(gov.getReliefState().level, 2);
-  assert.equal(gov.getReliefState().maxPointLights, 10);
+  assert.equal(gov.getReliefState().maxPointLights, 12);
+  assert.equal(gov.getReliefState().dprCap, 1.0);
+  assert.equal(gov.getReliefState().maxParticles, 250);
   assert.equal(gov.getReliefState().allowRtGi, false);
 
   // User settings remain untouched
@@ -1076,6 +1404,28 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
   nowMs = 26000;
   observerCallback([{ state: 'nominal' }]);
   assert.equal(gov.getReliefState().level, 0);
+
+  // L2 -> L1 step-down when frame pacing recovers into L1 band (25ms) without hitting calmFrameMs (20ms)
+  const govBand = new PerfGovernor({
+    now: () => nowMs,
+    PressureObserverCtor: null,
+    PerformanceObserverCtor: null,
+    criticalEscalateMs: 1000,
+    cooldownMs: 2000,
+    emaAlpha: 1.0,
+  });
+  nowMs += 100;
+  govBand.recordFrameMs(40, nowMs);
+  nowMs += 1100;
+  govBand.recordFrameMs(40, nowMs);
+  assert.equal(govBand.getReliefState().level, 2);
+  // Drop into L1 band (between l1FrameMs 23.8 and l2FrameMs 35.7)
+  nowMs += 100;
+  govBand.recordFrameMs(25, nowMs);
+  nowMs += 2100;
+  govBand.recordFrameMs(25, nowMs);
+  assert.equal(govBand.getReliefState().level, 1, 'L2 must step down to L1 when frame pacing enters L1 band');
+  govBand.destroy();
 
   // Frame-time EMA fallback when PressureObserver is unavailable
   const govFallback = new PerfGovernor({
@@ -1092,6 +1442,37 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
   assert.equal(govFallback.getReliefState().level, 1);
   govFallback.setEnabled(false);
   assert.equal(govFallback.getReliefState().level, 0);
+
+  // ComicRenderer.setCursorLightEnabled() / getEffectiveDprCap() & rtGi.frag cursor occlusion uniforms
+  const fakeRenderer = Object.create(ComicRenderer.prototype);
+  fakeRenderer.graphics = { cursorLight: true };
+  fakeRenderer.cursorLightEnabled = true;
+  fakeRenderer._cursorLight = {
+    active: false,
+    intensity: 0,
+    worldX: 0,
+    worldY: 0,
+    worldZ: 0,
+    targetX: 0,
+    targetY: 0,
+    targetZ: 0,
+  };
+  fakeRenderer.sampleTerrainHeight = () => 2.5;
+  fakeRenderer.perfRelief = { dprCap: 1.25 };
+  assert.equal(fakeRenderer.getEffectiveDprCap(2.0), 1.25);
+  fakeRenderer._updateCursorLight({ hoverWorld: { wx: 20, wz: 30, active: true }, modalOpen: false }, 0.016);
+  assert.equal(fakeRenderer._cursorLight.active, true);
+  assert.ok(fakeRenderer._cursorLight.intensity > 0);
+  fakeRenderer._updateCursorLight({ hoverWorld: { wx: 20, wz: 30, active: true }, modalOpen: true }, 0.016);
+  assert.equal(fakeRenderer._cursorLight.active, false, 'modalOpen must suppress cursor flashlight');
+  fakeRenderer.setCursorLightEnabled(false);
+  assert.equal(fakeRenderer.getCursorLightEnabled(), false);
+  assert.equal(fakeRenderer.graphics.cursorLight, false);
+
+  assert.match(RT_GI_FS, /uniform\s+vec4\s+uCursorLightScreen/);
+  assert.match(RT_GI_FS, /uniform\s+vec3\s+uCursorLightColor/);
+  assert.match(RT_GI_FS, /uniform\s+float\s+uHdrEnabled/);
+  assert.match(RT_GI_FS, /uNormalDepthIdTex/);
 
   gov.destroy();
   govFallback.destroy();
@@ -1255,4 +1636,65 @@ test('popoverHelpers coerces popover="hint" in Safari guard, wires WCAG ARIA, cl
 
   offA();
   offB();
+
+  // Compound corner fallbacks in ANCHORED_CONTAINER_CSS via installAnchoredContainerQueries
+  const prevCss = globalThis.CSS;
+  globalThis.CSS = { supports: (prop, val) => prop === 'container-type' && val === 'anchored' };
+  try {
+    const headChildren = [];
+    const anchorDoc = {
+      head: { appendChild: (node) => headChildren.push(node) },
+      getElementById: () => null,
+      createElement: () => ({ id: '', textContent: '' }),
+    };
+    const styleEl = installAnchoredContainerQueries(anchorDoc);
+    assert.ok(styleEl, 'installAnchoredContainerQueries must inject style element');
+    assert.ok(styleEl.textContent.includes('@container anchored(fallback: flip-inline flip-block)'));
+    assert.ok(styleEl.textContent.includes('@container anchored(fallback: flip-block flip-inline)'));
+  } finally {
+    if (prevCss === undefined) delete globalThis.CSS;
+    else globalThis.CSS = prevCss;
+  }
+
+  // Native interestfor: 'interest' / 'loseinterest' toggle .interest-source without leaking on pointerenter,
+  // while non-button triggers without 'interestForElement' still receive JS pointerenter fallback.
+  const prevHtmlBtn = globalThis.HTMLButtonElement;
+  globalThis.HTMLButtonElement = class MockHTMLButtonElement {};
+  globalThis.HTMLButtonElement.prototype.interestForElement = null;
+  try {
+    const nativePop = createDomElementMock('div', { id: 'native-tip' });
+    const nativeBtn = createDomElementMock('button');
+    nativeBtn.interestForElement = nativePop; // 'interestForElement' in nativeBtn === true
+
+    const nonBtnDiv = createDomElementMock('div'); // 'interestForElement' in nonBtnDiv === false
+
+    const nativeUpdated = [];
+    const offNativeBtn = attachFallbackTooltip(nativeBtn, nativePop, () => nativeUpdated.push('btn'));
+    const offNonBtn = attachFallbackTooltip(nonBtnDiv, nativePop, () => nativeUpdated.push('div'), {
+      startDelayMs: 0,
+    });
+
+    // pointerenter on native button must NOT add .interest-source or trigger JS fallback
+    nativeBtn.dispatchEvent({ type: 'pointerenter' });
+    assert.equal(nativeBtn.classList.contains('interest-source'), false);
+    assert.deepEqual(nativeUpdated, []);
+
+    // Native interest / loseinterest on popover toggles .interest-source cleanly
+    nativePop.dispatchEvent({ type: 'interest', source: nativeBtn });
+    assert.equal(nativeBtn.classList.contains('interest-source'), true);
+    assert.deepEqual(nativeUpdated, ['btn']);
+    nativePop.dispatchEvent({ type: 'loseinterest' });
+    assert.equal(nativeBtn.classList.contains('interest-source'), false);
+
+    // Non-button element lacks interestForElement -> still gets JS pointerenter fallback
+    nonBtnDiv.dispatchEvent({ type: 'pointerenter' });
+    assert.equal(nonBtnDiv.classList.contains('interest-source'), true);
+    assert.deepEqual(nativeUpdated, ['btn', 'div']);
+
+    offNativeBtn();
+    offNonBtn();
+  } finally {
+    if (prevHtmlBtn === undefined) delete globalThis.HTMLButtonElement;
+    else globalThis.HTMLButtonElement = prevHtmlBtn;
+  }
 });

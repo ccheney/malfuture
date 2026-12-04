@@ -91,6 +91,8 @@ export interface MusicEngineState {
   crossfading: boolean;
   voiceDucking: boolean;
   voiceDuckFactor: number;
+  inputDucking: boolean;
+  inputDuckFactor: number;
 }
 
 interface MusicDeckAudio extends HTMLAudioElement {
@@ -785,6 +787,10 @@ export class MusicEngine {
   private _voiceDuckCurrent: number;
   private _voiceDuckTauSec: number;
   private _voiceDuckTimer: ReturnType<typeof setTimeout> | null;
+  private _inputDuckActive: boolean;
+  private _inputDuckTarget: number;
+  private _inputDuckCurrent: number;
+  private _inputDuckTauSec: number;
 
   constructor({
     volume = 0.5,
@@ -843,6 +849,12 @@ export class MusicEngine {
     this._voiceDuckCurrent = 1.0;
     this._voiceDuckTauSec = 0.04;
     this._voiceDuckTimer = null;
+
+    // Push-to-talk microphone input ducking envelope
+    this._inputDuckActive = false;
+    this._inputDuckTarget = 1.0;
+    this._inputDuckCurrent = 1.0;
+    this._inputDuckTauSec = 0.04;
   }
 
   private _clearVoiceDuckTimer(): void {
@@ -874,6 +886,24 @@ export class MusicEngine {
         this._voiceDuckTimer = null;
         this.setVoiceDucking(false, { releaseSec });
       }, holdMs);
+    }
+  }
+
+  /**
+   * Smoothly duck music while the player holds the push-to-talk voice command mic.
+   */
+  setInputDucking(
+    active: boolean,
+    { factor = 0.28, attackSec = 0.04, releaseSec = 0.2, immediate = false }: VoiceDuckOptions = {}
+  ): void {
+    const isActive = Boolean(active);
+    this._inputDuckActive = isActive;
+    const clampedFactor = Math.max(0.05, Math.min(1, Number.isFinite(factor) ? factor : 0.28));
+    this._inputDuckTarget = isActive ? clampedFactor : 1.0;
+    this._inputDuckTauSec = Math.max(0.01, isActive ? attackSec : releaseSec);
+    if (immediate) {
+      this._inputDuckCurrent = this._inputDuckTarget;
+      this._applyDeckVolumes();
     }
   }
 
@@ -1133,7 +1163,8 @@ export class MusicEngine {
         deck.load?.();
       } catch {}
     }
-    deck.volume = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume;
+    const duck = Math.min(this._voiceDuckCurrent ?? 1.0, this._inputDuckCurrent ?? 1.0);
+    deck.volume = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume * duck;
 
     if (this.isEffectivelyMuted()) {
       this._pendingStart = true;
@@ -1386,13 +1417,25 @@ export class MusicEngine {
       }
     }
 
-    // Advance smooth voice ducking envelope
+    // Advance smooth voice & PTT input ducking envelopes
+    let duckChanged = false;
     if (Math.abs(this._voiceDuckTarget - this._voiceDuckCurrent) > 0.001) {
       const alpha = 1 - Math.exp(-dt / Math.max(0.01, this._voiceDuckTauSec));
       this._voiceDuckCurrent += (this._voiceDuckTarget - this._voiceDuckCurrent) * alpha;
       if (Math.abs(this._voiceDuckTarget - this._voiceDuckCurrent) <= 0.002) {
         this._voiceDuckCurrent = this._voiceDuckTarget;
       }
+      duckChanged = true;
+    }
+    if (Math.abs(this._inputDuckTarget - this._inputDuckCurrent) > 0.001) {
+      const alpha = 1 - Math.exp(-dt / Math.max(0.01, this._inputDuckTauSec));
+      this._inputDuckCurrent += (this._inputDuckTarget - this._inputDuckCurrent) * alpha;
+      if (Math.abs(this._inputDuckTarget - this._inputDuckCurrent) <= 0.002) {
+        this._inputDuckCurrent = this._inputDuckTarget;
+      }
+      duckChanged = true;
+    }
+    if (duckChanged) {
       this._applyDeckVolumes();
     }
 
@@ -1556,7 +1599,8 @@ export class MusicEngine {
         fromDeck.volume = 0;
         fromDeck.pause();
       }
-      toDeck.volume = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume;
+      const duck = Math.min(this._voiceDuckCurrent ?? 1.0, this._inputDuckCurrent ?? 1.0);
+      toDeck.volume = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume * duck;
     } else {
       toDeck.volume = 0;
       const fadeDur =
@@ -1596,7 +1640,7 @@ export class MusicEngine {
   }
 
   private _applyDeckVolumes(): void {
-    const duck = this._voiceDuckCurrent ?? 1.0;
+    const duck = Math.min(this._voiceDuckCurrent ?? 1.0, this._inputDuckCurrent ?? 1.0);
     const targetVol = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume * duck;
     if (!this._fade.active) {
       const activeDeck = this._decks[this._activeIdx];
@@ -1642,6 +1686,8 @@ export class MusicEngine {
       crossfading: this._fade.active,
       voiceDucking: this._voiceDuckActive,
       voiceDuckFactor: Number((this._voiceDuckCurrent ?? 1).toFixed(3)),
+      inputDucking: this._inputDuckActive,
+      inputDuckFactor: Number((this._inputDuckCurrent ?? 1).toFixed(3)),
     };
   }
 }

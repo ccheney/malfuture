@@ -12,6 +12,8 @@ in float vType;
 in float vObjectId;
 in float vLocalY;
 
+uniform float uHdrEnabled;
+
 // @include ./commonLighting.glsl
 
 layout(location = 0) out vec4 outColor;
@@ -101,8 +103,12 @@ void main() {
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
-  float maxGlow = max(1.0, max(glow.r, max(glow.g, glow.b)));
-  glow /= maxGlow;
+  if (uHdrEnabled < 0.5) {
+    float maxGlow = max(1.0, max(glow.r, max(glow.g, glow.b)));
+    glow /= maxGlow;
+  } else {
+    glow = clamp(glow, vec3(0.0), vec3(2.6));
+  }
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId * fogIdFade);

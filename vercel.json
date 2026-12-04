@@ -34,6 +34,10 @@
         {
           "key": "Origin-Trial",
           "value": "AqfSJcagCglfkWTWa7dmLGx91GiMnTLxyRtciOKexJLc/wgTdteC3/MRPCm3sZUv+ZmKW8LusXJ1b0M1W540RgEAAABNeyJvcmlnaW4iOiJodHRwczovL21hbGZ1dHVyZS5jb206NDQzIiwiZmVhdHVyZSI6IldlYk1DUCIsImV4cGlyeSI6MTgwNjM2NDgwMH0=, AiZlqUrev1s1Ce5dbGFsVnLWQzoAEW5y2O9v6ReGjVJLbVr3OorO1D8pekwaSZ0zJ8sMjPh2/X87KC232Fn1hAgAAABVeyJvcmlnaW4iOiJodHRwczovL21hbGZ1dHVyZS5jb206NDQzIiwiZmVhdHVyZSI6IldlYlJ0Y1NjdHBTbmFwIiwiZXhwaXJ5IjoxODA2MzY0ODAwfQ==, AlN9wTX+RG/vTV+vUSoHyedaD2R0ZKi9y1xaFQn0JrYGTq6MbxYfvik+NNFb11+D6OBEnPNFPlvZC3OLXGS8DgkAAABTeyJvcmlnaW4iOiJodHRwczovL21hbGZ1dHVyZS5jb206NDQzIiwiZmVhdHVyZSI6IkhUTUxJbkNhbnZhcyIsImV4cGlyeSI6MTgwMzk0NTYwMH0=, AjFcwglZ0xIRZxUwCh/A4r9o/mmIvJJ4aJR4CGECWbrtXWrIrkqwiJ1GMWff+Tuv1dJL9hCz+Z64pSZe4sklggIAAABYeyJvcmlnaW4iOiJodHRwczovL21hbGZ1dHVyZS5jb206NDQzIiwiZmVhdHVyZSI6IkFJUHJvbXB0QVBJUGFyYW1zIiwiZXhwaXJ5IjoxODA5OTkzNjAwfQ=="
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "tools=(self)"
         }
       ]
     },

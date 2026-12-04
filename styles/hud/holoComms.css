@@ -306,7 +306,8 @@
 #holo-comms-panel.is-signal-lost,
 .holo-comms-panel.is-signal-cut,
 .holo-comms-panel.is-signal-lost {
-  transform: scaleY(0.12) scaleX(1.08);
+  animation: none;
+  transform: scaleY(0.06) scaleX(1.1);
   opacity: 0;
   filter: brightness(2) contrast(1.8);
   transition:

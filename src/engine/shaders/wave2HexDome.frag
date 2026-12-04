@@ -14,8 +14,20 @@ uniform float uShieldRatio;
 uniform float uHitPulse;
 uniform float uTime;
 uniform float uSkipDepthTest;
+uniform float uHdrEnabled;
+uniform float uHdrP3;
 
 out vec4 outColor;
+
+const mat3 SRGB_TO_P3 = mat3(
+  0.8224621, 0.0331941, 0.0170827,
+  0.1775380, 0.9668058, 0.0723974,
+  0.0000000, 0.0000000, 0.9105199
+);
+
+vec3 srgbToLinear(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(2.2));
+}
 
 float hexEdgeDist(vec2 p) {
   p *= 1.1547005;
@@ -54,5 +66,11 @@ void main() {
   col *= (1.15 + sweep * 0.45 + uHitPulse * 0.8);
 
   if (alpha < 0.01) discard;
+  if (uHdrEnabled > 0.5) {
+    col = srgbToLinear(max(col, vec3(0.0)));
+    if (uHdrP3 > 0.5) {
+      col = max(vec3(0.0), SRGB_TO_P3 * col);
+    }
+  }
   outColor = vec4(col, alpha);
 }

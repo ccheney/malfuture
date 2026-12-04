@@ -8,9 +8,11 @@
 
 import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE, getTeamColor } from '../../assets/palette.js';
+import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { getAtlasSlotUv, SIGNAGE_SLOTS_BY_KIND } from '../htmlSignageAtlas.js';
 import {
+  getFactionColors,
   isCityBuildingProp,
   type CameraLike,
   type CullBounds,
@@ -67,6 +69,7 @@ export interface SignageCollectOptions {
   isBuildingExplored?:
     | ((sim: RenderSimulationLike | null | undefined, tx: number, tz: number, w: number, h: number) => boolean)
     | null;
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null;
 }
 
 export interface SignageAtlasLike {
@@ -86,6 +89,7 @@ export interface SignageDrawOptions {
   isBuildingExplored?:
     | ((sim: RenderSimulationLike | null | undefined, tx: number, tz: number, w: number, h: number) => boolean)
     | null;
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null;
   bindCommonLightingUniforms?: ((program: ProgramLike, camera: CameraLike, time: number) => void) | null;
   hdrEnabled?: boolean;
   stats?: RenderStats | null;
@@ -97,7 +101,7 @@ export interface SignageDrawOptions {
  */
 export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   // Tier 1 — Dedicated Signage & Commercial Landmarks
-  holoBillboard: [{ x: 0, y: 2.15, z: 0.24, w: 1.44, h: 0.82, yaw: 0, slotType: 'wide' }],
+  holoBillboard: [{ x: 0, y: 2.15, z: 0.26, w: 1.44, h: 0.82, yaw: 0, slotType: 'wide' }],
   neonSign: [{ x: 0, y: 1.65, z: 0.215, w: 0.56, h: 1.08, yaw: 0, slotType: 'tall' }],
   neonBillboardStack: [
     { x: -0.08, y: 1.92, z: 0.505, w: 1.7, h: 0.6, yaw: 0, slotType: 'market' },
@@ -125,13 +129,13 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
     { x: -1.045, y: 2.0, z: 0.24, w: 0.38, h: 1.84, yaw: -Math.PI * 0.5, slotType: 'hotel' },
     { x: 0.32, y: 2.88, z: 0.94, w: 0.7, h: 0.15, yaw: 0, slotType: 'marquee' },
   ],
-  holoMonument: [{ x: 0, y: 1.72, z: 0.43, w: 0.56, h: 0.56, yaw: 0, slotType: 'monument' }],
+  holoMonument: [{ x: 0, y: 2.22, z: 0.31, w: 0.48, h: 0.48, yaw: 0, slotType: 'monument' }],
   dataMonolith: [
-    { x: 1.06, y: 3.45, z: 0.275, w: 0.22, h: 1.9, yaw: 0, slotType: 'tall' },
-    { x: 0, y: 4.65, z: 0.585, w: 1.1, h: 0.56, yaw: 0, slotType: 'monument' },
+    { x: 1.06, y: 3.45, z: 0.275, w: 0.2, h: 1.9, yaw: 0, slotType: 'tall' },
+    { x: 0, y: 4.65, z: 0.58, w: 0.32, h: 0.48, yaw: 0, slotType: 'monument' },
   ],
   rail_waystation: [{ x: 0, y: 2.25, z: 1.075, w: 2.34, h: 0.3, yaw: 0, slotType: 'maglev' }],
-  monorailStation: [{ x: 0, y: 1.62, z: 0.795, w: 2.8, h: 0.16, yaw: 0, slotType: 'maglev' }],
+  monorailStation: [{ x: 0, y: 1.5, z: 0.825, w: 2.8, h: 0.18, yaw: 0, slotType: 'maglev' }],
 
   // Tier 2 — Megacity Skyline & District Props
   megaTower: [
@@ -165,7 +169,7 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   ],
   neonShantyStack: [
     { x: 0.3, y: 3.84, z: 0.23, w: 0.72, h: 0.32, yaw: -0.18, slotType: 'wide' },
-    { x: 1.12, y: 2.15, z: 0.925, w: 0.22, h: 1.12, yaw: 0, slotType: 'tall' },
+    { x: 1.225, y: 2.15, z: 0.62, w: 0.4, h: 1.24, yaw: Math.PI * 0.5, slotType: 'tall' },
   ],
   ramenArcade: [
     { x: 0, y: 0.78, z: 0.905, w: 1.76, h: 0.52, yaw: 0, slotType: 'wide' },
@@ -181,7 +185,10 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
     { x: 0.72, y: 0.48, z: 0.915, w: 0.68, h: 0.2, yaw: 0, slotType: 'marquee' },
   ],
   neonFuelDepot: [{ x: 0, y: 1.58, z: 1.225, w: 2.18, h: 0.13, yaw: 0, slotType: 'marquee' }],
-  civicArenaDome: [{ x: 0, y: 0.92, z: 1.485, w: 1.28, h: 0.28, yaw: 0, slotType: 'marquee' }],
+  civicArenaDome: [
+    { x: -0.619, y: 0.94, z: 1.28, w: 1.04, h: 0.22, yaw: -0.34, slotType: 'marquee' },
+    { x: 0.619, y: 0.94, z: 1.28, w: 1.04, h: 0.22, yaw: 0.34, slotType: 'marquee' },
+  ],
 };
 
 function selectSlotIndex(slotType: string, seedInt: number): number {
@@ -190,18 +197,92 @@ function selectSlotIndex(slotType: string, seedInt: number): number {
   return choices[Math.abs(seedInt) % choices.length];
 }
 
+function resolveTeamInfluenceTint(sim: RenderSimulationLike | null | undefined, teamId: number): RgbTuple {
+  const teams = Array.isArray(sim?.teams) ? sim.teams : [];
+  const teamObj = teams[teamId] as { faction?: string; colorIndex?: number } | undefined;
+  const defaultFaction = teamId === 1 ? 'glassbone' : teamId === 2 ? 'chitin' : 'ironbloom';
+  const faction = (typeof teamObj?.faction === 'string' && teamObj.faction) || defaultFaction;
+
+  const isTwoPlayerDistinct =
+    teams.length <= 2 &&
+    (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
+
+  if (isTwoPlayerDistinct && teamId <= 1) {
+    const fc = getFactionColors(faction);
+    return fc.glow || fc.primary || fc.secondary;
+  }
+
+  const tc = getTeamColor((typeof teamObj?.colorIndex === 'number' ? teamObj.colorIndex : undefined) ?? teamId);
+  return tc.glow || tc.primary || tc.secondary;
+}
+
 function getInfluenceTint(sim: RenderSimulationLike | null | undefined, wx: number, wz: number): RgbTuple | null {
-  const inf = sim?.influenceField;
-  if (!inf) return null;
-  const mapSize = sim?.map?.size || Math.round(Math.sqrt(inf.length)) || 128;
-  const tx = clamp(Math.floor(wx / TILE_SIZE), 0, mapSize - 1);
-  const tz = clamp(Math.floor(wz / TILE_SIZE), 0, mapSize - 1);
-  const v = inf[tz * mapSize + tx];
-  if (!v || v <= 0) return null;
-  // influenceField encodes team index + 1 (or team bitmask); pick color cleanly
-  const teamId = v > 10 ? 0 : Math.max(0, v - 1);
-  const tc = getTeamColor(teamId);
-  return tc?.secondary || tc?.primary || null;
+  const buildings = sim?.buildings;
+  if (Array.isArray(buildings) && buildings.length > 0) {
+    let bestScore = Infinity;
+    let bestTeam = -1;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i] as
+        | {
+            team?: number;
+            type?: string;
+            x?: number;
+            z?: number;
+            tx?: number;
+            tz?: number;
+            w?: number;
+            h?: number;
+            hp?: number;
+            dead?: boolean;
+            buildProgress?: number;
+            influenceRadius?: number;
+          }
+        | undefined;
+      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0) || (b.buildProgress ?? 1) < 1) continue;
+      if (b.team === undefined || b.team === null || b.team < 0) continue;
+      const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
+      const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+      const rTiles =
+        b.influenceRadius ??
+        (typeof b.type === 'string' ? BUILDINGS[b.type]?.influenceRadius : undefined) ??
+        BUILD_RADIUS_TILES;
+      const rWorld = Math.max(TILE_SIZE, rTiles * TILE_SIZE);
+      const dist = Math.hypot(wx - bx, wz - bz);
+      if (dist <= rWorld) {
+        const normDist = dist / rWorld;
+        if (normDist < bestScore) {
+          bestScore = normDist;
+          bestTeam = b.team;
+        }
+      }
+    }
+    if (bestTeam >= 0) {
+      return resolveTeamInfluenceTint(sim, bestTeam);
+    }
+  }
+
+  const salvageNodes = sim?.salvageNodes;
+  if (Array.isArray(salvageNodes) && salvageNodes.length > 0) {
+    let bestDist = Infinity;
+    let bestOwner = -1;
+    const salvageRad = 10 * TILE_SIZE;
+    for (let i = 0; i < salvageNodes.length; i++) {
+      const sn = salvageNodes[i];
+      if (!sn || sn.owner === undefined || sn.owner < 0) continue;
+      const sx = sn.x ?? ((sn.tx ?? 0) + 0.5) * TILE_SIZE;
+      const sz = sn.z ?? ((sn.tz ?? 0) + 0.5) * TILE_SIZE;
+      const dist = Math.hypot(wx - sx, wz - sz);
+      if (dist <= salvageRad && dist < bestDist) {
+        bestDist = dist;
+        bestOwner = sn.owner;
+      }
+    }
+    if (bestOwner >= 0) {
+      return resolveTeamInfluenceTint(sim, bestOwner);
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -218,6 +299,7 @@ export function collectVisibleSignageQuads({
   maxDist = MAX_SIGNAGE_DIST,
   ignoreFog = false,
   isBuildingExplored = null,
+  sampleTerrainHeight = null,
 }: SignageCollectOptions): SignageQuad[] {
   const quads: SignageQuad[] = [];
   const maxD2 = maxDist * maxDist;
@@ -262,7 +344,12 @@ export function collectVisibleSignageQuads({
       if (dx * dx + dz * dz > maxD2) continue;
       if (!isExplored(wx, wz)) continue;
 
-      const wy = p.y ?? 0;
+      const wy =
+        typeof p.y === 'number' && Number.isFinite(p.y)
+          ? p.y
+          : typeof sampleTerrainHeight === 'function'
+            ? sampleTerrainHeight(wx, wz)
+            : (sim?.map?.getHeightAtWorld?.(wx, wz) ?? sim?.map?.getHeightAt?.(wx, wz) ?? 0);
       const baseScale = p.scale ?? 1.0;
       const propScaleMult = !isExpansionEntity && isCityBuildingProp(type) ? 1.2 : 1.0;
       const heightScale = !isExpansionEntity && isCityBuildingProp(type) ? 1.18 : 1.0;
@@ -275,7 +362,10 @@ export function collectVisibleSignageQuads({
       const hpRatio = maxHp > 0 && p.hp !== undefined ? clamp(p.hp / maxHp, 0, 1) : 1.0;
       const glitchAmt = hpRatio < 0.6 ? clamp((0.6 - hpRatio) / 0.6, 0.18, 1.0) : 0.0;
 
-      const infTint = getInfluenceTint(sim, wx, wz);
+      const ownerTeam = (p as { owner?: number; team?: number }).owner ?? (p as { team?: number }).team;
+      const infTint =
+        getInfluenceTint(sim, wx, wz) ||
+        (typeof ownerTeam === 'number' && ownerTeam >= 0 ? resolveTeamInfluenceTint(sim, ownerTeam) : null);
       const tint = infTint || PALETTE.vitrix.voltaicMid;
       const seedBase = Math.round((p.seed ?? i * 7 + wx * 0.3 + wz * 0.5) * 10);
 
@@ -366,6 +456,7 @@ export class SignagePass {
     camBounds,
     ignoreFog = false,
     isBuildingExplored = null,
+    sampleTerrainHeight = null,
     bindCommonLightingUniforms,
     hdrEnabled = false,
     stats = null,
@@ -376,7 +467,13 @@ export class SignagePass {
       return;
     }
 
-    const waystations = sim?.worldMechanics?.waystations || sim?.waystations || sim?.map?.waystations || [];
+    const waystations =
+      (sim?.worldMechanics as { maglev?: { waystations?: PropInstanceLike[] } } | null | undefined)?.maglev
+        ?.waystations ||
+      sim?.worldMechanics?.waystations ||
+      sim?.waystations ||
+      sim?.map?.waystations ||
+      [];
     const quads = collectVisibleSignageQuads({
       staticProps,
       waystations,
@@ -386,6 +483,7 @@ export class SignagePass {
       camTargetZ: camera?.targetZ ?? 0,
       ignoreFog,
       isBuildingExplored,
+      sampleTerrainHeight,
     });
 
     this.lastQuadCount = quads.length;

@@ -142,8 +142,8 @@ test('130 faction buildings (26x5), 90 non-humanoid faction units (18x5), and de
   assert.ok(countModelVerts(lib.debris.unitWreck) > 0);
 });
 
-// 35 (Test #37). Tactical Radar Alert Pings, 30 ElevenLabs Voice MP3s & 42-Track OST True Shuffle
-test('Tactical radar alert pings, 30 ElevenLabs faction voice MP3s on disk, and 42-track OST true Fisher-Yates shuffle', () => {
+// 35 (Test #37). Tactical Radar Alert Pings, 32 ElevenLabs Voice Cues (190 MP3s) & OST True Shuffle
+test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and 42-track OST true Fisher-Yates shuffle', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   sim.drainAudioEvents(); // flush init events
 
@@ -209,9 +209,11 @@ test('Tactical radar alert pings, 30 ElevenLabs faction voice MP3s on disk, and 
     );
   }
 
-  // Verify all 180 ElevenLabs faction voice MP3s (30 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
+  // Verify all 190 ElevenLabs faction voice MP3s (32 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  assert.equal(VOICE_CUES.length, 30, '30 voice cues per faction');
+  assert.equal(VOICE_CUES.length, 32, '32 voice cues per faction');
+  assert.ok(VOICE_CUES.includes('victory_signoff'), 'VOICE_CUES must include victory_signoff');
+  assert.ok(VOICE_CUES.includes('defeat_signoff'), 'VOICE_CUES must include defeat_signoff');
   const v2Cues = [
     'under_attack',
     'unit_under_attack',
@@ -235,7 +237,7 @@ test('Tactical radar alert pings, 30 ElevenLabs faction voice MP3s on disk, and 
       voiceFiles++;
     }
   }
-  assert.equal(voiceFiles, 180, 'All 180 ElevenLabs voice MP3s verified');
+  assert.equal(voiceFiles, 190, 'All 190 ElevenLabs voice MP3s verified');
 
   // Verify MusicEngine true Fisher-Yates shuffle produces varied opening tracks across fresh starts
   const prevAudio = globalThis.Audio;

@@ -36,6 +36,7 @@ const CHUNK_THRESHOLD_CHARS = 16384;
 const MANUAL_ICE_TIMEOUT_MS = 2500;
 const TRACKER_ICE_TIMEOUT_MS = 2200;
 const TRACKER_OFFER_TTL_MS = 90000;
+const DEFAULT_RECONNECT_TIMEOUT_MS = 5000;
 
 const PEER_ID_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const ROOM_CODE_REGEX = new RegExp(`^MALF-[${ROOM_ALPHABET}]{4}$`);
@@ -159,6 +160,7 @@ export interface P2PRoomOptions {
   maxPeers?: number;
   pingIntervalMs?: number;
   peerTimeoutMs?: number;
+  reconnectTimeoutMs?: number;
   enableBroadcastChannel?: boolean;
   enableTrackers?: boolean;
   createPeerConnection?: (cfg: RTCConfiguration) => PeerConnectionLike;
@@ -168,6 +170,7 @@ export interface P2PRoomOptions {
   onPeerLeft?: (peerId: string, reason: string) => void;
   onMessage?: (peerId: string, payload: unknown) => void;
   onStatusChange?: (status: P2PRoomStatus) => void;
+  onReconnectFailed?: (info: { reason: string; roomCode?: string }) => void;
   onError?: (err: Error) => void;
 }
 
@@ -183,6 +186,7 @@ interface PeerRecord {
   connectedAt: number;
   lastSeen: number;
   offerCreatedAt: number;
+  handshakeStartedAt: number;
   dataChannelOpenMs: number | null;
   localSdp: string;
   remoteSdp: string;
@@ -510,8 +514,10 @@ export class P2PRoom {
   maxPeers: number;
   pingIntervalMs: number;
   peerTimeoutMs: number;
+  reconnectTimeoutMs: number;
   enableBroadcastChannel: boolean;
   enableTrackers: boolean;
+  inMatch: boolean;
   private _hasCustomPC: boolean;
   private _hasCustomWS: boolean;
   private _hasCustomBC: boolean;
@@ -522,6 +528,7 @@ export class P2PRoom {
   onPeerLeft: (peerId: string, reason: string) => void;
   onMessage: (peerId: string, payload: unknown) => void;
   onStatusChange: (status: P2PRoomStatus) => void;
+  onReconnectFailed: (info: { reason: string; roomCode?: string }) => void;
   onError: (err: Error) => void;
   role: P2PRole;
   state: P2PState;
@@ -532,6 +539,11 @@ export class P2PRoom {
   private _infoHashBinary: string;
   private _infoHashHex: string;
   private _sessionEpoch: number;
+  private _manualClose: boolean;
+  private _reconnecting: boolean;
+  private _reconnectAttempted: boolean;
+  private _reconnectTimer: ReturnType<typeof setTimeout> | null;
+  private _joinEnableTrackers: boolean;
   private _peers: Map<string, PeerRecord>;
   private _pendingTrackerOffers: Map<string, PendingOfferRecord>;
   private _pendingManualOffers: Map<string, PendingOfferRecord>;
@@ -550,8 +562,10 @@ export class P2PRoom {
     this.maxPeers = Math.max(1, Math.min(5, Number(opts.maxPeers) || MAX_GUEST_PEERS));
     this.pingIntervalMs = Number(opts.pingIntervalMs) || PING_INTERVAL_MS;
     this.peerTimeoutMs = Number(opts.peerTimeoutMs) || PEER_TIMEOUT_MS;
+    this.reconnectTimeoutMs = Math.max(50, Number(opts.reconnectTimeoutMs) || DEFAULT_RECONNECT_TIMEOUT_MS);
     this.enableBroadcastChannel = opts.enableBroadcastChannel !== false;
     this.enableTrackers = opts.enableTrackers !== false;
+    this.inMatch = false;
 
     // Injectable factories for deterministic testing or custom environments
     this._hasCustomPC = typeof opts.createPeerConnection === 'function';
@@ -570,6 +584,7 @@ export class P2PRoom {
     this.onPeerLeft = opts.onPeerLeft || (() => {});
     this.onMessage = opts.onMessage || (() => {});
     this.onStatusChange = opts.onStatusChange || (() => {});
+    this.onReconnectFailed = opts.onReconnectFailed || (() => {});
     this.onError = opts.onError || (() => {});
 
     // Room identity & runtime state
@@ -582,6 +597,11 @@ export class P2PRoom {
     this._infoHashBinary = '';
     this._infoHashHex = '';
     this._sessionEpoch = 0;
+    this._manualClose = false;
+    this._reconnecting = false;
+    this._reconnectAttempted = false;
+    this._reconnectTimer = null;
+    this._joinEnableTrackers = true;
 
     // Active & pending WebRTC state
     this._peers = new Map(); // remotePeerId -> PeerRecord
@@ -599,6 +619,10 @@ export class P2PRoom {
     this._pingTimer = null;
   }
 
+  setInMatch(inMatch: boolean): void {
+    this.inMatch = Boolean(inMatch);
+  }
+
   /**
    * Host a new P2P room with a generated (or provided) MALF-XXXX room code.
    */
@@ -607,6 +631,10 @@ export class P2PRoom {
     opts: { roomCode?: string; peerId?: string; enableTrackers?: boolean } = {}
   ): Promise<{ roomCode: string; peerId: string; infoHashHex: string } | null> {
     this.close();
+    this._manualClose = false;
+    this.inMatch = false;
+    this._reconnecting = false;
+    this._reconnectAttempted = false;
     const epoch = ++this._sessionEpoch;
 
     const requestedCode = opts.roomCode ? normalizeRoomCode(opts.roomCode) : generateRoomCode();
@@ -651,6 +679,11 @@ export class P2PRoom {
     opts: { peerId?: string; enableTrackers?: boolean } = {}
   ): Promise<{ roomCode: string; peerId: string; infoHashHex: string } | null> {
     this.close();
+    this._manualClose = false;
+    this.inMatch = false;
+    this._reconnecting = false;
+    this._reconnectAttempted = false;
+    this._joinEnableTrackers = opts.enableTrackers !== false;
     const epoch = ++this._sessionEpoch;
 
     const norm = normalizeRoomCode(roomCode);
@@ -786,7 +819,8 @@ export class P2PRoom {
         : null;
     const hasPending =
       this._peers.size > 0 || this._pendingManualOffers.size > 0 || this._pendingTrackerOffers.size > 0;
-    const connectionPhase = openPeers > 0 ? 'connected' : hasPending ? 'negotiating' : this.state;
+    const connectionPhase =
+      openPeers > 0 ? 'connected' : this._reconnecting ? 'reconnecting' : hasPending ? 'negotiating' : this.state;
 
     return {
       state: this.state,
@@ -872,6 +906,8 @@ export class P2PRoom {
 
     if (this.role !== 'guest' || (decoded.roomCode && this.roomCode !== decoded.roomCode)) {
       this.close();
+      this._manualClose = false;
+      this.inMatch = false;
       this._sessionEpoch++;
       this.role = 'guest';
       this.state = 'joining';
@@ -893,6 +929,7 @@ export class P2PRoom {
       callsign: decoded.callsign,
       transport: 'manual',
       offerCreatedAt,
+      handshakeStartedAt: offerCreatedAt,
       remoteSdp: decoded.sdp,
     });
 
@@ -915,6 +952,9 @@ export class P2PRoom {
 
     const localSdp = pc.localDescription?.sdp || answer.sdp || '';
     peer.localSdp = localSdp;
+    if (!peer.open) {
+      peer.handshakeStartedAt = Date.now();
+    }
     this._updatePeerSnapTelemetry(peer);
     this._emitStatus();
     return encodeManualToken('MF-ANSWER-', {
@@ -952,6 +992,7 @@ export class P2PRoom {
       return { peerId: decoded.peerId, callsign: decoded.callsign, duplicate: true };
     }
 
+    const handshakeStartedAt = Date.now();
     const peer = this._registerPeer(decoded.peerId, {
       pc: pending.pc,
       dc: pending.dc,
@@ -959,6 +1000,7 @@ export class P2PRoom {
       callsign: decoded.callsign,
       transport: 'manual',
       offerCreatedAt: pending.offerCreatedAt,
+      handshakeStartedAt,
       localSdp: pending.localSdp,
       remoteSdp: decoded.sdp,
     });
@@ -974,8 +1016,16 @@ export class P2PRoom {
    * Gracefully shut down all peer connections, trackers, BroadcastChannel, and timers.
    */
   close(): void {
+    this._manualClose = true;
+    this._reconnecting = false;
+    this._reconnectAttempted = false;
+    this.inMatch = false;
     this._sessionEpoch++;
 
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
     if (this._pingTimer) {
       clearInterval(this._pingTimer);
       this._pingTimer = null;
@@ -1086,24 +1136,7 @@ export class P2PRoom {
           callsign: this.callsign,
         });
       } else if (this.role === 'guest') {
-        const sendJoin = () => {
-          if (epoch !== this._sessionEpoch || !this._bc) return;
-          if (this.hostPeerId && this._peers.get(this.hostPeerId)?.open) {
-            if (this._bcJoinTimer) {
-              clearInterval(this._bcJoinTimer);
-              this._bcJoinTimer = null;
-            }
-            return;
-          }
-          this._postBC({
-            sig: 'bc_join',
-            roomCode: this.roomCode,
-            from: this.localPeerId,
-            callsign: this.callsign,
-          });
-        };
-        sendJoin();
-        this._bcJoinTimer = setInterval(sendJoin, 500);
+        this._ensureBcGuestJoinTimer(epoch);
       }
     } catch {
       this._bcReady = false;
@@ -1137,6 +1170,7 @@ export class P2PRoom {
             callsign: sanitizeCallsign(msg.callsign),
             transport: 'broadcast',
             offerCreatedAt,
+            handshakeStartedAt: offerCreatedAt,
           });
           this._attachDataChannel(peer, dc);
 
@@ -1174,6 +1208,9 @@ export class P2PRoom {
           if (!peer || !peer.pc || peer.pc.signalingState === 'stable') return;
           if (msg.callsign) peer.callsign = sanitizeCallsign(msg.callsign);
           peer.remoteSdp = msg.sdp?.sdp || peer.remoteSdp;
+          if (!peer.open) {
+            peer.handshakeStartedAt = Date.now();
+          }
           await peer.pc.setRemoteDescription(msg.sdp);
           this._updatePeerSnapTelemetry(peer);
           await this._flushPendingIce(peer);
@@ -1207,6 +1244,7 @@ export class P2PRoom {
             callsign: sanitizeCallsign(msg.callsign),
             transport: 'broadcast',
             offerCreatedAt,
+            handshakeStartedAt: offerCreatedAt,
             remoteSdp: msg.sdp?.sdp || '',
           });
 
@@ -1525,6 +1563,7 @@ export class P2PRoom {
           callsign: 'Commander',
           transport: 'tracker',
           offerCreatedAt,
+          handshakeStartedAt: offerCreatedAt,
           remoteSdp: msg.offer?.sdp || '',
         });
 
@@ -1543,6 +1582,9 @@ export class P2PRoom {
 
         const localSdp = pc.localDescription?.sdp || answer.sdp || '';
         peer.localSdp = localSdp;
+        if (!peer.open) {
+          peer.handshakeStartedAt = Date.now();
+        }
         this._updatePeerSnapTelemetry(peer);
 
         entry.ws.send(
@@ -1605,6 +1647,7 @@ export class P2PRoom {
         this.hostPeerId = remotePeerId;
       }
 
+      const handshakeStartedAt = Date.now();
       const peer = this._registerPeer(remotePeerId, {
         pc: pending.pc,
         dc: pending.dc,
@@ -1612,6 +1655,7 @@ export class P2PRoom {
         callsign: 'Commander',
         transport: 'tracker',
         offerCreatedAt: pending.offerCreatedAt,
+        handshakeStartedAt,
         localSdp: pending.localSdp,
         remoteSdp: msg.answer?.sdp || '',
       });
@@ -1643,6 +1687,7 @@ export class P2PRoom {
       callsign,
       transport,
       offerCreatedAt = null,
+      handshakeStartedAt = null,
       localSdp = '',
       remoteSdp = '',
     }: {
@@ -1652,12 +1697,14 @@ export class P2PRoom {
       callsign: string;
       transport: string;
       offerCreatedAt?: number | null;
+      handshakeStartedAt?: number | null;
       localSdp?: string;
       remoteSdp?: string;
     }
   ): PeerRecord {
     const epoch = this._sessionEpoch;
     const now = Date.now();
+    const resolvedOfferTs = offerCreatedAt ?? now;
     const peer: PeerRecord = {
       peerId,
       pc,
@@ -1669,7 +1716,8 @@ export class P2PRoom {
       joinedEmitted: false,
       connectedAt: now,
       lastSeen: now,
-      offerCreatedAt: offerCreatedAt ?? now,
+      offerCreatedAt: resolvedOfferTs,
+      handshakeStartedAt: handshakeStartedAt ?? resolvedOfferTs,
       dataChannelOpenMs: null,
       localSdp: localSdp || '',
       remoteSdp: remoteSdp || '',
@@ -1727,12 +1775,18 @@ export class P2PRoom {
       peer.connectedAt = openedAt;
       peer.lastSeen = openedAt;
       if (peer.dataChannelOpenMs == null) {
-        peer.dataChannelOpenMs = Math.max(0, openedAt - (peer.offerCreatedAt ?? openedAt));
+        const startTs = peer.handshakeStartedAt ?? peer.offerCreatedAt ?? openedAt;
+        peer.dataChannelOpenMs = Math.max(0, openedAt - startTs);
       }
       this._updatePeerSnapTelemetry(peer);
 
       if (this.role === 'guest') {
         this.state = 'connected';
+        this._reconnecting = false;
+        if (this._reconnectTimer) {
+          clearTimeout(this._reconnectTimer);
+          this._reconnectTimer = null;
+        }
         if (this._bcJoinTimer) {
           clearInterval(this._bcJoinTimer);
           this._bcJoinTimer = null;
@@ -1908,6 +1962,7 @@ export class P2PRoom {
     if (frame.__p2p === 'pong') {
       const rtt = Math.max(0, Date.now() - Number(frame.ts || Date.now()));
       peer.rttMs = peer.rttMs == null ? rtt : Math.round(peer.rttMs * 0.65 + rtt * 0.35);
+      if (this.role === 'guest') this._reconnectAttempted = false;
       return;
     }
 
@@ -1917,6 +1972,7 @@ export class P2PRoom {
     }
 
     if (frame.__p2p === 'app') {
+      if (this.role === 'guest') this._reconnectAttempted = false;
       this.onMessage(peer.peerId, frame.payload);
       return;
     }
@@ -1985,13 +2041,137 @@ export class P2PRoom {
     }
   }
 
+  _ensureBcGuestJoinTimer(epoch: number): void {
+    if (this._bcJoinTimer) {
+      clearInterval(this._bcJoinTimer);
+      this._bcJoinTimer = null;
+    }
+    const sendJoin = () => {
+      if (epoch !== this._sessionEpoch || !this._bc) return;
+      if (this.hostPeerId && this._peers.get(this.hostPeerId)?.open) {
+        if (this._bcJoinTimer) {
+          clearInterval(this._bcJoinTimer);
+          this._bcJoinTimer = null;
+        }
+        return;
+      }
+      this._postBC({
+        sig: 'bc_join',
+        roomCode: this.roomCode,
+        from: this.localPeerId,
+        callsign: this.callsign,
+      });
+    };
+    sendJoin();
+    this._bcJoinTimer = setInterval(sendJoin, 500);
+  }
+
+  _startGuestReconnect(prevHostPeerId: string, reason: string): void {
+    const epoch = this._sessionEpoch;
+    this._reconnecting = true;
+    this._reconnectAttempted = true;
+    this.hostPeerId = null;
+    this.state = 'joining';
+    this._emitStatus();
+
+    const canBc =
+      this.enableBroadcastChannel && (typeof globalThis.BroadcastChannel !== 'undefined' || this._hasCustomBC);
+    const canTrackers =
+      this.enableTrackers &&
+      this._joinEnableTrackers &&
+      this.trackers.length > 0 &&
+      (typeof globalThis.WebSocket !== 'undefined' || this._hasCustomWS);
+
+    if (!canBc && !canTrackers) {
+      this._finishReconnectFailed(prevHostPeerId, reason);
+      return;
+    }
+
+    if (canBc) {
+      if (this._bc) {
+        this._ensureBcGuestJoinTimer(epoch);
+      } else {
+        this._startBroadcastChannel(epoch);
+      }
+    }
+
+    if (canTrackers) {
+      if (this._trackerSockets.size > 0) {
+        for (const entry of this._trackerSockets.values()) {
+          if (entry.state === 'open') {
+            void this._announceToTracker(entry, epoch);
+          } else if (entry.state === 'closed' || entry.state === 'error') {
+            this._connectTracker(entry.url, epoch, 0);
+          }
+        }
+      } else {
+        this._startTrackers(epoch);
+      }
+    }
+
+    if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      if (epoch !== this._sessionEpoch || !this._reconnecting) return;
+      this._finishReconnectFailed(prevHostPeerId, reason);
+    }, this.reconnectTimeoutMs);
+  }
+
+  _finishReconnectFailed(prevHostPeerId: string, reason: string): void {
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    this._reconnecting = false;
+    this.state = 'closed';
+    if (this._bcJoinTimer) {
+      clearInterval(this._bcJoinTimer);
+      this._bcJoinTimer = null;
+    }
+    this._emitStatus();
+    this.onPeerLeft(prevHostPeerId, reason);
+    try {
+      this.onReconnectFailed({ reason, roomCode: this.roomCode });
+    } catch {
+      // Ignore listener exceptions
+    }
+  }
+
   _removePeer(peerId: string, reason = 'disconnected'): void {
     const peer = this._peers.get(peerId);
     if (!peer) return;
     this._peers.delete(peerId);
     this._disposePeerHandles(peer);
 
-    if (this.role === 'guest' && peerId === this.hostPeerId) {
+    const isGuestHostDrop = this.role === 'guest' && peerId === this.hostPeerId;
+    const isIntentionalClose =
+      this._manualClose ||
+      reason === 'room_closed' ||
+      reason === 'peer_left' ||
+      reason === 'kicked' ||
+      reason === 'closed';
+    const isTransientInLobbyDrop =
+      isGuestHostDrop &&
+      !isIntentionalClose &&
+      !this.inMatch &&
+      peer.joinedEmitted &&
+      !this._reconnectAttempted &&
+      !this._reconnecting &&
+      Boolean(this.roomCode);
+
+    if (isTransientInLobbyDrop) {
+      this._startGuestReconnect(peerId, reason);
+      return;
+    }
+
+    if (isGuestHostDrop) {
+      if (this._reconnecting && !peer.joinedEmitted) {
+        return;
+      }
+      if (this._reconnecting) {
+        this._finishReconnectFailed(peerId, reason);
+        return;
+      }
       this.state = 'closed';
     }
 

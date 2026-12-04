@@ -26,11 +26,12 @@
 | `api/` | CommonJS Vercel serverless matchmaking API (`"type": "commonjs"`) | `api/matchmake.js`, `api/package.json` |
 | `assets/` | Static runtime audio (`music/`, `sfx/`) & images copied to `dist/assets/` | `loading-bg.jpg`, `og-image.png`, `favicon.svg` |
 | `tools/` | Build & offline validation scripts | `verify-shaders.mjs` |
-| `tests/` | Parallel Vitest domain & web-platform suites (`forks` pool) | `mapGen.test.js`, `economy.test.js`, `combat.test.js`, `ai.test.js`, `aiPacing.test.js`, `netSync.test.js`, `assetsAndUi.test.js`, `shaders.test.js`, `storageReplay.test.js`, `helpers.js` |
+| `tests/` | Parallel Vitest domain & web-platform suites (`forks` pool) | `mapGen.test.js`, `economy.test.js`, `combat.test.js`, `ai.test.js`, `aiPacing.test.js`, `netSync.test.js`, `assetsAndUi.test.js`, `audioVoice.test.js`, `shaders.test.js`, `storageReplay.test.js`, `webPlatform.test.js`, `helpers.js` |
 
 ## Chrome Origin Trials (`https://malfuture.com`)
 - Primary production origin is `https://malfuture.com/` (301 redirects from `malfuture.cheney.dev` and `www.malfuture.com` are configured in `vercel.json`).
-- `index.html` reserves commented `<meta http-equiv="origin-trial" content="...">` slots for **WebMCP** (`document.modelContext`), **WebRTC SNAP** (`a=sctp-init`), and **HTML-in-Canvas** (`content="drawable"` + `gl.texElementSubImage2D`). Keep these slots commented out until valid tokens minted for `https://malfuture.com` are ready so Chromium does not log invalid `Origin-Trial` warnings.
+- All 4 Chrome Origin-Trial tokens minted for `https://malfuture.com:443` (**WebMCP**, **WebRtcSctpSnap**, **HTMLInCanvas**, and **AIPromptAPIParams**) are live in `vercel.json` via the `/(.*)` `Origin-Trial` HTTP response header (alongside `Permissions-Policy: tools=(self)` for WebMCP).
+- `index.html` retains commented `<meta http-equiv="origin-trial" content="...">` slot references so local/dev origins do not log invalid `Origin-Trial` warnings.
 
 ## Core Invariants
 1. **Deterministic 20 Hz simulation**: `SIM_DT = 1 / 20` inside `src/game/`. Never call `Math.random()`, `Date.now()`, or read `window`/`document` during simulation steps; use seeded PRNG (`SeededRNG`) so multiplayer and headless runs match.

@@ -21,7 +21,7 @@ import { BUILDINGS, UNITS } from './config.js';
 import { pickMapObjectAtScreen } from './mapObjects.js';
 import type { BuildingDef, BuildingState, SimulationLike, UnitDef, UnitState } from './types.js';
 
-export type CursorMode = 'normal' | 'attack' | 'attackMove' | 'patrol' | 'place' | string;
+export type CursorMode = 'normal' | 'attack' | 'attackMove' | 'patrol' | 'place' | 'harvest' | string;
 
 export interface VirtualCursorState {
   active: boolean;
@@ -222,9 +222,9 @@ export interface InputSimLike extends Omit<
     z2?: unknown,
     opts?: Record<string, unknown>
   ) => void;
-  issueAttack?: (unitIds: number[], targetId: number | string) => void;
-  issueEngineerAction?: (unitIds: number[], targetId: number) => void;
-  issueReturnCargo?: (unitIds: number[], refineryId: number) => void;
+  issueAttack?: (unitIds: number[], targetId: number | string, opts?: { queue?: boolean }) => void;
+  issueEngineerAction?: (unitIds: number[], targetId: number, opts?: { queue?: boolean }) => boolean;
+  issueReturnCargo?: (unitIds: number[], refineryId: number | null, opts?: { queue?: boolean }) => void;
   issueHarvest?: (unitIds: number[], tx: number, tz: number, opts?: Record<string, unknown>) => void;
   issueSalvage?: (unitIds: number[], scrapFieldId: number, extra?: unknown, opts?: Record<string, unknown>) => void;
   issueStop?: (unitIds: number[]) => void;
@@ -262,8 +262,22 @@ export interface InputControllerOptions {
 
 const META_CODES = new Set(['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight']);
 const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
-export const NATIVE_RTS_LOCK_KEYS = Object.freeze(['Escape', 'KeyW', 'KeyR', 'Tab']);
+export const NATIVE_RTS_LOCK_KEYS = Object.freeze(['Escape', 'KeyW', 'KeyR', 'Tab', 'KeyT', 'KeyN']);
 const CAMERA_BOOKMARK_CODES = Object.freeze(['F1', 'F2', 'F3', 'F4']);
+
+function isTextInputElement(el: unknown): boolean {
+  if (!el || typeof el !== 'object') return false;
+  const node = el as { id?: string; tagName?: string; type?: string; isContentEditable?: boolean };
+  if (node.id === 'hud-chat-input') return true;
+  if (node.isContentEditable) return true;
+  const tag = typeof node.tagName === 'string' ? node.tagName.toUpperCase() : '';
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const t = typeof node.type === 'string' ? node.type.toLowerCase() : 'text';
+    return !['button', 'checkbox', 'radio', 'range', 'file', 'submit', 'reset', 'image'].includes(t);
+  }
+  return false;
+}
 
 function isWorkerUnit(u: InputUnitLike | null | undefined): boolean {
   if (!u) return false;
@@ -305,7 +319,7 @@ export class InputController {
   onCursorChange: ((cursor: VirtualCursorState) => void) | null;
   nativeRtsControls: boolean;
   keysDown: Set<string>;
-  edgeScrollEnabled: boolean;
+  private _edgeScrollEnabled: boolean;
   panSpeedMult: number;
   pointerClientX: number;
   pointerClientY: number;
@@ -387,7 +401,7 @@ export class InputController {
 
     this.nativeRtsControls = nativeRtsControls !== undefined ? Boolean(nativeRtsControls) : true;
     this.keysDown = new Set();
-    this.edgeScrollEnabled = false;
+    this._edgeScrollEnabled = false;
     this.panSpeedMult = 1.0;
     this.pointerClientX = 0;
     this.pointerClientY = 0;
@@ -460,20 +474,93 @@ export class InputController {
     return typeof this.dispatchCommand === 'function' ? Boolean(this.dispatchCommand(cmd, payload)) : false;
   }
 
+  get edgeScrollEnabled(): boolean {
+    return this._edgeScrollEnabled;
+  }
+
+  set edgeScrollEnabled(enabled: boolean) {
+    const next = Boolean(enabled);
+    this._edgeScrollEnabled = next;
+    if (!next && this.isPointerLocked()) {
+      this.releasePointerLock();
+    }
+  }
+
+  setEdgeScrollEnabled(enabled: boolean): void {
+    this.edgeScrollEnabled = enabled;
+  }
+
+  _getCanvasRect(): { left: number; top: number; width: number; height: number } {
+    const rect = typeof this.canvas?.getBoundingClientRect === 'function' ? this.canvas.getBoundingClientRect() : null;
+    return {
+      left: rect && Number.isFinite(rect.left) ? rect.left : 0,
+      top: rect && Number.isFinite(rect.top) ? rect.top : 0,
+      width: rect && Number.isFinite(rect.width) && rect.width > 0 ? rect.width : this.canvas?.clientWidth || 1,
+      height: rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : this.canvas?.clientHeight || 1,
+    };
+  }
+
+  _isHudOrModalAtVirtualCursor(): boolean {
+    if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return false;
+    const rect = this._getCanvasRect();
+    const vx = rect.left + this.pointerClientX;
+    const vy = rect.top + this.pointerClientY;
+    const el = document.elementFromPoint(vx, vy);
+    if (!el) return false;
+    if (el === this.canvas || el.id === 'ui-overlay' || el.id === 'virtual-cursor-overlay') return false;
+    if (typeof el.closest === 'function' && el.closest('#virtual-cursor-overlay')) return false;
+    return true;
+  }
+
+  _isHoveringHarvestTarget(): boolean {
+    const sim = this.getSim();
+    if (!sim) return false;
+    const selected = this._getSelectedFriendlyUnits(sim);
+    if (selected.length === 0) return false;
+
+    const hasHarvester = selected.some((u) => u.type === 'harvester');
+    const hasSalvager = selected.some(
+      (u) =>
+        u.type === 'salvager' ||
+        Boolean(u.isSalvager) ||
+        Boolean((UNITS as Record<string, UnitDef>)[u.type]?.isSalvager)
+    );
+    if (!hasHarvester && !hasSalvager) return false;
+
+    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
+    if (hasHarvester && world && this._findCrystalNearWorld(sim, world.wx, world.wz)) {
+      return true;
+    }
+    if (hasSalvager) {
+      if (this.uiState?.hoveredMapObject?.kind === 'scrap_field') {
+        return true;
+      }
+      if (world && Array.isArray(sim.scrapFields)) {
+        const hitField = sim.scrapFields.some(
+          (sf) => sf && (sf.amount ?? 0) > 0 && Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
+        );
+        if (hitField) return true;
+      }
+    }
+    return false;
+  }
+
   _getCursorMode(): CursorMode {
     if (this.uiState?.placement?.active) return 'place';
     const mode = this.uiState?.mode || 'normal';
     if (mode === 'attackMove' || this.uiState?.hoverPropId != null) return 'attack';
+    if (mode === 'normal' && this._isHoveringHarvestTarget()) return 'harvest';
     return mode;
   }
 
   _syncVirtualCursorState(): void {
     const mode = this._getCursorMode();
     const active = Boolean(this._pointerLocked && this.nativeRtsControls && !this.isModalOpen());
+    const rect = this._getCanvasRect();
     this.virtualCursor = {
       active,
-      x: this.pointerClientX,
-      y: this.pointerClientY,
+      x: rect.left + this.pointerClientX,
+      y: rect.top + this.pointerClientY,
       mode,
     };
     if (this.uiState) {
@@ -505,8 +592,12 @@ export class InputController {
     this._syncVirtualCursorState();
   }
 
+  _isTextInputFocused(): boolean {
+    return typeof document !== 'undefined' && isTextInputElement(document.activeElement);
+  }
+
   async acquireKeyboardLock(): Promise<boolean> {
-    if (!this.nativeRtsControls || this.isModalOpen()) return false;
+    if (!this.nativeRtsControls || this.isModalOpen() || this._isTextInputFocused()) return false;
     if (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement)) return false;
     const kb = typeof navigator !== 'undefined' ? navigator.keyboard : null;
     if (!kb || typeof kb.lock !== 'function') return false;
@@ -525,6 +616,7 @@ export class InputController {
       if (
         !this.nativeRtsControls ||
         this.isModalOpen() ||
+        this._isTextInputFocused() ||
         (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement))
       ) {
         this.releaseKeyboardLock();
@@ -551,7 +643,9 @@ export class InputController {
   }
 
   async requestConfinedPointer(): Promise<boolean> {
-    if (!this.nativeRtsControls || !this.edgeScrollEnabled || this.isModalOpen()) return false;
+    if (!this.nativeRtsControls || !this._edgeScrollEnabled || this.isModalOpen() || this._isTextInputFocused()) {
+      return false;
+    }
     if (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement)) return false;
     if (!this.canvas || typeof this.canvas.requestPointerLock !== 'function') return false;
     if (this.isPointerLocked()) return true;
@@ -601,12 +695,20 @@ export class InputController {
     if (
       !this.nativeRtsControls ||
       this.isModalOpen() ||
+      this._isTextInputFocused() ||
       (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement))
     ) {
       this.releaseLocks();
       return false;
     }
+    if (!this._edgeScrollEnabled && this.isPointerLocked()) {
+      this.releasePointerLock();
+    }
     return this.acquireKeyboardLock();
+  }
+
+  onModalClose(): Promise<boolean> {
+    return this.syncPlatformLocks();
   }
 
   resetInputState() {
@@ -692,9 +794,15 @@ export class InputController {
         this.pointerInside = true;
         this._updatePointerPos(e);
 
+        if (this.isPointerLocked() && this._isHudOrModalAtVirtualCursor()) {
+          this.releasePointerLock();
+          return;
+        }
+
         if (
           this.nativeRtsControls &&
           this.edgeScrollEnabled &&
+          !this._isTextInputFocused() &&
           typeof document !== 'undefined' &&
           document.fullscreenElement &&
           !this.isPointerLocked()
@@ -722,24 +830,36 @@ export class InputController {
     this.canvas.addEventListener(
       'pointermove',
       (e) => {
-        this._updatePointerPos(e);
         if (this.isModalOpen()) {
           this.pointerInside = false;
           this.releaseLocks();
           return;
         }
-        this.pointerInside = true;
-        if (this.isPointerLocked()) {
-          this._syncVirtualCursorState();
-        }
 
         if (this._midDragging) {
-          const dx = Number.isFinite(e.movementX) && this.isPointerLocked() ? e.movementX : e.clientX - this._midLastX;
-          const dy = Number.isFinite(e.movementY) && this.isPointerLocked() ? e.movementY : e.clientY - this._midLastY;
+          const locked = this.isPointerLocked();
+          if (!locked) {
+            this._updatePointerPos(e);
+          }
+          const dx = Number.isFinite(e.movementX) && locked ? e.movementX : e.clientX - this._midLastX;
+          const dy = Number.isFinite(e.movementY) && locked ? e.movementY : e.clientY - this._midLastY;
           this._midLastX = e.clientX;
           this._midLastY = e.clientY;
           this._panByScreenDelta(dx, dy);
           return;
+        }
+
+        this._updatePointerPos(e);
+        this.pointerInside = true;
+        if (this.isPointerLocked()) {
+          if (
+            !this.edgeScrollEnabled ||
+            (!this._leftDown && !this._wallPainting && this._isHudOrModalAtVirtualCursor())
+          ) {
+            this.releasePointerLock();
+          } else {
+            this._syncVirtualCursorState();
+          }
         }
 
         if (this._leftDown && !this.uiState.placement.active && this.uiState.mode === 'normal') {
@@ -885,6 +1005,13 @@ export class InputController {
       window.addEventListener('blur', handleBlurOrHide, opts);
       window.addEventListener('pagehide', handleBlurOrHide, opts);
       window.addEventListener(
+        'focus',
+        () => {
+          void this.syncPlatformLocks();
+        },
+        opts
+      );
+      window.addEventListener(
         'contextmenu',
         (e) => {
           if (!e.defaultPrevented) {
@@ -957,6 +1084,29 @@ export class InputController {
         () => {
           this._pointerLocked = false;
           this._syncVirtualCursorState();
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'focusin',
+        (e) => {
+          const target = e.target ?? document.activeElement;
+          if (isTextInputElement(target)) {
+            this.keysDown.clear();
+            this.releaseLocks();
+          }
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'focusout',
+        (e) => {
+          const nextTarget = (e as FocusEvent).relatedTarget;
+          if (!isTextInputElement(nextTarget) && !this.isModalOpen()) {
+            void this.syncPlatformLocks();
+          }
         },
         opts
       );
@@ -1776,6 +1926,8 @@ export class InputController {
       }
     }
 
+    const queue = Boolean(e.shiftKey);
+
     // 1. Check enemy unit or enemy building under cursor -> Attack (or Engineer Capture)
     const enemyUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY, (u) => isEnemy(u.team));
     const enemyBuilding = enemyUnit
@@ -1786,14 +1938,20 @@ export class InputController {
     if (enemy) {
       if (enemyBuilding && engIds.length > 0) {
         if (
-          !this._dispatch('attackTarget', { unitIds: engIds, targetId: enemyBuilding.id, engineerAction: 'capture' })
+          !this._dispatch('attackTarget', {
+            unitIds: engIds,
+            targetId: enemyBuilding.id,
+            engineerAction: 'capture',
+            queue,
+          })
         ) {
           if (typeof sim.issueEngineerAction === 'function') {
-            sim.issueEngineerAction(engIds, enemyBuilding.id);
+            sim.issueEngineerAction(engIds, enemyBuilding.id, { queue });
           } else {
             sim.issueMove?.(engIds, enemyBuilding.x, enemyBuilding.z, {
               targetId: enemyBuilding.id,
               engineerAction: 'capture',
+              queue,
             });
           }
         }
@@ -1805,13 +1963,13 @@ export class InputController {
         )
         .map((u) => u.id);
       if (combatIds.length > 0) {
-        if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: enemy.id })) {
-          sim.issueAttack?.(combatIds, enemy.id);
+        if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: enemy.id, queue })) {
+          sim.issueAttack?.(combatIds, enemy.id, { queue });
         }
       } else if (!enemyBuilding) {
         const fallbackIds = selectedUnits.map((u) => u.id);
-        if (!this._dispatch('attackTarget', { unitIds: fallbackIds, targetId: enemy.id })) {
-          sim.issueAttack?.(fallbackIds, enemy.id);
+        if (!this._dispatch('attackTarget', { unitIds: fallbackIds, targetId: enemy.id, queue })) {
+          sim.issueAttack?.(fallbackIds, enemy.id, { queue });
         }
       }
       this._pushMarker(enemy.x ?? enemy.wx ?? 0, enemy.z ?? enemy.wz ?? 0, 'attack');
@@ -1829,13 +1987,21 @@ export class InputController {
           b.team === playerTeam && b.hp < (b.maxHp || (BUILDINGS as Record<string, BuildingDef>)[b.type]?.hp || b.hp)
       );
       if (damagedAllyB) {
-        if (!this._dispatch('attackTarget', { unitIds: engIds, targetId: damagedAllyB.id, engineerAction: 'repair' })) {
+        if (
+          !this._dispatch('attackTarget', {
+            unitIds: engIds,
+            targetId: damagedAllyB.id,
+            engineerAction: 'repair',
+            queue,
+          })
+        ) {
           if (typeof sim.issueEngineerAction === 'function') {
-            sim.issueEngineerAction(engIds, damagedAllyB.id);
+            sim.issueEngineerAction(engIds, damagedAllyB.id, { queue });
           } else {
             sim.issueMove?.(engIds, damagedAllyB.x, damagedAllyB.z, {
               targetId: damagedAllyB.id,
               engineerAction: 'repair',
+              queue,
             });
           }
         }
@@ -1844,8 +2010,6 @@ export class InputController {
         return;
       }
     }
-
-    const queue = Boolean(e.shiftKey);
 
     // 2. Check friendly Refinery if Harvester is selected -> Return Cargo
     const harvIds = selectedUnits.filter((u) => u.type === 'harvester').map((u) => u.id);
@@ -1866,7 +2030,7 @@ export class InputController {
           })
         ) {
           if (typeof sim.issueReturnCargo === 'function') {
-            sim.issueReturnCargo(harvIds, friendlyRef.id);
+            sim.issueReturnCargo(harvIds, friendlyRef.id, { queue });
           } else {
             sim.issueMove?.(harvIds, friendlyRef.x, friendlyRef.z, {
               returnCargo: true,
@@ -1917,8 +2081,8 @@ export class InputController {
         if (garr.owner >= 0 && isEnemy(garr.owner)) {
           const combatIds = this._getSelectedCombatUnitIds(sim);
           if (combatIds.length > 0) {
-            if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: `garrison:${garr.id}` })) {
-              sim.issueAttack?.(combatIds, `garrison:${garr.id}`);
+            if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: `garrison:${garr.id}`, queue })) {
+              sim.issueAttack?.(combatIds, `garrison:${garr.id}`, { queue });
             }
             this._pushMarker(garr.x, garr.z, 'attack');
             this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
@@ -1972,8 +2136,8 @@ export class InputController {
       if (nt) {
         const combatIds = this._getSelectedCombatUnitIds(sim);
         if (combatIds.length > 0) {
-          if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: `neutral:${nt.id}` })) {
-            sim.issueAttack?.(combatIds, `neutral:${nt.id}`);
+          if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: `neutral:${nt.id}`, queue })) {
+            sim.issueAttack?.(combatIds, `neutral:${nt.id}`, { queue });
           }
           this._pushMarker(nt.x, nt.z, 'attack');
           this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
@@ -2271,15 +2435,22 @@ export class InputController {
       this.releaseLocks();
       return;
     }
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (isTextInputElement(e.target) || this._isTextInputFocused()) {
+      this.keysDown.clear();
+      this.releaseLocks();
+      return;
+    }
 
     const hasModifier = Boolean(e.metaKey || e.ctrlKey || e.altKey);
     if (this.nativeRtsControls) {
       const inFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
       if (
         e.code === 'Escape' ||
-        (inFullscreen && (e.code === 'Tab' || ((e.ctrlKey || e.metaKey) && (e.code === 'KeyW' || e.code === 'KeyR'))))
+        (inFullscreen &&
+          (e.code === 'Tab' ||
+            e.code === 'KeyT' ||
+            e.code === 'KeyN' ||
+            ((e.ctrlKey || e.metaKey) && (e.code === 'KeyW' || e.code === 'KeyR'))))
       ) {
         e.preventDefault?.();
       }
@@ -2668,7 +2839,7 @@ export class InputController {
   }
 
   update(dt: number): void {
-    if (this.isModalOpen() || (typeof document !== 'undefined' && document.hidden)) {
+    if (this.isModalOpen() || this._isTextInputFocused() || (typeof document !== 'undefined' && document.hidden)) {
       if (this._keyboardLocked || this.isPointerLocked()) {
         this.releaseLocks();
       }
@@ -2676,6 +2847,9 @@ export class InputController {
         this.resetInputState();
       }
       return;
+    }
+    if (!this.edgeScrollEnabled && this.isPointerLocked()) {
+      this.releasePointerLock();
     }
 
     let forward = 0;
@@ -2685,7 +2859,7 @@ export class InputController {
     if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) right += 1;
     if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) right -= 1;
 
-    if (this.edgeScrollEnabled && this.pointerInside) {
+    if (this.edgeScrollEnabled && this.pointerInside && !this._midDragging) {
       const margin = 18;
       const w = this.canvas.clientWidth || 1;
       const h = this.canvas.clientHeight || 1;

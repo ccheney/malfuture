@@ -109,6 +109,7 @@ export interface AudioTelemetry {
   activeVoices: number;
   maxGlobalVoices: number;
   voiceDucking: boolean;
+  inputDucking: boolean;
   voiceLevel: number;
 }
 
@@ -121,6 +122,10 @@ export interface AnnouncementEvent {
 
 export interface MusicEngineDuckTarget {
   setVoiceDucking?: (
+    active: boolean,
+    opts?: { factor?: number; attackSec?: number; releaseSec?: number; holdMs?: number; immediate?: boolean }
+  ) => void;
+  setInputDucking?: (
     active: boolean,
     opts?: { factor?: number; attackSec?: number; releaseSec?: number; holdMs?: number; immediate?: boolean }
   ) => void;
@@ -198,6 +203,13 @@ interface RouteGainOpts {
 
 interface ExtendedAudioContext extends AudioContext {
   renderCapacity?: number;
+  renderSizeHint?: string;
+}
+
+interface SynthVoiceExpiry {
+  key: string;
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 interface ExtendedPlaybackStats {
@@ -361,6 +373,8 @@ export const VOICE_CUES: readonly string[] = [
   'yard_under_attack',
   'yard_critical',
   'yard_lost',
+  'victory_signoff',
+  'defeat_signoff',
 ];
 
 export const VOICE_COOLDOWNS: Record<string, number> = {
@@ -386,11 +400,15 @@ export const VOICE_COOLDOWNS: Record<string, number> = {
   yard_under_attack: 10,
   yard_critical: 12,
   yard_lost: 15,
+  victory_signoff: 15,
+  defeat_signoff: 15,
   ...EXPANSION_VOICE_COOLDOWNS,
 };
 
 const VOICE_PRIORITY: Record<string, number> = {
   yard_lost: 5,
+  victory_signoff: 5,
+  defeat_signoff: 5,
   yard_critical: 5,
   under_attack: 4,
   yard_under_attack: 4,
@@ -564,7 +582,8 @@ export class AudioEngine {
   samples: Map<string, AudioBuffer[]>;
   private _samplesStarted: boolean;
   private _lastVariantIdx: Map<string, number>;
-  private _activeVoices: Map<string, Set<AudioBufferSourceNode>>;
+  private _activeVoices: Map<string, Set<object>>;
+  private _synthExpiries: Map<object, SynthVoiceExpiry>;
   private _blockedUntil: Map<string, number>;
   private _totalActiveVoices: number;
   maxGlobalVoices: number;
@@ -574,6 +593,11 @@ export class AudioEngine {
   private _lastUnderrunAtSec: number;
   private _audioStats: AudioStatsSnapshot;
   private _voiceDuckActive: boolean;
+  private _voiceDuckSfxFactor: number;
+  private _voiceDuckMusicFactor: number;
+  private _inputDuckActive: boolean;
+  private _inputDuckSfxFactor: number;
+  private _inputDuckMusicFactor: number;
   private _sfxDuckFactor: number;
   private _defeatMixActive: boolean;
   private _announcementListeners: Set<(payload: AnnouncementEvent) => void>;
@@ -618,6 +642,7 @@ export class AudioEngine {
     this._samplesStarted = false;
     this._lastVariantIdx = new Map();
     this._activeVoices = new Map();
+    this._synthExpiries = new Map();
     this._blockedUntil = new Map();
     this._totalActiveVoices = 0;
     this.maxGlobalVoices = 12;
@@ -638,8 +663,13 @@ export class AudioEngine {
       renderCapacity: null,
     };
 
-    // Automatic voice ducking state
+    // Automatic voice & PTT input ducking state
     this._voiceDuckActive = false;
+    this._voiceDuckSfxFactor = 1.0;
+    this._voiceDuckMusicFactor = 0.56;
+    this._inputDuckActive = false;
+    this._inputDuckSfxFactor = 1.0;
+    this._inputDuckMusicFactor = 0.28;
     this._sfxDuckFactor = 1.0;
     this._defeatMixActive = false;
     this._announcementListeners = new Set();
@@ -1009,9 +1039,11 @@ export class AudioEngine {
       } else {
         this._shedLevel = Math.min(2, this._shedLevel + 1);
       }
+      this._syncReverbMix();
     } else if (this._shedLevel > 0 && nowSec - this._lastUnderrunAtSec >= 10.0) {
       this._shedLevel = Math.max(0, this._shedLevel - 1);
       this._lastUnderrunAtSec = nowSec;
+      this._syncReverbMix();
     }
 
     return this._audioStats;
@@ -1047,6 +1079,7 @@ export class AudioEngine {
   }
 
   getAudioTelemetry(): AudioTelemetry {
+    this._pruneExpiredSynthVoices();
     this.pollPlaybackStats(false);
     let playbackStatsSupported = false;
     try {
@@ -1054,6 +1087,17 @@ export class AudioEngine {
     } catch {
       playbackStatsSupported = false;
     }
+    const renderQuantumSize =
+      typeof this.ctx?.renderQuantumSize === 'number' &&
+      Number.isFinite(this.ctx.renderQuantumSize) &&
+      this.ctx.renderQuantumSize > 0
+        ? this.ctx.renderQuantumSize
+        : null;
+    const renderSizeHintActive = Boolean(
+      this._renderSizeHintActive &&
+      renderQuantumSize !== null &&
+      (renderQuantumSize !== 128 || this.ctx?.renderSizeHint === 'hardware')
+    );
     return {
       supported: Boolean(this.ctx),
       state: this.ctx?.state || 'uninitialized',
@@ -1066,12 +1110,9 @@ export class AudioEngine {
         typeof this.ctx?.outputLatency === 'number' && Number.isFinite(this.ctx.outputLatency)
           ? Number((this.ctx.outputLatency * 1000).toFixed(2))
           : null,
-      renderSizeHintActive: Boolean(this._renderSizeHintActive),
-      renderSizeHint: this._renderSizeHintActive ? 'hardware' : 'default',
-      renderQuantumSize:
-        typeof this.ctx?.renderQuantumSize === 'number' && Number.isFinite(this.ctx.renderQuantumSize)
-          ? this.ctx.renderQuantumSize
-          : null,
+      renderSizeHintActive,
+      renderSizeHint: renderSizeHintActive ? 'hardware' : 'default',
+      renderQuantumSize,
       playbackStatsSupported,
       underrunCount: this._audioStats.underrunCount,
       fallbackDurationMs: Number((this._audioStats.fallbackDurationSec * 1000).toFixed(2)),
@@ -1083,22 +1124,32 @@ export class AudioEngine {
       activeVoices: this._totalActiveVoices,
       maxGlobalVoices: this.getEffectiveMaxGlobalVoices(),
       voiceDucking: this._voiceDuckActive,
+      inputDucking: this._inputDuckActive,
       voiceLevel: this.getVoiceLevel(),
     };
   }
 
-  setVoiceDucking(
-    active: boolean,
-    { sfxFactor = 0.708, musicFactor = 0.56, attackSec = 0.04, releaseSec = 0.25 }: AudioVoiceDuckOptions = {}
-  ): void {
-    const isActive = Boolean(active);
-    this._voiceDuckActive = isActive;
-    this._sfxDuckFactor = isActive ? clamp(sfxFactor, 0.2, 1.0) : 1.0;
+  private _syncReverbMix(): void {
+    if (!this.ctx || !this.reverbSend) return;
+    const target = this._shedLevel >= 2 ? 0 : this._shedLevel === 1 ? 0.1 : 0.24;
+    const now = this.ctx.currentTime || 0;
+    this.reverbSend.gain.cancelScheduledValues?.(now);
+    if (typeof this.reverbSend.gain.setTargetAtTime === 'function') {
+      this.reverbSend.gain.setTargetAtTime(target, now, 0.04);
+    } else {
+      this.reverbSend.gain.value = target;
+    }
+  }
 
+  private _applySfxDuckGain(tauSec: number): void {
+    this._sfxDuckFactor = Math.min(
+      this._voiceDuckActive ? this._voiceDuckSfxFactor : 1.0,
+      this._inputDuckActive ? this._inputDuckSfxFactor : 1.0
+    );
     if (this.ctx && this.sfxGain && !this._defeatMixActive) {
       const now = this.ctx.currentTime || 0;
       const target = this.muted ? 0 : this.volume * this._sfxDuckFactor;
-      const tau = Math.max(0.01, isActive ? attackSec : releaseSec);
+      const tau = Math.max(0.01, tauSec);
       this.sfxGain.gain.cancelScheduledValues?.(now);
       if (typeof this.sfxGain.gain.setTargetAtTime === 'function') {
         this.sfxGain.gain.setTargetAtTime(target, now, tau);
@@ -1106,12 +1157,72 @@ export class AudioEngine {
         this.sfxGain.gain.value = target;
       }
     }
+  }
 
-    this._musicEngine?.setVoiceDucking?.(isActive, {
-      factor: musicFactor,
-      attackSec,
-      releaseSec,
-    });
+  setVoiceDucking(
+    active: boolean,
+    { sfxFactor = 0.708, musicFactor = 0.56, attackSec = 0.04, releaseSec = 0.25 }: AudioVoiceDuckOptions = {}
+  ): void {
+    const isActive = Boolean(active);
+    if (!isActive && this._defeatMixActive) return;
+
+    this._voiceDuckActive = isActive;
+    this._voiceDuckSfxFactor = isActive ? clamp(sfxFactor, 0.2, 1.0) : 1.0;
+    this._voiceDuckMusicFactor = isActive ? clamp(musicFactor, 0.1, 1.0) : 1.0;
+    const tau = Math.max(0.01, isActive ? attackSec : releaseSec);
+    this._applySfxDuckGain(tau);
+
+    if (this._musicEngine?.setInputDucking || !this._inputDuckActive) {
+      this._musicEngine?.setVoiceDucking?.(isActive, {
+        factor: musicFactor,
+        attackSec,
+        releaseSec,
+      });
+    } else {
+      const combinedFactor = Math.min(this._voiceDuckMusicFactor, this._inputDuckMusicFactor);
+      this._musicEngine?.setVoiceDucking?.(true, {
+        factor: combinedFactor,
+        attackSec,
+        releaseSec,
+      });
+    }
+  }
+
+  /**
+   * Smoothly duck music and SFX while the player holds the push-to-talk mic.
+   */
+  setInputDucking(
+    active: boolean,
+    { sfxFactor = 0.35, musicFactor = 0.28, attackSec = 0.04, releaseSec = 0.2 }: AudioVoiceDuckOptions = {}
+  ): void {
+    const isActive = Boolean(active);
+    this._inputDuckActive = isActive;
+    this._inputDuckSfxFactor = isActive ? clamp(sfxFactor, 0.1, 1.0) : 1.0;
+    this._inputDuckMusicFactor = isActive ? clamp(musicFactor, 0.05, 1.0) : 1.0;
+
+    if (!isActive && this._defeatMixActive) return;
+
+    const tau = Math.max(0.01, isActive ? attackSec : releaseSec);
+    this._applySfxDuckGain(tau);
+
+    if (this._musicEngine?.setInputDucking) {
+      this._musicEngine.setInputDucking(isActive, {
+        factor: musicFactor,
+        attackSec,
+        releaseSec,
+      });
+    } else {
+      const anyDuck = this._voiceDuckActive || this._inputDuckActive;
+      const combinedFactor = Math.min(
+        this._voiceDuckActive ? this._voiceDuckMusicFactor : 1.0,
+        this._inputDuckActive ? this._inputDuckMusicFactor : 1.0
+      );
+      this._musicEngine?.setVoiceDucking?.(anyDuck, {
+        factor: combinedFactor,
+        attackSec,
+        releaseSec,
+      });
+    }
   }
 
   playStaticBurst(durationSec = 0.65, gain = 0.42): boolean {
@@ -1186,8 +1297,68 @@ export class AudioEngine {
     this._syncGains();
   }
 
+  private _pruneExpiredSynthVoices(): void {
+    if (this._synthExpiries.size === 0) return;
+    const now = this._nowSec();
+    for (const [token, info] of this._synthExpiries) {
+      if (now >= info.expiresAt) {
+        this._releaseSynthVoice(token);
+      }
+    }
+  }
+
+  private _releaseSynthVoice(token: object): void {
+    const info = this._synthExpiries.get(token);
+    if (!info) return;
+    this._synthExpiries.delete(token);
+    if (info.timer !== null) {
+      clearTimeout(info.timer);
+    }
+    const set = this._activeVoices.get(info.key);
+    if (set && set.delete(token)) {
+      this._totalActiveVoices = Math.max(0, this._totalActiveVoices - 1);
+    }
+    const postEndGapSec = SFX_MANIFEST[info.key]?.postEndGapSec;
+    if (postEndGapSec && postEndGapSec > 0 && this.ctx) {
+      this._blockedUntil.set(
+        info.key,
+        Math.max(this._blockedUntil.get(info.key) ?? 0, this.ctx.currentTime + postEndGapSec)
+      );
+    }
+  }
+
+  private _trackSynthVoice(key: string, durationSec: number): void {
+    const dur = Math.max(0.03, durationSec);
+    const token = {};
+    let activeSet = this._activeVoices.get(key);
+    if (!activeSet) {
+      activeSet = new Set();
+      this._activeVoices.set(key, activeSet);
+    }
+    activeSet.add(token);
+    this._totalActiveVoices += 1;
+    const expiresAt = this._nowSec() + dur;
+    const timer =
+      typeof setTimeout === 'function'
+        ? setTimeout(
+            () => {
+              this._releaseSynthVoice(token);
+            },
+            Math.ceil(dur * 1000) + 15
+          )
+        : null;
+    this._synthExpiries.set(token, { key, expiresAt, timer });
+  }
+
+  private _reserveSynthVoice(key: string, durationSec: number, ignoreGlobalCap = false): boolean {
+    if (!this._canPlayVoice(key, ignoreGlobalCap)) return false;
+    this._trackSynthVoice(key, durationSec);
+    return true;
+  }
+
   private _canPlayVoice(key: string, ignoreGlobalCap = false): boolean {
     if (!this.ctx) return false;
+    this._pruneExpiredSynthVoices();
     const isCritical = ignoreGlobalCap || PRESERVED_CRITICAL_CUES.has(key);
     const effectiveCap = this.getEffectiveMaxGlobalVoices();
     if (!isCritical && this._totalActiveVoices >= effectiveCap) return false;
@@ -1367,7 +1538,7 @@ export class AudioEngine {
           ? maxDist * 0.8
           : maxDist;
 
-    if (horizDist > effectiveMaxDist && (minGain <= 0 || (nonCritical && this._shedLevel >= 2))) {
+    if (horizDist > effectiveMaxDist && (minGain <= 0 || (nonCritical && this._shedLevel >= 1))) {
       return { gain: 0, pan: 0, airFreq: 1600, audible: false, dist: horizDist };
     }
 
@@ -1529,7 +1700,7 @@ export class AudioEngine {
     } else if (this.sfxGain) {
       tail.connect(this.sfxGain);
     }
-    if (reverb > 0 && this.reverbSend) {
+    if (reverb > 0 && this.reverbSend && this._shedLevel < 2) {
       const send = ctx.createGain();
       send.gain.value = reverb;
       tail.connect(send);
@@ -2148,11 +2319,18 @@ export class AudioEngine {
   private _drainVoiceQueue(): void {
     if (this._voicePlaying || this._voiceQueue.length === 0) return;
     if (!this.ctx || this.ctx.state !== 'running') {
+      if (this._voiceDuckActive && !this._defeatMixActive) {
+        this.setVoiceDucking(false);
+      }
       if (this.ctx && this.ctx.state === 'suspended') {
         this.ctx
           .resume()
           .then(() => this._drainVoiceQueue())
-          .catch(() => {});
+          .catch(() => {
+            if (this._voiceDuckActive && !this._defeatMixActive) {
+              this.setVoiceDucking(false);
+            }
+          });
       }
       return;
     }
@@ -2166,9 +2344,12 @@ export class AudioEngine {
       if (this._activeAnnouncement !== next) return;
       this._activeAnnouncement = null;
       this._voicePlaying = false;
-      if (this._voiceQueue.length > 0) {
+      if (this._voiceQueue.length > 0 && !this.muted) {
+        if ((!this.ctx || this.ctx.state !== 'running') && this._voiceDuckActive && !this._defeatMixActive) {
+          this.setVoiceDucking(false);
+        }
         setTimeout(() => this._drainVoiceQueue(), 180);
-      } else {
+      } else if (!this._defeatMixActive) {
         this.setVoiceDucking(false);
       }
     };
@@ -2247,7 +2428,9 @@ export class AudioEngine {
   playClick(faction = this.localFaction): void {
     if (!this._ready('click', 0.03)) return;
     const fac = normalizeFaction(faction, this.localFaction);
-    if (this._playSample('click', { airFreq: 14500, faction: fac, ignoreGlobalCap: true }) !== 'missing') return;
+    const res = this._playSample('click', { airFreq: 14500, faction: fac, ignoreGlobalCap: true });
+    if (res !== 'missing') return;
+    if (!this._reserveSynthVoice('click', 0.03, true)) return;
     const pm = this._factionPitch(fac);
     this._playFilteredNoise('bandpass', 1650 * pm, 1250 * pm, 1.1, 0.012, 0.06, 0, { warm: true, faction: fac });
     this._playTone('sine', 280 * pm, 125 * pm, 0.018, 0.09, 0, { faction: fac });
@@ -2257,6 +2440,8 @@ export class AudioEngine {
     if (!this._ready('select', 0.05)) return;
     const fac = normalizeFaction(faction, this.localFaction);
     const res = this._playSample('select', { airFreq: 14500, faction: fac, ignoreGlobalCap: true });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice('select', 0.06, true)) return;
     this._playFactionAccent('select', fac);
     if (res !== 'missing') return;
     const pm = this._factionPitch(fac);
@@ -2270,6 +2455,8 @@ export class AudioEngine {
     const fac = normalizeFaction(faction, this.localFaction);
     const key = kind === 'attack' ? 'order_attack' : 'order_move';
     const res = this._playSample(key, { airFreq: 14500, faction: fac, ignoreGlobalCap: true });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice(key, 0.1, true)) return;
     this._playFactionAccent('ui', fac);
     if (res !== 'missing') return;
     const pm = this._factionPitch(fac);
@@ -2292,6 +2479,7 @@ export class AudioEngine {
       'missing'
     )
       return;
+    if (!this._reserveSynthVoice('select', 0.28, true)) return;
     const pm = this._factionPitch(fac);
     this._playTone('sine', 110 * pm, 52 * pm, 0.14, 0.16, 0, { drive: true, faction: fac });
     this._playTone('triangle', 330 * pm, 330 * pm, 0.18, 0.09, 0.01, { filterFreq: 1400, reverb: 0.35, faction: fac });
@@ -2324,6 +2512,8 @@ export class AudioEngine {
       faction,
       ignoreGlobalCap: true,
     });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice('build_start', 0.12, true)) return;
     this._playFactionAccent('build', faction, sp);
     if (res !== 'missing') return;
     const pm = this._factionPitch(faction);
@@ -2361,6 +2551,8 @@ export class AudioEngine {
       faction,
       ignoreGlobalCap: true,
     });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice('build_complete', 0.48, true)) return;
     this._playFactionAccent('build', faction, sp);
     if (res !== 'missing') return;
     const pm = this._factionPitch(faction);
@@ -2414,6 +2606,8 @@ export class AudioEngine {
       faction,
       ignoreGlobalCap: true,
     });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice('promote', 0.25, true)) return;
     this._playFactionAccent('build', faction, sp);
     if (res !== 'missing') return;
     const pm = this._factionPitch(faction);
@@ -2441,6 +2635,8 @@ export class AudioEngine {
       faction: fac,
       ignoreGlobalCap: true,
     });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice('research_complete', 0.45, true)) return;
     this._playFactionAccent('build', fac);
     if (res !== 'missing') return;
     const pm = this._factionPitch(fac);
@@ -2458,6 +2654,7 @@ export class AudioEngine {
     const fac = normalizeFaction(faction, this.localFaction);
     if (this._playSample('promote', { airFreq: 14500, reverb: 0.2, faction: fac, ignoreGlobalCap: true }) !== 'missing')
       return;
+    if (!this._reserveSynthVoice('promote', 0.38, true)) return;
     const pm = this._factionPitch(fac);
     this._playTone('sine', 98 * pm, 49 * pm, 0.14, 0.16, 0, { drive: true, faction: fac });
     this._playTone('triangle', 261.63 * pm, 261.63 * pm, 0.18, 0.1, 0.02, {
@@ -2481,6 +2678,7 @@ export class AudioEngine {
       'missing'
     )
       return;
+    if (!this._reserveSynthVoice('recon_sweep', 0.4, true)) return;
     const pm = this._factionPitch(fac);
     this._playTone('sine', 520 * pm, 515 * pm, 0.38, 0.1, 0.02, { attack: 0.015, reverb: 0.5, faction: fac });
     this._playFilteredNoise('bandpass', 900 * pm, 1600 * pm, 1.4, 0.28, 0.055, 0, {
@@ -2516,7 +2714,7 @@ export class AudioEngine {
     const g = sp.gain;
 
     // Catalyst Strike / Orbital / Superweapon discharge
-    this._playSample('crystal_detonate', {
+    const res = this._playSample('crystal_detonate', {
       gain: 0.9 * g,
       pan: sp.pan,
       airFreq: sp.airFreq,
@@ -2525,6 +2723,8 @@ export class AudioEngine {
       faction: fac,
       ignoreGlobalCap: true,
     });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice('crystal_detonate', 0.65, true)) return;
     this._playTone('sine', 160 * pm, 24, 0.65, 0.26 * g, 0, {
       drive: true,
       reverb: 0.45,
@@ -2549,6 +2749,7 @@ export class AudioEngine {
 
     const res = this._playSample('harvest', { gain: sp.gain, pan: sp.pan, airFreq: sp.airFreq, faction });
     if (res !== 'missing') return;
+    if (!this._reserveSynthVoice('harvest', 0.14, false)) return;
 
     const jit = 0.88 + Math.random() * 0.24;
     const g = sp.gain;
@@ -2574,6 +2775,7 @@ export class AudioEngine {
 
     const res = this._playSample('unload', { gain: sp.gain, pan: sp.pan, airFreq: sp.airFreq, faction });
     if (res !== 'missing') return;
+    if (!this._reserveSynthVoice('unload', 0.36, false)) return;
 
     const g = sp.gain;
     this._playFilteredNoise('lowpass', 520, 150, 0.9, 0.36, 0.11 * g, 0, {
@@ -2635,6 +2837,8 @@ export class AudioEngine {
       reverb: isHeavy ? 0.16 : 0.05,
       faction: fac,
     });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice(sampleKey, isHeavy ? 0.3 : 0.18, false)) return;
     if (fac) {
       this._playFactionAccent('weapon', fac, { ...sp, gain: sp.gain * 0.75 });
     }
@@ -2772,6 +2976,7 @@ export class AudioEngine {
       faction: fac,
     });
     if (res !== 'missing') return;
+    if (!this._reserveSynthVoice('emp_shockwave', big ? 0.45 : 0.28, false)) return;
 
     const pm = fac ? this._factionPitch(fac) : 1.0;
     const g = sp.gain;
@@ -2841,13 +3046,16 @@ export class AudioEngine {
     if (!sp.audible) return;
     if (!this._ready(big ? 'explosionBig' : 'explosionSmall', 0.055)) return;
 
-    const res = this._playSample(big ? 'explosion_big' : 'explosion_small', {
+    const expKey = big ? 'explosion_big' : 'explosion_small';
+    const res = this._playSample(expKey, {
       gain: sp.gain,
       pan: sp.pan,
       airFreq: sp.airFreq,
       reverb: big ? 0.25 : 0.14,
       faction: fac,
     });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice(expKey, big ? 0.72 : 0.38, false)) return;
     if (fac) {
       this._playFactionAccent('explosion', fac, { ...sp, gain: sp.gain * (big ? 0.85 : 0.55) });
     }
@@ -2892,6 +3100,7 @@ export class AudioEngine {
       faction: fac,
     });
     if (res !== 'missing') return;
+    if (!this._reserveSynthVoice('crystal_detonate', 0.56, false)) return;
 
     const g = sp.gain;
     const pan = sp.pan;
@@ -2912,9 +3121,10 @@ export class AudioEngine {
 
   playDroneLaunch(a?: number | string, b?: number, c?: string | number): void {
     const { faction, x, z } = this._parseFactionSpatialArgs(a, b, c);
-    const sp = this._spatialParams(x, z, { maxDist: 72, minGain: 0.04, panScale: 0.68 });
+    const sp = this._spatialParams(x, z, { maxDist: 72, minGain: 0.04, panScale: 0.68, nonCritical: true });
     if (!sp.audible) return;
     if (!this._ready(`droneLaunch_${faction}`, 0.14)) return;
+    if (!this._reserveSynthVoice('drone_launch', 0.22, false)) return;
 
     const g = sp.gain;
     const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction };
@@ -2937,9 +3147,10 @@ export class AudioEngine {
 
   playDroneReturn(a?: number | string, b?: number, c?: string | number): void {
     const { faction, x, z } = this._parseFactionSpatialArgs(a, b, c);
-    const sp = this._spatialParams(x, z, { maxDist: 64, minGain: 0.0, panScale: 0.65 });
+    const sp = this._spatialParams(x, z, { maxDist: 64, minGain: 0.0, panScale: 0.65, nonCritical: true });
     if (!sp.audible) return;
     if (!this._ready(`droneReturn_${faction}`, 0.16)) return;
+    if (!this._reserveSynthVoice('drone_return', 0.16, false)) return;
 
     const g = sp.gain;
     const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction };
@@ -2966,7 +3177,7 @@ export class AudioEngine {
     const g = sp.gain;
     const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction };
     // Deep structural steel groan + cascading rubble crash
-    this._playSample('explosion_big', {
+    const res = this._playSample('explosion_big', {
       gain: 0.65 * g,
       pan: sp.pan,
       airFreq: sp.airFreq,
@@ -2974,6 +3185,8 @@ export class AudioEngine {
       reverb: 0.34,
       faction,
     });
+    if (res === 'blocked') return;
+    if (res === 'missing' && !this._reserveSynthVoice('explosion_big', 0.82, false)) return;
     this._playTone('sine', 74, 19, 0.78, 0.26 * g, 0, { ...opts, drive: true, reverb: 0.35 });
     this._playFilteredNoise('lowpass', 580, 95, 0.85, 0.82, 0.24 * g, 0.02, {
       ...opts,
@@ -2987,9 +3200,10 @@ export class AudioEngine {
 
   playCraterImpact(x?: number, z?: number, size = 1.0, faction: string | null = null): void {
     const scale = clamp(Number(size) || 1.0, 0.6, 2.5);
-    const sp = this._spatialParams(x, z, { maxDist: 96, minGain: 0.08, panScale: 0.7 });
+    const sp = this._spatialParams(x, z, { maxDist: 96, minGain: 0.08, panScale: 0.7, nonCritical: true });
     if (!sp.audible) return;
     if (!this._ready('craterImpact', 0.1)) return;
+    if (!this._reserveSynthVoice('crater_impact', 0.42, false)) return;
 
     const g = sp.gain * clamp(0.75 + scale * 0.22, 0.75, 1.25);
     const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction };
@@ -3013,6 +3227,8 @@ export class AudioEngine {
     const fac = normalizeFaction(faction, this.localFaction);
     const minInt = k === 'jump' || k === 'lock' ? 0.12 : 0.65;
     if (!this._ready(`radarPing_${k}`, minInt)) return;
+    const criticalPing = k === 'jump' || k === 'lock' || k === 'superweapon';
+    if (!this._reserveSynthVoice(`radar_ping_${k}`, 0.25, criticalPing)) return;
 
     const pm = this._factionPitch(fac);
     const opts: RouteGainOpts = { reverb: 0.26, faction: fac };
@@ -3057,23 +3273,42 @@ export class AudioEngine {
     if (!cue || typeof cue !== 'string') return false;
     if (!this._ready(`exp_${cue}`, 0.12)) return false;
     if (this.muted || this.volume <= 0.005 || this.masterVolume <= 0.005) return false;
+    const isNonCritical = NON_CRITICAL_RAPID_CUES.has(cue);
     let pan = 0;
     let airFreq = 14500;
     let finalGain = gain;
     if (typeof wx === 'number' && typeof wz === 'number' && Number.isFinite(wx) && Number.isFinite(wz)) {
-      const sp = this._spatialParams(wx, wz, { maxDist: 120, minGain: 0.12, panScale: 0.72 });
+      const sp = this._spatialParams(wx, wz, {
+        maxDist: 120,
+        minGain: isNonCritical ? 0 : 0.12,
+        panScale: 0.72,
+        nonCritical: isNonCritical,
+      });
       if (!sp.audible) return false;
       pan = sp.pan;
       airFreq = sp.airFreq;
       finalGain *= sp.gain;
     }
-    const res = this._playSample(cue, { gain: finalGain, pan, airFreq, faction, ignoreGlobalCap: true });
-    if (res !== 'missing') return true;
+    const res = this._playSample(cue, { gain: finalGain, pan, airFreq, faction });
+    if (res === 'played') return true;
+    if (res === 'blocked') return false;
     if (!this.ctx || !this.sfxGain) return false;
-    return Boolean(
-      playExpansionSynthFallback(this.ctx, this.sfxGain, cue, finalGain) ||
-      playWave2SynthFallback(this.ctx, this.sfxGain, cue, finalGain)
+    if (!this._canPlayVoice(cue, false)) return false;
+    const synthBus = this.ctx.createGain();
+    synthBus.gain.value = 1;
+    this._routeGain(synthBus, { pan, airFreq, faction });
+    const played = Boolean(
+      playExpansionSynthFallback(this.ctx, synthBus, cue, finalGain) ||
+      playWave2SynthFallback(this.ctx, synthBus, cue, finalGain)
     );
+    if (!played) {
+      try {
+        synthBus.disconnect();
+      } catch {}
+      return false;
+    }
+    this._trackSynthVoice(cue, 0.35);
+    return true;
   }
 
   playWave2Sfx(cue: string, opts: ExpansionSfxOptions = {}): boolean {
@@ -3085,6 +3320,7 @@ export class AudioEngine {
     const fac = normalizeFaction(faction, this.localFaction);
     if (this._playSample('alert', { airFreq: 14500, reverb: 0.15, faction: fac, ignoreGlobalCap: true }) !== 'missing')
       return;
+    if (!this._reserveSynthVoice('alert', 0.25, true)) return;
     const pm = this._factionPitch(fac);
     this._playTone('sine', 587.33 * pm, 587.33 * pm, 0.09, 0.085, 0, { filterFreq: 1350, reverb: 0.3, faction: fac });
     this._playTone('sine', 440.0 * pm, 440.0 * pm, 0.14, 0.085, 0.11, { filterFreq: 1350, reverb: 0.35, faction: fac });

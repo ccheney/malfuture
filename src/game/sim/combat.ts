@@ -6,6 +6,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } fr
 import { REPAIR_CONFIG, BUILDINGS, VETERANCY } from '../config.js';
 import type { WeaponDef } from '../types.js';
 import type { SimTarget, SimUnitState, Simulation } from '../simulation.js';
+import type { ExtendedWaypoint } from './commands.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
 function attackerFallbackPos(sim: Simulation, team: number): { x: number; z: number } {
@@ -235,8 +236,115 @@ export const combatMethods = {
   },
 
   _advanceWaypointOrPatrol(this: Simulation, u: SimUnitState): boolean {
-    if (u.waypoints && u.waypoints.length > 0) {
-      const nextWp = u.waypoints.shift()!;
+    while (u.waypoints && u.waypoints.length > 0) {
+      const nextWp = u.waypoints.shift() as ExtendedWaypoint;
+      const kind = nextWp.kind || 'move';
+
+      if (kind === 'attack') {
+        const target = nextWp.targetId != null ? this.findEntityById(nextWp.targetId) : null;
+        if (!target || target.hp <= 0) {
+          continue;
+        }
+        if (u.isEngineer && target.kind === 'building') {
+          u.engineerTargetId = target.id as number;
+          u.attackTargetId = null;
+          u.attackPropId = null;
+          u.attackMove = false;
+          u.moveGoal = { x: target.x, z: target.z };
+          u.path = this._computePathForUnit(u, target.x, target.z);
+          u.state = 'ENGINEER_ACTION';
+          u.stuckTimer = 0;
+          return true;
+        }
+        if (!u.weapon || (target.flying && !u.weapon.canHitAir)) {
+          continue;
+        }
+        u.engineerTargetId = null;
+        u.attackPropId = null;
+        u.attackTargetId = target.id;
+        u.attackMove = false;
+        u.moveGoal = { x: target.x, z: target.z };
+        u.path = this._computePathForUnit(u, target.x, target.z);
+        u.state = 'ATTACKING';
+        u.stuckTimer = 0;
+        return true;
+      }
+
+      if (kind === 'harvest' && u.type === 'harvester') {
+        const tx = nextWp.tx;
+        const tz = nextWp.tz;
+        if (typeof tx === 'number' && typeof tz === 'number' && this._isHarvestableCrystalTile(tx, tz)) {
+          u.targetCrystal = { tx, tz };
+          const w = this.map.tileToWorld(tx, tz);
+          u.moveGoal = { x: w.x, z: w.z };
+          u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
+          u.state = HARV_STATE.MOVE_TO_CRYSTAL;
+          u.stuckTimer = 0;
+          return true;
+        }
+        if (typeof tx === 'number' && typeof tz === 'number') {
+          const w = this.map.tileToWorld(tx, tz);
+          u.moveGoal = { x: w.x, z: w.z };
+          u.path = this._computePathForUnit(u, w.x, w.z);
+          u.state = HARV_STATE.SEEK_CRYSTAL;
+          u.stuckTimer = 0;
+          return true;
+        }
+        continue;
+      }
+
+      if (kind === 'salvage' && (u.type === 'salvager' || u.isSalvager)) {
+        const fieldId = nextWp.scrapFieldId;
+        const field =
+          fieldId != null ? (this.scrapFields || []).find((sf) => sf && sf.id === fieldId && sf.amount > 0) : null;
+        if (field) {
+          u.targetScrapId = field.id;
+          u.moveGoal = { x: field.x, z: field.z };
+          u.path = this._computePathForUnit(u, field.x, field.z);
+          u.state = SALVAGER_STATE.MOVE_TO_SCRAP;
+          u.stuckTimer = 0;
+          return true;
+        }
+        u.targetScrapId = null;
+        u.state = SALVAGER_STATE.SEEK_SCRAP;
+        u.stuckTimer = 0;
+        return true;
+      }
+
+      if (kind === 'returnCargo') {
+        if (u.type === 'salvager' || u.isSalvager) {
+          const drop =
+            nextWp.refineryId != null
+              ? this.buildings.find(
+                  (b) =>
+                    b.id === nextWp.refineryId &&
+                    b.hp > 0 &&
+                    b.team === u.team &&
+                    (b.type === 'extractor' || b.type === 'yard')
+                )
+              : null;
+          u.targetSmelterId = drop ? drop.id : null;
+          u.state = SALVAGER_STATE.RETURN_SMELTER;
+          u.path = [];
+          u.stuckTimer = 0;
+          return true;
+        }
+        if (u.type === 'harvester') {
+          const ref =
+            nextWp.refineryId != null
+              ? this.buildings.find(
+                  (b) => b.id === nextWp.refineryId && b.hp > 0 && b.team === u.team && b.type === 'refinery'
+                )
+              : null;
+          u.targetRefineryId = ref ? ref.id : null;
+          u.state = HARV_STATE.RETURN_REFINERY;
+          u.path = [];
+          u.stuckTimer = 0;
+          return true;
+        }
+        continue;
+      }
+
       u.moveGoal = { x: nextWp.x, z: nextWp.z };
       u.attackMove = !!nextWp.attackMove;
       u.path = this._computePathForUnit(u, nextWp.x, nextWp.z);
@@ -266,7 +374,8 @@ export const combatMethods = {
       const target = this.buildings.find((b) => b.id === u.engineerTargetId && b.hp > 0);
       if (!target) {
         u.engineerTargetId = null;
-        u.state = 'IDLE';
+        u.path = [];
+        this._advanceWaypointOrPatrol(u);
         return;
       }
 
@@ -312,13 +421,15 @@ export const combatMethods = {
           }
         } else {
           u.engineerTargetId = null;
-          u.state = 'IDLE';
+          u.path = [];
+          this._advanceWaypointOrPatrol(u);
         }
       } else {
         const stolenRelics = this.relics?.infiltrateSocket?.(u, target);
         if (stolenRelics && stolenRelics.length > 0) {
           u.engineerTargetId = null;
-          u.state = 'IDLE';
+          u.path = [];
+          this._advanceWaypointOrPatrol(u);
           return;
         }
         // Enemy building: CAPTURE!
@@ -388,8 +499,8 @@ export const combatMethods = {
       const prop = u.attackPropId != null ? this._propById.get(u.attackPropId) : null;
       if (!prop || prop.state !== 'intact') {
         u.attackPropId = null;
-        u.state = 'IDLE';
         u.path = [];
+        this._advanceWaypointOrPatrol(u);
         return;
       }
       const dist = Math.hypot(prop.x - u.x, prop.z - u.z);
@@ -480,7 +591,6 @@ export const combatMethods = {
         // 'hold' never chases out of weapon range
         u.attackTargetId = null;
         target = null;
-        if (u.state === 'ATTACKING') u.state = 'IDLE';
       } else if (stance === 'guard' && u.guardAnchor && dist > effectiveRange && u.state !== 'ATTACKING') {
         const anchorDist = Math.hypot(target.x - u.guardAnchor.x, target.z - u.guardAnchor.z);
         if (anchorDist > effWeaponRange * 1.4 + targetRadius) {
@@ -530,6 +640,12 @@ export const combatMethods = {
       return;
     }
 
+    if (u.state === 'ATTACKING') {
+      if (this._advanceWaypointOrPatrol(u)) {
+        return;
+      }
+    }
+
     // 7. Guard stance returns to anchor after chasing
     if (stance === 'guard' && u.guardAnchor) {
       const dHome = Math.hypot(u.guardAnchor.x - u.x, u.guardAnchor.z - u.z);
@@ -540,10 +656,6 @@ export const combatMethods = {
         this._followPath(u, dt);
         return;
       }
-    }
-
-    if (u.state === 'ATTACKING') {
-      u.state = 'IDLE';
     }
 
     // IDLE
