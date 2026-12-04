@@ -34,10 +34,10 @@ import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
 import { assertAllFinite } from './helpers.js';
 
-// 30 (Test #32). 57-Track OST Catalog & Audio Asset Integrity
-test('57-track OST catalog (34 ambient incl. 23+ beatless + 20 battle + 3 cataclysm), all 5 factions & 21 maps mapped, and all 57 MP3 files exist on disk', () => {
+// 30 (Test #32). 67-Track OST Catalog & Audio Asset Integrity
+test('67-track OST catalog (44 ambient incl. 23+ beatless + 20 battle + 3 cataclysm), all 5 factions & 21 maps mapped, and all 67 MP3 files exist on disk', () => {
   const tracks = Object.values(SOUNDTRACK_CATALOG.tracks);
-  assert.equal(tracks.length, 57, `Expected 57 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
+  assert.equal(tracks.length, 67, `Expected 67 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
 
   let ambient = 0;
   let battle = 0;
@@ -59,10 +59,29 @@ test('57-track OST catalog (34 ambient incl. 23+ beatless + 20 battle + 3 catacl
     assert.ok(stat.size > 1_000_000, `MP3 file ${rel} must be > 1 MB (got ${stat.size} bytes)`);
   }
 
-  assert.equal(ambient, 34, `Expected 34 ambient tracks, got ${ambient}`);
+  assert.equal(ambient, 44, `Expected 44 ambient tracks, got ${ambient}`);
   assert.equal(battle, 20, `Expected 20 battle tracks, got ${battle}`);
   assert.equal(cataclysm, 3, `Expected 3 cataclysm tracks, got ${cataclysm}`);
   assert.ok(beatless >= 23, `Expected >= 23 pure beatless ambient tracks, got ${beatless}`);
+
+  const newAmbientIds = [
+    'monolith-pulse',
+    'sodium-rain',
+    'verdigris-transit',
+    'meridian-drift',
+    'cobalt-conduit',
+    'citadel-vespers',
+    'rustwind-relay',
+    'bioluminescent-tide',
+    'overpass-lullaby',
+    'halcyon-foundry',
+  ];
+  for (const id of newAmbientIds) {
+    const tr = SOUNDTRACK_CATALOG.tracks[id];
+    assert.ok(tr, `Missing new rhythmic ambient track ${id}`);
+    assert.equal(tr.mood, 'ambient', `New track ${id} must have mood='ambient'`);
+    assert.ok(!tr.beatless, `New rhythmic ambient track ${id} must not set beatless=true`);
+  }
 
   const combatIds = [
     'voltage-riot',
@@ -691,7 +710,7 @@ test('Wave 2 Factions (aurelia, rustborn), models (135 blds / 85 units / 8 featu
   }
 });
 
-// 85. MusicEngine 34-track Calm-Only Jukebox, Shuffled Playthroughs & Battle-Only Combat Pool
+// 85. MusicEngine 44-track Calm-Only Jukebox, Shuffled Playthroughs & Battle-Only Combat Pool
 test('MusicEngine restricts jukebox & idle shuffle to calm ambient tracks and reserves battle tracks for combat', () => {
   const prevAudio = globalThis.Audio;
   class MockAudio {
@@ -729,8 +748,8 @@ test('MusicEngine restricts jukebox & idle shuffle to calm ambient tracks and re
     const catalog = eng.getCatalog();
     assert.equal(
       catalog.length,
-      34,
-      `getCatalog() must expose strictly the 34 calm ambient tracks (got ${catalog.length})`
+      44,
+      `getCatalog() must expose strictly the 44 calm ambient tracks (got ${catalog.length})`
     );
     assert.ok(
       catalog.every((t) => t.mood === 'ambient'),
