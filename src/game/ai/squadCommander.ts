@@ -1284,11 +1284,22 @@ export class AISquadCommander {
         return true;
       }
     }
+    // Which links are down comes from the crossings this team has seen (#62): a link is cut when a
+    // crossing on it names a known destroyed span or collapsed choke. One not yet seen counts as intact.
+    const knownDown = new Set<string>();
+    for (const b of perceptionSnap?.knownBridges || []) if (b.state === 'destroyed') knownDown.add(String(b.id));
+    for (const c of perceptionSnap?.knownChokes || []) if (c.state === 'collapsed') knownDown.add(String(c.id));
     const links = this.sim?.map?.worldGraph?.links;
     if (Array.isArray(links)) {
       for (let i = 0; i < links.length; i++) {
         const l = links[i];
-        if (!l || l.state === 'severed' || !Array.isArray(l.path) || l.path.length < 2) continue;
+        if (!l || !Array.isArray(l.path) || l.path.length < 2) continue;
+        if (
+          Array.isArray(l.crossings) &&
+          l.crossings.some((cr) => cr?.bridgeId !== undefined && knownDown.has(String(cr.bridgeId)))
+        ) {
+          continue;
+        }
         if (l.cls !== 'highway' && l.cls !== 'arterial' && l.cls !== 'track') continue;
         for (let s = 0; s < l.path.length - 1; s++) {
           const ax = (l.path[s][0] + 0.5) * TILE_SIZE;
