@@ -3278,3 +3278,76 @@ test('Wave 7 crossing hardware (#71): 6 prop models, crossing-plate mounts, caus
   const path = pf.findPath(sim.map.spawns[0].tx, sim.map.spawns[0].tz, sim.map.spawns[1].tx, sim.map.spawns[1].tz);
   assert.ok(path.length >= 2, 'Crossings with Wave 7 hardware must remain 100% A* connected between spawns');
 });
+
+test('Wave 7 settlement (#72): 8 prop models, median tri budget, light emitters, sign mounts & shrineGate passability', async () => {
+  const { SETTLEMENT_PROP_STATS } = await import('../src/assets/wave7/settlement.js');
+  const { PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const lib = buildCpuModels();
+  const ids = Object.keys(SETTLEMENT_PROP_STATS);
+  assert.deepEqual(ids.sort(), [
+    'frontierBrazier',
+    'frontierGreenhouseTunnel',
+    'marketStall',
+    'shantyHutA',
+    'shantyHutB',
+    'shrineGate',
+    'stringLightPole',
+    'waterCollector',
+  ]);
+
+  const tris = [];
+  for (const id of ids) {
+    const mesh = lib.props[id]?.parts?.body?.mesh;
+    assert.ok(mesh && mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id}: invalid tri count`);
+    tris.push(mesh.triangleCount);
+    assert.ok(PROP_SPECS[id], `${id}: missing PROP_SPECS entry`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id}: must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id}: must keep 1.0x scale with no building glow`);
+  }
+  tris.sort((a, b) => a - b);
+  const medianTris = tris[Math.floor(tris.length / 2)];
+  assert.ok(medianTris <= 350, `Expected settlement median tris near ~232, got ${medianTris} (${tris.join(', ')})`);
+
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('shrineGate'), 'shrineGate must be passable');
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('stringLightPole'));
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('frontierBrazier'));
+  assert.ok(NON_SHADOW_PROP_TYPES.has('stringLightPole'));
+  assert.ok(NON_SHADOW_PROP_TYPES.has('frontierBrazier'));
+
+  for (const litId of [
+    'shantyHutA',
+    'shantyHutB',
+    'marketStall',
+    'stringLightPole',
+    'frontierGreenhouseTunnel',
+    'frontierBrazier',
+    'shrineGate',
+  ]) {
+    assert.ok(WAVE7_LIGHT_EMITTERS[litId], `${litId}: expected entry in WAVE7_LIGHT_EMITTERS`);
+  }
+  assert.equal(WAVE7_LIGHT_EMITTERS.waterCollector, undefined, 'waterCollector must stay unlit');
+  assert.ok(PROP_SIGNAGE_MOUNTS.marketStall?.length >= 1, 'marketStall must have sign mount');
+  assert.ok(PROP_SIGNAGE_MOUNTS.shrineGate?.length >= 1, 'shrineGate must have sign mount');
+
+  // Verify overall median triangle count across all 22 Stage 3B-2 Wave 7 props stays near ~232
+  const all22Ids = [
+    'megastructureRib',
+    'collapsedSpan',
+    'fallenDeckSlab',
+    'damSegment',
+    'deadBillboardFrame',
+    'signBoneyardHeap',
+    'ruinedWallCorner',
+    'brokenPylon',
+    'viaductPier',
+    'viaductDeck',
+    'roofedTunnelPortal',
+    'causewayCulvert',
+    'interchangeRamp',
+    'reflectorPostRow',
+    ...ids,
+  ];
+  const allTris = all22Ids.map((id) => lib.props[id].parts.body.mesh.triangleCount).sort((a, b) => a - b);
+  const overallMedian = allTris[Math.floor(allTris.length / 2)];
+  assert.ok(overallMedian <= 320, `Expected Stage 3B-2 overall median <= 320, got ${overallMedian}`);
+});

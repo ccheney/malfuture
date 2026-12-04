@@ -253,6 +253,10 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   // Wave 7 Ruins & Megastructure dead/unlit sign mounts (#70)
   deadBillboardFrame: [{ x: 0, y: 2.07, z: 0.1, w: 2.18, h: 0.96, yaw: 0, slotType: 'wide', dead: true }],
   signBoneyardHeap: [{ x: -0.18, y: 0.82, z: -0.2, w: 1.42, h: 0.74, yaw: 0.28, slotType: 'wide', dead: true }],
+
+  // Wave 7 Settlement sign mounts (#72)
+  marketStall: [{ x: 0, y: 1.78, z: 0.82, w: 0.86, h: 0.28, yaw: 0, slotType: 'market' }],
+  shrineGate: [{ x: 0, y: 2.34, z: 0.16, w: 0.64, h: 0.22, yaw: 0, slotType: 'monument' }],
 };
 
 /**
