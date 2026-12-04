@@ -32,6 +32,7 @@ import { TERRAIN_CEL_FS, CRYSTAL_INSTANCED_FS } from '../src/engine/shaders.js';
 import { getVaultTierSpecs } from '../src/game/relicSystem.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
+import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
 import { assertAllFinite } from './helpers.js';
 
 // 30 (Test #32). 67-Track OST Catalog & Audio Asset Integrity
@@ -1585,4 +1586,53 @@ test('HUD hover cards pass pointer events through, sunbeams gate on weather/nigh
     false,
     'Cracked vault must be omitted from getInspectableMapObjects'
   );
+});
+
+// 93. Wave2Renderer Pass Context Camera Resolution & Lighting Fallback
+test('Wave2Renderer._resolvePassContext unwraps nested camera before direct camera and _bindLightingUniforms guards missing eye', () => {
+  const cam = {
+    viewProj: new Float32Array(16).fill(1),
+    view: new Float32Array(16).fill(2),
+    eye: new Float32Array([10, 44, 70]),
+    targetX: 10,
+    targetZ: 40,
+    height: 44,
+  };
+
+  let forwardedCam = null;
+  const fakeRenderer = {
+    _ambientCullBounds: { minX: 0, maxX: 80, minZ: 0, maxZ: 80 },
+    _bindCommonLightingUniforms(_program, activeCam) {
+      forwardedCam = activeCam;
+    },
+  };
+  const fakeGl = {
+    uniformMatrix4fv() {},
+  };
+
+  const w2 = new Wave2Renderer(fakeGl, { renderer: fakeRenderer, deferPrograms: true });
+  const program = { _uniforms: { uViewProj: {} } };
+
+  // 1. Wrapper pass context containing { viewProj, view, camera, time } must resolve camera === cam (with eye)
+  const wrapperCtx = { viewProj: cam.viewProj, view: cam.view, camera: cam, time: 1.5 };
+  const resolvedWrapper = w2._resolvePassContext(wrapperCtx, null, 1.5);
+  assert.equal(resolvedWrapper.camera, cam, 'Wrapper context must resolve inner camera rather than wrapper');
+  assert.equal(resolvedWrapper.camera?.eye, cam.eye);
+
+  // 2. Direct camera object with viewProj, view, eye must still resolve as camera === cam
+  const resolvedDirect = w2._resolvePassContext(cam, null, 1.5);
+  assert.equal(resolvedDirect.camera, cam, 'Direct camera object with eye must still resolve directly');
+
+  // 3. _bindLightingUniforms forwards cam with valid eye from wrapper context, and falls back if eye is missing
+  w2._bindLightingUniforms(program, resolvedWrapper.viewProj, resolvedWrapper.camera, 1.5, null);
+  assert.equal(forwardedCam, cam);
+  assert.ok(forwardedCam.eye instanceof Float32Array);
+
+  const partialCam = { viewProj: cam.viewProj, view: cam.view, targetX: 25, targetZ: 35, height: 50 };
+  w2._bindLightingUniforms(program, partialCam.viewProj, partialCam, 1.5, null);
+  assert.equal(forwardedCam, w2._fallbackCamera, 'Partial camera lacking .eye must fall back to _fallbackCamera');
+  assert.ok(forwardedCam.eye instanceof Float32Array);
+  assert.equal(forwardedCam.eye[0], 25);
+  assert.equal(forwardedCam.eye[1], 50);
+  assert.equal(forwardedCam.eye[2], 65);
 });

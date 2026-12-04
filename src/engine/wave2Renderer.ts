@@ -985,15 +985,17 @@ export class Wave2Renderer {
     const isMat = isMatrix16(viewProjOrCtx);
     const ctxObj =
       !isMat && viewProjOrCtx && typeof viewProjOrCtx === 'object' ? (viewProjOrCtx as Wave2PassContext) : null;
-    const isDirectCam = Boolean(ctxObj && ctxObj.viewProj && ctxObj.view);
-    const camera: Wave2CameraLike | null = isDirectCam
-      ? (ctxObj as Wave2CameraLike)
-      : ctxObj?.camera ||
-        (typeof this.helpers?.getCamera === 'function' ? this.helpers.getCamera() : null) ||
-        this.helpers?.camera ||
-        this.renderer?.camera ||
-        this._lastCamera ||
-        null;
+    const isDirectCam = Boolean(
+      ctxObj && !ctxObj.camera && ctxObj.viewProj && ctxObj.view && (ctxObj as Wave2CameraLike).eye
+    );
+    const camera: Wave2CameraLike | null =
+      ctxObj?.camera ||
+      (isDirectCam ? (ctxObj as Wave2CameraLike) : null) ||
+      (typeof this.helpers?.getCamera === 'function' ? this.helpers.getCamera() : null) ||
+      this.helpers?.camera ||
+      this.renderer?.camera ||
+      this._lastCamera ||
+      null;
     if (camera) this._lastCamera = camera;
 
     const viewProj: Float32Array | null = isMat
@@ -1029,17 +1031,18 @@ export class Wave2Renderer {
     if (!gl) return;
     const u = program._uniforms ?? {};
 
-    if (!camera) {
+    if (!camera || !camera.eye) {
       const b = this.renderer?._ambientCullBounds;
-      const cx = b ? (b.minX + b.maxX) * 0.5 : WORLD_SIZE * 0.5;
-      const cz = b ? (b.minZ + b.maxZ) * 0.5 : WORLD_SIZE * 0.5;
-      this._fallbackCamera.viewProj = viewProj || this._identityMat;
+      const cx = camera?.targetX ?? (b ? (b.minX + b.maxX) * 0.5 : WORLD_SIZE * 0.5);
+      const cz = camera?.targetZ ?? (b ? (b.minZ + b.maxZ) * 0.5 : WORLD_SIZE * 0.5);
+      this._fallbackCamera.viewProj = viewProj || camera?.viewProj || this._identityMat;
+      this._fallbackCamera.view = camera?.view || this._identityMat;
       this._fallbackCamera.eye[0] = cx;
-      this._fallbackCamera.eye[1] = 44.0;
+      this._fallbackCamera.eye[1] = camera?.height ?? 44.0;
       this._fallbackCamera.eye[2] = cz + 30.0;
     }
 
-    const activeCam = camera || this._fallbackCamera;
+    const activeCam = camera && camera.eye ? camera : this._fallbackCamera;
     if (this.renderer && typeof this.renderer._bindCommonLightingUniforms === 'function') {
       this.renderer._bindCommonLightingUniforms(program, activeCam, time);
       if (u.uViewProj && viewProj) gl.uniformMatrix4fv(u.uViewProj, false, viewProj);

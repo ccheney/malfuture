@@ -654,8 +654,8 @@ export const lightingMethods = {
     const gl = this.gl;
     const u = program._uniforms;
 
-    if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
-    if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera.view);
+    if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+    if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
     if (u.uLightViewProj) gl.uniformMatrix4fv(u.uLightViewProj, false, this._lightViewProj);
 
     if (u.uSunDir) gl.uniform3fv(u.uSunDir, this.sunDir);
@@ -665,7 +665,7 @@ export const lightingMethods = {
     if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.inkColor);
     if (u.uFogExploredTint) gl.uniform3fv(u.uFogExploredTint, this.fogExploredTint);
     if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, this.hazeColor);
-    if (u.uCameraPos) gl.uniform3fv(u.uCameraPos, camera.eye);
+    if (u.uCameraPos && camera?.eye) gl.uniform3fv(u.uCameraPos, camera.eye);
 
     if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, this.mapWorldSize);
     if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.ignoreFog ? 1.0 : 0.0);
