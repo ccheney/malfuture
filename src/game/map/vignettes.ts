@@ -855,7 +855,8 @@ export function populateFrontierVignettes(ctx: VignettePlacementContext): void {
         }
       }
     }
-    let bargePlaced = false;
+    // Try six water offsets, not one: with the single original offset 5 of the 12 harbor scenes
+    // across the presets got no barge, because that one tile was not open water.
     for (const [step, side] of [
       [2, 1],
       [2, -1],
@@ -876,11 +877,9 @@ export function populateFrontierVignettes(ctx: VignettePlacementContext): void {
           waterYaw + Math.PI * 0.5
         )
       ) {
-        bargePlaced = true;
         break;
       }
     }
-    void bargePlaced;
     tryPlaceVignetteProp(
       ctx,
       'floatingChannelBuoy',
