@@ -256,3 +256,68 @@ test('#86: rotating prop sub-parts (turbines, radar dishes, crane jibs) stay ali
   });
   assert.equal(vsShadow.ok, true, `shadowInstanced.vert compile failed: ${vsShadow.errors.join('\n')}`);
 });
+
+test('#87: pre-bloom emissive sprite shedding and hero smoke columns visible two screens away at all PerfGovernor levels', async () => {
+  const { EMISSIVE_SPRITE_SPECS, collectEmissiveSpriteCandidates, collectHeroSmokeColumns } =
+    await import('../src/engine/render/fxPass.js');
+  const { SIGNAGE_FS, SIGNAGE_VS } = await import('../src/engine/shaders.js');
+  const { compileShader } = await import('../tools/verify-shaders.mjs');
+
+  assert.equal(EMISSIVE_SPRITE_SPECS.refineryColumnCluster.kind, 'flare');
+  assert.equal(EMISSIVE_SPRITE_SPECS.magnetCrane.kind, 'weld');
+  assert.equal(EMISSIVE_SPRITE_SPECS.relayMast.kind, 'beacon');
+  assert.equal(EMISSIVE_SPRITE_SPECS.frontierBrazier.kind, 'brazier');
+
+  const props = [
+    { type: 'refineryColumnCluster', x: 20, y: 0, z: 20, colorStyle: 0 }, // hero
+    { type: 'relayMast', x: 26, y: 0, z: 20, colorStyle: 0 }, // hero
+    { type: 'magnetCrane', x: 32, y: 0, z: 20, colorStyle: 0 }, // non-hero
+    { type: 'scrapPileMedium', x: 38, y: 0, z: 20, colorStyle: 0 }, // non-hero
+    { type: 'frontierBrazier', x: 44, y: 0, z: 20, colorStyle: 0 }, // non-hero
+    { type: 'barrelCluster', x: 50, y: 0, z: 20, colorStyle: 0 }, // non-hero
+    { type: 'industrialFlareStack', x: 56, y: 0, z: 20, colorStyle: DEAD_COLOR_STYLE }, // dead -> suppressed
+    { type: 'frontierBrazier', x: 60, y: 0, z: 20, state: 'destroyed' }, // destroyed -> suppressed
+  ];
+
+  const l0 = collectEmissiveSpriteCandidates(props, { reliefLevel: 0 });
+  assert.equal(l0.length, 6, 'Level 0 emits all 6 live sprites (2 hero + 4 non-hero), excluding dead/destroyed');
+
+  const l2 = collectEmissiveSpriteCandidates(props, { reliefLevel: 2 });
+  assert.equal(l2.length, 4, 'Level 2 keeps both hero sprites and sheds non-hero sprites to half (4/2=2)');
+  assert.equal(l2.filter((s) => s.hero).length, 2);
+
+  const l4 = collectEmissiveSpriteCandidates(props, { reliefLevel: 4 });
+  assert.equal(l4.length, 2, 'Level 4 keeps hero-only sprites');
+  assert.ok(l4.every((s) => s.hero));
+
+  // Hero smoke columns: visible from two screens away (e.g., camBounds [0..40] -> margin >= 50 -> reaches x=95)
+  const camBounds = { minX: 0, maxX: 40, minZ: 0, maxZ: 40 };
+  const sim = {
+    map: {
+      sceneSites: [
+        { kitId: 'refinery_flare_works', state: 'intact', x: 20, z: 20 }, // deduped with refineryColumnCluster at 20,20
+        { kitId: 'crashed_ship', state: 'ruined', x: 92, z: 24 }, // ~2 screens away
+        { kitId: 'refinery_flare_works', state: 'abandoned', x: 80, z: 20 }, // abandoned -> no smoke
+      ],
+    },
+    buildings: [{ id: 1, type: 'refinery', x: 10, z: 10, hp: 400 }],
+  };
+  const smokeCols = collectHeroSmokeColumns(sim, props, camBounds);
+  assert.equal(smokeCols.length, 3, 'Expected 1 refinery prop + 1 distant crash site + 1 refinery building');
+  assert.ok(
+    smokeCols.some((c) => c.kind === 'crash' && c.x === 92),
+    'Distant crashed_ship smoke must be visible'
+  );
+  assert.ok(
+    smokeCols.every((c) => c.height >= 14),
+    'Hero smoke columns must rise as tall landmarks'
+  );
+
+  // Verify signage shader compiles cleanly with pre-bloom MRT sprite & smoke paths
+  assert.ok(SIGNAGE_FS.includes('outEmissive'), 'signage.frag must write outEmissive for pre-bloom');
+  assert.ok(SIGNAGE_FS.includes('vFlags.x < -0.5'), 'signage.frag must handle pre-bloom sprite/smoke flags');
+  const vsRes = await compileShader({ name: 'signage.vert', source: SIGNAGE_VS, stage: 'vertex' });
+  const fsRes = await compileShader({ name: 'signage.frag', source: SIGNAGE_FS, stage: 'fragment' });
+  assert.equal(vsRes.ok, true, `signage.vert compile failed: ${vsRes.errors.join('\n')}`);
+  assert.equal(fsRes.ok, true, `signage.frag compile failed: ${fsRes.errors.join('\n')}`);
+});

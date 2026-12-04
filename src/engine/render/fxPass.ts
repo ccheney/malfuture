@@ -3,16 +3,407 @@
  * catalyst beams, EMP domes, explosions, shock ripples, and bio-sparks.
  */
 
-import { clamp, lerp } from '../math.js';
+import { TILE_SIZE, clamp, lerp } from '../math.js';
+import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { PALETTE, hexToRgb } from '../../assets/palette.js';
-import type {
-  CameraLike,
-  CullBounds,
-  RenderSimulationLike,
-  RenderUiStateLike,
-  RendererContext,
-  RgbTuple,
+import {
+  isCityBuildingProp,
+  isDeadPropColorStyle,
+  type CameraLike,
+  type CullBounds,
+  type DynamicBufferLike,
+  type PropInstanceLike,
+  type RenderSimulationLike,
+  type RenderUiStateLike,
+  type RendererContext,
+  type RgbTuple,
 } from './programsAndBuffers.js';
+
+export type EmissiveSpriteKind = 'flare' | 'weld' | 'beacon' | 'brazier';
+
+export interface EmissiveSpriteSpec {
+  dx: number;
+  dy: number;
+  dz: number;
+  kind: EmissiveSpriteKind;
+  color: readonly [number, number, number];
+  size: number;
+  emissive: number;
+  hero: boolean;
+}
+
+export const EMISSIVE_SPRITE_SPECS: Readonly<Record<string, EmissiveSpriteSpec>> = Object.freeze({
+  refineryColumnCluster: {
+    dx: 0.95,
+    dy: 4.55,
+    dz: 0.52,
+    kind: 'flare',
+    color: [1.0, 0.54, 0.16],
+    size: 1.55,
+    emissive: 2.2,
+    hero: true,
+  },
+  industrialFlareStack: {
+    dx: 0,
+    dy: 4.72,
+    dz: 0,
+    kind: 'flare',
+    color: [1.0, 0.58, 0.18],
+    size: 1.5,
+    emissive: 2.2,
+    hero: true,
+  },
+  magnetCrane: {
+    dx: 0.28,
+    dy: 0.92,
+    dz: 1.88,
+    kind: 'weld',
+    color: [0.68, 0.94, 1.0],
+    size: 0.72,
+    emissive: 2.0,
+    hero: false,
+  },
+  scrapPileMedium: {
+    dx: 0.28,
+    dy: 0.56,
+    dz: 0.24,
+    kind: 'weld',
+    color: [0.74, 0.95, 1.0],
+    size: 0.55,
+    emissive: 1.75,
+    hero: false,
+  },
+  scrapPileLarge: {
+    dx: 0.39,
+    dy: 0.75,
+    dz: 0.32,
+    kind: 'weld',
+    color: [0.74, 0.95, 1.0],
+    size: 0.68,
+    emissive: 1.9,
+    hero: false,
+  },
+  scrapRecyclerYard: {
+    dx: 0.88,
+    dy: 1.04,
+    dz: 0.08,
+    kind: 'weld',
+    color: [1.0, 0.82, 0.36],
+    size: 0.65,
+    emissive: 1.75,
+    hero: false,
+  },
+  relayMast: {
+    dx: 0,
+    dy: 4.62,
+    dz: 0,
+    kind: 'beacon',
+    color: [1.0, 0.22, 0.2],
+    size: 0.75,
+    emissive: 2.0,
+    hero: true,
+  },
+  windTurbine: {
+    dx: 0,
+    dy: 4.98,
+    dz: -0.22,
+    kind: 'beacon',
+    color: [1.0, 0.22, 0.2],
+    size: 0.68,
+    emissive: 1.85,
+    hero: false,
+  },
+  searchlightWatchtower: {
+    dx: -0.18,
+    dy: 3.22,
+    dz: -0.18,
+    kind: 'beacon',
+    color: [1.0, 0.22, 0.2],
+    size: 0.65,
+    emissive: 1.85,
+    hero: true,
+  },
+  harborBeaconLighthouse: {
+    dx: 0,
+    dy: 3.85,
+    dz: 0,
+    kind: 'beacon',
+    color: [0.36, 0.94, 1.0],
+    size: 1.15,
+    emissive: 2.1,
+    hero: true,
+  },
+  bridgeSuspensionPylon: {
+    dx: 0.95,
+    dy: 4.96,
+    dz: 0,
+    kind: 'beacon',
+    color: [1.0, 0.22, 0.2],
+    size: 0.68,
+    emissive: 1.8,
+    hero: false,
+  },
+  frontierBrazier: {
+    dx: 0,
+    dy: 1.12,
+    dz: 0,
+    kind: 'brazier',
+    color: [1.0, 0.56, 0.16],
+    size: 0.82,
+    emissive: 1.85,
+    hero: false,
+  },
+  barrelCluster: {
+    dx: 0.02,
+    dy: 1.0,
+    dz: 0.28,
+    kind: 'brazier',
+    color: [1.0, 0.54, 0.14],
+    size: 0.68,
+    emissive: 1.65,
+    hero: false,
+  },
+});
+
+export interface EmissiveSpriteInstance {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  emissive: number;
+  kind: EmissiveSpriteKind;
+  color: readonly [number, number, number];
+  seed: number;
+  hero: boolean;
+}
+
+export interface HeroSmokeColumnInstance {
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  height: number;
+  kind: 'refinery' | 'crash';
+  color: readonly [number, number, number];
+  emberIntensity: number;
+  seed: number;
+}
+
+export interface EmissiveSpriteCollectOptions {
+  reliefLevel?: number;
+  camBounds?: CullBounds | null;
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null;
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null;
+  maxSprites?: number;
+}
+
+const MAX_PREBLOOM_SPRITES = 256;
+const MAX_SMOKE_COLUMNS = 32;
+
+const SPRITE_SUBTYPE_FLAG: Record<EmissiveSpriteKind, number> = {
+  flare: -1.0,
+  weld: -1.1,
+  beacon: -1.2,
+  brazier: -1.3,
+};
+
+/**
+ * Pure helper collecting pre-bloom emissive billboard sprites for flare stacks, welding arcs,
+ * beacons, and brazier fires. Dead props (DEAD_COLOR_STYLE = 10) emit zero sprites.
+ * PerfGovernor shedding: half non-hero sprites at level >= 2, hero-only at level >= 4.
+ */
+export function collectEmissiveSpriteCandidates(
+  staticProps: readonly PropInstanceLike[] | null | undefined,
+  options: EmissiveSpriteCollectOptions = {}
+): EmissiveSpriteInstance[] {
+  if (!Array.isArray(staticProps) || staticProps.length === 0) return [];
+  const reliefLevel = Math.max(0, Math.floor(options.reliefLevel ?? 0));
+  const heroOnly = reliefLevel >= 4;
+  const shedHalfNonHero = reliefLevel >= 2 && !heroOnly;
+  const maxSprites = Math.max(1, Math.floor(options.maxSprites ?? MAX_PREBLOOM_SPRITES));
+  const bounds = options.camBounds ?? null;
+  const isVisible = options.isWorldVisible ?? null;
+  const sampleH = options.sampleTerrainHeight ?? null;
+
+  const out: EmissiveSpriteInstance[] = [];
+  let nonHeroSeen = 0;
+
+  for (let i = 0; i < staticProps.length && out.length < maxSprites; i++) {
+    const p = staticProps[i];
+    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+    const spec = EMISSIVE_SPRITE_SPECS[p.type];
+    if (!spec) continue;
+    if (heroOnly && !spec.hero) continue;
+    if (!spec.hero) {
+      const keep = !shedHalfNonHero || (nonHeroSeen & 1) === 0;
+      nonHeroSeen++;
+      if (!keep) continue;
+    }
+
+    const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+    const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+    if (bounds) {
+      if (wx + 4 < bounds.minX || wx - 4 > bounds.maxX || wz + 4 < bounds.minZ || wz - 4 > bounds.maxZ) {
+        continue;
+      }
+    }
+    if (isVisible && !isVisible(wx, wz)) continue;
+
+    const wy = typeof p.y === 'number' && Number.isFinite(p.y) ? p.y : sampleH ? sampleH(wx, wz) : 0;
+    const baseScale = p.scale ?? 1.0;
+    const propScaleMult = isCityBuildingProp(p.type) ? 1.2 : 1.0;
+    const heightScale = isCityBuildingProp(p.type) ? 1.18 : 1.0;
+    const sc = baseScale * propScaleMult;
+    const yaw = p.yaw ?? 0;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const lx = spec.dx * sc;
+    const ly = spec.dy * heightScale * sc;
+    const lz = spec.dz * sc;
+
+    out.push({
+      x: wx + lx * cosY + lz * sinY,
+      y: wy + ly,
+      z: wz - lx * sinY + lz * cosY,
+      size: spec.size * sc,
+      emissive: spec.emissive,
+      kind: spec.kind,
+      color: spec.color,
+      seed: p.seed ?? i * 1.37 + wx * 0.19 + wz * 0.23,
+      hero: spec.hero,
+    });
+  }
+  return out;
+}
+
+/**
+ * Pure helper collecting cheap landmark smoke-column ribbons for refineries and crash sites.
+ * Visible from two screens away and active at ALL PerfGovernor levels (0..4).
+ */
+export function collectHeroSmokeColumns(
+  sim: RenderSimulationLike | null | undefined,
+  staticProps: readonly PropInstanceLike[] | null | undefined,
+  camBounds: CullBounds | null | undefined,
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null
+): HeroSmokeColumnInstance[] {
+  const out: HeroSmokeColumnInstance[] = [];
+  const spanX = camBounds ? Math.max(48, camBounds.maxX - camBounds.minX) : 96;
+  const spanZ = camBounds ? Math.max(48, camBounds.maxZ - camBounds.minZ) : 96;
+  const marginX = spanX * 1.25;
+  const marginZ = spanZ * 1.25;
+  const minX = camBounds ? camBounds.minX - marginX : -Infinity;
+  const maxX = camBounds ? camBounds.maxX + marginX : Infinity;
+  const minZ = camBounds ? camBounds.minZ - marginZ : -Infinity;
+  const maxZ = camBounds ? camBounds.maxZ + marginZ : Infinity;
+  const minDistSq = 8.0 * 8.0;
+
+  const pushColumn = (col: HeroSmokeColumnInstance): void => {
+    if (out.length >= MAX_SMOKE_COLUMNS) return;
+    if (col.x < minX || col.x > maxX || col.z < minZ || col.z > maxZ) return;
+    if (isWorldVisible && !isWorldVisible(col.x, col.z)) return;
+    for (let i = 0; i < out.length; i++) {
+      const dx = col.x - out[i].x;
+      const dz = col.z - out[i].z;
+      if (dx * dx + dz * dz < minDistSq) return;
+    }
+    out.push(col);
+  };
+
+  // 1. Static props (refinery flare stacks & crashed ship center hulls)
+  if (Array.isArray(staticProps)) {
+    for (let i = 0; i < staticProps.length && out.length < MAX_SMOKE_COLUMNS; i++) {
+      const p = staticProps[i];
+      if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+      const isFlareProp = p.type === 'refineryColumnCluster' || p.type === 'industrialFlareStack';
+      const isCrashProp = p.type === 'crashed_hulk_mid';
+      if (!isFlareProp && !isCrashProp) continue;
+      const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+      const wy =
+        typeof p.y === 'number' && Number.isFinite(p.y) ? p.y : sampleTerrainHeight ? sampleTerrainHeight(wx, wz) : 0;
+      const sc = p.scale ?? 1.0;
+      const yaw = p.yaw ?? 0;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const dx = p.type === 'refineryColumnCluster' ? 0.95 * sc : 0;
+      const dz = p.type === 'refineryColumnCluster' ? 0.52 * sc : 0;
+      const baseOffY = isCrashProp ? 1.1 * sc : 4.5 * sc;
+      pushColumn({
+        x: wx + dx * cosY + dz * sinY,
+        y: wy + baseOffY,
+        z: wz - dx * sinY + dz * cosY,
+        width: isCrashProp ? 3.2 : 2.35,
+        height: isCrashProp ? 15.5 : 18.0,
+        kind: isCrashProp ? 'crash' : 'refinery',
+        color: isCrashProp ? [0.16, 0.15, 0.17] : [0.22, 0.21, 0.24],
+        emberIntensity: isCrashProp ? 0.72 : 1.15,
+        seed: p.seed ?? i * 1.13 + wx * 0.11,
+      });
+    }
+  }
+
+  // 2. Scene sites (refinery / refinery_flare_stack / crashed_ship)
+  const sites = (
+    sim?.map as { sceneSites?: Array<{ kitId?: string; state?: string; x?: number; z?: number }> } | null | undefined
+  )?.sceneSites;
+  if (Array.isArray(sites)) {
+    for (let i = 0; i < sites.length && out.length < MAX_SMOKE_COLUMNS; i++) {
+      const s = sites[i];
+      if (!s || typeof s.x !== 'number' || typeof s.z !== 'number') continue;
+      if (s.state === 'abandoned') continue;
+      const kitId = String(s.kitId || '').toLowerCase();
+      const isCrash = kitId.includes('crashed_ship') || kitId.includes('crash');
+      const isRefinery = kitId.includes('refinery') || kitId.includes('flare_stack');
+      if (!isCrash && !isRefinery) continue;
+      const gy = sampleTerrainHeight ? sampleTerrainHeight(s.x, s.z) : 0;
+      pushColumn({
+        x: s.x,
+        y: gy + (isCrash ? 1.2 : 4.4),
+        z: s.z,
+        width: isCrash ? 3.2 : 2.4,
+        height: isCrash ? 15.5 : 18.0,
+        kind: isCrash ? 'crash' : 'refinery',
+        color: isCrash ? [0.16, 0.15, 0.17] : [0.22, 0.21, 0.24],
+        emberIntensity: isCrash ? 0.75 : 1.1,
+        seed: i * 2.17 + s.x * 0.07,
+      });
+    }
+  }
+
+  // 3. Player refinery buildings
+  const buildings = sim?.buildings;
+  if (Array.isArray(buildings)) {
+    for (let i = 0; i < buildings.length && out.length < MAX_SMOKE_COLUMNS; i++) {
+      const b = buildings[i];
+      if (!b || b.type !== 'refinery' || (b.hp ?? 0) <= 0 || b.poweredOff) continue;
+      const bx = b.x ?? 0;
+      const bz = b.z ?? 0;
+      const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
+      pushColumn({
+        x: bx,
+        y: by + 3.8,
+        z: bz,
+        width: 2.1,
+        height: 15.0,
+        kind: 'refinery',
+        color: [0.24, 0.23, 0.26],
+        emberIntensity: 0.95,
+        seed: (b.id ?? i) * 1.41,
+      });
+    }
+  }
+
+  return out;
+}
+
+interface PreBloomBatchState {
+  batch: DynamicBufferLike;
+  verts: Float32Array;
+  indices: Uint32Array;
+}
+
+const _preBloomBatchByCtx = new WeakMap<object, PreBloomBatchState>();
 
 export const fxPassMethods = {
   _pushProjectilesFx(
@@ -744,5 +1135,213 @@ export const fxPassMethods = {
     this._renderPooledParticles(sim, camera);
     this._drawWeatherParticles(sim, camera, time);
     this._pushTacticalMarkersFx(sim, camera, uiState, time);
+  },
+
+  _drawEmissiveSpritesAndSmokePass(
+    this: RendererContext,
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number
+  ): void {
+    const gl = this.gl;
+    const prog = this.programs.signage;
+    if (!gl || !prog || !this.gbuffer) return;
+
+    const camBounds = this._ambientCullBounds || this._computeAmbientCullBounds(camera);
+    const isWorldVis = (wx: number, wz: number): boolean => this._isWorldVisible(sim, wx, wz);
+    const sampleH = (wx: number, wz: number): number => this.sampleTerrainHeight(wx, wz);
+
+    const smokeCols = collectHeroSmokeColumns(sim, this.staticProps, camBounds, isWorldVis, sampleH);
+    const sprites = collectEmissiveSpriteCandidates(this.staticProps, {
+      reliefLevel: this.perfRelief?.level ?? 0,
+      camBounds,
+      isWorldVisible: isWorldVis,
+      sampleTerrainHeight: sampleH,
+    });
+
+    if (smokeCols.length === 0 && sprites.length === 0) return;
+
+    let state = _preBloomBatchByCtx.get(this);
+    const maxQuads = MAX_SMOKE_COLUMNS + MAX_PREBLOOM_SPRITES;
+    if (!state) {
+      state = {
+        batch: createDynamicBuffer(gl, maxQuads * 4, maxQuads * 6) as DynamicBufferLike,
+        verts: new Float32Array(maxQuads * 4 * VERTEX_STRIDE_FLOATS),
+        indices: new Uint32Array(maxQuads * 6),
+      };
+      _preBloomBatchByCtx.set(this, state);
+    }
+
+    const verts = state.verts;
+    const indices = state.indices;
+    let vBase = 0;
+    let vFloat = 0;
+    let iIdx = 0;
+
+    const pushQuad = (
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number,
+      x2: number,
+      y2: number,
+      z2: number,
+      x3: number,
+      y3: number,
+      z3: number,
+      r: number,
+      g: number,
+      b: number,
+      flagX: number,
+      flagY: number,
+      flagZ: number
+    ): void => {
+      const pushV = (px: number, py: number, pz: number, u: number, v: number): void => {
+        verts[vFloat++] = px;
+        verts[vFloat++] = py;
+        verts[vFloat++] = pz;
+        verts[vFloat++] = 0;
+        verts[vFloat++] = 1;
+        verts[vFloat++] = 0;
+        verts[vFloat++] = u;
+        verts[vFloat++] = v;
+        verts[vFloat++] = r;
+        verts[vFloat++] = g;
+        verts[vFloat++] = b;
+        verts[vFloat++] = flagX;
+        verts[vFloat++] = flagY;
+        verts[vFloat++] = flagZ;
+      };
+      pushV(x0, y0, z0, 0, 0);
+      pushV(x1, y1, z1, 1, 0);
+      pushV(x2, y2, z2, 1, 1);
+      pushV(x3, y3, z3, 0, 1);
+      indices[iIdx++] = vBase;
+      indices[iIdx++] = vBase + 1;
+      indices[iIdx++] = vBase + 2;
+      indices[iIdx++] = vBase;
+      indices[iIdx++] = vBase + 2;
+      indices[iIdx++] = vBase + 3;
+      vBase += 4;
+    };
+
+    const view = camera.view;
+    const camRx = view[0] ?? 1;
+    const camRy = view[4] ?? 0;
+    const camRz = view[8] ?? 0;
+    const camUx = view[1] ?? 0;
+    const camUy = view[5] ?? 1;
+    const camUz = view[9] ?? 0;
+    const xzLen = Math.hypot(camRx, camRz) || 1;
+    const hRx = camRx / xzLen;
+    const hRz = camRz / xzLen;
+
+    // 1. Hero smoke-column ribbons first (alpha-blended)
+    for (let i = 0; i < smokeCols.length; i++) {
+      const sc = smokeCols[i];
+      const hw = sc.width * 0.5;
+      const dx = hRx * hw;
+      const dz = hRz * hw;
+      pushQuad(
+        sc.x - dx,
+        sc.y,
+        sc.z - dz,
+        sc.x + dx,
+        sc.y,
+        sc.z + dz,
+        sc.x + dx,
+        sc.y + sc.height,
+        sc.z + dz,
+        sc.x - dx,
+        sc.y + sc.height,
+        sc.z - dz,
+        sc.color[0],
+        sc.color[1],
+        sc.color[2],
+        -2.0,
+        sc.emberIntensity,
+        sc.seed
+      );
+    }
+    const smokeIndexCount = iIdx;
+
+    // 2. Pre-bloom emissive billboard sprites (additive bloom glow)
+    for (let i = 0; i < sprites.length; i++) {
+      const sp = sprites[i];
+      const hw = sp.size * 0.5;
+      const rx = camRx * hw;
+      const ry = camRy * hw;
+      const rz = camRz * hw;
+      const ux = camUx * hw;
+      const uy = camUy * hw;
+      const uz = camUz * hw;
+      pushQuad(
+        sp.x - rx - ux,
+        sp.y - ry - uy,
+        sp.z - rz - uz,
+        sp.x + rx - ux,
+        sp.y + ry - uy,
+        sp.z + rz - uz,
+        sp.x + rx + ux,
+        sp.y + ry + uy,
+        sp.z + rz + uz,
+        sp.x - rx + ux,
+        sp.y - ry + uy,
+        sp.z - rz + uz,
+        sp.color[0],
+        sp.color[1],
+        sp.color[2],
+        SPRITE_SUBTYPE_FLAG[sp.kind],
+        sp.emissive,
+        sp.seed
+      );
+    }
+    const spriteIndexCount = iIdx - smokeIndexCount;
+
+    state.batch.update(verts, vBase, indices, iIdx);
+
+    gl.useProgram(prog);
+    this._bindCommonLightingUniforms(prog, camera, time);
+    const u = prog._uniforms;
+    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+
+    gl.drawBuffers?.([gl.COLOR_ATTACHMENT0, gl.NONE, gl.COLOR_ATTACHMENT2]);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.bindVertexArray(state.batch.vao);
+
+    if (smokeIndexCount > 0) {
+      if (gl.blendFuncSeparate) {
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      } else {
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      }
+      gl.drawElements(gl.TRIANGLES, smokeIndexCount, gl.UNSIGNED_INT, 0);
+      this._stats.drawCalls++;
+      this._stats.triangles += smokeIndexCount / 3;
+    }
+
+    if (spriteIndexCount > 0) {
+      if (gl.blendFuncSeparate) {
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
+      } else {
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      }
+      gl.drawElements(gl.TRIANGLES, spriteIndexCount, gl.UNSIGNED_INT, smokeIndexCount * 4);
+      this._stats.drawCalls++;
+      this._stats.triangles += spriteIndexCount / 3;
+    }
+
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
+    gl.enable(gl.CULL_FACE);
+    gl.drawBuffers?.([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
   },
 };

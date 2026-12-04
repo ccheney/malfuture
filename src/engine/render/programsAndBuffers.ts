@@ -1227,6 +1227,11 @@ export interface RendererContext {
     uiState: RenderUiStateLike | null | undefined
   ) => void;
   _drawInstancedGBuffer: (camera: CameraLike, time: number) => void;
+  _drawEmissiveSpritesAndSmokePass?: (
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number
+  ) => void;
   _drawEntitiesGBuffer: (
     drawList: RenderableItem[],
     sim: RenderSimulationLike | null | undefined,

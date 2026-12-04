@@ -1610,6 +1610,9 @@ export const entityPassMethods = {
     this.expansionRenderer?.renderGBuffer?.(sim, { sim, camera, time, uiState, stats: this._stats });
     this.wave2Renderer?.drawGBuffer?.({ viewProj: camera.viewProj, view: camera.view, camera, time }, sim, time);
 
+    // Pre-bloom MRT emissive billboard sprites & hero smoke-column ribbons (before bloom & RTGI)
+    this._drawEmissiveSpritesAndSmokePass?.(sim, camera, time);
+
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },

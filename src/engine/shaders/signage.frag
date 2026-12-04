@@ -21,6 +21,85 @@ void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x < 0.008) discard;
 
+  // Mode < -0.5: Pre-bloom MRT emissive billboard sprites (-1.0..-1.4) & hero smoke-column ribbons (<= -1.5)
+  if (vFlags.x < -0.5) {
+    float fogVis = fogMasks.x * mix(0.28, 1.0, fogMasks.y);
+    float seed = vFlags.z;
+    if (vFlags.x > -1.5) {
+      // Pre-bloom emissive billboard sprite (0=flare, 1=weld, 2=beacon, 3=brazier)
+      vec2 p = vUv * 2.0 - 1.0;
+      float r = length(p);
+      if (r > 1.0) discard;
+      int subtype = int(floor((-vFlags.x - 1.0) * 10.0 + 0.5));
+      float pulse = 1.0;
+      if (subtype == 0) {
+        // Flare stack: roaring turbulent flame core + upward sway
+        float flameWave = 0.78 + 0.22 * sin(uTime * 11.5 + seed * 7.3) * cos(uTime * 7.1 - seed * 3.1);
+        pulse = flameWave;
+      } else if (subtype == 1) {
+        // Welding arc: sharp stuttering electric bursts
+        float arcTick = floor(uTime * 19.0 + seed * 13.0);
+        float arcHash = fract(sin(arcTick * 78.233 + seed * 19.1) * 43758.5453);
+        pulse = arcHash > 0.42 ? (0.85 + 0.55 * arcHash) : 0.14;
+      } else if (subtype == 2) {
+        // Obstruction beacon halo: 40 cycles/minute (0.6667 Hz)
+        float phase = fract(uTime * 0.6667 + fract(seed * 0.371));
+        pulse = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.24, 0.42, phase));
+        pulse = mix(0.12, 1.45, pulse);
+      } else {
+        // Brazier fire: warm gentle ember flicker
+        pulse = 0.80 + 0.20 * sin(uTime * 6.4 + seed * 11.7);
+      }
+      float core = 1.0 - smoothstep(0.08, 0.42, r);
+      float halo = exp(-r * r * 5.2) * (1.0 - smoothstep(0.75, 1.0, r));
+      float shape = clamp(core * 0.95 + halo * 0.75, 0.0, 1.0);
+      float emBoost = max(0.35, vFlags.y) * pulse * (1.0 + uWeatherNight * 0.95);
+      vec3 spriteCol = mix(vColor, vec3(1.0, 0.97, 0.90), core * 0.55);
+      vec3 glowCol = spriteCol * emBoost * fogVis;
+      if (uHdrEnabled < 0.5) {
+        float mg = max(1.0, max(glowCol.r, max(glowCol.g, glowCol.b)));
+        glowCol /= mg;
+      } else {
+        glowCol = clamp(glowCol, vec3(0.0), vec3(2.8));
+      }
+      float outAlpha = clamp(shape * min(1.0, pulse * 0.95) * fogVis, 0.0, 1.0);
+      outColor = vec4(spriteCol * min(1.35, emBoost * 0.55), outAlpha);
+      outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
+      outEmissive = vec4(glowCol * shape, 0.0);
+      return;
+    }
+
+    // Hero smoke-column ribbon (refinery flare stacks & crash sites, visible from two screens away)
+    float h = clamp(vUv.y, 0.0, 1.0);
+    float drift = sin(h * 5.2 - uTime * 1.35 + seed) * (0.06 + 0.16 * h);
+    float puff = 0.055 * sin(h * 11.5 - uTime * 2.4 + seed * 2.1);
+    float halfW = mix(0.14, 0.44, pow(h, 0.65)) + puff;
+    float dCol = abs((vUv.x - 0.5) - drift) / max(0.08, halfW);
+    if (dCol > 1.0) discard;
+
+    float bodyMask = 1.0 - smoothstep(0.78, 1.0, dCol);
+    float inkBand = smoothstep(0.72, 0.92, dCol) * bodyMask;
+    float vertEnv = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.68, 1.0, h));
+    float billowShade = 0.82 + 0.18 * sin(h * 8.0 - uTime * 1.8 + dCol * 2.5);
+    float emberBase = exp(-h * 6.8) * max(0.0, vFlags.y);
+    vec3 smokeBase = vColor * billowShade;
+    smokeBase = mix(smokeBase, vec3(1.0, 0.54, 0.18), clamp(emberBase * 0.55, 0.0, 0.72));
+    smokeBase = mix(smokeBase, uInkColor, inkBand * 0.68);
+    smokeBase = applyAtmosphericHaze(smokeBase, vViewPos);
+
+    vec3 cloudEmissive = vec3(0.0);
+    vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+    smokeBase = mix(fogCloudCol, smokeBase, fogMasks.x);
+
+    float smokeAlpha = clamp(bodyMask * vertEnv * mix(0.72, 0.36, h) * fogMasks.x, 0.0, 0.86);
+    if (smokeAlpha < 0.01) discard;
+    vec3 baseEmber = vec3(1.0, 0.48, 0.14) * emberBase * fogVis * 0.85;
+    outColor = vec4(smokeBase, smokeAlpha);
+    outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
+    outEmissive = vec4(baseEmber, 0.0);
+    return;
+  }
+
   float glitch = clamp(vFlags.x, 0.0, 1.0);
   float emBoost = max(0.25, vFlags.y);
   float seed = vFlags.z;
