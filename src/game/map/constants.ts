@@ -159,6 +159,7 @@ export interface UrbanDistrict {
 
 export interface MapBridge {
   id: string;
+  kind?: 'bridge' | 'causeway' | 'viaduct';
   tx: number;
   tz: number;
   x: number;
@@ -388,6 +389,7 @@ export interface MapDataFields {
   maglevRoute?: WorldTilePoint[];
   waystations?: MapWaystationAnchor[];
   bridges?: MapBridge[];
+  viaducts?: MapBridge[];
   tunnels?: MapTunnel[];
   edgePortals?: MapEdgePortal[];
   garrisons?: MapGarrisonAnchor[];

@@ -1574,3 +1574,135 @@ test('Every base concrete pad touches a road tile and salvage pads create no orp
     }
   }
 });
+
+test('Cut-and-fill road profile varies elevation across terrain and no preset flattens all roads to one height (#43)', async () => {
+  const { stampCutAndFillRoadPolyline } = await import('../src/game/map/crossings.js');
+
+  // 1. Verify no preset flattens all road tiles to one single height, and spawns stay pathfindable
+  for (const entry of MAP_CATALOG.filter((m) => m.id !== 'procedural')) {
+    const map = generateMap(entry.id);
+    const distinctHeights = new Set();
+    for (let i = 0; i < map.biomes.length; i++) {
+      if (map.biomes[i] === BIOME.ASPHALT) {
+        distinctHeights.add(Math.round(map.heights[i] * 100));
+      }
+    }
+    assert.ok(
+      distinctHeights.size >= 8,
+      `${entry.id}: expected cut-and-fill road elevation variation (>=8 distinct heights), got ${distinctHeights.size}`
+    );
+  }
+
+  // 2. Verify flat core + smoothstep blended side skirts on a hillside
+  const size = 48;
+  const biomes = new Uint8Array(size * size);
+  const heights = new Float32Array(size * size);
+  const walkGrid = new Uint8Array(size * size).fill(1);
+  const buildGrid = new Uint8Array(size * size).fill(1);
+  for (let z = 0; z < size; z++) {
+    for (let x = 0; x < size; x++) {
+      heights[z * size + x] = 0.2 + Math.max(0, (x - 16) * 0.08);
+    }
+  }
+  const origZ24 = heights[24 * size + 24];
+  stampCutAndFillRoadPolyline({
+    pts: [
+      [8, 24],
+      [40, 24],
+    ],
+    halfWidth: 1.25,
+    skirtWidth: 2.0,
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    minFloor: 0.1,
+    gridSize: size,
+  });
+  // Core tiles across road width share the centerline height (flat cross-section)
+  assert.equal(
+    Math.abs(heights[23 * size + 24] - heights[24 * size + 24]) < 1e-4,
+    true,
+    'Road core must be level side-to-side'
+  );
+  assert.equal(biomes[24 * size + 24], BIOME.ASPHALT);
+  // Road rises smoothly along the hill from x=12 to x=36
+  assert.ok(heights[24 * size + 36] > heights[24 * size + 12] + 0.5, 'Road elevation must rise with terrain');
+  // Side skirt stays non-asphalt DIRT while blending terrain elevation
+  assert.equal(biomes[26 * size + 24], BIOME.DIRT);
+  assert.notEqual(heights[26 * size + 24], origZ24);
+});
+
+test('Viaduct crossings span dry low ground between plateaus and cliff tunnels get roofed portals (#43)', async () => {
+  const { precomputeCrossingCandidates, inspectPolylineAndStampCrossings } =
+    await import('../src/game/map/crossings.js');
+
+  // Two high plateaus (x<=22 and x>=38 at h=1.0) separated by dry low ground (h=0.1)
+  const size = 64;
+  const biomes = new Uint8Array(size * size);
+  const heights = new Float32Array(size * size).fill(0.1);
+  const walkGrid = new Uint8Array(size * size).fill(1);
+  const buildGrid = new Uint8Array(size * size).fill(1);
+  const fineKeepout = new Uint8Array(size * size);
+  for (let z = 0; z < size; z++) {
+    for (let x = 0; x < size; x++) {
+      if (x <= 22 || x >= 38) heights[z * size + x] = 1.0;
+    }
+  }
+  const cands = precomputeCrossingCandidates({
+    biomes,
+    heights,
+    walkGrid,
+    fineKeepout,
+    spawns: [{ tx: 8, tz: 8 }],
+    gridSize: size,
+    cellStep: 4,
+    cw: Math.ceil(size / 4),
+    mode: 'highway',
+  });
+  let hasViaductCandidate = false;
+  for (const list of cands.values()) {
+    if (list.some((c) => c.kind === 'viaduct')) {
+      hasViaductCandidate = true;
+      break;
+    }
+  }
+  assert.ok(hasViaductCandidate, 'Plateau-to-plateau dry low ground must produce viaduct candidates');
+
+  const autoBridges = [];
+  const tunnels = [];
+  const stampRes = inspectPolylineAndStampCrossings({
+    pts: [
+      [18, 32],
+      [42, 32],
+    ],
+    linkClass: 'highway',
+    allowBridges: true,
+    allowTunnels: true,
+    paintAsphalt: true,
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns: [{ tx: 8, tz: 8 }],
+    gridSize: size,
+    seenBridgeMidpoints: [],
+    seenTunnelMidpoints: [],
+    autoBridges,
+    tunnels,
+  });
+  assert.ok(
+    stampRes.crossings.some((c) => c.kind === 'viaduct'),
+    'Dry plateau-to-plateau span must record a viaduct crossing'
+  );
+  assert.equal(autoBridges.length, 0, 'Dry-ground viaduct must not leak into water-only autoBridges');
+  assert.ok(heights[32 * size + 30] >= 0.65, 'Viaduct deck across dry low ground must stay elevated');
+
+  // Verify cliff tunnels receive roofed portal arches and roof vent decks
+  const orb = generateMap('orbital_graveyard', 4242);
+  assert.ok(orb.tunnels.length >= 1, 'orbital_graveyard must include >=1 cliff tunnel');
+  assert.ok(
+    orb.props.some((p) => p.type === 'tunnelPortalArch') && orb.props.some((p) => p.type === 'tunnelRoofVentDeck'),
+    'Cliff tunnels must be framed with tunnelPortalArch and tunnelRoofVentDeck props'
+  );
+});

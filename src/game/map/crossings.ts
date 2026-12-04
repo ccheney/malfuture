@@ -229,7 +229,12 @@ export function precomputeCrossingCandidates(params: PrecomputeCrossingParams): 
 
         const [n1Tx, n1Tz] = coarseToFine(n1x, n1z);
         const n1Dry = isFineDryWalkable(n1Tx, n1Tz);
-        if (n1Dry && !segmentTouchesObstacle(cTx, cTz, n1Tx, n1Tz, biomes, gridSize)) {
+        const n1H = heights[n1Tz * gridSize + n1Tx];
+        if (
+          n1Dry &&
+          !segmentTouchesObstacle(cTx, cTz, n1Tx, n1Tz, biomes, gridSize) &&
+          !(cH >= 0.55 && n1H <= cH - 0.25)
+        ) {
           continue;
         }
 
@@ -279,15 +284,49 @@ export function precomputeCrossingCandidates(params: PrecomputeCrossingParams): 
             }
           }
 
-          if (keepoutHit || firstObsIdx <= 0 || lastObsIdx >= rayTiles.length - 1) break;
-          // Ensure no mixed cliff+water crossing and contiguous obstacle span
+          if (keepoutHit) break;
+          // Ensure no mixed cliff+water crossing and check water, cliff, or dry low-ground viaducts
           if (waterCount >= 2 && cliffCount >= 2) break;
-          if (waterCount < 2 && cliffCount < 2) break;
 
-          const obstacleKind: CrossingObstacleKind = cliffCount >= 2 ? 'cliff' : 'water';
-          const obstacleTiles = obstacleKind === 'cliff' ? cliffCount : waterCount;
+          const eH = heights[eTz * gridSize + eTx];
+          let obstacleKind: CrossingObstacleKind;
+          let firstSpanIdx = firstObsIdx;
+          let lastSpanIdx = lastObsIdx;
+          let obstacleTiles = 0;
+
+          if (cliffCount >= 2) {
+            if (firstObsIdx <= 0 || lastObsIdx >= rayTiles.length - 1) continue;
+            obstacleKind = 'cliff';
+            obstacleTiles = cliffCount;
+          } else if (waterCount >= 2) {
+            if (firstObsIdx <= 0 || lastObsIdx >= rayTiles.length - 1) continue;
+            obstacleKind = 'water';
+            obstacleTiles = waterCount;
+          } else {
+            // Check for dry low-ground gorge/valley between two elevated plateaus -> viaduct
+            if (waterCount > 0) break;
+            const minEndH = Math.min(cH, eH);
+            if (cH < 0.55 || eH < 0.55 || Math.abs(cH - eH) > 0.7) continue;
+            let lowCount = 0;
+            let firstLow = -1;
+            let lastLow = -1;
+            for (let ri = 1; ri < rayTiles.length - 1; ri++) {
+              const rh = heights[rayTiles[ri].tz * gridSize + rayTiles[ri].tx];
+              if (rh <= minEndH - 0.35) {
+                lowCount++;
+                if (firstLow < 0) firstLow = ri;
+                lastLow = ri;
+              }
+            }
+            if (lowCount < 4 || firstLow <= 0 || lastLow >= rayTiles.length - 1) continue;
+            obstacleKind = 'low_ground';
+            obstacleTiles = lowCount;
+            firstSpanIdx = firstLow;
+            lastSpanIdx = lastLow;
+          }
+
           let extraObsOutsideRun = false;
-          for (let ri = firstObsIdx; ri <= lastObsIdx; ri++) {
+          for (let ri = firstSpanIdx; ri <= lastSpanIdx; ri++) {
             const b = rayTiles[ri].b;
             if (obstacleKind === 'cliff' && isWaterOrSeepBiome(b)) {
               extraObsOutsideRun = true;
@@ -297,25 +336,31 @@ export function precomputeCrossingCandidates(params: PrecomputeCrossingParams): 
               extraObsOutsideRun = true;
               break;
             }
+            if (obstacleKind === 'low_ground' && isWaterOrSeepBiome(b)) {
+              extraObsOutsideRun = true;
+              break;
+            }
           }
           if (extraObsOutsideRun) break;
 
           // Anchor on dry bank tiles framing the obstacle
-          const aIdx = Math.max(0, firstObsIdx - (obstacleTiles <= 4 ? 2 : 1));
-          const bIdx = Math.min(rayTiles.length - 1, lastObsIdx + (obstacleTiles <= 4 ? 2 : 1));
+          const aIdx = Math.max(0, firstSpanIdx - (obstacleTiles <= 4 ? 2 : 1));
+          const bIdx = Math.min(rayTiles.length - 1, lastSpanIdx + (obstacleTiles <= 4 ? 2 : 1));
           const ax = rayTiles[aIdx].tx;
           const az = rayTiles[aIdx].tz;
           const bx = rayTiles[bIdx].tx;
           const bz = rayTiles[bIdx].tz;
 
-          if (!isFineDryWalkable(ax, az) || !isFineDryWalkable(bx, bz)) break;
+          if (!isFineDryWalkable(ax, az) || !isFineDryWalkable(bx, bz)) continue;
           const mx = Math.round((ax + bx) * 0.5);
           const mz = Math.round((az + bz) * 0.5);
-          if (isInsideSpawnBuildZone(mx, mz, spawns)) break;
+          if (isInsideSpawnBuildZone(mx, mz, spawns)) continue;
 
           const spanTiles = Math.hypot(bx - ax, bz - az);
-          const limit = obstacleKind === 'cliff' ? maxTunnelSpan : maxBridgeSpan;
-          if (spanTiles < 4.0 || spanTiles > limit) break;
+          const limit = obstacleKind === 'cliff' ? maxTunnelSpan : obstacleKind === 'low_ground' ? 32 : maxBridgeSpan;
+          const minSpan = obstacleKind === 'low_ground' ? 6.0 : 4.0;
+          if (spanTiles < minSpan) continue;
+          if (spanTiles > limit) break;
 
           const kind = chooseCrossingKind({
             obstacleKind,
@@ -331,11 +376,11 @@ export function precomputeCrossingCandidates(params: PrecomputeCrossingParams): 
           if (kind === 'ford') baseCost = 550 + spanInt * 40;
           else if (kind === 'bridge') baseCost = 1100 + spanInt * 95;
           else if (kind === 'causeway') baseCost = 1400 + spanInt * 110;
+          else if (kind === 'viaduct') baseCost = 1050 + spanInt * 85;
           else if (kind === 'tunnel') baseCost = 1350 + spanInt * 125;
           else baseCost = 1200 + spanInt * 100;
 
           const modePenalty = mode === 'portal' ? 900 : mode === 'track' ? 350 : 0;
-          const eH = heights[eTz * gridSize + eTx];
           const slopePen = kind === 'tunnel' ? 0 : Math.round(Math.max(0, Math.abs(eH - cH) - 0.5) * 450);
 
           const toCell = ez * cw + ex;
@@ -441,13 +486,17 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
     }
     const ha = heights[rAz * gridSize + rAx];
     const hb = heights[rBz * gridSize + rBx];
-    const passH = clampVal((ha + hb) * 0.5, 0.12, 0.45);
+    const endHa = ha > 0 ? ha : 0.22;
+    const endHb = hb > 0 ? hb : 0.22;
     const hw = Math.min(halfWidth, 1.35);
 
     const minX = Math.max(2, Math.floor(Math.min(rAx, rBx) - hw - 1));
     const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(rAx, rBx) + hw + 1));
     const minZ = Math.max(2, Math.floor(Math.min(rAz, rBz) - hw - 1));
     const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(rAz, rBz) + hw + 1));
+    const dx = rBx - rAx;
+    const dz = rBz - rAz;
+    const lenSq = dx * dx + dz * dz || 1;
     for (let tz = minZ; tz <= maxZ; tz++) {
       for (let tx = minX; tx <= maxX; tx++) {
         if (distToSeg2D(tx, tz, rAx, rAz, rBx, rBz) > hw) continue;
@@ -455,8 +504,9 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
         const idx = tz * gridSize + tx;
         if (fineKeepout && fineKeepout[idx]) continue;
         if (biomes[idx] === BIOME.CONCRETE) continue;
+        const tProj = clampVal(((tx - rAx) * dx + (tz - rAz) * dz) / lenSq, 0, 1);
         biomes[idx] = BIOME.ASPHALT;
-        heights[idx] = passH;
+        heights[idx] = clampVal(endHa + (endHb - endHa) * tProj, 0.12, 1.85);
         walkGrid[idx] = 1;
         buildGrid[idx] = 1;
       }
@@ -512,9 +562,9 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
   const dryHb = rawHb > 0 ? rawHb : 0.22;
   const deckH =
     kind === 'viaduct'
-      ? Math.max(dryHa, dryHb, 0.35)
+      ? Math.max(dryHa, dryHb, 0.65)
       : roadHeight !== null
-        ? Math.max(roadHeight, 0.2)
+        ? Math.max(roadHeight, (dryHa + dryHb) * 0.5, 0.2)
         : Math.max(0.22, (dryHa + dryHb) * 0.5);
 
   const minX = Math.max(2, Math.floor(Math.min(rAx, rBx) - halfWidth - 1));
@@ -545,6 +595,9 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
   }
 
   const crossing: Crossing = { kind, a: [rAx, rAz], b: [rBx, rBz] };
+  if (kind === 'viaduct') {
+    return { crossing };
+  }
   if (dupBridge) {
     return { crossing };
   }
@@ -553,6 +606,237 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
     crossing,
     autoBridge: [rAx, rAz, rBx, rBz, halfWidth],
   };
+}
+
+export interface CutAndFillPolylineParams {
+  pts: ReadonlyArray<readonly number[]>;
+  halfWidth: number;
+  skirtWidth?: number;
+  biomes: Uint8Array;
+  heights: Float32Array;
+  walkGrid: Uint8Array;
+  buildGrid: Uint8Array;
+  spawns?: readonly SpawnPoint[];
+  fineKeepout?: Uint8Array;
+  minFloor?: number;
+  floorOnly?: boolean;
+  skipObstacles?: boolean;
+  skipMarsh?: boolean;
+  skipSpawnZones?: boolean;
+  crossingProtected?: Uint8Array;
+  gridSize?: number;
+}
+
+/**
+ * Stamp a road polyline using a cut-and-fill profile:
+ * - Smoothed longitudinal centerline elevation following terrain above `minFloor`
+ * - Flat cross-section roadbed across `halfWidth`
+ * - Smoothstep-blended side skirts (`halfWidth` .. `halfWidth + skirtWidth`) into original terrain.
+ */
+export function stampCutAndFillRoadPolyline(params: CutAndFillPolylineParams): void {
+  const {
+    pts,
+    halfWidth,
+    skirtWidth = 1.8,
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns = [],
+    fineKeepout,
+    minFloor = 0.08,
+    floorOnly = false,
+    skipObstacles = true,
+    skipMarsh = false,
+    skipSpawnZones = true,
+    crossingProtected,
+    gridSize = 192,
+  } = params;
+
+  if (pts.length < 2) return;
+  const outerRad = halfWidth + Math.max(0, skirtWidth);
+
+  let bbMinX = gridSize;
+  let bbMaxX = -1;
+  let bbMinZ = gridSize;
+  let bbMaxZ = -1;
+  for (let i = 0; i < pts.length; i++) {
+    const px = pts[i][0];
+    const pz = pts[i][1];
+    if (px < bbMinX) bbMinX = px;
+    if (px > bbMaxX) bbMaxX = px;
+    if (pz < bbMinZ) bbMinZ = pz;
+    if (pz > bbMaxZ) bbMaxZ = pz;
+  }
+  const minX = Math.max(2, Math.floor(bbMinX - outerRad - 1));
+  const maxX = Math.min(gridSize - 3, Math.ceil(bbMaxX + outerRad + 1));
+  const minZ = Math.max(2, Math.floor(bbMinZ - outerRad - 1));
+  const maxZ = Math.min(gridSize - 3, Math.ceil(bbMaxZ + outerRad + 1));
+  if (maxX < minX || maxZ < minZ) return;
+
+  // Snapshot local terrain heights before blending skirts so overlapping segments stay consistent.
+  const boxW = maxX - minX + 1;
+  const boxH = maxZ - minZ + 1;
+  const origBox = new Float32Array(boxW * boxH);
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    const rowOff = (tz - minZ) * boxW;
+    for (let tx = minX; tx <= maxX; tx++) {
+      origBox[rowOff + (tx - minX)] = heights[tz * gridSize + tx];
+    }
+  }
+  const readOrig = (tx: number, tz: number): number => {
+    const cx = clampVal(Math.round(tx), minX, maxX);
+    const cz = clampVal(Math.round(tz), minZ, maxZ);
+    return origBox[(cz - minZ) * boxW + (cx - minX)];
+  };
+
+  // Sample longitudinal centerline elevations along all segments
+  const samples: Array<{ x: number; z: number; h: number; locked: boolean }> = [];
+  for (let s = 0; s < pts.length - 1; s++) {
+    const [ax, az] = pts[s];
+    const [bx, bz] = pts[s + 1];
+    const segLen = Math.hypot(bx - ax, bz - az);
+    const steps = Math.max(2, Math.ceil(segLen / 1.5));
+    const startK = s === 0 ? 0 : 1;
+    for (let k = startK; k <= steps; k++) {
+      const t = k / steps;
+      const sx = ax + (bx - ax) * t;
+      const sz = az + (bz - az) * t;
+      const rx = clampVal(Math.round(sx), 2, gridSize - 3);
+      const rz = clampVal(Math.round(sz), 2, gridSize - 3);
+      const idx = rz * gridSize + rx;
+      const b = biomes[idx];
+      const origH = readOrig(rx, rz);
+      const locked =
+        (skipSpawnZones && isInsideSpawnBuildZone(rx, rz, spawns)) ||
+        b === BIOME.CONCRETE ||
+        b === BIOME.RAMP ||
+        !!(crossingProtected && crossingProtected[idx]);
+      // Sample nearby terrain average when current tile is an un-floored dip
+      let baseH = origH;
+      if (!locked && isObstacleBiome(b)) {
+        baseH = minFloor;
+      }
+      const h = locked ? origH : floorOnly ? Math.max(minFloor, baseH) : Math.max(minFloor, baseH);
+      samples.push({ x: sx, z: sz, h, locked });
+    }
+  }
+  if (samples.length < 2) return;
+
+  // Longitudinal smoothing passes (keeps endpoints & locked crossing/spawn anchors fixed)
+  const nS = samples.length;
+  const hBuf = new Float32Array(nS);
+  for (let i = 0; i < nS; i++) hBuf[i] = samples[i].h;
+  for (let pass = 0; pass < 3; pass++) {
+    const nextH = new Float32Array(hBuf);
+    for (let i = 1; i < nS - 1; i++) {
+      if (samples[i].locked) continue;
+      const hm2 = hBuf[Math.max(0, i - 2)];
+      const hm1 = hBuf[i - 1];
+      const h0 = hBuf[i];
+      const hp1 = hBuf[i + 1];
+      const hp2 = hBuf[Math.min(nS - 1, i + 2)];
+      nextH[i] = hm2 * 0.12 + hm1 * 0.22 + h0 * 0.32 + hp1 * 0.22 + hp2 * 0.12;
+    }
+    hBuf.set(nextH);
+  }
+  // Forward + backward slope clamping (<= 0.32 rise per tile so all terrain units traverse smoothly)
+  for (let i = 1; i < nS; i++) {
+    if (samples[i].locked) continue;
+    const dStep = Math.max(0.5, Math.hypot(samples[i].x - samples[i - 1].x, samples[i].z - samples[i - 1].z));
+    const maxDelta = 0.32 * dStep;
+    hBuf[i] = clampVal(hBuf[i], hBuf[i - 1] - maxDelta, hBuf[i - 1] + maxDelta);
+    hBuf[i] = Math.max(minFloor, hBuf[i]);
+  }
+  for (let i = nS - 2; i >= 0; i--) {
+    if (samples[i].locked) continue;
+    const dStep = Math.max(0.5, Math.hypot(samples[i + 1].x - samples[i].x, samples[i + 1].z - samples[i].z));
+    const maxDelta = 0.32 * dStep;
+    hBuf[i] = clampVal(hBuf[i], hBuf[i + 1] - maxDelta, hBuf[i + 1] + maxDelta);
+    hBuf[i] = Math.max(minFloor, hBuf[i]);
+  }
+  for (let i = 0; i < nS; i++) samples[i].h = hBuf[i];
+
+  // Track closest centerline distance and target road height for each tile in the bounding box
+  const bestDist = new Float32Array(boxW * boxH).fill(1e9);
+  const bestRoadH = new Float32Array(boxW * boxH);
+
+  for (let k = 0; k < nS - 1; k++) {
+    const s0 = samples[k];
+    const s1 = samples[k + 1];
+    const sdx = s1.x - s0.x;
+    const sdz = s1.z - s0.z;
+    const lenSq = sdx * sdx + sdz * sdz || 1;
+    const segMinX = Math.max(minX, Math.floor(Math.min(s0.x, s1.x) - outerRad - 1));
+    const segMaxX = Math.min(maxX, Math.ceil(Math.max(s0.x, s1.x) + outerRad + 1));
+    const segMinZ = Math.max(minZ, Math.floor(Math.min(s0.z, s1.z) - outerRad - 1));
+    const segMaxZ = Math.min(maxZ, Math.ceil(Math.max(s0.z, s1.z) + outerRad + 1));
+    for (let tz = segMinZ; tz <= segMaxZ; tz++) {
+      const boxRow = (tz - minZ) * boxW;
+      for (let tx = segMinX; tx <= segMaxX; tx++) {
+        const tProj = clampVal(((tx - s0.x) * sdx + (tz - s0.z) * sdz) / lenSq, 0, 1);
+        const px = s0.x + sdx * tProj;
+        const pz = s0.z + sdz * tProj;
+        const d = Math.hypot(tx - px, tz - pz);
+        if (d > outerRad) continue;
+        const bIdx = boxRow + (tx - minX);
+        if (d < bestDist[bIdx]) {
+          bestDist[bIdx] = d;
+          bestRoadH[bIdx] = s0.h + (s1.h - s0.h) * tProj;
+        }
+      }
+    }
+  }
+
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    const boxRow = (tz - minZ) * boxW;
+    for (let tx = minX; tx <= maxX; tx++) {
+      const bIdx = boxRow + (tx - minX);
+      const d = bestDist[bIdx];
+      if (d > outerRad) continue;
+      if (skipSpawnZones && isInsideSpawnBuildZone(tx, tz, spawns)) continue;
+      const idx = tz * gridSize + tx;
+      if (fineKeepout && fineKeepout[idx]) continue;
+      if (crossingProtected && crossingProtected[idx]) continue;
+      const curB = biomes[idx];
+      if (
+        skipObstacles &&
+        (curB === BIOME.CONCRETE ||
+          curB === BIOME.WATER ||
+          curB === BIOME.SEEP ||
+          curB === BIOME.CLIFF ||
+          curB === BIOME.FORD ||
+          curB === BIOME.RAMP)
+      ) {
+        continue;
+      }
+
+      const roadH = bestRoadH[bIdx];
+      if (d <= halfWidth) {
+        if (skipObstacles) {
+          if (skipMarsh && curB === BIOME.MARSH) continue;
+          const isWet = (wx: number, wz: number): boolean => {
+            if (wx < 0 || wx >= gridSize || wz < 0 || wz >= gridSize) return false;
+            const wb = biomes[wz * gridSize + wx];
+            return wb === BIOME.WATER || wb === BIOME.SEEP;
+          };
+          const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
+          const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
+          const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
+          const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
+          if ((wetN && wetS) || (wetE && wetW)) continue;
+        }
+        biomes[idx] = BIOME.ASPHALT;
+        heights[idx] = roadH;
+        walkGrid[idx] = 1;
+        buildGrid[idx] = 1;
+      } else if (skirtWidth > 0 && (curB === BIOME.DIRT || curB === BIOME.MARSH)) {
+        const u = clampVal((d - halfWidth) / skirtWidth, 0, 1);
+        const blend = u * u * (3 - 2 * u);
+        heights[idx] = roadH * (1 - blend) + origBox[bIdx] * blend;
+      }
+    }
+  }
 }
 
 /**
@@ -744,6 +1028,17 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
         if (res) {
           linkCrossings.push(res.crossing);
           if (res.tunnel) tunnels.push(res.tunnel);
+          const minX = Math.max(2, Math.floor(Math.min(aPt.tx, bPt.tx) - 2));
+          const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(aPt.tx, bPt.tx) + 2));
+          const minZ = Math.max(2, Math.floor(Math.min(aPt.tz, bPt.tz) - 2));
+          const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(aPt.tz, bPt.tz) + 2));
+          for (let tz = minZ; tz <= maxZ; tz++) {
+            for (let tx = minX; tx <= maxX; tx++) {
+              if (distToSeg2D(tx, tz, aPt.tx, aPt.tz, bPt.tx, bPt.tz) <= 1.5) {
+                crossingProtected[tz * gridSize + tx] = 1;
+              }
+            }
+          }
         }
       }
       continue;
@@ -905,52 +1200,102 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
     return { crossings: linkCrossings, rejected: true };
   }
 
-  if (paintAsphalt) {
-    for (let s = 0; s < pts.length - 1; s++) {
-      const [ax, az] = pts[s];
-      const [bx, bz] = pts[s + 1];
-      const ha =
-        heights[clampVal(Math.round(az), 0, gridSize - 1) * gridSize + clampVal(Math.round(ax), 0, gridSize - 1)];
-      const hb =
-        heights[clampVal(Math.round(bz), 0, gridSize - 1) * gridSize + clampVal(Math.round(bx), 0, gridSize - 1)];
-      const segMinX = Math.max(2, Math.floor(Math.min(ax, bx) - 2));
-      const segMaxX = Math.min(gridSize - 3, Math.ceil(Math.max(ax, bx) + 2));
-      const segMinZ = Math.max(2, Math.floor(Math.min(az, bz) - 2));
-      const segMaxZ = Math.min(gridSize - 3, Math.ceil(Math.max(az, bz) + 2));
-      const dx = bx - ax;
-      const dz = bz - az;
-      const lenSq = dx * dx + dz * dz || 1;
-
-      for (let tz = segMinZ; tz <= segMaxZ; tz++) {
-        for (let tx = segMinX; tx <= segMaxX; tx++) {
-          if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
-          const idx = tz * gridSize + tx;
-          if (fineKeepout && fineKeepout[idx]) continue;
-          if (crossingProtected[idx]) continue;
-          const tProj = clampVal(((tx - ax) * dx + (tz - az) * dz) / lenSq, 0, 1);
-          const px = ax + dx * tProj;
-          const pz = az + dz * tProj;
-          if (Math.hypot(tx - px, tz - pz) > halfWidth) continue;
-          const curB = biomes[idx];
-          // NEVER pave bare asphalt over water, seep, cliff, concrete, ford, or ramp!
-          if (
-            curB === BIOME.CONCRETE ||
-            curB === BIOME.WATER ||
-            curB === BIOME.SEEP ||
-            curB === BIOME.CLIFF ||
-            curB === BIOME.FORD ||
-            curB === BIOME.RAMP
-          ) {
-            continue;
-          }
-          biomes[idx] = BIOME.ASPHALT;
-          const targetH = roadHeight !== null ? roadHeight : Math.max(0.08, ha + (hb - ha) * tProj);
-          heights[idx] = targetH;
-          walkGrid[idx] = 1;
-          buildGrid[idx] = 1;
-        }
+  // Detect dry low-ground plateau-to-plateau viaduct spans along the remaining dry polyline
+  if (paintAsphalt && allowBridges && (linkClass === 'highway' || linkClass === 'arterial' || linkClass === 'portal')) {
+    let i = 0;
+    while (i < sampled.length - 5) {
+      const p0 = sampled[i];
+      const idx0 = p0.tz * gridSize + p0.tx;
+      const h0 = heights[idx0];
+      if (
+        h0 < 0.65 ||
+        isObstacleBiome(biomes[idx0]) ||
+        crossingProtected[idx0] ||
+        isInsideSpawnBuildZone(p0.tx, p0.tz, spawns)
+      ) {
+        i++;
+        continue;
       }
+      // Look ahead for a dry low-ground gorge (>= 4 tiles <= h0 - 0.50) returning to a matching plateau (>= 0.65)
+      let j = i + 1;
+      let lowTiles = 0;
+      let hitObs = false;
+      while (j < sampled.length) {
+        const pj = sampled[j];
+        const jIdx = pj.tz * gridSize + pj.tx;
+        const jb = biomes[jIdx];
+        if (isWaterOrSeepBiome(jb) || jb === BIOME.CLIFF || jb === BIOME.CONCRETE || crossingProtected[jIdx]) {
+          hitObs = true;
+          break;
+        }
+        const hj = heights[jIdx];
+        const spanNow = Math.hypot(pj.tx - p0.tx, pj.tz - p0.tz);
+        if (spanNow > 34.0) break;
+        if (hj <= h0 - 0.5) {
+          lowTiles++;
+          j++;
+          continue;
+        }
+        if (lowTiles >= 4 && hj >= 0.65 && Math.abs(hj - h0) <= 0.65 && spanNow >= 6.0) {
+          const vRes = stampCrossing({
+            kind: 'viaduct',
+            ax: p0.tx,
+            az: p0.tz,
+            bx: pj.tx,
+            bz: pj.tz,
+            halfWidth,
+            biomes,
+            heights,
+            walkGrid,
+            buildGrid,
+            spawns,
+            fineKeepout,
+            roadHeight,
+            gridSize,
+            tileSize,
+            seenBridgeMidpoints,
+          });
+          if (vRes) {
+            linkCrossings.push(vRes.crossing);
+            const minX = Math.max(2, Math.floor(Math.min(p0.tx, pj.tx) - halfWidth - 1));
+            const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(p0.tx, pj.tx) + halfWidth + 1));
+            const minZ = Math.max(2, Math.floor(Math.min(p0.tz, pj.tz) - halfWidth - 1));
+            const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(p0.tz, pj.tz) + halfWidth + 1));
+            for (let tz = minZ; tz <= maxZ; tz++) {
+              for (let tx = minX; tx <= maxX; tx++) {
+                if (distToSeg2D(tx, tz, p0.tx, p0.tz, pj.tx, pj.tz) <= halfWidth) {
+                  crossingProtected[tz * gridSize + tx] = 1;
+                }
+              }
+            }
+          }
+          i = j;
+          break;
+        }
+        if (lowTiles === 0) break;
+        j++;
+      }
+      if (hitObs || j === i + 1 || i < j) i++;
     }
+  }
+
+  if (paintAsphalt) {
+    stampCutAndFillRoadPolyline({
+      pts,
+      halfWidth,
+      skirtWidth: 1.8,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      spawns,
+      fineKeepout,
+      minFloor: Math.max(0.08, roadHeight ?? 0.08),
+      skipObstacles: true,
+      skipSpawnZones: true,
+      crossingProtected,
+      gridSize,
+    });
   }
 
   return { crossings: linkCrossings, rejected: false };

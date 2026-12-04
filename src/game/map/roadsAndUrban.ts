@@ -18,6 +18,7 @@ import {
   type ExpansionHints,
   type GameMapLike,
 } from './constants.js';
+import { stampCutAndFillRoadPolyline } from './crossings.js';
 
 export type HeightOrSampler = number | ((tProj: number, idx: number) => number) | null;
 
@@ -35,6 +36,23 @@ export function paintAsphaltPolyline(
 ): void {
   if (recordTo && points.length >= 2) {
     recordTo.push(points.map(([x, z]) => [x, z]));
+  }
+  if (typeof targetHeight === 'number') {
+    stampCutAndFillRoadPolyline({
+      pts: points,
+      halfWidth,
+      skirtWidth: 1.8,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      minFloor: targetHeight >= 0.25 ? targetHeight : Math.max(0.08, targetHeight * 0.65),
+      skipObstacles,
+      skipMarsh: skipObstacles,
+      skipSpawnZones: false,
+      gridSize,
+    });
+    return;
   }
   for (let p = 0; p < points.length - 1; p++) {
     const [ax, az] = points[p];
@@ -129,7 +147,7 @@ export function paintCityRoadGrid(
 
     biomes[idx] = BIOME.ASPHALT;
     if (!preserveElevation) {
-      heights[idx] = 0.08;
+      heights[idx] = Math.max(0.08, heights[idx]);
     }
     walkGrid[idx] = 1;
     buildGrid[idx] = 1;
@@ -747,22 +765,86 @@ export function buildMapBridges(
   }
   for (let i = 0; i < rejectedSpecs.length; i++) {
     const [ax, az, bx, bz] = rejectedSpecs[i];
-    revertBridgeWaterDeck(map, ax, az, bx, bz);
+    revertBridgeWaterDeck(map, ax, az, bx, bz, bridges);
   }
 
   return reconcileBridgeSidesWithPlaces(map, bridges);
 }
 
-function revertBridgeWaterDeck(map: GameMapLike, brAx: number, brAz: number, brBx: number, brBz: number): void {
+/**
+ * Build viaduct span descriptors over dry low ground from worldGraph `viaduct` crossings.
+ */
+export function buildMapViaducts(map: GameMapLike, usedCrystalSet: Set<number> | null): MapBridge[] {
+  const scale = MAP_SIZE / LEGACY_GEN_SIZE;
+  const specs: Array<[number, number, number, number]> = [];
+  if (map.worldGraph && Array.isArray(map.worldGraph.links)) {
+    for (let li = 0; li < map.worldGraph.links.length; li++) {
+      const link = map.worldGraph.links[li];
+      for (let ci = 0; ci < link.crossings.length; ci++) {
+        const cr = link.crossings[ci];
+        if (cr.kind !== 'viaduct') continue;
+        const [ax, az] = cr.a;
+        const [bx, bz] = cr.b;
+        const dup = specs.some(
+          ([ex0, ez0, ex1, ez1]) =>
+            distToSegment(ax, az, ex0, ez0, ex1, ez1) <= 2.5 && distToSegment(bx, bz, ex0, ez0, ex1, ez1) <= 2.5
+        );
+        if (!dup) specs.push([ax, az, bx, bz]);
+      }
+    }
+  }
+  const viaducts: MapBridge[] = [];
+  for (let i = 0; i < specs.length; i++) {
+    const [ax, az, bx, bz] = specs[i];
+    const br = buildBridgeDescriptor(
+      map,
+      `viaduct_${viaducts.length}`,
+      ax,
+      az,
+      bx,
+      bz,
+      1.6 * scale,
+      i,
+      usedCrystalSet,
+      false
+    );
+    if (br) {
+      br.kind = 'viaduct';
+      viaducts.push(br);
+    }
+  }
+  return viaducts;
+}
+
+function revertBridgeWaterDeck(
+  map: GameMapLike,
+  brAx: number,
+  brAz: number,
+  brBx: number,
+  brBz: number,
+  survivingBridges: readonly MapBridge[] = []
+): void {
   const { biomes, heights, walkGrid, buildGrid } = map;
   const minX = Math.max(1, Math.floor(Math.min(brAx, brBx) - 3));
   const maxX = Math.min(MAP_SIZE - 2, Math.ceil(Math.max(brAx, brBx) + 3));
   const minZ = Math.max(1, Math.floor(Math.min(brAz, brBz) - 3));
   const maxZ = Math.min(MAP_SIZE - 2, Math.ceil(Math.max(brAz, brBz) + 3));
+  const isCoveredBySurvivor = (tx: number, tz: number): boolean => {
+    for (let k = 0; k < survivingBridges.length; k++) {
+      const sb = survivingBridges[k];
+      const sax = sb.ax ?? sb.tx;
+      const saz = sb.az ?? sb.tz;
+      const sbx = sb.bx ?? sb.tx;
+      const sbz = sb.bz ?? sb.tz;
+      if (distToSegment(tx, tz, sax, saz, sbx, sbz) <= 2.6) return true;
+    }
+    return false;
+  };
   for (let pass = 0; pass < 2; pass++) {
     for (let tz = minZ; tz <= maxZ; tz++) {
       for (let tx = minX; tx <= maxX; tx++) {
         if (distToSegment(tx, tz, brAx, brAz, brBx, brBz) > 2.8) continue;
+        if (isCoveredBySurvivor(tx, tz)) continue;
         const idx = tz * MAP_SIZE + tx;
         if (biomes[idx] !== BIOME.ASPHALT) continue;
         let wetBiome: number | null = null;
@@ -1023,7 +1105,8 @@ function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]):
         const brAz = br.az ?? br.tz;
         const brBx = br.bx ?? br.tx;
         const brBz = br.bz ?? br.tz;
-        revertBridgeWaterDeck(map, brAx, brAz, brBx, brBz);
+        const others = active.filter((_, idx) => idx !== i);
+        revertBridgeWaterDeck(map, brAx, brAz, brBx, brBz, others);
       }
     }
     active = keep;

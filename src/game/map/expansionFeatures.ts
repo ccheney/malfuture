@@ -23,7 +23,7 @@ import {
   type MapHazardAnchor,
   type TilePoint,
 } from './constants.js';
-import { buildMapBridges } from './roadsAndUrban.js';
+import { buildMapBridges, buildMapViaducts } from './roadsAndUrban.js';
 import { scatterSectorPoints, type ScatterAvoidPoint } from './resourcesAndObjectives.js';
 import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './vignettes.js';
 import { attachBridgeIdsToCrossings, registerMaglevLinks } from './worldGraph.js';
@@ -644,12 +644,14 @@ export function attachExpansionFeatures(
   map.maglevRoute = maglevRoute;
   map.waystations = waystations;
   map.bridges = bridges;
+  const viaducts = buildMapViaducts(map, usedCrystalSet);
+  map.viaducts = viaducts;
   map.garrisons = garrisons;
   map.sacredSites = sacredSites;
   map.collapsibleChokes = collapsibleChokes;
 
   if (map.worldGraph) {
-    attachBridgeIdsToCrossings(map.worldGraph, bridges);
+    attachBridgeIdsToCrossings(map.worldGraph, [...bridges, ...viaducts]);
     registerMaglevLinks(map.worldGraph, maglevRoute, true);
   }
 
