@@ -52,6 +52,7 @@ import {
   SIGNAGE_FS,
 } from '../shaders.js';
 import { ICON_STUDIO_VS, ICON_STUDIO_FS } from './iconBaker.js';
+import { DEAD_COLOR_STYLE } from '../../game/map/constants.js';
 
 export type GLContextLike = WebGL2RenderingContext;
 
@@ -1679,8 +1680,9 @@ export function createRendererPrograms(gl: GLContextLike): RendererProgramMap {
   return programs;
 }
 
-// District neon palettes matching resolveBuildingPalette() in propInstanced.vert
-export const DEAD_COLOR_STYLE = 10;
+// District neon palettes matching resolveBuildingPalette() in propInstanced.vert. The dead style is
+// defined once, with the map's colour styles (#77).
+export { DEAD_COLOR_STYLE };
 
 export function isDeadPropColorStyle(colorStyle: number | null | undefined): boolean {
   return (

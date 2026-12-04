@@ -509,7 +509,7 @@ export const environmentAndFogMethods = {
       w.transitionTimer -= dt;
       if (w.transitionTimer <= 0) {
         const prev = w.targetType || w.type;
-        const bias = typeof (w as { bias?: string | null }).bias === 'string' ? (w as { bias?: string }).bias : null;
+        const bias = typeof w.bias === 'string' ? w.bias : null;
         const basePool = ['clear', 'clear', 'rain', 'downpour', 'snow', 'blizzard', 'windstorm'];
         const pool = w.neonRain
           ? ['rain', 'rain', 'downpour']

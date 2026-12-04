@@ -677,6 +677,8 @@ export interface SimWeather {
   gustPhase: number;
   lightningFlash: number;
   lightningCooldown: number;
+  /** The MapTheme's weather bias (#79): weighs the next-weather draw toward this type. */
+  bias?: string | null;
   [key: string]: unknown;
 }
 
