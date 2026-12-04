@@ -26,6 +26,8 @@ import { getSceneKitById } from '../game/map/sceneKits/index.js';
 import { ROAD_LINK_CLASSES } from '../game/map/worldGraph.js';
 import { auditMap } from '../game/map/mapAudit.js';
 import { TILE_SIZE, MAP_SIZE } from '../engine/math.js';
+import { CAMERA_DEFAULTS } from '../engine/camera.js';
+import { buildPlaceTourPath, type CameraPath, type CameraPose } from '../engine/cameraPath.js';
 import {
   BUILDINGS,
   BUILDING_ORDER,
@@ -63,6 +65,7 @@ export const WEBMCP_ACTION_TOOL_NAMES = Object.freeze([
   'sell_building',
   'trigger_superweapon',
   'set_camera_focus',
+  'tour_map',
   'toggle_pause',
   'surrender',
 ] as const);
@@ -326,6 +329,8 @@ export interface WebMcpBridgeOptions {
   getLocalTeam?: () => number;
   dispatchCommand?: (cmd: string, payload: Record<string, unknown>) => boolean | WebMcpDispatchResult;
   setCameraFocus?: (x: number, z: number, opts?: { entityId?: number }) => boolean | void;
+  getCameraPose?: () => CameraPose | null;
+  playCameraPath?: (path: CameraPath) => boolean | void;
   setPaused?: (paused: boolean) => boolean | void;
   togglePause?: () => boolean | void;
   isPaused?: () => boolean;
@@ -854,6 +859,12 @@ function validateSchemaInput(
             return { valid: false, error: `All items in "${key}" must be integers`, data: inputObj };
           }
         }
+      } else if (propSchema.items?.type === 'string') {
+        for (const item of val) {
+          if (typeof item !== 'string') {
+            return { valid: false, error: `All items in "${key}" must be strings`, data: inputObj };
+          }
+        }
       }
     }
   }
@@ -917,6 +928,8 @@ export class WebMcpBridge {
   private _getLocalTeam: () => number;
   private _dispatchCommand: ((cmd: string, payload: Record<string, unknown>) => boolean | WebMcpDispatchResult) | null;
   private _setCameraFocus: ((x: number, z: number, opts?: { entityId?: number }) => boolean | void) | null;
+  private _getCameraPose: (() => CameraPose | null) | null;
+  private _playCameraPath: ((path: CameraPath) => boolean | void) | null;
   private _setPaused: ((paused: boolean) => boolean | void) | null;
   private _togglePause: (() => boolean | void) | null;
   private _isPaused: () => boolean;
@@ -944,6 +957,8 @@ export class WebMcpBridge {
       typeof opts.getLocalTeam === 'function' ? opts.getLocalTeam : () => this._getSim()?.localTeam ?? 0;
     this._dispatchCommand = typeof opts.dispatchCommand === 'function' ? opts.dispatchCommand : null;
     this._setCameraFocus = typeof opts.setCameraFocus === 'function' ? opts.setCameraFocus : null;
+    this._getCameraPose = typeof opts.getCameraPose === 'function' ? opts.getCameraPose : null;
+    this._playCameraPath = typeof opts.playCameraPath === 'function' ? opts.playCameraPath : null;
     this._setPaused = typeof opts.setPaused === 'function' ? opts.setPaused : null;
     this._togglePause = typeof opts.togglePause === 'function' ? opts.togglePause : null;
     this._isPaused = typeof opts.isPaused === 'function' ? opts.isPaused : () => Boolean(opts.paused);
@@ -2874,6 +2889,135 @@ export class WebMcpBridge {
       }
     );
 
+    // 14b. tour_map
+    const tourMap = this._wrapTool(
+      {
+        name: 'tour_map',
+        description:
+          'Fly the camera along a smooth path between explored canonical place names (never IDs) and return cleanly to the previous camera pose without revealing fog or mutating simulation state.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            places: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                'Ordered canonical place names to visit (only explored places, never numeric IDs). Defaults to currently explored places.',
+            },
+            hopDurationSec: {
+              type: 'number',
+              description: 'Optional seconds per hop between places (0.5..3.0).',
+            },
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+      },
+      (input: { places?: string[]; hopDurationSec?: number }) => {
+        const { sim, localTeam } = requireActiveSim();
+        const graph = sim.map?.worldGraph;
+        if (!graph || !Array.isArray(graph.places) || graph.places.length === 0) {
+          return { ok: false, error: 'Active map has no worldGraph places.' };
+        }
+
+        const targetPlaces: Place[] = [];
+        if (input.places !== undefined) {
+          if (input.places.length === 0) {
+            return { ok: false, error: 'Provide at least one explored canonical place name.' };
+          }
+          for (const rawName of input.places) {
+            const trimmed = rawName.trim();
+            if (!trimmed) {
+              return { ok: false, error: 'Provide non-empty canonical place names.' };
+            }
+            if (/^\d+$/.test(trimmed)) {
+              return { ok: false, error: 'Pass canonical place names, not internal numeric place IDs.' };
+            }
+            const lower = trimmed.toLowerCase();
+            const matched =
+              graph.places.find((p) => p.name === trimmed) ||
+              graph.places.find((p) => p.name.trim().toLowerCase() === lower);
+            if (!matched || !isTileExplored(sim, matched.tx, matched.tz, localTeam)) {
+              return { ok: false, error: `Unknown or unexplored place "${trimmed}".` };
+            }
+            targetPlaces.push(matched);
+          }
+        } else {
+          for (let i = 0; i < graph.places.length && targetPlaces.length < 6; i++) {
+            const p = graph.places[i];
+            if (p && isTileExplored(sim, p.tx, p.tz, localTeam)) {
+              targetPlaces.push(p);
+            }
+          }
+          if (targetPlaces.length === 0) {
+            return { ok: false, error: 'No explored places are currently available to tour.' };
+          }
+        }
+
+        const mapWorldSize = (sim.map?.size || sim.map?.width || MAP_SIZE) * TILE_SIZE;
+        const rawPose = this._getCameraPose?.();
+        const returnPose: CameraPose =
+          rawPose && Number.isFinite(rawPose.x) && Number.isFinite(rawPose.z) && Number.isFinite(rawPose.height)
+            ? {
+                x: rawPose.x,
+                z: rawPose.z,
+                height: rawPose.height,
+                pitchDeg: CAMERA_DEFAULTS.pitchDeg,
+              }
+            : {
+                x: mapWorldSize * 0.5,
+                z: mapWorldSize * 0.5,
+                height: CAMERA_DEFAULTS.defaultHeight,
+                pitchDeg: CAMERA_DEFAULTS.pitchDeg,
+              };
+
+        const hopDur =
+          typeof input.hopDurationSec === 'number' && Number.isFinite(input.hopDurationSec)
+            ? Math.max(0.5, Math.min(3.0, input.hopDurationSec))
+            : undefined;
+        const path = buildPlaceTourPath(graph, targetPlaces, returnPose, {
+          hopDurationSec: hopDur,
+        });
+
+        if (typeof this._playCameraPath === 'function') {
+          const ok = this._playCameraPath(path);
+          if (ok === false) {
+            return { ok: false, error: 'Failed to start camera tour path' };
+          }
+        } else if (typeof this._setCameraFocus === 'function') {
+          for (const p of targetPlaces) {
+            this._setCameraFocus((p.tx + 0.5) * TILE_SIZE, (p.tz + 0.5) * TILE_SIZE);
+          }
+          this._setCameraFocus(returnPose.x, returnPose.z);
+        } else {
+          return { ok: false, error: 'Camera tour callback is unavailable' };
+        }
+
+        const visitedPlaces = targetPlaces.map((p) => p.name);
+        try {
+          this._onAction({
+            cmd: 'tourMap',
+            payload: { places: visitedPlaces },
+            summary: `Tour map (${visitedPlaces.join(' → ')})`,
+            remote: false,
+          });
+        } catch {}
+
+        return {
+          ok: true,
+          visitedPlaces,
+          durationSec: round1(path.durationSec),
+          keyframeCount: path.keyframes.length,
+          fixedPitchDeg: path.fixedPitchDeg,
+          returnPose: {
+            x: round1(returnPose.x),
+            z: round1(returnPose.z),
+            height: round1(returnPose.height),
+          },
+        };
+      }
+    );
+
     // 15. toggle_pause
     const togglePause = this._wrapTool(
       {
@@ -2979,6 +3123,7 @@ export class WebMcpBridge {
       sellBuilding,
       triggerSuperweapon,
       setCameraFocus,
+      tourMap,
       togglePause,
       surrender
     );

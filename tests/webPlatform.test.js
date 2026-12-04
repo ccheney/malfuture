@@ -2,7 +2,16 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TILE_SIZE } from '../src/engine/math.js';
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE } from '../src/engine/math.js';
+import { CAMERA_DEFAULTS, RTSCamera } from '../src/engine/camera.js';
+import {
+  CAMERA_PATH_FIXED_PITCH_DEG,
+  applyCameraPathPose,
+  buildMatchIntroPath,
+  buildPlaceTourPath,
+  sampleCameraPath,
+} from '../src/engine/cameraPath.js';
+import { createMatchIntroOverlay } from '../src/ui/matchIntro.js';
 import { Simulation } from '../src/game/simulation.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import {
@@ -236,16 +245,16 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   assert.equal(bridge.isSupported(), true);
   assert.equal(bridge.syncMatchState({ inMatch: true, modalOpen: false }), true);
   assert.equal(bridge.isRegistered(), true);
-  assert.equal(registered.size, 20);
+  assert.equal(registered.size, 21);
   assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_TOOL_NAMES]);
 
-  // Verify 10 readOnlyHint tools + 1 dev readOnlyHint tool and 9 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
+  // Verify 10 readOnlyHint tools + 1 dev readOnlyHint tool and 10 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
   for (const name of [...WEBMCP_READONLY_TOOL_NAMES, ...WEBMCP_DEV_TOOL_NAMES]) {
     assert.equal(registered.get(name).tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
   }
   assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 10);
   assert.equal(WEBMCP_DEV_TOOL_NAMES.length, 1);
-  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 9);
+  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 10);
 
   const geoRes = JSON.parse(await registered.get('get_sector_geography').tool.execute({}));
   assert.equal(geoRes.ok, true);
@@ -426,10 +435,10 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   bridge.syncMatchState({ inMatch: true, modalOpen: true });
   assert.equal(bridge.isRegistered(), false);
   assert.equal(registered.size, 0);
-  assert.equal(abortedSignals.length, 20);
+  assert.equal(abortedSignals.length, 21);
 
   bridge.syncMatchState({ inMatch: true, modalOpen: false });
-  assert.equal(registered.size, 20);
+  assert.equal(registered.size, 21);
   bridge.setEnabled(false);
   assert.equal(registered.size, 0);
   bridge.destroy();
@@ -2615,4 +2624,235 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   }
 
   ai.destroy();
+});
+
+// ============================================================================
+// #103, #105, #110 CameraPath, MatchIntro Overlay & WebMCP tour_map
+// ============================================================================
+test('cameraPath (#103): fixed 48° pitch, player-side bounds, exact defaultPose & preserved saved zoom', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 1337 });
+  const graph = sim.map?.worldGraph;
+  assert.ok(graph && Array.isArray(graph.places) && graph.places.length > 0);
+  const graphBefore = JSON.stringify(graph);
+
+  const p0Spawn = sim.map.spawns[0];
+  const p1Spawn = sim.map.spawns[1];
+  const spawnWorld = { x: (p0Spawn.tx + 0.5) * TILE_SIZE, z: (p0Spawn.tz + 0.5) * TILE_SIZE };
+  const enemyWorld = { x: (p1Spawn.tx + 0.5) * TILE_SIZE, z: (p1Spawn.tz + 0.5) * TILE_SIZE };
+
+  const savedZoomHeight = 72;
+  const defaultPose = { x: spawnWorld.x, z: spawnWorld.z, height: savedZoomHeight };
+  const introPath = buildMatchIntroPath(graph, spawnWorld, defaultPose, {
+    enemySpawns: [enemyWorld],
+  });
+
+  assert.equal(CAMERA_PATH_FIXED_PITCH_DEG, 48);
+  assert.equal(introPath.fixedPitchDeg, 48);
+  assert.equal(introPath.durationSec, 10);
+  assert.ok(introPath.keyframes.length >= 6);
+
+  // Every sampled keyframe stays strictly closer to player spawn than enemy spawn (never crosses to enemy side)
+  for (let t = 0; t <= introPath.durationSec; t += 0.25) {
+    const sample = sampleCameraPath(introPath, t);
+    assert.equal(sample.pitchDeg, 48);
+    assert.ok(sample.x >= 0 && sample.x <= WORLD_SIZE);
+    assert.ok(sample.z >= 0 && sample.z <= WORLD_SIZE);
+    const dPlayer = Math.hypot(sample.x - spawnWorld.x, sample.z - spawnWorld.z);
+    const dEnemy = Math.hypot(sample.x - enemyWorld.x, sample.z - enemyWorld.z);
+    assert.ok(
+      dPlayer <= dEnemy,
+      `Intro sample at t=${t} must stay on player side (dPlayer=${dPlayer.toFixed(1)}, dEnemy=${dEnemy.toFixed(1)})`
+    );
+  }
+
+  // Final sample lands on exact defaultPose and preserves saved zoom
+  const endSample = sampleCameraPath(introPath, introPath.durationSec);
+  assert.equal(endSample.x, defaultPose.x);
+  assert.equal(endSample.z, defaultPose.z);
+  assert.equal(endSample.height, savedZoomHeight);
+  assert.equal(endSample.done, true);
+
+  // Apply to RTSCamera enforces 48° pitch and exact target/height
+  const cam = new RTSCamera({ height: savedZoomHeight });
+  applyCameraPathPose(cam, endSample);
+  assert.equal(cam.targetX, defaultPose.x);
+  assert.equal(cam.targetZ, defaultPose.z);
+  assert.equal(cam.height, savedZoomHeight);
+  assert.ok(Math.abs(cam.pitch - (CAMERA_DEFAULTS.pitchDeg * Math.PI) / 180) < 1e-6);
+
+  // Pure render-only reading of worldGraph (zero mutation)
+  assert.equal(JSON.stringify(graph), graphBefore);
+
+  // buildPlaceTourPath visits explored places and returns cleanly to returnPose
+  const explored = graph.places.slice(0, 3);
+  const returnPose = { x: 94, z: 212, height: 61 };
+  const tourPath = buildPlaceTourPath(graph, explored, returnPose);
+  assert.equal(tourPath.fixedPitchDeg, 48);
+  const tourStart = sampleCameraPath(tourPath, 0);
+  const tourEnd = sampleCameraPath(tourPath, tourPath.durationSec);
+  assert.equal(tourStart.x, returnPose.x);
+  assert.equal(tourStart.z, returnPose.z);
+  assert.equal(tourStart.height, returnPose.height);
+  assert.equal(tourEnd.x, returnPose.x);
+  assert.equal(tourEnd.z, returnPose.z);
+  assert.equal(tourEnd.height, returnPose.height);
+});
+
+test('matchIntro (#105): direct DOM title card & letterbox use .textContent, theme accent, and honor reduced-motion/skip', () => {
+  const makeMockEl = (tag) => {
+    const el = createDomElementMock(tag);
+    el.children = [];
+    el.parentNode = null;
+    el.appendChild = (child) => {
+      child.parentNode = el;
+      el.children.push(child);
+      return child;
+    };
+    el.removeChild = (child) => {
+      const idx = el.children.indexOf(child);
+      if (idx >= 0) el.children.splice(idx, 1);
+      child.parentNode = null;
+      return child;
+    };
+    return el;
+  };
+  const bodyEl = makeMockEl('body');
+  const appEl = makeMockEl('div');
+  appEl.id = 'app';
+  const mockDoc = {
+    body: bodyEl,
+    createElement: (tag) => makeMockEl(tag),
+    getElementById: (id) => (id === 'app' ? appEl : null),
+  };
+  appEl.ownerDocument = mockDoc;
+
+  const overlay = createMatchIntroOverlay(appEl);
+  bodyEl.classList.add('is-match-intro');
+  overlay.setCurtainOpacity(1);
+  assert.equal(overlay.curtain.style.opacity, '1.000');
+  assert.equal(overlay.curtain.hidden, false);
+
+  overlay.showLetterbox();
+  assert.equal(overlay.root.classList.contains('is-letterbox'), true);
+
+  // XSS-safe .textContent rendering + theme accent color
+  const xssTitle = '<img src=x onerror=alert(1)> Rustbasin';
+  overlay.showTitleCard({
+    mapName: xssTitle,
+    themeLine: 'Acid canyon highways & shattered overpasses.',
+    accentColor: '#ff8a2b',
+  });
+  assert.equal(overlay.titleEl.textContent, xssTitle);
+  assert.equal(overlay.themeEl.textContent, 'Acid canyon highways & shattered overpasses.');
+  assert.equal(overlay.ruleEl.style.backgroundColor, '#ff8a2b');
+  assert.equal(overlay.titleCard.hidden, false);
+  assert.equal(overlay.titleCard.classList.contains('is-visible'), true);
+
+  // Retract letterbox fades HUD back in
+  overlay.retractLetterboxAndShowHud();
+  assert.equal(overlay.root.classList.contains('is-letterbox'), false);
+  assert.equal(overlay.root.classList.contains('is-retracting'), true);
+  assert.equal(bodyEl.classList.contains('is-match-intro'), false);
+
+  // Reduced motion shows title without letterbox bars
+  overlay.showReducedMotionTitle({
+    mapName: 'Neon Monolith',
+    themeLine: 'Corporate glass towers in neon rain.',
+    accentColor: '#2cf6ff',
+  });
+  assert.equal(overlay.root.classList.contains('is-reduced-motion'), true);
+  assert.equal(overlay.root.classList.contains('is-letterbox'), false);
+  assert.equal(overlay.titleEl.textContent, 'Neon Monolith');
+
+  // Skip immediate resets synchronously
+  overlay.skipImmediate();
+  assert.equal(overlay.root.hidden, true);
+  assert.equal(overlay.titleCard.hidden, true);
+  assert.equal(overlay.curtain.hidden, true);
+  overlay.dispose();
+});
+
+test('WebMcpBridge tour_map (#110): visits explored place names only, rejects IDs & fogged places, returns to pose, mutates zero sim/fog', async () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 1337 });
+  const graph = sim.map?.worldGraph;
+  assert.ok(graph && graph.places.length >= 2);
+
+  // No-op when document.modelContext is absent
+  const noopBridge = new WebMcpBridge({ getSim: () => sim });
+  assert.equal(noopBridge.isSupported(), false);
+  assert.equal(noopBridge.registerAll(), false);
+
+  // Reveal two canonical places and keep another place strictly fogged
+  sim.fog.grid.fill(FOG_UNEXPLORED);
+  const basePlace = graph.places.find((p) => p.kind === 'base');
+  const distPlace = graph.places.find((p) => p.kind === 'district' && p.name !== basePlace?.name);
+  const foggedPlace = graph.places.find(
+    (p) => p.id !== basePlace?.id && p.id !== distPlace?.id && Math.hypot(p.tx - basePlace.tx, p.tz - basePlace.tz) > 12
+  );
+  assert.ok(basePlace && distPlace && foggedPlace);
+
+  const markTileExplored = (tx, tz) => {
+    const gx = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(tx)));
+    const gz = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(tz)));
+    sim.fog.grid[gz * sim.fog.size + gx] = FOG_VISIBLE;
+  };
+  markTileExplored(basePlace.tx, basePlace.tz);
+  markTileExplored(distPlace.tx, distPlace.tz);
+
+  const fogBefore = Uint8Array.from(sim.fog.grid);
+  const tickBefore = sim.tick;
+  const unitsBefore = sim.units.length;
+  const buildingsBefore = sim.buildings.length;
+
+  const registered = new Map();
+  const playedPaths = [];
+  const savedCameraPose = { x: 88, z: 244, height: 63, pitchDeg: 48 };
+  const bridge = new WebMcpBridge({
+    modelContext: {
+      registerTool(tool, { signal }) {
+        registered.set(tool.name, { tool, signal });
+      },
+    },
+    getSim: () => sim,
+    getLocalTeam: () => 0,
+    getCameraPose: () => ({ ...savedCameraPose }),
+    playCameraPath: (path) => {
+      playedPaths.push(path);
+      return true;
+    },
+  });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  const tourTool = registered.get('tour_map')?.tool;
+  assert.ok(tourTool, 'tour_map must be registered');
+
+  // Rejects numeric IDs
+  const idReject = JSON.parse(await tourTool.execute({ places: ['0', '1'] }));
+  assert.equal(idReject.ok, false);
+  assert.match(idReject.error, /name/i);
+
+  // Rejects unexplored places
+  const fogReject = JSON.parse(await tourTool.execute({ places: [basePlace.name, foggedPlace.name] }));
+  assert.equal(fogReject.ok, false);
+  assert.match(fogReject.error, /unexplored|unknown/i);
+  assert.equal(playedPaths.length, 0);
+
+  // Tours explored places by canonical name and returns cleanly to previous camera pose
+  const okTour = JSON.parse(await tourTool.execute({ places: [basePlace.name, distPlace.name] }));
+  assert.equal(okTour.ok, true);
+  assert.deepEqual(okTour.visitedPlaces, [basePlace.name, distPlace.name]);
+  assert.equal(okTour.fixedPitchDeg, 48);
+  assert.equal(playedPaths.length, 1);
+
+  const tourPath = playedPaths[0];
+  const endPose = sampleCameraPath(tourPath, tourPath.durationSec);
+  assert.equal(endPose.x, savedCameraPose.x);
+  assert.equal(endPose.z, savedCameraPose.z);
+  assert.equal(endPose.height, savedCameraPose.height);
+
+  // Zero tiles explored and zero simulation mutation
+  assert.deepEqual(sim.fog.grid, fogBefore);
+  assert.equal(sim.tick, tickBefore);
+  assert.equal(sim.units.length, unitsBefore);
+  assert.equal(sim.buildings.length, buildingsBefore);
+  bridge.destroy();
 });

@@ -765,6 +765,7 @@ async function main(): Promise<void> {
     toHeight: number;
   }
   let cameraGlide: OpeningCameraGlideState | null = null;
+  let cameraTourPath: { path: CameraPath; elapsed: number } | null = null;
   interface ActiveMatchIntroState {
     elapsed: number;
     duration: number;
@@ -1259,6 +1260,7 @@ async function main(): Promise<void> {
   };
 
   const cancelCameraGlide = () => {
+    cameraTourPath = null;
     if (activeIntro) {
       skipMatchIntro();
       return;
@@ -3986,7 +3988,7 @@ async function main(): Promise<void> {
       skipMatchIntro();
       return;
     }
-    if (cameraGlide) {
+    if (cameraGlide || cameraTourPath) {
       cancelCameraGlide();
     }
   };
@@ -4021,7 +4023,20 @@ async function main(): Promise<void> {
     },
     setCameraFocus: (x, z) => {
       if (sim?.isCinematicLocked?.()) return;
+      cameraTourPath = null;
       camera.jumpTo(x, z);
+    },
+    getCameraPose: () => ({
+      x: camera.targetX,
+      z: camera.targetZ,
+      height: camera.height,
+      pitchDeg: CAMERA_DEFAULTS.pitchDeg,
+    }),
+    playCameraPath: (path) => {
+      if (sim?.isCinematicLocked?.() || activeIntro) return false;
+      cameraGlide = null;
+      cameraTourPath = { path, elapsed: 0 };
+      return true;
     },
     setPaused: (p) => {
       setPaused(p);
@@ -4960,6 +4975,13 @@ async function main(): Promise<void> {
 
       if (tSec >= activeIntro.duration) {
         finishMatchIntro(false);
+      }
+    } else if (cameraTourPath && !uiState.paused && !dialogs.isAnyModalOpen()) {
+      cameraTourPath.elapsed += rawDt;
+      const tourPose = sampleCameraPath(cameraTourPath.path, cameraTourPath.elapsed);
+      applyCameraPathPose(camera, tourPose);
+      if (tourPose.done || cameraTourPath.elapsed >= cameraTourPath.path.durationSec) {
+        cameraTourPath = null;
       }
     } else if (cameraGlide && !uiState.paused && !dialogs.isAnyModalOpen()) {
       cameraGlide.elapsed += rawDt;
