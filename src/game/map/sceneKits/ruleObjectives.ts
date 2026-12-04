@@ -143,6 +143,38 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     emitterColor: '#ff7034',
     sound: 'amb_geo_flare',
   }),
+  makeObjectiveRuleKit({
+    id: 'rule_substation',
+    name: 'Grid Power Substation',
+    rule: { host: 'techLandmark', type: 'substation' },
+    tier: 'major',
+    nucleusProp: 'hologramProjectorPad',
+    satellites: [
+      { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'hologramProjectorPad', dx: 0, dz: -3, surface: 'land', blocksPath: false, optional: true },
+    ],
+    lightColor: '#44e0ff',
+    emitterKind: 'hologram',
+    emitterColor: '#44e0ff',
+    sound: 'amb_substation_hum',
+  }),
+  makeObjectiveRuleKit({
+    id: 'rule_watch_post',
+    name: 'Frontier Watch Post',
+    rule: { host: 'techLandmark', type: 'watch_post' },
+    tier: 'major',
+    nucleusProp: 'hologramProjectorPad',
+    satellites: [
+      { propType: 'crosswalkSignalArch', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'neonLanternArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'hologramProjectorPad', dx: 0, dz: -3, surface: 'land', blocksPath: false, optional: true },
+    ],
+    lightColor: '#3ef7ff',
+    emitterKind: 'hologram',
+    emitterColor: '#3ef7ff',
+    sound: 'amb_radar_sweep',
+  }),
 
   // Garrisons (2)
   makeObjectiveRuleKit({

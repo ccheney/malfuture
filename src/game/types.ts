@@ -861,7 +861,7 @@ export type MapObjectKind =
 
 export interface MapObjectStub {
   kind: MapObjectKind;
-  id: number;
+  id: number | string;
   x: number;
   y: number;
   z: number;
@@ -872,7 +872,7 @@ export interface MapObjectStub {
 
 export interface MapObjectDescription {
   kind: MapObjectKind;
-  id: number;
+  id: number | string;
   title: string;
   subtitle: string;
   ringBadge: string;

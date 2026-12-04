@@ -202,7 +202,7 @@ export interface AISleeperRecord {
 }
 
 export interface AILandmarkRecord {
-  id: number;
+  id: number | string;
   type?: string;
   x: number;
   z: number;

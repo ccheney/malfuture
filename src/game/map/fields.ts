@@ -373,6 +373,20 @@ function extractCrystalClusterAnchors(
 /**
  * Compute all shared terrain fields and movement lanes once per generated map.
  */
+export function computeSpawnWalkableDistanceFields(
+  spawns: ReadonlyArray<{ tx: number; tz: number }>,
+  size: number,
+  biomes: Uint8Array,
+  heights: Float32Array,
+  walkGrid: Uint8Array
+): Uint16Array[] {
+  const out: Uint16Array[] = [];
+  for (let i = 0; i < spawns.length; i++) {
+    out.push(computeSpawnWalkableField(spawns[i].tx, spawns[i].tz, size, biomes, heights, walkGrid).distances);
+  }
+  return out;
+}
+
 export function computeMapFields(mapData: MapDataFields): MapFields {
   const size = mapData.size;
   const N = size * size;

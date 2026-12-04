@@ -26,7 +26,7 @@ interface CacheMetaEntry {
 
 export interface MapObjectRef {
   kind: MapObjectKind | string;
-  id: number;
+  id: number | string;
 }
 
 export interface WorldPickPos {
@@ -54,6 +54,16 @@ const LANDMARK_META: Record<string, LandmarkMetaEntry> = {
     title: 'GEOTHERMAL REACTOR',
     howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Grants +90 global Power grid capacity and +1.5 Alloy/s passive income.',
+  },
+  substation: {
+    title: 'GRID SUBSTATION',
+    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    benefit: 'Grants +60 global Power grid capacity while controlled.',
+  },
+  watch_post: {
+    title: 'FRONTIER WATCH POST',
+    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    benefit: 'Reveals a permanent 10-tile radar radius around the watch post.',
   },
 };
 

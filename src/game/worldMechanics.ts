@@ -20,7 +20,7 @@ export const HIGH_GROUND_MIN_ELEV = 1.1;
 export const MAX_GARRISON_OCCUPANTS = 4;
 
 export interface WorldPosInput {
-  id?: number;
+  id?: number | string;
   type?: string;
   wx?: number;
   wz?: number;
@@ -49,7 +49,7 @@ export interface TileSpanEntry {
 }
 
 export interface TechLandmark {
-  id: number;
+  id: number | string;
   type: string;
   tx: number;
   tz: number;
@@ -79,7 +79,7 @@ export interface MaglevTrain {
   segT: number;
   arcDist?: number;
   dockTimer?: number;
-  dockedStationId?: number;
+  dockedStationId?: number | string;
   speed: number;
   hp: number;
   maxHp: number;
@@ -91,7 +91,7 @@ export interface MaglevTrain {
 }
 
 export interface MaglevWaystation {
-  id: number;
+  id: number | string;
   tx: number;
   tz: number;
   x: number;
@@ -136,7 +136,7 @@ export interface MaglevState {
 }
 
 export interface BridgeEntry {
-  id: number;
+  id: number | string;
   tx: number;
   tz: number;
   length: number;
@@ -172,7 +172,7 @@ export interface GarrisonOccupant {
 }
 
 export interface GarrisonEntry {
-  id: number;
+  id: number | string;
   tx: number;
   tz: number;
   x: number;
@@ -190,7 +190,7 @@ export interface GarrisonEntry {
 }
 
 export interface SacredSite {
-  id: number;
+  id: number | string;
   tx: number;
   tz: number;
   x: number;
@@ -210,7 +210,7 @@ export interface SacredVictoryState {
 }
 
 export interface CollapsibleChoke {
-  id: number;
+  id: number | string;
   tx: number;
   tz: number;
   axis: 'x' | 'z';
@@ -767,6 +767,7 @@ export class WorldMechanics {
     const defaults = ['overwatch_spire', 'nano_gantry', 'skydrop_pad', 'geo_reactor'];
 
     if (Array.isArray(raw)) {
+      const usedIds = new Set<number | string>();
       for (let i = 0; i < raw.length; i++) {
         const item = raw[i];
         const pos = resolvePos(sim, item);
@@ -775,9 +776,17 @@ export class WorldMechanics {
           tx: Math.floor(pos.x / TILE_SIZE),
           tz: Math.floor(pos.z / TILE_SIZE),
         };
+        const lmType = item.type || defaults[i % defaults.length];
+        let lmId: number | string = item.id !== undefined && item.id !== null && item.id !== '' ? item.id : `${lmType}_${i}`;
+        if (usedIds.has(lmId)) {
+          let suffix = i;
+          while (usedIds.has(`${lmType}_${suffix}`)) suffix++;
+          lmId = `${lmType}_${suffix}`;
+        }
+        usedIds.add(lmId);
         this.techLandmarks.push({
-          id: item.id || i + 1,
-          type: item.type || defaults[i % defaults.length],
+          id: lmId,
+          type: lmType,
           tx: item.tx ?? tile.tx,
           tz: item.tz ?? tile.tz,
           x: pos.x,
@@ -1123,7 +1132,9 @@ export class WorldMechanics {
   // ---- 1. TECH LANDMARKS ----
 
   private _onLandmarkCaptured(target: TechLandmark, team: number, prevOwner: number): void {
-    if (target.type === 'geo_reactor' || prevOwner >= 0) {
+    const lmCfg = TECH_LANDMARKS[target.type as keyof typeof TECH_LANDMARKS];
+    const hasPowerBonus = lmCfg && 'powerBonus' in lmCfg && typeof lmCfg.powerBonus === 'number';
+    if (hasPowerBonus || prevOwner >= 0) {
       this.sim?.recalculateEconomy?.();
     }
 
@@ -1132,13 +1143,15 @@ export class WorldMechanics {
       nano_gantry: 'NANO-GANTRY ONLINE (+2.5 HP/s REPAIR)',
       skydrop_pad: 'SKYDROP PAD ONLINE (FREE PODS)',
       geo_reactor: `GEO-REACTOR ONLINE (+${TECH_LANDMARKS.geo_reactor.powerBonus} POWER)`,
+      substation: `SUBSTATION ONLINE (+${TECH_LANDMARKS.substation.powerBonus} POWER)`,
+      watch_post: `WATCH POST ONLINE (${TECH_LANDMARKS.watch_post.radarRadiusTiles}-TILE RADAR)`,
     };
     this._emitPopup(labelMap[target.type] || 'TECH LANDMARK CAPTURED!', target.x, target.z, team, '#3ef7ff');
     this._emitAudio('tech_captured', { x: target.x, z: target.z, team, landmarkType: target.type });
     this.sim?.pushAlert?.('capture', labelMap[target.type] || 'Tech Landmark captured!', target.x, target.z, team);
   }
 
-  captureLandmark(sapper: UnitState | null | undefined, landmarkId: number | null = null): TechLandmark | null {
+  captureLandmark(sapper: UnitState | null | undefined, landmarkId: number | string | null = null): TechLandmark | null {
     if (!sapper || sapper.hp <= 0) return null;
     if (!(sapper.isEngineer || sapper.type === 'engineer')) return null;
 
@@ -1168,8 +1181,10 @@ export class WorldMechanics {
     let bonus = 0;
     for (let i = 0; i < this.techLandmarks.length; i++) {
       const lm = this.techLandmarks[i];
-      if (lm.owner === team && lm.type === 'geo_reactor') {
-        bonus += TECH_LANDMARKS.geo_reactor.powerBonus;
+      if (lm.owner !== team) continue;
+      const cfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
+      if (cfg && 'powerBonus' in cfg && typeof cfg.powerBonus === 'number') {
+        bonus += cfg.powerBonus;
       }
     }
     return bonus;
@@ -1282,7 +1297,7 @@ export class WorldMechanics {
     }
   }
 
-  destroyBridge(bridgeId: number): boolean {
+  destroyBridge(bridgeId: number | string): boolean {
     const b = this.bridges.find((item) => item.id === bridgeId);
     if (!b || b.state === 'destroyed') return false;
 
@@ -1324,7 +1339,7 @@ export class WorldMechanics {
     return true;
   }
 
-  damageBridge(bridgeId: number, dmg: number, meta: { instant?: boolean } = {}): boolean {
+  damageBridge(bridgeId: number | string, dmg: number, meta: { instant?: boolean } = {}): boolean {
     const b = this.bridges.find((item) => item.id === bridgeId);
     if (!b || b.state === 'destroyed') return false;
     if (meta.instant) return this.destroyBridge(bridgeId);
@@ -1336,7 +1351,7 @@ export class WorldMechanics {
     return true;
   }
 
-  hackBridge(sapper: UnitState | null | undefined, bridgeId: number | null = null): BridgeEntry | null {
+  hackBridge(sapper: UnitState | null | undefined, bridgeId: number | string | null = null): BridgeEntry | null {
     if (!sapper || sapper.hp <= 0) return null;
     if (!(sapper.isEngineer || sapper.type === 'engineer')) return null;
 
@@ -1378,7 +1393,7 @@ export class WorldMechanics {
 
   // ---- 4. GARRISONABLE URBAN STRONGPOINTS ----
 
-  enterGarrison(unit: UnitState | null | undefined, strongpointId: number | null = null): boolean {
+  enterGarrison(unit: UnitState | null | undefined, strongpointId: number | string | null = null): boolean {
     if (!unit || unit.hp <= 0 || unit.hasRelicId || unit.garrisonedIn) return false;
     if (unit.type !== 'droid' && unit.type !== 'rocket') return false;
 
@@ -1422,7 +1437,7 @@ export class WorldMechanics {
     return true;
   }
 
-  ejectGarrison(team: number, strongpointId: number): Array<UnitState | Record<string, unknown>> {
+  ejectGarrison(team: number, strongpointId: number | string): Array<UnitState | Record<string, unknown>> {
     const sp = this.garrisons.find((g) => g.id === strongpointId);
     if (!sp || sp.occupants.length === 0) return [];
     if (sp.owner >= 0 && sp.owner !== team && !this.sim?.isAllyTeam?.(sp.owner, team)) return [];
@@ -1464,7 +1479,7 @@ export class WorldMechanics {
   }
 
   damageGarrison(
-    strongpointId: number,
+    strongpointId: number | string,
     dmg: number,
     attacker:
       | UnitState
@@ -1555,7 +1570,7 @@ export class WorldMechanics {
     }
   }
 
-  collapseChoke(chokeId: number, attacker: { team?: number } | null = null): boolean {
+  collapseChoke(chokeId: number | string, attacker: { team?: number } | null = null): boolean {
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state !== 'intact') return false;
 
@@ -1593,7 +1608,7 @@ export class WorldMechanics {
     return true;
   }
 
-  clearChoke(chokeId: number, attacker: { team?: number } | null = null): boolean {
+  clearChoke(chokeId: number | string, attacker: { team?: number } | null = null): boolean {
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state !== 'collapsed') return false;
 
@@ -1608,7 +1623,7 @@ export class WorldMechanics {
     return true;
   }
 
-  damageChoke(chokeId: number, dmg: number, attacker: { team?: number } | null = null): boolean {
+  damageChoke(chokeId: number | string, dmg: number, attacker: { team?: number } | null = null): boolean {
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state === 'cleared' || !Number.isFinite(dmg) || dmg <= 0) return false;
     if (c.state === 'intact') {
@@ -2302,7 +2317,7 @@ export class WorldMechanics {
     const r2 = (n: number) => Math.round((n || 0) * 100) / 100;
     return {
       skydropCooldowns: { ...this.skydropCooldowns },
-      techLandmarks: this.techLandmarks.map((l): [number, number, number, number] => [
+      techLandmarks: this.techLandmarks.map((l): [number | string, number, number, number] => [
         l.id,
         l.owner,
         l.captureTeam,
@@ -2319,14 +2334,19 @@ export class WorldMechanics {
             this.maglev.train.cargoRemaining,
           ] as [number, number, number, number, string, number, number])
         : null,
-      waystations: this.maglev.waystations.map((w): [number, number, number, number] => [
+      waystations: this.maglev.waystations.map((w): [number | string, number, number, number] => [
         w.id,
         w.owner,
         w.captureTeam,
         r2(w.captureProgress),
       ]),
-      bridges: this.bridges.map((b): [number, string, number, number] => [b.id, b.state, Math.round(b.hp), b.holoTeam]),
-      garrisons: this.garrisons.map((g): [number, number, number, number, number, number] => [
+      bridges: this.bridges.map((b): [number | string, string, number, number] => [
+        b.id,
+        b.state,
+        Math.round(b.hp),
+        b.holoTeam,
+      ]),
+      garrisons: this.garrisons.map((g): [number | string, number, number, number, number, number] => [
         g.id,
         g.owner,
         Math.round(g.hp),
@@ -2334,7 +2354,7 @@ export class WorldMechanics {
         g.destroyed ? 1 : 0,
         r2(g.turretYaw),
       ]),
-      sacredSites: this.sacredSites.map((s): [number, number, number, number] => [
+      sacredSites: this.sacredSites.map((s): [number | string, number, number, number] => [
         s.id,
         s.owner,
         s.captureTeam,
@@ -2348,7 +2368,7 @@ export class WorldMechanics {
             number,
           ])
         : ([0] as [number]),
-      chokes: this.collapsibleChokes.map((c): [number, string, number, number] => [
+      chokes: this.collapsibleChokes.map((c): [number | string, string, number, number] => [
         c.id,
         c.state,
         Math.round(c.hp),
@@ -2361,14 +2381,14 @@ export class WorldMechanics {
     data:
       | {
           skydropCooldowns?: Record<string | number, number>;
-          techLandmarks?: Array<[number, number, number, number]>;
+          techLandmarks?: Array<[number | string, number, number, number]>;
           maglevTrain?: [number, number, number, number, string, number, number] | null;
-          waystations?: Array<[number, number, number, number]>;
-          bridges?: Array<[number, string, number, number]>;
-          garrisons?: Array<[number, number, number, number, number, number]>;
-          sacredSites?: Array<[number, number, number, number]>;
+          waystations?: Array<[number | string, number, number, number]>;
+          bridges?: Array<[number | string, string, number, number]>;
+          garrisons?: Array<[number | string, number, number, number, number, number]>;
+          sacredSites?: Array<[number | string, number, number, number]>;
           sacredVictory?: number[];
-          chokes?: Array<[number, string, number, number]>;
+          chokes?: Array<[number | string, string, number, number]>;
         }
       | null
       | undefined

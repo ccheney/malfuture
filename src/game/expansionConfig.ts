@@ -268,6 +268,24 @@ export const TECH_LANDMARKS = {
     hp: 1400,
     desc: 'Generates +90 off-base grid power for your faction.',
   },
+  substation: {
+    id: 'substation',
+    name: 'Grid Substation',
+    short: 'SUBSTATION',
+    powerBonus: 60,
+    captureTime: 6.0,
+    hp: 1400,
+    desc: 'Generates +60 off-base grid power for your faction.',
+  },
+  watch_post: {
+    id: 'watch_post',
+    name: 'Frontier Watch Post',
+    short: 'WATCH POST',
+    radarRadiusTiles: 10,
+    captureTime: 6.0,
+    hp: 1400,
+    desc: 'Provides 10-tile permanent radar vision around the watch post.',
+  },
 };
 
 export const CACHE_TYPES = {

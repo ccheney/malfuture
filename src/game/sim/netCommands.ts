@@ -347,7 +347,7 @@ export const netCommandsMethods = {
 
       case 'ungarrison': {
         const spId = p.strongpointId ?? p.id;
-        if (typeof spId !== 'number' || !this.worldMechanics) return false;
+        if ((typeof spId !== 'number' && typeof spId !== 'string') || !this.worldMechanics) return false;
         const out = this.worldMechanics.ejectGarrison(team, spId);
         return Array.isArray(out) && out.length > 0;
       }

@@ -142,7 +142,7 @@ export interface SimUnitState extends UnitState {
   badScrapCooldown: Map<number, number>;
   yardTier?: number;
   _deadHandled?: boolean;
-  _pendingGarrisonId?: number;
+  _pendingGarrisonId?: number | string;
   wasVisibleToLocal?: boolean;
   _blockedSec?: number;
   _blockedRepathAt?: number;
@@ -976,7 +976,7 @@ export interface SimCacheVaultSystem {
 export interface SimWorldMechanics {
   sacredSites: Array<Record<string, unknown>>;
   techLandmarks: Array<{
-    id: number;
+    id: number | string;
     type: string;
     owner: number;
     x: number;
@@ -985,7 +985,7 @@ export interface SimWorldMechanics {
     [key: string]: unknown;
   }>;
   garrisons: Array<{
-    id: number;
+    id: number | string;
     x: number;
     y?: number;
     z: number;
@@ -996,7 +996,7 @@ export interface SimWorldMechanics {
     [key: string]: unknown;
   }>;
   bridges: Array<{
-    id: number;
+    id: number | string;
     x: number;
     y?: number;
     z: number;
@@ -1005,19 +1005,19 @@ export interface SimWorldMechanics {
     kioskZ?: number;
     [key: string]: unknown;
   }>;
-  collapsibleChokes: Array<{ id: number; x: number; z: number; state?: string; [key: string]: unknown }>;
+  collapsibleChokes: Array<{ id: number | string; x: number; z: number; state?: string; [key: string]: unknown }>;
   maglev?: { train?: { hp: number; x: number; y: number; z: number; [key: string]: unknown } | null } | null;
   sacredVictory?: { active?: boolean; [key: string]: unknown } | null;
   update: (dt: number) => void;
   getTeamPowerBonus?: (team: number) => number;
-  enterGarrison: (unit: SimUnitState, garrisonId: number) => boolean;
-  ejectGarrison: (team: number, garrisonId: number) => unknown[];
+  enterGarrison: (unit: SimUnitState, garrisonId: number | string) => boolean;
+  ejectGarrison: (team: number, garrisonId: number | string) => unknown[];
   damageGarrison: (id: number | string, dmg: number, attacker: unknown, weaponInfo?: unknown) => void;
   damageBridge: (id: number | string, dmg: number, weaponInfo?: unknown) => void;
   damageChoke: (id: number | string, dmg: number, attacker: unknown) => void;
   damageTrain: (dmg: number, opts?: { isEmp?: boolean }) => void;
-  hackBridge: (unit: SimUnitState, bridgeId: number) => boolean;
-  captureLandmark: (unit: SimUnitState, landmarkId: number) => boolean;
+  hackBridge: (unit: SimUnitState, bridgeId: number | string) => boolean;
+  captureLandmark: (unit: SimUnitState, landmarkId: number | string) => boolean;
   triggerDropPod: (team: number, wx: number, wz: number) => boolean;
   getHighGroundBonus?: (attacker: unknown, target: unknown) => { dmgMult?: number } | null;
   packNet?: () => Record<string, unknown> | null;
@@ -1898,18 +1898,18 @@ export class Simulation {
         return n ? { ...n, id, _rawId: n.id, kind: 'neutral' } : null;
       }
       if (id.startsWith('garrison:')) {
-        const rawId = Number(id.slice(9));
-        const g = this.worldMechanics?.garrisons?.find((e) => e && e.id === rawId && !e.destroyed);
+        const rawKey = id.slice(9);
+        const g = this.worldMechanics?.garrisons?.find((e) => e && String(e.id) === rawKey && !e.destroyed);
         return g ? { ...g, y: g.y ?? 0, hp: (g.hp as number) ?? 1, id, _rawId: g.id, kind: 'garrison' } : null;
       }
       if (id.startsWith('bridge:')) {
-        const rawId = Number(id.slice(7));
-        const b = this.worldMechanics?.bridges?.find((e) => e && e.id === rawId && e.state !== 'destroyed');
+        const rawKey = id.slice(7);
+        const b = this.worldMechanics?.bridges?.find((e) => e && String(e.id) === rawKey && e.state !== 'destroyed');
         return b ? { ...b, y: b.y ?? 0, hp: (b.hp as number) ?? 1, id, _rawId: b.id, kind: 'bridge' } : null;
       }
       if (id.startsWith('choke:')) {
-        const rawId = Number(id.slice(6));
-        const c = this.worldMechanics?.collapsibleChokes?.find((e) => e && e.id === rawId);
+        const rawKey = id.slice(6);
+        const c = this.worldMechanics?.collapsibleChokes?.find((e) => e && String(e.id) === rawKey);
         return c ? { ...c, y: (c.y as number) ?? 0, hp: (c.hp as number) ?? 1, id, _rawId: c.id, kind: 'choke' } : null;
       }
       if (id === 'maglev:train') {

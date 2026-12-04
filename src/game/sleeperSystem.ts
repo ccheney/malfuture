@@ -10,6 +10,7 @@
  */
 
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { TECH_LANDMARKS } from './expansionConfig.js';
 import type { BuildingState, SimulationLike, TeamState, UnitState } from './types.js';
 
 export const SLEEPER_GRACE_TIME = 45.0;
@@ -353,14 +354,21 @@ export class SleeperSystem {
       }
     }
 
-    // 2. Overwatch Spire landmarks
+    // 2. Overwatch Spire & Watch Post radar landmarks
     const landmarks = sim.worldMechanics?.techLandmarks;
     if (Array.isArray(landmarks)) {
       for (let i = 0; i < landmarks.length; i++) {
         const lm = landmarks[i];
-        if (!lm || lm.type !== 'overwatch_spire' || (lm.owner ?? -1) < 0) continue;
+        if (!lm || (lm.owner ?? -1) < 0) continue;
+        const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
+        const cfgRadar =
+          lmCfg && 'radarRadiusTiles' in lmCfg && typeof lmCfg.radarRadiusTiles === 'number'
+            ? lmCfg.radarRadiusTiles
+            : 0;
+        const radarTiles = lm.visionRadius || cfgRadar;
+        if (radarTiles <= 0) continue;
         if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, lm.owner) : !this._isEnemy(sleeper.team, lm.owner)) continue;
-        const visWorld = (lm.visionRadius || 24) * TILE_SIZE;
+        const visWorld = radarTiles * TILE_SIZE;
         if (Math.hypot(sleeper.x - lm.x, sleeper.z - lm.z) <= visWorld) {
           return true;
         }

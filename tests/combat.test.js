@@ -879,16 +879,24 @@ test('Cataclysmic Disasters: Orbital Derelict Crash spawns crater/hulks/Starfire
 test('World Mechanics: 4 Tech Landmarks, Maglev Freight, Destructible/Holo Bridges, Garrisons, High Ground, Sacred Victory & Chokes', () => {
   const sim = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
   const wm = sim.worldMechanics;
-  assert.ok(wm && wm.techLandmarks.length === 4, 'Expansion map must have all 4 Tech Landmarks');
+  assert.ok(wm && wm.techLandmarks.length >= 4, 'Expansion map must have all 4 Tech Landmarks plus substations/watch_posts');
+  for (const kind of ['overwatch_spire', 'nano_gantry', 'skydrop_pad', 'geo_reactor', 'substation', 'watch_post']) {
+    assert.ok(wm.techLandmarks.some((l) => l.type === kind), `Expansion map must include ${kind}`);
+  }
 
-  // Capture all 4 landmarks with a Sapper
+  // Capture all landmarks with a Sapper (4 unique + substations + watch_posts)
   const sapper = sim.spawnUnit(0, 'engineer', 50, 50);
+  const subCount = wm.techLandmarks.filter((l) => l.type === 'substation').length;
   for (const lm of wm.techLandmarks) {
     sapper.x = lm.x;
     sapper.z = lm.z;
     assert.ok(wm.captureLandmark(sapper, lm.id), `Must capture ${lm.type}`);
   }
-  assert.equal(wm.getTeamPowerBonus(0), 90, 'Geo-Reactor must grant +90 bonus power (Decision 11)');
+  assert.equal(
+    wm.getTeamPowerBonus(0),
+    90 + subCount * 60,
+    `Geo-Reactor (+90) + ${subCount} Substations (+60 each) must sum cleanly (#56)`
+  );
   assert.equal(wm.hasSkydropPad(0), true);
   assert.equal(wm.triggerDropPod(0, 60, 60), true, 'Skydrop Pad must deploy reinforcement drop-pod');
 
