@@ -3,8 +3,8 @@
  * networking, entity stats, map objects, and HUD callbacks.
  */
 
-/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b). */
-export const MAPGEN_VERSION = 3;
+/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b; bump C = 4 for Phase 3 themes & curated seeds). */
+export const MAPGEN_VERSION = 4;
 
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
 export type LinkClass = 'highway' | 'arterial' | 'track' | 'maglev' | 'power' | 'pipeline';
@@ -28,7 +28,7 @@ export interface MapThemeSky {
   lockNight?: boolean;
   weatherBias?: 'clear' | 'rain' | 'downpour' | 'snow' | 'blizzard' | 'windstorm' | 'neon_rain' | null;
   haze: string;
-  ionStormBias?: number | null;
+  ionStormBias?: number | string | null;
 }
 
 export interface MapTheme {

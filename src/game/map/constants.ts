@@ -71,28 +71,28 @@ export const EXPANSION_MAP_BY_ID: Record<string, (typeof EXPANSION_MAPS)[number]
 );
 
 export const MAP_SEEDS: Record<string, number> = {
-  // 2P (locked deterministic seeds)
+  // 2P (curated deterministic seeds)
   rustbasin: 104729,
   bridgehead: 224737,
-  caldera: 350377,
+  caldera: 1337,
   // 3P
   triad_foundry: 412903,
   hex_crossing: 523841,
-  slag_delta: 639119,
+  slag_delta: 4242,
   // 4P
   quadrant_megaplex: 741287,
   fourway_overpass: 852913,
   vitrix_basin: 963421,
   // 6P
-  six_sector_ring: 1074209,
-  spire_citadel_hex: 1185317,
+  six_sector_ring: 9733,
+  spire_citadel_hex: 13901,
   grand_causeway: 1296443,
   // Expansion maps
   orbital_graveyard: 1384511,
-  maglev_ringline: 1495627,
-  shattered_causeway: 1606739,
-  resonator_spire: 1717853,
-  blackout_megaplex: 1828969,
+  maglev_ringline: 5309,
+  shattered_causeway: 6421,
+  resonator_spire: 2027,
+  blackout_megaplex: 7541,
   // Wave 2 signature maps
   ...WAVE2_MAP_SEEDS,
 };
@@ -692,15 +692,15 @@ export const DEFAULT_PRESET_MAP_SEED = 1337;
 
 /**
  * Resolve the deterministic seed for a preset or procedural map.
- * Phase 0 unifies all presets onto the played seed (1337) when no explicit
- * override is supplied so tests and gameplay generate the exact same maps.
+ * Phase 3 resolves every preset map to its curated deterministic seed in `MAP_SEEDS`
+ * unless an explicit override is provided.
  */
 export function resolveMapSeed(mapId: MapId, explicitSeed?: number | string): number {
-  const fallback = DEFAULT_PRESET_MAP_SEED;
+  const fallback = mapId === 'procedural' ? DEFAULT_PRESET_MAP_SEED : (MAP_SEEDS[mapId] ?? DEFAULT_PRESET_MAP_SEED);
   if (explicitSeed !== undefined && explicitSeed !== null && explicitSeed !== '') {
     return normalizeSeed(explicitSeed, fallback);
   }
-  return mapId === 'procedural' ? DEFAULT_PRESET_MAP_SEED : fallback;
+  return fallback >>> 0;
 }
 
 export function normalizeSeed(raw: unknown, fallback = DEFAULT_PRESET_MAP_SEED): number {

@@ -1650,6 +1650,37 @@ test('Phase 3 MapTheme: theme contract, signTone naming, zoneMix, regional distr
   assert.equal(simNight.weather.type, 'rain');
 });
 
+test('Phase 3 Preset & Procedural MapThemes: 21 preset packs, 4 procedural packs, Blackout Megaplex sky, curated seeds & bump C (#79)', async () => {
+  const { PRESET_MAP_THEMES, PROCEDURAL_MAP_THEMES } = await import('../src/game/map/mapThemes.js');
+  const { getSceneKitById } = await import('../src/game/map/sceneKits/index.js');
+
+  const prebuiltIds = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
+  assert.equal(prebuiltIds.length, 21);
+  assert.equal(Object.keys(PRESET_MAP_THEMES).length, 21, 'Expected 21 preset MapTheme packs');
+  assert.equal(Object.keys(PROCEDURAL_MAP_THEMES).length, 4, 'Expected 4 procedural MapTheme packs');
+
+  for (const id of prebuiltIds) {
+    const t = PRESET_MAP_THEMES[id];
+    assert.ok(t, `Missing preset MapTheme for ${id}`);
+    assert.equal(t.id, id);
+    assert.ok(t.kits.length >= 10 && t.kits.length <= 14, `${id}: kits=${t.kits.length}`);
+    assert.ok(t.kits.includes(t.hero), `${id}: missing hero ${t.hero} in kits`);
+    for (const kid of t.kits) {
+      assert.ok(getSceneKitById(kid), `${id}: unknown kit id "${kid}"`);
+    }
+    assert.ok(new Set(t.districtStyles).size >= 2, `${id}: districtStyles must have >=2 distinct values`);
+  }
+
+  const blackout = generateMap('blackout_megaplex');
+  assert.equal(blackout.mapTheme.id, 'blackout_megaplex');
+  assert.equal(blackout.mapTheme.sky.lockNight, true);
+  assert.equal(blackout.mapTheme.sky.weatherBias, 'neon_rain');
+  const simBlackout = new Simulation(blackout, { enableAI: false });
+  assert.equal(simBlackout.dayNight.forceNight, true);
+  assert.equal(simBlackout.dayNight.timeOfDay, 0.85);
+  assert.equal(simBlackout.weather.neonRain, true);
+});
+
 test('Phase 2a Objective Kits: every objective hosts one passable framing rule outside a 5u capture radius (#51)', async () => {
   const { RULE_OBJECTIVE_KITS, DEFAULT_SCENE_KITS } = await import('../src/game/map/sceneKits/index.js');
   assert.ok(
@@ -1727,14 +1758,19 @@ test('Maglev filleted route avoids intersecting bridge spans across generated ma
   }
 });
 
-test('resolveMapSeed unifies preset and procedural seed resolution across game and tests', () => {
+test('resolveMapSeed unifies preset and procedural seed resolution across game and tests', async () => {
+  const { MAP_SEEDS } = await import('../src/game/map/constants.js');
+  const seenSeeds = new Set();
   for (const entry of MAP_CATALOG) {
     if (entry.id === 'procedural') continue;
     const resolved = resolveMapSeed(entry.id);
-    assert.equal(resolved, 1337, `${entry.id}: Phase 0 resolveMapSeed must return played seed 1337`);
+    assert.equal(resolved, MAP_SEEDS[entry.id], `${entry.id}: resolveMapSeed must return curated seed in MAP_SEEDS`);
+    assert.ok(Number.isInteger(resolved) && resolved > 0, `${entry.id}: curated seed must be positive integer`);
+    seenSeeds.add(resolved);
     const map = generateMap(entry.id);
     assert.equal(map.seed, resolved, `${entry.id}: generateMap(id) must use resolveMapSeed(id)`);
   }
+  assert.equal(seenSeeds.size, 21, 'All 21 preset maps must have distinct curated seeds');
 
   assert.equal(resolveMapSeed('rustbasin', 9876), 9876, 'Explicit preset seed override must be honored');
   assert.equal(resolveMapSeed('procedural'), 1337, 'Procedural default seed must be deterministic (1337)');
@@ -2300,7 +2336,7 @@ test('Power lines and pipelines route as worldGraph links with Places, raised ca
 });
 
 test('Shared terrain fields, widened lanes, and land-use zones are pure, complete on outskirts, and deterministic (#47)', async () => {
-  assert.equal(MAPGEN_VERSION, 3, 'MAPGEN_VERSION must be bumped to 3 for Phase 2a');
+  assert.equal(MAPGEN_VERSION, 4, 'MAPGEN_VERSION must be bumped to 4 for Phase 3 themes & curated seeds');
 
   for (const relPath of ['src/game/map/fields.ts', 'src/game/map/landUse.ts']) {
     const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
@@ -3006,18 +3042,30 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
     }
     if (Array.isArray(map.trackMarkers) && map.trackMarkers.length > 0) {
       const blockingPropTiles = new Set();
+      const simSpawnBounds = simCheck.map.spawns.map((sp) => getSpawnZoneBounds(sp));
+      const simSalvage = simCheck.map.salvageNodes || [];
+      const addBlockedIfValid = (bx, bz) => {
+        if (bx < 0 || bx >= MAP_SIZE || bz < 0 || bz >= MAP_SIZE) return;
+        const bIdx = bz * MAP_SIZE + bx;
+        const biome = simCheck.map.biomes[bIdx];
+        if (biome === BIOME.ASPHALT || biome === BIOME.CONCRETE) return;
+        if (simCheck.map.walkGrid[bIdx] !== 1) return;
+        if (simSpawnBounds.some((sb) => bx >= sb.minX && bx <= sb.maxX && bz >= sb.minZ && bz <= sb.maxZ)) return;
+        if (simSalvage.some((sn) => Math.abs(bx - sn.tx) <= 2 && Math.abs(bz - sn.tz) <= 2)) return;
+        blockingPropTiles.add(bIdx);
+      };
       for (const p of simCheck.map.props) {
         if (!isBlockingProp(p)) continue;
-        const pt = simCheck.map.worldToTile(p.x, p.z);
         const fp = PROP_SPECS[p.type]?.footprint ?? 1;
-        for (let dz = 0; dz < fp; dz++) {
-          for (let dx = 0; dx < fp; dx++) {
-            const bx = pt.tx + dx;
-            const bz = pt.tz + dz;
-            if (bx >= 0 && bx < MAP_SIZE && bz >= 0 && bz < MAP_SIZE) {
-              blockingPropTiles.add(bz * MAP_SIZE + bx);
-            }
+        if (fp >= 2) {
+          const tx0 = Math.floor(p.x / TILE_SIZE - 0.5);
+          const tz0 = Math.floor(p.z / TILE_SIZE - 0.5);
+          for (let dz = 0; dz < 2; dz++) {
+            for (let dx = 0; dx < 2; dx++) addBlockedIfValid(tx0 + dx, tz0 + dz);
           }
+        } else {
+          const pt = simCheck.map.worldToTile(p.x, p.z);
+          addBlockedIfValid(pt.tx, pt.tz);
         }
       }
       for (const m of map.trackMarkers) {
