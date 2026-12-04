@@ -236,6 +236,8 @@ export interface BridgeSummary {
   az?: number;
   bx?: number;
   bz?: number;
+  /** Deck tiles, used to name a crossing that runs along the deck of a longer span. */
+  tiles?: ReadonlyArray<{ tx: number; tz: number }>;
 }
 
 /** Create an empty plain-data WorldGraph. */
@@ -459,12 +461,60 @@ export function crossingBridgeEndGap(cr: Pick<Crossing, 'a' | 'b'>, br: BridgeSu
   return fwd < rev ? fwd : rev;
 }
 
+/** Slack, in tiles, between a crossing's end and the nearest deck tile when naming a span by its deck. */
+export const BRIDGE_DECK_END_SLACK = 1;
+
+/**
+ * How many of a crossing's sampled tiles lie on the span's deck, or 0 unless both crossing ends lie on
+ * the span: within `BRIDGE_DECK_END_SLACK` tiles (Chebyshev) of a deck tile, or within
+ * `BRIDGE_END_MATCH` tiles of one of the span's ends (its landings, which are not deck tiles). Samples
+ * are taken one per tile of length along the crossing, ends included, rounded to tiles.
+ */
+export function crossingTilesOnBridgeDeck(cr: Pick<Crossing, 'a' | 'b'>, br: BridgeSummary): number {
+  const tiles = br.tiles;
+  if (!tiles || tiles.length === 0) return 0;
+  const deck = new Set<number>();
+  for (let i = 0; i < tiles.length; i++) deck.add(tiles[i].tz * 65536 + tiles[i].tx);
+  const ax = br.ax ?? br.tx;
+  const az = br.az ?? br.tz;
+  const bx = br.bx ?? br.tx;
+  const bz = br.bz ?? br.tz;
+  const nearDeck = (x: number, z: number): boolean => {
+    if (Math.hypot(x - ax, z - az) <= BRIDGE_END_MATCH || Math.hypot(x - bx, z - bz) <= BRIDGE_END_MATCH) return true;
+    const rx = Math.round(x);
+    const rz = Math.round(z);
+    for (let dz = -BRIDGE_DECK_END_SLACK; dz <= BRIDGE_DECK_END_SLACK; dz++) {
+      for (let dx = -BRIDGE_DECK_END_SLACK; dx <= BRIDGE_DECK_END_SLACK; dx++) {
+        if (deck.has((rz + dz) * 65536 + (rx + dx))) return true;
+      }
+    }
+    return false;
+  };
+  if (!nearDeck(cr.a[0], cr.a[1]) || !nearDeck(cr.b[0], cr.b[1])) return 0;
+  const steps = Math.max(1, Math.ceil(Math.hypot(cr.b[0] - cr.a[0], cr.b[1] - cr.a[1])));
+  let onDeck = 0;
+  for (let k = 0; k <= steps; k++) {
+    const t = k / steps;
+    const x = Math.round(cr.a[0] + (cr.b[0] - cr.a[0]) * t);
+    const z = Math.round(cr.a[1] + (cr.b[1] - cr.a[1]) * t);
+    if (deck.has(z * 65536 + x)) onDeck++;
+  }
+  return onDeck;
+}
+
+/** Whether a crossing may name this span: both ends match (`BRIDGE_END_MATCH`) or it runs along the deck. */
+export function crossingBelongsToBridge(cr: Pick<Crossing, 'a' | 'b'>, br: BridgeSummary): boolean {
+  return crossingBridgeEndGap(cr, br) <= BRIDGE_END_MATCH || crossingTilesOnBridgeDeck(cr, br) > 0;
+}
+
 /**
  * Attach `bridgeId` values from finalized `MapBridge` records to graph crossings (#41).
  *
  * Each bridge, causeway or viaduct crossing names the single bridge whose two ends lie within
- * `BRIDGE_END_MATCH` tiles of its own (the closest, ties on bridge order), or none. Several links may
- * name one bridge; no crossing names another span's bridge. A bridge no crossing names (a span built
+ * `BRIDGE_END_MATCH` tiles of its own (the closest, ties on bridge order). Failing that, it names the
+ * bridge that carries both of its ends on its deck or landings (`crossingTilesOnBridgeDeck`: the most sampled tiles on
+ * the deck, ties on bridge order), as for a short link crossing that runs along a longer span. Otherwise
+ * it names none. Several links may name one bridge; no crossing names another span's bridge. A bridge no crossing names (a span built
  * from a hint after routing) gets a crossing on the road link passing nearest its midpoint.
  */
 export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyArray<BridgeSummary>): void {
@@ -483,6 +533,16 @@ export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyA
         if (gap < bestGap || (best < 0 && gap <= bestGap)) {
           bestGap = gap;
           best = bi;
+        }
+      }
+      if (best < 0) {
+        let bestOnDeck = 0;
+        for (let bi = 0; bi < bridges.length; bi++) {
+          const onDeck = crossingTilesOnBridgeDeck(cr, bridges[bi]);
+          if (onDeck > bestOnDeck) {
+            bestOnDeck = onDeck;
+            best = bi;
+          }
         }
       }
       if (best >= 0) {
