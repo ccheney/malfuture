@@ -3,12 +3,48 @@
  * networking, entity stats, map objects, and HUD callbacks.
  */
 
-/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1 living maps). */
-export const MAPGEN_VERSION = 2;
+/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b). */
+export const MAPGEN_VERSION = 3;
 
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
 export type LinkClass = 'highway' | 'arterial' | 'track' | 'maglev' | 'power' | 'pipeline';
 export type CrossingKind = 'ford' | 'bridge' | 'causeway' | 'viaduct' | 'tunnel';
+
+export type ZoneId =
+  | 'energy_belt'
+  | 'industrial_fringe'
+  | 'scrap_wastes'
+  | 'crystal_blight'
+  | 'waterfront'
+  | 'border'
+  | 'market_fringe'
+  | 'open_flats';
+
+export interface MapFields {
+  size: number;
+  /** Quantized max neighbor height delta per tile (steps of 1/64). */
+  slope: Float32Array;
+  /** 4-neighbor BFS tile distance to BIOME.WATER / SEEP / FORD (0xffff if none). */
+  distToWater: Uint16Array;
+  /** 4-neighbor BFS tile distance to BIOME.CLIFF (0xffff if none). */
+  distToCliff: Uint16Array;
+  /** 4-neighbor BFS tile distance to BIOME.ASPHALT or road links in worldGraph. */
+  distToRoad: Uint16Array;
+  /** 4-neighbor BFS tile distance to urbanDistricts footprints (0xffff if none). */
+  distToDistrict: Uint16Array;
+  /** Per-spawn walkable path distance grid in integer tile units (0xffff if unreachable). */
+  spawnPathDistances: Uint16Array[];
+  /** Widened mask (1 = lane, 0 = off-lane) covering spawn-to-spawn and spawn-to-resource corridors. */
+  lanes: Uint8Array;
+}
+
+export interface MapLandUseZones {
+  size: number;
+  /** Index into `zoneByIndex` per tile (255 = non-outskirts / non-walkable). */
+  grid: Uint8Array;
+  /** Ordered ZoneId lookup table for byte values stored in `grid`. */
+  zoneByIndex: readonly ZoneId[];
+}
 
 export interface Place {
   id: number;

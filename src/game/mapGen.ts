@@ -36,12 +36,17 @@ import {
   type ExplicitCoordEntry,
   type ExpansionHints,
   type GameMapLike,
+  type MapFields,
+  type MapLandUseZones,
   type MapProp,
   type ProceduralMapOptions,
   type SeepNode,
   type SpawnPoint,
   type SalvageNode,
+  type ZoneId,
 } from './map/constants.js';
+import { computeMapFields } from './map/fields.js';
+import { assignLandUseZones } from './map/landUse.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
 import {
@@ -96,6 +101,9 @@ export type {
   LinkClass,
   CrossingKind,
   RoadRouteInfo,
+  MapFields,
+  MapLandUseZones,
+  ZoneId,
 };
 
 export {
@@ -460,6 +468,9 @@ export function generateMap(
     preserveElevation: true,
     gridSize: MAP_SIZE,
   });
+
+  map.fields = computeMapFields(map);
+  map.zones = assignLandUseZones(map, map.fields);
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
   const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);

@@ -55,6 +55,8 @@ import {
 } from './terrainSculpting.js';
 import { scatterSectorPoints, seedCluster, populateScrapFields } from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
+import { computeMapFields } from './fields.js';
+import { assignLandUseZones } from './landUse.js';
 import { populateRichProps } from './urbanProps.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
@@ -946,6 +948,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     preserveElevation: true,
     gridSize: MAP_SIZE,
   });
+
+  map.fields = computeMapFields(map);
+  map.zones = assignLandUseZones(map, map.fields);
 
   const propStats = previewOnly
     ? { placementAttempts: 0, propsPlaced: 0 }

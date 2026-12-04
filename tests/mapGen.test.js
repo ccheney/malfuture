@@ -1926,3 +1926,142 @@ test('Power lines and pipelines route as worldGraph links with Places, raised ca
     'Expected at least one pipeBridge at pipeline road/water crossings across sample maps'
   );
 });
+
+test('Shared terrain fields, widened lanes, and land-use zones are pure, complete on outskirts, and deterministic (#47)', async () => {
+  assert.equal(MAPGEN_VERSION, 3, 'MAPGEN_VERSION must be bumped to 3 for Phase 2a');
+
+  for (const relPath of ['src/game/map/fields.ts', 'src/game/map/landUse.ts']) {
+    const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+    assert.equal(/\bfrom\s+['"][^'"]*(?:engine|ui|ai)\b/.test(src), false, `${relPath} must not import engine/ui/ai`);
+    assert.equal(
+      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|random)|Date\.now|window|document)\b/.test(src),
+      false,
+      `${relPath} must be pure and free of transcendental maths`
+    );
+  }
+
+  const { ZONE_IDS, ZONE_NONE, buildWalkableOutskirtsMask, getZoneAt } = await import('../src/game/map/landUse.js');
+
+  const sampleMaps = [
+    generateMap('rustbasin'),
+    generateMap('bridgehead'),
+    generateMap('caldera'),
+    generateMap('quadrant_megaplex'),
+    generateMap('six_sector_ring'),
+    generateProceduralMap({ players: 2, theme: 'megacity', waterLevel: 'rivers', seed: 1001 }),
+    generateProceduralMap({ players: 4, theme: 'wasteland', waterLevel: 'dry', seed: 3002 }),
+  ];
+
+  for (const map of sampleMaps) {
+    assert.ok(map.fields, `${map.id}: expected map.fields`);
+    assert.ok(map.zones, `${map.id}: expected map.zones`);
+
+    const { fields, zones } = map;
+    const N = MAP_SIZE * MAP_SIZE;
+    assert.equal(fields.slope.length, N);
+    assert.equal(fields.distToWater.length, N);
+    assert.equal(fields.distToCliff.length, N);
+    assert.equal(fields.distToRoad.length, N);
+    assert.equal(fields.distToDistrict.length, N);
+    assert.equal(fields.spawnPathDistances.length, map.spawns.length);
+    assert.equal(fields.lanes.length, N);
+    assert.equal(zones.grid.length, N);
+    assert.deepEqual(zones.zoneByIndex, ZONE_IDS);
+
+    // Every walkable outskirts tile has exactly one valid ZoneId; non-outskirts tiles have ZONE_NONE
+    const outskirts = buildWalkableOutskirtsMask(map);
+    let outskirtsCount = 0;
+    let laneOutskirtsCount = 0;
+    const seenZones = new Set();
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const zByte = zones.grid[idx];
+        const zId = getZoneAt(zones, tx, tz);
+        if (outskirts[idx]) {
+          outskirtsCount++;
+          assert.ok(zByte < ZONE_IDS.length, `${map.id}: outskirts tile (${tx},${tz}) missing zone`);
+          assert.equal(zId, ZONE_IDS[zByte]);
+          seenZones.add(zId);
+          if (fields.lanes[idx]) laneOutskirtsCount++;
+        } else {
+          assert.equal(zByte, ZONE_NONE, `${map.id}: non-outskirts tile (${tx},${tz}) should be ZONE_NONE`);
+          assert.equal(zId, null);
+        }
+      }
+    }
+    assert.ok(outskirtsCount > 5000, `${map.id}: expected substantial walkable outskirts`);
+    assert.ok(seenZones.size >= 4, `${map.id}: expected >=4 distinct zones, saw ${[...seenZones].join(', ')}`);
+    assert.ok(
+      laneOutskirtsCount > 100 && laneOutskirtsCount < outskirtsCount * 0.75,
+      `${map.id}: lanes should cover corridors without blanketing all outskirts (${laneOutskirtsCount}/${outskirtsCount})`
+    );
+
+    // Lanes cover spawns and resource fields (salvageNodes, seepNodes, initialCrystals)
+    for (let si = 0; si < map.spawns.length; si++) {
+      const s = map.spawns[si];
+      assert.equal(fields.lanes[s.tz * MAP_SIZE + s.tx], 1, `${map.id}: spawn ${si} must lie on lane mask`);
+      assert.equal(fields.spawnPathDistances[si][s.tz * MAP_SIZE + s.tx], 0);
+    }
+    for (const n of map.salvageNodes) {
+      let nearLane = false;
+      for (let dz = -4; dz <= 4 && !nearLane; dz++) {
+        for (let dx = -4; dx <= 4 && !nearLane; dx++) {
+          const tx = n.tx + dx;
+          const tz = n.tz + dz;
+          if (tx >= 0 && tx < MAP_SIZE && tz >= 0 && tz < MAP_SIZE && fields.lanes[tz * MAP_SIZE + tx]) {
+            nearLane = true;
+          }
+        }
+      }
+      assert.ok(nearLane, `${map.id}: salvageNode (${n.tx},${n.tz}) must be reached by lanes`);
+    }
+    for (const n of map.seepNodes) {
+      let nearLane = false;
+      for (let dz = -5; dz <= 5 && !nearLane; dz++) {
+        for (let dx = -5; dx <= 5 && !nearLane; dx++) {
+          const tx = n.tx + dx;
+          const tz = n.tz + dz;
+          if (tx >= 0 && tx < MAP_SIZE && tz >= 0 && tz < MAP_SIZE && fields.lanes[tz * MAP_SIZE + tx]) {
+            nearLane = true;
+          }
+        }
+      }
+      assert.ok(nearLane, `${map.id}: seepNode (${n.tx},${n.tz}) must be reached by lanes`);
+    }
+    for (const c of map.initialCrystals) {
+      let nearLane = false;
+      for (let dz = -6; dz <= 6 && !nearLane; dz++) {
+        for (let dx = -6; dx <= 6 && !nearLane; dx++) {
+          const tx = c.tx + dx;
+          const tz = c.tz + dz;
+          if (tx >= 0 && tx < MAP_SIZE && tz >= 0 && tz < MAP_SIZE && fields.lanes[tz * MAP_SIZE + tx]) {
+            nearLane = true;
+          }
+        }
+      }
+      assert.ok(nearLane, `${map.id}: crystal (${c.tx},${c.tz}) must be near a lane`);
+    }
+
+    // Widened corridor width check: spawn-to-spawn midpoint on lane has lateral width >= 3 tiles
+    const s0 = map.spawns[0];
+    if (map.biomes[s0.tz * MAP_SIZE + s0.tx] !== BIOME.WATER) {
+      let laneWidth = 0;
+      for (let d = -2; d <= 2; d++) {
+        if (fields.lanes[s0.tz * MAP_SIZE + (s0.tx + d)]) laneWidth++;
+      }
+      assert.ok(laneWidth >= 3, `${map.id}: lane must be widened (>=3 tiles across)`);
+    }
+  }
+
+  // Determinism check across identical seeds
+  const presetA = generateMap('bridgehead', 1337);
+  const presetB = generateMap('bridgehead', 1337);
+  assert.deepEqual(presetA.fields, presetB.fields);
+  assert.deepEqual(presetA.zones, presetB.zones);
+
+  const procA = generateProceduralMap({ players: 3, theme: 'acid_marsh', waterLevel: 'islands', seed: 7777 });
+  const procB = generateProceduralMap({ players: 3, theme: 'acid_marsh', waterLevel: 'islands', seed: 7777 });
+  assert.deepEqual(procA.fields, procB.fields);
+  assert.deepEqual(procA.zones, procB.zones);
+});

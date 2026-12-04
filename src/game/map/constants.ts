@@ -9,10 +9,13 @@ import {
   type CrossingKind,
   type Link,
   type LinkClass,
+  type MapFields,
   type MapId,
+  type MapLandUseZones,
   type Place,
   type PlaceKind,
   type WorldGraph,
+  type ZoneId,
 } from '../types.js';
 import { EXPANSION_MAPS } from '../expansionConfig.js';
 import {
@@ -34,9 +37,12 @@ export {
   type CrossingKind,
   type Link,
   type LinkClass,
+  type MapFields,
+  type MapLandUseZones,
   type Place,
   type PlaceKind,
   type WorldGraph,
+  type ZoneId,
 };
 
 export const LEGACY_GEN_SIZE = 144;
@@ -403,6 +409,8 @@ export interface MapDataFields {
   ambientEmitters?: AmbientEmitterAnchor[];
   catenaryLinks?: CatenaryLink[];
   vignettes?: MapVignetteAnchor[];
+  fields?: MapFields;
+  zones?: MapLandUseZones;
   worldGraph: WorldGraph;
   generationMetrics?: MapGenerationMetrics;
   _baseCornerR?: Float32Array;
