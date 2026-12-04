@@ -2,13 +2,8 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, SeededRNG } from '../src/engine/math.js';
 import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE } from '../src/game/config.js';
-import {
-  MAPGEN_VERSION,
-  DEFAULT_PRESET_MAP_SEED,
-  deriveStablePropId,
-  generateMap,
-  resolveMapSeed,
-} from '../src/game/mapGen.js';
+import { MAPGEN_VERSION, deriveStablePropId, generateMap, resolveMapSeed } from '../src/game/mapGen.js';
+import { MAP_SEEDS } from '../src/game/map/constants.js';
 import { populateRichProps } from '../src/game/map/urbanProps.js';
 import {
   NetSession,
@@ -611,7 +606,7 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
 // 86. 1v1 Diplomacy Guard, Ceasefire Non-Victory & HudV2 2P/3P Drawer Visibility
 test('1v1 blocks Diplomacy stance switches, 3P ceasefire never triggers false victory, and HudV2 hides Diplomacy in 2P', () => {
   // 2P match rejects setDiplomacy('ceasefire'/'ally') and never ends prematurely
-  const sim2 = new Simulation({ mapId: 'rustbasin', difficulty: 'easy', enableAI: true, seed: 1337 });
+  const sim2 = new Simulation({ mapId: 'rustbasin', difficulty: 'easy', enableAI: true });
   assert.equal(sim2.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ceasefire' }), false);
   assert.equal(sim2.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ally' }), false);
   assert.equal(sim2.gameOver, false, '2P match must remain active after rejected diplomacy commands');
@@ -940,8 +935,8 @@ test('A save whose inner snapshot version disagrees is refused before the runnin
 
 test('Stable prop IDs stay unchanged when a dummy generation stage is added before/between stages', () => {
   // 1. Verify populateRichProps with an inserted dummy stage preserves IDs of every other stage
-  const baseMap = generateMap('rustbasin', 1337, { previewOnly: true });
-  const withDummyMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const baseMap = generateMap('rustbasin', undefined, { previewOnly: true });
+  const withDummyMap = generateMap('rustbasin', undefined, { previewOnly: true });
 
   const baseUsed = new Set();
   const dummyUsed = new Set();
@@ -972,11 +967,11 @@ test('Stable prop IDs stay unchanged when a dummy generation stage is added befo
   }
 
   // 2. Verify Simulation._initDestructibleProps preserves propIds & save/restore when dummy stage props are prepended
-  const simBase = new Simulation(generateMap('rustbasin', 1337), { enableAI: false });
+  const simBase = new Simulation(generateMap('rustbasin'), { enableAI: false });
   const targetBaseProp = simBase.destructibleProps.find((p) => p.state === 'intact' && p.blockedTiles?.length > 0);
   assert.ok(targetBaseProp);
 
-  const prependedMap = generateMap('rustbasin', 1337);
+  const prependedMap = generateMap('rustbasin');
   const dummyFront = [
     {
       id: deriveStablePropId('dummy_front', 4 * MAP_SIZE + 4, 0),
@@ -1105,20 +1100,21 @@ test('Blackout Megaplex wires forceNight, neonRain, and ionStormBias determinist
   assert.equal(netGuest.disasters.ionStormBias, 'frequent');
 });
 
-test('A preset never reads procedural.seed: skirmish, generateMap and launchMatch all generate at 1337 (#32)', () => {
+test('A preset never reads procedural.seed: skirmish, generateMap and launchMatch all generate at the curated preset seed (#32, #79)', () => {
   const procOnly = { enabled: false, players: 2, theme: 'megacity', seed: 999 };
+  const PRESET_SEED = MAP_SEEDS.rustbasin;
 
   // Seed rule in one place: for a preset only an explicit top-level seed overrides the default.
-  assert.equal(resolveMapSeed('rustbasin', undefined, 999), DEFAULT_PRESET_MAP_SEED);
+  assert.equal(resolveMapSeed('rustbasin', undefined, 999), PRESET_SEED);
   assert.equal(resolveMapSeed('rustbasin', 4242, 999), 4242, 'Explicit top-level seed still overrides a preset');
   assert.equal(resolveMapSeed('procedural', undefined, 999), 999, 'Procedural maps keep their procedural seed');
   assert.equal(resolveMapSeed('procedural', 4242, 999), 999, 'Procedural seed precedence is unchanged');
 
   // Skirmish path: Simulation built with procedural.seed = 999 and no top-level seed.
   const sim = new Simulation({ mapId: 'rustbasin', procedural: procOnly, enableAI: false });
-  assert.equal(sim.seed, DEFAULT_PRESET_MAP_SEED);
-  assert.equal(sim.map.seed, DEFAULT_PRESET_MAP_SEED);
-  assert.equal(generateMap('rustbasin', { seed: 999, previewOnly: true }).seed, DEFAULT_PRESET_MAP_SEED);
+  assert.equal(sim.seed, PRESET_SEED);
+  assert.equal(sim.map.seed, PRESET_SEED);
+  assert.equal(generateMap('rustbasin', { seed: 999, previewOnly: true }).seed, PRESET_SEED);
 
   // main.ts resolves seeds itself before building the Simulation, so check it never hands a
   // procedural seed to resolveMapSeed as the explicit (second) argument for a map that may be a preset.
@@ -1155,7 +1151,7 @@ test('A preset never reads procedural.seed: skirmish, generateMap and launchMatc
   host.lobbyState.procedural = { ...host.lobbyState.procedural, enabled: false, seed: 999 };
 
   const presetStart = host.launchMatch({ mapId: 'rustbasin', procedural: procOnly });
-  assert.equal(presetStart.mapSeed, DEFAULT_PRESET_MAP_SEED, 'launchMatch must ignore procedural.seed for a preset');
+  assert.equal(presetStart.mapSeed, PRESET_SEED, 'launchMatch must ignore procedural.seed for a preset');
 
   const explicitStart = host.launchMatch({ mapId: 'rustbasin', seed: 4242, procedural: procOnly });
   assert.equal(explicitStart.mapSeed, 4242, 'launchMatch still honours an explicit top-level seed');
@@ -1173,7 +1169,7 @@ test('A preset never reads procedural.seed: skirmish, generateMap and launchMatc
   host.lobbyState.mapId = 'rustbasin';
   const lobbyPresetStart = host.launchMatch({ procedural: { ...procOnly, enabled: true } });
   assert.equal(lobbyPresetStart.matchConfig.mapId, 'rustbasin');
-  assert.equal(lobbyPresetStart.mapSeed, DEFAULT_PRESET_MAP_SEED, 'A preset lobby map plays at the preset seed');
+  assert.equal(lobbyPresetStart.mapSeed, PRESET_SEED, 'A preset lobby map plays at the preset seed');
 });
 
 // Phase 2b (#58-#60): sceneRules mutator, lobby handshake, inertness/ring-hiding & sealed/crossing round-trip
@@ -1359,10 +1355,9 @@ test('Phase 2b (#60): sceneRules mutator defaults on, syncs via lobby handshake,
 
 test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets for substation, watch_post, fortified_ruin, sealed leaks, crossing kinds, tunnels, worldGraph & sceneRules', () => {
   // 1. Full rule-anchor parity on orbital_graveyard (substation, watch_post, fortified_ruin, sealed leak, causeway, tunnel, plus viaduct)
-  const host = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false, localTeam: 0 });
+  const host = new Simulation({ mapId: 'orbital_graveyard', enableAI: false, localTeam: 0 });
   const guest = new Simulation({
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     localTeam: 1,
     isNetClient: true,
@@ -1513,8 +1508,8 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   assert.equal(guest.map.walkGrid[gTunnel.tiles[0].idx], 0);
 
   // Verify bridge/causeway kind on shattered_causeway (has both 'bridge' and 'causeway')
-  const hostCause = new Simulation({ mapId: 'shattered_causeway', seed: 1337, enableAI: false });
-  const guestCause = new Simulation({ mapId: 'shattered_causeway', seed: 1337, enableAI: false, isNetClient: true });
+  const hostCause = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
+  const guestCause = new Simulation({ mapId: 'shattered_causeway', enableAI: false, isNetClient: true });
   const realBridge = hostCause.worldMechanics.bridges.find((b) => b.kind === 'bridge');
   const realCauseway = hostCause.worldMechanics.bridges.find((b) => b.kind === 'causeway');
   assert.ok(realBridge && realCauseway);
@@ -1539,13 +1534,11 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   // sceneRules: false mutator syncs through packNetSnapshot -> applyNetSnapshot even if guest started with default true
   const hostOff = new Simulation({
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     mutators: { sceneRules: false },
   });
   const guestDefaultOn = new Simulation({
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     localTeam: 1,
     isNetClient: true,

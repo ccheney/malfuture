@@ -1944,7 +1944,7 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
   const uvMatches = (a, b) => a.every((v, idx) => Math.abs(v - b[idx]) < 1e-6);
   const hazardRadius = HAZARD_SIGN_RADIUS_TILES * TILE_SIZE;
 
-  const sim = new Simulation({ mapId: 'blackout_megaplex', seed: 1337, enableAI: false });
+  const sim = new Simulation({ mapId: 'blackout_megaplex', enableAI: false });
   const anchors = [...sim.hazards.geoVents, ...sim.hazards.cryoLeaks].map((a) => [a.x, a.z]);
   assert.ok(anchors.length > 0, 'Match must have geo vents or cryo leaks');
   const distToHazard = (x, z) => Math.min(...anchors.map(([ax, az]) => Math.hypot(x - ax, z - az)));

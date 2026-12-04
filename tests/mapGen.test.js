@@ -73,6 +73,7 @@ const REGISTERED_PROP_TYPES = new Set([
   ...Object.keys(WAVE5_CITY_PROP_STATS),
   ...Object.keys(WAVE6_CITY_PROP_STATS),
 ]);
+import { MAP_SEEDS } from '../src/game/map/constants.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -1350,7 +1351,11 @@ test('resolveMapSeed unifies preset and procedural seed resolution across game a
   for (const entry of MAP_CATALOG) {
     if (entry.id === 'procedural') continue;
     const resolved = resolveMapSeed(entry.id);
-    assert.equal(resolved, 1337, `${entry.id}: Phase 0 resolveMapSeed must return played seed 1337`);
+    assert.equal(
+      resolved,
+      MAP_SEEDS[entry.id],
+      `${entry.id}: resolveMapSeed must return the curated played seed (#79)`
+    );
     const map = generateMap(entry.id);
     assert.equal(map.seed, resolved, `${entry.id}: generateMap(id) must use resolveMapSeed(id)`);
   }

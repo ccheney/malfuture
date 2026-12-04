@@ -335,8 +335,8 @@ test('Shared terrain fields, widened lanes, and land-use zones are pure, complet
   }
 
   // Determinism check across identical seeds
-  const presetA = generateMap('bridgehead', 1337);
-  const presetB = generateMap('bridgehead', 1337);
+  const presetA = generateMap('bridgehead');
+  const presetB = generateMap('bridgehead');
   assert.deepEqual(presetA.fields, presetB.fields);
   assert.deepEqual(presetA.zones, presetB.zones);
 
@@ -455,8 +455,8 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
 
   // 2. Compose kits onto real maps, verify invariants, spurs, keepouts, determinism & Phase 1 audit
   for (const mapId of ['rustbasin', 'bridgehead', 'quadrant_megaplex']) {
-    const mapA = generateMap(mapId, 1337, { previewOnly: true });
-    const mapB = generateMap(mapId, 1337, { previewOnly: true });
+    const mapA = generateMap(mapId, undefined, { previewOnly: true });
+    const mapB = generateMap(mapId, undefined, { previewOnly: true });
     const basePf = new Pathfinder(mapA);
     const baseSpawnDist = basePf.findPath(mapA.spawns[0].tx, mapA.spawns[0].tz, mapA.spawns[1].tx, mapA.spawns[1].tz, {
       smooth: false,
@@ -538,7 +538,7 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
   }
 
   // 3. A need that loses its feed after planning leaves the site 'abandoned', with signs and lights omitted
-  const unmetMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const unmetMap = generateMap('rustbasin', undefined, { previewOnly: true });
   unmetMap.sceneSites = [];
   unmetMap.props = [];
   unmetMap.ambientEmitters = [];
@@ -752,8 +752,8 @@ test('Seeded placeNames grammar fills unique canonical names for every worldGrap
 
   // 2. Identical (mapId, seed) produces identical place names across runs (presets + procedural)
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera', 'maglev_ringline', 'sunken_harbor']) {
-    const mapA = generateMap(mapId, 1337);
-    const mapB = generateMap(mapId, 1337);
+    const mapA = generateMap(mapId);
+    const mapB = generateMap(mapId);
     assert.deepEqual(
       mapA.worldGraph.places.map((p) => p.name),
       mapB.worldGraph.places.map((p) => p.name),
@@ -801,7 +801,7 @@ test('Seeded placeNames grammar fills unique canonical names for every worldGrap
   }
 
   // 4. Sync with sceneSites when sceneSites exist (both road-linked and off-grid sites)
-  const sceneMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const sceneMap = generateMap('rustbasin', undefined, { previewOnly: true });
   const sampleKits = [
     {
       id: 'place_name_road_kit',
@@ -874,10 +874,10 @@ test('Seeded placeNames grammar fills unique canonical names for every worldGrap
 
 test('District skirts, highway gateway sign mounts, link lane clearance, non-blocking track dressing, and link-weighted traffic (#52)', () => {
   const sampleMaps = [
-    generateMap('rustbasin', 1337),
-    generateMap('quadrant_megaplex', 1337),
-    generateMap('bridgehead', 1337),
-    generateMap('caldera', 1337),
+    generateMap('rustbasin'),
+    generateMap('quadrant_megaplex'),
+    generateMap('bridgehead'),
+    generateMap('caldera'),
     generateProceduralMap({ players: 4, theme: 'megacity', waterLevel: 'rivers', seed: 4242 }),
   ];
 
@@ -963,8 +963,8 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
 
   // 5. Link-weighted traffic: highways carry significantly more ground traffic per tile than spurs deterministically
   for (const mapId of ['rustbasin', 'quadrant_megaplex']) {
-    const simA = new Simulation({ mapId, mapSeed: 1337, enableAI: false });
-    const simB = new Simulation({ mapId, mapSeed: 1337, enableAI: false });
+    const simA = new Simulation({ mapId, enableAI: false });
+    const simB = new Simulation({ mapId, enableAI: false });
     assert.equal(simA.groundTraffic.length, 680, `${mapId}: expected 680 ground cars`);
     assert.deepEqual(
       simA.groundTraffic.slice(0, 40).map((c) => [c.tx, c.tz, c.nextTx, c.nextTz]),
@@ -1018,10 +1018,10 @@ test('Natural-only outskirts scatter filtered by terrain mask and zone, off scen
   };
 
   const maps = [
-    generateMap('rustbasin', 1337),
-    generateMap('bridgehead', 1337),
-    generateMap('caldera', 1337),
-    generateMap('quadrant_megaplex', 1337),
+    generateMap('rustbasin'),
+    generateMap('bridgehead'),
+    generateMap('caldera'),
+    generateMap('quadrant_megaplex'),
     generateProceduralMap({ players: 4, theme: 'megacity', waterLevel: 'rivers', seed: 4242 }),
     generateProceduralMap({ players: 4, theme: 'acid_marsh', waterLevel: 'islands', seed: 888 }),
   ];

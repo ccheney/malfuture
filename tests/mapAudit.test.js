@@ -140,7 +140,7 @@ test('Phase 0 Map Audit: every prop on every preset and sweep map has a unique s
   assert.deepEqual(propIdProblems.slice(0, 10), [], `${propIdProblems.length} prop id problems`);
 
   // The simulation refuses a duplicate id instead of silently renumbering it.
-  const map = generateMap('rustbasin', 1337, { previewOnly: true });
+  const map = generateMap('rustbasin', undefined, { previewOnly: true });
   map.props = [
     { type: 'jerseyBarrierRun', x: 100, z: 100, id: 42, stage: 'test' },
     { type: 'jerseyBarrierRun', x: 120, z: 100, id: 42, stage: 'test' },

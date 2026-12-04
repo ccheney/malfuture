@@ -374,11 +374,11 @@ test('20 Hz .malfreplay recording, gzipped export/import, and 1x/2x/4x PlaybackC
 });
 
 test('MAPGEN_VERSION is stamped on maps/replays and mismatched or unversioned replays are refused with a plain message', async () => {
-  const map = generateMap('rustbasin', 1337);
+  const map = generateMap('rustbasin');
   assert.equal(map.mapgenVersion, MAPGEN_VERSION);
 
   const recorder = new ReplayManager();
-  recorder.startRecording({ mapId: 'rustbasin', seed: 1337, localTeam: 0 });
+  recorder.startRecording({ mapId: 'rustbasin', seed: map.seed, localTeam: 0 });
   const replay = recorder.stopRecording(10);
   assert.equal(replay.mapgenVersion, MAPGEN_VERSION);
   assert.equal(replay.header.mapgenVersion, MAPGEN_VERSION);
@@ -437,7 +437,7 @@ test('Version refusals share one plain wording, and an incompatible autosave is 
 
 test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve substation, watch_post, fortified_ruin, sealed cryo leaks, crossing kinds, collapsed tunnels, worldGraph state, and sceneRules', async () => {
   // 1. Save/restore round-trip on orbital_graveyard (has substation, watch_post, fortified_ruin, cryoLeaks, causeway, tunnels)
-  const simA = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const simA = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   const subs = simA.worldMechanics.techLandmarks.filter((l) => l.type === 'substation');
   const wps = simA.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
   const ruins = simA.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
@@ -519,7 +519,7 @@ test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve sub
   assert.equal(simA.worldMechanics.collapseChoke(tunnel.id), true);
 
   const saved = simA.serializeState();
-  const simB = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const simB = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   simB.worldMechanics.bridges.push({
     ...simA.worldMechanics.bridges.find((b) => b.id === 'viaduct_test'),
     state: 'intact',
@@ -601,18 +601,16 @@ test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve sub
   // Verify sceneRules: false round-trip via save/restore and .malfreplay PlaybackController
   const simOff = new Simulation({
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     mutators: { sceneRules: false },
   });
   const savedOff = simOff.serializeState();
-  const simOffRestored = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const simOffRestored = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   assert.equal(simOffRestored.restoreState(savedOff), true);
   assert.equal(simOffRestored.mutators.sceneRules, false);
 
   const matchOptsReplay = {
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     mutators: { sceneRules: false },
   };
@@ -671,7 +669,7 @@ test('Phase 2b (#59): a save with every bridge destroyed and every choke collaps
 // #61: what a team last saw under fog is saved with the match. A landmark captured in sight, then
 // lost out of sight, still shows its last-seen owner after a load.
 test('Phase 2b (#61): fog memory survives save and load, and an object never seen shows its generated state', () => {
-  const simA = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const simA = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   const lm = simA.worldMechanics.techLandmarks.find((l) => l.type === 'substation');
   const other = simA.worldMechanics.techLandmarks.find((l) => l !== lm && l.type === 'watch_post');
   assert.ok(lm && other);
@@ -692,7 +690,7 @@ test('Phase 2b (#61): fog memory survives save and load, and an object never see
   other.owner = 1;
   assert.equal(getRememberedTechLandmark(simA, other, 0).owner, -1, 'never seen: generated state');
 
-  const simB = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const simB = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   assert.equal(simB.restoreState(simA.serializeState()), true);
   const lmB = simB.worldMechanics.techLandmarks.find((l) => l.id === lm.id);
   const otherB = simB.worldMechanics.techLandmarks.find((l) => l.id === other.id);
