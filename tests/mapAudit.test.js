@@ -63,6 +63,20 @@ const PROCEDURAL_SWEEP = [
   { players: 6, theme: 'acid_marsh', resources: 'abundant', urbanDensity: 'standard', waterLevel: 'dry', seed: 4006 },
 ];
 
+// Wall-clock time is measured here, outside the generator, so generateMap stays clock-free and
+// deterministic. It is printed for the record and never committed or asserted.
+function timedGenerate(...args) {
+  const t0 = performance.now();
+  const map = generateMap(...args);
+  return { map, ms: performance.now() - t0 };
+}
+
+// Map data without its per-instance helper methods (inBounds, getHeightAt, ...), which are fresh
+// closures on every generation and so never compare equal.
+function mapDataOnly(map) {
+  return Object.fromEntries(Object.entries(map).filter(([, v]) => typeof v !== 'function'));
+}
+
 function summarizeReports(label, reports) {
   const sum = (fn) => reports.reduce((acc, r) => acc + fn(r), 0);
   const max = (fn) => reports.reduce((acc, r) => Math.max(acc, fn(r)), 0);
@@ -90,7 +104,6 @@ function summarizeReports(label, reports) {
     asphaltOnWaterNoStructureTotal: sum((r) => r.asphaltOnWaterNoStructure),
     mapsWithTwoPlusEdgePortals: reports.filter((r) => r.hasAtLeastTwoEdgePortals).length,
     mapsThreePlusSettlementsNoLoop: reports.filter((r) => r.threePlusSettlementsNoLoop).length,
-    maxGenerationMs: +max((r) => r.generationMetrics.generationMs).toFixed(1),
     maxRouterExpansions: max((r) => r.generationMetrics.routerNodeExpansions),
     maxPlacementAttempts: max((r) => r.generationMetrics.placementAttempts),
   };
@@ -106,11 +119,13 @@ test('mapAudit.ts remains pure and imports nothing from engine, ui, or ai', () =
 test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
   assert.equal(PRESETS.length, 21, 'Expected 21 preset maps');
   const reports = [];
+  const wallMs = new Map();
 
   for (const preset of PRESETS) {
-    const map = generateMap(preset.id);
+    const { map, ms } = timedGenerate(preset.id);
     const report = auditMap(map);
     reports.push(report);
+    wallMs.set(preset.id, ms);
 
     assert.equal(
       report.standaloneBridgePropsCount,
@@ -131,14 +146,18 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
       `${preset.id}: expected placementAttempts > 0, got ${report.generationMetrics.placementAttempts}`
     );
     assert.ok(
-      Number.isFinite(report.generationMetrics.generationMs) && report.generationMetrics.generationMs >= 0,
-      `${preset.id}: expected finite generationMs`
-    );
-    assert.ok(
       report.totalPropsCount >= 1600 && report.totalPropsCount <= 4800,
       `${preset.id}: prop budget out of range (${report.totalPropsCount})`
     );
   }
+
+  // Two generations of one preset must be deeply equal, generation metrics included.
+  const first = PRESETS[0].id;
+  assert.deepEqual(
+    mapDataOnly(generateMap(first)),
+    mapDataOnly(generateMap(first)),
+    `${first}: two generations must be deeply equal`
+  );
 
   const summary = summarizeReports('presets-21', reports);
   console.info('[mapAudit] Presets Summary:', JSON.stringify(summary));
@@ -147,7 +166,7 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
     JSON.stringify(
       reports.map((r) => ({
         id: r.mapId,
-        ms: r.generationMetrics.generationMs,
+        ms: +(wallMs.get(r.mapId) ?? 0).toFixed(1),
         exp: r.generationMetrics.routerNodeExpansions,
         att: r.generationMetrics.placementAttempts,
         props: r.totalPropsCount,
@@ -188,10 +207,6 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
       report.generationMetrics.placementAttempts > 0,
       `procedural(${cfg.seed}): expected placementAttempts > 0`
     );
-    assert.ok(
-      Number.isFinite(report.generationMetrics.generationMs) && report.generationMetrics.generationMs >= 0,
-      `procedural(${cfg.seed}): expected finite generationMs`
-    );
   }
 
   // Verify deterministic work counters & audit output across repeated generation
@@ -203,9 +218,11 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
   assert.equal(repA.generationMetrics.routerNodeExpansions, repB.generationMetrics.routerNodeExpansions);
   assert.equal(repA.generationMetrics.placementAttempts, repB.generationMetrics.placementAttempts);
   assert.equal(repA.generationMetrics.propsPlaced, repB.generationMetrics.propsPlaced);
+  assert.deepEqual(repA, repB);
   assert.deepEqual(
-    { ...repA, generationMetrics: { ...repA.generationMetrics, generationMs: 0 } },
-    { ...repB, generationMetrics: { ...repB.generationMetrics, generationMs: 0 } }
+    mapDataOnly(mapA),
+    mapDataOnly(mapB),
+    'two procedural generations with one seed must be deeply equal, metrics included'
   );
 
   const summary = summarizeReports('procedural-24', reports);

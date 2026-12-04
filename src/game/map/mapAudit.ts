@@ -735,7 +735,6 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   const generationMetrics: MapGenerationMetrics = gm
     ? { ...gm }
     : {
-        generationMs: 0,
         routerNodeExpansions: 0,
         placementAttempts: 0,
         propsPlaced: props.length,

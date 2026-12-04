@@ -316,7 +316,6 @@ export interface ProceduralConfigSummary {
 }
 
 export interface MapGenerationMetrics {
-  generationMs: number;
   routerNodeExpansions: number;
   placementAttempts: number;
   propsPlaced: number;

@@ -106,8 +106,6 @@ export function generateMap(
     return generateProceduralMap(opts);
   }
 
-  const genStartMs = typeof performance !== 'undefined' ? performance.now() : 0;
-
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
   const expansionMeta = EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || null;
   const isWave2 = !!WAVE2_MAP_BY_ID[id];
@@ -358,9 +356,7 @@ export function generateMap(
   attachExpansionFeatures(map, rng, used, expansionHints);
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
-  const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);
   map.generationMetrics = {
-    generationMs: Math.round(generationMs * 1000) / 1000,
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
