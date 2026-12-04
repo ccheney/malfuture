@@ -579,7 +579,11 @@ test('#93: HtmlSignageAtlas supports HTML-in-Canvas (texElementSubImage2D + requ
     assert.equal(c2dAtlas.useHtmlInCanvas, false);
     c2dAtlas.update(sim, { night: 0.5, wetness: 0 }, 5, 100);
     assert.ok(c2dGl.texSubImageCalls.length >= 1, 'Canvas2D fallback should upload via texSubImage2D');
-    assert.deepEqual(htmlAtlas.slotSignatures, c2dAtlas.slotSignatures, 'All 32 tile signatures/words must match');
+    assert.deepEqual(
+      htmlAtlas.slotSignatures.map((s) => s.replace(/\|a:\d+$/, '')),
+      c2dAtlas.slotSignatures,
+      'All 32 tile signatures/words must match'
+    );
 
     // 2. Runtime downgrade to Canvas2D fallback if texElementSubImage2D throws inside paint
     const downgradeCanvas = makeMockElement('canvas');
@@ -1022,4 +1026,255 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     frozenBefore,
     'updateReactiveSigns must never mutate sim or sim.map'
   );
+});
+
+test('#97: shader animations (UV scroll, scanline wipe, flipbook) cost 0 repaints and <=4 hero animBuckets throttle at ~10Hz with changedElements + PerfGovernor >= 2 gating', async () => {
+  const { HERO_ANIM_INTERVAL_MS, HERO_ANIM_SLOT_INDICES, HtmlSignageAtlas, MAX_HERO_ANIM_TILES } =
+    await import('../src/engine/htmlSignageAtlas.js');
+  const { SIGNAGE_ANIM_MODE, collectVisibleSignageQuads, resolveSignageAnimMode } =
+    await import('../src/engine/render/signagePass.js');
+
+  assert.equal(MAX_HERO_ANIM_TILES, 4);
+  assert.ok(HERO_ANIM_SLOT_INDICES.length <= 4);
+  assert.equal(HERO_ANIM_INTERVAL_MS, 100);
+
+  // 1. Ordinary non-hero signs receive shader animation modes (UV scroll, scanline wipe, flipbook)
+  assert.equal(resolveSignageAnimMode('marquee', 13, false, false), SIGNAGE_ANIM_MODE.UV_SCROLL);
+  assert.equal(resolveSignageAnimMode('tall', 4, false, false), SIGNAGE_ANIM_MODE.SCANLINE_WIPE);
+  assert.equal(resolveSignageAnimMode('ramen', 6, false, false), SIGNAGE_ANIM_MODE.FLIPBOOK);
+  assert.equal(resolveSignageAnimMode('highway', 16, true, false), SIGNAGE_ANIM_MODE.STATIC);
+  assert.equal(resolveSignageAnimMode('wide', 2, false, true), SIGNAGE_ANIM_MODE.STATIC);
+
+  const quads = collectVisibleSignageQuads({
+    staticProps: [
+      { type: 'holoArcadePlaza', x: 50, y: 0, z: 50, yaw: 0, colorStyle: 0 },
+      { type: 'ramenArcade', x: 54, y: 0, z: 50, yaw: 0, colorStyle: 0 },
+      { type: 'vertSignTower', x: 58, y: 0, z: 50, yaw: 0, colorStyle: 0 },
+    ],
+    camTargetX: 54,
+    camTargetZ: 50,
+    ignoreFog: true,
+  });
+  assert.ok(quads.some((q) => q.animMode === SIGNAGE_ANIM_MODE.UV_SCROLL));
+  assert.ok(quads.some((q) => q.animMode === SIGNAGE_ANIM_MODE.SCANLINE_WIPE));
+  assert.ok(quads.some((q) => q.animMode === SIGNAGE_ANIM_MODE.FLIPBOOK));
+
+  // 2. Hero animBucket gating: <=4 hero tiles, ~10Hz, changedElements-only, pause offscreen, 0 at PerfGovernor>=2, static still on C2D
+  const prevDoc = globalThis.document;
+  const prevOffscreen = globalThis.OffscreenCanvas;
+  const mock2dCtx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'measureText') return (s) => ({ width: String(s || '').length * 8 });
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  const makeEl = (tag) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    const styleProps = {};
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      dataset: {},
+      children,
+      parentNode: null,
+      width: 0,
+      height: 0,
+      getContext: () => mock2dCtx,
+      style: new Proxy(styleProps, {
+        set(t, k, v) {
+          t[k] = v;
+          return true;
+        },
+        get(t, k) {
+          if (k === 'setProperty') return (prop, val) => (t[prop] = val);
+          return t[k] ?? '';
+        },
+      }),
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      appendChild(c) {
+        c.parentNode = this;
+        children.push(c);
+        return c;
+      },
+      removeChild(c) {
+        const idx = children.indexOf(c);
+        if (idx >= 0) children.splice(idx, 1);
+        c.parentNode = null;
+        return c;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+      dispatchPaint(ev = {}) {
+        for (const fn of listeners.get('paint') || []) fn(ev);
+      },
+    };
+    return el;
+  };
+  const head = makeEl('head');
+  const ids = new Map();
+  globalThis.document = {
+    head,
+    getElementById: (id) => ids.get(id) ?? null,
+    createElement: (tag) => {
+      const el = makeEl(tag);
+      const d = Object.getOwnPropertyDescriptor(el, 'id');
+      Object.defineProperty(el, 'id', {
+        get: () => d.value,
+        set: (v) => {
+          d.value = v;
+          if (v) ids.set(v, el);
+        },
+      });
+      return el;
+    },
+    createElementNS: (_ns, tag) => makeEl(tag),
+  };
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+    }
+    getContext() {
+      return mock2dCtx;
+    }
+  };
+
+  const makeGl = (withHtml) => {
+    const texElementCalls = [];
+    const texSubCalls = [];
+    const gl = {
+      TEXTURE_2D: 0x0de1,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      LINEAR: 0x2601,
+      LINEAR_MIPMAP_LINEAR: 0x2703,
+      CLAMP_TO_EDGE: 0x812f,
+      RGBA8: 0x8058,
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      _caps: { maxTextureSize: 4096 },
+      createTexture: () => ({ id: 't' }),
+      deleteTexture() {},
+      bindTexture() {},
+      texParameteri() {},
+      texParameterf() {},
+      pixelStorei() {},
+      texImage2D() {},
+      generateMipmap() {},
+      getExtension: () => null,
+      texSubImage2D(...a) {
+        texSubCalls.push(a);
+      },
+      texElementCalls,
+      texSubCalls,
+    };
+    if (withHtml) {
+      gl.texElementSubImage2D = (...a) => texElementCalls.push(a);
+    }
+    return gl;
+  };
+
+  try {
+    const canvas = makeEl('canvas');
+    let reqCount = 0;
+    canvas.requestPaint = () => {
+      reqCount++;
+    };
+    const htmlGl = makeGl(true);
+    const atlas = new HtmlSignageAtlas(htmlGl, canvas);
+    const sim = {
+      time: 0,
+      teams: [{ faction: 'ironbloom', credits: 1000, alloy: 100, powerProduced: 40, powerConsumed: 30 }],
+      localTeam: 0,
+      tradeMarket: { vitrixToAlloyRate: 1.25, trend: 0.1 },
+    };
+
+    // Initial bake
+    atlas.update(sim, null, 0.0, 1000);
+    assert.equal(reqCount, 1);
+    canvas.dispatchPaint();
+
+    // Advance 100ms (~10 Hz): only <=4 hero slots repaint & upload individually
+    sim.time = 0.12;
+    atlas.update(sim, null, 0.12, 1105);
+    assert.equal(reqCount, 2);
+    canvas.dispatchPaint();
+    assert.ok(
+      atlas.lastUploadedSlots.length >= 1 && atlas.lastUploadedSlots.length <= 4,
+      `Expected <= 4 hero slots uploaded at 10Hz, got ${atlas.lastUploadedSlots}`
+    );
+    assert.ok(
+      atlas.lastUploadedSlots.every((idx) => HERO_ANIM_SLOT_INDICES.includes(idx)),
+      'Only hero slots should trigger 10Hz repaints'
+    );
+
+    // Explicit PaintEvent.changedElements uploads ONLY the reported element(s)
+    const domRoot = canvas.children.find((c) => c.id === 'world-signage-atlas');
+    const hero0El = domRoot.children[HERO_ANIM_SLOT_INDICES[0]];
+    assert.equal(hero0El.getAttribute('drawable'), '');
+    sim.time = 0.24;
+    atlas.update(sim, null, 0.24, 1210);
+    canvas.dispatchPaint({ changedElements: [hero0El] });
+    assert.deepEqual(atlas.lastUploadedSlots, [HERO_ANIM_SLOT_INDICES[0]]);
+
+    // Offscreen hero quad pausing: setVisibleSlots excluding hero tiles pauses all hero repaints
+    atlas.setVisibleSlots(new Set([2, 4])); // non-hero tiles visible only
+    assert.equal(atlas.getActiveHeroSlots().length, 0);
+    const reqBeforePause = reqCount;
+    sim.time = 0.45;
+    atlas.update(sim, null, 0.45, 1400);
+    assert.equal(reqCount, reqBeforePause, 'Offscreen hero tiles must pause 10Hz repaints');
+
+    // PerfGovernor >= 2 disables hero animBuckets completely even when visible
+    atlas.setVisibleSlots(new Set(HERO_ANIM_SLOT_INDICES));
+    assert.equal(atlas.getActiveHeroSlots().length, 4);
+    atlas.setPerfLevel(2);
+    assert.equal(atlas.getActiveHeroSlots().length, 0);
+    const reqBeforePerf2 = reqCount;
+    sim.time = 0.65;
+    atlas.update(sim, null, 0.65, 1600);
+    sim.time = 0.85;
+    atlas.update(sim, null, 0.85, 1800);
+    assert.equal(reqCount, reqBeforePerf2, 'PerfGovernor >= 2 must have 0 hero repaints');
+
+    // Canvas2D fallback keeps hero tiles as static stills (0 animated slots, 0 10Hz repaints)
+    const c2dGl = makeGl(false);
+    const c2dAtlas = new HtmlSignageAtlas(c2dGl, null);
+    assert.equal(c2dAtlas.getActiveHeroSlots().length, 0);
+    c2dAtlas.update(sim, null, 0.0, 1000);
+    const uploadsAfterInit = c2dGl.texSubCalls.length;
+    c2dAtlas.update(sim, null, 0.12, 1110);
+    c2dAtlas.update(sim, null, 0.24, 1220);
+    assert.equal(
+      c2dGl.texSubCalls.length,
+      uploadsAfterInit,
+      'Canvas2D fallback must render static still with 0 10Hz repaints'
+    );
+
+    atlas.dispose();
+    c2dAtlas.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.OffscreenCanvas = prevOffscreen;
+  }
 });

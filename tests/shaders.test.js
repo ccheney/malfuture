@@ -117,6 +117,9 @@ test('terrainCel.frag stays within 16 texture units and UBO shaders declare Comm
     shaderExports.SIGNAGE_FS.includes('missingLetterMask'),
     'signage.frag must include dead missing-letter mask'
   );
+  assert.ok(shaderExports.SIGNAGE_FS.includes('getSignageTileRect'), 'signage.frag must isolate UV anims per tile');
+  assert.ok(shaderExports.SIGNAGE_FS.includes('animWipeBoost'), 'signage.frag must implement scanline wipe');
+  assert.ok(shaderExports.SIGNAGE_FS.includes('flipCell'), 'signage.frag must implement 2-4 frame flipbook cells');
 });
 
 test('Dead colour style (#77): DEAD_COLOR_STYLE === 10 exported cleanly and propInstanced shaders handle abandoned props', () => {

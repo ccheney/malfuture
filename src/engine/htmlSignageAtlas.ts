@@ -20,6 +20,10 @@ import { createTexture2D } from './gl.js';
 export const SIGNAGE_ATLAS_WIDTH = 2048;
 export const SIGNAGE_ATLAS_HEIGHT = 2048;
 export const SIGNAGE_UPDATE_INTERVAL_MS = 80; // 12.5 Hz throttled upload (< 0.5 ms/frame)
+export const HERO_ANIM_INTERVAL_MS = 100; // ~10 Hz hero animated tile cadence (#97)
+export const MAX_HERO_ANIM_TILES = 4;
+export const HERO_ANIM_SLOT_INDICES: readonly number[] = [0, 12, 21, 31];
+const HERO_ANIM_SLOT_SET = new Set<number>(HERO_ANIM_SLOT_INDICES);
 
 export type SignageSlotKind = 'wide' | 'tall' | 'square' | 'marquee' | 'banner' | 'hq' | 'telemetry';
 export type SignageSvgKind = 'sparkline' | 'ring' | 'powerbar';
@@ -621,7 +625,10 @@ function injectAtlasStylesOnce(): void {
       justify-content: space-between;
       overflow: hidden;
       box-shadow: inset 0 0 26px rgba(46, 238, 255, 0.22);
-      animation: sg-neon-flicker 4.2s ease-in-out infinite;
+    }
+    #world-signage-atlas .sg-tile.is-hero-pulse {
+      box-shadow: inset 0 0 32px rgba(46, 238, 255, 0.34);
+      filter: brightness(1.07);
     }
     #world-signage-atlas .sg-tile.sg-hq {
       border-width: 5px;
@@ -649,7 +656,6 @@ function injectAtlasStylesOnce(): void {
     #world-signage-atlas .sg-tile.is-alert {
       border-color: #ff3850;
       background: radial-gradient(circle at 50% 50%, rgba(92, 14, 22, 0.96), #140409 90%);
-      animation: sg-alert-pulse 0.65s infinite alternate;
     }
     #world-signage-atlas .sg-tile.is-ion {
       border-color: #9e6dff;
@@ -703,7 +709,6 @@ function injectAtlasStylesOnce(): void {
       height: 100%;
       transform-origin: bottom center;
       background: var(--sg-border, #2eeeff);
-      animation: sg-eq-bounce 0.85s ease-in-out infinite alternate;
     }
     #world-signage-atlas .sg-eq-bar:nth-child(odd) {
       background: var(--sg-accent, #ffd666);
@@ -718,7 +723,6 @@ function injectAtlasStylesOnce(): void {
     #world-signage-atlas .sg-marquee .sg-title {
       font-size: 32px;
       white-space: nowrap;
-      animation: sg-ticker-scroll 7s linear infinite;
     }
     @keyframes sg-neon-flicker {
       0%, 92%, 100% {
@@ -799,8 +803,13 @@ export class HtmlSignageAtlas {
   updateIntervalMs: number;
   texture: WebGLTexture | null;
   slotSignatures: string[];
+  lastUploadedSlots: number[];
+  lastAnimatedSlotCount: number;
   private _texWidth: number;
   private _texHeight: number;
+  private _perfLevel: number;
+  private _visibleSlots: Set<number> | null;
+  private _lastHeroBucket: number;
   private _state: SignageState;
   private _persistedCallsigns: Record<number, string>;
   private _persistedHeadline: string;
@@ -811,8 +820,9 @@ export class HtmlSignageAtlas {
   private _paintPending: boolean;
   private _atlasEl: HTMLDivElement | null;
   private _tileEls: SignageTileRefs[];
+  private _elToSlotIdx: Map<unknown, number>;
   private _pendingDirtySlots: Set<number>;
-  private _boundOnPaint: (() => void) | null;
+  private _boundOnPaint: ((ev?: Event & { changedElements?: unknown[] }) => void) | null;
   private _fallbackCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _fallbackCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   private _scratchCanvas: HTMLCanvasElement | OffscreenCanvas | null;
@@ -841,6 +851,11 @@ export class HtmlSignageAtlas {
     this._generateMipmapsSafe();
     this._texWidth = this.width;
     this._texHeight = this.height;
+    this._perfLevel = 0;
+    this._visibleSlots = null;
+    this._lastHeroBucket = -1;
+    this.lastUploadedSlots = [];
+    this.lastAnimatedSlotCount = 0;
 
     this._persistedCallsigns = {};
     this._persistedHeadline = '';
@@ -853,6 +868,7 @@ export class HtmlSignageAtlas {
 
     this._atlasEl = null;
     this._tileEls = [];
+    this._elToSlotIdx = new Map();
     this.slotSignatures = new Array<string>(SIGNAGE_SLOTS.length).fill('');
     this._pendingDirtySlots = new Set<number>();
     this._boundOnPaint = null;
@@ -1017,11 +1033,13 @@ export class HtmlSignageAtlas {
         this._tileEls = SIGNAGE_SLOTS.map((slot, slotIdx) => {
           const el = document.createElement('div');
           el.className = `sg-tile sg-${slot.kind}`;
+          el.setAttribute('drawable', '');
           el.dataset.slot = slot.id;
           el.style.left = `${slot.x}px`;
           el.style.top = `${slot.y}px`;
           el.style.width = `${slot.w}px`;
           el.style.height = `${slot.h}px`;
+          this._elToSlotIdx.set(el, slotIdx);
 
           const kicker = document.createElement('div');
           kicker.className = 'sg-kicker';
@@ -1070,15 +1088,28 @@ export class HtmlSignageAtlas {
         this.useHtmlInCanvas = true;
         this._ensureTextureSize(true);
 
-        this._boundOnPaint = () => {
+        this._boundOnPaint = (ev?: Event & { changedElements?: unknown[] }) => {
           this._paintPending = false;
           if (!this.texture || !this._atlasEl || this.gl.isContextLost?.()) return;
           try {
             this._ensureTextureSize(true);
             const drawableGl = this.gl as DrawableWebGL2Context;
             this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
-            const dirtyIds = Array.from(this._pendingDirtySlots);
+
+            const changedTileIds: number[] = [];
+            const rawChanged =
+              ev && 'changedElements' in ev && Array.isArray(ev.changedElements) ? ev.changedElements : null;
+            if (rawChanged) {
+              for (let c = 0; c < rawChanged.length; c++) {
+                const idx = this._elToSlotIdx.get(rawChanged[c]);
+                if (idx !== undefined) changedTileIds.push(idx);
+              }
+            }
+
+            const dirtyIds = changedTileIds.length > 0 ? changedTileIds : Array.from(this._pendingDirtySlots);
             this._pendingDirtySlots.clear();
+            this.lastUploadedSlots = [];
+
             let subUploaded = false;
             if (dirtyIds.length > 0 && dirtyIds.length < SIGNAGE_SLOTS.length) {
               try {
@@ -1088,15 +1119,18 @@ export class HtmlSignageAtlas {
                   const tile = this._tileEls[idx];
                   if (slot && tile?.el) {
                     drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, slot.x, slot.y, tile.el);
+                    this.lastUploadedSlots.push(idx);
                   }
                 }
                 subUploaded = true;
               } catch {
                 subUploaded = false;
+                this.lastUploadedSlots = [];
               }
             }
             if (!subUploaded) {
               drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, 0, 0, this._atlasEl);
+              this.lastUploadedSlots = SIGNAGE_SLOTS.map((_, idx) => idx);
             }
             if (typeof this.gl.generateMipmap === 'function') {
               this.gl.generateMipmap(this.gl.TEXTURE_2D);
@@ -1141,7 +1175,32 @@ export class HtmlSignageAtlas {
     }
     this._atlasEl = null;
     this._tileEls = [];
+    this._elToSlotIdx.clear();
     this.useHtmlInCanvas = false;
+  }
+
+  setVisibleSlots(slots: ReadonlySet<number> | null): void {
+    this._visibleSlots = slots ? new Set<number>(slots) : null;
+  }
+
+  setPerfLevel(level: number): void {
+    this._perfLevel = Math.max(0, Math.floor(Number(level) || 0));
+  }
+
+  isHeroAnimAllowed(): boolean {
+    return this.useHtmlInCanvas && this._perfLevel < 2 && this.updateIntervalMs < 300;
+  }
+
+  getActiveHeroSlots(): number[] {
+    if (!this.isHeroAnimAllowed()) return [];
+    const active: number[] = [];
+    for (let i = 0; i < HERO_ANIM_SLOT_INDICES.length && active.length < MAX_HERO_ANIM_TILES; i++) {
+      const idx = HERO_ANIM_SLOT_INDICES[i];
+      if (this._visibleSlots === null || this._visibleSlots.has(idx)) {
+        active.push(idx);
+      }
+    }
+    return active;
   }
 
   private _stateChanged(next: SignageState): boolean {
@@ -1267,7 +1326,12 @@ export class HtmlSignageAtlas {
   ): void {
     if (!this.enabled) return;
 
-    if (Number.isFinite(this._lastUploadMs) && nowMs - this._lastUploadMs < this.updateIntervalMs) {
+    const activeHero = this.getActiveHeroSlots();
+    this.lastAnimatedSlotCount = activeHero.length;
+    const minInterval =
+      activeHero.length > 0 ? Math.min(this.updateIntervalMs, HERO_ANIM_INTERVAL_MS) : this.updateIntervalMs;
+
+    if (Number.isFinite(this._lastUploadMs) && nowMs - this._lastUploadMs < minInterval) {
       return;
     }
 
@@ -1284,6 +1348,17 @@ export class HtmlSignageAtlas {
       this._state = nextState;
     } else {
       this._recordEconomySample(this._state, timeSec);
+      if (Number.isFinite(timeSec) && timeSec !== this._state.time) {
+        this._state = { ...this._state, time: timeSec };
+      }
+    }
+
+    const heroBucket = activeHero.length > 0 ? Math.floor((Math.max(0, timeSec) * 1000) / HERO_ANIM_INTERVAL_MS) : -1;
+    if (heroBucket >= 0 && heroBucket !== this._lastHeroBucket) {
+      this._lastHeroBucket = heroBucket;
+      this._dirty = true;
+    } else if (heroBucket < 0 && this._lastHeroBucket >= 0) {
+      this._lastHeroBucket = -1;
     }
 
     if (!this._dirty && Number.isFinite(this._lastUploadMs)) {
@@ -1383,7 +1458,7 @@ export class HtmlSignageAtlas {
       });
     }
 
-    return [
+    const descriptors: SignageTileDescriptor[] = [
       // 0..3: Wide
       {
         kicker: emergencyKicker || 'VITRIX COMMODITIES // LIVE',
@@ -1697,6 +1772,20 @@ export class HtmlSignageAtlas {
         ion,
       },
     ];
+
+    // #97: Attach animBucket (~10 Hz) on <=4 visible hero tiles ONLY when HTML-in-Canvas is active
+    // and PerfGovernor < 2; offscreen tiles & Canvas2D fallback stay static (undefined animBucket).
+    const activeHero = typeof this?.getActiveHeroSlots === 'function' ? this.getActiveHeroSlots() : [];
+    if (activeHero.length > 0) {
+      const heroBucket = Math.floor((Math.max(0, st.time || 0) * 1000) / HERO_ANIM_INTERVAL_MS);
+      for (let i = 0; i < activeHero.length; i++) {
+        const idx = activeHero[i];
+        if (descriptors[idx]) {
+          descriptors[idx].animBucket = heroBucket;
+        }
+      }
+    }
+    return descriptors;
   }
 
   private _syncDomTiles(descriptors: readonly SignageTileDescriptor[]): number {
@@ -1712,9 +1801,13 @@ export class HtmlSignageAtlas {
       this._pendingDirtySlots.add(i);
       dirtyCount++;
 
-      refs.el.className = `sg-tile sg-${slot.kind}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}`;
+      const isHeroPulse = d.animBucket !== undefined && d.animBucket % 2 === 1;
+      refs.el.className = `sg-tile sg-${slot.kind}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}${isHeroPulse ? ' is-hero-pulse' : ''}`;
       refs.el.style.setProperty('--sg-border', d.border);
       refs.el.style.setProperty('--sg-accent', d.accent);
+      if (d.animBucket !== undefined) {
+        refs.el.style.setProperty('--sg-anim-bucket', String(d.animBucket));
+      }
       // Always write via textContent — never innerHTML
       refs.kicker.textContent = d.kicker;
       refs.title.textContent = d.title;
@@ -1797,14 +1890,15 @@ export class HtmlSignageAtlas {
       ctx.textBaseline = 'top';
       ctx.fillText(d.kicker, s.x + 18, s.y + 14, s.w - 36);
 
-      const scrollOffset = ((timeSec * 48 + slotIdx * 70) % 120) - 60;
+      const isStaticHero = HERO_ANIM_SLOT_SET.has(slotIdx) || d.animBucket === undefined;
+      const scrollOffset = isStaticHero ? 0 : ((timeSec * 48 + slotIdx * 70) % 120) - 60;
       ctx.save();
       ctx.beginPath();
       ctx.rect(s.x + 12, s.y + 38, s.w - 24, s.h - 52);
       ctx.clip();
       ctx.fillStyle = '#f2fbff';
       ctx.font = '900 30px monospace';
-      ctx.fillText(d.title, s.x + 22 - scrollOffset * 0.4, s.y + 50);
+      ctx.fillText(d.title, s.x + 22 - scrollOffset * 0.4, s.y + 50, s.w - 44);
       ctx.restore();
       return;
     }
@@ -1873,7 +1967,9 @@ export class HtmlSignageAtlas {
       const barCount = 8;
       const barW = 10;
       for (let b = 0; b < barCount; b++) {
-        const bh = 8 + Math.abs(Math.sin(timeSec * 3.8 + slotIdx * 1.7 + b * 0.8)) * 26;
+        const bh = HERO_ANIM_SLOT_SET.has(slotIdx)
+          ? 12 + ((b * 5 + slotIdx) % 4) * 6
+          : 8 + Math.abs(Math.sin(timeSec * 3.8 + slotIdx * 1.7 + b * 0.8)) * 26;
         ctx.fillStyle = b % 2 === 0 ? d.border : d.accent;
         ctx.fillRect(s.x + s.w - 22 - (barCount - b) * (barW + 4), s.y + s.h - 18 - bh, barW, bh);
       }

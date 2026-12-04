@@ -11,7 +11,13 @@ import { PALETTE, getTeamColor } from '../../assets/palette.js';
 import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
-import { getAtlasSlotUv, getHqSlotIndex, SIGNAGE_SLOTS_BY_KIND, type SignageState } from '../htmlSignageAtlas.js';
+import {
+  HERO_ANIM_SLOT_INDICES,
+  getAtlasSlotUv,
+  getHqSlotIndex,
+  SIGNAGE_SLOTS_BY_KIND,
+  type SignageState,
+} from '../htmlSignageAtlas.js';
 import { sampleTileFogState } from './groundLayers.js';
 import {
   WayfindingAtlas,
@@ -139,12 +145,49 @@ export interface SignageCollectOptions {
   sampleTerrainHeight?: ((wx: number, wz: number) => number) | null;
 }
 
+export const SIGNAGE_ANIM_MODE = {
+  STATIC: 0,
+  UV_SCROLL: 1,
+  SCANLINE_WIPE: 2,
+  FLIPBOOK: 3,
+} as const;
+
+const HERO_ANIM_SET = new Set<number>(HERO_ANIM_SLOT_INDICES);
+
+export function resolveSignageAnimMode(
+  slotType: string,
+  slotIndex: number,
+  isWayfinding: boolean,
+  isDeadSign: boolean
+): number {
+  if (isWayfinding || isDeadSign || HERO_ANIM_SET.has(slotIndex)) {
+    return SIGNAGE_ANIM_MODE.STATIC;
+  }
+  if (
+    slotType === 'marquee' ||
+    slotType === 'maglev' ||
+    slotType === 'news' ||
+    slotType === 'highway' ||
+    slotIndex === 13 ||
+    slotIndex === 14 ||
+    slotIndex === 15
+  ) {
+    return SIGNAGE_ANIM_MODE.UV_SCROLL;
+  }
+  if (slotType === 'ramen' || slotType === 'bazaar' || slotIndex === 3 || slotIndex === 6 || slotIndex === 11) {
+    return SIGNAGE_ANIM_MODE.FLIPBOOK;
+  }
+  return SIGNAGE_ANIM_MODE.SCANLINE_WIPE;
+}
+
 export interface SignageAtlasLike {
   enabled?: boolean;
   texture?: WebGLTexture | null;
   canvas?: HTMLCanvasElement | null;
   updateIntervalMs?: number;
   updateState?: (partialState: Partial<SignageState>) => void;
+  setVisibleSlots?: (slots: ReadonlySet<number> | null) => void;
+  setPerfLevel?: (level: number) => void;
 }
 
 export interface DistrictReactiveMemory {
@@ -947,6 +990,8 @@ export function collectVisibleSignageQuads({
     const hw = mt.w * 0.5 * sc * skylineScale;
     const hh = mt.h * 0.5 * heightScale * sc * skylineScale;
 
+    const animMode = resolveSignageAnimMode(mt.slotType, slotIndex, isWayfinding, isDeadSign);
+
     return {
       cx,
       cy,
@@ -966,6 +1011,7 @@ export function collectVisibleSignageQuads({
       tier,
       slotIndex,
       dead: isDeadSign,
+      animMode,
     };
   };
 
@@ -1382,6 +1428,18 @@ export class SignagePass {
       isBuildingExplored,
       sampleTerrainHeight,
     });
+
+    atlas.setPerfLevel?.(resolvedPerfLevel);
+    if (typeof atlas.setVisibleSlots === 'function') {
+      const visibleLiveSlots = new Set<number>();
+      for (let i = 0; i < quads.length; i++) {
+        const q = quads[i];
+        if (q.atlas !== 'wayfinding' && typeof q.slotIndex === 'number') {
+          visibleLiveSlots.add(q.slotIndex);
+        }
+      }
+      atlas.setVisibleSlots(visibleLiveSlots);
+    }
 
     this.lastQuadCount = quads.length;
     if (quads.length === 0) return;

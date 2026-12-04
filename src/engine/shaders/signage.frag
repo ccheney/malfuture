@@ -19,6 +19,31 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
+vec4 getSignageTileRect(vec2 p) {
+  if (p.y < 0.125) {
+    return vec4(floor(p.x / 0.25) * 0.25, 0.0, 0.25, 0.125);
+  }
+  if (p.y < 0.375 && p.x < 0.5) {
+    return vec4(floor(p.x / 0.125) * 0.125, 0.125, 0.125, 0.25);
+  }
+  if (p.y < 0.25 && p.x >= 0.5) {
+    return vec4(floor(p.x / 0.125) * 0.125, 0.125, 0.125, 0.125);
+  }
+  if (p.y < 0.375 && p.x >= 0.5) {
+    return vec4(floor(p.x / 0.25) * 0.25, 0.25 + floor((p.y - 0.25) / 0.0625) * 0.0625, 0.25, 0.0625);
+  }
+  if (p.y < 0.625) {
+    return vec4(floor(p.x / 0.25) * 0.25, floor(p.y / 0.125) * 0.125, 0.25, 0.125);
+  }
+  if (p.y >= 0.875) {
+    return vec4(floor(p.x / 0.5) * 0.5, 0.875, 0.5, 0.125);
+  }
+  if (p.y >= 0.75 && p.x >= 0.5) {
+    return vec4(0.5, 0.75, 0.5, 0.125);
+  }
+  return vec4(floor(p.x / 0.25) * 0.25, floor(p.y / 0.125) * 0.125, 0.25, 0.125);
+}
+
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x < 0.008) discard;
@@ -126,6 +151,37 @@ void main() {
 
   vec2 uv = vUv;
   float flicker = 0.96 + 0.04 * sin(uTime * 2.4 + seed * 17.3);
+  vec4 tileRect = getSignageTileRect(vUv);
+  vec2 tileLocal = clamp((vUv - tileRect.xy) / max(tileRect.zw, vec2(0.001)), 0.0, 1.0);
+  float animWipeBoost = 0.0;
+  float flipPhaseBoost = 1.0;
+
+  // Ordinary shader-animated signs (#97, zero CPU repaints):
+  //   animMode 1 = tile-local UV horizontal marquee scroll
+  //   animMode 2 = holographic scanline wipe
+  //   animMode 3 = 4-frame flipbook cell animation
+  if (isDeadSign < 0.5 && isWayfinding < 0.5 && animMode > 0.5) {
+    if (animMode < 1.5) {
+      if (tileLocal.y > 0.28 && tileLocal.y < 0.74) {
+        float padX = 0.002;
+        float spanX = max(0.01, tileRect.z - padX * 2.0);
+        float innerX = clamp((vUv.x - (tileRect.x + padX)) / spanX, 0.0, 1.0);
+        uv.x = tileRect.x + padX + fract(innerX + uTime * 0.16 + seed * 0.31) * spanX;
+      }
+    } else if (animMode < 2.5) {
+      float wipePos = fract(uTime * 0.45 + seed * 0.73);
+      animWipeBoost = exp(-pow((tileLocal.y - wipePos) * 8.5, 2.0)) * 0.48;
+    } else {
+      float flipCell = floor(mod(uTime * 2.5 + seed * 4.0, 4.0));
+      vec2 cellOffset = vec2(mod(flipCell, 2.0), floor(flipCell * 0.5)) * 0.5;
+      if (tileLocal.x > 0.64 && tileLocal.y > 0.62) {
+        vec2 sub = clamp((tileLocal - vec2(0.64, 0.62)) / vec2(0.32, 0.32), 0.0, 1.0);
+        vec2 flipLocal = vec2(0.64, 0.62) + (cellOffset * 0.5 + sub * 0.25) * vec2(0.32, 0.32);
+        uv = tileRect.xy + flipLocal * tileRect.zw;
+      }
+      flipPhaseBoost = 0.88 + 0.16 * mod(flipCell + 1.0, 2.0);
+    }
+  }
 
   // Battle damage glitch: horizontal scan-band tears, chromatic offset & intermittent blackout
   if (glitch > 0.02) {
@@ -158,6 +214,10 @@ void main() {
 
   // Apply subtle territory influence tinting without washing out signage contrast
   vec3 signCol = mix(texSample.rgb, texSample.rgb * (vec3(0.55) + vColor * 0.72), 0.28);
+  if (animWipeBoost > 0.001) {
+    signCol += (vec3(0.20, 0.85, 1.0) + vColor * 0.35) * animWipeBoost;
+  }
+  signCol *= flipPhaseBoost;
 
   // Dead signs (#96): abandoned/DEAD_COLOR_STYLE signs reuse the same atlas tile at low brightness
   // with a procedural missing-letter mask and seeded flicker (zero new atlas cells).
