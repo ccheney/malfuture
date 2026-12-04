@@ -1084,9 +1084,71 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   const edgePortals: MapEdgePortal[] = [];
   const portalOwnerIds = new Set<number>();
 
+  // A highway that leaves the map runs on to the last paintable tile (2 or gridSize - 3) along the
+  // edge normal, three tiles wide, stopping early at water, seep, cliff, concrete or a spawn build
+  // zone. Returns the new road end; the portal place moves there.
+  const extendPortalToEdge = (
+    tx: number,
+    tz: number,
+    inDx: number,
+    inDz: number,
+    setHeight: (idx: number) => void
+  ): [number, number] => {
+    let endTx = tx;
+    let endTz = tz;
+    for (;;) {
+      const nx = endTx - inDx;
+      const nz = endTz - inDz;
+      if (nx < 2 || nx > gridSize - 3 || nz < 2 || nz > gridSize - 3) break;
+      let clear = true;
+      for (let w = -1; w <= 1 && clear; w++) {
+        const sx = nx + (inDx === 0 ? w : 0);
+        const sz = nz + (inDz === 0 ? w : 0);
+        if (sx < 2 || sx > gridSize - 3 || sz < 2 || sz > gridSize - 3) continue;
+        const sb = biomes[sz * gridSize + sx];
+        if (
+          sb === BIOME.WATER ||
+          sb === BIOME.SEEP ||
+          sb === BIOME.CLIFF ||
+          sb === BIOME.CONCRETE ||
+          isInsideSpawnBuildZone(sx, sz, spawns)
+        ) {
+          clear = false;
+        }
+      }
+      if (!clear) break;
+      for (let w = -1; w <= 1; w++) {
+        const sx = nx + (inDx === 0 ? w : 0);
+        const sz = nz + (inDz === 0 ? w : 0);
+        if (sx < 2 || sx > gridSize - 3 || sz < 2 || sz > gridSize - 3) continue;
+        const sIdx = sz * gridSize + sx;
+        biomes[sIdx] = BIOME.ASPHALT;
+        setHeight(sIdx);
+        walkGrid[sIdx] = 1;
+        buildGrid[sIdx] = 1;
+      }
+      endTx = nx;
+      endTz = nz;
+    }
+    return [endTx, endTz];
+  };
+
   for (let i = 0; i < existingPortals.length; i++) {
-    const ep = existingPortals[i];
-    if (isInsideSpawnBuildZone(ep.tx, ep.tz, spawns)) continue;
+    const found = existingPortals[i];
+    if (isInsideSpawnBuildZone(found.tx, found.tz, spawns)) continue;
+    // Pre-painted portal roads also run on to the edge; joins and routes still use the detected tile.
+    const ox = found.tx;
+    const oz = found.tz;
+    const toEdge = [oz, gridSize - 1 - oz, ox, gridSize - 1 - ox];
+    const side = toEdge.indexOf(Math.min(...toEdge));
+    const inDx = side === 2 ? 1 : side === 3 ? -1 : 0;
+    const inDz = side === 0 ? 1 : side === 1 ? -1 : 0;
+    const roadH = heights[oz * gridSize + ox];
+    const [ex, ez] = extendPortalToEdge(ox, oz, inDx, inDz, (idx) => {
+      heights[idx] = roadH;
+    });
+    const tail: Array<[number, number]> = ex !== ox || ez !== oz ? [[ex, ez]] : [];
+    const ep: MapEdgePortal = { ...found, tx: ex, tz: ez, x: (ex + 0.5) * TILE_SIZE, z: (ez + 0.5) * TILE_SIZE };
     edgePortals.push(ep);
     if (hubPlaces.length === 0) {
       addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
@@ -1103,7 +1165,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       portalOwnerIds.add(nearest.id);
       let nearbyLink: (typeof worldGraph.links)[number] | null = null;
       for (let li = 0; li < worldGraph.links.length; li++) {
-        if (distanceToPath(ep.tx, ep.tz, worldGraph.links[li].path) <= 6) {
+        if (distanceToPath(ox, oz, worldGraph.links[li].path) <= 6) {
           nearbyLink = worldGraph.links[li];
           break;
         }
@@ -1112,20 +1174,21 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         // The portal sits on an existing road: join it where that road passes, on its own short
         // stretch. The join place is chosen before the portal exists, so it is never the portal.
         const cum = polylineCumulative(nearbyLink.path);
-        const proj = projectOntoPolyline(nearbyLink.path, cum, ep.tx, ep.tz);
+        const proj = projectOntoPolyline(nearbyLink.path, cum, ox, oz);
         const joinPlace = attachRoadEnd(proj.x, proj.z, `Portal Junction ${worldGraph.places.length + 1}`);
         const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
         const jx = Math.round(proj.x);
         const jz = Math.round(proj.z);
-        const start: [number, number] = jx === ep.tx && jz === ep.tz ? [joinPlace.tx, joinPlace.tz] : [jx, jz];
-        addLink(worldGraph, 'highway', joinPlace.id, portalPlace.id, [start, [ep.tx, ep.tz]], [], 'intact');
+        const start: [number, number] = jx === ox && jz === oz ? [joinPlace.tx, joinPlace.tz] : [jx, jz];
+        const joinPath: Array<[number, number]> = [start, [ox, oz], ...tail];
+        addLink(worldGraph, 'highway', joinPlace.id, portalPlace.id, joinPath, [], 'intact');
       } else {
         const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
-        const rawP = findCoarsePath(nearest.tx, nearest.tz, ep.tx, ep.tz, 'portal');
+        const rawP = findCoarsePath(nearest.tx, nearest.tz, ox, oz, 'portal');
         const pPts =
           rawP && rawP.length >= 2
             ? simplifyPolyline(rawP)
-            : [[nearest.tx, nearest.tz] as [number, number], [ep.tx, ep.tz] as [number, number]];
+            : [[nearest.tx, nearest.tz] as [number, number], [ox, oz] as [number, number]];
         const stamped = inspectAndPaintRoad(pPts, {
           linkClass: 'portal',
           allowBridges: true,
@@ -1133,7 +1196,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           paintAsphalt: !!rawP,
           halfWidth: 1.35,
         });
-        addLink(worldGraph, 'highway', nearest.id, portalPlace.id, pPts, stamped.crossings, 'intact');
+        addLink(worldGraph, 'highway', nearest.id, portalPlace.id, [...pPts, ...tail], stamped.crossings, 'intact');
       }
     }
   }
@@ -1373,19 +1436,25 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         }
       }
 
+      const [endTx, endTz] = extendPortalToEdge(bestCand.tx, bestCand.tz, bestCand.inDx, bestCand.inDz, (idx) => {
+        heights[idx] = Math.max(heights[idx], portalLandH);
+      });
+      const portalPath: Array<[number, number]> = portalPts.slice();
+      if (endTx !== bestCand.tx || endTz !== bestCand.tz) portalPath.push([endTx, endTz]);
+
       const label = portalLabels[edgePortals.length % portalLabels.length];
       const ep: MapEdgePortal = {
         id: `edge_portal_${edgePortals.length}`,
-        tx: bestCand.tx,
-        tz: bestCand.tz,
-        x: (bestCand.tx + 0.5) * TILE_SIZE,
-        z: (bestCand.tz + 0.5) * TILE_SIZE,
+        tx: endTx,
+        tz: endTz,
+        x: (endTx + 0.5) * TILE_SIZE,
+        z: (endTz + 0.5) * TILE_SIZE,
         yaw: bestCand.yaw,
         label,
       };
       edgePortals.push(ep);
       const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label);
-      addLink(worldGraph, 'highway', bestCand.hub.id, portalPlace.id, portalPts, portalCrossings, 'intact');
+      addLink(worldGraph, 'highway', bestCand.hub.id, portalPlace.id, portalPath, portalCrossings, 'intact');
     }
   }
 

@@ -1957,7 +1957,7 @@ test('Every prop id stage maps to a distinct, positive 24-bit stage key, and gen
   }
 });
 
-test('Road stage: preview and match maps share terrain and worldGraph (#41, #44)', () => {
+test('Road stage: preview and match maps share terrain and worldGraph; portal roads reach the map edge (#41, #44)', () => {
   const procConfigs = [
     { seed: 4101, players: 4, waterLevel: 'rivers', theme: 'megacity' },
     { seed: 4202, players: 2, waterLevel: 'islands', theme: 'acid_marsh' },
@@ -1991,5 +1991,11 @@ test('Road stage: preview and match maps share terrain and worldGraph (#41, #44)
     }
     assert.equal(walkDiff, 0, `${key}: preview walkGrid differs on ${walkDiff} tiles`);
     assert.equal(biomeDiff, 0, `${key}: preview biomes differ on ${biomeDiff} tiles outside outpost pads`);
+
+    for (const portal of m.edgePortals) {
+      const toEdge = Math.min(portal.tx, portal.tz, MAP_SIZE - 1 - portal.tx, MAP_SIZE - 1 - portal.tz);
+      assert.ok(toEdge <= 3, `${key}: portal ${portal.label} road stops ${toEdge} tiles from the edge`);
+      assert.equal(m.biomes[portal.tz * MAP_SIZE + portal.tx], BIOME.ASPHALT, `${key}: portal tile must be asphalt`);
+    }
   }
 });
