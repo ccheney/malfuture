@@ -786,7 +786,14 @@ export const netCommandsMethods = {
       orbitalSats,
       orbitalSat,
       reconZones,
-      dayNight: this.dayNight ? { enabled: this.dayNight.enabled, timeOfDay: r2(this.dayNight.timeOfDay) } : null,
+      dayNight: this.dayNight
+        ? {
+            enabled: this.dayNight.enabled,
+            timeOfDay: r2(this.dayNight.timeOfDay),
+            cycleDurationSec: this.dayNight.cycleDurationSec,
+            forceNight: Boolean(this.dayNight.forceNight),
+          }
+        : null,
       weather: this.weather ? { ...this.weather } : null,
       victoryReason: this.victoryReason || null,
       relics: this.relics?.packNet?.() || null,

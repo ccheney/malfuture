@@ -732,6 +732,10 @@ export const netSnapshotApplyMethods = {
     if (snap.dayNight && this.dayNight) {
       if (snap.dayNight.enabled !== undefined) this.dayNight.enabled = Boolean(snap.dayNight.enabled);
       if (Number.isFinite(snap.dayNight.timeOfDay)) this.dayNight.timeOfDay = snap.dayNight.timeOfDay;
+      if (snap.dayNight.cycleDurationSec !== undefined && Number.isFinite(snap.dayNight.cycleDurationSec)) {
+        this.dayNight.cycleDurationSec = snap.dayNight.cycleDurationSec;
+      }
+      if (snap.dayNight.forceNight !== undefined) this.dayNight.forceNight = Boolean(snap.dayNight.forceNight);
     }
     if (snap.weather && this.weather) {
       Object.assign(this.weather, snap.weather);

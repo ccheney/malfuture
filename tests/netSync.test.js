@@ -921,3 +921,85 @@ test('Stable prop IDs stay unchanged when a dummy generation stage is added befo
   assert.ok(matchedProp, 'Matching prop must exist in simulation with prepended dummy stage');
   assert.equal(matchedProp.propId, targetBaseProp.propId, 'propId must stay unchanged when dummy props are prepended');
 });
+
+test('Blackout Megaplex wires forceNight, neonRain, and ionStormBias deterministically with save/restore & netSnapshot parity', () => {
+  const sim = new Simulation({
+    mapId: 'blackout_megaplex',
+    seed: 4242,
+    enableAI: false,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+  });
+  const simClone = new Simulation({
+    mapId: 'blackout_megaplex',
+    seed: 4242,
+    enableAI: false,
+  });
+
+  // 1. Flags read deterministically at simulation start regardless of global day/night & weather toggles
+  assert.equal(sim.dayNight.forceNight, true);
+  assert.equal(sim.dayNight.enabled, true);
+  assert.equal(sim.dayNight.timeOfDay, 0.85);
+  assert.equal(sim.weather.neonRain, true);
+  assert.equal(sim.weather.enabled, true);
+  assert.ok(sim.weather.type === 'rain' || sim.weather.type === 'downpour');
+  assert.ok(sim.weather.precipIntensity > 0.5);
+  assert.ok(sim.weather.wetness > 0.5);
+  assert.equal(sim.disasters.ionStormBias, 'frequent');
+  assert.equal(sim.disasters.nextDisasterTimer, simClone.disasters.nextDisasterTimer);
+
+  // ionStormBias ('frequent') shortens disaster cadence (0.8x) and biases auto disaster selection toward ion_storm
+  const normalSim = new Simulation({ mapId: 'rustbasin', seed: 4242, enableAI: false });
+  assert.equal(normalSim.disasters.ionStormBias, null);
+  assert.ok(
+    Math.abs(sim.disasters.nextDisasterTimer - normalSim.disasters.nextDisasterTimer * 0.8) < 1e-6,
+    'ionStormBias="frequent" must apply 0.8x cadence multiplier deterministically'
+  );
+  let ionCountBias = 0;
+  let ionCountNormal = 0;
+  for (let i = 0; i < 30; i++) {
+    if (sim.disasters._pickAutoDisasterType() === 'ion_storm') ionCountBias++;
+    if (normalSim.disasters._pickAutoDisasterType() === 'ion_storm') ionCountNormal++;
+  }
+  assert.ok(
+    ionCountBias > ionCountNormal,
+    `ionStormBias="frequent" must yield more ion_storm picks (${ionCountBias}) than normal (${ionCountNormal})`
+  );
+
+  // 2. Stays at night with neon rain active across an entire cycle + attempts to toggle off or clear
+  sim.setDayNightEnabled(false);
+  sim.setTimeOfDay(0.28);
+  sim.setWeatherEnabled(false);
+  sim.setWeather('clear', { instant: true });
+  for (let i = 0; i < 2500; i++) {
+    sim.step(SIM_DT);
+  }
+  assert.equal(sim.dayNight.enabled, true);
+  assert.equal(sim.dayNight.timeOfDay, 0.85, 'Blackout Megaplex must remain locked at night across match duration');
+  assert.equal(sim.weather.enabled, true);
+  assert.ok(
+    sim.weather.type === 'rain' || sim.weather.type === 'downpour',
+    `Blackout Megaplex must keep neon rain active (got ${sim.weather.type})`
+  );
+  assert.ok(sim.weather.precipIntensity > 0.5);
+  assert.ok(sim.weather.wetness > 0.5);
+
+  // 3. Round-trip parity through serializeState/restoreState and packNetSnapshot/applyNetSnapshot
+  const saved = sim.serializeState();
+  const restored = new Simulation({ mapId: 'rustbasin', seed: 99, enableAI: false });
+  assert.equal(restored.restoreState(saved), true);
+  assert.equal(restored.dayNight.forceNight, true);
+  assert.equal(restored.dayNight.timeOfDay, 0.85);
+  assert.equal(restored.weather.neonRain, true);
+  assert.equal(restored.weather.type, sim.weather.type);
+  assert.equal(restored.disasters.ionStormBias, 'frequent');
+
+  const netSnap = sim.packNetSnapshot(0);
+  const netGuest = new Simulation({ mapId: 'rustbasin', seed: 99, enableAI: false, isNetClient: true });
+  assert.equal(netGuest.applyNetSnapshot(netSnap), true);
+  assert.equal(netGuest.dayNight.forceNight, true);
+  assert.equal(netGuest.dayNight.timeOfDay, 0.85);
+  assert.equal(netGuest.weather.neonRain, true);
+  assert.equal(netGuest.weather.type, sim.weather.type);
+  assert.equal(netGuest.disasters.ionStormBias, 'frequent');
+});

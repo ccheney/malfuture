@@ -559,7 +559,7 @@ export interface NetSnapshot {
   orbitalSats?: Array<Record<string, unknown>>;
   orbitalSat?: Record<string, unknown> | null;
   reconZones?: Array<Record<string, unknown>>;
-  dayNight?: { enabled: boolean; timeOfDay: number } | null;
+  dayNight?: { enabled: boolean; timeOfDay: number; cycleDurationSec?: number; forceNight?: boolean } | null;
   weather?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
