@@ -350,9 +350,14 @@ export interface ProceduralConfigSummary {
 }
 
 export interface MapGenerationMetrics {
+  /** Coarse cells expanded routing inter-settlement roads (unchanged meaning since Phase 0). */
   routerNodeExpansions: number;
   placementAttempts: number;
   propsPlaced: number;
+  /** Coarse cells expanded routing portal roads and bridgehead connectors (Phase 1). */
+  networkNodeExpansions?: number;
+  /** Coarse cells expanded routing power and pipeline links (Phase 1). */
+  utilityNodeExpansions?: number;
   /** Fine cells expanded routing tracks to resource places (Phase 1). */
   trackNodeExpansions?: number;
 }

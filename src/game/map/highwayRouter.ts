@@ -69,7 +69,12 @@ export interface HighwayRouterResult {
   edgePortals: MapEdgePortal[];
   highwayPolylines: Array<Array<[number, number]>>;
   worldGraph: WorldGraph;
+  /** Coarse cells expanded routing inter-settlement roads (the Phase 0 meaning of this counter). */
   routerNodeExpansions: number;
+  /** Coarse cells expanded routing portal roads and bridgehead connectors (new in Phase 1). */
+  networkNodeExpansions: number;
+  /** Coarse cells expanded routing power and pipeline links (new in Phase 1). */
+  utilityNodeExpansions: number;
 }
 
 interface HubNode {
@@ -330,6 +335,10 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     isSpawn: p.kind === 'base',
   }));
   let routerNodeExpansions = 0;
+  let networkNodeExpansions = 0;
+  let utilityNodeExpansions = 0;
+  // Which counter coarse-search expansions go to: set at the start of each routing step.
+  let searchCategory: 'road' | 'network' | 'utility' = 'road';
 
   // Coarse 4x4 planning grid (48x48 for MAP_SIZE=192)
   const cellStep = 4;
@@ -540,7 +549,9 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
 
     while (heap.length > 0) {
       const cur = popHeap();
-      routerNodeExpansions++;
+      if (searchCategory === 'road') routerNodeExpansions++;
+      else if (searchCategory === 'network') networkNodeExpansions++;
+      else utilityNodeExpansions++;
       if (cur === goalIdx) {
         const rev: Array<[number, number]> = [[bx, bz]];
         let trace = cur;
@@ -1045,6 +1056,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   }
 
   // 2. Map-edge portals: preserve valid pre-painted edge portals and route 2..4 perimeter portals
+  searchCategory = 'network';
   const edgePad = 5;
   const portalLabels = ['SECTOR 01 EXPRESSWAY', 'SECTOR 05 FREIGHTWAY', 'OUTER BELTWAY NORTH', 'MEGAPLEX ARTERIAL'];
   const existingPortals = detectMapEdgePortals(biomes, walkGrid, gridSize).slice(0, 4);
@@ -1705,6 +1717,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   ensureBridgeEndpointsConnected();
 
   // 5. Route 'power' and 'pipeline' utility links between bases, districts, and resource/utility nodes (#45)
+  searchCategory = 'utility';
   const simplifyUtilityPolyline = (pts: Array<[number, number]>): Array<[number, number]> => {
     if (pts.length <= 2) return pts;
     const out: Array<[number, number]> = [pts[0]];
@@ -1851,6 +1864,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     highwayPolylines,
     worldGraph,
     routerNodeExpansions,
+    networkNodeExpansions,
+    utilityNodeExpansions,
   };
 }
 
