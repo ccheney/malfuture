@@ -26,7 +26,7 @@
 | `api/` | TypeScript ESM Vercel serverless matchmaking API with native `node:crypto` NIST PQC (`ML-KEM-768` / `X25519-ML-KEM-768` + `ML-DSA-65`) | `api/matchmake.ts`, `api/_pqc.ts` |
 | `assets/` | Static runtime audio (`music/`, `sfx/`) & images copied to `dist/assets/` | `loading-bg.jpg`, `og-image.png`, `favicon.svg` |
 | `tools/` | Build & offline validation scripts | `verify-shaders.mjs` |
-| `tests/` | Parallel Vitest domain & web-platform suites (`forks` pool; 14 suites) | `mapGen.test.js`, `mapAudit.test.js`, `economy.test.js`, `combat.test.js`, `ai.test.js`, `aiPacing.test.js`, `netSync.test.js`, `assetsAndUi.test.js`, `audioVoice.test.js`, `shaders.test.js`, `storageReplay.test.js`, `webPlatform.test.js`, `matchmakeApi.test.js`, `reviewScreenshots.test.js`, `helpers.js`, `fixtures/mapAuditBaseline.json` |
+| `tests/` | Parallel Vitest domain & web-platform suites (`forks` pool; 18 suites) | `mapGen.test.js`, `mapAudit.test.js` (presets, 24-seed sweep, baseline, fixtures), `mapAuditSweep1.test.js`..`mapAuditSweep4.test.js` (200-seed procedural sweep, 50 configs per shard file), `economy.test.js`, `combat.test.js`, `ai.test.js`, `aiPacing.test.js`, `netSync.test.js`, `assetsAndUi.test.js`, `audioVoice.test.js`, `shaders.test.js`, `storageReplay.test.js`, `webPlatform.test.js`, `matchmakeApi.test.js`, `reviewScreenshots.test.js`, `helpers.js`, `mapAuditShared.js` (sweep configs, shard table, per-phase row asserts), `fixtures/mapAuditBaseline.json` |
 
 ## Chrome Origin Trials (`https://malfuture.com`)
 - Primary production origin is `https://malfuture.com/` (301 redirects from `malfuture.cheney.dev` and `www.malfuture.com` are configured in `vercel.json`).

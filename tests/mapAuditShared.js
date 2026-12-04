@@ -1,0 +1,397 @@
+/**
+ * Shared pieces of the map audit suites: the procedural sweep configs, the per-phase row asserts
+ * and summaries, and the 200-seed sweep shards. Not a test file; tests/mapAudit.test.js and
+ * tests/mapAuditSweep<N>.test.js import it. Vitest runs test files in parallel (pool: forks), so the
+ * 200-seed sweep is split across shard files rather than tests in one file.
+ *
+ * Each phase has one row-assert function taking a label and a report (`assertPhase1Rows`,
+ * `assertPhase2aRows`); a later phase adds its own function here and calls it from
+ * `runSweepShard` and from the preset test in tests/mapAudit.test.js.
+ */
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { MAP_CATALOG } from '../src/game/config.js';
+import { generateMap } from '../src/game/mapGen.js';
+import { auditMap } from '../src/game/map/mapAudit.js';
+
+export const PRESETS = MAP_CATALOG.filter((m) => m.id !== 'procedural');
+
+export const PROCEDURAL_SWEEP = [
+  { players: 2, theme: 'megacity', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 1001 },
+  { players: 2, theme: 'wasteland', resources: 'standard', urbanDensity: 'standard', waterLevel: 'dry', seed: 1002 },
+  { players: 2, theme: 'acid_marsh', resources: 'rich', urbanDensity: 'standard', waterLevel: 'islands', seed: 1003 },
+  { players: 2, theme: 'voltaic_caldera', resources: 'scarce', urbanDensity: 'sparse', waterLevel: 'dry', seed: 1004 },
+  { players: 2, theme: 'megacity', resources: 'abundant', urbanDensity: 'dense', waterLevel: 'rivers', seed: 1005 },
+  { players: 2, theme: 'wasteland', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 1006 },
+  { players: 3, theme: 'megacity', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 2001 },
+  { players: 3, theme: 'wasteland', resources: 'scarce', urbanDensity: 'sparse', waterLevel: 'dry', seed: 2002 },
+  { players: 3, theme: 'acid_marsh', resources: 'rich', urbanDensity: 'standard', waterLevel: 'islands', seed: 2003 },
+  {
+    players: 3,
+    theme: 'voltaic_caldera',
+    resources: 'standard',
+    urbanDensity: 'dense',
+    waterLevel: 'rivers',
+    seed: 2004,
+  },
+  { players: 3, theme: 'megacity', resources: 'abundant', urbanDensity: 'dense', waterLevel: 'islands', seed: 2005 },
+  { players: 3, theme: 'acid_marsh', resources: 'standard', urbanDensity: 'standard', waterLevel: 'dry', seed: 2006 },
+  { players: 4, theme: 'megacity', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 3001 },
+  { players: 4, theme: 'wasteland', resources: 'rich', urbanDensity: 'dense', waterLevel: 'dry', seed: 3002 },
+  {
+    players: 4,
+    theme: 'acid_marsh',
+    resources: 'standard',
+    urbanDensity: 'standard',
+    waterLevel: 'islands',
+    seed: 3003,
+  },
+  {
+    players: 4,
+    theme: 'voltaic_caldera',
+    resources: 'abundant',
+    urbanDensity: 'standard',
+    waterLevel: 'rivers',
+    seed: 3004,
+  },
+  { players: 4, theme: 'megacity', resources: 'scarce', urbanDensity: 'sparse', waterLevel: 'dry', seed: 3005 },
+  { players: 4, theme: 'wasteland', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 3006 },
+  { players: 6, theme: 'megacity', resources: 'standard', urbanDensity: 'dense', waterLevel: 'rivers', seed: 4001 },
+  { players: 6, theme: 'wasteland', resources: 'abundant', urbanDensity: 'standard', waterLevel: 'dry', seed: 4002 },
+  { players: 6, theme: 'acid_marsh', resources: 'rich', urbanDensity: 'standard', waterLevel: 'islands', seed: 4003 },
+  {
+    players: 6,
+    theme: 'voltaic_caldera',
+    resources: 'standard',
+    urbanDensity: 'dense',
+    waterLevel: 'rivers',
+    seed: 4004,
+  },
+  { players: 6, theme: 'megacity', resources: 'standard', urbanDensity: 'sparse', waterLevel: 'rivers', seed: 4005 },
+  { players: 6, theme: 'acid_marsh', resources: 'abundant', urbanDensity: 'standard', waterLevel: 'dry', seed: 4006 },
+];
+
+// 24 curated configs plus 176 deterministic configs = 200 procedural seeds (including known edge-case seed 15588)
+const PROCEDURAL_EXTRA_PLAYERS = [2, 3, 4, 6];
+const PROCEDURAL_EXTRA_THEMES = ['megacity', 'wasteland', 'acid_marsh', 'voltaic_caldera'];
+const PROCEDURAL_EXTRA_RESOURCES = ['scarce', 'standard', 'rich', 'abundant'];
+const PROCEDURAL_EXTRA_DENSITY = ['sparse', 'standard', 'dense'];
+const PROCEDURAL_EXTRA_WATER = ['rivers', 'dry', 'islands'];
+
+export const PROCEDURAL_SWEEP_200 = [
+  ...PROCEDURAL_SWEEP,
+  ...Array.from({ length: 176 }, (_, i) => ({
+    players: PROCEDURAL_EXTRA_PLAYERS[i % PROCEDURAL_EXTRA_PLAYERS.length],
+    theme: PROCEDURAL_EXTRA_THEMES[(i + Math.floor(i / 4)) % PROCEDURAL_EXTRA_THEMES.length],
+    resources: PROCEDURAL_EXTRA_RESOURCES[(i + Math.floor(i / 3)) % PROCEDURAL_EXTRA_RESOURCES.length],
+    urbanDensity: PROCEDURAL_EXTRA_DENSITY[(i + Math.floor(i / 5)) % PROCEDURAL_EXTRA_DENSITY.length],
+    waterLevel: i === 0 ? 'rivers' : PROCEDURAL_EXTRA_WATER[i % PROCEDURAL_EXTRA_WATER.length],
+    seed: i === 0 ? 15588 : 10000 + i * 79,
+  })),
+];
+
+// Wall-clock time is measured here, outside the generator, so generateMap stays clock-free and
+// deterministic. It is printed for the record and never committed or asserted.
+export function timedGenerate(...args) {
+  const t0 = performance.now();
+  const map = generateMap(...args);
+  return { map, ms: performance.now() - t0 };
+}
+
+// Map data without its per-instance helper methods (inBounds, getHeightAt, ...), which are fresh
+// closures on every generation and so never compare equal.
+export function mapDataOnly(map) {
+  return Object.fromEntries(Object.entries(map).filter(([, v]) => typeof v !== 'function'));
+}
+
+export function summarizeReports(label, reports) {
+  const sum = (fn) => reports.reduce((acc, r) => acc + fn(r), 0);
+  const max = (fn) => reports.reduce((acc, r) => Math.max(acc, fn(r)), 0);
+  const min = (fn) => reports.reduce((acc, r) => Math.min(acc, fn(r)), Infinity);
+  const n = Math.max(1, reports.length);
+
+  return {
+    label,
+    maps: reports.length,
+    allWalkableConnected: reports.filter((r) => r.walkableConnectedSpawns === r.spawnCount).length,
+    allRoadJoined: reports.filter((r) => r.allBasesAndDistrictsJoinedByRoad).length,
+    allPavedSpawnConnected: reports.filter((r) => r.allSpawnsConnectedByPavedLinks).length,
+    realBridgesTotal: sum((r) => r.realBridgesCount),
+    mapsWithNoBridges: reports.filter((r) => r.realBridgesCount === 0).length,
+    bridgeSidesReachingNoPlace: sum((r) => r.bridgeSidesReachingNoPlace),
+    bridgeSidesReachingNoPlaceViaCrossings: sum((r) => r.bridgeSidesReachingNoPlaceViaCrossings),
+    bridgesShorterThan8Tiles: sum((r) => r.bridgesShorterThan8Tiles),
+    standaloneBridgePropsTotal: sum((r) => r.standaloneBridgePropsCount),
+    bridgePropsNotOnLinkTotal: sum((r) => r.bridgePropsNotOnLink),
+    cloverleafsTotal: sum((r) => r.bridgePropsByType.highwayCloverleaf),
+    ruinedOverpassesTotal: sum((r) => r.bridgePropsByType.ruinedOverpass),
+    pipeBridgesTotal: sum((r) => r.bridgePropsByType.pipeBridge),
+    severedLinksTotal: sum((r) => r.severedLinksCount),
+    powerLinksTotal: sum((r) => r.powerLinksCount),
+    pipelineLinksTotal: sum((r) => r.pipelineLinksCount),
+    utilityLinksMissingPlaceTotal: sum((r) => r.utilityLinksMissingPlaceCount),
+    powerPylonsNotOnLinkTotal: sum((r) => r.powerPylonsNotOnLink),
+    linkEndsOutsidePlaceReachTotal: sum((r) => r.linkEndsOutsidePlaceReach),
+    linksSharingPathTotal: sum((r) => r.linksSharingPath),
+    selfLinksTotal: sum((r) => r.selfLinks),
+    pipelineCrossingsWithoutBridgeTotal: sum((r) => r.pipelineCrossingsWithoutBridge),
+    bridgesNamedByNoCrossingTotal: sum((r) => r.bridgesNamedByNoCrossing),
+    crossingsNamingForeignBridgeTotal: sum((r) => r.crossingsNamingForeignBridge),
+    bridgeCrossingsNamingNoBridgeTotal: sum((r) => r.bridgeCrossingsNamingNoBridge),
+    pipeBridgesWithoutPipeOnBothApproachesTotal: sum((r) => r.pipeBridgesWithoutPipeOnBothApproaches),
+    powerLinksWithFewerThanTwoPylonsTotal: sum((r) => r.powerLinksWithFewerThanTwoPylons),
+    crystalTilesOnAsphaltTotal: sum((r) => r.crystalTilesOnAsphalt),
+    standaloneFrontierOutpostPropsTotal: sum((r) => r.standaloneFrontierOutpostPropsCount),
+    avgOutskirtsInScene: +(sum((r) => r.outskirtsStructuresInScene) / n).toFixed(1),
+    avgOutskirtsOutsideScene: +(sum((r) => r.outskirtsStructuresOutsideScene) / n).toFixed(1),
+    scenesRange: `${min((r) => r.scenesCount)}..${max((r) => r.scenesCount)}`,
+    tunnelsTotal: sum((r) => r.tunnelsCount),
+    mapsWithTunnels: reports.filter((r) => r.tunnelsCount > 0).length,
+    avgRoadEndsNotAtPlace: +(sum((r) => r.roadEndsNotAtPlace) / n).toFixed(2),
+    avgOrphanAsphaltFragments: +(sum((r) => r.orphanAsphaltFragments) / n).toFixed(2),
+    asphaltOnWaterNoStructureTotal: sum((r) => r.asphaltOnWaterNoStructure),
+    mapsWithTwoPlusEdgePortals: reports.filter((r) => r.hasAtLeastTwoEdgePortals).length,
+    mapsThreePlusSettlementsNoLoop: reports.filter((r) => r.threePlusSettlementsNoLoop).length,
+    maxRouterExpansions: max((r) => r.generationMetrics.routerNodeExpansions),
+    maxPlacementAttempts: max((r) => r.generationMetrics.placementAttempts),
+  };
+}
+
+export function sweepKey(cfg) {
+  return `procedural-${cfg.seed}`;
+}
+
+// Phase 1 (#46): world-graph and infrastructure rows.
+export function assertPhase1Rows(key, report) {
+  assert.equal(
+    report.walkableConnectedSpawns,
+    report.spawnCount,
+    `${key}: expected all ${report.spawnCount} spawns walkable-connected, got ${report.walkableConnectedSpawns}`
+  );
+  assert.equal(report.allBasesAndDistrictsJoinedByRoad, true, `${key}: expected all bases & districts joined by road`);
+  assert.equal(
+    report.allSpawnsConnectedByPavedLinks,
+    true,
+    `${key}: expected all ${report.spawnCount} spawns connected by intact paved links in worldGraph (got ${report.worldGraphPavedConnectedSpawns})`
+  );
+  assert.equal(
+    report.bridgePropsNotOnLink,
+    0,
+    `${key}: expected 0 bridge-shaped props off worldGraph links (#44), got ${report.bridgePropsNotOnLink}`
+  );
+  assert.ok(
+    report.severedLinksCount <= 1 && report.bridgePropsByType.ruinedOverpass <= 1,
+    `${key}: expected <= 1 severed-overpass scene (#44)`
+  );
+  assert.equal(report.severedLinksWithoutAlternateRoute, 0, `${key}: severed link must keep a second route (#44)`);
+  assert.ok(report.powerLinksCount >= 1, `${key}: expected >= 1 power link (#45)`);
+  assert.ok(report.pipelineLinksCount >= 1, `${key}: expected >= 1 pipeline link (#45)`);
+  assert.equal(report.utilityLinksMissingPlaceCount, 0, `${key}: every power/pipeline link needs a place at both ends`);
+  assert.equal(report.powerPylonsNotOnLink, 0, `${key}: every utilityPowerPylon must sit along a power link (#45)`);
+  assert.equal(report.hasAtLeastTwoEdgePortals, true, `${key}: expected >= 2 map-edge portals (#39/#46)`);
+  assert.ok(
+    report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
+    `${key}: expected 2-4 map-edge portals (#39), got ${report.edgePortalsCount}`
+  );
+  assert.equal(report.threePlusSettlementsNoLoop, false, `${key}: expected a loop with >= 3 settlements (#39/#46)`);
+  assert.equal(report.asphaltOnWaterNoStructure, 0, `${key}: expected 0 asphalt on water without structure (#40)`);
+  assert.equal(
+    report.bridgeSidesReachingNoPlaceViaCrossings,
+    0,
+    `${key}: expected 0 bridge sides reaching no place (#41), got ${report.bridgeSidesReachingNoPlaceViaCrossings}`
+  );
+  assert.equal(report.roadEndsNotAtPlace, 0, `${key}: expected 0 unexplained road ends (#42)`);
+  assert.equal(report.orphanAsphaltFragments, 0, `${key}: expected 0 orphan asphalt fragments (#42)`);
+  assert.equal(
+    report.linkEndsOutsidePlaceReach,
+    0,
+    `${key}: expected every link to end within reach of its places (#38/#41), got ${report.linkEndsOutsidePlaceReach}`
+  );
+  assert.equal(report.selfLinks, 0, `${key}: expected no self links, got ${report.selfLinks}`);
+  assert.equal(
+    report.linksSharingPath,
+    0,
+    `${key}: expected no two links to share a path, got ${report.linksSharingPath}`
+  );
+  assert.equal(
+    report.pipelineCrossingsWithoutBridge,
+    0,
+    `${key}: expected a pipeBridge at every pipeline crossing (#44/#45), got ${report.pipelineCrossingsWithoutBridge} bare`
+  );
+  assert.equal(
+    report.pipeBridgesWithoutPipeOnBothApproaches,
+    0,
+    `${key}: expected pipe on both approaches of every pipeBridge (#45), got ${report.pipeBridgesWithoutPipeOnBothApproaches}`
+  );
+  assert.equal(
+    report.powerLinksWithFewerThanTwoPylons,
+    0,
+    `${key}: expected >= 2 pylons on every power link (#45), got ${report.powerLinksWithFewerThanTwoPylons}`
+  );
+  assert.equal(
+    report.crystalTilesOnAsphalt,
+    0,
+    `${key}: expected no crystal tile on asphalt, got ${report.crystalTilesOnAsphalt}`
+  );
+  assert.equal(
+    report.bridgesNamedByNoCrossing,
+    0,
+    `${key}: expected every bridge and viaduct named by a worldGraph crossing (#41), got ${report.bridgesNamedByNoCrossing} unnamed`
+  );
+  assert.equal(
+    report.crossingsNamingForeignBridge,
+    0,
+    `${key}: expected every crossing's bridgeId to name a span it belongs to by its ends or deck (#41), got ${report.crossingsNamingForeignBridge}`
+  );
+  assert.equal(
+    report.bridgeCrossingsNamingNoBridge,
+    0,
+    `${key}: expected every bridge, causeway and viaduct crossing to name a span (#41), got ${report.bridgeCrossingsNamingNoBridge}`
+  );
+}
+
+// Phase 2a (#22, #47-#55): scene kit rows.
+export const SCENIC_SITES_RANGE = [40, 60];
+export const SCENIC_KITS_RANGE = [10, 14];
+// A few small island maps run out of outskirts land a spur can serve before they reach the #55
+// minimum. The sweep allows at most this many such maps, each an island map and none below the
+// floors here; every other map, and every preset, meets both bounds.
+export const SWEEP_SHORT_MAPS_MAX = 3;
+export const SWEEP_SHORT_SITES_FLOOR = 25;
+export const SWEEP_SHORT_KITS_FLOOR = 9;
+
+export function meetsScenicMinimum(report) {
+  return report.scenicScenesCount >= SCENIC_SITES_RANGE[0] && report.scenicKitsCount >= SCENIC_KITS_RANGE[0];
+}
+
+export function assertPhase2aRows(key, report, { lowerBounds = true } = {}) {
+  assert.ok(
+    report.scenicScenesCount <= SCENIC_SITES_RANGE[1] && report.scenicKitsCount <= SCENIC_KITS_RANGE[1],
+    `${key}: expected at most 60 scenic sites and 14 scenic kits (#55), got ${report.scenicScenesCount} and ${report.scenicKitsCount}`
+  );
+  if (lowerBounds) {
+    assert.ok(
+      meetsScenicMinimum(report),
+      `${key}: expected at least 40 scenic sites and 10 scenic kits (#55), got ${report.scenicScenesCount} and ${report.scenicKitsCount}`
+    );
+  }
+  assert.equal(report.zeroLengthLinks, 0, `${key}: expected no zero-length links, got ${report.zeroLengthLinks}`);
+  assert.equal(
+    report.sceneSitePropIdsMissing,
+    0,
+    `${key}: expected every scene site prop id to match a prop, got ${report.sceneSitePropIdsMissing} missing`
+  );
+  assert.equal(
+    report.sceneSiteRefsDangling,
+    0,
+    `${key}: expected every scene site place and link id to exist, got ${report.sceneSiteRefsDangling} dangling`
+  );
+  assert.equal(
+    report.scenePowerLinksWithFewerThanTwoPylons,
+    0,
+    `${key}: expected >= 2 pylons on every scene power link (#48), got ${report.scenePowerLinksWithFewerThanTwoPylons}`
+  );
+  assert.equal(
+    report.roadServedScenesMissingSpurCount,
+    0,
+    `${key}: expected every road-served scene to have a spur or host link (#48), got ${report.roadServedScenesMissingSpurCount}`
+  );
+  assert.equal(
+    report.spurLinksWithUnpavedPath,
+    0,
+    `${key}: expected every spur paved outside its pad (#48), got ${report.spurLinksWithUnpavedPath}`
+  );
+  assert.equal(
+    report.scenicPartsInsideKeepout,
+    0,
+    `${key}: expected no scenic kit part inside the base keep-out (#48), got ${report.scenicPartsInsideKeepout}`
+  );
+  const stateTotal = Object.values(report.scenesByState).reduce((a, b) => a + b, 0);
+  assert.equal(stateTotal, report.scenicScenesCount + report.ruleScenesCount, `${key}: every site has one state`);
+}
+
+export function summarizePhase2a(label, reports) {
+  const range = (fn) => `${Math.min(...reports.map(fn))}..${Math.max(...reports.map(fn))}`;
+  const states = {};
+  for (const r of reports) for (const [k, v] of Object.entries(r.scenesByState)) states[k] = (states[k] || 0) + v;
+  return {
+    label,
+    scenicSites: range((r) => r.scenicScenesCount),
+    scenicKits: range((r) => r.scenicKitsCount),
+    objectiveSites: range((r) => r.ruleScenesCount),
+    outskirtsOutsideScene: range((r) => r.outskirtsStructuresOutsideScene),
+    emptyOutskirtsRatio: range((r) => r.emptyOutskirtsRatio),
+    sitesByState: states,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 200-seed sweep shards. Shard i checks PROCEDURAL_SWEEP_200[SWEEP_SHARDS[i].start .. end - 1].
+// The #55 shortfall allowance is restated per shard: each shard allows at most `shortMapsMax` maps
+// under the #55 minimum, and the allowances add up to SWEEP_SHORT_MAPS_MAX, so the 200-seed total
+// stays within it. tests/mapAudit.test.js checks that the shards cover every index exactly once.
+// ---------------------------------------------------------------------------
+export const SWEEP_SHARDS = [
+  { file: 'mapAuditSweep1.test.js', start: 0, end: 50, shortMapsMax: 0 },
+  { file: 'mapAuditSweep2.test.js', start: 50, end: 100, shortMapsMax: 0 },
+  { file: 'mapAuditSweep3.test.js', start: 100, end: 150, shortMapsMax: 2 },
+  { file: 'mapAuditSweep4.test.js', start: 150, end: 200, shortMapsMax: 1 },
+];
+
+/** Generate and audit one shard's slice of the 200-seed sweep, once per file. */
+function collectShard(shard) {
+  return PROCEDURAL_SWEEP_200.slice(shard.start, shard.end).map((cfg) => ({
+    key: sweepKey(cfg),
+    cfg,
+    report: auditMap(generateMap('procedural', cfg.seed, cfg)),
+  }));
+}
+
+/** Register the Phase 1 and Phase 2a sweep tests for shard `index` of SWEEP_SHARDS. */
+export function runSweepShard(index) {
+  const shard = SWEEP_SHARDS[index];
+  const label = `procedural-200[${shard.start}-${shard.end - 1}]`;
+  let maps = null;
+  const getMaps = () => (maps ??= collectShard(shard));
+
+  test(`Phase 1 Map Audit: 200-seed procedural sweep ${label} enforces the infrastructure checks and paved connectivity (#46)`, () => {
+    const all = getMaps();
+    assert.equal(all.length, shard.end - shard.start);
+    for (const { key, report } of all) assertPhase1Rows(key, report);
+    const summary = summarizeReports(
+      label,
+      all.map((s) => s.report)
+    );
+    console.info('[mapAudit] Phase 1 Procedural Sweep Summary:', JSON.stringify(summary));
+  });
+
+  test(`Phase 2a Map Audit: 200-seed procedural sweep ${label} enforces the scene kit rows (#55)`, () => {
+    const all = getMaps();
+    for (const { key, report } of all) assertPhase2aRows(key, report, { lowerBounds: false });
+    const short = all.filter(({ report }) => !meetsScenicMinimum(report));
+    const shortText = short.map(
+      ({ key, report }) => `${key} (${report.scenicScenesCount} sites, ${report.scenicKitsCount} kits)`
+    );
+    assert.ok(
+      short.length <= shard.shortMapsMax,
+      `${label}: more than ${shard.shortMapsMax} maps under the #55 minimum: ${shortText.join(', ')}`
+    );
+    for (const { key, cfg, report } of short) {
+      assert.equal(cfg.waterLevel, 'islands', `${key}: only island maps may fall short of the #55 minimum`);
+      assert.ok(
+        report.scenicScenesCount >= SWEEP_SHORT_SITES_FLOOR && report.scenicKitsCount >= SWEEP_SHORT_KITS_FLOOR,
+        `${key}: ${report.scenicScenesCount} sites and ${report.scenicKitsCount} kits is below the short-map floor`
+      );
+    }
+    if (short.length > 0) console.info('[mapAudit] Phase 2a maps under the #55 minimum:', shortText.join(', '));
+    console.info(
+      '[mapAudit] Phase 2a Procedural Sweep Summary:',
+      JSON.stringify(
+        summarizePhase2a(
+          label,
+          all.map((s) => s.report)
+        )
+      )
+    );
+  });
+}
