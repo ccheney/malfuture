@@ -24,6 +24,8 @@ import {
   getPlaceById,
   hasAlternateRoadRoute,
   isBridgePropOnValidGraphSite,
+  BRIDGE_END_MATCH,
+  crossingBridgeEndGap,
 } from './worldGraph.js';
 
 const AUDIT_BIOME = {
@@ -204,6 +206,13 @@ export interface MapAuditReport {
   powerLinksWithFewerThanTwoPylons: number;
   /** `initialCrystals` tiles whose biome is asphalt. Enforced at 0. */
   crystalTilesOnAsphalt: number;
+  /** Bridges and viaducts (`mapData.bridges`, `mapData.viaducts`) that no `worldGraph` crossing names. Enforced at 0 (#41). */
+  bridgesNamedByNoCrossing: number;
+  /**
+   * `worldGraph` crossings whose `bridgeId` names no bridge or viaduct, or one whose two ends are not
+   * within `BRIDGE_END_MATCH` tiles of the crossing's own ends (`crossingBridgeEndGap`). Enforced at 0 (#41).
+   */
+  crossingsNamingForeignBridge: number;
   /** All props on the map. */
   totalPropsCount: number;
   /**
@@ -1217,6 +1226,26 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     if (biomes[c.tz * size + c.tx] === AUDIT_BIOME.ASPHALT) crystalTilesOnAsphalt++;
   }
 
+  let bridgesNamedByNoCrossing = 0;
+  let crossingsNamingForeignBridge = 0;
+  {
+    const spans = [...(mapData.bridges || []), ...(mapData.viaducts || [])];
+    const spanById = new Map(spans.map((sp) => [sp.id, sp]));
+    const namedIds = new Set<string>();
+    const links = mapData.worldGraph?.links || [];
+    for (let li = 0; li < links.length; li++) {
+      const crossings = links[li].crossings;
+      for (let ci = 0; ci < crossings.length; ci++) {
+        const cr = crossings[ci];
+        if (cr.bridgeId === undefined) continue;
+        namedIds.add(cr.bridgeId);
+        const sp = spanById.get(cr.bridgeId);
+        if (!sp || crossingBridgeEndGap(cr, sp) > BRIDGE_END_MATCH) crossingsNamingForeignBridge++;
+      }
+    }
+    for (let i = 0; i < spans.length; i++) if (!namedIds.has(spans[i].id)) bridgesNamedByNoCrossing++;
+  }
+
   const { connectedBases: worldGraphPavedConnectedSpawns, totalBases } = countPavedConnectedBases(mapData.worldGraph);
   const allSpawnsConnectedByPavedLinks =
     totalBases === spawns.length && worldGraphPavedConnectedSpawns === spawns.length;
@@ -1257,6 +1286,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     pipeBridgesWithoutPipeOnBothApproaches,
     powerLinksWithFewerThanTwoPylons,
     crystalTilesOnAsphalt,
+    bridgesNamedByNoCrossing,
+    crossingsNamingForeignBridge,
     totalPropsCount: props.length,
     outskirtsStructuresTotal,
     outskirtsStructuresInScene,

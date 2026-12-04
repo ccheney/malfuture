@@ -128,6 +128,8 @@ function summarizeReports(label, reports) {
     linksSharingPathTotal: sum((r) => r.linksSharingPath),
     selfLinksTotal: sum((r) => r.selfLinks),
     pipelineCrossingsWithoutBridgeTotal: sum((r) => r.pipelineCrossingsWithoutBridge),
+    bridgesNamedByNoCrossingTotal: sum((r) => r.bridgesNamedByNoCrossing),
+    crossingsNamingForeignBridgeTotal: sum((r) => r.crossingsNamingForeignBridge),
     pipeBridgesWithoutPipeOnBothApproachesTotal: sum((r) => r.pipeBridgesWithoutPipeOnBothApproaches),
     powerLinksWithFewerThanTwoPylonsTotal: sum((r) => r.powerLinksWithFewerThanTwoPylons),
     crystalTilesOnAsphaltTotal: sum((r) => r.crystalTilesOnAsphalt),
@@ -380,6 +382,16 @@ function assertPhase1Rows(key, report) {
     report.crystalTilesOnAsphalt,
     0,
     `${key}: expected no crystal tile on asphalt, got ${report.crystalTilesOnAsphalt}`
+  );
+  assert.equal(
+    report.bridgesNamedByNoCrossing,
+    0,
+    `${key}: expected every bridge and viaduct named by a worldGraph crossing (#41), got ${report.bridgesNamedByNoCrossing} unnamed`
+  );
+  assert.equal(
+    report.crossingsNamingForeignBridge,
+    0,
+    `${key}: expected every crossing's bridgeId to name a span with its own ends (#41), got ${report.crossingsNamingForeignBridge}`
   );
 }
 
