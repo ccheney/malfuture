@@ -411,12 +411,23 @@ test('Phase 1 Map Audit: 200-seed procedural sweep enforces the infrastructure c
 // ---------------------------------------------------------------------------
 const BASELINE_PATH = path.resolve(process.cwd(), 'tests/fixtures/mapAuditBaseline.json');
 const WORK_COUNTER_CAP = 1.25;
-const WORK_COUNTERS = ['routerNodeExpansions', 'placementAttempts'];
+// routerNodeExpansions counts the inter-settlement road router only; the portal/connector, track and
+// utility searches added with the world graph (#46) are capped on their own counters.
+const WORK_COUNTERS = [
+  'routerNodeExpansions',
+  'networkNodeExpansions',
+  'trackNodeExpansions',
+  'utilityNodeExpansions',
+  'placementAttempts',
+];
 
 function baselineRow(report) {
   const gm = report.generationMetrics;
   return {
     routerNodeExpansions: gm.routerNodeExpansions,
+    networkNodeExpansions: gm.networkNodeExpansions,
+    trackNodeExpansions: gm.trackNodeExpansions,
+    utilityNodeExpansions: gm.utilityNodeExpansions,
     placementAttempts: gm.placementAttempts,
     propsPlaced: gm.propsPlaced,
     spawnCount: report.spawnCount,
@@ -476,11 +487,21 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
 });
 
 test('Map audit baseline: the cap check fails on a counter more than 25% over baseline', () => {
-  const base = { routerNodeExpansions: 1000, placementAttempts: 400 };
+  const base = {
+    routerNodeExpansions: 1000,
+    networkNodeExpansions: 800,
+    trackNodeExpansions: 600,
+    utilityNodeExpansions: 200,
+    placementAttempts: 400,
+  };
   const within = (row) => WORK_COUNTERS.every((c) => row[c] <= Math.floor(base[c] * WORK_COUNTER_CAP));
-  assert.equal(within({ routerNodeExpansions: 1250, placementAttempts: 500 }), true);
-  assert.equal(within({ routerNodeExpansions: 1251, placementAttempts: 400 }), false);
-  assert.equal(within({ routerNodeExpansions: 1000, placementAttempts: 501 }), false);
+  const ok = { ...base, routerNodeExpansions: 1250, placementAttempts: 500 };
+  assert.equal(within(ok), true);
+  assert.equal(within({ ...base, routerNodeExpansions: 1251 }), false);
+  assert.equal(within({ ...base, networkNodeExpansions: 1001 }), false);
+  assert.equal(within({ ...base, trackNodeExpansions: 751 }), false);
+  assert.equal(within({ ...base, utilityNodeExpansions: 251 }), false);
+  assert.equal(within({ ...base, placementAttempts: 501 }), false);
 });
 
 // ---------------------------------------------------------------------------
