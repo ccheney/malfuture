@@ -935,6 +935,8 @@ export interface RenderSimulationLike {
     snowDepth?: number;
     wetness?: number;
     lightningFlash?: number;
+    /** Blackout Megaplex neon rain: tints rain streaks cyan. */
+    neonRain?: boolean;
   } | null;
   lowPower?: Record<string, boolean>;
   relics?: SimulationLike['relics'];
