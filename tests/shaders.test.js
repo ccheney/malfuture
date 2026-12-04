@@ -13,6 +13,13 @@ import {
 } from '../src/engine/render/programsAndBuffers.js';
 import { lightingMethods, resolveStaticPropPointLight } from '../src/engine/render/lighting.js';
 import { collectVisibleSignageQuads } from '../src/engine/render/signagePass.js';
+import {
+  GROUND_LAYER_COMBINED_BUDGET_BYTES,
+  GROUND_LAYER_SIZE,
+  bakeGroundLightMap,
+  createGroundLayersState,
+  syncGroundLightFogAndDestruction,
+} from '../src/engine/render/groundLayers.js';
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
@@ -58,11 +65,12 @@ void main() {
   );
 });
 
-test('terrainCel.frag stays within 11 image samplers and UBO shaders declare CommonLighting std140 block', () => {
+test('terrainCel.frag stays within 16 texture units and UBO shaders declare CommonLighting std140 block', () => {
   const { TERRAIN_CEL_FS } = shaderExports;
   const samplerMatches = TERRAIN_CEL_FS.match(/uniform\s+sampler2D\s+/g) || [];
-  assert.ok(samplerMatches.length <= 11, `Expected <= 11 sampler2D uniforms, found ${samplerMatches.length}`);
+  assert.ok(samplerMatches.length <= 16, `Expected <= 16 sampler2D uniforms, found ${samplerMatches.length}`);
   assert.ok(TERRAIN_CEL_FS.includes('uDisableWetCurbSsr'), 'terrainCel.frag must declare uDisableWetCurbSsr');
+  assert.ok(TERRAIN_CEL_FS.includes('uBakedLightTex'), 'terrainCel.frag must declare uBakedLightTex');
 
   for (const [key, src] of [
     ['TERRAIN_CEL_VS', shaderExports.TERRAIN_CEL_VS],
@@ -204,4 +212,83 @@ test('Dead colour style (#77): suppresses point lights, city glow splats, and ho
     ignoreFog: true,
   });
   assert.equal(deadQuads.length, 0, 'Dead-style holoBillboard must emit zero signage quads');
+});
+
+test('Baked light map (#82): 384x384 RGBA8 fog-aware baking and visible-only destruction updates', () => {
+  const state = createGroundLayersState();
+  assert.equal(state.size, GROUND_LAYER_SIZE);
+  assert.equal(GROUND_LAYER_SIZE, 384);
+  assert.equal(state.lightPixels.byteLength, 384 * 384 * 4);
+  assert.ok(state.lightPixels.byteLength * 2 < GROUND_LAYER_COMBINED_BUDGET_BYTES);
+
+  const mapSize = 192;
+  const map = {
+    size: mapSize,
+    worldGraph: {
+      links: [
+        {
+          cls: 'highway',
+          state: 'intact',
+          path: [
+            [10, 10],
+            [14, 10],
+          ],
+        },
+      ],
+    },
+    urbanDistricts: [{ kind: 'commercial', cx: 30, cz: 30, radius: 6 }],
+    ambientEmitters: [{ x: 101, z: 101, kind: 'flare', intensity: 1.0, color: '#ff6622' }],
+    sceneSites: [{ id: 's1', kitId: 'refinery_flare_stack', state: 'intact', tx: 70, tz: 70, x: 141, z: 141, yaw: 0 }],
+    geoVents: [{ id: 'gv1', tx: 90, tz: 90, x: 181, z: 181 }],
+    props: [{ type: 'streetLamp', x: 241, y: 0, z: 241, tx: 120, tz: 120, colorStyle: 0, state: 'intact' }],
+  };
+
+  bakeGroundLightMap(state, map);
+
+  const sampleRgb = (wx, wz) => {
+    const px = Math.floor((wx / (mapSize * 2)) * state.size);
+    const pz = Math.floor((wz / (mapSize * 2)) * state.size);
+    const o = (pz * state.size + px) * 4;
+    return [state.lightPixels[o], state.lightPixels[o + 1], state.lightPixels[o + 2]];
+  };
+
+  // Links and districts are baked immediately so they shine through unexplored fog
+  const [lr, lg, lb] = sampleRgb(24, 21);
+  assert.ok(lr + lg + lb > 10, 'Road link should be lit in base layer through fog');
+  const [dr, dg, db] = sampleRgb(61, 61);
+  assert.ok(dr + dg + db > 10, 'District should be lit in base layer through fog');
+
+  // Unexplored scene, emitter, hazard, and prop lights remain 0 under fog
+  const fogGrid = new Uint8Array(mapSize * mapSize);
+  const sim = { fog: { grid: fogGrid }, map };
+  syncGroundLightFogAndDestruction(state, sim, false, map.props);
+
+  assert.deepEqual(sampleRgb(101, 101), [0, 0, 0], 'Unexplored ambientEmitter must stay hidden');
+  assert.deepEqual(sampleRgb(141, 141), [0, 0, 0], 'Unexplored sceneSite light must stay hidden');
+  assert.deepEqual(sampleRgb(181, 181), [0, 0, 0], 'Unexplored hazard light must stay hidden');
+  assert.deepEqual(sampleRgb(241, 241), [0, 0, 0], 'Unexplored prop lamp must stay hidden');
+
+  // Explore the prop lamp & hazard tiles (fog = 1)
+  fogGrid[90 * mapSize + 90] = 1;
+  fogGrid[120 * mapSize + 120] = 1;
+  const revealRes = syncGroundLightFogAndDestruction(state, sim, false, map.props);
+  assert.equal(revealRes.updated, true);
+  assert.equal(revealRes.revealedCount, 2);
+  const [hr, hg] = sampleRgb(181, 181);
+  assert.ok(hr > 20 && hg > 10, 'Explored geoVent hazard light should join baked light map');
+  const [pr, pg] = sampleRgb(241, 241);
+  assert.ok(pr > 20 && pg > 10, 'Explored streetLamp should join baked light map');
+
+  // Destroy the lamp while its tile is only explored (fog = 1, NOT visible): texels must NOT change yet
+  map.props[0].state = 'destroyed';
+  const hiddenDestroyRes = syncGroundLightFogAndDestruction(state, sim, false, map.props);
+  assert.equal(hiddenDestroyRes.extinguishedCount, 0);
+  assert.deepEqual(sampleRgb(241, 241), [pr, pg, sampleRgb(241, 241)[2]]);
+
+  // Once the tile becomes visible (fog = 2), the destroyed lamp's texels extinguish cleanly
+  fogGrid[120 * mapSize + 120] = 2;
+  const visibleDestroyRes = syncGroundLightFogAndDestruction(state, sim, false, map.props);
+  assert.equal(visibleDestroyRes.updated, true);
+  assert.equal(visibleDestroyRes.extinguishedCount, 1);
+  assert.deepEqual(sampleRgb(241, 241), [0, 0, 0], 'Destroyed lamp texels must extinguish once visible');
 });

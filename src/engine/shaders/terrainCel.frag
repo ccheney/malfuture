@@ -15,6 +15,7 @@ uniform sampler2D uBiomeTex;
 uniform sampler2D uInfluenceTex;
 uniform sampler2D uSnowTrackTex;
 uniform sampler2D uRoadTex;
+uniform sampler2D uBakedLightTex;
 uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
 uniform float uShowInfluence;
@@ -29,17 +30,20 @@ layout(location = 2) out vec4 outEmissive;
 void main() {
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+  vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
+  vec3 bakedLight = texture(uBakedLightTex, mapUv).rgb;
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x <= 0.0001 && uShowPlacementGrid < 0.5) {
     vec3 cloudEmissive = vec3(0.0);
     vec3 fogCloudCol = sampleFogCloud(vWorldPos, cloudEmissive);
+    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16);
+    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24);
     outColor = vec4(clamp(fogCloudCol, 0.0, 1.0), 1.0);
     outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
     outEmissive = vec4(cloudEmissive, 0.0);
     return;
   }
 
-  vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
   vec4 noiseA = texture(uNoiseTex, vWorldPos.xz * 0.042);
   vec4 noiseB = texture(uNoiseTex, vWorldPos.xz * 0.145);
   vec4 noiseC = texture(uNoiseTex, vWorldPos.xz * 0.52);
@@ -381,11 +385,17 @@ void main() {
 
   vec3 cloudEmissive = vec3(0.0);
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  if (fogMasks.x < 0.999) {
+    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16);
+    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24);
+  }
 
-  vec3 landGlow = (rootGlow + slagGlow) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  float bakedScale = mix(0.42, 1.05, uWeatherNight) * (1.0 - waterMask * 0.65);
+  vec3 bakedPool = bakedLight * bakedScale;
+  vec3 landGlow = (rootGlow + slagGlow + bakedPool * 0.68) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   float veinBlend = clamp(max(max(virMask, volMask), starMask) * 0.48, 0.0, 0.58) * fogMasks.x;
   litLand = mix(litLand, landGlow * 1.1, veinBlend);
-  litLand += landGlow * 0.42;
+  litLand += bakedPool * 0.48 * mix(0.45, 1.0, fogMasks.y) + landGlow * 0.36;
   litLand = mix(fogCloudCol, litLand, fogMasks.x);
 
   // Animated organic luminous acid-green river water seamlessly blended along curved shorelines

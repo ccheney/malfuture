@@ -16,6 +16,7 @@ import {
   type RenderUiStateLike,
   type RendererContext,
 } from './programsAndBuffers.js';
+import { syncGroundLightFogAndDestruction } from './groundLayers.js';
 
 export const terrainPassMethods = {
   _buildAndUploadRoadTex(this: RendererContext, biomes: ArrayLike<number> | null | undefined, size: number): void {
@@ -553,6 +554,46 @@ export const terrainPassMethods = {
     }
   },
 
+  _updateGroundLayers(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
+    if (!this.groundLayers || !this.bakedLightTex) return;
+    const res = syncGroundLightFogAndDestruction(this.groundLayers, sim, Boolean(this.ignoreFog), this.staticProps);
+    if (!res.updated) return;
+
+    const size = this.groundLayers.size;
+    const rect = res.dirtyRect;
+    const gl = this.gl;
+    if (
+      rect &&
+      (rect.x0 > 0 || rect.z0 > 0 || rect.x1 < size - 1 || rect.z1 < size - 1) &&
+      gl.UNPACK_ROW_LENGTH !== undefined &&
+      typeof gl.pixelStorei === 'function'
+    ) {
+      const rw = rect.x1 - rect.x0 + 1;
+      const rh = rect.z1 - rect.z0 + 1;
+      gl.bindTexture(gl.TEXTURE_2D, this.bakedLightTex);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, size);
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, rect.x0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, rect.z0);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        rect.x0,
+        rect.z0,
+        rw,
+        rh,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        this.groundLayers.lightPixels
+      );
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    } else {
+      this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, size, size);
+    }
+  },
+
   _drawTerrainGBuffer(
     this: RendererContext,
     sim: RenderSimulationLike | null | undefined,
@@ -594,6 +635,11 @@ export const terrainPassMethods = {
       gl.activeTexture(gl.TEXTURE9);
       gl.bindTexture(gl.TEXTURE_2D, this.roadTex);
       if (tProg._uniforms.uRoadTex) gl.uniform1i(tProg._uniforms.uRoadTex, 9);
+    }
+    if (this.bakedLightTex) {
+      gl.activeTexture(gl.TEXTURE11);
+      gl.bindTexture(gl.TEXTURE_2D, this.bakedLightTex);
+      if (tProg._uniforms.uBakedLightTex) gl.uniform1i(tProg._uniforms.uBakedLightTex, 11);
     }
 
     gl.bindVertexArray(this.terrainMesh.vao);

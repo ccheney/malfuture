@@ -80,6 +80,12 @@ import { fxPassMethods } from './render/fxPass.js';
 import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
 import { SignagePass } from './render/signagePass.js';
+import {
+  GROUND_LAYER_SIZE,
+  bakeGroundLightMap,
+  createGroundLayersState,
+  type GroundLayersState,
+} from './render/groundLayers.js';
 
 export interface ComicRendererOptions extends CompileProgramsAsyncOptions {
   hdrEnabled?: boolean;
@@ -235,6 +241,8 @@ export class ComicRenderer {
   snowTrackSize: number;
   snowTrackTex: WebGLTexture | null;
   _lastSnowTrackVersion: number;
+  bakedLightTex: WebGLTexture | null;
+  groundLayers: GroundLayersState | null;
   _envUniforms: EnvUniforms;
   expansionRenderer: ExpansionRenderer | null;
   wave2Renderer: Wave2Renderer | null;
@@ -479,6 +487,9 @@ export class ComicRenderer {
       }
     );
     this._lastSnowTrackVersion = -1;
+    this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE);
+    this.bakedLightTex = createMapDataTexture(gl, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE, gl.LINEAR);
+    this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
     this._envUniforms = {
       snow: 0,
       wetness: 0,
@@ -556,6 +567,9 @@ export class ComicRenderer {
     this._lastTerrainVersion = -1;
     this._lastCraterTexVersion = -1;
     this._lastSnowTrackVersion = -1;
+    this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE);
+    this.bakedLightTex = createMapDataTexture(gl, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE, gl.LINEAR);
+    this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
     this._lastInfluenceSim = null;
     this._lastCraterHeatRefresh = -10;
     this._shadowDirty = true;
@@ -920,6 +934,16 @@ export class ComicRenderer {
     this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
     this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
     this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
+    if (!this.groundLayers) {
+      this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE);
+    }
+    this.bakedLightTex = createMapDataTexture(gl, this.groundLayers.size, this.groundLayers.size, gl.LINEAR);
+    this._uploadMapTex(
+      this.bakedLightTex,
+      this.groundLayers.lightPixels,
+      this.groundLayers.size,
+      this.groundLayers.size
+    );
     this._uploadMapTex(this.fogTex, this._fogPixels, size, size);
     this.snowTrackTex = createTexture2D(
       gl,
@@ -943,6 +967,9 @@ export class ComicRenderer {
     this._lastTerrainVersion = -1;
     this._lastCraterTexVersion = -1;
     this._lastSnowTrackVersion = -1;
+    this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE);
+    this.bakedLightTex = createMapDataTexture(gl, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE, gl.LINEAR);
+    this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
     this._lastInfluenceSim = null;
     this._shadowDirty = true;
     this._lastFogRef = null;
@@ -1103,6 +1130,9 @@ export class ComicRenderer {
     this._lastTerrainVersion = -1;
     this._lastCraterTexVersion = -1;
     this._lastSnowTrackVersion = -1;
+    this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE);
+    this.bakedLightTex = createMapDataTexture(gl, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE, gl.LINEAR);
+    this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
     this._lastInfluenceSim = null;
     this._lastCraterHeatRefresh = -10;
     this._shadowDirty = true;
@@ -1159,6 +1189,15 @@ export class ComicRenderer {
     this.staticProps = Array.isArray(map?.props) ? map.props : [];
     this._rebuildPropBatches();
     this._buildAndUploadCityGlowTex(map);
+    if (this.groundLayers && this.bakedLightTex) {
+      bakeGroundLightMap(this.groundLayers, map);
+      this._uploadMapTex(
+        this.bakedLightTex,
+        this.groundLayers.lightPixels,
+        this.groundLayers.size,
+        this.groundLayers.size
+      );
+    }
   }
 
   uploadMap(map: RenderMapLike | null): void {
@@ -1299,6 +1338,7 @@ export class ComicRenderer {
     }
 
     this._updateMapDataTextures(sim);
+    this._updateGroundLayers?.(sim);
     this._gatherCrystalInstances(sim, time);
     this._gatherPointLights(sim, camera);
     const maxPointLights = this.perfRelief?.maxPointLights ?? null;
@@ -1411,6 +1451,7 @@ export class ComicRenderer {
     if (this.influenceTex) gl.deleteTexture(this.influenceTex);
     if (this.cityGlowTex) gl.deleteTexture(this.cityGlowTex);
     if (this.snowTrackTex) gl.deleteTexture(this.snowTrackTex);
+    if (this.bakedLightTex) gl.deleteTexture(this.bakedLightTex);
     if (this._crystalInstVbo) gl.deleteBuffer(this._crystalInstVbo);
     if (this._voltaicInstVbo) gl.deleteBuffer(this._voltaicInstVbo);
     for (const vao of this._crystalVaos.values()) {
