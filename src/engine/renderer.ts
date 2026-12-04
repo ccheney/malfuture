@@ -228,6 +228,7 @@ export class ComicRenderer {
   _uboSyncedHdr: boolean;
   _uboSyncedHdrP3: boolean;
   _uboSyncedDisableSsr: boolean;
+  _introPowerWave: Float32Array;
   _entityPartBatches: Map<ModelPartLike, import('./render/programsAndBuffers.js').EntityPartBatch>;
   programs: RendererProgramMap;
   _shadersReady: boolean;
@@ -448,6 +449,7 @@ export class ComicRenderer {
     this._uboSyncedHdr = false;
     this._uboSyncedHdrP3 = false;
     this._uboSyncedDisableSsr = false;
+    this._introPowerWave = new Float32Array(4);
     this._entityPartBatches = new Map();
     this._initCommonLightingUbo?.();
 
@@ -848,6 +850,56 @@ export class ComicRenderer {
 
   updateSignageState(state: Partial<SignageState> = {}): void {
     this.signageAtlas?.updateState(state);
+  }
+
+  setIntroPowerWave(originX: number, originZ: number, waveRadius: number, weight = 1.0): void {
+    this._introPowerWave[0] = Number.isFinite(originX) ? originX : 0;
+    this._introPowerWave[1] = Number.isFinite(originZ) ? originZ : 0;
+    this._introPowerWave[2] = Number.isFinite(waveRadius) ? waveRadius : 0;
+    this._introPowerWave[3] = clamp(Number.isFinite(weight) ? weight : 0, 0, 1);
+  }
+
+  clearIntroPowerWave(): void {
+    this._introPowerWave[0] = 0;
+    this._introPowerWave[1] = 0;
+    this._introPowerWave[2] = 0;
+    this._introPowerWave[3] = 0;
+  }
+
+  /**
+   * Warm up shader programs, signage + wayfinding atlases, and ground layers
+   * behind the intro black curtain so frame 0 has no compile or upload hitch.
+   */
+  warmUpMatch(
+    sim: RenderSimulationLike | null | undefined,
+    camera: RenderCameraLike,
+    uiState: RenderUiStateLike | null = null
+  ): void {
+    const gl = this.gl;
+    if (this._contextLost) return;
+    if (!this._shadersReady || !this.programs?.composite) {
+      this._compileAbort?.abort();
+      this._compileAbort = null;
+      this.programs = createRendererPrograms(gl);
+      this.expansionRenderer?.init?.(this.programs);
+      this.wave2Renderer?.init?.(this.programs);
+      this._shadersReady = true;
+    }
+    this._updateMapDataTextures(sim);
+    this._updateGroundLayers?.(sim);
+    if (this.signageAtlas) {
+      this.signageAtlas.update(sim, this._envUniforms, 0);
+    }
+    if (this.signagePass) {
+      this.signagePass.warmUpWayfindingAtlas(
+        sim?.map || this.map,
+        this.signageAtlas?.canvas ?? null,
+        this.perfRelief?.level ?? 0
+      );
+    }
+    this._shadowDirty = true;
+    this.render(sim, camera, uiState, 0, 1);
+    gl.flush?.();
   }
 
   setPerfRelief(relief: PerfReliefOptions = {}): void {

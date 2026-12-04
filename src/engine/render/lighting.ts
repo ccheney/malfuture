@@ -1167,6 +1167,14 @@ export const lightingMethods = {
     if (uboActive && !program._commonSamplersBound) {
       program._commonSamplersBound = true;
     }
+    if (u.uIntroPowerWave) {
+      const wave = this._introPowerWave;
+      if (wave && wave.length >= 4) {
+        gl.uniform4fv(u.uIntroPowerWave, wave);
+      } else {
+        gl.uniform4f(u.uIntroPowerWave, 0, 0, 0, 0);
+      }
+    }
   },
 
   _drawShadowPass(

@@ -22,6 +22,7 @@ uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
 uniform float uShowInfluence;
 uniform vec3 uInfluenceColor;
+uniform vec4 uIntroPowerWave;
 
 // @include ./commonLighting.glsl
 
@@ -38,8 +39,9 @@ void main() {
   if (fogMasks.x <= 0.0001 && uShowPlacementGrid < 0.5) {
     vec3 cloudEmissive = vec3(0.0);
     vec3 fogCloudCol = sampleFogCloud(vWorldPos, cloudEmissive);
-    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16);
-    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24);
+    float introWaveFog = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
+    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16) * introWaveFog;
+    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24) * introWaveFog;
     outColor = vec4(clamp(fogCloudCol, 0.0, 1.0), 1.0);
     outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
     outEmissive = vec4(cloudEmissive, 0.0);
@@ -461,16 +463,17 @@ void main() {
     litLand *= mix(1.0, mix(0.44, 0.82, rimCatch), pitAO);
   }
 
+  float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   vec3 cloudEmissive = vec3(0.0);
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
   if (fogMasks.x < 0.999) {
-    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16);
-    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24);
+    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16) * introWave;
+    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24) * introWave;
   }
 
-  float bakedScale = mix(0.42, 1.05, uWeatherNight) * (1.0 - waterMask * 0.65);
+  float bakedScale = mix(0.42, 1.05, uWeatherNight) * (1.0 - waterMask * 0.65) * introWave;
   vec3 bakedPool = bakedLight * bakedScale;
-  vec3 landGlow = (rootGlow + slagGlow + decalGlow + bakedPool * 0.68) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  vec3 landGlow = (rootGlow * introWave + slagGlow + decalGlow * introWave + bakedPool * 0.68) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   float veinBlend = clamp(max(max(virMask, volMask), starMask) * 0.48, 0.0, 0.58) * fogMasks.x;
   litLand = mix(litLand, landGlow * 1.1, veinBlend);
   litLand += bakedPool * 0.48 * mix(0.45, 1.0, fogMasks.y) + landGlow * 0.36;

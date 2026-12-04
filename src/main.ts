@@ -18,6 +18,13 @@ import { AudioEngine } from './engine/audio.js';
 import { AmbienceAudioEngine } from './engine/ambienceAudio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
+import {
+  applyCameraPathPose,
+  buildMatchIntroPath,
+  sampleCameraPath,
+  type CameraPath,
+  type CameraPose,
+} from './engine/cameraPath.js';
 import { createModelLibrary } from './assets/models.js';
 import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
@@ -128,6 +135,33 @@ interface MatchSlotOpt {
   [key: string]: unknown;
 }
 
+interface MatchIntroSnapshot {
+  active: boolean;
+  elapsed: number;
+  duration: number;
+  stage: 'idle' | 'curtain' | 'highway' | 'landmark' | 'settle' | 'unlock' | 'complete' | 'skipped' | 'reduced';
+  mapId: string;
+  mapName: string;
+  reducedMotion: boolean;
+}
+
+interface MatchIntroHooks {
+  onStart?: (info: MatchIntroSnapshot) => void;
+  onTitleHit?: (info: MatchIntroSnapshot) => void;
+  onComplete?: (info: MatchIntroSnapshot) => void;
+  onSkip?: (info: MatchIntroSnapshot) => void;
+}
+
+interface MatchIntroOverlayAdapter {
+  setCurtainOpacity: (opacity: number) => void;
+  showLetterbox: () => void;
+  showTitleCard: (opts: { mapName: string; themeLine: string; accentColor: string }) => void;
+  showReducedMotionTitle: (opts: { mapName: string; themeLine: string; accentColor: string }) => void;
+  retractLetterboxAndShowHud: () => void;
+  skipImmediate: () => void;
+  reset: () => void;
+}
+
 interface MatchOpts {
   mapId?: string;
   map?: string;
@@ -144,6 +178,17 @@ interface MatchOpts {
   isNetClient?: boolean;
   isMultiplayer?: boolean;
   isReplay?: boolean;
+  isReconnect?: boolean;
+  isLoadedSave?: boolean;
+  skipIntro?: boolean;
+  matchIntroMode?: 'always' | 'first_visit' | 'never';
+  resetCameraAtStart?: boolean;
+  savedZoom?: number;
+  holdSimulationDuringIntro?: boolean;
+  onIntroStart?: (info: MatchIntroSnapshot) => void;
+  onIntroTitleHit?: (info: MatchIntroSnapshot) => void;
+  onIntroComplete?: (info: MatchIntroSnapshot) => void;
+  onIntroSkip?: (info: MatchIntroSnapshot) => void;
   startPaused?: boolean;
   immediateAudio?: boolean;
   [key: string]: unknown;
@@ -235,6 +280,9 @@ interface PostfleshDebugApi {
   sendP2PChat: (text: string, scope?: ChatScope) => unknown;
   selectBuilding: (buildingId: number) => boolean;
   startSkirmish: (opts?: MatchOpts) => void;
+  getIntroState: () => MatchIntroSnapshot;
+  skipIntro: () => boolean;
+  registerIntroHooks: (hooks: MatchIntroHooks | null) => void;
   review?: ReviewDebugApi;
 }
 
@@ -716,6 +764,259 @@ async function main(): Promise<void> {
     toHeight: number;
   }
   let cameraGlide: OpeningCameraGlideState | null = null;
+  interface ActiveMatchIntroState {
+    elapsed: number;
+    duration: number;
+    path: CameraPath;
+    defaultPose: CameraPose;
+    mapId: string;
+    mapName: string;
+    themeLine: string;
+    accentColor: string;
+    factionId: string;
+    mapSeed: number;
+    themeMusic?: string;
+    waveOriginX: number;
+    waveOriginZ: number;
+    waveMaxDist: number;
+    stingerTriggered: boolean;
+    titleTriggered: boolean;
+    ambientOpened: boolean;
+    letterboxRetracted: boolean;
+    reducedMotion: boolean;
+    holdSimulation: boolean;
+    canSkip: boolean;
+    onStart?: (info: MatchIntroSnapshot) => void;
+    onTitleHit?: (info: MatchIntroSnapshot) => void;
+    onComplete?: (info: MatchIntroSnapshot) => void;
+    onSkip?: (info: MatchIntroSnapshot) => void;
+  }
+  let activeIntro: ActiveMatchIntroState | null = null;
+  let externalIntroHooks: MatchIntroHooks | null = null;
+
+  const createFallbackIntroOverlay = (): MatchIntroOverlayAdapter => {
+    let curtainEl: HTMLDivElement | null = null;
+    const ensureCurtain = (): HTMLDivElement | null => {
+      if (typeof document === 'undefined' || !document.body) return null;
+      if (!curtainEl) {
+        curtainEl = document.createElement('div');
+        curtainEl.id = 'match-intro-curtain';
+        curtainEl.style.cssText =
+          'position:fixed;inset:0;background:#04060a;pointer-events:none;z-index:8800;opacity:0;transition:none;';
+        document.body.appendChild(curtainEl);
+      }
+      return curtainEl;
+    };
+    return {
+      setCurtainOpacity: (opacity: number) => {
+        const el = ensureCurtain();
+        if (!el) return;
+        const clamped = clamp(opacity, 0, 1);
+        el.style.opacity = clamped.toFixed(3);
+        el.hidden = clamped <= 0.001;
+      },
+      showLetterbox: () => {},
+      showTitleCard: () => {},
+      showReducedMotionTitle: () => {},
+      retractLetterboxAndShowHud: () => {
+        document.body?.classList?.remove('is-match-intro');
+      },
+      skipImmediate: () => {
+        if (curtainEl) {
+          curtainEl.style.opacity = '0';
+          curtainEl.hidden = true;
+        }
+        document.body?.classList?.remove('is-match-intro');
+      },
+      reset: () => {
+        if (curtainEl) {
+          curtainEl.style.opacity = '0';
+          curtainEl.hidden = true;
+        }
+        document.body?.classList?.remove('is-match-intro');
+      },
+    };
+  };
+  let introOverlay: MatchIntroOverlayAdapter = createFallbackIntroOverlay();
+
+  const SIGN_TONE_ACCENTS: Record<string, string> = {
+    corporate: '#2cf6ff',
+    industrial: '#ff8a2b',
+    frontier: '#f5b841',
+    bio: '#7dff5c',
+    military: '#ff5263',
+    blackout: '#b78cff',
+  };
+
+  const resolveThemeAccentColor = (
+    theme: { signTone?: string; sky?: { haze?: string } } | null | undefined
+  ): string => {
+    const tone = theme?.signTone || '';
+    if (tone && SIGN_TONE_ACCENTS[tone]) return SIGN_TONE_ACCENTS[tone];
+    const haze = theme?.sky?.haze;
+    if (typeof haze === 'string' && /^#[0-9a-fA-F]{6}$/.test(haze)) return haze;
+    return '#2cf6ff';
+  };
+
+  const findNearestDecorationLandmark = (
+    mapData:
+      | {
+          size?: number;
+          sceneSites?: Array<{
+            id?: string;
+            name?: string;
+            x?: number;
+            z?: number;
+            tx?: number;
+            tz?: number;
+            tier?: string;
+            rule?: unknown;
+            hazardKind?: string;
+          }>;
+        }
+      | null
+      | undefined,
+    spawnX: number,
+    spawnZ: number,
+    enemySpawns: ReadonlyArray<{ x: number; z: number }>
+  ): { x: number; z: number; name?: string } | null => {
+    const sites = Array.isArray(mapData?.sceneSites) ? mapData!.sceneSites! : [];
+    if (sites.length === 0) return null;
+    const worldSz = (mapData?.size || MAP_SIZE) * TILE_SIZE;
+    const midX = worldSz * 0.5;
+    const midZ = worldSz * 0.5;
+    const toSpawnX = spawnX - midX;
+    const toSpawnZ = spawnZ - midZ;
+    const spawnDist = Math.hypot(toSpawnX, toSpawnZ);
+
+    let best: { x: number; z: number; name?: string } | null = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < sites.length; i++) {
+      const s = sites[i];
+      if (!s || s.rule || s.hazardKind) continue;
+      const sx =
+        typeof s.x === 'number' && Number.isFinite(s.x)
+          ? s.x
+          : typeof s.tx === 'number'
+            ? (s.tx + 0.5) * TILE_SIZE
+            : NaN;
+      const sz =
+        typeof s.z === 'number' && Number.isFinite(s.z)
+          ? s.z
+          : typeof s.tz === 'number'
+            ? (s.tz + 0.5) * TILE_SIZE
+            : NaN;
+      if (!Number.isFinite(sx) || !Number.isFinite(sz)) continue;
+
+      if (spawnDist > 12) {
+        const dot = (sx - midX) * toSpawnX + (sz - midZ) * toSpawnZ;
+        if (dot <= 0) continue;
+      }
+      const dPlayer = Math.hypot(sx - spawnX, sz - spawnZ);
+      let safeFromEnemies = true;
+      for (let ei = 0; ei < enemySpawns.length; ei++) {
+        const e = enemySpawns[ei];
+        const dEnemy = Math.hypot(sx - e.x, sz - e.z);
+        if (dEnemy < 40 || dPlayer >= dEnemy - 12) {
+          safeFromEnemies = false;
+          break;
+        }
+      }
+      if (!safeFromEnemies) continue;
+      // Prefer a visible decoration landmark outside the immediate Yard footprint
+      const distPenalty = dPlayer < 12 ? 40 + (12 - dPlayer) : dPlayer;
+      const tierBonus = s.tier === 'hero' ? -10 : s.tier === 'major' ? -5 : 0;
+      const score = distPenalty + tierBonus;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x: sx, z: sz, name: s.name };
+      }
+    }
+    return best;
+  };
+
+  const getIntroStage = (intro: ActiveMatchIntroState | null): MatchIntroSnapshot['stage'] => {
+    if (!intro) return 'idle';
+    if (intro.reducedMotion) return 'reduced';
+    if (intro.elapsed < 1.0) return 'curtain';
+    if (intro.elapsed < 4.0) return 'highway';
+    if (intro.elapsed < 7.5) return 'landmark';
+    if (intro.elapsed < 9.0) return 'settle';
+    return 'unlock';
+  };
+
+  const getMatchIntroSnapshot = (): MatchIntroSnapshot => {
+    if (!activeIntro) {
+      return {
+        active: false,
+        elapsed: 0,
+        duration: 0,
+        stage: 'idle',
+        mapId: currentMatchOpts.mapId || 'rustbasin',
+        mapName: '',
+        reducedMotion: false,
+      };
+    }
+    return {
+      active: true,
+      elapsed: activeIntro.elapsed,
+      duration: activeIntro.duration,
+      stage: getIntroStage(activeIntro),
+      mapId: activeIntro.mapId,
+      mapName: activeIntro.mapName,
+      reducedMotion: activeIntro.reducedMotion,
+    };
+  };
+
+  const isMatchIntroInputLocked = (): boolean =>
+    Boolean(activeIntro && !activeIntro.reducedMotion && activeIntro.elapsed < 9.0);
+
+  const finishMatchIntro = (skipped: boolean): boolean => {
+    const intro = activeIntro;
+    if (!intro) return false;
+    activeIntro = null;
+    cameraGlide = null;
+    applyCameraPathPose(camera, intro.defaultPose);
+    renderer?.clearIntroPowerWave?.();
+    if (skipped) {
+      introOverlay.skipImmediate();
+    } else {
+      introOverlay.setCurtainOpacity(0);
+      introOverlay.retractLetterboxAndShowHud();
+    }
+    document.body?.classList?.remove('is-match-intro');
+    if (!intro.ambientOpened) {
+      intro.ambientOpened = true;
+      music.setContext({
+        mode: 'ambient',
+        mapId: intro.mapId,
+        factionId: intro.factionId,
+        mapSeed: intro.mapSeed,
+        themeMusic: intro.themeMusic,
+      });
+    }
+    const snap: MatchIntroSnapshot = {
+      active: false,
+      elapsed: skipped ? intro.elapsed : intro.duration,
+      duration: intro.duration,
+      stage: skipped ? 'skipped' : 'complete',
+      mapId: intro.mapId,
+      mapName: intro.mapName,
+      reducedMotion: intro.reducedMotion,
+    };
+    if (skipped) {
+      intro.onSkip?.(snap);
+      externalIntroHooks?.onSkip?.(snap);
+    }
+    intro.onComplete?.(snap);
+    externalIntroHooks?.onComplete?.(snap);
+    return true;
+  };
+
+  const skipMatchIntro = (): boolean => {
+    if (!activeIntro) return false;
+    return finishMatchIntro(true);
+  };
   let cinematicReturnCam: { x: number; z: number; height: number } | null = null;
   let wasCinematicActive = false;
   const cataclysmOverlayEl = document.getElementById('cataclysm-cinematic-overlay') as HTMLElement | null;
@@ -1001,6 +1302,10 @@ async function main(): Promise<void> {
   };
 
   const cancelCameraGlide = () => {
+    if (activeIntro) {
+      skipMatchIntro();
+      return;
+    }
     if (!cameraGlide) return;
     cameraGlide = null;
     camera.goalTargetX = camera.targetX;
@@ -1638,6 +1943,20 @@ async function main(): Promise<void> {
 
     const mapGeo = (sim.map || {}) as unknown as {
       name?: string;
+      mapTheme?: { brief?: string; signTone?: string; sky?: { haze?: string }; music?: string };
+      spawns?: Array<{ tx: number; tz: number }>;
+      worldGraph?: import('./game/types.js').WorldGraph;
+      sceneSites?: Array<{
+        id?: string;
+        name?: string;
+        x?: number;
+        z?: number;
+        tx?: number;
+        tz?: number;
+        tier?: string;
+        rule?: unknown;
+        hazardKind?: string;
+      }>;
       urbanDistricts?: Array<{
         x?: number;
         z?: number;
@@ -1657,43 +1976,134 @@ async function main(): Promise<void> {
       collapsibleChokes?: Array<unknown>;
     };
 
-    if (!opts.startPaused && !opts.isReplay) {
-      const focalDistrict = Array.isArray(mapGeo.urbanDistricts) ? mapGeo.urbanDistricts[0] : null;
-      const focalBridge = Array.isArray(mapGeo.bridges) ? mapGeo.bridges[0] : null;
-      const focal = focalDistrict || focalBridge;
-      const fx =
-        focal && typeof (focal.x ?? focal.wx) === 'number'
-          ? Number(focal.x ?? focal.wx)
-          : focal && typeof focal.tx === 'number'
-            ? (focal.tx + (Number((focal as { w?: number }).w ?? 0) * 0.5 || 0.5)) * TILE_SIZE
-            : WORLD_SIZE * 0.5;
-      const fz =
-        focal && typeof (focal.z ?? focal.wz) === 'number'
-          ? Number(focal.z ?? focal.wz)
-          : focal && typeof focal.tz === 'number'
-            ? (focal.tz + (Number((focal as { h?: number }).h ?? 0) * 0.5 || 0.5)) * TILE_SIZE
-            : WORLD_SIZE * 0.5;
-      // Start over central corridor blended cleanly toward map center, swooping onto player's Yard over ~3.2s
-      const fromX = clamp(fx * 0.72 + WORLD_SIZE * 0.5 * 0.28, 12, WORLD_SIZE - 12);
-      const fromZ = clamp(fz * 0.72 + WORLD_SIZE * 0.5 * 0.28, 12, WORLD_SIZE - 12);
-      const fromHeight = Math.min(camera.maxHeight, CAMERA_DEFAULTS.defaultHeight + 16);
-      camera.jumpTo(fromX, fromZ, true);
-      camera.height = fromHeight;
-      camera.goalHeight = fromHeight;
-      camera.updateMatrices();
-      cameraGlide = {
-        elapsed: 0,
-        duration: 3.2,
-        fromX,
-        fromZ,
-        fromHeight,
-        toX: startX,
-        toZ: startZ,
-        toHeight: CAMERA_DEFAULTS.defaultHeight,
-      };
+    const resolvedSavedZoom =
+      typeof opts.savedZoom === 'number' && Number.isFinite(opts.savedZoom)
+        ? clamp(opts.savedZoom, camera.minHeight, camera.maxHeight)
+        : opts.resetCameraAtStart === false
+          ? clamp(camera.height, camera.minHeight, camera.maxHeight)
+          : CAMERA_DEFAULTS.defaultHeight;
+    const defaultPose: CameraPose = {
+      x: startX,
+      z: startZ,
+      height: resolvedSavedZoom,
+      pitchDeg: CAMERA_DEFAULTS.pitchDeg,
+    };
+
+    activeIntro = null;
+    cameraGlide = null;
+    introOverlay.reset();
+    renderer?.clearIntroPowerWave?.();
+    document.body?.classList?.remove('is-match-intro');
+
+    const shouldPlayIntro =
+      !opts.startPaused &&
+      !opts.isReplay &&
+      !opts.isReconnect &&
+      !opts.isLoadedSave &&
+      !opts.skipIntro &&
+      opts.matchIntroMode !== 'never';
+
+    const mapDisplayName = mapGeo.name || MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : mapId);
+    const themeLine = mapGeo.mapTheme?.brief || MAPS[mapId]?.subtitle || 'ORBITAL SECTOR DEPLOYMENT';
+    const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
+
+    if (shouldPlayIntro) {
+      const enemySpawns: Array<{ x: number; z: number }> = [];
+      const allSpawns = Array.isArray(mapGeo.spawns) ? mapGeo.spawns : [];
+      for (let i = 0; i < allSpawns.length; i++) {
+        if (i === resolvedLocalTeam) continue;
+        const sp = allSpawns[i];
+        if (!sp) continue;
+        enemySpawns.push({ x: (sp.tx + 0.5) * TILE_SIZE, z: (sp.tz + 0.5) * TILE_SIZE });
+      }
+      const landmark = findNearestDecorationLandmark(mapGeo, startX, startZ, enemySpawns);
+      const introPath = buildMatchIntroPath(mapGeo.worldGraph, { x: startX, z: startZ }, defaultPose, {
+        landmark,
+        enemySpawns,
+        durationSec: 10.0,
+      });
+      const reducedMotion =
+        typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+
+      if (reducedMotion) {
+        applyCameraPathPose(camera, defaultPose);
+        renderer?.clearIntroPowerWave?.();
+        renderer?.warmUpMatch?.(
+          sim as unknown as RenderSimulationLike,
+          camera as unknown as RenderCameraLike,
+          renderUiStateObj as unknown as RenderUiStateLike
+        );
+        introOverlay.showReducedMotionTitle({
+          mapName: mapDisplayName,
+          themeLine,
+          accentColor,
+        });
+        const reducedSnap: MatchIntroSnapshot = {
+          active: false,
+          elapsed: 0,
+          duration: 0,
+          stage: 'reduced',
+          mapId,
+          mapName: mapDisplayName,
+          reducedMotion: true,
+        };
+        opts.onIntroStart?.(reducedSnap);
+        externalIntroHooks?.onStart?.(reducedSnap);
+        opts.onIntroTitleHit?.(reducedSnap);
+        externalIntroHooks?.onTitleHit?.(reducedSnap);
+        opts.onIntroComplete?.(reducedSnap);
+        externalIntroHooks?.onComplete?.(reducedSnap);
+      } else {
+        const startPose = sampleCameraPath(introPath, 0);
+        const waveOrigin = introPath.waypoints[0] || [startPose.x, startPose.z];
+        const waveMaxDist = Math.max(96, Math.hypot(defaultPose.x - waveOrigin[0], defaultPose.z - waveOrigin[1]) + 72);
+        applyCameraPathPose(camera, startPose);
+        introOverlay.setCurtainOpacity(1.0);
+        introOverlay.showLetterbox();
+        document.body?.classList?.add('is-match-intro');
+        renderer?.setIntroPowerWave?.(waveOrigin[0], waveOrigin[1], -30, 1.0);
+        renderer?.warmUpMatch?.(
+          sim as unknown as RenderSimulationLike,
+          camera as unknown as RenderCameraLike,
+          renderUiStateObj as unknown as RenderUiStateLike
+        );
+
+        activeIntro = {
+          elapsed: 0,
+          duration: introPath.durationSec,
+          path: introPath,
+          defaultPose,
+          mapId,
+          mapName: mapDisplayName,
+          themeLine,
+          accentColor,
+          factionId: resolvedPlayerFaction,
+          mapSeed: map?.seed ?? mapSeed,
+          themeMusic: map?.mapTheme?.music,
+          waveOriginX: waveOrigin[0],
+          waveOriginZ: waveOrigin[1],
+          waveMaxDist,
+          stingerTriggered: false,
+          titleTriggered: false,
+          ambientOpened: false,
+          letterboxRetracted: false,
+          reducedMotion: false,
+          holdSimulation: Boolean(opts.holdSimulationDuringIntro),
+          canSkip: false,
+          onStart: opts.onIntroStart,
+          onTitleHit: opts.onIntroTitleHit,
+          onComplete: opts.onIntroComplete,
+          onSkip: opts.onIntroSkip,
+        };
+        queueMicrotask(() => {
+          if (activeIntro) activeIntro.canSkip = true;
+        });
+        const startSnap = getMatchIntroSnapshot();
+        opts.onIntroStart?.(startSnap);
+        externalIntroHooks?.onStart?.(startSnap);
+      }
     } else {
-      cameraGlide = null;
-      camera.jumpTo(startX, startZ, true);
+      applyCameraPathPose(camera, defaultPose);
     }
 
     setPaused(Boolean(opts.startPaused));
@@ -1751,8 +2161,9 @@ async function main(): Promise<void> {
     }
     syncWebMcp();
     syncWakeLockWanted();
+    const introPadsMusic = Boolean(activeIntro && !activeIntro.ambientOpened);
     music.setContext({
-      mode: opts.startPaused ? 'menu' : 'ambient',
+      mode: opts.startPaused || introPadsMusic ? 'menu' : 'ambient',
       mapId,
       factionId: resolvedPlayerFaction,
       mapSeed: map?.seed ?? mapSeed,
@@ -3614,12 +4025,17 @@ async function main(): Promise<void> {
 
   const interruptGlideOnUserInput = () => {
     if (sim?.isCinematicLocked?.()) return;
+    if (activeIntro && activeIntro.canSkip && !dialogs.isAnyModalOpen()) {
+      skipMatchIntro();
+      return;
+    }
     if (cameraGlide) {
       cancelCameraGlide();
     }
   };
   window.addEventListener('pointerdown', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('mousedown', interruptGlideOnUserInput, { capture: true, passive: true });
+  window.addEventListener('click', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('wheel', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('keydown', interruptGlideOnUserInput, { capture: true, passive: true });
 
@@ -3672,7 +4088,7 @@ async function main(): Promise<void> {
     onPackOrDeploy: handlePackOrDeploy,
     onUiNotify: (msg: string) => hud.showToast?.(msg, 2600),
     isModalOpen: () => dialogs.isAnyModalOpen(),
-    isInputLocked: () => Boolean(sim?.isCinematicLocked?.()),
+    isInputLocked: () => Boolean(sim?.isCinematicLocked?.() || isMatchIntroInputLocked()),
     onToggleChat: () => {
       if (netSession.isOnline()) hud.toggleChatInput();
     },
@@ -4323,6 +4739,11 @@ async function main(): Promise<void> {
       syncCanvasSize(true);
       ensureFrameLoop();
     },
+    getIntroState: () => getMatchIntroSnapshot(),
+    skipIntro: () => skipMatchIntro(),
+    registerIntroHooks: (hooks: MatchIntroHooks | null) => {
+      externalIntroHooks = hooks;
+    },
     ...(import.meta.env.DEV
       ? {
           review: {
@@ -4521,6 +4942,68 @@ async function main(): Promise<void> {
       camera.targetX = camera.targetX + (camera.goalTargetX - camera.targetX) * followBlend;
       camera.targetZ = camera.targetZ + (camera.goalTargetZ - camera.targetZ) * followBlend;
       camera.height = camera.height + (camera.goalHeight - camera.height) * followBlend;
+    } else if (activeIntro && !uiState.paused && !dialogs.isAnyModalOpen()) {
+      activeIntro.elapsed += rawDt;
+      const tSec = activeIntro.elapsed;
+      const pose = sampleCameraPath(activeIntro.path, tSec);
+      applyCameraPathPose(camera, pose);
+
+      // 0..1s: fade from black curtain
+      const curtainOpacity = tSec < 1.0 ? 1.0 - clamp(tSec / 1.0, 0, 1) : 0;
+      introOverlay.setCurtainOpacity(curtainOpacity);
+
+      // 0..6.5s: render-only power-up wave along the intro highway path (far -> near)
+      if (tSec < 1.0) {
+        renderer?.setIntroPowerWave?.(activeIntro.waveOriginX, activeIntro.waveOriginZ, -30, 1.0);
+      } else if (tSec <= 6.5) {
+        const waveT = clamp((tSec - 1.0) / 4.5, 0, 1);
+        const waveEase = waveT * waveT * (3 - 2 * waveT);
+        const waveDist = activeIntro.waveMaxDist * waveEase;
+        const waveWeight = tSec <= 5.5 ? 1.0 : 1.0 - clamp((tSec - 5.5) / 1.0, 0, 1);
+        renderer?.setIntroPowerWave?.(activeIntro.waveOriginX, activeIntro.waveOriginZ, waveDist, waveWeight);
+      } else {
+        renderer?.clearIntroPowerWave?.();
+      }
+
+      // 4.0s: decoration landmark pass + title card + intro stinger hit
+      if (tSec >= 4.0 && !activeIntro.stingerTriggered) {
+        activeIntro.stingerTriggered = true;
+        (music as unknown as { playIntroStinger?: (id: string) => void })?.playIntroStinger?.(activeIntro.mapId);
+      }
+      if (tSec >= 4.0 && !activeIntro.titleTriggered) {
+        activeIntro.titleTriggered = true;
+        introOverlay.showTitleCard({
+          mapName: activeIntro.mapName,
+          themeLine: activeIntro.themeLine,
+          accentColor: activeIntro.accentColor,
+        });
+        const snap = getMatchIntroSnapshot();
+        activeIntro.onTitleHit?.(snap);
+        externalIntroHooks?.onTitleHit?.(snap);
+      }
+
+      // 7.5s: settle on default Yard pose + open ambient music
+      if (tSec >= 7.5 && !activeIntro.ambientOpened) {
+        activeIntro.ambientOpened = true;
+        music.setContext({
+          mode: 'ambient',
+          mapId: activeIntro.mapId,
+          factionId: activeIntro.factionId,
+          mapSeed: activeIntro.mapSeed,
+          themeMusic: activeIntro.themeMusic,
+        });
+      }
+
+      // 9.0s: retract letterbox bars & fade HUD in
+      if (tSec >= 9.0 && !activeIntro.letterboxRetracted) {
+        activeIntro.letterboxRetracted = true;
+        introOverlay.retractLetterboxAndShowHud();
+        document.body?.classList?.remove('is-match-intro');
+      }
+
+      if (tSec >= activeIntro.duration) {
+        finishMatchIntro(false);
+      }
     } else if (cameraGlide && !uiState.paused && !dialogs.isAnyModalOpen()) {
       cameraGlide.elapsed += rawDt;
       const rawT = clamp(cameraGlide.elapsed / cameraGlide.duration, 0, 1);
@@ -4558,7 +5041,7 @@ async function main(): Promise<void> {
     metrics.camH = camera.height;
 
     const simT0 = performance.now();
-    if (sim && !uiState.paused && !sim.gameOver) {
+    if (sim && !uiState.paused && !sim.gameOver && !activeIntro?.holdSimulation) {
       if (replayManager.playback) {
         const stepped = replayManager.updatePlayback(rawDt, sim as unknown as ReplaySimLike);
         if (stepped.length > 0) {

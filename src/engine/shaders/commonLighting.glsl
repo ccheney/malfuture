@@ -260,3 +260,14 @@ vec3 computeComicLighting(
   float unusedShadow;
   return computeComicLighting(albedo, worldPos, worldNormal, viewPos, specHatch, fogMasks, unusedShadow);
 }
+
+// Render-only far->near match intro emissive power-up wave (wave = originX, originZ, waveDist, activeMix)
+float computeIntroPowerWaveScale(vec3 worldPos, vec4 wave) {
+  float activeMix = clamp(wave.w, 0.0, 1.0);
+  if (activeMix <= 0.001) return 1.0;
+  float distFromOrigin = length(worldPos.xz - wave.xy);
+  float front = wave.z;
+  float litMask = smoothstep(front + 18.0, front - 18.0, distFromOrigin);
+  float surge = exp(-pow((distFromOrigin - front) / 14.0, 2.0)) * 0.55;
+  return mix(1.0, mix(0.18, 1.0 + surge, litMask), activeMix);
+}

@@ -17,6 +17,8 @@ flat in float vSeedRand;
 flat in vec3 vNeonA;
 flat in vec3 vNeonB;
 
+uniform vec4 uIntroPowerWave;
+
 // @include ./commonLighting.glsl
 
 layout(location = 0) out vec4 outColor;
@@ -222,8 +224,9 @@ void main() {
     emissiveColor += baseColor * min(emissiveAmt, 1.85);
   }
 
+  float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
-  vec3 outGlow = emissiveColor * fogVis;
+  vec3 outGlow = emissiveColor * introWave * fogVis;
   if (!isDead) {
     litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35, 0.0, 0.45) * fogVis);
   }

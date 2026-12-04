@@ -12,6 +12,7 @@ in vec3 vFlags;
 uniform sampler2D uSignageTex;
 uniform sampler2D uWayfindingTex;
 uniform float uDeadSignBrightness;
+uniform vec4 uIntroPowerWave;
 
 // @include ./commonLighting.glsl
 
@@ -241,11 +242,12 @@ void main() {
     signCol = mix(signCol, vec3(0.45, 0.42, 1.0), clamp(uIonStorm * 0.18 * ionWave, 0.0, 0.3));
   }
 
+  float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   float fogVis = fogMasks.x * mix(0.26, 1.0, fogMasks.y);
   float nightBoost = 1.0 + uWeatherNight * 0.85;
-  float glowStrength = emBoost * nightBoost * flicker * scanline * deadGlowScale;
+  float glowStrength = emBoost * nightBoost * flicker * scanline * deadGlowScale * introWave;
 
-  vec3 litColor = signCol * scanline * flicker * mix(0.55, 1.0, fogMasks.y);
+  vec3 litColor = signCol * scanline * flicker * mix(0.55, 1.0, fogMasks.y) * mix(1.0, clamp(introWave, 0.22, 1.35), clamp(uIntroPowerWave.w, 0.0, 1.0));
   litColor = applyAtmosphericHaze(litColor, vViewPos);
 
   vec3 cloudEmissive = vec3(0.0);
