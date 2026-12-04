@@ -4,7 +4,7 @@
  * district-scoped street grids, and dead-end road stub cleanup.
  */
 
-import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
+import { MAP_SIZE, TILE_SIZE, clamp, SeededRNG } from '../../engine/math.js';
 import {
   BIOME,
   isInsideSpawnBuildZone,
@@ -41,6 +41,7 @@ export interface HighwayRouterInput {
   starterClusters?: readonly TilePoint[];
   roadHeight?: number | null;
   gridSize?: number;
+  seed?: number;
   worldGraph?: WorldGraph;
 }
 
@@ -72,16 +73,70 @@ const CARDINAL: ReadonlyArray<readonly [number, number]> = [
   [0, -1],
 ];
 
-const OCTO: ReadonlyArray<readonly [number, number, number]> = [
-  [1, 0, 1.0],
-  [-1, 0, 1.0],
-  [0, 1, 1.0],
-  [0, -1, 1.0],
-  [1, 1, Math.SQRT2],
-  [1, -1, Math.SQRT2],
-  [-1, 1, Math.SQRT2],
-  [-1, -1, Math.SQRT2],
+const OCTO_INT: ReadonlyArray<readonly [number, number, number]> = [
+  [1, 0, 100],
+  [-1, 0, 100],
+  [0, 1, 100],
+  [0, -1, 100],
+  [1, 1, 141],
+  [1, -1, 141],
+  [-1, 1, 141],
+  [-1, -1, 141],
 ];
+
+const DETOUR_RATIO_THRESHOLD = 1.55;
+
+function shortestGraphDist(
+  adj: ReadonlyArray<ReadonlyArray<{ to: number; w: number }>>,
+  src: number,
+  dst: number
+): number {
+  const n = adj.length;
+  const dist = new Float64Array(n);
+  dist.fill(Infinity);
+  const visited = new Uint8Array(n);
+  dist[src] = 0;
+
+  for (let step = 0; step < n; step++) {
+    let u = -1;
+    let best = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (!visited[i] && dist[i] < best) {
+        best = dist[i];
+        u = i;
+      }
+    }
+    if (u < 0 || u === dst) break;
+    visited[u] = 1;
+    const list = adj[u];
+    for (let k = 0; k < list.length; k++) {
+      const e = list[k];
+      const nd = dist[u] + e.w;
+      if (nd < dist[e.to]) dist[e.to] = nd;
+    }
+  }
+  return dist[dst];
+}
+
+function pointNearSegment2D(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  maxPerpDist: number
+): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-6) return false;
+  const t = ((px - ax) * dx + (pz - az) * dz) / lenSq;
+  if (t <= 0.08 || t >= 0.92) return false;
+  const projX = ax + dx * t;
+  const projZ = az + dz * t;
+  return Math.hypot(px - projX, pz - projZ) <= maxPerpDist;
+}
 
 function planDistrictRoadEdges(nodes: readonly HubNode[]): PlannedGraphEdge[] {
   if (nodes.length < 2) return [];
@@ -96,11 +151,13 @@ function planDistrictRoadEdges(nodes: readonly HubNode[]): PlannedGraphEdge[] {
     }
   }
 
-  // Prim's MST
+  // 1. Prim's MST spanning tree (highway backbone)
   const inTree = new Uint8Array(n);
   inTree[0] = 1;
   const edges: PlannedGraphEdge[] = [];
   const edgeSet = new Set<string>();
+  const adj: Array<Array<{ to: number; w: number }>> = Array.from({ length: n }, () => []);
+
   const addEdge = (a: number, b: number, cls: LinkClass): void => {
     const lo = Math.min(a, b);
     const hi = Math.max(a, b);
@@ -108,6 +165,9 @@ function planDistrictRoadEdges(nodes: readonly HubNode[]): PlannedGraphEdge[] {
     if (edgeSet.has(key)) return;
     edgeSet.add(key);
     edges.push({ fromIdx: lo, toIdx: hi, cls });
+    const w = distMat[lo * n + hi];
+    adj[lo].push({ to: hi, w });
+    adj[hi].push({ to: lo, w });
   };
 
   for (let step = 1; step < n; step++) {
@@ -132,31 +192,56 @@ function planDistrictRoadEdges(nodes: readonly HubNode[]): PlannedGraphEdge[] {
     }
   }
 
-  // Add up to 2 Gabriel-graph chords to create tactical highway loops without clutter
-  const gabrielCandidates: Array<{ u: number; v: number; d: number }> = [];
+  // 2. Detour-ratio loops: add proximity arterial chords whenever network distance exceeds 1.55x direct distance
+  const candidates: Array<{ u: number; v: number; d: number }> = [];
   for (let u = 0; u < n; u++) {
     for (let v = u + 1; v < n; v++) {
       if (edgeSet.has(`${u}:${v}`)) continue;
       const d = distMat[u * n + v];
-      if (d < 22 || d > 115) continue;
-      const mx = (nodes[u].tx + nodes[v].tx) * 0.5;
-      const mz = (nodes[u].tz + nodes[v].tz) * 0.5;
-      const r2 = d * 0.5 * (d * 0.5) * 0.92;
-      let clear = true;
-      for (let w = 0; w < n; w++) {
-        if (w === u || w === v) continue;
-        const dw2 = (nodes[w].tx - mx) ** 2 + (nodes[w].tz - mz) ** 2;
-        if (dw2 < r2) {
-          clear = false;
-          break;
-        }
-      }
-      if (clear) gabrielCandidates.push({ u, v, d });
+      if (d < 20 || d > 150) continue;
+      candidates.push({ u, v, d });
     }
   }
-  gabrielCandidates.sort((a, b) => a.d - b.d);
-  for (let i = 0; i < Math.min(2, gabrielCandidates.length); i++) {
-    addEdge(gabrielCandidates[i].u, gabrielCandidates[i].v, 'arterial');
+  candidates.sort((a, b) => a.d - b.d || a.u - b.u || a.v - b.v);
+
+  let loopCount = 0;
+  for (let i = 0; i < candidates.length; i++) {
+    const { u, v, d } = candidates[i];
+    if (edgeSet.has(`${u}:${v}`)) continue;
+
+    // Avoid chords that pass right through another hub center
+    let passesThroughHub = false;
+    for (let w = 0; w < n; w++) {
+      if (w === u || w === v) continue;
+      if (pointNearSegment2D(nodes[w].tx, nodes[w].tz, nodes[u].tx, nodes[u].tz, nodes[v].tx, nodes[v].tz, 11)) {
+        passesThroughHub = true;
+        break;
+      }
+    }
+    if (passesThroughHub) continue;
+
+    const netD = shortestGraphDist(adj, u, v);
+    if (netD > d * DETOUR_RATIO_THRESHOLD) {
+      addEdge(u, v, 'arterial');
+      loopCount++;
+    }
+  }
+
+  // 3. Guarantee at least one loop chord whenever 3+ settlements exist
+  if (n >= 3 && loopCount === 0 && candidates.length > 0) {
+    let bestCand: { u: number; v: number; ratio: number } | null = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const { u, v, d } = candidates[i];
+      if (edgeSet.has(`${u}:${v}`)) continue;
+      const netD = shortestGraphDist(adj, u, v);
+      const ratio = netD / Math.max(1, d);
+      if (!bestCand || ratio > bestCand.ratio) {
+        bestCand = { u, v, ratio };
+      }
+    }
+    if (bestCand) {
+      addEdge(bestCand.u, bestCand.v, 'arterial');
+    }
   }
 
   return edges;
@@ -198,8 +283,10 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     starterClusters = [],
     roadHeight = null,
     gridSize = MAP_SIZE,
+    seed = 1337,
   } = input;
 
+  const routerRng = new SeededRNG(((seed >>> 0) ^ 0x2c9277b5) >>> 0);
   const autoBridges: Array<[number, number, number, number, number]> = [];
   const tunnels: MapTunnel[] = [];
   const highwayPolylines: Array<Array<[number, number]>> = [];
@@ -212,59 +299,6 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     isSpawn: p.kind === 'base',
   }));
   let routerNodeExpansions = 0;
-
-  const registerPortalsInGraph = (portals: readonly MapEdgePortal[]): void => {
-    for (let i = 0; i < portals.length; i++) {
-      const ep = portals[i];
-      const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
-      if (hubPlaces.length === 0) continue;
-      let hasNearbyLink = false;
-      for (let li = 0; li < worldGraph.links.length; li++) {
-        if (distanceToPath(ep.tx, ep.tz, worldGraph.links[li].path) <= 6) {
-          hasNearbyLink = true;
-          break;
-        }
-      }
-      if (!hasNearbyLink) {
-        let nearest = hubPlaces[0];
-        let bestD = Infinity;
-        for (let hi = 0; hi < hubPlaces.length; hi++) {
-          const hp = hubPlaces[hi];
-          const d = Math.hypot(hp.tx - ep.tx, hp.tz - ep.tz);
-          if (d < bestD) {
-            bestD = d;
-            nearest = hp;
-          }
-        }
-        addLink(
-          worldGraph,
-          'highway',
-          nearest.id,
-          portalPlace.id,
-          [
-            [nearest.tx, nearest.tz],
-            [portalPlace.tx, portalPlace.tz],
-          ],
-          [],
-          'intact'
-        );
-      }
-    }
-  };
-
-  const plannedEdges = planDistrictRoadEdges(hubNodes);
-  if (plannedEdges.length === 0) {
-    const edgePortals = detectMapEdgePortals(biomes, walkGrid, gridSize);
-    registerPortalsInGraph(edgePortals);
-    return {
-      autoBridges,
-      tunnels,
-      edgePortals,
-      highwayPolylines,
-      worldGraph,
-      routerNodeExpansions,
-    };
-  }
 
   // Coarse 4x4 planning grid (48x48 for MAP_SIZE=192)
   const cellStep = 4;
@@ -289,49 +323,81 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   for (let i = 0; i < starterClusters.length; i++) markKeepout(starterClusters[i].tx, starterClusters[i].tz, 6.5);
   for (let i = 0; i < salvageNodes.length; i++) markKeepout(salvageNodes[i].tx, salvageNodes[i].tz, 3.8);
 
-  const gScore = new Float32Array(cN);
-  const fScore = new Float32Array(cN);
+  const gScore = new Int32Array(cN);
+  const fScore = new Int32Array(cN);
   const cameFrom = new Int32Array(cN);
   const state = new Uint8Array(cN); // 0=unvisited, 1=open, 2=closed
 
-  const sampleCellCost = (gx: number, gz: number): { cost: number; isWater: boolean; isCliff: boolean } => {
+  type PathMode = 'highway' | 'arterial' | 'portal' | 'track';
+
+  const sampleCellCost = (
+    gx: number,
+    gz: number,
+    mode: PathMode
+  ): { cost: number; isWater: boolean; isCliff: boolean } => {
     const tx = clamp(gx * cellStep + 2, 2, gridSize - 3);
     const tz = clamp(gz * cellStep + 2, 2, gridSize - 3);
     const idx = tz * gridSize + tx;
     const b = biomes[idx];
-    if (fineKeepout[idx]) return { cost: 32.0, isWater: false, isCliff: false };
-    if (b === BIOME.ASPHALT) return { cost: 0.25, isWater: false, isCliff: false };
-    if (b === BIOME.WATER || b === BIOME.SEEP) return { cost: 5.5, isWater: true, isCliff: false };
-    if (b === BIOME.CLIFF) return { cost: 7.5, isWater: false, isCliff: true };
-    if (b === BIOME.MARSH) return { cost: 2.2, isWater: false, isCliff: false };
-    if (b === BIOME.FORD) return { cost: 1.5, isWater: false, isCliff: false };
-    return { cost: 1.0, isWater: false, isCliff: false };
+    if (fineKeepout[idx]) {
+      return { cost: mode === 'track' ? 200 : 3200, isWater: false, isCliff: false };
+    }
+    if (b === BIOME.ASPHALT) {
+      // Loop arterials should actually create a bypass instead of tracing a 1.5x+ MST detour on existing asphalt
+      return { cost: mode === 'arterial' ? 95 : 25, isWater: false, isCliff: false };
+    }
+    if (b === BIOME.WATER || b === BIOME.SEEP) {
+      return { cost: mode === 'track' ? 2600 : mode === 'portal' ? 1800 : 550, isWater: true, isCliff: false };
+    }
+    if (b === BIOME.CLIFF) {
+      return { cost: mode === 'track' ? 2600 : mode === 'portal' ? 1800 : 750, isWater: false, isCliff: true };
+    }
+    if (b === BIOME.MARSH) return { cost: 220, isWater: false, isCliff: false };
+    if (b === BIOME.FORD) return { cost: 150, isWater: false, isCliff: false };
+    return { cost: 100, isWater: false, isCliff: false };
   };
 
-  const findCoarsePath = (ax: number, az: number, bx: number, bz: number): Array<[number, number]> | null => {
+  const findCoarsePath = (
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    mode: PathMode = 'highway'
+  ): Array<[number, number]> | null => {
     const sx = clamp(Math.floor(ax / cellStep), 1, cw - 2);
     const sz = clamp(Math.floor(az / cellStep), 1, cw - 2);
     const ex = clamp(Math.floor(bx / cellStep), 1, cw - 2);
     const ez = clamp(Math.floor(bz / cellStep), 1, cw - 2);
 
-    gScore.fill(1e9);
-    fScore.fill(1e9);
+    const INF = 0x3fffffff;
+    gScore.fill(INF);
+    fScore.fill(INF);
     cameFrom.fill(-1);
     state.fill(0);
+
+    const octileHeuristic = (gx: number, gz: number): number => {
+      const dx = Math.abs(ex - gx);
+      const dz = Math.abs(ez - gz);
+      const hi = dx > dz ? dx : dz;
+      const lo = dx > dz ? dz : dx;
+      return hi * 100 + lo * 41;
+    };
 
     const startIdx = sz * cw + sx;
     const goalIdx = ez * cw + ex;
     gScore[startIdx] = 0;
-    fScore[startIdx] = Math.hypot(ex - sx, ez - sz);
+    fScore[startIdx] = octileHeuristic(sx, sz);
     state[startIdx] = 1;
     const heap: number[] = [startIdx];
+
+    const lessThan = (a: number, b: number): boolean => fScore[a] < fScore[b] || (fScore[a] === fScore[b] && a < b);
 
     const pushHeap = (node: number): void => {
       heap.push(node);
       let i = heap.length - 1;
       while (i > 0) {
         const p = (i - 1) >> 1;
-        if (fScore[heap[p]] <= fScore[heap[i]]) break;
+        if (!lessThan(heap[i], heap[p])) break;
         const tmp = heap[p];
         heap[p] = heap[i];
         heap[i] = tmp;
@@ -349,8 +415,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           let smallest = i;
           const l = i * 2 + 1;
           const r = i * 2 + 2;
-          if (l < heap.length && fScore[heap[l]] < fScore[heap[smallest]]) smallest = l;
-          if (r < heap.length && fScore[heap[r]] < fScore[heap[smallest]]) smallest = r;
+          if (l < heap.length && lessThan(heap[l], heap[smallest])) smallest = l;
+          if (r < heap.length && lessThan(heap[r], heap[smallest])) smallest = r;
           if (smallest === i) break;
           const tmp = heap[i];
           heap[i] = heap[smallest];
@@ -387,26 +453,25 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       const pdx = prevIdx >= 0 ? cx - (prevIdx % cw) : 0;
       const pdz = prevIdx >= 0 ? cz - Math.floor(prevIdx / cw) : 0;
 
-      for (let d = 0; d < OCTO.length; d++) {
-        const [ox, oz, stepDist] = OCTO[d];
+      for (let d = 0; d < OCTO_INT.length; d++) {
+        const [ox, oz, stepDist] = OCTO_INT[d];
         const nx = cx + ox;
         const nz = cz + oz;
         if (nx < 1 || nx >= cw - 1 || nz < 1 || nz >= cw - 1) continue;
         const nIdx = nz * cw + nx;
         if (state[nIdx] === 2) continue;
 
-        const info = sampleCellCost(nx, nz);
+        const info = sampleCellCost(nx, nz, mode);
         const nTx = clamp(nx * cellStep + 2, 2, gridSize - 3);
         const nTz = clamp(nz * cellStep + 2, 2, gridSize - 3);
         const nh = heights[nTz * gridSize + nTx];
-        const slopePen = !info.isWater && !info.isCliff ? Math.max(0, Math.abs(nh - ch) - 0.35) * 6.0 : 0;
-        // Encourage straight water/cliff crossings instead of jagged diagonal meanders
-        const turnPen = (info.isWater || info.isCliff) && (ox !== pdx || oz !== pdz) ? 2.5 : 0;
-        const tentG = gScore[cur] + stepDist * info.cost + slopePen + turnPen;
+        const slopePen = !info.isWater && !info.isCliff ? Math.round(Math.max(0, Math.abs(nh - ch) - 0.35) * 600) : 0;
+        const turnPen = (info.isWater || info.isCliff) && (ox !== pdx || oz !== pdz) ? 250 : 0;
+        const tentG = gScore[cur] + Math.round((stepDist * info.cost) / 100) + slopePen + turnPen;
         if (tentG < gScore[nIdx]) {
           cameFrom[nIdx] = cur;
           gScore[nIdx] = tentG;
-          fScore[nIdx] = tentG + Math.hypot(ex - nx, ez - nz);
+          fScore[nIdx] = tentG + octileHeuristic(nx, nz);
           if (state[nIdx] === 0) {
             state[nIdx] = 1;
             pushHeap(nIdx);
@@ -442,17 +507,13 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   const seenBridgeMidpoints: Array<{ x: number; z: number }> = [];
   const seenTunnelMidpoints: Array<{ x: number; z: number }> = [];
 
-  for (let p = 0; p < plannedEdges.length; p++) {
-    const edge = plannedEdges[p];
-    const a = hubPlaces[edge.fromIdx];
-    const b = hubPlaces[edge.toIdx];
-    const rawPath = findCoarsePath(a.tx, a.tz, b.tx, b.tz);
-    if (!rawPath || rawPath.length < 2) continue;
-    const pts = simplifyPolyline(rawPath);
-    highwayPolylines.push(pts);
+  const inspectAndPaintRoad = (
+    pts: ReadonlyArray<readonly [number, number]>,
+    options: { allowBridges: boolean; allowTunnels: boolean; paintAsphalt: boolean; halfWidth?: number }
+  ): Crossing[] => {
     const linkCrossings: Crossing[] = [];
+    const halfWidth = options.halfWidth ?? 1.45;
 
-    // Inspect each segment along the fine tile grid for water/seep crossings & cliff ridges BEFORE painting
     for (let s = 0; s < pts.length - 1; s++) {
       const [ax, az] = pts[s];
       const [bx, bz] = pts[s + 1];
@@ -469,6 +530,9 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       let cCount = 0;
       let cMinH = 0.16;
 
+      let inFord = false;
+      let fStart: [number, number] | null = null;
+
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
         const tx = clamp(Math.round(ax + (bx - ax) * t), 2, gridSize - 3);
@@ -477,6 +541,18 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         const bio = biomes[idx];
         const isW = bio === BIOME.WATER || bio === BIOME.SEEP;
         const isC = bio === BIOME.CLIFF;
+        const isF = bio === BIOME.FORD;
+
+        if (isF) {
+          if (!inFord) {
+            inFord = true;
+            fStart = [tx, tz];
+          }
+        } else if (inFord && fStart) {
+          linkCrossings.push({ kind: 'ford', a: fStart, b: [tx, tz] });
+          inFord = false;
+          fStart = null;
+        }
 
         if (isW) {
           if (!inWater) {
@@ -489,7 +565,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         } else if (inWater && wStart) {
           const wEnd: [number, number] = [tx, tz];
           const span = Math.hypot(wEnd[0] - wStart[0], wEnd[1] - wStart[1]);
-          if (wCount >= 3 && span >= 4.0 && span <= 28.0) {
+          if (options.allowBridges && wCount >= 3 && span >= 4.0 && span <= 28.0) {
             const mx = (wStart[0] + wEnd[0]) * 0.5;
             const mz = (wStart[1] + wEnd[1]) * 0.5;
             const dup = seenBridgeMidpoints.some((m) => Math.hypot(m.x - mx, m.z - mz) < 12.0);
@@ -519,7 +595,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         } else if (inCliff && cStart) {
           const cEnd: [number, number] = [tx, tz];
           const span = Math.hypot(cEnd[0] - cStart[0], cEnd[1] - cStart[1]);
-          if (cCount >= 3 && span >= 4.0 && span <= 18.0) {
+          if (options.allowTunnels && cCount >= 3 && span >= 4.0 && span <= 18.0) {
             const mx = (cStart[0] + cEnd[0]) * 0.5;
             const mz = (cStart[1] + cEnd[1]) * 0.5;
             const dup = seenTunnelMidpoints.some((m) => Math.hypot(m.x - mx, m.z - mz) < 12.0);
@@ -543,7 +619,6 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
               const cz = clamp(Math.round(mz), 4, gridSize - 5);
               const endH = heights[cEnd[1] * gridSize + cEnd[0]];
               const passH = clamp((cMinH + endH) * 0.5, 0.12, 0.45);
-              // Carve walkable floor through cliff ridge while keeping flanking cliff walls steep
               paintAsphaltPolyline([cStart, cEnd], 1.35, biomes, heights, walkGrid, buildGrid, passH, gridSize);
               tunnels.push({
                 id: `tunnel_${tunnels.length}`,
@@ -572,51 +647,326 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       }
     }
 
-    // Paint the smoothed highway segment onto BIOME.ASPHALT, preserving existing road heights or gentle slope
-    for (let s = 0; s < pts.length - 1; s++) {
-      const [ax, az] = pts[s];
-      const [bx, bz] = pts[s + 1];
-      const ha = heights[clamp(Math.round(az), 0, gridSize - 1) * gridSize + clamp(Math.round(ax), 0, gridSize - 1)];
-      const hb = heights[clamp(Math.round(bz), 0, gridSize - 1) * gridSize + clamp(Math.round(bx), 0, gridSize - 1)];
-      const segMinX = Math.max(2, Math.floor(Math.min(ax, bx) - 2));
-      const segMaxX = Math.min(gridSize - 3, Math.ceil(Math.max(ax, bx) + 2));
-      const segMinZ = Math.max(2, Math.floor(Math.min(az, bz) - 2));
-      const segMaxZ = Math.min(gridSize - 3, Math.ceil(Math.max(az, bz) + 2));
-      const dx = bx - ax;
-      const dz = bz - az;
-      const lenSq = dx * dx + dz * dz || 1;
+    if (options.paintAsphalt) {
+      for (let s = 0; s < pts.length - 1; s++) {
+        const [ax, az] = pts[s];
+        const [bx, bz] = pts[s + 1];
+        const ha = heights[clamp(Math.round(az), 0, gridSize - 1) * gridSize + clamp(Math.round(ax), 0, gridSize - 1)];
+        const hb = heights[clamp(Math.round(bz), 0, gridSize - 1) * gridSize + clamp(Math.round(bx), 0, gridSize - 1)];
+        const segMinX = Math.max(2, Math.floor(Math.min(ax, bx) - 2));
+        const segMaxX = Math.min(gridSize - 3, Math.ceil(Math.max(ax, bx) + 2));
+        const segMinZ = Math.max(2, Math.floor(Math.min(az, bz) - 2));
+        const segMaxZ = Math.min(gridSize - 3, Math.ceil(Math.max(az, bz) + 2));
+        const dx = bx - ax;
+        const dz = bz - az;
+        const lenSq = dx * dx + dz * dz || 1;
 
-      for (let tz = segMinZ; tz <= segMaxZ; tz++) {
-        for (let tx = segMinX; tx <= segMaxX; tx++) {
-          if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
-          const idx = tz * gridSize + tx;
-          if (fineKeepout[idx]) continue;
-          const tProj = clamp(((tx - ax) * dx + (tz - az) * dz) / lenSq, 0, 1);
-          const px = ax + dx * tProj;
-          const pz = az + dz * tProj;
-          if (Math.hypot(tx - px, tz - pz) > 1.45) continue;
-          const curB = biomes[idx];
-          if (curB === BIOME.CONCRETE) continue;
-          biomes[idx] = BIOME.ASPHALT;
-          const targetH =
-            roadHeight !== null
-              ? curB === BIOME.WATER || curB === BIOME.SEEP
-                ? Math.max(roadHeight, 0.2)
-                : roadHeight
-              : curB === BIOME.WATER || curB === BIOME.SEEP || curB === BIOME.CLIFF
-                ? Math.max(0.18, ha + (hb - ha) * tProj)
-                : Math.max(0.08, ha + (hb - ha) * tProj);
-          heights[idx] = targetH;
-          walkGrid[idx] = 1;
-          buildGrid[idx] = 1;
+        for (let tz = segMinZ; tz <= segMaxZ; tz++) {
+          for (let tx = segMinX; tx <= segMaxX; tx++) {
+            if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
+            const idx = tz * gridSize + tx;
+            if (fineKeepout[idx]) continue;
+            const tProj = clamp(((tx - ax) * dx + (tz - az) * dz) / lenSq, 0, 1);
+            const px = ax + dx * tProj;
+            const pz = az + dz * tProj;
+            if (Math.hypot(tx - px, tz - pz) > halfWidth) continue;
+            const curB = biomes[idx];
+            if (curB === BIOME.CONCRETE) continue;
+            biomes[idx] = BIOME.ASPHALT;
+            const targetH =
+              roadHeight !== null
+                ? curB === BIOME.WATER || curB === BIOME.SEEP
+                  ? Math.max(roadHeight, 0.2)
+                  : roadHeight
+                : curB === BIOME.WATER || curB === BIOME.SEEP || curB === BIOME.CLIFF
+                  ? Math.max(0.18, ha + (hb - ha) * tProj)
+                  : Math.max(0.08, ha + (hb - ha) * tProj);
+            heights[idx] = targetH;
+            walkGrid[idx] = 1;
+            buildGrid[idx] = 1;
+          }
         }
       }
     }
+
+    return linkCrossings;
+  };
+
+  // 1. Inter-settlement MST + detour-ratio arterial loop links
+  const plannedEdges = planDistrictRoadEdges(hubNodes);
+  for (let p = 0; p < plannedEdges.length; p++) {
+    const edge = plannedEdges[p];
+    const a = hubPlaces[edge.fromIdx];
+    const b = hubPlaces[edge.toIdx];
+    const pathMode: PathMode = edge.cls === 'arterial' ? 'arterial' : 'highway';
+    const rawPath = findCoarsePath(a.tx, a.tz, b.tx, b.tz, pathMode);
+    if (!rawPath || rawPath.length < 2) continue;
+    const pts = simplifyPolyline(rawPath);
+    highwayPolylines.push(pts);
+    const linkCrossings = inspectAndPaintRoad(pts, {
+      allowBridges: true,
+      allowTunnels: true,
+      paintAsphalt: true,
+      halfWidth: edge.cls === 'arterial' ? 1.25 : 1.45,
+    });
     addLink(worldGraph, edge.cls, a.id, b.id, pts, linkCrossings, 'intact');
   }
 
-  const edgePortals = detectMapEdgePortals(biomes, walkGrid, gridSize);
-  registerPortalsInGraph(edgePortals);
+  // 2. Map-edge portals: preserve valid pre-painted edge portals and route 2..4 perimeter portals
+  const edgePad = 5;
+  const portalLabels = ['SECTOR 01 EXPRESSWAY', 'SECTOR 05 FREIGHTWAY', 'OUTER BELTWAY NORTH', 'MEGAPLEX ARTERIAL'];
+  const existingPortals = detectMapEdgePortals(biomes, walkGrid, gridSize).slice(0, 4);
+  const edgePortals: MapEdgePortal[] = [];
+  const portalOwnerIds = new Set<number>();
+
+  for (let i = 0; i < existingPortals.length; i++) {
+    const ep = existingPortals[i];
+    if (isInsideSpawnBuildZone(ep.tx, ep.tz, spawns)) continue;
+    const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
+    edgePortals.push(ep);
+    if (hubPlaces.length > 0) {
+      let nearest = hubPlaces[0];
+      let bestD = Infinity;
+      for (let hi = 0; hi < hubPlaces.length; hi++) {
+        const d = Math.hypot(hubPlaces[hi].tx - ep.tx, hubPlaces[hi].tz - ep.tz);
+        if (d < bestD) {
+          bestD = d;
+          nearest = hubPlaces[hi];
+        }
+      }
+      portalOwnerIds.add(nearest.id);
+      let hasNearbyLink = false;
+      for (let li = 0; li < worldGraph.links.length; li++) {
+        if (distanceToPath(ep.tx, ep.tz, worldGraph.links[li].path) <= 6) {
+          hasNearbyLink = true;
+          break;
+        }
+      }
+      if (!hasNearbyLink) {
+        const rawP = findCoarsePath(nearest.tx, nearest.tz, ep.tx, ep.tz, 'portal');
+        const pPts =
+          rawP && rawP.length >= 2
+            ? simplifyPolyline(rawP)
+            : [[nearest.tx, nearest.tz] as [number, number], [ep.tx, ep.tz] as [number, number]];
+        addLink(worldGraph, 'highway', nearest.id, portalPlace.id, pPts, [], 'intact');
+      }
+    }
+  }
+
+  const targetPortalCount = Math.min(4, Math.max(2, hubPlaces.length >= 4 ? 4 : 3));
+  if (edgePortals.length < targetPortalCount && hubPlaces.length > 0) {
+    type EdgeSide = 'N' | 'S' | 'W' | 'E';
+    interface PortalCandidate {
+      tx: number;
+      tz: number;
+      yaw: number;
+      side: EdgeSide;
+      inDx: number;
+      inDz: number;
+      tileIdx: number;
+      dryScore: number;
+      hub: Place;
+      hubDist: number;
+    }
+
+    const sideUsed = new Set<EdgeSide>();
+    for (let i = 0; i < edgePortals.length; i++) {
+      const ep = edgePortals[i];
+      if (ep.tz <= edgePad + 1) sideUsed.add('N');
+      else if (ep.tz >= gridSize - 1 - edgePad - 1) sideUsed.add('S');
+      else if (ep.tx <= edgePad + 1) sideUsed.add('W');
+      else if (ep.tx >= gridSize - 1 - edgePad - 1) sideUsed.add('E');
+    }
+
+    const candidates: PortalCandidate[] = [];
+    const edgeSpecs: ReadonlyArray<{ side: EdgeSide; yaw: number; inDx: number; inDz: number }> = [
+      { side: 'N', yaw: 0, inDx: 0, inDz: 1 },
+      { side: 'S', yaw: Math.PI, inDx: 0, inDz: -1 },
+      { side: 'W', yaw: Math.PI * 0.5, inDx: 1, inDz: 0 },
+      { side: 'E', yaw: -Math.PI * 0.5, inDx: -1, inDz: 0 },
+    ];
+
+    for (let es = 0; es < edgeSpecs.length; es++) {
+      const spec = edgeSpecs[es];
+      for (let t = 16; t <= gridSize - 17; t += 4) {
+        const tx = spec.side === 'W' ? edgePad : spec.side === 'E' ? gridSize - 1 - edgePad : t;
+        const tz = spec.side === 'N' ? edgePad : spec.side === 'S' ? gridSize - 1 - edgePad : t;
+        if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
+        let minSpawnD = Infinity;
+        for (let si = 0; si < spawns.length; si++) {
+          const sd = Math.hypot(tx - spawns[si].tx, tz - spawns[si].tz);
+          if (sd < minSpawnD) minSpawnD = sd;
+        }
+        if (minSpawnD < 15) continue;
+
+        let dryTiles = 0;
+        let wetTiles = 0;
+        let asphaltBonus = 0;
+        for (let step = 0; step <= 6; step++) {
+          const sx = clamp(tx + spec.inDx * step, 2, gridSize - 3);
+          const sz = clamp(tz + spec.inDz * step, 2, gridSize - 3);
+          const sb = biomes[sz * gridSize + sx];
+          const sw = walkGrid[sz * gridSize + sx];
+          if (sb === BIOME.ASPHALT && sw === 1) {
+            dryTiles++;
+            asphaltBonus += 12;
+          } else if (sb !== BIOME.WATER && sb !== BIOME.SEEP && sb !== BIOME.CLIFF && sw === 1) {
+            dryTiles++;
+          } else {
+            wetTiles++;
+          }
+        }
+        const centerBias = Math.max(0, 48 - Math.abs(t - gridSize * 0.5));
+        const dryScore = dryTiles * 35 - wetTiles * 55 + asphaltBonus + centerBias;
+
+        let bestHub = hubPlaces[0];
+        let bestHubDist = Infinity;
+        for (let hi = 0; hi < hubPlaces.length; hi++) {
+          const hp = hubPlaces[hi];
+          const d = Math.hypot(hp.tx - tx, hp.tz - tz);
+          const ownerPenalty = portalOwnerIds.has(hp.id) ? 18 : 0;
+          if (d + ownerPenalty < bestHubDist) {
+            bestHubDist = d + ownerPenalty;
+            bestHub = hp;
+          }
+        }
+
+        candidates.push({
+          tx,
+          tz,
+          yaw: spec.yaw,
+          side: spec.side,
+          inDx: spec.inDx,
+          inDz: spec.inDz,
+          tileIdx: tz * gridSize + tx,
+          dryScore,
+          hub: bestHub,
+          hubDist: Math.hypot(bestHub.tx - tx, bestHub.tz - tz),
+        });
+      }
+    }
+
+    // Sort deterministically by tile index before scoring
+    candidates.sort((a, b) => a.tileIdx - b.tileIdx);
+
+    const maxPortalAttempts = 12;
+    let attempts = 0;
+    while (edgePortals.length < targetPortalCount && attempts < maxPortalAttempts) {
+      attempts++;
+      const minPortalSpacing = edgePortals.length < 2 && attempts > 6 ? 20 : 32;
+      let bestCand: PortalCandidate | null = null;
+      let bestTotalScore = -Infinity;
+
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i];
+        let tooClose = false;
+        for (let pi = 0; pi < edgePortals.length; pi++) {
+          if (Math.hypot(c.tx - edgePortals[pi].tx, c.tz - edgePortals[pi].tz) < minPortalSpacing) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+        // On first pass per target, strongly prefer unused map sides
+        const sideBonus = !sideUsed.has(c.side) ? 260 : 0;
+        const distPenalty = c.hubDist * 1.6;
+        const jitter = routerRng.range(-1.5, 1.5);
+        const total = c.dryScore + sideBonus - distPenalty + jitter;
+        if (total > bestTotalScore) {
+          bestTotalScore = total;
+          bestCand = c;
+        }
+      }
+
+      if (!bestCand) break;
+      sideUsed.add(bestCand.side);
+      portalOwnerIds.add(bestCand.hub.id);
+
+      const rawPortalPath = findCoarsePath(bestCand.hub.tx, bestCand.hub.tz, bestCand.tx, bestCand.tz, 'portal');
+      const portalPts =
+        rawPortalPath && rawPortalPath.length >= 2
+          ? simplifyPolyline(rawPortalPath)
+          : [[bestCand.hub.tx, bestCand.hub.tz] as [number, number], [bestCand.tx, bestCand.tz] as [number, number]];
+      highwayPolylines.push(portalPts);
+
+      const portalCrossings = inspectAndPaintRoad(portalPts, {
+        allowBridges: false,
+        allowTunnels: true,
+        paintAsphalt: true,
+        halfWidth: 1.45,
+      });
+
+      // Ensure a dry walkable asphalt landing right at the edge portal so vignette mount + pruning stay solid
+      const portalLandH = Math.max(roadHeight ?? 0.16, 0.16);
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const ptx = clamp(bestCand.tx + dx, 2, gridSize - 3);
+          const ptz = clamp(bestCand.tz + dz, 2, gridSize - 3);
+          if (isInsideSpawnBuildZone(ptx, ptz, spawns)) continue;
+          const pIdx = ptz * gridSize + ptx;
+          biomes[pIdx] = BIOME.ASPHALT;
+          heights[pIdx] = Math.max(heights[pIdx], portalLandH);
+          walkGrid[pIdx] = 1;
+          buildGrid[pIdx] = 1;
+        }
+      }
+
+      const label = portalLabels[edgePortals.length % portalLabels.length];
+      const ep: MapEdgePortal = {
+        id: `edge_portal_${edgePortals.length}`,
+        tx: bestCand.tx,
+        tz: bestCand.tz,
+        x: (bestCand.tx + 0.5) * TILE_SIZE,
+        z: (bestCand.tz + 0.5) * TILE_SIZE,
+        yaw: bestCand.yaw,
+        label,
+      };
+      edgePortals.push(ep);
+      const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label);
+      addLink(worldGraph, 'highway', bestCand.hub.id, portalPlace.id, portalPts, portalCrossings, 'intact');
+    }
+  }
+
+  // 3. Register resource places (salvage relays + seep clusters) and route non-paving 'track' links (Decision 4)
+  if (hubPlaces.length > 0) {
+    const resourceSpecs: Array<{ tx: number; tz: number; name: string }> = [];
+    for (let i = 0; i < salvageNodes.length; i++) {
+      resourceSpecs.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz, name: `Salvage Relay ${i + 1}` });
+    }
+    for (let i = 0; i < seepNodes.length; i++) {
+      const isVoltaic = (seepNodes[i].variant ?? 0) >= 2;
+      resourceSpecs.push({
+        tx: seepNodes[i].tx,
+        tz: seepNodes[i].tz,
+        name: isVoltaic ? `Starfire Cluster ${i + 1}` : `Vitrix Vein ${i + 1}`,
+      });
+    }
+
+    for (let i = 0; i < resourceSpecs.length; i++) {
+      const rs = resourceSpecs[i];
+      const resPlace = addPlace(worldGraph, 'resource', rs.tx, rs.tz, rs.name);
+      let nearestHub = hubPlaces[0];
+      let bestD = Infinity;
+      for (let hi = 0; hi < hubPlaces.length; hi++) {
+        const d = Math.hypot(hubPlaces[hi].tx - rs.tx, hubPlaces[hi].tz - rs.tz);
+        if (d < bestD) {
+          bestD = d;
+          nearestHub = hubPlaces[hi];
+        }
+      }
+      const rawTrack = findCoarsePath(nearestHub.tx, nearestHub.tz, resPlace.tx, resPlace.tz, 'track');
+      const trackPts =
+        rawTrack && rawTrack.length >= 2
+          ? simplifyPolyline(rawTrack)
+          : [[nearestHub.tx, nearestHub.tz] as [number, number], [resPlace.tx, resPlace.tz] as [number, number]];
+      const trackCrossings = inspectAndPaintRoad(trackPts, {
+        allowBridges: false,
+        allowTunnels: false,
+        paintAsphalt: false,
+      });
+      addLink(worldGraph, 'track', nearestHub.id, resPlace.id, trackPts, trackCrossings, 'intact');
+    }
+  }
 
   return {
     autoBridges,

@@ -16,6 +16,7 @@ import {
   type ScrapFieldSpec,
   type GameMapLike,
 } from './constants.js';
+import { addLink, addPlace, findPlaceNear, type Place } from './worldGraph.js';
 
 export interface ScatterAvoidPoint extends TilePoint {
   r?: number;
@@ -561,5 +562,43 @@ export function populateScrapFields(
   }
 
   map.scrapFields = scrapFields;
+
+  if (map.worldGraph) {
+    const settlementPlaces: Place[] = [];
+    for (let i = 0; i < map.worldGraph.places.length; i++) {
+      const p = map.worldGraph.places[i];
+      if (p.kind === 'base' || p.kind === 'district') settlementPlaces.push(p);
+    }
+    for (let i = 0; i < scrapFields.length; i++) {
+      const sf = scrapFields[i];
+      if (sf.isStarter) continue;
+      if (findPlaceNear(map.worldGraph, 'resource', sf.tx, sf.tz, 6)) continue;
+      const resPlace = addPlace(map.worldGraph, 'resource', sf.tx, sf.tz, `Scrap Yard ${sf.id}`);
+      if (settlementPlaces.length > 0) {
+        let nearest = settlementPlaces[0];
+        let bestD = Infinity;
+        for (let hi = 0; hi < settlementPlaces.length; hi++) {
+          const d = Math.hypot(settlementPlaces[hi].tx - sf.tx, settlementPlaces[hi].tz - sf.tz);
+          if (d < bestD) {
+            bestD = d;
+            nearest = settlementPlaces[hi];
+          }
+        }
+        addLink(
+          map.worldGraph,
+          'track',
+          nearest.id,
+          resPlace.id,
+          [
+            [nearest.tx, nearest.tz],
+            [resPlace.tx, resPlace.tz],
+          ],
+          [],
+          'intact'
+        );
+      }
+    }
+  }
+
   return scrapFields;
 }

@@ -1395,3 +1395,59 @@ test('worldGraph.ts remains pure plain-data and every map builds worldGraph with
     assert.ok(checked > 0, `${map.id}: expected sampled asphalt tiles`);
   }
 });
+
+test('worldGraph adds resource places with non-paving tracks, 2-4 edge portals, and detour-based settlement loops (#39)', () => {
+  const sampleMaps = [
+    ...MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => generateMap(m.id)),
+    generateProceduralMap({ players: 2, theme: 'megacity', waterLevel: 'rivers', seed: 1001 }),
+    generateProceduralMap({ players: 3, theme: 'acid_marsh', waterLevel: 'islands', seed: 2003 }),
+    generateProceduralMap({ players: 4, theme: 'voltaic_caldera', waterLevel: 'rivers', seed: 3004 }),
+    generateProceduralMap({ players: 6, theme: 'wasteland', waterLevel: 'dry', seed: 4002 }),
+  ];
+
+  for (const map of sampleMaps) {
+    const { worldGraph } = map;
+    const portals = worldGraph.places.filter((p) => p.kind === 'portal');
+    const resources = worldGraph.places.filter((p) => p.kind === 'resource');
+    const settlements = worldGraph.places.filter((p) => p.kind === 'base' || p.kind === 'district');
+
+    assert.ok(
+      portals.length >= 2 && portals.length <= 4,
+      `${map.id}: expected 2-4 portal places in worldGraph, got ${portals.length}`
+    );
+    assert.equal(
+      portals.length,
+      (map.edgePortals || []).length,
+      `${map.id}: edgePortals must match worldGraph portals`
+    );
+
+    for (const portal of portals) {
+      const idx = portal.tz * MAP_SIZE + portal.tx;
+      assert.equal(map.biomes[idx], BIOME.ASPHALT, `${map.id}: portal (${portal.tx},${portal.tz}) must be asphalt`);
+      assert.equal(map.walkGrid[idx], 1, `${map.id}: portal (${portal.tx},${portal.tz}) must be walkable`);
+      const hasPortalLink = worldGraph.links.some(
+        (l) => (l.from === portal.id || l.to === portal.id) && (l.cls === 'highway' || l.cls === 'arterial')
+      );
+      assert.ok(hasPortalLink, `${map.id}: portal ${portal.name} must have a highway/arterial link`);
+    }
+
+    assert.ok(
+      resources.length >= map.salvageNodes.length + map.seepNodes.length,
+      `${map.id}: expected resource places for salvage/seep/scrap hubs`
+    );
+    const trackLinks = worldGraph.links.filter((l) => l.cls === 'track');
+    assert.equal(trackLinks.length, resources.length, `${map.id}: every resource place should have a track link`);
+
+    if (settlements.length >= 3) {
+      const settlementIds = new Set(settlements.map((s) => s.id));
+      const settlementLinks = worldGraph.links.filter(
+        (l) => (l.cls === 'highway' || l.cls === 'arterial') && settlementIds.has(l.from) && settlementIds.has(l.to)
+      );
+      // A connected spanning tree has N-1 edges; >= N edges confirms at least one loop chord
+      assert.ok(
+        settlementLinks.length >= settlements.length,
+        `${map.id}: expected detour loop chord among ${settlements.length} settlements (links=${settlementLinks.length})`
+      );
+    }
+  }
+});

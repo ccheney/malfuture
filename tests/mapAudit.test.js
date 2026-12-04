@@ -138,6 +138,15 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
       report.totalPropsCount >= 1600 && report.totalPropsCount <= 4800,
       `${preset.id}: prop budget out of range (${report.totalPropsCount})`
     );
+    assert.ok(
+      report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
+      `${preset.id}: expected 2-4 map-edge portals (#39), got ${report.edgePortalsCount}`
+    );
+    assert.equal(
+      report.threePlusSettlementsNoLoop,
+      false,
+      `${preset.id}: expected settlement loop when >=3 settlements (#39)`
+    );
   }
 
   const summary = summarizeReports('presets-21', reports);
@@ -191,6 +200,15 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
     assert.ok(
       Number.isFinite(report.generationMetrics.generationMs) && report.generationMetrics.generationMs >= 0,
       `procedural(${cfg.seed}): expected finite generationMs`
+    );
+    assert.ok(
+      report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
+      `procedural(${cfg.seed}): expected 2-4 map-edge portals (#39), got ${report.edgePortalsCount}`
+    );
+    assert.equal(
+      report.threePlusSettlementsNoLoop,
+      false,
+      `procedural(${cfg.seed}): expected settlement loop when >=3 settlements (#39)`
     );
   }
 

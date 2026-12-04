@@ -261,6 +261,7 @@ export function generateMap(
     salvageNodes,
     starterClusters,
     roadHeight: preserveRoadElevation ? null : 0.12,
+    seed,
   });
   if (highwayPlan.autoBridges.length > 0) {
     expansionHints.autoBridges = highwayPlan.autoBridges;

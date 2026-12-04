@@ -712,6 +712,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     salvageNodes,
     starterClusters,
     roadHeight: waterLevel === 'islands' ? 0.24 : 0.16,
+    seed: mixedSeed,
   });
 
   if (roadTopology === 'orthogonal_grid' || procGridLines.length > 0) {
