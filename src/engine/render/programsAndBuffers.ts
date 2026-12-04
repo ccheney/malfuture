@@ -1080,6 +1080,8 @@ export interface RendererContext {
   snowTrackTex: WebGLTexture | null;
   snowTrackSize: number;
   bakedLightTex: WebGLTexture | null;
+  decalMapTex: WebGLTexture | null;
+  decalAtlasTex: WebGLTexture | null;
   groundLayers: GroundLayersState | null;
   _rootPixels: Uint8Array;
   _fogPixels: Uint8Array;

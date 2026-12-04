@@ -14,10 +14,16 @@ import {
 import { lightingMethods, resolveStaticPropPointLight } from '../src/engine/render/lighting.js';
 import { collectVisibleSignageQuads } from '../src/engine/render/signagePass.js';
 import {
+  DECAL_ATLAS_SIZE,
+  DECAL_HUE_ID,
+  DECAL_ID,
+  DECAL_STAIN_OVERLAY,
   GROUND_LAYER_COMBINED_BUDGET_BYTES,
   GROUND_LAYER_SIZE,
+  bakeGroundDecalMap,
   bakeGroundLightMap,
   createGroundLayersState,
+  getGroundLayerGpuMemoryBytes,
   syncGroundLightFogAndDestruction,
 } from '../src/engine/render/groundLayers.js';
 
@@ -71,6 +77,8 @@ test('terrainCel.frag stays within 16 texture units and UBO shaders declare Comm
   assert.ok(samplerMatches.length <= 16, `Expected <= 16 sampler2D uniforms, found ${samplerMatches.length}`);
   assert.ok(TERRAIN_CEL_FS.includes('uDisableWetCurbSsr'), 'terrainCel.frag must declare uDisableWetCurbSsr');
   assert.ok(TERRAIN_CEL_FS.includes('uBakedLightTex'), 'terrainCel.frag must declare uBakedLightTex');
+  assert.ok(TERRAIN_CEL_FS.includes('uDecalMapTex'), 'terrainCel.frag must declare uDecalMapTex');
+  assert.ok(TERRAIN_CEL_FS.includes('uDecalAtlasTex'), 'terrainCel.frag must declare uDecalAtlasTex');
 
   for (const [key, src] of [
     ['TERRAIN_CEL_VS', shaderExports.TERRAIN_CEL_VS],
@@ -291,4 +299,104 @@ test('Baked light map (#82): 384x384 RGBA8 fog-aware baking and visible-only des
   assert.equal(visibleDestroyRes.updated, true);
   assert.equal(visibleDestroyRes.extinguishedCount, 1);
   assert.deepEqual(sampleRgb(241, 241), [0, 0, 0], 'Destroyed lamp texels must extinguish once visible');
+});
+
+test('Ground decal layer (#83): < 2 MB combined memory, markings, hazard hues, stains, wet pads, track tint & walkGrid purity', () => {
+  const state = createGroundLayersState();
+  assert.equal(state.decalPixels.byteLength, 384 * 384 * 4);
+  assert.equal(state.decalAtlasPixels.byteLength, DECAL_ATLAS_SIZE * DECAL_ATLAS_SIZE * 4);
+  const combinedBytes = getGroundLayerGpuMemoryBytes(state);
+  assert.ok(
+    combinedBytes < GROUND_LAYER_COMBINED_BUDGET_BYTES,
+    `Expected combined ground layer GPU memory < 2 MB, got ${combinedBytes} bytes`
+  );
+  assert.equal(DECAL_ID.ROAD_PAINT_RESERVED_START, 10);
+  assert.equal(DECAL_ID.ROAD_PAINT_RESERVED_END, 15);
+
+  const mapSize = 192;
+  const walkGrid = new Uint8Array(mapSize * mapSize).fill(1);
+  const buildGrid = new Uint8Array(mapSize * mapSize).fill(1);
+  const walkSnap = walkGrid.slice();
+  const buildSnap = buildGrid.slice();
+
+  const map = {
+    size: mapSize,
+    walkGrid,
+    buildGrid,
+    worldGraph: {
+      links: [
+        {
+          cls: 'track',
+          state: 'intact',
+          path: [
+            [15, 15],
+            [22, 15],
+          ],
+        },
+      ],
+    },
+    sceneSites: [
+      { id: 'heli', kitId: 'logistics_helipad_depot', state: 'intact', tx: 40, tz: 40, x: 81, z: 81, yaw: 0 },
+      { id: 'motor', kitId: 'roadside_motor_pool', state: 'intact', tx: 60, tz: 40, x: 121, z: 81, yaw: 0.4 },
+      { id: 'crash', kitId: 'crashed_ship', state: 'ruined', tx: 80, tz: 40, x: 161, z: 81, yaw: 0 },
+    ],
+    geoVents: [{ id: 'gv', tx: 100, tz: 60, x: 201, z: 121 }],
+    cryoLeaks: [{ id: 'cl', tx: 120, tz: 60, x: 241, z: 121 }],
+    streetTransformers: [{ id: 'st', tx: 140, tz: 60, x: 281, z: 121 }],
+    seepNodes: [{ tx: 160, tz: 60, x: 321, z: 121 }],
+  };
+
+  bakeGroundDecalMap(state, map);
+
+  // Must never mutate walkGrid or buildGrid
+  assert.deepEqual(walkGrid, walkSnap, 'bakeGroundDecalMap must not alter walkGrid');
+  assert.deepEqual(buildGrid, buildSnap, 'bakeGroundDecalMap must not alter buildGrid');
+
+  const sampleDecal = (wx, wz) => {
+    const px = Math.floor((wx / (mapSize * 2)) * state.size);
+    const pz = Math.floor((wz / (mapSize * 2)) * state.size);
+    const o = (pz * state.size + px) * 4;
+    const r = state.decalPixels[o];
+    const a = state.decalPixels[o + 3];
+    return {
+      decalId: r & 0x0f,
+      hueId: (r >> 4) & 0x07,
+      stainOverlay: (a >> 5) & 0x03,
+      wetPad: (a & 0x80) !== 0,
+    };
+  };
+
+  // Track link ballast tint
+  const trackD = sampleDecal(36, 31);
+  assert.equal(trackD.decalId, DECAL_ID.TRACK_BALLAST);
+  assert.equal(trackD.hueId, DECAL_HUE_ID.TRACK);
+
+  // Helipad H + oil stain + wet apron hook
+  const heliD = sampleDecal(81, 81);
+  assert.equal(heliD.decalId, DECAL_ID.HELIPAD_H);
+  assert.equal(heliD.stainOverlay, DECAL_STAIN_OVERLAY.OIL);
+  assert.equal(heliD.wetPad, true);
+
+  // Parking bay markings
+  const motorD = sampleDecal(121, 81);
+  assert.equal(motorD.decalId, DECAL_ID.PARKING_BAY);
+
+  // Crashed ship scorch stain
+  const crashD = sampleDecal(161, 81);
+  assert.equal(crashD.stainOverlay, DECAL_STAIN_OVERLAY.SCORCH);
+
+  // Hazard #80 chevron rings in hazard family hues
+  assert.equal(sampleDecal(201, 121).decalId, DECAL_ID.HAZARD_CHEVRON_RING);
+  assert.equal(sampleDecal(201, 121).hueId, DECAL_HUE_ID.HEAT);
+  assert.equal(sampleDecal(241, 121).decalId, DECAL_ID.HAZARD_CHEVRON_RING);
+  assert.equal(sampleDecal(241, 121).hueId, DECAL_HUE_ID.CRYO);
+  assert.equal(sampleDecal(281, 121).decalId, DECAL_ID.HAZARD_CHEVRON_RING);
+  assert.equal(sampleDecal(281, 121).hueId, DECAL_HUE_ID.EMP);
+
+  // Acid outfall stain fading outward
+  const acidCenter = sampleDecal(321, 121);
+  const acidOuter = sampleDecal(328, 121);
+  assert.equal(acidCenter.decalId, DECAL_ID.ACID_STAIN);
+  assert.equal(acidCenter.hueId, DECAL_HUE_ID.ACID);
+  assert.equal(acidOuter.stainOverlay, DECAL_STAIN_OVERLAY.ACID);
 });

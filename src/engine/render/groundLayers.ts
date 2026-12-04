@@ -21,7 +21,43 @@ import {
 import { resolveStaticPropPointLight } from './lighting.js';
 
 export const GROUND_LAYER_SIZE = 384;
+export const DECAL_ATLAS_SIZE = 256;
 export const GROUND_LAYER_COMBINED_BUDGET_BYTES = 2 * 1024 * 1024;
+
+export const DECAL_ID = {
+  NONE: 0,
+  PARKING_BAY: 1,
+  HELIPAD_H: 2,
+  HAZARD_CHEVRON_RING: 3,
+  SCORCH_MARK: 4,
+  OIL_STAIN: 5,
+  ACID_STAIN: 6,
+  TRACK_BALLAST: 7,
+  QUARANTINE_STRIPES: 8,
+  DEPOT_BAYS: 9,
+  ROAD_PAINT_RESERVED_START: 10,
+  ROAD_PAINT_RESERVED_END: 15,
+} as const;
+
+export const DECAL_HUE_ID = {
+  DEFAULT: 0,
+  ACID: 1,
+  CRYO: 2,
+  HEAT: 3,
+  EMP: 4,
+  AMBER: 5,
+  CYAN: 6,
+  TRACK: 7,
+} as const;
+
+export const DECAL_STAIN_OVERLAY = {
+  NONE: 0,
+  OIL: 1,
+  SCORCH: 2,
+  ACID: 3,
+} as const;
+
+export const DECAL_RADIUS_TABLE = [3.5, 5.2, 7.4, 10.5] as const;
 
 const ACCUM_SCALE = 2048;
 const TONE_EXPOSURE = 1.45;
@@ -54,10 +90,13 @@ export interface BakedLightEntry {
 
 export interface GroundLayersState {
   size: number;
+  atlasSize: number;
   mapTiles: number;
   worldSize: number;
   lightAccum: Uint16Array;
   lightPixels: Uint8Array;
+  decalPixels: Uint8Array;
+  decalAtlasPixels: Uint8Array;
   lights: BakedLightEntry[];
   lastFogVersion: number;
   lastFogRef: unknown;
@@ -279,20 +318,236 @@ function resolveEmitterColor(ae: Record<string, unknown>): [number, number, numb
 }
 
 /**
- * Allocate CPU backing state for the 384x384 map-space ground layers.
+ * Generate a compact 256x256 RGBA8 procedural decal atlas (4x4 grid of 64x64 tiles):
+ *   R: primary marking / stain mask
+ *   G: crisp ink edge / secondary detail mask
+ *   B: sheen / wear modulation
+ *   A: overall decal opacity
+ * Tiles 10..15 are reserved cleanly for #95 road paint.
  */
-export function createGroundLayersState(size = GROUND_LAYER_SIZE): GroundLayersState {
+export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Array {
+  const data = new Uint8Array(atlasSize * atlasSize * 4);
+  const tilePx = Math.floor(atlasSize / 4);
+
+  const smoothstep = (edge0: number, edge1: number, x: number): number => {
+    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  const hash2 = (x: number, y: number): number => {
+    const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+    return s - Math.floor(s);
+  };
+
+  const vnoise = (x: number, y: number): number => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy);
+    const b = hash2(ix + 1, iy);
+    const c = hash2(ix, iy + 1);
+    const d = hash2(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+
+  const setTilePixel = (
+    tileId: number,
+    lx: number,
+    ly: number,
+    paint: number,
+    ink: number,
+    sheen: number,
+    alpha: number
+  ): void => {
+    const col = tileId % 4;
+    const row = Math.floor(tileId / 4);
+    const gx = col * tilePx + lx;
+    const gy = row * tilePx + ly;
+    const o = (gy * atlasSize + gx) * 4;
+    data[o] = clamp(Math.round(paint * 255), 0, 255);
+    data[o + 1] = clamp(Math.round(ink * 255), 0, 255);
+    data[o + 2] = clamp(Math.round(sheen * 255), 0, 255);
+    data[o + 3] = clamp(Math.round(alpha * 255), 0, 255);
+  };
+
+  for (let ly = 0; ly < tilePx; ly++) {
+    for (let lx = 0; lx < tilePx; lx++) {
+      const u = (lx + 0.5) / tilePx;
+      const v = (ly + 0.5) / tilePx;
+      const cx = u - 0.5;
+      const cy = v - 0.5;
+      const r = Math.hypot(cx, cy) * 2.0; // 0 at center, 1 at edge
+      const ang = Math.atan2(cy, cx);
+
+      // 1. PARKING_BAY: parallel stalls & wheel stops
+      {
+        const inBox = u > 0.14 && u < 0.86 && v > 0.16 && v < 0.84;
+        let line = 0;
+        if (inBox) {
+          const stall = Math.abs(((((u - 0.14) / 0.72) * 3.0) % 1.0) - 0.5) * 2.0;
+          const stallLine = 1.0 - smoothstep(0.84, 0.94, stall);
+          const topBar = 1.0 - smoothstep(0.02, 0.05, Math.abs(v - 0.2));
+          const botBar = 1.0 - smoothstep(0.02, 0.05, Math.abs(v - 0.8));
+          const midTick = Math.abs(v - 0.5) < 0.04 ? (1.0 - smoothstep(0.84, 0.94, stall)) * 0.5 : 0;
+          line = Math.max(stallLine * (v > 0.18 && v < 0.82 ? 1 : 0), Math.max(topBar, botBar), midTick);
+        }
+        const wear = 0.78 + 0.22 * vnoise(u * 14, v * 14);
+        setTilePixel(DECAL_ID.PARKING_BAY, lx, ly, line * wear, line * 0.35, 0.2, line * 0.88);
+      }
+
+      // 2. HELIPAD_H: dashed outer circle, corner brackets, crisp 'H'
+      {
+        const ringBand = 1.0 - smoothstep(0.035, 0.075, Math.abs(r - 0.78));
+        const dashMask = Math.sin(ang * 12.0) > -0.2 ? 1.0 : 0.25;
+        const outerRing = ringBand * dashMask;
+        const innerRing = (1.0 - smoothstep(0.018, 0.045, Math.abs(r - 0.62))) * 0.75;
+        const hLeft = Math.abs(cx + 0.13) < 0.045 && Math.abs(cy) < 0.2 ? 1.0 : 0.0;
+        const hRight = Math.abs(cx - 0.13) < 0.045 && Math.abs(cy) < 0.2 ? 1.0 : 0.0;
+        const hBar = Math.abs(cy) < 0.045 && Math.abs(cx) < 0.14 ? 1.0 : 0.0;
+        const hGlyph = Math.max(hLeft, Math.max(hRight, hBar));
+        const paint = Math.max(outerRing, Math.max(innerRing, hGlyph));
+        const inkRing = 1.0 - smoothstep(0.02, 0.05, Math.abs(r - 0.85));
+        setTilePixel(DECAL_ID.HELIPAD_H, lx, ly, paint, inkRing * 0.55, 0.35, Math.max(paint * 0.94, inkRing * 0.45));
+      }
+
+      // 3. HAZARD_CHEVRON_RING: crisp radial warning chevron perimeter ring
+      {
+        const inRing = smoothstep(0.56, 0.61, r) * (1.0 - smoothstep(0.84, 0.89, r));
+        const stripe = Math.abs((((((ang / (Math.PI * 2)) * 16.0 + r * 3.0) % 1.0) + 1.0) % 1.0) - 0.5) * 2.0;
+        const chevron = smoothstep(0.42, 0.54, stripe) * inRing;
+        const border =
+          1.0 - smoothstep(0.02, 0.045, Math.abs(r - 0.57)) + (1.0 - smoothstep(0.02, 0.045, Math.abs(r - 0.87)));
+        const inkMask = clamp(border * 0.8 + (inRing - chevron) * 0.55, 0, 1);
+        const alpha = clamp(Math.max(chevron, border * 0.85), 0, 1);
+        setTilePixel(DECAL_ID.HAZARD_CHEVRON_RING, lx, ly, chevron, inkMask, 0.65, alpha);
+      }
+
+      // 4. SCORCH_MARK: charred soot radial splatter + rays
+      {
+        const n1 = vnoise(u * 9 + 3.1, v * 9 + 1.7);
+        const spoke = 0.5 + 0.5 * Math.cos(ang * 7.0 + n1 * 3.5);
+        const radial = (1.0 - smoothstep(0.18, 0.94, r + (n1 - 0.5) * 0.24)) * (0.65 + 0.35 * spoke);
+        setTilePixel(DECAL_ID.SCORCH_MARK, lx, ly, radial, radial * 0.6, 0.1, clamp(radial * 0.86, 0, 0.88));
+      }
+
+      // 5. OIL_STAIN: organic dark slick with iridescent sheen
+      {
+        const n1 = vnoise(u * 7 + 11.2, v * 7 + 5.4);
+        const n2 = vnoise(u * 15 + 2.3, v * 15 + 8.9);
+        const blob = 1.0 - smoothstep(0.28, 0.86, r + (n1 - 0.5) * 0.38 + (n2 - 0.5) * 0.16);
+        const iridescence = smoothstep(0.35, 0.8, n2) * blob;
+        setTilePixel(DECAL_ID.OIL_STAIN, lx, ly, blob, blob * 0.4, iridescence, clamp(blob * 0.78, 0, 0.8));
+      }
+
+      // 6. ACID_STAIN: chemical etching fading smoothly outward from outfall
+      {
+        const n1 = vnoise(u * 10 + 4.4, v * 10 + 9.1);
+        const n2 = vnoise(u * 20 + 1.1, v * 20 + 6.7);
+        const radialFade = 1.0 - smoothstep(0.08, 0.96, r + (n1 - 0.5) * 0.28);
+        const pool = radialFade * (0.62 + 0.38 * smoothstep(0.3, 0.75, n2));
+        setTilePixel(
+          DECAL_ID.ACID_STAIN,
+          lx,
+          ly,
+          pool,
+          radialFade * 0.25,
+          smoothstep(0.5, 0.85, n2),
+          clamp(pool * 0.82, 0, 0.85)
+        );
+      }
+
+      // 7. TRACK_BALLAST: weathered gravel & rail ties
+      {
+        const n1 = vnoise(u * 22, v * 22);
+        const tiePhase = Math.abs(((u * 6.0) % 1.0) - 0.5) * 2.0;
+        const tie = (1.0 - smoothstep(0.32, 0.45, tiePhase)) * (Math.abs(cy) < 0.34 ? 1 : 0);
+        const rail = (1.0 - smoothstep(0.025, 0.055, Math.abs(Math.abs(cy) - 0.2))) * 0.85;
+        const bed = (1.0 - smoothstep(0.28, 0.48, Math.abs(cy))) * (0.45 + 0.35 * n1);
+        setTilePixel(
+          DECAL_ID.TRACK_BALLAST,
+          lx,
+          ly,
+          Math.max(bed * 0.55, tie * 0.75),
+          Math.max(rail, tie * 0.45),
+          rail * 0.7,
+          clamp(Math.max(bed, Math.max(tie, rail)), 0, 0.88)
+        );
+      }
+
+      // 8. QUARANTINE_STRIPES: diagonal apron stripes + frame
+      {
+        const inFrame = Math.abs(cx) < 0.42 && Math.abs(cy) < 0.42;
+        const edgeDist = Math.max(Math.abs(cx), Math.abs(cy));
+        const border = (1.0 - smoothstep(0.02, 0.05, Math.abs(edgeDist - 0.4))) * (edgeDist < 0.44 ? 1 : 0);
+        const diag = Math.abs((((u + v) * 5.0) % 1.0) - 0.5) * 2.0;
+        const stripe = inFrame ? smoothstep(0.45, 0.55, diag) * 0.85 : 0.0;
+        const paint = Math.max(stripe, border);
+        setTilePixel(DECAL_ID.QUARANTINE_STRIPES, lx, ly, paint, border * 0.6, 0.3, paint * 0.86);
+      }
+
+      // 9. DEPOT_BAYS: cargo bay corner brackets & lane ticks
+      {
+        const ax = Math.abs(cx);
+        const ay = Math.abs(cy);
+        const onOuter = Math.max(ax, ay) > 0.32 && Math.max(ax, ay) < 0.41;
+        const corner = onOuter && (ax > 0.22 || ay > 0.22) && !(ax > 0.22 && ay > 0.22 && ax < 0.34 && ay < 0.34);
+        const bracket = corner && ax > 0.24 && ay > 0.24 ? 1.0 : 0.0;
+        const centerCross =
+          (Math.abs(cx) < 0.025 && Math.abs(cy) < 0.14) || (Math.abs(cy) < 0.025 && Math.abs(cx) < 0.14) ? 0.7 : 0.0;
+        const paint = Math.max(bracket, centerCross);
+        setTilePixel(DECAL_ID.DEPOT_BAYS, lx, ly, paint, paint * 0.35, 0.25, paint * 0.85);
+      }
+    }
+  }
+
+  return data;
+}
+
+export function packDecalTexel(
+  decalId: number,
+  hueId: number,
+  yawRad: number,
+  radiusCode: number,
+  dxFromCenter: number,
+  dzFromCenter: number,
+  stainOverlay: number,
+  wetPad: boolean
+): [number, number, number, number] {
+  const yawCode = (((Math.round((yawRad / (Math.PI * 2)) * 16) % 16) + 16) % 16) & 0x0f;
+  const rByte = (decalId & 0x0f) | ((hueId & 0x07) << 4) | ((yawCode >> 3) << 7);
+  const gByte = clamp(Math.round(((dxFromCenter / 16.0) * 0.5 + 0.5) * 255), 0, 255);
+  const bByte = clamp(Math.round(((dzFromCenter / 16.0) * 0.5 + 0.5) * 255), 0, 255);
+  const aByte = (yawCode & 0x07) | ((radiusCode & 0x03) << 3) | ((stainOverlay & 0x03) << 5) | (wetPad ? 0x80 : 0);
+  return [rByte, gByte, bByte, aByte];
+}
+
+export function getGroundLayerGpuMemoryBytes(state: GroundLayersState): number {
+  return state.lightPixels.byteLength + state.decalPixels.byteLength + state.decalAtlasPixels.byteLength;
+}
+
+/**
+ * Allocate CPU backing state for the 384x384 map-space ground layers and 256x256 decal atlas.
+ */
+export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DECAL_ATLAS_SIZE): GroundLayersState {
   const texelCount = size * size;
   const lightPixels = new Uint8Array(texelCount * 4);
   for (let i = 0; i < texelCount; i++) {
     lightPixels[i * 4 + 3] = 255;
   }
+  const decalPixels = new Uint8Array(texelCount * 4);
+  const decalAtlasPixels = buildProceduralDecalAtlas(atlasSize);
   return {
     size,
+    atlasSize,
     mapTiles: MAP_SIZE,
     worldSize: MAP_SIZE * TILE_SIZE,
     lightAccum: new Uint16Array(texelCount * 3),
     lightPixels,
+    decalPixels,
+    decalAtlasPixels,
     lights: [],
     lastFogVersion: -1,
     lastFogRef: null,
@@ -891,4 +1146,344 @@ export function syncGroundLightFogAndDestruction(
     extinguishedCount,
     dirtyRect,
   };
+}
+
+function chooseDecalRadiusCode(radiusWorld: number): number {
+  if (radiusWorld <= 4.35) return 0; // 3.5u
+  if (radiusWorld <= 6.3) return 1; // 5.2u
+  if (radiusWorld <= 8.95) return 2; // 7.4u
+  return 3; // 10.5u
+}
+
+function hazardKindToHueId(kind: string | undefined): number {
+  switch (kind) {
+    case 'acid':
+      return DECAL_HUE_ID.ACID;
+    case 'cryo':
+      return DECAL_HUE_ID.CRYO;
+    case 'heat':
+      return DECAL_HUE_ID.HEAT;
+    case 'emp':
+      return DECAL_HUE_ID.EMP;
+    default:
+      return DECAL_HUE_ID.AMBER;
+  }
+}
+
+function stampGroundDecal(
+  decalPixels: Uint8Array,
+  texSize: number,
+  worldSize: number,
+  wx: number,
+  wz: number,
+  radiusCode: number,
+  decalId: number,
+  hueId: number,
+  yawRad: number,
+  stainOverlay: number,
+  wetPad: boolean,
+  onlyIfEmpty = false
+): void {
+  if (!Number.isFinite(wx) || !Number.isFinite(wz)) return;
+  const radiusWorld = DECAL_RADIUS_TABLE[clamp(radiusCode, 0, 3)];
+  const scale = texSize / Math.max(1, worldSize);
+  const invScale = worldSize / texSize;
+
+  const x0 = clamp(Math.floor((wx - radiusWorld) * scale), 0, texSize - 1);
+  const x1 = clamp(Math.ceil((wx + radiusWorld) * scale), 0, texSize - 1);
+  const z0 = clamp(Math.floor((wz - radiusWorld) * scale), 0, texSize - 1);
+  const z1 = clamp(Math.ceil((wz + radiusWorld) * scale), 0, texSize - 1);
+  const rSq = radiusWorld * radiusWorld;
+
+  for (let pz = z0; pz <= z1; pz++) {
+    const texWorldZ = (pz + 0.5) * invScale;
+    const dz = texWorldZ - wz;
+    const rowOff = pz * texSize;
+    for (let px = x0; px <= x1; px++) {
+      const texWorldX = (px + 0.5) * invScale;
+      const dx = texWorldX - wx;
+      if (dx * dx + dz * dz > rSq) continue;
+
+      const o = (rowOff + px) * 4;
+      const prevR = decalPixels[o];
+      const prevA = decalPixels[o + 3];
+      const prevDecalId = prevR & 0x0f;
+      const prevWet = (prevA & 0x80) !== 0;
+      const prevStain = (prevA >> 5) & 0x03;
+
+      if (onlyIfEmpty && prevDecalId !== 0) {
+        if (wetPad && !prevWet) {
+          decalPixels[o + 3] = prevA | 0x80;
+        }
+        continue;
+      }
+
+      const finalWet = wetPad || prevWet;
+      const finalStain = stainOverlay > 0 ? stainOverlay : prevStain;
+      const finalId = decalId > 0 ? decalId : prevDecalId;
+      if (finalId === 0 && !finalWet && finalStain === 0) continue;
+
+      const [rByte, gByte, bByte, aByte] = packDecalTexel(
+        finalId,
+        decalId > 0 ? hueId : (prevR >> 4) & 0x07,
+        decalId > 0 ? yawRad : 0,
+        decalId > 0 ? radiusCode : (prevA >> 3) & 0x03,
+        dx,
+        dz,
+        finalStain,
+        finalWet
+      );
+      decalPixels[o] = rByte;
+      decalPixels[o + 1] = gByte;
+      decalPixels[o + 2] = bByte;
+      decalPixels[o + 3] = aByte;
+    }
+  }
+}
+
+function stampWetPadBox(
+  decalPixels: Uint8Array,
+  texSize: number,
+  worldSize: number,
+  wx: number,
+  wz: number,
+  halfExtentWorld: number
+): void {
+  const scale = texSize / Math.max(1, worldSize);
+  const x0 = clamp(Math.floor((wx - halfExtentWorld) * scale), 0, texSize - 1);
+  const x1 = clamp(Math.ceil((wx + halfExtentWorld) * scale), 0, texSize - 1);
+  const z0 = clamp(Math.floor((wz - halfExtentWorld) * scale), 0, texSize - 1);
+  const z1 = clamp(Math.ceil((wz + halfExtentWorld) * scale), 0, texSize - 1);
+  for (let pz = z0; pz <= z1; pz++) {
+    const rowOff = pz * texSize;
+    for (let px = x0; px <= x1; px++) {
+      const o = (rowOff + px) * 4;
+      decalPixels[o + 3] = decalPixels[o + 3] | 0x80;
+    }
+  }
+}
+
+/**
+ * Bake the 384x384 map-space ground decal layer once per map load (read-only on
+ * walkGrid and buildGrid): parking bays, helipads, hazard warning chevron rings
+ * in hazard family hues, scorch/oil/acid outfall stains, scene pad wet-reflect
+ * hooks, and visible track link tinting.
+ */
+export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike | null | undefined): void {
+  const texSize = state.size;
+  const mapTiles = map?.width || map?.size || MAP_SIZE;
+  const worldSize = Math.max(1, mapTiles * TILE_SIZE);
+
+  state.mapTiles = mapTiles;
+  state.worldSize = worldSize;
+  state.decalPixels.fill(0);
+
+  if (!map) return;
+
+  const extMap = map as ExtendedRenderMap;
+  const pixels = state.decalPixels;
+
+  // 1. Track link ballast/rail tinting (underneath pads & hazard markings)
+  const links = extMap.worldGraph?.links;
+  if (Array.isArray(links)) {
+    for (let i = 0; i < links.length; i++) {
+      const link = links[i];
+      if (!link || link.cls !== 'track' || !Array.isArray(link.path) || link.path.length === 0) continue;
+      for (let p = 0; p < link.path.length; p++) {
+        const pt = link.path[p];
+        if (!pt) continue;
+        const ax = (pt[0] + 0.5) * TILE_SIZE;
+        const az = (pt[1] + 0.5) * TILE_SIZE;
+        const next = link.path[p + 1];
+        if (!next) {
+          stampGroundDecal(
+            pixels,
+            texSize,
+            worldSize,
+            ax,
+            az,
+            0,
+            DECAL_ID.TRACK_BALLAST,
+            DECAL_HUE_ID.TRACK,
+            0,
+            DECAL_STAIN_OVERLAY.NONE,
+            false,
+            true
+          );
+          continue;
+        }
+        const bx = (next[0] + 0.5) * TILE_SIZE;
+        const bz = (next[1] + 0.5) * TILE_SIZE;
+        const yaw = Math.atan2(bx - ax, bz - az);
+        const dist = Math.hypot(bx - ax, bz - az);
+        const steps = Math.max(1, Math.ceil(dist / 3.0));
+        for (let s = 0; s < steps; s++) {
+          const t = s / steps;
+          stampGroundDecal(
+            pixels,
+            texSize,
+            worldSize,
+            ax + (bx - ax) * t,
+            az + (bz - az) * t,
+            0,
+            DECAL_ID.TRACK_BALLAST,
+            DECAL_HUE_ID.TRACK,
+            yaw,
+            DECAL_STAIN_OVERLAY.NONE,
+            false,
+            true
+          );
+        }
+      }
+    }
+  }
+
+  // 2. Acid outfall staining fading outward from seepNodes / seeps
+  const seeps = map.seepNodes || map.seeps || [];
+  for (let i = 0; i < seeps.length; i++) {
+    const s = seeps[i];
+    if (!s) continue;
+    const wx = typeof s.x === 'number' ? s.x : typeof s.tx === 'number' ? (s.tx + 0.5) * TILE_SIZE : undefined;
+    const wz = typeof s.z === 'number' ? s.z : typeof s.tz === 'number' ? (s.tz + 0.5) * TILE_SIZE : undefined;
+    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+    stampGroundDecal(
+      pixels,
+      texSize,
+      worldSize,
+      wx,
+      wz,
+      3,
+      DECAL_ID.ACID_STAIN,
+      DECAL_HUE_ID.ACID,
+      0,
+      DECAL_STAIN_OVERLAY.ACID,
+      false,
+      false
+    );
+  }
+
+  // 3. Scene sites: concrete/asphalt pad wet-reflect hooks, markings & stains
+  const sceneSites = extMap.sceneSites;
+  if (Array.isArray(sceneSites)) {
+    for (let i = 0; i < sceneSites.length; i++) {
+      const site = sceneSites[i];
+      if (!site || !site.kitId) continue;
+      const kit = getSceneKitById(site.kitId);
+      const wx = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
+      const yaw = site.yaw ?? 0;
+
+      const padRadius = kit?.ground?.padRadius ?? 0;
+      const padBiome = kit?.ground?.padBiome ?? 'none';
+      const hasWetApron =
+        (padRadius > 0 && padBiome !== 'none') ||
+        kit?.ground?.markings === 'helipad' ||
+        kit?.ground?.markings === 'depot' ||
+        kit?.ground?.markings === 'lanes';
+
+      if (hasWetApron) {
+        const apronHalf = Math.max(1.5, (padRadius > 0 ? padRadius + 0.5 : 2.0) * TILE_SIZE);
+        stampWetPadBox(pixels, texSize, worldSize, wx, wz, apronHalf);
+      }
+
+      let stainOverlay: number = DECAL_STAIN_OVERLAY.NONE;
+      const stainKind = kit?.ground?.stain;
+      if (stainKind === 'oil') stainOverlay = DECAL_STAIN_OVERLAY.OIL;
+      else if (stainKind === 'scorch') stainOverlay = DECAL_STAIN_OVERLAY.SCORCH;
+      else if (stainKind === 'acid') stainOverlay = DECAL_STAIN_OVERLAY.ACID;
+      else if (site.state === 'ruined' || site.kitId === 'crashed_ship' || site.kitId === 'convoy_wreckage') {
+        stainOverlay = DECAL_STAIN_OVERLAY.SCORCH;
+      }
+
+      let decalId: number = DECAL_ID.NONE;
+      let hueId: number = DECAL_HUE_ID.DEFAULT;
+      let radiusCode = padRadius >= 2 ? 2 : 1;
+
+      const markings = kit?.ground?.markings ?? 'none';
+      if (markings === 'lanes') {
+        decalId = DECAL_ID.PARKING_BAY;
+        hueId = DECAL_HUE_ID.DEFAULT;
+      } else if (markings === 'helipad') {
+        decalId = DECAL_ID.HELIPAD_H;
+        hueId = DECAL_HUE_ID.AMBER;
+      } else if (markings === 'depot') {
+        decalId = DECAL_ID.DEPOT_BAYS;
+        hueId = DECAL_HUE_ID.AMBER;
+      } else if (markings === 'quarantine') {
+        decalId = DECAL_ID.QUARANTINE_STRIPES;
+        hueId = site.hazardKind ? hazardKindToHueId(site.hazardKind) : DECAL_HUE_ID.HEAT;
+      } else if (markings === 'hazard') {
+        decalId = DECAL_ID.HAZARD_CHEVRON_RING;
+        hueId = site.hazardKind ? hazardKindToHueId(site.hazardKind) : DECAL_HUE_ID.AMBER;
+      } else if (site.hazardKind && site.hazardKind !== 'stealth' && site.hazardKind !== 'choke') {
+        decalId = DECAL_ID.HAZARD_CHEVRON_RING;
+        hueId = hazardKindToHueId(site.hazardKind);
+      }
+
+      if (decalId === DECAL_ID.NONE && stainOverlay !== DECAL_STAIN_OVERLAY.NONE) {
+        decalId =
+          stainOverlay === DECAL_STAIN_OVERLAY.OIL
+            ? DECAL_ID.OIL_STAIN
+            : stainOverlay === DECAL_STAIN_OVERLAY.SCORCH
+              ? DECAL_ID.SCORCH_MARK
+              : DECAL_ID.ACID_STAIN;
+        hueId = stainOverlay === DECAL_STAIN_OVERLAY.ACID ? DECAL_HUE_ID.ACID : DECAL_HUE_ID.DEFAULT;
+        radiusCode = 2;
+      }
+
+      if (decalId !== DECAL_ID.NONE || stainOverlay !== DECAL_STAIN_OVERLAY.NONE) {
+        stampGroundDecal(
+          pixels,
+          texSize,
+          worldSize,
+          wx,
+          wz,
+          radiusCode,
+          decalId,
+          hueId,
+          yaw,
+          stainOverlay,
+          hasWetApron,
+          false
+        );
+      }
+    }
+  }
+
+  // 4. Explicit map hazard anchors (always ensure warning chevron rings in exact hazard family hues)
+  const stampHazardRing = (
+    items: Array<Record<string, unknown>> | undefined,
+    hueId: number,
+    stain: number,
+    wetPad: boolean,
+    radiusWorld: number
+  ): void => {
+    if (!Array.isArray(items)) return;
+    const radCode = chooseDecalRadiusCode(radiusWorld);
+    for (let i = 0; i < items.length; i++) {
+      const h = items[i];
+      if (!h) continue;
+      const wx = typeof h.x === 'number' ? h.x : typeof h.tx === 'number' ? (h.tx + 0.5) * TILE_SIZE : undefined;
+      const wz = typeof h.z === 'number' ? h.z : typeof h.tz === 'number' ? (h.tz + 0.5) * TILE_SIZE : undefined;
+      if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+      stampGroundDecal(
+        pixels,
+        texSize,
+        worldSize,
+        wx,
+        wz,
+        radCode,
+        DECAL_ID.HAZARD_CHEVRON_RING,
+        hueId,
+        0,
+        stain,
+        wetPad,
+        false
+      );
+    }
+  };
+
+  stampHazardRing(map.geoVents, DECAL_HUE_ID.HEAT, DECAL_STAIN_OVERLAY.SCORCH, false, 6.2);
+  stampHazardRing(extMap.cryoLeaks, DECAL_HUE_ID.CRYO, DECAL_STAIN_OVERLAY.NONE, true, 5.8);
+  stampHazardRing(extMap.streetTransformers, DECAL_HUE_ID.EMP, DECAL_STAIN_OVERLAY.NONE, true, 5.4);
 }

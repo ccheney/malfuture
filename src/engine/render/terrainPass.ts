@@ -641,6 +641,16 @@ export const terrainPassMethods = {
       gl.bindTexture(gl.TEXTURE_2D, this.bakedLightTex);
       if (tProg._uniforms.uBakedLightTex) gl.uniform1i(tProg._uniforms.uBakedLightTex, 11);
     }
+    if (this.decalMapTex) {
+      gl.activeTexture(gl.TEXTURE12);
+      gl.bindTexture(gl.TEXTURE_2D, this.decalMapTex);
+      if (tProg._uniforms.uDecalMapTex) gl.uniform1i(tProg._uniforms.uDecalMapTex, 12);
+    }
+    if (this.decalAtlasTex) {
+      gl.activeTexture(gl.TEXTURE13);
+      gl.bindTexture(gl.TEXTURE_2D, this.decalAtlasTex);
+      if (tProg._uniforms.uDecalAtlasTex) gl.uniform1i(tProg._uniforms.uDecalAtlasTex, 13);
+    }
 
     gl.bindVertexArray(this.terrainMesh.vao);
     const size = this.mapSize;
