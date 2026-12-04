@@ -20,12 +20,17 @@ import {
   DECAL_STAIN_OVERLAY,
   GROUND_LAYER_COMBINED_BUDGET_BYTES,
   GROUND_LAYER_SIZE,
+  HEIGHT_FIELD_MAX_Y,
+  HEIGHT_FIELD_MIN_Y,
   applyThemeHazeColor,
   bakeGroundDecalMap,
+  bakeGroundHeightField,
   bakeGroundLightMap,
   createGroundLayersState,
+  encodeHeightFieldByte,
   getGroundLayerGpuMemoryBytes,
   resolveBaseThemeHazeRgb,
+  syncGroundHeightFieldBuildings,
   syncGroundLightFogAndDestruction,
 } from '../src/engine/render/groundLayers.js';
 import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../src/game/map/mapThemes.js';
@@ -447,4 +452,74 @@ test('Theme haze and sky look (#88): distinct haze RGB per theme at identical ti
   assert.ok(shaderExports.TERRAIN_CEL_FS.includes('heightFade'), 'terrainCel.frag must fade haze by world height');
   assert.ok(shaderExports.COMPOSITE_FS.includes('uHazeColor'), 'composite.frag must declare uHazeColor');
   assert.ok(shaderExports.COMPOSITE_FS.includes('uCameraHeight'), 'composite.frag must declare uCameraHeight');
+});
+
+test('Height-field RTGI (#113): 384x384 RG8 height encoding, dynamic building sync, < 2 MB budget & shader invariants', () => {
+  const state = createGroundLayersState();
+  assert.equal(state.heightFieldPixels.byteLength, 384 * 384 * 2);
+  const totalBytes = getGroundLayerGpuMemoryBytes(state);
+  assert.ok(
+    totalBytes < GROUND_LAYER_COMBINED_BUDGET_BYTES,
+    `Expected combined ground + height-field GPU memory < 2 MB, got ${totalBytes} bytes`
+  );
+
+  const mapSize = 192;
+  const heights = new Float32Array(mapSize * mapSize).fill(0);
+  // Elevate a plateau at tile (40, 40)
+  heights[40 * mapSize + 40] = 4.0;
+  const map = {
+    size: mapSize,
+    heights,
+    props: [{ type: 'megaTower', x: 101, y: 0, z: 101, scale: 1.0, state: 'intact' }],
+  };
+  const modelLibrary = {
+    props: { megaTower: { bounds: { minX: -2, minY: 0, minZ: -2, maxX: 2, maxY: 12, maxZ: 2 } } },
+    buildings: { power: { bounds: { minX: -2, minY: 0, minZ: -2, maxX: 2, maxY: 5, maxZ: 2 } } },
+  };
+
+  bakeGroundHeightField(state, map, modelLibrary);
+
+  const sampleHF = (wx, wz) => {
+    const px = Math.floor((wx / (mapSize * 2)) * state.size);
+    const pz = Math.floor((wz / (mapSize * 2)) * state.size);
+    const o = (pz * state.size + px) * 2;
+    const decode = (b) => HEIGHT_FIELD_MIN_Y + (b / 255) * (HEIGHT_FIELD_MAX_Y - HEIGHT_FIELD_MIN_Y);
+    return { terrainY: decode(state.heightFieldPixels[o]), topY: decode(state.heightFieldPixels[o + 1]) };
+  };
+
+  const plateau = sampleHF(81, 81);
+  assert.ok(Math.abs(plateau.terrainY - 4.0) < 0.25, `Expected terrain height ~4.0, got ${plateau.terrainY}`);
+  const tower = sampleHF(101, 101);
+  assert.ok(tower.topY > 10.0, `Expected static megaTower top height > 10.0, got ${tower.topY}`);
+
+  // Dynamic building stamps into G channel and clears cleanly when destroyed
+  const sim = {
+    terrainVersion: 1,
+    buildings: [{ id: 1, type: 'power', tx: 60, tz: 60, w: 2, h: 2, hp: 100, buildProgress: 1.0 }],
+  };
+  const updatedAdd = syncGroundHeightFieldBuildings(state, sim, map, modelLibrary);
+  assert.equal(updatedAdd, true);
+  assert.ok(sampleHF(122, 122).topY > 4.0, 'Live building must raise height-field top channel');
+
+  // Idle frame does zero work
+  assert.equal(syncGroundHeightFieldBuildings(state, sim, map, modelLibrary), false);
+
+  // Destroyed building clears top channel back to ground
+  sim.buildings[0].hp = 0;
+  const updatedDel = syncGroundHeightFieldBuildings(state, sim, map, modelLibrary);
+  assert.equal(updatedDel, true);
+  assert.ok(sampleHF(122, 122).topY < 0.5, 'Destroyed building must clear height-field top channel');
+  assert.equal(
+    encodeHeightFieldByte(0),
+    Math.round(((0 - HEIGHT_FIELD_MIN_Y) / (HEIGHT_FIELD_MAX_Y - HEIGHT_FIELD_MIN_Y)) * 255)
+  );
+
+  // Verify rtGi.frag texture budget (<= 16), height-field ray march, off-screen baked light & rtBlur denoiser
+  const { RT_GI_FS, RT_BLUR_FS } = shaderExports;
+  const rtSamplers = RT_GI_FS.match(/uniform\s+sampler2D\s+/g) || [];
+  assert.ok(rtSamplers.length <= 16, `Expected <= 16 samplers in rtGi.frag, found ${rtSamplers.length}`);
+  assert.ok(RT_GI_FS.includes('uHeightFieldTex'), 'rtGi.frag must sample uHeightFieldTex');
+  assert.ok(RT_GI_FS.includes('uBakedLightTex'), 'rtGi.frag must sample uBakedLightTex for off-screen lights');
+  assert.ok(RT_GI_FS.includes('maxSlope'), 'rtGi.frag must track horizon occlusion slope across buildings');
+  assert.ok(RT_BLUR_FS.includes('uNormalDepthIdTex'), 'rtBlur.frag bilateral denoiser must stay intact');
 });

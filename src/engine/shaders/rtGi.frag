@@ -6,7 +6,13 @@ in vec2 vUv;
 uniform sampler2D uColorTex;
 uniform sampler2D uNormalDepthIdTex;
 uniform sampler2D uEmissiveTex;
+uniform sampler2D uBakedLightTex;
+uniform sampler2D uHeightFieldTex;
 uniform vec2 uResolution;
+uniform mat4 uInvViewProj;
+uniform vec3 uCameraPos;
+uniform float uMapWorldSize;
+uniform float uHasHeightField;
 uniform float uTime;
 uniform float uWeatherNight;
 uniform float uWeatherWetness;
@@ -46,40 +52,114 @@ void main() {
   float ign = ignHash(floor(gl_FragCoord.xy));
   float baseAngle = ign * 6.2831853;
 
-  // 8 golden-angle screen-space rays x 5 depth-aware steps -> localized indirect neon bounce GI
+  // Map-space height-field ray-traced GI (6 rays x 5 steps) + local screen-space dynamic bounce (4 rays x 3 steps)
+  // Falls back cleanly to 8x5 screen-space when height-field is unbound.
   vec3 giAccum = vec3(0.0);
   float weightSum = 0.0;
   float radiusPx = mix(52.0, 20.0, smoothstep(0.08, 0.62, centerD));
 
-  vec2 dir = vec2(cos(baseAngle), sin(baseAngle));
-  for (int r = 0; r < 8; r++) {
-    vec2 dirInvRes = dir * invRes;
-    for (int s = 0; s < 5; s++) {
-      float t2 = STEP_T2[s];
-      float distPx = t2 * radiusPx + 4.0;
-      vec2 sUv = vUv + dirInvRes * distPx;
-      if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) continue;
+  if (uHasHeightField > 0.5 && uMapWorldSize > 1.0) {
+    vec4 farClip = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec4 farWorld = uInvViewProj * farClip;
+    vec3 rayDirCam = normalize(farWorld.xyz / max(farWorld.w, 1e-5) - uCameraPos);
+    vec3 worldPos = uCameraPos + rayDirCam * (centerD * 160.0);
+    float originY = worldPos.y + 0.35;
 
-      vec4 sg = texture(uNormalDepthIdTex, sUv);
-      float sDepth = sg.z;
-      float dDelta = sDepth - centerD;
-      // Depth-aware occlusion weighting: reject far background sky/chasm bleed
-      float depthWeight = exp(-abs(dDelta) * 26.0);
-      float elevBias = dDelta < 0.01 ? 1.15 : 0.72;
-      float falloff = STEP_FALLOFF[s];
+    const float HF_STEPS[5] = float[5](2.6, 5.4, 8.8, 12.8, 17.5);
+    const float HF_FALLOFF[5] = float[5](0.92, 0.72, 0.52, 0.35, 0.22);
 
-      vec3 sEmissive = texture(uEmissiveTex, sUv).rgb;
-      vec3 sAlbedo = texture(uColorTex, sUv).rgb;
-      vec3 bounce = sEmissive * 1.10 + sAlbedo * 0.025;
+    vec3 hfAccum = vec3(0.0);
+    float hfWeight = 0.0;
+    vec2 rDirXZ = vec2(cos(baseAngle), sin(baseAngle));
+    for (int r = 0; r < 6; r++) {
+      float maxSlope = -1.0;
+      for (int s = 0; s < 5; s++) {
+        float d = HF_STEPS[s];
+        vec2 sampleMapUv = (worldPos.xz + rDirXZ * d) / uMapWorldSize;
+        if (sampleMapUv.x < 0.002 || sampleMapUv.x > 0.998 || sampleMapUv.y < 0.002 || sampleMapUv.y > 0.998) break;
 
-      float w = depthWeight * elevBias * falloff;
-      giAccum += bounce * w;
-      weightSum += w;
+        vec2 hf = texture(uHeightFieldTex, sampleMapUv).rg;
+        float terrY = mix(-2.0, 22.0, hf.r);
+        float occY = mix(-2.0, 22.0, hf.g);
+        float lightSlope = (terrY + 2.2 - originY) / d;
+        float vis = smoothstep(maxSlope - 0.08, maxSlope + 0.14, lightSlope);
+
+        if (vis > 0.02) {
+          vec3 bakedEmit = texture(uBakedLightTex, sampleMapUv).rgb;
+          float w = vis * HF_FALLOFF[s];
+          hfAccum += bakedEmit * w;
+          hfWeight += w;
+        } else {
+          hfWeight += HF_FALLOFF[s] * 0.35;
+        }
+        maxSlope = max(maxSlope, (occY - originY) / d);
+      }
+      rDirXZ = ROT_GOLDEN * rDirXZ;
     }
-    dir = ROT_GOLDEN * dir;
+
+    // 4x3 compact screen-space bounce for live dynamic units, crystals & explosions
+    vec2 dir = vec2(cos(baseAngle + 0.4), sin(baseAngle + 0.4));
+    for (int r = 0; r < 4; r++) {
+      vec2 dirInvRes = dir * invRes;
+      for (int s = 0; s < 3; s++) {
+        float t2 = STEP_T2[s * 2];
+        float distPx = t2 * radiusPx + 4.0;
+        vec2 sUv = vUv + dirInvRes * distPx;
+        if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) continue;
+
+        vec4 sg = texture(uNormalDepthIdTex, sUv);
+        float sDepth = sg.z;
+        float dDelta = sDepth - centerD;
+        float depthWeight = exp(-abs(dDelta) * 26.0);
+        float elevBias = dDelta < 0.01 ? 1.15 : 0.72;
+        float falloff = STEP_FALLOFF[s * 2];
+
+        vec3 sEmissive = texture(uEmissiveTex, sUv).rgb;
+        vec3 sAlbedo = texture(uColorTex, sUv).rgb;
+        vec3 bounce = sEmissive * 1.10 + sAlbedo * 0.025;
+
+        float w = depthWeight * elevBias * falloff;
+        giAccum += bounce * w;
+        weightSum += w;
+      }
+      dir = ROT_GOLDEN * dir;
+    }
+
+    vec3 localSS = giAccum / max(weightSum, 3.5);
+    vec3 tracedMap = hfAccum / max(hfWeight * 0.42, 2.2);
+    giAccum = localSS * 0.72 + tracedMap * 1.35;
+    weightSum = 1.0;
+  } else {
+    vec2 dir = vec2(cos(baseAngle), sin(baseAngle));
+    for (int r = 0; r < 8; r++) {
+      vec2 dirInvRes = dir * invRes;
+      for (int s = 0; s < 5; s++) {
+        float t2 = STEP_T2[s];
+        float distPx = t2 * radiusPx + 4.0;
+        vec2 sUv = vUv + dirInvRes * distPx;
+        if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) continue;
+
+        vec4 sg = texture(uNormalDepthIdTex, sUv);
+        float sDepth = sg.z;
+        float dDelta = sDepth - centerD;
+        float depthWeight = exp(-abs(dDelta) * 26.0);
+        float elevBias = dDelta < 0.01 ? 1.15 : 0.72;
+        float falloff = STEP_FALLOFF[s];
+
+        vec3 sEmissive = texture(uEmissiveTex, sUv).rgb;
+        vec3 sAlbedo = texture(uColorTex, sUv).rgb;
+        vec3 bounce = sEmissive * 1.10 + sAlbedo * 0.025;
+
+        float w = depthWeight * elevBias * falloff;
+        giAccum += bounce * w;
+        weightSum += w;
+      }
+      dir = ROT_GOLDEN * dir;
+    }
+    weightSum = max(weightSum, 7.5);
   }
 
-  vec3 indirectGI = giAccum / max(weightSum, 7.5);
+  vec3 indirectGI = giAccum / max(weightSum, 1.0);
   vec3 centerAlbedo = texture(uColorTex, vUv).rgb;
   indirectGI *= mix(vec3(0.30), centerAlbedo * 1.25, 0.62);
 

@@ -16,7 +16,7 @@ import {
   type RenderUiStateLike,
   type RendererContext,
 } from './programsAndBuffers.js';
-import { syncGroundLightFogAndDestruction } from './groundLayers.js';
+import { syncGroundHeightFieldBuildings, syncGroundLightFogAndDestruction } from './groundLayers.js';
 
 export const terrainPassMethods = {
   _buildAndUploadRoadTex(this: RendererContext, biomes: ArrayLike<number> | null | undefined, size: number): void {
@@ -591,6 +591,24 @@ export const terrainPassMethods = {
       gl.bindTexture(gl.TEXTURE_2D, null);
     } else {
       this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, size, size);
+    }
+    if (
+      this.heightFieldTex &&
+      syncGroundHeightFieldBuildings(this.groundLayers, sim, sim?.map || this.map, this.modelLibrary)
+    ) {
+      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        size,
+        size,
+        gl.RG,
+        gl.UNSIGNED_BYTE,
+        this.groundLayers.heightFieldPixels
+      );
+      gl.bindTexture(gl.TEXTURE_2D, null);
     }
   },
 

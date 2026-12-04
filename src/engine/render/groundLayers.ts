@@ -8,6 +8,7 @@
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { PALETTE, hexToRgb } from '../../assets/palette.js';
+import { BUILDINGS } from '../../game/config.js';
 import { HAZARD_FAMILY_HUES, SKYLINE_SIGN_PROP_TYPES } from '../../game/map/constants.js';
 import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../../game/map/mapThemes.js';
 import { getSceneKitById } from '../../game/map/sceneKits/index.js';
@@ -15,6 +16,7 @@ import {
   isDeadPropColorStyle,
   resolvePropCityGlow,
   type EnvUniforms,
+  type ModelLibraryLike,
   type PropInstanceLike,
   type RenderFogLike,
   type RenderMapLike,
@@ -25,6 +27,8 @@ import { resolveStaticPropPointLight } from './lighting.js';
 export const GROUND_LAYER_SIZE = 384;
 export const DECAL_ATLAS_SIZE = 256;
 export const GROUND_LAYER_COMBINED_BUDGET_BYTES = 2 * 1024 * 1024;
+export const HEIGHT_FIELD_MIN_Y = -2.0;
+export const HEIGHT_FIELD_MAX_Y = 22.0;
 
 export const DECAL_ID = {
   NONE: 0,
@@ -99,12 +103,17 @@ export interface GroundLayersState {
   lightPixels: Uint8Array;
   decalPixels: Uint8Array;
   decalAtlasPixels: Uint8Array;
+  heightFieldPixels: Uint8Array;
+  baseHeightTop: Uint8Array;
   lights: BakedLightEntry[];
   lastFogVersion: number;
   lastFogRef: unknown;
   lastPropsVersion: number;
   lastIgnoreFog: boolean;
+  lastBuildingSig: number;
+  lastHeightTerrainVer: number;
   needsFullLightUpload: boolean;
+  needsHeightUpload: boolean;
 }
 
 export interface GroundLightSyncResult {
@@ -527,7 +536,12 @@ export function packDecalTexel(
 }
 
 export function getGroundLayerGpuMemoryBytes(state: GroundLayersState): number {
-  return state.lightPixels.byteLength + state.decalPixels.byteLength + state.decalAtlasPixels.byteLength;
+  return (
+    state.lightPixels.byteLength +
+    state.decalPixels.byteLength +
+    state.decalAtlasPixels.byteLength +
+    state.heightFieldPixels.byteLength
+  );
 }
 
 /**
@@ -541,6 +555,13 @@ export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DE
   }
   const decalPixels = new Uint8Array(texelCount * 4);
   const decalAtlasPixels = buildProceduralDecalAtlas(atlasSize);
+  const heightFieldPixels = new Uint8Array(texelCount * 2);
+  const zeroByte = encodeHeightFieldByte(0);
+  for (let i = 0; i < texelCount; i++) {
+    heightFieldPixels[i * 2] = zeroByte;
+    heightFieldPixels[i * 2 + 1] = zeroByte;
+  }
+  const baseHeightTop = new Uint8Array(texelCount).fill(zeroByte);
   return {
     size,
     atlasSize,
@@ -550,12 +571,17 @@ export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DE
     lightPixels,
     decalPixels,
     decalAtlasPixels,
+    heightFieldPixels,
+    baseHeightTop,
     lights: [],
     lastFogVersion: -1,
     lastFogRef: null,
     lastPropsVersion: -1,
     lastIgnoreFog: false,
+    lastBuildingSig: -1,
+    lastHeightTerrainVer: -1,
     needsFullLightUpload: true,
+    needsHeightUpload: true,
   };
 }
 
@@ -1565,16 +1591,17 @@ export function resolveBaseThemeHazeRgb(map: RenderMapLike | null | undefined): 
 export function applyThemeHazeColor(
   map: RenderMapLike | null | undefined,
   sim: RenderSimulationLike | null | undefined,
-  envUniforms: Pick<EnvUniforms, 'night' | 'snow'>,
-  out: Float32Array | number[]
+  envUniforms: Partial<Pick<EnvUniforms, 'night' | 'snow'>> | null | undefined,
+  out: Float32Array | number[] | null | undefined
 ): void {
+  if (!out) return;
   const [tr, tg, tb] = resolveBaseThemeHazeRgb(map);
   const dn = sim?.dayNight;
   const t = dn && dn.enabled !== false ? (dn.timeOfDay ?? 0.28) : 0.28;
   const elev = Math.cos((t - 0.35) * Math.PI * 2);
-  const nightSmooth = clamp(envUniforms.night ?? 0, 0, 1);
+  const nightSmooth = clamp(envUniforms?.night ?? 0, 0, 1);
   const twilight = clamp(1 - Math.abs(elev) / 0.42, 0, 1) * (1 - nightSmooth * 0.45);
-  const snowBoost = clamp(envUniforms.snow ?? 0, 0, 1) * 0.18 * (1 - nightSmooth * 0.7);
+  const snowBoost = clamp(envUniforms?.snow ?? 0, 0, 1) * 0.18 * (1 - nightSmooth * 0.7);
 
   // Night deepens toward a theme-tinted nocturnal shade rather than collapsing all themes to one constant
   const nightR = tr * 0.26 + 0.014;
@@ -1584,4 +1611,203 @@ export function applyThemeHazeColor(
   out[0] = clamp(tr + (nightR - tr) * nightSmooth + twilight * 0.12 + snowBoost, 0, 1);
   out[1] = clamp(tg + (nightG - tg) * nightSmooth + twilight * 0.04 + snowBoost, 0, 1);
   out[2] = clamp(tb + (nightB - tb) * nightSmooth + twilight * 0.01 + snowBoost * 1.15, 0, 1);
+}
+
+const LOW_GROUND_CLUTTER_PROPS = new Set<string>([
+  'bushMoss',
+  'dryGrassTuft',
+  'sporeFern',
+  'reedBed',
+  'acidIslet',
+  'marshFungus',
+  'thornScrub',
+  'barrelCluster',
+  'tyreStack',
+  'coneRow',
+  'palletStack',
+  'tarpedCargo',
+  'cableSpool',
+  'droneChargingPad',
+  'hologramProjectorPad',
+]);
+
+export function encodeHeightFieldByte(worldY: number): number {
+  const norm = (worldY - HEIGHT_FIELD_MIN_Y) / (HEIGHT_FIELD_MAX_Y - HEIGHT_FIELD_MIN_Y);
+  return clamp(Math.round(norm * 255), 0, 255);
+}
+
+function sampleMapTerrainHeight(
+  map: RenderMapLike | null | undefined,
+  wx: number,
+  wz: number,
+  mapTiles: number
+): number {
+  if (!map) return 0;
+  if (typeof map.getHeightAt === 'function') return map.getHeightAt(wx, wz);
+  if (typeof map.getHeightAtWorld === 'function') return map.getHeightAtWorld(wx, wz);
+  const heights = map.heights;
+  if (!heights) return 0;
+  const tx = clamp(Math.floor(wx / TILE_SIZE), 0, mapTiles - 1);
+  const tz = clamp(Math.floor(wz / TILE_SIZE), 0, mapTiles - 1);
+  return heights[tz * mapTiles + tx] || 0;
+}
+
+/**
+ * Bake the 384x384 RG8 map-space height field (#113):
+ *   R = terrain surface height, G = max(terrain, terrain + static prop obstacle height).
+ */
+export function bakeGroundHeightField(
+  state: GroundLayersState,
+  map: RenderMapLike | null | undefined,
+  modelLibrary?: ModelLibraryLike | null
+): void {
+  const texSize = state.size;
+  const mapTiles = map?.width || map?.size || MAP_SIZE;
+  const worldSize = Math.max(1, mapTiles * TILE_SIZE);
+  state.mapTiles = mapTiles;
+  state.worldSize = worldSize;
+  state.lastBuildingSig = -1;
+  state.needsHeightUpload = true;
+
+  const pixels = state.heightFieldPixels;
+  const baseTop = state.baseHeightTop;
+  const invScale = worldSize / texSize;
+
+  for (let pz = 0; pz < texSize; pz++) {
+    const wz = (pz + 0.5) * invScale;
+    const row = pz * texSize;
+    for (let px = 0; px < texSize; px++) {
+      const wx = (px + 0.5) * invScale;
+      const th = sampleMapTerrainHeight(map, wx, wz, mapTiles);
+      const b = encodeHeightFieldByte(th);
+      const idx = row + px;
+      pixels[idx * 2] = b;
+      pixels[idx * 2 + 1] = b;
+      baseTop[idx] = b;
+    }
+  }
+
+  const props = Array.isArray(map?.props) ? map.props : [];
+  const scale = texSize / worldSize;
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p || p.state === 'destroyed' || LOW_GROUND_CLUTTER_PROPS.has(p.type)) continue;
+    const wx = p.x ?? (p.tx !== undefined ? (p.tx + 0.5) * TILE_SIZE : undefined);
+    const wz = p.z ?? (p.tz !== undefined ? (p.tz + 0.5) * TILE_SIZE : undefined);
+    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+
+    const pScale = p.scale ?? 1.0;
+    const bounds = modelLibrary?.props?.[p.type]?.bounds;
+    const propH = bounds ? Math.max(0, bounds.maxY * pScale) : 3.4 * pScale;
+    if (propH < 1.2) continue;
+
+    const halfSpan = bounds
+      ? clamp(Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.45 * pScale, 0.8, 7.0)
+      : clamp(1.3 * pScale, 0.8, 5.0);
+    const th = sampleMapTerrainHeight(map, wx, wz, mapTiles);
+    const topByte = encodeHeightFieldByte(th + propH);
+
+    const x0 = clamp(Math.floor((wx - halfSpan) * scale), 0, texSize - 1);
+    const x1 = clamp(Math.ceil((wx + halfSpan) * scale), 0, texSize - 1);
+    const z0 = clamp(Math.floor((wz - halfSpan) * scale), 0, texSize - 1);
+    const z1 = clamp(Math.ceil((wz + halfSpan) * scale), 0, texSize - 1);
+    for (let pz = z0; pz <= z1; pz++) {
+      const row = pz * texSize;
+      for (let px = x0; px <= x1; px++) {
+        const idx = row + px;
+        if (topByte > baseTop[idx]) {
+          baseTop[idx] = topByte;
+          pixels[idx * 2 + 1] = topByte;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Sync dynamic buildings into the G channel of `heightFieldPixels` only when
+ * the live building set or terrain changes (zero per-frame work when idle).
+ */
+export function syncGroundHeightFieldBuildings(
+  state: GroundLayersState,
+  sim: RenderSimulationLike | null | undefined,
+  map: RenderMapLike | null | undefined,
+  modelLibrary?: ModelLibraryLike | null
+): boolean {
+  const bldgs = sim?.buildings;
+  let sig = bldgs ? bldgs.length * 131 : 0;
+  if (bldgs) {
+    for (let i = 0; i < bldgs.length; i++) {
+      const b = bldgs[i];
+      if (!b || (b.hp ?? 1) <= 0) continue;
+      sig = (sig * 33 + (b.id ?? i) + (b.tx ?? 0) * 7 + (b.tz ?? 0) * 19 + Math.round((b.buildProgress ?? 1) * 8)) | 0;
+    }
+  }
+  const terrainVer = sim?.terrainVersion ?? 0;
+  if (!state.needsHeightUpload && sig === state.lastBuildingSig && terrainVer === state.lastHeightTerrainVer) {
+    return false;
+  }
+
+  state.lastBuildingSig = sig;
+  state.lastHeightTerrainVer = terrainVer;
+  state.needsHeightUpload = false;
+
+  const texSize = state.size;
+  const texelCount = texSize * texSize;
+  const pixels = state.heightFieldPixels;
+  const baseTop = state.baseHeightTop;
+  for (let i = 0; i < texelCount; i++) {
+    pixels[i * 2 + 1] = baseTop[i];
+  }
+
+  if (!bldgs || bldgs.length === 0) return true;
+
+  const mapTiles = state.mapTiles;
+  const worldSize = state.worldSize;
+  const scale = texSize / Math.max(1, worldSize);
+
+  for (let i = 0; i < bldgs.length; i++) {
+    const b = bldgs[i];
+    if (!b || (b.hp ?? 1) <= 0) continue;
+    const def = b.type ? BUILDINGS[b.type] : undefined;
+    const bw = (b.w ?? def?.w ?? 2) * TILE_SIZE;
+    const bh = (b.h ?? def?.h ?? 2) * TILE_SIZE;
+    const minX = b.tx !== undefined ? b.tx * TILE_SIZE : (b.x ?? 0) - bw * 0.5;
+    const minZ = b.tz !== undefined ? b.tz * TILE_SIZE : (b.z ?? 0) - bh * 0.5;
+    const maxX = minX + bw;
+    const maxZ = minZ + bh;
+    const cx = (minX + maxX) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+
+    const facKey = typeof b.faction === 'string' ? b.faction : '';
+    const typeKey = typeof b.type === 'string' ? b.type : '';
+    const bModel =
+      (facKey && typeKey ? modelLibrary?.buildingsByFaction?.[facKey]?.[typeKey] : null) ||
+      (typeKey ? modelLibrary?.buildings?.[typeKey] : null);
+    const baseHeight = bModel?.bounds?.maxY
+      ? bModel.bounds.maxY
+      : b.type === 'wall' || b.type === 'gate'
+        ? 2.4
+        : b.type === 'yard' || b.type === 'wonder' || b.type === 'superweapon'
+          ? 6.5
+          : 4.2;
+    const progress = clamp(b.buildProgress ?? 1.0, 0.25, 1.0);
+    const th = b.y ?? sampleMapTerrainHeight(map, cx, cz, mapTiles);
+    const topByte = encodeHeightFieldByte(th + baseHeight * progress);
+
+    const x0 = clamp(Math.floor(minX * scale), 0, texSize - 1);
+    const x1 = clamp(Math.ceil(maxX * scale) - 1, 0, texSize - 1);
+    const z0 = clamp(Math.floor(minZ * scale), 0, texSize - 1);
+    const z1 = clamp(Math.ceil(maxZ * scale) - 1, 0, texSize - 1);
+
+    for (let pz = z0; pz <= z1; pz++) {
+      const row = pz * texSize;
+      for (let px = x0; px <= x1; px++) {
+        const o = (row + px) * 2 + 1;
+        if (topByte > pixels[o]) pixels[o] = topByte;
+      }
+    }
+  }
+
+  return true;
 }

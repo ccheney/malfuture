@@ -85,6 +85,7 @@ import {
   GROUND_LAYER_SIZE,
   applyThemeHazeColor,
   bakeGroundDecalMap,
+  bakeGroundHeightField,
   bakeGroundLightMap,
   createGroundLayersState,
   type GroundLayersState,
@@ -247,6 +248,7 @@ export class ComicRenderer {
   bakedLightTex: WebGLTexture | null;
   decalMapTex: WebGLTexture | null;
   decalAtlasTex: WebGLTexture | null;
+  heightFieldTex: WebGLTexture | null;
   groundLayers: GroundLayersState | null;
   _envUniforms: EnvUniforms;
   expansionRenderer: ExpansionRenderer | null;
@@ -499,6 +501,19 @@ export class ComicRenderer {
     this._uploadMapTex(this.decalMapTex, this.groundLayers.decalPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
     this.decalAtlasTex = createMapDataTexture(gl, DECAL_ATLAS_SIZE, DECAL_ATLAS_SIZE, gl.LINEAR);
     this._uploadMapTex(this.decalAtlasTex, this.groundLayers.decalAtlasPixels, DECAL_ATLAS_SIZE, DECAL_ATLAS_SIZE);
+    this.heightFieldTex =
+      gl.RG8 !== undefined
+        ? createTexture2D(
+            gl,
+            GROUND_LAYER_SIZE,
+            GROUND_LAYER_SIZE,
+            gl.RG8,
+            gl.RG,
+            gl.UNSIGNED_BYTE,
+            this.groundLayers.heightFieldPixels,
+            { minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE }
+          )
+        : null;
     this._envUniforms = {
       snow: 0,
       wetness: 0,
@@ -959,6 +974,19 @@ export class ComicRenderer {
       this.groundLayers.atlasSize,
       this.groundLayers.atlasSize
     );
+    this.heightFieldTex =
+      gl.RG8 !== undefined
+        ? createTexture2D(
+            gl,
+            this.groundLayers.size,
+            this.groundLayers.size,
+            gl.RG8,
+            gl.RG,
+            gl.UNSIGNED_BYTE,
+            this.groundLayers.heightFieldPixels,
+            { minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE }
+          )
+        : null;
     this._uploadMapTex(this.fogTex, this._fogPixels, size, size);
     this.snowTrackTex = createTexture2D(
       gl,
@@ -1215,6 +1243,22 @@ export class ComicRenderer {
         this.groundLayers.size,
         this.groundLayers.size
       );
+    }
+    if (this.groundLayers && this.heightFieldTex) {
+      bakeGroundHeightField(this.groundLayers, map, this.modelLibrary);
+      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        this.groundLayers.size,
+        this.groundLayers.size,
+        gl.RG,
+        gl.UNSIGNED_BYTE,
+        this.groundLayers.heightFieldPixels
+      );
+      gl.bindTexture(gl.TEXTURE_2D, null);
     }
   }
 
@@ -1473,6 +1517,7 @@ export class ComicRenderer {
     if (this.bakedLightTex) gl.deleteTexture(this.bakedLightTex);
     if (this.decalMapTex) gl.deleteTexture(this.decalMapTex);
     if (this.decalAtlasTex) gl.deleteTexture(this.decalAtlasTex);
+    if (this.heightFieldTex) gl.deleteTexture(this.heightFieldTex);
     if (this._crystalInstVbo) gl.deleteBuffer(this._crystalInstVbo);
     if (this._voltaicInstVbo) gl.deleteBuffer(this._voltaicInstVbo);
     for (const vao of this._crystalVaos.values()) {

@@ -1082,6 +1082,7 @@ export interface RendererContext {
   bakedLightTex: WebGLTexture | null;
   decalMapTex: WebGLTexture | null;
   decalAtlasTex: WebGLTexture | null;
+  heightFieldTex: WebGLTexture | null;
   groundLayers: GroundLayersState | null;
   _rootPixels: Uint8Array;
   _fogPixels: Uint8Array;

@@ -235,6 +235,16 @@ Shared style block across all 8 theme tracks: `dark cyberpunk industrial sci-fi 
 | **JS Heap Size** | `93.6 MB` | **`65.4 MB`** | **-30.1%** |
 | **Lobby Procedural Preview** | `22.1 ms` (`35.6 ms` w/ mesh) | **`2.45 ms`** (`previewOnly`) | **-88.9%** |
 
+### Living Maps Phase 4 — Baked Light Map, Ground Decals, Theme Haze & Height-Field RTGI Spike (`#82`, `#83`, `#88`, `#113`)
+- **Ground Layers (`src/engine/render/groundLayers.ts`, `terrainPass.ts`, `terrainCel.frag`)**:
+  - Added `384×384` RGBA8 fog-aware baked light map (`#82`, `576 KB`), `384×384` RGBA8 ground decal ID/param texture + `256×256` RGBA8 procedural decal atlas (`#83`, `832 KB`, reserving decal IDs `10..15` for `#95` road paint), and theme-driven height/zoom-faded sky haze (`#88`).
+- **`#113` Map-Space Height-Field RTGI Spike — Measured Decision (SHIPPED)**:
+  - Uploaded a `384×384` `RG8` map-space height field (`288 KB`, terrain height + static prop + dynamic building heights; combined ground-layer GPU memory `1,736,704` bytes = **`1.66 MB` `< 2 MB`**) and marched 6×5 map-space rays against `uBakedLightTex` (`#82`) + 4×3 local dynamic screen-space taps (`<= 96` GI taps/px vs `120` in the 40-tap screen-space filter, `0.80×` tap count) while preserving `rtBlur.frag`, `rayTracing` / `allowRtGi` keys, and the existing `"RAY-TRACED NEON GI"` / `"CURSOR RAY-TRACED GLOW"` labels.
+  - **Headless Chrome (`1280×720`, `blackout_megaplex` `tod=0.85`, PerfGovernor level 0, 0 console errors)**:
+    - Isolated `960×540` RTGI pass (`gl.readPixels`-synced, 200 iterations): **`0.027 ms`** vs **`0.038 ms`** baseline 40-tap screen-space (**`0.71×`** cost, well under `<= 2×` budget).
+    - Full-frame `renderMs` & FPS: `night_overview` (`camH=102`) **`0.980 ms`** / **`60.02 FPS`** (baseline `1.027 ms` / `60.00 FPS`); `spawn_0` (`camH=48`) **`0.673 ms`** / **`60.00 FPS`** (`<< 16.7 ms/frame`).
+    - Occlusion & off-screen light check (`readPixels`, zero `uEmissiveTex` on screen): unoccluded open ground `[13, 10, 4, 255]` vs building-occluded `[1, 1, 1, 255]` vs screen-space fallback `[2, 2, 2, 255]`.
+
 ---
 
 ## How to Run

@@ -85,6 +85,26 @@ export const postProcessMethods = {
     gl.bindTexture(gl.TEXTURE_2D, gb.rt2);
     gl.uniform1i(giU.uEmissiveTex, 2);
 
+    const hasHeightField = Boolean(this.bakedLightTex && this.heightFieldTex && camera?.invViewProj);
+    if (this.bakedLightTex && giU.uBakedLightTex) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.bakedLightTex);
+      gl.uniform1i(giU.uBakedLightTex, 3);
+    }
+    if (this.heightFieldTex && giU.uHeightFieldTex) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
+      gl.uniform1i(giU.uHeightFieldTex, 4);
+    }
+    if (giU.uInvViewProj && camera?.invViewProj) {
+      gl.uniformMatrix4fv(giU.uInvViewProj, false, camera.invViewProj);
+    }
+    if (giU.uCameraPos && camera?.eye) {
+      gl.uniform3fv(giU.uCameraPos, camera.eye);
+    }
+    if (giU.uMapWorldSize) gl.uniform1f(giU.uMapWorldSize, this.mapWorldSize);
+    if (giU.uHasHeightField) gl.uniform1f(giU.uHasHeightField, hasHeightField ? 1.0 : 0.0);
+
     if (giU.uResolution) gl.uniform2f(giU.uResolution, rt.width, rt.height);
     if (giU.uTime) gl.uniform1f(giU.uTime, time);
     if (giU.uWeatherNight) gl.uniform1f(giU.uWeatherNight, this._envUniforms.night);
