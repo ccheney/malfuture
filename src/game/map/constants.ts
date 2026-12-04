@@ -606,32 +606,6 @@ export const BIO_CIVIC_ACCENTS = [
   'cyberFence',
 ];
 
-export const FRONTIER_OUTSKIRT_SPECS: Array<[string, string[], number, number]> = [
-  ['cargoContainerYard', ['baseRim', 'roadside', 'dirtScatter'], 22, 15.0],
-  ['droneHangarBay', ['baseRim', 'roadside', 'dirtScatter'], 16, 16.5],
-  ['plasmaSubstation', ['baseRim', 'roadside', 'dirtScatter'], 20, 15.0],
-  ['neonFuelDepot', ['baseRim', 'roadside', 'dirtScatter'], 18, 15.5],
-  ['coolingTowerTwin', ['riverbank', 'baseRim', 'dirtScatter'], 16, 16.5],
-  ['freightSiloRow', ['roadside', 'baseRim', 'dirtScatter'], 18, 15.5],
-  ['hydroponicFarm', ['riverbank', 'baseRim', 'dirtScatter'], 20, 15.0],
-  ['botanicalBiodome', ['riverbank', 'cliffRim', 'dirtScatter'], 16, 16.5],
-  ['verticalGreenhouse', ['baseRim', 'riverbank', 'dirtScatter'], 16, 16.0],
-  ['nightMarketBazaar', ['baseRim', 'roadside', 'dirtScatter'], 16, 16.5],
-  ['modularClinicBlock', ['baseRim', 'roadside', 'dirtScatter'], 14, 17.0],
-  ['transitHubPavilion', ['curb', 'roadside', 'baseRim'], 16, 16.0],
-  ['solarMarketCanopy', ['baseRim', 'roadside', 'dirtScatter'], 18, 15.5],
-  ['cyberParkFountain', ['baseRim', 'roadside', 'dirtScatter'], 14, 17.5],
-  ['holoMonument', ['baseRim', 'cliffRim', 'roadside'], 14, 18.0],
-  ['neonCapsuleHotel', ['curb', 'roadside', 'baseRim'], 14, 16.5],
-  ['monorailStation', ['roadside', 'curb', 'baseRim'], 12, 17.5],
-  ['skyGardenTerrace', ['riverbank', 'baseRim', 'cliffRim'], 12, 17.5],
-  ['synthBroadcastSpire', ['cliffRim', 'outerRidge', 'baseRim'], 14, 17.0],
-  ['holoArcadePlaza', ['curb', 'roadside', 'baseRim'], 14, 16.5],
-  ['orbitalLiftAnchor', ['cliffRim', 'baseRim', 'dirtScatter'], 10, 18.5],
-  ['substationRelayTower', ['roadside', 'baseRim', 'dirtScatter'], 16, 15.5],
-  ['cyberBazaarPavilion', ['curb', 'roadside', 'baseRim'], 16, 15.5],
-];
-
 /**
  * Derive a deterministic positive safe-integer prop ID from `(stage, anchorTile, slot)`
  * so adding or removing props in other generation stages leaves existing IDs unchanged.

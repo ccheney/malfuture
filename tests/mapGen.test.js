@@ -594,6 +594,11 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
           break;
         }
       }
+      const bx = c.x - dx * 2.0;
+      const bz = c.z - dz * 2.0;
+      if (sim.destructibleProps.some((p) => p.state === 'intact' && Math.hypot(p.x - bx, p.z - bz) < 5.0)) {
+        clear = false;
+      }
       if (clear) {
         testCiv = c;
         escDx = dx;

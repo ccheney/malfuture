@@ -758,49 +758,6 @@ export function populateRichProps(
   addFrontierPool('holoBillboard', [curbTiles, roadsideTiles, baseRimTiles], 38, 13.5, 0.95, 1.28, false, false);
   addFrontierPool('neonSign', [curbTiles, roadsideTiles, baseRimTiles], 40, 12.5, 0.95, 1.32, false, false);
 
-  // Frontier utility & tactical outposts across plains, base perimeters & ridges
-  activeStage = 'frontier_outpost';
-  addFrontierPool(
-    'solarConcentrator',
-    [baseRimTiles, dirtScatterTiles, cliffRimTiles, outerRidgeTiles],
-    68,
-    10.5,
-    0.96,
-    1.3,
-    false,
-    false
-  );
-  addFrontierPool(
-    'radarDishArray',
-    [outerRidgeTiles, cliffRimTiles, cliffSlopeTiles, dirtScatterTiles],
-    46,
-    13.0,
-    0.98,
-    1.34,
-    true,
-    false
-  );
-  addFrontierPool(
-    'waterTankGantry',
-    [baseRimTiles, riverbankTiles, roadsideTiles, dirtScatterTiles],
-    46,
-    12.0,
-    0.95,
-    1.28,
-    false,
-    false
-  );
-  addFrontierPool(
-    'cyberCrateCluster',
-    [baseRimTiles, roadsideTiles, dirtScatterTiles],
-    60,
-    10.5,
-    0.92,
-    1.26,
-    false,
-    false
-  );
-
   if (typeof propOpts.extraStageBeforeVignettes === 'function') {
     propOpts.extraStageBeforeVignettes({
       addStageProp: (stage, type, tx, tz, yaw = 0, scale = 1.0) => {
@@ -824,9 +781,7 @@ export function populateRichProps(
       },
     });
   }
-
   // Cohesive Wave 6 Frontier Diorama Vignettes, Highway/Bridge/Tunnel/Portal Dressing & Expansion Framing
-  // (Replaces random open-dirt FRONTIER_OUTSKIRT_SPECS building scatter!)
   const vignetteCtx: VignettePlacementContext = {
     map,
     rng,
@@ -848,6 +803,156 @@ export function populateRichProps(
   populateHighwayAndBridgeDressing(vignetteCtx);
   activeStage = 'expansion_frame';
   frameExpansionFeatures(vignetteCtx);
+
+  // Frontier utility & tactical outposts clustered around flat concrete pads (never placed singly, #29)
+  activeStage = 'frontier_outpost';
+  const OUTPOST_CLUSTER_TEMPLATES: ReadonlyArray<{
+    padType: 'supplyHelipad' | 'hologramProjectorPad';
+    props: ReadonlyArray<string>;
+  }> = [
+    {
+      padType: 'supplyHelipad',
+      props: ['solarConcentrator', 'waterTankGantry', 'cyberCrateCluster', 'solarConcentrator'],
+    },
+    {
+      padType: 'hologramProjectorPad',
+      props: ['radarDishArray', 'solarConcentrator', 'cyberCrateCluster', 'radarDishArray'],
+    },
+    {
+      padType: 'supplyHelipad',
+      props: ['waterTankGantry', 'cyberCrateCluster', 'solarConcentrator', 'waterTankGantry'],
+    },
+    {
+      padType: 'hologramProjectorPad',
+      props: ['cyberCrateCluster', 'radarDishArray', 'waterTankGantry', 'solarConcentrator'],
+    },
+  ];
+  const RING_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+    [2, 0],
+    [-2, 0],
+    [0, 2],
+    [0, -2],
+    [2, 2],
+    [-2, -2],
+    [2, -2],
+    [-2, 2],
+  ];
+
+  const isPadSiteClear = (cx: number, cz: number): { flatH: number } | null => {
+    if (cx < 5 || cx >= MAP_SIZE - 5 || cz < 5 || cz >= MAP_SIZE - 5) return null;
+    if (minDistToSpawns(cx, cz, spawns) < 22) return null;
+    for (let i = 0; i < salvageNodes.length; i++) {
+      if (Math.hypot(cx - salvageNodes[i].tx, cz - salvageNodes[i].tz) < 7.5) return null;
+    }
+    for (let i = 0; i < seepNodes.length; i++) {
+      if (Math.hypot(cx - seepNodes[i].tx, cz - seepNodes[i].tz) < 8.0) return null;
+    }
+    for (let i = 0; i < initialCrystals.length; i++) {
+      if (Math.hypot(cx - initialCrystals[i].tx, cz - initialCrystals[i].tz) < 5.5) return null;
+    }
+    if (Array.isArray(map.bridges)) {
+      for (let i = 0; i < map.bridges.length; i++) {
+        const br = map.bridges[i];
+        if (Math.hypot(cx - br.tx, cz - br.tz) < 5.0) return null;
+        if (br.ax !== undefined && br.az !== undefined && Math.hypot(cx - br.ax, cz - br.az) < 4.5) return null;
+        if (br.bx !== undefined && br.bz !== undefined && Math.hypot(cx - br.bx, cz - br.bz) < 4.5) return null;
+      }
+    }
+    let minH = Infinity;
+    let maxH = -Infinity;
+    let hSum = 0;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = cx + dx;
+        const tz = cz + dz;
+        if (isInsideSpawnBuildZone(tx, tz, spawns)) return null;
+        const idx = tz * MAP_SIZE + tx;
+        if (districtTileIndex[idx] >= 0) return null;
+        if (occupied.has(idx) || usedCrystals.has(idx) || crystalBuildingClearance[idx] || anchorClearSet.has(idx)) {
+          return null;
+        }
+        if (biomes[idx] !== BIOME.DIRT || walkGrid[idx] !== 1) return null;
+        if (
+          hasAdjacentBiome(biomes, tx, tz, BIOME.RAMP, 3) ||
+          hasAdjacentBiome(biomes, tx, tz, BIOME.CLIFF, 2) ||
+          hasAdjacentBiome(biomes, tx, tz, BIOME.FORD, 1) ||
+          hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1)
+        ) {
+          return null;
+        }
+        const h = map.heights[idx];
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+        hSum += h;
+      }
+    }
+    if (maxH - minH > 0.7) return null;
+    return { flatH: hSum / 9 };
+  };
+
+  const clusterTarget = scaleCount(26);
+  const clusterCenters: Array<{ tx: number; tz: number }> = [];
+  let clustersPlaced = 0;
+  const clusterPools = [dirtScatterTiles, cliffRimTiles, roadsideTiles, riverbankTiles, baseRimTiles];
+
+  for (const pool of clusterPools) {
+    for (let i = 0; i < pool.length && clustersPlaced < clusterTarget && props.length + 3 <= maxPropCap; i++) {
+      const [cx, cz] = pool[i];
+      if (clusterCenters.some((c) => Math.hypot(cx - c.tx, cz - c.tz) < 12)) continue;
+      const padCheck = isPadSiteClear(cx, cz);
+      if (!padCheck) continue;
+
+      const rot = rng.int(0, RING_OFFSETS.length - 1);
+      const chosenSlots: Array<[number, number]> = [];
+      for (let k = 0; k < RING_OFFSETS.length && chosenSlots.length < 4; k++) {
+        const [ox, oz] = RING_OFFSETS[(rot + k) % RING_OFFSETS.length];
+        const tx = cx + ox;
+        const tz = cz + oz;
+        const idx = tz * MAP_SIZE + tx;
+        if (districtTileIndex[idx] >= 0 || anchorClearSet.has(idx)) continue;
+        if (!canPlaceProp(tx, tz, false, false, false)) continue;
+        if (!farEnough(null, tx, tz, 3.4)) continue;
+        const twx = (tx + 0.5) * TILE_SIZE;
+        const twz = (tz + 0.5) * TILE_SIZE;
+        if (
+          chosenSlots.some(([sx, sz]) => Math.hypot((sx + 0.5) * TILE_SIZE - twx, (sz + 0.5) * TILE_SIZE - twz) < 3.4)
+        ) {
+          continue;
+        }
+        chosenSlots.push([tx, tz]);
+      }
+      if (chosenSlots.length < 2) continue;
+
+      const maxSlots = Math.min(chosenSlots.length, maxPropCap - props.length - 1);
+      if (maxSlots < 2) continue;
+
+      // Stamp 3x3 concrete pad and reserve it
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const padIdx = (cz + dz) * MAP_SIZE + (cx + dx);
+          biomes[padIdx] = BIOME.CONCRETE;
+          map.heights[padIdx] = padCheck.flatH;
+          walkGrid[padIdx] = 1;
+          map.buildGrid[padIdx] = 0;
+          occupied.add(padIdx);
+        }
+      }
+
+      const tpl = OUTPOST_CLUSTER_TEMPLATES[clustersPlaced % OUTPOST_CLUSTER_TEMPLATES.length];
+      const padYaw = rng.int(0, 3) * (Math.PI * 0.5);
+      addProp(tpl.padType, cx, cz, 0.96, 1.08, padYaw, 0.02);
+
+      for (let s = 0; s < maxSlots; s++) {
+        const [tx, tz] = chosenSlots[s];
+        const kind = tpl.props[s % tpl.props.length];
+        const yaw = Math.atan2(cx - tx, cz - tz);
+        addProp(kind, tx, tz, 0.94, 1.24, yaw, 0.08);
+      }
+
+      clusterCenters.push({ tx: cx, tz: cz });
+      clustersPlaced++;
+    }
+  }
 
   // River/chasm islets (acidIslet) & overhead drones (skyDrone)
   activeStage = 'acid_islet';
