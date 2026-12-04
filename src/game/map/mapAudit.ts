@@ -398,6 +398,10 @@ function componentsReachingDistrict(
  * leaves it are joined through that base. The main network is the group holding the most places
  * (ties go to the group holding the lowest-index base). Returns, per base and per district, whether
  * it is in the main network.
+ *
+ * On the current generator, removing the district junctions or the crossing links changes no row on
+ * the 21 presets or the procedural sweep, because roads are still painted across water. Both stay so
+ * the rows remain correct once crossings are the only link over water or between road pieces.
  */
 export function computeRoadJoins(mapData: MapDataFields): { basesJoined: boolean[]; districtsJoined: boolean[] } {
   const size = mapData.size;
