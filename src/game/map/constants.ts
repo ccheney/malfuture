@@ -388,6 +388,11 @@ export interface UtilityPlanSite {
   tx: number;
   tz: number;
   yaw: number;
+  /**
+   * Planned for a scene tap (#22): held off the link lane cores. Network sites (no flag) keep the
+   * tiles the network chose before scenes, which may stand on a road kerb as they do on master.
+   */
+  tap?: boolean;
 }
 
 /** Utility dressing planned in the graph stage (#45). */

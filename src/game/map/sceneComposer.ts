@@ -69,8 +69,10 @@ import {
   getPlaceById,
   polylineCumulative,
   projectOntoPolyline,
+  PYLON_PATH_REACH,
   ROAD_JOIN_DIST,
   splitLinkAt,
+  subPolyline,
   type Link,
 } from './worldGraph.js';
 
@@ -93,6 +95,17 @@ export const SCENE_RELAXED_MAX_COUNT_FACTOR = 2;
 export const SCENE_TAP_MAX_DISTANCE = 20;
 /** A tap splits its host link at least this far (along the path) from either end of the host. */
 const TAP_HOST_END_GAP = 12;
+/** Spur tiles and spur joins keep this far from a pipeline where a crossing is fragile (see `buildPipeSpurClear`). */
+const PIPE_SPUR_CLEAR = 2.5;
+/** ...within this many tiles of a pipeline end: a new crossing there leaves no room for a pipe piece on both approaches. */
+const PIPE_END_GUARD = 10;
+/**
+ * A road is not split for a spur join within this many tiles of a planned pipe bridge (past the
+ * 10-tile crossing merge gap): the split re-rounds the host path and can move the crossing.
+ */
+const PIPE_BRIDGE_GUARD = 14;
+/** Lane radius `buildLinkCoreMask` stamps around an arterial spur. */
+const SPUR_LANE_RADIUS = 1.15;
 /** A site this close to a utility line is fed by the line itself and needs no tap. */
 export const SCENE_FEED_ADJACENT_DIST = 8;
 /** A tap ends at the first of these distances from the site centre whose tile is open: the footprint edge, inside the scene place's reach. */
@@ -151,6 +164,8 @@ export interface ScenePlan {
   reservedTiles: number[];
   /** Utility taps added for scenes; the utility planner drops one it cannot dress instead of rerouting it. */
   tapLinks: Set<Link>;
+  /** Network utility links a tap split at its junction: replanned with the taps, never dropped. */
+  tapHosts: Set<Link>;
   /** Cells expanded routing spurs. */
   expansions: number;
   /** Kits the map selected, in composition order (objective kits first). */
@@ -349,6 +364,13 @@ interface PlanContext {
   /** Tiles within 1.5 of a pipeline: a spur there would make a road crossing the pipeline has no bridge for. */
   pipeCorridor: Uint8Array;
   /**
+   * `buildPipeSpurClear`. Spurs keep off it: a road beside a pipeline adds a crossing the network
+   * did not bridge, or moves or merges one (`findPipelineCrossings`) away from its planned pipe bridge.
+   */
+  pipeSpurClear: Uint8Array;
+  /** Tiles within `SPUR_LANE_RADIUS` of a planned network utility site off the lanes: spurs keep off them. */
+  utilityClear: Uint8Array;
+  /**
    * Asphalt tiles where a spur may join the road: within reach of a place, or beside a road link
    * whose ends are not both settlements. Joining beside a settlement-to-settlement road would split
    * it (`attachRoadEnd`), and those links carry the network's loop chords.
@@ -381,6 +403,8 @@ interface PlanContext {
   maxSiteHalf: number;
   reserved: number[];
   tapLinks: Set<Link>;
+  /** Network utility links a tap split at its junction: replanned with the taps, never dropped. */
+  tapHosts: Set<Link>;
   expansions: number;
   /** Scratch for the spur search: visit stamp and parent per tile. */
   visit: Int32Array;
@@ -459,6 +483,7 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
   const pipeCorridor = new Uint8Array(N);
   const links = map.worldGraph?.links || [];
   for (const l of links) if (l.cls === 'pipeline' && l.path.length >= 2) stampPath(pipeCorridor, size, l.path, 1.5);
+  const pipeSpurClear = buildPipeSpurClear(map, false);
 
   const spurJoin = buildSpurJoinMask(map);
   const pinchedWet = new Uint8Array(N);
@@ -471,6 +496,14 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
     if (c.tx >= 0 && c.tx < size && c.tz >= 0 && c.tz < size) crystal[c.tz * size + c.tx] = 1;
 
   const occupied = new Uint8Array(N);
+  // The network's planned utility sites (pylons, pipe pieces, pipe bridges) are taken. A spur keeps
+  // its lane (1.15 tiles) off each one that is not already on a lane, so no scene puts one there.
+  const linkCore = buildLinkCoreMask(map, { excludeSevered: true, trimSceneTerminusRadius: 2.25 });
+  const utilityClear = new Uint8Array(N);
+  for (const st of map.utilityPlan?.sites || []) {
+    stampSquare(occupied, size, st.tx, st.tz, 0);
+    if (!linkCore[st.tz * size + st.tx]) stampDisk(utilityClear, size, st.tx, st.tz, SPUR_LANE_RADIUS);
+  }
   for (const site of map.sceneSites || []) {
     const hw = Math.max(1, Math.floor((site.footprint[0] || 2) * 0.5));
     const hh = Math.max(1, Math.floor((site.footprint[1] || 2) * 0.5));
@@ -493,8 +526,10 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
     resourceKeepout,
     structureKeepout,
     anchorClear,
-    linkCore: buildLinkCoreMask(map, { excludeSevered: true, trimSceneTerminusRadius: 2.25 }),
+    linkCore,
     pipeCorridor,
+    pipeSpurClear,
+    utilityClear,
     spurJoin,
     pinchedWet,
     crystal,
@@ -512,6 +547,7 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
     maxSiteHalf: 1,
     reserved: [],
     tapLinks: new Set<Link>(),
+    tapHosts: new Set<Link>(),
     expansions: 0,
     visit: new Int32Array(N),
     parent: new Int32Array(N),
@@ -541,6 +577,47 @@ function recordSite(ctx: PlanContext, site: SceneSite): void {
   if (half > ctx.maxSiteHalf) ctx.maxSiteHalf = half;
 }
 
+/**
+ * Tiles within `PIPE_SPUR_CLEAR` of a pipeline and within `PIPE_END_GUARD` of one of its ends, and,
+ * with `bridges`, within `PIPE_BRIDGE_GUARD` of a planned network pipe bridge. A spur elsewhere may
+ * cross a pipeline: the tap pass bridges the new crossing, with pipe pieces on both approaches.
+ */
+function buildPipeSpurClear(map: GameMapLike, bridges: boolean): Uint8Array {
+  const size = map.size;
+  const out = new Uint8Array(size * size);
+  const guard = new Uint8Array(size * size);
+  if (bridges) {
+    for (const st of map.utilityPlan?.sites || []) {
+      if (st.type === 'pipeBridge') stampDisk(guard, size, st.tx, st.tz, PIPE_BRIDGE_GUARD);
+    }
+  }
+  for (const l of map.worldGraph?.links || []) {
+    if (l.cls !== 'pipeline' || l.path.length < 2) continue;
+    stampPath(out, size, l.path, PIPE_SPUR_CLEAR);
+    const a = l.path[0];
+    const b = l.path[l.path.length - 1];
+    stampDisk(guard, size, a[0], a[1], PIPE_END_GUARD);
+    stampDisk(guard, size, b[0], b[1], PIPE_END_GUARD);
+  }
+  for (let i = 0; i < out.length; i++) if (!guard[i]) out[i] = 0;
+  return out;
+}
+
+/** Whether any point along `path` (half-tile steps) falls on a set tile of `mask`. */
+function pathTouches(mask: Uint8Array, size: number, path: ReadonlyArray<readonly [number, number]>): boolean {
+  for (let s = 0; s + 1 < path.length; s++) {
+    const [ax, az] = path[s];
+    const [bx, bz] = path[s + 1];
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(bz - az)) * 2));
+    for (let k = 0; k <= steps; k++) {
+      const tx = Math.round(ax + ((bx - ax) * k) / steps);
+      const tz = Math.round(az + ((bz - az) * k) / steps);
+      if (tx >= 0 && tx < size && tz >= 0 && tz < size && mask[tz * size + tx]) return true;
+    }
+  }
+  return false;
+}
+
 /** See `PlanContext.spurJoin`. */
 function buildSpurJoinMask(map: GameMapLike): Uint8Array {
   const size = map.size;
@@ -561,15 +638,19 @@ function buildSpurJoinMask(map: GameMapLike): Uint8Array {
   }
   const settlement = new Set<number>();
   for (const pl of graph?.places || []) if (pl.kind === 'base' || pl.kind === 'district') settlement.add(pl.id);
+  // Roads that pass a pipeline are not split for a spur: the split re-rounds the host path
+  // (`subPolyline`), which can move a crossing run and lose the network's pipe bridge.
+  const pipeNear = buildPipeSpurClear(map, true);
   const protectedNear = new Uint8Array(N);
   const otherNear = new Uint8Array(N);
   for (const l of graph?.links || []) {
     if ((l.cls !== 'highway' && l.cls !== 'arterial') || l.state !== 'intact' || l.path.length < 2) continue;
-    stampPath(settlement.has(l.from) && settlement.has(l.to) ? protectedNear : otherNear, size, l.path, ROAD_JOIN_DIST);
+    const keep = (settlement.has(l.from) && settlement.has(l.to)) || pathTouches(pipeNear, size, l.path);
+    stampPath(keep ? protectedNear : otherNear, size, l.path, ROAD_JOIN_DIST);
   }
   const out = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
-    if (map.biomes[i] !== BIOME.ASPHALT) continue;
+    if (map.biomes[i] !== BIOME.ASPHALT || pipeNear[i]) continue;
     if (reach[i] || (otherNear[i] && !protectedNear[i])) out[i] = 1;
   }
   return out;
@@ -800,7 +881,8 @@ function findSpurPath(ctx: PlanContext, siteTx: number, siteTz: number): Array<[
         if (!ctx.spurJoin[nIdx] || nearBlocked(nx, nz)) continue;
       } else {
         if ((b !== BIOME.DIRT && b !== BIOME.MARSH) || walkGrid[nIdx] !== 1) continue;
-        if (occupied[nIdx] || ctx.buildZone[nIdx] || ctx.resourceKeepout[nIdx] || ctx.pipeCorridor[nIdx]) continue;
+        if (occupied[nIdx] || ctx.buildZone[nIdx] || ctx.resourceKeepout[nIdx] || ctx.pipeSpurClear[nIdx]) continue;
+        if (ctx.utilityClear[nIdx]) continue;
         if (ctx.crystal[nIdx] || ctx.structureKeepout[nIdx]) continue;
         const farFromSite = (nx - siteTx) * (nx - siteTx) + (nz - siteTz) * (nz - siteTz) > 5;
         if (farFromSite && nearBlocked(nx, nz)) continue;
@@ -848,7 +930,7 @@ function spurReachField(ctx: PlanContext): Uint16Array {
   const paveable = (idx: number): boolean => {
     const b = biomes[idx];
     if ((b !== BIOME.DIRT && b !== BIOME.MARSH) || walkGrid[idx] !== 1) return false;
-    if (ctx.buildZone[idx] || ctx.resourceKeepout[idx] || ctx.pipeCorridor[idx]) return false;
+    if (ctx.buildZone[idx] || ctx.resourceKeepout[idx] || ctx.pipeSpurClear[idx] || ctx.utilityClear[idx]) return false;
     if (ctx.crystal[idx] || ctx.structureKeepout[idx]) return false;
     return !ctx.pinchedWet[idx];
   };
@@ -1161,6 +1243,8 @@ function draftGeneralSite(ctx: PlanContext, kit: SceneKit, cand: Candidate, foot
         const b = map.biomes[pIdx];
         if (b !== BIOME.DIRT && b !== BIOME.MARSH) continue;
         if (ctx.fields.lanes[pIdx]) return null;
+        // Asphalt beside a pipeline would widen its road crossing and move the planned pipe bridge off it.
+        if (padBiome === BIOME.ASPHALT && ctx.pipeCorridor[pIdx]) continue;
         hSum += map.heights[pIdx];
         padTiles.push(pIdx);
       }
@@ -1411,7 +1495,12 @@ function planTapGeometry(
     let jx = Math.round(proj.x);
     let jz = Math.round(proj.z);
     let endPlaceId: number | null = null;
-    if (proj.s < TAP_HOST_END_GAP || total - proj.s < TAP_HOST_END_GAP) {
+    // A power line is split only where both halves keep two of its planned pylons (#45 row).
+    const splitKeepsPylons =
+      need !== 'power' ||
+      (pylonsNear(ctx, subPolyline(host.path, cum, 0, proj.s)) >= 2 &&
+        pylonsNear(ctx, subPolyline(host.path, cum, proj.s, total)) >= 2);
+    if (proj.s < TAP_HOST_END_GAP || total - proj.s < TAP_HOST_END_GAP || !splitKeepsPylons) {
       const end = getPlaceById(graph, proj.s < total * 0.5 ? host.from : host.to);
       if (!end) return null;
       mode = 'end';
@@ -1468,6 +1557,16 @@ function planTapGeometry(
   return out;
 }
 
+/** Planned network pylons (`map.utilityPlan`) within `PYLON_PATH_REACH` of `path`. */
+function pylonsNear(ctx: PlanContext, path: ReadonlyArray<readonly [number, number]>): number {
+  if (path.length < 2) return 0;
+  let n = 0;
+  for (const st of ctx.map.utilityPlan?.sites || []) {
+    if (st.type === 'utilityPowerPylon' && distanceToPath(st.tx, st.tz, path) <= PYLON_PATH_REACH) n++;
+  }
+  return n;
+}
+
 /** Add the planned taps to the graph. Returns false when a host can no longer be split there. */
 function commitTaps(ctx: PlanContext, site: SceneSite, taps: readonly TapPlan[]): boolean {
   const graph = ctx.map.worldGraph;
@@ -1489,6 +1588,9 @@ function commitTaps(ctx: PlanContext, site: SceneSite, taps: readonly TapPlan[])
         continue;
       }
       fromId = junction.id;
+      for (const l of graph.links) {
+        if (l.cls === tap.need && (l.from === junction.id || l.to === junction.id)) ctx.tapHosts.add(l);
+      }
     }
     const from = fromId === null ? undefined : getPlaceById(graph, fromId);
     if (!from) {
@@ -2339,6 +2441,7 @@ export function planSceneSites(
     sites,
     reservedTiles: ctx.reserved,
     tapLinks: ctx.tapLinks,
+    tapHosts: ctx.tapHosts,
     expansions: ctx.expansions,
     selectedKitIds: selected,
   };
@@ -2512,16 +2615,25 @@ export function runSceneStage(
   usedTiles: Set<number>,
   previewOnly: boolean
 ): { sceneExpansions: number; utilityExpansions: number } {
+  // The network's own power and pipeline links are dressed first, exactly as without scenes (#45);
+  // scenes are then sited around those sites, and the scene taps are planned last, on their own.
+  const network = planUtilityDressing(map, usedTiles);
   map.fields = computeMapFields(map);
   map.zones = assignLandUseZones(map, map.fields);
   map.sceneSites = [];
   map.scenePavedTiles = [];
   const plan = planSceneSites(map, DEFAULT_SCENE_KITS);
   for (const idx of plan.reservedTiles) usedTiles.add(idx);
-  const utility = planUtilityDressing(map, usedTiles, { noReroute: plan.tapLinks });
+  // Taps alone, against the network plan; the network links a tap split are refitted but never dropped,
+  // and a pipe bridge whose crossing a scene moved is planned again at it.
+  const taps = planUtilityDressing(map, usedTiles, {
+    only: plan.tapLinks,
+    refit: plan.tapHosts,
+    noReroute: plan.tapLinks,
+  });
   finalizeSceneSites(map, plan);
   if (!previewOnly) buildSceneProps(map, plan);
-  return { sceneExpansions: plan.expansions, utilityExpansions: utility.expansions };
+  return { sceneExpansions: plan.expansions, utilityExpansions: network.expansions + taps.expansions };
 }
 
 /**

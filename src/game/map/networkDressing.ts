@@ -126,12 +126,18 @@ export function placePlannedUtilityProps(
       placed[i] = place(site, isBridge ? 'network_bridges' : 'network_utility', lo, hi);
     }
   }
+  // A link a scene tap split is refitted on top of its first run, so two runs can share a span: draw it once.
+  const spans = new Set<number>();
   for (let r = 0; r < plan.powerRuns.length; r++) {
     const run = plan.powerRuns[r];
     for (let k = 1; k < run.length; k++) {
       const a = placed[run[k - 1]];
       const b = placed[run[k]];
       if (!a || !b || a === b) continue;
+      const lo = Math.min(run[k - 1], run[k]);
+      const hi = Math.max(run[k - 1], run[k]);
+      if (spans.has(lo * 65536 + hi)) continue;
+      spans.add(lo * 65536 + hi);
       const span = Math.hypot(b.x - a.x, b.z - a.z);
       if (span < 6 || span > 48) continue;
       pushCatenaryLink(

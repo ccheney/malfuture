@@ -156,6 +156,16 @@ for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
 }
 
 // 8. A* Pathfinding Corner-Cut Prevention & Fallback
+
+/**
+ * `type:tx,tz` of every network utility site (planned before scenes, no `tap` flag). These keep the
+ * tiles master gives them, so the lane clearance checks below exempt them; scene-tap sites are held
+ * to it. The audit baseline caps how many network sites stand on a lane core per map.
+ */
+function networkUtilitySiteKeys(map) {
+  return new Set((map.utilityPlan?.sites || []).filter((s) => !s.tap).map((s) => `${s.type}:${s.tx},${s.tz}`));
+}
+
 test('A* pathfinding prevents diagonal corner cutting and falls back to nearest walkable', () => {
   const map = generateMap('caldera');
   map.walkGrid.fill(1);
@@ -260,6 +270,7 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
     const swB = getSpawnZoneBounds(sw);
     const neB = getSpawnZoneBounds(ne);
     const linkLaneMask = buildLinkLaneClearanceMask(map);
+    const networkSites = networkUtilitySiteKeys(map);
 
     for (const p of map.props) {
       assert.ok(allowedProps.has(p.type), `Invalid prop type: ${p.type}`);
@@ -276,7 +287,11 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
           BIOME.ASPHALT,
           `${mapId}: blocking prop (${p.type}) must not block asphalt road`
         );
-        if (!isNonBlockingAmbient && !PROP_SPECS[p.type]?.passable) {
+        if (
+          !isNonBlockingAmbient &&
+          !PROP_SPECS[p.type]?.passable &&
+          !networkSites.has(`${p.type}:${tile.tx},${tile.tz}`)
+        ) {
           assert.equal(
             linkLaneMask[idx],
             0,
@@ -2829,8 +2844,11 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
     const skirtProps = map.props.filter((p) => p.stage === 'district_skirt');
     assert.ok(skirtProps.length > 0, `${map.id}: expected district_skirt perimeter props`);
 
-    // 3. Link lane clearance: blocking props never sit on asphalt or intact link lanes (all stages)
+    // 3. Link lane clearance: blocking props never sit on asphalt or intact link lanes (all stages).
+    // The network's own utility sites keep their pre-scene tiles (see networkUtilitySiteKeys); the audit
+    // baseline holds how many of them stand on a lane core.
     const linkLaneMask = buildLinkLaneClearanceMask(map);
+    const networkSites = networkUtilitySiteKeys(map);
     for (const p of map.props) {
       if (!isBlockingProp(p)) continue;
       const tx = Math.floor(p.x / TILE_SIZE);
@@ -2842,6 +2860,7 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
         BIOME.ASPHALT,
         `${map.id}: blocking prop ${p.type} (${p.stage}) sat on ASPHALT at (${tx},${tz})`
       );
+      if (networkSites.has(`${p.type}:${tx},${tz}`)) continue;
       assert.equal(
         linkLaneMask[idx],
         0,
