@@ -96,6 +96,7 @@ export interface LocalAiStatus {
   hasSession: boolean;
   detectorSupported: boolean;
   translatorSupported: boolean;
+  stalled?: boolean;
   statusLabel: string;
 }
 
@@ -108,6 +109,7 @@ export interface DownloadModelResult {
   ok: boolean;
   availability: AiAvailability;
   progress: number;
+  stalled?: boolean;
   error?: string;
 }
 
@@ -177,7 +179,13 @@ const DEFAULT_BANTER_COOLDOWN_MS = 35_000;
 const DEFAULT_PROMPT_TIMEOUT_MS = 8_000;
 const DEFAULT_DEBRIEF_TIMEOUT_MS = 12_000;
 const DEFAULT_TRANSLATE_TIMEOUT_MS = 6_000;
+const DEFAULT_DOWNLOAD_STALL_TIMEOUT_MS = 12_000;
 const MAX_INFLIGHT_BANTER = 2;
+
+const MODEL_IO_OPTIONS = Object.freeze({
+  expectedInputs: [{ type: 'text', languages: ['en'] }],
+  expectedOutputs: [{ type: 'text', languages: ['en'] }],
+});
 
 const VALID_GRADES = new Set(['S', 'A', 'B', 'C', 'D']);
 
@@ -635,6 +643,7 @@ export class LocalAiManager {
   private _activeControllers: Set<AbortController>;
   private _downloading: boolean;
   private _downloadProgress: number;
+  private _downloadStalled: boolean;
   private _lastAvailability: AiAvailability | null;
   private _destroyed: boolean;
 
@@ -661,6 +670,7 @@ export class LocalAiManager {
     this._activeControllers = new Set();
     this._downloading = false;
     this._downloadProgress = 0;
+    this._downloadStalled = false;
     this._lastAvailability = null;
     this._destroyed = false;
   }
@@ -705,10 +715,7 @@ export class LocalAiManager {
       return 'unavailable';
     }
     try {
-      const avail = await lm.availability({
-        expectedInputs: [{ type: 'text', languages: ['en'] }],
-        expectedOutputs: [{ type: 'text', languages: ['en'] }],
-      });
+      const avail = await lm.availability(MODEL_IO_OPTIONS);
       const norm: AiAvailability =
         avail === 'available' || avail === 'downloadable' || avail === 'downloading' ? avail : 'unavailable';
       this._lastAvailability = norm;
@@ -733,23 +740,30 @@ export class LocalAiManager {
     const availability = await this.checkAvailability();
     const detectorApi = this._getLanguageDetectorApi();
     const translatorApi = this._getTranslatorApi();
+    if (availability === 'available') {
+      this._downloadStalled = false;
+    }
     let statusLabel = 'Unsupported on this browser/device';
-    if (this._downloading || availability === 'downloading') {
+    if (this._downloading || (availability === 'downloading' && !this._downloadStalled)) {
       statusLabel = `Downloading ${Math.round(this._downloadProgress * 100)}%`;
     } else if (availability === 'available') {
       statusLabel = 'Ready';
+    } else if (this._downloadStalled) {
+      statusLabel =
+        'Stalled at 0% — Chrome requires ≥22 GB free disk space & unmetered Wi-Fi (check chrome://on-device-internals)';
     } else if (availability === 'downloadable') {
-      statusLabel = 'Download Required (~1.7 GB+)';
+      statusLabel = 'Download Required (Chrome needs ≥22 GB free disk + unmetered Wi-Fi)';
     }
     return {
       supported: this.isSupported(),
-      availability,
+      availability: this._downloadStalled && availability === 'downloading' ? 'downloadable' : availability,
       enabled: this._enabled,
-      downloading: this._downloading || availability === 'downloading',
+      downloading: this._downloading || (availability === 'downloading' && !this._downloadStalled),
       downloadProgress: this._downloadProgress,
       hasSession: Boolean(this._baseSession),
       detectorSupported: Boolean(detectorApi && typeof detectorApi.create === 'function'),
       translatorSupported: Boolean(translatorApi && typeof translatorApi.create === 'function'),
+      stalled: this._downloadStalled,
       statusLabel,
     };
   }
@@ -759,7 +773,11 @@ export class LocalAiManager {
    */
   async downloadModel({
     onProgress,
-  }: { onProgress?: (progress: number, ev?: DownloadProgressEventLike) => void } = {}): Promise<DownloadModelResult> {
+    stallTimeoutMs = DEFAULT_DOWNLOAD_STALL_TIMEOUT_MS,
+  }: {
+    onProgress?: (progress: number, ev?: DownloadProgressEventLike) => void;
+    stallTimeoutMs?: number;
+  } = {}): Promise<DownloadModelResult> {
     if (this._destroyed) {
       return { ok: false, availability: 'unavailable', progress: 0, error: 'Manager destroyed' };
     }
@@ -780,15 +798,34 @@ export class LocalAiManager {
 
     if (avail === 'available' && this._baseSession) {
       this._downloadProgress = 1;
+      this._downloadStalled = false;
       onProgress?.(1);
       return { ok: true, availability: 'available', progress: 1 };
     }
 
     this._downloading = true;
+    this._downloadStalled = false;
     this._downloadProgress = avail === 'available' ? 1 : 0;
 
+    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (abortController) this._activeControllers.add(abortController);
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
+    let settled = false;
+
+    const clearStallTimer = () => {
+      if (stallTimer !== null) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+
     try {
-      const session = await lm.create({
+      const stallMessage =
+        'Stalled at 0% — Chrome requires ≥22 GB free disk space & unmetered Wi-Fi (check chrome://on-device-internals)';
+
+      const sessionPromise = lm.create({
+        ...MODEL_IO_OPTIONS,
+        ...(abortController ? { signal: abortController.signal } : {}),
         initialPrompts: [
           {
             role: 'system',
@@ -806,6 +843,9 @@ export class LocalAiManager {
                 : Number(ev?.loaded ?? 0);
             const clamped = clampProgress(ratio);
             this._downloadProgress = clamped;
+            if (clamped > 0.001) {
+              clearStallTimer();
+            }
             try {
               onProgress?.(clamped, ev);
             } catch {
@@ -814,6 +854,22 @@ export class LocalAiManager {
           });
         },
       });
+
+      const stallPromise = new Promise<never>((_, reject) => {
+        if (avail === 'available' || stallTimeoutMs <= 0) return;
+        stallTimer = setTimeout(() => {
+          if (settled || this._downloadProgress > 0.001) return;
+          this._downloadStalled = true;
+          try {
+            abortController?.abort(new Error(stallMessage));
+          } catch {}
+          reject(new Error(stallMessage));
+        }, stallTimeoutMs);
+      });
+
+      const session = await Promise.race([sessionPromise, stallPromise]);
+      settled = true;
+      clearStallTimer();
 
       if (this._destroyed) {
         try {
@@ -825,6 +881,7 @@ export class LocalAiManager {
       this._destroyBaseSession();
       this._baseSession = session;
       this._downloading = false;
+      this._downloadStalled = false;
       this._downloadProgress = 1;
       this._lastAvailability = 'available';
       try {
@@ -832,14 +889,24 @@ export class LocalAiManager {
       } catch {}
       return { ok: true, availability: 'available', progress: 1 };
     } catch (err) {
+      settled = true;
+      clearStallTimer();
       this._downloading = false;
       const nextAvail = await this.checkAvailability();
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (this._downloadProgress <= 0.001) {
+        this._downloadStalled = true;
+      }
       return {
         ok: false,
-        availability: nextAvail,
+        availability: this._downloadStalled && nextAvail === 'downloading' ? 'downloadable' : nextAvail,
         progress: this._downloadProgress,
-        error: err instanceof Error ? err.message : String(err),
+        stalled: this._downloadStalled,
+        error: errMsg,
       };
+    } finally {
+      clearStallTimer();
+      if (abortController) this._activeControllers.delete(abortController);
     }
   }
 
@@ -859,6 +926,7 @@ export class LocalAiManager {
     this._baseSessionPromise = (async () => {
       try {
         const session = await createSession({
+          ...MODEL_IO_OPTIONS,
           initialPrompts: [
             {
               role: 'system',

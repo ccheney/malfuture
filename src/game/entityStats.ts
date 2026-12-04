@@ -563,6 +563,24 @@ export function getEntityInspectorData(
       const shCur = Math.round(buildingEntity.shieldHp ?? shMax);
       stats.push({ id: 'shield', label: 'DOME SHLD', value: `${shCur}/${shMax}`, delta: '', state: 'normal' });
     }
+    if (entity.type === 'launchpad') {
+      const stageLabels: Record<string, string> = {
+        empty: 'EMPTY PAD',
+        building_rocket: 'BUILDING BOOSTER',
+        rocket_ready: 'BOOSTER READY',
+        building_sat: 'LOADING STARLINK',
+        ready_to_launch: 'ARMED FOR LAUNCH',
+        launching: 'IGNITION / ASCENT',
+      };
+      const st = String(buildingEntity.rocketStage || 'empty');
+      stats.push({
+        id: 'launchpad_stage',
+        label: 'GANTRY',
+        value: stageLabels[st] || st.toUpperCase(),
+        delta: '',
+        state: st === 'ready_to_launch' || st === 'launching' ? 'buff' : 'normal',
+      });
+    }
     if (stratAdj?.tags?.includes('power_district')) {
       buffs.push({
         label: `Power District +${stratAdj.powerBonus}⚡`,

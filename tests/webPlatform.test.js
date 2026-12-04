@@ -1295,6 +1295,11 @@ test('InputController supports 1..9 control groups, F1..F4 bookmarks, ./, idle c
     assert.equal(dispatched[1].payload.patrol, true);
     assert.equal(dispatched[1].payload.queue, true);
 
+    // Default edgeScrollEnabled must be true so RTS edge panning works out-of-the-box
+    assert.equal(controller.edgeScrollEnabled, true);
+    mockWindow.dispatchEvent({ type: 'pointermove', clientX: 2, clientY: 360 });
+    assert.equal(controller.pointerInside, true, 'window pointermove over HUD must keep pointerInside active');
+
     // Fullscreen Keyboard Lock & Confined Pointer Lock + release on blur/modal
     fullscreenEl = canvas;
     controller.edgeScrollEnabled = true;

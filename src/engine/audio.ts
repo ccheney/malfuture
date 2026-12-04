@@ -3266,6 +3266,45 @@ export class AudioEngine {
     this._playTone('sine', 1568 * pm, 1520 * pm, 0.12, 0.045, 0.03, { ...opts, reverb: 0.4 });
   }
 
+  playRocketLaunch(wx?: number | null, wz?: number | null, faction = this.localFaction): void {
+    if (!this._ready('rocketLaunch', 0.8)) return;
+    const fac = normalizeFaction(faction, this.localFaction);
+    const sp =
+      wx != null && wz != null
+        ? this._spatialParams(wx, wz, { maxDist: 140, minGain: 0.25 })
+        : { gain: 0.9, pan: 0, airFreq: 18000 };
+    const g = Math.max(0.32, sp.gain);
+    const pm = this._factionPitch(fac);
+    const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction: fac, reverb: 0.35 };
+    // Ignition thump + main engine roar + ascending orbital telemetry sweep
+    this._playTone('sine', 78, 28, 0.65, 0.28 * g, 0, { ...opts, drive: true });
+    this._playFilteredNoise('lowpass', 240, 1450, 0.95, 1.55, 0.24 * g, 0.02, {
+      ...opts,
+      brown: true,
+      drive: true,
+    });
+    this._playFilteredNoise('bandpass', 620, 2200, 1.2, 1.35, 0.14 * g, 0.08, opts);
+    this._playTone('sine', 520 * pm, 1040 * pm, 0.22, 0.07 * g, 0.04, opts);
+    this._playTone('triangle', 780 * pm, 1560 * pm, 0.28, 0.05 * g, 0.22, opts);
+  }
+
+  playSatBurnup(wx?: number | null, wz?: number | null, faction = this.localFaction): void {
+    if (!this._ready('satBurnup', 0.9)) return;
+    const fac = normalizeFaction(faction, this.localFaction);
+    const sp =
+      wx != null && wz != null
+        ? this._spatialParams(wx, wz, { maxDist: 160, minGain: 0.2 })
+        : { gain: 0.78, pan: 0, airFreq: 16000 };
+    const g = Math.max(0.28, sp.gain);
+    const pm = this._factionPitch(fac);
+    const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction: fac, reverb: 0.42 };
+    // High-altitude atmospheric re-entry plasma whoosh + crackling embers + telemetry fade
+    this._playFilteredNoise('bandpass', 2600, 420, 1.35, 1.3, 0.17 * g, 0, opts);
+    this._playFilteredNoise('highpass', 1800, 750, 0.85, 0.95, 0.09 * g, 0.12, { ...opts, drive: true });
+    this._playTone('sine', 960 * pm, 320 * pm, 0.42, 0.065 * g, 0.02, opts);
+    this._playTone('triangle', 640 * pm, 190 * pm, 0.48, 0.045 * g, 0.18, opts);
+  }
+
   playExpansionSfx(
     cue: string,
     { wx = null, wz = null, faction = this.localFaction, gain = 1.0 }: ExpansionSfxOptions = {}

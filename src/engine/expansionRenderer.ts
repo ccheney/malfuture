@@ -16,6 +16,8 @@
 import { TILE_SIZE, MAP_SIZE, clamp, lerp, Mat4 } from './math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { buildExpansionModels } from '../assets/expansionModels.js';
+import { MeshBuilder } from './meshBuilder.js';
+import { buildFilletedMaglevPath, sampleClosedPath } from '../game/worldMechanics.js';
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
@@ -228,6 +230,11 @@ export class ExpansionRenderer {
   private _lastTime: number | null;
   private _emitAccum: number;
   private _rngState: number;
+  private _maglevTrackCache: {
+    key: string;
+    model: NormalizedExpansionModel;
+    gpuMesh: GpuMesh;
+  } | null;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   constructor(gl: WebGL2RenderingContext, renderer: ExpansionRendererHost | null = null, modelLib: any = null) {
@@ -261,6 +268,205 @@ export class ExpansionRenderer {
     this._lastTime = null;
     this._emitAccum = 0;
     this._rngState = 0x7a2b51d9;
+    this._maglevTrackCache = null;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private _ensureMaglevTrackModel(sim: any): NormalizedExpansionModel | null {
+    const gl = this.gl;
+    if (!gl) return null;
+    const rawRoute = sim?.worldMechanics?.maglevRoute || sim?.maglevRoute || sim?.map?.maglevRoute || [];
+    if (!Array.isArray(rawRoute) || rawRoute.length < 2) {
+      if (this._maglevTrackCache) {
+        destroyMesh(gl, this._maglevTrackCache.gpuMesh);
+        this._maglevTrackCache = null;
+      }
+      return null;
+    }
+
+    const waypoints: Array<{ x: number; z: number }> = [];
+    for (let i = 0; i < rawRoute.length; i++) {
+      const pt = rawRoute[i];
+      if (!pt) continue;
+      if (Array.isArray(pt)) {
+        const a = Number(pt[0]);
+        const b = Number(pt[1]);
+        if (Number.isFinite(a) && Number.isFinite(b)) {
+          waypoints.push(
+            a < MAP_SIZE && b < MAP_SIZE ? { x: (a + 0.5) * TILE_SIZE, z: (b + 0.5) * TILE_SIZE } : { x: a, z: b }
+          );
+        }
+      } else {
+        const wx = pt.x ?? pt.wx ?? (pt.tx !== undefined ? (pt.tx + 0.5) * TILE_SIZE : NaN);
+        const wz = pt.z ?? pt.wz ?? (pt.tz !== undefined ? (pt.tz + 0.5) * TILE_SIZE : NaN);
+        if (Number.isFinite(wx) && Number.isFinite(wz)) waypoints.push({ x: wx, z: wz });
+      }
+    }
+    if (waypoints.length < 2) return null;
+
+    const key = `${sim?.map?.id || sim?.mapId || 'map'}:${waypoints.map((p) => `${Math.round(p.x)},${Math.round(p.z)}`).join(';')}`;
+    if (this._maglevTrackCache?.key === key) {
+      return this._maglevTrackCache.model;
+    }
+
+    if (this._maglevTrackCache) {
+      destroyMesh(gl, this._maglevTrackCache.gpuMesh);
+      this._maglevTrackCache = null;
+    }
+
+    const spline = buildFilletedMaglevPath(waypoints, 8.0, 8);
+    if (spline.points.length < 3 || spline.totalLen <= 1) return null;
+
+    const stepCount = Math.max(48, Math.min(340, Math.round(spline.totalLen / 2.6)));
+    const rings: Array<{ x: number; z: number; y: number; groundY: number; rx: number; rz: number; yaw: number }> = [];
+    for (let i = 0; i < stepCount; i++) {
+      const d = (i / stepCount) * spline.totalLen;
+      const s = sampleClosedPath(spline, d);
+      const sPrev = sampleClosedPath(spline, d - 1.5);
+      const sNext = sampleClosedPath(spline, d + 1.5);
+      const avgGround =
+        (this._sampleHeight(sim, sPrev.x, sPrev.z) +
+          this._sampleHeight(sim, s.x, s.z) +
+          this._sampleHeight(sim, sNext.x, sNext.z)) /
+        3.0;
+      const groundY = this._sampleHeight(sim, s.x, s.z);
+      const deckY = Math.max(groundY + 0.68, avgGround + 0.82);
+      const fx = Math.sin(s.yaw);
+      const fz = Math.cos(s.yaw);
+      rings.push({ x: s.x, z: s.z, y: deckY, groundY, rx: fz, rz: -fx, yaw: s.yaw });
+    }
+
+    const mb = new MeshBuilder();
+    const steelMat = { color: PALETTE.metal.deepSteel, specHatch: 0.72, emissive: 0.0, factionMask: 0.0 };
+    const gunmetalMat = { color: PALETTE.metal.gunmetal, specHatch: 0.62, emissive: 0.0, factionMask: 0.0 };
+    const padMat = { color: PALETTE.terrain.concrete, specHatch: 0.15, emissive: 0.0, factionMask: 0.0 };
+    const spineMat = { color: PALETTE.terrain.asphalt, specHatch: 0.18, emissive: 0.0, factionMask: 0.0 };
+    const cyanRailMat = { color: PALETTE.vitrix.voltaicMid, specHatch: 0.85, emissive: 1.38, factionMask: 0.0 };
+    const coilMat = { color: [0.16, 0.72, 0.92] as const, specHatch: 0.75, emissive: 0.95, factionMask: 0.0 };
+
+    const ptAt = (
+      r: { x: number; z: number; y: number; rx: number; rz: number },
+      hw: number,
+      dy: number
+    ): [number, number, number] => [r.x + r.rx * hw, r.y + dy, r.z + r.rz * hw];
+
+    for (let i = 0; i < stepCount; i++) {
+      const a = rings[i];
+      const b = rings[(i + 1) % stepCount];
+      const midRx = (a.rx + b.rx) * 0.5;
+      const midRz = (a.rz + b.rz) * 0.5;
+
+      // 1. Continuous elevated beveled viaduct deck & girder spine
+      mb.addQuad(ptAt(a, -0.94, 0), ptAt(a, 0.94, 0), ptAt(b, 0.94, 0), ptAt(b, -0.94, 0), steelMat, [0, 1, 0]);
+      mb.addQuad(
+        ptAt(a, -0.66, -0.36),
+        ptAt(a, 0.66, -0.36),
+        ptAt(b, 0.66, -0.36),
+        ptAt(b, -0.66, -0.36),
+        spineMat,
+        [0, -1, 0]
+      );
+      mb.addQuad(ptAt(a, 0.94, 0), ptAt(a, 0.66, -0.36), ptAt(b, 0.66, -0.36), ptAt(b, 0.94, 0), gunmetalMat, [
+        midRx,
+        -0.45,
+        midRz,
+      ]);
+      mb.addQuad(ptAt(a, -0.94, 0), ptAt(a, -0.66, -0.36), ptAt(b, -0.66, -0.36), ptAt(b, -0.94, 0), gunmetalMat, [
+        -midRx,
+        -0.45,
+        -midRz,
+      ]);
+
+      // 2. Twin raised metallic guide-rails + bright glowing cyan magnetic levitation strips
+      for (const side of [-1, 1]) {
+        const inner = side * 0.74;
+        const outer = side * 0.98;
+        const nSide: [number, number, number] = [midRx * side, 0, midRz * side];
+        const nIn: [number, number, number] = [-midRx * side, 0, -midRz * side];
+        // Metal rail wall
+        mb.addQuad(
+          ptAt(a, outer, 0),
+          ptAt(a, outer, 0.24),
+          ptAt(b, outer, 0.24),
+          ptAt(b, outer, 0),
+          gunmetalMat,
+          nSide
+        );
+        mb.addQuad(ptAt(a, inner, 0), ptAt(a, inner, 0.24), ptAt(b, inner, 0.24), ptAt(b, inner, 0), gunmetalMat, nIn);
+        mb.addQuad(
+          ptAt(a, inner, 0.24),
+          ptAt(a, outer, 0.24),
+          ptAt(b, outer, 0.24),
+          ptAt(b, inner, 0.24),
+          steelMat,
+          [0, 1, 0]
+        );
+        // Glowing cyan levitation conductor ribbon along top/inner edge of each rail
+        const gIn = side * 0.76;
+        const gOut = side * 0.92;
+        mb.addQuad(
+          ptAt(a, gIn, 0.29),
+          ptAt(a, gOut, 0.29),
+          ptAt(b, gOut, 0.29),
+          ptAt(b, gIn, 0.29),
+          cyanRailMat,
+          [0, 1, 0]
+        );
+        mb.addQuad(
+          ptAt(a, gOut, 0.24),
+          ptAt(a, gOut, 0.29),
+          ptAt(b, gOut, 0.29),
+          ptAt(b, gOut, 0.24),
+          cyanRailMat,
+          nSide
+        );
+        mb.addQuad(ptAt(a, gIn, 0.24), ptAt(a, gIn, 0.29), ptAt(b, gIn, 0.29), ptAt(b, gIn, 0.24), cyanRailMat, nIn);
+      }
+
+      // 3. Central recessed linear-induction coil track & periodic architectural support piers
+      mb.addQuad(
+        ptAt(a, -0.24, 0.04),
+        ptAt(a, 0.24, 0.04),
+        ptAt(b, 0.24, 0.04),
+        ptAt(b, -0.24, 0.04),
+        spineMat,
+        [0, 1, 0]
+      );
+      mb.addBox(a.x, a.y + 0.07, a.z, 1.38, 0.07, 0.28, { ...gunmetalMat, rot: [0, a.yaw, 0] });
+      mb.addBox(a.x, a.y + 0.09, a.z, 0.42, 0.08, 0.16, { ...coilMat, rot: [0, a.yaw, 0] });
+
+      if (i % 4 === 0) {
+        const pierTop = a.y - 0.32;
+        const pierBot = a.groundY - 0.55;
+        const pierH = Math.max(0.6, pierTop - pierBot);
+        const pierMidY = pierBot + pierH * 0.5;
+        mb.addBeveledBox(a.x, pierMidY, a.z, 0.72, pierH, 0.72, 0.06, { ...padMat, rot: [0, a.yaw, 0] });
+        mb.addBeveledBox(a.x, pierTop - 0.1, a.z, 1.48, 0.22, 0.82, 0.04, { ...steelMat, rot: [0, a.yaw, 0] });
+        mb.addBox(a.x, pierTop - 0.1, a.z, 1.52, 0.06, 0.18, { ...cyanRailMat, rot: [0, a.yaw, 0] });
+      }
+    }
+
+    const built = mb.build();
+    if (!built || built.vertexCount === 0 || built.indices.length === 0) return null;
+    const gpuMesh = uploadMesh(gl, built);
+    const model: NormalizedExpansionModel = {
+      parts: [
+        {
+          vao: gpuMesh.vao,
+          vbo: gpuMesh.vbo,
+          ebo: gpuMesh.ebo,
+          indexCount: gpuMesh.indexCount,
+          vertexCount: gpuMesh.vertexCount,
+          indexType: gpuMesh.indexType,
+          vertices: built.vertices,
+          role: 'body',
+          pivot: [0, 0, 0],
+          parent: null,
+        },
+      ],
+    };
+    this._maglevTrackCache = { key, model, gpuMesh };
+    return model;
   }
 
   getProgramSpecs(): ExpansionProgramSpec[] {
@@ -821,10 +1027,39 @@ export class ExpansionRenderer {
       }
     }
 
-    // 8. Maglev Waystations & Gliding Armored Train
-    const maglev = sim?.worldMechanics?.maglev || null;
+    // 8. Futuristic Maglev Viaduct, Waystations & 3-Car Articulated Bullet Train
+    const trackModel = this._ensureMaglevTrackModel(sim);
+    if (trackModel) {
+      items.push({
+        model: trackModel,
+        modelKey: 'maglev_viaduct',
+        wx: 0,
+        wy: 0,
+        wz: 0,
+        rx: 0,
+        yaw: 0,
+        rz: 0,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+        team: -1,
+        factionColors: this._getTeamColors(sim, -1),
+        emissiveBoost: 1.25,
+        hitFlash: 0,
+        buildProgress: 1,
+        tint: [1, 1, 1],
+        castShadow: true,
+        entity: null,
+        objectId: encodeExpansionObjectId(objIdx++),
+      });
+    }
+
     const waystations =
-      maglev?.waystations || sim?.worldMechanics?.waystations || sim?.waystations || sim?.map?.waystations || [];
+      sim?.worldMechanics?.maglev?.waystations ||
+      sim?.worldMechanics?.waystations ||
+      sim?.waystations ||
+      sim?.map?.waystations ||
+      [];
     for (let i = 0; i < waystations.length; i++) {
       const ws = waystations[i];
       if (!ws) continue;
@@ -836,40 +1071,43 @@ export class ExpansionRenderer {
       pushMesh('rail_waystation', wx, wy, wz, {
         yaw: ws.yaw ?? 0,
         team: owner,
-        emissiveBoost: owner >= 0 ? 1.3 : 0.85,
+        emissiveBoost: owner >= 0 ? 1.35 : 0.9,
       });
     }
 
-    const train = maglev?.train || sim?.worldMechanics?.train || sim?.maglevTrain || null;
-    if (train) {
-      const isDerailed = Boolean(train.derailed || train.state === 'derailed');
+    const train = sim?.worldMechanics?.maglev?.train || sim?.worldMechanics?.train || sim?.maglevTrain || null;
+    if (train && sim?.worldMechanics?.maglev?.active !== false) {
       const tx = lerp(train.prevX ?? train.x ?? 0, train.x ?? 0, alpha);
       const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
-      if (inBounds(tx, tz, 12.0) && this._isVisible(sim, tx, tz)) {
-        const ty =
-          (typeof train.y === 'number' && Number.isFinite(train.y) ? train.y : this._sampleHeight(sim, tx, tz)) +
-          (isDerailed ? 0.05 : 0.35);
+      const derailed = Boolean(train.derailed || train.state === 'derailed');
+      if (inBounds(tx, tz, 16.0) && this._isVisible(sim, tx, tz)) {
+        const ty = Math.max(train.y ?? 0, this._sampleHeight(sim, tx, tz) + (derailed ? 0.15 : 1.08));
         const yaw = train.yaw ?? 0;
-        const derailedRoll = isDerailed ? 0.28 : 0;
+        const derailedRoll = derailed ? 0.28 : 0;
         pushMesh('maglev_train', tx, ty, tz, {
           yaw,
           rz: derailedRoll,
-          scale: 1.15,
-          emissiveBoost: isDerailed ? 0.35 : 1.35,
+          scale: 1.16,
+          emissiveBoost: derailed ? 0.35 : 1.45,
           hitFlash: train.hitFlash || 0,
         });
-        // Two articulated freight cars trailing smoothly along heading
+
         const fx = Math.sin(yaw);
         const fz = Math.cos(yaw);
-        for (let cIdx = 1; cIdx <= 2; cIdx++) {
-          const cx = tx - fx * (cIdx * 4.4);
-          const cz = tz - fz * (cIdx * 4.4);
-          const cy = this._sampleHeight(sim, cx, cz) + (isDerailed ? 0.05 : 0.35);
-          pushMesh('maglev_train', cx, cy, cz, {
-            yaw,
+        const cars = Array.isArray(train.cars) && train.cars.length > 0 ? train.cars : null;
+        const carModel = this.models.maglev_car ? 'maglev_car' : 'maglev_train';
+        for (let cIdx = 0; cIdx < 2; cIdx++) {
+          const car = cars?.[cIdx];
+          const cx = car ? car.x : tx - fx * ((cIdx + 1) * 4.7);
+          const cz = car ? car.z : tz - fz * ((cIdx + 1) * 4.7);
+          if (!this._isVisible(sim, cx, cz)) continue;
+          const cy = this._sampleHeight(sim, cx, cz) + (derailed ? 0.15 : 1.04);
+          const cYaw = car ? car.yaw : yaw;
+          pushMesh(carModel, cx, cy, cz, {
+            yaw: cYaw,
             rz: derailedRoll * (cIdx % 2 === 0 ? -0.7 : 0.8),
-            scale: [1.05, 0.94, 0.96],
-            emissiveBoost: isDerailed ? 0.25 : 1.15,
+            scale: [1.08, 1.02, 1.02],
+            emissiveBoost: derailed ? 0.25 : 1.28,
           });
         }
       }
@@ -1910,112 +2148,124 @@ export class ExpansionRenderer {
       }
     }
 
-    // 4. Maglev Rail Spline & Train Lights
-    const maglevFx = sim?.worldMechanics?.maglev || null;
-    const route =
-      maglevFx?.waypoints || sim?.worldMechanics?.maglevRoute || sim?.maglevRoute || sim?.map?.maglevRoute || [];
-    if (route.length >= 2) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const toWorld = (pt: any): [number, number] => {
-        if (Array.isArray(pt)) return [pt[0], pt[1]];
-        const wx = pt.x ?? pt.wx ?? ((pt.tx ?? 0) + 0.5) * TILE_SIZE;
-        const wz = pt.z ?? pt.wz ?? ((pt.tz ?? 0) + 0.5) * TILE_SIZE;
-        return [wx, wz];
-      };
-      for (let i = 0; i < route.length; i++) {
-        const [ax, az] = toWorld(route[i]);
-        const [bx, bz] = toWorld(route[(i + 1) % route.length]);
-        const segMinX = Math.min(ax, bx);
-        const segMaxX = Math.max(ax, bx);
-        const segMinZ = Math.min(az, bz);
-        const segMaxZ = Math.max(az, bz);
-        if (segMaxX + 16.0 < minX || segMinX - 16.0 > maxX || segMaxZ + 16.0 < minZ || segMinZ - 16.0 > maxZ) continue;
-
-        const dx = bx - ax;
-        const dz = bz - az;
-        const len = Math.hypot(dx, dz) || 1;
-        const ux = dx / len;
-        const uz = dz / len;
-        const rx = -uz * 0.56;
-        const rz = ux * 0.56;
-        const subSteps = Math.max(1, Math.ceil(len / 6.0));
-        for (let s = 0; s < subSteps; s++) {
-          const t0 = s / subSteps;
-          const t1 = (s + 1) / subSteps;
-          let x0 = lerp(ax, bx, t0);
-          let z0 = lerp(az, bz, t0);
-          let x1 = lerp(ax, bx, t1);
-          let z1 = lerp(az, bz, t1);
-          if (s === 0) {
-            x0 -= ux * 0.32;
-            z0 -= uz * 0.32;
-          }
-          if (s === subSteps - 1) {
-            x1 += ux * 0.32;
-            z1 += uz * 0.32;
-          }
-          const mx = (x0 + x1) * 0.5;
-          const mz = (z0 + z1) * 0.5;
-          if (!inBounds(mx, mz, 12.0)) continue;
-          if (!this._isExplored(sim, mx, mz) && !this._isExplored(sim, x0, z0) && !this._isExplored(sim, x1, z1))
-            continue;
-
-          const ay = this._sampleHeight(sim, x0, z0) + 0.16;
-          const by = this._sampleHeight(sim, x1, z1) + 0.16;
-          // Dark steel track bed + twin glowing cyan maglev rails
-          this._pushGroundLine(x0, ay - 0.04, z0, x1, by - 0.04, z1, 0.78, PALETTE.metal.deepSteel, 0.0, 0.85, 0);
-          this._pushGroundLine(
-            x0 + rx,
-            ay,
-            z0 + rz,
-            x1 + rx,
-            by,
-            z1 + rz,
-            0.09,
-            PALETTE.vitrix.voltaicMid,
-            1.5,
-            0.9,
-            0
-          );
-          this._pushGroundLine(
-            x0 - rx,
-            ay,
-            z0 - rz,
-            x1 - rx,
-            by,
-            z1 - rz,
-            0.09,
-            PALETTE.vitrix.voltaicMid,
-            1.5,
-            0.9,
-            0
-          );
-        }
+    // 4. Maglev Magnetic Pulse Streaks, Train Underglow & Station Docking Rings
+    // (The solid 3D viaduct & guide rails render inside GBuffer/Shadow pass with full FoW parity!)
+    const magSpline = sim?.worldMechanics?.maglev?.spline;
+    if (magSpline && magSpline.totalLen > 1 && magSpline.points?.length >= 2) {
+      const pulseCount = 8;
+      for (let p = 0; p < pulseCount; p++) {
+        const d0 =
+          (((time * 18.0 + (p / pulseCount) * magSpline.totalLen) % magSpline.totalLen) + magSpline.totalLen) %
+          magSpline.totalLen;
+        const p0 = sampleClosedPath(magSpline, d0);
+        const p1 = sampleClosedPath(magSpline, d0 + 3.2);
+        const mx = (p0.x + p1.x) * 0.5;
+        const mz = (p0.z + p1.z) * 0.5;
+        if (!inBounds(mx, mz, 8.0) || !this._isExplored(sim, mx, mz)) continue;
+        const y0 = this._sampleHeight(sim, p0.x, p0.z) + 1.16;
+        const y1 = this._sampleHeight(sim, p1.x, p1.z) + 1.16;
+        const rx = Math.cos(p0.yaw) * 0.85;
+        const rz = -Math.sin(p0.yaw) * 0.85;
+        this._pushGroundLine(
+          p0.x + rx,
+          y0,
+          p0.z + rz,
+          p1.x + rx,
+          y1,
+          p1.z + rz,
+          0.14,
+          PALETTE.vitrix.voltaicCore,
+          2.0,
+          0.72,
+          0
+        );
+        this._pushGroundLine(
+          p0.x - rx,
+          y0,
+          p0.z - rz,
+          p1.x - rx,
+          y1,
+          p1.z - rz,
+          0.14,
+          PALETTE.vitrix.voltaicCore,
+          2.0,
+          0.72,
+          0
+        );
       }
     }
 
-    const train = maglevFx?.train || sim?.worldMechanics?.train || sim?.maglevTrain || null;
-    if (train && inBounds(train.x ?? 0, train.z ?? 0) && this._isVisible(sim, train.x ?? 0, train.z ?? 0)) {
+    const train = sim?.worldMechanics?.maglev?.train || sim?.worldMechanics?.train || sim?.maglevTrain || null;
+    if (
+      train &&
+      sim?.worldMechanics?.maglev?.active !== false &&
+      inBounds(train.x ?? 0, train.z ?? 0) &&
+      this._isVisible(sim, train.x ?? 0, train.z ?? 0)
+    ) {
       const tx = lerp(train.prevX ?? train.x ?? 0, train.x ?? 0, alpha);
       const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
-      const ty = (train.y ?? this._sampleHeight(sim, tx, tz)) + 0.55;
+      const ty = Math.max(train.y ?? 0, this._sampleHeight(sim, tx, tz) + 1.08);
       const yaw = train.yaw ?? 0;
-      const fx = Math.sin(yaw),
-        fz = Math.cos(yaw);
-      if (!train.derailed && train.state !== 'derailed') {
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const derailed = Boolean(train.derailed || train.state === 'derailed');
+      const docked = train.state === 'docked';
+      if (!derailed) {
+        // Magnetic hover plasma underglow along lead locomotive + 2 articulated coaches
+        const pulseCol = docked ? PALETTE.fx.selectGreen : PALETTE.vitrix.voltaicCore;
         this._pushGroundLine(
-          tx + fx * 2.5,
-          ty,
-          tz + fz * 2.5,
-          tx + fx * 7.5,
-          ty - 0.25,
-          tz + fz * 7.5,
+          tx - fx * 1.4,
+          ty + 0.04,
+          tz - fz * 1.4,
+          tx + fx * 2.1,
+          ty + 0.04,
+          tz + fz * 2.1,
+          1.15,
+          pulseCol,
+          1.6,
           0.42,
-          PALETTE.fx.explosionCore,
-          1.8,
-          0.45,
           0
         );
+        const cars = Array.isArray(train.cars) ? train.cars : [];
+        for (let cIdx = 0; cIdx < cars.length; cIdx++) {
+          const car = cars[cIdx];
+          if (!this._isVisible(sim, car.x, car.z)) continue;
+          const cy = this._sampleHeight(sim, car.x, car.z) + 1.06;
+          const cfx = Math.sin(car.yaw);
+          const cfz = Math.cos(car.yaw);
+          this._pushGroundLine(
+            car.x - cfx * 1.5,
+            cy + 0.04,
+            car.z - cfz * 1.5,
+            car.x + cfx * 1.5,
+            cy + 0.04,
+            car.z + cfz * 1.5,
+            0.98,
+            PALETTE.vitrix.voltaicMid,
+            1.4,
+            0.34,
+            0
+          );
+        }
+        // Forward locomotive headlight beams
+        const beamLen = docked ? 4.2 : 8.5;
+        const beamAlpha = docked ? 0.28 + 0.14 * Math.sin(time * 5.0) : 0.48;
+        this._pushGroundLine(
+          tx + fx * 2.7,
+          ty + 0.48,
+          tz + fz * 2.7,
+          tx + fx * (2.7 + beamLen),
+          ty + 0.12,
+          tz + fz * (2.7 + beamLen),
+          0.56,
+          PALETTE.fx.explosionCore,
+          1.9,
+          beamAlpha,
+          0
+        );
+        if (docked) {
+          this._pushRing(tx, ty + 0.12, tz, 2.2 + 0.5 * Math.sin(time * 6.0), PALETTE.fx.selectGreen, 1.5, 0.55, 1);
+        }
       }
     }
 
@@ -2258,6 +2508,10 @@ export class ExpansionRenderer {
   dispose(): void {
     const gl = this.gl;
     if (!gl) return;
+    if (this._maglevTrackCache) {
+      destroyMesh(gl, this._maglevTrackCache.gpuMesh);
+      this._maglevTrackCache = null;
+    }
     for (let i = 0; i < this._ownedMeshes.length; i++) {
       destroyMesh(gl, this._ownedMeshes[i]);
     }

@@ -464,6 +464,8 @@ export interface RenderEntityData {
   selfRepairActive?: boolean;
   animPhase?: number;
   scale?: number;
+  rocketStage?: string;
+  rocketProgress?: number;
   vetRank?: number;
   isLeviathan?: boolean;
   [key: string]: unknown;
@@ -777,6 +779,7 @@ export interface RenderSimulationLike {
     team?: number;
   }>;
   orbitalSat?: {
+    team?: number;
     active?: boolean;
     x: number;
     z: number;
@@ -786,7 +789,71 @@ export interface RenderSimulationLike {
     endX?: number;
     endZ?: number;
     progress?: number;
+    passesRemaining?: number;
+    maxPasses?: number;
+    satCount?: number;
+    launchingRockets?: Array<{
+      id?: number;
+      team?: number;
+      buildingId?: number;
+      x: number;
+      y: number;
+      z: number;
+      vy?: number;
+      age?: number;
+      duration?: number;
+    }>;
+    burnupSats?: Array<{
+      id?: number;
+      team?: number;
+      x: number;
+      y: number;
+      z: number;
+      vx?: number;
+      vy?: number;
+      vz?: number;
+      age?: number;
+      duration?: number;
+    }>;
   } | null;
+  orbitalSats?: Array<{
+    team?: number;
+    active?: boolean;
+    x: number;
+    z: number;
+    radiusTiles?: number;
+    startX?: number;
+    startZ?: number;
+    endX?: number;
+    endZ?: number;
+    progress?: number;
+    passesRemaining?: number;
+    maxPasses?: number;
+    satCount?: number;
+    launchingRockets?: Array<{
+      id?: number;
+      team?: number;
+      buildingId?: number;
+      x: number;
+      y: number;
+      z: number;
+      vy?: number;
+      age?: number;
+      duration?: number;
+    }>;
+    burnupSats?: Array<{
+      id?: number;
+      team?: number;
+      x: number;
+      y: number;
+      z: number;
+      vx?: number;
+      vy?: number;
+      vz?: number;
+      age?: number;
+      duration?: number;
+    }>;
+  }>;
   dayNight?: { enabled?: boolean; timeOfDay?: number } | null;
   weather?: {
     enabled?: boolean;
@@ -1133,6 +1200,11 @@ export interface RendererContext {
   _pushOrbitalSatSwath: (
     sim: RenderSimulationLike | null | undefined,
     sat: NonNullable<RenderSimulationLike['orbitalSat']>,
+    camera: CameraLike,
+    time: number
+  ) => void;
+  _pushOrbitalLaunchAndBurnupFx: (
+    sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
     time: number
   ) => void;

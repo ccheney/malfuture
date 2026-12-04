@@ -228,6 +228,8 @@ export const netSnapshotApplyMethods = {
         const yardTier = (row[23] as number) || 1;
         const upgradingTier = (row[24] as number) || 0;
         const upgradeProgress = (row[25] as number) || 0;
+        const rocketStage = (row[26] as string | undefined) || undefined;
+        const rocketProgress = (row[27] as number | undefined) || 0;
 
         seenBldIds.add(id);
         const existing = existingBld.get(id);
@@ -272,6 +274,8 @@ export const netSnapshotApplyMethods = {
           existing.yardTier = yardTier;
           existing.upgradingTier = upgradingTier;
           existing.upgradeProgress = upgradeProgress;
+          if (rocketStage) existing.rocketStage = rocketStage;
+          existing.rocketProgress = rocketProgress;
           if (droneReserve !== undefined) existing.droneReserve = droneReserve;
           if (droneMax !== undefined) existing.droneMax = droneMax;
           if (wasConstructing && buildProgress >= 1.0 && team === this.localTeam) {
@@ -336,6 +340,8 @@ export const netSnapshotApplyMethods = {
             yardTier,
             upgradingTier,
             upgradeProgress,
+            rocketStage: rocketStage || (type === 'launchpad' ? 'empty' : undefined),
+            rocketProgress,
             allianceTeam: this._getAlliance(team),
             droneMax: droneMax ?? (def.droneMax || 0),
             droneReserve: droneReserve ?? (def.droneMax || 0),
@@ -574,6 +580,42 @@ export const netSnapshotApplyMethods = {
         if (typeof srcSat.gapTimer === 'number' && Number.isFinite(srcSat.gapTimer)) dstSat.gapTimer = srcSat.gapTimer;
         if (typeof srcSat.radiusTiles === 'number' && Number.isFinite(srcSat.radiusTiles)) {
           dstSat.radiusTiles = srcSat.radiusTiles;
+        }
+        if (typeof srcSat.passesRemaining === 'number' && Number.isFinite(srcSat.passesRemaining)) {
+          dstSat.passesRemaining = srcSat.passesRemaining;
+        }
+        if (typeof srcSat.maxPasses === 'number' && Number.isFinite(srcSat.maxPasses)) {
+          dstSat.maxPasses = srcSat.maxPasses;
+        }
+        if (typeof srcSat.satCount === 'number' && Number.isFinite(srcSat.satCount)) {
+          dstSat.satCount = srcSat.satCount;
+        }
+        if (Array.isArray(srcSat.launchingRockets)) {
+          dstSat.launchingRockets = (srcSat.launchingRockets as Array<Record<string, unknown>>).map((r) => ({
+            id: Number(r.id || 0),
+            buildingId: Number(r.buildingId || 0),
+            team: Number(r.team || 0),
+            x: Number(r.x || 0),
+            baseY: Number(r.baseY || 0),
+            y: Number(r.y || 0),
+            z: Number(r.z || 0),
+            age: Number(r.age || 0),
+            duration: Number(r.duration || 3.6),
+          }));
+        }
+        if (Array.isArray(srcSat.burnupSats)) {
+          dstSat.burnupSats = (srcSat.burnupSats as Array<Record<string, unknown>>).map((b) => ({
+            id: Number(b.id || 0),
+            x: Number(b.x || 0),
+            y: Number(b.y || 0),
+            z: Number(b.z || 0),
+            vx: Number(b.vx || 0),
+            vy: Number(b.vy || 0),
+            vz: Number(b.vz || 0),
+            age: Number(b.age || 0),
+            duration: Number(b.duration || 4.5),
+            seed: Number(b.seed || 0),
+          }));
         }
       }
       this.orbitalSat = this.orbitalSats[lt] || this.orbitalSats[0] || this.orbitalSat;

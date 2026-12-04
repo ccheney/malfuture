@@ -55,14 +55,32 @@ float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {
   return shadow / 9.0;
 }
 
+const float FOG_CANOPY_Y = 8.5;
+const float FOG_UPPER_Y = 11.6;
+
 vec2 sampleFogMasks(vec3 worldPos) {
   if (uIgnoreFog > 0.5) {
     return vec2(1.0, 1.0);
   }
-  vec2 uv = clamp(worldPos.xz / uMapWorldSize, 0.001, 0.999);
-  float f = texture(uFogTex, uv).r;
-  float explored = smoothstep(0.12, 0.36, f);
-  float visible = smoothstep(0.62, 0.86, f);
+  vec2 groundUv = clamp(worldPos.xz / uMapWorldSize, 0.001, 0.999);
+  float fGround = texture(uFogTex, groundUv).r;
+  float groundExplored = smoothstep(0.12, 0.36, fGround);
+  float groundVisible = smoothstep(0.62, 0.86, fGround);
+
+  float explored = groundExplored;
+  vec3 rayDir = worldPos - uCameraPos;
+  if (worldPos.y < FOG_CANOPY_Y + 0.9 && rayDir.y < -0.001) {
+    float t = (FOG_CANOPY_Y - uCameraPos.y) / rayDir.y;
+    if (t > 0.0) {
+      vec2 canopyXZ = uCameraPos.xz + rayDir.xz * t;
+      vec2 canopyUv = clamp(canopyXZ / uMapWorldSize, 0.001, 0.999);
+      float canopyExplored = smoothstep(0.12, 0.36, texture(uFogTex, canopyUv).r);
+      float underCanopy = 1.0 - smoothstep(FOG_CANOPY_Y - 2.6, FOG_CANOPY_Y + 0.9, worldPos.y);
+      explored = min(groundExplored, mix(1.0, canopyExplored, underCanopy));
+    }
+  }
+
+  float visible = min(groundVisible, explored);
   return vec2(explored, visible);
 }
 
@@ -87,17 +105,21 @@ vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos) {
 
 vec3 sampleFogCloud(vec3 worldPos, out vec3 cloudEmissive) {
   vec3 rayDir = worldPos - uCameraPos;
+  // Project lower base deck at rooftop altitude (y = 8.5) and upper drifting wisps (y = 11.6)
   vec2 cloudXZ = rayDir.y < -0.001
-    ? (uCameraPos.xz + rayDir.xz * ((3.0 - uCameraPos.y) / rayDir.y))
+    ? (uCameraPos.xz + rayDir.xz * ((FOG_CANOPY_Y - uCameraPos.y) / rayDir.y))
+    : worldPos.xz;
+  vec2 upperXZ = rayDir.y < -0.001
+    ? (uCameraPos.xz + rayDir.xz * ((FOG_UPPER_Y - uCameraPos.y) / rayDir.y))
     : worldPos.xz;
 
-  // 3 drifting cloud octaves from uPanelInkTex.b (seamless periodic noise)
+  // Dual-altitude parallax cloud octaves from uPanelInkTex.b (seamless periodic noise)
   float c1 = texture(uPanelInkTex, cloudXZ * 0.011 + vec2(uTime * 0.007, uTime * 0.003)).b;
-  float c2 = texture(uPanelInkTex, cloudXZ * 0.023 + vec2(-uTime * 0.005, uTime * 0.009)).b;
-  float c3 = texture(uPanelInkTex, cloudXZ * 0.049 + vec2(uTime * 0.011, -uTime * 0.006)).b;
-  float cloudDensity = clamp(c1 * 0.52 + c2 * 0.32 + c3 * 0.16, 0.0, 1.0);
+  float c2 = texture(uPanelInkTex, upperXZ * 0.019 + vec2(-uTime * 0.006, uTime * 0.010)).b;
+  float c3 = texture(uPanelInkTex, upperXZ * 0.044 + vec2(uTime * 0.012, -uTime * 0.007)).b;
+  float cloudDensity = clamp(c1 * 0.48 + c2 * 0.34 + c3 * 0.18, 0.0, 1.0);
   float thinPocket = smoothstep(0.76, 0.24, cloudDensity);
-  float billow = smoothstep(0.28, 0.78, cloudDensity);
+  float billow = smoothstep(0.24, 0.78, cloudDensity);
 
   // Subtly refract cloudXZ before sampling diffused city neon glow
   vec2 refractOffset = vec2(c2 - 0.5, c3 - 0.5) * 4.2;
@@ -107,8 +129,8 @@ vec3 sampleFogCloud(vec3 worldPos, out vec3 cloudEmissive) {
   vec3 cityNeon = texture(uCityGlowTex, clamp(glowUv, 0.002, 0.998)).rgb * edgeFade;
 
   float nightScale = mix(0.76, 1.18, uWeatherNight);
-  vec3 slateDeep = mix(vec3(0.075, 0.095, 0.135), vec3(0.045, 0.058, 0.092), uWeatherNight);
-  vec3 slateHigh = mix(vec3(0.145, 0.175, 0.230), vec3(0.088, 0.108, 0.155), uWeatherNight);
+  vec3 slateDeep = mix(vec3(0.080, 0.102, 0.145), vec3(0.048, 0.062, 0.098), uWeatherNight);
+  vec3 slateHigh = mix(vec3(0.165, 0.198, 0.258), vec3(0.102, 0.125, 0.175), uWeatherNight);
   vec3 cloudCol = mix(slateDeep, slateHigh, billow);
 
   float transmit = mix(0.24, 0.78, thinPocket) * nightScale;

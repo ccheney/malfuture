@@ -366,6 +366,10 @@ export interface BuildingState {
   shieldHp?: number;
   shieldMaxHp?: number;
   socketedCores?: number;
+  rocketStage?: string;
+  rocketProgress?: number;
+  rocketTimer?: number;
+  rocketDuration?: number;
   rallyPoint: { x: number; z: number } | null;
   [key: string]: unknown;
 }
@@ -451,6 +455,7 @@ export type NetCommandName =
   | 'deployMcv'
   | 'upgradeYard'
   | 'cancelYardUpgrade'
+  | 'launchpadAction'
   | 'salvage'
   | 'surrender'
   | 'pickupRelic'
@@ -801,4 +806,5 @@ export interface HudCallbacks {
   onSabotageFactory?: (sapperId: number, buildingId: number) => void;
   onUpgradeYard?: (buildingId: number) => boolean | void;
   onCancelYardUpgrade?: (buildingId: number) => boolean | void;
+  onLaunchpadAction?: (buildingId: number, action: 'build_rocket' | 'build_sat' | 'launch') => boolean | void;
 }

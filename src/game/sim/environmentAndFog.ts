@@ -6,6 +6,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp } from '../../engine/math.
 import { BUILDINGS, UNITS } from '../config.js';
 import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
 import { PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
+import { getStarlinkPositions } from './buildingsAndPowers.js';
 
 export const environmentAndFogMethods = {
   _initStartingForces(this: Simulation): void {
@@ -175,7 +176,14 @@ export const environmentAndFogMethods = {
 
       const localSat = this.orbitalSats?.[lt] || this.orbitalSat;
       if (localSat?.active) {
-        this.fog.revealCircle(localSat.x / TILE_SIZE, localSat.z / TILE_SIZE, localSat.radiusTiles);
+        const nodes = getStarlinkPositions(localSat);
+        for (let k = 0; k < nodes.length; k++) {
+          this.fog.revealCircle(
+            nodes[k].x / TILE_SIZE,
+            nodes[k].z / TILE_SIZE,
+            Math.round((localSat.radiusTiles || 22) * 0.85)
+          );
+        }
       }
 
       this.fog.syncTexData();
@@ -229,8 +237,11 @@ export const environmentAndFogMethods = {
       for (let t = 0; t < this.orbitalSats.length; t++) {
         const sat = this.orbitalSats[t];
         if (!sat || !sat.active || !this.isAllyTeam(teamId, t)) continue;
-        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22;
-        tFog.revealCircle(sat.x / TILE_SIZE, sat.z / TILE_SIZE, satR);
+        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 26 : Math.round((sat.radiusTiles || 22) * 0.85);
+        const nodes = getStarlinkPositions(sat);
+        for (let k = 0; k < nodes.length; k++) {
+          tFog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
+        }
       }
     }
     if (this.reconZones.length > 0) {
@@ -278,13 +289,21 @@ export const environmentAndFogMethods = {
       for (let t = 0; t < this.orbitalSats.length; t++) {
         const sat = this.orbitalSats[t];
         if (!sat || !sat.active || !this.isAllyTeam(lt, t)) continue;
-        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22;
-        this.fog.revealCircle(sat.x / TILE_SIZE, sat.z / TILE_SIZE, satR);
+        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 26 : Math.round((sat.radiusTiles || 22) * 0.85);
+        const nodes = getStarlinkPositions(sat);
+        for (let k = 0; k < nodes.length; k++) {
+          this.fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
+        }
         extraReveal = true;
       }
     } else if (this.orbitalSat?.active) {
-      const satR = this.teams[lt]?.research?.has('upg_sat_optics') ? 30 : this.orbitalSat.radiusTiles || 22;
-      this.fog.revealCircle(this.orbitalSat.x / TILE_SIZE, this.orbitalSat.z / TILE_SIZE, satR);
+      const satR = this.teams[lt]?.research?.has('upg_sat_optics')
+        ? 26
+        : Math.round((this.orbitalSat.radiusTiles || 22) * 0.85);
+      const nodes = getStarlinkPositions(this.orbitalSat);
+      for (let k = 0; k < nodes.length; k++) {
+        this.fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
+      }
       extraReveal = true;
     }
 

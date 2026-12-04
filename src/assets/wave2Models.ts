@@ -51,6 +51,7 @@ const ALL_BUILDING_IDS = [
   'droidbay',
   'factory',
   'radar',
+  'launchpad',
   'repairbay',
   'tech',
   'helipad',
@@ -923,6 +924,29 @@ function buildAureliaCoreBuilding(id: string): ModelDef<CpuMesh> {
     );
   }
 
+  if (id === 'launchpad') {
+    const body = new MeshBuilder();
+    const y0 = addPad(body, 4, 4, 'aurelia');
+    body.addPrism(0, y0 + 0.24, 0, 8, 2.35, 2.7, 0.48, FM.aureliaNavy);
+    body.addCylinder(0, y0 + 0.5, 0, 1.52, 1.52, 0.09, 12, M.recess);
+    body.addPrism(0, y0 + 0.56, 0, 8, 1.66, 1.72, 0.07, FM.aureliaGlow);
+    // Sleek pearl-white aero gantry towers + gold orbital trim
+    for (const sx of [-2.2, 2.2]) {
+      body.addBeveledBox(sx, y0 + 2.45, -1.65, 0.72, 4.6, 0.88, 0.08, FM.aureliaWhite);
+      body.addBox(sx, y0 + 2.45, -1.16, 0.22, 3.9, 0.14, FM.aureliaGlow);
+    }
+    body.addBeveledBox(0, y0 + 4.45, -1.65, 5.1, 0.42, 0.72, 0.06, FM.aureliaGold);
+    body.addBox(0, y0 + 3.6, -0.82, 0.44, 0.24, 1.55, FM.aureliaWhite);
+    for (const cz of [1.2, 2.25]) {
+      body.addCylinder(2.35, y0 + 0.88, cz, 0.52, 0.52, 1.25, 10, FM.aureliaPearl);
+    }
+    return makeModel(
+      'launchpad',
+      { body: makePart(body, [0, 0, 0], null, FM.aureliaWhite) },
+      { w: 4, h: 4, faction: 'aurelia' }
+    );
+  }
+
   if (id === 'turret' || id === 'sam') {
     const isSam = id === 'sam';
     const body = new MeshBuilder();
@@ -1361,6 +1385,28 @@ function buildRustbornCoreBuilding(id: string): ModelDef<CpuMesh> {
         beacon: makePart(beacon, [-1.18, y0 + 1.56, -1.18], null, FM.dieselGlow),
       },
       { w: 2, h: 2, faction: 'rustborn' }
+    );
+  }
+
+  if (id === 'launchpad') {
+    const body = new MeshBuilder();
+    const y0 = addPad(body, 4, 4, 'rustborn');
+    body.addBeveledBox(0, y0 + 0.24, 0, 4.9, 0.46, 4.9, 0.1, FM.rustDark);
+    body.addCylinder(0, y0 + 0.48, 0, 1.48, 1.48, 0.09, 10, M.recess);
+    body.addPrism(0, y0 + 0.54, 0, 8, 1.62, 1.68, 0.06, FM.dieselGlow);
+    addHazardStrip(body, 0, y0 + 0.5, 2.25, 3.8, 0.07, 0.22, 8, 'x');
+    // Asymmetric scrapyard crane mast & diesel gantry arms
+    body.addBeveledBox(-2.25, y0 + 2.5, -1.75, 0.96, 4.8, 0.96, 0.06, FM.rustPlate);
+    body.addBeveledBox(-1.45, y0 + 4.15, -1.05, 0.34, 0.34, 1.85, 0.04, { ...FM.scrapIron, rot: [0, 0.72, 0] });
+    body.addCylinder(-2.25, y0 + 5.15, -1.75, 0.16, 0.2, 0.65, 6, FM.dieselGlow);
+    // Scarred fuel drums
+    for (const dx of [2.15, 2.65]) {
+      body.addCylinder(dx, y0 + 0.9, -1.8, 0.42, 0.42, 1.38, 8, FM.rustAmber);
+    }
+    return makeModel(
+      'launchpad',
+      { body: makePart(body, [0, 0, 0], null, FM.rustPlate) },
+      { w: 4, h: 4, faction: 'rustborn' }
     );
   }
 

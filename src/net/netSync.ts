@@ -69,6 +69,7 @@ export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'deployMcv',
   'upgradeYard',
   'cancelYardUpgrade',
+  'launchpadAction',
   'salvage',
   'surrender',
   'pickupRelic',

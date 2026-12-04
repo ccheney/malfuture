@@ -257,7 +257,9 @@ export interface InputControllerOptions {
   onPackOrDeploy?: (() => void) | null;
   onUiNotify?: ((msg: string) => void) | null;
   onCursorChange?: ((cursor: VirtualCursorState) => void) | null;
+  onLockChange?: (() => void) | null;
   nativeRtsControls?: boolean;
+  edgeScrollEnabled?: boolean;
 }
 
 const META_CODES = new Set(['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight']);
@@ -346,6 +348,7 @@ export class InputController {
   _keyboardLocked: boolean;
   _pointerLocked: boolean;
   _abortController: AbortController | null;
+  onLockChange: (() => void) | null;
   virtualCursor: VirtualCursorState;
 
   constructor(
@@ -372,7 +375,9 @@ export class InputController {
       onPackOrDeploy,
       onUiNotify,
       onCursorChange,
+      onLockChange,
       nativeRtsControls = true,
+      edgeScrollEnabled = true,
     }: InputControllerOptions
   ) {
     this.canvas = canvas;
@@ -398,10 +403,11 @@ export class InputController {
     this.onPackOrDeploy = typeof onPackOrDeploy === 'function' ? onPackOrDeploy : null;
     this.onUiNotify = typeof onUiNotify === 'function' ? onUiNotify : null;
     this.onCursorChange = typeof onCursorChange === 'function' ? onCursorChange : null;
+    this.onLockChange = typeof onLockChange === 'function' ? onLockChange : null;
 
     this.nativeRtsControls = nativeRtsControls !== undefined ? Boolean(nativeRtsControls) : true;
     this.keysDown = new Set();
-    this._edgeScrollEnabled = false;
+    this._edgeScrollEnabled = edgeScrollEnabled !== undefined ? Boolean(edgeScrollEnabled) : true;
     this.panSpeedMult = 1.0;
     this.pointerClientX = 0;
     this.pointerClientY = 0;
@@ -623,14 +629,16 @@ export class InputController {
         return false;
       }
       this._keyboardLocked = true;
+      this.onLockChange?.();
       return true;
     } catch {
       this._keyboardLocked = false;
+      this.onLockChange?.();
       return false;
     }
   }
 
-  releaseKeyboardLock() {
+  releaseKeyboardLock(): void {
     const kb = typeof navigator !== 'undefined' ? navigator.keyboard : null;
     if (kb && typeof kb.unlock === 'function') {
       try {
@@ -640,6 +648,7 @@ export class InputController {
       }
     }
     this._keyboardLocked = false;
+    this.onLockChange?.();
   }
 
   async requestConfinedPointer(): Promise<boolean> {
@@ -748,9 +757,6 @@ export class InputController {
     this.canvas.addEventListener(
       'pointerleave',
       () => {
-        if (!this.isPointerLocked()) {
-          this.pointerInside = false;
-        }
         this._clearPropHover();
       },
       opts
@@ -768,6 +774,20 @@ export class InputController {
       );
     }
     if (typeof window !== 'undefined') {
+      window.addEventListener(
+        'pointermove',
+        (e) => {
+          if (this.isModalOpen()) {
+            this.pointerInside = false;
+            return;
+          }
+          if (!this.isPointerLocked()) {
+            this._updatePointerPos(e);
+          }
+          this.pointerInside = true;
+        },
+        opts
+      );
       window.addEventListener(
         'pointerleave',
         () => {
@@ -799,15 +819,34 @@ export class InputController {
           return;
         }
 
+        if (this.nativeRtsControls && typeof document !== 'undefined' && document.fullscreenElement) {
+          if (!this._keyboardLocked) {
+            void this.acquireKeyboardLock();
+          }
+          if (this.edgeScrollEnabled && !this.isPointerLocked()) {
+            void this.requestConfinedPointer();
+          }
+        }
+
+        // In pointer-locked RTS mode, let virtual cursor clicks pass through to HUD buttons cleanly
         if (
-          this.nativeRtsControls &&
-          this.edgeScrollEnabled &&
+          e.button === 0 &&
+          this.isPointerLocked() &&
           !this._isTextInputFocused() &&
           typeof document !== 'undefined' &&
-          document.fullscreenElement &&
-          !this.isPointerLocked()
+          typeof document.elementFromPoint === 'function'
         ) {
-          void this.requestConfinedPointer();
+          const domTarget = document.elementFromPoint(this.pointerClientX, this.pointerClientY) as HTMLElement | null;
+          if (domTarget && domTarget !== this.canvas) {
+            const interactive = domTarget.closest?.('button, a, input, select, [role="button"], .minimap-wrap') as
+              | HTMLElement
+              | null
+              | undefined;
+            if (interactive && typeof interactive.click === 'function') {
+              interactive.click();
+              return;
+            }
+          }
         }
 
         if (e.button === 1 || (e.button === 0 && e.altKey)) {
@@ -1044,6 +1083,7 @@ export class InputController {
           } else {
             this.releaseLocks();
           }
+          this.onLockChange?.();
         },
         opts
       );
@@ -2859,10 +2899,14 @@ export class InputController {
     if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) right += 1;
     if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) right -= 1;
 
-    if (this.edgeScrollEnabled && this.pointerInside && !this._midDragging) {
-      const margin = 18;
-      const w = this.canvas.clientWidth || 1;
-      const h = this.canvas.clientHeight || 1;
+    const activeTag = typeof document !== 'undefined' ? document.activeElement?.tagName : '';
+    const typingInField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+    if (this.edgeScrollEnabled && this.pointerInside && !this._leftDown && !this._midDragging && !typingInField) {
+      const margin = 20;
+      const winW = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 0;
+      const winH = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 0;
+      const w = Math.max(winW, this.canvas.clientWidth || 1);
+      const h = Math.max(winH, this.canvas.clientHeight || 1);
       if (this.pointerClientX < margin) right -= 1;
       else if (this.pointerClientX > w - margin) right += 1;
       if (this.pointerClientY < margin) forward += 1;

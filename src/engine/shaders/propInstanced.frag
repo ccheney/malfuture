@@ -66,8 +66,10 @@ layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
 void main() {
-  vec2 earlyFog = sampleFogMasks(vWorldPos);
-  if (earlyFog.x < 0.008) discard;
+  if (uIgnoreFog < 0.5) {
+    vec2 groundUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
+    if (texture(uFogTex, groundUv).r < 0.08) discard;
+  }
 
   float seedRand = fract(sin(vSeed * 12.9898) * 43758.5453);
   vec3 baseColor = vColor;
@@ -212,7 +214,7 @@ void main() {
 
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
-  float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
+  float fogIdFade = smoothstep(0.16, 0.52, fogMasks.x);
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId * fogIdFade);

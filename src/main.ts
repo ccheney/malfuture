@@ -86,6 +86,7 @@ interface MainSettings extends DialogsSettingsState {
   perfGovernorEnabled: boolean;
   wakeLockEnabled: boolean;
   nativeRtsControls: boolean;
+  rtsDefaultsV2?: boolean;
   voiceCmdEnabled: boolean;
   webmcpEnabled: boolean;
   localAiEnabled: boolean;
@@ -524,7 +525,7 @@ async function main(): Promise<void> {
     sfxMuted: false,
     musicMuted: false,
     panSpeed: 1.0,
-    edgeScroll: false,
+    edgeScroll: true,
     simSpeed: 1,
     showDebug: false,
     quality: 'high',
@@ -538,6 +539,7 @@ async function main(): Promise<void> {
     perfGovernorEnabled: true,
     wakeLockEnabled: true,
     nativeRtsControls: true,
+    rtsDefaultsV2: true,
     voiceCmdEnabled: false,
     webmcpEnabled: true,
     localAiEnabled: true,
@@ -550,6 +552,7 @@ async function main(): Promise<void> {
       const raw = window.localStorage?.getItem(SETTINGS_KEY);
       if (!raw) return { ...DEFAULT_SETTINGS };
       const parsed = JSON.parse(raw) as Partial<MainSettings>;
+      const migratedRts = Boolean(parsed.rtsDefaultsV2);
       return {
         masterVol: clamp(Number(parsed.masterVol ?? DEFAULT_SETTINGS.masterVol), 0, 1),
         sfxVol: clamp(Number(parsed.sfxVol ?? DEFAULT_SETTINGS.sfxVol), 0, 1),
@@ -557,7 +560,7 @@ async function main(): Promise<void> {
         sfxMuted: Boolean(parsed.sfxMuted),
         musicMuted: Boolean(parsed.musicMuted),
         panSpeed: clamp(Number(parsed.panSpeed ?? DEFAULT_SETTINGS.panSpeed), 0.5, 2.0),
-        edgeScroll: Boolean(parsed.edgeScroll),
+        edgeScroll: migratedRts ? (parsed.edgeScroll !== undefined ? Boolean(parsed.edgeScroll) : true) : true,
         simSpeed: parsed.simSpeed === 2 ? 2 : 1,
         showDebug: Boolean(parsed.showDebug),
         quality:
@@ -573,7 +576,12 @@ async function main(): Promise<void> {
         liveSignageEnabled: parsed.liveSignageEnabled !== undefined ? Boolean(parsed.liveSignageEnabled) : true,
         perfGovernorEnabled: parsed.perfGovernorEnabled !== undefined ? Boolean(parsed.perfGovernorEnabled) : true,
         wakeLockEnabled: parsed.wakeLockEnabled !== undefined ? Boolean(parsed.wakeLockEnabled) : true,
-        nativeRtsControls: parsed.nativeRtsControls !== undefined ? Boolean(parsed.nativeRtsControls) : true,
+        nativeRtsControls: migratedRts
+          ? parsed.nativeRtsControls !== undefined
+            ? Boolean(parsed.nativeRtsControls)
+            : true
+          : true,
+        rtsDefaultsV2: true,
         voiceCmdEnabled: Boolean(parsed.voiceCmdEnabled),
         webmcpEnabled: parsed.webmcpEnabled !== undefined ? Boolean(parsed.webmcpEnabled) : true,
         localAiEnabled: parsed.localAiEnabled !== undefined ? Boolean(parsed.localAiEnabled) : true,
@@ -657,6 +665,23 @@ async function main(): Promise<void> {
     const listening = Boolean(voiceCommander?.isListening?.());
     btnVoicePtt.classList.toggle('active', listening);
     btnVoicePtt.setAttribute('aria-pressed', String(listening));
+  };
+
+  const btnFullscreenEl = document.getElementById('btn-fullscreen') as HTMLButtonElement | null;
+  const syncRtsStatusUi = () => {
+    const isFs = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+    const kbLocked = Boolean(inputRef?.isKeyboardLocked?.());
+    const ptrLocked = Boolean(inputRef?.isPointerLocked?.());
+    if (btnFullscreenEl) {
+      btnFullscreenEl.classList.toggle('active', isFs);
+      btnFullscreenEl.setAttribute('aria-pressed', isFs ? 'true' : 'false');
+    }
+    dialogsRef?.setNativeRtsStatus?.({
+      enabled: Boolean(settings.nativeRtsControls),
+      fullscreen: isFs,
+      keyboardLocked: kbLocked,
+      pointerLocked: ptrLocked,
+    });
   };
 
   const applySettings = (patch: Partial<MainSettings> = {}) => {
@@ -744,6 +769,7 @@ async function main(): Promise<void> {
       }
       inputRef.setNativeRtsControls?.(settings.nativeRtsControls);
     }
+    syncRtsStatusUi();
     if (sim) {
       sim.speed = uiState.simSpeed;
       sim.setDayNightEnabled?.(settings.dayNightEnabled);
@@ -867,10 +893,34 @@ async function main(): Promise<void> {
     audio.playClick();
   };
 
+  const toggleFullscreen = async () => {
+    unlockAudio();
+    audio.playClick();
+    if (typeof document === 'undefined') return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen?.();
+      } else {
+        const target = document.documentElement;
+        if (typeof target?.requestFullscreen === 'function') {
+          await target.requestFullscreen();
+        }
+        await inputRef?.syncPlatformLocks?.();
+      }
+    } catch {
+      hudRef?.showToast?.('Fullscreen requires browser permission — try clicking again', 2400);
+    }
+    syncRtsStatusUi();
+  };
+  btnFullscreenEl?.addEventListener('click', () => {
+    void toggleFullscreen();
+  });
+
   const openSettingsModal = () => {
     dialogsRef?.setHdrStatus?.(renderer?.getHdrStatus?.());
     dialogsRef?.setWakeLockSupported?.(wakeLock.isSupported());
     dialogsRef?.openSettings(settings, { currentlyPaused: uiState.paused });
+    syncRtsStatusUi();
     void localAi.getStatus().then((st) => dialogsRef?.setLocalAiStatus?.(st));
     void voiceCommander?.checkAvailability?.().then((st) => dialogsRef?.setVoiceStatus?.(st));
     audio.playClick();
@@ -1891,7 +1941,11 @@ async function main(): Promise<void> {
         },
       });
       const status = await localAi.getStatus();
-      dialogs.setLocalAiStatus?.(status);
+      dialogs.setLocalAiStatus?.({
+        ...status,
+        statusLabel: !res?.ok && res?.stalled && res.error ? res.error : status.statusLabel,
+        stalled: Boolean(!res?.ok && res?.stalled),
+      });
       if (res?.ok) {
         hudRef?.showToast?.('On-Device AI model ready', 2400);
       } else if (res?.error) {
@@ -2166,6 +2220,14 @@ async function main(): Promise<void> {
       }
       syncWebMcp();
       syncWakeLockWanted();
+      if (!dialogsRef?.isAnyModalOpen?.()) {
+        void inputRef?.syncPlatformLocks?.().then(() => syncRtsStatusUi());
+      } else {
+        syncRtsStatusUi();
+      }
+    },
+    onToggleFullscreen: () => {
+      void toggleFullscreen();
     },
     onUiClick: () => audio.playClick(),
     onSettingsChange: (patch: DialogsSettingsState) => applySettings(patch as Partial<MainSettings>),
@@ -2727,6 +2789,17 @@ async function main(): Promise<void> {
       if (ok !== false) audio.playClick();
       return ok;
     },
+    onLaunchpadAction: (buildingId: number, action: 'build_rocket' | 'build_sat' | 'launch') => {
+      if (!sim || buildingId == null) return false;
+      const localTeam = getLocalTeam();
+      if (dispatchCommand('launchpadAction', { buildingId, action })) {
+        audio.playClick();
+        return true;
+      }
+      const ok = sim.launchpadAction?.(localTeam, buildingId, action);
+      if (ok !== false) audio.playClick();
+      return ok;
+    },
   });
   hudRef = hud;
 
@@ -3081,7 +3154,9 @@ async function main(): Promise<void> {
     uiState,
     audio: audio as unknown as InputAudioLike,
     nativeRtsControls: settings.nativeRtsControls,
+    edgeScrollEnabled: settings.edgeScroll,
     onCursorChange: updateVirtualCursorEl,
+    onLockChange: syncRtsStatusUi,
     dispatchCommand: dispatchInputCommand,
     onPackOrDeploy: handlePackOrDeploy,
     onUiNotify: (msg: string) => hud.showToast?.(msg, 2600),
@@ -3341,6 +3416,13 @@ async function main(): Promise<void> {
           case 'acid_surge':
             triggerAiBanter(fac, 'disaster', { eventName: 'Acid Seep Surge' });
             music.notifyCombat(1.8, false);
+            break;
+          case 'rocket_launch':
+            audio.playRocketLaunch?.(wx, wz, fac);
+            music.notifyCombat(2.2, true);
+            break;
+          case 'sat_burnup':
+            audio.playSatBurnup?.(wx, wz, fac);
             break;
           case 'orbital_reentry':
           case 'orbital_impact':

@@ -16,6 +16,7 @@ import {
   BASE_ALLOY_STORAGE,
   VETERANCY,
   YARD_TIERS,
+  LAUNCHPAD_CONFIG,
   SALVAGE_SMELTER_RATE,
   SALVAGE_RELAY_RATE,
   SALVAGE_RELAY_VTX_RATE,
@@ -184,6 +185,7 @@ export const EMBLEM_SVGS: Record<string, string> = {
   turret: `<svg viewBox="0 0 64 64"><polygon points="12,44 32,33 52,44 32,56" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,44 32,56 32,59 12,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,56 52,44 52,47 32,59" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="17,42 22,30 42,30 47,42 32,50" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,25 32,18 44,25 42,34 32,38 22,34" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 25 L32 19 L42 25" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><path d="M23 31 L32 35 L41 31" fill="none" stroke="#e8b339" stroke-width="2.4"/><line x1="39" y1="22" x2="57" y2="14" stroke="#111318" stroke-width="6" stroke-linecap="round"/><line x1="39" y1="22" x2="57" y2="14" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><line x1="42" y1="28" x2="59" y2="20" stroke="#111318" stroke-width="6" stroke-linecap="round"/><line x1="42" y1="28" x2="59" y2="20" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><circle cx="31" cy="27" r="2.2" fill="#e25236" stroke="#111318" stroke-width="1.4"/></svg>`,
   obelisk: `<svg viewBox="0 0 64 64"><polygon points="12,46 32,35 52,46 32,58" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,46 32,58 32,60 12,48" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,58 52,46 52,48 32,60" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,46 27,18 32,15 32,52" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,52 32,15 37,18 44,46" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="32" y1="16" x2="32" y2="51" stroke="#dfd7c3" stroke-width="1.5"/><polygon points="27,18 32,5 37,18 32,22" fill="#2cf6ff" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><polygon points="29,16 32,8 35,16" fill="#c6ffff"/><path d="M32 6 L48 14 L41 21 L52 26" fill="none" stroke="#2cf6ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   radar: `<svg viewBox="0 0 64 64"><polygon points="10,44 32,32 54,44 32,57" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,44 32,57 32,60 10,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,57 54,44 54,47 32,60" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="21,44 26,28 38,28 43,44 32,50" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 20 A16 14 0 0 0 46 24 L32 30 Z" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="31" cy="21" rx="15" ry="7" transform="rotate(-14 31 21)" fill="#dfd7c3" stroke="#111318" stroke-width="2.5"/><ellipse cx="31" cy="21" rx="9" ry="4" transform="rotate(-14 31 21)" fill="#465362" stroke="#111318" stroke-width="1.6"/><line x1="31" y1="21" x2="38" y2="9" stroke="#111318" stroke-width="3" stroke-linecap="round"/><circle cx="39" cy="8" r="3" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><path d="M44 10 A12 12 0 0 1 52 19 M48 6 A17 17 0 0 1 57 18" fill="none" stroke="#2cf6ff" stroke-width="2" stroke-linecap="round"/></svg>`,
+  launchpad: `<svg viewBox="0 0 64 64"><polygon points="8,44 32,31 56,44 32,57" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,44 32,57 32,60 8,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,57 56,44 56,47 32,60" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,44 32,37 44,44 32,51" fill="#222933" stroke="#111318" stroke-width="2"/><path d="M15 44 L17 14 L23 14 L25 41" fill="none" stroke="#e25236" stroke-width="3.2" stroke-linejoin="round"/><path d="M17 20 L27 20 M16 30 L26 30" stroke="#dfd7c3" stroke-width="2"/><polygon points="28,42 29,14 32,7 35,14 36,42" fill="#dfd7c3" stroke="#111318" stroke-width="2.3" stroke-linejoin="round"/><polygon points="29,14 32,7 35,14" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="25,42 28,34 28,42" fill="#e25236" stroke="#111318" stroke-width="1.6"/><polygon points="39,42 36,34 36,42" fill="#e25236" stroke="#111318" stroke-width="1.6"/><rect x="44" y="25" width="7" height="17" rx="1.5" fill="#5b6878" stroke="#111318" stroke-width="2.2"/><circle cx="32" cy="45" r="3" fill="#ff9f2d"/></svg>`,
   alloysilo: `<svg viewBox="0 0 64 64"><polygon points="8,42 32,30 56,42 32,56" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="13" y="20" width="16" height="24" rx="2" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><rect x="35" y="20" width="16" height="24" rx="2" fill="#465362" stroke="#111318" stroke-width="2.5"/><rect x="17" y="25" width="8" height="14" fill="#3ef7ff" stroke="#111318" stroke-width="1.6"/><rect x="39" y="25" width="8" height="14" fill="#4f98ff" stroke="#111318" stroke-width="1.6"/><path d="M29 30h6M20 17h24" stroke="#e8b339" stroke-width="3" stroke-linecap="round"/></svg>`,
   mcv: `<svg viewBox="0 0 64 64"><polygon points="6,41 24,29 56,34 40,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,33 24,22 48,25 52,35 20,40" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="22,15 36,15 44,24 20,24" fill="#e8b339" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><rect x="38" y="26" width="10" height="5" fill="#2cf6ff" stroke="#111318" stroke-width="1.6"/><circle cx="16" cy="43" r="6" fill="#181d25" stroke="#111318" stroke-width="2.3"/><circle cx="30" cy="45" r="6" fill="#181d25" stroke="#111318" stroke-width="2.3"/><circle cx="44" cy="42" r="6" fill="#181d25" stroke="#111318" stroke-width="2.3"/></svg>`,
   repairbay: `<svg viewBox="0 0 64 64"><polygon points="7,42 32,29 57,42 32,56" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="7,42 32,56 32,59 7,45" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,56 57,42 57,45 32,59" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="17,42 32,34 47,42 32,50" fill="#222933" stroke="#111318" stroke-width="2"/><path d="M26 42h12M32 38v8" stroke="#e8b339" stroke-width="3" stroke-linecap="round"/><path d="M14 40 L14 14 L34 14 L39 22" fill="none" stroke="#111318" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/><path d="M14 40 L14 14 L34 14 L39 22" fill="none" stroke="#dfd7c3" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/><rect x="10" y="25" width="8" height="14" fill="#e8b339" stroke="#111318" stroke-width="2"/><polygon points="36,22 43,22 40,29" fill="#e25236" stroke="#111318" stroke-width="1.8"/><path d="M40 30 L45 34 M40 30 L35 35" stroke="#2cf6ff" stroke-width="2" stroke-linecap="round"/></svg>`,
@@ -418,6 +420,8 @@ export class HUDController {
   inspectorDroneText: HTMLElement | null = null;
   _yardProgFillEl: HTMLElement | null;
   _yardProgLabelEl: HTMLElement | null;
+  _launchpadProgFillEl: HTMLElement | null;
+  _launchpadProgLabelEl: HTMLElement | null;
   inspectorDesc: HTMLElement | null;
   inspectorStats: HTMLElement | null;
   inspectorBuffs: HTMLElement | null;
@@ -443,6 +447,7 @@ export class HUDController {
   _factionIcons: Record<string, string> | null;
   _selectedUnfinishedIds: number[];
   _catHeaders: Map<string, HTMLElement>;
+  _collapsedCats: Set<string>;
   _surrenderResetTimer: ReturnType<typeof setTimeout> | null;
   _domCache: Record<string, unknown>;
   _toastMessage: string;
@@ -588,6 +593,8 @@ export class HUDController {
     this.inspectorCargoText = document.getElementById('inspector-cargo-text');
     this._yardProgFillEl = null;
     this._yardProgLabelEl = null;
+    this._launchpadProgFillEl = null;
+    this._launchpadProgLabelEl = null;
     this.inspectorDesc = document.getElementById('inspector-desc');
     this.inspectorStats = document.getElementById('inspector-stats');
     this.inspectorBuffs = document.getElementById('inspector-buffs');
@@ -612,6 +619,21 @@ export class HUDController {
     this._factionIcons = null;
     this._selectedUnfinishedIds = [];
     this._catHeaders = new Map();
+    this._collapsedCats = new Set<string>();
+    try {
+      const savedCats =
+        typeof window !== 'undefined' ? window.localStorage?.getItem('postflesh_collapsed_cats_v1') : null;
+      if (savedCats) {
+        const parsed = JSON.parse(savedCats) as unknown;
+        if (Array.isArray(parsed)) {
+          for (const k of parsed) {
+            if (typeof k === 'string') this._collapsedCats.add(k);
+          }
+        }
+      }
+    } catch {
+      // Ignore storage failures
+    }
     this._surrenderResetTimer = null;
     this._domCache = Object.create(null);
     this._toastMessage = '';
@@ -1517,25 +1539,61 @@ export class HUDController {
     }
 
     for (const { cat, list } of sections) {
-      const hdr = document.createElement('div');
-      hdr.className = 'prod-cat-header';
+      const catKey = `${tab}:${cat.id}`;
+      const isCollapsed = this._collapsedCats.has(catKey);
+      const hdr = document.createElement('button');
+      hdr.type = 'button';
+      hdr.className = isCollapsed ? 'prod-cat-header is-collapsed' : 'prod-cat-header';
       hdr.dataset.cat = cat.id;
+      hdr.dataset.catKey = catKey;
       hdr.dataset.accent = cat.accent || 'cyan';
+      hdr.setAttribute('aria-expanded', String(!isCollapsed));
+      const chevSpan = document.createElement('span');
+      chevSpan.className = 'prod-cat-chevron';
+      chevSpan.setAttribute('aria-hidden', 'true');
+      chevSpan.textContent = '▾';
       const titleSpan = document.createElement('span');
+      titleSpan.className = 'prod-cat-label';
       titleSpan.textContent = cat.label;
+      const countSpan = document.createElement('span');
+      countSpan.className = 'prod-cat-count';
+      countSpan.textContent = `${list.length}`;
       const badge = document.createElement('span');
       badge.className = 'prod-cat-badge';
       badge.hidden = true;
-      hdr.append(titleSpan, badge);
-      this._catHeaders.set(`${tab}:${cat.id}`, badge);
+      hdr.append(chevSpan, titleSpan, badge, countSpan);
+      hdr.addEventListener('click', () => {
+        const nextCollapsed = !this._collapsedCats.has(catKey);
+        if (nextCollapsed) this._collapsedCats.add(catKey);
+        else this._collapsedCats.delete(catKey);
+        hdr.classList.toggle('is-collapsed', nextCollapsed);
+        hdr.setAttribute('aria-expanded', String(!nextCollapsed));
+        if (this.productionGrid) {
+          for (const card of this.productionGrid.querySelectorAll<HTMLElement>('.prod-card')) {
+            if (card.dataset.catKey === catKey) {
+              card.classList.toggle('is-cat-collapsed', nextCollapsed);
+            }
+          }
+        }
+        try {
+          if (typeof window !== 'undefined') {
+            window.localStorage?.setItem('postflesh_collapsed_cats_v1', JSON.stringify([...this._collapsedCats]));
+          }
+        } catch {
+          // Ignore storage failures
+        }
+        this.cb.onUiClick?.();
+      });
+      this._catHeaders.set(catKey, badge);
       this.productionGrid.appendChild(hdr);
 
       for (const { kind, def } of list) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'prod-card';
+        btn.className = isCollapsed ? 'prod-card is-cat-collapsed' : 'prod-card';
         btn.dataset.kind = kind;
         btn.dataset.type = def.id;
+        btn.dataset.catKey = catKey;
 
         const progress = document.createElement('div');
         progress.className = 'prod-progress';
@@ -1944,14 +2002,26 @@ export class HUDController {
 
     const sat = sim.orbitalSat;
     if (this.orbitalPillEl && this.orbitalTextEl && sat) {
-      const satAct = Boolean(sat.active);
+      const hasRockets = (sat.launchingRockets?.length || 0) > 0;
+      const hasBurnup = (sat.burnupSats?.length || 0) > 0;
+      const passesLeft = sat.passesRemaining || 0;
+      const maxPasses = sat.maxPasses || LAUNCHPAD_CONFIG.maxPasses;
+      const satAct = Boolean(sat.active || hasRockets);
       if (this._domCache.satActive !== satAct) {
         this._domCache.satActive = satAct;
         this.orbitalPillEl.classList.toggle('active', satAct);
       }
-      const satTxt = satAct
-        ? `SAT SCAN ${Math.round((sat.progress || 0) * 100)}%`
-        : `SAT PASS ${Math.max(1, Math.ceil(sat.gapTimer || 0))}s`;
+      let satTxt = 'NO SAT · LAUNCHPAD';
+      if (hasRockets) {
+        satTxt = 'SAT LAUNCHING…';
+      } else if (sat.active) {
+        const curPass = Math.max(1, maxPasses - passesLeft + 1);
+        satTxt = `STARLINK ${curPass}/${maxPasses} · ${Math.round((sat.progress || 0) * 100)}%`;
+      } else if (hasBurnup) {
+        satTxt = 'SAT DEORBITING';
+      } else if (passesLeft > 0) {
+        satTxt = `SAT ORBIT ${Math.max(1, Math.ceil(sat.gapTimer || 0))}s`;
+      }
       this._setText('satText', this.orbitalTextEl, satTxt);
     }
     if (this.envPillEl && this.envTextEl) {
@@ -3094,17 +3164,63 @@ export class HUDController {
         }
       }
 
+      // Orbital Launchpad 3-stage Assembly & Launch Controls
+      const selectedLaunchpad =
+        finishedOwnBuildings.length === 1 && finishedOwnBuildings[0].type === 'launchpad'
+          ? finishedOwnBuildings[0]
+          : null;
+      let launchpadCtrl: {
+        buildingId: number;
+        stage: string;
+        pct: number;
+        canAfford: boolean;
+        cost: number;
+        alloy: number;
+      } | null = null;
+      let launchpadKey = '';
+      if (selectedLaunchpad) {
+        const stage = String(selectedLaunchpad.rocketStage || 'empty');
+        const pct = Math.round(clamp(selectedLaunchpad.rocketProgress || 0, 0, 1) * 100);
+        const teamObj = sim.teams?.[playerTeam] || {};
+        const creds = teamObj.credits ?? 0;
+        const aly = teamObj.alloy ?? 0;
+        const cost =
+          stage === 'empty'
+            ? LAUNCHPAD_CONFIG.rocketCost
+            : stage === 'rocket_ready'
+              ? LAUNCHPAD_CONFIG.satCost
+              : stage === 'ready_to_launch'
+                ? LAUNCHPAD_CONFIG.launchCost
+                : 0;
+        const alloy =
+          stage === 'empty'
+            ? LAUNCHPAD_CONFIG.rocketAlloy
+            : stage === 'rocket_ready'
+              ? LAUNCHPAD_CONFIG.satAlloy
+              : stage === 'ready_to_launch'
+                ? LAUNCHPAD_CONFIG.launchAlloy
+                : 0;
+        const canAfford = creds >= cost && aly >= alloy;
+        launchpadCtrl = { buildingId: selectedLaunchpad.id, stage, pct, canAfford, cost, alloy };
+        launchpadKey = `lpad:${selectedLaunchpad.id}:${stage}:${canAfford ? 1 : 0}`;
+      }
+
       const activeYardCtrl = yardCtrl;
+      const activeLaunchpadCtrl = launchpadCtrl;
       const key =
         extras.badges.map((b) => b.id + ':' + b.label).join('|') +
         '#' +
         extras.actions.map((a) => a.id + ':' + a.label + ':' + String(Boolean(a.disabled))).join('|') +
         '#' +
-        yardKey;
+        yardKey +
+        '#' +
+        launchpadKey;
       if (key !== this._lastExpKey) {
         this._lastExpKey = key;
         this._yardProgFillEl = null;
         this._yardProgLabelEl = null;
+        this._launchpadProgFillEl = null;
+        this._launchpadProgLabelEl = null;
         if (this._expBadgesEl) {
           this._expBadgesEl.replaceChildren();
           for (const b of extras.badges) {
@@ -3182,10 +3298,109 @@ export class HUDController {
               this._expActionsEl.appendChild(maxBadge);
             }
           }
+          if (activeLaunchpadCtrl) {
+            if (activeLaunchpadCtrl.stage === 'empty') {
+              const bt = document.createElement('button');
+              bt.type = 'button';
+              bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
+              const titleSp = document.createElement('span');
+              titleSp.className = 'yard-upg-title';
+              titleSp.textContent = `BUILD CARRIER ROCKET (${LAUNCHPAD_CONFIG.rocketTime}s)`;
+              const costSp = document.createElement('span');
+              costSp.className = 'yard-upg-cost';
+              costSp.textContent = `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY`;
+              bt.append(titleSp, costSp);
+              bt.disabled = !activeLaunchpadCtrl.canAfford;
+              bt.title = activeLaunchpadCtrl.canAfford
+                ? 'Assemble a two-stage carrier booster on the launchpad'
+                : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
+              bt.addEventListener('click', () =>
+                this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_rocket')
+              );
+              this._expActionsEl.appendChild(bt);
+            } else if (
+              activeLaunchpadCtrl.stage === 'building_rocket' ||
+              activeLaunchpadCtrl.stage === 'building_sat'
+            ) {
+              const isRocket = activeLaunchpadCtrl.stage === 'building_rocket';
+              const wrap = document.createElement('div');
+              wrap.className = 'yard-upgrade-wrap';
+              const statusBox = document.createElement('div');
+              statusBox.className = 'yard-upgrade-status';
+              const lbl = document.createElement('span');
+              lbl.className = 'yard-upgrade-label';
+              lbl.textContent = isRocket
+                ? `BUILDING ROCKET · ${activeLaunchpadCtrl.pct}%`
+                : `ASSEMBLING STARLINK · ${activeLaunchpadCtrl.pct}%`;
+              const track = document.createElement('div');
+              track.className = 'yard-upgrade-track';
+              const fill = document.createElement('div');
+              fill.className = 'yard-upgrade-fill';
+              fill.style.width = `${activeLaunchpadCtrl.pct}%`;
+              track.appendChild(fill);
+              statusBox.append(lbl, track);
+              wrap.appendChild(statusBox);
+              this._expActionsEl.appendChild(wrap);
+              this._launchpadProgLabelEl = lbl;
+              this._launchpadProgFillEl = fill;
+            } else if (activeLaunchpadCtrl.stage === 'rocket_ready') {
+              const bt = document.createElement('button');
+              bt.type = 'button';
+              bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
+              const titleSp = document.createElement('span');
+              titleSp.className = 'yard-upg-title';
+              titleSp.textContent = `BUILD ${LAUNCHPAD_CONFIG.satCount} STARLINK SATS (${LAUNCHPAD_CONFIG.satTime}s)`;
+              const costSp = document.createElement('span');
+              costSp.className = 'yard-upg-cost';
+              costSp.textContent = `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY`;
+              bt.append(titleSp, costSp);
+              bt.disabled = !activeLaunchpadCtrl.canAfford;
+              bt.title = activeLaunchpadCtrl.canAfford
+                ? 'Load 5 Starlink recon satellites into the fairing'
+                : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
+              bt.addEventListener('click', () =>
+                this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_sat')
+              );
+              this._expActionsEl.appendChild(bt);
+            } else if (activeLaunchpadCtrl.stage === 'ready_to_launch') {
+              const bt = document.createElement('button');
+              bt.type = 'button';
+              bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
+              const titleSp = document.createElement('span');
+              titleSp.className = 'yard-upg-title';
+              titleSp.textContent = 'LAUNCH STARLINK TO ORBIT';
+              const costSp = document.createElement('span');
+              costSp.className = 'yard-upg-cost';
+              costSp.textContent = `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY · ${LAUNCHPAD_CONFIG.maxPasses} PASSES`;
+              bt.append(titleSp, costSp);
+              bt.disabled = !activeLaunchpadCtrl.canAfford;
+              bt.title = activeLaunchpadCtrl.canAfford
+                ? 'Launch rocket into LEO for 2 global Starlink FoW sweep passes'
+                : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
+              bt.addEventListener('click', () => this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'launch'));
+              this._expActionsEl.appendChild(bt);
+            } else if (activeLaunchpadCtrl.stage === 'launching') {
+              const launchBadge = document.createElement('span');
+              launchBadge.className = 'badge yard-max-badge';
+              launchBadge.textContent = 'LIFTOFF IN PROGRESS · ASCENDING TO LEO';
+              this._expActionsEl.appendChild(launchBadge);
+            }
+          }
         }
       } else if (activeYardCtrl?.mode === 'upgrading' && this._yardProgFillEl && this._yardProgLabelEl) {
         this._yardProgLabelEl.textContent = `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`;
         this._yardProgFillEl.style.width = `${activeYardCtrl.pct}%`;
+      } else if (
+        activeLaunchpadCtrl &&
+        (activeLaunchpadCtrl.stage === 'building_rocket' || activeLaunchpadCtrl.stage === 'building_sat') &&
+        this._launchpadProgFillEl &&
+        this._launchpadProgLabelEl
+      ) {
+        this._launchpadProgLabelEl.textContent =
+          activeLaunchpadCtrl.stage === 'building_rocket'
+            ? `BUILDING ROCKET · ${activeLaunchpadCtrl.pct}%`
+            : `ASSEMBLING STARLINK · ${activeLaunchpadCtrl.pct}%`;
+        this._launchpadProgFillEl.style.width = `${activeLaunchpadCtrl.pct}%`;
       }
     }
 
