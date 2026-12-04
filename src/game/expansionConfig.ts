@@ -14,6 +14,7 @@ export const MUTATOR_DEFAULTS = {
   disasters: 'standard',
   bridges: true,
   sacredVictory: true,
+  sceneRules: true,
 };
 
 export const MUTATOR_OPTIONS = [
@@ -99,7 +100,34 @@ export const MUTATOR_OPTIONS = [
       { id: 'off', value: false, label: 'Off' },
     ],
   },
+  {
+    id: 'sceneRules',
+    key: 'sceneRules',
+    label: 'Scene Rules & Anchors',
+    shortLabel: 'Scene Rules',
+    type: 'boolean',
+    default: MUTATOR_DEFAULTS.sceneRules,
+    desc: 'Enable Substation power, Watch Post radar, Fortified Ruins, sealable Cryo Leaks, and collapsible Tunnel portals.',
+    choices: [
+      { id: 'on', value: true, label: 'Enabled' },
+      { id: 'off', value: false, label: 'Off' },
+    ],
+  },
 ];
+
+/**
+ * Returns true when an anchor belongs to the Phase 2b scene-rules set gated by `mutators.sceneRules`.
+ */
+export function isNewSceneRuleItem(
+  kind: 'techLandmark' | 'garrison' | 'choke',
+  item: { type?: string; kind?: string } | null | undefined
+): boolean {
+  if (!item) return false;
+  if (kind === 'techLandmark') return item.type === 'substation' || item.type === 'watch_post';
+  if (kind === 'garrison') return item.type === 'fortified_ruin';
+  if (kind === 'choke') return item.kind === 'tunnel' || item.type === 'tunnel_portal';
+  return false;
+}
 
 export const EXPANSION_MAPS = [
   {
@@ -268,6 +296,24 @@ export const TECH_LANDMARKS = {
     hp: 1400,
     desc: 'Generates +90 off-base grid power for your faction.',
   },
+  substation: {
+    id: 'substation',
+    name: 'Grid Substation',
+    short: 'SUBSTATION',
+    powerBonus: 60,
+    captureTime: 6.0,
+    hp: 1400,
+    desc: 'Generates +60 off-base grid power for your faction.',
+  },
+  watch_post: {
+    id: 'watch_post',
+    name: 'Frontier Watch Post',
+    short: 'WATCH POST',
+    radarRadiusTiles: 10,
+    captureTime: 6.0,
+    hp: 1400,
+    desc: 'Provides 10-tile permanent radar vision around the watch post.',
+  },
 };
 
 export const CACHE_TYPES = {
@@ -418,7 +464,7 @@ export const GARRISON_TYPES = {
     name: 'Urban Strongpoint',
     maxOccupants: 4,
     hp: 1100,
-    armor: 0.35,
+    armor: 0,
     rangeBonus: 2.5,
     fireRateMult: 1.15,
     allowedRoles: ['infantry', 'rocket'],
@@ -428,12 +474,23 @@ export const GARRISON_TYPES = {
     id: 'precinct_bunker',
     name: 'Precinct Watchhouse',
     maxOccupants: 4,
-    hp: 1250,
-    armor: 0.4,
-    rangeBonus: 3.0,
+    hp: 1100,
+    armor: 0,
+    rangeBonus: 2.5,
     fireRateMult: 1.15,
     allowedRoles: ['infantry', 'rocket'],
     desc: 'Hardened security precinct commanding surrounding street intersections.',
+  },
+  fortified_ruin: {
+    id: 'fortified_ruin',
+    name: 'Fortified Ruin',
+    maxOccupants: 3,
+    hp: 850,
+    armor: 0,
+    rangeBonus: 1.5,
+    fireRateMult: 1.05,
+    allowedRoles: ['infantry', 'rocket'],
+    desc: 'Half-collapsed masonry cover holding up to 3 infantry, with less HP, range and fire rate than a strongpoint.',
   },
 };
 

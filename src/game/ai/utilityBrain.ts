@@ -12,6 +12,7 @@
  */
 
 import { FACTIONS } from '../config.js';
+import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { DOCTRINES, DIRECTIVES } from '../strategySystem.js';
 import type { AIInfluenceMap } from './influenceMap.js';
 import type {
@@ -499,22 +500,70 @@ export class AIUtilityBrain {
     }
     const techUp = clamp(techRaw * w.techUp, 0, 1.35);
 
-    // 4. Capture Objectives (Salvage Relays, Relics, Caches, Tech Landmarks)
+    // 4. Capture Objectives (Salvage Relays, Relics, Caches, Tech Landmarks, Ruins, Crossings/Leaks)
+    const sceneRulesOn = sim?.mutators?.sceneRules !== false;
+    const bridgesOn = sim?.mutators?.bridges !== false;
     const neutralRelays = (sim?.salvageNodes || []).filter((n) => n && n.owner !== this.teamId).length;
     const exposedRelics = Array.isArray(snap.exposedRelics)
       ? snap.exposedRelics.length
       : (sim?.relics?.relics || []).filter((r) => r && r.exposed && r.carrierId === null && r.socketBuildingId === null)
           .length;
     const knownCaches = Array.isArray(snap.knownCaches) ? snap.knownCaches.length : 0;
-    const unownedLandmarks = (sim?.worldMechanics?.techLandmarks || []).filter(
-      (l) => l && l.owner !== this.teamId
-    ).length;
+    const knownUnownedLandmarks = (Array.isArray(snap.knownLandmarks) ? snap.knownLandmarks : []).filter(
+      (l) => l && l.owner !== this.teamId && (sceneRulesOn || !isNewSceneRuleItem('techLandmark', l))
+    );
+    const powerProduced = teamState.powerProduced ?? 0;
+    const powerConsumed = teamState.powerConsumed ?? 0;
+    const powerShortage =
+      Boolean(teamState.lowPower) ||
+      powerProduced < powerConsumed + 35 ||
+      powerProduced / Math.max(1, powerConsumed) < 1.15;
+    const needsRecon =
+      (snap.inferredEnemySpawns?.length || 0) > 0 ||
+      ((snap.knownEnemyBuildings?.size || 0) === 0 && (snap.knownEnemyUnits?.size || 0) === 0);
+
+    let landmarkPressure = 0;
+    let powerLandmarkCount = 0;
+    for (let i = 0; i < knownUnownedLandmarks.length; i++) {
+      const lm = knownUnownedLandmarks[i];
+      if (lm.type === 'substation' || lm.type === 'geo_reactor') {
+        powerLandmarkCount++;
+        landmarkPressure += powerShortage ? (lm.type === 'substation' ? 0.28 : 0.3) : 0.09;
+      } else if (lm.type === 'watch_post' || lm.type === 'overwatch_spire') {
+        landmarkPressure += needsRecon ? 0.16 : 0.08;
+      } else {
+        landmarkPressure += 0.08;
+      }
+    }
+
+    const openRuins = sceneRulesOn
+      ? (snap.knownGarrisons || []).filter(
+          (g) =>
+            g &&
+            !g.destroyed &&
+            g.type === 'fortified_ruin' &&
+            (g.owner < 0 || g.owner === this.teamId) &&
+            g.occupantCount < g.maxOccupants
+        ).length
+      : 0;
+    const unsealedLeaks = sceneRulesOn ? (snap.knownCryoLeaks || []).filter((c) => c && !c.sealed).length : 0;
+    const contestedCrossings =
+      (bridgesOn ? (snap.knownBridges || []).filter((br) => br && br.state === 'destroyed').length : 0) +
+      (snap.knownChokes || []).filter(
+        (ch) => ch && ch.state === 'collapsed' && (sceneRulesOn || !isNewSceneRuleItem('choke', ch))
+      ).length;
+
     const objPressure =
       Math.min(0.42, neutralRelays * 0.14) +
       Math.min(0.45, exposedRelics * 0.25) +
       Math.min(0.24, knownCaches * 0.1) +
-      Math.min(0.2, unownedLandmarks * 0.08);
-    const objReadiness = readyCombatCount >= 4 ? 1.0 : 0.45;
+      Math.min(0.48, landmarkPressure) +
+      Math.min(0.16, openRuins * 0.08) +
+      Math.min(0.14, unsealedLeaks * 0.07) +
+      Math.min(0.16, contestedCrossings * 0.08);
+    const hasEngineer = myUnits.some((u) => (u.isEngineer || u.type === 'engineer') && u.hp > 0);
+    const objReadiness =
+      readyCombatCount >= 4 ? 1.0 : (powerShortage && powerLandmarkCount > 0) || hasEngineer ? 0.8 : 0.45;
     const captureObjectives = clamp((0.12 + objPressure) * objReadiness * w.captureObjectives, 0, 1.35);
 
     // 5. Launch Attack (STRICT anti-trickle: requires full wave readiness & grace elapsed)

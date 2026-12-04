@@ -69,6 +69,7 @@ import {
   findPlaceNear,
   getPlaceById,
   PIPE_APPROACH_OFFSET,
+  PIPE_BRIDGE_SITE_REACH,
   pointAtArcLength,
   polylineCumulative,
   projectOntoPolyline,
@@ -607,6 +608,11 @@ function findPipeCrossingSlots(map: GameMapLike): Array<[number, number]> {
   const clearOf = (x: number, z: number): boolean =>
     taken.every(([tx, tz]) => (tx - x) * (tx - x) + (tz - z) * (tz - z) >= PIPE_SLOT_SPACING * PIPE_SLOT_SPACING);
   const slots: Array<[number, number]> = [];
+  const pipes = graph.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
+  // A spur through a slot crosses only that pipeline, and the bridge there stays nearest to it (the
+  // audit reads a bridge's approaches along the nearest pipeline).
+  const awayFromOtherPipes = (own: (typeof pipes)[number], x: number, z: number): boolean =>
+    pipes.every((o) => o === own || distanceToPath(x, z, o.path) > PIPE_BRIDGE_SITE_REACH + PIPE_SLOT_RADIUS);
   for (const l of graph.links) {
     if (l.cls !== 'pipeline' || l.state !== 'intact' || l.path.length < 2) continue;
     const cum = polylineCumulative(l.path);
@@ -622,7 +628,7 @@ function findPipeCrossingSlots(map: GameMapLike): Array<[number, number]> {
       const p = pointAtArcLength(l.path, cum, s);
       const x = Math.round(p[0]);
       const z = Math.round(p[1]);
-      if (!clearOf(x, z)) continue;
+      if (!clearOf(x, z) || !awayFromOtherPipes(l, x, z)) continue;
       slots.push([x, z]);
       taken.push([x, z]);
     }
@@ -1857,6 +1863,12 @@ function composeRuleKit(ctx: PlanContext, kit: SceneKit, sites: PlannedSite[]): 
   } else if (rule.host === 'bridge') {
     (map.bridges || []).forEach((it, i) =>
       push(it.id ?? i + 1, it.kioskTx ?? it.tx, it.kioskTz ?? it.tz, it.axis !== 'x', it.tx, it.tz)
+    );
+  } else if (rule.host === 'hazardSource' && rule.hazard === 'cryo_leak') {
+    // The pump house stands at the leak's pump tile, framed clear of the leak itself (#58). It has no
+    // `feeds`, so it plans no power or pipeline tap and adds no link.
+    (map.cryoLeaks || []).forEach((it, i) =>
+      push(it.id ?? `cryo_leak_${i}`, it.pumpTx ?? it.tx, it.pumpTz ?? it.tz, false, it.tx, it.tz)
     );
   }
   const ring: ReadonlyArray<readonly [number, number]> = [

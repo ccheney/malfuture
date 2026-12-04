@@ -23,6 +23,7 @@ import {
   BUILD_RADIUS_TILES,
   SALVAGE_INFLUENCE_RADIUS,
 } from '../config.js';
+import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
 import type { BuildingDef, UnitDef } from '../types.js';
 import type { AIInfluenceMap } from './influenceMap.js';
@@ -1514,11 +1515,40 @@ export class AIEconomicSolver {
       const droidCap = easy ? 4 : chitin ? Math.max(6, Math.round(8 * scale)) : Math.max(4, Math.round(5 * scale));
       const rocketCap = easy ? 2 : ((obs.air || 0) > 0 ? 3 : 0) + Math.max(3, Math.round(4 * scale));
       const purgeCap = easy ? 0 : Math.max(3, Math.round(5 * scale));
-      const unownedLandmarks = (this.sim?.worldMechanics?.techLandmarks || []).filter(
-        (l) => l && l.owner !== this.team
-      ).length;
-      const engCap = easy ? 0 : unownedLandmarks > 0 || brainState?.personality === 'relic_hunter' ? 2 : 1;
+      const sceneRulesOn = this.sim?.mutators?.sceneRules !== false;
+      const bridgesOn = this.sim?.mutators?.bridges !== false;
+      const knownLandmarks = (perceptionSnap?.knownLandmarks || []).filter(
+        (l) => l && l.owner !== this.team && (sceneRulesOn || !isNewSceneRuleItem('techLandmark', l))
+      );
+      const unownedLandmarks = knownLandmarks.length;
+      const hasKnownPowerLandmark = knownLandmarks.some((l) => l.type === 'substation' || l.type === 'geo_reactor');
+      const unsealedLeaks = sceneRulesOn
+        ? (perceptionSnap?.knownCryoLeaks || []).filter((c) => c && !c.sealed).length
+        : 0;
+      const brokenBridges = bridgesOn
+        ? (perceptionSnap?.knownBridges || []).filter((br) => br && br.state === 'destroyed').length
+        : 0;
+      const pendingPower = myBuildings
+        .filter((b) => (b.type === 'power' || b.type === 'geotap') && (b.buildProgress ?? 1.0) < 1.0)
+        .reduce((acc, b) => acc + (BUILDINGS[b.type]?.power || 100), 0);
+      const lowPowerUrgency =
+        Boolean(ts.lowPower) || (ts.powerProduced ?? 0) + pendingPower - (ts.powerConsumed ?? 0) < 35;
+      const engCap = easy
+        ? 0
+        : unownedLandmarks > 0 || unsealedLeaks > 0 || brokenBridges > 0 || brainState?.personality === 'relic_hunter'
+          ? 2
+          : 1;
 
+      if (
+        !easy &&
+        hasRadar &&
+        lowPowerUrgency &&
+        hasKnownPowerLandmark &&
+        (counts.engineer || 0) < 1 &&
+        canAffordType('engineer')
+      ) {
+        return 'engineer';
+      }
       if (
         ((obs.air || 0) > 0 || (obs.heavy || 0) > 0 || (obs.hover || 0) > 0) &&
         (counts.rocket || 0) < rocketCap &&

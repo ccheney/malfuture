@@ -13,6 +13,7 @@
 
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
+import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
 import type { AIBuildingState, AIPerceptionSnapshot, AISimulationLike, KnownEnemyUnit } from './perception.js';
 
@@ -677,6 +678,27 @@ export class AIInfluenceMap {
           }
         }
         if (!dup) this._addGaussian(this.resource, r.x, r.z, 22.0, 11);
+      }
+    }
+
+    const landmarks = snap.knownLandmarks;
+    if (Array.isArray(landmarks)) {
+      const sceneRulesOn = sim?.mutators?.sceneRules !== false;
+      const ts = sim?.teams?.[teamId];
+      const lowPower = Boolean(ts?.lowPower) || (ts?.powerProduced ?? 0) < (ts?.powerConsumed ?? 0) + 35;
+      for (let i = 0; i < landmarks.length; i++) {
+        const lm = landmarks[i];
+        if (!lm || lm.owner === teamId) continue;
+        if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) continue;
+        const val =
+          lm.type === 'substation' || lm.type === 'geo_reactor'
+            ? lowPower
+              ? 22.0
+              : 13.0
+            : lm.type === 'watch_post' || lm.type === 'overwatch_spire'
+              ? 12.0
+              : 10.0;
+        this._addGaussian(this.resource, lm.x, lm.z, val, 11);
       }
     }
   }

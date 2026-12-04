@@ -2,6 +2,7 @@
  * Full simulation save-state serialization and restoration.
  */
 
+import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
 import { BASE_STORAGE, BASE_ALLOY_STORAGE, BUILDINGS, CRYSTAL_CONFIG } from '../config.js';
 import { MAPGEN_VERSION } from '../types.js';
@@ -235,6 +236,8 @@ interface SavedSnapshot {
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
   worldMechanics?: Record<string, unknown> | null;
+  /** Per-team last-seen state of rule objects under fog (#61); absent in older saves. */
+  fogMemory?: FogMemorySnapshot;
   disasters?: Record<string, unknown> | null;
   sleepers?: Record<string, unknown> | null;
   hazards?: Record<string, unknown> | null;
@@ -441,6 +444,7 @@ export const serializationMethods = {
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
       worldMechanics: this.worldMechanics?.serialize?.() || null,
+      fogMemory: exportFogMemory(this),
       disasters: this.disasters?.serialize?.() || null,
       sleepers: this.sleepers?.serialize?.() || null,
       hazards: this.hazards?.serialize?.() || null,
@@ -858,7 +862,6 @@ export const serializationMethods = {
         if (expBytes[i]) this.fog.grid[i] = 1; // FOG_EXPLORED
       }
     }
-    this._updateFog();
 
     // 11. Rebuild AI controllers if active, economy, influence, spatial hash & terrain dirty flags
     if (this.aiControllers && this.aiControllers.length > 0) {
@@ -887,10 +890,14 @@ export const serializationMethods = {
     if (snap.relics) this.relics?.restore?.(snap.relics);
     if (snap.caches) this.caches?.restore?.(snap.caches);
     if (snap.worldMechanics) this.worldMechanics?.restore?.(snap.worldMechanics);
+    // After worldMechanics.restore, which clears the memory: what each team last saw under fog (#61).
+    importFogMemory(this, snap.fogMemory);
     if (snap.disasters) this.disasters?.restore?.(snap.disasters);
     if (snap.sleepers) this.sleepers?.restore?.(snap.sleepers);
     if (snap.hazards) this.hazards?.restore?.(snap.hazards);
     if (snap.strategy) this.strategy?.restore?.(snap.strategy);
+    this.pathfinder?.invalidateReachabilityCache?.();
+    this._updateFog();
 
     this.terrainFullDirty = true;
     this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);

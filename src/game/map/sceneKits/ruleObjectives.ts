@@ -143,6 +143,38 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     emitterColor: '#ff7034',
     sound: 'amb_geo_flare',
   }),
+  makeObjectiveRuleKit({
+    id: 'rule_substation',
+    name: 'Grid Power Substation',
+    rule: { host: 'techLandmark', type: 'substation' },
+    tier: 'major',
+    nucleusProp: 'hologramProjectorPad',
+    satellites: [
+      { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'hologramProjectorPad', dx: 0, dz: -3, surface: 'land', blocksPath: false, optional: true },
+    ],
+    lightColor: '#44e0ff',
+    emitterKind: 'hologram',
+    emitterColor: '#44e0ff',
+    sound: 'amb_substation_hum',
+  }),
+  makeObjectiveRuleKit({
+    id: 'rule_watch_post',
+    name: 'Frontier Watch Post',
+    rule: { host: 'techLandmark', type: 'watch_post' },
+    tier: 'major',
+    nucleusProp: 'hologramProjectorPad',
+    satellites: [
+      { propType: 'crosswalkSignalArch', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'neonLanternArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'hologramProjectorPad', dx: 0, dz: -3, surface: 'land', blocksPath: false, optional: true },
+    ],
+    lightColor: '#3ef7ff',
+    emitterKind: 'hologram',
+    emitterColor: '#3ef7ff',
+    sound: 'amb_radar_sweep',
+  }),
 
   // Garrisons (2)
   makeObjectiveRuleKit({
@@ -174,6 +206,21 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     emitterKind: 'hologram',
     emitterColor: '#48e6ff',
     sound: 'amb_precinct_hum',
+  }),
+  makeObjectiveRuleKit({
+    id: 'rule_fortified_ruin',
+    name: 'Fortified Ruin Alcove',
+    rule: { host: 'garrison', type: 'fortified_ruin' },
+    tier: 'minor',
+    nucleusProp: 'tunnelPortalArch',
+    satellites: [
+      { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
+    ],
+    lightColor: '#f5b93b',
+    emitterKind: 'mist',
+    emitterColor: '#f5b93b',
+    sound: 'amb_ruin_creak',
   }),
 
   // Collapsible Chokes (2)
@@ -319,5 +366,20 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     lightColor: '#ffd166',
     emitterKind: 'hologram',
     emitterColor: '#ffd166',
+  }),
+  makeObjectiveRuleKit({
+    id: 'rule_cryo_pump_station',
+    name: 'Cryo Relief Pump House',
+    rule: { host: 'hazardSource', hazard: 'cryo_leak' },
+    tier: 'minor',
+    nucleusProp: 'hologramProjectorPad',
+    satellites: [
+      { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
+    ],
+    lightColor: '#54d9ff',
+    emitterKind: 'steam',
+    emitterColor: '#54d9ff',
+    sound: 'amb_cryo_pump',
   }),
 ];

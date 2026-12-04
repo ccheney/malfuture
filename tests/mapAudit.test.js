@@ -14,10 +14,13 @@ import {
   SWEEP_SHARDS,
   SWEEP_SHORT_MAPS_MAX,
   SWEEP_SPARSE_MAPS_MAX,
+  SWEEP_CONTESTED_DIFF_OVER_MAX,
   assertPhase1Rows,
   assertPhase2aRows,
+  assertPhase2bRows,
   mapDataOnly,
   summarizePhase2a,
+  summarizePhase2b,
   summarizeReports,
   sweepKey,
   timedGenerate,
@@ -209,6 +212,11 @@ test('Map audit sweep shards: the 200 configs are covered exactly once by the sh
     SWEEP_SPARSE_MAPS_MAX,
     'the per-shard sparse-map allowances must add up to the 200-seed allowance'
   );
+  assert.equal(
+    SWEEP_SHARDS.reduce((acc, s) => acc + s.diffOverMax, 0),
+    SWEEP_CONTESTED_DIFF_OVER_MAX,
+    'the per-shard walk-difference allowances must add up to the 200-seed allowance'
+  );
   const files = fs
     .readdirSync(path.resolve(process.cwd(), 'tests'))
     .filter((f) => /^mapAuditSweep\d+\.test\.js$/.test(f));
@@ -229,6 +237,16 @@ test('Phase 2a Map Audit: all 21 presets enforce the scene kit rows (#55)', () =
   assert.deepEqual(pickProblems.slice(0, 10), [], `${pickProblems.length} objective picks returned a scene card (#51)`);
   console.info('[mapAudit] Objective picks that return another objective (not scene cards):', objectiveOverlaps.length);
   console.info('[mapAudit] Phase 2a Presets Summary:', JSON.stringify(summarizePhase2a('presets-21', reports)));
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2b (#56-#64): scene rule rows on all 21 presets; the sweep shards run them on the 200
+// procedural seeds (cut crossings reported there, not enforced).
+// ---------------------------------------------------------------------------
+test('Phase 2b Map Audit: all 21 presets enforce the scene rule rows (#56-#64)', () => {
+  const { presets: reports } = collectReports();
+  for (const report of reports) assertPhase2bRows(report.mapId, report);
+  console.info('[mapAudit] Phase 2b Presets Summary:', JSON.stringify(summarizePhase2b('presets-21', reports)));
 });
 
 // ---------------------------------------------------------------------------
@@ -283,12 +301,17 @@ function baselineRow(report) {
     networkPipeBridges: report.networkPipeBridges,
     networkUtilitySitesOnLane: report.networkUtilitySitesOnLane,
     objectiveSitesWithoutProps: report.objectiveSitesWithoutProps,
+    objectCounts: report.objectCounts,
   };
 }
 
 // Preset rows held against the baseline (#22 review): scenes may not take a network power or
 // pipeline link or a pipe bridge, nor add network sites on a lane core or empty objective sites.
 const PRESET_FLOOR_ROWS = ['nonTapPowerLinks', 'nonTapPipelineLinks', 'networkPipeBridges'];
+// Phase 2b (#64) plans the network again around the moved relays, so the preset rows were taken again
+// from this generator. The totals over the 21 presets stay at or above master's (Phase 2a), so a later
+// phase that plans the network again is still held to something.
+const PRESET_FLOOR_ROW_TOTALS_MIN = { nonTapPowerLinks: 227, nonTapPipelineLinks: 139, networkPipeBridges: 177 };
 const PRESET_CEILING_ROWS = ['networkUtilitySitesOnLane', 'objectiveSitesWithoutProps'];
 
 function buildBaseline() {
@@ -322,6 +345,13 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
           `${key}: ${counter} ${row[counter]} exceeds the baseline ${base[counter]} by more than 25% (limit ${limit})`
         );
       }
+      // #64: Phase 2b moves objects onto contested ground but places as many of each as master; the
+      // baseline holds master's counts. Bridges and tunnels follow the road plan, which follows the
+      // relays #64 moves, so the baseline takes them from this generator where the plan changed:
+      // terrace_mesa has 0 tunnels (master 1; the highway from Tether Atrium to Bulwark Conservatory no
+      // longer runs through the ridge), procedural-4001 has 2 tunnels (3), and procedural-1001, 2003,
+      // 2004 and 4003 have one bridge fewer.
+      assert.deepEqual(row.objectCounts, base.objectCounts, `${key}: object counts differ from the baseline`);
       if (group !== 'presets') continue;
       for (const r of PRESET_FLOOR_ROWS) {
         assert.ok(row[r] >= base[r], `${key}: ${r} ${row[r]} fell below the baseline ${base[r]}`);
@@ -330,6 +360,10 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
         assert.ok(row[r] <= base[r], `${key}: ${r} ${row[r]} rose above the baseline ${base[r]}`);
       }
     }
+  }
+  for (const [r, min] of Object.entries(PRESET_FLOOR_ROW_TOTALS_MIN)) {
+    const total = Object.values(current.presets).reduce((n, row) => n + row[r], 0);
+    assert.ok(total >= min, `presets: ${r} total ${total} fell below ${min}`);
   }
 });
 

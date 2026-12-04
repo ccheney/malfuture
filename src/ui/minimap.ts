@@ -7,6 +7,19 @@ import type { SimulationLike } from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { buildFilletedMaglevPath } from '../game/worldMechanics.js';
+import { isNewSceneRuleItem } from '../game/expansionConfig.js';
+import {
+  getRememberedBridge,
+  getRememberedCache,
+  getRememberedChoke,
+  getRememberedCryoLeak,
+  getRememberedGarrison,
+  getRememberedSacredSite,
+  getRememberedSalvageNode,
+  getRememberedTechLandmark,
+  getRememberedVault,
+  getRememberedWaystation,
+} from '../game/fogMemory.js';
 import { getStarlinkPositions } from '../game/sim/buildingsAndPowers.js';
 import { renderMinimapLensOverlay } from './hudV2.js';
 
@@ -535,7 +548,9 @@ export class MinimapController {
       const sx = (sn.x / WORLD_SIZE) * W;
       const sy = (sn.z / WORLD_SIZE) * H;
       const r = 3.3;
-      const col = sn.owner >= 0 ? (sn.owner === playerTeam ? '#a8ff4a' : this._teamColorHex(sim, sn.owner)) : '#f5c438';
+      const memSn = getRememberedSalvageNode(sim, sn, playerTeam, !fog, fog);
+      const col =
+        memSn.owner >= 0 ? (memSn.owner === playerTeam ? '#a8ff4a' : this._teamColorHex(sim, memSn.owner)) : '#f5c438';
       ctx.save();
       ctx.fillStyle = 'rgba(8, 12, 18, 0.88)';
       ctx.fillRect(sx - r - 0.8, sy - r - 0.8, (r + 0.8) * 2, (r + 0.8) * 2);
@@ -980,9 +995,14 @@ export class MinimapController {
       }
     }
 
-    // Destructible & Repairable Bridges (sleek slate-steel vs destroyed dashed red vs holo cyan)
+    // Destructible & Repairable Bridges (sleek slate-steel vs destroyed dashed red vs holo cyan/owner)
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     if (sim.mutators?.bridges !== false) {
-      const bridges = worldSys?.bridges || sim.bridges || sim.map?.bridges || [];
+      const bridges = worldSys?.bridges ||
+        sim.bridges || [
+          ...(Array.isArray(sim.map?.bridges) ? sim.map.bridges : []),
+          ...(Array.isArray(sim.map?.viaducts) ? sim.map.viaducts : []),
+        ];
       for (const br of bridges) {
         if (!br) continue;
         let x0;
@@ -1035,7 +1055,8 @@ export class MinimapController {
           this._isTileExplored(fog, tx1, tz1);
         if (!bridgeExplored) continue;
 
-        const state = br.state || (br.destroyed ? 'destroyed' : br.holo ? 'holo' : 'intact');
+        const memBr = getRememberedBridge(sim, br, playerTeam, !fog, fog);
+        const state = memBr.state || (br.destroyed ? 'destroyed' : br.holo ? 'holo' : 'intact');
         ctx.save();
         ctx.lineCap = 'butt';
         if (state === 'destroyed') {
@@ -1055,7 +1076,7 @@ export class MinimapController {
           ctx.lineTo(x1, y1);
           ctx.stroke();
 
-          ctx.strokeStyle = '#2cf6ff';
+          ctx.strokeStyle = memBr.holoTeam >= 0 ? this._teamColorHex(sim, memBr.holoTeam) : '#2cf6ff';
           ctx.lineWidth = 2.2;
           ctx.beginPath();
           ctx.moveTo(x0, y0);
@@ -1088,12 +1109,19 @@ export class MinimapController {
       }
     }
 
-    // Sub-Arterial Tunnels (amber chevrons)
-    const tunnels = Array.isArray(sim.map?.tunnels) ? sim.map.tunnels : [];
+    // Sub-Arterial Tunnels (only when no collapsible choke already handles them & sceneRules is enabled)
+    const chokes = worldSys?.collapsibleChokes || sim.map?.collapsibleChokes || [];
+    const tunnels = sim.mutators?.sceneRules === false ? [] : Array.isArray(sim.map?.tunnels) ? sim.map.tunnels : [];
     for (const tn of tunnels) {
       if (!tn) continue;
       const pos = this._entityWorldPos(tn.x != null || tn.wx != null || tn.tx != null ? tn : { x: tn.x1, z: tn.z1 });
       if (!pos) continue;
+      const coveredByChoke = chokes.some((ch: AnyRecord) => {
+        if (!ch || ch.kind !== 'tunnel') return false;
+        const cp = this._entityWorldPos(ch);
+        return cp ? Math.hypot(cp.wx - pos.wx, cp.wz - pos.wz) <= 6.0 : false;
+      });
+      if (coveredByChoke) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
@@ -1159,22 +1187,25 @@ export class MinimapController {
   ): void {
     const worldSys = sim.world || sim.worldMechanics || null;
     const cacheSys = sim.caches || sim.cacheVaults || sim.cacheVaultSystem || null;
+    const hideNewSceneRules = sim.mutators?.sceneRules === false;
 
     // Tier 3: Garrison Strongpoints (understated muted steel until occupied)
     const garrisons = worldSys?.garrisons || sim.map?.garrisons || [];
     for (const g of garrisons) {
+      if (hideNewSceneRules && isNewSceneRuleItem('garrison', g)) continue;
       const pos = this._entityWorldPos(g);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
-      const occ = g.occupants || g.garrison || [];
-      const owner = g.team ?? g.owner ?? -1;
-      if (owner !== playerTeam && !this._isTileExplored(fog, tx, tz)) continue;
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const memG = getRememberedGarrison(sim, { ...g, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      if (memG.destroyed) continue;
+      const owner = memG.owner;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       ctx.fillStyle = '#080c12';
       ctx.fillRect(px - 2.4, py - 2.4, 4.8, 4.8);
-      ctx.fillStyle = occ.length > 0 && owner >= 0 ? this._teamColorHex(sim, owner) : '#5c6e82';
+      ctx.fillStyle = memG.occupantsCount > 0 && owner >= 0 ? this._teamColorHex(sim, owner) : '#5c6e82';
       ctx.fillRect(px - 1.8, py - 1.8, 3.6, 3.6);
     }
 
@@ -1185,8 +1216,8 @@ export class MinimapController {
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
-      const owner = ws.owner ?? ws.team ?? -1;
-      if (owner !== playerTeam && !this._isTileExplored(fog, tx, tz)) continue;
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const owner = getRememberedWaystation(sim, { ...ws, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).owner;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       ctx.fillStyle = '#080c12';
@@ -1198,12 +1229,14 @@ export class MinimapController {
     // Tier 3: Supply Caches & Drop Pods (compact dot, no bulky boxes)
     const caches = cacheSys?.caches || cacheSys?.items || [];
     for (const c of caches) {
-      if (!c || c.collected || c.pickedUp) continue;
+      if (!c) continue;
       const pos = this._entityWorldPos(c);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!c.exposed && !this._isTileExplored(fog, tx, tz)) continue;
+      const memC = getRememberedCache(sim, { ...c, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      if (memC.collected || c.pickedUp) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       const isDecoy = c.type === 'voltaic_decoy' || c.armed;
@@ -1219,15 +1252,17 @@ export class MinimapController {
     // Tier 2: Guarded Corporate Vaults (compact 6-sided hexagon; omitted once cracked/looted)
     const vaults = cacheSys?.vaults || sim.map?.vaultSpawns || [];
     for (const v of vaults) {
-      if (!v || v.cracked || v.opened || v.looted || v.collected) continue;
+      if (!v) continue;
       const pos = this._entityWorldPos(v);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!v.exposed && !this._isTileExplored(fog, tx, tz)) continue;
+      const memV = getRememberedVault(sim, { ...v, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      if (memV.cracked || memV.opened || v.looted || v.collected) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
-      const locked = (v.guardCount ?? v.guardsAlive ?? v.remainingGuards ?? (v.unlocked ? 0 : 1)) > 0;
+      const locked = (v.guardCount ?? v.guardsAlive ?? v.remainingGuards ?? (memV.unlocked ? 0 : 1)) > 0;
       const r = 3.6;
       ctx.save();
       ctx.beginPath();
@@ -1251,15 +1286,16 @@ export class MinimapController {
       ctx.restore();
     }
 
-    // Tier 2: Neutral Tech Landmarks (crisp upward equilateral triangle glyph, no circle)
+    // Tier 2: Neutral Tech Landmarks (crisp upward equilateral triangle glyph, strictly explored-gated)
     const landmarks = worldSys?.techLandmarks || sim.map?.techLandmarks || [];
     for (const l of landmarks) {
+      if (hideNewSceneRules && isNewSceneRuleItem('techLandmark', l)) continue;
       const pos = this._entityWorldPos(l);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
-      const owner = l.owner ?? l.team ?? -1;
-      if (owner < 0 && !this._isTileExplored(fog, tx, tz)) continue;
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const owner = getRememberedTechLandmark(sim, { ...l, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).owner;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       const col = owner >= 0 ? this._teamColorHex(sim, owner) : '#2cf6ff';
@@ -1286,8 +1322,8 @@ export class MinimapController {
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
-      const owner = s.owner ?? s.team ?? -1;
-      if (owner !== playerTeam && !this._isTileExplored(fog, tx, tz)) continue;
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const owner = getRememberedSacredSite(sim, { ...s, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).owner;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       const col = owner >= 0 ? this._teamColorHex(sim, owner) : '#e2f7ff';
@@ -1357,44 +1393,79 @@ export class MinimapController {
       ctx.stroke();
     }
 
-    // Collapsible Street Chokes / Overhead Gantries
+    // Collapsible Street Chokes / Tunnel Portals / Overhead Gantries
     const chokes = worldSys?.collapsibleChokes || sim.map?.collapsibleChokes || [];
     for (const ch of chokes) {
-      if (!ch || ch.state === 'cleared') continue;
+      if (!ch) continue;
+      if (hideNewSceneRules && isNewSceneRuleItem('choke', ch)) continue;
       const pos = this._entityWorldPos(ch);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
+      const memCh = getRememberedChoke(sim, { ...ch, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      if (memCh.state === 'cleared') continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
-      ctx.fillStyle = '#080c12';
-      ctx.fillRect(px - 2.6, py - 2.0, 5.2, 4.0);
-      ctx.fillStyle = ch.state === 'collapsed' ? '#ff4757' : '#ffaa33';
-      ctx.fillRect(px - 2.0, py - 1.4, 4.0, 2.8);
+      if (ch.kind === 'tunnel') {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(8, 12, 18, 0.9)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-2.6, 1.5);
+        ctx.lineTo(0, -1.8);
+        ctx.lineTo(2.6, 1.5);
+        ctx.stroke();
+        ctx.strokeStyle = memCh.state === 'collapsed' ? '#ff4757' : '#f5b93b';
+        ctx.lineWidth = 1.45;
+        ctx.beginPath();
+        ctx.moveTo(-2.6, 1.5);
+        ctx.lineTo(0, -1.8);
+        ctx.lineTo(2.6, 1.5);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#080c12';
+        ctx.fillRect(px - 2.6, py - 2.0, 5.2, 4.0);
+        ctx.fillStyle = memCh.state === 'collapsed' ? '#ff4757' : '#ffaa33';
+        ctx.fillRect(px - 2.0, py - 1.4, 4.0, 2.8);
+      }
     }
 
-    // Urban Diorama Vignettes (subtle civic landmark reticles)
-    const vignettes = Array.isArray(sim.map?.vignettes) ? sim.map.vignettes : [];
-    for (const vg of vignettes) {
-      if (!vg) continue;
-      const pos = this._entityWorldPos(vg.x != null || vg.wx != null || vg.tx != null ? vg : { x: vg.cx, z: vg.cz });
-      if (!pos) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
+    // Sealable Cryo Relief Pump Stations (strictly FoW-gated & sceneRules-gated)
+    const cryoLeaks = hideNewSceneRules ? [] : sim.hazards?.cryoLeaks || sim.map?.cryoLeaks || [];
+    for (const cl of cryoLeaks) {
+      if (!cl) continue;
+      const pxWorld = cl.pumpX ?? cl.x ?? (cl.tx != null ? (cl.tx + 0.5) * TILE_SIZE : null);
+      const pzWorld = cl.pumpZ ?? cl.z ?? (cl.tz != null ? (cl.tz + 0.5) * TILE_SIZE : null);
+      if (pxWorld == null || pzWorld == null) continue;
+      const ptx = Math.floor(pxWorld / TILE_SIZE);
+      const ptz = Math.floor(pzWorld / TILE_SIZE);
+      const ltx = cl.x != null ? Math.floor(cl.x / TILE_SIZE) : ptx;
+      const ltz = cl.z != null ? Math.floor(cl.z / TILE_SIZE) : ptz;
+      if (!this._isTileExplored(fog, ptx, ptz) && !this._isTileExplored(fog, ltx, ltz)) continue;
+      const memCl = getRememberedCryoLeak(sim, cl, playerTeam, !fog, fog);
+      const px = (pxWorld / WORLD_SIZE) * W;
+      const py = (pzWorld / WORLD_SIZE) * H;
+      const col = memCl.sealed ? '#8bff54' : '#54d9ff';
+      const r = 3.1;
       ctx.save();
       ctx.beginPath();
-      ctx.arc(px, py, 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(8, 12, 18, 0.72)';
+      ctx.moveTo(px, py - r);
+      ctx.lineTo(px + r, py);
+      ctx.lineTo(px, py + r);
+      ctx.lineTo(px - r, py);
+      ctx.closePath();
+      ctx.fillStyle = '#080c12';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(60, 232, 255, 0.82)';
-      ctx.lineWidth = 1.05;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255, 209, 102, 0.9)';
-      ctx.fillRect(px - 0.8, py - 0.8, 1.6, 1.6);
+      ctx.fillStyle = col;
+      ctx.fillRect(px - 0.9, py - 0.9, 1.8, 1.8);
       ctx.restore();
     }
   }

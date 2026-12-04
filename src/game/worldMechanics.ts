@@ -11,8 +11,10 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
-import { TECH_LANDMARKS } from './expansionConfig.js';
-import type { SimulationLike, TeamState, UnitState } from './types.js';
+import { GARRISON_TYPES, TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
+import { clearFogMemory } from './fogMemory.js';
+import { tunnelCrossSectionTiles } from './map/crossings.js';
+import type { CrossingKind, Link, SimulationLike, TeamState, UnitState } from './types.js';
 
 export const SKYDROP_COOLDOWN = 90.0;
 export const SACRED_VICTORY_DURATION = 360.0;
@@ -20,14 +22,17 @@ export const HIGH_GROUND_MIN_ELEV = 1.1;
 export const MAX_GARRISON_OCCUPANTS = 4;
 
 export interface WorldPosInput {
-  id?: number;
+  id?: number | string;
   type?: string;
+  kind?: CrossingKind;
   wx?: number;
   wz?: number;
   x?: number;
   z?: number;
   tx?: number;
   tz?: number;
+  cx?: number;
+  cz?: number;
   axis?: string;
   length?: number;
   tiles?: Array<number | { tx: number; tz: number }>;
@@ -39,6 +44,7 @@ export interface WorldPosInput {
   bz?: number;
   yaw?: number;
   hp?: number;
+  maxOccupants?: number;
 }
 
 export interface TileSpanEntry {
@@ -49,7 +55,7 @@ export interface TileSpanEntry {
 }
 
 export interface TechLandmark {
-  id: number;
+  id: number | string;
   type: string;
   tx: number;
   tz: number;
@@ -79,7 +85,7 @@ export interface MaglevTrain {
   segT: number;
   arcDist?: number;
   dockTimer?: number;
-  dockedStationId?: number;
+  dockedStationId?: number | string;
   speed: number;
   hp: number;
   maxHp: number;
@@ -91,7 +97,7 @@ export interface MaglevTrain {
 }
 
 export interface MaglevWaystation {
-  id: number;
+  id: number | string;
   tx: number;
   tz: number;
   x: number;
@@ -136,7 +142,8 @@ export interface MaglevState {
 }
 
 export interface BridgeEntry {
-  id: number;
+  id: number | string;
+  kind: CrossingKind;
   tx: number;
   tz: number;
   length: number;
@@ -172,7 +179,8 @@ export interface GarrisonOccupant {
 }
 
 export interface GarrisonEntry {
-  id: number;
+  id: number | string;
+  type?: string;
   tx: number;
   tz: number;
   x: number;
@@ -181,6 +189,8 @@ export interface GarrisonEntry {
   owner: number;
   hp: number;
   maxHp: number;
+  maxOccupants?: number;
+  armor?: number;
   destroyed: boolean;
   occupants: GarrisonOccupant[];
   occupantCount?: number;
@@ -190,7 +200,7 @@ export interface GarrisonEntry {
 }
 
 export interface SacredSite {
-  id: number;
+  id: number | string;
   tx: number;
   tz: number;
   x: number;
@@ -210,7 +220,9 @@ export interface SacredVictoryState {
 }
 
 export interface CollapsibleChoke {
-  id: number;
+  id: number | string;
+  kind: CrossingKind;
+  type?: string;
   tx: number;
   tz: number;
   axis: 'x' | 'z';
@@ -229,7 +241,7 @@ export interface CollapsibleChoke {
 
 export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog' | 'caches'> {
   victoryReason?: string | null;
-  mutators?: { bridges?: boolean; sacredVictory?: boolean; [key: string]: unknown };
+  mutators?: { bridges?: boolean; sacredVictory?: boolean; sceneRules?: boolean; [key: string]: unknown };
   map?: NonNullable<SimulationLike['map']> & {
     walkGrid?: Uint8Array;
     buildGrid?: Uint8Array;
@@ -237,6 +249,8 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
     maglevRoute?: Array<WorldPosInput | [number, number]>;
     waystations?: WorldPosInput[];
     bridges?: WorldPosInput[];
+    viaducts?: WorldPosInput[];
+    tunnels?: WorldPosInput[];
     garrisons?: WorldPosInput[];
     sacredSites?: WorldPosInput[];
     collapsibleChokes?: WorldPosInput[];
@@ -252,6 +266,7 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
       pz?: number,
       alliance?: number
     ) => { tx: number; tz: number } | null;
+    invalidateReachabilityCache?: () => void;
   } | null;
   fog?:
     | (NonNullable<SimulationLike['fog']> & {
@@ -669,9 +684,11 @@ export class WorldMechanics {
   sacredSites: SacredSite[];
   sacredVictory: SacredVictoryState;
   collapsibleChokes: CollapsibleChoke[];
+  private _initiallySeveredLinkIds: Set<number>;
 
   constructor(sim: WorldMechanicsSimLike) {
     this.sim = sim;
+    clearFogMemory(sim);
     this.techLandmarks = [];
     this.skydropCooldowns = {};
     this.maglev = {
@@ -713,6 +730,15 @@ export class WorldMechanics {
       duration: SACRED_VICTORY_DURATION,
     };
     this.collapsibleChokes = [];
+    this._initiallySeveredLinkIds = new Set<number>();
+    const wgLinks = sim?.map?.worldGraph?.links;
+    if (Array.isArray(wgLinks)) {
+      for (let i = 0; i < wgLinks.length; i++) {
+        if (wgLinks[i] && wgLinks[i].state === 'severed') {
+          this._initiallySeveredLinkIds.add(wgLinks[i].id);
+        }
+      }
+    }
 
     this._initTechLandmarks();
     this._initMaglev();
@@ -767,6 +793,7 @@ export class WorldMechanics {
     const defaults = ['overwatch_spire', 'nano_gantry', 'skydrop_pad', 'geo_reactor'];
 
     if (Array.isArray(raw)) {
+      const usedIds = new Set<number | string>();
       for (let i = 0; i < raw.length; i++) {
         const item = raw[i];
         const pos = resolvePos(sim, item);
@@ -775,9 +802,18 @@ export class WorldMechanics {
           tx: Math.floor(pos.x / TILE_SIZE),
           tz: Math.floor(pos.z / TILE_SIZE),
         };
+        const lmType = item.type || defaults[i % defaults.length];
+        let lmId: number | string =
+          item.id !== undefined && item.id !== null && item.id !== '' ? item.id : `${lmType}_${i}`;
+        if (usedIds.has(lmId)) {
+          let suffix = i;
+          while (usedIds.has(`${lmType}_${suffix}`)) suffix++;
+          lmId = `${lmType}_${suffix}`;
+        }
+        usedIds.add(lmId);
         this.techLandmarks.push({
-          id: item.id || i + 1,
-          type: item.type || defaults[i % defaults.length],
+          id: lmId,
+          type: lmType,
           tx: item.tx ?? tile.tx,
           tz: item.tz ?? tile.tz,
           x: pos.x,
@@ -949,12 +985,18 @@ export class WorldMechanics {
   _initBridges(): void {
     const sim = this.sim;
     if (sim?.mutators?.bridges === false) return;
-    const raw = sim?.map?.bridges;
-    if (!Array.isArray(raw)) return;
+    const rawBridges = Array.isArray(sim?.map?.bridges) ? sim.map.bridges : [];
+    const rawViaducts = Array.isArray(sim?.map?.viaducts) ? sim.map.viaducts : [];
+    const combined: Array<{ item: WorldPosInput; defaultKind: CrossingKind }> = [
+      ...rawBridges.map((item) => ({ item, defaultKind: (item?.kind || 'bridge') as CrossingKind })),
+      ...rawViaducts.map((item) => ({ item, defaultKind: (item?.kind || 'viaduct') as CrossingKind })),
+    ];
+    if (combined.length === 0) return;
 
-    for (let i = 0; i < raw.length; i++) {
-      const b = raw[i];
+    for (let i = 0; i < combined.length; i++) {
+      const b = combined[i].item;
       if (!b) continue;
+      const kind: CrossingKind = b.kind || combined[i].defaultKind;
       const center = resolvePos(sim, b) || { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 };
       const tile = sim?.map?.worldToTile?.(center.x, center.z) || {
         tx: Math.floor(center.x / TILE_SIZE),
@@ -973,6 +1015,7 @@ export class WorldMechanics {
 
       const bridge: BridgeEntry = {
         id: b.id ?? i + 1,
+        kind,
         tx,
         tz,
         length,
@@ -1013,16 +1056,23 @@ export class WorldMechanics {
         tx: Math.floor(pos.x / TILE_SIZE),
         tz: Math.floor(pos.z / TILE_SIZE),
       };
+      const gType = g?.type || 'garrison_strongpoint';
+      const spec = GARRISON_TYPES[gType as keyof typeof GARRISON_TYPES];
+      const maxOcc = g?.maxOccupants ?? spec?.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
+      const maxHp = g?.hp ?? spec?.hp ?? 1100;
       this.garrisons.push({
         id: g?.id ?? i + 1,
+        type: gType,
         tx: g?.tx ?? tile.tx,
         tz: g?.tz ?? tile.tz,
         x: pos.x,
         y: getGroundY(sim, pos.x, pos.z),
         z: pos.z,
         owner: -1,
-        hp: g?.hp || 1100,
-        maxHp: g?.hp || 1100,
+        hp: maxHp,
+        maxHp,
+        maxOccupants: maxOcc,
+        armor: spec?.armor ?? 0,
         destroyed: false,
         occupants: [],
         cooldown: 0,
@@ -1083,25 +1133,68 @@ export class WorldMechanics {
 
   _initCollapsibleChokes(): void {
     const sim = this.sim;
-    const raw = sim?.map?.collapsibleChokes;
-    if (!Array.isArray(raw)) return;
+    const rawChokes = Array.isArray(sim?.map?.collapsibleChokes) ? sim.map.collapsibleChokes : [];
+    const rawTunnels = Array.isArray(sim?.map?.tunnels) ? sim.map.tunnels : [];
+    const combined: Array<{ item: WorldPosInput; kind: CrossingKind; isTunnel: boolean }> = [
+      ...rawChokes.map((item) => ({ item, kind: (item?.kind || 'causeway') as CrossingKind, isTunnel: false })),
+      ...rawTunnels.map((item) => ({ item, kind: 'tunnel' as CrossingKind, isTunnel: true })),
+    ];
+    if (combined.length === 0) return;
 
-    for (let i = 0; i < raw.length; i++) {
-      const c = raw[i];
-      const pos = resolvePos(sim, c);
+    for (let i = 0; i < combined.length; i++) {
+      const { item: c, kind, isTunnel } = combined[i];
+      if (!c) continue;
+      const posInput: WorldPosInput =
+        isTunnel && c.tx === undefined && c.tz === undefined && c.x === undefined && c.z === undefined
+          ? { ...c, tx: c.cx, tz: c.cz }
+          : c;
+      const pos = resolvePos(sim, posInput);
       if (!pos) continue;
       const tile = sim?.map?.worldToTile?.(pos.x, pos.z) || {
         tx: Math.floor(pos.x / TILE_SIZE),
         tz: Math.floor(pos.z / TILE_SIZE),
       };
-      const tx = c?.tx ?? tile.tx;
-      const tz = c?.tz ?? tile.tz;
-      const axis: 'x' | 'z' = c?.axis === 'z' ? 'z' : 'x';
-      const length = c?.length || 3;
-      const tiles = normalizeTileList(sim, c?.tiles, tx, tz, length, axis, 0);
+      const tx = c.tx ?? c.cx ?? tile.tx;
+      const tz = c.tz ?? c.cz ?? tile.tz;
+      const axis: 'x' | 'z' =
+        isTunnel && c.ax !== undefined && c.bx !== undefined && c.az !== undefined && c.bz !== undefined
+          ? Math.abs(c.bx - c.ax) < Math.abs(c.bz - c.az)
+            ? 'z'
+            : 'x'
+          : c.axis === 'z'
+            ? 'z'
+            : 'x';
+      const length = c.length || 3;
+      // A tunnel portal closes the tunnel's whole cross-section (#59), not just its centreline.
+      const walkGrid = sim?.map?.walkGrid;
+      const rawTiles =
+        isTunnel &&
+        walkGrid &&
+        Array.isArray(c.tiles) &&
+        c.ax !== undefined &&
+        c.az !== undefined &&
+        c.bx !== undefined &&
+        c.bz !== undefined
+          ? tunnelCrossSectionTiles(
+              {
+                ax: c.ax,
+                az: c.az,
+                bx: c.bx,
+                bz: c.bz,
+                tiles: c.tiles.filter((t): t is { tx: number; tz: number } => typeof t !== 'number'),
+              },
+              walkGrid,
+              MAP_SIZE
+            )
+          : c.tiles;
+      const tiles = normalizeTileList(sim, rawTiles, tx, tz, length, axis, 0);
+      const maxHp = c.hp || (isTunnel ? 320 : 240);
+      const debrisMaxHp = isTunnel ? 420 : 350;
 
       this.collapsibleChokes.push({
-        id: c?.id ?? i + 1,
+        id: c.id ?? (isTunnel ? `tunnel_${i}` : i + 1),
+        kind,
+        type: isTunnel ? 'tunnel_portal' : c.type || 'collapsible_gantry',
         tx,
         tz,
         axis,
@@ -1109,10 +1202,10 @@ export class WorldMechanics {
         x: pos.x,
         y: getGroundY(sim, pos.x, pos.z),
         z: pos.z,
-        hp: c?.hp || 240,
-        maxHp: c?.hp || 240,
-        debrisHp: 350,
-        debrisMaxHp: 350,
+        hp: maxHp,
+        maxHp,
+        debrisHp: debrisMaxHp,
+        debrisMaxHp,
         clearTimer: 45.0,
         state: 'intact',
         tiles,
@@ -1123,7 +1216,9 @@ export class WorldMechanics {
   // ---- 1. TECH LANDMARKS ----
 
   private _onLandmarkCaptured(target: TechLandmark, team: number, prevOwner: number): void {
-    if (target.type === 'geo_reactor' || prevOwner >= 0) {
+    const lmCfg = TECH_LANDMARKS[target.type as keyof typeof TECH_LANDMARKS];
+    const hasPowerBonus = lmCfg && 'powerBonus' in lmCfg && typeof lmCfg.powerBonus === 'number';
+    if (hasPowerBonus || prevOwner >= 0) {
       this.sim?.recalculateEconomy?.();
     }
 
@@ -1132,20 +1227,27 @@ export class WorldMechanics {
       nano_gantry: 'NANO-GANTRY ONLINE (+2.5 HP/s REPAIR)',
       skydrop_pad: 'SKYDROP PAD ONLINE (FREE PODS)',
       geo_reactor: `GEO-REACTOR ONLINE (+${TECH_LANDMARKS.geo_reactor.powerBonus} POWER)`,
+      substation: `SUBSTATION ONLINE (+${TECH_LANDMARKS.substation.powerBonus} POWER)`,
+      watch_post: `WATCH POST ONLINE (${TECH_LANDMARKS.watch_post.radarRadiusTiles}-TILE RADAR)`,
     };
     this._emitPopup(labelMap[target.type] || 'TECH LANDMARK CAPTURED!', target.x, target.z, team, '#3ef7ff');
     this._emitAudio('tech_captured', { x: target.x, z: target.z, team, landmarkType: target.type });
     this.sim?.pushAlert?.('capture', labelMap[target.type] || 'Tech Landmark captured!', target.x, target.z, team);
   }
 
-  captureLandmark(sapper: UnitState | null | undefined, landmarkId: number | null = null): TechLandmark | null {
+  captureLandmark(
+    sapper: UnitState | null | undefined,
+    landmarkId: number | string | null = null
+  ): TechLandmark | null {
     if (!sapper || sapper.hp <= 0) return null;
     if (!(sapper.isEngineer || sapper.type === 'engineer')) return null;
 
+    const sceneRulesOn = this.sim?.mutators?.sceneRules !== false;
     let target: TechLandmark | null = null;
     let bestDist = 4.5;
     for (let i = 0; i < this.techLandmarks.length; i++) {
       const lm = this.techLandmarks[i];
+      if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) continue;
       if (landmarkId !== null && lm.id !== landmarkId) continue;
       if (lm.owner === sapper.team) continue;
       const d = Math.hypot(sapper.x - lm.x, sapper.z - lm.z);
@@ -1165,11 +1267,15 @@ export class WorldMechanics {
   }
 
   getTeamPowerBonus(team: number): number {
+    const sceneRulesOn = this.sim?.mutators?.sceneRules !== false;
     let bonus = 0;
     for (let i = 0; i < this.techLandmarks.length; i++) {
       const lm = this.techLandmarks[i];
-      if (lm.owner === team && lm.type === 'geo_reactor') {
-        bonus += TECH_LANDMARKS.geo_reactor.powerBonus;
+      if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) continue;
+      if (lm.owner !== team) continue;
+      const cfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
+      if (cfg && 'powerBonus' in cfg && typeof cfg.powerBonus === 'number') {
+        bonus += cfg.powerBonus;
       }
     }
     return bonus;
@@ -1268,6 +1374,47 @@ export class WorldMechanics {
 
   // ---- 3. DESTRUCTIBLE & HOLO-REPAIRABLE BRIDGES ----
 
+  // A link belongs to a crossing only when one of its crossings names that span's id (#59).
+  private _findLinksForCrossing(id: number | string): Link[] {
+    const links = this.sim?.map?.worldGraph?.links;
+    if (!Array.isArray(links) || links.length === 0) return [];
+    const idStr = String(id);
+    const matched: Link[] = [];
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      if (!l || !Array.isArray(l.crossings)) continue;
+      if (l.crossings.some((cr) => cr && cr.bridgeId !== undefined && String(cr.bridgeId) === idStr)) {
+        matched.push(l);
+      }
+    }
+    return matched;
+  }
+
+  private _syncWorldGraphCrossingStates(): void {
+    const links = this.sim?.map?.worldGraph?.links;
+    if (!Array.isArray(links) || links.length === 0) return;
+
+    const severed = new Set<number>(this._initiallySeveredLinkIds);
+    for (let i = 0; i < this.bridges.length; i++) {
+      const b = this.bridges[i];
+      if (b.state !== 'destroyed') continue;
+      const matches = this._findLinksForCrossing(b.id);
+      for (let k = 0; k < matches.length; k++) severed.add(matches[k].id);
+    }
+    for (let i = 0; i < this.collapsibleChokes.length; i++) {
+      const c = this.collapsibleChokes[i];
+      if (c.state !== 'collapsed') continue;
+      const matches = this._findLinksForCrossing(c.id);
+      for (let k = 0; k < matches.length; k++) severed.add(matches[k].id);
+    }
+
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      if (!l || (l.cls !== 'highway' && l.cls !== 'arterial' && l.cls !== 'track' && l.cls !== 'maglev')) continue;
+      l.state = severed.has(l.id) ? 'severed' : 'intact';
+    }
+  }
+
   _setBridgeWalkability(bridge: BridgeEntry, walkable: boolean): void {
     const map = this.sim?.map;
     if (!map?.walkGrid) return;
@@ -1280,15 +1427,17 @@ export class WorldMechanics {
         }
       }
     }
+    this.sim?.pathfinder?.invalidateReachabilityCache?.();
   }
 
-  destroyBridge(bridgeId: number): boolean {
+  destroyBridge(bridgeId: number | string): boolean {
     const b = this.bridges.find((item) => item.id === bridgeId);
     if (!b || b.state === 'destroyed') return false;
 
     b.state = 'destroyed';
     b.hp = 0;
     this._setBridgeWalkability(b, false);
+    this._syncWorldGraphCrossingStates();
 
     // Sink any non-flying units currently crossing the bridge span
     const tileSet = new Set(b.tiles.map((t) => t.idx));
@@ -1318,13 +1467,15 @@ export class WorldMechanics {
       life: 0.85,
       maxLife: 0.85,
     });
-    this._emitPopup('BRIDGE DESTROYED!', b.x, b.z, this.sim?.localTeam ?? 0, '#ff4545');
+    const label =
+      b.kind === 'viaduct' ? 'VIADUCT DESTROYED!' : b.kind === 'causeway' ? 'CAUSEWAY DESTROYED!' : 'BRIDGE DESTROYED!';
+    this._emitPopup(label, b.x, b.z, this.sim?.localTeam ?? 0, '#ff4545');
     this._emitAudio('bridge_collapse', { x: b.x, z: b.z, bridgeId: b.id });
     this._emitAudio('bridge_destroyed', { x: b.x, z: b.z, bridgeId: b.id });
     return true;
   }
 
-  damageBridge(bridgeId: number, dmg: number, meta: { instant?: boolean } = {}): boolean {
+  damageBridge(bridgeId: number | string, dmg: number, meta: { instant?: boolean } = {}): boolean {
     const b = this.bridges.find((item) => item.id === bridgeId);
     if (!b || b.state === 'destroyed') return false;
     if (meta.instant) return this.destroyBridge(bridgeId);
@@ -1336,7 +1487,7 @@ export class WorldMechanics {
     return true;
   }
 
-  hackBridge(sapper: UnitState | null | undefined, bridgeId: number | null = null): BridgeEntry | null {
+  hackBridge(sapper: UnitState | null | undefined, bridgeId: number | string | null = null): BridgeEntry | null {
     if (!sapper || sapper.hp <= 0) return null;
     if (!(sapper.isEngineer || sapper.type === 'engineer')) return null;
 
@@ -1360,6 +1511,7 @@ export class WorldMechanics {
     target.hp = Math.round(target.maxHp * 0.75);
     target.holoTeam = sapper.team;
     this._setBridgeWalkability(target, true);
+    this._syncWorldGraphCrossingStates();
 
     this.sim?.pushEffect?.({
       type: 'repair_spark',
@@ -1371,22 +1523,31 @@ export class WorldMechanics {
       life: 0.65,
       maxLife: 0.65,
     });
-    this._emitPopup('HOLO-BRIDGE ONLINE!', target.x, target.z, sapper.team, '#3ef7ff');
+    const holoLabel =
+      target.kind === 'viaduct'
+        ? 'HOLO-VIADUCT ONLINE!'
+        : target.kind === 'causeway'
+          ? 'HOLO-CAUSEWAY ONLINE!'
+          : 'HOLO-BRIDGE ONLINE!';
+    this._emitPopup(holoLabel, target.x, target.z, sapper.team, '#3ef7ff');
     this._emitAudio('bridge_holo', { x: target.x, z: target.z, team: sapper.team, bridgeId: target.id });
     return target;
   }
 
   // ---- 4. GARRISONABLE URBAN STRONGPOINTS ----
 
-  enterGarrison(unit: UnitState | null | undefined, strongpointId: number | null = null): boolean {
+  enterGarrison(unit: UnitState | null | undefined, strongpointId: number | string | null = null): boolean {
     if (!unit || unit.hp <= 0 || unit.hasRelicId || unit.garrisonedIn) return false;
     if (unit.type !== 'droid' && unit.type !== 'rocket') return false;
 
+    const sceneRulesOn = this.sim?.mutators?.sceneRules !== false;
     let sp: GarrisonEntry | null = null;
     let bestDist = 4.2;
     for (let i = 0; i < this.garrisons.length; i++) {
       const g = this.garrisons[i];
-      if (g.destroyed || g.occupants.length >= MAX_GARRISON_OCCUPANTS) continue;
+      if (!sceneRulesOn && isNewSceneRuleItem('garrison', g)) continue;
+      const maxOcc = g.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
+      if (g.destroyed || g.occupants.length >= maxOcc) continue;
       if (strongpointId !== null && g.id !== strongpointId) continue;
       if (g.owner >= 0 && !this.sim?.isAllyTeam?.(g.owner, unit.team) && g.owner !== unit.team) continue;
       const d = Math.hypot(unit.x - g.x, unit.z - g.z);
@@ -1418,11 +1579,12 @@ export class WorldMechanics {
       this.sim?.unitById?.delete?.(unit.id);
     }
 
-    this._emitPopup(`GARRISONED (${sp.occupants.length}/${MAX_GARRISON_OCCUPANTS})`, sp.x, sp.z, unit.team, '#a8ff4a');
+    const spMaxOcc = sp.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
+    this._emitPopup(`GARRISONED (${sp.occupants.length}/${spMaxOcc})`, sp.x, sp.z, unit.team, '#a8ff4a');
     return true;
   }
 
-  ejectGarrison(team: number, strongpointId: number): Array<UnitState | Record<string, unknown>> {
+  ejectGarrison(team: number, strongpointId: number | string): Array<UnitState | Record<string, unknown>> {
     const sp = this.garrisons.find((g) => g.id === strongpointId);
     if (!sp || sp.occupants.length === 0) return [];
     if (sp.owner >= 0 && sp.owner !== team && !this.sim?.isAllyTeam?.(sp.owner, team)) return [];
@@ -1463,8 +1625,24 @@ export class WorldMechanics {
     return ejected;
   }
 
+  /**
+   * Fire range of a garrison, in world units: 12 (14 with a rocket droid inside) for the
+   * `GARRISON_TYPES` rangeBonus of 2.5 the strongpoint and the bunker have, as on master, and less for
+   * a smaller bonus (the fortified ruin's 1.5).
+   */
+  garrisonFireRange(g: GarrisonEntry, hasRocket: boolean): number {
+    const spec = g.type ? GARRISON_TYPES[g.type as keyof typeof GARRISON_TYPES] : undefined;
+    return (hasRocket ? 14.0 : 12.0) + (spec ? spec.rangeBonus - 2.5 : 0);
+  }
+
+  /** Seconds between garrison volleys: 0.75 at the strongpoint's fireRateMult of 1.15, longer below it. */
+  garrisonFireCooldown(g: GarrisonEntry): number {
+    const spec = g.type ? GARRISON_TYPES[g.type as keyof typeof GARRISON_TYPES] : undefined;
+    return 0.75 / Math.max(0.5, (spec?.fireRateMult ?? 1.15) / 1.15);
+  }
+
   damageGarrison(
-    strongpointId: number,
+    strongpointId: number | string,
     dmg: number,
     attacker:
       | UnitState
@@ -1474,8 +1652,9 @@ export class WorldMechanics {
   ): boolean {
     const sp = this.garrisons.find((g) => g.id === strongpointId);
     if (!sp || sp.destroyed || !Number.isFinite(dmg) || dmg <= 0) return false;
+    if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('garrison', sp)) return false;
 
-    let mult = 1.0;
+    let mult = 1.0 - clamp(sp.armor ?? 0, 0, 0.75);
     if (attacker?.weapon?.bonusVsBuilding) mult *= attacker.weapon.bonusVsBuilding;
     const proj = meta?.projectile || attacker?.weapon?.projectile || '';
     const isClearer = attacker?.type === 'flamer' || attacker?.type === 'purge' || proj === 'flame' || proj === 'chem';
@@ -1553,17 +1732,20 @@ export class WorldMechanics {
         map.walkGrid[t.idx] = blocked ? 0 : (t.prevWalk ?? 1);
       }
     }
+    this.sim?.pathfinder?.invalidateReachabilityCache?.();
   }
 
-  collapseChoke(chokeId: number, attacker: { team?: number } | null = null): boolean {
+  collapseChoke(chokeId: number | string, attacker: { team?: number } | null = null): boolean {
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state !== 'intact') return false;
+    if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('choke', c)) return false;
 
     c.state = 'collapsed';
     c.hp = 0;
     c.debrisHp = c.debrisMaxHp || 350;
     c.clearTimer = 45.0;
     this._setChokeWalkability(c, true);
+    this._syncWorldGraphCrossingStates();
 
     // Crush/damage ground units caught directly under arch
     const units = this.sim?.units || [];
@@ -1588,29 +1770,43 @@ export class WorldMechanics {
       life: 0.7,
       maxLife: 0.7,
     });
-    this._emitPopup('CHOKEPOINT COLLAPSED!', c.x, c.z, attacker?.team ?? this.sim?.localTeam ?? 0, '#ff9c38');
+    this._emitPopup(
+      c.kind === 'tunnel' ? 'TUNNEL PORTAL COLLAPSED!' : 'CHOKEPOINT COLLAPSED!',
+      c.x,
+      c.z,
+      attacker?.team ?? this.sim?.localTeam ?? 0,
+      '#ff9c38'
+    );
     this._emitAudio('building_collapse', { x: c.x, z: c.z, chokeId: c.id });
     return true;
   }
 
-  clearChoke(chokeId: number, attacker: { team?: number } | null = null): boolean {
+  clearChoke(chokeId: number | string, attacker: { team?: number } | null = null): boolean {
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state !== 'collapsed') return false;
 
     c.state = 'cleared';
     c.debrisHp = 0;
     this._setChokeWalkability(c, false);
+    this._syncWorldGraphCrossingStates();
 
     if (attacker && (attacker.team ?? -1) >= 0 && typeof this.sim?.depositAlloy === 'function') {
       this.sim.depositAlloy(attacker.team!, 45, { silent: true });
     }
-    this._emitPopup('CHOKE CLEARED!', c.x, c.z, attacker?.team ?? this.sim?.localTeam ?? 0, '#a8ff4a');
+    this._emitPopup(
+      c.kind === 'tunnel' ? 'TUNNEL CLEARED!' : 'CHOKE CLEARED!',
+      c.x,
+      c.z,
+      attacker?.team ?? this.sim?.localTeam ?? 0,
+      '#a8ff4a'
+    );
     return true;
   }
 
-  damageChoke(chokeId: number, dmg: number, attacker: { team?: number } | null = null): boolean {
+  damageChoke(chokeId: number | string, dmg: number, attacker: { team?: number } | null = null): boolean {
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state === 'cleared' || !Number.isFinite(dmg) || dmg <= 0) return false;
+    if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('choke', c)) return false;
     if (c.state === 'intact') {
       c.hp = Math.max(0, c.hp - dmg);
       if (c.hp <= 0) return this.collapseChoke(chokeId, attacker);
@@ -1640,10 +1836,12 @@ export class WorldMechanics {
       }
     }
 
+    const sceneRulesOn = sim?.mutators?.sceneRules !== false;
     const activeRepairTeams = new Set<number>();
     for (let i = 0; i < this.techLandmarks.length; i++) {
       const lm = this.techLandmarks[i];
       lm.animPhase = (lm.animPhase + dt * 1.4) % (Math.PI * 2);
+      if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) continue;
 
       // Sapper instant proximity capture, or ground combat unit capture hold (3.5s)
       let capturedBySapper = false;
@@ -1999,8 +2197,10 @@ export class WorldMechanics {
     const invCell = useGrid ? 1.0 / (sim?._unitGridCellSize || 10) : 0;
     const dim = useGrid ? sim?._unitGridDim || 29 : 0;
     const maxC = dim - 1;
+    const sceneRulesOn = sim?.mutators?.sceneRules !== false;
     for (let i = 0; i < this.garrisons.length; i++) {
       const g = this.garrisons[i];
+      if (!sceneRulesOn && isNewSceneRuleItem('garrison', g)) continue;
       if (g.destroyed || g.occupants.length === 0 || g.owner < 0) continue;
 
       if (g.cooldown > 0) g.cooldown = Math.max(0, g.cooldown - dt);
@@ -2012,7 +2212,8 @@ export class WorldMechanics {
         else droidCount++;
       }
 
-      const range = rocketCount > 0 ? 14.0 : 12.0;
+      const range = this.garrisonFireRange(g, rocketCount > 0);
+      const cooldownBase = this.garrisonFireCooldown(g);
       const canHitAir = rocketCount > 0;
 
       let target: UnitState | null = null;
@@ -2059,7 +2260,7 @@ export class WorldMechanics {
       if (target) {
         g.turretYaw = lerpAngle(g.turretYaw, Math.atan2(target.x - g.x, target.z - g.z), clamp(dt * 8.0, 0, 1));
         if (g.cooldown <= 0) {
-          g.cooldown = 0.75;
+          g.cooldown = cooldownBase;
           const totalDmg = droidCount * 14 + rocketCount * 24;
           sim?.pushEffect?.({
             type: 'muzzle',
@@ -2176,14 +2377,17 @@ export class WorldMechanics {
   }
 
   getHudSummary(team = this.sim?.localTeam ?? 0) {
+    const sceneRulesOn = this.sim?.mutators?.sceneRules !== false;
     return {
-      techLandmarks: this.techLandmarks.map((l) => ({
-        id: l.id,
-        type: l.type,
-        x: l.x,
-        z: l.z,
-        owner: l.owner,
-      })),
+      techLandmarks: this.techLandmarks
+        .filter((l) => sceneRulesOn || !isNewSceneRuleItem('techLandmark', l))
+        .map((l) => ({
+          id: l.id,
+          type: l.type,
+          x: l.x,
+          z: l.z,
+          owner: l.owner,
+        })),
       skydropReady: this.hasSkydropPad(team) && (this.skydropCooldowns[team] || 0) <= 0,
       skydropCooldown: Math.max(0, this.skydropCooldowns[team] || 0),
       geoPowerBonus: this.getTeamPowerBonus(team),
@@ -2192,16 +2396,27 @@ export class WorldMechanics {
         train: { ...this.maglev.train },
         waystations: this.maglev.waystations.map((w) => ({ id: w.id, owner: w.owner, x: w.x, z: w.z })),
       },
-      bridges: this.bridges.map((b) => ({ id: b.id, state: b.state, hp: b.hp, maxHp: b.maxHp, x: b.x, z: b.z })),
-      garrisons: this.garrisons.map((g) => ({
-        id: g.id,
-        owner: g.owner,
-        count: g.occupants.length,
-        max: MAX_GARRISON_OCCUPANTS,
-        destroyed: g.destroyed,
-        x: g.x,
-        z: g.z,
+      bridges: this.bridges.map((b) => ({
+        id: b.id,
+        kind: b.kind,
+        state: b.state,
+        hp: b.hp,
+        maxHp: b.maxHp,
+        x: b.x,
+        z: b.z,
       })),
+      garrisons: this.garrisons
+        .filter((g) => sceneRulesOn || !isNewSceneRuleItem('garrison', g))
+        .map((g) => ({
+          id: g.id,
+          type: g.type,
+          owner: g.owner,
+          count: g.occupants.length || g.occupantCount || 0,
+          max: g.maxOccupants ?? MAX_GARRISON_OCCUPANTS,
+          destroyed: g.destroyed,
+          x: g.x,
+          z: g.z,
+        })),
       sacredSites: this.sacredSites.map((s) => ({
         id: s.id,
         owner: s.owner,
@@ -2211,14 +2426,18 @@ export class WorldMechanics {
         z: s.z,
       })),
       sacredVictory: { ...this.sacredVictory },
-      collapsibleChokes: this.collapsibleChokes.map((c) => ({
-        id: c.id,
-        state: c.state,
-        hp: c.hp,
-        debrisHp: c.debrisHp,
-        x: c.x,
-        z: c.z,
-      })),
+      collapsibleChokes: this.collapsibleChokes
+        .filter((c) => sceneRulesOn || !isNewSceneRuleItem('choke', c))
+        .map((c) => ({
+          id: c.id,
+          kind: c.kind,
+          type: c.type,
+          state: c.state,
+          hp: c.hp,
+          debrisHp: c.debrisHp,
+          x: c.x,
+          z: c.z,
+        })),
     };
   }
 
@@ -2257,6 +2476,7 @@ export class WorldMechanics {
       | undefined
   ): boolean {
     if (!data || typeof data !== 'object') return false;
+    clearFogMemory(this.sim);
     this.skydropCooldowns = { ...(data.skydropCooldowns || {}) };
     if (Array.isArray(data.techLandmarks)) {
       this.techLandmarks = data.techLandmarks.map((l) => ({ ...l }));
@@ -2269,7 +2489,25 @@ export class WorldMechanics {
       this.maglev.cargoDrops = (data.maglev.cargoDrops || []).map((d) => ({ ...d }));
       this._syncMaglevSplineAndStations();
     }
+    // Chokes first, then bridges (#59): a choke that shares tiles with a causeway writes its saved
+    // walk value back when it is cleared, which must not reopen a destroyed span applied after it.
+    if (Array.isArray(data.collapsibleChokes)) {
+      for (let i = 0; i < this.collapsibleChokes.length; i++) {
+        this._setChokeWalkability(this.collapsibleChokes[i], false);
+      }
+      this.collapsibleChokes = data.collapsibleChokes.map((c) => ({
+        ...c,
+        tiles: (c.tiles || []).map((t) => ({ ...t })),
+      }));
+      for (let i = 0; i < this.collapsibleChokes.length; i++) {
+        const c = this.collapsibleChokes[i];
+        this._setChokeWalkability(c, c.state === 'collapsed');
+      }
+    }
     if (Array.isArray(data.bridges)) {
+      for (let i = 0; i < this.bridges.length; i++) {
+        this._setBridgeWalkability(this.bridges[i], true);
+      }
       this.bridges = data.bridges.map((b) => ({ ...b, tiles: (b.tiles || []).map((t) => ({ ...t })) }));
       for (let i = 0; i < this.bridges.length; i++) {
         this._setBridgeWalkability(this.bridges[i], this.bridges[i].state !== 'destroyed');
@@ -2284,17 +2522,24 @@ export class WorldMechanics {
     if (data.sacredVictory) {
       this.sacredVictory = { ...this.sacredVictory, ...data.sacredVictory };
     }
-    if (Array.isArray(data.collapsibleChokes)) {
-      this.collapsibleChokes = data.collapsibleChokes.map((c) => ({
-        ...c,
-        tiles: (c.tiles || []).map((t) => ({ ...t })),
-      }));
-      for (let i = 0; i < this.collapsibleChokes.length; i++) {
-        const c = this.collapsibleChokes[i];
-        this._setChokeWalkability(c, c.state === 'collapsed');
-      }
-    }
+    this._reblockClosedCrossings();
+    this._syncWorldGraphCrossingStates();
     return true;
+  }
+
+  /**
+   * Block the tiles of every destroyed span and collapsed choke again. A span or choke opened after
+   * another closed one that shares its tiles writes walkable ground over them; this runs last.
+   */
+  private _reblockClosedCrossings(): void {
+    for (let i = 0; i < this.collapsibleChokes.length; i++) {
+      const c = this.collapsibleChokes[i];
+      if (c.state === 'collapsed') this._setChokeWalkability(c, true);
+    }
+    for (let i = 0; i < this.bridges.length; i++) {
+      const b = this.bridges[i];
+      if (b.state === 'destroyed') this._setBridgeWalkability(b, false);
+    }
   }
 
   packNet() {
@@ -2302,7 +2547,7 @@ export class WorldMechanics {
     const r2 = (n: number) => Math.round((n || 0) * 100) / 100;
     return {
       skydropCooldowns: { ...this.skydropCooldowns },
-      techLandmarks: this.techLandmarks.map((l): [number, number, number, number] => [
+      techLandmarks: this.techLandmarks.map((l): [number | string, number, number, number] => [
         l.id,
         l.owner,
         l.captureTeam,
@@ -2319,14 +2564,20 @@ export class WorldMechanics {
             this.maglev.train.cargoRemaining,
           ] as [number, number, number, number, string, number, number])
         : null,
-      waystations: this.maglev.waystations.map((w): [number, number, number, number] => [
+      waystations: this.maglev.waystations.map((w): [number | string, number, number, number] => [
         w.id,
         w.owner,
         w.captureTeam,
         r2(w.captureProgress),
       ]),
-      bridges: this.bridges.map((b): [number, string, number, number] => [b.id, b.state, Math.round(b.hp), b.holoTeam]),
-      garrisons: this.garrisons.map((g): [number, number, number, number, number, number] => [
+      bridges: this.bridges.map((b): [number | string, string, number, number, CrossingKind] => [
+        b.id,
+        b.state,
+        Math.round(b.hp),
+        b.holoTeam,
+        b.kind,
+      ]),
+      garrisons: this.garrisons.map((g): [number | string, number, number, number, number, number] => [
         g.id,
         g.owner,
         Math.round(g.hp),
@@ -2334,7 +2585,7 @@ export class WorldMechanics {
         g.destroyed ? 1 : 0,
         r2(g.turretYaw),
       ]),
-      sacredSites: this.sacredSites.map((s): [number, number, number, number] => [
+      sacredSites: this.sacredSites.map((s): [number | string, number, number, number] => [
         s.id,
         s.owner,
         s.captureTeam,
@@ -2348,11 +2599,12 @@ export class WorldMechanics {
             number,
           ])
         : ([0] as [number]),
-      chokes: this.collapsibleChokes.map((c): [number, string, number, number] => [
+      chokes: this.collapsibleChokes.map((c): [number | string, string, number, number, CrossingKind] => [
         c.id,
         c.state,
         Math.round(c.hp),
         Math.round(c.debrisHp),
+        c.kind,
       ]),
     };
   }
@@ -2361,14 +2613,14 @@ export class WorldMechanics {
     data:
       | {
           skydropCooldowns?: Record<string | number, number>;
-          techLandmarks?: Array<[number, number, number, number]>;
+          techLandmarks?: Array<[number | string, number, number, number]>;
           maglevTrain?: [number, number, number, number, string, number, number] | null;
-          waystations?: Array<[number, number, number, number]>;
-          bridges?: Array<[number, string, number, number]>;
-          garrisons?: Array<[number, number, number, number, number, number]>;
-          sacredSites?: Array<[number, number, number, number]>;
+          waystations?: Array<[number | string, number, number, number]>;
+          bridges?: Array<[number | string, string, number, number, CrossingKind?]>;
+          garrisons?: Array<[number | string, number, number, number, number, number]>;
+          sacredSites?: Array<[number | string, number, number, number]>;
           sacredVictory?: number[];
-          chokes?: Array<[number, string, number, number]>;
+          chokes?: Array<[number | string, string, number, number, CrossingKind?]>;
         }
       | null
       | undefined
@@ -2415,7 +2667,33 @@ export class WorldMechanics {
         }
       }
     }
+    let graphDirty = false;
+    // Chokes first, then bridges, as in restore().
+    if (Array.isArray(data.chokes)) {
+      for (let i = 0; i < data.chokes.length; i++) {
+        const row = data.chokes[i];
+        const c = this.collapsibleChokes.find((item) => item.id === row[0]);
+        if (c) {
+          const prevState = c.state;
+          c.state = row[1];
+          c.hp = row[2];
+          c.debrisHp = row[3];
+          if (row[4]) c.kind = row[4];
+          if (prevState !== c.state) {
+            this._setChokeWalkability(c, c.state === 'collapsed');
+            graphDirty = true;
+          }
+        }
+      }
+    }
     if (Array.isArray(data.bridges)) {
+      if (data.bridges.length === 0 && this.sim?.mutators?.bridges === false && this.bridges.length > 0) {
+        for (let i = 0; i < this.bridges.length; i++) {
+          this._setBridgeWalkability(this.bridges[i], true);
+        }
+        this.bridges.length = 0;
+        graphDirty = true;
+      }
       for (let i = 0; i < data.bridges.length; i++) {
         const row = data.bridges[i];
         const b = this.bridges.find((item) => item.id === row[0]);
@@ -2424,8 +2702,10 @@ export class WorldMechanics {
           b.state = row[1];
           b.hp = row[2];
           b.holoTeam = row[3];
+          if (row[4]) b.kind = row[4];
           if (prevState !== b.state) {
             this._setBridgeWalkability(b, b.state !== 'destroyed');
+            graphDirty = true;
           }
         }
       }
@@ -2465,20 +2745,9 @@ export class WorldMechanics {
         this.sacredVictory.timeLeft = this.sacredVictory.duration;
       }
     }
-    if (Array.isArray(data.chokes)) {
-      for (let i = 0; i < data.chokes.length; i++) {
-        const row = data.chokes[i];
-        const c = this.collapsibleChokes.find((item) => item.id === row[0]);
-        if (c) {
-          const prevState = c.state;
-          c.state = row[1];
-          c.hp = row[2];
-          c.debrisHp = row[3];
-          if (prevState !== c.state) {
-            this._setChokeWalkability(c, c.state === 'collapsed');
-          }
-        }
-      }
+    if (graphDirty) {
+      this._reblockClosedCrossings();
+      this._syncWorldGraphCrossingStates();
     }
     return true;
   }

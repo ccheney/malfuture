@@ -476,12 +476,15 @@ export const particlePoolMethods = {
         }
 
         const cryoLeaks = (sim?.hazards?.cryoLeaks ||
-          (sim?.map as { cryoLeaks?: Array<GeoVentEmitterItem & { radius?: number; steamTimer?: number }> } | null)
-            ?.cryoLeaks ||
-          []) as Array<GeoVentEmitterItem & { radius?: number; steamTimer?: number }>;
+          (
+            sim?.map as {
+              cryoLeaks?: Array<GeoVentEmitterItem & { radius?: number; steamTimer?: number; sealed?: boolean }>;
+            } | null
+          )?.cryoLeaks ||
+          []) as Array<GeoVentEmitterItem & { radius?: number; steamTimer?: number; sealed?: boolean }>;
         for (let i = 0; i < cryoLeaks.length && ambientEmitted < 9; i++) {
           const cl = cryoLeaks[i];
-          if (!cl) continue;
+          if (!cl || cl.sealed) continue;
           const wx = cl.x ?? cl.wx ?? (cl.tx !== undefined ? (cl.tx + 0.5) * 2 : undefined);
           const wz = cl.z ?? cl.wz ?? (cl.tz !== undefined ? (cl.tz + 0.5) * 2 : undefined);
           if (wx === undefined || wz === undefined) continue;

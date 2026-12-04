@@ -586,6 +586,37 @@ export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyA
   }
 }
 
+/**
+ * Name each tunnel crossing after the tunnel whose two portals lie within `BRIDGE_END_MATCH` tiles of
+ * its ends (the closest, ties on tunnel order), so a collapsed portal severs exactly the link that
+ * runs through it (#59). A tunnel crossing with no such tunnel names none.
+ */
+export function attachTunnelIdsToCrossings(
+  graph: WorldGraph,
+  tunnels: ReadonlyArray<{ id: string; ax: number; az: number; bx: number; bz: number; cx: number; cz: number }>
+): void {
+  if (!Array.isArray(tunnels) || tunnels.length === 0) return;
+  for (let li = 0; li < graph.links.length; li++) {
+    const link = graph.links[li];
+    for (let ci = 0; ci < link.crossings.length; ci++) {
+      const cr = link.crossings[ci];
+      if (cr.kind !== 'tunnel') continue;
+      let best = -1;
+      let bestGap = BRIDGE_END_MATCH;
+      for (let ti = 0; ti < tunnels.length; ti++) {
+        const t = tunnels[ti];
+        const gap = crossingBridgeEndGap(cr, { id: t.id, tx: t.cx, tz: t.cz, ax: t.ax, az: t.az, bx: t.bx, bz: t.bz });
+        if (gap < bestGap || (best < 0 && gap <= bestGap)) {
+          bestGap = gap;
+          best = ti;
+        }
+      }
+      if (best >= 0) cr.bridgeId = tunnels[best].id;
+      else delete cr.bridgeId;
+    }
+  }
+}
+
 /** Pure 2D Euclidean distance from point `(px, pz)` to line segment `(ax, az)-(bx, bz)`. */
 export function pointToSegmentDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax;

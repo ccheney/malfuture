@@ -9,12 +9,26 @@
 
 import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen, type Mat4Like } from '../engine/math.js';
 import { SALVAGE_RELAY_RATE, SALVAGE_RELAY_VTX_RATE, SALVAGE_INFLUENCE_RADIUS } from './config.js';
+import { isNewSceneRuleItem } from './expansionConfig.js';
+import {
+  getRememberedBridge,
+  getRememberedCache,
+  getRememberedChoke,
+  getRememberedCryoLeak,
+  getRememberedGarrison,
+  getRememberedSacredSite,
+  getRememberedSalvageNode,
+  getRememberedTechLandmark,
+  getRememberedVault,
+  getRememberedWaystation,
+} from './fogMemory.js';
 import type { MapObjectDescription, MapObjectKind, MapObjectStub, SimulationLike } from './types.js';
 
 export type { MapObjectDescription, MapObjectKind, MapObjectStub };
 
 interface LandmarkMetaEntry {
   title: string;
+  badges: string[];
   howToUse: string;
   benefit: string;
 }
@@ -26,7 +40,7 @@ interface CacheMetaEntry {
 
 export interface MapObjectRef {
   kind: MapObjectKind | string;
-  id: number;
+  id: number | string;
 }
 
 export interface WorldPickPos {
@@ -37,23 +51,39 @@ export interface WorldPickPos {
 const LANDMARK_META: Record<string, LandmarkMetaEntry> = {
   overwatch_spire: {
     title: 'OVERWATCH SENSOR SPIRE',
+    badges: ['24-TILE RADAR', 'EXPOSES STEALTH'],
     howToUse: 'Move ground combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Permanently reveals a 24-tile radar zone and exposes nearby Stealth Parks & Sleeper pods.',
   },
   nano_gantry: {
     title: 'NANO-REPAIR GANTRY',
+    badges: ['+2.5 HP/s REPAIR', '12-TILE AURA'],
     howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
-    benefit: 'Automatically repairs nearby friendly vehicles & droids within 12 tiles.',
+    benefit: 'Automatically repairs nearby friendly vehicles & droids (+2.5 HP/s) within 12 tiles.',
   },
   skydrop_pad: {
     title: 'ORBITAL SKYDROP PAD',
+    badges: ['90s DROP-POD', 'REINFORCEMENTS'],
     howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Unlocks orbital reinforcement Skydrop pods (90s cooldown).',
   },
   geo_reactor: {
     title: 'GEOTHERMAL REACTOR',
+    badges: ['+90 POWER', '+1.5 ALLOY/s'],
     howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Grants +90 global Power grid capacity and +1.5 Alloy/s passive income.',
+  },
+  substation: {
+    title: 'GRID SUBSTATION',
+    badges: ['+60 POWER', 'FAST CAPTURE'],
+    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    benefit: 'Grants +60 global Power grid capacity while controlled.',
+  },
+  watch_post: {
+    title: 'FRONTIER WATCH POST',
+    badges: ['10-TILE RADAR', 'SCOUT POST'],
+    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    benefit: 'Reveals a permanent 10-tile radar radius around the watch post.',
   },
 };
 
@@ -176,10 +206,11 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   }
 
   // 3. Tech Landmarks
+  const hideNewSceneRules = sim.mutators?.sceneRules === false;
   const landmarks = sim.worldMechanics?.techLandmarks || [];
   for (let i = 0; i < landmarks.length; i++) {
     const lm = landmarks[i];
-    if (!lm) continue;
+    if (!lm || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
     if (!isExploredOrVisible(sim, localTeam, lm.x, lm.z, 2)) continue;
     items.push({
       kind: 'tech_landmark',
@@ -197,8 +228,10 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const vaults = sim.caches?.vaults || [];
   for (let i = 0; i < vaults.length; i++) {
     const v = vaults[i];
-    if (!v || v.cracked || v.opened || v.collected) continue;
+    if (!v) continue;
     if (!isExploredOrVisible(sim, localTeam, v.x, v.z, 2)) continue;
+    const memV = getRememberedVault(sim, v, localTeam, false);
+    if (memV.cracked || memV.opened || v.collected) continue;
     items.push({
       kind: 'vault',
       id: v.id,
@@ -251,8 +284,10 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const caches = sim.caches?.caches || [];
   for (let i = 0; i < caches.length; i++) {
     const c = caches[i];
-    if (!c || c.collected) continue;
+    if (!c) continue;
     if (!isExploredOrVisible(sim, localTeam, c.x, c.z, 1)) continue;
+    const memC = getRememberedCache(sim, c, localTeam, false);
+    if (memC.collected) continue;
     items.push({
       kind: 'cache',
       id: c.id,
@@ -269,8 +304,10 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const garrisons = sim.worldMechanics?.garrisons || [];
   for (let i = 0; i < garrisons.length; i++) {
     const g = garrisons[i];
-    if (!g || g.hp <= 0) continue;
+    if (!g || (hideNewSceneRules && isNewSceneRuleItem('garrison', g))) continue;
     if (!isExploredOrVisible(sim, localTeam, g.x, g.z, 2)) continue;
+    const memG = getRememberedGarrison(sim, g, localTeam, false);
+    if (memG.destroyed || g.hp <= 0) continue;
     items.push({
       kind: 'garrison',
       id: g.id,
@@ -441,22 +478,39 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     });
   }
 
-  // 14. Cryo-Coolant Leaks (hazard pools)
+  // 14. Cryo-Coolant Leaks (hazard pools) & Cryo Relief Pump Stations
   const cryo = sim.hazards?.cryoLeaks || [];
   for (let i = 0; i < cryo.length; i++) {
     const cl = cryo[i];
     if (!cl) continue;
-    if (!isExploredOrVisible(sim, localTeam, cl.x, cl.z, 2)) continue;
-    items.push({
-      kind: 'cryo_leak',
-      id: cl.id ?? i + 1,
-      x: cl.x,
-      y: groundY(sim, cl.x, cl.z, cl.y),
-      z: cl.z,
-      hitRadiusPx: 24,
-      worldRadius: cl.radius || 6.5,
-      priority: 2,
-    });
+    if (isExploredOrVisible(sim, localTeam, cl.x, cl.z, 2)) {
+      items.push({
+        kind: 'cryo_leak',
+        id: cl.id ?? i + 1,
+        x: cl.x,
+        y: groundY(sim, cl.x, cl.z, cl.y),
+        z: cl.z,
+        hitRadiusPx: 24,
+        worldRadius: cl.radius || 6.5,
+        priority: 2,
+      });
+    }
+    if (!hideNewSceneRules) {
+      const px = cl.pumpX ?? cl.x;
+      const pz = cl.pumpZ ?? cl.z;
+      if (isExploredOrVisible(sim, localTeam, px, pz, 2)) {
+        items.push({
+          kind: 'cryo_pump_station',
+          id: cl.id ?? i + 1,
+          x: px,
+          y: groundY(sim, px, pz, cl.y),
+          z: pz,
+          hitRadiusPx: 28,
+          worldRadius: 4.5,
+          priority: 7,
+        });
+      }
+    }
   }
 
   // 15. Finite Scrap Fields & Wreckage Piles
@@ -477,13 +531,15 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     });
   }
 
-  // 16. Sub-Arterial Tunnels
-  const tunnels = Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels : [];
+  // 16. Sub-Arterial Tunnels (defer to collapsibleChokes when present)
+  const chokes = sim.worldMechanics?.collapsibleChokes || [];
+  const tunnels = hideNewSceneRules ? [] : Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels : [];
   for (let i = 0; i < tunnels.length; i++) {
     const tn = tunnels[i];
     if (!tn) continue;
     const tx = typeof tn.x === 'number' ? tn.x : typeof tn.x1 === 'number' ? tn.x1 : ((tn.tx ?? 0) + 0.5) * TILE_SIZE;
     const tz = typeof tn.z === 'number' ? tn.z : typeof tn.z1 === 'number' ? tn.z1 : ((tn.tz ?? 0) + 0.5) * TILE_SIZE;
+    if (chokes.some((ch) => ch && ch.kind === 'tunnel' && Math.hypot(ch.x - tx, ch.z - tz) <= 6.0)) continue;
     if (!isExploredOrVisible(sim, localTeam, tx, tz, 2)) continue;
     items.push({
       kind: 'tunnel',
@@ -535,28 +591,29 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     });
   }
 
-  const chokes = sim.worldMechanics?.collapsibleChokes || [];
   for (let i = 0; i < chokes.length; i++) {
     const ch = chokes[i];
-    if (!ch || ch.state === 'cleared') continue;
+    if (!ch || (hideNewSceneRules && isNewSceneRuleItem('choke', ch))) continue;
     if (!isExploredOrVisible(sim, localTeam, ch.x, ch.z, 2)) continue;
+    const memCh = getRememberedChoke(sim, ch, localTeam, false);
+    if (memCh.state === 'cleared') continue;
     items.push({
       kind: 'choke',
       id: typeof ch.id === 'number' ? ch.id : i + 1,
       x: ch.x,
       y: groundY(sim, ch.x, ch.z, ch.y),
       z: ch.z,
-      hitRadiusPx: 26,
-      worldRadius: 5.0,
-      priority: 5,
+      hitRadiusPx: 28,
+      worldRadius: 5.5,
+      priority: 8,
     });
   }
 
-  // 19. Urban Diorama Vignettes & Sector Landmarks
+  // 19. Urban Diorama Vignettes & Sector Landmarks (decorative only; lowest picking priority)
   const vignettes = Array.isArray(mapGeo.vignettes) ? mapGeo.vignettes : [];
   for (let i = 0; i < vignettes.length; i++) {
     const vg = vignettes[i];
-    if (!vg) continue;
+    if (!vg || (typeof vg.kind === 'string' && vg.kind.startsWith('rule_'))) continue;
     const vx = typeof vg.x === 'number' ? vg.x : typeof vg.cx === 'number' ? vg.cx : ((vg.tx ?? 0) + 0.5) * TILE_SIZE;
     const vz = typeof vg.z === 'number' ? vg.z : typeof vg.cz === 'number' ? vg.cz : ((vg.tz ?? 0) + 0.5) * TILE_SIZE;
     if (!isExploredOrVisible(sim, localTeam, vx, vz, 2)) continue;
@@ -646,22 +703,24 @@ export function describeMapObject(
   if (kind === 'salvage_relay') {
     const n = (sim.salvageNodes || []).find((item) => item && item.id === id);
     if (!n) return null;
-    const ownerLabel = getTeamLabel(sim, n.owner, localTeam);
-    const accent = getTeamAccent(sim, n.owner, localTeam, '#f5c438');
-    const prog = n.owner >= 0 ? 1 : clamp(n.captureProgress || 0, 0, 1);
-    const ringLabel = n.owner < 0 ? 'AMBER BRACKETS · CAPTURE POINT' : `CLAIMED · ${ownerLabel}`;
+    const mem = getRememberedSalvageNode(sim, n, localTeam, false);
+    const owner = mem.owner;
+    const ownerLabel = getTeamLabel(sim, owner, localTeam);
+    const accent = getTeamAccent(sim, owner, localTeam, '#f5c438');
+    const prog = owner >= 0 ? 1 : clamp(mem.captureProgress || 0, 0, 1);
+    const ringLabel = owner < 0 ? 'AMBER BRACKETS · CAPTURE POINT' : `CLAIMED · ${ownerLabel}`;
     return {
       kind,
       id: n.id,
       title: `SALVAGE RELAY #${n.id}`,
-      subtitle: n.owner < 0 ? 'CONTESTABLE OBJECTIVE · NEUTRAL' : `OBJECTIVE · ${ownerLabel}`,
+      subtitle: owner < 0 ? 'CONTESTABLE OBJECTIVE · NEUTRAL' : `OBJECTIVE · ${ownerLabel}`,
       ringBadge: ringLabel,
       accentColor: accent,
       emblemKey: 'salvage_relay',
-      barLabel: n.owner >= 0 ? 'ONLINE' : 'CAPTURE',
+      barLabel: owner >= 0 ? 'ONLINE' : 'CAPTURE',
       barRatio: prog,
-      barText: n.owner >= 0 ? 'ACTIVE INCOME' : `${Math.round(prog * 100)}%`,
-      barClass: n.owner >= 0 ? 'hp-fill' : 'cargo-fill',
+      barText: owner >= 0 ? 'ACTIVE INCOME' : `${Math.round(prog * 100)}%`,
+      barClass: owner >= 0 ? 'hp-fill' : 'cargo-fill',
       badges: [
         ringLabel,
         `+${SALVAGE_RELAY_RATE} ALLOY/s`,
@@ -680,20 +739,22 @@ export function describeMapObject(
   if (kind === 'sacred_site') {
     const s = (sim.worldMechanics?.sacredSites || []).find((item) => item && item.id === id);
     if (!s) return null;
-    const ownerLabel = getTeamLabel(sim, s.owner, localTeam);
-    const accent = getTeamAccent(sim, s.owner, localTeam, '#ffd447');
-    const prog = s.owner >= 0 ? 1 : clamp(s.captureProgress || 0, 0, 1);
+    const mem = getRememberedSacredSite(sim, s, localTeam, false);
+    const owner = mem.owner;
+    const ownerLabel = getTeamLabel(sim, owner, localTeam);
+    const accent = getTeamAccent(sim, owner, localTeam, '#ffd447');
+    const prog = owner >= 0 ? 1 : clamp(mem.captureProgress || 0, 0, 1);
     return {
       kind,
       id: s.id,
       title: `SACRED RESONATOR #${s.id}`,
-      subtitle: s.owner < 0 ? 'KING-OF-THE-HILL SPIRE · NEUTRAL' : `RESONATOR HELD · ${ownerLabel}`,
-      ringBadge: s.owner < 0 ? 'STAR RUNE · SACRED OBJECTIVE' : `HELD · ${ownerLabel}`,
+      subtitle: owner < 0 ? 'KING-OF-THE-HILL SPIRE · NEUTRAL' : `RESONATOR HELD · ${ownerLabel}`,
+      ringBadge: owner < 0 ? 'STAR RUNE · SACRED OBJECTIVE' : `HELD · ${ownerLabel}`,
       accentColor: accent,
       emblemKey: 'sacred_site',
-      barLabel: s.owner >= 0 ? 'HELD' : 'CAPTURE',
+      barLabel: owner >= 0 ? 'HELD' : 'CAPTURE',
       barRatio: prog,
-      barText: s.owner >= 0 ? 'CONNECTED' : `${Math.round(prog * 100)}%`,
+      barText: owner >= 0 ? 'CONNECTED' : `${Math.round(prog * 100)}%`,
       barClass: 'cargo-fill voltaic',
       badges: ['HOLD ALL 3 TO WIN', '4.5s CAPTURE'],
       howToUse:
@@ -709,28 +770,31 @@ export function describeMapObject(
 
   if (kind === 'tech_landmark') {
     const lm = (sim.worldMechanics?.techLandmarks || []).find((item) => item && item.id === id);
-    if (!lm) return null;
+    if (!lm || (sim.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm))) return null;
     const meta = LANDMARK_META[lm.type] || {
       title: 'PRE-FRACTURE TECH LANDMARK',
+      badges: ['TECH FACILITY'],
       howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
       benefit: 'Grants strategic map bonuses while controlled.',
     };
-    const ownerLabel = getTeamLabel(sim, lm.owner, localTeam);
-    const accent = getTeamAccent(sim, lm.owner, localTeam, '#2cf6ff');
-    const prog = lm.owner >= 0 ? 1 : clamp(lm.captureProgress || 0, 0, 1);
+    const mem = getRememberedTechLandmark(sim, lm, localTeam, false);
+    const owner = mem.owner;
+    const ownerLabel = getTeamLabel(sim, owner, localTeam);
+    const accent = getTeamAccent(sim, owner, localTeam, '#2cf6ff');
+    const prog = owner >= 0 ? 1 : clamp(mem.captureProgress || 0, 0, 1);
     return {
       kind,
       id: lm.id,
       title: meta.title,
-      subtitle: lm.owner < 0 ? 'TECH LANDMARK · CLAIMABLE' : `LANDMARK · ${ownerLabel}`,
-      ringBadge: lm.owner < 0 ? 'HOLO TRIAD · TECH FACILITY' : `ONLINE · ${ownerLabel}`,
+      subtitle: owner < 0 ? 'TECH LANDMARK · CLAIMABLE' : `LANDMARK · ${ownerLabel}`,
+      ringBadge: owner < 0 ? 'HOLO TRIAD · TECH FACILITY' : `ONLINE · ${ownerLabel}`,
       accentColor: accent,
       emblemKey: 'tech_landmark',
-      barLabel: lm.owner >= 0 ? 'ONLINE' : 'CAPTURE',
+      barLabel: owner >= 0 ? 'ONLINE' : 'CAPTURE',
       barRatio: prog,
-      barText: lm.owner >= 0 ? 'ACTIVE' : `${Math.round(prog * 100)}%`,
+      barText: owner >= 0 ? 'ACTIVE' : `${Math.round(prog * 100)}%`,
       barClass: 'cargo-fill',
-      badges: ['TECH FACILITY', ownerLabel],
+      badges: ['TECH FACILITY', ...meta.badges, ownerLabel],
       howToUse: meta.howToUse,
       benefit: meta.benefit,
       x: lm.x,
@@ -742,11 +806,13 @@ export function describeMapObject(
 
   if (kind === 'vault') {
     const v = (sim.caches?.vaults || []).find((item) => item && item.id === id);
-    if (!v || v.cracked || v.opened || v.collected) return null;
+    if (!v) return null;
+    const memV = getRememberedVault(sim, v, localTeam, false);
+    if (memV.cracked || memV.opened || v.collected) return null;
     const aliveGuards = (sim.caches?.neutralEntities || []).filter(
       (e) => e && e.vaultId === v.id && (e.hp ?? 0) > 0
     ).length;
-    const locked = !v.unlocked && aliveGuards > 0;
+    const locked = !memV.unlocked && aliveGuards > 0;
     const accent = locked ? '#ff4757' : '#8bff54';
     return {
       kind,
@@ -828,7 +894,9 @@ export function describeMapObject(
 
   if (kind === 'cache') {
     const c = (sim.caches?.caches || []).find((item) => item && item.id === id);
-    if (!c || c.collected) return null;
+    if (!c) return null;
+    const memC = getRememberedCache(sim, c, localTeam, false);
+    if (memC.collected) return null;
     const isChaos = Boolean(c.kind === 'voltaic_decoy' || c.isChaos || c.chaotic);
     const meta = CACHE_LABEL_META[c.kind] || {
       label: 'Orbital Supply Drop',
@@ -858,32 +926,35 @@ export function describeMapObject(
 
   if (kind === 'garrison') {
     const g = (sim.worldMechanics?.garrisons || []).find((item) => item && item.id === id);
-    if (!g || g.hp <= 0) return null;
-    const occCount = Array.isArray(g.occupants)
-      ? g.occupants.length
-      : Array.isArray(g.occupantIds)
-        ? g.occupantIds.length
-        : 0;
-    const cap = g.capacity || 4;
-    const ownerLabel = occCount > 0 ? getTeamLabel(sim, g.owner, localTeam) : 'EMPTY BUNKER';
+    if (!g || g.hp <= 0 || (sim.mutators?.sceneRules === false && isNewSceneRuleItem('garrison', g))) return null;
+    const memG = getRememberedGarrison(sim, g, localTeam, false);
+    if (memG.destroyed) return null;
+    const occCount = memG.occupantsCount;
+    const isRuin = g.type === 'fortified_ruin';
+    const isPrecinct = g.type === 'precinct_bunker';
+    const cap = g.maxOccupants || g.capacity || (isRuin ? 3 : 4);
+    const armorPct = isRuin ? 20 : isPrecinct ? 40 : 35;
+    const rangeBonus = isRuin ? '+1.5 RANGE' : isPrecinct ? '+3.0 RANGE' : '+2.5 RANGE';
+    const ownerLabel = occCount > 0 ? getTeamLabel(sim, memG.owner, localTeam) : 'EMPTY BUNKER';
     const ratio = clamp(g.hp / Math.max(1, g.maxHp || 1200), 0, 1);
+    const title = isRuin ? 'FORTIFIED RUIN' : isPrecinct ? 'PRECINCT WATCHHOUSE' : 'FORTIFIED STRONGPOINT';
     return {
       kind,
       id: g.id,
-      title: 'FORTIFIED STRONGPOINT',
+      title,
       subtitle: `GARRISONABLE STRUCTURE · ${ownerLabel} (${occCount}/${cap})`,
       ringBadge: 'AMBER RING · INFANTRY GARRISON',
-      accentColor: getTeamAccent(sim, occCount > 0 ? g.owner : -1, localTeam, '#f5b93b'),
+      accentColor: getTeamAccent(sim, occCount > 0 ? memG.owner : -1, localTeam, '#f5b93b'),
       emblemKey: 'garrison',
       barLabel: 'HP',
       barRatio: ratio,
       barText: `${Math.ceil(g.hp)} / ${Math.ceil(g.maxHp || 1200)} · ${occCount}/${cap} INSIDE`,
       barClass: 'hp-fill',
-      badges: [`CAPACITY ${occCount}/${cap}`, '+COVER ARMOR', '+RANGE BONUS'],
-      howToUse:
-        'Select Enforcer, Rocket, Purge, or Sapper Droids and right-click the Strongpoint to garrison inside (select to eject).',
-      benefit:
-        'Garrisoned droids take heavily reduced damage and fire out from extended range to lock down street chokepoints.',
+      badges: [`${cap} INFANTRY GARRISON`, `CAPACITY ${occCount}/${cap}`, `+${armorPct}% ARMOR`, rangeBonus],
+      howToUse: isRuin
+        ? 'Select Enforcer or Rocket Droids (up to 3) and right-click the Fortified Ruin to garrison inside (select to eject).'
+        : 'Select Enforcer, Rocket, Purge, or Sapper Droids and right-click the Strongpoint to garrison inside (select to eject).',
+      benefit: `Garrisoned infantry gain +${armorPct}% armor cover and fire out with ${rangeBonus.toLowerCase()} to lock down street chokepoints.`,
       x: g.x,
       y: groundY(sim, g.x, g.z, g.y),
       z: g.z,
@@ -935,17 +1006,20 @@ export function describeMapObject(
         worldRadius: 7.5,
       };
     }
-    const intact = br.state !== 'destroyed';
-    const holo = br.state === 'holo' || Boolean(br.holoActive);
+    const memBr = getRememberedBridge(sim, br, localTeam, false);
+    const intact = memBr.state !== 'destroyed';
+    const holo = memBr.state === 'holo' || (memBr.state !== 'destroyed' && Boolean(br.holoActive));
     const ratio = intact
-      ? clamp(br.hp / Math.max(1, br.maxHp || 900), 0, 1)
+      ? clamp(memBr.hp / Math.max(1, br.maxHp || 900), 0, 1)
       : holo
         ? clamp((br.holoTimer || 0) / 45, 0, 1)
         : 0;
+    const crossingLabel =
+      br.kind === 'viaduct' ? 'ELEVATED VIADUCT' : br.kind === 'causeway' ? 'CAUSEWAY SPAN' : 'HIGHWAY BRIDGE';
     return {
       kind,
       id: br.id,
-      title: `HIGHWAY BRIDGE #${br.id}`,
+      title: `${crossingLabel} #${br.id}`,
       subtitle: holo ? 'HOLO-BRIDGE ACTIVE' : intact ? 'DESTRUCTIBLE CROSSING · INTACT' : 'COLLAPSED SPAN · IMPASSABLE',
       ringBadge: intact ? 'CROSSING · DESTRUCTIBLE' : holo ? 'CYAN HOLO-SPAN' : 'DESTROYED · HACKABLE',
       accentColor: holo ? '#2cf6ff' : intact ? '#f5c438' : '#ff4757',
@@ -953,16 +1027,21 @@ export function describeMapObject(
       barLabel: intact ? 'SPAN HP' : holo ? 'HOLO' : 'WRECKED',
       barRatio: ratio,
       barText: intact
-        ? `${Math.ceil(br.hp)} / ${Math.ceil(br.maxHp || 900)}`
+        ? `${Math.ceil(memBr.hp)} / ${Math.ceil(br.maxHp || 900)}`
         : holo
           ? `${Math.ceil(br.holoTimer || 0)}s LEFT`
           : 'SEND SAPPER TO REBUILD',
       barClass: intact ? 'hp-fill' : holo ? 'cargo-fill voltaic' : 'hp-fill crit',
-      badges: [intact ? 'GROUND PASSABLE' : holo ? 'HOLO PASSABLE' : 'BLOCKED'],
+      badges: [
+        'DESTROY / HACK CROSSING',
+        '45s HOLO-SPAN',
+        intact ? 'GROUND PASSABLE' : holo ? 'HOLO PASSABLE' : 'BLOCKED',
+      ],
       howToUse: intact
-        ? 'Cross freely with ground armies, or Force-Attack/target it to strand advancing enemy columns.'
-        : 'Send a Sapper Droid to the bridgehead to project a temporary 45s cyan Holo-Bridge.',
-      benefit: 'Controls heavy armor mobility across rivers, bays, and chasms (Hover Skimmers & Gunships bypass gaps).',
+        ? 'Cross freely with ground armies, or Force-Attack/destroy the crossing to strand enemy columns (Sappers hack kiosks for a 45s Holo-Span).'
+        : 'Send a Sapper Droid to the bridgehead kiosk to hack and project a temporary 45s cyan Holo-Bridge.',
+      benefit:
+        'Destroyable crossing spanning rivers, bays, and chasms; Sappers can hack destroyed crossings into temporary 45s Holo-Bridges.',
       x: br.x,
       y: groundY(sim, br.x, br.z, br.y),
       z: br.z,
@@ -1037,27 +1116,82 @@ export function describeMapObject(
     const idx = Number(id) - 1;
     const cl = leaks.find((item) => item && item.id === id) || leaks[idx] || null;
     if (!cl) return null;
-    const steam = (cl.steamTimer || 0) > 0;
+    const memCl = getRememberedCryoLeak(sim, cl, localTeam, false);
+    const sealed = memCl.sealed;
+    const steam = !sealed && (cl.steamTimer || 0) > 0;
     return {
       kind,
       id: cl.id ?? id,
-      title: steam ? 'BOILING CRYO STEAM CLOUD' : 'CRYO-COOLANT SPILL',
-      subtitle: steam ? `BLINDING STEAM · ${Math.ceil(cl.steamTimer)}s` : 'SUB-ZERO TERRAIN HAZARD',
-      ringBadge: steam ? 'STEAM SCREEN · CONCEALMENT' : 'CYAN SPILL · -40% HEAVY SPD',
-      accentColor: '#54d9ff',
+      title: sealed ? 'SEALED CRYO-COOLANT LEAK' : steam ? 'BOILING CRYO STEAM CLOUD' : 'CRYO-COOLANT SPILL',
+      subtitle: sealed
+        ? 'LEAK CONTAINED · HAZARD NEUTRALIZED'
+        : steam
+          ? `BLINDING STEAM · ${Math.ceil(cl.steamTimer)}s`
+          : 'SUB-ZERO TERRAIN HAZARD',
+      ringBadge: sealed
+        ? 'SEALED BY ENGINEER · SAFE PASSAGE'
+        : steam
+          ? 'STEAM SCREEN · CONCEALMENT'
+          : 'CYAN SPILL · -40% HEAVY SPD',
+      accentColor: sealed ? '#8bff54' : '#54d9ff',
       emblemKey: 'cryo_leak',
       barLabel: steam ? 'STEAM' : null,
       barRatio: steam ? clamp(cl.steamTimer / 10, 0, 1) : null,
       barText: steam ? `${Math.ceil(cl.steamTimer)}s` : '',
       barClass: 'cargo-fill voltaic',
-      badges: ['-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM'],
+      badges:
+        sim.mutators?.sceneRules === false
+          ? ['-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM']
+          : sealed
+            ? ['SEALED BY ENGINEER', 'HAZARD CLEARED']
+            : ['ENGINEER SEALS CRYO LEAK', '-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM'],
       howToUse:
-        'Lure enemy Tanks/Siege Striders into the spill, or shoot it with Thermite Crawlers to flash-boil a blinding steam screen.',
-      benefit: 'Slows heavy tracked armor by 40%, and thermal hits create a 10s vision-blocking steam cloud.',
+        sim.mutators?.sceneRules === false
+          ? 'Lure enemy Tanks/Siege Striders into the spill, or shoot it with Thermite Crawlers to flash-boil a blinding steam screen.'
+          : sealed
+            ? 'An Engineer has sealed the adjacent pump house, clearing the cryo hazard.'
+            : 'Send an Engineer within 4.2 tiles of the adjacent Cryo Relief Pump House to seal the leak, or shoot it with Thermite Crawlers for steam.',
+      benefit:
+        'Slows heavy tracked armor by 40%, and thermal hits create a 10s vision-blocking steam cloud unless sealed by an Engineer.',
       x: cl.x,
       y: groundY(sim, cl.x, cl.z, cl.y),
       z: cl.z,
       worldRadius: cl.radius || 6.5,
+    };
+  }
+
+  if ((kind as string) === 'cryo_pump_station') {
+    if (sim.mutators?.sceneRules === false) return null;
+    const leaks = sim.hazards?.cryoLeaks || [];
+    const idx = Number(id) - 1;
+    const cl = leaks.find((item) => item && item.id === id) || leaks[idx] || null;
+    if (!cl) return null;
+    const memCl = getRememberedCryoLeak(sim, cl, localTeam, false);
+    const sealed = memCl.sealed;
+    const px = cl.pumpX ?? cl.x;
+    const pz = cl.pumpZ ?? cl.z;
+    return {
+      kind: 'cryo_pump_station',
+      id: cl.id ?? id,
+      title: 'CRYO RELIEF PUMP HOUSE',
+      subtitle: sealed ? 'VALVE SEALED · CRYO LEAK CONTAINED' : 'SEALABLE HAZARD VALVE · ACTIVE LEAK',
+      ringBadge: sealed ? 'SEALED BY ENGINEER' : 'ENGINEER SEALS CRYO LEAK',
+      accentColor: sealed ? '#8bff54' : '#54d9ff',
+      emblemKey: 'cryo_leak',
+      barLabel: 'VALVE',
+      barRatio: sealed ? 1 : clamp(memCl.sealProgress || 0, 0, 1),
+      barText: sealed ? 'SEALED' : 'ENGINEER TO SEAL',
+      barClass: sealed ? 'hp-fill' : 'cargo-fill voltaic',
+      badges: [sealed ? 'SEALED BY ENGINEER' : 'ENGINEER SEALS CRYO LEAK', '4.2-TILE CONTACT', '-40% HEAVY SPD'],
+      howToUse: sealed
+        ? 'The Cryo Relief Pump House valve has been sealed by an Engineer, clearing the nearby coolant spill.'
+        : 'Move any Engineer within 4.2 tiles of this pump house to permanently seal the adjacent Cryo-Coolant Leak.',
+      benefit:
+        'Sealing the pump house clears the -40% heavy vehicle slowdown pool and stops thermal steam-screen hazards.',
+      x: px,
+      y: groundY(sim, px, pz, cl.y),
+      z: pz,
+      worldRadius: 4.5,
     };
   }
 
@@ -1258,10 +1392,11 @@ export function describeMapObject(
       waystations.find((item, idx) => item && (item.id === id || (typeof item.id !== 'number' && idx + 1 === id))) ||
       null;
     if (!ws) return null;
-    const owner = ws.owner ?? -1;
-    const ownerLabel = owner >= 0 ? `FACTION ${owner + 1}` : 'NEUTRAL PLATFORM';
-    const prog = Math.max(0, Math.min(1, ws.captureProgress ?? 0));
-    const accent = owner >= 0 ? '#48e6ff' : '#ffd166';
+    const memWs = getRememberedWaystation(sim, ws, localTeam, false);
+    const owner = memWs.owner;
+    const ownerLabel = getTeamLabel(sim, owner, localTeam);
+    const prog = owner >= 0 ? 1 : Math.max(0, Math.min(1, memWs.captureProgress));
+    const accent = getTeamAccent(sim, owner, localTeam, '#ffd166');
     return {
       kind: 'waystation',
       id: ws.id ?? id,
@@ -1271,7 +1406,7 @@ export function describeMapObject(
       accentColor: accent,
       emblemKey: 'tech_landmark',
       barLabel: owner >= 0 ? 'ONLINE' : 'CAPTURE',
-      barRatio: owner >= 0 ? 1 : prog,
+      barRatio: prog,
       barText: owner >= 0 ? 'DOCK ACTIVE' : `${Math.round(prog * 100)}%`,
       barClass: 'cargo-fill',
       badges: ['MAGLEV TRANSFER', ownerLabel],
@@ -1288,28 +1423,40 @@ export function describeMapObject(
     const chokes = sim.worldMechanics?.collapsibleChokes || [];
     const ch =
       chokes.find((item, idx) => item && (item.id === id || (typeof item.id !== 'number' && idx + 1 === id))) || null;
-    if (!ch) return null;
-    const collapsed = ch.state === 'collapsed';
-    const curHp = collapsed ? (ch.debrisHp ?? 0) : (ch.hp ?? 0);
+    if (!ch || (sim.mutators?.sceneRules === false && isNewSceneRuleItem('choke', ch))) return null;
+    const memCh = getRememberedChoke(sim, ch, localTeam, false);
+    if (memCh.state === 'cleared') return null;
+    const isTunnel = ch.kind === 'tunnel';
+    const collapsed = memCh.state === 'collapsed';
+    const curHp = collapsed ? (ch.debrisHp ?? 0) : memCh.hp;
     const maxHp = collapsed ? (ch.debrisMaxHp ?? 350) : (ch.maxHp ?? 240);
     const ratio = maxHp > 0 ? Math.max(0, Math.min(1, curHp / maxHp)) : 1;
+    const clearSecs = Math.round(ch.clearTime ?? 45);
     return {
       kind: 'choke',
       id: ch.id ?? id,
-      title: `AVENUE GANTRY CHOKE #${ch.id ?? id}`,
-      subtitle: collapsed ? 'COLLAPSED BARRICADE · IMPASSABLE' : 'DESTRUCTIBLE OVERPASS GANTRY',
-      ringBadge: collapsed ? 'RUBBLE SEAL' : 'TACTICAL CHOKE',
+      title: isTunnel ? `COLLAPSIBLE TUNNEL #${ch.id ?? id}` : `AVENUE GANTRY CHOKE #${ch.id ?? id}`,
+      subtitle: collapsed
+        ? isTunnel
+          ? 'COLLAPSED TUNNEL RUBBLE · IMPASSABLE'
+          : 'COLLAPSED BARRICADE · IMPASSABLE'
+        : isTunnel
+          ? 'COLLAPSIBLE CLIFF TUNNEL PORTAL'
+          : 'DESTRUCTIBLE OVERPASS GANTRY',
+      ringBadge: collapsed ? 'RUBBLE SEAL' : isTunnel ? 'COLLAPSIBLE PORTAL' : 'TACTICAL CHOKE',
       accentColor: collapsed ? '#ff4757' : '#ffaa33',
       emblemKey: 'bridge',
-      barLabel: collapsed ? 'DEBRIS HP' : 'GANTRY HP',
+      barLabel: collapsed ? 'DEBRIS HP' : isTunnel ? 'PORTAL HP' : 'GANTRY HP',
       barRatio: ratio,
       barText: `${Math.round(curHp)}/${Math.round(maxHp)}`,
       barClass: 'hp-fill',
-      badges: ['CHOKEPOINT', collapsed ? 'BLOCKED' : 'OPEN'],
+      badges: [isTunnel ? 'COLLAPSIBLE PORTAL' : 'CHOKEPOINT', `${clearSecs}s CLEAR`, collapsed ? 'BLOCKED' : 'OPEN'],
       howToUse: collapsed
-        ? 'Focus fire on the rubble heap or wait for auto-clearance to reopen the avenue.'
-        : 'Destroy the overhead gantry span to seal off the avenue with fallen rubble.',
-      benefit: 'Lets defenders dynamically seal key highway chokepoints during pushes.',
+        ? `Focus fire on the rubble heap or wait ${clearSecs}s for auto-clearance to reopen the corridor.`
+        : isTunnel
+          ? `Force-attack or destroy the tunnel portal brace to collapse it into a ${clearSecs}s rubble blockade.`
+          : `Destroy the overhead gantry span to seal off the avenue with a ${clearSecs}s rubble barricade.`,
+      benefit: `Lets defenders dynamically seal key highway or cliff-tunnel chokepoints for ${clearSecs}s during pushes.`,
       x: ch.x,
       y: groundY(sim, ch.x, ch.z, ch.y),
       z: ch.z,

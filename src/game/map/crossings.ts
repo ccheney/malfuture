@@ -1370,3 +1370,42 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
 
   return { crossings: linkCrossings, rejected: false };
 }
+
+/**
+ * The tiles a collapsed tunnel portal closes (#59): every walkable tile across the tunnel's
+ * cross-section, for its whole length. From each tile of the centreline, the scan steps sideways
+ * (perpendicular to the tunnel) both ways while the ground stays walkable, up to `maxHalfWidth` tiles.
+ */
+export function tunnelCrossSectionTiles(
+  tunnel: Pick<MapTunnel, 'ax' | 'az' | 'bx' | 'bz' | 'tiles'>,
+  walkGrid: Uint8Array,
+  gridSize: number,
+  maxHalfWidth = 3
+): TilePoint[] {
+  const out: TilePoint[] = [];
+  const seen = new Set<number>();
+  const dx = tunnel.bx - tunnel.ax;
+  const dz = tunnel.bz - tunnel.az;
+  const len = Math.hypot(dx, dz) || 1;
+  const nx = -dz / len;
+  const nz = dx / len;
+  const push = (tx: number, tz: number): boolean => {
+    if (tx < 0 || tz < 0 || tx >= gridSize || tz >= gridSize) return false;
+    const idx = tz * gridSize + tx;
+    if (walkGrid[idx] !== 1) return false;
+    if (!seen.has(idx)) {
+      seen.add(idx);
+      out.push({ tx, tz });
+    }
+    return true;
+  };
+  for (const t of tunnel.tiles || []) {
+    push(t.tx, t.tz);
+    for (const side of [1, -1]) {
+      for (let k = 1; k <= maxHalfWidth; k++) {
+        if (!push(Math.round(t.tx + nx * k * side), Math.round(t.tz + nz * k * side))) break;
+      }
+    }
+  }
+  return out;
+}

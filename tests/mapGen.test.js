@@ -1138,12 +1138,24 @@ test('Wide Objective Scattering: Relics, Sacred Resonators, Tech Landmarks & Rel
   ]) {
     const map = generateMap(...args);
     assert.ok(map.sacredSites.length === 3, `${args[0]}: expected 3 Sacred Sites`);
-    assert.ok(map.techLandmarks.length === 4, `${args[0]}: expected 4 Tech Landmarks`);
+    // Phase 2b (#56): one substation and one watch post per player join the four unique landmarks.
+    const uniqueLandmarks = map.techLandmarks.filter((l) => l.type !== 'substation' && l.type !== 'watch_post');
+    assert.equal(uniqueLandmarks.length, 4, `${args[0]}: expected 4 unique Tech Landmarks`);
+    assert.equal(
+      map.techLandmarks.filter((l) => l.type === 'substation').length,
+      map.spawns.length,
+      `${args[0]}: expected 1 substation per player`
+    );
+    assert.equal(
+      map.techLandmarks.filter((l) => l.type === 'watch_post').length,
+      map.spawns.length,
+      `${args[0]}: expected 1 watch_post per player`
+    );
     assert.ok(map.relicSpawns.length >= 3, `${args[0]}: expected >= 3 Relics`);
     assert.ok(map.salvageNodes.length >= 4, `${args[0]}: expected >= 4 Relays`);
 
     assert.ok(meanPairDist(map.sacredSites) > 36, `${args[0]}: Sacred Sites must be spread across map`);
-    assert.ok(meanPairDist(map.techLandmarks) > 40, `${args[0]}: Tech Landmarks must be spread across quadrants`);
+    assert.ok(meanPairDist(uniqueLandmarks) > 40, `${args[0]}: unique Tech Landmarks must be spread across map`);
     assert.ok(meanPairDist(map.relicSpawns) > 32, `${args[0]}: Relics must be spread across map`);
 
     for (const obj of [...map.sacredSites, ...map.techLandmarks, ...map.relicSpawns]) {

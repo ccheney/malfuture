@@ -488,7 +488,7 @@ export const lightingMethods = {
     const cryoLeaks = sim?.hazards?.cryoLeaks || [];
     for (let i = 0; i < cryoLeaks.length; i++) {
       const cl = cryoLeaks[i];
-      if (!cl || !this._isWorldVisible(sim, cl.x, cl.z)) continue;
+      if (!cl || cl.sealed || !this._isWorldVisible(sim, cl.x, cl.z)) continue;
       const dx = cl.x - cx;
       const dz = cl.z - cz;
       const d2 = dx * dx + dz * dz;

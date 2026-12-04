@@ -137,6 +137,7 @@ export interface LobbyMutators {
   disasters: 'off' | 'rare' | 'standard' | 'chaos';
   bridges: boolean;
   sacredVictory: boolean;
+  sceneRules: boolean;
 }
 
 export interface LobbyProceduralConfig {
@@ -444,6 +445,7 @@ function makeDefaultMutators(patch: Record<string, unknown> = {}): LobbyMutators
     disasters,
     bridges: src.bridges !== undefined ? Boolean(src.bridges) : true,
     sacredVictory: src.sacredVictory !== undefined ? Boolean(src.sacredVictory) : true,
+    sceneRules: src.sceneRules !== undefined ? Boolean(src.sceneRules) : true,
   };
 }
 

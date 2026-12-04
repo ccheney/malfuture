@@ -1086,3 +1086,83 @@
   color: rgba(226, 236, 248, 0.88);
   text-transform: uppercase;
 }
+
+/* =========================================================
+   Owned Rule Anchors Readout (#owned-anchors-strip)
+   ========================================================= */
+.owned-anchors-strip {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 220px;
+  max-width: 340px;
+  padding: 6px 8px;
+  background: var(--steel-panel, rgba(13, 21, 32, 0.90));
+  border: 1px solid rgba(44, 246, 255, 0.34);
+  border-left: 3px solid var(--voltaic, #2cf6ff);
+  box-shadow: 2px 3px 0 rgba(5, 8, 13, 0.90);
+}
+
+.owned-anchors-strip[hidden] {
+  display: none;
+}
+
+.owned-anchors-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.owned-anchors-title {
+  font-family: var(--font-display, 'Orbitron', sans-serif);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--voltaic, #2cf6ff);
+  text-transform: uppercase;
+}
+
+.owned-anchors-count {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--viridian, #6df28a);
+  background: rgba(5, 8, 13, 0.82);
+  border: 1px solid rgba(109, 242, 138, 0.36);
+  padding: 0 5px;
+}
+
+.owned-anchors-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.owned-anchor-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  background: rgba(8, 14, 23, 0.92);
+  border: 1px solid rgba(124, 178, 218, 0.28);
+  color: #e6f2ff;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.owned-anchor-chip:hover {
+  border-color: var(--voltaic, #2cf6ff);
+  background: rgba(16, 30, 48, 0.96);
+}
+
+.owned-anchor-rule {
+  color: var(--acid-lime, #9eff38);
+  font-weight: 800;
+}

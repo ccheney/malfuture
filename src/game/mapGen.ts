@@ -47,11 +47,17 @@ import {
   type SpawnPoint,
   type SalvageNode,
   type ZoneId,
+  type TilePoint,
 } from './map/constants.js';
 import { runSceneStage } from './map/sceneComposer.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
-import { routeInterCityHighways, paintDistrictStreetGrids, connectBasePadsToRoads } from './map/highwayRouter.js';
+import {
+  routeInterCityHighways,
+  paintDistrictStreetGrids,
+  connectBasePadsToRoads,
+  type HighwayRouterResult,
+} from './map/highwayRouter.js';
 import {
   areBasesConnectedByPavedLinks,
   countPavedConnectedBases,
@@ -75,7 +81,15 @@ import {
   upsampleTerrainToMapSize,
   ensureMapConnectivity,
 } from './map/terrainSculpting.js';
-import { spreadSalvageNodes, seedCluster, populateScrapFields } from './map/resourcesAndObjectives.js';
+import {
+  spreadSalvageNodes,
+  placeContestedSalvageNodes,
+  relaysOutsideContestedBand,
+  RELAY_REPICK_ROUNDS,
+  snapshotRoadTerrain,
+  seedCluster,
+  populateScrapFields,
+} from './map/resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './map/expansionFeatures.js';
 import { finalizeRoadStage } from './map/roadStage.js';
 import { populateRichProps } from './map/urbanProps.js';
@@ -276,95 +290,159 @@ export function generateMap(
     0.8
   );
 
-  // Route terrain-aware inter-city highways connecting districts & spawns, plus district-scoped street grids
-  const highwayPlan = routeInterCityHighways({
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    moisture,
-    spawns,
-    districts: urbanDistricts,
-    seepNodes,
-    salvageNodes,
-    starterClusters,
-    roadHeight: preserveRoadElevation ? null : 0.12,
-    seed,
-    explicitBridges: expansionHints.explicitBridges,
-    presetRoads: expansionHints.presetRoads,
-    explicitVaults: expansionHints.explicitVaults,
-  });
-  if (highwayPlan.autoBridges.length > 0) {
-    expansionHints.autoBridges = highwayPlan.autoBridges;
-  }
-
-  paintDistrictStreetGrids(
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    spawns,
-    urbanDistricts,
-    seepNodes,
-    salvageNodes,
-    starterClusters,
-    preserveRoadElevation
-  );
-  cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
-  stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
-
-  for (let i = 0; i < salvageNodes.length; i++) {
-    stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
-  }
-
-  if (!isLegacy2P) {
-    for (const c of starterClusters) {
-      const ch = heights[c.tz * MAP_SIZE + c.tx];
-      ensureCrystalPocketWalkable(
-        c.tx,
-        c.tz,
-        4.8 * SCALE,
-        biomes,
-        heights,
-        walkGrid,
-        buildGrid,
-        spawns,
-        ch > 0.25 ? ch : 0.16
-      );
+  // The road block: highways, street grids, base pads, relay pads, crystal pockets and connectivity.
+  const runRoadBlock = (): HighwayRouterResult => {
+    // Route terrain-aware inter-city highways connecting districts & spawns, plus district-scoped street grids
+    const highwayPlan = routeInterCityHighways({
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      moisture,
+      spawns,
+      districts: urbanDistricts,
+      seepNodes,
+      salvageNodes,
+      starterClusters,
+      roadHeight: preserveRoadElevation ? null : 0.12,
+      seed,
+      explicitBridges: expansionHints.explicitBridges,
+      presetRoads: expansionHints.presetRoads,
+      explicitVaults: expansionHints.explicitVaults,
+    });
+    if (highwayPlan.autoBridges.length > 0) {
+      expansionHints.autoBridges = highwayPlan.autoBridges;
     }
-    for (const node of seepNodes) {
-      const pocketH = heights[node.tz * MAP_SIZE + node.tx] > -0.2 ? heights[node.tz * MAP_SIZE + node.tx] : 0.16;
-      ensureCrystalPocketWalkable(node.tx, node.tz, 4.2 * SCALE, biomes, heights, walkGrid, buildGrid, spawns, pocketH);
+
+    paintDistrictStreetGrids(
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      spawns,
+      urbanDistricts,
+      seepNodes,
+      salvageNodes,
+      starterClusters,
+      preserveRoadElevation
+    );
+    cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
+    stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
+
+    for (let i = 0; i < salvageNodes.length; i++) {
+      stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
+    }
+
+    if (!isLegacy2P) {
+      for (const c of starterClusters) {
+        const ch = heights[c.tz * MAP_SIZE + c.tx];
+        ensureCrystalPocketWalkable(
+          c.tx,
+          c.tz,
+          4.8 * SCALE,
+          biomes,
+          heights,
+          walkGrid,
+          buildGrid,
+          spawns,
+          ch > 0.25 ? ch : 0.16
+        );
+      }
+      for (const node of seepNodes) {
+        const pocketH = heights[node.tz * MAP_SIZE + node.tx] > -0.2 ? heights[node.tz * MAP_SIZE + node.tx] : 0.16;
+        ensureCrystalPocketWalkable(
+          node.tx,
+          node.tz,
+          4.2 * SCALE,
+          biomes,
+          heights,
+          walkGrid,
+          buildGrid,
+          spawns,
+          pocketH
+        );
+      }
+    }
+
+    ensureMapConnectivity({
+      spawns,
+      biomes,
+      walkGrid,
+      buildGrid,
+      heights,
+      moisture,
+      size: MAP_SIZE,
+      autoBridges: highwayPlan.autoBridges,
+      tunnels: highwayPlan.tunnels,
+    });
+    if (highwayPlan.autoBridges.length > 0) {
+      expansionHints.autoBridges = highwayPlan.autoBridges;
+    }
+    return highwayPlan;
+  };
+
+  // Phase 2b (#64): the relays move onto contested ground before the road network registers them, so
+  // the network (relay places, tracks, pipeline feeders) is planned around their final tiles. A dry run
+  // of the road stage gives the walk distances they are picked on; the terrain is then put back and the
+  // road stage runs with the relays on their tiles. A relay that its own pad and roads pushed out of the
+  // band is picked again on that terrain and the road stage runs again, up to RELAY_REPICK_ROUNDS times.
+  const roadTerrain = { biomes, heights, walkGrid, buildGrid, moisture };
+  const contestedRelays = spawns.length >= 2 && salvageNodes.length > 0;
+  const autoBridgesBefore = expansionHints.autoBridges;
+  const restoreRoadTerrain = contestedRelays ? snapshotRoadTerrain(roadTerrain) : null;
+  const runRoadStage = (): HighwayRouterResult => {
+    const plan = runRoadBlock();
+    cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
+    connectBasePadsToRoads(
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      spawns,
+      preserveRoadElevation,
+      MAP_SIZE,
+      starterClusters,
+      seepNodes,
+      salvageNodes
+    );
+    return plan;
+  };
+  const resetRoadStage = (): void => {
+    restoreRoadTerrain?.();
+    if (autoBridgesBefore) expansionHints.autoBridges = autoBridgesBefore;
+    else delete expansionHints.autoBridges;
+  };
+  const pickRelays = (repick?: number[], avoid?: TilePoint[]): void =>
+    placeContestedSalvageNodes({
+      salvageNodes,
+      spawns,
+      biomes,
+      heights,
+      walkGrid,
+      seepNodes,
+      starterClusters,
+      urbanDistricts,
+      autoBridges: [...(expansionHints.explicitBridges || []), ...(expansionHints.autoBridges || [])],
+      repick,
+      avoid,
+    });
+  if (contestedRelays) {
+    runRoadStage();
+    pickRelays();
+    resetRoadStage();
+  }
+  let highwayPlan = runRoadStage();
+  if (contestedRelays) {
+    const tried: TilePoint[] = [];
+    for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
+      const outside = relaysOutsideContestedBand(salvageNodes, spawns, roadTerrain);
+      if (outside.length === 0) break;
+      for (const i of outside) tried.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
+      pickRelays(outside, tried);
+      resetRoadStage();
+      highwayPlan = runRoadStage();
     }
   }
-
-  ensureMapConnectivity({
-    spawns,
-    biomes,
-    walkGrid,
-    buildGrid,
-    heights,
-    moisture,
-    size: MAP_SIZE,
-    autoBridges: highwayPlan.autoBridges,
-    tunnels: highwayPlan.tunnels,
-  });
-  if (highwayPlan.autoBridges.length > 0) {
-    expansionHints.autoBridges = highwayPlan.autoBridges;
-  }
-  cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
-  connectBasePadsToRoads(
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    spawns,
-    preserveRoadElevation,
-    MAP_SIZE,
-    starterClusters,
-    seepNodes,
-    salvageNodes
-  );
   const edgePortals = highwayPlan.edgePortals;
 
   const cornerHeights = buildCornerHeights(heights);

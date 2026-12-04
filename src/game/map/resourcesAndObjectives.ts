@@ -16,8 +16,17 @@ import {
   type ScrapFieldSpec,
   type GameMapLike,
 } from './constants.js';
+import { computeSpawnWalkCostFields } from './fields.js';
 import { addTrackLink } from './trackRouter.js';
 import { addPlace, districtRadiusByPlaceId, findPlaceNear } from './worldGraph.js';
+import {
+  collectContestedCandidates,
+  contestedFootprintDiffAt,
+  CONTESTED_MAX_DIFF,
+  CONTESTED_SITE_HEADROOM,
+  CONTESTED_STANDOFF,
+  pickContestedFromTiers,
+} from './contestedAnchors.js';
 
 export interface ScatterAvoidPoint extends TilePoint {
   r?: number;
@@ -302,6 +311,186 @@ export function spreadSalvageNodes(
     salvageNodes[i].tx = pts[i].tx;
     salvageNodes[i].tz = pts[i].tz;
   }
+}
+
+export interface ContestedSalvageOptions {
+  salvageNodes: SalvageNode[];
+  spawns: readonly SpawnPoint[];
+  biomes: Uint8Array;
+  heights: Float32Array;
+  walkGrid: Uint8Array;
+  seepNodes?: readonly SeepNode[];
+  starterClusters?: readonly TilePoint[];
+  urbanDistricts?: ReadonlyArray<{ cx: number; cz: number; radius: number }>;
+  autoBridges?: ReadonlyArray<readonly [number, number, number, number, number?]>;
+  gridSize?: number;
+  /** Relay indices to pick again; the others stay and space the picks as fixed points. Default: all. */
+  repick?: readonly number[];
+  /**
+   * Tiles a re-pick must keep more than `RELAY_RETRY_CLEARANCE` tiles from: where the relays being
+   * picked again stood before, so a relay whose own roads push it out of the band does not swing
+   * back to an earlier tile that did the same.
+   */
+  avoid?: readonly TilePoint[];
+}
+
+/** Distance in tiles a re-picked relay keeps from the tiles in `ContestedSalvageOptions.avoid`. */
+export const RELAY_RETRY_CLEARANCE = 4;
+
+/**
+ * Move the Salvage Relays onto contested ground (#64), the first picks of the contested pick list
+ * (`contestedAnchors.ts`). Runs on the terrain of a dry run of the road stage, before the road
+ * network registers the relays, so the network is planned around their final tiles. A relay keeps
+ * its tile when the band has no candidate for it.
+ */
+export function placeContestedSalvageNodes({
+  salvageNodes,
+  spawns,
+  biomes,
+  heights,
+  walkGrid,
+  seepNodes = [],
+  starterClusters = [],
+  urbanDistricts = [],
+  autoBridges = [],
+  gridSize = MAP_SIZE,
+  repick,
+  avoid = [],
+}: ContestedSalvageOptions): void {
+  if (!Array.isArray(salvageNodes) || salvageNodes.length === 0 || spawns.length < 2) return;
+  const spawnCosts = computeSpawnWalkCostFields(spawns, gridSize, biomes, heights, walkGrid);
+  const slots = repick ? [...repick] : salvageNodes.map((_, i) => i);
+  const fixed = salvageNodes.filter((_, i) => !slots.includes(i));
+
+  // A relay pad is a flat 3x3 of concrete with no asphalt within 2 tiles, clear of seeps, starter
+  // crystals, bridge spans and district cores.
+  const isPadSafe = (tx: number, tz: number, strictPad: boolean): boolean => {
+    if (tx < 8 || tx > gridSize - 9 || tz < 8 || tz > gridSize - 9) return false;
+    for (let i = 0; i < avoid.length; i++) {
+      if (Math.hypot(tx - avoid[i].tx, tz - avoid[i].tz) <= RELAY_RETRY_CLEARANCE) return false;
+    }
+    const cIdx = tz * gridSize + tx;
+    if (walkGrid[cIdx] !== 1) return false;
+    const cb = biomes[cIdx];
+    if (
+      cb === BIOME.WATER ||
+      cb === BIOME.SEEP ||
+      cb === BIOME.CLIFF ||
+      cb === BIOME.FORD ||
+      cb === BIOME.RAMP ||
+      cb === BIOME.ASPHALT ||
+      cb === BIOME.CONCRETE
+    ) {
+      return false;
+    }
+    if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
+    if (minDistToSpawns(tx, tz, spawns) < CONTESTED_STANDOFF) return false;
+    const cH = heights[cIdx];
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = tx + dx;
+        const nz = tz + dz;
+        const nIdx = nz * gridSize + nx;
+        const nb = biomes[nIdx];
+        if (strictPad && nb === BIOME.ASPHALT) return false;
+        if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
+          if (walkGrid[nIdx] !== 1) return false;
+          if (nb === BIOME.WATER || nb === BIOME.SEEP || nb === BIOME.CLIFF) return false;
+          if (strictPad && Math.abs(heights[nIdx] - cH) > 0.9) return false;
+        }
+      }
+    }
+    const minSeepDist = strictPad ? 6.5 : 4.2;
+    for (let i = 0; i < seepNodes.length; i++) {
+      if (Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) < minSeepDist) return false;
+    }
+    for (let i = 0; i < starterClusters.length; i++) {
+      if (Math.hypot(tx - starterClusters[i].tx, tz - starterClusters[i].tz) < 7.0) return false;
+    }
+    for (let i = 0; i < autoBridges.length; i++) {
+      const [ax, az, bx, bz] = autoBridges[i];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const l2 = dx * dx + dz * dz;
+      const t = l2 < 1e-6 ? 0 : clamp(((tx - ax) * dx + (tz - az) * dz) / l2, 0, 1);
+      if (Math.hypot(tx - (ax + dx * t), tz - (az + dz * t)) < (strictPad ? 5.5 : 3.2)) return false;
+    }
+    if (strictPad) {
+      for (let i = 0; i < urbanDistricts.length; i++) {
+        const d = urbanDistricts[i];
+        if (Math.hypot(tx - d.cx, tz - d.cz) <= d.radius + 1.5) return false;
+      }
+    }
+    return true;
+  };
+
+  const band = { maxDiff: CONTESTED_MAX_DIFF - CONTESTED_SITE_HEADROOM };
+  const { picks } = pickContestedFromTiers(
+    [
+      () => collectContestedCandidates(gridSize, spawnCosts, (tx, tz) => isPadSafe(tx, tz, true), band),
+      () => collectContestedCandidates(gridSize, spawnCosts, (tx, tz) => isPadSafe(tx, tz, false), band),
+    ],
+    slots.length,
+    fixed
+  );
+  for (let i = 0; i < picks.length; i++) {
+    salvageNodes[slots[i]].tx = picks[i].tx;
+    salvageNodes[slots[i]].tz = picks[i].tz;
+  }
+}
+
+/**
+ * Times the relays pushed out of the contested band by the final road stage are picked again, each
+ * followed by another road stage. A relay's own pad and roads can move the band under it, and on a
+ * few maps one round settles a relay while moving another.
+ */
+export const RELAY_REPICK_ROUNDS = 3;
+
+/** The terrain grids the road stage changes. */
+export interface RoadProbeTerrain {
+  biomes: Uint8Array;
+  heights: Float32Array;
+  walkGrid: Uint8Array;
+  buildGrid: Uint8Array;
+  moisture: Float32Array;
+}
+
+/** A copy of `terrain`; the returned function puts it back. */
+export function snapshotRoadTerrain(terrain: RoadProbeTerrain): () => void {
+  const saved = {
+    biomes: terrain.biomes.slice(),
+    heights: terrain.heights.slice(),
+    walkGrid: terrain.walkGrid.slice(),
+    buildGrid: terrain.buildGrid.slice(),
+    moisture: terrain.moisture.slice(),
+  };
+  return () => {
+    terrain.biomes.set(saved.biomes);
+    terrain.heights.set(saved.heights);
+    terrain.walkGrid.set(saved.walkGrid);
+    terrain.buildGrid.set(saved.buildGrid);
+    terrain.moisture.set(saved.moisture);
+  };
+}
+
+/**
+ * Indices of the relays that are outside the contested band (#64) on the current terrain, measured
+ * from the open tiles around each (`contestedFootprintDiffAt`).
+ */
+export function relaysOutsideContestedBand(
+  salvageNodes: readonly SalvageNode[],
+  spawns: readonly SpawnPoint[],
+  terrain: Pick<RoadProbeTerrain, 'biomes' | 'heights' | 'walkGrid'>,
+  gridSize = MAP_SIZE
+): number[] {
+  if (spawns.length < 2) return [];
+  const costs = computeSpawnWalkCostFields(spawns, gridSize, terrain.biomes, terrain.heights, terrain.walkGrid);
+  const outside: number[] = [];
+  for (let i = 0; i < salvageNodes.length; i++) {
+    const { tx, tz } = salvageNodes[i];
+    if (contestedFootprintDiffAt(costs, gridSize, tx, tz, 2) > CONTESTED_MAX_DIFF) outside.push(i);
+  }
+  return outside;
 }
 
 export function seedCluster(

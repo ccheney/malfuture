@@ -36,6 +36,11 @@ export interface MapFields {
   spawnPathDistances: Uint16Array[];
   /** Widened mask (1 = lane, 0 = off-lane) covering spawn-to-spawn and spawn-to-resource corridors. */
   lanes: Uint8Array;
+  /**
+   * Phase 2b anchor lanes (#64): the stretch of the walk path from each new rule anchor that leaves
+   * asphalt and `lanes`, widened by one tile. Blocking props are refused on it.
+   */
+  anchorLanes?: Uint8Array;
 }
 
 export interface MapLandUseZones {
@@ -676,6 +681,7 @@ export interface NetSnapshot {
   reconZones?: Array<Record<string, unknown>>;
   dayNight?: { enabled: boolean; timeOfDay: number; cycleDurationSec?: number; forceNight?: boolean } | null;
   weather?: Record<string, unknown> | null;
+  mutators?: (Partial<MatchMutators> & Record<string, unknown>) | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -687,6 +693,16 @@ export interface NetSnapshot {
   events?: Array<Record<string, unknown>>;
 }
 
+export interface MatchMutators {
+  relics: boolean;
+  relicVictory: boolean;
+  caches: 'off' | 'standard' | 'chaos' | string | boolean;
+  disasters: 'off' | 'rare' | 'standard' | 'chaos' | string | boolean;
+  bridges: boolean;
+  sacredVictory: boolean;
+  sceneRules: boolean;
+}
+
 export interface SimulationLike {
   tick?: number;
   time?: number;
@@ -694,6 +710,7 @@ export interface SimulationLike {
   playerTeam?: number;
   winner?: number | null;
   gameOver?: boolean;
+  mutators?: Partial<MatchMutators> & Record<string, unknown>;
   teams?: TeamState[];
   units?: UnitState[];
   buildings?: BuildingState[];
@@ -866,11 +883,12 @@ export type MapObjectKind =
   | 'crashed_hulk'
   | 'stealth_park'
   | 'cryo_leak'
+  | 'cryo_pump_station'
   | 'scrap_field';
 
 export interface MapObjectStub {
   kind: MapObjectKind;
-  id: number;
+  id: number | string;
   x: number;
   y: number;
   z: number;
@@ -881,7 +899,7 @@ export interface MapObjectStub {
 
 export interface MapObjectDescription {
   kind: MapObjectKind;
-  id: number;
+  id: number | string;
   title: string;
   subtitle: string;
   ringBadge: string;

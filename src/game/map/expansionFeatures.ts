@@ -25,12 +25,25 @@ import {
   type TilePoint,
 } from './constants.js';
 import { scatterSectorPoints, type ScatterAvoidPoint } from './resourcesAndObjectives.js';
+import {
+  collectContestedCandidates,
+  contestedFloorFor,
+  CONTESTED_MAX_DIFF,
+  CONTESTED_SITE_HEADROOM,
+  CONTESTED_STANDOFF,
+  pickContestedFromTiers,
+  smallestPairGap,
+} from './contestedAnchors.js';
 import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './propPlacement.js';
+import { computeSpawnWalkCostFields, costFieldToTiles, FIELD_DIST_UNREACHABLE } from './fields.js';
 import { registerMaglevLinks } from './worldGraph.js';
 
+/** Fortified ruins per map (#57): part of the contested set, with the relays and unique landmarks. */
+const FORTIFIED_RUIN_COUNT = 2;
 interface PlaceAnchorOptions {
   minSpawnDist?: number;
   minPeerDist?: number;
+  minSalvageDist?: number;
   reserveRadius?: number;
   maxSearch?: number;
   allowOnBridge?: boolean;
@@ -41,6 +54,8 @@ interface PlaceAnchorOptions {
   allowOnRamp?: boolean;
   minHeight?: number;
   requireFlat?: boolean;
+  requireClear5x5?: boolean;
+  avoidDistricts?: boolean;
 }
 
 interface MaglevRouteWaypoint {
@@ -217,6 +232,11 @@ export function attachExpansionFeatures(
     placedPoints.push({ tx: bridges[i].kioskTx, tz: bridges[i].kioskTz, r: 2.5 });
   }
 
+  const pCount = spawns.length;
+  // One walk-distance field per spawn on the final road terrain, read by every anchor check below.
+  const spawnWalkCosts = computeSpawnWalkCostFields(spawns, MAP_SIZE, biomes, heights, walkGrid);
+  const spawnPathDists = spawnWalkCosts.map(costFieldToTiles);
+
   const isFlat3x3 = (tx: number, tz: number, maxDiff = 0.55): boolean => {
     let minH = Infinity;
     let maxH = -Infinity;
@@ -235,18 +255,40 @@ export function attachExpansionFeatures(
     return maxH - minH <= maxDiff;
   };
 
+  const isClear5x5 = (tx: number, tz: number): boolean => {
+    const centerH = heights[tz * MAP_SIZE + tx];
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        if (dx * dx + dz * dz > 5) continue;
+        const nx = tx + dx;
+        const nz = tz + dz;
+        if (nx < 2 || nx >= MAP_SIZE - 2 || nz < 2 || nz >= MAP_SIZE - 2) return false;
+        const nIdx = nz * MAP_SIZE + nx;
+        if (walkGrid[nIdx] !== 1) return false;
+        const nb = biomes[nIdx];
+        if (nb === BIOME.WATER || nb === BIOME.SEEP || nb === BIOME.CLIFF) return false;
+        if (Math.abs(heights[nIdx] - centerH) > 0.85) return false;
+      }
+    }
+    return true;
+  };
+
   const canUseTile = (tx: number, tz: number, opts: PlaceAnchorOptions = {}): boolean => {
     if (tx < 5 || tx > MAP_SIZE - 6 || tz < 5 || tz > MAP_SIZE - 6) return false;
     const idx = tz * MAP_SIZE + tx;
     if (walkGrid[idx] !== 1) return false;
+    for (let s = 0; s < pCount; s++) {
+      if (spawnPathDists[s][idx] >= FIELD_DIST_UNREACHABLE) return false;
+    }
     if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
-    const minSpawnDist = opts.minSpawnDist ?? 13.0;
+    const minSpawnDist = opts.minSpawnDist ?? 18.5;
     if (minDistToSpawns(tx, tz, spawns) < minSpawnDist) return false;
     if (usedCrystalSet && usedCrystalSet.has(idx)) return false;
     if (!opts.allowOnBridge && bridgeTileSet.has(idx)) return false;
 
+    const minSalvageDist = opts.minSalvageDist ?? 4.5;
     for (let i = 0; i < salvageNodes.length; i++) {
-      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) < 4.5) return false;
+      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) < minSalvageDist) return false;
     }
     for (let i = 0; i < seepNodes.length; i++) {
       if (Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) < 3.6) return false;
@@ -259,6 +301,13 @@ export function attachExpansionFeatures(
     if (!opts.allowOnRamp && biomes[idx] === BIOME.RAMP) return false;
     if (opts.minHeight !== undefined && heights[idx] < opts.minHeight) return false;
     if (opts.requireFlat && !isFlat3x3(tx, tz)) return false;
+    if (opts.requireClear5x5 && !isClear5x5(tx, tz)) return false;
+    if (opts.avoidDistricts && Array.isArray(map.urbanDistricts)) {
+      for (let i = 0; i < map.urbanDistricts.length; i++) {
+        const d = map.urbanDistricts[i];
+        if (Math.hypot(tx - d.cx, tz - d.cz) <= d.radius + 1.5) return false;
+      }
+    }
 
     const minPeerDist = opts.minPeerDist ?? 5.5;
     for (let i = 0; i < placedPoints.length; i++) {
@@ -273,10 +322,19 @@ export function attachExpansionFeatures(
     const cx = clamp(Math.round(targetTx), 6, MAP_SIZE - 7);
     const cz = clamp(Math.round(targetTz), 6, MAP_SIZE - 7);
     const maxR = opts.maxSearch ?? sc(24);
+    const minSpawnReq = Math.max(18.0, opts.minSpawnDist ?? 18.5);
     const passes: PlaceAnchorOptions[] = [
-      opts,
-      { ...opts, avoidAsphalt: false, avoidMarsh: false, requireFlat: false, minHeight: undefined },
-      { minSpawnDist: 12.0, minPeerDist: 3.0, allowOnBridge: opts.allowOnBridge },
+      { ...opts, minSpawnDist: minSpawnReq },
+      {
+        ...opts,
+        minSpawnDist: minSpawnReq,
+        avoidAsphalt: false,
+        avoidMarsh: false,
+        avoidDistricts: false,
+        requireFlat: false,
+        minHeight: undefined,
+      },
+      { minSpawnDist: minSpawnReq, minPeerDist: 3.0, allowOnBridge: opts.allowOnBridge },
     ];
     for (let pIdx = 0; pIdx < passes.length; pIdx++) {
       const passOpts = passes[pIdx];
@@ -297,7 +355,6 @@ export function attachExpansionFeatures(
     return null;
   };
 
-  const pCount = spawns.length;
   const cx = Math.round(MAP_SIZE * 0.5);
   const cz = Math.round(MAP_SIZE * 0.5);
   const featRng = new SeededRNG((map.seed ^ 0x9e3779b9) >>> 0);
@@ -306,6 +363,181 @@ export function attachExpansionFeatures(
     ...salvageNodes.map((n) => ({ tx: n.tx, tz: n.tz, r: 7.5 })),
     ...seepNodes.map((n) => ({ tx: n.tx, tz: n.tz, r: 6.5 })),
   ];
+
+  const getSpawnPathInfo = (tx: number, tz: number) => {
+    const idx = tz * MAP_SIZE + tx;
+    let d0 = FIELD_DIST_UNREACHABLE;
+    let d1 = FIELD_DIST_UNREACHABLE;
+    let nearestSpawn = 0;
+    let minWalk = FIELD_DIST_UNREACHABLE;
+    for (let s = 0; s < pCount; s++) {
+      const d = spawnPathDists[s][idx];
+      if (d < minWalk) minWalk = d;
+      if (d < d0) {
+        d1 = d0;
+        d0 = d;
+        nearestSpawn = s;
+      } else if (d < d1) {
+        d1 = d;
+      }
+    }
+    const contestedDiff =
+      pCount < 2
+        ? 0
+        : d0 < FIELD_DIST_UNREACHABLE && d1 < FIELD_DIST_UNREACHABLE
+          ? (d1 - d0) / Math.max(1, (d0 + d1) * 0.5)
+          : 1;
+    return { d0, d1, nearestSpawn, minWalk, contestedDiff };
+  };
+
+  const commitPlacedPoint = (tx: number, tz: number, reserveRadius: number, avoidRadius: number): WorldTilePoint => {
+    placedPoints.push({ tx, tz, r: reserveRadius });
+    avoidList.push({ tx, tz, r: avoidRadius });
+    const w = map.tileToWorld(tx, tz);
+    return { tx, tz, x: w.x, z: w.z };
+  };
+
+  const placeMirroredPerPlayer = (opts: {
+    minSpawnDist?: number;
+    minPeerDist?: number;
+    reserveRadius?: number;
+    avoidRadius?: number;
+    partnerPoints?: ReadonlyArray<WorldTilePoint>;
+  }): Array<WorldTilePoint | null> => {
+    const minSpawnDist = opts.minSpawnDist ?? 18.5;
+    const minPeerDist = opts.minPeerDist ?? 10.0;
+    const reserveRadius = opts.reserveRadius ?? 4.0;
+    const avoidRadius = opts.avoidRadius ?? 8.0;
+    const partnerPoints = opts.partnerPoints || [];
+
+    interface SpawnCand {
+      tx: number;
+      tz: number;
+      idx: number;
+      dist: number;
+      isNearest: boolean;
+      partnerDistSq: number;
+    }
+
+    const gatherForPass = (strict: boolean): SpawnCand[][] => {
+      const perSpawn: SpawnCand[][] = Array.from({ length: pCount }, () => []);
+      for (let tz = 7; tz < MAP_SIZE - 7; tz += 2) {
+        for (let tx = 7; tx < MAP_SIZE - 7; tx += 2) {
+          if (
+            !canUseTile(tx, tz, {
+              minSpawnDist,
+              minPeerDist: Math.min(minPeerDist, 8.0),
+              avoidAsphalt: strict,
+              avoidMarsh: strict,
+              avoidDistricts: strict,
+              requireFlat: strict,
+              requireClear5x5: true,
+            })
+          ) {
+            continue;
+          }
+          const info = getSpawnPathInfo(tx, tz);
+          if (info.minWalk < minSpawnDist || info.minWalk >= FIELD_DIST_UNREACHABLE) continue;
+          const idx = tz * MAP_SIZE + tx;
+          for (let s = 0; s < pCount; s++) {
+            const ds = spawnPathDists[s][idx];
+            if (ds < minSpawnDist || ds >= FIELD_DIST_UNREACHABLE || ds > 54) continue;
+            const partner = partnerPoints[s];
+            const partnerDistSq = partner ? (tx - partner.tx) ** 2 + (tz - partner.tz) ** 2 : 0;
+            perSpawn[s].push({
+              tx,
+              tz,
+              idx,
+              dist: ds,
+              isNearest: info.nearestSpawn === s,
+              partnerDistSq,
+            });
+          }
+        }
+      }
+      return perSpawn;
+    };
+
+    const strictPerSpawn = gatherForPass(true);
+    const relaxedPerSpawn = gatherForPass(false);
+    const perSpawn = strictPerSpawn.map((list, s) => {
+      const ownStrict = list.filter((c) => c.isNearest);
+      if (ownStrict.length > 0) return ownStrict;
+      const ownRelaxed = relaxedPerSpawn[s].filter((c) => c.isNearest);
+      if (ownRelaxed.length > 0) return ownRelaxed;
+      return list.length > 0 ? list : relaxedPerSpawn[s];
+    });
+
+    if (perSpawn.some((l) => l.length === 0)) {
+      return perSpawn.map((l) => (l[0] ? commitPlacedPoint(l[0].tx, l[0].tz, reserveRadius, avoidRadius) : null));
+    }
+
+    let bestTuple: SpawnCand[] | null = null;
+    let bestSpread = Infinity;
+    let bestPrefPenalty = Infinity;
+    const peerSq = minPeerDist * minPeerDist;
+
+    for (let targetD = 20; targetD <= 46; targetD++) {
+      const picked: SpawnCand[] = [];
+      let valid = true;
+      for (let s = 0; s < pCount; s++) {
+        const list = perSpawn[s];
+        let bestC: SpawnCand | null = null;
+        let bestScore = Infinity;
+        for (let i = 0; i < list.length; i++) {
+          const c = list[i];
+          let tooClose = false;
+          for (let k = 0; k < picked.length; k++) {
+            if ((c.tx - picked[k].tx) ** 2 + (c.tz - picked[k].tz) ** 2 < peerSq) {
+              tooClose = true;
+              break;
+            }
+          }
+          if (tooClose) continue;
+          const diff = Math.abs(c.dist - targetD);
+          // Light preference for separating watch_post from same player's substation
+          const partnerPen = partnerPoints[s] && c.partnerDistSq < 18 * 18 ? 2.5 : 0;
+          const score = diff + partnerPen;
+          if (score < bestScore) {
+            bestScore = score;
+            bestC = c;
+          }
+        }
+        if (!bestC) {
+          valid = false;
+          break;
+        }
+        picked.push(bestC);
+      }
+      if (!valid || picked.length !== pCount) continue;
+
+      let minD = Infinity;
+      let maxD = 0;
+      let sumD = 0;
+      let partnerTooClose = 0;
+      for (let s = 0; s < pCount; s++) {
+        const d = picked[s].dist;
+        if (d < minD) minD = d;
+        if (d > maxD) maxD = d;
+        sumD += d;
+        if (partnerPoints[s] && picked[s].partnerDistSq < 14 * 14) partnerTooClose++;
+      }
+      const meanD = sumD / pCount;
+      const spread = (maxD - minD) / Math.max(1, meanD);
+      const prefPenalty = Math.abs(targetD - 27) * 0.001 + partnerTooClose * 0.03;
+      if (spread < bestSpread - 1e-6 || (Math.abs(spread - bestSpread) <= 1e-6 && prefPenalty < bestPrefPenalty)) {
+        bestSpread = spread;
+        bestPrefPenalty = prefPenalty;
+        bestTuple = picked;
+      }
+    }
+
+    if (!bestTuple) {
+      return perSpawn.map((l) => (l[0] ? commitPlacedPoint(l[0].tx, l[0].tz, reserveRadius, avoidRadius) : null));
+    }
+
+    return bestTuple.map((c) => commitPlacedPoint(c.tx, c.tz, reserveRadius, avoidRadius));
+  };
 
   // 1. Sacred Resonator Sites (3 widely scattered pads across map, or explicit elevated plateau pads)
   const sacredTargets: ExplicitCoordEntry[] = Array.isArray(extraHints.explicitSacred)
@@ -348,48 +580,95 @@ export function attachExpansionFeatures(
     }
   }
 
-  // 2. 4 Distinct Neutral Tech Landmarks (stratified across the 4 quadrants)
+  // 2. 4 Distinct Neutral Tech Landmarks (contested ground <= 15% diff, >= 18t from spawns)
   const landmarkKinds = ['overwatch_spire', 'nano_gantry', 'skydrop_pad', 'geo_reactor'];
-  const landmarkTargets: ExplicitCoordEntry[] = Array.isArray(extraHints.explicitLandmarks)
-    ? [...extraHints.explicitLandmarks]
-    : scatterSectorPoints({
-        rng: featRng,
-        count: landmarkKinds.length,
-        spawns,
-        walkGrid,
-        biomes,
-        heights,
-        avoidPoints: avoidList,
-        minPeerDist: 44,
-        minSpawnDist: 27,
-        requireFlat: true,
+  const techLandmarks: MapTechLandmarkAnchor[] = [];
+  if (Array.isArray(extraHints.explicitLandmarks)) {
+    for (let i = 0; i < landmarkKinds.length; i++) {
+      const kind = landmarkKinds[i];
+      const entry = extraHints.explicitLandmarks[i];
+      if (!entry) continue;
+      const pt = placeAnchor(entry[0], entry[1], {
+        minSpawnDist: 18.0,
+        minPeerDist: 8.0,
+        reserveRadius: 4.5,
         avoidAsphalt: true,
         avoidMarsh: true,
-        usedCrystalSet,
-      }).map((p): ExplicitCoordEntry => [p.tx, p.tz]);
-  if (landmarkTargets.length < landmarkKinds.length) {
-    const fallbackLms: ExplicitCoordEntry[] = scPairs([
-      [28, 28],
-      [116, 116],
-      [116, 28],
-      [28, 116],
-    ]);
-    while (landmarkTargets.length < landmarkKinds.length) landmarkTargets.push(fallbackLms[landmarkTargets.length]);
+        requireFlat: true,
+      });
+      if (pt) {
+        techLandmarks.push({ id: kind, type: kind, kind, ...pt });
+        avoidList.push({ tx: pt.tx, tz: pt.tz, r: 9.0 });
+      }
+    }
   }
-  const techLandmarks: MapTechLandmarkAnchor[] = [];
-  for (let i = 0; i < landmarkKinds.length; i++) {
-    const kind = landmarkKinds[i];
-    const [tx, tz] = landmarkTargets[i];
-    const pt = placeAnchor(tx, tz, {
-      minPeerDist: 8.0,
-      reserveRadius: 4.5,
+
+  // 2a. The contested set (#64): the four unique landmarks and the fortified ruins continue the pick
+  // list the relays started (`contestedAnchors.ts`), with the relays as fixed points, so a relay, a
+  // ruin and a landmark space against each other.
+  const contestedFixed: TilePoint[] = [...salvageNodes, ...techLandmarks];
+  const contestedCount = (techLandmarks.length === 0 ? landmarkKinds.length : 0) + FORTIFIED_RUIN_COUNT;
+  const contestedTile = (strict: boolean) => (tx: number, tz: number) =>
+    canUseTile(tx, tz, {
+      minSpawnDist: CONTESTED_STANDOFF,
+      minPeerDist: strict ? 6.5 : 3.2,
+      minSalvageDist: strict ? 4.5 : 3.2,
       avoidAsphalt: true,
-      avoidMarsh: true,
-      requireFlat: true,
+      avoidMarsh: strict,
+      requireFlat: strict,
+      requireClear5x5: strict,
+      avoidDistricts: strict,
     });
-    if (pt) {
+  const contestedBand = { maxDiff: CONTESTED_MAX_DIFF - CONTESTED_SITE_HEADROOM };
+  const contestedPicks = pickContestedFromTiers(
+    [
+      () => collectContestedCandidates(MAP_SIZE, spawnWalkCosts, contestedTile(true), contestedBand),
+      () => collectContestedCandidates(MAP_SIZE, spawnWalkCosts, contestedTile(false), contestedBand),
+    ],
+    contestedCount,
+    contestedFixed
+  ).picks;
+  let pickIdx = 0;
+  if (techLandmarks.length === 0) {
+    for (let i = 0; i < landmarkKinds.length && pickIdx < contestedPicks.length; i++, pickIdx++) {
+      const kind = landmarkKinds[i];
+      const pt = commitPlacedPoint(contestedPicks[pickIdx].tx, contestedPicks[pickIdx].tz, 4.5, 9.0);
       techLandmarks.push({ id: kind, type: kind, kind, ...pt });
-      avoidList.push({ tx: pt.tx, tz: pt.tz, r: 9.0 });
+    }
+  }
+  const ruinPts: WorldTilePoint[] = [];
+  for (; pickIdx < contestedPicks.length; pickIdx++) {
+    ruinPts.push(commitPlacedPoint(contestedPicks[pickIdx].tx, contestedPicks[pickIdx].tz, 3.5, 8.0));
+  }
+  map.contestedAnchorFloor = contestedFloorFor(smallestPairGap([...salvageNodes, ...techLandmarks, ...ruinPts]));
+
+  // 2b. Mirrored per-player Substations (+60 power) & Watch Posts (10u radar) with unique IDs (#56)
+  const substationPts = placeMirroredPerPlayer({
+    minSpawnDist: 18.5,
+    minPeerDist: 10.0,
+    reserveRadius: 4.0,
+    avoidRadius: 8.0,
+  });
+  const placedSubstations: WorldTilePoint[] = [];
+  for (let s = 0; s < substationPts.length; s++) {
+    const pt = substationPts[s];
+    if (pt) {
+      placedSubstations.push(pt);
+      techLandmarks.push({ id: `substation_${s}`, type: 'substation', kind: 'substation', ...pt });
+    }
+  }
+
+  const watchPostPts = placeMirroredPerPlayer({
+    minSpawnDist: 18.5,
+    minPeerDist: 10.0,
+    reserveRadius: 4.0,
+    avoidRadius: 8.0,
+    partnerPoints: placedSubstations,
+  });
+  for (let s = 0; s < watchPostPts.length; s++) {
+    const pt = watchPostPts[s];
+    if (pt) {
+      techLandmarks.push({ id: `watch_post_${s}`, type: 'watch_post', kind: 'watch_post', ...pt });
     }
   }
 
@@ -522,8 +801,10 @@ export function attachExpansionFeatures(
         ? maglevRoute[clamp(Number(rIdx ?? i), 0, maglevRoute.length - 1)]
         : null;
     const pt = placeAnchor(mappedWp ? mappedWp.tx : wtx, mappedWp ? mappedWp.tz : wtz, {
+      minSpawnDist: 18.5,
       minPeerDist: 7.0,
       reserveRadius: 4.0,
+      maxSearch: sc(34),
       requireFlat: true,
     });
     if (pt) {
@@ -569,6 +850,11 @@ export function attachExpansionFeatures(
         maxOccupants: 4,
       });
     }
+  }
+
+  // The fortified ruins picked with the contested set (#57, #64), after the strongpoints.
+  for (let i = 0; i < ruinPts.length; i++) {
+    garrisons.push({ id: `fortified_ruin_${i}`, type: 'fortified_ruin', ...ruinPts[i], maxOccupants: 3 });
   }
 
   // 7. Collapsible Urban Chokepoints (2-4 avenue gantry/arch tiles)
@@ -728,6 +1014,8 @@ export function attachExpansionFeatures(
     }
   }
 
+  // Every cryo leak keeps master's count and gets a pump house beside it (#58). A sealed flag is a
+  // new rule on an existing object, so leaks and pumps do not count toward the new-anchor cap (#64).
   const cryoCount = pCount >= 4 ? 4 : 3;
   const cryoTargets: ExplicitCoordEntry[] = Array.isArray(extraHints.explicitCryoLeaks)
     ? extraHints.explicitCryoLeaks
@@ -755,10 +1043,46 @@ export function attachExpansionFeatures(
       avoidMarsh: true,
     });
     if (pt) {
+      let pumpPt: WorldTilePoint = pt;
+      const baseH = heights[pt.tz * MAP_SIZE + pt.tx];
+      const pumpOffsets: ReadonlyArray<readonly [number, number]> = [
+        [3, 0],
+        [-3, 0],
+        [0, 3],
+        [0, -3],
+        [3, 2],
+        [-3, 2],
+        [3, -2],
+        [-3, -2],
+        [4, 0],
+        [-4, 0],
+        [0, 4],
+        [0, -4],
+      ];
+      const pumpPasses: PlaceAnchorOptions[] = [
+        { minSpawnDist: CONTESTED_STANDOFF, minPeerDist: 3.5, avoidAsphalt: true, avoidMarsh: true },
+        { minSpawnDist: CONTESTED_STANDOFF, minPeerDist: 2.5, minSalvageDist: 3.2 },
+      ];
+      pumpSearch: for (const passOpts of pumpPasses) {
+        for (let oi = 0; oi < pumpOffsets.length; oi++) {
+          const ptx = pt.tx + pumpOffsets[oi][0];
+          const ptz = pt.tz + pumpOffsets[oi][1];
+          if (canUseTile(ptx, ptz, passOpts) && Math.abs(heights[ptz * MAP_SIZE + ptx] - baseH) <= 0.85) {
+            const pw = map.tileToWorld(ptx, ptz);
+            pumpPt = { tx: ptx, tz: ptz, x: pw.x, z: pw.z };
+            placedPoints.push({ tx: ptx, tz: ptz, r: 2.5 });
+            break pumpSearch;
+          }
+        }
+      }
       cryoLeaks.push({
         id: `cryo_leak_${cryoLeaks.length}`,
         ...pt,
         radius: WAVE2_HAZARD_CONFIG.cryoLeak.defaultRadius,
+        pumpTx: pumpPt.tx,
+        pumpTz: pumpPt.tz,
+        pumpX: pumpPt.x,
+        pumpZ: pumpPt.z,
       });
       avoidList.push({ tx: pt.tx, tz: pt.tz, r: 6.0 });
     }

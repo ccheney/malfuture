@@ -11,7 +11,8 @@
 
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS, REPAIR_CONFIG } from '../config.js';
-import type { BuildingDef, BuildingState, TeamState, UnitDef, UnitState } from '../types.js';
+import { isNewSceneRuleItem } from '../expansionConfig.js';
+import type { BuildingDef, BuildingState, CrossingKind, TeamState, UnitDef, UnitState } from '../types.js';
 
 export const PERCEPTION_UPDATE_INTERVAL = 0.5;
 export const UNIT_MEMORY_DECAY_SEC = 16.0;
@@ -185,6 +186,9 @@ export interface AIHazardRecord {
   suppressed?: boolean;
   tappedByTeam?: number;
   steamTimer?: number;
+  sealed?: boolean;
+  pumpX?: number;
+  pumpZ?: number;
   hp?: number;
   maxHp?: number;
   destroyed?: boolean;
@@ -202,7 +206,7 @@ export interface AISleeperRecord {
 }
 
 export interface AILandmarkRecord {
-  id: number;
+  id: number | string;
   type?: string;
   x: number;
   z: number;
@@ -211,17 +215,54 @@ export interface AILandmarkRecord {
 
 export interface AIBridgeRecord {
   id: number | string;
+  kind?: CrossingKind;
   x: number;
   z: number;
   kioskX?: number;
   kioskZ?: number;
   state?: string;
+  hp?: number;
+  maxHp?: number;
+  holoTeam?: number;
+}
+
+export interface AIGarrisonRecord {
+  id: number | string;
+  type?: string;
+  x: number;
+  z: number;
+  owner?: number;
+  hp?: number;
+  maxHp?: number;
+  maxOccupants?: number;
+  occupants?: unknown[];
+  occupantCount?: number;
+  destroyed?: boolean;
+}
+
+export interface AIChokeRecord {
+  id: number | string;
+  kind?: CrossingKind;
+  type?: string;
+  x: number;
+  z: number;
+  state?: string;
+  hp?: number;
+  maxHp?: number;
+  debrisHp?: number;
+  debrisMaxHp?: number;
 }
 
 export interface AISimulationLike {
   seed?: number;
   time?: number;
   gameOver?: boolean;
+  mutators?: {
+    bridges?: boolean;
+    sacredVictory?: boolean;
+    sceneRules?: boolean;
+    [key: string]: unknown;
+  };
   teams?: AITeamState[];
   units?: AIUnitState[];
   buildings?: AIBuildingState[];
@@ -246,6 +287,15 @@ export interface AISimulationLike {
     stealthParks?: AIHazardRecord[];
     cryoLeaks?: AIHazardRecord[];
     streetTransformers?: AIHazardRecord[];
+    worldGraph?: {
+      links?: Array<{
+        id?: number;
+        cls?: string;
+        state?: string;
+        path?: Array<[number, number]>;
+        crossings?: Array<{ bridgeId?: string }>;
+      }>;
+    };
   } | null;
   crystalSim?: {
     amount?: Uint8Array;
@@ -276,6 +326,7 @@ export interface AISimulationLike {
     cryoLeaks?: AIHazardRecord[];
     streetTransformers?: AIHazardRecord[];
     isUnitConcealed?: (unit: never, team: number) => boolean;
+    sealCryoLeak?: (engineer: unknown, leakId?: number | string | null) => unknown;
   } | null;
   sleepers?: {
     sleepers?: AISleeperRecord[];
@@ -288,6 +339,8 @@ export interface AISimulationLike {
   worldMechanics?: {
     techLandmarks?: AILandmarkRecord[];
     bridges?: AIBridgeRecord[];
+    garrisons?: AIGarrisonRecord[];
+    collapsibleChokes?: AIChokeRecord[];
     hasSkydropPad?: (team: number) => boolean;
     skydropCooldowns?: Record<number, number>;
   } | null;
@@ -475,6 +528,9 @@ export interface KnownCryoLeak {
   z: number;
   radius: number;
   steamTimer: number;
+  sealed: boolean;
+  pumpX: number;
+  pumpZ: number;
   lastSeen: number;
 }
 
@@ -510,6 +566,47 @@ export interface KnownLandmark {
   lastSeen: number;
 }
 
+export interface KnownGarrison {
+  id: number | string;
+  type: string;
+  x: number;
+  z: number;
+  owner: number;
+  occupantCount: number;
+  maxOccupants: number;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+  lastSeen: number;
+}
+
+export interface KnownBridge {
+  id: number | string;
+  kind: CrossingKind;
+  x: number;
+  z: number;
+  kioskX: number;
+  kioskZ: number;
+  state: string;
+  hp: number;
+  maxHp: number;
+  holoTeam: number;
+  lastSeen: number;
+}
+
+export interface KnownChoke {
+  id: number | string;
+  kind: CrossingKind;
+  type: string;
+  x: number;
+  z: number;
+  state: string;
+  hp: number;
+  maxHp: number;
+  debrisHp: number;
+  lastSeen: number;
+}
+
 export interface AIPerceptionSnapshot {
   time: number;
   team: number;
@@ -533,6 +630,9 @@ export interface AIPerceptionSnapshot {
   knownCaches: KnownCache[];
   knownVaults: KnownVault[];
   knownLandmarks: KnownLandmark[];
+  knownGarrisons: KnownGarrison[];
+  knownBridges: KnownBridge[];
+  knownChokes: KnownChoke[];
   underAttack: boolean;
   baseThreatPos: { x: number; z: number } | null;
   recentDamageEvents: DamageAlertEvent[];
@@ -679,6 +779,9 @@ export class AIPerception {
   _transformerMap: Map<number | string, KnownTransformer>;
   _relayMap: Map<number | string, KnownRelay>;
   _landmarkMap: Map<number | string, KnownLandmark>;
+  _garrisonMap: Map<number | string, KnownGarrison>;
+  _bridgeMap: Map<number | string, KnownBridge>;
+  _chokeMap: Map<number | string, KnownChoke>;
   knownRelics: KnownRelic[];
   exposedRelics: KnownRelic[];
   visibleRelics: KnownRelic[];
@@ -690,6 +793,9 @@ export class AIPerception {
   knownTransformers: KnownTransformer[];
   knownRelays: KnownRelay[];
   knownLandmarks: KnownLandmark[];
+  knownGarrisons: KnownGarrison[];
+  knownBridges: KnownBridge[];
+  knownChokes: KnownChoke[];
   _myBuildings: AIBuildingState[];
   _myUnits: AIUnitState[];
   underAttack: boolean;
@@ -740,6 +846,9 @@ export class AIPerception {
     this._transformerMap = new Map();
     this._relayMap = new Map();
     this._landmarkMap = new Map();
+    this._garrisonMap = new Map();
+    this._bridgeMap = new Map();
+    this._chokeMap = new Map();
 
     this.knownRelics = [];
     this.exposedRelics = [];
@@ -752,6 +861,9 @@ export class AIPerception {
     this.knownTransformers = [];
     this.knownRelays = [];
     this.knownLandmarks = [];
+    this.knownGarrisons = [];
+    this.knownBridges = [];
+    this.knownChokes = [];
 
     this._myBuildings = [];
     this._myUnits = [];
@@ -1474,16 +1586,22 @@ export class AIPerception {
       const c = cryoLeaks[i];
       const pos = resolveFeaturePos(sim, c);
       if (!pos) continue;
-      const isVis = isWorldVis(fog, pos.x, pos.z);
-      const isExp = isWorldExp(fog, pos.x, pos.z);
+      const pumpX = typeof c.pumpX === 'number' && Number.isFinite(c.pumpX) ? c.pumpX : pos.x;
+      const pumpZ = typeof c.pumpZ === 'number' && Number.isFinite(c.pumpZ) ? c.pumpZ : pos.z;
+      const isVis = isWorldVis(fog, pos.x, pos.z) || isWorldVis(fog, pumpX, pumpZ);
+      const isExp = isWorldExp(fog, pos.x, pos.z) || isWorldExp(fog, pumpX, pumpZ);
       if (!isVis && !isExp) continue;
       const key = c.id ?? i;
+      const prev = this._cryoLeakMap.get(key);
       this._cryoLeakMap.set(key, {
         id: key,
         x: pos.x,
         z: pos.z,
         radius: c.radius || 6.5,
-        steamTimer: isVis ? c.steamTimer || 0 : 0,
+        steamTimer: isVis ? c.steamTimer || 0 : (prev?.steamTimer ?? 0),
+        sealed: isVis ? Boolean(c.sealed) : Boolean(prev?.sealed),
+        pumpX,
+        pumpZ,
         lastSeen: now,
       });
     }
@@ -1541,17 +1659,22 @@ export class AIPerception {
     }
     this.knownRelays = Array.from(this._relayMap.values());
 
-    // 9. Tech Landmarks (FoW-gated, except landmarks owned by us)
+    // 9. Tech Landmarks (FoW-gated, except landmarks owned by us; respect sceneRules mutator)
+    const sceneRulesOn = sim.mutators?.sceneRules !== false;
     const landmarks = sim.worldMechanics?.techLandmarks || [];
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i];
       if (!lm) continue;
+      const key = lm.id ?? i;
+      if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) {
+        this._landmarkMap.delete(key);
+        continue;
+      }
       const isVis = isWorldVis(fog, lm.x, lm.z);
       const isExp = isWorldExp(fog, lm.x, lm.z);
       const isOurs = lm.owner === this.team;
       if (!isVis && !isExp && !isOurs) continue;
 
-      const key = lm.id ?? i;
       const prev = this._landmarkMap.get(key);
       this._landmarkMap.set(key, {
         id: key,
@@ -1563,6 +1686,107 @@ export class AIPerception {
       });
     }
     this.knownLandmarks = Array.from(this._landmarkMap.values());
+
+    // 10. Garrisons & Fortified Ruins (FoW-gated, except owned by us/ally; respect sceneRules mutator)
+    const garrisons = sim.worldMechanics?.garrisons || [];
+    for (let i = 0; i < garrisons.length; i++) {
+      const g = garrisons[i];
+      if (!g) continue;
+      const key = g.id ?? i;
+      if (!sceneRulesOn && isNewSceneRuleItem('garrison', g)) {
+        this._garrisonMap.delete(key);
+        continue;
+      }
+      const isVis = isWorldVis(fog, g.x, g.z);
+      const isExp = isWorldExp(fog, g.x, g.z);
+      const isOurs = (g.owner ?? -1) >= 0 && (g.owner === this.team || this.isAlly(g.owner));
+      if (!isVis && !isExp && !isOurs) continue;
+
+      const prev = this._garrisonMap.get(key);
+      const occCount = Array.isArray(g.occupants) ? g.occupants.length : (g.occupantCount ?? 0);
+      this._garrisonMap.set(key, {
+        id: key,
+        type: g.type || 'garrison_strongpoint',
+        x: g.x,
+        z: g.z,
+        owner: isVis || isOurs ? (g.owner ?? -1) : (prev?.owner ?? -1),
+        occupantCount: isVis || isOurs ? occCount : (prev?.occupantCount ?? occCount),
+        maxOccupants: g.maxOccupants ?? (g.type === 'fortified_ruin' ? 3 : 4),
+        hp: isVis || isOurs ? (g.hp ?? 850) : (prev?.hp ?? g.hp ?? 850),
+        maxHp: g.maxHp ?? g.hp ?? 850,
+        destroyed: isVis || isOurs ? Boolean(g.destroyed) : Boolean(prev?.destroyed),
+        lastSeen: now,
+      });
+    }
+    this.knownGarrisons = Array.from(this._garrisonMap.values());
+
+    // 11. Destroyable Crossings: Bridges, Causeways, Viaducts (FoW-gated, respect bridges mutator)
+    const bridgesOn = sim.mutators?.bridges !== false;
+    if (!bridgesOn) {
+      this._bridgeMap.clear();
+      this.knownBridges = [];
+    } else {
+      const bridges = sim.worldMechanics?.bridges || [];
+      for (let i = 0; i < bridges.length; i++) {
+        const br = bridges[i];
+        if (!br) continue;
+        const kx = br.kioskX ?? br.x;
+        const kz = br.kioskZ ?? br.z;
+        const isVis = isWorldVis(fog, br.x, br.z) || isWorldVis(fog, kx, kz);
+        const isExp = isWorldExp(fog, br.x, br.z) || isWorldExp(fog, kx, kz);
+        if (!isVis && !isExp) continue;
+
+        const key = br.id ?? i;
+        const prev = this._bridgeMap.get(key);
+        this._bridgeMap.set(key, {
+          id: key,
+          kind: br.kind || 'bridge',
+          x: br.x,
+          z: br.z,
+          kioskX: kx,
+          kioskZ: kz,
+          // Unseen with no earlier record (first explored between two updates): the generation-time
+          // values, intact at full HP with no holo team, until the next sighting corrects them (#62).
+          state: isVis ? (br.state ?? 'intact') : prev ? prev.state : 'intact',
+          hp: isVis ? (br.hp ?? 800) : prev ? prev.hp : (br.maxHp ?? 800),
+          maxHp: br.maxHp ?? br.hp ?? 800,
+          holoTeam: isVis ? (br.holoTeam ?? -1) : prev ? prev.holoTeam : -1,
+          lastSeen: now,
+        });
+      }
+      this.knownBridges = Array.from(this._bridgeMap.values());
+    }
+
+    // 12. Collapsible Chokes & Tunnel Portals (FoW-gated, respect sceneRules mutator for tunnels)
+    const chokes = sim.worldMechanics?.collapsibleChokes || [];
+    for (let i = 0; i < chokes.length; i++) {
+      const ch = chokes[i];
+      if (!ch) continue;
+      const key = ch.id ?? i;
+      if (!sceneRulesOn && isNewSceneRuleItem('choke', ch)) {
+        this._chokeMap.delete(key);
+        continue;
+      }
+      const isVis = isWorldVis(fog, ch.x, ch.z);
+      const isExp = isWorldExp(fog, ch.x, ch.z);
+      if (!isVis && !isExp) continue;
+
+      const prev = this._chokeMap.get(key);
+      this._chokeMap.set(key, {
+        id: key,
+        kind: ch.kind || 'causeway',
+        type: ch.type || 'collapsible_gantry',
+        x: ch.x,
+        z: ch.z,
+        // As for bridges: generation-time values when unseen with no earlier record (#62).
+        state: isVis ? (ch.state ?? 'intact') : prev ? prev.state : 'intact',
+        hp: isVis ? (ch.hp ?? 240) : prev ? prev.hp : (ch.maxHp ?? 240),
+        maxHp: ch.maxHp ?? ch.hp ?? 240,
+        debrisHp: isVis ? (ch.debrisHp ?? 350) : prev ? prev.debrisHp : (ch.debrisMaxHp ?? 350),
+        lastSeen: now,
+      });
+    }
+    this.knownChokes = Array.from(this._chokeMap.values());
   }
 
   _updateUnderAttackState(
@@ -1646,6 +1870,9 @@ export class AIPerception {
       knownCaches: this.knownCaches,
       knownVaults: this.knownVaults,
       knownLandmarks: this.knownLandmarks,
+      knownGarrisons: this.knownGarrisons,
+      knownBridges: this.knownBridges,
+      knownChokes: this.knownChokes,
       underAttack: this.underAttack,
       baseThreatPos: this.baseThreatPos ? { ...this.baseThreatPos } : null,
       recentDamageEvents: this.recentDamageEvents,

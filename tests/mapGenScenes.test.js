@@ -152,7 +152,8 @@ test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loos
 
 test('Phase 2a Objective Kits: every objective hosts one passable framing rule outside a 5u capture radius (#51)', async () => {
   const { RULE_OBJECTIVE_KITS, DEFAULT_SCENE_KITS } = await import('../src/game/map/sceneKits/index.js');
-  assert.equal(RULE_OBJECTIVE_KITS.length, 15, 'Expected 15 objective framing rule kits');
+  // 15 from Phase 2a, plus substation, watch post, fortified ruin and cryo pump house (#56-#58).
+  assert.equal(RULE_OBJECTIVE_KITS.length, 19, 'Expected 19 objective framing rule kits');
   assert.ok(DEFAULT_SCENE_KITS.length >= 45, `Expected >=45 total kits with rules, got ${DEFAULT_SCENE_KITS.length}`);
 
   for (const mapId of ['shattered_causeway', 'resonator_spire', 'rustbasin']) {
@@ -881,6 +882,7 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
   ];
 
   const isBlockingProp = (p) =>
+    Boolean(PROP_SPECS[p.type]) &&
     p.type !== 'skyDrone' &&
     p.type !== 'acidIslet' &&
     !WAVE6_PASSABLE_PROP_TYPES.has(p.type) &&

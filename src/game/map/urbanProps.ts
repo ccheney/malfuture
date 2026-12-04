@@ -88,7 +88,8 @@ export function populateRichProps(
   let placementAttempts = 0;
 
   // Respect any props and sceneSites already placed by earlier stages (e.g. composeSceneKits)
-  for (let i = 0; i < props.length; i++) {
+  const initialPropCount = props.length;
+  for (let i = 0; i < initialPropCount; i++) {
     const t = map.worldToTile(props[i].x, props[i].z);
     occupied.add(t.tz * MAP_SIZE + t.tx);
   }
@@ -224,6 +225,8 @@ export function populateRichProps(
   }
 
   const linkCoreMask = buildLinkCoreMask(map);
+  const anchorLanesMask = map.fields?.anchorLanes;
+  const laneMask = map.fields?.lanes;
   const canPlaceProp = (
     tx: number,
     tz: number,
@@ -234,7 +237,7 @@ export function populateRichProps(
     placementAttempts++;
     if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
     const idx = tz * MAP_SIZE + tx;
-    if (occupied.has(idx)) return false;
+    if (occupied.has(idx) || anchorClearSet.has(idx)) return false;
     if (usedCrystals.has(idx)) return false;
     if (!allowNearCrystal && crystalBuildingClearance[idx]) return false;
     if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
@@ -251,8 +254,12 @@ export function populateRichProps(
   // takes in the kerb ring beside a road); a prop units pass through or under may, as on master, where
   // only asphalt is refused (`canPlaceProp`). On a kerb tile inside a district a refused blocking pick
   // gives way to a passable street accent, so the kerb keeps its dressing and the lane stays open.
+  // The Phase 2b anchor lanes (#64, `fields.anchorLanes`) are kept clear of blocking props the same way.
   const blocksLane = (kind: string, tx: number, tz: number): boolean =>
-    !PASSABLE_OVERHEAD_PROPS.has(kind) && linkCoreMask[tz * MAP_SIZE + tx] === 1;
+    !PASSABLE_OVERHEAD_PROPS.has(kind) &&
+    (linkCoreMask[tz * MAP_SIZE + tx] === 1 ||
+      laneMask?.[tz * MAP_SIZE + tx] === 1 ||
+      anchorLanesMask?.[tz * MAP_SIZE + tx] === 1);
   const kerbAccent = (tx: number, tz: number): string =>
     KERB_PASSABLE_ACCENTS[(tx * 7 + tz * 3) % KERB_PASSABLE_ACCENTS.length];
 
@@ -960,6 +967,7 @@ export function populateRichProps(
     const idx = tz * MAP_SIZE + tx;
     if (sceneFootprintMask[idx] || districtFootprintMask[idx] || linkCoreMask[idx]) return false;
     if (lanesMask && lanesMask[idx]) return false;
+    if (anchorLanesMask && anchorLanesMask[idx]) return false;
     const zone = getEffectiveZone(tx, tz);
     if (zone !== null && !allowedZones.has(zone)) return false;
     return true;
@@ -1065,7 +1073,7 @@ export function populateRichProps(
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
       const tile = map.worldToTile(p.x, p.z);
-      if (!anchorClearSet.has(tile.tz * MAP_SIZE + tile.tx)) {
+      if (i < initialPropCount || p.stage === 'highway_dressing' || !anchorClearSet.has(tile.tz * MAP_SIZE + tile.tx)) {
         props[writeIdx++] = p;
       }
     }
