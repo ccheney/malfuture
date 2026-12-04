@@ -16,7 +16,8 @@ import {
   type ScrapFieldSpec,
   type GameMapLike,
 } from './constants.js';
-import { addLink, addPlace, findPlaceNear, type Place } from './worldGraph.js';
+import { addTrackLink } from './trackRouter.js';
+import { addPlace, districtRadiusByPlaceId, findPlaceNear } from './worldGraph.js';
 
 export interface ScatterAvoidPoint extends TilePoint {
   r?: number;
@@ -391,7 +392,8 @@ export function populateScrapFields(
   salvageNodes: readonly SalvageNode[],
   usedSet: Set<number>,
   rng: SeededRNG,
-  contestedCount = 4
+  contestedCount = 4,
+  trackCounter: { expansions: number } = { expansions: 0 }
 ): ScrapFieldSpec[] {
   const { biomes, heights, walkGrid, buildGrid } = map;
   const scrapFields: ScrapFieldSpec[] = [];
@@ -563,40 +565,18 @@ export function populateScrapFields(
 
   map.scrapFields = scrapFields;
 
-  if (map.worldGraph) {
-    const settlementPlaces: Place[] = [];
-    for (let i = 0; i < map.worldGraph.places.length; i++) {
-      const p = map.worldGraph.places[i];
-      if (p.kind === 'base' || p.kind === 'district') settlementPlaces.push(p);
-    }
+  // Each contested scrap yard becomes a resource place with a routed track from the road network
+  // (trackRouter: walkable land and existing fords only; it paints nothing).
+  const graph = map.worldGraph;
+  if (graph) {
+    const radii = districtRadiusByPlaceId(graph, map.urbanDistricts || []);
+    const terrain = { biomes, walkGrid, gridSize: MAP_SIZE };
     for (let i = 0; i < scrapFields.length; i++) {
       const sf = scrapFields[i];
       if (sf.isStarter) continue;
-      if (findPlaceNear(map.worldGraph, 'resource', sf.tx, sf.tz, 6)) continue;
-      const resPlace = addPlace(map.worldGraph, 'resource', sf.tx, sf.tz, `Scrap Yard ${sf.id}`);
-      if (settlementPlaces.length > 0) {
-        let nearest = settlementPlaces[0];
-        let bestD = Infinity;
-        for (let hi = 0; hi < settlementPlaces.length; hi++) {
-          const d = Math.hypot(settlementPlaces[hi].tx - sf.tx, settlementPlaces[hi].tz - sf.tz);
-          if (d < bestD) {
-            bestD = d;
-            nearest = settlementPlaces[hi];
-          }
-        }
-        addLink(
-          map.worldGraph,
-          'track',
-          nearest.id,
-          resPlace.id,
-          [
-            [nearest.tx, nearest.tz],
-            [resPlace.tx, resPlace.tz],
-          ],
-          [],
-          'intact'
-        );
-      }
+      if (findPlaceNear(graph, 'resource', sf.tx, sf.tz, 6)) continue;
+      const resPlace = addPlace(graph, 'resource', sf.tx, sf.tz, `Scrap Yard ${sf.id}`);
+      addTrackLink(graph, terrain, resPlace.id, radii, trackCounter);
     }
   }
 

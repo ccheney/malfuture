@@ -879,9 +879,11 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     }
   }
 
-  // Road stage: bridges, viaducts, the one road cleanup pass and the severed overpass, before any
+  // Road stage: bridges, viaducts, the one road cleanup pass, the severed overpass and resource tracks, before any
   // crystal, anchor or prop is placed. Corner heights follow the final road terrain.
+  const trackCounter = { expansions: 0 };
   finalizeRoadStage(map, {
+    trackCounter,
     usedTiles: used,
     hints: { autoBridges: highwayPlan.autoBridges },
     districts: urbanDistricts,
@@ -916,7 +918,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   }
 
   const procScrapCount = resources === 'abundant' || players >= 6 ? 6 : resources === 'rich' || players >= 3 ? 5 : 4;
-  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, procScrapCount);
+  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, procScrapCount, trackCounter);
 
   attachExpansionFeatures(map, rng, used, {
     midAngles,
@@ -933,6 +935,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
+    trackNodeExpansions: trackCounter.expansions,
   };
 
   return map;

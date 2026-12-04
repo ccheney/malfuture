@@ -406,9 +406,11 @@ export function generateMap(
     }
   }
 
-  // Road stage: bridges, viaducts, the one road cleanup pass and the severed overpass, before any
+  // Road stage: bridges, viaducts, the one road cleanup pass, the severed overpass and resource tracks, before any
   // crystal, anchor or prop is placed. Corner heights follow the final road terrain.
+  const trackCounter = { expansions: 0 };
   finalizeRoadStage(map, {
+    trackCounter,
     usedTiles: used,
     hints: expansionHints,
     districts: urbanDistricts,
@@ -437,7 +439,17 @@ export function generateMap(
   }
 
   const contestedScrapCount = spawns.length >= 6 ? 6 : spawns.length >= 3 ? 5 : 4;
-  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, contestedScrapCount);
+  populateScrapFields(
+    map,
+    spawns,
+    starterClusters,
+    seepNodes,
+    salvageNodes,
+    used,
+    rng,
+    contestedScrapCount,
+    trackCounter
+  );
 
   attachExpansionFeatures(map, rng, used, expansionHints);
 
@@ -446,6 +458,7 @@ export function generateMap(
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
+    trackNodeExpansions: trackCounter.expansions,
   };
 
   return map;

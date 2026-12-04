@@ -51,6 +51,22 @@ export function districtRadiusLookup(
   return out;
 }
 
+/** District radius by district place id, for `isWithinPlaceReach` and `attachRoadEnd`. */
+export function districtRadiusByPlaceId(
+  graph: WorldGraph,
+  districts: ReadonlyArray<{ cx: number; cz: number; radius: number }>
+): Map<number, number> {
+  const byCentre = districtRadiusLookup(districts);
+  const out = new Map<number, number>();
+  for (let i = 0; i < graph.places.length; i++) {
+    const pl = graph.places[i];
+    if (pl.kind !== 'district') continue;
+    const r = byCentre.get(pl.tz * 4096 + pl.tx);
+    if (r !== undefined) out.set(pl.id, r);
+  }
+  return out;
+}
+
 /** Reach test for a link end, looking the district radius up in `radii` (see `districtRadiusLookup`). */
 export function linkEndWithinPlaceReach(
   place: Place,
@@ -302,6 +318,53 @@ export function addLink(
   };
   graph.links.push(link);
   return link;
+}
+
+/**
+ * Place for a road end at `(x, z)`: the nearest non-resource place whose reach covers the point,
+ * else a junction where the point meets an intact highway or arterial within `ROAD_JOIN_DIST`
+ * tiles (splitting that link; a severed link is never split), else a new junction. A link that ends at the returned place therefore
+ * always ends within its reach.
+ */
+export const ROAD_JOIN_DIST = 2.5;
+export function attachRoadEnd(
+  graph: WorldGraph,
+  x: number,
+  z: number,
+  districtRadiusById: ReadonlyMap<number, number>,
+  name: string
+): Place {
+  const rx = Math.round(x);
+  const rz = Math.round(z);
+  let best: Place | null = null;
+  let bestD2 = Infinity;
+  for (let i = 0; i < graph.places.length; i++) {
+    const pl = graph.places[i];
+    if (pl.kind === 'resource') continue;
+    if (!isWithinPlaceReach(pl, rx, rz, districtRadiusById.get(pl.id))) continue;
+    const d2 = (pl.tx - rx) * (pl.tx - rx) + (pl.tz - rz) * (pl.tz - rz);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = pl;
+    }
+  }
+  if (best) return best;
+  let nearLink: Link | null = null;
+  let nearD = ROAD_JOIN_DIST;
+  for (let i = 0; i < graph.links.length; i++) {
+    const l = graph.links[i];
+    if ((l.cls !== 'highway' && l.cls !== 'arterial') || l.state !== 'intact') continue;
+    const d = distanceToPath(rx, rz, l.path);
+    if (d <= nearD) {
+      nearD = d;
+      nearLink = l;
+    }
+  }
+  if (nearLink) {
+    const split = splitLinkAt(graph, nearLink, rx, rz, name);
+    if (split) return split;
+  }
+  return addPlace(graph, 'junction', rx, rz, name);
 }
 
 /** Register every player spawn as a `'base'` place and every urban district as a `'district'` place. */

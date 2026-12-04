@@ -353,6 +353,8 @@ export interface MapGenerationMetrics {
   routerNodeExpansions: number;
   placementAttempts: number;
   propsPlaced: number;
+  /** Fine cells expanded routing tracks to resource places (Phase 1). */
+  trackNodeExpansions?: number;
 }
 
 export interface MapDataFields {

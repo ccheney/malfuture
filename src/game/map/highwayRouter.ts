@@ -34,9 +34,8 @@ import {
   polylineCumulative,
   projectOntoPolyline,
   registerBaseAndDistrictPlaces,
-  splitLinkAt,
+  attachRoadEnd as attachSharedRoadEnd,
   type Crossing,
-  type Link,
   type LinkClass,
   type Place,
   type WorldGraph,
@@ -901,40 +900,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   // Place for a road end at (x, z): a place whose reach covers the point, else a junction where the
   // point meets a paved link (splitting that link), else a new junction. A link that ends at the
   // returned place therefore always ends within its reach.
-  const allRoadPlaces = (): Place[] => worldGraph.places.filter((p) => p.kind !== 'resource');
-  const attachRoadEnd = (x: number, z: number, name: string): Place => {
-    const rx = Math.round(x);
-    const rz = Math.round(z);
-    const candidates = allRoadPlaces();
-    let best: Place | null = null;
-    let bestD2 = Infinity;
-    for (let i = 0; i < candidates.length; i++) {
-      const pl = candidates[i];
-      if (!isWithinPlaceReach(pl, rx, rz, districtRadiusById.get(pl.id))) continue;
-      const d2 = (pl.tx - rx) * (pl.tx - rx) + (pl.tz - rz) * (pl.tz - rz);
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        best = pl;
-      }
-    }
-    if (best) return best;
-    let nearLink: Link | null = null;
-    let nearD = 2.5;
-    for (let i = 0; i < worldGraph.links.length; i++) {
-      const l = worldGraph.links[i];
-      if (l.cls !== 'highway' && l.cls !== 'arterial') continue;
-      const d = distanceToPath(rx, rz, l.path);
-      if (d <= nearD) {
-        nearD = d;
-        nearLink = l;
-      }
-    }
-    if (nearLink) {
-      const split = splitLinkAt(worldGraph, nearLink, rx, rz, name);
-      if (split) return split;
-    }
-    return addPlace(worldGraph, 'junction', rx, rz, name);
-  };
+  const attachRoadEnd = (x: number, z: number, name: string): Place =>
+    attachSharedRoadEnd(worldGraph, x, z, districtRadiusById, name);
 
   // 1. Inter-settlement MST + detour-ratio arterial loop links (only route what is missing!)
   const plannedEdges = planDistrictRoadEdges(hubNodes);
@@ -1458,7 +1425,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     }
   }
 
-  // 3. Register resource places (salvage relays + seep clusters) and route non-paving 'track' links (Decision 4)
+  // 3. Register resource places (salvage relays + seep clusters). Their 'track' links are routed in
+  // the road stage (trackRouter), once the road terrain is final.
   const seepResourcePlaces: Array<{ place: Place; isVoltaic: boolean }> = [];
   const salvageResourcePlaces: Place[] = [];
   if (hubPlaces.length > 0) {
@@ -1489,27 +1457,6 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       const resPlace = addPlace(worldGraph, 'resource', rs.tx, rs.tz, rs.name);
       if (rs.kind === 'seep') seepResourcePlaces.push({ place: resPlace, isVoltaic: rs.isVoltaic });
       else salvageResourcePlaces.push(resPlace);
-      let nearestHub = hubPlaces[0];
-      let bestD = Infinity;
-      for (let hi = 0; hi < hubPlaces.length; hi++) {
-        const d = Math.hypot(hubPlaces[hi].tx - rs.tx, hubPlaces[hi].tz - rs.tz);
-        if (d < bestD) {
-          bestD = d;
-          nearestHub = hubPlaces[hi];
-        }
-      }
-      const rawTrack = findCoarsePath(nearestHub.tx, nearestHub.tz, resPlace.tx, resPlace.tz, 'track');
-      const trackPts =
-        rawTrack && rawTrack.length >= 2
-          ? simplifyPolyline(rawTrack)
-          : [[nearestHub.tx, nearestHub.tz] as [number, number], [resPlace.tx, resPlace.tz] as [number, number]];
-      const trackStamped = inspectAndPaintRoad(trackPts, {
-        linkClass: 'track',
-        allowBridges: false,
-        allowTunnels: false,
-        paintAsphalt: false,
-      });
-      addLink(worldGraph, 'track', nearestHub.id, resPlace.id, trackPts, trackStamped.crossings, 'intact');
     }
   }
 

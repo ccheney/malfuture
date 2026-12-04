@@ -1999,3 +1999,48 @@ test('Road stage: preview and match maps share terrain and worldGraph; portal ro
     }
   }
 });
+
+test('Tracks are routed over walkable land from a road to every resource place, crossing only by ford (#38, #39)', () => {
+  const maps = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => generateMap(m.id));
+  maps.push(generateMap('procedural', 5151, { players: 4, waterLevel: 'rivers' }));
+  maps.push(generateMap('procedural', 5252, { players: 3, waterLevel: 'islands' }));
+  for (const map of maps) {
+    const g = map.worldGraph;
+    const tracks = g.links.filter((l) => l.cls === 'track');
+    for (const res of g.places.filter((p) => p.kind === 'resource')) {
+      assert.ok(
+        tracks.some((l) => l.to === res.id),
+        `${map.id}: resource ${res.name} has no track`
+      );
+    }
+    for (const l of tracks) {
+      assert.ok(l.path.length >= 2, `${map.id}: track ${l.id} has no path`);
+      const res = g.places[l.to];
+      const end = l.path[l.path.length - 1];
+      assert.ok(end[0] === res.tx && end[1] === res.tz, `${map.id}: track ${l.id} must end at its resource`);
+      const start = l.path[0];
+      assert.equal(
+        map.biomes[start[1] * MAP_SIZE + start[0]],
+        BIOME.ASPHALT,
+        `${map.id}: track ${l.id} must leave a road`
+      );
+      for (const cr of l.crossings) assert.equal(cr.kind, 'ford', `${map.id}: track ${l.id} may only cross by ford`);
+      // Every tile along the path, outside the 2-tile pad around the resource, is walkable land or an existing ford.
+      for (let k = 0; k < l.path.length - 1; k++) {
+        const [x0, z0] = l.path[k];
+        const [x1, z1] = l.path[k + 1];
+        const n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
+        for (let t = 0; t <= n; t++) {
+          const x = x0 + Math.sign(x1 - x0) * t;
+          const z = z0 + Math.sign(z1 - z0) * t;
+          if (Math.max(Math.abs(x - end[0]), Math.abs(z - end[1])) <= 2) continue;
+          const b = map.biomes[z * MAP_SIZE + x];
+          assert.ok(
+            b !== BIOME.WATER && b !== BIOME.SEEP && b !== BIOME.CLIFF,
+            `${map.id}: track ${l.id} crosses biome ${b} at (${x},${z})`
+          );
+        }
+      }
+    }
+  }
+});

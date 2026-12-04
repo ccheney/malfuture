@@ -3,7 +3,8 @@
  *
  * Runs once terrain, roads and the worldGraph exist and before crystals, scrap fields, expansion
  * anchors or props are placed: build the bridge and viaduct spans from the graph's crossings, run
- * the single road cleanup pass with those spans known, and cut the severed overpass. Nothing after
+ * the single road cleanup pass with those spans known, cut the severed overpass, and route the
+ * tracks to resource places. Nothing after
  * this stage paints or removes asphalt, so later stages see the final road terrain.
  */
 
@@ -12,7 +13,8 @@ import type { ExpansionHints, GameMapLike, SalvageNode, SeepNode, TilePoint, Urb
 import { reconcileRoadEndsAndFragments } from './highwayRouter.js';
 import { cutSeveredOverpass } from './networkPlanning.js';
 import { buildMapBridges, buildMapViaducts } from './roadsAndUrban.js';
-import { attachBridgeIdsToCrossings } from './worldGraph.js';
+import { addTrackLink } from './trackRouter.js';
+import { attachBridgeIdsToCrossings, districtRadiusByPlaceId } from './worldGraph.js';
 
 export interface RoadStageOptions {
   /** Tiles later stages must keep free (crystals, props). Bridge kiosks and the severed site are added. */
@@ -23,6 +25,8 @@ export interface RoadStageOptions {
   starterClusters: readonly TilePoint[];
   seepNodes: readonly SeepNode[];
   preserveElevation: boolean;
+  /** Cells expanded by the track router (reported as `trackNodeExpansions`). */
+  trackCounter: { expansions: number };
 }
 
 export function finalizeRoadStage(map: GameMapLike, opts: RoadStageOptions): void {
@@ -56,4 +60,16 @@ export function finalizeRoadStage(map: GameMapLike, opts: RoadStageOptions): voi
   });
 
   cutSeveredOverpass(map, opts.usedTiles);
+
+  // Tracks to the salvage relays and seep clusters, over the final road terrain.
+  const graph = map.worldGraph;
+  if (graph) {
+    const radii = districtRadiusByPlaceId(graph, opts.districts);
+    const terrain = { biomes: map.biomes, walkGrid: map.walkGrid, gridSize: MAP_SIZE };
+    const resourceIds: number[] = [];
+    for (let i = 0; i < graph.places.length; i++) if (graph.places[i].kind === 'resource') resourceIds.push(i);
+    for (let i = 0; i < resourceIds.length; i++) {
+      addTrackLink(graph, terrain, resourceIds[i], radii, opts.trackCounter);
+    }
+  }
 }
