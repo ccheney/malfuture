@@ -6,6 +6,8 @@ import { MAP_CATALOG } from '../src/game/config.js';
 import { generateMap, MAPGEN_VERSION } from '../src/game/mapGen.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
 import { Simulation } from '../src/game/simulation.js';
+import { getInspectableMapObjects, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
+import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 
 const PRESETS = MAP_CATALOG.filter((m) => m.id !== 'procedural');
 
@@ -165,6 +167,8 @@ function collectReports() {
   const sweep = [];
   const wallMs = new Map();
   const propIdProblems = [];
+  const pickProblems = [];
+  const objectiveOverlaps = [];
   // Props from populateRichProps carry a generator id; district buildings get theirs from the
   // simulation (stage 'sim_prop', anchor tile, slot). Check both: generator ids are unique, and the
   // simulation, which throws on a duplicate, assigns every prop a unique positive id.
@@ -183,6 +187,16 @@ function collectReports() {
       else if (simIds.has(p.id)) propIdProblems.push(`${key}: duplicate sim prop id ${p.id} (${p.type})`);
       simIds.add(p.id);
     }
+    // #51: a pick at an objective's own position never returns a scene card. Two objectives that
+    // stand on one another (a few, the same on master) are counted apart and only reported.
+    sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
+    for (const obj of getInspectableMapObjects(sim, 0)) {
+      if (obj.kind === 'vignette') continue;
+      const picked = pickMapObjectAtScreen(sim, 0, 0, 0, null, 0, 0, { wx: obj.x, wz: obj.z });
+      const text = `${key}: pick at ${obj.kind} ${obj.id} returned ${picked ? picked.kind : 'nothing'}`;
+      if (!picked || picked.kind === 'vignette') pickProblems.push(text);
+      else if (picked.kind !== obj.kind) objectiveOverlaps.push(text);
+    }
   };
   for (const preset of PRESETS) {
     const { map, ms } = timedGenerate(preset.id);
@@ -196,7 +210,7 @@ function collectReports() {
     checkPropIds(sweepKey(cfg), map);
     wallMs.set(sweepKey(cfg), ms);
   }
-  collected = { presets, sweep, wallMs, propIdProblems };
+  collected = { presets, sweep, wallMs, propIdProblems, pickProblems, objectiveOverlaps };
   return collected;
 }
 
@@ -417,6 +431,124 @@ test('Phase 1 Map Audit: 200-seed procedural sweep enforces the infrastructure c
     all.map((s) => s.report)
   );
   console.info('[mapAudit] Phase 1 Procedural Sweep Summary:', JSON.stringify(summary));
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2a (#22, #47-#55): scene kit rows, enforced on all 21 presets and the 200 procedural seeds.
+// ---------------------------------------------------------------------------
+const SCENIC_SITES_RANGE = [40, 60];
+const SCENIC_KITS_RANGE = [10, 14];
+// A few small island maps run out of outskirts land a spur can serve before they reach the #55
+// minimum. The sweep allows at most this many such maps, each an island map and none below the
+// floors here; every other map, and every preset, meets both bounds.
+const SWEEP_SHORT_MAPS_MAX = 3;
+const SWEEP_SHORT_SITES_FLOOR = 25;
+const SWEEP_SHORT_KITS_FLOOR = 9;
+
+function meetsScenicMinimum(report) {
+  return report.scenicScenesCount >= SCENIC_SITES_RANGE[0] && report.scenicKitsCount >= SCENIC_KITS_RANGE[0];
+}
+
+function assertPhase2aRows(key, report, { lowerBounds = true } = {}) {
+  assert.ok(
+    report.scenicScenesCount <= SCENIC_SITES_RANGE[1] && report.scenicKitsCount <= SCENIC_KITS_RANGE[1],
+    `${key}: expected at most 60 scenic sites and 14 scenic kits (#55), got ${report.scenicScenesCount} and ${report.scenicKitsCount}`
+  );
+  if (lowerBounds) {
+    assert.ok(
+      meetsScenicMinimum(report),
+      `${key}: expected at least 40 scenic sites and 10 scenic kits (#55), got ${report.scenicScenesCount} and ${report.scenicKitsCount}`
+    );
+  }
+  assert.equal(report.zeroLengthLinks, 0, `${key}: expected no zero-length links, got ${report.zeroLengthLinks}`);
+  assert.equal(
+    report.sceneSitePropIdsMissing,
+    0,
+    `${key}: expected every scene site prop id to match a prop, got ${report.sceneSitePropIdsMissing} missing`
+  );
+  assert.equal(
+    report.sceneSiteRefsDangling,
+    0,
+    `${key}: expected every scene site place and link id to exist, got ${report.sceneSiteRefsDangling} dangling`
+  );
+  assert.equal(
+    report.scenePowerLinksWithFewerThanTwoPylons,
+    0,
+    `${key}: expected >= 2 pylons on every scene power link (#48), got ${report.scenePowerLinksWithFewerThanTwoPylons}`
+  );
+  assert.equal(
+    report.roadServedScenesMissingSpurCount,
+    0,
+    `${key}: expected every road-served scene to have a spur or host link (#48), got ${report.roadServedScenesMissingSpurCount}`
+  );
+  assert.equal(
+    report.spurLinksWithUnpavedPath,
+    0,
+    `${key}: expected every spur paved outside its pad (#48), got ${report.spurLinksWithUnpavedPath}`
+  );
+  assert.equal(
+    report.scenicPartsInsideKeepout,
+    0,
+    `${key}: expected no scenic kit part inside the base keep-out (#48), got ${report.scenicPartsInsideKeepout}`
+  );
+  const stateTotal = Object.values(report.scenesByState).reduce((a, b) => a + b, 0);
+  assert.equal(stateTotal, report.scenicScenesCount + report.ruleScenesCount, `${key}: every site has one state`);
+}
+
+function summarizePhase2a(label, reports) {
+  const range = (fn) => `${Math.min(...reports.map(fn))}..${Math.max(...reports.map(fn))}`;
+  const states = {};
+  for (const r of reports) for (const [k, v] of Object.entries(r.scenesByState)) states[k] = (states[k] || 0) + v;
+  return {
+    label,
+    scenicSites: range((r) => r.scenicScenesCount),
+    scenicKits: range((r) => r.scenicKitsCount),
+    objectiveSites: range((r) => r.ruleScenesCount),
+    outskirtsOutsideScene: range((r) => r.outskirtsStructuresOutsideScene),
+    emptyOutskirtsRatio: range((r) => r.emptyOutskirtsRatio),
+    sitesByState: states,
+  };
+}
+
+test('Phase 2a Map Audit: all 21 presets enforce the scene kit rows (#55)', () => {
+  const { presets: reports, pickProblems, objectiveOverlaps } = collectReports();
+  for (const report of reports) assertPhase2aRows(report.mapId, report);
+  assert.deepEqual(pickProblems.slice(0, 10), [], `${pickProblems.length} objective picks returned a scene card (#51)`);
+  console.info('[mapAudit] Objective picks that return another objective (not scene cards):', objectiveOverlaps.length);
+  console.info('[mapAudit] Phase 2a Presets Summary:', JSON.stringify(summarizePhase2a('presets-21', reports)));
+});
+
+test('Phase 2a Map Audit: 200-seed procedural sweep enforces the scene kit rows (#55)', () => {
+  const all = [...collectReports().sweep, ...collectExtraSweep()];
+  assert.equal(all.length, 200);
+  for (const { key, report } of all) assertPhase2aRows(key, report, { lowerBounds: false });
+  const cfgByKey = new Map(PROCEDURAL_SWEEP_200.map((cfg) => [sweepKey(cfg), cfg]));
+  const short = all.filter(({ report }) => !meetsScenicMinimum(report));
+  const shortText = short.map(
+    ({ key, report }) => `${key} (${report.scenicScenesCount} sites, ${report.scenicKitsCount} kits)`
+  );
+  assert.ok(short.length <= SWEEP_SHORT_MAPS_MAX, `too many maps under the #55 minimum: ${shortText.join(', ')}`);
+  for (const { key, report } of short) {
+    assert.equal(
+      cfgByKey.get(key)?.waterLevel,
+      'islands',
+      `${key}: only island maps may fall short of the #55 minimum`
+    );
+    assert.ok(
+      report.scenicScenesCount >= SWEEP_SHORT_SITES_FLOOR && report.scenicKitsCount >= SWEEP_SHORT_KITS_FLOOR,
+      `${key}: ${report.scenicScenesCount} sites and ${report.scenicKitsCount} kits is below the short-map floor`
+    );
+  }
+  if (short.length > 0) console.info('[mapAudit] Phase 2a maps under the #55 minimum:', shortText.join(', '));
+  console.info(
+    '[mapAudit] Phase 2a Procedural Sweep Summary:',
+    JSON.stringify(
+      summarizePhase2a(
+        'procedural-200',
+        all.map((s) => s.report)
+      )
+    )
+  );
 });
 
 // ---------------------------------------------------------------------------

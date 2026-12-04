@@ -1368,8 +1368,14 @@ test('Phase 2a Scene Kits: 12 Tier-1 vignette kits compose from registry with sp
       assert.ok(kit, `${mapId}: site kitId ${site.kitId} must exist in kit registry`);
       countByKit.set(site.kitId, (countByKit.get(site.kitId) || 0) + 1);
       if (site.access !== 'none') {
-        assert.ok(site.placeId !== null, `${mapId}: road-served scene ${site.id} must have a worldGraph Place`);
-        assert.ok(site.spurLinkId !== null, `${mapId}: road-served scene ${site.id} must have a spur Link`);
+        // A site off the road has a spur; a site on its road (portal, tunnel, interchange, toll) names its host link.
+        assert.ok(
+          site.spurLinkId !== null || site.hostLinkId !== null,
+          `${mapId}: road-served scene ${site.id} must have a spur Link or a host Link`
+        );
+        if (site.spurLinkId !== null) {
+          assert.ok(site.placeId !== null, `${mapId}: spur-served scene ${site.id} must have a worldGraph Place`);
+        }
       }
     }
     for (const kit of TIER1_VIGNETTE_KITS) {
@@ -1396,7 +1402,8 @@ test('Phase 2a Scene Kits: 12 Tier-1 vignette kits compose from registry with sp
 
 test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loose built props <40, and degrade unmet needs (#50)', async () => {
   const { DEFAULT_SCENE_KITS, TIER2_SCATTER_KITS } = await import('../src/game/map/sceneKits/index.js');
-  const { composeSceneKits } = await import('../src/game/map/sceneComposer.js');
+  const { composeSceneKits, planSceneSites, finalizeSceneSites, buildSceneProps } =
+    await import('../src/game/map/sceneComposer.js');
   const { createWorldGraph } = await import('../src/game/map/worldGraph.js');
   const { auditMap } = await import('../src/game/map/mapAudit.js');
 
@@ -1437,15 +1444,28 @@ test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loos
     assert.ok(tier2Placed.length >= 12, `${mapId}: expected >=12 Tier-2 scenes placed, got ${tier2Placed.length}`);
   }
 
-  // Unmet power/pipeline needs on Tier-2 kits fall back cleanly to 'abandoned' state
-  const preview = generateMap('rustbasin', resolveMapSeed('rustbasin'), { previewOnly: true });
-  preview.worldGraph = createWorldGraph();
+  // A kit that needs power or a pipeline is only sited within tap reach of one.
+  const bare = generateMap('rustbasin', resolveMapSeed('rustbasin'), { previewOnly: true });
+  bare.worldGraph = createWorldGraph();
+  bare.sceneSites = [];
   const waterWorks = TIER2_SCATTER_KITS.find((k) => k.id === 'water_works');
   assert.ok(waterWorks);
-  const res = composeSceneKits(preview, [{ ...waterWorks, access: 'none' }], { candidateStride: 2 });
-  assert.ok(res.sites.length >= 1, 'Expected water_works to compose even without power/pipeline utility nodes');
-  for (const site of res.sites) {
-    assert.equal(site.state, 'abandoned', `Expected unmet needs kit ${site.id} to degrade to 'abandoned'`);
+  const bareRes = composeSceneKits(bare, [{ ...waterWorks, access: 'none' }]);
+  assert.equal(bareRes.sites.length, 0, 'water_works must not be sited with no power or pipeline to tap');
+
+  // A site whose feed is lost after planning (the utility planner drops a tap it cannot dress) opens 'abandoned'.
+  const preview = generateMap('rustbasin', resolveMapSeed('rustbasin'), { previewOnly: true });
+  preview.sceneSites = [];
+  const plan = planSceneSites(preview, [{ ...waterWorks, access: 'none' }]);
+  assert.ok(plan.sites.length >= 1, 'Expected water_works to be sited beside the power and pipeline network');
+  preview.worldGraph.links = preview.worldGraph.links
+    .filter((l) => l.cls !== 'power' && l.cls !== 'pipeline')
+    .map((l, i) => ({ ...l, id: i }));
+  finalizeSceneSites(preview, plan);
+  buildSceneProps(preview, plan);
+  for (const ps of plan.sites) {
+    assert.equal(ps.site.state, 'abandoned', `Expected unfed kit ${ps.site.id} to open 'abandoned'`);
+    assert.deepEqual(ps.site.utilityLinkIds, [], `${ps.site.id}: an unfed site lists no utility links`);
   }
 });
 
@@ -2258,7 +2278,8 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
     );
   }
 
-  const { composeSceneKits, SCENE_BASE_KEEPOUT_RADIUS } = await import('../src/game/map/sceneComposer.js');
+  const { composeSceneKits, planSceneSites, finalizeSceneSites, buildSceneProps, SCENE_BASE_KEEPOUT_RADIUS } =
+    await import('../src/game/map/sceneComposer.js');
   const { auditMap } = await import('../src/game/map/mapAudit.js');
   const { createWorldGraph, addPlace } = await import('../src/game/map/worldGraph.js');
   const { computeMapFields } = await import('../src/game/map/fields.js');
@@ -2369,24 +2390,36 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
     assert.deepEqual(mapA.worldGraph, mapB.worldGraph, `${mapId}: worldGraph after scenes must be deterministic`);
 
     assert.ok(resA.sites.length >= 3, `${mapId}: expected >= 3 composed sites, got ${resA.sites.length}`);
-    assert.ok(resA.spursAdded >= 2, `${mapId}: expected >= 2 road spurs added, got ${resA.spursAdded}`);
+    const spursAdded = resA.sites.filter((s) => s.spurLinkId !== null).length;
+    assert.ok(spursAdded >= 2, `${mapId}: expected >= 2 road spurs added, got ${spursAdded}`);
 
     for (const site of resA.sites) {
-      // Base keepout check
-      for (const sp of mapA.spawns) {
+      // Base keepout check (objective kits stand at their objective)
+      for (const sp of site.rule ? [] : mapA.spawns) {
         assert.ok(
           Math.hypot(site.tx - sp.tx, site.tz - sp.tz) >= SCENE_BASE_KEEPOUT_RADIUS,
           `${mapId}: site ${site.id} violated base keepout radius`
         );
       }
-      // Road/track-served sites must join worldGraph as 'scene' Place + matching Link
-      if (site.access !== 'none') {
+      // Road/track-served scenic sites must join worldGraph as 'scene' Place + matching Link (objective kits add no place)
+      if (site.rule) {
+        assert.equal(site.placeId, null, `${mapId}: objective site ${site.id} adds no worldGraph Place`);
+        assert.equal(site.spurLinkId, null, `${mapId}: objective site ${site.id} adds no spur`);
+      } else if (site.access !== 'none') {
         assert.ok(site.placeId !== null, `${mapId}: road-served site ${site.id} must have a worldGraph Place`);
         const pl = mapA.worldGraph.places.find((p) => p.id === site.placeId);
         assert.ok(pl && pl.kind === 'scene', `${mapId}: site ${site.id} Place must have kind 'scene'`);
         assert.ok(site.spurLinkId !== null, `${mapId}: road-served site ${site.id} must have a spur Link`);
         const lnk = mapA.worldGraph.links.find((l) => l.id === site.spurLinkId);
-        assert.ok(lnk && lnk.cls === site.access, `${mapId}: spur Link must match access class ${site.access}`);
+        // A paved spur is a single-width arterial whichever road it joins; a track-served site gets a track.
+        const spurCls = site.access === 'track' ? 'track' : 'arterial';
+        assert.ok(lnk && lnk.cls === spurCls, `${mapId}: spur Link must be ${spurCls} for access ${site.access}`);
+        assert.ok(lnk.from !== lnk.to && lnk.path.length >= 2, `${mapId}: spur Link must join two places`);
+        const last = lnk.path[lnk.path.length - 1];
+        assert.ok(
+          Math.hypot(last[0] - pl.tx, last[1] - pl.tz) <= 4,
+          `${mapId}: spur Link must end within reach of its scene Place`
+        );
       }
       // OffLane blocking parts stay off lanes
       if (site.blocking === 'offLane') {
@@ -2425,17 +2458,15 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
     assert.equal(audit.allSpawnsConnectedByPavedLinks, true, `${mapId}: paved spawn connectivity must hold`);
   }
 
-  // 3. Unmet dependency ('pipeline') builds site in 'abandoned' state with lights/signs omitted
+  // 3. A need that loses its feed after planning leaves the site 'abandoned', with signs and lights omitted
   const unmetMap = generateMap('rustbasin', 1337, { previewOnly: true });
-  // Strip all pipeline links so no pipeline source exists
-  unmetMap.worldGraph.links = unmetMap.worldGraph.links.filter((l) => l.cls !== 'pipeline');
   unmetMap.sceneSites = [];
   unmetMap.props = [];
   unmetMap.ambientEmitters = [];
   const pipeNeedKit = {
     id: 'test_needs_pipe',
     name: 'Pump House',
-    zones: ['industrial_fringe', 'scrap_wastes', 'open_flats'],
+    zones: ['industrial_fringe', 'scrap_wastes', 'open_flats', 'energy_belt', 'border', 'waterfront', 'market_fringe'],
     tier: 'minor',
     site: {
       want: [['flat', 2]],
@@ -2455,9 +2486,15 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
     blocking: 'none',
     maxCount: 1,
   };
-  const unmetRes = composeSceneKits(unmetMap, [pipeNeedKit]);
-  assert.equal(unmetRes.sites.length, 1);
-  assert.equal(unmetRes.sites[0].state, 'abandoned', 'Unmet pipeline dependency must build site in abandoned state');
+  const unmetPlan = planSceneSites(unmetMap, [pipeNeedKit]);
+  assert.equal(unmetPlan.sites.length, 1, 'Expected the pipeline-fed kit to be sited beside a pipeline');
+  // Every pipeline is dropped after planning, as the utility planner drops a tap it cannot dress
+  unmetMap.worldGraph.links = unmetMap.worldGraph.links
+    .filter((l) => l.cls !== 'pipeline')
+    .map((l, i) => ({ ...l, id: i }));
+  finalizeSceneSites(unmetMap, unmetPlan);
+  buildSceneProps(unmetMap, unmetPlan);
+  assert.equal(unmetPlan.sites[0].site.state, 'abandoned', 'An unfed pipeline need must leave the site abandoned');
   assert.equal(
     unmetMap.props.some((p) => p.type === 'cantileverSignMast'),
     false,
@@ -2465,7 +2502,7 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
   );
   assert.equal(unmetMap.ambientEmitters.length, 0, 'Abandoned site must omit lights/emitters');
 
-  // 4. Fixed-order drop when a blocking site lengthens spawn-to-spawn path > 2%
+  // 4. A blocking kit never stands on a lane, so it cannot lengthen a spawn-to-spawn walk (no rollback needed)
   const sz = 64;
   const biomes = new Uint8Array(sz * sz).fill(BIOME.CLIFF);
   const walkGrid = new Uint8Array(sz * sz).fill(0);
@@ -2555,8 +2592,9 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
   };
   synthMap.fields = computeMapFields(synthMap);
   synthMap.zones = assignLandUseZones(synthMap, synthMap.fields);
-  // Clear lanes at (32, 32) synthetically so only Step 8 path-delta validation catches the choke blockage
-  synthMap.fields.lanes.fill(0);
+  assert.equal(synthMap.fields.lanes[32 * sz + 32], 1, 'The one-tile choke is on the spawn-to-spawn lane');
+  const synthPf = new Pathfinder(synthMap);
+  const synthBefore = synthPf.findPath(10, 32, 53, 32, { smooth: false }).length;
 
   const chokeKit = {
     id: 'test_choke_blocker',
@@ -2581,10 +2619,20 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
     maxCount: 1,
   };
 
-  const dropRes = composeSceneKits(synthMap, [chokeKit], { candidateStride: 1 });
-  assert.equal(dropRes.droppedForValidation, 1, 'Choke-blocking site lengthening path >2% must be dropped in Step 8');
-  assert.equal(dropRes.sites.length, 0, 'Dropped site must be removed from sceneSites');
-  assert.equal(synthMap.props.length, 0, 'Dropped site must roll back its props cleanly');
+  const chokeRes = composeSceneKits(synthMap, [chokeKit], { useAllKits: true });
+  for (const p of synthMap.props) {
+    const t = synthMap.worldToTile(p.x, p.z);
+    assert.equal(synthMap.fields.lanes[t.tz * sz + t.tx], 0, `Blocking scene part ${p.type} must stay off the lane`);
+  }
+  const synthAfterPf = new Pathfinder(synthMap);
+  synthAfterPf.updatePropObstacles(
+    synthMap.props.map((p) => {
+      const t = synthMap.worldToTile(p.x, p.z);
+      return { blocksPath: true, blockedTiles: [t.tz * sz + t.tx] };
+    })
+  );
+  const synthAfter = synthAfterPf.findPath(10, 32, 53, 32, { smooth: false }).length;
+  assert.equal(synthAfter, synthBefore, `Scenes must not lengthen the choke walk (${chokeRes.sites.length} sites)`);
 });
 
 test('Seeded placeNames grammar fills unique canonical names for every worldGraph Place and syncs sceneSites with zero src/ai imports (#53)', async () => {
@@ -2808,11 +2856,11 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
       assert.ok(Array.isArray(map.trackMarkers) && map.trackMarkers.length > 0, `${map.id}: expected trackMarkers`);
     }
     if (Array.isArray(map.trackMarkers) && map.trackMarkers.length > 0) {
+      // Every tile the simulation's blocking props cover (their whole footprint, not only the centre).
       const blockingPropTiles = new Set();
       for (const p of simCheck.map.props) {
-        if (!isBlockingProp(p)) continue;
-        const pt = simCheck.map.worldToTile(p.x, p.z);
-        blockingPropTiles.add(pt.tz * MAP_SIZE + pt.tx);
+        if (!p.blocksPath || p.state === 'destroyed' || !Array.isArray(p.blockedTiles)) continue;
+        for (const t of p.blockedTiles) blockingPropTiles.add(typeof t === 'number' ? t : t.tz * MAP_SIZE + t.tx);
       }
       for (const m of map.trackMarkers) {
         assert.ok(
