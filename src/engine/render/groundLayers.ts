@@ -7,12 +7,14 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
-import { hexToRgb } from '../../assets/palette.js';
+import { PALETTE, hexToRgb } from '../../assets/palette.js';
 import { HAZARD_FAMILY_HUES, SKYLINE_SIGN_PROP_TYPES } from '../../game/map/constants.js';
+import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../../game/map/mapThemes.js';
 import { getSceneKitById } from '../../game/map/sceneKits/index.js';
 import {
   isDeadPropColorStyle,
   resolvePropCityGlow,
+  type EnvUniforms,
   type PropInstanceLike,
   type RenderFogLike,
   type RenderMapLike,
@@ -1486,4 +1488,100 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
   stampHazardRing(map.geoVents, DECAL_HUE_ID.HEAT, DECAL_STAIN_OVERLAY.SCORCH, false, 6.2);
   stampHazardRing(extMap.cryoLeaks, DECAL_HUE_ID.CRYO, DECAL_STAIN_OVERLAY.NONE, true, 5.8);
   stampHazardRing(extMap.streetTransformers, DECAL_HUE_ID.EMP, DECAL_STAIN_OVERLAY.NONE, true, 5.4);
+}
+
+/**
+ * Resolve the base theme sky haze RGB in [0..1] from `map.mapTheme.sky.haze`,
+ * falling back cleanly by preset id, archetype theme, or dominant map biome.
+ */
+export function resolveBaseThemeHazeRgb(map: RenderMapLike | null | undefined): [number, number, number] {
+  const m = map as
+    | (RenderMapLike & {
+        id?: string;
+        theme?: string;
+        mapTheme?: { sky?: { haze?: string } };
+      })
+    | null
+    | undefined;
+
+  const explicitHex = m?.mapTheme?.sky?.haze;
+  if (typeof explicitHex === 'string' && explicitHex.trim().length > 0) {
+    return parseColorRgb(explicitHex, PALETTE.haze);
+  }
+
+  if (m?.id && PRESET_MAP_THEMES[m.id]?.sky?.haze) {
+    return parseColorRgb(PRESET_MAP_THEMES[m.id]!.sky.haze, PALETTE.haze);
+  }
+
+  const themeKey = typeof m?.theme === 'string' ? m.theme.toLowerCase() : '';
+  if (themeKey) {
+    if (ARCHETYPE_THEMES[themeKey]?.sky?.haze) {
+      return parseColorRgb(ARCHETYPE_THEMES[themeKey]!.sky.haze, PALETTE.haze);
+    }
+    if (themeKey.includes('marsh') || themeKey.includes('toxic') || themeKey.includes('acid')) {
+      return parseColorRgb(ARCHETYPE_THEMES.acid_marsh.sky.haze, PALETTE.haze);
+    }
+    if (themeKey.includes('city') || themeKey.includes('cyber') || themeKey.includes('metro')) {
+      return parseColorRgb(ARCHETYPE_THEMES.megacity.sky.haze, PALETTE.haze);
+    }
+    if (themeKey.includes('volcan') || themeKey.includes('caldera') || themeKey.includes('cinder')) {
+      return parseColorRgb(ARCHETYPE_THEMES.voltaic_caldera.sky.haze, PALETTE.haze);
+    }
+    if (themeKey.includes('waste') || themeKey.includes('desert') || themeKey.includes('rust')) {
+      return parseColorRgb(ARCHETYPE_THEMES.wasteland.sky.haze, PALETTE.haze);
+    }
+  }
+
+  // Biome-based fallback when neither mapTheme nor theme string is provided
+  const biomes = m?.biomes;
+  if (biomes && biomes.length > 0) {
+    let wetCount = 0;
+    let urbanCount = 0;
+    const stride = Math.max(1, Math.floor(biomes.length / 512));
+    let samples = 0;
+    for (let i = 0; i < biomes.length; i += stride) {
+      const b = biomes[i];
+      if (b === 3 || b === 4) wetCount++;
+      else if (b === 1 || b === 2) urbanCount++;
+      samples++;
+    }
+    if (samples > 0) {
+      if (wetCount / samples >= 0.16) {
+        return parseColorRgb(ARCHETYPE_THEMES.acid_marsh.sky.haze, PALETTE.haze);
+      }
+      if (urbanCount / samples >= 0.24) {
+        return parseColorRgb(ARCHETYPE_THEMES.megacity.sky.haze, PALETTE.haze);
+      }
+    }
+  }
+
+  return [PALETTE.haze[0], PALETTE.haze[1], PALETTE.haze[2]];
+}
+
+/**
+ * Compute final time-of-day and weather-modulated theme haze RGB into `out` (#88).
+ * Preserves per-theme hue separation across both day and night while keeping night haze dark.
+ */
+export function applyThemeHazeColor(
+  map: RenderMapLike | null | undefined,
+  sim: RenderSimulationLike | null | undefined,
+  envUniforms: Pick<EnvUniforms, 'night' | 'snow'>,
+  out: Float32Array | number[]
+): void {
+  const [tr, tg, tb] = resolveBaseThemeHazeRgb(map);
+  const dn = sim?.dayNight;
+  const t = dn && dn.enabled !== false ? (dn.timeOfDay ?? 0.28) : 0.28;
+  const elev = Math.cos((t - 0.35) * Math.PI * 2);
+  const nightSmooth = clamp(envUniforms.night ?? 0, 0, 1);
+  const twilight = clamp(1 - Math.abs(elev) / 0.42, 0, 1) * (1 - nightSmooth * 0.45);
+  const snowBoost = clamp(envUniforms.snow ?? 0, 0, 1) * 0.18 * (1 - nightSmooth * 0.7);
+
+  // Night deepens toward a theme-tinted nocturnal shade rather than collapsing all themes to one constant
+  const nightR = tr * 0.26 + 0.014;
+  const nightG = tg * 0.28 + 0.018;
+  const nightB = tb * 0.34 + 0.028;
+
+  out[0] = clamp(tr + (nightR - tr) * nightSmooth + twilight * 0.12 + snowBoost, 0, 1);
+  out[1] = clamp(tg + (nightG - tg) * nightSmooth + twilight * 0.04 + snowBoost, 0, 1);
+  out[2] = clamp(tb + (nightB - tb) * nightSmooth + twilight * 0.01 + snowBoost * 1.15, 0, 1);
 }

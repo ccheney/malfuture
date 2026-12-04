@@ -83,6 +83,7 @@ import { SignagePass } from './render/signagePass.js';
 import {
   DECAL_ATLAS_SIZE,
   GROUND_LAYER_SIZE,
+  applyThemeHazeColor,
   bakeGroundDecalMap,
   bakeGroundLightMap,
   createGroundLayersState,
@@ -1329,6 +1330,7 @@ export class ComicRenderer {
 
     camera.setAspect(this.width, this.height);
     this._updateEnvironmentLighting(sim);
+    applyThemeHazeColor(sim?.map || this.map, sim, this._envUniforms, this.hazeColor);
     this._updateCursorLight(uiState, dt);
 
     const camBounds = this._computeAmbientCullBounds(camera);
@@ -1406,7 +1408,7 @@ export class ComicRenderer {
     if (this.graphics.rayTracing && !this.perfRelief?.disableRtGi && this.rtgi) {
       this._drawRayTracePass(time, camera);
     }
-    this._drawCompositePass();
+    this._drawCompositePass(camera);
     this._drawUnitZoomOutlines(drawList, sim, camera, time);
 
     this._buildFxBatch(sim, camera, uiState, time, alpha);

@@ -499,7 +499,7 @@ void main() {
     waterCol = mix(waterCol, oliveInk, rippleLine * 0.50 * (1.0 - shoreFoam * 0.7));
     waterCol *= mix(0.84, 1.05, landShadow);
     waterCol = applyExploredTwilight(waterCol, fogMasks.y);
-    waterCol = applyAtmosphericHaze(waterCol, vViewPos);
+    waterCol = applyAtmosphericHaze(waterCol, vViewPos, vWorldPos.y);
     waterCol = mix(fogCloudCol, waterCol, fogMasks.x);
 
     float waterPulse = (0.84 + 0.16 * sin(uTime * 2.2 + noiseA.r * 6.283)) * (1.0 + acidSurge * 0.25);

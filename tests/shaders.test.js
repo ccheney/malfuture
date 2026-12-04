@@ -20,12 +20,15 @@ import {
   DECAL_STAIN_OVERLAY,
   GROUND_LAYER_COMBINED_BUDGET_BYTES,
   GROUND_LAYER_SIZE,
+  applyThemeHazeColor,
   bakeGroundDecalMap,
   bakeGroundLightMap,
   createGroundLayersState,
   getGroundLayerGpuMemoryBytes,
+  resolveBaseThemeHazeRgb,
   syncGroundLightFogAndDestruction,
 } from '../src/engine/render/groundLayers.js';
+import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../src/game/map/mapThemes.js';
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
@@ -399,4 +402,49 @@ test('Ground decal layer (#83): < 2 MB combined memory, markings, hazard hues, s
   assert.equal(acidCenter.decalId, DECAL_ID.ACID_STAIN);
   assert.equal(acidCenter.hueId, DECAL_HUE_ID.ACID);
   assert.equal(acidOuter.stainOverlay, DECAL_STAIN_OVERLAY.ACID);
+});
+
+test('Theme haze and sky look (#88): distinct haze RGB per theme at identical time of day + height/zoom fade', () => {
+  const wasteMap = { mapTheme: ARCHETYPE_THEMES.wasteland };
+  const cityMap = { mapTheme: ARCHETYPE_THEMES.megacity };
+  const marshMap = { mapTheme: ARCHETYPE_THEMES.acid_marsh };
+  const blackoutMap = { mapTheme: PRESET_MAP_THEMES.blackout ?? { sky: { haze: '#0e172e' } } };
+
+  const simDay = { dayNight: { enabled: true, timeOfDay: 0.28 } };
+  const simNight = { dayNight: { enabled: true, timeOfDay: 0.85 } };
+
+  const outWasteDay = new Float32Array(3);
+  const outCityDay = new Float32Array(3);
+  const outMarshDay = new Float32Array(3);
+  applyThemeHazeColor(wasteMap, simDay, { night: 0, snow: 0 }, outWasteDay);
+  applyThemeHazeColor(cityMap, simDay, { night: 0, snow: 0 }, outCityDay);
+  applyThemeHazeColor(marshMap, simDay, { night: 0, snow: 0 }, outMarshDay);
+
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  assert.ok(dist(outWasteDay, outCityDay) > 0.15, 'Wasteland vs Megacity day haze must differ measurably');
+  assert.ok(dist(outCityDay, outMarshDay) > 0.08, 'Megacity vs Acid Marsh day haze must differ measurably');
+  assert.ok(outWasteDay[0] > outWasteDay[2], 'Wasteland dust haze must be warm (R > B)');
+  assert.ok(outCityDay[2] > outCityDay[0], 'Megacity haze must be cool slate (B > R)');
+
+  const outWasteNight = new Float32Array(3);
+  const outCityNight = new Float32Array(3);
+  const outBlackoutNight = new Float32Array(3);
+  applyThemeHazeColor(wasteMap, simNight, { night: 1, snow: 0 }, outWasteNight);
+  applyThemeHazeColor(cityMap, simNight, { night: 1, snow: 0 }, outCityNight);
+  applyThemeHazeColor(blackoutMap, simNight, { night: 1, snow: 0 }, outBlackoutNight);
+  assert.ok(dist(outWasteNight, outCityNight) > 0.03, 'Different themes must stay distinct at identical night time');
+  assert.ok(outBlackoutNight[2] < 0.2, 'Night haze must remain dark enough not to wash out night scenes');
+
+  // Fallback by biome when mapTheme is absent
+  const marshBiomes = new Uint8Array(64).fill(3);
+  const urbanBiomes = new Uint8Array(64).fill(1);
+  const marshFallback = resolveBaseThemeHazeRgb({ biomes: marshBiomes });
+  const urbanFallback = resolveBaseThemeHazeRgb({ biomes: urbanBiomes });
+  assert.ok(dist(marshFallback, urbanFallback) > 0.08, 'Biome fallback haze must distinguish marsh vs urban');
+
+  // Shaders wire height/zoom/night fade and composite uHazeColor
+  assert.ok(shaderExports.TERRAIN_CEL_FS.includes('zoomFade'), 'terrainCel.frag must fade haze by camera zoom height');
+  assert.ok(shaderExports.TERRAIN_CEL_FS.includes('heightFade'), 'terrainCel.frag must fade haze by world height');
+  assert.ok(shaderExports.COMPOSITE_FS.includes('uHazeColor'), 'composite.frag must declare uHazeColor');
+  assert.ok(shaderExports.COMPOSITE_FS.includes('uCameraHeight'), 'composite.frag must declare uCameraHeight');
 });

@@ -156,7 +156,7 @@ export const postProcessMethods = {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
 
-  _drawCompositePass(this: RendererContext): void {
+  _drawCompositePass(this: RendererContext, camera?: CameraLike | null): void {
     const gl = this.gl;
     const prog = this.programs.composite;
     const gb = this.gbuffer;
@@ -196,6 +196,11 @@ export const postProcessMethods = {
 
     gl.uniform2f(u.uResolution, this.width, this.height);
     gl.uniform3fv(u.uInkColor, this.inkColor);
+    if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, this.hazeColor);
+    if (u.uCameraHeight) {
+      const camH = camera?.eye?.[1] ?? camera?.height ?? 48.0;
+      gl.uniform1f(u.uCameraHeight, Number.isFinite(camH) ? camH : 48.0);
+    }
     gl.uniform1f(u.uBloomStrength, this.graphics.bloom ? 0.92 : 0.0);
     if (u.uOutlineStrength) gl.uniform1f(u.uOutlineStrength, this.graphics.outlines ? 1.0 : 0.0);
     if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
