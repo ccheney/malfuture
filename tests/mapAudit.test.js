@@ -64,6 +64,25 @@ const PROCEDURAL_SWEEP = [
   { players: 6, theme: 'acid_marsh', resources: 'abundant', urbanDensity: 'standard', waterLevel: 'dry', seed: 4006 },
 ];
 
+// 24 curated configs plus 176 deterministic configs = 200 procedural seeds (including known edge-case seed 15588)
+const PROCEDURAL_EXTRA_PLAYERS = [2, 3, 4, 6];
+const PROCEDURAL_EXTRA_THEMES = ['megacity', 'wasteland', 'acid_marsh', 'voltaic_caldera'];
+const PROCEDURAL_EXTRA_RESOURCES = ['scarce', 'standard', 'rich', 'abundant'];
+const PROCEDURAL_EXTRA_DENSITY = ['sparse', 'standard', 'dense'];
+const PROCEDURAL_EXTRA_WATER = ['rivers', 'dry', 'islands'];
+
+const PROCEDURAL_SWEEP_200 = [
+  ...PROCEDURAL_SWEEP,
+  ...Array.from({ length: 176 }, (_, i) => ({
+    players: PROCEDURAL_EXTRA_PLAYERS[i % PROCEDURAL_EXTRA_PLAYERS.length],
+    theme: PROCEDURAL_EXTRA_THEMES[(i + Math.floor(i / 4)) % PROCEDURAL_EXTRA_THEMES.length],
+    resources: PROCEDURAL_EXTRA_RESOURCES[(i + Math.floor(i / 3)) % PROCEDURAL_EXTRA_RESOURCES.length],
+    urbanDensity: PROCEDURAL_EXTRA_DENSITY[(i + Math.floor(i / 5)) % PROCEDURAL_EXTRA_DENSITY.length],
+    waterLevel: i === 0 ? 'rivers' : PROCEDURAL_EXTRA_WATER[i % PROCEDURAL_EXTRA_WATER.length],
+    seed: i === 0 ? 15588 : 10000 + i * 79,
+  })),
+];
+
 // Wall-clock time is measured here, outside the generator, so generateMap stays clock-free and
 // deterministic. It is printed for the record and never committed or asserted.
 function timedGenerate(...args) {
@@ -89,11 +108,32 @@ function summarizeReports(label, reports) {
     maps: reports.length,
     allWalkableConnected: reports.filter((r) => r.walkableConnectedSpawns === r.spawnCount).length,
     allRoadJoined: reports.filter((r) => r.allBasesAndDistrictsJoinedByRoad).length,
+    allPavedSpawnConnected: reports.filter((r) => r.allSpawnsConnectedByPavedLinks).length,
     realBridgesTotal: sum((r) => r.realBridgesCount),
     mapsWithNoBridges: reports.filter((r) => r.realBridgesCount === 0).length,
     bridgeSidesReachingNoPlace: sum((r) => r.bridgeSidesReachingNoPlace),
+    bridgeSidesReachingNoPlaceViaCrossings: sum((r) => r.bridgeSidesReachingNoPlaceViaCrossings),
     bridgesShorterThan8Tiles: sum((r) => r.bridgesShorterThan8Tiles),
     standaloneBridgePropsTotal: sum((r) => r.standaloneBridgePropsCount),
+    bridgePropsNotOnLinkTotal: sum((r) => r.bridgePropsNotOnLink),
+    cloverleafsTotal: sum((r) => r.bridgePropsByType.highwayCloverleaf),
+    ruinedOverpassesTotal: sum((r) => r.bridgePropsByType.ruinedOverpass),
+    pipeBridgesTotal: sum((r) => r.bridgePropsByType.pipeBridge),
+    severedLinksTotal: sum((r) => r.severedLinksCount),
+    powerLinksTotal: sum((r) => r.powerLinksCount),
+    pipelineLinksTotal: sum((r) => r.pipelineLinksCount),
+    utilityLinksMissingPlaceTotal: sum((r) => r.utilityLinksMissingPlaceCount),
+    powerPylonsNotOnLinkTotal: sum((r) => r.powerPylonsNotOnLink),
+    linkEndsOutsidePlaceReachTotal: sum((r) => r.linkEndsOutsidePlaceReach),
+    linksSharingPathTotal: sum((r) => r.linksSharingPath),
+    selfLinksTotal: sum((r) => r.selfLinks),
+    pipelineCrossingsWithoutBridgeTotal: sum((r) => r.pipelineCrossingsWithoutBridge),
+    bridgesNamedByNoCrossingTotal: sum((r) => r.bridgesNamedByNoCrossing),
+    crossingsNamingForeignBridgeTotal: sum((r) => r.crossingsNamingForeignBridge),
+    bridgeCrossingsNamingNoBridgeTotal: sum((r) => r.bridgeCrossingsNamingNoBridge),
+    pipeBridgesWithoutPipeOnBothApproachesTotal: sum((r) => r.pipeBridgesWithoutPipeOnBothApproaches),
+    powerLinksWithFewerThanTwoPylonsTotal: sum((r) => r.powerLinksWithFewerThanTwoPylons),
+    crystalTilesOnAsphaltTotal: sum((r) => r.crystalTilesOnAsphalt),
     standaloneFrontierOutpostPropsTotal: sum((r) => r.standaloneFrontierOutpostPropsCount),
     avgOutskirtsInScene: +(sum((r) => r.outskirtsStructuresInScene) / n).toFixed(1),
     avgOutskirtsOutsideScene: +(sum((r) => r.outskirtsStructuresOutsideScene) / n).toFixed(1),
@@ -259,6 +299,127 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
 });
 
 // ---------------------------------------------------------------------------
+// Phase 1 (#46): world-graph and infrastructure rows, enforced on all 21 presets and 200 procedural
+// seeds. The 24 curated sweep maps are shared with the Phase 0 tests above; the other 176 seeds are
+// generated once here.
+// ---------------------------------------------------------------------------
+let extraSweep = null;
+function collectExtraSweep() {
+  if (extraSweep) return extraSweep;
+  extraSweep = PROCEDURAL_SWEEP_200.slice(PROCEDURAL_SWEEP.length).map((cfg) => ({
+    key: sweepKey(cfg),
+    report: auditMap(generateMap('procedural', cfg.seed, cfg)),
+  }));
+  return extraSweep;
+}
+
+function assertPhase1Rows(key, report) {
+  assert.equal(
+    report.walkableConnectedSpawns,
+    report.spawnCount,
+    `${key}: expected all ${report.spawnCount} spawns walkable-connected, got ${report.walkableConnectedSpawns}`
+  );
+  assert.equal(report.allBasesAndDistrictsJoinedByRoad, true, `${key}: expected all bases & districts joined by road`);
+  assert.equal(
+    report.allSpawnsConnectedByPavedLinks,
+    true,
+    `${key}: expected all ${report.spawnCount} spawns connected by intact paved links in worldGraph (got ${report.worldGraphPavedConnectedSpawns})`
+  );
+  assert.equal(
+    report.bridgePropsNotOnLink,
+    0,
+    `${key}: expected 0 bridge-shaped props off worldGraph links (#44), got ${report.bridgePropsNotOnLink}`
+  );
+  assert.ok(
+    report.severedLinksCount <= 1 && report.bridgePropsByType.ruinedOverpass <= 1,
+    `${key}: expected <= 1 severed-overpass scene (#44)`
+  );
+  assert.equal(report.severedLinksWithoutAlternateRoute, 0, `${key}: severed link must keep a second route (#44)`);
+  assert.ok(report.powerLinksCount >= 1, `${key}: expected >= 1 power link (#45)`);
+  assert.ok(report.pipelineLinksCount >= 1, `${key}: expected >= 1 pipeline link (#45)`);
+  assert.equal(report.utilityLinksMissingPlaceCount, 0, `${key}: every power/pipeline link needs a place at both ends`);
+  assert.equal(report.powerPylonsNotOnLink, 0, `${key}: every utilityPowerPylon must sit along a power link (#45)`);
+  assert.equal(report.hasAtLeastTwoEdgePortals, true, `${key}: expected >= 2 map-edge portals (#39/#46)`);
+  assert.ok(
+    report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
+    `${key}: expected 2-4 map-edge portals (#39), got ${report.edgePortalsCount}`
+  );
+  assert.equal(report.threePlusSettlementsNoLoop, false, `${key}: expected a loop with >= 3 settlements (#39/#46)`);
+  assert.equal(report.asphaltOnWaterNoStructure, 0, `${key}: expected 0 asphalt on water without structure (#40)`);
+  assert.equal(
+    report.bridgeSidesReachingNoPlaceViaCrossings,
+    0,
+    `${key}: expected 0 bridge sides reaching no place (#41), got ${report.bridgeSidesReachingNoPlaceViaCrossings}`
+  );
+  assert.equal(report.roadEndsNotAtPlace, 0, `${key}: expected 0 unexplained road ends (#42)`);
+  assert.equal(report.orphanAsphaltFragments, 0, `${key}: expected 0 orphan asphalt fragments (#42)`);
+  assert.equal(
+    report.linkEndsOutsidePlaceReach,
+    0,
+    `${key}: expected every link to end within reach of its places (#38/#41), got ${report.linkEndsOutsidePlaceReach}`
+  );
+  assert.equal(report.selfLinks, 0, `${key}: expected no self links, got ${report.selfLinks}`);
+  assert.equal(
+    report.linksSharingPath,
+    0,
+    `${key}: expected no two links to share a path, got ${report.linksSharingPath}`
+  );
+  assert.equal(
+    report.pipelineCrossingsWithoutBridge,
+    0,
+    `${key}: expected a pipeBridge at every pipeline crossing (#44/#45), got ${report.pipelineCrossingsWithoutBridge} bare`
+  );
+  assert.equal(
+    report.pipeBridgesWithoutPipeOnBothApproaches,
+    0,
+    `${key}: expected pipe on both approaches of every pipeBridge (#45), got ${report.pipeBridgesWithoutPipeOnBothApproaches}`
+  );
+  assert.equal(
+    report.powerLinksWithFewerThanTwoPylons,
+    0,
+    `${key}: expected >= 2 pylons on every power link (#45), got ${report.powerLinksWithFewerThanTwoPylons}`
+  );
+  assert.equal(
+    report.crystalTilesOnAsphalt,
+    0,
+    `${key}: expected no crystal tile on asphalt, got ${report.crystalTilesOnAsphalt}`
+  );
+  assert.equal(
+    report.bridgesNamedByNoCrossing,
+    0,
+    `${key}: expected every bridge and viaduct named by a worldGraph crossing (#41), got ${report.bridgesNamedByNoCrossing} unnamed`
+  );
+  assert.equal(
+    report.crossingsNamingForeignBridge,
+    0,
+    `${key}: expected every crossing's bridgeId to name a span it belongs to by its ends or deck (#41), got ${report.crossingsNamingForeignBridge}`
+  );
+  assert.equal(
+    report.bridgeCrossingsNamingNoBridge,
+    0,
+    `${key}: expected every bridge, causeway and viaduct crossing to name a span (#41), got ${report.bridgeCrossingsNamingNoBridge}`
+  );
+}
+
+test('Phase 1 Map Audit: all 21 presets enforce the infrastructure checks and paved worldGraph connectivity (#46)', () => {
+  const { presets: reports } = collectReports();
+  for (const report of reports) assertPhase1Rows(report.mapId, report);
+  console.info('[mapAudit] Phase 1 Presets Summary:', JSON.stringify(summarizeReports('presets-21', reports)));
+});
+
+test('Phase 1 Map Audit: 200-seed procedural sweep enforces the infrastructure checks and paved connectivity (#46)', () => {
+  assert.equal(PROCEDURAL_SWEEP_200.length, 200, 'Expected 200 procedural configs');
+  const all = [...collectReports().sweep, ...collectExtraSweep()];
+  assert.equal(all.length, 200);
+  for (const { key, report } of all) assertPhase1Rows(key, report);
+  const summary = summarizeReports(
+    'procedural-200',
+    all.map((s) => s.report)
+  );
+  console.info('[mapAudit] Phase 1 Procedural Sweep Summary:', JSON.stringify(summary));
+});
+
+// ---------------------------------------------------------------------------
 // Committed per-map baseline (#30): deterministic work counters and report-only audit rows.
 //
 // Regenerate after an intended generator change with:
@@ -268,12 +429,23 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
 // ---------------------------------------------------------------------------
 const BASELINE_PATH = path.resolve(process.cwd(), 'tests/fixtures/mapAuditBaseline.json');
 const WORK_COUNTER_CAP = 1.25;
-const WORK_COUNTERS = ['routerNodeExpansions', 'placementAttempts'];
+// routerNodeExpansions counts the inter-settlement road router only; the portal/connector, track and
+// utility searches added with the world graph (#46) are capped on their own counters.
+const WORK_COUNTERS = [
+  'routerNodeExpansions',
+  'networkNodeExpansions',
+  'trackNodeExpansions',
+  'utilityNodeExpansions',
+  'placementAttempts',
+];
 
 function baselineRow(report) {
   const gm = report.generationMetrics;
   return {
     routerNodeExpansions: gm.routerNodeExpansions,
+    networkNodeExpansions: gm.networkNodeExpansions,
+    trackNodeExpansions: gm.trackNodeExpansions,
+    utilityNodeExpansions: gm.utilityNodeExpansions,
     placementAttempts: gm.placementAttempts,
     propsPlaced: gm.propsPlaced,
     spawnCount: report.spawnCount,
@@ -333,11 +505,21 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
 });
 
 test('Map audit baseline: the cap check fails on a counter more than 25% over baseline', () => {
-  const base = { routerNodeExpansions: 1000, placementAttempts: 400 };
+  const base = {
+    routerNodeExpansions: 1000,
+    networkNodeExpansions: 800,
+    trackNodeExpansions: 600,
+    utilityNodeExpansions: 200,
+    placementAttempts: 400,
+  };
   const within = (row) => WORK_COUNTERS.every((c) => row[c] <= Math.floor(base[c] * WORK_COUNTER_CAP));
-  assert.equal(within({ routerNodeExpansions: 1250, placementAttempts: 500 }), true);
-  assert.equal(within({ routerNodeExpansions: 1251, placementAttempts: 400 }), false);
-  assert.equal(within({ routerNodeExpansions: 1000, placementAttempts: 501 }), false);
+  const ok = { ...base, routerNodeExpansions: 1250, placementAttempts: 500 };
+  assert.equal(within(ok), true);
+  assert.equal(within({ ...base, routerNodeExpansions: 1251 }), false);
+  assert.equal(within({ ...base, networkNodeExpansions: 1001 }), false);
+  assert.equal(within({ ...base, trackNodeExpansions: 751 }), false);
+  assert.equal(within({ ...base, utilityNodeExpansions: 251 }), false);
+  assert.equal(within({ ...base, placementAttempts: 501 }), false);
 });
 
 // ---------------------------------------------------------------------------

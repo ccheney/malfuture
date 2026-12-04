@@ -2,8 +2,18 @@
  * Shared constants, map presets metadata, urban prop catalogs, and pure noise/grid helpers.
  */
 
-import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
-import { MAPGEN_VERSION, type MapId } from '../types.js';
+import { MAP_SIZE, SeededRNG, clamp, lerp } from '../../engine/math.js';
+import {
+  MAPGEN_VERSION,
+  type Crossing,
+  type CrossingKind,
+  type Link,
+  type LinkClass,
+  type MapId,
+  type Place,
+  type PlaceKind,
+  type WorldGraph,
+} from '../types.js';
 import { EXPANSION_MAPS } from '../expansionConfig.js';
 import {
   WAVE2_MAPS,
@@ -13,7 +23,21 @@ import {
   WAVE2_HAZARD_CONFIG,
 } from '../wave2MapConfig.js';
 
-export { MAPGEN_VERSION, WAVE2_MAPS, WAVE2_MAP_CATALOG, WAVE2_MAP_BY_ID, WAVE2_HAZARD_CONFIG, EXPANSION_MAPS };
+export {
+  MAPGEN_VERSION,
+  WAVE2_MAPS,
+  WAVE2_MAP_CATALOG,
+  WAVE2_MAP_BY_ID,
+  WAVE2_HAZARD_CONFIG,
+  EXPANSION_MAPS,
+  type Crossing,
+  type CrossingKind,
+  type Link,
+  type LinkClass,
+  type Place,
+  type PlaceKind,
+  type WorldGraph,
+};
 
 export const LEGACY_GEN_SIZE = 144;
 export const DEFAULT_ROAD_GRID_LINES = [28, 58, 88, 118, 148, 174];
@@ -141,6 +165,7 @@ export interface UrbanDistrict {
 
 export interface MapBridge {
   id: string;
+  kind?: 'bridge' | 'causeway' | 'viaduct';
   tx: number;
   tz: number;
   x: number;
@@ -245,6 +270,7 @@ export type ExplicitCoordEntry = [number, number, ...Array<number | string>];
 export interface ExpansionHints {
   explicitBridges?: Array<[number, number, number, number, number?]>;
   autoBridges?: Array<[number, number, number, number, number?]>;
+  presetRoads?: Array<Array<[number, number]>>;
   explicitRelics?: ExplicitCoordEntry[];
   explicitVaults?: ExplicitCoordEntry[];
   explicitMaglev?: ExplicitCoordEntry[];
@@ -273,6 +299,7 @@ export interface LegacyMapRecipe {
   theme: string;
   preserveRoadElevation: boolean;
   roadGridLines: number[] | null;
+  presetRoads?: Array<Array<[number, number]>>;
   expansionHints: ExpansionHints;
 }
 
@@ -295,6 +322,7 @@ export interface LegacyMapContext {
   theme: string;
   preserveRoadElevation: boolean;
   roadGridLines: number[] | null;
+  presetRoads: Array<Array<[number, number]>>;
   expansionHints: ExpansionHints;
 }
 
@@ -322,9 +350,31 @@ export interface ProceduralConfigSummary {
 }
 
 export interface MapGenerationMetrics {
+  /** Coarse cells expanded routing inter-settlement roads (unchanged meaning since Phase 0). */
   routerNodeExpansions: number;
   placementAttempts: number;
   propsPlaced: number;
+  /** Coarse cells expanded routing portal roads and bridgehead connectors (Phase 1). */
+  networkNodeExpansions?: number;
+  /** Cells expanded routing power and pipeline links: coarse router cells plus fine cells of pipeline reroutes (Phase 1). */
+  utilityNodeExpansions?: number;
+  /** Fine cells expanded routing tracks to resource places (Phase 1). */
+  trackNodeExpansions?: number;
+}
+
+/** One planned utility prop: the prop stage places it at exactly this tile. */
+export interface UtilityPlanSite {
+  type: 'utilityPowerPylon' | 'pipelineSegmentRun' | 'pipelineJunctionValve' | 'pipeBridge';
+  tx: number;
+  tz: number;
+  yaw: number;
+}
+
+/** Utility dressing planned in the graph stage (#45). */
+export interface UtilityPlan {
+  sites: UtilityPlanSite[];
+  /** Per power link, the indices into `sites` of its pylons in path order; catenary spans join neighbours. */
+  powerRuns: number[][];
 }
 
 export interface MapDataFields {
@@ -366,6 +416,7 @@ export interface MapDataFields {
   maglevRoute?: WorldTilePoint[];
   waystations?: MapWaystationAnchor[];
   bridges?: MapBridge[];
+  viaducts?: MapBridge[];
   tunnels?: MapTunnel[];
   edgePortals?: MapEdgePortal[];
   garrisons?: MapGarrisonAnchor[];
@@ -379,6 +430,11 @@ export interface MapDataFields {
   ambientEmitters?: AmbientEmitterAnchor[];
   catenaryLinks?: CatenaryLink[];
   vignettes?: MapVignetteAnchor[];
+  /** Utility dressing sites chosen in the graph stage (`planUtilityDressing`), placed by the prop stage. */
+  utilityPlan?: UtilityPlan;
+  /** The severed-overpass site chosen in the road stage (`cutSeveredOverpass`), if any. */
+  severedOverpass?: { tx: number; tz: number; yaw: number; linkId: number };
+  worldGraph: WorldGraph;
   generationMetrics?: MapGenerationMetrics;
   _baseCornerR?: Float32Array;
   _baseCornerG?: Float32Array;
@@ -633,6 +689,8 @@ export const PROP_ID_STAGES: readonly string[] = Object.freeze([
   'maglev_rail',
   'frontier_hardware',
   'vignettes',
+  'network_bridges',
+  'network_utility',
   'highway_dressing',
   'expansion_frame',
   'frontier_outpost',
@@ -654,6 +712,16 @@ export function propStageKey24(stage: string): number {
   }
   // `>>> 0` keeps the fold unsigned; a signed fold gave negative ids for about half the stages.
   return (((h ^ (h >>> 16)) >>> 0) % 0xffffff) + 1;
+}
+
+/**
+ * A prop stage's own random stream, derived from the map seed and the stage name (#21), so a stage
+ * that places more or fewer props never shifts the draws of another stage.
+ */
+export function createStageRng(mapSeed: number, stage: string): SeededRNG {
+  return new SeededRNG(
+    (Math.imul(mapSeed >>> 0, 0x9e3779b1) ^ Math.imul(propStageKey24(stage), 0x85ebca6b)) >>> 0 || 1
+  );
 }
 
 /**
@@ -792,6 +860,44 @@ export function hasAdjacentBiome(biomes: Uint8Array, tx: number, tz: number, tar
   return false;
 }
 
+/**
+ * `hasAdjacentBiome` answered in O(1) from one summed-area table per queried biome, built on first
+ * use. Same results as `hasAdjacentBiome` while the tiles of the queried biomes do not change, so a
+ * caller that later repaints tiles must only query biomes the repaint neither writes nor overwrites.
+ */
+export function createBiomeAdjacency(
+  biomes: Uint8Array
+): (tx: number, tz: number, targetBiome: number, radius?: number) => boolean {
+  const W = MAP_SIZE + 1;
+  const tables = new Map<number, Int32Array>();
+  const tableFor = (biome: number): Int32Array => {
+    let t = tables.get(biome);
+    if (!t) {
+      t = new Int32Array(W * W);
+      for (let z = 0; z < MAP_SIZE; z++) {
+        let row = 0;
+        for (let x = 0; x < MAP_SIZE; x++) {
+          if (biomes[z * MAP_SIZE + x] === biome) row++;
+          t[(z + 1) * W + x + 1] = t[z * W + x + 1] + row;
+        }
+      }
+      tables.set(biome, t);
+    }
+    return t;
+  };
+  return (tx, tz, targetBiome, radius = 1) => {
+    const t = tableFor(targetBiome);
+    const x0 = Math.max(0, tx - radius);
+    const x1 = Math.min(MAP_SIZE - 1, tx + radius);
+    const z0 = Math.max(0, tz - radius);
+    const z1 = Math.min(MAP_SIZE - 1, tz + radius);
+    if (x0 > x1 || z0 > z1) return false;
+    let n = t[(z1 + 1) * W + x1 + 1] - t[z0 * W + x1 + 1] - t[(z1 + 1) * W + x0] + t[z0 * W + x0];
+    if (tx >= 0 && tx < MAP_SIZE && tz >= 0 && tz < MAP_SIZE && biomes[tz * MAP_SIZE + tx] === targetBiome) n--;
+    return n > 0;
+  };
+}
+
 export function minDistToSpawns(tx: number, tz: number, spawns: readonly TilePoint[]): number {
   let m = Infinity;
   for (let i = 0; i < spawns.length; i++) {
@@ -810,9 +916,11 @@ export function getSpawnZoneBounds(spawn: TilePoint): { minX: number; maxX: numb
 }
 
 export function isInsideSpawnBuildZone(tx: number, tz: number, spawns: readonly TilePoint[]): boolean {
+  // Same bounds as getSpawnZoneBounds, without allocating a bounds object per call (hot path).
   for (let i = 0; i < spawns.length; i++) {
-    const b = getSpawnZoneBounds(spawns[i]);
-    if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
+    const s = spawns[i];
+    if (tx < clamp(s.tx - 10, 2, MAP_SIZE - 3) || tx > clamp(s.tx + 10, 2, MAP_SIZE - 3)) continue;
+    if (tz >= clamp(s.tz - 10, 2, MAP_SIZE - 3) && tz <= clamp(s.tz + 10, 2, MAP_SIZE - 3)) return true;
   }
   return false;
 }

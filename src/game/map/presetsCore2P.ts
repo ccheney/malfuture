@@ -8,7 +8,21 @@ import { paintAsphaltPolyline } from './roadsAndUrban.js';
 import { paintCliffMesa, paintFordCrossing, paintSeepStream, paintWaterBay } from './terrainSculpting.js';
 
 export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
-  const { id, seed, GS, GC, heights, biomes, moisture, walkGrid, buildGrid, seepNodes, salvageNodes } = ctx;
+  const {
+    id,
+    seed,
+    GS,
+    GC,
+    heights,
+    biomes,
+    moisture,
+    walkGrid,
+    buildGrid,
+    seepNodes,
+    salvageNodes,
+    presetRoads,
+    expansionHints,
+  } = ctx;
 
   if (id === 'rustbasin') {
     ctx.theme = 'wasteland';
@@ -129,7 +143,9 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.08,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -142,7 +158,9 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.08,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -155,8 +173,15 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.08,
-      GS
+      GS,
+      false,
+      presetRoads
     );
+    expansionHints.explicitBridges = [
+      [37, 45, 51, 33, 1.5],
+      [63, 81, 81, 63, 1.5],
+      [92, 110, 106, 98, 1.5],
+    ];
     paintDisk(biomes, GC, GC, 2.3, BIOME.ASPHALT, GS);
     paintDisk(heights, GC, GC, 2.3, 0.08, GS);
     paintDisk(walkGrid, GC, GC, 2.3, 1, GS);
@@ -239,10 +264,21 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
         }
       }
       for (const ramp of p.ramps) {
-        paintAsphaltPolyline(ramp, 1.35, biomes, heights, walkGrid, buildGrid, (tProj) => lerp(2.0, 0.0, tProj), GS);
+        paintAsphaltPolyline(
+          ramp,
+          1.35,
+          biomes,
+          heights,
+          walkGrid,
+          buildGrid,
+          (tProj) => lerp(2.0, 0.0, tProj),
+          GS,
+          false,
+          presetRoads
+        );
       }
       for (const road of p.roads) {
-        paintAsphaltPolyline(road, 1.05, biomes, heights, walkGrid, buildGrid, 0.08, GS);
+        paintAsphaltPolyline(road, 1.05, biomes, heights, walkGrid, buildGrid, 0.08, GS, false, presetRoads);
       }
     }
 
@@ -266,7 +302,7 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       ],
     ];
     for (const spur of rustEdgeSpurs) {
-      paintAsphaltPolyline(spur, 1.05, biomes, heights, walkGrid, buildGrid, 0.08, GS);
+      paintAsphaltPolyline(spur, 1.05, biomes, heights, walkGrid, buildGrid, 0.08, GS, false, presetRoads);
     }
 
     // Flanking scenic terraced rock mesas & canyon ridges with open valley passes
@@ -457,8 +493,16 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       ],
     ];
     for (const road of bridges) {
-      paintAsphaltPolyline(road, 1.35, biomes, heights, walkGrid, buildGrid, 0.25, GS);
+      paintAsphaltPolyline(road, 1.35, biomes, heights, walkGrid, buildGrid, 0.25, GS, false, presetRoads);
     }
+    expansionHints.explicitBridges = [
+      [25, 45, 45, 25, 1.5],
+      [98, 118, 118, 98, 1.5],
+      [43, 81, 62, 62, 1.5],
+      [82, 102, 102, 82, 1.5],
+      [53, 91, 64, 80, 1.5],
+      [80, 64, 91, 53, 1.5],
+    ];
 
     ctx.baseHeight = 0.25;
 
@@ -557,7 +601,9 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.32,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -571,7 +617,9 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.32,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -585,7 +633,9 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.32,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -599,7 +649,9 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.32,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -613,7 +665,9 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.35,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -627,7 +681,9 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.35,
-      GS
+      GS,
+      false,
+      presetRoads
     );
 
     // Perimeter sector-edge arterial spurs
@@ -649,7 +705,7 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
         [GC, 141],
       ],
     ]) {
-      paintAsphaltPolyline(spur, 1.05, biomes, heights, walkGrid, buildGrid, 0.35, GS);
+      paintAsphaltPolyline(spur, 1.05, biomes, heights, walkGrid, buildGrid, 0.35, GS, false, presetRoads);
     }
 
     // Flanking navigable geothermal cooling lagoons & shallow fords

@@ -32,7 +32,7 @@ import {
   cleanAsphaltArtifacts,
   generateUrbanDistricts,
 } from './roadsAndUrban.js';
-import { routeInterCityHighways, paintDistrictStreetGrids, pruneDeadEndRoadStubs } from './highwayRouter.js';
+import { routeInterCityHighways, paintDistrictStreetGrids, connectBasePadsToRoads } from './highwayRouter.js';
 import {
   createMapObject,
   paintCliffMesa,
@@ -50,6 +50,8 @@ import {
 } from './terrainSculpting.js';
 import { scatterSectorPoints, seedCluster, populateScrapFields } from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
+import { finalizeRoadStage } from './roadStage.js';
+import { planUtilityDressing } from './utilityPlanning.js';
 import { populateRichProps } from './urbanProps.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
@@ -564,11 +566,35 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const spokeHalfW = waterLevel === 'dry' ? 1.25 : 1.45;
   let procGridLines = [];
   if (roadTopology === 'radial_hub') {
-    paintSpawnSpokesAndRing(spawns, spokeHalfW, biomes, heights, walkGrid, buildGrid, roadH, 2.4 * scale);
-    paintRingRoad(cx, cz, Math.round(rng.range(26, 36) * scale), 1.2, 28, biomes, heights, walkGrid, buildGrid, roadH);
+    paintSpawnSpokesAndRing(
+      spawns,
+      spokeHalfW,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      roadH,
+      2.4 * scale,
+      MAP_SIZE,
+      true
+    );
+    paintRingRoad(
+      cx,
+      cz,
+      Math.round(rng.range(26, 36) * scale),
+      1.2,
+      28,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      roadH,
+      MAP_SIZE,
+      true
+    );
     procGridLines = theme === 'megacity' ? [44, 148] : [];
   } else if (roadTopology === 'orthogonal_grid') {
-    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, roadH, 0);
+    paintSpawnSpokesAndRing(spawns, 1.15, biomes, heights, walkGrid, buildGrid, roadH, 0, MAP_SIZE, true);
     procGridLines = theme === 'megacity' ? [34, 68, 124, 158] : [40, 96, 152];
   } else if (roadTopology === 'twin_highways') {
     const hwOff = rng.range(18, 28) * scale;
@@ -589,7 +615,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         heights,
         walkGrid,
         buildGrid,
-        roadH
+        roadH,
+        MAP_SIZE,
+        true
       );
     }
     paintAsphaltPolyline(
@@ -602,7 +630,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
       heights,
       walkGrid,
       buildGrid,
-      roadH
+      roadH,
+      MAP_SIZE,
+      true
     );
     if (spawns[1])
       paintAsphaltPolyline(
@@ -615,12 +645,27 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         heights,
         walkGrid,
         buildGrid,
-        roadH
+        roadH,
+        MAP_SIZE,
+        true
       );
     procGridLines = theme === 'megacity' ? [56, 136] : [];
   } else {
     // beltway_loop
-    paintRingRoad(cx, cz, Math.round(rng.range(38, 48) * scale), 1.35, 32, biomes, heights, walkGrid, buildGrid, roadH);
+    paintRingRoad(
+      cx,
+      cz,
+      Math.round(rng.range(38, 48) * scale),
+      1.35,
+      32,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      roadH,
+      MAP_SIZE,
+      true
+    );
     for (const s of spawns) {
       const ang = Math.atan2(s.tz - cz, s.tx - cx);
       const joinX = Math.round(cx + Math.cos(ang) * 42 * scale);
@@ -635,7 +680,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         heights,
         walkGrid,
         buildGrid,
-        roadH
+        roadH,
+        MAP_SIZE,
+        true
       );
     }
     procGridLines = theme === 'megacity' ? [30, 96, 162] : [];
@@ -700,17 +747,22 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     densityMult
   );
 
+  // Stamp base pads before routing so temporary river/cliff noise inside spawn zones never rejects highway crossings
+  stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
+
   const highwayPlan = routeInterCityHighways({
     biomes,
     heights,
     walkGrid,
     buildGrid,
+    moisture,
     spawns,
     districts: urbanDistricts,
     seepNodes,
     salvageNodes,
     starterClusters,
     roadHeight: waterLevel === 'islands' ? 0.24 : 0.16,
+    seed: mixedSeed,
   });
 
   if (roadTopology === 'orthogonal_grid' || procGridLines.length > 0) {
@@ -741,9 +793,30 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     ensureCrystalPocketWalkable(node.tx, node.tz, 4.2 * scale, biomes, heights, walkGrid, buildGrid, spawns, 0.16);
   }
 
-  ensureMapConnectivity({ spawns, biomes, walkGrid, buildGrid, heights, size: MAP_SIZE });
+  ensureMapConnectivity({
+    spawns,
+    biomes,
+    walkGrid,
+    buildGrid,
+    heights,
+    moisture,
+    size: MAP_SIZE,
+    autoBridges: highwayPlan.autoBridges,
+    tunnels: highwayPlan.tunnels,
+  });
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
-  pruneDeadEndRoadStubs(biomes, walkGrid, MAP_SIZE);
+  connectBasePadsToRoads(
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    false,
+    MAP_SIZE,
+    starterClusters,
+    seepNodes,
+    salvageNodes
+  );
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -793,6 +866,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     urbanDistricts,
     tunnels: highwayPlan.tunnels,
     edgePortals: highwayPlan.edgePortals,
+    worldGraph: highwayPlan.worldGraph,
     spawns,
   });
 
@@ -805,6 +879,22 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
       }
     }
   }
+
+  // Road stage: bridges, viaducts, the one road cleanup pass, the severed overpass and resource tracks, before any
+  // crystal, anchor or prop is placed. Corner heights follow the final road terrain.
+  const trackCounter = { expansions: 0 };
+  finalizeRoadStage(map, {
+    trackCounter,
+    usedTiles: used,
+    hints: { autoBridges: highwayPlan.autoBridges },
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    preserveElevation: false,
+  });
+  map.cornerHeights.set(buildCornerHeights(heights));
+  map.baseCornerHeights.set(map.cornerHeights);
 
   const starterRad = clamp(2.8 * Math.sqrt(resSpec.crystalMult), 2.5, 3.2);
   const starterTiles = resources === 'scarce' ? 10 : resources === 'abundant' ? 14 : resources === 'rich' ? 13 : 12;
@@ -829,12 +919,14 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   }
 
   const procScrapCount = resources === 'abundant' || players >= 6 ? 6 : resources === 'rich' || players >= 3 ? 5 : 4;
-  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, procScrapCount);
+  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, procScrapCount, trackCounter);
 
   attachExpansionFeatures(map, rng, used, {
     midAngles,
     autoBridges: highwayPlan.autoBridges,
   });
+  // Utility dressing sites and the utility links that can be drawn, before any prop stage (#45).
+  const utilityPlanStats = planUtilityDressing(map, used);
 
   const propStats = previewOnly
     ? { placementAttempts: 0, propsPlaced: 0 }
@@ -846,6 +938,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
+    networkNodeExpansions: highwayPlan.networkNodeExpansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + utilityPlanStats.expansions,
+    trackNodeExpansions: trackCounter.expansions,
   };
 
   return map;

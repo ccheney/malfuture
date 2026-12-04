@@ -16,6 +16,8 @@ import {
   type ScrapFieldSpec,
   type GameMapLike,
 } from './constants.js';
+import { addTrackLink } from './trackRouter.js';
+import { addPlace, districtRadiusByPlaceId, findPlaceNear } from './worldGraph.js';
 
 export interface ScatterAvoidPoint extends TilePoint {
   r?: number;
@@ -390,7 +392,8 @@ export function populateScrapFields(
   salvageNodes: readonly SalvageNode[],
   usedSet: Set<number>,
   rng: SeededRNG,
-  contestedCount = 4
+  contestedCount = 4,
+  trackCounter: { expansions: number } = { expansions: 0 }
 ): ScrapFieldSpec[] {
   const { biomes, heights, walkGrid, buildGrid } = map;
   const scrapFields: ScrapFieldSpec[] = [];
@@ -561,5 +564,21 @@ export function populateScrapFields(
   }
 
   map.scrapFields = scrapFields;
+
+  // Each contested scrap yard becomes a resource place with a routed track from the road network
+  // (trackRouter: walkable land and existing fords only; it paints nothing).
+  const graph = map.worldGraph;
+  if (graph) {
+    const radii = districtRadiusByPlaceId(graph, map.urbanDistricts || []);
+    const terrain = { biomes, walkGrid, gridSize: MAP_SIZE };
+    for (let i = 0; i < scrapFields.length; i++) {
+      const sf = scrapFields[i];
+      if (sf.isStarter) continue;
+      if (findPlaceNear(graph, 'resource', sf.tx, sf.tz, 6)) continue;
+      const resPlace = addPlace(graph, 'resource', sf.tx, sf.tz, `Scrap Yard ${sf.id}`);
+      addTrackLink(graph, terrain, resPlace.id, radii, trackCounter);
+    }
+  }
+
   return scrapFields;
 }

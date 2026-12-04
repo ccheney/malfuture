@@ -22,6 +22,7 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
     buildGrid,
     seepNodes,
     salvageNodes,
+    presetRoads,
     expansionHints,
   } = ctx;
 
@@ -117,12 +118,14 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
         walkGrid,
         buildGrid,
         0.25,
-        GS
+        GS,
+        false,
+        presetRoads
       );
     }
-    paintRingRoad(GC, GC, 46, 1.05, 28, biomes, heights, walkGrid, buildGrid, 0.52, GS);
-    paintRingRoad(GC, GC, 24, 1.0, 20, biomes, heights, walkGrid, buildGrid, 0.25, GS);
-    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS);
+    paintRingRoad(GC, GC, 46, 1.05, 28, biomes, heights, walkGrid, buildGrid, 0.52, GS, true, presetRoads);
+    paintRingRoad(GC, GC, 24, 1.0, 20, biomes, heights, walkGrid, buildGrid, 0.25, GS, true, presetRoads);
+    paintSpawnSpokesAndRing(spawns, 1.1, biomes, heights, walkGrid, buildGrid, null, 0, GS, true, presetRoads);
 
     // Starfire Vitrix pockets (variant: 3) along the dreadnought spine + Voltaic outer fields
     seepNodes.push(
@@ -309,7 +312,9 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       null,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -322,9 +327,11 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       null,
-      GS
+      GS,
+      false,
+      presetRoads
     );
-    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, null, 2.6, GS);
+    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, null, 2.6, GS, false, presetRoads);
 
     seepNodes.push(
       { tx: 60, tz: 60, variant: 2 },
@@ -425,10 +432,10 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
 
     // 4 fortified mid-sea Vault Islands alternating piers to West & East shores (never creating a dry bypass)
     const islandSpecs = [
-      { cx: GC, cz: 36, shoreX: 54 },
-      { cx: GC, cz: 60, shoreX: 89 },
-      { cx: GC, cz: 84, shoreX: 54 },
-      { cx: GC, cz: 108, shoreX: 89 },
+      { cx: GC, cz: 36, shoreX: 54, coastX: 32 },
+      { cx: GC, cz: 60, shoreX: 89, coastX: 111 },
+      { cx: GC, cz: 84, shoreX: 54, coastX: 32 },
+      { cx: GC, cz: 108, shoreX: 89, coastX: 111 },
     ];
     for (const isl of islandSpecs) {
       paintDisk(biomes, isl.cx, isl.cz, 5.2, BIOME.DIRT, GS);
@@ -437,6 +444,7 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       paintDisk(buildGrid, isl.cx, isl.cz, 5.2, 0, GS);
       paintAsphaltPolyline(
         [
+          [isl.coastX, isl.cz],
           [isl.shoreX, isl.cz],
           [isl.cx, isl.cz],
         ],
@@ -446,7 +454,9 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
         walkGrid,
         buildGrid,
         0.3,
-        GS
+        GS,
+        false,
+        presetRoads
       );
     }
 
@@ -464,7 +474,9 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
         walkGrid,
         buildGrid,
         0.32,
-        GS
+        GS,
+        false,
+        presetRoads
       );
     }
     // West & East coastal supply highways linking all 5 bridgeheads and spawns
@@ -479,7 +491,9 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.32,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -492,7 +506,9 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.32,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     for (const s of spawns) {
       const targetX = s.tx < GC ? 32 : 111;
@@ -507,7 +523,9 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
         walkGrid,
         buildGrid,
         0.32,
-        GS
+        GS,
+        false,
+        presetRoads
       );
     }
 
@@ -529,7 +547,15 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       { tx: 48, tz: GC },
       { tx: 95, tz: GC }
     );
-    expansionHints.explicitBridges = bridgeRows.map((bz) => [56, bz - 0.5, 87, bz - 0.5, 1.6]);
+    expansionHints.explicitBridges = [
+      ...bridgeRows.map((bz): [number, number, number, number, number] => [56, bz - 0.5, 87, bz - 0.5, 1.6]),
+      ...islandSpecs.map((isl): [number, number, number, number, number] => {
+        const isWest = isl.shoreX < isl.cx;
+        const ax = isWest ? isl.shoreX : isl.cx + 5;
+        const bx = isWest ? isl.cx - 5 : isl.shoreX;
+        return [ax, isl.cz, bx, isl.cz, 1.5];
+      }),
+    ];
     expansionHints.explicitVaults = islandSpecs.map((isl) => [isl.cx, isl.cz]);
     return true;
   }
@@ -589,18 +615,51 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       const foot = [Math.round(GC + ux * 45), Math.round(GC + uz * 45)];
       const mid = [Math.round(GC + ux * 31), Math.round(GC + uz * 31)];
       const top = [Math.round(GC + ux * 16), Math.round(GC + uz * 16)];
-      paintAsphaltPolyline([foot, mid], 1.45, biomes, heights, walkGrid, buildGrid, (t) => lerp(0.45, 1.25, t), GS);
-      paintAsphaltPolyline([mid, top], 1.45, biomes, heights, walkGrid, buildGrid, (t) => lerp(1.25, 2.05, t), GS);
+      paintAsphaltPolyline(
+        [foot, mid],
+        1.45,
+        biomes,
+        heights,
+        walkGrid,
+        buildGrid,
+        (t) => lerp(0.45, 1.25, t),
+        GS,
+        false,
+        presetRoads
+      );
+      paintAsphaltPolyline(
+        [mid, top],
+        1.45,
+        biomes,
+        heights,
+        walkGrid,
+        buildGrid,
+        (t) => lerp(1.25, 2.05, t),
+        GS,
+        false,
+        presetRoads
+      );
     }
-    paintRingRoad(GC, GC, 30, 1.05, 24, biomes, heights, walkGrid, buildGrid, 1.25, GS);
-    paintRingRoad(GC, GC, 15, 1.0, 18, biomes, heights, walkGrid, buildGrid, 2.05, GS);
-    paintRingRoad(GC, GC, 50, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.45, GS);
+    paintRingRoad(GC, GC, 30, 1.05, 24, biomes, heights, walkGrid, buildGrid, 1.25, GS, false, presetRoads);
+    paintRingRoad(GC, GC, 15, 1.0, 18, biomes, heights, walkGrid, buildGrid, 2.05, GS, false, presetRoads);
+    paintRingRoad(GC, GC, 50, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.45, GS, false, presetRoads);
     for (const s of spawns) {
       const dx = GC - s.tx;
       const dz = GC - s.tz;
       const len = Math.hypot(dx, dz) || 1;
       const rim = [Math.round(GC - (dx / len) * 48), Math.round(GC - (dz / len) * 48)];
-      paintAsphaltPolyline([[s.tx, s.tz], rim], 1.1, biomes, heights, walkGrid, buildGrid, 0.45, GS);
+      paintAsphaltPolyline(
+        [[s.tx, s.tz], rim],
+        1.1,
+        biomes,
+        heights,
+        walkGrid,
+        buildGrid,
+        0.45,
+        GS,
+        false,
+        presetRoads
+      );
     }
 
     // 3 prominent elevated concrete pads for the 3 central Sacred Resonators
@@ -735,7 +794,9 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.14,
-      GS
+      GS,
+      false,
+      presetRoads
     );
     paintAsphaltPolyline(
       [
@@ -748,9 +809,11 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       walkGrid,
       buildGrid,
       0.14,
-      GS
+      GS,
+      false,
+      presetRoads
     );
-    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.8, GS);
+    paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.8, GS, false, presetRoads);
 
     seepNodes.push(
       { tx: 56, tz: 56, variant: 2 },

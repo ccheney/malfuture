@@ -46,7 +46,22 @@ import {
 } from './map/constants.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
-import { routeInterCityHighways, paintDistrictStreetGrids, pruneDeadEndRoadStubs } from './map/highwayRouter.js';
+import { routeInterCityHighways, paintDistrictStreetGrids, connectBasePadsToRoads } from './map/highwayRouter.js';
+import {
+  areBasesConnectedByPavedLinks,
+  countPavedConnectedBases,
+  createWorldGraph,
+  findRoadLinksAtTile,
+  queryWhereRoadGoes,
+  type Crossing,
+  type CrossingKind,
+  type Link,
+  type LinkClass,
+  type Place,
+  type PlaceKind,
+  type RoadRouteInfo,
+  type WorldGraph,
+} from './map/worldGraph.js';
 import {
   createMapObject,
   ensureCrystalPocketWalkable,
@@ -57,6 +72,8 @@ import {
 } from './map/terrainSculpting.js';
 import { spreadSalvageNodes, seedCluster, populateScrapFields } from './map/resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './map/expansionFeatures.js';
+import { finalizeRoadStage } from './map/roadStage.js';
+import { planUtilityDressing } from './map/utilityPlanning.js';
 import { populateRichProps } from './map/urbanProps.js';
 import { runLegacyMapRecipe } from './map/legacyMaps.js';
 import { generateProceduralMap } from './map/procedural.js';
@@ -70,6 +87,14 @@ export type {
   SalvageNode,
   CrystalTile,
   MapProp,
+  WorldGraph,
+  Place,
+  Link,
+  Crossing,
+  PlaceKind,
+  LinkClass,
+  CrossingKind,
+  RoadRouteInfo,
 };
 
 export {
@@ -87,6 +112,11 @@ export {
   generateProceduralMap,
   buildTerrainMesh,
   deformTerrainVertices,
+  createWorldGraph,
+  findRoadLinksAtTile,
+  queryWhereRoadGoes,
+  countPavedConnectedBases,
+  areBasesConnectedByPavedLinks,
 };
 
 export function generateMap(
@@ -149,6 +179,10 @@ export function generateMap(
   const scaleCoord = (v: number, pad = 2): number => clamp(Math.round(v * SCALE), pad, MAP_SIZE - pad - 1);
   const scalePairList = (list?: ExplicitCoordEntry[]): ExplicitCoordEntry[] | undefined =>
     Array.isArray(list) ? list.map(([x, z, ...rest]) => [scaleCoord(x, 4), scaleCoord(z, 4), ...rest]) : undefined;
+  const scalePolylineList = (list?: Array<Array<[number, number]>>): Array<Array<[number, number]>> | undefined =>
+    Array.isArray(list)
+      ? list.map((poly) => poly.map(([x, z]): [number, number] => [scaleCoord(x, 2), scaleCoord(z, 2)]))
+      : undefined;
 
   const spawns: SpawnPoint[] = recipe.spawns.map((s) => ({ ...s, tx: scaleCoord(s.tx, 12), tz: scaleCoord(s.tz, 12) }));
   const seepNodes: SeepNode[] = recipe.seepNodes.map((n) => ({
@@ -179,6 +213,10 @@ export function generateMap(
       bz * SCALE,
       (hw ?? 1.6) * SCALE,
     ]);
+  }
+  const scaledPresetRoads = scalePolylineList(recipe.presetRoads);
+  if (scaledPresetRoads) {
+    expansionHints.presetRoads = scaledPresetRoads;
   }
   const coordHintKeys = [
     'explicitRelics',
@@ -234,12 +272,17 @@ export function generateMap(
     heights,
     walkGrid,
     buildGrid,
+    moisture,
     spawns,
     districts: urbanDistricts,
     seepNodes,
     salvageNodes,
     starterClusters,
     roadHeight: preserveRoadElevation ? null : 0.12,
+    seed,
+    explicitBridges: expansionHints.explicitBridges,
+    presetRoads: expansionHints.presetRoads,
+    explicitVaults: expansionHints.explicitVaults,
   });
   if (highwayPlan.autoBridges.length > 0) {
     expansionHints.autoBridges = highwayPlan.autoBridges;
@@ -285,9 +328,33 @@ export function generateMap(
     }
   }
 
-  ensureMapConnectivity({ spawns, biomes, walkGrid, buildGrid, heights, size: MAP_SIZE });
+  ensureMapConnectivity({
+    spawns,
+    biomes,
+    walkGrid,
+    buildGrid,
+    heights,
+    moisture,
+    size: MAP_SIZE,
+    autoBridges: highwayPlan.autoBridges,
+    tunnels: highwayPlan.tunnels,
+  });
+  if (highwayPlan.autoBridges.length > 0) {
+    expansionHints.autoBridges = highwayPlan.autoBridges;
+  }
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
-  pruneDeadEndRoadStubs(biomes, walkGrid, MAP_SIZE);
+  connectBasePadsToRoads(
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    preserveRoadElevation,
+    MAP_SIZE,
+    starterClusters,
+    seepNodes,
+    salvageNodes
+  );
   const edgePortals = highwayPlan.edgePortals;
 
   const cornerHeights = buildCornerHeights(heights);
@@ -326,6 +393,7 @@ export function generateMap(
     urbanDistricts,
     tunnels: highwayPlan.tunnels,
     edgePortals,
+    worldGraph: highwayPlan.worldGraph,
     spawns,
   });
 
@@ -338,6 +406,22 @@ export function generateMap(
       }
     }
   }
+
+  // Road stage: bridges, viaducts, the one road cleanup pass, the severed overpass and resource tracks, before any
+  // crystal, anchor or prop is placed. Corner heights follow the final road terrain.
+  const trackCounter = { expansions: 0 };
+  finalizeRoadStage(map, {
+    trackCounter,
+    usedTiles: used,
+    hints: expansionHints,
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    preserveElevation: preserveRoadElevation,
+  });
+  map.cornerHeights.set(buildCornerHeights(heights));
+  map.baseCornerHeights.set(map.cornerHeights);
 
   for (const c of starterClusters) {
     seedCluster(initialCrystals, used, map, c.tx, c.tz, 2.8, 1, 82, rng, { targetTiles: 12 });
@@ -356,15 +440,30 @@ export function generateMap(
   }
 
   const contestedScrapCount = spawns.length >= 6 ? 6 : spawns.length >= 3 ? 5 : 4;
-  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, contestedScrapCount);
+  populateScrapFields(
+    map,
+    spawns,
+    starterClusters,
+    seepNodes,
+    salvageNodes,
+    used,
+    rng,
+    contestedScrapCount,
+    trackCounter
+  );
 
   attachExpansionFeatures(map, rng, used, expansionHints);
+  // Utility dressing sites and the utility links that can be drawn, before any prop stage (#45).
+  const utilityPlanStats = planUtilityDressing(map, used);
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
   map.generationMetrics = {
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
+    networkNodeExpansions: highwayPlan.networkNodeExpansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + utilityPlanStats.expansions,
+    trackNodeExpansions: trackCounter.expansions,
   };
 
   return map;

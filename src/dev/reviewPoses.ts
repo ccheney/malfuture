@@ -21,7 +21,7 @@ export const PRESET_MAP_IDS: readonly string[] = Object.freeze(
   MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id)
 );
 
-export type ReviewPoseKind = 'night_overview' | 'spawn' | 'outskirts';
+export type ReviewPoseKind = 'night_overview' | 'spawn' | 'outskirts' | 'structure';
 
 export interface ReviewPose {
   id: string;
@@ -41,7 +41,9 @@ export interface ReviewPoseMapInput {
   worldSize?: number;
   spawns?: ReadonlyArray<{ tx: number; tz: number }>;
   bridges?: ReadonlyArray<{ x?: number; z?: number; tx?: number; tz?: number }>;
-  tunnels?: ReadonlyArray<{ x?: number; z?: number; cx: number; cz: number }>;
+  tunnels?: ReadonlyArray<{ x?: number; z?: number; cx: number; cz: number; ax?: number; az?: number }>;
+  props?: ReadonlyArray<{ type: string; x: number; z: number }>;
+  severedOverpass?: { tx: number; tz: number } | null;
   urbanDistricts?: ReadonlyArray<{ cx: number; cz: number; label?: string }>;
   salvageNodes?: ReadonlyArray<{ tx: number; tz: number }>;
   seepNodes?: ReadonlyArray<{ tx: number; tz: number }>;
@@ -92,6 +94,9 @@ export function getSpawnYardCenter(
  *   1. Full zoom-out at night (`night_overview`)
  *   2. Default start view for each spawn (`spawn_0` .. `spawn_{N-1}`)
  *   3. 3 outskirts close-ups (`outskirts_0` .. `outskirts_2`)
+ *   4. One close-up per world-graph structure the map has, so each is reviewed on a fixed frame:
+ *      `structure_tunnel_portal` (the first tunnel's entry end), `structure_pipe_bridge` (the first
+ *      `pipeBridge` prop) and `structure_severed_overpass` (the severed-overpass site).
  */
 export function computeReviewPoses(map: ReviewPoseMapInput, options: ComputeReviewPosesOptions = {}): ReviewPose[] {
   const mapSize: number =
@@ -245,6 +250,49 @@ export function computeReviewPoses(map: ReviewPoseMapInput, options: ComputeRevi
       label: `Outskirts close-up (${c.tag})`,
       x: c.x,
       z: c.z,
+      height: REVIEW_OUTSKIRTS_HEIGHT,
+      yawDeg,
+      timeOfDay,
+    });
+  }
+
+  // 4. Structure close-ups, in a fixed order, only for structures the map has.
+  const structures: Array<{ id: string; label: string; x: number; z: number }> = [];
+  const tunnel = tunnels[0];
+  if (tunnel) {
+    const tx = typeof tunnel.ax === 'number' ? tunnel.ax : tunnel.cx;
+    const tz = typeof tunnel.az === 'number' ? tunnel.az : tunnel.cz;
+    structures.push({
+      id: 'structure_tunnel_portal',
+      label: 'Tunnel portal',
+      x: (tx + 0.5) * tileSize,
+      z: (tz + 0.5) * tileSize,
+    });
+  }
+  // Prefer a pipe bridge the camera can centre on (inside the clamp margin); else the first one.
+  const pipeBridges = Array.isArray(map.props) ? map.props.filter((pr) => pr.type === 'pipeBridge') : [];
+  const pipeBridge =
+    pipeBridges.find(
+      (pr) => pr.x >= margin && pr.x <= worldSize - margin && pr.z >= margin && pr.z <= worldSize - margin
+    ) ?? pipeBridges[0];
+  if (pipeBridge) {
+    structures.push({ id: 'structure_pipe_bridge', label: 'Pipe bridge', x: pipeBridge.x, z: pipeBridge.z });
+  }
+  const severed = map.severedOverpass;
+  if (severed) {
+    structures.push({
+      id: 'structure_severed_overpass',
+      label: 'Severed overpass',
+      x: (severed.tx + 0.5) * tileSize,
+      z: (severed.tz + 0.5) * tileSize,
+    });
+  }
+  for (const st of structures) {
+    poses.push({
+      id: st.id,
+      kind: 'structure',
+      label: `Structure close-up (${st.label})`,
+      ...clampPoint(st.x, st.z),
       height: REVIEW_OUTSKIRTS_HEIGHT,
       yawDeg,
       timeOfDay,

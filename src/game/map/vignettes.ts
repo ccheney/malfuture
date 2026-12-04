@@ -37,6 +37,7 @@ export interface VignettePlacementContext {
   propTileMap: Uint8Array;
   crystalBuildingClearance: Uint8Array;
   districtTileIndex: Int16Array;
+  reservedClearSet?: Set<number>;
   maxPropCap: number;
   stats?: { placementAttempts: number };
   farEnough: (type: string | null, tx: number, tz: number, minDist: number) => boolean;
@@ -85,6 +86,11 @@ export function pushAmbientEmitter(
   ambientEmitters.push(color ? { x, z, kind, intensity, color } : { x, z, kind, intensity });
 }
 
+/** Most catenary spans a map holds; the renderer sizes its catenary vertex budget from this. */
+export const CATENARY_LINK_CAP = 512;
+/** Most non-power (pipe) catenary spans a map holds, within `CATENARY_LINK_CAP`. */
+export const CATENARY_PIPE_CAP = 96;
+
 export function pushCatenaryLink(
   map: GameMapLike,
   p0: { x: number; y: number; z: number },
@@ -93,7 +99,14 @@ export function pushCatenaryLink(
   kind: 'power' | 'pipe' = 'power'
 ): void {
   const { catenaryLinks } = ensureVignetteArrays(map);
-  if (catenaryLinks.length >= 96) return;
+  if (kind !== 'power') {
+    let pipeCount = 0;
+    for (let i = 0; i < catenaryLinks.length; i++) {
+      if (catenaryLinks[i].kind !== 'power') pipeCount++;
+    }
+    if (pipeCount >= CATENARY_PIPE_CAP) return;
+  }
+  if (catenaryLinks.length >= CATENARY_LINK_CAP) return;
   catenaryLinks.push({
     x0: p0.x,
     y0: p0.y,
@@ -166,11 +179,12 @@ export function canPlaceOnSurface(
   options: { minSpawnDist?: number; allowNearDistrict?: boolean; allowNearBridge?: boolean } = {}
 ): boolean {
   if (ctx.stats) ctx.stats.placementAttempts++;
-  const { map, occupied, usedCrystals, crystalBuildingClearance } = ctx;
+  const { map, occupied, usedCrystals, crystalBuildingClearance, reservedClearSet } = ctx;
   if (map.props.length >= ctx.maxPropCap) return false;
   if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
   const idx = tz * MAP_SIZE + tx;
   if (occupied.has(idx) || usedCrystals.has(idx)) return false;
+  if (reservedClearSet && reservedClearSet.has(idx)) return false;
   if (isInsideSpawnBuildZone(tx, tz, map.spawns)) return false;
   const minSpawn = options.minSpawnDist ?? 15.0;
   if (minDistToSpawns(tx, tz, map.spawns) < minSpawn) return false;
@@ -338,6 +352,10 @@ export function populateFrontierVignettes(ctx: VignettePlacementContext): void {
   ensureVignetteArrays(map);
 
   const usedCenters: Array<{ tx: number; tz: number }> = [];
+  for (const existingV of map.vignettes || []) {
+    const t = map.worldToTile(existingV.cx, existingV.cz);
+    usedCenters.push({ tx: t.tx, tz: t.tz });
+  }
   const farFromVignettes = (tx: number, tz: number, minD = 18): boolean => {
     for (let i = 0; i < usedCenters.length; i++) {
       if (Math.hypot(tx - usedCenters[i].tx, tz - usedCenters[i].tz) < minD) return false;
@@ -917,54 +935,7 @@ export function populateFrontierVignettes(ctx: VignettePlacementContext): void {
     }
   }
 
-  // --------------------------------------------------------------------------
-  // 7. High-Voltage Corridor (chained utilityPowerPylon runs with CatenaryLink)
-  // --------------------------------------------------------------------------
-  const buildPowerCorridor = (startTx: number, startTz: number, dx: number, dz: number, steps: number): void => {
-    const placedPylons: MapProp[] = [];
-    const yaw = Math.atan2(dx, dz);
-    for (let s = 0; s < steps; s++) {
-      const targetTx = clamp(Math.round(startTx + dx * s * 8), 8, MAP_SIZE - 9);
-      const targetTz = clamp(Math.round(startTz + dz * s * 8), 8, MAP_SIZE - 9);
-      let pylon: MapProp | null = null;
-      for (let r = 0; r <= 3 && !pylon; r++) {
-        for (let oz = -r; oz <= r && !pylon; oz++) {
-          for (let ox = -r; ox <= r && !pylon; ox++) {
-            const ptx = targetTx + ox;
-            const ptz = targetTz + oz;
-            if (districtTileIndex[ptz * MAP_SIZE + ptx] >= 0) continue;
-            pylon = tryPlaceVignetteProp(ctx, 'utilityPowerPylon', ptx, ptz, 'land', 0.98, 1.12, yaw, {
-              minSpawnDist: 17,
-              minPeerDist: 10,
-            });
-          }
-        }
-      }
-      if (pylon) {
-        if (placedPylons.length > 0) {
-          const prev = placedPylons[placedPylons.length - 1];
-          const span = Math.hypot(pylon.x - prev.x, pylon.z - prev.z);
-          if (span >= 8 && span <= 28) {
-            pushCatenaryLink(
-              map,
-              { x: prev.x, y: prev.y + 4.1 * prev.scale, z: prev.z },
-              { x: pylon.x, y: pylon.y + 4.1 * pylon.scale, z: pylon.z },
-              clamp(span * 0.08, 0.7, 1.6),
-              'power'
-            );
-          }
-        }
-        placedPylons.push(pylon);
-      }
-    }
-    if (placedPylons.length >= 2) {
-      const mid = placedPylons[Math.floor(placedPylons.length / 2)];
-      const t = map.worldToTile(mid.x, mid.z);
-      claimCenter('high_voltage_corridor', 'High-Voltage Transmission Line', t.tx, t.tz, yaw);
-    }
-  };
-  buildPowerCorridor(28, 30, 1, 0.28, 7);
-  buildPowerCorridor(162, 160, -1, -0.28, 7);
+  // 7. High-Voltage Transmission Corridors are now routed as worldGraph 'power' links (#45) in networkDressing.ts
 
   // --------------------------------------------------------------------------
   // 8. Subterranean Tunnel Portal & Roof Vent Deck (at map.tunnels endpoints + cliff passes)
@@ -975,49 +946,76 @@ export function populateFrontierVignettes(ctx: VignettePlacementContext): void {
     const tun = tunnels[i];
     const px = Math.cos(tun.yaw);
     const pz = -Math.sin(tun.yaw);
+    const fx = Math.sin(tun.yaw);
+    const fz = Math.cos(tun.yaw);
 
-    const pA = tryPlaceVignetteProp(ctx, 'tunnelPortalArch', tun.ax, tun.az, 'asphalt_overhead', 1.0, 1.12, tun.yaw, {
-      minSpawnDist: 12,
-      allowNearBridge: true,
-    });
-    const pB = tryPlaceVignetteProp(
-      ctx,
-      'tunnelPortalArch',
-      tun.bx,
-      tun.bz,
-      'asphalt_overhead',
-      1.0,
-      1.12,
-      tun.yaw + Math.PI,
-      {
-        minSpawnDist: 12,
-        allowNearBridge: true,
+    // Place roofed portal arches cleanly where each tunnel enters/exits a cliff
+    let pA = false;
+    for (const step of [0, 1, -1, 2, -2]) {
+      if (
+        tryPlaceVignetteProp(
+          ctx,
+          'tunnelPortalArch',
+          tun.ax + fx * step,
+          tun.az + fz * step,
+          'asphalt_overhead',
+          1.0,
+          1.12,
+          tun.yaw,
+          {
+            minSpawnDist: 10,
+            allowNearBridge: true,
+          }
+        )
+      ) {
+        pA = true;
+        break;
       }
-    );
-    let pDeck = tryPlaceVignetteProp(
-      ctx,
-      'tunnelRoofVentDeck',
-      tun.cx,
-      tun.cz,
-      'asphalt_overhead',
-      0.98,
-      1.1,
-      tun.yaw,
-      {
-        minSpawnDist: 11,
-        allowNearBridge: true,
+    }
+    let pB = false;
+    for (const step of [0, -1, 1, -2, 2]) {
+      if (
+        tryPlaceVignetteProp(
+          ctx,
+          'tunnelPortalArch',
+          tun.bx + fx * step,
+          tun.bz + fz * step,
+          'asphalt_overhead',
+          1.0,
+          1.12,
+          tun.yaw + Math.PI,
+          {
+            minSpawnDist: 10,
+            allowNearBridge: true,
+          }
+        )
+      ) {
+        pB = true;
+        break;
       }
+    }
+
+    // Tile roofed vent deck slabs along the bore between both portals
+    let pDeck = Boolean(
+      tryPlaceVignetteProp(ctx, 'tunnelRoofVentDeck', tun.cx, tun.cz, 'asphalt_overhead', 0.98, 1.1, tun.yaw, {
+        minSpawnDist: 10,
+        allowNearBridge: true,
+      })
     );
-    if (!pDeck) {
-      for (const [vx, vz] of [
-        [tun.bx - Math.sin(tun.yaw) * 2, tun.bz - Math.cos(tun.yaw) * 2],
-        [tun.ax + Math.sin(tun.yaw) * 2, tun.az + Math.cos(tun.yaw) * 2],
-      ]) {
-        pDeck = tryPlaceVignetteProp(ctx, 'tunnelRoofVentDeck', vx, vz, 'asphalt_overhead', 0.98, 1.1, tun.yaw, {
-          minSpawnDist: 11,
+    const spanLen = Math.max(4, Math.hypot(tun.bx - tun.ax, tun.bz - tun.az));
+    const roofSteps = Math.max(2, Math.round(spanLen / 2.6));
+    for (let s = 1; s < roofSteps; s++) {
+      const t = s / roofSteps;
+      const rx = tun.ax + (tun.bx - tun.ax) * t;
+      const rz = tun.az + (tun.bz - tun.az) * t;
+      if (
+        tryPlaceVignetteProp(ctx, 'tunnelRoofVentDeck', rx, rz, 'asphalt_overhead', 0.98, 1.1, tun.yaw, {
+          minSpawnDist: 10,
           allowNearBridge: true,
-        });
-        if (pDeck) break;
+          minPeerDist: 2.0,
+        })
+      ) {
+        pDeck = true;
       }
     }
     if (pA || pB || pDeck) tunnelPortalsPlaced++;
@@ -1242,8 +1240,11 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
   const { map, rng, districtTileIndex } = ctx;
   const { biomes, walkGrid } = map;
 
-  // 1. Bridgehead Abutments, Suspension Pylons & Channel Pier Columns
-  const bridges = Array.isArray(map.bridges) ? map.bridges : [];
+  // 1. Bridgehead Abutments, Suspension Pylons & Channel Pier Columns (bridges + dry-ground viaducts)
+  const bridges = [
+    ...(Array.isArray(map.bridges) ? map.bridges : []),
+    ...(Array.isArray(map.viaducts) ? map.viaducts : []),
+  ];
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
     const ax = br.ax ?? br.tx;

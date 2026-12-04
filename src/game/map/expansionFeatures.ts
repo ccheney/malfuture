@@ -14,6 +14,7 @@ import {
   type ExpansionHints,
   type ExplicitCoordEntry,
   type GameMapLike,
+  type MapBridge,
   type WorldTilePoint,
   type MapFeatureAnchor,
   type MapTechLandmarkAnchor,
@@ -23,9 +24,9 @@ import {
   type MapHazardAnchor,
   type TilePoint,
 } from './constants.js';
-import { buildMapBridges } from './roadsAndUrban.js';
 import { scatterSectorPoints, type ScatterAvoidPoint } from './resourcesAndObjectives.js';
 import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './vignettes.js';
+import { registerMaglevLinks } from './worldGraph.js';
 
 interface PlaceAnchorOptions {
   minSpawnDist?: number;
@@ -51,7 +52,7 @@ interface MaglevRouteWaypoint {
 
 function avoidMaglevBridgeIntersections(
   route: MaglevRouteWaypoint[],
-  bridges: ReturnType<typeof buildMapBridges>,
+  bridges: readonly MapBridge[],
   map: GameMapLike
 ): void {
   const obbs = getBridgeObbList(bridges);
@@ -201,7 +202,8 @@ export function attachExpansionFeatures(
     arr: ReadonlyArray<[number, number, ...T]>
   ): Array<[number, number, ...T]> => arr.map(([x, z, ...rest]) => [sc(x), sc(z), ...rest]);
 
-  const bridges = buildMapBridges(map, usedCrystalSet, extraHints);
+  // Bridges and viaducts were built in the road stage (finalizeRoadStage), before crystals.
+  const bridges = map.bridges || [];
   const bridgeTileSet = new Set<number>();
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
@@ -642,10 +644,13 @@ export function attachExpansionFeatures(
   map.techLandmarks = techLandmarks;
   map.maglevRoute = maglevRoute;
   map.waystations = waystations;
-  map.bridges = bridges;
   map.garrisons = garrisons;
   map.sacredSites = sacredSites;
   map.collapsibleChokes = collapsibleChokes;
+
+  if (map.worldGraph) {
+    registerMaglevLinks(map.worldGraph, maglevRoute, true);
+  }
 
   // 9. Wave 2 Environmental Hazards & Interactive Nodes (stealthParks, geoVents, cryoLeaks, streetTransformers)
   const parkCount = pCount >= 4 ? 4 : 3;

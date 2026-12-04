@@ -14,11 +14,12 @@ import {
   type TilePoint,
   type SpawnPoint,
   type MapDataFields,
+  type MapTunnel,
   type GameMapLike,
   type CraterBounds,
   type FlattenCraterBounds,
 } from './constants.js';
-import { paintAsphaltPolyline } from './roadsAndUrban.js';
+import { inspectPolylineAndStampCrossings, precomputeCrossingCandidates, type CrossingCandidate } from './crossings.js';
 import { sculptCraterOnMap, flattenCraterAreaOnMap } from './terrainMesh.js';
 
 export interface RollingHillsOptions {
@@ -44,12 +45,15 @@ export interface UpsampleGridSet {
 }
 
 export interface ConnectivityMapInput {
-  spawns: readonly TilePoint[];
+  spawns: readonly SpawnPoint[];
   biomes: Uint8Array;
   walkGrid: Uint8Array;
   buildGrid: Uint8Array;
   heights: Float32Array;
+  moisture?: Float32Array;
   size?: number;
+  autoBridges?: Array<[number, number, number, number, number]>;
+  tunnels?: MapTunnel[];
 }
 
 export function paintCliffMesa(
@@ -410,7 +414,8 @@ export function paintFordCrossing(
     for (let tx = minX; tx <= maxX; tx++) {
       if (distToSegment(tx, tz, ax, az, bx, bz) <= halfWidth) {
         const idx = tz * gridSize + tx;
-        if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE || biomes[idx] === BIOME.RAMP) continue;
+        const curB = biomes[idx];
+        if (curB !== BIOME.WATER && curB !== BIOME.SEEP && curB !== BIOME.MARSH) continue;
         biomes[idx] = BIOME.FORD;
         heights[idx] = depth;
         moisture[idx] = Math.max(moisture[idx], 0.9);
@@ -486,7 +491,7 @@ export function stampSalvagePad(
       if (tx < 1 || tx >= MAP_SIZE - 1 || tz < 1 || tz >= MAP_SIZE - 1) continue;
       const idx = tz * MAP_SIZE + tx;
       if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
-        biomes[idx] = BIOME.ASPHALT;
+        biomes[idx] = BIOME.CONCRETE;
         heights[idx] = h;
       } else if (biomes[idx] === BIOME.CLIFF || biomes[idx] === BIOME.SEEP || biomes[idx] === BIOME.WATER) {
         biomes[idx] = BIOME.DIRT;
@@ -697,25 +702,200 @@ export function ensureMapConnectivity(map: ConnectivityMapInput): void {
     }
   }
 
-  // If any spawn is disconnected due to a subtle bridgehead gap, carve a crisp asphalt causeway from that spawn toward map center
-  const midX = size * 0.5;
-  const midZ = size * 0.5;
+  // If any spawn is disconnected, route to nearest reachable tile and buy crossings via crossings.ts (never pave bare water)
+  const autoBridges = map.autoBridges || [];
+  const tunnels = map.tunnels || [];
+  const seenBridgeMidpoints: Array<{ ax: number; az: number; bx: number; bz: number; mx: number; mz: number }> = [];
+  for (let i = 0; i < autoBridges.length; i++) {
+    const ab = autoBridges[i];
+    seenBridgeMidpoints.push({
+      ax: ab[0],
+      az: ab[1],
+      bx: ab[2],
+      bz: ab[3],
+      mx: (ab[0] + ab[2]) * 0.5,
+      mz: (ab[1] + ab[3]) * 0.5,
+    });
+  }
+  const seenTunnelMidpoints = tunnels.map((t) => ({ x: (t.ax + t.bx) * 0.5, z: (t.az + t.bz) * 0.5 }));
+
+  const findNearestReachable = (sx: number, sz: number): [number, number] => {
+    let bestTx = Math.round(size * 0.5);
+    let bestTz = Math.round(size * 0.5);
+    let bestD2 = Infinity;
+    for (let tz = 2; tz < size - 2; tz += 2) {
+      for (let tx = 2; tx < size - 2; tx += 2) {
+        if (!visited[tz * size + tx]) continue;
+        const d2 = (tx - sx) * (tx - sx) + (tz - sz) * (tz - sz);
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestTx = tx;
+          bestTz = tz;
+        }
+      }
+    }
+    return [bestTx, bestTz];
+  };
+
   for (let i = 1; i < spawns.length; i++) {
     const s = spawns[i];
     if (visited[s.tz * size + s.tx]) continue;
-    paintAsphaltPolyline(
-      [
-        [s.tx, s.tz],
-        [midX, midZ],
-      ],
-      1.45,
+    const [targetTx, targetTz] = findNearestReachable(s.tx, s.tz);
+
+    // Coarse 4x4 A* using precomputeCrossingCandidates so water/cliff spans use valid crossings
+    const cellStep = 4;
+    const cw = Math.ceil(size / cellStep);
+    const cN = cw * cw;
+    const emptyKeepout = new Uint8Array(N);
+    const crossingMap = precomputeCrossingCandidates({
       biomes,
       heights,
       walkGrid,
-      map.buildGrid,
-      0.24,
-      size
-    );
+      fineKeepout: emptyKeepout,
+      spawns,
+      gridSize: size,
+      cellStep,
+      cw,
+      mode: 'highway',
+      maxBridgeSpan: 44,
+    });
+
+    const sx = clamp(Math.floor(s.tx / cellStep), 1, cw - 2);
+    const sz = clamp(Math.floor(s.tz / cellStep), 1, cw - 2);
+    const ex = clamp(Math.floor(targetTx / cellStep), 1, cw - 2);
+    const ez = clamp(Math.floor(targetTz / cellStep), 1, cw - 2);
+    const startCell = sz * cw + sx;
+    const goalCell = ez * cw + ex;
+
+    const gScore = new Int32Array(cN).fill(0x3fffffff);
+    const cameFrom = new Int32Array(cN).fill(-1);
+    const cameCrossing: Array<CrossingCandidate | null> = new Array(cN).fill(null);
+    const closed = new Uint8Array(cN);
+    const open: number[] = [startCell];
+    gScore[startCell] = 0;
+    let found = false;
+
+    const dirs: ReadonlyArray<readonly [number, number, number]> = [
+      [1, 0, 100],
+      [-1, 0, 100],
+      [0, 1, 100],
+      [0, -1, 100],
+      [1, 1, 141],
+      [1, -1, 141],
+      [-1, 1, 141],
+      [-1, -1, 141],
+    ];
+
+    while (open.length > 0) {
+      let bestPos = 0;
+      let bestF = Infinity;
+      for (let oi = 0; oi < open.length; oi++) {
+        const c = open[oi];
+        const cx = c % cw;
+        const cz = (c - cx) / cw;
+        const f = gScore[c] + (Math.abs(ex - cx) + Math.abs(ez - cz)) * 100;
+        if (f < bestF || (f === bestF && c < open[bestPos])) {
+          bestF = f;
+          bestPos = oi;
+        }
+      }
+      const cur = open[bestPos];
+      open[bestPos] = open[open.length - 1];
+      open.pop();
+      if (closed[cur]) continue;
+      if (cur === goalCell) {
+        found = true;
+        break;
+      }
+      closed[cur] = 1;
+      const cx = cur % cw;
+      const cz = (cur - cx) / cw;
+
+      for (let d = 0; d < dirs.length; d++) {
+        const nx = cx + dirs[d][0];
+        const nz = cz + dirs[d][1];
+        if (nx < 1 || nx >= cw - 1 || nz < 1 || nz >= cw - 1) continue;
+        const nIdx = nz * cw + nx;
+        if (closed[nIdx]) continue;
+        const nTx = clamp(nx * cellStep + 2, 2, size - 3);
+        const nTz = clamp(nz * cellStep + 2, 2, size - 3);
+        const nb = biomes[nTz * size + nTx];
+        if (nb === BIOME.WATER || nb === BIOME.SEEP || nb === BIOME.CLIFF) continue;
+        const tentG = gScore[cur] + dirs[d][2];
+        if (tentG < gScore[nIdx]) {
+          gScore[nIdx] = tentG;
+          cameFrom[nIdx] = cur;
+          cameCrossing[nIdx] = null;
+          open.push(nIdx);
+        }
+      }
+      const cands = crossingMap.get(cur);
+      if (cands) {
+        for (let ci = 0; ci < cands.length; ci++) {
+          const cand = cands[ci];
+          if (closed[cand.toCell]) continue;
+          const tentG = gScore[cur] + cand.arcCost;
+          if (tentG < gScore[cand.toCell]) {
+            gScore[cand.toCell] = tentG;
+            cameFrom[cand.toCell] = cur;
+            cameCrossing[cand.toCell] = cand;
+            open.push(cand.toCell);
+          }
+        }
+      }
+    }
+
+    let pts: Array<[number, number]>;
+    if (found) {
+      const rev: Array<[number, number]> = [[targetTx, targetTz]];
+      let trace = goalCell;
+      while (trace >= 0 && trace !== startCell) {
+        const cross = cameCrossing[trace];
+        if (cross) {
+          rev.push([cross.bx, cross.bz]);
+          rev.push([cross.ax, cross.az]);
+          trace = cameFrom[trace];
+        } else {
+          trace = cameFrom[trace];
+          if (trace >= 0 && trace !== startCell) {
+            rev.push([
+              clamp((trace % cw) * cellStep + 2, 4, size - 5),
+              clamp(Math.floor(trace / cw) * cellStep + 2, 4, size - 5),
+            ]);
+          }
+        }
+      }
+      rev.push([s.tx, s.tz]);
+      rev.reverse();
+      pts = rev;
+    } else {
+      pts = [
+        [s.tx, s.tz],
+        [targetTx, targetTz],
+      ];
+    }
+
+    inspectPolylineAndStampCrossings({
+      pts,
+      linkClass: 'highway',
+      allowBridges: true,
+      allowTunnels: true,
+      allowFords: true,
+      paintAsphalt: true,
+      halfWidth: 1.45,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid: map.buildGrid,
+      moisture: map.moisture,
+      spawns,
+      roadHeight: null,
+      gridSize: size,
+      seenBridgeMidpoints,
+      seenTunnelMidpoints,
+      autoBridges,
+      tunnels,
+    });
   }
 }
 

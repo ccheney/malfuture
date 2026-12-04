@@ -17,12 +17,14 @@ import { assertAllFinite, placeNearSpawn } from './helpers.js';
 // Runs on the played rustbasin map: no explicit seed, so resolveMapSeed gives the preset seed (1337)
 // that players get. The seed used to be 2026, which is also the map seed, so the test depended on a
 // map nobody plays and moved with every generator change. On the played map the AI's sixth unit
-// arrives at tick 2,478; the deadline below leaves a ~20% margin and is asserted directly, and the run
-// continues to SKIRMISH_TICKS so attack waves have time to launch.
-const SKIRMISH_TICKS = 3400;
-const SIXTH_UNIT_DEADLINE_TICK = 3000;
+// arrives at tick 3,138; the deadline below leaves a ~20% margin and is asserted directly, and the run
+// continues to SKIRMISH_TICKS so attack waves have time to launch. (Before the world-graph road work
+// it arrived at 2,478, but only because vault guardians killed the AI's droid and scout and the AI
+// rebuilt them; the vault now scatters to another tile, no unit is lost, and the economy is ahead.)
+const SKIRMISH_TICKS = 4200;
+const SIXTH_UNIT_DEADLINE_TICK = 3800;
 
-test('AI skirmish on the played rustbasin map: sixth AI unit by tick 3000, economy, waves, and zero NaNs', () => {
+test('AI skirmish on the played rustbasin map: sixth AI unit by tick 3800, economy, waves, and zero NaNs', () => {
   const sim = new Simulation({
     mapId: 'rustbasin',
     playerFaction: 'ironbloom',

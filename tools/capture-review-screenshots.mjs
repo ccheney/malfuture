@@ -4,7 +4,7 @@
  *
  * Launches a local Vite dev server (unless `--url` is given), opens the dev review URL
  * in headless Chrome/Chromium via CDP (zero external npm dependencies), and captures
- * all fixed poses (`night_overview`, `spawn_*`, `outskirts_*`) across all 21 map presets.
+ * all fixed poses (`night_overview`, `spawn_*`, `outskirts_*`, `structure_*`) across all 21 map presets.
  *
  * Framing is fixed: two runs on one build give the same camera poses (the manifest records them).
  * Pixels are not: traffic, particles and weather keep animating, so two runs do not give the same
