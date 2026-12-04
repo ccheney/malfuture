@@ -22,9 +22,338 @@ import {
   getRememberedVault,
   getRememberedWaystation,
 } from './fogMemory.js';
-import type { MapObjectDescription, MapObjectKind, MapObjectStub, SimulationLike } from './types.js';
+import type { MapObjectDescription, MapObjectKind, MapObjectStub, SceneSite, SimulationLike } from './types.js';
+import { getSceneKitById } from './map/sceneKits/index.js';
 
 export type { MapObjectDescription, MapObjectKind, MapObjectStub };
+
+export interface SceneKitLoreEntry {
+  subtitle: string;
+  lore: string;
+  howToUse: string;
+  ringBadge?: string;
+}
+
+export const SCENE_KIT_LORE: Readonly<Record<string, SceneKitLoreEntry>> = {
+  // Tier 1 Vignettes (12)
+  highway_toll_checkpoint: {
+    subtitle: 'AUTOMATED EXPRESSWAY GATE',
+    lore: 'Automated ledger gantries still scan every chassis rolling through this expressway checkpoint.',
+    howToUse: 'Use the toll booths and Jersey barriers as flanking cover while denying fast highway sweeps.',
+    ringBadge: 'HIGHWAY CHECKPOINT · TOLL SPAN',
+  },
+  convoy_wreckage: {
+    subtitle: 'AMBUSHEE ARMOR CONVOY',
+    lore: 'A corporate haulage column caught in crossfire—fused axles and live hazard flares still smolder.',
+    howToUse: 'Stage infantry behind the wrecked haulers and watch the scorched road approach for flankers.',
+    ringBadge: 'WRECK SITE · SMOULDERING HULLS',
+  },
+  orbital_refuel_stop: {
+    subtitle: 'SYNTH-CELL SERVICE FORECOURT',
+    lore: 'Automated Vitrix-fuel pumps and vending kiosks keep frontier scout columns rolling past midnight.',
+    howToUse: 'Anchor patrol waypoints around the lit concrete forecourt to control the arterial intersection.',
+    ringBadge: 'FORECOURT · REFUEL PAD',
+  },
+  geothermal_flare_station: {
+    subtitle: 'CRUSTAL BLEED-OFF FLARE',
+    lore: 'Deep-bore valves vent pressurized magma gas into a beacon flare visible across half the sector.',
+    howToUse: 'Hold the high-ground approach; flare heat and pipeline runs frame natural ambush choke angles.',
+    ringBadge: 'ENERGY NODE · HIGH FLARE',
+  },
+  monorail_transfer_overpass: {
+    subtitle: 'ELEVATED TRANSIT CONCOURSE',
+    lore: 'Commuter turnstiles sit frozen beneath the maglev girder, humming on residual grid capacitors.',
+    howToUse: 'Control the plaza underpass to contest maglev rail sightlines and urban cross-traffic.',
+    ringBadge: 'TRANSIT HUB · MAGLEV CORRIDOR',
+  },
+  waterfront_cargo_harbor: {
+    subtitle: 'COASTAL FREIGHT QUAY',
+    lore: 'Rust-streaked gantry cranes lean over moored barges where heavy Alloy crates once offloaded.',
+    howToUse: 'Use the quay wall and container stacks to shield ranged squads guarding coastal crossings.',
+    ringBadge: 'HARBOR QUAY · MARITIME FREIGHT',
+  },
+  tunnel_portal_deck: {
+    subtitle: 'SUBTERRANEAN PORTAL APPROACH',
+    lore: 'Exhaust turbines roar above armored blast doors bored straight through the cliff ridge.',
+    howToUse: 'Fortify the portal apron—units funneling through the tunnel mouth are exposed to crossfire.',
+    ringBadge: 'TUNNEL PORTAL · RIDGE CORRIDOR',
+  },
+  sector_edge_blast_portal: {
+    subtitle: 'PERIMETER BULKHEAD GATEWAY',
+    lore: 'Monolithic perimeter locks seal this highway spur against unlogged off-sector freight runs.',
+    howToUse: 'Guard the perimeter bulkhead to intercept late-game flankers hugging the map border.',
+    ringBadge: 'SECTOR GATE · PERIMETER SEAL',
+  },
+  bio_conservatory_glade: {
+    subtitle: 'OVERGROWN RECLAMATION ARCH',
+    lore: 'Bioluminescent canopy ferns reclaim cracked glasshouse ribs beside mist-cooled settling pools.',
+    howToUse: 'Duck light squads through the mist-veiled trees to break line-of-sight on open approaches.',
+    ringBadge: 'BIO-GLADE · MIST CANOPY',
+  },
+  logistics_helipad_depot: {
+    subtitle: 'DRONE & ROTOR STAGING PAD',
+    lore: 'Painted landing chevrons and fuel tanks mark a former rapid-response drone relay apron.',
+    howToUse: 'Use the flat concrete apron as a forward rally staging ground for air and fast armor.',
+    ringBadge: 'AIRLOG PAD · STAGING APRON',
+  },
+  acid_sluice_control: {
+    subtitle: 'CAUSTIC WEIR & LOCKHOUSE',
+    lore: 'Corroded sluice gates meter runoff into the canal while green warning beacons sweep the bank.',
+    howToUse: 'Control the solid bank beside the weir; crossing units must respect the water/seep edge.',
+    ringBadge: 'SLUICE WEIR · CAUSTIC BANK',
+  },
+  grid_power_substation: {
+    subtitle: 'STEP-DOWN TRANSFORMER YARD',
+    lore: 'High-voltage busbars step trunk-line wattage down for nearby arterial beacons and pumps.',
+    howToUse: 'Scout along the power pylon lines leading out of this yard to trace hidden bases and sites.',
+    ringBadge: 'GRID FEEDER · HIGH VOLTAGE',
+  },
+
+  // Tier 2 Scatter & Infrastructure Kits (18)
+  solar_field: {
+    subtitle: 'HELIO-CONCENTRATOR ARRAY',
+    lore: 'Mirrored collector dishes track the hazy sky, feeding trickle charge into roadside batteries.',
+    howToUse: 'Watch the open ridge sightlines around the array before committing fragile artillery.',
+    ringBadge: 'SOLAR ARRAY · RIDGE POWER',
+  },
+  listening_post: {
+    subtitle: 'PERIMETER SEARCHLIGHT TOWER',
+    lore: 'Rotating radar dishes and sweeping floodlights once logged every unauthorized convoy in the sector.',
+    howToUse: 'Use the high-ground watchtower silhouette as a visual landmark for border flank routes.',
+    ringBadge: 'WATCHTOWER · TELEMETRY POST',
+  },
+  water_works: {
+    subtitle: 'RECLAMATION PUMPING PLANT',
+    lore: 'Pressurized settling tanks scrub industrial brine from river intakes day and night.',
+    howToUse: 'Fight around the tank gantries for hard cover near river crossings and canal approaches.',
+    ringBadge: 'PUMP WORKS · WATER INTAKE',
+  },
+  crate_depot: {
+    subtitle: 'CONTAINER & PALLET STAGING',
+    lore: 'Tarped cargo pallets and crane rails sit half-sorted after an emergency corporate evacuation.',
+    howToUse: 'Thread light infantry between the crate rows to dodge direct tank cannon fire.',
+    ringBadge: 'CARGO DEPOT · STAGING YARD',
+  },
+  billboard_forest: {
+    subtitle: 'NEON AD-MONOLITH STRIP',
+    lore: 'Stacked holo-screens broadcast syndicate promos over empty asphalt shoulders.',
+    howToUse: 'Use the dense pylon strip as a visual waypoint along contested market-fringe roads.',
+    ringBadge: 'NEON STRIP · COMMERCIAL SIGNAGE',
+  },
+  severed_overpass: {
+    subtitle: 'COLLAPSED HIGHWAY VIADUCT',
+    lore: 'Sheared rebar hangs over a blown bridge span where seismic charges cut the main expressway.',
+    howToUse: 'Route heavy columns along intact bypass loops—this severed span is a permanent dead-end.',
+    ringBadge: 'SEVERED SPAN · ROAD CLOSED',
+  },
+  highway_interchange: {
+    subtitle: 'CLOVERLEAF EXPRESSWAY NODE',
+    lore: 'Sweeping concrete ramps braid multiple arterial lanes into the sector’s primary trunk spine.',
+    howToUse: 'Hold the interchange approaches to pivot rapidly between central districts and flanks.',
+    ringBadge: 'INTERCHANGE · TRUNK JUNCTION',
+  },
+  pump_station: {
+    subtitle: 'PIPELINE BOOSTER MANIFOLD',
+    lore: 'Spherical pressure vessels hiss with steam along the buried industrial pipeline corridor.',
+    howToUse: 'Follow the pipeline run outward to locate connected refinery and flare works.',
+    ringBadge: 'BOOSTER NODE · PIPELINE RUN',
+  },
+  relay_checkpoint: {
+    subtitle: 'FRONTIER BARRICADE GATE',
+    lore: 'Armored gate arms and tank traps still choke the shoulder of this outer sector road.',
+    howToUse: 'Use the concrete barrier wings to funnel approaching raiders into defensive fire.',
+    ringBadge: 'SECURITY GATE · ROADBAR',
+  },
+  roadside_motor_pool: {
+    subtitle: 'ABANDONED ROADSIDE LOT',
+    lore: 'Gridlocked commuter chassis sit dusted with ash beneath flickering street lamps.',
+    howToUse: 'Skirt the parked hulls for quick infantry cover along exposed arterial stretches.',
+    ringBadge: 'MOTOR POOL · ROADSIDE LOT',
+  },
+  capacitor_bank: {
+    subtitle: 'HIGH-LOAD STORAGE ANNEX',
+    lore: 'Rows of industrial capacitor cells hum beneath cooling vents on the plateau edge.',
+    howToUse: 'Anchor scouts near the annex to monitor power-line approaches across the uplands.',
+    ringBadge: 'CAPACITOR BANK · GRID ANNEX',
+  },
+  scrap_salvage_lot: {
+    subtitle: 'MAGNET BREAKER YARD',
+    lore: 'A towering crane magnet hovers above crushed chassis heaps and rusted tire mounds.',
+    howToUse: 'Use the scrap mounds as sightline blockers while maneuvering harvesters and raiders.',
+    ringBadge: 'BREAKER LOT · SCRAP HEAPS',
+  },
+  neon_shanty_cluster: {
+    subtitle: 'OUTSKIRTS MARKET SHANTY',
+    lore: 'Corrugated stalls, string lights, and warm braziers shelter scavengers off the main grid.',
+    howToUse: 'Navigate around the tight market huts—narrow gaps favor nimble droids over siege walkers.',
+    ringBadge: 'SETTLEMENT · SHANTY BLOCK',
+  },
+  comm_array_outpost: {
+    subtitle: 'LONG-RANGE UPLINK MAST',
+    lore: 'Dish arrays sweep the horizon for orbital telemetry packets and distant convoy pings.',
+    howToUse: 'Claim the surrounding ridge early to spot enemy staging movements across the flats.',
+    ringBadge: 'UPLINK ARRAY · HIGH GROUND',
+  },
+  hydroponic_outpost: {
+    subtitle: 'BIO-SYNTHETIC GROW TUNNELS',
+    lore: 'Humid mist clings to UV-lit greenhouse arches harvesting clean biomass beside the water.',
+    howToUse: 'Use the low-profile greenhouse rows for flanking cover near waterfront approaches.',
+    ringBadge: 'HYDRO-DOME · GROW TUNNELS',
+  },
+  transit_kiosk_plaza: {
+    subtitle: 'COMMUTER KIOSK ARCADE',
+    lore: 'Vending rows and transit arches blink patiently for passengers who never returned.',
+    howToUse: 'Stage rapid-response units at the plaza apron where urban avenues meet the outskirts.',
+    ringBadge: 'TRANSIT PLAZA · ARCADE BLOCK',
+  },
+  marsh_monitoring_rig: {
+    subtitle: 'HYDRO-SENSOR MONITORING RIG',
+    lore: 'Acid-resistant probes sample groundwater toxicity beneath rotating telemetry dishes.',
+    howToUse: 'Watch the marsh banks carefully—soft ground around the rig slows sloppy flanks.',
+    ringBadge: 'SENSOR RIG · MARSH BANK',
+  },
+  frontier_sign_gantry: {
+    subtitle: 'WAYFINDING EXPRESSWAY ARCH',
+    lore: 'Cantilevered route plates call out mileage to districts, portals, and orbital terminals.',
+    howToUse: 'Read the overhead route gantry to orient fast pushes down connected trunk highways.',
+    ringBadge: 'WAYFINDING ARCH · ROUTE SIGN',
+  },
+
+  // Tier 3 Wave 7 Places (14)
+  refinery_flare_works: {
+    subtitle: 'CRACKING TOWER & FLARE STACK',
+    lore: 'Fractionation columns and a roaring flare stack dominate the skyline for miles around.',
+    howToUse: 'Use the industrial tower shadow as a landmark; pipeline feeders link directly to tank farms.',
+    ringBadge: 'HERO REFINERY · FLARE BEACON',
+  },
+  tank_farm_depot: {
+    subtitle: 'SPHERICAL CRYO & FUEL FARM',
+    lore: 'Pressurized spheres and expansion loops store volatile coolant along the industrial trunk.',
+    howToUse: 'Manifold piping creates tight lanes—avoid trapping slow armor columns inside the yard.',
+    ringBadge: 'TANK FARM · PRESSURIZED YARD',
+  },
+  substation_switchyard: {
+    subtitle: 'TRUNK HIGH-VOLTAGE SWITCHYARD',
+    lore: 'Insulator stacks and battery banks balance mega-watt loads across the outer grid.',
+    howToUse: 'Follow the utility pylons radiating from this switchyard to map neighboring industrial sites.',
+    ringBadge: 'SWITCHYARD · TRUNK POWER',
+  },
+  container_freight_yard: {
+    subtitle: 'INTERMODAL GANTRY TERMINAL',
+    lore: 'Floodlit rail-mounted cranes straddle stacked shipping containers on oil-stained concrete.',
+    howToUse: 'Container canyons block direct fire—ideal for ambushing overextended scout columns.',
+    ringBadge: 'FREIGHT YARD · GANTRY CRANE',
+  },
+  scrapyard_breaker: {
+    subtitle: 'HEAVY MAGNET SALVAGE YARD',
+    lore: 'Swinging crane magnets sort crushed war-rig hulls beside smoldering cutting torches.',
+    howToUse: 'Flank around the crushed-car stacks to surprise enemy harvesters working nearby fields.',
+    ringBadge: 'BREAKER YARD · SALVAGE CRANE',
+  },
+  shanty_settlement: {
+    subtitle: 'FRONTIER MARKET & SHRINE',
+    lore: 'Lantern-lit stalls, water collectors, and a neon shrine gate anchor a resilient outland camp.',
+    howToUse: 'The shrine gate stays passable while the surrounding huts screen infantry flank routes.',
+    ringBadge: 'SETTLEMENT · FRONTIER CAMP',
+  },
+  greenhouse_farm: {
+    subtitle: 'CULTIVATION GREENHOUSE COMPOUND',
+    lore: 'Emerald grow-lamps glow through misted polymer tunnels fed by rainwater collectors.',
+    howToUse: 'Use the long greenhouse lanes to mask light vehicle movement near riverbanks.',
+    ringBadge: 'BIO-FARM · GREENHOUSE TUNNELS',
+  },
+  quarry_crusher_pit: {
+    subtitle: 'BASALT CRUSHER & HEADFRAME',
+    lore: 'Ore conveyors and a mine headframe chew stone beside swirling open-pit dust devils.',
+    howToUse: 'Cliff-edge elevation gives defenders strong sightlines over the quarry approach road.',
+    ringBadge: 'QUARRY PIT · CONVEYOR WORKS',
+  },
+  megastructure_remnant: {
+    subtitle: 'ANCIENT ARCOLOGY RIB REMNANT',
+    lore: 'Cyclopean concrete ribs and collapsed skybridge slabs jut from pre-fracture ruins.',
+    howToUse: 'The giant central rib arch is passable—use the shattered wings for cover during skirmishes.',
+    ringBadge: 'HERO RUIN · MEGASTRUCTURE RIB',
+  },
+  crashed_ship: {
+    subtitle: 'FALLEN ORBITAL FREIGHTER HULK',
+    lore: 'Three torn sections of a de-orbited hauler lie scorched into the dirt, venting hot steam.',
+    howToUse: 'The hull creates a massive LOS wall—circle either bow or stern to catch defenders off-guard.',
+    ringBadge: 'HERO WRECK · ORBITAL HULK',
+  },
+  border_wall_checkpoint: {
+    subtitle: 'FORTIFIED PERIMETER WALL',
+    lore: 'Armored blast walls, tank traps, and a sweeping searchlight tower guard the sector edge.',
+    howToUse: 'Control the gate gap to bottle up edge-hugging raids before they reach your economy.',
+    ringBadge: 'BORDER WALL · SEARCHLIGHT POST',
+  },
+  landfill_flare_pit: {
+    subtitle: 'METHANE VENT & SLAG MOUND',
+    lore: 'Ash moths and scavenger drones circle methane flare stacks rising from compacted refuse.',
+    howToUse: 'Skirt the slag mounds—smoke haze and clutter make this pit easy to overlook on probes.',
+    ringBadge: 'WASTE PIT · METHANE FLARE',
+  },
+  wind_turbine_ridge: {
+    subtitle: 'TURBINE & HELIOSTAT RIDGE',
+    lore: 'Spinning turbine rotors and a solar receiver spire crown the ridge with blinking red beacons.',
+    howToUse: 'This elevated power landmark signals open high ground—great for long-range artillery setups.',
+    ringBadge: 'WIND RIDGE · RECEIVER SPIRE',
+  },
+  sign_boneyard_lot: {
+    subtitle: 'SALVAGED SIGNAGE BONEYARD',
+    lore: 'Shattered neon frames and unlit billboards lean in rusted heaps beside dead pylons.',
+    howToUse: 'Use the boneyard silhouettes for navigation along desolate scrap-waste approaches.',
+    ringBadge: 'BONEYARD · DEAD SIGNAGE',
+  },
+};
+
+function sanitizeCosmeticLore(raw: unknown, maxLen = 220): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[<>]/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned.length > maxLen ? `${cleaned.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…` : cleaned;
+}
+
+/**
+ * Resolve bespoke authored lore for a SceneKit ID, with optional state/zone flavor fallback.
+ */
+export function getSceneKitLore(kitId: string | undefined, state?: string, zone?: string): SceneKitLoreEntry {
+  const base = kitId ? SCENE_KIT_LORE[kitId] : undefined;
+  const kitDef = kitId ? getSceneKitById(kitId) : undefined;
+  const stateNote =
+    state === 'abandoned'
+      ? ' Power grids lie dark and unmaintained.'
+      : state === 'ruined'
+        ? ' Structural frames show heavy fracture damage.'
+        : state === 'overgrown'
+          ? ' Wild bio-flora has crept across the aprons.'
+          : state === 'crystal'
+            ? ' Vitrix crystal veins have mineralized the perimeter.'
+            : '';
+
+  if (base) {
+    return {
+      subtitle: base.subtitle,
+      lore: stateNote ? `${base.lore}${stateNote}` : base.lore,
+      howToUse: base.howToUse,
+      ringBadge: base.ringBadge,
+    };
+  }
+
+  const label = kitDef?.name || (kitId ? kitId.replace(/_/g, ' ') : 'Sector Installation');
+  const zoneLabel = zone ? zone.replace(/_/g, ' ') : 'outer sector';
+  return {
+    subtitle: `${label.toUpperCase()} · ${zoneLabel.toUpperCase()}`,
+    lore: `${label} anchors this ${zoneLabel} corridor with hardened industrial framing.${stateNote}`,
+    howToUse: 'Use the surrounding site props for line-of-sight breaks, staging cover, and route navigation.',
+    ringBadge: 'SECTOR INSTALLATION · LANDMARK',
+  };
+}
 
 interface LandmarkMetaEntry {
   title: string;
@@ -383,6 +712,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
       name?: string;
       label?: string;
     }>;
+    sceneSites?: SceneSite[];
   };
   const mapBridges = Array.isArray(mapGeo.bridges) ? mapGeo.bridges : [];
   for (let i = 0; i < mapBridges.length; i++) {
@@ -611,18 +941,40 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
 
   // 19. Urban Diorama Vignettes & Sector Landmarks (decorative only; lowest picking priority)
   const vignettes = Array.isArray(mapGeo.vignettes) ? mapGeo.vignettes : [];
+  const vignettePositions: Array<{ x: number; z: number }> = [];
   for (let i = 0; i < vignettes.length; i++) {
     const vg = vignettes[i];
     if (!vg || (typeof vg.kind === 'string' && vg.kind.startsWith('rule_'))) continue;
     const vx = typeof vg.x === 'number' ? vg.x : typeof vg.cx === 'number' ? vg.cx : ((vg.tx ?? 0) + 0.5) * TILE_SIZE;
     const vz = typeof vg.z === 'number' ? vg.z : typeof vg.cz === 'number' ? vg.cz : ((vg.tz ?? 0) + 0.5) * TILE_SIZE;
     if (!isExploredOrVisible(sim, localTeam, vx, vz, 2)) continue;
+    vignettePositions.push({ x: vx, z: vz });
     items.push({
       kind: 'vignette',
       id: typeof vg.id === 'number' ? vg.id : 4000 + i,
       x: vx,
       y: groundY(sim, vx, vz, vg.y),
       z: vz,
+      hitRadiusPx: 26,
+      worldRadius: 5.5,
+      priority: 1,
+    });
+  }
+
+  const sceneSites = Array.isArray(mapGeo.sceneSites) ? mapGeo.sceneSites : [];
+  for (let i = 0; i < sceneSites.length; i++) {
+    const site = sceneSites[i];
+    if (!site || site.rule || site.hazardKind || site.kitId.startsWith('rule_') || site.kitId.startsWith('hazard_')) {
+      continue;
+    }
+    if (vignettePositions.some((p) => Math.hypot(p.x - site.x, p.z - site.z) <= 2.5)) continue;
+    if (!isExploredOrVisible(sim, localTeam, site.x, site.z, 2)) continue;
+    items.push({
+      kind: 'vignette',
+      id: site.id,
+      x: site.x,
+      y: groundY(sim, site.x, site.z),
+      z: site.z,
       hitRadiusPx: 26,
       worldRadius: 5.5,
       priority: 1,
@@ -1308,6 +1660,7 @@ export function describeMapObject(
       tz?: number;
       edge?: string;
       name?: string;
+      label?: string;
     }>;
     vignettes?: Array<{
       id?: number | string;
@@ -1322,7 +1675,13 @@ export function describeMapObject(
       name?: string;
       label?: string;
       description?: string;
+      aiLore?: string;
     }>;
+    sceneSites?: Array<SceneSite & { aiLore?: string }>;
+    worldGraph?: {
+      places?: Array<{ id: number; kind: string; tx: number; tz: number; name: string }>;
+    };
+    aiSiteLore?: Record<string, string>;
   };
 
   if (kindStr === 'tunnel') {
@@ -1365,7 +1724,7 @@ export function describeMapObject(
     return {
       kind: 'edge_portal',
       id,
-      title: String(ep.name || 'SECTOR EDGE BLAST PORTAL').toUpperCase(),
+      title: String(ep.label || ep.name || 'Sector Edge Blast Portal'),
       subtitle: `${edgeTag} · BULKHEAD GATEWAY`,
       ringBadge: 'VIOLET PERIMETER SEAL',
       accentColor: '#c842ff',
@@ -1465,29 +1824,97 @@ export function describeMapObject(
 
   if (kindStr === 'vignette') {
     const vignettes = Array.isArray(mapGeo.vignettes) ? mapGeo.vignettes : [];
+    const sceneSites = Array.isArray(mapGeo.sceneSites) ? mapGeo.sceneSites : [];
     const idx = typeof id === 'number' && id >= 4000 ? id - 4000 : -1;
     const vg = vignettes.find((item) => item && item.id === id) || (idx >= 0 ? vignettes[idx] : undefined) || null;
-    if (!vg) return null;
-    const vx = typeof vg.x === 'number' ? vg.x : typeof vg.cx === 'number' ? vg.cx : ((vg.tx ?? 0) + 0.5) * TILE_SIZE;
-    const vz = typeof vg.z === 'number' ? vg.z : typeof vg.cz === 'number' ? vg.cz : ((vg.tz ?? 0) + 0.5) * TILE_SIZE;
-    const label = String(vg.label || vg.name || vg.kind || 'URBAN SECTOR VIGNETTE').toUpperCase();
+    const directSite = sceneSites.find((s) => s && s.id === id) || null;
+    if (!vg && !directSite) return null;
+
+    const vx =
+      directSite?.x ??
+      (typeof vg?.x === 'number' ? vg.x : typeof vg?.cx === 'number' ? vg.cx : ((vg?.tx ?? 0) + 0.5) * TILE_SIZE);
+    const vz =
+      directSite?.z ??
+      (typeof vg?.z === 'number' ? vg.z : typeof vg?.cz === 'number' ? vg.cz : ((vg?.tz ?? 0) + 0.5) * TILE_SIZE);
+
+    let site = directSite;
+    if (!site && sceneSites.length > 0) {
+      let bestDist = 5.0;
+      for (let i = 0; i < sceneSites.length; i++) {
+        const cand = sceneSites[i];
+        if (!cand) continue;
+        const d = Math.hypot(cand.x - vx, cand.z - vz);
+        const sameKit = vg?.kind && cand.kitId === vg.kind;
+        const effectiveDist = sameKit ? d : d + 0.5;
+        if (d <= 5.0 && effectiveDist < bestDist) {
+          bestDist = effectiveDist;
+          site = cand;
+        }
+      }
+    }
+
+    const kitId = site?.kitId || vg?.kind;
+    const kitDef = kitId ? getSceneKitById(kitId) : undefined;
+
+    let graphPlaceName: string | undefined;
+    const graphPlaces = mapGeo.worldGraph?.places;
+    if (Array.isArray(graphPlaces)) {
+      if (site?.placeId != null) {
+        graphPlaceName = graphPlaces.find((p) => p && p.id === site!.placeId)?.name;
+      }
+      if (!graphPlaceName) {
+        const vtx = vx / TILE_SIZE;
+        const vtz = vz / TILE_SIZE;
+        let bestPlaceDist = 4.0;
+        for (let i = 0; i < graphPlaces.length; i++) {
+          const p = graphPlaces[i];
+          if (!p || !p.name) continue;
+          const d = Math.hypot(p.tx - vtx, p.tz - vtz);
+          if (d <= bestPlaceDist) {
+            bestPlaceDist = d;
+            graphPlaceName = p.name;
+          }
+        }
+      }
+    }
+
+    const canonicalName = String(
+      site?.name || graphPlaceName || vg?.label || vg?.name || kitDef?.name || kitId || 'Sector Installation'
+    ).trim();
+    const kitLore = getSceneKitLore(kitId, site?.state, site?.zone);
+
+    const simRecord = sim as unknown as { aiSiteLore?: Record<string, string> };
+    const aiOverride = sanitizeCosmeticLore(
+      site?.aiLore ??
+        vg?.aiLore ??
+        (site?.id ? (mapGeo.aiSiteLore?.[site.id] ?? simRecord.aiSiteLore?.[site.id]) : undefined) ??
+        mapGeo.aiSiteLore?.[canonicalName] ??
+        simRecord.aiSiteLore?.[canonicalName]
+    );
+    const loreText = aiOverride || kitLore.lore;
+
+    const kitLabel = String(kitDef?.name || (kitId ? kitId.replace(/_/g, ' ') : 'SECTOR SITE')).toUpperCase();
+    const zoneLabel = site?.zone ? site.zone.replace(/_/g, ' ').toUpperCase() : '';
+    const stateLabel = site?.state ? site.state.toUpperCase() : 'ACTIVE';
+    const subPrefix = vg?.description ? String(vg.description).toUpperCase() : kitLore.subtitle;
+
     return {
       kind: 'vignette',
       id,
-      title: label,
-      subtitle: vg.description ? String(vg.description).toUpperCase() : 'CIVIC INFRASTRUCTURE LANDMARK',
-      ringBadge: 'SECTOR DIORAMA · LANDMARK',
-      accentColor: '#3ce8ff',
+      title: canonicalName,
+      subtitle: zoneLabel ? `${subPrefix} · ${zoneLabel}` : subPrefix,
+      ringBadge: kitLore.ringBadge || 'SECTOR INSTALLATION · LANDMARK',
+      accentColor: site?.state === 'abandoned' ? '#8c9ab0' : site?.state === 'ruined' ? '#ff8a33' : '#3ce8ff',
       emblemKey: 'tech_landmark',
-      barLabel: 'STATUS',
+      barLabel: 'SITE',
       barRatio: 1,
-      barText: 'CIVIC GRID ONLINE',
-      barClass: 'hp-fill',
-      badges: ['CITY LANDMARK', String(vg.kind || 'URBAN').toUpperCase()],
-      howToUse: 'Use civic plaza geometry for line-of-sight breaks, infantry staging, and urban flank maneuvers.',
-      benefit: 'Dense megacity landmark anchoring local street blocks and tactical cover lanes.',
+      barText: stateLabel,
+      barClass: site?.state === 'abandoned' || site?.state === 'ruined' ? 'cargo-fill' : 'hp-fill',
+      badges: [kitLabel, ...(zoneLabel ? [zoneLabel] : []), stateLabel],
+      howToUse: kitLore.howToUse,
+      benefit: loreText,
       x: vx,
-      y: groundY(sim, vx, vz, vg.y),
+      y: groundY(sim, vx, vz, vg?.y),
       z: vz,
       worldRadius: 5.5,
     };

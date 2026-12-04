@@ -3639,3 +3639,110 @@ test('Phase 5 signage poster art (#98): all 8 PNGs are 256x256 on disk and wired
   }
   atlas.dispose();
 });
+
+// ============================================================================
+// Phase 5 (#99): Explored Minimap Place Labels & Bespoke SceneKit Inspector Lore
+// ============================================================================
+test('Phase 5 (#99): minimap draws canonical seeded place names strictly on explored tiles and inspector shows site.name + bespoke kit lore', async () => {
+  const { collectExploredPlaceLabels } = await import('../src/ui/minimap.js');
+  const { SCENE_KIT_LORE, getSceneKitLore } = await import('../src/game/mapObjects.js');
+  const { TIER3_PLACE_KITS } = await import('../src/game/map/sceneKits/tier3Places.js');
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 2027 });
+  const places = sim.map.worldGraph?.places || [];
+  const sites = sim.map.sceneSites || [];
+  assert.ok(places.length > 0 && sites.length > 0, 'Expected worldGraph places and sceneSites on generated map');
+
+  // 1. Unexplored fog emits zero minimap labels
+  const fogGrid = new Uint8Array(sim.map.size * sim.map.size);
+  const drawnTexts = [];
+  const textMockCtx = {
+    save() {},
+    restore() {},
+    fillText(text, x, y) {
+      drawnTexts.push({ text, x, y });
+    },
+    strokeText() {},
+    font: '',
+    textAlign: '',
+    textBaseline: '',
+    lineJoin: '',
+    lineWidth: 1,
+    strokeStyle: '',
+    fillStyle: '',
+  };
+  const miniSelf = {
+    _isTileExplored: MinimapController.prototype._isTileExplored,
+    _collectExploredPlaceLabels: MinimapController.prototype._collectExploredPlaceLabels,
+  };
+
+  assert.equal(collectExploredPlaceLabels(sim, fogGrid, 228, 228).length, 0);
+  MinimapController.prototype._drawPlaceLabels.call(miniSelf, textMockCtx, sim, fogGrid, 228, 228);
+  assert.equal(drawnTexts.length, 0, 'Unexplored tiles must draw zero place labels on minimap');
+
+  // 2. Reveal exactly one district/base place and verify only explored place names appear
+  const districtPlace = places.find((p) => p.kind === 'district');
+  const hiddenPlace =
+    places.find((p) => p.kind === 'district' && p !== districtPlace) || places.find((p) => p.kind === 'portal');
+  assert.ok(districtPlace && hiddenPlace);
+  fogGrid[districtPlace.tz * sim.map.size + districtPlace.tx] = FOG_EXPLORED;
+
+  const partialLabels = collectExploredPlaceLabels(sim, fogGrid, 228, 228);
+  assert.ok(
+    partialLabels.some((l) => l.name === districtPlace.name),
+    `Expected explored place "${districtPlace.name}" in minimap labels`
+  );
+  assert.equal(
+    partialLabels.some((l) => l.name === hiddenPlace.name),
+    false,
+    `Unexplored place "${hiddenPlace.name}" must NOT appear on minimap`
+  );
+
+  drawnTexts.length = 0;
+  MinimapController.prototype._drawPlaceLabels.call(miniSelf, textMockCtx, sim, fogGrid, 228, 228);
+  assert.ok(
+    drawnTexts.some((d) => d.text === districtPlace.name),
+    'drawPlaceLabels must render canonical explored place name'
+  );
+  assert.equal(
+    drawnTexts.some((d) => d.text === hiddenPlace.name),
+    false,
+    'drawPlaceLabels must not leak unexplored place names'
+  );
+
+  // 3. Every Tier 1, Tier 2, and Tier 3 SceneKit has bespoke authored lore (never generic)
+  const scenicKits = [...TIER1_VIGNETTE_KITS, ...TIER2_SCATTER_KITS, ...TIER3_PLACE_KITS];
+  const seenLore = new Set();
+  for (const kit of scenicKits) {
+    assert.ok(SCENE_KIT_LORE[kit.id], `Missing SCENE_KIT_LORE entry for SceneKit "${kit.id}"`);
+    const entry = getSceneKitLore(kit.id, 'intact', 'industrial_fringe');
+    assert.ok(entry.lore.length >= 25, `Kit "${kit.id}" lore too short`);
+    assert.equal(entry.lore.includes('Dense megacity landmark'), false);
+    assert.equal(entry.subtitle.includes('CIVIC INFRASTRUCTURE LANDMARK'), false);
+    assert.equal(seenLore.has(entry.lore), false, `Duplicate lore detected on kit "${kit.id}"`);
+    seenLore.add(entry.lore);
+  }
+
+  // 4. Inspector returns canonical site.name + bespoke kit lore + optional cosmetic localAi lore override
+  sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
+  const scenicSite = sites.find((s) => !s.rule && !s.hazardKind && SCENE_KIT_LORE[s.kitId]);
+  assert.ok(scenicSite, 'Expected at least one non-rule scenic SceneSite');
+  const inspectables = getInspectableMapObjects(sim, 0);
+  const vgStub = inspectables.find(
+    (o) => o.kind === 'vignette' && Math.hypot(o.x - scenicSite.x, o.z - scenicSite.z) <= 2.0
+  );
+  assert.ok(vgStub, 'Expected inspectable vignette stub for scenic SceneSite');
+
+  const desc = describeMapObject(sim, vgStub, 0);
+  assert.ok(desc);
+  assert.equal(desc.title, scenicSite.name, 'Inspector title must match canonical seeded site.name');
+  assert.equal(desc.benefit, getSceneKitLore(scenicSite.kitId, scenicSite.state, scenicSite.zone).lore);
+  assert.equal(desc.subtitle.includes('CIVIC INFRASTRUCTURE LANDMARK'), false);
+
+  // Cosmetic localAi override replaces lore line cleanly without touching canonical place name
+  sim.map.aiSiteLore = { [scenicSite.id]: '<b>Neon freight</b> drones idle beside the bay.' };
+  const aiDesc = describeMapObject(sim, vgStub, 0);
+  assert.ok(aiDesc);
+  assert.equal(aiDesc.title, scenicSite.name, 'AI lore override must preserve canonical site.name');
+  assert.equal(aiDesc.benefit, 'Neon freight drones idle beside the bay.');
+});
