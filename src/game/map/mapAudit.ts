@@ -4,7 +4,7 @@
  */
 
 import type { MapDataFields, MapGenerationMetrics } from './constants.js';
-import { hasAlternateRoadRoute, isBridgePropOnValidGraphSite } from './worldGraph.js';
+import { distanceToPath, getPlaceById, hasAlternateRoadRoute, isBridgePropOnValidGraphSite } from './worldGraph.js';
 
 const AUDIT_BIOME = {
   DIRT: 0,
@@ -78,6 +78,10 @@ export interface MapAuditReport {
   bridgePropsNearWaterCount: number;
   severedLinksCount: number;
   severedLinksWithoutAlternateRoute: number;
+  powerLinksCount: number;
+  pipelineLinksCount: number;
+  utilityLinksMissingPlaceCount: number;
+  powerPylonsNotOnLink: number;
   totalPropsCount: number;
   outskirtsStructuresTotal: number;
   outskirtsStructuresInScene: number;
@@ -681,6 +685,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   let standaloneBridgePropsCount = 0;
   let bridgePropsNotOnLink = 0;
   let bridgePropsNearWaterCount = 0;
+  let powerPylonsNotOnLink = 0;
 
   let outskirtsStructuresTotal = 0;
   let outskirtsStructuresInScene = 0;
@@ -757,6 +762,19 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       }
     }
 
+    if (ip.type === 'utilityPowerPylon') {
+      const powerLinks = mapData.worldGraph?.links || [];
+      let onPowerLink = false;
+      for (let li = 0; li < powerLinks.length; li++) {
+        const l = powerLinks[li];
+        if (l.cls === 'power' && distanceToPath(ip.tx, ip.tz, l.path) <= 5.5) {
+          onPowerLink = true;
+          break;
+        }
+      }
+      if (!onPowerLink) powerPylonsNotOnLink++;
+    }
+
     if (FRONTIER_OUTPOST_PROPS.has(ip.type)) {
       frontierOutpostPropsTotal++;
       if (!ip.inDistrict) {
@@ -817,9 +835,19 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
 
   let severedLinksCount = 0;
   let severedLinksWithoutAlternateRoute = 0;
+  let powerLinksCount = 0;
+  let pipelineLinksCount = 0;
+  let utilityLinksMissingPlaceCount = 0;
   if (mapData.worldGraph && Array.isArray(mapData.worldGraph.links)) {
     for (let i = 0; i < mapData.worldGraph.links.length; i++) {
       const link = mapData.worldGraph.links[i];
+      if (link.cls === 'power' || link.cls === 'pipeline') {
+        if (link.cls === 'power') powerLinksCount++;
+        else pipelineLinksCount++;
+        if (!getPlaceById(mapData.worldGraph, link.from) || !getPlaceById(mapData.worldGraph, link.to)) {
+          utilityLinksMissingPlaceCount++;
+        }
+      }
       if (link.state !== 'severed') continue;
       severedLinksCount++;
       if (!hasAlternateRoadRoute(mapData.worldGraph, link.id, link.from, link.to)) {
@@ -850,6 +878,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     bridgePropsNearWaterCount,
     severedLinksCount,
     severedLinksWithoutAlternateRoute,
+    powerLinksCount,
+    pipelineLinksCount,
+    utilityLinksMissingPlaceCount,
+    powerPylonsNotOnLink,
     totalPropsCount: props.length,
     outskirtsStructuresTotal,
     outskirtsStructuresInScene,

@@ -2636,7 +2636,7 @@ export class ExpansionRenderer {
         | undefined
     )?.catenaryLinks;
     if (Array.isArray(catenaryLinks)) {
-      const segs = 6;
+      const segs = catenaryLinks.length > 220 ? 4 : 6;
       for (let i = 0; i < catenaryLinks.length; i++) {
         if (this._fxVertCount + segs * 4 >= 16200) break;
         const lk = catenaryLinks[i];

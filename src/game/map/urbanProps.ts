@@ -32,7 +32,7 @@ import {
   populateHighwayAndBridgeDressing,
   type VignettePlacementContext,
 } from './vignettes.js';
-import { placeGraphBridgeProps } from './networkDressing.js';
+import { placeGraphBridgeProps, placeUtilityLinkDressing } from './networkDressing.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
 
 export interface PopulatePropsOptions {
@@ -812,6 +812,8 @@ export function populateRichProps(
   populateFrontierVignettes(vignetteCtx);
   activeStage = 'network_bridges';
   placeGraphBridgeProps(vignetteCtx);
+  activeStage = 'network_utility';
+  placeUtilityLinkDressing(vignetteCtx);
   activeStage = 'highway_dressing';
   populateHighwayAndBridgeDressing(vignetteCtx);
   activeStage = 'expansion_frame';

@@ -19,6 +19,7 @@ import {
   type GameMapLike,
 } from './constants.js';
 import { stampCutAndFillRoadPolyline } from './crossings.js';
+import { ROAD_LINK_CLASSES } from './worldGraph.js';
 
 export type HeightOrSampler = number | ((tProj: number, idx: number) => number) | null;
 
@@ -727,6 +728,7 @@ export function buildMapBridges(
   if (map.worldGraph && Array.isArray(map.worldGraph.links)) {
     for (let li = 0; li < map.worldGraph.links.length; li++) {
       const link = map.worldGraph.links[li];
+      if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
       for (let ci = 0; ci < link.crossings.length; ci++) {
         const cr = link.crossings[ci];
         if (cr.kind !== 'bridge' && cr.kind !== 'causeway') continue;
@@ -780,6 +782,7 @@ export function buildMapViaducts(map: GameMapLike, usedCrystalSet: Set<number> |
   if (map.worldGraph && Array.isArray(map.worldGraph.links)) {
     for (let li = 0; li < map.worldGraph.links.length; li++) {
       const link = map.worldGraph.links[li];
+      if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
       for (let ci = 0; ci < link.crossings.length; ci++) {
         const cr = link.crossings[ci];
         if (cr.kind !== 'viaduct') continue;

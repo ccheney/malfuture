@@ -1819,3 +1819,72 @@ test('Bridge-shaped props obey worldGraph rules: 0 cloverleafs without highway j
   }
   assert.ok(sawSevered, 'Expected at least one sample map to contain a severed-overpass scene');
 });
+
+test('Power lines and pipelines route as worldGraph links with Places, raised catenary cap, and crossing-only pipeBridges (#45)', async () => {
+  const vignettesPath = path.resolve(process.cwd(), 'src/game/map/vignettes.ts');
+  const vignettesSrc = fs.readFileSync(vignettesPath, 'utf8');
+  assert.equal(
+    vignettesSrc.includes('buildPowerCorridor(28, 30') || vignettesSrc.includes('buildPowerCorridor(162, 160'),
+    false,
+    'Hard-coded fixed power corridors must be removed from vignettes.ts (#45)'
+  );
+
+  const { pushCatenaryLink } = await import('../src/game/map/vignettes.js');
+  const { getPlaceById, findPipelineCrossings, distanceToPath } = await import('../src/game/map/worldGraph.js');
+  const { auditMap } = await import('../src/game/map/mapAudit.js');
+
+  // Verify catenary cap no longer truncates at 96 for power links
+  const testMap = generateMap('rustbasin');
+  testMap.catenaryLinks = [];
+  for (let i = 0; i < 128; i++) {
+    pushCatenaryLink(testMap, { x: i * 2, y: 8, z: 10 }, { x: i * 2 + 2, y: 8, z: 10 }, 0.8, 'power');
+  }
+  assert.equal(testMap.catenaryLinks.length, 128, 'Power catenaryLinks must not be truncated at 96 (#45)');
+
+  let totalPipeBridges = 0;
+  for (const id of ['rustbasin', 'bridgehead', 'caldera', 'six_sector_ring', 'shattered_causeway']) {
+    const map = generateMap(id);
+    const rep = auditMap(map);
+    assert.equal(rep.utilityLinksMissingPlaceCount, 0, `${id}: all power/pipeline links must have Place at both ends`);
+    assert.equal(rep.powerPylonsNotOnLink, 0, `${id}: all utilityPowerPylon props must sit on power links`);
+    assert.equal(rep.bridgePropsNotOnLink, 0, `${id}: all pipeBridge props must sit at pipeline crossings`);
+    assert.equal(
+      map.vignettes.some((v) => v.kind === 'high_voltage_corridor'),
+      false,
+      `${id}: legacy high_voltage_corridor vignette must be removed`
+    );
+
+    const powerLinks = map.worldGraph.links.filter((l) => l.cls === 'power');
+    const pipeLinks = map.worldGraph.links.filter((l) => l.cls === 'pipeline');
+    assert.ok(powerLinks.length >= 2, `${id}: expected >= 2 power links`);
+    assert.ok(pipeLinks.length >= 2, `${id}: expected >= 2 pipeline links`);
+    for (const l of [...powerLinks, ...pipeLinks]) {
+      assert.ok(getPlaceById(map.worldGraph, l.from), `${id}: link ${l.id} missing from Place`);
+      assert.ok(getPlaceById(map.worldGraph, l.to), `${id}: link ${l.id} missing to Place`);
+    }
+
+    const pylons = map.props.filter((p) => p.type === 'utilityPowerPylon');
+    const pipeRuns = map.props.filter((p) => p.type === 'pipelineSegmentRun');
+    const pipeBridges = map.props.filter((p) => p.type === 'pipeBridge');
+    assert.ok(pylons.length >= 4, `${id}: expected >= 4 utilityPowerPylon props along power links`);
+    assert.ok(pipeRuns.length >= 4, `${id}: expected >= 4 pipelineSegmentRun props along pipeline links`);
+    totalPipeBridges += pipeBridges.length;
+
+    const crossings = findPipelineCrossings(map.worldGraph, map.biomes, MAP_SIZE);
+    for (const pb of pipeBridges) {
+      const t = map.worldToTile(pb.x, pb.z);
+      assert.ok(
+        crossings.some((c) => Math.hypot(c.tx - t.tx, c.tz - t.tz) <= 5.5),
+        `${id}: pipeBridge at (${t.tx},${t.tz}) must sit at a pipeline crossing over road or water`
+      );
+      assert.ok(
+        pipeLinks.some((l) => distanceToPath(t.tx, t.tz, l.path) <= 5.5),
+        `${id}: pipeBridge must belong to a pipeline link`
+      );
+    }
+  }
+  assert.ok(
+    totalPipeBridges >= 1,
+    'Expected at least one pipeBridge at pipeline road/water crossings across sample maps'
+  );
+});

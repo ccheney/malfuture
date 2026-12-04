@@ -84,6 +84,10 @@ function summarizeReports(label, reports) {
     ruinedOverpassesTotal: sum((r) => r.bridgePropsByType.ruinedOverpass),
     pipeBridgesTotal: sum((r) => r.bridgePropsByType.pipeBridge),
     severedLinksTotal: sum((r) => r.severedLinksCount),
+    powerLinksTotal: sum((r) => r.powerLinksCount),
+    pipelineLinksTotal: sum((r) => r.pipelineLinksCount),
+    utilityLinksMissingPlaceTotal: sum((r) => r.utilityLinksMissingPlaceCount),
+    powerPylonsNotOnLinkTotal: sum((r) => r.powerPylonsNotOnLink),
     standaloneFrontierOutpostPropsTotal: sum((r) => r.standaloneFrontierOutpostPropsCount),
     avgOutskirtsInScene: +(sum((r) => r.outskirtsStructuresInScene) / n).toFixed(1),
     avgOutskirtsOutsideScene: +(sum((r) => r.outskirtsStructuresOutsideScene) / n).toFixed(1),
@@ -135,6 +139,18 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
       report.severedLinksWithoutAlternateRoute,
       0,
       `${preset.id}: severed link must preserve alternate road route (#44)`
+    );
+    assert.ok(report.powerLinksCount >= 1, `${preset.id}: expected >= 1 power link (#45)`);
+    assert.ok(report.pipelineLinksCount >= 1, `${preset.id}: expected >= 1 pipeline link (#45)`);
+    assert.equal(
+      report.utilityLinksMissingPlaceCount,
+      0,
+      `${preset.id}: every power/pipeline link must have a Place at both ends (#45)`
+    );
+    assert.equal(
+      report.powerPylonsNotOnLink,
+      0,
+      `${preset.id}: every utilityPowerPylon must sit along a worldGraph power link (#45)`
     );
     assert.equal(
       report.standaloneFrontierOutpostPropsCount,
@@ -224,6 +240,18 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
       report.severedLinksWithoutAlternateRoute,
       0,
       `procedural(${cfg.seed}): severed link must preserve alternate road route (#44)`
+    );
+    assert.ok(report.powerLinksCount >= 1, `procedural(${cfg.seed}): expected >= 1 power link (#45)`);
+    assert.ok(report.pipelineLinksCount >= 1, `procedural(${cfg.seed}): expected >= 1 pipeline link (#45)`);
+    assert.equal(
+      report.utilityLinksMissingPlaceCount,
+      0,
+      `procedural(${cfg.seed}): every power/pipeline link must have a Place at both ends (#45)`
+    );
+    assert.equal(
+      report.powerPylonsNotOnLink,
+      0,
+      `procedural(${cfg.seed}): every utilityPowerPylon must sit along a worldGraph power link (#45)`
     );
     assert.equal(
       report.standaloneFrontierOutpostPropsCount,

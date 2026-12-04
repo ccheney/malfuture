@@ -94,7 +94,14 @@ export function pushCatenaryLink(
   kind: 'power' | 'pipe' = 'power'
 ): void {
   const { catenaryLinks } = ensureVignetteArrays(map);
-  if (catenaryLinks.length >= 96) return;
+  if (kind !== 'power') {
+    let pipeCount = 0;
+    for (let i = 0; i < catenaryLinks.length; i++) {
+      if (catenaryLinks[i].kind !== 'power') pipeCount++;
+    }
+    if (pipeCount >= 96) return;
+  }
+  if (catenaryLinks.length >= 512) return;
   catenaryLinks.push({
     x0: p0.x,
     y0: p0.y,
@@ -906,54 +913,7 @@ export function populateFrontierVignettes(ctx: VignettePlacementContext): void {
     }
   }
 
-  // --------------------------------------------------------------------------
-  // 7. High-Voltage Corridor (chained utilityPowerPylon runs with CatenaryLink)
-  // --------------------------------------------------------------------------
-  const buildPowerCorridor = (startTx: number, startTz: number, dx: number, dz: number, steps: number): void => {
-    const placedPylons: MapProp[] = [];
-    const yaw = Math.atan2(dx, dz);
-    for (let s = 0; s < steps; s++) {
-      const targetTx = clamp(Math.round(startTx + dx * s * 8), 8, MAP_SIZE - 9);
-      const targetTz = clamp(Math.round(startTz + dz * s * 8), 8, MAP_SIZE - 9);
-      let pylon: MapProp | null = null;
-      for (let r = 0; r <= 3 && !pylon; r++) {
-        for (let oz = -r; oz <= r && !pylon; oz++) {
-          for (let ox = -r; ox <= r && !pylon; ox++) {
-            const ptx = targetTx + ox;
-            const ptz = targetTz + oz;
-            if (districtTileIndex[ptz * MAP_SIZE + ptx] >= 0) continue;
-            pylon = tryPlaceVignetteProp(ctx, 'utilityPowerPylon', ptx, ptz, 'land', 0.98, 1.12, yaw, {
-              minSpawnDist: 17,
-              minPeerDist: 10,
-            });
-          }
-        }
-      }
-      if (pylon) {
-        if (placedPylons.length > 0) {
-          const prev = placedPylons[placedPylons.length - 1];
-          const span = Math.hypot(pylon.x - prev.x, pylon.z - prev.z);
-          if (span >= 8 && span <= 28) {
-            pushCatenaryLink(
-              map,
-              { x: prev.x, y: prev.y + 4.1 * prev.scale, z: prev.z },
-              { x: pylon.x, y: pylon.y + 4.1 * pylon.scale, z: pylon.z },
-              clamp(span * 0.08, 0.7, 1.6),
-              'power'
-            );
-          }
-        }
-        placedPylons.push(pylon);
-      }
-    }
-    if (placedPylons.length >= 2) {
-      const mid = placedPylons[Math.floor(placedPylons.length / 2)];
-      const t = map.worldToTile(mid.x, mid.z);
-      claimCenter('high_voltage_corridor', 'High-Voltage Transmission Line', t.tx, t.tz, yaw);
-    }
-  };
-  buildPowerCorridor(28, 30, 1, 0.28, 7);
-  buildPowerCorridor(162, 160, -1, -0.28, 7);
+  // 7. High-Voltage Transmission Corridors are now routed as worldGraph 'power' links (#45) in networkDressing.ts
 
   // --------------------------------------------------------------------------
   // 8. Subterranean Tunnel Portal & Roof Vent Deck (at map.tunnels endpoints + cliff passes)

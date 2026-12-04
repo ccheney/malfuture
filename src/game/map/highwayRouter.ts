@@ -354,10 +354,11 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   const cameCrossing: Array<CrossingCandidate | null> = new Array(cN).fill(null);
   const state = new Uint8Array(cN); // 0=unvisited, 1=open, 2=closed
 
-  type PathMode = 'highway' | 'arterial' | 'portal' | 'track';
+  type PathMode = 'highway' | 'arterial' | 'portal' | 'track' | 'power' | 'pipeline';
 
   const crossingCandidateCache = new Map<string, Map<number, CrossingCandidate[]>>();
   const getCrossingCandidates = (mode: PathMode, maxBridgeSpan: number): Map<number, CrossingCandidate[]> => {
+    if (mode === 'power' || mode === 'pipeline') return new Map();
     const key = `${mode}:${maxBridgeSpan}`;
     let cached = crossingCandidateCache.get(key);
     if (!cached) {
@@ -388,20 +389,46 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     const idx = tz * gridSize + tx;
     const b = biomes[idx];
     if (fineKeepout[idx]) {
-      return { cost: mode === 'track' ? 200 : 3200, isWater: false, isCliff: false };
+      return {
+        cost: mode === 'track' ? 200 : mode === 'power' ? 240 : mode === 'pipeline' ? 260 : 3200,
+        isWater: false,
+        isCliff: false,
+      };
     }
     if (b === BIOME.ASPHALT) {
+      if (mode === 'power') return { cost: 190, isWater: false, isCliff: false };
+      if (mode === 'pipeline') return { cost: 320, isWater: false, isCliff: false };
       // Loop arterials should actually create a bypass instead of tracing a 1.5x+ MST detour on existing asphalt
       return { cost: mode === 'arterial' ? 95 : 25, isWater: false, isCliff: false };
     }
     if (b === BIOME.WATER || b === BIOME.SEEP) {
-      return { cost: mode === 'track' ? 2600 : mode === 'portal' ? 1800 : 550, isWater: true, isCliff: false };
+      return {
+        cost:
+          mode === 'power' ? 260 : mode === 'pipeline' ? 480 : mode === 'track' ? 2600 : mode === 'portal' ? 1800 : 550,
+        isWater: true,
+        isCliff: false,
+      };
     }
     if (b === BIOME.CLIFF) {
-      return { cost: mode === 'track' ? 2600 : mode === 'portal' ? 1800 : 750, isWater: false, isCliff: true };
+      return {
+        cost:
+          mode === 'power'
+            ? 320
+            : mode === 'pipeline'
+              ? 2200
+              : mode === 'track'
+                ? 2600
+                : mode === 'portal'
+                  ? 1800
+                  : 750,
+        isWater: false,
+        isCliff: true,
+      };
     }
-    if (b === BIOME.MARSH) return { cost: 220, isWater: false, isCliff: false };
-    if (b === BIOME.FORD) return { cost: 150, isWater: false, isCliff: false };
+    if (b === BIOME.MARSH)
+      return { cost: mode === 'power' ? 130 : mode === 'pipeline' ? 150 : 220, isWater: false, isCliff: false };
+    if (b === BIOME.FORD)
+      return { cost: mode === 'power' ? 140 : mode === 'pipeline' ? 220 : 150, isWater: false, isCliff: false };
     return { cost: 100, isWater: false, isCliff: false };
   };
 
@@ -440,8 +467,9 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     const rawSz = clamp(Math.floor(az / cellStep), 1, cw - 2);
     const rawEx = clamp(Math.floor(bx / cellStep), 1, cw - 2);
     const rawEz = clamp(Math.floor(bz / cellStep), 1, cw - 2);
-    const [sx, sz] = snapDryCoarseCell(rawSx, rawSz, mode);
-    const [ex, ez] = mode === 'track' ? [rawEx, rawEz] : snapDryCoarseCell(rawEx, rawEz, mode);
+    const isUtilityMode = mode === 'power' || mode === 'pipeline';
+    const [sx, sz] = isUtilityMode ? [rawSx, rawSz] : snapDryCoarseCell(rawSx, rawSz, mode);
+    const [ex, ez] = mode === 'track' || isUtilityMode ? [rawEx, rawEz] : snapDryCoarseCell(rawEx, rawEz, mode);
 
     const INF = 0x3fffffff;
     gScore.fill(INF);
@@ -547,16 +575,28 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
 
         const info = sampleCellCost(nx, nz, mode);
         const isTrackGoal = mode === 'track' && nIdx === goalIdx;
-        if ((info.isWater || info.isCliff) && !isTrackGoal) continue;
+        if (!isUtilityMode && (info.isWater || info.isCliff) && !isTrackGoal) continue;
 
         const nTx = clamp(nx * cellStep + 2, 2, gridSize - 3);
         const nTz = clamp(nz * cellStep + 2, 2, gridSize - 3);
-        if (!isTrackGoal && mode !== 'track' && segmentTouchesObstacle(cTx, cTz, nTx, nTz, biomes, gridSize)) {
+        if (
+          !isUtilityMode &&
+          !isTrackGoal &&
+          mode !== 'track' &&
+          segmentTouchesObstacle(cTx, cTz, nTx, nTz, biomes, gridSize)
+        ) {
           continue;
         }
 
         const nh = heights[nTz * gridSize + nTx];
-        const slopePen = !info.isWater && !info.isCliff ? Math.round(Math.max(0, Math.abs(nh - ch) - 0.35) * 600) : 0;
+        const slopePen =
+          mode === 'power'
+            ? Math.round(Math.max(0, Math.abs(nh - ch) - 0.5) * 140)
+            : mode === 'pipeline'
+              ? Math.round(Math.max(0, Math.abs(nh - ch) - 0.35) * 420)
+              : !info.isWater && !info.isCliff
+                ? Math.round(Math.max(0, Math.abs(nh - ch) - 0.35) * 600)
+                : 0;
         const tentG = gScore[cur] + Math.round((stepDist * info.cost) / 100) + slopePen;
         if (tentG < gScore[nIdx]) {
           cameFrom[nIdx] = cur;
@@ -1224,10 +1264,19 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   }
 
   // 3. Register resource places (salvage relays + seep clusters) and route non-paving 'track' links (Decision 4)
+  const seepResourcePlaces: Array<{ place: Place; isVoltaic: boolean }> = [];
+  const salvageResourcePlaces: Place[] = [];
   if (hubPlaces.length > 0) {
-    const resourceSpecs: Array<{ tx: number; tz: number; name: string }> = [];
+    const resourceSpecs: Array<{ tx: number; tz: number; name: string; kind: 'salvage' | 'seep'; isVoltaic: boolean }> =
+      [];
     for (let i = 0; i < salvageNodes.length; i++) {
-      resourceSpecs.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz, name: `Salvage Relay ${i + 1}` });
+      resourceSpecs.push({
+        tx: salvageNodes[i].tx,
+        tz: salvageNodes[i].tz,
+        name: `Salvage Relay ${i + 1}`,
+        kind: 'salvage',
+        isVoltaic: false,
+      });
     }
     for (let i = 0; i < seepNodes.length; i++) {
       const isVoltaic = (seepNodes[i].variant ?? 0) >= 2;
@@ -1235,12 +1284,16 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         tx: seepNodes[i].tx,
         tz: seepNodes[i].tz,
         name: isVoltaic ? `Starfire Cluster ${i + 1}` : `Vitrix Vein ${i + 1}`,
+        kind: 'seep',
+        isVoltaic,
       });
     }
 
     for (let i = 0; i < resourceSpecs.length; i++) {
       const rs = resourceSpecs[i];
       const resPlace = addPlace(worldGraph, 'resource', rs.tx, rs.tz, rs.name);
+      if (rs.kind === 'seep') seepResourcePlaces.push({ place: resPlace, isVoltaic: rs.isVoltaic });
+      else salvageResourcePlaces.push(resPlace);
       let nearestHub = hubPlaces[0];
       let bestD = Infinity;
       for (let hi = 0; hi < hubPlaces.length; hi++) {
@@ -1448,6 +1501,146 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     }
   };
   ensureBridgeEndpointsConnected();
+
+  // 5. Route 'power' and 'pipeline' utility links between bases, districts, and resource/utility nodes (#45)
+  const simplifyUtilityPolyline = (pts: Array<[number, number]>): Array<[number, number]> => {
+    if (pts.length <= 2) return pts;
+    const out: Array<[number, number]> = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [px, pz] = out[out.length - 1];
+      const [cx, cz] = pts[i];
+      const [nx, nz] = pts[i + 1];
+      const dx1 = cx - px;
+      const dz1 = cz - pz;
+      const dx2 = nx - cx;
+      const dz2 = nz - cz;
+      const cross = Math.abs(dx1 * dz2 - dz1 * dx2);
+      const d = Math.hypot(cx - px, cz - pz);
+      if (cross > 1.2 || d >= 14) {
+        out.push([cx, cz]);
+      }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  };
+
+  const routeMstUtilityLinks = (nodes: Place[], cls: 'power' | 'pipeline'): void => {
+    if (nodes.length < 2) return;
+    const n = nodes.length;
+    const inTree = new Uint8Array(n);
+    inTree[0] = 1;
+    const edgeSeen = new Set<string>();
+    for (let step = 1; step < n; step++) {
+      let bestU = -1;
+      let bestV = -1;
+      let bestD2 = Infinity;
+      for (let u = 0; u < n; u++) {
+        if (!inTree[u]) continue;
+        for (let v = 0; v < n; v++) {
+          if (inTree[v]) continue;
+          const dx = nodes[v].tx - nodes[u].tx;
+          const dz = nodes[v].tz - nodes[u].tz;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            bestU = u;
+            bestV = v;
+          }
+        }
+      }
+      if (bestU < 0 || bestV < 0) break;
+      inTree[bestV] = 1;
+      const a = nodes[bestU];
+      const b = nodes[bestV];
+      const lo = Math.min(a.id, b.id);
+      const hi = Math.max(a.id, b.id);
+      const key = `${cls}:${lo}:${hi}`;
+      if (edgeSeen.has(key) || a.id === b.id) continue;
+      edgeSeen.add(key);
+      const rawPath = runCoarseSearch(a.tx, a.tz, b.tx, b.tz, cls, 36);
+      const pts =
+        rawPath && rawPath.length >= 2
+          ? simplifyUtilityPolyline(rawPath)
+          : [[a.tx, a.tz] as [number, number], [b.tx, b.tz] as [number, number]];
+      addLink(worldGraph, cls, a.id, b.id, pts, [], 'intact');
+    }
+  };
+
+  // 5a. Power network: connect bases, districts, and voltaic resource clusters
+  const powerSeenIds = new Set<number>();
+  const powerNodes: Place[] = [];
+  const pushPowerNode = (pl: Place): void => {
+    if (powerSeenIds.has(pl.id)) return;
+    powerSeenIds.add(pl.id);
+    powerNodes.push(pl);
+  };
+  for (const pl of basePlaces) pushPowerNode(pl);
+  for (const pl of districtPlaces) pushPowerNode(pl);
+  const voltaicNodes = seepResourcePlaces.filter((s) => s.isVoltaic).map((s) => s.place);
+  const powerResourceFeeders = (voltaicNodes.length > 0 ? voltaicNodes : seepResourcePlaces.map((s) => s.place)).slice(
+    0,
+    3
+  );
+  for (const pl of powerResourceFeeders) pushPowerNode(pl);
+  routeMstUtilityLinks(powerNodes, 'power');
+
+  // 5b. Pipeline network: connect industrial districts, base hubs, and extraction/acid resource nodes
+  const industrialHubs: Place[] = [];
+  for (let i = 0; i < districtPlaces.length; i++) {
+    if (districts[i]?.kind === 'industrial_hub') industrialHubs.push(districtPlaces[i]);
+  }
+  const industryTargets =
+    industrialHubs.length > 0 ? industrialHubs : districtPlaces.length > 0 ? districtPlaces.slice(0, 2) : basePlaces;
+
+  const pipeBackboneSeen = new Set<number>();
+  const pipeBackbone: Place[] = [];
+  for (const pl of industryTargets) {
+    if (!pipeBackboneSeen.has(pl.id)) {
+      pipeBackboneSeen.add(pl.id);
+      pipeBackbone.push(pl);
+    }
+  }
+  for (const pl of basePlaces.slice(0, 2)) {
+    if (!pipeBackboneSeen.has(pl.id)) {
+      pipeBackboneSeen.add(pl.id);
+      pipeBackbone.push(pl);
+    }
+  }
+  routeMstUtilityLinks(pipeBackbone, 'pipeline');
+
+  const acidNodes = seepResourcePlaces.filter((s) => !s.isVoltaic).map((s) => s.place);
+  const pipeFeeders: Place[] = [
+    ...(acidNodes.length > 0 ? acidNodes : seepResourcePlaces.map((s) => s.place)).slice(0, 3),
+    ...salvageResourcePlaces.slice(0, 2),
+  ];
+  const pipeTargets = industryTargets.length > 0 ? industryTargets : pipeBackbone;
+  const pipeEdgeSeen = new Set<string>();
+  for (let i = 0; i < pipeFeeders.length && pipeTargets.length > 0; i++) {
+    const src = pipeFeeders[i];
+    let nearestTarget = pipeTargets[0];
+    let bestD2 = Infinity;
+    for (let ti = 0; ti < pipeTargets.length; ti++) {
+      const t = pipeTargets[ti];
+      if (t.id === src.id) continue;
+      const d2 = (t.tx - src.tx) ** 2 + (t.tz - src.tz) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        nearestTarget = t;
+      }
+    }
+    if (nearestTarget.id === src.id) continue;
+    const lo = Math.min(src.id, nearestTarget.id);
+    const hi = Math.max(src.id, nearestTarget.id);
+    const key = `pipeline:${lo}:${hi}`;
+    if (pipeEdgeSeen.has(key)) continue;
+    pipeEdgeSeen.add(key);
+    const rawPipe = runCoarseSearch(src.tx, src.tz, nearestTarget.tx, nearestTarget.tz, 'pipeline', 36);
+    const pipePts =
+      rawPipe && rawPipe.length >= 2
+        ? simplifyUtilityPolyline(rawPipe)
+        : [[src.tx, src.tz] as [number, number], [nearestTarget.tx, nearestTarget.tz] as [number, number]];
+    addLink(worldGraph, 'pipeline', src.id, nearestTarget.id, pipePts, [], 'intact');
+  }
 
   return {
     autoBridges,
