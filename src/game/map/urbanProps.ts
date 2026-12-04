@@ -826,10 +826,23 @@ export function populateRichProps(
       return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, undefined, networkBridgesRng);
     },
   });
+  // District skirts and highway dressing draw from their own streams too (#22), so a prop more or
+  // fewer in one of them changes no other stage's draws.
+  const withStageRng = (stage: string): VignettePlacementContext => {
+    const stageRng = createStageRng(map.seed, stage);
+    return {
+      ...vignetteCtx,
+      rng: stageRng,
+      registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08, stageOverride) => {
+        if (props.length >= maxPropCap) return null;
+        return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, stageOverride, stageRng);
+      },
+    };
+  };
   activeStage = 'district_skirt';
-  placeDistrictSkirtsAndGateways(vignetteCtx);
+  placeDistrictSkirtsAndGateways(withStageRng('district_skirt'));
   activeStage = 'highway_dressing';
-  populateHighwayAndBridgeDressing(vignetteCtx);
+  populateHighwayAndBridgeDressing(withStageRng('highway_dressing'));
   if (!map.sceneSites?.some((s) => Boolean(s.rule))) {
     activeStage = 'expansion_frame';
     frameExpansionFeatures(vignetteCtx);

@@ -27,6 +27,7 @@ import {
   type UtilityPlanSite,
 } from './constants.js';
 import { buildDistrictTileIndex } from './networkPlanning.js';
+import { buildLinkLaneClearanceMask } from './propPlacement.js';
 import {
   PIPE_APPROACH_OFFSET,
   PIPE_APPROACH_REACH,
@@ -34,6 +35,7 @@ import {
   PYLON_PATH_REACH,
   districtRadiusByPlaceId,
   distanceToPath,
+  findDistrictHighwayEntries,
   findPipelineCrossings,
   getPlaceById,
   linkPathKey,
@@ -107,6 +109,8 @@ function buildReservedMask(map: GameMapLike, usedTiles: ReadonlySet<number>): Ui
   anchors(map.geoVents, 1);
   anchors(map.cryoLeaks, 1);
   anchors(map.streetTransformers, 1);
+  // The land beside each highway entry to a district is kept for its gateway sign mount (prop stage).
+  for (const e of findDistrictHighwayEntries(map.worldGraph, map.urbanDistricts || [])) markDisk(e.tx, e.tz, 20, 4);
   const bridges = map.bridges || [];
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
@@ -172,6 +176,8 @@ function isNearBridgeEndOrSalvage(map: GameMapLike, tx: number, tz: number, pad:
 interface PlanMasks {
   reserved: Uint8Array;
   landKeepout: Uint8Array;
+  /** Road, track and maglev cores (`buildLinkLaneClearanceMask`): blocking pylons and pipe bridges stay off them. */
+  laneCore: Uint8Array;
   districtIndex: Int16Array;
   /** `isInsideSpawnBuildZone`. */
   inSpawnZone: (tx: number, tz: number) => boolean;
@@ -189,6 +195,7 @@ function buildPlanMasks(map: GameMapLike, usedTiles: ReadonlySet<number>): PlanM
   return {
     reserved: buildReservedMask(map, usedTiles),
     landKeepout: buildLandKeepout(map),
+    laneCore: buildLinkLaneClearanceMask(map),
     districtIndex: buildDistrictTileIndex(map),
     inSpawnZone: (tx, tz) => {
       const idx = tz * n + tx;
@@ -321,7 +328,7 @@ interface PlanAttempt {
 }
 
 function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
-  const { reserved, landKeepout, districtIndex, inSpawnZone, spawnDist, nearBridge } = masks;
+  const { reserved, landKeepout, laneCore, districtIndex, inSpawnZone, spawnDist, nearBridge } = masks;
   const n = map.size || DEFAULT_GRID_SIZE;
   const graph = map.worldGraph;
   const { biomes, walkGrid } = map;
@@ -351,7 +358,7 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
     }
     return open >= 4;
   };
-  /** Mirrors `canPlaceOnSurface(..., 'land')` for a tall prop, plus the district rule. */
+  /** Mirrors `canPlaceOnSurface(..., 'land')` for a tall prop, plus the district rule and the link lane clearance. */
   const landOk = (
     tx: number,
     tz: number,
@@ -362,7 +369,7 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
     if (!baseOk(tx, tz, minSpawn)) return false;
     const idx = tz * n + tx;
     if (!allowDistrict && districtIndex[idx] >= 0) return false;
-    if (landKeepout[idx]) return false;
+    if (landKeepout[idx] || laneCore[idx]) return false;
     if (!allowNearBridge && nearBridge(tx, tz)) return false;
     return breathingRoom(tx, tz);
   };
@@ -521,7 +528,7 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
       const tz = pc.tz + OFFSETS_R5[oi][1];
       // Mirrors the old search: a bank tile beside water, or a land tile beside the road.
       const ok = pc.kind === 'water' ? baseOk(tx, tz, 16) : landOk(tx, tz, 16, true, true);
-      if (!ok) continue;
+      if (!ok || laneCore[tz * n + tx]) continue;
       if (nearestOfType('pipeBridge', tx, tz, PIPE_BRIDGE_MIN_GAP) >= 0) continue;
       bridge = addSite({ type: 'pipeBridge', tx, tz, yaw: pc.yaw });
     }
@@ -704,10 +711,15 @@ function reroutePipeline(map: GameMapLike, link: Link, stepCost: Uint8Array, cou
 
 /**
  * Plan utility dressing, reroute each pipeline that cannot be dressed once, and drop the utility
- * links that still cannot be dressed. Stores the plan on `map.utilityPlan` for the prop stage and
+ * links that still cannot be dressed. Links in `options.noReroute` (scene taps) are dropped rather than
+ * rerouted: a tap that cannot be dressed leaves its site unfed, and the site is shown abandoned. Stores the plan on `map.utilityPlan` for the prop stage and
  * returns the fine cells the reroutes expanded.
  */
-export function planUtilityDressing(map: GameMapLike, usedTiles: ReadonlySet<number>): { expansions: number } {
+export function planUtilityDressing(
+  map: GameMapLike,
+  usedTiles: ReadonlySet<number>,
+  options: { noReroute?: ReadonlySet<Link> } = {}
+): { expansions: number } {
   const counter = { expansions: 0 };
   const graph = map.worldGraph;
   if (!graph) return counter;
@@ -746,7 +758,7 @@ export function planUtilityDressing(map: GameMapLike, usedTiles: ReadonlySet<num
     const dropNow = new Set<number>();
     for (const id of attempt.failing) {
       const link = graph.links[id];
-      if (link.cls === 'pipeline' && !rerouted.has(link)) {
+      if (link.cls === 'pipeline' && !rerouted.has(link) && !options.noReroute?.has(link)) {
         rerouted.add(link);
         stepCost ??= buildRerouteCost(map, masks);
         const before = link.path;

@@ -48,10 +48,7 @@ import {
   type SalvageNode,
   type ZoneId,
 } from './map/constants.js';
-import { computeMapFields } from './map/fields.js';
-import { assignLandUseZones } from './map/landUse.js';
-import { composeSceneKits } from './map/sceneComposer.js';
-import { DEFAULT_SCENE_KITS } from './map/sceneKits/index.js';
+import { runSceneStage } from './map/sceneComposer.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
 import { routeInterCityHighways, paintDistrictStreetGrids, connectBasePadsToRoads } from './map/highwayRouter.js';
@@ -81,7 +78,6 @@ import {
 import { spreadSalvageNodes, seedCluster, populateScrapFields } from './map/resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './map/expansionFeatures.js';
 import { finalizeRoadStage } from './map/roadStage.js';
-import { planUtilityDressing } from './map/utilityPlanning.js';
 import { populateRichProps } from './map/urbanProps.js';
 import { assignSeededPlaceNames } from './map/placeNames.js';
 import { runLegacyMapRecipe } from './map/legacyMaps.js';
@@ -467,16 +463,9 @@ export function generateMap(
   );
 
   attachExpansionFeatures(map, rng, used, expansionHints);
-  // Utility dressing sites and the utility links that can be drawn, before any prop stage (#45).
-  const utilityPlanStats = planUtilityDressing(map, used);
-
-  map.fields = computeMapFields(map);
-  map.zones = assignLandUseZones(map, map.fields);
-  if (previewOnly) {
-    map.sceneSites = [];
-  } else {
-    composeSceneKits(map, DEFAULT_SCENE_KITS);
-  }
+  // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
+  // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
+  const sceneStats = runSceneStage(map, used, previewOnly);
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
   // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
@@ -487,7 +476,8 @@ export function generateMap(
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
     networkNodeExpansions: highwayPlan.networkNodeExpansions,
-    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + utilityPlanStats.expansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + sceneStats.utilityExpansions,
+    sceneNodeExpansions: sceneStats.sceneExpansions,
     trackNodeExpansions: trackCounter.expansions,
   };
 

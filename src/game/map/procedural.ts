@@ -50,12 +50,8 @@ import {
 } from './terrainSculpting.js';
 import { scatterSectorPoints, seedCluster, populateScrapFields } from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
-import { computeMapFields } from './fields.js';
-import { assignLandUseZones } from './landUse.js';
-import { composeSceneKits } from './sceneComposer.js';
-import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
+import { runSceneStage } from './sceneComposer.js';
 import { finalizeRoadStage } from './roadStage.js';
-import { planUtilityDressing } from './utilityPlanning.js';
 import { populateRichProps } from './urbanProps.js';
 import { assignSeededPlaceNames } from './placeNames.js';
 
@@ -930,16 +926,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     midAngles,
     autoBridges: highwayPlan.autoBridges,
   });
-  // Utility dressing sites and the utility links that can be drawn, before any prop stage (#45).
-  const utilityPlanStats = planUtilityDressing(map, used);
-
-  map.fields = computeMapFields(map);
-  map.zones = assignLandUseZones(map, map.fields);
-  if (previewOnly) {
-    map.sceneSites = [];
-  } else {
-    composeSceneKits(map, DEFAULT_SCENE_KITS);
-  }
+  // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
+  // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
+  const sceneStats = runSceneStage(map, used, previewOnly);
 
   const propStats = previewOnly
     ? { placementAttempts: 0, propsPlaced: 0 }
@@ -955,7 +944,8 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
     networkNodeExpansions: highwayPlan.networkNodeExpansions,
-    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + utilityPlanStats.expansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + sceneStats.utilityExpansions,
+    sceneNodeExpansions: sceneStats.sceneExpansions,
     trackNodeExpansions: trackCounter.expansions,
   };
 

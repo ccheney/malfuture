@@ -26,6 +26,7 @@ import {
   WAVE2_MAP_SEEDS,
   WAVE2_HAZARD_CONFIG,
 } from '../wave2MapConfig.js';
+import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
 
 export {
   MAPGEN_VERSION,
@@ -377,6 +378,8 @@ export interface MapGenerationMetrics {
   utilityNodeExpansions?: number;
   /** Fine cells expanded routing tracks to resource places (Phase 1). */
   trackNodeExpansions?: number;
+  /** Fine cells expanded routing scene spurs to the road network (Phase 2a). */
+  sceneNodeExpansions?: number;
 }
 
 /** One planned utility prop: the prop stage places it at exactly this tile. */
@@ -451,6 +454,11 @@ export interface MapDataFields {
   fields?: MapFields;
   zones?: MapLandUseZones;
   sceneSites?: SceneSite[];
+  /**
+   * Tiles the scene stage paved as asphalt (spurs and asphalt pads). Spurs are dead ends, so the
+   * audit leaves these out when it looks for a settlement road loop. Rebuilt with the map, never saved.
+   */
+  scenePavedTiles?: number[];
   /** Utility dressing sites chosen in the graph stage (`planUtilityDressing`), placed by the prop stage. */
   utilityPlan?: UtilityPlan;
   /** The severed-overpass site chosen in the road stage (`cutSeveredOverpass`), if any. */
@@ -712,6 +720,8 @@ export const PROP_ID_STAGES: readonly string[] = Object.freeze([
   'vignettes',
   'network_bridges',
   'network_utility',
+  'network_dressing',
+  'district_skirt',
   'highway_dressing',
   'expansion_frame',
   'frontier_outpost',
@@ -721,6 +731,8 @@ export const PROP_ID_STAGES: readonly string[] = Object.freeze([
   'tree_cluster',
   'spore_fern',
   'bush_moss',
+  // One stage per scene kit (`scene_<kit id>`), so a kit's props keep their ids when another kit changes.
+  ...DEFAULT_SCENE_KITS.map((kit) => `scene_${kit.id}`),
   'sim_prop',
 ]);
 

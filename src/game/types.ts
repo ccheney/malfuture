@@ -74,8 +74,13 @@ export interface SceneSite {
   z: number;
   yaw: number;
   footprint: [number, number];
+  /** The `'scene'` place of a site with a spur or a utility tap, else null. */
   placeId: number | null;
+  /** The routed, paved `'arterial'` spur from the road network to `placeId`, else null. */
   spurLinkId: number | null;
+  /** The road link a site stands on (portal, tunnel deck, toll, gantry, interchange, severed overpass), else null. */
+  hostLinkId: number | null;
+  /** Utility links that feed the site: its taps, or the line it stands beside. */
   utilityLinkIds: number[];
   propIds: number[];
   rule?: KitRule;
