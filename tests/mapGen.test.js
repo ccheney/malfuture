@@ -17,6 +17,9 @@ import {
   areBasesConnectedByPavedLinks,
   BIOME,
   TERRAIN_VERTEX_STRIDE,
+  PROP_ID_STAGES,
+  propStageKey24,
+  deriveStablePropId,
 } from '../src/game/mapGen.js';
 import { buildCpuModels, getBuildingModel } from '../src/assets/models.js';
 import { EXPANSION_MAPS } from '../src/game/expansionConfig.js';
@@ -83,7 +86,7 @@ import {
   buildLinkCoreMask,
   buildLinkLaneClearanceMask,
   GATEWAY_SIGN_MOUNT_TYPES,
-} from '../src/game/map/networkDressing.js';
+} from '../src/game/map/propPlacement.js';
 import { getZoneAt } from '../src/game/map/landUse.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
 import { classifyRoadLinkWeights, ROAD_WEIGHT_HIGHWAY, ROAD_WEIGHT_SPUR } from '../src/game/sim/cityAmbient.js';
@@ -305,6 +308,10 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
         );
       }
     }
+    // Coverage, not "every type on every map": at seed 1337 master placed 100-111 of its 112 types per
+    // map and no map had all 112, so the old exact check only held at the old per-map test seeds. This
+    // branch places 98-109 of 109. Becomes a per-theme coverage check when theme packs land (Phase 3, #78).
+    // The three bridge-shaped props are placed only on world-graph sites (#44), so they are not counted.
     const minPropTypes = Math.max(80, Math.floor((allowedProps.size - graphBridgeProps.size) * 0.85));
     assert.ok(
       seenTypes.size >= minPropTypes,
@@ -1246,20 +1253,31 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
   assert.equal(procDry.bridges.length, 0, 'Dry procedural map must not spawn bridges over dry dirt');
 
   const assertBridgeSpansObstacle = (map) => {
+    const crossingKindsByBridgeId = new Map();
+    for (const link of map.worldGraph?.links || []) {
+      for (const cr of link.crossings) {
+        if (!cr.bridgeId) continue;
+        if (!crossingKindsByBridgeId.has(cr.bridgeId)) crossingKindsByBridgeId.set(cr.bridgeId, new Set());
+        crossingKindsByBridgeId.get(cr.bridgeId).add(cr.kind);
+      }
+    }
+    // Every bridge must have finite yaw, cross WATER/SEEP, and have walkable dry approaches
     for (const br of map.bridges) {
       assert.ok(Number.isFinite(br.yaw), `${map.id} ${br.id}: missing finite yaw`);
       assert.ok(br.tiles.length >= 4, `${map.id} ${br.id}: expected >= 4 bridge tiles`);
+      assert.ok(
+        br.kind === 'bridge' || br.kind === 'causeway',
+        `${map.id} ${br.id}: expected kind 'bridge' or 'causeway', got ${br.kind}`
+      );
+      const kinds = crossingKindsByBridgeId.get(br.id);
+      assert.ok(kinds, `${map.id} ${br.id}: expected at least one worldGraph crossing to name this bridge`);
+      for (const kind of kinds)
+        assert.equal(br.kind, kind, `${map.id} ${br.id}: kind must match every crossing naming it`);
       const ax = br.ax ?? br.tx;
       const az = br.az ?? br.tz;
       const bx = br.bx ?? br.tx;
       const bz = br.bz ?? br.tz;
-      const aTx = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(ax)));
-      const aTz = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(az)));
-      const bTx = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(bx)));
-      const bTz = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(bz)));
-      const endMinH = Math.min(map.heights[aTz * MAP_SIZE + aTx], map.heights[bTz * MAP_SIZE + bTx]);
-      let nearObstacle = 0;
-      let gorgeDipTiles = 0;
+      let nearWaterOrSeep = 0;
       const steps = Math.max(6, Math.ceil(Math.hypot(bx - ax, bz - az) * 1.5));
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
@@ -1267,21 +1285,15 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
         const tz = Math.max(3, Math.min(MAP_SIZE - 4, Math.round(az + (bz - az) * t)));
         for (let dz = -3; dz <= 3; dz++) {
           for (let dx = -3; dx <= 3; dx++) {
-            const idx = (tz + dz) * MAP_SIZE + (tx + dx);
-            const nb = map.biomes[idx];
-            if (nb === BIOME.WATER || nb === BIOME.SEEP || nb === BIOME.FORD || nb === BIOME.CLIFF) {
-              nearObstacle++;
-            }
-            if (map.heights[idx] <= endMinH - 0.35) {
-              gorgeDipTiles++;
-            }
+            const nb = map.biomes[(tz + dz) * MAP_SIZE + (tx + dx)];
+            if (nb === BIOME.WATER || nb === BIOME.SEEP) nearWaterOrSeep++;
           }
         }
       }
-      assert.ok(
-        nearObstacle >= 2 || gorgeDipTiles >= 3,
-        `${map.id} ${br.id}: bridge must span WATER, SEEP, FORD, or a gorge/cliff (#46)`
-      );
+      assert.ok(nearWaterOrSeep >= 2, `${map.id} ${br.id}: bridge must cross WATER or SEEP, not dry land`);
+    }
+    for (const vd of map.viaducts || []) {
+      assert.equal(vd.kind, 'viaduct', `${map.id} ${vd.id}: viaduct descriptors must carry kind 'viaduct'`);
     }
   };
 
@@ -2023,7 +2035,7 @@ test('Power lines and pipelines route as worldGraph links with Places, raised ca
     'Legacy vignettes.ts must be deleted after porting to SceneKits (#49)'
   );
 
-  const { pushCatenaryLink } = await import('../src/game/map/networkDressing.js');
+  const { pushCatenaryLink, CATENARY_LINK_CAP } = await import('../src/game/map/propPlacement.js');
   const { getPlaceById, findPipelineCrossings, distanceToPath } = await import('../src/game/map/worldGraph.js');
   const { auditMap } = await import('../src/game/map/mapAudit.js');
 
@@ -2034,6 +2046,19 @@ test('Power lines and pipelines route as worldGraph links with Places, raised ca
     pushCatenaryLink(testMap, { x: i * 2, y: 8, z: 10 }, { x: i * 2 + 2, y: 8, z: 10 }, 0.8, 'power');
   }
   assert.equal(testMap.catenaryLinks.length, 128, 'Power catenaryLinks must not be truncated at 96 (#45)');
+  for (let i = 128; i < CATENARY_LINK_CAP + 8; i++) {
+    pushCatenaryLink(testMap, { x: i * 2, y: 8, z: 10 }, { x: i * 2 + 2, y: 8, z: 10 }, 0.8, 'power');
+  }
+  assert.equal(
+    testMap.catenaryLinks.length,
+    CATENARY_LINK_CAP,
+    'catenaryLinks stop at the cap the renderer budgets for'
+  );
+  const rendererSrc = fs.readFileSync(new URL('../src/engine/expansionRenderer.ts', import.meta.url), 'utf8');
+  assert.ok(
+    /CATENARY_VERT_BUDGET = CATENARY_LINK_CAP \* 4 \* 4/.test(rendererSrc) && !/>= 16200\) break/.test(rendererSrc),
+    'Catenary pass must size its own vertex budget from CATENARY_LINK_CAP'
+  );
 
   let totalPipeBridges = 0;
   for (const id of ['rustbasin', 'bridgehead', 'caldera', 'six_sector_ring', 'shattered_causeway']) {
@@ -2946,6 +2971,130 @@ test('Natural-only outskirts scatter filtered by terrain mask and zone, off scen
       const pt = map.worldToTile(sd.x, sd.z);
       const inDist = map.urbanDistricts.some((d) => Math.hypot(pt.tx - d.cx, pt.tz - d.cz) <= d.radius + 2);
       assert.ok(inDist, `${map.id}: skyDrone at (${pt.tx},${pt.tz}) must stay over urbanDistricts`);
+    }
+  }
+});
+
+test('Every prop id stage maps to a distinct, positive 24-bit stage key, and generated stages are registered (#31)', () => {
+  const keys = new Map();
+  for (const stage of PROP_ID_STAGES) {
+    const key = propStageKey24(stage);
+    assert.ok(Number.isInteger(key) && key >= 1 && key <= 0xffffff, `${stage}: stage key ${key} out of range`);
+    assert.ok(!keys.has(key), `${stage} and ${keys.get(key)} share stage key ${key}; rename one`);
+    keys.set(key, stage);
+    const id = deriveStablePropId(stage, 0xffff, 0xfff);
+    assert.ok(Number.isSafeInteger(id) && id > 0, `${stage}: prop id ${id} must be a positive safe integer`);
+  }
+
+  const seenStages = new Set();
+  for (const id of ['rustbasin', 'caldera', 'sunken_harbor', 'blackout_megaplex', 'nomad_badlands']) {
+    for (const p of generateMap(id).props) {
+      if (p.stage) seenStages.add(p.stage);
+      if (p.id !== undefined) assert.ok(Number.isSafeInteger(p.id) && p.id > 0, `${id}: ${p.type} id ${p.id}`);
+    }
+  }
+  for (const stage of seenStages) {
+    assert.ok(PROP_ID_STAGES.includes(stage), `stage "${stage}" stamps prop ids but is not in PROP_ID_STAGES`);
+  }
+});
+
+test('Road stage: preview and match maps share terrain and worldGraph; portal roads reach the map edge (#41, #44)', () => {
+  const procConfigs = [
+    { seed: 4101, players: 4, waterLevel: 'rivers', theme: 'megacity' },
+    { seed: 4202, players: 2, waterLevel: 'islands', theme: 'acid_marsh' },
+    { seed: 4303, players: 6, waterLevel: 'dry', theme: 'wasteland' },
+  ];
+  const pairs = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => [
+    m.id,
+    () => generateMap(m.id),
+    () => generateMap(m.id, undefined, { previewOnly: true }),
+  ]);
+  for (const cfg of procConfigs) {
+    pairs.push([
+      `procedural:${cfg.seed}`,
+      () => generateMap('procedural', cfg.seed, cfg),
+      () => generateMap('procedural', cfg.seed, { ...cfg, previewOnly: true }),
+    ]);
+  }
+  for (const [key, full, preview] of pairs) {
+    const m = full();
+    const p = preview();
+    // Every road, crossing, severed-overpass and utility decision is made before the prop stages,
+    // so a preview (no props) matches the match map.
+    assert.deepEqual(p.worldGraph, m.worldGraph, `${key}: preview worldGraph must equal the match map's`);
+    assert.deepEqual(p.severedOverpass, m.severedOverpass, `${key}: severed overpass site must match`);
+    let walkDiff = 0;
+    let biomeDiff = 0;
+    for (let i = 0; i < m.biomes.length; i++) {
+      if (m.walkGrid[i] !== p.walkGrid[i]) walkDiff++;
+      // The prop stage's only terrain edit is the 3x3 concrete outpost pads (frontier_outpost).
+      if (m.biomes[i] !== p.biomes[i] && !(m.biomes[i] === BIOME.CONCRETE && p.biomes[i] === BIOME.DIRT)) biomeDiff++;
+    }
+    assert.equal(walkDiff, 0, `${key}: preview walkGrid differs on ${walkDiff} tiles`);
+    assert.equal(biomeDiff, 0, `${key}: preview biomes differ on ${biomeDiff} tiles outside outpost pads`);
+
+    for (const portal of m.edgePortals) {
+      const sides = [portal.tz, MAP_SIZE - 1 - portal.tz, portal.tx, MAP_SIZE - 1 - portal.tx];
+      const toEdge = Math.min(...sides);
+      // The run-out goes on to tile 1 unless the next three-wide row toward the edge holds water,
+      // seep, cliff or concrete.
+      const side = sides.indexOf(toEdge);
+      const ox = side === 2 ? -1 : side === 3 ? 1 : 0;
+      const oz = side === 0 ? -1 : side === 1 ? 1 : 0;
+      let blocked = false;
+      for (let w = -1; w <= 1; w++) {
+        const bx = portal.tx + ox + (ox === 0 ? w : 0);
+        const bz = portal.tz + oz + (oz === 0 ? w : 0);
+        const b = m.biomes[bz * MAP_SIZE + bx];
+        if (b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.CLIFF || b === BIOME.CONCRETE) blocked = true;
+      }
+      assert.ok(toEdge <= 1 || blocked, `${key}: portal ${portal.label} road stops ${toEdge} tiles from the edge`);
+      assert.equal(m.biomes[portal.tz * MAP_SIZE + portal.tx], BIOME.ASPHALT, `${key}: portal tile must be asphalt`);
+    }
+  }
+});
+
+test('Tracks are routed over walkable land from a road to every resource place, crossing only by ford (#38, #39)', () => {
+  const maps = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => generateMap(m.id));
+  maps.push(generateMap('procedural', 5151, { players: 4, waterLevel: 'rivers' }));
+  maps.push(generateMap('procedural', 5252, { players: 3, waterLevel: 'islands' }));
+  for (const map of maps) {
+    const g = map.worldGraph;
+    const tracks = g.links.filter((l) => l.cls === 'track');
+    for (const res of g.places.filter((p) => p.kind === 'resource')) {
+      assert.ok(
+        tracks.some((l) => l.to === res.id),
+        `${map.id}: resource ${res.name} has no track`
+      );
+    }
+    for (const l of tracks) {
+      assert.ok(l.path.length >= 2, `${map.id}: track ${l.id} has no path`);
+      const res = g.places[l.to];
+      const end = l.path[l.path.length - 1];
+      assert.ok(end[0] === res.tx && end[1] === res.tz, `${map.id}: track ${l.id} must end at its resource`);
+      const start = l.path[0];
+      assert.equal(
+        map.biomes[start[1] * MAP_SIZE + start[0]],
+        BIOME.ASPHALT,
+        `${map.id}: track ${l.id} must leave a road`
+      );
+      for (const cr of l.crossings) assert.equal(cr.kind, 'ford', `${map.id}: track ${l.id} may only cross by ford`);
+      // Every tile along the path, outside the 2-tile pad around the resource, is walkable land or an existing ford.
+      for (let k = 0; k < l.path.length - 1; k++) {
+        const [x0, z0] = l.path[k];
+        const [x1, z1] = l.path[k + 1];
+        const n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
+        for (let t = 0; t <= n; t++) {
+          const x = x0 + Math.sign(x1 - x0) * t;
+          const z = z0 + Math.sign(z1 - z0) * t;
+          if (Math.max(Math.abs(x - end[0]), Math.abs(z - end[1])) <= 2) continue;
+          const b = map.biomes[z * MAP_SIZE + x];
+          assert.ok(
+            b !== BIOME.WATER && b !== BIOME.SEEP && b !== BIOME.CLIFF,
+            `${map.id}: track ${l.id} crosses biome ${b} at (${x},${z})`
+          );
+        }
+      }
     }
   }
 });

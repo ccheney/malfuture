@@ -16,9 +16,10 @@ import {
   INDUSTRIAL_ACCENTS,
   BIO_CIVIC_PROPS,
   BIO_CIVIC_ACCENTS,
-  hasAdjacentBiome,
+  createBiomeAdjacency,
   minDistToSpawns,
   isInsideSpawnBuildZone,
+  createStageRng,
   deriveStablePropId,
   type TilePoint,
   type MapProp,
@@ -27,14 +28,12 @@ import {
 } from './constants.js';
 import { generateUrbanDistricts } from './roadsAndUrban.js';
 import { getZoneAt } from './landUse.js';
+import { buildLinkCoreMask, COLORED_WAVE6_PROP_TYPES, type VignettePlacementContext } from './propPlacement.js';
 import {
-  buildLinkCoreMask,
-  COLORED_WAVE6_PROP_TYPES,
   placeDistrictSkirtsAndGateways,
   placeGraphBridgeProps,
-  placeUtilityLinkDressing,
+  placePlannedUtilityProps,
   populateHighwayAndBridgeDressing,
-  type VignettePlacementContext,
 } from './networkDressing.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
 
@@ -71,6 +70,9 @@ export function populateRichProps(
   const scaleCount = (n: number): number => Math.max(2, Math.round(n * densityMult));
   const maxPropCap = densityMult < 0.65 ? 2500 : densityMult > 0.95 ? 4600 : 4300;
   const occupied = new Set<number>();
+  // The prop stage repaints only DIRT tiles to CONCRETE (outpost and service pads), after the last
+  // CONCRETE query, so the cached adjacency stays exact for every query below.
+  const hasBiomeNear = createBiomeAdjacency(biomes);
   const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
   const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
   let placementAttempts = 0;
@@ -226,7 +228,7 @@ export function populateRichProps(
     if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
       return false;
     if (linkCoreMask[idx]) return false;
-    if (!allowImpassable && hasAdjacentBiome(biomes, tx, tz, BIOME.RAMP, 2)) return false;
+    if (!allowImpassable && hasBiomeNear(tx, tz, BIOME.RAMP, 2)) return false;
     if (!allowSeep && b === BIOME.SEEP) return false;
     if (!allowImpassable && walkGrid[idx] !== 1) return false;
     return true;
@@ -307,21 +309,23 @@ export function populateRichProps(
     scaleMax: number,
     yawOverride: number | null = null,
     jitter = 0.32,
-    stageOverride?: string
+    stageOverride?: string,
+    stageRng?: SeededRNG
   ): MapProp => {
     const stage = stageOverride || activeStage;
+    const r = stageRng ?? rng;
     const idx = tz * MAP_SIZE + tx;
     occupied.add(idx);
     propTileMap[idx] = 1;
     const { x, z } = map.tileToWorld(tx, tz);
-    const wx = clamp(x + (jitter > 0 ? rng.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
-    const wz = clamp(z + (jitter > 0 ? rng.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
+    const wx = clamp(x + (jitter > 0 ? r.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
+    const wz = clamp(z + (jitter > 0 ? r.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
     const wy = map.getHeightAtWorld(wx, wz);
     const dIdx = districtTileIndex[idx];
     const districtBias =
       dIdx >= 0 ? (dIdx * 3 + Math.floor(tx / 32)) % 10 : (Math.floor(tx / 24) * 3 + Math.floor(tz / 24)) % 10;
     const isColored = COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type);
-    const colorStyle = isColored ? (rng.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : rng.int(0, 9)) : -1;
+    const colorStyle = isColored ? (r.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : r.int(0, 9)) : -1;
     const prop: MapProp = {
       id: allocatePropId(stage, tx, tz),
       stage,
@@ -329,8 +333,8 @@ export function populateRichProps(
       x: wx,
       y: wy,
       z: wz,
-      yaw: yawOverride !== null ? yawOverride : rng.range(0, Math.PI * 2),
-      scale: rng.range(scaleMin, scaleMax),
+      yaw: yawOverride !== null ? yawOverride : r.range(0, Math.PI * 2),
+      scale: r.range(scaleMin, scaleMax),
       colorStyle,
     };
     props.push(prop);
@@ -389,7 +393,7 @@ export function populateRichProps(
       }
 
       const dIdx = districtTileIndex[idx];
-      const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+      const adjAsphalt = hasBiomeNear(tx, tz, BIOME.ASPHALT, 1);
 
       if (dIdx >= 0) {
         const d = districts[dIdx];
@@ -413,12 +417,11 @@ export function populateRichProps(
       const dSpawn = minDistToSpawns(tx, tz, spawns);
       const isOuterEdge = tx <= 10 || tx >= MAP_SIZE - 11 || tz <= 10 || tz >= MAP_SIZE - 11;
       const isCorner = (tx <= 22 && tz <= 22) || (tx >= MAP_SIZE - 23 && tz >= MAP_SIZE - 23);
-      const nearCliff = hasAdjacentBiome(biomes, tx, tz, BIOME.CLIFF, 2);
-      const nearSeep =
-        hasAdjacentBiome(biomes, tx, tz, BIOME.SEEP, 2) || hasAdjacentBiome(biomes, tx, tz, BIOME.WATER, 2);
-      const nearMarsh = hasAdjacentBiome(biomes, tx, tz, BIOME.MARSH, 2);
-      const nearAsphalt = adjAsphalt || hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 2);
-      const nearConcrete = hasAdjacentBiome(biomes, tx, tz, BIOME.CONCRETE, 4);
+      const nearCliff = hasBiomeNear(tx, tz, BIOME.CLIFF, 2);
+      const nearSeep = hasBiomeNear(tx, tz, BIOME.SEEP, 2) || hasBiomeNear(tx, tz, BIOME.WATER, 2);
+      const nearMarsh = hasBiomeNear(tx, tz, BIOME.MARSH, 2);
+      const nearAsphalt = adjAsphalt || hasBiomeNear(tx, tz, BIOME.ASPHALT, 2);
+      const nearConcrete = hasBiomeNear(tx, tz, BIOME.CONCRETE, 4);
 
       if (b === BIOME.CLIFF) {
         cliffSlopeTiles.push([tx, tz]);
@@ -468,6 +471,30 @@ export function populateRichProps(
     shuffle(b.allTiles);
     shuffle(b.curbTiles);
   }
+
+  // Planned utility dressing goes down before any other stage places a prop, at the sites the graph
+  // stage chose (#45), after the tile pools are built and shuffled. The network stages draw jitter,
+  // scale and colour from their own streams (#21), so a pylon more or fewer changes no other stage's
+  // random draws; it only takes its own tile.
+  const networkBridgesRng = createStageRng(map.seed, 'network_bridges');
+  const networkUtilityRng = createStageRng(map.seed, 'network_utility');
+  if (map.utilityPlan) {
+    placePlannedUtilityProps(map, map.utilityPlan, (site, stage, scaleMin, scaleMax) =>
+      addProp(
+        site.type,
+        site.tx,
+        site.tz,
+        scaleMin,
+        scaleMax,
+        site.yaw,
+        0.04,
+        stage,
+        stage === 'network_bridges' ? networkBridgesRng : networkUtilityRng
+      )
+    );
+  }
+  // Prop budgets below count props from the first district stage on, as before planned props existed.
+  const plannedPropCount = props.length;
 
   const farEnough = (type: string | null, tx: number, tz: number, minDist: number): boolean => {
     const wx = (tx + 0.5) * TILE_SIZE;
@@ -600,7 +627,7 @@ export function populateRichProps(
     tz: number
   ): { kind: string; minS: number; maxS: number; yaw: number | null } => {
     const distRatio = Math.hypot(tx - district.cx, tz - district.cz) / Math.max(1, district.radius);
-    const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+    const adjAsphalt = hasBiomeNear(tx, tz, BIOME.ASPHALT, 1);
     const roll = rng.next();
 
     const clampFootprint = (spec: {
@@ -689,7 +716,7 @@ export function populateRichProps(
 
   activeStage = 'district_lot';
   const span = lotStride - 1;
-  for (let i = 0; i < lotCoords.length && props.length < districtBudget; i++) {
+  for (let i = 0; i < lotCoords.length && props.length - plannedPropCount < districtBudget; i++) {
     const [gx, gz, di] = lotCoords[i];
     if (hasPropInBox(gx, gz, gx + span, gz + span)) continue;
 
@@ -720,11 +747,11 @@ export function populateRichProps(
 
   // Second tight district infill pass inside megacity_core / industrial_hub / bio_civic so cores feel super dense
   activeStage = 'district_infill';
-  if (props.length < districtBudget) {
+  if (props.length - plannedPropCount < districtBudget) {
     const tightMinDist = densityMult < 0.65 ? 2.65 : 1.95;
-    for (let di = 0; di < districts.length && props.length < districtBudget; di++) {
+    for (let di = 0; di < districts.length && props.length - plannedPropCount < districtBudget; di++) {
       const tiles = districtTileBuckets[di].allTiles;
-      for (let i = 0; i < tiles.length && props.length < districtBudget; i++) {
+      for (let i = 0; i < tiles.length && props.length - plannedPropCount < districtBudget; i++) {
         const [tx, tz] = tiles[i];
         if (!canPlaceProp(tx, tz, false, false)) continue;
         if (isTacticalAvenue(tx, tz)) continue;
@@ -792,9 +819,13 @@ export function populateRichProps(
     },
   };
   activeStage = 'network_bridges';
-  placeGraphBridgeProps(vignetteCtx);
-  activeStage = 'network_utility';
-  placeUtilityLinkDressing(vignetteCtx);
+  placeGraphBridgeProps({
+    ...vignetteCtx,
+    registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
+      if (props.length >= maxPropCap) return null;
+      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, undefined, networkBridgesRng);
+    },
+  });
   activeStage = 'district_skirt';
   placeDistrictSkirtsAndGateways(vignetteCtx);
   activeStage = 'highway_dressing';

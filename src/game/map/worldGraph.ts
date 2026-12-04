@@ -9,6 +9,209 @@ export type { Crossing, CrossingKind, Link, LinkClass, Place, PlaceKind, WorldGr
 
 export const ROAD_LINK_CLASSES: ReadonlySet<LinkClass> = new Set(['highway', 'arterial', 'track']);
 
+/**
+ * A base counts as reached by a road when an asphalt tile lies within this Chebyshev distance of
+ * its spawn tile. Highways stop at the edge of the 21x21 spawn build zone (`getSpawnZoneBounds`,
+ * ±10 tiles), so a road can arrive 10 tiles out on a side or ~14 tiles out at a corner. The reach is
+ * that half-width plus a 2-tile approach, measured as a square so corners count like sides.
+ */
+export const BASE_ROAD_REACH = 12;
+
+/** A district counts as reached by a road when an asphalt tile lies within `radius + 2` of its centre. */
+export const DISTRICT_ROAD_MARGIN = 2;
+
+/** A bridge or tunnel end links to the asphalt components within this many tiles of it. */
+export const CROSSING_END_REACH = 4;
+
+/** A pipeline crossing counts as bridged when a `pipeBridge` stands within this many tiles of it. */
+export const PIPE_BRIDGE_SITE_REACH = 5.5;
+/** A pipe approach piece lies within this many tiles of the pipeline path... */
+export const PIPE_APPROACH_OFFSET = 4;
+/** ...and within this much path length of the bridge, on each side. */
+export const PIPE_APPROACH_REACH = 12;
+/** A pylon counts for a power link when it stands within this many tiles of the link path. */
+export const PYLON_PATH_REACH = 4;
+
+/**
+ * Reach of a place for link ends: a link's first and last path points must lie within the reach of
+ * its `from` and `to` places. The values are the audit's road reaches: a base reaches `BASE_ROAD_REACH`
+ * tiles as a square, a district `radius + DISTRICT_ROAD_MARGIN`, and every other place
+ * `CROSSING_END_REACH`.
+ */
+export function isWithinPlaceReach(place: Place, x: number, z: number, districtRadius: number | undefined): boolean {
+  const dx = x - place.tx;
+  const dz = z - place.tz;
+  if (place.kind === 'base') {
+    return Math.abs(dx) <= BASE_ROAD_REACH && Math.abs(dz) <= BASE_ROAD_REACH;
+  }
+  const r = place.kind === 'district' ? (districtRadius ?? 0) + DISTRICT_ROAD_MARGIN : CROSSING_END_REACH;
+  return dx * dx + dz * dz <= r * r;
+}
+
+/** District radius by district place, keyed on the district centre `tz * 4096 + tx`. */
+export function districtRadiusLookup(
+  districts: ReadonlyArray<{ cx: number; cz: number; radius: number }>
+): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let i = 0; i < districts.length; i++) {
+    const d = districts[i];
+    out.set(Math.round(d.cz) * 4096 + Math.round(d.cx), d.radius);
+  }
+  return out;
+}
+
+/** District radius by district place id, for `isWithinPlaceReach` and `attachRoadEnd`. */
+export function districtRadiusByPlaceId(
+  graph: WorldGraph,
+  districts: ReadonlyArray<{ cx: number; cz: number; radius: number }>
+): Map<number, number> {
+  const byCentre = districtRadiusLookup(districts);
+  const out = new Map<number, number>();
+  for (let i = 0; i < graph.places.length; i++) {
+    const pl = graph.places[i];
+    if (pl.kind !== 'district') continue;
+    const r = byCentre.get(pl.tz * 4096 + pl.tx);
+    if (r !== undefined) out.set(pl.id, r);
+  }
+  return out;
+}
+
+/** Reach test for a link end, looking the district radius up in `radii` (see `districtRadiusLookup`). */
+export function linkEndWithinPlaceReach(
+  place: Place,
+  pt: readonly [number, number],
+  radii: ReadonlyMap<number, number>
+): boolean {
+  return isWithinPlaceReach(place, pt[0], pt[1], radii.get(place.tz * 4096 + place.tx));
+}
+
+/** Cumulative arc length at every vertex of a polyline (`cum[0] === 0`). */
+export function polylineCumulative(pts: ReadonlyArray<readonly [number, number]>): Float64Array {
+  const cum = new Float64Array(pts.length);
+  for (let i = 1; i < pts.length; i++) {
+    cum[i] = cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  }
+  return cum;
+}
+
+/** Closest point on a polyline to `(x, z)`: arc length `s`, the point, and its distance `d`. */
+export function projectOntoPolyline(
+  pts: ReadonlyArray<readonly [number, number]>,
+  cum: Float64Array,
+  x: number,
+  z: number
+): { s: number; x: number; z: number; d: number } {
+  let best = { s: 0, x: pts[0][0], z: pts[0][1], d: Math.hypot(x - pts[0][0], z - pts[0][1]) };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const px = ax + dx * t;
+    const pz = az + dz * t;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < best.d) best = { s: cum[i] + Math.sqrt(l2) * t, x: px, z: pz, d };
+  }
+  return best;
+}
+
+/** The point at arc length `s` on a polyline. */
+export function pointAtArcLength(
+  pts: ReadonlyArray<readonly [number, number]>,
+  cum: Float64Array,
+  s: number
+): [number, number] {
+  if (s <= 0) return [pts[0][0], pts[0][1]];
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (s <= cum[i + 1]) {
+      const segL = cum[i + 1] - cum[i];
+      const t = segL > 0 ? (s - cum[i]) / segL : 0;
+      return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t];
+    }
+  }
+  const last = pts[pts.length - 1];
+  return [last[0], last[1]];
+}
+
+/**
+ * The stretch of a polyline between arc lengths `s0 < s1`, rounded to tiles: the start point, every
+ * vertex strictly between, and the end point, with repeated tiles removed.
+ */
+export function subPolyline(
+  pts: ReadonlyArray<readonly [number, number]>,
+  cum: Float64Array,
+  s0: number,
+  s1: number
+): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const push = (x: number, z: number): void => {
+    const rx = Math.round(x);
+    const rz = Math.round(z);
+    const last = out[out.length - 1];
+    if (!last || last[0] !== rx || last[1] !== rz) out.push([rx, rz]);
+  };
+  const a = pointAtArcLength(pts, cum, s0);
+  push(a[0], a[1]);
+  for (let i = 0; i < pts.length; i++) {
+    if (cum[i] > s0 && cum[i] < s1) push(pts[i][0], pts[i][1]);
+  }
+  const b = pointAtArcLength(pts, cum, s1);
+  push(b[0], b[1]);
+  return out;
+}
+
+/** Order-independent key of a link path, used to keep two links from sharing one path. */
+export function linkPathKey(path: ReadonlyArray<readonly [number, number]>): string {
+  const fwd = path.map((p) => `${Math.round(p[0])},${Math.round(p[1])}`).join(';');
+  const rev = path
+    .slice()
+    .reverse()
+    .map((p) => `${Math.round(p[0])},${Math.round(p[1])}`)
+    .join(';');
+  return fwd < rev ? fwd : rev;
+}
+
+/**
+ * Split `link` at the path point closest to `(x, z)`: `link` keeps the stretch up to the split and a
+ * new link with the same `cls` and `state` carries the rest. Each crossing stays on the half that holds
+ * its midpoint. Returns the new `'junction'` place at the split.
+ * Returns null when the split point lies within `minEndGap` tiles (along the path) of either end.
+ */
+export function splitLinkAt(
+  graph: WorldGraph,
+  link: Link,
+  x: number,
+  z: number,
+  name: string,
+  minEndGap = 2
+): Place | null {
+  if (link.path.length < 2) return null;
+  const cum = polylineCumulative(link.path);
+  const total = cum[cum.length - 1];
+  const proj = projectOntoPolyline(link.path, cum, x, z);
+  if (proj.s < minEndGap || total - proj.s < minEndGap) return null;
+  const firstHalf = subPolyline(link.path, cum, 0, proj.s);
+  const secondHalf = subPolyline(link.path, cum, proj.s, total);
+  if (firstHalf.length < 2 || secondHalf.length < 2) return null;
+  const junction = addPlace(graph, 'junction', proj.x, proj.z, name);
+  const firstCrossings: Crossing[] = [];
+  const secondCrossings: Crossing[] = [];
+  for (let i = 0; i < link.crossings.length; i++) {
+    const c = link.crossings[i];
+    const mid = projectOntoPolyline(link.path, cum, (c.a[0] + c.b[0]) * 0.5, (c.a[1] + c.b[1]) * 0.5);
+    (mid.s <= proj.s ? firstCrossings : secondCrossings).push(c);
+  }
+  const oldTo = link.to;
+  link.to = junction.id;
+  link.path = firstHalf;
+  link.crossings = firstCrossings;
+  addLink(graph, link.cls, junction.id, oldTo, secondHalf, secondCrossings, link.state);
+  return junction;
+}
+
 export interface RoadLinkHit {
   link: Link;
   distance: number;
@@ -33,6 +236,8 @@ export interface BridgeSummary {
   az?: number;
   bx?: number;
   bz?: number;
+  /** Deck tiles, used to name a crossing that runs along the deck of a longer span. */
+  tiles?: ReadonlyArray<{ tx: number; tz: number }>;
 }
 
 /** Create an empty plain-data WorldGraph. */
@@ -85,7 +290,7 @@ export function findPlaceNear(
   return best;
 }
 
-/** Clone and append a link between two place IDs to the world graph. */
+/** Clone and append a link between two place IDs to the world graph. Throws on a self link (`from === to`). */
 export function addLink(
   graph: WorldGraph,
   cls: LinkClass,
@@ -95,6 +300,9 @@ export function addLink(
   crossings: readonly Crossing[] = [],
   state: 'intact' | 'severed' = 'intact'
 ): Link {
+  if (from === to) {
+    throw new Error(`worldGraph: a ${cls} link may not join place ${from} to itself`);
+  }
   const cleanPath: Array<[number, number]> = new Array(path.length);
   for (let i = 0; i < path.length; i++) {
     cleanPath[i] = [Math.round(path[i][0]), Math.round(path[i][1])];
@@ -121,6 +329,53 @@ export function addLink(
   };
   graph.links.push(link);
   return link;
+}
+
+/**
+ * Place for a road end at `(x, z)`: the nearest non-resource place whose reach covers the point,
+ * else a junction where the point meets an intact highway or arterial within `ROAD_JOIN_DIST`
+ * tiles (splitting that link; a severed link is never split), else a new junction. A link that ends at the returned place therefore
+ * always ends within its reach.
+ */
+export const ROAD_JOIN_DIST = 2.5;
+export function attachRoadEnd(
+  graph: WorldGraph,
+  x: number,
+  z: number,
+  districtRadiusById: ReadonlyMap<number, number>,
+  name: string
+): Place {
+  const rx = Math.round(x);
+  const rz = Math.round(z);
+  let best: Place | null = null;
+  let bestD2 = Infinity;
+  for (let i = 0; i < graph.places.length; i++) {
+    const pl = graph.places[i];
+    if (pl.kind === 'resource') continue;
+    if (!isWithinPlaceReach(pl, rx, rz, districtRadiusById.get(pl.id))) continue;
+    const d2 = (pl.tx - rx) * (pl.tx - rx) + (pl.tz - rz) * (pl.tz - rz);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = pl;
+    }
+  }
+  if (best) return best;
+  let nearLink: Link | null = null;
+  let nearD = ROAD_JOIN_DIST;
+  for (let i = 0; i < graph.links.length; i++) {
+    const l = graph.links[i];
+    if ((l.cls !== 'highway' && l.cls !== 'arterial') || l.state !== 'intact') continue;
+    const d = distanceToPath(rx, rz, l.path);
+    if (d <= nearD) {
+      nearD = d;
+      nearLink = l;
+    }
+  }
+  if (nearLink) {
+    const split = splitLinkAt(graph, nearLink, rx, rz, name);
+    if (split) return split;
+  }
+  return addPlace(graph, 'junction', rx, rz, name);
 }
 
 /** Register every player spawn as a `'base'` place and every urban district as a `'district'` place. */
@@ -192,11 +447,115 @@ export function registerMaglevLinks(
   return added;
 }
 
-/** Attach `bridgeId` values from finalized `MapBridge` records to matching graph crossings. */
+/** A crossing names a bridge only if both of its ends lie within this many tiles of the bridge's ends. */
+export const BRIDGE_END_MATCH = 3;
+
+/** Largest distance between matching ends of a crossing and a bridge, trying both orientations. */
+export function crossingBridgeEndGap(cr: Pick<Crossing, 'a' | 'b'>, br: BridgeSummary): number {
+  const ax = br.ax ?? br.tx;
+  const az = br.az ?? br.tz;
+  const bx = br.bx ?? br.tx;
+  const bz = br.bz ?? br.tz;
+  const fwd = Math.max(Math.hypot(cr.a[0] - ax, cr.a[1] - az), Math.hypot(cr.b[0] - bx, cr.b[1] - bz));
+  const rev = Math.max(Math.hypot(cr.a[0] - bx, cr.a[1] - bz), Math.hypot(cr.b[0] - ax, cr.b[1] - az));
+  return fwd < rev ? fwd : rev;
+}
+
+/** Slack, in tiles, between a crossing's end and the nearest deck tile when naming a span by its deck. */
+export const BRIDGE_DECK_END_SLACK = 1;
+
+/**
+ * How many of a crossing's sampled tiles lie on the span's deck, or 0 unless both crossing ends lie on
+ * the span: within `BRIDGE_DECK_END_SLACK` tiles (Chebyshev) of a deck tile, or within
+ * `BRIDGE_END_MATCH` tiles of one of the span's ends (its landings, which are not deck tiles). Samples
+ * are taken one per tile of length along the crossing, ends included, rounded to tiles.
+ */
+export function crossingTilesOnBridgeDeck(cr: Pick<Crossing, 'a' | 'b'>, br: BridgeSummary): number {
+  const tiles = br.tiles;
+  if (!tiles || tiles.length === 0) return 0;
+  const deck = new Set<number>();
+  for (let i = 0; i < tiles.length; i++) deck.add(tiles[i].tz * 65536 + tiles[i].tx);
+  const ax = br.ax ?? br.tx;
+  const az = br.az ?? br.tz;
+  const bx = br.bx ?? br.tx;
+  const bz = br.bz ?? br.tz;
+  const nearDeck = (x: number, z: number): boolean => {
+    if (Math.hypot(x - ax, z - az) <= BRIDGE_END_MATCH || Math.hypot(x - bx, z - bz) <= BRIDGE_END_MATCH) return true;
+    const rx = Math.round(x);
+    const rz = Math.round(z);
+    for (let dz = -BRIDGE_DECK_END_SLACK; dz <= BRIDGE_DECK_END_SLACK; dz++) {
+      for (let dx = -BRIDGE_DECK_END_SLACK; dx <= BRIDGE_DECK_END_SLACK; dx++) {
+        if (deck.has((rz + dz) * 65536 + (rx + dx))) return true;
+      }
+    }
+    return false;
+  };
+  if (!nearDeck(cr.a[0], cr.a[1]) || !nearDeck(cr.b[0], cr.b[1])) return 0;
+  const steps = Math.max(1, Math.ceil(Math.hypot(cr.b[0] - cr.a[0], cr.b[1] - cr.a[1])));
+  let onDeck = 0;
+  for (let k = 0; k <= steps; k++) {
+    const t = k / steps;
+    const x = Math.round(cr.a[0] + (cr.b[0] - cr.a[0]) * t);
+    const z = Math.round(cr.a[1] + (cr.b[1] - cr.a[1]) * t);
+    if (deck.has(z * 65536 + x)) onDeck++;
+  }
+  return onDeck;
+}
+
+/** Whether a crossing may name this span: both ends match (`BRIDGE_END_MATCH`) or it runs along the deck. */
+export function crossingBelongsToBridge(cr: Pick<Crossing, 'a' | 'b'>, br: BridgeSummary): boolean {
+  return crossingBridgeEndGap(cr, br) <= BRIDGE_END_MATCH || crossingTilesOnBridgeDeck(cr, br) > 0;
+}
+
+/**
+ * Attach `bridgeId` values from finalized `MapBridge` records to graph crossings (#41).
+ *
+ * Each bridge, causeway or viaduct crossing names the single bridge whose two ends lie within
+ * `BRIDGE_END_MATCH` tiles of its own (the closest, ties on bridge order). Failing that, it names the
+ * bridge that carries both of its ends on its deck or landings (`crossingTilesOnBridgeDeck`: the most sampled tiles on
+ * the deck, ties on bridge order), as for a short link crossing that runs along a longer span. Otherwise
+ * it names none. Several links may name one bridge; no crossing names another span's bridge. A bridge no crossing names (a span built
+ * from a hint after routing) gets a crossing on the road link passing nearest its midpoint.
+ */
 export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyArray<BridgeSummary>): void {
   if (!Array.isArray(bridges) || bridges.length === 0) return;
 
+  const named = new Uint8Array(bridges.length);
+  for (let li = 0; li < graph.links.length; li++) {
+    const link = graph.links[li];
+    for (let ci = 0; ci < link.crossings.length; ci++) {
+      const cr = link.crossings[ci];
+      if (cr.kind !== 'bridge' && cr.kind !== 'causeway' && cr.kind !== 'viaduct') continue;
+      let best = -1;
+      let bestGap = BRIDGE_END_MATCH;
+      for (let bi = 0; bi < bridges.length; bi++) {
+        const gap = crossingBridgeEndGap(cr, bridges[bi]);
+        if (gap < bestGap || (best < 0 && gap <= bestGap)) {
+          bestGap = gap;
+          best = bi;
+        }
+      }
+      if (best < 0) {
+        let bestOnDeck = 0;
+        for (let bi = 0; bi < bridges.length; bi++) {
+          const onDeck = crossingTilesOnBridgeDeck(cr, bridges[bi]);
+          if (onDeck > bestOnDeck) {
+            bestOnDeck = onDeck;
+            best = bi;
+          }
+        }
+      }
+      if (best >= 0) {
+        cr.bridgeId = bridges[best].id;
+        named[best] = 1;
+      } else {
+        delete cr.bridgeId;
+      }
+    }
+  }
+
   for (let bi = 0; bi < bridges.length; bi++) {
+    if (named[bi]) continue;
     const br = bridges[bi];
     const ax = br.ax ?? br.tx;
     const az = br.az ?? br.tz;
@@ -204,43 +563,24 @@ export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyA
     const bz = br.bz ?? br.tz;
     const midX = (ax + bx) * 0.5;
     const midZ = (az + bz) * 0.5;
-
-    let matched = false;
+    let bestLink: Link | null = null;
+    let bestDist = 6.0;
     for (let li = 0; li < graph.links.length; li++) {
       const link = graph.links[li];
-      for (let ci = 0; ci < link.crossings.length; ci++) {
-        const cr = link.crossings[ci];
-        if (cr.kind !== 'bridge' && cr.kind !== 'causeway' && cr.kind !== 'viaduct') continue;
-        const cMidX = (cr.a[0] + cr.b[0]) * 0.5;
-        const cMidZ = (cr.a[1] + cr.b[1]) * 0.5;
-        if (Math.hypot(cMidX - midX, cMidZ - midZ) <= 10) {
-          cr.bridgeId = br.id;
-          matched = true;
-        }
+      if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
+      const d = distanceToPath(midX, midZ, link.path);
+      if (d < bestDist) {
+        bestDist = d;
+        bestLink = link;
       }
     }
-
-    if (!matched) {
-      // Explicit preset bridge not yet matched: attach to closest road link passing through midpoint
-      let bestLink: Link | null = null;
-      let bestDist = 6.0;
-      for (let li = 0; li < graph.links.length; li++) {
-        const link = graph.links[li];
-        if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
-        const d = distanceToPath(midX, midZ, link.path);
-        if (d < bestDist) {
-          bestDist = d;
-          bestLink = link;
-        }
-      }
-      if (bestLink) {
-        bestLink.crossings.push({
-          kind: 'bridge',
-          a: [Math.round(ax), Math.round(az)],
-          b: [Math.round(bx), Math.round(bz)],
-          bridgeId: br.id,
-        });
-      }
+    if (bestLink) {
+      bestLink.crossings.push({
+        kind: 'bridge',
+        a: [Math.round(ax), Math.round(az)],
+        b: [Math.round(bx), Math.round(bz)],
+        bridgeId: br.id,
+      });
     }
   }
 }
@@ -859,7 +1199,8 @@ export function isBridgePropOnValidGraphSite(
   if (!graph || !Array.isArray(graph.links) || !Array.isArray(graph.places)) return false;
 
   if (propType === 'highwayCloverleaf') {
-    const junctions = cached?.junctions ?? findHighwayJunctions(graph);
+    // Any junction is a valid site: the spacing that thins cloverleaf placement is not a rule.
+    const junctions = cached?.junctions ?? findHighwayJunctions(graph, { minSpacing: 0 });
     const maxDistSq = 6.5 * 6.5;
     for (let i = 0; i < junctions.length; i++) {
       const dx = tx - junctions[i].tx;

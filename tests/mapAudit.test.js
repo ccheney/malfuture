@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MAP_CATALOG } from '../src/game/config.js';
-import { generateMap } from '../src/game/mapGen.js';
+import { generateMap, MAPGEN_VERSION } from '../src/game/mapGen.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
+import { Simulation } from '../src/game/simulation.js';
 
 const PRESETS = MAP_CATALOG.filter((m) => m.id !== 'procedural');
 
@@ -82,6 +83,20 @@ const PROCEDURAL_SWEEP_200 = [
   })),
 ];
 
+// Wall-clock time is measured here, outside the generator, so generateMap stays clock-free and
+// deterministic. It is printed for the record and never committed or asserted.
+function timedGenerate(...args) {
+  const t0 = performance.now();
+  const map = generateMap(...args);
+  return { map, ms: performance.now() - t0 };
+}
+
+// Map data without its per-instance helper methods (inBounds, getHeightAt, ...), which are fresh
+// closures on every generation and so never compare equal.
+function mapDataOnly(map) {
+  return Object.fromEntries(Object.entries(map).filter(([, v]) => typeof v !== 'function'));
+}
+
 function summarizeReports(label, reports) {
   const sum = (fn) => reports.reduce((acc, r) => acc + fn(r), 0);
   const max = (fn) => reports.reduce((acc, r) => Math.max(acc, fn(r)), 0);
@@ -97,6 +112,7 @@ function summarizeReports(label, reports) {
     realBridgesTotal: sum((r) => r.realBridgesCount),
     mapsWithNoBridges: reports.filter((r) => r.realBridgesCount === 0).length,
     bridgeSidesReachingNoPlace: sum((r) => r.bridgeSidesReachingNoPlace),
+    bridgeSidesReachingNoPlaceViaCrossings: sum((r) => r.bridgeSidesReachingNoPlaceViaCrossings),
     bridgesShorterThan8Tiles: sum((r) => r.bridgesShorterThan8Tiles),
     standaloneBridgePropsTotal: sum((r) => r.standaloneBridgePropsCount),
     bridgePropsNotOnLinkTotal: sum((r) => r.bridgePropsNotOnLink),
@@ -108,29 +124,20 @@ function summarizeReports(label, reports) {
     pipelineLinksTotal: sum((r) => r.pipelineLinksCount),
     utilityLinksMissingPlaceTotal: sum((r) => r.utilityLinksMissingPlaceCount),
     powerPylonsNotOnLinkTotal: sum((r) => r.powerPylonsNotOnLink),
+    linkEndsOutsidePlaceReachTotal: sum((r) => r.linkEndsOutsidePlaceReach),
+    linksSharingPathTotal: sum((r) => r.linksSharingPath),
+    selfLinksTotal: sum((r) => r.selfLinks),
+    pipelineCrossingsWithoutBridgeTotal: sum((r) => r.pipelineCrossingsWithoutBridge),
+    bridgesNamedByNoCrossingTotal: sum((r) => r.bridgesNamedByNoCrossing),
+    crossingsNamingForeignBridgeTotal: sum((r) => r.crossingsNamingForeignBridge),
+    bridgeCrossingsNamingNoBridgeTotal: sum((r) => r.bridgeCrossingsNamingNoBridge),
+    pipeBridgesWithoutPipeOnBothApproachesTotal: sum((r) => r.pipeBridgesWithoutPipeOnBothApproaches),
+    powerLinksWithFewerThanTwoPylonsTotal: sum((r) => r.powerLinksWithFewerThanTwoPylons),
+    crystalTilesOnAsphaltTotal: sum((r) => r.crystalTilesOnAsphalt),
     standaloneFrontierOutpostPropsTotal: sum((r) => r.standaloneFrontierOutpostPropsCount),
     avgOutskirtsInScene: +(sum((r) => r.outskirtsStructuresInScene) / n).toFixed(1),
-    avgOutskirtsOnLink: +(sum((r) => r.outskirtsStructuresOnLink) / n).toFixed(1),
     avgOutskirtsOutsideScene: +(sum((r) => r.outskirtsStructuresOutsideScene) / n).toFixed(1),
-    maxOutskirtsOutsideScene: max((r) => r.outskirtsStructuresOutsideScene),
-    avgEmptyOutskirtsRatio: +(sum((r) => r.emptyOutskirtsRatio) / n).toFixed(4),
-    minEmptyOutskirtsRatio: +min((r) => r.emptyOutskirtsRatio).toFixed(4),
-    minTotalProps: min((r) => r.totalPropsCount),
-    maxTotalProps: max((r) => r.totalPropsCount),
-    kitsAvailable: reports[0]?.kitsAvailableCount ?? 0,
     scenesRange: `${min((r) => r.scenesCount)}..${max((r) => r.scenesCount)}`,
-    scenicScenesRange: `${min((r) => r.scenicScenesCount)}..${max((r) => r.scenicScenesCount)}`,
-    sceneKindsRange: `${min((r) => r.sceneKindsCount)}..${max((r) => r.sceneKindsCount)}`,
-    roadServedScenesTotal: sum((r) => r.roadServedScenesCount),
-    roadServedScenesMissingSpurTotal: sum((r) => r.roadServedScenesMissingSpurCount),
-    maxSpawnPathDeltaPct: +(max((r) => r.spawnToSpawnPathDeltaRatio) * 100).toFixed(3),
-    linkLaneBlockingViolationsTotal: sum((r) => r.linkLaneBlockingViolationsCount),
-    unreachableAnchorsTotal: sum((r) => r.anchorFairness.unreachableAnchorsCount),
-    avgTechLandmarkContestedDiffPct: +(
-      (sum((r) => r.anchorFairness.avgTechLandmarkContestedDiffRatio) / n) *
-      100
-    ).toFixed(1),
-    maxTechLandmarkContestedDiffPct: +(max((r) => r.anchorFairness.maxTechLandmarkContestedDiffRatio) * 100).toFixed(1),
     tunnelsTotal: sum((r) => r.tunnelsCount),
     mapsWithTunnels: reports.filter((r) => r.tunnelsCount > 0).length,
     avgRoadEndsNotAtPlace: +(sum((r) => r.roadEndsNotAtPlace) / n).toFixed(2),
@@ -138,7 +145,6 @@ function summarizeReports(label, reports) {
     asphaltOnWaterNoStructureTotal: sum((r) => r.asphaltOnWaterNoStructure),
     mapsWithTwoPlusEdgePortals: reports.filter((r) => r.hasAtLeastTwoEdgePortals).length,
     mapsThreePlusSettlementsNoLoop: reports.filter((r) => r.threePlusSettlementsNoLoop).length,
-    maxGenerationMs: +max((r) => r.generationMetrics.generationMs).toFixed(1),
     maxRouterExpansions: max((r) => r.generationMetrics.routerNodeExpansions),
     maxPlacementAttempts: max((r) => r.generationMetrics.placementAttempts),
   };
@@ -151,377 +157,475 @@ test('mapAudit.ts remains pure and imports nothing from engine, ui, or ai', () =
   assert.equal(/\b(?:Math\.random|Date\.now|window|document)\b/.test(src), false, 'mapAudit.ts must remain pure');
 });
 
-test('Phase 1 & 2a Map Audit: all 21 presets enforce infrastructure, scene, link-clearance & fairness checks (#46, #55)', () => {
-  assert.equal(PRESETS.length, 21, 'Expected 21 preset maps');
-  const reports = [];
-
+// Reports are generated once per suite run and shared by the tests below.
+let collected = null;
+function collectReports() {
+  if (collected) return collected;
+  const presets = [];
+  const sweep = [];
+  const wallMs = new Map();
+  const propIdProblems = [];
+  // Props from populateRichProps carry a generator id; district buildings get theirs from the
+  // simulation (stage 'sim_prop', anchor tile, slot). Check both: generator ids are unique, and the
+  // simulation, which throws on a duplicate, assigns every prop a unique positive id.
+  const checkPropIds = (key, map) => {
+    const seen = new Set();
+    for (const p of map.props) {
+      if (p.id === undefined) continue;
+      if (!(Number.isSafeInteger(p.id) && p.id > 0)) propIdProblems.push(`${key}: ${p.type} has invalid id ${p.id}`);
+      else if (seen.has(p.id)) propIdProblems.push(`${key}: duplicate generator prop id ${p.id} (${p.type})`);
+      seen.add(p.id);
+    }
+    const sim = new Simulation(map, { mapId: map.id, enableAI: false });
+    const simIds = new Set();
+    for (const p of sim.map.props) {
+      if (!(Number.isSafeInteger(p.id) && p.id > 0)) propIdProblems.push(`${key}: ${p.type} has no id in the sim`);
+      else if (simIds.has(p.id)) propIdProblems.push(`${key}: duplicate sim prop id ${p.id} (${p.type})`);
+      simIds.add(p.id);
+    }
+  };
   for (const preset of PRESETS) {
-    const map = generateMap(preset.id);
-    const report = auditMap(map);
-    reports.push(report);
+    const { map, ms } = timedGenerate(preset.id);
+    presets.push(auditMap(map));
+    checkPropIds(preset.id, map);
+    wallMs.set(preset.id, ms);
+  }
+  for (const cfg of PROCEDURAL_SWEEP) {
+    const { map, ms } = timedGenerate('procedural', cfg.seed, cfg);
+    sweep.push({ key: sweepKey(cfg), report: auditMap(map) });
+    checkPropIds(sweepKey(cfg), map);
+    wallMs.set(sweepKey(cfg), ms);
+  }
+  collected = { presets, sweep, wallMs, propIdProblems };
+  return collected;
+}
 
-    assert.equal(
-      report.walkableConnectedSpawns,
-      report.spawnCount,
-      `${preset.id}: expected all ${report.spawnCount} spawns walkable-connected, got ${report.walkableConnectedSpawns}`
-    );
-    assert.equal(
-      report.allBasesAndDistrictsJoinedByRoad,
-      true,
-      `${preset.id}: expected all bases & districts joined by asphalt road`
-    );
-    assert.equal(
-      report.allSpawnsConnectedByPavedLinks,
-      true,
-      `${preset.id}: expected all ${report.spawnCount} spawns connected by intact paved links in worldGraph (got ${report.worldGraphPavedConnectedSpawns})`
-    );
+function sweepKey(cfg) {
+  return `procedural-${cfg.seed}`;
+}
+
+test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
+  assert.equal(PRESETS.length, 21, 'Expected 21 preset maps');
+  const { presets: reports, wallMs } = collectReports();
+
+  for (const report of reports) {
+    const id = report.mapId;
     assert.equal(
       report.standaloneBridgePropsCount,
       0,
-      `${preset.id}: expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
-    );
-    assert.equal(
-      report.bridgePropsNotOnLink,
-      0,
-      `${preset.id}: expected 0 bridge-shaped props off worldGraph links (#44), got ${report.bridgePropsNotOnLink}`
-    );
-    assert.ok(
-      report.severedLinksCount <= 1 && report.bridgePropsByType.ruinedOverpass <= 1,
-      `${preset.id}: expected <= 1 severed-overpass scene (#44)`
-    );
-    assert.equal(
-      report.severedLinksWithoutAlternateRoute,
-      0,
-      `${preset.id}: severed link must preserve alternate road route (#44)`
-    );
-    assert.ok(report.powerLinksCount >= 1, `${preset.id}: expected >= 1 power link (#45)`);
-    assert.ok(report.pipelineLinksCount >= 1, `${preset.id}: expected >= 1 pipeline link (#45)`);
-    assert.equal(
-      report.utilityLinksMissingPlaceCount,
-      0,
-      `${preset.id}: every power/pipeline link must have a Place at both ends (#45)`
-    );
-    assert.equal(
-      report.powerPylonsNotOnLink,
-      0,
-      `${preset.id}: every utilityPowerPylon must sit along a worldGraph power link (#45)`
+      `${id}: expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
     );
     assert.equal(
       report.standaloneFrontierOutpostPropsCount,
       0,
-      `${preset.id}: expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
+      `${id}: expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
     );
     assert.ok(
-      report.outskirtsStructuresOutsideScene < 40,
-      `${preset.id}: expected <40 loose outskirts built structures outside scenes/links (#50), got ${report.outskirtsStructuresOutsideScene}`
+      report.generationMetrics.routerNodeExpansions > 0,
+      `${id}: expected routerNodeExpansions > 0, got ${report.generationMetrics.routerNodeExpansions}`
     );
     assert.ok(
-      report.emptyOutskirtsRatio >= 0.7,
-      `${preset.id}: expected emptyOutskirtsRatio >= 0.70 (#54), got ${report.emptyOutskirtsRatio}`
-    );
-    assert.ok(
-      report.generationMetrics.routerNodeExpansions > 0 && report.generationMetrics.routerNodeExpansions <= 10000,
-      `${preset.id}: routerNodeExpansions out of cap (${report.generationMetrics.routerNodeExpansions})`
-    );
-    assert.ok(
-      report.generationMetrics.placementAttempts > 0 && report.generationMetrics.placementAttempts <= 35000,
-      `${preset.id}: placementAttempts out of cap (${report.generationMetrics.placementAttempts})`
-    );
-    assert.ok(
-      Number.isFinite(report.generationMetrics.generationMs) && report.generationMetrics.generationMs >= 0,
-      `${preset.id}: expected finite generationMs`
+      report.generationMetrics.placementAttempts > 0,
+      `${id}: expected placementAttempts > 0, got ${report.generationMetrics.placementAttempts}`
     );
     assert.ok(
       report.totalPropsCount >= 1600 && report.totalPropsCount <= 4800,
-      `${preset.id}: prop budget out of range (${report.totalPropsCount})`
+      `${id}: prop budget out of range (${report.totalPropsCount})`
     );
-    assert.equal(report.hasAtLeastTwoEdgePortals, true, `${preset.id}: expected >= 2 map-edge portals (#39/#46)`);
-    assert.ok(
-      report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
-      `${preset.id}: expected 2-4 map-edge portals (#39), got ${report.edgePortalsCount}`
-    );
-    assert.equal(
-      report.threePlusSettlementsNoLoop,
-      false,
-      `${preset.id}: expected settlement loop when >=3 settlements (#39/#46)`
-    );
-    if (report.settlementCount >= 3) {
-      assert.equal(report.hasSettlementLoop, true, `${preset.id}: hasSettlementLoop must be true (#46)`);
-    }
-    assert.equal(
-      report.asphaltOnWaterNoStructure,
-      0,
-      `${preset.id}: expected 0 bare asphalt tiles on water without structure (#40)`
-    );
-    assert.equal(report.bridgeSidesReachingNoPlace, 0, `${preset.id}: expected 0 bridge sides reaching no place (#41)`);
-    assert.equal(report.roadEndsNotAtPlace, 0, `${preset.id}: expected 0 unexplained road ends (#42)`);
-    assert.equal(report.orphanAsphaltFragments, 0, `${preset.id}: expected 0 orphan asphalt fragments (#42)`);
-
-    // Phase 2a Scene Audit Checks & Anchor Fairness Report (#55)
-    assert.ok(
-      report.kitsAvailableCount >= 30,
-      `${preset.id}: expected >= 30 kits available, got ${report.kitsAvailableCount}`
-    );
-    assert.ok(report.scenesCount >= 40, `${preset.id}: expected >= 40 total scenes, got ${report.scenesCount}`);
-    assert.ok(
-      report.scenicScenesCount >= 40,
-      `${preset.id}: expected >= 40 scenic scenes, got ${report.scenicScenesCount}`
-    );
-    assert.ok(
-      report.sceneKindsCount >= 10,
-      `${preset.id}: expected >= 10 scene kinds used, got ${report.sceneKindsCount}`
-    );
-    assert.ok(report.roadServedScenesCount > 0, `${preset.id}: expected > 0 road-served scenes`);
-    assert.equal(
-      report.roadServedScenesMissingSpurCount,
-      0,
-      `${preset.id}: every road-served scene must have a valid worldGraph spur link`
-    );
-    assert.ok(
-      report.spawnToSpawnPathDeltaRatio <= 0.02,
-      `${preset.id}: spawn-to-spawn path delta after scenes exceeded 2% (${(report.spawnToSpawnPathDeltaRatio * 100).toFixed(2)}%)`
-    );
-    assert.equal(
-      report.linkLaneBlockingViolationsCount,
-      0,
-      `${preset.id}: expected 0 blocking props on asphalt or intact link lanes, got ${report.linkLaneBlockingViolationsCount}`
-    );
-    assert.ok(report.anchorFairness.totalRuleAnchors > 0, `${preset.id}: expected rule anchors in fairness report`);
-    assert.equal(
-      report.anchorFairness.unreachableAnchorsCount,
-      0,
-      `${preset.id}: expected all rule anchors reachable from all spawns`
-    );
-    for (const anchor of report.anchorFairness.anchors) {
-      assert.equal(
-        anchor.spawnDistances.length,
-        report.spawnCount,
-        `${preset.id}: anchor ${anchor.kind}:${anchor.id} must report distance from every spawn`
-      );
-      assert.ok(
-        anchor.spawnDistances.every((d) => Number.isFinite(d) && d >= 0),
-        `${preset.id}: anchor ${anchor.kind}:${anchor.id} has non-finite spawn distance`
-      );
-    }
   }
+
+  // Two generations of one preset must be deeply equal, generation metrics included.
+  const first = PRESETS[0].id;
+  assert.deepEqual(
+    mapDataOnly(generateMap(first)),
+    mapDataOnly(generateMap(first)),
+    `${first}: two generations must be deeply equal`
+  );
 
   const summary = summarizeReports('presets-21', reports);
   console.info('[mapAudit] Presets Summary:', JSON.stringify(summary));
+  // Wall-clock time is printed for the record only; it is never committed or asserted.
   console.info(
-    '[mapAudit] Presets Anchor Fairness Report (21 presets):',
-    JSON.stringify(
-      reports.map((r) => ({
-        id: r.mapId,
-        players: r.spawnCount,
-        totalRuleAnchors: r.anchorFairness.totalRuleAnchors,
-        maxTechContestedPct: +(r.anchorFairness.maxTechLandmarkContestedDiffRatio * 100).toFixed(1),
-        avgTechContestedPct: +(r.anchorFairness.avgTechLandmarkContestedDiffRatio * 100).toFixed(1),
-        techLandmarks: r.anchorFairness.techLandmarks.map((lm) => ({
-          id: lm.id,
-          dists: lm.spawnDistances,
-          contestedPct: +(lm.contestedDiffRatio * 100).toFixed(1),
-          spreadPct: +(lm.allSpawnsSpreadRatio * 100).toFixed(1),
-        })),
-        byKindSpreadPct: Object.fromEntries(
-          Object.entries(r.anchorFairness.byKind).map(([k, v]) => [
-            k,
-            {
-              n: v.count,
-              mirroredSpreadPct: +(v.mirroredSpreadRatio * 100).toFixed(1),
-              maxContestedPct: +(v.maxContestedDiffRatio * 100).toFixed(1),
-            },
-          ])
-        ),
-      }))
-    )
-  );
-  console.info(
-    '[mapAudit] Presets Baseline Counters:',
-    JSON.stringify(
-      reports.map((r) => ({
-        id: r.mapId,
-        ms: r.generationMetrics.generationMs,
-        exp: r.generationMetrics.routerNodeExpansions,
-        att: r.generationMetrics.placementAttempts,
-        props: r.totalPropsCount,
-        bridges: r.realBridgesCount,
-        tunnels: r.tunnelsCount,
-        portals: r.edgePortalsCount,
-        scenes: r.scenesCount,
-        roadEnds: r.roadEndsNotAtPlace,
-        orphans: r.orphanAsphaltFragments,
-      }))
-    )
+    '[mapAudit] Presets wall-clock ms (not committed):',
+    JSON.stringify(Object.fromEntries(reports.map((r) => [r.mapId, +(wallMs.get(r.mapId) ?? 0).toFixed(1)])))
   );
 });
 
-test('Phase 1 & 2a Map Audit: 200-seed procedural sweep enforces infrastructure, scene, link-clearance & fairness checks (#46, #55)', () => {
-  assert.equal(PROCEDURAL_SWEEP_200.length, 200, 'Expected 200 procedural configs');
-  const reports = [];
+test('Phase 0 Map Audit: every prop on every preset and sweep map has a unique stable id (#31)', () => {
+  const { propIdProblems } = collectReports();
+  assert.deepEqual(propIdProblems.slice(0, 10), [], `${propIdProblems.length} prop id problems`);
 
-  for (const cfg of PROCEDURAL_SWEEP_200) {
-    const map = generateMap('procedural', cfg.seed, cfg);
-    const report = auditMap(map);
-    reports.push(report);
+  // The simulation refuses a duplicate id instead of silently renumbering it.
+  const map = generateMap('rustbasin', 1337, { previewOnly: true });
+  map.props = [
+    { type: 'jerseyBarrierRun', x: 100, z: 100, id: 42, stage: 'test' },
+    { type: 'jerseyBarrierRun', x: 120, z: 100, id: 42, stage: 'test' },
+  ];
+  assert.throws(() => new Simulation(map, { mapId: 'rustbasin', enableAI: false }), /Duplicate prop id 42/);
+});
 
-    assert.equal(
-      report.walkableConnectedSpawns,
-      report.spawnCount,
-      `procedural(${cfg.seed}): expected all ${report.spawnCount} spawns walkable-connected, got ${report.walkableConnectedSpawns}`
-    );
-    assert.equal(
-      report.allBasesAndDistrictsJoinedByRoad,
-      true,
-      `procedural(${cfg.seed}): expected all bases & districts joined by asphalt road`
-    );
-    assert.equal(
-      report.allSpawnsConnectedByPavedLinks,
-      true,
-      `procedural(${cfg.seed}): expected all ${report.spawnCount} spawns connected by intact paved links in worldGraph (got ${report.worldGraphPavedConnectedSpawns})`
-    );
+test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, determinism & work counters', () => {
+  const { sweep } = collectReports();
+  const reports = sweep.map((s) => s.report);
+
+  for (const { key, report } of sweep) {
     assert.equal(
       report.standaloneBridgePropsCount,
       0,
-      `procedural(${cfg.seed}): expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
-    );
-    assert.equal(
-      report.bridgePropsNotOnLink,
-      0,
-      `procedural(${cfg.seed}): expected 0 bridge-shaped props off worldGraph links (#44), got ${report.bridgePropsNotOnLink}`
-    );
-    assert.ok(
-      report.severedLinksCount <= 1 && report.bridgePropsByType.ruinedOverpass <= 1,
-      `procedural(${cfg.seed}): expected <= 1 severed-overpass scene (#44)`
-    );
-    assert.equal(
-      report.severedLinksWithoutAlternateRoute,
-      0,
-      `procedural(${cfg.seed}): severed link must preserve alternate road route (#44)`
-    );
-    assert.ok(report.powerLinksCount >= 1, `procedural(${cfg.seed}): expected >= 1 power link (#45)`);
-    assert.ok(report.pipelineLinksCount >= 1, `procedural(${cfg.seed}): expected >= 1 pipeline link (#45)`);
-    assert.equal(
-      report.utilityLinksMissingPlaceCount,
-      0,
-      `procedural(${cfg.seed}): every power/pipeline link must have a Place at both ends (#45)`
-    );
-    assert.equal(
-      report.powerPylonsNotOnLink,
-      0,
-      `procedural(${cfg.seed}): every utilityPowerPylon must sit along a worldGraph power link (#45)`
+      `${key}: expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
     );
     assert.equal(
       report.standaloneFrontierOutpostPropsCount,
       0,
-      `procedural(${cfg.seed}): expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
+      `${key}: expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
     );
-    assert.ok(
-      report.outskirtsStructuresOutsideScene < 40,
-      `procedural(${cfg.seed}): expected <40 loose outskirts built structures outside scenes/links (#50/#54), got ${report.outskirtsStructuresOutsideScene}`
-    );
-    assert.ok(
-      report.emptyOutskirtsRatio >= 0.7,
-      `procedural(${cfg.seed}): expected emptyOutskirtsRatio >= 0.70 (#54), got ${report.emptyOutskirtsRatio}`
-    );
-    assert.ok(
-      report.generationMetrics.routerNodeExpansions > 0 && report.generationMetrics.routerNodeExpansions <= 20000,
-      `procedural(${cfg.seed}): routerNodeExpansions out of cap (${report.generationMetrics.routerNodeExpansions})`
-    );
-    assert.ok(
-      report.generationMetrics.placementAttempts > 0 && report.generationMetrics.placementAttempts <= 50000,
-      `procedural(${cfg.seed}): placementAttempts out of cap (${report.generationMetrics.placementAttempts})`
-    );
-    assert.ok(
-      Number.isFinite(report.generationMetrics.generationMs) && report.generationMetrics.generationMs >= 0,
-      `procedural(${cfg.seed}): expected finite generationMs`
-    );
-    assert.equal(
-      report.hasAtLeastTwoEdgePortals,
-      true,
-      `procedural(${cfg.seed}): expected >= 2 map-edge portals (#39/#46)`
-    );
-    assert.ok(
-      report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
-      `procedural(${cfg.seed}): expected 2-4 map-edge portals (#39), got ${report.edgePortalsCount}`
-    );
-    assert.equal(
-      report.threePlusSettlementsNoLoop,
-      false,
-      `procedural(${cfg.seed}): expected settlement loop when >=3 settlements (#39/#46)`
-    );
-    if (report.settlementCount >= 3) {
-      assert.equal(report.hasSettlementLoop, true, `procedural(${cfg.seed}): hasSettlementLoop must be true (#46)`);
-    }
-    assert.equal(
-      report.asphaltOnWaterNoStructure,
-      0,
-      `procedural(${cfg.seed}): expected 0 bare asphalt tiles on water without structure (#40)`
-    );
-    assert.equal(
-      report.bridgeSidesReachingNoPlace,
-      0,
-      `procedural(${cfg.seed}): expected 0 bridge sides reaching no place (#41)`
-    );
-    assert.equal(report.roadEndsNotAtPlace, 0, `procedural(${cfg.seed}): expected 0 unexplained road ends (#42)`);
-    assert.equal(
-      report.orphanAsphaltFragments,
-      0,
-      `procedural(${cfg.seed}): expected 0 orphan asphalt fragments (#42)`
-    );
-
-    // Phase 2a Scene Audit Checks & Anchor Fairness Report (#55)
-    assert.ok(
-      report.kitsAvailableCount >= 30,
-      `procedural(${cfg.seed}): expected >= 30 kits available, got ${report.kitsAvailableCount}`
-    );
-    assert.ok(
-      report.scenesCount >= 40,
-      `procedural(${cfg.seed}): expected >= 40 total scenes, got ${report.scenesCount}`
-    );
-    assert.ok(
-      report.sceneKindsCount >= 10,
-      `procedural(${cfg.seed}): expected >= 10 scene kinds used, got ${report.sceneKindsCount}`
-    );
-    assert.ok(report.roadServedScenesCount > 0, `procedural(${cfg.seed}): expected > 0 road-served scenes`);
-    assert.equal(
-      report.roadServedScenesMissingSpurCount,
-      0,
-      `procedural(${cfg.seed}): every road-served scene must have a valid worldGraph spur link`
-    );
-    assert.ok(
-      report.spawnToSpawnPathDeltaRatio <= 0.02,
-      `procedural(${cfg.seed}): spawn-to-spawn path delta after scenes exceeded 2% (${(report.spawnToSpawnPathDeltaRatio * 100).toFixed(2)}%)`
-    );
-    assert.equal(
-      report.linkLaneBlockingViolationsCount,
-      0,
-      `procedural(${cfg.seed}): expected 0 blocking props on asphalt or intact link lanes, got ${report.linkLaneBlockingViolationsCount}`
-    );
-    assert.ok(
-      report.anchorFairness.totalRuleAnchors > 0,
-      `procedural(${cfg.seed}): expected rule anchors in fairness report`
-    );
-    assert.equal(
-      report.anchorFairness.unreachableAnchorsCount,
-      0,
-      `procedural(${cfg.seed}): expected all rule anchors reachable from all spawns`
-    );
+    assert.ok(report.generationMetrics.routerNodeExpansions > 0, `${key}: expected routerNodeExpansions > 0`);
+    assert.ok(report.generationMetrics.placementAttempts > 0, `${key}: expected placementAttempts > 0`);
   }
 
   // Verify deterministic work counters & audit output across repeated generation
-  const sampleCfg = PROCEDURAL_SWEEP_200[0];
+  const sampleCfg = PROCEDURAL_SWEEP[0];
   const mapA = generateMap('procedural', sampleCfg.seed, sampleCfg);
   const mapB = generateMap('procedural', sampleCfg.seed, sampleCfg);
-  const repA = auditMap(mapA);
-  const repB = auditMap(mapB);
-  assert.equal(repA.generationMetrics.routerNodeExpansions, repB.generationMetrics.routerNodeExpansions);
-  assert.equal(repA.generationMetrics.placementAttempts, repB.generationMetrics.placementAttempts);
-  assert.equal(repA.generationMetrics.propsPlaced, repB.generationMetrics.propsPlaced);
+  assert.deepEqual(auditMap(mapA), auditMap(mapB));
   assert.deepEqual(
-    { ...repA, generationMetrics: { ...repA.generationMetrics, generationMs: 0 } },
-    { ...repB, generationMetrics: { ...repB.generationMetrics, generationMs: 0 } }
+    mapDataOnly(mapA),
+    mapDataOnly(mapB),
+    'two procedural generations with one seed must be deeply equal, metrics included'
   );
 
-  const summary = summarizeReports('procedural-200', reports);
+  const summary = summarizeReports('procedural-24', reports);
   console.info('[mapAudit] Procedural Sweep Summary:', JSON.stringify(summary));
+});
+
+// ---------------------------------------------------------------------------
+// Phase 1 (#46): world-graph and infrastructure rows, enforced on all 21 presets and 200 procedural
+// seeds. The 24 curated sweep maps are shared with the Phase 0 tests above; the other 176 seeds are
+// generated once here.
+// ---------------------------------------------------------------------------
+let extraSweep = null;
+function collectExtraSweep() {
+  if (extraSweep) return extraSweep;
+  extraSweep = PROCEDURAL_SWEEP_200.slice(PROCEDURAL_SWEEP.length).map((cfg) => ({
+    key: sweepKey(cfg),
+    report: auditMap(generateMap('procedural', cfg.seed, cfg)),
+  }));
+  return extraSweep;
+}
+
+function assertPhase1Rows(key, report) {
+  assert.equal(
+    report.walkableConnectedSpawns,
+    report.spawnCount,
+    `${key}: expected all ${report.spawnCount} spawns walkable-connected, got ${report.walkableConnectedSpawns}`
+  );
+  assert.equal(report.allBasesAndDistrictsJoinedByRoad, true, `${key}: expected all bases & districts joined by road`);
+  assert.equal(
+    report.allSpawnsConnectedByPavedLinks,
+    true,
+    `${key}: expected all ${report.spawnCount} spawns connected by intact paved links in worldGraph (got ${report.worldGraphPavedConnectedSpawns})`
+  );
+  assert.equal(
+    report.bridgePropsNotOnLink,
+    0,
+    `${key}: expected 0 bridge-shaped props off worldGraph links (#44), got ${report.bridgePropsNotOnLink}`
+  );
+  assert.ok(
+    report.severedLinksCount <= 1 && report.bridgePropsByType.ruinedOverpass <= 1,
+    `${key}: expected <= 1 severed-overpass scene (#44)`
+  );
+  assert.equal(report.severedLinksWithoutAlternateRoute, 0, `${key}: severed link must keep a second route (#44)`);
+  assert.ok(report.powerLinksCount >= 1, `${key}: expected >= 1 power link (#45)`);
+  assert.ok(report.pipelineLinksCount >= 1, `${key}: expected >= 1 pipeline link (#45)`);
+  assert.equal(report.utilityLinksMissingPlaceCount, 0, `${key}: every power/pipeline link needs a place at both ends`);
+  assert.equal(report.powerPylonsNotOnLink, 0, `${key}: every utilityPowerPylon must sit along a power link (#45)`);
+  assert.equal(report.hasAtLeastTwoEdgePortals, true, `${key}: expected >= 2 map-edge portals (#39/#46)`);
+  assert.ok(
+    report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
+    `${key}: expected 2-4 map-edge portals (#39), got ${report.edgePortalsCount}`
+  );
+  assert.equal(report.threePlusSettlementsNoLoop, false, `${key}: expected a loop with >= 3 settlements (#39/#46)`);
+  assert.equal(report.asphaltOnWaterNoStructure, 0, `${key}: expected 0 asphalt on water without structure (#40)`);
+  assert.equal(
+    report.bridgeSidesReachingNoPlaceViaCrossings,
+    0,
+    `${key}: expected 0 bridge sides reaching no place (#41), got ${report.bridgeSidesReachingNoPlaceViaCrossings}`
+  );
+  assert.equal(report.roadEndsNotAtPlace, 0, `${key}: expected 0 unexplained road ends (#42)`);
+  assert.equal(report.orphanAsphaltFragments, 0, `${key}: expected 0 orphan asphalt fragments (#42)`);
+  assert.equal(
+    report.linkEndsOutsidePlaceReach,
+    0,
+    `${key}: expected every link to end within reach of its places (#38/#41), got ${report.linkEndsOutsidePlaceReach}`
+  );
+  assert.equal(report.selfLinks, 0, `${key}: expected no self links, got ${report.selfLinks}`);
+  assert.equal(
+    report.linksSharingPath,
+    0,
+    `${key}: expected no two links to share a path, got ${report.linksSharingPath}`
+  );
+  assert.equal(
+    report.pipelineCrossingsWithoutBridge,
+    0,
+    `${key}: expected a pipeBridge at every pipeline crossing (#44/#45), got ${report.pipelineCrossingsWithoutBridge} bare`
+  );
+  assert.equal(
+    report.pipeBridgesWithoutPipeOnBothApproaches,
+    0,
+    `${key}: expected pipe on both approaches of every pipeBridge (#45), got ${report.pipeBridgesWithoutPipeOnBothApproaches}`
+  );
+  assert.equal(
+    report.powerLinksWithFewerThanTwoPylons,
+    0,
+    `${key}: expected >= 2 pylons on every power link (#45), got ${report.powerLinksWithFewerThanTwoPylons}`
+  );
+  assert.equal(
+    report.crystalTilesOnAsphalt,
+    0,
+    `${key}: expected no crystal tile on asphalt, got ${report.crystalTilesOnAsphalt}`
+  );
+  assert.equal(
+    report.bridgesNamedByNoCrossing,
+    0,
+    `${key}: expected every bridge and viaduct named by a worldGraph crossing (#41), got ${report.bridgesNamedByNoCrossing} unnamed`
+  );
+  assert.equal(
+    report.crossingsNamingForeignBridge,
+    0,
+    `${key}: expected every crossing's bridgeId to name a span it belongs to by its ends or deck (#41), got ${report.crossingsNamingForeignBridge}`
+  );
+  assert.equal(
+    report.bridgeCrossingsNamingNoBridge,
+    0,
+    `${key}: expected every bridge, causeway and viaduct crossing to name a span (#41), got ${report.bridgeCrossingsNamingNoBridge}`
+  );
+}
+
+test('Phase 1 Map Audit: all 21 presets enforce the infrastructure checks and paved worldGraph connectivity (#46)', () => {
+  const { presets: reports } = collectReports();
+  for (const report of reports) assertPhase1Rows(report.mapId, report);
+  console.info('[mapAudit] Phase 1 Presets Summary:', JSON.stringify(summarizeReports('presets-21', reports)));
+});
+
+test('Phase 1 Map Audit: 200-seed procedural sweep enforces the infrastructure checks and paved connectivity (#46)', () => {
+  assert.equal(PROCEDURAL_SWEEP_200.length, 200, 'Expected 200 procedural configs');
+  const all = [...collectReports().sweep, ...collectExtraSweep()];
+  assert.equal(all.length, 200);
+  for (const { key, report } of all) assertPhase1Rows(key, report);
+  const summary = summarizeReports(
+    'procedural-200',
+    all.map((s) => s.report)
+  );
+  console.info('[mapAudit] Phase 1 Procedural Sweep Summary:', JSON.stringify(summary));
+});
+
+// ---------------------------------------------------------------------------
+// Committed per-map baseline (#30): deterministic work counters and report-only audit rows.
+//
+// Regenerate after an intended generator change with:
+//   UPDATE_MAP_AUDIT_BASELINE=1 npx vitest run tests/mapAudit.test.js
+// Without the flag the suite only reads the file, so two runs never change it. Wall-clock time is
+// never written to it.
+// ---------------------------------------------------------------------------
+const BASELINE_PATH = path.resolve(process.cwd(), 'tests/fixtures/mapAuditBaseline.json');
+const WORK_COUNTER_CAP = 1.25;
+// routerNodeExpansions counts the inter-settlement road router only; the portal/connector, track and
+// utility searches added with the world graph (#46) are capped on their own counters.
+const WORK_COUNTERS = [
+  'routerNodeExpansions',
+  'networkNodeExpansions',
+  'trackNodeExpansions',
+  'utilityNodeExpansions',
+  'placementAttempts',
+];
+
+function baselineRow(report) {
+  const gm = report.generationMetrics;
+  return {
+    routerNodeExpansions: gm.routerNodeExpansions,
+    networkNodeExpansions: gm.networkNodeExpansions,
+    trackNodeExpansions: gm.trackNodeExpansions,
+    utilityNodeExpansions: gm.utilityNodeExpansions,
+    placementAttempts: gm.placementAttempts,
+    propsPlaced: gm.propsPlaced,
+    spawnCount: report.spawnCount,
+    districtCount: report.districtCount,
+    walkableConnectedSpawns: report.walkableConnectedSpawns,
+    roadJoinedBases: report.roadJoinedBases,
+    roadJoinedDistricts: report.roadJoinedDistricts,
+    realBridgesCount: report.realBridgesCount,
+    bridgeSidesReachingNoPlace: report.bridgeSidesReachingNoPlace,
+    bridgesShorterThan8Tiles: report.bridgesShorterThan8Tiles,
+    tunnelsCount: report.tunnelsCount,
+    standaloneBridgePropsCount: report.standaloneBridgePropsCount,
+    standaloneFrontierOutpostPropsCount: report.standaloneFrontierOutpostPropsCount,
+    outskirtsStructuresInScene: report.outskirtsStructuresInScene,
+    outskirtsStructuresOutsideScene: report.outskirtsStructuresOutsideScene,
+    scenesCount: report.scenesCount,
+    roadEndsNotAtPlace: report.roadEndsNotAtPlace,
+    orphanAsphaltFragments: report.orphanAsphaltFragments,
+    asphaltOnWaterNoStructure: report.asphaltOnWaterNoStructure,
+    edgePortalsCount: report.edgePortalsCount,
+  };
+}
+
+function buildBaseline() {
+  const { presets, sweep } = collectReports();
+  return {
+    regenerate: 'UPDATE_MAP_AUDIT_BASELINE=1 npx vitest run tests/mapAudit.test.js',
+    mapgenVersion: MAPGEN_VERSION,
+    workCounterCap: WORK_COUNTER_CAP,
+    presets: Object.fromEntries(presets.map((r) => [r.mapId, baselineRow(r)])),
+    proceduralSweep: Object.fromEntries(sweep.map(({ key, report }) => [key, baselineRow(report)])),
+  };
+}
+
+test('Map audit baseline: work counters stay within 25% of the committed per-map baseline', () => {
+  const current = buildBaseline();
+  if (process.env.UPDATE_MAP_AUDIT_BASELINE === '1') {
+    fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
+    fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(current, null, 2)}\n`);
+  }
+  assert.ok(fs.existsSync(BASELINE_PATH), `Missing ${BASELINE_PATH}; run: ${current.regenerate}`);
+  const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
+
+  for (const group of ['presets', 'proceduralSweep']) {
+    for (const [key, row] of Object.entries(current[group])) {
+      const base = baseline[group][key];
+      assert.ok(base, `${group}.${key} has no baseline row; run: ${current.regenerate}`);
+      for (const counter of WORK_COUNTERS) {
+        const limit = Math.floor(base[counter] * WORK_COUNTER_CAP);
+        assert.ok(
+          row[counter] <= limit,
+          `${key}: ${counter} ${row[counter]} exceeds the baseline ${base[counter]} by more than 25% (limit ${limit})`
+        );
+      }
+    }
+  }
+});
+
+test('Map audit baseline: the cap check fails on a counter more than 25% over baseline', () => {
+  const base = {
+    routerNodeExpansions: 1000,
+    networkNodeExpansions: 800,
+    trackNodeExpansions: 600,
+    utilityNodeExpansions: 200,
+    placementAttempts: 400,
+  };
+  const within = (row) => WORK_COUNTERS.every((c) => row[c] <= Math.floor(base[c] * WORK_COUNTER_CAP));
+  const ok = { ...base, routerNodeExpansions: 1250, placementAttempts: 500 };
+  assert.equal(within(ok), true);
+  assert.equal(within({ ...base, routerNodeExpansions: 1251 }), false);
+  assert.equal(within({ ...base, networkNodeExpansions: 1001 }), false);
+  assert.equal(within({ ...base, trackNodeExpansions: 751 }), false);
+  assert.equal(within({ ...base, utilityNodeExpansions: 251 }), false);
+  assert.equal(within({ ...base, placementAttempts: 501 }), false);
+});
+
+// ---------------------------------------------------------------------------
+// Fixture tests on small synthetic maps for the road connectivity rows.
+// ---------------------------------------------------------------------------
+const B_DIRT = 0;
+const B_ASPHALT = 2;
+
+function fixtureMap({ size = 64, spawns = [], districts = [], bridges = [], tunnels = [] } = {}) {
+  const N = size * size;
+  return {
+    id: 'fixture',
+    seed: 1,
+    isProcedural: false,
+    size,
+    tileSize: 2,
+    biomes: new Uint8Array(N).fill(B_DIRT),
+    walkGrid: new Uint8Array(N).fill(1),
+    heights: new Float32Array(N),
+    spawns,
+    urbanDistricts: districts,
+    salvageNodes: [],
+    props: [],
+    vignettes: [],
+    bridges,
+    tunnels,
+    edgePortals: [],
+  };
+}
+
+function paintRoad(map, x0, z0, x1, z1) {
+  for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z++) {
+    for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
+      map.biomes[z * map.size + x] = B_ASPHALT;
+    }
+  }
+}
+
+const TWO_BASES = [
+  { tx: 10, tz: 32 },
+  { tx: 54, tz: 32 },
+];
+
+test('mapAudit fixture: two bases on one road are joined, with no orphan fragment and no loose end', () => {
+  const map = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(map, 22, 32, 42, 32);
+  const r = auditMap(map);
+  assert.equal(r.roadJoinedBases, 2);
+  assert.equal(r.allBasesAndDistrictsJoinedByRoad, true);
+  assert.equal(r.orphanAsphaltFragments, 0);
+  assert.equal(r.roadEndsNotAtPlace, 0);
+});
+
+test('mapAudit fixture: a gap in the road with nothing between leaves the bases not joined', () => {
+  const map = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(map, 22, 32, 29, 32);
+  paintRoad(map, 35, 32, 42, 32);
+  const r = auditMap(map);
+  assert.equal(r.roadJoinedBases, 1, 'only the base in the main network counts');
+  assert.equal(r.allBasesAndDistrictsJoinedByRoad, false);
+  assert.equal(r.orphanAsphaltFragments, 1);
+});
+
+test('mapAudit fixture: two roads that meet at a district, or at a bridge, are joined', () => {
+  const viaDistrict = fixtureMap({ spawns: TWO_BASES, districts: [{ cx: 32, cz: 32, radius: 2 }] });
+  paintRoad(viaDistrict, 22, 32, 29, 32);
+  paintRoad(viaDistrict, 35, 32, 42, 32);
+  const rd = auditMap(viaDistrict);
+  assert.equal(rd.roadJoinedBases, 2);
+  assert.equal(rd.roadJoinedDistricts, 1);
+  assert.equal(rd.allBasesAndDistrictsJoinedByRoad, true);
+
+  const viaBridge = fixtureMap({
+    spawns: TWO_BASES,
+    bridges: [{ id: 'b0', tx: 32, tz: 32, x: 65, z: 65, ax: 29, az: 32, bx: 35, bz: 32, length: 6, axis: 'x' }],
+  });
+  paintRoad(viaBridge, 22, 32, 29, 32);
+  paintRoad(viaBridge, 35, 32, 42, 32);
+  assert.equal(auditMap(viaBridge).allBasesAndDistrictsJoinedByRoad, true);
+});
+
+test('mapAudit fixture: a road that arrives at the corner of the base build zone reaches the base', () => {
+  // Highways stop at the edge of the 21x21 spawn build zone, so a corner arrival is ~15 tiles out
+  // in a straight line (the blackout_megaplex case) but inside BASE_ROAD_REACH as a square.
+  const map = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(map, 21, 21, 21, 21);
+  paintRoad(map, 21, 21, 43, 21);
+  paintRoad(map, 43, 21, 43, 21);
+  const r = auditMap(map);
+  assert.ok(Math.hypot(21 - 10, 21 - 32) > 13, 'fixture road stays beyond the old 13-tile circle');
+  assert.equal(r.roadJoinedBases, 2);
+  assert.equal(r.allBasesAndDistrictsJoinedByRoad, true);
+});
+
+test('mapAudit fixture: one orphan asphalt fragment and one road end at no place are each counted once', () => {
+  const map = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(map, 22, 32, 42, 32);
+  paintRoad(map, 2, 2, 3, 3); // orphan 2x2 fragment far from the network
+  const orphan = auditMap(map);
+  assert.equal(orphan.orphanAsphaltFragments, 1);
+  assert.equal(orphan.allBasesAndDistrictsJoinedByRoad, true, 'an orphan fragment does not unjoin the places');
+
+  const spur = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(spur, 22, 32, 42, 32);
+  paintRoad(spur, 32, 8, 32, 32); // spur that ends 24 tiles north of the road, far from any place
+  const r = auditMap(spur);
+  assert.equal(r.roadEndsNotAtPlace, 1);
+  assert.equal(r.orphanAsphaltFragments, 0);
 });

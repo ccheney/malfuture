@@ -112,6 +112,10 @@ export interface WorldGraph {
   links: Link[];
 }
 
+/**
+ * A map id (preset id or 'procedural'). Plain alias of `string`: it documents intent but the
+ * compiler accepts any string, so it does not catch a mistyped map id.
+ */
 export type MapId = string;
 
 export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rustborn';

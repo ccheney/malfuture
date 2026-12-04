@@ -136,6 +136,12 @@ export function isObstacleBiome(biome: number): boolean {
   return biome === BIOME.WATER || biome === BIOME.SEEP || biome === BIOME.CLIFF;
 }
 
+/** `isObstacleBiome` as a lookup table, for the router's inner loop. */
+const OBSTACLE_BIOME = new Uint8Array(256);
+OBSTACLE_BIOME[BIOME.WATER] = 1;
+OBSTACLE_BIOME[BIOME.SEEP] = 1;
+OBSTACLE_BIOME[BIOME.CLIFF] = 1;
+
 /**
  * Check whether the fine-tile line between two tile coordinates touches any WATER, SEEP, or CLIFF tile.
  */
@@ -147,13 +153,17 @@ export function segmentTouchesObstacle(
   biomes: Uint8Array,
   gridSize: number
 ): boolean {
-  const dist = Math.hypot(bx - ax, bz - az);
-  const steps = Math.max(2, Math.ceil(dist * 1.5));
+  const dx = bx - ax;
+  const dz = bz - az;
+  const steps = Math.max(2, Math.ceil(Math.hypot(dx, dz) * 1.5));
+  const hi = gridSize - 1;
   for (let s = 0; s <= steps; s++) {
     const t = s / steps;
-    const tx = clampVal(Math.round(ax + (bx - ax) * t), 0, gridSize - 1);
-    const tz = clampVal(Math.round(az + (bz - az) * t), 0, gridSize - 1);
-    if (isObstacleBiome(biomes[tz * gridSize + tx])) return true;
+    let tx = Math.round(ax + dx * t);
+    let tz = Math.round(az + dz * t);
+    tx = tx < 0 ? 0 : tx > hi ? hi : tx;
+    tz = tz < 0 ? 0 : tz > hi ? hi : tz;
+    if (OBSTACLE_BIOME[biomes[tz * gridSize + tx]]) return true;
   }
   return false;
 }
@@ -162,7 +172,7 @@ export function segmentTouchesObstacle(
  * Decide which crossing structure fits an obstacle span.
  */
 export function chooseCrossingKind(params: ChooseCrossingParams): CrossingKind {
-  const { obstacleKind, spanTiles, obstacleTiles, seepTiles, linkClass } = params;
+  const { obstacleKind, spanTiles, seepTiles, linkClass } = params;
   if (obstacleKind === 'cliff') return 'tunnel';
   if (obstacleKind === 'low_ground') return 'viaduct';
 
@@ -172,10 +182,15 @@ export function chooseCrossingKind(params: ChooseCrossingParams): CrossingKind {
   if (linkClass === 'arterial' && seepTiles === 0 && spanTiles <= 10) {
     return 'ford';
   }
-  if (obstacleTiles >= 18 || spanTiles >= 22) {
-    return 'causeway';
-  }
-  return 'bridge';
+  return spanStructureKind(spanTiles);
+}
+
+/** Longest water or acid span built as a bridge; longer spans become causeways (#40 crossing table). */
+export const MAX_BRIDGE_SPAN = 28;
+
+/** Bridge for spans up to `MAX_BRIDGE_SPAN` tiles, causeway beyond: the one span rule for both. */
+export function spanStructureKind(spanTiles: number): 'bridge' | 'causeway' {
+  return spanTiles > MAX_BRIDGE_SPAN ? 'causeway' : 'bridge';
 }
 
 /**
@@ -1012,7 +1027,7 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
         spanTiles <= 56.0
       ) {
         const res = stampCrossing({
-          kind: spanTiles >= 22.0 ? 'causeway' : 'bridge',
+          kind: spanStructureKind(spanTiles),
           ax: aPt.tx,
           az: aPt.tz,
           bx: bPt.tx,
@@ -1135,7 +1150,7 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
 
     if (chosenKind === 'ford' && !allowFords) {
       if (allowBridges && spanTiles >= 4.0 && spanTiles <= 56.0) {
-        chosenKind = spanTiles >= 22.0 ? 'causeway' : 'bridge';
+        chosenKind = spanStructureKind(spanTiles);
       } else {
         if (paintAsphalt) rejected = true;
         continue;

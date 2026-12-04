@@ -37,18 +37,10 @@ import {
 } from './constants.js';
 import { computeMapFields, FIELD_DIST_UNREACHABLE } from './fields.js';
 import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt } from './landUse.js';
-import { buildLinkCoreMask, isNearMajorRoadStructure, verifyRoadNetworkAndLoopIntact } from './networkDressing.js';
+import { isNearMajorRoadStructure } from './networkPlanning.js';
+import { buildLinkCoreMask } from './propPlacement.js';
 import type { FieldId, PartSpec, PartSurface, SceneKit } from './sceneKits/types.js';
-import {
-  addLink,
-  addPlace,
-  distanceToPath,
-  findHighwayJunctions,
-  findPlaceNear,
-  findSeverableRoadLinks,
-  hasAlternateRoadRoute,
-  type Link,
-} from './worldGraph.js';
+import { addLink, addPlace, distanceToPath, findHighwayJunctions, findPlaceNear } from './worldGraph.js';
 
 export const SCENE_BASE_KEEPOUT_RADIUS = 18;
 const MAX_SITE_RETRIES_PER_SLOT = 16;
@@ -138,6 +130,31 @@ function vectorToYaw(fx: number, fz: number): number {
     angle = fz >= 0 ? (fx >= 0 ? base : -base) : fx >= 0 ? PI - base : -PI + base;
   }
   return angle;
+}
+
+/** Unit direction of the polyline segment nearest `(tx, tz)`, by arithmetic only. */
+function pathDirectionNear(path: ReadonlyArray<readonly [number, number]>, tx: number, tz: number): [number, number] {
+  let best: [number, number] = [0, 1];
+  let bestD = Infinity;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const [ax, az] = path[i];
+    const [bx, bz] = path[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const l2 = dx * dx + dz * dz;
+    if (l2 <= 0) continue;
+    let t = ((tx - ax) * dx + (tz - az) * dz) / l2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const px = ax + dx * t - tx;
+    const pz = az + dz * t - tz;
+    const d = px * px + pz * pz;
+    if (d < bestD) {
+      bestD = d;
+      const len = sqrtApprox(l2);
+      best = [dx / len, dz / len];
+    }
+  }
+  return best;
 }
 
 /** Pure arithmetic forward unit vector along local asphalt road tangent at `(tx, tz)`. */
@@ -1662,167 +1679,37 @@ export function composeSceneKits(
     }
 
     if (kit.anchorBind === 'severedLink') {
-      const graph = map.worldGraph;
-      const existingSevered = graph.links.filter(
-        (l) => l.state === 'severed' && hasAlternateRoadRoute(graph, l.id, l.from, l.to)
-      );
-      const linkCandidates: Link[] =
-        existingSevered.length > 0 ? existingSevered.slice(0, 1) : findSeverableRoadLinks(graph);
-
-      const computeMidpointNoTrig = (
-        path: ReadonlyArray<readonly [number, number]>
-      ): { tx: number; tz: number; fx: number; fz: number; yaw: number } => {
-        if (path.length === 0) return { tx: 0, tz: 0, fx: 0, fz: 1, yaw: 0 };
-        if (path.length === 1) return { tx: Math.round(path[0][0]), tz: Math.round(path[0][1]), fx: 0, fz: 1, yaw: 0 };
-        let totalLen = 0;
-        for (let i = 0; i < path.length - 1; i++) {
-          const dx = path[i + 1][0] - path[i][0];
-          const dz = path[i + 1][1] - path[i][1];
-          totalLen += sqrtApprox(dx * dx + dz * dz);
-        }
-        const target = totalLen * 0.5;
-        let accum = 0;
-        for (let i = 0; i < path.length - 1; i++) {
-          const [ax, az] = path[i];
-          const [bx, bz] = path[i + 1];
-          const dx = bx - ax;
-          const dz = bz - az;
-          const segLen = sqrtApprox(dx * dx + dz * dz);
-          if (accum + segLen >= target && segLen > 1e-4) {
-            const f = (target - accum) / segLen;
-            const nfx = dx / segLen;
-            const nfz = dz / segLen;
-            return {
-              tx: Math.round(ax + dx * f),
-              tz: Math.round(az + dz * f),
-              fx: nfx,
-              fz: nfz,
-              yaw: vectorToYaw(nfx, nfz),
-            };
-          }
-          accum += segLen;
-        }
-        const last = path[path.length - 1];
-        const prev = path[path.length - 2];
-        const dx = last[0] - prev[0];
-        const dz = last[1] - prev[1];
-        const len = Math.max(1e-4, sqrtApprox(dx * dx + dz * dz));
-        return {
-          tx: Math.round(last[0]),
-          tz: Math.round(last[1]),
-          fx: dx / len,
-          fz: dz / len,
-          yaw: vectorToYaw(dx / len, dz / len),
-        };
-      };
-
-      for (let li = 0; li < linkCandidates.length && scenicSitesCount < maxSitesTotal; li++) {
-        const link = linkCandidates[li];
-        const { tx: mx, tz: mz, fx: mfx, fz: mfz, yaw: myaw } = computeMidpointNoTrig(link.path);
-        if (mx < 8 || mx >= size - 9 || mz < 8 || mz >= size - 9) continue;
-        const midIdx = mz * size + mx;
-        if (isInsideSpawnBuildZone(mx, mz, map.spawns)) continue;
-        if (minDistToSpawns(mx, mz, map.spawns) < 24) continue;
-        if (!outskirtsMask[midIdx]) continue;
-        const zone = getZoneAt(zones, mx, mz);
-        if (!zone) continue;
-        if (isNearMajorRoadStructure(map, mx, mz, 10)) continue;
-        if (acceptedSites.some((s) => (s.tx - mx) * (s.tx - mx) + (s.tz - mz) * (s.tz - mz) < 14 * 14)) continue;
-        if (occupied.has(midIdx) || resourceKeepout[midIdx] || structureKeepout[midIdx]) continue;
-        if (fields.lanes[midIdx]) continue;
-
-        let nearAsphalt = false;
-        let nearBadBiome = false;
-        for (let dz = -2; dz <= 2 && !nearBadBiome; dz++) {
-          for (let dx = -2; dx <= 2; dx++) {
-            const b = map.biomes[(mz + dz) * size + (mx + dx)];
-            if (b === BIOME.ASPHALT) nearAsphalt = true;
-            if (
-              b === BIOME.WATER ||
-              b === BIOME.SEEP ||
-              b === BIOME.CLIFF ||
-              b === BIOME.RAMP ||
-              b === BIOME.FORD ||
-              b === BIOME.CONCRETE
-            ) {
-              nearBadBiome = true;
-              break;
-            }
-          }
-        }
-        if (!nearAsphalt || nearBadBiome) continue;
-
-        const cutTiles = new Set<number>();
-        for (let dz = -2; dz <= 2; dz++) {
-          for (let dx = -2; dx <= 2; dx++) {
-            if (dx * dx + dz * dz > 2.75) continue;
-            const ntx = mx + dx;
-            const ntz = mz + dz;
-            if (ntx < 3 || ntx >= size - 3 || ntz < 3 || ntz >= size - 3) continue;
-            const nIdx = ntz * size + ntx;
-            if (map.biomes[nIdx] === BIOME.ASPHALT && map.walkGrid[nIdx] === 1) {
-              cutTiles.add(nIdx);
-            }
-          }
-        }
-        if (cutTiles.size > 0 && !verifyRoadNetworkAndLoopIntact(map, cutTiles)) continue;
-
-        const terrainUndo: TerrainUndoEntry[] = [];
-        const terrainSeen = new Set<number>();
-        const addedPropsStart = map.props.length;
-        const addedPlaceStart = map.worldGraph.places.length;
-        const addedLinkStart = map.worldGraph.links.length;
-        const addedEmitterStart = map.ambientEmitters?.length ?? 0;
-        const addedCatenaryStart = map.catenaryLinks?.length ?? 0;
-        const addedOccupied: number[] = [];
-        const addedBlockedTiles: number[] = [];
-        const prevLinkState = link.state;
-
-        link.state = 'severed';
-        for (const cIdx of cutTiles) {
-          recordTerrainTile(terrainUndo, terrainSeen, map, cIdx);
-          map.biomes[cIdx] = BIOME.DIRT;
-          map.buildGrid[cIdx] = 0;
-        }
-
-        const otherLinkCoreMask = buildLinkCoreMask(map, {
-          excludeSevered: true,
-          excludeLinkIds: new Set([link.id]),
-          trimSceneTerminusRadius: 2.25,
-        });
-        // Forbid blocking props on OTHER intact links (or cut asphalt)
-        if (
-          otherLinkCoreMask[midIdx] ||
-          !canPlacePartAt(
-            map,
-            'ruinedOverpass',
-            mx,
-            mz,
-            'land',
-            occupied,
-            resourceKeepout,
-            baseKeepoutRadius,
-            20,
-            otherLinkCoreMask
-          )
-        ) {
-          for (let t = terrainUndo.length - 1; t >= 0; t--) {
-            const te = terrainUndo[t];
-            map.biomes[te.idx] = te.biome;
-            map.heights[te.idx] = te.height;
-            map.walkGrid[te.idx] = te.walk;
-            map.buildGrid[te.idx] = te.build;
-          }
-          link.state = prevLinkState;
-          continue;
-        }
-
-        const stage = `scene_${kit.id}`;
-        const propIds: number[] = [];
-        const placeSevPart = (propType: string, ptx: number, ptz: number, pyaw: number, minSp = 18): MapProp | null => {
-          const rx2 = clampInt(Math.round(ptx), 3, size - 4);
-          const rz2 = clampInt(Math.round(ptz), 3, size - 4);
-          const wIdx = rz2 * size + rx2;
+      // The road stage chose and cut the severed overpass (`cutSeveredOverpass`); this kit only dresses
+      // that site, and never cuts a road of its own.
+      const sev = map.severedOverpass;
+      const sevLink = sev ? map.worldGraph.links[sev.linkId] : undefined;
+      if (!sev || !sevLink || sevLink.state !== 'severed') continue;
+      const mx = sev.tx;
+      const mz = sev.tz;
+      const myaw = sev.yaw;
+      const zone = getZoneAt(zones, mx, mz) ?? 'border';
+      const addedPropsStart = map.props.length;
+      const addedEmitterStart = map.ambientEmitters?.length ?? 0;
+      const addedOccupied: number[] = [];
+      const addedBlockedTiles: number[] = [];
+      const otherLinkCoreMask = buildLinkCoreMask(map, {
+        excludeSevered: true,
+        excludeLinkIds: new Set([sevLink.id]),
+        trimSceneTerminusRadius: 2.25,
+      });
+      const stage = `scene_${kit.id}`;
+      const propIds: number[] = [];
+      const placeSevPart = (
+        propType: string,
+        ptx: number,
+        ptz: number,
+        pyaw: number,
+        centre: boolean
+      ): MapProp | null => {
+        const rx2 = clampInt(Math.round(ptx), 3, size - 4);
+        const rz2 = clampInt(Math.round(ptz), 3, size - 4);
+        const wIdx = rz2 * size + rx2;
+        if (!centre) {
           if (
             fields.lanes[wIdx] ||
             !canPlacePartAt(
@@ -1834,102 +1721,90 @@ export function composeSceneKits(
               occupied,
               resourceKeepout,
               baseKeepoutRadius,
-              minSp,
+              baseKeepoutRadius,
               otherLinkCoreMask
             )
           ) {
             return null;
           }
-          const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
-          const wy = map.getHeightAtWorld(wx, wz);
-          const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
-          const prop: MapProp = {
-            id: allocatePropId(stage, rx2, rz2),
-            stage,
-            type: propType,
-            x: wx,
-            y: wy,
-            z: wz,
-            yaw: pyaw,
-            scale: 1.04,
-            colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
-          };
-          map.props.push(prop);
-          occupied.add(wIdx);
-          addedOccupied.push(wIdx);
-          if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
-            blockedPropsGrid[wIdx] = 1;
-            addedBlockedTiles.push(wIdx);
-          }
-          if (prop.id !== undefined) propIds.push(prop.id);
-          return prop;
-        };
-
-        const nucProp = placeSevPart('ruinedOverpass', mx, mz, myaw, 20);
-        if (!nucProp) {
-          for (let t = terrainUndo.length - 1; t >= 0; t--) {
-            const te = terrainUndo[t];
-            map.biomes[te.idx] = te.biome;
-            map.heights[te.idx] = te.height;
-            map.walkGrid[te.idx] = te.walk;
-            map.buildGrid[te.idx] = te.build;
-          }
-          link.state = prevLinkState;
-          continue;
+        } else if (occupied.has(wIdx)) {
+          return null;
         }
-
-        const rpx = -mfz;
-        const rpz = mfx;
-        placeSevPart('checkpointBarricade', mx + rpx * 2.1 + mfx * 1.9, mz + rpz * 2.1 + mfz * 1.9, myaw);
-        placeSevPart('checkpointBarricade', mx - rpx * 2.1 - mfx * 1.9, mz - rpz * 2.1 - mfz * 1.9, myaw + PI);
-        placeSevPart('jerseyBarrierRun', mx - rpx * 2.0 + mfx * 1.6, mz - rpz * 2.0 + mfz * 1.6, myaw);
-        placeSevPart('jerseyBarrierRun', mx + rpx * 2.0 - mfx * 1.6, mz + rpz * 2.0 - mfz * 1.6, myaw);
-        placeSevPart('cantileverSignMast', mx + rpx * 2.6 + mfx * 3.4, mz + rpz * 2.6 + mfz * 3.4, myaw);
-
-        const scenePlace = addPlace(map.worldGraph, 'scene', mx, mz, kit.name || 'Severed Overpass');
-        if (map.ambientEmitters.length < 160) {
-          map.ambientEmitters.push({ x: nucProp.x, z: nucProp.z, kind: 'flare', intensity: 0.85, color: '#ff5c28' });
-        }
-        const siteW = map.tileToWorld(mx, mz);
-        const siteRecord: SiteUndoRecord = {
-          site: {
-            id: `scene_${kit.id}_${acceptedSites.length}`,
-            kitId: kit.id,
-            name: kit.name || 'Severed Overpass',
-            zone,
-            state: 'ruined',
-            tier: kit.tier,
-            blocking: kit.blocking,
-            access: kit.access,
-            tx: mx,
-            tz: mz,
-            x: siteW.x,
-            z: siteW.z,
-            yaw: myaw,
-            footprint: [fpW, fpH],
-            placeId: scenePlace.id,
-            spurLinkId: null,
-            utilityLinkIds: [],
-            propIds,
-          },
-          terrain: terrainUndo,
-          addedPropsStart,
-          addedPlaceStart,
-          addedLinkStart,
-          addedEmitterStart,
-          addedCatenaryStart,
-          addedOccupied,
-          addedBlockedTiles,
-          hadBlockingProp: addedBlockedTiles.length > 0,
-          onRollback: () => {
-            link.state = prevLinkState;
-          },
+        const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
+        const wy = map.getHeightAtWorld(wx, wz);
+        const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
+        const prop: MapProp = {
+          id: allocatePropId(stage, rx2, rz2),
+          stage,
+          type: propType,
+          x: wx,
+          y: wy,
+          z: wz,
+          yaw: pyaw,
+          scale: 1.04,
+          colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
         };
-        acceptedRecords.push(siteRecord);
-        acceptedSites.push(siteRecord.site);
-        scenicSitesCount++;
-        break;
+        map.props.push(prop);
+        occupied.add(wIdx);
+        addedOccupied.push(wIdx);
+        if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
+          blockedPropsGrid[wIdx] = 1;
+          addedBlockedTiles.push(wIdx);
+        }
+        if (prop.id !== undefined) propIds.push(prop.id);
+        return prop;
+      };
+
+      const nucProp = placeSevPart('ruinedOverpass', mx, mz, myaw, true);
+      if (!nucProp) continue;
+      const [mfx, mfz] = pathDirectionNear(sevLink.path, mx, mz);
+      const rpx = -mfz;
+      const rpz = mfx;
+      placeSevPart('checkpointBarricade', mx + rpx * 2.1 + mfx * 1.9, mz + rpz * 2.1 + mfz * 1.9, myaw, false);
+      placeSevPart('checkpointBarricade', mx - rpx * 2.1 - mfx * 1.9, mz - rpz * 2.1 - mfz * 1.9, myaw + PI, false);
+      placeSevPart('jerseyBarrierRun', mx - rpx * 2.0 + mfx * 1.6, mz - rpz * 2.0 + mfz * 1.6, myaw, false);
+      placeSevPart('jerseyBarrierRun', mx + rpx * 2.0 - mfx * 1.6, mz + rpz * 2.0 - mfz * 1.6, myaw, false);
+      placeSevPart('cantileverSignMast', mx + rpx * 2.6 + mfx * 3.4, mz + rpz * 2.6 + mfz * 3.4, myaw, false);
+
+      const scenePlace = findPlaceNear(map.worldGraph, 'scene', mx, mz, 1.5);
+      if (map.ambientEmitters.length < 160) {
+        map.ambientEmitters.push({ x: nucProp.x, z: nucProp.z, kind: 'flare', intensity: 0.85, color: '#ff5c28' });
       }
+      const siteW = map.tileToWorld(mx, mz);
+      const siteRecord: SiteUndoRecord = {
+        site: {
+          id: `scene_${kit.id}_${acceptedSites.length}`,
+          kitId: kit.id,
+          name: kit.name || 'Severed Overpass',
+          zone,
+          state: 'ruined',
+          tier: kit.tier,
+          blocking: kit.blocking,
+          access: kit.access,
+          tx: mx,
+          tz: mz,
+          x: siteW.x,
+          z: siteW.z,
+          yaw: myaw,
+          footprint: [fpW, fpH],
+          placeId: scenePlace ? scenePlace.id : null,
+          spurLinkId: null,
+          utilityLinkIds: [],
+          propIds,
+        },
+        terrain: [],
+        addedPropsStart,
+        addedPlaceStart: map.worldGraph.places.length,
+        addedLinkStart: map.worldGraph.links.length,
+        addedEmitterStart,
+        addedCatenaryStart: map.catenaryLinks?.length ?? 0,
+        addedOccupied,
+        addedBlockedTiles,
+        hadBlockingProp: false,
+      };
+      acceptedRecords.push(siteRecord);
+      acceptedSites.push(siteRecord.site);
+      scenicSitesCount++;
       continue;
     }
 
