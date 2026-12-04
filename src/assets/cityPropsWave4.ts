@@ -8,7 +8,7 @@
  *   - WAVE4_COLORED_PROP_TYPES -> list of props supporting district colorStyle tinting
  */
 
-import type { MeshBuilder as MeshBuilderType } from '../engine/meshBuilder.js';
+import { SPIN_PART, type MeshBuilder as MeshBuilderType } from '../engine/meshBuilder.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap, Vec3Tuple } from './models.js';
 
 export interface CityPropStat {
@@ -168,6 +168,7 @@ export function buildWave4CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
     matFeed: MaterialDef
   ): void => {
     mb.addCylinder(cx, yBase + pedH * 0.5, cz, 0.12, 0.18, pedH, 5, { ...M.gunmetal, capBottom: false });
+    const dishStart = mb.vertexCount;
     const dishY = yBase + pedH + 0.08;
     mb.addPrism(cx, dishY, cz, 6, r, r * 0.28, r * 0.42, { ...matDish, rot });
     const rx = rot[0] || 0;
@@ -186,6 +187,7 @@ export function buildWave4CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
       { ...M.steel, cap: false }
     );
     mb.addBox(cx + nx * tipDist, dishY + ny * tipDist, cz + nz * tipDist, 0.1, 0.1, 0.1, matFeed);
+    mb.markSpinRange(dishStart, SPIN_PART.RADAR_Y, cx, cz);
   };
 
   // ============================================================================
@@ -348,9 +350,11 @@ export function buildWave4CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
   scrapRecyclerYard.addPrism(0.88, ySR + 0.18, -0.34, 4, 0.2, 0.44, 0.36, { ...M.copper, capBottom: false });
   scrapRecyclerYard.addBox(0.32, ySR + 0.18, 0.56, 0.48, 0.24, 0.34, M.steel);
   scrapRecyclerYard.addBox(-0.12, ySR + 0.92, 0.52, 0.2, 1.84, 0.2, M.steel);
+  const recyclerJibStart = scrapRecyclerYard.vertexCount;
   scrapRecyclerYard.addBox(0.42, ySR + 1.62, 0.26, 1.38, 0.14, 0.14, { ...M.yellowScreen, rot: [0.18, 0.32, 0.25] });
   scrapRecyclerYard.addBox(0.88, ySR + 1.22, 0.08, 0.05, 0.56, 0.05, M.steel);
   scrapRecyclerYard.addCylinder(0.88, ySR + 0.9, 0.08, 0.26, 0.26, 0.12, 6, M.amberGlow);
+  scrapRecyclerYard.markSpinRange(recyclerJibStart, SPIN_PART.CRANE_Y, -0.12, 0.52);
 
   // ============================================================================
   // 2. LOGISTICS, FREIGHT & TRANSIT (7)

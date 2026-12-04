@@ -11,7 +11,7 @@
  * `PALETTE` colors and the 14-float MeshBuilder pipeline.
  */
 
-import type { MeshBuilder as MeshBuilderType } from '../../engine/meshBuilder.js';
+import { SPIN_PART, type MeshBuilder as MeshBuilderType } from '../../engine/meshBuilder.js';
 import type { Wave7CityPropStat, Wave7SignageMount } from '../cityPropsWave7.js';
 import type { CityLightEmitter } from '../cityPropsWave5.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from '../models.js';
@@ -171,13 +171,15 @@ export function buildEnergySignalProps({
   ]) {
     relayMast.addBox(0, cy, 0, cw, 0.08, cw, M.gunmetal);
   }
-  // 3 staggered parabolic relay dishes
+  // 3 staggered parabolic relay dishes (shader-rotated around their mast mounts)
   const addDish = (dx: number, dy: number, dz: number, ry: number, r: number): void => {
+    const dishStart = relayMast.vertexCount;
     const dish = new MeshBuilder();
     dish.addCylinder(0, 0, 0, r, r * 0.42, 0.18, 8, { axis: 'z', ...M.chalk });
     dish.addCylinder(0, 0, -0.1, r * 0.36, r * 0.36, 0.12, 6, { axis: 'z', ...M.gunmetal });
     dish.addCylinder(0, 0, 0.16, 0.025, 0.04, 0.24, 5, { axis: 'z', ...M.steel });
     relayMast.merge(dish, dx, dy, dz, -0.18, ry, 0);
+    relayMast.markSpinRange(dishStart, SPIN_PART.RADAR_Y, dx, dz);
   };
   addDish(-0.46, 2.38, 0.28, -0.55, 0.38);
   addDish(0.42, 2.86, 0.24, 0.65, 0.36);
@@ -196,7 +198,8 @@ export function buildEnergySignalProps({
   windTurbine.addBox(0, 4.58, -0.58, 0.36, 0.32, 0.16, M.gunmetal);
   windTurbine.addBox(0, 4.84, -0.22, 0.12, 0.08, 0.12, M.steel);
   windTurbine.addCylinder(0, 4.94, -0.22, 0.08, 0.09, 0.14, 6, beaconRed);
-  // Rotor nose cone + 3 blades at 120 deg intervals
+  // Rotor nose cone + 3 blades at 120 deg intervals (shader-rotated around Z at hub (0, 4.56))
+  const rotorStart = windTurbine.vertexCount;
   windTurbine.addCone(0, 4.56, 0.56, 0.18, 0.34, 6, { axis: 'z', ...M.gunmetal });
   for (let i = 0; i < 3; i++) {
     const angle = (i / 3) * Math.PI * 2 + 0.25;
@@ -209,6 +212,7 @@ export function buildEnergySignalProps({
     });
     windTurbine.merge(blade, 0, 4.56, 0.44, 0, 0, angle);
   }
+  windTurbine.markSpinRange(rotorStart, SPIN_PART.TURBINE_Z, 0, 4.56);
 
   // 5. batteryBank: Twin containerized grid storage modules with copper busbars & cyan/amber status bar
   const batteryBank = new MeshBuilder();

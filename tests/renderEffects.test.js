@@ -203,3 +203,56 @@ test('#85: propInstanced shaders implement all 5 blink cadences, preserve common
   assert.ok(collectBlinkModes('pipelineJunctionValve').has(BLINK_MODE.VALVE_INDICATOR));
   assert.ok(collectBlinkModes('pipelineStraight').has(BLINK_MODE.PIPELINE_PULSE));
 });
+
+test('#86: rotating prop sub-parts (turbines, radar dishes, crane jibs) stay aligned in colour & shadow shaders and stop when dead', async () => {
+  const { PROP_INSTANCED_VS, SHADOW_INSTANCED_VS } = await import('../src/engine/shaders.js');
+  const { MeshBuilder, SPIN_PART, VERTEX_STRIDE } = await import('../src/engine/meshBuilder.js');
+  const { createModelLibrary } = await import('../src/assets/models.js');
+  const { compileShader } = await import('../tools/verify-shaders.mjs');
+
+  assert.equal(SPIN_PART.TURBINE_Z, 1);
+  assert.equal(SPIN_PART.RADAR_Y, 2);
+  assert.equal(SPIN_PART.CRANE_Y, 3);
+
+  const mb = new MeshBuilder();
+  mb.addBox(0, 0, 0, 1, 1, 1, { specHatch: 0.4 });
+  const rotStart = mb.vertexCount;
+  mb.addBox(0, 4.5, 0, 0.5, 1.5, 0.2, { specHatch: 0.3 });
+  mb.markSpinRange(rotStart, SPIN_PART.TURBINE_Z, 0, 4.56);
+  // First box stays static (spinPart 0)
+  assert.ok(Math.abs(mb._verts[12] - 0.4) < 1e-4);
+  // Second box gets spinPart 1 packed into aFlags.y and pivot in aUv
+  assert.ok(Math.abs(mb._verts[rotStart * VERTEX_STRIDE + 12] - 10.3) < 1e-4);
+  assert.ok(Math.abs(mb._verts[rotStart * VERTEX_STRIDE + 6] - 0) < 1e-4);
+  assert.ok(Math.abs(mb._verts[rotStart * VERTEX_STRIDE + 7] - 4.56) < 1e-4);
+
+  const lib = createModelLibrary(null, (mesh) => mesh);
+  const collectSpinModes = (propId) => {
+    const modes = new Set();
+    const verts = lib.props[propId]?.parts?.body?.mesh?.vertices;
+    assert.ok(verts, `Missing mesh for ${propId}`);
+    for (let i = 12; i < verts.length; i += VERTEX_STRIDE) {
+      modes.add(Math.floor(verts[i] / 10 + 0.05));
+    }
+    return modes;
+  };
+  assert.ok(collectSpinModes('windTurbine').has(SPIN_PART.TURBINE_Z), 'windTurbine blades must spin');
+  assert.ok(collectSpinModes('windTurbine').has(SPIN_PART.NONE), 'windTurbine tower must stay static');
+  assert.ok(collectSpinModes('relayMast').has(SPIN_PART.RADAR_Y), 'relayMast dishes must spin');
+  assert.ok(collectSpinModes('radarDishArray').has(SPIN_PART.RADAR_Y), 'radarDishArray dishes must spin');
+  assert.ok(collectSpinModes('commsRelayTower').has(SPIN_PART.RADAR_Y), 'commsRelayTower dishes must spin');
+  assert.ok(collectSpinModes('magnetCrane').has(SPIN_PART.CRANE_Y), 'magnetCrane jib must slew');
+  assert.ok(collectSpinModes('scrapRecyclerYard').has(SPIN_PART.CRANE_Y), 'scrapRecyclerYard jib must slew');
+
+  for (const vs of [PROP_INSTANCED_VS, SHADOW_INSTANCED_VS]) {
+    assert.ok(vs.includes('uTime'), 'Shader must read uTime');
+    assert.ok(vs.includes('spinPart == 1') && vs.includes('spinPart == 2') && vs.includes('spinPart == 3'));
+    assert.ok(vs.includes('isDeadStyle ? 0'), 'Dead props (style 10) must stop spinning');
+  }
+  const vsShadow = await compileShader({
+    name: 'shadowInstanced.vert',
+    source: SHADOW_INSTANCED_VS,
+    stage: 'vertex',
+  });
+  assert.equal(vsShadow.ok, true, `shadowInstanced.vert compile failed: ${vsShadow.errors.join('\n')}`);
+});

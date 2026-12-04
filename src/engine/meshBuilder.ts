@@ -19,6 +19,13 @@ export const BLINK_MODE = {
   PIPELINE_PULSE: 5,
 } as const;
 
+export const SPIN_PART = {
+  NONE: 0,
+  TURBINE_Z: 1,
+  RADAR_Y: 2,
+  CRANE_Y: 3,
+} as const;
+
 export type MeshVec3 = readonly [number, number, number] | Float32Array;
 export type MeshVec2 = readonly [number, number];
 
@@ -891,6 +898,24 @@ export class MeshBuilder {
       }
     }
     this._vertexCount += vertCount;
+    return this;
+  }
+
+  /**
+   * Marks vertices [startVertex, vertexCount) as a shader-animated rotating sub-part
+   * using aFlags.y (specHatch + spinPart * 10) and aUv (2D rotation pivot in local plane).
+   */
+  markSpinRange(startVertex: number, spinPart: number, pivotA: number, pivotB: number): this {
+    const mode = Math.max(0, Math.min(9, Math.round(spinPart)));
+    if (mode <= 0) return this;
+    const from = Math.max(0, Math.floor(startVertex));
+    for (let v = from; v < this._vertexCount; v++) {
+      const o = v * VERTEX_STRIDE;
+      const rawSpec = this._verts[o + 12] % 10;
+      this._verts[o + 12] = rawSpec + mode * 10;
+      this._verts[o + 6] = pivotA;
+      this._verts[o + 7] = pivotB;
+    }
     return this;
   }
 

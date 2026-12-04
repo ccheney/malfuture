@@ -1228,6 +1228,9 @@ export const lightingMethods = {
     if (iProg && (this._propBatches.length > 0 || hasShadowAmbients)) {
       gl.useProgram(iProg);
       gl.uniformMatrix4fv(iProg._uniforms.uLightViewProj, false, this._lightViewProj);
+      if (iProg._uniforms.uTime) {
+        gl.uniform1f(iProg._uniforms.uTime, time);
+      }
 
       for (let i = 0; i < this._propBatches.length; i++) {
         const batch = this._propBatches[i];

@@ -5,7 +5,7 @@
  */
 
 import { TILE_SIZE, SeededRNG } from '../engine/math.js';
-import { MeshBuilder } from '../engine/meshBuilder.js';
+import { MeshBuilder, SPIN_PART } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
 import type { RGB } from './palette.js';
 import { buildFactionBuildings } from './factionBuildings.js';
@@ -1294,10 +1294,16 @@ function buildProps(): ModelMap<CpuMesh> {
   commsRelayTower.addCylinder(0, 3.65, 0, 0.1, 0.12, 4.65, 8, M.cityNeonA);
   commsRelayTower.addCylinder(0, 6.55, 0, 0.035, 0.06, 1.45, 6, M.steel);
   commsRelayTower.addBox(0, 7.32, 0, 0.22, 0.22, 0.22, M.cityNeonB);
-  // 3 angled parabolic radar dishes on platform edges
+  // 3 angled parabolic radar dishes on platform edges (shader-rotated around local mounts)
+  let dishStart = commsRelayTower.vertexCount;
   commsRelayTower.addPrism(0.68, 3.68, 0.35, 8, 0.48, 0.12, 0.26, { ...M.cityHullMatte, rot: [0.55, -0.65, 0] });
+  commsRelayTower.markSpinRange(dishStart, SPIN_PART.RADAR_Y, 0.68, 0.35);
+  dishStart = commsRelayTower.vertexCount;
   commsRelayTower.addPrism(-0.68, 3.72, -0.25, 8, 0.44, 0.12, 0.24, { ...M.cityHullMatte, rot: [-0.55, 0.75, 0] });
+  commsRelayTower.markSpinRange(dishStart, SPIN_PART.RADAR_Y, -0.68, -0.25);
+  dishStart = commsRelayTower.vertexCount;
   commsRelayTower.addPrism(0.15, 5.45, 0.56, 8, 0.4, 0.1, 0.22, { ...M.cityHullMatte, rot: [0.62, 0, 0] });
+  commsRelayTower.markSpinRange(dishStart, SPIN_PART.RADAR_Y, 0.15, 0.56);
   commsRelayTower.addBox(0, 0.88, 0.94, 1.24, 0.18, 0.06, M.cityNeonA);
   addNeonSignBlade(commsRelayTower, 1.02, 1.28, 0, 0.2, 0.92, 0.1, M.cityTrim, M.cityNeonB);
 
