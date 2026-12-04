@@ -835,16 +835,32 @@ export function populateFrontierVignettes(ctx: VignettePlacementContext): void {
         }
       }
     }
-    tryPlaceVignetteProp(
-      ctx,
-      'mooredCargoBarge',
-      tx + wDx * 2 + tangentX,
-      tz + wDz * 2 + tangentZ,
-      'water',
-      0.98,
-      1.12,
-      waterYaw + Math.PI * 0.5
-    );
+    let bargePlaced = false;
+    for (const [step, side] of [
+      [2, 1],
+      [2, -1],
+      [2, 0],
+      [3, 1],
+      [3, -1],
+      [3, 0],
+    ]) {
+      if (
+        tryPlaceVignetteProp(
+          ctx,
+          'mooredCargoBarge',
+          tx + wDx * step + tangentX * side,
+          tz + wDz * step + tangentZ * side,
+          'water',
+          0.98,
+          1.12,
+          waterYaw + Math.PI * 0.5
+        )
+      ) {
+        bargePlaced = true;
+        break;
+      }
+    }
+    void bargePlaced;
     tryPlaceVignetteProp(
       ctx,
       'floatingChannelBuoy',

@@ -576,7 +576,7 @@ export const INDUSTRIAL_PROPS = [
   'orbitalLiftAnchor',
 ];
 
-export const INDUSTRIAL_ACCENTS = ['pipeBridge', 'cyberCrateCluster', 'streetLamp', 'cyberFence', 'parkedCar'];
+export const INDUSTRIAL_ACCENTS = ['cyberCrateCluster', 'streetLamp', 'cyberFence', 'parkedCar'];
 
 export const BIO_CIVIC_PROPS = [
   'hydroponicFarm',

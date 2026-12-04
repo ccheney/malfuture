@@ -265,10 +265,14 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
         `${mapId}: prop at (${tile.tx},${tile.tz}) must stay clear of 21x21 spawn build zones`
       );
     }
-    const minPropTypes = Math.max(80, Math.floor(allowedProps.size * 0.85));
+    const deferredBridgeProps = new Set(['highwayCloverleaf', 'ruinedOverpass', 'pipeBridge']);
+    for (const bp of deferredBridgeProps) {
+      assert.ok(!seenTypes.has(bp), `${mapId}: bridge-shaped prop ${bp} must not be placed by scatter`);
+    }
+    const minPropTypes = Math.max(80, Math.floor((allowedProps.size - deferredBridgeProps.size) * 0.85));
     assert.ok(
       seenTypes.size >= minPropTypes,
-      `${mapId}: expected >= ${minPropTypes} represented prop categories (of ${allowedProps.size}), got ${seenTypes.size}`
+      `${mapId}: expected >= ${minPropTypes} represented active prop categories (of ${allowedProps.size - deferredBridgeProps.size}), got ${seenTypes.size}`
     );
     assert.ok(
       urbanCount >= 1400,
@@ -567,18 +571,41 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   assert.ok(civMoved >= 150, `Civilians must stroll along sidewalks (moved=${civMoved})`);
 
   // Blast near a civilian triggers panic & sprint away
-  const testCiv =
-    sim.civilians.find((c) => {
-      if (c.panicking) return false;
-      for (let dx = -7; dx <= -1; dx++) {
-        const t = sim.map.worldToTile(c.x + dx, c.z);
-        if (!sim.map.inBounds(t.tx, t.tz) || !sim.pathfinder.isTileWalkable(t.tx, t.tz)) return false;
+  let testCiv = null;
+  let escDx = -1;
+  let escDz = 0;
+  for (const c of sim.civilians) {
+    if (c.panicking) continue;
+    for (const [dx, dz] of [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ]) {
+      let clear = true;
+      for (let dist = 0; dist <= 6; dist += 0.5) {
+        const t = sim.map.worldToTile(c.x + dx * dist, c.z + dz * dist);
+        if (
+          !sim.map.inBounds(t.tx, t.tz) ||
+          !sim.pathfinder.isTileWalkable(t.tx, t.tz) ||
+          sim.map.biomes[t.tz * MAP_SIZE + t.tx] === BIOME.SEEP
+        ) {
+          clear = false;
+          break;
+        }
       }
-      return true;
-    }) || sim.civilians.find((c) => !c.panicking);
-  assert.ok(testCiv, 'Must find a calm civilian');
-  const blastX = testCiv.x + 2.0;
-  const blastZ = testCiv.z;
+      if (clear) {
+        testCiv = c;
+        escDx = dx;
+        escDz = dz;
+        break;
+      }
+    }
+    if (testCiv) break;
+  }
+  assert.ok(testCiv, 'Must find a calm civilian with clear escape lane');
+  const blastX = testCiv.x - escDx * 2.0;
+  const blastZ = testCiv.z - escDz * 2.0;
   const doomed = sim.spawnUnit(1, 'tank', blastX, blastZ);
   sim.damageUnit(doomed, 99999);
   assert.equal(testCiv.panicking, true, 'Nearby explosion must trigger civilian panic');

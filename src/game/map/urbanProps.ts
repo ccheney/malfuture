@@ -750,16 +750,13 @@ export function populateRichProps(
     }
   }
 
-  // Enriched roadside hardware & aligned highway structures (never scatter bridges/overpasses in random open dirt!)
+  // Enriched roadside hardware & aligned highway structures (bridge-shaped props deferred to Phase 1 link rules #44)
   activeStage = 'frontier_hardware';
   addFrontierPool('streetLamp', [curbTiles, baseRimTiles, roadsideTiles], 120, 9.0, 0.94, 1.12, false, true);
   addFrontierPool('cyberFence', [curbTiles, baseRimTiles, roadsideTiles], 90, 9.5, 0.94, 1.15, false, true);
   addFrontierPool('parkedCar', [curbTiles, baseRimTiles, roadsideTiles], 78, 10.0, 0.92, 1.12, false, true);
   addFrontierPool('holoBillboard', [curbTiles, roadsideTiles, baseRimTiles], 38, 13.5, 0.95, 1.28, false, false);
   addFrontierPool('neonSign', [curbTiles, roadsideTiles, baseRimTiles], 40, 12.5, 0.95, 1.32, false, false);
-  addFrontierPool('highwayCloverleaf', [curbTiles, roadsideTiles], 8, 28.0, 0.96, 1.18, false, false);
-  addFrontierPool('ruinedOverpass', [roadsideTiles, cliffRimTiles], 10, 24.0, 0.98, 1.24, false, false);
-  addFrontierPool('pipeBridge', [curbTiles, riverbankTiles], 12, 22.0, 0.95, 1.22, false, false);
 
   // Frontier utility & tactical outposts across plains, base perimeters & ridges
   activeStage = 'frontier_outpost';
