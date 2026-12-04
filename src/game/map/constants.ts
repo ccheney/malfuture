@@ -3,7 +3,7 @@
  */
 
 import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
-import { MAPGEN_VERSION } from '../types.js';
+import { MAPGEN_VERSION, type MapId } from '../types.js';
 import { EXPANSION_MAPS } from '../expansionConfig.js';
 import {
   WAVE2_MAPS,
@@ -648,7 +648,22 @@ export function deriveStablePropId(stage: string, anchorTile: number, slot = 0):
   return stage24 * 0x10000000 + tile16 * 0x1000 + slot12 + 1;
 }
 
-export function normalizeSeed(raw: unknown, fallback = 1337): number {
+export const DEFAULT_PRESET_MAP_SEED = 1337;
+
+/**
+ * Resolve the deterministic seed for a preset or procedural map.
+ * Phase 0 unifies all presets onto the played seed (1337) when no explicit
+ * override is supplied so tests and gameplay generate the exact same maps.
+ */
+export function resolveMapSeed(mapId: MapId, explicitSeed?: number | string): number {
+  const fallback = DEFAULT_PRESET_MAP_SEED;
+  if (explicitSeed !== undefined && explicitSeed !== null && explicitSeed !== '') {
+    return normalizeSeed(explicitSeed, fallback);
+  }
+  return mapId === 'procedural' ? DEFAULT_PRESET_MAP_SEED : fallback;
+}
+
+export function normalizeSeed(raw: unknown, fallback = DEFAULT_PRESET_MAP_SEED): number {
   if (raw === undefined || raw === null || raw === '') return fallback >>> 0;
   if (typeof raw === 'number' && Number.isFinite(raw)) return Math.floor(raw) >>> 0;
   const str = String(raw).trim();

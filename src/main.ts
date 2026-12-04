@@ -20,7 +20,7 @@ import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
 import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
-import { generateMap, MAPGEN_VERSION } from './game/mapGen.js';
+import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { Simulation, type SimBuildingState, type SimFog, type SimUnitState } from './game/simulation.js';
 import {
   InputController,
@@ -536,7 +536,7 @@ async function main(): Promise<void> {
       resources: 'standard',
       urbanDensity: 'standard',
       waterLevel: 'rivers',
-      seed: 1337,
+      seed: resolveMapSeed('procedural'),
     },
   };
   let endgameShown = false;
@@ -1350,11 +1350,15 @@ async function main(): Promise<void> {
             resources: currentMatchOpts.procedural?.resources ?? 'standard',
             urbanDensity: currentMatchOpts.procedural?.urbanDensity ?? 'standard',
             waterLevel: currentMatchOpts.procedural?.waterLevel ?? 'rivers',
-            seed: currentMatchOpts.procedural?.seed ?? 1337,
+            seed: resolveMapSeed('procedural', currentMatchOpts.procedural?.seed),
             ...(currentMatchOpts.procedural || {}),
           }
         : null;
-    const mapSeed = opts.procedural?.seed ?? opts.seed ?? (mapId === 'procedural' ? (procedural?.seed ?? 1337) : 1337);
+    const explicitSeed =
+      mapId === 'procedural'
+        ? (opts.procedural?.seed ?? opts.seed ?? procedural?.seed)
+        : (opts.seed ?? opts.procedural?.seed);
+    const mapSeed = resolveMapSeed(mapId, explicitSeed);
     const startingCredits = opts.startingCredits ?? currentMatchOpts.startingCredits;
     const mutators = opts.mutators ?? currentMatchOpts.mutators ?? null;
     const slots = Array.isArray(opts.slots) && opts.slots.length >= 2 ? opts.slots.map((s) => ({ ...s })) : null;
@@ -1631,7 +1635,7 @@ async function main(): Promise<void> {
     const cfg = saved.matchConfig || {};
     const mapId = cfg.mapId || cfg.map || 'rustbasin';
     const procedural = cfg.procedural ? { ...cfg.procedural } : null;
-    const mapSeed = cfg.procedural?.seed ?? cfg.seed ?? 1337;
+    const mapSeed = resolveMapSeed(mapId, cfg.procedural?.seed ?? cfg.seed);
     const map = generateMap(mapId, mapSeed, procedural || undefined);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
@@ -1797,7 +1801,7 @@ async function main(): Promise<void> {
     const hdr = replayData?.header || {};
     const baseMatchCfg = (hdr.matchConfig as MatchOpts | undefined) || {};
     const mapId = hdr.mapId || baseMatchCfg.mapId || baseMatchCfg.map || 'rustbasin';
-    const seed = hdr.seed ?? baseMatchCfg.seed ?? 1337;
+    const seed = resolveMapSeed(mapId, hdr.seed ?? baseMatchCfg.seed);
     const hdrSlots =
       Array.isArray(hdr.teams) && hdr.teams.length >= 2
         ? (hdr.teams as Array<Record<string, unknown>>).map((t, i) => ({
@@ -2640,9 +2644,10 @@ async function main(): Promise<void> {
     dialogs.hasActiveMatch = true;
     document.body?.classList?.remove('in-lobby');
     const cfg = (matchConfig || {}) as unknown as MatchOpts;
+    const cfgMapId = cfg.mapId || cfg.map || 'rustbasin';
     startSkirmish({
       ...cfg,
-      seed: mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed ?? 1337,
+      seed: resolveMapSeed(cfgMapId, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed),
       localTeam: Number.isInteger(localTeam) ? localTeam : netSession.getLocalTeam(),
       isNetClient: role === 'guest',
       isMultiplayer: true,

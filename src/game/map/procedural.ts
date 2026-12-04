@@ -12,7 +12,7 @@ import {
   PROC_RESOURCE_PRESETS,
   PROC_DENSITY_PRESETS,
   ARCHETYPES_BY_WATER,
-  normalizeSeed,
+  resolveMapSeed,
   fbm2D,
   minDistToSpawns,
   computeRegularSpawns,
@@ -63,7 +63,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     procOpts.urbanDensity && PROC_DENSITY_PRESETS[procOpts.urbanDensity] ? procOpts.urbanDensity : 'standard';
   const waterLevel =
     procOpts.waterLevel && ['dry', 'rivers', 'islands'].includes(procOpts.waterLevel) ? procOpts.waterLevel : 'rivers';
-  const seed = normalizeSeed(procOpts.seed, 1337);
+  const seed = resolveMapSeed('procedural', procOpts.seed);
   const mixedSeed = (Math.imul(seed, 0x9e3779b1) ^ (seed >>> 13)) >>> 0 || 1;
   const rng = new SeededRNG(mixedSeed);
   for (let w = 0; w < 6; w++) rng.next();

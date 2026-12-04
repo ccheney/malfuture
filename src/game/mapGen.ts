@@ -21,6 +21,7 @@ import {
   TERRAIN_VERTEX_STRIDE,
   LEGACY_GEN_SIZE,
   MAPGEN_VERSION,
+  DEFAULT_PRESET_MAP_SEED,
   EXPANSION_MAP_BY_ID,
   WAVE2_MAP_BY_ID,
   WAVE2_MAPS,
@@ -28,7 +29,7 @@ import {
   MAP_SEEDS,
   LEGACY_2P_MAPS,
   deriveStablePropId,
-  normalizeSeed,
+  resolveMapSeed,
   getSpawnZoneBounds,
   computeStarterClusters,
   type CrystalTile,
@@ -71,11 +72,13 @@ export type {
 
 export {
   MAPGEN_VERSION,
+  DEFAULT_PRESET_MAP_SEED,
   WAVE2_MAPS,
   WAVE2_MAP_CATALOG,
   BIOME,
   TERRAIN_VERTEX_STRIDE,
   deriveStablePropId,
+  resolveMapSeed,
   getSpawnZoneBounds,
   generateProceduralMap,
   buildTerrainMesh,
@@ -110,7 +113,7 @@ export function generateMap(
     ? Number(extraOpts?.players)
     : expansionMeta?.players || null;
   const rawSeed = customSeed && typeof customSeed === 'object' ? customSeed.seed : customSeed;
-  const seed = rawSeed !== undefined ? normalizeSeed(rawSeed, MAP_SEEDS[id]) : MAP_SEEDS[id];
+  const seed = resolveMapSeed(id, rawSeed);
   const rng = new SeededRNG(seed);
   const isLegacy2P = LEGACY_2P_MAPS.has(id);
 

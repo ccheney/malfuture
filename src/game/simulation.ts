@@ -14,7 +14,7 @@ import {
   BUILDINGS,
   UNITS,
 } from './config.js';
-import { generateMap } from './mapGen.js';
+import { generateMap, resolveMapSeed } from './mapGen.js';
 import { createCrystalSim, updateCrystalSim, type CrystalSeepNode, type CrystalSimLike } from './crystalSim.js';
 import { Pathfinder } from './pathfinding.js';
 import { FogOfWar } from './fogOfWar.js';
@@ -1339,7 +1339,7 @@ export class Simulation {
       playerFaction = 'ironbloom',
       aiFaction = playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom',
       difficulty = 'normal',
-      seed = providedMap?.seed ?? 1337,
+      seed = providedMap?.seed ?? resolveMapSeed(mapId),
       enableAI = true,
       slots = null,
       startingCredits = STARTING_CREDITS,
@@ -1354,7 +1354,7 @@ export class Simulation {
       ...(mutators && typeof mutators === 'object' ? mutators : {}),
     };
     this.victoryReason = null;
-    this.seed = (seed ?? 1337) >>> 0;
+    this.seed = resolveMapSeed(mapId, seed);
     this.rng = new SeededRNG(this.seed);
     this.tick = 0;
     this.time = 0;

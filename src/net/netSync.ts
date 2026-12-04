@@ -30,6 +30,7 @@ import {
   type NetSnapshot,
   type SimulationLike,
 } from '../game/types.js';
+import { resolveMapSeed } from '../game/map/constants.js';
 
 export {
   P2PRoom,
@@ -1152,12 +1153,18 @@ export class NetSession {
     const isProc = Boolean(
       baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural'
     );
-    const rawSeed =
-      baseConfig.seed ??
-      baseConfig.procedural?.seed ??
-      this.lobbyState.procedural?.seed ??
-      Math.floor(Math.random() * 999999) + 1;
-    const mapSeed = Number.isFinite(Number(rawSeed)) && Number(rawSeed) > 0 ? Math.floor(Number(rawSeed)) : 1337;
+    const rawSeed = isProc
+      ? (baseConfig.seed ??
+        baseConfig.procedural?.seed ??
+        this.lobbyState.procedural?.seed ??
+        Math.floor(Math.random() * 999999) + 1)
+      : (baseConfig.seed ?? baseConfig.procedural?.seed);
+    const mapSeed = resolveMapSeed(
+      mapId,
+      rawSeed !== undefined && Number.isFinite(Number(rawSeed)) && Number(rawSeed) > 0
+        ? Math.floor(Number(rawSeed))
+        : undefined
+    );
 
     // Filter out 'closed' slots and resolve concrete factions deterministically on Host
     const activeSlots: ResolvedMatchSlot[] = [];
