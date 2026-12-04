@@ -321,6 +321,8 @@ export function summarizePhase2a(label, reports) {
     objectiveSites: range((r) => r.ruleScenesCount),
     outskirtsOutsideScene: range((r) => r.outskirtsStructuresOutsideScene),
     emptyOutskirtsRatio: range((r) => r.emptyOutskirtsRatio),
+    objectiveSitesWithoutProps: reports.reduce((n, r) => n + r.objectiveSitesWithoutProps, 0),
+    networkUtilitySitesOnLane: reports.reduce((n, r) => n + r.networkUtilitySitesOnLane, 0),
     sitesByState: states,
   };
 }

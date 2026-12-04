@@ -314,6 +314,22 @@ export interface MapAuditReport {
   scenicKitsCount: number;
   /** Distinct objective kits used on this map. */
   objectiveKitsCount: number;
+  /** Objective sites (with a `rule`) that framed no props at all. Held at the preset baseline. */
+  objectiveSitesWithoutProps: number;
+  /**
+   * Power links with no scene place at either end: the network's own links, a split half counting as
+   * one. Held at or above the preset baseline, so scenes cannot take a network link.
+   */
+  nonTapPowerLinks: number;
+  /** Pipeline links with no scene place at either end. Held at or above the preset baseline. */
+  nonTapPipelineLinks: number;
+  /** `pipeBridge` props. Held at or above the preset baseline. */
+  pipeBridgeProps: number;
+  /**
+   * Network utility sites (`utilityPlan`, no `tap` flag) of a blocking type on a link lane core. They
+   * keep the tiles the network chose before scenes; held at or below the preset baseline.
+   */
+  networkUtilitySitesOnLane: number;
   /** Scene sites by state (#48), scenic and objective kits together. */
   scenesByState: Record<string, number>;
   /** Scene site `propIds` that match no prop on the map. Enforced at 0. */
@@ -1565,6 +1581,24 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   const objectiveKitsCount = new Set(sceneSites.filter((s) => s.rule).map((s) => s.kitId)).size;
   const scenesByState: Record<string, number> = {};
   for (const site of sceneSites) scenesByState[site.state] = (scenesByState[site.state] || 0) + 1;
+  const objectiveSitesWithoutProps = sceneSites.filter((s) => s.rule && s.propIds.length === 0).length;
+  const scenePlaceIds = new Set((mapData.worldGraph?.places || []).filter((p) => p.kind === 'scene').map((p) => p.id));
+  let nonTapPowerLinks = 0;
+  let nonTapPipelineLinks = 0;
+  for (const l of mapData.worldGraph?.links || []) {
+    if (scenePlaceIds.has(l.from) || scenePlaceIds.has(l.to)) continue;
+    if (l.cls === 'power') nonTapPowerLinks++;
+    else if (l.cls === 'pipeline') nonTapPipelineLinks++;
+  }
+  let pipeBridgeProps = 0;
+  for (const p of props) if (p.type === 'pipeBridge') pipeBridgeProps++;
+  let networkUtilitySitesOnLane = 0;
+  for (const st of mapData.utilityPlan?.sites || []) {
+    if (st.tap || !isBlockingAuditPropType(st.type)) continue;
+    if (st.tx >= 0 && st.tx < size && st.tz >= 0 && st.tz < size && linkLaneMask[st.tz * size + st.tx]) {
+      networkUtilitySitesOnLane++;
+    }
+  }
 
   const linksById = new Map((mapData.worldGraph?.links || []).map((l) => [l.id, l]));
   const placesById = new Map((mapData.worldGraph?.places || []).map((p) => [p.id, p]));
@@ -1909,6 +1943,11 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     ruleScenesCount,
     scenicKitsCount,
     objectiveKitsCount,
+    objectiveSitesWithoutProps,
+    nonTapPowerLinks,
+    nonTapPipelineLinks,
+    pipeBridgeProps,
+    networkUtilitySitesOnLane,
     scenesByState,
     sceneSitePropIdsMissing,
     sceneSiteRefsDangling,

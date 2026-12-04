@@ -272,8 +272,18 @@ function baselineRow(report) {
     orphanAsphaltFragments: report.orphanAsphaltFragments,
     asphaltOnWaterNoStructure: report.asphaltOnWaterNoStructure,
     edgePortalsCount: report.edgePortalsCount,
+    nonTapPowerLinks: report.nonTapPowerLinks,
+    nonTapPipelineLinks: report.nonTapPipelineLinks,
+    pipeBridgeProps: report.pipeBridgeProps,
+    networkUtilitySitesOnLane: report.networkUtilitySitesOnLane,
+    objectiveSitesWithoutProps: report.objectiveSitesWithoutProps,
   };
 }
+
+// Preset rows held against the baseline (#22 review): scenes may not take a network power or
+// pipeline link or a pipe bridge, nor add network sites on a lane core or empty objective sites.
+const PRESET_FLOOR_ROWS = ['nonTapPowerLinks', 'nonTapPipelineLinks', 'pipeBridgeProps'];
+const PRESET_CEILING_ROWS = ['networkUtilitySitesOnLane', 'objectiveSitesWithoutProps'];
 
 function buildBaseline() {
   const { presets, sweep } = collectReports();
@@ -305,6 +315,13 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
           row[counter] <= limit,
           `${key}: ${counter} ${row[counter]} exceeds the baseline ${base[counter]} by more than 25% (limit ${limit})`
         );
+      }
+      if (group !== 'presets') continue;
+      for (const r of PRESET_FLOOR_ROWS) {
+        assert.ok(row[r] >= base[r], `${key}: ${r} ${row[r]} fell below the baseline ${base[r]}`);
+      }
+      for (const r of PRESET_CEILING_ROWS) {
+        assert.ok(row[r] <= base[r], `${key}: ${r} ${row[r]} rose above the baseline ${base[r]}`);
       }
     }
   }
