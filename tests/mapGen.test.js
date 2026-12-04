@@ -1235,20 +1235,26 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
   assert.equal(procDry.bridges.length, 0, 'Dry procedural map must not spawn bridges over dry dirt');
 
   const assertBridgeSpansObstacle = (map) => {
+    const crossingKindByBridgeId = new Map();
+    for (const link of map.worldGraph?.links || []) {
+      for (const cr of link.crossings) if (cr.bridgeId) crossingKindByBridgeId.set(cr.bridgeId, cr.kind);
+    }
+    // Every bridge must have finite yaw, cross WATER/SEEP, and have walkable dry approaches
     for (const br of map.bridges) {
       assert.ok(Number.isFinite(br.yaw), `${map.id} ${br.id}: missing finite yaw`);
       assert.ok(br.tiles.length >= 4, `${map.id} ${br.id}: expected >= 4 bridge tiles`);
+      assert.ok(
+        br.kind === 'bridge' || br.kind === 'causeway',
+        `${map.id} ${br.id}: expected kind 'bridge' or 'causeway', got ${br.kind}`
+      );
+      if (crossingKindByBridgeId.has(br.id)) {
+        assert.equal(br.kind, crossingKindByBridgeId.get(br.id), `${map.id} ${br.id}: kind must match its crossing`);
+      }
       const ax = br.ax ?? br.tx;
       const az = br.az ?? br.tz;
       const bx = br.bx ?? br.tx;
       const bz = br.bz ?? br.tz;
-      const aTx = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(ax)));
-      const aTz = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(az)));
-      const bTx = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(bx)));
-      const bTz = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(bz)));
-      const endMinH = Math.min(map.heights[aTz * MAP_SIZE + aTx], map.heights[bTz * MAP_SIZE + bTx]);
-      let nearObstacle = 0;
-      let gorgeDipTiles = 0;
+      let nearWaterOrSeep = 0;
       const steps = Math.max(6, Math.ceil(Math.hypot(bx - ax, bz - az) * 1.5));
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
@@ -1256,21 +1262,15 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
         const tz = Math.max(3, Math.min(MAP_SIZE - 4, Math.round(az + (bz - az) * t)));
         for (let dz = -3; dz <= 3; dz++) {
           for (let dx = -3; dx <= 3; dx++) {
-            const idx = (tz + dz) * MAP_SIZE + (tx + dx);
-            const nb = map.biomes[idx];
-            if (nb === BIOME.WATER || nb === BIOME.SEEP || nb === BIOME.FORD || nb === BIOME.CLIFF) {
-              nearObstacle++;
-            }
-            if (map.heights[idx] <= endMinH - 0.35) {
-              gorgeDipTiles++;
-            }
+            const nb = map.biomes[(tz + dz) * MAP_SIZE + (tx + dx)];
+            if (nb === BIOME.WATER || nb === BIOME.SEEP) nearWaterOrSeep++;
           }
         }
       }
-      assert.ok(
-        nearObstacle >= 2 || gorgeDipTiles >= 3,
-        `${map.id} ${br.id}: bridge must span WATER, SEEP, FORD, or a gorge/cliff (#46)`
-      );
+      assert.ok(nearWaterOrSeep >= 2, `${map.id} ${br.id}: bridge must cross WATER or SEEP, not dry land`);
+    }
+    for (const vd of map.viaducts || []) {
+      assert.equal(vd.kind, 'viaduct', `${map.id} ${vd.id}: viaduct descriptors must carry kind 'viaduct'`);
     }
   };
 

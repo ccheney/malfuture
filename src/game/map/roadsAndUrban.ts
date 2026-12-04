@@ -18,7 +18,7 @@ import {
   type ExpansionHints,
   type GameMapLike,
 } from './constants.js';
-import { stampCutAndFillRoadPolyline } from './crossings.js';
+import { spanStructureKind, stampCutAndFillRoadPolyline } from './crossings.js';
 import { ROAD_LINK_CLASSES } from './worldGraph.js';
 
 export type HeightOrSampler = number | ((tProj: number, idx: number) => number) | null;
@@ -700,7 +700,8 @@ export function buildMapBridges(
   extraHints: ExpansionHints = {}
 ): MapBridge[] {
   const scale = MAP_SIZE / LEGACY_GEN_SIZE;
-  const specs: Array<[number, number, number, number, number?]> = [];
+  // [ax, az, bx, bz, halfWidth, kind]: kind comes from the worldGraph crossing, else the span rule.
+  const specs: Array<[number, number, number, number, number | undefined, 'bridge' | 'causeway']> = [];
   const hintPool: Array<[number, number, number, number, number?]> = [
     ...(Array.isArray(extraHints.explicitBridges) ? extraHints.explicitBridges : []),
     ...(Array.isArray(extraHints.autoBridges) ? extraHints.autoBridges : []),
@@ -716,12 +717,19 @@ export function buildMapBridges(
     return undefined;
   };
 
-  const addSpec = (ax: number, az: number, bx: number, bz: number, hw?: number): void => {
+  const addSpec = (
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    hw: number | undefined,
+    kind: 'bridge' | 'causeway'
+  ): void => {
     const dup = specs.some(
       ([ex0, ez0, ex1, ez1]) =>
         distToSegment(ax, az, ex0, ez0, ex1, ez1) <= 2.5 && distToSegment(bx, bz, ex0, ez0, ex1, ez1) <= 2.5
     );
-    if (!dup) specs.push([ax, az, bx, bz, hw]);
+    if (!dup) specs.push([ax, az, bx, bz, hw, kind]);
   };
 
   // Primary source: crossings recorded in worldGraph links
@@ -735,7 +743,7 @@ export function buildMapBridges(
         const [ax, az] = cr.a;
         const [bx, bz] = cr.b;
         const hw = matchHintWidth(ax, az, bx, bz);
-        addSpec(ax, az, bx, bz, hw);
+        addSpec(ax, az, bx, bz, hw, cr.kind);
       }
     }
   }
@@ -743,13 +751,13 @@ export function buildMapBridges(
   // Fallback for hints added after routing (e.g. connectivity repair or direct caller)
   for (let i = 0; i < hintPool.length; i++) {
     const [ax, az, bx, bz, hw] = hintPool[i];
-    addSpec(ax, az, bx, bz, hw);
+    addSpec(ax, az, bx, bz, hw, spanStructureKind(Math.hypot(bx - ax, bz - az)));
   }
 
   const bridges: MapBridge[] = [];
   const rejectedSpecs: Array<[number, number, number, number]> = [];
   for (let i = 0; i < specs.length; i++) {
-    const [ax, az, bx, bz, hw] = specs[i];
+    const [ax, az, bx, bz, hw, kind] = specs[i];
     const br = buildBridgeDescriptor(
       map,
       `bridge_${bridges.length}`,
@@ -762,8 +770,10 @@ export function buildMapBridges(
       usedCrystalSet,
       true
     );
-    if (br) bridges.push(br);
-    else rejectedSpecs.push([ax, az, bx, bz]);
+    if (br) {
+      br.kind = kind;
+      bridges.push(br);
+    } else rejectedSpecs.push([ax, az, bx, bz]);
   }
   for (let i = 0; i < rejectedSpecs.length; i++) {
     const [ax, az, bx, bz] = rejectedSpecs[i];

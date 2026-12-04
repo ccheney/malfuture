@@ -162,7 +162,7 @@ export function segmentTouchesObstacle(
  * Decide which crossing structure fits an obstacle span.
  */
 export function chooseCrossingKind(params: ChooseCrossingParams): CrossingKind {
-  const { obstacleKind, spanTiles, obstacleTiles, seepTiles, linkClass } = params;
+  const { obstacleKind, spanTiles, seepTiles, linkClass } = params;
   if (obstacleKind === 'cliff') return 'tunnel';
   if (obstacleKind === 'low_ground') return 'viaduct';
 
@@ -172,10 +172,15 @@ export function chooseCrossingKind(params: ChooseCrossingParams): CrossingKind {
   if (linkClass === 'arterial' && seepTiles === 0 && spanTiles <= 10) {
     return 'ford';
   }
-  if (obstacleTiles >= 18 || spanTiles >= 22) {
-    return 'causeway';
-  }
-  return 'bridge';
+  return spanStructureKind(spanTiles);
+}
+
+/** Longest water or acid span built as a bridge; longer spans become causeways (#40 crossing table). */
+export const MAX_BRIDGE_SPAN = 28;
+
+/** Bridge for spans up to `MAX_BRIDGE_SPAN` tiles, causeway beyond: the one span rule for both. */
+export function spanStructureKind(spanTiles: number): 'bridge' | 'causeway' {
+  return spanTiles > MAX_BRIDGE_SPAN ? 'causeway' : 'bridge';
 }
 
 /**
@@ -1012,7 +1017,7 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
         spanTiles <= 56.0
       ) {
         const res = stampCrossing({
-          kind: spanTiles >= 22.0 ? 'causeway' : 'bridge',
+          kind: spanStructureKind(spanTiles),
           ax: aPt.tx,
           az: aPt.tz,
           bx: bPt.tx,
@@ -1135,7 +1140,7 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
 
     if (chosenKind === 'ford' && !allowFords) {
       if (allowBridges && spanTiles >= 4.0 && spanTiles <= 56.0) {
-        chosenKind = spanTiles >= 22.0 ? 'causeway' : 'bridge';
+        chosenKind = spanStructureKind(spanTiles);
       } else {
         if (paintAsphalt) rejected = true;
         continue;
