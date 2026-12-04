@@ -7,6 +7,7 @@ import { EXPANSION_MUSIC_TRACKS } from './expansionAudio.js';
 import { WAVE2_MUSIC_TRACKS } from './wave2Audio.js';
 
 export type MusicMode = 'menu' | 'ambient' | 'battle' | 'cataclysm';
+export type MusicPoolMode = MusicMode | 'beatless';
 
 export interface MusicTrack {
   id: string;
@@ -1139,29 +1140,55 @@ export class MusicEngine {
     }
   }
 
-  private _resolvePool(mode: MusicMode = this.mode): string[] {
+  private _resolvePool(mode: MusicPoolMode = this.mode): string[] {
+    const mapSlot = mode !== 'menu' ? SOUNDTRACK_CATALOG.maps[this.mapId] : undefined;
     if (mode === 'cataclysm') {
       const cat = this._fisherYatesShuffle(
         Object.values(TRACK_MAP)
           .filter((t) => t && t.available !== false && t.mood === 'cataclysm')
           .map((t) => t.id)
       );
-      const battle = this._fisherYatesShuffle(
-        Object.values(TRACK_MAP)
-          .filter((t) => t && t.available !== false && t.mood === 'battle')
-          .map((t) => t.id)
-      );
-      return [...cat, ...battle];
+      const battleAvail = Object.values(TRACK_MAP)
+        .filter((t) => t && t.available !== false && t.mood === 'battle')
+        .map((t) => t.id);
+      const preferredBattle = mapSlot?.battle && battleAvail.includes(mapSlot.battle) ? [mapSlot.battle] : [];
+      const restBattle = this._fisherYatesShuffle(battleAvail.filter((id) => id !== preferredBattle[0]));
+      return [...cat, ...preferredBattle, ...restBattle];
     }
-    const targetMood = mode === 'battle' ? 'battle' : 'ambient';
-    const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
-    const moodAvail = allAvail.filter(
-      (t) => t.mood === targetMood || (targetMood === 'battle' && t.mood === 'cataclysm')
-    );
-    const eligibleIds = (moodAvail.length > 0 ? moodAvail : allAvail).map((t) => t.id);
 
-    if (eligibleIds.length <= 1) {
-      return eligibleIds;
+    const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
+    let moodAvail: MusicTrack[];
+    if (mode === 'battle') {
+      moodAvail = allAvail.filter((t) => t.mood === 'battle' || t.mood === 'cataclysm');
+    } else if (mode === 'beatless') {
+      moodAvail = allAvail.filter((t) => t.mood === 'ambient' && Boolean(t.beatless));
+    } else {
+      moodAvail = allAvail.filter((t) => t.mood === 'ambient');
+    }
+
+    const eligibleIds = (moodAvail.length > 0 ? moodAvail : allAvail).map((t) => t.id);
+    const eligibleSet = new Set(eligibleIds);
+
+    const preferredIds: string[] = [];
+    if (mapSlot) {
+      const candidates =
+        mode === 'battle'
+          ? [mapSlot.battle]
+          : mode === 'beatless'
+            ? [mapSlot.beatless]
+            : [mapSlot.ambient, mapSlot.beatless];
+      for (const id of candidates) {
+        if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
+          preferredIds.push(id);
+        }
+      }
+    }
+
+    const preferredSet = new Set(preferredIds);
+    const restIds = eligibleIds.filter((id) => !preferredSet.has(id));
+
+    if (restIds.length <= 1) {
+      return [...preferredIds, ...restIds];
     }
 
     const recentSet = new Set(this._loadRecentTracks());
@@ -1171,7 +1198,7 @@ export class MusicEngine {
 
     const fresh: string[] = [];
     const recentlyPlayed: string[] = [];
-    for (const id of eligibleIds) {
+    for (const id of restIds) {
       if (recentSet.has(id)) {
         recentlyPlayed.push(id);
       } else {
@@ -1182,11 +1209,8 @@ export class MusicEngine {
     const shuffledFresh = this._fisherYatesShuffle(fresh);
     const shuffledRecent = this._fisherYatesShuffle(recentlyPlayed);
 
-    // Exclude recently played tracks from the opening picks until all tracks have been heard
-    if (shuffledFresh.length > 0) {
-      return [...shuffledFresh, ...shuffledRecent];
-    }
-    return shuffledRecent;
+    // Prefer current map's catalog slots first, then avoid recently played tracks before repeating
+    return [...preferredIds, ...shuffledFresh, ...shuffledRecent];
   }
 
   private _resolveAllTracksPool(): string[] {

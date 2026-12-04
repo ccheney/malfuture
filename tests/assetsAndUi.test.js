@@ -344,7 +344,7 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
     const openers = new Set();
     for (let i = 0; i < 8; i++) {
       const eng = new MusicEngine();
-      eng.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+      eng.setContext({ mode: 'ambient', mapId: 'procedural', factionId: 'ironbloom' });
       const first = eng._shuffleBags?.ambient?.[0] || eng.getState()?.trackId;
       if (first) openers.add(first);
     }
@@ -1986,4 +1986,76 @@ test('SignagePass mounts sq_hazard (slot 10) and bldg_power (slot 22) on explore
     nearPowerQuads.some((q) => uvMatches(q.uv, powerUv)),
     'Match must emit bldg_power (slot 22) quads'
   );
+});
+
+test('MusicEngine._resolvePool prefers current map ambient, beatless, and battle slots across all 21 maps', () => {
+  const prevAudio = globalThis.Audio;
+  globalThis.Audio = class MockAudio {
+    constructor() {
+      this.volume = 1;
+      this.currentTime = 0;
+      this.paused = true;
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  };
+
+  try {
+    const prebuiltIds = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
+    assert.equal(prebuiltIds.length, 21, 'Expected 21 prebuilt maps');
+
+    const eng = new MusicEngine();
+    for (const mapId of prebuiltIds) {
+      const slot = SOUNDTRACK_CATALOG.maps[mapId];
+      assert.ok(slot, `Missing soundtrack catalog entry for ${mapId}`);
+
+      eng.setContext({ mode: 'ambient', mapId, factionId: 'ironbloom' });
+
+      const ambientPool = eng._resolvePool('ambient');
+      assert.equal(ambientPool[0], slot.ambient, `${mapId}: ambient pool must start with ${slot.ambient}`);
+      if (slot.beatless && slot.beatless !== slot.ambient) {
+        assert.equal(ambientPool[1], slot.beatless, `${mapId}: ambient pool second slot should be ${slot.beatless}`);
+      }
+      assert.ok(
+        ambientPool.every((id) => SOUNDTRACK_CATALOG.tracks[id]?.mood === 'ambient'),
+        `${mapId}: ambient pool must only contain ambient tracks`
+      );
+
+      const beatlessPool = eng._resolvePool('beatless');
+      assert.equal(beatlessPool[0], slot.beatless, `${mapId}: beatless pool must start with ${slot.beatless}`);
+      assert.ok(
+        beatlessPool.every(
+          (id) => SOUNDTRACK_CATALOG.tracks[id]?.mood === 'ambient' && SOUNDTRACK_CATALOG.tracks[id]?.beatless === true
+        ),
+        `${mapId}: beatless pool must only contain beatless ambient tracks`
+      );
+
+      const battlePool = eng._resolvePool('battle');
+      assert.equal(battlePool[0], slot.battle, `${mapId}: battle pool must start with ${slot.battle}`);
+      assert.ok(
+        battlePool.every((id) => {
+          const m = SOUNDTRACK_CATALOG.tracks[id]?.mood;
+          return m === 'battle' || m === 'cataclysm';
+        }),
+        `${mapId}: battle pool must only contain battle/cataclysm tracks`
+      );
+    }
+
+    // Graceful fallback for unmapped / procedural maps
+    eng.setContext({ mode: 'ambient', mapId: 'procedural' });
+    assert.ok(eng._resolvePool('ambient').length >= 20, 'Unmapped procedural map falls back to full ambient pool');
+    assert.ok(eng._resolvePool('beatless').length >= 20, 'Unmapped procedural map falls back to full beatless pool');
+    assert.ok(eng._resolvePool('battle').length >= 15, 'Unmapped procedural map falls back to full battle pool');
+  } finally {
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
 });
