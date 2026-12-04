@@ -446,6 +446,45 @@ export function refreshRoadDistanceField(mapData: MapDataFields, fields: MapFiel
   fields.distToRoad = computeBfsDistanceField(mapData.size, seeds);
 }
 
+/**
+ * One octile walk-cost field per spawn (5 per straight step, 7 per diagonal; `RAW_COST_INF` where a
+ * spawn cannot walk), on the same steps as `computeSpawnWalkableField`. The anchor picks read these, so
+ * they measure a path the way the audit does.
+ */
+export function computeSpawnWalkCostFields(
+  spawns: ReadonlyArray<{ tx: number; tz: number }>,
+  size: number,
+  biomes: Uint8Array,
+  heights: Float32Array,
+  walkGrid: Uint8Array
+): Int32Array[] {
+  const out: Int32Array[] = [];
+  const stepMask = buildTerrainStepMask(size, biomes, heights, walkGrid);
+  for (let i = 0; i < spawns.length; i++) {
+    const rawCost = new Int32Array(size * size);
+    const parent = new Int32Array(size * size);
+    const startIdx = findNearestWalkableTile(spawns[i].tx, spawns[i].tz, size, biomes, walkGrid, 8);
+    octileCostField(size, stepMask, startIdx, rawCost, parent);
+    if (startIdx < 0) rawCost.fill(RAW_COST_INF);
+    out.push(rawCost);
+  }
+  return out;
+}
+
+/** Whole-tile walk distances from a cost field, as `computeSpawnWalkableField` gives them. */
+export function costFieldToTiles(rawCost: Int32Array): Uint16Array {
+  const distances = new Uint16Array(rawCost.length);
+  distances.fill(FIELD_DIST_UNREACHABLE);
+  for (let i = 0; i < rawCost.length; i++) {
+    const c = rawCost[i];
+    if (c < RAW_COST_INF) {
+      const tiles = Math.floor((c + 2) / 5);
+      distances[i] = tiles < FIELD_DIST_UNREACHABLE ? tiles : FIELD_DIST_UNREACHABLE - 1;
+    }
+  }
+  return distances;
+}
+
 /** One walk-distance field per spawn (computeSpawnWalkableField), for audits and anchor picks. */
 export function computeSpawnWalkableDistanceFields(
   spawns: ReadonlyArray<{ tx: number; tz: number }>,
@@ -454,15 +493,7 @@ export function computeSpawnWalkableDistanceFields(
   heights: Float32Array,
   walkGrid: Uint8Array
 ): Uint16Array[] {
-  const out: Uint16Array[] = [];
-  const stepMask = buildTerrainStepMask(size, biomes, heights, walkGrid);
-  const rawCost = new Int32Array(size * size);
-  for (let i = 0; i < spawns.length; i++) {
-    out.push(
-      computeSpawnWalkableField(spawns[i].tx, spawns[i].tz, size, biomes, walkGrid, stepMask, rawCost).distances
-    );
-  }
-  return out;
+  return computeSpawnWalkCostFields(spawns, size, biomes, heights, walkGrid).map(costFieldToTiles);
 }
 
 /**
@@ -615,6 +646,10 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     }
   }
 
+  // Phase 2b anchor lanes (#64): from each new rule anchor, follow the walk path to its nearest spawns
+  // and mark only the stretches that leave the roads and the lanes above, at radius 1. Where the path
+  // runs on asphalt or an existing lane nothing new is marked, so district streets keep their dressing.
+  const anchorLaneCore = new Uint8Array(N);
   for (let k = 0; k < objectiveAnchors.length; k++) {
     const anchor = objectiveAnchors[k];
     const rankedSpawns: Array<{ si: number; goalIdx: number; dist: number }> = [];
@@ -629,10 +664,10 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     rankedSpawns.sort((a, b) => a.dist - b.dist || a.si - b.si);
     for (let r = 0; r < Math.min(anchor.spawnLimit, rankedSpawns.length); r++) {
       const item = rankedSpawns[r];
-      const res = spawnResults[item.si];
-      markShortestPath(res.parent, res.startIdx, item.goalIdx, laneCore);
+      markLeavingStretch(spawnResults[item.si], item.goalIdx, biomes, laneCore, anchorLaneCore);
     }
   }
+  const anchorLanes = widenMask(anchorLaneCore, size, 1);
 
   // Widen lane corridors by radius 2 so lanes stay clear of blocking decoration
   const lanes = new Uint8Array(N);
@@ -665,5 +700,45 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     distToDistrict,
     spawnPathDistances,
     lanes,
+    anchorLanes,
   };
+}
+
+/**
+ * Walk the path from `goalIdx` back to the spawn in `res` and put into `out` every tile of it that is
+ * neither asphalt nor in `laneCore`: the stretches where the path leaves the roads and lanes.
+ */
+function markLeavingStretch(
+  res: SpawnPathResult,
+  goalIdx: number,
+  biomes: Uint8Array,
+  laneCore: Uint8Array,
+  out: Uint8Array
+): void {
+  if (res.startIdx < 0 || goalIdx < 0) return;
+  if (goalIdx !== res.startIdx && res.parent[goalIdx] < 0) return;
+  let cur = goalIdx;
+  let guard = res.parent.length;
+  while (cur >= 0 && guard-- > 0) {
+    if (!laneCore[cur] && biomes[cur] !== BIOME.ASPHALT) out[cur] = 1;
+    if (cur === res.startIdx) return;
+    cur = res.parent[cur];
+  }
+}
+
+/** `core` widened by a disc of `radius` tiles. */
+function widenMask(core: Uint8Array, size: number, radius: number): Uint8Array {
+  const out = new Uint8Array(core.length);
+  const r2 = radius * radius;
+  for (let tz = 0; tz < size; tz++) {
+    for (let tx = 0; tx < size; tx++) {
+      if (!core[tz * size + tx]) continue;
+      for (let nz = Math.max(0, tz - radius); nz <= Math.min(size - 1, tz + radius); nz++) {
+        for (let nx = Math.max(0, tx - radius); nx <= Math.min(size - 1, tx + radius); nx++) {
+          if ((nx - tx) * (nx - tx) + (nz - tz) * (nz - tz) <= r2) out[nz * size + nx] = 1;
+        }
+      }
+    }
+  }
+  return out;
 }

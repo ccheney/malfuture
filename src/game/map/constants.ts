@@ -442,6 +442,11 @@ export interface MapDataFields {
   cacheSpawns?: MapFeatureAnchor[];
   vaultSpawns?: MapFeatureAnchor[];
   techLandmarks?: MapTechLandmarkAnchor[];
+  /**
+   * Spacing floor (tiles) the contested set (relays, fortified ruins, unique landmarks) was picked at
+   * (#64): 12, stepped down one tile at a time on maps that cannot hold 12, never below 8.
+   */
+  contestedAnchorFloor?: number;
   maglevRoute?: WorldTilePoint[];
   waystations?: MapWaystationAnchor[];
   bridges?: MapBridge[];

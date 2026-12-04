@@ -36,6 +36,11 @@ export interface MapFields {
   spawnPathDistances: Uint16Array[];
   /** Widened mask (1 = lane, 0 = off-lane) covering spawn-to-spawn and spawn-to-resource corridors. */
   lanes: Uint8Array;
+  /**
+   * Phase 2b anchor lanes (#64): the stretch of the walk path from each new rule anchor that leaves
+   * asphalt and `lanes`, widened by one tile. Blocking props are refused on it.
+   */
+  anchorLanes?: Uint8Array;
 }
 
 export interface MapLandUseZones {
