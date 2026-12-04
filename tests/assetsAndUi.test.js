@@ -30,7 +30,14 @@ import { getInspectableMapObjects, describeMapObject, pickMapObjectAtScreen } fr
 import { getEntityInspectorData, getMultiSelectionSummary } from '../src/game/entityStats.js';
 import { TERRAIN_CEL_FS, CRYSTAL_INSTANCED_FS } from '../src/engine/shaders.js';
 import { getVaultTierSpecs } from '../src/game/relicSystem.js';
-import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import { FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import { syncFogMemory } from '../src/game/fogMemory.js';
+import { RULE_OBJECTIVE_KITS } from '../src/game/map/sceneKits/ruleObjectives.js';
+import { TIER1_VIGNETTE_KITS } from '../src/game/map/sceneKits/tier1Vignettes.js';
+import { TIER2_SCATTER_KITS } from '../src/game/map/sceneKits/tier2Scatter.js';
+import { ExpansionRenderer } from '../src/engine/expansionRenderer.js';
+import { MinimapController } from '../src/ui/minimap.js';
+import { ExpansionHud, collectOwnedAnchors } from '../src/ui/expansionHud.js';
 import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
 import { assertAllFinite } from './helpers.js';
@@ -2233,4 +2240,752 @@ test('Objective visible tells: inspector cards (+90 geo & 6s hold) and minimap s
     signCalls.some((s) => s.col[0] < 0.2 && s.col[1] > 0.8),
     'Explored owned rule objective must emit owner-tinted framing tell'
   );
+});
+
+function createRuleTellTestHarness() {
+  const ringCalls = [];
+  const signCalls = [];
+  const erSelf = {
+    _lastTime: 0,
+    _stepParticles() {},
+    _computeCullBounds: () => ({ minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 }),
+    _isExplored: ExpansionRenderer.prototype._isExplored,
+    _isVisible: () => true,
+    _sampleHeight: () => 0,
+    _getTeamColors: (_sim, teamId) => ({
+      primary: teamId === 0 ? [0.1, 0.9, 1.0] : [1.0, 0.3, 0.2],
+      secondary: [1, 1, 1],
+    }),
+    _pushRing: (x, y, z, radius, col) => ringCalls.push({ x, y, z, radius, col }),
+    _pushBillboard: (x, y, z, _w, _h, _cam, col) => signCalls.push({ x, y, z, col }),
+    _pushGroundGlyph() {},
+    _pushGroundLine() {},
+    _pushBeamRibbon() {},
+    _pushVerticalColumn() {},
+    _pushFxQuad() {},
+    _particles: [],
+    _fxVertCount: 0,
+  };
+
+  const drawColors = [];
+  let drawOps = 0;
+  let fillColor = '';
+  let strokeColor = '';
+  const mockCtx = {
+    get fillStyle() {
+      return fillColor;
+    },
+    set fillStyle(v) {
+      fillColor = String(v);
+    },
+    get strokeStyle() {
+      return strokeColor;
+    },
+    set strokeStyle(v) {
+      strokeColor = String(v);
+    },
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'round',
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    setLineDash() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    fillRect() {
+      drawOps++;
+      drawColors.push(fillColor);
+    },
+    strokeRect() {
+      drawOps++;
+      drawColors.push(strokeColor);
+    },
+    fill() {
+      drawOps++;
+      drawColors.push(fillColor);
+    },
+    stroke() {
+      drawOps++;
+      drawColors.push(strokeColor);
+    },
+  };
+  const miniSelf = {
+    _entityWorldPos: MinimapController.prototype._entityWorldPos,
+    _isTileExplored: MinimapController.prototype._isTileExplored,
+    _isTileVisible: MinimapController.prototype._isTileVisible,
+    _teamColorHex: (_sim, teamId) => (teamId === 0 ? '#2cf6ff' : '#ff4757'),
+    _drawExpansionInfrastructure: MinimapController.prototype._drawExpansionInfrastructure,
+    _drawExpansionFeatures: MinimapController.prototype._drawExpansionFeatures,
+    _drawExpansionRelics: MinimapController.prototype._drawExpansionRelics,
+    _cachedMaglevRaw: null,
+    _cachedMaglevLen: 0,
+  };
+
+  return {
+    ringCalls,
+    signCalls,
+    erSelf,
+    mockCtx,
+    miniSelf,
+    resetDraw() {
+      drawOps = 0;
+      drawColors.length = 0;
+    },
+    getDrawOps: () => drawOps,
+    getDrawColors: () => [...drawColors],
+  };
+}
+
+test('Issue #61: 100% of rule kits have ring, FoW-gated minimap glyph, and numeric inspector card while 0 decoration kits have rings or glyphs', () => {
+  const h = createRuleTellTestHarness();
+  const fogGrid = new Uint8Array(192 * 192);
+  const fogObj = {
+    size: 192,
+    grid: fogGrid,
+    isExplored: (tx, tz) => (fogGrid[tz * 192 + tx] ?? 0) >= 1,
+    isWorldExplored: (wx, wz) => {
+      const tx = Math.max(0, Math.min(191, Math.floor(wx / TILE_SIZE)));
+      const tz = Math.max(0, Math.min(191, Math.floor(wz / TILE_SIZE)));
+      return (fogGrid[tz * 192 + tx] ?? 0) >= 1;
+    },
+    isWorldVisible: (wx, wz) => {
+      const tx = Math.max(0, Math.min(191, Math.floor(wx / TILE_SIZE)));
+      const tz = Math.max(0, Math.min(191, Math.floor(wz / TILE_SIZE)));
+      return (fogGrid[tz * 192 + tx] ?? 0) >= 2;
+    },
+  };
+
+  const ruleSim = {
+    time: 1.0,
+    tick: 1,
+    localTeam: 0,
+    fog: fogObj,
+    mutators: { sceneRules: true, bridges: true, relics: true },
+    teams: [
+      { id: 0, allianceTeam: 0, faction: 'ironbloom' },
+      { id: 1, allianceTeam: 1, faction: 'vitrix' },
+    ],
+    isAllyTeam: (a, b) => a === b,
+    isEnemyTeam: (a, b) => a !== b,
+    salvageNodes: [{ id: 1, tx: 10, tz: 10, x: 42, z: 42, owner: 0, captureTeam: -1, captureProgress: 0 }],
+    hazards: {
+      cryoLeaks: [{ id: 1, x: 56, z: 56, pumpX: 60, pumpZ: 60, sealed: false, radius: 6.5 }],
+      stealthParks: [{ id: 1, x: 74, z: 74, radius: 8.5 }],
+      geoVents: [],
+      streetTransformers: [],
+    },
+    caches: {
+      caches: [{ id: 1, x: 88, z: 88, kind: 'alloy_pallet', type: 'alloy_pallet', collected: false }],
+      vaults: [{ id: 1, x: 102, z: 102, unlocked: false, cracked: false, opened: false }],
+      neutralEntities: [{ id: 91, vaultId: 1, x: 104, z: 102, hp: 300, maxHp: 300, type: 'rogue_turret' }],
+    },
+    relics: {
+      relics: [{ id: 1, x: 116, z: 116, carrierId: null, socketBuildingId: null, exposed: false }],
+    },
+    worldMechanics: {
+      techLandmarks: [
+        { id: 1, type: 'substation', x: 130, z: 42, owner: 0, captureTeam: -1, captureProgress: 0 },
+        { id: 2, type: 'watch_post', x: 146, z: 42, owner: 0, captureTeam: -1, captureProgress: 0 },
+        { id: 3, type: 'overwatch_spire', x: 162, z: 42, owner: -1, captureTeam: -1, captureProgress: 0 },
+        { id: 4, type: 'nano_gantry', x: 178, z: 42, owner: -1, captureTeam: -1, captureProgress: 0 },
+        { id: 5, type: 'skydrop_pad', x: 194, z: 42, owner: -1, captureTeam: -1, captureProgress: 0 },
+        { id: 6, type: 'geo_reactor', x: 210, z: 42, owner: -1, captureTeam: -1, captureProgress: 0 },
+      ],
+      garrisons: [
+        {
+          id: 1,
+          type: 'fortified_ruin',
+          x: 130,
+          z: 66,
+          hp: 900,
+          maxHp: 900,
+          maxOccupants: 3,
+          occupants: [],
+          owner: -1,
+        },
+        {
+          id: 2,
+          type: 'garrison_strongpoint',
+          x: 146,
+          z: 66,
+          hp: 1200,
+          maxHp: 1200,
+          maxOccupants: 4,
+          occupants: [],
+          owner: -1,
+        },
+        {
+          id: 3,
+          type: 'precinct_bunker',
+          x: 162,
+          z: 66,
+          hp: 1400,
+          maxHp: 1400,
+          maxOccupants: 4,
+          occupants: [],
+          owner: -1,
+        },
+      ],
+      maglev: {
+        active: false,
+        waypoints: [],
+        waystations: [{ id: 1, x: 130, z: 90, owner: 0, captureTeam: -1, captureProgress: 0 }],
+      },
+      sacredSites: [{ id: 1, x: 146, z: 90, owner: -1, captureTeam: -1, captureProgress: 0 }],
+      bridges: [
+        {
+          id: 1,
+          kind: 'bridge',
+          x: 130,
+          z: 114,
+          tx: 31,
+          tz: 28,
+          length: 6,
+          axis: 'x',
+          state: 'intact',
+          hp: 900,
+          maxHp: 900,
+        },
+        {
+          id: 2,
+          kind: 'causeway',
+          x: 158,
+          z: 114,
+          tx: 38,
+          tz: 28,
+          length: 6,
+          axis: 'x',
+          state: 'intact',
+          hp: 900,
+          maxHp: 900,
+        },
+        {
+          id: 3,
+          kind: 'viaduct',
+          x: 186,
+          z: 114,
+          tx: 45,
+          tz: 28,
+          length: 6,
+          axis: 'x',
+          state: 'intact',
+          hp: 900,
+          maxHp: 900,
+        },
+      ],
+      collapsibleChokes: [
+        {
+          id: 1,
+          kind: 'gantry',
+          type: 'collapsible_gantry',
+          x: 130,
+          z: 138,
+          state: 'intact',
+          hp: 420,
+          maxHp: 420,
+          clearTime: 45,
+        },
+        {
+          id: 2,
+          kind: 'tunnel',
+          type: 'tunnel_portal',
+          x: 158,
+          z: 138,
+          state: 'intact',
+          hp: 420,
+          maxHp: 420,
+          clearTime: 45,
+        },
+      ],
+    },
+    map: {
+      size: 192,
+      sceneSites: RULE_OBJECTIVE_KITS.map((kit, idx) => {
+        const host = kit.rule.host;
+        const t = kit.rule.type;
+        let x = 220;
+        let z = 160 + idx * 14;
+        let anchorId;
+        if (host === 'relay') {
+          x = 42;
+          z = 42;
+          anchorId = 1;
+        } else if (host === 'hazardSource') {
+          x = 60;
+          z = 60;
+          anchorId = 1;
+        } else if (host === 'stealthPark') {
+          x = 74;
+          z = 74;
+          anchorId = 1;
+        } else if (host === 'cache') {
+          x = 88;
+          z = 88;
+          anchorId = 1;
+        } else if (host === 'vault') {
+          x = 102;
+          z = 102;
+          anchorId = 1;
+        } else if (host === 'relic') {
+          x = 116;
+          z = 116;
+          anchorId = 1;
+        } else if (host === 'techLandmark') {
+          const match = [
+            { type: 'substation', id: 1, x: 130, z: 42 },
+            { type: 'watch_post', id: 2, x: 146, z: 42 },
+            { type: 'overwatch_spire', id: 3, x: 162, z: 42 },
+            { type: 'nano_gantry', id: 4, x: 178, z: 42 },
+            { type: 'skydrop_pad', id: 5, x: 194, z: 42 },
+            { type: 'geo_reactor', id: 6, x: 210, z: 42 },
+          ].find((l) => l.type === t);
+          if (match) {
+            x = match.x;
+            z = match.z;
+            anchorId = match.id;
+          }
+        } else if (host === 'garrison') {
+          const match = [
+            { type: 'fortified_ruin', id: 1, x: 130, z: 66 },
+            { type: 'garrison_strongpoint', id: 2, x: 146, z: 66 },
+            { type: 'precinct_bunker', id: 3, x: 162, z: 66 },
+          ].find((g) => g.type === t);
+          if (match) {
+            x = match.x;
+            z = match.z;
+            anchorId = match.id;
+          }
+        } else if (host === 'waystation') {
+          x = 130;
+          z = 90;
+          anchorId = 1;
+        } else if (host === 'bridge') {
+          x = 130;
+          z = 114;
+          anchorId = 1;
+        } else if (host === 'choke') {
+          x = 130;
+          z = 138;
+          anchorId = 1;
+        }
+        return { id: kit.id, x, z, yaw: 0, rule: kit.rule, anchorId };
+      }),
+      bridges: [],
+      viaducts: [],
+      vignettes: [],
+    },
+  };
+
+  // Unexplored FoW (all 0): 0 rings & 0 minimap glyphs
+  h.resetDraw();
+  ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, ruleSim, { time: 1.0, camera: null });
+  MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 228, 228, 1);
+  MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 0, 228, 228, 1);
+  MinimapController.prototype._drawExpansionRelics.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 0, 228, 228, 1);
+  assert.equal(h.ringCalls.length, 0, 'Unexplored rule kits must emit 0 rings');
+  assert.equal(h.getDrawOps(), 0, 'Unexplored rule kits must emit 0 minimap glyphs');
+
+  // Explored FoW: every rule kit emits ring + minimap glyph + inspector card
+  fogGrid.fill(FOG_VISIBLE);
+  h.ringCalls.length = 0;
+  h.resetDraw();
+  ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, ruleSim, { time: 1.0, camera: null });
+  MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 228, 228, 1);
+  MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 0, 228, 228, 1);
+  MinimapController.prototype._drawExpansionRelics.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 0, 228, 228, 1);
+
+  const ruleCenters = [
+    { name: 'salvage_relay', x: 42, z: 42 },
+    { name: 'cryo_pump_station', x: 60, z: 60 },
+    { name: 'stealth_park', x: 74, z: 74 },
+    { name: 'cache', x: 88, z: 88 },
+    { name: 'vault', x: 102, z: 102 },
+    { name: 'relic', x: 116, z: 116 },
+    { name: 'substation', x: 130, z: 42 },
+    { name: 'watch_post', x: 146, z: 42 },
+    { name: 'overwatch_spire', x: 162, z: 42 },
+    { name: 'nano_gantry', x: 178, z: 42 },
+    { name: 'skydrop_pad', x: 194, z: 42 },
+    { name: 'geo_reactor', x: 210, z: 42 },
+    { name: 'fortified_ruin', x: 130, z: 66 },
+    { name: 'garrison_strongpoint', x: 146, z: 66 },
+    { name: 'precinct_bunker', x: 162, z: 66 },
+    { name: 'waystation', x: 130, z: 90 },
+    { name: 'bridge', x: 130, z: 114 },
+    { name: 'causeway', x: 158, z: 114 },
+    { name: 'viaduct', x: 186, z: 114 },
+    { name: 'choke_gantry', x: 130, z: 138 },
+    { name: 'tunnel_portal', x: 158, z: 138 },
+  ];
+  for (const rc of ruleCenters) {
+    assert.ok(
+      h.ringCalls.some((r) => Math.hypot(r.x - rc.x, r.z - rc.z) <= 2.0),
+      `Rule kit ${rc.name} at (${rc.x},${rc.z}) must have a capture/interaction ring`
+    );
+  }
+  assert.ok(h.getDrawOps() >= ruleCenters.length, 'All explored rule kits must render minimap glyphs');
+
+  const stubs = getInspectableMapObjects(ruleSim, 0);
+  assert.ok(
+    stubs.some((s) => s.kind === 'cryo_pump_station'),
+    'cryo_pump_station must be discoverable'
+  );
+
+  const cardChecks = [
+    { ref: { kind: 'tech_landmark', id: 1 }, expect: /\+60/i },
+    { ref: { kind: 'tech_landmark', id: 2 }, expect: /10-tile/i },
+    { ref: { kind: 'tech_landmark', id: 3 }, expect: /24-tile/i },
+    { ref: { kind: 'tech_landmark', id: 4 }, expect: /\+2\.5 HP\/s/i },
+    { ref: { kind: 'tech_landmark', id: 5 }, expect: /90s/i },
+    { ref: { kind: 'tech_landmark', id: 6 }, expect: /\+90/i },
+    { ref: { kind: 'garrison', id: 1 }, expect: /3 infantry|\+20% armor/i },
+    { ref: { kind: 'garrison', id: 2 }, expect: /4 infantry|\+35% armor/i },
+    { ref: { kind: 'cryo_pump_station', id: 1 }, expect: /engineer/i },
+    { ref: { kind: 'bridge', id: 1 }, expect: /destroy \/ hack crossing|45s/i },
+    { ref: { kind: 'bridge', id: 2 }, expect: /causeway|destroy \/ hack crossing/i },
+    { ref: { kind: 'bridge', id: 3 }, expect: /viaduct|destroy \/ hack crossing/i },
+    { ref: { kind: 'choke', id: 1 }, expect: /45s/i },
+    { ref: { kind: 'choke', id: 2 }, expect: /collapsible|tunnel/i },
+    { ref: { kind: 'salvage_relay', id: 1 }, expect: /alloy\/s/i },
+    { ref: { kind: 'sacred_site', id: 1 }, expect: /3 sacred resonators|4\.5s/i },
+    { ref: { kind: 'waystation', id: 1 }, expect: /5u|freight/i },
+    { ref: { kind: 'vault', id: 1 }, expect: /guard/i },
+    { ref: { kind: 'cache', id: 1 }, expect: /\+220 alloy/i },
+    { ref: { kind: 'relic', id: 1 }, expect: /\+20%|300s/i },
+    { ref: { kind: 'stealth_park', id: 1 }, expect: /4\.5-tile/i },
+  ];
+  for (const cc of cardChecks) {
+    const desc = describeMapObject(ruleSim, cc.ref, 0);
+    assert.ok(desc, `Expected inspector card for ${cc.ref.kind}#${cc.ref.id}`);
+    const fullText = `${desc.title} ${desc.subtitle} ${desc.ringBadge} ${desc.badges.join(' ')} ${desc.benefit} ${desc.howToUse}`;
+    assert.match(fullText, cc.expect, `Inspector card for ${cc.ref.kind}#${cc.ref.id} must state numeric rule`);
+  }
+
+  // 0 decoration kits may emit a ring or minimap glyph
+  const decoKits = [...TIER1_VIGNETTE_KITS, ...TIER2_SCATTER_KITS];
+  assert.ok(decoKits.length >= 20, 'Expected full set of decoration kits');
+  const decoSim = {
+    time: 1.0,
+    localTeam: 0,
+    fog: fogObj,
+    mutators: { sceneRules: true, bridges: false },
+    worldMechanics: { techLandmarks: [], garrisons: [], bridges: [], collapsibleChokes: [], sacredSites: [] },
+    salvageNodes: [],
+    hazards: { cryoLeaks: [], stealthParks: [] },
+    caches: { caches: [], vaults: [] },
+    relics: { relics: [] },
+    map: {
+      size: 192,
+      sceneSites: decoKits.map((kit, idx) => ({ id: kit.id, x: 40 + idx * 8, z: 40, yaw: 0 })),
+      vignettes: decoKits.map((kit, idx) => ({ id: kit.id, kind: kit.id, x: 40 + idx * 8, z: 40 })),
+    },
+  };
+  h.ringCalls.length = 0;
+  h.resetDraw();
+  ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, decoSim, { time: 1.0, camera: null });
+  MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, decoSim, fogGrid, 228, 228, 1);
+  MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, decoSim, fogGrid, 0, 228, 228, 1);
+  MinimapController.prototype._drawExpansionRelics.call(h.miniSelf, h.mockCtx, decoSim, fogGrid, 0, 228, 228, 1);
+  assert.equal(h.ringCalls.length, 0, '0 decoration kits may emit rings');
+  assert.equal(h.getDrawOps(), 0, '0 decoration kits may emit minimap glyphs');
+});
+
+test('Issue #61: explored-but-fogged rule kits display last-seen owner instead of unrevealed capture state, and sceneRules:false hides new rule tells', () => {
+  const h = createRuleTellTestHarness();
+  const fogGrid = new Uint8Array(192 * 192);
+  const fogObj = {
+    size: 192,
+    grid: fogGrid,
+    isExplored: (tx, tz) => (fogGrid[tz * 192 + tx] ?? 0) >= 1,
+    isWorldExplored: (wx, wz) => {
+      const tx = Math.max(0, Math.min(191, Math.floor(wx / TILE_SIZE)));
+      const tz = Math.max(0, Math.min(191, Math.floor(wz / TILE_SIZE)));
+      return (fogGrid[tz * 192 + tx] ?? 0) >= 1;
+    },
+    isWorldVisible: (wx, wz) => {
+      const tx = Math.max(0, Math.min(191, Math.floor(wx / TILE_SIZE)));
+      const tz = Math.max(0, Math.min(191, Math.floor(wz / TILE_SIZE)));
+      return (fogGrid[tz * 192 + tx] ?? 0) >= 2;
+    },
+  };
+
+  const lmSub = { id: 1, type: 'substation', x: 62, z: 62, owner: 0, captureTeam: -1, captureProgress: 0 };
+  const wpWatch = { id: 2, type: 'watch_post', x: 94, z: 62, owner: 0, captureTeam: -1, captureProgress: 0 };
+  const ruinG = {
+    id: 1,
+    type: 'fortified_ruin',
+    x: 62,
+    z: 94,
+    hp: 900,
+    maxHp: 900,
+    maxOccupants: 3,
+    occupants: [101],
+    owner: 0,
+  };
+  const cryo1 = { id: 1, x: 94, z: 94, pumpX: 98, pumpZ: 98, sealed: false, radius: 6.5 };
+  const br1 = {
+    id: 1,
+    kind: 'viaduct',
+    x: 130,
+    z: 62,
+    tx: 31,
+    tz: 15,
+    length: 6,
+    axis: 'x',
+    state: 'intact',
+    holoTeam: -1,
+    hp: 900,
+    maxHp: 900,
+  };
+  const tunnelCh = {
+    id: 1,
+    kind: 'tunnel',
+    type: 'tunnel_portal',
+    x: 130,
+    z: 94,
+    state: 'intact',
+    hp: 420,
+    maxHp: 420,
+    clearTime: 45,
+  };
+
+  const sim = {
+    time: 1.0,
+    tick: 1,
+    localTeam: 0,
+    fog: fogObj,
+    mutators: { sceneRules: true, bridges: true },
+    teams: [
+      { id: 0, allianceTeam: 0, faction: 'ironbloom' },
+      { id: 1, allianceTeam: 1, faction: 'vitrix' },
+    ],
+    isAllyTeam: (a, b) => a === b,
+    worldMechanics: {
+      techLandmarks: [lmSub, wpWatch],
+      garrisons: [ruinG],
+      bridges: [br1],
+      collapsibleChokes: [tunnelCh],
+      maglev: { active: false, waypoints: [], waystations: [] },
+      sacredSites: [],
+    },
+    hazards: { cryoLeaks: [cryo1], stealthParks: [] },
+    salvageNodes: [{ id: 1, tx: 40, tz: 40, x: 162, z: 162, owner: 0, captureTeam: -1, captureProgress: 0 }],
+    caches: { caches: [], vaults: [] },
+    relics: { relics: [] },
+    map: {
+      size: 192,
+      sceneSites: [
+        {
+          id: 'r_sub',
+          x: lmSub.x,
+          z: lmSub.z,
+          yaw: 0,
+          rule: { host: 'techLandmark', type: 'substation' },
+          anchorId: 1,
+        },
+        {
+          id: 'r_wp',
+          x: wpWatch.x,
+          z: wpWatch.z,
+          yaw: 0,
+          rule: { host: 'techLandmark', type: 'watch_post' },
+          anchorId: 2,
+        },
+        {
+          id: 'r_ruin',
+          x: ruinG.x,
+          z: ruinG.z,
+          yaw: 0,
+          rule: { host: 'garrison', type: 'fortified_ruin' },
+          anchorId: 1,
+        },
+        {
+          id: 'r_cryo',
+          x: cryo1.pumpX,
+          z: cryo1.pumpZ,
+          yaw: 0,
+          rule: { host: 'hazardSource', hazard: 'cryo' },
+          anchorId: 1,
+        },
+      ],
+    },
+  };
+
+  // Observe while visible -> team 0
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+
+  // Drop under fog (explored = 1) and capture/destroy/seal everything out of sight by team 1
+  fogGrid.fill(FOG_EXPLORED);
+  lmSub.owner = 1;
+  wpWatch.owner = 1;
+  ruinG.owner = 1;
+  ruinG.occupants = [201, 202];
+  cryo1.sealed = true;
+  br1.state = 'destroyed';
+  br1.hp = 0;
+  tunnelCh.state = 'collapsed';
+  tunnelCh.hp = 0;
+  sim.salvageNodes[0].owner = 1;
+
+  h.ringCalls.length = 0;
+  h.resetDraw();
+  ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, sim, { time: 2.0, camera: null });
+  MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, sim, fogGrid, 228, 228, 2);
+  MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 2);
+
+  const subRingFog = h.ringCalls.find((r) => Math.hypot(r.x - lmSub.x, r.z - lmSub.z) < 1.0);
+  assert.ok(subRingFog, 'Fogged substation must still render ring');
+  assert.ok(
+    subRingFog.col[0] < 0.2 && subRingFog.col[1] > 0.8,
+    'Fogged substation must show last-seen owner team 0, not live enemy team 1'
+  );
+  assert.ok(!h.getDrawColors().includes('#ff4757'), 'Minimap under fog must not leak live hostile #ff4757 state');
+  assert.ok(h.getDrawColors().includes('#2cf6ff'), 'Minimap under fog must retain remembered friendly #2cf6ff owner');
+  assert.equal(describeMapObject(sim, { kind: 'tech_landmark', id: 1 }, 0)?.subtitle, 'LANDMARK · YOUR CONTROL');
+  assert.equal(describeMapObject(sim, { kind: 'cryo_pump_station', id: 1 }, 0)?.barText, 'ENGINEER TO SEAL');
+  assert.equal(describeMapObject(sim, { kind: 'choke', id: 1 }, 0)?.barLabel, 'PORTAL HP');
+
+  // Re-gain live visibility -> updates immediately to live team 1 / sealed / collapsed state
+  fogGrid.fill(FOG_VISIBLE);
+  h.ringCalls.length = 0;
+  h.resetDraw();
+  ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, sim, { time: 3.0, camera: null });
+  MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, sim, fogGrid, 228, 228, 3);
+  MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 3);
+
+  const subRingLive = h.ringCalls.find((r) => Math.hypot(r.x - lmSub.x, r.z - lmSub.z) < 1.0);
+  assert.ok(
+    subRingLive.col[0] > 0.8 && subRingLive.col[1] < 0.4,
+    'Visible substation must update to live enemy team 1 color'
+  );
+  assert.ok(h.getDrawColors().includes('#ff4757'), 'Visible minimap must update to live hostile/collapsed color');
+  assert.equal(describeMapObject(sim, { kind: 'tech_landmark', id: 1 }, 0)?.subtitle, 'LANDMARK · HOSTILE P2');
+  assert.equal(describeMapObject(sim, { kind: 'cryo_pump_station', id: 1 }, 0)?.barText, 'SEALED');
+
+  // sceneRules: false hides all new rule tells (substation, watch_post, fortified_ruin, cryo_pump_station, tunnel)
+  sim.mutators.sceneRules = false;
+  h.ringCalls.length = 0;
+  h.resetDraw();
+  ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, sim, { time: 4.0, camera: null });
+  MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 4);
+  assert.ok(
+    !h.ringCalls.some((r) => Math.hypot(r.x - lmSub.x, r.z - lmSub.z) < 1.0),
+    'sceneRules:false hides substation ring'
+  );
+  assert.ok(
+    !h.ringCalls.some((r) => Math.hypot(r.x - ruinG.x, r.z - ruinG.z) < 1.0),
+    'sceneRules:false hides fortified_ruin ring'
+  );
+  assert.ok(
+    !h.ringCalls.some((r) => Math.hypot(r.x - cryo1.pumpX, r.z - cryo1.pumpZ) < 1.0),
+    'sceneRules:false hides cryo pump ring'
+  );
+  assert.ok(
+    !h.ringCalls.some((r) => Math.hypot(r.x - tunnelCh.x, r.z - tunnelCh.z) < 1.0),
+    'sceneRules:false hides tunnel ring'
+  );
+  assert.equal(h.getDrawOps(), 0, 'sceneRules:false hides all new scene-rule minimap glyphs');
+  assert.equal(describeMapObject(sim, { kind: 'tech_landmark', id: 1 }, 0), null);
+  assert.equal(describeMapObject(sim, { kind: 'garrison', id: 1 }, 0), null);
+  assert.equal(describeMapObject(sim, { kind: 'cryo_pump_station', id: 1 }, 0), null);
+  assert.equal(describeMapObject(sim, { kind: 'choke', id: 1 }, 0), null);
+});
+
+test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and respects sceneRules mutator', () => {
+  const sim = {
+    localTeam: 0,
+    mutators: { sceneRules: true },
+    teams: [
+      { id: 0, allianceTeam: 0, faction: 'ironbloom' },
+      { id: 1, allianceTeam: 1, faction: 'vitrix' },
+    ],
+    salvageNodes: [
+      { id: 1, x: 40, z: 40, owner: 0 },
+      { id: 2, x: 200, z: 200, owner: 1 },
+    ],
+    worldMechanics: {
+      techLandmarks: [
+        { id: 1, type: 'substation', x: 60, z: 60, owner: 0 },
+        { id: 2, type: 'watch_post', x: 80, z: 80, owner: 0 },
+        { id: 3, type: 'geo_reactor', x: 100, z: 100, owner: 1 },
+      ],
+      garrisons: [
+        { id: 1, type: 'fortified_ruin', x: 120, z: 120, hp: 900, maxOccupants: 3, occupants: [1], owner: 0 },
+      ],
+      maglev: {
+        waystations: [{ id: 1, x: 140, z: 140, owner: 0 }],
+      },
+      sacredSites: [{ id: 1, x: 160, z: 160, owner: 0 }],
+    },
+  };
+
+  const owned = collectOwnedAnchors(sim, 0);
+  assert.equal(owned.length, 6, 'Player team 0 owns 2 landmarks, 1 ruin garrison, 1 relay, 1 waystation, 1 resonator');
+  assert.ok(owned.some((a) => a.label === 'SUBSTATION' && a.ruleTag === '+60 PWR'));
+  assert.ok(owned.some((a) => a.label === 'WATCH POST' && a.ruleTag === '10T RADAR'));
+  assert.ok(owned.some((a) => a.label === 'FORTIFIED RUIN'));
+  assert.ok(!owned.some((a) => a.label === 'GEO REACTOR'), 'Enemy-owned geo_reactor must not appear');
+
+  sim.mutators.sceneRules = false;
+  const legacyOnly = collectOwnedAnchors(sim, 0);
+  assert.equal(
+    legacyOnly.length,
+    3,
+    'sceneRules:false excludes substation, watch_post, and fortified_ruin from owned anchors'
+  );
+
+  // Verify ExpansionHud._updateOwnedAnchorsStrip populates chips and toggles visibility
+  sim.mutators.sceneRules = true;
+  const prevDoc = globalThis.document;
+  const makeNode = (tag) => ({
+    tagName: tag,
+    className: '',
+    textContent: '',
+    title: '',
+    type: '',
+    hidden: false,
+    dataset: {},
+    children: [],
+    appendChild(c) {
+      this.children.push(c);
+      return c;
+    },
+    replaceChildren() {
+      this.children.length = 0;
+    },
+  });
+  globalThis.document = {
+    createElement: (tag) => makeNode(tag),
+    getElementById: () => null,
+  };
+  try {
+    const hud = new ExpansionHud();
+    hud.anchorsEl = makeNode('div');
+    hud.anchorsCountEl = makeNode('span');
+    hud.anchorsListEl = makeNode('div');
+
+    hud._updateOwnedAnchorsStrip(sim, 0);
+    assert.equal(hud.anchorsEl.hidden, false);
+    assert.equal(hud.anchorsCountEl.textContent, '6');
+    assert.equal(hud.anchorsListEl.children.length, 6);
+    assert.equal(hud.anchorsListEl.children[0].children[0].textContent, 'SUBSTATION');
+    assert.equal(hud.anchorsListEl.children[0].children[1].textContent, '+60 PWR');
+
+    hud._updateOwnedAnchorsStrip({ ...sim, worldMechanics: {}, salvageNodes: [] }, 0);
+    assert.equal(hud.anchorsEl.hidden, true);
+    assert.equal(hud.anchorsListEl.children.length, 0);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+
+  const cssPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'styles', 'expansion.css');
+  const css = fs.readFileSync(cssPath, 'utf8');
+  assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
+  assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
 });

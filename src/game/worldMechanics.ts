@@ -12,6 +12,7 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
 import { GARRISON_TYPES, TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
+import { clearFogMemory } from './fogMemory.js';
 import type { CrossingKind, Link, SimulationLike, TeamState, UnitState } from './types.js';
 
 export const SKYDROP_COOLDOWN = 90.0;
@@ -685,6 +686,7 @@ export class WorldMechanics {
 
   constructor(sim: WorldMechanicsSimLike) {
     this.sim = sim;
+    clearFogMemory(sim);
     this.techLandmarks = [];
     this.skydropCooldowns = {};
     this.maglev = {
@@ -2476,6 +2478,7 @@ export class WorldMechanics {
       | undefined
   ): boolean {
     if (!data || typeof data !== 'object') return false;
+    clearFogMemory(this.sim);
     this.skydropCooldowns = { ...(data.skydropCooldowns || {}) };
     if (Array.isArray(data.techLandmarks)) {
       this.techLandmarks = data.techLandmarks.map((l) => ({ ...l }));

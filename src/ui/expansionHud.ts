@@ -10,6 +10,7 @@
 import type { HudCallbacks, SimulationLike } from '../game/types.js';
 import { clamp } from '../engine/math.js';
 import { BUILDINGS, getDefName } from '../game/config.js';
+import { isNewSceneRuleItem } from '../game/expansionConfig.js';
 import {
   closePopover,
   installSafariHintGuard,
@@ -62,9 +63,130 @@ export interface ExpansionMountContainers {
   vaultContainer?: HTMLElement | null;
   cataclysmContainer?: HTMLElement | null;
   ascendanceContainer?: HTMLElement | null;
+  anchorsContainer?: HTMLElement | null;
   mutatorsContainer?: HTMLElement | null;
   mutators?: Partial<ExpansionMutators> | Record<string, unknown>;
   onMutatorChange?: (next: ExpansionMutators, key: string, value: unknown) => void;
+}
+
+export interface OwnedAnchorEntry {
+  kind: string;
+  id: number | string;
+  label: string;
+  ruleTag: string;
+  x: number;
+  z: number;
+}
+
+const OWNED_LANDMARK_TAGS: Record<string, { label: string; ruleTag: string }> = {
+  substation: { label: 'SUBSTATION', ruleTag: '+60 PWR' },
+  watch_post: { label: 'WATCH POST', ruleTag: '10T RADAR' },
+  geo_reactor: { label: 'GEO REACTOR', ruleTag: '+90 PWR' },
+  overwatch_spire: { label: 'OVERWATCH', ruleTag: '24T RADAR' },
+  nano_gantry: { label: 'NANO GANTRY', ruleTag: '+2.5 HP/s' },
+  skydrop_pad: { label: 'SKYDROP PAD', ruleTag: '90s POD' },
+};
+
+/**
+ * Collects all tactical map rule anchors currently controlled by `playerTeam` (or allies).
+ */
+export function collectOwnedAnchors(
+  sim: (SimulationLike & AnyRecord) | null | undefined,
+  playerTeam = 0
+): OwnedAnchorEntry[] {
+  if (!sim) return [];
+  const anchors: OwnedAnchorEntry[] = [];
+  const hideNewSceneRules = sim.mutators?.sceneRules === false;
+  const worldSys = sim.world || sim.worldMechanics || null;
+
+  const landmarks = worldSys?.techLandmarks || [];
+  for (let i = 0; i < landmarks.length; i++) {
+    const lm = landmarks[i];
+    if (!lm || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
+    const owner = lm.owner ?? -1;
+    if (owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    const meta = OWNED_LANDMARK_TAGS[lm.type] || {
+      label: String(lm.type || 'LANDMARK').toUpperCase(),
+      ruleTag: 'TECH',
+    };
+    anchors.push({
+      kind: 'tech_landmark',
+      id: lm.id ?? i + 1,
+      label: meta.label,
+      ruleTag: meta.ruleTag,
+      x: lm.x ?? 0,
+      z: lm.z ?? 0,
+    });
+  }
+
+  const garrisons = worldSys?.garrisons || [];
+  for (let i = 0; i < garrisons.length; i++) {
+    const g = garrisons[i];
+    if (!g || g.destroyed || (g.hp ?? 1) <= 0 || (hideNewSceneRules && isNewSceneRuleItem('garrison', g))) continue;
+    const occCount = Array.isArray(g.occupants) ? g.occupants.length : (g.garrisonCount ?? 0);
+    const owner = g.owner ?? -1;
+    if (occCount <= 0 || owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    const isRuin = g.type === 'fortified_ruin';
+    const isPrecinct = g.type === 'precinct_bunker';
+    anchors.push({
+      kind: 'garrison',
+      id: g.id ?? i + 1,
+      label: isRuin ? 'FORTIFIED RUIN' : isPrecinct ? 'PRECINCT' : 'STRONGPOINT',
+      ruleTag: `${occCount}/${g.maxOccupants || (isRuin ? 3 : 4)} GAR`,
+      x: g.x ?? 0,
+      z: g.z ?? 0,
+    });
+  }
+
+  const relays = sim.salvageNodes || [];
+  for (let i = 0; i < relays.length; i++) {
+    const sn = relays[i];
+    if (!sn) continue;
+    const owner = sn.owner ?? -1;
+    if (owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    anchors.push({
+      kind: 'salvage_relay',
+      id: sn.id ?? i + 1,
+      label: `RELAY #${sn.id ?? i + 1}`,
+      ruleTag: '+1.6 ALY/s',
+      x: sn.x ?? 0,
+      z: sn.z ?? 0,
+    });
+  }
+
+  const waystations = worldSys?.maglev?.waystations || worldSys?.waystations || [];
+  for (let i = 0; i < waystations.length; i++) {
+    const ws = waystations[i];
+    if (!ws) continue;
+    const owner = ws.owner ?? -1;
+    if (owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    anchors.push({
+      kind: 'waystation',
+      id: ws.id ?? i + 1,
+      label: `WAYSTATION #${ws.id ?? i + 1}`,
+      ruleTag: 'FREIGHT',
+      x: ws.x ?? 0,
+      z: ws.z ?? 0,
+    });
+  }
+
+  const sacredSites = worldSys?.sacredSites || [];
+  for (let i = 0; i < sacredSites.length; i++) {
+    const s = sacredSites[i];
+    if (!s) continue;
+    const owner = s.owner ?? -1;
+    if (owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    anchors.push({
+      kind: 'sacred_site',
+      id: s.id ?? i + 1,
+      label: `RESONATOR #${s.id ?? i + 1}`,
+      ruleTag: 'SACRED',
+      x: s.x ?? 0,
+      z: s.z ?? 0,
+    });
+  }
+
+  return anchors;
 }
 
 export interface InspectorBadge {
@@ -215,6 +337,9 @@ export class ExpansionHud {
   sacredAscHolder: HTMLElement | null;
   sacredAscClock: HTMLElement | null;
   sacredAscFill: HTMLElement | null;
+  anchorsEl: HTMLElement | null;
+  anchorsCountEl: HTMLElement | null;
+  anchorsListEl: HTMLElement | null;
   private _lastCataclysmTarget: { x: number; z: number } | null;
   private _domCache: Record<string, unknown>;
   private _boundMutatorHandlers: WeakMap<
@@ -258,6 +383,9 @@ export class ExpansionHud {
     this.sacredAscHolder = null;
     this.sacredAscClock = null;
     this.sacredAscFill = null;
+    this.anchorsEl = null;
+    this.anchorsCountEl = null;
+    this.anchorsListEl = null;
 
     this._lastCataclysmTarget = null;
     this._domCache = Object.create(null);
@@ -320,7 +448,8 @@ export class ExpansionHud {
       this.dockEl.parentElement !== hudHost &&
       !opts.vaultContainer &&
       !opts.cataclysmContainer &&
-      !opts.ascendanceContainer
+      !opts.ascendanceContainer &&
+      !opts.anchorsContainer
     ) {
       hudHost.appendChild(this.dockEl);
     }
@@ -328,6 +457,7 @@ export class ExpansionHud {
     this._ensureVaultStrip(opts.vaultContainer || this.dockEl);
     this._ensureCataclysmBanner(opts.cataclysmContainer || this.dockEl);
     this._ensureAscendanceBanner(opts.ascendanceContainer || this.dockEl);
+    this._ensureOwnedAnchorsStrip(opts.anchorsContainer || this.dockEl);
 
     if (opts.mutatorsContainer) {
       opts.mutatorsContainer.innerHTML = this.buildMutatorsMarkup(opts.mutators);
@@ -799,6 +929,47 @@ export class ExpansionHud {
     }
   }
 
+  _ensureOwnedAnchorsStrip(host: HTMLElement | null): void {
+    if (!this.anchorsEl) {
+      const existing = document.getElementById('owned-anchors-strip');
+      if (existing) {
+        this.anchorsEl = existing;
+      } else {
+        const el = document.createElement('div');
+        el.id = 'owned-anchors-strip';
+        el.className = 'owned-anchors-strip';
+        el.hidden = true;
+        el.innerHTML = `
+          <div class="owned-anchors-head">
+            <span class="owned-anchors-title">◈ ANCHORS</span>
+            <span id="owned-anchors-count" class="owned-anchors-count">0</span>
+          </div>
+          <div id="owned-anchors-list" class="owned-anchors-list"></div>
+        `;
+        this.anchorsEl = el;
+      }
+      this.anchorsCountEl = this.anchorsEl.querySelector('#owned-anchors-count');
+      this.anchorsListEl = this.anchorsEl.querySelector('#owned-anchors-list');
+      if (this.anchorsListEl && !this.anchorsListEl.dataset.boundAnchorClick) {
+        this.anchorsListEl.dataset.boundAnchorClick = '1';
+        this.anchorsListEl.addEventListener('click', (e: MouseEvent) => {
+          const btn = (e.target as Element | null)?.closest?.('.owned-anchor-chip') as HTMLButtonElement | null;
+          if (!btn) return;
+          const x = Number(btn.dataset.x);
+          const z = Number(btn.dataset.z);
+          if (Number.isFinite(x) && Number.isFinite(z)) {
+            this.cb.onUiClick?.();
+            this.cb.onJumpToTarget?.({ x, z });
+          }
+        });
+      }
+    }
+
+    if (host && this.anchorsEl.parentElement !== host) {
+      host.appendChild(this.anchorsEl);
+    }
+  }
+
   /**
    * Generates compact HTML markup for the lobby mutator toggle grid.
    */
@@ -1022,6 +1193,7 @@ export class ExpansionHud {
     this._updateVaultStrip(sim, playerTeam, team, uiState);
     this._updateCataclysmBanner(sim);
     this._updateAscendanceBanner(sim, playerTeam);
+    this._updateOwnedAnchorsStrip(sim, playerTeam);
   }
 
   _updateVaultStrip(sim: AnyRecord, playerTeam: number, team: AnyRecord, uiState: AnyRecord): void {
@@ -1408,6 +1580,48 @@ export class ExpansionHud {
       );
       this._setText('ascSacredClock', this.sacredAscClock, formatTimerClock(sacredTimeLeft));
       this._setWidth('ascSacredFill', this.sacredAscFill, `${pct.toFixed(1)}%`);
+    }
+  }
+
+  _updateOwnedAnchorsStrip(sim: AnyRecord, playerTeam: number): void {
+    if (!this.anchorsEl || !this.anchorsListEl) return;
+    const anchors = collectOwnedAnchors(sim, playerTeam);
+    this._setHidden('anchorsHidden', this.anchorsEl, anchors.length === 0);
+    if (anchors.length === 0) {
+      if (this._domCache.anchorsKey !== '') {
+        this._domCache.anchorsKey = '';
+        this.anchorsListEl.replaceChildren();
+      }
+      return;
+    }
+
+    this._setText('anchorsCount', this.anchorsCountEl, String(anchors.length));
+    const key = anchors.map((a) => `${a.kind}:${a.id}:${a.label}:${a.ruleTag}`).join('|');
+    if (this._domCache.anchorsKey === key) return;
+    this._domCache.anchorsKey = key;
+
+    this.anchorsListEl.replaceChildren();
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'owned-anchor-chip';
+      chip.dataset.kind = a.kind;
+      chip.dataset.x = String(a.x);
+      chip.dataset.z = String(a.z);
+      chip.title = `${a.label} (${a.ruleTag}) — click to center camera`;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'owned-anchor-name';
+      nameSpan.textContent = a.label;
+
+      const ruleSpan = document.createElement('span');
+      ruleSpan.className = 'owned-anchor-rule';
+      ruleSpan.textContent = a.ruleTag;
+
+      chip.appendChild(nameSpan);
+      chip.appendChild(ruleSpan);
+      this.anchorsListEl.appendChild(chip);
     }
   }
 

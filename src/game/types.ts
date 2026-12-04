@@ -868,6 +868,7 @@ export type MapObjectKind =
   | 'crashed_hulk'
   | 'stealth_park'
   | 'cryo_leak'
+  | 'cryo_pump_station'
   | 'scrap_field';
 
 export interface MapObjectStub {

@@ -6,6 +6,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp } from '../../engine/math.
 import { BUILDINGS, TECH_LANDMARKS, UNITS } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
+import { syncFogMemory } from '../fogMemory.js';
 import { PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
 import { getStarlinkPositions } from './buildingsAndPowers.js';
 
@@ -189,6 +190,7 @@ export const environmentAndFogMethods = {
 
       this.fog.syncTexData();
       this.fog.version++;
+      syncFogMemory(this, lt, this.fog);
     }
 
     // Initialize fair per-team Fog of War for AI & non-local teams around their own spawn
@@ -283,6 +285,9 @@ export const environmentAndFogMethods = {
 
   _updateFog(this: Simulation): void {
     const lt = this.localTeam ?? 0;
+    if (this._simInitialized) {
+      syncFogMemory(this, lt, this.fog);
+    }
     this.fog.update(this, lt, 0, true);
 
     // Shared allied Fog of War vision for localTeam's alliance partners
@@ -371,6 +376,7 @@ export const environmentAndFogMethods = {
 
     this.fog.syncTexData();
     this.fog.version++;
+    syncFogMemory(this, lt, this.fog);
 
     // Enemy Detected radar ping: trigger when hostile units/buildings first enter live local vision
     if (this._simInitialized) {
