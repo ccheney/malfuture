@@ -10,6 +10,7 @@ in vec3 vColor;
 in vec3 vFlags;
 
 uniform sampler2D uSignageTex;
+uniform sampler2D uWayfindingTex;
 
 // @include ./commonLighting.glsl
 
@@ -112,7 +113,13 @@ void main() {
     return;
   }
 
-  float glitch = clamp(vFlags.x, 0.0, 1.0);
+  float modeVal = max(0.0, vFlags.x);
+  float animMode = floor(modeVal / 100.0 + 0.001);
+  float rem100 = modeVal - animMode * 100.0;
+  float isDeadSign = step(19.5, rem100);
+  float rem20 = rem100 - isDeadSign * 20.0;
+  float isWayfinding = step(9.5, rem20);
+  float glitch = clamp(rem20 - isWayfinding * 10.0, 0.0, 1.0);
   float emBoost = max(0.25, vFlags.y);
   float seed = vFlags.z;
 
@@ -134,11 +141,14 @@ void main() {
   // Subtle CRT micro-scanline modulation
   float scanline = 0.92 + 0.08 * sin(gl_FragCoord.y * 1.45 + uTime * 4.0);
 
-  vec4 texSample = texture(uSignageTex, clamp(uv, 0.001, 0.999));
+  vec2 clampedUv = clamp(uv, 0.001, 0.999);
+  vec4 texSample = isWayfinding > 0.5 ? texture(uWayfindingTex, clampedUv) : texture(uSignageTex, clampedUv);
   if (glitch > 0.12) {
     float chromaShift = 0.0035 * glitch;
-    float rSplit = texture(uSignageTex, clamp(uv + vec2(chromaShift, 0.0), 0.001, 0.999)).r;
-    float bSplit = texture(uSignageTex, clamp(uv - vec2(chromaShift, 0.0), 0.001, 0.999)).b;
+    vec2 uvR = clamp(uv + vec2(chromaShift, 0.0), 0.001, 0.999);
+    vec2 uvB = clamp(uv - vec2(chromaShift, 0.0), 0.001, 0.999);
+    float rSplit = isWayfinding > 0.5 ? texture(uWayfindingTex, uvR).r : texture(uSignageTex, uvR).r;
+    float bSplit = isWayfinding > 0.5 ? texture(uWayfindingTex, uvB).b : texture(uSignageTex, uvB).b;
     texSample.r = mix(texSample.r, rSplit, 0.65);
     texSample.b = mix(texSample.b, bSplit, 0.65);
   }

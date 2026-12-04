@@ -600,3 +600,173 @@ test('#93: HtmlSignageAtlas supports HTML-in-Canvas (texElementSubImage2D + requ
     globalThis.OffscreenCanvas = prevOffscreen;
   }
 });
+
+test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, halves at PerfGovernor >= 2, and routes mounts in SignagePass', async () => {
+  const {
+    WAYFINDING_ATLAS_HEIGHT,
+    WAYFINDING_ATLAS_WIDTH,
+    WAYFINDING_SLOTS,
+    WAYFINDING_SQUARE_COUNT,
+    WAYFINDING_WIDE_COUNT,
+    WayfindingAtlas,
+    buildWayfindingPlan,
+  } = await import('../src/engine/wayfindingAtlas.js');
+  const { collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+
+  assert.equal(WAYFINDING_ATLAS_WIDTH, 2048);
+  assert.equal(WAYFINDING_ATLAS_HEIGHT, 2048);
+  assert.equal(WAYFINDING_WIDE_COUNT, 48);
+  assert.equal(WAYFINDING_SQUARE_COUNT, 16);
+  assert.equal(WAYFINDING_SLOTS.length, 64);
+
+  // Verify exact non-overlapping 2048x2048 partition
+  let areaSum = 0;
+  for (let i = 0; i < WAYFINDING_SLOTS.length; i++) {
+    const a = WAYFINDING_SLOTS[i];
+    areaSum += a.w * a.h;
+    assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= 2048 && a.y + a.h <= 2048);
+    for (let j = i + 1; j < WAYFINDING_SLOTS.length; j++) {
+      const b = WAYFINDING_SLOTS[j];
+      const overlap = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      assert.equal(overlap, false, `Wayfinding slots ${i} and ${j} must not overlap`);
+    }
+  }
+  assert.equal(areaSum, 2048 * 2048);
+
+  const mapBlackout = generateMap('blackout_megaplex', 7541);
+  const mapRustbasin = generateMap('rustbasin', 1337);
+  const planB = buildWayfindingPlan(mapBlackout);
+  const planR = buildWayfindingPlan(mapRustbasin);
+
+  assert.ok(planB.plates.some((p) => p.plateKind === 'destination' && /\d+M/.test(p.title)));
+  assert.ok(planB.plates.some((p) => p.plateKind === 'gateway'));
+  assert.ok(planB.plates.some((p) => p.plateKind === 'portal'));
+  assert.ok(planB.plates.some((p) => p.plateKind === 'closed' && p.title === 'ROAD CLOSED'));
+  assert.ok(planB.plates.some((p) => p.plateKind === 'hazard' && p.sub.startsWith('CAUSE:')));
+  assert.ok(planR.plates.some((p) => p.plateKind === 'crossing'));
+
+  // Verify every portal & gateway plate title comes from canonical worldGraph place names
+  const placeNames = new Set(mapBlackout.worldGraph.places.map((p) => p.name.toUpperCase()));
+  const portalPlate = planB.plates.find((p) => p.plateKind === 'portal');
+  assert.ok(portalPlate);
+  assert.ok(
+    Array.from(placeNames).some((name) => portalPlate.title.includes(name.slice(0, 12))),
+    `Expected portal plate "${portalPlate.title}" to reference canonical worldGraph portal place`
+  );
+
+  // Verify Canvas2D bake once per match + 0 per-frame repaints + PerfGovernor >= 2 half-res
+  const prevDoc = globalThis.document;
+  const prevOffscreen = globalThis.OffscreenCanvas;
+  const drawnTexts = [];
+  const mock2dCtx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'fillText') {
+          return (text) => drawnTexts.push(String(text));
+        }
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  globalThis.document = undefined;
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+    }
+    getContext() {
+      return mock2dCtx;
+    }
+  };
+  let subImageUploads = 0;
+  let mipmapCount = 0;
+  const mockGl = {
+    TEXTURE_2D: 0x0de1,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    LINEAR: 0x2601,
+    LINEAR_MIPMAP_LINEAR: 0x2703,
+    CLAMP_TO_EDGE: 0x812f,
+    RGBA8: 0x8058,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    createTexture: () => ({ id: 'wfTex' }),
+    deleteTexture() {},
+    bindTexture() {},
+    texParameteri() {},
+    texParameterf() {},
+    texImage2D() {},
+    texSubImage2D() {
+      subImageUploads++;
+    },
+    generateMipmap() {
+      mipmapCount++;
+    },
+    getExtension: () => null,
+  };
+
+  try {
+    const wf = new WayfindingAtlas(mockGl, null);
+    assert.equal(wf.ensureBaked(mapBlackout, 0), true);
+    assert.equal(wf.width, 2048);
+    assert.equal(wf.height, 2048);
+    assert.ok(wf.lastMemoryBytes <= 23_000_000, '2048x2048 RGBA8 + mipmaps must stay ~22 MB');
+    assert.equal(wf.bakeCount, 1);
+    assert.equal(wf.paintCount, 1);
+    assert.equal(subImageUploads, 1);
+    assert.ok(mipmapCount >= 1);
+    for (const p of planB.plates) {
+      assert.ok(drawnTexts.includes(p.title), `Canvas2D fallback must paint "${p.title}"`);
+    }
+
+    // Subsequent frames must perform 0 repaints
+    for (let f = 0; f < 10; f++) {
+      assert.equal(wf.ensureBaked(mapBlackout, 0), false);
+    }
+    assert.equal(wf.bakeCount, 1);
+    assert.equal(wf.paintCount, 1);
+    assert.equal(subImageUploads, 1);
+
+    // PerfGovernor level >= 2 halves atlas to 1024x1024
+    assert.equal(wf.ensureBaked(mapBlackout, 2), true);
+    assert.equal(wf.width, 1024);
+    assert.equal(wf.height, 1024);
+    assert.ok(wf.lastMemoryBytes <= 6_000_000);
+    wf.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.OffscreenCanvas = prevOffscreen;
+  }
+
+  // Verify SignagePass routes wayfinding props to atlas === 'wayfinding' and non-wayfinding to 'live'
+  const portalAnchor = planB.portalSlotByAnchor[0];
+  const gantryAnchor = planB.destinationSlotByPoint[0];
+  const hazardAnchor = planB.hazardSlotBySite[0];
+  const quads = collectVisibleSignageQuads({
+    staticProps: [
+      { type: 'sectorEdgeBlastPortal', x: portalAnchor.tx * 2, y: 0, z: portalAnchor.tz * 2, yaw: 0, colorStyle: 0 },
+      { type: 'highwayGantrySpan', x: gantryAnchor.tx * 2, y: 0, z: gantryAnchor.tz * 2, yaw: 0, colorStyle: 0 },
+      { type: 'jerseyBarrierRun', x: hazardAnchor.tx * 2, y: 0, z: hazardAnchor.tz * 2, yaw: 0, colorStyle: 0 },
+      { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 },
+    ],
+    wayfindingPlan: planB,
+    camTargetX: portalAnchor.tx * 2,
+    camTargetZ: portalAnchor.tz * 2,
+    maxDist: 500,
+    ignoreFog: true,
+  });
+  assert.ok(
+    quads.some((q) => q.atlas === 'wayfinding'),
+    'Expected wayfinding quads for portal/gantry/hazard mounts'
+  );
+  assert.ok(
+    quads.some((q) => q.atlas === 'live'),
+    'Expected non-wayfinding billboard to remain on live atlas'
+  );
+});

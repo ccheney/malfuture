@@ -13,6 +13,13 @@ import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { getAtlasSlotUv, getHqSlotIndex, SIGNAGE_SLOTS_BY_KIND } from '../htmlSignageAtlas.js';
 import {
+  WayfindingAtlas,
+  getWayfindingSlotUv,
+  resolveWayfindingSlotForProp,
+  type WayfindingMapInput,
+  type WayfindingPlan,
+} from '../wayfindingAtlas.js';
+import {
   getFactionColors,
   isCityBuildingProp,
   isDeadPropColorStyle,
@@ -58,6 +65,10 @@ export interface SignageQuad {
   glitchAmt: number;
   emissive: number;
   seed: number;
+  atlas?: 'live' | 'wayfinding';
+  slotIndex?: number;
+  dead?: boolean;
+  animMode?: number;
 }
 
 export interface BuildingSignageLike {
@@ -85,6 +96,7 @@ export interface SignageCollectOptions {
   waystations?: PropInstanceLike[];
   buildings?: ReadonlyArray<BuildingSignageLike>;
   sim?: RenderSimulationLike | null;
+  wayfindingPlan?: WayfindingPlan | null;
   camBounds?: CullBounds | null;
   camTargetX?: number;
   camTargetZ?: number;
@@ -99,11 +111,15 @@ export interface SignageCollectOptions {
 export interface SignageAtlasLike {
   enabled?: boolean;
   texture?: WebGLTexture | null;
+  canvas?: HTMLCanvasElement | null;
+  updateIntervalMs?: number;
 }
 
 export interface SignageDrawOptions {
   program?: ProgramLike | null;
   atlas?: SignageAtlasLike | null;
+  wayfindingAtlas?: WayfindingAtlas | null;
+  perfLevel?: number;
   sim?: RenderSimulationLike | null;
   camera?: CameraLike | null;
   time?: number;
@@ -442,6 +458,7 @@ export function collectVisibleSignageQuads({
   waystations = [],
   buildings = [],
   sim = null,
+  wayfindingPlan = null,
   camBounds = null,
   camTargetX = 0,
   camTargetZ = 0,
@@ -544,8 +561,15 @@ export function collectVisibleSignageQuads({
 
     for (let m = 0; m < mounts.length && quads.length < MAX_SIGNAGE_QUADS; m++) {
       const mt = mounts[m];
-      const slotIndex = selectSlotIndex(mt.slotType, seedBase + m);
-      const uv = getAtlasSlotUv(slotIndex) as [number, number, number, number];
+      const wfSlot = !isExpansionEntity ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType) : -1;
+      const isWayfinding = wfSlot >= 0;
+      const slotIndex = isWayfinding ? wfSlot : selectSlotIndex(mt.slotType, seedBase + m);
+      const uv = (isWayfinding ? getWayfindingSlotUv(slotIndex) : getAtlasSlotUv(slotIndex)) as [
+        number,
+        number,
+        number,
+        number,
+      ];
 
       // Apply exact propInstanced.vert transform:
       // scaled = (x, y * heightScale, z) * sc; rotY(yaw): x' = x*c + z*s, z' = -x*s + z*c
@@ -588,6 +612,8 @@ export function collectVisibleSignageQuads({
         glitchAmt: mt.dead ? 1.0 : glitchAmt,
         emissive: mt.dead ? 0.0 : isExpansionEntity ? 1.35 : 1.25,
         seed: (seedBase + m) * 0.13,
+        atlas: isWayfinding ? 'wayfinding' : 'live',
+        slotIndex,
       });
     }
   };
@@ -719,6 +745,7 @@ export function collectVisibleSignageQuads({
 export class SignagePass {
   gl: GLContextLike;
   batch: DynamicBufferLike | null;
+  wayfindingAtlas: WayfindingAtlas | null;
   _verts: Float32Array;
   _indices: Uint32Array;
   lastQuadCount: number;
@@ -726,9 +753,21 @@ export class SignagePass {
   constructor(gl: GLContextLike) {
     this.gl = gl;
     this.batch = createDynamicBuffer(gl, MAX_SIGNAGE_VERTS, MAX_SIGNAGE_INDICES) as DynamicBufferLike;
+    this.wayfindingAtlas = null;
     this._verts = new Float32Array(MAX_SIGNAGE_VERTS * VERTEX_STRIDE_FLOATS);
     this._indices = new Uint32Array(MAX_SIGNAGE_INDICES);
     this.lastQuadCount = 0;
+  }
+
+  private _resolveWayfindingAtlas(
+    explicitAtlas: WayfindingAtlas | null | undefined,
+    canvas: HTMLCanvasElement | null | undefined
+  ): WayfindingAtlas | null {
+    if (explicitAtlas) return explicitAtlas;
+    if (!this.wayfindingAtlas && typeof this.gl.createTexture === 'function') {
+      this.wayfindingAtlas = new WayfindingAtlas(this.gl as unknown as WebGL2RenderingContext, canvas ?? null);
+    }
+    return this.wayfindingAtlas;
   }
 
   /**
@@ -741,6 +780,8 @@ export class SignagePass {
   draw({
     program,
     atlas,
+    wayfindingAtlas = null,
+    perfLevel,
     sim,
     camera,
     time = 0,
@@ -760,6 +801,12 @@ export class SignagePass {
       return;
     }
 
+    const resolvedPerfLevel = perfLevel ?? ((atlas.updateIntervalMs ?? 0) >= 300 ? 2 : 0);
+    const wfAtlas = this._resolveWayfindingAtlas(wayfindingAtlas, atlas.canvas);
+    if (wfAtlas && sim?.map) {
+      wfAtlas.ensureBaked(sim.map as unknown as WayfindingMapInput, resolvedPerfLevel);
+    }
+
     const waystations =
       (sim?.worldMechanics as { maglev?: { waystations?: PropInstanceLike[] } } | null | undefined)?.maglev
         ?.waystations ||
@@ -772,6 +819,7 @@ export class SignagePass {
       waystations,
       buildings: buildings ?? (sim?.buildings as BuildingSignageLike[] | undefined) ?? [],
       sim,
+      wayfindingPlan: wfAtlas?.plan ?? null,
       camBounds,
       camTargetX: camera?.targetX ?? 0,
       camTargetZ: camera?.targetZ ?? 0,
@@ -799,7 +847,11 @@ export class SignagePass {
       const tb = q.tint[2];
       const nx = q.nx;
       const nz = q.nz;
-      const glitchAmt = q.glitchAmt;
+      const packedFlagsX =
+        clamp(q.glitchAmt, 0, 1) +
+        (q.atlas === 'wayfinding' ? 10 : 0) +
+        (q.dead ? 20 : 0) +
+        Math.max(0, Math.floor(q.animMode ?? 0)) * 100;
       const emissive = q.emissive;
       const seed = q.seed;
       const xL = q.cx - dx;
@@ -821,7 +873,7 @@ export class SignagePass {
       verts[vFloat++] = tr;
       verts[vFloat++] = tg;
       verts[vFloat++] = tb;
-      verts[vFloat++] = glitchAmt;
+      verts[vFloat++] = packedFlagsX;
       verts[vFloat++] = emissive;
       verts[vFloat++] = seed;
 
@@ -837,7 +889,7 @@ export class SignagePass {
       verts[vFloat++] = tr;
       verts[vFloat++] = tg;
       verts[vFloat++] = tb;
-      verts[vFloat++] = glitchAmt;
+      verts[vFloat++] = packedFlagsX;
       verts[vFloat++] = emissive;
       verts[vFloat++] = seed;
 
@@ -853,7 +905,7 @@ export class SignagePass {
       verts[vFloat++] = tr;
       verts[vFloat++] = tg;
       verts[vFloat++] = tb;
-      verts[vFloat++] = glitchAmt;
+      verts[vFloat++] = packedFlagsX;
       verts[vFloat++] = emissive;
       verts[vFloat++] = seed;
 
@@ -869,7 +921,7 @@ export class SignagePass {
       verts[vFloat++] = tr;
       verts[vFloat++] = tg;
       verts[vFloat++] = tb;
-      verts[vFloat++] = glitchAmt;
+      verts[vFloat++] = packedFlagsX;
       verts[vFloat++] = emissive;
       verts[vFloat++] = seed;
 
@@ -894,6 +946,10 @@ export class SignagePass {
     gl.activeTexture(gl.TEXTURE11);
     gl.bindTexture(gl.TEXTURE_2D, atlas.texture);
     if (u.uSignageTex) gl.uniform1i(u.uSignageTex, 11);
+    const tex12 = (gl as unknown as { TEXTURE12?: number }).TEXTURE12 ?? 0x84cc;
+    gl.activeTexture(tex12);
+    gl.bindTexture(gl.TEXTURE_2D, wfAtlas?.texture ?? atlas.texture);
+    if (u.uWayfindingTex) gl.uniform1i(u.uWayfindingTex, 12);
     if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrEnabled ? 1.0 : 0.0);
 
     gl.enable(gl.DEPTH_TEST);
@@ -919,6 +975,10 @@ export class SignagePass {
   }
 
   dispose(): void {
+    if (this.wayfindingAtlas) {
+      this.wayfindingAtlas.dispose();
+      this.wayfindingAtlas = null;
+    }
     if (this.batch) {
       this.batch.dispose();
       this.batch = null;
