@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MAP_CATALOG } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
-import { auditMap } from '../src/game/map/mapAudit.js';
+import { auditMap, auditSignTruth, deriveWayfindingSigns } from '../src/game/map/mapAudit.js';
 
 const PRESETS = MAP_CATALOG.filter((m) => m.id !== 'procedural');
 
@@ -352,6 +352,17 @@ test('Phase 1 & 2a Map Audit: all 21 presets enforce infrastructure, scene, link
       0,
       `${preset.id}: expected all rule anchors reachable from all spawns`
     );
+    assert.equal(
+      report.signTruth.passed,
+      true,
+      `${preset.id}: signTruth failed (${report.signTruth.violations.join('; ')})`
+    );
+    assert.equal(report.signTruth.unreachableOrMissingDestinationCount, 0);
+    assert.equal(report.signTruth.distanceMismatchCount, 0);
+    assert.ok(report.signTruth.maxDistanceErrorTiles <= 1);
+    assert.equal(report.signTruth.hazardsMissingWarningSignCount, 0);
+    assert.equal(report.signTruth.hazardWarningCoverageRatio, 1);
+    assert.ok(report.signTruth.destinationSignsCount > 0, `${preset.id}: expected > 0 destination signs`);
     for (const anchor of report.anchorFairness.anchors) {
       assert.equal(
         anchor.spawnDistances.length,
@@ -567,6 +578,16 @@ test('Phase 1 & 2a Map Audit: 200-seed procedural sweep enforces infrastructure,
       0,
       `procedural(${cfg.seed}): expected all rule anchors reachable from all spawns`
     );
+    assert.equal(
+      report.signTruth.passed,
+      true,
+      `procedural(${cfg.seed}): signTruth failed (${report.signTruth.violations.join('; ')})`
+    );
+    assert.equal(report.signTruth.unreachableOrMissingDestinationCount, 0);
+    assert.equal(report.signTruth.distanceMismatchCount, 0);
+    assert.ok(report.signTruth.maxDistanceErrorTiles <= 1);
+    assert.equal(report.signTruth.hazardsMissingWarningSignCount, 0);
+    assert.equal(report.signTruth.hazardWarningCoverageRatio, 1);
     assertPhase2bFairnessAndCaps(`procedural(${cfg.seed})`, report);
   }
 
@@ -586,4 +607,77 @@ test('Phase 1 & 2a Map Audit: 200-seed procedural sweep enforces infrastructure,
 
   const summary = summarizeReports('procedural-200', reports);
   console.info('[mapAudit] Procedural Sweep Summary:', JSON.stringify(summary));
+});
+
+test('Phase 5 (#100): sign-truth audit passes on valid worldGraph signs and FAILS on unreachable places, distance mismatches, or unguarded hazards', () => {
+  const map = generateMap('rustbasin', 101);
+  const derived = deriveWayfindingSigns(map);
+  const baseAudit = auditSignTruth(map, derived);
+  assert.equal(baseAudit.passed, true);
+  assert.ok(baseAudit.destinationSignsCount > 0, 'Expected derived destination signs');
+  assert.equal(baseAudit.unreachableOrMissingDestinationCount, 0);
+  assert.equal(baseAudit.distanceMismatchCount, 0);
+  assert.ok(baseAudit.maxDistanceErrorTiles <= 1);
+  assert.equal(baseAudit.hazardsMissingWarningSignCount, 0);
+  assert.equal(baseAudit.hazardWarningCoverageRatio, 1);
+
+  const sampleDestSign = derived.find((s) => s.kind === 'destination' && (s.destinations?.length ?? 0) > 0);
+  assert.ok(sampleDestSign);
+
+  // 1. Negative test: destination sign names a missing / non-existent place -> MUST FAIL
+  const missingPlaceSigns = derived.map((s) =>
+    s.id === sampleDestSign.id ? { ...s, destinations: [{ placeName: 'Phantom Citadel 99', distanceTiles: 18 }] } : s
+  );
+  const missingReport = auditSignTruth(map, missingPlaceSigns);
+  assert.equal(missingReport.passed, false, 'Audit must fail when a destination sign names a missing place');
+  assert.ok(missingReport.unreachableOrMissingDestinationCount >= 1);
+
+  // 2. Negative test: destination sign names an isolated/unreachable worldGraph Place -> MUST FAIL
+  const isolatedPlaceId = map.worldGraph.places.length;
+  const isolatedMap = {
+    ...map,
+    worldGraph: {
+      places: [
+        ...map.worldGraph.places,
+        { id: isolatedPlaceId, kind: 'scene', tx: 12, tz: 12, name: 'Severed Island Outpost' },
+      ],
+      links: [...map.worldGraph.links],
+    },
+  };
+  const unreachableSigns = derived.map((s) =>
+    s.id === sampleDestSign.id
+      ? { ...s, destinations: [{ placeName: 'Severed Island Outpost', placeId: isolatedPlaceId, distanceTiles: 24 }] }
+      : s
+  );
+  const unreachableReport = auditSignTruth(isolatedMap, unreachableSigns);
+  assert.equal(unreachableReport.passed, false, 'Audit must fail when a destination sign names an unreachable place');
+  assert.ok(unreachableReport.unreachableOrMissingDestinationCount >= 1);
+
+  // 3. Negative test: destination sign distance off by > 1 tile -> MUST FAIL
+  const wrongDistSigns = derived.map((s) =>
+    s.id === sampleDestSign.id
+      ? {
+          ...s,
+          destinations: [
+            {
+              ...s.destinations[0],
+              distanceTiles: s.destinations[0].distanceTiles + 5,
+            },
+          ],
+        }
+      : s
+  );
+  const wrongDistReport = auditSignTruth(map, wrongDistSigns);
+  assert.equal(wrongDistReport.passed, false, 'Audit must fail when sign distance differs by > 1 tile');
+  assert.ok(wrongDistReport.distanceMismatchCount >= 1);
+  assert.ok(wrongDistReport.maxDistanceErrorTiles > 1);
+
+  // 4. Negative test: hazard missing perimeter warning sign -> MUST FAIL
+  if (baseAudit.hazardsTotal > 0) {
+    const noHazardSigns = derived.filter((s) => s.kind !== 'hazard');
+    const missingHazardReport = auditSignTruth(map, noHazardSigns);
+    assert.equal(missingHazardReport.passed, false, 'Audit must fail when a hazard lacks a perimeter warning sign');
+    assert.equal(missingHazardReport.hazardsMissingWarningSignCount, baseAudit.hazardsTotal);
+    assert.equal(missingHazardReport.hazardWarningCoverageRatio, 0);
+  }
 });

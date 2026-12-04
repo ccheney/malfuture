@@ -10,6 +10,7 @@ import { buildWalkableOutskirtsMask } from './landUse.js';
 import { buildLinkLaneClearanceMask } from './networkDressing.js';
 import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
 import {
+  ROAD_LINK_CLASSES,
   countPavedConnectedBases,
   distanceToPath,
   findHighwayJunctions,
@@ -17,6 +18,9 @@ import {
   getPlaceById,
   hasAlternateRoadRoute,
   isBridgePropOnValidGraphSite,
+  type Link,
+  type Place,
+  type WorldGraph,
 } from './worldGraph.js';
 
 const AUDIT_BIOME = {
@@ -229,7 +233,43 @@ export interface MapAuditReport {
   settlementCount: number;
   hasSettlementLoop: boolean;
   threePlusSettlementsNoLoop: boolean;
+  signTruth: SignTruthReport;
   generationMetrics: MapGenerationMetrics;
+}
+
+export type WayfindingSignKind = 'destination' | 'gateway' | 'crossing' | 'portal' | 'hazard' | 'closed_road';
+
+export interface WayfindingSignDestination {
+  placeName: string;
+  placeId?: number;
+  distanceTiles: number;
+}
+
+export interface WayfindingSignSpec {
+  id: string;
+  kind: WayfindingSignKind;
+  tx: number;
+  tz: number;
+  propType?: string;
+  destinations?: WayfindingSignDestination[];
+  hazardKind?: string;
+  hazardId?: string | number;
+  closedLinkId?: number;
+}
+
+export interface SignTruthReport {
+  totalSigns: number;
+  destinationSignsCount: number;
+  unreachableOrMissingDestinationCount: number;
+  distanceMismatchCount: number;
+  maxDistanceErrorTiles: number;
+  hazardsTotal: number;
+  hazardsWithWarningSignCount: number;
+  hazardsMissingWarningSignCount: number;
+  hazardWarningCoverageRatio: number;
+  closedRoadSignsCount: number;
+  violations: string[];
+  passed: boolean;
 }
 
 function clampInt(val: number, min: number, max: number): number {
@@ -1070,6 +1110,519 @@ function buildAnchorFairnessReport(
   };
 }
 
+const HAZARD_PERIMETER_SIGN_PROPS = new Set<string>([
+  'jerseyBarrierRun',
+  'checkpointBarricade',
+  'concreteRetainingWall',
+  'pipelineJunctionValve',
+  'cantileverSignMast',
+  'crosswalkSignalArch',
+  'chevronPostRow',
+]);
+
+const CAUSEWAY_HOST_SIGN_PROPS = new Set<string>([
+  'neonLanternArch',
+  'highwayGantrySpan',
+  'causewayCulvert',
+  'roofedTunnelPortal',
+]);
+
+const DESTINATION_SIGN_PROPS = new Set<string>(['highwayGantrySpan', 'cantileverSignMast', 'highwayTollBooth']);
+
+function computePolylineLengthTiles(path: ReadonlyArray<readonly [number, number]>): number {
+  let len = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    len += Math.hypot(path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1]);
+  }
+  return len;
+}
+
+function projectPointAlongPolyline(
+  tx: number,
+  tz: number,
+  path: ReadonlyArray<readonly [number, number]>
+): { distFromStart: number; distToEnd: number; perpDist: number } {
+  if (path.length === 0) return { distFromStart: 0, distToEnd: 0, perpDist: Infinity };
+  if (path.length === 1) {
+    const d = Math.hypot(tx - path[0][0], tz - path[0][1]);
+    return { distFromStart: 0, distToEnd: 0, perpDist: d };
+  }
+  const totalLen = computePolylineLengthTiles(path);
+  let accum = 0;
+  let bestPerp = Infinity;
+  let bestAlong = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const [ax, az] = path[i];
+    const [bx, bz] = path[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 1e-6) continue;
+    const rawT = ((tx - ax) * dx + (tz - az) * dz) / (segLen * segLen);
+    const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+    const px = ax + dx * t;
+    const pz = az + dz * t;
+    const perp = Math.hypot(tx - px, tz - pz);
+    if (perp < bestPerp) {
+      bestPerp = perp;
+      bestAlong = accum + t * segLen;
+    }
+    accum += segLen;
+  }
+  return {
+    distFromStart: bestAlong,
+    distToEnd: Math.max(0, totalLen - bestAlong),
+    perpDist: bestPerp,
+  };
+}
+
+type RoadAdjMap = Map<number, Array<{ to: number; weight: number }>>;
+
+function buildIntactRoadAdjacency(graph: WorldGraph): RoadAdjMap {
+  const adj: RoadAdjMap = new Map();
+  for (let i = 0; i < graph.links.length; i++) {
+    const l = graph.links[i];
+    if (!l || l.state !== 'intact' || !ROAD_LINK_CLASSES.has(l.cls)) continue;
+    const w = computePolylineLengthTiles(l.path);
+    let aList = adj.get(l.from);
+    if (!aList) {
+      aList = [];
+      adj.set(l.from, aList);
+    }
+    aList.push({ to: l.to, weight: w });
+    if (l.to !== l.from) {
+      let bList = adj.get(l.to);
+      if (!bList) {
+        bList = [];
+        adj.set(l.to, bList);
+      }
+      bList.push({ to: l.from, weight: w });
+    }
+  }
+  return adj;
+}
+
+function computeRoadDistancesFromPlace(adj: RoadAdjMap, startPlaceId: number): Map<number, number> {
+  const dist = new Map<number, number>();
+  dist.set(startPlaceId, 0);
+  if (!adj.has(startPlaceId)) return dist;
+  const visited = new Set<number>();
+  const pq: Array<{ id: number; d: number }> = [{ id: startPlaceId, d: 0 }];
+
+  while (pq.length > 0) {
+    let minIdx = 0;
+    for (let i = 1; i < pq.length; i++) {
+      if (pq[i].d < pq[minIdx].d) minIdx = i;
+    }
+    const cur = pq.splice(minIdx, 1)[0];
+    if (visited.has(cur.id)) continue;
+    visited.add(cur.id);
+    const edges = adj.get(cur.id);
+    if (!edges) continue;
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      const nd = cur.d + e.weight;
+      const prev = dist.get(e.to);
+      if (prev === undefined || nd < prev) {
+        dist.set(e.to, nd);
+        pq.push({ id: e.to, d: nd });
+      }
+    }
+  }
+
+  return dist;
+}
+
+function findNearestIntactRoadLink(
+  intactRoadLinks: ReadonlyArray<Link>,
+  tx: number,
+  tz: number,
+  maxDist = 6.5
+): { link: Link; distFromStart: number; distToEnd: number; perpDist: number } | null {
+  let bestLink: Link | null = null;
+  let bestProj = { distFromStart: 0, distToEnd: 0, perpDist: maxDist };
+  for (let i = 0; i < intactRoadLinks.length; i++) {
+    const link = intactRoadLinks[i];
+    const proj = projectPointAlongPolyline(tx, tz, link.path);
+    if (proj.perpDist <= bestProj.perpDist) {
+      bestProj = proj;
+      bestLink = link;
+    }
+  }
+  return bestLink ? { link: bestLink, ...bestProj } : null;
+}
+
+interface RoadGraphQueryCtx {
+  graph: WorldGraph;
+  adj: RoadAdjMap;
+  intactRoadLinks: Link[];
+  distCache: Map<number, Map<number, number>>;
+}
+
+function createRoadGraphQueryCtx(graph: WorldGraph): RoadGraphQueryCtx {
+  return {
+    graph,
+    adj: buildIntactRoadAdjacency(graph),
+    intactRoadLinks: graph.links.filter((l) =>
+      Boolean(l && l.state === 'intact' && ROAD_LINK_CLASSES.has(l.cls) && l.path.length >= 2)
+    ),
+    distCache: new Map<number, Map<number, number>>(),
+  };
+}
+
+function getCachedRoadDists(ctx: RoadGraphQueryCtx, pid: number): Map<number, number> {
+  let cached = ctx.distCache.get(pid);
+  if (!cached) {
+    cached = computeRoadDistancesFromPlace(ctx.adj, pid);
+    ctx.distCache.set(pid, cached);
+  }
+  return cached;
+}
+
+interface SignRoadAnchor {
+  nearPlaceDists: Map<number, number> | null;
+  fromDists: Map<number, number> | null;
+  distFromStart: number;
+  toDists: Map<number, number> | null;
+  distToEnd: number;
+}
+
+function resolveSignRoadAnchor(ctx: RoadGraphQueryCtx, signTx: number, signTz: number): SignRoadAnchor {
+  let nearPlace: Place | null = null;
+  let nearPlaceDist = 3.0;
+  for (let i = 0; i < ctx.graph.places.length; i++) {
+    const p = ctx.graph.places[i];
+    if (!ctx.adj.has(p.id)) continue;
+    const d = Math.hypot(p.tx - signTx, p.tz - signTz);
+    if (d <= nearPlaceDist) {
+      nearPlaceDist = d;
+      nearPlace = p;
+    }
+  }
+  const roadHit = findNearestIntactRoadLink(ctx.intactRoadLinks, signTx, signTz, 7.5);
+  return {
+    nearPlaceDists: nearPlace ? getCachedRoadDists(ctx, nearPlace.id) : null,
+    fromDists: roadHit ? getCachedRoadDists(ctx, roadHit.link.from) : null,
+    distFromStart: roadHit ? roadHit.distFromStart : 0,
+    toDists: roadHit ? getCachedRoadDists(ctx, roadHit.link.to) : null,
+    distToEnd: roadHit ? roadHit.distToEnd : 0,
+  };
+}
+
+function getAnchoredSignToPlaceDistance(anchor: SignRoadAnchor, targetPlaceId: number): number {
+  let bestDist = Infinity;
+  if (anchor.nearPlaceDists) {
+    const d = anchor.nearPlaceDists.get(targetPlaceId);
+    if (d !== undefined) bestDist = Math.min(bestDist, d);
+  }
+  if (anchor.fromDists) {
+    const dFrom = anchor.fromDists.get(targetPlaceId);
+    if (dFrom !== undefined) bestDist = Math.min(bestDist, anchor.distFromStart + dFrom);
+  }
+  if (anchor.toDists) {
+    const dTo = anchor.toDists.get(targetPlaceId);
+    if (dTo !== undefined) bestDist = Math.min(bestDist, anchor.distToEnd + dTo);
+  }
+  return bestDist;
+}
+
+interface HazardAnchorSpec {
+  id: string;
+  kind: string;
+  tx: number;
+  tz: number;
+}
+
+function collectMapHazards(mapData: MapDataFields): HazardAnchorSpec[] {
+  const hazards: HazardAnchorSpec[] = [];
+  const geoVents = mapData.geoVents || [];
+  for (let i = 0; i < geoVents.length; i++) {
+    const gv = geoVents[i];
+    hazards.push({ id: String(gv.id ?? `geo_vent_${i}`), kind: 'heat', tx: gv.tx, tz: gv.tz });
+  }
+  const cryoLeaks = mapData.cryoLeaks || [];
+  for (let i = 0; i < cryoLeaks.length; i++) {
+    const cl = cryoLeaks[i];
+    hazards.push({
+      id: String(cl.id ?? `cryo_leak_${i}`),
+      kind: 'cryo',
+      tx: cl.pumpTx ?? cl.tx,
+      tz: cl.pumpTz ?? cl.tz,
+    });
+  }
+  const transformers = mapData.streetTransformers || [];
+  for (let i = 0; i < transformers.length; i++) {
+    const st = transformers[i];
+    hazards.push({ id: String(st.id ?? `transformer_${i}`), kind: 'emp', tx: st.tx, tz: st.tz });
+  }
+  const stealthParks = mapData.stealthParks || [];
+  for (let i = 0; i < stealthParks.length; i++) {
+    const sp = stealthParks[i];
+    hazards.push({ id: String(sp.id ?? `stealth_park_${i}`), kind: 'stealth', tx: sp.tx, tz: sp.tz });
+  }
+  const chokes = mapData.collapsibleChokes || [];
+  for (let i = 0; i < chokes.length; i++) {
+    const ch = chokes[i];
+    hazards.push({ id: String(ch.id ?? `choke_${i}`), kind: 'choke', tx: ch.tx, tz: ch.tz });
+  }
+  const sites = mapData.sceneSites || [];
+  for (let i = 0; i < sites.length; i++) {
+    const s = sites[i];
+    if (!s || !s.hazardKind) continue;
+    if (hazards.some((h) => h.kind === s.hazardKind && Math.hypot(h.tx - s.tx, h.tz - s.tz) <= 5.0)) continue;
+    hazards.push({ id: String(s.anchorId ?? s.id), kind: s.hazardKind, tx: s.tx, tz: s.tz });
+  }
+  return hazards;
+}
+
+/**
+ * Derive canonical worldGraph wayfinding sign data purely from `MapDataFields`
+ * (`worldGraph`, `props`, `sceneSites`, and hazard anchors) with zero engine/UI/AI imports.
+ */
+export function deriveWayfindingSigns(mapData: MapDataFields): WayfindingSignSpec[] {
+  const signs: WayfindingSignSpec[] = [];
+  const graph = mapData.worldGraph;
+  const tileSize = mapData.tileSize || 2;
+  const props = mapData.props || [];
+
+  if (graph && Array.isArray(graph.places) && Array.isArray(graph.links)) {
+    const queryCtx = createRoadGraphQueryCtx(graph);
+    const namedDestinations = graph.places.filter(
+      (p) =>
+        p &&
+        typeof p.name === 'string' &&
+        p.name.trim().length > 0 &&
+        (p.kind === 'district' || p.kind === 'base' || p.kind === 'portal' || p.kind === 'scene')
+    );
+
+    let destIdx = 0;
+    for (let i = 0; i < props.length; i++) {
+      const pr = props[i];
+      if (!pr || !DESTINATION_SIGN_PROPS.has(pr.type)) continue;
+      const stx = Math.round(pr.x / tileSize);
+      const stz = Math.round(pr.z / tileSize);
+
+      const nearSevered = graph.links.find(
+        (l) => l.state === 'severed' && l.path.length >= 2 && distanceToPath(stx, stz, l.path) <= 6.5
+      );
+      if (nearSevered) {
+        signs.push({
+          id: `sign_closed_${nearSevered.id}_${destIdx++}`,
+          kind: 'closed_road',
+          tx: stx,
+          tz: stz,
+          propType: pr.type,
+          closedLinkId: nearSevered.id,
+        });
+        continue;
+      }
+
+      const roadHit = findNearestIntactRoadLink(queryCtx.intactRoadLinks, stx, stz, 7.5);
+      if (!roadHit) continue;
+
+      const anchor = resolveSignRoadAnchor(queryCtx, stx, stz);
+      const reachable: Array<{ place: Place; dist: number }> = [];
+      for (let pi = 0; pi < namedDestinations.length; pi++) {
+        const destPlace = namedDestinations[pi];
+        const dist = getAnchoredSignToPlaceDistance(anchor, destPlace.id);
+        if (!Number.isFinite(dist) || dist < 4.0) continue;
+        reachable.push({ place: destPlace, dist });
+      }
+      reachable.sort((a, b) => a.dist - b.dist || a.place.id - b.place.id);
+      if (reachable.length > 0) {
+        const picked = reachable.slice(0, 2).map((r) => ({
+          placeName: r.place.name,
+          placeId: r.place.id,
+          distanceTiles: Math.round(r.dist),
+        }));
+        signs.push({
+          id: `sign_dest_${pr.id ?? destIdx}`,
+          kind: 'destination',
+          tx: stx,
+          tz: stz,
+          propType: pr.type,
+          destinations: picked,
+        });
+        destIdx++;
+      }
+    }
+
+    for (let i = 0; i < graph.links.length; i++) {
+      const l = graph.links[i];
+      if (l.state !== 'severed' || l.path.length < 2) continue;
+      if (signs.some((s) => s.kind === 'closed_road' && s.closedLinkId === l.id)) continue;
+      const mid = l.path[Math.floor(l.path.length / 2)];
+      signs.push({
+        id: `sign_closed_${l.id}`,
+        kind: 'closed_road',
+        tx: mid[0],
+        tz: mid[1],
+        closedLinkId: l.id,
+      });
+    }
+  }
+
+  const hazards = collectMapHazards(mapData);
+  const maxHazardSignDistSq = 8 * tileSize * (8 * tileSize);
+  for (let hi = 0; hi < hazards.length; hi++) {
+    const hz = hazards[hi];
+    const hwx = (hz.tx + 0.5) * tileSize;
+    const hwz = (hz.tz + 0.5) * tileSize;
+    const warningProp =
+      props.find((pr) => {
+        if (!pr || !HAZARD_PERIMETER_SIGN_PROPS.has(pr.type)) return false;
+        const dx = pr.x - hwx;
+        const dz = pr.z - hwz;
+        return dx * dx + dz * dz <= maxHazardSignDistSq;
+      }) ||
+      props.find((pr) => {
+        if (!pr || !CAUSEWAY_HOST_SIGN_PROPS.has(pr.type)) return false;
+        const dx = pr.x - hwx;
+        const dz = pr.z - hwz;
+        return dx * dx + dz * dz <= maxHazardSignDistSq;
+      });
+    if (warningProp) {
+      signs.push({
+        id: `sign_hazard_${hz.kind}_${hz.id}`,
+        kind: 'hazard',
+        tx: Math.round(warningProp.x / tileSize),
+        tz: Math.round(warningProp.z / tileSize),
+        propType: warningProp.type,
+        hazardKind: hz.kind,
+        hazardId: hz.id,
+      });
+    }
+  }
+
+  return signs;
+}
+
+/**
+ * Audit canonical worldGraph wayfinding sign truth:
+ * - 0 destination signs naming an unreachable or missing place
+ * - All destination sign distances match worldGraph path length within 1 tile
+ * - 100% of hazards have a perimeter warning sign
+ */
+export function auditSignTruth(
+  mapData: MapDataFields,
+  customSigns?: ReadonlyArray<WayfindingSignSpec>
+): SignTruthReport {
+  const graph = mapData.worldGraph;
+  const signs: ReadonlyArray<WayfindingSignSpec> =
+    customSigns ??
+    (mapData as MapDataFields & { wayfindingSigns?: WayfindingSignSpec[] }).wayfindingSigns ??
+    deriveWayfindingSigns(mapData);
+
+  const placeById = new Map<number, Place>();
+  const placeByName = new Map<string, Place>();
+  if (graph && Array.isArray(graph.places)) {
+    for (let i = 0; i < graph.places.length; i++) {
+      const p = graph.places[i];
+      if (!p) continue;
+      placeById.set(p.id, p);
+      if (typeof p.name === 'string' && p.name.trim()) {
+        placeByName.set(p.name.trim().toLowerCase(), p);
+      }
+    }
+  }
+
+  const queryCtx = graph ? createRoadGraphQueryCtx(graph) : null;
+  const violations: string[] = [];
+  let destinationSignsCount = 0;
+  let unreachableOrMissingDestinationCount = 0;
+  let distanceMismatchCount = 0;
+  let maxDistanceErrorTiles = 0;
+  let closedRoadSignsCount = 0;
+
+  for (let i = 0; i < signs.length; i++) {
+    const sign = signs[i];
+    if (!sign) continue;
+    if (sign.kind === 'closed_road') {
+      closedRoadSignsCount++;
+      continue;
+    }
+    if (sign.kind !== 'destination' && (!sign.destinations || sign.destinations.length === 0)) continue;
+
+    destinationSignsCount++;
+    const dests = sign.destinations || [];
+    const signAnchor = queryCtx ? resolveSignRoadAnchor(queryCtx, sign.tx, sign.tz) : null;
+    for (let di = 0; di < dests.length; di++) {
+      const d = dests[di];
+      const nameKey = typeof d.placeName === 'string' ? d.placeName.trim().toLowerCase() : '';
+      const placeByNameMatch = nameKey ? placeByName.get(nameKey) : undefined;
+      const placeByIdMatch = d.placeId !== undefined ? placeById.get(d.placeId) : undefined;
+      const target =
+        placeByNameMatch && (d.placeId === undefined || placeByNameMatch.id === d.placeId)
+          ? placeByNameMatch
+          : !nameKey
+            ? placeByIdMatch
+            : undefined;
+
+      if (!target || !signAnchor) {
+        unreachableOrMissingDestinationCount++;
+        violations.push(`sign ${sign.id}: missing place "${d.placeName}"`);
+        continue;
+      }
+
+      const expectedDist = getAnchoredSignToPlaceDistance(signAnchor, target.id);
+      if (!Number.isFinite(expectedDist)) {
+        unreachableOrMissingDestinationCount++;
+        violations.push(`sign ${sign.id}: unreachable place "${d.placeName}" (id=${target.id})`);
+        continue;
+      }
+
+      const err = Math.abs(d.distanceTiles - expectedDist);
+      if (err > maxDistanceErrorTiles) maxDistanceErrorTiles = Math.round(err * 1000) / 1000;
+      if (err > 1.0) {
+        distanceMismatchCount++;
+        violations.push(
+          `sign ${sign.id}: distance mismatch to "${d.placeName}" (signed=${d.distanceTiles}, graph=${expectedDist.toFixed(2)})`
+        );
+      }
+    }
+  }
+
+  const hazards = collectMapHazards(mapData);
+  const hazardSigns = signs.filter((s) => s.kind === 'hazard');
+  let hazardsWithWarningSignCount = 0;
+  for (let hi = 0; hi < hazards.length; hi++) {
+    const hz = hazards[hi];
+    const matched = hazardSigns.some(
+      (hs) =>
+        (hs.hazardId !== undefined && String(hs.hazardId) === hz.id && (!hs.hazardKind || hs.hazardKind === hz.kind)) ||
+        Math.hypot(hs.tx - hz.tx, hs.tz - hz.tz) <= 8.5
+    );
+    if (matched) {
+      hazardsWithWarningSignCount++;
+    } else {
+      violations.push(`hazard ${hz.kind}:${hz.id} at (${hz.tx},${hz.tz}) missing perimeter warning sign`);
+    }
+  }
+
+  const hazardsTotal = hazards.length;
+  const hazardsMissingWarningSignCount = hazardsTotal - hazardsWithWarningSignCount;
+  const hazardWarningCoverageRatio =
+    hazardsTotal > 0 ? Math.round((hazardsWithWarningSignCount / hazardsTotal) * 10000) / 10000 : 1;
+
+  const passed =
+    unreachableOrMissingDestinationCount === 0 && distanceMismatchCount === 0 && hazardsMissingWarningSignCount === 0;
+
+  return {
+    totalSigns: signs.length,
+    destinationSignsCount,
+    unreachableOrMissingDestinationCount,
+    distanceMismatchCount,
+    maxDistanceErrorTiles,
+    hazardsTotal,
+    hazardsWithWarningSignCount,
+    hazardsMissingWarningSignCount,
+    hazardWarningCoverageRatio,
+    closedRoadSignsCount,
+    violations,
+    passed,
+  };
+}
+
 /**
  * Compute a pure, deterministic audit report for any generated skirmish map.
  */
@@ -1594,6 +2147,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     }
   }
 
+  const signTruth = auditSignTruth(mapData);
+
   return {
     mapId: mapData.id,
     seed: mapData.seed,
@@ -1653,6 +2208,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     settlementCount,
     hasSettlementLoop,
     threePlusSettlementsNoLoop: settlementCount >= 3 && !hasSettlementLoop,
+    signTruth,
     generationMetrics,
   };
 }
