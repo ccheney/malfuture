@@ -86,6 +86,11 @@ export function pushAmbientEmitter(
   ambientEmitters.push(color ? { x, z, kind, intensity, color } : { x, z, kind, intensity });
 }
 
+/** Most catenary spans a map holds; the renderer sizes its catenary vertex budget from this. */
+export const CATENARY_LINK_CAP = 512;
+/** Most non-power (pipe) catenary spans a map holds, within `CATENARY_LINK_CAP`. */
+export const CATENARY_PIPE_CAP = 96;
+
 export function pushCatenaryLink(
   map: GameMapLike,
   p0: { x: number; y: number; z: number },
@@ -99,9 +104,9 @@ export function pushCatenaryLink(
     for (let i = 0; i < catenaryLinks.length; i++) {
       if (catenaryLinks[i].kind !== 'power') pipeCount++;
     }
-    if (pipeCount >= 96) return;
+    if (pipeCount >= CATENARY_PIPE_CAP) return;
   }
-  if (catenaryLinks.length >= 512) return;
+  if (catenaryLinks.length >= CATENARY_LINK_CAP) return;
   catenaryLinks.push({
     x0: p0.x,
     y0: p0.y,

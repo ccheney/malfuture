@@ -1874,7 +1874,7 @@ test('Power lines and pipelines route as worldGraph links with Places, raised ca
     'Hard-coded fixed power corridors must be removed from vignettes.ts (#45)'
   );
 
-  const { pushCatenaryLink } = await import('../src/game/map/vignettes.js');
+  const { pushCatenaryLink, CATENARY_LINK_CAP } = await import('../src/game/map/vignettes.js');
   const { getPlaceById, findPipelineCrossings, distanceToPath } = await import('../src/game/map/worldGraph.js');
   const { auditMap } = await import('../src/game/map/mapAudit.js');
 
@@ -1885,6 +1885,19 @@ test('Power lines and pipelines route as worldGraph links with Places, raised ca
     pushCatenaryLink(testMap, { x: i * 2, y: 8, z: 10 }, { x: i * 2 + 2, y: 8, z: 10 }, 0.8, 'power');
   }
   assert.equal(testMap.catenaryLinks.length, 128, 'Power catenaryLinks must not be truncated at 96 (#45)');
+  for (let i = 128; i < CATENARY_LINK_CAP + 8; i++) {
+    pushCatenaryLink(testMap, { x: i * 2, y: 8, z: 10 }, { x: i * 2 + 2, y: 8, z: 10 }, 0.8, 'power');
+  }
+  assert.equal(
+    testMap.catenaryLinks.length,
+    CATENARY_LINK_CAP,
+    'catenaryLinks stop at the cap the renderer budgets for'
+  );
+  const rendererSrc = fs.readFileSync(new URL('../src/engine/expansionRenderer.ts', import.meta.url), 'utf8');
+  assert.ok(
+    /CATENARY_VERT_BUDGET = CATENARY_LINK_CAP \* 4 \* 4/.test(rendererSrc) && !/>= 16200\) break/.test(rendererSrc),
+    'Catenary pass must size its own vertex budget from CATENARY_LINK_CAP'
+  );
 
   let totalPipeBridges = 0;
   for (const id of ['rustbasin', 'bridgehead', 'caldera', 'six_sector_ring', 'shattered_causeway']) {
