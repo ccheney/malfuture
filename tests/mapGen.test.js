@@ -1235,9 +1235,13 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
   assert.equal(procDry.bridges.length, 0, 'Dry procedural map must not spawn bridges over dry dirt');
 
   const assertBridgeSpansObstacle = (map) => {
-    const crossingKindByBridgeId = new Map();
+    const crossingKindsByBridgeId = new Map();
     for (const link of map.worldGraph?.links || []) {
-      for (const cr of link.crossings) if (cr.bridgeId) crossingKindByBridgeId.set(cr.bridgeId, cr.kind);
+      for (const cr of link.crossings) {
+        if (!cr.bridgeId) continue;
+        if (!crossingKindsByBridgeId.has(cr.bridgeId)) crossingKindsByBridgeId.set(cr.bridgeId, new Set());
+        crossingKindsByBridgeId.get(cr.bridgeId).add(cr.kind);
+      }
     }
     // Every bridge must have finite yaw, cross WATER/SEEP, and have walkable dry approaches
     for (const br of map.bridges) {
@@ -1247,9 +1251,10 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
         br.kind === 'bridge' || br.kind === 'causeway',
         `${map.id} ${br.id}: expected kind 'bridge' or 'causeway', got ${br.kind}`
       );
-      if (crossingKindByBridgeId.has(br.id)) {
-        assert.equal(br.kind, crossingKindByBridgeId.get(br.id), `${map.id} ${br.id}: kind must match its crossing`);
-      }
+      const kinds = crossingKindsByBridgeId.get(br.id);
+      assert.ok(kinds, `${map.id} ${br.id}: expected at least one worldGraph crossing to name this bridge`);
+      for (const kind of kinds)
+        assert.equal(br.kind, kind, `${map.id} ${br.id}: kind must match every crossing naming it`);
       const ax = br.ax ?? br.tx;
       const az = br.az ?? br.tz;
       const bx = br.bx ?? br.tx;

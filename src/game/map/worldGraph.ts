@@ -445,11 +445,57 @@ export function registerMaglevLinks(
   return added;
 }
 
-/** Attach `bridgeId` values from finalized `MapBridge` records to matching graph crossings. */
+/** A crossing names a bridge only if both of its ends lie within this many tiles of the bridge's ends. */
+export const BRIDGE_END_MATCH = 3;
+
+/** Largest distance between matching ends of a crossing and a bridge, trying both orientations. */
+export function crossingBridgeEndGap(cr: Pick<Crossing, 'a' | 'b'>, br: BridgeSummary): number {
+  const ax = br.ax ?? br.tx;
+  const az = br.az ?? br.tz;
+  const bx = br.bx ?? br.tx;
+  const bz = br.bz ?? br.tz;
+  const fwd = Math.max(Math.hypot(cr.a[0] - ax, cr.a[1] - az), Math.hypot(cr.b[0] - bx, cr.b[1] - bz));
+  const rev = Math.max(Math.hypot(cr.a[0] - bx, cr.a[1] - bz), Math.hypot(cr.b[0] - ax, cr.b[1] - az));
+  return fwd < rev ? fwd : rev;
+}
+
+/**
+ * Attach `bridgeId` values from finalized `MapBridge` records to graph crossings (#41).
+ *
+ * Each bridge, causeway or viaduct crossing names the single bridge whose two ends lie within
+ * `BRIDGE_END_MATCH` tiles of its own (the closest, ties on bridge order), or none. Several links may
+ * name one bridge; no crossing names another span's bridge. A bridge no crossing names (a span built
+ * from a hint after routing) gets a crossing on the road link passing nearest its midpoint.
+ */
 export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyArray<BridgeSummary>): void {
   if (!Array.isArray(bridges) || bridges.length === 0) return;
 
+  const named = new Uint8Array(bridges.length);
+  for (let li = 0; li < graph.links.length; li++) {
+    const link = graph.links[li];
+    for (let ci = 0; ci < link.crossings.length; ci++) {
+      const cr = link.crossings[ci];
+      if (cr.kind !== 'bridge' && cr.kind !== 'causeway' && cr.kind !== 'viaduct') continue;
+      let best = -1;
+      let bestGap = BRIDGE_END_MATCH;
+      for (let bi = 0; bi < bridges.length; bi++) {
+        const gap = crossingBridgeEndGap(cr, bridges[bi]);
+        if (gap < bestGap || (best < 0 && gap <= bestGap)) {
+          bestGap = gap;
+          best = bi;
+        }
+      }
+      if (best >= 0) {
+        cr.bridgeId = bridges[best].id;
+        named[best] = 1;
+      } else {
+        delete cr.bridgeId;
+      }
+    }
+  }
+
   for (let bi = 0; bi < bridges.length; bi++) {
+    if (named[bi]) continue;
     const br = bridges[bi];
     const ax = br.ax ?? br.tx;
     const az = br.az ?? br.tz;
@@ -457,43 +503,24 @@ export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyA
     const bz = br.bz ?? br.tz;
     const midX = (ax + bx) * 0.5;
     const midZ = (az + bz) * 0.5;
-
-    let matched = false;
+    let bestLink: Link | null = null;
+    let bestDist = 6.0;
     for (let li = 0; li < graph.links.length; li++) {
       const link = graph.links[li];
-      for (let ci = 0; ci < link.crossings.length; ci++) {
-        const cr = link.crossings[ci];
-        if (cr.kind !== 'bridge' && cr.kind !== 'causeway' && cr.kind !== 'viaduct') continue;
-        const cMidX = (cr.a[0] + cr.b[0]) * 0.5;
-        const cMidZ = (cr.a[1] + cr.b[1]) * 0.5;
-        if (Math.hypot(cMidX - midX, cMidZ - midZ) <= 10) {
-          cr.bridgeId = br.id;
-          matched = true;
-        }
+      if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
+      const d = distanceToPath(midX, midZ, link.path);
+      if (d < bestDist) {
+        bestDist = d;
+        bestLink = link;
       }
     }
-
-    if (!matched) {
-      // Explicit preset bridge not yet matched: attach to closest road link passing through midpoint
-      let bestLink: Link | null = null;
-      let bestDist = 6.0;
-      for (let li = 0; li < graph.links.length; li++) {
-        const link = graph.links[li];
-        if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
-        const d = distanceToPath(midX, midZ, link.path);
-        if (d < bestDist) {
-          bestDist = d;
-          bestLink = link;
-        }
-      }
-      if (bestLink) {
-        bestLink.crossings.push({
-          kind: 'bridge',
-          a: [Math.round(ax), Math.round(az)],
-          b: [Math.round(bx), Math.round(bz)],
-          bridgeId: br.id,
-        });
-      }
+    if (bestLink) {
+      bestLink.crossings.push({
+        kind: 'bridge',
+        a: [Math.round(ax), Math.round(az)],
+        b: [Math.round(bx), Math.round(bz)],
+        bridgeId: br.id,
+      });
     }
   }
 }
