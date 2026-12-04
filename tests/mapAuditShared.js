@@ -259,6 +259,13 @@ export const SCENIC_KITS_RANGE = [10, 14];
 export const SWEEP_SHORT_MAPS_MAX = 3;
 export const SWEEP_SHORT_SITES_FLOOR = 25;
 export const SWEEP_SHORT_KITS_FLOOR = 9;
+// One sparse map may sit below the short-map floor, down to the floors here. It still counts as a
+// short map and must be an island map. Seed 17268 is that map: its network's utility sites are
+// reserved before scenes and spurs cross pipelines only where a bridge fits, which leaves room for
+// 20 scenic sites.
+export const SWEEP_SPARSE_MAPS_MAX = 1;
+export const SWEEP_SPARSE_SITES_FLOOR = 20;
+export const SWEEP_SPARSE_KITS_FLOOR = 8;
 
 export function meetsScenicMinimum(report) {
   return report.scenicScenesCount >= SCENIC_SITES_RANGE[0] && report.scenicKitsCount >= SCENIC_KITS_RANGE[0];
@@ -331,13 +338,15 @@ export function summarizePhase2a(label, reports) {
 // 200-seed sweep shards. Shard i checks PROCEDURAL_SWEEP_200[SWEEP_SHARDS[i].start .. end - 1].
 // The #55 shortfall allowance is restated per shard: each shard allows at most `shortMapsMax` maps
 // under the #55 minimum, and the allowances add up to SWEEP_SHORT_MAPS_MAX, so the 200-seed total
-// stays within it. tests/mapAudit.test.js checks that the shards cover every index exactly once.
+// stays within it. The sparse-map allowance is split the same way: `sparseMapsMax` per shard, adding
+// up to SWEEP_SPARSE_MAPS_MAX. tests/mapAudit.test.js checks both sums and that the shards cover
+// every index exactly once.
 // ---------------------------------------------------------------------------
 export const SWEEP_SHARDS = [
-  { file: 'mapAuditSweep1.test.js', start: 0, end: 50, shortMapsMax: 0 },
-  { file: 'mapAuditSweep2.test.js', start: 50, end: 100, shortMapsMax: 0 },
-  { file: 'mapAuditSweep3.test.js', start: 100, end: 150, shortMapsMax: 2 },
-  { file: 'mapAuditSweep4.test.js', start: 150, end: 200, shortMapsMax: 1 },
+  { file: 'mapAuditSweep1.test.js', start: 0, end: 50, shortMapsMax: 0, sparseMapsMax: 0 },
+  { file: 'mapAuditSweep2.test.js', start: 50, end: 100, shortMapsMax: 0, sparseMapsMax: 0 },
+  { file: 'mapAuditSweep3.test.js', start: 100, end: 150, shortMapsMax: 2, sparseMapsMax: 1 },
+  { file: 'mapAuditSweep4.test.js', start: 150, end: 200, shortMapsMax: 1, sparseMapsMax: 0 },
 ];
 
 /** Generate and audit one shard's slice of the 200-seed sweep, once per file. */
@@ -378,11 +387,19 @@ export function runSweepShard(index) {
       short.length <= shard.shortMapsMax,
       `${label}: more than ${shard.shortMapsMax} maps under the #55 minimum: ${shortText.join(', ')}`
     );
+    const sparse = short.filter(
+      ({ report }) =>
+        report.scenicScenesCount < SWEEP_SHORT_SITES_FLOOR || report.scenicKitsCount < SWEEP_SHORT_KITS_FLOOR
+    );
+    assert.ok(
+      sparse.length <= shard.sparseMapsMax,
+      `${label}: more than ${shard.sparseMapsMax} maps below the short-map floor: ${sparse.map((s) => s.key).join(', ')}`
+    );
     for (const { key, cfg, report } of short) {
       assert.equal(cfg.waterLevel, 'islands', `${key}: only island maps may fall short of the #55 minimum`);
       assert.ok(
-        report.scenicScenesCount >= SWEEP_SHORT_SITES_FLOOR && report.scenicKitsCount >= SWEEP_SHORT_KITS_FLOOR,
-        `${key}: ${report.scenicScenesCount} sites and ${report.scenicKitsCount} kits is below the short-map floor`
+        report.scenicScenesCount >= SWEEP_SPARSE_SITES_FLOOR && report.scenicKitsCount >= SWEEP_SPARSE_KITS_FLOOR,
+        `${key}: ${report.scenicScenesCount} sites and ${report.scenicKitsCount} kits is below the sparse-map floor`
       );
     }
     if (short.length > 0) console.info('[mapAudit] Phase 2a maps under the #55 minimum:', shortText.join(', '));

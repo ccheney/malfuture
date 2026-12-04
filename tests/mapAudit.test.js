@@ -13,6 +13,7 @@ import {
   PROCEDURAL_SWEEP_200,
   SWEEP_SHARDS,
   SWEEP_SHORT_MAPS_MAX,
+  SWEEP_SPARSE_MAPS_MAX,
   assertPhase1Rows,
   assertPhase2aRows,
   mapDataOnly,
@@ -202,6 +203,11 @@ test('Map audit sweep shards: the 200 configs are covered exactly once by the sh
     SWEEP_SHARDS.reduce((acc, s) => acc + s.shortMapsMax, 0),
     SWEEP_SHORT_MAPS_MAX,
     'the per-shard #55 shortfall allowances must add up to the 200-seed allowance'
+  );
+  assert.equal(
+    SWEEP_SHARDS.reduce((acc, s) => acc + s.sparseMapsMax, 0),
+    SWEEP_SPARSE_MAPS_MAX,
+    'the per-shard sparse-map allowances must add up to the 200-seed allowance'
   );
   const files = fs
     .readdirSync(path.resolve(process.cwd(), 'tests'))
