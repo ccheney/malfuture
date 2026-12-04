@@ -4,10 +4,6 @@
  */
 
 import type { MapTheme, NaturalSetId, ZoneId } from '../types.js';
-import type { SceneKit } from './sceneKits/types.js';
-import { TIER1_VIGNETTE_KITS } from './sceneKits/tier1Vignettes.js';
-
-const TIER1_KIT_IDS = new Set<string>(TIER1_VIGNETTE_KITS.map((k) => k.id));
 
 export type { MapTheme };
 
@@ -961,62 +957,6 @@ export function resolveMapTheme(mapId: string, archetypeTheme = 'wasteland'): Ma
   return ARCHETYPE_THEMES.wasteland;
 }
 
-export const STRUCTURAL_ANCHOR_KIT_IDS: ReadonlySet<string> = new Set([
-  'highway_toll_checkpoint',
-  'sector_edge_blast_portal',
-  'tunnel_portal_deck',
-  'severed_overpass',
-  'highway_interchange',
-  'monorail_transfer_overpass',
-]);
-
-/**
- * Filter a SceneKit registry down to rule-objective host kits, geometry-bound infrastructure anchors,
- * and the active MapTheme's 10-14 scenic kits, prioritizing the theme's `hero` kit.
- */
-export function selectThemeSceneKits(allKits: readonly SceneKit[], theme?: MapTheme | null): SceneKit[] {
-  if (!theme || !Array.isArray(theme.kits) || theme.kits.length === 0) {
-    return [...allKits];
-  }
-  const allowedScenic = new Set<string>(theme.kits);
-  if (theme.hero) allowedScenic.add(theme.hero);
-
-  const ruleKits: SceneKit[] = [];
-  const heroKits: SceneKit[] = [];
-  const otherScenic: SceneKit[] = [];
-
-  for (let i = 0; i < allKits.length; i++) {
-    const kit = allKits[i];
-    if (kit.rule) {
-      ruleKits.push(kit);
-      continue;
-    }
-    const isStructuralAnchor =
-      Boolean(kit.anchorBind) &&
-      (kit.anchorBind === 'tunnel' || kit.anchorBind === 'severedLink' || kit.anchorBind === 'highwayJunction');
-    if (!isStructuralAnchor && !allowedScenic.has(kit.id)) continue;
-    // Keep hero & Tier-1 vignette caps strictly intact; expand Tier-2/3 caps so 10-14 kits reliably yield 40-60 scenes
-    const isTier1 = TIER1_KIT_IDS.has(kit.id);
-    const adjusted =
-      isTier1 || kit.id === theme.hero || kit.anchorBind || kit.tier === 'hero'
-        ? kit
-        : kit.tier === 'major' || kit.tier === 'minor'
-          ? {
-              ...kit,
-              maxCount: Math.max(kit.maxCount ?? 2, kit.tier === 'minor' ? 8 : 7),
-              site: { ...kit.site, spacing: Math.min(kit.site.spacing, 18) },
-            }
-          : kit;
-    if (kit.id === theme.hero) {
-      heroKits.push(adjusted);
-    } else {
-      otherScenic.push(adjusted);
-    }
-  }
-
-  return [...ruleKits, ...heroKits, ...otherScenic];
-}
-
 /**
  * Resolve a deterministic district/region colorStyle from `theme.districtStyles`, ensuring distinct
  * districts or opposite map quadrants select different palette indices.
@@ -1050,15 +990,6 @@ export function getThemeNaturalSet(theme?: MapTheme | null): NaturalSetSpec {
     return NATURAL_SETS[theme.naturalSet];
   }
   return NATURAL_SETS.urban_scrub;
-}
-
-/**
- * Collect the complete set of prop types permitted on a map by its MapTheme (excluding legacy/urban district sets).
- */
-export function getThemeAllowedKitIds(theme: MapTheme): ReadonlySet<string> {
-  const s = new Set<string>([...theme.kits, 'tunnel_portal_deck', 'severed_overpass', 'highway_interchange']);
-  if (theme.hero) s.add(theme.hero);
-  return s;
 }
 
 export function getThemeZoneWeight(theme: MapTheme | undefined, zone: ZoneId): number {

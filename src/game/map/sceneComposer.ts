@@ -2398,7 +2398,9 @@ export function planSceneSites(
   const ctx = buildPlanContext(map, map.fields);
   const sites: PlannedSite[] = [];
   const rng = createStageRng(map.seed, 'scene_select');
-  const selection = selectSceneKits(kits, map.theme, rng, (k) => hasAnchorFor(map, k));
+  // The theme filters the registry; a kit list the caller passes in is used as given.
+  const theme = kits === DEFAULT_SCENE_KITS ? map.mapTheme : null;
+  const selection = selectSceneKits(kits, theme, rng, (k) => hasAnchorFor(map, k));
   const siteTarget = options.siteTarget ?? selection.siteTarget;
   const selected: string[] = [];
 
