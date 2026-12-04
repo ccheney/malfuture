@@ -1027,3 +1027,57 @@ test(
     assert.equal(mirror.summary.passed, true, `Mirror balance failed: ${(mirror.summary.failures || []).join('; ')}`);
   }
 );
+
+// #62: an explored crossing never seen in sight reads as generated (intact, full HP), and the squad
+// commander takes a link as cut only from a crossing the team knows is down, never from live link state.
+test('Phase 2b (#62): AI reads crossing state only from what it has seen', () => {
+  const sim = new Simulation({ mapId: 'orbital_graveyard', difficulty: 'hard', seed: 101, enableAI: false });
+  const perc = new AIPerception(sim, 1, AI_DIFFICULTIES.hard);
+  const cmd = new AISquadCommander(sim, 1, AI_DIFFICULTIES.hard);
+  const br = sim.worldMechanics.bridges.find((b) =>
+    sim.map.worldGraph.links.some(
+      (l) => ['highway', 'arterial', 'track'].includes(l.cls) && l.crossings.some((cr) => cr.bridgeId === b.id)
+    )
+  );
+  assert.ok(br, 'expected a bridge named by a road link');
+  assert.equal(sim.worldMechanics.destroyBridge(br.id), true);
+
+  // Explored, never seen in sight: generation-time state, not the live destroyed span.
+  const fog = sim.updateTeamFog(1);
+  assert.equal(fog.isWorldVisible(br.x, br.z), false, 'the bridge starts out of team 1 sight');
+  const size = Math.round(Math.sqrt(fog.grid.length));
+  fog.grid[Math.floor(br.z / TILE_SIZE) * size + Math.floor(br.x / TILE_SIZE)] = 1;
+  let snap = perc.update(1.0);
+  let known = snap.knownBridges.find((b) => b.id === br.id);
+  assert.ok(known, 'explored bridge is listed');
+  assert.equal(known.state, 'intact', 'unseen bridge reads intact');
+  assert.equal(known.hp, known.maxHp, 'unseen bridge reads full HP');
+  assert.equal(known.holoTeam, -1);
+
+  // Seen: the real state.
+  sim.spawnUnit(1, 'scout', br.x + 1, br.z);
+  snap = perc.update(1.0);
+  known = snap.knownBridges.find((b) => b.id === br.id);
+  assert.equal(known.state, 'destroyed', 'seen bridge reads destroyed');
+
+  // The route check reads the link as cut only through a known destroyed crossing.
+  const link = sim.map.worldGraph.links.find(
+    (l) => ['highway', 'arterial', 'track'].includes(l.cls) && l.crossings.some((cr) => cr.bridgeId === br.id)
+  );
+  assert.equal(link.state, 'severed', 'the live link is severed');
+  const graph = sim.map.worldGraph;
+  sim.map.worldGraph = { ...graph, links: [link] };
+  const leak = { id: 'leak_test', x: br.x, z: br.z, radius: 6.5 };
+  const far = { x: -1e4, z: -1e4 };
+  assert.equal(
+    cmd._doesCryoLeakAffectRoute(leak, far, [], [], { knownBridges: [] }),
+    true,
+    'a link not known to be cut still counts, whatever its live state'
+  );
+  assert.equal(
+    cmd._doesCryoLeakAffectRoute(leak, far, [], [], { knownBridges: [{ ...known }] }),
+    false,
+    'a link whose crossing the team knows is destroyed does not count'
+  );
+  sim.map.worldGraph = graph;
+});
