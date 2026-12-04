@@ -4,7 +4,15 @@
  */
 
 import type { MapDataFields, MapGenerationMetrics } from './constants.js';
-import { distanceToPath, getPlaceById, hasAlternateRoadRoute, isBridgePropOnValidGraphSite } from './worldGraph.js';
+import {
+  countPavedConnectedBases,
+  distanceToPath,
+  findHighwayJunctions,
+  findPipelineCrossings,
+  getPlaceById,
+  hasAlternateRoadRoute,
+  isBridgePropOnValidGraphSite,
+} from './worldGraph.js';
 
 const AUDIT_BIOME = {
   DIRT: 0,
@@ -61,6 +69,8 @@ export interface MapAuditReport {
   districtCount: number;
   walkableConnectedSpawns: number;
   walkableConnectedDistricts: number;
+  worldGraphPavedConnectedSpawns: number;
+  allSpawnsConnectedByPavedLinks: boolean;
   roadJoinedBases: number;
   roadJoinedDistricts: number;
   allBasesAndDistrictsJoinedByRoad: boolean;
@@ -440,37 +450,46 @@ function countRoadEndsNotAtPlace(mapData: MapDataFields): number {
 
   const isNearPlace = (tx: number, tz: number): boolean => {
     for (let i = 0; i < spawns.length; i++) {
-      if (Math.hypot(tx - spawns[i].tx, tz - spawns[i].tz) <= 16) return true;
+      const dx = tx - spawns[i].tx;
+      const dz = tz - spawns[i].tz;
+      if (dx * dx + dz * dz <= 256) return true;
     }
     for (let i = 0; i < districts.length; i++) {
-      if (Math.hypot(tx - districts[i].cx, tz - districts[i].cz) <= districts[i].radius + 5) return true;
+      const dx = tx - districts[i].cx;
+      const dz = tz - districts[i].cz;
+      const r = districts[i].radius + 5;
+      if (dx * dx + dz * dz <= r * r) return true;
     }
     for (let i = 0; i < salvageNodes.length; i++) {
-      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) <= 7) return true;
+      const dx = tx - salvageNodes[i].tx;
+      const dz = tz - salvageNodes[i].tz;
+      if (dx * dx + dz * dz <= 49) return true;
     }
     for (let i = 0; i < edgePortals.length; i++) {
-      if (Math.hypot(tx - edgePortals[i].tx, tz - edgePortals[i].tz) <= 8) return true;
+      const dx = tx - edgePortals[i].tx;
+      const dz = tz - edgePortals[i].tz;
+      if (dx * dx + dz * dz <= 64) return true;
     }
     for (let i = 0; i < tunnels.length; i++) {
       const tun = tunnels[i];
       if (
-        Math.hypot(tx - tun.ax, tz - tun.az) <= 8 ||
-        Math.hypot(tx - tun.bx, tz - tun.bz) <= 8 ||
-        Math.hypot(tx - tun.cx, tz - tun.cz) <= 8
+        (tx - tun.ax) * (tx - tun.ax) + (tz - tun.az) * (tz - tun.az) <= 64 ||
+        (tx - tun.bx) * (tx - tun.bx) + (tz - tun.bz) * (tz - tun.bz) <= 64 ||
+        (tx - tun.cx) * (tx - tun.cx) + (tz - tun.cz) * (tz - tun.cz) <= 64
       ) {
         return true;
       }
     }
     for (let i = 0; i < bridges.length; i++) {
       const br = bridges[i];
-      if (Math.hypot(tx - br.tx, tz - br.tz) <= 8) return true;
-      if (br.ax !== undefined && br.az !== undefined && Math.hypot(tx - br.ax, tz - br.az) <= 8) return true;
-      if (br.bx !== undefined && br.bz !== undefined && Math.hypot(tx - br.bx, tz - br.bz) <= 8) return true;
+      if ((tx - br.tx) * (tx - br.tx) + (tz - br.tz) * (tz - br.tz) <= 64) return true;
+      if (br.ax !== undefined && br.az !== undefined && (tx - br.ax) ** 2 + (tz - br.az) ** 2 <= 64) return true;
+      if (br.bx !== undefined && br.bz !== undefined && (tx - br.bx) ** 2 + (tz - br.bz) ** 2 <= 64) return true;
     }
     const wgPlaces = mapData.worldGraph?.places || [];
     for (let i = 0; i < wgPlaces.length; i++) {
       const pl = wgPlaces[i];
-      if (pl.kind === 'scene' && Math.hypot(tx - pl.tx, tz - pl.tz) <= 10) return true;
+      if (pl.kind === 'scene' && (tx - pl.tx) ** 2 + (tz - pl.tz) ** 2 <= 100) return true;
     }
     return false;
   };
@@ -711,7 +730,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     let inDistrict = false;
     for (let di = 0; di < districts.length; di++) {
       const d = districts[di];
-      if (Math.hypot(tx - d.cx, tz - d.cz) <= d.radius + 2) {
+      const r = d.radius + 2;
+      if ((tx - d.cx) * (tx - d.cx) + (tz - d.cz) * (tz - d.cz) <= r * r) {
         inDistrict = true;
         break;
       }
@@ -719,33 +739,42 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     indexedProps[i] = { type: p.type, tx, tz, x: p.x, z: p.z, inDistrict };
   }
 
+  const vignetteR2 = 10 * tileSize * (10 * tileSize);
   const isInsideAnyScene = (ip: IndexedProp): boolean => {
     for (let i = 0; i < vignettes.length; i++) {
       const v = vignettes[i];
-      if (Math.hypot(ip.x - v.cx, ip.z - v.cz) <= 10 * tileSize) return true;
+      if ((ip.x - v.cx) * (ip.x - v.cx) + (ip.z - v.cz) * (ip.z - v.cz) <= vignetteR2) return true;
     }
     for (let i = 0; i < bridges.length; i++) {
       const br = bridges[i];
-      if (Math.hypot(ip.tx - br.tx, ip.tz - br.tz) <= 8) return true;
-      if (br.ax !== undefined && br.az !== undefined && Math.hypot(ip.tx - br.ax, ip.tz - br.az) <= 7) return true;
-      if (br.bx !== undefined && br.bz !== undefined && Math.hypot(ip.tx - br.bx, ip.tz - br.bz) <= 7) return true;
+      if ((ip.tx - br.tx) * (ip.tx - br.tx) + (ip.tz - br.tz) * (ip.tz - br.tz) <= 64) return true;
+      if (br.ax !== undefined && br.az !== undefined && (ip.tx - br.ax) ** 2 + (ip.tz - br.az) ** 2 <= 49) return true;
+      if (br.bx !== undefined && br.bz !== undefined && (ip.tx - br.bx) ** 2 + (ip.tz - br.bz) ** 2 <= 49) return true;
     }
     for (let i = 0; i < tunnels.length; i++) {
       const tun = tunnels[i];
       if (
-        Math.hypot(ip.tx - tun.cx, ip.tz - tun.cz) <= 8 ||
-        Math.hypot(ip.tx - tun.ax, ip.tz - tun.az) <= 7 ||
-        Math.hypot(ip.tx - tun.bx, ip.tz - tun.bz) <= 7
+        (ip.tx - tun.cx) ** 2 + (ip.tz - tun.cz) ** 2 <= 64 ||
+        (ip.tx - tun.ax) ** 2 + (ip.tz - tun.az) ** 2 <= 49 ||
+        (ip.tx - tun.bx) ** 2 + (ip.tz - tun.bz) ** 2 <= 49
       ) {
         return true;
       }
     }
     for (let i = 0; i < edgePortals.length; i++) {
       const ep = edgePortals[i];
-      if (Math.hypot(ip.tx - ep.tx, ip.tz - ep.tz) <= 8) return true;
+      if ((ip.tx - ep.tx) ** 2 + (ip.tz - ep.tz) ** 2 <= 64) return true;
     }
     return false;
   };
+
+  const cachedJunctions = mapData.worldGraph ? findHighwayJunctions(mapData.worldGraph) : [];
+  const cachedPipeCrossings = mapData.worldGraph ? findPipelineCrossings(mapData.worldGraph, biomes, size) : [];
+  const cachedSiteData = { junctions: cachedJunctions, pipeCrossings: cachedPipeCrossings };
+  const powerLinks = (mapData.worldGraph?.links || []).filter((l) => l.cls === 'power');
+  const maxDistWorld = 6.0 * tileSize;
+  const maxDistWorldSq = maxDistWorld * maxDistWorld;
+  const nearVigDistSq = 6.5 * tileSize * (6.5 * tileSize);
 
   for (let i = 0; i < indexedProps.length; i++) {
     const ip = indexedProps[i];
@@ -753,7 +782,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     if (BRIDGE_SHAPED_PROPS.has(ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge')) {
       const bType = ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge';
       bridgePropsByType[bType]++;
-      if (!isBridgePropOnValidGraphSite(mapData.worldGraph, biomes, size, bType, ip.tx, ip.tz)) {
+      if (!isBridgePropOnValidGraphSite(mapData.worldGraph, biomes, size, bType, ip.tx, ip.tz, cachedSiteData)) {
         standaloneBridgePropsCount++;
         bridgePropsNotOnLink++;
       }
@@ -763,11 +792,9 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     }
 
     if (ip.type === 'utilityPowerPylon') {
-      const powerLinks = mapData.worldGraph?.links || [];
       let onPowerLink = false;
       for (let li = 0; li < powerLinks.length; li++) {
-        const l = powerLinks[li];
-        if (l.cls === 'power' && distanceToPath(ip.tx, ip.tz, l.path) <= 5.5) {
+        if (distanceToPath(ip.tx, ip.tz, powerLinks[li].path) <= 5.5) {
           onPowerLink = true;
           break;
         }
@@ -783,17 +810,22 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
         let siblingOutpostCount = 0;
         let hasPadProp = false;
         let otherBuiltCount = 0;
-        const maxDistWorld = 6.0 * tileSize;
         for (let j = 0; j < indexedProps.length; j++) {
           if (i === j) continue;
           const other = indexedProps[j];
-          if (Math.hypot(other.x - ip.x, other.z - ip.z) > maxDistWorld) continue;
+          const dx = other.x - ip.x;
+          if (dx > maxDistWorld || dx < -maxDistWorld) continue;
+          const dz = other.z - ip.z;
+          if (dz > maxDistWorld || dz < -maxDistWorld) continue;
+          if (dx * dx + dz * dz > maxDistWorldSq) continue;
           if (FRONTIER_OUTPOST_PROPS.has(other.type)) siblingOutpostCount++;
           if (OUTPOST_PAD_PROPS.has(other.type)) hasPadProp = true;
           if (!NATURE_AND_AMBIENT_PROPS.has(other.type)) otherBuiltCount++;
         }
         const hasConcretePad = hasBiomeInRadius(biomes, size, ip.tx, ip.tz, 4, AUDIT_BIOME.CONCRETE);
-        const nearVignette = vignettes.some((v) => Math.hypot(ip.x - v.cx, ip.z - v.cz) <= 6.5 * tileSize);
+        const nearVignette = vignettes.some(
+          (v) => (ip.x - v.cx) * (ip.x - v.cx) + (ip.z - v.cz) * (ip.z - v.cz) <= nearVigDistSq
+        );
         const isClusteredAroundPad = siblingOutpostCount >= 1 && (hasPadProp || hasConcretePad);
         const isInMultiPropScene = nearVignette && otherBuiltCount >= 1;
         if (!isClusteredAroundPad && !isInMultiPropScene) {
@@ -856,6 +888,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     }
   }
 
+  const { connectedBases: worldGraphPavedConnectedSpawns, totalBases } = countPavedConnectedBases(mapData.worldGraph);
+  const allSpawnsConnectedByPavedLinks =
+    totalBases === spawns.length && worldGraphPavedConnectedSpawns === spawns.length;
+
   return {
     mapId: mapData.id,
     seed: mapData.seed,
@@ -865,6 +901,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     districtCount: districts.length,
     walkableConnectedSpawns: connectedSpawns,
     walkableConnectedDistricts: connectedDistricts,
+    worldGraphPavedConnectedSpawns,
+    allSpawnsConnectedByPavedLinks,
     roadJoinedBases,
     roadJoinedDistricts,
     allBasesAndDistrictsJoinedByRoad: roadJoinedBases === spawns.length && roadJoinedDistricts === districts.length,

@@ -465,10 +465,13 @@ export function findHighwayJunctions(
   if (hwLinks.length < 2) return [];
 
   const isNearHub = (tx: number, tz: number): boolean => {
+    const minHubDistSq = minHubDist * minHubDist;
     for (let i = 0; i < graph.places.length; i++) {
       const pl = graph.places[i];
       if (pl.kind !== 'base' && pl.kind !== 'district' && pl.kind !== 'portal') continue;
-      if (Math.hypot(pl.tx - tx, pl.tz - tz) < minHubDist) return true;
+      const dx = pl.tx - tx;
+      const dz = pl.tz - tz;
+      if (dx * dx + dz * dz < minHubDistSq) return true;
     }
     return false;
   };
@@ -504,17 +507,52 @@ export function findHighwayJunctions(
     }
   }
 
+  // Precompute link bounding boxes for fast pairwise pruning
+  const linkBoxes = hwLinks.map((l) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let k = 0; k < l.path.length; k++) {
+      const [x, z] = l.path[k];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    return { minX, maxX, minZ, maxZ };
+  });
+
   // 2. Geometric interior crossings between distinct highway links
   for (let i = 0; i < hwLinks.length; i++) {
     const a = hwLinks[i];
+    const boxA = linkBoxes[i];
     for (let j = i + 1; j < hwLinks.length; j++) {
+      const boxB = linkBoxes[j];
+      if (boxA.maxX < boxB.minX || boxB.maxX < boxA.minX || boxA.maxZ < boxB.minZ || boxB.maxZ < boxA.minZ) {
+        continue;
+      }
       const b = hwLinks[j];
       for (let sa = 0; sa < a.path.length - 1; sa++) {
         const [ax, az] = a.path[sa];
         const [bx, bz] = a.path[sa + 1];
+        const aMinX = ax < bx ? ax : bx;
+        const aMaxX = ax > bx ? ax : bx;
+        const aMinZ = az < bz ? az : bz;
+        const aMaxZ = az > bz ? az : bz;
+        if (aMaxX < boxB.minX || boxB.maxX < aMinX || aMaxZ < boxB.minZ || boxB.maxZ < aMinZ) {
+          continue;
+        }
         for (let sb = 0; sb < b.path.length - 1; sb++) {
           const [cx, cz] = b.path[sb];
           const [dx, dz] = b.path[sb + 1];
+          const bMinX = cx < dx ? cx : dx;
+          const bMaxX = cx > dx ? cx : dx;
+          const bMinZ = cz < dz ? cz : dz;
+          const bMaxZ = cz > dz ? cz : dz;
+          if (aMaxX < bMinX || bMaxX < aMinX || aMaxZ < bMinZ || bMaxZ < aMinZ) {
+            continue;
+          }
           const hit = segmentIntersect2D(ax, az, bx, bz, cx, cz, dx, dz, 0.45);
           if (!hit) continue;
           const jx = Math.round(hit[0]);
@@ -534,9 +572,19 @@ export function findHighwayJunctions(
 
   raw.sort((a, b) => a.sortKey - b.sortKey || a.linkIds[0] - b.linkIds[0] || a.linkIds[1] - b.linkIds[1]);
   const out: HighwayJunction[] = [];
+  const minSpacingSq = minSpacing * minSpacing;
   for (let i = 0; i < raw.length; i++) {
     const c = raw[i];
-    if (out.some((e) => Math.hypot(e.tx - c.tx, e.tz - c.tz) < minSpacing)) continue;
+    let tooClose = false;
+    for (let oi = 0; oi < out.length; oi++) {
+      const dx = out[oi].tx - c.tx;
+      const dz = out[oi].tz - c.tz;
+      if (dx * dx + dz * dz < minSpacingSq) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (tooClose) continue;
     out.push({ tx: c.tx, tz: c.tz, yaw: c.yaw, linkIds: c.linkIds });
   }
   return out;
@@ -613,6 +661,20 @@ export function findPipelineCrossings(
   const pipeLinks = graph.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
   if (pipeLinks.length === 0) return [];
   const roadLinks = graph.links.filter((l) => (l.cls === 'highway' || l.cls === 'arterial') && l.path.length >= 2);
+  const roadBoxes = roadLinks.map((rl) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let k = 0; k < rl.path.length; k++) {
+      const [x, z] = rl.path[k];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    return { minX: minX - 1.5, maxX: maxX + 1.5, minZ: minZ - 1.5, maxZ: maxZ + 1.5 };
+  });
 
   const raw: PipelineCrossing[] = [];
   for (let li = 0; li < pipeLinks.length; li++) {
@@ -662,6 +724,8 @@ export function findPipelineCrossings(
           crossKind = 'road';
         } else {
           for (let ri = 0; ri < roadLinks.length; ri++) {
+            const box = roadBoxes[ri];
+            if (px < box.minX || px > box.maxX || pz < box.minZ || pz > box.maxZ) continue;
             if (distanceToPath(px, pz, roadLinks[ri].path) <= 1.25) {
               crossKind = 'road';
               break;
@@ -690,12 +754,93 @@ export function findPipelineCrossings(
 
   raw.sort((a, b) => a.tz * 1024 + a.tx - (b.tz * 1024 + b.tx) || a.linkId - b.linkId);
   const out: PipelineCrossing[] = [];
+  const minSpacingSq = minSpacing * minSpacing;
   for (let i = 0; i < raw.length; i++) {
     const c = raw[i];
-    if (out.some((e) => Math.hypot(e.tx - c.tx, e.tz - c.tz) < minSpacing)) continue;
+    let tooClose = false;
+    for (let oi = 0; oi < out.length; oi++) {
+      const dx = out[oi].tx - c.tx;
+      const dz = out[oi].tz - c.tz;
+      if (dx * dx + dz * dz < minSpacingSq) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (tooClose) continue;
     out.push(c);
   }
   return out;
+}
+
+/**
+ * Count how many `'base'` places in `graph` are mutually reachable from the first base
+ * via intact paved links (`'highway'` or `'arterial'`).
+ */
+export function countPavedConnectedBases(graph: WorldGraph | undefined): {
+  totalBases: number;
+  connectedBases: number;
+} {
+  if (!graph || !Array.isArray(graph.places) || !Array.isArray(graph.links)) {
+    return { totalBases: 0, connectedBases: 0 };
+  }
+  const baseIds: number[] = [];
+  for (let i = 0; i < graph.places.length; i++) {
+    if (graph.places[i].kind === 'base') baseIds.push(graph.places[i].id);
+  }
+  if (baseIds.length <= 1) {
+    return { totalBases: baseIds.length, connectedBases: baseIds.length };
+  }
+
+  const adj = new Map<number, number[]>();
+  for (let i = 0; i < graph.links.length; i++) {
+    const l = graph.links[i];
+    if (l.state !== 'intact') continue;
+    if (l.cls !== 'highway' && l.cls !== 'arterial') continue;
+    let fromList = adj.get(l.from);
+    if (!fromList) {
+      fromList = [];
+      adj.set(l.from, fromList);
+    }
+    fromList.push(l.to);
+    if (l.to !== l.from) {
+      let toList = adj.get(l.to);
+      if (!toList) {
+        toList = [];
+        adj.set(l.to, toList);
+      }
+      toList.push(l.from);
+    }
+  }
+
+  const seen = new Set<number>([baseIds[0]]);
+  const queue: number[] = [baseIds[0]];
+  let qh = 0;
+  while (qh < queue.length) {
+    const u = queue[qh++];
+    const neighbors = adj.get(u);
+    if (!neighbors) continue;
+    for (let i = 0; i < neighbors.length; i++) {
+      const v = neighbors[i];
+      if (!seen.has(v)) {
+        seen.add(v);
+        queue.push(v);
+      }
+    }
+  }
+
+  let connectedBases = 0;
+  for (let i = 0; i < baseIds.length; i++) {
+    if (seen.has(baseIds[i])) connectedBases++;
+  }
+  return { totalBases: baseIds.length, connectedBases };
+}
+
+/**
+ * Return true if every `'base'` place in `graph` is connected by intact paved links (`highway`/`arterial`).
+ */
+export function areBasesConnectedByPavedLinks(graph: WorldGraph | undefined): boolean {
+  const { totalBases, connectedBases } = countPavedConnectedBases(graph);
+  return totalBases === 0 || connectedBases === totalBases;
 }
 
 /**
@@ -708,14 +853,18 @@ export function isBridgePropOnValidGraphSite(
   gridSize: number,
   propType: 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge',
   tx: number,
-  tz: number
+  tz: number,
+  cached?: { junctions?: readonly HighwayJunction[]; pipeCrossings?: readonly PipelineCrossing[] }
 ): boolean {
   if (!graph || !Array.isArray(graph.links) || !Array.isArray(graph.places)) return false;
 
   if (propType === 'highwayCloverleaf') {
-    const junctions = findHighwayJunctions(graph);
+    const junctions = cached?.junctions ?? findHighwayJunctions(graph);
+    const maxDistSq = 6.5 * 6.5;
     for (let i = 0; i < junctions.length; i++) {
-      if (Math.hypot(tx - junctions[i].tx, tz - junctions[i].tz) <= 6.5) return true;
+      const dx = tx - junctions[i].tx;
+      const dz = tz - junctions[i].tz;
+      if (dx * dx + dz * dz <= maxDistSq) return true;
     }
     return false;
   }
@@ -731,9 +880,12 @@ export function isBridgePropOnValidGraphSite(
   }
 
   // pipeBridge
-  const crossings = findPipelineCrossings(graph, biomes, gridSize);
+  const crossings = cached?.pipeCrossings ?? findPipelineCrossings(graph, biomes, gridSize);
+  const maxDistSq = 5.5 * 5.5;
   for (let i = 0; i < crossings.length; i++) {
-    if (Math.hypot(tx - crossings[i].tx, tz - crossings[i].tz) <= 5.5) return true;
+    const dx = tx - crossings[i].tx;
+    const dz = tz - crossings[i].tz;
+    if (dx * dx + dz * dz <= maxDistSq) return true;
   }
   return false;
 }

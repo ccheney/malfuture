@@ -63,6 +63,25 @@ const PROCEDURAL_SWEEP = [
   { players: 6, theme: 'acid_marsh', resources: 'abundant', urbanDensity: 'standard', waterLevel: 'dry', seed: 4006 },
 ];
 
+// 24 curated configs plus 176 deterministic configs = 200 procedural seeds (including known edge-case seed 15588)
+const PROCEDURAL_EXTRA_PLAYERS = [2, 3, 4, 6];
+const PROCEDURAL_EXTRA_THEMES = ['megacity', 'wasteland', 'acid_marsh', 'voltaic_caldera'];
+const PROCEDURAL_EXTRA_RESOURCES = ['scarce', 'standard', 'rich', 'abundant'];
+const PROCEDURAL_EXTRA_DENSITY = ['sparse', 'standard', 'dense'];
+const PROCEDURAL_EXTRA_WATER = ['rivers', 'dry', 'islands'];
+
+const PROCEDURAL_SWEEP_200 = [
+  ...PROCEDURAL_SWEEP,
+  ...Array.from({ length: 176 }, (_, i) => ({
+    players: PROCEDURAL_EXTRA_PLAYERS[i % PROCEDURAL_EXTRA_PLAYERS.length],
+    theme: PROCEDURAL_EXTRA_THEMES[(i + Math.floor(i / 4)) % PROCEDURAL_EXTRA_THEMES.length],
+    resources: PROCEDURAL_EXTRA_RESOURCES[(i + Math.floor(i / 3)) % PROCEDURAL_EXTRA_RESOURCES.length],
+    urbanDensity: PROCEDURAL_EXTRA_DENSITY[(i + Math.floor(i / 5)) % PROCEDURAL_EXTRA_DENSITY.length],
+    waterLevel: i === 0 ? 'rivers' : PROCEDURAL_EXTRA_WATER[i % PROCEDURAL_EXTRA_WATER.length],
+    seed: i === 0 ? 15588 : 10000 + i * 79,
+  })),
+];
+
 function summarizeReports(label, reports) {
   const sum = (fn) => reports.reduce((acc, r) => acc + fn(r), 0);
   const max = (fn) => reports.reduce((acc, r) => Math.max(acc, fn(r)), 0);
@@ -74,6 +93,7 @@ function summarizeReports(label, reports) {
     maps: reports.length,
     allWalkableConnected: reports.filter((r) => r.walkableConnectedSpawns === r.spawnCount).length,
     allRoadJoined: reports.filter((r) => r.allBasesAndDistrictsJoinedByRoad).length,
+    allPavedSpawnConnected: reports.filter((r) => r.allSpawnsConnectedByPavedLinks).length,
     realBridgesTotal: sum((r) => r.realBridgesCount),
     mapsWithNoBridges: reports.filter((r) => r.realBridgesCount === 0).length,
     bridgeSidesReachingNoPlace: sum((r) => r.bridgeSidesReachingNoPlace),
@@ -112,7 +132,7 @@ test('mapAudit.ts remains pure and imports nothing from engine, ui, or ai', () =
   assert.equal(/\b(?:Math\.random|Date\.now|window|document)\b/.test(src), false, 'mapAudit.ts must remain pure');
 });
 
-test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
+test('Phase 1 Map Audit: all 21 presets enforce all 7 infrastructure checks, paved worldGraph connectivity & work-counter caps (#46)', () => {
   assert.equal(PRESETS.length, 21, 'Expected 21 preset maps');
   const reports = [];
 
@@ -121,6 +141,21 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
     const report = auditMap(map);
     reports.push(report);
 
+    assert.equal(
+      report.walkableConnectedSpawns,
+      report.spawnCount,
+      `${preset.id}: expected all ${report.spawnCount} spawns walkable-connected, got ${report.walkableConnectedSpawns}`
+    );
+    assert.equal(
+      report.allBasesAndDistrictsJoinedByRoad,
+      true,
+      `${preset.id}: expected all bases & districts joined by asphalt road`
+    );
+    assert.equal(
+      report.allSpawnsConnectedByPavedLinks,
+      true,
+      `${preset.id}: expected all ${report.spawnCount} spawns connected by intact paved links in worldGraph (got ${report.worldGraphPavedConnectedSpawns})`
+    );
     assert.equal(
       report.standaloneBridgePropsCount,
       0,
@@ -158,12 +193,12 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
       `${preset.id}: expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
     );
     assert.ok(
-      report.generationMetrics.routerNodeExpansions > 0,
-      `${preset.id}: expected routerNodeExpansions > 0, got ${report.generationMetrics.routerNodeExpansions}`
+      report.generationMetrics.routerNodeExpansions > 0 && report.generationMetrics.routerNodeExpansions <= 10000,
+      `${preset.id}: routerNodeExpansions out of cap (${report.generationMetrics.routerNodeExpansions})`
     );
     assert.ok(
-      report.generationMetrics.placementAttempts > 0,
-      `${preset.id}: expected placementAttempts > 0, got ${report.generationMetrics.placementAttempts}`
+      report.generationMetrics.placementAttempts > 0 && report.generationMetrics.placementAttempts <= 35000,
+      `${preset.id}: placementAttempts out of cap (${report.generationMetrics.placementAttempts})`
     );
     assert.ok(
       Number.isFinite(report.generationMetrics.generationMs) && report.generationMetrics.generationMs >= 0,
@@ -173,6 +208,7 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
       report.totalPropsCount >= 1600 && report.totalPropsCount <= 4800,
       `${preset.id}: prop budget out of range (${report.totalPropsCount})`
     );
+    assert.equal(report.hasAtLeastTwoEdgePortals, true, `${preset.id}: expected >= 2 map-edge portals (#39/#46)`);
     assert.ok(
       report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
       `${preset.id}: expected 2-4 map-edge portals (#39), got ${report.edgePortalsCount}`
@@ -180,8 +216,11 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
     assert.equal(
       report.threePlusSettlementsNoLoop,
       false,
-      `${preset.id}: expected settlement loop when >=3 settlements (#39)`
+      `${preset.id}: expected settlement loop when >=3 settlements (#39/#46)`
     );
+    if (report.settlementCount >= 3) {
+      assert.equal(report.hasSettlementLoop, true, `${preset.id}: hasSettlementLoop must be true (#46)`);
+    }
     assert.equal(
       report.asphaltOnWaterNoStructure,
       0,
@@ -214,14 +253,30 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
   );
 });
 
-test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, determinism & work counters', () => {
+test('Phase 1 Map Audit: 200-seed procedural sweep enforces all 7 infrastructure checks, paved connectivity, determinism & work-counter caps (#46)', () => {
+  assert.equal(PROCEDURAL_SWEEP_200.length, 200, 'Expected 200 procedural configs');
   const reports = [];
 
-  for (const cfg of PROCEDURAL_SWEEP) {
+  for (const cfg of PROCEDURAL_SWEEP_200) {
     const map = generateMap('procedural', cfg.seed, cfg);
     const report = auditMap(map);
     reports.push(report);
 
+    assert.equal(
+      report.walkableConnectedSpawns,
+      report.spawnCount,
+      `procedural(${cfg.seed}): expected all ${report.spawnCount} spawns walkable-connected, got ${report.walkableConnectedSpawns}`
+    );
+    assert.equal(
+      report.allBasesAndDistrictsJoinedByRoad,
+      true,
+      `procedural(${cfg.seed}): expected all bases & districts joined by asphalt road`
+    );
+    assert.equal(
+      report.allSpawnsConnectedByPavedLinks,
+      true,
+      `procedural(${cfg.seed}): expected all ${report.spawnCount} spawns connected by intact paved links in worldGraph (got ${report.worldGraphPavedConnectedSpawns})`
+    );
     assert.equal(
       report.standaloneBridgePropsCount,
       0,
@@ -259,16 +314,21 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
       `procedural(${cfg.seed}): expected 0 standalone frontier outpost props (#29), got ${report.standaloneFrontierOutpostPropsCount}`
     );
     assert.ok(
-      report.generationMetrics.routerNodeExpansions > 0,
-      `procedural(${cfg.seed}): expected routerNodeExpansions > 0`
+      report.generationMetrics.routerNodeExpansions > 0 && report.generationMetrics.routerNodeExpansions <= 20000,
+      `procedural(${cfg.seed}): routerNodeExpansions out of cap (${report.generationMetrics.routerNodeExpansions})`
     );
     assert.ok(
-      report.generationMetrics.placementAttempts > 0,
-      `procedural(${cfg.seed}): expected placementAttempts > 0`
+      report.generationMetrics.placementAttempts > 0 && report.generationMetrics.placementAttempts <= 50000,
+      `procedural(${cfg.seed}): placementAttempts out of cap (${report.generationMetrics.placementAttempts})`
     );
     assert.ok(
       Number.isFinite(report.generationMetrics.generationMs) && report.generationMetrics.generationMs >= 0,
       `procedural(${cfg.seed}): expected finite generationMs`
+    );
+    assert.equal(
+      report.hasAtLeastTwoEdgePortals,
+      true,
+      `procedural(${cfg.seed}): expected >= 2 map-edge portals (#39/#46)`
     );
     assert.ok(
       report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
@@ -277,8 +337,11 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
     assert.equal(
       report.threePlusSettlementsNoLoop,
       false,
-      `procedural(${cfg.seed}): expected settlement loop when >=3 settlements (#39)`
+      `procedural(${cfg.seed}): expected settlement loop when >=3 settlements (#39/#46)`
     );
+    if (report.settlementCount >= 3) {
+      assert.equal(report.hasSettlementLoop, true, `procedural(${cfg.seed}): hasSettlementLoop must be true (#46)`);
+    }
     assert.equal(
       report.asphaltOnWaterNoStructure,
       0,
@@ -298,7 +361,7 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
   }
 
   // Verify deterministic work counters & audit output across repeated generation
-  const sampleCfg = PROCEDURAL_SWEEP[0];
+  const sampleCfg = PROCEDURAL_SWEEP_200[0];
   const mapA = generateMap('procedural', sampleCfg.seed, sampleCfg);
   const mapB = generateMap('procedural', sampleCfg.seed, sampleCfg);
   const repA = auditMap(mapA);
@@ -311,6 +374,6 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
     { ...repB, generationMetrics: { ...repB.generationMetrics, generationMs: 0 } }
   );
 
-  const summary = summarizeReports('procedural-24', reports);
+  const summary = summarizeReports('procedural-200', reports);
   console.info('[mapAudit] Procedural Sweep Summary:', JSON.stringify(summary));
 });

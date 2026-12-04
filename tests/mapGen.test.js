@@ -14,6 +14,7 @@ import {
   deformTerrainVertices,
   queryWhereRoadGoes,
   findRoadLinksAtTile,
+  areBasesConnectedByPavedLinks,
   BIOME,
   TERRAIN_VERTEX_STRIDE,
 } from '../src/game/mapGen.js';
@@ -714,12 +715,17 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
       `${entry.id}: expected >= 62 represented prop types (all 68 total available), got ${seenTypes.size}`
     );
 
-    // All spawns connected via A* with propGrid active
+    // All spawns connected via A* with propGrid active AND intact paved worldGraph links (#46)
     const pf = new Pathfinder(map);
     for (let i = 1; i < map.spawns.length; i++) {
       const pathTo0 = pf.findPath(map.spawns[0].tx, map.spawns[0].tz, map.spawns[i].tx, map.spawns[i].tz);
       assert.ok(pathTo0.length >= 2, `${entry.id}: spawn 0 <-> spawn ${i} must be A* connected`);
     }
+    assert.equal(
+      areBasesConnectedByPavedLinks(map.worldGraph),
+      true,
+      `${entry.id}: spawns must be connected by intact paved links (highway/arterial) in worldGraph (#46)`
+    );
   }
 });
 
@@ -760,6 +766,11 @@ test('Procedural map generator supports 2P/3P/4P/6P, themes, resource/urban/wate
       const path = pf.findPath(map.spawns[0].tx, map.spawns[0].tz, map.spawns[s].tx, map.spawns[s].tz);
       assert.ok(path.length >= 2, `procedural(${cfg.theme}): spawn 0 <-> ${s} connected`);
     }
+    assert.equal(
+      areBasesConnectedByPavedLinks(map.worldGraph),
+      true,
+      `procedural(${cfg.theme}): spawns must be connected by intact paved links in worldGraph (#46)`
+    );
   }
 
   // Determinism with same seed
@@ -1159,6 +1170,11 @@ test('Procedural Map Variety: distinct archetypes, spawn layouts & guaranteed co
       p && p.length >= 2,
       `Procedural seed ${s} (${map.proceduralConfig.archetype}) spawns must remain connected`
     );
+    assert.equal(
+      areBasesConnectedByPavedLinks(map.worldGraph),
+      true,
+      `Procedural seed ${s} spawns must be connected by intact paved links in worldGraph (#46)`
+    );
   }
   assert.ok(
     riverArchs.size >= 3,
@@ -1211,10 +1227,7 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
   // Dry procedural map should have zero floating bridges
   assert.equal(procDry.bridges.length, 0, 'Dry procedural map must not spawn bridges over dry dirt');
 
-  for (const map of [...mapIds.map((id) => generateMap(id)), procRivers]) {
-    assert.ok(Array.isArray(map.urbanDistricts) && map.urbanDistricts.length >= 2, `${map.id}: missing urbanDistricts`);
-
-    // Every bridge must have finite yaw, cross WATER/SEEP, and have walkable dry approaches
+  const assertBridgeSpansObstacle = (map) => {
     for (const br of map.bridges) {
       assert.ok(Number.isFinite(br.yaw), `${map.id} ${br.id}: missing finite yaw`);
       assert.ok(br.tiles.length >= 4, `${map.id} ${br.id}: expected >= 4 bridge tiles`);
@@ -1222,7 +1235,13 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
       const az = br.az ?? br.tz;
       const bx = br.bx ?? br.tx;
       const bz = br.bz ?? br.tz;
-      let nearWaterOrSeep = 0;
+      const aTx = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(ax)));
+      const aTz = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(az)));
+      const bTx = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(bx)));
+      const bTz = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(bz)));
+      const endMinH = Math.min(map.heights[aTz * MAP_SIZE + aTx], map.heights[bTz * MAP_SIZE + bTx]);
+      let nearObstacle = 0;
+      let gorgeDipTiles = 0;
       const steps = Math.max(6, Math.ceil(Math.hypot(bx - ax, bz - az) * 1.5));
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
@@ -1230,13 +1249,32 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
         const tz = Math.max(3, Math.min(MAP_SIZE - 4, Math.round(az + (bz - az) * t)));
         for (let dz = -3; dz <= 3; dz++) {
           for (let dx = -3; dx <= 3; dx++) {
-            const nb = map.biomes[(tz + dz) * MAP_SIZE + (tx + dx)];
-            if (nb === BIOME.WATER || nb === BIOME.SEEP) nearWaterOrSeep++;
+            const idx = (tz + dz) * MAP_SIZE + (tx + dx);
+            const nb = map.biomes[idx];
+            if (nb === BIOME.WATER || nb === BIOME.SEEP || nb === BIOME.FORD || nb === BIOME.CLIFF) {
+              nearObstacle++;
+            }
+            if (map.heights[idx] <= endMinH - 0.35) {
+              gorgeDipTiles++;
+            }
           }
         }
       }
-      assert.ok(nearWaterOrSeep >= 2, `${map.id} ${br.id}: bridge must cross WATER or SEEP, not dry land`);
+      assert.ok(
+        nearObstacle >= 2 || gorgeDipTiles >= 3,
+        `${map.id} ${br.id}: bridge must span WATER, SEEP, FORD, or a gorge/cliff (#46)`
+      );
     }
+  };
+
+  for (const entry of MAP_CATALOG) {
+    if (entry.id === 'procedural') continue;
+    assertBridgeSpansObstacle(generateMap(entry.id));
+  }
+
+  for (const map of [...mapIds.map((id) => generateMap(id)), procRivers]) {
+    assert.ok(Array.isArray(map.urbanDistricts) && map.urbanDistricts.length >= 2, `${map.id}: missing urbanDistricts`);
+    assertBridgeSpansObstacle(map);
 
     // Every urbanDistrict must be reachable from spawns[0]
     const pf = new Pathfinder(map);

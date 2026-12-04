@@ -413,6 +413,7 @@ export function placeGraphBridgeProps(ctx: VignettePlacementContext): void {
 
   // 3. pipeBridge: ONLY where a pipeline link crosses a road or water
   const pipeCrossings = findPipelineCrossings(graph, map.biomes, gridSize);
+  ctx.pipeCrossings = pipeCrossings;
   for (let pi = 0; pi < pipeCrossings.length && map.props.length < ctx.maxPropCap; pi++) {
     const pc = pipeCrossings[pi];
     const offsets = pc.kind === 'water' ? OFFSETS_R4 : OFFSETS_R3;
@@ -575,10 +576,12 @@ export function placeUtilityLinkDressing(ctx: VignettePlacementContext): void {
   }
 
   // 2. Pipeline links: pipe segments along routes (respecting pipeBridge crossings)
-  const pipeCrossings = findPipelineCrossings(graph, map.biomes, gridSize);
+  const pipeCrossings = ctx.pipeCrossings ?? findPipelineCrossings(graph, map.biomes, gridSize);
   const nearPipeCrossing = (tx: number, tz: number): boolean => {
     for (let i = 0; i < pipeCrossings.length; i++) {
-      if (Math.hypot(tx - pipeCrossings[i].tx, tz - pipeCrossings[i].tz) < 3.5) return true;
+      const dx = tx - pipeCrossings[i].tx;
+      const dz = tz - pipeCrossings[i].tz;
+      if (dx * dx + dz * dz < 12.25) return true;
     }
     return false;
   };

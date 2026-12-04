@@ -751,6 +751,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     densityMult
   );
 
+  // Stamp base pads before routing so temporary river/cliff noise inside spawn zones never rejects highway crossings
+  stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
+
   const highwayPlan = routeInterCityHighways({
     biomes,
     heights,

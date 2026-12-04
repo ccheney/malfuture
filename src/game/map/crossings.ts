@@ -550,7 +550,7 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
   }
 
   // 'bridge' | 'causeway' | 'viaduct'
-  if (span < 4.0 || span > 44.0) return null;
+  if (span < 4.0 || span > 56.0) return null;
 
   const dupBridge = seenBridgeMidpoints?.some(
     (m) => distToSeg2D(rAx, rAz, m.ax, m.az, m.bx, m.bz) <= 2.5 && distToSeg2D(rBx, rBz, m.ax, m.az, m.bx, m.bz) <= 2.5
@@ -573,6 +573,11 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
   const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(rAz, rBz) + halfWidth + 1));
 
   // Collect valid deck tile indices first so we never paint a partial <4-tile deck over water
+  const isWetTile = (wx: number, wz: number): boolean => {
+    if (wx < 0 || wx >= gridSize || wz < 0 || wz >= gridSize) return false;
+    const wb = biomes[wz * gridSize + wx];
+    return wb === BIOME.WATER || wb === BIOME.SEEP;
+  };
   const deckIndices: number[] = [];
   for (let tz = minZ; tz <= maxZ; tz++) {
     for (let tx = minX; tx <= maxX; tx++) {
@@ -580,7 +585,16 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
       if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
       const idx = tz * gridSize + tx;
       if (fineKeepout && fineKeepout[idx]) continue;
-      if (biomes[idx] === BIOME.CONCRETE) continue;
+      const b = biomes[idx];
+      if (b === BIOME.CONCRETE) continue;
+      if (kind === 'viaduct') {
+        if (isWaterOrSeepBiome(b) || b === BIOME.FORD || b === BIOME.RAMP || b === BIOME.CLIFF) continue;
+        const wetN = isWetTile(tx, tz - 1) || isWetTile(tx, tz - 2);
+        const wetS = isWetTile(tx, tz + 1) || isWetTile(tx, tz + 2);
+        const wetE = isWetTile(tx + 1, tz) || isWetTile(tx + 2, tz);
+        const wetW = isWetTile(tx - 1, tz) || isWetTile(tx - 2, tz);
+        if ((wetN && wetS) || (wetE && wetW)) continue;
+      }
       deckIndices.push(idx);
     }
   }
@@ -805,8 +819,7 @@ export function stampCutAndFillRoadPolyline(params: CutAndFillPolylineParams): v
           curB === BIOME.WATER ||
           curB === BIOME.SEEP ||
           curB === BIOME.CLIFF ||
-          curB === BIOME.FORD ||
-          curB === BIOME.RAMP)
+          curB === BIOME.FORD)
       ) {
         continue;
       }
@@ -826,8 +839,9 @@ export function stampCutAndFillRoadPolyline(params: CutAndFillPolylineParams): v
           const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
           if ((wetN && wetS) || (wetE && wetW)) continue;
         }
+        const wasRamp = curB === BIOME.RAMP;
         biomes[idx] = BIOME.ASPHALT;
-        heights[idx] = roadH;
+        if (!wasRamp) heights[idx] = roadH;
         walkGrid[idx] = 1;
         buildGrid[idx] = 1;
       } else if (skirtWidth > 0 && (curB === BIOME.DIRT || curB === BIOME.MARSH)) {
@@ -937,6 +951,28 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
   }
   flushRun(sampled.length - 1);
 
+  if (paintAsphalt && allowBridges && (linkClass === 'highway' || linkClass === 'arterial' || linkClass === 'portal')) {
+    for (let r = 0; r < runs.length - 1;) {
+      const cur = runs[r];
+      const nxt = runs[r + 1];
+      const curWaterLike = cur.obstacleKind === 'water' || cur.obstacleKind === 'ford';
+      const nxtWaterLike = nxt.obstacleKind === 'water' || nxt.obstacleKind === 'ford';
+      const gap = nxt.startIdx - cur.endIdx - 1;
+      if (curWaterLike && nxtWaterLike && (cur.obstacleKind === 'water' || nxt.obstacleKind === 'water') && gap <= 3) {
+        const aPt = sampled[Math.max(0, cur.startIdx - 1)];
+        const bPt = sampled[Math.min(sampled.length - 1, nxt.endIdx + 1)];
+        if (Math.hypot(bPt.tx - aPt.tx, bPt.tz - aPt.tz) <= 52.0) {
+          cur.obstacleKind = 'water';
+          cur.endIdx = nxt.endIdx;
+          cur.seepCount += nxt.seepCount;
+          runs.splice(r + 1, 1);
+          continue;
+        }
+      }
+      r++;
+    }
+  }
+
   const crossingProtected = new Uint8Array(gridSize * gridSize);
   let rejected = false;
 
@@ -973,7 +1009,7 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
         allowBridges &&
         obsCount >= 2 &&
         spanTiles >= 4.0 &&
-        spanTiles <= 44.0
+        spanTiles <= 56.0
       ) {
         const res = stampCrossing({
           kind: spanTiles >= 22.0 ? 'causeway' : 'bridge',
@@ -1098,7 +1134,7 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
     }
 
     if (chosenKind === 'ford' && !allowFords) {
-      if (allowBridges && spanTiles >= 4.0 && spanTiles <= 44.0) {
+      if (allowBridges && spanTiles >= 4.0 && spanTiles <= 56.0) {
         chosenKind = spanTiles >= 22.0 ? 'causeway' : 'bridge';
       } else {
         if (paintAsphalt) rejected = true;
@@ -1202,6 +1238,18 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
 
   // Detect dry low-ground plateau-to-plateau viaduct spans along the remaining dry polyline
   if (paintAsphalt && allowBridges && (linkClass === 'highway' || linkClass === 'arterial' || linkClass === 'portal')) {
+    const hasWetNearby = (tx: number, tz: number, rad = 2): boolean => {
+      const x0 = Math.max(0, tx - rad);
+      const x1 = Math.min(gridSize - 1, tx + rad);
+      const z0 = Math.max(0, tz - rad);
+      const z1 = Math.min(gridSize - 1, tz + rad);
+      for (let z = z0; z <= z1; z++) {
+        for (let x = x0; x <= x1; x++) {
+          if (isWaterOrSeepBiome(biomes[z * gridSize + x])) return true;
+        }
+      }
+      return false;
+    };
     let i = 0;
     while (i < sampled.length - 5) {
       const p0 = sampled[i];
@@ -1211,7 +1259,8 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
         h0 < 0.65 ||
         isObstacleBiome(biomes[idx0]) ||
         crossingProtected[idx0] ||
-        isInsideSpawnBuildZone(p0.tx, p0.tz, spawns)
+        isInsideSpawnBuildZone(p0.tx, p0.tz, spawns) ||
+        hasWetNearby(p0.tx, p0.tz, 2)
       ) {
         i++;
         continue;
@@ -1224,7 +1273,13 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
         const pj = sampled[j];
         const jIdx = pj.tz * gridSize + pj.tx;
         const jb = biomes[jIdx];
-        if (isWaterOrSeepBiome(jb) || jb === BIOME.CLIFF || jb === BIOME.CONCRETE || crossingProtected[jIdx]) {
+        if (
+          isWaterOrSeepBiome(jb) ||
+          jb === BIOME.CLIFF ||
+          jb === BIOME.CONCRETE ||
+          crossingProtected[jIdx] ||
+          hasWetNearby(pj.tx, pj.tz, 2)
+        ) {
           hitObs = true;
           break;
         }

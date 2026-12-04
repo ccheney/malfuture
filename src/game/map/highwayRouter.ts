@@ -962,6 +962,97 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     addLink(worldGraph, edge.cls, a.id, b.id, pts, stamped.crossings, 'intact');
   }
 
+  // 1b. Hub-connectivity fallback: guarantee all bases & districts form one connected paved component in worldGraph
+  if (hubPlaces.length >= 2) {
+    const hubIdSet = new Set<number>(hubPlaces.map((p) => p.id));
+    const computeHubComponents = (): Map<number, number> => {
+      const adj = new Map<number, number[]>();
+      for (let i = 0; i < worldGraph.links.length; i++) {
+        const l = worldGraph.links[i];
+        if (l.state !== 'intact') continue;
+        if (l.cls !== 'highway' && l.cls !== 'arterial') continue;
+        if (!hubIdSet.has(l.from) || !hubIdSet.has(l.to)) continue;
+        let aList = adj.get(l.from);
+        if (!aList) {
+          aList = [];
+          adj.set(l.from, aList);
+        }
+        aList.push(l.to);
+        if (l.to !== l.from) {
+          let bList = adj.get(l.to);
+          if (!bList) {
+            bList = [];
+            adj.set(l.to, bList);
+          }
+          bList.push(l.from);
+        }
+      }
+      const compOf = new Map<number, number>();
+      let cid = 0;
+      for (let i = 0; i < hubPlaces.length; i++) {
+        const startId = hubPlaces[i].id;
+        if (compOf.has(startId)) continue;
+        const q: number[] = [startId];
+        compOf.set(startId, cid);
+        let qh = 0;
+        while (qh < q.length) {
+          const u = q[qh++];
+          const nbs = adj.get(u);
+          if (!nbs) continue;
+          for (let ni = 0; ni < nbs.length; ni++) {
+            const v = nbs[ni];
+            if (!compOf.has(v)) {
+              compOf.set(v, cid);
+              q.push(v);
+            }
+          }
+        }
+        cid++;
+      }
+      return compOf;
+    };
+
+    for (let retry = 0; retry < hubPlaces.length; retry++) {
+      const compOf = computeHubComponents();
+      const rootComp = compOf.get(hubPlaces[0].id) ?? 0;
+      const disconnected = hubPlaces.filter((p) => compOf.get(p.id) !== rootComp);
+      if (disconnected.length === 0) break;
+      const connected = hubPlaces.filter((p) => compOf.get(p.id) === rootComp);
+      const pairs: Array<{ a: Place; b: Place; d2: number }> = [];
+      for (let ci = 0; ci < connected.length; ci++) {
+        const ca = connected[ci];
+        for (let di = 0; di < disconnected.length; di++) {
+          const db = disconnected[di];
+          const dx = db.tx - ca.tx;
+          const dz = db.tz - ca.tz;
+          pairs.push({ a: ca, b: db, d2: dx * dx + dz * dz });
+        }
+      }
+      pairs.sort((p1, p2) => p1.d2 - p2.d2 || p1.a.id - p2.a.id || p1.b.id - p2.b.id);
+      let linkedAny = false;
+      for (let pi = 0; pi < pairs.length && pi < 8; pi++) {
+        const { a, b } = pairs[pi];
+        const rawPath = findCoarsePath(a.tx, a.tz, b.tx, b.tz, 'highway');
+        if (!rawPath || rawPath.length < 2) continue;
+        const pts = simplifyPolyline(rawPath);
+        const stamped = inspectAndPaintRoad(pts, {
+          linkClass: 'highway',
+          allowBridges: true,
+          allowTunnels: true,
+          allowFords: true,
+          paintAsphalt: true,
+          halfWidth: 1.45,
+        });
+        if (stamped.rejected) continue;
+        highwayPolylines.push(pts);
+        addLink(worldGraph, 'highway', a.id, b.id, pts, stamped.crossings, 'intact');
+        linkedAny = true;
+        break;
+      }
+      if (!linkedAny) break;
+    }
+  }
+
   // 2. Map-edge portals: preserve valid pre-painted edge portals and route 2..4 perimeter portals
   const edgePad = 5;
   const portalLabels = ['SECTOR 01 EXPRESSWAY', 'SECTOR 05 FREIGHTWAY', 'OUTER BELTWAY NORTH', 'MEGAPLEX ARTERIAL'];
@@ -2336,7 +2427,7 @@ export function reconcileRoadEndsAndFragments(ctx: RoadCleanupContext): void {
             const px = ax + (bx - ax) * frac;
             const pz = az + (bz - az) * frac;
             markProtected(px, pz, 2.5);
-            if (bridges.length === 0 && cr.kind !== 'tunnel') {
+            if (bridges.length === 0 && (cr.kind === 'bridge' || cr.kind === 'causeway')) {
               markBridgeCov(px, pz, 2.5);
             }
           }
@@ -2586,8 +2677,9 @@ export function reconcileRoadEndsAndFragments(ctx: RoadCleanupContext): void {
     }
 
     if (!clearedOrphan && !healedBridgeSide) {
-      const finalLabels = labelAsphalt8(biomes, gridSize);
-      if (finalLabels.compSizes.length <= 1) {
+      const compCount =
+        labeled.compSizes.length <= 1 ? labeled.compSizes.length : labelAsphalt8(biomes, gridSize).compSizes.length;
+      if (compCount <= 1) {
         let remainingEnds = 0;
         const cw2 = Math.ceil(gridSize / 6);
         const c2 = new Uint8Array(cw2 * cw2);

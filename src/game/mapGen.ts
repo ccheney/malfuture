@@ -51,6 +51,8 @@ import {
   reconcileRoadEndsAndFragments,
 } from './map/highwayRouter.js';
 import {
+  areBasesConnectedByPavedLinks,
+  countPavedConnectedBases,
   createWorldGraph,
   findRoadLinksAtTile,
   queryWhereRoadGoes,
@@ -112,6 +114,8 @@ export {
   createWorldGraph,
   findRoadLinksAtTile,
   queryWhereRoadGoes,
+  countPavedConnectedBases,
+  areBasesConnectedByPavedLinks,
 };
 
 export function generateMap(
