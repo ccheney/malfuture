@@ -1,9 +1,17 @@
 /**
- * Scene kit registry & shared kit types (#48).
- * Kit records are populated in #49, #50, and #51.
+ * Scene kit registry & shared kit types (#48, #49, #50, #51).
  */
 
 export * from './types.js';
 import type { SceneKit } from './types.js';
+import { TIER1_VIGNETTE_KITS } from './tier1Vignettes.js';
 
-export const DEFAULT_SCENE_KITS: readonly SceneKit[] = [];
+export { TIER1_VIGNETTE_KITS };
+
+export const DEFAULT_SCENE_KITS: readonly SceneKit[] = [...TIER1_VIGNETTE_KITS];
+
+const KIT_BY_ID = new Map<string, SceneKit>(DEFAULT_SCENE_KITS.map((k) => [k.id, k]));
+
+export function getSceneKitById(kitId: string): SceneKit | undefined {
+  return KIT_BY_ID.get(kitId);
+}

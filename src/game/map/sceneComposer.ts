@@ -7,9 +7,22 @@
  * Uses zero transcendental maths and never retries sites at random.
  */
 
-import { WAVE6_COLORED_PROP_TYPES, WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
+import {
+  WAVE6_CITY_PROP_STATS,
+  WAVE6_COLORED_PROP_TYPES,
+  WAVE6_PASSABLE_PROP_TYPES,
+} from '../../assets/cityPropsWave6.js';
 
 const WAVE6_COLORED_SET = new Set<string>(WAVE6_COLORED_PROP_TYPES);
+const CONCRETE_PAD_LAND_PROPS = new Set<string>([
+  ...Object.keys(WAVE6_CITY_PROP_STATS),
+  'holoBillboard',
+  'streetLamp',
+  'cyberCrateCluster',
+  'neonSign',
+  'monorailStation',
+  'monorailGantry',
+]);
 import type { LinkClass, MapFields, Place, SceneSite, SceneState, ZoneId } from '../types.js';
 import {
   BIOME,
@@ -25,7 +38,7 @@ import {
 import { computeMapFields, FIELD_DIST_UNREACHABLE } from './fields.js';
 import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt } from './landUse.js';
 import type { FieldId, PartSpec, PartSurface, SceneKit } from './sceneKits/types.js';
-import { addLink, addPlace } from './worldGraph.js';
+import { addLink, addPlace, findPlaceNear } from './worldGraph.js';
 
 export const SCENE_BASE_KEEPOUT_RADIUS = 18;
 const MAX_SITE_RETRIES_PER_SLOT = 16;
@@ -79,6 +92,7 @@ interface SiteUndoRecord {
   addedPlaceStart: number;
   addedLinkStart: number;
   addedEmitterStart: number;
+  addedCatenaryStart: number;
   addedOccupied: number[];
   addedBlockedTiles: number[];
   hadBlockingProp: boolean;
@@ -113,6 +127,68 @@ function vectorToYaw(fx: number, fz: number): number {
     angle = fz >= 0 ? (fx >= 0 ? base : -base) : fx >= 0 ? PI - base : -PI + base;
   }
   return angle;
+}
+
+/** Pure arithmetic forward unit vector along local asphalt road tangent at `(tx, tz)`. */
+function computeRoadForwardVector(biomes: Uint8Array, size: number, tx: number, tz: number): [number, number] {
+  let sx = 0;
+  let sz = 0;
+  for (let dz = -2; dz <= 2; dz++) {
+    const nz = tz + dz;
+    if (nz < 0 || nz >= size) continue;
+    for (let dx = -2; dx <= 2; dx++) {
+      if (dx === 0 && dz === 0) continue;
+      const nx = tx + dx;
+      if (nx < 0 || nx >= size) continue;
+      if (biomes[nz * size + nx] !== BIOME.ASPHALT) continue;
+      const dot = dx + dz * 0.001 >= 0 ? 1 : -1;
+      sx += dx * dot;
+      sz += dz * dot;
+    }
+  }
+  const len = sqrtApprox(sx * sx + sz * sz);
+  if (len < 0.1) return [0, 1];
+  return [sx / len, sz / len];
+}
+
+/** Pure arithmetic unit vector pointing from `(tx, tz)` toward nearest water/seep tile within radius 4. */
+function computeWaterFacingVector(biomes: Uint8Array, size: number, tx: number, tz: number): [number, number] | null {
+  let bestD2 = Infinity;
+  let bestDx = 0;
+  let bestDz = 0;
+  for (let dz = -4; dz <= 4; dz++) {
+    const nz = tz + dz;
+    if (nz < 0 || nz >= size) continue;
+    for (let dx = -4; dx <= 4; dx++) {
+      if (dx === 0 && dz === 0) continue;
+      const nx = tx + dx;
+      if (nx < 0 || nx >= size) continue;
+      const b = biomes[nz * size + nx];
+      if (b !== BIOME.WATER && b !== BIOME.SEEP) continue;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestDx = dx;
+        bestDz = dz;
+      }
+    }
+  }
+  if (!Number.isFinite(bestD2)) return null;
+  const len = sqrtApprox(bestD2);
+  return len > 0.1 ? [bestDx / len, bestDz / len] : [0, 1];
+}
+
+function minDistToMaglevRoute(map: GameMapLike, tx: number, tz: number): number {
+  const route = map.maglevRoute;
+  if (!Array.isArray(route) || route.length === 0) return Infinity;
+  let bestD2 = Infinity;
+  for (let i = 0; i < route.length; i++) {
+    const dx = tx - route[i].tx;
+    const dz = tz - route[i].tz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) bestD2 = d2;
+  }
+  return sqrtApprox(bestD2);
 }
 
 function isPartPassable(part: PartSpec): boolean {
@@ -435,6 +511,17 @@ function evaluateFieldCondition(
       const edgeDist = Math.min(tx, size - 1 - tx, tz, size - 1 - tz);
       return edgeDist <= 18 ? (19 - edgeDist) / 19 : 0;
     }
+    case 'nearMaglev': {
+      const route = map.maglevRoute;
+      if (!Array.isArray(route) || route.length === 0) return 0;
+      const d = minDistToMaglevRoute(map, tx, tz);
+      return d <= 5.0 ? (6.0 - d) / 6.0 : 0;
+    }
+    case 'offMaglev': {
+      const route = map.maglevRoute;
+      if (!Array.isArray(route) || route.length < 2) return 0;
+      return minDistToMaglevRoute(map, tx, tz) > 4.5 ? 1 : 0;
+    }
   }
 }
 
@@ -456,6 +543,7 @@ function findSpurPathToRoad(
   siteTz: number,
   map: GameMapLike,
   resourceKeepout: Uint8Array,
+  occupied: Set<number>,
   maxSteps: number
 ): { path: Array<[number, number]>; joinTx: number; joinTz: number } | null {
   const size = map.size;
@@ -502,6 +590,7 @@ function findSpurPathToRoad(
       const b = biomes[nIdx];
       if (b !== BIOME.ASPHALT) {
         if (b !== BIOME.DIRT || walkGrid[nIdx] !== 1) continue;
+        if (occupied.has(nIdx)) continue;
         if (isInsideSpawnBuildZone(nx, nz, spawns)) continue;
         if (resourceKeepout[nIdx]) continue;
         if (isPinchedWet(biomes, size, nx, nz)) continue;
@@ -657,6 +746,9 @@ function rollbackSite(
   if (Array.isArray(map.ambientEmitters)) {
     map.ambientEmitters.length = record.addedEmitterStart;
   }
+  if (Array.isArray(map.catenaryLinks)) {
+    map.catenaryLinks.length = record.addedCatenaryStart;
+  }
   for (let i = 0; i < record.addedOccupied.length; i++) {
     occupied.delete(record.addedOccupied[i]);
   }
@@ -673,15 +765,17 @@ function canPlacePartAt(
   surface: PartSurface,
   occupied: Set<number>,
   resourceKeepout: Uint8Array,
-  baseKeepoutRadius: number
+  baseKeepoutRadius: number,
+  minSpawnDistOverride?: number
 ): boolean {
   const size = map.size;
-  if (tx < 3 || tx >= size - 3 || tz < 3 || tz >= size - 3) return false;
+  if (tx < 2 || tx >= size - 2 || tz < 2 || tz >= size - 2) return false;
   const idx = tz * size + tx;
   if (occupied.has(idx)) return false;
   if (resourceKeepout[idx]) return false;
   if (isInsideSpawnBuildZone(tx, tz, map.spawns)) return false;
-  if (minDistToSpawns(tx, tz, map.spawns) < Math.min(15, baseKeepoutRadius - 2)) return false;
+  const minSpawnDist = minSpawnDistOverride ?? Math.min(15, baseKeepoutRadius - 2);
+  if (minDistToSpawns(tx, tz, map.spawns) < minSpawnDist) return false;
 
   const b = map.biomes[idx];
   const passable = WAVE6_PASSABLE_PROP_TYPES.has(propType);
@@ -702,7 +796,9 @@ function canPlacePartAt(
     return (b === BIOME.DIRT || b === BIOME.MARSH) && map.walkGrid[idx] === 1;
   }
   // 'land'
-  if (b !== BIOME.DIRT && b !== BIOME.MARSH && b !== BIOME.CONCRETE) return false;
+  if (b !== BIOME.DIRT && b !== BIOME.MARSH && !(CONCRETE_PAD_LAND_PROPS.has(propType) && b === BIOME.CONCRETE)) {
+    return false;
+  }
   if (map.walkGrid[idx] !== 1) return false;
   for (let dz = -1; dz <= 1; dz++) {
     for (let dx = -1; dx <= 1; dx++) {
@@ -723,6 +819,8 @@ export function composeSceneKits(
 ): SceneComposerResult {
   if (!Array.isArray(map.sceneSites)) map.sceneSites = [];
   if (!Array.isArray(map.ambientEmitters)) map.ambientEmitters = [];
+  if (!Array.isArray(map.catenaryLinks)) map.catenaryLinks = [];
+  if (!Array.isArray(map.vignettes)) map.vignettes = [];
 
   if (!kits || kits.length === 0) {
     return {
@@ -800,6 +898,346 @@ export function composeSceneKits(
     const halfW = Math.max(1, Math.floor(fpW * 0.5));
     const halfH = Math.max(1, Math.floor(fpH * 0.5));
 
+    if (kit.anchorBind === 'edgePortal' && Array.isArray(map.edgePortals) && map.edgePortals.length > 0) {
+      const portals = map.edgePortals;
+      for (let ei = 0; ei < portals.length && acceptedSites.length < maxSitesTotal; ei++) {
+        const ep = portals[ei];
+        const centerIdx = clampInt(Math.round(ep.tz), 0, size - 1) * size + clampInt(Math.round(ep.tx), 0, size - 1);
+        if (occupied.has(centerIdx)) continue;
+        const zone = getZoneAt(zones, ep.tx, ep.tz) ?? 'border';
+        const siteName = ep.label || kit.name || kit.id;
+        const siteId = `scene_${kit.id}_${acceptedSites.length}`;
+        const terrainUndo: TerrainUndoEntry[] = [];
+        const addedPropsStart = map.props.length;
+        const addedPlaceStart = map.worldGraph.places.length;
+        const addedLinkStart = map.worldGraph.links.length;
+        const addedEmitterStart = map.ambientEmitters?.length ?? 0;
+        const addedCatenaryStart = map.catenaryLinks?.length ?? 0;
+        const addedOccupied: number[] = [];
+        const addedBlockedTiles: number[] = [];
+
+        const hubPlace =
+          findPlaceNear(map.worldGraph, 'portal', ep.tx, ep.tz, 8) ||
+          findNearestPlace(map.worldGraph.places, ep.tx, ep.tz, (p) => p.kind !== 'resource');
+        let placeId: number | null = null;
+        let spurLinkId: number | null = null;
+        if (hubPlace) {
+          const scenePlace = addPlace(map.worldGraph, 'scene', ep.tx, ep.tz, siteName);
+          placeId = scenePlace.id;
+          const link = addLink(
+            map.worldGraph,
+            'highway',
+            hubPlace.id,
+            scenePlace.id,
+            [
+              [hubPlace.tx, hubPlace.tz],
+              [ep.tx, ep.tz],
+            ],
+            [],
+            'intact'
+          );
+          spurLinkId = link.id;
+          spursAdded++;
+        }
+
+        const propIds: number[] = [];
+        const placePortalPart = (
+          propType: string,
+          ptx: number,
+          ptz: number,
+          surface: PartSurface,
+          pyaw: number
+        ): MapProp | null => {
+          const rx2 = clampInt(Math.round(ptx), 2, size - 3);
+          const rz2 = clampInt(Math.round(ptz), 2, size - 3);
+          const wIdx = rz2 * size + rx2;
+          if (!canPlacePartAt(map, propType, rx2, rz2, surface, occupied, resourceKeepout, baseKeepoutRadius, 14)) {
+            return null;
+          }
+          const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
+          const wy = map.getHeightAtWorld(wx, wz);
+          const stage = `scene_${kit.id}`;
+          const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
+          const prop: MapProp = {
+            id: allocatePropId(stage, rx2, rz2),
+            stage,
+            type: propType,
+            x: wx,
+            y: wy,
+            z: wz,
+            yaw: pyaw,
+            scale: 1.05,
+            colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
+          };
+          map.props.push(prop);
+          occupied.add(wIdx);
+          addedOccupied.push(wIdx);
+          if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
+            blockedPropsGrid[wIdx] = 1;
+            addedBlockedTiles.push(wIdx);
+          }
+          if (prop.id !== undefined) propIds.push(prop.id);
+          return prop;
+        };
+
+        placePortalPart('sectorEdgeBlastPortal', ep.tx, ep.tz, 'asphalt_overhead', ep.yaw);
+        const [rfx, rfz] = computeRoadForwardVector(map.biomes, size, ep.tx, ep.tz);
+        const rpx = -rfz;
+        const rpz = rfx;
+        const canAddBlocking = !fields.lanes[centerIdx];
+        if (canAddBlocking) {
+          for (const side of [1, -1]) {
+            const bx = clampInt(Math.round(ep.tx + rpx * side * 2.2), 2, size - 3);
+            const bz = clampInt(Math.round(ep.tz + rpz * side * 2.2), 2, size - 3);
+            if (!fields.lanes[bz * size + bx]) {
+              placePortalPart('jerseyBarrierRun', bx, bz, 'land', ep.yaw);
+            }
+          }
+          const lx = clampInt(Math.round(ep.tx + rpx * 2.6 + rfx * 2.0), 2, size - 3);
+          const lz = clampInt(Math.round(ep.tz + rpz * 2.6 + rfz * 2.0), 2, size - 3);
+          if (!fields.lanes[lz * size + lx]) {
+            placePortalPart('highwayLightPylon', lx, lz, 'land', ep.yaw);
+          }
+        }
+        if (map.ambientEmitters.length < 160) {
+          map.ambientEmitters.push({ x: ep.x, z: ep.z, kind: 'hologram', intensity: 1.0, color: '#44f0ff' });
+        }
+        if (map.ambientEmitters.length < 160) {
+          map.ambientEmitters.push({
+            x: ep.x + rpx * 1.4,
+            z: ep.z + rpz * 1.4,
+            kind: 'vent',
+            intensity: 0.85,
+            color: '#ffaa44',
+          });
+        }
+
+        const siteRecord: SiteUndoRecord = {
+          site: {
+            id: siteId,
+            kitId: kit.id,
+            name: siteName,
+            zone,
+            state: 'intact',
+            tier: kit.tier,
+            blocking: kit.blocking,
+            access: kit.access,
+            tx: ep.tx,
+            tz: ep.tz,
+            x: ep.x,
+            z: ep.z,
+            yaw: ep.yaw,
+            footprint: [fpW, fpH],
+            placeId,
+            spurLinkId,
+            utilityLinkIds: [],
+            propIds,
+          },
+          terrain: terrainUndo,
+          addedPropsStart,
+          addedPlaceStart,
+          addedLinkStart,
+          addedEmitterStart,
+          addedCatenaryStart,
+          addedOccupied,
+          addedBlockedTiles,
+          hadBlockingProp: addedBlockedTiles.length > 0,
+        };
+        acceptedRecords.push(siteRecord);
+        acceptedSites.push(siteRecord.site);
+      }
+      continue;
+    }
+
+    if (kit.anchorBind === 'tunnel' && Array.isArray(map.tunnels) && map.tunnels.length > 0) {
+      const tunnels = map.tunnels;
+      for (let ti = 0; ti < tunnels.length && acceptedSites.length < maxSitesTotal; ti++) {
+        const tun = tunnels[ti];
+        const centerIdx = clampInt(Math.round(tun.cz), 0, size - 1) * size + clampInt(Math.round(tun.cx), 0, size - 1);
+        const zone = getZoneAt(zones, tun.cx, tun.cz) ?? 'border';
+        const siteName = `Subterranean Tunnel ${ti + 1}`;
+        const siteId = `scene_${kit.id}_${acceptedSites.length}`;
+        const terrainUndo: TerrainUndoEntry[] = [];
+        const addedPropsStart = map.props.length;
+        const addedPlaceStart = map.worldGraph.places.length;
+        const addedLinkStart = map.worldGraph.links.length;
+        const addedEmitterStart = map.ambientEmitters?.length ?? 0;
+        const addedCatenaryStart = map.catenaryLinks?.length ?? 0;
+        const addedOccupied: number[] = [];
+        const addedBlockedTiles: number[] = [];
+
+        const hubPlace = findNearestPlace(map.worldGraph.places, tun.cx, tun.cz, (p) => p.kind !== 'resource');
+        let placeId: number | null = null;
+        let spurLinkId: number | null = null;
+        if (hubPlace) {
+          const scenePlace = addPlace(map.worldGraph, 'scene', tun.cx, tun.cz, siteName);
+          placeId = scenePlace.id;
+          const link = addLink(
+            map.worldGraph,
+            'highway',
+            hubPlace.id,
+            scenePlace.id,
+            [
+              [hubPlace.tx, hubPlace.tz],
+              [tun.cx, tun.cz],
+            ],
+            [],
+            'intact'
+          );
+          spurLinkId = link.id;
+          spursAdded++;
+        }
+
+        const dxSpan = tun.bx - tun.ax;
+        const dzSpan = tun.bz - tun.az;
+        const spanLen = Math.max(4, sqrtApprox(dxSpan * dxSpan + dzSpan * dzSpan));
+        const tfx = dxSpan / spanLen;
+        const tfz = dzSpan / spanLen;
+        const tpx = -tfz;
+        const tpz = tfx;
+        const propIds: number[] = [];
+
+        const placeTunnelPart = (
+          propType: string,
+          ptx: number,
+          ptz: number,
+          surface: PartSurface,
+          pyaw: number,
+          minPeerDist = 0
+        ): MapProp | null => {
+          const rx2 = clampInt(Math.round(ptx), 2, size - 3);
+          const rz2 = clampInt(Math.round(ptz), 2, size - 3);
+          const wIdx = rz2 * size + rx2;
+          if (!canPlacePartAt(map, propType, rx2, rz2, surface, occupied, resourceKeepout, baseKeepoutRadius, 10)) {
+            return null;
+          }
+          if (minPeerDist > 0) {
+            const pw = map.tileToWorld(rx2, rz2);
+            const peerD2 = minPeerDist * minPeerDist;
+            for (let pi = addedPropsStart; pi < map.props.length; pi++) {
+              const ex = map.props[pi];
+              if (ex.type === propType && (ex.x - pw.x) * (ex.x - pw.x) + (ex.z - pw.z) * (ex.z - pw.z) < peerD2) {
+                return null;
+              }
+            }
+          }
+          const { x: wx, z: wz } = map.tileToWorld(rx2, rz2);
+          const wy = map.getHeightAtWorld(wx, wz);
+          const stage = `scene_${kit.id}`;
+          const isColored = COLORED_URBAN_TYPES.has(propType) || WAVE6_COLORED_SET.has(propType);
+          const prop: MapProp = {
+            id: allocatePropId(stage, rx2, rz2),
+            stage,
+            type: propType,
+            x: wx,
+            y: wy,
+            z: wz,
+            yaw: pyaw,
+            scale: 1.04,
+            colorStyle: isColored ? Math.floor(hash2D(rx2, rz2, map.seed) * 10) % 10 : -1,
+          };
+          map.props.push(prop);
+          occupied.add(wIdx);
+          addedOccupied.push(wIdx);
+          if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) {
+            blockedPropsGrid[wIdx] = 1;
+            addedBlockedTiles.push(wIdx);
+          }
+          if (prop.id !== undefined) propIds.push(prop.id);
+          return prop;
+        };
+
+        for (const step of [0, 1, -1, 2, -2]) {
+          if (
+            placeTunnelPart('tunnelPortalArch', tun.ax + tfx * step, tun.az + tfz * step, 'asphalt_overhead', tun.yaw)
+          ) {
+            break;
+          }
+        }
+        for (const step of [0, -1, 1, -2, 2]) {
+          if (
+            placeTunnelPart(
+              'tunnelPortalArch',
+              tun.bx + tfx * step,
+              tun.bz + tfz * step,
+              'asphalt_overhead',
+              tun.yaw + PI
+            )
+          ) {
+            break;
+          }
+        }
+        placeTunnelPart('tunnelRoofVentDeck', tun.cx, tun.cz, 'asphalt_overhead', tun.yaw);
+        const roofSteps = Math.max(2, Math.round(spanLen / 2.6));
+        for (let s = 1; s < roofSteps; s++) {
+          const t = s / roofSteps;
+          placeTunnelPart(
+            'tunnelRoofVentDeck',
+            tun.ax + dxSpan * t,
+            tun.az + dzSpan * t,
+            'asphalt_overhead',
+            tun.yaw,
+            2.0
+          );
+        }
+        for (const [ex, ez] of [
+          [tun.ax, tun.az],
+          [tun.bx, tun.bz],
+        ]) {
+          for (const side of [1, -1]) {
+            const wx2 = clampInt(Math.round(ex + tpx * side * 2.2), 2, size - 3);
+            const wz2 = clampInt(Math.round(ez + tpz * side * 2.2), 2, size - 3);
+            if (!fields.lanes[wz2 * size + wx2]) {
+              placeTunnelPart('concreteRetainingWall', wx2, wz2, 'bank', tun.yaw);
+            }
+          }
+          if (map.ambientEmitters.length < 160) {
+            const ew = map.tileToWorld(ex, ez);
+            map.ambientEmitters.push({ x: ew.x, z: ew.z, kind: 'vent', intensity: 0.95, color: '#ff8e3c' });
+          }
+        }
+        if (map.ambientEmitters.length < 160) {
+          map.ambientEmitters.push({ x: tun.x, z: tun.z, kind: 'vent', intensity: 1.0, color: '#ff8e3c' });
+        }
+
+        const siteRecord: SiteUndoRecord = {
+          site: {
+            id: siteId,
+            kitId: kit.id,
+            name: siteName,
+            zone,
+            state: 'intact',
+            tier: kit.tier,
+            blocking: kit.blocking,
+            access: kit.access,
+            tx: tun.cx,
+            tz: tun.cz,
+            x: tun.x,
+            z: tun.z,
+            yaw: tun.yaw,
+            footprint: [fpW, fpH],
+            placeId,
+            spurLinkId,
+            utilityLinkIds: [],
+            propIds,
+          },
+          terrain: terrainUndo,
+          addedPropsStart,
+          addedPlaceStart,
+          addedLinkStart,
+          addedEmitterStart,
+          addedCatenaryStart,
+          addedOccupied,
+          addedBlockedTiles,
+          hadBlockingProp: addedBlockedTiles.length > 0,
+        };
+        acceptedRecords.push(siteRecord);
+        acceptedSites.push(siteRecord.site);
+        if (!occupied.has(centerIdx)) occupied.add(centerIdx);
+      }
+      continue;
+    }
+
     // Collect candidates in tile-index order
     const candidates: Array<{ tx: number; tz: number; idx: number; score: number; ownerSpawn: number }> = [];
     for (let tz = 5; tz < size - 5; tz += stride) {
@@ -852,9 +1290,11 @@ export function composeSceneKits(
               break;
             }
             const pb = map.biomes[pIdx];
+            const isCenterTile = fx === 0 && fz === 0;
+            const allowShoreWater =
+              kit.nucleus.surface === 'bank' && !isCenterTile && (pb === BIOME.WATER || pb === BIOME.SEEP);
             if (
-              pb === BIOME.WATER ||
-              pb === BIOME.SEEP ||
+              (!allowShoreWater && (pb === BIOME.WATER || pb === BIOME.SEEP)) ||
               pb === BIOME.CLIFF ||
               pb === BIOME.RAMP ||
               pb === BIOME.FORD ||
@@ -948,6 +1388,7 @@ export function composeSceneKits(
         const addedPlaceStart = map.worldGraph.places.length;
         const addedLinkStart = map.worldGraph.links.length;
         const addedEmitterStart = map.ambientEmitters?.length ?? 0;
+        const addedCatenaryStart = map.catenaryLinks?.length ?? 0;
         const addedOccupied: number[] = [];
         const addedBlockedTiles: number[] = [];
 
@@ -963,7 +1404,7 @@ export function composeSceneKits(
 
         // Step 4: Spur & WorldGraph Place
         if (kit.access === 'highway' || kit.access === 'arterial') {
-          spurResult = findSpurPathToRoad(cand.tx, cand.tz, map, resourceKeepout, MAX_SPUR_DISTANCE);
+          spurResult = findSpurPathToRoad(cand.tx, cand.tz, map, resourceKeepout, occupied, MAX_SPUR_DISTANCE);
           if (!spurResult || spurResult.path.length < 1) {
             failed = true;
           } else {
@@ -1045,10 +1486,19 @@ export function composeSceneKits(
           chosenState = 'crystal';
         }
 
-        // Step 5: Build — facing toward spur, ground treatment, nucleus + satellites, lights/emitters/signs
+        // Step 5: Build — facing toward water (for shore kits), road tangent (for on-road), or spur
         let fx = 0;
         let fz = 1;
-        if (spurResult && spurResult.path.length >= 2) {
+        const wantsShore = kit.site.want.some(([f]) => f === 'shore');
+        const waterVec = wantsShore ? computeWaterFacingVector(map.biomes, size, cand.tx, cand.tz) : null;
+        if (waterVec) {
+          fx = waterVec[0];
+          fz = waterVec[1];
+        } else if (kit.nucleus.surface === 'asphalt_overhead') {
+          const [rfx, rfz] = computeRoadForwardVector(map.biomes, size, cand.tx, cand.tz);
+          fx = rfx;
+          fz = rfz;
+        } else if (spurResult && spurResult.path.length >= 2) {
           const [jx, jz] = spurResult.path[Math.max(0, spurResult.path.length - 3)];
           const vx = jx - cand.tx;
           const vz = jz - cand.tz;
@@ -1125,6 +1575,7 @@ export function composeSceneKits(
                 const distSiteSq = (nx - cand.tx) * (nx - cand.tx) + (nz - cand.tz) * (nz - cand.tz);
                 if (keepCoreClearR2 >= 0 && distSiteSq <= keepCoreClearR2) continue;
                 const nIdx = nz * size + nx;
+                if (occupied.has(nIdx)) continue;
                 if (isInsideSpawnBuildZone(nx, nz, map.spawns) || resourceKeepout[nIdx]) continue;
                 const curB = map.biomes[nIdx];
                 if (
@@ -1195,6 +1646,8 @@ export function composeSceneKits(
         };
 
         const propIds: number[] = [];
+        let tankProp: MapProp | null = null;
+        let valveProp: MapProp | null = null;
         if (!failed) {
           const nuc = placePart(kit.nucleus, true);
           if (nuc && nuc.id !== undefined) propIds.push(nuc.id);
@@ -1203,7 +1656,25 @@ export function composeSceneKits(
           for (let si = 0; si < kit.satellites.length && !failed; si++) {
             const sat = kit.satellites[si];
             const placedSat = placePart(sat, !sat.optional);
-            if (placedSat && placedSat.id !== undefined) propIds.push(placedSat.id);
+            if (placedSat) {
+              if (placedSat.id !== undefined) propIds.push(placedSat.id);
+              if (placedSat.type === 'storageTankCluster' && !tankProp) tankProp = placedSat;
+              if (placedSat.type === 'pipelineJunctionValve' && !valveProp) valveProp = placedSat;
+            }
+          }
+        }
+        if (!failed && chosenState !== 'abandoned' && tankProp && valveProp && kit.feeds?.includes('pipeline')) {
+          if (Array.isArray(map.catenaryLinks) && map.catenaryLinks.length < 512) {
+            map.catenaryLinks.push({
+              x0: tankProp.x,
+              y0: tankProp.y + 2.1,
+              z0: tankProp.z,
+              x1: valveProp.x,
+              y1: valveProp.y + 1.6,
+              z1: valveProp.z,
+              sag: 0.55,
+              kind: 'pipe',
+            });
           }
         }
 
@@ -1265,6 +1736,7 @@ export function composeSceneKits(
           addedPlaceStart,
           addedLinkStart,
           addedEmitterStart,
+          addedCatenaryStart,
           addedOccupied,
           addedBlockedTiles,
           hadBlockingProp: addedBlockedTiles.length > 0,
@@ -1349,6 +1821,16 @@ export function composeSceneKits(
   }
 
   map.sceneSites = acceptedSites;
+  if (!Array.isArray(map.vignettes)) map.vignettes = [];
+  for (let i = 0; i < acceptedSites.length; i++) {
+    const s = acceptedSites[i];
+    const exists = map.vignettes.some(
+      (v) => v.kind === s.kitId && Math.abs(v.cx - s.x) < 0.5 && Math.abs(v.cz - s.z) < 0.5
+    );
+    if (!exists) {
+      map.vignettes.push({ kind: s.kitId, name: s.name, cx: s.x, cz: s.z, yaw: s.yaw });
+    }
+  }
   // Refresh fields/zones if any spurs/pads altered asphalt/concrete tiles
   if (spursAdded > 0) {
     map.fields = computeMapFields(map);

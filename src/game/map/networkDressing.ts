@@ -3,7 +3,21 @@
  * Strictly independent of src/engine, src/ui, and src/ai.
  */
 
-import { BIOME, isInsideSpawnBuildZone, minDistToSpawns, type GameMapLike, type MapProp } from './constants.js';
+import {
+  BIOME,
+  isInsideSpawnBuildZone,
+  minDistToSpawns,
+  type AmbientEmitterAnchor,
+  type CatenaryLink,
+  type GameMapLike,
+  type MapProp,
+  type MapVignetteAnchor,
+} from './constants.js';
+import {
+  WAVE6_CITY_PROP_STATS,
+  WAVE6_COLORED_PROP_TYPES,
+  WAVE6_PASSABLE_PROP_TYPES,
+} from '../../assets/cityPropsWave6.js';
 
 const DEFAULT_GRID_SIZE = 192;
 
@@ -16,14 +30,256 @@ import {
   findPipelineCrossings,
   findSeverableRoadLinks,
   type Link,
+  type PipelineCrossing,
 } from './worldGraph.js';
-import {
-  canPlaceOnSurface,
-  ensureVignetteArrays,
-  pushAmbientEmitter,
-  pushCatenaryLink,
-  type VignettePlacementContext,
-} from './vignettes.js';
+
+export const WAVE6_PROP_TYPES = new Set<string>(Object.keys(WAVE6_CITY_PROP_STATS));
+
+export const PASSABLE_OVERHEAD_PROPS = WAVE6_PASSABLE_PROP_TYPES;
+
+export const COLORED_WAVE6_PROP_TYPES = new Set<string>(WAVE6_COLORED_PROP_TYPES);
+
+export interface SeededRngLike {
+  next(): number;
+  range(min: number, max: number): number;
+  int(min: number, max: number): number;
+}
+
+export interface VignettePlacementContext {
+  map: GameMapLike;
+  rng: SeededRngLike;
+  occupied: Set<number>;
+  usedCrystals: Set<number>;
+  propTileMap: Uint8Array;
+  crystalBuildingClearance: Uint8Array;
+  districtTileIndex: Int16Array;
+  reservedClearSet?: Set<number>;
+  maxPropCap: number;
+  stats?: { placementAttempts: number };
+  pipeCrossings?: PipelineCrossing[];
+  farEnough: (type: string | null, tx: number, tz: number, minDist: number) => boolean;
+  registerProp: (
+    type: string,
+    tx: number,
+    tz: number,
+    scaleMin: number,
+    scaleMax: number,
+    yawOverride?: number | null,
+    jitter?: number
+  ) => MapProp | null;
+}
+
+export type PlacementSurface = 'land' | 'asphalt_overhead' | 'concrete_floor' | 'water' | 'water_or_seep' | 'bank';
+
+export function ensureVignetteArrays(map: GameMapLike): {
+  ambientEmitters: AmbientEmitterAnchor[];
+  catenaryLinks: CatenaryLink[];
+  vignettes: MapVignetteAnchor[];
+} {
+  if (!Array.isArray(map.ambientEmitters)) map.ambientEmitters = [];
+  if (!Array.isArray(map.catenaryLinks)) map.catenaryLinks = [];
+  if (!Array.isArray(map.vignettes)) map.vignettes = [];
+  return {
+    ambientEmitters: map.ambientEmitters,
+    catenaryLinks: map.catenaryLinks,
+    vignettes: map.vignettes,
+  };
+}
+
+export function pushAmbientEmitter(
+  map: GameMapLike,
+  x: number,
+  z: number,
+  kind: AmbientEmitterAnchor['kind'],
+  intensity = 0.9,
+  color?: string
+): void {
+  const { ambientEmitters } = ensureVignetteArrays(map);
+  if (ambientEmitters.length >= 160) return;
+  for (let i = 0; i < ambientEmitters.length; i++) {
+    const e = ambientEmitters[i];
+    if (e.kind === kind && Math.hypot(e.x - x, e.z - z) < 3.0) return;
+  }
+  ambientEmitters.push(color ? { x, z, kind, intensity, color } : { x, z, kind, intensity });
+}
+
+export function pushCatenaryLink(
+  map: GameMapLike,
+  p0: { x: number; y: number; z: number },
+  p1: { x: number; y: number; z: number },
+  sag = 1.0,
+  kind: 'power' | 'pipe' = 'power'
+): void {
+  const { catenaryLinks } = ensureVignetteArrays(map);
+  if (kind !== 'power') {
+    let pipeCount = 0;
+    for (let i = 0; i < catenaryLinks.length; i++) {
+      if (catenaryLinks[i].kind !== 'power') pipeCount++;
+    }
+    if (pipeCount >= 96) return;
+  }
+  if (catenaryLinks.length >= 512) return;
+  catenaryLinks.push({
+    x0: p0.x,
+    y0: p0.y,
+    z0: p0.z,
+    x1: p1.x,
+    y1: p1.y,
+    z1: p1.z,
+    sag,
+    kind,
+  });
+}
+
+function isNearProtectedTerrain(map: GameMapLike, tx: number, tz: number, checkR = 2): boolean {
+  const gridSize = map.size || DEFAULT_GRID_SIZE;
+  const { biomes } = map;
+  for (let dz = -checkR; dz <= checkR; dz++) {
+    const nz = tz + dz;
+    if (nz < 0 || nz >= gridSize) continue;
+    for (let dx = -checkR; dx <= checkR; dx++) {
+      const nx = tx + dx;
+      if (nx < 0 || nx >= gridSize) continue;
+      const b = biomes[nz * gridSize + nx];
+      if (b === BIOME.RAMP || b === BIOME.FORD) return true;
+    }
+  }
+  return false;
+}
+
+function isNearBridgeOrSalvage(map: GameMapLike, tx: number, tz: number, pad = 2.6): boolean {
+  const salvages = map.salvageNodes || [];
+  for (let i = 0; i < salvages.length; i++) {
+    if (Math.hypot(tx - salvages[i].tx, tz - salvages[i].tz) <= pad + 1.2) return true;
+  }
+  const bridges = map.bridges || [];
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    if (br.ax !== undefined && br.az !== undefined && Math.hypot(tx - br.ax, tz - br.az) <= pad) return true;
+    if (br.bx !== undefined && br.bz !== undefined && Math.hypot(tx - br.bx, tz - br.bz) <= pad) return true;
+    if (Math.hypot(tx - br.kioskTx, tz - br.kioskTz) <= 2.2) return true;
+  }
+  return false;
+}
+
+function hasWalkableBreathingRoom(
+  map: GameMapLike,
+  occupied: Set<number>,
+  tx: number,
+  tz: number,
+  minOpen = 4
+): boolean {
+  const gridSize = map.size || DEFAULT_GRID_SIZE;
+  let open = 0;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dz === 0) continue;
+      const nx = tx + dx;
+      const nz = tz + dz;
+      if (nx < 1 || nx >= gridSize - 1 || nz < 1 || nz >= gridSize - 1) continue;
+      const idx = nz * gridSize + nx;
+      if (map.walkGrid[idx] === 1 && !occupied.has(idx)) open++;
+    }
+  }
+  return open >= minOpen;
+}
+
+export function canPlaceOnSurface(
+  ctx: VignettePlacementContext,
+  type: string,
+  tx: number,
+  tz: number,
+  surface: PlacementSurface,
+  options: { minSpawnDist?: number; allowNearDistrict?: boolean; allowNearBridge?: boolean } = {}
+): boolean {
+  if (ctx.stats) ctx.stats.placementAttempts++;
+  const { map, occupied, usedCrystals, crystalBuildingClearance, reservedClearSet } = ctx;
+  const gridSize = map.size || DEFAULT_GRID_SIZE;
+  if (map.props.length >= ctx.maxPropCap) return false;
+  if (tx < 2 || tx >= gridSize - 2 || tz < 2 || tz >= gridSize - 2) return false;
+  const idx = tz * gridSize + tx;
+  if (occupied.has(idx) || usedCrystals.has(idx)) return false;
+  if (reservedClearSet && reservedClearSet.has(idx)) return false;
+  if (isInsideSpawnBuildZone(tx, tz, map.spawns)) return false;
+  const minSpawn = options.minSpawnDist ?? 15.0;
+  if (minDistToSpawns(tx, tz, map.spawns) < minSpawn) return false;
+
+  const b = map.biomes[idx];
+  const isPassable = PASSABLE_OVERHEAD_PROPS.has(type);
+
+  if (surface === 'asphalt_overhead') {
+    if (!isPassable && type !== 'sectorEdgeBlastPortal') return false;
+    if (type === 'tunnelPortalArch' || type === 'tunnelRoofVentDeck') {
+      return (b === BIOME.ASPHALT || b === BIOME.DIRT) && map.walkGrid[idx] === 1;
+    }
+    return b === BIOME.ASPHALT && map.walkGrid[idx] === 1;
+  }
+
+  if (surface === 'concrete_floor') {
+    if (!isPassable) return false;
+    return (b === BIOME.CONCRETE || b === BIOME.DIRT) && map.walkGrid[idx] === 1;
+  }
+
+  if (surface === 'water') {
+    return b === BIOME.WATER;
+  }
+
+  if (surface === 'water_or_seep') {
+    return b === BIOME.WATER || b === BIOME.SEEP;
+  }
+
+  if (surface === 'bank') {
+    if (b !== BIOME.DIRT && b !== BIOME.MARSH) return false;
+    if (map.walkGrid[idx] !== 1) return false;
+    if (!options.allowNearBridge && isNearBridgeOrSalvage(map, tx, tz, 2.2)) return false;
+    return true;
+  }
+
+  // 'land'
+  if (b !== BIOME.DIRT && b !== BIOME.MARSH) return false;
+  if (map.walkGrid[idx] !== 1) return false;
+  if (!isPassable && crystalBuildingClearance[idx]) return false;
+  if (!isPassable && isNearProtectedTerrain(map, tx, tz, 2)) return false;
+  if (!options.allowNearBridge && isNearBridgeOrSalvage(map, tx, tz, 2.5)) return false;
+  if (!isPassable && !hasWalkableBreathingRoom(map, occupied, tx, tz, 4)) return false;
+  return true;
+}
+
+function tryPlaceDressingProp(
+  ctx: VignettePlacementContext,
+  type: string,
+  tx: number,
+  tz: number,
+  surface: PlacementSurface,
+  scaleMin: number,
+  scaleMax: number,
+  yaw: number | null,
+  options: { minSpawnDist?: number; allowNearBridge?: boolean; jitter?: number; minPeerDist?: number } = {}
+): MapProp | null {
+  const rx = Math.round(tx);
+  const rz = Math.round(tz);
+  if (!canPlaceOnSurface(ctx, type, rx, rz, surface, options)) return null;
+  if (options.minPeerDist && !ctx.farEnough(type, rx, rz, options.minPeerDist)) return null;
+  return ctx.registerProp(type, rx, rz, scaleMin, scaleMax, yaw, options.jitter ?? 0.08);
+}
+
+function computeRoadYaw(biomes: Uint8Array, gridSize: number, tx: number, tz: number): number {
+  const isRoad = (x: number, z: number): boolean =>
+    x >= 0 && x < gridSize && z >= 0 && z < gridSize && biomes[z * gridSize + x] === BIOME.ASPHALT;
+  let sx = 0;
+  let sz = 0;
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (dx === 0 && dz === 0) continue;
+      if (!isRoad(tx + dx, tz + dz)) continue;
+      const dot = dx + dz * 0.001 >= 0 ? 1 : -1;
+      sx += dx * dot;
+      sz += dz * dot;
+    }
+  }
+  if (Math.hypot(sx, sz) < 0.1) return 0;
+  return Math.atan2(sx, sz);
+}
 
 const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -615,4 +871,234 @@ export function placeUtilityLinkDressing(ctx: VignettePlacementContext): void {
       }
     }
   }
+}
+
+/**
+ * Dress major highways with roadside lights, guardrails, sound walls, cantilever signs,
+ * overhead gantry/lantern arches, and bridgeheads with abutment/pier/suspension structures.
+ */
+export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext): void {
+  const { map, rng, districtTileIndex } = ctx;
+  const { biomes, walkGrid } = map;
+  const gridSize = map.size || DEFAULT_GRID_SIZE;
+
+  // 1. Bridgehead Abutments, Suspension Pylons & Channel Pier Columns (bridges + dry-ground viaducts)
+  const bridges = [
+    ...(Array.isArray(map.bridges) ? map.bridges : []),
+    ...(Array.isArray(map.viaducts) ? map.viaducts : []),
+  ];
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    const ax = br.ax ?? br.tx;
+    const az = br.az ?? br.tz;
+    const bx = br.bx ?? br.tx;
+    const bz = br.bz ?? br.tz;
+    const yaw = br.yaw ?? Math.atan2(bx - ax, bz - az);
+    const px = Math.cos(yaw);
+    const pz = -Math.sin(yaw);
+
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    for (const [ex, ez, dir] of [
+      [ax, az, -1],
+      [bx, bz, 1],
+    ]) {
+      for (const side of [1, -1]) {
+        let placedAbutment = false;
+        for (const back of [0, 1, 2, -1]) {
+          for (const lat of [2.4, 3.2]) {
+            if (
+              tryPlaceDressingProp(
+                ctx,
+                'bridgeAbutmentWall',
+                ex + px * side * lat + fx * dir * back,
+                ez + pz * side * lat + fz * dir * back,
+                'bank',
+                0.96,
+                1.1,
+                yaw,
+                {
+                  allowNearBridge: true,
+                  minPeerDist: 3.5,
+                }
+              )
+            ) {
+              placedAbutment = true;
+              break;
+            }
+          }
+          if (placedAbutment) break;
+        }
+      }
+    }
+
+    const mx = (ax + bx) * 0.5;
+    const mz = (az + bz) * 0.5;
+    const p1x = ax + (bx - ax) * 0.35;
+    const p1z = az + (bz - az) * 0.35;
+    const p2x = ax + (bx - ax) * 0.65;
+    const p2z = az + (bz - az) * 0.65;
+    for (const [sx, sz] of [
+      [p1x + px * 2.5, p1z + pz * 2.5],
+      [p2x - px * 2.5, p2z - pz * 2.5],
+    ]) {
+      if (
+        !tryPlaceDressingProp(ctx, 'bridgeSuspensionPylon', sx, sz, 'bank', 0.98, 1.12, yaw, {
+          allowNearBridge: true,
+          minPeerDist: 4.0,
+        })
+      ) {
+        tryPlaceDressingProp(ctx, 'bridgeSuspensionPylon', sx, sz, 'water_or_seep', 0.98, 1.12, yaw, {
+          allowNearBridge: true,
+          minPeerDist: 4.0,
+        });
+      }
+    }
+    if (
+      !tryPlaceDressingProp(ctx, 'bridgePierColumn', mx + px * 2.2, mz + pz * 2.2, 'water_or_seep', 0.96, 1.1, yaw, {
+        allowNearBridge: true,
+        minPeerDist: 3.5,
+      })
+    ) {
+      tryPlaceDressingProp(ctx, 'bridgePierColumn', mx + px * 2.2, mz + pz * 2.2, 'bank', 0.96, 1.1, yaw, {
+        allowNearBridge: true,
+        minPeerDist: 3.5,
+      });
+    }
+    if (
+      !tryPlaceDressingProp(ctx, 'bridgePierColumn', mx - px * 2.2, mz - pz * 2.2, 'water_or_seep', 0.96, 1.1, yaw, {
+        allowNearBridge: true,
+        minPeerDist: 3.5,
+      })
+    ) {
+      tryPlaceDressingProp(ctx, 'bridgePierColumn', mx - px * 2.2, mz - pz * 2.2, 'bank', 0.96, 1.1, yaw, {
+        allowNearBridge: true,
+        minPeerDist: 3.5,
+      });
+    }
+  }
+
+  // 2. Periodic Highway Roadside Dressing (outside spawn zones, preserving open road clearance)
+  const shoulderSamples: Array<[number, number, number]> = [];
+  const roadSamples: Array<[number, number, number]> = [];
+  for (let tz = 8; tz < gridSize - 8; tz += 3) {
+    for (let tx = 8; tx < gridSize - 8; tx += 3) {
+      const idx = tz * gridSize + tx;
+      if (biomes[idx] !== BIOME.ASPHALT || walkGrid[idx] !== 1) continue;
+      if (isInsideSpawnBuildZone(tx, tz, map.spawns)) continue;
+      if (minDistToSpawns(tx, tz, map.spawns) < 16) continue;
+      if (isNearBridgeOrSalvage(map, tx, tz, 4.0)) continue;
+      const yaw = computeRoadYaw(biomes, gridSize, tx, tz);
+      roadSamples.push([tx, tz, yaw]);
+      const px = Math.cos(yaw);
+      const pz = -Math.sin(yaw);
+      const side = (tx + tz) % 2 === 0 ? 1 : -1;
+      const stx = Math.round(tx + px * side * 2.0);
+      const stz = Math.round(tz + pz * side * 2.0);
+      if (stx >= 3 && stx < gridSize - 3 && stz >= 3 && stz < gridSize - 3) {
+        shoulderSamples.push([stx, stz, yaw]);
+      }
+    }
+  }
+
+  let lightCount = 0;
+  let guardrailCount = 0;
+  let soundWallCount = 0;
+  let signMastCount = 0;
+  let barrierCount = 0;
+  for (let i = 0; i < shoulderSamples.length && map.props.length < ctx.maxPropCap; i++) {
+    const [tx, tz, yaw] = shoulderSamples[i];
+    const inDist = districtTileIndex[tz * gridSize + tx] >= 0;
+    const roll = rng.next();
+    if (!inDist && lightCount < 32 && roll < 0.34) {
+      if (
+        tryPlaceDressingProp(ctx, 'highwayLightPylon', tx, tz, 'land', 0.96, 1.1, yaw + Math.PI * 0.5, {
+          minPeerDist: 14.0,
+        })
+      ) {
+        lightCount++;
+      }
+    } else if (!inDist && guardrailCount < 22 && roll < 0.54) {
+      if (
+        tryPlaceDressingProp(ctx, 'roadsideGuardrail', tx, tz, 'land', 0.95, 1.08, yaw, {
+          minPeerDist: 12.0,
+        })
+      ) {
+        guardrailCount++;
+      }
+    } else if (soundWallCount < 16 && roll < 0.7) {
+      if (
+        tryPlaceDressingProp(ctx, 'highwaySoundWall', tx, tz, 'land', 0.96, 1.1, yaw, {
+          minPeerDist: 15.0,
+        })
+      ) {
+        soundWallCount++;
+      }
+    } else if (signMastCount < 12 && roll < 0.85) {
+      if (
+        tryPlaceDressingProp(ctx, 'cantileverSignMast', tx, tz, 'land', 0.98, 1.12, yaw, {
+          minPeerDist: 22.0,
+        })
+      ) {
+        signMastCount++;
+      }
+    } else if (barrierCount < 16) {
+      if (
+        tryPlaceDressingProp(ctx, 'jerseyBarrierRun', tx, tz, 'land', 0.94, 1.06, yaw, {
+          minPeerDist: 16.0,
+        })
+      ) {
+        barrierCount++;
+      }
+    }
+  }
+
+  // 3. Passable Overhead Arches along avenues & district entrances
+  let gantryCount = 0;
+  let crosswalkCount = 0;
+  let lanternCount = 0;
+  for (let i = 0; i < roadSamples.length && map.props.length < ctx.maxPropCap; i++) {
+    const [tx, tz, yaw] = roadSamples[i];
+    const dIdx = districtTileIndex[tz * gridSize + tx];
+    if (dIdx >= 0) {
+      const d = map.urbanDistricts[dIdx];
+      if (d?.kind === 'bio_civic' && lanternCount < 10) {
+        if (
+          tryPlaceDressingProp(ctx, 'neonLanternArch', tx, tz, 'asphalt_overhead', 0.98, 1.1, yaw, {
+            minPeerDist: 18.0,
+          })
+        ) {
+          lanternCount++;
+        }
+      } else if (crosswalkCount < 12) {
+        if (
+          tryPlaceDressingProp(ctx, 'crosswalkSignalArch', tx, tz, 'asphalt_overhead', 0.98, 1.08, yaw, {
+            minPeerDist: 18.0,
+          })
+        ) {
+          crosswalkCount++;
+        }
+      }
+    } else if (gantryCount < 8) {
+      if (
+        tryPlaceDressingProp(ctx, 'highwayGantrySpan', tx, tz, 'asphalt_overhead', 1.0, 1.12, yaw, {
+          minPeerDist: 28.0,
+        })
+      ) {
+        gantryCount++;
+      }
+    } else if (lanternCount < 8 && (lanternCount < 3 || rng.next() < 0.35)) {
+      if (
+        tryPlaceDressingProp(ctx, 'neonLanternArch', tx, tz, 'asphalt_overhead', 0.98, 1.1, yaw, {
+          minPeerDist: 22.0,
+        })
+      ) {
+        lanternCount++;
+      }
+    }
+  }
+}
+
+export function getWorldBoundsCheck(wx: number, wz: number, worldSize = 384): boolean {
+  return wx >= 2.0 && wx <= worldSize - 2.0 && wz >= 2.0 && wz <= worldSize - 2.0;
 }

@@ -28,11 +28,11 @@ import {
 import { generateUrbanDistricts } from './roadsAndUrban.js';
 import {
   COLORED_WAVE6_PROP_TYPES,
-  populateFrontierVignettes,
+  placeGraphBridgeProps,
+  placeUtilityLinkDressing,
   populateHighwayAndBridgeDressing,
   type VignettePlacementContext,
-} from './vignettes.js';
-import { placeGraphBridgeProps, placeUtilityLinkDressing } from './networkDressing.js';
+} from './networkDressing.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
 
 export interface PopulatePropsOptions {
@@ -231,6 +231,16 @@ export function populateRichProps(
   const cellSize = 10;
   const propBuckets = new Map<number, MapProp[]>();
   const bucketKey = (cx: number, cz: number): number => ((cx + 128) << 10) | (cz + 128);
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    const key = bucketKey(Math.floor(p.x / cellSize), Math.floor(p.z / cellSize));
+    let bucket = propBuckets.get(key);
+    if (!bucket) {
+      bucket = [];
+      propBuckets.set(key, bucket);
+    }
+    bucket.push(p);
+  }
 
   // Reuse pre-computed urban districts (zoned before highways), or generate if omitted
   const districts =
@@ -811,7 +821,7 @@ export function populateRichProps(
       },
     });
   }
-  // Cohesive Wave 6 Frontier Diorama Vignettes, Highway/Bridge/Tunnel/Portal Dressing & Expansion Framing
+  // Cohesive Wave 6 Highway/Bridge Dressing & Expansion Framing (vignettes now composed via SceneKits #49)
   const vignetteStats = { placementAttempts: 0 };
   const vignetteCtx: VignettePlacementContext = {
     map,
@@ -830,8 +840,6 @@ export function populateRichProps(
       return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter);
     },
   };
-  activeStage = 'vignettes';
-  populateFrontierVignettes(vignetteCtx);
   activeStage = 'network_bridges';
   placeGraphBridgeProps(vignetteCtx);
   activeStage = 'network_utility';

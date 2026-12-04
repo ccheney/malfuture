@@ -36,7 +36,9 @@ export type FieldId =
   | 'lowGround'
   | 'contested'
   | 'midMap'
-  | 'mapEdge';
+  | 'mapEdge'
+  | 'nearMaglev'
+  | 'offMaglev';
 
 export type PartSurface = 'land' | 'asphalt_overhead' | 'concrete_floor' | 'water' | 'water_or_seep' | 'bank';
 
@@ -124,6 +126,8 @@ export interface SceneKit {
   states: SceneState[];
   blocking: SceneBlocking;
   rule?: KitRule;
+  /** Optional map infrastructure anchor binding for pre-placed tunnels or edge portals. */
+  anchorBind?: 'tunnel' | 'edgePortal';
   /** Maximum placements of this kit per map (defaults by tier if omitted). */
   maxCount?: number;
 }

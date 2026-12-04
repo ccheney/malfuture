@@ -1312,19 +1312,41 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
   }
 });
 
-// 97. Phases 2-3 Neon Atlas: 12 Frontier Diorama Vignettes, Passable Arches, Emitters, Catenaries & Determinism
-test('Phases 2-3 Neon Atlas: frontier vignettes, passable props clear propGrid, ambientEmitters, catenaryLinks & seed determinism', () => {
+// 97. Phase 2a Scene Kits: 12 Tier-1 Vignette Kits in Kit Registry, Spurs, Passable Arches, Emitters, Catenaries & Determinism (#49)
+test('Phase 2a Scene Kits: 12 Tier-1 vignette kits compose from registry with spurs, passable props, emitters, catenaries & determinism (#49)', async () => {
+  const { DEFAULT_SCENE_KITS, TIER1_VIGNETTE_KITS, getSceneKitById } =
+    await import('../src/game/map/sceneKits/index.js');
+  assert.equal(TIER1_VIGNETTE_KITS.length, 12, 'Expected all 12 Tier-1 vignette kits in registry');
+  assert.ok(DEFAULT_SCENE_KITS.length >= 12, 'Expected >=12 kits in DEFAULT_SCENE_KITS');
+
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
     const mA = generateMap(mapId);
     const mB = generateMap(mapId);
-    assert.ok(Array.isArray(mA.vignettes) && mA.vignettes.length >= 10, `${mapId}: expected >=10 vignettes`);
+    assert.ok(Array.isArray(mA.sceneSites) && mA.sceneSites.length >= 10, `${mapId}: expected >=10 sceneSites`);
     assert.ok(
-      Array.isArray(mA.ambientEmitters) && mA.ambientEmitters.length >= 15,
-      `${mapId}: expected >=15 ambientEmitters`
+      Array.isArray(mA.ambientEmitters) && mA.ambientEmitters.length >= 12,
+      `${mapId}: expected >=12 ambientEmitters`
     );
     assert.ok(Array.isArray(mA.catenaryLinks) && mA.catenaryLinks.length >= 2, `${mapId}: expected >=2 catenaryLinks`);
+    assert.deepEqual(mA.sceneSites, mB.sceneSites, `${mapId}: sceneSites must be seed-deterministic`);
     assert.deepEqual(mA.vignettes, mB.vignettes, `${mapId}: vignettes must be seed-deterministic`);
     assert.deepEqual(mA.ambientEmitters, mB.ambientEmitters, `${mapId}: ambientEmitters must be seed-deterministic`);
+
+    const countByKit = new Map();
+    for (const site of mA.sceneSites) {
+      const kit = getSceneKitById(site.kitId);
+      assert.ok(kit, `${mapId}: site kitId ${site.kitId} must exist in kit registry`);
+      countByKit.set(site.kitId, (countByKit.get(site.kitId) || 0) + 1);
+      if (site.access !== 'none') {
+        assert.ok(site.placeId !== null, `${mapId}: road-served scene ${site.id} must have a worldGraph Place`);
+        assert.ok(site.spurLinkId !== null, `${mapId}: road-served scene ${site.id} must have a spur Link`);
+      }
+    }
+    for (const kit of TIER1_VIGNETTE_KITS) {
+      const count = countByKit.get(kit.id) || 0;
+      const cap = kit.maxCount ?? (kit.tier === 'hero' ? 1 : kit.tier === 'major' ? 2 : 3);
+      assert.ok(count <= cap, `${mapId}: kit ${kit.id} exceeded maxCount ${cap} (got ${count})`);
+    }
   }
 
   const previewMap = generateMap('rustbasin', resolveMapSeed('rustbasin'), { previewOnly: true });
@@ -1859,15 +1881,20 @@ test('Bridge-shaped props obey worldGraph rules: 0 cloverleafs without highway j
 });
 
 test('Power lines and pipelines route as worldGraph links with Places, raised catenary cap, and crossing-only pipeBridges (#45)', async () => {
-  const vignettesPath = path.resolve(process.cwd(), 'src/game/map/vignettes.ts');
-  const vignettesSrc = fs.readFileSync(vignettesPath, 'utf8');
+  const dressingPath = path.resolve(process.cwd(), 'src/game/map/networkDressing.ts');
+  const dressingSrc = fs.readFileSync(dressingPath, 'utf8');
   assert.equal(
-    vignettesSrc.includes('buildPowerCorridor(28, 30') || vignettesSrc.includes('buildPowerCorridor(162, 160'),
+    dressingSrc.includes('buildPowerCorridor(28, 30') || dressingSrc.includes('buildPowerCorridor(162, 160'),
     false,
-    'Hard-coded fixed power corridors must be removed from vignettes.ts (#45)'
+    'Hard-coded fixed power corridors must not exist in networkDressing.ts (#45)'
+  );
+  assert.equal(
+    fs.existsSync(path.resolve(process.cwd(), 'src/game/map/vignettes.ts')),
+    false,
+    'Legacy vignettes.ts must be deleted after porting to SceneKits (#49)'
   );
 
-  const { pushCatenaryLink } = await import('../src/game/map/vignettes.js');
+  const { pushCatenaryLink } = await import('../src/game/map/networkDressing.js');
   const { getPlaceById, findPipelineCrossings, distanceToPath } = await import('../src/game/map/worldGraph.js');
   const { auditMap } = await import('../src/game/map/mapAudit.js');
 

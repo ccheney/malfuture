@@ -713,7 +713,17 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   let frontierOutpostPropsOutsideDistricts = 0;
   let standaloneFrontierOutpostPropsCount = 0;
 
+  const sceneSites = mapData.sceneSites || [];
+  const scenePropIds = new Set<number>();
+  for (let i = 0; i < sceneSites.length; i++) {
+    const pIds = sceneSites[i].propIds;
+    if (Array.isArray(pIds)) {
+      for (let j = 0; j < pIds.length; j++) scenePropIds.add(pIds[j]);
+    }
+  }
+
   interface IndexedProp {
+    id: number | undefined;
     type: string;
     tx: number;
     tz: number;
@@ -736,11 +746,16 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
         break;
       }
     }
-    indexedProps[i] = { type: p.type, tx, tz, x: p.x, z: p.z, inDistrict };
+    indexedProps[i] = { id: p.id, type: p.type, tx, tz, x: p.x, z: p.z, inDistrict };
   }
 
   const vignetteR2 = 10 * tileSize * (10 * tileSize);
   const isInsideAnyScene = (ip: IndexedProp): boolean => {
+    if (ip.id !== undefined && scenePropIds.has(ip.id)) return true;
+    for (let i = 0; i < sceneSites.length; i++) {
+      const s = sceneSites[i];
+      if ((ip.x - s.x) * (ip.x - s.x) + (ip.z - s.z) * (ip.z - s.z) <= vignetteR2) return true;
+    }
     for (let i = 0; i < vignettes.length; i++) {
       const v = vignettes[i];
       if ((ip.x - v.cx) * (ip.x - v.cx) + (ip.z - v.cz) * (ip.z - v.cz) <= vignetteR2) return true;
@@ -823,9 +838,12 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
           if (!NATURE_AND_AMBIENT_PROPS.has(other.type)) otherBuiltCount++;
         }
         const hasConcretePad = hasBiomeInRadius(biomes, size, ip.tx, ip.tz, 4, AUDIT_BIOME.CONCRETE);
-        const nearVignette = vignettes.some(
-          (v) => (ip.x - v.cx) * (ip.x - v.cx) + (ip.z - v.cz) * (ip.z - v.cz) <= nearVigDistSq
-        );
+        const nearScene =
+          (ip.id !== undefined && scenePropIds.has(ip.id)) ||
+          sceneSites.some((s) => (ip.x - s.x) * (ip.x - s.x) + (ip.z - s.z) * (ip.z - s.z) <= nearVigDistSq);
+        const nearVignette =
+          nearScene ||
+          vignettes.some((v) => (ip.x - v.cx) * (ip.x - v.cx) + (ip.z - v.cz) * (ip.z - v.cz) <= nearVigDistSq);
         const isClusteredAroundPad = siblingOutpostCount >= 1 && (hasPadProp || hasConcretePad);
         const isInMultiPropScene = nearVignette && otherBuiltCount >= 1;
         if (!isClusteredAroundPad && !isInMultiPropScene) {
@@ -845,6 +863,9 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   }
 
   const sceneKindsSet = new Set<string>();
+  for (let i = 0; i < sceneSites.length; i++) {
+    sceneKindsSet.add(sceneSites[i].kitId);
+  }
   for (let i = 0; i < vignettes.length; i++) {
     sceneKindsSet.add(vignettes[i].kind);
   }
@@ -927,7 +948,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     standaloneFrontierOutpostPropsCount,
     frontierOutpostPropsTotal,
     frontierOutpostPropsOutsideDistricts,
-    scenesCount: vignettes.length,
+    scenesCount: Math.max(sceneSites.length, vignettes.length),
     sceneKindsCount: sceneKinds.length,
     sceneKinds,
     roadEndsNotAtPlace,
