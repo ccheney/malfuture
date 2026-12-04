@@ -1,8 +1,9 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
+import { MAP_SIZE, TILE_SIZE, SeededRNG } from '../src/engine/math.js';
 import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE } from '../src/game/config.js';
-import { generateMap } from '../src/game/mapGen.js';
+import { MAPGEN_VERSION, deriveStablePropId, generateMap } from '../src/game/mapGen.js';
+import { populateRichProps } from '../src/game/map/urbanProps.js';
 import {
   NetSession,
   generateRoomCode,
@@ -91,10 +92,11 @@ test('Match serializeState() and restoreState() round-trip preserves buildings, 
 
   const snap = simA.serializeState();
   assert.equal(snap.v, 1);
+  assert.equal(snap.mapgenVersion, MAPGEN_VERSION);
   const jsonStr = JSON.stringify(snap);
   assert.ok(jsonStr.length > 500 && jsonStr.length < 500_000, `Compact JSON snapshot (${jsonStr.length} bytes)`);
 
-  const mapB = generateMap('rustbasin');
+  const mapB = generateMap('rustbasin', simA.seed);
   const simB = new Simulation(mapB, { enableAI: false });
   assert.equal(simB.restoreState(JSON.parse(jsonStr)), true, 'restoreState must succeed');
   assert.equal(simB.tick, simA.tick);
@@ -738,4 +740,184 @@ test('Launchpad net command & orbitalSats passes/rockets/burnup snapshot parity'
   assert.equal(guestSim.orbitalSats[0].launchingRockets.length, 1, 'Guest must sync ascending Launchpad rocket');
   const guestPad = guestSim.buildings.find((b) => b.id === pad.id);
   assert.equal(guestPad.rocketStage, 'launching');
+});
+
+test('Mismatched or unversioned saves, net snapshots, and lobby handshakes are refused with plain messages', () => {
+  const simA = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const simB = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const saved = simA.serializeState();
+  assert.equal(saved.mapgenVersion, MAPGEN_VERSION);
+
+  const unversionedSave = { ...saved };
+  delete unversionedSave.mapgenVersion;
+  assert.throws(
+    () => simB.restoreState(unversionedSave),
+    /map generator version mismatch.*unversioned/i,
+    'Unversioned save must be refused with a plain message'
+  );
+
+  const wrongVersionSave = { ...saved, mapgenVersion: MAPGEN_VERSION + 1 };
+  assert.throws(
+    () => simB.restoreState(wrongVersionSave),
+    /map generator version mismatch/i,
+    'Mismatched save version must be refused with a plain message'
+  );
+
+  const netSnap = simA.packNetSnapshot(0);
+  assert.equal(netSnap.mapgenVersion, MAPGEN_VERSION);
+  assert.throws(
+    () => simB.applyNetSnapshot({ ...netSnap, mapgenVersion: MAPGEN_VERSION - 1 }),
+    /map generator version mismatch/i,
+    'Mismatched network snapshot must be refused with a plain message'
+  );
+
+  // Lobby peer handshake version mismatch (Host refuses outdated Guest; Guest sees plain error)
+  const hostErrors = [];
+  const guestErrors = [];
+  const guestDisconnects = [];
+  let hostNet = null;
+  let guestNet = null;
+
+  const hostRoom = {
+    localPeerId: 'host-1',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send(_peerId, msg) {
+      guestNet.room.onMessage('host-1', msg);
+    },
+    broadcast(msg) {
+      guestNet.room.onMessage('host-1', msg);
+    },
+    sendToHost() {
+      return false;
+    },
+  };
+  const guestRoom = {
+    localPeerId: 'guest-old',
+    peers: new Map(),
+    getPeers: () => [{ peerId: 'host-1', callsign: 'Host' }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost(msg) {
+      hostNet.room.onMessage('guest-old', msg);
+      return true;
+    },
+  };
+
+  hostNet = new NetSession({
+    room: hostRoom,
+    callsign: 'Host',
+    onError: (err) => hostErrors.push(err.message),
+  });
+  hostNet.role = 'host';
+  hostNet.localTeam = 0;
+  hostNet.roomCode = 'MALF-VER1';
+  hostNet._peerToSlot.set('host-1', 0);
+  hostNet.lobbyState = hostNet._buildInitialLobbyState({ playerCount: 2 });
+
+  guestNet = new NetSession({
+    room: guestRoom,
+    callsign: 'OutdatedGuest',
+    mapgenVersion: MAPGEN_VERSION - 1,
+    onError: (err) => guestErrors.push(err.message),
+    onHostDisconnected: (reason) => guestDisconnects.push(reason),
+  });
+  guestNet.role = 'guest';
+  guestNet.roomCode = 'MALF-VER1';
+
+  guestRoom.onPeerJoined({ peerId: 'host-1' });
+  assert.equal(hostNet.lobbyState.slots[1].type, 'open', 'Mismatched peer must not be assigned a lobby slot');
+  assert.equal(hostNet._peerToSlot.has('guest-old'), false);
+  assert.ok(
+    hostErrors.some((m) => /map generator version/i.test(m)),
+    'Host must report plain mapgen version mismatch error'
+  );
+  assert.ok(
+    guestErrors.some((m) => /map generator version/i.test(m)),
+    'Guest must receive plain mapgen version mismatch error'
+  );
+  assert.ok(
+    guestDisconnects.some((m) => /map generator version/i.test(m)),
+    'Guest must be disconnected cleanly with plain message on version mismatch'
+  );
+});
+
+test('Stable prop IDs stay unchanged when a dummy generation stage is added before/between stages', () => {
+  // 1. Verify populateRichProps with an inserted dummy stage preserves IDs of every other stage
+  const baseMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const withDummyMap = generateMap('rustbasin', 1337, { previewOnly: true });
+
+  const baseUsed = new Set();
+  const dummyUsed = new Set();
+  populateRichProps(baseMap, baseUsed, new SeededRNG(9001));
+  populateRichProps(withDummyMap, dummyUsed, new SeededRNG(9001), {
+    extraStageBeforeVignettes: ({ addStageProp }) => {
+      addStageProp('dummy_stage', 'habBlock', 4, 4);
+      addStageProp('dummy_stage', 'streetLamp', 4, 5);
+      addStageProp('dummy_stage', 'cyberFence', 5, 4);
+    },
+  });
+
+  const dummyProps = withDummyMap.props.filter((p) => p.stage === 'dummy_stage');
+  assert.equal(dummyProps.length, 3, 'Dummy stage must insert its 3 props');
+  assert.equal(
+    withDummyMap.props.length,
+    baseMap.props.length + 3,
+    'Non-dummy stages must place the exact same count of props'
+  );
+
+  const nonDummyProps = withDummyMap.props.filter((p) => p.stage !== 'dummy_stage');
+  assert.equal(nonDummyProps.length, baseMap.props.length);
+  for (let i = 0; i < baseMap.props.length; i++) {
+    assert.equal(nonDummyProps[i].id, baseMap.props[i].id, `Prop[${i}] (${baseMap.props[i].stage}) ID must not shift`);
+    assert.equal(nonDummyProps[i].type, baseMap.props[i].type);
+    assert.equal(nonDummyProps[i].x, baseMap.props[i].x);
+    assert.equal(nonDummyProps[i].z, baseMap.props[i].z);
+  }
+
+  // 2. Verify Simulation._initDestructibleProps preserves propIds & save/restore when dummy stage props are prepended
+  const simBase = new Simulation(generateMap('rustbasin', 1337), { enableAI: false });
+  const targetBaseProp = simBase.destructibleProps.find((p) => p.state === 'intact' && p.blockedTiles?.length > 0);
+  assert.ok(targetBaseProp);
+
+  const prependedMap = generateMap('rustbasin', 1337);
+  const dummyFront = [
+    {
+      id: deriveStablePropId('dummy_front', 4 * MAP_SIZE + 4, 0),
+      stage: 'dummy_front',
+      type: 'habBlock',
+      x: 9,
+      y: 0,
+      z: 9,
+      yaw: 0,
+      scale: 1,
+    },
+    {
+      id: deriveStablePropId('dummy_front', 4 * MAP_SIZE + 5, 0),
+      stage: 'dummy_front',
+      type: 'streetLamp',
+      x: 9,
+      y: 0,
+      z: 11,
+      yaw: 0,
+      scale: 1,
+    },
+  ];
+  prependedMap.props = [...dummyFront, ...prependedMap.props];
+  const simWithDummy = new Simulation(prependedMap, { enableAI: false });
+  const matchedProp = simWithDummy.destructibleProps.find(
+    (p) =>
+      p.stage !== 'dummy_front' &&
+      p.x === targetBaseProp.x &&
+      p.z === targetBaseProp.z &&
+      p.type === targetBaseProp.type
+  );
+  assert.ok(matchedProp, 'Matching prop must exist in simulation with prepended dummy stage');
+  assert.equal(matchedProp.propId, targetBaseProp.propId, 'propId must stay unchanged when dummy props are prepended');
 });

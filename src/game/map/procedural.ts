@@ -8,6 +8,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, smoothstep, SeededRNG } from '.
 import {
   BIOME,
   LEGACY_GEN_SIZE,
+  MAPGEN_VERSION,
   PROC_RESOURCE_PRESETS,
   PROC_DENSITY_PRESETS,
   ARCHETYPES_BY_WATER,
@@ -750,6 +751,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const previewOnly = !!procOpts.previewOnly;
 
   const map = createMapObject({
+    mapgenVersion: MAPGEN_VERSION,
     id: 'procedural',
     seed,
     theme,

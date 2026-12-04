@@ -358,6 +358,8 @@ export interface SimProjectile {
 }
 
 export interface SimProp {
+  id?: number;
+  stage?: string;
   type: string;
   x: number;
   y: number;
@@ -782,6 +784,7 @@ export interface SimCivilian {
 }
 
 export interface SimMap {
+  mapgenVersion?: number;
   id?: string;
   name?: string;
   width?: number;

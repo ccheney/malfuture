@@ -3,6 +3,7 @@
  */
 
 import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
+import { MAPGEN_VERSION } from '../types.js';
 import { EXPANSION_MAPS } from '../expansionConfig.js';
 import {
   WAVE2_MAPS,
@@ -12,7 +13,7 @@ import {
   WAVE2_HAZARD_CONFIG,
 } from '../wave2MapConfig.js';
 
-export { WAVE2_MAPS, WAVE2_MAP_CATALOG, WAVE2_MAP_BY_ID, WAVE2_HAZARD_CONFIG, EXPANSION_MAPS };
+export { MAPGEN_VERSION, WAVE2_MAPS, WAVE2_MAP_CATALOG, WAVE2_MAP_BY_ID, WAVE2_HAZARD_CONFIG, EXPANSION_MAPS };
 
 export const LEGACY_GEN_SIZE = 144;
 export const DEFAULT_ROAD_GRID_LINES = [28, 58, 88, 118, 148, 174];
@@ -106,6 +107,8 @@ export interface ScrapFieldSpec extends WorldTilePoint {
 }
 
 export interface MapProp {
+  id?: number;
+  stage?: string;
   type: string;
   x: number;
   y: number;
@@ -313,6 +316,7 @@ export interface ProceduralConfigSummary {
 }
 
 export interface MapDataFields {
+  mapgenVersion?: number;
   id: string;
   seed: number;
   theme: string;
@@ -627,6 +631,22 @@ export const FRONTIER_OUTSKIRT_SPECS: Array<[string, string[], number, number]> 
   ['substationRelayTower', ['roadside', 'baseRim', 'dirtScatter'], 16, 15.5],
   ['cyberBazaarPavilion', ['curb', 'roadside', 'baseRim'], 16, 15.5],
 ];
+
+/**
+ * Derive a deterministic positive safe-integer prop ID from `(stage, anchorTile, slot)`
+ * so adding or removing props in other generation stages leaves existing IDs unchanged.
+ */
+export function deriveStablePropId(stage: string, anchorTile: number, slot = 0): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < stage.length; i++) {
+    h ^= stage.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const stage24 = ((h ^ (h >>> 16)) % 0xffffff) + 1;
+  const tile16 = Math.max(0, Math.floor(anchorTile)) & 0xffff;
+  const slot12 = Math.max(0, Math.floor(slot)) & 0xfff;
+  return stage24 * 0x10000000 + tile16 * 0x1000 + slot12 + 1;
+}
 
 export function normalizeSeed(raw: unknown, fallback = 1337): number {
   if (raw === undefined || raw === null || raw === '') return fallback >>> 0;

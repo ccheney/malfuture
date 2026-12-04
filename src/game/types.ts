@@ -3,6 +3,11 @@
  * networking, entity stats, map objects, and HUD callbacks.
  */
 
+/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1 living maps). */
+export const MAPGEN_VERSION = 2;
+
+export type MapId = string;
+
 export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rustborn';
 
 export type FactionSelectionId = FactionId | 'random';
@@ -533,6 +538,7 @@ export interface NetTeamSnapshot {
 }
 
 export interface NetSnapshot {
+  mapgenVersion?: number;
   netSeq?: number;
   serverTime?: number;
   eventSeq?: number;
@@ -577,6 +583,7 @@ export interface SimulationLike {
   units?: UnitState[];
   buildings?: BuildingState[];
   map?: {
+    mapgenVersion?: number;
     width?: number;
     size?: number;
     craterDepth?: Float32Array;

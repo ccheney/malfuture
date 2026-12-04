@@ -20,12 +20,14 @@ import {
   BIOME,
   TERRAIN_VERTEX_STRIDE,
   LEGACY_GEN_SIZE,
+  MAPGEN_VERSION,
   EXPANSION_MAP_BY_ID,
   WAVE2_MAP_BY_ID,
   WAVE2_MAPS,
   WAVE2_MAP_CATALOG,
   MAP_SEEDS,
   LEGACY_2P_MAPS,
+  deriveStablePropId,
   normalizeSeed,
   getSpawnZoneBounds,
   computeStarterClusters,
@@ -68,10 +70,12 @@ export type {
 };
 
 export {
+  MAPGEN_VERSION,
   WAVE2_MAPS,
   WAVE2_MAP_CATALOG,
   BIOME,
   TERRAIN_VERTEX_STRIDE,
+  deriveStablePropId,
   getSpawnZoneBounds,
   generateProceduralMap,
   buildTerrainMesh,
@@ -283,6 +287,7 @@ export function generateMap(
   const craterDepth = new Float32Array(N);
 
   const map = createMapObject({
+    mapgenVersion: MAPGEN_VERSION,
     id,
     seed,
     theme,

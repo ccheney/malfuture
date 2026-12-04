@@ -4,7 +4,7 @@
 
 import { TILE_SIZE } from '../../engine/math.js';
 import { BASE_ALLOY_STORAGE, BUILDINGS, REPAIR_CONFIG } from '../config.js';
-import type { NetSnapshot } from '../types.js';
+import { MAPGEN_VERSION, type NetSnapshot } from '../types.js';
 import type {
   SimActiveSwarm,
   SimBuildingState,
@@ -23,6 +23,13 @@ import { restoreWaypoints } from './commands.js';
 export const netSnapshotApplyMethods = {
   applyNetSnapshot(this: Simulation, snap: NetSnapshot): boolean {
     if (!snap || typeof snap !== 'object') return false;
+    const expectedMapgen = this.map?.mapgenVersion ?? MAPGEN_VERSION;
+    if (snap.mapgenVersion !== expectedMapgen) {
+      const gotLabel = snap.mapgenVersion === undefined ? 'unversioned' : String(snap.mapgenVersion);
+      throw new Error(
+        `Cannot apply network snapshot: map generator version mismatch (${gotLabel}, expected ${expectedMapgen}).`
+      );
+    }
 
     if (Number.isFinite(snap.time)) this.time = snap.time;
     if (Number.isFinite(snap.tick)) this.tick = snap.tick;

@@ -20,7 +20,7 @@ import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
 import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
-import { generateMap } from './game/mapGen.js';
+import { generateMap, MAPGEN_VERSION } from './game/mapGen.js';
 import { Simulation, type SimBuildingState, type SimFog, type SimUnitState } from './game/simulation.js';
 import {
   InputController,
@@ -182,6 +182,7 @@ interface SavedMatchSummary extends AutosaveSummary {
 
 interface SavedMatchPayload extends SavePayloadLike {
   v: number;
+  mapgenVersion?: number;
   savedAt: number;
   matchConfig: MatchOpts;
   camera?: SavedCameraState;
@@ -1433,6 +1434,7 @@ async function main(): Promise<void> {
       replayManager.startRecording({
         mapId,
         seed: map?.seed ?? mapSeed,
+        mapgenVersion: map?.mapgenVersion ?? MAPGEN_VERSION,
         procedural,
         matchConfig,
         teams: (sim.teams || []).map((t) => ({
@@ -1591,6 +1593,7 @@ async function main(): Promise<void> {
     }
     return {
       v: 1,
+      mapgenVersion: sim.map?.mapgenVersion ?? MAPGEN_VERSION,
       savedAt: Date.now(),
       matchConfig: { ...currentMatchOpts },
       camera: {
@@ -1617,6 +1620,11 @@ async function main(): Promise<void> {
     const saved = rawSaved as Partial<SavedMatchPayload> | null | undefined;
     if (!saved || saved.v !== 1 || !saved.sim || !saved.matchConfig) {
       return false;
+    }
+    const savedMapgen = saved.mapgenVersion ?? (saved.sim as { mapgenVersion?: unknown }).mapgenVersion;
+    if (savedMapgen !== MAPGEN_VERSION) {
+      const gotLabel = savedMapgen === undefined ? 'unversioned' : String(savedMapgen);
+      throw new Error(`Cannot load save: map generator version mismatch (${gotLabel}, expected ${MAPGEN_VERSION}).`);
     }
     localAi.releaseSessions?.();
     stopReplayPlayback();
@@ -1718,6 +1726,10 @@ async function main(): Promise<void> {
     try {
       const parsed = (await storage.loadAutosave()) as Partial<SavedMatchPayload> | null;
       if (!parsed || parsed.v !== 1 || !parsed.sim || !parsed.matchConfig || !parsed.summary) {
+        return null;
+      }
+      const savedMapgen = parsed.mapgenVersion ?? (parsed.sim as { mapgenVersion?: unknown }).mapgenVersion;
+      if (savedMapgen !== MAPGEN_VERSION) {
         return null;
       }
       return parsed as SavedMatchPayload;
@@ -2297,11 +2309,15 @@ async function main(): Promise<void> {
     },
     onLoadSlot: async (slotId: string) => {
       unlockAudio();
-      const saved = await storage.loadSlot(slotId);
-      if (saved && restoreSavedPayload(saved)) {
-        hudRef?.showToast?.(`Loaded ${slotId.toUpperCase()}`, 2200);
-      } else {
-        hudRef?.showToast?.(`Slot ${slotId.toUpperCase()} is empty or invalid`, 2400);
+      try {
+        const saved = await storage.loadSlot(slotId);
+        if (saved && restoreSavedPayload(saved)) {
+          hudRef?.showToast?.(`Loaded ${slotId.toUpperCase()}`, 2200);
+        } else {
+          hudRef?.showToast?.(`Slot ${slotId.toUpperCase()} is empty or invalid`, 2400);
+        }
+      } catch (err) {
+        hudRef?.showToast?.(getErrMsg(err) || `Failed to load ${slotId.toUpperCase()}`, 3400);
       }
     },
     onDeleteSlot: async (slotId: string) => {

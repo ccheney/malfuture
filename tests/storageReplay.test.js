@@ -1,6 +1,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { SIM_DT } from '../src/game/config.js';
+import { MAPGEN_VERSION, generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
 import { StorageManager, SAVE_SLOT_IDS, LEGACY_AUTOSAVE_KEY } from '../src/game/storageManager.js';
 import {
@@ -363,4 +364,38 @@ test('20 Hz .malfreplay recording, gzipped export/import, and 1x/2x/4x PlaybackC
       assert.equal(simReplay.units[i].hp, simLive.units[i].hp, `${speed}x unit[${i}].hp parity`);
     }
   }
+});
+
+test('MAPGEN_VERSION is stamped on maps/replays and mismatched or unversioned replays are refused with a plain message', async () => {
+  const map = generateMap('rustbasin', 1337);
+  assert.equal(map.mapgenVersion, MAPGEN_VERSION);
+
+  const recorder = new ReplayManager();
+  recorder.startRecording({ mapId: 'rustbasin', seed: 1337, localTeam: 0 });
+  const replay = recorder.stopRecording(10);
+  assert.equal(replay.mapgenVersion, MAPGEN_VERSION);
+  assert.equal(replay.header.mapgenVersion, MAPGEN_VERSION);
+
+  const unversioned = JSON.parse(JSON.stringify(replay));
+  delete unversioned.mapgenVersion;
+  delete unversioned.header.mapgenVersion;
+  await assert.rejects(
+    () => recorder.importReplayData(JSON.stringify(unversioned)),
+    /map generator version.*unversioned/i,
+    'Unversioned replay must be refused with a plain message'
+  );
+  assert.throws(
+    () => new PlaybackController(unversioned),
+    /map generator version.*unversioned/i,
+    'PlaybackController must refuse unversioned replay with a plain message'
+  );
+
+  const olderVersion = JSON.parse(JSON.stringify(replay));
+  olderVersion.mapgenVersion = MAPGEN_VERSION - 1;
+  olderVersion.header.mapgenVersion = MAPGEN_VERSION - 1;
+  await assert.rejects(
+    () => recorder.importReplayData(JSON.stringify(olderVersion)),
+    /map generator version/i,
+    'Mismatched replay version must be refused with a plain message'
+  );
 });

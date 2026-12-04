@@ -19,6 +19,7 @@ import {
   hasAdjacentBiome,
   minDistToSpawns,
   isInsideSpawnBuildZone,
+  deriveStablePropId,
   type TilePoint,
   type MapProp,
   type UrbanDistrict,
@@ -36,6 +37,10 @@ import { frameExpansionFeatures } from './expansionFeatures.js';
 export interface PopulatePropsOptions {
   densityMult?: number;
   allowSparseDry?: boolean;
+  /** Optional extra generation stage callback (used to test stage-independent prop ID stability). */
+  extraStageBeforeVignettes?: (ctx: {
+    addStageProp: (stage: string, type: string, tx: number, tz: number, yaw?: number, scale?: number) => MapProp | null;
+  }) => void;
 }
 
 interface DistrictTileBucket {
@@ -238,6 +243,17 @@ export function populateRichProps(
     return rng.int(0, 3) * (Math.PI * 0.5);
   };
 
+  let activeStage = 'scatter';
+  const slotCounts = new Map<string, number>();
+
+  const allocatePropId = (stage: string, tx: number, tz: number): number => {
+    const tileIndex = tz * MAP_SIZE + tx;
+    const slotKey = `${stage}:${tileIndex}`;
+    const slot = slotCounts.get(slotKey) ?? 0;
+    slotCounts.set(slotKey, slot + 1);
+    return deriveStablePropId(stage, tileIndex, slot);
+  };
+
   const addProp = (
     type: string,
     tx: number,
@@ -245,8 +261,10 @@ export function populateRichProps(
     scaleMin: number,
     scaleMax: number,
     yawOverride: number | null = null,
-    jitter = 0.32
+    jitter = 0.32,
+    stageOverride?: string
   ): MapProp => {
+    const stage = stageOverride || activeStage;
     const idx = tz * MAP_SIZE + tx;
     occupied.add(idx);
     propTileMap[idx] = 1;
@@ -260,6 +278,8 @@ export function populateRichProps(
     const isColored = COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type);
     const colorStyle = isColored ? (rng.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : rng.int(0, 9)) : -1;
     const prop: MapProp = {
+      id: allocatePropId(stage, tx, tz),
+      stage,
       type,
       x: wx,
       y: wy,
@@ -468,6 +488,7 @@ export function populateRichProps(
     const bucket = districtTileBuckets[di];
     if (bucket.allTiles.length === 0) continue;
 
+    activeStage = 'district_core';
     if (d.kind === 'megacity_core') {
       seedFromDistrictList(bucket, MEGA_PLAZA_LANDMARKS, 3.6, 1.02, 1.32, false);
       seedFromDistrictList(bucket, MEGA_TOWERS, 3.2, 1.08, 1.54, false);
@@ -481,6 +502,7 @@ export function populateRichProps(
     }
 
     // Curb street furniture lining roads inside each district
+    activeStage = 'district_curb';
     const curbTarget = Math.round((d.kind === 'megacity_core' ? 36 : 22) * densityMult);
     let curbCount = 0;
     for (let i = 0; i < bucket.curbTiles.length && curbCount < curbTarget && props.length < maxPropCap; i++) {
@@ -620,6 +642,7 @@ export function populateRichProps(
   }
   shuffle(lotCoords);
 
+  activeStage = 'district_lot';
   const span = lotStride - 1;
   for (let i = 0; i < lotCoords.length && props.length < districtBudget; i++) {
     const [gx, gz, di] = lotCoords[i];
@@ -651,6 +674,7 @@ export function populateRichProps(
   }
 
   // Second tight district infill pass inside megacity_core / industrial_hub / bio_civic so cores feel super dense
+  activeStage = 'district_infill';
   if (props.length < districtBudget) {
     const tightMinDist = densityMult < 0.65 ? 2.65 : 1.95;
     for (let di = 0; di < districts.length && props.length < districtBudget; di++) {
@@ -695,6 +719,7 @@ export function populateRichProps(
   };
 
   // Place monorailStation & monorailGantry strictly aligned along map.maglevRoute (or industrial hub fallback if no route)
+  activeStage = 'maglev_rail';
   const maglevPts = Array.isArray(map.maglevRoute) ? map.maglevRoute : [];
   if (maglevPts.length >= 2) {
     let placedRailStations = 0;
@@ -726,6 +751,7 @@ export function populateRichProps(
   }
 
   // Enriched roadside hardware & aligned highway structures (never scatter bridges/overpasses in random open dirt!)
+  activeStage = 'frontier_hardware';
   addFrontierPool('streetLamp', [curbTiles, baseRimTiles, roadsideTiles], 120, 9.0, 0.94, 1.12, false, true);
   addFrontierPool('cyberFence', [curbTiles, baseRimTiles, roadsideTiles], 90, 9.5, 0.94, 1.15, false, true);
   addFrontierPool('parkedCar', [curbTiles, baseRimTiles, roadsideTiles], 78, 10.0, 0.92, 1.12, false, true);
@@ -736,6 +762,7 @@ export function populateRichProps(
   addFrontierPool('pipeBridge', [curbTiles, riverbankTiles], 12, 22.0, 0.95, 1.22, false, false);
 
   // Frontier utility & tactical outposts across plains, base perimeters & ridges
+  activeStage = 'frontier_outpost';
   addFrontierPool(
     'solarConcentrator',
     [baseRimTiles, dirtScatterTiles, cliffRimTiles, outerRidgeTiles],
@@ -777,6 +804,30 @@ export function populateRichProps(
     false
   );
 
+  if (typeof propOpts.extraStageBeforeVignettes === 'function') {
+    propOpts.extraStageBeforeVignettes({
+      addStageProp: (stage, type, tx, tz, yaw = 0, scale = 1.0) => {
+        if (props.length >= maxPropCap) return null;
+        if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return null;
+        const { x, z } = map.tileToWorld(tx, tz);
+        const y = map.getHeightAtWorld(x, z);
+        const prop: MapProp = {
+          id: allocatePropId(stage, tx, tz),
+          stage,
+          type,
+          x,
+          y,
+          z,
+          yaw,
+          scale,
+          colorStyle: -1,
+        };
+        props.push(prop);
+        return prop;
+      },
+    });
+  }
+
   // Cohesive Wave 6 Frontier Diorama Vignettes, Highway/Bridge/Tunnel/Portal Dressing & Expansion Framing
   // (Replaces random open-dirt FRONTIER_OUTSKIRT_SPECS building scatter!)
   const vignetteCtx: VignettePlacementContext = {
@@ -794,11 +845,15 @@ export function populateRichProps(
       return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter);
     },
   };
+  activeStage = 'vignettes';
   populateFrontierVignettes(vignetteCtx);
+  activeStage = 'highway_dressing';
   populateHighwayAndBridgeDressing(vignetteCtx);
+  activeStage = 'expansion_frame';
   frameExpansionFeatures(vignetteCtx);
 
   // River/chasm islets (acidIslet) & overhead drones (skyDrone)
+  activeStage = 'acid_islet';
   const isletCap = scaleCount(44);
   let isletCount = 0;
   for (const pool of [seepTiles, marshTiles]) {
@@ -818,6 +873,7 @@ export function populateRichProps(
     }
   }
 
+  activeStage = 'sky_drone';
   const skyCap = scaleCount(38);
   let skyCount = 0;
   for (const pool of [seepTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
@@ -830,6 +886,7 @@ export function populateRichProps(
   }
 
   // Geological crags along cliff slopes & outer ridges
+  activeStage = 'rock_crag';
   const cragCap = scaleCount(112);
   let cragCount = 0;
   for (const pool of [cliffSlopeTiles, cliffRimTiles, ...(isLegacy2P ? [] : [outerRidgeTiles])]) {
@@ -842,6 +899,7 @@ export function populateRichProps(
   }
 
   // Natural frontier trees, moss bushes & spore ferns (keeping open battlefield lanes clear!)
+  activeStage = 'tree_cluster';
   const treeCap = scaleCount(300);
   let treeCount = 0;
   for (const pool of [riverbankTiles, cliffRimTiles, marshTiles, baseRimTiles, dirtScatterTiles]) {
@@ -857,6 +915,7 @@ export function populateRichProps(
     }
   }
 
+  activeStage = 'spore_fern';
   const fernCap = scaleCount(130);
   let fernCount = 0;
   for (const pool of [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])]) {
@@ -868,6 +927,7 @@ export function populateRichProps(
     }
   }
 
+  activeStage = 'bush_moss';
   const bushCap = scaleCount(178);
   let bushCount = 0;
   for (const pool of [marshTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
