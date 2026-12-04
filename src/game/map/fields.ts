@@ -14,13 +14,6 @@ export const FIELD_DIST_UNREACHABLE = 0xffff;
 const LANE_WIDEN_RADIUS = 2;
 const LANE_WIDEN_RADIUS_SQ = 5; // r ~ 2.24 tiles -> 5-tile wide corridor
 
-const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
 // Octile moves with integer 5 / 7 weights (7/5 = 1.40 vs sqrt(2) = 1.414)
 const OCTO_WEIGHTED: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0, 5],
@@ -105,15 +98,22 @@ function computeBfsDistanceField(size: number, rawSeeds: number[]): Uint16Array 
     const cur = queue[head++];
     const nextD = dist[cur] + 1;
     const cx = cur % size;
-    const cz = (cur - cx) / size;
-    for (let d = 0; d < 4; d++) {
-      const nx = cx + CARDINAL_4[d][0];
-      const nz = cz + CARDINAL_4[d][1];
-      if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
-      const nIdx = nz * size + nx;
-      if (dist[nIdx] !== FIELD_DIST_UNREACHABLE) continue;
-      dist[nIdx] = nextD;
-      queue[tail++] = nIdx;
+    // Cardinal neighbours in a fixed order: +x, -x, +z, -z.
+    if (cx + 1 < size && dist[cur + 1] === FIELD_DIST_UNREACHABLE) {
+      dist[cur + 1] = nextD;
+      queue[tail++] = cur + 1;
+    }
+    if (cx > 0 && dist[cur - 1] === FIELD_DIST_UNREACHABLE) {
+      dist[cur - 1] = nextD;
+      queue[tail++] = cur - 1;
+    }
+    if (cur + size < N && dist[cur + size] === FIELD_DIST_UNREACHABLE) {
+      dist[cur + size] = nextD;
+      queue[tail++] = cur + size;
+    }
+    if (cur >= size && dist[cur - size] === FIELD_DIST_UNREACHABLE) {
+      dist[cur - size] = nextD;
+      queue[tail++] = cur - size;
     }
   }
 
@@ -150,11 +150,6 @@ function isWalkableTerrainTile(biomes: Uint8Array, walkGrid: Uint8Array, idx: nu
   if (walkGrid[idx] !== 1) return false;
   const b = biomes[idx];
   return b !== BIOME.CLIFF && b !== BIOME.WATER && b !== BIOME.SEEP;
-}
-
-function canStepTerrain(biomes: Uint8Array, heights: Float32Array, aIdx: number, bIdx: number): boolean {
-  if (biomes[aIdx] === BIOME.RAMP || biomes[bIdx] === BIOME.RAMP) return true;
-  return Math.abs(heights[aIdx] - heights[bIdx]) <= 1.45;
 }
 
 function findNearestWalkableTile(
@@ -197,93 +192,143 @@ interface SpawnPathResult {
   parent: Int32Array;
 }
 
+/** Octile neighbour offsets in `OCTO_WEIGHTED` order, as tile-index deltas for a `size`-wide grid. */
+function octileIndexDeltas(size: number): Int32Array {
+  const out = new Int32Array(OCTO_WEIGHTED.length);
+  for (let d = 0; d < OCTO_WEIGHTED.length; d++) out[d] = OCTO_WEIGHTED[d][1] * size + OCTO_WEIGHTED[d][0];
+  return out;
+}
+
+/**
+ * Per-tile bit mask of the octile moves a unit may take on bare terrain: bit `d` is set when the step to
+ * neighbour `OCTO_WEIGHTED[d]` stays on the grid, lands on walkable terrain within the climb limit, and
+ * (for a diagonal) both tiles it cuts past are walkable and climbable from the start tile. Built once per
+ * map and shared by every spawn search, so the searches read one byte per tile instead of re-testing.
+ */
+export function buildTerrainStepMask(
+  size: number,
+  biomes: Uint8Array,
+  heights: Float32Array,
+  walkGrid: Uint8Array
+): Uint8Array {
+  const N = size * size;
+  const walk = new Uint8Array(N);
+  const ramp = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const b = biomes[i];
+    walk[i] = walkGrid[i] === 1 && b !== BIOME.CLIFF && b !== BIOME.WATER && b !== BIOME.SEEP ? 1 : 0;
+    ramp[i] = b === BIOME.RAMP ? 1 : 0;
+  }
+  const deltas = octileIndexDeltas(size);
+  const mask = new Uint8Array(N);
+  // `canStepTerrain`, inlined: either tile a ramp, or a height step of at most 1.45.
+  const stepOk = (a: number, n: number): boolean =>
+    walk[n] === 1 && (ramp[a] === 1 || ramp[n] === 1 || Math.abs(heights[a] - heights[n]) <= 1.45);
+  for (let tz = 0; tz < size; tz++) {
+    const row = tz * size;
+    for (let tx = 0; tx < size; tx++) {
+      const cur = row + tx;
+      // Axis neighbours in OCTO_WEIGHTED order: +x = bit 0, -x = 1, +z = 2, -z = 3.
+      const px = tx + 1 < size && stepOk(cur, cur + 1);
+      const mx = tx > 0 && stepOk(cur, cur - 1);
+      const pz = tz + 1 < size && stepOk(cur, cur + size);
+      const mz = tz > 0 && stepOk(cur, cur - size);
+      let bits = (px ? 1 : 0) | (mx ? 2 : 0) | (pz ? 4 : 0) | (mz ? 8 : 0);
+      // Diagonals (bits 4-7: (+1,+1), (-1,+1), (+1,-1), (-1,-1)) need both tiles they cut past.
+      if (px && pz && stepOk(cur, cur + deltas[4])) bits |= 16;
+      if (mx && pz && stepOk(cur, cur + deltas[5])) bits |= 32;
+      if (px && mz && stepOk(cur, cur + deltas[6])) bits |= 64;
+      if (mx && mz && stepOk(cur, cur + deltas[7])) bits |= 128;
+      mask[cur] = bits;
+    }
+  }
+  return mask;
+}
+
+/**
+ * Octile Dijkstra (integer 5 / 7 weights, Dial buckets) from `startIdx` over `stepMask`. Returns raw
+ * costs (`RAW_COST_INF` where unreached) and the parent tree. Ties settle in push order, which depends
+ * only on the grid, so the tree is deterministic.
+ */
+export const RAW_COST_INF = 0x3fffffff;
+export function octileCostField(
+  size: number,
+  stepMask: Uint8Array,
+  startIdx: number,
+  rawCost: Int32Array,
+  parent: Int32Array | null
+): void {
+  rawCost.fill(RAW_COST_INF);
+  if (parent) parent.fill(-1);
+  if (startIdx < 0) return;
+  const deltas = octileIndexDeltas(size);
+  // 8 circular buckets (largest edge 7 < 8), each a growable typed array emptied when its cost is done.
+  const cap = 1024;
+  const buckets: Int32Array[] = [];
+  const heads = new Int32Array(8);
+  const tails = new Int32Array(8);
+  for (let b = 0; b < 8; b++) buckets.push(new Int32Array(cap));
+  rawCost[startIdx] = 0;
+  buckets[0][tails[0]++] = startIdx;
+  let active = 1;
+  let curCost = 0;
+  while (active > 0) {
+    let slot = curCost & 7;
+    while (heads[slot] >= tails[slot]) {
+      heads[slot] = 0;
+      tails[slot] = 0;
+      curCost++;
+      slot = curCost & 7;
+    }
+    const cur = buckets[slot][heads[slot]++];
+    active--;
+    if (rawCost[cur] !== curCost) continue;
+    const bits = stepMask[cur];
+    if (bits === 0) continue;
+    for (let d = 0; d < 8; d++) {
+      if ((bits & (1 << d)) === 0) continue;
+      const nIdx = cur + deltas[d];
+      const nextCost = curCost + (d < 4 ? 5 : 7);
+      if (nextCost < rawCost[nIdx]) {
+        rawCost[nIdx] = nextCost;
+        if (parent) parent[nIdx] = cur;
+        const ns = nextCost & 7;
+        let q = buckets[ns];
+        if (tails[ns] >= q.length) {
+          const grown = new Int32Array(q.length * 2);
+          grown.set(q);
+          buckets[ns] = q = grown;
+        }
+        q[tails[ns]++] = nIdx;
+        active++;
+      }
+    }
+  }
+}
+
 function computeSpawnWalkableField(
   startTx: number,
   startTz: number,
   size: number,
   biomes: Uint8Array,
-  heights: Float32Array,
-  walkGrid: Uint8Array
+  walkGrid: Uint8Array,
+  stepMask: Uint8Array,
+  rawCost: Int32Array
 ): SpawnPathResult {
   const N = size * size;
   const distances = new Uint16Array(N);
   distances.fill(FIELD_DIST_UNREACHABLE);
   const parent = new Int32Array(N);
-  parent.fill(-1);
-
   const startIdx = findNearestWalkableTile(startTx, startTz, size, biomes, walkGrid, 8);
-  if (startIdx < 0) {
-    return { startIdx: -1, distances, parent };
-  }
-
-  const INF = 0x3fffffff;
-  const rawCost = new Int32Array(N);
-  rawCost.fill(INF);
-  rawCost[startIdx] = 0;
-
-  // 8-slot circular Dial bucket queue (max edge cost = 7 < 8)
-  const buckets: number[][] = [[], [], [], [], [], [], [], []];
-  buckets[0].push(startIdx);
-  let active = 1;
-  let curCost = 0;
-  let curBucketHead = 0;
-
-  while (active > 0) {
-    let slot = curCost & 7;
-    while (curBucketHead >= buckets[slot].length) {
-      buckets[slot].length = 0;
-      curBucketHead = 0;
-      curCost++;
-      slot = curCost & 7;
-    }
-
-    const cur = buckets[slot][curBucketHead++];
-    active--;
-    if (rawCost[cur] !== curCost) continue;
-
-    const cx = cur % size;
-    const cz = (cur - cx) / size;
-
-    for (let d = 0; d < OCTO_WEIGHTED.length; d++) {
-      const [ox, oz, w] = OCTO_WEIGHTED[d];
-      const nx = cx + ox;
-      const nz = cz + oz;
-      if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
-      const nIdx = nz * size + nx;
-      if (!isWalkableTerrainTile(biomes, walkGrid, nIdx)) continue;
-      if (!canStepTerrain(biomes, heights, cur, nIdx)) continue;
-
-      if (d >= 4) {
-        const axIdx = cz * size + nx;
-        const azIdx = nz * size + cx;
-        if (
-          !isWalkableTerrainTile(biomes, walkGrid, axIdx) ||
-          !canStepTerrain(biomes, heights, cur, axIdx) ||
-          !isWalkableTerrainTile(biomes, walkGrid, azIdx) ||
-          !canStepTerrain(biomes, heights, cur, azIdx)
-        ) {
-          continue;
-        }
-      }
-
-      const nextCost = curCost + w;
-      if (nextCost < rawCost[nIdx]) {
-        rawCost[nIdx] = nextCost;
-        parent[nIdx] = cur;
-        buckets[nextCost & 7].push(nIdx);
-        active++;
-      }
-    }
-  }
-
+  octileCostField(size, stepMask, startIdx, rawCost, parent);
+  if (startIdx < 0) return { startIdx: -1, distances, parent };
   for (let i = 0; i < N; i++) {
     const c = rawCost[i];
-    if (c < INF) {
+    if (c < RAW_COST_INF) {
       const tiles = Math.floor((c + 2) / 5);
       distances[i] = tiles < FIELD_DIST_UNREACHABLE ? tiles : FIELD_DIST_UNREACHABLE - 1;
     }
   }
-
   return { startIdx, distances, parent };
 }
 
@@ -373,6 +418,37 @@ function extractCrystalClusterAnchors(
 /**
  * Compute all shared terrain fields and movement lanes once per generated map.
  */
+/** Seed every tile under a road-class link of the world graph. */
+function pushRoadLinkSeeds(mapData: MapDataFields, out: number[]): void {
+  const size = mapData.size;
+  const wgLinks = mapData.worldGraph?.links || [];
+  for (let li = 0; li < wgLinks.length; li++) {
+    const link = wgLinks[li];
+    if (!ROAD_LINK_CLASSES.has(link.cls) || link.path.length === 0) continue;
+    for (let pi = 0; pi < link.path.length; pi++) {
+      const [ax, az] = link.path[pi];
+      if (pi + 1 < link.path.length) {
+        const [bx, bz] = link.path[pi + 1];
+        rasterizeSegmentTiles(ax, az, bx, bz, size, out);
+      } else {
+        out.push(clampInt(Math.round(az), 0, size - 1) * size + clampInt(Math.round(ax), 0, size - 1));
+      }
+    }
+  }
+}
+
+/**
+ * Recompute `fields.distToRoad` after later stages paint asphalt or add road links (scene spurs).
+ * The other fields are left as they were.
+ */
+export function refreshRoadDistanceField(mapData: MapDataFields, fields: MapFields): void {
+  const N = mapData.size * mapData.size;
+  const seeds: number[] = [];
+  for (let i = 0; i < N; i++) if (mapData.biomes[i] === BIOME.ASPHALT) seeds.push(i);
+  pushRoadLinkSeeds(mapData, seeds);
+  fields.distToRoad = computeBfsDistanceField(mapData.size, seeds);
+}
+
 export function computeMapFields(mapData: MapDataFields): MapFields {
   const size = mapData.size;
   const N = size * size;
@@ -389,21 +465,7 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     if (b === BIOME.CLIFF) cliffSeeds.push(i);
     if (b === BIOME.ASPHALT) roadSeeds.push(i);
   }
-
-  const wgLinks = mapData.worldGraph?.links || [];
-  for (let li = 0; li < wgLinks.length; li++) {
-    const link = wgLinks[li];
-    if (!ROAD_LINK_CLASSES.has(link.cls) || link.path.length === 0) continue;
-    for (let pi = 0; pi < link.path.length; pi++) {
-      const [ax, az] = link.path[pi];
-      if (pi + 1 < link.path.length) {
-        const [bx, bz] = link.path[pi + 1];
-        rasterizeSegmentTiles(ax, az, bx, bz, size, roadSeeds);
-      } else {
-        roadSeeds.push(clampInt(Math.round(az), 0, size - 1) * size + clampInt(Math.round(ax), 0, size - 1));
-      }
-    }
-  }
+  pushRoadLinkSeeds(mapData, roadSeeds);
 
   const districtSeeds: number[] = [];
   const districts = mapData.urbanDistricts || [];
@@ -432,8 +494,10 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
   const spawns = mapData.spawns || [];
   const spawnResults: SpawnPathResult[] = new Array(spawns.length);
   const spawnPathDistances: Uint16Array[] = new Array(spawns.length);
+  const stepMask = buildTerrainStepMask(size, biomes, heights, walkGrid);
+  const rawCost = new Int32Array(N);
   for (let si = 0; si < spawns.length; si++) {
-    const res = computeSpawnWalkableField(spawns[si].tx, spawns[si].tz, size, biomes, heights, walkGrid);
+    const res = computeSpawnWalkableField(spawns[si].tx, spawns[si].tz, size, biomes, walkGrid, stepMask, rawCost);
     spawnResults[si] = res;
     spawnPathDistances[si] = res.distances;
   }

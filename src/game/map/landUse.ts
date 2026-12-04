@@ -5,7 +5,7 @@
  */
 
 import type { MapFields, MapLandUseZones, ZoneId } from '../types.js';
-import { BIOME, isInsideSpawnBuildZone, type MapDataFields } from './constants.js';
+import { BIOME, getSpawnZoneBounds, type MapDataFields } from './constants.js';
 
 export type { MapLandUseZones, ZoneId };
 
@@ -61,15 +61,18 @@ export function buildWalkableOutskirtsMask(mapData: MapDataFields): Uint8Array {
   const { biomes, walkGrid, spawns = [], urbanDistricts = [] } = mapData;
   const mask = new Uint8Array(N);
 
-  for (let tz = 0; tz < size; tz++) {
-    const row = tz * size;
-    for (let tx = 0; tx < size; tx++) {
-      const idx = row + tx;
-      if (walkGrid[idx] !== 1) continue;
-      const b = biomes[idx];
-      if (b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.CLIFF) continue;
-      if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
-      mask[idx] = 1;
+  for (let idx = 0; idx < N; idx++) {
+    if (walkGrid[idx] !== 1) continue;
+    const b = biomes[idx];
+    if (b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.CLIFF) continue;
+    mask[idx] = 1;
+  }
+  // Spawn build zones (the `isInsideSpawnBuildZone` squares), cleared once per spawn.
+  for (let si = 0; si < spawns.length; si++) {
+    const zb = getSpawnZoneBounds(spawns[si]);
+    for (let tz = Math.max(0, zb.minZ); tz <= Math.min(size - 1, zb.maxZ); tz++) {
+      const row = tz * size;
+      for (let tx = Math.max(0, zb.minX); tx <= Math.min(size - 1, zb.maxX); tx++) mask[row + tx] = 0;
     }
   }
 
