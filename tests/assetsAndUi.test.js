@@ -78,8 +78,8 @@ test('57-track OST catalog (39 ambient incl. 23+ beatless + 15 battle + 3 catacl
 //          SAVE/RESTORE, RADAR ALERTS + 30 VOICES, AND P2P MULTIPLAYER SYNC
 // ============================================================================
 
-// 31 (Test #33). 130 Faction Buildings (26x5) + 90 Faction Units (18x5) + Debris Meshes
-test('130 faction buildings (26x5), 90 non-humanoid faction units (18x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
+// 31 (Test #33). 135 Faction Buildings (27x5) + 90 Faction Units (18x5) + Debris Meshes
+test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
   const lib = buildCpuModels();
   assert.ok(
     lib.buildingsByFaction && lib.unitsByFaction,
@@ -93,7 +93,7 @@ test('130 faction buildings (26x5), 90 non-humanoid faction units (18x5), and de
   const factions = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'];
   const buildingTypes = Object.keys(BUILDINGS);
   const unitTypes = Object.keys(UNITS);
-  assert.equal(buildingTypes.length, 26);
+  assert.equal(buildingTypes.length, 27);
   assert.equal(unitTypes.length, 18);
 
   const countModelVerts = (model) => {
@@ -119,7 +119,9 @@ test('130 faction buildings (26x5), 90 non-humanoid faction units (18x5), and de
     }
     assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
   }
-  assert.equal(bldCount, 130, 'All 130 faction buildings validated');
+  assert.equal(bldCount, 135, 'All 135 faction buildings validated');
+  assert.ok(lib.ambient?.orbital_rocket?.parts?.body, 'Ambient orbital_rocket mesh must exist');
+  assert.ok(lib.expansion?.maglev_car?.parts?.body, 'Expansion maglev_car mesh must exist');
 
   let unitCount = 0;
   for (const uType of unitTypes) {
@@ -591,7 +593,7 @@ test('Wave 1 ElevenLabs audio manifests (11 SFX, 24 faction voices, 3 Cataclysm 
 });
 
 // 69. 5 Factions (Aurelia & Rustborn), Models, Audio Profiles, Voices & Wave 2 SFX/Music on Disk
-test('Wave 2 Factions (aurelia, rustborn), models (130 blds / 85 units / 8 features), audio profiles & MP3 assets on disk', () => {
+test('Wave 2 Factions (aurelia, rustborn), models (135 blds / 85 units / 8 features), audio profiles & MP3 assets on disk', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   for (const fId of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
     assert.ok(FACTIONS[fId], `FACTIONS must contain ${fId}`);
@@ -796,7 +798,7 @@ test('Wave 4 28 new non-skyscraper city architecture props: finite meshes & dest
 });
 
 // 91. Monumental Varied Non-Square Player Buildings & 4x4 MCV Deploy
-test('Wave 4 Monumental non-square building footprints, 130 valid faction models & 4x4 MCV deploy', () => {
+test('Wave 4 Monumental non-square building footprints, 135 valid faction models & 4x4 MCV deploy', () => {
   assert.equal(`${BUILDINGS.yard.w}x${BUILDINGS.yard.h}`, '4x4');
   assert.equal(`${BUILDINGS.wonder.w}x${BUILDINGS.wonder.h}`, '5x5');
   assert.equal(`${BUILDINGS.superweapon.w}x${BUILDINGS.superweapon.h}`, '5x4');

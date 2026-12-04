@@ -87,6 +87,10 @@ interface SavedBuildingState {
   yardTier?: number;
   upgradingTier?: number;
   upgradeProgress?: number;
+  rocketStage?: string;
+  rocketProgress?: number;
+  rocketTimer?: number;
+  rocketDuration?: number;
   upgradePaidCredits?: number;
   upgradePaidAlloy?: number;
   baseMaxHp?: number | null;
@@ -255,6 +259,10 @@ export const serializationMethods = {
         yardTier: b.yardTier || 1,
         upgradingTier: b.upgradingTier || 0,
         upgradeProgress: b.upgradeProgress || 0,
+        rocketStage: b.rocketStage || (b.type === 'launchpad' ? 'empty' : undefined),
+        rocketProgress: b.rocketProgress || 0,
+        rocketTimer: b.rocketTimer || 0,
+        rocketDuration: b.rocketDuration || 0,
         upgradePaidCredits: b._upgradePaidCredits || 0,
         upgradePaidAlloy: b._upgradePaidAlloy || 0,
         baseMaxHp: b._baseMaxHp || null,
@@ -590,6 +598,10 @@ export const serializationMethods = {
           yardTier: sb.yardTier || 1,
           upgradingTier: sb.upgradingTier || 0,
           upgradeProgress: sb.upgradeProgress || 0,
+          rocketStage: sb.rocketStage || (sb.type === 'launchpad' ? 'empty' : undefined),
+          rocketProgress: sb.rocketProgress || 0,
+          rocketTimer: sb.rocketTimer || 0,
+          rocketDuration: sb.rocketDuration || 0,
           _upgradePaidCredits: sb.upgradePaidCredits || 0,
           _upgradePaidAlloy: sb.upgradePaidAlloy || 0,
           _baseMaxHp:

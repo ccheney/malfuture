@@ -612,3 +612,47 @@ test('1v1 blocks Diplomacy stance switches, 3P ceasefire never triggers false vi
   stubHud._updateDiplomacyDrawer(sim3, 0, sim3.teams[0], sim3.strategy, null);
   assert.equal(hiddenVal, false, 'HudV2 must show Diplomacy drawer in 3P+');
 });
+
+test('Launchpad net command & orbitalSats passes/rockets/burnup snapshot parity', () => {
+  const hostSim = new Simulation(generateMap('rustbasin'), {
+    slots: [
+      { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+      { slotIndex: 1, isHuman: true, faction: 'glassbone', difficulty: 'normal', allianceTeam: 2, colorIndex: 1 },
+    ],
+    localTeam: 0,
+    isNetClient: false,
+    enableAI: false,
+  });
+  const guestSim = new Simulation(generateMap('rustbasin'), {
+    slots: [
+      { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+      { slotIndex: 1, isHuman: true, faction: 'glassbone', difficulty: 'normal', allianceTeam: 2, colorIndex: 1 },
+    ],
+    localTeam: 1,
+    isNetClient: true,
+    enableAI: false,
+  });
+
+  const yard = hostSim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  hostSim.teams[0].credits = 6000;
+  hostSim.teams[0].alloy = 3000;
+  hostSim.placeBuilding(0, 'power', yard.tx - 5, yard.tz, { free: true, instant: true });
+  hostSim.placeBuilding(0, 'power', yard.tx - 5, yard.tz + 4, { free: true, instant: true });
+  hostSim.placeBuilding(0, 'refinery', yard.tx + 5, yard.tz, { free: true, instant: true });
+  hostSim.placeBuilding(0, 'radar', yard.tx + 5, yard.tz + 4, { free: true, instant: true });
+  const pad = hostSim.placeBuilding(0, 'launchpad', yard.tx, yard.tz - 6, { free: true, instant: true });
+  assert.ok(pad);
+
+  assert.equal(hostSim.executeNetCommand(0, 'launchpadAction', { buildingId: pad.id, action: 'build_rocket' }), true);
+  for (let i = 0; i < 220; i++) hostSim.step(SIM_DT);
+  assert.equal(hostSim.executeNetCommand(0, 'launchpadAction', { buildingId: pad.id, action: 'build_sat' }), true);
+  for (let i = 0; i < 180; i++) hostSim.step(SIM_DT);
+  assert.equal(hostSim.executeNetCommand(0, 'launchpadAction', { buildingId: pad.id, action: 'launch' }), true);
+  hostSim.step(SIM_DT);
+
+  const snap = hostSim.packNetSnapshot(0);
+  guestSim.applyNetSnapshot(snap);
+  assert.equal(guestSim.orbitalSats[0].launchingRockets.length, 1, 'Guest must sync ascending Launchpad rocket');
+  const guestPad = guestSim.buildings.find((b) => b.id === pad.id);
+  assert.equal(guestPad.rocketStage, 'launching');
+});

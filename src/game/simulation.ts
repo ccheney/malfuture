@@ -480,9 +480,37 @@ export interface SimScrapField {
   isWreckagePile: boolean;
 }
 
+export interface SimLaunchingRocket {
+  id: number;
+  buildingId: number;
+  team: number;
+  x: number;
+  baseY: number;
+  y: number;
+  z: number;
+  age: number;
+  duration: number;
+}
+
+export interface SimBurnupSat {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  duration: number;
+  seed: number;
+}
+
 export interface SimOrbitalSat {
   team: number;
   active: boolean;
+  passesRemaining: number;
+  maxPasses: number;
+  satCount: number;
   passIndex: number;
   progress: number;
   passDuration: number;
@@ -496,6 +524,8 @@ export interface SimOrbitalSat {
   endZ: number;
   x: number;
   z: number;
+  launchingRockets: SimLaunchingRocket[];
+  burnupSats: SimBurnupSat[];
 }
 
 export interface SimStats {

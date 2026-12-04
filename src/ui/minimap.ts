@@ -6,6 +6,8 @@
 import type { SimulationLike } from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
+import { buildFilletedMaglevPath } from '../game/worldMechanics.js';
+import { getStarlinkPositions } from '../game/sim/buildingsAndPowers.js';
 import { renderMinimapLensOverlay } from './hudV2.js';
 
 const BIOME_RGB: Record<string | number, readonly [number, number, number]> = {
@@ -616,7 +618,7 @@ export class MinimapController {
       this._drawRadarSweep(ctx, rx, ry, pr, timeSec * 1.95 + i * 1.7, 0.9 * fade);
     }
 
-    // Orbiting LEO Satellite Ground-Track & Phased-Array SAR Swath
+    // Orbiting LEO Starlink Constellation Ground-Track, Phased-Array SAR Swath & Re-entry Streaks
     const sat = sim.orbitalSat;
     if (sat && sat.active) {
       const x0 = (sat.startX / WORLD_SIZE) * W;
@@ -643,9 +645,90 @@ export class MinimapController {
       ctx.lineTo(x1, y1);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.restore();
 
       this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * edgeFade);
+
+      // 5-node Starlink staggered train blips + optical link line
+      const nodes = getStarlinkPositions({
+        x: sat.x,
+        z: sat.z,
+        startX: sat.startX,
+        startZ: sat.startZ,
+        endX: sat.endX,
+        endZ: sat.endZ,
+        satCount: sat.satCount,
+      });
+      if (nodes.length > 0) {
+        ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * edgeFade).toFixed(2)})`;
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        for (let k = 0; k < nodes.length; k++) {
+          const nx = (nodes[k].x / WORLD_SIZE) * W;
+          const ny = (nodes[k].z / WORLD_SIZE) * H;
+          if (k === 0) ctx.moveTo(nx, ny);
+          else ctx.lineTo(nx, ny);
+        }
+        ctx.stroke();
+        ctx.fillStyle = `rgba(210, 255, 255, ${(0.95 * edgeFade).toFixed(2)})`;
+        for (let k = 0; k < nodes.length; k++) {
+          const nx = (nodes[k].x / WORLD_SIZE) * W;
+          const ny = (nodes[k].z / WORLD_SIZE) * H;
+          ctx.beginPath();
+          ctx.arc(nx, ny, k === 0 ? 2.2 : 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Active rocket liftoff beacons & atmospheric re-entry burn-up streaks on minimap
+    if (sat) {
+      const rockets = sat.launchingRockets || [];
+      if (rockets.length > 0) {
+        ctx.save();
+        for (let i = 0; i < rockets.length; i++) {
+          const r = rockets[i];
+          if (!r) continue;
+          const rx = (r.x / WORLD_SIZE) * W;
+          const ry = (r.z / WORLD_SIZE) * H;
+          const pulse = 3.5 + ((timeSec * 3.0) % 1) * 5.0;
+          ctx.strokeStyle = 'rgba(255, 190, 64, 0.85)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#fff1b8';
+          ctx.beginPath();
+          ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      const burnups = sat.burnupSats || [];
+      if (burnups.length > 0) {
+        ctx.save();
+        for (let i = 0; i < burnups.length; i++) {
+          const bs = burnups[i];
+          if (!bs) continue;
+          const dur = Math.max(0.5, bs.duration || 4.5);
+          const fade = clamp(1 - (bs.age || 0) / dur, 0.1, 1);
+          const bx = (bs.x / WORLD_SIZE) * W;
+          const by = (bs.z / WORLD_SIZE) * H;
+          const tx = ((bs.x - (bs.vx || -6) * 0.45) / WORLD_SIZE) * W;
+          const ty = ((bs.z - (bs.vz || 5) * 0.45) / WORLD_SIZE) * H;
+          ctx.strokeStyle = `rgba(255, 138, 42, ${(0.9 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(bx, by);
+          ctx.stroke();
+          ctx.fillStyle = `rgba(255, 240, 175, ${fade.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(bx, by, 2.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     }
 
     // Tactical Radar Alert Pings (tighter clean expanding ring + slim crosshair diamond)
@@ -780,26 +863,28 @@ export class MinimapController {
   ): void {
     const worldSys = sim.world || sim.worldMechanics || null;
 
-    // Maglev Freight Rail Loop (muted subtle track before Fog shroud)
-    const route = worldSys?.maglevRoute || sim.maglevRoute || sim.map?.maglevRoute;
-    const routePts = Array.isArray(route) ? route : route?.points || route?.waypoints || null;
-    if (Array.isArray(routePts) && routePts.length >= 2) {
+    // Maglev Freight Rail Loop (smooth filleted path before Fog shroud)
+    const rawRoute = worldSys?.maglevRoute || worldSys?.maglev?.waypoints || sim.maglevRoute || sim.map?.maglevRoute;
+    const rawRoutePts = Array.isArray(rawRoute) ? rawRoute : rawRoute?.points || rawRoute?.waypoints || null;
+    if (Array.isArray(rawRoutePts) && rawRoutePts.length >= 2) {
+      const worldPts = rawRoutePts
+        .map((pt: AnyRecord | number[]) => this._entityWorldPos(pt))
+        .filter((p): p is { wx: number; wz: number } => Boolean(p))
+        .map((p) => ({ x: p.wx, z: p.wz }));
+      const splinePts = buildFilletedMaglevPath(worldPts, 8.0, 6).points;
+      const drawPts = splinePts.length >= 2 ? splinePts : worldPts;
       ctx.save();
-      ctx.strokeStyle = 'rgba(116, 152, 184, 0.24)';
-      ctx.lineWidth = 1.0;
-      ctx.setLineDash([2.5, 3]);
+      ctx.strokeStyle = 'rgba(84, 217, 255, 0.32)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      routePts.forEach((pt: AnyRecord | number[], idx: number) => {
-        const pos = this._entityWorldPos(pt);
-        if (!pos) return;
-        const px = (pos.wx / WORLD_SIZE) * W;
-        const py = (pos.wz / WORLD_SIZE) * H;
+      drawPts.forEach((p, idx) => {
+        const px = (p.x / WORLD_SIZE) * W;
+        const py = (p.z / WORLD_SIZE) * H;
         if (idx === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       });
-      if (route?.closed !== false) ctx.closePath();
+      if (rawRoute?.closed !== false) ctx.closePath();
       ctx.stroke();
-      ctx.setLineDash([]);
       ctx.restore();
     }
 
@@ -917,7 +1002,7 @@ export class MinimapController {
     }
 
     // Tier 3: Waystations
-    const waystations = worldSys?.waystations || sim.map?.waystations || [];
+    const waystations = worldSys?.waystations || worldSys?.maglev?.waystations || sim.map?.waystations || [];
     for (const ws of waystations) {
       const pos = this._entityWorldPos(ws);
       if (!pos) continue;
@@ -1048,23 +1133,27 @@ export class MinimapController {
     }
 
     // Live Moving Maglev Train Blip
-    const train = worldSys?.maglevTrain || sim.maglevTrain || null;
-    if (train) {
+    const train = worldSys?.maglevTrain || worldSys?.maglev?.train || worldSys?.train || sim.maglevTrain || null;
+    if (train && worldSys?.maglev?.active !== false) {
       const pos = this._entityWorldPos(train);
       if (pos) {
         const px = (pos.wx / WORLD_SIZE) * W;
         const py = (pos.wz / WORLD_SIZE) * H;
-        const ang = train.angle ?? train.heading ?? Math.atan2(train.vz || 0, train.vx || 1);
-        const derailed = Boolean(train.derailed || train.stalled);
+        const ang =
+          train.angle ??
+          train.heading ??
+          (typeof train.yaw === 'number' ? Math.PI * 0.5 - train.yaw : Math.atan2(train.vz || 0, train.vx || 1));
+        const derailed = Boolean(train.derailed || train.stalled || train.state === 'derailed');
+        const docked = train.state === 'docked';
         ctx.save();
         ctx.translate(px, py);
         ctx.rotate(ang);
         ctx.fillStyle = '#080c12';
-        ctx.fillRect(-5, -2.2, 10, 4.4);
-        ctx.fillStyle = derailed ? '#ff4757' : '#f5b93b';
-        ctx.fillRect(-4.2, -1.4, 8.4, 2.8);
+        ctx.fillRect(-5.5, -2.4, 11, 4.8);
+        ctx.fillStyle = derailed ? '#ff4757' : docked ? '#3ce86e' : '#f5b93b';
+        ctx.fillRect(-4.6, -1.5, 9.2, 3.0);
         ctx.fillStyle = derailed ? '#ffd2d6' : '#2cf6ff';
-        ctx.fillRect(1.8, -1.0, 2.2, 2.0);
+        ctx.fillRect(2.0, -1.1, 2.4, 2.2);
         ctx.restore();
       }
     }

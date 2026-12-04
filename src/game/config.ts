@@ -710,7 +710,28 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     prereq: ['droidbay'],
     buildable: true,
     requiresPower: true,
-    desc: 'LEO satellite & radar uplink. Unlocks Orbital Sat-Scan, Swarm Hive Turret, Aegis EMP Pylon & Sapper Droids.',
+    desc: 'LEO satellite & radar uplink. Unlocks Orbital Sat-Scan, Orbital Launchpad, Swarm Hive Turret, Aegis EMP Pylon & Sapper Droids.',
+  },
+  launchpad: {
+    id: 'launchpad',
+    name: 'Orbital Launchpad',
+    short: 'LAUNCHPAD',
+    tier: 2,
+    uiCategory: 'tech',
+    w: 4,
+    h: 4,
+    cost: 1100,
+    alloyCost: 120,
+    buildTime: 18,
+    hp: 1150,
+    power: -45,
+    sight: 10,
+    influenceRadius: 14,
+    storage: 0,
+    prereq: ['refinery', 'radar'],
+    buildable: true,
+    requiresPower: true,
+    desc: 'Early-mid game orbital spaceport. Build a Rocket Booster, assemble a 5-satellite Starlink array, and launch into LEO for 2 full FoW sweep passes before atmospheric burn-up.',
   },
   hive: {
     id: 'hive',
@@ -983,10 +1004,28 @@ export const BUILDING_ORDER = [
   'emptower',
   'obelisk',
   'radar',
+  'launchpad',
   'tech',
   'superweapon',
   ...WAVE2_BUILDING_ORDER,
 ];
+
+export const LAUNCHPAD_CONFIG = {
+  rocketCost: 350,
+  rocketAlloy: 80,
+  rocketTime: 10,
+  satCost: 300,
+  satAlloy: 60,
+  satTime: 8,
+  launchCost: 150,
+  launchAlloy: 40,
+  ascentDuration: 3.6,
+  satCount: 5,
+  maxPasses: 2,
+  passDuration: 42,
+  gapDuration: 3.5,
+  burnupDuration: 4.5,
+} as const;
 
 export const UNITS: Record<string, UnitDef> = {
   // ---- DROIDS ----

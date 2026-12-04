@@ -1671,10 +1671,36 @@ function buildAmbientModels(): ModelMap<CpuMesh> {
   civilian.addBeveledBox(0, 0.86, 0.01, 0.18, 0.18, 0.18, 0.04, M.cityTrim);
   civilian.addBox(0, 0.87, 0.095, 0.2, 0.085, 0.05, M.cityNeonA);
 
+  // 4. orbital_rocket: 2-stage origami Starlink carrier booster standing upright (+Y)
+  const orbitalRocket = new MeshBuilder();
+  // Stage 1 core booster + dark engine bells
+  orbitalRocket.addCylinder(0, 0.22, 0, 0.44, 0.3, 0.44, 8, M.gunmetal);
+  orbitalRocket.addCylinder(0, 0.16, 0, 0.36, 0.36, 0.18, 8, M.amberGlow);
+  orbitalRocket.addCylinder(0, 1.65, 0, 0.42, 0.44, 2.45, 10, M.chalk);
+  orbitalRocket.addCylinder(0, 2.95, 0, 0.44, 0.44, 0.22, 10, M.steel);
+  // 4 swept aerodynamic stabilizer fins
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    orbitalRocket.addBeveledBox(Math.cos(a) * 0.6, 0.68, Math.sin(a) * 0.6, 0.52, 0.92, 0.1, 0.02, {
+      ...M.steel,
+      rot: [0, -a, 0],
+    });
+    orbitalRocket.addBox(Math.cos(a) * 0.82, 0.52, Math.sin(a) * 0.82, 0.12, 0.56, 0.08, {
+      ...M.redNeon,
+      rot: [0, -a, 0],
+    });
+  }
+  // Upper Starlink payload stage + glowing cyan telemetry ring + pointed nose cone
+  orbitalRocket.addCylinder(0, 3.45, 0, 0.4, 0.42, 0.78, 10, M.gunmetal);
+  orbitalRocket.addCylinder(0, 3.88, 0, 0.44, 0.44, 0.16, 10, M.cyanGlow);
+  orbitalRocket.addPrism(0, 4.42, 0, 8, 0.05, 0.42, 0.94, M.chalk);
+  orbitalRocket.addPrism(0, 4.95, 0, 6, 0.01, 0.11, 0.28, M.cyanGlow);
+
   return {
     hoverCar: makeModel('hoverCar', { body: makePart(scaleBuilder(hoverCar, 0.132, 0.222, 0.182)) }),
     groundCar: makeModel('groundCar', { body: makePart(scaleBuilder(groundCar, 0.138, 0.178, 0.172)) }),
     civilian: makeModel('civilian', { body: makePart(scaleBuilder(civilian, 0.24, 0.242, 0.25)) }),
+    orbital_rocket: makeModel('orbital_rocket', { body: makePart(orbitalRocket) }),
   };
 }
 

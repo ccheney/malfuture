@@ -56,13 +56,24 @@ export interface TechLandmark {
   animPhase: number;
 }
 
+export interface MaglevTrainCar {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
 export interface MaglevTrain {
   x: number;
   y: number;
   z: number;
+  prevX?: number;
+  prevZ?: number;
   yaw: number;
   segIdx: number;
   segT: number;
+  arcDist?: number;
+  dockTimer?: number;
+  dockedStationId?: number;
   speed: number;
   hp: number;
   maxHp: number;
@@ -70,6 +81,7 @@ export interface MaglevTrain {
   derailTimer: number;
   cargoRemaining: number;
   hitFlash: number;
+  cars?: MaglevTrainCar[];
 }
 
 export interface MaglevWaystation {
@@ -79,6 +91,8 @@ export interface MaglevWaystation {
   x: number;
   y: number;
   z: number;
+  arcDist?: number;
+  yaw?: number;
   owner: number;
   captureTeam: number;
   captureProgress: number;
@@ -94,9 +108,22 @@ export interface MaglevCargoDrop {
   collected: boolean;
 }
 
+export interface FilletedPathPoint {
+  x: number;
+  z: number;
+  yaw: number;
+  cumDist: number;
+}
+
+export interface FilletedClosedPath {
+  points: FilletedPathPoint[];
+  totalLen: number;
+}
+
 export interface MaglevState {
   active: boolean;
   waypoints: Array<{ x: number; z: number }>;
+  spline?: FilletedClosedPath;
   waystations: MaglevWaystation[];
   train: MaglevTrain;
   cargoDrops: MaglevCargoDrop[];
@@ -300,6 +327,133 @@ function getGroundY(sim: WorldMechanicsSimLike | null | undefined, x: number, z:
   return 0;
 }
 
+export function buildFilletedMaglevPath(
+  rawPoints: ReadonlyArray<{ x: number; z: number }>,
+  cornerRadius = 8.0,
+  arcSteps = 8
+): FilletedClosedPath {
+  const n = rawPoints.length;
+  if (n < 2) return { points: [], totalLen: 0 };
+
+  const clean: Array<{ x: number; z: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const p = rawPoints[i];
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+    const prev = clean[clean.length - 1];
+    if (!prev || Math.hypot(p.x - prev.x, p.z - prev.z) > 0.5) {
+      clean.push({ x: p.x, z: p.z });
+    }
+  }
+  if (
+    clean.length > 2 &&
+    Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].z - clean[clean.length - 1].z) < 0.5
+  ) {
+    clean.pop();
+  }
+  const m = clean.length;
+  if (m < 2) return { points: [], totalLen: 0 };
+
+  const rawVerts: Array<{ x: number; z: number }> = [];
+  if (m === 2) {
+    rawVerts.push(clean[0], clean[1]);
+  } else {
+    for (let i = 0; i < m; i++) {
+      const prev = clean[(i - 1 + m) % m];
+      const curr = clean[i];
+      const next = clean[(i + 1) % m];
+      const inDx = prev.x - curr.x;
+      const inDz = prev.z - curr.z;
+      const outDx = next.x - curr.x;
+      const outDz = next.z - curr.z;
+      const lenIn = Math.hypot(inDx, inDz);
+      const lenOut = Math.hypot(outDx, outDz);
+      if (lenIn < 1e-3 || lenOut < 1e-3) {
+        rawVerts.push({ x: curr.x, z: curr.z });
+        continue;
+      }
+      const uInX = inDx / lenIn;
+      const uInZ = inDz / lenIn;
+      const uOutX = outDx / lenOut;
+      const uOutZ = outDz / lenOut;
+      const dot = clamp(-(uInX * uOutX + uInZ * uOutZ), -1, 1);
+      // Skip fillet if practically collinear
+      if (dot > 0.996) {
+        rawVerts.push({ x: curr.x, z: curr.z });
+        continue;
+      }
+      const r = Math.min(cornerRadius, lenIn * 0.42, lenOut * 0.42);
+      const pInX = curr.x + uInX * r;
+      const pInZ = curr.z + uInZ * r;
+      const pOutX = curr.x + uOutX * r;
+      const pOutZ = curr.z + uOutZ * r;
+      const steps = Math.max(3, arcSteps);
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const omt = 1 - t;
+        const bx = omt * omt * pInX + 2 * omt * t * curr.x + t * t * pOutX;
+        const bz = omt * omt * pInZ + 2 * omt * t * curr.z + t * t * pOutZ;
+        const last = rawVerts[rawVerts.length - 1];
+        if (!last || Math.hypot(bx - last.x, bz - last.z) > 0.15) {
+          rawVerts.push({ x: bx, z: bz });
+        }
+      }
+    }
+  }
+
+  const k = rawVerts.length;
+  if (k < 2) return { points: [], totalLen: 0 };
+
+  const points: FilletedPathPoint[] = [];
+  let cumDist = 0;
+  for (let i = 0; i < k; i++) {
+    const a = rawVerts[i];
+    const b = rawVerts[(i + 1) % k];
+    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+    const yaw = segLen > 1e-4 ? Math.atan2(b.x - a.x, b.z - a.z) : 0;
+    points.push({ x: a.x, z: a.z, yaw, cumDist });
+    cumDist += segLen;
+  }
+
+  return { points, totalLen: Math.max(0.01, cumDist) };
+}
+
+export function sampleClosedPath(
+  path: FilletedClosedPath | null | undefined,
+  dist: number
+): { x: number; z: number; yaw: number } {
+  const pts = path?.points;
+  const total = path?.totalLen || 0;
+  if (!pts || pts.length === 0 || total <= 0) {
+    return { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5, yaw: 0 };
+  }
+  if (pts.length === 1) return { x: pts[0].x, z: pts[0].z, yaw: pts[0].yaw };
+
+  const d = ((dist % total) + total) % total;
+  const n = pts.length;
+  let idx = n - 1;
+  let lo = 0;
+  let hi = n - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid].cumDist <= d) {
+      idx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const a = pts[idx];
+  const b = pts[(idx + 1) % n];
+  const nextDist = idx === n - 1 ? total : b.cumDist;
+  const segLen = Math.max(1e-4, nextDist - a.cumDist);
+  const t = clamp((d - a.cumDist) / segLen, 0, 1);
+  return {
+    x: a.x + (b.x - a.x) * t,
+    z: a.z + (b.z - a.z) * t,
+    yaw: Math.atan2(b.x - a.x, b.z - a.z),
+  };
+}
+
 function normalizeTileList(
   sim: WorldMechanicsSimLike | null | undefined,
   rawTiles: Array<number | { tx: number; tz: number }> | undefined,
@@ -384,21 +538,28 @@ export class WorldMechanics {
     this.maglev = {
       active: false,
       waypoints: [],
+      spline: { points: [], totalLen: 0 },
       waystations: [],
       train: {
         x: WORLD_SIZE * 0.5,
-        y: 0.4,
+        y: 1.0,
         z: WORLD_SIZE * 0.5,
+        prevX: WORLD_SIZE * 0.5,
+        prevZ: WORLD_SIZE * 0.5,
         yaw: 0,
         segIdx: 0,
         segT: 0,
-        speed: 11.5,
+        arcDist: 0,
+        dockTimer: 0,
+        dockedStationId: -1,
+        speed: 14.0,
         hp: 650,
         maxHp: 650,
         state: 'running',
         derailTimer: 0,
         cargoRemaining: 3,
         hitFlash: 0,
+        cars: [],
       },
       cargoDrops: [],
     };
@@ -420,6 +581,22 @@ export class WorldMechanics {
     this._initGarrisons();
     this._initSacredSites();
     this._initCollapsibleChokes();
+  }
+
+  get maglevTrain(): MaglevTrain | null {
+    return this.maglev?.active ? this.maglev.train : null;
+  }
+
+  get train(): MaglevTrain | null {
+    return this.maglev?.active ? this.maglev.train : null;
+  }
+
+  get waystations(): MaglevWaystation[] {
+    return this.maglev?.waystations || [];
+  }
+
+  get maglevRoute(): Array<{ x: number; z: number }> {
+    return this.maglev?.waypoints || [];
   }
 
   _emitPopup(text: string, x: number, z: number, team = 0, color = '#3ef7ff'): void {
@@ -580,6 +757,53 @@ export class WorldMechanics {
           passCooldown: 0,
         });
       }
+    }
+
+    this._syncMaglevSplineAndStations();
+  }
+
+  _syncMaglevSplineAndStations(): void {
+    const sim = this.sim;
+    if (this.maglev.waypoints.length < 2) {
+      this.maglev.spline = { points: [], totalLen: 0 };
+      return;
+    }
+    const spline = buildFilletedMaglevPath(this.maglev.waypoints, 8.0, 8);
+    this.maglev.spline = spline;
+
+    // Align waystations to nearest spline tangent & arc distance
+    if (spline.points.length > 0 && spline.totalLen > 0) {
+      for (let i = 0; i < this.maglev.waystations.length; i++) {
+        const ws = this.maglev.waystations[i];
+        let bestDistSq = Infinity;
+        let bestArc = 0;
+        let bestYaw = 0;
+        const samples = Math.max(36, Math.ceil(spline.totalLen / 1.5));
+        for (let s = 0; s < samples; s++) {
+          const d = (s / samples) * spline.totalLen;
+          const pt = sampleClosedPath(spline, d);
+          const dsq = (pt.x - ws.x) * (pt.x - ws.x) + (pt.z - ws.z) * (pt.z - ws.z);
+          if (dsq < bestDistSq) {
+            bestDistSq = dsq;
+            bestArc = d;
+            bestYaw = pt.yaw;
+          }
+        }
+        ws.arcDist = bestArc;
+        ws.yaw = bestYaw;
+      }
+
+      const train = this.maglev.train;
+      const startArc = Number.isFinite(train.arcDist) ? (train.arcDist as number) : 0;
+      const lead = sampleClosedPath(spline, startArc);
+      train.arcDist = startArc;
+      train.x = lead.x;
+      train.z = lead.z;
+      train.prevX = lead.x;
+      train.prevZ = lead.z;
+      train.yaw = lead.yaw;
+      train.y = getGroundY(sim, lead.x, lead.z) + 1.08;
+      train.cars = [sampleClosedPath(spline, startArc - 4.8), sampleClosedPath(spline, startArc - 9.6)];
     }
   }
 
@@ -1371,7 +1595,6 @@ export class WorldMechanics {
     if (!this.maglev.active || this.maglev.waypoints.length < 2) return;
     const sim = this.sim;
     const train = this.maglev.train;
-    const wps = this.maglev.waypoints;
 
     if (train.hitFlash > 0) train.hitFlash = Math.max(0, train.hitFlash - dt * 4.0);
 
@@ -1408,48 +1631,70 @@ export class WorldMechanics {
         train.state = 'running';
         train.hp = train.maxHp;
         train.cargoRemaining = 3;
+        train.speed = 6.0;
       }
       return;
     }
 
-    // Move train smoothly along closed loop
-    let remainingMove = train.speed * dt;
-    let safety = 0;
-    while (remainingMove > 0 && safety < wps.length + 1) {
-      safety++;
-      const a = wps[train.segIdx % wps.length];
-      const b = wps[(train.segIdx + 1) % wps.length];
-      const segLen = Math.hypot(b.x - a.x, b.z - a.z);
-      if (segLen < 1e-4) {
-        train.segIdx = (train.segIdx + 1) % wps.length;
-        train.segT = 0;
-        continue;
+    if (!this.maglev.spline || this.maglev.spline.totalLen <= 0) {
+      this._syncMaglevSplineAndStations();
+    }
+    const spline = this.maglev.spline;
+    if (!spline || spline.totalLen <= 0) return;
+
+    train.prevX = train.x;
+    train.prevZ = train.z;
+    const totalLen = spline.totalLen;
+    let arcDist = (((Number.isFinite(train.arcDist) ? (train.arcDist as number) : 0) % totalLen) + totalLen) % totalLen;
+
+    if (train.state === 'docked') {
+      train.speed = 0;
+      train.dockTimer = Math.max(0, (train.dockTimer ?? 0) - dt);
+      if (train.dockTimer <= 0) {
+        train.state = 'running';
+        train.dockedStationId = -1;
+        train.speed = 3.5;
       }
-      const distLeft = segLen * (1 - train.segT);
-      if (remainingMove >= distLeft) {
-        remainingMove -= distLeft;
-        train.segIdx = (train.segIdx + 1) % wps.length;
-        train.segT = 0;
-      } else {
-        train.segT += remainingMove / segLen;
-        remainingMove = 0;
-      }
+      return;
     }
 
-    const a = wps[train.segIdx % wps.length];
-    const b = wps[(train.segIdx + 1) % wps.length];
-    train.x = a.x + (b.x - a.x) * train.segT;
-    train.z = a.z + (b.z - a.z) * train.segT;
-    train.y = getGroundY(sim, train.x, train.z) + 0.45;
-    train.yaw = lerpAngle(train.yaw, Math.atan2(b.x - a.x, b.z - a.z), clamp(dt * 10, 0, 1));
-
-    // Grant Waystation freight payouts on pass
+    // Smooth deceleration when approaching a ready waystation
+    const cruiseSpeed = 14.5;
+    let nearestAhead = Infinity;
     for (let i = 0; i < this.maglev.waystations.length; i++) {
       const ws = this.maglev.waystations[i];
-      if (ws.passCooldown > 0 || ws.owner < 0) continue;
-      if (Math.hypot(train.x - ws.x, train.z - ws.z) <= 3.6) {
-        ws.passCooldown = 12.0;
-        const ts = sim?.teams?.[ws.owner];
+      if (ws.passCooldown > 0 || ws.arcDist === undefined) continue;
+      const forwardDist = (((ws.arcDist - arcDist) % totalLen) + totalLen) % totalLen;
+      if (forwardDist < nearestAhead) nearestAhead = forwardDist;
+    }
+    const targetSpeed =
+      nearestAhead < 14.0 ? clamp((nearestAhead / 14.0) * cruiseSpeed, 3.0, cruiseSpeed) : cruiseSpeed;
+    const accelRate = targetSpeed < train.speed ? 12.0 : 9.0;
+    const speedBlend = clamp(dt * accelRate, 0, 1);
+    train.speed = train.speed + (targetSpeed - train.speed) * speedBlend;
+
+    arcDist = (arcDist + train.speed * dt) % totalLen;
+    train.arcDist = arcDist;
+
+    const lead = sampleClosedPath(spline, arcDist);
+    train.x = lead.x;
+    train.z = lead.z;
+    train.y = getGroundY(sim, lead.x, lead.z) + 1.08;
+    train.yaw = lerpAngle(train.yaw, lead.yaw, clamp(dt * 12, 0, 1));
+    train.cars = [sampleClosedPath(spline, arcDist - 4.8), sampleClosedPath(spline, arcDist - 9.6)];
+
+    // Stop & dock at Waystations, delivering freight payouts to controlling team
+    for (let i = 0; i < this.maglev.waystations.length; i++) {
+      const ws = this.maglev.waystations[i];
+      if (ws.passCooldown > 0) continue;
+      const dPos = Math.hypot(train.x - ws.x, train.z - ws.z);
+      if (dPos <= 3.6) {
+        ws.passCooldown = 14.0;
+        train.state = 'docked';
+        train.speed = 0;
+        train.dockedStationId = ws.id;
+        train.dockTimer = ws.owner >= 0 ? 2.8 : 1.6;
+        const ts = ws.owner >= 0 ? sim?.teams?.[ws.owner] : null;
         if (ts && !ts.defeated) {
           if (typeof sim.depositCredits === 'function') {
             sim.depositCredits(ws.owner, 180, ws.x, ws.z);
@@ -1463,7 +1708,10 @@ export class WorldMechanics {
           }
           this._emitPopup('+180 VTX / +65 ALLOY', ws.x, ws.z, ws.owner, '#ffd94a');
           this._emitAudio('maglev_horn', { x: train.x, z: train.z, team: ws.owner });
+        } else {
+          this._emitAudio('maglev_horn', { x: train.x, z: train.z, team: -1 });
         }
+        break;
       }
     }
   }
@@ -1729,6 +1977,7 @@ export class WorldMechanics {
       this.maglev.waystations = (data.maglev.waystations || []).map((w) => ({ ...w }));
       if (data.maglev.train) this.maglev.train = { ...this.maglev.train, ...data.maglev.train };
       this.maglev.cargoDrops = (data.maglev.cargoDrops || []).map((d) => ({ ...d }));
+      this._syncMaglevSplineAndStations();
     }
     if (Array.isArray(data.bridges)) {
       this.bridges = data.bridges.map((b) => ({ ...b, tiles: (b.tiles || []).map((t) => ({ ...t })) }));
@@ -1849,6 +2098,8 @@ export class WorldMechanics {
     }
     if (Array.isArray(data.maglevTrain)) {
       const t = data.maglevTrain;
+      this.maglev.train.prevX = this.maglev.train.x;
+      this.maglev.train.prevZ = this.maglev.train.z;
       this.maglev.train.x = t[0];
       this.maglev.train.y = t[1];
       this.maglev.train.z = t[2];
@@ -1856,6 +2107,12 @@ export class WorldMechanics {
       this.maglev.train.state = t[4];
       this.maglev.train.hp = t[5];
       this.maglev.train.cargoRemaining = t[6];
+      const fx = Math.sin(t[3]);
+      const fz = Math.cos(t[3]);
+      this.maglev.train.cars = [
+        { x: t[0] - fx * 4.8, z: t[2] - fz * 4.8, yaw: t[3] },
+        { x: t[0] - fx * 9.6, z: t[2] - fz * 9.6, yaw: t[3] },
+      ];
     }
     if (Array.isArray(data.waystations)) {
       for (let i = 0; i < data.waystations.length; i++) {

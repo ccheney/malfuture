@@ -306,6 +306,11 @@
       </div>
 
       <div class="comic-panel system-controls" role="group" aria-label="System Screens">
+        <button type="button" id="btn-fullscreen" class="comic-btn hud-icon-btn" title="Fullscreen RTS Mode (Locks Esc / Tab / Cmd+W)" aria-label="Toggle Fullscreen RTS Mode">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <path d="M2.5 5.8V2.5h3.3M10.2 2.5h3.3v3.3M13.5 10.2v3.3h-3.3M5.8 13.5H2.5v-3.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
         <button type="button" id="btn-settings" class="comic-btn hud-icon-btn" title="Audio &amp; Game Settings (O)" aria-label="System Settings">
           <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
             <circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/>
@@ -915,7 +920,7 @@
       <div class="dialog-body tech-body">
         <div class="tech-toolbar">
           <div id="tech-filter-bar" class="tech-filter-bar" role="group" aria-label="Filter Tech Nodes">
-            <button type="button" class="comic-btn tech-filter-btn active" data-filter="all" aria-pressed="true">ALL (29)</button>
+            <button type="button" class="comic-btn tech-filter-btn active" data-filter="all" aria-pressed="true">ALL (30)</button>
             <button type="button" class="comic-btn tech-filter-btn" data-filter="building" aria-pressed="false">STRUCTURES</button>
             <button type="button" class="comic-btn tech-filter-btn" data-filter="research" aria-pressed="false">RESEARCH</button>
             <button type="button" class="comic-btn tech-filter-btn" data-filter="power" aria-pressed="false">POWERS</button>
@@ -996,6 +1001,10 @@
               <label for="set-native-rts" class="switch-label">NATIVE RTS CONTROLS (LOCK KEYS)</label>
               <input type="checkbox" switch id="set-native-rts" class="pf-switch" checked>
             </div>
+            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+              <button type="button" id="btn-fullscreen-rts" class="comic-btn strip-btn">FULLSCREEN RTS MODE</button>
+              <span id="native-rts-status" class="setting-val" style="font-size:10px;white-space:normal;text-align:right;max-width:250px;line-height:1.3;">READY — ENTER FULLSCREEN TO LOCK KEYS</span>
+            </div>
             <div class="setting-switch-row">
               <label for="set-wake-lock" class="switch-label">PREVENT SCREEN SLEEP</label>
               <input type="checkbox" switch id="set-wake-lock" class="pf-switch" checked>
@@ -1012,9 +1021,9 @@
               <label for="set-local-ai" class="switch-label">ON-DEVICE AI BANTER &amp; DEBRIEF</label>
               <input type="checkbox" switch id="set-local-ai" class="pf-switch" checked>
             </div>
-            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
+            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
               <button type="button" id="btn-download-local-ai" class="comic-btn strip-btn">Download On-Device AI</button>
-              <span id="local-ai-status" class="setting-val" style="font-size:10px;">CHECKING…</span>
+              <span id="local-ai-status" class="setting-val" style="font-size:10px;white-space:normal;text-align:right;max-width:260px;line-height:1.3;">CHECKING…</span>
             </div>
           </section>
 
@@ -1077,7 +1086,7 @@
             </div>
             <div class="setting-switch-row">
               <label for="set-edge-scroll" class="switch-label">VIEWPORT EDGE PANNING</label>
-              <input type="checkbox" switch id="set-edge-scroll" class="pf-switch">
+              <input type="checkbox" switch id="set-edge-scroll" class="pf-switch" checked>
             </div>
             <div class="setting-switch-row">
               <label for="set-show-debug" class="switch-label">TELEMETRY HUD OVERLAY</label>

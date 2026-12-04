@@ -229,6 +229,13 @@ export const netCommandsMethods = {
         return this.cancelYardUpgrade(team, b.id);
       }
 
+      case 'launchpadAction': {
+        const bId = (p.buildingId ?? p.id) as number | null | undefined;
+        const action = p.action as 'build_rocket' | 'build_sat' | 'launch';
+        if (action !== 'build_rocket' && action !== 'build_sat' && action !== 'launch') return false;
+        return this.launchpadAction(team, bId, action);
+      }
+
       case 'salvage': {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         if (ids.length === 0) return false;
@@ -599,6 +606,8 @@ export const netCommandsMethods = {
         b.yardTier || 1,
         b.upgradingTier || 0,
         r2(b.upgradeProgress || 0),
+        b.rocketStage || '',
+        r2(b.rocketProgress || 0),
       ]);
     }
 
@@ -660,6 +669,9 @@ export const netCommandsMethods = {
     const orbitalSats = (this.orbitalSats || []).map((sat, ti) => ({
       team: sat.team ?? ti,
       active: Boolean(sat.active),
+      passesRemaining: sat.passesRemaining ?? 0,
+      maxPasses: sat.maxPasses ?? 2,
+      satCount: sat.satCount ?? 5,
       x: r1(sat.x),
       z: r1(sat.z),
       startX: r1(sat.startX),
@@ -670,12 +682,36 @@ export const netCommandsMethods = {
       passIndex: sat.passIndex ?? 0,
       gapTimer: r1(sat.gapTimer ?? 0),
       radiusTiles: sat.radiusTiles ?? 22,
+      launchingRockets: (sat.launchingRockets || []).map((r) => ({
+        id: r.id,
+        buildingId: r.buildingId,
+        team: r.team,
+        x: r1(r.x),
+        baseY: r1(r.baseY),
+        y: r1(r.y),
+        z: r1(r.z),
+        age: r2(r.age),
+        duration: r1(r.duration),
+      })),
+      burnupSats: (sat.burnupSats || []).map((b) => ({
+        id: b.id,
+        x: r1(b.x),
+        y: r1(b.y),
+        z: r1(b.z),
+        vx: r1(b.vx),
+        vy: r1(b.vy),
+        vz: r1(b.vz),
+        age: r2(b.age),
+        duration: r1(b.duration),
+        seed: b.seed,
+      })),
     }));
     const orbitalSat =
       orbitalSats[0] ||
       (this.orbitalSat
         ? {
             active: Boolean(this.orbitalSat.active),
+            passesRemaining: this.orbitalSat.passesRemaining ?? 0,
             x: r1(this.orbitalSat.x),
             z: r1(this.orbitalSat.z),
             progress: r2(this.orbitalSat.progress),

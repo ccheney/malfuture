@@ -7,6 +7,7 @@
 import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
+import { getStarlinkPositions } from '../../game/sim/buildingsAndPowers.js';
 import { VERTEX_STRIDE_FLOATS } from '../gl.js';
 import type {
   CameraLike,
@@ -473,38 +474,333 @@ export const fxPrimitivesMethods = {
       1
     );
 
-    // 4. High-altitude 3-node Starlink constellation glint train overhead
+    // 4. High-altitude 5-node Starlink staggered constellation glint train + solar wings + optical laser links
     const satAltY = sy + 44.0;
-    const glintCol: RgbTuple = [0.82, 0.98, 1.0];
-    const offsets = [
-      { along: -9.5, perp: -2.4, sz: 0.46 },
-      { along: 0.0, perp: 0.0, sz: 0.68 },
-      { along: 9.5, perp: 2.4, sz: 0.46 },
-    ];
-    for (let k = 0; k < offsets.length; k++) {
-      const o = offsets[k];
-      const gx = sat.x + dirX * (hl * 0.45 + o.along) + perpX * o.perp;
-      const gz = sat.z + dirZ * (hl * 0.45 + o.along) + perpZ * o.perp;
-      const gy = satAltY + (k === 1 ? 1.4 : 0.0);
-      this._pushBillboardQuad(gx, gy, gz, o.sz, o.sz, camera, glintCol, 2.2, 0.85 * edgeFade, 1.0, 1);
+    const glintCol: RgbTuple = [0.85, 0.99, 1.0];
+    const wingCol: RgbTuple = [0.16, 0.72, 1.0];
+    const laserCol: RgbTuple = [0.25, 0.96, 1.0];
+    const nodes = getStarlinkPositions({
+      x: sat.x,
+      z: sat.z,
+      startX: sat.startX,
+      startZ: sat.startZ,
+      endX: sat.endX,
+      endZ: sat.endZ,
+      satCount: sat.satCount,
+    });
+    const nodeCoords: Array<{ x: number; y: number; z: number }> = [];
+    for (let k = 0; k < nodes.length; k++) {
+      const n = nodes[k];
+      const gx = n.x;
+      const gz = n.z;
+      const gy = satAltY + (k % 2 === 0 ? 1.2 : 0.0);
+      nodeCoords.push({ x: gx, y: gy, z: gz });
+      const coreSize = k === 0 ? 0.68 : 0.5;
+      this._pushBillboardQuad(gx, gy, gz, coreSize, coreSize, camera, glintCol, 2.35, 0.9 * edgeFade, 1.0, 1);
+      // Twin Starlink solar-array wing panels
+      const wingSpan = 1.65;
+      const wingChord = 0.34;
+      this._pushFxQuad(
+        [gx - perpX * wingSpan - dirX * wingChord, gy, gz - perpZ * wingSpan - dirZ * wingChord],
+        [gx - perpX * 0.38 - dirX * wingChord, gy, gz - perpZ * 0.38 - dirZ * wingChord],
+        [gx - perpX * 0.38 + dirX * wingChord, gy, gz - perpZ * 0.38 + dirZ * wingChord],
+        [gx - perpX * wingSpan + dirX * wingChord, gy, gz - perpZ * wingSpan + dirZ * wingChord],
+        wingCol,
+        1.4,
+        0.78 * edgeFade,
+        0.0,
+        1
+      );
+      this._pushFxQuad(
+        [gx + perpX * 0.38 - dirX * wingChord, gy, gz + perpZ * 0.38 - dirZ * wingChord],
+        [gx + perpX * wingSpan - dirX * wingChord, gy, gz + perpZ * wingSpan - dirZ * wingChord],
+        [gx + perpX * wingSpan + dirX * wingChord, gy, gz + perpZ * wingSpan + dirZ * wingChord],
+        [gx + perpX * 0.38 + dirX * wingChord, gy, gz + perpZ * 0.38 + dirZ * wingChord],
+        wingCol,
+        1.4,
+        0.78 * edgeFade,
+        0.0,
+        1
+      );
       // Faint orbital micro-wake behind each constellation node
       this._pushGroundLine(
-        gx - dirX * 5.2,
+        gx - dirX * 6.0,
         gy,
-        gz - dirZ * 5.2,
+        gz - dirZ * 6.0,
         gx,
         gy,
         gz,
-        0.075,
+        0.08,
         PALETTE.vitrix.voltaicCore,
-        1.6,
-        0.34 * edgeFade,
+        1.65,
+        0.38 * edgeFade,
         1
       );
+      // Inter-satellite optical laser link
+      if (k > 0) {
+        const prev = nodeCoords[k - 1];
+        this._pushGroundLine(prev.x, prev.y, prev.z, gx, gy, gz, 0.055, laserCol, 1.9, 0.46 * edgeFade, 1);
+      }
     }
 
     // 5. Synchronized SAR target-lock contact pings for enemies inside the swath
     this._pushOrbitalContactPings(sim, sat.x, sat.z, dirX, dirZ, hw, hl, time, camera);
+  },
+
+  _pushOrbitalLaunchAndBurnupFx(
+    this: RendererContext,
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number
+  ): void {
+    const sats = sim?.orbitalSats || (sim?.orbitalSat ? [sim.orbitalSat] : []);
+    if (!sats.length) return;
+
+    const flameCore: RgbTuple = [1.0, 0.94, 0.72];
+    const flameOuter: RgbTuple = [1.0, 0.48, 0.12];
+    const reEntryPlasma: RgbTuple = [1.0, 0.56, 0.14];
+    const reEntryCrimson: RgbTuple = [1.0, 0.22, 0.08];
+
+    for (let sIdx = 0; sIdx < sats.length; sIdx++) {
+      const sat = sats[sIdx];
+      if (!sat) continue;
+
+      // Ascending orbital rockets: vertical booster flame plume, nozzle fireball, pad shockwave, exhaust smoke
+      const rockets = sat.launchingRockets || [];
+      for (let i = 0; i < rockets.length; i++) {
+        const r = rockets[i];
+        if (!r) continue;
+        const rTeam = numVal(r.team ?? sat.team, 0);
+        const rtx = Math.floor(r.x / TILE_SIZE);
+        const rtz = Math.floor(r.z / TILE_SIZE);
+        if (!this._isFriendlyTeam(sim, rTeam) && !this._isBuildingExplored(sim, rtx - 1, rtz - 1, 2, 2)) continue;
+
+        const groundY = this.sampleTerrainHeight(r.x, r.z);
+        const flicker = 0.85 + 0.15 * Math.sin(time * 28.0 + i * 2.1);
+        const plumeLen = clamp((r.y - groundY) * 0.7 + 1.4, 1.4, 5.2);
+        const plumeBaseY = Math.max(groundY + 0.15, r.y - plumeLen);
+        this._pushVerticalColumn(
+          r.x,
+          plumeBaseY,
+          r.z,
+          Math.max(0.8, r.y - plumeBaseY),
+          0.76 * flicker,
+          camera,
+          flameOuter,
+          2.8,
+          0.88
+        );
+        this._pushVerticalColumn(
+          r.x,
+          Math.max(groundY + 0.25, r.y - plumeLen * 0.55),
+          r.z,
+          Math.max(0.6, plumeLen * 0.55),
+          0.38 * flicker,
+          camera,
+          flameCore,
+          3.4,
+          0.95
+        );
+        this._pushBillboardQuad(
+          r.x,
+          Math.max(groundY + 0.35, r.y - 0.2),
+          r.z,
+          1.25 * flicker,
+          1.25 * flicker,
+          camera,
+          flameCore,
+          3.2,
+          0.9,
+          1.0,
+          0
+        );
+
+        const alt = Math.max(0, r.y - groundY);
+        if (alt < 12.0) {
+          const padFade = 1.0 - alt / 12.0;
+          const shockR = 2.4 + alt * 0.55;
+          const gy = groundY + 0.24;
+          this._pushFxQuad(
+            [r.x - shockR, gy, r.z - shockR],
+            [r.x + shockR, gy, r.z - shockR],
+            [r.x + shockR, gy, r.z + shockR],
+            [r.x - shockR, gy, r.z + shockR],
+            flameOuter,
+            2.1,
+            0.46 * padFade,
+            2.0,
+            0
+          );
+        }
+
+        // Dense exhaust sparks & thermal billowing smoke
+        if (this._randP() < 0.72) {
+          const ang = this._randP() * Math.PI * 2;
+          const radSpd = 0.6 + this._randP() * 2.2;
+          this._pushParticle({
+            kind: 'spark',
+            x: r.x + (this._randP() - 0.5) * 0.5,
+            y: Math.max(groundY + 0.3, r.y - 0.5),
+            z: r.z + (this._randP() - 0.5) * 0.5,
+            vx: Math.cos(ang) * radSpd,
+            vy: -(2.5 + this._randP() * 3.8),
+            vz: Math.sin(ang) * radSpd,
+            size: 0.28,
+            endSize: 0.08,
+            life: 0.42,
+            maxLife: 0.42,
+            gravity: 3.5,
+            drag: 1.8,
+            bounce: 0.3,
+            rot: this._randP() * Math.PI * 2,
+            vrot: 5.0,
+            r: 1.0,
+            g: 0.72,
+            b: 0.24,
+            emissive: 2.8,
+            alpha: 0.95,
+            fxMode: 1.0,
+          });
+        }
+        if (this._randP() < 0.55) {
+          const ang = this._randP() * Math.PI * 2;
+          const isLow = alt < 8.0;
+          const radSpd = isLow ? 2.5 + this._randP() * 3.5 : 0.6 + this._randP() * 1.4;
+          this._pushParticle({
+            kind: 'smoke',
+            x: r.x + Math.cos(ang) * 0.35,
+            y: isLow ? groundY + 0.6 : Math.max(groundY + 0.5, r.y - 1.4),
+            z: r.z + Math.sin(ang) * 0.35,
+            vx: Math.cos(ang) * radSpd,
+            vy: isLow ? 0.8 + this._randP() * 1.4 : -0.8,
+            vz: Math.sin(ang) * radSpd,
+            size: isLow ? 0.95 : 0.65,
+            endSize: isLow ? 2.4 : 1.7,
+            life: 0.85,
+            maxLife: 0.85,
+            gravity: -0.6,
+            drag: 2.4,
+            bounce: 0.1,
+            rot: this._randP() * Math.PI * 2,
+            vrot: 1.6,
+            r: 0.82,
+            g: 0.84,
+            b: 0.88,
+            emissive: 0.3,
+            alpha: 0.42,
+            fxMode: 1.0,
+          });
+        }
+      }
+
+      // Atmospheric re-entry burn-up satellites: blazing plasma fireball + fiery falling streak + fragments
+      const burnups = sat.burnupSats || [];
+      for (let i = 0; i < burnups.length; i++) {
+        const bs = burnups[i];
+        if (!bs) continue;
+        const duration = Math.max(0.5, numVal(bs.duration, 4.5));
+        const age = clamp(numVal(bs.age, 0), 0, duration);
+        const t = age / duration;
+        if (t >= 1.0) continue;
+        const fade = Math.sin(Math.min(1.0, t * 4.5) * Math.PI * 0.5) * (1.0 - t * t);
+        const bx = bs.x;
+        const by = bs.y;
+        const bz = bs.z;
+
+        const vx = numVal(bs.vx, -6.0);
+        const vy = numVal(bs.vy, -9.5);
+        const vz = numVal(bs.vz, 5.0);
+        const vLen = Math.hypot(vx, vy, vz) || 1.0;
+        const tx = -vx / vLen;
+        const ty = -vy / vLen;
+        const tz = -vz / vLen;
+        const tailLen = 11.0 + 4.0 * Math.sin(time * 17.0 + i);
+
+        // Multi-stage plasma streak behind the tumbling hull
+        this._pushGroundLine(
+          bx,
+          by,
+          bz,
+          bx + tx * (tailLen * 0.45),
+          by + ty * (tailLen * 0.45),
+          bz + tz * (tailLen * 0.45),
+          0.32,
+          flameCore,
+          3.4,
+          0.92 * fade,
+          1
+        );
+        this._pushGroundLine(
+          bx + tx * (tailLen * 0.3),
+          by + ty * (tailLen * 0.3),
+          bz + tz * (tailLen * 0.3),
+          bx + tx * tailLen,
+          by + ty * tailLen,
+          bz + tz * tailLen,
+          0.22,
+          reEntryCrimson,
+          2.6,
+          0.62 * fade,
+          1
+        );
+
+        // Incandescent atmospheric bow-shock fireball head
+        const headSz = 1.05 * (0.85 + 0.25 * Math.sin(time * 24.0 + i));
+        this._pushBillboardQuad(bx, by, bz, headSz, headSz, camera, flameCore, 3.6, 0.96 * fade, 1.0, 1);
+        this._pushBillboardQuad(
+          bx,
+          by,
+          bz,
+          headSz * 1.9,
+          headSz * 1.9,
+          camera,
+          reEntryPlasma,
+          2.2,
+          0.45 * fade,
+          1.0,
+          1
+        );
+
+        // Tumbling glowing debris fragments trailing the plasma wake
+        for (let f = 1; f <= 3; f++) {
+          const dist = 2.1 * f + Math.sin(time * 9.0 + f * 1.7 + i) * 0.4;
+          const wobble = Math.sin(time * 13.0 + f * 3.1 + i) * (0.45 * f);
+          const fx = bx + tx * dist + wobble;
+          const fy = by + ty * dist + wobble * 0.4;
+          const fz = bz + tz * dist - wobble * 0.7;
+          const fSz = Math.max(0.2, 0.5 - f * 0.1);
+          this._pushBillboardQuad(fx, fy, fz, fSz, fSz, camera, reEntryPlasma, 2.8, 0.72 * fade, 1.0, 1);
+        }
+
+        // Trailing ember sparks shedding off the heat shield
+        if (this._randP() < 0.75) {
+          this._pushParticle({
+            kind: 'spark',
+            x: bx + (this._randP() - 0.5) * 0.8,
+            y: by + (this._randP() - 0.5) * 0.8,
+            z: bz + (this._randP() - 0.5) * 0.8,
+            vx: tx * (3.0 + this._randP() * 4.5) + (this._randP() - 0.5) * 3.0,
+            vy: ty * (2.5 + this._randP() * 3.5) + (this._randP() - 0.5) * 2.0,
+            vz: tz * (3.0 + this._randP() * 4.5) + (this._randP() - 0.5) * 3.0,
+            size: 0.26,
+            endSize: 0.05,
+            life: 0.55,
+            maxLife: 0.55,
+            gravity: 2.8,
+            drag: 1.5,
+            bounce: 0.0,
+            rot: this._randP() * Math.PI * 2,
+            vrot: 7.0,
+            r: 1.0,
+            g: 0.48 + this._randP() * 0.35,
+            b: 0.14,
+            emissive: 3.0,
+            alpha: 0.92 * fade,
+            fxMode: 1.0,
+          });
+        }
+      }
+    }
   },
 
   _pushBillboardQuad(
@@ -909,6 +1205,7 @@ export const fxPrimitivesMethods = {
     if (sat && sat.active) {
       this._pushOrbitalSatSwath(sim, sat, camera, time);
     }
+    this._pushOrbitalLaunchAndBurnupFx(sim, camera, time);
 
     const uiRipples = uiState?.ripples || [];
     for (let i = 0; i < uiRipples.length; i++) {

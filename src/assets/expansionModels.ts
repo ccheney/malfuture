@@ -603,39 +603,83 @@ function buildGeoReactor() {
 function buildMaglevTrain() {
   const body = new MeshBuilder();
   // Sleek armored bullet-locomotive facing +Z
-  body.addBeveledBox(0, 0.68, -0.1, 1.36, 0.78, 3.2, 0.12, M.steel);
-  body.addPrism(0, 0.64, 1.95, 4, 0.36, 0.92, 1.35, { ...M.chalk, axis: 'z', aspectX: 1.35, aspectZ: 0.76 });
-  // Armored roof spine & hazard stripes
-  body.addBeveledBox(0, 1.18, -0.25, 0.92, 0.24, 2.45, 0.05, M.rust);
-  addHazardChevronStrip(body, -0.7, 0.58, 0.2, 2.4, 0.16, 0.05, 6, 'z');
-  addHazardChevronStrip(body, 0.7, 0.58, 0.2, 2.4, 0.16, 0.05, 6, 'z');
-  // Recessed cockpit visor & twin headlights
-  body.addBox(0, 0.88, 1.56, 0.88, 0.16, 0.24, { ...M.cyanGlow, rot: [0.42, 0, 0] });
-  body.addBox(-0.42, 0.46, 2.48, 0.22, 0.12, 0.12, M.amberGlow);
-  body.addBox(0.42, 0.46, 2.48, 0.22, 0.12, 0.12, M.amberGlow);
-  // Maglev underside levitation skids
-  for (const sx of [-0.52, 0.52]) {
-    body.addBox(sx, 0.22, 0, 0.26, 0.16, 2.8, M.gunmetal);
-    body.addBox(sx, 0.12, 0, 0.2, 0.08, 2.6, M.cyanGlow);
+  body.addBeveledBox(0, 0.72, -0.25, 1.48, 0.82, 3.35, 0.14, M.steel);
+  // Twin aerodynamic forward cowling & pointed nose prow
+  body.addPrism(0, 0.66, 2.05, 4, 0.32, 1.02, 1.55, { ...M.chalk, axis: 'z', aspectX: 1.42, aspectZ: 0.78 });
+  body.addBeveledBox(0, 0.42, 2.28, 1.24, 0.34, 0.95, 0.08, M.gunmetal);
+  // Molded dorsal reactor turbine housing + cooling ribs
+  body.addBeveledBox(0, 1.24, -0.35, 0.96, 0.28, 2.55, 0.06, M.rust);
+  for (let i = -3; i <= 2; i++) {
+    body.addBox(0, 1.4, i * 0.36 - 0.15, 0.68, 0.08, 0.18, M.gunmetal);
+  }
+  // Lateral induction fins & glowing cyan power busbars
+  for (const sx of [-0.78, 0.78]) {
+    body.addBeveledBox(sx, 0.66, -0.15, 0.16, 0.42, 3.0, 0.04, M.gunmetal);
+    body.addBox(sx + Math.sign(sx) * 0.08, 0.72, -0.1, 0.05, 0.12, 2.75, M.cyanGlow);
+    addHazardChevronStrip(body, sx, 0.44, 0.2, 2.5, 0.14, 0.05, 6, 'z');
+  }
+  // Panoramic recessed cyan sensor visor & dual high-intensity headlights
+  body.addBox(0, 0.94, 1.62, 0.98, 0.2, 0.28, { ...M.cyanGlow, rot: [0.42, 0, 0] });
+  body.addBox(-0.46, 0.48, 2.74, 0.24, 0.14, 0.14, M.amberGlow);
+  body.addBox(0.46, 0.48, 2.74, 0.24, 0.14, 0.14, M.amberGlow);
+  // Rear thruster vents & inter-car magnetic coupler
+  body.addBox(0, 0.56, -2.02, 0.68, 0.28, 0.28, M.gunmetal);
+  // Maglev underside levitation bogie skirts
+  for (const sx of [-0.58, 0.58]) {
+    body.addBox(sx, 0.22, -0.05, 0.28, 0.18, 3.1, M.gunmetal);
+    body.addBox(sx, 0.1, -0.05, 0.22, 0.08, 2.9, M.cyanGlow);
   }
   return makeModel('maglev_train', { body: makePart(body) });
 }
 
+function buildMaglevCar() {
+  const body = new MeshBuilder();
+  // Articulated heavy armored Vitrix / Alloy reactor-freight coach
+  body.addBeveledBox(0, 0.58, 0, 1.38, 0.52, 3.55, 0.1, M.steel);
+  // Dual pressurized glow-core cargo containers + armored ribs
+  for (const cz of [-0.88, 0.88]) {
+    body.addCylinder(0, 1.02, cz, 0.46, 0.46, 1.32, 8, { ...M.gunmetal, axis: 'z' });
+    body.addBox(0, 1.02, cz, 1.02, 0.28, 0.96, M.faction1);
+    body.addBox(-0.54, 1.02, cz, 0.06, 0.18, 0.82, M.cyanGlow);
+    body.addBox(0.54, 1.02, cz, 0.06, 0.18, 0.82, M.cyanGlow);
+    body.addBox(0, 1.46, cz, 0.56, 0.12, 0.92, M.amberGlow);
+  }
+  // Inter-car bellows & hazard trim
+  body.addBox(0, 0.68, 1.88, 0.82, 0.42, 0.24, M.gunmetal);
+  body.addBox(0, 0.68, -1.88, 0.82, 0.42, 0.24, M.gunmetal);
+  addHazardChevronStrip(body, -0.72, 0.52, 0, 3.1, 0.14, 0.05, 7, 'z');
+  addHazardChevronStrip(body, 0.72, 0.52, 0, 3.1, 0.14, 0.05, 7, 'z');
+  // Levitation skids
+  for (const sx of [-0.56, 0.56]) {
+    body.addBox(sx, 0.2, 0, 0.24, 0.16, 3.2, M.gunmetal);
+    body.addBox(sx, 0.09, 0, 0.2, 0.08, 3.0, M.cyanGlow);
+  }
+  return makeModel('maglev_car', { body: makePart(body) });
+}
+
 function buildRailWaystation() {
   const body = new MeshBuilder();
-  // Elevated trackside platform deck
-  body.addBeveledBox(0, 0.26, 0, 4.8, 0.52, 2.8, 0.08, M.pad);
-  body.addBeveledBox(0, 0.56, 0, 4.5, 0.12, 2.5, 0.03, M.concrete);
-  // Cantilevered brutalist station canopy & pillars
-  for (const sx of [-1.75, 0, 1.75]) {
-    body.addBeveledBox(sx, 1.55, -0.82, 0.36, 1.95, 0.42, 0.04, M.gunmetal);
+  // Dual-sided futuristic transit terminal straddling the viaduct
+  body.addBeveledBox(0, 0.28, 0, 3.4, 0.56, 5.4, 0.08, M.pad);
+  body.addBeveledBox(0, 0.62, 0, 3.1, 0.14, 5.1, 0.03, M.concrete);
+  // Twin flanking architectural canopy platforms
+  for (const sx of [-1.82, 1.82]) {
+    body.addBeveledBox(sx, 1.1, 0, 1.2, 0.92, 5.0, 0.06, M.gunmetal);
+    body.addBox(sx - Math.sign(sx) * 0.52, 1.6, 0, 0.1, 0.14, 4.7, M.cyanGlow);
   }
-  body.addBeveledBox(0, 2.62, -0.1, 5.0, 0.26, 2.35, 0.06, M.steel);
-  body.addBox(0, 2.78, 0.95, 4.6, 0.14, 0.16, M.faction1);
-  // Neon station sign & cargo loading bay
-  body.addBox(0, 2.25, 1.02, 2.4, 0.32, 0.08, M.cyanGlow);
-  body.addBeveledBox(-1.45, 0.96, 0.45, 0.92, 0.68, 0.85, 0.05, M.faction2);
-  body.addBox(1.55, 1.15, -0.45, 0.65, 1.05, 0.65, M.chalk);
+  for (const sz of [-1.85, 0, 1.85]) {
+    body.addBeveledBox(-1.95, 2.25, sz, 0.34, 2.4, 0.42, 0.04, M.steel);
+    body.addBeveledBox(1.95, 2.25, sz, 0.34, 2.4, 0.42, 0.04, M.steel);
+  }
+  // Swept cantilevered skylight terminal roof & glowing team pylons
+  body.addBeveledBox(0, 3.48, 0, 4.5, 0.28, 5.3, 0.06, M.steel);
+  body.addBox(-2.18, 3.64, 0, 0.18, 0.16, 4.8, M.faction1);
+  body.addBox(2.18, 3.64, 0, 0.18, 0.16, 4.8, M.faction1);
+  // Overhead holographic departure bars
+  body.addBox(0, 2.95, 2.58, 2.6, 0.32, 0.1, M.cyanGlow);
+  body.addBox(0, 2.95, -2.58, 2.6, 0.32, 0.1, M.cyanGlow);
+  // Freight crane pod
+  body.addBeveledBox(-1.92, 1.85, -0.95, 0.78, 0.65, 0.95, 0.05, M.faction2);
   return makeModel('rail_waystation', { body: makePart(body) });
 }
 
@@ -784,6 +828,7 @@ export function buildExpansionModels(): ModelMap<CpuMesh> {
     skydrop_pad: buildSkydropPad(),
     geo_reactor: buildGeoReactor(),
     maglev_train: buildMaglevTrain(),
+    maglev_car: buildMaglevCar(),
     rail_waystation: buildRailWaystation(),
     bridge_span_solid: buildBridgeSpanSolid(),
     bridge_span_holo: buildBridgeSpanHolo(),

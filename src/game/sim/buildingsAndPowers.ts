@@ -3,9 +3,47 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
-import { REPAIR_CONFIG, BUILDINGS, POWERS, YARD_TIERS } from '../config.js';
+import { REPAIR_CONFIG, BUILDINGS, POWERS, YARD_TIERS, LAUNCHPAD_CONFIG } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
 import type { SimOrbitalSat, Simulation } from '../simulation.js';
+
+export interface StarlinkNode {
+  index: number;
+  x: number;
+  z: number;
+  t: number;
+}
+
+export function getStarlinkPositions(sat: Partial<SimOrbitalSat> | null | undefined): StarlinkNode[] {
+  if (!sat) return [];
+  const sx = sat.startX ?? sat.x ?? 0;
+  const sz = sat.startZ ?? sat.z ?? 0;
+  const ex = sat.endX ?? sat.x ?? 0;
+  const ez = sat.endZ ?? sat.z ?? 0;
+  const vx = ex - sx;
+  const vz = ez - sz;
+  const len = Math.hypot(vx, vz) || 1;
+  const ux = vx / len;
+  const uz = vz / len;
+  const px = -uz;
+  const pz = ux;
+  const count = Math.max(1, sat.satCount || LAUNCHPAD_CONFIG.satCount || 5);
+  const baseProg = sat.progress ?? 0;
+  const out: StarlinkNode[] = [];
+  for (let i = 0; i < count; i++) {
+    const t = clamp(baseProg - i * 0.036, 0, 1);
+    const sideSign = i === 0 ? 0 : i % 2 === 1 ? 1 : -1;
+    const rank = Math.ceil(i / 2);
+    const lat = sideSign * rank * 3.8;
+    out.push({
+      index: i,
+      x: clamp(lerp(sx, ex, t) + px * lat, 4, WORLD_SIZE - 4),
+      z: clamp(lerp(sz, ez, t) + pz * lat, 4, WORLD_SIZE - 4),
+      t,
+    });
+  }
+  return out;
+}
 
 export const buildingsAndPowersMethods = {
   toggleBuildingPower(this: Simulation, team: number, buildingId: number): boolean {
@@ -341,14 +379,16 @@ export const buildingsAndPowersMethods = {
   _createTeamOrbitalSat(this: Simulation, teamIndex: number): SimOrbitalSat {
     const lanes = this._buildTeamOrbitalLanes(teamIndex);
     const lane = lanes[0];
-    const initProgress = 0.14;
     return {
       team: teamIndex,
-      active: true,
+      active: false,
+      passesRemaining: 0,
+      maxPasses: LAUNCHPAD_CONFIG.maxPasses,
+      satCount: LAUNCHPAD_CONFIG.satCount,
       passIndex: 0,
-      progress: initProgress,
-      passDuration: 42,
-      gapDuration: 6,
+      progress: 0,
+      passDuration: LAUNCHPAD_CONFIG.passDuration,
+      gapDuration: LAUNCHPAD_CONFIG.gapDuration,
       gapTimer: 0,
       radiusTiles: 22,
       lanes,
@@ -356,9 +396,120 @@ export const buildingsAndPowersMethods = {
       startZ: lane[1],
       endX: lane[2],
       endZ: lane[3],
-      x: lerp(lane[0], lane[2], initProgress),
-      z: lerp(lane[1], lane[3], initProgress),
+      x: lane[0],
+      z: lane[1],
+      launchingRockets: [],
+      burnupSats: [],
     };
+  },
+
+  launchpadAction(
+    this: Simulation,
+    team: number,
+    buildingId: number | null | undefined,
+    action: 'build_rocket' | 'build_sat' | 'launch'
+  ): boolean {
+    const ts = this.teams[team];
+    if (!ts || ts.defeated) return false;
+    const b =
+      (buildingId != null
+        ? this.buildings.find(
+            (item) => item && item.id === buildingId && item.team === team && item.type === 'launchpad' && item.hp > 0
+          )
+        : null) ||
+      this.buildings.find(
+        (item) =>
+          item && item.team === team && item.type === 'launchpad' && item.hp > 0 && (item.buildProgress ?? 1.0) >= 1.0
+      );
+    if (!b || (b.buildProgress ?? 1.0) < 1.0 || b.poweredOff || (b.empTimer || 0) > 0) return false;
+
+    const stage = b.rocketStage || 'empty';
+    const costMult = this.getFaction(team).costMult ?? 1.0;
+
+    if (action === 'build_rocket') {
+      if (stage !== 'empty') return false;
+      const vtxCost = Math.round(LAUNCHPAD_CONFIG.rocketCost * costMult);
+      const alyCost = LAUNCHPAD_CONFIG.rocketAlloy;
+      if (ts.credits < vtxCost || ts.alloy < alyCost) return false;
+      ts.credits -= vtxCost;
+      ts.alloy -= alyCost;
+      b.rocketStage = 'building_rocket';
+      b.rocketTimer = 0;
+      b.rocketDuration = LAUNCHPAD_CONFIG.rocketTime;
+      b.rocketProgress = 0;
+      return true;
+    }
+
+    if (action === 'build_sat') {
+      if (stage !== 'rocket_ready') return false;
+      const vtxCost = Math.round(LAUNCHPAD_CONFIG.satCost * costMult);
+      const alyCost = LAUNCHPAD_CONFIG.satAlloy;
+      if (ts.credits < vtxCost || ts.alloy < alyCost) return false;
+      ts.credits -= vtxCost;
+      ts.alloy -= alyCost;
+      b.rocketStage = 'building_sat';
+      b.rocketTimer = 0;
+      b.rocketDuration = LAUNCHPAD_CONFIG.satTime;
+      b.rocketProgress = 0;
+      return true;
+    }
+
+    if (action === 'launch') {
+      if (stage !== 'ready_to_launch') return false;
+      const vtxCost = Math.round(LAUNCHPAD_CONFIG.launchCost * costMult);
+      const alyCost = LAUNCHPAD_CONFIG.launchAlloy;
+      if (ts.credits < vtxCost || ts.alloy < alyCost) return false;
+      ts.credits -= vtxCost;
+      ts.alloy -= alyCost;
+      b.rocketStage = 'launching';
+      b.rocketTimer = 0;
+      b.rocketDuration = LAUNCHPAD_CONFIG.ascentDuration;
+      b.rocketProgress = 0;
+
+      const sat = this.orbitalSats?.[team];
+      if (sat) {
+        if (!Array.isArray(sat.launchingRockets)) sat.launchingRockets = [];
+        sat.launchingRockets.push({
+          id: this.nextEntityId++,
+          buildingId: b.id,
+          team,
+          x: b.x,
+          baseY: b.y,
+          y: b.y + 0.5,
+          z: b.z,
+          age: 0,
+          duration: LAUNCHPAD_CONFIG.ascentDuration,
+        });
+      }
+
+      this.pushEffect({
+        type: 'build_slam',
+        x: b.x,
+        y: b.y + 0.3,
+        z: b.z,
+        radius: 4.5,
+        life: 0.7,
+        maxLife: 0.7,
+      });
+      this.pushAudioEvent('rocket_launch', { team, x: b.x, z: b.z });
+      this._emitAudioEvent({ kind: 'rocket_launch', faction: this._getTeamFactionId(team), wx: b.x, wz: b.z });
+      if (team === (this.localTeam ?? 0)) {
+        this.pushAlertPing('recon', b.x, b.z, 'ROCKET LAUNCHED — STARLINK DEPLOYING', 'rocket_launch');
+        this.popups.push({
+          text: 'LIFTOFF! STARLINK CONSTELLATION ASCENDING',
+          x: b.x,
+          y: b.y + 4.8,
+          z: b.z,
+          team,
+          color: '#ffbe2e',
+          life: 2.2,
+          maxLife: 2.2,
+        });
+      }
+      return true;
+    }
+
+    return false;
   },
 
   _updateOrbitalSatellite(this: Simulation, dt: number): void {
@@ -371,17 +522,99 @@ export const buildingsAndPowersMethods = {
       const hasSatLink = this.teams[t]?.research?.has('upg_sat_optics');
       const lanes = sat.lanes && sat.lanes.length > 0 ? sat.lanes : this._buildTeamOrbitalLanes(t);
 
+      // 1. Advance ascending rockets from Launchpads -> deploy Starlink constellation on orbit insertion
+      if (Array.isArray(sat.launchingRockets) && sat.launchingRockets.length > 0) {
+        for (let rIdx = sat.launchingRockets.length - 1; rIdx >= 0; rIdx--) {
+          const r = sat.launchingRockets[rIdx];
+          r.age += dt;
+          const u = clamp(r.age / Math.max(0.5, r.duration || LAUNCHPAD_CONFIG.ascentDuration), 0, 1);
+          r.y = r.baseY + 0.5 + 94.0 * Math.pow(u, 2.35);
+          if (u >= 1.0) {
+            sat.launchingRockets.splice(rIdx, 1);
+            sat.passesRemaining = Math.min(6, (sat.passesRemaining || 0) + LAUNCHPAD_CONFIG.maxPasses);
+            if (!sat.active) {
+              sat.passIndex = (sat.passIndex + 1) % lanes.length;
+              const lane = lanes[sat.passIndex];
+              sat.startX = lane[0];
+              sat.startZ = lane[1];
+              sat.endX = lane[2];
+              sat.endZ = lane[3];
+              sat.x = sat.startX;
+              sat.z = sat.startZ;
+              sat.progress = 0;
+              sat.gapTimer = 0;
+              sat.active = true;
+            }
+          }
+        }
+      }
+
+      // 2. Advance active Starlink pass or inter-pass gap (only while passesRemaining > 0)
       if (sat.active) {
-        sat.progress += dt / Math.max(4, sat.passDuration || 42);
+        sat.progress += dt / Math.max(4, sat.passDuration || LAUNCHPAD_CONFIG.passDuration);
         if (sat.progress >= 1.0) {
+          const exitX = sat.endX;
+          const exitZ = sat.endZ;
+          const vx = sat.endX - sat.startX;
+          const vz = sat.endZ - sat.startZ;
+          const vLen = Math.hypot(vx, vz) || 1;
+          const ux = vx / vLen;
+          const uz = vz / vLen;
+          const px = -uz;
+          const pz = ux;
+
           sat.active = false;
           sat.progress = 0;
-          sat.gapTimer = hasSatLink ? 3.0 : sat.gapDuration || 6;
+          sat.passesRemaining = Math.max(0, (sat.passesRemaining || 1) - 1);
+
+          if (sat.passesRemaining > 0) {
+            sat.gapTimer = hasSatLink ? 2.2 : sat.gapDuration || LAUNCHPAD_CONFIG.gapDuration;
+          } else {
+            // Constellation decayed after max passes -> trigger atmospheric re-entry burn-up!
+            if (!Array.isArray(sat.burnupSats)) sat.burnupSats = [];
+            const nSats = Math.max(3, sat.satCount || LAUNCHPAD_CONFIG.satCount);
+            const dropCx = clamp(lerp(sat.startX, sat.endX, 0.82), 16, WORLD_SIZE - 16);
+            const dropCz = clamp(lerp(sat.startZ, sat.endZ, 0.82), 16, WORLD_SIZE - 16);
+            for (let k = 0; k < nSats; k++) {
+              const sideSign = k === 0 ? 0 : k % 2 === 1 ? 1 : -1;
+              const rank = Math.ceil(k / 2);
+              const lat = sideSign * rank * 5.2;
+              const back = -k * 6.5;
+              const sx = clamp(dropCx + ux * back + px * lat, 8, WORLD_SIZE - 8);
+              const sz = clamp(dropCz + uz * back + pz * lat, 8, WORLD_SIZE - 8);
+              sat.burnupSats.push({
+                id: this.nextEntityId++,
+                x: sx,
+                y: 62 + k * 3.5,
+                z: sz,
+                vx: ux * (15 + (k % 3) * 2.2) + px * sideSign * 1.4,
+                vy: -13.0 - (k % 2) * 1.6,
+                vz: uz * (15 + (k % 3) * 2.2) + pz * sideSign * 1.4,
+                age: -k * 0.24,
+                duration: LAUNCHPAD_CONFIG.burnupDuration,
+                seed: (sat.passIndex + 1) * 31 + k * 17,
+              });
+            }
+            this.pushAudioEvent('sat_burnup', { team: t, x: exitX, z: exitZ });
+            this._emitAudioEvent({ kind: 'sat_burnup', faction: this._getTeamFactionId(t), wx: dropCx, wz: dropCz });
+            if (t === (this.localTeam ?? 0)) {
+              this.popups.push({
+                text: 'STARLINK ARRAY DEORBITING — ATMOSPHERIC BURN-UP',
+                x: dropCx,
+                y: 12,
+                z: dropCz,
+                team: t,
+                color: '#ff7b39',
+                life: 2.4,
+                maxLife: 2.4,
+              });
+            }
+          }
         } else {
           sat.x = lerp(sat.startX, sat.endX, sat.progress);
           sat.z = lerp(sat.startZ, sat.endZ, sat.progress);
         }
-      } else {
+      } else if ((sat.passesRemaining || 0) > 0) {
         sat.gapTimer = Math.max(0, sat.gapTimer - dt);
         if (sat.gapTimer <= 0) {
           sat.passIndex = (sat.passIndex + 1) % lanes.length;
@@ -394,6 +627,22 @@ export const buildingsAndPowersMethods = {
           sat.z = sat.startZ;
           sat.progress = 0;
           sat.active = true;
+        }
+      }
+
+      // 3. Integrate deorbiting burn-up satellites plunging & disintegrating in upper atmosphere
+      if (Array.isArray(sat.burnupSats) && sat.burnupSats.length > 0) {
+        for (let bi = sat.burnupSats.length - 1; bi >= 0; bi--) {
+          const b = sat.burnupSats[bi];
+          b.age += dt;
+          if (b.age >= 0) {
+            b.x += b.vx * dt;
+            b.y += b.vy * dt;
+            b.z += b.vz * dt;
+          }
+          if (b.age >= b.duration || b.y <= 3.5) {
+            sat.burnupSats.splice(bi, 1);
+          }
         }
       }
     }
@@ -619,6 +868,57 @@ export const buildingsAndPowersMethods = {
               wz: b.z,
               label: 'CONSTRUCTION COMPLETE',
             });
+          }
+        }
+      }
+
+      // Orbital Launchpad 3-stage rocket -> Starlink payload -> ascent state machine
+      if (b.type === 'launchpad') {
+        const st = b.rocketStage || 'empty';
+        if (st === 'building_rocket' || st === 'building_sat' || st === 'launching') {
+          const powerMult = st === 'launching' ? 1.0 : ts?.lowPower ? 0.55 : 1.0;
+          const dur = Math.max(0.5, b.rocketDuration || LAUNCHPAD_CONFIG.rocketTime);
+          b.rocketTimer = (b.rocketTimer || 0) + dt * powerMult;
+          b.rocketProgress = clamp(b.rocketTimer / dur, 0, 1);
+          if (b.rocketProgress >= 1.0) {
+            if (st === 'building_rocket') {
+              b.rocketStage = 'rocket_ready';
+              b.rocketTimer = 0;
+              b.rocketProgress = 0;
+              if (b.team === (this.localTeam ?? 0)) {
+                this.popups.push({
+                  text: 'BOOSTER READY — LOAD STARLINK ARRAY',
+                  x: b.x,
+                  y: b.y + 3.8,
+                  z: b.z,
+                  team: b.team,
+                  color: '#3ef7ff',
+                  life: 1.8,
+                  maxLife: 1.8,
+                });
+              }
+            } else if (st === 'building_sat') {
+              b.rocketStage = 'ready_to_launch';
+              b.rocketTimer = 0;
+              b.rocketProgress = 0;
+              if (b.team === (this.localTeam ?? 0)) {
+                this.popups.push({
+                  text: 'STARLINK PAYLOAD ARMED — READY TO LAUNCH',
+                  x: b.x,
+                  y: b.y + 4.0,
+                  z: b.z,
+                  team: b.team,
+                  color: '#a8ff4a',
+                  life: 2.0,
+                  maxLife: 2.0,
+                });
+              }
+            } else if (st === 'launching') {
+              b.rocketStage = 'empty';
+              b.rocketTimer = 0;
+              b.rocketProgress = 0;
+              b.rocketDuration = 0;
+            }
           }
         }
       }

@@ -411,6 +411,84 @@ export const entityPassMethods = {
         buildProgress: buildProg,
         hitFlash: numVal(b.hitFlash, 0),
       });
+
+      // Parked / under-assembly Starlink carrier rocket atop completed Launchpad
+      const rocketModel = this.modelLibrary?.ambient?.orbital_rocket;
+      const rocketStage = strVal(b.rocketStage, 'empty');
+      if (
+        bType === 'launchpad' &&
+        buildProg >= 0.99 &&
+        rocketModel &&
+        Array.isArray(rocketModel.parts) &&
+        (rocketStage === 'building_rocket' ||
+          rocketStage === 'rocket_ready' ||
+          rocketStage === 'building_sat' ||
+          rocketStage === 'ready_to_launch')
+      ) {
+        const rocketScaleY =
+          rocketStage === 'building_rocket' ? clamp(0.25 + numVal(b.rocketProgress, 0) * 0.75, 0.25, 1.0) : 1.0;
+        drawList.push({
+          entity: b,
+          model: { parts: rocketModel.parts },
+          isBuilding: false,
+          inCamera,
+          inShadow,
+          wx,
+          wy: wy + 0.56 * bSy,
+          wz,
+          yaw: 0,
+          sx: 1.0,
+          sy: rocketScaleY,
+          sz: 1.0,
+          objectId: encodeObjectId(objCounter++),
+          factionColors: this._getEntityTeamColors(sim, b),
+          emissiveBoost:
+            rocketStage === 'ready_to_launch'
+              ? 1.55 + 0.25 * Math.sin(time * 5.0)
+              : rocketStage === 'building_sat'
+                ? 1.25
+                : 0.95,
+          buildProgress: rocketStage === 'building_rocket' ? numVal(b.rocketProgress, 0) : 1.0,
+          hitFlash: 0,
+        });
+      }
+    }
+
+    // Ascending Orbital Rockets launched from Launchpads
+    const rocketModel = this.modelLibrary?.ambient?.orbital_rocket;
+    if (rocketModel && Array.isArray(rocketModel.parts)) {
+      const orbitalSats = sim?.orbitalSats || (sim?.orbitalSat ? [sim.orbitalSat] : []);
+      for (let sIdx = 0; sIdx < orbitalSats.length; sIdx++) {
+        const sat = orbitalSats[sIdx];
+        const rockets = sat?.launchingRockets || [];
+        for (let rIdx = 0; rIdx < rockets.length; rIdx++) {
+          const r = rockets[rIdx];
+          if (!r) continue;
+          const rTeam = numVal(r.team ?? sat?.team, 0);
+          const rtx = Math.floor(r.x / TILE_SIZE);
+          const rtz = Math.floor(r.z / TILE_SIZE);
+          if (!this._isFriendlyTeam(sim, rTeam) && !this._isBuildingExplored(sim, rtx - 1, rtz - 1, 2, 2)) continue;
+          drawList.push({
+            entity: { id: r.id ?? 900000 + rIdx, team: rTeam, yaw: 0 },
+            model: { parts: rocketModel.parts },
+            isBuilding: false,
+            inCamera: true,
+            inShadow: r.y < 24,
+            wx: r.x,
+            wy: r.y,
+            wz: r.z,
+            yaw: numVal(r.age, 0) * 0.45,
+            sx: 1.08,
+            sy: 1.08,
+            sz: 1.08,
+            objectId: encodeObjectId(objCounter++),
+            factionColors: this._getEntityTeamColors(sim, { team: rTeam }),
+            emissiveBoost: 1.9,
+            buildProgress: 1.0,
+            hitFlash: 0,
+          });
+        }
+      }
     }
 
     // Map Salvage Relays (neutral / captured Alloy capture points)

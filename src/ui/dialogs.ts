@@ -234,6 +234,7 @@ export interface DialogsControllerOptions {
   onManualAcceptOffer?: (offerText: string, callsign?: string) => void;
   onManualCompleteAnswer?: (answerText: string) => void;
   onDownloadLocalAi?: () => void;
+  onToggleFullscreen?: () => void;
   onOpenSaves?: () => void;
   onSaveSlot?: (slotId: string) => void;
   onLoadSlot?: (slotId: string) => void;
@@ -396,6 +397,7 @@ export class DialogsController {
   onManualAcceptOffer: (offerText: string, callsign?: string) => void;
   onManualCompleteAnswer: (answerText: string) => void;
   onDownloadLocalAi: () => void;
+  onToggleFullscreen: () => void;
   onOpenSaves: () => void;
   onSaveSlot: (slotId: string) => void;
   onLoadSlot: (slotId: string) => void;
@@ -532,6 +534,8 @@ export class DialogsController {
   setPerfGovernor: HTMLInputElement | null;
   setWakeLock: HTMLInputElement | null;
   setNativeRts: HTMLInputElement | null;
+  btnFullscreenRts: HTMLButtonElement | null;
+  nativeRtsStatus: HTMLElement | null;
   setVoiceCmd: HTMLInputElement | null;
   setWebmcp: HTMLInputElement | null;
   setLocalAi: HTMLInputElement | null;
@@ -625,6 +629,7 @@ export class DialogsController {
     onManualAcceptOffer,
     onManualCompleteAnswer,
     onDownloadLocalAi,
+    onToggleFullscreen,
     onOpenSaves,
     onSaveSlot,
     onLoadSlot,
@@ -668,6 +673,7 @@ export class DialogsController {
     this.onManualAcceptOffer = onManualAcceptOffer || (() => {});
     this.onManualCompleteAnswer = onManualCompleteAnswer || (() => {});
     this.onDownloadLocalAi = onDownloadLocalAi || (() => {});
+    this.onToggleFullscreen = onToggleFullscreen || (() => {});
     this.onOpenSaves = onOpenSaves || (() => {});
     this.onSaveSlot = onSaveSlot || (() => {});
     this.onLoadSlot = onLoadSlot || (() => {});
@@ -807,6 +813,8 @@ export class DialogsController {
     this.setPerfGovernor = document.getElementById('set-perf-governor') as HTMLInputElement | null;
     this.setWakeLock = document.getElementById('set-wake-lock') as HTMLInputElement | null;
     this.setNativeRts = document.getElementById('set-native-rts') as HTMLInputElement | null;
+    this.btnFullscreenRts = document.getElementById('btn-fullscreen-rts') as HTMLButtonElement | null;
+    this.nativeRtsStatus = document.getElementById('native-rts-status');
     this.setVoiceCmd = document.getElementById('set-voice-cmd') as HTMLInputElement | null;
     this.setWebmcp = document.getElementById('set-webmcp') as HTMLInputElement | null;
     this.setLocalAi = document.getElementById('set-local-ai') as HTMLInputElement | null;
@@ -1075,6 +1083,10 @@ export class DialogsController {
     this.btnDownloadLocalAi?.addEventListener('click', () => {
       this.onUiClick();
       this.onDownloadLocalAi();
+    });
+    this.btnFullscreenRts?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onToggleFullscreen();
     });
     this.btnEndgameExportReplay?.addEventListener('click', () => {
       this.onUiClick();
@@ -3057,18 +3069,56 @@ export class DialogsController {
     downloading = false,
     availability = 'unavailable',
     supported = false,
-  }: { statusLabel?: string; downloading?: boolean; availability?: string; supported?: boolean } = {}): void {
+    stalled = false,
+  }: {
+    statusLabel?: string;
+    downloading?: boolean;
+    availability?: string;
+    supported?: boolean;
+    stalled?: boolean;
+  } = {}): void {
     if (this.localAiStatus && statusLabel) {
       this.localAiStatus.textContent = statusLabel;
     }
     if (this.btnDownloadLocalAi) {
-      const canDownload = supported && (availability === 'downloadable' || availability === 'available');
-      this.btnDownloadLocalAi.disabled = downloading || !canDownload;
-      this.btnDownloadLocalAi.textContent = downloading
-        ? 'Downloading AI…'
-        : availability === 'available'
-          ? 'On-Device AI Ready'
-          : 'Download On-Device AI';
+      const canDownload = supported && (availability === 'downloadable' || availability === 'available' || stalled);
+      this.btnDownloadLocalAi.disabled = (downloading && !stalled) || !canDownload;
+      this.btnDownloadLocalAi.textContent =
+        downloading && !stalled
+          ? 'Downloading AI…'
+          : stalled
+            ? 'Retry Download'
+            : availability === 'available'
+              ? 'On-Device AI Ready'
+              : 'Download On-Device AI';
+    }
+  }
+
+  setNativeRtsStatus({
+    enabled = true,
+    fullscreen = false,
+    keyboardLocked = false,
+    pointerLocked = false,
+  }: {
+    enabled?: boolean;
+    fullscreen?: boolean;
+    keyboardLocked?: boolean;
+    pointerLocked?: boolean;
+  } = {}): void {
+    if (this.btnFullscreenRts) {
+      this.btnFullscreenRts.textContent = fullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN RTS MODE';
+    }
+    if (!this.nativeRtsStatus) return;
+    if (!enabled) {
+      this.nativeRtsStatus.textContent = 'OFF';
+    } else if (fullscreen && (keyboardLocked || pointerLocked)) {
+      this.nativeRtsStatus.textContent = pointerLocked
+        ? 'ACTIVE — KEY + CONFINED CURSOR LOCKED'
+        : 'ACTIVE — FULLSCREEN KEY LOCK ENGAGED';
+    } else if (fullscreen) {
+      this.nativeRtsStatus.textContent = 'FULLSCREEN — CLICK MAP TO ENGAGE LOCKS';
+    } else {
+      this.nativeRtsStatus.textContent = 'ENABLED — PRESS FULLSCREEN TO LOCK ESC / TAB / CMD+W';
     }
   }
 
@@ -3419,6 +3469,7 @@ export class DialogsController {
           `+${getDefShort(UNITS.railgun, activeFaction)}`,
         ],
       },
+      { id: 'launchpad', col: 4, row: 9.0, kind: 'building' },
 
       { id: 'emp_shockwave', col: 5, row: 0.0, kind: 'power' },
       { id: 'upg_ai_telemetry', col: 5, row: 1.5, kind: 'research' },
