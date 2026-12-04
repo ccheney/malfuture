@@ -277,14 +277,19 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
         `${mapId}: prop at (${tile.tx},${tile.tz}) must stay clear of 21x21 spawn build zones`
       );
     }
-    const deferredBridgeProps = new Set(['highwayCloverleaf', 'ruinedOverpass', 'pipeBridge']);
-    for (const bp of deferredBridgeProps) {
-      assert.ok(!seenTypes.has(bp), `${mapId}: bridge-shaped prop ${bp} must not be placed by scatter`);
+    const graphBridgeProps = new Set(['highwayCloverleaf', 'ruinedOverpass', 'pipeBridge']);
+    for (const p of map.props) {
+      if (graphBridgeProps.has(p.type)) {
+        assert.ok(
+          p.stage !== 'scatter' && p.stage !== 'frontier_hardware',
+          `${mapId}: bridge-shaped prop ${p.type} must not be placed by scatter (stage=${p.stage})`
+        );
+      }
     }
-    const minPropTypes = Math.max(80, Math.floor((allowedProps.size - deferredBridgeProps.size) * 0.85));
+    const minPropTypes = Math.max(80, Math.floor((allowedProps.size - graphBridgeProps.size) * 0.85));
     assert.ok(
       seenTypes.size >= minPropTypes,
-      `${mapId}: expected >= ${minPropTypes} represented active prop categories (of ${allowedProps.size - deferredBridgeProps.size}), got ${seenTypes.size}`
+      `${mapId}: expected >= ${minPropTypes} represented active prop categories (of ${allowedProps.size - graphBridgeProps.size}), got ${seenTypes.size}`
     );
     assert.ok(
       urbanCount >= 1400,
@@ -1705,4 +1710,112 @@ test('Viaduct crossings span dry low ground between plateaus and cliff tunnels g
     orb.props.some((p) => p.type === 'tunnelPortalArch') && orb.props.some((p) => p.type === 'tunnelRoofVentDeck'),
     'Cliff tunnels must be framed with tunnelPortalArch and tunnelRoofVentDeck props'
   );
+});
+
+test('Bridge-shaped props obey worldGraph rules: 0 cloverleafs without highway junction, <=1 severed overpass with alternate route, and bridgePropsNotOnLink === 0 (#44)', async () => {
+  const dressingPath = path.resolve(process.cwd(), 'src/game/map/networkDressing.ts');
+  const src = fs.readFileSync(dressingPath, 'utf8');
+  assert.equal(/\bfrom\s+['"][^'"]*(?:engine|ui|ai)\b/.test(src), false, 'networkDressing.ts must stay pure');
+  assert.equal(/\b(?:Math\.random|Date\.now|window|document)\b/.test(src), false, 'networkDressing.ts must stay pure');
+
+  const { createWorldGraph, addPlace, addLink, hasAlternateRoadRoute } = await import('../src/game/map/worldGraph.js');
+  const { placeGraphBridgeProps } = await import('../src/game/map/networkDressing.js');
+  const { auditMap } = await import('../src/game/map/mapAudit.js');
+  const { SeededRNG } = await import('../src/engine/math.js');
+
+  // 1. Map with NO highway-highway junction places 0 highwayCloverleafs
+  const baseMap = generateMap('rustbasin');
+  const noJuncGraph = createWorldGraph();
+  const pA = addPlace(noJuncGraph, 'base', 32, 32, 'Base A');
+  const pB = addPlace(noJuncGraph, 'district', 96, 32, 'Dist B');
+  const pC = addPlace(noJuncGraph, 'base', 32, 140, 'Base C');
+  const pD = addPlace(noJuncGraph, 'district', 96, 140, 'Dist D');
+  addLink(noJuncGraph, 'highway', pA.id, pB.id, [
+    [32, 32],
+    [96, 32],
+  ]);
+  addLink(noJuncGraph, 'highway', pC.id, pD.id, [
+    [32, 140],
+    [96, 140],
+  ]);
+
+  const noJuncMap = {
+    ...baseMap,
+    worldGraph: noJuncGraph,
+    props: [],
+    vignettes: [],
+  };
+  const occupied = new Set();
+  const usedCrystals = new Set();
+  const rng = new SeededRNG(12345);
+  const districtTileIndex = new Int16Array(MAP_SIZE * MAP_SIZE).fill(-1);
+  const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  placeGraphBridgeProps({
+    map: noJuncMap,
+    rng,
+    occupied,
+    usedCrystals,
+    propTileMap,
+    crystalBuildingClearance,
+    districtTileIndex,
+    maxPropCap: 4000,
+    farEnough: () => true,
+    registerProp: (type, tx, tz, sMin, sMax, yaw = 0) => {
+      const w = noJuncMap.tileToWorld(tx, tz);
+      const prop = {
+        id: noJuncMap.props.length + 1,
+        stage: 'network_bridges',
+        type,
+        x: w.x,
+        y: 0.2,
+        z: w.z,
+        yaw: yaw ?? 0,
+        scale: sMin,
+      };
+      noJuncMap.props.push(prop);
+      return prop;
+    },
+  });
+  assert.equal(
+    noJuncMap.props.filter((p) => p.type === 'highwayCloverleaf').length,
+    0,
+    'Map without highway-highway junction must place 0 highwayCloverleaf props'
+  );
+  assert.equal(auditMap(noJuncMap).bridgePropsNotOnLink, 0);
+
+  // Stray bridge-shaped props placed off-graph are caught by bridgePropsNotOnLink
+  const strayW = noJuncMap.tileToWorld(90, 90);
+  noJuncMap.props.push(
+    { id: 9001, stage: 'test', type: 'highwayCloverleaf', x: strayW.x, y: 0.2, z: strayW.z, yaw: 0, scale: 1 },
+    { id: 9002, stage: 'test', type: 'ruinedOverpass', x: strayW.x + 4, y: 0.2, z: strayW.z, yaw: 0, scale: 1 },
+    { id: 9003, stage: 'test', type: 'pipeBridge', x: strayW.x + 8, y: 0.2, z: strayW.z, yaw: 0, scale: 1 }
+  );
+  assert.equal(auditMap(noJuncMap).bridgePropsNotOnLink, 3, 'auditMap must flag all 3 stray bridge-shaped props');
+
+  // 2. Real maps have <= 1 severed overpass with alternate route intact & bridgePropsNotOnLink === 0
+  let sawSevered = false;
+  for (const id of ['rustbasin', 'caldera', 'quadrant_megaplex', 'fourway_overpass']) {
+    const m = generateMap(id);
+    const rep = auditMap(m);
+    assert.equal(rep.bridgePropsNotOnLink, 0, `${id}: expected bridgePropsNotOnLink === 0`);
+    assert.equal(rep.severedLinksWithoutAlternateRoute, 0, `${id}: severed link must keep alternate road route`);
+    assert.ok(rep.severedLinksCount <= 1, `${id}: expected <= 1 severed link`);
+    assert.ok(rep.bridgePropsByType.ruinedOverpass <= 1, `${id}: expected <= 1 ruinedOverpass`);
+
+    const severed = m.worldGraph.links.filter((l) => l.state === 'severed');
+    for (const sl of severed) {
+      sawSevered = true;
+      assert.equal(
+        hasAlternateRoadRoute(m.worldGraph, sl.id, sl.from, sl.to),
+        true,
+        `${id}: severed link ${sl.id} must have an alternate road route`
+      );
+      assert.ok(
+        m.vignettes.some((v) => v.kind === 'severed_overpass'),
+        `${id}: severed link must record severed_overpass vignette`
+      );
+    }
+  }
+  assert.ok(sawSevered, 'Expected at least one sample map to contain a severed-overpass scene');
 });

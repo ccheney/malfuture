@@ -37,6 +37,7 @@ export interface VignettePlacementContext {
   propTileMap: Uint8Array;
   crystalBuildingClearance: Uint8Array;
   districtTileIndex: Int16Array;
+  reservedClearSet?: Set<number>;
   maxPropCap: number;
   stats?: { placementAttempts: number };
   farEnough: (type: string | null, tx: number, tz: number, minDist: number) => boolean;
@@ -166,11 +167,12 @@ export function canPlaceOnSurface(
   options: { minSpawnDist?: number; allowNearDistrict?: boolean; allowNearBridge?: boolean } = {}
 ): boolean {
   if (ctx.stats) ctx.stats.placementAttempts++;
-  const { map, occupied, usedCrystals, crystalBuildingClearance } = ctx;
+  const { map, occupied, usedCrystals, crystalBuildingClearance, reservedClearSet } = ctx;
   if (map.props.length >= ctx.maxPropCap) return false;
   if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
   const idx = tz * MAP_SIZE + tx;
   if (occupied.has(idx) || usedCrystals.has(idx)) return false;
+  if (reservedClearSet && reservedClearSet.has(idx)) return false;
   if (isInsideSpawnBuildZone(tx, tz, map.spawns)) return false;
   const minSpawn = options.minSpawnDist ?? 15.0;
   if (minDistToSpawns(tx, tz, map.spawns) < minSpawn) return false;
@@ -320,6 +322,10 @@ export function populateFrontierVignettes(ctx: VignettePlacementContext): void {
   ensureVignetteArrays(map);
 
   const usedCenters: Array<{ tx: number; tz: number }> = [];
+  for (const existingV of map.vignettes || []) {
+    const t = map.worldToTile(existingV.cx, existingV.cz);
+    usedCenters.push({ tx: t.tx, tz: t.tz });
+  }
   const farFromVignettes = (tx: number, tz: number, minD = 18): boolean => {
     for (let i = 0; i < usedCenters.length; i++) {
       if (Math.hypot(tx - usedCenters[i].tx, tz - usedCenters[i].tz) < minD) return false;

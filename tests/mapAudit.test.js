@@ -79,6 +79,11 @@ function summarizeReports(label, reports) {
     bridgeSidesReachingNoPlace: sum((r) => r.bridgeSidesReachingNoPlace),
     bridgesShorterThan8Tiles: sum((r) => r.bridgesShorterThan8Tiles),
     standaloneBridgePropsTotal: sum((r) => r.standaloneBridgePropsCount),
+    bridgePropsNotOnLinkTotal: sum((r) => r.bridgePropsNotOnLink),
+    cloverleafsTotal: sum((r) => r.bridgePropsByType.highwayCloverleaf),
+    ruinedOverpassesTotal: sum((r) => r.bridgePropsByType.ruinedOverpass),
+    pipeBridgesTotal: sum((r) => r.bridgePropsByType.pipeBridge),
+    severedLinksTotal: sum((r) => r.severedLinksCount),
     standaloneFrontierOutpostPropsTotal: sum((r) => r.standaloneFrontierOutpostPropsCount),
     avgOutskirtsInScene: +(sum((r) => r.outskirtsStructuresInScene) / n).toFixed(1),
     avgOutskirtsOutsideScene: +(sum((r) => r.outskirtsStructuresOutsideScene) / n).toFixed(1),
@@ -116,6 +121,20 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
       report.standaloneBridgePropsCount,
       0,
       `${preset.id}: expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
+    );
+    assert.equal(
+      report.bridgePropsNotOnLink,
+      0,
+      `${preset.id}: expected 0 bridge-shaped props off worldGraph links (#44), got ${report.bridgePropsNotOnLink}`
+    );
+    assert.ok(
+      report.severedLinksCount <= 1 && report.bridgePropsByType.ruinedOverpass <= 1,
+      `${preset.id}: expected <= 1 severed-overpass scene (#44)`
+    );
+    assert.equal(
+      report.severedLinksWithoutAlternateRoute,
+      0,
+      `${preset.id}: severed link must preserve alternate road route (#44)`
     );
     assert.equal(
       report.standaloneFrontierOutpostPropsCount,
@@ -191,6 +210,20 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
       report.standaloneBridgePropsCount,
       0,
       `procedural(${cfg.seed}): expected 0 standalone bridge-shaped props (#28), got ${report.standaloneBridgePropsCount}`
+    );
+    assert.equal(
+      report.bridgePropsNotOnLink,
+      0,
+      `procedural(${cfg.seed}): expected 0 bridge-shaped props off worldGraph links (#44), got ${report.bridgePropsNotOnLink}`
+    );
+    assert.ok(
+      report.severedLinksCount <= 1 && report.bridgePropsByType.ruinedOverpass <= 1,
+      `procedural(${cfg.seed}): expected <= 1 severed-overpass scene (#44)`
+    );
+    assert.equal(
+      report.severedLinksWithoutAlternateRoute,
+      0,
+      `procedural(${cfg.seed}): severed link must preserve alternate road route (#44)`
     );
     assert.equal(
       report.standaloneFrontierOutpostPropsCount,

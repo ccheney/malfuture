@@ -383,3 +383,357 @@ export function queryWhereRoadGoes(graph: WorldGraph, tx: number, tz: number, ma
 
   return [];
 }
+
+const WG_BIOME_ASPHALT = 2;
+const WG_BIOME_SEEP = 4;
+const WG_BIOME_WATER = 6;
+
+export interface HighwayJunction {
+  tx: number;
+  tz: number;
+  yaw: number;
+  linkIds: [number, number];
+}
+
+export interface PipelineCrossing {
+  tx: number;
+  tz: number;
+  yaw: number;
+  linkId: number;
+  kind: 'road' | 'water';
+}
+
+function segmentIntersect2D(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+  dx: number,
+  dz: number,
+  minSinTheta = 0.45
+): [number, number] | null {
+  const rx = bx - ax;
+  const rz = bz - az;
+  const sx = dx - cx;
+  const sz = dz - cz;
+  const lenA = Math.hypot(rx, rz);
+  const lenB = Math.hypot(sx, sz);
+  if (lenA < 1e-4 || lenB < 1e-4) return null;
+  const denom = rx * sz - rz * sx;
+  if (Math.abs(denom) / (lenA * lenB) < minSinTheta) return null;
+  const qpx = cx - ax;
+  const qpz = cz - az;
+  const t = (qpx * sz - qpz * sx) / denom;
+  const u = (qpx * rz - qpz * rx) / denom;
+  if (t >= 0.05 && t <= 0.95 && u >= 0.05 && u <= 0.95) {
+    return [ax + t * rx, az + t * rz];
+  }
+  return null;
+}
+
+function tangentNearPoint(path: ReadonlyArray<readonly [number, number]>, px: number, pz: number): [number, number] {
+  if (path.length < 2) return [0, 1];
+  let bestIdx = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < path.length - 1; i++) {
+    const d = pointToSegmentDist(px, pz, path[i][0], path[i][1], path[i + 1][0], path[i + 1][1]);
+    if (d < bestD) {
+      bestD = d;
+      bestIdx = i;
+    }
+  }
+  const dx = path[bestIdx + 1][0] - path[bestIdx][0];
+  const dz = path[bestIdx + 1][1] - path[bestIdx][1];
+  const len = Math.hypot(dx, dz) || 1;
+  return [dx / len, dz / len];
+}
+
+/**
+ * Find deterministic highway-highway junctions in `graph`:
+ * - `'junction'` places where >=2 distinct intact `'highway'` links meet with distinct directions
+ * - Interior polyline crossings between two distinct intact `'highway'` links away from hubs.
+ */
+export function findHighwayJunctions(
+  graph: WorldGraph,
+  options: { minHubDist?: number; minSpacing?: number } = {}
+): HighwayJunction[] {
+  const minHubDist = options.minHubDist ?? 12;
+  const minSpacing = options.minSpacing ?? 16;
+  const hwLinks = graph.links.filter((l) => l.cls === 'highway' && l.state === 'intact' && l.path.length >= 2);
+  if (hwLinks.length < 2) return [];
+
+  const isNearHub = (tx: number, tz: number): boolean => {
+    for (let i = 0; i < graph.places.length; i++) {
+      const pl = graph.places[i];
+      if (pl.kind !== 'base' && pl.kind !== 'district' && pl.kind !== 'portal') continue;
+      if (Math.hypot(pl.tx - tx, pl.tz - tz) < minHubDist) return true;
+    }
+    return false;
+  };
+
+  const raw: Array<HighwayJunction & { sortKey: number }> = [];
+
+  // 1. Explicit 'junction' places shared by >= 2 distinct highway links with non-collinear directions
+  for (let pi = 0; pi < graph.places.length; pi++) {
+    const pl = graph.places[pi];
+    if (pl.kind !== 'junction') continue;
+    const incident = hwLinks.filter((l) => l.from === pl.id || l.to === pl.id);
+    if (incident.length < 2) continue;
+    let foundPair: [Link, Link] | null = null;
+    for (let i = 0; i < incident.length && !foundPair; i++) {
+      const tA = tangentNearPoint(incident[i].path, pl.tx, pl.tz);
+      for (let j = i + 1; j < incident.length; j++) {
+        const tB = tangentNearPoint(incident[j].path, pl.tx, pl.tz);
+        if (Math.abs(tA[0] * tB[1] - tA[1] * tB[0]) >= 0.35) {
+          foundPair = [incident[i], incident[j]];
+          break;
+        }
+      }
+    }
+    if (foundPair) {
+      const [dx, dz] = tangentNearPoint(foundPair[0].path, pl.tx, pl.tz);
+      raw.push({
+        tx: pl.tx,
+        tz: pl.tz,
+        yaw: Math.atan2(dx, dz),
+        linkIds: [foundPair[0].id, foundPair[1].id],
+        sortKey: pl.tz * 1024 + pl.tx,
+      });
+    }
+  }
+
+  // 2. Geometric interior crossings between distinct highway links
+  for (let i = 0; i < hwLinks.length; i++) {
+    const a = hwLinks[i];
+    for (let j = i + 1; j < hwLinks.length; j++) {
+      const b = hwLinks[j];
+      for (let sa = 0; sa < a.path.length - 1; sa++) {
+        const [ax, az] = a.path[sa];
+        const [bx, bz] = a.path[sa + 1];
+        for (let sb = 0; sb < b.path.length - 1; sb++) {
+          const [cx, cz] = b.path[sb];
+          const [dx, dz] = b.path[sb + 1];
+          const hit = segmentIntersect2D(ax, az, bx, bz, cx, cz, dx, dz, 0.45);
+          if (!hit) continue;
+          const jx = Math.round(hit[0]);
+          const jz = Math.round(hit[1]);
+          if (isNearHub(jx, jz)) continue;
+          raw.push({
+            tx: jx,
+            tz: jz,
+            yaw: Math.atan2(bx - ax, bz - az),
+            linkIds: [a.id, b.id],
+            sortKey: jz * 1024 + jx,
+          });
+        }
+      }
+    }
+  }
+
+  raw.sort((a, b) => a.sortKey - b.sortKey || a.linkIds[0] - b.linkIds[0] || a.linkIds[1] - b.linkIds[1]);
+  const out: HighwayJunction[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (out.some((e) => Math.hypot(e.tx - c.tx, e.tz - c.tz) < minSpacing)) continue;
+    out.push({ tx: c.tx, tz: c.tz, yaw: c.yaw, linkIds: c.linkIds });
+  }
+  return out;
+}
+
+/**
+ * Check whether an intact alternate road route (`highway` or `arterial`) still connects
+ * `fromId` and `toId` when `excludedLinkId` is removed or severed.
+ */
+export function hasAlternateRoadRoute(
+  graph: WorldGraph,
+  excludedLinkId: number,
+  fromId: number,
+  toId: number
+): boolean {
+  if (fromId === toId) return true;
+  const seen = new Set<number>([fromId]);
+  const queue: number[] = [fromId];
+  let qh = 0;
+  while (qh < queue.length) {
+    const u = queue[qh++];
+    if (u === toId) return true;
+    for (let i = 0; i < graph.links.length; i++) {
+      const l = graph.links[i];
+      if (l.id === excludedLinkId || l.state !== 'intact') continue;
+      if (l.cls !== 'highway' && l.cls !== 'arterial') continue;
+      const v = l.from === u ? l.to : l.to === u ? l.from : -1;
+      if (v >= 0 && !seen.has(v)) {
+        seen.add(v);
+        queue.push(v);
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Find intact road links (`arterial` first, then `highway`) that have no crossings and
+ * still preserve an alternate road route between their endpoints if severed.
+ */
+export function findSeverableRoadLinks(graph: WorldGraph): Link[] {
+  const candidates: Link[] = [];
+  for (let i = 0; i < graph.links.length; i++) {
+    const l = graph.links[i];
+    if (l.state !== 'intact') continue;
+    if (l.cls !== 'arterial' && l.cls !== 'highway') continue;
+    if (l.crossings.length > 0 || l.path.length < 2 || l.from === l.to) continue;
+    const pFrom = getPlaceById(graph, l.from);
+    const pTo = getPlaceById(graph, l.to);
+    if (!pFrom || !pTo) continue;
+    if (pFrom.kind === 'portal' || pTo.kind === 'portal') continue;
+    if (hasAlternateRoadRoute(graph, l.id, l.from, l.to)) {
+      candidates.push(l);
+    }
+  }
+  candidates.sort((a, b) => {
+    const ca = a.cls === 'arterial' ? 0 : 1;
+    const cb = b.cls === 'arterial' ? 0 : 1;
+    return ca - cb || a.id - b.id;
+  });
+  return candidates;
+}
+
+/**
+ * Scan all `pipeline` links in `graph` and return deduplicated locations where a pipeline
+ * crosses a road (`highway`/`arterial` link or `BIOME.ASPHALT`) or water (`WATER`/`SEEP`).
+ */
+export function findPipelineCrossings(
+  graph: WorldGraph,
+  biomes: Uint8Array,
+  gridSize: number,
+  minSpacing = 10
+): PipelineCrossing[] {
+  const pipeLinks = graph.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
+  if (pipeLinks.length === 0) return [];
+  const roadLinks = graph.links.filter((l) => (l.cls === 'highway' || l.cls === 'arterial') && l.path.length >= 2);
+
+  const raw: PipelineCrossing[] = [];
+  for (let li = 0; li < pipeLinks.length; li++) {
+    const link = pipeLinks[li];
+    const pts = link.path;
+    let inRun: 'road' | 'water' | null = null;
+    let runSumX = 0;
+    let runSumZ = 0;
+    let runCount = 0;
+    let runYaw = 0;
+
+    const flush = (): void => {
+      if (inRun !== null && runCount > 0) {
+        raw.push({
+          tx: Math.round(runSumX / runCount),
+          tz: Math.round(runSumZ / runCount),
+          yaw: runYaw,
+          linkId: link.id,
+          kind: inRun,
+        });
+      }
+      inRun = null;
+      runSumX = 0;
+      runSumZ = 0;
+      runCount = 0;
+    };
+
+    for (let s = 0; s < pts.length - 1; s++) {
+      const [ax, az] = pts[s];
+      const [bx, bz] = pts[s + 1];
+      const segLen = Math.hypot(bx - ax, bz - az);
+      if (segLen < 0.25) continue;
+      const segYaw = Math.atan2(bx - ax, bz - az);
+      const steps = Math.max(2, Math.ceil(segLen * 1.5));
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const px = ax + (bx - ax) * t;
+        const pz = az + (bz - az) * t;
+        const tx = Math.max(0, Math.min(gridSize - 1, Math.round(px)));
+        const tz = Math.max(0, Math.min(gridSize - 1, Math.round(pz)));
+        const b = biomes[tz * gridSize + tx];
+
+        let crossKind: 'road' | 'water' | null = null;
+        if (b === WG_BIOME_WATER || b === WG_BIOME_SEEP) {
+          crossKind = 'water';
+        } else if (b === WG_BIOME_ASPHALT) {
+          crossKind = 'road';
+        } else {
+          for (let ri = 0; ri < roadLinks.length; ri++) {
+            if (distanceToPath(px, pz, roadLinks[ri].path) <= 1.25) {
+              crossKind = 'road';
+              break;
+            }
+          }
+        }
+
+        if (crossKind !== inRun) {
+          flush();
+          if (crossKind !== null) {
+            inRun = crossKind;
+            runSumX = tx;
+            runSumZ = tz;
+            runCount = 1;
+            runYaw = segYaw;
+          }
+        } else if (crossKind !== null) {
+          runSumX += tx;
+          runSumZ += tz;
+          runCount++;
+        }
+      }
+    }
+    flush();
+  }
+
+  raw.sort((a, b) => a.tz * 1024 + a.tx - (b.tz * 1024 + b.tx) || a.linkId - b.linkId);
+  const out: PipelineCrossing[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (out.some((e) => Math.hypot(e.tx - c.tx, e.tz - c.tz) < minSpacing)) continue;
+    out.push(c);
+  }
+  return out;
+}
+
+/**
+ * Verify whether a bridge-shaped prop (`highwayCloverleaf`, `ruinedOverpass`, `pipeBridge`)
+ * sits on its valid worldGraph site.
+ */
+export function isBridgePropOnValidGraphSite(
+  graph: WorldGraph | undefined,
+  biomes: Uint8Array,
+  gridSize: number,
+  propType: 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge',
+  tx: number,
+  tz: number
+): boolean {
+  if (!graph || !Array.isArray(graph.links) || !Array.isArray(graph.places)) return false;
+
+  if (propType === 'highwayCloverleaf') {
+    const junctions = findHighwayJunctions(graph);
+    for (let i = 0; i < junctions.length; i++) {
+      if (Math.hypot(tx - junctions[i].tx, tz - junctions[i].tz) <= 6.5) return true;
+    }
+    return false;
+  }
+
+  if (propType === 'ruinedOverpass') {
+    for (let i = 0; i < graph.links.length; i++) {
+      const l = graph.links[i];
+      if (l.state !== 'severed') continue;
+      if (!hasAlternateRoadRoute(graph, l.id, l.from, l.to)) continue;
+      if (distanceToPath(tx, tz, l.path) <= 5.5) return true;
+    }
+    return false;
+  }
+
+  // pipeBridge
+  const crossings = findPipelineCrossings(graph, biomes, gridSize);
+  for (let i = 0; i < crossings.length; i++) {
+    if (Math.hypot(tx - crossings[i].tx, tz - crossings[i].tz) <= 5.5) return true;
+  }
+  return false;
+}

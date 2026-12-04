@@ -4,6 +4,7 @@
  */
 
 import type { MapDataFields, MapGenerationMetrics } from './constants.js';
+import { hasAlternateRoadRoute, isBridgePropOnValidGraphSite } from './worldGraph.js';
 
 const AUDIT_BIOME = {
   DIRT: 0,
@@ -68,12 +69,15 @@ export interface MapAuditReport {
   bridgesShorterThan8Tiles: number;
   tunnelsCount: number;
   standaloneBridgePropsCount: number;
+  bridgePropsNotOnLink: number;
   bridgePropsByType: {
     highwayCloverleaf: number;
     ruinedOverpass: number;
     pipeBridge: number;
   };
   bridgePropsNearWaterCount: number;
+  severedLinksCount: number;
+  severedLinksWithoutAlternateRoute: number;
   totalPropsCount: number;
   outskirtsStructuresTotal: number;
   outskirtsStructuresInScene: number;
@@ -459,6 +463,11 @@ function countRoadEndsNotAtPlace(mapData: MapDataFields): number {
       if (br.ax !== undefined && br.az !== undefined && Math.hypot(tx - br.ax, tz - br.az) <= 8) return true;
       if (br.bx !== undefined && br.bz !== undefined && Math.hypot(tx - br.bx, tz - br.bz) <= 8) return true;
     }
+    const wgPlaces = mapData.worldGraph?.places || [];
+    for (let i = 0; i < wgPlaces.length; i++) {
+      const pl = wgPlaces[i];
+      if (pl.kind === 'scene' && Math.hypot(tx - pl.tx, tz - pl.tz) <= 10) return true;
+    }
     return false;
   };
 
@@ -670,6 +679,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     pipeBridge: 0,
   };
   let standaloneBridgePropsCount = 0;
+  let bridgePropsNotOnLink = 0;
   let bridgePropsNearWaterCount = 0;
 
   let outskirtsStructuresTotal = 0;
@@ -736,8 +746,12 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     const ip = indexedProps[i];
 
     if (BRIDGE_SHAPED_PROPS.has(ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge')) {
-      standaloneBridgePropsCount++;
-      bridgePropsByType[ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge']++;
+      const bType = ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge';
+      bridgePropsByType[bType]++;
+      if (!isBridgePropOnValidGraphSite(mapData.worldGraph, biomes, size, bType, ip.tx, ip.tz)) {
+        standaloneBridgePropsCount++;
+        bridgePropsNotOnLink++;
+      }
       if (hasBiomeInRadius(biomes, size, ip.tx, ip.tz, 4, AUDIT_BIOME.WATER, AUDIT_BIOME.SEEP)) {
         bridgePropsNearWaterCount++;
       }
@@ -801,6 +815,19 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
         propsPlaced: props.length,
       };
 
+  let severedLinksCount = 0;
+  let severedLinksWithoutAlternateRoute = 0;
+  if (mapData.worldGraph && Array.isArray(mapData.worldGraph.links)) {
+    for (let i = 0; i < mapData.worldGraph.links.length; i++) {
+      const link = mapData.worldGraph.links[i];
+      if (link.state !== 'severed') continue;
+      severedLinksCount++;
+      if (!hasAlternateRoadRoute(mapData.worldGraph, link.id, link.from, link.to)) {
+        severedLinksWithoutAlternateRoute++;
+      }
+    }
+  }
+
   return {
     mapId: mapData.id,
     seed: mapData.seed,
@@ -818,8 +845,11 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     bridgesShorterThan8Tiles,
     tunnelsCount: tunnels.length,
     standaloneBridgePropsCount,
+    bridgePropsNotOnLink,
     bridgePropsByType,
     bridgePropsNearWaterCount,
+    severedLinksCount,
+    severedLinksWithoutAlternateRoute,
     totalPropsCount: props.length,
     outskirtsStructuresTotal,
     outskirtsStructuresInScene,
