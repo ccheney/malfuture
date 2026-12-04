@@ -23,13 +23,10 @@ import { restoreWaypoints } from './commands.js';
 export const netSnapshotApplyMethods = {
   applyNetSnapshot(this: Simulation, snap: NetSnapshot): boolean {
     if (!snap || typeof snap !== 'object') return false;
+    // NetSession refuses a mismatched host at hello, lobby state and match start, and disconnects
+    // on the first mismatched snapshot. This is a quiet backstop: refuse like any other invalid input.
     const expectedMapgen = this.map?.mapgenVersion ?? MAPGEN_VERSION;
-    if (snap.mapgenVersion !== expectedMapgen) {
-      const gotLabel = snap.mapgenVersion === undefined ? 'unversioned' : String(snap.mapgenVersion);
-      throw new Error(
-        `Cannot apply network snapshot: map generator version mismatch (${gotLabel}, expected ${expectedMapgen}).`
-      );
-    }
+    if (snap.mapgenVersion !== expectedMapgen) return false;
 
     if (Number.isFinite(snap.time)) this.time = snap.time;
     if (Number.isFinite(snap.tick)) this.tick = snap.tick;

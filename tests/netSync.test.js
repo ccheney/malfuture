@@ -22,7 +22,9 @@ import {
 import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
-import { Simulation } from '../src/game/simulation.js';
+import { Simulation, validateSavedMatchPayload, validateSavedSnapshot } from '../src/game/simulation.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // 9. Fog of War Transitions
 test('Fog of War transitions between 0=unexplored, 1=explored, 2=visible', () => {
@@ -758,24 +760,23 @@ test('Mismatched or unversioned saves, net snapshots, and lobby handshakes are r
   delete unversionedSave.mapgenVersion;
   assert.throws(
     () => simB.restoreState(unversionedSave),
-    /map generator version mismatch.*unversioned/i,
+    /This save was made on an older version of the game and can no longer be loaded\.$/,
     'Unversioned save must be refused with a plain message'
   );
 
   const wrongVersionSave = { ...saved, mapgenVersion: MAPGEN_VERSION + 1 };
   assert.throws(
     () => simB.restoreState(wrongVersionSave),
-    /map generator version mismatch/i,
+    /This save was made on a newer version of the game and can no longer be loaded\.$/,
     'Mismatched save version must be refused with a plain message'
   );
 
+  // A mismatched net snapshot is refused like any other invalid input: false, no throw.
   const netSnap = simA.packNetSnapshot(0);
   assert.equal(netSnap.mapgenVersion, MAPGEN_VERSION);
-  assert.throws(
-    () => simB.applyNetSnapshot({ ...netSnap, mapgenVersion: MAPGEN_VERSION - 1 }),
-    /map generator version mismatch/i,
-    'Mismatched network snapshot must be refused with a plain message'
-  );
+  const tickBefore = simB.tick;
+  assert.equal(simB.applyNetSnapshot({ ...netSnap, tick: 999, mapgenVersion: MAPGEN_VERSION - 1 }), false);
+  assert.equal(simB.tick, tickBefore, 'A refused snapshot must not touch simulation state');
 
   // Lobby peer handshake version mismatch (Host refuses outdated Guest; Guest sees plain error)
   const hostErrors = [];
@@ -841,16 +842,92 @@ test('Mismatched or unversioned saves, net snapshots, and lobby handshakes are r
   assert.equal(hostNet.lobbyState.slots[1].type, 'open', 'Mismatched peer must not be assigned a lobby slot');
   assert.equal(hostNet._peerToSlot.has('guest-old'), false);
   assert.ok(
-    hostErrors.some((m) => /map generator version/i.test(m)),
+    hostErrors.some((m) => /A player tried to join with a different version of the game/.test(m)),
     'Host must report plain mapgen version mismatch error'
   );
   assert.ok(
-    guestErrors.some((m) => /map generator version/i.test(m)),
+    guestErrors.some((m) => m === 'The host is running a different version of the game. Reload to update.'),
     'Guest must receive plain mapgen version mismatch error'
   );
   assert.ok(
-    guestDisconnects.some((m) => /map generator version/i.test(m)),
+    guestDisconnects.some((m) => /different version of the game\. Reload to update\./.test(m)),
     'Guest must be disconnected cleanly with plain message on version mismatch'
+  );
+  assert.equal(guestErrors.length, 1, 'Guest reports a version mismatch once');
+  assert.equal(guestNet.role, 'offline', 'Guest leaves the room after a version mismatch');
+});
+
+test('A mismatched host snapshot is reported once and the guest disconnects instead of erroring per snapshot', () => {
+  const errors = [];
+  const disconnects = [];
+  let closed = 0;
+  const room = {
+    localPeerId: 'guest-1',
+    peers: new Map(),
+    getPeers: () => [{ peerId: 'host-1', callsign: 'Host' }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {
+      closed++;
+    },
+    send() {},
+    broadcast() {},
+    sendToHost() {
+      return true;
+    },
+  };
+  const snapshots = [];
+  const guest = new NetSession({
+    room,
+    callsign: 'Guest',
+    onError: (err) => errors.push(err.message),
+    onHostDisconnected: (reason) => disconnects.push(reason),
+    onSnapshot: (snap) => snapshots.push(snap),
+  });
+  guest.role = 'guest';
+  guest.roomCode = 'MALF-SNAP';
+  guest.inMatch = true;
+  for (let i = 1; i <= 20; i++) {
+    room.onMessage('host-1', { t: 'snap', snap: { netSeq: i, mapgenVersion: MAPGEN_VERSION + 1 } });
+  }
+  assert.equal(errors.length, 1, 'One report per mismatch, not one per snapshot');
+  assert.equal(disconnects.length, 1);
+  assert.equal(errors[0], 'The host is running a different version of the game. Reload to update.');
+  assert.equal(closed, 1, 'Guest closes the room once');
+  assert.equal(guest.role, 'offline');
+  assert.equal(snapshots.length, 0, 'No mismatched snapshot reaches the simulation');
+});
+
+test('A save whose inner snapshot version disagrees is refused before the running match is replaced', () => {
+  const running = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  running.update?.(SIM_DT);
+  const before = JSON.stringify(running.serializeState());
+
+  const savedSim = new Simulation({ mapId: 'rustbasin', enableAI: false }).serializeState();
+  const payload = { v: 1, mapgenVersion: MAPGEN_VERSION, sim: savedSim, matchConfig: { mapId: 'rustbasin' } };
+  assert.doesNotThrow(() => validateSavedMatchPayload(payload));
+
+  const innerMismatch = { ...payload, sim: { ...savedSim, mapgenVersion: MAPGEN_VERSION + 1 } };
+  assert.throws(
+    () => validateSavedMatchPayload(innerMismatch),
+    /This save was made on a newer version of the game and can no longer be loaded\.$/
+  );
+  const badInnerV = { ...payload, sim: { ...savedSim, v: 99 } };
+  assert.throws(() => validateSavedMatchPayload(badInnerV), /can no longer be loaded/);
+  assert.throws(() => validateSavedSnapshot(badInnerV.sim), /can no longer be loaded/);
+  assert.throws(() => validateSavedMatchPayload({ ...payload, mapgenVersion: MAPGEN_VERSION - 1 }), /older version/);
+
+  // The running match is untouched by the refusal.
+  assert.equal(JSON.stringify(running.serializeState()), before);
+
+  // main.ts validates the payload before it builds the new Simulation.
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const restoreFn = mainSrc.slice(mainSrc.indexOf('const restoreSavedPayload'));
+  const validateAt = restoreFn.indexOf('validateSavedMatchPayload(saved');
+  const swapAt = restoreFn.indexOf('sim = new Simulation(');
+  assert.ok(
+    validateAt > 0 && swapAt > 0 && validateAt < swapAt,
+    'restoreSavedPayload must validate before swapping sim'
   );
 });
 
