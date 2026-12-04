@@ -251,13 +251,15 @@ export function buildCrossingHardwareProps({
   }
 
   // 6. reflectorPostRow: Passable row of 5 low chevron reflector bollards (NON_SHADOW)
+  const seqStrobeAmber: MaterialDef = { ...deckLampAmber, blinkMode: 2 };
+  const seqStrobeRed: MaterialDef = { ...M.redNeon, blinkMode: 2 };
   const reflectorPostRow = new MeshBuilder();
   for (let i = 0; i < 5; i++) {
     const pz = -1.2 + i * 0.6;
     reflectorPostRow.addBox(0, 0.08, pz, 0.24, 0.16, 0.2, pierConcrete);
     reflectorPostRow.addBox(0, 0.36, pz, 0.14, 0.44, 0.12, M.gunmetal);
-    reflectorPostRow.addBox(0.08, 0.4, pz, 0.03, 0.24, 0.09, i >= 3 ? M.redNeon : deckLampAmber);
-    reflectorPostRow.addBox(-0.08, 0.4, pz, 0.03, 0.24, 0.09, i >= 3 ? M.redNeon : deckLampAmber);
+    reflectorPostRow.addBox(0.08, 0.4, pz, 0.03, 0.24, 0.09, i >= 3 ? seqStrobeRed : seqStrobeAmber);
+    reflectorPostRow.addBox(-0.08, 0.4, pz, 0.03, 0.24, 0.09, i >= 3 ? seqStrobeRed : seqStrobeAmber);
   }
 
   return {

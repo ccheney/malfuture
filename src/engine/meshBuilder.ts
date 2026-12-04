@@ -10,6 +10,15 @@ import { PALETTE } from '../assets/palette.js';
 
 export const VERTEX_STRIDE = 14;
 
+export const BLINK_MODE = {
+  NONE: 0,
+  BEACON_40CPM: 1,
+  SEQUENTIAL_STROBE: 2,
+  DYING_NEON: 3,
+  VALVE_INDICATOR: 4,
+  PIPELINE_PULSE: 5,
+} as const;
+
 export type MeshVec3 = readonly [number, number, number] | Float32Array;
 export type MeshVec2 = readonly [number, number];
 
@@ -18,6 +27,7 @@ export interface MeshBuildOpts {
   emissive?: number;
   specHatch?: number;
   factionMask?: number;
+  blinkMode?: number;
   uvScale?: number;
   rot?: readonly [number, number, number];
   scale?: number | readonly [number, number, number];
@@ -143,9 +153,11 @@ export class MeshBuilder {
 
   _pushVertex(p: MeshVec3, n: MeshVec3, uv: MeshVec2, opts: MeshBuildOpts): number {
     const c = opts.color || DEFAULT_COLOR;
-    const emissive = opts.emissive !== undefined ? opts.emissive : 0.0;
+    const rawEmissive = opts.emissive !== undefined ? opts.emissive : 0.0;
     const specHatch = opts.specHatch !== undefined ? opts.specHatch : 0.0;
     const factionMask = opts.factionMask !== undefined ? opts.factionMask : 0.0;
+    const blinkMode = opts.blinkMode !== undefined ? Math.max(0, Math.min(9, Math.round(opts.blinkMode))) : 0;
+    const emissive = rawEmissive + blinkMode * 10.0;
     this._verts.push(
       p[0],
       p[1],

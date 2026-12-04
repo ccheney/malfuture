@@ -76,6 +76,7 @@ export function buildEnergySignalProps({
     specHatch: 0.5,
     emissive: 1.5,
     factionMask: 0.0,
+    blinkMode: 1,
   };
   const copperTrim: MaterialDef = {
     color: PALETTE.factions.rustborn.primary,

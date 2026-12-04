@@ -144,3 +144,62 @@ test('#84: map generation emits warm/beacon hero emitters within cap and determi
   ).length;
   assert.ok(nonHazardCount <= 160, `Expected <= 160 non-hazard ambientEmitters, got ${nonHazardCount}`);
 });
+
+test('#85: propInstanced shaders implement all 5 blink cadences, preserve commonLighting, and suppress dead props', async () => {
+  const { PROP_INSTANCED_VS, PROP_INSTANCED_FS } = await import('../src/engine/shaders.js');
+  const { BLINK_MODE, MeshBuilder, VERTEX_STRIDE } = await import('../src/engine/meshBuilder.js');
+  const { createModelLibrary } = await import('../src/assets/models.js');
+  const { compileShader } = await import('../tools/verify-shaders.mjs');
+
+  assert.equal(BLINK_MODE.BEACON_40CPM, 1);
+  assert.equal(BLINK_MODE.SEQUENTIAL_STROBE, 2);
+  assert.equal(BLINK_MODE.DYING_NEON, 3);
+  assert.equal(BLINK_MODE.VALVE_INDICATOR, 4);
+  assert.equal(BLINK_MODE.PIPELINE_PULSE, 5);
+
+  // Verify vertex packing preserves raw emissive while encoding blinkMode in aFlags.x
+  const mb = new MeshBuilder();
+  mb.addBox(0, 0, 0, 1, 1, 1, { emissive: 1.4, factionMask: 3, blinkMode: BLINK_MODE.DYING_NEON });
+  assert.ok(Math.abs(mb._verts[11] - 31.4) < 1e-4, 'Expected aFlags.x to pack emissive 1.4 + blinkMode 3 * 10 = 31.4');
+  assert.equal(mb._verts[13], 3, 'Expected aFlags.z factionMask 3 preserved');
+  assert.equal(VERTEX_STRIDE, 14);
+
+  // Verify shader source includes all 5 blink cadence functions + 0.6667 Hz + dead suppression
+  assert.ok(PROP_INSTANCED_VS.includes('vBlinkMode'), 'propInstanced.vert must pass vBlinkMode');
+  assert.ok(PROP_INSTANCED_VS.includes('mod(aFlags.x, 10.0)'), 'propInstanced.vert must unpack emissive');
+  for (const fnName of [
+    'blinkBeacon40Cpm',
+    'blinkSequentialStrobe',
+    'blinkDyingNeon',
+    'blinkValveIndicator',
+    'blinkPipelinePulse',
+    '0.6667',
+  ]) {
+    assert.ok(PROP_INSTANCED_FS.includes(fnName), `propInstanced.frag missing ${fnName}`);
+  }
+  assert.ok(PROP_INSTANCED_FS.includes('vStyleIdx > 9.5'), 'propInstanced.frag must check dead style');
+  assert.ok(PROP_INSTANCED_FS.includes('outEmissive = isDead ? vec4(0.0)'), 'Dead props must emit zero');
+
+  const vsCompile = await compileShader({ name: 'propInstanced.vert', source: PROP_INSTANCED_VS, stage: 'vertex' });
+  const fsCompile = await compileShader({ name: 'propInstanced.frag', source: PROP_INSTANCED_FS, stage: 'fragment' });
+  assert.equal(vsCompile.ok, true, `propInstanced.vert compile failed: ${vsCompile.errors.join('\n')}`);
+  assert.equal(fsCompile.ok, true, `propInstanced.frag compile failed: ${fsCompile.errors.join('\n')}`);
+
+  // Verify all 5 blink modes appear on built prop meshes
+  const lib = createModelLibrary(null, (mesh) => mesh);
+  const collectBlinkModes = (propId) => {
+    const modes = new Set();
+    const verts = lib.props[propId]?.parts?.body?.mesh?.vertices;
+    assert.ok(verts, `Missing mesh for ${propId}`);
+    for (let i = 11; i < verts.length; i += VERTEX_STRIDE) {
+      const m = Math.floor(verts[i] / 10 + 0.05);
+      if (m > 0) modes.add(m);
+    }
+    return modes;
+  };
+  assert.ok(collectBlinkModes('relayMast').has(BLINK_MODE.BEACON_40CPM));
+  assert.ok(collectBlinkModes('reflectorPostRow').has(BLINK_MODE.SEQUENTIAL_STROBE));
+  assert.ok(collectBlinkModes('holoBillboard').has(BLINK_MODE.DYING_NEON));
+  assert.ok(collectBlinkModes('pipelineJunctionValve').has(BLINK_MODE.VALVE_INDICATOR));
+  assert.ok(collectBlinkModes('pipelineStraight').has(BLINK_MODE.PIPELINE_PULSE));
+});

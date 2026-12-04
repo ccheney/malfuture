@@ -20,6 +20,7 @@ out vec3 vViewPos;
 out vec3 vViewNormal;
 out vec3 vColor;
 out vec3 vFlags;
+out float vBlinkMode;
 out float vSeed;
 out float vStyleIdx;
 out float vObjectId;
@@ -100,6 +101,8 @@ void main() {
   float styleIdx = iRotPhaseType.z;
   bool isDeadStyle = styleIdx > 9.5;
   float seedRand = fract(sin(seed * 12.9898) * 43758.5453);
+  float rawEmissive = mod(aFlags.x, 10.0);
+  float blinkMode = floor(aFlags.x / 10.0 + 0.05);
   vec3 resolvedColor = aColor;
   vec3 pNeonA = vec3(0.18, 0.94, 1.00);
   vec3 pNeonB = vec3(1.00, 0.66, 0.18);
@@ -129,7 +132,8 @@ void main() {
   }
 
   vColor = resolvedColor;
-  vFlags = aFlags;
+  vFlags = vec3(rawEmissive, aFlags.y, aFlags.z);
+  vBlinkMode = blinkMode;
   vSeed = seed;
   vStyleIdx = styleIdx;
   vObjectId = iRotPhaseType.w;
