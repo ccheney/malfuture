@@ -29,6 +29,8 @@ import {
   MAP_SEEDS,
   LEGACY_2P_MAPS,
   deriveStablePropId,
+  propStageKey24,
+  PROP_ID_STAGES,
   resolveMapSeed,
   getSpawnZoneBounds,
   computeStarterClusters,
@@ -106,6 +108,8 @@ export {
   BIOME,
   TERRAIN_VERTEX_STRIDE,
   deriveStablePropId,
+  propStageKey24,
+  PROP_ID_STAGES,
   resolveMapSeed,
   getSpawnZoneBounds,
   generateProceduralMap,
@@ -139,16 +143,15 @@ export function generateMap(
     return generateProceduralMap(opts);
   }
 
-  const genStartMs = typeof performance !== 'undefined' ? performance.now() : 0;
-
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
   const expansionMeta = EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || null;
   const isWave2 = !!WAVE2_MAP_BY_ID[id];
   const reqPlayers = [2, 3, 4, 6].includes(Number(extraOpts?.players))
     ? Number(extraOpts?.players)
     : expansionMeta?.players || null;
-  const rawSeed = customSeed && typeof customSeed === 'object' ? customSeed.seed : customSeed;
-  const seed = resolveMapSeed(id, rawSeed);
+  // An options object carries a procedural seed, which a preset never reads (see resolveMapSeed).
+  const explicitSeed = customSeed && typeof customSeed === 'object' ? undefined : customSeed;
+  const seed = resolveMapSeed(id, explicitSeed, extraOpts?.seed);
   const rng = new SeededRNG(seed);
   const isLegacy2P = LEGACY_2P_MAPS.has(id);
 
@@ -462,9 +465,7 @@ export function generateMap(
   });
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
-  const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);
   map.generationMetrics = {
-    generationMs: Math.round(generationMs * 1000) / 1000,
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,

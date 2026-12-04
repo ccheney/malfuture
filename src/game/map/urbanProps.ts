@@ -30,6 +30,7 @@ import {
   COLORED_WAVE6_PROP_TYPES,
   populateFrontierVignettes,
   populateHighwayAndBridgeDressing,
+  stampConcretePad,
   type VignettePlacementContext,
 } from './vignettes.js';
 import { placeGraphBridgeProps, placeUtilityLinkDressing } from './networkDressing.js';
@@ -944,16 +945,7 @@ export function populateRichProps(
       if (maxSlots < 2) continue;
 
       // Stamp 3x3 concrete pad and reserve it
-      for (let dz = -1; dz <= 1; dz++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const padIdx = (cz + dz) * MAP_SIZE + (cx + dx);
-          biomes[padIdx] = BIOME.CONCRETE;
-          map.heights[padIdx] = padCheck.flatH;
-          walkGrid[padIdx] = 1;
-          map.buildGrid[padIdx] = 0;
-          occupied.add(padIdx);
-        }
-      }
+      stampConcretePad(map, cx, cz, 1, padCheck.flatH, occupied);
 
       const tpl = OUTPOST_CLUSTER_TEMPLATES[clustersPlaced % OUTPOST_CLUSTER_TEMPLATES.length];
       const padYaw = rng.int(0, 3) * (Math.PI * 0.5);

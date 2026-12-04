@@ -12,7 +12,7 @@ import {
   REVIEW_OUTSKIRTS_HEIGHT,
   computeReviewPoses,
   getSpawnYardCenter,
-} from '../src/game/reviewPoses.js';
+} from '../src/dev/reviewPoses.js';
 import { applyReviewPoseToCamera, parseReviewUrlParams } from '../src/dev/reviewMode.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -126,4 +126,12 @@ test('Dev review URL hook and API are strictly gated behind import.meta.env.DEV 
     mainSrc.includes('if (import.meta.env.DEV && devReviewUrlOpts?.enabled)'),
     'Review auto-boot must be gated behind import.meta.env.DEV'
   );
+});
+
+test('Review screenshot output folder is git-ignored and the manifest claims no pixel hash', () => {
+  const gitignore = fs.readFileSync(path.resolve(process.cwd(), '.gitignore'), 'utf8');
+  assert.ok(gitignore.split(/\r?\n/).includes('.review-screenshots/'), '.review-screenshots/ must be git-ignored');
+  const tool = fs.readFileSync(path.resolve(process.cwd(), 'tools/capture-review-screenshots.mjs'), 'utf8');
+  assert.match(tool, /path\.resolve\(ROOT, '\.review-screenshots'\)/, 'default output stays in the ignored folder');
+  assert.doesNotMatch(tool, /sha256|createHash/, 'animated frames differ by bytes, so the manifest stores no hash');
 });

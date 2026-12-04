@@ -42,6 +42,20 @@ const NATURE_AND_AMBIENT_PROPS = new Set([
   'cyberPineGrove',
 ]);
 
+/**
+ * A base counts as reached by a road when an asphalt tile lies within this Chebyshev distance of
+ * its spawn tile. Highways stop at the edge of the 21x21 spawn build zone (`getSpawnZoneBounds`,
+ * ±10 tiles), so a road can arrive 10 tiles out on a side or ~14 tiles out at a corner. The reach is
+ * that half-width plus a 2-tile approach, measured as a square so corners count like sides.
+ */
+export const BASE_ROAD_REACH = 12;
+
+/** A district counts as reached by a road when an asphalt tile lies within `radius + 2` of its centre. */
+export const DISTRICT_ROAD_MARGIN = 2;
+
+/** A bridge or tunnel end links to the asphalt components within this many tiles of it. */
+export const CROSSING_END_REACH = 4;
+
 const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
   [-1, 0],
@@ -60,56 +74,161 @@ const OCTO_8: ReadonlyArray<readonly [number, number]> = [
   [-1, -1],
 ];
 
+/**
+ * Invariant report for one generated map. Distances are in tiles unless a field says otherwise.
+ * "Asphalt" means `BIOME.ASPHALT`; an asphalt component is a set of asphalt tiles joined by
+ * 8-neighbour adjacency (diagonals count). "Place" means a base (spawn) or an urban district.
+ */
 export interface MapAuditReport {
+  /** `mapData.id`. */
   mapId: string;
+  /** `mapData.seed`, the seed the map was generated from. */
   seed: number;
+  /** True for `generateProceduralMap` output. */
   isProcedural: boolean;
+  /** Grid edge length in tiles. */
   size: number;
+  /** Number of bases (`mapData.spawns`). */
   spawnCount: number;
+  /** Number of urban districts (`mapData.urbanDistricts`). */
   districtCount: number;
+  /**
+   * Bases reachable on foot from base 0: 4-neighbour flood fill over tiles with `walkGrid === 1`
+   * that are not cliff, water or seep, stepping only where the height change is <= 1.45 or either
+   * tile is a ramp. Base 0 itself counts.
+   */
   walkableConnectedSpawns: number;
+  /** Districts with at least one tile reached by that flood fill within 6 tiles (square) of the centre. */
   walkableConnectedDistricts: number;
+  /**
+   * Bases reachable from base 0 through `worldGraph` links of a paved class (highway or arterial),
+   * walking the link graph from place to place. Base 0 itself counts.
+   */
   worldGraphPavedConnectedSpawns: number;
+  /** `worldGraphPavedConnectedSpawns === spawnCount`. */
   allSpawnsConnectedByPavedLinks: boolean;
+  /** Bases in the main road network. See `computeRoadJoins` for the exact rule. */
   roadJoinedBases: number;
+  /** Districts in the main road network. See `computeRoadJoins` for the exact rule. */
   roadJoinedDistricts: number;
+  /**
+   * True when every base and every district is in the main road network: an asphalt component
+   * reaches each place (bases: within `BASE_ROAD_REACH` tiles, square; districts: within
+   * `radius + DISTRICT_ROAD_MARGIN`), and the places link up through components, through places
+   * where roads meet, and through bridges and tunnels.
+   */
   allBasesAndDistrictsJoinedByRoad: boolean;
+  /** Number of real bridges (`mapData.bridges`). */
   realBridgesCount: number;
+  /**
+   * Bridge ends whose side reaches no place: with bridge deck tiles removed, no asphalt component
+   * within `CROSSING_END_REACH` tiles of that end reaches a base or district (same reach as above).
+   * Counted per end, so a bridge contributes 0, 1 or 2. This is the Phase 0 rule, kept unchanged
+   * and reported; Phase 1 enforces `bridgeSidesReachingNoPlaceViaCrossings`.
+   */
   bridgeSidesReachingNoPlace: number;
+  /**
+   * Bridge ends whose side reaches no place when the side may continue across other bridges: the
+   * end's components (within `CROSSING_END_REACH`) reach a base, a district, an edge portal or a
+   * `worldGraph` portal or scene place (within 8 tiles), directly or through the far end of any
+   * other bridge. The bridge being tested is never used. This accepts multi-span causeways whose
+   * middle islands hold no place (`shattered_causeway`). Counted per end; enforced at 0 (#40, #46).
+   */
+  bridgeSidesReachingNoPlaceViaCrossings: number;
+  /** Bridges whose `length` or end-to-end span is under 8 tiles. */
   bridgesShorterThan8Tiles: number;
+  /** Number of tunnels (`mapData.tunnels`). */
   tunnelsCount: number;
+  /**
+   * Bridge-shaped props (`highwayCloverleaf`, `ruinedOverpass`, `pipeBridge`) that stand on no valid
+   * `worldGraph` site (see `isBridgePropOnValidGraphSite`). Phase 0 placed none at all; Phase 1
+   * places them only on graph sites (#44), so a prop counts as standalone when it is off its site.
+   * Enforced at 0 (#28, #44).
+   */
   standaloneBridgePropsCount: number;
+  /** Same count as `standaloneBridgePropsCount`, under the name the #44 acceptance table uses. */
   bridgePropsNotOnLink: number;
+  /** All bridge-shaped props on the map, split by prop type. */
   bridgePropsByType: {
     highwayCloverleaf: number;
     ruinedOverpass: number;
     pipeBridge: number;
   };
+  /** Bridge-shaped props with a water or seep tile within 4 tiles (square). */
   bridgePropsNearWaterCount: number;
+  /** `worldGraph` links in the `severed` state. At most one per map (#44). */
   severedLinksCount: number;
+  /** Severed links whose two places are not joined by another route of paved links. Enforced at 0. */
   severedLinksWithoutAlternateRoute: number;
+  /** `worldGraph` links of class `power`. */
   powerLinksCount: number;
+  /** `worldGraph` links of class `pipeline`. */
   pipelineLinksCount: number;
+  /** Power or pipeline links whose `from` or `to` names no place in the graph. Enforced at 0 (#45). */
   utilityLinksMissingPlaceCount: number;
+  /** `utilityPowerPylon` props more than 5.5 tiles from every power link path. Enforced at 0 (#45). */
   powerPylonsNotOnLink: number;
+  /** All props on the map. */
   totalPropsCount: number;
+  /**
+   * Built props in the outskirts: not nature or ambient (trees, moss, ferns, rocks, islets, sky
+   * drones, pine groves) and not within `radius + 2` of any district centre.
+   */
   outskirtsStructuresTotal: number;
+  /**
+   * Outskirts structures that belong to a scene: within 10 tiles of a vignette centre, within 8 tiles
+   * of a bridge centre or 7 of a bridge end, within 8 of a tunnel centre or 7 of a tunnel end, or
+   * within 8 of an edge portal.
+   */
   outskirtsStructuresInScene: number;
+  /** `outskirtsStructuresTotal - outskirtsStructuresInScene`. Reported, not enforced (#29). */
   outskirtsStructuresOutsideScene: number;
+  /**
+   * Frontier outpost props (solar concentrator, radar dish array, water tank gantry, crate cluster)
+   * outside districts that stand alone. A prop is clustered when another outpost prop is within 6
+   * tiles and a pad prop (helipad, hologram pad, steam grate) is within 6 tiles or a concrete tile is
+   * within 4 (square); or when it is within 6.5 tiles of a vignette with another built prop within 6.
+   * Enforced at 0 (#29).
+   */
   standaloneFrontierOutpostPropsCount: number;
+  /** All frontier outpost props, inside or outside districts. */
   frontierOutpostPropsTotal: number;
+  /** Frontier outpost props not within `radius + 2` of a district centre. */
   frontierOutpostPropsOutsideDistricts: number;
+  /** Number of vignette scenes (`mapData.vignettes`). */
   scenesCount: number;
+  /** Number of distinct vignette kinds. */
   sceneKindsCount: number;
+  /** Sorted distinct vignette kinds. */
   sceneKinds: string[];
+  /**
+   * Road ends that are not at a place. The map is reduced to 6x6-tile cells, a cell is road if it
+   * holds any asphalt, and a road cell with at most one road neighbour (8-neighbour) is an end. An
+   * end counts unless its cell centre is within 16 tiles of a base, `radius + 5` of a district, 7 of
+   * a salvage node, or 8 of an edge portal, tunnel end or centre, or bridge end or centre.
+   */
   roadEndsNotAtPlace: number;
+  /** Asphalt components beyond the first (any size, including small pads): component count minus one. */
   orphanAsphaltFragments: number;
+  /**
+   * Clusters (8-neighbour) of asphalt tiles that have water or seep within 2 tiles on two opposite
+   * sides (N and S, or E and W) and lie more than 2.5 tiles from any bridge tile or bridge axis.
+   */
   asphaltOnWaterNoStructure: number;
+  /** Number of edge portals (`mapData.edgePortals`). */
   edgePortalsCount: number;
+  /** `edgePortalsCount >= 2`. */
   hasAtLeastTwoEdgePortals: boolean;
+  /** `spawnCount + districtCount`. */
   settlementCount: number;
+  /**
+   * True when the asphalt network has a cycle: on 8x8-tile cells (a cell is road if it holds any
+   * asphalt, 4-neighbour links), some link has an alternative path of 5 or more cells.
+   */
   hasSettlementLoop: boolean;
+  /** `settlementCount >= 3 && !hasSettlementLoop`. */
   threePlusSettlementsNoLoop: boolean;
+  /** Deterministic work counters copied from `mapData.generationMetrics` (no wall-clock time). */
   generationMetrics: MapGenerationMetrics;
 }
 
@@ -276,6 +395,121 @@ function componentNearPoint(compId: Int32Array, size: number, cx: number, cz: nu
     }
   }
   return [...seen];
+}
+
+function componentNearSquare(compId: Int32Array, size: number, cx: number, cz: number, half: number): number[] {
+  const seen = new Set<number>();
+  const x0 = Math.max(0, Math.floor(cx - half));
+  const x1 = Math.min(size - 1, Math.ceil(cx + half));
+  const z0 = Math.max(0, Math.floor(cz - half));
+  const z1 = Math.min(size - 1, Math.ceil(cz + half));
+  for (let z = z0; z <= z1; z++) {
+    for (let x = x0; x <= x1; x++) {
+      const cid = compId[z * size + x];
+      if (cid >= 0) seen.add(cid);
+    }
+  }
+  return [...seen];
+}
+
+/** Asphalt components that reach a base (see `BASE_ROAD_REACH`). */
+function componentsReachingBase(compId: Int32Array, size: number, tx: number, tz: number): number[] {
+  return componentNearSquare(compId, size, tx, tz, BASE_ROAD_REACH);
+}
+
+/** Asphalt components that reach a district (see `DISTRICT_ROAD_MARGIN`). */
+function componentsReachingDistrict(
+  compId: Int32Array,
+  size: number,
+  d: { cx: number; cz: number; radius: number }
+): number[] {
+  return componentNearPoint(compId, size, d.cx, d.cz, d.radius + DISTRICT_ROAD_MARGIN);
+}
+
+/**
+ * Road network graph used by the "joined by road" rows.
+ *
+ * Nodes are the 8-connected asphalt components, every base and every district. Edges join:
+ * - a component and a base it reaches (`BASE_ROAD_REACH`);
+ * - a component and a district it reaches (`DISTRICT_ROAD_MARGIN`);
+ * - the components at the two ends of each bridge or tunnel (`CROSSING_END_REACH`), since a deck or
+ *   bore need not be painted asphalt.
+ *
+ * Bases and districts are places where roads meet, so a road that ends at a base and another that
+ * leaves it are joined through that base. The main network is the group holding the most places
+ * (ties go to the group holding the lowest-index base). Returns, per base and per district, whether
+ * it is in the main network.
+ *
+ * On the current generator, removing the district junctions or the crossing links changes no row on
+ * the 21 presets or the procedural sweep, because roads are still painted across water. Both stay so
+ * the rows remain correct once crossings are the only link over water or between road pieces.
+ */
+export function computeRoadJoins(mapData: MapDataFields): { basesJoined: boolean[]; districtsJoined: boolean[] } {
+  const size = mapData.size;
+  const spawns = mapData.spawns || [];
+  const districts = mapData.urbanDistricts || [];
+  const bridges = mapData.bridges || [];
+  const tunnels = mapData.tunnels || [];
+  const { compId, compSizes } = labelAsphaltComponents(mapData.biomes, size, null);
+  const C = compSizes.length;
+  const baseNode = (i: number): number => C + i;
+  const districtNode = (i: number): number => C + spawns.length + i;
+  const parent = new Int32Array(C + spawns.length + districts.length);
+  for (let i = 0; i < parent.length; i++) parent[i] = i;
+  const find = (a: number): number => {
+    while (parent[a] !== a) {
+      parent[a] = parent[parent[a]];
+      a = parent[a];
+    }
+    return a;
+  };
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+  };
+
+  for (let i = 0; i < spawns.length; i++) {
+    for (const cid of componentsReachingBase(compId, size, spawns[i].tx, spawns[i].tz)) union(cid, baseNode(i));
+  }
+  for (let i = 0; i < districts.length; i++) {
+    for (const cid of componentsReachingDistrict(compId, size, districts[i])) union(cid, districtNode(i));
+  }
+  const linkEnds = (ax: number, az: number, bx: number, bz: number): void => {
+    const aComps = componentNearPoint(compId, size, ax, az, CROSSING_END_REACH);
+    const bComps = componentNearPoint(compId, size, bx, bz, CROSSING_END_REACH);
+    for (const a of aComps) for (const b of bComps) union(a, b);
+  };
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    linkEnds(br.ax ?? br.tx, br.az ?? br.tz, br.bx ?? br.tx, br.bz ?? br.tz);
+  }
+  for (let i = 0; i < tunnels.length; i++) {
+    linkEnds(tunnels[i].ax, tunnels[i].az, tunnels[i].bx, tunnels[i].bz);
+  }
+
+  const placeNodes: number[] = [];
+  for (let i = 0; i < spawns.length; i++) placeNodes.push(baseNode(i));
+  for (let i = 0; i < districts.length; i++) placeNodes.push(districtNode(i));
+  const placesPerGroup = new Map<number, number>();
+  for (const n of placeNodes) {
+    const r = find(n);
+    placesPerGroup.set(r, (placesPerGroup.get(r) || 0) + 1);
+  }
+  let mainGroup = -1;
+  let mainCount = 0;
+  for (const n of placeNodes) {
+    const r = find(n);
+    const count = placesPerGroup.get(r) || 0;
+    if (count > mainCount) {
+      mainCount = count;
+      mainGroup = r;
+    }
+  }
+  return {
+    basesJoined: spawns.map((_, i) => find(baseNode(i)) === mainGroup),
+    districtsJoined: districts.map((_, i) => find(districtNode(i)) === mainGroup),
+  };
 }
 
 function detectSettlementLoop(biomes: Uint8Array, size: number): boolean {
@@ -538,45 +772,9 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
 
   // 2. Road network & orphan asphalt fragments
   const fullRoad = labelAsphaltComponents(biomes, size, null);
-  let primaryRoadCid = -1;
-  if (fullRoad.compSizes.length > 0) {
-    // Prefer largest component touching spawn 0, otherwise overall largest
-    let bestSize = -1;
-    if (spawns.length > 0) {
-      const s0Comps = componentNearPoint(fullRoad.compId, size, spawns[0].tx, spawns[0].tz, 13);
-      for (const cid of s0Comps) {
-        if (fullRoad.compSizes[cid] > bestSize) {
-          bestSize = fullRoad.compSizes[cid];
-          primaryRoadCid = cid;
-        }
-      }
-    }
-    if (primaryRoadCid < 0) {
-      for (let cid = 0; cid < fullRoad.compSizes.length; cid++) {
-        if (fullRoad.compSizes[cid] > bestSize) {
-          bestSize = fullRoad.compSizes[cid];
-          primaryRoadCid = cid;
-        }
-      }
-    }
-  }
-
-  let roadJoinedBases = 0;
-  for (let i = 0; i < spawns.length; i++) {
-    const cids = componentNearPoint(fullRoad.compId, size, spawns[i].tx, spawns[i].tz, 13);
-    if (primaryRoadCid >= 0 && cids.includes(primaryRoadCid)) {
-      roadJoinedBases++;
-    }
-  }
-
-  let roadJoinedDistricts = 0;
-  for (let i = 0; i < districts.length; i++) {
-    const d = districts[i];
-    const cids = componentNearPoint(fullRoad.compId, size, d.cx, d.cz, d.radius + 2);
-    if (primaryRoadCid >= 0 && cids.includes(primaryRoadCid)) {
-      roadJoinedDistricts++;
-    }
-  }
+  const { basesJoined, districtsJoined } = computeRoadJoins(mapData);
+  const roadJoinedBases = basesJoined.filter(Boolean).length;
+  const roadJoinedDistricts = districtsJoined.filter(Boolean).length;
 
   const orphanAsphaltFragments = Math.max(0, fullRoad.compSizes.length - 1);
 
@@ -603,25 +801,28 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   }
 
   let bridgeSidesReachingNoPlace = 0;
+  let bridgeSidesReachingNoPlaceViaCrossings = 0;
   if (bridges.length > 0) {
     const nonBridgeRoad = labelAsphaltComponents(biomes, size, bridgeMask);
     const numComps = nonBridgeRoad.compSizes.length;
+    // Phase 0 rule: components that reach a base or district directly.
     const compReachesPlace = new Uint8Array(numComps);
     for (let i = 0; i < spawns.length; i++) {
-      for (const cid of componentNearPoint(nonBridgeRoad.compId, size, spawns[i].tx, spawns[i].tz, 13)) {
+      for (const cid of componentsReachingBase(nonBridgeRoad.compId, size, spawns[i].tx, spawns[i].tz)) {
         compReachesPlace[cid] = 1;
       }
     }
     for (let i = 0; i < districts.length; i++) {
-      const d = districts[i];
-      for (const cid of componentNearPoint(nonBridgeRoad.compId, size, d.cx, d.cz, d.radius + 2)) {
+      for (const cid of componentsReachingDistrict(nonBridgeRoad.compId, size, districts[i])) {
         compReachesPlace[cid] = 1;
       }
     }
+    // Phase 1 rule: the same places, plus edge portals and worldGraph portal and scene places.
+    const compReachesAnyPlace = compReachesPlace.slice();
     for (let i = 0; i < edgePortals.length; i++) {
       const ep = edgePortals[i];
       for (const cid of componentNearPoint(nonBridgeRoad.compId, size, ep.tx, ep.tz, 8)) {
-        compReachesPlace[cid] = 1;
+        compReachesAnyPlace[cid] = 1;
       }
     }
     const wgPlaces = mapData.worldGraph?.places || [];
@@ -629,11 +830,11 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       const pl = wgPlaces[i];
       if (pl.kind !== 'portal' && pl.kind !== 'scene') continue;
       for (const cid of componentNearPoint(nonBridgeRoad.compId, size, pl.tx, pl.tz, 8)) {
-        compReachesPlace[cid] = 1;
+        compReachesAnyPlace[cid] = 1;
       }
     }
 
-    // Build road-component adjacency across bridges so multi-span stepping-stone causeways propagate place reachability
+    // Road-component adjacency across bridges, so a multi-span causeway passes reachability on.
     const brEnds: Array<{ aComps: number[]; bComps: number[] }> = new Array(bridges.length);
     const compAdj: Array<Array<{ toComp: number; bridgeIdx: number }>> = Array.from({ length: numComps }, () => []);
     for (let i = 0; i < bridges.length; i++) {
@@ -642,9 +843,15 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       const az = br.az ?? br.tz;
       const bx = br.bx ?? br.tx;
       const bz = br.bz ?? br.tz;
-      const aComps = componentNearPoint(nonBridgeRoad.compId, size, ax, az, 4);
-      const bComps = componentNearPoint(nonBridgeRoad.compId, size, bx, bz, 4);
+      const aComps = componentNearPoint(nonBridgeRoad.compId, size, ax, az, CROSSING_END_REACH);
+      const bComps = componentNearPoint(nonBridgeRoad.compId, size, bx, bz, CROSSING_END_REACH);
       brEnds[i] = { aComps, bComps };
+      if (!aComps.some((cid) => compReachesPlace[cid] === 1)) {
+        bridgeSidesReachingNoPlace++;
+      }
+      if (!bComps.some((cid) => compReachesPlace[cid] === 1)) {
+        bridgeSidesReachingNoPlace++;
+      }
       for (let ai = 0; ai < aComps.length; ai++) {
         for (let bi = 0; bi < bComps.length; bi++) {
           const ca = aComps[ai];
@@ -663,7 +870,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       const q: number[] = [];
       for (let i = 0; i < startComps.length; i++) {
         const c = startComps[i];
-        if (compReachesPlace[c] === 1) return true;
+        if (compReachesAnyPlace[c] === 1) return true;
         if (!seen[c]) {
           seen[c] = 1;
           q.push(c);
@@ -676,7 +883,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
         for (let k = 0; k < edges.length; k++) {
           const e = edges[k];
           if (e.bridgeIdx === blockedBridgeIdx || seen[e.toComp]) continue;
-          if (compReachesPlace[e.toComp] === 1) return true;
+          if (compReachesAnyPlace[e.toComp] === 1) return true;
           seen[e.toComp] = 1;
           q.push(e.toComp);
         }
@@ -687,10 +894,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     for (let i = 0; i < bridges.length; i++) {
       const { aComps, bComps } = brEnds[i];
       if (!canReachPlaceWithoutBridge(aComps, i)) {
-        bridgeSidesReachingNoPlace++;
+        bridgeSidesReachingNoPlaceViaCrossings++;
       }
       if (!canReachPlaceWithoutBridge(bComps, i)) {
-        bridgeSidesReachingNoPlace++;
+        bridgeSidesReachingNoPlaceViaCrossings++;
       }
     }
   }
@@ -859,7 +1066,6 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   const generationMetrics: MapGenerationMetrics = gm
     ? { ...gm }
     : {
-        generationMs: 0,
         routerNodeExpansions: 0,
         placementAttempts: 0,
         propsPlaced: props.length,
@@ -908,6 +1114,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     allBasesAndDistrictsJoinedByRoad: roadJoinedBases === spawns.length && roadJoinedDistricts === districts.length,
     realBridgesCount: bridges.length,
     bridgeSidesReachingNoPlace,
+    bridgeSidesReachingNoPlaceViaCrossings,
     bridgesShorterThan8Tiles,
     tunnelsCount: tunnels.length,
     standaloneBridgePropsCount,

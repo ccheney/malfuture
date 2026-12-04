@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { SIM_DT } from '../src/game/config.js';
 import { MAPGEN_VERSION, generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
+import { VersionMismatchError, versionRefusalMessage } from '../src/game/versionRefusal.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import { StorageManager, SAVE_SLOT_IDS, LEGACY_AUTOSAVE_KEY } from '../src/game/storageManager.js';
 import {
   isGzipSupported,
@@ -381,12 +384,20 @@ test('MAPGEN_VERSION is stamped on maps/replays and mismatched or unversioned re
   delete unversioned.header.mapgenVersion;
   await assert.rejects(
     () => recorder.importReplayData(JSON.stringify(unversioned)),
-    /map generator version.*unversioned/i,
+    (err) => {
+      assert.equal(
+        err.message,
+        'This replay was recorded on an older version of the game and can no longer be played.'
+      );
+      assert.equal(err.got, undefined, 'version numbers stay on the error for the console');
+      assert.equal(err.expected, MAPGEN_VERSION);
+      return true;
+    },
     'Unversioned replay must be refused with a plain message'
   );
   assert.throws(
     () => new PlaybackController(unversioned),
-    /map generator version.*unversioned/i,
+    /This replay was recorded on an older version of the game/,
     'PlaybackController must refuse unversioned replay with a plain message'
   );
 
@@ -395,7 +406,27 @@ test('MAPGEN_VERSION is stamped on maps/replays and mismatched or unversioned re
   olderVersion.header.mapgenVersion = MAPGEN_VERSION - 1;
   await assert.rejects(
     () => recorder.importReplayData(JSON.stringify(olderVersion)),
-    /map generator version/i,
+    /This replay was recorded on an older version of the game and can no longer be played\./,
     'Mismatched replay version must be refused with a plain message'
   );
+});
+
+test('Version refusals share one plain wording, and an incompatible autosave is announced once', () => {
+  assert.equal(
+    versionRefusalMessage('autosave', 1, 2),
+    'Your saved match was made on an older version of the game and could not be resumed.'
+  );
+  assert.equal(
+    versionRefusalMessage('lobbyHost'),
+    'The host is running a different version of the game. Reload to update.'
+  );
+  const err = new VersionMismatchError('save', 1, 2);
+  assert.doesNotMatch(err.message, /\d/, 'The player message carries no version numbers');
+  assert.match(err.detail, /map generator version 1, expected 2/, 'The console detail keeps the numbers');
+
+  // main.ts drops an incompatible autosave and shows the notice once, after the boot banner is set.
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  assert.match(mainSrc, /if \(!pendingAutosaveRefusal \|\| autosaveRefusalShown\) return;/);
+  assert.match(mainSrc, /dialogs\.setAutosaveInfo\?\.\(bootAutosave\);\s*notifyAutosaveRefused\(\);/);
+  assert.match(mainSrc, /dialogsRef\?\.setAutosaveNotice\?\.\(message\);/);
 });

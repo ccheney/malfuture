@@ -613,6 +613,7 @@ export class DialogsController {
   _previewOffscreen: HTMLCanvasElement | null;
   _previewDebounceTimer: ReturnType<typeof setTimeout> | null;
   _autosaveSummary: AutosaveSummary | null;
+  _autosaveNotice: string | null;
   _lobbyMode: string;
   _openLobbiesTimer: ReturnType<typeof setInterval> | null;
   mpState: MultiplayerLobbyState;
@@ -908,6 +909,7 @@ export class DialogsController {
     this._previewOffscreen = null;
     this._previewDebounceTimer = null;
     this._autosaveSummary = null;
+    this._autosaveNotice = null;
     this._lobbyMode = 'solo'; // 'solo' | 'multiplayer'
     this._openLobbiesTimer = null;
     this.mpState = {
@@ -2079,7 +2081,7 @@ export class DialogsController {
 
     // Autosave banner only in solo mode so 1280x720 height stays crisp
     if (this.autosaveBanner) {
-      this.autosaveBanner.hidden = isMp || !this._autosaveSummary;
+      this.autosaveBanner.hidden = isMp || (!this._autosaveSummary && !this._autosaveNotice);
     }
 
     // Multiplayer bar & offline/live sub-rows
@@ -3366,9 +3368,30 @@ export class DialogsController {
     return this.isAnyModalOpen();
   }
 
+  /**
+   * Show a one-off plain message in the autosave banner slot (for example an autosave refused
+   * because it came from another game version). The resume button is hidden and Discard dismisses it.
+   */
+  setAutosaveNotice(message: string | null | undefined): void {
+    if (!this.autosaveBanner) return;
+    if (!message) {
+      this.setAutosaveInfo(this._autosaveSummary);
+      return;
+    }
+    this._autosaveSummary = null;
+    this._autosaveNotice = message;
+    if (this.autosaveBannerText) this.autosaveBannerText.textContent = message;
+    if (this.btnResumeAutosave) this.btnResumeAutosave.hidden = true;
+    if (this.btnDiscardAutosave) this.btnDiscardAutosave.textContent = 'Dismiss';
+    this.autosaveBanner.hidden = this._lobbyMode === 'multiplayer';
+  }
+
   setAutosaveInfo(summary: AutosaveSummary | null | undefined): void {
     this._autosaveSummary = summary && typeof summary === 'object' ? summary : null;
+    this._autosaveNotice = null;
     if (!this.autosaveBanner) return;
+    if (this.btnResumeAutosave) this.btnResumeAutosave.hidden = false;
+    if (this.btnDiscardAutosave) this.btnDiscardAutosave.textContent = 'Discard';
     if (!this._autosaveSummary) {
       this.autosaveBanner.hidden = true;
       return;

@@ -17,6 +17,9 @@ import {
   areBasesConnectedByPavedLinks,
   BIOME,
   TERRAIN_VERTEX_STRIDE,
+  PROP_ID_STAGES,
+  propStageKey24,
+  deriveStablePropId,
 } from '../src/game/mapGen.js';
 import { buildCpuModels, getBuildingModel } from '../src/assets/models.js';
 import { EXPANSION_MAPS } from '../src/game/expansionConfig.js';
@@ -287,6 +290,10 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
         );
       }
     }
+    // Coverage, not "every type on every map": at seed 1337 master placed 100-111 of its 112 types per
+    // map and no map had all 112, so the old exact check only held at the old per-map test seeds. This
+    // branch places 98-109 of 109. Becomes a per-theme coverage check when theme packs land (Phase 3, #78).
+    // The three bridge-shaped props are placed only on world-graph sites (#44), so they are not counted.
     const minPropTypes = Math.max(80, Math.floor((allowedProps.size - graphBridgeProps.size) * 0.85));
     assert.ok(
       seenTypes.size >= minPropTypes,
@@ -1925,4 +1932,27 @@ test('Power lines and pipelines route as worldGraph links with Places, raised ca
     totalPipeBridges >= 1,
     'Expected at least one pipeBridge at pipeline road/water crossings across sample maps'
   );
+});
+
+test('Every prop id stage maps to a distinct, positive 24-bit stage key, and generated stages are registered (#31)', () => {
+  const keys = new Map();
+  for (const stage of PROP_ID_STAGES) {
+    const key = propStageKey24(stage);
+    assert.ok(Number.isInteger(key) && key >= 1 && key <= 0xffffff, `${stage}: stage key ${key} out of range`);
+    assert.ok(!keys.has(key), `${stage} and ${keys.get(key)} share stage key ${key}; rename one`);
+    keys.set(key, stage);
+    const id = deriveStablePropId(stage, 0xffff, 0xfff);
+    assert.ok(Number.isSafeInteger(id) && id > 0, `${stage}: prop id ${id} must be a positive safe integer`);
+  }
+
+  const seenStages = new Set();
+  for (const id of ['rustbasin', 'caldera', 'sunken_harbor', 'blackout_megaplex', 'nomad_badlands']) {
+    for (const p of generateMap(id).props) {
+      if (p.stage) seenStages.add(p.stage);
+      if (p.id !== undefined) assert.ok(Number.isSafeInteger(p.id) && p.id > 0, `${id}: ${p.type} id ${p.id}`);
+    }
+  }
+  for (const stage of seenStages) {
+    assert.ok(PROP_ID_STAGES.includes(stage), `stage "${stage}" stamps prop ids but is not in PROP_ID_STAGES`);
+  }
 });

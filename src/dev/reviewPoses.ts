@@ -5,7 +5,7 @@
 
 import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
-import { MAP_CATALOG } from './config.js';
+import { MAP_CATALOG } from '../game/config.js';
 
 /** Astronomical midnight in `lighting.ts`: elev = cos((0.85 - 0.35) * 2pi) = -1.0 -> full nightSmooth = 1.0. */
 export const REVIEW_NIGHT_TIME_OF_DAY = 0.85;
