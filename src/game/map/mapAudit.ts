@@ -159,6 +159,7 @@ export interface MapAuditReport {
   bridgePropsNearWaterCount: number;
   severedLinksCount: number;
   severedLinksWithoutAlternateRoute: number;
+  cutCrossingsDisconnectingSpawnsCount: number;
   powerLinksCount: number;
   pipelineLinksCount: number;
   utilityLinksMissingPlaceCount: number;
@@ -1435,6 +1436,23 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   const allSpawnsConnectedByPavedLinks =
     totalBases === spawns.length && worldGraphPavedConnectedSpawns === spawns.length;
 
+  let cutCrossingsDisconnectingSpawnsCount = 0;
+  if (allSpawnsConnectedByPavedLinks && mapData.worldGraph && Array.isArray(mapData.worldGraph.links)) {
+    for (let i = 0; i < mapData.worldGraph.links.length; i++) {
+      const link = mapData.worldGraph.links[i];
+      if (!link || link.state !== 'intact') continue;
+      if (link.cls !== 'highway' && link.cls !== 'arterial') continue;
+      const hasCutCrossing = link.crossings.some(
+        (cr) => cr.kind === 'bridge' || cr.kind === 'causeway' || cr.kind === 'viaduct' || cr.kind === 'tunnel'
+      );
+      if (!hasCutCrossing) continue;
+      link.state = 'severed';
+      const { connectedBases } = countPavedConnectedBases(mapData.worldGraph);
+      link.state = 'intact';
+      if (connectedBases < totalBases) cutCrossingsDisconnectingSpawnsCount++;
+    }
+  }
+
   return {
     mapId: mapData.id,
     seed: mapData.seed,
@@ -1459,6 +1477,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     bridgePropsNearWaterCount,
     severedLinksCount,
     severedLinksWithoutAlternateRoute,
+    cutCrossingsDisconnectingSpawnsCount,
     powerLinksCount,
     pipelineLinksCount,
     utilityLinksMissingPlaceCount,

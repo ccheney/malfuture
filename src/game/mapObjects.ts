@@ -957,10 +957,12 @@ export function describeMapObject(
       : holo
         ? clamp((br.holoTimer || 0) / 45, 0, 1)
         : 0;
+    const crossingLabel =
+      br.kind === 'viaduct' ? 'ELEVATED VIADUCT' : br.kind === 'causeway' ? 'CAUSEWAY SPAN' : 'HIGHWAY BRIDGE';
     return {
       kind,
       id: br.id,
-      title: `HIGHWAY BRIDGE #${br.id}`,
+      title: `${crossingLabel} #${br.id}`,
       subtitle: holo ? 'HOLO-BRIDGE ACTIVE' : intact ? 'DESTRUCTIBLE CROSSING · INTACT' : 'COLLAPSED SPAN · IMPASSABLE',
       ringBadge: intact ? 'CROSSING · DESTRUCTIBLE' : holo ? 'CYAN HOLO-SPAN' : 'DESTROYED · HACKABLE',
       accentColor: holo ? '#2cf6ff' : intact ? '#f5c438' : '#ff4757',
@@ -1314,6 +1316,7 @@ export function describeMapObject(
     const ch =
       chokes.find((item, idx) => item && (item.id === id || (typeof item.id !== 'number' && idx + 1 === id))) || null;
     if (!ch) return null;
+    const isTunnel = ch.kind === 'tunnel';
     const collapsed = ch.state === 'collapsed';
     const curHp = collapsed ? (ch.debrisHp ?? 0) : (ch.hp ?? 0);
     const maxHp = collapsed ? (ch.debrisMaxHp ?? 350) : (ch.maxHp ?? 240);
@@ -1321,8 +1324,14 @@ export function describeMapObject(
     return {
       kind: 'choke',
       id: ch.id ?? id,
-      title: `AVENUE GANTRY CHOKE #${ch.id ?? id}`,
-      subtitle: collapsed ? 'COLLAPSED BARRICADE · IMPASSABLE' : 'DESTRUCTIBLE OVERPASS GANTRY',
+      title: isTunnel ? `COLLAPSIBLE TUNNEL #${ch.id ?? id}` : `AVENUE GANTRY CHOKE #${ch.id ?? id}`,
+      subtitle: collapsed
+        ? isTunnel
+          ? 'COLLAPSED TUNNEL RUBBLE · IMPASSABLE'
+          : 'COLLAPSED BARRICADE · IMPASSABLE'
+        : isTunnel
+          ? 'COLLAPSIBLE CLIFF TUNNEL PORTAL'
+          : 'DESTRUCTIBLE OVERPASS GANTRY',
       ringBadge: collapsed ? 'RUBBLE SEAL' : 'TACTICAL CHOKE',
       accentColor: collapsed ? '#ff4757' : '#ffaa33',
       emblemKey: 'bridge',

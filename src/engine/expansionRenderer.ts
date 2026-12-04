@@ -1082,11 +1082,12 @@ export class ExpansionRenderer {
     for (let i = 0; i < chokes.length; i++) {
       const ch = chokes[i];
       if (!ch) continue;
+      const collapsed = Boolean(ch.collapsed || ch.state === 'collapsed' || (ch.hp !== undefined && ch.hp <= 0));
+      if (ch.kind === 'tunnel' && !collapsed) continue;
       const wx = ch.x ?? ch.wx ?? ((ch.tx ?? 0) + 0.5) * TILE_SIZE;
       const wz = ch.z ?? ch.wz ?? ((ch.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(wx, wz, 10.0) || !this._isExplored(sim, wx, wz)) continue;
       const wy = ch.y ?? this._sampleHeight(sim, wx, wz);
-      const collapsed = Boolean(ch.collapsed || ch.state === 'collapsed' || (ch.hp !== undefined && ch.hp <= 0));
       const baseYaw = ch.yaw ?? (ch.axis === 'z' ? Math.PI * 0.5 : 0);
       if (collapsed) {
         pushMesh('collapsible_gantry', wx, wy - 1.15, wz, {

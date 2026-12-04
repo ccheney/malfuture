@@ -12,7 +12,7 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
 import { GARRISON_TYPES, TECH_LANDMARKS } from './expansionConfig.js';
-import type { SimulationLike, TeamState, UnitState } from './types.js';
+import type { CrossingKind, Link, SimulationLike, TeamState, UnitState } from './types.js';
 
 export const SKYDROP_COOLDOWN = 90.0;
 export const SACRED_VICTORY_DURATION = 360.0;
@@ -22,12 +22,15 @@ export const MAX_GARRISON_OCCUPANTS = 4;
 export interface WorldPosInput {
   id?: number | string;
   type?: string;
+  kind?: CrossingKind;
   wx?: number;
   wz?: number;
   x?: number;
   z?: number;
   tx?: number;
   tz?: number;
+  cx?: number;
+  cz?: number;
   axis?: string;
   length?: number;
   tiles?: Array<number | { tx: number; tz: number }>;
@@ -138,6 +141,7 @@ export interface MaglevState {
 
 export interface BridgeEntry {
   id: number | string;
+  kind: CrossingKind;
   tx: number;
   tz: number;
   length: number;
@@ -215,6 +219,8 @@ export interface SacredVictoryState {
 
 export interface CollapsibleChoke {
   id: number | string;
+  kind: CrossingKind;
+  type?: string;
   tx: number;
   tz: number;
   axis: 'x' | 'z';
@@ -233,7 +239,7 @@ export interface CollapsibleChoke {
 
 export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog' | 'caches'> {
   victoryReason?: string | null;
-  mutators?: { bridges?: boolean; sacredVictory?: boolean; [key: string]: unknown };
+  mutators?: { bridges?: boolean; sacredVictory?: boolean; sceneRules?: boolean; [key: string]: unknown };
   map?: NonNullable<SimulationLike['map']> & {
     walkGrid?: Uint8Array;
     buildGrid?: Uint8Array;
@@ -241,6 +247,8 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
     maglevRoute?: Array<WorldPosInput | [number, number]>;
     waystations?: WorldPosInput[];
     bridges?: WorldPosInput[];
+    viaducts?: WorldPosInput[];
+    tunnels?: WorldPosInput[];
     garrisons?: WorldPosInput[];
     sacredSites?: WorldPosInput[];
     collapsibleChokes?: WorldPosInput[];
@@ -673,6 +681,7 @@ export class WorldMechanics {
   sacredSites: SacredSite[];
   sacredVictory: SacredVictoryState;
   collapsibleChokes: CollapsibleChoke[];
+  private _initiallySeveredLinkIds: Set<number>;
 
   constructor(sim: WorldMechanicsSimLike) {
     this.sim = sim;
@@ -717,6 +726,15 @@ export class WorldMechanics {
       duration: SACRED_VICTORY_DURATION,
     };
     this.collapsibleChokes = [];
+    this._initiallySeveredLinkIds = new Set<number>();
+    const wgLinks = sim?.map?.worldGraph?.links;
+    if (Array.isArray(wgLinks)) {
+      for (let i = 0; i < wgLinks.length; i++) {
+        if (wgLinks[i] && wgLinks[i].state === 'severed') {
+          this._initiallySeveredLinkIds.add(wgLinks[i].id);
+        }
+      }
+    }
 
     this._initTechLandmarks();
     this._initMaglev();
@@ -962,12 +980,18 @@ export class WorldMechanics {
   _initBridges(): void {
     const sim = this.sim;
     if (sim?.mutators?.bridges === false) return;
-    const raw = sim?.map?.bridges;
-    if (!Array.isArray(raw)) return;
+    const rawBridges = Array.isArray(sim?.map?.bridges) ? sim.map.bridges : [];
+    const rawViaducts = Array.isArray(sim?.map?.viaducts) ? sim.map.viaducts : [];
+    const combined: Array<{ item: WorldPosInput; defaultKind: CrossingKind }> = [
+      ...rawBridges.map((item) => ({ item, defaultKind: (item?.kind || 'bridge') as CrossingKind })),
+      ...rawViaducts.map((item) => ({ item, defaultKind: (item?.kind || 'viaduct') as CrossingKind })),
+    ];
+    if (combined.length === 0) return;
 
-    for (let i = 0; i < raw.length; i++) {
-      const b = raw[i];
+    for (let i = 0; i < combined.length; i++) {
+      const b = combined[i].item;
       if (!b) continue;
+      const kind: CrossingKind = b.kind || combined[i].defaultKind;
       const center = resolvePos(sim, b) || { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 };
       const tile = sim?.map?.worldToTile?.(center.x, center.z) || {
         tx: Math.floor(center.x / TILE_SIZE),
@@ -986,6 +1010,7 @@ export class WorldMechanics {
 
       const bridge: BridgeEntry = {
         id: b.id ?? i + 1,
+        kind,
         tx,
         tz,
         length,
@@ -1103,25 +1128,46 @@ export class WorldMechanics {
 
   _initCollapsibleChokes(): void {
     const sim = this.sim;
-    const raw = sim?.map?.collapsibleChokes;
-    if (!Array.isArray(raw)) return;
+    const rawChokes = Array.isArray(sim?.map?.collapsibleChokes) ? sim.map.collapsibleChokes : [];
+    const rawTunnels = Array.isArray(sim?.map?.tunnels) ? sim.map.tunnels : [];
+    const combined: Array<{ item: WorldPosInput; kind: CrossingKind; isTunnel: boolean }> = [
+      ...rawChokes.map((item) => ({ item, kind: (item?.kind || 'causeway') as CrossingKind, isTunnel: false })),
+      ...rawTunnels.map((item) => ({ item, kind: 'tunnel' as CrossingKind, isTunnel: true })),
+    ];
+    if (combined.length === 0) return;
 
-    for (let i = 0; i < raw.length; i++) {
-      const c = raw[i];
-      const pos = resolvePos(sim, c);
+    for (let i = 0; i < combined.length; i++) {
+      const { item: c, kind, isTunnel } = combined[i];
+      if (!c) continue;
+      const posInput: WorldPosInput =
+        isTunnel && c.tx === undefined && c.tz === undefined && c.x === undefined && c.z === undefined
+          ? { ...c, tx: c.cx, tz: c.cz }
+          : c;
+      const pos = resolvePos(sim, posInput);
       if (!pos) continue;
       const tile = sim?.map?.worldToTile?.(pos.x, pos.z) || {
         tx: Math.floor(pos.x / TILE_SIZE),
         tz: Math.floor(pos.z / TILE_SIZE),
       };
-      const tx = c?.tx ?? tile.tx;
-      const tz = c?.tz ?? tile.tz;
-      const axis: 'x' | 'z' = c?.axis === 'z' ? 'z' : 'x';
-      const length = c?.length || 3;
-      const tiles = normalizeTileList(sim, c?.tiles, tx, tz, length, axis, 0);
+      const tx = c.tx ?? c.cx ?? tile.tx;
+      const tz = c.tz ?? c.cz ?? tile.tz;
+      const axis: 'x' | 'z' =
+        isTunnel && c.ax !== undefined && c.bx !== undefined && c.az !== undefined && c.bz !== undefined
+          ? Math.abs(c.bx - c.ax) < Math.abs(c.bz - c.az)
+            ? 'z'
+            : 'x'
+          : c.axis === 'z'
+            ? 'z'
+            : 'x';
+      const length = c.length || 3;
+      const tiles = normalizeTileList(sim, c.tiles, tx, tz, length, axis, 0);
+      const maxHp = c.hp || (isTunnel ? 320 : 240);
+      const debrisMaxHp = isTunnel ? 420 : 350;
 
       this.collapsibleChokes.push({
-        id: c?.id ?? i + 1,
+        id: c.id ?? (isTunnel ? `tunnel_${i}` : i + 1),
+        kind,
+        type: isTunnel ? 'tunnel_portal' : c.type || 'collapsible_gantry',
         tx,
         tz,
         axis,
@@ -1129,10 +1175,10 @@ export class WorldMechanics {
         x: pos.x,
         y: getGroundY(sim, pos.x, pos.z),
         z: pos.z,
-        hp: c?.hp || 240,
-        maxHp: c?.hp || 240,
-        debrisHp: 350,
-        debrisMaxHp: 350,
+        hp: maxHp,
+        maxHp,
+        debrisHp: debrisMaxHp,
+        debrisMaxHp,
         clearTimer: 45.0,
         state: 'intact',
         tiles,
@@ -1294,6 +1340,86 @@ export class WorldMechanics {
 
   // ---- 3. DESTRUCTIBLE & HOLO-REPAIRABLE BRIDGES ----
 
+  private _findLinksForCrossing(
+    id: number | string,
+    tx: number,
+    tz: number,
+    kind: CrossingKind,
+    ax?: number,
+    az?: number,
+    bx?: number,
+    bz?: number
+  ): Link[] {
+    const links = this.sim?.map?.worldGraph?.links;
+    if (!Array.isArray(links) || links.length === 0) return [];
+    const idStr = String(id);
+    const matched: Link[] = [];
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      if (!l || !Array.isArray(l.crossings)) continue;
+      if (l.crossings.some((cr) => cr && cr.bridgeId !== undefined && String(cr.bridgeId) === idStr)) {
+        matched.push(l);
+      }
+    }
+    if (matched.length > 0) return matched;
+
+    const midX = ax !== undefined && bx !== undefined ? (ax + bx) * 0.5 : tx;
+    const midZ = az !== undefined && bz !== undefined ? (az + bz) * 0.5 : tz;
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      if (!l || (l.cls !== 'highway' && l.cls !== 'arterial' && l.cls !== 'track' && l.cls !== 'maglev')) continue;
+      const byCrossing =
+        Array.isArray(l.crossings) &&
+        l.crossings.some(
+          (cr) => cr && cr.kind === kind && Math.hypot((cr.a[0] + cr.b[0]) * 0.5 - midX, (cr.a[1] + cr.b[1]) * 0.5 - midZ) <= 10
+        );
+      if (byCrossing) {
+        matched.push(l);
+        continue;
+      }
+      if (Array.isArray(l.path) && l.path.length >= 2) {
+        let minD = Infinity;
+        for (let s = 0; s < l.path.length - 1; s++) {
+          const [pax, paz] = l.path[s];
+          const [pbx, pbz] = l.path[s + 1];
+          const dx = pbx - pax;
+          const dz = pbz - paz;
+          const l2 = dx * dx + dz * dz;
+          const t = l2 < 1e-6 ? 0 : clamp(((midX - pax) * dx + (midZ - paz) * dz) / l2, 0, 1);
+          const d = Math.hypot(midX - (pax + dx * t), midZ - (paz + dz * t));
+          if (d < minD) minD = d;
+        }
+        if (minD <= 4.5) matched.push(l);
+      }
+    }
+    return matched;
+  }
+
+  private _syncWorldGraphCrossingStates(): void {
+    const links = this.sim?.map?.worldGraph?.links;
+    if (!Array.isArray(links) || links.length === 0) return;
+
+    const severed = new Set<number>(this._initiallySeveredLinkIds);
+    for (let i = 0; i < this.bridges.length; i++) {
+      const b = this.bridges[i];
+      if (b.state !== 'destroyed') continue;
+      const matches = this._findLinksForCrossing(b.id, b.tx, b.tz, b.kind, b.ax, b.az, b.bx, b.bz);
+      for (let k = 0; k < matches.length; k++) severed.add(matches[k].id);
+    }
+    for (let i = 0; i < this.collapsibleChokes.length; i++) {
+      const c = this.collapsibleChokes[i];
+      if (c.state !== 'collapsed') continue;
+      const matches = this._findLinksForCrossing(c.id, c.tx, c.tz, c.kind);
+      for (let k = 0; k < matches.length; k++) severed.add(matches[k].id);
+    }
+
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      if (!l || (l.cls !== 'highway' && l.cls !== 'arterial' && l.cls !== 'track' && l.cls !== 'maglev')) continue;
+      l.state = severed.has(l.id) ? 'severed' : 'intact';
+    }
+  }
+
   _setBridgeWalkability(bridge: BridgeEntry, walkable: boolean): void {
     const map = this.sim?.map;
     if (!map?.walkGrid) return;
@@ -1315,6 +1441,7 @@ export class WorldMechanics {
     b.state = 'destroyed';
     b.hp = 0;
     this._setBridgeWalkability(b, false);
+    this._syncWorldGraphCrossingStates();
 
     // Sink any non-flying units currently crossing the bridge span
     const tileSet = new Set(b.tiles.map((t) => t.idx));
@@ -1344,7 +1471,8 @@ export class WorldMechanics {
       life: 0.85,
       maxLife: 0.85,
     });
-    this._emitPopup('BRIDGE DESTROYED!', b.x, b.z, this.sim?.localTeam ?? 0, '#ff4545');
+    const label = b.kind === 'viaduct' ? 'VIADUCT DESTROYED!' : b.kind === 'causeway' ? 'CAUSEWAY DESTROYED!' : 'BRIDGE DESTROYED!';
+    this._emitPopup(label, b.x, b.z, this.sim?.localTeam ?? 0, '#ff4545');
     this._emitAudio('bridge_collapse', { x: b.x, z: b.z, bridgeId: b.id });
     this._emitAudio('bridge_destroyed', { x: b.x, z: b.z, bridgeId: b.id });
     return true;
@@ -1386,6 +1514,7 @@ export class WorldMechanics {
     target.hp = Math.round(target.maxHp * 0.75);
     target.holoTeam = sapper.team;
     this._setBridgeWalkability(target, true);
+    this._syncWorldGraphCrossingStates();
 
     this.sim?.pushEffect?.({
       type: 'repair_spark',
@@ -1397,7 +1526,9 @@ export class WorldMechanics {
       life: 0.65,
       maxLife: 0.65,
     });
-    this._emitPopup('HOLO-BRIDGE ONLINE!', target.x, target.z, sapper.team, '#3ef7ff');
+    const holoLabel =
+      target.kind === 'viaduct' ? 'HOLO-VIADUCT ONLINE!' : target.kind === 'causeway' ? 'HOLO-CAUSEWAY ONLINE!' : 'HOLO-BRIDGE ONLINE!';
+    this._emitPopup(holoLabel, target.x, target.z, sapper.team, '#3ef7ff');
     this._emitAudio('bridge_holo', { x: target.x, z: target.z, team: sapper.team, bridgeId: target.id });
     return target;
   }
@@ -1592,6 +1723,7 @@ export class WorldMechanics {
     c.debrisHp = c.debrisMaxHp || 350;
     c.clearTimer = 45.0;
     this._setChokeWalkability(c, true);
+    this._syncWorldGraphCrossingStates();
 
     // Crush/damage ground units caught directly under arch
     const units = this.sim?.units || [];
@@ -1616,7 +1748,13 @@ export class WorldMechanics {
       life: 0.7,
       maxLife: 0.7,
     });
-    this._emitPopup('CHOKEPOINT COLLAPSED!', c.x, c.z, attacker?.team ?? this.sim?.localTeam ?? 0, '#ff9c38');
+    this._emitPopup(
+      c.kind === 'tunnel' ? 'TUNNEL PORTAL COLLAPSED!' : 'CHOKEPOINT COLLAPSED!',
+      c.x,
+      c.z,
+      attacker?.team ?? this.sim?.localTeam ?? 0,
+      '#ff9c38'
+    );
     this._emitAudio('building_collapse', { x: c.x, z: c.z, chokeId: c.id });
     return true;
   }
@@ -1628,11 +1766,18 @@ export class WorldMechanics {
     c.state = 'cleared';
     c.debrisHp = 0;
     this._setChokeWalkability(c, false);
+    this._syncWorldGraphCrossingStates();
 
     if (attacker && (attacker.team ?? -1) >= 0 && typeof this.sim?.depositAlloy === 'function') {
       this.sim.depositAlloy(attacker.team!, 45, { silent: true });
     }
-    this._emitPopup('CHOKE CLEARED!', c.x, c.z, attacker?.team ?? this.sim?.localTeam ?? 0, '#a8ff4a');
+    this._emitPopup(
+      c.kind === 'tunnel' ? 'TUNNEL CLEARED!' : 'CHOKE CLEARED!',
+      c.x,
+      c.z,
+      attacker?.team ?? this.sim?.localTeam ?? 0,
+      '#a8ff4a'
+    );
     return true;
   }
 
@@ -2223,7 +2368,7 @@ export class WorldMechanics {
         train: { ...this.maglev.train },
         waystations: this.maglev.waystations.map((w) => ({ id: w.id, owner: w.owner, x: w.x, z: w.z })),
       },
-      bridges: this.bridges.map((b) => ({ id: b.id, state: b.state, hp: b.hp, maxHp: b.maxHp, x: b.x, z: b.z })),
+      bridges: this.bridges.map((b) => ({ id: b.id, kind: b.kind, state: b.state, hp: b.hp, maxHp: b.maxHp, x: b.x, z: b.z })),
       garrisons: this.garrisons.map((g) => ({
         id: g.id,
         type: g.type,
@@ -2245,6 +2390,8 @@ export class WorldMechanics {
       sacredVictory: { ...this.sacredVictory },
       collapsibleChokes: this.collapsibleChokes.map((c) => ({
         id: c.id,
+        kind: c.kind,
+        type: c.type,
         state: c.state,
         hp: c.hp,
         debrisHp: c.debrisHp,
@@ -2326,6 +2473,7 @@ export class WorldMechanics {
         this._setChokeWalkability(c, c.state === 'collapsed');
       }
     }
+    this._syncWorldGraphCrossingStates();
     return true;
   }
 
@@ -2357,11 +2505,12 @@ export class WorldMechanics {
         w.captureTeam,
         r2(w.captureProgress),
       ]),
-      bridges: this.bridges.map((b): [number | string, string, number, number] => [
+      bridges: this.bridges.map((b): [number | string, string, number, number, CrossingKind] => [
         b.id,
         b.state,
         Math.round(b.hp),
         b.holoTeam,
+        b.kind,
       ]),
       garrisons: this.garrisons.map((g): [number | string, number, number, number, number, number] => [
         g.id,
@@ -2385,11 +2534,12 @@ export class WorldMechanics {
             number,
           ])
         : ([0] as [number]),
-      chokes: this.collapsibleChokes.map((c): [number | string, string, number, number] => [
+      chokes: this.collapsibleChokes.map((c): [number | string, string, number, number, CrossingKind] => [
         c.id,
         c.state,
         Math.round(c.hp),
         Math.round(c.debrisHp),
+        c.kind,
       ]),
     };
   }
@@ -2401,11 +2551,11 @@ export class WorldMechanics {
           techLandmarks?: Array<[number | string, number, number, number]>;
           maglevTrain?: [number, number, number, number, string, number, number] | null;
           waystations?: Array<[number | string, number, number, number]>;
-          bridges?: Array<[number | string, string, number, number]>;
+          bridges?: Array<[number | string, string, number, number, CrossingKind?]>;
           garrisons?: Array<[number | string, number, number, number, number, number]>;
           sacredSites?: Array<[number | string, number, number, number]>;
           sacredVictory?: number[];
-          chokes?: Array<[number | string, string, number, number]>;
+          chokes?: Array<[number | string, string, number, number, CrossingKind?]>;
         }
       | null
       | undefined
@@ -2452,6 +2602,7 @@ export class WorldMechanics {
         }
       }
     }
+    let graphDirty = false;
     if (Array.isArray(data.bridges)) {
       for (let i = 0; i < data.bridges.length; i++) {
         const row = data.bridges[i];
@@ -2461,8 +2612,10 @@ export class WorldMechanics {
           b.state = row[1];
           b.hp = row[2];
           b.holoTeam = row[3];
+          if (row[4]) b.kind = row[4];
           if (prevState !== b.state) {
             this._setBridgeWalkability(b, b.state !== 'destroyed');
+            graphDirty = true;
           }
         }
       }
@@ -2511,12 +2664,15 @@ export class WorldMechanics {
           c.state = row[1];
           c.hp = row[2];
           c.debrisHp = row[3];
+          if (row[4]) c.kind = row[4];
           if (prevState !== c.state) {
             this._setChokeWalkability(c, c.state === 'collapsed');
+            graphDirty = true;
           }
         }
       }
     }
+    if (graphDirty) this._syncWorldGraphCrossingStates();
     return true;
   }
 }
