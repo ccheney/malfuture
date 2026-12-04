@@ -666,7 +666,8 @@ export function collectVisibleSignageQuads({
         hh,
         uv,
         tint: mt.dead ? PALETTE.metal.gunmetal : tint,
-        glitchAmt: mt.dead ? 1.0 : glitchAmt,
+        // A dead mount neither glitches nor glows (#77): emissive 0 means no glow in signage.frag.
+        glitchAmt: mt.dead ? 0.0 : glitchAmt,
         emissive: mt.dead ? 0.0 : isExpansionEntity ? 1.35 : 1.25,
         seed: (seedBase + m) * 0.13,
       });

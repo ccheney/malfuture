@@ -3224,8 +3224,12 @@ test('Wave 7 ruins & megastructure (#70): 8 prop models, median tri budget, dead
     });
     assert.equal(quads.length, mounts.length, `${deadId}: dead sign mount must emit quad`);
     assert.equal(quads[0].emissive, 0, `${deadId}: dead sign quad must be unlit (emissive=0)`);
-    assert.equal(quads[0].glitchAmt, 1.0, `${deadId}: dead sign quad must carry full dead/glitch flag`);
+    assert.equal(quads[0].glitchAmt, 0, `${deadId}: a dead sign quad must not glitch (#77)`);
   }
+  // signage.frag reads an emissive of exactly 0 as no glow, so a dead mount writes nothing to the
+  // emissive target (no bloom) instead of the 0.25 floor live signs get (#77).
+  const signageFrag = fs.readFileSync('src/engine/shaders/signage.frag', 'utf8');
+  assert.match(signageFrag, /float emBoost = vFlags\.y <= 0\.0 \? 0\.0 : max\(0\.25, vFlags\.y\);/);
 
   const fortifiedRuinKit = RULE_OBJECTIVE_KITS.find((k) => k.id === 'rule_fortified_ruin');
   assert.equal(fortifiedRuinKit?.nucleus.propType, 'megastructureRib');
