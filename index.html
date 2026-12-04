@@ -185,7 +185,7 @@
   <div id="app">
     <canvas id="game-canvas" content="drawable"></canvas>
     <canvas id="ui-overlay"></canvas>
-    <div id="virtual-cursor-overlay" class="virtual-cursor-overlay" hidden aria-hidden="true" style="position:fixed;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;pointer-events:none;z-index:45;border:1.5px solid #2cf6ff;border-radius:50%;box-shadow:0 0 8px rgba(44,246,255,0.55);display:none;"><span style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#a8ff4a;border-radius:50%;"></span></div>
+    <div id="virtual-cursor-overlay" class="virtual-cursor-overlay" hidden aria-hidden="true" style="position:fixed;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;pointer-events:none;z-index:45;border:1.5px solid #2cf6ff;border-radius:50%;box-shadow:0 0 8px rgba(44,246,255,0.55);display:none;will-change:transform;contain:layout style;"><span style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#a8ff4a;border-radius:50%;"></span></div>
     <aside id="holo-comms-panel" class="holo-comms-panel" role="status" aria-live="polite" aria-label="Tactical Holo-Comms"></aside>
     <div id="defeat-signal-loss-overlay" class="defeat-signal-loss-overlay" hidden aria-hidden="true"></div>
 

@@ -1323,6 +1323,12 @@ test('InputController supports 1..9 control groups, F1..F4 bookmarks, ./, idle c
     assert.equal(controller.isPointerLocked(), true);
     assert.equal(controller.getVirtualCursor().active, true);
 
+    // Pointer-locked pointermove updates virtual cursor coordinates immediately & tracks HUD check cleanly
+    const prevVcX = controller.pointerClientX;
+    canvas.dispatchEvent({ type: 'pointermove', clientX: 0, clientY: 0, movementX: 18, movementY: -12 });
+    assert.equal(controller.pointerClientX, prevVcX + 18);
+    assert.equal(controller.isPointerOverHud(), false);
+
     // Blur releases all locks immediately
     mockWindow.dispatchEvent({ type: 'blur' });
     assert.equal(controller.isKeyboardLocked(), false);
@@ -1477,6 +1483,12 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
   fakeRenderer._updateCursorLight({ hoverWorld: { wx: 20, wz: 30, active: true }, modalOpen: false }, 0.016);
   assert.equal(fakeRenderer._cursorLight.active, true);
   assert.ok(fakeRenderer._cursorLight.intensity > 0);
+  assert.equal(fakeRenderer._cursorLight.worldX, 20);
+  assert.equal(fakeRenderer._cursorLight.worldZ, 30);
+  // Moving active cursor must snap world position immediately (zero exponential lag)
+  fakeRenderer._updateCursorLight({ hoverWorld: { wx: 44, wz: 62, active: true }, modalOpen: false }, 0.016);
+  assert.equal(fakeRenderer._cursorLight.worldX, 44, 'Flashlight worldX must snap with zero smoothing lag');
+  assert.equal(fakeRenderer._cursorLight.worldZ, 62, 'Flashlight worldZ must snap with zero smoothing lag');
   fakeRenderer._updateCursorLight({ hoverWorld: { wx: 20, wz: 30, active: true }, modalOpen: true }, 0.016);
   assert.equal(fakeRenderer._cursorLight.active, false, 'modalOpen must suppress cursor flashlight');
   fakeRenderer.setCursorLightEnabled(false);

@@ -824,17 +824,19 @@ export const entityPassMethods = {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
     gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
 
+    // Ensure depth/color write masks are enabled BEFORE clearing, or prior passes can mask depth clears
+    gl.depthMask(true);
+    gl.colorMask?.(true, true, true, true);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
     // Clear each MRT attachment cleanly
     gl.clearBufferfv(gl.COLOR, 0, [PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);
     gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 1.0, 0.0]);
     gl.clearBufferfv(gl.COLOR, 2, [0.0, 0.0, 0.0, 0.0]);
     gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
-
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
-    gl.enable(gl.CULL_FACE);
-    gl.cullFace(gl.BACK);
 
     // 1. Terrain
     this._drawTerrainGBuffer(sim, camera, time, uiState);
@@ -876,7 +878,11 @@ export const entityPassMethods = {
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    if (gl.blendFuncSeparate) {
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    } else {
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    }
 
     gl.useProgram(prog);
     gl.activeTexture(gl.TEXTURE0);
@@ -932,5 +938,8 @@ export const entityPassMethods = {
     }
 
     gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
   },
 };

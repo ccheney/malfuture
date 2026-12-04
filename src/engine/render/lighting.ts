@@ -727,11 +727,12 @@ export const lightingMethods = {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
     gl.viewport(0, 0, SHADOW_RES, SHADOW_RES);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
+    gl.disable(gl.BLEND);
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
 
     gl.useProgram(prog);
     gl.uniformMatrix4fv(prog._uniforms.uLightViewProj, false, this._lightViewProj);

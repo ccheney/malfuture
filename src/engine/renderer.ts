@@ -169,6 +169,13 @@ export class ComicRenderer {
   _unwatchColorCaps: (() => void) | null;
   perfRelief: PerfReliefOptions;
   _shadowFrameIdx: number;
+  _shadowDirty: boolean;
+  _lastShadowTargetX: number;
+  _lastShadowTargetZ: number;
+  _lastShadowHalfSpan: number;
+  _lastShadowSunX: number;
+  _lastShadowSunY: number;
+  _lastShadowSunZ: number;
   liveSignageEnabled: boolean;
   cursorLightEnabled: boolean;
   _cursorLight: CursorLightState;
@@ -335,6 +342,13 @@ export class ComicRenderer {
       ambientTrafficScale: 1.0,
     };
     this._shadowFrameIdx = 0;
+    this._shadowDirty = true;
+    this._lastShadowTargetX = Number.NaN;
+    this._lastShadowTargetZ = Number.NaN;
+    this._lastShadowHalfSpan = Number.NaN;
+    this._lastShadowSunX = Number.NaN;
+    this._lastShadowSunY = Number.NaN;
+    this._lastShadowSunZ = Number.NaN;
 
     // Issue #8: HTML-in-Canvas Cyberpunk Signage (disabled on low quality)
     const initialLiveSignage = options.liveSignageEnabled !== undefined ? Boolean(options.liveSignageEnabled) : true;
@@ -510,6 +524,7 @@ export class ComicRenderer {
     this._lastSnowTrackVersion = -1;
     this._lastInfluenceSim = null;
     this._lastCraterHeatRefresh = -10;
+    this._shadowDirty = true;
     this._lastFogRef = null;
     this._lastRootRef = null;
     this._lastCrystalRef = null;
@@ -707,22 +722,15 @@ export class ComicRenderer {
           : typeof hw?.y === 'number' && Number.isFinite(hw.y)
             ? hw.y
             : this.sampleTerrainHeight(wx, wz);
-      const wasActive = cl.active;
       cl.active = true;
       cl.targetX = wx;
       cl.targetY = groundY;
       cl.targetZ = wz;
-      if (!wasActive && cl.intensity <= 0.01) {
-        cl.worldX = wx;
-        cl.worldY = groundY;
-        cl.worldZ = wz;
-      } else {
-        const smooth = dt > 0 ? 1 - Math.exp(-dt * 18) : 1;
-        cl.worldX += (wx - cl.worldX) * smooth;
-        cl.worldY += (groundY - cl.worldY) * smooth;
-        cl.worldZ += (wz - cl.worldZ) * smooth;
-      }
-      cl.intensity = Math.min(1, cl.intensity + (dt > 0 ? dt * 6.5 : 1));
+      // Snap world position directly to hovered cursor world coordinates (zero smoothing lag)
+      cl.worldX = wx;
+      cl.worldY = groundY;
+      cl.worldZ = wz;
+      cl.intensity = Math.min(1, cl.intensity + (dt > 0 ? dt * 8.0 : 1));
     } else {
       cl.active = false;
       cl.intensity = Math.max(0, cl.intensity - (dt > 0 ? dt * 5.0 : 1));
@@ -879,6 +887,7 @@ export class ComicRenderer {
     this._lastCraterTexVersion = -1;
     this._lastSnowTrackVersion = -1;
     this._lastInfluenceSim = null;
+    this._shadowDirty = true;
     this._lastFogRef = null;
     this._lastRootRef = null;
     this._lastCrystalRef = null;
@@ -1039,6 +1048,7 @@ export class ComicRenderer {
     this._lastSnowTrackVersion = -1;
     this._lastInfluenceSim = null;
     this._lastCraterHeatRefresh = -10;
+    this._shadowDirty = true;
     this._lastFogRef = null;
     this._lastRootRef = null;
     this._lastCrystalRef = null;
@@ -1104,10 +1114,14 @@ export class ComicRenderer {
 
   setGraphicsOptions(opts: GraphicsOptionsInput = {}): void {
     const prevQuality = this.graphics.quality;
+    const prevShadows = this.graphics.shadows;
     this.graphics = {
       ...this.graphics,
       ...opts,
     };
+    if (this.graphics.shadows && !prevShadows) {
+      this._shadowDirty = true;
+    }
     if (this.graphics.quality === 'low') {
       this.setLiveSignageEnabled(false);
     } else if (opts.liveSignage !== undefined) {
@@ -1219,7 +1233,6 @@ export class ComicRenderer {
     if (maxPointLights !== null && this._pointLightCount > maxPointLights) {
       this._pointLightCount = maxPointLights;
     }
-    this._updateLightMatrix(camera);
 
     this._stats.crystalInstances = this.crystalInstCount;
     this._stats.pointLights = this._pointLightCount;
@@ -1230,8 +1243,28 @@ export class ComicRenderer {
     if (this.graphics.shadows) {
       this._shadowFrameIdx = (this._shadowFrameIdx + 1) | 0;
       const shadowSkip = this.perfRelief?.shadowSkip ?? 1;
-      if (shadowSkip <= 1 || this._shadowFrameIdx % shadowSkip === 1) {
+      const camX = camera.targetX ?? this.mapWorldSize * 0.5;
+      const camZ = camera.targetZ ?? this.mapWorldSize * 0.5;
+      const halfSpan = this._getShadowHalfSpan(camera);
+      const cameraOrSunMoved =
+        this._shadowDirty ||
+        !Number.isFinite(this._lastShadowTargetX) ||
+        Math.abs(camX - this._lastShadowTargetX) > 0.35 ||
+        Math.abs(camZ - this._lastShadowTargetZ) > 0.35 ||
+        Math.abs(halfSpan - this._lastShadowHalfSpan) > 0.25 ||
+        Math.abs(this.sunDir[0] - this._lastShadowSunX) > 0.002 ||
+        Math.abs(this.sunDir[1] - this._lastShadowSunY) > 0.002 ||
+        Math.abs(this.sunDir[2] - this._lastShadowSunZ) > 0.002;
+      if (cameraOrSunMoved || shadowSkip <= 1 || this._shadowFrameIdx % shadowSkip === 1) {
+        this._updateLightMatrix(camera);
         this._drawShadowPass(drawList, sim, time);
+        this._shadowDirty = false;
+        this._lastShadowTargetX = camX;
+        this._lastShadowTargetZ = camZ;
+        this._lastShadowHalfSpan = halfSpan;
+        this._lastShadowSunX = this.sunDir[0];
+        this._lastShadowSunY = this.sunDir[1];
+        this._lastShadowSunZ = this.sunDir[2];
       }
     }
     this._drawGBufferPass(drawList, sim, camera, time, uiState);

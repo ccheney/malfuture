@@ -1072,6 +1072,13 @@ export interface RendererContext {
   _lightEye: Float32Array;
   _lightTarget: Float32Array;
   _lightUp: Float32Array;
+  _shadowDirty?: boolean;
+  _lastShadowTargetX?: number;
+  _lastShadowTargetZ?: number;
+  _lastShadowHalfSpan?: number;
+  _lastShadowSunX?: number;
+  _lastShadowSunY?: number;
+  _lastShadowSunZ?: number;
   _pointLightPosRad: Float32Array;
   _pointLightColor: Float32Array;
   _pointLightCount: number;

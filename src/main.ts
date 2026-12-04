@@ -392,19 +392,27 @@ async function main(): Promise<void> {
     sell: '#ff9f43',
     patrol: '#c56cf0',
   };
+  let lastVcActive: boolean | null = null;
+  let lastVcMode = '';
   const updateVirtualCursorEl = (vc?: { active?: boolean; x?: number; y?: number; mode?: string } | null) => {
     if (!virtualCursorEl) return;
     const active = Boolean(vc?.active);
-    virtualCursorEl.hidden = !active;
-    virtualCursorEl.setAttribute('aria-hidden', active ? 'false' : 'true');
-    virtualCursorEl.style.display = active ? 'block' : 'none';
+    if (active !== lastVcActive) {
+      lastVcActive = active;
+      virtualCursorEl.hidden = !active;
+      virtualCursorEl.setAttribute('aria-hidden', active ? 'false' : 'true');
+      virtualCursorEl.style.display = active ? 'block' : 'none';
+    }
     if (active && vc) {
       const mode = vc.mode || 'normal';
-      const borderColor = CURSOR_MODE_COLORS[mode] || '#2cf6ff';
-      virtualCursorEl.dataset.mode = mode;
-      virtualCursorEl.style.transform = `translate3d(${Math.round(vc.x ?? 0)}px, ${Math.round(vc.y ?? 0)}px, 0)`;
-      virtualCursorEl.style.borderColor = borderColor;
-      virtualCursorEl.style.boxShadow = `0 0 8px ${borderColor}88`;
+      if (mode !== lastVcMode) {
+        lastVcMode = mode;
+        const borderColor = CURSOR_MODE_COLORS[mode] || '#2cf6ff';
+        virtualCursorEl.dataset.mode = mode;
+        virtualCursorEl.style.borderColor = borderColor;
+        virtualCursorEl.style.boxShadow = `0 0 8px ${borderColor}88`;
+      }
+      virtualCursorEl.style.transform = `translate3d(${(vc.x ?? 0).toFixed(1)}px, ${(vc.y ?? 0).toFixed(1)}px, 0)`;
     }
   };
 
@@ -4239,7 +4247,11 @@ async function main(): Promise<void> {
 
       const modalOpen = Boolean(dialogsRef?.isAnyModalOpen?.());
       let hoverWorld: { wx: number; wy?: number; wz: number; active: boolean } | null = null;
-      if (!modalOpen && (input.pointerInside || input.isPointerLocked()) && !input._isHudOrModalAtVirtualCursor?.()) {
+      if (
+        !modalOpen &&
+        (input.pointerInside || input.isPointerLocked()) &&
+        !(input.isPointerOverHud?.() ?? input._isHudOrModalAtVirtualCursor?.())
+      ) {
         const hw = input.screenToWorld(input.pointerClientX, input.pointerClientY);
         if (hw && Number.isFinite(hw.wx) && Number.isFinite(hw.wz)) {
           hoverWorld = { wx: hw.wx, wy: hw.wy, wz: hw.wz, active: true };

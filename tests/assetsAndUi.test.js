@@ -1300,3 +1300,238 @@ test('Bugfix regressions: lighting parses hex ambientEmitters without NaN and mi
   miniProto._drawExpansionFeatures.call(ctxSelf, mockCtx, miniSim, visibleFog, 0, 228, 228, 1.0);
   assert.ok(drawCalls > 0, 'Explored/visible sacred sites, bridges, maglev track & train must render on minimap');
 });
+
+test('Shadow cadence & GL depthMask regressions: outlines restore depthMask, passes enable depthMask before clear, and light matrix stays locked on skipped frames', async () => {
+  const { entityPassMethods } = await import('../src/engine/render/entityPass.js');
+  const { lightingMethods } = await import('../src/engine/render/lighting.js');
+  const { ComicRenderer } = await import('../src/engine/renderer.js');
+
+  const events = [];
+  let depthMaskState = false;
+  let blendEnabled = false;
+  const mockGl = {
+    TEXTURE0: 0x84c0,
+    TEXTURE_2D: 0x0de1,
+    FRAMEBUFFER: 0x8d40,
+    DEPTH_TEST: 0x0b71,
+    CULL_FACE: 0x0b44,
+    BACK: 0x0405,
+    BLEND: 0x0be2,
+    SRC_ALPHA: 0x0302,
+    ONE_MINUS_SRC_ALPHA: 0x0303,
+    ZERO: 0,
+    ONE: 1,
+    TRIANGLES: 4,
+    UNSIGNED_INT: 0x1405,
+    COLOR: 0x1800,
+    DEPTH: 0x1801,
+    DEPTH_BUFFER_BIT: 0x0100,
+    bindFramebuffer() {},
+    viewport() {},
+    enable(cap) {
+      if (cap === this.BLEND) blendEnabled = true;
+    },
+    disable(cap) {
+      if (cap === this.BLEND) blendEnabled = false;
+    },
+    cullFace() {},
+    colorMask() {},
+    blendFunc() {},
+    blendFuncSeparate() {},
+    depthMask(flag) {
+      depthMaskState = flag;
+      events.push(`depthMask:${flag}`);
+    },
+    clear() {
+      events.push(`clear:mask=${depthMaskState}`);
+    },
+    clearBufferfv(buf) {
+      if (buf === this.DEPTH) {
+        events.push(`clearDepthBuf:mask=${depthMaskState}`);
+      }
+    },
+    useProgram() {},
+    activeTexture() {},
+    bindTexture() {},
+    uniform1i() {},
+    uniform1f() {},
+    uniform2f() {},
+    uniform3f() {},
+    uniformMatrix4fv() {},
+    bindVertexArray() {},
+    drawElementsInstanced() {},
+  };
+
+  // 1. _drawUnitZoomOutlines must restore depthMask(true) and disable(BLEND)
+  const outlineCtx = {
+    gl: mockGl,
+    width: 1280,
+    height: 720,
+    canvas: { clientWidth: 1280 },
+    gbuffer: { fbo: {}, rt1: {}, width: 1280, height: 720 },
+    programs: {
+      unitOutline: {
+        _uniforms: {
+          uNormalDepthIdTex: 1,
+          uResolution: 2,
+          uViewProj: 3,
+          uView: 4,
+          uOutlineAlpha: 5,
+          uOutlineRadiusNdc: 6,
+          uOutlineColor: 7,
+          uObjectId: 8,
+          uModel: 9,
+        },
+      },
+    },
+    _modelMat: new Float32Array(16),
+    _worldPartMat: new Float32Array(16),
+    _stats: { drawCalls: 0, triangles: 0 },
+    _shouldSkipPart: () => false,
+    _computePartMatrix: () => {},
+  };
+  entityPassMethods._drawUnitZoomOutlines.call(
+    outlineCtx,
+    [
+      {
+        inCamera: true,
+        isBuilding: false,
+        entity: { team: 0 },
+        factionColors: { primary: [0.9, 0.3, 0.2] },
+        objectId: 0.25,
+        wx: 10,
+        wy: 0,
+        wz: 10,
+        yaw: 0,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+        model: { parts: [{ vao: {}, indexCount: 6 }] },
+      },
+    ],
+    {},
+    { height: 80, viewProj: new Float32Array(16), view: new Float32Array(16) },
+    1.0
+  );
+  assert.equal(depthMaskState, true, '_drawUnitZoomOutlines must restore depthMask(true)');
+  assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');
+
+  // 2. _drawShadowPass & _drawGBufferPass must enable depthMask(true) BEFORE clearing depth
+  depthMaskState = false;
+  events.length = 0;
+  lightingMethods._drawShadowPass.call(
+    {
+      gl: mockGl,
+      shadowFbo: {},
+      programs: { shadowDepth: { _uniforms: { uLightViewProj: 1 } } },
+      _lightViewProj: new Float32Array(16),
+      _propBatches: [],
+      _ambientBatches: {},
+    },
+    [],
+    {},
+    0
+  );
+  assert.ok(events.includes('clear:mask=true'), '_drawShadowPass must enable depthMask(true) before clear');
+
+  depthMaskState = false;
+  events.length = 0;
+  entityPassMethods._drawGBufferPass.call(
+    {
+      gl: mockGl,
+      gbuffer: { fbo: {}, width: 1280, height: 720 },
+      _drawTerrainGBuffer() {},
+      _drawEntitiesGBuffer() {},
+      _drawInstancedGBuffer() {},
+    },
+    [],
+    {},
+    {},
+    0
+  );
+  assert.ok(
+    events.includes('clearDepthBuf:mask=true'),
+    '_drawGBufferPass must enable depthMask(true) before clearing depth'
+  );
+
+  // 3. render() with shadowSkip=2 must keep _lightViewProj locked on skipped frames & refresh immediately on pan/zoom
+  let updateLightCalls = 0;
+  let drawShadowCalls = 0;
+  const simCam = {
+    targetX: 40,
+    targetZ: 40,
+    height: 48,
+    eye: [40, 48, 70],
+    view: new Float32Array(16),
+    viewProj: new Float32Array(16),
+    setAspect() {},
+  };
+  const fakeRenderer = Object.create(ComicRenderer.prototype);
+  Object.assign(fakeRenderer, {
+    _contextLost: false,
+    _shadersReady: true,
+    programs: { composite: {} },
+    _stats: { drawCalls: 0, triangles: 0, fxVertices: 0, signageQuads: 0, crystalInstances: 0, pointLights: 0 },
+    _lastRenderTime: 0,
+    width: 1280,
+    height: 720,
+    mapWorldSize: 192,
+    graphics: { shadows: true, bloom: false, rayTracing: false },
+    perfRelief: { shadowSkip: 2 },
+    _shadowFrameIdx: 0,
+    _shadowDirty: true,
+    _lastShadowTargetX: Number.NaN,
+    _lastShadowTargetZ: Number.NaN,
+    _lastShadowHalfSpan: Number.NaN,
+    _lastShadowSunX: Number.NaN,
+    _lastShadowSunY: Number.NaN,
+    _lastShadowSunZ: Number.NaN,
+    sunDir: new Float32Array([0.5, 0.8, 0.3]),
+    _particles: [],
+    crystalInstCount: 0,
+    _pointLightCount: 0,
+    _updateEnvironmentLighting() {},
+    _updateCursorLight() {},
+    _computeAmbientCullBounds: () => ({ minX: 0, maxX: 80, minZ: 0, maxZ: 80 }),
+    _getShadowHalfSpan: (c) => Math.max(48, Math.min(128, (c?.height ?? 48) * 1.25)),
+    _syncDynamicProps() {},
+    _prepareVisiblePropBatches() {},
+    _syncDynamicTerrain() {},
+    _updateInfluenceAndCraterTex() {},
+    _updateAmbientBatches() {},
+    _updateDebrisBatches() {},
+    _ingestAndStepParticles() {},
+    _updateMapDataTextures() {},
+    _gatherCrystalInstances() {},
+    _gatherPointLights() {},
+    _buildRenderables: () => [],
+    _updateLightMatrix() {
+      updateLightCalls++;
+    },
+    _drawShadowPass() {
+      drawShadowCalls++;
+    },
+    _drawGBufferPass() {},
+    _drawSignagePass() {},
+    _drawCompositePass() {},
+    _drawUnitZoomOutlines() {},
+    _buildFxBatch() {},
+    _drawFxPass() {},
+  });
+
+  // Frame 1: dirty -> updates matrix & renders shadow
+  fakeRenderer.render({}, simCam, null, 0.016, 1);
+  assert.equal(updateLightCalls, 1);
+  assert.equal(drawShadowCalls, 1);
+
+  // Frame 2: stationary camera -> skipped shadow pass does NOT desync _lightViewProj
+  fakeRenderer.render({}, simCam, null, 0.032, 1);
+  assert.equal(updateLightCalls, 1, '_updateLightMatrix must stay locked when shadow pass is skipped');
+  assert.equal(drawShadowCalls, 1);
+
+  // Frame 3: camera pans (even on even shadowSkip frame) -> immediately updates matrix + renders shadow
+  simCam.targetX = 52;
+  fakeRenderer.render({}, simCam, null, 0.048, 1);
+  assert.equal(updateLightCalls, 2, 'Camera pan must immediately refresh _updateLightMatrix + shadow pass');
+  assert.equal(drawShadowCalls, 2);
+});

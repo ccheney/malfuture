@@ -331,6 +331,14 @@ export class InputController {
   _wallDragStartTz: number | undefined;
   _lastWallTileKey: string;
   _lastHoverPickAt = 0;
+  _cachedCanvasRect: { left: number; top: number; width: number; height: number } | null = null;
+  _pointerOverHud = false;
+  _lastLockedHudCheckAt = 0;
+  _lastLockedHudResult = false;
+  _lastCursorMode: CursorMode = 'normal';
+  _lastCursorModeAt = 0;
+  _lastPlacementActive = false;
+  _rawUpdateActive = false;
   _leftDown: boolean;
   _leftStartX: number;
   _leftStartY: number;
@@ -496,14 +504,52 @@ export class InputController {
     this.edgeScrollEnabled = enabled;
   }
 
+  _invalidateCanvasRect(): void {
+    this._cachedCanvasRect = null;
+  }
+
   _getCanvasRect(): { left: number; top: number; width: number; height: number } {
+    const cached = this._cachedCanvasRect;
+    const cw = this.canvas?.clientWidth || 0;
+    const ch = this.canvas?.clientHeight || 0;
+    if (
+      cached &&
+      cached.width > 1 &&
+      (cw <= 0 || Math.abs(cw - cached.width) <= 1) &&
+      (ch <= 0 || Math.abs(ch - cached.height) <= 1)
+    ) {
+      return cached;
+    }
     const rect = typeof this.canvas?.getBoundingClientRect === 'function' ? this.canvas.getBoundingClientRect() : null;
-    return {
+    const resolved = {
       left: rect && Number.isFinite(rect.left) ? rect.left : 0,
       top: rect && Number.isFinite(rect.top) ? rect.top : 0,
-      width: rect && Number.isFinite(rect.width) && rect.width > 0 ? rect.width : this.canvas?.clientWidth || 1,
-      height: rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : this.canvas?.clientHeight || 1,
+      width: rect && Number.isFinite(rect.width) && rect.width > 0 ? rect.width : cw || 1,
+      height: rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : ch || 1,
     };
+    this._cachedCanvasRect = resolved;
+    return resolved;
+  }
+
+  _checkLockedHudThrottled(): boolean {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const rect = this._getCanvasRect();
+    const inHudZone =
+      this.pointerClientY < 64 || this.pointerClientY > rect.height - 220 || this.pointerClientX > rect.width - 280;
+    const interval = inHudZone ? 16 : 45;
+    if (now - this._lastLockedHudCheckAt < interval) {
+      return this._lastLockedHudResult;
+    }
+    this._lastLockedHudCheckAt = now;
+    this._lastLockedHudResult = this._isHudOrModalAtVirtualCursor();
+    return this._lastLockedHudResult;
+  }
+
+  isPointerOverHud(): boolean {
+    if (this.isPointerLocked()) {
+      return this._checkLockedHudThrottled();
+    }
+    return this._pointerOverHud;
   }
 
   _isHudOrModalAtVirtualCursor(): boolean {
@@ -559,18 +605,33 @@ export class InputController {
     return mode;
   }
 
-  _syncVirtualCursorState(): void {
-    const mode = this._getCursorMode();
+  _syncVirtualCursorState(forceMode = true): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const placementActive = Boolean(this.uiState?.placement?.active);
+    let mode = this._lastCursorMode;
+    if (forceMode || placementActive !== this._lastPlacementActive || now - this._lastCursorModeAt >= 40) {
+      mode = this._getCursorMode();
+      this._lastCursorMode = mode;
+      this._lastCursorModeAt = now;
+      this._lastPlacementActive = placementActive;
+    }
     const active = Boolean(this._pointerLocked && this.nativeRtsControls && !this.isModalOpen());
     const rect = this._getCanvasRect();
-    this.virtualCursor = {
-      active,
-      x: rect.left + this.pointerClientX,
-      y: rect.top + this.pointerClientY,
-      mode,
-    };
+    const vx = rect.left + this.pointerClientX;
+    const vy = rect.top + this.pointerClientY;
+    this.virtualCursor.active = active;
+    this.virtualCursor.x = vx;
+    this.virtualCursor.y = vy;
+    this.virtualCursor.mode = mode;
     if (this.uiState) {
-      this.uiState.virtualCursor = { ...this.virtualCursor };
+      if (!this.uiState.virtualCursor) {
+        this.uiState.virtualCursor = { active, x: vx, y: vy, mode };
+      } else {
+        this.uiState.virtualCursor.active = active;
+        this.uiState.virtualCursor.x = vx;
+        this.uiState.virtualCursor.y = vy;
+        this.uiState.virtualCursor.mode = mode;
+      }
     }
     this.onCursorChange?.(this.virtualCursor);
   }
@@ -727,6 +788,8 @@ export class InputController {
     }
     this._leftDown = false;
     this._midDragging = false;
+    this._rawUpdateActive = false;
+    this._pointerOverHud = false;
     if (this.uiState?.marquee) {
       this.uiState.marquee.active = false;
     }
@@ -782,12 +845,15 @@ export class InputController {
             return;
           }
           if (!this.isPointerLocked()) {
+            this._pointerOverHud = Boolean(e.target && e.target !== this.canvas && e.target !== window);
             this._updatePointerPos(e);
           }
           this.pointerInside = true;
         },
         opts
       );
+      window.addEventListener('resize', () => this._invalidateCanvasRect(), opts);
+      window.addEventListener('scroll', () => this._invalidateCanvasRect(), { passive: true, ...(opts || {}) });
       window.addEventListener(
         'pointerleave',
         () => {
@@ -866,6 +932,23 @@ export class InputController {
       opts
     );
 
+    if (typeof window !== 'undefined' && 'onpointerrawupdate' in window) {
+      this.canvas.addEventListener(
+        'pointerrawupdate' as keyof HTMLElementEventMap,
+        ((e: PointerEvent) => {
+          if (!e.isTrusted || this.isModalOpen() || this._midDragging) return;
+          this._rawUpdateActive = true;
+          this._pointerOverHud = false;
+          this._updatePointerPos(e, false);
+          this.pointerInside = true;
+          if (this.isPointerLocked() && this.edgeScrollEnabled) {
+            this._syncVirtualCursorState(false);
+          }
+        }) as EventListener,
+        opts
+      );
+    }
+
     this.canvas.addEventListener(
       'pointermove',
       (e) => {
@@ -888,16 +971,18 @@ export class InputController {
           return;
         }
 
-        this._updatePointerPos(e);
+        const locked = this.isPointerLocked();
+        const skipLockedDelta = Boolean(locked && e.isTrusted && this._rawUpdateActive);
+        if (!locked) {
+          this._pointerOverHud = false;
+        }
+        this._updatePointerPos(e, skipLockedDelta);
         this.pointerInside = true;
-        if (this.isPointerLocked()) {
-          if (
-            !this.edgeScrollEnabled ||
-            (!this._leftDown && !this._wallPainting && this._isHudOrModalAtVirtualCursor())
-          ) {
+        if (locked) {
+          if (!this.edgeScrollEnabled || (!this._leftDown && !this._wallPainting && this._checkLockedHudThrottled())) {
             this.releasePointerLock();
-          } else {
-            this._syncVirtualCursorState();
+          } else if (!skipLockedDelta) {
+            this._syncVirtualCursorState(false);
           }
         }
 
@@ -1078,6 +1163,7 @@ export class InputController {
       document.addEventListener(
         'fullscreenchange',
         () => {
+          this._invalidateCanvasRect();
           if (document.fullscreenElement && this.nativeRtsControls && !this.isModalOpen() && !document.hidden) {
             void this.acquireKeyboardLock();
           } else {
@@ -1091,6 +1177,8 @@ export class InputController {
       document.addEventListener(
         'pointerlockchange',
         () => {
+          this._invalidateCanvasRect();
+          this._rawUpdateActive = false;
           if (document.pointerLockElement === this.canvas) {
             if (!this.nativeRtsControls || !this.edgeScrollEnabled || this.isModalOpen() || document.hidden) {
               this.releasePointerLock();
@@ -1154,12 +1242,14 @@ export class InputController {
   }
 
   _updatePointerPos(
-    e: PointerEvent | MouseEvent | { clientX: number; clientY: number; movementX?: number; movementY?: number }
+    e: PointerEvent | MouseEvent | { clientX: number; clientY: number; movementX?: number; movementY?: number },
+    skipLockedDelta = false
   ): void {
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._getCanvasRect();
     const w = this.canvas.clientWidth || rect.width || 1;
     const h = this.canvas.clientHeight || rect.height || 1;
     if (this.isPointerLocked()) {
+      if (skipLockedDelta) return;
       const dx = e.movementX !== undefined && Number.isFinite(e.movementX) ? e.movementX : 0;
       const dy = e.movementY !== undefined && Number.isFinite(e.movementY) ? e.movementY : 0;
       this.pointerClientX = clamp(this.pointerClientX + dx, 0, Math.max(0, w - 1));
