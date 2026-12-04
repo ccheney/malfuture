@@ -370,7 +370,6 @@ export class DisasterSystem {
     if (raw === 'frequent' || raw === true) return 'frequent';
     if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
     if (typeof raw === 'string' && raw.trim().length > 0) return raw.trim();
-    if (this.sim?.map?.id === 'blackout_megaplex') return 'frequent';
     return null;
   }
 

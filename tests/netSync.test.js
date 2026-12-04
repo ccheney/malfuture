@@ -1034,6 +1034,17 @@ test('Blackout Megaplex wires forceNight, neonRain, and ionStormBias determinist
   // ionStormBias ('frequent') shortens disaster cadence (0.8x) and biases auto disaster selection toward ion_storm
   const normalSim = new Simulation({ mapId: 'rustbasin', seed: 4242, enableAI: false });
   assert.equal(normalSim.disasters.ionStormBias, null);
+  // The bias comes from the map's terrain features only, never from the map id.
+  const flaggedMap = generateMap('rustbasin', 4242, { previewOnly: true });
+  flaggedMap.ionStormBias = 'frequent';
+  assert.equal(new Simulation(flaggedMap, { mapId: 'rustbasin', enableAI: false }).disasters.ionStormBias, 'frequent');
+  const unflaggedBlackout = generateMap('blackout_megaplex', 4242, { previewOnly: true });
+  unflaggedBlackout.ionStormBias = null;
+  unflaggedBlackout.terrainFeatures = { ...unflaggedBlackout.terrainFeatures, ionStormBias: undefined };
+  assert.equal(
+    new Simulation(unflaggedBlackout, { mapId: 'blackout_megaplex', enableAI: false }).disasters.ionStormBias,
+    null
+  );
   assert.ok(
     Math.abs(sim.disasters.nextDisasterTimer - normalSim.disasters.nextDisasterTimer * 0.8) < 1e-6,
     'ionStormBias="frequent" must apply 0.8x cadence multiplier deterministically'
