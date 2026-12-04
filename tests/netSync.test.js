@@ -1113,6 +1113,17 @@ test('A preset never reads procedural.seed: skirmish, generateMap and launchMatc
   assert.equal(sim.map.seed, DEFAULT_PRESET_MAP_SEED);
   assert.equal(generateMap('rustbasin', { seed: 999, previewOnly: true }).seed, DEFAULT_PRESET_MAP_SEED);
 
+  // main.ts resolves seeds itself before building the Simulation, so check it never hands a
+  // procedural seed to resolveMapSeed as the explicit (second) argument for a map that may be a preset.
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const seedCalls = [...mainSrc.matchAll(/resolveMapSeed\(([^;]*?)\)(?=[,;\n])/g)].map((m) => m[1]);
+  assert.ok(seedCalls.length >= 4, 'main.ts seed calls found');
+  for (const args of seedCalls) {
+    if (/^\s*'procedural'/.test(args)) continue;
+    const explicitArg = args.split(',')[1] ?? '';
+    assert.doesNotMatch(explicitArg, /procedural/, `main.ts passes a procedural seed as the explicit seed: ${args}`);
+  }
+
   // Multiplayer path: the lobby config always carries procedural.seed, even with a preset selected.
   const room = {
     localPeerId: 'host-1',
@@ -1144,4 +1155,16 @@ test('A preset never reads procedural.seed: skirmish, generateMap and launchMatc
 
   const procStart = host.launchMatch({ mapId: 'procedural', procedural: { ...procOnly, enabled: true } });
   assert.equal(procStart.mapSeed, 999, 'launchMatch keeps the procedural seed for procedural maps');
+
+  // procedural.enabled with no mapId: the lobby map decides. The map is chosen by mapId, so a preset
+  // lobby map is played as that preset at the preset seed, and a procedural lobby map keeps 999.
+  host.lobbyState.mapId = 'procedural';
+  const lobbyProcStart = host.launchMatch({ procedural: { ...procOnly, enabled: true } });
+  assert.equal(lobbyProcStart.matchConfig.mapId, 'procedural');
+  assert.equal(lobbyProcStart.mapSeed, 999, 'A procedural lobby map keeps its procedural seed');
+
+  host.lobbyState.mapId = 'rustbasin';
+  const lobbyPresetStart = host.launchMatch({ procedural: { ...procOnly, enabled: true } });
+  assert.equal(lobbyPresetStart.matchConfig.mapId, 'rustbasin');
+  assert.equal(lobbyPresetStart.mapSeed, DEFAULT_PRESET_MAP_SEED, 'A preset lobby map plays at the preset seed');
 });
