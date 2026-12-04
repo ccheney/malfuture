@@ -2543,3 +2543,161 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
   assert.equal(dropRes.sites.length, 0, 'Dropped site must be removed from sceneSites');
   assert.equal(synthMap.props.length, 0, 'Dropped site must roll back its props cleanly');
 });
+
+test('Seeded placeNames grammar fills unique canonical names for every worldGraph Place and syncs sceneSites with zero src/ai imports (#53)', async () => {
+  const { assignSeededPlaceNames } = await import('../src/game/map/placeNames.js');
+  const { createWorldGraph, addPlace } = await import('../src/game/map/worldGraph.js');
+  const { composeSceneKits } = await import('../src/game/map/sceneComposer.js');
+
+  // 1. Purity check: nothing under src/game/ imports src/ai
+  const gameDir = path.resolve(process.cwd(), 'src/game');
+  const srcAiDir = path.resolve(process.cwd(), 'src/ai');
+  const walkFiles = (dir) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkFiles(full));
+      else if (entry.isFile() && /\.(?:ts|js)$/.test(entry.name)) out.push(full);
+    }
+    return out;
+  };
+  const importRe = /(?:\bfrom\s*|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g;
+  for (const filePath of walkFiles(gameDir)) {
+    const src = fs.readFileSync(filePath, 'utf8');
+    let m;
+    while ((m = importRe.exec(src)) !== null) {
+      const spec = m[1];
+      const resolved = spec.startsWith('.') ? path.resolve(path.dirname(filePath), spec) : spec;
+      const hitsSrcAi =
+        resolved === srcAiDir || resolved.startsWith(srcAiDir + path.sep) || /(?:^|\/)src\/ai(?:\/|$)/.test(spec);
+      assert.equal(
+        hitsSrcAi,
+        false,
+        `${path.relative(process.cwd(), filePath)} must not import from src/ai (found "${spec}")`
+      );
+    }
+  }
+  const placeNamesSrc = fs.readFileSync(path.resolve(gameDir, 'map/placeNames.ts'), 'utf8');
+  assert.equal(/\b(?:Math\.random|Date\.now|window|document)\b/.test(placeNamesSrc), false);
+
+  // 2. Identical (mapId, seed) produces identical place names across runs (presets + procedural)
+  for (const mapId of ['rustbasin', 'bridgehead', 'caldera', 'maglev_ringline', 'sunken_harbor']) {
+    const mapA = generateMap(mapId, 1337);
+    const mapB = generateMap(mapId, 1337);
+    assert.deepEqual(
+      mapA.worldGraph.places.map((p) => p.name),
+      mapB.worldGraph.places.map((p) => p.name),
+      `${mapId}: place names must be identical across runs for same (mapId, seed)`
+    );
+  }
+  const procA = generateProceduralMap({ players: 4, theme: 'megacity', waterLevel: 'rivers', seed: 4242 });
+  const procB = generateProceduralMap({ players: 4, theme: 'megacity', waterLevel: 'rivers', seed: 4242 });
+  assert.deepEqual(
+    procA.worldGraph.places.map((p) => p.name),
+    procB.worldGraph.places.map((p) => p.name),
+    'procedural: place names must be identical across runs for same seed'
+  );
+
+  // 3. Every preset + procedural map has non-empty unique names for all worldGraph places
+  const allToCheck = [
+    ...MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => generateMap(m.id)),
+    procA,
+    generateProceduralMap({ players: 2, theme: 'wasteland', waterLevel: 'dry', seed: 777 }),
+    generateProceduralMap({ players: 6, theme: 'acid_marsh', waterLevel: 'islands', seed: 888 }),
+  ];
+
+  for (const map of allToCheck) {
+    const places = map.worldGraph.places;
+    assert.ok(places.length > 0, `${map.id}: expected worldGraph places`);
+    const seen = new Set();
+    for (const p of places) {
+      assert.equal(typeof p.name, 'string', `${map.id}: place ${p.id} name must be string`);
+      const trimmed = p.name.trim();
+      assert.ok(trimmed.length > 0, `${map.id}: place ${p.id} (${p.kind}) must have non-empty name`);
+      const key = trimmed.toLowerCase();
+      assert.equal(seen.has(key), false, `${map.id}: duplicate place name "${trimmed}"`);
+      seen.add(key);
+    }
+
+    // Verify urbanDistricts and edgePortals match their canonical Place names
+    for (const d of map.urbanDistricts) {
+      const match = places.find((p) => p.kind === 'district' && Math.hypot(p.tx - d.cx, p.tz - d.cz) <= 3);
+      assert.ok(match && d.label === match.name, `${map.id}: district label "${d.label}" must match Place.name`);
+    }
+    for (const ep of map.edgePortals || []) {
+      const match = places.find((p) => p.kind === 'portal' && Math.hypot(p.tx - ep.tx, p.tz - ep.tz) <= 3);
+      assert.ok(match && ep.label === match.name, `${map.id}: portal label "${ep.label}" must match Place.name`);
+    }
+  }
+
+  // 4. Sync with sceneSites when sceneSites exist (both road-linked and off-grid sites)
+  const sceneMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const sampleKits = [
+    {
+      id: 'place_name_road_kit',
+      name: 'Placeholder Road Site',
+      zones: ['industrial_fringe', 'scrap_wastes', 'open_flats'],
+      tier: 'minor',
+      site: { want: [['flat', 2]], veto: ['spawnZone', 'resourceKeepout'], spacing: 18, footprint: [3, 3] },
+      access: 'arterial',
+      nucleus: { propType: 'supplyHelipad', dx: 0, dz: 0, surface: 'land', blocksPath: false },
+      satellites: [],
+      ground: { padRadius: 0, padBiome: 'none' },
+      needs: [],
+      lights: [],
+      emitters: [],
+      signs: [],
+      states: ['intact'],
+      blocking: 'none',
+      maxCount: 2,
+    },
+    {
+      id: 'place_name_none_kit',
+      name: 'Placeholder Unlinked Site',
+      zones: ['open_flats', 'scrap_wastes'],
+      tier: 'minor',
+      site: { want: [['flat', 2]], veto: ['spawnZone', 'resourceKeepout'], spacing: 18, footprint: [3, 3] },
+      access: 'none',
+      nucleus: { propType: 'supplyHelipad', dx: 0, dz: 0, surface: 'land', blocksPath: false },
+      satellites: [],
+      ground: { padRadius: 0, padBiome: 'none' },
+      needs: [],
+      lights: [],
+      emitters: [],
+      signs: [],
+      states: ['intact'],
+      blocking: 'none',
+      maxCount: 2,
+    },
+  ];
+  composeSceneKits(sceneMap, sampleKits);
+  assert.ok(sceneMap.sceneSites.length >= 2, 'Expected composed sceneSites');
+  assignSeededPlaceNames(sceneMap, 1337);
+  const placeById = new Map(sceneMap.worldGraph.places.map((p) => [p.id, p]));
+  const siteNamesSeen = new Set();
+  for (const site of sceneMap.sceneSites) {
+    assert.ok(site.name && site.name.trim().length > 0, 'Every sceneSite must have non-empty name');
+    assert.equal(siteNamesSeen.has(site.name.toLowerCase()), false, `Duplicate sceneSite name: ${site.name}`);
+    siteNamesSeen.add(site.name.toLowerCase());
+    if (site.placeId !== null) {
+      const pl = placeById.get(site.placeId);
+      assert.ok(pl, 'Linked sceneSite placeId must exist in worldGraph');
+      assert.equal(site.name, pl.name, 'sceneSite name must stay synced with its canonical Place.name');
+    }
+  }
+
+  // 5. Collision disambiguator stress test across all 6 PlaceKinds
+  const stressWg = createWorldGraph();
+  const kinds = ['base', 'district', 'scene', 'resource', 'junction', 'portal'];
+  for (let i = 0; i < 600; i++) {
+    addPlace(stressWg, kinds[i % kinds.length], 10 + (i % 160), 10 + Math.floor(i / 4), '');
+  }
+  assignSeededPlaceNames({ id: 'stress', seed: 999, size: 192, worldGraph: stressWg }, 999);
+  const stressSeen = new Set();
+  for (const p of stressWg.places) {
+    assert.ok(p.name.trim().length > 0, `Stress place ${p.id} must have non-empty name`);
+    const key = p.name.toLowerCase();
+    assert.equal(stressSeen.has(key), false, `Stress collision detected for "${p.name}"`);
+    stressSeen.add(key);
+  }
+});

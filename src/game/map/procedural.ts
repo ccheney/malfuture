@@ -60,6 +60,7 @@ import { assignLandUseZones } from './landUse.js';
 import { composeSceneKits } from './sceneComposer.js';
 import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
 import { populateRichProps } from './urbanProps.js';
+import { assignSeededPlaceNames } from './placeNames.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
   const genStartMs = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -965,6 +966,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         densityMult,
         allowSparseDry: waterLevel === 'dry',
       });
+  // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
+  assignSeededPlaceNames(map, seed);
+
   const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);
   map.generationMetrics = {
     generationMs: Math.round(generationMs * 1000) / 1000,

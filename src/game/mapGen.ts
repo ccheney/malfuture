@@ -84,6 +84,7 @@ import {
 import { spreadSalvageNodes, seedCluster, populateScrapFields } from './map/resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './map/expansionFeatures.js';
 import { populateRichProps } from './map/urbanProps.js';
+import { assignSeededPlaceNames } from './map/placeNames.js';
 import { runLegacyMapRecipe } from './map/legacyMaps.js';
 import { generateProceduralMap } from './map/procedural.js';
 
@@ -128,6 +129,7 @@ export {
   queryWhereRoadGoes,
   countPavedConnectedBases,
   areBasesConnectedByPavedLinks,
+  assignSeededPlaceNames,
 };
 
 export function generateMap(
@@ -482,6 +484,9 @@ export function generateMap(
   }
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
+  // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
+  assignSeededPlaceNames(map, seed);
+
   const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);
   map.generationMetrics = {
     generationMs: Math.round(generationMs * 1000) / 1000,
