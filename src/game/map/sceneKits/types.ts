@@ -112,6 +112,13 @@ export interface SceneSiteSpec {
   footprint: [number, number];
 }
 
+export interface CoverFieldSpec {
+  /** World-unit radius of the infantry cover perimeter around site center. */
+  radius: number;
+  /** Incoming damage multiplier for infantry inside cover (e.g. 0.78 => -22% damage). */
+  damageMult: number;
+}
+
 export interface SceneKit {
   id: string;
   name?: string;
@@ -132,6 +139,8 @@ export interface SceneKit {
   states: SceneState[];
   blocking: SceneBlocking;
   rule?: KitRule;
+  /** Optional infantry cover field spec (#112); strictly forbidden on rule/hazard kits. */
+  coverField?: CoverFieldSpec;
   /** Optional map infrastructure anchor binding for tunnels, edge portals, severed links, or highway junctions. */
   anchorBind?: 'tunnel' | 'edgePortal' | 'severedLink' | 'highwayJunction';
   /** Maximum placements of this kit per map (defaults by tier if omitted). */

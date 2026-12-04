@@ -33,7 +33,7 @@ const CONCRETE_PAD_LAND_PROPS = new Set<string>([
   'monorailStation',
   'monorailGantry',
 ]);
-import type { KitRule, LinkClass, MapFields, Place, SceneSite, SceneState, ZoneId } from '../types.js';
+import type { CoverField, KitRule, LinkClass, MapFields, Place, SceneSite, SceneState, ZoneId } from '../types.js';
 import {
   BIOME,
   COLORED_URBAN_TYPES,
@@ -130,6 +130,7 @@ interface SiteUndoRecord {
   addedBlockedTiles: number[];
   hadBlockingProp: boolean;
   protectedStartVista?: boolean;
+  coverGroupId?: number;
   onRollback?: () => void;
 }
 
@@ -1074,6 +1075,7 @@ export function composeSceneKits(
   options: SceneComposerOptions = {}
 ): SceneComposerResult {
   if (!Array.isArray(map.sceneSites)) map.sceneSites = [];
+  if (!Array.isArray(map.coverFields)) map.coverFields = [];
   if (!Array.isArray(map.ambientEmitters)) map.ambientEmitters = [];
   if (!Array.isArray(map.catenaryLinks)) map.catenaryLinks = [];
   if (!Array.isArray(map.vignettes)) map.vignettes = [];
@@ -1187,6 +1189,7 @@ export function composeSceneKits(
   const acceptedRecords: SiteUndoRecord[] = [];
   const acceptedSites: SceneSite[] = [...map.sceneSites];
   let scenicSitesCount = acceptedSites.filter((s) => !s.rule || s.access !== 'none').length;
+  let nextCoverGroupId = 1;
   const hostedRuleAnchors = new Set<string>();
   const feedsByPlaceId = new Map<number, Set<LinkClass>>();
   const slotCounters = new Map<string, number>();
@@ -1412,8 +1415,17 @@ export function composeSceneKits(
     halfH: number,
     placedForKit: SceneSite[],
     sectorCounts: Int32Array,
-    opts: { requireIntact?: boolean; protectedStartVista?: boolean; minKeepoutRadius?: number } = {}
+    opts: {
+      requireIntact?: boolean;
+      protectedStartVista?: boolean;
+      minKeepoutRadius?: number;
+      coverGroupId?: number;
+    } = {}
   ): SceneSite | null => {
+    const canHostCover = Boolean(kit.coverField && !kit.rule && !kit.anchorBind);
+    if (canHostCover && minDistToSpawns(cand.tx, cand.tz, map.spawns) < 18) {
+      return null;
+    }
     const [fpW, fpH] = kit.site.footprint;
     const terrainUndo: TerrainUndoEntry[] = [];
     const terrainSeen = new Set<number>();
@@ -1810,6 +1822,9 @@ export function composeSceneKits(
             }
           : {}),
         ...(kit.rule ? { rule: kit.rule } : {}),
+        ...(canHostCover && kit.coverField
+          ? { coverRadius: kit.coverField.radius, coverDamageMult: kit.coverField.damageMult }
+          : {}),
         ...(kit.sound || kit.soundId ? { sound: kit.sound ?? kit.soundId } : {}),
       },
       terrain: terrainUndo,
@@ -1822,6 +1837,7 @@ export function composeSceneKits(
       addedBlockedTiles,
       hadBlockingProp: addedBlockedTiles.length > 0,
       ...(opts.protectedStartVista ? { protectedStartVista: true } : {}),
+      ...(opts.coverGroupId !== undefined ? { coverGroupId: opts.coverGroupId } : {}),
     };
 
     if (failed) {
@@ -2968,8 +2984,39 @@ export function composeSceneKits(
       continue;
     }
 
+    const isCoverKit = Boolean(kit.coverField && !kit.rule && !kit.anchorBind);
+    const minKitSpawnDist = isCoverKit ? Math.max(baseKeepoutRadius, 18) : baseKeepoutRadius;
+    const isClearOfAcceptedSites = (tx: number, tz: number, checkCoverSep = false): boolean => {
+      for (let ai = 0; ai < acceptedSites.length; ai++) {
+        const other = acceptedSites[ai];
+        const minSep = Math.max(6, halfW + Math.ceil((other.footprint[0] || 2) * 0.5) + 2);
+        const dx = tx - other.tx;
+        const dz = tz - other.tz;
+        if (dx * dx + dz * dz < minSep * minSep) return false;
+        if (checkCoverSep && (other.rule || other.hazardKind) && dx * dx + dz * dz < 64) {
+          return false;
+        }
+      }
+      if (checkCoverSep && Array.isArray(map.salvageNodes)) {
+        for (let ni = 0; ni < map.salvageNodes.length; ni++) {
+          const sn = map.salvageNodes[ni];
+          if ((sn.tx - tx) * (sn.tx - tx) + (sn.tz - tz) * (sn.tz - tz) < 49) return false;
+        }
+      }
+      return true;
+    };
+
     // Collect candidates in tile-index order
-    const candidates: Array<{ tx: number; tz: number; idx: number; score: number; ownerSpawn: number }> = [];
+    const candidates: Array<{
+      tx: number;
+      tz: number;
+      idx: number;
+      score: number;
+      ownerSpawn: number;
+      nearestSpawnDist: number;
+      contestedSpread: number;
+      allSpread: number;
+    }> = [];
     for (let tz = 5; tz < size - 5; tz += stride) {
       for (let tx = 5; tx < size - 5; tx += stride) {
         const idx = tz * size + tx;
@@ -2978,7 +3025,8 @@ export function composeSceneKits(
         const zone = getZoneAt(zones, tx, tz);
         if (!zone) continue;
         if (zoneSet.size > 0 && !zoneSet.has(zone)) continue;
-        if (minDistToSpawns(tx, tz, map.spawns) < baseKeepoutRadius) continue;
+        if (minDistToSpawns(tx, tz, map.spawns) < minKitSpawnDist) continue;
+        if (isCoverKit && !isClearOfAcceptedSites(tx, tz, true)) continue;
 
         // Blocking contract & explicit veto checks
         if (kit.blocking === 'offLane') {
@@ -2988,7 +3036,7 @@ export function composeSceneKits(
         let vetoed = false;
         for (let vi = 0; vi < kit.site.veto.length; vi++) {
           if (
-            evaluateFieldCondition(kit.site.veto[vi], tx, tz, idx, map, fields, resourceKeepout, baseKeepoutRadius) > 0
+            evaluateFieldCondition(kit.site.veto[vi], tx, tz, idx, map, fields, resourceKeepout, minKitSpawnDist) > 0
           ) {
             vetoed = true;
             break;
@@ -2996,72 +3044,239 @@ export function composeSceneKits(
         }
         if (vetoed) continue;
 
-        if (!isKitFootprintValid(kit, tx, tz, halfW, halfH)) continue;
+        if (!isKitFootprintValid(kit, tx, tz, halfW, halfH, false, minKitSpawnDist)) continue;
 
         let score = 1.0;
         for (let wi = 0; wi < kit.site.want.length; wi++) {
           const [fId, weight] = kit.site.want[wi];
-          score += weight * evaluateFieldCondition(fId, tx, tz, idx, map, fields, resourceKeepout, baseKeepoutRadius);
+          score += weight * evaluateFieldCondition(fId, tx, tz, idx, map, fields, resourceKeepout, minKitSpawnDist);
         }
         score += hash2D(tx, tz, (map.seed ^ (ki * 2654435761)) >>> 0) * 0.01;
         const { spawnIdx } = getNearestSpawnSector(fields, idx);
-        candidates.push({ tx, tz, idx, score, ownerSpawn: spawnIdx });
+        let d0 = Infinity;
+        let d1 = Infinity;
+        let dMax = 0;
+        let dSum = 0;
+        let euclidOwner = spawnIdx;
+        for (let si = 0; si < map.spawns.length; si++) {
+          const d = Math.hypot(tx - map.spawns[si].tx, tz - map.spawns[si].tz);
+          dSum += d;
+          if (d > dMax) dMax = d;
+          if (d < d0) {
+            d1 = d0;
+            d0 = d;
+            euclidOwner = si;
+          } else if (d < d1) {
+            d1 = d;
+          }
+        }
+        const dMean = map.spawns.length > 0 ? dSum / map.spawns.length : 1;
+        const contestedSpread =
+          map.spawns.length >= 2 && Number.isFinite(d1) ? (d1 - d0) / Math.max(1, (d0 + d1) * 0.5) : 0;
+        const allSpread = map.spawns.length >= 2 ? (dMax - d0) / Math.max(1, dMean) : 0;
+        candidates.push({
+          tx,
+          tz,
+          idx,
+          score,
+          ownerSpawn: isCoverKit ? euclidOwner : spawnIdx,
+          nearestSpawnDist: Number.isFinite(d0) ? d0 : 0,
+          contestedSpread,
+          allSpread,
+        });
       }
     }
 
     // Sort candidates strictly by tile index before scoring, then rank deterministically
     candidates.sort((a, b) => a.idx - b.idx);
-    candidates.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    if (isCoverKit && map.spawns.length >= 2 && targetCount < map.spawns.length) {
+      candidates.sort(
+        (a, b) =>
+          (a.contestedSpread <= 0.15 ? 0 : 1) - (b.contestedSpread <= 0.15 ? 0 : 1) ||
+          a.allSpread + a.contestedSpread - (b.allSpread + b.contestedSpread) ||
+          b.score - a.score ||
+          a.idx - b.idx
+      );
+    } else {
+      candidates.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    }
 
     const sectorCounts = new Int32Array(Math.max(1, map.spawns.length));
     const placedForKit: SceneSite[] = [];
-
-    for (let slot = 0; slot < targetCount && scenicSitesCount < scenicLoopMax; slot++) {
-      let minSectorCount = Infinity;
-      for (let s = 0; s < sectorCounts.length; s++) {
-        if (sectorCounts[s] < minSectorCount) minSectorCount = sectorCounts[s];
+    const canFitCandidate = (cand: (typeof candidates)[number]): boolean => {
+      for (let pi = 0; pi < placedForKit.length; pi++) {
+        const dx = cand.tx - placedForKit[pi].tx;
+        const dz = cand.tz - placedForKit[pi].tz;
+        if (dx * dx + dz * dz < kit.site.spacing * kit.site.spacing) return false;
       }
+      return isClearOfAcceptedSites(cand.tx, cand.tz, isCoverKit);
+    };
 
-      const orderedCands: typeof candidates = [];
-      for (let pass = 0; pass < 2; pass++) {
-        for (let ci = 0; ci < candidates.length; ci++) {
-          const c = candidates[ci];
-          const isUnderserved = sectorCounts[c.ownerSpawn] === minSectorCount;
-          if ((pass === 0 && isUnderserved) || (pass === 1 && !isUnderserved)) {
-            orderedCands.push(c);
-          }
+    if (isCoverKit && map.spawns.length >= 2 && targetCount >= map.spawns.length) {
+      const spawnCount = map.spawns.length;
+      const maxRounds = Math.floor(targetCount / spawnCount);
+      const bySpawn: Array<typeof candidates> = Array.from({ length: spawnCount }, () => []);
+      for (let ci = 0; ci < candidates.length; ci++) {
+        const c = candidates[ci];
+        if (c.ownerSpawn >= 0 && c.ownerSpawn < spawnCount) {
+          bySpawn[c.ownerSpawn].push(c);
         }
       }
 
-      let attempts = 0;
-      for (let ci = 0; ci < orderedCands.length && attempts < MAX_SITE_RETRIES_PER_SLOT; ci++) {
-        const cand = orderedCands[ci];
+      let placedSymmetric = false;
+      for (let round = 0; round < maxRounds && scenicSitesCount + spawnCount <= scenicLoopMax; round++) {
+        const anchors = bySpawn[0].filter(canFitCandidate).slice(0, 18);
+        if (anchors.length === 0) break;
 
-        let tooClose = false;
-        for (let pi = 0; pi < placedForKit.length; pi++) {
-          const dx = cand.tx - placedForKit[pi].tx;
-          const dz = cand.tz - placedForKit[pi].tz;
-          if (dx * dx + dz * dz < kit.site.spacing * kit.site.spacing) {
-            tooClose = true;
+        let roundCommitted = false;
+        const candidateTuples: Array<{ tuple: Array<(typeof candidates)[number]>; spread: number }> = [];
+        for (let ai = 0; ai < anchors.length; ai++) {
+          const anchor = anchors[ai];
+          const tuple: Array<(typeof candidates)[number]> = [anchor];
+          let validTuple = true;
+          let minD = anchor.nearestSpawnDist;
+          let maxD = anchor.nearestSpawnDist;
+          let sumD = anchor.nearestSpawnDist;
+          let mirrorPenalty = 0;
+
+          for (let s = 1; s < spawnCount; s++) {
+            const pool = bySpawn[s];
+            let bestPeer: (typeof candidates)[number] | null = null;
+            let bestCost = Infinity;
+            for (let pi = 0; pi < pool.length; pi++) {
+              const p = pool[pi];
+              if (!canFitCandidate(p)) continue;
+              let peerOverlap = false;
+              for (let ti = 0; ti < tuple.length; ti++) {
+                const dx = p.tx - tuple[ti].tx;
+                const dz = p.tz - tuple[ti].tz;
+                if (dx * dx + dz * dz < kit.site.spacing * kit.site.spacing) {
+                  peerOverlap = true;
+                  break;
+                }
+              }
+              if (peerOverlap) continue;
+              const distDiff = Math.abs(p.nearestSpawnDist - anchor.nearestSpawnDist);
+              const mErr = spawnCount === 2 ? Math.hypot(anchor.tx + p.tx - size, anchor.tz + p.tz - size) * 0.25 : 0;
+              const cost = distDiff + mErr - p.score * 0.05;
+              if (cost < bestCost) {
+                bestCost = cost;
+                bestPeer = p;
+              }
+            }
+            if (!bestPeer) {
+              validTuple = false;
+              break;
+            }
+            tuple.push(bestPeer);
+            if (bestPeer.nearestSpawnDist < minD) minD = bestPeer.nearestSpawnDist;
+            if (bestPeer.nearestSpawnDist > maxD) maxD = bestPeer.nearestSpawnDist;
+            sumD += bestPeer.nearestSpawnDist;
+            if (spawnCount === 2) {
+              mirrorPenalty = Math.hypot(anchor.tx + bestPeer.tx - size, anchor.tz + bestPeer.tz - size) * 0.01;
+            }
+          }
+          if (!validTuple) continue;
+          const spread = (maxD - minD) / Math.max(1, sumD / spawnCount) + mirrorPenalty;
+          candidateTuples.push({ tuple, spread });
+        }
+
+        candidateTuples.sort((a, b) => a.spread - b.spread);
+        for (let ti = 0; ti < candidateTuples.length && ti < 8; ti++) {
+          const { tuple } = candidateTuples[ti];
+          const prevRecLen = acceptedRecords.length;
+          const prevSiteLen = acceptedSites.length;
+          const prevPlacedLen = placedForKit.length;
+          const prevScenic = scenicSitesCount;
+          const prevSpurs = spursAdded;
+          const prevUtil = utilityLinksAdded;
+          const prevSectors = sectorCounts.slice();
+          const groupId = nextCoverGroupId++;
+          let allOk = true;
+          for (let s = 0; s < tuple.length; s++) {
+            const placed = tryComposeScenicCandidate(kit, tuple[s], halfW, halfH, placedForKit, sectorCounts, {
+              minKeepoutRadius: minKitSpawnDist,
+              coverGroupId: groupId,
+            });
+            if (!placed) {
+              allOk = false;
+              break;
+            }
+          }
+          if (allOk) {
+            roundCommitted = true;
+            placedSymmetric = true;
+            break;
+          }
+          for (let ri = acceptedRecords.length - 1; ri >= prevRecLen; ri--) {
+            rollbackSite(acceptedRecords[ri], map, occupied, blockedPropsGrid);
+          }
+          acceptedRecords.length = prevRecLen;
+          acceptedSites.length = prevSiteLen;
+          placedForKit.length = prevPlacedLen;
+          scenicSitesCount = prevScenic;
+          spursAdded = prevSpurs;
+          utilityLinksAdded = prevUtil;
+          sectorCounts.set(prevSectors);
+        }
+        if (!roundCommitted) break;
+      }
+
+      if (!placedSymmetric && scenicSitesCount < scenicLoopMax) {
+        const contestedFallback = [...candidates].sort(
+          (a, b) =>
+            (a.contestedSpread <= 0.15 ? 0 : 1) - (b.contestedSpread <= 0.15 ? 0 : 1) ||
+            a.allSpread + a.contestedSpread - (b.allSpread + b.contestedSpread) ||
+            b.score - a.score ||
+            a.idx - b.idx
+        );
+        for (let ci = 0; ci < contestedFallback.length && ci < MAX_SITE_RETRIES_PER_SLOT; ci++) {
+          const cand = contestedFallback[ci];
+          if (!canFitCandidate(cand)) continue;
+          if (
+            tryComposeScenicCandidate(kit, cand, halfW, halfH, placedForKit, sectorCounts, {
+              minKeepoutRadius: minKitSpawnDist,
+            })
+          ) {
             break;
           }
         }
-        if (tooClose) continue;
-        for (let ai = 0; ai < acceptedSites.length; ai++) {
-          const other = acceptedSites[ai];
-          const minSep = Math.max(6, halfW + Math.ceil((other.footprint[0] || 2) * 0.5) + 2);
-          const dx = cand.tx - other.tx;
-          const dz = cand.tz - other.tz;
-          if (dx * dx + dz * dz < minSep * minSep) {
-            tooClose = true;
-            break;
+      }
+    } else {
+      for (let slot = 0; slot < targetCount && scenicSitesCount < scenicLoopMax; slot++) {
+        let minSectorCount = Infinity;
+        for (let s = 0; s < sectorCounts.length; s++) {
+          if (sectorCounts[s] < minSectorCount) minSectorCount = sectorCounts[s];
+        }
+
+        const orderedCands: typeof candidates = [];
+        if (isCoverKit && map.spawns.length >= 2) {
+          orderedCands.push(...candidates);
+        } else {
+          for (let pass = 0; pass < 2; pass++) {
+            for (let ci = 0; ci < candidates.length; ci++) {
+              const c = candidates[ci];
+              const isUnderserved = sectorCounts[c.ownerSpawn] === minSectorCount;
+              if ((pass === 0 && isUnderserved) || (pass === 1 && !isUnderserved)) {
+                orderedCands.push(c);
+              }
+            }
           }
         }
-        if (tooClose) continue;
 
-        attempts++;
-        if (tryComposeScenicCandidate(kit, cand, halfW, halfH, placedForKit, sectorCounts)) {
-          break;
+        let attempts = 0;
+        for (let ci = 0; ci < orderedCands.length && attempts < MAX_SITE_RETRIES_PER_SLOT; ci++) {
+          const cand = orderedCands[ci];
+          if (!canFitCandidate(cand)) continue;
+
+          attempts++;
+          if (
+            tryComposeScenicCandidate(kit, cand, halfW, halfH, placedForKit, sectorCounts, {
+              minKeepoutRadius: minKitSpawnDist,
+            })
+          ) {
+            break;
+          }
         }
       }
     }
@@ -3103,7 +3318,13 @@ export function composeSceneKits(
 
     const scenicVistaKits = orderedKits
       .filter(
-        (k) => !k.rule && !k.anchorBind && (k.maxCount ?? 1) > 0 && k.lights.length > 0 && k.states.includes('intact')
+        (k) =>
+          !k.rule &&
+          !k.anchorBind &&
+          !k.coverField &&
+          (k.maxCount ?? 1) > 0 &&
+          k.lights.length > 0 &&
+          k.states.includes('intact')
       )
       .sort(
         (a, b) =>
@@ -3509,18 +3730,46 @@ export function composeSceneKits(
       }
       if (dropIdx < 0) break;
 
-      const [dropped] = acceptedRecords.splice(dropIdx, 1);
-      rollbackSite(dropped, map, occupied, blockedPropsGrid);
-      const sitePos = acceptedSites.indexOf(dropped.site);
-      if (sitePos >= 0) acceptedSites.splice(sitePos, 1);
-      if (
-        dropped.site.spurLinkId !== null &&
-        (dropped.site.access === 'highway' || dropped.site.access === 'arterial')
-      ) {
-        spursAdded = Math.max(0, spursAdded - 1);
+      const dropGroupId = acceptedRecords[dropIdx].coverGroupId;
+      const dropIndices =
+        dropGroupId !== undefined
+          ? acceptedRecords
+              .map((rec, idx) => (rec.coverGroupId === dropGroupId ? idx : -1))
+              .filter((idx) => idx >= 0)
+              .sort((a, b) => b - a)
+          : [dropIdx];
+
+      for (const di of dropIndices) {
+        const [dropped] = acceptedRecords.splice(di, 1);
+        const propIdSet = new Set<number>(dropped.site.propIds);
+        if (propIdSet.size > 0) {
+          map.props = map.props.filter((p) => p.id === undefined || !propIdSet.has(p.id));
+        }
+        for (let t = dropped.terrain.length - 1; t >= 0; t--) {
+          const te = dropped.terrain[t];
+          map.biomes[te.idx] = te.biome;
+          map.heights[te.idx] = te.height;
+          map.walkGrid[te.idx] = te.walk;
+          map.buildGrid[te.idx] = te.build;
+        }
+        for (let oi = 0; oi < dropped.addedOccupied.length; oi++) {
+          occupied.delete(dropped.addedOccupied[oi]);
+        }
+        for (let bi = 0; bi < dropped.addedBlockedTiles.length; bi++) {
+          blockedPropsGrid[dropped.addedBlockedTiles[bi]] = 0;
+        }
+        if (dropped.onRollback) dropped.onRollback();
+        const sitePos = acceptedSites.indexOf(dropped.site);
+        if (sitePos >= 0) acceptedSites.splice(sitePos, 1);
+        if (
+          dropped.site.spurLinkId !== null &&
+          (dropped.site.access === 'highway' || dropped.site.access === 'arterial')
+        ) {
+          spursAdded = Math.max(0, spursAdded - 1);
+        }
+        utilityLinksAdded = Math.max(0, utilityLinksAdded - dropped.site.utilityLinkIds.length);
+        droppedForValidation++;
       }
-      utilityLinksAdded = Math.max(0, utilityLinksAdded - dropped.site.utilityLinkIds.length);
-      droppedForValidation++;
     }
   }
 
@@ -3840,6 +4089,25 @@ export function composeSceneKits(
   }
 
   map.sceneSites = acceptedSites;
+  const coverFields: CoverField[] = [];
+  for (let i = 0; i < acceptedSites.length; i++) {
+    const s = acceptedSites[i];
+    if (!s || s.rule || s.hazardKind || s.kitId.startsWith('rule_') || s.kitId.startsWith('hazard_')) continue;
+    if (!s.coverRadius || s.coverRadius <= 0) continue;
+    if (minDistToSpawns(s.tx, s.tz, map.spawns) < 18) continue;
+    coverFields.push({
+      id: `cover_${s.id}`,
+      siteId: s.id,
+      kitId: s.kitId,
+      tx: s.tx,
+      tz: s.tz,
+      x: s.x,
+      z: s.z,
+      radius: s.coverRadius,
+      damageMult: s.coverDamageMult ?? 0.78,
+    });
+  }
+  map.coverFields = coverFields;
   if (!Array.isArray(map.vignettes)) map.vignettes = [];
   for (let i = 0; i < acceptedSites.length; i++) {
     const s = acceptedSites[i];

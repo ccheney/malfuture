@@ -498,7 +498,9 @@ export function generateMap(
   map.zones = assignLandUseZones(map, map.fields);
   if (previewOnly) {
     map.sceneSites = [];
+    map.coverFields = [];
   } else {
+    map.coverFields = [];
     composeSceneKits(map, selectThemeSceneKits(DEFAULT_SCENE_KITS, mapTheme));
   }
 

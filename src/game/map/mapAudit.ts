@@ -234,6 +234,10 @@ export interface MapAuditReport {
   hasSettlementLoop: boolean;
   threePlusSettlementsNoLoop: boolean;
   signTruth: SignTruthReport;
+  coverFieldsCount: number;
+  coverFieldsWithin18TilesCount: number;
+  coverFieldsRuleOverlapCount: number;
+  coverFieldsMinSpawnDistance: number;
   generationMetrics: MapGenerationMetrics;
 }
 
@@ -2149,6 +2153,36 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
 
   const signTruth = auditSignTruth(mapData);
 
+  const coverFields = mapData.coverFields || [];
+  const siteById = new Map(sceneSites.map((s) => [s.id, s]));
+  let coverFieldsWithin18TilesCount = 0;
+  let coverFieldsRuleOverlapCount = 0;
+  let coverFieldsMinSpawnDistance = coverFields.length > 0 ? Infinity : 0;
+  for (let i = 0; i < coverFields.length; i++) {
+    const cf = coverFields[i];
+    if (!cf) continue;
+    let minSp = Infinity;
+    for (let si = 0; si < spawns.length; si++) {
+      const d = Math.hypot(cf.tx - spawns[si].tx, cf.tz - spawns[si].tz);
+      if (d < minSp) minSp = d;
+    }
+    if (minSp < coverFieldsMinSpawnDistance) coverFieldsMinSpawnDistance = Math.round(minSp * 100) / 100;
+    if (minSp < 18) coverFieldsWithin18TilesCount++;
+
+    const hostSite = siteById.get(cf.siteId);
+    const hasRuleOrHazardSite = Boolean(
+      hostSite &&
+      (hostSite.rule ||
+        hostSite.hazardKind ||
+        hostSite.kitId.startsWith('rule_') ||
+        hostSite.kitId.startsWith('hazard_'))
+    );
+    const overlapsRuleAnchor = anchorFairness.anchors.some((a) => Math.hypot(a.tx - cf.tx, a.tz - cf.tz) < 5.0);
+    if (hasRuleOrHazardSite || overlapsRuleAnchor) {
+      coverFieldsRuleOverlapCount++;
+    }
+  }
+
   return {
     mapId: mapData.id,
     seed: mapData.seed,
@@ -2209,6 +2243,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     hasSettlementLoop,
     threePlusSettlementsNoLoop: settlementCount >= 3 && !hasSettlementLoop,
     signTruth,
+    coverFieldsCount: coverFields.length,
+    coverFieldsWithin18TilesCount,
+    coverFieldsRuleOverlapCount,
+    coverFieldsMinSpawnDistance,
     generationMetrics,
   };
 }

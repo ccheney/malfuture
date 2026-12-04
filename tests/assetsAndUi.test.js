@@ -4318,3 +4318,131 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
     globalThis.document = prevDoc;
   }
 });
+
+// Living Maps #112: FoW-gated Ground Decal Tell & Map/Entity Inspector Cover Status
+test('Living Maps (#112): ground cover perimeter decal tell & inspector badges respect FoW and sceneRules toggle', async () => {
+  const {
+    createGroundLayersState,
+    bakeGroundDecalMap,
+    syncGroundDecalFogAndRules,
+    getGroundLayerGpuMemoryBytes,
+    GROUND_LAYER_COMBINED_BUDGET_BYTES,
+    DECAL_ID,
+    DECAL_HUE_ID,
+  } = await import('../src/engine/render/groundLayers.js');
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  const cf = sim.map.coverFields?.[0];
+  assert.ok(cf && cf.siteId, 'Expected cover field with host siteId on rustbasin');
+
+  // 1. Ground decal layer stays within <2MB GPU budget and gates cover outline strictly by explored FoW & sceneRules
+  const glState = createGroundLayersState();
+  bakeGroundDecalMap(glState, sim.map);
+  assert.ok(
+    getGroundLayerGpuMemoryBytes(glState) < GROUND_LAYER_COMBINED_BUDGET_BYTES,
+    'Ground layer GPU budget must remain < 2 MB'
+  );
+
+  // Preserve road paint decals (10..15)
+  const hasRoadDecal = () => {
+    for (let i = 0; i < glState.decalPixels.length; i += 4) {
+      const id = glState.decalPixels[i] & 0x0f;
+      if (id >= 10 && id <= 15) return true;
+    }
+    return false;
+  };
+  assert.equal(hasRoadDecal(), true, 'Expected road paint decals 10..15 after bake');
+
+  const countCoverOutlineTexels = () => {
+    let n = 0;
+    for (let i = 0; i < glState.decalPixels.length; i += 4) {
+      const r = glState.decalPixels[i];
+      const id = r & 0x0f;
+      const hue = (r >> 4) & 0x07;
+      if (id === DECAL_ID.NONE && hue === DECAL_HUE_ID.CYAN) n++;
+    }
+    return n;
+  };
+
+  // Unexplored fog -> zero cover outline texels
+  sim._updateFog();
+  const fog0 = sim.getTeamFog(0);
+  fog0.grid.fill(0);
+  syncGroundDecalFogAndRules(glState, sim, false);
+  assert.equal(countCoverOutlineTexels(), 0, 'Unexplored cover field must NOT stamp ground outline decal');
+
+  // Explore cover field tile -> stamps crisp cover outline (decalId=0, hueId=CYAN) and preserves road paint
+  fog0.grid[cf.tz * sim.map.size + cf.tx] = FOG_EXPLORED;
+  const revRes = syncGroundDecalFogAndRules(glState, sim, false);
+  assert.ok(revRes.updated && revRes.revealedCount >= 1);
+  assert.ok(countCoverOutlineTexels() > 0, 'Explored cover field must stamp ground outline decal when sceneRules=true');
+  assert.equal(hasRoadDecal(), true, 'Revealing cover outline must preserve road paint decals');
+  assert.ok(TERRAIN_CEL_FS.includes('hasCoverOutline'), 'terrainCel.frag must handle cover perimeter outline');
+
+  // Toggle sceneRules = false -> hides cover outline cleanly while keeping road paint
+  sim.mutators.sceneRules = false;
+  const hideRes = syncGroundDecalFogAndRules(glState, sim, false);
+  assert.ok(hideRes.updated && hideRes.hiddenCount >= 1);
+  assert.equal(countCoverOutlineTexels(), 0, 'Cover ground outline must clear when sceneRules=false');
+  assert.equal(hasRoadDecal(), true, 'Hiding cover outline must preserve road paint decals');
+
+  // 2. Map Object Inspector on cover-hosting site hides cover line when unexplored or sceneRules=false
+  sim.mutators.sceneRules = true;
+  fog0.grid.fill(0);
+  const hiddenSiteDesc = describeMapObject(sim, { kind: 'vignette', id: cf.siteId }, 0);
+  assert.ok(hiddenSiteDesc);
+  assert.equal(
+    hiddenSiteDesc.badges.some((b) => /COVER/i.test(b)),
+    false,
+    'Unexplored cover site must NOT expose INFANTRY COVER badge'
+  );
+  assert.equal(
+    /Cover Field/i.test(hiddenSiteDesc.howToUse),
+    false,
+    'Unexplored cover site hides Cover Field inspector line'
+  );
+
+  fog0.grid.fill(FOG_VISIBLE);
+  const expSiteDesc = describeMapObject(sim, { kind: 'vignette', id: cf.siteId }, 0);
+  assert.ok(
+    expSiteDesc.badges.some((b) => /INFANTRY COVER/i.test(b)),
+    'Explored cover site exposes INFANTRY COVER badge'
+  );
+  assert.ok(/Cover Field:/i.test(expSiteDesc.howToUse), 'Explored cover site exposes Cover Field inspector line');
+
+  sim.mutators.sceneRules = false;
+  const offSiteDesc = describeMapObject(sim, { kind: 'vignette', id: cf.siteId }, 0);
+  assert.equal(
+    offSiteDesc.badges.some((b) => /COVER/i.test(b)),
+    false,
+    'With sceneRules:false, site inspector hides INFANTRY COVER badge'
+  );
+
+  // 3. Entity Stats Inspector shows Cover Field badge for infantry in cover (only when sceneRules=true)
+  sim.mutators.sceneRules = true;
+  const droid = sim.spawnUnit(0, 'droid', cf.x, cf.z);
+  const tank = sim.spawnUnit(0, 'tank', cf.x + 0.5, cf.z);
+  const droidInfo = getEntityInspectorData(sim, droid);
+  const tankInfo = getEntityInspectorData(sim, tank);
+  assert.ok(
+    droidInfo.buffs.some((b) => /Cover Field/i.test(b.label)),
+    'Infantry in cover shows Cover Field buff badge'
+  );
+  assert.ok(
+    droidInfo.stats.some((s) => s.id === 'armor' && s.value === '22%'),
+    'Infantry in cover shows 22% ARMOR DR'
+  );
+  assert.equal(
+    tankInfo.buffs.some((b) => /Cover Field/i.test(b.label)),
+    false,
+    'Vehicle does not show Cover Field buff'
+  );
+
+  sim.mutators.sceneRules = false;
+  const droidInfoOff = getEntityInspectorData(sim, droid);
+  assert.equal(
+    droidInfoOff.buffs.some((b) => /Cover Field/i.test(b.label)),
+    false,
+    'sceneRules:false hides Cover Field unit buff'
+  );
+});

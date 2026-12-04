@@ -16,7 +16,11 @@ import {
   type RenderUiStateLike,
   type RendererContext,
 } from './programsAndBuffers.js';
-import { syncGroundHeightFieldBuildings, syncGroundLightFogAndDestruction } from './groundLayers.js';
+import {
+  syncGroundDecalFogAndRules,
+  syncGroundHeightFieldBuildings,
+  syncGroundLightFogAndDestruction,
+} from './groundLayers.js';
 
 export const terrainPassMethods = {
   _buildAndUploadRoadTex(this: RendererContext, biomes: ArrayLike<number> | null | undefined, size: number): void {
@@ -556,42 +560,82 @@ export const terrainPassMethods = {
 
   _updateGroundLayers(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
     if (!this.groundLayers || !this.bakedLightTex) return;
-    const res = syncGroundLightFogAndDestruction(this.groundLayers, sim, Boolean(this.ignoreFog), this.staticProps);
-    if (!res.updated) return;
-
-    const size = this.groundLayers.size;
-    const rect = res.dirtyRect;
     const gl = this.gl;
-    if (
-      rect &&
-      (rect.x0 > 0 || rect.z0 > 0 || rect.x1 < size - 1 || rect.z1 < size - 1) &&
-      gl.UNPACK_ROW_LENGTH !== undefined &&
-      typeof gl.pixelStorei === 'function'
-    ) {
-      const rw = rect.x1 - rect.x0 + 1;
-      const rh = rect.z1 - rect.z0 + 1;
-      gl.bindTexture(gl.TEXTURE_2D, this.bakedLightTex);
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, size);
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, rect.x0);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, rect.z0);
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        rect.x0,
-        rect.z0,
-        rw,
-        rh,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        this.groundLayers.lightPixels
-      );
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-      gl.bindTexture(gl.TEXTURE_2D, null);
-    } else {
-      this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, size, size);
+    const size = this.groundLayers.size;
+    const ignoreFog = Boolean(this.ignoreFog);
+
+    const res = syncGroundLightFogAndDestruction(this.groundLayers, sim, ignoreFog, this.staticProps);
+    if (res.updated) {
+      const rect = res.dirtyRect;
+      if (
+        rect &&
+        (rect.x0 > 0 || rect.z0 > 0 || rect.x1 < size - 1 || rect.z1 < size - 1) &&
+        gl.UNPACK_ROW_LENGTH !== undefined &&
+        typeof gl.pixelStorei === 'function'
+      ) {
+        const rw = rect.x1 - rect.x0 + 1;
+        const rh = rect.z1 - rect.z0 + 1;
+        gl.bindTexture(gl.TEXTURE_2D, this.bakedLightTex);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, size);
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, rect.x0);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, rect.z0);
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          rect.x0,
+          rect.z0,
+          rw,
+          rh,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          this.groundLayers.lightPixels
+        );
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+      } else {
+        this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, size, size);
+      }
     }
+
+    if (this.decalMapTex) {
+      const decalRes = syncGroundDecalFogAndRules(this.groundLayers, sim, ignoreFog);
+      if (decalRes.updated) {
+        const dRect = decalRes.dirtyRect;
+        if (
+          dRect &&
+          (dRect.x0 > 0 || dRect.z0 > 0 || dRect.x1 < size - 1 || dRect.z1 < size - 1) &&
+          gl.UNPACK_ROW_LENGTH !== undefined &&
+          typeof gl.pixelStorei === 'function'
+        ) {
+          const rw = dRect.x1 - dRect.x0 + 1;
+          const rh = dRect.z1 - dRect.z0 + 1;
+          gl.bindTexture(gl.TEXTURE_2D, this.decalMapTex);
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, size);
+          gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, dRect.x0);
+          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, dRect.z0);
+          gl.texSubImage2D(
+            gl.TEXTURE_2D,
+            0,
+            dRect.x0,
+            dRect.z0,
+            rw,
+            rh,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            this.groundLayers.decalPixels
+          );
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+          gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+        } else {
+          this._uploadMapTex(this.decalMapTex, this.groundLayers.decalPixels, size, size);
+        }
+      }
+    }
+
     if (
       this.heightFieldTex &&
       syncGroundHeightFieldBuildings(this.groundLayers, sim, sim?.map || this.map, this.modelLibrary)

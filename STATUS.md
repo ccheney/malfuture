@@ -324,6 +324,17 @@ Shared style block across all 21 one-shot stingers (matching `#92`): `Eight-seco
     - `renderMs`: **`100%` (`585 / 585`) `< 16.7 ms`** — median **`1.900 ms`**, p95 **`2.600 ms`**, max **`3.700 ms`**.
     - `rAF` frame delta: **`95.90%` `<= 16.75 ms`** (`71.79%` `< 16.70 ms`, `99.83%` `<= 20.00 ms`), median **`16.700 ms`**, p95 **`16.700 ms`**, max **`283.200 ms`** (frame `idx: 0` curtain warmup, `1.60 ms` `renderMs`), **`58.41 FPS`** avg (`60.03 FPS` steady).
 
+### Living Maps Later — Infantry Cover Fields & Mirror Balance (`#112`)
+- **Static Deterministic Cover Fields (`src/game/map/sceneKits/tier3Places.ts`, `sceneComposer.ts`, `map.coverFields`)**:
+  - Emits zero-save-byte static `CoverField` zones (`radius: 6.5`, `damageMult: 0.78`, i.e., `-22%` incoming damage for ground infantry `category === 'droid'` & `!flying`, zero cover for vehicles/aircraft) exclusively from the 4 clean Tier-3 ruin kits (`megastructure_remnant`, `shanty_settlement`, `quarry_crusher_pit`, `sign_boneyard_lot`), enforcing strict one-anchor-one-rule separation (`0` overlap with `rule_*` or hazards), `dist(coverField, spawn) >= 18` tiles across all spawns, symmetric multi-spawn pairing, and `sim.mutators.sceneRules !== false` parity across save/restore and `netSync`.
+- **FoW-Gated AI, Ground Decal Tell & Inspector (`src/game/ai/`, `src/engine/render/groundLayers.ts`, `terrainCel.frag`, `mapObjects.ts`, `entityStats.ts`)**:
+  - AI (`AIPerception`, `AIInfluenceMap`, `AISquadCommander`) discovers cover fields strictly behind explored Fog of War (`sceneRules !== false`), positions surplus infantry squads into explored forward cover, and scales visible covered enemy infantry threat by effective durability (`1 / damageMult`).
+  - Terrain ground decal pass (`#83`) stamps a subtle crisp dashed perimeter ring ONLY on explored cover tiles (`fogGrid != 0 && sceneRules !== false`) while preserving road paint (`10..15`), hazard rings (`3`), and `< 2 MB` combined ground-layer GPU memory. Site & unit inspectors expose cover rules/badges only when explored and active.
+- **Headless AI Mirror Balance (`node tools/mirror-balance.mjs`, `84` matches / `42` paired comparisons across all `21` presets, `sceneRules: true` vs `false`)**:
+  - **`sceneRules: true` spawn Side-0 win rate**: **`50.0%` (`21 / 42`)** — strictly within `45%–55%`.
+  - **Decisive matches (`4 / 42`)**: **`50.0%`** Side-0 decisive win rate.
+  - **Median match duration**: `1200s` (`on`) vs `1200s` (`off`), **`0.00%`** median duration delta (decisive median `709.8s` on vs `1014.1s` off, `30.01%`), `0` non-finite coordinates, `wall=835.6s`.
+
 ---
 
 ## How to Run

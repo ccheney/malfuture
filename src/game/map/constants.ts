@@ -5,6 +5,7 @@
 import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
 import {
   MAPGEN_VERSION,
+  type CoverField,
   type Crossing,
   type CrossingKind,
   type Link,
@@ -35,6 +36,7 @@ export {
   WAVE2_MAP_BY_ID,
   WAVE2_HAZARD_CONFIG,
   EXPANSION_MAPS,
+  type CoverField,
   type Crossing,
   type CrossingKind,
   type Link,
@@ -532,6 +534,7 @@ export interface MapDataFields {
   fields?: MapFields;
   zones?: MapLandUseZones;
   sceneSites?: SceneSite[];
+  coverFields?: CoverField[];
   worldGraph: WorldGraph;
   generationMetrics?: MapGenerationMetrics;
   _baseCornerR?: Float32Array;

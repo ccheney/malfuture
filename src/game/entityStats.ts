@@ -16,6 +16,7 @@ import {
   getDefDesc,
 } from './config.js';
 import { clamp } from '../engine/math.js';
+import { getCoverDamageMultiplier } from './sim/combat.js';
 import type {
   BuildingDef,
   BuildingState,
@@ -421,6 +422,14 @@ export function getEntityInspectorData(
     if (sim.isUnitBehindFriendlyWall?.(unitEntity)) {
       incomingMult *= 0.7;
       buffs.push({ label: 'Wall Cover (-30% DMG · +15% RNG)', kind: 'buff' });
+    }
+    const coverMult = sim.getCoverDamageMultiplier
+      ? sim.getCoverDamageMultiplier(unitEntity)
+      : getCoverDamageMultiplier(sim as Parameters<typeof getCoverDamageMultiplier>[0], unitEntity);
+    if (coverMult < 0.999) {
+      incomingMult *= coverMult;
+      const coverDrPct = Math.round((1 - coverMult) * 100);
+      buffs.push({ label: `Cover Field (-${coverDrPct}% DMG)`, kind: 'buff' });
     }
     if ((relicBonuses?.armorMult ?? 1.0) > 1.0) incomingMult /= relicBonuses?.armorMult ?? 1.0;
     if ((stratDoc?.armorMult ?? 1.0) > 1.0) incomingMult /= stratDoc?.armorMult ?? 1.0;

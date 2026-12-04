@@ -87,6 +87,20 @@ export type KitRule =
   | { host: 'cache' | 'vault' | 'relic' | 'stealthPark' | 'waystation' | 'bridge' }
   | { host: 'hazardSource'; hazard: string };
 
+export interface CoverField {
+  id: string;
+  siteId: string;
+  kitId: string;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  /** Cover perimeter radius in world units. */
+  radius: number;
+  /** Damage multiplier applied to infantry inside this cover field (e.g. 0.78 => -22% damage). */
+  damageMult: number;
+}
+
 export interface SceneSite {
   id: string;
   kitId: string;
@@ -109,6 +123,8 @@ export interface SceneSite {
   rule?: KitRule;
   anchorId?: string | number;
   hazardKind?: 'acid' | 'cryo' | 'heat' | 'emp' | 'stealth' | 'choke';
+  coverRadius?: number;
+  coverDamageMult?: number;
   sound?: string;
   padRadius?: number;
   wetApron?: boolean;
@@ -738,6 +754,7 @@ export interface SimulationLike {
     size?: number;
     craterDepth?: Float32Array;
     worldGraph?: WorldGraph;
+    coverFields?: CoverField[];
     worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
     getHeightAtWorld?: (wx: number, wz: number) => number;
     geoVents?: Array<Record<string, any>>;
@@ -775,6 +792,8 @@ export interface SimulationLike {
   getFaction?: (team: number) => FactionDef;
   getWallTier?: (team: number) => number;
   isUnitBehindFriendlyWall?: (unit: UnitState) => boolean;
+  isUnitInCover?: (unit: UnitState) => boolean;
+  getCoverDamageMultiplier?: (unit: UnitState) => number;
   canPlaceBuilding?: (team: number, type: string, tx: number, tz: number) => boolean;
   getPlacementFailureReason?: (team: number, type: string, tx: number, tz: number) => PlacementFailureReason | null;
   executeNetCommand?: (team: number, cmd: NetCommandName | string, payload?: Record<string, unknown>) => boolean;

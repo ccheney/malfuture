@@ -13,6 +13,7 @@ import type {
   Simulation,
   WeaponLike,
 } from '../simulation.js';
+import { getCoverDamageMultiplier } from './combat.js';
 
 export interface DamageMeta {
   isRadiation?: boolean;
@@ -277,6 +278,9 @@ export const combatDamageMethods = {
     let finalAmount = amount;
     if (!meta.isRadiation && this.isUnitBehindFriendlyWall(unit)) {
       finalAmount *= 0.7; // -30% damage behind friendly fortress walls/gates
+    }
+    if (!meta.isRadiation) {
+      finalAmount *= getCoverDamageMultiplier(this, unit);
     }
     const armorMult =
       (this.relics?.getTeamBonuses?.(unit.team)?.armorMult ?? 1.0) *

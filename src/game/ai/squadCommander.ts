@@ -74,6 +74,9 @@ export interface VisibleEnemyLike {
   x: number;
   z: number;
   flying?: boolean;
+  isAir?: boolean;
+  category?: string;
+  inCover?: boolean;
   hp?: number;
   maxHp?: number;
   weapon?: WeaponDef | null;
@@ -255,6 +258,7 @@ export class AISquadCommander {
   vaultRaidAssignments: Map<number, VaultRaidAssignment>;
   flankAssignments: Map<number, FlankAssignment>;
   ambushUnitIds: Set<number>;
+  coverUnitIds: Set<number>;
   leviathanEscortIds: Map<number, number>;
   kitingCooldowns: Map<number, number>;
   relayAvoidUntil: Map<number, number>;
@@ -308,6 +312,7 @@ export class AISquadCommander {
     this.vaultRaidAssignments = new Map();
     this.flankAssignments = new Map();
     this.ambushUnitIds = new Set();
+    this.coverUnitIds = new Set();
     this.leviathanEscortIds = new Map();
     this.kitingCooldowns = new Map();
     this.relayAvoidUntil = new Map();
@@ -463,6 +468,7 @@ export class AISquadCommander {
     this.vaultRaidAssignments.delete(unitId);
     this.flankAssignments.delete(unitId);
     this.ambushUnitIds.delete(unitId);
+    this.coverUnitIds.delete(unitId);
     this.leviathanEscortIds.delete(unitId);
   }
 
@@ -622,6 +628,13 @@ export class AISquadCommander {
       }
     }
 
+    for (const id of this.coverUnitIds) {
+      const u = liveUnits.get(id);
+      if (!u || u.state === 'ATTACK_MOVE') {
+        this.coverUnitIds.delete(id);
+      }
+    }
+
     for (const [uid, levId] of this.leviathanEscortIds.entries()) {
       if (!liveUnits.has(uid) || !liveUnits.has(levId)) {
         this.leviathanEscortIds.delete(uid);
@@ -740,6 +753,9 @@ export class AISquadCommander {
     // 13. Stealth Bio-Park ambush positioning
     this._handleStealthBioParkAmbush(myUnits, fog, perceptionSnap, home);
 
+    // 13b. Explored static Cover Field positioning for idle infantry squads (FoW- & sceneRules-gated)
+    this._handleCoverPositioning(myUnits, fog, perceptionSnap, home);
+
     // 14. Hover Skimmer & Gunship water/flank-corridor raids
     this._handleFlankingRaids(teamState, myUnits, perceptionSnap, influenceMap, home);
 
@@ -747,7 +763,7 @@ export class AISquadCommander {
     this._handleAttackWaves(teamState, myUnits, fog, perceptionSnap, influenceMap, brainState, home);
 
     // 16. Focus-fire & kiting micro for active combat squads (>= 4 units)
-    this._handleFocusFireAndKiting(myUnits, visible, influenceMap, home);
+    this._handleFocusFireAndKiting(myUnits, visible, influenceMap, home, perceptionSnap);
   }
 
   _handleOrbitalEvacuation(myUnits: AIUnitState[]): void {
@@ -2327,6 +2343,63 @@ export class AISquadCommander {
     this.sim.issueMove?.([ambusher.id], park.x, park.z, { attackMove: false });
   }
 
+  _handleCoverPositioning(
+    myUnits: AIUnitState[],
+    fog: AIFogLike | null,
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
+    home: { x: number; z: number }
+  ): void {
+    if (this.sim?.mutators?.sceneRules === false) {
+      this.coverUnitIds.clear();
+      return;
+    }
+    const knownCover = perceptionSnap?.knownCoverFields;
+    if (!Array.isArray(knownCover) || knownCover.length === 0) return;
+
+    const exploredForward: Array<{ x: number; z: number; radius: number }> = [];
+    for (let i = 0; i < knownCover.length; i++) {
+      const cf = knownCover[i];
+      if (!cf || !Number.isFinite(cf.x) || !Number.isFinite(cf.z) || !(cf.radius > 0)) continue;
+      if (fog && typeof fog.isWorldExplored === 'function' && !fog.isWorldExplored(cf.x, cf.z)) continue;
+      const dHome = dist2D(cf.x, cf.z, home.x, home.z);
+      if (dHome <= 115) {
+        exploredForward.push({ x: cf.x, z: cf.z, radius: cf.radius });
+      }
+    }
+    if (exploredForward.length === 0) return;
+    if (this.coverUnitIds.size >= 4) return;
+
+    const idleInfantry = myUnits.filter(
+      (u) =>
+        u.state === 'IDLE' &&
+        isCombatUnit(u) &&
+        (u.category === 'droid' || UNITS[u.type]?.category === 'droid') &&
+        !u.flying &&
+        !u.isAir &&
+        u.hasRelicId == null &&
+        !this.coverUnitIds.has(u.id) &&
+        !this._isUnitReserved(u.id)
+    );
+    if (idleInfantry.length === 0) return;
+
+    // Preserve garrison reserve unless infantry is already near an explored cover field
+    exploredForward.sort((a, b) => dist2D(a.x, a.z, home.x, home.z) - dist2D(b.x, b.z, home.x, home.z));
+    const bestCover = exploredForward[0];
+    idleInfantry.sort(
+      (a, b) => dist2D(a.x, a.z, bestCover.x, bestCover.z) - dist2D(b.x, b.z, bestCover.x, bestCover.z)
+    );
+    const candidate = idleInfantry[0];
+    const distToCover = dist2D(candidate.x, candidate.z, bestCover.x, bestCover.z);
+    if (idleInfantry.length <= Math.max(1, this.garrisonReserve) && distToCover > 22) return;
+    if (distToCover <= bestCover.radius * 0.75) {
+      this.coverUnitIds.add(candidate.id);
+      return;
+    }
+
+    this.coverUnitIds.add(candidate.id);
+    this.sim.issueMove?.([candidate.id], bestCover.x, bestCover.z, { attackMove: false });
+  }
+
   _findWaterOrFlankWaypoint(
     home: { x: number; z: number },
     target: { x: number; z: number },
@@ -2547,6 +2620,7 @@ export class AISquadCommander {
     this.waveTimer = 0;
     for (let i = 0; i < squad.length; i++) {
       this.ambushUnitIds.delete(squad[i].id);
+      this.coverUnitIds.delete(squad[i].id);
       this.lastWaveIds.add(squad[i].id);
     }
 
@@ -2569,7 +2643,15 @@ export class AISquadCommander {
         { attackMove: true }
       );
     } else {
-      const entry = influenceMap?.findBestAttackEntry?.(target.x, target.z, false);
+      let infantryCount = 0;
+      for (let i = 0; i < squad.length; i++) {
+        const u = squad[i];
+        if ((u.category === 'droid' || UNITS[u.type]?.category === 'droid') && !u.flying && !u.isAir) {
+          infantryCount++;
+        }
+      }
+      const preferCover = this.sim?.mutators?.sceneRules !== false && infantryCount >= squad.length * 0.5;
+      const entry = influenceMap?.findBestAttackEntry?.(target.x, target.z, false, preferCover);
       if (entry && dist2D(entry.x, entry.z, target.x, target.z) > 10 && dist2D(cx, cz, entry.x, entry.z) > 14) {
         const allIds = squad.map((u) => u.id);
         this.sim.issueMove?.(allIds, entry.x, entry.z, { attackMove: true });
@@ -2585,19 +2667,45 @@ export class AISquadCommander {
     }
   }
 
-  _scoreTargetPriority(entity: VisibleEnemyLike, refX: number, refZ: number): number {
+  _scoreTargetPriority(
+    entity: VisibleEnemyLike,
+    refX: number,
+    refZ: number,
+    perceptionSnap?: Partial<AIPerceptionSnapshot> | null
+  ): number {
     const base = FOCUS_PRIORITY[entity.type] ?? 40;
     const hpFrac = (entity.hp || 1) / Math.max(1, entity.maxHp || 1);
     const finishBonus = (1 - hpFrac) * 28;
     const distPen = dist2D(entity.x, entity.z, refX, refZ) * 0.6;
-    return base + finishBonus - distPen;
+    let coverPenalty = 0;
+    if (this.sim?.mutators?.sceneRules !== false) {
+      const isInf =
+        (entity.category === 'droid' || UNITS[entity.type]?.category === 'droid') && !entity.flying && !entity.isAir;
+      if (isInf) {
+        const knownRec = perceptionSnap?.knownEnemyUnits?.get?.(entity.id);
+        let inCover = Boolean(entity.inCover || knownRec?.inCover);
+        if (!inCover && Array.isArray(perceptionSnap?.knownCoverFields)) {
+          const cfs = perceptionSnap.knownCoverFields;
+          for (let i = 0; i < cfs.length; i++) {
+            const cf = cfs[i];
+            if (cf && dist2D(entity.x, entity.z, cf.x, cf.z) <= cf.radius) {
+              inCover = true;
+              break;
+            }
+          }
+        }
+        if (inCover) coverPenalty = 10;
+      }
+    }
+    return base + finishBonus - distPen - coverPenalty;
   }
 
   _handleFocusFireAndKiting(
     myUnits: AIUnitState[],
     visible: { units: VisibleEnemyLike[]; buildings: VisibleEnemyLike[] },
     influenceMap: AIInfluenceMap | null | undefined,
-    home: { x: number; z: number }
+    home: { x: number; z: number },
+    perceptionSnap?: Partial<AIPerceptionSnapshot> | null
   ): void {
     const allVisible = [...visible.units, ...visible.buildings];
     if (allVisible.length === 0) return;
@@ -2644,7 +2752,7 @@ export class AISquadCommander {
     for (let i = 0; i < allVisible.length; i++) {
       const e = allVisible[i];
       if (dist2D(e.x, e.z, cx, cz) > 25) continue;
-      const score = this._scoreTargetPriority(e, cx, cz);
+      const score = this._scoreTargetPriority(e, cx, cz, perceptionSnap);
       if (score > bestAnyScore) {
         bestAnyScore = score;
         bestAny = e;

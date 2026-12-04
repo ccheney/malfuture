@@ -1344,3 +1344,76 @@ test('Phase 2b (#56-#59): Watch Post 10u radar, Fortified Ruin 3-unit cap, Seala
   assert.equal(wm.clearChoke(tunChoke.id), true, 'Clearing tunnel reopens route');
   assert.equal(tunLink.state, 'intact', 'Clearing tunnel restores worldGraph link state to intact');
 });
+
+// Living Maps #112: Infantry Cover Fields, Vehicles/Aircraft exclusion, sceneRules toggle & save/net parity
+test('Living Maps (#112): infantry receive cover damage reduction while vehicles/aircraft get zero cover and sceneRules:false disables cover', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  const cf = sim.map.coverFields?.[0];
+  assert.ok(cf && cf.radius > 0 && cf.damageMult < 1, 'rustbasin must generate at least one static cover field');
+
+  // Infantry inside cover takes reduced damage (damageMult === cf.damageMult)
+  const infIn = sim.spawnUnit(0, 'droid', cf.x, cf.z);
+  const infOut = sim.spawnUnit(
+    0,
+    'droid',
+    sim.map.tileToWorld(sim.map.spawns[0].tx, sim.map.spawns[0].tz).x,
+    sim.map.tileToWorld(sim.map.spawns[0].tx, sim.map.spawns[0].tz).z
+  );
+  assert.equal(sim.isUnitInCover(infIn), true, 'Ground infantry inside cover field must report isUnitInCover=true');
+  assert.equal(sim.getCoverDamageMultiplier(infIn), cf.damageMult, 'Infantry in cover receives cover damageMult');
+  assert.equal(sim.isUnitInCover(infOut), false, 'Infantry near spawn must stay outside cover');
+  assert.equal(sim.getCoverDamageMultiplier(infOut), 1.0);
+
+  const hpIn0 = infIn.hp;
+  const hpOut0 = infOut.hp;
+  sim.damageUnit(infIn, 100, null);
+  sim.damageUnit(infOut, 100, null);
+  const dmgIn = hpIn0 - infIn.hp;
+  const dmgOut = hpOut0 - infOut.hp;
+  assert.ok(
+    Math.abs(dmgIn - 100 * cf.damageMult) < 0.01,
+    `Infantry in cover must take ${100 * cf.damageMult} dmg (got ${dmgIn})`
+  );
+  assert.equal(dmgOut, 100, 'Exposed infantry takes full 100 damage');
+
+  // Vehicles and aircraft inside the exact same cover field receive zero cover
+  const tankIn = sim.spawnUnit(0, 'tank', cf.x + 0.5, cf.z);
+  const gunshipIn = sim.spawnUnit(0, 'gunship', cf.x - 0.5, cf.z);
+  assert.equal(sim.isUnitInCover(tankIn), false, 'Vehicles must never receive infantry cover');
+  assert.equal(sim.getCoverDamageMultiplier(tankIn), 1.0);
+  assert.equal(sim.isUnitInCover(gunshipIn), false, 'Aircraft must never receive infantry cover');
+  assert.equal(sim.getCoverDamageMultiplier(gunshipIn), 1.0);
+
+  const tankHp0 = tankIn.hp;
+  const gunHp0 = gunshipIn.hp;
+  sim.damageUnit(tankIn, 100, null);
+  sim.damageUnit(gunshipIn, 100, null);
+  assert.equal(tankHp0 - tankIn.hp, 100, 'Vehicle in cover field takes full 100 damage');
+  assert.equal(gunHp0 - gunshipIn.hp, 100, 'Aircraft in cover field takes full 100 damage');
+
+  // Toggle sceneRules: false makes cover completely inert while keeping static map.coverFields deterministic
+  const simOff = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101, mutators: { sceneRules: false } });
+  assert.equal(simOff.map.coverFields.length, sim.map.coverFields.length);
+  const infOff = simOff.spawnUnit(0, 'droid', cf.x, cf.z);
+  assert.equal(simOff.isUnitInCover(infOff), false, 'With sceneRules:false, isUnitInCover must be false');
+  assert.equal(simOff.getCoverDamageMultiplier(infOff), 1.0);
+  const offHp0 = infOff.hp;
+  simOff.damageUnit(infOff, 100, null);
+  assert.equal(offHp0 - infOff.hp, 100, 'With sceneRules:false, infantry takes full unmitigated damage');
+
+  // Save/restore & netSnapshot parity preserve static coverFields and mutators.sceneRules
+  const saved = simOff.serializeState();
+  const restored = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  assert.equal(restored.restoreState(saved), true);
+  assert.equal(restored.mutators.sceneRules, false);
+  assert.equal(restored.map.coverFields.length, sim.map.coverFields.length);
+  const infRestored = restored.spawnUnit(0, 'droid', cf.x, cf.z);
+  assert.equal(restored.isUnitInCover(infRestored), false);
+
+  const guest = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101, isNetClient: true });
+  assert.equal(guest.applyNetSnapshot(simOff.packNetSnapshot(0)), true);
+  assert.equal(guest.mutators.sceneRules, false);
+  assert.equal(guest.map.coverFields.length, sim.map.coverFields.length);
+  const infGuest = guest.spawnUnit(0, 'droid', cf.x, cf.z);
+  assert.equal(guest.isUnitInCover(infGuest), false);
+});
