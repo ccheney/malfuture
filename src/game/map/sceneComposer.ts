@@ -40,9 +40,11 @@ import {
   BIOME,
   COLORED_URBAN_TYPES,
   DEAD_COLOR_STYLE,
+  SKYLINE_SIGN_PROP_TYPES,
   createStageRng,
   deriveStablePropId,
   hash2D,
+  isTileInStartViewport,
   type AmbientEmitterAnchor,
   type GameMapLike,
   type MapProp,
@@ -184,6 +186,8 @@ export interface PlannedSite {
   emitters: PlannedEmitter[];
   /** Whether a need could not be tapped at plan time. */
   unmetAtPlan: boolean;
+  /** Placed by the start-view quota (#81): kept lit, so its skyline sign stands in the opening frame. */
+  startView?: boolean;
 }
 
 export interface ScenePlan {
@@ -2383,6 +2387,33 @@ function hasAnchorFor(map: GameMapLike, kit: SceneKit): boolean {
   }
 }
 
+/** Whether a kit carries a live skyline sign mount on its nucleus, a satellite or a sign slot (#81). */
+export function kitHasSkylineSign(kit: SceneKit): boolean {
+  if (SKYLINE_SIGN_PROP_TYPES.has(kit.nucleus.propType)) return true;
+  if (kit.satellites.some((p) => SKYLINE_SIGN_PROP_TYPES.has(p.propType))) return true;
+  return kit.signs.some((sg) => SKYLINE_SIGN_PROP_TYPES.has(sg.propType ?? 'cantileverSignMast'));
+}
+
+/** A kit that can fill a start view: lit, able to stand intact, with a skyline sign. */
+function isStartViewKit(kit: SceneKit): boolean {
+  return !kit.rule && kit.lights.length > 0 && kit.states.includes('intact') && kitHasSkylineSign(kit);
+}
+
+/**
+ * Whether a planned site fills the start view of spawn (stx, stz): a lit kit whose skyline sign part
+ * projects inside the default 16:9 start frame, at or beyond the base stand-off.
+ */
+function siteFillsStartView(ps: PlannedSite, stx: number, stz: number): boolean {
+  if (!isStartViewKit(ps.kit)) return false;
+  const keep2 = SCENE_BASE_KEEPOUT_RADIUS * SCENE_BASE_KEEPOUT_RADIUS;
+  return ps.parts.some((part) => {
+    if (!SKYLINE_SIGN_PROP_TYPES.has(part.propType)) return false;
+    const dx = part.tx - stx;
+    const dz = part.tz - stz;
+    return dx * dx + dz * dz >= keep2 && isTileInStartViewport(stx, stz, part.tx, part.tz);
+  });
+}
+
 /**
  * Graph stage: choose kits and sites, paint pads and spurs, add scene places, spurs and taps. Runs for
  * preview maps too, so the preview's terrain and worldGraph match the match map's. Adds the sites to
@@ -2424,6 +2455,11 @@ export function planSceneSites(
     if (n > 0) usedKits.add(kit.id);
   };
 
+  const base = collectBaseCandidates(ctx);
+  const sectorCounts = new Int32Array(Math.max(1, (map.spawns || []).length));
+  const ranked = new Map<string, Candidate[]>();
+  const active: SceneKit[] = [];
+
   // 2. Anchor-bound kits whose anchor exists here.
   const generalKits = options.useAllKits ? kits.filter((k) => !k.rule && !k.anchorBind) : [];
   for (const kit of anchored) {
@@ -2437,13 +2473,43 @@ export function planSceneSites(
     selected.push(kit.id);
   }
 
-  // 3. General kits: the theme draw, then reserves, until the kit target is used and the site target met.
-  const base = collectBaseCandidates(ctx);
-  const sectorCounts = new Int32Array(Math.max(1, (map.spawns || []).length));
+  // 3. Start view (#81): before the general fill, each spawn whose opening frame holds no lit scene
+  // with a skyline sign gets one, from the map's own kits, inside the 16:9 start frame and at or
+  // beyond the base stand-off (the keep-out leaves no candidate nearer). Where no site fits, nothing
+  // is placed; the audit counts the spawns covered.
+  const spawns = map.spawns || [];
+  const startViewKits = (options.useAllKits ? generalKits : selection.drawn).filter(isStartViewKit);
+  // The frame is small, so the quota lets a kit stand in any outskirts zone, as the last fill pass does.
+  ctx.relaxed = true;
+  for (let si = 0; si < spawns.length && startViewKits.length > 0; si++) {
+    const sp = spawns[si];
+    if (sites.some((ps) => siteFillsStartView(ps, sp.tx, sp.tz))) continue;
+    for (let ki = 0; ki < startViewKits.length; ki++) {
+      const kit = startViewKits[ki];
+      const order = rankCandidates(ctx, kit, base, ((si + 1) * 40503 + ki) >>> 0).filter((c) =>
+        isTileInStartViewport(sp.tx, sp.tz, c.tx, c.tz)
+      );
+      if (order.length === 0) continue;
+      const before = sites.length;
+      if (composeGeneralKit(ctx, kit, order, 1, sites, sectorCounts) === 0) continue;
+      const ps = sites[before];
+      noteUsed(kit, 1);
+      if (!active.includes(kit)) {
+        active.push(kit);
+        selected.push(kit.id);
+      }
+      if (siteFillsStartView(ps, sp.tx, sp.tz)) {
+        ps.startView = true;
+        break;
+      }
+    }
+  }
+
+  ctx.relaxed = false;
+
+  // 4. General kits: the theme draw, then reserves, until the kit target is used and the site target met.
   const queue = options.useAllKits ? generalKits : [...selection.drawn, ...selection.reserves];
   const kitTarget = options.useAllKits ? Infinity : selection.kitTarget;
-  const ranked = new Map<string, Candidate[]>();
-  const active: SceneKit[] = [];
   let qi = 0;
   while (usedKits.size < kitTarget && qi < queue.length && scenicCount() < siteTarget) {
     const kit = queue[qi++];
@@ -2465,7 +2531,7 @@ export function planSceneSites(
       selected.push(kit.id);
     }
   }
-  // 4. Fill the site target with more sites of the kits already used (more sites of fewer kinds).
+  // 5. Fill the site target with more sites of the kits already used (more sites of fewer kinds).
   let progress = true;
   while (scenicCount() < siteTarget && progress) {
     progress = false;
@@ -2474,7 +2540,7 @@ export function planSceneSites(
       if (composeGeneralKit(ctx, kit, ranked.get(kit.id) || [], 1, sites, sectorCounts) > 0) progress = true;
     }
   }
-  // 5. Still short of the #55 minimum: bring in further kits from the queue, up to the kit maximum,
+  // 6. Still short of the #55 minimum: bring in further kits from the queue, up to the kit maximum,
   // then let the kits in use stand closer to their own kind (half their spacing).
 
   const kitMax = options.useAllKits ? Infinity : SCENIC_KITS_PER_MAP_MAX;
@@ -2618,6 +2684,8 @@ export function finalizeSceneSites(map: GameMapLike, plan: ScenePlan): void {
     ) {
       state = 'overgrown';
     } else if (kit.states.includes('abandoned') && roll >= 0.9) state = 'abandoned';
+    // A start-view site stays lit while its needs are fed (#81): its sign is the opening frame's.
+    if (ps.startView && !unmet && kit.states.includes('intact')) state = 'intact';
     site.state = state;
   }
 }

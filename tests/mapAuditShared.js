@@ -437,10 +437,42 @@ export function summarizePhase2b(label, reports) {
 // shards cover every index exactly once.
 // ---------------------------------------------------------------------------
 export const SWEEP_SHARDS = [
-  { file: 'mapAuditSweep1.test.js', start: 0, end: 50, shortMapsMax: 2, sparseMapsMax: 0, diffOverMax: 1 },
-  { file: 'mapAuditSweep2.test.js', start: 50, end: 100, shortMapsMax: 0, sparseMapsMax: 0, diffOverMax: 2 },
-  { file: 'mapAuditSweep3.test.js', start: 100, end: 150, shortMapsMax: 2, sparseMapsMax: 1, diffOverMax: 1 },
-  { file: 'mapAuditSweep4.test.js', start: 150, end: 200, shortMapsMax: 1, sparseMapsMax: 0, diffOverMax: 2 },
+  {
+    file: 'mapAuditSweep1.test.js',
+    start: 0,
+    end: 50,
+    shortMapsMax: 2,
+    sparseMapsMax: 0,
+    diffOverMax: 1,
+    startViewShareMin: 0.31,
+  },
+  {
+    file: 'mapAuditSweep2.test.js',
+    start: 50,
+    end: 100,
+    shortMapsMax: 0,
+    sparseMapsMax: 0,
+    diffOverMax: 2,
+    startViewShareMin: 0.35,
+  },
+  {
+    file: 'mapAuditSweep3.test.js',
+    start: 100,
+    end: 150,
+    shortMapsMax: 2,
+    sparseMapsMax: 1,
+    diffOverMax: 1,
+    startViewShareMin: 0.27,
+  },
+  {
+    file: 'mapAuditSweep4.test.js',
+    start: 150,
+    end: 200,
+    shortMapsMax: 1,
+    sparseMapsMax: 0,
+    diffOverMax: 2,
+    startViewShareMin: 0.31,
+  },
 ];
 
 /**
@@ -530,6 +562,20 @@ export function runSweepShard(index) {
           all.map((s) => s.report)
         )
       )
+    );
+  });
+
+  test(`Phase 3 Map Audit: 200-seed procedural sweep ${label} holds the start-view share (#81)`, () => {
+    const all = getMaps();
+    // Phase 3 (#81): the share of spawns whose start frame shows a lit scene's skyline sign is held at
+    // the shard's measured floor; a procedural map places nothing where no site fits the frame.
+    const spawnTotal = all.reduce((n, { report }) => n + report.spawnCount, 0);
+    const startViewFilled = all.reduce((n, { report }) => n + report.startViewSpawnsFilled, 0);
+    const startViewShare = Math.round((startViewFilled / Math.max(1, spawnTotal)) * 1000) / 1000;
+    console.info(`[mapAudit] Phase 3 start view: ${label} ${startViewFilled}/${spawnTotal} spawns (${startViewShare})`);
+    assert.ok(
+      startViewShare >= shard.startViewShareMin,
+      `${label}: start-view share ${startViewShare} fell below its floor ${shard.startViewShareMin} (#81)`
     );
   });
 

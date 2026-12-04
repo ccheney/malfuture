@@ -5,11 +5,17 @@
 
 import { WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import { WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
-import type { MapDataFields, MapGenerationMetrics } from './constants.js';
+import {
+  SKYLINE_SIGN_PROP_TYPES,
+  isTileInStartViewport,
+  type MapDataFields,
+  type MapGenerationMetrics,
+} from './constants.js';
 import { buildTerrainStepMask, octileCostField, RAW_COST_INF } from './fields.js';
 import { buildWalkableOutskirtsMask } from './landUse.js';
 import { buildLinkLaneClearanceMask } from './propPlacement.js';
 import { SCENE_BASE_KEEPOUT_RADIUS } from './sceneComposer.js';
+import { getSceneKitById } from './sceneKits/index.js';
 import { smallestPairGap } from './contestedAnchors.js';
 import { tunnelCrossSectionTiles } from './crossings.js';
 import {
@@ -413,6 +419,12 @@ export interface MapAuditReport {
    * tiles of a spawn tile, the distance the composer checks for the site and every part.
    */
   scenicPartsInsideKeepout: number;
+  /**
+   * Spawns whose default 16:9 start frame shows a lit scenic site's skyline sign at or beyond the
+   * base stand-off (`SCENE_BASE_KEEPOUT_RADIUS`) (#81): the kit has lights, the site is not
+   * abandoned, overgrown or ruined, and one of its sign props projects inside the frame.
+   */
+  startViewSpawnsFilled: number;
   /** Number of distinct vignette kinds. */
   sceneKindsCount: number;
   /** Sorted distinct vignette kinds. */
@@ -1903,6 +1915,29 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     }
   }
 
+  let startViewSpawnsFilled = 0;
+  {
+    const keep2 = SCENE_BASE_KEEPOUT_RADIUS * SCENE_BASE_KEEPOUT_RADIUS;
+    const signTiles: Array<{ tx: number; tz: number }> = [];
+    const signPropIds = new Set<number>();
+    for (const site of scenicSites) {
+      if (site.state === 'abandoned' || site.state === 'overgrown' || site.state === 'ruined') continue;
+      if ((getSceneKitById(site.kitId)?.lights.length ?? 0) === 0) continue;
+      for (const id of site.propIds) signPropIds.add(id);
+    }
+    for (const ip of indexedProps) {
+      if (ip.id !== undefined && signPropIds.has(ip.id) && SKYLINE_SIGN_PROP_TYPES.has(ip.type)) {
+        signTiles.push({ tx: ip.tx, tz: ip.tz });
+      }
+    }
+    for (const sp of spawns) {
+      const filled = signTiles.some(
+        (t) => (t.tx - sp.tx) ** 2 + (t.tz - sp.tz) ** 2 >= keep2 && isTileInStartViewport(sp.tx, sp.tz, t.tx, t.tz)
+      );
+      if (filled) startViewSpawnsFilled++;
+    }
+  }
+
   // Spawn-to-spawn path delta after scenes & anchor fairness walkable path distances
   let spawnToSpawnPathDeltaRatio = 0;
   const terrainSteps = buildTerrainStepMask(size, biomes, mapData.heights, mapData.walkGrid);
@@ -2237,6 +2272,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     zeroLengthLinks,
     spurLinksWithUnpavedPath,
     scenicPartsInsideKeepout,
+    startViewSpawnsFilled,
     sceneKindsCount: sceneKinds.length,
     sceneKinds,
     roadServedScenesCount,
