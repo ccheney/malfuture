@@ -28,7 +28,12 @@ import {
 } from './constants.js';
 import { generateUrbanDistricts } from './roadsAndUrban.js';
 import { getZoneAt } from './landUse.js';
-import { buildLinkCoreMask, COLORED_WAVE6_PROP_TYPES, type VignettePlacementContext } from './propPlacement.js';
+import {
+  buildLinkCoreMask,
+  COLORED_WAVE6_PROP_TYPES,
+  PASSABLE_OVERHEAD_PROPS,
+  type VignettePlacementContext,
+} from './propPlacement.js';
 import {
   placeDistrictSkirtsAndGateways,
   placeGraphBridgeProps,
@@ -36,6 +41,11 @@ import {
   populateHighwayAndBridgeDressing,
 } from './networkDressing.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
+
+/** Tiles around an objective kit's site kept free of district props: its capture radius (#51). */
+const OBJECTIVE_SITE_CLEAR_RADIUS = 3;
+/** Passable street accents that stand on a district kerb tile where a blocking pick would close a lane. */
+const KERB_PASSABLE_ACCENTS = ['steamVentGrate', 'hologramProjectorPad', 'neonLanternArch', 'crosswalkSignalArch'];
 
 export interface PopulatePropsOptions {
   densityMult?: number;
@@ -82,17 +92,21 @@ export function populateRichProps(
     const t = map.worldToTile(props[i].x, props[i].z);
     occupied.add(t.tz * MAP_SIZE + t.tx);
   }
+  // A scenic site reserves its footprint (an odd-sized square centred on its tile). An objective kit frames
+  // an objective that already reserves its anchor (below) and its own parts hold their tiles (above), so
+  // it reserves only its clear capture disk (OBJECTIVE_SITE_CLEAR_RADIUS), not its whole framing square.
   if (Array.isArray(map.sceneSites)) {
     for (let i = 0; i < map.sceneSites.length; i++) {
       const site = map.sceneSites[i];
-      const hw = Math.max(1, Math.ceil((site.footprint?.[0] ?? 3) * 0.5));
-      const hh = Math.max(1, Math.ceil((site.footprint?.[1] ?? 3) * 0.5));
+      const r2 = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS * OBJECTIVE_SITE_CLEAR_RADIUS : Infinity;
+      const hw = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS : Math.max(1, Math.floor((site.footprint?.[0] ?? 3) * 0.5));
+      const hh = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS : Math.max(1, Math.floor((site.footprint?.[1] ?? 3) * 0.5));
       for (let dz = -hh; dz <= hh; dz++) {
         const tz = site.tz + dz;
         if (tz < 0 || tz >= MAP_SIZE) continue;
         for (let dx = -hw; dx <= hw; dx++) {
           const tx = site.tx + dx;
-          if (tx < 0 || tx >= MAP_SIZE) continue;
+          if (tx < 0 || tx >= MAP_SIZE || dx * dx + dz * dz > r2) continue;
           occupied.add(tz * MAP_SIZE + tx);
         }
       }
@@ -227,12 +241,20 @@ export function populateRichProps(
     const b = biomes[idx];
     if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
       return false;
-    if (linkCoreMask[idx]) return false;
     if (!allowImpassable && hasBiomeNear(tx, tz, BIOME.RAMP, 2)) return false;
     if (!allowSeep && b === BIOME.SEEP) return false;
     if (!allowImpassable && walkGrid[idx] !== 1) return false;
     return true;
   };
+
+  // Link lane clearance (#47): a blocking prop never stands on a link core (`buildLinkCoreMask`, which
+  // takes in the kerb ring beside a road); a prop units pass through or under may, as on master, where
+  // only asphalt is refused (`canPlaceProp`). On a kerb tile inside a district a refused blocking pick
+  // gives way to a passable street accent, so the kerb keeps its dressing and the lane stays open.
+  const blocksLane = (kind: string, tx: number, tz: number): boolean =>
+    !PASSABLE_OVERHEAD_PROPS.has(kind) && linkCoreMask[tz * MAP_SIZE + tx] === 1;
+  const kerbAccent = (tx: number, tz: number): string =>
+    KERB_PASSABLE_ACCENTS[(tx * 7 + tz * 3) % KERB_PASSABLE_ACCENTS.length];
 
   // Spatial hash for fast O(1) distance queries across props
   const cellSize = 10;
@@ -546,6 +568,7 @@ export function populateRichProps(
         const [tx, tz] = tiles[(cursor + tries) % tiles.length];
         if (!isFurn && isTacticalAvenue(tx, tz)) continue;
         if (!canPlaceProp(tx, tz, allowImpassable, false, isFurn)) continue;
+        if (blocksLane(kind, tx, tz)) continue;
         if (!farEnough(null, tx, tz, minDist)) continue;
         const yaw = getDistrictBlockYaw(kind, tx, tz);
         addProp(kind, tx, tz, minScale, maxScale, yaw);
@@ -581,7 +604,7 @@ export function populateRichProps(
       const [tx, tz] = bucket.curbTiles[i];
       if (!canPlaceProp(tx, tz, false, false, true)) continue;
       if (!farEnough(null, tx, tz, 3.1)) continue;
-      const kind =
+      const streetKind =
         d.kind === 'megacity_core'
           ? MEGA_STREET_ACCENTS[i % MEGA_STREET_ACCENTS.length]
           : i % 3 === 0
@@ -589,6 +612,7 @@ export function populateRichProps(
             : i % 3 === 1
               ? 'cyberFence'
               : 'parkedCar';
+      const kind = blocksLane(streetKind, tx, tz) ? kerbAccent(tx, tz) : streetKind;
       const isFurn = STREET_FURNITURE_TYPES.has(kind);
       addProp(kind, tx, tz, 0.92, 1.15, isFurn ? getCardinalRoadYaw(kind, tx, tz) : null);
       curbCount++;
@@ -740,7 +764,8 @@ export function populateRichProps(
       const [tx, tz] = cands[(startIdx + k) % cands.length];
       if (!farEnough(null, tx, tz, lotMinDist)) continue;
       const spec = pickDistrictProp(districts[di], tx, tz);
-      addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+      if (blocksLane(spec.kind, tx, tz)) addProp(kerbAccent(tx, tz), tx, tz, 0.92, 1.12, null);
+      else addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
       break;
     }
   }
@@ -757,7 +782,8 @@ export function populateRichProps(
         if (isTacticalAvenue(tx, tz)) continue;
         if (!farEnough(null, tx, tz, tightMinDist)) continue;
         const spec = pickDistrictProp(districts[di], tx, tz);
-        addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+        if (blocksLane(spec.kind, tx, tz)) addProp(kerbAccent(tx, tz), tx, tz, 0.92, 1.12, null);
+        else addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
       }
     }
   }
