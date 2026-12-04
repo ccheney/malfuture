@@ -445,7 +445,6 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     );
     paintFordCrossing(28, GC, 42, GC, 2.4, biomes, heights, moisture, walkGrid, buildGrid, -0.18, GS);
     paintFordCrossing(101, GC, 115, GC, 2.4, biomes, heights, moisture, walkGrid, buildGrid, -0.18, GS);
-    paintFordCrossing(68, 30, 76, 30, 2.2, biomes, heights, moisture, walkGrid, buildGrid, -0.18, GS);
 
     // Central high badlands mesa + 3 flanking terraced mesas (>= 1.8m) with smooth switchback ramps
     paintTerracedPlateau(GC, GC, 13, 13, 2.25, biomes, heights, walkGrid, buildGrid, seed + 83, spawns, {}, GS);

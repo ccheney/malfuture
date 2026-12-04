@@ -1125,9 +1125,9 @@ export class ExpansionRenderer {
       const lenWorld = lenTiles * TILE_SIZE;
 
       if (inBounds(wx, wz, lenWorld * 0.65 + 6.0) && this._isExplored(sim, wx, wz)) {
-        const yaw = axis === 'x' ? Math.PI * 0.5 : 0;
-        const dx = axis === 'x' ? 1 : 0;
-        const dz = axis === 'z' ? 1 : 0;
+        const yaw = Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
+        const dx = Math.sin(yaw);
+        const dz = Math.cos(yaw);
         const deckY = br.y ?? 0.22;
 
         if (br.state === 'destroyed') {

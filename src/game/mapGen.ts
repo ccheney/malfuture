@@ -20,7 +20,6 @@ import {
   BIOME,
   TERRAIN_VERTEX_STRIDE,
   LEGACY_GEN_SIZE,
-  DEFAULT_ROAD_GRID_LINES,
   EXPANSION_MAP_BY_ID,
   WAVE2_MAP_BY_ID,
   WAVE2_MAPS,
@@ -41,7 +40,8 @@ import {
   type SalvageNode,
 } from './map/constants.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
-import { paintCityRoadGrid, cleanAsphaltArtifacts } from './map/roadsAndUrban.js';
+import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
+import { routeInterCityHighways, paintDistrictStreetGrids, pruneDeadEndRoadStubs } from './map/highwayRouter.js';
 import {
   createMapObject,
   ensureCrystalPocketWalkable,
@@ -156,9 +156,6 @@ export function generateMap(
   const baseHeight = recipe.baseHeight;
   const theme = recipe.theme;
   const preserveRoadElevation = recipe.preserveRoadElevation;
-  const roadGridLines = recipe.roadGridLines
-    ? recipe.roadGridLines.map((v) => scaleCoord(v, 4))
-    : DEFAULT_ROAD_GRID_LINES;
 
   const rawHints = recipe.expansionHints || {};
   const expansionHints: ExpansionHints = { ...rawHints };
@@ -212,16 +209,40 @@ export function generateMap(
     });
   }
 
-  paintCityRoadGrid(
+  const districtRng = new SeededRNG((seed ^ 0x4b1d2e3f) >>> 0);
+  const urbanDistricts = generateUrbanDistricts(
+    { biomes, walkGrid, moisture, spawns, salvageNodes, theme },
+    districtRng,
+    0.8
+  );
+
+  // Route terrain-aware inter-city highways connecting districts & spawns, plus district-scoped street grids
+  const highwayPlan = routeInterCityHighways({
     biomes,
     heights,
     walkGrid,
     buildGrid,
     spawns,
+    districts: urbanDistricts,
     seepNodes,
     salvageNodes,
     starterClusters,
-    roadGridLines,
+    roadHeight: preserveRoadElevation ? null : 0.12,
+  });
+  if (highwayPlan.autoBridges.length > 0) {
+    expansionHints.autoBridges = highwayPlan.autoBridges;
+  }
+
+  paintDistrictStreetGrids(
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    urbanDistricts,
+    seepNodes,
+    salvageNodes,
+    starterClusters,
     preserveRoadElevation
   );
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
@@ -254,6 +275,8 @@ export function generateMap(
 
   ensureMapConnectivity({ spawns, biomes, walkGrid, buildGrid, heights, size: MAP_SIZE });
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
+  pruneDeadEndRoadStubs(biomes, walkGrid, MAP_SIZE);
+  const edgePortals = highwayPlan.edgePortals;
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -287,7 +310,9 @@ export function generateMap(
     salvageNodes,
     initialCrystals,
     props,
-    urbanDistricts: [],
+    urbanDistricts,
+    tunnels: highwayPlan.tunnels,
+    edgePortals,
     spawns,
   });
 

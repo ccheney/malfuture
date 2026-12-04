@@ -1073,3 +1073,87 @@ test('Procedural Map Variety: distinct archetypes, spawn layouts & guaranteed co
   assert.ok(islandArchs.size >= 2, `Expected >= 2 island archetypes, got ${[...islandArchs].join(', ')}`);
   assert.ok(dryArchs.size >= 3, `Expected >= 3 dry archetypes, got ${[...dryArchs].join(', ')}`);
 });
+
+// 96. Phase 1 Civil Engineering: True Arbitrary-Angle Bridges, Connected Districts & Aligned Rail/Overpass Props
+test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected districts, and aligned rail/overpass placement', () => {
+  const mapIds = ['rustbasin', 'bridgehead', 'sunken_harbor', 'slag_delta', 'fourway_overpass'];
+  const procRivers = generateMap('procedural', 4242, {
+    players: 2,
+    theme: 'megacity',
+    resources: 'standard',
+    urbanDensity: 'standard',
+    waterLevel: 'rivers',
+  });
+  const procDry = generateMap('procedural', 4242, {
+    players: 2,
+    theme: 'wasteland',
+    resources: 'standard',
+    urbanDensity: 'standard',
+    waterLevel: 'dry',
+  });
+
+  // Dry procedural map should have zero floating bridges
+  assert.equal(procDry.bridges.length, 0, 'Dry procedural map must not spawn bridges over dry dirt');
+
+  for (const map of [...mapIds.map((id) => generateMap(id)), procRivers]) {
+    assert.ok(Array.isArray(map.urbanDistricts) && map.urbanDistricts.length >= 2, `${map.id}: missing urbanDistricts`);
+
+    // Every bridge must have finite yaw, cross WATER/SEEP, and have walkable dry approaches
+    for (const br of map.bridges) {
+      assert.ok(Number.isFinite(br.yaw), `${map.id} ${br.id}: missing finite yaw`);
+      assert.ok(br.tiles.length >= 4, `${map.id} ${br.id}: expected >= 4 bridge tiles`);
+      const ax = br.ax ?? br.tx;
+      const az = br.az ?? br.tz;
+      const bx = br.bx ?? br.tx;
+      const bz = br.bz ?? br.tz;
+      let nearWaterOrSeep = 0;
+      const steps = Math.max(6, Math.ceil(Math.hypot(bx - ax, bz - az) * 1.5));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const tx = Math.max(3, Math.min(MAP_SIZE - 4, Math.round(ax + (bx - ax) * t)));
+        const tz = Math.max(3, Math.min(MAP_SIZE - 4, Math.round(az + (bz - az) * t)));
+        for (let dz = -3; dz <= 3; dz++) {
+          for (let dx = -3; dx <= 3; dx++) {
+            const nb = map.biomes[(tz + dz) * MAP_SIZE + (tx + dx)];
+            if (nb === BIOME.WATER || nb === BIOME.SEEP) nearWaterOrSeep++;
+          }
+        }
+      }
+      assert.ok(nearWaterOrSeep >= 2, `${map.id} ${br.id}: bridge must cross WATER or SEEP, not dry land`);
+    }
+
+    // Every urbanDistrict must be reachable from spawns[0]
+    const pf = new Pathfinder(map);
+    for (const d of map.urbanDistricts) {
+      let targetTx = d.cx;
+      let targetTz = d.cz;
+      if (!pf.isTileWalkable(targetTx, targetTz)) {
+        outer: for (let r = 1; r <= 6; r++) {
+          for (let dz = -r; dz <= r; dz++) {
+            for (let dx = -r; dx <= r; dx++) {
+              if (pf.isTileWalkable(d.cx + dx, d.cz + dz)) {
+                targetTx = d.cx + dx;
+                targetTz = d.cz + dz;
+                break outer;
+              }
+            }
+          }
+        }
+      }
+      const path = pf.findPath(map.spawns[0].tx, map.spawns[0].tz, targetTx, targetTz, { smooth: false });
+      assert.ok(path.length >= 2, `${map.id}: district ${d.id} must be connected to spawn 0`);
+    }
+
+    // monorailStation must sit near maglevRoute (never random open dirt)
+    const maglev = map.maglevRoute || [];
+    for (const p of map.props) {
+      if (p.type === 'monorailStation' && maglev.length > 0) {
+        const minRailDist = Math.min(...maglev.map((pt) => Math.hypot(p.x - pt.x, p.z - pt.z)));
+        assert.ok(
+          minRailDist <= 14.0,
+          `${map.id}: monorailStation must align near maglevRoute (dist=${minRailDist.toFixed(1)})`
+        );
+      }
+    }
+  }
+});

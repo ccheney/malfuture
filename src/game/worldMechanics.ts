@@ -32,6 +32,11 @@ export interface WorldPosInput {
   tiles?: Array<number | { tx: number; tz: number }>;
   kioskTx?: number;
   kioskTz?: number;
+  ax?: number;
+  az?: number;
+  bx?: number;
+  bz?: number;
+  yaw?: number;
   hp?: number;
 }
 
@@ -134,7 +139,12 @@ export interface BridgeEntry {
   tx: number;
   tz: number;
   length: number;
-  axis: 'x' | 'z';
+  axis: 'x' | 'z' | 'diag';
+  ax?: number;
+  az?: number;
+  bx?: number;
+  bz?: number;
+  yaw: number;
   x: number;
   y: number;
   z: number;
@@ -823,9 +833,10 @@ export class WorldMechanics {
       };
       const tx = b.tx ?? tile.tx;
       const tz = b.tz ?? tile.tz;
-      const axis: 'x' | 'z' = b.axis === 'z' ? 'z' : 'x';
+      const axis: 'x' | 'z' | 'diag' = b.axis === 'z' ? 'z' : b.axis === 'diag' ? 'diag' : 'x';
+      const yaw = Number.isFinite(b.yaw) ? (b.yaw as number) : axis === 'x' ? Math.PI * 0.5 : 0;
       const length = b.length || 6;
-      const tiles = normalizeTileList(sim, b.tiles, tx, tz, length, axis, 1);
+      const tiles = normalizeTileList(sim, b.tiles, tx, tz, length, axis === 'z' ? 'z' : 'x', 1);
 
       const kioskTx = b.kioskTx ?? (axis === 'z' ? tx : clamp(tx - Math.ceil(length * 0.5) - 1, 1, MAP_SIZE - 2));
       const kioskTz = b.kioskTz ?? (axis === 'z' ? clamp(tz - Math.ceil(length * 0.5) - 1, 1, MAP_SIZE - 2) : tz);
@@ -837,6 +848,11 @@ export class WorldMechanics {
         tz,
         length,
         axis,
+        ax: b.ax,
+        az: b.az,
+        bx: b.bx,
+        bz: b.bz,
+        yaw,
         x: center.x,
         y: getGroundY(sim, center.x, center.z),
         z: center.z,

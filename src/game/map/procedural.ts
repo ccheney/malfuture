@@ -26,11 +26,12 @@ import {
 import { buildCornerHeights } from './terrainMesh.js';
 import {
   paintAsphaltPolyline,
-  paintCityRoadGrid,
   paintRingRoad,
   paintSpawnSpokesAndRing,
   cleanAsphaltArtifacts,
+  generateUrbanDistricts,
 } from './roadsAndUrban.js';
+import { routeInterCityHighways, paintDistrictStreetGrids, pruneDeadEndRoadStubs } from './highwayRouter.js';
 import {
   createMapObject,
   paintCliffMesa,
@@ -690,17 +691,41 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
 
   const starterClusters = computeStarterClusters(spawns);
 
-  paintCityRoadGrid(
+  // District-first planning: zone districts BEFORE highway routing and bridges
+  const districtRng = new SeededRNG((mixedSeed ^ 0x4b1d2e3f) >>> 0);
+  const urbanDistricts = generateUrbanDistricts(
+    { biomes, walkGrid, moisture, spawns, salvageNodes, theme },
+    districtRng,
+    densityMult
+  );
+
+  const highwayPlan = routeInterCityHighways({
     biomes,
     heights,
     walkGrid,
     buildGrid,
     spawns,
+    districts: urbanDistricts,
     seepNodes,
     salvageNodes,
     starterClusters,
-    procGridLines
-  );
+    roadHeight: waterLevel === 'islands' ? 0.24 : 0.16,
+  });
+
+  if (roadTopology === 'orthogonal_grid' || procGridLines.length > 0) {
+    paintDistrictStreetGrids(
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      spawns,
+      urbanDistricts,
+      seepNodes,
+      salvageNodes,
+      starterClusters,
+      false
+    );
+  }
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
   stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
 
@@ -717,6 +742,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
 
   ensureMapConnectivity({ spawns, biomes, walkGrid, buildGrid, heights, size: MAP_SIZE });
   cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
+  pruneDeadEndRoadStubs(biomes, walkGrid, MAP_SIZE);
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -762,7 +788,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     salvageNodes,
     initialCrystals,
     props,
-    urbanDistricts: [],
+    urbanDistricts,
+    tunnels: highwayPlan.tunnels,
+    edgePortals: highwayPlan.edgePortals,
     spawns,
   });
 
@@ -801,7 +829,10 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const procScrapCount = resources === 'abundant' || players >= 6 ? 6 : resources === 'rich' || players >= 3 ? 5 : 4;
   populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, procScrapCount);
 
-  attachExpansionFeatures(map, rng, used, { midAngles });
+  attachExpansionFeatures(map, rng, used, {
+    midAngles,
+    autoBridges: highwayPlan.autoBridges,
+  });
 
   if (!previewOnly) {
     populateRichProps(map, used, rng, {

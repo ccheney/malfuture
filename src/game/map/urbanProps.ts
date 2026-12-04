@@ -190,8 +190,11 @@ export function populateRichProps(
   const propBuckets = new Map<number, MapProp[]>();
   const bucketKey = (cx: number, cz: number): number => ((cx + 128) << 10) | (cz + 128);
 
-  // Generate 5-8 condensed functional urban districts and store on map.urbanDistricts
-  const districts = generateUrbanDistricts(map, rng, densityMult);
+  // Reuse pre-computed urban districts (zoned before highways), or generate if omitted
+  const districts =
+    Array.isArray(map.urbanDistricts) && map.urbanDistricts.length > 0
+      ? map.urbanDistricts
+      : generateUrbanDistricts(map, rng, densityMult);
   const districtTileIndex = new Int16Array(MAP_SIZE * MAP_SIZE);
   districtTileIndex.fill(-1);
   for (let di = 0; di < districts.length; di++) {
@@ -417,6 +420,14 @@ export function populateRichProps(
 
   // Clean 2-tile walkable cross-alleys inside dense districts so units path smoothly
   const isTacticalAvenue = (tx: number, tz: number): boolean => (tx + 10) % 20 < 2 || (tz + 10) % 20 < 2;
+  const getDistrictBlockYaw = (kind: string, tx: number, tz: number): number => {
+    const eRoad = tx + 1 < MAP_SIZE && biomes[tz * MAP_SIZE + tx + 1] === BIOME.ASPHALT;
+    const wRoad = tx - 1 >= 0 && biomes[tz * MAP_SIZE + tx - 1] === BIOME.ASPHALT;
+    const sRoad = tz + 1 < MAP_SIZE && biomes[(tz + 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
+    const nRoad = tz - 1 >= 0 && biomes[(tz - 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
+    if (eRoad || wRoad || nRoad || sRoad) return getCardinalRoadYaw(kind, tx, tz);
+    return ((tx + tz) & 3) * (Math.PI * 0.5);
+  };
 
   // 1. Seed condensed district signature cores & ensure functional diversity inside every district
   const seedFromDistrictList = (
@@ -438,7 +449,7 @@ export function populateRichProps(
         if (!isFurn && isTacticalAvenue(tx, tz)) continue;
         if (!canPlaceProp(tx, tz, allowImpassable, false, isFurn)) continue;
         if (!farEnough(null, tx, tz, minDist)) continue;
-        const yaw = isFurn ? getCardinalRoadYaw(kind, tx, tz) : null;
+        const yaw = getDistrictBlockYaw(kind, tx, tz);
         addProp(kind, tx, tz, minScale, maxScale, yaw);
         cursor = (cursor + tries + 1) % Math.max(1, tiles.length);
         placed = true;
@@ -499,6 +510,17 @@ export function populateRichProps(
     return false;
   };
 
+  const FOOTPRINT_2X2_TYPES = new Set([
+    'megaplexBlock',
+    'skylineCitadel',
+    'urbanCanopyBlock',
+    'pyramidZiggurat',
+    'holoMall',
+    'skybridgeTwin',
+    'corpPyramid',
+  ]);
+  const SAFE_1X1_DISTRICT_FALLBACKS = ['habBlock', 'ramenArcade', 'transitArcade', 'cyberSpire', 'arcologyBlock'];
+
   const pickDistrictProp = (
     district: UrbanDistrict,
     tx: number,
@@ -508,26 +530,38 @@ export function populateRichProps(
     const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
     const roll = rng.next();
 
+    const clampFootprint = (spec: {
+      kind: string;
+      minS: number;
+      maxS: number;
+      yaw: number | null;
+    }): { kind: string; minS: number; maxS: number; yaw: number | null } => {
+      if (adjAsphalt && FOOTPRINT_2X2_TYPES.has(spec.kind)) {
+        const fk = SAFE_1X1_DISTRICT_FALLBACKS[rng.int(0, SAFE_1X1_DISTRICT_FALLBACKS.length - 1)];
+        return { kind: fk, minS: 0.94, maxS: 1.28, yaw: getDistrictBlockYaw(fk, tx, tz) };
+      }
+      return spec;
+    };
+
     if (district.kind === 'megacity_core') {
       if (adjAsphalt && roll < 0.24) {
         const fk = MEGA_STREET_ACCENTS[rng.int(0, MEGA_STREET_ACCENTS.length - 1)];
-        const isFurn = STREET_FURNITURE_TYPES.has(fk);
-        return { kind: fk, minS: 0.92, maxS: 1.18, yaw: isFurn ? getCardinalRoadYaw(fk, tx, tz) : null };
+        return { kind: fk, minS: 0.92, maxS: 1.18, yaw: getDistrictBlockYaw(fk, tx, tz) };
       }
       if (distRatio < 0.56) {
         if (roll < 0.16) {
           const pk = MEGA_PLAZA_LANDMARKS[rng.int(0, MEGA_PLAZA_LANDMARKS.length - 1)];
-          return { kind: pk, minS: 1.02, maxS: 1.34, yaw: null };
+          return clampFootprint({ kind: pk, minS: 1.02, maxS: 1.34, yaw: getDistrictBlockYaw(pk, tx, tz) });
         }
         const tk = MEGA_TOWERS[rng.int(0, MEGA_TOWERS.length - 1)];
-        return { kind: tk, minS: 1.06, maxS: 1.56, yaw: null };
+        return clampFootprint({ kind: tk, minS: 1.06, maxS: 1.56, yaw: getDistrictBlockYaw(tk, tx, tz) });
       }
       if (roll < 0.52) {
         const tk = MEGA_TOWERS[rng.int(0, MEGA_TOWERS.length - 1)];
-        return { kind: tk, minS: 0.98, maxS: 1.44, yaw: null };
+        return clampFootprint({ kind: tk, minS: 0.98, maxS: 1.44, yaw: getDistrictBlockYaw(tk, tx, tz) });
       }
       const mk = MEGA_MID_BLOCKS[rng.int(0, MEGA_MID_BLOCKS.length - 1)];
-      return { kind: mk, minS: 0.96, maxS: 1.38, yaw: null };
+      return clampFootprint({ kind: mk, minS: 0.96, maxS: 1.38, yaw: getDistrictBlockYaw(mk, tx, tz) });
     }
 
     if (district.kind === 'industrial_hub') {
@@ -537,26 +571,23 @@ export function populateRichProps(
       }
       if (roll < 0.85) {
         const ik = INDUSTRIAL_PROPS[rng.int(0, INDUSTRIAL_PROPS.length - 1)];
-        return { kind: ik, minS: 0.96, maxS: 1.36, yaw: null };
+        return clampFootprint({ kind: ik, minS: 0.96, maxS: 1.36, yaw: getDistrictBlockYaw(ik, tx, tz) });
       }
       const ak = INDUSTRIAL_ACCENTS[rng.int(0, INDUSTRIAL_ACCENTS.length - 1)];
-      const isFurn = STREET_FURNITURE_TYPES.has(ak);
-      return { kind: ak, minS: 0.92, maxS: 1.24, yaw: isFurn ? getCardinalRoadYaw(ak, tx, tz) : null };
+      return clampFootprint({ kind: ak, minS: 0.92, maxS: 1.24, yaw: getDistrictBlockYaw(ak, tx, tz) });
     }
 
     // bio_civic
     if (adjAsphalt && roll < 0.18) {
       const fk = ['streetLamp', 'cyberFence', 'solarMarketCanopy', 'transitHubPavilion'][rng.int(0, 3)];
-      const isFurn = STREET_FURNITURE_TYPES.has(fk);
-      return { kind: fk, minS: 0.92, maxS: 1.18, yaw: isFurn ? getCardinalRoadYaw(fk, tx, tz) : null };
+      return { kind: fk, minS: 0.92, maxS: 1.18, yaw: getDistrictBlockYaw(fk, tx, tz) };
     }
     if (roll < 0.84) {
       const bk = BIO_CIVIC_PROPS[rng.int(0, BIO_CIVIC_PROPS.length - 1)];
-      return { kind: bk, minS: 0.94, maxS: 1.36, yaw: null };
+      return clampFootprint({ kind: bk, minS: 0.94, maxS: 1.36, yaw: getDistrictBlockYaw(bk, tx, tz) });
     }
     const ak = BIO_CIVIC_ACCENTS[rng.int(0, BIO_CIVIC_ACCENTS.length - 1)];
-    const isFurn = STREET_FURNITURE_TYPES.has(ak);
-    return { kind: ak, minS: 0.92, maxS: 1.22, yaw: isFurn ? getCardinalRoadYaw(ak, tx, tz) : null };
+    return clampFootprint({ kind: ak, minS: 0.92, maxS: 1.22, yaw: getDistrictBlockYaw(ak, tx, tz) });
   };
 
   const districtBudget = Math.min(
@@ -657,33 +688,46 @@ export function populateRichProps(
     }
   };
 
-  // Enriched roadside hardware & highway structures along avenues & base rims (ZERO skyscrapers)
+  // Place monorailStation & monorailGantry strictly aligned along map.maglevRoute (or industrial hub fallback if no route)
+  const maglevPts = Array.isArray(map.maglevRoute) ? map.maglevRoute : [];
+  if (maglevPts.length >= 2) {
+    let placedRailStations = 0;
+    for (let i = 0; i < maglevPts.length && props.length < maxPropCap; i++) {
+      const cur = maglevPts[i];
+      const next = maglevPts[(i + 1) % maglevPts.length];
+      const railYaw = Math.atan2(next.x - cur.x, next.z - cur.z);
+      const rx = -Math.cos(railYaw);
+      const rz = Math.sin(railYaw);
+      const kind = i % 2 === 0 && placedRailStations < 4 ? 'monorailStation' : 'monorailGantry';
+      for (const side of [2, -2, 3, -3]) {
+        const candTx = clamp(Math.round(cur.tx + rx * side), 3, MAP_SIZE - 4);
+        const candTz = clamp(Math.round(cur.tz + rz * side), 3, MAP_SIZE - 4);
+        if (!canPlaceProp(candTx, candTz, false, false, false)) continue;
+        if (!farEnough(null, candTx, candTz, 4.5)) continue;
+        addProp(kind, candTx, candTz, 0.96, 1.14, railYaw);
+        if (kind === 'monorailStation') placedRailStations++;
+        break;
+      }
+    }
+  } else {
+    for (let di = 0; di < districts.length; di++) {
+      const bucket = districtTileBuckets[di];
+      if (bucket.allTiles.length > 0) {
+        seedFromDistrictList(bucket, ['monorailStation', 'monorailGantry'], 4.0, 0.96, 1.14, false);
+        break;
+      }
+    }
+  }
+
+  // Enriched roadside hardware & aligned highway structures (never scatter bridges/overpasses in random open dirt!)
   addFrontierPool('streetLamp', [curbTiles, baseRimTiles, roadsideTiles], 120, 9.0, 0.94, 1.12, false, true);
   addFrontierPool('cyberFence', [curbTiles, baseRimTiles, roadsideTiles], 90, 9.5, 0.94, 1.15, false, true);
   addFrontierPool('parkedCar', [curbTiles, baseRimTiles, roadsideTiles], 78, 10.0, 0.92, 1.12, false, true);
-  addFrontierPool('holoBillboard', [baseRimTiles, roadsideTiles, cliffRimTiles], 38, 13.5, 0.95, 1.28, false, false);
-  addFrontierPool('neonSign', [baseRimTiles, roadsideTiles, cliffRimTiles], 40, 12.5, 0.95, 1.32, false, false);
-  addFrontierPool('highwayCloverleaf', [roadsideTiles, dirtScatterTiles], 22, 20.0, 0.96, 1.24, false, false);
-  addFrontierPool(
-    'ruinedOverpass',
-    [baseRimTiles, roadsideTiles, cliffRimTiles, dirtScatterTiles],
-    34,
-    14.0,
-    0.98,
-    1.32,
-    false,
-    false
-  );
-  addFrontierPool(
-    'pipeBridge',
-    [baseRimTiles, roadsideTiles, riverbankTiles, cliffRimTiles],
-    36,
-    13.5,
-    0.95,
-    1.32,
-    false,
-    false
-  );
+  addFrontierPool('holoBillboard', [curbTiles, roadsideTiles, baseRimTiles], 38, 13.5, 0.95, 1.28, false, false);
+  addFrontierPool('neonSign', [curbTiles, roadsideTiles, baseRimTiles], 40, 12.5, 0.95, 1.32, false, false);
+  addFrontierPool('highwayCloverleaf', [curbTiles, roadsideTiles], 8, 28.0, 0.96, 1.18, false, false);
+  addFrontierPool('ruinedOverpass', [roadsideTiles, cliffRimTiles], 10, 24.0, 0.98, 1.24, false, false);
+  addFrontierPool('pipeBridge', [curbTiles, riverbankTiles], 12, 22.0, 0.95, 1.22, false, false);
 
   // Frontier utility & tactical outposts across plains, base perimeters & ridges
   addFrontierPool(
@@ -727,7 +771,7 @@ export function populateRichProps(
     false
   );
 
-  // Non-skyscraper cyberpunk infrastructure & civic outskirts (~30% richer frontier around bases & roads)
+  // Non-skyscraper cyberpunk infrastructure & civic outskirts (Phase 1 excludes monorailStation from random scatter)
   const poolByName: Record<string, Array<[number, number]>> = {
     baseRim: baseRimTiles,
     roadside: roadsideTiles,
@@ -738,6 +782,7 @@ export function populateRichProps(
     outerRidge: outerRidgeTiles,
   };
   for (const [kind, poolNames, targetCount, minDist] of FRONTIER_OUTSKIRT_SPECS) {
+    if (kind === 'monorailStation') continue;
     addFrontierPool(
       kind,
       poolNames.map((n) => poolByName[n]),

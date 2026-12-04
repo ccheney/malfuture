@@ -251,7 +251,17 @@ export function cleanAsphaltArtifacts(biomes: Uint8Array, walkGrid: Uint8Array |
   for (let i = 0; i < pruneIdx.length; i++) biomes[pruneIdx[i]] = BIOME.DIRT;
 }
 
-export function generateUrbanDistricts(map: GameMapLike, rng: SeededRNG, densityMult = 0.8): UrbanDistrict[] {
+export interface UrbanDistrictInput {
+  biomes: Uint8Array;
+  walkGrid: Uint8Array;
+  moisture: Float32Array;
+  spawns: readonly SpawnPoint[];
+  salvageNodes: readonly SalvageNode[];
+  theme: string;
+  urbanDistricts?: UrbanDistrict[];
+}
+
+export function generateUrbanDistricts(map: UrbanDistrictInput, rng: SeededRNG, densityMult = 0.8): UrbanDistrict[] {
   const { biomes, walkGrid, moisture, spawns, salvageNodes } = map;
   const isSparse = densityMult < 0.65;
 
@@ -295,7 +305,7 @@ export function generateUrbanDistricts(map: GameMapLike, rng: SeededRNG, density
   ): boolean => {
     const { kind, radius, label } = spec;
     const margin = Math.max(18, radius + 4);
-    const spawnKeepout = radius + (relaxSpawnKeepout ? 9 : 12);
+    const spawnKeepout = radius + (relaxSpawnKeepout ? 10 : 14);
     const step = 7;
 
     let bestScore = -Infinity;
@@ -419,13 +429,36 @@ export function buildBridgeDescriptor(
   bz: number,
   halfWidth = 1.6,
   preferEnd = 0,
-  usedCrystalSet: Set<number> | null = null
+  usedCrystalSet: Set<number> | null = null,
+  requireWaterCrossing = true
 ): MapBridge | null {
   const { biomes, walkGrid, spawns, salvageNodes } = map;
   const minX = clamp(Math.floor(Math.min(ax, bx) - halfWidth - 1), 2, MAP_SIZE - 3);
   const maxX = clamp(Math.ceil(Math.max(ax, bx) + halfWidth + 1), 2, MAP_SIZE - 3);
   const minZ = clamp(Math.floor(Math.min(az, bz) - halfWidth - 1), 2, MAP_SIZE - 3);
   const maxZ = clamp(Math.ceil(Math.max(az, bz) + halfWidth + 1), 2, MAP_SIZE - 3);
+
+  // Verify the span actually crosses WATER or SEEP (checking just outside the paved deck halfWidth so pre-painted causeways still detect flanking water)
+  const spanSamples = Math.max(6, Math.ceil(Math.hypot(bx - ax, bz - az) * 1.5));
+  const checkR = Math.max(2, Math.ceil(halfWidth) + 1);
+  let waterCrossCount = 0;
+  for (let s = 0; s <= spanSamples; s++) {
+    const t = s / spanSamples;
+    const stx = clamp(Math.round(ax + (bx - ax) * t), checkR, MAP_SIZE - 1 - checkR);
+    const stz = clamp(Math.round(az + (bz - az) * t), checkR, MAP_SIZE - 1 - checkR);
+    let hitsWater = false;
+    for (let dz = -checkR; dz <= checkR && !hitsWater; dz++) {
+      for (let dx = -checkR; dx <= checkR; dx++) {
+        const nb = biomes[(stz + dz) * MAP_SIZE + (stx + dx)];
+        if (nb === BIOME.WATER || nb === BIOME.SEEP) {
+          hitsWater = true;
+          break;
+        }
+      }
+    }
+    if (hitsWater) waterCrossCount++;
+  }
+  if (requireWaterCrossing && waterCrossCount < 2) return null;
 
   const tiles: TilePoint[] = [];
   const tileSet = new Set<number>();
@@ -450,11 +483,28 @@ export function buildBridgeDescriptor(
   }
   if (tiles.length < 4) return null;
 
+  // Ensure both bridge endpoints anchor cleanly onto walkable dry approaches
   const dx = bx - ax;
   const dz = bz - az;
   const spanLen = Math.hypot(dx, dz) || 1;
   const ux = dx / spanLen;
   const uz = dz / spanLen;
+  const yaw = Math.atan2(dx, dz);
+
+  const isDryWalkable = (tx: number, tz: number): boolean => {
+    if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
+    const idx = tz * MAP_SIZE + tx;
+    const b = biomes[idx];
+    return walkGrid[idx] === 1 && b !== BIOME.WATER && b !== BIOME.SEEP && b !== BIOME.CLIFF;
+  };
+  let endAOk = false;
+  let endBOk = false;
+  for (let step = 0; step <= 3; step++) {
+    if (isDryWalkable(Math.round(ax - ux * step), Math.round(az - uz * step))) endAOk = true;
+    if (isDryWalkable(Math.round(bx + ux * step), Math.round(bz + uz * step))) endBOk = true;
+  }
+  if (!endAOk || !endBOk) return null;
+
   const axis = Math.abs(dx) >= Math.abs(dz) * 1.4 ? 'x' : Math.abs(dz) >= Math.abs(dx) * 1.4 ? 'z' : 'diag';
   const cx = clamp(Math.round((ax + bx) * 0.5), 4, MAP_SIZE - 5);
   const cz = clamp(Math.round((az + bz) * 0.5), 4, MAP_SIZE - 5);
@@ -518,6 +568,11 @@ export function buildBridgeDescriptor(
     tz: cz,
     x: centerWorld.x,
     z: centerWorld.z,
+    ax,
+    az,
+    bx,
+    bz,
+    yaw,
     length: Math.max(4, Math.round(spanLen)),
     axis,
     kioskTx,
@@ -549,8 +604,10 @@ export function buildMapBridges(
     specs.push(
       [sc(25), sc(45), sc(45), sc(25), 1.5 * scale],
       [sc(98), sc(118), sc(118), sc(98), 1.5 * scale],
-      [sc(45), sc(99), sc(62), sc(82), 1.5 * scale],
-      [sc(82), sc(62), sc(99), sc(45), 1.5 * scale]
+      [sc(44), sc(80), sc(58), sc(66), 1.5 * scale],
+      [sc(82), sc(102), sc(102), sc(82), 1.5 * scale],
+      [sc(53), sc(91), sc(64), sc(80), 1.5 * scale],
+      [sc(80), sc(64), sc(91), sc(53), 1.5 * scale]
     );
   } else if (map.id === 'slag_delta') {
     for (const deg of [90, 210, 330]) {
@@ -599,25 +656,15 @@ export function buildMapBridges(
         1.6 * scale,
       ]);
     }
-  } else if (map.id === 'procedural' && map.proceduralConfig?.waterLevel && map.proceduralConfig.waterLevel !== 'dry') {
-    const midAngles = extraHints.midAngles || [];
-    const ringR = 32 * scale;
-    const span = 6 * scale;
-    for (let i = 0; i < midAngles.length; i++) {
-      const ang = midAngles[i];
-      const ux = Math.cos(ang);
-      const uz = Math.sin(ang);
-      const px = -uz;
-      const pz = ux;
-      const cx = half + ux * ringR;
-      const cz = half + uz * ringR;
-      specs.push([
-        Math.round(cx - px * span),
-        Math.round(cz - pz * span),
-        Math.round(cx + px * span),
-        Math.round(cz + pz * span),
-        1.6 * scale,
-      ]);
+  }
+
+  // Merge validated highway water-crossings (autoBridges), deduplicating against explicit specs
+  if (Array.isArray(extraHints.autoBridges) && extraHints.autoBridges.length > 0) {
+    for (const ab of extraHints.autoBridges) {
+      const mx = (ab[0] + ab[2]) * 0.5;
+      const mz = (ab[1] + ab[3]) * 0.5;
+      const dup = specs.some(([ex0, ez0, ex1, ez1]) => Math.hypot((ex0 + ex1) * 0.5 - mx, (ez0 + ez1) * 0.5 - mz) < 12);
+      if (!dup) specs.push(ab);
     }
   }
 
@@ -633,7 +680,8 @@ export function buildMapBridges(
       bz,
       hw ?? 1.6 * scale,
       i,
-      usedCrystalSet
+      usedCrystalSet,
+      true
     );
     if (br) bridges.push(br);
   }

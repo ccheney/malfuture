@@ -125,11 +125,11 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
     paintFordCrossing(88, 68, 88, 96, 2.5, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
     paintFordCrossing(122, 86, 122, 109, 2.5, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
 
-    // 3 Destructible harbor highway bridges + waterfront boulevards
+    // 3 Destructible harbor highway bridges connected cleanly into north & south waterfront boulevards
     paintAsphaltPolyline(
       [
         [38, 34],
-        [38, 70],
+        [38, 108],
       ],
       1.35,
       biomes,
@@ -154,7 +154,7 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
     );
     paintAsphaltPolyline(
       [
-        [106, 74],
+        [106, 34],
         [106, 110],
       ],
       1.35,

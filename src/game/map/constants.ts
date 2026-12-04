@@ -136,6 +136,11 @@ export interface MapBridge {
   tz: number;
   x: number;
   z: number;
+  ax?: number;
+  az?: number;
+  bx?: number;
+  bz?: number;
+  yaw?: number;
   length: number;
   axis: string;
   kioskTx: number;
@@ -143,6 +148,31 @@ export interface MapBridge {
   kioskX: number;
   kioskZ: number;
   tiles: TilePoint[];
+}
+
+export interface MapTunnel {
+  id: string;
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  cx: number;
+  cz: number;
+  x: number;
+  z: number;
+  yaw: number;
+  length: number;
+  tiles: TilePoint[];
+}
+
+export interface MapEdgePortal {
+  id: string;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  yaw: number;
+  label: string;
 }
 
 export interface MapFeatureAnchor extends WorldTilePoint {
@@ -178,6 +208,7 @@ export type ExplicitCoordEntry = [number, number, ...Array<number | string>];
 
 export interface ExpansionHints {
   explicitBridges?: Array<[number, number, number, number, number?]>;
+  autoBridges?: Array<[number, number, number, number, number?]>;
   explicitRelics?: ExplicitCoordEntry[];
   explicitVaults?: ExplicitCoordEntry[];
   explicitMaglev?: ExplicitCoordEntry[];
@@ -292,6 +323,8 @@ export interface MapDataFields {
   maglevRoute?: WorldTilePoint[];
   waystations?: MapWaystationAnchor[];
   bridges?: MapBridge[];
+  tunnels?: MapTunnel[];
+  edgePortals?: MapEdgePortal[];
   garrisons?: MapGarrisonAnchor[];
   sacredSites?: MapHazardAnchor[];
   collapsibleChokes?: MapChokeAnchor[];
@@ -468,9 +501,7 @@ export const MEGA_MID_BLOCKS = [
   'commsRelayTower',
   'transitArcade',
   'ramenArcade',
-  'monorailGantry',
   'skyGardenTerrace',
-  'monorailStation',
 ];
 
 export const MEGA_PLAZA_LANDMARKS = [
@@ -509,7 +540,6 @@ export const INDUSTRIAL_PROPS = [
   'industrialComplex',
   'substationRelayTower',
   'orbitalLiftAnchor',
-  'monorailStation',
 ];
 
 export const INDUSTRIAL_ACCENTS = ['pipeBridge', 'cyberCrateCluster', 'streetLamp', 'cyberFence', 'parkedCar'];
