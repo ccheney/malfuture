@@ -2006,8 +2006,21 @@ test('Road stage: preview and match maps share terrain and worldGraph; portal ro
     assert.equal(biomeDiff, 0, `${key}: preview biomes differ on ${biomeDiff} tiles outside outpost pads`);
 
     for (const portal of m.edgePortals) {
-      const toEdge = Math.min(portal.tx, portal.tz, MAP_SIZE - 1 - portal.tx, MAP_SIZE - 1 - portal.tz);
-      assert.ok(toEdge <= 3, `${key}: portal ${portal.label} road stops ${toEdge} tiles from the edge`);
+      const sides = [portal.tz, MAP_SIZE - 1 - portal.tz, portal.tx, MAP_SIZE - 1 - portal.tx];
+      const toEdge = Math.min(...sides);
+      // The run-out goes on to tile 1 unless the next three-wide row toward the edge holds water,
+      // seep, cliff or concrete.
+      const side = sides.indexOf(toEdge);
+      const ox = side === 2 ? -1 : side === 3 ? 1 : 0;
+      const oz = side === 0 ? -1 : side === 1 ? 1 : 0;
+      let blocked = false;
+      for (let w = -1; w <= 1; w++) {
+        const bx = portal.tx + ox + (ox === 0 ? w : 0);
+        const bz = portal.tz + oz + (oz === 0 ? w : 0);
+        const b = m.biomes[bz * MAP_SIZE + bx];
+        if (b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.CLIFF || b === BIOME.CONCRETE) blocked = true;
+      }
+      assert.ok(toEdge <= 1 || blocked, `${key}: portal ${portal.label} road stops ${toEdge} tiles from the edge`);
       assert.equal(m.biomes[portal.tz * MAP_SIZE + portal.tx], BIOME.ASPHALT, `${key}: portal tile must be asphalt`);
     }
   }

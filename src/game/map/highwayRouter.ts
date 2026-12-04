@@ -1101,7 +1101,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   const edgePortals: MapEdgePortal[] = [];
   const portalOwnerIds = new Set<number>();
 
-  // A highway that leaves the map runs on to the last paintable tile (2 or gridSize - 3) along the
+  // A highway that leaves the map runs on to the last paintable tile (1 or gridSize - 2) along the
   // edge normal, three tiles wide, stopping early at water, seep, cliff, concrete or a spawn build
   // zone. Returns the new road end; the portal place moves there.
   const extendPortalToEdge = (
@@ -1116,12 +1116,12 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     for (;;) {
       const nx = endTx - inDx;
       const nz = endTz - inDz;
-      if (nx < 2 || nx > gridSize - 3 || nz < 2 || nz > gridSize - 3) break;
+      if (nx < 1 || nx > gridSize - 2 || nz < 1 || nz > gridSize - 2) break;
       let clear = true;
       for (let w = -1; w <= 1 && clear; w++) {
         const sx = nx + (inDx === 0 ? w : 0);
         const sz = nz + (inDz === 0 ? w : 0);
-        if (sx < 2 || sx > gridSize - 3 || sz < 2 || sz > gridSize - 3) continue;
+        if (sx < 1 || sx > gridSize - 2 || sz < 1 || sz > gridSize - 2) continue;
         const sb = biomes[sz * gridSize + sx];
         if (
           sb === BIOME.WATER ||
@@ -1137,7 +1137,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       for (let w = -1; w <= 1; w++) {
         const sx = nx + (inDx === 0 ? w : 0);
         const sz = nz + (inDz === 0 ? w : 0);
-        if (sx < 2 || sx > gridSize - 3 || sz < 2 || sz > gridSize - 3) continue;
+        if (sx < 1 || sx > gridSize - 2 || sz < 1 || sz > gridSize - 2) continue;
         const sIdx = sz * gridSize + sx;
         biomes[sIdx] = BIOME.ASPHALT;
         setHeight(sIdx);
