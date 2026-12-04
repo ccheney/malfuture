@@ -26,8 +26,11 @@ function clampInt(v: number, lo: number, hi: number): number {
 }
 import {
   addPlace,
+  findArterialJunctions,
+  findDistrictHighwayEntries,
   findHighwayJunctions,
   findPipelineCrossings,
+  findPowerCrossings,
   findSeverableRoadLinks,
   type Link,
   type PipelineCrossing,
@@ -54,6 +57,7 @@ export interface VignettePlacementContext {
   crystalBuildingClearance: Uint8Array;
   districtTileIndex: Int16Array;
   reservedClearSet?: Set<number>;
+  linkCoreMask?: Uint8Array;
   maxPropCap: number;
   stats?: { placementAttempts: number };
   pipeCrossings?: PipelineCrossing[];
@@ -65,8 +69,75 @@ export interface VignettePlacementContext {
     scaleMin: number,
     scaleMax: number,
     yawOverride?: number | null,
-    jitter?: number
+    jitter?: number,
+    stageOverride?: string
   ) => MapProp | null;
+}
+
+export const GATEWAY_SIGN_MOUNT_TYPES = new Set<string>([
+  'highwayGantrySpan',
+  'cantileverSignMast',
+  'holoBillboard',
+  'neonBillboardStack',
+  'neonSign',
+  'sectorEdgeBlastPortal',
+]);
+
+/**
+ * Build a tile mask covering `BIOME.ASPHALT` and the lane cores of all `highway`, `arterial`,
+ * `track`, and `maglev` links so blocking props never obstruct any link corridor.
+ */
+export function buildLinkCoreMask(map: GameMapLike): Uint8Array {
+  const size = map.size || DEFAULT_GRID_SIZE;
+  const mask = new Uint8Array(size * size);
+  const { biomes } = map;
+  for (let i = 0; i < mask.length; i++) {
+    if (biomes[i] === BIOME.ASPHALT) mask[i] = 1;
+  }
+
+  const stampSegment = (ax: number, az: number, bx: number, bz: number, r: number): void => {
+    const r2 = r * r;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const lenSq = dx * dx + dz * dz;
+    const x0 = clampInt(Math.floor(Math.min(ax, bx) - r), 0, size - 1);
+    const x1 = clampInt(Math.ceil(Math.max(ax, bx) + r), 0, size - 1);
+    const z0 = clampInt(Math.floor(Math.min(az, bz) - r), 0, size - 1);
+    const z1 = clampInt(Math.ceil(Math.max(az, bz) + r), 0, size - 1);
+    for (let tz = z0; tz <= z1; tz++) {
+      const row = tz * size;
+      for (let tx = x0; tx <= x1; tx++) {
+        let d2: number;
+        if (lenSq < 1e-6) {
+          d2 = (tx - ax) * (tx - ax) + (tz - az) * (tz - az);
+        } else {
+          const rawT = ((tx - ax) * dx + (tz - az) * dz) / lenSq;
+          const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+          const px = ax + dx * t;
+          const pz = az + dz * t;
+          d2 = (tx - px) * (tx - px) + (tz - pz) * (tz - pz);
+        }
+        if (d2 <= r2) mask[row + tx] = 1;
+      }
+    }
+  };
+
+  const links = map.worldGraph?.links || [];
+  for (let li = 0; li < links.length; li++) {
+    const l = links[li];
+    if (l.path.length < 2) continue;
+    let r = 0;
+    if (l.cls === 'highway') r = 1.5;
+    else if (l.cls === 'arterial') r = 1.15;
+    else if (l.cls === 'track') r = 0.95;
+    else if (l.cls === 'maglev') r = 1.05;
+    if (r <= 0) continue;
+    for (let s = 0; s < l.path.length - 1; s++) {
+      stampSegment(l.path[s][0], l.path[s][1], l.path[s + 1][0], l.path[s + 1][1], r);
+    }
+  }
+
+  return mask;
 }
 
 export type PlacementSurface = 'land' | 'asphalt_overhead' | 'concrete_floor' | 'water' | 'water_or_seep' | 'bank';
@@ -108,13 +179,13 @@ export function pushCatenaryLink(
   p0: { x: number; y: number; z: number },
   p1: { x: number; y: number; z: number },
   sag = 1.0,
-  kind: 'power' | 'pipe' = 'power'
+  kind: 'power' | 'pipe' | 'neon' = 'power'
 ): void {
   const { catenaryLinks } = ensureVignetteArrays(map);
-  if (kind !== 'power') {
+  if (kind !== 'power' && kind !== 'neon') {
     let pipeCount = 0;
     for (let i = 0; i < catenaryLinks.length; i++) {
-      if (catenaryLinks[i].kind !== 'power') pipeCount++;
+      if (catenaryLinks[i].kind === 'pipe') pipeCount++;
     }
     if (pipeCount >= 96) return;
   }
@@ -190,7 +261,12 @@ export function canPlaceOnSurface(
   tx: number,
   tz: number,
   surface: PlacementSurface,
-  options: { minSpawnDist?: number; allowNearDistrict?: boolean; allowNearBridge?: boolean } = {}
+  options: {
+    minSpawnDist?: number;
+    allowNearDistrict?: boolean;
+    allowNearBridge?: boolean;
+    allowOnLane?: boolean;
+  } = {}
 ): boolean {
   if (ctx.stats) ctx.stats.placementAttempts++;
   const { map, occupied, usedCrystals, crystalBuildingClearance, reservedClearSet } = ctx;
@@ -206,6 +282,7 @@ export function canPlaceOnSurface(
 
   const b = map.biomes[idx];
   const isPassable = PASSABLE_OVERHEAD_PROPS.has(type);
+  const linkCoreMask = ctx.linkCoreMask ?? (ctx.linkCoreMask = buildLinkCoreMask(map));
 
   if (surface === 'asphalt_overhead') {
     if (!isPassable && type !== 'sectorEdgeBlastPortal') return false;
@@ -221,16 +298,19 @@ export function canPlaceOnSurface(
   }
 
   if (surface === 'water') {
+    if (!isPassable && linkCoreMask[idx]) return false;
     return b === BIOME.WATER;
   }
 
   if (surface === 'water_or_seep') {
+    if (!isPassable && linkCoreMask[idx]) return false;
     return b === BIOME.WATER || b === BIOME.SEEP;
   }
 
   if (surface === 'bank') {
     if (b !== BIOME.DIRT && b !== BIOME.MARSH) return false;
     if (map.walkGrid[idx] !== 1) return false;
+    if (!isPassable && linkCoreMask[idx]) return false;
     if (!options.allowNearBridge && isNearBridgeOrSalvage(map, tx, tz, 2.2)) return false;
     return true;
   }
@@ -238,6 +318,8 @@ export function canPlaceOnSurface(
   // 'land'
   if (b !== BIOME.DIRT && b !== BIOME.MARSH) return false;
   if (map.walkGrid[idx] !== 1) return false;
+  if (!isPassable && linkCoreMask[idx]) return false;
+  if (!isPassable && !options.allowOnLane && map.fields?.lanes?.[idx]) return false;
   if (!isPassable && crystalBuildingClearance[idx]) return false;
   if (!isPassable && isNearProtectedTerrain(map, tx, tz, 2)) return false;
   if (!options.allowNearBridge && isNearBridgeOrSalvage(map, tx, tz, 2.5)) return false;
@@ -254,13 +336,20 @@ function tryPlaceDressingProp(
   scaleMin: number,
   scaleMax: number,
   yaw: number | null,
-  options: { minSpawnDist?: number; allowNearBridge?: boolean; jitter?: number; minPeerDist?: number } = {}
+  options: {
+    minSpawnDist?: number;
+    allowNearBridge?: boolean;
+    allowOnLane?: boolean;
+    jitter?: number;
+    minPeerDist?: number;
+    stage?: string;
+  } = {}
 ): MapProp | null {
   const rx = Math.round(tx);
   const rz = Math.round(tz);
   if (!canPlaceOnSurface(ctx, type, rx, rz, surface, options)) return null;
   if (options.minPeerDist && !ctx.farEnough(type, rx, rz, options.minPeerDist)) return null;
-  return ctx.registerProp(type, rx, rz, scaleMin, scaleMax, yaw, options.jitter ?? 0.08);
+  return ctx.registerProp(type, rx, rz, scaleMin, scaleMax, yaw, options.jitter ?? 0.08, options.stage);
 }
 
 function computeRoadYaw(biomes: Uint8Array, gridSize: number, tx: number, tz: number): number {
@@ -793,7 +882,7 @@ export function placeUtilityLinkDressing(ctx: VignettePlacementContext): void {
     return best;
   };
 
-  // 1. Power links: pylons at bends & fixed 10-tile spacing + catenary spans
+  // 1. Power links: pylons at bends & fixed 10-tile spacing + catenary spans + crossing strobes
   const powerLinks = graph.links.filter((l) => l.cls === 'power' && l.path.length >= 2);
   for (let li = 0; li < powerLinks.length && map.props.length < ctx.maxPropCap; li++) {
     const link = powerLinks[li];
@@ -806,19 +895,29 @@ export function placeUtilityLinkDressing(ctx: VignettePlacementContext): void {
       let pylon = findNearestExistingPylon(sw.x, sw.z, 13.0);
 
       if (!pylon) {
-        for (let oi = 0; oi < OFFSETS_R3.length; oi++) {
-          const [ox, oz] = OFFSETS_R3[oi];
-          const candX = s.tx + ox;
-          const candZ = s.tz + oz;
-          if (candX < 4 || candX >= gridSize - 4 || candZ < 4 || candZ >= gridSize - 4) continue;
-          if (districtTileIndex[candZ * gridSize + candX] >= 0) continue;
-          if (!canPlaceOnSurface(ctx, 'utilityPowerPylon', candX, candZ, 'land', { minSpawnDist: 16 })) continue;
-          if (!ctx.farEnough('utilityPowerPylon', candX, candZ, 8.0)) continue;
-          pylon = ctx.registerProp('utilityPowerPylon', candX, candZ, 0.98, 1.12, s.yaw, 0.04);
-          if (pylon) {
-            placedPylons.push(pylon);
-            break;
+        for (const allowOnLane of [false, true]) {
+          for (let oi = 0; oi < OFFSETS_R3.length; oi++) {
+            const [ox, oz] = OFFSETS_R3[oi];
+            const candX = s.tx + ox;
+            const candZ = s.tz + oz;
+            if (candX < 4 || candX >= gridSize - 4 || candZ < 4 || candZ >= gridSize - 4) continue;
+            if (districtTileIndex[candZ * gridSize + candX] >= 0) continue;
+            if (
+              !canPlaceOnSurface(ctx, 'utilityPowerPylon', candX, candZ, 'land', {
+                minSpawnDist: 16,
+                allowOnLane,
+              })
+            ) {
+              continue;
+            }
+            if (!ctx.farEnough('utilityPowerPylon', candX, candZ, 8.0)) continue;
+            pylon = ctx.registerProp('utilityPowerPylon', candX, candZ, 0.98, 1.12, s.yaw, 0.04, 'network_utility');
+            if (pylon) {
+              placedPylons.push(pylon);
+              break;
+            }
           }
+          if (pylon) break;
         }
       }
 
@@ -840,7 +939,20 @@ export function placeUtilityLinkDressing(ctx: VignettePlacementContext): void {
     }
   }
 
-  // 2. Pipeline links: pipe segments along routes (respecting pipeBridge crossings)
+  // Power crossing aircraft-warning strobes at road/water/maglev crossings
+  const powerCrossings = findPowerCrossings(graph, map.biomes, gridSize, 10);
+  for (let pci = 0; pci < powerCrossings.length; pci++) {
+    const pc = powerCrossings[pci];
+    const cw = map.tileToWorld(pc.tx, pc.tz);
+    const pylon = findNearestExistingPylon(cw.x, cw.z, 18.0);
+    if (pylon) {
+      pushAmbientEmitter(map, pylon.x, pylon.z, 'flare', 0.9, '#ff3b30');
+    } else {
+      pushAmbientEmitter(map, cw.x, cw.z, 'flare', 0.85, '#ff3b30');
+    }
+  }
+
+  // 2. Pipeline links: pipe segments, valve lights, pump houses, and pipeBridge crossings
   const pipeCrossings = ctx.pipeCrossings ?? findPipelineCrossings(graph, map.biomes, gridSize);
   const nearPipeCrossing = (tx: number, tz: number): boolean => {
     for (let i = 0; i < pipeCrossings.length; i++) {
@@ -852,6 +964,7 @@ export function placeUtilityLinkDressing(ctx: VignettePlacementContext): void {
   };
 
   const pipeLinks = graph.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
+  let pumpHouseCount = 0;
   for (let li = 0; li < pipeLinks.length && map.props.length < ctx.maxPropCap; li++) {
     const link = pipeLinks[li];
     const samples = sampleLinkBendsAndSpacing(link.path, 7.5);
@@ -865,16 +978,287 @@ export function placeUtilityLinkDressing(ctx: VignettePlacementContext): void {
           ? 'pipelineJunctionValve'
           : 'pipelineSegmentRun';
 
-      for (let oi = 0; oi < OFFSETS_R3.length; oi++) {
-        const [ox, oz] = OFFSETS_R3[oi];
-        const candX = s.tx + ox;
-        const candZ = s.tz + oz;
-        if (candX < 4 || candX >= gridSize - 4 || candZ < 4 || candZ >= gridSize - 4) continue;
-        if (districtTileIndex[candZ * gridSize + candX] >= 0) continue;
-        if (nearPipeCrossing(candX, candZ)) continue;
-        if (!canPlaceOnSurface(ctx, tryType, candX, candZ, 'land', { minSpawnDist: 17 })) continue;
-        if (!ctx.farEnough(tryType, candX, candZ, tryType === 'pipelineJunctionValve' ? 16 : 6.0)) continue;
-        if (ctx.registerProp(tryType, candX, candZ, 0.96, 1.08, pipeYaw, 0.04)) {
+      let placedPipeProp: MapProp | null = null;
+      for (const allowOnLane of [false, true]) {
+        for (let oi = 0; oi < OFFSETS_R3.length; oi++) {
+          const [ox, oz] = OFFSETS_R3[oi];
+          const candX = s.tx + ox;
+          const candZ = s.tz + oz;
+          if (candX < 4 || candX >= gridSize - 4 || candZ < 4 || candZ >= gridSize - 4) continue;
+          if (districtTileIndex[candZ * gridSize + candX] >= 0) continue;
+          if (nearPipeCrossing(candX, candZ)) continue;
+          if (!canPlaceOnSurface(ctx, tryType, candX, candZ, 'land', { minSpawnDist: 17, allowOnLane })) continue;
+          if (!ctx.farEnough(tryType, candX, candZ, tryType === 'pipelineJunctionValve' ? 16 : 6.0)) continue;
+          placedPipeProp = ctx.registerProp(tryType, candX, candZ, 0.96, 1.08, pipeYaw, 0.04, 'network_utility');
+          if (placedPipeProp) break;
+        }
+        if (placedPipeProp) break;
+      }
+
+      if (placedPipeProp && tryType === 'pipelineJunctionValve') {
+        pushAmbientEmitter(map, placedPipeProp.x, placedPipeProp.z, 'flare', 0.72, '#ff7a28');
+      }
+
+      // Periodic off-lane pump house cluster along pipeline links
+      if (
+        pumpHouseCount < 3 &&
+        si > 0 &&
+        si < samples.length - 1 &&
+        si % 4 === 2 &&
+        ctx.farEnough('storageTankCluster', s.tx, s.tz, 36.0)
+      ) {
+        let pumpTank: MapProp | null = null;
+        for (let oi = 0; oi < OFFSETS_R3.length; oi++) {
+          const [ox, oz] = OFFSETS_R3[oi];
+          const candX = s.tx + ox;
+          const candZ = s.tz + oz;
+          if (candX < 5 || candX >= gridSize - 5 || candZ < 5 || candZ >= gridSize - 5) continue;
+          if (districtTileIndex[candZ * gridSize + candX] >= 0) continue;
+          if (nearPipeCrossing(candX, candZ)) continue;
+          const tankType = pumpHouseCount % 2 === 0 ? 'storageTankCluster' : 'freightSiloRow';
+          if (!canPlaceOnSurface(ctx, tankType, candX, candZ, 'land', { minSpawnDist: 18 })) continue;
+          if (!ctx.farEnough(null, candX, candZ, 3.2)) continue;
+          pumpTank = ctx.registerProp(tankType, candX, candZ, 0.96, 1.08, s.yaw, 0.04, 'network_utility');
+          if (pumpTank) {
+            pumpHouseCount++;
+            pushAmbientEmitter(map, pumpTank.x, pumpTank.z, 'steam', 0.8, '#8ef5ff');
+            const px = Math.cos(s.yaw);
+            const pz = -Math.sin(s.yaw);
+            const vx = Math.round(candX + px * 2);
+            const vz = Math.round(candZ + pz * 2);
+            const valve = tryPlaceDressingProp(ctx, 'pipelineJunctionValve', vx, vz, 'land', 0.95, 1.06, s.yaw, {
+              minSpawnDist: 18,
+              stage: 'network_utility',
+            });
+            if (valve) {
+              pushAmbientEmitter(map, valve.x, valve.z, 'flare', 0.75, '#ff7a28');
+              pushCatenaryLink(
+                map,
+                { x: pumpTank.x, y: pumpTank.y + 2.0, z: pumpTank.z },
+                { x: valve.x, y: valve.y + 1.5, z: valve.z },
+                0.45,
+                'pipe'
+              );
+            }
+            const gx = Math.round(candX - px * 2);
+            const gz = Math.round(candZ - pz * 2);
+            tryPlaceDressingProp(ctx, 'steamVentGrate', gx, gz, 'land', 0.95, 1.05, s.yaw, {
+              minSpawnDist: 18,
+              stage: 'network_utility',
+            });
+            break;
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Compose each urban district's outward perimeter skirt (car parks, depots, outward-facing billboards)
+ * and place a gateway sign mount at EVERY `highway` link entry to a district (#52).
+ */
+export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): void {
+  const { map, rng, occupied } = ctx;
+  const gridSize = map.size || DEFAULT_GRID_SIZE;
+  const districts = map.urbanDistricts || [];
+  if (districts.length === 0) return;
+
+  // 1. Gateway sign mount at EVERY highway link entry to a district
+  const entries = findDistrictHighwayEntries(map.worldGraph, districts);
+  const hasSignageMountNear = (tx: number, tz: number, radiusTiles: number): boolean => {
+    const w = map.tileToWorld(tx, tz);
+    const rWorldSq = radiusTiles * (map.tileSize || 2) * (radiusTiles * (map.tileSize || 2));
+    for (let i = 0; i < map.props.length; i++) {
+      const p = map.props[i];
+      if (!GATEWAY_SIGN_MOUNT_TYPES.has(p.type)) continue;
+      const dx = p.x - w.x;
+      const dz = p.z - w.z;
+      if (dx * dx + dz * dz <= rWorldSq) return true;
+    }
+    return false;
+  };
+
+  for (let ei = 0; ei < entries.length && map.props.length < ctx.maxPropCap; ei++) {
+    const entry = entries[ei];
+    if (hasSignageMountNear(entry.tx, entry.tz, 4.2)) continue;
+
+    const fx = Math.sin(entry.yaw);
+    const fz = Math.cos(entry.yaw);
+    const px = Math.cos(entry.yaw);
+    const pz = -Math.sin(entry.yaw);
+
+    let placed: MapProp | null = null;
+    for (const step of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) {
+      for (const lat of [0, 1, -1]) {
+        const cx = clampInt(Math.round(entry.tx + fx * step + px * lat), 2, gridSize - 3);
+        const cz = clampInt(Math.round(entry.tz + fz * step + pz * lat), 2, gridSize - 3);
+        placed = tryPlaceDressingProp(ctx, 'highwayGantrySpan', cx, cz, 'asphalt_overhead', 0.98, 1.1, entry.yaw, {
+          minSpawnDist: 6.0,
+          allowNearBridge: true,
+          minPeerDist: 2.5,
+          stage: 'highway_dressing',
+        });
+        if (placed) break;
+      }
+      if (placed) break;
+    }
+
+    if (!placed) {
+      for (const step of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
+        for (const side of [1, -1]) {
+          for (const lat of [2, 3, 4]) {
+            const cx = clampInt(Math.round(entry.tx + fx * step + px * side * lat), 2, gridSize - 3);
+            const cz = clampInt(Math.round(entry.tz + fz * step + pz * side * lat), 2, gridSize - 3);
+            placed = tryPlaceDressingProp(ctx, 'cantileverSignMast', cx, cz, 'land', 0.96, 1.1, entry.yaw, {
+              minSpawnDist: 6.0,
+              allowNearBridge: true,
+              allowOnLane: true,
+              minPeerDist: 2.5,
+              stage: 'highway_dressing',
+            });
+            if (placed) break;
+          }
+          if (placed) break;
+        }
+        if (placed) break;
+      }
+    }
+
+    // Final fallback when a highway curves immediately at a bridge/scene footprint around the entry point
+    if (!placed) {
+      for (let rad = 1; rad <= 5 && !placed; rad++) {
+        for (let dz = -rad; dz <= rad && !placed; dz++) {
+          for (let dx = -rad; dx <= rad && !placed; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== rad) continue;
+            const cx = clampInt(entry.tx + dx, 2, gridSize - 3);
+            const cz = clampInt(entry.tz + dz, 2, gridSize - 3);
+            placed =
+              tryPlaceDressingProp(ctx, 'highwayGantrySpan', cx, cz, 'asphalt_overhead', 0.98, 1.1, entry.yaw, {
+                minSpawnDist: 6.0,
+                allowNearBridge: true,
+                minPeerDist: 2.0,
+                stage: 'highway_dressing',
+              }) ??
+              tryPlaceDressingProp(ctx, 'cantileverSignMast', cx, cz, 'land', 0.96, 1.1, entry.yaw, {
+                minSpawnDist: 6.0,
+                allowNearBridge: true,
+                allowOnLane: true,
+                minPeerDist: 2.0,
+                stage: 'highway_dressing',
+              });
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Outward perimeter skirts around each district (car parks, depots, outward billboards)
+  const linkCoreMask = ctx.linkCoreMask ?? (ctx.linkCoreMask = buildLinkCoreMask(map));
+  const sectorCount = 12;
+  const twoPi = Math.PI * 2;
+  const { biomes } = map;
+
+  for (let di = 0; di < districts.length && map.props.length < ctx.maxPropCap; di++) {
+    const d = districts[di];
+    const rMin = d.radius + 0.25;
+    const rMax = d.radius + 1.8;
+    const rMin2 = rMin * rMin;
+    const rMax2 = rMax * rMax;
+
+    const sectorBuckets: Array<Array<{ tx: number; tz: number; adjRoad: boolean; outYaw: number }>> = Array.from(
+      { length: sectorCount },
+      () => []
+    );
+
+    const x0 = clampInt(Math.floor(d.cx - rMax), 3, gridSize - 4);
+    const x1 = clampInt(Math.ceil(d.cx + rMax), 3, gridSize - 4);
+    const z0 = clampInt(Math.floor(d.cz - rMax), 3, gridSize - 4);
+    const z1 = clampInt(Math.ceil(d.cz + rMax), 3, gridSize - 4);
+
+    for (let tz = z0; tz <= z1; tz++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const dx = tx - d.cx;
+        const dz = tz - d.cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < rMin2 || d2 > rMax2) continue;
+        const idx = tz * gridSize + tx;
+        if (occupied.has(idx) || linkCoreMask[idx]) continue;
+        if (biomes[idx] !== BIOME.DIRT && biomes[idx] !== BIOME.MARSH) continue;
+        const outYaw = Math.atan2(dx, dz);
+        const normAng = ((outYaw % twoPi) + twoPi) % twoPi;
+        const secIdx = Math.min(sectorCount - 1, Math.floor((normAng / twoPi) * sectorCount));
+        let adjRoad = false;
+        for (let k = 0; k < CARDINAL_4.length; k++) {
+          const nx = tx + CARDINAL_4[k][0];
+          const nz = tz + CARDINAL_4[k][1];
+          if (nx >= 0 && nx < gridSize && nz >= 0 && nz < gridSize && biomes[nz * gridSize + nx] === BIOME.ASPHALT) {
+            adjRoad = true;
+            break;
+          }
+        }
+        sectorBuckets[secIdx].push({ tx, tz, adjRoad, outYaw });
+      }
+    }
+
+    const depotPool =
+      d.kind === 'industrial_hub'
+        ? ['cargoContainerYard', 'freightSiloRow', 'cyberCrateCluster', 'storageTankCluster']
+        : d.kind === 'bio_civic'
+          ? ['solarMarketCanopy', 'waterTankGantry', 'vendingKioskRow', 'cyberCrateCluster']
+          : ['transitHubPavilion', 'vendingKioskRow', 'cyberCrateCluster', 'fuelCanopyBay'];
+
+    let skirtPlaced = 0;
+    const skirtTarget = 10;
+    for (let si = 0; si < sectorCount && skirtPlaced < skirtTarget && map.props.length < ctx.maxPropCap; si++) {
+      const cands = sectorBuckets[si];
+      if (cands.length === 0) continue;
+      // Prefer road-adjacent tiles for car parks & billboards
+      cands.sort((a, b) => Number(b.adjRoad) - Number(a.adjRoad) || a.tz * gridSize + a.tx - (b.tz * gridSize + b.tx));
+
+      const mode = si % 3; // 0 = car park, 1 = outward-facing billboard, 2 = depot
+      for (let ci = 0; ci < cands.length; ci++) {
+        const c = cands[ci];
+        let prop: MapProp | null = null;
+        if (mode === 0) {
+          prop = tryPlaceDressingProp(ctx, 'parkedCar', c.tx, c.tz, 'land', 0.94, 1.12, c.outYaw + Math.PI * 0.5, {
+            minSpawnDist: 11.5,
+            minPeerDist: 2.8,
+            stage: 'district_skirt',
+          });
+          if (prop) {
+            // Pair car park with a second car or curb streetLamp nearby
+            const alt = cands.find((o) => o !== c && Math.hypot(o.tx - c.tx, o.tz - c.tz) >= 1.5);
+            if (alt) {
+              const buddy = rng.next() < 0.6 ? 'parkedCar' : 'streetLamp';
+              if (
+                tryPlaceDressingProp(ctx, buddy, alt.tx, alt.tz, 'land', 0.92, 1.1, c.outYaw, {
+                  minSpawnDist: 11.5,
+                  minPeerDist: 2.5,
+                  stage: 'district_skirt',
+                })
+              ) {
+                skirtPlaced++;
+              }
+            }
+          }
+        } else if (mode === 1) {
+          const bbType = si % 6 === 1 ? 'holoBillboard' : si % 6 === 4 ? 'neonBillboardStack' : 'neonSign';
+          prop = tryPlaceDressingProp(ctx, bbType, c.tx, c.tz, 'land', 0.95, 1.14, c.outYaw, {
+            minSpawnDist: 11.5,
+            minPeerDist: 4.5,
+            stage: 'district_skirt',
+          });
+        } else {
+          const depType = depotPool[(si + di) % depotPool.length];
+          prop = tryPlaceDressingProp(ctx, depType, c.tx, c.tz, 'land', 0.94, 1.12, c.outYaw, {
+            minSpawnDist: 11.5,
+            minPeerDist: 4.0,
+            stage: 'district_skirt',
+          });
+        }
+        if (prop) {
+          skirtPlaced++;
           break;
         }
       }
@@ -883,13 +1267,13 @@ export function placeUtilityLinkDressing(ctx: VignettePlacementContext): void {
 }
 
 /**
- * Dress major highways with roadside lights, guardrails, sound walls, cantilever signs,
- * overhead gantry/lantern arches, and bridgeheads with abutment/pier/suspension structures.
+ * Dress major highways, arterial junctions, tracks, maglev routes, and bridges by worldGraph link class (#52).
  */
 export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext): void {
   const { map, rng, districtTileIndex } = ctx;
   const { biomes, walkGrid } = map;
   const gridSize = map.size || DEFAULT_GRID_SIZE;
+  const graph = map.worldGraph;
 
   // 1. Bridgehead Abutments, Suspension Pylons & Channel Pier Columns (bridges + dry-ground viaducts)
   const bridges = [
@@ -929,6 +1313,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
                 {
                   allowNearBridge: true,
                   minPeerDist: 3.5,
+                  stage: 'highway_dressing',
                 }
               )
             ) {
@@ -955,11 +1340,13 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
         !tryPlaceDressingProp(ctx, 'bridgeSuspensionPylon', sx, sz, 'bank', 0.98, 1.12, yaw, {
           allowNearBridge: true,
           minPeerDist: 4.0,
+          stage: 'highway_dressing',
         })
       ) {
         tryPlaceDressingProp(ctx, 'bridgeSuspensionPylon', sx, sz, 'water_or_seep', 0.98, 1.12, yaw, {
           allowNearBridge: true,
           minPeerDist: 4.0,
+          stage: 'highway_dressing',
         });
       }
     }
@@ -967,45 +1354,81 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       !tryPlaceDressingProp(ctx, 'bridgePierColumn', mx + px * 2.2, mz + pz * 2.2, 'water_or_seep', 0.96, 1.1, yaw, {
         allowNearBridge: true,
         minPeerDist: 3.5,
+        stage: 'highway_dressing',
       })
     ) {
       tryPlaceDressingProp(ctx, 'bridgePierColumn', mx + px * 2.2, mz + pz * 2.2, 'bank', 0.96, 1.1, yaw, {
         allowNearBridge: true,
         minPeerDist: 3.5,
+        stage: 'highway_dressing',
       });
     }
     if (
       !tryPlaceDressingProp(ctx, 'bridgePierColumn', mx - px * 2.2, mz - pz * 2.2, 'water_or_seep', 0.96, 1.1, yaw, {
         allowNearBridge: true,
         minPeerDist: 3.5,
+        stage: 'highway_dressing',
       })
     ) {
       tryPlaceDressingProp(ctx, 'bridgePierColumn', mx - px * 2.2, mz - pz * 2.2, 'bank', 0.96, 1.1, yaw, {
         allowNearBridge: true,
         minPeerDist: 3.5,
+        stage: 'highway_dressing',
       });
     }
   }
 
-  // 2. Periodic Highway Roadside Dressing (outside spawn zones, preserving open road clearance)
-  const shoulderSamples: Array<[number, number, number]> = [];
-  const roadSamples: Array<[number, number, number]> = [];
-  for (let tz = 8; tz < gridSize - 8; tz += 3) {
-    for (let tx = 8; tx < gridSize - 8; tx += 3) {
-      const idx = tz * gridSize + tx;
-      if (biomes[idx] !== BIOME.ASPHALT || walkGrid[idx] !== 1) continue;
-      if (isInsideSpawnBuildZone(tx, tz, map.spawns)) continue;
-      if (minDistToSpawns(tx, tz, map.spawns) < 16) continue;
-      if (isNearBridgeOrSalvage(map, tx, tz, 4.0)) continue;
-      const yaw = computeRoadYaw(biomes, gridSize, tx, tz);
-      roadSamples.push([tx, tz, yaw]);
-      const px = Math.cos(yaw);
-      const pz = -Math.sin(yaw);
-      const side = (tx + tz) % 2 === 0 ? 1 : -1;
-      const stx = Math.round(tx + px * side * 2.0);
-      const stz = Math.round(tz + pz * side * 2.0);
-      if (stx >= 3 && stx < gridSize - 3 && stz >= 3 && stz < gridSize - 3) {
-        shoulderSamples.push([stx, stz, yaw]);
+  // 2. Highway Link Dressing (light pylons, gantry signs, barriers along worldGraph 'highway' links only)
+  const hwLinks = graph
+    ? graph.links.filter((l) => l.cls === 'highway' && l.state === 'intact' && l.path.length >= 2)
+    : [];
+  const hwShoulderSamples: Array<[number, number, number]> = [];
+  const hwOverheadSamples: Array<[number, number, number]> = [];
+
+  if (hwLinks.length > 0) {
+    for (let li = 0; li < hwLinks.length; li++) {
+      const samples = sampleLinkBendsAndSpacing(hwLinks[li].path, 5.0);
+      for (let si = 0; si < samples.length; si++) {
+        const s = samples[si];
+        if (s.tx < 6 || s.tx >= gridSize - 6 || s.tz < 6 || s.tz >= gridSize - 6) continue;
+        if (isInsideSpawnBuildZone(s.tx, s.tz, map.spawns)) continue;
+        if (minDistToSpawns(s.tx, s.tz, map.spawns) < 16) continue;
+        if (isNearBridgeOrSalvage(map, s.tx, s.tz, 4.0)) continue;
+        if (districtTileIndex[s.tz * gridSize + s.tx] >= 0) continue;
+
+        const idx = s.tz * gridSize + s.tx;
+        if (biomes[idx] === BIOME.ASPHALT && walkGrid[idx] === 1) {
+          hwOverheadSamples.push([s.tx, s.tz, s.yaw]);
+        }
+        const px = Math.cos(s.yaw);
+        const pz = -Math.sin(s.yaw);
+        const side = (s.tx + s.tz + si) % 2 === 0 ? 1 : -1;
+        const stx = Math.round(s.tx + px * side * 2.2);
+        const stz = Math.round(s.tz + pz * side * 2.2);
+        if (stx >= 3 && stx < gridSize - 3 && stz >= 3 && stz < gridSize - 3) {
+          hwShoulderSamples.push([stx, stz, s.yaw]);
+        }
+      }
+    }
+  } else {
+    // Fallback when no worldGraph links are present
+    for (let tz = 8; tz < gridSize - 8; tz += 3) {
+      for (let tx = 8; tx < gridSize - 8; tx += 3) {
+        const idx = tz * gridSize + tx;
+        if (biomes[idx] !== BIOME.ASPHALT || walkGrid[idx] !== 1) continue;
+        if (isInsideSpawnBuildZone(tx, tz, map.spawns)) continue;
+        if (minDistToSpawns(tx, tz, map.spawns) < 16) continue;
+        if (isNearBridgeOrSalvage(map, tx, tz, 4.0)) continue;
+        const yaw = computeRoadYaw(biomes, gridSize, tx, tz);
+        if (districtTileIndex[idx] < 0) hwOverheadSamples.push([tx, tz, yaw]);
+        const px = Math.cos(yaw);
+        const pz = -Math.sin(yaw);
+        const side = (tx + tz) % 2 === 0 ? 1 : -1;
+        const stx = Math.round(tx + px * side * 2.0);
+        const stz = Math.round(tz + pz * side * 2.0);
+        if (stx >= 3 && stx < gridSize - 3 && stz >= 3 && stz < gridSize - 3) {
+          hwShoulderSamples.push([stx, stz, yaw]);
+        }
       }
     }
   }
@@ -1015,22 +1438,24 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
   let soundWallCount = 0;
   let signMastCount = 0;
   let barrierCount = 0;
-  for (let i = 0; i < shoulderSamples.length && map.props.length < ctx.maxPropCap; i++) {
-    const [tx, tz, yaw] = shoulderSamples[i];
-    const inDist = districtTileIndex[tz * gridSize + tx] >= 0;
+  for (let i = 0; i < hwShoulderSamples.length && map.props.length < ctx.maxPropCap; i++) {
+    const [tx, tz, yaw] = hwShoulderSamples[i];
+    if (districtTileIndex[tz * gridSize + tx] >= 0) continue;
     const roll = rng.next();
-    if (!inDist && lightCount < 32 && roll < 0.34) {
+    if (lightCount < 32 && roll < 0.34) {
       if (
         tryPlaceDressingProp(ctx, 'highwayLightPylon', tx, tz, 'land', 0.96, 1.1, yaw + Math.PI * 0.5, {
           minPeerDist: 14.0,
+          stage: 'highway_dressing',
         })
       ) {
         lightCount++;
       }
-    } else if (!inDist && guardrailCount < 22 && roll < 0.54) {
+    } else if (guardrailCount < 22 && roll < 0.54) {
       if (
         tryPlaceDressingProp(ctx, 'roadsideGuardrail', tx, tz, 'land', 0.95, 1.08, yaw, {
           minPeerDist: 12.0,
+          stage: 'highway_dressing',
         })
       ) {
         guardrailCount++;
@@ -1039,14 +1464,16 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       if (
         tryPlaceDressingProp(ctx, 'highwaySoundWall', tx, tz, 'land', 0.96, 1.1, yaw, {
           minPeerDist: 15.0,
+          stage: 'highway_dressing',
         })
       ) {
         soundWallCount++;
       }
-    } else if (signMastCount < 12 && roll < 0.85) {
+    } else if (signMastCount < 14 && roll < 0.85) {
       if (
         tryPlaceDressingProp(ctx, 'cantileverSignMast', tx, tz, 'land', 0.98, 1.12, yaw, {
           minPeerDist: 22.0,
+          stage: 'highway_dressing',
         })
       ) {
         signMastCount++;
@@ -1055,6 +1482,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       if (
         tryPlaceDressingProp(ctx, 'jerseyBarrierRun', tx, tz, 'land', 0.94, 1.06, yaw, {
           minPeerDist: 16.0,
+          stage: 'highway_dressing',
         })
       ) {
         barrierCount++;
@@ -1062,36 +1490,15 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
     }
   }
 
-  // 3. Passable Overhead Arches along avenues & district entrances
   let gantryCount = 0;
-  let crosswalkCount = 0;
   let lanternCount = 0;
-  for (let i = 0; i < roadSamples.length && map.props.length < ctx.maxPropCap; i++) {
-    const [tx, tz, yaw] = roadSamples[i];
-    const dIdx = districtTileIndex[tz * gridSize + tx];
-    if (dIdx >= 0) {
-      const d = map.urbanDistricts[dIdx];
-      if (d?.kind === 'bio_civic' && lanternCount < 10) {
-        if (
-          tryPlaceDressingProp(ctx, 'neonLanternArch', tx, tz, 'asphalt_overhead', 0.98, 1.1, yaw, {
-            minPeerDist: 18.0,
-          })
-        ) {
-          lanternCount++;
-        }
-      } else if (crosswalkCount < 12) {
-        if (
-          tryPlaceDressingProp(ctx, 'crosswalkSignalArch', tx, tz, 'asphalt_overhead', 0.98, 1.08, yaw, {
-            minPeerDist: 18.0,
-          })
-        ) {
-          crosswalkCount++;
-        }
-      }
-    } else if (gantryCount < 8) {
+  for (let i = 0; i < hwOverheadSamples.length && map.props.length < ctx.maxPropCap; i++) {
+    const [tx, tz, yaw] = hwOverheadSamples[i];
+    if (gantryCount < 10) {
       if (
         tryPlaceDressingProp(ctx, 'highwayGantrySpan', tx, tz, 'asphalt_overhead', 1.0, 1.12, yaw, {
-          minPeerDist: 28.0,
+          minPeerDist: 26.0,
+          stage: 'highway_dressing',
         })
       ) {
         gantryCount++;
@@ -1100,9 +1507,178 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       if (
         tryPlaceDressingProp(ctx, 'neonLanternArch', tx, tz, 'asphalt_overhead', 0.98, 1.1, yaw, {
           minPeerDist: 22.0,
+          stage: 'highway_dressing',
         })
       ) {
         lanternCount++;
+      }
+    }
+  }
+
+  // 3. District interior street overhead arches (crosswalk & lantern arches inside urbanDistricts)
+  let crosswalkCount = 0;
+  let distLanternCount = 0;
+  for (let di = 0; di < (map.urbanDistricts || []).length && map.props.length < ctx.maxPropCap; di++) {
+    const d = map.urbanDistricts[di];
+    const x0 = clampInt(d.cx - d.radius, 4, gridSize - 5);
+    const x1 = clampInt(d.cx + d.radius, 4, gridSize - 5);
+    const z0 = clampInt(d.cz - d.radius, 4, gridSize - 5);
+    const z1 = clampInt(d.cz + d.radius, 4, gridSize - 5);
+    for (let tz = z0; tz <= z1; tz += 4) {
+      for (let tx = x0; tx <= x1; tx += 4) {
+        const idx = tz * gridSize + tx;
+        if (districtTileIndex[idx] !== di) continue;
+        if (biomes[idx] !== BIOME.ASPHALT || walkGrid[idx] !== 1) continue;
+        if (isInsideSpawnBuildZone(tx, tz, map.spawns) || minDistToSpawns(tx, tz, map.spawns) < 14) continue;
+        const yaw = computeRoadYaw(biomes, gridSize, tx, tz);
+        if (d.kind === 'bio_civic' && distLanternCount < 10) {
+          if (
+            tryPlaceDressingProp(ctx, 'neonLanternArch', tx, tz, 'asphalt_overhead', 0.98, 1.1, yaw, {
+              minPeerDist: 18.0,
+              stage: 'highway_dressing',
+            })
+          ) {
+            distLanternCount++;
+          }
+        } else if (crosswalkCount < 12) {
+          if (
+            tryPlaceDressingProp(ctx, 'crosswalkSignalArch', tx, tz, 'asphalt_overhead', 0.98, 1.08, yaw, {
+              minPeerDist: 18.0,
+              stage: 'highway_dressing',
+            })
+          ) {
+            crosswalkCount++;
+          }
+        }
+      }
+    }
+  }
+
+  // 4. Arterial links: lamps & signs at junctions ONLY (#52)
+  if (graph) {
+    const artJunctions = findArterialJunctions(graph, map.urbanDistricts || [], 12);
+    for (let ji = 0; ji < artJunctions.length && map.props.length < ctx.maxPropCap; ji++) {
+      const j = artJunctions[ji];
+      if (j.tx < 5 || j.tx >= gridSize - 5 || j.tz < 5 || j.tz >= gridSize - 5) continue;
+      if (isInsideSpawnBuildZone(j.tx, j.tz, map.spawns) || minDistToSpawns(j.tx, j.tz, map.spawns) < 15) continue;
+      const px = Math.cos(j.yaw);
+      const pz = -Math.sin(j.yaw);
+
+      let placedLamp = false;
+      for (const side of [1, -1]) {
+        for (const lat of [2, 3]) {
+          const lx = clampInt(Math.round(j.tx + px * side * lat), 3, gridSize - 4);
+          const lz = clampInt(Math.round(j.tz + pz * side * lat), 3, gridSize - 4);
+          if (
+            tryPlaceDressingProp(ctx, 'streetLamp', lx, lz, 'land', 0.94, 1.08, j.yaw, {
+              minSpawnDist: 14.0,
+              minPeerDist: 8.0,
+              stage: 'network_dressing',
+            })
+          ) {
+            placedLamp = true;
+            break;
+          }
+        }
+        if (placedLamp) break;
+      }
+
+      const signType = ji % 2 === 0 ? 'cantileverSignMast' : 'neonSign';
+      let placedSign = false;
+      for (const side of [-1, 1]) {
+        for (const lat of [2, 3]) {
+          const sx = clampInt(Math.round(j.tx + px * side * lat), 3, gridSize - 4);
+          const sz = clampInt(Math.round(j.tz + pz * side * lat), 3, gridSize - 4);
+          if (
+            tryPlaceDressingProp(ctx, signType, sx, sz, 'land', 0.95, 1.08, j.yaw, {
+              minSpawnDist: 14.0,
+              minPeerDist: 12.0,
+              stage: 'network_dressing',
+            })
+          ) {
+            placedSign = true;
+            break;
+          }
+        }
+        if (placedSign) break;
+      }
+    }
+
+    // 5. Track links: passable/render-safe marker posts (never change walkable or buildable tiles!)
+    const trackLinks = graph.links.filter((l) => l.cls === 'track' && l.path.length >= 2);
+    if (!Array.isArray(map.trackMarkers)) map.trackMarkers = [];
+    for (let li = 0; li < trackLinks.length; li++) {
+      const samples = sampleLinkBendsAndSpacing(trackLinks[li].path, 9.0);
+      for (let si = 0; si < samples.length; si++) {
+        const s = samples[si];
+        const px = Math.cos(s.yaw);
+        const pz = -Math.sin(s.yaw);
+        const side = si % 2 === 0 ? 1 : -1;
+        const mtx = clampInt(Math.round(s.tx + px * side * 1.15), 2, gridSize - 3);
+        const mtz = clampInt(Math.round(s.tz + pz * side * 1.15), 2, gridSize - 3);
+        const mIdx = mtz * gridSize + mtx;
+        if (districtTileIndex[mIdx] >= 0) continue;
+        if (isInsideSpawnBuildZone(mtx, mtz, map.spawns)) continue;
+        const b = biomes[mIdx];
+        if (b !== BIOME.DIRT && b !== BIOME.MARSH) continue;
+        const mw = map.tileToWorld(mtx, mtz);
+        if (map.trackMarkers.some((m) => (m.tx - mtx) ** 2 + (m.tz - mtz) ** 2 < 25)) continue;
+        map.trackMarkers.push({
+          x: mw.x,
+          y: map.getHeightAtWorld(mw.x, mw.z),
+          z: mw.z,
+          yaw: s.yaw,
+          tx: mtx,
+          tz: mtz,
+        });
+      }
+    }
+
+    // 6. Maglev links: elevated catenary & roadside signal masts
+    const maglevLinks = graph.links.filter((l) => l.cls === 'maglev' && l.path.length >= 2);
+    for (let li = 0; li < maglevLinks.length && map.props.length < ctx.maxPropCap; li++) {
+      const samples = sampleLinkBendsAndSpacing(maglevLinks[li].path, 11.0);
+      let prevAnchor: { x: number; y: number; z: number } | null = null;
+      for (let si = 0; si < samples.length; si++) {
+        const s = samples[si];
+        const px = Math.cos(s.yaw);
+        const pz = -Math.sin(s.yaw);
+        let mast: MapProp | null = null;
+        if (
+          s.tx >= 4 &&
+          s.tx < gridSize - 4 &&
+          s.tz >= 4 &&
+          s.tz < gridSize - 4 &&
+          districtTileIndex[s.tz * gridSize + s.tx] < 0 &&
+          !isNearBridgeOrSalvage(map, s.tx, s.tz, 4.5)
+        ) {
+          for (const side of [1, -1]) {
+            for (const lat of [2, 3]) {
+              const mx = clampInt(Math.round(s.tx + px * side * lat), 4, gridSize - 5);
+              const mz = clampInt(Math.round(s.tz + pz * side * lat), 4, gridSize - 5);
+              mast = tryPlaceDressingProp(ctx, 'cantileverSignMast', mx, mz, 'land', 0.94, 1.06, s.yaw, {
+                minSpawnDist: 16.0,
+                minPeerDist: 16.0,
+                stage: 'network_dressing',
+              });
+              if (mast) break;
+            }
+            if (mast) break;
+          }
+        }
+        const curAnchor = mast
+          ? { x: mast.x, y: mast.y + 3.2 * mast.scale, z: mast.z }
+          : (() => {
+              const w = map.tileToWorld(s.tx, s.tz);
+              return { x: w.x, y: map.getHeightAtWorld(w.x, w.z) + 3.8, z: w.z };
+            })();
+        if (prevAnchor) {
+          const span = Math.hypot(curAnchor.x - prevAnchor.x, curAnchor.z - prevAnchor.z);
+          if (span >= 6 && span <= 44) {
+            pushCatenaryLink(map, prevAnchor, curAnchor, 0.45, 'neon');
+          }
+        }
+        prevAnchor = curAnchor;
       }
     }
   }

@@ -4,8 +4,15 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
+import { getPlaceById, type Link, type WorldGraph } from '../map/worldGraph.js';
 import { MAX_EFFECTS } from './propsAndCraters.js';
 import type { Simulation } from '../simulation.js';
+
+export const ROAD_WEIGHT_SPUR = 1;
+export const ROAD_WEIGHT_UNCLASSIFIED = 2;
+export const ROAD_WEIGHT_ARTERIAL = 4;
+export const ROAD_WEIGHT_DISTRICT = 5;
+export const ROAD_WEIGHT_HIGHWAY = 18;
 
 const CARDINAL_DIRS: ReadonlyArray<[number, number]> = [
   [1, 0],
@@ -14,6 +21,151 @@ const CARDINAL_DIRS: ReadonlyArray<[number, number]> = [
   [0, -1],
 ];
 const GROUND_LANE_OFFSET = 0.3 * TILE_SIZE; // 0.60 world units right-of-center for clean two-way passing
+
+function isSpurLink(graph: WorldGraph, link: Link): boolean {
+  if (link.cls !== 'arterial') return false;
+  const fromPlace = getPlaceById(graph, link.from);
+  const toPlace = getPlaceById(graph, link.to);
+  return (
+    fromPlace?.kind === 'scene' ||
+    toPlace?.kind === 'scene' ||
+    fromPlace?.kind === 'resource' ||
+    toPlace?.kind === 'resource'
+  );
+}
+
+function stampPathWeight(weights: Uint8Array, path: ReadonlyArray<[number, number]>, radius: number, w: number): void {
+  for (let i = 0; i < path.length; i++) {
+    const p = path[i];
+    const ax = p[0];
+    const az = p[1];
+    const bx = i + 1 < path.length ? path[i + 1][0] : ax;
+    const bz = i + 1 < path.length ? path[i + 1][1] : az;
+    const steps = Math.max(1, Math.abs(bx - ax), Math.abs(bz - az));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const cx = Math.round(ax + (bx - ax) * t);
+      const cz = Math.round(az + (bz - az) * t);
+      for (let dz = -radius; dz <= radius; dz++) {
+        const tz = cz + dz;
+        if (tz < 0 || tz >= MAP_SIZE) continue;
+        for (let dx = -radius; dx <= radius; dx++) {
+          const tx = cx + dx;
+          if (tx < 0 || tx >= MAP_SIZE) continue;
+          const idx = tz * MAP_SIZE + tx;
+          if (w > weights[idx]) weights[idx] = w;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Classify every tile into a ground-traffic spawn/routing weight driven by `worldGraph` link class:
+ * highway (18) > district street (5) > hub-to-hub arterial (4) > unclassified asphalt (2) > scene/resource spur & track (1).
+ */
+export function classifyRoadLinkWeights(map: Simulation['map'] | undefined | null): Uint8Array {
+  const weights = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  if (!map) return weights;
+  const graph = map.worldGraph as Partial<WorldGraph> | undefined;
+  const fullGraph: WorldGraph | null =
+    graph && Array.isArray(graph.links) && Array.isArray(graph.places) ? (graph as WorldGraph) : null;
+  if (fullGraph) {
+    // 1. Lowest weight first: spurs & tracks
+    for (let i = 0; i < fullGraph.links.length; i++) {
+      const link = fullGraph.links[i];
+      if (!link || !Array.isArray(link.path) || link.path.length === 0) continue;
+      if (link.cls === 'track' || isSpurLink(fullGraph, link)) {
+        stampPathWeight(weights, link.path, 1, ROAD_WEIGHT_SPUR);
+      }
+    }
+    // 2. Hub-to-hub arterials
+    for (let i = 0; i < fullGraph.links.length; i++) {
+      const link = fullGraph.links[i];
+      if (!link || !Array.isArray(link.path) || link.path.length === 0) continue;
+      if (link.cls === 'arterial' && !isSpurLink(fullGraph, link)) {
+        stampPathWeight(weights, link.path, 1, ROAD_WEIGHT_ARTERIAL);
+      }
+    }
+  }
+  // 3. District asphalt grids
+  const districts = Array.isArray(map.urbanDistricts) ? map.urbanDistricts : [];
+  for (let i = 0; i < districts.length; i++) {
+    const d = districts[i];
+    if (!d) continue;
+    const r = Math.max(1, (d.radius || 12) + 1);
+    const r2 = r * r;
+    const x0 = Math.max(0, Math.floor(d.cx - r));
+    const x1 = Math.min(MAP_SIZE - 1, Math.ceil(d.cx + r));
+    const z0 = Math.max(0, Math.floor(d.cz - r));
+    const z1 = Math.min(MAP_SIZE - 1, Math.ceil(d.cz + r));
+    for (let tz = z0; tz <= z1; tz++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        if ((tx - d.cx) ** 2 + (tz - d.cz) ** 2 <= r2) {
+          const idx = tz * MAP_SIZE + tx;
+          if (ROAD_WEIGHT_DISTRICT > weights[idx]) weights[idx] = ROAD_WEIGHT_DISTRICT;
+        }
+      }
+    }
+  }
+  // 4. Highest weight last: highways
+  if (fullGraph) {
+    for (let i = 0; i < fullGraph.links.length; i++) {
+      const link = fullGraph.links[i];
+      if (!link || link.cls !== 'highway' || !Array.isArray(link.path) || link.path.length === 0) continue;
+      stampPathWeight(weights, link.path, 2, ROAD_WEIGHT_HIGHWAY);
+    }
+  }
+  // 5. Fallback baseline for any unclassified asphalt
+  const biomes = map.biomes;
+  if (biomes) {
+    for (let idx = 0; idx < weights.length; idx++) {
+      if (biomes[idx] === BIOME.ASPHALT && weights[idx] === 0) {
+        weights[idx] = ROAD_WEIGHT_UNCLASSIFIED;
+      }
+    }
+  }
+  return weights;
+}
+
+function buildWeightCdf(tiles: ReadonlyArray<[number, number]>, weights: Uint8Array): Float64Array {
+  const cdf = new Float64Array(tiles.length);
+  let total = 0;
+  for (let i = 0; i < tiles.length; i++) {
+    const [tx, tz] = tiles[i];
+    const w = Math.max(1, weights[tz * MAP_SIZE + tx] || 1);
+    total += w;
+    cdf[i] = total;
+  }
+  return cdf;
+}
+
+function pickWeightedCdfIndex(cdf: Float64Array, u: number): number {
+  const n = cdf.length;
+  if (n <= 1) return 0;
+  const target = clamp(u, 0, 0.999999999) * cdf[n - 1];
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cdf[mid] <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+const _roadTrafficCache = new WeakMap<Simulation, { roadWeights: Uint8Array; roadCdf: Float64Array }>();
+
+function getOrBuildRoadTrafficCache(sim: Simulation): { roadWeights: Uint8Array; roadCdf: Float64Array } {
+  let entry = _roadTrafficCache.get(sim);
+  if (!entry || entry.roadCdf.length !== sim._roadSpawnTiles.length) {
+    const roadWeights = classifyRoadLinkWeights(sim.map);
+    const roadCdf = buildWeightCdf(sim._roadSpawnTiles, roadWeights);
+    entry = { roadWeights, roadCdf };
+    _roadTrafficCache.set(sim, entry);
+  }
+  return entry;
+}
 
 function isAsphaltTile(
   biomes: Uint8Array,
@@ -69,6 +221,66 @@ export const cityAmbientMethods = {
     };
 
     const shuttleAngles = [0, Math.PI / 6, Math.PI / 4, Math.PI / 2, (2 * Math.PI) / 3, (3 * Math.PI) / 4];
+
+    // Pre-build weighted worldGraph commuter corridors (highway > maglev > arterial > track)
+    interface HoverCorridor {
+      ax: number;
+      az: number;
+      bx: number;
+      bz: number;
+      w: number;
+    }
+    const commuterCorridors: HoverCorridor[] = [];
+    const rawGraph = this.map?.worldGraph as Partial<WorldGraph> | undefined;
+    const graph: WorldGraph | null =
+      rawGraph && Array.isArray(rawGraph.links) && Array.isArray(rawGraph.places) ? (rawGraph as WorldGraph) : null;
+    if (graph) {
+      for (let li = 0; li < graph.links.length; li++) {
+        const link = graph.links[li];
+        if (!link || !Array.isArray(link.path) || link.path.length < 2) continue;
+        let w = 0;
+        if (link.cls === 'highway') w = 6;
+        else if (link.cls === 'maglev') w = 5;
+        else if (link.cls === 'arterial') w = isSpurLink(graph, link) ? 1 : 3;
+        else if (link.cls === 'track') w = 1;
+        if (w <= 0) continue;
+        const p0 = link.path[0];
+        const pMid = link.path[Math.floor(link.path.length * 0.5)];
+        const p1 = link.path[link.path.length - 1];
+        const d0Mid = Math.hypot(pMid[0] - p0[0], pMid[1] - p0[1]);
+        const dMid1 = Math.hypot(p1[0] - pMid[0], p1[1] - pMid[1]);
+        if (link.path.length >= 8 && d0Mid >= 8 && dMid1 >= 8) {
+          commuterCorridors.push({
+            ax: clamp((p0[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            az: clamp((p0[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            bx: clamp((pMid[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            bz: clamp((pMid[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            w,
+          });
+          commuterCorridors.push({
+            ax: clamp((pMid[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            az: clamp((pMid[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            bx: clamp((p1[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            bz: clamp((p1[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            w,
+          });
+        } else if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) >= 8) {
+          commuterCorridors.push({
+            ax: clamp((p0[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            az: clamp((p0[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            bx: clamp((p1[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            bz: clamp((p1[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            w,
+          });
+        }
+      }
+    }
+    const corridorCdf = new Float64Array(commuterCorridors.length);
+    let corridorTotal = 0;
+    for (let ci = 0; ci < commuterCorridors.length; ci++) {
+      corridorTotal += commuterCorridors[ci].w;
+      corridorCdf[ci] = corridorTotal;
+    }
 
     for (let i = 0; i < hoverCount; i++) {
       const tier = i < 240 ? 0 : i < 500 ? 1 : 2;
@@ -167,31 +379,47 @@ export const cityAmbientMethods = {
           _ringRadius: 0,
         });
       } else {
-        // Sparse inter-city commuters gliding directly between urban hubs (mostly mid/high plane)
+        // Sparse inter-city commuters gliding cleanly along worldGraph link corridors (fallback to urban hub pairs)
         const commAlt = tier === 0 ? rng.range(3.6, 5.2) : alt;
-        const hubA = pickWeightedHub(0.75);
-        let hubB = hubA;
-        if (allHubs.length > 1) {
-          for (let tries = 0; tries < 6 && hubB === hubA; tries++) {
-            hubB = allHubs[rng.int(0, allHubs.length - 1)];
+        let pAx: number;
+        let pAz: number;
+        let pBx: number;
+        let pBz: number;
+        if (commuterCorridors.length > 0 && corridorTotal > 0) {
+          const corr = commuterCorridors[pickWeightedCdfIndex(corridorCdf, rng.next())];
+          pAx = corr.ax;
+          pAz = corr.az;
+          pBx = corr.bx;
+          pBz = corr.bz;
+        } else {
+          const hubA = pickWeightedHub(0.75);
+          let hubB = hubA;
+          if (allHubs.length > 1) {
+            for (let tries = 0; tries < 6 && hubB === hubA; tries++) {
+              hubB = allHubs[rng.int(0, allHubs.length - 1)];
+            }
+            if (hubB === hubA) {
+              hubB = allHubs[(allHubs.indexOf(hubA) + 1) % allHubs.length];
+            }
           }
-          if (hubB === hubA) {
-            hubB = allHubs[(allHubs.indexOf(hubA) + 1) % allHubs.length];
-          }
+          pAx = hubA.hx;
+          pAz = hubA.hz;
+          pBx = hubB.hx;
+          pBz = hubB.hz;
         }
         const dirSign = i % 2 === 0 ? 1 : -1;
-        const rawDx = hubB.hx - hubA.hx;
-        const rawDz = hubB.hz - hubA.hz;
+        const rawDx = pBx - pAx;
+        const rawDz = pBz - pAz;
         const segLen = Math.max(16, Math.hypot(rawDx, rawDz));
         const ux = rawDx / segLen;
         const uz = rawDz / segLen;
         const px = -uz;
         const pz = ux;
         const laneOff = dirSign * rng.range(1.6, 4.2);
-        const ax = hubA.hx + px * laneOff;
-        const az = hubA.hz + pz * laneOff;
-        const bx = hubB.hx + px * laneOff;
-        const bz = hubB.hz + pz * laneOff;
+        const ax = pAx + px * laneOff;
+        const az = pAz + pz * laneOff;
+        const bx = pBx + px * laneOff;
+        const bz = pBz + pz * laneOff;
         const tProg = rng.next();
         const x = clamp(lerp(ax, bx, tProg), 6, WORLD_SIZE - 6);
         const z = clamp(lerp(az, bz, tProg), 6, WORLD_SIZE - 6);
@@ -273,50 +501,25 @@ export const cityAmbientMethods = {
       }
     }
 
-    // 2. 680 miniature Ground Cars aligned to two-way BIOME.ASPHALT lanes (0.28..0.44 tile right-hand offset)
+    // 2. 680 miniature Ground Cars weighted by worldGraph link class (highways carry dense convoys > arterials > spurs)
+    const roadWeights = classifyRoadLinkWeights(this.map);
+    const roadCdf = buildWeightCdf(this._roadSpawnTiles, roadWeights);
+    _roadTrafficCache.set(this, { roadWeights, roadCdf });
+
     const roadCount = this._roadSpawnTiles.length;
     const groundCount = roadCount > 0 ? 680 : 0;
-    for (let i = 0; i < groundCount; i++) {
-      const tileIdx = Math.floor(((i + 0.5) / groundCount) * roadCount) % roadCount;
-      const pick = this._roadSpawnTiles[tileIdx];
-      const tx = pick[0];
-      const tz = pick[1];
-      let nCount = 0;
-      let n0x = tx,
-        n0z = tz,
-        n1x = tx,
-        n1z = tz,
-        n2x = tx,
-        n2z = tz,
-        n3x = tx,
-        n3z = tz;
-      for (let d = 0; d < 4; d++) {
-        const nx = tx + CARDINAL_DIRS[d][0];
-        const nz = tz + CARDINAL_DIRS[d][1];
-        if (isRoadTile(nx, nz)) {
-          if (nCount === 0) {
-            n0x = nx;
-            n0z = nz;
-          } else if (nCount === 1) {
-            n1x = nx;
-            n1z = nz;
-          } else if (nCount === 2) {
-            n2x = nx;
-            n2z = nz;
-          } else {
-            n3x = nx;
-            n3z = nz;
-          }
-          nCount++;
-        }
-      }
-      const chosenDir = nCount > 0 ? rng.int(0, nCount - 1) : 0;
-      const nextTx = chosenDir === 0 ? n0x : chosenDir === 1 ? n1x : chosenDir === 2 ? n2x : n3x;
-      const nextTz = chosenDir === 0 ? n0z : chosenDir === 1 ? n1z : chosenDir === 2 ? n2z : n3z;
+    const pushGroundCar = (
+      tx: number,
+      tz: number,
+      nextTx: number,
+      nextTz: number,
+      laneOffset: number,
+      stagger: number,
+      speed: number,
+      colorStyle: number
+    ): void => {
       const dtx = Math.sign(nextTx - tx);
       const dtz = Math.sign(nextTz - tz);
-      const laneOffset = rng.range(0.28, 0.44) * TILE_SIZE;
-      const stagger = rng.range(0.0, 0.85);
       const wx = clamp((tx + 0.5 + dtx * stagger) * TILE_SIZE - dtz * laneOffset, 2.0, WORLD_SIZE - 2.0);
       const wz = clamp((tz + 0.5 + dtz * stagger) * TILE_SIZE + dtx * laneOffset, 2.0, WORLD_SIZE - 2.0);
       this.groundTraffic.push({
@@ -329,13 +532,70 @@ export const cityAmbientMethods = {
         nextTx,
         nextTz,
         laneOffset,
-        speed: rng.range(3.2, 5.8),
+        speed,
         scale: rng.range(1.18, 1.48),
-        colorStyle: rng.int(0, 9),
+        colorStyle,
         alive: true,
         respawnTimer: 0,
         _pauseTimer: 0,
       });
+    };
+
+    for (let i = 0; i < groundCount; i++) {
+      const tileIdx = pickWeightedCdfIndex(roadCdf, rng.next());
+      const pick = this._roadSpawnTiles[tileIdx];
+      const tx = pick[0];
+      const tz = pick[1];
+      let bestNextTx = tx;
+      let bestNextTz = tz;
+      let bestNextW = -1;
+      const candNext: Array<[number, number, number]> = [];
+      for (let d = 0; d < 4; d++) {
+        const nx = tx + CARDINAL_DIRS[d][0];
+        const nz = tz + CARDINAL_DIRS[d][1];
+        if (isRoadTile(nx, nz)) {
+          const nw = roadWeights[nz * MAP_SIZE + nx] || 1;
+          candNext.push([nx, nz, nw]);
+          if (nw > bestNextW) {
+            bestNextW = nw;
+            bestNextTx = nx;
+            bestNextTz = nz;
+          }
+        }
+      }
+      let nextTx = bestNextTx;
+      let nextTz = bestNextTz;
+      if (candNext.length > 1) {
+        let candTotal = 0;
+        for (let ci = 0; ci < candNext.length; ci++) candTotal += candNext[ci][2];
+        let roll = rng.next() * candTotal;
+        for (let ci = 0; ci < candNext.length; ci++) {
+          roll -= candNext[ci][2];
+          if (roll <= 0) {
+            nextTx = candNext[ci][0];
+            nextTz = candNext[ci][1];
+            break;
+          }
+        }
+      }
+      const tileWeight = roadWeights[tz * MAP_SIZE + tx] || 1;
+      const laneOffset = rng.range(0.28, 0.44) * TILE_SIZE;
+      const stagger = rng.range(0.0, 0.72);
+      const speed = tileWeight >= ROAD_WEIGHT_HIGHWAY ? rng.range(4.2, 6.2) : rng.range(3.2, 5.6);
+      const colorStyle = rng.int(0, 9);
+      pushGroundCar(tx, tz, nextTx, nextTz, laneOffset, stagger, speed, colorStyle);
+
+      // Spawn small highway convoy followers on major highway corridors
+      if (i + 1 < groundCount && tileWeight >= ROAD_WEIGHT_HIGHWAY && isRoadTile(nextTx, nextTz) && rng.next() < 0.35) {
+        const dtx = Math.sign(nextTx - tx);
+        const dtz = Math.sign(nextTz - tz);
+        const aheadTx = nextTx + dtx;
+        const aheadTz = nextTz + dtz;
+        const followNextTx = isRoadTile(aheadTx, aheadTz) ? aheadTx : nextTx;
+        const followNextTz = isRoadTile(aheadTx, aheadTz) ? aheadTz : nextTz;
+        pushGroundCar(nextTx, nextTz, followNextTx, followNextTz, laneOffset, rng.range(0.05, 0.35), speed, colorStyle);
+        i++;
+      }
     }
 
     // 3. 480 miniature Pedestrian Civilians bustling on walkable sidewalks, plazas & crosswalk edges
@@ -521,13 +781,14 @@ export const cityAmbientMethods = {
     const ch = this.map.cornerHeights;
     const stride = MAP_SIZE + 1;
     const tVer = this.terrainVersion ?? 0;
+    const { roadWeights, roadCdf } = getOrBuildRoadTrafficCache(this);
 
     for (let i = 0; i < this.groundTraffic.length; i++) {
       const car = this.groundTraffic[i];
       if (!car.alive) {
         car.respawnTimer -= dt;
         if (car.respawnTimer <= 0 && this._roadSpawnTiles.length > 0) {
-          const pick = this._roadSpawnTiles[rng.int(0, this._roadSpawnTiles.length - 1)];
+          const pick = this._roadSpawnTiles[pickWeightedCdfIndex(roadCdf, rng.next())];
           const rtx = pick[0];
           const rtz = pick[1];
           car.tx = rtx;
@@ -636,11 +897,16 @@ export const cityAmbientMethods = {
 
         let chosenTx = curTx;
         let chosenTz = curTz;
-        if (straightTx >= 0 && (turnCount === 0 || rng.next() < 0.74)) {
+        const straightW = straightTx >= 0 ? Math.max(1, roadWeights[straightTz * MAP_SIZE + straightTx] || 1) : 0;
+        const turn0W = turnCount > 0 ? Math.max(1, roadWeights[turn0Tz * MAP_SIZE + turn0Tx] || 1) : 0;
+        const turn1W = turnCount > 1 ? Math.max(1, roadWeights[turn1Tz * MAP_SIZE + turn1Tx] || 1) : 0;
+        const maxTurnW = Math.max(turn0W, turn1W);
+        const keepStraightChance = straightW >= maxTurnW ? 0.84 : 0.62;
+        if (straightTx >= 0 && (turnCount === 0 || rng.next() < keepStraightChance)) {
           chosenTx = straightTx;
           chosenTz = straightTz;
         } else if (turnCount > 0) {
-          if (turnCount === 1 || rng.next() < 0.5) {
+          if (turnCount === 1 || rng.next() < turn0W / Math.max(1, turn0W + turn1W)) {
             chosenTx = turn0Tx;
             chosenTz = turn0Tz;
           } else {

@@ -60,6 +60,37 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
   const tileEmissive = new Float32Array(N);
   const tileSpec = new Float32Array(N);
 
+  // Subtle wheel-rut tint mask along non-paving worldGraph 'track' links (render-only, never alters walkGrid/buildGrid)
+  const trackRutMask = new Uint8Array(N);
+  const wgLinks = map.worldGraph?.links;
+  if (Array.isArray(wgLinks)) {
+    for (let li = 0; li < wgLinks.length; li++) {
+      const link = wgLinks[li];
+      if (link.cls !== 'track' || link.path.length < 2) continue;
+      for (let s = 0; s < link.path.length - 1; s++) {
+        const [ax, az] = link.path[s];
+        const [bx, bz] = link.path[s + 1];
+        const dx = bx - ax;
+        const dz = bz - az;
+        const lenSq = dx * dx + dz * dz;
+        if (lenSq < 1e-4) continue;
+        const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - 1));
+        const x1 = Math.min(MAP_SIZE - 1, Math.ceil(Math.max(ax, bx) + 1));
+        const z0 = Math.max(0, Math.floor(Math.min(az, bz) - 1));
+        const z1 = Math.min(MAP_SIZE - 1, Math.ceil(Math.max(az, bz) + 1));
+        for (let tz = z0; tz <= z1; tz++) {
+          for (let tx = x0; tx <= x1; tx++) {
+            const t = clamp(((tx - ax) * dx + (tz - az) * dz) / lenSq, 0, 1);
+            const distSq = (tx - (ax + dx * t)) ** 2 + (tz - (az + dz * t)) ** 2;
+            if (distSq <= 0.72) {
+              trackRutMask[tz * MAP_SIZE + tx] = 1;
+            }
+          }
+        }
+      }
+    }
+  }
+
   for (let tz = 0; tz < MAP_SIZE; tz++) {
     for (let tx = 0; tx < MAP_SIZE; tx++) {
       const idx = tz * MAP_SIZE + tx;
@@ -157,22 +188,31 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
         b = PALETTE.terrain.cliff[2] + band * 0.35;
       }
 
+      if (trackRutMask[idx] && (biome === BIOME.DIRT || biome === BIOME.MARSH)) {
+        const rutMod = (tx + tz) % 2 === 0 ? 0.84 : 0.91;
+        r = lerp(r * rutMod, 0.24, 0.22);
+        g = lerp(g * rutMod, 0.21, 0.22);
+        b = lerp(b * rutMod, 0.19, 0.22);
+      }
+
       tileR[idx] = clamp(r, 0, 1);
       tileG[idx] = clamp(g, 0, 1);
       tileB[idx] = clamp(b, 0, 1);
       tileEmissive[idx] = Math.max(er, eg, eb);
       tileSpec[idx] =
-        biome === BIOME.WATER
-          ? 0.65
-          : biome === BIOME.CLIFF
-            ? 0.48
-            : biome === BIOME.FORD
-              ? 0.38
-              : biome === BIOME.RAMP
-                ? 0.26
-                : biome === BIOME.SEEP
-                  ? 0.1
-                  : 0.22;
+        trackRutMask[idx] && (biome === BIOME.DIRT || biome === BIOME.MARSH)
+          ? 0.14
+          : biome === BIOME.WATER
+            ? 0.65
+            : biome === BIOME.CLIFF
+              ? 0.48
+              : biome === BIOME.FORD
+                ? 0.38
+                : biome === BIOME.RAMP
+                  ? 0.26
+                  : biome === BIOME.SEEP
+                    ? 0.1
+                    : 0.22;
     }
   }
 

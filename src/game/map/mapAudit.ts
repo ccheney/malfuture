@@ -707,7 +707,13 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   let bridgePropsNearWaterCount = 0;
   let powerPylonsNotOnLink = 0;
 
-  const LINK_DRESSED_STAGES = new Set(['network_utility', 'network_bridges', 'highway_dressing']);
+  const LINK_DRESSED_STAGES = new Set([
+    'network_utility',
+    'network_bridges',
+    'network_dressing',
+    'district_skirt',
+    'highway_dressing',
+  ]);
   let outskirtsStructuresTotal = 0;
   let outskirtsStructuresInScene = 0;
   let outskirtsStructuresOnLink = 0;

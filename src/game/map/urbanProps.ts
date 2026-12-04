@@ -27,7 +27,9 @@ import {
 } from './constants.js';
 import { generateUrbanDistricts } from './roadsAndUrban.js';
 import {
+  buildLinkCoreMask,
   COLORED_WAVE6_PROP_TYPES,
+  placeDistrictSkirtsAndGateways,
   placeGraphBridgeProps,
   placeUtilityLinkDressing,
   populateHighwayAndBridgeDressing,
@@ -204,6 +206,7 @@ export function populateRichProps(
     }
   }
 
+  const linkCoreMask = buildLinkCoreMask(map);
   const canPlaceProp = (
     tx: number,
     tz: number,
@@ -221,6 +224,7 @@ export function populateRichProps(
     const b = biomes[idx];
     if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
       return false;
+    if (linkCoreMask[idx]) return false;
     if (!allowImpassable && hasAdjacentBiome(biomes, tx, tz, BIOME.RAMP, 2)) return false;
     if (!allowSeep && b === BIOME.SEEP) return false;
     if (!allowImpassable && walkGrid[idx] !== 1) return false;
@@ -777,18 +781,21 @@ export function populateRichProps(
     crystalBuildingClearance,
     districtTileIndex,
     reservedClearSet: anchorClearSet,
+    linkCoreMask,
     maxPropCap,
     stats: vignetteStats,
     farEnough,
-    registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
+    registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08, stageOverride) => {
       if (props.length >= maxPropCap) return null;
-      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter);
+      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, stageOverride);
     },
   };
   activeStage = 'network_bridges';
   placeGraphBridgeProps(vignetteCtx);
   activeStage = 'network_utility';
   placeUtilityLinkDressing(vignetteCtx);
+  activeStage = 'district_skirt';
+  placeDistrictSkirtsAndGateways(vignetteCtx);
   activeStage = 'highway_dressing';
   populateHighwayAndBridgeDressing(vignetteCtx);
   if (!map.sceneSites?.some((s) => Boolean(s.rule))) {

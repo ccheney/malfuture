@@ -889,3 +889,301 @@ export function isBridgePropOnValidGraphSite(
   }
   return false;
 }
+
+export interface DistrictHighwayEntry {
+  districtIndex: number;
+  linkId: number;
+  tx: number;
+  tz: number;
+  yaw: number;
+}
+
+/**
+ * Find every highway link entry crossing a district's outward perimeter (`radius + 1.5`).
+ */
+export function findDistrictHighwayEntries(
+  graph: WorldGraph | undefined,
+  districts: ReadonlyArray<{ cx: number; cz: number; radius: number }>
+): DistrictHighwayEntry[] {
+  if (!graph || !Array.isArray(graph.links) || districts.length === 0) return [];
+  const hwLinks = graph.links.filter((l) => l.cls === 'highway' && l.state === 'intact' && l.path.length >= 2);
+  if (hwLinks.length === 0) return [];
+
+  const out: DistrictHighwayEntry[] = [];
+  for (let di = 0; di < districts.length; di++) {
+    const d = districts[di];
+    const distPlace = findPlaceNear(graph, 'district', d.cx, d.cz, 3.0);
+    const entryR = d.radius + 1.5;
+    const rawEntries: DistrictHighwayEntry[] = [];
+
+    for (let li = 0; li < hwLinks.length; li++) {
+      const link = hwLinks[li];
+      const pts = link.path;
+      const touchesPlace = distPlace !== null && (link.from === distPlace.id || link.to === distPlace.id);
+      let foundCrossing = false;
+
+      let prevX = pts[0][0];
+      let prevZ = pts[0][1];
+      let prevInside = Math.hypot(prevX - d.cx, prevZ - d.cz) <= entryR;
+
+      for (let s = 0; s < pts.length - 1; s++) {
+        const [ax, az] = pts[s];
+        const [bx, bz] = pts[s + 1];
+        const segLen = Math.hypot(bx - ax, bz - az);
+        if (segLen < 0.25) continue;
+        const segYaw = Math.atan2(bx - ax, bz - az);
+        const steps = Math.max(1, Math.ceil(segLen));
+        for (let k = 1; k <= steps; k++) {
+          const t = k / steps;
+          const px = ax + (bx - ax) * t;
+          const pz = az + (bz - az) * t;
+          const inside = Math.hypot(px - d.cx, pz - d.cz) <= entryR;
+          if (inside !== prevInside) {
+            const mx = Math.round((prevX + px) * 0.5);
+            const mz = Math.round((prevZ + pz) * 0.5);
+            rawEntries.push({ districtIndex: di, linkId: link.id, tx: mx, tz: mz, yaw: segYaw });
+            foundCrossing = true;
+          }
+          prevX = px;
+          prevZ = pz;
+          prevInside = inside;
+        }
+      }
+
+      if (!foundCrossing && touchesPlace) {
+        let bestTx = Math.round(pts[0][0]);
+        let bestTz = Math.round(pts[0][1]);
+        let bestYaw = Math.atan2(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+        let bestErr = Infinity;
+        for (let s = 0; s < pts.length - 1; s++) {
+          const [ax, az] = pts[s];
+          const [bx, bz] = pts[s + 1];
+          const segYaw = Math.atan2(bx - ax, bz - az);
+          const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+          for (let k = 0; k <= steps; k++) {
+            const t = k / steps;
+            const px = ax + (bx - ax) * t;
+            const pz = az + (bz - az) * t;
+            const err = Math.abs(Math.hypot(px - d.cx, pz - d.cz) - entryR);
+            if (err < bestErr) {
+              bestErr = err;
+              bestTx = Math.round(px);
+              bestTz = Math.round(pz);
+              bestYaw = segYaw;
+            }
+          }
+        }
+        rawEntries.push({ districtIndex: di, linkId: link.id, tx: bestTx, tz: bestTz, yaw: bestYaw });
+      }
+    }
+
+    rawEntries.sort((a, b) => a.tz * 1024 + a.tx - (b.tz * 1024 + b.tx) || a.linkId - b.linkId);
+    const dedupDistSq = 3.5 * 3.5;
+    const distOut: DistrictHighwayEntry[] = [];
+    for (let i = 0; i < rawEntries.length; i++) {
+      const e = rawEntries[i];
+      if (distOut.some((o) => (o.tx - e.tx) ** 2 + (o.tz - e.tz) ** 2 < dedupDistSq)) continue;
+      distOut.push(e);
+    }
+    out.push(...distOut);
+  }
+  return out;
+}
+
+export interface ArterialJunction {
+  tx: number;
+  tz: number;
+  yaw: number;
+  linkId: number;
+}
+
+/**
+ * Find junctions where `arterial` links meet hubs, scenes, highways, or other arterials.
+ */
+export function findArterialJunctions(
+  graph: WorldGraph | undefined,
+  districts: ReadonlyArray<{ cx: number; cz: number; radius: number }> = [],
+  minSpacing = 10
+): ArterialJunction[] {
+  if (!graph || !Array.isArray(graph.links)) return [];
+  const artLinks = graph.links.filter((l) => l.cls === 'arterial' && l.state === 'intact' && l.path.length >= 2);
+  if (artLinks.length === 0) return [];
+  const roadLinks = graph.links.filter(
+    (l) => (l.cls === 'highway' || l.cls === 'arterial') && l.state === 'intact' && l.path.length >= 2
+  );
+
+  const inDistrictInterior = (tx: number, tz: number): boolean => {
+    for (let i = 0; i < districts.length; i++) {
+      const d = districts[i];
+      const r = Math.max(1, d.radius - 1);
+      if ((tx - d.cx) ** 2 + (tz - d.cz) ** 2 <= r * r) return true;
+    }
+    return false;
+  };
+
+  const raw: Array<ArterialJunction & { sortKey: number }> = [];
+  for (let i = 0; i < artLinks.length; i++) {
+    const link = artLinks[i];
+    const pts = link.path;
+    const p0 = pts[0];
+    const p1 = pts[1];
+    const pn = pts[pts.length - 1];
+    const pn1 = pts[pts.length - 2];
+
+    const addCand = (tx: number, tz: number, yaw: number): void => {
+      const rx = Math.round(tx);
+      const rz = Math.round(tz);
+      if (inDistrictInterior(rx, rz)) return;
+      raw.push({ tx: rx, tz: rz, yaw, linkId: link.id, sortKey: rz * 1024 + rx });
+    };
+
+    // Endpoints (where the arterial joins a hub/road/scene)
+    addCand(p0[0], p0[1], Math.atan2(p1[0] - p0[0], p1[1] - p0[1]));
+    addCand(pn[0], pn[1], Math.atan2(pn[0] - pn1[0], pn[1] - pn1[1]));
+
+    // Interior intersections with other highway/arterial links
+    for (let j = 0; j < roadLinks.length; j++) {
+      const other = roadLinks[j];
+      if (other.id <= link.id && other.cls === 'arterial') continue;
+      for (let sa = 0; sa < pts.length - 1; sa++) {
+        const [ax, az] = pts[sa];
+        const [bx, bz] = pts[sa + 1];
+        for (let sb = 0; sb < other.path.length - 1; sb++) {
+          const [cx, cz] = other.path[sb];
+          const [dx, dz] = other.path[sb + 1];
+          const hit = segmentIntersect2D(ax, az, bx, bz, cx, cz, dx, dz, 0.35);
+          if (hit) {
+            addCand(hit[0], hit[1], Math.atan2(bx - ax, bz - az));
+          }
+        }
+      }
+    }
+  }
+
+  raw.sort((a, b) => a.sortKey - b.sortKey || a.linkId - b.linkId);
+  const out: ArterialJunction[] = [];
+  const minSpacingSq = minSpacing * minSpacing;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (out.some((o) => (o.tx - c.tx) ** 2 + (o.tz - c.tz) ** 2 < minSpacingSq)) continue;
+    out.push({ tx: c.tx, tz: c.tz, yaw: c.yaw, linkId: c.linkId });
+  }
+  return out;
+}
+
+export interface PowerCrossing {
+  tx: number;
+  tz: number;
+  yaw: number;
+  linkId: number;
+  kind: 'road' | 'water' | 'maglev';
+}
+
+/**
+ * Scan all `power` links in `graph` and return deduplicated locations where a power line
+ * crosses a road (`highway`/`arterial` or `BIOME.ASPHALT`), `maglev` corridor, or water (`WATER`/`SEEP`).
+ */
+export function findPowerCrossings(
+  graph: WorldGraph | undefined,
+  biomes: Uint8Array,
+  gridSize: number,
+  minSpacing = 10
+): PowerCrossing[] {
+  if (!graph || !Array.isArray(graph.links)) return [];
+  const powerLinks = graph.links.filter((l) => l.cls === 'power' && l.path.length >= 2);
+  if (powerLinks.length === 0) return [];
+  const roadLinks = graph.links.filter((l) => (l.cls === 'highway' || l.cls === 'arterial') && l.path.length >= 2);
+  const maglevLinks = graph.links.filter((l) => l.cls === 'maglev' && l.path.length >= 2);
+
+  const raw: PowerCrossing[] = [];
+  for (let li = 0; li < powerLinks.length; li++) {
+    const link = powerLinks[li];
+    const pts = link.path;
+    let inRun: PowerCrossing['kind'] | null = null;
+    let runSumX = 0;
+    let runSumZ = 0;
+    let runCount = 0;
+    let runYaw = 0;
+
+    const flush = (): void => {
+      if (inRun !== null && runCount > 0) {
+        raw.push({
+          tx: Math.round(runSumX / runCount),
+          tz: Math.round(runSumZ / runCount),
+          yaw: runYaw,
+          linkId: link.id,
+          kind: inRun,
+        });
+      }
+      inRun = null;
+      runSumX = 0;
+      runSumZ = 0;
+      runCount = 0;
+    };
+
+    for (let s = 0; s < pts.length - 1; s++) {
+      const [ax, az] = pts[s];
+      const [bx, bz] = pts[s + 1];
+      const segLen = Math.hypot(bx - ax, bz - az);
+      if (segLen < 0.25) continue;
+      const segYaw = Math.atan2(bx - ax, bz - az);
+      const steps = Math.max(2, Math.ceil(segLen * 1.2));
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const px = ax + (bx - ax) * t;
+        const pz = az + (bz - az) * t;
+        const tx = Math.max(0, Math.min(gridSize - 1, Math.round(px)));
+        const tz = Math.max(0, Math.min(gridSize - 1, Math.round(pz)));
+        const b = biomes[tz * gridSize + tx];
+
+        let crossKind: PowerCrossing['kind'] | null = null;
+        if (b === WG_BIOME_WATER || b === WG_BIOME_SEEP) {
+          crossKind = 'water';
+        } else if (b === WG_BIOME_ASPHALT) {
+          crossKind = 'road';
+        } else {
+          for (let ri = 0; ri < roadLinks.length; ri++) {
+            if (distanceToPath(px, pz, roadLinks[ri].path) <= 1.25) {
+              crossKind = 'road';
+              break;
+            }
+          }
+          if (!crossKind) {
+            for (let mi = 0; mi < maglevLinks.length; mi++) {
+              if (distanceToPath(px, pz, maglevLinks[mi].path) <= 1.25) {
+                crossKind = 'maglev';
+                break;
+              }
+            }
+          }
+        }
+
+        if (crossKind !== inRun) {
+          flush();
+          if (crossKind !== null) {
+            inRun = crossKind;
+            runSumX = tx;
+            runSumZ = tz;
+            runCount = 1;
+            runYaw = segYaw;
+          }
+        } else if (crossKind !== null) {
+          runSumX += tx;
+          runSumZ += tz;
+          runCount++;
+        }
+      }
+    }
+    flush();
+  }
+
+  raw.sort((a, b) => a.tz * 1024 + a.tx - (b.tz * 1024 + b.tx) || a.linkId - b.linkId);
+  const out: PowerCrossing[] = [];
+  const minSpacingSq = minSpacing * minSpacing;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (out.some((o) => (o.tx - c.tx) ** 2 + (o.tz - c.tz) ** 2 < minSpacingSq)) continue;
+    out.push(c);
+  }
+  return out;
+}

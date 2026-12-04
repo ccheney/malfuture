@@ -2685,6 +2685,52 @@ export class ExpansionRenderer {
       }
     }
 
+    // 5b-2. Passable Track Marker Posts along non-paving dirt spurs (FoW-gated, render-only)
+    const trackMarkers = (
+      sim?.map as
+        | {
+            trackMarkers?: Array<{ x: number; y: number; z: number; yaw: number }>;
+          }
+        | undefined
+    )?.trackMarkers;
+    if (Array.isArray(trackMarkers)) {
+      for (let i = 0; i < trackMarkers.length; i++) {
+        if (this._fxVertCount + 12 >= 16200) break;
+        const mk = trackMarkers[i];
+        if (!mk || !inBounds(mk.x, mk.z, 2.0)) continue;
+        if (!this._isExplored(sim, mk.x, mk.z)) continue;
+        const baseY = Number.isFinite(mk.y) ? mk.y : this._sampleHeight(sim, mk.x, mk.z);
+        this._pushBeamRibbon(
+          mk.x,
+          baseY,
+          mk.z,
+          mk.x,
+          baseY + 0.72,
+          mk.z,
+          0.04,
+          camera,
+          [0.36, 0.4, 0.46],
+          0.12,
+          0.9,
+          0
+        );
+        this._pushBeamRibbon(
+          mk.x,
+          baseY + 0.72,
+          mk.z,
+          mk.x,
+          baseY + 0.92,
+          mk.z,
+          0.055,
+          camera,
+          PALETTE.fx.gold,
+          1.35,
+          0.95,
+          0
+        );
+      }
+    }
+
     // 5c. Rule-Hosted Objective Capture Rings & Owner-Tinted Framing Tells (FoW-gated)
     const sceneSites = (
       sim?.map as

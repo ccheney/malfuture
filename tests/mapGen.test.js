@@ -78,6 +78,9 @@ const REGISTERED_PROP_TYPES = new Set([
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
+import { findDistrictHighwayEntries } from '../src/game/map/worldGraph.js';
+import { buildLinkCoreMask, GATEWAY_SIGN_MOUNT_TYPES } from '../src/game/map/networkDressing.js';
+import { classifyRoadLinkWeights, ROAD_WEIGHT_HIGHWAY, ROAD_WEIGHT_SPUR } from '../src/game/sim/cityAmbient.js';
 import { assertAllFinite, placeNearSpawn } from './helpers.js';
 
 // 1. Map Generation & Terrain Mesh
@@ -2699,5 +2702,127 @@ test('Seeded placeNames grammar fills unique canonical names for every worldGrap
     const key = p.name.toLowerCase();
     assert.equal(stressSeen.has(key), false, `Stress collision detected for "${p.name}"`);
     stressSeen.add(key);
+  }
+});
+
+test('District skirts, highway gateway sign mounts, link lane clearance, non-blocking track dressing, and link-weighted traffic (#52)', () => {
+  const sampleMaps = [
+    generateMap('rustbasin', 1337),
+    generateMap('quadrant_megaplex', 1337),
+    generateMap('bridgehead', 1337),
+    generateMap('caldera', 1337),
+    generateProceduralMap({ players: 4, theme: 'megacity', waterLevel: 'rivers', seed: 4242 }),
+  ];
+
+  const isBlockingProp = (p) =>
+    p.type !== 'skyDrone' &&
+    p.type !== 'acidIslet' &&
+    !WAVE6_PASSABLE_PROP_TYPES.has(p.type) &&
+    PROP_SPECS[p.type]?.passable !== true;
+
+  for (const map of sampleMaps) {
+    // 1. Every highway link entry to a district has a gateway sign mount within 6 tiles
+    const entries = findDistrictHighwayEntries(map.worldGraph, map.urbanDistricts);
+    assert.ok(entries.length > 0, `${map.id}: expected highway district entries`);
+    for (const entry of entries) {
+      const ew = map.tileToWorld(entry.tx, entry.tz);
+      const hasMount = map.props.some((p) => {
+        if (!GATEWAY_SIGN_MOUNT_TYPES.has(p.type)) return false;
+        const distTiles = Math.hypot(p.x - ew.x, p.z - ew.z) / TILE_SIZE;
+        return distTiles <= 6.5;
+      });
+      assert.ok(
+        hasMount,
+        `${map.id}: missing gateway sign mount near highway entry (${entry.tx}, ${entry.tz}) to district ${entry.districtIndex}`
+      );
+    }
+
+    // 2. District skirt props compose around district outward perimeters
+    const skirtProps = map.props.filter((p) => p.stage === 'district_skirt');
+    assert.ok(skirtProps.length > 0, `${map.id}: expected district_skirt perimeter props`);
+
+    // 3. Link lane clearance: blocking props never sit on asphalt or link cores
+    const linkCoreMask = buildLinkCoreMask(map);
+    for (const p of map.props) {
+      if (!isBlockingProp(p)) continue;
+      const tx = Math.floor(p.x / TILE_SIZE);
+      const tz = Math.floor(p.z / TILE_SIZE);
+      if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) continue;
+      const idx = tz * MAP_SIZE + tx;
+      assert.notEqual(
+        map.biomes[idx],
+        BIOME.ASPHALT,
+        `${map.id}: blocking prop ${p.type} (${p.stage}) sat on ASPHALT at (${tx},${tz})`
+      );
+      if (p.stage !== 'network_utility' && p.stage !== 'network_bridges' && !p.stage?.startsWith('scene_')) {
+        assert.equal(
+          linkCoreMask[idx],
+          0,
+          `${map.id}: blocking prop ${p.type} (${p.stage}) violated linkCoreMask at (${tx},${tz})`
+        );
+      }
+    }
+
+    // 4. Track markers remain strictly render-only and never alter walkGrid, buildGrid, or propGrid
+    const simCheck = new Simulation({ mapId: map.id, mapSeed: map.seed, enableAI: false });
+    const hasTrackLink = Boolean(map.worldGraph?.links?.some((l) => l.cls === 'track' && l.path.length >= 2));
+    if (hasTrackLink) {
+      assert.ok(Array.isArray(map.trackMarkers) && map.trackMarkers.length > 0, `${map.id}: expected trackMarkers`);
+    }
+    if (Array.isArray(map.trackMarkers) && map.trackMarkers.length > 0) {
+      const blockingPropTiles = new Set();
+      for (const p of simCheck.map.props) {
+        if (!isBlockingProp(p)) continue;
+        const pt = simCheck.map.worldToTile(p.x, p.z);
+        blockingPropTiles.add(pt.tz * MAP_SIZE + pt.tx);
+      }
+      for (const m of map.trackMarkers) {
+        assert.ok(
+          m.tx >= 0 && m.tx < MAP_SIZE && m.tz >= 0 && m.tz < MAP_SIZE,
+          `${map.id}: track marker out of bounds`
+        );
+        const idx = m.tz * MAP_SIZE + m.tx;
+        assert.equal(
+          simCheck.pathfinder.propGrid[idx],
+          blockingPropTiles.has(idx) ? 1 : 0,
+          `${map.id}: track marker must never alter propGrid at (${m.tx},${m.tz})`
+        );
+      }
+    }
+  }
+
+  // 5. Link-weighted traffic: highways carry significantly more ground traffic per tile than spurs deterministically
+  for (const mapId of ['rustbasin', 'quadrant_megaplex']) {
+    const simA = new Simulation({ mapId, mapSeed: 1337, enableAI: false });
+    const simB = new Simulation({ mapId, mapSeed: 1337, enableAI: false });
+    assert.equal(simA.groundTraffic.length, 680, `${mapId}: expected 680 ground cars`);
+    assert.deepEqual(
+      simA.groundTraffic.slice(0, 40).map((c) => [c.tx, c.tz, c.nextTx, c.nextTz]),
+      simB.groundTraffic.slice(0, 40).map((c) => [c.tx, c.tz, c.nextTx, c.nextTz]),
+      `${mapId}: ground traffic spawns must be deterministic for same seed`
+    );
+
+    const weights = classifyRoadLinkWeights(simA.map);
+    let hwTiles = 0;
+    let spurTiles = 0;
+    for (const [tx, tz] of simA._roadSpawnTiles) {
+      const w = weights[tz * MAP_SIZE + tx];
+      if (w >= ROAD_WEIGHT_HIGHWAY) hwTiles++;
+      else if (w <= ROAD_WEIGHT_SPUR) spurTiles++;
+    }
+    let hwCars = 0;
+    let spurCars = 0;
+    for (const car of simA.groundTraffic) {
+      const w = weights[car.tz * MAP_SIZE + car.tx];
+      if (w >= ROAD_WEIGHT_HIGHWAY) hwCars++;
+      else if (w <= ROAD_WEIGHT_SPUR) spurCars++;
+    }
+    assert.ok(hwTiles > 0, `${mapId}: expected highway spawn tiles`);
+    const hwDensity = hwCars / hwTiles;
+    const spurDensity = spurTiles > 0 ? spurCars / spurTiles : 0;
+    assert.ok(
+      hwCars > spurCars && (spurTiles === 0 || hwDensity > spurDensity * 3.0),
+      `${mapId}: expected highways (cars=${hwCars}, density=${hwDensity.toFixed(2)}) to carry >3x per-tile traffic vs spurs (cars=${spurCars}, density=${spurDensity.toFixed(2)})`
+    );
   }
 });

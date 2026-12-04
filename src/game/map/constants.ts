@@ -227,7 +227,16 @@ export interface CatenaryLink {
   y1: number;
   z1: number;
   sag?: number;
-  kind?: 'power' | 'pipe';
+  kind?: 'power' | 'pipe' | 'neon';
+}
+
+export interface TrackMarkerPost {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  tx: number;
+  tz: number;
 }
 
 export interface MapVignetteAnchor {
@@ -410,6 +419,7 @@ export interface MapDataFields {
   scrapFields?: ScrapFieldSpec[];
   ambientEmitters?: AmbientEmitterAnchor[];
   catenaryLinks?: CatenaryLink[];
+  trackMarkers?: TrackMarkerPost[];
   vignettes?: MapVignetteAnchor[];
   fields?: MapFields;
   zones?: MapLandUseZones;
