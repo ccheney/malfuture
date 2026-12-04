@@ -278,46 +278,73 @@ export const buildingsAndPowersMethods = {
     const dirZ = len > 1 ? vz / len : -Math.SQRT1_2;
     const perpX = -dirZ;
     const perpZ = dirX;
-    const cl = (v) => clamp(v, 16, WORLD_SIZE - 16);
+
+    // Keep endpoints just inside world bounds so FoW visibility & edge sweeps stay exact
+    const minB = 4;
+    const maxB = WORLD_SIZE - 4;
+
+    const clipLane = (ox, oz, dx, dz) => {
+      let tMin = -1e6;
+      let tMax = 1e6;
+      if (Math.abs(dx) > 1e-6) {
+        const tx0 = (minB - ox) / dx;
+        const tx1 = (maxB - ox) / dx;
+        tMin = Math.max(tMin, Math.min(tx0, tx1));
+        tMax = Math.min(tMax, Math.max(tx0, tx1));
+      } else if (ox < minB || ox > maxB) {
+        return [minB, minB, maxB, maxB];
+      }
+      if (Math.abs(dz) > 1e-6) {
+        const tz0 = (minB - oz) / dz;
+        const tz1 = (maxB - oz) / dz;
+        tMin = Math.max(tMin, Math.min(tz0, tz1));
+        tMax = Math.min(tMax, Math.max(tz0, tz1));
+      } else if (oz < minB || oz > maxB) {
+        return [minB, minB, maxB, maxB];
+      }
+      if (tMax <= tMin) {
+        return [sx, sz, cx + dirX * (WORLD_SIZE * 0.45), cz + dirZ * (WORLD_SIZE * 0.45)];
+      }
+      return [ox + tMin * dx, oz + tMin * dz, ox + tMax * dx, oz + tMax * dz];
+    };
+
+    const rotDir = (deg) => {
+      const rad = (deg * Math.PI) / 180;
+      const c = Math.cos(rad);
+      const s = Math.sin(rad);
+      return [dirX * c - dirZ * s, dirX * s + dirZ * c];
+    };
+
+    const [d1x, d1z] = rotDir(8);
+    const [d2x, d2z] = rotDir(-8);
+    const [d3x, d3z] = rotDir(-12);
+    const [d4x, d4z] = rotDir(12);
 
     return [
-      // Lane 0: starts just ahead of own base frontier and sweeps toward neutral center
-      [cl(sx + dirX * 10), cl(sz + dirZ * 10), cl(cx + dirX * 24), cl(cz + dirZ * 24)],
-      // Lane 1: left flank sweep across contested mid-map
-      [
-        cl(cx - perpX * 52 - dirX * 52),
-        cl(cz - perpZ * 52 - dirZ * 52),
-        cl(cx - perpX * 22 + dirX * 58),
-        cl(cz - perpZ * 22 + dirZ * 58),
-      ],
-      // Lane 2: right flank sweep across contested mid-map
-      [
-        cl(cx + perpX * 52 - dirX * 52),
-        cl(cz + perpZ * 52 - dirZ * 52),
-        cl(cx + perpX * 22 + dirX * 58),
-        cl(cz + perpZ * 22 + dirZ * 58),
-      ],
-      // Lane 3: deep recon sweep across far sector
-      [
-        cl(cx - perpX * 32 + dirX * 28),
-        cl(cz - perpZ * 32 + dirZ * 28),
-        cl(cx + perpX * 32 + dirX * 82),
-        cl(cz + perpZ * 32 + dirZ * 82),
-      ],
+      // Lane 0: passes through team spawn frontier & sweeps edge-to-edge across the entire theater
+      clipLane(sx + dirX * 12, sz + dirZ * 12, dirX, dirZ),
+      // Lane 1: left-flank full-map sweep with +8 deg orbital precession
+      clipLane(cx - perpX * (WORLD_SIZE * 0.24), cz - perpZ * (WORLD_SIZE * 0.24), d1x, d1z),
+      // Lane 2: right-flank full-map sweep with -8 deg orbital precession
+      clipLane(cx + perpX * (WORLD_SIZE * 0.24), cz + perpZ * (WORLD_SIZE * 0.24), d2x, d2z),
+      // Lane 3: far-left outer sector pass with -12 deg precession
+      clipLane(cx - perpX * (WORLD_SIZE * 0.4), cz - perpZ * (WORLD_SIZE * 0.4), d3x, d3z),
+      // Lane 4: far-right outer sector pass with +12 deg precession
+      clipLane(cx + perpX * (WORLD_SIZE * 0.4), cz + perpZ * (WORLD_SIZE * 0.4), d4x, d4z),
     ];
   },
 
   _createTeamOrbitalSat(teamIndex) {
     const lanes = this._buildTeamOrbitalLanes(teamIndex);
     const lane = lanes[0];
-    const initProgress = 0.08;
+    const initProgress = 0.14;
     return {
       team: teamIndex,
       active: true,
       passIndex: 0,
       progress: initProgress,
-      passDuration: 28,
-      gapDuration: 16,
+      passDuration: 42,
+      gapDuration: 6,
       gapTimer: 0,
       radiusTiles: 22,
       lanes,
@@ -341,11 +368,11 @@ export const buildingsAndPowersMethods = {
       const lanes = sat.lanes && sat.lanes.length > 0 ? sat.lanes : this._buildTeamOrbitalLanes(t);
 
       if (sat.active) {
-        sat.progress += dt / Math.max(4, sat.passDuration || 28);
+        sat.progress += dt / Math.max(4, sat.passDuration || 42);
         if (sat.progress >= 1.0) {
           sat.active = false;
           sat.progress = 0;
-          sat.gapTimer = hasSatLink ? 8.0 : sat.gapDuration || 16;
+          sat.gapTimer = hasSatLink ? 3.0 : sat.gapDuration || 6;
         } else {
           sat.x = lerp(sat.startX, sat.endX, sat.progress);
           sat.z = lerp(sat.startZ, sat.endZ, sat.progress);

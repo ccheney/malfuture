@@ -333,6 +333,7 @@ export class HUDController {
     this.inspectorBuffs = document.getElementById('inspector-buffs');
     this.inspectorHint = document.getElementById('inspector-hint');
     this.inspectorSquadStrip = document.getElementById('inspector-squad-strip');
+    this.inspectorActionsEl = document.getElementById('inspector-actions');
     this._lastStatsKey = '';
 
     this.cmdAttackMove = document.getElementById('cmd-attack-move');
@@ -468,12 +469,12 @@ export class HUDController {
     if (this.inspectorCargoRow && this.inspectorCargoRow.parentElement) {
       const row = document.createElement('div');
       row.id = 'inspector-drone-row';
-      row.className = 'inspector-bar-row';
+      row.className = 'bar-row drone-row';
       row.hidden = true;
       row.innerHTML =
-        `<span class="bar-label" style="color:#3ef7ff;">DRONES</span>` +
-        `<div class="bar-track"><div id="inspector-drone-fill" class="bar-fill" style="background:linear-gradient(90deg,#1eb8e6,#54f7ff);width:100%;"></div></div>` +
-        `<span id="inspector-drone-text" class="bar-val" style="min-width:86px;text-align:right;font-size:10px;">120 / 120</span>`;
+        `<span class="bar-label bar-label-drone">DRONES</span>` +
+        `<div class="bar-track"><div id="inspector-drone-fill" class="bar-fill drone-fill" style="width:100%;"></div></div>` +
+        `<span id="inspector-drone-text" class="bar-value">120 / 120</span>`;
       this.inspectorCargoRow.insertAdjacentElement('afterend', row);
       this.inspectorDroneRow = row;
       this.inspectorDroneFill = row.querySelector('#inspector-drone-fill');
@@ -485,16 +486,15 @@ export class HUDController {
     }
 
     // Dynamic CANCEL CONSTRUCTION (75% REFUND) button in inspector command bar
-    const cmdBar = this.cmdPowerToggle?.parentElement || this.cmdRally?.parentElement || null;
+    const cmdBar =
+      this.inspectorActionsEl || this.cmdPowerToggle?.parentElement || this.cmdRally?.parentElement || null;
     if (cmdBar) {
       const btn = document.createElement('button');
       btn.id = 'cmd-cancel-construction';
       btn.type = 'button';
-      btn.className = 'cmd-btn';
+      btn.className = 'comic-btn cmd-btn cmd-danger';
       btn.hidden = true;
       btn.textContent = 'CANCEL CONSTRUCTION (75% REFUND)';
-      btn.style.cssText =
-        'background:rgba(226,82,54,0.22);border-color:#e25236;color:#ffd0c6;font-weight:800;letter-spacing:0.04em;';
       btn.addEventListener('click', () => {
         if (this._selectedUnfinishedIds.length > 0) {
           this.cb.onCancelConstruction?.([...this._selectedUnfinishedIds]);
@@ -511,7 +511,6 @@ export class HUDController {
       const wrap = document.createElement('span');
       wrap.id = 'inspector-exp-badges';
       wrap.className = 'inspector-exp-badges';
-      wrap.style.cssText = 'display:inline-flex;gap:4px;flex-wrap:wrap;';
       this._expBadgesHost.appendChild(wrap);
       this._expBadgesEl = wrap;
     }
@@ -519,7 +518,7 @@ export class HUDController {
     if (cmdBar) {
       const aw = document.createElement('span');
       aw.id = 'inspector-exp-actions';
-      aw.style.cssText = 'display:inline-flex;gap:4px;flex-wrap:wrap;';
+      aw.className = 'inspector-exp-actions';
       cmdBar.appendChild(aw);
       this._expActionsEl = aw;
     }
@@ -2500,7 +2499,7 @@ export class HUDController {
         ? getMultiSelectionSummary(sim, entities, isBuilding)
         : getEntityInspectorData(sim, primary);
       if (!multi && statsData.role && isOwn) {
-        this.inspectorSub.textContent = `${statsData.role.toUpperCase()} · ${this._formatEntityState(primary, isBuilding)}`;
+        this.inspectorSub.textContent = `${statsData.role.toUpperCase()} · ${this._formatEntityState(primary, isBuilding, true)}`;
       }
       const statsKey =
         `${statsData.description}|` +
@@ -2525,16 +2524,19 @@ export class HUDController {
             const lbl = document.createElement('span');
             lbl.className = 'insp-stat-lbl';
             lbl.textContent = s.label;
+            const valRow = document.createElement('div');
+            valRow.className = 'insp-stat-val-row';
             const val = document.createElement('span');
             val.className = 'insp-stat-val';
-            val.appendChild(document.createTextNode(s.value));
+            val.textContent = s.value;
+            valRow.appendChild(val);
             if (s.delta) {
               const dEl = document.createElement('span');
               dEl.className = `insp-stat-delta${s.state === 'debuff' ? ' is-debuff' : ' is-buff'}`;
-              dEl.textContent = ` (${s.delta})`;
-              val.appendChild(dEl);
+              dEl.textContent = s.delta;
+              valRow.appendChild(dEl);
             }
-            cell.append(lbl, val);
+            cell.append(lbl, valRow);
             this.inspectorStats.appendChild(cell);
           }
           this.inspectorStats.hidden = false;
@@ -2628,7 +2630,7 @@ export class HUDController {
       this.cmdPowerToggle.hidden = !hasOwnBuilding;
       if (hasOwnBuilding) {
         const isOff = Boolean(primary.powerDisabled || primary.poweredOff);
-        this.cmdPowerToggle.textContent = isOff ? 'POWER: OFF' : 'POWER: ON';
+        this.cmdPowerToggle.innerHTML = `<span class="power-led" aria-hidden="true"></span><span>${isOff ? 'POWER: OFF' : 'POWER: ON'}</span>`;
         this.cmdPowerToggle.classList.toggle('power-off', isOff);
         this.cmdPowerToggle.setAttribute('aria-pressed', String(isOff));
       }
@@ -2738,7 +2740,13 @@ export class HUDController {
               const bt = document.createElement('button');
               bt.type = 'button';
               bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
-              bt.textContent = `UPGRADE TO TIER ${yardCtrl.nextTier} ($${yardCtrl.effCost} · ${yardCtrl.effAlloy} ALY → ${yardCtrl.tierDef.popCap} POP)`;
+              const titleSp = document.createElement('span');
+              titleSp.className = 'yard-upg-title';
+              titleSp.textContent = `UPGRADE TO TIER ${yardCtrl.nextTier}`;
+              const costSp = document.createElement('span');
+              costSp.className = 'yard-upg-cost';
+              costSp.textContent = `$${yardCtrl.effCost} · ${yardCtrl.effAlloy} ALY → ${yardCtrl.tierDef.popCap} POP`;
+              bt.append(titleSp, costSp);
               bt.disabled = !yardCtrl.canAfford;
               bt.title = yardCtrl.packing
                 ? 'Cannot upgrade while packing into MCV'
@@ -2787,6 +2795,23 @@ export class HUDController {
         this._yardProgLabelEl.textContent = `UPGRADING T${yardCtrl.upgradingTier} · ${yardCtrl.pct}%`;
         this._yardProgFillEl.style.width = `${yardCtrl.pct}%`;
       }
+    }
+
+    if (this.inspectorActionsEl) {
+      const hasStaticAction = Boolean(
+        (this.cmdAttackMove && !this.cmdAttackMove.hidden) ||
+        (this.cmdPatrol && !this.cmdPatrol.hidden) ||
+        (this.cmdStop && !this.cmdStop.hidden) ||
+        (this.cmdPackYard && !this.cmdPackYard.hidden) ||
+        (this.cmdDeployMcv && !this.cmdDeployMcv.hidden) ||
+        (this.stanceGroup && !this.stanceGroup.hidden) ||
+        (this.cmdReturn && !this.cmdReturn.hidden) ||
+        (this.cmdRally && !this.cmdRally.hidden) ||
+        (this.cmdPowerToggle && !this.cmdPowerToggle.hidden) ||
+        (this.cmdCancelConstruction && !this.cmdCancelConstruction.hidden)
+      );
+      const hasDynamicAction = Boolean(this._expActionsEl && this._expActionsEl.childElementCount > 0);
+      this.inspectorActionsEl.hidden = !(hasStaticAction || hasDynamicAction);
     }
   }
 
@@ -2903,6 +2928,7 @@ export class HUDController {
     if (this.cmdRally) this.cmdRally.hidden = true;
     if (this.cmdPowerToggle) this.cmdPowerToggle.hidden = true;
     if (this.cmdCancelConstruction) this.cmdCancelConstruction.hidden = true;
+    if (this.inspectorActionsEl) this.inspectorActionsEl.hidden = true;
   }
 
   _normalizeStance(raw) {
@@ -2948,11 +2974,12 @@ export class HUDController {
     return getTeamColor(teamObj?.colorIndex ?? teamId).primaryHex;
   }
 
-  _formatEntityState(entity, isBuilding) {
+  _formatEntityState(entity, isBuilding, omitTier = false) {
     if (isBuilding) {
       const def = BUILDINGS[entity.type];
-      const tierPrefix =
-        entity.type === 'yard'
+      const tierPrefix = omitTier
+        ? ''
+        : entity.type === 'yard'
           ? `T${clamp(Math.round(entity.yardTier || 1), 1, 4)} · `
           : def?.isWall
             ? `TIER ${entity.wallTier || 1} · `

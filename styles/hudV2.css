@@ -658,33 +658,33 @@
   color: #c2ffd0;
 }
 
-.cmd-btn.hudv2-action {
-  font-weight: 800;
-  letter-spacing: 0.05em;
+.inspector-card .cmd-btn.hudv2-action {
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
-.cmd-btn.hudv2-sleeper-spring {
-  background: rgba(200, 66, 255, 0.22);
-  border-color: var(--orchid, #c842ff);
+.inspector-card .cmd-btn.hudv2-sleeper-spring {
+  background: linear-gradient(180deg, rgba(164, 52, 214, 0.48) 0%, rgba(102, 28, 138, 0.58) 100%);
+  border-color: rgba(200, 66, 255, 0.72);
   color: #f6dbff;
 }
 
-.cmd-btn.hudv2-lockdown {
-  background: rgba(245, 185, 59, 0.20);
-  border-color: var(--amber, #f5b93b);
-  color: #ffe8a6;
+.inspector-card .cmd-btn.hudv2-lockdown {
+  background: linear-gradient(180deg, rgba(164, 114, 24, 0.48) 0%, rgba(104, 70, 12, 0.58) 100%);
+  border-color: rgba(245, 185, 59, 0.72);
+  color: #ffebb0;
 }
 
-.cmd-btn.hudv2-wonder {
-  background: rgba(44, 246, 255, 0.20);
-  border-color: var(--voltaic, #2cf6ff);
+.inspector-card .cmd-btn.hudv2-wonder {
+  background: linear-gradient(180deg, rgba(24, 128, 148, 0.48) 0%, rgba(14, 78, 94, 0.58) 100%);
+  border-color: rgba(44, 246, 255, 0.72);
   color: #d9feff;
 }
 
-.cmd-btn.hudv2-sabotage {
-  background: rgba(232, 76, 61, 0.22);
-  border-color: var(--danger, #ff4757);
-  color: #ffd0d5;
+.inspector-card .cmd-btn.hudv2-sabotage {
+  background: linear-gradient(180deg, rgba(182, 48, 42, 0.52) 0%, rgba(118, 28, 24, 0.62) 100%);
+  border-color: rgba(255, 71, 87, 0.75);
+  color: #ffd5d9;
 }
 
 /* =========================================================

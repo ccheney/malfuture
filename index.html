@@ -326,38 +326,42 @@
     <!-- Zone 3: Bottom-Left Tactical Dock + Selected Inspector Stack -->
     <div id="bottom-left-stack" class="bottom-left-stack">
       <section id="inspector-card" class="comic-panel inspector-card" aria-label="Selected Unit Inspector" hidden>
-        <div class="inspector-emblem-box" id="inspector-emblem" aria-hidden="true"></div>
-        <div class="inspector-body">
-          <div class="inspector-header">
-            <div class="inspector-title-wrap">
-              <h2 id="inspector-name">UNIT</h2>
-              <span id="inspector-sub" class="inspector-sub">READY</span>
+        <div class="inspector-top">
+          <div class="inspector-emblem-box" id="inspector-emblem" aria-hidden="true"></div>
+          <div class="inspector-top-main">
+            <div class="inspector-header">
+              <div class="inspector-title-wrap">
+                <h2 id="inspector-name">UNIT</h2>
+                <span id="inspector-sub" class="inspector-sub">READY</span>
+              </div>
+              <div class="inspector-badges">
+                <span id="inspector-vet" class="badge badge-vet" hidden>★ VETERAN</span>
+                <span id="inspector-kills" class="badge badge-kills" hidden>KILLS 0</span>
+                <span id="inspector-rad" class="badge badge-rad" hidden>RAD HAZARD</span>
+                <span id="inspector-emp" class="badge badge-emp" hidden>EMP STUNNED</span>
+                <span id="inspector-power" class="badge badge-power" hidden>LOW POWER</span>
+              </div>
             </div>
-            <div class="inspector-badges">
-              <span id="inspector-vet" class="badge badge-vet" hidden>★ VETERAN</span>
-              <span id="inspector-kills" class="badge badge-kills" hidden>KILLS 0</span>
-              <span id="inspector-rad" class="badge badge-rad" hidden>RAD HAZARD</span>
-              <span id="inspector-emp" class="badge badge-emp" hidden>EMP STUNNED</span>
-              <span id="inspector-power" class="badge badge-power" hidden>LOW POWER</span>
+
+            <div class="bar-row">
+              <span class="bar-label">HP</span>
+              <div class="bar-track" aria-label="Health">
+                <div id="inspector-hp-fill" class="bar-fill hp-fill"></div>
+              </div>
+              <span id="inspector-hp-text" class="bar-value">0 / 0</span>
+            </div>
+
+            <div id="inspector-cargo-row" class="bar-row" hidden>
+              <span class="bar-label">VITRIX</span>
+              <div class="bar-track" aria-label="Harvester Cargo">
+                <div id="inspector-cargo-fill" class="bar-fill cargo-fill"></div>
+              </div>
+              <span id="inspector-cargo-text" class="bar-value">0 / 35</span>
             </div>
           </div>
+        </div>
 
-          <div class="bar-row">
-            <span class="bar-label">HP</span>
-            <div class="bar-track" aria-label="Health">
-              <div id="inspector-hp-fill" class="bar-fill hp-fill"></div>
-            </div>
-            <span id="inspector-hp-text" class="bar-value">0 / 0</span>
-          </div>
-
-          <div id="inspector-cargo-row" class="bar-row" hidden>
-            <span class="bar-label">VITRIX</span>
-            <div class="bar-track" aria-label="Harvester Cargo">
-              <div id="inspector-cargo-fill" class="bar-fill cargo-fill"></div>
-            </div>
-            <span id="inspector-cargo-text" class="bar-value">0 / 35</span>
-          </div>
-
+        <div class="inspector-details">
           <p id="inspector-desc" class="inspector-desc" hidden></p>
           <div id="inspector-stats" class="inspector-stats" hidden aria-label="Unit and Structure Stats"></div>
           <div id="inspector-buffs" class="inspector-buffs" hidden aria-label="Active Upgrades and Modifiers"></div>
@@ -366,7 +370,7 @@
 
           <div id="inspector-squad-strip" class="squad-strip" hidden></div>
 
-          <div class="inspector-actions">
+          <div id="inspector-actions" class="inspector-actions">
             <button type="button" id="cmd-attack-move" class="comic-btn cmd-btn" title="Attack-Move (G)">
               <span class="cmd-key">G</span> ATK-MOVE
             </button>

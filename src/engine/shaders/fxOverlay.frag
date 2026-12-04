@@ -310,7 +310,7 @@ void main() {
     float shape = clamp(rune1 * 0.96 + rune2 + coreGlow, 0.0, 1.0);
     col = mix(col, vec3(1.0, 0.98, 0.90), clamp(coreGlow * 1.4 + rune1 * 0.3, 0.0, 0.8));
     alpha *= shape;
-  } else if (mode >= 13.5) {
+  } else if (mode >= 13.5 && mode < 14.5) {
     // Mode 14: Architectural / Industrial Corner Ticks (Scrap Fields & Tiered Yards)
     vec2 p = vUv * 2.0 - 1.0;
     vec2 q = abs(p);
@@ -346,6 +346,88 @@ void main() {
 
     float shape = clamp(outerBrackets + innerBrackets, 0.0, 1.0);
     alpha *= shape;
+  } else if (mode >= 14.5 && mode < 15.5) {
+    // Mode 15: LEO Starlink Phased-Array SAR Ground Swath
+    vec2 p = vUv * 2.0 - 1.0;
+    vec2 q = abs(p);
+    float edgeFade = clamp(vRadarParam.y, 0.0, 1.0);
+
+    // Soft chamfered footprint mask (clean aerospace swath silhouette)
+    float boxD = max(q.x, q.y);
+    float bevelD = (q.x + q.y) * 0.538;
+    float footprint = 1.0 - smoothstep(0.955, 1.0, max(boxD, bevelD));
+    if (footprint < 0.005) discard;
+
+    // Cross-track lateral taper so edges feather softly onto terrain
+    float crossMask = 1.0 - smoothstep(0.76, 0.985, q.x);
+    float alongMask = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.92, 1.0, vUv.y));
+
+    // Ultra-subtle translucent atmospheric tint (never obscures terrain/units)
+    float baseTint = (0.028 + 0.022 * (1.0 - q.x)) * crossMask * alongMask;
+
+    // Primary leading SAR laser bar near front edge (vUv.y ~ 0.88) + exponential wake
+    float leadY = 0.88;
+    float distBehindLead = max(0.0, leadY - vUv.y);
+    float distAheadLead = max(0.0, vUv.y - leadY);
+    float leadCore = (1.0 - smoothstep(0.0, 0.018, abs(vUv.y - leadY))) * smoothstep(0.98, 0.80, q.x);
+    float leadHalo = exp(-abs(vUv.y - leadY) * 28.0) * 0.42 * crossMask;
+    float trailWake = (vUv.y <= leadY ? exp(-distBehindLead * 5.2) : exp(-distAheadLead * 22.0)) * 0.16 * crossMask * alongMask;
+
+    // Secondary phased-array sub-sweep illuminating a delicate cell interference lattice only inside its wave
+    float subPos = fract(uTime * 0.52);
+    float subBand = exp(-abs(vUv.y - subPos) * 14.0) * smoothstep(0.03, 0.18, subPos) * (1.0 - smoothstep(0.84, 0.99, subPos));
+    vec2 cellUv = vec2(p.x * 9.0, vUv.y * 12.0);
+    vec2 cellF = abs(fract(cellUv) - 0.5);
+    float hexLine = 1.0 - smoothstep(0.41, 0.47, max(cellF.x, cellF.y));
+    float phasedArray = subBand * (0.35 + 0.65 * (1.0 - hexLine)) * 0.28 * crossMask;
+
+    // Subtle aerospace corner L-brackets at the 4 swath corners
+    float cIn = 0.92;
+    float cArm = 0.17;
+    float cThick = 0.014;
+    float bH = (1.0 - smoothstep(cThick, cThick + 0.010, abs(q.y - cIn)))
+      * smoothstep(cIn - cArm - 0.01, cIn - cArm + 0.01, q.x)
+      * (1.0 - smoothstep(cIn + 0.008, cIn + 0.020, q.x));
+    float bV = (1.0 - smoothstep(cThick, cThick + 0.010, abs(q.x - cIn)))
+      * smoothstep(cIn - cArm - 0.01, cIn - cArm + 0.01, q.y)
+      * (1.0 - smoothstep(cIn + 0.008, cIn + 0.020, q.y));
+    float brackets = max(bH, bV) * 0.88;
+
+    // Delicate cross-track ruler ticks along left & right margins
+    float tickPhase = abs(fract(vUv.y * 14.0) - 0.5);
+    float sideTicks = (1.0 - smoothstep(0.06, 0.13, tickPhase))
+      * smoothstep(0.875, 0.89, q.x) * (1.0 - smoothstep(0.92, 0.935, q.x))
+      * smoothstep(0.14, 0.22, q.y) * (1.0 - smoothstep(0.82, 0.90, q.y)) * 0.52;
+
+    // Faint dashed orbital ground-track spine + crisp center nadir lock diamond
+    float spineDash = smoothstep(0.32, 0.48, fract(vUv.y * 10.0));
+    float spine = (1.0 - smoothstep(0.003, 0.009, q.x)) * spineDash * alongMask * 0.24;
+    float manh = q.x + q.y;
+    float nadirDiamond = (1.0 - smoothstep(0.048, 0.062, manh)) * smoothstep(0.026, 0.038, manh) * 0.72;
+    float nadirCore = (1.0 - smoothstep(0.010, 0.020, length(p))) * 0.85;
+
+    float swathShape = clamp(
+      baseTint + trailWake + leadHalo + phasedArray
+      + leadCore * 0.96 + brackets + sideTicks + spine + nadirDiamond + nadirCore,
+      0.0, 0.96
+    );
+    vec3 iceWhite = vec3(0.86, 0.99, 1.0);
+    vec3 skyCyan = mix(vColor, vec3(0.32, 0.88, 1.0), 0.35);
+    col = mix(
+      skyCyan,
+      iceWhite,
+      clamp(leadCore * 0.92 + nadirCore * 0.9 + brackets * 0.38 + phasedArray * 0.55, 0.0, 1.0)
+    ) * (1.0 + emissive * 0.28 + leadCore * 0.42);
+    alpha *= swathShape * footprint * edgeFade;
+  } else if (mode >= 15.5) {
+    // Mode 16: Orbital Downlink Atmospheric Beam Curtain (from space to ground scan bar)
+    float horizEnv = smoothstep(0.0, 0.18, vUv.x) * (1.0 - smoothstep(0.82, 1.0, vUv.x));
+    float vertEnv = smoothstep(0.0, 0.07, vUv.y) * pow(max(0.0, 1.0 - vUv.y), 1.45);
+    float fil1 = pow(0.5 + 0.5 * sin(vUv.x * 22.0 + uTime * 1.3), 4.0);
+    float fil2 = pow(0.5 + 0.5 * sin(vUv.x * 37.0 - uTime * 1.9 + 1.4), 5.0);
+    float curtain = horizEnv * vertEnv * (0.28 + 0.52 * fil1 + 0.38 * fil2);
+    col = mix(vColor, vec3(0.84, 0.98, 1.0), clamp(fil1 * 0.45 + (1.0 - vUv.y) * 0.35, 0.0, 1.0)) * (1.0 + emissive * 0.35);
+    alpha *= curtain;
   }
 
   if (alpha < 0.01) discard;

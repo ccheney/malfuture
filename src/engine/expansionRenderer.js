@@ -1593,18 +1593,72 @@ export class ExpansionRenderer {
       for (let i = 0; i < route.length; i++) {
         const [ax, az] = toWorld(route[i]);
         const [bx, bz] = toWorld(route[(i + 1) % route.length]);
-        if (!inBounds((ax + bx) * 0.5, (az + bz) * 0.5, 42.0)) continue;
-        const ay = this._sampleHeight(sim, ax, az) + 0.16;
-        const by = this._sampleHeight(sim, bx, bz) + 0.16;
-        const dx = bx - ax,
-          dz = bz - az;
+        const segMinX = Math.min(ax, bx);
+        const segMaxX = Math.max(ax, bx);
+        const segMinZ = Math.min(az, bz);
+        const segMaxZ = Math.max(az, bz);
+        if (segMaxX + 16.0 < minX || segMinX - 16.0 > maxX || segMaxZ + 16.0 < minZ || segMinZ - 16.0 > maxZ) continue;
+
+        const dx = bx - ax;
+        const dz = bz - az;
         const len = Math.hypot(dx, dz) || 1;
-        const rx = (-dz / len) * 0.56;
-        const rz = (dx / len) * 0.56;
-        // Dark steel track bed + twin glowing cyan maglev rails
-        this._pushGroundLine(ax, ay - 0.04, az, bx, by - 0.04, bz, 0.78, PALETTE.metal.deepSteel, 0.0, 0.85, 0);
-        this._pushGroundLine(ax + rx, ay, az + rz, bx + rx, by, bz + rz, 0.09, PALETTE.vitrix.voltaicMid, 1.5, 0.9, 0);
-        this._pushGroundLine(ax - rx, ay, az - rz, bx - rx, by, bz - rz, 0.09, PALETTE.vitrix.voltaicMid, 1.5, 0.9, 0);
+        const ux = dx / len;
+        const uz = dz / len;
+        const rx = -uz * 0.56;
+        const rz = ux * 0.56;
+        const subSteps = Math.max(1, Math.ceil(len / 6.0));
+        for (let s = 0; s < subSteps; s++) {
+          const t0 = s / subSteps;
+          const t1 = (s + 1) / subSteps;
+          let x0 = lerp(ax, bx, t0);
+          let z0 = lerp(az, bz, t0);
+          let x1 = lerp(ax, bx, t1);
+          let z1 = lerp(az, bz, t1);
+          if (s === 0) {
+            x0 -= ux * 0.32;
+            z0 -= uz * 0.32;
+          }
+          if (s === subSteps - 1) {
+            x1 += ux * 0.32;
+            z1 += uz * 0.32;
+          }
+          const mx = (x0 + x1) * 0.5;
+          const mz = (z0 + z1) * 0.5;
+          if (!inBounds(mx, mz, 12.0)) continue;
+          if (!this._isExplored(sim, mx, mz) && !this._isExplored(sim, x0, z0) && !this._isExplored(sim, x1, z1))
+            continue;
+
+          const ay = this._sampleHeight(sim, x0, z0) + 0.16;
+          const by = this._sampleHeight(sim, x1, z1) + 0.16;
+          // Dark steel track bed + twin glowing cyan maglev rails
+          this._pushGroundLine(x0, ay - 0.04, z0, x1, by - 0.04, z1, 0.78, PALETTE.metal.deepSteel, 0.0, 0.85, 0);
+          this._pushGroundLine(
+            x0 + rx,
+            ay,
+            z0 + rz,
+            x1 + rx,
+            by,
+            z1 + rz,
+            0.09,
+            PALETTE.vitrix.voltaicMid,
+            1.5,
+            0.9,
+            0
+          );
+          this._pushGroundLine(
+            x0 - rx,
+            ay,
+            z0 - rz,
+            x1 - rx,
+            by,
+            z1 - rz,
+            0.09,
+            PALETTE.vitrix.voltaicMid,
+            1.5,
+            0.9,
+            0
+          );
+        }
       }
     }
 

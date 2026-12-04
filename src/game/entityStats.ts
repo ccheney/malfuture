@@ -133,7 +133,11 @@ export function getEntityInspectorData(
       entity.type === 'yard'
         ? `T${clamp(Math.round(buildingEntity.yardTier || 1), 1, 4)}`
         : `T${buildingDef.tier || 1}`;
-    if (buildingDef.isWall) {
+    if (entity.type === 'yard') {
+      const yTier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 4) as 1 | 2 | 3 | 4;
+      const tierName = YARD_TIERS[yTier]?.name || 'Command Hub';
+      role = `${tierTxt} ${tierName}`;
+    } else if (buildingDef.isWall) {
       const wTier = buildingEntity.wallTier || sim.getWallTier?.(team) || 1;
       role = `Fortification · T${wTier}`;
     } else if (buildingDef.trains) {

@@ -231,7 +231,180 @@ export const fxPrimitivesMethods = {
     );
   },
 
-  _pushBillboardQuad(cx, cy, cz, halfW, halfH, camera, col, emissive, alpha, mode) {
+  _pushOrbitalContactPings(sim, cx, cz, dirX, dirZ, halfW, halfL, time, camera) {
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const subPos = (time * 0.52) % 1.0;
+    const emitBlip = (ex, ez, isBuilding) => {
+      const dx = ex - cx;
+      const dz = ez - cz;
+      const u = dx * perpX + dz * perpZ;
+      const v = dx * dirX + dz * dirZ;
+      if (Math.abs(u) > halfW * 0.92 || Math.abs(v) > halfL * 0.9) return;
+
+      const vNorm = (v / Math.max(1, halfL)) * 0.5 + 0.5;
+      let delta = vNorm - subPos;
+      if (delta < 0) delta += 1.0;
+      const glow = Math.max(0.22, Math.exp(-delta * 5.2));
+      const by = this.sampleTerrainHeight(ex, ez) + (isBuilding ? 1.4 : 0.85);
+      const pingR = (isBuilding ? 1.05 : 0.72) * (0.8 + (1.0 - glow) * 0.45);
+      this._pushBillboardQuad(
+        ex,
+        by,
+        ez,
+        0.4 * (0.65 + 0.45 * glow),
+        0.4 * (0.65 + 0.45 * glow),
+        camera,
+        PALETTE.fx.attackRed,
+        2.2,
+        glow * 0.92,
+        1.0,
+        1
+      );
+      this._pushFxQuad(
+        [ex - pingR, by - 0.55, ez - pingR],
+        [ex + pingR, by - 0.55, ez - pingR],
+        [ex + pingR, by - 0.55, ez + pingR],
+        [ex - pingR, by - 0.55, ez + pingR],
+        PALETTE.fx.attackRed,
+        1.8,
+        glow * 0.78,
+        3.0,
+        1
+      );
+    };
+
+    const units = sim?.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.dead || u.hp <= 0 || this._isFriendlyTeam(sim, u.team)) continue;
+      emitBlip(u.x ?? 0, u.z ?? 0, false);
+    }
+    const buildings = sim?.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.dead || b.hp <= 0 || this._isFriendlyTeam(sim, b.team)) continue;
+      emitBlip(b.x ?? 0, b.z ?? 0, true);
+    }
+  },
+
+  _pushOrbitalSatSwath(sim, sat, camera, time) {
+    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    const hasOptics = Boolean(sim?.teams?.[localTeam]?.research?.has('upg_sat_optics'));
+    const sr = (hasOptics ? 30 : sat.radiusTiles || 22) * TILE_SIZE * 0.48;
+    const hw = sr * 1.12;
+    const hl = sr * 0.82;
+
+    const dxRaw = (sat.endX ?? sat.x + 1) - (sat.startX ?? sat.x);
+    const dzRaw = (sat.endZ ?? sat.z - 1) - (sat.startZ ?? sat.z);
+    const dLen = Math.hypot(dxRaw, dzRaw);
+    const dirX = dLen > 0.01 ? dxRaw / dLen : Math.SQRT1_2;
+    const dirZ = dLen > 0.01 ? dzRaw / dLen : -Math.SQRT1_2;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+
+    const prog = sat.progress ?? 0.5;
+    const edgeFade = clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.0, 1.0);
+    if (edgeFade < 0.01) return;
+
+    const sy = this.sampleTerrainHeight(sat.x, sat.z) + 0.18;
+
+    // 1. Oriented Mode 15 LEO Starlink Phased-Array SAR Swath on ground (U = cross-track, V = along-track)
+    const p0 = [sat.x - perpX * hw - dirX * hl, sy, sat.z - perpZ * hw - dirZ * hl];
+    const p1 = [sat.x + perpX * hw - dirX * hl, sy, sat.z + perpZ * hw - dirZ * hl];
+    const p2 = [sat.x + perpX * hw + dirX * hl, sy, sat.z + perpZ * hw + dirZ * hl];
+    const p3 = [sat.x - perpX * hw + dirX * hl, sy, sat.z - perpZ * hw + dirZ * hl];
+    this._pushFxQuad(p0, p1, p2, p3, PALETTE.vitrix.voltaicMid, 1.25, 0.74 * edgeFade, 15.0, 1, 1.0, edgeFade);
+
+    // 2. Subtle ground-track guide vector extending ahead & behind the swath
+    const trackExtent = sr * 1.55;
+    const tx0 = sat.x - dirX * trackExtent;
+    const tz0 = sat.z - dirZ * trackExtent;
+    const tx1 = sat.x + dirX * trackExtent;
+    const tz1 = sat.z + dirZ * trackExtent;
+    this._pushGroundLine(
+      tx0,
+      this.sampleTerrainHeight(tx0, tz0) + 0.16,
+      tz0,
+      tx1,
+      this.sampleTerrainHeight(tx1, tz1) + 0.16,
+      tz1,
+      0.11,
+      PALETTE.vitrix.voltaicMid,
+      1.15,
+      0.16 * edgeFade,
+      1
+    );
+
+    // 3. Gossamer Mode 16 atmospheric downlink beam curtains from high orbit onto the leading SAR bar
+    const leadX = sat.x + dirX * (hl * 0.76);
+    const leadZ = sat.z + dirZ * (hl * 0.76);
+    const leadY = this.sampleTerrainHeight(leadX, leadZ) + 0.22;
+    const skyY = leadY + 56.0;
+    const slantX = leadX + dirX * 10.0;
+    const slantZ = leadZ + dirZ * 10.0;
+    const beamHW = hw * 0.88;
+    const beamTopHW = hw * 0.24;
+    this._pushFxQuad(
+      [leadX - perpX * beamHW, leadY, leadZ - perpZ * beamHW],
+      [leadX + perpX * beamHW, leadY, leadZ + perpZ * beamHW],
+      [slantX + perpX * beamTopHW, skyY, slantZ + perpZ * beamTopHW],
+      [slantX - perpX * beamTopHW, skyY, slantZ - perpZ * beamTopHW],
+      PALETTE.vitrix.voltaicCore,
+      1.4,
+      0.15 * edgeFade,
+      16.0,
+      1
+    );
+    const secHW = hw * 0.48;
+    const secTopHW = hw * 0.14;
+    this._pushFxQuad(
+      [leadX - dirX * secHW, leadY, leadZ - dirZ * secHW],
+      [leadX + dirX * secHW, leadY, leadZ + dirZ * secHW],
+      [slantX + dirX * secTopHW, skyY, slantZ + dirZ * secTopHW],
+      [slantX - dirX * secTopHW, skyY, slantZ - dirZ * secTopHW],
+      PALETTE.vitrix.voltaicMid,
+      1.3,
+      0.09 * edgeFade,
+      16.0,
+      1
+    );
+
+    // 4. High-altitude 3-node Starlink constellation glint train overhead
+    const satAltY = sy + 44.0;
+    const glintCol = [0.82, 0.98, 1.0];
+    const offsets = [
+      { along: -9.5, perp: -2.4, sz: 0.46 },
+      { along: 0.0, perp: 0.0, sz: 0.68 },
+      { along: 9.5, perp: 2.4, sz: 0.46 },
+    ];
+    for (let k = 0; k < offsets.length; k++) {
+      const o = offsets[k];
+      const gx = sat.x + dirX * (hl * 0.45 + o.along) + perpX * o.perp;
+      const gz = sat.z + dirZ * (hl * 0.45 + o.along) + perpZ * o.perp;
+      const gy = satAltY + (k === 1 ? 1.4 : 0.0);
+      this._pushBillboardQuad(gx, gy, gz, o.sz, o.sz, camera, glintCol, 2.2, 0.85 * edgeFade, 1.0, 1);
+      // Faint orbital micro-wake behind each constellation node
+      this._pushGroundLine(
+        gx - dirX * 5.2,
+        gy,
+        gz - dirZ * 5.2,
+        gx,
+        gy,
+        gz,
+        0.075,
+        PALETTE.vitrix.voltaicCore,
+        1.6,
+        0.34 * edgeFade,
+        1
+      );
+    }
+
+    // 5. Synchronized SAR target-lock contact pings for enemies inside the swath
+    this._pushOrbitalContactPings(sim, sat.x, sat.z, dirX, dirZ, hw, hl, time, camera);
+  },
+
+  _pushBillboardQuad(cx, cy, cz, halfW, halfH, camera, col, emissive, alpha, mode, skipDepth = 0) {
     // Extract camera right & up vectors from view matrix rows
     const v = camera.view;
     const rx = v[0],
@@ -249,7 +422,7 @@ export const fxPrimitivesMethods = {
       emissive,
       alpha,
       mode,
-      0
+      skipDepth
     );
   },
 
@@ -584,16 +757,10 @@ export const fxPrimitivesMethods = {
       this._pushRadarContactPings(sim, zx, zz, zr, time * sweepSpeed + sweepPhase, camera);
     }
 
-    // Orbiting LEO Satellite Tactical Phosphor Radar Sweep + Enemy Contact Pings
+    // Orbiting LEO Starlink Constellation Phased-Array SAR Swath + Contact Pings
     const sat = sim?.orbitalSat;
     if (sat && sat.active) {
-      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-      const sy = this.sampleTerrainHeight(sat.x, sat.z) + 0.16;
-      const sr =
-        (sim?.teams?.[localTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles || 22) * TILE_SIZE * 0.48;
-      const sweepSpeed = 1.25;
-      this._pushRadarDisc(sat.x, sy, sat.z, sr, PALETTE.vitrix.voltaicMid, 1.35, 0.7, sweepSpeed, 0.0);
-      this._pushRadarContactPings(sim, sat.x, sat.z, sr, time * sweepSpeed, camera);
+      this._pushOrbitalSatSwath(sim, sat, camera, time);
     }
 
     const uiRipples = uiState?.ripples || [];

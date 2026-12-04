@@ -520,7 +520,7 @@ export class MinimapController {
       this._drawRadarSweep(ctx, rx, ry, pr, timeSec * 1.95 + i * 1.7, 0.9 * fade);
     }
 
-    // Orbiting LEO Satellite Ground-Track & Tactical Phosphor Radar Sweep
+    // Orbiting LEO Satellite Ground-Track & Phased-Array SAR Swath
     const sat = sim.orbitalSat;
     if (sat && sat.active) {
       const x0 = (sat.startX / WORLD_SIZE) * W;
@@ -532,9 +532,14 @@ export class MinimapController {
       const worldR =
         ((sim.teams?.[playerTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles) || 22) * TILE_SIZE;
       const pr = Math.max(10, (worldR / WORLD_SIZE) * W);
+      const dLen = Math.hypot((sat.endX ?? sat.x) - (sat.startX ?? sat.x), (sat.endZ ?? sat.z) - (sat.startZ ?? sat.z));
+      const dirX = dLen > 0.01 ? ((sat.endX ?? sat.x) - (sat.startX ?? sat.x)) / dLen : Math.SQRT1_2;
+      const dirZ = dLen > 0.01 ? ((sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)) / dLen : -Math.SQRT1_2;
+      const prog = sat.progress ?? 0.5;
+      const edgeFade = clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.15, 1.0);
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(44, 246, 255, 0.18)';
+      ctx.strokeStyle = 'rgba(44, 246, 255, 0.22)';
       ctx.lineWidth = 0.9;
       ctx.setLineDash([2.5, 3]);
       ctx.beginPath();
@@ -544,7 +549,7 @@ export class MinimapController {
       ctx.setLineDash([]);
       ctx.restore();
 
-      this._drawRadarSweep(ctx, sx, sy, pr, timeSec * 1.25, 0.8);
+      this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * edgeFade);
     }
 
     // Tactical Radar Alert Pings (tighter clean expanding ring + slim crosshair diamond)
@@ -1252,6 +1257,73 @@ export class MinimapController {
     ctx.beginPath();
     ctx.arc(cx, cy, 1.5, 0, Math.PI * 2);
     ctx.fill();
+
+    ctx.restore();
+  }
+
+  _drawOrbitalSwath(ctx, cx, cy, dirX, dirZ, pr, timeSec, alpha = 1.0) {
+    const hw = pr * 1.05;
+    const hl = pr * 0.78;
+    const ang = Math.atan2(dirZ, dirX);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+
+    // Subtle translucent SAR swath fill (along +X = travel direction, +/-Y = cross-track)
+    const grad = ctx.createLinearGradient(-hl, 0, hl, 0);
+    grad.addColorStop(0, 'rgba(44, 246, 255, 0.02)');
+    grad.addColorStop(0.75, 'rgba(44, 246, 255, 0.11)');
+    grad.addColorStop(0.92, 'rgba(180, 252, 255, 0.24)');
+    grad.addColorStop(1, 'rgba(44, 246, 255, 0.04)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-hl, -hw, hl * 2, hw * 2);
+
+    // Sub-sweep pulse bar
+    const subX = -hl + ((timeSec * 0.52) % 1.0) * (hl * 2);
+    ctx.strokeStyle = 'rgba(44, 246, 255, 0.45)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(subX, -hw * 0.92);
+    ctx.lineTo(subX, hw * 0.92);
+    ctx.stroke();
+
+    // Primary leading SAR laser bar
+    const leadX = hl * 0.76;
+    ctx.strokeStyle = 'rgba(218, 255, 255, 0.92)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(leadX, -hw * 0.95);
+    ctx.lineTo(leadX, hw * 0.95);
+    ctx.stroke();
+
+    // 4 Aerospace corner L-brackets
+    const bLen = Math.max(3, Math.min(hw, hl) * 0.32);
+    ctx.strokeStyle = 'rgba(44, 246, 255, 0.78)';
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(-hl, -hw + bLen);
+    ctx.lineTo(-hl, -hw);
+    ctx.lineTo(-hl + bLen, -hw);
+    ctx.moveTo(hl - bLen, -hw);
+    ctx.lineTo(hl, -hw);
+    ctx.lineTo(hl, -hw + bLen);
+    ctx.moveTo(hl, hw - bLen);
+    ctx.lineTo(hl, hw);
+    ctx.lineTo(hl - bLen, hw);
+    ctx.moveTo(-hl + bLen, hw);
+    ctx.lineTo(-hl, hw);
+    ctx.lineTo(-hl, hw - bLen);
+    ctx.stroke();
+
+    // 3 tiny Starlink constellation pips along ground track
+    ctx.fillStyle = '#e4ffff';
+    for (const px of [-hl * 0.35, hl * 0.25, hl * 0.85]) {
+      ctx.beginPath();
+      ctx.arc(px, 0, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
   }

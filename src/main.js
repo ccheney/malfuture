@@ -96,14 +96,28 @@ async function main() {
   }
 
   let bootSplashRef = null;
-  const unlockAudio = () => {
+  function unlockAudio() {
     audio.unlock();
     music.unlock();
     bootSplashRef?.syncAudio?.(music.getState());
-  };
-  const onFirstGesture = () => unlockAudio();
-  window.addEventListener('pointerdown', onFirstGesture, { once: true, capture: true });
-  window.addEventListener('keydown', onFirstGesture, { once: true, capture: true });
+    if (music.unlocked && !music._pendingStart) {
+      window.removeEventListener('pointerdown', unlockAudio, true);
+      window.removeEventListener('mousedown', unlockAudio, true);
+      window.removeEventListener('keydown', unlockAudio, true);
+      window.removeEventListener('touchstart', unlockAudio, true);
+      window.removeEventListener('click', unlockAudio, true);
+    }
+  }
+  window.addEventListener('pointerdown', unlockAudio, { capture: true });
+  window.addEventListener('mousedown', unlockAudio, { capture: true });
+  window.addEventListener('keydown', unlockAudio, { capture: true });
+  window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
+  window.addEventListener('click', unlockAudio, { capture: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !music.unlocked) {
+      music.tryAutoplay(() => bootSplashRef?.syncAudio?.(music.getState()));
+    }
+  });
 
   const camera = new Camera({
     aspect: (gameCanvas.clientWidth || window.innerWidth) / Math.max(1, gameCanvas.clientHeight || window.innerHeight),
@@ -528,6 +542,7 @@ async function main() {
     onToggleMute: toggleMusicMute,
   });
   bootSplashRef = bootSplash;
+  music.tryAutoplay(() => bootSplashRef?.syncAudio?.(music.getState()));
 
   bootSplash.setStage(16, 'INITIALIZING WEBGL2 & OPFS STORAGE');
   await nextFrame();

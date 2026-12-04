@@ -967,13 +967,81 @@ export class MusicEngine {
     return this._shuffleBag;
   }
 
+  tryAutoplay(onStateChange = null) {
+    if (!this._currentTrackId) {
+      const bag = this._resetShuffleBag(this.mode);
+      if (bag.length > 0) this._currentTrackId = bag[0];
+    }
+    const track = TRACK_MAP[this._currentTrackId];
+    if (!track || track.available === false) return Promise.resolve(false);
+
+    const deck = this._decks[this._activeIdx];
+    if (!deck) return Promise.resolve(false);
+
+    if (deck.dataset?.trackId !== track.id || !deck.src) {
+      const seq = ++this._loadSeq;
+      deck._loadSeq = seq;
+      deck._ready = false;
+      deck._expectedTrackId = track.id;
+      if (deck.dataset) deck.dataset.trackId = track.id;
+      deck.src = track.url;
+      try {
+        deck.currentTime = 0;
+      } catch {}
+      try {
+        deck.load?.();
+      } catch {}
+    }
+    deck.volume = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume;
+
+    if (this.isEffectivelyMuted()) {
+      this._pendingStart = true;
+      onStateChange?.(this.getState());
+      return Promise.resolve(false);
+    }
+
+    try {
+      const p = deck.play();
+      if (p && typeof p.then === 'function') {
+        return p
+          .then(() => {
+            this.unlocked = true;
+            this._pendingStart = false;
+            onStateChange?.(this.getState());
+            return true;
+          })
+          .catch(() => {
+            this.unlocked = false;
+            this._pendingStart = true;
+            onStateChange?.(this.getState());
+            return false;
+          });
+      }
+      this.unlocked = true;
+      this._pendingStart = false;
+      onStateChange?.(this.getState());
+      return Promise.resolve(true);
+    } catch {
+      this.unlocked = false;
+      this._pendingStart = true;
+      onStateChange?.(this.getState());
+      return Promise.resolve(false);
+    }
+  }
+
   unlock() {
     if (!this.unlocked) {
       this.unlocked = true;
     }
     if (this._pendingStart) {
       this._pendingStart = false;
-      this._playTrackOnAlternateDeck(this._currentTrackId, true);
+      const deck = this._decks[this._activeIdx];
+      if (deck && deck.dataset?.trackId === this._currentTrackId && deck.src) {
+        this._applyDeckVolumes();
+        this._safePlay(deck);
+      } else {
+        this._playTrackOnAlternateDeck(this._currentTrackId, true);
+      }
     } else {
       const deck = this._decks[this._activeIdx];
       if (deck && deck.paused && deck.src && !this.isEffectivelyMuted()) {
@@ -1364,12 +1432,14 @@ export class MusicEngine {
         p.catch((err) => {
           if (err && err.name === 'AbortError') return;
           if (!err || err.name === 'NotAllowedError') {
+            this.unlocked = false;
             this._pendingStart = true;
           }
         });
       }
     } catch (err) {
       if (!err || err.name !== 'AbortError') {
+        this.unlocked = false;
         this._pendingStart = true;
       }
     }
