@@ -47,6 +47,7 @@ import {
   type SpawnPoint,
   type SalvageNode,
   type ZoneId,
+  type TilePoint,
 } from './map/constants.js';
 import { runSceneStage } from './map/sceneComposer.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
@@ -84,6 +85,7 @@ import {
   spreadSalvageNodes,
   placeContestedSalvageNodes,
   relaysOutsideContestedBand,
+  RELAY_REPICK_ROUNDS,
   snapshotRoadTerrain,
   seedCluster,
   populateScrapFields,
@@ -383,7 +385,7 @@ export function generateMap(
   // the network (relay places, tracks, pipeline feeders) is planned around their final tiles. A dry run
   // of the road stage gives the walk distances they are picked on; the terrain is then put back and the
   // road stage runs with the relays on their tiles. A relay that its own pad and roads pushed out of the
-  // band is picked again on that terrain and the road stage runs once more.
+  // band is picked again on that terrain and the road stage runs again, up to RELAY_REPICK_ROUNDS times.
   const roadTerrain = { biomes, heights, walkGrid, buildGrid, moisture };
   const contestedRelays = spawns.length >= 2 && salvageNodes.length > 0;
   const autoBridgesBefore = expansionHints.autoBridges;
@@ -410,7 +412,7 @@ export function generateMap(
     if (autoBridgesBefore) expansionHints.autoBridges = autoBridgesBefore;
     else delete expansionHints.autoBridges;
   };
-  const pickRelays = (repick?: number[]): void =>
+  const pickRelays = (repick?: number[], avoid?: TilePoint[]): void =>
     placeContestedSalvageNodes({
       salvageNodes,
       spawns,
@@ -422,6 +424,7 @@ export function generateMap(
       urbanDistricts,
       autoBridges: [...(expansionHints.explicitBridges || []), ...(expansionHints.autoBridges || [])],
       repick,
+      avoid,
     });
   if (contestedRelays) {
     runRoadStage();
@@ -430,9 +433,12 @@ export function generateMap(
   }
   let highwayPlan = runRoadStage();
   if (contestedRelays) {
-    const outside = relaysOutsideContestedBand(salvageNodes, spawns, roadTerrain);
-    if (outside.length > 0) {
-      pickRelays(outside);
+    const tried: TilePoint[] = [];
+    for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
+      const outside = relaysOutsideContestedBand(salvageNodes, spawns, roadTerrain);
+      if (outside.length === 0) break;
+      for (const i of outside) tried.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
+      pickRelays(outside, tried);
       resetRoadStage();
       highwayPlan = runRoadStage();
     }

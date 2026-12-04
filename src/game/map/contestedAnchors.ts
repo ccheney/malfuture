@@ -23,7 +23,8 @@ export const CONTESTED_MAX_DIFF = 0.15;
  * Headroom every contested anchor keeps under `CONTESTED_MAX_DIFF` when it is picked. The picks come
  * before the bridges, the network's utility sites and the props, and a pylon or valve beside the path
  * can add a tile or two to one spawn's walk (measured without headroom: at most 0.007 over the row on
- * the 21 presets).
+ * the 21 presets). On the 200-seed sweep a few landmarks still end up to 0.008 over the row: props
+ * placed later block their walk, and raising this to 0.02 did not bring them under it.
  */
 export const CONTESTED_SITE_HEADROOM = 0.01;
 /** Smallest walk distance from any spawn to a contested anchor, in tiles. */
@@ -179,6 +180,28 @@ export function pickContestedPoints(
     absorb(cands[best]);
   }
   return { picks, minGap };
+}
+
+/**
+ * Picks from the first candidate tier that holds the whole set at least `CONTESTED_FLOOR_MIN` tiles
+ * apart. A tier is a stricter or looser site rule over the same band; the strict one can have plenty
+ * of candidates bunched in one corner, so the choice goes by the spacing the picks reach, not by how
+ * many candidates there are. When no tier reaches the floor, the strictest tier that places every
+ * point wins (a looser site rule buys no floor there, and its sites can sit where later stages move
+ * the band); with none complete, the one placing the most. Tiers are built only when reached.
+ */
+export function pickContestedFromTiers(
+  tiers: ReadonlyArray<() => ContestedCandidate[]>,
+  count: number,
+  fixed: readonly TilePoint[] = []
+): { picks: ContestedCandidate[]; minGap: number } {
+  let best: { picks: ContestedCandidate[]; minGap: number } | null = null;
+  for (let t = 0; t < tiers.length; t++) {
+    const res = pickContestedPoints(tiers[t](), count, fixed);
+    if (res.picks.length >= count && res.minGap >= CONTESTED_FLOOR_MIN) return res;
+    if (!best || res.picks.length > best.picks.length) best = res;
+  }
+  return best ?? { picks: [], minGap: Infinity };
 }
 
 /**

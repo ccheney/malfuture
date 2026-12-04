@@ -31,7 +31,7 @@ import {
   CONTESTED_MAX_DIFF,
   CONTESTED_SITE_HEADROOM,
   CONTESTED_STANDOFF,
-  pickContestedPoints,
+  pickContestedFromTiers,
   smallestPairGap,
 } from './contestedAnchors.js';
 import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './propPlacement.js';
@@ -620,11 +620,14 @@ export function attachExpansionFeatures(
       avoidDistricts: strict,
     });
   const contestedBand = { maxDiff: CONTESTED_MAX_DIFF - CONTESTED_SITE_HEADROOM };
-  let contestedCands = collectContestedCandidates(MAP_SIZE, spawnWalkCosts, contestedTile(true), contestedBand);
-  if (contestedCands.length < contestedCount) {
-    contestedCands = collectContestedCandidates(MAP_SIZE, spawnWalkCosts, contestedTile(false), contestedBand);
-  }
-  const contestedPicks = pickContestedPoints(contestedCands, contestedCount, contestedFixed).picks;
+  const contestedPicks = pickContestedFromTiers(
+    [
+      () => collectContestedCandidates(MAP_SIZE, spawnWalkCosts, contestedTile(true), contestedBand),
+      () => collectContestedCandidates(MAP_SIZE, spawnWalkCosts, contestedTile(false), contestedBand),
+    ],
+    contestedCount,
+    contestedFixed
+  ).picks;
   let pickIdx = 0;
   if (techLandmarks.length === 0) {
     for (let i = 0; i < landmarkKinds.length && pickIdx < contestedPicks.length; i++, pickIdx++) {

@@ -25,7 +25,7 @@ import {
   CONTESTED_MAX_DIFF,
   CONTESTED_SITE_HEADROOM,
   CONTESTED_STANDOFF,
-  pickContestedPoints,
+  pickContestedFromTiers,
 } from './contestedAnchors.js';
 
 export interface ScatterAvoidPoint extends TilePoint {
@@ -326,7 +326,16 @@ export interface ContestedSalvageOptions {
   gridSize?: number;
   /** Relay indices to pick again; the others stay and space the picks as fixed points. Default: all. */
   repick?: readonly number[];
+  /**
+   * Tiles a re-pick must keep more than `RELAY_RETRY_CLEARANCE` tiles from: where the relays being
+   * picked again stood before, so a relay whose own roads push it out of the band does not swing
+   * back to an earlier tile that did the same.
+   */
+  avoid?: readonly TilePoint[];
 }
+
+/** Distance in tiles a re-picked relay keeps from the tiles in `ContestedSalvageOptions.avoid`. */
+export const RELAY_RETRY_CLEARANCE = 4;
 
 /**
  * Move the Salvage Relays onto contested ground (#64), the first picks of the contested pick list
@@ -346,6 +355,7 @@ export function placeContestedSalvageNodes({
   autoBridges = [],
   gridSize = MAP_SIZE,
   repick,
+  avoid = [],
 }: ContestedSalvageOptions): void {
   if (!Array.isArray(salvageNodes) || salvageNodes.length === 0 || spawns.length < 2) return;
   const spawnCosts = computeSpawnWalkCostFields(spawns, gridSize, biomes, heights, walkGrid);
@@ -356,6 +366,9 @@ export function placeContestedSalvageNodes({
   // crystals, bridge spans and district cores.
   const isPadSafe = (tx: number, tz: number, strictPad: boolean): boolean => {
     if (tx < 8 || tx > gridSize - 9 || tz < 8 || tz > gridSize - 9) return false;
+    for (let i = 0; i < avoid.length; i++) {
+      if (Math.hypot(tx - avoid[i].tx, tz - avoid[i].tz) <= RELAY_RETRY_CLEARANCE) return false;
+    }
     const cIdx = tz * gridSize + tx;
     if (walkGrid[cIdx] !== 1) return false;
     const cb = biomes[cIdx];
@@ -412,16 +425,26 @@ export function placeContestedSalvageNodes({
   };
 
   const band = { maxDiff: CONTESTED_MAX_DIFF - CONTESTED_SITE_HEADROOM };
-  let cands = collectContestedCandidates(gridSize, spawnCosts, (tx, tz) => isPadSafe(tx, tz, true), band);
-  if (cands.length < slots.length) {
-    cands = collectContestedCandidates(gridSize, spawnCosts, (tx, tz) => isPadSafe(tx, tz, false), band);
-  }
-  const { picks } = pickContestedPoints(cands, slots.length, fixed);
+  const { picks } = pickContestedFromTiers(
+    [
+      () => collectContestedCandidates(gridSize, spawnCosts, (tx, tz) => isPadSafe(tx, tz, true), band),
+      () => collectContestedCandidates(gridSize, spawnCosts, (tx, tz) => isPadSafe(tx, tz, false), band),
+    ],
+    slots.length,
+    fixed
+  );
   for (let i = 0; i < picks.length; i++) {
     salvageNodes[slots[i]].tx = picks[i].tx;
     salvageNodes[slots[i]].tz = picks[i].tz;
   }
 }
+
+/**
+ * Times the relays pushed out of the contested band by the final road stage are picked again, each
+ * followed by another road stage. A relay's own pad and roads can move the band under it, and on a
+ * few maps one round settles a relay while moving another.
+ */
+export const RELAY_REPICK_ROUNDS = 3;
 
 /** The terrain grids the road stage changes. */
 export interface RoadProbeTerrain {
