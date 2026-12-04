@@ -11,6 +11,7 @@ import {
   REVIEW_NIGHT_TIME_OF_DAY,
   REVIEW_OUTSKIRTS_HEIGHT,
   computeReviewPoses,
+  computeSceneReviewPoses,
   getSpawnYardCenter,
 } from '../src/dev/reviewPoses.js';
 import { applyReviewPoseToCamera, parseReviewUrlParams } from '../src/dev/reviewMode.js';
@@ -177,4 +178,48 @@ test('Review screenshot output folder is git-ignored and the manifest claims no 
   const tool = fs.readFileSync(path.resolve(process.cwd(), 'tools/capture-review-screenshots.mjs'), 'utf8');
   assert.match(tool, /path\.resolve\(ROOT, '\.review-screenshots'\)/, 'default output stays in the ignored folder');
   assert.doesNotMatch(tool, /sha256|createHash/, 'animated frames differ by bytes, so the manifest stores no hash');
+});
+
+test('computeSceneReviewPoses frames a hero kit, an objective kit and a spur joining its road on every preset (#22)', () => {
+  for (const mapId of PRESET_MAP_IDS) {
+    const map = generateMap(mapId, 1337);
+    const poses = computeSceneReviewPoses(map);
+    assert.deepEqual(poses, computeSceneReviewPoses(generateMap(mapId, 1337)), `${mapId}: scene poses must repeat`);
+    assert.deepEqual(
+      poses.map((p) => p.id),
+      ['scene_hero', 'scene_objective', 'scene_spur'],
+      `${mapId}: expected the three scene close-ups`
+    );
+    const tileSize = map.worldSize / map.size;
+    const near = (p, tx, tz, reach) => Math.hypot(p.x - (tx + 0.5) * tileSize, p.z - (tz + 0.5) * tileSize) < reach;
+    const byId = Object.fromEntries(poses.map((p) => [p.id, p]));
+    for (const p of poses) {
+      assert.equal(p.kind, 'scene');
+      assert.equal(p.height, REVIEW_OUTSKIRTS_HEIGHT);
+      assert.equal(p.timeOfDay, REVIEW_NIGHT_TIME_OF_DAY);
+    }
+    assert.ok(
+      map.sceneSites.some((s) => !s.rule && s.tier === 'hero' && near(byId.scene_hero, s.tx, s.tz, 2 * tileSize)),
+      `${mapId}: scene_hero must frame a hero scenic site`
+    );
+    assert.ok(
+      map.sceneSites.some(
+        (s) => s.rule && s.propIds.length > 0 && near(byId.scene_objective, s.tx, s.tz, 2 * tileSize)
+      ),
+      `${mapId}: scene_objective must frame an objective kit with props`
+    );
+    const links = new Map(map.worldGraph.links.map((l) => [l.id, l]));
+    assert.ok(
+      map.sceneSites.some((s) => {
+        const l = s.rule || s.spurLinkId === null ? null : links.get(s.spurLinkId);
+        if (!l) return false;
+        const reach = Math.hypot(l.path[0][0] - s.tx, l.path[0][1] - s.tz) * 0.5 * tileSize + 2 * tileSize;
+        return near(byId.scene_spur, l.path[0][0], l.path[0][1], reach) && near(byId.scene_spur, s.tx, s.tz, reach);
+      }),
+      `${mapId}: scene_spur must frame a spur between its road end and its site`
+    );
+  }
+  // computeReviewPoses itself is unchanged: review mode appends the scene poses after it.
+  const map = generateMap(PRESET_MAP_IDS[0], 1337);
+  assert.ok(computeReviewPoses(map).every((p) => p.kind !== 'scene'));
 });

@@ -72,6 +72,7 @@ import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
 import { LocalAiManager, FACTION_AI_PERSONAS } from './ai/localAi.js';
 import {
   computeReviewPoses,
+  computeSceneReviewPoses,
   normalizeTimeOfDay,
   PRESET_MAP_IDS,
   REVIEW_FIXED_TIME_SEC,
@@ -4217,7 +4218,12 @@ async function main(): Promise<void> {
               setReviewHudHidden(opts.hideHud ?? true);
               syncCanvasSize(true);
               ensureFrameLoop();
-              devReviewPoses = sim?.map ? computeReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }) : [];
+              devReviewPoses = sim?.map
+                ? [
+                    ...computeReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }),
+                    ...computeSceneReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }),
+                  ]
+                : [];
               if (devReviewPoses.length > 0) {
                 applyReviewPoseToCamera(camera, devReviewPoses[0], renderer);
               }

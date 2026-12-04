@@ -27,6 +27,7 @@ import {
   type UtilityPlanSite,
 } from './constants.js';
 import { buildDistrictTileIndex } from './networkPlanning.js';
+import { buildLinkLaneClearanceMask } from './propPlacement.js';
 import {
   PIPE_APPROACH_OFFSET,
   PIPE_APPROACH_REACH,
@@ -34,6 +35,7 @@ import {
   PYLON_PATH_REACH,
   districtRadiusByPlaceId,
   distanceToPath,
+  findDistrictHighwayEntries,
   findPipelineCrossings,
   getPlaceById,
   linkPathKey,
@@ -59,13 +61,15 @@ const PYLON_REUSE_DIST = 3.5;
 const PIPE_MIN_GAP = 4;
 const VALVE_MIN_GAP = 16;
 const PIPE_BRIDGE_MIN_GAP = 5;
+/** A pipe bridge within this many tiles of a crossing stands at it (`isBridgePropOnValidGraphSite`). */
+const BRIDGE_AT_CROSSING = 5.5;
 /** Run samples this close to a crossing are the bridge's span, not the run. */
 const CROSSING_SPAN_CLEAR = 3.5;
 /** Base end of a utility link: the first point at least this far (Chebyshev) from the base tile. */
 const BASE_CORE_HALF = 10.5;
 
 /** Hard keepout shared by every site: tiles the prop stage reserves before any prop is placed. */
-function buildReservedMask(map: GameMapLike, usedTiles: ReadonlySet<number>): Uint8Array {
+function buildReservedMask(map: GameMapLike, usedTiles: ReadonlySet<number>, sceneRules: boolean): Uint8Array {
   const n = map.size || DEFAULT_GRID_SIZE;
   const mask = new Uint8Array(n * n);
   const mark = (tx: number, tz: number): void => {
@@ -107,6 +111,10 @@ function buildReservedMask(map: GameMapLike, usedTiles: ReadonlySet<number>): Ui
   anchors(map.geoVents, 1);
   anchors(map.cryoLeaks, 1);
   anchors(map.streetTransformers, 1);
+  // Scene taps keep off the land beside each highway entry to a district: it holds the gateway sign
+  // mount (prop stage). The network's own links keep master's sites, so they are not held to it.
+  if (sceneRules)
+    for (const e of findDistrictHighwayEntries(map.worldGraph, map.urbanDistricts || [])) markDisk(e.tx, e.tz, 20, 4);
   const bridges = map.bridges || [];
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
@@ -172,6 +180,10 @@ function isNearBridgeEndOrSalvage(map: GameMapLike, tx: number, tz: number, pad:
 interface PlanMasks {
   reserved: Uint8Array;
   landKeepout: Uint8Array;
+  /** Road, track and maglev cores (`buildLinkLaneClearanceMask`): scene-tap sites stay off them. Empty in the network pass. */
+  laneCore: Uint8Array;
+  /** The network pass: every site is placed by master's rule, lane cores ignored, so it keeps master's tiles. */
+  laneSoft: boolean;
   districtIndex: Int16Array;
   /** `isInsideSpawnBuildZone`. */
   inSpawnZone: (tx: number, tz: number) => boolean;
@@ -181,14 +193,17 @@ interface PlanMasks {
   nearBridge: (tx: number, tz: number) => boolean;
 }
 
-function buildPlanMasks(map: GameMapLike, usedTiles: ReadonlySet<number>): PlanMasks {
+function buildPlanMasks(map: GameMapLike, usedTiles: ReadonlySet<number>, sceneRules: boolean): PlanMasks {
   const n = map.size || DEFAULT_GRID_SIZE;
   const zone = new Int8Array(n * n).fill(-1);
   const dist = new Float64Array(n * n).fill(-1);
   const bridge = new Int8Array(n * n).fill(-1);
   return {
-    reserved: buildReservedMask(map, usedTiles),
+    reserved: buildReservedMask(map, usedTiles, sceneRules),
     landKeepout: buildLandKeepout(map),
+    // Only the tap pass reads the lane cores; the network pass places sites by master's rule.
+    laneCore: sceneRules ? buildLinkLaneClearanceMask(map) : new Uint8Array(0),
+    laneSoft: !sceneRules,
     districtIndex: buildDistrictTileIndex(map),
     inSpawnZone: (tx, tz) => {
       const idx = tz * n + tx;
@@ -320,15 +335,53 @@ interface PlanAttempt {
   failing: Set<number>;
 }
 
-function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
-  const { reserved, landKeepout, districtIndex, inSpawnZone, spawnDist, nearBridge } = masks;
+/**
+ * Plan sites for the utility links. With `only`, plan just those links (scene taps) and `refit` (links a tap
+ * split) on top of `base`, whose sites stay where they are; links outside `only` never fail.
+ */
+function attemptPlan(
+  map: GameMapLike,
+  masks: PlanMasks,
+  only?: ReadonlySet<Link>,
+  base?: UtilityPlan,
+  refit?: ReadonlySet<Link>
+): PlanAttempt {
+  const { reserved, landKeepout, laneCore, laneSoft, districtIndex, inSpawnZone, spawnDist, nearBridge } = masks;
   const n = map.size || DEFAULT_GRID_SIZE;
   const graph = map.worldGraph;
+  // The network pass places every site by master's rule, so it lands on master's tiles (a few on a
+  // road kerb); scene taps stay off the lane cores.
+  const laneStrict = !laneSoft;
   const { biomes, walkGrid } = map;
+  const allCrossings: PipelineCrossing[] = findPipelineCrossings(graph, biomes, n);
+  const atCrossing = (tx: number, tz: number): boolean =>
+    allCrossings.some(
+      (c) => (c.tx - tx) * (c.tx - tx) + (c.tz - tz) * (c.tz - tz) <= BRIDGE_AT_CROSSING * BRIDGE_AT_CROSSING
+    );
+  // On top of `base`, a pipe bridge whose crossing has moved since (a road split where a spur joins it
+  // shifts the crossing) is let go, and that crossing is bridged again below.
+  const keep = base ? base.sites.map((st) => st.type !== 'pipeBridge' || atCrossing(st.tx, st.tz)) : [];
+  const remap = new Map<number, number>();
   const sites: UtilityPlanSite[] = [];
+  if (base) {
+    base.sites.forEach((st, i) => {
+      if (!keep[i]) return;
+      remap.set(i, sites.length);
+      sites.push(st);
+    });
+  }
   const siteTile = new Uint8Array(n * n);
-  const powerRuns: number[][] = [];
+  for (const st of sites) siteTile[st.tz * n + st.tx] = 1;
+  const powerRuns: number[][] = base
+    ? base.powerRuns.map((r) => r.filter((i) => remap.has(i)).map((i) => remap.get(i) as number))
+    : [];
   const failing = new Set<number>();
+  const owned = (link: Link): boolean => !only || only.has(link);
+  const planned = (link: Link): boolean => owned(link) || Boolean(refit?.has(link));
+  /** Mark `link` failing only when it is one of `only`; a base or refitted link keeps its plan whatever happens. */
+  const fail = (link: Link | undefined): void => {
+    if (link && owned(link)) failing.add(link.id);
+  };
 
   const baseOk = (tx: number, tz: number, minSpawn: number): boolean => {
     if (tx < 4 || tx >= n - 4 || tz < 4 || tz >= n - 4) return false;
@@ -351,7 +404,7 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
     }
     return open >= 4;
   };
-  /** Mirrors `canPlaceOnSurface(..., 'land')` for a tall prop, plus the district rule. */
+  /** Mirrors `canPlaceOnSurface(..., 'land')` for a tall prop, plus the district rule and the link lane clearance. */
   const landOk = (
     tx: number,
     tz: number,
@@ -362,7 +415,7 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
     if (!baseOk(tx, tz, minSpawn)) return false;
     const idx = tz * n + tx;
     if (!allowDistrict && districtIndex[idx] >= 0) return false;
-    if (landKeepout[idx]) return false;
+    if (landKeepout[idx] || (laneStrict && laneCore[idx])) return false;
     if (!allowNearBridge && nearBridge(tx, tz)) return false;
     return breathingRoom(tx, tz);
   };
@@ -383,6 +436,7 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
     return best;
   };
   const addSite = (site: UtilityPlanSite): number => {
+    if (only) site.tap = true;
     sites.push(site);
     siteTile[site.tz * n + site.tx] = 1;
     return sites.length - 1;
@@ -417,7 +471,7 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
   };
 
   // 1. Power: a pylon at every bend and every PYLON_SPACING tiles, sliding along the link to land.
-  const powerLinks = graph.links.filter((l) => l.cls === 'power' && l.path.length >= 2);
+  const powerLinks = graph.links.filter((l) => l.cls === 'power' && l.path.length >= 2 && planned(l));
   for (let li = 0; li < powerLinks.length; li++) {
     const link = powerLinks[li];
     const cum = polylineCumulative(link.path);
@@ -446,15 +500,25 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
       counted.add(run[k]);
       if (distanceToPath(sites[run[k]].tx, sites[run[k]].tz, link.path) <= PYLON_PATH_REACH) near++;
     }
-    if (near < 2) failing.add(link.id);
+    if (near < 2) fail(link);
     powerRuns.push(run);
   }
 
   // 2. Pipeline crossings: a pipeBridge beside each, with a pipe piece on both approaches.
-  const pipeLinks = graph.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
+  // Every pipeline (for the approach search); only the planned ones get crossings and a run.
+  const allPipeLinks = graph.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
+  const pipeLinks = allPipeLinks.filter(planned);
   const cums = new Map<number, Float64Array>();
-  for (let i = 0; i < pipeLinks.length; i++) cums.set(pipeLinks[i].id, polylineCumulative(pipeLinks[i].path));
-  const crossings: PipelineCrossing[] = findPipelineCrossings(graph, biomes, n);
+  for (let i = 0; i < allPipeLinks.length; i++) cums.set(allPipeLinks[i].id, polylineCumulative(allPipeLinks[i].path));
+  const hasBridgeNear = (tx: number, tz: number): boolean =>
+    sites.some(
+      (st) =>
+        st.type === 'pipeBridge' &&
+        (st.tx - tx) * (st.tx - tx) + (st.tz - tz) * (st.tz - tz) <= BRIDGE_AT_CROSSING * BRIDGE_AT_CROSSING
+    );
+  const crossings: PipelineCrossing[] = allCrossings.filter(
+    (pc) => !only || only.has(graph.links[pc.linkId]) || !hasBridgeNear(pc.tx, pc.tz)
+  );
   const nearCrossing = (tx: number, tz: number): boolean => {
     for (let i = 0; i < crossings.length; i++) {
       if (Math.hypot(tx - crossings[i].tx, tz - crossings[i].tz) < CROSSING_SPAN_CLEAR) return true;
@@ -515,40 +579,43 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
   };
   for (let ci = 0; ci < crossings.length; ci++) {
     const pc = crossings[ci];
-    let bridge = -1;
-    for (let oi = 0; oi < OFFSETS_R5.length && bridge < 0; oi++) {
-      const tx = pc.tx + OFFSETS_R5[oi][0];
-      const tz = pc.tz + OFFSETS_R5[oi][1];
-      // Mirrors the old search: a bank tile beside water, or a land tile beside the road.
-      const ok = pc.kind === 'water' ? baseOk(tx, tz, 16) : landOk(tx, tz, 16, true, true);
-      if (!ok) continue;
-      if (nearestOfType('pipeBridge', tx, tz, PIPE_BRIDGE_MIN_GAP) >= 0) continue;
-      bridge = addSite({ type: 'pipeBridge', tx, tz, yaw: pc.yaw });
-    }
+    const at = ((): [number, number] | null => {
+      for (let oi = 0; oi < OFFSETS_R5.length; oi++) {
+        const tx = pc.tx + OFFSETS_R5[oi][0];
+        const tz = pc.tz + OFFSETS_R5[oi][1];
+        // Mirrors the old search: a bank tile beside water, or a land tile beside the road.
+        const ok = pc.kind === 'water' ? baseOk(tx, tz, 16) : landOk(tx, tz, 16, true, true);
+        if (!ok || (laneStrict && laneCore[tz * n + tx])) continue;
+        if (nearestOfType('pipeBridge', tx, tz, PIPE_BRIDGE_MIN_GAP) >= 0) continue;
+        return [tx, tz] as [number, number];
+      }
+      return null;
+    })();
+    const bridge = at ? addSite({ type: 'pipeBridge', tx: at[0], tz: at[1], yaw: pc.yaw }) : -1;
     if (bridge < 0) {
-      failing.add(pc.linkId);
+      fail(graph.links[pc.linkId]);
       continue;
     }
     // The audit reads the approaches along the pipeline nearest the bridge.
     const b = sites[bridge];
     let best: Link | null = null;
     let bestD = PIPE_BRIDGE_SITE_REACH;
-    for (let li = 0; li < pipeLinks.length; li++) {
-      const d = distanceToPath(b.tx, b.tz, pipeLinks[li].path);
+    for (let li = 0; li < allPipeLinks.length; li++) {
+      const d = distanceToPath(b.tx, b.tz, allPipeLinks[li].path);
       if (d <= bestD) {
         bestD = d;
-        best = pipeLinks[li];
+        best = allPipeLinks[li];
       }
     }
     if (!best) {
-      failing.add(pc.linkId);
+      fail(graph.links[pc.linkId]);
       continue;
     }
     const cum = cums.get(best.id) as Float64Array;
     const sb = projectOntoPolyline(best.path, cum, b.tx, b.tz).s;
     const before = placeApproach(best, cum, sb, -1);
     const after = placeApproach(best, cum, sb, 1);
-    if (!before || !after) failing.add(best.id);
+    if (!before || !after) fail(best);
   }
 
   // 3. Pipe run: a piece at every bend and every PIPE_SPACING tiles, sliding along the link.
@@ -578,7 +645,7 @@ function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
       });
       covered++;
     }
-    if (considered > 0 && covered < considered * PIPE_RUN_MIN_COVERAGE) failing.add(link.id);
+    if (considered > 0 && covered < considered * PIPE_RUN_MIN_COVERAGE) fail(link);
   }
 
   return { plan: { sites, powerRuns }, failing };
@@ -704,10 +771,15 @@ function reroutePipeline(map: GameMapLike, link: Link, stepCost: Uint8Array, cou
 
 /**
  * Plan utility dressing, reroute each pipeline that cannot be dressed once, and drop the utility
- * links that still cannot be dressed. Stores the plan on `map.utilityPlan` for the prop stage and
+ * links that still cannot be dressed. Links in `options.noReroute` (scene taps) are dropped rather than
+ * rerouted: a tap that cannot be dressed leaves its site unfed, and the site is shown abandoned. Stores the plan on `map.utilityPlan` for the prop stage and
  * returns the fine cells the reroutes expanded.
  */
-export function planUtilityDressing(map: GameMapLike, usedTiles: ReadonlySet<number>): { expansions: number } {
+export function planUtilityDressing(
+  map: GameMapLike,
+  usedTiles: ReadonlySet<number>,
+  options: { noReroute?: ReadonlySet<Link>; only?: ReadonlySet<Link>; refit?: ReadonlySet<Link> } = {}
+): { expansions: number } {
   const counter = { expansions: 0 };
   const graph = map.worldGraph;
   if (!graph) return counter;
@@ -717,9 +789,12 @@ export function planUtilityDressing(map: GameMapLike, usedTiles: ReadonlySet<num
   // Utility lines end at the zone edge, and a utility link never repeats another link's path.
   const drop = new Set<number>();
   const seen = new Set<string>();
+  const only = options.only;
+  // With `only`, the other links keep their plan (`map.utilityPlan`) and are not trimmed or dropped here.
+  const base = only ? map.utilityPlan : undefined;
   for (let i = 0; i < graph.links.length; i++) {
     const link = graph.links[i];
-    if (link.cls !== 'power' && link.cls !== 'pipeline') {
+    if ((link.cls !== 'power' && link.cls !== 'pipeline') || (only && !only.has(link))) {
       seen.add(linkPathKey(link.path));
       continue;
     }
@@ -735,18 +810,18 @@ export function planUtilityDressing(map: GameMapLike, usedTiles: ReadonlySet<num
   }
   if (drop.size > 0) dropLinks(map, drop);
 
-  const masks = buildPlanMasks(map, usedTiles);
+  const masks = buildPlanMasks(map, usedTiles, Boolean(options.only));
   let stepCost: Uint8Array | null = null;
   const rerouted = new Set<Link>();
   // Each round reroutes or drops at least one link, and a link is rerouted at most once, so the loop
   // ends within twice the number of links.
   const maxRounds = graph.links.length * 2 + 1;
-  let attempt = attemptPlan(map, masks);
+  let attempt = attemptPlan(map, masks, only, base, options.refit);
   for (let round = 0; round < maxRounds && attempt.failing.size > 0; round++) {
     const dropNow = new Set<number>();
     for (const id of attempt.failing) {
       const link = graph.links[id];
-      if (link.cls === 'pipeline' && !rerouted.has(link)) {
+      if (link.cls === 'pipeline' && !rerouted.has(link) && !options.noReroute?.has(link)) {
         rerouted.add(link);
         stepCost ??= buildRerouteCost(map, masks);
         const before = link.path;
@@ -759,7 +834,7 @@ export function planUtilityDressing(map: GameMapLike, usedTiles: ReadonlySet<num
       dropNow.add(id);
     }
     if (dropNow.size > 0) dropLinks(map, dropNow);
-    attempt = attemptPlan(map, masks);
+    attempt = attemptPlan(map, masks, only, base, options.refit);
   }
   map.utilityPlan = attempt.plan;
   return counter;

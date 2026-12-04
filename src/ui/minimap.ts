@@ -1338,6 +1338,42 @@ export class MinimapController {
       }
     }
 
+    // Stealth Parks (Bio-Conservatory concealment glades)
+    const stealthParks = sim.hazards?.stealthParks || sim.map?.stealthParks || [];
+    for (const sp of stealthParks) {
+      const pos = this._entityWorldPos(sp);
+      if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(20, 65, 48, 0.72)';
+      ctx.fill();
+      ctx.strokeStyle = '#3ee88b';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+    }
+
+    // Collapsible Street Chokes / Overhead Gantries
+    const chokes = worldSys?.collapsibleChokes || sim.map?.collapsibleChokes || [];
+    for (const ch of chokes) {
+      if (!ch || ch.state === 'cleared') continue;
+      const pos = this._entityWorldPos(ch);
+      if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      ctx.fillStyle = '#080c12';
+      ctx.fillRect(px - 2.6, py - 2.0, 5.2, 4.0);
+      ctx.fillStyle = ch.state === 'collapsed' ? '#ff4757' : '#ffaa33';
+      ctx.fillRect(px - 2.0, py - 1.4, 4.0, 2.8);
+    }
+
     // Urban Diorama Vignettes (subtle civic landmark reticles)
     const vignettes = Array.isArray(sim.map?.vignettes) ? sim.map.vignettes : [];
     for (const vg of vignettes) {

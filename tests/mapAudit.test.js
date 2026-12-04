@@ -2,153 +2,26 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MAP_CATALOG } from '../src/game/config.js';
 import { generateMap, MAPGEN_VERSION } from '../src/game/mapGen.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
 import { Simulation } from '../src/game/simulation.js';
-
-const PRESETS = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-
-const PROCEDURAL_SWEEP = [
-  { players: 2, theme: 'megacity', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 1001 },
-  { players: 2, theme: 'wasteland', resources: 'standard', urbanDensity: 'standard', waterLevel: 'dry', seed: 1002 },
-  { players: 2, theme: 'acid_marsh', resources: 'rich', urbanDensity: 'standard', waterLevel: 'islands', seed: 1003 },
-  { players: 2, theme: 'voltaic_caldera', resources: 'scarce', urbanDensity: 'sparse', waterLevel: 'dry', seed: 1004 },
-  { players: 2, theme: 'megacity', resources: 'abundant', urbanDensity: 'dense', waterLevel: 'rivers', seed: 1005 },
-  { players: 2, theme: 'wasteland', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 1006 },
-  { players: 3, theme: 'megacity', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 2001 },
-  { players: 3, theme: 'wasteland', resources: 'scarce', urbanDensity: 'sparse', waterLevel: 'dry', seed: 2002 },
-  { players: 3, theme: 'acid_marsh', resources: 'rich', urbanDensity: 'standard', waterLevel: 'islands', seed: 2003 },
-  {
-    players: 3,
-    theme: 'voltaic_caldera',
-    resources: 'standard',
-    urbanDensity: 'dense',
-    waterLevel: 'rivers',
-    seed: 2004,
-  },
-  { players: 3, theme: 'megacity', resources: 'abundant', urbanDensity: 'dense', waterLevel: 'islands', seed: 2005 },
-  { players: 3, theme: 'acid_marsh', resources: 'standard', urbanDensity: 'standard', waterLevel: 'dry', seed: 2006 },
-  { players: 4, theme: 'megacity', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 3001 },
-  { players: 4, theme: 'wasteland', resources: 'rich', urbanDensity: 'dense', waterLevel: 'dry', seed: 3002 },
-  {
-    players: 4,
-    theme: 'acid_marsh',
-    resources: 'standard',
-    urbanDensity: 'standard',
-    waterLevel: 'islands',
-    seed: 3003,
-  },
-  {
-    players: 4,
-    theme: 'voltaic_caldera',
-    resources: 'abundant',
-    urbanDensity: 'standard',
-    waterLevel: 'rivers',
-    seed: 3004,
-  },
-  { players: 4, theme: 'megacity', resources: 'scarce', urbanDensity: 'sparse', waterLevel: 'dry', seed: 3005 },
-  { players: 4, theme: 'wasteland', resources: 'standard', urbanDensity: 'standard', waterLevel: 'rivers', seed: 3006 },
-  { players: 6, theme: 'megacity', resources: 'standard', urbanDensity: 'dense', waterLevel: 'rivers', seed: 4001 },
-  { players: 6, theme: 'wasteland', resources: 'abundant', urbanDensity: 'standard', waterLevel: 'dry', seed: 4002 },
-  { players: 6, theme: 'acid_marsh', resources: 'rich', urbanDensity: 'standard', waterLevel: 'islands', seed: 4003 },
-  {
-    players: 6,
-    theme: 'voltaic_caldera',
-    resources: 'standard',
-    urbanDensity: 'dense',
-    waterLevel: 'rivers',
-    seed: 4004,
-  },
-  { players: 6, theme: 'megacity', resources: 'standard', urbanDensity: 'sparse', waterLevel: 'rivers', seed: 4005 },
-  { players: 6, theme: 'acid_marsh', resources: 'abundant', urbanDensity: 'standard', waterLevel: 'dry', seed: 4006 },
-];
-
-// 24 curated configs plus 176 deterministic configs = 200 procedural seeds (including known edge-case seed 15588)
-const PROCEDURAL_EXTRA_PLAYERS = [2, 3, 4, 6];
-const PROCEDURAL_EXTRA_THEMES = ['megacity', 'wasteland', 'acid_marsh', 'voltaic_caldera'];
-const PROCEDURAL_EXTRA_RESOURCES = ['scarce', 'standard', 'rich', 'abundant'];
-const PROCEDURAL_EXTRA_DENSITY = ['sparse', 'standard', 'dense'];
-const PROCEDURAL_EXTRA_WATER = ['rivers', 'dry', 'islands'];
-
-const PROCEDURAL_SWEEP_200 = [
-  ...PROCEDURAL_SWEEP,
-  ...Array.from({ length: 176 }, (_, i) => ({
-    players: PROCEDURAL_EXTRA_PLAYERS[i % PROCEDURAL_EXTRA_PLAYERS.length],
-    theme: PROCEDURAL_EXTRA_THEMES[(i + Math.floor(i / 4)) % PROCEDURAL_EXTRA_THEMES.length],
-    resources: PROCEDURAL_EXTRA_RESOURCES[(i + Math.floor(i / 3)) % PROCEDURAL_EXTRA_RESOURCES.length],
-    urbanDensity: PROCEDURAL_EXTRA_DENSITY[(i + Math.floor(i / 5)) % PROCEDURAL_EXTRA_DENSITY.length],
-    waterLevel: i === 0 ? 'rivers' : PROCEDURAL_EXTRA_WATER[i % PROCEDURAL_EXTRA_WATER.length],
-    seed: i === 0 ? 15588 : 10000 + i * 79,
-  })),
-];
-
-// Wall-clock time is measured here, outside the generator, so generateMap stays clock-free and
-// deterministic. It is printed for the record and never committed or asserted.
-function timedGenerate(...args) {
-  const t0 = performance.now();
-  const map = generateMap(...args);
-  return { map, ms: performance.now() - t0 };
-}
-
-// Map data without its per-instance helper methods (inBounds, getHeightAt, ...), which are fresh
-// closures on every generation and so never compare equal.
-function mapDataOnly(map) {
-  return Object.fromEntries(Object.entries(map).filter(([, v]) => typeof v !== 'function'));
-}
-
-function summarizeReports(label, reports) {
-  const sum = (fn) => reports.reduce((acc, r) => acc + fn(r), 0);
-  const max = (fn) => reports.reduce((acc, r) => Math.max(acc, fn(r)), 0);
-  const min = (fn) => reports.reduce((acc, r) => Math.min(acc, fn(r)), Infinity);
-  const n = Math.max(1, reports.length);
-
-  return {
-    label,
-    maps: reports.length,
-    allWalkableConnected: reports.filter((r) => r.walkableConnectedSpawns === r.spawnCount).length,
-    allRoadJoined: reports.filter((r) => r.allBasesAndDistrictsJoinedByRoad).length,
-    allPavedSpawnConnected: reports.filter((r) => r.allSpawnsConnectedByPavedLinks).length,
-    realBridgesTotal: sum((r) => r.realBridgesCount),
-    mapsWithNoBridges: reports.filter((r) => r.realBridgesCount === 0).length,
-    bridgeSidesReachingNoPlace: sum((r) => r.bridgeSidesReachingNoPlace),
-    bridgeSidesReachingNoPlaceViaCrossings: sum((r) => r.bridgeSidesReachingNoPlaceViaCrossings),
-    bridgesShorterThan8Tiles: sum((r) => r.bridgesShorterThan8Tiles),
-    standaloneBridgePropsTotal: sum((r) => r.standaloneBridgePropsCount),
-    bridgePropsNotOnLinkTotal: sum((r) => r.bridgePropsNotOnLink),
-    cloverleafsTotal: sum((r) => r.bridgePropsByType.highwayCloverleaf),
-    ruinedOverpassesTotal: sum((r) => r.bridgePropsByType.ruinedOverpass),
-    pipeBridgesTotal: sum((r) => r.bridgePropsByType.pipeBridge),
-    severedLinksTotal: sum((r) => r.severedLinksCount),
-    powerLinksTotal: sum((r) => r.powerLinksCount),
-    pipelineLinksTotal: sum((r) => r.pipelineLinksCount),
-    utilityLinksMissingPlaceTotal: sum((r) => r.utilityLinksMissingPlaceCount),
-    powerPylonsNotOnLinkTotal: sum((r) => r.powerPylonsNotOnLink),
-    linkEndsOutsidePlaceReachTotal: sum((r) => r.linkEndsOutsidePlaceReach),
-    linksSharingPathTotal: sum((r) => r.linksSharingPath),
-    selfLinksTotal: sum((r) => r.selfLinks),
-    pipelineCrossingsWithoutBridgeTotal: sum((r) => r.pipelineCrossingsWithoutBridge),
-    bridgesNamedByNoCrossingTotal: sum((r) => r.bridgesNamedByNoCrossing),
-    crossingsNamingForeignBridgeTotal: sum((r) => r.crossingsNamingForeignBridge),
-    bridgeCrossingsNamingNoBridgeTotal: sum((r) => r.bridgeCrossingsNamingNoBridge),
-    pipeBridgesWithoutPipeOnBothApproachesTotal: sum((r) => r.pipeBridgesWithoutPipeOnBothApproaches),
-    powerLinksWithFewerThanTwoPylonsTotal: sum((r) => r.powerLinksWithFewerThanTwoPylons),
-    crystalTilesOnAsphaltTotal: sum((r) => r.crystalTilesOnAsphalt),
-    standaloneFrontierOutpostPropsTotal: sum((r) => r.standaloneFrontierOutpostPropsCount),
-    avgOutskirtsInScene: +(sum((r) => r.outskirtsStructuresInScene) / n).toFixed(1),
-    avgOutskirtsOutsideScene: +(sum((r) => r.outskirtsStructuresOutsideScene) / n).toFixed(1),
-    scenesRange: `${min((r) => r.scenesCount)}..${max((r) => r.scenesCount)}`,
-    tunnelsTotal: sum((r) => r.tunnelsCount),
-    mapsWithTunnels: reports.filter((r) => r.tunnelsCount > 0).length,
-    avgRoadEndsNotAtPlace: +(sum((r) => r.roadEndsNotAtPlace) / n).toFixed(2),
-    avgOrphanAsphaltFragments: +(sum((r) => r.orphanAsphaltFragments) / n).toFixed(2),
-    asphaltOnWaterNoStructureTotal: sum((r) => r.asphaltOnWaterNoStructure),
-    mapsWithTwoPlusEdgePortals: reports.filter((r) => r.hasAtLeastTwoEdgePortals).length,
-    mapsThreePlusSettlementsNoLoop: reports.filter((r) => r.threePlusSettlementsNoLoop).length,
-    maxRouterExpansions: max((r) => r.generationMetrics.routerNodeExpansions),
-    maxPlacementAttempts: max((r) => r.generationMetrics.placementAttempts),
-  };
-}
+import { getInspectableMapObjects, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
+import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import {
+  PRESETS,
+  PROCEDURAL_SWEEP,
+  PROCEDURAL_SWEEP_200,
+  SWEEP_SHARDS,
+  SWEEP_SHORT_MAPS_MAX,
+  SWEEP_SPARSE_MAPS_MAX,
+  assertPhase1Rows,
+  assertPhase2aRows,
+  mapDataOnly,
+  summarizePhase2a,
+  summarizeReports,
+  sweepKey,
+  timedGenerate,
+} from './mapAuditShared.js';
 
 test('mapAudit.ts remains pure and imports nothing from engine, ui, or ai', () => {
   const auditPath = path.resolve(process.cwd(), 'src/game/map/mapAudit.ts');
@@ -165,6 +38,8 @@ function collectReports() {
   const sweep = [];
   const wallMs = new Map();
   const propIdProblems = [];
+  const pickProblems = [];
+  const objectiveOverlaps = [];
   // Props from populateRichProps carry a generator id; district buildings get theirs from the
   // simulation (stage 'sim_prop', anchor tile, slot). Check both: generator ids are unique, and the
   // simulation, which throws on a duplicate, assigns every prop a unique positive id.
@@ -183,6 +58,16 @@ function collectReports() {
       else if (simIds.has(p.id)) propIdProblems.push(`${key}: duplicate sim prop id ${p.id} (${p.type})`);
       simIds.add(p.id);
     }
+    // #51: a pick at an objective's own position never returns a scene card. Two objectives that
+    // stand on one another (a few, the same on master) are counted apart and only reported.
+    sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
+    for (const obj of getInspectableMapObjects(sim, 0)) {
+      if (obj.kind === 'vignette') continue;
+      const picked = pickMapObjectAtScreen(sim, 0, 0, 0, null, 0, 0, { wx: obj.x, wz: obj.z });
+      const text = `${key}: pick at ${obj.kind} ${obj.id} returned ${picked ? picked.kind : 'nothing'}`;
+      if (!picked || picked.kind === 'vignette') pickProblems.push(text);
+      else if (picked.kind !== obj.kind) objectiveOverlaps.push(text);
+    }
   };
   for (const preset of PRESETS) {
     const { map, ms } = timedGenerate(preset.id);
@@ -196,12 +81,8 @@ function collectReports() {
     checkPropIds(sweepKey(cfg), map);
     wallMs.set(sweepKey(cfg), ms);
   }
-  collected = { presets, sweep, wallMs, propIdProblems };
+  collected = { presets, sweep, wallMs, propIdProblems, pickProblems, objectiveOverlaps };
   return collected;
-}
-
-function sweepKey(cfg) {
-  return `procedural-${cfg.seed}`;
 }
 
 test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
@@ -299,124 +180,55 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
 });
 
 // ---------------------------------------------------------------------------
-// Phase 1 (#46): world-graph and infrastructure rows, enforced on all 21 presets and 200 procedural
-// seeds. The 24 curated sweep maps are shared with the Phase 0 tests above; the other 176 seeds are
-// generated once here.
+// Phase 1 (#46): world-graph and infrastructure rows on all 21 presets. The 200-seed sweep runs in
+// tests/mapAuditSweep<N>.test.js, one shard per file (see SWEEP_SHARDS in tests/mapAuditShared.js).
 // ---------------------------------------------------------------------------
-let extraSweep = null;
-function collectExtraSweep() {
-  if (extraSweep) return extraSweep;
-  extraSweep = PROCEDURAL_SWEEP_200.slice(PROCEDURAL_SWEEP.length).map((cfg) => ({
-    key: sweepKey(cfg),
-    report: auditMap(generateMap('procedural', cfg.seed, cfg)),
-  }));
-  return extraSweep;
-}
-
-function assertPhase1Rows(key, report) {
-  assert.equal(
-    report.walkableConnectedSpawns,
-    report.spawnCount,
-    `${key}: expected all ${report.spawnCount} spawns walkable-connected, got ${report.walkableConnectedSpawns}`
-  );
-  assert.equal(report.allBasesAndDistrictsJoinedByRoad, true, `${key}: expected all bases & districts joined by road`);
-  assert.equal(
-    report.allSpawnsConnectedByPavedLinks,
-    true,
-    `${key}: expected all ${report.spawnCount} spawns connected by intact paved links in worldGraph (got ${report.worldGraphPavedConnectedSpawns})`
-  );
-  assert.equal(
-    report.bridgePropsNotOnLink,
-    0,
-    `${key}: expected 0 bridge-shaped props off worldGraph links (#44), got ${report.bridgePropsNotOnLink}`
-  );
-  assert.ok(
-    report.severedLinksCount <= 1 && report.bridgePropsByType.ruinedOverpass <= 1,
-    `${key}: expected <= 1 severed-overpass scene (#44)`
-  );
-  assert.equal(report.severedLinksWithoutAlternateRoute, 0, `${key}: severed link must keep a second route (#44)`);
-  assert.ok(report.powerLinksCount >= 1, `${key}: expected >= 1 power link (#45)`);
-  assert.ok(report.pipelineLinksCount >= 1, `${key}: expected >= 1 pipeline link (#45)`);
-  assert.equal(report.utilityLinksMissingPlaceCount, 0, `${key}: every power/pipeline link needs a place at both ends`);
-  assert.equal(report.powerPylonsNotOnLink, 0, `${key}: every utilityPowerPylon must sit along a power link (#45)`);
-  assert.equal(report.hasAtLeastTwoEdgePortals, true, `${key}: expected >= 2 map-edge portals (#39/#46)`);
-  assert.ok(
-    report.edgePortalsCount >= 2 && report.edgePortalsCount <= 4,
-    `${key}: expected 2-4 map-edge portals (#39), got ${report.edgePortalsCount}`
-  );
-  assert.equal(report.threePlusSettlementsNoLoop, false, `${key}: expected a loop with >= 3 settlements (#39/#46)`);
-  assert.equal(report.asphaltOnWaterNoStructure, 0, `${key}: expected 0 asphalt on water without structure (#40)`);
-  assert.equal(
-    report.bridgeSidesReachingNoPlaceViaCrossings,
-    0,
-    `${key}: expected 0 bridge sides reaching no place (#41), got ${report.bridgeSidesReachingNoPlaceViaCrossings}`
-  );
-  assert.equal(report.roadEndsNotAtPlace, 0, `${key}: expected 0 unexplained road ends (#42)`);
-  assert.equal(report.orphanAsphaltFragments, 0, `${key}: expected 0 orphan asphalt fragments (#42)`);
-  assert.equal(
-    report.linkEndsOutsidePlaceReach,
-    0,
-    `${key}: expected every link to end within reach of its places (#38/#41), got ${report.linkEndsOutsidePlaceReach}`
-  );
-  assert.equal(report.selfLinks, 0, `${key}: expected no self links, got ${report.selfLinks}`);
-  assert.equal(
-    report.linksSharingPath,
-    0,
-    `${key}: expected no two links to share a path, got ${report.linksSharingPath}`
-  );
-  assert.equal(
-    report.pipelineCrossingsWithoutBridge,
-    0,
-    `${key}: expected a pipeBridge at every pipeline crossing (#44/#45), got ${report.pipelineCrossingsWithoutBridge} bare`
-  );
-  assert.equal(
-    report.pipeBridgesWithoutPipeOnBothApproaches,
-    0,
-    `${key}: expected pipe on both approaches of every pipeBridge (#45), got ${report.pipeBridgesWithoutPipeOnBothApproaches}`
-  );
-  assert.equal(
-    report.powerLinksWithFewerThanTwoPylons,
-    0,
-    `${key}: expected >= 2 pylons on every power link (#45), got ${report.powerLinksWithFewerThanTwoPylons}`
-  );
-  assert.equal(
-    report.crystalTilesOnAsphalt,
-    0,
-    `${key}: expected no crystal tile on asphalt, got ${report.crystalTilesOnAsphalt}`
-  );
-  assert.equal(
-    report.bridgesNamedByNoCrossing,
-    0,
-    `${key}: expected every bridge and viaduct named by a worldGraph crossing (#41), got ${report.bridgesNamedByNoCrossing} unnamed`
-  );
-  assert.equal(
-    report.crossingsNamingForeignBridge,
-    0,
-    `${key}: expected every crossing's bridgeId to name a span it belongs to by its ends or deck (#41), got ${report.crossingsNamingForeignBridge}`
-  );
-  assert.equal(
-    report.bridgeCrossingsNamingNoBridge,
-    0,
-    `${key}: expected every bridge, causeway and viaduct crossing to name a span (#41), got ${report.bridgeCrossingsNamingNoBridge}`
-  );
-}
-
 test('Phase 1 Map Audit: all 21 presets enforce the infrastructure checks and paved worldGraph connectivity (#46)', () => {
   const { presets: reports } = collectReports();
   for (const report of reports) assertPhase1Rows(report.mapId, report);
   console.info('[mapAudit] Phase 1 Presets Summary:', JSON.stringify(summarizeReports('presets-21', reports)));
 });
 
-test('Phase 1 Map Audit: 200-seed procedural sweep enforces the infrastructure checks and paved connectivity (#46)', () => {
+test('Map audit sweep shards: the 200 configs are covered exactly once by the shard files', () => {
   assert.equal(PROCEDURAL_SWEEP_200.length, 200, 'Expected 200 procedural configs');
-  const all = [...collectReports().sweep, ...collectExtraSweep()];
-  assert.equal(all.length, 200);
-  for (const { key, report } of all) assertPhase1Rows(key, report);
-  const summary = summarizeReports(
-    'procedural-200',
-    all.map((s) => s.report)
+  assert.equal(new Set(PROCEDURAL_SWEEP_200.map(sweepKey)).size, 200, 'Expected 200 distinct seeds');
+  const hits = new Array(PROCEDURAL_SWEEP_200.length).fill(0);
+  for (const shard of SWEEP_SHARDS) for (let i = shard.start; i < shard.end; i++) hits[i]++;
+  assert.deepEqual(
+    hits.flatMap((n, i) => (n === 1 ? [] : [i])),
+    [],
+    'every sweep index must belong to exactly one shard'
   );
-  console.info('[mapAudit] Phase 1 Procedural Sweep Summary:', JSON.stringify(summary));
+  assert.equal(
+    SWEEP_SHARDS.reduce((acc, s) => acc + s.shortMapsMax, 0),
+    SWEEP_SHORT_MAPS_MAX,
+    'the per-shard #55 shortfall allowances must add up to the 200-seed allowance'
+  );
+  assert.equal(
+    SWEEP_SHARDS.reduce((acc, s) => acc + s.sparseMapsMax, 0),
+    SWEEP_SPARSE_MAPS_MAX,
+    'the per-shard sparse-map allowances must add up to the 200-seed allowance'
+  );
+  const files = fs
+    .readdirSync(path.resolve(process.cwd(), 'tests'))
+    .filter((f) => /^mapAuditSweep\d+\.test\.js$/.test(f));
+  assert.deepEqual(files.sort(), SWEEP_SHARDS.map((s) => s.file).sort(), 'one shard file per SWEEP_SHARDS entry');
+  SWEEP_SHARDS.forEach((shard, i) => {
+    const text = fs.readFileSync(path.resolve(process.cwd(), 'tests', shard.file), 'utf8');
+    assert.match(text, new RegExp(`runSweepShard\\(${i}\\)`), `${shard.file} must run shard ${i}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2a (#22, #47-#55): scene kit rows on all 21 presets; the sweep shards run them on the 200
+// procedural seeds.
+// ---------------------------------------------------------------------------
+test('Phase 2a Map Audit: all 21 presets enforce the scene kit rows (#55)', () => {
+  const { presets: reports, pickProblems, objectiveOverlaps } = collectReports();
+  for (const report of reports) assertPhase2aRows(report.mapId, report);
+  assert.deepEqual(pickProblems.slice(0, 10), [], `${pickProblems.length} objective picks returned a scene card (#51)`);
+  console.info('[mapAudit] Objective picks that return another objective (not scene cards):', objectiveOverlaps.length);
+  console.info('[mapAudit] Phase 2a Presets Summary:', JSON.stringify(summarizePhase2a('presets-21', reports)));
 });
 
 // ---------------------------------------------------------------------------
@@ -466,8 +278,18 @@ function baselineRow(report) {
     orphanAsphaltFragments: report.orphanAsphaltFragments,
     asphaltOnWaterNoStructure: report.asphaltOnWaterNoStructure,
     edgePortalsCount: report.edgePortalsCount,
+    nonTapPowerLinks: report.nonTapPowerLinks,
+    nonTapPipelineLinks: report.nonTapPipelineLinks,
+    networkPipeBridges: report.networkPipeBridges,
+    networkUtilitySitesOnLane: report.networkUtilitySitesOnLane,
+    objectiveSitesWithoutProps: report.objectiveSitesWithoutProps,
   };
 }
+
+// Preset rows held against the baseline (#22 review): scenes may not take a network power or
+// pipeline link or a pipe bridge, nor add network sites on a lane core or empty objective sites.
+const PRESET_FLOOR_ROWS = ['nonTapPowerLinks', 'nonTapPipelineLinks', 'networkPipeBridges'];
+const PRESET_CEILING_ROWS = ['networkUtilitySitesOnLane', 'objectiveSitesWithoutProps'];
 
 function buildBaseline() {
   const { presets, sweep } = collectReports();
@@ -499,6 +321,13 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
           row[counter] <= limit,
           `${key}: ${counter} ${row[counter]} exceeds the baseline ${base[counter]} by more than 25% (limit ${limit})`
         );
+      }
+      if (group !== 'presets') continue;
+      for (const r of PRESET_FLOOR_ROWS) {
+        assert.ok(row[r] >= base[r], `${key}: ${r} ${row[r]} fell below the baseline ${base[r]}`);
+      }
+      for (const r of PRESET_CEILING_ROWS) {
+        assert.ok(row[r] <= base[r], `${key}: ${r} ${row[r]} rose above the baseline ${base[r]}`);
       }
     }
   }

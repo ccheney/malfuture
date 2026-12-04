@@ -28,7 +28,7 @@ import {
   type DynamicBufferState,
   type GpuMesh,
 } from './gl.js';
-import { CATENARY_LINK_CAP } from '../game/map/vignettes.js';
+import { CATENARY_LINK_CAP } from '../game/map/propPlacement.js';
 import { SHADOW_DEPTH_VS, SHADOW_DEPTH_FS, MESH_CEL_VS, MESH_CEL_FS, FX_OVERLAY_VS, FX_OVERLAY_FS } from './shaders.js';
 
 export type RgbColor = readonly [number, number, number] | number[] | Float32Array;
@@ -227,6 +227,8 @@ const MAX_EXP_PARTICLES = 2400;
  * than 220 spans (6 below that, which still fits), for every span the map may hold.
  */
 const CATENARY_VERT_BUDGET = CATENARY_LINK_CAP * 4 * 4;
+/** Track marker posts: two ribbons (8 vertices) each, for up to 256 posts. */
+const TRACK_MARKER_VERT_BUDGET = 256 * 8;
 
 function encodeExpansionObjectId(index: number): number {
   const slot = 1 + ((index + 170) % 254);
@@ -2690,6 +2692,170 @@ export class ExpansionRenderer {
           prevX = nx;
           prevY = ny;
           prevZ = nz;
+        }
+      }
+    }
+
+    // 5b-2. Passable Track Marker Posts along non-paving dirt spurs (FoW-gated, render-only)
+    const trackMarkers = (
+      sim?.map as
+        | {
+            trackMarkers?: Array<{ x: number; y: number; z: number; yaw: number }>;
+          }
+        | undefined
+    )?.trackMarkers;
+    if (Array.isArray(trackMarkers)) {
+      const markerVertEnd = this._fxVertCount + TRACK_MARKER_VERT_BUDGET;
+      for (let i = 0; i < trackMarkers.length; i++) {
+        if (this._fxVertCount + 8 > markerVertEnd) break;
+        const mk = trackMarkers[i];
+        if (!mk || !inBounds(mk.x, mk.z, 2.0)) continue;
+        if (!this._isExplored(sim, mk.x, mk.z)) continue;
+        const baseY = Number.isFinite(mk.y) ? mk.y : this._sampleHeight(sim, mk.x, mk.z);
+        this._pushBeamRibbon(
+          mk.x,
+          baseY,
+          mk.z,
+          mk.x,
+          baseY + 0.72,
+          mk.z,
+          0.04,
+          camera,
+          [0.36, 0.4, 0.46],
+          0.12,
+          0.9,
+          0
+        );
+        this._pushBeamRibbon(
+          mk.x,
+          baseY + 0.72,
+          mk.z,
+          mk.x,
+          baseY + 0.92,
+          mk.z,
+          0.055,
+          camera,
+          PALETTE.fx.gold,
+          1.35,
+          0.95,
+          0
+        );
+      }
+    }
+
+    // 5c. Rule-Hosted Objective Capture Rings & Owner-Tinted Framing Tells (FoW-gated)
+    const sceneSites = (
+      sim?.map as
+        | {
+            sceneSites?: Array<{
+              id: string;
+              x: number;
+              z: number;
+              yaw?: number;
+              rule?: { host: string; type?: string };
+              anchorId?: string | number;
+            }>;
+          }
+        | undefined
+    )?.sceneSites;
+    if (Array.isArray(sceneSites)) {
+      for (let i = 0; i < sceneSites.length; i++) {
+        const site = sceneSites[i];
+        if (!site?.rule || !inBounds(site.x, site.z, 8.0)) continue;
+        if (!this._isExplored(sim, site.x, site.z)) continue;
+
+        let owner = -1;
+        let captureTeam = -1;
+        let captureProgress = 0;
+        let neutralCol: RgbColor = PALETTE.vitrix.voltaicCore;
+        const host = site.rule.host;
+
+        if (host === 'techLandmark') {
+          const list = sim?.worldMechanics?.techLandmarks || [];
+          const lm =
+            list.find((l: any) => l && (l.id === site.anchorId || Math.hypot(l.x - site.x, l.z - site.z) <= 4.0)) ||
+            null;
+          if (lm) {
+            owner = lm.owner ?? -1;
+            captureTeam = lm.captureTeam ?? -1;
+            captureProgress = lm.captureProgress ?? 0;
+          }
+        } else if (host === 'garrison') {
+          const list = sim?.worldMechanics?.garrisons || [];
+          const g =
+            list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.0)) ||
+            null;
+          if (g) owner = g.owner ?? -1;
+          neutralCol = [1.0, 0.58, 0.24];
+        } else if (host === 'waystation') {
+          const list = sim?.worldMechanics?.maglev?.waystations || [];
+          const ws =
+            list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.0)) ||
+            null;
+          if (ws) {
+            owner = ws.owner ?? -1;
+            captureTeam = ws.captureTeam ?? -1;
+            captureProgress = ws.captureProgress ?? 0;
+          }
+          neutralCol = [0.28, 0.9, 1.0];
+        } else if (host === 'bridge') {
+          const list = sim?.worldMechanics?.bridges || [];
+          const br = list.find((x: any) => x && x.id === site.anchorId) || null;
+          if (br) {
+            owner = br.state === 'holo' ? (br.holoTeam ?? -1) : -1;
+            neutralCol = br.state === 'destroyed' ? PALETTE.fx.gold : PALETTE.fx.selectGreen;
+          }
+        } else if (host === 'stealthPark') {
+          neutralCol = [0.25, 0.95, 0.56];
+        } else if (host === 'choke') {
+          const list = sim?.worldMechanics?.collapsibleChokes || [];
+          const ch =
+            list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.0)) ||
+            null;
+          neutralCol = ch?.state === 'collapsed' ? [1.0, 0.28, 0.34] : [1.0, 0.68, 0.2];
+        } else if (host === 'relic') {
+          neutralCol = [0.68, 0.45, 1.0];
+        } else if (host === 'vault') {
+          neutralCol = [1.0, 0.32, 0.42];
+        } else if (host === 'cache') {
+          neutralCol = [0.66, 1.0, 0.29];
+        } else if (host === 'relay') {
+          neutralCol = PALETTE.fx.gold;
+        }
+
+        const ringTeam = owner >= 0 ? owner : captureTeam;
+        const ringCol = ringTeam >= 0 ? this._getTeamColors(sim, ringTeam).primary : neutralCol;
+        const gy = this._sampleHeight(sim, site.x, site.z) + 0.08;
+
+        // 5.0u clear capture perimeter ring
+        this._pushRing(site.x, gy, site.z, 5.0, ringCol, owner >= 0 ? 1.5 : 1.05, owner >= 0 ? 0.62 : 0.38, 1);
+
+        // Live capture-hold inner progress ring
+        if (owner < 0 && captureTeam >= 0 && captureProgress > 0.02) {
+          const progR = 1.2 + Math.min(1, captureProgress) * 3.6;
+          this._pushRing(site.x, gy + 0.04, site.z, progR, ringCol, 1.85, 0.85, 1);
+        }
+
+        // Owner-tinted sign/beacon tell positioned on framing rim (>= 5u / 6u from anchor)
+        const syaw = site.yaw ?? 0;
+        const signX = site.x + Math.cos(syaw) * 6.0;
+        const signZ = site.z - Math.sin(syaw) * 6.0;
+        if (inBounds(signX, signZ, 2.0)) {
+          const signY = this._sampleHeight(sim, signX, signZ);
+          const signCol = owner >= 0 ? this._getTeamColors(sim, owner).primary : neutralCol;
+          this._pushBillboard(
+            signX,
+            signY + 2.35,
+            signZ,
+            0.42,
+            0.42,
+            camera,
+            signCol,
+            owner >= 0 ? 2.0 : 1.2,
+            0.88,
+            1.0,
+            0
+          );
         }
       }
     }

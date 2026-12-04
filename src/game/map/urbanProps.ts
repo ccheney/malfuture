@@ -27,15 +27,25 @@ import {
   type GameMapLike,
 } from './constants.js';
 import { generateUrbanDistricts } from './roadsAndUrban.js';
+import { getZoneAt } from './landUse.js';
 import {
+  buildLinkCoreMask,
   COLORED_WAVE6_PROP_TYPES,
-  populateFrontierVignettes,
-  populateHighwayAndBridgeDressing,
-  stampConcretePad,
+  PASSABLE_OVERHEAD_PROPS,
   type VignettePlacementContext,
-} from './vignettes.js';
-import { placeGraphBridgeProps, placePlannedUtilityProps } from './networkDressing.js';
+} from './propPlacement.js';
+import {
+  placeDistrictSkirtsAndGateways,
+  placeGraphBridgeProps,
+  placePlannedUtilityProps,
+  populateHighwayAndBridgeDressing,
+} from './networkDressing.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
+
+/** Tiles around an objective kit's site kept free of district props: its capture radius (#51). */
+const OBJECTIVE_SITE_CLEAR_RADIUS = 3;
+/** Passable street accents that stand on a district kerb tile where a blocking pick would close a lane. */
+const KERB_PASSABLE_ACCENTS = ['steamVentGrate', 'hologramProjectorPad', 'neonLanternArch', 'crosswalkSignalArch'];
 
 export interface PopulatePropsOptions {
   densityMult?: number;
@@ -76,6 +86,32 @@ export function populateRichProps(
   const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
   const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
   let placementAttempts = 0;
+
+  // Respect any props and sceneSites already placed by earlier stages (e.g. composeSceneKits)
+  for (let i = 0; i < props.length; i++) {
+    const t = map.worldToTile(props[i].x, props[i].z);
+    occupied.add(t.tz * MAP_SIZE + t.tx);
+  }
+  // A scenic site reserves its footprint (an odd-sized square centred on its tile). An objective kit frames
+  // an objective that already reserves its anchor (below) and its own parts hold their tiles (above), so
+  // it reserves only its clear capture disk (OBJECTIVE_SITE_CLEAR_RADIUS), not its whole framing square.
+  if (Array.isArray(map.sceneSites)) {
+    for (let i = 0; i < map.sceneSites.length; i++) {
+      const site = map.sceneSites[i];
+      const r2 = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS * OBJECTIVE_SITE_CLEAR_RADIUS : Infinity;
+      const hw = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS : Math.max(1, Math.floor((site.footprint?.[0] ?? 3) * 0.5));
+      const hh = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS : Math.max(1, Math.floor((site.footprint?.[1] ?? 3) * 0.5));
+      for (let dz = -hh; dz <= hh; dz++) {
+        const tz = site.tz + dz;
+        if (tz < 0 || tz >= MAP_SIZE) continue;
+        for (let dx = -hw; dx <= hw; dx++) {
+          const tx = site.tx + dx;
+          if (tx < 0 || tx >= MAP_SIZE || dx * dx + dz * dz > r2) continue;
+          occupied.add(tz * MAP_SIZE + tx);
+        }
+      }
+    }
+  }
 
   // Reserve crystal rings (1-tile hard keepout + 2-tile tall-building clearance) and Seep Mother Node rings
   const initialCrystals = map.initialCrystals || [];
@@ -187,6 +223,7 @@ export function populateRichProps(
     }
   }
 
+  const linkCoreMask = buildLinkCoreMask(map);
   const canPlaceProp = (
     tx: number,
     tz: number,
@@ -210,10 +247,29 @@ export function populateRichProps(
     return true;
   };
 
+  // Link lane clearance (#47): a blocking prop never stands on a link core (`buildLinkCoreMask`, which
+  // takes in the kerb ring beside a road); a prop units pass through or under may, as on master, where
+  // only asphalt is refused (`canPlaceProp`). On a kerb tile inside a district a refused blocking pick
+  // gives way to a passable street accent, so the kerb keeps its dressing and the lane stays open.
+  const blocksLane = (kind: string, tx: number, tz: number): boolean =>
+    !PASSABLE_OVERHEAD_PROPS.has(kind) && linkCoreMask[tz * MAP_SIZE + tx] === 1;
+  const kerbAccent = (tx: number, tz: number): string =>
+    KERB_PASSABLE_ACCENTS[(tx * 7 + tz * 3) % KERB_PASSABLE_ACCENTS.length];
+
   // Spatial hash for fast O(1) distance queries across props
   const cellSize = 10;
   const propBuckets = new Map<number, MapProp[]>();
   const bucketKey = (cx: number, cz: number): number => ((cx + 128) << 10) | (cz + 128);
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    const key = bucketKey(Math.floor(p.x / cellSize), Math.floor(p.z / cellSize));
+    let bucket = propBuckets.get(key);
+    if (!bucket) {
+      bucket = [];
+      propBuckets.set(key, bucket);
+    }
+    bucket.push(p);
+  }
 
   // Reuse pre-computed urban districts (zoned before highways), or generate if omitted
   const districts =
@@ -512,6 +568,7 @@ export function populateRichProps(
         const [tx, tz] = tiles[(cursor + tries) % tiles.length];
         if (!isFurn && isTacticalAvenue(tx, tz)) continue;
         if (!canPlaceProp(tx, tz, allowImpassable, false, isFurn)) continue;
+        if (blocksLane(kind, tx, tz)) continue;
         if (!farEnough(null, tx, tz, minDist)) continue;
         const yaw = getDistrictBlockYaw(kind, tx, tz);
         addProp(kind, tx, tz, minScale, maxScale, yaw);
@@ -547,7 +604,7 @@ export function populateRichProps(
       const [tx, tz] = bucket.curbTiles[i];
       if (!canPlaceProp(tx, tz, false, false, true)) continue;
       if (!farEnough(null, tx, tz, 3.1)) continue;
-      const kind =
+      const streetKind =
         d.kind === 'megacity_core'
           ? MEGA_STREET_ACCENTS[i % MEGA_STREET_ACCENTS.length]
           : i % 3 === 0
@@ -555,6 +612,7 @@ export function populateRichProps(
             : i % 3 === 1
               ? 'cyberFence'
               : 'parkedCar';
+      const kind = blocksLane(streetKind, tx, tz) ? kerbAccent(tx, tz) : streetKind;
       const isFurn = STREET_FURNITURE_TYPES.has(kind);
       addProp(kind, tx, tz, 0.92, 1.15, isFurn ? getCardinalRoadYaw(kind, tx, tz) : null);
       curbCount++;
@@ -706,7 +764,8 @@ export function populateRichProps(
       const [tx, tz] = cands[(startIdx + k) % cands.length];
       if (!farEnough(null, tx, tz, lotMinDist)) continue;
       const spec = pickDistrictProp(districts[di], tx, tz);
-      addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+      if (blocksLane(spec.kind, tx, tz)) addProp(kerbAccent(tx, tz), tx, tz, 0.92, 1.12, null);
+      else addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
       break;
     }
   }
@@ -723,62 +782,16 @@ export function populateRichProps(
         if (isTacticalAvenue(tx, tz)) continue;
         if (!farEnough(null, tx, tz, tightMinDist)) continue;
         const spec = pickDistrictProp(districts[di], tx, tz);
-        addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+        if (blocksLane(spec.kind, tx, tz)) addProp(kerbAccent(tx, tz), tx, tz, 0.92, 1.12, null);
+        else addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
       }
     }
   }
 
-  // 3. Sparse Open Tactical Battlefields / Frontier Sectors (OUTSIDE districts — ZERO skyscrapers!)
-  const addFrontierPool = (
-    kind: string,
-    pools: ReadonlyArray<ReadonlyArray<[number, number]>>,
-    targetCount: number,
-    minDist: number,
-    minScale: number,
-    maxScale: number,
-    allowImpassable = false,
-    allowNearCrystal = false
-  ): void => {
-    const cap = scaleCount(targetCount);
-    let count = 0;
-    const isFurn = STREET_FURNITURE_TYPES.has(kind);
-    for (const pool of pools) {
-      for (let i = 0; i < pool.length && count < cap && props.length < maxPropCap; i++) {
-        const [tx, tz] = pool[i];
-        if (districtTileIndex[tz * MAP_SIZE + tx] >= 0) continue;
-        if (!canPlaceProp(tx, tz, allowImpassable, false, allowNearCrystal)) continue;
-        if (!farEnough(kind, tx, tz, minDist)) continue;
-        if (!farEnough(null, tx, tz, Math.min(4.2, minDist * 0.45))) continue;
-        const yaw = isFurn ? getCardinalRoadYaw(kind, tx, tz) : null;
-        addProp(kind, tx, tz, minScale, maxScale, yaw);
-        count++;
-      }
-    }
-  };
-
-  // Place monorailStation & monorailGantry strictly aligned along map.maglevRoute (or industrial hub fallback if no route)
+  // Place monorailStation & monorailGantry inside a district fallback if no maglevRoute exists (route sites handled by SceneKits #49/#50)
   activeStage = 'maglev_rail';
   const maglevPts = Array.isArray(map.maglevRoute) ? map.maglevRoute : [];
-  if (maglevPts.length >= 2) {
-    let placedRailStations = 0;
-    for (let i = 0; i < maglevPts.length && props.length < maxPropCap; i++) {
-      const cur = maglevPts[i];
-      const next = maglevPts[(i + 1) % maglevPts.length];
-      const railYaw = Math.atan2(next.x - cur.x, next.z - cur.z);
-      const rx = -Math.cos(railYaw);
-      const rz = Math.sin(railYaw);
-      const kind = i % 2 === 0 && placedRailStations < 4 ? 'monorailStation' : 'monorailGantry';
-      for (const side of [2, -2, 3, -3]) {
-        const candTx = clamp(Math.round(cur.tx + rx * side), 3, MAP_SIZE - 4);
-        const candTz = clamp(Math.round(cur.tz + rz * side), 3, MAP_SIZE - 4);
-        if (!canPlaceProp(candTx, candTz, false, false, false)) continue;
-        if (!farEnough(null, candTx, candTz, 4.5)) continue;
-        addProp(kind, candTx, candTz, 0.96, 1.14, railYaw);
-        if (kind === 'monorailStation') placedRailStations++;
-        break;
-      }
-    }
-  } else {
+  if (maglevPts.length < 2) {
     for (let di = 0; di < districts.length; di++) {
       const bucket = districtTileBuckets[di];
       if (bucket.allTiles.length > 0) {
@@ -787,14 +800,6 @@ export function populateRichProps(
       }
     }
   }
-
-  // Enriched roadside hardware & aligned highway structures (bridge-shaped props deferred to Phase 1 link rules #44)
-  activeStage = 'frontier_hardware';
-  addFrontierPool('streetLamp', [curbTiles, baseRimTiles, roadsideTiles], 120, 9.0, 0.94, 1.12, false, true);
-  addFrontierPool('cyberFence', [curbTiles, baseRimTiles, roadsideTiles], 90, 9.5, 0.94, 1.15, false, true);
-  addFrontierPool('parkedCar', [curbTiles, baseRimTiles, roadsideTiles], 78, 10.0, 0.92, 1.12, false, true);
-  addFrontierPool('holoBillboard', [curbTiles, roadsideTiles, baseRimTiles], 38, 13.5, 0.95, 1.28, false, false);
-  addFrontierPool('neonSign', [curbTiles, roadsideTiles, baseRimTiles], 40, 12.5, 0.95, 1.32, false, false);
 
   if (typeof propOpts.extraStageBeforeVignettes === 'function') {
     propOpts.extraStageBeforeVignettes({
@@ -819,7 +824,7 @@ export function populateRichProps(
       },
     });
   }
-  // Cohesive Wave 6 Frontier Diorama Vignettes, Highway/Bridge/Tunnel/Portal Dressing & Expansion Framing
+  // Cohesive Wave 6 Highway/Bridge Dressing & Expansion Framing (vignettes now composed via SceneKits #49)
   const vignetteStats = { placementAttempts: 0 };
   const vignetteCtx: VignettePlacementContext = {
     map,
@@ -830,16 +835,15 @@ export function populateRichProps(
     crystalBuildingClearance,
     districtTileIndex,
     reservedClearSet: anchorClearSet,
+    linkCoreMask,
     maxPropCap,
     stats: vignetteStats,
     farEnough,
-    registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
+    registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08, stageOverride) => {
       if (props.length >= maxPropCap) return null;
-      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter);
+      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, stageOverride);
     },
   };
-  activeStage = 'vignettes';
-  populateFrontierVignettes(vignetteCtx);
   activeStage = 'network_bridges';
   placeGraphBridgeProps({
     ...vignetteCtx,
@@ -848,162 +852,141 @@ export function populateRichProps(
       return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, undefined, networkBridgesRng);
     },
   });
+  // District skirts and highway dressing draw from their own streams too (#22), so a prop more or
+  // fewer in one of them changes no other stage's draws.
+  const withStageRng = (stage: string): VignettePlacementContext => {
+    const stageRng = createStageRng(map.seed, stage);
+    return {
+      ...vignetteCtx,
+      rng: stageRng,
+      registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08, stageOverride) => {
+        if (props.length >= maxPropCap) return null;
+        return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, stageOverride, stageRng);
+      },
+    };
+  };
+  activeStage = 'district_skirt';
+  placeDistrictSkirtsAndGateways(withStageRng('district_skirt'));
   activeStage = 'highway_dressing';
-  populateHighwayAndBridgeDressing(vignetteCtx);
-  activeStage = 'expansion_frame';
-  frameExpansionFeatures(vignetteCtx);
+  populateHighwayAndBridgeDressing(withStageRng('highway_dressing'));
+  if (!map.sceneSites?.some((s) => Boolean(s.rule))) {
+    activeStage = 'expansion_frame';
+    frameExpansionFeatures(vignetteCtx);
+  }
   placementAttempts += vignetteStats.placementAttempts;
 
-  // Frontier utility & tactical outposts clustered around flat concrete pads (never placed singly, #29)
-  activeStage = 'frontier_outpost';
-  const OUTPOST_CLUSTER_TEMPLATES: ReadonlyArray<{
-    padType: 'supplyHelipad' | 'hologramProjectorPad';
-    props: ReadonlyArray<string>;
-  }> = [
-    {
-      padType: 'supplyHelipad',
-      props: ['solarConcentrator', 'waterTankGantry', 'cyberCrateCluster', 'solarConcentrator'],
-    },
-    {
-      padType: 'hologramProjectorPad',
-      props: ['radarDishArray', 'solarConcentrator', 'cyberCrateCluster', 'radarDishArray'],
-    },
-    {
-      padType: 'supplyHelipad',
-      props: ['waterTankGantry', 'cyberCrateCluster', 'solarConcentrator', 'waterTankGantry'],
-    },
-    {
-      padType: 'hologramProjectorPad',
-      props: ['cyberCrateCluster', 'radarDishArray', 'waterTankGantry', 'solarConcentrator'],
-    },
-  ];
-  const RING_OFFSETS: ReadonlyArray<readonly [number, number]> = [
-    [2, 0],
-    [-2, 0],
-    [0, 2],
-    [0, -2],
-    [2, 2],
-    [-2, -2],
-    [2, -2],
-    [-2, 2],
-  ];
-
-  const isPadSiteClear = (cx: number, cz: number): { flatH: number } | null => {
-    placementAttempts++;
-    if (cx < 5 || cx >= MAP_SIZE - 5 || cz < 5 || cz >= MAP_SIZE - 5) return null;
-    if (minDistToSpawns(cx, cz, spawns) < 22) return null;
-    for (let i = 0; i < salvageNodes.length; i++) {
-      if (Math.hypot(cx - salvageNodes[i].tx, cz - salvageNodes[i].tz) < 7.5) return null;
-    }
-    for (let i = 0; i < seepNodes.length; i++) {
-      if (Math.hypot(cx - seepNodes[i].tx, cz - seepNodes[i].tz) < 8.0) return null;
-    }
-    for (let i = 0; i < initialCrystals.length; i++) {
-      if (Math.hypot(cx - initialCrystals[i].tx, cz - initialCrystals[i].tz) < 5.5) return null;
-    }
-    if (Array.isArray(map.bridges)) {
-      for (let i = 0; i < map.bridges.length; i++) {
-        const br = map.bridges[i];
-        if (Math.hypot(cx - br.tx, cz - br.tz) < 5.0) return null;
-        if (br.ax !== undefined && br.az !== undefined && Math.hypot(cx - br.ax, cz - br.az) < 4.5) return null;
-        if (br.bx !== undefined && br.bz !== undefined && Math.hypot(cx - br.bx, cz - br.bz) < 4.5) return null;
-      }
-    }
-    let minH = Infinity;
-    let maxH = -Infinity;
-    let hSum = 0;
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const tx = cx + dx;
-        const tz = cz + dz;
-        if (isInsideSpawnBuildZone(tx, tz, spawns)) return null;
-        const idx = tz * MAP_SIZE + tx;
-        if (districtTileIndex[idx] >= 0) return null;
-        if (occupied.has(idx) || usedCrystals.has(idx) || crystalBuildingClearance[idx] || anchorClearSet.has(idx)) {
-          return null;
+  // Natural-only outskirts scatter filtered by terrain mask & landUse zones, strictly off scenes, districts, links & lanes (#54)
+  const districtFootprintMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  for (let di = 0; di < districts.length; di++) {
+    const d = districts[di];
+    const r = d.radius + 2;
+    const r2 = r * r;
+    const x0 = Math.max(0, Math.floor(d.cx - r));
+    const x1 = Math.min(MAP_SIZE - 1, Math.ceil(d.cx + r));
+    const z0 = Math.max(0, Math.floor(d.cz - r));
+    const z1 = Math.min(MAP_SIZE - 1, Math.ceil(d.cz + r));
+    for (let tz = z0; tz <= z1; tz++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        if ((tx - d.cx) ** 2 + (tz - d.cz) ** 2 <= r2) {
+          districtFootprintMask[tz * MAP_SIZE + tx] = 1;
         }
-        if (biomes[idx] !== BIOME.DIRT || walkGrid[idx] !== 1) return null;
-        if (
-          hasBiomeNear(tx, tz, BIOME.RAMP, 3) ||
-          hasBiomeNear(tx, tz, BIOME.CLIFF, 2) ||
-          hasBiomeNear(tx, tz, BIOME.FORD, 1) ||
-          hasBiomeNear(tx, tz, BIOME.ASPHALT, 1)
-        ) {
-          return null;
-        }
-        const h = map.heights[idx];
-        if (h < minH) minH = h;
-        if (h > maxH) maxH = h;
-        hSum += h;
       }
-    }
-    if (maxH - minH > 0.7) return null;
-    return { flatH: hSum / 9 };
-  };
-
-  const clusterTarget = scaleCount(26);
-  const clusterCenters: Array<{ tx: number; tz: number }> = [];
-  let clustersPlaced = 0;
-  const clusterPools = [dirtScatterTiles, cliffRimTiles, roadsideTiles, riverbankTiles, baseRimTiles];
-
-  for (const pool of clusterPools) {
-    for (let i = 0; i < pool.length && clustersPlaced < clusterTarget && props.length + 3 <= maxPropCap; i++) {
-      const [cx, cz] = pool[i];
-      if (clusterCenters.some((c) => Math.hypot(cx - c.tx, cz - c.tz) < 12)) continue;
-      const padCheck = isPadSiteClear(cx, cz);
-      if (!padCheck) continue;
-
-      const rot = rng.int(0, RING_OFFSETS.length - 1);
-      const chosenSlots: Array<[number, number]> = [];
-      for (let k = 0; k < RING_OFFSETS.length && chosenSlots.length < 4; k++) {
-        const [ox, oz] = RING_OFFSETS[(rot + k) % RING_OFFSETS.length];
-        const tx = cx + ox;
-        const tz = cz + oz;
-        const idx = tz * MAP_SIZE + tx;
-        if (districtTileIndex[idx] >= 0 || anchorClearSet.has(idx)) continue;
-        if (!canPlaceProp(tx, tz, false, false, false)) continue;
-        if (!farEnough(null, tx, tz, 3.4)) continue;
-        const twx = (tx + 0.5) * TILE_SIZE;
-        const twz = (tz + 0.5) * TILE_SIZE;
-        if (
-          chosenSlots.some(([sx, sz]) => Math.hypot((sx + 0.5) * TILE_SIZE - twx, (sz + 0.5) * TILE_SIZE - twz) < 3.4)
-        ) {
-          continue;
-        }
-        chosenSlots.push([tx, tz]);
-      }
-      if (chosenSlots.length < 2) continue;
-
-      const maxSlots = Math.min(chosenSlots.length, maxPropCap - props.length - 1);
-      if (maxSlots < 2) continue;
-
-      // Stamp 3x3 concrete pad and reserve it
-      stampConcretePad(map, cx, cz, 1, padCheck.flatH, occupied);
-
-      const tpl = OUTPOST_CLUSTER_TEMPLATES[clustersPlaced % OUTPOST_CLUSTER_TEMPLATES.length];
-      const padYaw = rng.int(0, 3) * (Math.PI * 0.5);
-      addProp(tpl.padType, cx, cz, 0.96, 1.08, padYaw, 0.02);
-
-      for (let s = 0; s < maxSlots; s++) {
-        const [tx, tz] = chosenSlots[s];
-        const kind = tpl.props[s % tpl.props.length];
-        const yaw = Math.atan2(cx - tx, cz - tz);
-        addProp(kind, tx, tz, 0.94, 1.24, yaw, 0.08);
-      }
-
-      clusterCenters.push({ tx: cx, tz: cz });
-      clustersPlaced++;
     }
   }
 
-  // River/chasm islets (acidIslet) & overhead drones (skyDrone)
+  const sceneFootprintMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  if (Array.isArray(map.sceneSites)) {
+    for (let i = 0; i < map.sceneSites.length; i++) {
+      const site = map.sceneSites[i];
+      const hw = Math.max(1, Math.ceil((site.footprint?.[0] ?? 3) * 0.5));
+      const hh = Math.max(1, Math.ceil((site.footprint?.[1] ?? 3) * 0.5));
+      for (let dz = -hh; dz <= hh; dz++) {
+        const tz = site.tz + dz;
+        if (tz < 0 || tz >= MAP_SIZE) continue;
+        for (let dx = -hw; dx <= hw; dx++) {
+          const tx = site.tx + dx;
+          if (tx < 0 || tx >= MAP_SIZE) continue;
+          sceneFootprintMask[tz * MAP_SIZE + tx] = 1;
+        }
+      }
+    }
+  }
+
+  // Keep skyDrones strictly over urban districts so outskirts contain zero ambient/built drone scatter (#54)
+  activeStage = 'district_infill';
+  const skyCap = scaleCount(38);
+  let skyCount = 0;
+  for (let di = 0; di < districts.length && skyCount < skyCap && props.length < maxPropCap; di++) {
+    const dTiles = districtTileBuckets[di].allTiles;
+    const perDistCap = Math.max(2, Math.ceil(skyCap / Math.max(1, districts.length)));
+    let here = 0;
+    for (let i = 0; i < dTiles.length && here < perDistCap && skyCount < skyCap && props.length < maxPropCap; i++) {
+      const [tx, tz] = dTiles[i];
+      if (!canPlaceProp(tx, tz, true, false, true) || !farEnough('skyDrone', tx, tz, 9.5)) continue;
+      addProp('skyDrone', tx, tz, 1.0, 1.36);
+      skyCount++;
+      here++;
+    }
+  }
+
+  const lanesMask = map.fields?.lanes;
+  const getEffectiveZone = (tx: number, tz: number): string | null => {
+    if (!map.zones) return null;
+    const direct = getZoneAt(map.zones, tx, tz);
+    if (direct !== null) return direct;
+    for (let r = 1; r <= 3; r++) {
+      for (const [dx, dz] of [
+        [r, 0],
+        [-r, 0],
+        [0, r],
+        [0, -r],
+      ]) {
+        const nz = getZoneAt(map.zones, tx + dx, tz + dz);
+        if (nz !== null) return nz;
+      }
+    }
+    return null;
+  };
+
+  const canPlaceNaturalOutskirts = (
+    tx: number,
+    tz: number,
+    allowedZones: ReadonlySet<string>,
+    allowImpassable = false,
+    allowSeep = false,
+    allowNearCrystal = false
+  ): boolean => {
+    if (!canPlaceProp(tx, tz, allowImpassable, allowSeep, allowNearCrystal)) return false;
+    const idx = tz * MAP_SIZE + tx;
+    if (sceneFootprintMask[idx] || districtFootprintMask[idx] || linkCoreMask[idx]) return false;
+    if (lanesMask && lanesMask[idx]) return false;
+    const zone = getEffectiveZone(tx, tz);
+    if (zone !== null && !allowedZones.has(zone)) return false;
+    return true;
+  };
+
+  const ISLET_ZONES = new Set(['waterfront', 'crystal_blight', 'scrap_wastes', 'open_flats', 'border']);
+  const CRAG_ZONES = new Set([
+    'energy_belt',
+    'border',
+    'scrap_wastes',
+    'open_flats',
+    'crystal_blight',
+    'industrial_fringe',
+  ]);
+  const TREE_ZONES = new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']);
+  const FERN_ZONES = new Set(['crystal_blight', 'waterfront', 'scrap_wastes', 'open_flats']);
+  const BUSH_ZONES = new Set(['waterfront', 'crystal_blight', 'market_fringe', 'open_flats', 'border', 'scrap_wastes']);
+
+  // River/chasm natural islets (acidIslet)
   activeStage = 'acid_islet';
   const isletCap = scaleCount(44);
   let isletCount = 0;
   for (const pool of [seepTiles, marshTiles]) {
     for (let i = 0; i < pool.length && isletCount < isletCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, true, true, true) || !farEnough('acidIslet', tx, tz, 6.2)) continue;
+      if (!canPlaceNaturalOutskirts(tx, tz, ISLET_ZONES, true, true, true) || !farEnough('acidIslet', tx, tz, 6.2))
+        continue;
       addProp('acidIslet', tx, tz, 0.9, 1.42);
       isletCount++;
     }
@@ -1011,21 +994,9 @@ export function populateRichProps(
   if (isletCount === 0 && !allowSparseDry) {
     for (let i = 0; i < dirtScatterTiles.length && isletCount < 3 && props.length < maxPropCap; i++) {
       const [tx, tz] = dirtScatterTiles[i];
-      if (!canPlaceProp(tx, tz, false, false, true)) continue;
+      if (!canPlaceNaturalOutskirts(tx, tz, ISLET_ZONES, false, false, true)) continue;
       addProp('acidIslet', tx, tz, 0.9, 1.25);
       isletCount++;
-    }
-  }
-
-  activeStage = 'sky_drone';
-  const skyCap = scaleCount(38);
-  let skyCount = 0;
-  for (const pool of [seepTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
-    for (let i = 0; i < pool.length && skyCount < skyCap && props.length < maxPropCap; i++) {
-      const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, true, true, true) || !farEnough('skyDrone', tx, tz, 11.5)) continue;
-      addProp('skyDrone', tx, tz, 1.0, 1.36);
-      skyCount++;
     }
   }
 
@@ -1036,13 +1007,13 @@ export function populateRichProps(
   for (const pool of [cliffSlopeTiles, cliffRimTiles, ...(isLegacy2P ? [] : [outerRidgeTiles])]) {
     for (let i = 0; i < pool.length && cragCount < cragCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, true, false) || !farEnough('rockCrag', tx, tz, 5.2)) continue;
+      if (!canPlaceNaturalOutskirts(tx, tz, CRAG_ZONES, true, false) || !farEnough('rockCrag', tx, tz, 5.2)) continue;
       addProp('rockCrag', tx, tz, 0.9, 1.45);
       cragCount++;
     }
   }
 
-  // Natural frontier trees, moss bushes & spore ferns (keeping open battlefield lanes clear!)
+  // Natural frontier trees, moss bushes & spore ferns (strictly off scenes, districts, links & lanes!)
   activeStage = 'tree_cluster';
   const treeCap = scaleCount(300);
   let treeCount = 0;
@@ -1051,9 +1022,13 @@ export function populateRichProps(
     let here = 0;
     for (let i = 0; i < pool.length && here < cap && treeCount < treeCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, true, false)) continue;
-      if (!farEnough('treeCluster', tx, tz, pool === dirtScatterTiles ? 7.6 : 4.8)) continue;
-      addProp('treeCluster', tx, tz, 0.92, 1.52);
+      if (!canPlaceNaturalOutskirts(tx, tz, TREE_ZONES, true, false)) continue;
+      const dist = pool === dirtScatterTiles ? 7.6 : 4.8;
+      if (!farEnough('treeCluster', tx, tz, dist)) continue;
+      const zone = getEffectiveZone(tx, tz);
+      const treeKind =
+        (zone === 'waterfront' || zone === 'market_fringe') && rng.next() < 0.22 ? 'cyberPineGrove' : 'treeCluster';
+      addProp(treeKind, tx, tz, 0.92, 1.52);
       treeCount++;
       here++;
     }
@@ -1065,7 +1040,8 @@ export function populateRichProps(
   for (const pool of [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])]) {
     for (let i = 0; i < pool.length && fernCount < fernCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, false, false, true) || !farEnough('sporeFern', tx, tz, 5.5)) continue;
+      if (!canPlaceNaturalOutskirts(tx, tz, FERN_ZONES, false, false, true) || !farEnough('sporeFern', tx, tz, 5.5))
+        continue;
       addProp('sporeFern', tx, tz, 0.85, 1.38);
       fernCount++;
     }
@@ -1077,7 +1053,8 @@ export function populateRichProps(
   for (const pool of [marshTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
     for (let i = 0; i < pool.length && bushCount < bushCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceProp(tx, tz, false, false, true) || !farEnough('bushMoss', tx, tz, 5.5)) continue;
+      if (!canPlaceNaturalOutskirts(tx, tz, BUSH_ZONES, false, false, true) || !farEnough('bushMoss', tx, tz, 5.5))
+        continue;
       addProp('bushMoss', tx, tz, 0.82, 1.36);
       bushCount++;
     }

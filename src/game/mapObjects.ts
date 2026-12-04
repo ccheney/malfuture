@@ -37,22 +37,22 @@ export interface WorldPickPos {
 const LANDMARK_META: Record<string, LandmarkMetaEntry> = {
   overwatch_spire: {
     title: 'OVERWATCH SENSOR SPIRE',
-    howToUse: 'Move ground combat units or a Sapper Droid into the holographic triad to claim.',
+    howToUse: 'Move ground combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Permanently reveals a 24-tile radar zone and exposes nearby Stealth Parks & Sleeper pods.',
   },
   nano_gantry: {
     title: 'NANO-REPAIR GANTRY',
-    howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
+    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Automatically repairs nearby friendly vehicles & droids within 12 tiles.',
   },
   skydrop_pad: {
     title: 'ORBITAL SKYDROP PAD',
-    howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
+    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Unlocks orbital reinforcement Skydrop pods (90s cooldown).',
   },
   geo_reactor: {
     title: 'GEOTHERMAL REACTOR',
-    howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
+    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Grants +90 global Power grid capacity and +1.5 Alloy/s passive income.',
   },
 };
@@ -517,7 +517,42 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     });
   }
 
-  // 18. Urban Diorama Vignettes & Sector Landmarks
+  // 18. Maglev Waystations & Collapsible Gantry Chokes
+  const waystations = sim.worldMechanics?.maglev?.waystations || [];
+  for (let i = 0; i < waystations.length; i++) {
+    const ws = waystations[i];
+    if (!ws) continue;
+    if (!isExploredOrVisible(sim, localTeam, ws.x, ws.z, 2)) continue;
+    items.push({
+      kind: 'waystation',
+      id: typeof ws.id === 'number' ? ws.id : i + 1,
+      x: ws.x,
+      y: groundY(sim, ws.x, ws.z, ws.y),
+      z: ws.z,
+      hitRadiusPx: 28,
+      worldRadius: 5.5,
+      priority: 6,
+    });
+  }
+
+  const chokes = sim.worldMechanics?.collapsibleChokes || [];
+  for (let i = 0; i < chokes.length; i++) {
+    const ch = chokes[i];
+    if (!ch || ch.state === 'cleared') continue;
+    if (!isExploredOrVisible(sim, localTeam, ch.x, ch.z, 2)) continue;
+    items.push({
+      kind: 'choke',
+      id: typeof ch.id === 'number' ? ch.id : i + 1,
+      x: ch.x,
+      y: groundY(sim, ch.x, ch.z, ch.y),
+      z: ch.z,
+      hitRadiusPx: 26,
+      worldRadius: 5.0,
+      priority: 5,
+    });
+  }
+
+  // 19. Urban Diorama Vignettes & Sector Landmarks
   const vignettes = Array.isArray(mapGeo.vignettes) ? mapGeo.vignettes : [];
   for (let i = 0; i < vignettes.length; i++) {
     const vg = vignettes[i];
@@ -533,7 +568,8 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
       z: vz,
       hitRadiusPx: 26,
       worldRadius: 5.5,
-      priority: 7,
+      // Below every objective (lowest is 2), so a click at an objective never opens a scene card (#51).
+      priority: 1,
     });
   }
 
@@ -1213,6 +1249,71 @@ export function describeMapObject(
       y: groundY(sim, ex, ez, ep.y),
       z: ez,
       worldRadius: 6.5,
+    };
+  }
+
+  if (kindStr === 'waystation') {
+    const waystations = sim.worldMechanics?.maglev?.waystations || [];
+    const ws =
+      waystations.find((item, idx) => item && (item.id === id || (typeof item.id !== 'number' && idx + 1 === id))) ||
+      null;
+    if (!ws) return null;
+    const owner = ws.owner ?? -1;
+    const ownerLabel = owner >= 0 ? `FACTION ${owner + 1}` : 'NEUTRAL PLATFORM';
+    const prog = Math.max(0, Math.min(1, ws.captureProgress ?? 0));
+    const accent = owner >= 0 ? '#48e6ff' : '#ffd166';
+    return {
+      kind: 'waystation',
+      id: ws.id ?? id,
+      title: `MAGLEV WAYSTATION #${ws.id ?? id}`,
+      subtitle: owner < 0 ? 'FREIGHT PLATFORM · CAPTURABLE' : `FREIGHT PLATFORM · ${ownerLabel}`,
+      ringBadge: owner < 0 ? 'MAGLEV NETWORK · TRANSFER' : `CONTROLLED · ${ownerLabel}`,
+      accentColor: accent,
+      emblemKey: 'tech_landmark',
+      barLabel: owner >= 0 ? 'ONLINE' : 'CAPTURE',
+      barRatio: owner >= 0 ? 1 : prog,
+      barText: owner >= 0 ? 'DOCK ACTIVE' : `${Math.round(prog * 100)}%`,
+      barClass: 'cargo-fill',
+      badges: ['MAGLEV TRANSFER', ownerLabel],
+      howToUse: 'Park ground units inside the 5u platform ring to claim freight train cargo drops.',
+      benefit: 'Periodically receives automated Alloy & Vitrix freight drops from the armored Maglev train.',
+      x: ws.x,
+      y: groundY(sim, ws.x, ws.z, ws.y),
+      z: ws.z,
+      worldRadius: 5.5,
+    };
+  }
+
+  if (kindStr === 'choke') {
+    const chokes = sim.worldMechanics?.collapsibleChokes || [];
+    const ch =
+      chokes.find((item, idx) => item && (item.id === id || (typeof item.id !== 'number' && idx + 1 === id))) || null;
+    if (!ch) return null;
+    const collapsed = ch.state === 'collapsed';
+    const curHp = collapsed ? (ch.debrisHp ?? 0) : (ch.hp ?? 0);
+    const maxHp = collapsed ? (ch.debrisMaxHp ?? 350) : (ch.maxHp ?? 240);
+    const ratio = maxHp > 0 ? Math.max(0, Math.min(1, curHp / maxHp)) : 1;
+    return {
+      kind: 'choke',
+      id: ch.id ?? id,
+      title: `AVENUE GANTRY CHOKE #${ch.id ?? id}`,
+      subtitle: collapsed ? 'COLLAPSED BARRICADE · IMPASSABLE' : 'DESTRUCTIBLE OVERPASS GANTRY',
+      ringBadge: collapsed ? 'RUBBLE SEAL' : 'TACTICAL CHOKE',
+      accentColor: collapsed ? '#ff4757' : '#ffaa33',
+      emblemKey: 'bridge',
+      barLabel: collapsed ? 'DEBRIS HP' : 'GANTRY HP',
+      barRatio: ratio,
+      barText: `${Math.round(curHp)}/${Math.round(maxHp)}`,
+      barClass: 'hp-fill',
+      badges: ['CHOKEPOINT', collapsed ? 'BLOCKED' : 'OPEN'],
+      howToUse: collapsed
+        ? 'Focus fire on the rubble heap or wait for auto-clearance to reopen the avenue.'
+        : 'Destroy the overhead gantry span to seal off the avenue with fallen rubble.',
+      benefit: 'Lets defenders dynamically seal key highway chokepoints during pushes.',
+      x: ch.x,
+      y: groundY(sim, ch.x, ch.z, ch.y),
+      z: ch.z,
+      worldRadius: 5.0,
     };
   }
 

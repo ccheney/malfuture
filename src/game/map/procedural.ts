@@ -50,9 +50,10 @@ import {
 } from './terrainSculpting.js';
 import { scatterSectorPoints, seedCluster, populateScrapFields } from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
+import { runSceneStage } from './sceneComposer.js';
 import { finalizeRoadStage } from './roadStage.js';
-import { planUtilityDressing } from './utilityPlanning.js';
 import { populateRichProps } from './urbanProps.js';
+import { assignSeededPlaceNames } from './placeNames.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
   const players = [2, 3, 4, 6].includes(Number(procOpts.players)) ? Number(procOpts.players) : 2;
@@ -925,8 +926,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     midAngles,
     autoBridges: highwayPlan.autoBridges,
   });
-  // Utility dressing sites and the utility links that can be drawn, before any prop stage (#45).
-  const utilityPlanStats = planUtilityDressing(map, used);
+  // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
+  // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
+  const sceneStats = runSceneStage(map, used, previewOnly);
 
   const propStats = previewOnly
     ? { placementAttempts: 0, propsPlaced: 0 }
@@ -934,12 +936,16 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         densityMult,
         allowSparseDry: waterLevel === 'dry',
       });
+  // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
+  assignSeededPlaceNames(map, seed);
+
   map.generationMetrics = {
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
     propsPlaced: map.props.length,
     networkNodeExpansions: highwayPlan.networkNodeExpansions,
-    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + utilityPlanStats.expansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + sceneStats.utilityExpansions,
+    sceneNodeExpansions: sceneStats.sceneExpansions,
     trackNodeExpansions: trackCounter.expansions,
   };
 

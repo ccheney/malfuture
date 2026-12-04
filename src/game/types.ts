@@ -3,12 +3,89 @@
  * networking, entity stats, map objects, and HUD callbacks.
  */
 
-/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1 living maps). */
-export const MAPGEN_VERSION = 2;
+/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b). */
+export const MAPGEN_VERSION = 3;
 
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
 export type LinkClass = 'highway' | 'arterial' | 'track' | 'maglev' | 'power' | 'pipeline';
 export type CrossingKind = 'ford' | 'bridge' | 'causeway' | 'viaduct' | 'tunnel';
+
+export type ZoneId =
+  | 'energy_belt'
+  | 'industrial_fringe'
+  | 'scrap_wastes'
+  | 'crystal_blight'
+  | 'waterfront'
+  | 'border'
+  | 'market_fringe'
+  | 'open_flats';
+
+export interface MapFields {
+  size: number;
+  /** Quantized max neighbor height delta per tile (steps of 1/64). */
+  slope: Float32Array;
+  /** 4-neighbor BFS tile distance to BIOME.WATER / SEEP / FORD (0xffff if none). */
+  distToWater: Uint16Array;
+  /** 4-neighbor BFS tile distance to BIOME.CLIFF (0xffff if none). */
+  distToCliff: Uint16Array;
+  /** 4-neighbor BFS tile distance to BIOME.ASPHALT or road links in worldGraph. */
+  distToRoad: Uint16Array;
+  /** 4-neighbor BFS tile distance to urbanDistricts footprints (0xffff if none). */
+  distToDistrict: Uint16Array;
+  /** Per-spawn walkable path distance grid in integer tile units (0xffff if unreachable). */
+  spawnPathDistances: Uint16Array[];
+  /** Widened mask (1 = lane, 0 = off-lane) covering spawn-to-spawn and spawn-to-resource corridors. */
+  lanes: Uint8Array;
+}
+
+export interface MapLandUseZones {
+  size: number;
+  /** Index into `zoneByIndex` per tile (255 = non-outskirts / non-walkable). */
+  grid: Uint8Array;
+  /** Ordered ZoneId lookup table for byte values stored in `grid`. */
+  zoneByIndex: readonly ZoneId[];
+}
+
+export type SceneState = 'intact' | 'abandoned' | 'ruined' | 'overgrown' | 'crystal';
+export type SceneAccess = 'highway' | 'arterial' | 'track' | 'none';
+export type SceneBlocking = 'none' | 'offLane';
+export type SceneTier = 'hero' | 'major' | 'minor';
+
+export type KitRule =
+  | { host: 'techLandmark'; type: string }
+  | { host: 'garrison'; type: string }
+  | { host: 'relay' }
+  | { host: 'choke'; type: string }
+  | { host: 'cache' | 'vault' | 'relic' | 'stealthPark' | 'waystation' | 'bridge' }
+  | { host: 'hazardSource'; hazard: string };
+
+export interface SceneSite {
+  id: string;
+  kitId: string;
+  name: string;
+  zone: ZoneId;
+  state: SceneState;
+  tier: SceneTier;
+  blocking: SceneBlocking;
+  access: SceneAccess;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  yaw: number;
+  footprint: [number, number];
+  /** The `'scene'` place of a site with a spur or a utility tap, else null. */
+  placeId: number | null;
+  /** The routed, paved `'arterial'` spur from the road network to `placeId`, else null. */
+  spurLinkId: number | null;
+  /** The road link a site stands on (portal, tunnel deck, toll, gantry, interchange, severed overpass), else null. */
+  hostLinkId: number | null;
+  /** Utility links that feed the site: its taps, or the line it stands beside. */
+  utilityLinkIds: number[];
+  propIds: number[];
+  rule?: KitRule;
+  anchorId?: string | number;
+}
 
 export interface Place {
   id: number;
@@ -721,6 +798,8 @@ export interface SimulationLike {
     techLandmarks?: Array<Record<string, any>>;
     garrisons?: Array<Record<string, any>>;
     bridges?: Array<Record<string, any>>;
+    collapsibleChokes?: Array<Record<string, any>>;
+    maglev?: { waystations?: Array<Record<string, any>>; [key: string]: unknown };
     [key: string]: unknown;
   } | null;
   _unitGridBuiltTick?: number;
@@ -777,6 +856,8 @@ export type MapObjectKind =
   | 'cache'
   | 'garrison'
   | 'bridge'
+  | 'choke'
+  | 'waystation'
   | 'tunnel'
   | 'edge_portal'
   | 'vignette'

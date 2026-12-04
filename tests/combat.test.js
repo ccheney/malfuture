@@ -888,7 +888,7 @@ test('World Mechanics: 4 Tech Landmarks, Maglev Freight, Destructible/Holo Bridg
     sapper.z = lm.z;
     assert.ok(wm.captureLandmark(sapper, lm.id), `Must capture ${lm.type}`);
   }
-  assert.equal(wm.getTeamPowerBonus(0), 180, 'Geo-Reactor must grant +180 bonus power');
+  assert.equal(wm.getTeamPowerBonus(0), 90, 'Geo-Reactor must grant +90 bonus power (Decision 11)');
   assert.equal(wm.hasSkydropPad(0), true);
   assert.equal(wm.triggerDropPod(0, 60, 60), true, 'Skydrop Pad must deploy reinforcement drop-pod');
 
@@ -1191,5 +1191,7 @@ test('Unlocked Corporate Vaults crack for adjacent units (4.0u) and ground comba
   assert.ok(lm);
   sim.spawnUnit(0, 'tank', lm.x + 3.2, lm.z);
   for (let i = 0; i < 80; i++) sim.step(SIM_DT);
-  assert.equal(lm.owner, 0, 'Any ground unit holding uncontested inside landmark radius must claim it over 3.5s');
+  assert.equal(lm.owner, -1, 'Landmark must not be claimed after 4.0s under 6.0s hold (Decision 10)');
+  for (let i = 0; i < 50; i++) sim.step(SIM_DT);
+  assert.equal(lm.owner, 0, 'Any ground unit holding uncontested inside landmark radius must claim it over 6.0s');
 });

@@ -25,7 +25,7 @@ import {
   type TilePoint,
 } from './constants.js';
 import { scatterSectorPoints, type ScatterAvoidPoint } from './resourcesAndObjectives.js';
-import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './vignettes.js';
+import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './propPlacement.js';
 import { registerMaglevLinks } from './worldGraph.js';
 
 interface PlaceAnchorOptions {

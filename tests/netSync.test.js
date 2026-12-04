@@ -504,23 +504,30 @@ test('Lobby mutators cleanly disable Relics, Caches, Disasters, Bridges, and Sac
 test('Wave 1 serializeState/restoreState and packNetSnapshot/applyNetSnapshot preserve relics, vaults, landmarks & disasters', () => {
   const simA = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
   const s0 = simA.spawnUnit(0, 'engineer', 60, 60);
-  const lm = simA.worldMechanics.techLandmarks[0];
-  s0.x = lm.x;
-  s0.z = lm.z;
-  simA.worldMechanics.captureLandmark(s0, lm.id);
+  const geo =
+    simA.worldMechanics.techLandmarks.find((l) => l.type === 'geo_reactor') || simA.worldMechanics.techLandmarks[0];
+  s0.x = geo.x;
+  s0.z = geo.z;
+  simA.worldMechanics.captureLandmark(s0, geo.id);
   simA.disasters.triggerDisaster('ion_storm');
   for (let i = 0; i < 10; i++) simA.step(SIM_DT);
+
+  assert.equal(simA.worldMechanics.getTeamPowerBonus(0), 90, 'geo_reactor bonus must be +90 before round-trip (#51)');
 
   const saved = simA.serializeState();
   const simB = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
   assert.equal(simB.restoreState(saved), true);
-  assert.equal(simB.worldMechanics.techLandmarks[0].owner, 0, 'restoreState must preserve Landmark ownership');
+  const geoRestored = simB.worldMechanics.techLandmarks.find((l) => l.id === geo.id);
+  assert.equal(geoRestored?.owner, 0, 'restoreState must preserve Landmark ownership');
+  assert.equal(simB.worldMechanics.getTeamPowerBonus(0), 90, 'restoreState must preserve +90 geo_reactor bonus');
   assert.equal(simB.disasters.ionStormActive, true, 'restoreState must preserve Ion Storm active state');
 
   const client = new Simulation({ mapId: 'shattered_causeway', enableAI: false, isNetClient: true });
   const netSnap = simA.packNetSnapshot(0);
   assert.equal(client.applyNetSnapshot(netSnap), true);
-  assert.equal(client.worldMechanics.techLandmarks[0].owner, 0, 'applyNetSnapshot must sync Landmark ownership');
+  const geoClient = client.worldMechanics.techLandmarks.find((l) => l.id === geo.id);
+  assert.equal(geoClient?.owner, 0, 'applyNetSnapshot must sync Landmark ownership');
+  assert.equal(client.worldMechanics.getTeamPowerBonus(0), 90, 'applyNetSnapshot must preserve +90 geo_reactor bonus');
   assert.equal(client.disasters.ionStormActive, true, 'applyNetSnapshot must sync active disaster state');
 });
 

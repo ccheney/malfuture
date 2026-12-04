@@ -21,7 +21,7 @@ export const PRESET_MAP_IDS: readonly string[] = Object.freeze(
   MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id)
 );
 
-export type ReviewPoseKind = 'night_overview' | 'spawn' | 'outskirts' | 'structure';
+export type ReviewPoseKind = 'night_overview' | 'spawn' | 'outskirts' | 'structure' | 'scene';
 
 export interface ReviewPose {
   id: string;
@@ -299,5 +299,97 @@ export function computeReviewPoses(map: ReviewPoseMapInput, options: ComputeRevi
     });
   }
 
+  return poses;
+}
+
+/** Map fields `computeSceneReviewPoses` reads (Phase 2a scene sites and their spur links). */
+export interface ReviewSceneMapInput {
+  size?: number;
+  worldSize?: number;
+  sceneSites?: ReadonlyArray<{
+    id: string;
+    tier: string;
+    tx: number;
+    tz: number;
+    spurLinkId: number | null;
+    propIds: readonly number[];
+    rule?: unknown;
+  }>;
+  worldGraph?: { links: ReadonlyArray<{ id: number; path: ReadonlyArray<readonly [number, number]> }> } | null;
+}
+
+/**
+ * Fixed scene close-ups (#22), one per kind the map has, in this order:
+ *   `scene_hero`      the first hero-tier scenic site,
+ *   `scene_objective` the first objective kit site that placed props,
+ *   `scene_spur`      the road end of the first scenic site's spur, midway to the site, so the frame shows
+ *                     the spur joining its road.
+ * Sites are taken in `map.sceneSites` order, preferring one the camera can centre on (inside the clamp
+ * margin). Kept apart from `computeReviewPoses` so its pose list stays as it was; review mode appends these.
+ */
+export function computeSceneReviewPoses(
+  map: ReviewSceneMapInput,
+  options: Pick<ComputeReviewPosesOptions, 'timeOfDay'> = {}
+): ReviewPose[] {
+  const mapSize = typeof map.size === 'number' && Number.isFinite(map.size) && map.size > 0 ? map.size : MAP_SIZE;
+  const worldSize =
+    typeof map.worldSize === 'number' && Number.isFinite(map.worldSize) && map.worldSize > 0
+      ? map.worldSize
+      : WORLD_SIZE;
+  const tileSize = worldSize / mapSize;
+  const timeOfDay = normalizeTimeOfDay(options.timeOfDay);
+  const margin = Math.min(24, worldSize * 0.12);
+  const inside = (x: number, z: number): boolean =>
+    x >= margin && x <= worldSize - margin && z >= margin && z <= worldSize - margin;
+  const sites = Array.isArray(map.sceneSites) ? map.sceneSites : [];
+  const linkById = new Map((map.worldGraph?.links || []).map((l) => [l.id, l]));
+
+  type Frame = { x: number; z: number };
+  const siteFrame = (s: { tx: number; tz: number }): Frame => ({
+    x: (s.tx + 0.5) * tileSize,
+    z: (s.tz + 0.5) * tileSize,
+  });
+  const spurFrame = (s: (typeof sites)[number]): Frame | null => {
+    const link = s.spurLinkId === null ? undefined : linkById.get(s.spurLinkId);
+    if (!link || link.path.length < 2) return null;
+    const [rx, rz] = link.path[0];
+    return { x: ((rx + s.tx) * 0.5 + 0.5) * tileSize, z: ((rz + s.tz) * 0.5 + 0.5) * tileSize };
+  };
+  const pick = (frames: Array<Frame | null>): Frame | null => {
+    const real = frames.filter((f): f is Frame => f !== null);
+    return real.find((f) => inside(f.x, f.z)) ?? real[0] ?? null;
+  };
+
+  const picks: Array<{ id: string; label: string; frame: Frame | null }> = [
+    {
+      id: 'scene_hero',
+      label: 'Hero scene kit',
+      frame: pick(sites.filter((s) => !s.rule && s.tier === 'hero').map(siteFrame)),
+    },
+    {
+      id: 'scene_objective',
+      label: 'Objective scene kit',
+      frame: pick(sites.filter((s) => Boolean(s.rule) && s.propIds.length > 0).map(siteFrame)),
+    },
+    {
+      id: 'scene_spur',
+      label: 'Scene spur joining its road',
+      frame: pick(sites.filter((s) => !s.rule).map(spurFrame)),
+    },
+  ];
+  const poses: ReviewPose[] = [];
+  for (const { id, label, frame } of picks) {
+    if (!frame) continue;
+    poses.push({
+      id,
+      kind: 'scene',
+      label: `Scene close-up (${label})`,
+      x: roundCoord(clamp(frame.x, margin, worldSize - margin)),
+      z: roundCoord(clamp(frame.z, margin, worldSize - margin)),
+      height: REVIEW_OUTSKIRTS_HEIGHT,
+      yawDeg: CAMERA_DEFAULTS.yawDeg,
+      timeOfDay,
+    });
+  }
   return poses;
 }

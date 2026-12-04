@@ -40,6 +40,44 @@ export function buildCornerHeights(heights: Float32Array): Float32Array {
 }
 
 /**
+ * Recompute the corner heights (and the crater baseline) around tiles whose height changed after
+ * `buildCornerHeights` ran, with the same 4-tile average.
+ */
+export function refreshCornerHeightsAround(
+  map: { heights: Float32Array; cornerHeights: Float32Array; baseCornerHeights: Float32Array },
+  tiles: readonly number[]
+): void {
+  const stride = MAP_SIZE + 1;
+  const done = new Set<number>();
+  for (const idx of tiles) {
+    const tx = idx % MAP_SIZE;
+    const tz = (idx - tx) / MAP_SIZE;
+    for (let gz = tz; gz <= tz + 1; gz++) {
+      for (let gx = tx; gx <= tx + 1; gx++) {
+        const c = gz * stride + gx;
+        if (done.has(c)) continue;
+        done.add(c);
+        let sum = 0;
+        let count = 0;
+        for (let dz = -1; dz <= 0; dz++) {
+          for (let dx = -1; dx <= 0; dx++) {
+            const x = gx + dx;
+            const z = gz + dz;
+            if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
+              sum += map.heights[z * MAP_SIZE + x];
+              count++;
+            }
+          }
+        }
+        const h = count > 0 ? sum / count : 0;
+        map.cornerHeights[c] = h;
+        map.baseCornerHeights[c] = h;
+      }
+    }
+  }
+}
+
+/**
  * Builds the 192x192 terrain mesh in exact 14-float vertex stride matching gl.js & shaders.js:
  * [x, y, z, nx, ny, nz, u, v, r, g, b, emissive, specHatch, factionMask]
  */
@@ -59,6 +97,37 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
   const tileB = new Float32Array(N);
   const tileEmissive = new Float32Array(N);
   const tileSpec = new Float32Array(N);
+
+  // Subtle wheel-rut tint mask along non-paving worldGraph 'track' links (render-only, never alters walkGrid/buildGrid)
+  const trackRutMask = new Uint8Array(N);
+  const wgLinks = map.worldGraph?.links;
+  if (Array.isArray(wgLinks)) {
+    for (let li = 0; li < wgLinks.length; li++) {
+      const link = wgLinks[li];
+      if (link.cls !== 'track' || link.path.length < 2) continue;
+      for (let s = 0; s < link.path.length - 1; s++) {
+        const [ax, az] = link.path[s];
+        const [bx, bz] = link.path[s + 1];
+        const dx = bx - ax;
+        const dz = bz - az;
+        const lenSq = dx * dx + dz * dz;
+        if (lenSq < 1e-4) continue;
+        const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - 1));
+        const x1 = Math.min(MAP_SIZE - 1, Math.ceil(Math.max(ax, bx) + 1));
+        const z0 = Math.max(0, Math.floor(Math.min(az, bz) - 1));
+        const z1 = Math.min(MAP_SIZE - 1, Math.ceil(Math.max(az, bz) + 1));
+        for (let tz = z0; tz <= z1; tz++) {
+          for (let tx = x0; tx <= x1; tx++) {
+            const t = clamp(((tx - ax) * dx + (tz - az) * dz) / lenSq, 0, 1);
+            const distSq = (tx - (ax + dx * t)) ** 2 + (tz - (az + dz * t)) ** 2;
+            if (distSq <= 0.72) {
+              trackRutMask[tz * MAP_SIZE + tx] = 1;
+            }
+          }
+        }
+      }
+    }
+  }
 
   for (let tz = 0; tz < MAP_SIZE; tz++) {
     for (let tx = 0; tx < MAP_SIZE; tx++) {
@@ -157,22 +226,31 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
         b = PALETTE.terrain.cliff[2] + band * 0.35;
       }
 
+      if (trackRutMask[idx] && (biome === BIOME.DIRT || biome === BIOME.MARSH)) {
+        const rutMod = (tx + tz) % 2 === 0 ? 0.84 : 0.91;
+        r = lerp(r * rutMod, 0.24, 0.22);
+        g = lerp(g * rutMod, 0.21, 0.22);
+        b = lerp(b * rutMod, 0.19, 0.22);
+      }
+
       tileR[idx] = clamp(r, 0, 1);
       tileG[idx] = clamp(g, 0, 1);
       tileB[idx] = clamp(b, 0, 1);
       tileEmissive[idx] = Math.max(er, eg, eb);
       tileSpec[idx] =
-        biome === BIOME.WATER
-          ? 0.65
-          : biome === BIOME.CLIFF
-            ? 0.48
-            : biome === BIOME.FORD
-              ? 0.38
-              : biome === BIOME.RAMP
-                ? 0.26
-                : biome === BIOME.SEEP
-                  ? 0.1
-                  : 0.22;
+        trackRutMask[idx] && (biome === BIOME.DIRT || biome === BIOME.MARSH)
+          ? 0.14
+          : biome === BIOME.WATER
+            ? 0.65
+            : biome === BIOME.CLIFF
+              ? 0.48
+              : biome === BIOME.FORD
+                ? 0.38
+                : biome === BIOME.RAMP
+                  ? 0.26
+                  : biome === BIOME.SEEP
+                    ? 0.1
+                    : 0.22;
     }
   }
 
