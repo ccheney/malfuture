@@ -791,8 +791,10 @@ export function populateRichProps(
   placeUtilityLinkDressing(vignetteCtx);
   activeStage = 'highway_dressing';
   populateHighwayAndBridgeDressing(vignetteCtx);
-  activeStage = 'expansion_frame';
-  frameExpansionFeatures(vignetteCtx);
+  if (!map.sceneSites?.some((s) => Boolean(s.rule))) {
+    activeStage = 'expansion_frame';
+    frameExpansionFeatures(vignetteCtx);
+  }
   placementAttempts += vignetteStats.placementAttempts;
 
   // River/chasm islets (acidIslet) & overhead drones (skyDrone) (interim frontier_outpost clusters replaced by Tier-2 SceneKits #50)

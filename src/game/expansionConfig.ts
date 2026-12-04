@@ -263,10 +263,10 @@ export const TECH_LANDMARKS = {
     id: 'geo_reactor',
     name: 'Geothermal Sub-Reactor',
     short: 'GEO REACTOR',
-    powerBonus: 180,
+    powerBonus: 90,
     captureTime: 6.0,
     hp: 1400,
-    desc: 'Generates +180 off-base grid power for your faction.',
+    desc: 'Generates +90 off-base grid power for your faction.',
   },
 };
 

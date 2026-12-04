@@ -23,7 +23,7 @@ const CONCRETE_PAD_LAND_PROPS = new Set<string>([
   'monorailStation',
   'monorailGantry',
 ]);
-import type { LinkClass, MapFields, Place, SceneSite, SceneState, ZoneId } from '../types.js';
+import type { KitRule, LinkClass, MapFields, Place, SceneSite, SceneState, ZoneId } from '../types.js';
 import {
   BIOME,
   COLORED_URBAN_TYPES,
@@ -900,6 +900,17 @@ export function composeSceneKits(
   const stride = Math.max(1, options.candidateStride ?? 2);
   const maxSitesTotal = options.maxSitesTotal ?? 64;
 
+  const crystalTiles = new Set<number>();
+  for (const c of map.initialCrystals || []) {
+    crystalTiles.add(c.tz * size + c.tx);
+  }
+  const bridgeDeckTiles = new Set<number>();
+  for (const br of map.bridges || []) {
+    if (Array.isArray(br.tiles)) {
+      for (const t of br.tiles) bridgeDeckTiles.add(t.tz * size + t.tx);
+    }
+  }
+
   const outskirtsMask = buildWalkableOutskirtsMask(map);
   const resourceKeepout = buildResourceKeepoutMask(map);
   const structureKeepout = buildStructureKeepoutMask(map);
@@ -933,9 +944,10 @@ export function composeSceneKits(
 
   const acceptedRecords: SiteUndoRecord[] = [];
   const acceptedSites: SceneSite[] = [...map.sceneSites];
+  let scenicSitesCount = acceptedSites.filter((s) => !s.rule || s.access !== 'none').length;
+  const hostedRuleAnchors = new Set<string>();
   const feedsByPlaceId = new Map<number, Set<LinkClass>>();
   const slotCounters = new Map<string, number>();
-
   let spursAdded = 0;
   let utilityLinksAdded = 0;
 
@@ -947,17 +959,301 @@ export function composeSceneKits(
     return deriveStablePropId(stage, tileIdx, slot);
   };
 
-  for (let ki = 0; ki < orderedKits.length && acceptedSites.length < maxSitesTotal; ki++) {
+  interface RuleAnchorRef {
+    key: string;
+    anchorId: string | number;
+    tx: number;
+    tz: number;
+    yaw: number;
+    excludeTx?: number;
+    excludeTz?: number;
+  }
+
+  const resolveRuleAnchors = (rule: KitRule): RuleAnchorRef[] => {
+    const out: RuleAnchorRef[] = [];
+    if (rule.host === 'techLandmark') {
+      const defaults = ['overwatch_spire', 'nano_gantry', 'skydrop_pad', 'geo_reactor'];
+      const list = map.techLandmarks || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const t = item.type || defaults[i % defaults.length];
+        if (t !== rule.type) continue;
+        const id = item.id ?? i + 1;
+        out.push({ key: `techLandmark:${id}`, anchorId: id, tx: item.tx, tz: item.tz, yaw: 0 });
+      }
+      return out;
+    }
+    if (rule.host === 'garrison') {
+      const list = map.garrisons || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const t = item.type || 'garrison_strongpoint';
+        if (t !== rule.type) continue;
+        const id = item.id ?? i + 1;
+        out.push({ key: `garrison:${id}`, anchorId: id, tx: item.tx, tz: item.tz, yaw: 0 });
+      }
+      return out;
+    }
+    if (rule.host === 'relay') {
+      const list = map.salvageNodes || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const id = i + 1;
+        out.push({ key: `relay:${id}`, anchorId: id, tx: item.tx, tz: item.tz, yaw: 0 });
+      }
+      return out;
+    }
+    if (rule.host === 'choke') {
+      const list = map.collapsibleChokes || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const t = item.type || 'collapsible_gantry';
+        if (t !== rule.type) continue;
+        const id = item.id ?? i + 1;
+        out.push({
+          key: `choke:${id}`,
+          anchorId: id,
+          tx: item.tx,
+          tz: item.tz,
+          yaw: item.axis === 'z' ? PI * 0.5 : 0,
+        });
+      }
+      return out;
+    }
+    if (rule.host === 'cache') {
+      const list = map.cacheSpawns || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const id = item.id ?? `cache_${i}`;
+        out.push({ key: `cache:${id}`, anchorId: id, tx: item.tx, tz: item.tz, yaw: 0 });
+      }
+      return out;
+    }
+    if (rule.host === 'vault') {
+      const list = map.vaultSpawns || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const id = item.id ?? `vault_${i}`;
+        out.push({ key: `vault:${id}`, anchorId: id, tx: item.tx, tz: item.tz, yaw: 0 });
+      }
+      return out;
+    }
+    if (rule.host === 'relic') {
+      const list = map.relicSpawns || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const id = item.id ?? `relic_${i}`;
+        out.push({ key: `relic:${id}`, anchorId: id, tx: item.tx, tz: item.tz, yaw: 0 });
+      }
+      return out;
+    }
+    if (rule.host === 'stealthPark') {
+      const list = map.stealthParks || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const id = item.id ?? `stealth_park_${i}`;
+        out.push({ key: `stealthPark:${id}`, anchorId: id, tx: item.tx, tz: item.tz, yaw: 0 });
+      }
+      return out;
+    }
+    if (rule.host === 'waystation') {
+      const list = map.waystations || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const id = item.id ?? `waystation_${i}`;
+        out.push({ key: `waystation:${id}`, anchorId: id, tx: item.tx, tz: item.tz, yaw: 0 });
+      }
+      return out;
+    }
+    if (rule.host === 'bridge') {
+      const list = map.bridges || [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const id = item.id ?? i + 1;
+        out.push({
+          key: `bridge:${id}`,
+          anchorId: id,
+          tx: item.kioskTx ?? item.tx,
+          tz: item.kioskTz ?? item.tz,
+          yaw: Number.isFinite(item.yaw) ? (item.yaw as number) : item.axis === 'x' ? PI * 0.5 : 0,
+          excludeTx: item.tx,
+          excludeTz: item.tz,
+        });
+      }
+      return out;
+    }
+    return out;
+  };
+
+  for (let ki = 0; ki < orderedKits.length; ki++) {
     const kit = orderedKits[ki];
+    const isRuleHostKit = Boolean(kit.rule && kit.access === 'none');
+    if (!isRuleHostKit && scenicSitesCount >= maxSitesTotal) continue;
     const zoneSet = new Set<ZoneId>(kit.zones);
     const targetCount = kit.maxCount ?? (kit.tier === 'hero' ? 1 : kit.tier === 'major' ? 2 : 3);
     const [fpW, fpH] = kit.site.footprint;
     const halfW = Math.max(1, Math.floor(fpW * 0.5));
     const halfH = Math.max(1, Math.floor(fpH * 0.5));
 
+    if (isRuleHostKit && kit.rule) {
+      const anchors = resolveRuleAnchors(kit.rule);
+      const fallbackRingOffsets: ReadonlyArray<readonly [number, number]> = [
+        [3, 0],
+        [-3, 0],
+        [0, 3],
+        [0, -3],
+        [3, 2],
+        [-3, 2],
+        [3, -2],
+        [-3, -2],
+        [4, 0],
+        [-4, 0],
+        [0, 4],
+        [0, -4],
+      ];
+
+      const canPlaceRulePassable = (wtx: number, wtz: number, anchor: RuleAnchorRef, propType: string): boolean => {
+        if (wtx < 3 || wtx >= size - 3 || wtz < 3 || wtz >= size - 3) return false;
+        if (!WAVE6_PASSABLE_PROP_TYPES.has(propType)) return false;
+        const dx = wtx - anchor.tx;
+        const dz = wtz - anchor.tz;
+        // Clear 5u capture radius (TILE_SIZE=2 -> >=2.5 tiles; dx^2+dz^2 >= 7 ensures >=5.29u)
+        if (dx * dx + dz * dz < 7) return false;
+        if (anchor.excludeTx !== undefined && anchor.excludeTz !== undefined) {
+          const edx = wtx - anchor.excludeTx;
+          const edz = wtz - anchor.excludeTz;
+          if (edx * edx + edz * edz < 7) return false;
+        }
+        const wIdx = wtz * size + wtx;
+        if (occupied.has(wIdx) || crystalTiles.has(wIdx) || bridgeDeckTiles.has(wIdx)) return false;
+        if (isInsideSpawnBuildZone(wtx, wtz, map.spawns)) return false;
+        if (map.walkGrid[wIdx] !== 1) return false;
+        const b = map.biomes[wIdx];
+        if (b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.CLIFF || b === BIOME.RAMP || b === BIOME.FORD) {
+          return false;
+        }
+        return true;
+      };
+
+      for (let ai = 0; ai < anchors.length && ai < targetCount; ai++) {
+        const anchor = anchors[ai];
+        if (hostedRuleAnchors.has(anchor.key)) continue;
+        hostedRuleAnchors.add(anchor.key);
+
+        const addedPropsStart = map.props.length;
+        const addedEmitterStart = map.ambientEmitters?.length ?? 0;
+        const addedOccupied: number[] = [];
+        const propIds: number[] = [];
+        const stage = `scene_${kit.id}`;
+        const zone = getZoneAt(zones, anchor.tx, anchor.tz) ?? 'open_flats';
+        const siteYaw = anchor.yaw;
+        const [fx, fz] = siteYaw > 1.0 && siteYaw < 2.2 ? [1, 0] : [0, 1];
+        const rx = fz;
+        const rz = -fx;
+
+        const placeRulePart = (part: PartSpec, allowFallbackScan: boolean): MapProp | null => {
+          const primaryTx = clampInt(Math.round(anchor.tx + rx * part.dx + fx * part.dz), 3, size - 4);
+          const primaryTz = clampInt(Math.round(anchor.tz + rz * part.dx + fz * part.dz), 3, size - 4);
+          let chosenTx = primaryTx;
+          let chosenTz = primaryTz;
+          if (!canPlaceRulePassable(chosenTx, chosenTz, anchor, part.propType)) {
+            if (!allowFallbackScan) return null;
+            let found = false;
+            for (let fi = 0; fi < fallbackRingOffsets.length; fi++) {
+              const candTx = clampInt(anchor.tx + fallbackRingOffsets[fi][0], 3, size - 4);
+              const candTz = clampInt(anchor.tz + fallbackRingOffsets[fi][1], 3, size - 4);
+              if (canPlaceRulePassable(candTx, candTz, anchor, part.propType)) {
+                chosenTx = candTx;
+                chosenTz = candTz;
+                found = true;
+                break;
+              }
+            }
+            if (!found) return null;
+          }
+          const wIdx = chosenTz * size + chosenTx;
+          const { x: wx, z: wz } = map.tileToWorld(chosenTx, chosenTz);
+          const wy = map.getHeightAtWorld(wx, wz);
+          const scale = Array.isArray(part.scale) ? (part.scale[0] + part.scale[1]) * 0.5 : (part.scale ?? 1.0);
+          const isColored = COLORED_URBAN_TYPES.has(part.propType) || WAVE6_COLORED_SET.has(part.propType);
+          const prop: MapProp = {
+            id: allocatePropId(stage, chosenTx, chosenTz),
+            stage,
+            type: part.propType,
+            x: wx,
+            y: wy,
+            z: wz,
+            yaw: siteYaw + (part.dyaw ?? 0),
+            scale,
+            colorStyle: isColored ? Math.floor(hash2D(chosenTx, chosenTz, map.seed) * 10) % 10 : -1,
+          };
+          map.props.push(prop);
+          occupied.add(wIdx);
+          addedOccupied.push(wIdx);
+          if (prop.id !== undefined) propIds.push(prop.id);
+          return prop;
+        };
+
+        const nucProp = placeRulePart(kit.nucleus, true);
+        if (nucProp) {
+          for (let si = 0; si < kit.satellites.length; si++) {
+            placeRulePart(kit.satellites[si], false);
+          }
+        }
+        if (Array.isArray(map.ambientEmitters) && Array.isArray(kit.emitters)) {
+          for (let ei = 0; ei < kit.emitters.length && map.ambientEmitters.length < 240; ei++) {
+            const em = kit.emitters[ei];
+            const ew = map.tileToWorld(anchor.tx, anchor.tz);
+            map.ambientEmitters.push(
+              em.color
+                ? { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.8, color: em.color }
+                : { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? 0.8 }
+            );
+          }
+        }
+        const anchorW = map.tileToWorld(anchor.tx, anchor.tz);
+        const siteRecord: SiteUndoRecord = {
+          site: {
+            id: `scene_${kit.id}_${anchor.anchorId}`,
+            kitId: kit.id,
+            name: kit.name || kit.id,
+            zone,
+            state: 'intact',
+            tier: kit.tier,
+            blocking: 'none',
+            access: 'none',
+            tx: anchor.tx,
+            tz: anchor.tz,
+            x: anchorW.x,
+            z: anchorW.z,
+            yaw: siteYaw,
+            footprint: [fpW, fpH],
+            placeId: null,
+            spurLinkId: null,
+            utilityLinkIds: [],
+            propIds,
+            rule: kit.rule,
+            anchorId: anchor.anchorId,
+          },
+          terrain: [],
+          addedPropsStart,
+          addedPlaceStart: map.worldGraph.places.length,
+          addedLinkStart: map.worldGraph.links.length,
+          addedEmitterStart,
+          addedCatenaryStart: map.catenaryLinks?.length ?? 0,
+          addedOccupied,
+          addedBlockedTiles: [],
+          hadBlockingProp: false,
+        };
+        acceptedRecords.push(siteRecord);
+        acceptedSites.push(siteRecord.site);
+      }
+      continue;
+    }
+
     if (kit.anchorBind === 'edgePortal' && Array.isArray(map.edgePortals) && map.edgePortals.length > 0) {
       const portals = map.edgePortals;
-      for (let ei = 0; ei < portals.length && acceptedSites.length < maxSitesTotal; ei++) {
+      for (let ei = 0; ei < portals.length && scenicSitesCount < maxSitesTotal; ei++) {
         const ep = portals[ei];
         const centerIdx = clampInt(Math.round(ep.tz), 0, size - 1) * size + clampInt(Math.round(ep.tx), 0, size - 1);
         if (occupied.has(centerIdx)) continue;
@@ -1109,7 +1405,7 @@ export function composeSceneKits(
 
     if (kit.anchorBind === 'tunnel' && Array.isArray(map.tunnels) && map.tunnels.length > 0) {
       const tunnels = map.tunnels;
-      for (let ti = 0; ti < tunnels.length && acceptedSites.length < maxSitesTotal; ti++) {
+      for (let ti = 0; ti < tunnels.length && scenicSitesCount < maxSitesTotal; ti++) {
         const tun = tunnels[ti];
         const centerIdx = clampInt(Math.round(tun.cz), 0, size - 1) * size + clampInt(Math.round(tun.cx), 0, size - 1);
         const zone = getZoneAt(zones, tun.cx, tun.cz) ?? 'border';
@@ -1292,6 +1588,7 @@ export function composeSceneKits(
         };
         acceptedRecords.push(siteRecord);
         acceptedSites.push(siteRecord.site);
+        scenicSitesCount++;
         if (!occupied.has(centerIdx)) occupied.add(centerIdx);
       }
       continue;
@@ -1352,7 +1649,7 @@ export function composeSceneKits(
         };
       };
 
-      for (let li = 0; li < linkCandidates.length && acceptedSites.length < maxSitesTotal; li++) {
+      for (let li = 0; li < linkCandidates.length && scenicSitesCount < maxSitesTotal; li++) {
         const link = linkCandidates[li];
         const { tx: mx, tz: mz, fx: mfx, fz: mfz, yaw: myaw } = computeMidpointNoTrig(link.path);
         if (mx < 8 || mx >= size - 9 || mz < 8 || mz >= size - 9) continue;
@@ -1532,6 +1829,7 @@ export function composeSceneKits(
         };
         acceptedRecords.push(siteRecord);
         acceptedSites.push(siteRecord.site);
+        scenicSitesCount++;
         break;
       }
       continue;
@@ -1550,7 +1848,7 @@ export function composeSceneKits(
       const placedCloverleafs: Array<{ tx: number; tz: number }> = [];
       for (
         let ji = 0;
-        ji < junctions.length && placedCloverleafs.length < targetCount && acceptedSites.length < maxSitesTotal;
+        ji < junctions.length && placedCloverleafs.length < targetCount && scenicSitesCount < maxSitesTotal;
         ji++
       ) {
         const j = junctions[ji];
@@ -1713,6 +2011,7 @@ export function composeSceneKits(
         };
         acceptedRecords.push(siteRecord);
         acceptedSites.push(siteRecord.site);
+        scenicSitesCount++;
         placedCloverleafs.push({ tx: placedCand.tx, tz: placedCand.tz });
       }
       continue;
@@ -1813,7 +2112,7 @@ export function composeSceneKits(
     const sectorCounts = new Int32Array(Math.max(1, map.spawns.length));
     const placedForKit: SceneSite[] = [];
 
-    for (let slot = 0; slot < targetCount && acceptedSites.length < maxSitesTotal; slot++) {
+    for (let slot = 0; slot < targetCount && scenicSitesCount < maxSitesTotal; slot++) {
       // Fairness quota: prefer spawn sectors with fewer placements of this kit
       let minSectorCount = Infinity;
       for (let s = 0; s < sectorCounts.length; s++) {
@@ -2234,6 +2533,7 @@ export function composeSceneKits(
         // Commit accepted site
         acceptedRecords.push(recordBase);
         acceptedSites.push(recordBase.site);
+        scenicSitesCount++;
         placedForKit.push(recordBase.site);
         sectorCounts[cand.ownerSpawn]++;
         if (spurLinkId !== null && (kit.access === 'highway' || kit.access === 'arterial')) {

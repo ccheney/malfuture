@@ -2059,3 +2059,178 @@ test('MusicEngine._resolvePool prefers current map ambient, beatless, and battle
     else globalThis.Audio = prevAudio;
   }
 });
+
+test('Objective visible tells: inspector cards (+90 geo & 6s hold) and minimap stealth/choke glyphs stay hidden until explored (#51)', async () => {
+  const { MinimapController } = await import('../src/ui/minimap.js');
+  const { ExpansionRenderer } = await import('../src/engine/expansionRenderer.js');
+
+  const sim = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
+  const geo = sim.worldMechanics.techLandmarks.find((l) => l.type === 'geo_reactor');
+  assert.ok(geo, 'Expected geo_reactor on shattered_causeway');
+
+  // Unexplored fog hides waystations, chokes, stealth parks, and tech landmarks from inspector & minimap
+  sim.fog.grid.fill(0);
+  const hiddenObjs = getInspectableMapObjects(sim, 0);
+  assert.equal(
+    hiddenObjs.some(
+      (o) => o.kind === 'tech_landmark' || o.kind === 'waystation' || o.kind === 'choke' || o.kind === 'stealth_park'
+    ),
+    false,
+    'Unexplored objectives must not appear in getInspectableMapObjects'
+  );
+
+  // Explored fog exposes inspector cards cleanly
+  sim.fog.grid.fill(FOG_VISIBLE);
+  const visObjs = getInspectableMapObjects(sim, 0);
+  assert.ok(
+    visObjs.some((o) => o.kind === 'tech_landmark'),
+    'Explored tech_landmark must be inspectable'
+  );
+  assert.ok(
+    visObjs.some((o) => o.kind === 'waystation'),
+    'Explored waystation must be inspectable'
+  );
+  assert.ok(
+    visObjs.some((o) => o.kind === 'choke'),
+    'Explored choke must be inspectable'
+  );
+
+  const geoDesc = describeMapObject(sim, { kind: 'tech_landmark', id: geo.id }, 0);
+  assert.ok(geoDesc && geoDesc.benefit.includes('+90'), 'geo_reactor inspector card must report +90 power bonus');
+  assert.ok(geoDesc.howToUse.includes('6s'), 'tech_landmark inspector card must document 6s hold');
+
+  const wsObj = visObjs.find((o) => o.kind === 'waystation');
+  const wsDesc = describeMapObject(sim, { kind: 'waystation', id: wsObj.id }, 0);
+  assert.ok(wsDesc && wsDesc.title.includes('WAYSTATION'), 'waystation inspector card must render');
+
+  const chObj = visObjs.find((o) => o.kind === 'choke');
+  const chDesc = describeMapObject(sim, { kind: 'choke', id: chObj.id }, 0);
+  assert.ok(chDesc && chDesc.title.includes('CHOKE'), 'choke inspector card must render');
+
+  // Verify minimap _drawExpansionFeatures hides stealthParks and chokes under unexplored fog
+  let drawOps = 0;
+  const mockCtx = {
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    arc() {},
+    moveTo() {},
+    lineTo() {},
+    translate() {},
+    rotate() {},
+    setLineDash() {},
+    stroke() {},
+    fill() {
+      drawOps++;
+    },
+    fillRect() {
+      drawOps++;
+    },
+    strokeRect() {},
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+  };
+  const miniSelf = {
+    _isTileExplored: MinimapController.prototype._isTileExplored,
+    _isTileVisible: MinimapController.prototype._isTileVisible,
+    _entityWorldPos: MinimapController.prototype._entityWorldPos,
+    _teamColorHex: () => '#48e6ff',
+  };
+  const miniSim = {
+    ...sim,
+    worldMechanics: {
+      ...sim.worldMechanics,
+      salvageNodes: [],
+      techLandmarks: [],
+      garrisons: [],
+      maglev: { waystations: [] },
+      collapsibleChokes: [{ id: 1, x: 180, z: 180, state: 'intact' }],
+    },
+    hazards: { stealthParks: [{ id: 1, x: 120, z: 120 }] },
+    caches: { caches: [], vaults: [] },
+    map: { ...sim.map, salvageNodes: [], vignettes: [] },
+  };
+  MinimapController.prototype._drawExpansionFeatures.call(
+    miniSelf,
+    mockCtx,
+    miniSim,
+    new Uint8Array(192 * 192),
+    0,
+    228,
+    228,
+    1
+  );
+  assert.equal(drawOps, 0, 'Minimap stealthParks & collapsibleChokes must stay hidden until explored');
+
+  drawOps = 0;
+  MinimapController.prototype._drawExpansionFeatures.call(
+    miniSelf,
+    mockCtx,
+    miniSim,
+    new Uint8Array(192 * 192).fill(1),
+    0,
+    228,
+    228,
+    1
+  );
+  assert.ok(drawOps >= 2, 'Explored stealthParks & collapsibleChokes must render minimap glyphs');
+
+  // Verify ExpansionRenderer 5c capture rings & owner-tinted sign tells respect Fog of War
+  const ringCalls = [];
+  const signCalls = [];
+  const erSelf = {
+    _lastTime: 0,
+    _stepParticles() {},
+    _computeCullBounds: () => ({ minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 }),
+    _isExplored: ExpansionRenderer.prototype._isExplored,
+    _isVisible: () => true,
+    _sampleHeight: () => 0,
+    _getTeamColors: (_sim, teamId) => ({
+      primary: teamId === 0 ? [0.1, 0.9, 1.0] : [1.0, 0.3, 0.2],
+      secondary: [1, 1, 1],
+    }),
+    _pushRing: (x, y, z, radius, col) => ringCalls.push({ x, y, z, radius, col }),
+    _pushBillboard: (x, y, z, _w, _h, _cam, col) => signCalls.push({ x, y, z, col }),
+    _pushGroundGlyph() {},
+    _pushGroundLine() {},
+    _pushBeamRibbon() {},
+    _pushVerticalColumn() {},
+    _pushFxQuad() {},
+    _particles: [],
+    _fxVertCount: 0,
+  };
+  const erSim = {
+    time: 1.0,
+    fog: sim.fog,
+    worldMechanics: { techLandmarks: [{ ...geo, owner: 0, captureTeam: -1, captureProgress: 0 }] },
+    map: {
+      sceneSites: [
+        {
+          id: 'rule_geo_1',
+          x: geo.x,
+          z: geo.z,
+          yaw: 0,
+          rule: { host: 'techLandmark', type: 'geo_reactor' },
+          anchorId: geo.id,
+        },
+      ],
+    },
+  };
+  sim.fog.grid.fill(0);
+  ExpansionRenderer.prototype._buildFxGeometry.call(erSelf, erSim, { time: 1.0, camera: null });
+  assert.equal(ringCalls.length, 0, 'Unexplored rule objectives must not emit capture rings');
+  assert.equal(signCalls.length, 0, 'Unexplored rule objectives must not emit framing sign tells');
+
+  sim.fog.grid.fill(FOG_VISIBLE);
+  ExpansionRenderer.prototype._buildFxGeometry.call(erSelf, erSim, { time: 1.0, camera: null });
+  assert.ok(
+    ringCalls.some((r) => Math.abs(r.radius - 5.0) < 0.01 && r.col[0] < 0.2 && r.col[1] > 0.8),
+    'Explored owned rule objective must emit 5.0u owner-tinted capture ring'
+  );
+  assert.ok(
+    signCalls.some((s) => s.col[0] < 0.2 && s.col[1] > 0.8),
+    'Explored owned rule objective must emit owner-tinted framing tell'
+  );
+});

@@ -11,6 +11,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
+import { TECH_LANDMARKS } from './expansionConfig.js';
 import type { SimulationLike, TeamState, UnitState } from './types.js';
 
 export const SKYDROP_COOLDOWN = 90.0;
@@ -1130,7 +1131,7 @@ export class WorldMechanics {
       overwatch_spire: 'OVERWATCH SPIRE ONLINE (24-TILE RADAR)',
       nano_gantry: 'NANO-GANTRY ONLINE (+2.5 HP/s REPAIR)',
       skydrop_pad: 'SKYDROP PAD ONLINE (FREE PODS)',
-      geo_reactor: 'GEO-REACTOR ONLINE (+180 POWER)',
+      geo_reactor: `GEO-REACTOR ONLINE (+${TECH_LANDMARKS.geo_reactor.powerBonus} POWER)`,
     };
     this._emitPopup(labelMap[target.type] || 'TECH LANDMARK CAPTURED!', target.x, target.z, team, '#3ef7ff');
     this._emitAudio('tech_captured', { x: target.x, z: target.z, team, landmarkType: target.type });
@@ -1168,7 +1169,7 @@ export class WorldMechanics {
     for (let i = 0; i < this.techLandmarks.length; i++) {
       const lm = this.techLandmarks[i];
       if (lm.owner === team && lm.type === 'geo_reactor') {
-        bonus += 180;
+        bonus += TECH_LANDMARKS.geo_reactor.powerBonus;
       }
     }
     return bonus;
@@ -1693,7 +1694,9 @@ export class WorldMechanics {
         }
       }
       if (!capturedBySapper) {
-        const res = this._updateCapturePoint(lm, 4.8, 3.5, dt);
+        const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
+        const captureHoldSec = lmCfg?.captureTime ?? 6.0;
+        const res = this._updateCapturePoint(lm, 4.8, captureHoldSec, dt);
         if (res.captured && res.newOwner !== undefined) {
           this._onLandmarkCaptured(lm, res.newOwner, res.prevOwner ?? -1);
         }

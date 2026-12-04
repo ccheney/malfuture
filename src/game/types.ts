@@ -56,7 +56,7 @@ export type KitRule =
   | { host: 'garrison'; type: string }
   | { host: 'relay' }
   | { host: 'choke'; type: string }
-  | { host: 'cache' | 'relic' | 'stealthPark' | 'waystation' }
+  | { host: 'cache' | 'vault' | 'relic' | 'stealthPark' | 'waystation' | 'bridge' }
   | { host: 'hazardSource'; hazard: string };
 
 export interface SceneSite {
@@ -79,6 +79,7 @@ export interface SceneSite {
   utilityLinkIds: number[];
   propIds: number[];
   rule?: KitRule;
+  anchorId?: string | number;
 }
 
 export interface Place {
@@ -788,6 +789,8 @@ export interface SimulationLike {
     techLandmarks?: Array<Record<string, any>>;
     garrisons?: Array<Record<string, any>>;
     bridges?: Array<Record<string, any>>;
+    collapsibleChokes?: Array<Record<string, any>>;
+    maglev?: { waystations?: Array<Record<string, any>>; [key: string]: unknown };
     [key: string]: unknown;
   } | null;
   _unitGridBuiltTick?: number;
@@ -844,6 +847,8 @@ export type MapObjectKind =
   | 'cache'
   | 'garrison'
   | 'bridge'
+  | 'choke'
+  | 'waystation'
   | 'tunnel'
   | 'edge_portal'
   | 'vignette'

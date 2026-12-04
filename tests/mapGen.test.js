@@ -1419,6 +1419,62 @@ test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loos
   }
 });
 
+test('Phase 2a Objective Kits: every objective hosts one passable framing rule outside a 5u capture radius (#51)', async () => {
+  const { RULE_OBJECTIVE_KITS, DEFAULT_SCENE_KITS } = await import('../src/game/map/sceneKits/index.js');
+  assert.equal(RULE_OBJECTIVE_KITS.length, 15, 'Expected 15 objective framing rule kits');
+  assert.ok(DEFAULT_SCENE_KITS.length >= 45, `Expected >=45 total kits with rules, got ${DEFAULT_SCENE_KITS.length}`);
+
+  for (const mapId of ['shattered_causeway', 'resonator_spire', 'rustbasin']) {
+    const map = generateMap(mapId);
+    const propById = new Map(map.props.map((p) => [p.id, p]));
+    const ruleSites = map.sceneSites.filter((s) => Boolean(s.rule));
+    assert.ok(ruleSites.length >= 8, `${mapId}: expected >=8 objective rule sites, got ${ruleSites.length}`);
+
+    // One anchor, one rule: verify unique host:anchorId keys
+    const anchorKeys = new Set();
+    for (const site of ruleSites) {
+      const key = `${site.rule.host}:${site.anchorId}`;
+      assert.equal(anchorKeys.has(key), false, `${mapId}: duplicate rule site for ${key}`);
+      anchorKeys.add(key);
+      assert.equal(site.blocking, 'none', `${mapId}: rule site ${site.id} must be blocking='none'`);
+
+      for (const pid of site.propIds) {
+        const prop = propById.get(pid);
+        assert.ok(prop, `${mapId}: rule site ${site.id} prop ${pid} must exist in map.props`);
+        assert.ok(
+          WAVE6_PASSABLE_PROP_TYPES.has(prop.type),
+          `${mapId}: rule site ${site.id} prop ${prop.type} must be passable`
+        );
+        const dist = Math.hypot(prop.x - site.x, prop.z - site.z);
+        assert.ok(
+          dist >= 5.0 - 1e-4,
+          `${mapId}: rule site ${site.id} prop ${prop.type} violates 5u capture radius (dist=${dist.toFixed(2)})`
+        );
+      }
+    }
+
+    // Verify all placed objectives on the map are hosted by a rule site
+    for (const lm of map.techLandmarks || []) {
+      assert.ok(anchorKeys.has(`techLandmark:${lm.id}`), `${mapId}: missing rule site for techLandmark ${lm.id}`);
+    }
+    for (const g of map.garrisons || []) {
+      assert.ok(anchorKeys.has(`garrison:${g.id}`), `${mapId}: missing rule site for garrison ${g.id}`);
+    }
+    for (const ch of map.collapsibleChokes || []) {
+      assert.ok(anchorKeys.has(`choke:${ch.id}`), `${mapId}: missing rule site for choke ${ch.id}`);
+    }
+    for (const ws of map.waystations || []) {
+      assert.ok(anchorKeys.has(`waystation:${ws.id}`), `${mapId}: missing rule site for waystation ${ws.id}`);
+    }
+    for (const br of map.bridges || []) {
+      assert.ok(anchorKeys.has(`bridge:${br.id}`), `${mapId}: missing rule site for bridge ${br.id}`);
+    }
+    for (let ri = 0; ri < (map.salvageNodes || []).length; ri++) {
+      assert.ok(anchorKeys.has(`relay:${ri + 1}`), `${mapId}: missing rule site for salvage relay ${ri + 1}`);
+    }
+  }
+});
+
 // 98. Maglev Freight Route avoids intersecting Bridge Spans & Pylons
 test('Maglev filleted route avoids intersecting bridge spans across generated maps', async () => {
   const { buildFilletedMaglevPath, distanceToBridgeObb, getBridgeObbList } =
