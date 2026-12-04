@@ -274,6 +274,10 @@ export interface MapChokeAnchor extends MapFeatureAnchor {
 export interface MapHazardAnchor extends MapFeatureAnchor {
   radius: number;
   hp?: number;
+  pumpTx?: number;
+  pumpTz?: number;
+  pumpX?: number;
+  pumpZ?: number;
 }
 
 export type ExplicitCoordEntry = [number, number, ...Array<number | string>];

@@ -1160,6 +1160,27 @@ export function composeSceneKits(
       }
       return out;
     }
+    if (rule.host === 'hazardSource') {
+      if (rule.hazard === 'cryo_leak') {
+        const list = map.cryoLeaks || [];
+        for (let i = 0; i < list.length; i++) {
+          const item = list[i];
+          const id = item.id ?? `cryo_leak_${i}`;
+          const ptx = item.pumpTx ?? item.tx;
+          const ptz = item.pumpTz ?? item.tz;
+          out.push({
+            key: `hazardSource:${id}`,
+            anchorId: id,
+            tx: ptx,
+            tz: ptz,
+            yaw: 0,
+            excludeTx: item.tx,
+            excludeTz: item.tz,
+          });
+        }
+      }
+      return out;
+    }
     return out;
   };
 

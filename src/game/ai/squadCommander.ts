@@ -2155,6 +2155,7 @@ export class AISquadCommander {
         if (HEAVY_CRYO_VEHICLES.has(u.type) && Array.isArray(this.sim.hazards?.cryoLeaks)) {
           const inCryo = this.sim.hazards.cryoLeaks.some(
             (c) =>
+              !c.sealed &&
               c.x !== undefined &&
               c.z !== undefined &&
               (c.steamTimer || 0) <= 0 &&

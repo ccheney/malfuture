@@ -533,7 +533,7 @@ export function extractSignageStateFromSim(
   const cryoLeaks = Array.isArray(sim?.hazards?.cryoLeaks) ? sim.hazards.cryoLeaks : [];
   let cryoBreachCount = 0;
   for (let i = 0; i < cryoLeaks.length; i++) {
-    if (cryoLeaks[i] && !cryoLeaks[i].suppressed) cryoBreachCount++;
+    if (cryoLeaks[i] && !cryoLeaks[i].suppressed && !cryoLeaks[i].sealed) cryoBreachCount++;
   }
 
   return {

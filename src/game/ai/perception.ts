@@ -185,6 +185,7 @@ export interface AIHazardRecord {
   suppressed?: boolean;
   tappedByTeam?: number;
   steamTimer?: number;
+  sealed?: boolean;
   hp?: number;
   maxHp?: number;
   destroyed?: boolean;

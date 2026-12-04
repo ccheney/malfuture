@@ -1110,10 +1110,48 @@ export function attachExpansionFeatures(
       avoidMarsh: true,
     });
     if (pt) {
+      let pumpPt: WorldTilePoint = pt;
+      const baseH = heights[pt.tz * MAP_SIZE + pt.tx];
+      const pumpOffsets: ReadonlyArray<readonly [number, number]> = [
+        [3, 0],
+        [-3, 0],
+        [0, 3],
+        [0, -3],
+        [3, 2],
+        [-3, 2],
+        [3, -2],
+        [-3, -2],
+        [4, 0],
+        [-4, 0],
+        [0, 4],
+        [0, -4],
+      ];
+      for (let oi = 0; oi < pumpOffsets.length; oi++) {
+        const ptx = pt.tx + pumpOffsets[oi][0];
+        const ptz = pt.tz + pumpOffsets[oi][1];
+        if (
+          canUseTile(ptx, ptz, {
+            minSpawnDist: 16,
+            minPeerDist: 3.5,
+            avoidAsphalt: true,
+            avoidMarsh: true,
+          }) &&
+          Math.abs(heights[ptz * MAP_SIZE + ptx] - baseH) <= 0.85
+        ) {
+          const pw = map.tileToWorld(ptx, ptz);
+          pumpPt = { tx: ptx, tz: ptz, x: pw.x, z: pw.z };
+          placedPoints.push({ tx: ptx, tz: ptz, r: 2.5 });
+          break;
+        }
+      }
       cryoLeaks.push({
         id: `cryo_leak_${cryoLeaks.length}`,
         ...pt,
         radius: WAVE2_HAZARD_CONFIG.cryoLeak.defaultRadius,
+        pumpTx: pumpPt.tx,
+        pumpTz: pumpPt.tz,
+        pumpX: pumpPt.x,
+        pumpZ: pumpPt.z,
       });
       avoidList.push({ tx: pt.tx, tz: pt.tz, r: 6.0 });
     }

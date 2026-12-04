@@ -685,6 +685,16 @@ export interface SimulationLike {
   playerTeam?: number;
   winner?: number | null;
   gameOver?: boolean;
+  mutators?: {
+    relics?: boolean;
+    relicVictory?: boolean;
+    caches?: string | boolean;
+    disasters?: string | boolean;
+    bridges?: boolean;
+    sacredVictory?: boolean;
+    sceneRules?: boolean;
+    [k: string]: unknown;
+  };
   teams?: TeamState[];
   units?: UnitState[];
   buildings?: BuildingState[];

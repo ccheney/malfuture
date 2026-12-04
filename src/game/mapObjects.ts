@@ -1052,22 +1052,32 @@ export function describeMapObject(
     const idx = Number(id) - 1;
     const cl = leaks.find((item) => item && item.id === id) || leaks[idx] || null;
     if (!cl) return null;
-    const steam = (cl.steamTimer || 0) > 0;
+    const sealed = Boolean(cl.sealed);
+    const steam = !sealed && (cl.steamTimer || 0) > 0;
     return {
       kind,
       id: cl.id ?? id,
-      title: steam ? 'BOILING CRYO STEAM CLOUD' : 'CRYO-COOLANT SPILL',
-      subtitle: steam ? `BLINDING STEAM · ${Math.ceil(cl.steamTimer)}s` : 'SUB-ZERO TERRAIN HAZARD',
-      ringBadge: steam ? 'STEAM SCREEN · CONCEALMENT' : 'CYAN SPILL · -40% HEAVY SPD',
+      title: sealed ? 'SEALED CRYO-COOLANT LEAK' : steam ? 'BOILING CRYO STEAM CLOUD' : 'CRYO-COOLANT SPILL',
+      subtitle: sealed
+        ? 'LEAK CONTAINED · HAZARD NEUTRALIZED'
+        : steam
+          ? `BLINDING STEAM · ${Math.ceil(cl.steamTimer)}s`
+          : 'SUB-ZERO TERRAIN HAZARD',
+      ringBadge: sealed
+        ? 'SEALED BY ENGINEER · SAFE PASSAGE'
+        : steam
+          ? 'STEAM SCREEN · CONCEALMENT'
+          : 'CYAN SPILL · -40% HEAVY SPD',
       accentColor: '#54d9ff',
       emblemKey: 'cryo_leak',
       barLabel: steam ? 'STEAM' : null,
       barRatio: steam ? clamp(cl.steamTimer / 10, 0, 1) : null,
       barText: steam ? `${Math.ceil(cl.steamTimer)}s` : '',
       barClass: 'cargo-fill voltaic',
-      badges: ['-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM'],
-      howToUse:
-        'Lure enemy Tanks/Siege Striders into the spill, or shoot it with Thermite Crawlers to flash-boil a blinding steam screen.',
+      badges: sealed ? ['PUMP SEALED', 'HAZARD CLEARED'] : ['-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM'],
+      howToUse: sealed
+        ? 'An Engineer has sealed the adjacent pump house, clearing the cryo hazard.'
+        : 'Send an Engineer to the adjacent pump house to seal the leak, lure enemy Tanks into the spill, or shoot it with Thermite Crawlers to flash-boil steam.',
       benefit: 'Slows heavy tracked armor by 40%, and thermal hits create a 10s vision-blocking steam cloud.',
       x: cl.x,
       y: groundY(sim, cl.x, cl.z, cl.y),

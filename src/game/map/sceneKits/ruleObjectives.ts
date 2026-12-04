@@ -367,4 +367,19 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     emitterKind: 'hologram',
     emitterColor: '#ffd166',
   }),
+  makeObjectiveRuleKit({
+    id: 'rule_cryo_pump_station',
+    name: 'Cryo Relief Pump House',
+    rule: { host: 'hazardSource', hazard: 'cryo_leak' },
+    tier: 'minor',
+    nucleusProp: 'hologramProjectorPad',
+    satellites: [
+      { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
+    ],
+    lightColor: '#54d9ff',
+    emitterKind: 'steam',
+    emitterColor: '#54d9ff',
+    sound: 'amb_cryo_pump',
+  }),
 ];

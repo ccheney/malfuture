@@ -47,13 +47,18 @@ export const TRANSFORMER_ARC_DAMAGE = 35;
 export const HEAVY_CRYO_VEHICLES = new Set(['tank', 'siege', 'railgun', 'mcv', 'harvester', 'leviathan']);
 
 export interface HazardPosInput {
-  id?: number;
+  id?: number | string;
   wx?: number;
   wz?: number;
   x?: number;
   z?: number;
   tx?: number;
   tz?: number;
+  pumpTx?: number;
+  pumpTz?: number;
+  pumpX?: number;
+  pumpZ?: number;
+  sealed?: boolean;
   radius?: number;
   eruptionInterval?: number;
   eruptionTimer?: number;
@@ -67,7 +72,7 @@ export interface HazardPosInput {
 }
 
 export interface StealthPark {
-  id: number;
+  id: number | string;
   x: number;
   y: number;
   z: number;
@@ -76,7 +81,7 @@ export interface StealthPark {
 }
 
 export interface GeoVent {
-  id: number;
+  id: number | string;
   x: number;
   y: number;
   z: number;
@@ -90,17 +95,20 @@ export interface GeoVent {
 }
 
 export interface CryoLeak {
-  id: number;
+  id: number | string;
   x: number;
   y: number;
   z: number;
   radius: number;
   steamRadius: number;
   steamTimer: number;
+  sealed: boolean;
+  pumpX: number;
+  pumpZ: number;
 }
 
 export interface StreetTransformer {
-  id: number;
+  id: number | string;
   x: number;
   y: number;
   z: number;
@@ -426,6 +434,18 @@ export class HazardSystem {
         const rawPos = resolvePos(sim, pt);
         if (!rawPos) continue;
         const pos = snapCryoToOpenGround(sim, rawPos.x, rawPos.z);
+        const pumpX =
+          typeof pt.pumpX === 'number' && Number.isFinite(pt.pumpX)
+            ? pt.pumpX
+            : typeof pt.pumpTx === 'number' && Number.isFinite(pt.pumpTx)
+              ? (pt.pumpTx + 0.5) * TILE_SIZE
+              : pos.x;
+        const pumpZ =
+          typeof pt.pumpZ === 'number' && Number.isFinite(pt.pumpZ)
+            ? pt.pumpZ
+            : typeof pt.pumpTz === 'number' && Number.isFinite(pt.pumpTz)
+              ? (pt.pumpTz + 0.5) * TILE_SIZE
+              : pos.z;
         this.cryoLeaks.push({
           id: pt.id ?? this._nextCryoId++,
           x: pos.x,
@@ -436,6 +456,9 @@ export class HazardSystem {
             typeof pt.steamRadius === 'number' && Number.isFinite(pt.steamRadius) ? pt.steamRadius : CRYO_STEAM_RADIUS,
           steamTimer:
             typeof pt.steamTimer === 'number' && Number.isFinite(pt.steamTimer) ? Math.max(0, pt.steamTimer) : 0,
+          sealed: Boolean(pt.sealed),
+          pumpX,
+          pumpZ,
         });
       }
     } else {
@@ -454,6 +477,9 @@ export class HazardSystem {
           radius: CRYO_LEAK_DEFAULT_RADIUS,
           steamRadius: CRYO_STEAM_RADIUS,
           steamTimer: 0,
+          sealed: false,
+          pumpX: pos.x,
+          pumpZ: pos.z,
         });
       }
     }
@@ -524,7 +550,7 @@ export class HazardSystem {
   _isInSteamCloudPos(x: number, z: number): boolean {
     for (let i = 0; i < this.cryoLeaks.length; i++) {
       const c = this.cryoLeaks[i];
-      if (c.steamTimer > 0 && Math.hypot(x - c.x, z - c.z) <= (c.steamRadius || c.radius)) {
+      if (!c.sealed && c.steamTimer > 0 && Math.hypot(x - c.x, z - c.z) <= (c.steamRadius || c.radius)) {
         return true;
       }
     }
@@ -692,7 +718,7 @@ export class HazardSystem {
     if (unit.movementClass !== 'hover' && !unit.hover) {
       for (let i = 0; i < this.cryoLeaks.length; i++) {
         const c = this.cryoLeaks[i];
-        if (c.steamTimer <= 0 && Math.hypot(unit.x - c.x, unit.z - c.z) <= c.radius) {
+        if (!c.sealed && c.steamTimer <= 0 && Math.hypot(unit.x - c.x, unit.z - c.z) <= c.radius) {
           mult *= HEAVY_CRYO_VEHICLES.has(unit.type) ? CRYO_HEAVY_SPEED_MULT : CRYO_LIGHT_SPEED_MULT;
           break;
         }
@@ -702,6 +728,38 @@ export class HazardSystem {
     return mult;
   }
 
+  sealCryoLeak(engineer: UnitState | null | undefined, leakId: number | string | null = null): CryoLeak | null {
+    if (this.sim?.mutators?.sceneRules === false) return null;
+    if (!engineer || engineer.hp <= 0 || !(engineer.isEngineer || engineer.type === 'engineer')) return null;
+
+    let target: CryoLeak | null = null;
+    if (leakId !== null && leakId !== undefined) {
+      target =
+        this.cryoLeaks.find((c) => !c.sealed && (c.id === leakId || String(c.id) === String(leakId))) || null;
+      if (!target) return null;
+      const d = Math.hypot(engineer.x - target.pumpX, engineer.z - target.pumpZ);
+      if (d > 4.2) return null;
+    } else {
+      let bestDist = 4.2;
+      for (let i = 0; i < this.cryoLeaks.length; i++) {
+        const c = this.cryoLeaks[i];
+        if (c.sealed) continue;
+        const d = Math.hypot(engineer.x - c.pumpX, engineer.z - c.pumpZ);
+        if (d <= bestDist) {
+          bestDist = d;
+          target = c;
+        }
+      }
+    }
+    if (!target) return null;
+
+    target.sealed = true;
+    target.steamTimer = 0;
+    this._emitPopup('CRYO LEAK SEALED!', target.pumpX, target.pumpZ, engineer.team, '#54d9ff');
+    this._emitAudio('cryo_sealed', { x: target.pumpX, z: target.pumpZ, leakId: target.id, team: engineer.team });
+    return target;
+  }
+
   triggerFlashBoil(wx: number, wz: number, r = 5.0): number {
     if (!Number.isFinite(wx) || !Number.isFinite(wz)) return 0;
     const hitRadius = Math.max(0, Number.isFinite(r) ? r : 5.0);
@@ -709,6 +767,7 @@ export class HazardSystem {
 
     for (let i = 0; i < this.cryoLeaks.length; i++) {
       const c = this.cryoLeaks[i];
+      if (c.sealed) continue;
       if (Math.hypot(c.x - wx, c.z - wz) <= c.radius + hitRadius) {
         c.steamTimer = CRYO_STEAM_DURATION;
         boiledCount++;
@@ -960,7 +1019,7 @@ export class HazardSystem {
       if (hasCryo && u.movementClass !== 'hover' && !u.hover) {
         for (let ci = 0; ci < this.cryoLeaks.length; ci++) {
           const c = this.cryoLeaks[ci];
-          if (c.steamTimer <= 0) {
+          if (!c.sealed && c.steamTimer <= 0) {
             const dx = u.x - c.x;
             const dz = u.z - c.z;
             if (dx * dx + dz * dz <= c.radius * c.radius) {
@@ -997,11 +1056,26 @@ export class HazardSystem {
       }
     }
 
-    // 3. Cryo-Coolant Leaks (decay steam + auto flash-boil on flame projectiles)
+    // 3. Cryo-Coolant Leaks (decay steam, engineer pump-house contact seal, + flash-boil on flame projectiles)
+    const sceneRulesOn = sim?.mutators?.sceneRules !== false;
     for (let i = 0; i < this.cryoLeaks.length; i++) {
       const c = this.cryoLeaks[i];
+      if (c.sealed) {
+        c.steamTimer = 0;
+        continue;
+      }
       if (c.steamTimer > 0) {
         c.steamTimer = Math.max(0, c.steamTimer - dt);
+      }
+      if (sceneRulesOn) {
+        for (let ui = 0; ui < units.length; ui++) {
+          const u = units[ui];
+          if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
+          if (Math.hypot(u.x - c.pumpX, u.z - c.pumpZ) <= 4.2) {
+            this.sealCryoLeak(u, c.id);
+            break;
+          }
+        }
       }
     }
 
@@ -1046,6 +1120,9 @@ export class HazardSystem {
         z: c.z,
         radius: c.radius,
         steamTimer: Math.round(c.steamTimer * 10) / 10,
+        sealed: c.sealed,
+        pumpX: c.pumpX,
+        pumpZ: c.pumpZ,
       })),
       streetTransformers: this.streetTransformers.map((t) => ({
         id: t.id,
@@ -1101,7 +1178,12 @@ export class HazardSystem {
       this.geoVents = data.geoVents.map((v) => ({ ...v }));
     }
     if (Array.isArray(data.cryoLeaks)) {
-      this.cryoLeaks = data.cryoLeaks.map((c) => ({ ...c }));
+      this.cryoLeaks = data.cryoLeaks.map((c) => ({
+        ...c,
+        sealed: Boolean(c.sealed),
+        pumpX: typeof c.pumpX === 'number' && Number.isFinite(c.pumpX) ? c.pumpX : c.x,
+        pumpZ: typeof c.pumpZ === 'number' && Number.isFinite(c.pumpZ) ? c.pumpZ : c.z,
+      }));
     }
     if (Array.isArray(data.streetTransformers)) {
       this.streetTransformers = data.streetTransformers.map((t) => ({ ...t }));
@@ -1115,16 +1197,16 @@ export class HazardSystem {
       geoVents: this.geoVents.map(
         (v) =>
           [v.id, r1(v.eruptionTimer), v.suppressed ? 1 : 0, v.tappedByTeam, r1(v.activeBlastTimer)] as [
-            number,
+            number | string,
             number,
             number,
             number,
             number,
           ]
       ),
-      cryoLeaks: this.cryoLeaks.map((c) => [c.id, r1(c.steamTimer)] as [number, number]),
+      cryoLeaks: this.cryoLeaks.map((c) => [c.id, r1(c.steamTimer), c.sealed ? 1 : 0] as [number | string, number, number]),
       streetTransformers: this.streetTransformers.map(
-        (t) => [t.id, Math.round(t.hp), t.destroyed ? 1 : 0, r1(t.arcTimer)] as [number, number, number, number]
+        (t) => [t.id, Math.round(t.hp), t.destroyed ? 1 : 0, r1(t.arcTimer)] as [number | string, number, number, number]
       ),
     };
   }
@@ -1132,9 +1214,9 @@ export class HazardSystem {
   applyNet(
     data:
       | {
-          geoVents?: Array<[number, number, number, number, number]>;
-          cryoLeaks?: Array<[number, number]>;
-          streetTransformers?: Array<[number, number, number, number]>;
+          geoVents?: Array<[number | string, number, number, number, number]>;
+          cryoLeaks?: Array<[number | string, number, number?]>;
+          streetTransformers?: Array<[number | string, number, number, number]>;
         }
       | null
       | undefined
@@ -1158,6 +1240,9 @@ export class HazardSystem {
         const c = this.cryoLeaks.find((item) => item.id === row[0]);
         if (c) {
           c.steamTimer = row[1] || 0;
+          if (row.length > 2) {
+            c.sealed = Boolean(row[2]);
+          }
         }
       }
     }
