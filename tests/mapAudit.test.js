@@ -18,6 +18,7 @@ import {
   assertPhase1Rows,
   assertPhase2aRows,
   assertPhase2bRows,
+  assertEveryMap,
   mapDataOnly,
   summarizePhase2a,
   summarizePhase2b,
@@ -188,7 +189,7 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
 // ---------------------------------------------------------------------------
 test('Phase 1 Map Audit: all 21 presets enforce the infrastructure checks and paved worldGraph connectivity (#46)', () => {
   const { presets: reports } = collectReports();
-  for (const report of reports) assertPhase1Rows(report.mapId, report);
+  assertEveryMap('presets', reports, (report) => assertPhase1Rows(report.mapId, report));
   console.info('[mapAudit] Phase 1 Presets Summary:', JSON.stringify(summarizeReports('presets-21', reports)));
 });
 
@@ -233,7 +234,7 @@ test('Map audit sweep shards: the 200 configs are covered exactly once by the sh
 // ---------------------------------------------------------------------------
 test('Phase 2a Map Audit: all 21 presets enforce the scene kit rows (#55)', () => {
   const { presets: reports, pickProblems, objectiveOverlaps } = collectReports();
-  for (const report of reports) assertPhase2aRows(report.mapId, report);
+  assertEveryMap('presets', reports, (report) => assertPhase2aRows(report.mapId, report));
   assert.deepEqual(pickProblems.slice(0, 10), [], `${pickProblems.length} objective picks returned a scene card (#51)`);
   console.info('[mapAudit] Objective picks that return another objective (not scene cards):', objectiveOverlaps.length);
   console.info('[mapAudit] Phase 2a Presets Summary:', JSON.stringify(summarizePhase2a('presets-21', reports)));
@@ -245,7 +246,7 @@ test('Phase 2a Map Audit: all 21 presets enforce the scene kit rows (#55)', () =
 // ---------------------------------------------------------------------------
 test('Phase 2b Map Audit: all 21 presets enforce the scene rule rows (#56-#64)', () => {
   const { presets: reports } = collectReports();
-  for (const report of reports) assertPhase2bRows(report.mapId, report);
+  assertEveryMap('presets', reports, (report) => assertPhase2bRows(report.mapId, report));
   console.info('[mapAudit] Phase 2b Presets Summary:', JSON.stringify(summarizePhase2b('presets-21', reports)));
 });
 
@@ -334,8 +335,12 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
   assert.ok(fs.existsSync(BASELINE_PATH), `Missing ${BASELINE_PATH}; run: ${current.regenerate}`);
   const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
 
+  const rows = [];
   for (const group of ['presets', 'proceduralSweep']) {
-    for (const [key, row] of Object.entries(current[group])) {
+    for (const [key, row] of Object.entries(current[group])) rows.push({ group, key, row });
+  }
+  assertEveryMap('baseline', rows, ({ group, key, row }) => {
+    {
       const base = baseline[group][key];
       assert.ok(base, `${group}.${key} has no baseline row; run: ${current.regenerate}`);
       for (const counter of WORK_COUNTERS) {
@@ -352,7 +357,7 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
       // longer runs through the ridge), procedural-4001 has 2 tunnels (3), and procedural-1001, 2003,
       // 2004 and 4003 have one bridge fewer.
       assert.deepEqual(row.objectCounts, base.objectCounts, `${key}: object counts differ from the baseline`);
-      if (group !== 'presets') continue;
+      if (group !== 'presets') return;
       for (const r of PRESET_FLOOR_ROWS) {
         assert.ok(row[r] >= base[r], `${key}: ${r} ${row[r]} fell below the baseline ${base[r]}`);
       }
@@ -360,7 +365,7 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
         assert.ok(row[r] <= base[r], `${key}: ${r} ${row[r]} rose above the baseline ${base[r]}`);
       }
     }
-  }
+  });
   for (const [r, min] of Object.entries(PRESET_FLOOR_ROW_TOTALS_MIN)) {
     const total = Object.values(current.presets).reduce((n, row) => n + row[r], 0);
     assert.ok(total >= min, `presets: ${r} total ${total} fell below ${min}`);

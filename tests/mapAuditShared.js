@@ -447,7 +447,7 @@ export const SWEEP_SHARDS = [
  * Run `check` on every map and collect each map's failure, then fail once with all of them, so one
  * failing map cannot hide another.
  */
-function assertEveryMap(label, entries, check) {
+export function assertEveryMap(label, entries, check) {
   const failures = [];
   for (const entry of entries) {
     try {
