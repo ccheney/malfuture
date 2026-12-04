@@ -9,6 +9,7 @@ import { PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_LIGHT_EMITTERS, WAVE6_NON_SHADOW_PROPS } from '../../assets/cityPropsWave6.js';
 import {
+  WAVE7_CRASHED_HULK_PARTS,
   WAVE7_LIGHT_EMITTERS,
   WAVE7_NON_BUILDING_PROP_TYPES,
   WAVE7_NON_SHADOW_PROPS,
@@ -1526,6 +1527,8 @@ export const NON_BUILDING_PROP_TYPES = new Set<string>([
   'cyberCrateCluster',
   'pipeBridge',
   ...WAVE7_NON_BUILDING_PROP_TYPES,
+  // The crashed ship's hulk parts are wreckage, not buildings (#66): no 1.2x scale, no building glow.
+  ...WAVE7_CRASHED_HULK_PARTS,
 ]);
 
 export const isCityBuildingProp = (type: string | null | undefined): boolean =>

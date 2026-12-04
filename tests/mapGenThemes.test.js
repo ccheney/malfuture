@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { MAP_CATALOG } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
+import { WAVE7_CRASHED_HULK_PARTS } from '../src/assets/cityPropsWave7.js';
+import { isCityBuildingProp } from '../src/engine/render/programsAndBuffers.js';
+import { EXPANSION_PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
+import { Simulation } from '../src/game/simulation.js';
 import { PRESET_MAP_THEMES } from '../src/game/map/mapThemes.js';
 import { getSceneKitById } from '../src/game/map/sceneKits/index.js';
 import { SCENIC_KITS_PER_MAP_MAX, SCENIC_KITS_PER_MAP_MIN } from '../src/game/map/sceneKits/selection.js';
@@ -50,4 +54,26 @@ test('Phase 3 (#81): every preset spawn starts with a lit skyline sign in frame 
     }
   }
   assert.deepEqual(failures, [], `presets with an empty start view:\n${failures.join('\n')}`);
+});
+
+// #66: the crashed ship's hulk parts are wreckage drawn at 1.0x with no building glow, and each blocks
+// the 3x3 tiles its hull covers instead of one tile.
+test('Phase 3 (#66, #76): crashed hulk parts are non-building props that block the tiles their hull covers', () => {
+  for (const part of WAVE7_CRASHED_HULK_PARTS) {
+    assert.equal(isCityBuildingProp(part), false, `${part}: must not draw as a building`);
+    assert.equal(EXPANSION_PROP_SPECS[part].footprint, 3, `${part}: 3x3 footprint`);
+  }
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const hulks = sim.destructibleProps.filter((p) => WAVE7_CRASHED_HULK_PARTS.includes(p.type));
+  assert.ok(hulks.length >= 1, 'rustbasin places its crashed ship');
+  const size = Math.round(Math.sqrt(sim.map.walkGrid.length));
+  for (const p of hulks) {
+    assert.ok(p.blockedTiles.length > 1 && p.blockedTiles.length <= 9, `${p.type}: blocks ${p.blockedTiles.length}`);
+    const t = sim.map.worldToTile(p.x, p.z);
+    for (const idx of p.blockedTiles) {
+      const tx = idx % size;
+      const tz = Math.floor(idx / size);
+      assert.ok(Math.abs(tx - t.tx) <= 1 && Math.abs(tz - t.tz) <= 1, `${p.type}: blocked tile inside its 3x3`);
+    }
+  }
 });
