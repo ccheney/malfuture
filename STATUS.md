@@ -245,6 +245,22 @@ Shared style block across all 8 theme tracks: `dark cyberpunk industrial sci-fi 
     - Full-frame `renderMs` & FPS: `night_overview` (`camH=102`) **`0.980 ms`** / **`60.02 FPS`** (baseline `1.027 ms` / `60.00 FPS`); `spawn_0` (`camH=48`) **`0.673 ms`** / **`60.00 FPS`** (`<< 16.7 ms/frame`).
     - Occlusion & off-screen light check (`readPixels`, zero `uEmissiveTex` on screen): unoccluded open ground `[13, 10, 4, 255]` vs building-occluded `[1, 1, 1, 255]` vs screen-space fallback `[2, 2, 2, 255]`.
 
+### Living Maps Phase 5 — HTML-in-Canvas vs Canvas2D Signage Verification (`#93`)
+- **Browser & Shipped API Check (`Google Chrome 158.0.8127.108` / `HeadlessChrome/158.0.0.0`, `http://localhost`, no origin-trial header)**:
+  - **Active Path**: **HTML-in-Canvas** (`isHtmlInCanvasSupported === true`, `useHtmlInCanvas = true`, `texElementSubImage2D` active, `0` `texSubImage2D` fallback calls, `0` console/page errors).
+  - **Shipped Surface**: Chrome 158 exposes `<canvas content="drawable">` (`HTMLCanvasElement.prototype.content`), `drawable` attribute on child elements, `canvas.requestPaint()`, `onpaint` (`PaintEvent.changedElements`), `WebGL2RenderingContext.prototype.texElementSubImage2D`, and `CanvasRenderingContext2D.prototype.drawElementImage` without an origin-trial token (`layoutSubtree` is `false` / unused).
+  - **Live Match (`blackout_megaplex`, seed `7541`, `1280×633`, `spawn_0`, `tod=0.85`)**: `83` `signageQuads`, `59.99 FPS` (`0.90 ms renderMs`) on HTML-in-Canvas vs `59.98 FPS` (`2.40 ms renderMs`) on Canvas2D fallback.
+  - **Runtime Notes for `#97`**: Individual `.sg-tile` elements currently lack `drawable=""` (only `#world-signage-atlas` carries it), so per-tile `texElementSubImage2D(..., tile.el)` threw `InvalidStateError` and fell back cleanly to full-atlas `texElementSubImage2D(..., this._atlasEl)`; CSS keyframe animations on `#world-signage-atlas` also trigger continuous `paint` events (`197` events vs `13` `requestPaint()` calls in 2.5s).
+- **Tile-by-Tile Comparison (`32 / 32` Slots, `blackout_megaplex`, seed `7541`)**:
+  - **Text Parity**: All `32 / 32` slots (`wide_market`..`wide_news`, including `hq_team_0` `COMMANDER`) render the **exact same `kicker`, `title`, and `sub` strings** on HTML-in-Canvas and Canvas2D fallback.
+  - **Visual Differences**:
+    - `00..03` (`wide_*`): HTML renders CSS `text-shadow` neon glow + radial backdrop + animated EQ bars (`14.0–16.9%` bright px); Canvas2D renders crisp unblurred text + static frame-sampled EQ bars (`10.5–12.5%`).
+    - `04..07` (`tall_*`): Vertical Kanji/ASCII (`新東京/電脳都市`, `PODS 24H/CAPSULE`, `夜食 // 24H/合成麺処`, `IRONBLOOM/VITRIX`) matches across both.
+    - `08..11` (`sq_*`): Identical text; `10` (`sq_hazard`: `-184°C BREACH` / `CRYOGENIC SLIP ZONE`) wraps to 2–3 lines on HTML (partially overlapping bottom EQ bars on `08`–`10`) whereas Canvas2D `fillText(..., maxWidth)` keeps single-line layout.
+    - `12..15` (`marq_*`): Identical text; HTML `@keyframes sg-ticker-scroll` translates text ±10–12% causing edge clipping at cycle extrema vs Canvas2D `scrollOffset`.
+    - `16..19` (`wide_highway..wide_portal`), `20..22` (`bldg_*` w/ SVG sparkline/ring/powerbar gauges), `23..28` (`hq_team_0..5`), `29..30` (`wide_fuel`, `wide_toll`): Identical words and matching gauge geometry; `31` (`wide_news`) truncates with CSS `text-overflow: ellipsis` on HTML vs horizontal `maxWidth` scaling on Canvas2D.
+  - **Comparison Captures (`/tmp/phase5_html_check/`)**: `match_html.png`, `match_canvas2d.png`, `atlas_html.png`, `atlas_c2d.png`, `city_html.png`, `city_canvas2d.png`.
+
 ---
 
 ## How to Run

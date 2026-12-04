@@ -384,3 +384,219 @@ test('#89: wet aprons in rain, <=1 border searchlight sweep per scene, and ambie
   const drones = collectIndustrialSkyDrones(sim, [{ type: 'skyDrone', x: 25, z: 85, colorStyle: 0 }], bounds);
   assert.equal(drones.length, 2, 'Expected 1 landfill/industrial scene orbit + 1 live skyDrone orbit');
 });
+
+test('#93: HtmlSignageAtlas supports HTML-in-Canvas (texElementSubImage2D + requestPaint) and Canvas2D fallback with identical tile words', async () => {
+  const { HtmlSignageAtlas, SIGNAGE_SLOTS, isHtmlInCanvasSupported } =
+    await import('../src/engine/htmlSignageAtlas.js');
+
+  const prevDoc = globalThis.document;
+  const prevOffscreen = globalThis.OffscreenCanvas;
+
+  const mock2dCtx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'measureText') return (s) => ({ width: String(s || '').length * 8 });
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+
+  const makeMockElement = (tag) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    const styleProps = {};
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      dataset: {},
+      children,
+      parentNode: null,
+      style: new Proxy(styleProps, {
+        set(t, k, v) {
+          t[k] = v;
+          return true;
+        },
+        get(t, k) {
+          if (k === 'setProperty') return (prop, val) => (t[prop] = val);
+          return t[k] ?? '';
+        },
+      }),
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      appendChild(child) {
+        child.parentNode = this;
+        children.push(child);
+        return child;
+      },
+      removeChild(child) {
+        const idx = children.indexOf(child);
+        if (idx >= 0) children.splice(idx, 1);
+        child.parentNode = null;
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const arr = listeners.get(type);
+        if (arr) {
+          const idx = arr.indexOf(fn);
+          if (idx >= 0) arr.splice(idx, 1);
+        }
+      },
+      dispatchPaint(ev = {}) {
+        for (const fn of listeners.get('paint') || []) fn(ev);
+      },
+    };
+    if (tag.toLowerCase() === 'canvas') {
+      el.width = 0;
+      el.height = 0;
+      el.getContext = () => mock2dCtx;
+    }
+    return el;
+  };
+
+  const head = makeMockElement('head');
+  const ids = new Map();
+  globalThis.document = {
+    head,
+    getElementById: (id) => ids.get(id) ?? null,
+    createElement: (tag) => {
+      const el = makeMockElement(tag);
+      const origDesc = Object.getOwnPropertyDescriptor(el, 'id');
+      Object.defineProperty(el, 'id', {
+        get: () => origDesc.value,
+        set: (v) => {
+          origDesc.value = v;
+          if (v) ids.set(v, el);
+        },
+      });
+      return el;
+    },
+    createElementNS: (_ns, tag) => makeMockElement(tag),
+  };
+
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+    }
+    getContext() {
+      return mock2dCtx;
+    }
+  };
+
+  const makeMockGl = (withElementUpload, throwOnElementUpload = false) => {
+    const texElementCalls = [];
+    const texSubImageCalls = [];
+    const gl = {
+      TEXTURE_2D: 0x0de1,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      LINEAR: 0x2601,
+      LINEAR_MIPMAP_LINEAR: 0x2703,
+      CLAMP_TO_EDGE: 0x812f,
+      RGBA8: 0x8058,
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      UNPACK_ROW_LENGTH: 0x0cf2,
+      UNPACK_SKIP_PIXELS: 0x0cf4,
+      UNPACK_SKIP_ROWS: 0x0cf3,
+      _caps: { maxTextureSize: 4096 },
+      createTexture: () => ({ id: 'tex' }),
+      deleteTexture() {},
+      bindTexture() {},
+      texParameteri() {},
+      texParameterf() {},
+      pixelStorei() {},
+      texImage2D() {},
+      generateMipmap() {},
+      getExtension: () => null,
+      texSubImage2D(...args) {
+        texSubImageCalls.push(args);
+      },
+      texElementCalls,
+      texSubImageCalls,
+    };
+    if (withElementUpload) {
+      gl.texElementSubImage2D = (...args) => {
+        texElementCalls.push(args);
+        if (throwOnElementUpload) throw new Error('Simulated runtime texElementSubImage2D failure');
+      };
+    }
+    return gl;
+  };
+
+  try {
+    // 1. HTML-in-Canvas path active when texElementSubImage2D + requestPaint exist
+    const canvas = makeMockElement('canvas');
+    let paintRequests = 0;
+    canvas.requestPaint = () => {
+      paintRequests++;
+    };
+    canvas.getContext = () => mock2dCtx;
+    const htmlGl = makeMockGl(true, false);
+    assert.equal(isHtmlInCanvasSupported(htmlGl, canvas), true);
+    assert.equal(isHtmlInCanvasSupported(makeMockGl(false), canvas), false);
+
+    const htmlAtlas = new HtmlSignageAtlas(htmlGl, canvas);
+    assert.equal(htmlAtlas.useHtmlInCanvas, true);
+    assert.equal(canvas.getAttribute('content'), 'drawable');
+
+    const sim = {
+      time: 5,
+      teams: [{ faction: 'ironbloom', credits: 1500, alloy: 200, powerProduced: 40, powerConsumed: 35 }],
+      localTeam: 0,
+      tradeMarket: { vitrixToAlloyRate: 1.5, trend: 0.25 },
+    };
+    htmlAtlas.update(sim, { night: 0.5, wetness: 0 }, 5, 100);
+    assert.equal(paintRequests, 1, 'Expected requestPaint() to trigger for dirty HTML tiles');
+    canvas.dispatchPaint();
+    assert.ok(htmlGl.texElementCalls.length >= 1, 'Expected texElementSubImage2D to upload HTML atlas');
+    assert.equal(htmlGl.texSubImageCalls.length, 0, 'HTML path should not fall back to texSubImage2D');
+
+    // Collect DOM words across all 32 slots and compare against Canvas2D fallback descriptors
+    const domRoot = canvas.children.find((c) => c.id === 'world-signage-atlas');
+    assert.ok(domRoot);
+    assert.equal(domRoot.children.length, SIGNAGE_SLOTS.length);
+
+    const c2dGl = makeMockGl(false);
+    const c2dAtlas = new HtmlSignageAtlas(c2dGl, null);
+    assert.equal(c2dAtlas.useHtmlInCanvas, false);
+    c2dAtlas.update(sim, { night: 0.5, wetness: 0 }, 5, 100);
+    assert.ok(c2dGl.texSubImageCalls.length >= 1, 'Canvas2D fallback should upload via texSubImage2D');
+    assert.deepEqual(htmlAtlas.slotSignatures, c2dAtlas.slotSignatures, 'All 32 tile signatures/words must match');
+
+    // 2. Runtime downgrade to Canvas2D fallback if texElementSubImage2D throws inside paint
+    const downgradeCanvas = makeMockElement('canvas');
+    downgradeCanvas.requestPaint = () => {};
+    const errGl = makeMockGl(true, true);
+    const errAtlas = new HtmlSignageAtlas(errGl, downgradeCanvas);
+    assert.equal(errAtlas.useHtmlInCanvas, true);
+    errAtlas.update(sim, { night: 0.5, wetness: 0 }, 5, 100);
+    downgradeCanvas.dispatchPaint();
+    assert.equal(errAtlas.useHtmlInCanvas, false, 'Must downgrade cleanly to Canvas2D if texElementSubImage2D throws');
+    assert.ok(errGl.texSubImageCalls.length >= 1, 'Downgraded atlas must immediately upload Canvas2D fallback');
+
+    htmlAtlas.dispose();
+    c2dAtlas.dispose();
+    errAtlas.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.OffscreenCanvas = prevOffscreen;
+  }
+});
