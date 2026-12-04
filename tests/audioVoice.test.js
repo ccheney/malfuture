@@ -1054,3 +1054,25 @@ test('AmbienceAudioEngine one-shot scheduler is seed-deterministic, handles 404 
     else globalThis.fetch = prevFetch;
   }
 });
+
+test('ElevenLabs ambience beds & one-shots (#91): all 10 looping beds and 5 one-shots exist as non-empty MP3s', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const bedEntries = Object.entries(SOUND_BED_URLS);
+  const oneShotEntries = Object.entries(AMBIENCE_ONESHOT_URLS);
+  assert.equal(bedEntries.length, 10, `Expected 10 ambience bed URLs, got ${bedEntries.length}`);
+  assert.equal(oneShotEntries.length, 5, `Expected 5 ambience one-shot URLs, got ${oneShotEntries.length}`);
+
+  for (const [id, url] of bedEntries) {
+    const abs = path.join(rootDir, url.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs), `Missing ElevenLabs ambience bed MP3 for ${id}: ${url}`);
+    const stat = fs.statSync(abs);
+    assert.ok(stat.size > 200_000, `Expected 22s loop bed ${url} > 200 KB, got ${stat.size} bytes`);
+  }
+
+  for (const [id, url] of oneShotEntries) {
+    const abs = path.join(rootDir, url.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs), `Missing ElevenLabs ambience one-shot MP3 for ${id}: ${url}`);
+    const stat = fs.statSync(abs);
+    assert.ok(stat.size > 40_000, `Expected one-shot ${url} > 40 KB, got ${stat.size} bytes`);
+  }
+});

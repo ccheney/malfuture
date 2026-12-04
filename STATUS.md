@@ -55,7 +55,7 @@
 | Category | Path Pattern | Verified Count | Breakdown & Provenance / Licensing Notes |
 |---|---|---:|---|
 | **Music OST** | `assets/music/*.mp3` | **67** | `44` ambient (incl. `23+` beatless) + `20` battle + `3` cataclysm; pinned by `tests/assetsAndUi.test.js`. Commercial release of Suno compositions requires an active paid plan with downloads inside the monthly allotment. |
-| **Sound Effects (SFX)** | `assets/sfx/*.mp3` | **125** | Core ElevenLabs `eleven_text_to_sound_v3` cues + variations + Wave 1 (`11`) & Wave 2 SFX (`assets/sfx/*.mp3`). Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
+| **Sound Effects (SFX)** | `assets/sfx/*.mp3` | **140** | Core ElevenLabs `eleven_text_to_sound_v3` cues + variations + Wave 1 (`11`) & Wave 2 SFX (`125` baseline) + Phase 4 (`#91`) `10` looping ambience beds (`amb_*.mp3`) & `5` environmental one-shots (`amb_oneshot_*.mp3`) generated with `eleven_text_to_sound_v2`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
 | **Faction Voice Lines** | `assets/sfx/voices/<faction>/*.mp3` | **190** | `32` tactical cues + `6` `_v2` takes × `5` factions (`ironbloom`, `glassbone`, `chitin`, `aurelia`, `rustborn`); pinned by `tests/assetsAndUi.test.js`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
 
 ---
@@ -75,6 +75,30 @@ Shared template: neutral `#7d828a` studio-grey background, 48° hero pitch (`45�
 | `W7-07` | Crossing Hardware | `docs/references/ref_w7_crossing_hardware_day.png`<br>`docs/references/ref_w7_crossing_hardware_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: viaduct pier & deck, roofed tunnel portal, causeway culvert, interchange ramp, reflector posts (day & deck-lamp / portal-spill night). |
 | `W7-08` | Natural Variety | `docs/references/ref_w7_natural_variety_day.png`<br>`docs/references/ref_w7_natural_variety_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: dead tree, stump cluster, boulder field, rock spire, reed bed, dry grass tuft, thorn scrub, marsh fungus (day & cool moonlight / bioluminescent night). |
 | `W7-09` | Ground Clutter | `docs/references/ref_w7_ground_clutter_day.png`<br>`docs/references/ref_w7_ground_clutter_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: barrel cluster, tyre stack, cone row, cable spool, pallet stack, tarped cargo (day & barrel-fire / reflector night). |
+
+---
+
+## Phase 4 Ambience SFX Provenance (`#91`, ElevenLabs `eleven_text_to_sound_v2`, 2026-12-04)
+
+Settings: `prompt_influence: 0.6`, `loop: true` at `22s` for beds, `loop: false` at `2.5s–3.5s` for one-shots (`generations_count: 1`).
+
+| ID | File | Kind | Prompt |
+|---|---|---|---|
+| `wind` | `assets/sfx/amb_wind.mp3` | 22s Loop Bed | Steady dry desert wind blowing across open flat wasteland dust and scrub grass, ambient field recording |
+| `highway` | `assets/sfx/amb_highway.mp3` | 22s Loop Bed | Distant multi-lane hover highway traffic hum and far tire rumble at night, continuous ambient texture |
+| `transformer` | `assets/sfx/amb_transformer.mp3` | 22s Loop Bed | Steady 60Hz electrical power substation transformer hum with faint high-voltage corona buzz |
+| `flare` | `assets/sfx/amb_flare.mp3` | 22s Loop Bed | Continuous low-frequency industrial gas flare stack roar and rushing burner flame |
+| `harbor` | `assets/sfx/amb_harbor.mp3` | 22s Loop Bed | Dark harbor water lapping against concrete seawall with distant idle dock crane electric motors |
+| `pipeline` | `assets/sfx/amb_pipeline.mp3` | 22s Loop Bed | Steady subterranean industrial pump station mechanical throb and pressurized pipeline liquid flow |
+| `neon_crowd` | `assets/sfx/amb_neon_crowd.mp3` | 22s Loop Bed | Electrical neon sign buzz mixed with very distant nocturnal urban street crowd murmur |
+| `crystal` | `assets/sfx/amb_crystal.mp3` | 22s Loop Bed | Ethereal crystalline mineral shimmer and delicate harmonic glassy resonance hum |
+| `rain_metal` | `assets/sfx/amb_rain_metal.mp3` | 22s Loop Bed | Steady rainfall tapping and drumming evenly on corrugated sheet metal roofs |
+| `geothermal` | `assets/sfx/amb_geothermal.mp3` | 22s Loop Bed | Deep continuous low-frequency geothermal steam vent rumble and pressurized earth hiss |
+| `chime` | `assets/sfx/amb_oneshot_chime.mp3` | 3.0s One-Shot | Two-tone cyberpunk industrial district loudspeaker PA chime, clean crisp chime |
+| `ship_horn` | `assets/sfx/amb_oneshot_ship_horn.mp3` | 3.5s One-Shot | Single deep distant cargo freighter foghorn blast across dark harbor water |
+| `arc_pop` | `assets/sfx/amb_oneshot_arc_pop.mp3` | 2.5s One-Shot | Sharp high-voltage electrical arc snap and brief transformer spark pop |
+| `gantry_creak` | `assets/sfx/amb_oneshot_gantry_creak.mp3` | 3.0s One-Shot | Heavy steel port gantry crane structural girder groaning and metal creak |
+| `far_siren` | `assets/sfx/amb_oneshot_far_siren.mp3` | 3.5s One-Shot | Very distant solitary cyberpunk city patrol siren wail fading in mist |
 
 ---
 
