@@ -82,7 +82,7 @@ function walkSteps(walk, size, from, to, allow = null) {
 }
 
 // #59: a collapsed portal closes the tunnel across its width and severs exactly the link through it.
-// Measured on orbital_graveyard (the only preset with tunnels): the portal-to-portal walk goes from
+// Measured on orbital_graveyard: the portal-to-portal walk goes from
 // 6 to 73 steps on tunnel_0 and 8 to 30 on tunnel_1. With only the centreline blocked it went to 8
 // and 10 (units walked round the blocked tiles inside the tunnel) and 3-4 more links were severed.
 test('Phase 2b (#59): a collapsed tunnel blocks its whole footprint, severs one link, and clearing restores both', () => {
