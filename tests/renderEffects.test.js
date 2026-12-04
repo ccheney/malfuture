@@ -321,3 +321,66 @@ test('#87: pre-bloom emissive sprite shedding and hero smoke columns visible two
   assert.equal(vsRes.ok, true, `signage.vert compile failed: ${vsRes.errors.join('\n')}`);
   assert.equal(fsRes.ok, true, `signage.frag compile failed: ${fsRes.errors.join('\n')}`);
 });
+
+test('#89: wet aprons in rain, <=1 border searchlight sweep per scene, and ambient life gated at PerfGovernor level >= 2', async () => {
+  const { collectWetApronQuads } = await import('../src/engine/render/fxPass.js');
+  const { SEARCHLIGHT_SWEEP_SPECS, selectSearchlightSweepProps } = await import('../src/engine/wave2Renderer.js');
+  const { isAmbientLifeEnabled, collectOpenFlatDustDevils, collectHighMastLampMoths, collectIndustrialSkyDrones } =
+    await import('../src/engine/render/fxDronesAndTraffic.js');
+
+  // 1. Wet aprons: sceneSites on concrete/asphalt pads emit wetApron and activate in rain
+  const map = generateMap('rustbasin', 1337);
+  const wetSites = (map.sceneSites || []).filter((s) => s.wetApron);
+  assert.ok(wetSites.length >= 1, 'Expected generated map sceneSites with concrete/asphalt pads to mark wetApron');
+  const rainQuads = collectWetApronQuads({ map }, null, 0.75, 0.0, true);
+  assert.ok(rainQuads.length >= 1 && rainQuads.every((q) => q.reflectMask > 0.4));
+  assert.equal(collectWetApronQuads({ map }, null, 0.0, 0.0, true).length, 0, 'Dry weather emits 0 wet aprons');
+  assert.equal(collectWetApronQuads({ map }, null, 0.8, 0.0, false).length, 0, 'Disabled SSR emits 0 wet aprons');
+
+  // 2. Searchlights: generalized to searchlightWatchtower, watchtowers, gantry/dock cranes, <=1 per scene, dead suppressed
+  assert.ok(SEARCHLIGHT_SWEEP_SPECS.harborBeaconLighthouse);
+  assert.ok(SEARCHLIGHT_SWEEP_SPECS.searchlightWatchtower);
+  assert.ok(SEARCHLIGHT_SWEEP_SPECS.gantryCrane);
+  const sweeps = selectSearchlightSweepProps([
+    { type: 'searchlightWatchtower', x: 20, z: 20, colorStyle: 0 },
+    { type: 'gantryCrane', x: 26, z: 22, colorStyle: 0 }, // same border scene (< 16u) -> capped to 1
+    { type: 'searchlightWatchtower', x: 60, z: 20, colorStyle: DEAD_COLOR_STYLE }, // dead -> suppressed
+    { type: 'gantryCrane', x: 100, z: 20, colorStyle: 0 }, // separate scene -> admitted
+    { type: 'automatedDockCrane', x: 140, z: 20, state: 'destroyed' }, // destroyed -> suppressed
+  ]);
+  assert.equal(sweeps.length, 2, 'Expected <= 1 sweep per scene cluster and dead/destroyed props suppressed');
+  assert.equal(sweeps[0].prop.type, 'searchlightWatchtower');
+  assert.equal(sweeps[1].prop.type, 'gantryCrane');
+
+  // 3. Small ambient life: PerfGovernor gating + dust devils + lamp moths + industrial skyDrones
+  assert.equal(isAmbientLifeEnabled({ level: 0 }), true);
+  assert.equal(isAmbientLifeEnabled({ level: 1 }), true);
+  assert.equal(isAmbientLifeEnabled({ level: 2 }), false);
+  assert.equal(isAmbientLifeEnabled({ level: 4 }), false);
+
+  const bounds = { minX: 0, maxX: 120, minZ: 0, maxZ: 120 };
+  const sim = {
+    map: {
+      sceneSites: [
+        { kitId: 'nomad_camp', zone: 'open_flats', state: 'intact', x: 30, z: 30 },
+        { kitId: 'landfill_flare', zone: 'scrap_wastes', state: 'intact', x: 70, z: 70 },
+        { kitId: 'refinery_flare_works', zone: 'industrial_fringe', state: 'abandoned', x: 95, z: 95 },
+      ],
+    },
+  };
+  assert.equal(collectOpenFlatDustDevils(sim, bounds, 0.0, 0.0).length, 1);
+  assert.equal(collectOpenFlatDustDevils(sim, bounds, 0.6, 0.0).length, 0, 'No dust devils in rain');
+
+  const moths = collectHighMastLampMoths(
+    [
+      { type: 'streetLamp', x: 20, z: 20, colorStyle: 0 },
+      { type: 'highwayLightPylon', x: 40, z: 20, colorStyle: DEAD_COLOR_STYLE },
+      { type: 'gantryCrane', x: 60, z: 20, state: 'destroyed' },
+    ],
+    bounds
+  );
+  assert.equal(moths.length, 1, 'Only live high-mast lamps attract moths');
+
+  const drones = collectIndustrialSkyDrones(sim, [{ type: 'skyDrone', x: 25, z: 85, colorStyle: 0 }], bounds);
+  assert.equal(drones.length, 2, 'Expected 1 landfill/industrial scene orbit + 1 live skyDrone orbit');
+});

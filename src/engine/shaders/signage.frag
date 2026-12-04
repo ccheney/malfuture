@@ -21,10 +21,22 @@ void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x < 0.008) discard;
 
-  // Mode < -0.5: Pre-bloom MRT emissive billboard sprites (-1.0..-1.4) & hero smoke-column ribbons (<= -1.5)
+  // Mode < -0.5: Pre-bloom MRT sprites (-1.x), hero smoke ribbons (-2.x), and wet apron reflect mask (<= -2.5)
   if (vFlags.x < -0.5) {
     float fogVis = fogMasks.x * mix(0.28, 1.0, fogMasks.y);
     float seed = vFlags.z;
+    if (vFlags.x <= -2.5) {
+      // Wet scene-pad / service-apron surface reflect mask written into gbuffer.rt2.a for rtGi sign smearing
+      vec2 p = vUv * 2.0 - 1.0;
+      float edge = 1.0 - smoothstep(0.76, 1.0, max(abs(p.x), abs(p.y)));
+      float puddleWave = 0.72 + 0.28 * sin(vWorldPos.x * 0.65 + seed) * cos(vWorldPos.z * 0.65 - seed * 0.7);
+      float wetAlpha = clamp(vFlags.y * edge * puddleWave * fogMasks.x, 0.0, 0.88);
+      if (wetAlpha < 0.02) discard;
+      outColor = vec4(0.0);
+      outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
+      outEmissive = vec4(0.0, 0.0, 0.0, wetAlpha);
+      return;
+    }
     if (vFlags.x > -1.5) {
       // Pre-bloom emissive billboard sprite (0=flare, 1=weld, 2=beacon, 3=brazier)
       vec2 p = vUv * 2.0 - 1.0;

@@ -1232,6 +1232,12 @@ export interface RendererContext {
     camera: CameraLike,
     time: number
   ) => void;
+  _pushAmbientLifeFx?: (
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number,
+    fxBounds: CullBounds
+  ) => void;
   _drawEntitiesGBuffer: (
     drawList: RenderableItem[],
     sim: RenderSimulationLike | null | undefined,

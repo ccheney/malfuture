@@ -1797,6 +1797,18 @@ export function composeSceneKits(
         spurLinkId,
         utilityLinkIds,
         propIds,
+        ...(kit.ground.padRadius > 0 && kit.ground.padBiome && kit.ground.padBiome !== 'none'
+          ? {
+              padRadius: kit.ground.padRadius,
+              wetApron:
+                kit.ground.wetReflect !== false &&
+                (kit.ground.padBiome === 'concrete' ||
+                  kit.ground.padBiome === 'asphalt' ||
+                  kit.ground.markings === 'depot' ||
+                  kit.ground.markings === 'lanes' ||
+                  kit.ground.markings === 'helipad'),
+            }
+          : {}),
         ...(kit.rule ? { rule: kit.rule } : {}),
         ...(kit.sound || kit.soundId ? { sound: kit.sound ?? kit.soundId } : {}),
       },

@@ -199,6 +199,85 @@ export interface EmissiveSpriteCollectOptions {
 
 const MAX_PREBLOOM_SPRITES = 256;
 const MAX_SMOKE_COLUMNS = 32;
+const MAX_WET_APRONS = 64;
+
+export interface WetApronQuad {
+  x: number;
+  y: number;
+  z: number;
+  halfSpan: number;
+  reflectMask: number;
+  seed: number;
+}
+
+/**
+ * Pure helper collecting wet reflect mask quads for scene pads and service aprons during rain
+ * so truck-stop and forecourt signs smear in rtGi / wet reflection pass.
+ */
+export function collectWetApronQuads(
+  sim: RenderSimulationLike | null | undefined,
+  camBounds: CullBounds | null | undefined,
+  wetness: number,
+  snow: number,
+  ssrEnabled: boolean,
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null
+): WetApronQuad[] {
+  if (!ssrEnabled || wetness <= 0.05 || snow >= 0.75) return [];
+  const sites = (
+    sim?.map as
+      | {
+          sceneSites?: Array<{
+            kitId?: string;
+            state?: string;
+            x?: number;
+            z?: number;
+            padRadius?: number;
+            wetApron?: boolean;
+          }>;
+        }
+      | null
+      | undefined
+  )?.sceneSites;
+  if (!Array.isArray(sites) || sites.length === 0) return [];
+
+  const out: WetApronQuad[] = [];
+  const reflectMask = clamp(0.36 + wetness * 0.46, 0.2, 0.86);
+  for (let i = 0; i < sites.length && out.length < MAX_WET_APRONS; i++) {
+    const s = sites[i];
+    if (!s || typeof s.x !== 'number' || typeof s.z !== 'number') continue;
+    const isApron =
+      s.wetApron === true ||
+      (typeof s.padRadius === 'number' && s.padRadius > 0) ||
+      /truck_stop|forecourt|depot|container|substation|refinery|helipad|tank_farm|checkpoint/i.test(
+        String(s.kitId || '')
+      );
+    if (!isApron) continue;
+    const padRad = typeof s.padRadius === 'number' && s.padRadius > 0 ? s.padRadius : 1;
+    const halfSpan = (padRad + 0.65) * TILE_SIZE;
+    if (camBounds) {
+      if (
+        s.x + halfSpan < camBounds.minX ||
+        s.x - halfSpan > camBounds.maxX ||
+        s.z + halfSpan < camBounds.minZ ||
+        s.z - halfSpan > camBounds.maxZ
+      ) {
+        continue;
+      }
+    }
+    if (isWorldVisible && !isWorldVisible(s.x, s.z)) continue;
+    const wy = (sampleTerrainHeight ? sampleTerrainHeight(s.x, s.z) : 0) + 0.04;
+    out.push({
+      x: s.x,
+      y: wy,
+      z: s.z,
+      halfSpan,
+      reflectMask,
+      seed: i * 1.73 + s.x * 0.13 + s.z * 0.17,
+    });
+  }
+  return out;
+}
 
 const SPRITE_SUBTYPE_FLAG: Record<EmissiveSpriteKind, number> = {
   flare: -1.0,
@@ -1127,6 +1206,7 @@ export const fxPassMethods = {
     this._pushConstructionFx(sim, camera, time, fxBounds);
     this._pushDroneSwarmFx(sim, camera, time, alpha, fxBounds);
     this._pushRepairDroneFx(sim, camera, time, alpha, fxBounds);
+    this._pushAmbientLifeFx?.(sim, camera, time, fxBounds);
     this._pushAlertPingsFx(sim, camera, time, fxBounds);
     this._pushProjectilesFx(sim, camera, time, alpha, fxBounds);
     this._pushBeamsFx(sim, time);
@@ -1158,11 +1238,20 @@ export const fxPassMethods = {
       isWorldVisible: isWorldVis,
       sampleTerrainHeight: sampleH,
     });
+    const wetAprons = collectWetApronQuads(
+      sim,
+      camBounds,
+      this._envUniforms?.wetness ?? 0,
+      this._envUniforms?.snow ?? 0,
+      this.perfRelief?.enableWetCurbSsr !== false,
+      isWorldVis,
+      sampleH
+    );
 
-    if (smokeCols.length === 0 && sprites.length === 0) return;
+    if (smokeCols.length === 0 && sprites.length === 0 && wetAprons.length === 0) return;
 
     let state = _preBloomBatchByCtx.get(this);
-    const maxQuads = MAX_SMOKE_COLUMNS + MAX_PREBLOOM_SPRITES;
+    const maxQuads = MAX_SMOKE_COLUMNS + MAX_PREBLOOM_SPRITES + MAX_WET_APRONS;
     if (!state) {
       state = {
         batch: createDynamicBuffer(gl, maxQuads * 4, maxQuads * 6) as DynamicBufferLike,
@@ -1300,6 +1389,32 @@ export const fxPassMethods = {
     }
     const spriteIndexCount = iIdx - smokeIndexCount;
 
+    // 3. Wet apron surface reflect mask quads (written to gbuffer.rt2.a during rain for rtGi sign smearing)
+    for (let i = 0; i < wetAprons.length; i++) {
+      const wa = wetAprons[i];
+      pushQuad(
+        wa.x - wa.halfSpan,
+        wa.y,
+        wa.z - wa.halfSpan,
+        wa.x + wa.halfSpan,
+        wa.y,
+        wa.z - wa.halfSpan,
+        wa.x + wa.halfSpan,
+        wa.y,
+        wa.z + wa.halfSpan,
+        wa.x - wa.halfSpan,
+        wa.y,
+        wa.z + wa.halfSpan,
+        0,
+        0,
+        0,
+        -3.0,
+        wa.reflectMask,
+        wa.seed
+      );
+    }
+    const apronIndexCount = iIdx - smokeIndexCount - spriteIndexCount;
+
     state.batch.update(verts, vBase, indices, iIdx);
 
     gl.useProgram(prog);
@@ -1335,6 +1450,16 @@ export const fxPassMethods = {
       gl.drawElements(gl.TRIANGLES, spriteIndexCount, gl.UNSIGNED_INT, smokeIndexCount * 4);
       this._stats.drawCalls++;
       this._stats.triangles += spriteIndexCount / 3;
+    }
+
+    if (apronIndexCount > 0) {
+      gl.drawBuffers?.([gl.NONE, gl.NONE, gl.COLOR_ATTACHMENT2]);
+      gl.colorMask?.(false, false, false, true);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawElements(gl.TRIANGLES, apronIndexCount, gl.UNSIGNED_INT, (smokeIndexCount + spriteIndexCount) * 4);
+      gl.colorMask?.(true, true, true, true);
+      this._stats.drawCalls++;
+      this._stats.triangles += apronIndexCount / 3;
     }
 
     gl.bindVertexArray(null);

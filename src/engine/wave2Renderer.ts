@@ -239,6 +239,111 @@ export interface Wave2Catenary {
   seed: number;
 }
 
+export interface SearchlightSweepSpec {
+  lanternYOffset: number;
+  beamLen: number;
+  beamWidth: number;
+  color: readonly [number, number, number];
+  speed: number;
+  oscillate: boolean;
+  priority: number;
+}
+
+export const SEARCHLIGHT_SWEEP_SPECS: Readonly<Record<string, SearchlightSweepSpec>> = Object.freeze({
+  harborBeaconLighthouse: {
+    lanternYOffset: 5.2,
+    beamLen: 22.0,
+    beamWidth: 2.3,
+    color: [0.54, 0.94, 1.0],
+    speed: 0.82,
+    oscillate: false,
+    priority: 3,
+  },
+  searchlightWatchtower: {
+    lanternYOffset: 3.16,
+    beamLen: 16.5,
+    beamWidth: 1.75,
+    color: [1.0, 0.84, 0.48],
+    speed: 0.65,
+    oscillate: true,
+    priority: 2,
+  },
+  watchtower: {
+    lanternYOffset: 3.16,
+    beamLen: 15.5,
+    beamWidth: 1.65,
+    color: [1.0, 0.84, 0.48],
+    speed: 0.62,
+    oscillate: true,
+    priority: 2,
+  },
+  gantryCrane: {
+    lanternYOffset: 3.38,
+    beamLen: 13.5,
+    beamWidth: 1.45,
+    color: [0.96, 0.96, 0.84],
+    speed: 0.5,
+    oscillate: true,
+    priority: 1,
+  },
+  automatedDockCrane: {
+    lanternYOffset: 3.0,
+    beamLen: 13.5,
+    beamWidth: 1.45,
+    color: [0.96, 0.96, 0.84],
+    speed: 0.5,
+    oscillate: true,
+    priority: 1,
+  },
+});
+
+export interface SearchlightPropCandidate {
+  prop: Record<string, any>;
+  spec: SearchlightSweepSpec;
+  x: number;
+  z: number;
+}
+
+/**
+ * Select active searchlight sweep props (`<= 1` sweep per border/scene cluster of radius 16u),
+ * strictly suppressing destroyed props and dead-style (DEAD_COLOR_STYLE = 10) abandoned props.
+ */
+export function selectSearchlightSweepProps(
+  staticProps: readonly Record<string, any>[] | null | undefined,
+  sceneSpacing = 16.0
+): SearchlightPropCandidate[] {
+  if (!Array.isArray(staticProps) || staticProps.length === 0) return [];
+  const raw: SearchlightPropCandidate[] = [];
+  for (let i = 0; i < staticProps.length; i++) {
+    const p = staticProps[i];
+    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+    const pType = String(p.type || '');
+    const spec =
+      SEARCHLIGHT_SWEEP_SPECS[pType] || (/watchtower/i.test(pType) ? SEARCHLIGHT_SWEEP_SPECS.watchtower : undefined);
+    if (!spec) continue;
+    const x = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+    const z = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+    raw.push({ prop: p, spec, x, z });
+  }
+  raw.sort((a, b) => b.spec.priority - a.spec.priority);
+  const minDistSq = sceneSpacing * sceneSpacing;
+  const chosen: SearchlightPropCandidate[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const cand = raw[i];
+    let withinScene = false;
+    for (let j = 0; j < chosen.length; j++) {
+      const dx = cand.x - chosen[j].x;
+      const dz = cand.z - chosen[j].z;
+      if (dx * dx + dz * dz < minDistSq) {
+        withinScene = true;
+        break;
+      }
+    }
+    if (!withinScene) chosen.push(cand);
+  }
+  return chosen;
+}
+
 const BIOME_ID = {
   DIRT: MAP_BIOME?.DIRT ?? 0,
   CONCRETE: MAP_BIOME?.CONCRETE ?? 1,
@@ -3261,44 +3366,43 @@ export class Wave2Renderer {
     if (this._fxPropsRef !== staticProps || this._fxPropsLen !== staticProps.length) {
       this._fxPropsRef = staticProps;
       this._fxPropsLen = staticProps.length;
-      const lighthouses: any[] = [];
+      this._lighthouseProps = selectSearchlightSweepProps(staticProps);
       const mists: any[] = [];
       for (let i = 0; i < staticProps.length; i++) {
         const p = staticProps[i];
         if (!p) continue;
-        const pType = String(p.type || '');
-        if (pType === 'harborBeaconLighthouse') {
-          lighthouses.push(p);
-        } else {
-          const lower = pType.toLowerCase();
-          if (
-            lower.includes('sluice') ||
-            lower.includes('waterfall') ||
-            lower.includes('spillway') ||
-            lower.includes('weir')
-          ) {
-            mists.push(p);
-          }
+        const lower = String(p.type || '').toLowerCase();
+        if (
+          lower.includes('sluice') ||
+          lower.includes('waterfall') ||
+          lower.includes('spillway') ||
+          lower.includes('weir')
+        ) {
+          mists.push(p);
         }
       }
-      this._lighthouseProps = lighthouses;
       this._mistProps = mists;
     }
 
     for (let i = 0; i < this._lighthouseProps.length; i++) {
-      const p = this._lighthouseProps[i];
-      if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
-      const px = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-      const pz = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+      const entry = this._lighthouseProps[i] as SearchlightPropCandidate;
+      const p = entry?.prop;
+      const spec = entry?.spec;
+      if (!p || !spec || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+      const px = entry.x;
+      const pz = entry.z;
       if (!inBounds(px, pz, 28.0) || !this._isExplored(sim, px, pz)) continue;
       const sc = p.scale ?? 1.0;
       const py = p.y ?? this._sampleHeight(sim, px, pz);
-      const lanternY = py + 5.2 * sc;
-      const ang = time * 0.82 + (p.seed ?? i * 1.73);
-      const beamLen = 22.0 * sc;
+      const lanternY = py + spec.lanternYOffset * sc;
+      const baseYaw = p.yaw ?? 0;
+      const seed = p.seed ?? i * 1.73;
+      const ang = spec.oscillate ? baseYaw + Math.sin(time * spec.speed + seed) * 0.95 : time * spec.speed + seed;
+      const beamLen = spec.beamLen * sc;
       const endX = px + Math.cos(ang) * beamLen;
       const endZ = pz + Math.sin(ang) * beamLen;
       const endY = this._sampleHeight(sim, endX, endZ) + 0.25;
+      const col = spec.color;
       this._pushBeamRibbon(
         px,
         lanternY,
@@ -3306,9 +3410,9 @@ export class Wave2Renderer {
         endX,
         endY,
         endZ,
-        2.3 * sc,
+        spec.beamWidth * sc,
         camera,
-        [0.54, 0.94, 1.0],
+        col,
         1.55,
         0.18 + nightAmt * 0.22,
         9.0,
@@ -3321,16 +3425,16 @@ export class Wave2Renderer {
         endX,
         endY,
         endZ,
-        0.72 * sc,
+        spec.beamWidth * 0.31 * sc,
         camera,
-        [0.9, 0.99, 1.0],
+        [0.95, 0.99, 1.0],
         2.1,
         0.22 + nightAmt * 0.22,
         9.0,
         0
       );
-      this._pushGroundQuad(endX, endY + 0.08, endZ, 3.2 * sc, [0.58, 0.96, 1.0], 1.45, 0.2 + nightAmt * 0.22, 1.0, 0);
-      this._pushBillboard(px, lanternY, pz, 0.65 * sc, 0.65 * sc, camera, [0.88, 0.99, 1.0], 2.2, 0.85, 1.0, 0);
+      this._pushGroundQuad(endX, endY + 0.08, endZ, 3.0 * sc, col, 1.45, 0.2 + nightAmt * 0.22, 1.0, 0);
+      this._pushBillboard(px, lanternY, pz, 0.58 * sc, 0.58 * sc, camera, [0.95, 0.99, 1.0], 2.2, 0.85, 1.0, 0);
     }
 
     for (let i = 0; i < this._mistProps.length; i++) {

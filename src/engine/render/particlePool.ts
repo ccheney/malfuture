@@ -4,6 +4,7 @@
  */
 
 import { clamp, lerp } from '../math.js';
+import { isAmbientLifeEnabled, collectOpenFlatDustDevils, collectHighMastLampMoths } from './fxDronesAndTraffic.js';
 import {
   MAX_PARTICLES,
   isDeadPropColorStyle,
@@ -322,7 +323,11 @@ export const particlePoolMethods = {
     const nextAmbientAccum = (_ambientAccumByCtx.get(this) ?? 0) + dt;
     if (nextAmbientAccum >= 0.18) {
       _ambientAccumByCtx.set(this, 0);
-      if (!this.perfRelief?.trimAmbientFx && this._particles.length < Math.min(poolCap, 720)) {
+      if (
+        isAmbientLifeEnabled(this.perfRelief) &&
+        !this.perfRelief?.trimAmbientFx &&
+        this._particles.length < Math.min(poolCap, 720)
+      ) {
         const bounds = this._ambientCullBounds;
         const cMinX = bounds ? bounds.minX : -1e9;
         const cMaxX = bounds ? bounds.maxX : 1e9;
@@ -628,6 +633,79 @@ export const particlePoolMethods = {
               );
               ambientEmitted++;
             }
+          }
+        }
+
+        // Open-flats dust-devil puffs & high-mast lamp moth motes (disabled at PerfGovernor level >= 2)
+        if (ambientEmitted < 10) {
+          const isWorldVis = (wx: number, wz: number): boolean => this._isWorldVisible(sim, wx, wz);
+          const sampleH = (wx: number, wz: number): number => this.sampleTerrainHeight(wx, wz);
+          const dustDevils = collectOpenFlatDustDevils(
+            sim,
+            bounds,
+            this._envUniforms?.wetness ?? 0,
+            this._envUniforms?.snow ?? 0,
+            isWorldVis,
+            sampleH
+          );
+          for (let i = 0; i < dustDevils.length && ambientEmitted < 10; i++) {
+            const dd = dustDevils[i];
+            if (this._randP() > 0.45) continue;
+            const ang = this._randRange(0, 6.28);
+            const r = dd.radius * 0.45;
+            this._emitPooledParticle(
+              'steam_wisp',
+              dd.x + Math.cos(ang) * r,
+              dd.y + 0.22,
+              dd.z + Math.sin(ang) * r,
+              -Math.sin(ang) * 1.15,
+              this._randRange(1.2, 2.1),
+              Math.cos(ang) * 1.15,
+              0.24,
+              0.92,
+              this._randRange(0.9, 1.5),
+              -0.25,
+              1.0,
+              0.0,
+              ang,
+              this._randRange(-2.5, 2.5),
+              0.76,
+              0.66,
+              0.52,
+              0.0,
+              0.34,
+              2.0
+            );
+            ambientEmitted++;
+          }
+          const moths = collectHighMastLampMoths(sProps, bounds, isWorldVis, sampleH);
+          for (let i = 0; i < moths.length && ambientEmitted < 10; i++) {
+            const mc = moths[i];
+            if (this._randP() > 0.35) continue;
+            this._emitPooledParticle(
+              'holo_mote',
+              mc.x + this._randRange(-0.42, 0.42),
+              mc.y + this._randRange(-0.22, 0.14),
+              mc.z + this._randRange(-0.42, 0.42),
+              this._randRange(-0.55, 0.55),
+              this._randRange(-0.18, 0.25),
+              this._randRange(-0.55, 0.55),
+              0.06,
+              0.04,
+              this._randRange(0.55, 1.05),
+              0.0,
+              1.0,
+              0.0,
+              this._randRange(0, 6.28),
+              this._randRange(-3.0, 3.0),
+              1.0,
+              0.92,
+              0.68,
+              1.3,
+              0.72,
+              1.0
+            );
+            ambientEmitted++;
           }
         }
       }

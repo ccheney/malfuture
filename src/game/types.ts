@@ -110,6 +110,8 @@ export interface SceneSite {
   anchorId?: string | number;
   hazardKind?: 'acid' | 'cryo' | 'heat' | 'emp' | 'stealth' | 'choke';
   sound?: string;
+  padRadius?: number;
+  wetApron?: boolean;
 }
 
 export interface Place {
