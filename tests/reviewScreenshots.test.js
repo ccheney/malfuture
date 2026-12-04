@@ -12,7 +12,7 @@ import {
   REVIEW_OUTSKIRTS_HEIGHT,
   computeReviewPoses,
   getSpawnYardCenter,
-} from '../src/game/reviewPoses.js';
+} from '../src/dev/reviewPoses.js';
 import { applyReviewPoseToCamera, parseReviewUrlParams } from '../src/dev/reviewMode.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

@@ -77,7 +77,7 @@ import {
   REVIEW_FIXED_TIME_SEC,
   REVIEW_NIGHT_TIME_OF_DAY,
   type ReviewPose,
-} from './game/reviewPoses.js';
+} from './dev/reviewPoses.js';
 import {
   applyReviewPoseToCamera,
   parseReviewUrlParams,
