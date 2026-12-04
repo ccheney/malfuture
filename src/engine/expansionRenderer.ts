@@ -18,6 +18,7 @@ import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { buildExpansionModels } from '../assets/expansionModels.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { buildFilletedMaglevPath, computeMaglevBridgeClearanceY, sampleClosedPath } from '../game/worldMechanics.js';
+import { isNewSceneRuleItem } from '../game/expansionConfig.js';
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
@@ -1015,6 +1016,8 @@ export class ExpansionRenderer {
       });
     }
 
+    const hideNewSceneRules = sim?.mutators?.sceneRules === false;
+
     // 4. Neutral/Capturable Tech Landmarks
     const landmarks =
       sim?.worldMechanics?.techLandmarks ||
@@ -1024,7 +1027,7 @@ export class ExpansionRenderer {
       [];
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i];
-      if (!lm) continue;
+      if (!lm || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
       const wx = lm.x ?? lm.wx ?? ((lm.tx ?? 0) + 0.5) * TILE_SIZE;
       const wz = lm.z ?? lm.wz ?? ((lm.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(wx, wz, 9.0) || !this._isExplored(sim, wx, wz)) continue;
@@ -1061,7 +1064,7 @@ export class ExpansionRenderer {
     const garrisons = sim?.worldMechanics?.garrisons || sim?.garrisons || sim?.map?.garrisons || [];
     for (let i = 0; i < garrisons.length; i++) {
       const gs = garrisons[i];
-      if (!gs) continue;
+      if (!gs || (hideNewSceneRules && isNewSceneRuleItem('garrison', gs))) continue;
       const wx = gs.x ?? gs.wx ?? ((gs.tx ?? 0) + 0.5) * TILE_SIZE;
       const wz = gs.z ?? gs.wz ?? ((gs.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(wx, wz, 8.0) || !this._isExplored(sim, wx, wz)) continue;
@@ -1081,7 +1084,7 @@ export class ExpansionRenderer {
     const chokes = sim?.worldMechanics?.chokes || sim?.collapsibleChokes || sim?.map?.collapsibleChokes || [];
     for (let i = 0; i < chokes.length; i++) {
       const ch = chokes[i];
-      if (!ch) continue;
+      if (!ch || (hideNewSceneRules && isNewSceneRuleItem('choke', ch))) continue;
       const collapsed = Boolean(ch.collapsed || ch.state === 'collapsed' || (ch.hp !== undefined && ch.hp <= 0));
       if (ch.kind === 'tunnel' && !collapsed) continue;
       const wx = ch.x ?? ch.wx ?? ((ch.tx ?? 0) + 0.5) * TILE_SIZE;
@@ -2261,6 +2264,8 @@ export class ExpansionRenderer {
       }
     }
 
+    const hideNewSceneRules = sim?.mutators?.sceneRules === false;
+
     // 3. Tech Landmarks, Sacred Resonators & Garrison Banners / Muzzle Slits
     const landmarks =
       sim?.worldMechanics?.techLandmarks ||
@@ -2270,7 +2275,7 @@ export class ExpansionRenderer {
       [];
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i];
-      if (!lm) continue;
+      if (!lm || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
       const wx = lm.x ?? lm.wx ?? ((lm.tx ?? 0) + 0.5) * TILE_SIZE;
       const wz = lm.z ?? lm.wz ?? ((lm.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
@@ -2339,7 +2344,7 @@ export class ExpansionRenderer {
     const garrisons = sim?.worldMechanics?.garrisons || sim?.garrisons || sim?.map?.garrisons || [];
     for (let i = 0; i < garrisons.length; i++) {
       const gs = garrisons[i];
-      if (!gs) continue;
+      if (!gs || (hideNewSceneRules && isNewSceneRuleItem('garrison', gs))) continue;
       const wx = gs.x ?? gs.wx ?? ((gs.tx ?? 0) + 0.5) * TILE_SIZE;
       const wz = gs.z ?? gs.wz ?? ((gs.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;

@@ -10,7 +10,7 @@
  */
 
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
-import { TECH_LANDMARKS } from './expansionConfig.js';
+import { TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import type { BuildingState, SimulationLike, TeamState, UnitState } from './types.js';
 
 export const SLEEPER_GRACE_TIME = 45.0;
@@ -360,6 +360,7 @@ export class SleeperSystem {
       for (let i = 0; i < landmarks.length; i++) {
         const lm = landmarks[i];
         if (!lm || (lm.owner ?? -1) < 0) continue;
+        if (sim.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm)) continue;
         const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
         const cfgRadar =
           lmCfg && 'radarRadiusTiles' in lmCfg && typeof lmCfg.radarRadiusTiles === 'number'

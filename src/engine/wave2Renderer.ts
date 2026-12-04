@@ -2547,7 +2547,17 @@ export class Wave2Renderer {
       const cy = (cl.y ?? this._sampleHeight(sim, cx, cz)) + 0.05;
       const rad = cl.radius ?? 5.5;
       this._pushGroundQuad(cx, cy, cz, rad, [0.34, 0.9, 1.0], cl.sealed ? 0.14 : 0.36, cl.sealed ? 0.3 : 0.72, 10.0, 0);
-      this._pushGroundQuad(cx, cy + 0.03, cz, rad * 0.48, [0.68, 0.96, 1.0], cl.sealed ? 0.18 : 0.52, cl.sealed ? 0.25 : 0.65, 10.0, 0);
+      this._pushGroundQuad(
+        cx,
+        cy + 0.03,
+        cz,
+        rad * 0.48,
+        [0.68, 0.96, 1.0],
+        cl.sealed ? 0.18 : 0.52,
+        cl.sealed ? 0.25 : 0.65,
+        10.0,
+        0
+      );
       if (cl.sealed) continue;
       // Drifting low-lying cryogenic cold vapor hugging the ruptured tank
       for (let v = 0; v < 2; v++) {

@@ -7,6 +7,7 @@ import type { SimulationLike } from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { buildFilletedMaglevPath } from '../game/worldMechanics.js';
+import { isNewSceneRuleItem } from '../game/expansionConfig.js';
 import { getStarlinkPositions } from '../game/sim/buildingsAndPowers.js';
 import { renderMinimapLensOverlay } from './hudV2.js';
 
@@ -1159,10 +1160,12 @@ export class MinimapController {
   ): void {
     const worldSys = sim.world || sim.worldMechanics || null;
     const cacheSys = sim.caches || sim.cacheVaults || sim.cacheVaultSystem || null;
+    const hideNewSceneRules = sim.mutators?.sceneRules === false;
 
     // Tier 3: Garrison Strongpoints (understated muted steel until occupied)
     const garrisons = worldSys?.garrisons || sim.map?.garrisons || [];
     for (const g of garrisons) {
+      if (hideNewSceneRules && isNewSceneRuleItem('garrison', g)) continue;
       const pos = this._entityWorldPos(g);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
@@ -1254,6 +1257,7 @@ export class MinimapController {
     // Tier 2: Neutral Tech Landmarks (crisp upward equilateral triangle glyph, no circle)
     const landmarks = worldSys?.techLandmarks || sim.map?.techLandmarks || [];
     for (const l of landmarks) {
+      if (hideNewSceneRules && isNewSceneRuleItem('techLandmark', l)) continue;
       const pos = this._entityWorldPos(l);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
@@ -1361,6 +1365,7 @@ export class MinimapController {
     const chokes = worldSys?.collapsibleChokes || sim.map?.collapsibleChokes || [];
     for (const ch of chokes) {
       if (!ch || ch.state === 'cleared') continue;
+      if (hideNewSceneRules && isNewSceneRuleItem('choke', ch)) continue;
       const pos = this._entityWorldPos(ch);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);

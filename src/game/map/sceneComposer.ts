@@ -740,6 +740,49 @@ function simplifyPolyline(pts: ReadonlyArray<readonly [number, number]>): Array<
   return out;
 }
 
+function isStraightCorridorClearOfProps(
+  blockedPropsGrid: Uint8Array,
+  size: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  corridorR: number,
+  trimCenterTx: number,
+  trimCenterTz: number,
+  skipTrimForNonSceneStart = false
+): boolean {
+  const r2 = corridorR * corridorR;
+  const trimR2 = 2.25 * 2.25;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  const x0 = clampInt(Math.floor(Math.min(ax, bx) - corridorR), 0, size - 1);
+  const x1 = clampInt(Math.ceil(Math.max(ax, bx) + corridorR), 0, size - 1);
+  const z0 = clampInt(Math.floor(Math.min(az, bz) - corridorR), 0, size - 1);
+  const z1 = clampInt(Math.ceil(Math.max(az, bz) + corridorR), 0, size - 1);
+  for (let tz = z0; tz <= z1; tz++) {
+    const row = tz * size;
+    for (let tx = x0; tx <= x1; tx++) {
+      if (!blockedPropsGrid[row + tx]) continue;
+      if ((tx - trimCenterTx) ** 2 + (tz - trimCenterTz) ** 2 <= trimR2) continue;
+      if (!skipTrimForNonSceneStart && (tx - ax) ** 2 + (tz - az) ** 2 <= trimR2) continue;
+      let d2: number;
+      if (lenSq < 1e-6) {
+        d2 = (tx - ax) ** 2 + (tz - az) ** 2;
+      } else {
+        const rawT = ((tx - ax) * dx + (tz - az) * dz) / lenSq;
+        const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+        const px = ax + dx * t;
+        const pz = az + dz * t;
+        d2 = (tx - px) ** 2 + (tz - pz) ** 2;
+      }
+      if (d2 <= r2) return false;
+    }
+  }
+  return true;
+}
+
 function findNearestPlace(
   places: readonly Place[],
   tx: number,
@@ -1538,7 +1581,27 @@ export function composeSceneKits(
         const addedOccupied: number[] = [];
         const addedBlockedTiles: number[] = [];
 
-        const hubPlace = findNearestPlace(map.worldGraph.places, tun.cx, tun.cz, (p) => p.kind !== 'resource');
+        const tunLinkR = kit.access === 'highway' ? 1.5 : kit.access === 'track' ? 0.95 : 1.15;
+        const hubPlace =
+          findNearestPlace(
+            map.worldGraph.places,
+            tun.cx,
+            tun.cz,
+            (p) =>
+              p.kind !== 'resource' &&
+              isStraightCorridorClearOfProps(
+                blockedPropsGrid,
+                size,
+                p.tx,
+                p.tz,
+                tun.cx,
+                tun.cz,
+                tunLinkR,
+                tun.cx,
+                tun.cz,
+                p.kind !== 'scene'
+              )
+          ) || findNearestPlace(map.worldGraph.places, tun.cx, tun.cz, (p) => p.kind !== 'resource');
         let placeId: number | null = null;
         let spurLinkId: number | null = null;
         let tunnelSpurPath: Array<[number, number]> | null = null;
@@ -2068,19 +2131,33 @@ export function composeSceneKits(
         const propIds: number[] = [];
         const stage = `scene_${kit.id}`;
 
-        const hubPlace = findNearestPlace(
-          map.worldGraph.places,
-          placedCand.tx,
-          placedCand.tz,
-          (p) => p.kind !== 'resource'
-        );
+        const juncSpurR = kit.access === 'highway' ? 1.5 : 1.15;
+        const hubPlace =
+          findNearestPlace(
+            map.worldGraph.places,
+            placedCand.tx,
+            placedCand.tz,
+            (p) =>
+              p.kind !== 'resource' &&
+              isStraightCorridorClearOfProps(
+                blockedPropsGrid,
+                size,
+                p.tx,
+                p.tz,
+                placedCand.tx,
+                placedCand.tz,
+                juncSpurR,
+                placedCand.tx,
+                placedCand.tz,
+                p.kind !== 'scene'
+              )
+          ) || findNearestPlace(map.worldGraph.places, placedCand.tx, placedCand.tz, (p) => p.kind !== 'resource');
         const juncSpurPath: Array<[number, number]> | null = hubPlace
           ? [
               [hubPlace.tx, hubPlace.tz],
               [placedCand.tx, placedCand.tz],
             ]
           : null;
-        const juncSpurR = kit.access === 'highway' ? 1.5 : 1.15;
 
         const placeJuncPart = (propType: string, ptx: number, ptz: number, pyaw: number): MapProp | null => {
           const rx2 = clampInt(Math.round(ptx), 3, size - 4);
@@ -2397,7 +2474,26 @@ export function composeSceneKits(
             }
           }
         } else if (kit.access === 'track') {
-          const hubPlace = findNearestPlace(map.worldGraph.places, cand.tx, cand.tz, (p) => p.kind !== 'resource');
+          const hubPlace =
+            findNearestPlace(
+              map.worldGraph.places,
+              cand.tx,
+              cand.tz,
+              (p) =>
+                p.kind !== 'resource' &&
+                isStraightCorridorClearOfProps(
+                  blockedPropsGrid,
+                  size,
+                  p.tx,
+                  p.tz,
+                  cand.tx,
+                  cand.tz,
+                  0.95,
+                  cand.tx,
+                  cand.tz,
+                  p.kind !== 'scene'
+                )
+            ) || findNearestPlace(map.worldGraph.places, cand.tx, cand.tz, (p) => p.kind !== 'resource');
           if (!hubPlace) {
             failed = true;
           } else {

@@ -32,6 +32,7 @@ export interface ExpansionMutators {
   disasters: DisasterMutatorMode;
   bridges: boolean;
   sacredVictory: boolean;
+  sceneRules: boolean;
 }
 
 export interface ExpansionHudCallbacks extends HudCallbacks {
@@ -102,6 +103,7 @@ export const EXPANSION_MUTATOR_DEFAULTS: Readonly<ExpansionMutators> = Object.fr
   disasters: 'standard',
   bridges: true,
   sacredVictory: true,
+  sceneRules: true,
 });
 
 const CACHE_MODES: ReadonlyArray<{ value: CacheMutatorMode; label: string }> = [
@@ -135,6 +137,7 @@ function normalizeMutators(raw: Record<string, unknown> = {}): ExpansionMutators
     bridges: src.bridges !== undefined ? Boolean(src.bridges) : EXPANSION_MUTATOR_DEFAULTS.bridges,
     sacredVictory:
       src.sacredVictory !== undefined ? Boolean(src.sacredVictory) : EXPANSION_MUTATOR_DEFAULTS.sacredVictory,
+    sceneRules: src.sceneRules !== undefined ? Boolean(src.sceneRules) : EXPANSION_MUTATOR_DEFAULTS.sceneRules,
   };
 }
 
@@ -863,6 +866,16 @@ export class ExpansionHud {
                 <span class="mutator-sub">3-spire King-of-the-Hill control victory</span>
               </div>
               <input type="checkbox" id="mut-sacred" class="mutator-switch" data-mutator="sacredVictory"${m.sacredVictory ? ' checked' : ''}>
+            </div>
+          </div>
+
+          <div class="mutator-item">
+            <div class="mutator-toggle-row">
+              <div class="mutator-label-wrap">
+                <label class="mutator-label" for="mut-scene-rules">Scene Rules &amp; Anchors</label>
+                <span class="mutator-sub">Substations, watch posts, ruins &amp; sealable leaks</span>
+              </div>
+              <input type="checkbox" id="mut-scene-rules" class="mutator-switch" data-mutator="sceneRules"${m.sceneRules ? ' checked' : ''}>
             </div>
           </div>
 

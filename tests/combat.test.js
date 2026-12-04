@@ -879,9 +879,15 @@ test('Cataclysmic Disasters: Orbital Derelict Crash spawns crater/hulks/Starfire
 test('World Mechanics: 4 Tech Landmarks, Maglev Freight, Destructible/Holo Bridges, Garrisons, High Ground, Sacred Victory & Chokes', () => {
   const sim = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
   const wm = sim.worldMechanics;
-  assert.ok(wm && wm.techLandmarks.length >= 4, 'Expansion map must have all 4 Tech Landmarks plus substations/watch_posts');
+  assert.ok(
+    wm && wm.techLandmarks.length >= 4,
+    'Expansion map must have all 4 Tech Landmarks plus substations/watch_posts'
+  );
   for (const kind of ['overwatch_spire', 'nano_gantry', 'skydrop_pad', 'geo_reactor', 'substation', 'watch_post']) {
-    assert.ok(wm.techLandmarks.some((l) => l.type === kind), `Expansion map must include ${kind}`);
+    assert.ok(
+      wm.techLandmarks.some((l) => l.type === kind),
+      `Expansion map must include ${kind}`
+    );
   }
 
   // Capture all landmarks with a Sapper (4 unique + substations + watch_posts)
@@ -1202,4 +1208,139 @@ test('Unlocked Corporate Vaults crack for adjacent units (4.0u) and ground comba
   assert.equal(lm.owner, -1, 'Landmark must not be claimed after 4.0s under 6.0s hold (Decision 10)');
   for (let i = 0; i < 50; i++) sim.step(SIM_DT);
   assert.equal(lm.owner, 0, 'Any ground unit holding uncontested inside landmark radius must claim it over 6.0s');
+});
+
+// Phase 2b (#56-#59): Watch Post radar, Fortified Ruin (3 infantry), Sealable Cryo Leaks & Causeway/Viaduct/Tunnel mechanics
+test('Phase 2b (#56-#59): Watch Post 10u radar, Fortified Ruin 3-unit cap, Sealable Cryo Leak & Viaduct/Causeway/Tunnel links', () => {
+  // 1. Watch Post (#56): unique IDs & 10-tile fog radar radius
+  const simWp = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 1337 });
+  const wps = simWp.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
+  assert.ok(wps.length >= 2, 'Expected mirrored watch_post landmarks');
+  assert.equal(new Set(wps.map((w) => w.id)).size, wps.length, 'Watch posts must have unique IDs');
+  const wp0 = wps[0];
+  const engWp = simWp.spawnUnit(0, 'engineer', wp0.x, wp0.z);
+  assert.ok(simWp.worldMechanics.captureLandmark(engWp, wp0.id));
+  simWp._updateFog();
+  const wpTx = Math.floor(wp0.x / TILE_SIZE);
+  const wpTz = Math.floor(wp0.z / TILE_SIZE);
+  assert.equal(simWp.fog.isVisible(wpTx + 9, wpTz), true, 'Watch Post must reveal 10-tile radar radius');
+
+  // 2. Fortified Ruin (#57): max 3 infantry & lighter armor than Urban Strongpoint
+  const ruins = simWp.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
+  const strongpoints = simWp.worldMechanics.garrisons.filter((g) => g.type === 'garrison_strongpoint');
+  assert.ok(ruins.length >= 2 && strongpoints.length >= 1, 'Expected fortified_ruin and garrison_strongpoint');
+  const ruin = ruins[0];
+  const strong = strongpoints[0];
+  for (let k = 0; k < 3; k++) {
+    const d = simWp.spawnUnit(0, 'droid', ruin.x + 0.5, ruin.z);
+    assert.equal(simWp.worldMechanics.enterGarrison(d, ruin.id), true, `Infantry #${k + 1} must enter fortified_ruin`);
+  }
+  const d4 = simWp.spawnUnit(0, 'droid', ruin.x + 0.5, ruin.z);
+  assert.equal(simWp.worldMechanics.enterGarrison(d4, ruin.id), false, 'fortified_ruin must cap at 3 infantry');
+  const ruinHp0 = ruin.hp;
+  const strongHp0 = strong.hp;
+  simWp.worldMechanics.damageGarrison(ruin.id, 100);
+  simWp.worldMechanics.damageGarrison(strong.id, 100);
+  assert.ok(
+    ruinHp0 - ruin.hp > strongHp0 - strong.hp,
+    'fortified_ruin (armor 0.2) must take more damage per hit than garrison_strongpoint (armor 0.35)'
+  );
+
+  // 3. Sealable Cryo Leak (#58): engineer contact at pump house seals leak; inert when sceneRules=false
+  const simCryo = new Simulation({ mapId: 'terrace_mesa', enableAI: false, seed: 55 });
+  const leak = simCryo.hazards.cryoLeaks[0];
+  assert.ok(leak && leak.sealed === false);
+  const heavy = simCryo.spawnUnit(0, 'tank', leak.x, leak.z);
+  assert.ok(simCryo.hazards.getTerrainSpeedMult(heavy) < 1.0, 'Unsealed cryo leak slows heavy tanks');
+  const engSeal = simCryo.spawnUnit(0, 'engineer', leak.pumpX + 0.5, leak.pumpZ);
+  assert.ok(engSeal);
+  simCryo.hazards.update(SIM_DT);
+  assert.equal(leak.sealed, true, 'Engineer contacting pump house seals cryo leak');
+  assert.equal(simCryo.hazards.getTerrainSpeedMult(heavy), 1.0, 'Sealed cryo leak no longer slows units');
+  assert.equal(simCryo.hazards.triggerFlashBoil(leak.x, leak.z, 5), 0, 'Sealed cryo leak cannot flash-boil');
+
+  const simCryoOff = new Simulation({
+    mapId: 'terrace_mesa',
+    enableAI: false,
+    seed: 55,
+    mutators: { sceneRules: false },
+  });
+  const leakOff = simCryoOff.hazards.cryoLeaks[0];
+  const engOff = simCryoOff.spawnUnit(0, 'engineer', leakOff.pumpX, leakOff.pumpZ);
+  assert.equal(simCryoOff.hazards.sealCryoLeak(engOff, leakOff.id), null);
+  simCryoOff.hazards.update(SIM_DT);
+  assert.equal(leakOff.sealed, false, 'With sceneRules off, cryo leaks cannot be sealed');
+
+  // 4. Destroyable causeways & viaducts + collapsible tunnels toggle worldGraph link.state (#59)
+  const orbMap = generateMap('orbital_graveyard', 101);
+  const roadLinkForViaduct = orbMap.worldGraph.links.find(
+    (l) => (l.cls === 'highway' || l.cls === 'arterial') && l.state === 'intact' && l.path.length >= 2
+  );
+  assert.ok(roadLinkForViaduct);
+  const [vx0, vz0] = roadLinkForViaduct.path[0];
+  const [vx1, vz1] = roadLinkForViaduct.path[1];
+  const vtx = Math.round((vx0 + vx1) * 0.5);
+  const vtz = Math.round((vz0 + vz1) * 0.5);
+  const vw = orbMap.tileToWorld(vtx, vtz);
+  orbMap.viaducts.push({
+    id: 'viaduct_test_0',
+    kind: 'viaduct',
+    tx: vtx,
+    tz: vtz,
+    x: vw.x,
+    z: vw.z,
+    ax: vx0,
+    az: vz0,
+    bx: vx1,
+    bz: vz1,
+    length: 6,
+    axis: Math.abs(vx1 - vx0) >= Math.abs(vz1 - vz0) ? 'x' : 'z',
+    kioskTx: vtx,
+    kioskTz: vtz,
+    kioskX: vw.x,
+    kioskZ: vw.z,
+    tiles: [{ tx: vtx, tz: vtz }],
+  });
+  roadLinkForViaduct.crossings.push({ kind: 'viaduct', a: [vx0, vz0], b: [vx1, vz1], bridgeId: 'viaduct_test_0' });
+
+  const simCross = new Simulation(orbMap, { enableAI: false });
+  const wm = simCross.worldMechanics;
+  const viaduct = wm.bridges.find((b) => b.kind === 'viaduct');
+  assert.ok(viaduct, 'Viaducts must register as destroyable crossings');
+  assert.equal(wm.destroyBridge(viaduct.id), true, 'Viaduct must be destroyable');
+  assert.equal(viaduct.state, 'destroyed');
+  assert.equal(simCross.map.walkGrid[viaduct.tiles[0].idx], 0, 'Destroyed viaduct blocks walkGrid');
+  const viaductLink = simCross.map.worldGraph.links.find((l) =>
+    l.crossings?.some((cr) => cr.bridgeId === String(viaduct.id))
+  );
+  assert.ok(viaductLink);
+  assert.equal(viaductLink.state, 'severed', 'Destroying viaduct marks matching worldGraph link severed');
+  const sapperV = simCross.spawnUnit(0, 'engineer', viaduct.kioskX, viaduct.kioskZ);
+  assert.ok(wm.hackBridge(sapperV, viaduct.id), 'Engineer must repair destroyed viaduct into holo span');
+  assert.equal(viaductLink.state, 'intact', 'Repairing viaduct restores worldGraph link state to intact');
+
+  // Causeway kind check
+  const simCauseway = new Simulation({ mapId: 'shattered_causeway', enableAI: false, seed: 101 });
+  const cw = simCauseway.worldMechanics.bridges.find((b) => b.kind === 'causeway' || b.kind === 'bridge');
+  assert.ok(cw);
+  assert.equal(simCauseway.worldMechanics.destroyBridge(cw.id), true);
+  assert.equal(cw.state, 'destroyed');
+
+  // Collapsible tunnel portal check
+  const tunChoke = wm.collapsibleChokes.find((c) => c.kind === 'tunnel');
+  assert.ok(tunChoke, 'orbital_graveyard tunnels must initialize as collapsible chokes');
+  assert.equal(wm.collapseChoke(tunChoke.id), true, 'collapseChoke must collapse tunnel portal');
+  assert.equal(tunChoke.state, 'collapsed');
+  assert.equal(simCross.map.walkGrid[tunChoke.tiles[0].idx], 0, 'Collapsed tunnel blocks walkGrid');
+  const tunLink = simCross.map.worldGraph.links.find((l) =>
+    l.crossings?.some(
+      (cr) =>
+        cr.kind === 'tunnel' &&
+        Math.hypot((cr.a[0] + cr.b[0]) * 0.5 - tunChoke.tx, (cr.a[1] + cr.b[1]) * 0.5 - tunChoke.tz) <= 10
+    )
+  );
+  assert.ok(tunLink);
+  assert.equal(tunLink.state, 'severed', 'Collapsed tunnel marks matching worldGraph link severed');
+  assert.equal(wm.clearChoke(tunChoke.id), true, 'Clearing tunnel reopens route');
+  assert.equal(tunLink.state, 'intact', 'Clearing tunnel restores worldGraph link state to intact');
 });

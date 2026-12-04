@@ -1909,3 +1909,24 @@ test('Orbital Launchpad 3-stage launch, 2-pass 5-sat Starlink sweep & burn-up + 
   }
   assert.equal(sawDocked, true, 'Maglev train must stop and dock at route stations');
 });
+
+// Phase 2b (#56): Substation (+60 power, 6s capture) with unique IDs
+test('Phase 2b (#56): Substations capture independently by unique ID and grant +60 power each', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 4242 });
+  const subs = sim.worldMechanics.techLandmarks.filter((l) => l.type === 'substation');
+  assert.ok(subs.length >= 2, 'Expected at least 2 substation landmarks');
+  const ids = new Set(subs.map((l) => l.id));
+  assert.equal(ids.size, subs.length, 'Each substation must have a unique ID');
+
+  const powerBefore0 = sim.teams[0].powerProduced;
+  const eng0 = sim.spawnUnit(0, 'engineer', subs[0].x, subs[0].z);
+  const eng1 = sim.spawnUnit(1, 'engineer', subs[1].x, subs[1].z);
+  assert.ok(sim.worldMechanics.captureLandmark(eng0, subs[0].id));
+  assert.ok(sim.worldMechanics.captureLandmark(eng1, subs[1].id));
+
+  assert.equal(subs[0].owner, 0);
+  assert.equal(subs[1].owner, 1, 'Capturing substation_0 must not overwrite substation_1');
+  assert.equal(sim.worldMechanics.getTeamPowerBonus(0), 60, 'Single substation grants +60 power');
+  assert.equal(sim.worldMechanics.getTeamPowerBonus(1), 60, 'Second substation grants +60 power to opponent');
+  assert.equal(sim.teams[0].powerProduced, powerBefore0 + 60, 'Recalculated economy applies +60 substation power');
+});

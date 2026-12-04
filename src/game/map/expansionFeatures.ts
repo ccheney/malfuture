@@ -308,7 +308,14 @@ export function attachExpansionFeatures(
     const maxR = opts.maxSearch ?? sc(24);
     const passes: PlaceAnchorOptions[] = [
       opts,
-      { ...opts, avoidAsphalt: false, avoidMarsh: false, avoidDistricts: false, requireFlat: false, minHeight: undefined },
+      {
+        ...opts,
+        avoidAsphalt: false,
+        avoidMarsh: false,
+        avoidDistricts: false,
+        requireFlat: false,
+        minHeight: undefined,
+      },
       { minSpawnDist: 12.0, minPeerDist: 3.0, allowOnBridge: opts.allowOnBridge },
     ];
     for (let pIdx = 0; pIdx < passes.length; pIdx++) {
@@ -374,7 +381,13 @@ export function attachExpansionFeatures(
 
   const placeContestedPoints = (
     count: number,
-    opts: { minSpawnDist?: number; minPeerDist?: number; reserveRadius?: number; avoidRadius?: number; maxDiff?: number }
+    opts: {
+      minSpawnDist?: number;
+      minPeerDist?: number;
+      reserveRadius?: number;
+      avoidRadius?: number;
+      maxDiff?: number;
+    }
   ): WorldTilePoint[] => {
     const minSpawnDist = opts.minSpawnDist ?? 18.5;
     const minPeerDist = opts.minPeerDist ?? 24;
@@ -433,7 +446,8 @@ export function attachExpansionFeatures(
         }
         if (chosen.length > 0 && minSq < peerReqSq * 0.45) continue;
         // Favor wide separation first (for meanPairDist > 40), then lower contestedDiff, then deterministic idx
-        const distScore = chosen.length === 0 ? Math.min(3600, (c.tx - cx) ** 2 + (c.tz - cz) ** 2) : Math.min(3600, minSq);
+        const distScore =
+          chosen.length === 0 ? Math.min(3600, (c.tx - cx) ** 2 + (c.tz - cz) ** 2) : Math.min(3600, minSq);
         const score = distScore - c.contestedDiff * 1200;
         if (score > bestScore) {
           bestScore = score;

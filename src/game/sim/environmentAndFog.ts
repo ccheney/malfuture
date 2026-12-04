@@ -4,6 +4,7 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp } from '../../engine/math.js';
 import { BUILDINGS, TECH_LANDMARKS, UNITS } from '../config.js';
+import { isNewSceneRuleItem } from '../expansionConfig.js';
 import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
 import { PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
 import { getStarlinkPositions } from './buildingsAndPowers.js';
@@ -256,6 +257,7 @@ export const environmentAndFogMethods = {
       for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
         const lm = this.worldMechanics.techLandmarks[i];
         if (!lm || lm.owner < 0 || !this.isAllyTeam(teamId, lm.owner)) continue;
+        if (this.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm)) continue;
         const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
         const cfgRadar =
           lmCfg && 'radarRadiusTiles' in lmCfg && typeof lmCfg.radarRadiusTiles === 'number'
@@ -263,7 +265,11 @@ export const environmentAndFogMethods = {
             : 0;
         const baseRadius = lm.visionRadius || cfgRadar;
         if (baseRadius > 0) {
-          tFog.revealCircle(lm.x / TILE_SIZE, lm.z / TILE_SIZE, stormActive ? Math.round(baseRadius * 0.5) : baseRadius);
+          tFog.revealCircle(
+            lm.x / TILE_SIZE,
+            lm.z / TILE_SIZE,
+            stormActive ? Math.round(baseRadius * 0.5) : baseRadius
+          );
         }
       }
     }
@@ -325,6 +331,7 @@ export const environmentAndFogMethods = {
       for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
         const lm = this.worldMechanics.techLandmarks[i];
         if (!lm || lm.owner < 0 || !this.isAllyTeam(lt, lm.owner)) continue;
+        if (this.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm)) continue;
         const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
         const cfgRadar =
           lmCfg && 'radarRadiusTiles' in lmCfg && typeof lmCfg.radarRadiusTiles === 'number'

@@ -1451,7 +1451,10 @@ test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loos
 
 test('Phase 2a Objective Kits: every objective hosts one passable framing rule outside a 5u capture radius (#51)', async () => {
   const { RULE_OBJECTIVE_KITS, DEFAULT_SCENE_KITS } = await import('../src/game/map/sceneKits/index.js');
-  assert.ok(RULE_OBJECTIVE_KITS.length >= 17, `Expected >=17 objective framing rule kits, got ${RULE_OBJECTIVE_KITS.length}`);
+  assert.ok(
+    RULE_OBJECTIVE_KITS.length >= 17,
+    `Expected >=17 objective framing rule kits, got ${RULE_OBJECTIVE_KITS.length}`
+  );
   assert.ok(DEFAULT_SCENE_KITS.length >= 45, `Expected >=45 total kits with rules, got ${DEFAULT_SCENE_KITS.length}`);
 
   for (const mapId of ['shattered_causeway', 'resonator_spire', 'rustbasin']) {
@@ -2960,5 +2963,47 @@ test('Natural-only outskirts scatter filtered by terrain mask and zone, off scen
       const inDist = map.urbanDistricts.some((d) => Math.hypot(pt.tx - d.cx, pt.tz - d.cz) <= d.radius + 2);
       assert.ok(inDist, `${map.id}: skyDrone at (${pt.tx},${pt.tz}) must stay over urbanDistricts`);
     }
+  }
+});
+
+// Phase 2b (#56-#59): Mirrored substation/watch_post, contested fortified_ruin, pump-paired cryo leaks & cutCrossings audit
+test('Phase 2b (#56-#59): Mirrored tech landmarks, contested fortified ruins, pump-paired cryo leaks & crossing audit metrics', () => {
+  for (const mapId of ['rustbasin', 'orbital_graveyard', 'terrace_mesa']) {
+    const map = generateMap(mapId, resolveMapSeed(mapId));
+    const report = auditMap(map);
+    const pCount = map.spawns.length;
+
+    const subs = map.techLandmarks.filter((l) => l.type === 'substation');
+    const wps = map.techLandmarks.filter((l) => l.type === 'watch_post');
+    assert.equal(subs.length, pCount, `${mapId}: expected 1 substation per player`);
+    assert.equal(wps.length, pCount, `${mapId}: expected 1 watch_post per player`);
+    assert.equal(new Set(map.techLandmarks.map((l) => l.id)).size, map.techLandmarks.length);
+
+    const ruins = map.garrisons.filter((g) => g.type === 'fortified_ruin');
+    assert.ok(ruins.length >= 2 && ruins.length <= 3, `${mapId}: expected 2-3 fortified_ruin anchors`);
+    for (const r of ruins) {
+      assert.equal(r.maxOccupants, 3, `${mapId}: fortified_ruin maxOccupants must be 3`);
+      const anchor = report.anchorFairness.anchors.find((a) => a.kind === 'garrison' && a.id === r.id);
+      assert.ok(anchor, `${mapId}: missing fairness report entry for ${r.id}`);
+      assert.ok(anchor.nearestSpawnDistance >= 18, `${mapId}: ${r.id} spawn standoff >= 18t`);
+      assert.ok(
+        anchor.contestedDiffRatio <= 0.15,
+        `${mapId}: ${r.id} contestedDiff <= 15% (${anchor.contestedDiffRatio})`
+      );
+    }
+
+    const hazardSites = new Set(
+      map.sceneSites.filter((s) => s.rule?.host === 'hazardSource').map((s) => String(s.anchorId))
+    );
+    for (const cl of map.cryoLeaks || []) {
+      assert.ok(
+        Number.isFinite(cl.pumpTx) && Number.isFinite(cl.pumpTz),
+        `${mapId}: cryoLeak ${cl.id} needs pumpTx/Tz`
+      );
+      assert.ok(hazardSites.has(String(cl.id)), `${mapId}: cryoLeak ${cl.id} must be hosted by hazardSource rule site`);
+    }
+
+    assert.equal(typeof report.cutCrossingsDisconnectingSpawnsCount, 'number');
+    assert.ok(report.cutCrossingsDisconnectingSpawnsCount >= 0);
   }
 });

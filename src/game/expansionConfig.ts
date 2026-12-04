@@ -14,6 +14,7 @@ export const MUTATOR_DEFAULTS = {
   disasters: 'standard',
   bridges: true,
   sacredVictory: true,
+  sceneRules: true,
 };
 
 export const MUTATOR_OPTIONS = [
@@ -99,7 +100,34 @@ export const MUTATOR_OPTIONS = [
       { id: 'off', value: false, label: 'Off' },
     ],
   },
+  {
+    id: 'sceneRules',
+    key: 'sceneRules',
+    label: 'Scene Rules & Anchors',
+    shortLabel: 'Scene Rules',
+    type: 'boolean',
+    default: MUTATOR_DEFAULTS.sceneRules,
+    desc: 'Enable Substation power, Watch Post radar, Fortified Ruins, sealable Cryo Leaks, and collapsible Tunnel portals.',
+    choices: [
+      { id: 'on', value: true, label: 'Enabled' },
+      { id: 'off', value: false, label: 'Off' },
+    ],
+  },
 ];
+
+/**
+ * Returns true when an anchor belongs to the Phase 2b scene-rules set gated by `mutators.sceneRules`.
+ */
+export function isNewSceneRuleItem(
+  kind: 'techLandmark' | 'garrison' | 'choke',
+  item: { type?: string; kind?: string } | null | undefined
+): boolean {
+  if (!item) return false;
+  if (kind === 'techLandmark') return item.type === 'substation' || item.type === 'watch_post';
+  if (kind === 'garrison') return item.type === 'fortified_ruin';
+  if (kind === 'choke') return item.kind === 'tunnel' || item.type === 'tunnel_portal';
+  return false;
+}
 
 export const EXPANSION_MAPS = [
   {

@@ -678,6 +678,16 @@ export interface NetSnapshot {
   events?: Array<Record<string, unknown>>;
 }
 
+export interface MatchMutators {
+  relics: boolean;
+  relicVictory: boolean;
+  caches: 'off' | 'standard' | 'chaos' | string | boolean;
+  disasters: 'off' | 'rare' | 'standard' | 'chaos' | string | boolean;
+  bridges: boolean;
+  sacredVictory: boolean;
+  sceneRules: boolean;
+}
+
 export interface SimulationLike {
   tick?: number;
   time?: number;
@@ -685,16 +695,7 @@ export interface SimulationLike {
   playerTeam?: number;
   winner?: number | null;
   gameOver?: boolean;
-  mutators?: {
-    relics?: boolean;
-    relicVictory?: boolean;
-    caches?: string | boolean;
-    disasters?: string | boolean;
-    bridges?: boolean;
-    sacredVictory?: boolean;
-    sceneRules?: boolean;
-    [k: string]: unknown;
-  };
+  mutators?: Partial<MatchMutators> & Record<string, unknown>;
   teams?: TeamState[];
   units?: UnitState[];
   buildings?: BuildingState[];

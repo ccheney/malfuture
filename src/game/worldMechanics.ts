@@ -11,7 +11,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
-import { GARRISON_TYPES, TECH_LANDMARKS } from './expansionConfig.js';
+import { GARRISON_TYPES, TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import type { CrossingKind, Link, SimulationLike, TeamState, UnitState } from './types.js';
 
 export const SKYDROP_COOLDOWN = 90.0;
@@ -799,7 +799,8 @@ export class WorldMechanics {
           tz: Math.floor(pos.z / TILE_SIZE),
         };
         const lmType = item.type || defaults[i % defaults.length];
-        let lmId: number | string = item.id !== undefined && item.id !== null && item.id !== '' ? item.id : `${lmType}_${i}`;
+        let lmId: number | string =
+          item.id !== undefined && item.id !== null && item.id !== '' ? item.id : `${lmType}_${i}`;
         if (usedIds.has(lmId)) {
           let suffix = i;
           while (usedIds.has(`${lmType}_${suffix}`)) suffix++;
@@ -1208,14 +1209,19 @@ export class WorldMechanics {
     this.sim?.pushAlert?.('capture', labelMap[target.type] || 'Tech Landmark captured!', target.x, target.z, team);
   }
 
-  captureLandmark(sapper: UnitState | null | undefined, landmarkId: number | string | null = null): TechLandmark | null {
+  captureLandmark(
+    sapper: UnitState | null | undefined,
+    landmarkId: number | string | null = null
+  ): TechLandmark | null {
     if (!sapper || sapper.hp <= 0) return null;
     if (!(sapper.isEngineer || sapper.type === 'engineer')) return null;
 
+    const sceneRulesOn = this.sim?.mutators?.sceneRules !== false;
     let target: TechLandmark | null = null;
     let bestDist = 4.5;
     for (let i = 0; i < this.techLandmarks.length; i++) {
       const lm = this.techLandmarks[i];
+      if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) continue;
       if (landmarkId !== null && lm.id !== landmarkId) continue;
       if (lm.owner === sapper.team) continue;
       const d = Math.hypot(sapper.x - lm.x, sapper.z - lm.z);
@@ -1235,9 +1241,11 @@ export class WorldMechanics {
   }
 
   getTeamPowerBonus(team: number): number {
+    const sceneRulesOn = this.sim?.mutators?.sceneRules !== false;
     let bonus = 0;
     for (let i = 0; i < this.techLandmarks.length; i++) {
       const lm = this.techLandmarks[i];
+      if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) continue;
       if (lm.owner !== team) continue;
       const cfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
       if (cfg && 'powerBonus' in cfg && typeof cfg.powerBonus === 'number') {
@@ -1371,7 +1379,10 @@ export class WorldMechanics {
       const byCrossing =
         Array.isArray(l.crossings) &&
         l.crossings.some(
-          (cr) => cr && cr.kind === kind && Math.hypot((cr.a[0] + cr.b[0]) * 0.5 - midX, (cr.a[1] + cr.b[1]) * 0.5 - midZ) <= 10
+          (cr) =>
+            cr &&
+            cr.kind === kind &&
+            Math.hypot((cr.a[0] + cr.b[0]) * 0.5 - midX, (cr.a[1] + cr.b[1]) * 0.5 - midZ) <= 10
         );
       if (byCrossing) {
         matched.push(l);
@@ -1471,7 +1482,8 @@ export class WorldMechanics {
       life: 0.85,
       maxLife: 0.85,
     });
-    const label = b.kind === 'viaduct' ? 'VIADUCT DESTROYED!' : b.kind === 'causeway' ? 'CAUSEWAY DESTROYED!' : 'BRIDGE DESTROYED!';
+    const label =
+      b.kind === 'viaduct' ? 'VIADUCT DESTROYED!' : b.kind === 'causeway' ? 'CAUSEWAY DESTROYED!' : 'BRIDGE DESTROYED!';
     this._emitPopup(label, b.x, b.z, this.sim?.localTeam ?? 0, '#ff4545');
     this._emitAudio('bridge_collapse', { x: b.x, z: b.z, bridgeId: b.id });
     this._emitAudio('bridge_destroyed', { x: b.x, z: b.z, bridgeId: b.id });
@@ -1527,7 +1539,11 @@ export class WorldMechanics {
       maxLife: 0.65,
     });
     const holoLabel =
-      target.kind === 'viaduct' ? 'HOLO-VIADUCT ONLINE!' : target.kind === 'causeway' ? 'HOLO-CAUSEWAY ONLINE!' : 'HOLO-BRIDGE ONLINE!';
+      target.kind === 'viaduct'
+        ? 'HOLO-VIADUCT ONLINE!'
+        : target.kind === 'causeway'
+          ? 'HOLO-CAUSEWAY ONLINE!'
+          : 'HOLO-BRIDGE ONLINE!';
     this._emitPopup(holoLabel, target.x, target.z, sapper.team, '#3ef7ff');
     this._emitAudio('bridge_holo', { x: target.x, z: target.z, team: sapper.team, bridgeId: target.id });
     return target;
@@ -1539,10 +1555,12 @@ export class WorldMechanics {
     if (!unit || unit.hp <= 0 || unit.hasRelicId || unit.garrisonedIn) return false;
     if (unit.type !== 'droid' && unit.type !== 'rocket') return false;
 
+    const sceneRulesOn = this.sim?.mutators?.sceneRules !== false;
     let sp: GarrisonEntry | null = null;
     let bestDist = 4.2;
     for (let i = 0; i < this.garrisons.length; i++) {
       const g = this.garrisons[i];
+      if (!sceneRulesOn && isNewSceneRuleItem('garrison', g)) continue;
       const maxOcc = g.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
       if (g.destroyed || g.occupants.length >= maxOcc) continue;
       if (strongpointId !== null && g.id !== strongpointId) continue;
@@ -1633,6 +1651,7 @@ export class WorldMechanics {
   ): boolean {
     const sp = this.garrisons.find((g) => g.id === strongpointId);
     if (!sp || sp.destroyed || !Number.isFinite(dmg) || dmg <= 0) return false;
+    if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('garrison', sp)) return false;
 
     let mult = 1.0 - clamp(sp.armor ?? 0, 0, 0.75);
     if (attacker?.weapon?.bonusVsBuilding) mult *= attacker.weapon.bonusVsBuilding;
@@ -1717,6 +1736,7 @@ export class WorldMechanics {
   collapseChoke(chokeId: number | string, attacker: { team?: number } | null = null): boolean {
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state !== 'intact') return false;
+    if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('choke', c)) return false;
 
     c.state = 'collapsed';
     c.hp = 0;
@@ -1784,6 +1804,7 @@ export class WorldMechanics {
   damageChoke(chokeId: number | string, dmg: number, attacker: { team?: number } | null = null): boolean {
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state === 'cleared' || !Number.isFinite(dmg) || dmg <= 0) return false;
+    if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('choke', c)) return false;
     if (c.state === 'intact') {
       c.hp = Math.max(0, c.hp - dmg);
       if (c.hp <= 0) return this.collapseChoke(chokeId, attacker);
@@ -1813,10 +1834,12 @@ export class WorldMechanics {
       }
     }
 
+    const sceneRulesOn = sim?.mutators?.sceneRules !== false;
     const activeRepairTeams = new Set<number>();
     for (let i = 0; i < this.techLandmarks.length; i++) {
       const lm = this.techLandmarks[i];
       lm.animPhase = (lm.animPhase + dt * 1.4) % (Math.PI * 2);
+      if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) continue;
 
       // Sapper instant proximity capture, or ground combat unit capture hold (3.5s)
       let capturedBySapper = false;
@@ -2172,8 +2195,10 @@ export class WorldMechanics {
     const invCell = useGrid ? 1.0 / (sim?._unitGridCellSize || 10) : 0;
     const dim = useGrid ? sim?._unitGridDim || 29 : 0;
     const maxC = dim - 1;
+    const sceneRulesOn = sim?.mutators?.sceneRules !== false;
     for (let i = 0; i < this.garrisons.length; i++) {
       const g = this.garrisons[i];
+      if (!sceneRulesOn && isNewSceneRuleItem('garrison', g)) continue;
       if (g.destroyed || g.occupants.length === 0 || g.owner < 0) continue;
 
       if (g.cooldown > 0) g.cooldown = Math.max(0, g.cooldown - dt);
@@ -2352,14 +2377,17 @@ export class WorldMechanics {
   }
 
   getHudSummary(team = this.sim?.localTeam ?? 0) {
+    const sceneRulesOn = this.sim?.mutators?.sceneRules !== false;
     return {
-      techLandmarks: this.techLandmarks.map((l) => ({
-        id: l.id,
-        type: l.type,
-        x: l.x,
-        z: l.z,
-        owner: l.owner,
-      })),
+      techLandmarks: this.techLandmarks
+        .filter((l) => sceneRulesOn || !isNewSceneRuleItem('techLandmark', l))
+        .map((l) => ({
+          id: l.id,
+          type: l.type,
+          x: l.x,
+          z: l.z,
+          owner: l.owner,
+        })),
       skydropReady: this.hasSkydropPad(team) && (this.skydropCooldowns[team] || 0) <= 0,
       skydropCooldown: Math.max(0, this.skydropCooldowns[team] || 0),
       geoPowerBonus: this.getTeamPowerBonus(team),
@@ -2368,17 +2396,27 @@ export class WorldMechanics {
         train: { ...this.maglev.train },
         waystations: this.maglev.waystations.map((w) => ({ id: w.id, owner: w.owner, x: w.x, z: w.z })),
       },
-      bridges: this.bridges.map((b) => ({ id: b.id, kind: b.kind, state: b.state, hp: b.hp, maxHp: b.maxHp, x: b.x, z: b.z })),
-      garrisons: this.garrisons.map((g) => ({
-        id: g.id,
-        type: g.type,
-        owner: g.owner,
-        count: g.occupants.length,
-        max: g.maxOccupants ?? MAX_GARRISON_OCCUPANTS,
-        destroyed: g.destroyed,
-        x: g.x,
-        z: g.z,
+      bridges: this.bridges.map((b) => ({
+        id: b.id,
+        kind: b.kind,
+        state: b.state,
+        hp: b.hp,
+        maxHp: b.maxHp,
+        x: b.x,
+        z: b.z,
       })),
+      garrisons: this.garrisons
+        .filter((g) => sceneRulesOn || !isNewSceneRuleItem('garrison', g))
+        .map((g) => ({
+          id: g.id,
+          type: g.type,
+          owner: g.owner,
+          count: g.occupants.length,
+          max: g.maxOccupants ?? MAX_GARRISON_OCCUPANTS,
+          destroyed: g.destroyed,
+          x: g.x,
+          z: g.z,
+        })),
       sacredSites: this.sacredSites.map((s) => ({
         id: s.id,
         owner: s.owner,
@@ -2388,16 +2426,18 @@ export class WorldMechanics {
         z: s.z,
       })),
       sacredVictory: { ...this.sacredVictory },
-      collapsibleChokes: this.collapsibleChokes.map((c) => ({
-        id: c.id,
-        kind: c.kind,
-        type: c.type,
-        state: c.state,
-        hp: c.hp,
-        debrisHp: c.debrisHp,
-        x: c.x,
-        z: c.z,
-      })),
+      collapsibleChokes: this.collapsibleChokes
+        .filter((c) => sceneRulesOn || !isNewSceneRuleItem('choke', c))
+        .map((c) => ({
+          id: c.id,
+          kind: c.kind,
+          type: c.type,
+          state: c.state,
+          hp: c.hp,
+          debrisHp: c.debrisHp,
+          x: c.x,
+          z: c.z,
+        })),
     };
   }
 

@@ -16,7 +16,7 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { isCityBuildingProp } from '../engine/render/programsAndBuffers.js';
-import { TECH_LANDMARKS } from './expansionConfig.js';
+import { TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import { BIOME } from './mapGen.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';
 
@@ -584,6 +584,7 @@ export class HazardSystem {
       for (let i = 0; i < landmarks.length; i++) {
         const lm = landmarks[i];
         if (!lm || (lm.owner ?? -1) < 0) continue;
+        if (sim.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm)) continue;
         const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
         const cfgRadar =
           lmCfg && 'radarRadiusTiles' in lmCfg && typeof lmCfg.radarRadiusTiles === 'number'
@@ -734,8 +735,7 @@ export class HazardSystem {
 
     let target: CryoLeak | null = null;
     if (leakId !== null && leakId !== undefined) {
-      target =
-        this.cryoLeaks.find((c) => !c.sealed && (c.id === leakId || String(c.id) === String(leakId))) || null;
+      target = this.cryoLeaks.find((c) => !c.sealed && (c.id === leakId || String(c.id) === String(leakId))) || null;
       if (!target) return null;
       const d = Math.hypot(engineer.x - target.pumpX, engineer.z - target.pumpZ);
       if (d > 4.2) return null;
@@ -1204,9 +1204,12 @@ export class HazardSystem {
             number,
           ]
       ),
-      cryoLeaks: this.cryoLeaks.map((c) => [c.id, r1(c.steamTimer), c.sealed ? 1 : 0] as [number | string, number, number]),
+      cryoLeaks: this.cryoLeaks.map(
+        (c) => [c.id, r1(c.steamTimer), c.sealed ? 1 : 0] as [number | string, number, number]
+      ),
       streetTransformers: this.streetTransformers.map(
-        (t) => [t.id, Math.round(t.hp), t.destroyed ? 1 : 0, r1(t.arcTimer)] as [number | string, number, number, number]
+        (t) =>
+          [t.id, Math.round(t.hp), t.destroyed ? 1 : 0, r1(t.arcTimer)] as [number | string, number, number, number]
       ),
     };
   }

@@ -9,6 +9,7 @@
 
 import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen, type Mat4Like } from '../engine/math.js';
 import { SALVAGE_RELAY_RATE, SALVAGE_RELAY_VTX_RATE, SALVAGE_INFLUENCE_RADIUS } from './config.js';
+import { isNewSceneRuleItem } from './expansionConfig.js';
 import type { MapObjectDescription, MapObjectKind, MapObjectStub, SimulationLike } from './types.js';
 
 export type { MapObjectDescription, MapObjectKind, MapObjectStub };
@@ -186,10 +187,11 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   }
 
   // 3. Tech Landmarks
+  const hideNewSceneRules = sim.mutators?.sceneRules === false;
   const landmarks = sim.worldMechanics?.techLandmarks || [];
   for (let i = 0; i < landmarks.length; i++) {
     const lm = landmarks[i];
-    if (!lm) continue;
+    if (!lm || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
     if (!isExploredOrVisible(sim, localTeam, lm.x, lm.z, 2)) continue;
     items.push({
       kind: 'tech_landmark',
@@ -279,7 +281,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const garrisons = sim.worldMechanics?.garrisons || [];
   for (let i = 0; i < garrisons.length; i++) {
     const g = garrisons[i];
-    if (!g || g.hp <= 0) continue;
+    if (!g || g.hp <= 0 || (hideNewSceneRules && isNewSceneRuleItem('garrison', g))) continue;
     if (!isExploredOrVisible(sim, localTeam, g.x, g.z, 2)) continue;
     items.push({
       kind: 'garrison',
@@ -548,7 +550,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const chokes = sim.worldMechanics?.collapsibleChokes || [];
   for (let i = 0; i < chokes.length; i++) {
     const ch = chokes[i];
-    if (!ch || ch.state === 'cleared') continue;
+    if (!ch || ch.state === 'cleared' || (hideNewSceneRules && isNewSceneRuleItem('choke', ch))) continue;
     if (!isExploredOrVisible(sim, localTeam, ch.x, ch.z, 2)) continue;
     items.push({
       kind: 'choke',
@@ -718,7 +720,7 @@ export function describeMapObject(
 
   if (kind === 'tech_landmark') {
     const lm = (sim.worldMechanics?.techLandmarks || []).find((item) => item && item.id === id);
-    if (!lm) return null;
+    if (!lm || (sim.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm))) return null;
     const meta = LANDMARK_META[lm.type] || {
       title: 'PRE-FRACTURE TECH LANDMARK',
       howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
@@ -867,7 +869,7 @@ export function describeMapObject(
 
   if (kind === 'garrison') {
     const g = (sim.worldMechanics?.garrisons || []).find((item) => item && item.id === id);
-    if (!g || g.hp <= 0) return null;
+    if (!g || g.hp <= 0 || (sim.mutators?.sceneRules === false && isNewSceneRuleItem('garrison', g))) return null;
     const occCount = Array.isArray(g.occupants)
       ? g.occupants.length
       : Array.isArray(g.occupantIds)
@@ -1076,10 +1078,18 @@ export function describeMapObject(
       barRatio: steam ? clamp(cl.steamTimer / 10, 0, 1) : null,
       barText: steam ? `${Math.ceil(cl.steamTimer)}s` : '',
       barClass: 'cargo-fill voltaic',
-      badges: sealed ? ['PUMP SEALED', 'HAZARD CLEARED'] : ['-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM'],
-      howToUse: sealed
-        ? 'An Engineer has sealed the adjacent pump house, clearing the cryo hazard.'
-        : 'Send an Engineer to the adjacent pump house to seal the leak, lure enemy Tanks into the spill, or shoot it with Thermite Crawlers to flash-boil steam.',
+      badges:
+        sim.mutators?.sceneRules === false
+          ? ['-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM']
+          : sealed
+            ? ['PUMP SEALED', 'HAZARD CLEARED']
+            : ['-40% HEAVY VEHICLE SPD', 'FLAME BOILS STEAM'],
+      howToUse:
+        sim.mutators?.sceneRules === false
+          ? 'Lure enemy Tanks/Siege Striders into the spill, or shoot it with Thermite Crawlers to flash-boil a blinding steam screen.'
+          : sealed
+            ? 'An Engineer has sealed the adjacent pump house, clearing the cryo hazard.'
+            : 'Send an Engineer to the adjacent pump house to seal the leak, lure enemy Tanks into the spill, or shoot it with Thermite Crawlers to flash-boil steam.',
       benefit: 'Slows heavy tracked armor by 40%, and thermal hits create a 10s vision-blocking steam cloud.',
       x: cl.x,
       y: groundY(sim, cl.x, cl.z, cl.y),
@@ -1315,7 +1325,7 @@ export function describeMapObject(
     const chokes = sim.worldMechanics?.collapsibleChokes || [];
     const ch =
       chokes.find((item, idx) => item && (item.id === id || (typeof item.id !== 'number' && idx + 1 === id))) || null;
-    if (!ch) return null;
+    if (!ch || (sim.mutators?.sceneRules === false && isNewSceneRuleItem('choke', ch))) return null;
     const isTunnel = ch.kind === 'tunnel';
     const collapsed = ch.state === 'collapsed';
     const curHp = collapsed ? (ch.debrisHp ?? 0) : (ch.hp ?? 0);
