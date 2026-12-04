@@ -16,8 +16,6 @@ flat in float vSeedRand;
 flat in vec3 vNeonA;
 flat in vec3 vNeonB;
 
-uniform float uHdrEnabled;
-
 // @include ./commonLighting.glsl
 
 layout(location = 0) out vec4 outColor;

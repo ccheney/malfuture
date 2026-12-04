@@ -1,32 +1,10 @@
-uniform vec3 uSunDir;
-uniform vec3 uSunColor;
-uniform vec3 uSkyAmbient;
-uniform vec3 uShadowTint;
-uniform vec3 uInkColor;
-uniform vec3 uFogExploredTint;
-uniform vec3 uHazeColor;
-uniform vec3 uCameraPos;
-uniform mat4 uLightViewProj;
+// @include ./commonUbo.glsl
+
 uniform sampler2D uShadowMap;
 uniform sampler2D uHatchTex;
 uniform sampler2D uFogTex;
 uniform sampler2D uPanelInkTex;
 uniform sampler2D uCityGlowTex;
-uniform float uMapWorldSize;
-uniform float uIgnoreFog;
-uniform float uTime;
-uniform float uShadowEnabled;
-uniform float uWeatherSnow;
-uniform float uWeatherWetness;
-uniform float uWeatherNight;
-uniform float uWeatherLightning;
-uniform float uDisasterReentry;
-uniform float uIonStorm;
-uniform float uAcidLevelOffset;
-
-uniform int uPointLightCount;
-uniform vec4 uPointLightPosRad[24];
-uniform vec4 uPointLightColor[24];
 
 const vec2 SHADOW_TEXEL = vec2(1.0 / 2048.0);
 

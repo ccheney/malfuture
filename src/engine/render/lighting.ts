@@ -4,6 +4,7 @@
  */
 
 import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
+import { COMMON_LIGHTING_UBO_BINDING, COMMON_LIGHTING_UBO_FLOATS } from '../gl.js';
 import { PALETTE, getTeamColor, hexToRgb } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import {
@@ -111,6 +112,8 @@ interface PointLightPools {
   crystalPool: CrystalLightCandidate[];
   crystalList: CrystalLightCandidate[];
 }
+
+const UBO_IDENTITY_MAT4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 export const lightingMethods = {
   _isWorldVisible(
@@ -803,68 +806,197 @@ export const lightingMethods = {
     this._envUniforms.acidLevelOffset = expEnv?.acidLevelOffset || 0;
   },
 
+  _initCommonLightingUbo(this: RendererContext): void {
+    const gl = this.gl;
+    if (!gl || typeof gl.createBuffer !== 'function' || gl.UNIFORM_BUFFER === undefined) return;
+    if (!this._commonLightingData || this._commonLightingData.length !== COMMON_LIGHTING_UBO_FLOATS) {
+      this._commonLightingData = new Float32Array(COMMON_LIGHTING_UBO_FLOATS);
+    }
+    const buf = gl.createBuffer();
+    if (!buf) return;
+    gl.bindBuffer(gl.UNIFORM_BUFFER, buf);
+    gl.bufferData(gl.UNIFORM_BUFFER, this._commonLightingData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+    this._commonLightingUbo = buf;
+    this._uboSyncedSeq = -1;
+  },
+
+  _syncCommonLightingUbo(this: RendererContext, camera: CameraLike | null | undefined, time: number): boolean {
+    const gl = this.gl;
+    const ubo = this._commonLightingUbo;
+    const d = this._commonLightingData;
+    if (!ubo || !d || !gl || gl.UNIFORM_BUFFER === undefined || typeof gl.bindBufferBase !== 'function') {
+      return false;
+    }
+
+    const seq = this._frameRenderSeq || 0;
+    const hdr = Boolean(this.hdrActive);
+    const hdrP3 = Boolean(hdr && this.hdrColorSpace === 'display-p3-linear');
+    const disableSsr = this.perfRelief?.enableWetCurbSsr === false;
+    const ignoreFog = Boolean(this.ignoreFog);
+
+    const needsUpload =
+      seq === 0 ||
+      this._uboSyncedSeq !== seq ||
+      this._uboSyncedCam !== (camera ?? null) ||
+      this._uboSyncedTime !== time ||
+      this._uboSyncedIgnoreFog !== ignoreFog ||
+      this._uboSyncedHdr !== hdr ||
+      this._uboSyncedHdrP3 !== hdrP3 ||
+      this._uboSyncedDisableSsr !== disableSsr;
+
+    if (needsUpload) {
+      d.set(camera?.viewProj || UBO_IDENTITY_MAT4, 0);
+      d.set(camera?.view || UBO_IDENTITY_MAT4, 16);
+      d.set(this._lightViewProj || UBO_IDENTITY_MAT4, 32);
+
+      const sunDir = this.sunDir;
+      d[48] = sunDir[0];
+      d[49] = sunDir[1];
+      d[50] = sunDir[2];
+      d[51] = this.mapWorldSize;
+
+      const sunCol = this.sunColor;
+      d[52] = sunCol[0];
+      d[53] = sunCol[1];
+      d[54] = sunCol[2];
+      d[55] = ignoreFog ? 1.0 : 0.0;
+
+      const skyAmb = this.skyAmbient;
+      d[56] = skyAmb[0];
+      d[57] = skyAmb[1];
+      d[58] = skyAmb[2];
+      d[59] = time;
+
+      const shTint = this.shadowTint;
+      d[60] = shTint[0];
+      d[61] = shTint[1];
+      d[62] = shTint[2];
+      d[63] = this.graphics?.shadows ? 1.0 : 0.0;
+
+      const inkCol = this.inkColor;
+      d[64] = inkCol[0];
+      d[65] = inkCol[1];
+      d[66] = inkCol[2];
+      d[67] = this._envUniforms.snow;
+
+      const fogTint = this.fogExploredTint;
+      d[68] = fogTint[0];
+      d[69] = fogTint[1];
+      d[70] = fogTint[2];
+      d[71] = this._envUniforms.wetness;
+
+      const hazeCol = this.hazeColor;
+      d[72] = hazeCol[0];
+      d[73] = hazeCol[1];
+      d[74] = hazeCol[2];
+      d[75] = this._envUniforms.night;
+
+      const eye = camera?.eye;
+      d[76] = eye ? eye[0] : 0;
+      d[77] = eye ? eye[1] : 0;
+      d[78] = eye ? eye[2] : 0;
+      d[79] = this._envUniforms.lightning;
+
+      d[80] = this._envUniforms.disasterReentry || 0;
+      d[81] = this._envUniforms.ionStorm || 0;
+      d[82] = this._envUniforms.acidLevelOffset || 0;
+      d[83] = hdr ? 1.0 : 0.0;
+
+      d[84] = hdrP3 ? 1.0 : 0.0;
+      d[85] = disableSsr ? 1.0 : 0.0;
+      d[86] = this._pointLightCount;
+      d[87] = 0.0;
+
+      d.set(this._pointLightPosRad, 88);
+      d.set(this._pointLightColor, 184);
+
+      gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, d);
+      gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, COMMON_LIGHTING_UBO_BINDING, ubo);
+
+      this._uboSyncedSeq = seq;
+      this._uboSyncedCam = camera ?? null;
+      this._uboSyncedTime = time;
+      this._uboSyncedIgnoreFog = ignoreFog;
+      this._uboSyncedHdr = hdr;
+      this._uboSyncedHdrP3 = hdrP3;
+      this._uboSyncedDisableSsr = disableSsr;
+    }
+
+    return true;
+  },
+
   _bindCommonLightingUniforms(this: RendererContext, program: ProgramLike, camera: CameraLike, time: number): void {
     const gl = this.gl;
     const u = program._uniforms;
 
-    if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
-    if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
-    if (u.uLightViewProj) gl.uniformMatrix4fv(u.uLightViewProj, false, this._lightViewProj);
+    const uboActive = Boolean(program._hasCommonLightingUbo && this._syncCommonLightingUbo?.(camera, time));
+    if (!uboActive) {
+      if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+      if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
+      if (u.uLightViewProj) gl.uniformMatrix4fv(u.uLightViewProj, false, this._lightViewProj);
 
-    if (u.uSunDir) gl.uniform3fv(u.uSunDir, this.sunDir);
-    if (u.uSunColor) gl.uniform3fv(u.uSunColor, this.sunColor);
-    if (u.uSkyAmbient) gl.uniform3fv(u.uSkyAmbient, this.skyAmbient);
-    if (u.uShadowTint) gl.uniform3fv(u.uShadowTint, this.shadowTint);
-    if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.inkColor);
-    if (u.uFogExploredTint) gl.uniform3fv(u.uFogExploredTint, this.fogExploredTint);
-    if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, this.hazeColor);
-    if (u.uCameraPos && camera?.eye) gl.uniform3fv(u.uCameraPos, camera.eye);
+      if (u.uSunDir) gl.uniform3fv(u.uSunDir, this.sunDir);
+      if (u.uSunColor) gl.uniform3fv(u.uSunColor, this.sunColor);
+      if (u.uSkyAmbient) gl.uniform3fv(u.uSkyAmbient, this.skyAmbient);
+      if (u.uShadowTint) gl.uniform3fv(u.uShadowTint, this.shadowTint);
+      if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.inkColor);
+      if (u.uFogExploredTint) gl.uniform3fv(u.uFogExploredTint, this.fogExploredTint);
+      if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, this.hazeColor);
+      if (u.uCameraPos && camera?.eye) gl.uniform3fv(u.uCameraPos, camera.eye);
 
-    if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, this.mapWorldSize);
-    if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.ignoreFog ? 1.0 : 0.0);
-    if (u.uTime) gl.uniform1f(u.uTime, time);
-    if (u.uShadowEnabled) gl.uniform1f(u.uShadowEnabled, this.graphics.shadows ? 1.0 : 0.0);
-    if (u.uWeatherSnow) gl.uniform1f(u.uWeatherSnow, this._envUniforms.snow);
-    if (u.uWeatherWetness) gl.uniform1f(u.uWeatherWetness, this._envUniforms.wetness);
-    if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
-    if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
-    if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
-    if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
-    if (u.uAcidLevelOffset) gl.uniform1f(u.uAcidLevelOffset, this._envUniforms.acidLevelOffset || 0);
-    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
-    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
-    if (u.uDisableWetCurbSsr) {
-      gl.uniform1f(u.uDisableWetCurbSsr, this.perfRelief?.enableWetCurbSsr === false ? 1.0 : 0.0);
+      if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, this.mapWorldSize);
+      if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.ignoreFog ? 1.0 : 0.0);
+      if (u.uTime) gl.uniform1f(u.uTime, time);
+      if (u.uShadowEnabled) gl.uniform1f(u.uShadowEnabled, this.graphics.shadows ? 1.0 : 0.0);
+      if (u.uWeatherSnow) gl.uniform1f(u.uWeatherSnow, this._envUniforms.snow);
+      if (u.uWeatherWetness) gl.uniform1f(u.uWeatherWetness, this._envUniforms.wetness);
+      if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
+      if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
+      if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
+      if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
+      if (u.uAcidLevelOffset) gl.uniform1f(u.uAcidLevelOffset, this._envUniforms.acidLevelOffset || 0);
+      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+      if (u.uDisableWetCurbSsr) {
+        gl.uniform1f(u.uDisableWetCurbSsr, this.perfRelief?.enableWetCurbSsr === false ? 1.0 : 0.0);
+      }
+
+      if (u.uPointLightCount) gl.uniform1i(u.uPointLightCount, this._pointLightCount);
+      if (u['uPointLightPosRad[0]'] || u.uPointLightPosRad) {
+        gl.uniform4fv(u['uPointLightPosRad[0]'] || u.uPointLightPosRad, this._pointLightPosRad);
+      }
+      if (u['uPointLightColor[0]'] || u.uPointLightColor) {
+        gl.uniform4fv(u['uPointLightColor[0]'] || u.uPointLightColor, this._pointLightColor);
+      }
     }
 
-    if (u.uPointLightCount) gl.uniform1i(u.uPointLightCount, this._pointLightCount);
-    if (u['uPointLightPosRad[0]'] || u.uPointLightPosRad) {
-      gl.uniform4fv(u['uPointLightPosRad[0]'] || u.uPointLightPosRad, this._pointLightPosRad);
-    }
-    if (u['uPointLightColor[0]'] || u.uPointLightColor) {
-      gl.uniform4fv(u['uPointLightColor[0]'] || u.uPointLightColor, this._pointLightColor);
-    }
-
+    const bindSamplers = !uboActive || !program._commonSamplersBound;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
-    if (u.uShadowMap) gl.uniform1i(u.uShadowMap, 0);
+    if (bindSamplers && u.uShadowMap) gl.uniform1i(u.uShadowMap, 0);
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.procTex.hatchTex);
-    if (u.uHatchTex) gl.uniform1i(u.uHatchTex, 1);
+    if (bindSamplers && u.uHatchTex) gl.uniform1i(u.uHatchTex, 1);
 
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.fogTex);
-    if (u.uFogTex) gl.uniform1i(u.uFogTex, 2);
+    if (bindSamplers && u.uFogTex) gl.uniform1i(u.uFogTex, 2);
 
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, this.procTex.panelInkTex);
-    if (u.uPanelInkTex) gl.uniform1i(u.uPanelInkTex, 3);
+    if (bindSamplers && u.uPanelInkTex) gl.uniform1i(u.uPanelInkTex, 3);
 
     if (this.cityGlowTex) {
       gl.activeTexture(gl.TEXTURE10);
       gl.bindTexture(gl.TEXTURE_2D, this.cityGlowTex);
-      if (u.uCityGlowTex) gl.uniform1i(u.uCityGlowTex, 10);
+      if (bindSamplers && u.uCityGlowTex) gl.uniform1i(u.uCityGlowTex, 10);
+    }
+    if (uboActive && !program._commonSamplersBound) {
+      program._commonSamplersBound = true;
     }
   },
 
@@ -887,24 +1019,36 @@ export const lightingMethods = {
     gl.cullFace(gl.BACK);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    gl.useProgram(prog);
-    gl.uniformMatrix4fv(prog._uniforms.uLightViewProj, false, this._lightViewProj);
+    const smProg = this.programs.shadowMatrixInstanced;
+    const canInstanceShadows = Boolean(
+      smProg &&
+      typeof gl.createVertexArray === 'function' &&
+      typeof gl.vertexAttribDivisor === 'function' &&
+      typeof gl.drawElementsInstanced === 'function' &&
+      this._drawEntitiesShadowInstanced
+    );
+    if (canInstanceShadows && this._drawEntitiesShadowInstanced) {
+      this._drawEntitiesShadowInstanced(drawList, sim, time);
+    } else {
+      gl.useProgram(prog);
+      gl.uniformMatrix4fv(prog._uniforms.uLightViewProj, false, this._lightViewProj);
 
-    for (let i = 0; i < drawList.length; i++) {
-      const item = drawList[i];
-      if (!item.inShadow) continue;
-      this._ensurePartMats?.(item, time, sim);
-      const parts = item.model.parts;
-      const partMats = item._partMats;
-      for (let p = 0; p < parts.length; p++) {
-        const part = parts[p];
-        const worldMat = partMats ? partMats[p] : null;
-        if (!worldMat) continue;
-        gl.uniformMatrix4fv(prog._uniforms.uModel, false, worldMat);
-        gl.bindVertexArray(part.vao);
-        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
-        this._stats.drawCalls++;
-        this._stats.triangles += part.indexCount / 3;
+      for (let i = 0; i < drawList.length; i++) {
+        const item = drawList[i];
+        if (!item.inShadow) continue;
+        this._ensurePartMats?.(item, time, sim);
+        const parts = item.model.parts;
+        const partMats = item._partMats;
+        for (let p = 0; p < parts.length; p++) {
+          const part = parts[p];
+          const worldMat = partMats ? partMats[p] : null;
+          if (!worldMat) continue;
+          gl.uniformMatrix4fv(prog._uniforms.uModel, false, worldMat);
+          gl.bindVertexArray(part.vao);
+          gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+          this._stats.drawCalls++;
+          this._stats.triangles += part.indexCount / 3;
+        }
       }
     }
 

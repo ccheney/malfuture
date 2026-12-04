@@ -10,14 +10,18 @@
  *  - Transparent FX overlay (projectiles, orbital catalyst beam, hover shadows, waypoints, placement)
  */
 
+import commonUbo from './shaders/commonUbo.glsl?raw';
 import commonLighting from './shaders/commonLighting.glsl?raw';
 import shadowDepthVs from './shaders/shadowDepth.vert?raw';
 import shadowDepthFs from './shaders/shadowDepth.frag?raw';
 import shadowInstancedVs from './shaders/shadowInstanced.vert?raw';
+import shadowMatrixInstancedVs from './shaders/shadowMatrixInstanced.vert?raw';
 import terrainCelVs from './shaders/terrainCel.vert?raw';
 import terrainCelFs from './shaders/terrainCel.frag?raw';
 import meshCelVs from './shaders/meshCel.vert?raw';
 import meshCelFs from './shaders/meshCel.frag?raw';
+import meshCelInstancedVs from './shaders/meshCelInstanced.vert?raw';
+import meshCelInstancedFs from './shaders/meshCelInstanced.frag?raw';
 import propInstancedVs from './shaders/propInstanced.vert?raw';
 import propInstancedFs from './shaders/propInstanced.frag?raw';
 import crystalInstancedVs from './shaders/crystalInstanced.vert?raw';
@@ -31,6 +35,8 @@ import fxOverlayVs from './shaders/fxOverlay.vert?raw';
 import fxOverlayFs from './shaders/fxOverlay.frag?raw';
 import unitOutlineVs from './shaders/unitOutline.vert?raw';
 import unitOutlineFs from './shaders/unitOutline.frag?raw';
+import unitOutlineInstancedVs from './shaders/unitOutlineInstanced.vert?raw';
+import unitOutlineInstancedFs from './shaders/unitOutlineInstanced.frag?raw';
 import wave2WaterVs from './shaders/wave2Water.vert?raw';
 import wave2WaterFs from './shaders/wave2Water.frag?raw';
 import wave2HexDomeVs from './shaders/wave2HexDome.vert?raw';
@@ -39,20 +45,27 @@ import wave2FxFs from './shaders/wave2Fx.frag?raw';
 import signageVs from './shaders/signage.vert?raw';
 import signageFs from './shaders/signage.frag?raw';
 
+const resolvedCommonLighting = commonLighting.replace('// @include ./commonUbo.glsl', `\n${commonUbo}`);
+
 function withCommonLighting(src: string): string {
-  return src.replace('// @include ./commonLighting.glsl', `\n${commonLighting}`);
+  return src
+    .replace('// @include ./commonLighting.glsl', `\n${resolvedCommonLighting}`)
+    .replace('// @include ./commonUbo.glsl', `\n${commonUbo}`);
 }
 
 export const SHADOW_DEPTH_VS: string = shadowDepthVs;
 export const SHADOW_DEPTH_FS: string = shadowDepthFs;
 export const SHADOW_INSTANCED_VS: string = shadowInstancedVs;
-export const TERRAIN_CEL_VS: string = terrainCelVs;
+export const SHADOW_MATRIX_INSTANCED_VS: string = shadowMatrixInstancedVs;
+export const TERRAIN_CEL_VS: string = withCommonLighting(terrainCelVs);
 export const TERRAIN_CEL_FS: string = withCommonLighting(terrainCelFs);
-export const MESH_CEL_VS: string = meshCelVs;
+export const MESH_CEL_VS: string = withCommonLighting(meshCelVs);
 export const MESH_CEL_FS: string = withCommonLighting(meshCelFs);
-export const PROP_INSTANCED_VS: string = propInstancedVs;
+export const MESH_CEL_INSTANCED_VS: string = withCommonLighting(meshCelInstancedVs);
+export const MESH_CEL_INSTANCED_FS: string = withCommonLighting(meshCelInstancedFs);
+export const PROP_INSTANCED_VS: string = withCommonLighting(propInstancedVs);
 export const PROP_INSTANCED_FS: string = withCommonLighting(propInstancedFs);
-export const CRYSTAL_INSTANCED_VS: string = crystalInstancedVs;
+export const CRYSTAL_INSTANCED_VS: string = withCommonLighting(crystalInstancedVs);
 export const CRYSTAL_INSTANCED_FS: string = withCommonLighting(crystalInstancedFs);
 export const FULLSCREEN_VS: string = fullscreenVs;
 export const BLOOM_BLUR_FS: string = bloomBlurFs;
@@ -63,16 +76,18 @@ export const FX_OVERLAY_VS: string = fxOverlayVs;
 export const FX_OVERLAY_FS: string = fxOverlayFs;
 export const UNIT_OUTLINE_VS: string = unitOutlineVs;
 export const UNIT_OUTLINE_FS: string = unitOutlineFs;
+export const UNIT_OUTLINE_INSTANCED_VS: string = withCommonLighting(unitOutlineInstancedVs);
+export const UNIT_OUTLINE_INSTANCED_FS: string = withCommonLighting(unitOutlineInstancedFs);
 
 // ============================================================================
 // Wave 2 Overhaul Shaders: Moebius Water/Ford, Aegis Hex Domes, Extended FX
 // ============================================================================
 
-export const WAVE2_WATER_VS: string = wave2WaterVs;
+export const WAVE2_WATER_VS: string = withCommonLighting(wave2WaterVs);
 export const WAVE2_WATER_FS: string = withCommonLighting(wave2WaterFs);
 export const WAVE2_HEX_DOME_VS: string = wave2HexDomeVs;
 export const WAVE2_HEX_DOME_FS: string = wave2HexDomeFs;
 export const WAVE2_FX_VS: string = FX_OVERLAY_VS;
 export const WAVE2_FX_FS: string = wave2FxFs;
-export const SIGNAGE_VS: string = signageVs;
+export const SIGNAGE_VS: string = withCommonLighting(signageVs);
 export const SIGNAGE_FS: string = withCommonLighting(signageFs);

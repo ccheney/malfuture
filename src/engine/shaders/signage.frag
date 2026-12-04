@@ -10,7 +10,6 @@ in vec3 vColor;
 in vec3 vFlags;
 
 uniform sampler2D uSignageTex;
-uniform float uHdrEnabled;
 
 // @include ./commonLighting.glsl
 

@@ -9,9 +9,7 @@ layout(location = 4) in vec3 aFlags;
 layout(location = 5) in vec4 iPosScale;     // wx, wy, wz, scale
 layout(location = 6) in vec4 iRotPhaseType; // yaw, phase, type (0=viridian, 1=voltaic, 2 or 3=starfire), objectId
 
-uniform mat4 uViewProj;
-uniform mat4 uView;
-uniform float uTime;
+// @include ./commonUbo.glsl
 
 out vec3 vWorldPos;
 out vec3 vWorldNormal;

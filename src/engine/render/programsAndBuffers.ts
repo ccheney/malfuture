@@ -21,10 +21,13 @@ import {
   SHADOW_DEPTH_VS,
   SHADOW_DEPTH_FS,
   SHADOW_INSTANCED_VS,
+  SHADOW_MATRIX_INSTANCED_VS,
   TERRAIN_CEL_VS,
   TERRAIN_CEL_FS,
   MESH_CEL_VS,
   MESH_CEL_FS,
+  MESH_CEL_INSTANCED_VS,
+  MESH_CEL_INSTANCED_FS,
   PROP_INSTANCED_VS,
   PROP_INSTANCED_FS,
   CRYSTAL_INSTANCED_VS,
@@ -38,6 +41,8 @@ import {
   FX_OVERLAY_FS,
   UNIT_OUTLINE_VS,
   UNIT_OUTLINE_FS,
+  UNIT_OUTLINE_INSTANCED_VS,
+  UNIT_OUTLINE_INSTANCED_FS,
   SIGNAGE_VS,
   SIGNAGE_FS,
 } from '../shaders.js';
@@ -47,6 +52,8 @@ export type GLContextLike = WebGL2RenderingContext;
 
 export interface ProgramLike extends WebGLProgram {
   _uniforms: Record<string, WebGLUniformLocation | null>;
+  _hasCommonLightingUbo?: boolean;
+  _commonSamplersBound?: boolean;
 }
 
 export interface RendererProgramSpec {
@@ -58,8 +65,10 @@ export interface RendererProgramSpec {
 export interface RendererProgramMap {
   shadowDepth?: ProgramLike;
   shadowInstanced?: ProgramLike;
+  shadowMatrixInstanced?: ProgramLike;
   terrainCel?: ProgramLike;
   meshCel?: ProgramLike;
+  meshCelInstanced?: ProgramLike;
   propInstanced?: ProgramLike;
   crystalInstanced?: ProgramLike;
   bloomBlur?: ProgramLike;
@@ -68,6 +77,7 @@ export interface RendererProgramMap {
   composite?: ProgramLike;
   fxOverlay?: ProgramLike;
   unitOutline?: ProgramLike;
+  unitOutlineInstanced?: ProgramLike;
   signage?: ProgramLike;
   iconStudio?: ProgramLike;
   [key: string]: ProgramLike | undefined;
@@ -296,6 +306,25 @@ export interface PropChunk {
 export interface InstancedBatchPart {
   mesh: ModelPartLike;
   vao: WebGLVertexArrayObject;
+}
+
+export interface EntityPartBatch {
+  part: ModelPartLike;
+  gbufVao: WebGLVertexArrayObject | null;
+  gbufVbo: WebGLBuffer | null;
+  gbufData: Float32Array | null;
+  gbufCap: number;
+  gbufCount: number;
+  shadowVao: WebGLVertexArrayObject | null;
+  shadowVbo: WebGLBuffer | null;
+  shadowData: Float32Array | null;
+  shadowCap: number;
+  shadowCount: number;
+  outlineVao: WebGLVertexArrayObject | null;
+  outlineVbo: WebGLBuffer | null;
+  outlineData: Float32Array | null;
+  outlineCap: number;
+  outlineCount: number;
 }
 
 export interface PropBatch {
@@ -1107,6 +1136,17 @@ export interface RendererContext {
   _pointLightPosRad: Float32Array;
   _pointLightColor: Float32Array;
   _pointLightCount: number;
+  _commonLightingUbo?: WebGLBuffer | null;
+  _commonLightingData?: Float32Array;
+  _frameRenderSeq?: number;
+  _uboSyncedSeq?: number;
+  _uboSyncedTime?: number;
+  _uboSyncedCam?: CameraLike | null;
+  _uboSyncedIgnoreFog?: boolean;
+  _uboSyncedHdr?: boolean;
+  _uboSyncedHdrP3?: boolean;
+  _uboSyncedDisableSsr?: boolean;
+  _entityPartBatches?: Map<ModelPartLike, EntityPartBatch>;
   _particles: PooledParticle[];
   _particleCursor: number;
   _particleRng: number;
@@ -1153,7 +1193,15 @@ export interface RendererContext {
     h: number
   ) => boolean;
   _getShadowHalfSpan: (camera: CameraLike) => number;
+  _initCommonLightingUbo?: () => void;
+  _syncCommonLightingUbo?: (camera: CameraLike | null | undefined, time: number) => boolean;
   _bindCommonLightingUniforms: (program: ProgramLike, camera: CameraLike, time: number) => void;
+  _disposeEntityPartBatches?: () => void;
+  _drawEntitiesShadowInstanced?: (
+    drawList: RenderableItem[],
+    sim: RenderSimulationLike | null | undefined,
+    time: number
+  ) => boolean;
   sampleTerrainHeight: (wx: number, wz: number) => number;
   _applyTerrainPlacementUniforms: (
     tProg: ProgramLike,
@@ -1593,8 +1641,10 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
   return [
     { key: 'shadowDepth', vs: SHADOW_DEPTH_VS, fs: SHADOW_DEPTH_FS },
     { key: 'shadowInstanced', vs: SHADOW_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
+    { key: 'shadowMatrixInstanced', vs: SHADOW_MATRIX_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
     { key: 'terrainCel', vs: TERRAIN_CEL_VS, fs: TERRAIN_CEL_FS },
     { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
+    { key: 'meshCelInstanced', vs: MESH_CEL_INSTANCED_VS, fs: MESH_CEL_INSTANCED_FS },
     { key: 'propInstanced', vs: PROP_INSTANCED_VS, fs: PROP_INSTANCED_FS },
     { key: 'crystalInstanced', vs: CRYSTAL_INSTANCED_VS, fs: CRYSTAL_INSTANCED_FS },
     { key: 'bloomBlur', vs: FULLSCREEN_VS, fs: BLOOM_BLUR_FS },
@@ -1603,6 +1653,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
     { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
     { key: 'unitOutline', vs: UNIT_OUTLINE_VS, fs: UNIT_OUTLINE_FS },
+    { key: 'unitOutlineInstanced', vs: UNIT_OUTLINE_INSTANCED_VS, fs: UNIT_OUTLINE_INSTANCED_FS },
     { key: 'signage', vs: SIGNAGE_VS, fs: SIGNAGE_FS },
     { key: 'iconStudio', vs: ICON_STUDIO_VS, fs: ICON_STUDIO_FS },
   ];
@@ -1679,6 +1730,7 @@ export const programsAndBuffersMethods = {
    * Register/upload modelLibrary meshes (accepts either pre-uploaded VAOs or raw vertex/index arrays).
    */
   setModelLibrary(this: RendererContext, modelLibrary: ModelLibraryLike | null): void {
+    this._disposeEntityPartBatches?.();
     this.modelLibrary = modelLibrary;
     this._iconCache = {};
     if (!modelLibrary) return;

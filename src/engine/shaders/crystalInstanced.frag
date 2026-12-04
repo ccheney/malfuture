@@ -12,8 +12,6 @@ in float vType;
 in float vObjectId;
 in float vLocalY;
 
-uniform float uHdrEnabled;
-
 // @include ./commonLighting.glsl
 
 layout(location = 0) out vec4 outColor;

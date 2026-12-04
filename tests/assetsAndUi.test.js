@@ -1636,3 +1636,252 @@ test('Wave2Renderer._resolvePassContext unwraps nested camera before direct came
   assert.equal(forwardedCam.eye[1], 50);
   assert.equal(forwardedCam.eye[2], 65);
 });
+
+// 94. CommonLighting UBO Packing & Hardware-Instanced Entity / Shadow / Outline Batching
+test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and zoom-outline passes batch per mesh part', async () => {
+  const { lightingMethods } = await import('../src/engine/render/lighting.js');
+  const { entityPassMethods } = await import('../src/engine/render/entityPass.js');
+  const { COMMON_LIGHTING_UBO_FLOATS } = await import('../src/engine/gl.js');
+
+  let uboUploads = 0;
+  let uniform3fvCalls = 0;
+  let uniformMat4Calls = 0;
+  let samplerSetCalls = 0;
+  let bindBaseCalls = [];
+  const divisors = new Map();
+  const instancedDraws = [];
+  let nonInstancedDraws = 0;
+  let depthMaskState = true;
+  let blendEnabled = false;
+
+  const mockGl = {
+    UNIFORM_BUFFER: 0x8a11,
+    ARRAY_BUFFER: 0x8892,
+    ELEMENT_ARRAY_BUFFER: 0x8893,
+    DYNAMIC_DRAW: 0x88e8,
+    FLOAT: 0x1406,
+    TRIANGLES: 0x0004,
+    UNSIGNED_INT: 0x1405,
+    DEPTH_TEST: 0x0b71,
+    CULL_FACE: 0x0b44,
+    BACK: 0x0405,
+    BLEND: 0x0be2,
+    SRC_ALPHA: 0x0302,
+    ONE_MINUS_SRC_ALPHA: 0x0303,
+    ZERO: 0,
+    ONE: 1,
+    DEPTH_BUFFER_BIT: 0x0100,
+    TEXTURE0: 0x84c0,
+    TEXTURE1: 0x84c1,
+    TEXTURE2: 0x84c2,
+    TEXTURE3: 0x84c3,
+    TEXTURE10: 0x84ca,
+    TEXTURE_2D: 0x0de1,
+    FRAMEBUFFER: 0x8d40,
+    createBuffer: () => ({ id: 'buf' }),
+    createVertexArray: () => ({ id: 'vao' }),
+    deleteBuffer() {},
+    deleteVertexArray() {},
+    bindBuffer() {},
+    bindVertexArray() {},
+    bufferData() {},
+    bufferSubData(target, _offset, data) {
+      if (target === mockGl.UNIFORM_BUFFER) uboUploads++;
+      return data?.length;
+    },
+    bindBufferBase(target, index, buf) {
+      bindBaseCalls.push({ target, index, buf });
+    },
+    enableVertexAttribArray() {},
+    vertexAttribPointer() {},
+    vertexAttribDivisor(loc, div) {
+      divisors.set(loc, div);
+    },
+    useProgram() {},
+    activeTexture() {},
+    bindTexture() {},
+    uniform1i() {
+      samplerSetCalls++;
+    },
+    uniform1f() {},
+    uniform2f() {},
+    uniform3f() {},
+    uniform4fv() {},
+    uniform3fv() {
+      uniform3fvCalls++;
+    },
+    uniformMatrix4fv() {
+      uniformMat4Calls++;
+    },
+    bindFramebuffer() {},
+    viewport() {},
+    enable(cap) {
+      if (cap === mockGl.BLEND) blendEnabled = true;
+    },
+    disable(cap) {
+      if (cap === mockGl.BLEND) blendEnabled = false;
+    },
+    cullFace() {},
+    depthMask(flag) {
+      depthMaskState = flag;
+    },
+    blendFuncSeparate() {},
+    clear() {},
+    drawElements() {
+      nonInstancedDraws++;
+    },
+    drawElementsInstanced(mode, count, type, offset, primcount) {
+      instancedDraws.push({ mode, count, type, offset, primcount });
+    },
+  };
+
+  const viewProj = new Float32Array(16).fill(2);
+  const view = new Float32Array(16).fill(3);
+  const lightViewProj = new Float32Array(16).fill(4);
+  const cam = {
+    viewProj,
+    view,
+    eye: new Float32Array([12, 48, 74]),
+    height: 80,
+  };
+
+  const ctx = {
+    gl: mockGl,
+    width: 1280,
+    height: 720,
+    canvas: { clientWidth: 1280 },
+    gbuffer: { fbo: {}, rt1: {}, width: 1280, height: 720 },
+    shadowFbo: {},
+    shadowDepthTex: {},
+    fogTex: {},
+    cityGlowTex: {},
+    procTex: { hatchTex: {}, panelInkTex: {} },
+    sunDir: new Float32Array([0.6, 0.7, 0.35]),
+    sunColor: new Float32Array([1, 0.95, 0.9]),
+    skyAmbient: new Float32Array([0.3, 0.35, 0.45]),
+    shadowTint: new Float32Array([0.15, 0.18, 0.25]),
+    inkColor: new Float32Array([0.05, 0.06, 0.08]),
+    fogExploredTint: new Float32Array([0.12, 0.16, 0.24]),
+    hazeColor: new Float32Array([0.2, 0.24, 0.32]),
+    mapWorldSize: 240,
+    ignoreFog: false,
+    hdrActive: false,
+    hdrColorSpace: 'srgb',
+    graphics: { shadows: true },
+    perfRelief: { enableWetCurbSsr: true },
+    _envUniforms: {
+      snow: 0.25,
+      wetness: 0.5,
+      night: 0.75,
+      lightning: 0.1,
+      disasterReentry: 0,
+      ionStorm: 0,
+      acidLevelOffset: 0,
+    },
+    _lightViewProj: lightViewProj,
+    _pointLightPosRad: new Float32Array(96),
+    _pointLightColor: new Float32Array(96),
+    _pointLightCount: 2,
+    _commonLightingUbo: null,
+    _commonLightingData: new Float32Array(COMMON_LIGHTING_UBO_FLOATS),
+    _frameRenderSeq: 1,
+    _uboSyncedSeq: -1,
+    _entityPartBatches: new Map(),
+    _propBatches: [],
+    _ambientBatches: {},
+    _stats: { drawCalls: 0, triangles: 0 },
+    programs: {
+      shadowDepth: { _uniforms: { uLightViewProj: 1, uModel: 2 } },
+      shadowMatrixInstanced: { _uniforms: { uLightViewProj: 1 } },
+      meshCel: { _uniforms: { uTint: 1 } },
+      meshCelInstanced: {
+        _hasCommonLightingUbo: true,
+        _uniforms: { uShadowMap: 1, uHatchTex: 2, uFogTex: 3, uPanelInkTex: 4, uCityGlowTex: 5 },
+      },
+      unitOutline: { _uniforms: {} },
+      unitOutlineInstanced: {
+        _hasCommonLightingUbo: true,
+        _uniforms: { uNormalDepthIdTex: 1, uResolution: 2, uOutlineAlpha: 3, uOutlineRadiusNdc: 4 },
+      },
+    },
+    _initCommonLightingUbo: lightingMethods._initCommonLightingUbo,
+    _syncCommonLightingUbo: lightingMethods._syncCommonLightingUbo,
+    _bindCommonLightingUniforms: lightingMethods._bindCommonLightingUniforms,
+    _drawEntitiesShadowInstanced: entityPassMethods._drawEntitiesShadowInstanced,
+    _ensurePartMats(item) {
+      item._matsReady = true;
+    },
+  };
+  ctx._pointLightPosRad.set([10, 2, 30, 8]);
+  ctx._pointLightColor.set([0.2, 0.8, 1.0, 1.5]);
+
+  ctx._initCommonLightingUbo();
+  const progA = ctx.programs.meshCelInstanced;
+  const progB = {
+    _hasCommonLightingUbo: true,
+    _uniforms: { uShadowMap: 1, uHatchTex: 2, uFogTex: 3, uPanelInkTex: 4, uCityGlowTex: 5 },
+  };
+  const progC = {
+    _hasCommonLightingUbo: true,
+    _uniforms: { uShadowMap: 1, uHatchTex: 2, uFogTex: 3, uPanelInkTex: 4, uCityGlowTex: 5 },
+  };
+
+  ctx._bindCommonLightingUniforms(progA, cam, 12.5);
+  ctx._bindCommonLightingUniforms(progB, cam, 12.5);
+  ctx._bindCommonLightingUniforms(progC, cam, 12.5);
+  // Repeat on progA in same frame should not re-set samplers either
+  ctx._bindCommonLightingUniforms(progA, cam, 12.5);
+
+  assert.equal(uboUploads, 1, 'CommonLighting UBO must upload only once per frame across programs');
+  assert.equal(uniform3fvCalls, 0, 'UBO-backed programs must not upload individual vec3 uniforms');
+  assert.equal(uniformMat4Calls, 0, 'UBO-backed programs must not upload individual mat4 uniforms');
+  assert.equal(samplerSetCalls, 15, '5 shared samplers bound once per unique UBO program (3 programs * 5 samplers)');
+  assert.equal(bindBaseCalls[0]?.index, 0, 'CommonLighting UBO must bind to binding slot 0');
+  assert.equal(ctx._commonLightingData[0], 2);
+  assert.equal(ctx._commonLightingData[16], 3);
+  assert.equal(ctx._commonLightingData[32], 4);
+  assert.equal(ctx._commonLightingData[51], 240);
+  assert.equal(ctx._commonLightingData[59], 12.5);
+  assert.equal(ctx._commonLightingData[76], 12);
+  assert.equal(ctx._commonLightingData[86], 2);
+  assert.equal(ctx._commonLightingData[88], 10);
+  assert.equal(ctx._commonLightingData[187], 1.5);
+
+  // 3 units sharing 1 mesh part -> 1 G-buffer draw, 1 shadow draw, 1 zoom-outline draw (3*8=24 instances)
+  const sharedPart = { vbo: {}, ebo: {}, vao: {}, indexCount: 12, indexType: mockGl.UNSIGNED_INT };
+  const makeItem = (id, wx) => ({
+    inCamera: true,
+    inShadow: true,
+    isBuilding: false,
+    entity: { id, team: 0, type: 'tank' },
+    factionColors: { primary: [0.2, 0.9, 1.0], secondary: [1, 1, 1], accent: [0.9, 0.4, 0.1] },
+    objectId: id / 255,
+    hitFlash: 0,
+    emissiveBoost: 1,
+    buildProgress: 1,
+    wx,
+    wy: 0,
+    wz: 20,
+    yaw: 0,
+    sx: 1,
+    sy: 1,
+    sz: 1,
+    model: { parts: [sharedPart] },
+    _partMats: [new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, wx, 0, 20, 1])],
+  });
+  const items = [makeItem(1, 10), makeItem(2, 14), makeItem(3, 18)];
+
+  entityPassMethods._drawEntitiesGBuffer.call(ctx, items, {}, cam, 12.5);
+  lightingMethods._drawShadowPass.call(ctx, items, {}, 12.5);
+  entityPassMethods._drawUnitZoomOutlines.call(ctx, items, {}, cam, 12.5);
+
+  assert.equal(nonInstancedDraws, 0, 'All shared parts must use hardware instancing instead of drawElements');
+  assert.equal(instancedDraws.length, 3, 'Expected 1 instanced draw each for G-buffer, shadow, and zoom outlines');
+  assert.equal(instancedDraws[0].primcount, 3, 'G-buffer must instance all 3 units in 1 draw call');
+  assert.equal(instancedDraws[1].primcount, 3, 'Shadow pass must instance all 3 units in 1 draw call');
+  assert.equal(instancedDraws[2].primcount, 24, 'Zoom outlines must instance 3 units * 8 dirs = 24 in 1 draw call');
+  assert.equal(divisors.get(13), 1, 'G-buffer instance attributes use divisor = 1');
+  assert.equal(divisors.get(8), 8, 'Zoom outline instance attributes use divisor = 8');
+  assert.equal(depthMaskState, true, '_drawUnitZoomOutlines must restore depthMask(true)');
+  assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');
+});

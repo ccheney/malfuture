@@ -7,8 +7,7 @@ layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor;
 layout(location = 4) in vec3 aFlags;
 
-uniform mat4 uViewProj;
-uniform mat4 uView;
+// @include ./commonUbo.glsl
 uniform mat4 uModel;
 uniform mat3 uNormalMat;
 

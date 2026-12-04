@@ -624,6 +624,7 @@ export class Wave2Renderer {
   _identityMat: Float32Array;
   _normalMat: Float32Array;
   _fallbackCamera: { viewProj: Float32Array; view: Float32Array; eye: Float32Array };
+  _boundCamScratch?: Partial<Wave2CameraLike>;
   fxBatch: DynamicBufferState | null;
   _fxVerts: Float32Array;
   _fxIndices: Uint32Array;
@@ -1108,7 +1109,11 @@ export class Wave2Renderer {
 
     const activeCam = camera && camera.eye ? camera : this._fallbackCamera;
     if (this.renderer && typeof this.renderer._bindCommonLightingUniforms === 'function') {
-      this.renderer._bindCommonLightingUniforms(program, activeCam, time);
+      const boundCam =
+        viewProj && viewProj !== activeCam.viewProj
+          ? Object.assign((this._boundCamScratch ??= {}), activeCam, { viewProj })
+          : activeCam;
+      this.renderer._bindCommonLightingUniforms(program, boundCam, time);
       if (u.uViewProj && viewProj) gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
       return;
     }

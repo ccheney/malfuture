@@ -20,6 +20,7 @@ import {
   createDynamicBuffer,
   createFullscreenQuad,
   createTexture2D,
+  COMMON_LIGHTING_UBO_FLOATS,
   getShaderRegistry,
   invalidateShaderRegistry,
   releaseProgram,
@@ -207,6 +208,17 @@ export class ComicRenderer {
   _pointLightPosRad: Float32Array;
   _pointLightColor: Float32Array;
   _pointLightCount: number;
+  _commonLightingUbo: WebGLBuffer | null;
+  _commonLightingData: Float32Array;
+  _frameRenderSeq: number;
+  _uboSyncedSeq: number;
+  _uboSyncedTime: number;
+  _uboSyncedCam: CameraLike | null;
+  _uboSyncedIgnoreFog: boolean;
+  _uboSyncedHdr: boolean;
+  _uboSyncedHdrP3: boolean;
+  _uboSyncedDisableSsr: boolean;
+  _entityPartBatches: Map<ModelPartLike, import('./render/programsAndBuffers.js').EntityPartBatch>;
   programs: RendererProgramMap;
   _shadersReady: boolean;
   procTex: ProceduralTexturesLike;
@@ -407,10 +419,22 @@ export class ComicRenderer {
     this._lightTarget = new Float32Array(3);
     this._lightUp = new Float32Array([0, 1, 0]);
 
-    // Dynamic point lights scratch
+    // Dynamic point lights & CommonLighting UBO
     this._pointLightPosRad = new Float32Array(MAX_POINT_LIGHTS * 4);
     this._pointLightColor = new Float32Array(MAX_POINT_LIGHTS * 4);
     this._pointLightCount = 0;
+    this._commonLightingUbo = null;
+    this._commonLightingData = new Float32Array(COMMON_LIGHTING_UBO_FLOATS);
+    this._frameRenderSeq = 0;
+    this._uboSyncedSeq = -1;
+    this._uboSyncedTime = Number.NaN;
+    this._uboSyncedCam = null;
+    this._uboSyncedIgnoreFog = false;
+    this._uboSyncedHdr = false;
+    this._uboSyncedHdrP3 = false;
+    this._uboSyncedDisableSsr = false;
+    this._entityPartBatches = new Map();
+    this._initCommonLightingUbo?.();
 
     // Compile all shader programs (or defer for async KHR_parallel_shader_compile)
     const deferShaders = Boolean(options.deferShaders || options.deferPrograms);
@@ -863,6 +887,10 @@ export class ComicRenderer {
     this._configureHdrBuffer(this.width, this.height, false);
 
     // Clear stale GPU resources before recreating objects for the new context
+    this._disposeEntityPartBatches?.();
+    this._commonLightingUbo = null;
+    this._uboSyncedSeq = -1;
+    this._initCommonLightingUbo?.();
     this._disposePropBatches();
     this._disposeAmbientBatches();
     this._disposeDebrisBatches();
@@ -1283,6 +1311,8 @@ export class ComicRenderer {
 
     const drawList = this._buildRenderables(sim, time, alpha, camBounds, shadowBounds);
     this.wave2Renderer?.update?.(sim, time, uiState?.paused ? 0 : dt);
+    this._frameRenderSeq = ((this._frameRenderSeq || 0) + 1) | 0;
+    if (this._frameRenderSeq === 0) this._frameRenderSeq = 1;
 
     if (this.graphics.shadows) {
       this._shadowFrameIdx = (this._shadowFrameIdx + 1) | 0;
@@ -1356,6 +1386,11 @@ export class ComicRenderer {
     }
     this.signageAtlas?.dispose();
     this.signagePass?.dispose();
+    this._disposeEntityPartBatches?.();
+    if (this._commonLightingUbo) {
+      gl.deleteBuffer(this._commonLightingUbo);
+      this._commonLightingUbo = null;
+    }
     this._disposePropBatches();
     this._disposeAmbientBatches();
     this._disposeDebrisBatches();

@@ -23,7 +23,6 @@ uniform float uEntitySnow;
 uniform float uVetRank;
 uniform vec3 uVetTrimColor;
 uniform float uStealthFade;
-uniform float uHdrEnabled;
 
 // @include ./commonLighting.glsl
 

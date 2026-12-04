@@ -7,9 +7,7 @@ layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor; // r: isFord, g: shoreProx, b: depth
 layout(location = 4) in vec3 aFlags;
 
-uniform mat4 uViewProj;
-uniform mat4 uView;
-uniform float uTime;
+// @include ./commonUbo.glsl
 
 out vec3 vWorldPos;
 out vec3 vWorldNormal;

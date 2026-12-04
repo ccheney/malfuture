@@ -14,13 +14,20 @@ const INCLUDE_RE = /^[ \t]*\/\/[ \t]*@include[ \t]+(\S+)[ \t]*$/gm;
  * @returns {string}
  */
 export function resolveShaderIncludes(source, shadersDir = SHADERS_DIR) {
-  return source.replace(INCLUDE_RE, (match, relPath) => {
-    const targetPath = path.resolve(shadersDir, relPath);
-    if (!fs.existsSync(targetPath)) {
-      throw new Error(`Missing shader include "${relPath}" resolved to "${targetPath}"`);
-    }
-    return fs.readFileSync(targetPath, 'utf8');
-  });
+  let out = source;
+  for (let pass = 0; pass < 4; pass++) {
+    INCLUDE_RE.lastIndex = 0;
+    if (!INCLUDE_RE.test(out)) break;
+    INCLUDE_RE.lastIndex = 0;
+    out = out.replace(INCLUDE_RE, (match, relPath) => {
+      const targetPath = path.resolve(shadersDir, relPath);
+      if (!fs.existsSync(targetPath)) {
+        throw new Error(`Missing shader include "${relPath}" resolved to "${targetPath}"`);
+      }
+      return fs.readFileSync(targetPath, 'utf8');
+    });
+  }
+  return out;
 }
 
 /**

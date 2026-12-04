@@ -9,7 +9,6 @@ in vec2 vUv;
 in vec3 vColor;
 in vec3 vFlags;
 
-uniform mat4 uView;
 uniform sampler2D uNoiseTex;
 uniform sampler2D uRootTex;
 uniform sampler2D uBiomeTex;
@@ -20,7 +19,6 @@ uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
 uniform float uShowInfluence;
 uniform vec3 uInfluenceColor;
-uniform float uDisableWetCurbSsr;
 
 // @include ./commonLighting.glsl
 

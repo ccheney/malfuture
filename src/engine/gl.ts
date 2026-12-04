@@ -7,6 +7,8 @@
 
 export const VERTEX_STRIDE_FLOATS = 14;
 export const VERTEX_STRIDE_BYTES = VERTEX_STRIDE_FLOATS * 4;
+export const COMMON_LIGHTING_UBO_BINDING = 0;
+export const COMMON_LIGHTING_UBO_FLOATS = 280;
 
 export interface KHRParallelShaderCompile {
   readonly COMPLETION_STATUS_KHR: number;
@@ -143,6 +145,8 @@ declare global {
   }
   interface WebGLProgram {
     _uniforms?: Record<string, WebGLUniformLocation | null>;
+    _hasCommonLightingUbo?: boolean;
+    _commonSamplersBound?: boolean;
   }
 }
 
@@ -401,6 +405,7 @@ export function compileProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc:
   }
 
   program._uniforms = getUniformLocations(gl, program);
+  bindCommonLightingBlock(gl, program);
   return program;
 }
 
@@ -729,6 +734,7 @@ export async function compileProgramsAsync(
     gl.deleteShader(vsShader);
     gl.deleteShader(fsShader);
     program._uniforms = getUniformLocations(gl, program);
+    bindCommonLightingBlock(gl, program);
 
     for (let k = 0; k < keys.length; k++) {
       const boundProg = registry.register(vsSrc, fsSrc, program);
@@ -784,6 +790,18 @@ export async function compileProgramsAsync(
   }
 
   return result;
+}
+
+/**
+ * Bind `CommonLighting` uniform block (if declared in a linked program) to slot 0.
+ */
+export function bindCommonLightingBlock(gl: WebGL2RenderingContext, program: WebGLProgram): void {
+  if (typeof gl.getUniformBlockIndex !== 'function' || typeof gl.uniformBlockBinding !== 'function') return;
+  const blockIdx = gl.getUniformBlockIndex(program, 'CommonLighting');
+  if (blockIdx !== undefined && blockIdx !== gl.INVALID_INDEX && blockIdx !== 0xffffffff && blockIdx >= 0) {
+    gl.uniformBlockBinding(program, blockIdx, COMMON_LIGHTING_UBO_BINDING);
+    program._hasCommonLightingUbo = true;
+  }
 }
 
 /**

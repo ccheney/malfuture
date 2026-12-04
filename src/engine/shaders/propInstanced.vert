@@ -9,8 +9,7 @@ layout(location = 4) in vec3 aFlags;
 layout(location = 5) in vec4 iPosScale;     // wx, wy, wz, scale
 layout(location = 6) in vec4 iRotPhaseType; // yaw, seed, 0, objectId
 
-uniform mat4 uViewProj;
-uniform mat4 uView;
+// @include ./commonUbo.glsl
 uniform float uPropHeightScale;
 
 out vec3 vWorldPos;
