@@ -3,6 +3,7 @@
  */
 
 import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
+import { MAPGEN_VERSION, type MapId } from '../types.js';
 import { EXPANSION_MAPS } from '../expansionConfig.js';
 import {
   WAVE2_MAPS,
@@ -12,7 +13,7 @@ import {
   WAVE2_HAZARD_CONFIG,
 } from '../wave2MapConfig.js';
 
-export { WAVE2_MAPS, WAVE2_MAP_CATALOG, WAVE2_MAP_BY_ID, WAVE2_HAZARD_CONFIG, EXPANSION_MAPS };
+export { MAPGEN_VERSION, WAVE2_MAPS, WAVE2_MAP_CATALOG, WAVE2_MAP_BY_ID, WAVE2_HAZARD_CONFIG, EXPANSION_MAPS };
 
 export const LEGACY_GEN_SIZE = 144;
 export const DEFAULT_ROAD_GRID_LINES = [28, 58, 88, 118, 148, 174];
@@ -35,6 +36,12 @@ export const EXPANSION_MAP_BY_ID: Record<string, (typeof EXPANSION_MAPS)[number]
   EXPANSION_MAPS.map((m) => [m.id, m])
 );
 
+/**
+ * Registry of preset map ids. `generateMap` only checks `MAP_SEEDS[mapId]` to recognise a preset;
+ * the seed values below are NOT used for generation since #32 (every preset is generated from
+ * `resolveMapSeed`, which returns `DEFAULT_PRESET_MAP_SEED`). They stay unused until the curated
+ * per-map seeds land in Phase 3 (#79).
+ */
 export const MAP_SEEDS: Record<string, number> = {
   // 2P (locked deterministic seeds)
   rustbasin: 104729,
@@ -106,6 +113,8 @@ export interface ScrapFieldSpec extends WorldTilePoint {
 }
 
 export interface MapProp {
+  id?: number;
+  stage?: string;
   type: string;
   x: number;
   y: number;
@@ -312,7 +321,14 @@ export interface ProceduralConfigSummary {
   roadTopology?: string;
 }
 
+export interface MapGenerationMetrics {
+  routerNodeExpansions: number;
+  placementAttempts: number;
+  propsPlaced: number;
+}
+
 export interface MapDataFields {
+  mapgenVersion?: number;
   id: string;
   seed: number;
   theme: string;
@@ -363,6 +379,7 @@ export interface MapDataFields {
   ambientEmitters?: AmbientEmitterAnchor[];
   catenaryLinks?: CatenaryLink[];
   vignettes?: MapVignetteAnchor[];
+  generationMetrics?: MapGenerationMetrics;
   _baseCornerR?: Float32Array;
   _baseCornerG?: Float32Array;
   _baseCornerB?: Float32Array;
@@ -572,7 +589,7 @@ export const INDUSTRIAL_PROPS = [
   'orbitalLiftAnchor',
 ];
 
-export const INDUSTRIAL_ACCENTS = ['pipeBridge', 'cyberCrateCluster', 'streetLamp', 'cyberFence', 'parkedCar'];
+export const INDUSTRIAL_ACCENTS = ['cyberCrateCluster', 'streetLamp', 'cyberFence', 'parkedCar'];
 
 export const BIO_CIVIC_PROPS = [
   'hydroponicFarm',
@@ -602,33 +619,84 @@ export const BIO_CIVIC_ACCENTS = [
   'cyberFence',
 ];
 
-export const FRONTIER_OUTSKIRT_SPECS: Array<[string, string[], number, number]> = [
-  ['cargoContainerYard', ['baseRim', 'roadside', 'dirtScatter'], 22, 15.0],
-  ['droneHangarBay', ['baseRim', 'roadside', 'dirtScatter'], 16, 16.5],
-  ['plasmaSubstation', ['baseRim', 'roadside', 'dirtScatter'], 20, 15.0],
-  ['neonFuelDepot', ['baseRim', 'roadside', 'dirtScatter'], 18, 15.5],
-  ['coolingTowerTwin', ['riverbank', 'baseRim', 'dirtScatter'], 16, 16.5],
-  ['freightSiloRow', ['roadside', 'baseRim', 'dirtScatter'], 18, 15.5],
-  ['hydroponicFarm', ['riverbank', 'baseRim', 'dirtScatter'], 20, 15.0],
-  ['botanicalBiodome', ['riverbank', 'cliffRim', 'dirtScatter'], 16, 16.5],
-  ['verticalGreenhouse', ['baseRim', 'riverbank', 'dirtScatter'], 16, 16.0],
-  ['nightMarketBazaar', ['baseRim', 'roadside', 'dirtScatter'], 16, 16.5],
-  ['modularClinicBlock', ['baseRim', 'roadside', 'dirtScatter'], 14, 17.0],
-  ['transitHubPavilion', ['curb', 'roadside', 'baseRim'], 16, 16.0],
-  ['solarMarketCanopy', ['baseRim', 'roadside', 'dirtScatter'], 18, 15.5],
-  ['cyberParkFountain', ['baseRim', 'roadside', 'dirtScatter'], 14, 17.5],
-  ['holoMonument', ['baseRim', 'cliffRim', 'roadside'], 14, 18.0],
-  ['neonCapsuleHotel', ['curb', 'roadside', 'baseRim'], 14, 16.5],
-  ['monorailStation', ['roadside', 'curb', 'baseRim'], 12, 17.5],
-  ['skyGardenTerrace', ['riverbank', 'baseRim', 'cliffRim'], 12, 17.5],
-  ['synthBroadcastSpire', ['cliffRim', 'outerRidge', 'baseRim'], 14, 17.0],
-  ['holoArcadePlaza', ['curb', 'roadside', 'baseRim'], 14, 16.5],
-  ['orbitalLiftAnchor', ['cliffRim', 'baseRim', 'dirtScatter'], 10, 18.5],
-  ['substationRelayTower', ['roadside', 'baseRim', 'dirtScatter'], 16, 15.5],
-  ['cyberBazaarPavilion', ['curb', 'roadside', 'baseRim'], 16, 15.5],
-];
+/**
+ * Every generation stage that stamps prop ids (`MapProp.stage`), plus `sim_prop`, the simulation's
+ * fallback for props placed without a generator id. Each name must map to a distinct
+ * `propStageKey24`, or two stages would share one id space (checked in tests/mapGen.test.js).
+ */
+export const PROP_ID_STAGES: readonly string[] = Object.freeze([
+  'scatter',
+  'district_core',
+  'district_curb',
+  'district_lot',
+  'district_infill',
+  'maglev_rail',
+  'frontier_hardware',
+  'vignettes',
+  'highway_dressing',
+  'expansion_frame',
+  'frontier_outpost',
+  'acid_islet',
+  'sky_drone',
+  'rock_crag',
+  'tree_cluster',
+  'spore_fern',
+  'bush_moss',
+  'sim_prop',
+]);
 
-export function normalizeSeed(raw: unknown, fallback = 1337): number {
+/** 24-bit, non-zero key of a stage name (FNV-1a folded), the high part of every prop id. */
+export function propStageKey24(stage: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < stage.length; i++) {
+    h ^= stage.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  // `>>> 0` keeps the fold unsigned; a signed fold gave negative ids for about half the stages.
+  return (((h ^ (h >>> 16)) >>> 0) % 0xffffff) + 1;
+}
+
+/**
+ * Derive a deterministic positive safe-integer prop ID from `(stage, anchorTile, slot)`
+ * so adding or removing props in other generation stages leaves existing IDs unchanged.
+ */
+export function deriveStablePropId(stage: string, anchorTile: number, slot = 0): number {
+  const stage24 = propStageKey24(stage);
+  const tile16 = Math.max(0, Math.floor(anchorTile)) & 0xffff;
+  const slot12 = Math.max(0, Math.floor(slot)) & 0xfff;
+  return stage24 * 0x10000000 + tile16 * 0x1000 + slot12 + 1;
+}
+
+export const DEFAULT_PRESET_MAP_SEED = 1337;
+
+/**
+ * Resolve the deterministic seed for a preset or procedural map. This is the one place that
+ * decides which seed a map is generated from.
+ *
+ * - `explicitSeed` is a top-level seed: a replay header, a save, the dev review mode, a host's
+ *   resolved lobby seed or a test that passes `seed` to `Simulation`. It is the only override a
+ *   preset accepts.
+ * - `proceduralSeed` is the procedural generator's seed (`procedural.seed` in a match or lobby
+ *   config). It is read only when `mapId === 'procedural'`, and then before `explicitSeed`: each
+ *   caller passes its own procedural precedence chain here, so this function never reorders the
+ *   seed a procedural map gets. A preset never reads it, so a seed the player typed or rerolled
+ *   for a procedural map cannot leak into a preset.
+ * - With neither, the map falls back to the played seed (`DEFAULT_PRESET_MAP_SEED`, 1337 in
+ *   Phase 0) so tests and gameplay generate the same maps.
+ */
+export function resolveMapSeed(mapId: MapId, explicitSeed?: unknown, proceduralSeed?: unknown): number {
+  const fallback = DEFAULT_PRESET_MAP_SEED;
+  const hasValue = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
+  if (mapId === 'procedural' && hasValue(proceduralSeed)) {
+    return normalizeSeed(proceduralSeed, fallback);
+  }
+  if (hasValue(explicitSeed)) {
+    return normalizeSeed(explicitSeed, fallback);
+  }
+  return fallback;
+}
+
+export function normalizeSeed(raw: unknown, fallback = DEFAULT_PRESET_MAP_SEED): number {
   if (raw === undefined || raw === null || raw === '') return fallback >>> 0;
   if (typeof raw === 'number' && Number.isFinite(raw)) return Math.floor(raw) >>> 0;
   const str = String(raw).trim();

@@ -4,7 +4,7 @@
 
 import { TILE_SIZE } from '../../engine/math.js';
 import { BASE_ALLOY_STORAGE, BUILDINGS, REPAIR_CONFIG } from '../config.js';
-import type { NetSnapshot } from '../types.js';
+import { MAPGEN_VERSION, type NetSnapshot } from '../types.js';
 import type {
   SimActiveSwarm,
   SimBuildingState,
@@ -23,6 +23,10 @@ import { restoreWaypoints } from './commands.js';
 export const netSnapshotApplyMethods = {
   applyNetSnapshot(this: Simulation, snap: NetSnapshot): boolean {
     if (!snap || typeof snap !== 'object') return false;
+    // NetSession refuses a mismatched host at hello, lobby state and match start, and disconnects
+    // on the first mismatched snapshot. This is a quiet backstop: refuse like any other invalid input.
+    const expectedMapgen = this.map?.mapgenVersion ?? MAPGEN_VERSION;
+    if (snap.mapgenVersion !== expectedMapgen) return false;
 
     if (Number.isFinite(snap.time)) this.time = snap.time;
     if (Number.isFinite(snap.tick)) this.tick = snap.tick;
@@ -725,6 +729,10 @@ export const netSnapshotApplyMethods = {
     if (snap.dayNight && this.dayNight) {
       if (snap.dayNight.enabled !== undefined) this.dayNight.enabled = Boolean(snap.dayNight.enabled);
       if (Number.isFinite(snap.dayNight.timeOfDay)) this.dayNight.timeOfDay = snap.dayNight.timeOfDay;
+      if (snap.dayNight.cycleDurationSec !== undefined && Number.isFinite(snap.dayNight.cycleDurationSec)) {
+        this.dayNight.cycleDurationSec = snap.dayNight.cycleDurationSec;
+      }
+      if (snap.dayNight.forceNight !== undefined) this.dayNight.forceNight = Boolean(snap.dayNight.forceNight);
     }
     if (snap.weather && this.weather) {
       Object.assign(this.weather, snap.weather);

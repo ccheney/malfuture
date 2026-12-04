@@ -6,7 +6,8 @@
 
 import { SIM_DT } from './config.js';
 import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
-import type { SimulationLike } from './types.js';
+import { MAPGEN_VERSION, type SimulationLike } from './types.js';
+import { versionMismatchError } from './versionRefusal.js';
 
 export const REPLAY_FORMAT = 'malfreplay';
 export const REPLAY_VERSION = 1;
@@ -17,6 +18,7 @@ export const VALID_PLAYBACK_SPEEDS = Object.freeze([1, 2, 4] as const);
 export interface ReplayHeader {
   mapId: string;
   seed: number;
+  mapgenVersion: number;
   procedural: Record<string, unknown> | null;
   matchConfig: Record<string, unknown>;
   teams: Array<Record<string, unknown>>;
@@ -31,6 +33,7 @@ export interface ReplayHeaderInput {
   mapId?: string;
   map?: string;
   seed?: number;
+  mapgenVersion?: number;
   procedural?: Record<string, unknown> | null;
   matchConfig?: Record<string, unknown>;
   teams?: Array<Record<string, unknown>>;
@@ -60,6 +63,7 @@ export interface ReplayCommandInput {
 export interface ReplayData {
   format: string;
   v: number;
+  mapgenVersion: number;
   tickRate: number;
   createdAt: number;
   header: ReplayHeader;
@@ -115,6 +119,8 @@ function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
   return {
     mapId: String(src.mapId || src.map || 'rustbasin'),
     seed: typeof src.seed === 'number' && Number.isFinite(src.seed) ? src.seed >>> 0 : 1337,
+    mapgenVersion:
+      typeof src.mapgenVersion === 'number' && Number.isFinite(src.mapgenVersion) ? src.mapgenVersion : MAPGEN_VERSION,
     procedural: src.procedural ? cloneValue(src.procedural) : null,
     matchConfig: src.matchConfig ? cloneValue(src.matchConfig) : {},
     teams: Array.isArray(src.teams) ? cloneValue(src.teams) : [],
@@ -174,6 +180,11 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   if (!obj.header || typeof obj.header !== 'object') {
     throw new Error('Invalid .malfreplay payload: missing header');
   }
+  const rawMapgenVersion =
+    obj.mapgenVersion !== undefined ? obj.mapgenVersion : (obj.header as Record<string, unknown>).mapgenVersion;
+  if (rawMapgenVersion !== MAPGEN_VERSION) {
+    throw versionMismatchError('replay', rawMapgenVersion, MAPGEN_VERSION);
+  }
   if (!Array.isArray(obj.commands)) {
     throw new Error('Invalid .malfreplay payload: commands must be an array');
   }
@@ -194,6 +205,7 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   return {
     format: REPLAY_FORMAT,
     v: REPLAY_VERSION,
+    mapgenVersion: MAPGEN_VERSION,
     tickRate:
       typeof obj.tickRate === 'number' && Number.isFinite(obj.tickRate) && obj.tickRate > 0
         ? obj.tickRate
@@ -462,6 +474,7 @@ export class ReplayManager {
     return {
       format: REPLAY_FORMAT,
       v: REPLAY_VERSION,
+      mapgenVersion: this._header.mapgenVersion,
       tickRate: REPLAY_TICK_RATE,
       createdAt: this._createdAt || Date.now(),
       header: normalizeHeader(this._header),

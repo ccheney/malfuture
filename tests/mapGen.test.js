@@ -5,11 +5,15 @@ import { SIM_DT, MAP_CATALOG } from '../src/game/config.js';
 import {
   generateMap,
   generateProceduralMap,
+  resolveMapSeed,
   getSpawnZoneBounds,
   buildTerrainMesh,
   deformTerrainVertices,
   BIOME,
   TERRAIN_VERTEX_STRIDE,
+  PROP_ID_STAGES,
+  propStageKey24,
+  deriveStablePropId,
 } from '../src/game/mapGen.js';
 import { buildCpuModels, getBuildingModel } from '../src/assets/models.js';
 import { EXPANSION_MAPS } from '../src/game/expansionConfig.js';
@@ -17,6 +21,57 @@ import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave6.js';
+import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
+
+const CORE_PROP_TYPES = [
+  'treeCluster',
+  'bushMoss',
+  'sporeFern',
+  'megaTower',
+  'cyberSpire',
+  'habBlock',
+  'arcologyBlock',
+  'megaplexBlock',
+  'skylineCitadel',
+  'urbanCanopyBlock',
+  'pyramidZiggurat',
+  'hexArcology',
+  'neonShantyStack',
+  'dataMonolith',
+  'domeConservatory',
+  'vertSignTower',
+  'refinerySiloBlock',
+  'cantileverPlaza',
+  'commsRelayTower',
+  'transitArcade',
+  'industrialComplex',
+  'ruinedOverpass',
+  'holoBillboard',
+  'neonSign',
+  'pipeBridge',
+  'cyberCrateCluster',
+  'cyberFence',
+  'streetLamp',
+  'parkedCar',
+  'acidIslet',
+  'skyDrone',
+  'rockCrag',
+  'neoPagoda',
+  'holoMall',
+  'skybridgeTwin',
+  'ramenArcade',
+  'corpPyramid',
+  'neonBillboardStack',
+  'monorailGantry',
+  'serverVault',
+];
+
+const REGISTERED_PROP_TYPES = new Set([
+  ...CORE_PROP_TYPES,
+  ...Object.keys(WAVE4_CITY_PROP_STATS),
+  ...Object.keys(WAVE5_CITY_PROP_STATS),
+  ...Object.keys(WAVE6_CITY_PROP_STATS),
+]);
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -112,52 +167,8 @@ test('A* pathfinding prevents diagonal corner cutting and falls back to nearest 
 });
 
 // 13. Dense Cyberpunk Urban Map Overhaul, Salvage Relays & Opening Reconnaissance Vista
-test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban structures), 6 Salvage Relays, 11x11 concrete pads, clear 14x14 build zones, and Opening Vista', () => {
-  const allowedProps = new Set([
-    'treeCluster',
-    'bushMoss',
-    'sporeFern',
-    'megaTower',
-    'cyberSpire',
-    'habBlock',
-    'arcologyBlock',
-    'megaplexBlock',
-    'skylineCitadel',
-    'urbanCanopyBlock',
-    'pyramidZiggurat',
-    'hexArcology',
-    'neonShantyStack',
-    'dataMonolith',
-    'domeConservatory',
-    'vertSignTower',
-    'refinerySiloBlock',
-    'cantileverPlaza',
-    'commsRelayTower',
-    'transitArcade',
-    'industrialComplex',
-    'ruinedOverpass',
-    'holoBillboard',
-    'neonSign',
-    'pipeBridge',
-    'cyberCrateCluster',
-    'cyberFence',
-    'streetLamp',
-    'parkedCar',
-    'acidIslet',
-    'skyDrone',
-    'rockCrag',
-    'neoPagoda',
-    'holoMall',
-    'skybridgeTwin',
-    'ramenArcade',
-    'corpPyramid',
-    'neonBillboardStack',
-    'monorailGantry',
-    'serverVault',
-    ...Object.keys(WAVE4_CITY_PROP_STATS),
-    ...Object.keys(WAVE5_CITY_PROP_STATS),
-    ...Object.keys(WAVE6_CITY_PROP_STATS),
-  ]);
+test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban structures), 6 Salvage Relays, 15x15 concrete pads, clear 21x21 build zones, and Opening Vista', () => {
+  const allowedProps = REGISTERED_PROP_TYPES;
   const WATER_OR_BRIDGE_PROPS = new Set([
     'acidIslet',
     'skyDrone',
@@ -264,7 +275,18 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
         `${mapId}: prop at (${tile.tx},${tile.tz}) must stay clear of 21x21 spawn build zones`
       );
     }
-    assert.equal(seenTypes.size, 112, `${mapId}: all 112 prop categories must be represented (saw ${seenTypes.size})`);
+    const deferredBridgeProps = new Set(['highwayCloverleaf', 'ruinedOverpass', 'pipeBridge']);
+    for (const bp of deferredBridgeProps) {
+      assert.ok(!seenTypes.has(bp), `${mapId}: bridge-shaped prop ${bp} must not be placed by scatter`);
+    }
+    // Coverage, not "every type on every map": at seed 1337 master placed 100-111 of its 112 types per
+    // map and no map had all 112, so the old exact check only held at the old per-map test seeds. This
+    // branch places 98-109 of 109. Becomes a per-theme coverage check when theme packs land (Phase 3, #78).
+    const minPropTypes = Math.max(80, Math.floor((allowedProps.size - deferredBridgeProps.size) * 0.85));
+    assert.ok(
+      seenTypes.size >= minPropTypes,
+      `${mapId}: expected >= ${minPropTypes} represented active prop categories (of ${allowedProps.size - deferredBridgeProps.size}), got ${seenTypes.size}`
+    );
     assert.ok(
       urbanCount >= 1400,
       `${mapId}: expected >= 1400 urban/industrial structures in condensed districts, got ${urbanCount}`
@@ -562,18 +584,46 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   assert.ok(civMoved >= 150, `Civilians must stroll along sidewalks (moved=${civMoved})`);
 
   // Blast near a civilian triggers panic & sprint away
-  const testCiv =
-    sim.civilians.find((c) => {
-      if (c.panicking) return false;
-      for (let dx = -7; dx <= -1; dx++) {
-        const t = sim.map.worldToTile(c.x + dx, c.z);
-        if (!sim.map.inBounds(t.tx, t.tz) || !sim.pathfinder.isTileWalkable(t.tx, t.tz)) return false;
+  let testCiv = null;
+  let escDx = -1;
+  let escDz = 0;
+  for (const c of sim.civilians) {
+    if (c.panicking) continue;
+    for (const [dx, dz] of [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ]) {
+      let clear = true;
+      for (let dist = 0; dist <= 6; dist += 0.5) {
+        const t = sim.map.worldToTile(c.x + dx * dist, c.z + dz * dist);
+        if (
+          !sim.map.inBounds(t.tx, t.tz) ||
+          !sim.pathfinder.isTileWalkable(t.tx, t.tz) ||
+          sim.map.biomes[t.tz * MAP_SIZE + t.tx] === BIOME.SEEP
+        ) {
+          clear = false;
+          break;
+        }
       }
-      return true;
-    }) || sim.civilians.find((c) => !c.panicking);
-  assert.ok(testCiv, 'Must find a calm civilian');
-  const blastX = testCiv.x + 2.0;
-  const blastZ = testCiv.z;
+      const bx = c.x - dx * 2.0;
+      const bz = c.z - dz * 2.0;
+      if (sim.destructibleProps.some((p) => p.state === 'intact' && Math.hypot(p.x - bx, p.z - bz) < 5.0)) {
+        clear = false;
+      }
+      if (clear) {
+        testCiv = c;
+        escDx = dx;
+        escDz = dz;
+        break;
+      }
+    }
+    if (testCiv) break;
+  }
+  assert.ok(testCiv, 'Must find a calm civilian with clear escape lane');
+  const blastX = testCiv.x - escDx * 2.0;
+  const blastZ = testCiv.z - escDz * 2.0;
   const doomed = sim.spawnUnit(1, 'tank', blastX, blastZ);
   sim.damageUnit(doomed, 99999);
   assert.equal(testCiv.panicking, true, 'Nearby explosion must trigger civilian panic');
@@ -731,15 +781,23 @@ test('Procedural map generator supports 2P/3P/4P/6P, themes, resource/urban/wate
   assert.ok(countSeep(maps[2]) > countSeep(maps[1]), 'Islands waterLevel must have more SEEP water tiles than dry');
 });
 
-// 43 (Test #45). Road Buildability & 112 Cyberpunk Prop Mesh Integrity (40 core + 28 Wave 4 + 8 Wave 5 + 36 Wave 6)
-test('Road buildability & 112 prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
+// 43 (Test #45). Road Buildability & Registry-Derived Prop Mesh Integrity
+test('Road buildability & prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
   const lib = buildCpuModels();
   const propKeys = Object.keys(lib.props || {});
   assert.equal(
     propKeys.length,
-    112,
-    `Expected 112 cyberpunk city prop models (40 core + 28 Wave 4 + 8 Wave 5 + 36 Wave 6), got ${propKeys.length}`
+    REGISTERED_PROP_TYPES.size,
+    `Expected prop model count (${propKeys.length}) to match wave registries (${REGISTERED_PROP_TYPES.size})`
   );
+  assert.deepEqual(
+    [...propKeys].sort(),
+    [...REGISTERED_PROP_TYPES].sort(),
+    'Model library props must match wave registries'
+  );
+  for (const specKey of Object.keys(PROP_SPECS)) {
+    assert.ok(lib.props[specKey], `PROP_SPECS key "${specKey}" must exist in model library`);
+  }
   for (const key of propKeys) {
     const mesh = lib.props[key]?.parts?.body?.mesh;
     assert.ok(mesh && mesh.vertices?.length > 0 && mesh.indices?.length > 0, `Prop ${key} must have valid geometry`);
@@ -1227,7 +1285,7 @@ test('Phases 2-3 Neon Atlas: frontier vignettes, passable props clear propGrid, 
     assert.deepEqual(mA.ambientEmitters, mB.ambientEmitters, `${mapId}: ambientEmitters must be seed-deterministic`);
   }
 
-  const previewMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const previewMap = generateMap('rustbasin', resolveMapSeed('rustbasin'), { previewOnly: true });
   assert.equal(previewMap.props.length, 0, 'previewOnly map must skip prop placement');
 
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
@@ -1257,5 +1315,46 @@ test('Maglev filleted route avoids intersecting bridge spans across generated ma
         assert.ok(d > 0.01, `${mapId}: maglev spline point (${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}) intersects bridge`);
       }
     }
+  }
+});
+
+test('resolveMapSeed unifies preset and procedural seed resolution across game and tests', () => {
+  for (const entry of MAP_CATALOG) {
+    if (entry.id === 'procedural') continue;
+    const resolved = resolveMapSeed(entry.id);
+    assert.equal(resolved, 1337, `${entry.id}: Phase 0 resolveMapSeed must return played seed 1337`);
+    const map = generateMap(entry.id);
+    assert.equal(map.seed, resolved, `${entry.id}: generateMap(id) must use resolveMapSeed(id)`);
+  }
+
+  assert.equal(resolveMapSeed('rustbasin', 9876), 9876, 'Explicit preset seed override must be honored');
+  assert.equal(resolveMapSeed('procedural'), 1337, 'Procedural default seed must be deterministic (1337)');
+  assert.equal(resolveMapSeed('procedural', 4242), 4242, 'Explicit procedural seed override must be honored');
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  assert.equal(sim.seed, resolveMapSeed('rustbasin'));
+  assert.equal(sim.map.seed, resolveMapSeed('rustbasin'));
+});
+
+test('Every prop id stage maps to a distinct, positive 24-bit stage key, and generated stages are registered (#31)', () => {
+  const keys = new Map();
+  for (const stage of PROP_ID_STAGES) {
+    const key = propStageKey24(stage);
+    assert.ok(Number.isInteger(key) && key >= 1 && key <= 0xffffff, `${stage}: stage key ${key} out of range`);
+    assert.ok(!keys.has(key), `${stage} and ${keys.get(key)} share stage key ${key}; rename one`);
+    keys.set(key, stage);
+    const id = deriveStablePropId(stage, 0xffff, 0xfff);
+    assert.ok(Number.isSafeInteger(id) && id > 0, `${stage}: prop id ${id} must be a positive safe integer`);
+  }
+
+  const seenStages = new Set();
+  for (const id of ['rustbasin', 'caldera', 'sunken_harbor', 'blackout_megaplex', 'nomad_badlands']) {
+    for (const p of generateMap(id).props) {
+      if (p.stage) seenStages.add(p.stage);
+      if (p.id !== undefined) assert.ok(Number.isSafeInteger(p.id) && p.id > 0, `${id}: ${p.type} id ${p.id}`);
+    }
+  }
+  for (const stage of seenStages) {
+    assert.ok(PROP_ID_STAGES.includes(stage), `stage "${stage}" stamps prop ids but is not in PROP_ID_STAGES`);
   }
 });

@@ -2,7 +2,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
 import { SIM_DT, BUILDINGS, AI_DIFFICULTIES } from '../src/game/config.js';
-import { generateMap } from '../src/game/mapGen.js';
+import { generateMap, resolveMapSeed } from '../src/game/mapGen.js';
 import { DOCTRINES } from '../src/game/strategySystem.js';
 import { Simulation } from '../src/game/simulation.js';
 import { AIPerception, UNIT_MEMORY_DECAY_SEC } from '../src/game/ai/perception.js';
@@ -13,22 +13,32 @@ import { AISquadCommander } from '../src/game/ai/squadCommander.js';
 import { runTournament, countWall2x2Blobs } from '../tools/ai-tournament.mjs';
 import { assertAllFinite, placeNearSpawn } from './helpers.js';
 
-// 11. 2400-Tick AI & Economy Skirmish Stress Test (Zero NaNs)
-test('2400-tick AI skirmish: economy, expansion, waves, and zero NaNs', () => {
+// 11. AI & Economy Skirmish Stress Test (Zero NaNs)
+// Runs on the played rustbasin map: no explicit seed, so resolveMapSeed gives the preset seed (1337)
+// that players get. The seed used to be 2026, which is also the map seed, so the test depended on a
+// map nobody plays and moved with every generator change. On the played map the AI's sixth unit
+// arrives at tick 2,478; the deadline below leaves a ~20% margin and is asserted directly, and the run
+// continues to SKIRMISH_TICKS so attack waves have time to launch.
+const SKIRMISH_TICKS = 3400;
+const SIXTH_UNIT_DEADLINE_TICK = 3000;
+
+test('AI skirmish on the played rustbasin map: sixth AI unit by tick 3000, economy, waves, and zero NaNs', () => {
   const sim = new Simulation({
     mapId: 'rustbasin',
     playerFaction: 'ironbloom',
     aiFaction: 'glassbone',
     difficulty: 'brutal',
-    seed: 2026,
     enableAI: true,
   });
+  assert.equal(sim.seed, resolveMapSeed('rustbasin'), 'test must run on the played map seed');
 
   const neWorld = sim.map.tileToWorld(sim.map.spawns[1].tx, sim.map.spawns[1].tz);
   placeNearSpawn(sim, 0, 'power', { free: false, instant: false }, -6, -1);
 
-  for (let t = 0; t < 3400; t++) {
+  let sixthUnitTick = null;
+  for (let t = 0; t < SKIRMISH_TICKS; t++) {
     sim.step(SIM_DT);
+    if (sixthUnitTick === null && sim.stats[1].unitsBuilt >= 6) sixthUnitTick = t;
     if (t === 800) {
       const earlyRushers = sim.units.filter(
         (u) => u.team === 1 && u.type !== 'harvester' && Math.hypot(u.x - neWorld.x, u.z - neWorld.z) > 28
@@ -37,7 +47,10 @@ test('2400-tick AI skirmish: economy, expansion, waves, and zero NaNs', () => {
     }
     if (sim.gameOver) break;
   }
-
+  assert.ok(
+    sixthUnitTick !== null && sixthUnitTick <= SIXTH_UNIT_DEADLINE_TICK,
+    `AI sixth unit must arrive by tick ${SIXTH_UNIT_DEADLINE_TICK} (got ${sixthUnitTick})`
+  );
   for (const u of sim.units) {
     assertAllFinite([u.x, u.y, u.z, u.yaw, u.turretYaw, u.hp, u.roll, u.scoopPhase], `unit(${u.id})`);
   }

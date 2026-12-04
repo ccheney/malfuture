@@ -4,6 +4,8 @@
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
 import { BASE_STORAGE, BASE_ALLOY_STORAGE, BUILDINGS, CRYSTAL_CONFIG } from '../config.js';
+import { MAPGEN_VERSION } from '../types.js';
+import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
 import { AIController } from '../ai.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
@@ -160,8 +162,50 @@ interface SavedCrater {
   depth?: number;
 }
 
+export const SAVE_VERSION = 1;
+
+/**
+ * Pure check of a saved simulation snapshot (`serializeState()` output). Throws a plain,
+ * player-facing error if it cannot be restored on this build. Call it before replacing a running
+ * simulation; `restoreState` runs it again as a backstop.
+ */
+export function validateSavedSnapshot(rawSnap: unknown, expectedMapgen: number = MAPGEN_VERSION): void {
+  if (!rawSnap || typeof rawSnap !== 'object') {
+    throw new Error('This save file is damaged and cannot be loaded.');
+  }
+  const snap = rawSnap as { v?: unknown; mapgenVersion?: unknown };
+  if (snap.v !== SAVE_VERSION) {
+    throw versionMismatchError('save', snap.v, SAVE_VERSION, 'save format version');
+  }
+  if (snap.mapgenVersion !== expectedMapgen) {
+    throw versionMismatchError('save', snap.mapgenVersion, expectedMapgen);
+  }
+}
+
+/**
+ * Pure check of a full saved-match payload (`{ v, mapgenVersion, sim, matchConfig }` as written by
+ * the game's save slots and autosave). Validates the outer stamp, the inner snapshot, and that the
+ * two agree, so a bad save is refused before anything in the running match is replaced.
+ */
+export function validateSavedMatchPayload(rawSaved: unknown, expectedMapgen: number = MAPGEN_VERSION): void {
+  const saved = rawSaved as { v?: unknown; mapgenVersion?: unknown; sim?: unknown; matchConfig?: unknown } | null;
+  if (!saved || typeof saved !== 'object' || saved.v !== 1 || !saved.sim || !saved.matchConfig) {
+    throw new Error('This save file is damaged and cannot be loaded.');
+  }
+  const innerMapgen = (saved.sim as { mapgenVersion?: unknown }).mapgenVersion;
+  const outerMapgen = saved.mapgenVersion ?? innerMapgen;
+  if (outerMapgen !== expectedMapgen) {
+    throw versionMismatchError('save', outerMapgen, expectedMapgen);
+  }
+  if (innerMapgen !== outerMapgen) {
+    throw versionMismatchError('save', innerMapgen, expectedMapgen);
+  }
+  validateSavedSnapshot(saved.sim, expectedMapgen);
+}
+
 interface SavedSnapshot {
   v?: number;
+  mapgenVersion?: number;
   time?: number;
   tick?: number;
   nextEntityId?: number;
@@ -366,7 +410,8 @@ export const serializationMethods = {
     }
 
     return {
-      v: 1,
+      v: SAVE_VERSION,
+      mapgenVersion: this.map?.mapgenVersion ?? MAPGEN_VERSION,
       time: this.time,
       tick: this.tick,
       nextEntityId: this.nextEntityId,
@@ -404,8 +449,9 @@ export const serializationMethods = {
   },
 
   restoreState(this: Simulation, rawSnap: Record<string, unknown>): boolean {
+    // Backstop: callers validate with validateSavedSnapshot before replacing a running match.
+    validateSavedSnapshot(rawSnap, this.map?.mapgenVersion ?? MAPGEN_VERSION);
     const snap = rawSnap as SavedSnapshot;
-    if (!snap || snap.v !== 1) return false;
 
     const decodeBytes = (b64: unknown): Uint8Array | null => {
       if (typeof b64 !== 'string' || b64.length === 0) return null;

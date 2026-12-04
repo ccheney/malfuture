@@ -8,10 +8,11 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, smoothstep, SeededRNG } from '.
 import {
   BIOME,
   LEGACY_GEN_SIZE,
+  MAPGEN_VERSION,
   PROC_RESOURCE_PRESETS,
   PROC_DENSITY_PRESETS,
   ARCHETYPES_BY_WATER,
-  normalizeSeed,
+  resolveMapSeed,
   fbm2D,
   minDistToSpawns,
   computeRegularSpawns,
@@ -62,7 +63,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     procOpts.urbanDensity && PROC_DENSITY_PRESETS[procOpts.urbanDensity] ? procOpts.urbanDensity : 'standard';
   const waterLevel =
     procOpts.waterLevel && ['dry', 'rivers', 'islands'].includes(procOpts.waterLevel) ? procOpts.waterLevel : 'rivers';
-  const seed = normalizeSeed(procOpts.seed, 1337);
+  const seed = resolveMapSeed('procedural', procOpts.seed);
   const mixedSeed = (Math.imul(seed, 0x9e3779b1) ^ (seed >>> 13)) >>> 0 || 1;
   const rng = new SeededRNG(mixedSeed);
   for (let w = 0; w < 6; w++) rng.next();
@@ -750,6 +751,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const previewOnly = !!procOpts.previewOnly;
 
   const map = createMapObject({
+    mapgenVersion: MAPGEN_VERSION,
     id: 'procedural',
     seed,
     theme,
@@ -834,12 +836,17 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     autoBridges: highwayPlan.autoBridges,
   });
 
-  if (!previewOnly) {
-    populateRichProps(map, used, rng, {
-      densityMult,
-      allowSparseDry: waterLevel === 'dry',
-    });
-  }
+  const propStats = previewOnly
+    ? { placementAttempts: 0, propsPlaced: 0 }
+    : populateRichProps(map, used, rng, {
+        densityMult,
+        allowSparseDry: waterLevel === 'dry',
+      });
+  map.generationMetrics = {
+    routerNodeExpansions: highwayPlan.routerNodeExpansions,
+    placementAttempts: propStats.placementAttempts,
+    propsPlaced: map.props.length,
+  };
 
   return map;
 }

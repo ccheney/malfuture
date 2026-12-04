@@ -886,7 +886,13 @@ export const particlePoolMethods = {
       const fallSpd = type === 'downpour' ? 28.0 : 21.0;
       const skyH = 22.0;
       const streakH = type === 'downpour' ? 1.55 : 1.05;
-      const col: RgbTuple = type === 'downpour' ? [0.72, 0.88, 1.0] : [0.68, 0.84, 0.98];
+      const col: RgbTuple = w.neonRain
+        ? type === 'downpour'
+          ? [0.44, 0.92, 1.0]
+          : [0.38, 0.86, 0.98]
+        : type === 'downpour'
+          ? [0.72, 0.88, 1.0]
+          : [0.68, 0.84, 0.98];
       const streakAlpha = type === 'downpour' ? 0.62 : 0.44;
       const slantX = wx * 0.085 || 0.14;
       const slantZ = wz * 0.085 || 0.08;

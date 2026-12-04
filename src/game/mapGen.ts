@@ -20,13 +20,18 @@ import {
   BIOME,
   TERRAIN_VERTEX_STRIDE,
   LEGACY_GEN_SIZE,
+  MAPGEN_VERSION,
+  DEFAULT_PRESET_MAP_SEED,
   EXPANSION_MAP_BY_ID,
   WAVE2_MAP_BY_ID,
   WAVE2_MAPS,
   WAVE2_MAP_CATALOG,
   MAP_SEEDS,
   LEGACY_2P_MAPS,
-  normalizeSeed,
+  deriveStablePropId,
+  propStageKey24,
+  PROP_ID_STAGES,
+  resolveMapSeed,
   getSpawnZoneBounds,
   computeStarterClusters,
   type CrystalTile,
@@ -68,10 +73,16 @@ export type {
 };
 
 export {
+  MAPGEN_VERSION,
+  DEFAULT_PRESET_MAP_SEED,
   WAVE2_MAPS,
   WAVE2_MAP_CATALOG,
   BIOME,
   TERRAIN_VERTEX_STRIDE,
+  deriveStablePropId,
+  propStageKey24,
+  PROP_ID_STAGES,
+  resolveMapSeed,
   getSpawnZoneBounds,
   generateProceduralMap,
   buildTerrainMesh,
@@ -105,8 +116,9 @@ export function generateMap(
   const reqPlayers = [2, 3, 4, 6].includes(Number(extraOpts?.players))
     ? Number(extraOpts?.players)
     : expansionMeta?.players || null;
-  const rawSeed = customSeed && typeof customSeed === 'object' ? customSeed.seed : customSeed;
-  const seed = rawSeed !== undefined ? normalizeSeed(rawSeed, MAP_SEEDS[id]) : MAP_SEEDS[id];
+  // An options object carries a procedural seed, which a preset never reads (see resolveMapSeed).
+  const explicitSeed = customSeed && typeof customSeed === 'object' ? undefined : customSeed;
+  const seed = resolveMapSeed(id, explicitSeed, extraOpts?.seed);
   const rng = new SeededRNG(seed);
   const isLegacy2P = LEGACY_2P_MAPS.has(id);
 
@@ -283,6 +295,7 @@ export function generateMap(
   const craterDepth = new Float32Array(N);
 
   const map = createMapObject({
+    mapgenVersion: MAPGEN_VERSION,
     id,
     seed,
     theme,
@@ -347,9 +360,12 @@ export function generateMap(
 
   attachExpansionFeatures(map, rng, used, expansionHints);
 
-  if (!previewOnly) {
-    populateRichProps(map, used, rng);
-  }
+  const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
+  map.generationMetrics = {
+    routerNodeExpansions: highwayPlan.routerNodeExpansions,
+    placementAttempts: propStats.placementAttempts,
+    propsPlaced: map.props.length,
+  };
 
   return map;
 }

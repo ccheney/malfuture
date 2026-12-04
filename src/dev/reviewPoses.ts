@@ -1,0 +1,255 @@
+/**
+ * Deterministic fixed-pose camera definitions for Phase Review Screenshots (Issue #37).
+ * Pure module (zero DOM/WebGL imports) so unit tests and dev capture tools share one contract.
+ */
+
+import { CAMERA_DEFAULTS } from '../engine/camera.js';
+import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { MAP_CATALOG } from '../game/config.js';
+
+/** Astronomical midnight in `lighting.ts`: elev = cos((0.85 - 0.35) * 2pi) = -1.0 -> full nightSmooth = 1.0. */
+export const REVIEW_NIGHT_TIME_OF_DAY = 0.85;
+
+/** Fixed render time (seconds) locked during dev review captures for deterministic clouds/water/neon. */
+export const REVIEW_FIXED_TIME_SEC = 12.0;
+
+/** Close-up camera height for outskirts/POI review shots. */
+export const REVIEW_OUTSKIRTS_HEIGHT = 30;
+
+/** Ordered list of all 21 preset map IDs (excludes custom 'procedural'). */
+export const PRESET_MAP_IDS: readonly string[] = Object.freeze(
+  MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id)
+);
+
+export type ReviewPoseKind = 'night_overview' | 'spawn' | 'outskirts';
+
+export interface ReviewPose {
+  id: string;
+  kind: ReviewPoseKind;
+  label: string;
+  x: number;
+  z: number;
+  height: number;
+  yawDeg: number;
+  timeOfDay: number;
+  spawnIndex?: number;
+}
+
+export interface ReviewPoseMapInput {
+  id?: string;
+  size?: number;
+  worldSize?: number;
+  spawns?: ReadonlyArray<{ tx: number; tz: number }>;
+  bridges?: ReadonlyArray<{ x?: number; z?: number; tx?: number; tz?: number }>;
+  tunnels?: ReadonlyArray<{ x?: number; z?: number; cx: number; cz: number }>;
+  urbanDistricts?: ReadonlyArray<{ cx: number; cz: number; label?: string }>;
+  salvageNodes?: ReadonlyArray<{ tx: number; tz: number }>;
+  seepNodes?: ReadonlyArray<{ tx: number; tz: number }>;
+}
+
+export interface ComputeReviewPosesOptions {
+  timeOfDay?: number;
+  outskirtsCount?: number;
+}
+
+interface OutskirtCandidate {
+  tag: string;
+  x: number;
+  z: number;
+  category: 'bridge' | 'tunnel' | 'district' | 'salvage' | 'seep' | 'quadrant';
+}
+
+export function normalizeTimeOfDay(rawTod: number | undefined, fallback = REVIEW_NIGHT_TIME_OF_DAY): number {
+  if (rawTod === undefined || !Number.isFinite(rawTod)) return fallback;
+  if (rawTod >= 0 && rawTod < 1) return rawTod;
+  const wrapped = ((rawTod % 1) + 1) % 1;
+  return wrapped === 1 ? 0 : wrapped;
+}
+
+function roundCoord(val: number): number {
+  return Math.round(val * 1000) / 1000;
+}
+
+/**
+ * Compute the exact Construction Yard world center for a spawn tile, matching
+ * `Simulation._initStartingForces` (`yard` is 4x4).
+ */
+export function getSpawnYardCenter(
+  spawn: { tx: number; tz: number },
+  mapSize = MAP_SIZE,
+  tileSize = TILE_SIZE
+): { x: number; z: number } {
+  const yardTx = clamp(spawn.tx - 2, 1, mapSize - 5);
+  const yardTz = clamp(spawn.tz - 2, 1, mapSize - 5);
+  return {
+    x: roundCoord((yardTx + 2) * tileSize),
+    z: roundCoord((yardTz + 2) * tileSize),
+  };
+}
+
+/**
+ * Compute the deterministic list of review camera poses for a generated map:
+ *   1. Full zoom-out at night (`night_overview`)
+ *   2. Default start view for each spawn (`spawn_0` .. `spawn_{N-1}`)
+ *   3. 3 outskirts close-ups (`outskirts_0` .. `outskirts_2`)
+ */
+export function computeReviewPoses(map: ReviewPoseMapInput, options: ComputeReviewPosesOptions = {}): ReviewPose[] {
+  const mapSize: number =
+    typeof map.size === 'number' && Number.isFinite(map.size) && map.size > 0 ? map.size : MAP_SIZE;
+  const worldSize: number =
+    typeof map.worldSize === 'number' && Number.isFinite(map.worldSize) && map.worldSize > 0
+      ? map.worldSize
+      : WORLD_SIZE;
+  const tileSize = worldSize / mapSize;
+  const timeOfDay = normalizeTimeOfDay(options.timeOfDay);
+  const outskirtsTarget = clamp(Math.floor(options.outskirtsCount ?? 3), 2, 3);
+  const yawDeg = CAMERA_DEFAULTS.yawDeg;
+
+  const poses: ReviewPose[] = [];
+
+  // 1. Full zoom-out at night
+  poses.push({
+    id: 'night_overview',
+    kind: 'night_overview',
+    label: 'Full zoom-out at night',
+    x: roundCoord(worldSize * 0.5),
+    z: roundCoord(worldSize * 0.5),
+    height: CAMERA_DEFAULTS.maxHeight,
+    yawDeg,
+    timeOfDay,
+  });
+
+  // 2. Default start view for each spawn
+  const spawns = Array.isArray(map.spawns) ? map.spawns : [];
+  const spawnCenters: Array<{ x: number; z: number }> = [];
+  for (let i = 0; i < spawns.length; i++) {
+    const center = getSpawnYardCenter(spawns[i], mapSize, tileSize);
+    spawnCenters.push(center);
+    poses.push({
+      id: `spawn_${i}`,
+      kind: 'spawn',
+      label: `Spawn ${i + 1} start view`,
+      x: center.x,
+      z: center.z,
+      height: CAMERA_DEFAULTS.defaultHeight,
+      yawDeg,
+      timeOfDay,
+      spawnIndex: i,
+    });
+  }
+
+  // 3. 2-3 outskirts close-ups: prioritize diverse features away from spawns and each other
+  const margin = Math.min(24, worldSize * 0.12);
+  const clampPoint = (x: number, z: number): { x: number; z: number } => ({
+    x: roundCoord(clamp(x, margin, worldSize - margin)),
+    z: roundCoord(clamp(z, margin, worldSize - margin)),
+  });
+
+  const bridges = Array.isArray(map.bridges) ? map.bridges : [];
+  const tunnels = Array.isArray(map.tunnels) ? map.tunnels : [];
+  const districts = Array.isArray(map.urbanDistricts) ? map.urbanDistricts : [];
+  const salvages = Array.isArray(map.salvageNodes) ? map.salvageNodes : [];
+  const seeps = Array.isArray(map.seepNodes) ? map.seepNodes : [];
+
+  const toBridgePt = (b: (typeof bridges)[number]) =>
+    clampPoint(
+      typeof b.x === 'number' ? b.x : ((b.tx ?? mapSize * 0.5) + 0.5) * tileSize,
+      typeof b.z === 'number' ? b.z : ((b.tz ?? mapSize * 0.5) + 0.5) * tileSize
+    );
+  const toTunnelPt = (t: (typeof tunnels)[number]) =>
+    clampPoint(
+      typeof t.x === 'number' ? t.x : (t.cx + 0.5) * tileSize,
+      typeof t.z === 'number' ? t.z : (t.cz + 0.5) * tileSize
+    );
+  const toDistrictPt = (d: (typeof districts)[number]) => clampPoint((d.cx + 0.5) * tileSize, (d.cz + 0.5) * tileSize);
+  const toTilePt = (n: { tx: number; tz: number }) => clampPoint((n.tx + 0.5) * tileSize, (n.tz + 0.5) * tileSize);
+
+  const candidates: OutskirtCandidate[] = [];
+  if (bridges.length > 0) {
+    candidates.push({ tag: 'bridge crossing', ...toBridgePt(bridges[0]), category: 'bridge' });
+  }
+  if (tunnels.length > 0) {
+    candidates.push({ tag: 'tunnel portal', ...toTunnelPt(tunnels[0]), category: 'tunnel' });
+  }
+  for (let i = 0; i < Math.min(2, districts.length); i++) {
+    candidates.push({
+      tag: districts[i].label || `district ${i + 1}`,
+      ...toDistrictPt(districts[i]),
+      category: 'district',
+    });
+  }
+  if (salvages.length > 0) {
+    candidates.push({ tag: 'frontier salvage outpost', ...toTilePt(salvages[0]), category: 'salvage' });
+  }
+  if (seeps.length > 0) {
+    candidates.push({ tag: 'vitrix seep', ...toTilePt(seeps[0]), category: 'seep' });
+  }
+  for (let i = 1; i < bridges.length; i++) {
+    candidates.push({ tag: `bridge ${i + 1}`, ...toBridgePt(bridges[i]), category: 'bridge' });
+  }
+  for (let i = 2; i < districts.length; i++) {
+    candidates.push({
+      tag: districts[i].label || `district ${i + 1}`,
+      ...toDistrictPt(districts[i]),
+      category: 'district',
+    });
+  }
+  for (let i = 1; i < salvages.length; i++) {
+    candidates.push({ tag: `salvage outpost ${i + 1}`, ...toTilePt(salvages[i]), category: 'salvage' });
+  }
+  for (let i = 1; i < seeps.length; i++) {
+    candidates.push({ tag: `vitrix seep ${i + 1}`, ...toTilePt(seeps[i]), category: 'seep' });
+  }
+
+  const quadrantRatios: ReadonlyArray<readonly [number, number, string]> = [
+    [0.25, 0.25, 'northwest quadrant'],
+    [0.75, 0.25, 'northeast quadrant'],
+    [0.75, 0.75, 'southeast quadrant'],
+    [0.25, 0.75, 'southwest quadrant'],
+    [0.5, 0.22, 'north corridor'],
+    [0.5, 0.78, 'south corridor'],
+  ];
+  for (const [rx, rz, label] of quadrantRatios) {
+    candidates.push({
+      tag: label,
+      ...clampPoint(worldSize * rx, worldSize * rz),
+      category: 'quadrant',
+    });
+  }
+
+  const chosen: OutskirtCandidate[] = [];
+  const trySelect = (minSpawnDist: number, minPeerDist: number) => {
+    for (const cand of candidates) {
+      if (chosen.length >= outskirtsTarget) break;
+      const nearSpawn = spawnCenters.some((s) => Math.hypot(cand.x - s.x, cand.z - s.z) < minSpawnDist);
+      if (nearSpawn) continue;
+      const nearChosen = chosen.some((c) => Math.hypot(cand.x - c.x, cand.z - c.z) < minPeerDist);
+      if (nearChosen) continue;
+      chosen.push(cand);
+    }
+  };
+
+  trySelect(36, 48);
+  if (chosen.length < outskirtsTarget) {
+    trySelect(20, 32);
+  }
+  if (chosen.length < outskirtsTarget) {
+    trySelect(0, 16);
+  }
+
+  for (let i = 0; i < chosen.length; i++) {
+    const c = chosen[i];
+    poses.push({
+      id: `outskirts_${i}`,
+      kind: 'outskirts',
+      label: `Outskirts close-up (${c.tag})`,
+      x: c.x,
+      z: c.z,
+      height: REVIEW_OUTSKIRTS_HEIGHT,
+      yawDeg,
+      timeOfDay,
+    });
+  }
+
+  return poses;
+}

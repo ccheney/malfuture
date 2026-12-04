@@ -4,7 +4,7 @@
 
 import { clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, UNITS } from '../config.js';
-import type { NetCommandName, NetSnapshot } from '../types.js';
+import { MAPGEN_VERSION, type NetCommandName, type NetSnapshot } from '../types.js';
 import type { SimBuildingState, SimNetEvent, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
 
@@ -769,6 +769,7 @@ export const netCommandsMethods = {
     }
 
     return {
+      mapgenVersion: this.map?.mapgenVersion ?? MAPGEN_VERSION,
       eventSeq: this._netEventSeq,
       tick: this.tick,
       time: r2(this.time),
@@ -785,7 +786,14 @@ export const netCommandsMethods = {
       orbitalSats,
       orbitalSat,
       reconZones,
-      dayNight: this.dayNight ? { enabled: this.dayNight.enabled, timeOfDay: r2(this.dayNight.timeOfDay) } : null,
+      dayNight: this.dayNight
+        ? {
+            enabled: this.dayNight.enabled,
+            timeOfDay: r2(this.dayNight.timeOfDay),
+            cycleDurationSec: this.dayNight.cycleDurationSec,
+            forceNight: Boolean(this.dayNight.forceNight),
+          }
+        : null,
       weather: this.weather ? { ...this.weather } : null,
       victoryReason: this.victoryReason || null,
       relics: this.relics?.packNet?.() || null,

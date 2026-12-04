@@ -5,6 +5,7 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS } from '../config.js';
 import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
+import { deriveStablePropId } from '../map/constants.js';
 import { CRYSTAL_NONE } from '../crystalSim.js';
 import { WAVE4_CITY_PROP_STATS } from '../../assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../../assets/cityPropsWave5.js';
@@ -255,7 +256,7 @@ export const propsAndCratersMethods = {
       return true;
     };
 
-    let nextPropId = 1;
+    const fallbackSlotCounts = new Map<string, number>();
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
       if (!p) continue;
@@ -286,7 +287,25 @@ export const propsAndCratersMethods = {
       }
 
       const baseScale = Number.isFinite(p.scale) ? p.scale : 1.0;
-      p.propId = nextPropId++;
+      let propId = typeof p.id === 'number' && Number.isFinite(p.id) && p.id > 0 ? p.id : 0;
+      if (!propId) {
+        const tile = this.map.worldToTile(p.x, p.z);
+        const tileIndex = tile.tz * MAP_SIZE + tile.tx;
+        const stage = typeof p.stage === 'string' && p.stage ? p.stage : 'sim_prop';
+        const slotKey = `${stage}:${tileIndex}`;
+        const slot = fallbackSlotCounts.get(slotKey) ?? 0;
+        fallbackSlotCounts.set(slotKey, slot + 1);
+        propId = deriveStablePropId(stage, tileIndex, slot);
+      }
+      if (this._propById.has(propId)) {
+        // Ids are unique by construction (stage, anchor tile, slot). Renumbering here would hide a
+        // generator bug and point saved destroyedPropIds at the wrong prop, so fail loudly instead.
+        throw new Error(
+          `Duplicate prop id ${propId} (${p.type}, stage ${String(p.stage ?? 'sim_prop')}): map generator bug`
+        );
+      }
+      p.id = propId;
+      p.propId = propId;
       p.hp = spec.hp;
       p.maxHp = spec.hp;
       p.radius = spec.radius * clamp(baseScale, 0.75, 1.45);

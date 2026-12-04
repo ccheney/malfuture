@@ -14,7 +14,7 @@ import {
   BUILDINGS,
   UNITS,
 } from './config.js';
-import { generateMap } from './mapGen.js';
+import { generateMap, resolveMapSeed } from './mapGen.js';
 import { createCrystalSim, updateCrystalSim, type CrystalSeepNode, type CrystalSimLike } from './crystalSim.js';
 import { Pathfinder } from './pathfinding.js';
 import { FogOfWar } from './fogOfWar.js';
@@ -56,6 +56,7 @@ import { repairDronesMethods } from './sim/repairDrones.js';
 import { combatDamageMethods } from './sim/combatDamage.js';
 import { commandsMethods } from './sim/commands.js';
 import { serializationMethods } from './sim/serialization.js';
+export { SAVE_VERSION, validateSavedSnapshot, validateSavedMatchPayload } from './sim/serialization.js';
 import { netCommandsMethods } from './sim/netCommands.js';
 import { netSnapshotApplyMethods } from './sim/netSnapshotApply.js';
 
@@ -358,6 +359,8 @@ export interface SimProjectile {
 }
 
 export interface SimProp {
+  id?: number;
+  stage?: string;
   type: string;
   x: number;
   y: number;
@@ -653,10 +656,12 @@ export interface SimDayNight {
   enabled: boolean;
   timeOfDay: number;
   cycleDurationSec: number;
+  forceNight?: boolean;
 }
 
 export interface SimWeather {
   enabled: boolean;
+  neonRain?: boolean;
   type: string;
   targetType: string;
   transitionTimer: number;
@@ -782,6 +787,7 @@ export interface SimCivilian {
 }
 
 export interface SimMap {
+  mapgenVersion?: number;
   id?: string;
   name?: string;
   width?: number;
@@ -814,6 +820,10 @@ export interface SimMap {
   initialCrystals: Array<{ tx: number; tz: number; amount: number; variant?: number }>;
   seepNodes: CrystalSeepNode[];
   geoVents?: Array<Record<string, unknown>>;
+  terrainFeatures?: Record<string, unknown>;
+  forceNight?: boolean;
+  neonRain?: boolean;
+  ionStormBias?: unknown;
   inBounds: (tx: number, tz: number) => boolean;
   worldToTile: (wx: number, wz: number) => { tx: number; tz: number };
   tileToWorld: (tx: number, tz: number) => { x: number; z: number };
@@ -1336,7 +1346,7 @@ export class Simulation {
       playerFaction = 'ironbloom',
       aiFaction = playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom',
       difficulty = 'normal',
-      seed = providedMap?.seed ?? 1337,
+      seed = providedMap?.seed ?? resolveMapSeed(mapId),
       enableAI = true,
       slots = null,
       startingCredits = STARTING_CREDITS,
@@ -1351,7 +1361,7 @@ export class Simulation {
       ...(mutators && typeof mutators === 'object' ? mutators : {}),
     };
     this.victoryReason = null;
-    this.seed = (seed ?? 1337) >>> 0;
+    this.seed = resolveMapSeed(mapId, seed);
     this.rng = new SeededRNG(this.seed);
     this.tick = 0;
     this.time = 0;
@@ -1368,25 +1378,36 @@ export class Simulation {
     this.teamFogs = [];
 
     // Dynamic Day/Night cycle & multi-state Weather simulation (both toggleable in Settings)
+    const mapFeatures = this.map?.terrainFeatures as Record<string, unknown> | undefined;
+    const forceNight = Boolean(this.map?.forceNight || mapFeatures?.forceNight);
+    const neonRain = Boolean(this.map?.neonRain || mapFeatures?.neonRain);
     const initTimeOfDay = options.timeOfDay;
     this.dayNight = {
-      enabled: options.dayNightEnabled !== false,
-      timeOfDay: initTimeOfDay !== undefined && Number.isFinite(initTimeOfDay) ? ((initTimeOfDay % 1) + 1) % 1 : 0.28,
+      enabled: forceNight ? true : options.dayNightEnabled !== false,
+      timeOfDay: forceNight
+        ? 0.85
+        : initTimeOfDay !== undefined && Number.isFinite(initTimeOfDay)
+          ? ((initTimeOfDay % 1) + 1) % 1
+          : 0.28,
       cycleDurationSec: 240,
+      forceNight,
     };
+    const rainAngle = 0.65;
+    const rainSpeed = 4.2;
     this.weather = {
-      enabled: options.weatherEnabled !== false,
-      type: 'clear',
-      targetType: 'clear',
+      enabled: neonRain ? true : options.weatherEnabled !== false,
+      neonRain,
+      type: neonRain ? 'rain' : 'clear',
+      targetType: neonRain ? 'rain' : 'clear',
       transitionTimer: 68,
-      intensity: 0,
-      precipIntensity: 0,
+      intensity: neonRain ? 0.65 : 0,
+      precipIntensity: neonRain ? 0.65 : 0,
       snowDepth: 0,
-      wetness: 0,
-      windAngle: 0.65,
-      windSpeed: 1.4,
-      windX: 1.1,
-      windZ: 0.85,
+      wetness: neonRain ? 0.72 : 0,
+      windAngle: rainAngle,
+      windSpeed: neonRain ? rainSpeed : 1.4,
+      windX: neonRain ? Math.cos(rainAngle) * rainSpeed : 1.1,
+      windZ: neonRain ? Math.sin(rainAngle) * rainSpeed : 0.85,
       gustPhase: 0,
       lightningFlash: 0,
       lightningCooldown: 6,

@@ -1,8 +1,15 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
+import { MAP_SIZE, TILE_SIZE, SeededRNG } from '../src/engine/math.js';
 import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE } from '../src/game/config.js';
-import { generateMap } from '../src/game/mapGen.js';
+import {
+  MAPGEN_VERSION,
+  DEFAULT_PRESET_MAP_SEED,
+  deriveStablePropId,
+  generateMap,
+  resolveMapSeed,
+} from '../src/game/mapGen.js';
+import { populateRichProps } from '../src/game/map/urbanProps.js';
 import {
   NetSession,
   generateRoomCode,
@@ -15,7 +22,9 @@ import {
 import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
-import { Simulation } from '../src/game/simulation.js';
+import { Simulation, validateSavedMatchPayload, validateSavedSnapshot } from '../src/game/simulation.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // 9. Fog of War Transitions
 test('Fog of War transitions between 0=unexplored, 1=explored, 2=visible', () => {
@@ -91,10 +100,11 @@ test('Match serializeState() and restoreState() round-trip preserves buildings, 
 
   const snap = simA.serializeState();
   assert.equal(snap.v, 1);
+  assert.equal(snap.mapgenVersion, MAPGEN_VERSION);
   const jsonStr = JSON.stringify(snap);
   assert.ok(jsonStr.length > 500 && jsonStr.length < 500_000, `Compact JSON snapshot (${jsonStr.length} bytes)`);
 
-  const mapB = generateMap('rustbasin');
+  const mapB = generateMap('rustbasin', simA.seed);
   const simB = new Simulation(mapB, { enableAI: false });
   assert.equal(simB.restoreState(JSON.parse(jsonStr)), true, 'restoreState must succeed');
   assert.equal(simB.tick, simA.tick);
@@ -738,4 +748,423 @@ test('Launchpad net command & orbitalSats passes/rockets/burnup snapshot parity'
   assert.equal(guestSim.orbitalSats[0].launchingRockets.length, 1, 'Guest must sync ascending Launchpad rocket');
   const guestPad = guestSim.buildings.find((b) => b.id === pad.id);
   assert.equal(guestPad.rocketStage, 'launching');
+});
+
+test('Mismatched or unversioned saves, net snapshots, and lobby handshakes are refused with plain messages', () => {
+  const simA = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const simB = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const saved = simA.serializeState();
+  assert.equal(saved.mapgenVersion, MAPGEN_VERSION);
+
+  const unversionedSave = { ...saved };
+  delete unversionedSave.mapgenVersion;
+  assert.throws(
+    () => simB.restoreState(unversionedSave),
+    /This save was made on an older version of the game and can no longer be loaded\.$/,
+    'Unversioned save must be refused with a plain message'
+  );
+
+  const wrongVersionSave = { ...saved, mapgenVersion: MAPGEN_VERSION + 1 };
+  assert.throws(
+    () => simB.restoreState(wrongVersionSave),
+    /This save was made on a newer version of the game and can no longer be loaded\.$/,
+    'Mismatched save version must be refused with a plain message'
+  );
+
+  // A mismatched net snapshot is refused like any other invalid input: false, no throw.
+  const netSnap = simA.packNetSnapshot(0);
+  assert.equal(netSnap.mapgenVersion, MAPGEN_VERSION);
+  const tickBefore = simB.tick;
+  assert.equal(simB.applyNetSnapshot({ ...netSnap, tick: 999, mapgenVersion: MAPGEN_VERSION - 1 }), false);
+  assert.equal(simB.tick, tickBefore, 'A refused snapshot must not touch simulation state');
+
+  // Lobby peer handshake version mismatch (Host refuses outdated Guest; Guest sees plain error)
+  const hostErrors = [];
+  const guestErrors = [];
+  const guestDisconnects = [];
+  let hostNet = null;
+  let guestNet = null;
+
+  const hostRoom = {
+    localPeerId: 'host-1',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send(_peerId, msg) {
+      guestNet.room.onMessage('host-1', msg);
+    },
+    broadcast(msg) {
+      guestNet.room.onMessage('host-1', msg);
+    },
+    sendToHost() {
+      return false;
+    },
+  };
+  const guestRoom = {
+    localPeerId: 'guest-old',
+    peers: new Map(),
+    getPeers: () => [{ peerId: 'host-1', callsign: 'Host' }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost(msg) {
+      hostNet.room.onMessage('guest-old', msg);
+      return true;
+    },
+  };
+
+  hostNet = new NetSession({
+    room: hostRoom,
+    callsign: 'Host',
+    onError: (err) => hostErrors.push(err.message),
+  });
+  hostNet.role = 'host';
+  hostNet.localTeam = 0;
+  hostNet.roomCode = 'MALF-VER1';
+  hostNet._peerToSlot.set('host-1', 0);
+  hostNet.lobbyState = hostNet._buildInitialLobbyState({ playerCount: 2 });
+
+  guestNet = new NetSession({
+    room: guestRoom,
+    callsign: 'OutdatedGuest',
+    mapgenVersion: MAPGEN_VERSION - 1,
+    onError: (err) => guestErrors.push(err.message),
+    onHostDisconnected: (reason) => guestDisconnects.push(reason),
+  });
+  guestNet.role = 'guest';
+  guestNet.roomCode = 'MALF-VER1';
+
+  guestRoom.onPeerJoined({ peerId: 'host-1' });
+  assert.equal(hostNet.lobbyState.slots[1].type, 'open', 'Mismatched peer must not be assigned a lobby slot');
+  assert.equal(hostNet._peerToSlot.has('guest-old'), false);
+  assert.ok(
+    hostErrors.some((m) => /A player tried to join with a different version of the game/.test(m)),
+    'Host must report plain mapgen version mismatch error'
+  );
+  assert.ok(
+    guestErrors.some((m) => m === 'The host is running a different version of the game. Reload to update.'),
+    'Guest must receive plain mapgen version mismatch error'
+  );
+  assert.ok(
+    guestDisconnects.some((m) => /different version of the game\. Reload to update\./.test(m)),
+    'Guest must be disconnected cleanly with plain message on version mismatch'
+  );
+  assert.equal(guestErrors.length, 1, 'Guest reports a version mismatch once');
+  assert.equal(guestNet.role, 'offline', 'Guest leaves the room after a version mismatch');
+});
+
+test('A mismatched host snapshot is reported once and the guest disconnects instead of erroring per snapshot', () => {
+  const errors = [];
+  const disconnects = [];
+  let closed = 0;
+  const room = {
+    localPeerId: 'guest-1',
+    peers: new Map(),
+    getPeers: () => [{ peerId: 'host-1', callsign: 'Host' }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {
+      closed++;
+    },
+    send() {},
+    broadcast() {},
+    sendToHost() {
+      return true;
+    },
+  };
+  const snapshots = [];
+  const guest = new NetSession({
+    room,
+    callsign: 'Guest',
+    onError: (err) => errors.push(err.message),
+    onHostDisconnected: (reason) => disconnects.push(reason),
+    onSnapshot: (snap) => snapshots.push(snap),
+  });
+  guest.role = 'guest';
+  guest.roomCode = 'MALF-SNAP';
+  guest.inMatch = true;
+  for (let i = 1; i <= 20; i++) {
+    room.onMessage('host-1', { t: 'snap', snap: { netSeq: i, mapgenVersion: MAPGEN_VERSION + 1 } });
+  }
+  assert.equal(errors.length, 1, 'One report per mismatch, not one per snapshot');
+  assert.equal(disconnects.length, 1);
+  assert.equal(errors[0], 'The host is running a different version of the game. Reload to update.');
+  assert.equal(closed, 1, 'Guest closes the room once');
+  assert.equal(guest.role, 'offline');
+  assert.equal(snapshots.length, 0, 'No mismatched snapshot reaches the simulation');
+});
+
+test('A save whose inner snapshot version disagrees is refused before the running match is replaced', () => {
+  const running = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  running.update?.(SIM_DT);
+  const before = JSON.stringify(running.serializeState());
+
+  const savedSim = new Simulation({ mapId: 'rustbasin', enableAI: false }).serializeState();
+  const payload = { v: 1, mapgenVersion: MAPGEN_VERSION, sim: savedSim, matchConfig: { mapId: 'rustbasin' } };
+  assert.doesNotThrow(() => validateSavedMatchPayload(payload));
+
+  const innerMismatch = { ...payload, sim: { ...savedSim, mapgenVersion: MAPGEN_VERSION + 1 } };
+  assert.throws(
+    () => validateSavedMatchPayload(innerMismatch),
+    /This save was made on a newer version of the game and can no longer be loaded\.$/
+  );
+  const badInnerV = { ...payload, sim: { ...savedSim, v: 99 } };
+  assert.throws(() => validateSavedMatchPayload(badInnerV), /can no longer be loaded/);
+  assert.throws(() => validateSavedSnapshot(badInnerV.sim), /can no longer be loaded/);
+  assert.throws(() => validateSavedMatchPayload({ ...payload, mapgenVersion: MAPGEN_VERSION - 1 }), /older version/);
+
+  // The running match is untouched by the refusal.
+  assert.equal(JSON.stringify(running.serializeState()), before);
+
+  // main.ts validates the payload before it builds the new Simulation.
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const restoreFn = mainSrc.slice(mainSrc.indexOf('const restoreSavedPayload'));
+  const validateAt = restoreFn.indexOf('validateSavedMatchPayload(saved');
+  const swapAt = restoreFn.indexOf('sim = new Simulation(');
+  assert.ok(
+    validateAt > 0 && swapAt > 0 && validateAt < swapAt,
+    'restoreSavedPayload must validate before swapping sim'
+  );
+});
+
+test('Stable prop IDs stay unchanged when a dummy generation stage is added before/between stages', () => {
+  // 1. Verify populateRichProps with an inserted dummy stage preserves IDs of every other stage
+  const baseMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const withDummyMap = generateMap('rustbasin', 1337, { previewOnly: true });
+
+  const baseUsed = new Set();
+  const dummyUsed = new Set();
+  populateRichProps(baseMap, baseUsed, new SeededRNG(9001));
+  populateRichProps(withDummyMap, dummyUsed, new SeededRNG(9001), {
+    extraStageBeforeVignettes: ({ addStageProp }) => {
+      addStageProp('dummy_stage', 'habBlock', 4, 4);
+      addStageProp('dummy_stage', 'streetLamp', 4, 5);
+      addStageProp('dummy_stage', 'cyberFence', 5, 4);
+    },
+  });
+
+  const dummyProps = withDummyMap.props.filter((p) => p.stage === 'dummy_stage');
+  assert.equal(dummyProps.length, 3, 'Dummy stage must insert its 3 props');
+  assert.equal(
+    withDummyMap.props.length,
+    baseMap.props.length + 3,
+    'Non-dummy stages must place the exact same count of props'
+  );
+
+  const nonDummyProps = withDummyMap.props.filter((p) => p.stage !== 'dummy_stage');
+  assert.equal(nonDummyProps.length, baseMap.props.length);
+  for (let i = 0; i < baseMap.props.length; i++) {
+    assert.equal(nonDummyProps[i].id, baseMap.props[i].id, `Prop[${i}] (${baseMap.props[i].stage}) ID must not shift`);
+    assert.equal(nonDummyProps[i].type, baseMap.props[i].type);
+    assert.equal(nonDummyProps[i].x, baseMap.props[i].x);
+    assert.equal(nonDummyProps[i].z, baseMap.props[i].z);
+  }
+
+  // 2. Verify Simulation._initDestructibleProps preserves propIds & save/restore when dummy stage props are prepended
+  const simBase = new Simulation(generateMap('rustbasin', 1337), { enableAI: false });
+  const targetBaseProp = simBase.destructibleProps.find((p) => p.state === 'intact' && p.blockedTiles?.length > 0);
+  assert.ok(targetBaseProp);
+
+  const prependedMap = generateMap('rustbasin', 1337);
+  const dummyFront = [
+    {
+      id: deriveStablePropId('dummy_front', 4 * MAP_SIZE + 4, 0),
+      stage: 'dummy_front',
+      type: 'habBlock',
+      x: 9,
+      y: 0,
+      z: 9,
+      yaw: 0,
+      scale: 1,
+    },
+    {
+      id: deriveStablePropId('dummy_front', 4 * MAP_SIZE + 5, 0),
+      stage: 'dummy_front',
+      type: 'streetLamp',
+      x: 9,
+      y: 0,
+      z: 11,
+      yaw: 0,
+      scale: 1,
+    },
+  ];
+  prependedMap.props = [...dummyFront, ...prependedMap.props];
+  const simWithDummy = new Simulation(prependedMap, { enableAI: false });
+  const matchedProp = simWithDummy.destructibleProps.find(
+    (p) =>
+      p.stage !== 'dummy_front' &&
+      p.x === targetBaseProp.x &&
+      p.z === targetBaseProp.z &&
+      p.type === targetBaseProp.type
+  );
+  assert.ok(matchedProp, 'Matching prop must exist in simulation with prepended dummy stage');
+  assert.equal(matchedProp.propId, targetBaseProp.propId, 'propId must stay unchanged when dummy props are prepended');
+});
+
+test('Blackout Megaplex wires forceNight, neonRain, and ionStormBias deterministically with save/restore & netSnapshot parity', () => {
+  const sim = new Simulation({
+    mapId: 'blackout_megaplex',
+    seed: 4242,
+    enableAI: false,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+  });
+  const simClone = new Simulation({
+    mapId: 'blackout_megaplex',
+    seed: 4242,
+    enableAI: false,
+  });
+
+  // 1. Flags read deterministically at simulation start regardless of global day/night & weather toggles
+  assert.equal(sim.dayNight.forceNight, true);
+  assert.equal(sim.dayNight.enabled, true);
+  assert.equal(sim.dayNight.timeOfDay, 0.85);
+  assert.equal(sim.weather.neonRain, true);
+  assert.equal(sim.weather.enabled, true);
+  assert.ok(sim.weather.type === 'rain' || sim.weather.type === 'downpour');
+  assert.ok(sim.weather.precipIntensity > 0.5);
+  assert.ok(sim.weather.wetness > 0.5);
+  assert.equal(sim.disasters.ionStormBias, 'frequent');
+  assert.equal(sim.disasters.nextDisasterTimer, simClone.disasters.nextDisasterTimer);
+
+  // ionStormBias ('frequent') shortens disaster cadence (0.8x) and biases auto disaster selection toward ion_storm
+  const normalSim = new Simulation({ mapId: 'rustbasin', seed: 4242, enableAI: false });
+  assert.equal(normalSim.disasters.ionStormBias, null);
+  // The bias comes from the map's terrain features only, never from the map id.
+  const flaggedMap = generateMap('rustbasin', 4242, { previewOnly: true });
+  flaggedMap.ionStormBias = 'frequent';
+  assert.equal(new Simulation(flaggedMap, { mapId: 'rustbasin', enableAI: false }).disasters.ionStormBias, 'frequent');
+  const unflaggedBlackout = generateMap('blackout_megaplex', 4242, { previewOnly: true });
+  unflaggedBlackout.ionStormBias = null;
+  unflaggedBlackout.terrainFeatures = { ...unflaggedBlackout.terrainFeatures, ionStormBias: undefined };
+  assert.equal(
+    new Simulation(unflaggedBlackout, { mapId: 'blackout_megaplex', enableAI: false }).disasters.ionStormBias,
+    null
+  );
+  assert.ok(
+    Math.abs(sim.disasters.nextDisasterTimer - normalSim.disasters.nextDisasterTimer * 0.8) < 1e-6,
+    'ionStormBias="frequent" must apply 0.8x cadence multiplier deterministically'
+  );
+  let ionCountBias = 0;
+  let ionCountNormal = 0;
+  for (let i = 0; i < 30; i++) {
+    if (sim.disasters._pickAutoDisasterType() === 'ion_storm') ionCountBias++;
+    if (normalSim.disasters._pickAutoDisasterType() === 'ion_storm') ionCountNormal++;
+  }
+  assert.ok(
+    ionCountBias > ionCountNormal,
+    `ionStormBias="frequent" must yield more ion_storm picks (${ionCountBias}) than normal (${ionCountNormal})`
+  );
+
+  // 2. Stays at night with neon rain active across an entire cycle + attempts to toggle off or clear
+  sim.setDayNightEnabled(false);
+  sim.setTimeOfDay(0.28);
+  sim.setWeatherEnabled(false);
+  sim.setWeather('clear', { instant: true });
+  for (let i = 0; i < 2500; i++) {
+    sim.step(SIM_DT);
+  }
+  assert.equal(sim.dayNight.enabled, true);
+  assert.equal(sim.dayNight.timeOfDay, 0.85, 'Blackout Megaplex must remain locked at night across match duration');
+  assert.equal(sim.weather.enabled, true);
+  assert.ok(
+    sim.weather.type === 'rain' || sim.weather.type === 'downpour',
+    `Blackout Megaplex must keep neon rain active (got ${sim.weather.type})`
+  );
+  assert.ok(sim.weather.precipIntensity > 0.5);
+  assert.ok(sim.weather.wetness > 0.5);
+
+  // 3. Round-trip parity through serializeState/restoreState and packNetSnapshot/applyNetSnapshot
+  const saved = sim.serializeState();
+  const restored = new Simulation({ mapId: 'rustbasin', seed: 99, enableAI: false });
+  assert.equal(restored.restoreState(saved), true);
+  assert.equal(restored.dayNight.forceNight, true);
+  assert.equal(restored.dayNight.timeOfDay, 0.85);
+  assert.equal(restored.weather.neonRain, true);
+  assert.equal(restored.weather.type, sim.weather.type);
+  assert.equal(restored.disasters.ionStormBias, 'frequent');
+
+  const netSnap = sim.packNetSnapshot(0);
+  const netGuest = new Simulation({ mapId: 'rustbasin', seed: 99, enableAI: false, isNetClient: true });
+  assert.equal(netGuest.applyNetSnapshot(netSnap), true);
+  assert.equal(netGuest.dayNight.forceNight, true);
+  assert.equal(netGuest.dayNight.timeOfDay, 0.85);
+  assert.equal(netGuest.weather.neonRain, true);
+  assert.equal(netGuest.weather.type, sim.weather.type);
+  assert.equal(netGuest.disasters.ionStormBias, 'frequent');
+});
+
+test('A preset never reads procedural.seed: skirmish, generateMap and launchMatch all generate at 1337 (#32)', () => {
+  const procOnly = { enabled: false, players: 2, theme: 'megacity', seed: 999 };
+
+  // Seed rule in one place: for a preset only an explicit top-level seed overrides the default.
+  assert.equal(resolveMapSeed('rustbasin', undefined, 999), DEFAULT_PRESET_MAP_SEED);
+  assert.equal(resolveMapSeed('rustbasin', 4242, 999), 4242, 'Explicit top-level seed still overrides a preset');
+  assert.equal(resolveMapSeed('procedural', undefined, 999), 999, 'Procedural maps keep their procedural seed');
+  assert.equal(resolveMapSeed('procedural', 4242, 999), 999, 'Procedural seed precedence is unchanged');
+
+  // Skirmish path: Simulation built with procedural.seed = 999 and no top-level seed.
+  const sim = new Simulation({ mapId: 'rustbasin', procedural: procOnly, enableAI: false });
+  assert.equal(sim.seed, DEFAULT_PRESET_MAP_SEED);
+  assert.equal(sim.map.seed, DEFAULT_PRESET_MAP_SEED);
+  assert.equal(generateMap('rustbasin', { seed: 999, previewOnly: true }).seed, DEFAULT_PRESET_MAP_SEED);
+
+  // main.ts resolves seeds itself before building the Simulation, so check it never hands a
+  // procedural seed to resolveMapSeed as the explicit (second) argument for a map that may be a preset.
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const seedCalls = [...mainSrc.matchAll(/resolveMapSeed\(([^;]*?)\)(?=[,;\n])/g)].map((m) => m[1]);
+  assert.ok(seedCalls.length >= 4, 'main.ts seed calls found');
+  for (const args of seedCalls) {
+    if (/^\s*'procedural'/.test(args)) continue;
+    const explicitArg = args.split(',')[1] ?? '';
+    assert.doesNotMatch(explicitArg, /procedural/, `main.ts passes a procedural seed as the explicit seed: ${args}`);
+  }
+
+  // Multiplayer path: the lobby config always carries procedural.seed, even with a preset selected.
+  const room = {
+    localPeerId: 'host-1',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost() {
+      return false;
+    },
+  };
+  const host = new NetSession({ room, callsign: 'Host' });
+  host.role = 'host';
+  host.localTeam = 0;
+  host.roomCode = 'MALF-SEED';
+  host._peerToSlot.set('host-1', 0);
+  host.lobbyState = host._buildInitialLobbyState({ playerCount: 2 });
+  host.lobbyState.mapId = 'rustbasin';
+  host.lobbyState.procedural = { ...host.lobbyState.procedural, enabled: false, seed: 999 };
+
+  const presetStart = host.launchMatch({ mapId: 'rustbasin', procedural: procOnly });
+  assert.equal(presetStart.mapSeed, DEFAULT_PRESET_MAP_SEED, 'launchMatch must ignore procedural.seed for a preset');
+
+  const explicitStart = host.launchMatch({ mapId: 'rustbasin', seed: 4242, procedural: procOnly });
+  assert.equal(explicitStart.mapSeed, 4242, 'launchMatch still honours an explicit top-level seed');
+
+  const procStart = host.launchMatch({ mapId: 'procedural', procedural: { ...procOnly, enabled: true } });
+  assert.equal(procStart.mapSeed, 999, 'launchMatch keeps the procedural seed for procedural maps');
+
+  // procedural.enabled with no mapId: the lobby map decides. The map is chosen by mapId, so a preset
+  // lobby map is played as that preset at the preset seed, and a procedural lobby map keeps 999.
+  host.lobbyState.mapId = 'procedural';
+  const lobbyProcStart = host.launchMatch({ procedural: { ...procOnly, enabled: true } });
+  assert.equal(lobbyProcStart.matchConfig.mapId, 'procedural');
+  assert.equal(lobbyProcStart.mapSeed, 999, 'A procedural lobby map keeps its procedural seed');
+
+  host.lobbyState.mapId = 'rustbasin';
+  const lobbyPresetStart = host.launchMatch({ procedural: { ...procOnly, enabled: true } });
+  assert.equal(lobbyPresetStart.matchConfig.mapId, 'rustbasin');
+  assert.equal(lobbyPresetStart.mapSeed, DEFAULT_PRESET_MAP_SEED, 'A preset lobby map plays at the preset seed');
 });

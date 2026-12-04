@@ -6,6 +6,7 @@ import { TILE_SIZE, MAP_SIZE, clamp, lerp } from '../../engine/math.js';
 import {
   BIOME,
   LEGACY_GEN_SIZE,
+  MAPGEN_VERSION,
   fbm2D,
   distToSegment,
   getSpawnZoneBounds,
@@ -725,6 +726,7 @@ export function createMapObject(fields: MapDataFields): GameMapLike {
   const { heights, cornerHeights, biomes } = fields;
   return {
     ...fields,
+    mapgenVersion: fields.mapgenVersion ?? MAPGEN_VERSION,
 
     inBounds(tx: number, tz: number): boolean {
       return tx >= 0 && tx < MAP_SIZE && tz >= 0 && tz < MAP_SIZE;

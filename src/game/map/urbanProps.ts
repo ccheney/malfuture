@@ -19,6 +19,7 @@ import {
   hasAdjacentBiome,
   minDistToSpawns,
   isInsideSpawnBuildZone,
+  deriveStablePropId,
   type TilePoint,
   type MapProp,
   type UrbanDistrict,
@@ -29,6 +30,7 @@ import {
   COLORED_WAVE6_PROP_TYPES,
   populateFrontierVignettes,
   populateHighwayAndBridgeDressing,
+  stampConcretePad,
   type VignettePlacementContext,
 } from './vignettes.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
@@ -36,6 +38,15 @@ import { frameExpansionFeatures } from './expansionFeatures.js';
 export interface PopulatePropsOptions {
   densityMult?: number;
   allowSparseDry?: boolean;
+  /** Optional extra generation stage callback (used to test stage-independent prop ID stability). */
+  extraStageBeforeVignettes?: (ctx: {
+    addStageProp: (stage: string, type: string, tx: number, tz: number, yaw?: number, scale?: number) => MapProp | null;
+  }) => void;
+}
+
+export interface PopulatePropsResult {
+  placementAttempts: number;
+  propsPlaced: number;
 }
 
 interface DistrictTileBucket {
@@ -49,7 +60,7 @@ export function populateRichProps(
   usedCrystals: Set<number>,
   rng: SeededRNG,
   propOpts: PopulatePropsOptions = {}
-): void {
+): PopulatePropsResult {
   const { biomes, walkGrid, spawns, salvageNodes, props } = map;
   const densityMult = propOpts.densityMult ?? 0.8;
   const allowSparseDry = !!propOpts.allowSparseDry;
@@ -59,6 +70,7 @@ export function populateRichProps(
   const occupied = new Set<number>();
   const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
   const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  let placementAttempts = 0;
 
   // Reserve crystal rings (1-tile hard keepout + 2-tile tall-building clearance) and Seep Mother Node rings
   const initialCrystals = map.initialCrystals || [];
@@ -177,6 +189,7 @@ export function populateRichProps(
     allowSeep = false,
     allowNearCrystal = false
   ): boolean => {
+    placementAttempts++;
     if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
     const idx = tz * MAP_SIZE + tx;
     if (occupied.has(idx)) return false;
@@ -238,6 +251,17 @@ export function populateRichProps(
     return rng.int(0, 3) * (Math.PI * 0.5);
   };
 
+  let activeStage = 'scatter';
+  const slotCounts = new Map<string, number>();
+
+  const allocatePropId = (stage: string, tx: number, tz: number): number => {
+    const tileIndex = tz * MAP_SIZE + tx;
+    const slotKey = `${stage}:${tileIndex}`;
+    const slot = slotCounts.get(slotKey) ?? 0;
+    slotCounts.set(slotKey, slot + 1);
+    return deriveStablePropId(stage, tileIndex, slot);
+  };
+
   const addProp = (
     type: string,
     tx: number,
@@ -245,8 +269,10 @@ export function populateRichProps(
     scaleMin: number,
     scaleMax: number,
     yawOverride: number | null = null,
-    jitter = 0.32
+    jitter = 0.32,
+    stageOverride?: string
   ): MapProp => {
+    const stage = stageOverride || activeStage;
     const idx = tz * MAP_SIZE + tx;
     occupied.add(idx);
     propTileMap[idx] = 1;
@@ -260,6 +286,8 @@ export function populateRichProps(
     const isColored = COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type);
     const colorStyle = isColored ? (rng.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : rng.int(0, 9)) : -1;
     const prop: MapProp = {
+      id: allocatePropId(stage, tx, tz),
+      stage,
       type,
       x: wx,
       y: wy,
@@ -468,6 +496,7 @@ export function populateRichProps(
     const bucket = districtTileBuckets[di];
     if (bucket.allTiles.length === 0) continue;
 
+    activeStage = 'district_core';
     if (d.kind === 'megacity_core') {
       seedFromDistrictList(bucket, MEGA_PLAZA_LANDMARKS, 3.6, 1.02, 1.32, false);
       seedFromDistrictList(bucket, MEGA_TOWERS, 3.2, 1.08, 1.54, false);
@@ -481,6 +510,7 @@ export function populateRichProps(
     }
 
     // Curb street furniture lining roads inside each district
+    activeStage = 'district_curb';
     const curbTarget = Math.round((d.kind === 'megacity_core' ? 36 : 22) * densityMult);
     let curbCount = 0;
     for (let i = 0; i < bucket.curbTiles.length && curbCount < curbTarget && props.length < maxPropCap; i++) {
@@ -620,6 +650,7 @@ export function populateRichProps(
   }
   shuffle(lotCoords);
 
+  activeStage = 'district_lot';
   const span = lotStride - 1;
   for (let i = 0; i < lotCoords.length && props.length < districtBudget; i++) {
     const [gx, gz, di] = lotCoords[i];
@@ -651,6 +682,7 @@ export function populateRichProps(
   }
 
   // Second tight district infill pass inside megacity_core / industrial_hub / bio_civic so cores feel super dense
+  activeStage = 'district_infill';
   if (props.length < districtBudget) {
     const tightMinDist = densityMult < 0.65 ? 2.65 : 1.95;
     for (let di = 0; di < districts.length && props.length < districtBudget; di++) {
@@ -695,6 +727,7 @@ export function populateRichProps(
   };
 
   // Place monorailStation & monorailGantry strictly aligned along map.maglevRoute (or industrial hub fallback if no route)
+  activeStage = 'maglev_rail';
   const maglevPts = Array.isArray(map.maglevRoute) ? map.maglevRoute : [];
   if (maglevPts.length >= 2) {
     let placedRailStations = 0;
@@ -725,60 +758,39 @@ export function populateRichProps(
     }
   }
 
-  // Enriched roadside hardware & aligned highway structures (never scatter bridges/overpasses in random open dirt!)
+  // Enriched roadside hardware & aligned highway structures (bridge-shaped props deferred to Phase 1 link rules #44)
+  activeStage = 'frontier_hardware';
   addFrontierPool('streetLamp', [curbTiles, baseRimTiles, roadsideTiles], 120, 9.0, 0.94, 1.12, false, true);
   addFrontierPool('cyberFence', [curbTiles, baseRimTiles, roadsideTiles], 90, 9.5, 0.94, 1.15, false, true);
   addFrontierPool('parkedCar', [curbTiles, baseRimTiles, roadsideTiles], 78, 10.0, 0.92, 1.12, false, true);
   addFrontierPool('holoBillboard', [curbTiles, roadsideTiles, baseRimTiles], 38, 13.5, 0.95, 1.28, false, false);
   addFrontierPool('neonSign', [curbTiles, roadsideTiles, baseRimTiles], 40, 12.5, 0.95, 1.32, false, false);
-  addFrontierPool('highwayCloverleaf', [curbTiles, roadsideTiles], 8, 28.0, 0.96, 1.18, false, false);
-  addFrontierPool('ruinedOverpass', [roadsideTiles, cliffRimTiles], 10, 24.0, 0.98, 1.24, false, false);
-  addFrontierPool('pipeBridge', [curbTiles, riverbankTiles], 12, 22.0, 0.95, 1.22, false, false);
 
-  // Frontier utility & tactical outposts across plains, base perimeters & ridges
-  addFrontierPool(
-    'solarConcentrator',
-    [baseRimTiles, dirtScatterTiles, cliffRimTiles, outerRidgeTiles],
-    68,
-    10.5,
-    0.96,
-    1.3,
-    false,
-    false
-  );
-  addFrontierPool(
-    'radarDishArray',
-    [outerRidgeTiles, cliffRimTiles, cliffSlopeTiles, dirtScatterTiles],
-    46,
-    13.0,
-    0.98,
-    1.34,
-    true,
-    false
-  );
-  addFrontierPool(
-    'waterTankGantry',
-    [baseRimTiles, riverbankTiles, roadsideTiles, dirtScatterTiles],
-    46,
-    12.0,
-    0.95,
-    1.28,
-    false,
-    false
-  );
-  addFrontierPool(
-    'cyberCrateCluster',
-    [baseRimTiles, roadsideTiles, dirtScatterTiles],
-    60,
-    10.5,
-    0.92,
-    1.26,
-    false,
-    false
-  );
-
+  if (typeof propOpts.extraStageBeforeVignettes === 'function') {
+    propOpts.extraStageBeforeVignettes({
+      addStageProp: (stage, type, tx, tz, yaw = 0, scale = 1.0) => {
+        if (props.length >= maxPropCap) return null;
+        if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return null;
+        const { x, z } = map.tileToWorld(tx, tz);
+        const y = map.getHeightAtWorld(x, z);
+        const prop: MapProp = {
+          id: allocatePropId(stage, tx, tz),
+          stage,
+          type,
+          x,
+          y,
+          z,
+          yaw,
+          scale,
+          colorStyle: -1,
+        };
+        props.push(prop);
+        return prop;
+      },
+    });
+  }
   // Cohesive Wave 6 Frontier Diorama Vignettes, Highway/Bridge/Tunnel/Portal Dressing & Expansion Framing
-  // (Replaces random open-dirt FRONTIER_OUTSKIRT_SPECS building scatter!)
+  const vignetteStats = { placementAttempts: 0 };
   const vignetteCtx: VignettePlacementContext = {
     map,
     rng,
@@ -788,17 +800,165 @@ export function populateRichProps(
     crystalBuildingClearance,
     districtTileIndex,
     maxPropCap,
+    stats: vignetteStats,
     farEnough,
     registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
       if (props.length >= maxPropCap) return null;
       return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter);
     },
   };
+  activeStage = 'vignettes';
   populateFrontierVignettes(vignetteCtx);
+  activeStage = 'highway_dressing';
   populateHighwayAndBridgeDressing(vignetteCtx);
+  activeStage = 'expansion_frame';
   frameExpansionFeatures(vignetteCtx);
+  placementAttempts += vignetteStats.placementAttempts;
+
+  // Frontier utility & tactical outposts clustered around flat concrete pads (never placed singly, #29)
+  activeStage = 'frontier_outpost';
+  const OUTPOST_CLUSTER_TEMPLATES: ReadonlyArray<{
+    padType: 'supplyHelipad' | 'hologramProjectorPad';
+    props: ReadonlyArray<string>;
+  }> = [
+    {
+      padType: 'supplyHelipad',
+      props: ['solarConcentrator', 'waterTankGantry', 'cyberCrateCluster', 'solarConcentrator'],
+    },
+    {
+      padType: 'hologramProjectorPad',
+      props: ['radarDishArray', 'solarConcentrator', 'cyberCrateCluster', 'radarDishArray'],
+    },
+    {
+      padType: 'supplyHelipad',
+      props: ['waterTankGantry', 'cyberCrateCluster', 'solarConcentrator', 'waterTankGantry'],
+    },
+    {
+      padType: 'hologramProjectorPad',
+      props: ['cyberCrateCluster', 'radarDishArray', 'waterTankGantry', 'solarConcentrator'],
+    },
+  ];
+  const RING_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+    [2, 0],
+    [-2, 0],
+    [0, 2],
+    [0, -2],
+    [2, 2],
+    [-2, -2],
+    [2, -2],
+    [-2, 2],
+  ];
+
+  const isPadSiteClear = (cx: number, cz: number): { flatH: number } | null => {
+    placementAttempts++;
+    if (cx < 5 || cx >= MAP_SIZE - 5 || cz < 5 || cz >= MAP_SIZE - 5) return null;
+    if (minDistToSpawns(cx, cz, spawns) < 22) return null;
+    for (let i = 0; i < salvageNodes.length; i++) {
+      if (Math.hypot(cx - salvageNodes[i].tx, cz - salvageNodes[i].tz) < 7.5) return null;
+    }
+    for (let i = 0; i < seepNodes.length; i++) {
+      if (Math.hypot(cx - seepNodes[i].tx, cz - seepNodes[i].tz) < 8.0) return null;
+    }
+    for (let i = 0; i < initialCrystals.length; i++) {
+      if (Math.hypot(cx - initialCrystals[i].tx, cz - initialCrystals[i].tz) < 5.5) return null;
+    }
+    if (Array.isArray(map.bridges)) {
+      for (let i = 0; i < map.bridges.length; i++) {
+        const br = map.bridges[i];
+        if (Math.hypot(cx - br.tx, cz - br.tz) < 5.0) return null;
+        if (br.ax !== undefined && br.az !== undefined && Math.hypot(cx - br.ax, cz - br.az) < 4.5) return null;
+        if (br.bx !== undefined && br.bz !== undefined && Math.hypot(cx - br.bx, cz - br.bz) < 4.5) return null;
+      }
+    }
+    let minH = Infinity;
+    let maxH = -Infinity;
+    let hSum = 0;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = cx + dx;
+        const tz = cz + dz;
+        if (isInsideSpawnBuildZone(tx, tz, spawns)) return null;
+        const idx = tz * MAP_SIZE + tx;
+        if (districtTileIndex[idx] >= 0) return null;
+        if (occupied.has(idx) || usedCrystals.has(idx) || crystalBuildingClearance[idx] || anchorClearSet.has(idx)) {
+          return null;
+        }
+        if (biomes[idx] !== BIOME.DIRT || walkGrid[idx] !== 1) return null;
+        if (
+          hasAdjacentBiome(biomes, tx, tz, BIOME.RAMP, 3) ||
+          hasAdjacentBiome(biomes, tx, tz, BIOME.CLIFF, 2) ||
+          hasAdjacentBiome(biomes, tx, tz, BIOME.FORD, 1) ||
+          hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1)
+        ) {
+          return null;
+        }
+        const h = map.heights[idx];
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+        hSum += h;
+      }
+    }
+    if (maxH - minH > 0.7) return null;
+    return { flatH: hSum / 9 };
+  };
+
+  const clusterTarget = scaleCount(26);
+  const clusterCenters: Array<{ tx: number; tz: number }> = [];
+  let clustersPlaced = 0;
+  const clusterPools = [dirtScatterTiles, cliffRimTiles, roadsideTiles, riverbankTiles, baseRimTiles];
+
+  for (const pool of clusterPools) {
+    for (let i = 0; i < pool.length && clustersPlaced < clusterTarget && props.length + 3 <= maxPropCap; i++) {
+      const [cx, cz] = pool[i];
+      if (clusterCenters.some((c) => Math.hypot(cx - c.tx, cz - c.tz) < 12)) continue;
+      const padCheck = isPadSiteClear(cx, cz);
+      if (!padCheck) continue;
+
+      const rot = rng.int(0, RING_OFFSETS.length - 1);
+      const chosenSlots: Array<[number, number]> = [];
+      for (let k = 0; k < RING_OFFSETS.length && chosenSlots.length < 4; k++) {
+        const [ox, oz] = RING_OFFSETS[(rot + k) % RING_OFFSETS.length];
+        const tx = cx + ox;
+        const tz = cz + oz;
+        const idx = tz * MAP_SIZE + tx;
+        if (districtTileIndex[idx] >= 0 || anchorClearSet.has(idx)) continue;
+        if (!canPlaceProp(tx, tz, false, false, false)) continue;
+        if (!farEnough(null, tx, tz, 3.4)) continue;
+        const twx = (tx + 0.5) * TILE_SIZE;
+        const twz = (tz + 0.5) * TILE_SIZE;
+        if (
+          chosenSlots.some(([sx, sz]) => Math.hypot((sx + 0.5) * TILE_SIZE - twx, (sz + 0.5) * TILE_SIZE - twz) < 3.4)
+        ) {
+          continue;
+        }
+        chosenSlots.push([tx, tz]);
+      }
+      if (chosenSlots.length < 2) continue;
+
+      const maxSlots = Math.min(chosenSlots.length, maxPropCap - props.length - 1);
+      if (maxSlots < 2) continue;
+
+      // Stamp 3x3 concrete pad and reserve it
+      stampConcretePad(map, cx, cz, 1, padCheck.flatH, occupied);
+
+      const tpl = OUTPOST_CLUSTER_TEMPLATES[clustersPlaced % OUTPOST_CLUSTER_TEMPLATES.length];
+      const padYaw = rng.int(0, 3) * (Math.PI * 0.5);
+      addProp(tpl.padType, cx, cz, 0.96, 1.08, padYaw, 0.02);
+
+      for (let s = 0; s < maxSlots; s++) {
+        const [tx, tz] = chosenSlots[s];
+        const kind = tpl.props[s % tpl.props.length];
+        const yaw = Math.atan2(cx - tx, cz - tz);
+        addProp(kind, tx, tz, 0.94, 1.24, yaw, 0.08);
+      }
+
+      clusterCenters.push({ tx: cx, tz: cz });
+      clustersPlaced++;
+    }
+  }
 
   // River/chasm islets (acidIslet) & overhead drones (skyDrone)
+  activeStage = 'acid_islet';
   const isletCap = scaleCount(44);
   let isletCount = 0;
   for (const pool of [seepTiles, marshTiles]) {
@@ -818,6 +978,7 @@ export function populateRichProps(
     }
   }
 
+  activeStage = 'sky_drone';
   const skyCap = scaleCount(38);
   let skyCount = 0;
   for (const pool of [seepTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
@@ -830,6 +991,7 @@ export function populateRichProps(
   }
 
   // Geological crags along cliff slopes & outer ridges
+  activeStage = 'rock_crag';
   const cragCap = scaleCount(112);
   let cragCount = 0;
   for (const pool of [cliffSlopeTiles, cliffRimTiles, ...(isLegacy2P ? [] : [outerRidgeTiles])]) {
@@ -842,6 +1004,7 @@ export function populateRichProps(
   }
 
   // Natural frontier trees, moss bushes & spore ferns (keeping open battlefield lanes clear!)
+  activeStage = 'tree_cluster';
   const treeCap = scaleCount(300);
   let treeCount = 0;
   for (const pool of [riverbankTiles, cliffRimTiles, marshTiles, baseRimTiles, dirtScatterTiles]) {
@@ -857,6 +1020,7 @@ export function populateRichProps(
     }
   }
 
+  activeStage = 'spore_fern';
   const fernCap = scaleCount(130);
   let fernCount = 0;
   for (const pool of [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])]) {
@@ -868,6 +1032,7 @@ export function populateRichProps(
     }
   }
 
+  activeStage = 'bush_moss';
   const bushCap = scaleCount(178);
   let bushCount = 0;
   for (const pool of [marshTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
@@ -890,4 +1055,9 @@ export function populateRichProps(
     }
     props.length = writeIdx;
   }
+
+  return {
+    placementAttempts,
+    propsPlaced: props.length,
+  };
 }

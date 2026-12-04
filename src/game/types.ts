@@ -3,6 +3,15 @@
  * networking, entity stats, map objects, and HUD callbacks.
  */
 
+/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1 living maps). */
+export const MAPGEN_VERSION = 2;
+
+/**
+ * A map id (preset id or 'procedural'). Plain alias of `string`: it documents intent but the
+ * compiler accepts any string, so it does not catch a mistyped map id.
+ */
+export type MapId = string;
+
 export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rustborn';
 
 export type FactionSelectionId = FactionId | 'random';
@@ -533,6 +542,7 @@ export interface NetTeamSnapshot {
 }
 
 export interface NetSnapshot {
+  mapgenVersion?: number;
   netSeq?: number;
   serverTime?: number;
   eventSeq?: number;
@@ -553,7 +563,7 @@ export interface NetSnapshot {
   orbitalSats?: Array<Record<string, unknown>>;
   orbitalSat?: Record<string, unknown> | null;
   reconZones?: Array<Record<string, unknown>>;
-  dayNight?: { enabled: boolean; timeOfDay: number } | null;
+  dayNight?: { enabled: boolean; timeOfDay: number; cycleDurationSec?: number; forceNight?: boolean } | null;
   weather?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
@@ -577,6 +587,7 @@ export interface SimulationLike {
   units?: UnitState[];
   buildings?: BuildingState[];
   map?: {
+    mapgenVersion?: number;
     width?: number;
     size?: number;
     craterDepth?: Float32Array;

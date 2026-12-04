@@ -37,6 +37,7 @@ export interface HighwayRouterResult {
   tunnels: MapTunnel[];
   edgePortals: MapEdgePortal[];
   highwayPolylines: Array<Array<[number, number]>>;
+  routerNodeExpansions: number;
 }
 
 interface HubNode {
@@ -179,10 +180,17 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   const autoBridges: Array<[number, number, number, number, number]> = [];
   const tunnels: MapTunnel[] = [];
   const highwayPolylines: Array<Array<[number, number]>> = [];
+  let routerNodeExpansions = 0;
 
   const pairs = planDistrictRoadGraph(districts, spawns);
   if (pairs.length === 0) {
-    return { autoBridges, tunnels, edgePortals: detectMapEdgePortals(biomes, walkGrid, gridSize), highwayPolylines };
+    return {
+      autoBridges,
+      tunnels,
+      edgePortals: detectMapEdgePortals(biomes, walkGrid, gridSize),
+      highwayPolylines,
+      routerNodeExpansions,
+    };
   }
 
   // Coarse 4x4 planning grid (48x48 for MAP_SIZE=192)
@@ -282,6 +290,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
 
     while (heap.length > 0) {
       const cur = popHeap();
+      routerNodeExpansions++;
       if (cur === goalIdx) {
         const rev: Array<[number, number]> = [[bx, bz]];
         let trace = cameFrom[cur];
@@ -524,6 +533,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     tunnels,
     edgePortals: detectMapEdgePortals(biomes, walkGrid, gridSize),
     highwayPolylines,
+    routerNodeExpansions,
   };
 }
 

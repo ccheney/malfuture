@@ -381,17 +381,18 @@ export const environmentAndFogMethods = {
 
   setDayNightEnabled(this: Simulation, enabled: boolean): void {
     if (!this.dayNight) return;
-    this.dayNight.enabled = Boolean(enabled);
+    this.dayNight.enabled = this.dayNight.forceNight ? true : Boolean(enabled);
   },
 
   setTimeOfDay(this: Simulation, timeOfDay: number): void {
     if (!this.dayNight || !Number.isFinite(timeOfDay)) return;
+    if (this.dayNight.forceNight) return;
     this.dayNight.timeOfDay = ((timeOfDay % 1) + 1) % 1;
   },
 
   setWeatherEnabled(this: Simulation, enabled: boolean): void {
     if (!this.weather) return;
-    this.weather.enabled = Boolean(enabled);
+    this.weather.enabled = this.weather.neonRain ? true : Boolean(enabled);
     if (!this.weather.enabled) {
       this.weather.targetType = 'clear';
       this.weather.type = 'clear';
@@ -401,7 +402,10 @@ export const environmentAndFogMethods = {
   setWeather(this: Simulation, type: string, { instant = false }: { instant?: boolean } = {}): void {
     if (!this.weather) return;
     const valid = new Set(['clear', 'rain', 'downpour', 'snow', 'blizzard', 'windstorm']);
-    const next = valid.has(type) ? type : 'clear';
+    let next = valid.has(type) ? type : 'clear';
+    if (this.weather.neonRain && next !== 'rain' && next !== 'downpour') {
+      next = 'rain';
+    }
     this.weather.targetType = next;
     this.weather.type = next;
     this.weather.transitionTimer = 72;
@@ -444,7 +448,10 @@ export const environmentAndFogMethods = {
 
   _updateEnvironment(this: Simulation, dt: number): void {
     if (this.dayNight) {
-      if (this.dayNight.enabled) {
+      if (this.dayNight.forceNight) {
+        this.dayNight.enabled = true;
+        this.dayNight.timeOfDay = 0.85;
+      } else if (this.dayNight.enabled) {
         this.dayNight.timeOfDay =
           (this.dayNight.timeOfDay + dt / Math.max(30, this.dayNight.cycleDurationSec || 240)) % 1.0;
       } else {
@@ -459,13 +466,25 @@ export const environmentAndFogMethods = {
     const w = this.weather;
     if (!w) return;
 
+    if (w.neonRain) {
+      w.enabled = true;
+      if (w.targetType !== 'rain' && w.targetType !== 'downpour') {
+        w.targetType = 'rain';
+        w.type = 'rain';
+      }
+    }
+
     if (w.enabled) {
       w.transitionTimer -= dt;
       if (w.transitionTimer <= 0) {
         const prev = w.targetType || w.type;
-        const pool = ['clear', 'clear', 'rain', 'downpour', 'snow', 'blizzard', 'windstorm'];
+        const pool = w.neonRain
+          ? ['rain', 'rain', 'downpour']
+          : ['clear', 'clear', 'rain', 'downpour', 'snow', 'blizzard', 'windstorm'];
         let next = pool[this.rng.int(0, pool.length - 1)];
-        if (next === prev) next = next === 'clear' ? 'rain' : 'clear';
+        if (next === prev) {
+          next = w.neonRain ? (next === 'rain' ? 'downpour' : 'rain') : next === 'clear' ? 'rain' : 'clear';
+        }
         w.targetType = next;
         w.type = next;
         w.transitionTimer = 60 + this.rng.range(0, 35);

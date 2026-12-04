@@ -344,7 +344,7 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
     const openers = new Set();
     for (let i = 0; i < 8; i++) {
       const eng = new MusicEngine();
-      eng.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+      eng.setContext({ mode: 'ambient', mapId: 'procedural', factionId: 'ironbloom' });
       const first = eng._shuffleBags?.ambient?.[0] || eng.getState()?.trackId;
       if (first) openers.add(first);
     }
@@ -1884,4 +1884,199 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
   assert.equal(divisors.get(8), 8, 'Zoom outline instance attributes use divisor = 8');
   assert.equal(depthMaskState, true, '_drawUnitZoomOutlines must restore depthMask(true)');
   assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');
+});
+
+test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (slot 22) on explored tiles within 1024 quad cap', async () => {
+  const { getAtlasSlotUv, SIGNAGE_SLOTS_BY_KIND } = await import('../src/engine/htmlSignageAtlas.js');
+  const { PROP_SIGNAGE_MOUNTS, HAZARD_SIGN_RADIUS_TILES, collectVisibleSignageQuads, resolvePropSignageMounts } =
+    await import('../src/engine/render/signagePass.js');
+
+  assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.hazard, [10]);
+  assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.power, [22]);
+
+  const HAZARD_TYPES = [
+    'jerseyBarrierRun',
+    'checkpointBarricade',
+    'concreteRetainingWall',
+    'pipelineJunctionValve',
+    'pipelineSegmentRun',
+  ];
+  for (const propType of HAZARD_TYPES) {
+    assert.ok(
+      PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'hazard'),
+      `${propType} must mount sq_hazard (slotType='hazard')`
+    );
+  }
+  for (const propType of ['substationRelayTower', 'plasmaSubstation']) {
+    assert.ok(
+      PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'power'),
+      `${propType} must mount bldg_power (slotType='power')`
+    );
+  }
+  assert.equal(PROP_SIGNAGE_MOUNTS.utilityPowerPylon, undefined, 'pylon carries no bldg_power plate');
+
+  const hazardUv = getAtlasSlotUv(10);
+  const powerUv = getAtlasSlotUv(22);
+  const uvMatches = (a, b) => a.every((v, idx) => Math.abs(v - b[idx]) < 1e-6);
+  const hazardRadius = HAZARD_SIGN_RADIUS_TILES * TILE_SIZE;
+
+  const sim = new Simulation({ mapId: 'blackout_megaplex', seed: 1337, enableAI: false });
+  const anchors = [...sim.hazards.geoVents, ...sim.hazards.cryoLeaks].map((a) => [a.x, a.z]);
+  assert.ok(anchors.length > 0, 'Match must have geo vents or cryo leaks');
+  const distToHazard = (x, z) => Math.min(...anchors.map(([ax, az]) => Math.hypot(x - ax, z - az)));
+
+  // Synthetic props: a barrier beside a hazard, one far from any hazard, and fog-gated copies.
+  const [hx, hz] = anchors[0];
+  const nearX = hx + TILE_SIZE * 2;
+  const nearZ = hz;
+  const farX = sim.map.spawns[0].tx * TILE_SIZE;
+  const farZ = sim.map.spawns[0].tz * TILE_SIZE;
+  const unexpX = 20;
+  const unexpZ = 20;
+  assert.ok(distToHazard(farX, farZ) > hazardRadius, 'far barrier fixture must be away from every hazard');
+  assert.ok(distToHazard(unexpX, unexpZ) > hazardRadius);
+  sim.fog.grid.fill(0);
+  sim.fog.revealCircle(nearX / TILE_SIZE, nearZ / TILE_SIZE, 6);
+  sim.fog.revealCircle(farX / TILE_SIZE, farZ / TILE_SIZE, 12);
+
+  const testProps = [
+    { type: 'jerseyBarrierRun', x: unexpX, z: unexpZ, yaw: 0, scale: 1 },
+    { type: 'substationRelayTower', x: unexpX + 4, z: unexpZ, yaw: 0, scale: 1 },
+    { type: 'jerseyBarrierRun', x: nearX, z: nearZ, yaw: 0, scale: 1 },
+    { type: 'jerseyBarrierRun', x: farX, z: farZ, yaw: 0, scale: 1 },
+    { type: 'substationRelayTower', x: farX + 4, z: farZ, yaw: 0, scale: 1 },
+  ];
+  const quads = collectVisibleSignageQuads({
+    staticProps: testProps,
+    sim,
+    camTargetX: farX,
+    camTargetZ: farZ,
+    maxDist: 1e6,
+    ignoreFog: false,
+  });
+  const hazardQuads = quads.filter((q) => uvMatches(q.uv, hazardUv));
+  const powerQuads = quads.filter((q) => uvMatches(q.uv, powerUv));
+  assert.equal(hazardQuads.length, 1, 'Only the explored barrier beside a hazard emits sq_hazard');
+  assert.ok(Math.hypot(hazardQuads[0].cx - nearX, hazardQuads[0].cz - nearZ) < 3, 'sq_hazard sits on the near barrier');
+  assert.equal(powerQuads.length, 1, 'Only the explored substation emits bldg_power');
+  assert.equal(quads.length, 2, 'A barrier far from any hazard and unexplored props emit nothing');
+
+  // Real match props: the hazard mount follows distance to a vent or leak, not prop type.
+  const candidates = sim.map.props.filter((p) => HAZARD_TYPES.includes(p.type));
+  const near = candidates.filter((p) => distToHazard(p.x, p.z) <= hazardRadius);
+  const far = candidates.filter((p) => distToHazard(p.x, p.z) > hazardRadius);
+  assert.ok(near.length > 0 && far.length > 0, 'blackout_megaplex has framing props both near and far from hazards');
+  for (const p of near) {
+    assert.ok(resolvePropSignageMounts(p.type, p.x, p.z, anchors).some((m) => m.slotType === 'hazard'));
+  }
+  for (const p of far) {
+    assert.equal(resolvePropSignageMounts(p.type, p.x, p.z, anchors).length, 0, `${p.type} far from hazards`);
+  }
+
+  // Verify a real match emits both slots when centred near a hazard / substation and stays <= 1024 quads
+  const hazardProp = near[0];
+  const powerProp = sim.map.props.find((p) => p.type === 'substationRelayTower' || p.type === 'plasmaSubstation');
+  assert.ok(powerProp, 'Match must contain at least one substation/transformer prop');
+  sim.fog.grid.fill(FOG_VISIBLE);
+  const nearHazardQuads = collectVisibleSignageQuads({
+    staticProps: sim.map.props,
+    waystations: sim.map.waystations || [],
+    buildings: sim.buildings,
+    sim,
+    camTargetX: hazardProp.x,
+    camTargetZ: hazardProp.z,
+    ignoreFog: false,
+  });
+  assert.ok(nearHazardQuads.length <= 1024, `Sign quad count must stay <= 1024 (got ${nearHazardQuads.length})`);
+  assert.ok(
+    nearHazardQuads.some((q) => uvMatches(q.uv, hazardUv)),
+    'Match must emit sq_hazard (slot 10) quads near a hazard'
+  );
+
+  const nearPowerQuads = collectVisibleSignageQuads({
+    staticProps: sim.map.props,
+    waystations: sim.map.waystations || [],
+    buildings: sim.buildings,
+    sim,
+    camTargetX: powerProp.x,
+    camTargetZ: powerProp.z,
+    ignoreFog: false,
+  });
+  assert.ok(nearPowerQuads.length <= 1024, `Sign quad count must stay <= 1024 (got ${nearPowerQuads.length})`);
+  assert.ok(
+    nearPowerQuads.some((q) => uvMatches(q.uv, powerUv)),
+    'Match must emit bldg_power (slot 22) quads'
+  );
+});
+
+test('MusicEngine._resolvePool prefers current map ambient, beatless, and battle slots across all 21 maps', () => {
+  const prevAudio = globalThis.Audio;
+  globalThis.Audio = class MockAudio {
+    constructor() {
+      this.volume = 1;
+      this.currentTime = 0;
+      this.paused = true;
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  };
+
+  try {
+    const prebuiltIds = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
+    assert.equal(prebuiltIds.length, 21, 'Expected 21 prebuilt maps');
+
+    const eng = new MusicEngine();
+    for (const mapId of prebuiltIds) {
+      const slot = SOUNDTRACK_CATALOG.maps[mapId];
+      assert.ok(slot, `Missing soundtrack catalog entry for ${mapId}`);
+
+      eng.setContext({ mode: 'ambient', mapId, factionId: 'ironbloom' });
+
+      const ambientPool = eng._resolvePool('ambient');
+      assert.equal(ambientPool[0], slot.ambient, `${mapId}: ambient pool must start with ${slot.ambient}`);
+      if (slot.beatless && slot.beatless !== slot.ambient) {
+        assert.equal(ambientPool[1], slot.beatless, `${mapId}: ambient pool second slot should be ${slot.beatless}`);
+      }
+      assert.ok(
+        ambientPool.every((id) => SOUNDTRACK_CATALOG.tracks[id]?.mood === 'ambient'),
+        `${mapId}: ambient pool must only contain ambient tracks`
+      );
+
+      const beatlessPool = eng._resolvePool('beatless');
+      assert.equal(beatlessPool[0], slot.beatless, `${mapId}: beatless pool must start with ${slot.beatless}`);
+      assert.ok(
+        beatlessPool.every(
+          (id) => SOUNDTRACK_CATALOG.tracks[id]?.mood === 'ambient' && SOUNDTRACK_CATALOG.tracks[id]?.beatless === true
+        ),
+        `${mapId}: beatless pool must only contain beatless ambient tracks`
+      );
+
+      const battlePool = eng._resolvePool('battle');
+      assert.equal(battlePool[0], slot.battle, `${mapId}: battle pool must start with ${slot.battle}`);
+      assert.ok(
+        battlePool.every((id) => {
+          const m = SOUNDTRACK_CATALOG.tracks[id]?.mood;
+          return m === 'battle' || m === 'cataclysm';
+        }),
+        `${mapId}: battle pool must only contain battle/cataclysm tracks`
+      );
+    }
+
+    // Graceful fallback for unmapped / procedural maps
+    eng.setContext({ mode: 'ambient', mapId: 'procedural' });
+    assert.ok(eng._resolvePool('ambient').length >= 20, 'Unmapped procedural map falls back to full ambient pool');
+    assert.ok(eng._resolvePool('beatless').length >= 20, 'Unmapped procedural map falls back to full beatless pool');
+    assert.ok(eng._resolvePool('battle').length >= 15, 'Unmapped procedural map falls back to full battle pool');
+  } finally {
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
 });

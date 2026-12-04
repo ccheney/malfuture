@@ -38,6 +38,7 @@ export interface VignettePlacementContext {
   crystalBuildingClearance: Uint8Array;
   districtTileIndex: Int16Array;
   maxPropCap: number;
+  stats?: { placementAttempts: number };
   farEnough: (type: string | null, tx: number, tz: number, minDist: number) => boolean;
   registerProp: (
     type: string,
@@ -164,6 +165,7 @@ export function canPlaceOnSurface(
   surface: PlacementSurface,
   options: { minSpawnDist?: number; allowNearDistrict?: boolean; allowNearBridge?: boolean } = {}
 ): boolean {
+  if (ctx.stats) ctx.stats.placementAttempts++;
   const { map, occupied, usedCrystals, crystalBuildingClearance } = ctx;
   if (map.props.length >= ctx.maxPropCap) return false;
   if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
@@ -252,7 +254,7 @@ function computeRoadYaw(biomes: Uint8Array, tx: number, tz: number): number {
 }
 
 function stampServiceConcretePad(map: GameMapLike, cx: number, cz: number, halfSpan = 1): boolean {
-  const { biomes, heights, walkGrid, buildGrid, spawns } = map;
+  const { biomes, heights, walkGrid, spawns } = map;
   let minH = Infinity;
   let maxH = -Infinity;
   let hSum = 0;
@@ -273,7 +275,25 @@ function stampServiceConcretePad(map: GameMapLike, cx: number, cz: number, halfS
     }
   }
   if (count === 0 || maxH - minH > 0.55) return false;
-  const flatH = hSum / count;
+  stampConcretePad(map, cx, cz, halfSpan, hSum / count);
+  return true;
+}
+
+/**
+ * Stamp a flat concrete pad of `(2 * halfSpan + 1)^2` tiles centred on `(cx, cz)`: concrete biome,
+ * one height, walkable, not buildable. Shared by service vignette pads and frontier outpost
+ * clusters so the two stay identical. Callers validate the site first; tiles are added to
+ * `occupied` when it is given.
+ */
+export function stampConcretePad(
+  map: GameMapLike,
+  cx: number,
+  cz: number,
+  halfSpan: number,
+  flatH: number,
+  occupied: Set<number> | null = null
+): void {
+  const { biomes, heights, walkGrid, buildGrid } = map;
   for (let dz = -halfSpan; dz <= halfSpan; dz++) {
     for (let dx = -halfSpan; dx <= halfSpan; dx++) {
       const idx = (cz + dz) * MAP_SIZE + (cx + dx);
@@ -281,9 +301,9 @@ function stampServiceConcretePad(map: GameMapLike, cx: number, cz: number, halfS
       heights[idx] = flatH;
       walkGrid[idx] = 1;
       buildGrid[idx] = 0;
+      if (occupied) occupied.add(idx);
     }
   }
-  return true;
 }
 
 function isFlatDirtBox(ctx: VignettePlacementContext, cx: number, cz: number, halfSpan: number): boolean {
@@ -835,16 +855,31 @@ export function populateFrontierVignettes(ctx: VignettePlacementContext): void {
         }
       }
     }
-    tryPlaceVignetteProp(
-      ctx,
-      'mooredCargoBarge',
-      tx + wDx * 2 + tangentX,
-      tz + wDz * 2 + tangentZ,
-      'water',
-      0.98,
-      1.12,
-      waterYaw + Math.PI * 0.5
-    );
+    // Try six water offsets, not one: with the single original offset 5 of the 12 harbor scenes
+    // across the presets got no barge, because that one tile was not open water.
+    for (const [step, side] of [
+      [2, 1],
+      [2, -1],
+      [2, 0],
+      [3, 1],
+      [3, -1],
+      [3, 0],
+    ]) {
+      if (
+        tryPlaceVignetteProp(
+          ctx,
+          'mooredCargoBarge',
+          tx + wDx * step + tangentX * side,
+          tz + wDz * step + tangentZ * side,
+          'water',
+          0.98,
+          1.12,
+          waterYaw + Math.PI * 0.5
+        )
+      ) {
+        break;
+      }
+    }
     tryPlaceVignetteProp(
       ctx,
       'floatingChannelBuoy',

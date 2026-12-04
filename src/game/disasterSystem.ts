@@ -201,6 +201,8 @@ export interface DisasterSimLike extends Omit<SimulationLike, 'map' | 'caches' |
   mutators?: { disasters?: DisasterMode | boolean; [key: string]: unknown };
   map?: NonNullable<SimulationLike['map']> & {
     id?: string;
+    ionStormBias?: string | number | boolean | null;
+    terrainFeatures?: Record<string, unknown>;
     seepBaseHeight?: number;
     biomes?: Uint8Array;
     heights?: Float32Array;
@@ -275,6 +277,7 @@ export class DisasterSystem {
   sim: DisasterSimLike;
   rng: SeededRNG;
   mode: DisasterMode;
+  ionStormBias: string | number | boolean | null;
   nextDisasterTimer: number;
   activeDisaster: ActiveDisasterState | null;
   skyTint: string;
@@ -305,6 +308,7 @@ export class DisasterSystem {
     this.rng = new SeededRNG(((sim?.seed ?? 1337) ^ 0x517cc1b7) >>> 0);
 
     this.mode = this._resolveMode();
+    this.ionStormBias = this._resolveIonStormBias();
     this.nextDisasterTimer = this._rollNextDelay(true);
     this.activeDisaster = null;
 
@@ -359,14 +363,26 @@ export class DisasterSystem {
     return 'standard';
   }
 
+  _resolveIonStormBias(): string | number | boolean | null {
+    const raw =
+      this.sim?.map?.ionStormBias ??
+      (this.sim?.map?.terrainFeatures as Record<string, unknown> | undefined)?.ionStormBias;
+    if (raw === 'frequent' || raw === true) return 'frequent';
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+    if (typeof raw === 'string' && raw.trim().length > 0) return raw.trim();
+    return null;
+  }
+
   _rollNextDelay(isFirst = false): number {
     const cfg = DISASTER_CADENCE[this.mode] || DISASTER_CADENCE.standard;
     if (!cfg.enabled) return Infinity;
     const min = isFirst ? cfg.firstMin : cfg.repeatMin;
     const max = isFirst ? cfg.firstMax : cfg.repeatMax;
     let delay = this._randRange(min, max);
-    if (this.sim?.map?.id === 'blackout_megaplex') {
+    if (this.ionStormBias === 'frequent' || this.ionStormBias === true) {
       delay *= 0.8;
+    } else if (typeof this.ionStormBias === 'number' && this.ionStormBias > 0) {
+      delay /= this.ionStormBias;
     }
     return delay;
   }
@@ -652,10 +668,12 @@ export class DisasterSystem {
   }
 
   _pickAutoDisasterType(): DisasterType {
-    const mapId = this.sim?.map?.id;
     let pool: DisasterType[] = [DISASTER_TYPES.ORBITAL_CRASH, DISASTER_TYPES.ION_STORM, DISASTER_TYPES.ACID_SURGE];
-    if (mapId === 'blackout_megaplex') {
+    if (this.ionStormBias === 'frequent' || this.ionStormBias === true) {
       pool.push(DISASTER_TYPES.ION_STORM, DISASTER_TYPES.ION_STORM);
+    } else if (typeof this.ionStormBias === 'number' && this.ionStormBias > 1) {
+      const extra = Math.min(6, Math.round(this.ionStormBias));
+      for (let i = 0; i < extra; i++) pool.push(DISASTER_TYPES.ION_STORM);
     }
     if (this._lastAutoType && pool.length > 1) {
       const filtered = pool.filter((t) => t !== this._lastAutoType);
@@ -2051,6 +2069,7 @@ export class DisasterSystem {
   serialize() {
     return {
       mode: this.mode,
+      ionStormBias: this.ionStormBias,
       rngState: this.rng?.state ?? 1337,
       nextDisasterTimer: Number.isFinite(this.nextDisasterTimer) ? this.nextDisasterTimer : null,
       activeDisaster: this.activeDisaster
@@ -2081,6 +2100,7 @@ export class DisasterSystem {
     data:
       | {
           mode?: DisasterMode;
+          ionStormBias?: string | number | boolean | null;
           rngState?: number;
           nextDisasterTimer?: number | null;
           activeDisaster?: ActiveDisasterState | null;
@@ -2108,6 +2128,7 @@ export class DisasterSystem {
     this._clearAcidSurgeModifiers();
 
     this.mode = data.mode || this._resolveMode();
+    this.ionStormBias = data.ionStormBias !== undefined ? data.ionStormBias : this._resolveIonStormBias();
     if (typeof data.rngState === 'number' && Number.isFinite(data.rngState) && this.rng) {
       this.rng.state = data.rngState >>> 0;
     }
@@ -2167,6 +2188,7 @@ export class DisasterSystem {
     const d = this.activeDisaster;
     return {
       mode: this.mode,
+      ionStormBias: this.ionStormBias,
       skyTint: this.skyTint,
       skyTintIntensity: Math.round(this.skyTintIntensity * 100) / 100,
       ionStormActive: this.ionStormActive,
@@ -2233,6 +2255,7 @@ export class DisasterSystem {
     data:
       | {
           mode?: DisasterMode;
+          ionStormBias?: string | number | boolean | null;
           skyTint?: string;
           skyTintIntensity?: number;
           ionStormActive?: boolean;
@@ -2250,6 +2273,9 @@ export class DisasterSystem {
   ): boolean {
     if (!data || typeof data !== 'object') return false;
     this.mode = data.mode || this.mode;
+    if (data.ionStormBias !== undefined) {
+      this.ionStormBias = data.ionStormBias;
+    }
     this.skyTint = data.skyTint || 'none';
     this.skyTintIntensity =
       typeof data.skyTintIntensity === 'number' && Number.isFinite(data.skyTintIntensity) ? data.skyTintIntensity : 0;
