@@ -36,6 +36,12 @@ export const EXPANSION_MAP_BY_ID: Record<string, (typeof EXPANSION_MAPS)[number]
   EXPANSION_MAPS.map((m) => [m.id, m])
 );
 
+/**
+ * Registry of preset map ids. `generateMap` only checks `MAP_SEEDS[mapId]` to recognise a preset;
+ * the seed values below are NOT used for generation since #32 (every preset is generated from
+ * `resolveMapSeed`, which returns `DEFAULT_PRESET_MAP_SEED`). They stay unused until the curated
+ * per-map seeds land in Phase 3 (#79).
+ */
 export const MAP_SEEDS: Record<string, number> = {
   // 2P (locked deterministic seeds)
   rustbasin: 104729,
@@ -632,16 +638,30 @@ export function deriveStablePropId(stage: string, anchorTile: number, slot = 0):
 export const DEFAULT_PRESET_MAP_SEED = 1337;
 
 /**
- * Resolve the deterministic seed for a preset or procedural map.
- * Phase 0 unifies all presets onto the played seed (1337) when no explicit
- * override is supplied so tests and gameplay generate the exact same maps.
+ * Resolve the deterministic seed for a preset or procedural map. This is the one place that
+ * decides which seed a map is generated from.
+ *
+ * - `explicitSeed` is a top-level seed: a replay header, a save, the dev review mode, a host's
+ *   resolved lobby seed or a test that passes `seed` to `Simulation`. It is the only override a
+ *   preset accepts.
+ * - `proceduralSeed` is the procedural generator's seed (`procedural.seed` in a match or lobby
+ *   config). It is read only when `mapId === 'procedural'`, and then before `explicitSeed`: each
+ *   caller passes its own procedural precedence chain here, so this function never reorders the
+ *   seed a procedural map gets. A preset never reads it, so a seed the player typed or rerolled
+ *   for a procedural map cannot leak into a preset.
+ * - With neither, the map falls back to the played seed (`DEFAULT_PRESET_MAP_SEED`, 1337 in
+ *   Phase 0) so tests and gameplay generate the same maps.
  */
-export function resolveMapSeed(mapId: MapId, explicitSeed?: number | string): number {
+export function resolveMapSeed(mapId: MapId, explicitSeed?: unknown, proceduralSeed?: unknown): number {
   const fallback = DEFAULT_PRESET_MAP_SEED;
-  if (explicitSeed !== undefined && explicitSeed !== null && explicitSeed !== '') {
+  const hasValue = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
+  if (mapId === 'procedural' && hasValue(proceduralSeed)) {
+    return normalizeSeed(proceduralSeed, fallback);
+  }
+  if (hasValue(explicitSeed)) {
     return normalizeSeed(explicitSeed, fallback);
   }
-  return mapId === 'procedural' ? DEFAULT_PRESET_MAP_SEED : fallback;
+  return fallback;
 }
 
 export function normalizeSeed(raw: unknown, fallback = DEFAULT_PRESET_MAP_SEED): number {

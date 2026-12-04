@@ -112,8 +112,9 @@ export function generateMap(
   const reqPlayers = [2, 3, 4, 6].includes(Number(extraOpts?.players))
     ? Number(extraOpts?.players)
     : expansionMeta?.players || null;
-  const rawSeed = customSeed && typeof customSeed === 'object' ? customSeed.seed : customSeed;
-  const seed = resolveMapSeed(id, rawSeed);
+  // An options object carries a procedural seed, which a preset never reads (see resolveMapSeed).
+  const explicitSeed = customSeed && typeof customSeed === 'object' ? undefined : customSeed;
+  const seed = resolveMapSeed(id, explicitSeed, extraOpts?.seed);
   const rng = new SeededRNG(seed);
   const isLegacy2P = LEGACY_2P_MAPS.has(id);
 

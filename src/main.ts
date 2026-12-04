@@ -1374,11 +1374,8 @@ async function main(): Promise<void> {
             ...(currentMatchOpts.procedural || {}),
           }
         : null;
-    const explicitSeed =
-      mapId === 'procedural'
-        ? (opts.procedural?.seed ?? opts.seed ?? procedural?.seed)
-        : (opts.seed ?? opts.procedural?.seed);
-    const mapSeed = resolveMapSeed(mapId, explicitSeed);
+    // A preset only honours an explicit top-level seed; procedural.seed is read for procedural maps only.
+    const mapSeed = resolveMapSeed(mapId, opts.seed, opts.procedural?.seed ?? opts.seed ?? procedural?.seed);
     const startingCredits = opts.startingCredits ?? currentMatchOpts.startingCredits;
     const mutators = opts.mutators ?? currentMatchOpts.mutators ?? null;
     const slots = Array.isArray(opts.slots) && opts.slots.length >= 2 ? opts.slots.map((s) => ({ ...s })) : null;
@@ -1655,7 +1652,7 @@ async function main(): Promise<void> {
     const cfg = saved.matchConfig || {};
     const mapId = cfg.mapId || cfg.map || 'rustbasin';
     const procedural = cfg.procedural ? { ...cfg.procedural } : null;
-    const mapSeed = resolveMapSeed(mapId, cfg.procedural?.seed ?? cfg.seed);
+    const mapSeed = resolveMapSeed(mapId, cfg.seed, cfg.procedural?.seed ?? cfg.seed);
     const map = generateMap(mapId, mapSeed, procedural || undefined);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
@@ -2667,7 +2664,7 @@ async function main(): Promise<void> {
     const cfgMapId = cfg.mapId || cfg.map || 'rustbasin';
     startSkirmish({
       ...cfg,
-      seed: resolveMapSeed(cfgMapId, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed),
+      seed: resolveMapSeed(cfgMapId, mapSeed ?? cfg?.seed, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed),
       localTeam: Number.isInteger(localTeam) ? localTeam : netSession.getLocalTeam(),
       isNetClient: role === 'guest',
       isMultiplayer: true,

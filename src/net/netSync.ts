@@ -1153,18 +1153,18 @@ export class NetSession {
     const isProc = Boolean(
       baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural'
     );
-    const rawSeed = isProc
+    const validSeed = (raw: unknown): number | undefined =>
+      raw !== undefined && raw !== null && Number.isFinite(Number(raw)) && Number(raw) > 0
+        ? Math.floor(Number(raw))
+        : undefined;
+    // A preset only honours an explicit top-level seed; procedural.seed is read for procedural maps only.
+    const procSeed = isProc
       ? (baseConfig.seed ??
         baseConfig.procedural?.seed ??
         this.lobbyState.procedural?.seed ??
         Math.floor(Math.random() * 999999) + 1)
-      : (baseConfig.seed ?? baseConfig.procedural?.seed);
-    const mapSeed = resolveMapSeed(
-      mapId,
-      rawSeed !== undefined && Number.isFinite(Number(rawSeed)) && Number(rawSeed) > 0
-        ? Math.floor(Number(rawSeed))
-        : undefined
-    );
+      : undefined;
+    const mapSeed = resolveMapSeed(mapId, validSeed(baseConfig.seed), validSeed(procSeed));
 
     // Filter out 'closed' slots and resolve concrete factions deterministically on Host
     const activeSlots: ResolvedMatchSlot[] = [];

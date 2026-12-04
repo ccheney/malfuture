@@ -2,7 +2,13 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, SeededRNG } from '../src/engine/math.js';
 import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE } from '../src/game/config.js';
-import { MAPGEN_VERSION, deriveStablePropId, generateMap } from '../src/game/mapGen.js';
+import {
+  MAPGEN_VERSION,
+  DEFAULT_PRESET_MAP_SEED,
+  deriveStablePropId,
+  generateMap,
+  resolveMapSeed,
+} from '../src/game/mapGen.js';
 import { populateRichProps } from '../src/game/map/urbanProps.js';
 import {
   NetSession,
@@ -1002,4 +1008,52 @@ test('Blackout Megaplex wires forceNight, neonRain, and ionStormBias determinist
   assert.equal(netGuest.weather.neonRain, true);
   assert.equal(netGuest.weather.type, sim.weather.type);
   assert.equal(netGuest.disasters.ionStormBias, 'frequent');
+});
+
+test('A preset never reads procedural.seed: skirmish, generateMap and launchMatch all generate at 1337 (#32)', () => {
+  const procOnly = { enabled: false, players: 2, theme: 'megacity', seed: 999 };
+
+  // Seed rule in one place: for a preset only an explicit top-level seed overrides the default.
+  assert.equal(resolveMapSeed('rustbasin', undefined, 999), DEFAULT_PRESET_MAP_SEED);
+  assert.equal(resolveMapSeed('rustbasin', 4242, 999), 4242, 'Explicit top-level seed still overrides a preset');
+  assert.equal(resolveMapSeed('procedural', undefined, 999), 999, 'Procedural maps keep their procedural seed');
+  assert.equal(resolveMapSeed('procedural', 4242, 999), 999, 'Procedural seed precedence is unchanged');
+
+  // Skirmish path: Simulation built with procedural.seed = 999 and no top-level seed.
+  const sim = new Simulation({ mapId: 'rustbasin', procedural: procOnly, enableAI: false });
+  assert.equal(sim.seed, DEFAULT_PRESET_MAP_SEED);
+  assert.equal(sim.map.seed, DEFAULT_PRESET_MAP_SEED);
+  assert.equal(generateMap('rustbasin', { seed: 999, previewOnly: true }).seed, DEFAULT_PRESET_MAP_SEED);
+
+  // Multiplayer path: the lobby config always carries procedural.seed, even with a preset selected.
+  const room = {
+    localPeerId: 'host-1',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost() {
+      return false;
+    },
+  };
+  const host = new NetSession({ room, callsign: 'Host' });
+  host.role = 'host';
+  host.localTeam = 0;
+  host.roomCode = 'MALF-SEED';
+  host._peerToSlot.set('host-1', 0);
+  host.lobbyState = host._buildInitialLobbyState({ playerCount: 2 });
+  host.lobbyState.mapId = 'rustbasin';
+  host.lobbyState.procedural = { ...host.lobbyState.procedural, enabled: false, seed: 999 };
+
+  const presetStart = host.launchMatch({ mapId: 'rustbasin', procedural: procOnly });
+  assert.equal(presetStart.mapSeed, DEFAULT_PRESET_MAP_SEED, 'launchMatch must ignore procedural.seed for a preset');
+
+  const explicitStart = host.launchMatch({ mapId: 'rustbasin', seed: 4242, procedural: procOnly });
+  assert.equal(explicitStart.mapSeed, 4242, 'launchMatch still honours an explicit top-level seed');
+
+  const procStart = host.launchMatch({ mapId: 'procedural', procedural: { ...procOnly, enabled: true } });
+  assert.equal(procStart.mapSeed, 999, 'launchMatch keeps the procedural seed for procedural maps');
 });
