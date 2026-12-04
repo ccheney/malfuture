@@ -1191,3 +1191,198 @@ test('Phase 2b (#60): sceneRules mutator defaults on, syncs via lobby handshake,
   const guestTun = guestOn.worldMechanics.collapsibleChokes.find((c) => c.id === tunOn.id);
   assert.equal(guestTun?.state, 'collapsed', 'packNetSnapshot/applyNetSnapshot syncs collapsed tunnel state');
 });
+
+test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets for substation, watch_post, fortified_ruin, sealed leaks, crossing kinds, tunnels, worldGraph & sceneRules', () => {
+  // 1. Full rule-anchor parity on orbital_graveyard (substation, watch_post, fortified_ruin, sealed leak, causeway, tunnel, plus viaduct)
+  const host = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false, localTeam: 0 });
+  const guest = new Simulation({
+    mapId: 'orbital_graveyard',
+    seed: 1337,
+    enableAI: false,
+    localTeam: 1,
+    isNetClient: true,
+  });
+
+  const subs = host.worldMechanics.techLandmarks.filter((l) => l.type === 'substation');
+  const wps = host.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
+  const ruins = host.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
+  const tunnels = host.worldMechanics.collapsibleChokes.filter((c) => c.kind === 'tunnel');
+  const causeways = host.worldMechanics.bridges.filter((b) => b.kind === 'causeway');
+  assert.ok(subs.length >= 2 && wps.length >= 2 && ruins.length >= 1 && tunnels.length >= 1 && causeways.length >= 1);
+
+  // Add a viaduct on both host and guest matching a clean road link (with no other crossings) in worldGraph
+  const addViaductToSim = (sim) => {
+    const link = sim.map.worldGraph.links.find(
+      (l) => (l.cls === 'highway' || l.cls === 'arterial') && l.state === 'intact' && l.crossings.length === 0
+    );
+    assert.ok(link, 'Expected a crossing-free road link for viaduct test');
+    const pt = link.path[Math.floor(link.path.length / 2)] || [72, 72];
+    link.crossings.push({ kind: 'viaduct', a: [pt[0], pt[1]], b: [pt[0] + 2, pt[1]], bridgeId: 'viaduct_sync' });
+    sim.worldMechanics.bridges.push({
+      id: 'viaduct_sync',
+      kind: 'viaduct',
+      tx: pt[0],
+      tz: pt[1],
+      length: 4,
+      axis: 'x',
+      yaw: Math.PI * 0.5,
+      x: (pt[0] + 0.5) * TILE_SIZE,
+      y: 0.3,
+      z: (pt[1] + 0.5) * TILE_SIZE,
+      kioskTx: pt[0],
+      kioskTz: pt[1],
+      kioskX: (pt[0] + 0.5) * TILE_SIZE,
+      kioskZ: (pt[1] + 0.5) * TILE_SIZE,
+      state: 'intact',
+      hp: 800,
+      maxHp: 800,
+      holoTeam: -1,
+      tiles: [{ tx: pt[0], tz: pt[1], idx: pt[1] * MAP_SIZE + pt[0], prevWalk: 1 }],
+    });
+    return link;
+  };
+  const hostViaductLink = addViaductToSim(host);
+  const guestViaductLink = addViaductToSim(guest);
+
+  // Capture substation_0 (team 0), partial capture on substation_1, capture watch_post_0 (team 1 = guest localTeam)
+  const engSub0 = host.spawnUnit(0, 'engineer', subs[0].x, subs[0].z);
+  assert.ok(host.worldMechanics.captureLandmark(engSub0, subs[0].id));
+  subs[1].captureTeam = 1;
+  subs[1].captureProgress = 0.42;
+  const engWp0 = host.spawnUnit(1, 'engineer', wps[0].x, wps[0].z);
+  assert.ok(host.worldMechanics.captureLandmark(engWp0, wps[0].id));
+  host.units = host.units.filter((u) => u.id !== engWp0.id);
+
+  // Garrison 2 units in fortified_ruin and damage it
+  const ruin = ruins[0];
+  const d1 = host.spawnUnit(0, 'droid', ruin.x, ruin.z);
+  const r1 = host.spawnUnit(0, 'rocket', ruin.x, ruin.z);
+  assert.equal(host.worldMechanics.enterGarrison(d1, ruin.id), true);
+  assert.equal(host.worldMechanics.enterGarrison(r1, ruin.id), true);
+  host.worldMechanics.damageGarrison(ruin.id, 120);
+
+  // Seal cryo_leak_0 via engineer, flash-boil cryo_leak_1
+  const leak0 = host.hazards.cryoLeaks[0];
+  const leak1 = host.hazards.cryoLeaks[1];
+  const engSeal = host.spawnUnit(0, 'engineer', leak0.pumpX, leak0.pumpZ);
+  assert.ok(host.hazards.sealCryoLeak(engSeal, leak0.id));
+  assert.ok(host.hazards.triggerFlashBoil(leak1.x, leak1.z, 2.0) >= 1);
+
+  // Destroy causeway & viaduct; collapse tunnel choke
+  const causeway = causeways[0];
+  assert.equal(host.worldMechanics.destroyBridge(causeway.id), true);
+  assert.equal(host.worldMechanics.destroyBridge('viaduct_sync'), true);
+  assert.equal(hostViaductLink.state, 'severed');
+  const tunnel = tunnels[0];
+  assert.equal(host.worldMechanics.collapseChoke(tunnel.id), true);
+
+  host.recalculateEconomy();
+  const snap = host.packNetSnapshot(0);
+
+  // Check compact net snapshot entry budgets (4 entries per landmark, 6 per garrison, 3 per cryoLeak, 5 per bridge/choke)
+  assert.ok(
+    snap.worldMechanics.techLandmarks.every((row) => row.length === 4),
+    'Each landmark snapshot entry must be 4 elements'
+  );
+  assert.ok(
+    snap.worldMechanics.garrisons.every((row) => row.length === 6),
+    'Each garrison snapshot entry must be 6 elements'
+  );
+  assert.ok(
+    snap.hazards.cryoLeaks.every((row) => row.length === 3),
+    'Each cryoLeak snapshot entry must carry 3 elements (with sealed)'
+  );
+  assert.ok(
+    snap.worldMechanics.bridges.every((row) => row.length === 5),
+    'Each bridge snapshot entry must carry kind (5 elements)'
+  );
+  assert.ok(
+    snap.worldMechanics.chokes.every((row) => row.length === 5),
+    'Each choke snapshot entry must carry kind (5 elements)'
+  );
+  assert.equal(snap.mutators?.sceneRules, true);
+
+  assert.equal(guest.applyNetSnapshot(snap), true);
+
+  // Verify substation & watch_post sync + radar fog
+  const gSub0 = guest.worldMechanics.techLandmarks.find((l) => l.id === subs[0].id);
+  const gSub1 = guest.worldMechanics.techLandmarks.find((l) => l.id === subs[1].id);
+  const gWp0 = guest.worldMechanics.techLandmarks.find((l) => l.id === wps[0].id);
+  assert.equal(gSub0?.owner, 0);
+  assert.equal(gSub1?.captureTeam, 1);
+  assert.equal(gSub1?.captureProgress, 0.42);
+  assert.equal(guest.worldMechanics.getTeamPowerBonus(0), 60);
+  assert.equal(gWp0?.owner, 1);
+  assert.equal(
+    guest.fog.isWorldVisible(gWp0.x, gWp0.z),
+    true,
+    'Guest watch_post radar must reveal fog on applyNetSnapshot'
+  );
+
+  // Verify fortified_ruin sync (owner, hp, occupantCount, maxOccupants)
+  const gRuin = guest.worldMechanics.garrisons.find((g) => g.id === ruin.id);
+  assert.equal(gRuin?.owner, 0);
+  assert.equal(gRuin?.hp, Math.round(ruin.hp));
+  assert.equal(gRuin?.occupantCount, 2);
+  assert.equal(gRuin?.maxOccupants, 3);
+  assert.equal(guest.worldMechanics.getHudSummary(1).garrisons.find((g) => g.id === ruin.id)?.count, 2);
+
+  // Verify sealed vs unsealed cryo leaks
+  assert.equal(guest.hazards.cryoLeaks.find((c) => c.id === leak0.id)?.sealed, true);
+  assert.equal(guest.hazards.cryoLeaks.find((c) => c.id === leak1.id)?.sealed, false);
+  assert.ok(guest.hazards.cryoLeaks.find((c) => c.id === leak1.id)?.steamTimer > 0);
+
+  // Verify crossing kinds, collapsed tunnel, walkability & worldGraph link states
+  const gCauseway = guest.worldMechanics.bridges.find((b) => b.id === causeway.id);
+  const gViaduct = guest.worldMechanics.bridges.find((b) => b.id === 'viaduct_sync');
+  const gTunnel = guest.worldMechanics.collapsibleChokes.find((c) => c.id === tunnel.id);
+  assert.equal(gCauseway?.kind, 'causeway');
+  assert.equal(gCauseway?.state, 'destroyed');
+  assert.equal(gViaduct?.kind, 'viaduct');
+  assert.equal(gViaduct?.state, 'destroyed');
+  assert.equal(guestViaductLink.state, 'severed', 'Guest worldGraph viaduct link must become severed');
+  assert.equal(gTunnel?.kind, 'tunnel');
+  assert.equal(gTunnel?.state, 'collapsed');
+  assert.equal(guest.map.walkGrid[gTunnel.tiles[0].idx], 0);
+
+  // Verify bridge/causeway kind on shattered_causeway (has both 'bridge' and 'causeway')
+  const hostCause = new Simulation({ mapId: 'shattered_causeway', seed: 1337, enableAI: false });
+  const guestCause = new Simulation({ mapId: 'shattered_causeway', seed: 1337, enableAI: false, isNetClient: true });
+  const realBridge = hostCause.worldMechanics.bridges.find((b) => b.kind === 'bridge');
+  const realCauseway = hostCause.worldMechanics.bridges.find((b) => b.kind === 'causeway');
+  assert.ok(realBridge && realCauseway);
+  hostCause.worldMechanics.destroyBridge(realBridge.id);
+  hostCause.worldMechanics.destroyBridge(realCauseway.id);
+  assert.equal(guestCause.applyNetSnapshot(hostCause.packNetSnapshot(0)), true);
+  assert.equal(guestCause.worldMechanics.bridges.find((b) => b.id === realBridge.id)?.kind, 'bridge');
+  assert.equal(guestCause.worldMechanics.bridges.find((b) => b.id === realBridge.id)?.state, 'destroyed');
+  assert.equal(guestCause.worldMechanics.bridges.find((b) => b.id === realCauseway.id)?.kind, 'causeway');
+  assert.equal(guestCause.worldMechanics.bridges.find((b) => b.id === realCauseway.id)?.state, 'destroyed');
+
+  // Hack viaduct & clear tunnel on host -> host & guest worldGraph viaduct links flip back to intact
+  const engHack = host.spawnUnit(0, 'engineer', gViaduct.x, gViaduct.z);
+  assert.ok(host.worldMechanics.hackBridge(engHack, 'viaduct_sync'));
+  assert.equal(hostViaductLink.state, 'intact', 'Hacked viaduct must restore worldGraph link to intact on host');
+  assert.equal(host.worldMechanics.clearChoke(tunnel.id), true);
+  assert.equal(guest.applyNetSnapshot(host.packNetSnapshot(0)), true);
+  assert.equal(guest.worldMechanics.bridges.find((b) => b.id === 'viaduct_sync')?.state, 'holo');
+  assert.equal(guestViaductLink.state, 'intact', 'Hacked viaduct must restore worldGraph link to intact on guest');
+  assert.equal(guest.worldMechanics.collapsibleChokes.find((c) => c.id === tunnel.id)?.state, 'cleared');
+
+  // sceneRules: false mutator syncs through packNetSnapshot -> applyNetSnapshot even if guest started with default true
+  const hostOff = new Simulation({
+    mapId: 'orbital_graveyard',
+    seed: 1337,
+    enableAI: false,
+    mutators: { sceneRules: false },
+  });
+  const guestDefaultOn = new Simulation({
+    mapId: 'orbital_graveyard',
+    seed: 1337,
+    enableAI: false,
+    localTeam: 1,
+    isNetClient: true,
+  });
+  assert.equal(guestDefaultOn.applyNetSnapshot(hostOff.packNetSnapshot(0)), true);
+  assert.equal(guestDefaultOn.mutators.sceneRules, false, 'applyNetSnapshot must sync sceneRules mutator from host');
+});

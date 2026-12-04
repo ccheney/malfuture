@@ -827,7 +827,6 @@ export const serializationMethods = {
         if (expBytes[i]) this.fog.grid[i] = 1; // FOG_EXPLORED
       }
     }
-    this._updateFog();
 
     // 11. Rebuild AI controllers if active, economy, influence, spatial hash & terrain dirty flags
     if (this.aiControllers && this.aiControllers.length > 0) {
@@ -860,6 +859,8 @@ export const serializationMethods = {
     if (snap.sleepers) this.sleepers?.restore?.(snap.sleepers);
     if (snap.hazards) this.hazards?.restore?.(snap.hazards);
     if (snap.strategy) this.strategy?.restore?.(snap.strategy);
+    this.pathfinder?.invalidateReachabilityCache?.();
+    this._updateFog();
 
     this.terrainFullDirty = true;
     this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);

@@ -667,6 +667,7 @@ export interface NetSnapshot {
   reconZones?: Array<Record<string, unknown>>;
   dayNight?: { enabled: boolean; timeOfDay: number; cycleDurationSec?: number; forceNight?: boolean } | null;
   weather?: Record<string, unknown> | null;
+  mutators?: (Partial<MatchMutators> & Record<string, unknown>) | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;

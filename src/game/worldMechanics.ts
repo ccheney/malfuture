@@ -265,6 +265,7 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
       pz?: number,
       alliance?: number
     ) => { tx: number; tz: number } | null;
+    invalidateReachabilityCache?: () => void;
   } | null;
   fog?:
     | (NonNullable<SimulationLike['fog']> & {
@@ -1445,6 +1446,7 @@ export class WorldMechanics {
         }
       }
     }
+    this.sim?.pathfinder?.invalidateReachabilityCache?.();
   }
 
   destroyBridge(bridgeId: number | string): boolean {
@@ -1733,6 +1735,7 @@ export class WorldMechanics {
         map.walkGrid[t.idx] = blocked ? 0 : (t.prevWalk ?? 1);
       }
     }
+    this.sim?.pathfinder?.invalidateReachabilityCache?.();
   }
 
   collapseChoke(chokeId: number | string, attacker: { team?: number } | null = null): boolean {
@@ -2413,7 +2416,7 @@ export class WorldMechanics {
           id: g.id,
           type: g.type,
           owner: g.owner,
-          count: g.occupants.length,
+          count: g.occupants.length || g.occupantCount || 0,
           max: g.maxOccupants ?? MAX_GARRISON_OCCUPANTS,
           destroyed: g.destroyed,
           x: g.x,
@@ -2492,6 +2495,9 @@ export class WorldMechanics {
       this._syncMaglevSplineAndStations();
     }
     if (Array.isArray(data.bridges)) {
+      for (let i = 0; i < this.bridges.length; i++) {
+        this._setBridgeWalkability(this.bridges[i], true);
+      }
       this.bridges = data.bridges.map((b) => ({ ...b, tiles: (b.tiles || []).map((t) => ({ ...t })) }));
       for (let i = 0; i < this.bridges.length; i++) {
         this._setBridgeWalkability(this.bridges[i], this.bridges[i].state !== 'destroyed');
@@ -2507,6 +2513,9 @@ export class WorldMechanics {
       this.sacredVictory = { ...this.sacredVictory, ...data.sacredVictory };
     }
     if (Array.isArray(data.collapsibleChokes)) {
+      for (let i = 0; i < this.collapsibleChokes.length; i++) {
+        this._setChokeWalkability(this.collapsibleChokes[i], false);
+      }
       this.collapsibleChokes = data.collapsibleChokes.map((c) => ({
         ...c,
         tiles: (c.tiles || []).map((t) => ({ ...t })),
@@ -2647,6 +2656,13 @@ export class WorldMechanics {
     }
     let graphDirty = false;
     if (Array.isArray(data.bridges)) {
+      if (data.bridges.length === 0 && this.sim?.mutators?.bridges === false && this.bridges.length > 0) {
+        for (let i = 0; i < this.bridges.length; i++) {
+          this._setBridgeWalkability(this.bridges[i], true);
+        }
+        this.bridges.length = 0;
+        graphDirty = true;
+      }
       for (let i = 0; i < data.bridges.length; i++) {
         const row = data.bridges[i];
         const b = this.bridges.find((item) => item.id === row[0]);

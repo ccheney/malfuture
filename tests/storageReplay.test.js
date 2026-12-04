@@ -399,3 +399,213 @@ test('MAPGEN_VERSION is stamped on maps/replays and mismatched or unversioned re
     'Mismatched replay version must be refused with a plain message'
   );
 });
+
+test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve substation, watch_post, fortified_ruin, sealed cryo leaks, crossing kinds, collapsed tunnels, worldGraph state, and sceneRules', async () => {
+  // 1. Save/restore round-trip on orbital_graveyard (has substation, watch_post, fortified_ruin, cryoLeaks, causeway, tunnels)
+  const simA = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const subs = simA.worldMechanics.techLandmarks.filter((l) => l.type === 'substation');
+  const wps = simA.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
+  const ruins = simA.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
+  const tunnels = simA.worldMechanics.collapsibleChokes.filter((c) => c.kind === 'tunnel');
+  const causeways = simA.worldMechanics.bridges.filter((b) => b.kind === 'causeway');
+  assert.ok(subs.length >= 2, 'Expected multiple substations with unique IDs');
+  assert.ok(wps.length >= 2, 'Expected multiple watch_posts with unique IDs');
+  assert.ok(ruins.length >= 1, 'Expected fortified_ruin garrison');
+  assert.ok(tunnels.length >= 1, 'Expected tunnel choke');
+  assert.ok(causeways.length >= 1, 'Expected causeway crossing');
+  assert.equal(new Set(subs.map((s) => s.id)).size, subs.length, 'Substation IDs must be unique');
+  assert.equal(new Set(wps.map((w) => w.id)).size, wps.length, 'Watch Post IDs must be unique');
+
+  // Inject a viaduct crossing into both map/worldMechanics to cover viaduct kind too
+  const viaductLink = simA.map.worldGraph.links.find((l) => l.cls === 'highway' && l.state === 'intact');
+  assert.ok(viaductLink, 'Expected highway link in worldGraph');
+  const vTile = viaductLink.path[Math.floor(viaductLink.path.length / 2)] || [72, 72];
+  viaductLink.crossings.push({
+    kind: 'viaduct',
+    a: [vTile[0], vTile[1]],
+    b: [vTile[0] + 2, vTile[1]],
+    bridgeId: 'viaduct_test',
+  });
+  const vIdx = vTile[1] * 144 + vTile[0];
+  simA.worldMechanics.bridges.push({
+    id: 'viaduct_test',
+    kind: 'viaduct',
+    tx: vTile[0],
+    tz: vTile[1],
+    length: 4,
+    axis: 'x',
+    yaw: Math.PI * 0.5,
+    x: (vTile[0] + 0.5) * 2,
+    y: 0.3,
+    z: (vTile[1] + 0.5) * 2,
+    kioskTx: vTile[0],
+    kioskTz: vTile[1],
+    kioskX: (vTile[0] + 0.5) * 2,
+    kioskZ: (vTile[1] + 0.5) * 2,
+    state: 'intact',
+    hp: 800,
+    maxHp: 800,
+    holoTeam: -1,
+    tiles: [{ tx: vTile[0], tz: vTile[1], idx: vIdx, prevWalk: 1 }],
+  });
+
+  // Capture substation_0 & watch_post_0 for team 0, partial capture on substation_1 for team 1
+  const engSub = simA.spawnUnit(0, 'engineer', subs[0].x, subs[0].z);
+  assert.ok(simA.worldMechanics.captureLandmark(engSub, subs[0].id));
+  subs[1].captureTeam = 1;
+  subs[1].captureProgress = 0.65;
+  const engWp = simA.spawnUnit(0, 'engineer', wps[0].x, wps[0].z);
+  assert.ok(simA.worldMechanics.captureLandmark(engWp, wps[0].id));
+  // Remove engWp so watch_post_0 radar vision is the sole vision source at wps[0]
+  simA.units = simA.units.filter((u) => u.id !== engWp.id);
+
+  // Garrison 2 infantry into fortified_ruin and damage it
+  const ruin = ruins[0];
+  const d1 = simA.spawnUnit(0, 'droid', ruin.x, ruin.z);
+  const r1 = simA.spawnUnit(0, 'rocket', ruin.x, ruin.z);
+  assert.equal(simA.worldMechanics.enterGarrison(d1, ruin.id), true);
+  assert.equal(simA.worldMechanics.enterGarrison(r1, ruin.id), true);
+  simA.worldMechanics.damageGarrison(ruin.id, 150);
+
+  // Seal cryo_leak_0 via engineer contact; leave cryo_leak_1 unsealed
+  const leak0 = simA.hazards.cryoLeaks[0];
+  const leak1 = simA.hazards.cryoLeaks[1];
+  assert.ok(leak0 && leak1);
+  const engLeak = simA.spawnUnit(0, 'engineer', leak0.pumpX, leak0.pumpZ);
+  assert.ok(simA.hazards.sealCryoLeak(engLeak, leak0.id));
+
+  // Destroy causeway & viaduct; collapse tunnel choke
+  const causeway = causeways[0];
+  assert.equal(simA.worldMechanics.destroyBridge(causeway.id), true);
+  assert.equal(simA.worldMechanics.destroyBridge('viaduct_test'), true);
+  const tunnel = tunnels[0];
+  assert.equal(simA.worldMechanics.collapseChoke(tunnel.id), true);
+
+  const saved = simA.serializeState();
+  const simB = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  simB.worldMechanics.bridges.push({
+    ...simA.worldMechanics.bridges.find((b) => b.id === 'viaduct_test'),
+    state: 'intact',
+    hp: 800,
+    tiles: [{ tx: vTile[0], tz: vTile[1], idx: vIdx, prevWalk: 1 }],
+  });
+  assert.equal(simB.restoreState(saved), true);
+
+  // Verify substation & watch_post
+  const sub0B = simB.worldMechanics.techLandmarks.find((l) => l.id === subs[0].id);
+  const sub1B = simB.worldMechanics.techLandmarks.find((l) => l.id === subs[1].id);
+  const wp0B = simB.worldMechanics.techLandmarks.find((l) => l.id === wps[0].id);
+  assert.equal(sub0B?.owner, 0);
+  assert.equal(sub1B?.captureTeam, 1);
+  assert.equal(sub1B?.captureProgress, 0.65);
+  assert.equal(simB.worldMechanics.getTeamPowerBonus(0), 60);
+  assert.equal(wp0B?.owner, 0);
+  assert.equal(
+    simB.fog.isWorldVisible(wp0B.x, wp0B.z),
+    true,
+    'Restored watch_post must reveal radar vision immediately'
+  );
+
+  // Verify fortified_ruin
+  const ruinB = simB.worldMechanics.garrisons.find((g) => g.id === ruin.id);
+  assert.equal(ruinB?.owner, 0);
+  assert.equal(ruinB?.maxOccupants, 3);
+  assert.equal(ruinB?.occupants.length, 2);
+  assert.equal(ruinB?.hp, ruin.hp);
+  assert.equal(simB.worldMechanics.ejectGarrison(0, ruin.id).length, 2);
+
+  // Verify sealed vs unsealed cryo leaks
+  const leak0B = simB.hazards.cryoLeaks.find((c) => c.id === leak0.id);
+  const leak1B = simB.hazards.cryoLeaks.find((c) => c.id === leak1.id);
+  assert.equal(leak0B?.sealed, true);
+  assert.equal(leak1B?.sealed, false);
+  const tankAtSealed = simB.spawnUnit(0, 'tank', leak0B.x, leak0B.z);
+  assert.equal(simB.hazards.getTerrainSpeedMult(tankAtSealed), 1.0);
+  assert.equal(simB.hazards.triggerFlashBoil(leak0B.x, leak0B.z, 2.0), 0);
+
+  // Verify crossing kinds, collapsed tunnel, walkability & worldGraph link states
+  const causewayB = simB.worldMechanics.bridges.find((b) => b.id === causeway.id);
+  const viaductB = simB.worldMechanics.bridges.find((b) => b.id === 'viaduct_test');
+  const tunnelB = simB.worldMechanics.collapsibleChokes.find((c) => c.id === tunnel.id);
+  assert.equal(causewayB?.kind, 'causeway');
+  assert.equal(causewayB?.state, 'destroyed');
+  assert.equal(viaductB?.kind, 'viaduct');
+  assert.equal(viaductB?.state, 'destroyed');
+  assert.equal(tunnelB?.kind, 'tunnel');
+  assert.equal(tunnelB?.state, 'collapsed');
+  assert.equal(
+    simB.map.walkGrid[tunnelB.tiles[0].idx],
+    0,
+    'Collapsed tunnel must remain non-walkable after restoreState'
+  );
+  const matchingTunnelLinks = simB.map.worldGraph.links.filter((l) =>
+    l.crossings.some(
+      (cr) =>
+        cr.kind === 'tunnel' &&
+        Math.hypot((cr.a[0] + cr.b[0]) * 0.5 - tunnelB.tx, (cr.a[1] + cr.b[1]) * 0.5 - tunnelB.tz) <= 10
+    )
+  );
+  if (matchingTunnelLinks.length > 0) {
+    assert.ok(
+      matchingTunnelLinks.every((l) => l.state === 'severed'),
+      'Restored collapsed tunnel link must be severed'
+    );
+  }
+  const matchingCausewayLinks = simB.map.worldGraph.links.filter((l) =>
+    l.crossings.some((cr) => cr.bridgeId === causeway.id)
+  );
+  if (matchingCausewayLinks.length > 0) {
+    assert.ok(
+      matchingCausewayLinks.every((l) => l.state === 'severed'),
+      'Restored destroyed causeway link must be severed'
+    );
+  }
+
+  // Verify sceneRules: false round-trip via save/restore and .malfreplay PlaybackController
+  const simOff = new Simulation({
+    mapId: 'orbital_graveyard',
+    seed: 1337,
+    enableAI: false,
+    mutators: { sceneRules: false },
+  });
+  const savedOff = simOff.serializeState();
+  const simOffRestored = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  assert.equal(simOffRestored.restoreState(savedOff), true);
+  assert.equal(simOffRestored.mutators.sceneRules, false);
+
+  const matchOptsReplay = {
+    mapId: 'orbital_graveyard',
+    seed: 1337,
+    enableAI: false,
+    mutators: { sceneRules: false },
+  };
+  const simLiveRep = new Simulation(matchOptsReplay);
+  const subRep = simLiveRep.worldMechanics.techLandmarks.find((l) => l.type === 'substation');
+  const engRep = simLiveRep.spawnUnit(0, 'engineer', subRep.x, subRep.z);
+  const rec = new ReplayManager();
+  rec.startRecording({
+    mapId: matchOptsReplay.mapId,
+    seed: matchOptsReplay.seed,
+    localTeam: 0,
+    mutators: matchOptsReplay.mutators,
+  });
+  simLiveRep.executeNetCommand(0, 'captureLandmark', { unitIds: [engRep.id], landmarkId: subRep.id });
+  rec.recordCommand(0, 0, 'captureLandmark', { unitIds: [engRep.id], landmarkId: subRep.id });
+  for (let t = 0; t < 10; t++) {
+    simLiveRep.step(SIM_DT);
+    rec.advanceTick(t + 1);
+  }
+  const repBytes = await rec.exportReplayBytes(rec.stopRecording(10));
+  const importedRep = await rec.importReplayData(repBytes);
+  assert.equal(importedRep.header.mutators?.sceneRules, false, 'Replay header must preserve sceneRules mutator');
+  const simPlayRep = new Simulation({ ...matchOptsReplay, mutators: importedRep.header.mutators });
+  simPlayRep.spawnUnit(0, 'engineer', subRep.x, subRep.z);
+  const player = new PlaybackController(importedRep, { sim: simPlayRep, speed: 1 });
+  player.stepTicks(10, simPlayRep);
+  assert.equal(
+    simPlayRep.worldMechanics.getTeamPowerBonus(0),
+    0,
+    'Substation stays inert during sceneRules=false replay'
+  );
+  assert.equal(simPlayRep.worldMechanics.getTeamPowerBonus(0), simLiveRep.worldMechanics.getTeamPowerBonus(0));
+});

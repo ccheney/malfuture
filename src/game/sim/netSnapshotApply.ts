@@ -4,6 +4,7 @@
 
 import { TILE_SIZE } from '../../engine/math.js';
 import { BASE_ALLOY_STORAGE, BUILDINGS, REPAIR_CONFIG } from '../config.js';
+import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
 import { MAPGEN_VERSION, type NetSnapshot } from '../types.js';
 import type {
   SimActiveSwarm,
@@ -740,6 +741,9 @@ export const netSnapshotApplyMethods = {
     if (snap.weather && this.weather) {
       Object.assign(this.weather, snap.weather);
     }
+    if (snap.mutators && typeof snap.mutators === 'object') {
+      this.mutators = { ...MUTATOR_DEFAULTS, ...snap.mutators };
+    }
     if (snap.sleepers) this.sleepers?.applyNet?.(snap.sleepers);
     if (snap.hazards) this.hazards?.applyNet?.(snap.hazards);
     if (snap.strategy) this.strategy?.applyNet?.(snap.strategy);
@@ -874,6 +878,7 @@ export const netSnapshotApplyMethods = {
     this._rebuildEntityIndexMaps();
     this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();
+    this._updateFog();
     return true;
   },
 };

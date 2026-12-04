@@ -795,6 +795,7 @@ export const netCommandsMethods = {
           }
         : null,
       weather: this.weather ? { ...this.weather } : null,
+      mutators: this.mutators ? { ...this.mutators } : null,
       victoryReason: this.victoryReason || null,
       relics: this.relics?.packNet?.() || null,
       caches: this.caches?.packNet?.() || null,
