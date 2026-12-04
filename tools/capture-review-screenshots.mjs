@@ -6,13 +6,18 @@
  * in headless Chrome/Chromium via CDP (zero external npm dependencies), and captures
  * all fixed poses (`night_overview`, `spawn_*`, `outskirts_*`) across all 21 map presets.
  *
+ * Framing is fixed: two runs on one build give the same camera poses (the manifest records them).
+ * Pixels are not: traffic, particles and weather keep animating, so two runs do not give the same
+ * bytes. The manifest therefore stores no image hash, and sets are compared by eye.
+ *
+ * The default output folder `.review-screenshots/` is git-ignored. Never commit the images.
+ *
  * Usage:
  *   node tools/capture-review-screenshots.mjs --out /tmp/screenshots-before
  *   node tools/capture-review-screenshots.mjs --out /tmp/out --maps rustbasin,blackout_megaplex
  */
 
 import { spawn } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import net from 'node:net';
@@ -355,13 +360,11 @@ async function main() {
         const filename = `${pose.id}.png`;
         const filePath = path.join(mapDir, filename);
         await fs.writeFile(filePath, buf);
-        const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
 
         capturedPoses.push({
           ...pose,
           file: path.join(mapId, filename),
           bytes: buf.length,
-          sha256,
         });
         totalShots++;
       }
