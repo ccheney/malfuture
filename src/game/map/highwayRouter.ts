@@ -17,6 +17,17 @@ import {
   type UrbanDistrict,
 } from './constants.js';
 import { paintAsphaltPolyline } from './roadsAndUrban.js';
+import {
+  addLink,
+  addPlace,
+  createWorldGraph,
+  distanceToPath,
+  registerBaseAndDistrictPlaces,
+  type Crossing,
+  type LinkClass,
+  type Place,
+  type WorldGraph,
+} from './worldGraph.js';
 
 export interface HighwayRouterInput {
   biomes: Uint8Array;
@@ -30,6 +41,7 @@ export interface HighwayRouterInput {
   starterClusters?: readonly TilePoint[];
   roadHeight?: number | null;
   gridSize?: number;
+  worldGraph?: WorldGraph;
 }
 
 export interface HighwayRouterResult {
@@ -37,6 +49,7 @@ export interface HighwayRouterResult {
   tunnels: MapTunnel[];
   edgePortals: MapEdgePortal[];
   highwayPolylines: Array<Array<[number, number]>>;
+  worldGraph: WorldGraph;
   routerNodeExpansions: number;
 }
 
@@ -44,6 +57,12 @@ interface HubNode {
   tx: number;
   tz: number;
   isSpawn: boolean;
+}
+
+interface PlannedGraphEdge {
+  fromIdx: number;
+  toIdx: number;
+  cls: LinkClass;
 }
 
 const CARDINAL: ReadonlyArray<readonly [number, number]> = [
@@ -64,21 +83,7 @@ const OCTO: ReadonlyArray<readonly [number, number, number]> = [
   [-1, -1, Math.SQRT2],
 ];
 
-/**
- * Build an MST + Gabriel-style flanking chord graph connecting all urban districts and spawns
- * so every city links cleanly to at least two neighbors when possible.
- */
-export function planDistrictRoadGraph(
-  districts: readonly UrbanDistrict[],
-  spawns: readonly SpawnPoint[]
-): Array<[HubNode, HubNode]> {
-  const nodes: HubNode[] = [];
-  for (let i = 0; i < spawns.length; i++) {
-    nodes.push({ tx: spawns[i].tx, tz: spawns[i].tz, isSpawn: true });
-  }
-  for (let i = 0; i < districts.length; i++) {
-    nodes.push({ tx: districts[i].cx, tz: districts[i].cz, isSpawn: false });
-  }
+function planDistrictRoadEdges(nodes: readonly HubNode[]): PlannedGraphEdge[] {
   if (nodes.length < 2) return [];
 
   const n = nodes.length;
@@ -94,15 +99,15 @@ export function planDistrictRoadGraph(
   // Prim's MST
   const inTree = new Uint8Array(n);
   inTree[0] = 1;
-  const edges: Array<[number, number]> = [];
+  const edges: PlannedGraphEdge[] = [];
   const edgeSet = new Set<string>();
-  const addEdge = (a: number, b: number): void => {
+  const addEdge = (a: number, b: number, cls: LinkClass): void => {
     const lo = Math.min(a, b);
     const hi = Math.max(a, b);
     const key = `${lo}:${hi}`;
     if (edgeSet.has(key)) return;
     edgeSet.add(key);
-    edges.push([lo, hi]);
+    edges.push({ fromIdx: lo, toIdx: hi, cls });
   };
 
   for (let step = 1; step < n; step++) {
@@ -123,7 +128,7 @@ export function planDistrictRoadGraph(
     }
     if (bestU >= 0 && bestV >= 0) {
       inTree[bestV] = 1;
-      addEdge(bestU, bestV);
+      addEdge(bestU, bestV, 'highway');
     }
   }
 
@@ -151,10 +156,28 @@ export function planDistrictRoadGraph(
   }
   gabrielCandidates.sort((a, b) => a.d - b.d);
   for (let i = 0; i < Math.min(2, gabrielCandidates.length); i++) {
-    addEdge(gabrielCandidates[i].u, gabrielCandidates[i].v);
+    addEdge(gabrielCandidates[i].u, gabrielCandidates[i].v, 'arterial');
   }
 
-  return edges.map(([u, v]) => [nodes[u], nodes[v]]);
+  return edges;
+}
+
+/**
+ * Build an MST + Gabriel-style flanking chord graph connecting all urban districts and spawns
+ * so every city links cleanly to at least two neighbors when possible.
+ */
+export function planDistrictRoadGraph(
+  districts: readonly UrbanDistrict[],
+  spawns: readonly SpawnPoint[]
+): Array<[HubNode, HubNode]> {
+  const nodes: HubNode[] = [];
+  for (let i = 0; i < spawns.length; i++) {
+    nodes.push({ tx: spawns[i].tx, tz: spawns[i].tz, isSpawn: true });
+  }
+  for (let i = 0; i < districts.length; i++) {
+    nodes.push({ tx: districts[i].cx, tz: districts[i].cz, isSpawn: false });
+  }
+  return planDistrictRoadEdges(nodes).map((e) => [nodes[e.fromIdx], nodes[e.toIdx]]);
 }
 
 /**
@@ -180,15 +203,65 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   const autoBridges: Array<[number, number, number, number, number]> = [];
   const tunnels: MapTunnel[] = [];
   const highwayPolylines: Array<Array<[number, number]>> = [];
+  const worldGraph = input.worldGraph || createWorldGraph();
+  const { basePlaces, districtPlaces } = registerBaseAndDistrictPlaces(worldGraph, spawns, districts);
+  const hubPlaces: Place[] = [...basePlaces, ...districtPlaces];
+  const hubNodes: HubNode[] = hubPlaces.map((p) => ({
+    tx: p.tx,
+    tz: p.tz,
+    isSpawn: p.kind === 'base',
+  }));
   let routerNodeExpansions = 0;
 
-  const pairs = planDistrictRoadGraph(districts, spawns);
-  if (pairs.length === 0) {
+  const registerPortalsInGraph = (portals: readonly MapEdgePortal[]): void => {
+    for (let i = 0; i < portals.length; i++) {
+      const ep = portals[i];
+      const portalPlace = addPlace(worldGraph, 'portal', ep.tx, ep.tz, ep.label || ep.id);
+      if (hubPlaces.length === 0) continue;
+      let hasNearbyLink = false;
+      for (let li = 0; li < worldGraph.links.length; li++) {
+        if (distanceToPath(ep.tx, ep.tz, worldGraph.links[li].path) <= 6) {
+          hasNearbyLink = true;
+          break;
+        }
+      }
+      if (!hasNearbyLink) {
+        let nearest = hubPlaces[0];
+        let bestD = Infinity;
+        for (let hi = 0; hi < hubPlaces.length; hi++) {
+          const hp = hubPlaces[hi];
+          const d = Math.hypot(hp.tx - ep.tx, hp.tz - ep.tz);
+          if (d < bestD) {
+            bestD = d;
+            nearest = hp;
+          }
+        }
+        addLink(
+          worldGraph,
+          'highway',
+          nearest.id,
+          portalPlace.id,
+          [
+            [nearest.tx, nearest.tz],
+            [portalPlace.tx, portalPlace.tz],
+          ],
+          [],
+          'intact'
+        );
+      }
+    }
+  };
+
+  const plannedEdges = planDistrictRoadEdges(hubNodes);
+  if (plannedEdges.length === 0) {
+    const edgePortals = detectMapEdgePortals(biomes, walkGrid, gridSize);
+    registerPortalsInGraph(edgePortals);
     return {
       autoBridges,
       tunnels,
-      edgePortals: detectMapEdgePortals(biomes, walkGrid, gridSize),
+      edgePortals,
       highwayPolylines,
+      worldGraph,
       routerNodeExpansions,
     };
   }
@@ -369,12 +442,15 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   const seenBridgeMidpoints: Array<{ x: number; z: number }> = [];
   const seenTunnelMidpoints: Array<{ x: number; z: number }> = [];
 
-  for (let p = 0; p < pairs.length; p++) {
-    const [a, b] = pairs[p];
+  for (let p = 0; p < plannedEdges.length; p++) {
+    const edge = plannedEdges[p];
+    const a = hubPlaces[edge.fromIdx];
+    const b = hubPlaces[edge.toIdx];
     const rawPath = findCoarsePath(a.tx, a.tz, b.tx, b.tz);
     if (!rawPath || rawPath.length < 2) continue;
     const pts = simplifyPolyline(rawPath);
     highwayPolylines.push(pts);
+    const linkCrossings: Crossing[] = [];
 
     // Inspect each segment along the fine tile grid for water/seep crossings & cliff ridges BEFORE painting
     for (let s = 0; s < pts.length - 1; s++) {
@@ -420,6 +496,11 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
             if (!dup && !isInsideSpawnBuildZone(Math.round(mx), Math.round(mz), spawns)) {
               seenBridgeMidpoints.push({ x: mx, z: mz });
               autoBridges.push([wStart[0], wStart[1], wEnd[0], wEnd[1], 1.45]);
+              linkCrossings.push({
+                kind: 'bridge',
+                a: [wStart[0], wStart[1]],
+                b: [wEnd[0], wEnd[1]],
+              });
             }
           }
           inWater = false;
@@ -478,6 +559,11 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
                 length: Math.max(4, Math.round(span)),
                 tiles: tTiles,
               });
+              linkCrossings.push({
+                kind: 'tunnel',
+                a: [cStart[0], cStart[1]],
+                b: [cEnd[0], cEnd[1]],
+              });
             }
           }
           inCliff = false;
@@ -526,13 +612,18 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         }
       }
     }
+    addLink(worldGraph, edge.cls, a.id, b.id, pts, linkCrossings, 'intact');
   }
+
+  const edgePortals = detectMapEdgePortals(biomes, walkGrid, gridSize);
+  registerPortalsInGraph(edgePortals);
 
   return {
     autoBridges,
     tunnels,
-    edgePortals: detectMapEdgePortals(biomes, walkGrid, gridSize),
+    edgePortals,
     highwayPolylines,
+    worldGraph,
     routerNodeExpansions,
   };
 }

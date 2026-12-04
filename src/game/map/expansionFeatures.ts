@@ -26,6 +26,7 @@ import {
 import { buildMapBridges } from './roadsAndUrban.js';
 import { scatterSectorPoints, type ScatterAvoidPoint } from './resourcesAndObjectives.js';
 import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './vignettes.js';
+import { attachBridgeIdsToCrossings, registerMaglevLinks } from './worldGraph.js';
 
 interface PlaceAnchorOptions {
   minSpawnDist?: number;
@@ -646,6 +647,11 @@ export function attachExpansionFeatures(
   map.garrisons = garrisons;
   map.sacredSites = sacredSites;
   map.collapsibleChokes = collapsibleChokes;
+
+  if (map.worldGraph) {
+    attachBridgeIdsToCrossings(map.worldGraph, bridges);
+    registerMaglevLinks(map.worldGraph, maglevRoute, true);
+  }
 
   // 9. Wave 2 Environmental Hazards & Interactive Nodes (stealthParks, geoVents, cryoLeaks, streetTransformers)
   const parkCount = pCount >= 4 ? 4 : 3;

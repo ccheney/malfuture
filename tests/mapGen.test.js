@@ -1,14 +1,19 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
 import { SIM_DT, MAP_CATALOG } from '../src/game/config.js';
 import {
+  MAPGEN_VERSION,
   generateMap,
   generateProceduralMap,
   resolveMapSeed,
   getSpawnZoneBounds,
   buildTerrainMesh,
   deformTerrainVertices,
+  queryWhereRoadGoes,
+  findRoadLinksAtTile,
   BIOME,
   TERRAIN_VERTEX_STRIDE,
 } from '../src/game/mapGen.js';
@@ -1328,4 +1333,65 @@ test('resolveMapSeed unifies preset and procedural seed resolution across game a
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   assert.equal(sim.seed, resolveMapSeed('rustbasin'));
   assert.equal(sim.map.seed, resolveMapSeed('rustbasin'));
+});
+
+test('worldGraph.ts remains pure plain-data and every map builds worldGraph with bases, districts, maglev, and road queries (#38)', () => {
+  const wgPath = path.resolve(process.cwd(), 'src/game/map/worldGraph.ts');
+  const src = fs.readFileSync(wgPath, 'utf8');
+  assert.equal(/\bfrom\s+['"][^'"]*(?:engine|ui|ai)\b/.test(src), false, 'worldGraph.ts must not import engine/ui/ai');
+  assert.equal(
+    /\b(?:Math\.random|Date\.now|window|document|class\s+)\b/.test(src),
+    false,
+    'worldGraph.ts must remain pure plain data'
+  );
+
+  const sampleMaps = [
+    ...MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => generateMap(m.id)),
+    generateProceduralMap({ players: 2, theme: 'megacity', waterLevel: 'rivers', seed: 1001 }),
+    generateProceduralMap({ players: 4, theme: 'wasteland', waterLevel: 'dry', seed: 3002 }),
+  ];
+
+  for (const map of sampleMaps) {
+    assert.equal(map.mapgenVersion, MAPGEN_VERSION);
+    assert.ok(map.worldGraph && Array.isArray(map.worldGraph.places) && Array.isArray(map.worldGraph.links));
+
+    const bases = map.worldGraph.places.filter((p) => p.kind === 'base');
+    const districts = map.worldGraph.places.filter((p) => p.kind === 'district');
+    assert.equal(bases.length, map.spawns.length, `${map.id}: all spawns must be base places`);
+    assert.equal(districts.length, map.urbanDistricts.length, `${map.id}: all districts must be district places`);
+
+    // Plain-data JSON round-trip check
+    const roundTrip = JSON.parse(JSON.stringify(map.worldGraph));
+    assert.deepEqual(roundTrip, map.worldGraph, `${map.id}: worldGraph must be strictly plain data`);
+
+    const roadLinks = map.worldGraph.links.filter(
+      (l) => l.cls === 'highway' || l.cls === 'arterial' || l.cls === 'track'
+    );
+    assert.ok(roadLinks.length >= 1, `${map.id}: expected road links in worldGraph`);
+    if (Array.isArray(map.maglevRoute) && map.maglevRoute.length >= 2) {
+      const maglevLinks = map.worldGraph.links.filter((l) => l.cls === 'maglev');
+      assert.ok(maglevLinks.length >= 1, `${map.id}: expected maglev links when maglevRoute is present`);
+    }
+
+    // Direct polyline tile query
+    const firstLink = roadLinks[0];
+    const midPt = firstLink.path[Math.floor(firstLink.path.length / 2)];
+    const exactHits = findRoadLinksAtTile(map.worldGraph, midPt[0], midPt[1]);
+    assert.ok(exactHits.length >= 1, `${map.id}: findRoadLinksAtTile must hit link midpoint`);
+    const exactRoutes = queryWhereRoadGoes(map.worldGraph, midPt[0], midPt[1]);
+    assert.ok(exactRoutes.length >= 1 && exactRoutes[0].exact, `${map.id}: queryWhereRoadGoes must return exact route`);
+    assert.ok(exactRoutes[0].from && exactRoutes[0].to, `${map.id}: route must identify from and to places`);
+
+    // Sample asphalt tiles across the map must all resolve via queryWhereRoadGoes
+    let checked = 0;
+    for (let tz = 4; tz < MAP_SIZE - 4 && checked < 25; tz += 7) {
+      for (let tx = 4; tx < MAP_SIZE - 4 && checked < 25; tx += 7) {
+        if (map.biomes[tz * MAP_SIZE + tx] !== BIOME.ASPHALT) continue;
+        const routes = queryWhereRoadGoes(map.worldGraph, tx, tz);
+        assert.ok(routes.length >= 1, `${map.id}: asphalt tile (${tx},${tz}) must answer where road goes`);
+        checked++;
+      }
+    }
+    assert.ok(checked > 0, `${map.id}: expected sampled asphalt tiles`);
+  }
 });

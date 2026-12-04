@@ -794,6 +794,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     urbanDistricts,
     tunnels: highwayPlan.tunnels,
     edgePortals: highwayPlan.edgePortals,
+    worldGraph: highwayPlan.worldGraph,
     spawns,
   });
 

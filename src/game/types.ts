@@ -6,6 +6,40 @@
 /** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1 living maps). */
 export const MAPGEN_VERSION = 2;
 
+export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
+export type LinkClass = 'highway' | 'arterial' | 'track' | 'maglev' | 'power' | 'pipeline';
+export type CrossingKind = 'ford' | 'bridge' | 'causeway' | 'viaduct' | 'tunnel';
+
+export interface Place {
+  id: number;
+  kind: PlaceKind;
+  tx: number;
+  tz: number;
+  name: string;
+}
+
+export interface Crossing {
+  kind: CrossingKind;
+  a: [number, number];
+  b: [number, number];
+  bridgeId?: string;
+}
+
+export interface Link {
+  id: number;
+  cls: LinkClass;
+  from: number;
+  to: number;
+  path: Array<[number, number]>;
+  crossings: Crossing[];
+  state: 'intact' | 'severed';
+}
+
+export interface WorldGraph {
+  places: Place[];
+  links: Link[];
+}
+
 export type MapId = string;
 
 export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rustborn';
@@ -587,6 +621,7 @@ export interface SimulationLike {
     width?: number;
     size?: number;
     craterDepth?: Float32Array;
+    worldGraph?: WorldGraph;
     worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
     getHeightAtWorld?: (wx: number, wz: number) => number;
     geoVents?: Array<Record<string, any>>;

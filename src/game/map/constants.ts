@@ -3,7 +3,17 @@
  */
 
 import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
-import { MAPGEN_VERSION, type MapId } from '../types.js';
+import {
+  MAPGEN_VERSION,
+  type Crossing,
+  type CrossingKind,
+  type Link,
+  type LinkClass,
+  type MapId,
+  type Place,
+  type PlaceKind,
+  type WorldGraph,
+} from '../types.js';
 import { EXPANSION_MAPS } from '../expansionConfig.js';
 import {
   WAVE2_MAPS,
@@ -13,7 +23,21 @@ import {
   WAVE2_HAZARD_CONFIG,
 } from '../wave2MapConfig.js';
 
-export { MAPGEN_VERSION, WAVE2_MAPS, WAVE2_MAP_CATALOG, WAVE2_MAP_BY_ID, WAVE2_HAZARD_CONFIG, EXPANSION_MAPS };
+export {
+  MAPGEN_VERSION,
+  WAVE2_MAPS,
+  WAVE2_MAP_CATALOG,
+  WAVE2_MAP_BY_ID,
+  WAVE2_HAZARD_CONFIG,
+  EXPANSION_MAPS,
+  type Crossing,
+  type CrossingKind,
+  type Link,
+  type LinkClass,
+  type Place,
+  type PlaceKind,
+  type WorldGraph,
+};
 
 export const LEGACY_GEN_SIZE = 144;
 export const DEFAULT_ROAD_GRID_LINES = [28, 58, 88, 118, 148, 174];
@@ -374,6 +398,7 @@ export interface MapDataFields {
   ambientEmitters?: AmbientEmitterAnchor[];
   catenaryLinks?: CatenaryLink[];
   vignettes?: MapVignetteAnchor[];
+  worldGraph: WorldGraph;
   generationMetrics?: MapGenerationMetrics;
   _baseCornerR?: Float32Array;
   _baseCornerG?: Float32Array;

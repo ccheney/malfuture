@@ -46,6 +46,19 @@ import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './m
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
 import { routeInterCityHighways, paintDistrictStreetGrids, pruneDeadEndRoadStubs } from './map/highwayRouter.js';
 import {
+  createWorldGraph,
+  findRoadLinksAtTile,
+  queryWhereRoadGoes,
+  type Crossing,
+  type CrossingKind,
+  type Link,
+  type LinkClass,
+  type Place,
+  type PlaceKind,
+  type RoadRouteInfo,
+  type WorldGraph,
+} from './map/worldGraph.js';
+import {
   createMapObject,
   ensureCrystalPocketWalkable,
   stampSalvagePad,
@@ -68,6 +81,14 @@ export type {
   SalvageNode,
   CrystalTile,
   MapProp,
+  WorldGraph,
+  Place,
+  Link,
+  Crossing,
+  PlaceKind,
+  LinkClass,
+  CrossingKind,
+  RoadRouteInfo,
 };
 
 export {
@@ -83,6 +104,9 @@ export {
   generateProceduralMap,
   buildTerrainMesh,
   deformTerrainVertices,
+  createWorldGraph,
+  findRoadLinksAtTile,
+  queryWhereRoadGoes,
 };
 
 export function generateMap(
@@ -323,6 +347,7 @@ export function generateMap(
     urbanDistricts,
     tunnels: highwayPlan.tunnels,
     edgePortals,
+    worldGraph: highwayPlan.worldGraph,
     spawns,
   });
 
