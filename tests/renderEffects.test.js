@@ -770,3 +770,111 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     'Expected non-wayfinding billboard to remain on live atlas'
   );
 });
+
+test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 10..15, zero quads) sign tiers', async () => {
+  const { MAX_SKYLINE_QUADS, MAX_STREET_QUADS, collectVisibleSignageQuads } =
+    await import('../src/engine/render/signagePass.js');
+  const { DECAL_ATLAS_SIZE, DECAL_ID, bakeGroundDecalMap, buildProceduralDecalAtlas, createGroundLayersState } =
+    await import('../src/engine/render/groundLayers.js');
+  const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
+
+  assert.equal(MAX_SKYLINE_QUADS, 32);
+  assert.equal(MAX_STREET_QUADS, 1024);
+
+  // 1. Skyline tier is exempt from 70 u maxDist cut-off and capped at 32 quads (1 per place)
+  const places = Array.from({ length: 40 }, (_, i) => ({
+    id: i,
+    kind: i < 10 ? 'district' : 'scene',
+    tx: 10 + (i % 8) * 20,
+    tz: 10 + Math.floor(i / 8) * 20,
+    name: `Place ${i}`,
+  }));
+  const skylineProps = places.map((pl) => ({
+    type: 'vertSignTower',
+    x: (pl.tx + 0.5) * 2,
+    y: 0,
+    z: (pl.tz + 0.5) * 2,
+    yaw: 0,
+    colorStyle: 0,
+  }));
+  const distantQuads = collectVisibleSignageQuads({
+    staticProps: skylineProps,
+    sim: { map: { size: 192, worldGraph: { places, links: [] } } },
+    camTargetX: 0,
+    camTargetZ: 0,
+    maxDist: 70,
+    ignoreFog: true,
+  });
+  const skylineOnly = distantQuads.filter((q) => q.tier === 'skyline');
+  const streetOnly = distantQuads.filter((q) => q.tier === 'street');
+  assert.equal(skylineOnly.length, 32, 'Skyline tier must emit up to 32 quads (1 per place)');
+  assert.ok(
+    skylineOnly.some((q) => Math.hypot(q.cx, q.cz) > 120),
+    'Skyline quads beyond 70 u must remain visible at full zoom-out'
+  );
+  assert.ok(
+    streetOnly.every((q) => Math.hypot(q.cx, q.cz) <= 78),
+    'Street quads must obey the 70 u distance cut-off'
+  );
+
+  // 2. Street tier stays strictly within 1,024 quads while Skyline keeps its +32 budget
+  const denseStreetProps = Array.from({ length: 300 }, (_, i) => ({
+    type: 'vertSignTower',
+    x: 100 + (i % 20) * 1.5,
+    y: 0,
+    z: 100 + Math.floor(i / 20) * 1.5,
+    yaw: 0,
+    colorStyle: 0,
+  }));
+  const denseQuads = collectVisibleSignageQuads({
+    staticProps: denseStreetProps,
+    sim: { map: { size: 192, worldGraph: { places: [], links: [] } } },
+    camTargetX: 115,
+    camTargetZ: 110,
+    maxDist: 70,
+    ignoreFog: true,
+  });
+  const denseStreetCount = denseQuads.filter((q) => q.tier === 'street').length;
+  assert.equal(denseStreetCount, 1024, 'Street tier must stay strictly within 1,024 quads');
+
+  // 3. Ground tier: procedural decal atlas tiles 10..15 populated cleanly & stamped onto roads
+  const atlas = buildProceduralDecalAtlas(DECAL_ATLAS_SIZE);
+  const tilePx = DECAL_ATLAS_SIZE / 4;
+  for (let id = DECAL_ID.ROAD_PAINT_RESERVED_START; id <= DECAL_ID.ROAD_PAINT_RESERVED_END; id++) {
+    const col = id % 4;
+    const row = Math.floor(id / 4);
+    let paintedPx = 0;
+    for (let ly = 0; ly < tilePx; ly++) {
+      for (let lx = 0; lx < tilePx; lx++) {
+        const o = ((row * tilePx + ly) * DECAL_ATLAS_SIZE + (col * tilePx + lx)) * 4;
+        if (atlas[o] > 128 && atlas[o + 3] > 128) paintedPx++;
+      }
+    }
+    assert.ok(
+      paintedPx >= 40,
+      `Expected ground road-paint decal tile ${id} to have crisp painted pixels, got ${paintedPx}`
+    );
+  }
+
+  const map = generateMap('rustbasin', 1337);
+  const walkSnap = map.walkGrid.slice();
+  const buildSnap = map.buildGrid.slice();
+  const glState = createGroundLayersState();
+  bakeGroundDecalMap(glState, map);
+  assert.deepEqual(map.walkGrid, walkSnap, 'Ground road paint must never mutate walkGrid');
+  assert.deepEqual(map.buildGrid, buildSnap, 'Ground road paint must never mutate buildGrid');
+
+  const stampedRoadIds = new Set();
+  for (let i = 0; i < glState.decalPixels.length; i += 4) {
+    const id = glState.decalPixels[i] & 0x0f;
+    if (id >= 10 && id <= 15) stampedRoadIds.add(id);
+  }
+  assert.ok(
+    stampedRoadIds.size >= 3,
+    `Expected road paint decal IDs 10..15 stamped on map, got ${[...stampedRoadIds]}`
+  );
+  assert.ok(
+    TERRAIN_CEL_FS.includes('if (decalId == 3)'),
+    'Only hazard rings (3) add bloom glow; road text 10..15 stay sharp'
+  );
+});

@@ -34,10 +34,37 @@ import {
   type RgbTuple,
 } from './programsAndBuffers.js';
 
-const MAX_SIGNAGE_QUADS = 1024;
+export const MAX_STREET_QUADS = 1024;
+export const MAX_SKYLINE_QUADS = 32;
+const MAX_SIGNAGE_QUADS = MAX_STREET_QUADS + MAX_SKYLINE_QUADS;
 const MAX_SIGNAGE_VERTS = MAX_SIGNAGE_QUADS * 4;
 const MAX_SIGNAGE_INDICES = MAX_SIGNAGE_QUADS * 6;
 const MAX_SIGNAGE_DIST = 70.0;
+
+const SKYLINE_PROP_PRIORITY: Record<string, number> = {
+  vertSignTower: 1,
+  cyberSpire: 2,
+  megaTower: 3,
+  megaplexBlock: 4,
+  skylineCitadel: 5,
+  arcologyBlock: 6,
+  urbanCanopyBlock: 7,
+  habBlock: 8,
+  dataMonolith: 9,
+  holoMall: 10,
+  neonCapsuleHotel: 11,
+  transitArcade: 12,
+  harborBeaconLighthouse: 13,
+  rail_waystation: 14,
+  monorailStation: 15,
+  civicArenaDome: 16,
+  neonBillboardStack: 17,
+  sectorEdgeBlastPortal: 18,
+  highwayGantrySpan: 19,
+  neonSign: 20,
+  holoBillboard: 21,
+  cantileverSignMast: 22,
+};
 
 export interface SignageMount {
   x: number;
@@ -66,6 +93,7 @@ export interface SignageQuad {
   emissive: number;
   seed: number;
   atlas?: 'live' | 'wayfinding';
+  tier?: 'skyline' | 'street';
   slotIndex?: number;
   dead?: boolean;
   animMode?: number;
@@ -467,7 +495,8 @@ export function collectVisibleSignageQuads({
   isBuildingExplored = null,
   sampleTerrainHeight = null,
 }: SignageCollectOptions): SignageQuad[] {
-  const quads: SignageQuad[] = [];
+  const skylineQuads: SignageQuad[] = [];
+  const streetQuads: SignageQuad[] = [];
   const maxD2 = maxDist * maxDist;
 
   const isExplored = (wx: number, wz: number): boolean => {
@@ -496,6 +525,264 @@ export function collectVisibleSignageQuads({
     staticIndex.tintCache.clear();
   }
 
+  const resolveTint = (
+    p: PropInstanceLike,
+    wx: number,
+    wz: number,
+    infCache: Map<PropInstanceLike, RgbTuple | null> | null
+  ): RgbTuple => {
+    const ownerTeam = (p as { owner?: number; team?: number }).owner ?? (p as { team?: number }).team;
+    let infTint: RgbTuple | null;
+    if (infCache && canCacheInf) {
+      const cached = infCache.get(p);
+      if (cached !== undefined) {
+        infTint = cached;
+      } else {
+        infTint = getInfluenceTint(sim, wx, wz);
+        infCache.set(p, infTint);
+      }
+    } else {
+      infTint = getInfluenceTint(sim, wx, wz);
+    }
+    return (
+      infTint ||
+      (typeof ownerTeam === 'number' && ownerTeam >= 0 ? resolveTeamInfluenceTint(sim, ownerTeam) : null) ||
+      PALETTE.vitrix.voltaicMid
+    );
+  };
+
+  const buildPropMountQuad = (
+    p: PropInstanceLike,
+    i: number,
+    mt: SignageMount,
+    m: number,
+    isExpansionEntity: boolean,
+    tier: 'skyline' | 'street',
+    infCache: Map<PropInstanceLike, RgbTuple | null> | null
+  ): SignageQuad => {
+    const type = isExpansionEntity ? 'rail_waystation' : p.type;
+    const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+    const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+    const wy =
+      typeof p.y === 'number' && Number.isFinite(p.y)
+        ? p.y
+        : typeof sampleTerrainHeight === 'function'
+          ? sampleTerrainHeight(wx, wz)
+          : (sim?.map?.getHeightAtWorld?.(wx, wz) ?? sim?.map?.getHeightAt?.(wx, wz) ?? 0);
+    const baseScale = p.scale ?? 1.0;
+    const propScaleMult = !isExpansionEntity && isCityBuildingProp(type) ? 1.2 : 1.0;
+    const heightScale = !isExpansionEntity && isCityBuildingProp(type) ? 1.18 : 1.0;
+    const sc = baseScale * propScaleMult;
+    const yaw = p.yaw ?? 0;
+    const cosP = Math.cos(yaw);
+    const sinP = Math.sin(yaw);
+
+    const maxHp = p.maxHp ?? p.hpMax ?? 0;
+    const hpRatio = maxHp > 0 && p.hp !== undefined ? clamp(p.hp / maxHp, 0, 1) : 1.0;
+    const glitchAmt = hpRatio < 0.6 ? clamp((0.6 - hpRatio) / 0.6, 0.18, 1.0) : 0.0;
+    const tint = resolveTint(p, wx, wz, infCache);
+    const seedBase = Math.round((p.seed ?? i * 7 + wx * 0.3 + wz * 0.5) * 10);
+
+    const wfSlot = !isExpansionEntity ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType) : -1;
+    const isWayfinding = wfSlot >= 0;
+    const slotIndex = isWayfinding ? wfSlot : selectSlotIndex(mt.slotType, seedBase + m);
+    const uv = (isWayfinding ? getWayfindingSlotUv(slotIndex) : getAtlasSlotUv(slotIndex)) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+
+    const lx = mt.x * sc;
+    const ly = mt.y * heightScale * sc;
+    const lz = mt.z * sc;
+    const cx = wx + lx * cosP + lz * sinP;
+    const cy = wy + ly;
+    const cz = wz - lx * sinP + lz * cosP;
+
+    const mYaw = mt.yaw || 0;
+    const cosM = Math.cos(mYaw);
+    const sinM = Math.sin(mYaw);
+    const rLx = cosM;
+    const rLz = -sinM;
+    const nLx = sinM;
+    const nLz = cosM;
+
+    const rx = rLx * cosP + rLz * sinP;
+    const rz = -rLx * sinP + rLz * cosP;
+    const nx = nLx * cosP + nLz * sinP;
+    const nz = -nLx * sinP + nLz * cosP;
+
+    const skylineScale = tier === 'skyline' ? 1.24 : 1.0;
+    const hw = mt.w * 0.5 * sc * skylineScale;
+    const hh = mt.h * 0.5 * heightScale * sc * skylineScale;
+
+    return {
+      cx,
+      cy,
+      cz,
+      rx,
+      rz,
+      nx,
+      nz,
+      hw,
+      hh,
+      uv,
+      tint: mt.dead ? PALETTE.metal.gunmetal : tint,
+      glitchAmt: mt.dead ? 1.0 : glitchAmt,
+      emissive: mt.dead ? 0.0 : tier === 'skyline' ? 1.42 : isExpansionEntity ? 1.35 : 1.25,
+      seed: (seedBase + m) * 0.13,
+      atlas: isWayfinding ? 'wayfinding' : 'live',
+      tier,
+      slotIndex,
+    };
+  };
+
+  // Skyline tier (<= 32 quads, 1 tall/rooftop sign per place, EXEMPT from 70 u maxDist cut-off)
+  const claimedSkylineKeys = new Set<string>();
+  const pickSkylineMountIdx = (mounts: SignageMount[]): number => {
+    let bestIdx = 0;
+    let bestScore = -Infinity;
+    for (let m = 0; m < mounts.length; m++) {
+      const mt = mounts[m];
+      if (mt.dead) continue;
+      const isTall = mt.slotType === 'tall' || mt.h > mt.w ? 2.5 : 0;
+      const score = isTall + mt.y * 0.65 + mt.h * 0.9 + mt.w * 0.25;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = m;
+      }
+    }
+    return bestIdx;
+  };
+
+  if (staticIndex) {
+    const places = (
+      sim?.map as { worldGraph?: { places?: Array<{ id: number; kind: string; tx: number; tz: number }> } } | undefined
+    )?.worldGraph?.places;
+    const claimedProps = new Set<PropInstanceLike>();
+
+    if (Array.isArray(places) && places.length > 0) {
+      const kindRank = (k: string): number =>
+        k === 'base' ? 0 : k === 'district' ? 1 : k === 'portal' ? 2 : k === 'scene' ? 3 : 4;
+      const orderedPlaces = [...places]
+        .filter((pl) => pl.kind !== 'resource')
+        .sort((a, b) => kindRank(a.kind) - kindRank(b.kind) || a.id - b.id);
+
+      const cs = staticIndex.chunkSize;
+      const searchWorldRad = 44; // 22 tiles around place center
+      for (let pi = 0; pi < orderedPlaces.length && skylineQuads.length < MAX_SKYLINE_QUADS; pi++) {
+        const pl = orderedPlaces[pi];
+        const px = (pl.tx + 0.5) * TILE_SIZE;
+        const pz = (pl.tz + 0.5) * TILE_SIZE;
+        if (camBounds) {
+          if (
+            px + searchWorldRad < camBounds.minX ||
+            px - searchWorldRad > camBounds.maxX ||
+            pz + searchWorldRad < camBounds.minZ ||
+            pz - searchWorldRad > camBounds.maxZ
+          ) {
+            continue;
+          }
+        }
+        const cx0 = clamp(Math.floor((px - searchWorldRad) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
+        const cx1 = clamp(Math.floor((px + searchWorldRad) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
+        const cz0 = clamp(Math.floor((pz - searchWorldRad) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
+        const cz1 = clamp(Math.floor((pz + searchWorldRad) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
+
+        let bestEntry: { prop: PropInstanceLike; idx: number } | null = null;
+        let bestScore = Infinity;
+        for (let cz = cz0; cz <= cz1; cz++) {
+          for (let cx = cx0; cx <= cx1; cx++) {
+            const bucket = staticIndex.chunks[cz * SIGNAGE_CHUNK_GRID + cx];
+            for (let bi = 0; bi < bucket.length; bi++) {
+              const entry = bucket[bi];
+              const p = entry.prop;
+              if (claimedProps.has(p) || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+              if (p.hp !== undefined && p.hp <= 0) continue;
+              const prio = SKYLINE_PROP_PRIORITY[p.type];
+              if (prio === undefined) continue;
+              const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+              const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+              const dist = Math.hypot(wx - px, wz - pz);
+              if (dist > searchWorldRad) continue;
+              if (camBounds) {
+                if (
+                  wx + 18 < camBounds.minX ||
+                  wx - 18 > camBounds.maxX ||
+                  wz + 18 < camBounds.minZ ||
+                  wz - 18 > camBounds.maxZ
+                ) {
+                  continue;
+                }
+              }
+              if (!isExplored(wx, wz)) continue;
+              const score = prio * 3.5 + dist;
+              if (score < bestScore) {
+                bestScore = score;
+                bestEntry = entry;
+              }
+            }
+          }
+        }
+        if (bestEntry) {
+          const mounts = PROP_SIGNAGE_MOUNTS[bestEntry.prop.type];
+          if (mounts && mounts.length > 0) {
+            const mIdx = pickSkylineMountIdx(mounts);
+            claimedProps.add(bestEntry.prop);
+            claimedSkylineKeys.add(`${bestEntry.idx}:${mIdx}`);
+            skylineQuads.push(
+              buildPropMountQuad(
+                bestEntry.prop,
+                bestEntry.idx,
+                mounts[mIdx],
+                mIdx,
+                false,
+                'skyline',
+                staticIndex.tintCache
+              )
+            );
+          }
+        }
+      }
+    } else {
+      // Fallback cluster-based skyline selection when worldGraph is omitted (e.g. unit tests)
+      const seenClusters = new Set<string>();
+      for (let i = 0; i < staticIndex.flat.length && skylineQuads.length < MAX_SKYLINE_QUADS; i++) {
+        const entry = staticIndex.flat[i];
+        const p = entry.prop;
+        if (p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+        if (p.hp !== undefined && p.hp <= 0) continue;
+        const prio = SKYLINE_PROP_PRIORITY[p.type];
+        if (prio === undefined || prio > 21) continue;
+        const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+        const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+        if (camBounds) {
+          if (
+            wx + 18 < camBounds.minX ||
+            wx - 18 > camBounds.maxX ||
+            wz + 18 < camBounds.minZ ||
+            wz - 18 > camBounds.maxZ
+          ) {
+            continue;
+          }
+        }
+        if (!isExplored(wx, wz)) continue;
+        const clusterKey = `${Math.floor(wx / 28)}:${Math.floor(wz / 28)}`;
+        if (seenClusters.has(clusterKey)) continue;
+        const mounts = PROP_SIGNAGE_MOUNTS[p.type];
+        if (!mounts || mounts.length === 0) continue;
+        seenClusters.add(clusterKey);
+        const mIdx = pickSkylineMountIdx(mounts);
+        claimedSkylineKeys.add(`${entry.idx}:${mIdx}`);
+        skylineQuads.push(
+          buildPropMountQuad(p, entry.idx, mounts[mIdx], mIdx, false, 'skyline', staticIndex.tintCache)
+        );
+      }
+    }
+  }
+
+  // Street tier (<= 1,024 quads within maxDist = 70 u)
   const emitProp = (
     p: PropInstanceLike,
     i: number,
@@ -522,99 +809,9 @@ export function collectVisibleSignageQuads({
     if (dx * dx + dz * dz > maxD2) return;
     if (!isExplored(wx, wz)) return;
 
-    const wy =
-      typeof p.y === 'number' && Number.isFinite(p.y)
-        ? p.y
-        : typeof sampleTerrainHeight === 'function'
-          ? sampleTerrainHeight(wx, wz)
-          : (sim?.map?.getHeightAtWorld?.(wx, wz) ?? sim?.map?.getHeightAt?.(wx, wz) ?? 0);
-    const baseScale = p.scale ?? 1.0;
-    const propScaleMult = !isExpansionEntity && isCityBuildingProp(type) ? 1.2 : 1.0;
-    const heightScale = !isExpansionEntity && isCityBuildingProp(type) ? 1.18 : 1.0;
-    const sc = baseScale * propScaleMult;
-    const yaw = p.yaw ?? 0;
-    const cosP = Math.cos(yaw);
-    const sinP = Math.sin(yaw);
-
-    const maxHp = p.maxHp ?? p.hpMax ?? 0;
-    const hpRatio = maxHp > 0 && p.hp !== undefined ? clamp(p.hp / maxHp, 0, 1) : 1.0;
-    const glitchAmt = hpRatio < 0.6 ? clamp((0.6 - hpRatio) / 0.6, 0.18, 1.0) : 0.0;
-
-    const ownerTeam = (p as { owner?: number; team?: number }).owner ?? (p as { team?: number }).team;
-    let infTint: RgbTuple | null;
-    if (infCache && canCacheInf) {
-      const cached = infCache.get(p);
-      if (cached !== undefined) {
-        infTint = cached;
-      } else {
-        infTint = getInfluenceTint(sim, wx, wz);
-        infCache.set(p, infTint);
-      }
-    } else {
-      infTint = getInfluenceTint(sim, wx, wz);
-    }
-    const tint =
-      infTint ||
-      (typeof ownerTeam === 'number' && ownerTeam >= 0 ? resolveTeamInfluenceTint(sim, ownerTeam) : null) ||
-      PALETTE.vitrix.voltaicMid;
-    const seedBase = Math.round((p.seed ?? i * 7 + wx * 0.3 + wz * 0.5) * 10);
-
-    for (let m = 0; m < mounts.length && quads.length < MAX_SIGNAGE_QUADS; m++) {
-      const mt = mounts[m];
-      const wfSlot = !isExpansionEntity ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType) : -1;
-      const isWayfinding = wfSlot >= 0;
-      const slotIndex = isWayfinding ? wfSlot : selectSlotIndex(mt.slotType, seedBase + m);
-      const uv = (isWayfinding ? getWayfindingSlotUv(slotIndex) : getAtlasSlotUv(slotIndex)) as [
-        number,
-        number,
-        number,
-        number,
-      ];
-
-      // Apply exact propInstanced.vert transform:
-      // scaled = (x, y * heightScale, z) * sc; rotY(yaw): x' = x*c + z*s, z' = -x*s + z*c
-      const lx = mt.x * sc;
-      const ly = mt.y * heightScale * sc;
-      const lz = mt.z * sc;
-      const cx = wx + lx * cosP + lz * sinP;
-      const cy = wy + ly;
-      const cz = wz - lx * sinP + lz * cosP;
-
-      const mYaw = mt.yaw || 0;
-      const cosM = Math.cos(mYaw);
-      const sinM = Math.sin(mYaw);
-      // Local quad right (+X) and normal (+Z) rotated by mt.yaw, then by prop yaw
-      const rLx = cosM;
-      const rLz = -sinM;
-      const nLx = sinM;
-      const nLz = cosM;
-
-      const rx = rLx * cosP + rLz * sinP;
-      const rz = -rLx * sinP + rLz * cosP;
-      const nx = nLx * cosP + nLz * sinP;
-      const nz = -nLx * sinP + nLz * cosP;
-
-      const hw = mt.w * 0.5 * sc;
-      const hh = mt.h * 0.5 * heightScale * sc;
-
-      quads.push({
-        cx,
-        cy,
-        cz,
-        rx,
-        rz,
-        nx,
-        nz,
-        hw,
-        hh,
-        uv,
-        tint: mt.dead ? PALETTE.metal.gunmetal : tint,
-        glitchAmt: mt.dead ? 1.0 : glitchAmt,
-        emissive: mt.dead ? 0.0 : isExpansionEntity ? 1.35 : 1.25,
-        seed: (seedBase + m) * 0.13,
-        atlas: isWayfinding ? 'wayfinding' : 'live',
-        slotIndex,
-      });
+    for (let m = 0; m < mounts.length && streetQuads.length < MAX_STREET_QUADS; m++) {
+      if (!isExpansionEntity && claimedSkylineKeys.has(`${i}:${m}`)) continue;
+      streetQuads.push(buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, 'street', infCache));
     }
   };
 
@@ -625,10 +822,10 @@ export function collectVisibleSignageQuads({
       const cx1 = clamp(Math.floor((camBounds.maxX + 6) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
       const cz0 = clamp(Math.floor((camBounds.minZ - 6) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
       const cz1 = clamp(Math.floor((camBounds.maxZ + 6) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
-      for (let cz = cz0; cz <= cz1 && quads.length < MAX_SIGNAGE_QUADS; cz++) {
-        for (let cx = cx0; cx <= cx1 && quads.length < MAX_SIGNAGE_QUADS; cx++) {
+      for (let cz = cz0; cz <= cz1 && streetQuads.length < MAX_STREET_QUADS; cz++) {
+        for (let cx = cx0; cx <= cx1 && streetQuads.length < MAX_STREET_QUADS; cx++) {
           const bucket = staticIndex.chunks[cz * SIGNAGE_CHUNK_GRID + cx];
-          for (let i = 0; i < bucket.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
+          for (let i = 0; i < bucket.length && streetQuads.length < MAX_STREET_QUADS; i++) {
             const entry = bucket[i];
             emitProp(entry.prop, entry.idx, false, staticIndex.tintCache);
           }
@@ -636,19 +833,19 @@ export function collectVisibleSignageQuads({
       }
     } else {
       const flat = staticIndex.flat;
-      for (let i = 0; i < flat.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
+      for (let i = 0; i < flat.length && streetQuads.length < MAX_STREET_QUADS; i++) {
         const entry = flat[i];
         emitProp(entry.prop, entry.idx, false, staticIndex.tintCache);
       }
     }
   }
 
-  for (let i = 0; i < waystations.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
+  for (let i = 0; i < waystations.length && streetQuads.length < MAX_STREET_QUADS; i++) {
     emitProp(waystations[i], i, true, null);
   }
 
   if (Array.isArray(buildings) && buildings.length > 0) {
-    for (let i = 0; i < buildings.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
+    for (let i = 0; i < buildings.length && streetQuads.length < MAX_STREET_QUADS; i++) {
       const b = buildings[i];
       if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
       if ((b.buildProgress ?? 1) < 0.98) continue;
@@ -699,7 +896,7 @@ export function collectVisibleSignageQuads({
       const tint = resolveTeamInfluenceTint(sim, teamId);
       const seedBase = Math.round((b.seed ?? (typeof b.id === 'number' ? b.id : i) * 11 + wx * 0.25 + wz * 0.45) * 10);
 
-      for (let m = 0; m < mounts.length && quads.length < MAX_SIGNAGE_QUADS; m++) {
+      for (let m = 0; m < mounts.length && streetQuads.length < MAX_STREET_QUADS; m++) {
         const mt = mounts[m];
         const slotIndex = mt.slotType === 'hq' ? getHqSlotIndex(teamId) : selectSlotIndex(mt.slotType, seedBase + m);
         const uv = getAtlasSlotUv(slotIndex) as [number, number, number, number];
@@ -716,7 +913,7 @@ export function collectVisibleSignageQuads({
         const nx = sinM * cosP + cosM * sinP;
         const nz = -sinM * sinP + cosM * cosP;
 
-        quads.push({
+        streetQuads.push({
           cx,
           cy,
           cz,
@@ -731,12 +928,15 @@ export function collectVisibleSignageQuads({
           glitchAmt,
           emissive: bType === 'yard' ? 1.45 : 1.32,
           seed: (seedBase + m) * 0.17,
+          atlas: 'live',
+          tier: 'street',
+          slotIndex,
         });
       }
     }
   }
 
-  return quads;
+  return [...skylineQuads, ...streetQuads];
 }
 
 /**
