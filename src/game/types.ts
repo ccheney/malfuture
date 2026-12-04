@@ -46,6 +46,41 @@ export interface MapLandUseZones {
   zoneByIndex: readonly ZoneId[];
 }
 
+export type SceneState = 'intact' | 'abandoned' | 'ruined' | 'overgrown' | 'crystal';
+export type SceneAccess = 'highway' | 'arterial' | 'track' | 'none';
+export type SceneBlocking = 'none' | 'offLane';
+export type SceneTier = 'hero' | 'major' | 'minor';
+
+export type KitRule =
+  | { host: 'techLandmark'; type: string }
+  | { host: 'garrison'; type: string }
+  | { host: 'relay' }
+  | { host: 'choke'; type: string }
+  | { host: 'cache' | 'relic' | 'stealthPark' | 'waystation' }
+  | { host: 'hazardSource'; hazard: string };
+
+export interface SceneSite {
+  id: string;
+  kitId: string;
+  name: string;
+  zone: ZoneId;
+  state: SceneState;
+  tier: SceneTier;
+  blocking: SceneBlocking;
+  access: SceneAccess;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  yaw: number;
+  footprint: [number, number];
+  placeId: number | null;
+  spurLinkId: number | null;
+  utilityLinkIds: number[];
+  propIds: number[];
+  rule?: KitRule;
+}
+
 export interface Place {
   id: number;
   kind: PlaceKind;

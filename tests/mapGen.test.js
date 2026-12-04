@@ -2065,3 +2065,343 @@ test('Shared terrain fields, widened lanes, and land-use zones are pure, complet
   assert.deepEqual(procA.fields, procB.fields);
   assert.deepEqual(procA.zones, procB.zones);
 });
+
+test('SceneKit contract and deterministic sceneComposer preserve base keepout, spurs, unmet-need abandonment, <=2% path delta, and Phase 1 audit invariants (#48)', async () => {
+  for (const relPath of ['src/game/map/sceneKits/types.ts', 'src/game/map/sceneComposer.ts']) {
+    const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+    assert.equal(/\bfrom\s+['"][^'"]*(?:engine|ui|ai)\b/.test(src), false, `${relPath} must not import engine/ui/ai`);
+    assert.equal(
+      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|random)|Date\.now|window|document)\b/.test(src),
+      false,
+      `${relPath} must remain pure and free of transcendental maths`
+    );
+  }
+
+  const { composeSceneKits, SCENE_BASE_KEEPOUT_RADIUS } = await import('../src/game/map/sceneComposer.js');
+  const { auditMap } = await import('../src/game/map/mapAudit.js');
+  const { createWorldGraph, addPlace } = await import('../src/game/map/worldGraph.js');
+  const { computeMapFields } = await import('../src/game/map/fields.js');
+  const { assignLandUseZones } = await import('../src/game/map/landUse.js');
+
+  const testKits = [
+    {
+      id: 'test_rule_relay',
+      name: 'Breaker Scrapyard',
+      zones: ['scrap_wastes', 'industrial_fringe', 'open_flats'],
+      tier: 'major',
+      site: {
+        want: [
+          ['nearRoad', 2],
+          ['flat', 1],
+        ],
+        veto: ['spawnZone', 'resourceKeepout', 'onWater', 'lane'],
+        spacing: 24,
+        footprint: [5, 5],
+      },
+      access: 'arterial',
+      nucleus: { propType: 'supplyHelipad', dx: 0, dz: 0, surface: 'land', blocksPath: false },
+      satellites: [{ propType: 'steamVentGrate', dx: 2, dz: 0, surface: 'land', blocksPath: false, optional: true }],
+      ground: { padRadius: 1, padBiome: 'concrete', markings: 'depot', stain: 'oil' },
+      needs: ['power'],
+      lights: [{ dx: 0, dz: 2, color: '#ffaa33', radius: 8, intensity: 0.8, dynamic: true }],
+      emitters: [{ dx: 0, dz: 0, kind: 'flare', intensity: 0.85, color: '#ff8833' }],
+      signs: [{ dx: -1, dz: 2, propType: 'cantileverSignMast', ownerTinted: true }],
+      states: ['intact', 'abandoned'],
+      blocking: 'none',
+      rule: { host: 'relay' },
+      maxCount: 2,
+    },
+    {
+      id: 'test_refuel_depot',
+      name: 'Highway Refuel Stop',
+      zones: ['industrial_fringe', 'market_fringe', 'border', 'open_flats'],
+      tier: 'major',
+      site: {
+        want: [
+          ['nearRoad', 3],
+          ['flat', 2],
+        ],
+        veto: ['spawnZone', 'resourceKeepout', 'lane', 'nearWater'],
+        spacing: 26,
+        footprint: [5, 5],
+      },
+      access: 'highway',
+      nucleus: { propType: 'fuelCanopyBay', dx: 0, dz: 0, surface: 'land', blocksPath: true },
+      satellites: [
+        { propType: 'storageTankCluster', dx: 2, dz: -1, surface: 'land', blocksPath: true, optional: true },
+        { propType: 'jerseyBarrierRun', dx: -2, dz: 1, surface: 'land', blocksPath: true, optional: true },
+      ],
+      ground: { padRadius: 1, padBiome: 'concrete', markings: 'lanes', stain: 'oil' },
+      needs: ['power'],
+      feeds: ['pipeline'],
+      lights: [{ dx: 0, dz: 2, color: '#ffb84d', radius: 9, intensity: 0.8, dynamic: true }],
+      emitters: [{ dx: 1, dz: -1, kind: 'steam', intensity: 0.75 }],
+      signs: [{ dx: 2, dz: 2, propType: 'cantileverSignMast' }],
+      states: ['intact', 'abandoned', 'ruined'],
+      blocking: 'offLane',
+      maxCount: 2,
+    },
+    {
+      id: 'test_outpost_track',
+      name: 'Frontier Listening Track',
+      zones: ['energy_belt', 'crystal_blight', 'waterfront', 'open_flats'],
+      tier: 'minor',
+      site: {
+        want: [
+          ['offDistrict', 1],
+          ['flat', 1],
+        ],
+        veto: ['spawnZone', 'resourceKeepout', 'lane'],
+        spacing: 24,
+        footprint: [3, 3],
+      },
+      access: 'track',
+      nucleus: { propType: 'hologramProjectorPad', dx: 0, dz: 0, surface: 'land', blocksPath: false },
+      satellites: [],
+      ground: { padRadius: 0, padBiome: 'none' },
+      lights: [],
+      emitters: [{ dx: 0, dz: 0, kind: 'hologram', intensity: 0.7, color: '#44e0ff' }],
+      signs: [],
+      states: ['intact'],
+      blocking: 'none',
+      maxCount: 2,
+    },
+  ];
+
+  // 1. Default generated maps expose sceneSites array
+  const defaultMap = generateMap('rustbasin');
+  assert.ok(Array.isArray(defaultMap.sceneSites));
+
+  // 2. Compose kits onto real maps, verify invariants, spurs, keepouts, determinism & Phase 1 audit
+  for (const mapId of ['rustbasin', 'bridgehead', 'quadrant_megaplex']) {
+    const mapA = generateMap(mapId, 1337, { previewOnly: true });
+    const mapB = generateMap(mapId, 1337, { previewOnly: true });
+    const basePf = new Pathfinder(mapA);
+    const baseSpawnDist = basePf.findPath(mapA.spawns[0].tx, mapA.spawns[0].tz, mapA.spawns[1].tx, mapA.spawns[1].tz, {
+      smooth: false,
+    }).length;
+
+    const resA = composeSceneKits(mapA, testKits);
+    const resB = composeSceneKits(mapB, testKits);
+    assert.deepEqual(resA.sites, resB.sites, `${mapId}: sceneSites must be deterministic`);
+    assert.deepEqual(mapA.props, mapB.props, `${mapId}: scene props must be deterministic`);
+    assert.deepEqual(mapA.worldGraph, mapB.worldGraph, `${mapId}: worldGraph after scenes must be deterministic`);
+
+    assert.ok(resA.sites.length >= 3, `${mapId}: expected >= 3 composed sites, got ${resA.sites.length}`);
+    assert.ok(resA.spursAdded >= 2, `${mapId}: expected >= 2 road spurs added, got ${resA.spursAdded}`);
+
+    for (const site of resA.sites) {
+      // Base keepout check
+      for (const sp of mapA.spawns) {
+        assert.ok(
+          Math.hypot(site.tx - sp.tx, site.tz - sp.tz) >= SCENE_BASE_KEEPOUT_RADIUS,
+          `${mapId}: site ${site.id} violated base keepout radius`
+        );
+      }
+      // Road/track-served sites must join worldGraph as 'scene' Place + matching Link
+      if (site.access !== 'none') {
+        assert.ok(site.placeId !== null, `${mapId}: road-served site ${site.id} must have a worldGraph Place`);
+        const pl = mapA.worldGraph.places.find((p) => p.id === site.placeId);
+        assert.ok(pl && pl.kind === 'scene', `${mapId}: site ${site.id} Place must have kind 'scene'`);
+        assert.ok(site.spurLinkId !== null, `${mapId}: road-served site ${site.id} must have a spur Link`);
+        const lnk = mapA.worldGraph.links.find((l) => l.id === site.spurLinkId);
+        assert.ok(lnk && lnk.cls === site.access, `${mapId}: spur Link must match access class ${site.access}`);
+      }
+      // OffLane blocking parts stay off lanes
+      if (site.blocking === 'offLane') {
+        assert.equal(mapA.fields.lanes[site.tz * MAP_SIZE + site.tx], 0, `${mapId}: offLane site must stay off lanes`);
+      }
+    }
+
+    // Spawn-to-spawn path length delta <= 2%
+    const afterPf = new Pathfinder(mapA);
+    afterPf.updatePropObstacles(
+      mapA.props.map((p) => {
+        const t = mapA.worldToTile(p.x, p.z);
+        const passable = p.type === 'supplyHelipad' || p.type === 'steamVentGrate' || p.type === 'hologramProjectorPad';
+        return { blocksPath: !passable, blockedTiles: passable ? [] : [t.tz * MAP_SIZE + t.tx] };
+      })
+    );
+    const afterSpawnDist = afterPf.findPath(
+      mapA.spawns[0].tx,
+      mapA.spawns[0].tz,
+      mapA.spawns[1].tx,
+      mapA.spawns[1].tz,
+      { smooth: false }
+    ).length;
+    assert.ok(afterSpawnDist >= 2, `${mapId}: spawns must remain connected after scene composition`);
+    assert.ok(
+      afterSpawnDist <= baseSpawnDist * 1.02 + 1,
+      `${mapId}: spawn-to-spawn path delta exceeded 2% (${baseSpawnDist} -> ${afterSpawnDist})`
+    );
+
+    // Phase 1 mapAudit invariants must stay green after scene composition
+    const audit = auditMap(mapA);
+    assert.equal(audit.roadEndsNotAtPlace, 0, `${mapId}: roadEndsNotAtPlace must stay 0 after scene spurs`);
+    assert.equal(audit.orphanAsphaltFragments, 0, `${mapId}: orphanAsphaltFragments must stay 0 after scene spurs`);
+    assert.equal(audit.asphaltOnWaterNoStructure, 0, `${mapId}: asphaltOnWaterNoStructure must stay 0`);
+    assert.equal(audit.utilityLinksMissingPlaceCount, 0, `${mapId}: utilityLinksMissingPlaceCount must stay 0`);
+    assert.equal(audit.allSpawnsConnectedByPavedLinks, true, `${mapId}: paved spawn connectivity must hold`);
+  }
+
+  // 3. Unmet dependency ('pipeline') builds site in 'abandoned' state with lights/signs omitted
+  const unmetMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  // Strip all pipeline links so no pipeline source exists
+  unmetMap.worldGraph.links = unmetMap.worldGraph.links.filter((l) => l.cls !== 'pipeline');
+  unmetMap.sceneSites = [];
+  unmetMap.props = [];
+  unmetMap.ambientEmitters = [];
+  const pipeNeedKit = {
+    id: 'test_needs_pipe',
+    name: 'Pump House',
+    zones: ['industrial_fringe', 'scrap_wastes', 'open_flats'],
+    tier: 'minor',
+    site: {
+      want: [['flat', 2]],
+      veto: ['spawnZone', 'resourceKeepout'],
+      spacing: 20,
+      footprint: [3, 3],
+    },
+    access: 'none',
+    nucleus: { propType: 'supplyHelipad', dx: 0, dz: 0, surface: 'land', blocksPath: false },
+    satellites: [],
+    ground: { padRadius: 0, padBiome: 'none' },
+    needs: ['pipeline'],
+    lights: [{ dx: 0, dz: 1, color: '#ffaa33', radius: 8, intensity: 0.9, dynamic: true }],
+    emitters: [{ dx: 0, dz: 0, kind: 'steam', intensity: 0.8 }],
+    signs: [{ dx: 1, dz: 0, propType: 'cantileverSignMast' }],
+    states: ['intact', 'abandoned'],
+    blocking: 'none',
+    maxCount: 1,
+  };
+  const unmetRes = composeSceneKits(unmetMap, [pipeNeedKit]);
+  assert.equal(unmetRes.sites.length, 1);
+  assert.equal(unmetRes.sites[0].state, 'abandoned', 'Unmet pipeline dependency must build site in abandoned state');
+  assert.equal(
+    unmetMap.props.some((p) => p.type === 'cantileverSignMast'),
+    false,
+    'Abandoned site must omit signs'
+  );
+  assert.equal(unmetMap.ambientEmitters.length, 0, 'Abandoned site must omit lights/emitters');
+
+  // 4. Fixed-order drop when a blocking site lengthens spawn-to-spawn path > 2%
+  const sz = 64;
+  const biomes = new Uint8Array(sz * sz).fill(BIOME.CLIFF);
+  const walkGrid = new Uint8Array(sz * sz).fill(0);
+  const buildGrid = new Uint8Array(sz * sz).fill(0);
+  const heights = new Float32Array(sz * sz).fill(2.0);
+  const moisture = new Float32Array(sz * sz).fill(0.1);
+  // Carve a long corridor along z=32 and a slightly longer detour along z=44..46
+  for (let x = 8; x <= 55; x++) {
+    for (let z = 30; z <= 34; z++) {
+      const idx = z * sz + x;
+      biomes[idx] = BIOME.DIRT;
+      walkGrid[idx] = 1;
+      buildGrid[idx] = 1;
+      heights[idx] = 0.2;
+    }
+  }
+  // Pinch z=30..34 at x=32 down to 1 tile wide (z=32) and add a long detour around z=48 (> 10% longer)
+  for (let z = 30; z <= 34; z++) {
+    if (z === 32) continue;
+    const idx = z * sz + 32;
+    biomes[idx] = BIOME.CLIFF;
+    walkGrid[idx] = 0;
+    buildGrid[idx] = 0;
+    heights[idx] = 2.0;
+  }
+  for (let z = 32; z <= 48; z++) {
+    for (const x of [24, 40]) {
+      const idx = z * sz + x;
+      biomes[idx] = BIOME.DIRT;
+      walkGrid[idx] = 1;
+      buildGrid[idx] = 1;
+      heights[idx] = 0.2;
+    }
+  }
+  for (let x = 24; x <= 40; x++) {
+    const idx = 48 * sz + x;
+    biomes[idx] = BIOME.DIRT;
+    walkGrid[idx] = 1;
+    buildGrid[idx] = 1;
+    heights[idx] = 0.2;
+  }
+
+  const wg = createWorldGraph();
+  addPlace(wg, 'base', 10, 32, 'Base 1');
+  addPlace(wg, 'base', 53, 32, 'Base 2');
+  const synthMap = {
+    id: 'synth_choke',
+    seed: 101,
+    theme: 'wasteland',
+    isProcedural: true,
+    expansion: false,
+    terrainFeatures: {},
+    forceNight: false,
+    neonRain: false,
+    ionStormBias: null,
+    size: sz,
+    tileSize: 2,
+    worldSize: sz * 2,
+    heights,
+    cornerHeights: new Float32Array((sz + 1) * (sz + 1)).fill(0.2),
+    baseCornerHeights: new Float32Array((sz + 1) * (sz + 1)).fill(0.2),
+    craterDepth: new Float32Array(sz * sz),
+    biomes,
+    moisture,
+    walkGrid,
+    buildGrid,
+    tiles: biomes,
+    seepNodes: [],
+    seeps: [],
+    salvageNodes: [],
+    initialCrystals: [],
+    props: [],
+    urbanDistricts: [],
+    spawns: [
+      { tx: 10, tz: 32 },
+      { tx: 53, tz: 32 },
+    ],
+    worldGraph: wg,
+    inBounds: (tx, tz) => tx >= 0 && tx < sz && tz >= 0 && tz < sz,
+    worldToTile: (wx, wz) => ({ tx: Math.floor(wx / 2), tz: Math.floor(wz / 2) }),
+    tileToWorld: (tx, tz) => ({ x: (tx + 0.5) * 2, z: (tz + 0.5) * 2 }),
+    getHeightAtWorld: () => 0.2,
+    getHeightAt: () => 0.2,
+    getBiomeAtWorld: () => BIOME.DIRT,
+    sculptCrater: () => null,
+    flattenCraterArea: () => null,
+  };
+  synthMap.fields = computeMapFields(synthMap);
+  synthMap.zones = assignLandUseZones(synthMap, synthMap.fields);
+  // Clear lanes at (32, 32) synthetically so only Step 8 path-delta validation catches the choke blockage
+  synthMap.fields.lanes.fill(0);
+
+  const chokeKit = {
+    id: 'test_choke_blocker',
+    name: 'Wall Blocker',
+    zones: ['open_flats'],
+    tier: 'minor',
+    site: {
+      want: [['midMap', 5]],
+      veto: ['spawnZone'],
+      spacing: 12,
+      footprint: [1, 1],
+    },
+    access: 'none',
+    nucleus: { propType: 'concreteRetainingWall', dx: 0, dz: 0, surface: 'land', blocksPath: true },
+    satellites: [],
+    ground: { padRadius: 0, padBiome: 'none' },
+    lights: [],
+    emitters: [],
+    signs: [],
+    states: ['intact'],
+    blocking: 'offLane',
+    maxCount: 1,
+  };
+
+  const dropRes = composeSceneKits(synthMap, [chokeKit], { candidateStride: 1 });
+  assert.equal(dropRes.droppedForValidation, 1, 'Choke-blocking site lengthening path >2% must be dropped in Step 8');
+  assert.equal(dropRes.sites.length, 0, 'Dropped site must be removed from sceneSites');
+  assert.equal(synthMap.props.length, 0, 'Dropped site must roll back its props cleanly');
+});

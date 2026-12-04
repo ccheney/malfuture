@@ -14,6 +14,7 @@ import {
   type MapLandUseZones,
   type Place,
   type PlaceKind,
+  type SceneSite,
   type WorldGraph,
   type ZoneId,
 } from '../types.js';
@@ -41,6 +42,7 @@ export {
   type MapLandUseZones,
   type Place,
   type PlaceKind,
+  type SceneSite,
   type WorldGraph,
   type ZoneId,
 };
@@ -411,6 +413,7 @@ export interface MapDataFields {
   vignettes?: MapVignetteAnchor[];
   fields?: MapFields;
   zones?: MapLandUseZones;
+  sceneSites?: SceneSite[];
   worldGraph: WorldGraph;
   generationMetrics?: MapGenerationMetrics;
   _baseCornerR?: Float32Array;

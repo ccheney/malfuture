@@ -57,6 +57,8 @@ import { scatterSectorPoints, seedCluster, populateScrapFields } from './resourc
 import { attachExpansionFeatures } from './expansionFeatures.js';
 import { computeMapFields } from './fields.js';
 import { assignLandUseZones } from './landUse.js';
+import { composeSceneKits } from './sceneComposer.js';
+import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
 import { populateRichProps } from './urbanProps.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
@@ -951,6 +953,11 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
 
   map.fields = computeMapFields(map);
   map.zones = assignLandUseZones(map, map.fields);
+  if (previewOnly) {
+    map.sceneSites = [];
+  } else {
+    composeSceneKits(map, DEFAULT_SCENE_KITS);
+  }
 
   const propStats = previewOnly
     ? { placementAttempts: 0, propsPlaced: 0 }

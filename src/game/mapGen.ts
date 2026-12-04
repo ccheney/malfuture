@@ -40,6 +40,7 @@ import {
   type MapLandUseZones,
   type MapProp,
   type ProceduralMapOptions,
+  type SceneSite,
   type SeepNode,
   type SpawnPoint,
   type SalvageNode,
@@ -47,6 +48,8 @@ import {
 } from './map/constants.js';
 import { computeMapFields } from './map/fields.js';
 import { assignLandUseZones } from './map/landUse.js';
+import { composeSceneKits } from './map/sceneComposer.js';
+import { DEFAULT_SCENE_KITS } from './map/sceneKits/index.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
 import {
@@ -103,6 +106,7 @@ export type {
   RoadRouteInfo,
   MapFields,
   MapLandUseZones,
+  SceneSite,
   ZoneId,
 };
 
@@ -471,6 +475,11 @@ export function generateMap(
 
   map.fields = computeMapFields(map);
   map.zones = assignLandUseZones(map, map.fields);
+  if (previewOnly) {
+    map.sceneSites = [];
+  } else {
+    composeSceneKits(map, DEFAULT_SCENE_KITS);
+  }
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
   const generationMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - genStartMs);

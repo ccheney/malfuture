@@ -72,6 +72,28 @@ export function populateRichProps(
   const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
   let placementAttempts = 0;
 
+  // Respect any props and sceneSites already placed by earlier stages (e.g. composeSceneKits)
+  for (let i = 0; i < props.length; i++) {
+    const t = map.worldToTile(props[i].x, props[i].z);
+    occupied.add(t.tz * MAP_SIZE + t.tx);
+  }
+  if (Array.isArray(map.sceneSites)) {
+    for (let i = 0; i < map.sceneSites.length; i++) {
+      const site = map.sceneSites[i];
+      const hw = Math.max(1, Math.ceil((site.footprint?.[0] ?? 3) * 0.5));
+      const hh = Math.max(1, Math.ceil((site.footprint?.[1] ?? 3) * 0.5));
+      for (let dz = -hh; dz <= hh; dz++) {
+        const tz = site.tz + dz;
+        if (tz < 0 || tz >= MAP_SIZE) continue;
+        for (let dx = -hw; dx <= hw; dx++) {
+          const tx = site.tx + dx;
+          if (tx < 0 || tx >= MAP_SIZE) continue;
+          occupied.add(tz * MAP_SIZE + tx);
+        }
+      }
+    }
+  }
+
   // Reserve crystal rings (1-tile hard keepout + 2-tile tall-building clearance) and Seep Mother Node rings
   const initialCrystals = map.initialCrystals || [];
   for (let i = 0; i < initialCrystals.length; i++) {
