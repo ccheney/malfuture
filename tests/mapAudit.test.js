@@ -228,3 +228,111 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
   const summary = summarizeReports('procedural-24', reports);
   console.info('[mapAudit] Procedural Sweep Summary:', JSON.stringify(summary));
 });
+
+// ---------------------------------------------------------------------------
+// Fixture tests on small synthetic maps for the road connectivity rows.
+// ---------------------------------------------------------------------------
+const B_DIRT = 0;
+const B_ASPHALT = 2;
+
+function fixtureMap({ size = 64, spawns = [], districts = [], bridges = [], tunnels = [] } = {}) {
+  const N = size * size;
+  return {
+    id: 'fixture',
+    seed: 1,
+    isProcedural: false,
+    size,
+    tileSize: 2,
+    biomes: new Uint8Array(N).fill(B_DIRT),
+    walkGrid: new Uint8Array(N).fill(1),
+    heights: new Float32Array(N),
+    spawns,
+    urbanDistricts: districts,
+    salvageNodes: [],
+    props: [],
+    vignettes: [],
+    bridges,
+    tunnels,
+    edgePortals: [],
+  };
+}
+
+function paintRoad(map, x0, z0, x1, z1) {
+  for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z++) {
+    for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
+      map.biomes[z * map.size + x] = B_ASPHALT;
+    }
+  }
+}
+
+const TWO_BASES = [
+  { tx: 10, tz: 32 },
+  { tx: 54, tz: 32 },
+];
+
+test('mapAudit fixture: two bases on one road are joined, with no orphan fragment and no loose end', () => {
+  const map = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(map, 22, 32, 42, 32);
+  const r = auditMap(map);
+  assert.equal(r.roadJoinedBases, 2);
+  assert.equal(r.allBasesAndDistrictsJoinedByRoad, true);
+  assert.equal(r.orphanAsphaltFragments, 0);
+  assert.equal(r.roadEndsNotAtPlace, 0);
+});
+
+test('mapAudit fixture: a gap in the road with nothing between leaves the bases not joined', () => {
+  const map = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(map, 22, 32, 29, 32);
+  paintRoad(map, 35, 32, 42, 32);
+  const r = auditMap(map);
+  assert.equal(r.roadJoinedBases, 1, 'only the base in the main network counts');
+  assert.equal(r.allBasesAndDistrictsJoinedByRoad, false);
+  assert.equal(r.orphanAsphaltFragments, 1);
+});
+
+test('mapAudit fixture: two roads that meet at a district, or at a bridge, are joined', () => {
+  const viaDistrict = fixtureMap({ spawns: TWO_BASES, districts: [{ cx: 32, cz: 32, radius: 2 }] });
+  paintRoad(viaDistrict, 22, 32, 29, 32);
+  paintRoad(viaDistrict, 35, 32, 42, 32);
+  const rd = auditMap(viaDistrict);
+  assert.equal(rd.roadJoinedBases, 2);
+  assert.equal(rd.roadJoinedDistricts, 1);
+  assert.equal(rd.allBasesAndDistrictsJoinedByRoad, true);
+
+  const viaBridge = fixtureMap({
+    spawns: TWO_BASES,
+    bridges: [{ id: 'b0', tx: 32, tz: 32, x: 65, z: 65, ax: 29, az: 32, bx: 35, bz: 32, length: 6, axis: 'x' }],
+  });
+  paintRoad(viaBridge, 22, 32, 29, 32);
+  paintRoad(viaBridge, 35, 32, 42, 32);
+  assert.equal(auditMap(viaBridge).allBasesAndDistrictsJoinedByRoad, true);
+});
+
+test('mapAudit fixture: a road that arrives at the corner of the base build zone reaches the base', () => {
+  // Highways stop at the edge of the 21x21 spawn build zone, so a corner arrival is ~15 tiles out
+  // in a straight line (the blackout_megaplex case) but inside BASE_ROAD_REACH as a square.
+  const map = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(map, 21, 21, 21, 21);
+  paintRoad(map, 21, 21, 43, 21);
+  paintRoad(map, 43, 21, 43, 21);
+  const r = auditMap(map);
+  assert.ok(Math.hypot(21 - 10, 21 - 32) > 13, 'fixture road stays beyond the old 13-tile circle');
+  assert.equal(r.roadJoinedBases, 2);
+  assert.equal(r.allBasesAndDistrictsJoinedByRoad, true);
+});
+
+test('mapAudit fixture: one orphan asphalt fragment and one road end at no place are each counted once', () => {
+  const map = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(map, 22, 32, 42, 32);
+  paintRoad(map, 2, 2, 3, 3); // orphan 2x2 fragment far from the network
+  const orphan = auditMap(map);
+  assert.equal(orphan.orphanAsphaltFragments, 1);
+  assert.equal(orphan.allBasesAndDistrictsJoinedByRoad, true, 'an orphan fragment does not unjoin the places');
+
+  const spur = fixtureMap({ spawns: TWO_BASES });
+  paintRoad(spur, 22, 32, 42, 32);
+  paintRoad(spur, 32, 8, 32, 32); // spur that ends 24 tiles north of the road, far from any place
+  const r = auditMap(spur);
+  assert.equal(r.roadEndsNotAtPlace, 1);
+  assert.equal(r.orphanAsphaltFragments, 0);
+});
