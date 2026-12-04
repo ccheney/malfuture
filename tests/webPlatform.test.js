@@ -16,8 +16,15 @@ import {
 import {
   LocalAiManager,
   SUPPORTED_AI_FACTIONS,
+  AI_COPY_SLOT_LIMITS,
+  BANTER_JSON_SCHEMA,
+  TICKER_JSON_SCHEMA,
+  DEBRIEF_JSON_SCHEMA,
+  SIGNAGE_BATCH_JSON_SCHEMA,
   sanitizePlainText,
   buildDeterministicOrbitalDebrief,
+  buildDeterministicSectorHeadline,
+  buildDeterministicMatchSignageCopy,
 } from '../src/ai/localAi.js';
 import {
   NetSession,
@@ -459,7 +466,10 @@ test('LocalAiManager checks availability without auto-download, supports explici
         async clone() {
           return {
             async prompt(_p, pOpts) {
-              if (pOpts?.responseConstraint) {
+              if (pOpts?.responseConstraint?.properties?.text) {
+                return JSON.stringify({ text: '<img src=x onerror=alert(1)>Hold the ridge!' });
+              }
+              if (pOpts?.responseConstraint?.properties?.tacticalGrade) {
                 return JSON.stringify({
                   headline: '<b>Ironbloom Prevails</b>',
                   tacticalGrade: 'A',
@@ -2388,4 +2398,221 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
 
   prodBridge.destroy();
   bridge.destroy();
+});
+
+// ============================================================================
+// #102 Prompt API copy grounded in canonical map place names & authored fallbacks
+// ============================================================================
+test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonical place names with strict schemas, samplingMode, and zero src/game leaks (#102)', async () => {
+  // 1. Offline fallbacks across all 6 SignTone themes weave canonical place names and obey max slot lengths
+  const sampleInput = {
+    mapId: 'rustbasin',
+    mapName: 'Rustbasin Fringe',
+    faction: 'ironbloom',
+    districtNames: ['Slag Quarter', 'Cinder Market'],
+    landmarkNames: ['Cooling Tower Nine', 'Vesper Viaduct'],
+    sites: [
+      {
+        id: 'site_tower',
+        name: 'Cooling Tower Nine',
+        kitId: 'cooling_tower_ruin',
+        zone: 'industrial_fringe',
+        authoredLore: 'Collapsed hyperbolic condenser venting bitter coolant mist.',
+      },
+      {
+        id: 'site_viaduct',
+        name: 'Vesper Viaduct',
+        kitId: 'ruined_overpass',
+        zone: 'border',
+        authoredLore: 'Sheared highway deck overlooking the basin approach.',
+      },
+    ],
+  };
+
+  for (const tone of ['corporate', 'industrial', 'frontier', 'bio', 'military', 'blackout']) {
+    const res = buildDeterministicMatchSignageCopy({ ...sampleInput, signTone: tone });
+    assert.equal(res.source, 'fallback');
+    assert.equal(res.themeTone, tone);
+    assert.ok(res.tickerLines.length >= 2 && res.adSlogans.length >= 2 && res.shopNames.length >= 2);
+    for (const line of res.tickerLines) {
+      assert.ok(line.length <= AI_COPY_SLOT_LIMITS.tickerHeadline, `${tone} ticker exceeds max length`);
+    }
+    for (const ad of res.adSlogans) {
+      assert.ok(ad.length <= AI_COPY_SLOT_LIMITS.adSlogan, `${tone} ad exceeds max length`);
+    }
+    for (const shop of res.shopNames) {
+      assert.ok(shop.length <= AI_COPY_SLOT_LIMITS.shopName, `${tone} shop exceeds max length`);
+    }
+    assert.ok(res.siteLore['Cooling Tower Nine'] && res.siteLore['site_tower']);
+    assert.ok(res.siteLore['Cooling Tower Nine'].length <= AI_COPY_SLOT_LIMITS.siteLore);
+    const combinedPlaces = [...res.tickerLines, ...res.adSlogans].join(' ');
+    assert.ok(
+      combinedPlaces.includes('SLAG QUARTER') || combinedPlaces.includes('COOLING TOWER NINE'),
+      `${tone} fallback must ground copy in canonical place names`
+    );
+  }
+
+  // Deterministic sector ticker weaves landmarkNames + respects 76-char limit
+  const tickerOffline = buildDeterministicSectorHeadline({
+    mapName: 'Rustbasin Fringe',
+    districtNames: ['Slag Quarter'],
+    landmarkNames: ['Cooling Tower Nine'],
+    activeDisaster: 'ion_storm',
+    matchTimeSec: 36,
+  });
+  assert.equal(tickerOffline.source, 'fallback');
+  assert.ok(tickerOffline.headline.includes('COOLING TOWER NINE'));
+  assert.ok(tickerOffline.headline.length <= AI_COPY_SLOT_LIMITS.tickerHeadline);
+
+  // Deterministic debrief weaves placeKillCounts hotspots
+  const debriefOffline = buildDeterministicOrbitalDebrief({
+    victory: true,
+    faction: 'ironbloom',
+    mapName: 'Rustbasin Fringe',
+    placeNames: ['Slag Quarter', 'Cooling Tower Nine'],
+    placeKillCounts: [
+      { placeName: 'Vesper Viaduct', kills: 11, losses: 2 },
+      { placeName: 'Slag Quarter', kills: 4, losses: 1 },
+    ],
+    durationSec: 300,
+    creditsHarvested: 8000,
+    enemiesDestroyed: 15,
+    unitsLost: 3,
+    buildingsBuilt: 7,
+  });
+  assert.equal(debriefOffline.source, 'fallback');
+  assert.ok(debriefOffline.turningPoint.includes('Vesper Viaduct') && debriefOffline.turningPoint.includes('11'));
+  assert.ok(debriefOffline.strengths.some((s) => s.includes('Vesper Viaduct')));
+
+  // 2. Online mock LanguageModel verifies EVERY prompt carries responseConstraint + samplingMode (never temperature/topK)
+  const recordedCalls = [];
+  const mockLanguageModel = {
+    async availability() {
+      return 'available';
+    },
+    async create(createOpts) {
+      assert.equal('temperature' in (createOpts || {}), false, 'create() must not pass raw temperature');
+      assert.equal('topK' in (createOpts || {}), false, 'create() must not pass raw topK');
+      return {
+        async clone() {
+          return {
+            async prompt(promptText, opts) {
+              recordedCalls.push({ promptText, opts });
+              assert.ok(opts?.responseConstraint, 'Every prompt call must pass responseConstraint');
+              assert.ok(
+                opts?.samplingMode === 'creative' || opts?.samplingMode === 'predictable',
+                'Every prompt call must specify samplingMode'
+              );
+              assert.equal('temperature' in (opts || {}), false, 'prompt() must not pass raw temperature');
+              assert.equal('topK' in (opts || {}), false, 'prompt() must not pass raw topK');
+
+              if (opts.responseConstraint === SIGNAGE_BATCH_JSON_SCHEMA) {
+                return JSON.stringify({
+                  tickerLines: [
+                    'AURELIA WIRE // CONVOY SURGE REPORTED ACROSS VESPER VIADUCT & SLAG QUARTER',
+                    'NEON EXCHANGE // COOLING TOWER NINE SUBSTATION ROUTING +22% SURPLUS',
+                  ],
+                  adSlogans: ['CHROME OPTICS // SEE PAST VESPER VIADUCT', 'SLAG-CAST STEEL IN SLAG QUARTER'],
+                  shopNames: ['VESPER RAMEN SYNTH', 'SLAG ARC WELDING'],
+                  siteLore: [
+                    {
+                      siteName: 'Cooling Tower Nine',
+                      lore: 'Twin floodlights pierce coolant steam rising beside Slag Quarter.',
+                    },
+                  ],
+                });
+              }
+              if (opts.responseConstraint === TICKER_JSON_SCHEMA) {
+                return JSON.stringify({
+                  headline: 'ORBITAL ALERT // HEAVY ARMOR SPOTTED AT COOLING TOWER NINE APPROACH',
+                });
+              }
+              if (opts.responseConstraint === BANTER_JSON_SCHEMA) {
+                return JSON.stringify({
+                  text: 'Union armor rolling past Slag Quarter — keep harvesters covered!',
+                });
+              }
+              if (opts.responseConstraint === DEBRIEF_JSON_SCHEMA) {
+                return JSON.stringify({
+                  headline: 'Vesper Viaduct Secured',
+                  tacticalGrade: 'S',
+                  turningPoint: 'Decisive armor ambush at Vesper Viaduct broke the enemy flank.',
+                  strengths: ['Controlled Vesper Viaduct with 11 kills'],
+                  improvements: ['Expand earlier to Slag Quarter'],
+                  commanderSignoff: 'Steel holds.',
+                });
+              }
+              throw new Error('Unexpected schema');
+            },
+            destroy() {},
+          };
+        },
+        destroy() {},
+      };
+    },
+  };
+
+  const ai = new LocalAiManager({ LanguageModel: mockLanguageModel });
+  const batch = await ai.generateMatchSignageCopyBatch({ ...sampleInput, signTone: 'corporate' });
+  assert.equal(batch.source, 'ai');
+  assert.equal(recordedCalls.length, 1, 'Signage batch must execute in ONE prompt call');
+  assert.equal(recordedCalls[0].opts.samplingMode, 'predictable');
+  assert.ok(batch.tickerLines[0].includes('VESPER VIADUCT'));
+  assert.ok(batch.siteLore['site_tower'].includes('Slag Quarter'));
+
+  const tickerAi = await ai.generateSectorTickerHeadline({
+    mapName: 'Rustbasin Fringe',
+    districtNames: ['Slag Quarter'],
+    landmarkNames: ['Cooling Tower Nine'],
+  });
+  assert.equal(tickerAi.source, 'ai');
+  assert.equal(recordedCalls[1].opts.samplingMode, 'creative');
+
+  const banterAi = await ai.generateFactionBanter({
+    faction: 'ironbloom',
+    event: 'match_start',
+    placeNames: ['Slag Quarter'],
+  });
+  assert.equal(banterAi.source, 'ai');
+  assert.equal(recordedCalls[2].opts.samplingMode, 'creative');
+
+  const debriefAi = await ai.generateOrbitalDebrief({
+    victory: true,
+    faction: 'ironbloom',
+    placeNames: ['Vesper Viaduct', 'Slag Quarter'],
+    placeKillCounts: [{ placeName: 'Vesper Viaduct', kills: 11, losses: 2 }],
+  });
+  assert.equal(debriefAi.source, 'ai');
+  assert.equal(recordedCalls[3].opts.samplingMode, 'predictable');
+  assert.ok(debriefAi.turningPoint.includes('Vesper Viaduct'));
+
+  // 3. Zero src/ai/ imports inside src/game/
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const gameDir = path.join(rootDir, 'src/game');
+  const walkTs = (dir) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkTs(full));
+      else if (entry.isFile() && entry.name.endsWith('.ts')) out.push(full);
+    }
+    return out;
+  };
+  const srcAiDir = path.join(rootDir, 'src/ai') + path.sep;
+  for (const file of walkTs(gameDir)) {
+    const src = fs.readFileSync(file, 'utf8');
+    const importMatches = src.matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g);
+    for (const match of importMatches) {
+      const spec = match[1];
+      if (!spec.startsWith('.')) continue;
+      const resolved = path.resolve(path.dirname(file), spec);
+      assert.equal(
+        resolved.startsWith(srcAiDir) || resolved === path.join(rootDir, 'src/ai/localAi.js'),
+        false,
+        `${path.relative(rootDir, file)} must NOT import from src/ai/ (found ${spec})`
+      );
+    }
+  }
+
+  ai.destroy();
 });
