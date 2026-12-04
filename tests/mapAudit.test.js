@@ -356,6 +356,11 @@ function assertPhase1Rows(key, report) {
     `${key}: expected every link to end within reach of its places (#38/#41), got ${report.linkEndsOutsidePlaceReach}`
   );
   assert.equal(report.selfLinks, 0, `${key}: expected no self links, got ${report.selfLinks}`);
+  assert.equal(
+    report.crystalTilesOnAsphalt,
+    0,
+    `${key}: expected no crystal tile on asphalt, got ${report.crystalTilesOnAsphalt}`
+  );
 }
 
 test('Phase 1 Map Audit: all 21 presets enforce the infrastructure checks and paved worldGraph connectivity (#46)', () => {

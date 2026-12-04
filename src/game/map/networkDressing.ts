@@ -3,20 +3,15 @@
  * Strictly independent of src/engine, src/ui, and src/ai.
  */
 
-import { BIOME, isInsideSpawnBuildZone, minDistToSpawns, type GameMapLike, type MapProp } from './constants.js';
+import { minDistToSpawns, type MapProp } from './constants.js';
 
 const DEFAULT_GRID_SIZE = 192;
 
 function clampInt(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
-import {
-  addPlace,
-  findHighwayJunctions,
-  findPipelineCrossings,
-  findSeverableRoadLinks,
-  type Link,
-} from './worldGraph.js';
+import { isNearMajorRoadStructure } from './networkPlanning.js';
+import { findHighwayJunctions, findPipelineCrossings } from './worldGraph.js';
 import {
   canPlaceOnSurface,
   ensureVignetteArrays,
@@ -24,211 +19,6 @@ import {
   pushCatenaryLink,
   type VignettePlacementContext,
 } from './vignettes.js';
-
-const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
-const OCTO_8: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-  [-1, -1],
-];
-
-function computePolylineMidpoint(path: ReadonlyArray<readonly [number, number]>): {
-  tx: number;
-  tz: number;
-  yaw: number;
-} {
-  if (path.length === 0) return { tx: 0, tz: 0, yaw: 0 };
-  if (path.length === 1) return { tx: Math.round(path[0][0]), tz: Math.round(path[0][1]), yaw: 0 };
-
-  let totalLen = 0;
-  for (let i = 0; i < path.length - 1; i++) {
-    totalLen += Math.hypot(path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1]);
-  }
-  const target = totalLen * 0.5;
-  let accum = 0;
-  for (let i = 0; i < path.length - 1; i++) {
-    const [ax, az] = path[i];
-    const [bx, bz] = path[i + 1];
-    const segLen = Math.hypot(bx - ax, bz - az);
-    if (accum + segLen >= target && segLen > 1e-4) {
-      const f = (target - accum) / segLen;
-      return {
-        tx: Math.round(ax + (bx - ax) * f),
-        tz: Math.round(az + (bz - az) * f),
-        yaw: Math.atan2(bx - ax, bz - az),
-      };
-    }
-    accum += segLen;
-  }
-  const last = path[path.length - 1];
-  const prev = path[path.length - 2];
-  return {
-    tx: Math.round(last[0]),
-    tz: Math.round(last[1]),
-    yaw: Math.atan2(last[0] - prev[0], last[1] - prev[1]),
-  };
-}
-
-function isNearMajorRoadStructure(map: GameMapLike, tx: number, tz: number, minDist = 10): boolean {
-  const bridges = map.bridges || [];
-  for (let i = 0; i < bridges.length; i++) {
-    const br = bridges[i];
-    if (Math.hypot(tx - br.tx, tz - br.tz) < minDist) return true;
-    if (br.ax !== undefined && br.az !== undefined && Math.hypot(tx - br.ax, tz - br.az) < minDist) return true;
-    if (br.bx !== undefined && br.bz !== undefined && Math.hypot(tx - br.bx, tz - br.bz) < minDist) return true;
-  }
-  const viaducts = map.viaducts || [];
-  for (let i = 0; i < viaducts.length; i++) {
-    const v = viaducts[i];
-    if (Math.hypot(tx - v.tx, tz - v.tz) < minDist) return true;
-  }
-  const tunnels = map.tunnels || [];
-  for (let i = 0; i < tunnels.length; i++) {
-    const t = tunnels[i];
-    if (
-      Math.hypot(tx - t.cx, tz - t.cz) < minDist ||
-      Math.hypot(tx - t.ax, tz - t.az) < minDist ||
-      Math.hypot(tx - t.bx, tz - t.bz) < minDist
-    ) {
-      return true;
-    }
-  }
-  const portals = map.edgePortals || [];
-  for (let i = 0; i < portals.length; i++) {
-    if (Math.hypot(tx - portals[i].tx, tz - portals[i].tz) < minDist) return true;
-  }
-  const salvages = map.salvageNodes || [];
-  for (let i = 0; i < salvages.length; i++) {
-    if (Math.hypot(tx - salvages[i].tx, tz - salvages[i].tz) < minDist) return true;
-  }
-  return false;
-}
-
-function verifyRoadNetworkAndLoopIntact(map: GameMapLike, excludedIndices: ReadonlySet<number>): boolean {
-  const size = map.size || DEFAULT_GRID_SIZE;
-  const N = size * size;
-  const { biomes, spawns } = map;
-  const districts = map.urbanDistricts || [];
-
-  const isAsphalt = (idx: number): boolean => biomes[idx] === BIOME.ASPHALT && !excludedIndices.has(idx);
-
-  // 1. Verify single connected asphalt component touching all spawns & districts
-  const compId = new Int32Array(N).fill(-1);
-  const compSizes: number[] = [];
-  const queue = new Int32Array(N);
-  for (let i = 0; i < N; i++) {
-    if (!isAsphalt(i) || compId[i] >= 0) continue;
-    const cid = compSizes.length;
-    if (cid >= 1) {
-      // Any second asphalt fragment created by severing disqualifies this cut
-      return false;
-    }
-    let head = 0;
-    let tail = 0;
-    compId[i] = cid;
-    queue[tail++] = i;
-    while (head < tail) {
-      const cur = queue[head++];
-      const cx = cur % size;
-      const cz = (cur - cx) / size;
-      for (let d = 0; d < OCTO_8.length; d++) {
-        const nx = cx + OCTO_8[d][0];
-        const nz = cz + OCTO_8[d][1];
-        if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
-        const nIdx = nz * size + nx;
-        if (compId[nIdx] >= 0 || !isAsphalt(nIdx)) continue;
-        compId[nIdx] = cid;
-        queue[tail++] = nIdx;
-      }
-    }
-    compSizes.push(tail);
-  }
-  if (compSizes.length !== 1) return false;
-
-  const touchesRoadNear = (cx: number, cz: number, r: number): boolean => {
-    const r2 = r * r;
-    for (let z = Math.max(0, Math.floor(cz - r)); z <= Math.min(size - 1, Math.ceil(cz + r)); z++) {
-      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(size - 1, Math.ceil(cx + r)); x++) {
-        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= r2 && compId[z * size + x] === 0) return true;
-      }
-    }
-    return false;
-  };
-  for (let i = 0; i < spawns.length; i++) {
-    if (!touchesRoadNear(spawns[i].tx, spawns[i].tz, 13)) return false;
-  }
-  for (let i = 0; i < districts.length; i++) {
-    if (!touchesRoadNear(districts[i].cx, districts[i].cz, districts[i].radius + 2)) return false;
-  }
-
-  // 2. If >= 3 settlements exist, verify coarse 8x8 settlement loop still holds
-  if (spawns.length + districts.length >= 3) {
-    const cellSize = 8;
-    const gw = Math.ceil(size / cellSize);
-    const gN = gw * gw;
-    const coarse = new Uint8Array(gN);
-    for (let tz = 0; tz < size; tz++) {
-      const gz = Math.floor(tz / cellSize);
-      const row = tz * size;
-      for (let tx = 0; tx < size; tx++) {
-        if (isAsphalt(row + tx)) coarse[gz * gw + Math.floor(tx / cellSize)] = 1;
-      }
-    }
-    const edges: Array<[number, number]> = [];
-    for (let gz = 0; gz < gw; gz++) {
-      for (let gx = 0; gx < gw; gx++) {
-        const u = gz * gw + gx;
-        if (!coarse[u]) continue;
-        if (gx + 1 < gw && coarse[u + 1]) edges.push([u, u + 1]);
-        if (gz + 1 < gw && coarse[u + gw]) edges.push([u, u + gw]);
-      }
-    }
-    const dist = new Int16Array(gN);
-    const q2 = new Int32Array(gN);
-    let hasLoop = false;
-    for (let e = 0; e < edges.length && !hasLoop; e++) {
-      const [u, v] = edges[e];
-      dist.fill(-1);
-      dist[u] = 0;
-      let head = 0;
-      let tail = 0;
-      q2[tail++] = u;
-      while (head < tail) {
-        const cur = q2[head++];
-        if (cur === v) break;
-        const dCur = dist[cur];
-        const cx = cur % gw;
-        const cz = (cur - cx) / gw;
-        for (let d = 0; d < 4; d++) {
-          const nx = cx + CARDINAL_4[d][0];
-          const nz = cz + CARDINAL_4[d][1];
-          if (nx < 0 || nx >= gw || nz < 0 || nz >= gw) continue;
-          const nIdx = nz * gw + nx;
-          if (!coarse[nIdx]) continue;
-          if ((cur === u && nIdx === v) || (cur === v && nIdx === u)) continue;
-          if (dist[nIdx] >= 0) continue;
-          dist[nIdx] = dCur + 1;
-          q2[tail++] = nIdx;
-        }
-      }
-      if (dist[v] >= 5) hasLoop = true;
-    }
-    if (!hasLoop) return false;
-  }
-
-  return true;
-}
 
 function buildSpiralOffsets(maxRadius: number): Array<[number, number]> {
   const offsets: Array<[number, number]> = [];
@@ -246,130 +36,44 @@ function buildSpiralOffsets(maxRadius: number): Array<[number, number]> {
 const OFFSETS_R3 = buildSpiralOffsets(3);
 const OFFSETS_R4 = buildSpiralOffsets(4);
 
+/**
+ * Dress the severed-overpass site that the road stage cut (`cutSeveredOverpass`): the ruined span
+ * at the centre, plus barriers and a sign on the shoulders where they fit. The centre tiles were
+ * kept clear of crystals and of earlier prop stages, so the ruined span always lands.
+ */
 function placeSeveredOverpassScene(ctx: VignettePlacementContext): { tx: number; tz: number } | null {
-  const { map, occupied, usedCrystals, crystalBuildingClearance, districtTileIndex, reservedClearSet } = ctx;
+  const { map } = ctx;
   const gridSize = map.size || DEFAULT_GRID_SIZE;
-  const graph = map.worldGraph;
-  if (!graph) return null;
+  const site = map.severedOverpass;
+  if (!site || map.worldGraph?.links[site.linkId]?.state !== 'severed') return null;
+  const { tx: mx, tz: mz, yaw } = site;
+  const overpass = ctx.registerProp('ruinedOverpass', mx, mz, 1.0, 1.14, yaw, 0.04);
+  if (!overpass) return null;
 
-  const existingSevered = graph.links.filter((l) => l.state === 'severed');
-  const candidates: Link[] = existingSevered.length > 0 ? existingSevered.slice(0, 1) : findSeverableRoadLinks(graph);
+  // Barriers and detour cues on the dry shoulders flanking the collapsed span
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  const px = Math.cos(yaw);
+  const pz = -Math.sin(yaw);
 
-  for (let i = 0; i < candidates.length; i++) {
-    const link = candidates[i];
-    const { tx: mx, tz: mz, yaw } = computePolylineMidpoint(link.path);
-    if (mx < 8 || mx >= gridSize - 9 || mz < 8 || mz >= gridSize - 9) continue;
-    const midIdx = mz * gridSize + mx;
-    if (isInsideSpawnBuildZone(mx, mz, map.spawns)) continue;
-    if (minDistToSpawns(mx, mz, map.spawns) < 24) continue;
-    if (districtTileIndex[midIdx] >= 0) continue;
-    if (isNearMajorRoadStructure(map, mx, mz, 10)) continue;
-    if (
-      (map.vignettes || []).some(
-        (v) => Math.hypot(v.cx - (mx + 0.5) * map.tileSize, v.cz - (mz + 0.5) * map.tileSize) < 14 * map.tileSize
-      )
-    )
-      continue;
-    if (usedCrystals.has(midIdx) || crystalBuildingClearance[midIdx] || occupied.has(midIdx)) continue;
-    if (reservedClearSet && reservedClearSet.has(midIdx)) continue;
+  const tryShoulder = (type: string, tx: number, tz: number, propYaw: number): MapProp | null => {
+    const rx = clampInt(Math.round(tx), 3, gridSize - 4);
+    const rz = clampInt(Math.round(tz), 3, gridSize - 4);
+    if (!canPlaceOnSurface(ctx, type, rx, rz, 'land', { minSpawnDist: 18 })) return null;
+    return ctx.registerProp(type, rx, rz, 0.94, 1.08, propYaw, 0.05);
+  };
 
-    // Ensure midpoint sits near non-obstacle active road tiles and far from water/cliff/concrete
-    let nearAsphalt = false;
-    let nearBadBiome = false;
-    for (let dz = -2; dz <= 2 && !nearBadBiome; dz++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const b = map.biomes[(mz + dz) * gridSize + (mx + dx)];
-        if (b === BIOME.ASPHALT) nearAsphalt = true;
-        if (
-          b === BIOME.WATER ||
-          b === BIOME.SEEP ||
-          b === BIOME.CLIFF ||
-          b === BIOME.RAMP ||
-          b === BIOME.FORD ||
-          b === BIOME.CONCRETE
-        ) {
-          nearBadBiome = true;
-          break;
-        }
-      }
-    }
-    if (!nearAsphalt || nearBadBiome) continue;
+  tryShoulder('checkpointBarricade', mx + px * 2.1 + fx * 1.9, mz + pz * 2.1 + fz * 1.9, yaw);
+  tryShoulder('checkpointBarricade', mx - px * 2.1 - fx * 1.9, mz - pz * 2.1 - fz * 1.9, yaw + Math.PI);
+  tryShoulder('jerseyBarrierRun', mx - px * 2.0 + fx * 1.6, mz - pz * 2.0 + fz * 1.6, yaw);
+  tryShoulder('jerseyBarrierRun', mx + px * 2.0 - fx * 1.6, mz + pz * 2.0 - fz * 1.6, yaw);
+  tryShoulder('cantileverSignMast', mx + px * 2.6 + fx * 3.4, mz + pz * 2.6 + fz * 3.4, yaw);
 
-    // Collect asphalt tiles in a small collapse gap (r <= 1.65) around the severed overpass center
-    const cutTiles = new Set<number>();
-    for (let dz = -2; dz <= 2; dz++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        if (dx * dx + dz * dz > 2.75) continue;
-        const ntx = mx + dx;
-        const ntz = mz + dz;
-        if (ntx < 3 || ntx >= gridSize - 3 || ntz < 3 || ntz >= gridSize - 3) continue;
-        const nIdx = ntz * gridSize + ntx;
-        if (map.biomes[nIdx] === BIOME.ASPHALT && map.walkGrid[nIdx] === 1) {
-          cutTiles.add(nIdx);
-        }
-      }
-    }
-
-    if (cutTiles.size > 0 && !verifyRoadNetworkAndLoopIntact(map, cutTiles)) {
-      continue;
-    }
-
-    // Commit collapse gap and mark link severed
-    link.state = 'severed';
-    for (const cIdx of cutTiles) {
-      map.biomes[cIdx] = BIOME.DIRT;
-      map.buildGrid[cIdx] = 0;
-    }
-
-    if (!canPlaceOnSurface(ctx, 'ruinedOverpass', mx, mz, 'land', { minSpawnDist: 20 })) {
-      // Restore cut tiles if center couldn't place cleanly
-      for (const cIdx of cutTiles) {
-        map.biomes[cIdx] = BIOME.ASPHALT;
-        map.buildGrid[cIdx] = 1;
-      }
-      if (existingSevered.length === 0) link.state = 'intact';
-      continue;
-    }
-
-    const overpass = ctx.registerProp('ruinedOverpass', mx, mz, 1.0, 1.14, yaw, 0.04);
-    if (!overpass) {
-      for (const cIdx of cutTiles) {
-        map.biomes[cIdx] = BIOME.ASPHALT;
-        map.buildGrid[cIdx] = 1;
-      }
-      if (existingSevered.length === 0) link.state = 'intact';
-      continue;
-    }
-
-    addPlace(graph, 'scene', mx, mz, 'Severed Overpass');
-
-    // Place barriers & detour cues on dry shoulders flanking the collapsed span
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
-    const px = Math.cos(yaw);
-    const pz = -Math.sin(yaw);
-
-    const tryShoulder = (type: string, tx: number, tz: number, propYaw: number): MapProp | null => {
-      const rx = clampInt(Math.round(tx), 3, gridSize - 4);
-      const rz = clampInt(Math.round(tz), 3, gridSize - 4);
-      if (!canPlaceOnSurface(ctx, type, rx, rz, 'land', { minSpawnDist: 18 })) return null;
-      return ctx.registerProp(type, rx, rz, 0.94, 1.08, propYaw, 0.05);
-    };
-
-    tryShoulder('checkpointBarricade', mx + px * 2.1 + fx * 1.9, mz + pz * 2.1 + fz * 1.9, yaw);
-    tryShoulder('checkpointBarricade', mx - px * 2.1 - fx * 1.9, mz - pz * 2.1 - fz * 1.9, yaw + Math.PI);
-    tryShoulder('jerseyBarrierRun', mx - px * 2.0 + fx * 1.6, mz - pz * 2.0 + fz * 1.6, yaw);
-    tryShoulder('jerseyBarrierRun', mx + px * 2.0 - fx * 1.6, mz + pz * 2.0 - fz * 1.6, yaw);
-    tryShoulder('cantileverSignMast', mx + px * 2.6 + fx * 3.4, mz + pz * 2.6 + fz * 3.4, yaw);
-
-    const { vignettes } = ensureVignetteArrays(map);
-    const w = map.tileToWorld(mx, mz);
-    vignettes.push({ kind: 'severed_overpass', name: 'Severed Overpass', cx: w.x, cz: w.z, yaw });
-    pushAmbientEmitter(map, overpass.x, overpass.z, 'flare', 0.85, '#ff5c28');
-    return { tx: mx, tz: mz };
-  }
-
-  return null;
+  const { vignettes } = ensureVignetteArrays(map);
+  const w = map.tileToWorld(mx, mz);
+  vignettes.push({ kind: 'severed_overpass', name: 'Severed Overpass', cx: w.x, cz: w.z, yaw });
+  pushAmbientEmitter(map, overpass.x, overpass.z, 'flare', 0.85, '#ff5c28');
+  return { tx: mx, tz: mz };
 }
 
 /**

@@ -408,6 +408,8 @@ export interface MapDataFields {
   ambientEmitters?: AmbientEmitterAnchor[];
   catenaryLinks?: CatenaryLink[];
   vignettes?: MapVignetteAnchor[];
+  /** The severed-overpass site chosen in the road stage (`cutSeveredOverpass`), if any. */
+  severedOverpass?: { tx: number; tz: number; yaw: number; linkId: number };
   worldGraph: WorldGraph;
   generationMetrics?: MapGenerationMetrics;
   _baseCornerR?: Float32Array;

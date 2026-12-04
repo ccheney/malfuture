@@ -1956,3 +1956,40 @@ test('Every prop id stage maps to a distinct, positive 24-bit stage key, and gen
     assert.ok(PROP_ID_STAGES.includes(stage), `stage "${stage}" stamps prop ids but is not in PROP_ID_STAGES`);
   }
 });
+
+test('Road stage: preview and match maps share terrain and worldGraph (#41, #44)', () => {
+  const procConfigs = [
+    { seed: 4101, players: 4, waterLevel: 'rivers', theme: 'megacity' },
+    { seed: 4202, players: 2, waterLevel: 'islands', theme: 'acid_marsh' },
+    { seed: 4303, players: 6, waterLevel: 'dry', theme: 'wasteland' },
+  ];
+  const pairs = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => [
+    m.id,
+    () => generateMap(m.id),
+    () => generateMap(m.id, undefined, { previewOnly: true }),
+  ]);
+  for (const cfg of procConfigs) {
+    pairs.push([
+      `procedural:${cfg.seed}`,
+      () => generateMap('procedural', cfg.seed, cfg),
+      () => generateMap('procedural', cfg.seed, { ...cfg, previewOnly: true }),
+    ]);
+  }
+  for (const [key, full, preview] of pairs) {
+    const m = full();
+    const p = preview();
+    // Every road, crossing, severed-overpass and utility decision is made before the prop stages,
+    // so a preview (no props) matches the match map.
+    assert.deepEqual(p.worldGraph, m.worldGraph, `${key}: preview worldGraph must equal the match map's`);
+    assert.deepEqual(p.severedOverpass, m.severedOverpass, `${key}: severed overpass site must match`);
+    let walkDiff = 0;
+    let biomeDiff = 0;
+    for (let i = 0; i < m.biomes.length; i++) {
+      if (m.walkGrid[i] !== p.walkGrid[i]) walkDiff++;
+      // The prop stage's only terrain edit is the 3x3 concrete outpost pads (frontier_outpost).
+      if (m.biomes[i] !== p.biomes[i] && !(m.biomes[i] === BIOME.CONCRETE && p.biomes[i] === BIOME.DIRT)) biomeDiff++;
+    }
+    assert.equal(walkDiff, 0, `${key}: preview walkGrid differs on ${walkDiff} tiles`);
+    assert.equal(biomeDiff, 0, `${key}: preview biomes differ on ${biomeDiff} tiles outside outpost pads`);
+  }
+});

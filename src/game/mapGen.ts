@@ -46,12 +46,7 @@ import {
 } from './map/constants.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
-import {
-  routeInterCityHighways,
-  paintDistrictStreetGrids,
-  connectBasePadsToRoads,
-  reconcileRoadEndsAndFragments,
-} from './map/highwayRouter.js';
+import { routeInterCityHighways, paintDistrictStreetGrids, connectBasePadsToRoads } from './map/highwayRouter.js';
 import {
   areBasesConnectedByPavedLinks,
   countPavedConnectedBases,
@@ -77,6 +72,7 @@ import {
 } from './map/terrainSculpting.js';
 import { spreadSalvageNodes, seedCluster, populateScrapFields } from './map/resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './map/expansionFeatures.js';
+import { finalizeRoadStage } from './map/roadStage.js';
 import { populateRichProps } from './map/urbanProps.js';
 import { runLegacyMapRecipe } from './map/legacyMaps.js';
 import { generateProceduralMap } from './map/procedural.js';
@@ -359,22 +355,6 @@ export function generateMap(
     salvageNodes
   );
   const edgePortals = highwayPlan.edgePortals;
-  reconcileRoadEndsAndFragments({
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    spawns,
-    districts: urbanDistricts,
-    salvageNodes,
-    starterClusters,
-    seepNodes,
-    edgePortals,
-    tunnels: highwayPlan.tunnels,
-    worldGraph: highwayPlan.worldGraph,
-    preserveElevation: preserveRoadElevation,
-    gridSize: MAP_SIZE,
-  });
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -426,6 +406,20 @@ export function generateMap(
     }
   }
 
+  // Road stage: bridges, viaducts, the one road cleanup pass and the severed overpass, before any
+  // crystal, anchor or prop is placed. Corner heights follow the final road terrain.
+  finalizeRoadStage(map, {
+    usedTiles: used,
+    hints: expansionHints,
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    preserveElevation: preserveRoadElevation,
+  });
+  map.cornerHeights.set(buildCornerHeights(heights));
+  map.baseCornerHeights.set(map.cornerHeights);
+
   for (const c of starterClusters) {
     seedCluster(initialCrystals, used, map, c.tx, c.tz, 2.8, 1, 82, rng, { targetTiles: 12 });
   }
@@ -446,23 +440,6 @@ export function generateMap(
   populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, contestedScrapCount);
 
   attachExpansionFeatures(map, rng, used, expansionHints);
-  reconcileRoadEndsAndFragments({
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    spawns,
-    districts: urbanDistricts,
-    salvageNodes,
-    starterClusters,
-    seepNodes,
-    edgePortals: map.edgePortals,
-    tunnels: map.tunnels,
-    bridges: map.bridges,
-    worldGraph: map.worldGraph,
-    preserveElevation: true,
-    gridSize: MAP_SIZE,
-  });
 
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
   map.generationMetrics = {

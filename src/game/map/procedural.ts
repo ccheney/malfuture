@@ -32,12 +32,7 @@ import {
   cleanAsphaltArtifacts,
   generateUrbanDistricts,
 } from './roadsAndUrban.js';
-import {
-  routeInterCityHighways,
-  paintDistrictStreetGrids,
-  connectBasePadsToRoads,
-  reconcileRoadEndsAndFragments,
-} from './highwayRouter.js';
+import { routeInterCityHighways, paintDistrictStreetGrids, connectBasePadsToRoads } from './highwayRouter.js';
 import {
   createMapObject,
   paintCliffMesa,
@@ -55,6 +50,7 @@ import {
 } from './terrainSculpting.js';
 import { scatterSectorPoints, seedCluster, populateScrapFields } from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
+import { finalizeRoadStage } from './roadStage.js';
 import { populateRichProps } from './urbanProps.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
@@ -820,22 +816,6 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     seepNodes,
     salvageNodes
   );
-  reconcileRoadEndsAndFragments({
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    spawns,
-    districts: urbanDistricts,
-    salvageNodes,
-    starterClusters,
-    seepNodes,
-    edgePortals: highwayPlan.edgePortals,
-    tunnels: highwayPlan.tunnels,
-    worldGraph: highwayPlan.worldGraph,
-    preserveElevation: false,
-    gridSize: MAP_SIZE,
-  });
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -899,6 +879,20 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     }
   }
 
+  // Road stage: bridges, viaducts, the one road cleanup pass and the severed overpass, before any
+  // crystal, anchor or prop is placed. Corner heights follow the final road terrain.
+  finalizeRoadStage(map, {
+    usedTiles: used,
+    hints: { autoBridges: highwayPlan.autoBridges },
+    districts: urbanDistricts,
+    salvageNodes,
+    starterClusters,
+    seepNodes,
+    preserveElevation: false,
+  });
+  map.cornerHeights.set(buildCornerHeights(heights));
+  map.baseCornerHeights.set(map.cornerHeights);
+
   const starterRad = clamp(2.8 * Math.sqrt(resSpec.crystalMult), 2.5, 3.2);
   const starterTiles = resources === 'scarce' ? 10 : resources === 'abundant' ? 14 : resources === 'rich' ? 13 : 12;
   const starterAmt = Math.round(clamp(82 * Math.pow(resSpec.crystalMult, 0.2), 74, 88));
@@ -927,23 +921,6 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   attachExpansionFeatures(map, rng, used, {
     midAngles,
     autoBridges: highwayPlan.autoBridges,
-  });
-  reconcileRoadEndsAndFragments({
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    spawns,
-    districts: urbanDistricts,
-    salvageNodes,
-    starterClusters,
-    seepNodes,
-    edgePortals: map.edgePortals,
-    tunnels: map.tunnels,
-    bridges: map.bridges,
-    worldGraph: map.worldGraph,
-    preserveElevation: true,
-    gridSize: MAP_SIZE,
   });
 
   const propStats = previewOnly
