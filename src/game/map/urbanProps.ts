@@ -19,6 +19,7 @@ import {
   hasAdjacentBiome,
   minDistToSpawns,
   isInsideSpawnBuildZone,
+  createStageRng,
   deriveStablePropId,
   type TilePoint,
   type MapProp,
@@ -271,21 +272,23 @@ export function populateRichProps(
     scaleMax: number,
     yawOverride: number | null = null,
     jitter = 0.32,
-    stageOverride?: string
+    stageOverride?: string,
+    stageRng?: SeededRNG
   ): MapProp => {
     const stage = stageOverride || activeStage;
+    const r = stageRng ?? rng;
     const idx = tz * MAP_SIZE + tx;
     occupied.add(idx);
     propTileMap[idx] = 1;
     const { x, z } = map.tileToWorld(tx, tz);
-    const wx = clamp(x + (jitter > 0 ? rng.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
-    const wz = clamp(z + (jitter > 0 ? rng.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
+    const wx = clamp(x + (jitter > 0 ? r.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
+    const wz = clamp(z + (jitter > 0 ? r.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
     const wy = map.getHeightAtWorld(wx, wz);
     const dIdx = districtTileIndex[idx];
     const districtBias =
       dIdx >= 0 ? (dIdx * 3 + Math.floor(tx / 32)) % 10 : (Math.floor(tx / 24) * 3 + Math.floor(tz / 24)) % 10;
     const isColored = COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type);
-    const colorStyle = isColored ? (rng.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : rng.int(0, 9)) : -1;
+    const colorStyle = isColored ? (r.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : r.int(0, 9)) : -1;
     const prop: MapProp = {
       id: allocatePropId(stage, tx, tz),
       stage,
@@ -293,8 +296,8 @@ export function populateRichProps(
       x: wx,
       y: wy,
       z: wz,
-      yaw: yawOverride !== null ? yawOverride : rng.range(0, Math.PI * 2),
-      scale: rng.range(scaleMin, scaleMax),
+      yaw: yawOverride !== null ? yawOverride : r.range(0, Math.PI * 2),
+      scale: r.range(scaleMin, scaleMax),
       colorStyle,
     };
     props.push(prop);
@@ -811,10 +814,21 @@ export function populateRichProps(
   };
   activeStage = 'vignettes';
   populateFrontierVignettes(vignetteCtx);
+  // The network stages draw jitter, scale and colour from their own streams (#21), so a pylon or pipe
+  // piece more or fewer never shifts the shared stream the later stages draw from.
+  const stageRegister =
+    (stageRng: SeededRNG): VignettePlacementContext['registerProp'] =>
+    (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
+      if (props.length >= maxPropCap) return null;
+      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter, undefined, stageRng);
+    };
   activeStage = 'network_bridges';
-  placeGraphBridgeProps(vignetteCtx);
+  placeGraphBridgeProps({ ...vignetteCtx, registerProp: stageRegister(createStageRng(map.seed, 'network_bridges')) });
   activeStage = 'network_utility';
-  placeUtilityLinkDressing(vignetteCtx);
+  placeUtilityLinkDressing({
+    ...vignetteCtx,
+    registerProp: stageRegister(createStageRng(map.seed, 'network_utility')),
+  });
   activeStage = 'highway_dressing';
   populateHighwayAndBridgeDressing(vignetteCtx);
   activeStage = 'expansion_frame';

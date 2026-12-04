@@ -2,7 +2,7 @@
  * Shared constants, map presets metadata, urban prop catalogs, and pure noise/grid helpers.
  */
 
-import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
+import { MAP_SIZE, SeededRNG, clamp, lerp } from '../../engine/math.js';
 import {
   MAPGEN_VERSION,
   type Crossing,
@@ -695,6 +695,16 @@ export function propStageKey24(stage: string): number {
   }
   // `>>> 0` keeps the fold unsigned; a signed fold gave negative ids for about half the stages.
   return (((h ^ (h >>> 16)) >>> 0) % 0xffffff) + 1;
+}
+
+/**
+ * A prop stage's own random stream, derived from the map seed and the stage name (#21), so a stage
+ * that places more or fewer props never shifts the draws of another stage.
+ */
+export function createStageRng(mapSeed: number, stage: string): SeededRNG {
+  return new SeededRNG(
+    (Math.imul(mapSeed >>> 0, 0x9e3779b1) ^ Math.imul(propStageKey24(stage), 0x85ebca6b)) >>> 0 || 1
+  );
 }
 
 /**
