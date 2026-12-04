@@ -1005,28 +1005,30 @@ test('Phase 2b (#62): AI uses watch_post, fortified_ruin, cryo leak pump sealing
   );
 });
 
-test(
-  'Phase 2b (#64): Headless symmetric AI mirror matches verify 45-55% spawn parity & <=15% median duration delta',
-  { timeout: 240000 },
-  async () => {
-    const mirror = await runMirrorBalance({
-      quick: true,
-      workers: 14,
-      silent: true,
-    });
-    assert.equal(mirror.summary.pairs, 28, 'Expected 28 symmetric 2P mirror pairs across 7 presets');
-    assert.equal(mirror.summary.nonFiniteTotal, 0, 'Expected zero non-finite coordinates across mirror matches');
-    assert.ok(
-      mirror.summary.side0WinRateOn >= 0.45 && mirror.summary.side0WinRateOn <= 0.55,
-      `Expected sceneRules:true spawn Side 0 win rate within 45%-55%, got ${(mirror.summary.side0WinRateOn * 100).toFixed(1)}%`
-    );
-    assert.ok(
-      mirror.summary.medianTimeDiffRatio <= 0.15,
-      `Expected median match duration delta <= 15%, got ${(mirror.summary.medianTimeDiffRatio * 100).toFixed(2)}%`
-    );
-    assert.equal(mirror.summary.passed, true, `Mirror balance failed: ${(mirror.summary.failures || []).join('; ')}`);
+// #64: the mirror-match balance run is `npm run balance` (tools/mirror-balance.mjs), outside
+// verify:all. This smoke test plays one short pair on one preset to keep the harness working: every
+// match ends in one of the three outcomes, state stays finite, and a rerun ends with the same hash.
+test('Phase 2b (#64): mirror-match harness smoke run is deterministic and finite', async () => {
+  const run = await runMirrorBalance({
+    maps: ['rustbasin'],
+    seedsPerMap: 1,
+    ticks: 2400,
+    workers: 2,
+    rerun: 2,
+    silent: true,
+  });
+  assert.equal(run.results.length, 2, 'one pair: rules on and off');
+  assert.deepEqual(run.results.map((r) => r.sceneRules).sort(), [false, true]);
+  for (const r of run.results) {
+    assert.ok(['side0', 'side1', 'undecided'].includes(r.outcome), `outcome ${r.outcome}`);
+    assert.match(r.stateHash, /^[0-9a-f]{8}$/);
+    assert.equal(r.ticksRun <= 2400, true);
   }
-);
+  assert.equal(run.summary.nonFiniteTotal, 0, 'no non-finite unit or building state');
+  assert.equal(run.reruns.length, 2, 'both matches rerun');
+  assert.deepEqual(run.summary.rerunMismatches, [], 'reruns end with the same state hash');
+  assert.equal(run.summary.on.total + run.summary.off.total, 2);
+});
 
 // #62: an explored crossing never seen in sight reads as generated (intact, full HP), and the squad
 // commander takes a link as cut only from a crossing the team knows is down, never from live link state.
