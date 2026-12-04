@@ -229,6 +229,16 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   harborBeaconLighthouse: [{ x: 0, y: 3.7, z: 0.62, w: 1.1, h: 0.44, yaw: 0, slotType: 'harbor' }],
   tunnelPortalArch: [{ x: 0, y: 2.8, z: 0.92, w: 2.6, h: 0.52, yaw: 0, slotType: 'tunnel' }],
   sectorEdgeBlastPortal: [{ x: 0, y: 3.25, z: 0.88, w: 2.85, h: 0.58, yaw: 0, slotType: 'portal' }],
+
+  // Hazard perimeter & substation/transformer mounts (sq_hazard slot 10, bldg_power slot 22)
+  substationRelayTower: [{ x: -0.36, y: 1.02, z: 0.805, w: 0.96, h: 0.24, yaw: 0, slotType: 'power' }],
+  plasmaSubstation: [{ x: -0.62, y: 0.72, z: 0.505, w: 0.82, h: 0.21, yaw: 0, slotType: 'power' }],
+  utilityPowerPylon: [{ x: 0, y: 2.65, z: 0.12, w: 1.04, h: 0.26, yaw: 0, slotType: 'power' }],
+  jerseyBarrierRun: [{ x: -0.72, y: 0.44, z: 0.215, w: 0.38, h: 0.38, yaw: 0, slotType: 'hazard' }],
+  checkpointBarricade: [{ x: -0.78, y: 0.42, z: 0.315, w: 0.4, h: 0.4, yaw: 0, slotType: 'hazard' }],
+  concreteRetainingWall: [{ x: 0, y: 1.08, z: 0.055, w: 0.52, h: 0.52, yaw: 0, slotType: 'hazard' }],
+  pipelineJunctionValve: [{ x: -0.36, y: 0.82, z: 0.545, w: 0.48, h: 0.48, yaw: 0, slotType: 'hazard' }],
+  pipelineSegmentRun: [{ x: 0, y: 0.68, z: 0.635, w: 0.44, h: 0.44, yaw: 0, slotType: 'hazard' }],
 };
 
 /**

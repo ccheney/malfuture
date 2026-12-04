@@ -192,6 +192,7 @@ export const SIGNAGE_SLOTS_BY_KIND: Record<string, readonly number[]> = {
   hotel: [5],
   ramen: [6, 11],
   monument: [8, 9],
+  hazard: [10],
   highway: [16, 30],
   harbor: [17],
   tunnel: [18],

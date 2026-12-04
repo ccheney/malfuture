@@ -1885,3 +1885,105 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
   assert.equal(depthMaskState, true, '_drawUnitZoomOutlines must restore depthMask(true)');
   assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');
 });
+
+test('SignagePass mounts sq_hazard (slot 10) and bldg_power (slot 22) on explored tiles within 1024 quad cap', async () => {
+  const { getAtlasSlotUv, SIGNAGE_SLOTS_BY_KIND } = await import('../src/engine/htmlSignageAtlas.js');
+  const { PROP_SIGNAGE_MOUNTS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+
+  assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.hazard, [10]);
+  assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.power, [22]);
+
+  for (const propType of [
+    'jerseyBarrierRun',
+    'checkpointBarricade',
+    'concreteRetainingWall',
+    'pipelineJunctionValve',
+    'pipelineSegmentRun',
+  ]) {
+    assert.ok(
+      PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'hazard'),
+      `${propType} must mount sq_hazard (slotType='hazard')`
+    );
+  }
+  for (const propType of ['substationRelayTower', 'plasmaSubstation', 'utilityPowerPylon']) {
+    assert.ok(
+      PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'power'),
+      `${propType} must mount bldg_power (slotType='power')`
+    );
+  }
+
+  const hazardUv = getAtlasSlotUv(10);
+  const powerUv = getAtlasSlotUv(22);
+  const uvMatches = (a, b) => a.every((v, idx) => Math.abs(v - b[idx]) < 1e-6);
+
+  const sim = new Simulation({ mapId: 'blackout_megaplex', seed: 1337, enableAI: false });
+  const hazardProp = sim.map.props.find((p) => p.type === 'jerseyBarrierRun' || p.type === 'concreteRetainingWall');
+  const powerProp = sim.map.props.find((p) => p.type === 'substationRelayTower' || p.type === 'plasmaSubstation');
+  assert.ok(hazardProp, 'Match must contain at least one hazard-framing prop');
+  assert.ok(powerProp, 'Match must contain at least one substation/transformer prop');
+
+  // Place synthetic unexplored vs explored props to verify FoW gating strictly
+  const unexpX = 20;
+  const unexpZ = 20;
+  const expX = sim.map.spawns[0].tx * TILE_SIZE;
+  const expZ = sim.map.spawns[0].tz * TILE_SIZE;
+  sim.fog.grid.fill(0);
+  sim.fog.revealCircle(expX / TILE_SIZE, expZ / TILE_SIZE, 12);
+
+  const testProps = [
+    { type: 'jerseyBarrierRun', x: unexpX, z: unexpZ, yaw: 0, scale: 1 },
+    { type: 'substationRelayTower', x: unexpX + 4, z: unexpZ, yaw: 0, scale: 1 },
+    { type: 'jerseyBarrierRun', x: expX, z: expZ, yaw: 0, scale: 1 },
+    { type: 'substationRelayTower', x: expX + 4, z: expZ, yaw: 0, scale: 1 },
+  ];
+
+  const fogGatedQuads = collectVisibleSignageQuads({
+    staticProps: testProps,
+    sim,
+    camTargetX: expX,
+    camTargetZ: expZ,
+    maxDist: 500,
+    ignoreFog: false,
+  });
+  assert.equal(fogGatedQuads.length, 2, 'Only explored hazard and substation props may emit signage quads');
+  assert.ok(
+    fogGatedQuads.some((q) => uvMatches(q.uv, hazardUv)),
+    'Explored hazard prop must emit sq_hazard (slot 10)'
+  );
+  assert.ok(
+    fogGatedQuads.some((q) => uvMatches(q.uv, powerUv)),
+    'Explored substation prop must emit bldg_power (slot 22)'
+  );
+
+  // Verify real map match emits both slots when centered near a hazard/substation and stays <= 1024 quads
+  sim.fog.grid.fill(FOG_VISIBLE);
+  const nearHazardQuads = collectVisibleSignageQuads({
+    staticProps: sim.map.props,
+    waystations: sim.map.waystations || [],
+    buildings: sim.buildings,
+    sim,
+    camTargetX: hazardProp.x,
+    camTargetZ: hazardProp.z,
+    ignoreFog: false,
+  });
+  assert.ok(nearHazardQuads.length <= 1024, `Sign quad count must stay <= 1024 (got ${nearHazardQuads.length})`);
+  assert.ok(
+    nearHazardQuads.some((q) => uvMatches(q.uv, hazardUv)),
+    'Match must emit sq_hazard (slot 10) quads'
+  );
+
+  const nearPowerQuads = collectVisibleSignageQuads({
+    staticProps: sim.map.props,
+    waystations: sim.map.waystations || [],
+    buildings: sim.buildings,
+    sim,
+    camTargetX: powerProp.x,
+    camTargetZ: powerProp.z,
+    ignoreFog: false,
+  });
+  assert.ok(nearPowerQuads.length <= 1024, `Sign quad count must stay <= 1024 (got ${nearPowerQuads.length})`);
+  assert.ok(
+    nearPowerQuads.some((q) => uvMatches(q.uv, powerUv)),
+    'Match must emit bldg_power (slot 22) quads'
+  );
+});
