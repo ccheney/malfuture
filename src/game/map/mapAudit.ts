@@ -317,14 +317,18 @@ export interface MapAuditReport {
   /** Objective sites (with a `rule`) that framed no props at all. Held at the preset baseline. */
   objectiveSitesWithoutProps: number;
   /**
-   * Power links with no scene place at either end: the network's own links, a split half counting as
-   * one. Held at or above the preset baseline, so scenes cannot take a network link.
+   * Power links with no scene place at either end: the network's own links. A network link a tap
+   * split counts once per half. Held at or above the preset baseline, so scenes cannot take one.
    */
   nonTapPowerLinks: number;
   /** Pipeline links with no scene place at either end. Held at or above the preset baseline. */
   nonTapPipelineLinks: number;
-  /** `pipeBridge` props. Held at or above the preset baseline. */
-  pipeBridgeProps: number;
+  /**
+   * Network pipe bridges: `utilityPlan` pipe bridge sites without the `tap` flag. Held at or above the
+   * preset baseline; tap bridges (at the crossings scene spurs make) are not counted, so none can hide
+   * a lost network bridge.
+   */
+  networkPipeBridges: number;
   /**
    * Network utility sites (`utilityPlan`, no `tap` flag) of a blocking type on a link lane core. They
    * keep the tiles the network chose before scenes; held at or below the preset baseline.
@@ -1590,8 +1594,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     if (l.cls === 'power') nonTapPowerLinks++;
     else if (l.cls === 'pipeline') nonTapPipelineLinks++;
   }
-  let pipeBridgeProps = 0;
-  for (const p of props) if (p.type === 'pipeBridge') pipeBridgeProps++;
+  let networkPipeBridges = 0;
+  for (const st of mapData.utilityPlan?.sites || []) if (st.type === 'pipeBridge' && !st.tap) networkPipeBridges++;
   let networkUtilitySitesOnLane = 0;
   for (const st of mapData.utilityPlan?.sites || []) {
     if (st.tap || !isBlockingAuditPropType(st.type)) continue;
@@ -1946,7 +1950,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     objectiveSitesWithoutProps,
     nonTapPowerLinks,
     nonTapPipelineLinks,
-    pipeBridgeProps,
+    networkPipeBridges,
     networkUtilitySitesOnLane,
     scenesByState,
     sceneSitePropIdsMissing,

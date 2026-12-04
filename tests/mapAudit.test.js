@@ -274,7 +274,7 @@ function baselineRow(report) {
     edgePortalsCount: report.edgePortalsCount,
     nonTapPowerLinks: report.nonTapPowerLinks,
     nonTapPipelineLinks: report.nonTapPipelineLinks,
-    pipeBridgeProps: report.pipeBridgeProps,
+    networkPipeBridges: report.networkPipeBridges,
     networkUtilitySitesOnLane: report.networkUtilitySitesOnLane,
     objectiveSitesWithoutProps: report.objectiveSitesWithoutProps,
   };
@@ -282,7 +282,7 @@ function baselineRow(report) {
 
 // Preset rows held against the baseline (#22 review): scenes may not take a network power or
 // pipeline link or a pipe bridge, nor add network sites on a lane core or empty objective sites.
-const PRESET_FLOOR_ROWS = ['nonTapPowerLinks', 'nonTapPipelineLinks', 'pipeBridgeProps'];
+const PRESET_FLOOR_ROWS = ['nonTapPowerLinks', 'nonTapPipelineLinks', 'networkPipeBridges'];
 const PRESET_CEILING_ROWS = ['networkUtilitySitesOnLane', 'objectiveSitesWithoutProps'];
 
 function buildBaseline() {
