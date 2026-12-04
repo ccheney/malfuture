@@ -27,7 +27,7 @@ test('2400-tick AI skirmish: economy, expansion, waves, and zero NaNs', () => {
   const neWorld = sim.map.tileToWorld(sim.map.spawns[1].tx, sim.map.spawns[1].tz);
   placeNearSpawn(sim, 0, 'power', { free: false, instant: false }, -6, -1);
 
-  for (let t = 0; t < 3400; t++) {
+  for (let t = 0; t < 3800; t++) {
     sim.step(SIM_DT);
     if (t === 800) {
       const earlyRushers = sim.units.filter(

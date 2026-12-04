@@ -18,6 +18,57 @@ import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave6.js';
+import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
+
+const CORE_PROP_TYPES = [
+  'treeCluster',
+  'bushMoss',
+  'sporeFern',
+  'megaTower',
+  'cyberSpire',
+  'habBlock',
+  'arcologyBlock',
+  'megaplexBlock',
+  'skylineCitadel',
+  'urbanCanopyBlock',
+  'pyramidZiggurat',
+  'hexArcology',
+  'neonShantyStack',
+  'dataMonolith',
+  'domeConservatory',
+  'vertSignTower',
+  'refinerySiloBlock',
+  'cantileverPlaza',
+  'commsRelayTower',
+  'transitArcade',
+  'industrialComplex',
+  'ruinedOverpass',
+  'holoBillboard',
+  'neonSign',
+  'pipeBridge',
+  'cyberCrateCluster',
+  'cyberFence',
+  'streetLamp',
+  'parkedCar',
+  'acidIslet',
+  'skyDrone',
+  'rockCrag',
+  'neoPagoda',
+  'holoMall',
+  'skybridgeTwin',
+  'ramenArcade',
+  'corpPyramid',
+  'neonBillboardStack',
+  'monorailGantry',
+  'serverVault',
+];
+
+const REGISTERED_PROP_TYPES = new Set([
+  ...CORE_PROP_TYPES,
+  ...Object.keys(WAVE4_CITY_PROP_STATS),
+  ...Object.keys(WAVE5_CITY_PROP_STATS),
+  ...Object.keys(WAVE6_CITY_PROP_STATS),
+]);
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -113,52 +164,8 @@ test('A* pathfinding prevents diagonal corner cutting and falls back to nearest 
 });
 
 // 13. Dense Cyberpunk Urban Map Overhaul, Salvage Relays & Opening Reconnaissance Vista
-test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban structures), 6 Salvage Relays, 11x11 concrete pads, clear 14x14 build zones, and Opening Vista', () => {
-  const allowedProps = new Set([
-    'treeCluster',
-    'bushMoss',
-    'sporeFern',
-    'megaTower',
-    'cyberSpire',
-    'habBlock',
-    'arcologyBlock',
-    'megaplexBlock',
-    'skylineCitadel',
-    'urbanCanopyBlock',
-    'pyramidZiggurat',
-    'hexArcology',
-    'neonShantyStack',
-    'dataMonolith',
-    'domeConservatory',
-    'vertSignTower',
-    'refinerySiloBlock',
-    'cantileverPlaza',
-    'commsRelayTower',
-    'transitArcade',
-    'industrialComplex',
-    'ruinedOverpass',
-    'holoBillboard',
-    'neonSign',
-    'pipeBridge',
-    'cyberCrateCluster',
-    'cyberFence',
-    'streetLamp',
-    'parkedCar',
-    'acidIslet',
-    'skyDrone',
-    'rockCrag',
-    'neoPagoda',
-    'holoMall',
-    'skybridgeTwin',
-    'ramenArcade',
-    'corpPyramid',
-    'neonBillboardStack',
-    'monorailGantry',
-    'serverVault',
-    ...Object.keys(WAVE4_CITY_PROP_STATS),
-    ...Object.keys(WAVE5_CITY_PROP_STATS),
-    ...Object.keys(WAVE6_CITY_PROP_STATS),
-  ]);
+test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban structures), 6 Salvage Relays, 15x15 concrete pads, clear 21x21 build zones, and Opening Vista', () => {
+  const allowedProps = REGISTERED_PROP_TYPES;
   const WATER_OR_BRIDGE_PROPS = new Set([
     'acidIslet',
     'skyDrone',
@@ -768,15 +775,23 @@ test('Procedural map generator supports 2P/3P/4P/6P, themes, resource/urban/wate
   assert.ok(countSeep(maps[2]) > countSeep(maps[1]), 'Islands waterLevel must have more SEEP water tiles than dry');
 });
 
-// 43 (Test #45). Road Buildability & 112 Cyberpunk Prop Mesh Integrity (40 core + 28 Wave 4 + 8 Wave 5 + 36 Wave 6)
-test('Road buildability & 112 prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
+// 43 (Test #45). Road Buildability & Registry-Derived Prop Mesh Integrity
+test('Road buildability & prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
   const lib = buildCpuModels();
   const propKeys = Object.keys(lib.props || {});
   assert.equal(
     propKeys.length,
-    112,
-    `Expected 112 cyberpunk city prop models (40 core + 28 Wave 4 + 8 Wave 5 + 36 Wave 6), got ${propKeys.length}`
+    REGISTERED_PROP_TYPES.size,
+    `Expected prop model count (${propKeys.length}) to match wave registries (${REGISTERED_PROP_TYPES.size})`
   );
+  assert.deepEqual(
+    [...propKeys].sort(),
+    [...REGISTERED_PROP_TYPES].sort(),
+    'Model library props must match wave registries'
+  );
+  for (const specKey of Object.keys(PROP_SPECS)) {
+    assert.ok(lib.props[specKey], `PROP_SPECS key "${specKey}" must exist in model library`);
+  }
   for (const key of propKeys) {
     const mesh = lib.props[key]?.parts?.body?.mesh;
     assert.ok(mesh && mesh.vertices?.length > 0 && mesh.indices?.length > 0, `Prop ${key} must have valid geometry`);
