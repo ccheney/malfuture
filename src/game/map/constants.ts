@@ -860,6 +860,44 @@ export function hasAdjacentBiome(biomes: Uint8Array, tx: number, tz: number, tar
   return false;
 }
 
+/**
+ * `hasAdjacentBiome` answered in O(1) from one summed-area table per queried biome, built on first
+ * use. Same results as `hasAdjacentBiome` while the tiles of the queried biomes do not change, so a
+ * caller that later repaints tiles must only query biomes the repaint neither writes nor overwrites.
+ */
+export function createBiomeAdjacency(
+  biomes: Uint8Array
+): (tx: number, tz: number, targetBiome: number, radius?: number) => boolean {
+  const W = MAP_SIZE + 1;
+  const tables = new Map<number, Int32Array>();
+  const tableFor = (biome: number): Int32Array => {
+    let t = tables.get(biome);
+    if (!t) {
+      t = new Int32Array(W * W);
+      for (let z = 0; z < MAP_SIZE; z++) {
+        let row = 0;
+        for (let x = 0; x < MAP_SIZE; x++) {
+          if (biomes[z * MAP_SIZE + x] === biome) row++;
+          t[(z + 1) * W + x + 1] = t[z * W + x + 1] + row;
+        }
+      }
+      tables.set(biome, t);
+    }
+    return t;
+  };
+  return (tx, tz, targetBiome, radius = 1) => {
+    const t = tableFor(targetBiome);
+    const x0 = Math.max(0, tx - radius);
+    const x1 = Math.min(MAP_SIZE - 1, tx + radius);
+    const z0 = Math.max(0, tz - radius);
+    const z1 = Math.min(MAP_SIZE - 1, tz + radius);
+    if (x0 > x1 || z0 > z1) return false;
+    let n = t[(z1 + 1) * W + x1 + 1] - t[z0 * W + x1 + 1] - t[(z1 + 1) * W + x0] + t[z0 * W + x0];
+    if (tx >= 0 && tx < MAP_SIZE && tz >= 0 && tz < MAP_SIZE && biomes[tz * MAP_SIZE + tx] === targetBiome) n--;
+    return n > 0;
+  };
+}
+
 export function minDistToSpawns(tx: number, tz: number, spawns: readonly TilePoint[]): number {
   let m = Infinity;
   for (let i = 0; i < spawns.length; i++) {
@@ -878,9 +916,11 @@ export function getSpawnZoneBounds(spawn: TilePoint): { minX: number; maxX: numb
 }
 
 export function isInsideSpawnBuildZone(tx: number, tz: number, spawns: readonly TilePoint[]): boolean {
+  // Same bounds as getSpawnZoneBounds, without allocating a bounds object per call (hot path).
   for (let i = 0; i < spawns.length; i++) {
-    const b = getSpawnZoneBounds(spawns[i]);
-    if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
+    const s = spawns[i];
+    if (tx < clamp(s.tx - 10, 2, MAP_SIZE - 3) || tx > clamp(s.tx + 10, 2, MAP_SIZE - 3)) continue;
+    if (tz >= clamp(s.tz - 10, 2, MAP_SIZE - 3) && tz <= clamp(s.tz + 10, 2, MAP_SIZE - 3)) return true;
   }
   return false;
 }

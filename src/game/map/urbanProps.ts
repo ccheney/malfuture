@@ -16,7 +16,7 @@ import {
   INDUSTRIAL_ACCENTS,
   BIO_CIVIC_PROPS,
   BIO_CIVIC_ACCENTS,
-  hasAdjacentBiome,
+  createBiomeAdjacency,
   minDistToSpawns,
   isInsideSpawnBuildZone,
   createStageRng,
@@ -70,6 +70,9 @@ export function populateRichProps(
   const scaleCount = (n: number): number => Math.max(2, Math.round(n * densityMult));
   const maxPropCap = densityMult < 0.65 ? 2500 : densityMult > 0.95 ? 4600 : 4300;
   const occupied = new Set<number>();
+  // The prop stage repaints only DIRT tiles to CONCRETE (outpost and service pads), after the last
+  // CONCRETE query, so the cached adjacency stays exact for every query below.
+  const hasBiomeNear = createBiomeAdjacency(biomes);
   const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
   const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
   let placementAttempts = 0;
@@ -201,7 +204,7 @@ export function populateRichProps(
     const b = biomes[idx];
     if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
       return false;
-    if (!allowImpassable && hasAdjacentBiome(biomes, tx, tz, BIOME.RAMP, 2)) return false;
+    if (!allowImpassable && hasBiomeNear(tx, tz, BIOME.RAMP, 2)) return false;
     if (!allowSeep && b === BIOME.SEEP) return false;
     if (!allowImpassable && walkGrid[idx] !== 1) return false;
     return true;
@@ -356,7 +359,7 @@ export function populateRichProps(
       }
 
       const dIdx = districtTileIndex[idx];
-      const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+      const adjAsphalt = hasBiomeNear(tx, tz, BIOME.ASPHALT, 1);
 
       if (dIdx >= 0) {
         const d = districts[dIdx];
@@ -380,12 +383,11 @@ export function populateRichProps(
       const dSpawn = minDistToSpawns(tx, tz, spawns);
       const isOuterEdge = tx <= 10 || tx >= MAP_SIZE - 11 || tz <= 10 || tz >= MAP_SIZE - 11;
       const isCorner = (tx <= 22 && tz <= 22) || (tx >= MAP_SIZE - 23 && tz >= MAP_SIZE - 23);
-      const nearCliff = hasAdjacentBiome(biomes, tx, tz, BIOME.CLIFF, 2);
-      const nearSeep =
-        hasAdjacentBiome(biomes, tx, tz, BIOME.SEEP, 2) || hasAdjacentBiome(biomes, tx, tz, BIOME.WATER, 2);
-      const nearMarsh = hasAdjacentBiome(biomes, tx, tz, BIOME.MARSH, 2);
-      const nearAsphalt = adjAsphalt || hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 2);
-      const nearConcrete = hasAdjacentBiome(biomes, tx, tz, BIOME.CONCRETE, 4);
+      const nearCliff = hasBiomeNear(tx, tz, BIOME.CLIFF, 2);
+      const nearSeep = hasBiomeNear(tx, tz, BIOME.SEEP, 2) || hasBiomeNear(tx, tz, BIOME.WATER, 2);
+      const nearMarsh = hasBiomeNear(tx, tz, BIOME.MARSH, 2);
+      const nearAsphalt = adjAsphalt || hasBiomeNear(tx, tz, BIOME.ASPHALT, 2);
+      const nearConcrete = hasBiomeNear(tx, tz, BIOME.CONCRETE, 4);
 
       if (b === BIOME.CLIFF) {
         cliffSlopeTiles.push([tx, tz]);
@@ -591,7 +593,7 @@ export function populateRichProps(
     tz: number
   ): { kind: string; minS: number; maxS: number; yaw: number | null } => {
     const distRatio = Math.hypot(tx - district.cx, tz - district.cz) / Math.max(1, district.radius);
-    const adjAsphalt = hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1);
+    const adjAsphalt = hasBiomeNear(tx, tz, BIOME.ASPHALT, 1);
     const roll = rng.next();
 
     const clampFootprint = (spec: {
@@ -922,10 +924,10 @@ export function populateRichProps(
         }
         if (biomes[idx] !== BIOME.DIRT || walkGrid[idx] !== 1) return null;
         if (
-          hasAdjacentBiome(biomes, tx, tz, BIOME.RAMP, 3) ||
-          hasAdjacentBiome(biomes, tx, tz, BIOME.CLIFF, 2) ||
-          hasAdjacentBiome(biomes, tx, tz, BIOME.FORD, 1) ||
-          hasAdjacentBiome(biomes, tx, tz, BIOME.ASPHALT, 1)
+          hasBiomeNear(tx, tz, BIOME.RAMP, 3) ||
+          hasBiomeNear(tx, tz, BIOME.CLIFF, 2) ||
+          hasBiomeNear(tx, tz, BIOME.FORD, 1) ||
+          hasBiomeNear(tx, tz, BIOME.ASPHALT, 1)
         ) {
           return null;
         }
