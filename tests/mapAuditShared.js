@@ -5,8 +5,8 @@
  * 200-seed sweep is split across shard files rather than tests in one file.
  *
  * Each phase has one row-assert function taking a label and a report (`assertPhase1Rows`,
- * `assertPhase2aRows`); a later phase adds its own function here and calls it from
- * `runSweepShard` and from the preset test in tests/mapAudit.test.js.
+ * `assertPhase2aRows`, `assertPhase2bRows`); a later phase adds its own function here and calls it
+ * from `runSweepShard` and from the preset test in tests/mapAudit.test.js.
  */
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
@@ -334,6 +334,69 @@ export function summarizePhase2a(label, reports) {
   };
 }
 
+// Phase 2b (#56-#64): scene rule anchors, the contested set and crossings.
+export const CONTESTED_MAX_DIFF_ROW = 0.15;
+export const CONTESTED_FLOOR_MIN_ROW = 8;
+export const CONTESTED_FLOOR_START_ROW = 12;
+
+/**
+ * Phase 2b rows on one map. `cutCrossings` asserts that no single bridge, viaduct, choke or tunnel
+ * cuts two spawns apart on the walk grid; the presets hold it, the sweep only reports it (island maps
+ * can have one bridge as the only way across).
+ */
+export function assertPhase2bRows(key, report, { cutCrossings = true } = {}) {
+  const f = report.anchorFairness;
+  assert.equal(f.substationCount, report.spawnCount, `${key}: expected one substation per player (#56)`);
+  assert.equal(f.watchPostCount, report.spawnCount, `${key}: expected one watch post per player (#56)`);
+  assert.equal(f.fortifiedRuinCount, 2, `${key}: expected two fortified ruins (#57), got ${f.fortifiedRuinCount}`);
+  assert.ok(
+    f.newRuleAnchorsCount <= f.newRuleAnchorsCap,
+    `${key}: expected at most ${f.newRuleAnchorsCap} new rule anchors, got ${f.newRuleAnchorsCount}`
+  );
+  assert.ok(
+    f.maxContestedSetDiffRatio <= CONTESTED_MAX_DIFF_ROW,
+    `${key}: expected every relay, ruin and unique landmark within ${CONTESTED_MAX_DIFF_ROW} walk difference (#64), got ${f.maxContestedSetDiffRatio}`
+  );
+  assert.ok(
+    f.contestedAnchorFloor >= CONTESTED_FLOOR_MIN_ROW && f.contestedAnchorFloor <= CONTESTED_FLOOR_START_ROW,
+    `${key}: expected a contested spacing floor of 8-12 tiles (#64), got ${f.contestedAnchorFloor}`
+  );
+  assert.ok(
+    f.contestedSetMinPairGap >= f.contestedAnchorFloor,
+    `${key}: expected the closest contested pair at least ${f.contestedAnchorFloor} tiles apart (#64), got ${f.contestedSetMinPairGap}`
+  );
+  assert.equal(
+    report.crossingsNamedByNoLink,
+    0,
+    `${key}: expected every bridge, viaduct and tunnel named by a link crossing (#59), got ${report.crossingsNamedByNoLink}`
+  );
+  if (cutCrossings) {
+    assert.equal(
+      report.cutCrossingsDisconnectingSpawnsCount,
+      0,
+      `${key}: expected no crossing that cuts two spawns apart (#64), got ${report.cutCrossingsDisconnectingSpawns.join(', ')}`
+    );
+  }
+}
+
+export function summarizePhase2b(label, reports) {
+  const range = (fn) => `${Math.min(...reports.map(fn))}..${Math.max(...reports.map(fn))}`;
+  const floors = {};
+  for (const r of reports)
+    floors[r.anchorFairness.contestedAnchorFloor] = (floors[r.anchorFairness.contestedAnchorFloor] || 0) + 1;
+  return {
+    label,
+    contestedFloors: floors,
+    contestedSetMinPairGap: range((r) => r.anchorFairness.contestedSetMinPairGap),
+    maxContestedSetDiffRatio: Math.max(...reports.map((r) => r.anchorFairness.maxContestedSetDiffRatio)),
+    newRuleAnchors: range((r) => r.anchorFairness.newRuleAnchorsCount),
+    unreachableAnchors: reports.reduce((n, r) => n + r.anchorFairness.unreachableAnchorsCount, 0),
+    cutCrossingsDisconnectingSpawns: reports.flatMap((r) =>
+      r.cutCrossingsDisconnectingSpawns.map((id) => `${r.mapId}:${id}`)
+    ),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 200-seed sweep shards. Shard i checks PROCEDURAL_SWEEP_200[SWEEP_SHARDS[i].start .. end - 1].
 // The #55 shortfall allowance is restated per shard: each shard allows at most `shortMapsMax` maps
@@ -358,7 +421,7 @@ function collectShard(shard) {
   }));
 }
 
-/** Register the Phase 1 and Phase 2a sweep tests for shard `index` of SWEEP_SHARDS. */
+/** Register the Phase 1, Phase 2a and Phase 2b sweep tests for shard `index` of SWEEP_SHARDS. */
 export function runSweepShard(index) {
   const shard = SWEEP_SHARDS[index];
   const label = `procedural-200[${shard.start}-${shard.end - 1}]`;
@@ -412,5 +475,15 @@ export function runSweepShard(index) {
         )
       )
     );
+  });
+
+  test(`Phase 2b Map Audit: 200-seed procedural sweep ${label} enforces the scene rule rows (#56-#64)`, () => {
+    const all = getMaps();
+    for (const { key, report } of all) assertPhase2bRows(key, report, { cutCrossings: false });
+    const summary = summarizePhase2b(
+      label,
+      all.map((s) => ({ ...s.report, mapId: s.key }))
+    );
+    console.info('[mapAudit] Phase 2b Procedural Sweep Summary:', JSON.stringify(summary));
   });
 }

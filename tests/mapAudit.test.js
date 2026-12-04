@@ -16,8 +16,10 @@ import {
   SWEEP_SPARSE_MAPS_MAX,
   assertPhase1Rows,
   assertPhase2aRows,
+  assertPhase2bRows,
   mapDataOnly,
   summarizePhase2a,
+  summarizePhase2b,
   summarizeReports,
   sweepKey,
   timedGenerate,
@@ -232,6 +234,16 @@ test('Phase 2a Map Audit: all 21 presets enforce the scene kit rows (#55)', () =
 });
 
 // ---------------------------------------------------------------------------
+// Phase 2b (#56-#64): scene rule rows on all 21 presets; the sweep shards run them on the 200
+// procedural seeds (cut crossings reported there, not enforced).
+// ---------------------------------------------------------------------------
+test('Phase 2b Map Audit: all 21 presets enforce the scene rule rows (#56-#64)', () => {
+  const { presets: reports } = collectReports();
+  for (const report of reports) assertPhase2bRows(report.mapId, report);
+  console.info('[mapAudit] Phase 2b Presets Summary:', JSON.stringify(summarizePhase2b('presets-21', reports)));
+});
+
+// ---------------------------------------------------------------------------
 // Committed per-map baseline (#30): deterministic work counters and report-only audit rows.
 //
 // Regenerate after an intended generator change with:
@@ -283,6 +295,7 @@ function baselineRow(report) {
     networkPipeBridges: report.networkPipeBridges,
     networkUtilitySitesOnLane: report.networkUtilitySitesOnLane,
     objectiveSitesWithoutProps: report.objectiveSitesWithoutProps,
+    objectCounts: report.objectCounts,
   };
 }
 
@@ -322,6 +335,9 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
           `${key}: ${counter} ${row[counter]} exceeds the baseline ${base[counter]} by more than 25% (limit ${limit})`
         );
       }
+      // #64: Phase 2b moves objects onto contested ground but places as many of each as master; the
+      // baseline holds master's counts.
+      assert.deepEqual(row.objectCounts, base.objectCounts, `${key}: object counts differ from the baseline`);
       if (group !== 'presets') continue;
       for (const r of PRESET_FLOOR_ROWS) {
         assert.ok(row[r] >= base[r], `${key}: ${r} ${row[r]} fell below the baseline ${base[r]}`);
