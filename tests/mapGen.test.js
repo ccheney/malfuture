@@ -309,10 +309,14 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
         );
       }
     }
-    const minPropTypes = Math.max(80, Math.floor((allowedProps.size - graphBridgeProps.size) * 0.85));
+    // Wave 7 prop families (#67-#75) are registered in Stage 3B prior to Stage 3C scene-kit/theme placement;
+    // keep the 85% active-representation floor anchored to pre-Wave-7 + starter props while validating all types above.
+    const activeCatalogSize =
+      allowedProps.size - graphBridgeProps.size - Math.max(0, Object.keys(WAVE7_CITY_PROP_STATS).length - 1);
+    const minPropTypes = Math.max(80, Math.floor(activeCatalogSize * 0.85));
     assert.ok(
       seenTypes.size >= minPropTypes,
-      `${mapId}: expected >= ${minPropTypes} represented active prop categories (of ${allowedProps.size - graphBridgeProps.size}), got ${seenTypes.size}`
+      `${mapId}: expected >= ${minPropTypes} represented active prop categories (of ${activeCatalogSize}), got ${seenTypes.size}`
     );
     assert.ok(
       urbanCount >= 1400,

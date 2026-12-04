@@ -38,6 +38,16 @@ import {
   EXTRACTION_PROCESS_RECOLORABLE_PROP_TYPES,
   EXTRACTION_PROCESS_SIGNAGE_MOUNTS,
 } from './wave7/extractionProcess.js';
+import {
+  buildLogisticsWasteProps,
+  LOGISTICS_WASTE_LIGHT_EMITTERS,
+  LOGISTICS_WASTE_NON_BUILDING_PROP_TYPES,
+  LOGISTICS_WASTE_NON_SHADOW_PROP_TYPES,
+  LOGISTICS_WASTE_PASSABLE_PROP_TYPES,
+  LOGISTICS_WASTE_PROP_STATS,
+  LOGISTICS_WASTE_RECOLORABLE_PROP_TYPES,
+  LOGISTICS_WASTE_SIGNAGE_MOUNTS,
+} from './wave7/logisticsWaste.js';
 
 export interface Wave7CityPropStat extends CityPropStat {
   passable?: boolean;
@@ -63,12 +73,14 @@ export const WAVE7_CRASHED_HULK_PARTS = ['crashed_hulk_bow', 'crashed_hulk_mid',
 export const WAVE7_PASSABLE_PROP_TYPES = new Set<string>([
   ...ENERGY_SIGNAL_PASSABLE_PROP_TYPES,
   ...EXTRACTION_PROCESS_PASSABLE_PROP_TYPES,
+  ...LOGISTICS_WASTE_PASSABLE_PROP_TYPES,
 ]);
 
 export const WAVE7_NON_SHADOW_PROPS = new Set<string>([
   'barrelCluster',
   ...ENERGY_SIGNAL_NON_SHADOW_PROP_TYPES,
   ...EXTRACTION_PROCESS_NON_SHADOW_PROP_TYPES,
+  ...LOGISTICS_WASTE_NON_SHADOW_PROP_TYPES,
 ]);
 export const WAVE7_NON_SHADOW_PROP_TYPES = WAVE7_NON_SHADOW_PROPS;
 
@@ -80,6 +92,7 @@ export const WAVE7_NON_BUILDING_PROP_TYPES = new Set<string>([
   'barrelCluster',
   ...ENERGY_SIGNAL_NON_BUILDING_PROP_TYPES,
   ...EXTRACTION_PROCESS_NON_BUILDING_PROP_TYPES,
+  ...LOGISTICS_WASTE_NON_BUILDING_PROP_TYPES,
 ]);
 
 export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
@@ -88,6 +101,7 @@ export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
   // 2. Extraction & Process (#68)
   ...EXTRACTION_PROCESS_PROP_STATS,
   // 3. Logistics & Waste (#69)
+  ...LOGISTICS_WASTE_PROP_STATS,
   // 4. Ruins & Megastructure (#70)
   // 5. Settlement (#71)
   // 6. Border & Security (#72)
@@ -100,18 +114,21 @@ export const WAVE7_CITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
 export const WAVE7_COLORED_PROP_TYPES: string[] = [
   ...ENERGY_SIGNAL_RECOLORABLE_PROP_TYPES,
   ...EXTRACTION_PROCESS_RECOLORABLE_PROP_TYPES,
+  ...LOGISTICS_WASTE_RECOLORABLE_PROP_TYPES,
 ];
 export const WAVE7_RECOLORABLE_PROP_TYPES = WAVE7_COLORED_PROP_TYPES;
 
 export const WAVE7_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
   ...ENERGY_SIGNAL_LIGHT_EMITTERS,
   ...EXTRACTION_PROCESS_LIGHT_EMITTERS,
+  ...LOGISTICS_WASTE_LIGHT_EMITTERS,
 };
 export const WAVE7_PROP_LIGHT_SPECS = WAVE7_LIGHT_EMITTERS;
 
 export const WAVE7_SIGNAGE_MOUNTS: Record<string, Wave7SignageMount[]> = {
   ...ENERGY_SIGNAL_SIGNAGE_MOUNTS,
   ...EXTRACTION_PROCESS_SIGNAGE_MOUNTS,
+  ...LOGISTICS_WASTE_SIGNAGE_MOUNTS,
 };
 
 /**
@@ -153,6 +170,7 @@ export function buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
   return {
     ...buildEnergySignalProps({ MeshBuilder, M, makePart, makeModel }),
     ...buildExtractionProcessProps({ MeshBuilder, M, makePart, makeModel }),
+    ...buildLogisticsWasteProps({ MeshBuilder, M, makePart, makeModel }),
     barrelCluster: wrap('barrelCluster', barrelCluster),
   };
 }

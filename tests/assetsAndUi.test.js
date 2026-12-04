@@ -3060,3 +3060,100 @@ test('Wave 7 scaffolding (#66): cityPropsWave7 exports, non-building 1.0x scale 
     'Starter Wave 7 prop must receive stable non-zero propId'
   );
 });
+
+test('Wave 7 #67-#69: Energy/Signal, Extraction/Process & Logistics/Waste 25 props build cleanly within triangle budget', async () => {
+  const { PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const lib = buildCpuModels();
+
+  const energySignalIds = [
+    'substationYard',
+    'heliostatReceiverTower',
+    'relayMast',
+    'windTurbine',
+    'batteryBank',
+    'geothermalWellhead',
+  ];
+  const extractionProcessIds = [
+    'refineryColumnCluster',
+    'sphericalTank',
+    'pumpHouse',
+    'pipelineStraight',
+    'pipelineElbow',
+    'pipelineExpansionLoop',
+    'quarryCrusher',
+    'conveyorRun',
+    'mineHeadframe',
+    'outfallWeir',
+  ];
+  const logisticsWasteIds = [
+    'gantryCrane',
+    'containerStack',
+    'magnetCrane',
+    'scrapPileSmall',
+    'scrapPileMedium',
+    'scrapPileLarge',
+    'crushedCarStack',
+    'landfillMound',
+    'droneChargingPad',
+  ];
+  const all25Ids = [...energySignalIds, ...extractionProcessIds, ...logisticsWasteIds];
+  assert.equal(all25Ids.length, 25);
+
+  const triCounts = [];
+  for (const id of all25Ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing Wave 7 prop model: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.props.${id}.vertices`);
+    assert.ok(
+      mesh.triangleCount > 0 && mesh.triangleCount <= 2308,
+      `Wave 7 prop ${id} tris out of budget (${mesh.triangleCount})`
+    );
+    triCounts.push(mesh.triangleCount);
+
+    assert.ok(WAVE7_CITY_PROP_STATS[id], `Missing WAVE7_CITY_PROP_STATS row for ${id}`);
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS row for ${id}`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be in NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id} must remain 1.0x non-building prop`);
+  }
+
+  triCounts.sort((a, b) => a - b);
+  const medianTris = triCounts[Math.floor(triCounts.length / 2)];
+  assert.ok(
+    medianTris >= 150 && medianTris <= 350,
+    `Expected median triangle count near ~232, got ${medianTris} (min=${triCounts[0]}, max=${triCounts[triCounts.length - 1]})`
+  );
+
+  // Passable & non-shadow registrations
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('droneChargingPad'), 'droneChargingPad must be passable');
+  assert.equal(PROP_SPECS.droneChargingPad.passable, true, 'PROP_SPECS.droneChargingPad.passable must be true');
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('droneChargingPad'), 'droneChargingPad must be in NON_SHADOW');
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('scrapPileSmall'), 'scrapPileSmall must be in NON_SHADOW');
+
+  // Light emitters & signage mounts
+  for (const litId of [
+    'substationYard',
+    'heliostatReceiverTower',
+    'relayMast',
+    'windTurbine',
+    'batteryBank',
+    'geothermalWellhead',
+    'refineryColumnCluster',
+    'sphericalTank',
+    'pumpHouse',
+    'quarryCrusher',
+    'outfallWeir',
+    'gantryCrane',
+    'magnetCrane',
+    'droneChargingPad',
+  ]) {
+    const spec = WAVE7_LIGHT_EMITTERS[litId];
+    assert.ok(spec && spec.rad > 0 && spec.intensity > 0, `Missing WAVE7_LIGHT_EMITTERS spec for ${litId}`);
+    assertAllFinite([spec.r, spec.g, spec.b, spec.rad, spec.y, spec.intensity], `light.${litId}`);
+  }
+
+  for (const signedId of ['substationYard', 'batteryBank', 'pumpHouse', 'gantryCrane', 'droneChargingPad']) {
+    assert.ok(PROP_SIGNAGE_MOUNTS[signedId]?.length >= 1, `Missing PROP_SIGNAGE_MOUNTS for ${signedId}`);
+  }
+});
