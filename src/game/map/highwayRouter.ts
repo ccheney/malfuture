@@ -1400,7 +1400,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
             }
           }
         }
-        crossingCandidateCache.clear();
+        // The cached crossing candidates only go stale when the apron repaints a tile.
+        if (savedApron.length > 0) crossingCandidateCache.clear();
       }
 
       const rawPortalPath = findCoarsePath(bestCand.hub.tx, bestCand.hub.tz, bestCand.tx, bestCand.tz, 'portal');

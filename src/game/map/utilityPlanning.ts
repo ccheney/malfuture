@@ -168,6 +168,46 @@ function isNearBridgeEndOrSalvage(map: GameMapLike, tx: number, tz: number, pad:
   return false;
 }
 
+/** Terrain masks shared by every planning round, built once per map; per-tile tests are memoised. */
+interface PlanMasks {
+  reserved: Uint8Array;
+  landKeepout: Uint8Array;
+  districtIndex: Int16Array;
+  /** `isInsideSpawnBuildZone`. */
+  inSpawnZone: (tx: number, tz: number) => boolean;
+  /** `minDistToSpawns`. */
+  spawnDist: (tx: number, tz: number) => number;
+  /** `isNearBridgeEndOrSalvage(..., 2.5)`. */
+  nearBridge: (tx: number, tz: number) => boolean;
+}
+
+function buildPlanMasks(map: GameMapLike, usedTiles: ReadonlySet<number>): PlanMasks {
+  const n = map.size || DEFAULT_GRID_SIZE;
+  const zone = new Int8Array(n * n).fill(-1);
+  const dist = new Float64Array(n * n).fill(-1);
+  const bridge = new Int8Array(n * n).fill(-1);
+  return {
+    reserved: buildReservedMask(map, usedTiles),
+    landKeepout: buildLandKeepout(map),
+    districtIndex: buildDistrictTileIndex(map),
+    inSpawnZone: (tx, tz) => {
+      const idx = tz * n + tx;
+      if (zone[idx] < 0) zone[idx] = isInsideSpawnBuildZone(tx, tz, map.spawns) ? 1 : 0;
+      return zone[idx] === 1;
+    },
+    spawnDist: (tx, tz) => {
+      const idx = tz * n + tx;
+      if (dist[idx] < 0) dist[idx] = minDistToSpawns(tx, tz, map.spawns);
+      return dist[idx];
+    },
+    nearBridge: (tx, tz) => {
+      const idx = tz * n + tx;
+      if (bridge[idx] < 0) bridge[idx] = isNearBridgeEndOrSalvage(map, tx, tz, 2.5) ? 1 : 0;
+      return bridge[idx] === 1;
+    },
+  };
+}
+
 interface Sample {
   s: number;
   yaw: number;
@@ -280,15 +320,11 @@ interface PlanAttempt {
   failing: Set<number>;
 }
 
-function attemptPlan(
-  map: GameMapLike,
-  reserved: Uint8Array,
-  landKeepout: Uint8Array,
-  districtIndex: Int16Array
-): PlanAttempt {
+function attemptPlan(map: GameMapLike, masks: PlanMasks): PlanAttempt {
+  const { reserved, landKeepout, districtIndex, inSpawnZone, spawnDist, nearBridge } = masks;
   const n = map.size || DEFAULT_GRID_SIZE;
   const graph = map.worldGraph;
-  const { biomes, walkGrid, spawns } = map;
+  const { biomes, walkGrid } = map;
   const sites: UtilityPlanSite[] = [];
   const siteTile = new Uint8Array(n * n);
   const powerRuns: number[][] = [];
@@ -301,8 +337,8 @@ function attemptPlan(
     const b = biomes[idx];
     if (b !== BIOME.DIRT && b !== BIOME.MARSH) return false;
     if (walkGrid[idx] !== 1) return false;
-    if (isInsideSpawnBuildZone(tx, tz, spawns)) return false;
-    return minDistToSpawns(tx, tz, spawns) >= minSpawn;
+    if (inSpawnZone(tx, tz)) return false;
+    return spawnDist(tx, tz) >= minSpawn;
   };
   const breathingRoom = (tx: number, tz: number): boolean => {
     let open = 0;
@@ -327,7 +363,7 @@ function attemptPlan(
     const idx = tz * n + tx;
     if (!allowDistrict && districtIndex[idx] >= 0) return false;
     if (landKeepout[idx]) return false;
-    if (!allowNearBridge && isNearBridgeEndOrSalvage(map, tx, tz, 2.5)) return false;
+    if (!allowNearBridge && nearBridge(tx, tz)) return false;
     return breathingRoom(tx, tz);
   };
   const nearestOfType = (type: UtilityPlanSite['type'] | 'pipe', tx: number, tz: number, maxDist: number): number => {
@@ -555,21 +591,17 @@ export const PIPELINE_REROUTE_MAX_EXPANSIONS = 40000;
  * Step cost multipliers for a pipeline reroute: dressable land is cheapest, a road or water tile is
  * expensive enough that the route crosses one only where it must, and squarely.
  */
-function buildRerouteCost(
-  map: GameMapLike,
-  reserved: Uint8Array,
-  landKeepout: Uint8Array,
-  districtIndex: Int16Array
-): Uint8Array {
+function buildRerouteCost(map: GameMapLike, masks: PlanMasks): Uint8Array {
+  const { reserved, landKeepout, districtIndex, inSpawnZone, spawnDist, nearBridge } = masks;
   const n = map.size || DEFAULT_GRID_SIZE;
-  const { biomes, walkGrid, spawns } = map;
+  const { biomes, walkGrid } = map;
   const cost = new Uint8Array(n * n);
   for (let tz = 0; tz < n; tz++) {
     for (let tx = 0; tx < n; tx++) {
       const idx = tz * n + tx;
       if (tx < 3 || tz < 3 || tx >= n - 3 || tz >= n - 3) continue; // 0 = impassable
       const b = biomes[idx];
-      if (isInsideSpawnBuildZone(tx, tz, spawns)) {
+      if (inSpawnZone(tx, tz)) {
         cost[idx] = 80;
       } else if (b === BIOME.WATER || b === BIOME.SEEP) {
         cost[idx] = 40;
@@ -581,8 +613,8 @@ function buildRerouteCost(
         reserved[idx] ||
         landKeepout[idx] ||
         districtIndex[idx] >= 0 ||
-        minDistToSpawns(tx, tz, spawns) < 17 ||
-        isNearBridgeEndOrSalvage(map, tx, tz, 2.5)
+        spawnDist(tx, tz) < 17 ||
+        nearBridge(tx, tz)
       ) {
         cost[idx] = 3;
       } else {
@@ -703,22 +735,20 @@ export function planUtilityDressing(map: GameMapLike, usedTiles: ReadonlySet<num
   }
   if (drop.size > 0) dropLinks(map, drop);
 
-  const reserved = buildReservedMask(map, usedTiles);
-  const landKeepout = buildLandKeepout(map);
-  const districtIndex = buildDistrictTileIndex(map);
+  const masks = buildPlanMasks(map, usedTiles);
   let stepCost: Uint8Array | null = null;
   const rerouted = new Set<Link>();
   // Each round reroutes or drops at least one link, and a link is rerouted at most once, so the loop
   // ends within twice the number of links.
   const maxRounds = graph.links.length * 2 + 1;
-  let attempt = attemptPlan(map, reserved, landKeepout, districtIndex);
+  let attempt = attemptPlan(map, masks);
   for (let round = 0; round < maxRounds && attempt.failing.size > 0; round++) {
     const dropNow = new Set<number>();
     for (const id of attempt.failing) {
       const link = graph.links[id];
       if (link.cls === 'pipeline' && !rerouted.has(link)) {
         rerouted.add(link);
-        stepCost ??= buildRerouteCost(map, reserved, landKeepout, districtIndex);
+        stepCost ??= buildRerouteCost(map, masks);
         const before = link.path;
         if (reroutePipeline(map, link, stepCost, counter)) {
           const key = linkPathKey(link.path);
@@ -729,7 +759,7 @@ export function planUtilityDressing(map: GameMapLike, usedTiles: ReadonlySet<num
       dropNow.add(id);
     }
     if (dropNow.size > 0) dropLinks(map, dropNow);
-    attempt = attemptPlan(map, reserved, landKeepout, districtIndex);
+    attempt = attemptPlan(map, masks);
   }
   map.utilityPlan = attempt.plan;
   return counter;

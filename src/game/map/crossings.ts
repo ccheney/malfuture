@@ -136,6 +136,12 @@ export function isObstacleBiome(biome: number): boolean {
   return biome === BIOME.WATER || biome === BIOME.SEEP || biome === BIOME.CLIFF;
 }
 
+/** `isObstacleBiome` as a lookup table, for the router's inner loop. */
+const OBSTACLE_BIOME = new Uint8Array(256);
+OBSTACLE_BIOME[BIOME.WATER] = 1;
+OBSTACLE_BIOME[BIOME.SEEP] = 1;
+OBSTACLE_BIOME[BIOME.CLIFF] = 1;
+
 /**
  * Check whether the fine-tile line between two tile coordinates touches any WATER, SEEP, or CLIFF tile.
  */
@@ -147,13 +153,17 @@ export function segmentTouchesObstacle(
   biomes: Uint8Array,
   gridSize: number
 ): boolean {
-  const dist = Math.hypot(bx - ax, bz - az);
-  const steps = Math.max(2, Math.ceil(dist * 1.5));
+  const dx = bx - ax;
+  const dz = bz - az;
+  const steps = Math.max(2, Math.ceil(Math.hypot(dx, dz) * 1.5));
+  const hi = gridSize - 1;
   for (let s = 0; s <= steps; s++) {
     const t = s / steps;
-    const tx = clampVal(Math.round(ax + (bx - ax) * t), 0, gridSize - 1);
-    const tz = clampVal(Math.round(az + (bz - az) * t), 0, gridSize - 1);
-    if (isObstacleBiome(biomes[tz * gridSize + tx])) return true;
+    let tx = Math.round(ax + dx * t);
+    let tz = Math.round(az + dz * t);
+    tx = tx < 0 ? 0 : tx > hi ? hi : tx;
+    tz = tz < 0 ? 0 : tz > hi ? hi : tz;
+    if (OBSTACLE_BIOME[biomes[tz * gridSize + tx]]) return true;
   }
   return false;
 }

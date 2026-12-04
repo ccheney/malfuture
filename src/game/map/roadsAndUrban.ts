@@ -310,17 +310,18 @@ export function cleanAsphaltArtifacts(
       const b = biomes[idx];
       if (b === BIOME.ASPHALT) continue;
       if (b !== BIOME.DIRT && b !== BIOME.CONCRETE && b !== BIOME.MARSH) continue;
-      const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
-      const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
-      const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
-      const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
-      if ((wetN && wetS) || (wetE && wetW)) continue;
       let card = 0;
       if (biomes[idx - 1] === BIOME.ASPHALT) card++;
       if (biomes[idx + 1] === BIOME.ASPHALT) card++;
       if (biomes[idx - gridSize] === BIOME.ASPHALT) card++;
       if (biomes[idx + gridSize] === BIOME.ASPHALT) card++;
-      if (card >= 3) fillIdx.push(idx);
+      if (card < 3) continue;
+      const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
+      const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
+      const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
+      const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
+      if ((wetN && wetS) || (wetE && wetW)) continue;
+      fillIdx.push(idx);
     }
   }
   for (let i = 0; i < fillIdx.length; i++) biomes[fillIdx[i]] = BIOME.ASPHALT;
