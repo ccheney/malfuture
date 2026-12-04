@@ -1595,6 +1595,7 @@ async function main(): Promise<void> {
       mapId,
       factionId: resolvedPlayerFaction,
       mapSeed: map?.seed ?? mapSeed,
+      themeMusic: map?.mapTheme?.music,
       immediate: Boolean(opts.immediateAudio),
     });
   };
@@ -1751,6 +1752,7 @@ async function main(): Promise<void> {
       mapId,
       factionId: resolvedPlayerFaction,
       mapSeed: map?.seed ?? mapSeed,
+      themeMusic: map?.mapTheme?.music,
     });
     return true;
   };
@@ -4384,6 +4386,9 @@ async function main(): Promise<void> {
       map: activeSimForAmbience?.map ?? null,
       camera,
     });
+    if (activeSimForAmbience) {
+      music.checkLandmarkDiscovery(activeSimForAmbience, getLocalTeam());
+    }
     music.update(rawDt);
     holoComms.renderFrame(rawDt);
 

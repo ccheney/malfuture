@@ -16,7 +16,7 @@ import {
   getDefDesc,
 } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
-import { SOUNDTRACK_CATALOG, MusicEngine } from '../src/engine/music.js';
+import { SOUNDTRACK_CATALOG, MusicEngine, THEME_MUSIC_PACKS, DISCOVERY_STINGERS } from '../src/engine/music.js';
 import { VOICE_CUES } from '../src/engine/audio.js';
 import { buildCpuModels, getBuildingModel, getUnitModel } from '../src/assets/models.js';
 import { VALID_FACTIONS } from '../src/net/netSync.js';
@@ -59,10 +59,10 @@ import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
 import { assertAllFinite } from './helpers.js';
 
-// 30 (Test #32). 67-Track OST Catalog & Audio Asset Integrity
-test('67-track OST catalog (44 ambient incl. 23+ beatless + 20 battle + 3 cataclysm), all 5 factions & 21 maps mapped, and all 67 MP3 files exist on disk', () => {
+// 30 (Test #32). 75-Track OST Catalog (67 base + 8 Phase 4 Suno Theme Packs), 8 Discovery Stingers & Audio Asset Integrity
+test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 cataclysm), all 5 factions & 21 maps + theme packs mapped, and all 75 MP3s + 8 discovery stingers exist on disk', async () => {
   const tracks = Object.values(SOUNDTRACK_CATALOG.tracks);
-  assert.equal(tracks.length, 67, `Expected 67 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
+  assert.equal(tracks.length, 75, `Expected 75 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
 
   let ambient = 0;
   let battle = 0;
@@ -84,10 +84,74 @@ test('67-track OST catalog (44 ambient incl. 23+ beatless + 20 battle + 3 catacl
     assert.ok(stat.size > 1_000_000, `MP3 file ${rel} must be > 1 MB (got ${stat.size} bytes)`);
   }
 
-  assert.equal(ambient, 44, `Expected 44 ambient tracks, got ${ambient}`);
-  assert.equal(battle, 20, `Expected 20 battle tracks, got ${battle}`);
+  assert.equal(ambient, 49, `Expected 49 ambient tracks, got ${ambient}`);
+  assert.equal(battle, 23, `Expected 23 battle tracks, got ${battle}`);
   assert.equal(cataclysm, 3, `Expected 3 cataclysm tracks, got ${cataclysm}`);
-  assert.ok(beatless >= 23, `Expected >= 23 pure beatless ambient tracks, got ${beatless}`);
+  assert.ok(beatless >= 24, `Expected >= 24 pure beatless ambient tracks, got ${beatless}`);
+
+  // Phase 4 (#92): Theme-pack coverage + 8 two-second discovery stingers
+  const { PRESET_MAP_THEMES, PROCEDURAL_MAP_THEMES } = await import('../src/game/map/mapThemes.js');
+  for (const theme of [...Object.values(PRESET_MAP_THEMES), ...Object.values(PROCEDURAL_MAP_THEMES)]) {
+    const slot = THEME_MUSIC_PACKS[theme.music];
+    assert.ok(slot, `Missing THEME_MUSIC_PACKS entry for theme music '${theme.music}' (${theme.id})`);
+    assert.equal(SOUNDTRACK_CATALOG.tracks[slot.ambient]?.mood, 'ambient');
+    assert.equal(SOUNDTRACK_CATALOG.tracks[slot.beatless]?.beatless, true);
+    assert.equal(SOUNDTRACK_CATALOG.tracks[slot.battle]?.mood, 'battle');
+  }
+  assert.equal(DISCOVERY_STINGERS.length, 8, `Expected 8 Tier-1 discovery stingers, got ${DISCOVERY_STINGERS.length}`);
+  for (const stinger of DISCOVERY_STINGERS) {
+    const abs = path.join(rootDir, stinger.url.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs), `Discovery stinger MP3 must exist on disk: ${stinger.url}`);
+    const stat = fs.statSync(abs);
+    assert.ok(stat.size > 50_000, `Discovery stinger ${stinger.url} must be > 50 KB (got ${stat.size} bytes)`);
+  }
+  const prevAudio = globalThis.Audio;
+  globalThis.Audio = class MockStingerAudio {
+    constructor() {
+      this.src = '';
+      this.volume = 0;
+      this.currentTime = 0;
+      this.paused = true;
+      this.dataset = {};
+    }
+    addEventListener() {}
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  };
+  try {
+    const testMusic = new MusicEngine();
+    testMusic.setContext({
+      mode: 'ambient',
+      mapId: 'blackout_megaplex',
+      themeMusic: 'blackout_protocol',
+      mapSeed: 7541,
+    });
+    assert.equal(
+      testMusic.getState().trackId,
+      'theme-blackout-neon-protocol',
+      'Theme-pack track should be prioritized first'
+    );
+    const mockSim = {
+      tick: 40,
+      map: { size: 64, sceneSites: [{ id: 's1', kitId: 'waterfront_cargo_harbor', tx: 10, tz: 10 }] },
+      fog: { grids: [new Uint8Array(64 * 64).fill(1)] },
+    };
+    assert.equal(testMusic.checkLandmarkDiscovery(mockSim, 0), 'cargo-harbor');
+    assert.equal(
+      testMusic.checkLandmarkDiscovery(mockSim, 0),
+      null,
+      'Discovery stinger should play at most once per match'
+    );
+  } finally {
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
 
   const newAmbientIds = [
     'monolith-pulse',
@@ -773,8 +837,8 @@ test('MusicEngine restricts jukebox & idle shuffle to calm ambient tracks and re
     const catalog = eng.getCatalog();
     assert.equal(
       catalog.length,
-      44,
-      `getCatalog() must expose strictly the 44 calm ambient tracks (got ${catalog.length})`
+      49,
+      `getCatalog() must expose strictly the 49 calm ambient tracks (got ${catalog.length})`
     );
     assert.ok(
       catalog.every((t) => t.mood === 'ambient'),

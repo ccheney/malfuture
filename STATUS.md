@@ -54,7 +54,7 @@
 
 | Category | Path Pattern | Verified Count | Breakdown & Provenance / Licensing Notes |
 |---|---|---:|---|
-| **Music OST** | `assets/music/*.mp3` | **67** | `44` ambient (incl. `23+` beatless) + `20` battle + `3` cataclysm; pinned by `tests/assetsAndUi.test.js`. Commercial release of Suno compositions requires an active paid plan with downloads inside the monthly allotment. |
+| **Music OST** | `assets/music/*.mp3`<br>`assets/music/stingers/*.mp3` | **75 + 8** | `49` ambient (incl. `24` beatless) + `23` battle + `3` cataclysm (`75` OST tracks, incl. `8` Phase 4 `#92` Suno `v6` theme-pack tracks) + `8` two-second Suno discovery stingers; pinned by `tests/assetsAndUi.test.js`. Commercial release of Suno compositions requires an active paid plan with downloads inside the monthly allotment. |
 | **Sound Effects (SFX)** | `assets/sfx/*.mp3` | **140** | Core ElevenLabs `eleven_text_to_sound_v3` cues + variations + Wave 1 (`11`) & Wave 2 SFX (`125` baseline) + Phase 4 (`#91`) `10` looping ambience beds (`amb_*.mp3`) & `5` environmental one-shots (`amb_oneshot_*.mp3`) generated with `eleven_text_to_sound_v2`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
 | **Faction Voice Lines** | `assets/sfx/voices/<faction>/*.mp3` | **190** | `32` tactical cues + `6` `_v2` takes × `5` factions (`ironbloom`, `glassbone`, `chitin`, `aurelia`, `rustborn`); pinned by `tests/assetsAndUi.test.js`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
 
@@ -99,6 +99,31 @@ Settings: `prompt_influence: 0.6`, `loop: true` at `22s` for beds, `loop: false`
 | `arc_pop` | `assets/sfx/amb_oneshot_arc_pop.mp3` | 2.5s One-Shot | Sharp high-voltage electrical arc snap and brief transformer spark pop |
 | `gantry_creak` | `assets/sfx/amb_oneshot_gantry_creak.mp3` | 3.0s One-Shot | Heavy steel port gantry crane structural girder groaning and metal creak |
 | `far_siren` | `assets/sfx/amb_oneshot_far_siren.mp3` | 3.5s One-Shot | Very distant solitary cyberpunk city patrol siren wail fading in mist |
+
+---
+
+## Phase 4 Theme Music & Discovery Stingers Provenance (`#92`, Suno Platinum `v6` / `sounds-create`, 2026-12-04)
+
+Shared style block across all 8 theme tracks: `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, ... clean mix`.
+
+| ID / Clip ID | File | Kind / Duration | Style / Description |
+|---|---|---|---|
+| `theme-frontier-dust-pulse` (`864d502d-1fdc-4111-913f-6ded45a1bd38`) | `assets/music/theme-frontier-dust-pulse.mp3` | `ambient` (75s, `v6`) | Shared style + frontier wasteland slide guitar overtones, moody neon ambience |
+| `theme-frontier-canyon-convoy` (`e8053826-4b3c-48e4-a25d-c3bc188f6295`) | `assets/music/theme-frontier-canyon-convoy.mp3` | `battle` (74.8s, `v6`) | Shared style + frontier wasteland slide guitar overtones, moody neon ambience |
+| `theme-blackout-neon-protocol` (`083b1f19-8ecf-45be-bd1d-ed9e3f08465d`) | `assets/music/theme-blackout-neon-protocol.mp3` | `ambient` (74.8s, `v6`) | Shared style + driving darksynth arpeggio, blackout neon rain tension |
+| `theme-blackout-darksynth` (`18de56ff-1d18-4187-8e79-6246e85c712a`) | `assets/music/theme-blackout-darksynth.mp3` | `battle` (74.6s, `v6`) | Shared style + driving darksynth arpeggio, blackout neon rain tension |
+| `theme-sunken-harbor-tide` (`f8430782-6825-4a69-88e0-171f70353bfc`) | `assets/music/theme-sunken-harbor-tide.mp3` | `ambient` (74.8s, `v6`) | Shared style + deep sonar echo, toxic acid harbor tide texture |
+| `theme-sunken-toxic-drift` (`3994ab01-48ad-4576-a265-98925bdd01d4`) | `assets/music/theme-sunken-toxic-drift.mp3` | `beatless` (74.8s, `v6`) | Shared style + deep sonar echo, toxic acid harbor tide texture |
+| `theme-voltaic-spire-resonance` (`6921ab26-59de-4f05-8723-642e767ff370`) | `assets/music/theme-voltaic-spire-resonance.mp3` | `ambient` (74.8s, `v6`) | Shared style + crystalline harmonic chime, voltaic smelter drive |
+| `theme-foundry-smelter-drive` (`8747380e-9843-482c-a3c3-a28529607613`) | `assets/music/theme-foundry-smelter-drive.mp3` | `battle` (74.8s, `v6`) | Shared style + crystalline harmonic chime, voltaic smelter drive |
+| `toll-checkpoint` (`4e680c72-68dc-436f-9879-03290e5f7f0f`) | `assets/music/stingers/discover-toll-checkpoint.mp3` | Stinger (3.2s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, toll gate chord swell |
+| `cargo-harbor` (`ec42c498-7656-4d26-805d-b99a33606524`) | `assets/music/stingers/discover-cargo-harbor.mp3` | Stinger (4.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, cargo harbor chord swell |
+| `orbital-wreck` (`12991e04-dfe1-419e-b267-36493831f084`) | `assets/music/stingers/discover-orbital-wreck.mp3` | Stinger (6.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, orbital wreck brass swell |
+| `geothermal-flare` (`c11ae0c6-e6ac-416f-8bec-7242b013c65e`) | `assets/music/stingers/discover-geothermal-flare.mp3` | Stinger (6.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, geothermal flare swell |
+| `monorail-overpass` (`3b2d74b9-947f-43a5-99e8-f3fef958cd8e`) | `assets/music/stingers/discover-monorail-overpass.mp3` | Stinger (4.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, monorail crystalline bell |
+| `bio-glade` (`c300b43d-e884-4d7b-b2be-a50adfc29c2b`) | `assets/music/stingers/discover-bio-glade.mp3` | Stinger (4.8s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, bio conservatory bell chord |
+| `tunnel-portal` (`99bf317c-04e6-4022-8721-0234cc65a3ec`) | `assets/music/stingers/discover-tunnel-portal.mp3` | Stinger (5.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, tunnel voltage chime |
+| `grid-substation` (`94fca948-ffb2-4a27-8d0b-a1226dc310b8`) | `assets/music/stingers/discover-grid-substation.mp3` | Stinger (5.6s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, substation voltage chime |
 
 ---
 
