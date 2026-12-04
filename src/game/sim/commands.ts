@@ -124,7 +124,8 @@ export const commandsMethods = {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     let changed = false;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0);
+      const cand = this.unitById.get(ids[i]);
+      const u = cand && cand.hp > 0 ? cand : undefined;
       if (!u) continue;
       u.stance = stance;
       if (stance === 'guard') {
@@ -162,8 +163,8 @@ export const commandsMethods = {
 
     const unitsToOrder: SimUnitState[] = [];
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0);
-      if (u) unitsToOrder.push(u);
+      const cand = this.unitById.get(ids[i]);
+      if (cand && cand.hp > 0) unitsToOrder.push(cand);
     }
     if (unitsToOrder.length === 0) return;
 
@@ -213,7 +214,8 @@ export const commandsMethods = {
     const hasTwoPoints = bx !== undefined && bz !== undefined;
     const queue = Boolean(options?.queue);
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0);
+      const cand = this.unitById.get(ids[i]);
+      const u = cand && cand.hp > 0 ? cand : undefined;
       if (!u || u.type === 'harvester' || u.isSalvager || u.type === 'salvager') continue;
       const p0x = clamp(hasTwoPoints ? ax : u.x, 1.5, WORLD_SIZE - 1.5);
       const p0z = clamp(hasTwoPoints ? az : u.z, 1.5, WORLD_SIZE - 1.5);
@@ -263,14 +265,14 @@ export const commandsMethods = {
   ): boolean {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const queue = Boolean(options?.queue);
-    const target = this.buildings.find((b) => b.id === targetBuildingId && b.hp > 0);
+    const candTgt = typeof targetBuildingId === 'number' ? this.buildingById.get(targetBuildingId) : undefined;
+    const target = candTgt && candTgt.hp > 0 ? candTgt : undefined;
     if (!target) return false;
 
     let assigned = false;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find(
-        (item) => item.id === ids[i] && item.hp > 0 && (item.isEngineer || item.type === 'engineer')
-      );
+      const cand = this.unitById.get(ids[i]);
+      const u = cand && cand.hp > 0 && (cand.isEngineer || cand.type === 'engineer') ? cand : undefined;
       if (!u) continue;
       if (queue && isUnitBusyForQueue(u)) {
         u.waypoints = u.waypoints || [];
@@ -313,7 +315,8 @@ export const commandsMethods = {
     if (!target || target.hp <= 0) return;
 
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0);
+      const cand = this.unitById.get(ids[i]);
+      const u = cand && cand.hp > 0 ? cand : undefined;
       if (!u) continue;
       if (u.isEngineer && target.kind === 'building') {
         this.issueEngineerAction([u.id], target.id, { queue });
@@ -357,7 +360,8 @@ export const commandsMethods = {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const queue = Boolean(options?.queue);
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0 && item.type === 'harvester');
+      const cand = this.unitById.get(ids[i]);
+      const u = cand && cand.hp > 0 && cand.type === 'harvester' ? cand : undefined;
       if (!u) continue;
       const isBusy = isUnitBusyForQueue(u);
       if (queue && isBusy && this._isHarvestableCrystalTile(tx, tz)) {
@@ -396,15 +400,15 @@ export const commandsMethods = {
   ): void {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const queue = Boolean(options?.queue);
+    const candExplicitRef = refineryId != null ? this.buildingById.get(refineryId) : undefined;
     const explicitRef =
-      refineryId != null ? this.buildings.find((b) => b.id === refineryId && b.hp > 0 && b.type === 'refinery') : null;
+      candExplicitRef && candExplicitRef.hp > 0 && candExplicitRef.type === 'refinery' ? candExplicitRef : null;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find(
-        (item) =>
-          item.id === ids[i] &&
-          item.hp > 0 &&
-          (item.type === 'harvester' || item.type === 'salvager' || item.isSalvager)
-      );
+      const candU = this.unitById.get(ids[i]);
+      const u =
+        candU && candU.hp > 0 && (candU.type === 'harvester' || candU.type === 'salvager' || candU.isSalvager)
+          ? candU
+          : undefined;
       if (!u) continue;
       if (u.type === 'salvager' || u.isSalvager) {
         this.issueReturnScrap([u.id], refineryId, options);
@@ -509,15 +513,17 @@ export const commandsMethods = {
   ): boolean {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const queue = Boolean(options?.queue);
+    const candExplicitDrop = buildingId != null ? this.buildingById.get(buildingId) : undefined;
     const explicitDrop =
-      buildingId != null
-        ? this.buildings.find((b) => b.id === buildingId && b.hp > 0 && (b.type === 'extractor' || b.type === 'yard'))
+      candExplicitDrop &&
+      candExplicitDrop.hp > 0 &&
+      (candExplicitDrop.type === 'extractor' || candExplicitDrop.type === 'yard')
+        ? candExplicitDrop
         : null;
     let ordered = false;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find(
-        (item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager)
-      );
+      const candU = this.unitById.get(ids[i]);
+      const u = candU && candU.hp > 0 && (candU.type === 'salvager' || candU.isSalvager) ? candU : undefined;
       if (!u) continue;
       if (queue && isUnitBusyForQueue(u)) {
         const drop = explicitDrop && explicitDrop.team === u.team ? explicitDrop : this._findNearestAlloyDropoff(u);
@@ -547,7 +553,8 @@ export const commandsMethods = {
   issueStop(this: Simulation, unitIds: number | number[]): void {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0);
+      const cand = this.unitById.get(ids[i]);
+      const u = cand && cand.hp > 0 ? cand : undefined;
       if (!u) continue;
       u.path = [];
       u.waypoints = [];
@@ -568,7 +575,8 @@ export const commandsMethods = {
   },
 
   setRallyPoint(this: Simulation, buildingId: number, wx: number, wz: number): boolean {
-    const b = this.buildings.find((item) => item.id === buildingId && item.hp > 0);
+    const cand = this.buildingById.get(buildingId);
+    const b = cand && cand.hp > 0 ? cand : undefined;
     if (!b) return false;
     const pt = {
       x: clamp(wx, 1.5, WORLD_SIZE - 1.5),
@@ -587,9 +595,8 @@ export const commandsMethods = {
   },
 
   startPackYard(this: Simulation, team: number, buildingId: number): boolean {
-    const b = this.buildings.find(
-      (item) => item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
-    );
+    const cand = this.buildingById.get(buildingId);
+    const b = cand && cand.team === team && cand.type === 'yard' && cand.hp > 0 ? cand : undefined;
     if (!b || (b.buildProgress ?? 1.0) < 1.0) return false;
     if (b.packing) {
       b.packing = false;
@@ -619,9 +626,8 @@ export const commandsMethods = {
   },
 
   cancelPackYard(this: Simulation, team: number, buildingId: number): boolean {
-    const b = this.buildings.find(
-      (item) => item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
-    );
+    const cand = this.buildingById.get(buildingId);
+    const b = cand && cand.team === team && cand.type === 'yard' && cand.hp > 0 ? cand : undefined;
     if (!b || !b.packing) return false;
     b.packing = false;
     b.packProgress = 0;
@@ -718,6 +724,7 @@ export const commandsMethods = {
     const preservedTier = clamp(u.yardTier || 1, 1, 4);
     u._deadHandled = true;
     this.units.splice(uIdx, 1);
+    this.unitById.delete(u.id);
 
     const yard = this.placeBuilding(team, 'yard', spot.tx, spot.tz, {
       free: true,

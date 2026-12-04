@@ -35,6 +35,7 @@ export const combatMethods = {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u || u.hp <= 0) continue;
+      u._simIdx = i;
       const cx = clamp(Math.floor(u.x * invCell), 0, maxC);
       const cz = clamp(Math.floor(u.z * invCell), 0, maxC);
       const cIdx = cz * dim + cx;
@@ -47,12 +48,50 @@ export const combatMethods = {
     this._unitGridBuiltTick = this.tick;
   },
 
-  _computeSeparationFast(
-    this: Simulation,
-    unit: SimUnitState,
-    isFlying: boolean,
-    strength = 2.4
-  ): { sx: number; sz: number } {
+  _ensureBuildingSpatialGrid(this: Simulation): void {
+    const bLen = this.buildings.length;
+    if (this._bldSpatialBuiltVer === this._bldSpatialVer && this._bldSpatialBuiltLen === bLen) {
+      return;
+    }
+    const dirty = this._bldGridDirtyCells;
+    const cells = this._bldGridCells;
+    for (let i = 0; i < dirty.length; i++) {
+      cells[dirty[i]].length = 0;
+    }
+    dirty.length = 0;
+    this._wallBuildings.length = 0;
+
+    const invCell = 1.0 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const maxC = dim - 1;
+    for (let i = 0; i < bLen; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0) continue;
+      b._simIdx = i;
+      if (BUILDINGS[b.type]?.isWall) {
+        this._wallBuildings.push(b);
+      }
+      const halfW = (b.w || 2) * TILE_SIZE * 0.5;
+      const halfH = (b.h || 2) * TILE_SIZE * 0.5;
+      const minCx = clamp(Math.floor((b.x - halfW) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((b.x + halfW) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((b.z - halfH) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((b.z + halfH) * invCell), 0, maxC);
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const rowOff = cz * dim;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const cIdx = rowOff + cx;
+          const cell = cells[cIdx];
+          if (cell.length === 0) dirty.push(cIdx);
+          cell.push(b);
+        }
+      }
+    }
+    this._bldSpatialBuiltVer = this._bldSpatialVer;
+    this._bldSpatialBuiltLen = bLen;
+  },
+
+  _computeSeparationFast(this: Simulation, unit: SimUnitState, isFlying: boolean, strength = 2.4): void {
     let sx = 0;
     let sz = 0;
     const rA = unit.radius || 0.5;
@@ -93,12 +132,15 @@ export const combatMethods = {
         }
       }
     }
-    return { sx, sz };
+    this._sepX = sx;
+    this._sepZ = sz;
   },
 
   _updateUnits(this: Simulation, dt: number): void {
-    const groundUnits: SimUnitState[] = [];
-    const flyingUnits: SimUnitState[] = [];
+    const groundUnits = this._groundUnitsBuf;
+    const flyingUnits = this._flyingUnitsBuf;
+    groundUnits.length = 0;
+    flyingUnits.length = 0;
 
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
@@ -206,27 +248,26 @@ export const combatMethods = {
         u.state === SALVAGER_STATE.UNLOAD_SCRAP
       )
         continue;
-      const { sx, sz } = this._computeSeparationFast(u, false, 2.4);
+      this._computeSeparationFast(u, false, 2.4);
+      const sx = this._sepX;
+      const sz = this._sepZ;
       if (sx !== 0 || sz !== 0) {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
-        const mCls = u.movementClass || (u.maglev ? 'hover' : 'ground');
-        if (
-          this.pathfinder.isWorldWalkable(nextX, nextZ, {
-            teamAlliance: this._getAlliance(u.team),
-            movementClass: mCls,
-          })
-        ) {
+        const moveCode = u.maglev || u.movementClass === 'hover' ? 1 : 0;
+        if (this.pathfinder.isWorldWalkableFast(nextX, nextZ, this._getAlliance(u.team), moveCode)) {
           u.x = nextX;
           u.z = nextZ;
-          u.y = this.map.getHeightAtWorld(u.x, u.z) + (mCls === 'hover' ? u.hoverOffset || 0.35 : 0);
+          u.y = this.map.getHeightAtWorld(u.x, u.z) + (moveCode === 1 ? u.hoverOffset || 0.35 : 0);
         }
       }
     }
 
     for (let i = 0; i < flyingUnits.length; i++) {
       const u = flyingUnits[i];
-      const { sx, sz } = this._computeSeparationFast(u, true, 2.4);
+      this._computeSeparationFast(u, true, 2.4);
+      const sx = this._sepX;
+      const sz = this._sepZ;
       if (sx !== 0 || sz !== 0) {
         u.x = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         u.z = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
@@ -313,15 +354,10 @@ export const combatMethods = {
 
       if (kind === 'returnCargo') {
         if (u.type === 'salvager' || u.isSalvager) {
+          const bCand = nextWp.refineryId != null ? this.buildingById.get(nextWp.refineryId) : undefined;
           const drop =
-            nextWp.refineryId != null
-              ? this.buildings.find(
-                  (b) =>
-                    b.id === nextWp.refineryId &&
-                    b.hp > 0 &&
-                    b.team === u.team &&
-                    (b.type === 'extractor' || b.type === 'yard')
-                )
+            bCand && bCand.hp > 0 && bCand.team === u.team && (bCand.type === 'extractor' || bCand.type === 'yard')
+              ? bCand
               : null;
           u.targetSmelterId = drop ? drop.id : null;
           u.state = SALVAGER_STATE.RETURN_SMELTER;
@@ -330,12 +366,8 @@ export const combatMethods = {
           return true;
         }
         if (u.type === 'harvester') {
-          const ref =
-            nextWp.refineryId != null
-              ? this.buildings.find(
-                  (b) => b.id === nextWp.refineryId && b.hp > 0 && b.team === u.team && b.type === 'refinery'
-                )
-              : null;
+          const bCand = nextWp.refineryId != null ? this.buildingById.get(nextWp.refineryId) : undefined;
+          const ref = bCand && bCand.hp > 0 && bCand.team === u.team && bCand.type === 'refinery' ? bCand : null;
           u.targetRefineryId = ref ? ref.id : null;
           u.state = HARV_STATE.RETURN_REFINERY;
           u.path = [];
@@ -371,7 +403,8 @@ export const combatMethods = {
 
   _updateEngineer(this: Simulation, u: SimUnitState, dt: number): void {
     if (u.state === 'ENGINEER_ACTION') {
-      const target = this.buildings.find((b) => b.id === u.engineerTargetId && b.hp > 0);
+      const candB = u.engineerTargetId != null ? this.buildingById.get(u.engineerTargetId) : undefined;
+      const target = candB && candB.hp > 0 ? candB : null;
       if (!target) {
         u.engineerTargetId = null;
         u.path = [];
@@ -742,9 +775,8 @@ export const combatMethods = {
     const nz = clamp(u.z + dirZ * stepDist, 1.0, WORLD_SIZE - 1.0);
 
     const alliance = this._getAlliance(u.team);
-    const movementClass = u.movementClass || (u.flying ? 'air' : u.maglev ? 'hover' : 'ground');
-    const moveOpts = { teamAlliance: alliance, movementClass };
-    const hoverLift = movementClass === 'hover' ? u.hoverOffset || 0.35 : 0;
+    const moveCode = u.flying ? 2 : u.maglev || u.movementClass === 'hover' ? 1 : 0;
+    const hoverLift = moveCode === 1 ? u.hoverOffset || 0.35 : 0;
     if (u.flying) {
       // Flying Gunships soar smoothly over rivers, cliffs, and structures
       u.vx = (nx - u.x) / dt;
@@ -752,16 +784,16 @@ export const combatMethods = {
       u.x = nx;
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + u.hoverHeight;
-    } else if (this.pathfinder.isWorldWalkable(nx, nz, moveOpts)) {
+    } else if (this.pathfinder.isWorldWalkableFast(nx, nz, alliance, moveCode)) {
       u.vx = (nx - u.x) / dt;
       u.vz = (nz - u.z) / dt;
       u.x = nx;
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
-    } else if (this.pathfinder.isWorldWalkable(nx, u.z, moveOpts)) {
+    } else if (this.pathfinder.isWorldWalkableFast(nx, u.z, alliance, moveCode)) {
       u.x = nx;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
-    } else if (this.pathfinder.isWorldWalkable(u.x, nz, moveOpts)) {
+    } else if (this.pathfinder.isWorldWalkableFast(u.x, nz, alliance, moveCode)) {
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
     } else {
@@ -798,6 +830,7 @@ export const combatMethods = {
     const maxCz = clamp(Math.floor((z + searchR) * invCell), 0, maxC);
     const allCells = this._unitGridCells;
 
+    let bestUnitIdx = Infinity;
     for (let cz = minCz; cz <= maxCz; cz++) {
       const rowOff = cz * dim;
       for (let cx = minCx; cx <= maxCx; cx++) {
@@ -806,17 +839,19 @@ export const combatMethods = {
           const u = cell[i];
           if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
           if (u.flying && !canHitAir) continue;
-          if (this.hazards?.isUnitConcealed?.(u, team)) continue;
           const dx = u.x - x;
           const dz = u.z - z;
           const lim = maxRange + (u.radius || 0.5);
           const d2 = dx * dx + dz * dz;
           if (d2 <= lim * lim) {
+            if (this.hazards?.isUnitConcealed?.(u, team)) continue;
             const d = Math.sqrt(d2);
             const airBonus = u.flying && weapon?.bonusVsAir ? -2.0 : 0;
             const score = d + (u.type === 'harvester' ? 2.0 : 0) + airBonus;
-            if (score < bestScore) {
+            const uIdx = u._simIdx ?? i;
+            if (score < bestScore || (score === bestScore && uIdx < bestUnitIdx)) {
               bestScore = score;
+              bestUnitIdx = uIdx;
               best = u;
             }
           }
@@ -826,17 +861,41 @@ export const combatMethods = {
 
     if (best) return best;
 
-    for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
-      if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
-      if (b.type === 'sleeper' && this.sleepers && !this.sleepers.isVisibleToTeam(b, team)) continue;
-      const bRadius = Math.max(b.w, b.h) * 0.8;
-      const d = Math.hypot(b.x - x, b.z - z);
-      if (d <= maxRange + bRadius) {
-        const score = d + (b.weapon ? -1.5 : 3.0);
-        if (score < bestScore) {
-          bestScore = score;
-          best = b;
+    this._ensureBuildingSpatialGrid();
+    const bCells = this._bldGridCells;
+    const bSearchR = maxRange + 5.5;
+    const bMinCx = clamp(Math.floor((x - bSearchR) * invCell), 0, maxC);
+    const bMaxCx = clamp(Math.floor((x + bSearchR) * invCell), 0, maxC);
+    const bMinCz = clamp(Math.floor((z - bSearchR) * invCell), 0, maxC);
+    const bMaxCz = clamp(Math.floor((z + bSearchR) * invCell), 0, maxC);
+    const visitSeq = ++this._bldVisitSeq;
+    let bestBldIdx = Infinity;
+
+    for (let cz = bMinCz; cz <= bMaxCz; cz++) {
+      const rowOff = cz * dim;
+      for (let cx = bMinCx; cx <= bMaxCx; cx++) {
+        const cell = bCells[rowOff + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const b = cell[i];
+          if (b._visitSeq === visitSeq) continue;
+          b._visitSeq = visitSeq;
+          if (b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
+          const bRadius = Math.max(b.w, b.h) * 0.8;
+          const lim = maxRange + bRadius;
+          const dx = b.x - x;
+          const dz = b.z - z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 <= lim * lim) {
+            if (b.type === 'sleeper' && this.sleepers && !this.sleepers.isVisibleToTeam(b, team)) continue;
+            const d = Math.sqrt(d2);
+            const score = d + (b.weapon ? -1.5 : 3.0);
+            const bIdx = b._simIdx ?? i;
+            if (score < bestScore || (score === bestScore && bIdx < bestBldIdx)) {
+              bestScore = score;
+              bestBldIdx = bIdx;
+              best = b;
+            }
+          }
         }
       }
     }
@@ -905,12 +964,14 @@ export const combatMethods = {
     unit: SimUnitState | { flying?: boolean; x: number; z: number; team: number }
   ): boolean {
     if (!unit || unit.flying) return false;
+    this._ensureBuildingSpatialGrid();
+    const walls = this._wallBuildings;
+    if (walls.length === 0) return false;
     const ux = unit.x;
     const uz = unit.z;
-    for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
+    for (let i = 0; i < walls.length; i++) {
+      const b = walls[i];
       if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
-      if (!BUILDINGS[b.type]?.isWall) continue;
       if (!this.isAllyTeam(unit.team, b.team)) continue;
       const dx = ux - b.x;
       const dz = uz - b.z;

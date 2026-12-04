@@ -121,11 +121,22 @@ function groundY(sim: SimulationLike | null | undefined, x: number, z: number, f
   return Number.isFinite(gy) ? (gy as number) : Number.isFinite(fallbackY) ? fallbackY : 0;
 }
 
+const _inspectableMapObjCache = new WeakMap<SimulationLike, { key: string; items: MapObjectStub[] }>();
+
 /**
  * Returns lightweight selectable map-object stubs currently visible/explored for `localTeam`.
  */
 export function getInspectableMapObjects(sim: SimulationLike | null | undefined, localTeam = 0): MapObjectStub[] {
   if (!sim) return [];
+  const simTick = typeof sim.tick === 'number' ? sim.tick : -1;
+  const fogVer = (sim.fog as { version?: number } | null | undefined)?.version ?? -1;
+  if (simTick > 0) {
+    const cacheKey = `${localTeam}:${simTick}:${fogVer}:${sim.caches?.caches?.length ?? 0}:${sim.relics?.relics?.length ?? 0}`;
+    const cached = _inspectableMapObjCache.get(sim);
+    if (cached && cached.key === cacheKey) {
+      return cached.items;
+    }
+  }
   const items: MapObjectStub[] = [];
 
   // 1. Salvage Relays (yellow rings)
@@ -526,6 +537,10 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     });
   }
 
+  if (simTick > 0) {
+    const cacheKey = `${localTeam}:${simTick}:${fogVer}:${sim.caches?.caches?.length ?? 0}:${sim.relics?.relics?.length ?? 0}`;
+    _inspectableMapObjCache.set(sim, { key: cacheKey, items });
+  }
   return items;
 }
 

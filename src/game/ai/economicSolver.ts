@@ -818,6 +818,14 @@ export class AIEconomicSolver {
     let bestSpot: { tx: number; tz: number } | null = null;
     let bestScore = Infinity;
 
+    const pf = this.sim.pathfinder as
+      | (typeof this.sim.pathfinder & { gateTeamGrid?: Int8Array | Uint8Array })
+      | undefined;
+    const bGrid = pf?.buildingGrid;
+    const gGrid = pf?.gateTeamGrid;
+    const biomes = this.sim.map?.biomes;
+    const wallUpgrade = type === 'wallturret' || type === 'wallgate';
+
     for (let ai = 0; ai < anchors.length; ai++) {
       const anchor = anchors[ai];
       const acx = anchor.tx;
@@ -826,9 +834,9 @@ export class AIEconomicSolver {
       const radSq = (rad + 0.5) * (rad + 0.5);
 
       const minDz = Math.max(-rad, -acz);
-      const maxDz = Math.min(rad, MAP_SIZE - 1 - acz);
+      const maxDz = Math.min(rad, MAP_SIZE - def.h - acz);
       const minDx = Math.max(-rad, -acx);
-      const maxDx = Math.min(rad, MAP_SIZE - 1 - acx);
+      const maxDx = Math.min(rad, MAP_SIZE - def.w - acx);
 
       for (let dz = minDz; dz <= maxDz; dz++) {
         const tz = acz + dz;
@@ -840,6 +848,12 @@ export class AIEconomicSolver {
           const idx = rowOff + tx;
           if (this._scanStamp[idx] === stamp) continue;
           this._scanStamp[idx] = stamp;
+
+          if (!wallUpgrade) {
+            if (bGrid && bGrid[idx] !== 0) continue;
+            if (gGrid && gGrid[idx] >= 0) continue;
+            if (biomes && (biomes[idx] === BIOME.SEEP || biomes[idx] === BIOME.WATER)) continue;
+          }
 
           if (!this.sim.canPlaceBuilding?.(this.team, type, tx, tz)) continue;
 
@@ -1003,13 +1017,13 @@ export class AIEconomicSolver {
     const activeScrap = this._getActiveScrapFields();
     const uncoveredScrap = this._getUncoveredScrapFields(myBuildings);
     const maxTotalExtractors = 1 + (easy ? 0 : 2); // 1 early + max 2 expansion Smelters near contested scrapFields
-    const canBuildExpansionSmelter =
+    const canBuildExpansionSmelter = () =>
       extractorCount >= 1 &&
       extractorCount < maxTotalExtractors &&
       hasFactory &&
       time >= 120 &&
       uncoveredScrap.length > 0 &&
-      this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq) &&
+      Boolean(this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq)) &&
       Boolean(this.findBuildSpot('extractor', myBuildings, perceptionSnap, influenceMap));
     const geoSpot =
       !easy && this.sim?.hasPrereqs?.(this.team, BUILDINGS.geotap.prereq)
@@ -1101,8 +1115,8 @@ export class AIEconomicSolver {
       (extractorCount < 1 &&
         rates.alloyPerMin < rates.targetAlloyPerMin &&
         this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq)) ||
-      (canBuildExpansionSmelter &&
-        (rates.alloyPerMin < rates.targetAlloyPerMin || brainState?.shouldExpand || uncoveredScrap.length >= 2))
+      ((rates.alloyPerMin < rates.targetAlloyPerMin || brainState?.shouldExpand || uncoveredScrap.length >= 2) &&
+        canBuildExpansionSmelter())
     ) {
       desired = 'extractor';
       reason = extractorCount < 1 ? 'rate_alloy_initial' : 'rate_alloy_expand';

@@ -838,6 +838,9 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
 };
 
 export const TRACK_MAP = SOUNDTRACK_CATALOG.tracks;
+const AMBIENT_TRACK_COUNT = Object.values(TRACK_MAP).filter(
+  (t) => t && t.available !== false && t.mood === 'ambient'
+).length;
 
 const RECENT_STORAGE_KEY = 'malfuture_music_recent_v1';
 const MAX_RECENT_PER_MOOD = 6;
@@ -881,6 +884,8 @@ export class MusicEngine {
   private _inputDuckTarget: number;
   private _inputDuckCurrent: number;
   private _inputDuckTauSec: number;
+  private _cachedState: MusicEngineState | null;
+  private _cachedStateKey: string;
 
   constructor({
     volume = 0.5,
@@ -925,6 +930,8 @@ export class MusicEngine {
 
     this._decks = [this._createDeck(0), this._createDeck(1)];
     this._activeIdx = 0;
+    this._cachedState = null;
+    this._cachedStateKey = '';
     this._fade = {
       active: false,
       elapsed: 0,
@@ -1753,31 +1760,44 @@ export class MusicEngine {
   getState(): MusicEngineState {
     const track = TRACK_MAP[this._currentTrackId] || null;
     const deck = this._decks[this._activeIdx];
-    return {
+    const effMuted = this.isEffectivelyMuted();
+    const combatHeat = Number(this.combatHeat.toFixed(2));
+    const playing = Boolean(deck && !deck.paused && !this._pendingStart);
+    const readyState = deck ? deck.readyState : 0;
+    const crossfading = this._fade.active;
+    const voiceDuckFactor = Number((this._voiceDuckCurrent ?? 1).toFixed(3));
+    const inputDuckFactor = Number((this._inputDuckCurrent ?? 1).toFixed(3));
+    const key = `${this.unlocked ? 1 : 0}:${this.muted ? 1 : 0}:${this.pauseMuted ? 1 : 0}:${effMuted ? 1 : 0}:${this.volume}:${this.masterVolume}:${this.mode}:${this.manualMode ? 1 : 0}:${this.mapId}:${this.factionId}:${this._currentTrackId}:${combatHeat}:${playing ? 1 : 0}:${readyState}:${crossfading ? 1 : 0}:${this._voiceDuckActive ? 1 : 0}:${voiceDuckFactor}:${this._inputDuckActive ? 1 : 0}:${inputDuckFactor}`;
+    if (this._cachedState && this._cachedStateKey === key) {
+      return this._cachedState;
+    }
+    this._cachedStateKey = key;
+    this._cachedState = {
       unlocked: this.unlocked,
       muted: this.muted,
       pauseMuted: this.pauseMuted,
-      effectivelyMuted: this.isEffectivelyMuted(),
+      effectivelyMuted: effMuted,
       volume: this.volume,
       masterVolume: this.masterVolume,
       mode: this.mode,
       manualMode: this.manualMode,
       trackMood: track ? track.mood : this.mode,
-      totalTracks: Object.values(TRACK_MAP).filter((t) => t && t.available !== false && t.mood === 'ambient').length,
+      totalTracks: AMBIENT_TRACK_COUNT,
       mapId: this.mapId,
       factionId: this.factionId,
       trackId: this._currentTrackId,
       title: track ? track.title : 'OFFLINE',
       bpm: track ? track.bpm : 0,
       tag: track ? track.tag : '',
-      combatHeat: Number(this.combatHeat.toFixed(2)),
-      playing: Boolean(deck && !deck.paused && !this._pendingStart),
-      readyState: deck ? deck.readyState : 0,
-      crossfading: this._fade.active,
+      combatHeat,
+      playing,
+      readyState,
+      crossfading,
       voiceDucking: this._voiceDuckActive,
-      voiceDuckFactor: Number((this._voiceDuckCurrent ?? 1).toFixed(3)),
+      voiceDuckFactor,
       inputDucking: this._inputDuckActive,
-      inputDuckFactor: Number((this._inputDuckCurrent ?? 1).toFixed(3)),
+      inputDuckFactor,
     };
+    return this._cachedState;
   }
 }

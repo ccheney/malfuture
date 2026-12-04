@@ -5,7 +5,7 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import { REPAIR_CONFIG, BUILDINGS, POWERS, YARD_TIERS, LAUNCHPAD_CONFIG } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
-import type { SimOrbitalSat, Simulation } from '../simulation.js';
+import type { SimOrbitalSat, SimRepairDrone, Simulation } from '../simulation.js';
 
 export interface StarlinkNode {
   index: number;
@@ -722,9 +722,11 @@ export const buildingsAndPowersMethods = {
           const by = b.y;
           const bz = b.z;
           this.buildings.splice(i, 1);
+          this.buildingById.delete(oldId);
           i--;
           this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
           this.recalculateEconomy();
+          this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
           this._influenceVersion = (this._influenceVersion || 0) + 1;
           if (teamId === (this.localTeam ?? 0)) this._rebuildInfluenceField();
 
@@ -803,6 +805,7 @@ export const buildingsAndPowersMethods = {
             maxLife: 0.45,
           });
           this.recalculateEconomy();
+          this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
           this._influenceVersion = (this._influenceVersion || 0) + 1;
           if (b.team === this.localTeam) this._rebuildInfluenceField();
           this.pushAudioEvent('build_complete', { type: b.type, team: b.team, x: b.x, z: b.z });
@@ -981,14 +984,41 @@ export const buildingsAndPowersMethods = {
       if (wallDef?.isGate) {
         let allyNear = false;
         let enemyNear = false;
-        for (let ui = 0; ui < this.units.length; ui++) {
-          const u = this.units[ui];
-          if (!u || u.hp <= 0 || u.flying) continue;
-          const d = Math.hypot(u.x - b.x, u.z - b.z);
-          if (this.isAllyTeam(b.team, u.team)) {
-            if (d <= 4.8) allyNear = true;
-          } else if (this.isEnemyTeam(b.team, u.team)) {
-            if (d <= 4.2) enemyNear = true;
+        if (this._unitGridBuiltTick === this.tick && this._unitGridCells) {
+          const invCell = 1.0 / this._unitGridCellSize;
+          const maxC = this._unitGridDim - 1;
+          const minCx = clamp(Math.floor((b.x - 5.0) * invCell), 0, maxC);
+          const maxCx = clamp(Math.floor((b.x + 5.0) * invCell), 0, maxC);
+          const minCz = clamp(Math.floor((b.z - 5.0) * invCell), 0, maxC);
+          const maxCz = clamp(Math.floor((b.z + 5.0) * invCell), 0, maxC);
+          for (let cz = minCz; cz <= maxCz; cz++) {
+            const rowOff = cz * this._unitGridDim;
+            for (let cx = minCx; cx <= maxCx; cx++) {
+              const cell = this._unitGridCells[rowOff + cx];
+              for (let ui = 0; ui < cell.length; ui++) {
+                const u = cell[ui];
+                if (!u || u.hp <= 0 || u.flying) continue;
+                const ddx = u.x - b.x;
+                const ddz = u.z - b.z;
+                const d2 = ddx * ddx + ddz * ddz;
+                if (this.isAllyTeam(b.team, u.team)) {
+                  if (d2 <= 4.8 * 4.8) allyNear = true;
+                } else if (this.isEnemyTeam(b.team, u.team)) {
+                  if (d2 <= 4.2 * 4.2) enemyNear = true;
+                }
+              }
+            }
+          }
+        } else {
+          for (let ui = 0; ui < this.units.length; ui++) {
+            const u = this.units[ui];
+            if (!u || u.hp <= 0 || u.flying) continue;
+            const d = Math.hypot(u.x - b.x, u.z - b.z);
+            if (this.isAllyTeam(b.team, u.team)) {
+              if (d <= 4.8) allyNear = true;
+            } else if (this.isEnemyTeam(b.team, u.team)) {
+              if (d <= 4.2) enemyNear = true;
+            }
           }
         }
         const shouldOpen = allyNear && !enemyNear;
@@ -1062,7 +1092,7 @@ export const buildingsAndPowersMethods = {
             b.droneReserve = Math.max(0, (b.droneReserve || 0) - 1);
             b.droneDeployed = (b.droneDeployed || 0) + 1;
             b.dispatchCooldown = 0.18;
-            this.repairDrones.push({
+            const drone: SimRepairDrone = {
               id: this.nextEntityId++,
               kind: 'repair_drone',
               team: b.team,
@@ -1092,7 +1122,9 @@ export const buildingsAndPowersMethods = {
               beamX: target.x,
               beamY: target.y + 0.8,
               beamZ: target.z,
-            });
+            };
+            this.repairDrones.push(drone);
+            this.repairDroneById.set(drone.id, drone);
           }
         }
       }

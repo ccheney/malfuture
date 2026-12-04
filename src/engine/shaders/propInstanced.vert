@@ -24,6 +24,53 @@ out vec3 vFlags;
 out float vSeed;
 out float vStyleIdx;
 out float vObjectId;
+flat out float vSeedRand;
+flat out vec3 vNeonA;
+flat out vec3 vNeonB;
+
+void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neonA, out vec3 neonB) {
+  if (idx == 0) {
+    // Neo-Tokyo Magenta
+    hull = vec3(0.24, 0.23, 0.31); trim = vec3(0.56, 0.58, 0.66);
+    neonA = vec3(1.00, 0.18, 0.62); neonB = vec3(0.18, 0.94, 1.00);
+  } else if (idx == 1) {
+    // Brutalist Terracotta
+    hull = vec3(0.56, 0.36, 0.28); trim = vec3(0.28, 0.26, 0.27);
+    neonA = vec3(1.00, 0.66, 0.18); neonB = vec3(1.00, 0.92, 0.62);
+  } else if (idx == 2) {
+    // Bio-Corp Ceramic
+    hull = vec3(0.76, 0.78, 0.74); trim = vec3(0.22, 0.28, 0.30);
+    neonA = vec3(0.20, 0.96, 0.56); neonB = vec3(0.10, 0.80, 0.78);
+  } else if (idx == 3) {
+    // Syndicate Crimson
+    hull = vec3(0.18, 0.19, 0.23); trim = vec3(0.46, 0.20, 0.22);
+    neonA = vec3(1.00, 0.22, 0.28); neonB = vec3(1.00, 0.52, 0.14);
+  } else if (idx == 4) {
+    // Arcology Cobalt
+    hull = vec3(0.32, 0.40, 0.52); trim = vec3(0.68, 0.74, 0.82);
+    neonA = vec3(0.22, 0.60, 1.00); neonB = vec3(0.82, 0.96, 1.00);
+  } else if (idx == 5) {
+    // Acid Ochre Yard
+    hull = vec3(0.64, 0.52, 0.26); trim = vec3(0.25, 0.27, 0.31);
+    neonA = vec3(0.76, 1.00, 0.22); neonB = vec3(1.00, 0.68, 0.14);
+  } else if (idx == 6) {
+    // Ultraviolet Market
+    hull = vec3(0.24, 0.20, 0.36); trim = vec3(0.48, 0.38, 0.30);
+    neonA = vec3(0.68, 0.32, 1.00); neonB = vec3(1.00, 0.36, 0.56);
+  } else if (idx == 7) {
+    // Chalk Solar-Tech
+    hull = vec3(0.74, 0.71, 0.64); trim = vec3(0.34, 0.38, 0.44);
+    neonA = vec3(1.00, 0.82, 0.28); neonB = vec3(0.28, 0.90, 0.88);
+  } else if (idx == 8) {
+    // Verdigris Foundry
+    hull = vec3(0.25, 0.38, 0.36); trim = vec3(0.58, 0.34, 0.22);
+    neonA = vec3(1.00, 0.42, 0.12); neonB = vec3(0.34, 0.95, 0.68);
+  } else {
+    // Stealth Blacknet
+    hull = vec3(0.16, 0.18, 0.21); trim = vec3(0.30, 0.34, 0.39);
+    neonA = vec3(0.95, 0.18, 0.24); neonB = vec3(0.34, 0.72, 1.00);
+  }
+}
 
 void main() {
   float yaw = iRotPhaseType.x;
@@ -46,11 +93,32 @@ void main() {
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;
   vViewNormal = normalize(mat3(uView) * worldN);
-  vColor = aColor;
+  float seed = iRotPhaseType.y;
+  float styleIdx = iRotPhaseType.z;
+  float seedRand = fract(sin(seed * 12.9898) * 43758.5453);
+  vec3 resolvedColor = aColor;
+  vec3 pNeonA = vec3(0.18, 0.94, 1.00);
+  vec3 pNeonB = vec3(1.00, 0.66, 0.18);
+  if (styleIdx >= -0.5) {
+    vec3 pHull;
+    vec3 pTrim;
+    resolveBuildingPalette(int(floor(styleIdx + 0.5)), pHull, pTrim, pNeonA, pNeonB);
+    if (aFlags.z > 0.5) {
+      if (aFlags.z < 1.5) resolvedColor = pHull * mix(0.90, 1.10, seedRand);
+      else if (aFlags.z < 2.5) resolvedColor = pTrim * mix(0.90, 1.10, seedRand);
+      else if (aFlags.z < 3.5) resolvedColor = pNeonA;
+      else resolvedColor = pNeonB;
+    }
+  }
+
+  vColor = resolvedColor;
   vFlags = aFlags;
-  vSeed = iRotPhaseType.y;
-  vStyleIdx = iRotPhaseType.z;
+  vSeed = seed;
+  vStyleIdx = styleIdx;
   vObjectId = iRotPhaseType.w;
+  vSeedRand = seedRand;
+  vNeonA = pNeonA;
+  vNeonB = pNeonB;
 
   gl_Position = uViewProj * vec4(worldPos, 1.0);
 }

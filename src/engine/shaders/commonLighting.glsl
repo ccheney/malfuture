@@ -28,13 +28,13 @@ uniform int uPointLightCount;
 uniform vec4 uPointLightPosRad[24];
 uniform vec4 uPointLightColor[24];
 
-float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {
+const vec2 SHADOW_TEXEL = vec2(1.0 / 2048.0);
+
+float sampleShadowPCF(vec3 worldPos, vec3 worldNormal, float ndotl) {
   if (uShadowEnabled < 0.5) return 1.0;
-  float ndotl = max(dot(worldNormal, normalize(uSunDir)), 0.0);
   vec3 offsetPos = worldPos + worldNormal * (0.045 + 0.075 * (1.0 - ndotl));
   vec4 lightClip = uLightViewProj * vec4(offsetPos, 1.0);
-  vec3 proj = lightClip.xyz / max(lightClip.w, 0.0001);
-  vec3 uvDepth = proj * 0.5 + 0.5;
+  vec3 uvDepth = lightClip.xyz * 0.5 + 0.5;
 
   if (uvDepth.x <= 0.002 || uvDepth.x >= 0.998 ||
       uvDepth.y <= 0.002 || uvDepth.y >= 0.998 ||
@@ -42,17 +42,21 @@ float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {
     return 1.0;
   }
 
-  vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
   float bias = 0.0014 + 0.0028 * (1.0 - ndotl);
   float shadow = 0.0;
 
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
-      float closest = texture(uShadowMap, uvDepth.xy + vec2(float(x), float(y)) * texel).r;
+      float closest = texture(uShadowMap, uvDepth.xy + vec2(float(x), float(y)) * SHADOW_TEXEL).r;
       shadow += (uvDepth.z - bias <= closest) ? 1.0 : 0.0;
     }
   }
   return shadow / 9.0;
+}
+
+float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {
+  float ndotl = max(dot(worldNormal, uSunDir), 0.0);
+  return sampleShadowPCF(worldPos, worldNormal, ndotl);
 }
 
 const float FOG_CANOPY_Y = 8.5;
@@ -147,7 +151,8 @@ vec3 sampleFogCloud(vec3 worldPos, out vec3 cloudEmissive) {
 
 float sampleTriplanarPanelInk(vec3 localPos, vec3 localNormal, out float brushVar) {
   vec3 nAbs = abs(normalize(localNormal));
-  vec3 wTri = pow(nAbs, vec3(4.0));
+  vec3 n2 = nAbs * nAbs;
+  vec3 wTri = n2 * n2;
   wTri /= max(wTri.x + wTri.y + wTri.z, 0.0001);
 
   float scale = 0.36;
@@ -165,14 +170,16 @@ vec3 computeComicLighting(
   vec3 worldNormal,
   vec3 viewPos,
   float specHatch,
-  out vec2 fogMasks
+  vec2 preFogMasks,
+  out float outShadow
 ) {
   vec3 N = normalize(worldNormal);
-  vec3 L = normalize(uSunDir);
+  vec3 L = uSunDir;
   vec3 V = normalize(uCameraPos - worldPos);
 
   float ndotl = dot(N, L);
-  float shadow = sampleShadowPCF(worldPos, N);
+  float shadow = sampleShadowPCF(worldPos, N, max(ndotl, 0.0));
+  outShadow = shadow;
   float lit = ndotl * mix(0.28, 1.0, shadow);
 
   // 3-step comic cel bands with tight anti-aliased transitions
@@ -214,12 +221,14 @@ vec3 computeComicLighting(
     vec4 posRad = uPointLightPosRad[i];
     vec4 colInt = uPointLightColor[i];
     vec3 toLight = posRad.xyz - worldPos;
-    float d = length(toLight);
     float rad = max(posRad.w, 0.01);
-    if (d < rad) {
+    float d2 = dot(toLight, toLight);
+    if (d2 < rad * rad) {
+      float invD = inversesqrt(max(d2, 1e-6));
+      float d = d2 * invD;
       float att = 1.0 - (d / rad);
       att = att * att;
-      vec3 pDir = toLight / max(d, 0.001);
+      vec3 pDir = toLight * invD;
       float pNdotL = clamp(dot(N, pDir) * 0.7 + 0.3, 0.12, 1.0);
       float celLight = smoothstep(0.15, 0.45, pNdotL) * 0.55 + 0.45;
       pointAccum += colInt.rgb * (colInt.w * att * celLight);
@@ -243,9 +252,21 @@ vec3 computeComicLighting(
   }
 
   // Apply Fog of War twilight + subtle far sunlit-mint atmospheric haze (cloud blend happens per-shader)
-  fogMasks = sampleFogMasks(worldPos);
-  color = applyExploredTwilight(color, fogMasks.y);
+  color = applyExploredTwilight(color, preFogMasks.y);
   color = applyAtmosphericHaze(color, viewPos);
 
   return color;
+}
+
+vec3 computeComicLighting(
+  vec3 albedo,
+  vec3 worldPos,
+  vec3 worldNormal,
+  vec3 viewPos,
+  float specHatch,
+  out vec2 fogMasks
+) {
+  fogMasks = sampleFogMasks(worldPos);
+  float unusedShadow;
+  return computeComicLighting(albedo, worldPos, worldNormal, viewPos, specHatch, fogMasks, unusedShadow);
 }

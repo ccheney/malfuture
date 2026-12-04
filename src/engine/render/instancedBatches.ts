@@ -43,6 +43,50 @@ interface AmbientPackItem {
   colorStyle?: number;
 }
 
+function uploadBufferSlice(
+  gl: { ARRAY_BUFFER: number; bufferSubData: (target: number, offset: number, data: ArrayBufferView) => void },
+  data: Float32Array,
+  floatCount: number
+): void {
+  if (gl.bufferSubData.length >= 5) {
+    (
+      gl.bufferSubData as unknown as (
+        target: number,
+        dstByteOffset: number,
+        srcData: Float32Array,
+        srcOffset: number,
+        length: number
+      ) => void
+    )(gl.ARRAY_BUFFER, 0, data, 0, floatCount);
+  } else {
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, floatCount));
+  }
+}
+
+interface CrystalSpatialChunk {
+  bitLo: number;
+  bitHi: number;
+  vir: Float32Array;
+  virFloats: number;
+  vol: Float32Array;
+  volFloats: number;
+}
+
+interface DebrisCacheState {
+  rubbleArr: unknown;
+  rubbleLen: number;
+  rubbleFirst: unknown;
+  rubbleLast: unknown;
+  wreckArr: unknown;
+  wreckLen: number;
+  wreckFirst: unknown;
+  wreckLast: unknown;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
 export const instancedBatchesMethods = {
   _setupCrystalInstancing(this: RendererContext): void {
     const crystals = this.modelLibrary?.crystals;
@@ -67,129 +111,249 @@ export const instancedBatchesMethods = {
     const cSysRaw = sim?.crystalSim || sim?.crystals || sim?.crystalGrid || this.map?.crystals || null;
     const cSysMeta = Array.isArray(cSysRaw) ? null : (cSysRaw as RenderCrystalSystem | null);
     const crystalVersion = cSysMeta?.renderVersion !== undefined ? cSysMeta.renderVersion : cSysMeta?.version;
-    if (
-      cSysRaw &&
-      cSysRaw === this._lastCrystalRef &&
-      crystalVersion !== undefined &&
-      crystalVersion === this._lastCrystalVersion
-    ) {
-      return;
+    const sameRef = Boolean(cSysRaw && cSysRaw === this._lastCrystalRef);
+    const verKnown = crystalVersion !== undefined;
+    const needsRebuild = !(sameRef && verKnown && crystalVersion === this._lastCrystalVersion);
+
+    const CHUNK_GRID = 8;
+    let chunks = (this as { _crystalChunks?: CrystalSpatialChunk[] })._crystalChunks;
+    if (!chunks) {
+      chunks = [];
+      for (let cz = 0; cz < CHUNK_GRID; cz++) {
+        for (let cx = 0; cx < CHUNK_GRID; cx++) {
+          const cid = cz * CHUNK_GRID + cx;
+          chunks.push({
+            bitLo: cid < 32 ? (1 << cid) >>> 0 : 0,
+            bitHi: cid >= 32 ? (1 << (cid - 32)) >>> 0 : 0,
+            vir: new Float32Array(256 * 8),
+            virFloats: 0,
+            vol: new Float32Array(128 * 8),
+            volFloats: 0,
+          });
+        }
+      }
+      (this as { _crystalChunks?: CrystalSpatialChunk[] })._crystalChunks = chunks;
     }
 
-    const virData = this.crystalInstData;
-    const volData = this._voltaicInstData;
     const splitVoltaicMesh = Boolean(this._voltaicMesh && this._voltaicMesh !== this._viridianMesh);
-    let virCount = 0;
-    let volCount = 0;
     const size = this.mapSize;
+    const worldSpan = Math.max(1, this.mapWorldSize || size * TILE_SIZE);
+    const chunkSize = Math.max(1, worldSpan / CHUNK_GRID);
 
-    const pushCrystal = (
-      wx: number,
-      wy: number,
-      wz: number,
-      scale: number,
-      yaw: number,
-      phase: number,
-      typeFloat: number,
-      objSlot: number
-    ): void => {
-      const targetVol = splitVoltaicMesh && typeFloat > 0.5;
-      const buf = targetVol ? volData : virData;
-      const c = targetVol ? volCount : virCount;
-      if (c >= MAX_CRYSTAL_INSTANCES) return;
-      const o = c * 8;
-      buf[o] = wx;
-      buf[o + 1] = wy;
-      buf[o + 2] = wz;
-      buf[o + 3] = scale;
-      buf[o + 4] = yaw;
-      buf[o + 5] = phase;
-      buf[o + 6] = typeFloat;
-      buf[o + 7] = encodeObjectId(objSlot);
-      if (targetVol) volCount++;
-      else virCount++;
-    };
-
-    if (cSysMeta && cSysMeta.instanceData && typeof cSysMeta.instanceCount === 'number') {
-      const src = cSysMeta.instanceData;
-      const n = Math.min(cSysMeta.instanceCount, MAX_CRYSTAL_INSTANCES);
-      for (let i = 0; i < n; i++) {
-        const s = i * 8;
-        const rawV = src[s + 6];
-        const typeFloat = rawV >= 2.5 ? 2.0 : rawV >= 1.5 ? 1.0 : 0.0;
-        pushCrystal(src[s], src[s + 1], src[s + 2], src[s + 3], src[s + 4], src[s + 5], typeFloat, 180 + i);
+    if (needsRebuild) {
+      for (let c = 0; c < chunks.length; c++) {
+        chunks[c].virFloats = 0;
+        chunks[c].volFloats = 0;
       }
-    } else if (Array.isArray(cSysRaw)) {
-      const cList = cSysRaw as RenderCrystalNode[];
-      for (let i = 0; i < cList.length; i++) {
-        const c = cList[i];
-        if (!c || (c.amount !== undefined && c.amount <= 0)) continue;
-        const wx = c.x ?? ((c.tx ?? 0) + 0.5) * TILE_SIZE;
-        const wz = c.z ?? ((c.tz ?? 0) + 0.5) * TILE_SIZE;
-        const wy = c.y ?? this.sampleTerrainHeight(wx, wz);
-        const amtNorm = c.amount !== undefined ? clamp(c.amount / 100, 0.15, 1.0) : 0.8;
-        const sprout = c.sproutScale ?? 1.0;
-        const scale = (c.scale ?? 0.42 + amtNorm * 0.78) * sprout;
-        const yaw = c.yaw ?? (i * 2.39996) % (Math.PI * 2);
-        const phase = c.phase ?? i * 0.73;
-        const typeFloat = c.type === 'voltaic' || c.type === 2 ? 1.0 : 0.0;
-        pushCrystal(wx, wy, wz, scale, yaw, phase, typeFloat, 180 + i);
-      }
-    } else if (cSysMeta && (cSysMeta.amount || cSysMeta.amounts)) {
-      const amounts = cSysMeta.amount || cSysMeta.amounts;
-      if (amounts) {
-        const types = cSysMeta.variant || cSysMeta.type || cSysMeta.types || cSysMeta.crystalType;
-        const sproutTime = cSysMeta.sproutTime;
-        for (let tz = 0; tz < size; tz++) {
-          for (let tx = 0; tx < size; tx++) {
-            const idx = tz * size + tx;
-            const amt = amounts[idx];
-            if (!amt || amt <= 0) continue;
-            const tVal = types ? types[idx] : 1;
-            const isVoltaic = tVal === 3 || tVal === 'starfire' ? 2.0 : tVal === 2 || tVal === 'voltaic' ? 1.0 : 0.0;
+      let totalCollected = 0;
 
-            const hash = Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453;
-            const fractH = hash - Math.floor(hash);
-            const wx = (tx + 0.35 + fractH * 0.3) * TILE_SIZE;
-            const wz = (tz + 0.35 + ((fractH * 7.13) % 1) * 0.3) * TILE_SIZE;
-            const wy = this.sampleTerrainHeight(wx, wz);
-
-            const stage = amt >= 75 ? 1.0 : amt >= 50 ? 0.82 : amt >= 25 ? 0.64 : 0.44;
-            let sprout = 1.0;
-            if (sproutTime && sproutTime[idx] > 0) {
-              const age = Math.max(0, time - sproutTime[idx]);
-              if (age < 1.2) {
-                const p = age / 1.2;
-                sprout = 0.1 + 0.9 * (1 + Math.sin(p * Math.PI) * 0.18) * p;
-              }
-            }
-
-            const yaw = fractH * Math.PI * 2;
-            const phase = fractH * 6.283;
-            pushCrystal(wx, wy, wz, stage * sprout, yaw, phase, isVoltaic, 180 + idx);
+      const pushCrystal = (
+        wx: number,
+        wy: number,
+        wz: number,
+        scale: number,
+        yaw: number,
+        phase: number,
+        typeFloat: number,
+        objSlot: number
+      ): void => {
+        if (totalCollected >= MAX_CRYSTAL_INSTANCES) return;
+        totalCollected++;
+        const cx = clamp(Math.floor(wx / chunkSize), 0, CHUNK_GRID - 1);
+        const cz = clamp(Math.floor(wz / chunkSize), 0, CHUNK_GRID - 1);
+        const chunk = chunks[cz * CHUNK_GRID + cx];
+        const targetVol = splitVoltaicMesh && typeFloat > 0.5;
+        if (targetVol) {
+          let buf = chunk.vol;
+          const o = chunk.volFloats;
+          if (o + 8 > buf.length) {
+            const grown = new Float32Array(buf.length * 2);
+            grown.set(buf);
+            buf = grown;
+            chunk.vol = grown;
           }
+          buf[o] = wx;
+          buf[o + 1] = wy;
+          buf[o + 2] = wz;
+          buf[o + 3] = scale;
+          buf[o + 4] = yaw;
+          buf[o + 5] = phase;
+          buf[o + 6] = typeFloat;
+          buf[o + 7] = encodeObjectId(objSlot);
+          chunk.volFloats = o + 8;
+        } else {
+          let buf = chunk.vir;
+          const o = chunk.virFloats;
+          if (o + 8 > buf.length) {
+            const grown = new Float32Array(buf.length * 2);
+            grown.set(buf);
+            buf = grown;
+            chunk.vir = grown;
+          }
+          buf[o] = wx;
+          buf[o + 1] = wy;
+          buf[o + 2] = wz;
+          buf[o + 3] = scale;
+          buf[o + 4] = yaw;
+          buf[o + 5] = phase;
+          buf[o + 6] = typeFloat;
+          buf[o + 7] = encodeObjectId(objSlot);
+          chunk.virFloats = o + 8;
+        }
+      };
+
+      if (cSysMeta && cSysMeta.instanceData && typeof cSysMeta.instanceCount === 'number') {
+        const src = cSysMeta.instanceData;
+        const n = Math.min(cSysMeta.instanceCount, MAX_CRYSTAL_INSTANCES);
+        for (let i = 0; i < n; i++) {
+          const s = i * 8;
+          const rawV = src[s + 6];
+          const typeFloat = rawV >= 2.5 ? 2.0 : rawV >= 1.5 ? 1.0 : 0.0;
+          pushCrystal(src[s], src[s + 1], src[s + 2], src[s + 3], src[s + 4], src[s + 5], typeFloat, 180 + i);
+        }
+      } else if (Array.isArray(cSysRaw)) {
+        const cList = cSysRaw as RenderCrystalNode[];
+        for (let i = 0; i < cList.length; i++) {
+          const c = cList[i];
+          if (!c || (c.amount !== undefined && c.amount <= 0)) continue;
+          const wx = c.x ?? ((c.tx ?? 0) + 0.5) * TILE_SIZE;
+          const wz = c.z ?? ((c.tz ?? 0) + 0.5) * TILE_SIZE;
+          const wy = c.y ?? this.sampleTerrainHeight(wx, wz);
+          const amtNorm = c.amount !== undefined ? clamp(c.amount / 100, 0.15, 1.0) : 0.8;
+          const sprout = c.sproutScale ?? 1.0;
+          const scale = (c.scale ?? 0.42 + amtNorm * 0.78) * sprout;
+          const yaw = c.yaw ?? (i * 2.39996) % (Math.PI * 2);
+          const phase = c.phase ?? i * 0.73;
+          const typeFloat = c.type === 'voltaic' || c.type === 2 ? 1.0 : 0.0;
+          pushCrystal(wx, wy, wz, scale, yaw, phase, typeFloat, 180 + i);
+        }
+      } else if (cSysMeta && (cSysMeta.amount || cSysMeta.amounts)) {
+        const amounts = cSysMeta.amount || cSysMeta.amounts;
+        if (amounts) {
+          const types = cSysMeta.variant || cSysMeta.type || cSysMeta.types || cSysMeta.crystalType;
+          const sproutTime = cSysMeta.sproutTime;
+          for (let tz = 0; tz < size; tz++) {
+            for (let tx = 0; tx < size; tx++) {
+              const idx = tz * size + tx;
+              const amt = amounts[idx];
+              if (!amt || amt <= 0) continue;
+              const tVal = types ? types[idx] : 1;
+              const isVoltaic = tVal === 3 || tVal === 'starfire' ? 2.0 : tVal === 2 || tVal === 'voltaic' ? 1.0 : 0.0;
+
+              const hash = Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453;
+              const fractH = hash - Math.floor(hash);
+              const wx = (tx + 0.35 + fractH * 0.3) * TILE_SIZE;
+              const wz = (tz + 0.35 + ((fractH * 7.13) % 1) * 0.3) * TILE_SIZE;
+              const wy = this.sampleTerrainHeight(wx, wz);
+
+              const stage = amt >= 75 ? 1.0 : amt >= 50 ? 0.82 : amt >= 25 ? 0.64 : 0.44;
+              let sprout = 1.0;
+              if (sproutTime && sproutTime[idx] > 0) {
+                const age = Math.max(0, time - sproutTime[idx]);
+                if (age < 1.2) {
+                  const p = age / 1.2;
+                  sprout = 0.1 + 0.9 * (1 + Math.sin(p * Math.PI) * 0.18) * p;
+                }
+              }
+
+              const yaw = fractH * Math.PI * 2;
+              const phase = fractH * 6.283;
+              pushCrystal(wx, wy, wz, stage * sprout, yaw, phase, isVoltaic, 180 + idx);
+            }
+          }
+        }
+      }
+
+      this._lastCrystalRef = cSysRaw;
+      if (crystalVersion !== undefined) {
+        this._lastCrystalVersion = crystalVersion;
+      }
+    }
+
+    let maskLo = 0xffffffff;
+    let maskHi = 0xffffffff;
+    const camBounds = this._ambientCullBounds;
+    const shadowBounds = this._shadowCullBounds;
+    if (camBounds && camBounds.maxX > camBounds.minX && camBounds.maxZ > camBounds.minZ) {
+      const minX =
+        shadowBounds && shadowBounds.maxX > shadowBounds.minX
+          ? Math.min(camBounds.minX, shadowBounds.minX)
+          : camBounds.minX;
+      const maxX =
+        shadowBounds && shadowBounds.maxX > shadowBounds.minX
+          ? Math.max(camBounds.maxX, shadowBounds.maxX)
+          : camBounds.maxX;
+      const minZ =
+        shadowBounds && shadowBounds.maxZ > shadowBounds.minZ
+          ? Math.min(camBounds.minZ, shadowBounds.minZ)
+          : camBounds.minZ;
+      const maxZ =
+        shadowBounds && shadowBounds.maxZ > shadowBounds.minZ
+          ? Math.max(camBounds.maxZ, shadowBounds.maxZ)
+          : camBounds.maxZ;
+      const cx0 = clamp(Math.floor(minX / chunkSize), 0, CHUNK_GRID - 1);
+      const cx1 = clamp(Math.floor(maxX / chunkSize), 0, CHUNK_GRID - 1);
+      const cz0 = clamp(Math.floor(minZ / chunkSize), 0, CHUNK_GRID - 1);
+      const cz1 = clamp(Math.floor(maxZ / chunkSize), 0, CHUNK_GRID - 1);
+      maskLo = 0;
+      maskHi = 0;
+      for (let cz = cz0; cz <= cz1; cz++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const cid = cz * CHUNK_GRID + cx;
+          if (cid < 32) maskLo = (maskLo | (1 << cid)) >>> 0;
+          else maskHi = (maskHi | (1 << (cid - 32))) >>> 0;
         }
       }
     }
 
+    const lastMask = this as { _crystalMaskLo?: number; _crystalMaskHi?: number };
+    if (!needsRebuild && lastMask._crystalMaskLo === maskLo && lastMask._crystalMaskHi === maskHi) {
+      return;
+    }
+    lastMask._crystalMaskLo = maskLo;
+    lastMask._crystalMaskHi = maskHi;
+
+    const virData = this.crystalInstData;
+    const volData = this._voltaicInstData;
+    let virFloats = 0;
+    let volFloats = 0;
+    const maxVirFloats = virData.length;
+    const maxVolFloats = volData.length;
+
+    for (let c = 0; c < chunks.length; c++) {
+      const chunk = chunks[c];
+      if ((chunk.bitLo & maskLo) === 0 && (chunk.bitHi & maskHi) === 0) continue;
+      const vf = chunk.virFloats;
+      if (vf > 0 && virFloats + vf <= maxVirFloats) {
+        const src = chunk.vir;
+        for (let f = 0; f < vf; f++) virData[virFloats + f] = src[f];
+        virFloats += vf;
+      }
+      if (splitVoltaicMesh) {
+        const lf = chunk.volFloats;
+        if (lf > 0 && volFloats + lf <= maxVolFloats) {
+          const src = chunk.vol;
+          for (let f = 0; f < lf; f++) volData[volFloats + f] = src[f];
+          volFloats += lf;
+        }
+      }
+    }
+
+    const virCount = virFloats >> 3;
+    const volCount = volFloats >> 3;
     this.viridianInstCount = virCount;
     this.voltaicInstCount = volCount;
     this.crystalInstCount = virCount + volCount;
     const gl = this.gl;
-    if (virCount > 0) {
+    if (virFloats > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this._crystalInstVbo);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, virData.subarray(0, virCount * 8));
+      uploadBufferSlice(gl, virData, virFloats);
     }
-    if (volCount > 0 && splitVoltaicMesh) {
+    if (volFloats > 0 && splitVoltaicMesh) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this._voltaicInstVbo);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, volData.subarray(0, volCount * 8));
+      uploadBufferSlice(gl, volData, volFloats);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-
-    this._lastCrystalRef = cSysRaw;
-    if (crystalVersion !== undefined) {
-      this._lastCrystalVersion = crystalVersion;
-    }
   },
 
   _disposePropBatches(this: RendererContext): void {
@@ -423,7 +587,7 @@ export const instancedBatchesMethods = {
       batch._dirty = false;
       if (writeFloats > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, dst.subarray(0, writeFloats));
+        uploadBufferSlice(gl, dst, writeFloats);
         boundAny = true;
       }
     }
@@ -492,6 +656,60 @@ export const instancedBatchesMethods = {
   _updateDebrisBatches(this: RendererContext, sim: RenderSimulationLike | null | undefined, bounds: CullBounds): void {
     const gl = this.gl;
     const { minX, maxX, minZ, maxZ } = bounds;
+    const rubble = sim?.rubblePiles as DebrisPackItem[] | undefined;
+    const wreck = sim?.wreckage as DebrisPackItem[] | undefined;
+    const rubbleLen = Array.isArray(rubble) ? rubble.length : -1;
+    const wreckLen = Array.isArray(wreck) ? wreck.length : -1;
+    const rubbleFirst = rubbleLen > 0 ? rubble![0] : null;
+    const rubbleLast = rubbleLen > 0 ? rubble![rubbleLen - 1] : null;
+    const wreckFirst = wreckLen > 0 ? wreck![0] : null;
+    const wreckLast = wreckLen > 0 ? wreck![wreckLen - 1] : null;
+
+    const holder = this as { _debrisCacheState?: DebrisCacheState };
+    let cs = holder._debrisCacheState;
+    if (!cs) {
+      cs = {
+        rubbleArr: null,
+        rubbleLen: -2,
+        rubbleFirst: null,
+        rubbleLast: null,
+        wreckArr: null,
+        wreckLen: -2,
+        wreckFirst: null,
+        wreckLast: null,
+        minX: NaN,
+        maxX: NaN,
+        minZ: NaN,
+        maxZ: NaN,
+      };
+      holder._debrisCacheState = cs;
+    }
+
+    const boundsSame =
+      Math.abs(minX - cs.minX) < 0.05 &&
+      Math.abs(maxX - cs.maxX) < 0.05 &&
+      Math.abs(minZ - cs.minZ) < 0.05 &&
+      Math.abs(maxZ - cs.maxZ) < 0.05;
+    const rubbleSame =
+      boundsSame &&
+      rubble === cs.rubbleArr &&
+      rubbleLen === cs.rubbleLen &&
+      rubbleFirst === cs.rubbleFirst &&
+      rubbleLast === cs.rubbleLast;
+    const wreckSame =
+      boundsSame &&
+      wreck === cs.wreckArr &&
+      wreckLen === cs.wreckLen &&
+      wreckFirst === cs.wreckFirst &&
+      wreckLast === cs.wreckLast;
+
+    if (rubbleSame && wreckSame) return;
+
+    cs.minX = minX;
+    cs.maxX = maxX;
+    cs.minZ = minZ;
+    cs.maxZ = maxZ;
+
     let boundAny = false;
 
     const packDebris = (
@@ -528,13 +746,25 @@ export const instancedBatchesMethods = {
       batch.count = count;
       if (count > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, count * 8));
+        uploadBufferSlice(gl, data, count * 8);
         boundAny = true;
       }
     };
 
-    packDebris(this._debrisBatches.rubbleMound, sim?.rubblePiles, 13.7);
-    packDebris(this._debrisBatches.unitWreck, sim?.wreckage, 41.3);
+    if (!rubbleSame) {
+      packDebris(this._debrisBatches.rubbleMound, rubble, 13.7);
+      cs.rubbleArr = rubble;
+      cs.rubbleLen = rubbleLen;
+      cs.rubbleFirst = rubbleFirst;
+      cs.rubbleLast = rubbleLast;
+    }
+    if (!wreckSame) {
+      packDebris(this._debrisBatches.unitWreck, wreck, 41.3);
+      cs.wreckArr = wreck;
+      cs.wreckLen = wreckLen;
+      cs.wreckFirst = wreckFirst;
+      cs.wreckLast = wreckLast;
+    }
     if (boundAny) gl.bindBuffer(gl.ARRAY_BUFFER, null);
   },
 
@@ -600,6 +830,7 @@ export const instancedBatchesMethods = {
   },
 
   _computeAmbientCullBounds(this: RendererContext, camera: CameraLike | null | undefined): CullBounds {
+    const out = this._ambientCullBounds || { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
     if (camera && typeof camera.getFrustumGroundQuad === 'function') {
       const quad = camera.getFrustumGroundQuad(0);
       if (quad && quad.length >= 4) {
@@ -616,13 +847,21 @@ export const instancedBatchesMethods = {
           if (qz > maxZ) maxZ = qz;
         }
         const pad = 18.0;
-        return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
+        out.minX = minX - pad;
+        out.maxX = maxX + pad;
+        out.minZ = minZ - pad;
+        out.maxZ = maxZ + pad;
+        return out;
       }
     }
     const cx = camera?.targetX ?? this.mapWorldSize * 0.5;
     const cz = camera?.targetZ ?? this.mapWorldSize * 0.5;
     const span = Math.max(48.0, (camera?.height || 42.0) * 1.55);
-    return { minX: cx - span, maxX: cx + span, minZ: cz - span, maxZ: cz + span };
+    out.minX = cx - span;
+    out.maxX = cx + span;
+    out.minZ = cz - span;
+    out.maxZ = cz + span;
+    return out;
   },
 
   _updateAmbientBatches(this: RendererContext, sim: RenderSimulationLike | null | undefined, camera: CameraLike): void {
@@ -678,7 +917,7 @@ export const instancedBatchesMethods = {
       batch.count = count;
       if (count > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, count * 8));
+        uploadBufferSlice(gl, data, count * 8);
       }
     };
 
@@ -746,21 +985,30 @@ export const instancedBatchesMethods = {
     }
 
     // 4. Instanced Vitrix Crystals (Viridian + Voltaic)
-    const drawCrystalBatch = (mesh: UploadedMeshLike | ModelPartLike | null, instCount: number): void => {
-      if (instCount <= 0 || !mesh) return;
-      const instVao = this._crystalVaos.get(mesh);
-      const cProg = this.programs.crystalInstanced;
-      if (!instVao || !cProg) return;
-      gl.useProgram(cProg);
-      this._bindCommonLightingUniforms(cProg, camera, time);
-      gl.bindVertexArray(instVao);
-      gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, instCount);
-      this._stats.drawCalls++;
-      this._stats.triangles += (mesh.indexCount / 3) * instCount;
-    };
-    drawCrystalBatch(this._viridianMesh, this.viridianInstCount);
-    if (this._voltaicMesh && this._voltaicMesh !== this._viridianMesh) {
-      drawCrystalBatch(this._voltaicMesh, this.voltaicInstCount);
+    const splitVoltaic = Boolean(this._voltaicMesh && this._voltaicMesh !== this._viridianMesh);
+    const hasVir = this.viridianInstCount > 0 && Boolean(this._viridianMesh);
+    const hasVol = splitVoltaic && this.voltaicInstCount > 0 && Boolean(this._voltaicMesh);
+    const cProg = this.programs.crystalInstanced;
+    if (cProg && (hasVir || hasVol)) {
+      let boundProgram = false;
+      const drawCrystalBatch = (mesh: UploadedMeshLike | ModelPartLike | null, instCount: number): void => {
+        if (instCount <= 0 || !mesh) return;
+        const instVao = this._crystalVaos.get(mesh);
+        if (!instVao) return;
+        if (!boundProgram) {
+          gl.useProgram(cProg);
+          this._bindCommonLightingUniforms(cProg, camera, time);
+          boundProgram = true;
+        }
+        gl.bindVertexArray(instVao);
+        gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, instCount);
+        this._stats.drawCalls++;
+        this._stats.triangles += (mesh.indexCount / 3) * instCount;
+      };
+      drawCrystalBatch(this._viridianMesh, this.viridianInstCount);
+      if (splitVoltaic) {
+        drawCrystalBatch(this._voltaicMesh, this.voltaicInstCount);
+      }
     }
   },
 };

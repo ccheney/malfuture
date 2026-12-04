@@ -851,6 +851,8 @@ export const serializationMethods = {
     this._updateWallConnections();
     this.recalculateEconomy();
     this._rebuildInfluenceField();
+    this._rebuildEntityIndexMaps();
+    this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();
     this._checkVictory();
     return true;

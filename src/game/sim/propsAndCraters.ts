@@ -685,6 +685,7 @@ export const propsAndCratersMethods = {
     this.pathfinder?.invalidateReachabilityCache?.();
     this.craters.push({ x: wx, z: wz, radius, depth, time: this.time });
     if (this.crystalSim) {
+      this.crystalSim.invalidateWorldHeights?.(minTx - 1, maxTx + 1, minTz - 1, maxTz + 1);
       this.crystalSim._dirty = true;
     }
     if (this.craters.length > 120) {

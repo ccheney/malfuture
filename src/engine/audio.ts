@@ -376,6 +376,22 @@ export const VOICE_CUES: readonly string[] = [
   'victory_signoff',
   'defeat_signoff',
 ];
+const VOICE_CUES_SET = new Set<string>(VOICE_CUES);
+const CORE_PRELOAD_KEYS = new Set<string>([
+  'select',
+  'move',
+  'attack',
+  'ui_click',
+  'laser',
+  'cannon',
+  'rocket',
+  'explosion_small',
+  'explosion_big',
+  'hit_metal',
+  'build_start',
+  'build_complete',
+]);
+const MAX_CONCURRENT_AUDIO_LOADS = 6;
 
 export const VOICE_COOLDOWNS: Record<string, number> = {
   under_attack: 12,
@@ -609,6 +625,12 @@ export class AudioEngine {
   private _voicePlaying: boolean;
   private _activeAnnouncement: QueuedAnnouncement | null;
   private _lastCueTime: Map<string, number>;
+  private _factionDryBus: Map<string, AudioNode>;
+  private _factionDriveBus: Map<string, AudioNode>;
+  private _driveCurveCache: Map<number, Float32Array<ArrayBuffer>>;
+  private _preloadQueue: Array<{ priority: number; task: () => Promise<void> }>;
+  private _preloadInFlight: number;
+  private _voicePreloadedFactions: Set<string>;
   muted: boolean;
   volume: number;
   masterVolume: number;
@@ -683,6 +705,12 @@ export class AudioEngine {
     this._voicePlaying = false;
     this._activeAnnouncement = null;
     this._lastCueTime = new Map();
+    this._factionDryBus = new Map();
+    this._factionDriveBus = new Map();
+    this._driveCurveCache = new Map();
+    this._preloadQueue = [];
+    this._preloadInFlight = 0;
+    this._voicePreloadedFactions = new Set();
 
     this.muted = false;
     this.volume = 0.72; // SFX & voice bus volume (0..1)
@@ -843,6 +871,53 @@ export class AudioEngine {
       this.noiseBuffer = this._createNoiseBuffer(1.8, 'white');
       this.warmNoiseBuffer = this._createNoiseBuffer(1.8, 'pink');
       this.brownNoiseBuffer = this._createNoiseBuffer(1.8, 'brown');
+
+      (this.ctx as ExtendedAudioContext & { __mfSharedAudioRes?: unknown }).__mfSharedAudioRes = {
+        whiteNoise: this.noiseBuffer,
+        warmNoise: this.warmNoiseBuffer,
+        brownNoise: this.brownNoiseBuffer,
+        driveCurve: this._createDriveCurve(1.85),
+        driveByDest: new WeakMap(),
+      };
+
+      // Pre-build 5 static per-faction EQ sub-buses (dry & driven) to avoid per-sound BiquadFilter allocations
+      this._factionDryBus.clear();
+      this._factionDriveBus.clear();
+      if (typeof this.ctx.createBiquadFilter === 'function') {
+        for (const facKey of Object.keys(FACTION_AUDIO_PROFILES)) {
+          const prof = FACTION_AUDIO_PROFILES[facKey];
+          const buildChain = (dest: AudioNode): AudioNode => {
+            if (prof?.formants && prof.formants.length > 0) {
+              let head: AudioNode | null = null;
+              let prev: AudioNode | null = null;
+              for (const f of prof.formants) {
+                const eq = this.ctx!.createBiquadFilter();
+                eq.type = 'peaking';
+                eq.frequency.value = f.freq;
+                eq.Q.value = f.q;
+                eq.gain.value = f.gain;
+                if (!head) head = eq;
+                if (prev) prev.connect(eq);
+                prev = eq;
+              }
+              if (prev) prev.connect(dest);
+              return head || dest;
+            }
+            if (prof?.eqType) {
+              const eq = this.ctx!.createBiquadFilter();
+              eq.type = prof.eqType;
+              eq.frequency.value = prof.eqFreq ?? 1000;
+              eq.Q.value = prof.eqQ ?? 1.0;
+              eq.gain.value = prof.eqGain ?? 0;
+              eq.connect(dest);
+              return eq;
+            }
+            return dest;
+          };
+          if (this.sfxGain) this._factionDryBus.set(facKey, buildChain(this.sfxGain));
+          if (this.driveNode) this._factionDriveBus.set(facKey, buildChain(this.driveNode));
+        }
+      }
     }
 
     if (this.ctx.state === 'suspended') {
@@ -856,22 +931,53 @@ export class AudioEngine {
     return true;
   }
 
+  private _enqueuePreload(priority: number, task: () => Promise<void>): void {
+    this._preloadQueue.push({ priority, task });
+    this._drainPreloadQueue();
+  }
+
+  private _drainPreloadQueue(): void {
+    if (!this.ctx || this._preloadInFlight >= MAX_CONCURRENT_AUDIO_LOADS || this._preloadQueue.length === 0) return;
+    while (this._preloadInFlight < MAX_CONCURRENT_AUDIO_LOADS && this._preloadQueue.length > 0) {
+      let bestIdx = 0;
+      let bestPri = this._preloadQueue[0].priority;
+      for (let i = 1; i < this._preloadQueue.length; i++) {
+        if (this._preloadQueue[i].priority < bestPri) {
+          bestPri = this._preloadQueue[i].priority;
+          bestIdx = i;
+        }
+      }
+      const next = this._preloadQueue.splice(bestIdx, 1)[0];
+      this._preloadInFlight++;
+      Promise.resolve()
+        .then(() => next.task())
+        .catch(() => {})
+        .finally(() => {
+          this._preloadInFlight = Math.max(0, this._preloadInFlight - 1);
+          this._drainPreloadQueue();
+        });
+    }
+  }
+
   private _preloadSamples(): void {
     if (!this.ctx || typeof fetch !== 'function' || this._samplesStarted) return;
     this._samplesStarted = true;
     for (const [key, entry] of Object.entries(SFX_MANIFEST)) {
       const list: AudioBuffer[] = [];
       this.samples.set(key, list);
+      const priority = CORE_PRELOAD_KEYS.has(key) ? 0 : 1;
       for (const url of entry.urls) {
-        fetch(url)
-          .then((res) => (res.ok ? res.arrayBuffer() : null))
-          .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
-          .then((buf) => {
-            if (buf) list.push(buf);
-          })
-          .catch(() => {
-            // Keep procedural synthesis fallback silently active if sample fails
-          });
+        this._enqueuePreload(priority, () =>
+          fetch(url)
+            .then((res) => (res.ok ? res.arrayBuffer() : null))
+            .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+            .then((buf) => {
+              if (buf) list.push(buf);
+            })
+            .catch(() => {
+              // Keep procedural synthesis fallback silently active if sample fails
+            })
+        );
       }
     }
   }
@@ -879,8 +985,12 @@ export class AudioEngine {
   preloadVoices(faction = this.localFaction): void {
     if (!this.ctx || typeof fetch !== 'function') return;
     const fac = normalizeFaction(faction, this.localFaction);
+    if (this._voicePreloadedFactions.has(fac)) return;
+    this._voicePreloadedFactions.add(fac);
     for (const cue of VOICE_CUES) {
-      void this._loadVoiceBuffer(fac, cue);
+      const cacheKey = `${fac}/${cue}`;
+      if (this._voiceBuffers.has(cacheKey) || this._voiceLoading.has(cacheKey)) continue;
+      this._enqueuePreload(2, () => this._loadVoiceBuffer(fac, cue).then(() => {}));
     }
   }
 
@@ -1339,16 +1449,7 @@ export class AudioEngine {
     activeSet.add(token);
     this._totalActiveVoices += 1;
     const expiresAt = this._nowSec() + dur;
-    const timer =
-      typeof setTimeout === 'function'
-        ? setTimeout(
-            () => {
-              this._releaseSynthVoice(token);
-            },
-            Math.ceil(dur * 1000) + 15
-          )
-        : null;
-    this._synthExpiries.set(token, { key, expiresAt, timer });
+    this._synthExpiries.set(token, { key, expiresAt, timer: null });
   }
 
   private _reserveSynthVoice(key: string, durationSec: number, ignoreGlobalCap = false): boolean {
@@ -1455,6 +1556,8 @@ export class AudioEngine {
   }
 
   private _createDriveCurve(amount = 1.45): Float32Array<ArrayBuffer> {
+    const cached = this._driveCurveCache.get(amount);
+    if (cached) return cached;
     const n = 256;
     const curve = new Float32Array(n);
     const norm = Math.tanh(amount);
@@ -1462,6 +1565,7 @@ export class AudioEngine {
       const x = (i * 2) / n - 1;
       curve[i] = Math.tanh(x * amount) / norm;
     }
+    this._driveCurveCache.set(amount, curve);
     return curve;
   }
 
@@ -1650,35 +1754,12 @@ export class AudioEngine {
 
   private _routeGain(
     gainNode: GainNode,
-    { drive = false, reverb = 0, pan = 0, airFreq = 14500, faction = null }: RouteGainOpts = {}
+    { drive = false, reverb = 0, pan = 0, airFreq = 14500, faction = null }: RouteGainOpts = {},
+    cleanupNodes?: AudioNode[]
   ): void {
     const ctx = this.ctx!;
     let tail: AudioNode = gainNode;
-
-    // Apply per-faction acoustic EQ coloration
-    if (faction && typeof ctx.createBiquadFilter === 'function') {
-      const prof = FACTION_AUDIO_PROFILES[normalizeFaction(faction, this.localFaction)];
-      if (prof?.formants) {
-        // Chitin dual-formant organic-cyber resonance (520 Hz + 1.6 kHz)
-        for (const f of prof.formants) {
-          const eq = ctx.createBiquadFilter();
-          eq.type = 'peaking';
-          eq.frequency.value = f.freq;
-          eq.Q.value = f.q;
-          eq.gain.value = f.gain;
-          tail.connect(eq);
-          tail = eq;
-        }
-      } else if (prof?.eqType) {
-        const eq = ctx.createBiquadFilter();
-        eq.type = prof.eqType;
-        eq.frequency.value = prof.eqFreq ?? 1000;
-        eq.Q.value = prof.eqQ ?? 1.0;
-        eq.gain.value = prof.eqGain ?? 0;
-        tail.connect(eq);
-        tail = eq;
-      }
-    }
+    if (cleanupNodes) cleanupNodes.push(gainNode);
 
     if (airFreq < 12000 && typeof ctx.createBiquadFilter === 'function') {
       const airFilter = ctx.createBiquadFilter();
@@ -1687,6 +1768,7 @@ export class AudioEngine {
       airFilter.Q.value = 0.65;
       tail.connect(airFilter);
       tail = airFilter;
+      if (cleanupNodes) cleanupNodes.push(airFilter);
     }
 
     if (Math.abs(pan) > 0.02 && typeof ctx.createStereoPanner === 'function') {
@@ -1694,18 +1776,23 @@ export class AudioEngine {
       panner.pan.value = clamp(pan, -0.9, 0.9);
       tail.connect(panner);
       tail = panner;
+      if (cleanupNodes) cleanupNodes.push(panner);
     }
 
+    const fac = faction ? normalizeFaction(faction, this.localFaction) : null;
     if (drive && this.driveNode) {
-      tail.connect(this.driveNode);
+      const dest = (fac && this._factionDriveBus.get(fac)) || this.driveNode;
+      tail.connect(dest);
     } else if (this.sfxGain) {
-      tail.connect(this.sfxGain);
+      const dest = (fac && this._factionDryBus.get(fac)) || this.sfxGain;
+      tail.connect(dest);
     }
     if (reverb > 0 && this.reverbSend && this._shedLevel < 2) {
       const send = ctx.createGain();
       send.gain.value = reverb;
       tail.connect(send);
       send.connect(this.reverbSend);
+      if (cleanupNodes) cleanupNodes.push(send);
     }
   }
 
@@ -1737,6 +1824,7 @@ export class AudioEngine {
     gain.gain.linearRampToValueAtTime(Math.max(0.001, gainPeak), t0 + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
 
+    const cleanup: AudioNode[] = [osc];
     if (opts.filterFreq) {
       const filt = ctx.createBiquadFilter();
       filt.type = opts.filterType || 'lowpass';
@@ -1747,11 +1835,21 @@ export class AudioEngine {
       filt.Q.value = opts.q || 1.0;
       osc.connect(filt);
       filt.connect(gain);
+      cleanup.push(filt);
     } else {
       osc.connect(gain);
     }
 
-    this._routeGain(gain, opts);
+    this._routeGain(gain, opts, cleanup);
+    if ('onended' in osc) {
+      osc.onended = () => {
+        for (let i = 0; i < cleanup.length; i++) {
+          try {
+            cleanup[i].disconnect();
+          } catch {}
+        }
+      };
+    }
     osc.start(t0);
     osc.stop(t0 + duration + 0.02);
   }
@@ -1793,6 +1891,7 @@ export class AudioEngine {
     mod.connect(modGain);
     modGain.connect(carrier.frequency);
 
+    const cleanup: AudioNode[] = [carrier, mod, modGain];
     if (opts.filterFreq) {
       const filt = ctx.createBiquadFilter();
       filt.type = opts.filterType || 'lowpass';
@@ -1803,11 +1902,21 @@ export class AudioEngine {
       filt.Q.value = opts.q || 0.9;
       carrier.connect(filt);
       filt.connect(gain);
+      cleanup.push(filt);
     } else {
       carrier.connect(gain);
     }
 
-    this._routeGain(gain, opts);
+    this._routeGain(gain, opts, cleanup);
+    if ('onended' in carrier) {
+      carrier.onended = () => {
+        for (let i = 0; i < cleanup.length; i++) {
+          try {
+            cleanup[i].disconnect();
+          } catch {}
+        }
+      };
+    }
     mod.start(t0);
     carrier.start(t0);
     mod.stop(t0 + duration + 0.02);
@@ -1848,9 +1957,19 @@ export class AudioEngine {
     gain.gain.linearRampToValueAtTime(Math.max(0.001, gainPeak), t0 + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
 
+    const cleanup: AudioNode[] = [src, filter];
     src.connect(filter);
     filter.connect(gain);
-    this._routeGain(gain, opts);
+    this._routeGain(gain, opts, cleanup);
+    if ('onended' in src) {
+      src.onended = () => {
+        for (let i = 0; i < cleanup.length; i++) {
+          try {
+            cleanup[i].disconnect();
+          } catch {}
+        }
+      };
+    }
     src.start(t0, Math.random() * 0.7, duration + 0.03);
   }
 
@@ -2263,7 +2382,7 @@ export class AudioEngine {
   playAnnouncement(cue: string, faction = this.localFaction): boolean {
     if (!cue || typeof cue !== 'string') return false;
     const normalizedCue = cue.toLowerCase();
-    if (!VOICE_CUES.includes(normalizedCue)) return false;
+    if (!VOICE_CUES_SET.has(normalizedCue)) return false;
 
     const fac = normalizeFaction(faction, this.localFaction);
     const now = this._nowSec();

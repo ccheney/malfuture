@@ -348,6 +348,14 @@ export class HoloCommsController {
   private _externalLoop: boolean;
   private _lastExternalRenderMs: number;
   private _freqBuf: Uint8Array<ArrayBuffer> | null;
+  private _binsBuf: Float32Array;
+  private _scanlinesCanvas: HTMLCanvasElement | null;
+  private _scanlinesKey: string;
+  private _bgGradCache: CanvasGradient | null;
+  private _bgGradKey: string;
+  private _snowCanvas: HTMLCanvasElement | null;
+  private _snowCtx: CanvasRenderingContext2D | null;
+  private _snowImg: ImageData | null;
   private _defeatActive: boolean;
   private _defeatRafId: number | null;
   private _defeatTimers: Array<ReturnType<typeof setTimeout>>;
@@ -385,6 +393,14 @@ export class HoloCommsController {
     this._externalLoop = Boolean(options.externalRenderLoop ?? false);
     this._lastExternalRenderMs = -Infinity;
     this._freqBuf = null;
+    this._binsBuf = new Float32Array(36);
+    this._scanlinesCanvas = null;
+    this._scanlinesKey = '';
+    this._bgGradCache = null;
+    this._bgGradKey = '';
+    this._snowCanvas = null;
+    this._snowCtx = null;
+    this._snowImg = null;
 
     this._defeatActive = false;
     this._defeatRafId = null;
@@ -870,7 +886,8 @@ export class HoloCommsController {
   _sampleAudioSpectrum(t: number): { bins: Float32Array; level: number } {
     const analyser = this.audio?.getVoiceAnalyser?.() || null;
     const bins = 36;
-    const out = new Float32Array(bins);
+    const out = this._binsBuf;
+    out.fill(0);
     let level = 0;
 
     if (analyser && typeof analyser.getByteFrequencyData === 'function') {
@@ -936,11 +953,16 @@ export class HoloCommsController {
 
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle radial backdrop glow
-    const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.52);
-    bgGrad.addColorStop(0, prof.glow);
-    bgGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = bgGrad;
+    // Subtle radial backdrop glow (cached per size/faction)
+    const gradKey = `${w}x${h}:${prof.glow}`;
+    if (!this._bgGradCache || this._bgGradKey !== gradKey) {
+      this._bgGradKey = gradKey;
+      const g = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.52);
+      g.addColorStop(0, prof.glow);
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      this._bgGradCache = g;
+    }
+    ctx.fillStyle = this._bgGradCache;
     ctx.fillRect(0, 0, w, h);
 
     // CRT squash transform during final signal-loss collapse
@@ -988,13 +1010,36 @@ export class HoloCommsController {
 
     ctx.restore();
 
-    // Horizontal scanlines
-    ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-    for (let y = 0; y < h; y += 3) {
-      ctx.fillRect(0, y, w, 1);
+    // Horizontal scanlines (cached offscreen canvas per dimension)
+    if (typeof this.doc?.createElement === 'function') {
+      const scanKey = `${w}x${h}`;
+      if (!this._scanlinesCanvas || this._scanlinesKey !== scanKey) {
+        this._scanlinesKey = scanKey;
+        if (!this._scanlinesCanvas) {
+          this._scanlinesCanvas = this.doc.createElement('canvas');
+        }
+        this._scanlinesCanvas.width = w;
+        this._scanlinesCanvas.height = h;
+        const sctx = this._scanlinesCanvas.getContext('2d');
+        if (sctx) {
+          sctx.clearRect(0, 0, w, h);
+          sctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+          for (let y = 0; y < h; y += 3) {
+            sctx.fillRect(0, y, w, 1);
+          }
+        }
+      }
+      if (this._scanlinesCanvas) {
+        ctx.drawImage(this._scanlinesCanvas, 0, 0, w, h);
+      }
+    } else {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      for (let y = 0; y < h; y += 3) {
+        ctx.fillRect(0, y, w, 1);
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     // Chromatic glitch slices & explosion flash when Yard is damaged
     if (this._glitchLevel > 0) {
@@ -1183,14 +1228,43 @@ export class HoloCommsController {
     if (fadeAlpha <= 0.02) return;
     const cols = 48;
     const rows = 28;
-    const cw = w / cols;
-    const ch = h / rows;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
+    if (typeof this.doc?.createElement === 'function' && !this._snowCanvas) {
+      this._snowCanvas = this.doc.createElement('canvas');
+      this._snowCanvas.width = cols;
+      this._snowCanvas.height = rows;
+      this._snowCtx = this._snowCanvas.getContext('2d');
+      this._snowImg = this._snowCtx ? this._snowCtx.createImageData(cols, rows) : null;
+    }
+    if (this._snowCanvas && this._snowCtx && this._snowImg) {
+      const data = this._snowImg.data;
+      const alphaByte = Math.round(0.38 * fadeAlpha * 255);
+      for (let i = 0; i < cols * rows; i++) {
+        const p = i * 4;
         if (Math.random() > 0.48) {
-          const lum = Math.floor(80 + Math.random() * 175);
-          ctx.fillStyle = `rgba(${lum}, ${lum}, ${Math.min(255, lum + 15)}, ${0.38 * fadeAlpha})`;
-          ctx.fillRect(x * cw, y * ch, cw, ch);
+          const lum = (80 + Math.random() * 175) | 0;
+          data[p] = lum;
+          data[p + 1] = lum;
+          data[p + 2] = lum + 15 > 255 ? 255 : lum + 15;
+          data[p + 3] = alphaByte;
+        } else {
+          data[p + 3] = 0;
+        }
+      }
+      this._snowCtx.putImageData(this._snowImg, 0, 0);
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this._snowCanvas, 0, 0, w, h);
+      ctx.restore();
+    } else {
+      const cw = w / cols;
+      const ch = h / rows;
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (Math.random() > 0.48) {
+            const lum = Math.floor(80 + Math.random() * 175);
+            ctx.fillStyle = `rgba(${lum}, ${lum}, ${Math.min(255, lum + 15)}, ${0.38 * fadeAlpha})`;
+            ctx.fillRect(x * cw, y * ch, cw, ch);
+          }
         }
       }
     }

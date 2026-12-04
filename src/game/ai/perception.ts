@@ -695,7 +695,11 @@ export class AIPerception {
   underAttack: boolean;
   baseThreatPos: { x: number; z: number } | null;
   recentDamageEvents: DamageAlertEvent[];
-  _prevFriendlyHp: Map<string, number>;
+  _prevFriendlyHp: Map<number, number>;
+  _nextFriendlyHp: Map<number, number>;
+  _visibleBuildingIds: Set<number>;
+  _aliveEnemyBuildingById: Map<number, AIBuildingState>;
+  _neutralGuardById: Map<number, AINeutralGuardRecord>;
 
   constructor(sim: AISimulationLike, teamId: number, diffConfig: AIDifficultyConfig = {}) {
     this.sim = sim;
@@ -757,6 +761,10 @@ export class AIPerception {
     this.baseThreatPos = null;
     this.recentDamageEvents = [];
     this._prevFriendlyHp = new Map();
+    this._nextFriendlyHp = new Map();
+    this._visibleBuildingIds = new Set();
+    this._aliveEnemyBuildingById = new Map();
+    this._neutralGuardById = new Map();
   }
 
   isEnemy(otherTeam: number | null | undefined): boolean {
@@ -826,8 +834,10 @@ export class AIPerception {
     this._lastFog = fog;
 
     // 1. Collect own live forces
-    const myBuildings: AIBuildingState[] = [];
-    const myUnits: AIUnitState[] = [];
+    const myBuildings = this._myBuildings;
+    const myUnits = this._myUnits;
+    myBuildings.length = 0;
+    myUnits.length = 0;
     const buildings = sim.buildings || [];
     const units = sim.units || [];
 
@@ -843,8 +853,6 @@ export class AIPerception {
         myUnits.push(u);
       }
     }
-    this._myBuildings = myBuildings;
-    this._myUnits = myUnits;
 
     // 2. Track recent friendly damage alerts (own telemetry only, zero FoW leaks)
     this._updateDamageEvents(myBuildings, myUnits, now);
@@ -872,7 +880,8 @@ export class AIPerception {
   }
 
   _updateDamageEvents(myBuildings: AIBuildingState[], myUnits: AIUnitState[], now: number): void {
-    const nextHp = new Map<string, number>();
+    const nextHp = this._nextFriendlyHp;
+    nextHp.clear();
     const combatDelay = REPAIR_CONFIG?.combatDelay ?? 4.0;
 
     for (let i = 0; i < this.recentDamageEvents.length; i++) {
@@ -882,40 +891,53 @@ export class AIPerception {
       }
     }
 
-    const recordHit = (key: string, entity: AIBuildingState | AIUnitState, severity: number): void => {
-      const prevHp = this._prevFriendlyHp.get(key);
-      nextHp.set(key, entity.hp);
-      const hpDropped = prevHp !== undefined && entity.hp < prevHp - 0.5;
-      const recentlyHit = (entity.selfRepairCooldown || 0) > combatDelay - 1.2 || (entity.hitFlash || 0) > 0.25;
-      if (hpDropped || (prevHp === undefined && recentlyHit)) {
-        this.recentDamageEvents.push({
-          x: entity.x,
-          z: entity.z,
-          severity,
-          time: now,
-          entityId: entity.id,
-        });
-      }
-    };
-
+    const prevMap = this._prevFriendlyHp;
     for (let i = 0; i < myBuildings.length; i++) {
       const b = myBuildings[i];
-      recordHit(`b:${b.id}`, b, b.type === 'yard' ? 3.0 : 2.0);
+      const key = b.id * 2;
+      const prevHp = prevMap.get(key);
+      nextHp.set(key, b.hp);
+      const hpDropped = prevHp !== undefined && b.hp < prevHp - 0.5;
+      const recentlyHit = (b.selfRepairCooldown || 0) > combatDelay - 1.2 || (b.hitFlash || 0) > 0.25;
+      if (hpDropped || (prevHp === undefined && recentlyHit)) {
+        this.recentDamageEvents.push({
+          x: b.x,
+          z: b.z,
+          severity: b.type === 'yard' ? 3.0 : 2.0,
+          time: now,
+          entityId: b.id,
+        });
+      }
     }
 
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
-      if (u.type === 'harvester' || u.type === 'mcv') {
-        recordHit(`u:${u.id}`, u, 1.5);
+      if (u.type !== 'harvester' && u.type !== 'mcv') continue;
+      const key = u.id * 2 + 1;
+      const prevHp = prevMap.get(key);
+      nextHp.set(key, u.hp);
+      const hpDropped = prevHp !== undefined && u.hp < prevHp - 0.5;
+      const recentlyHit = (u.selfRepairCooldown || 0) > combatDelay - 1.2 || (u.hitFlash || 0) > 0.25;
+      if (hpDropped || (prevHp === undefined && recentlyHit)) {
+        this.recentDamageEvents.push({
+          x: u.x,
+          z: u.z,
+          severity: 1.5,
+          time: now,
+          entityId: u.id,
+        });
       }
     }
 
     this._prevFriendlyHp = nextHp;
+    this._nextFriendlyHp = prevMap;
   }
 
   _perceiveEnemyBuildings(buildings: AIBuildingState[], fog: AIFogLike | null, now: number): void {
-    const visibleIds = new Set<number>();
-    const aliveEnemyById = new Map<number, AIBuildingState>();
+    const visibleIds = this._visibleBuildingIds;
+    visibleIds.clear();
+    const aliveEnemyById = this._aliveEnemyBuildingById;
+    aliveEnemyById.clear();
 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
@@ -934,23 +956,47 @@ export class AIPerception {
 
       const def: BuildingDef | undefined = BUILDINGS[b.type];
       visibleIds.add(b.id);
-      this.knownEnemyBuildings.set(b.id, {
-        id: b.id,
-        type: b.type,
-        team: b.team,
-        x: b.x,
-        z: b.z,
-        tx: b.tx,
-        tz: b.tz,
-        w: b.w || def?.w || 1,
-        h: b.h || def?.h || 1,
-        lastSeen: now,
-        isDefense: DEFENSE_BUILDING_TYPES.has(b.type) || def?.uiCategory === 'defenses' || Boolean(def?.weapon),
-        isProduction: PRODUCTION_BUILDING_TYPES.has(b.type) || Boolean(def?.trains),
-        isYard: b.type === 'yard',
-        hpEst: b.hp,
-        maxHp: b.maxHp || def?.hp || b.hp,
-      });
+      const existing = this.knownEnemyBuildings.get(b.id);
+      const w = b.w || def?.w || 1;
+      const h = b.h || def?.h || 1;
+      const isDefense = DEFENSE_BUILDING_TYPES.has(b.type) || def?.uiCategory === 'defenses' || Boolean(def?.weapon);
+      const isProduction = PRODUCTION_BUILDING_TYPES.has(b.type) || Boolean(def?.trains);
+      const isYard = b.type === 'yard';
+      const maxHp = b.maxHp || def?.hp || b.hp;
+      if (existing) {
+        existing.type = b.type;
+        existing.team = b.team;
+        existing.x = b.x;
+        existing.z = b.z;
+        existing.tx = b.tx;
+        existing.tz = b.tz;
+        existing.w = w;
+        existing.h = h;
+        existing.lastSeen = now;
+        existing.isDefense = isDefense;
+        existing.isProduction = isProduction;
+        existing.isYard = isYard;
+        existing.hpEst = b.hp;
+        existing.maxHp = maxHp;
+      } else {
+        this.knownEnemyBuildings.set(b.id, {
+          id: b.id,
+          type: b.type,
+          team: b.team,
+          x: b.x,
+          z: b.z,
+          tx: b.tx,
+          tz: b.tz,
+          w,
+          h,
+          lastSeen: now,
+          isDefense,
+          isProduction,
+          isYard,
+          hpEst: b.hp,
+          maxHp,
+        });
+      }
     }
 
     // Prune knownEnemyBuildings ONLY when live FoW sees that tile empty
@@ -990,27 +1036,47 @@ export class AIPerception {
 
       const def: UnitDef | undefined = UNITS[u.type];
       const movementClass = getMovementClass(u, def);
-      this.knownEnemyUnits.set(u.id, {
-        id: u.id,
-        type: u.type,
-        team: u.team,
-        x: u.x,
-        z: u.z,
-        flying: Boolean(u.flying || def?.flying),
-        movementClass,
-        lastSeen: now,
-        threatValue: computeUnitThreatValue(u, def),
-        hpEst: u.hp,
-        maxHp: u.maxHp || def?.hp || u.hp,
-        isHarvester: u.type === 'harvester',
-      });
+      const flying = Boolean(u.flying || def?.flying);
+      const threatValue = computeUnitThreatValue(u, def);
+      const maxHp = u.maxHp || def?.hp || u.hp;
+      const isHarvester = u.type === 'harvester';
+      const existing = this.knownEnemyUnits.get(u.id);
+      if (existing) {
+        existing.type = u.type;
+        existing.team = u.team;
+        existing.x = u.x;
+        existing.z = u.z;
+        existing.flying = flying;
+        existing.movementClass = movementClass;
+        existing.lastSeen = now;
+        existing.threatValue = threatValue;
+        existing.hpEst = u.hp;
+        existing.maxHp = maxHp;
+        existing.isHarvester = isHarvester;
+      } else {
+        this.knownEnemyUnits.set(u.id, {
+          id: u.id,
+          type: u.type,
+          team: u.team,
+          x: u.x,
+          z: u.z,
+          flying,
+          movementClass,
+          lastSeen: now,
+          threatValue,
+          hpEst: u.hp,
+          maxHp,
+          isHarvester,
+        });
+      }
     }
   }
 
   _perceiveNeutralGuards(fog: AIFogLike | null, now: number): void {
     if (!fog || typeof fog.isWorldVisible !== 'function') return;
     const guards = this.sim?.caches?.neutralEntities || [];
-    const byId = new Map<number, AINeutralGuardRecord>();
+    const byId = this._neutralGuardById;
+    byId.clear();
     for (let i = 0; i < guards.length; i++) {
       const g = guards[i];
       if (g && g.hp > 0) byId.set(g.id, g);

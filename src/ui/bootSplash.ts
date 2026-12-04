@@ -94,6 +94,10 @@ export class BootSplashController {
   private _tipIndex: number;
   private _embers: EmberParticle[];
   private _mistStreaks: MistStreak[];
+  private _mistGradCache: CanvasGradient[];
+  private _mistGradWidth: number;
+  private _sweepGradCache: CanvasGradient | null;
+  private _sweepGradKey: string;
   private _width: number;
   private _height: number;
   private _dpr: number;
@@ -149,6 +153,10 @@ export class BootSplashController {
 
     this._embers = [];
     this._mistStreaks = [];
+    this._mistGradCache = [];
+    this._mistGradWidth = 0;
+    this._sweepGradCache = null;
+    this._sweepGradKey = '';
     this._width = 1280;
     this._height = 720;
     this._dpr = 1;
@@ -321,7 +329,11 @@ export class BootSplashController {
     ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    // 1. Drifting atmospheric mist streaks
+    // 1. Drifting atmospheric mist streaks (cached gradients relative to local origin)
+    if (this._mistGradWidth !== w) {
+      this._mistGradWidth = w;
+      this._mistGradCache.length = 0;
+    }
     for (let i = 0; i < this._mistStreaks.length; i++) {
       const m = this._mistStreaks[i];
       m.x += m.speed * dt;
@@ -330,12 +342,19 @@ export class BootSplashController {
       const sx = m.x * w;
       const sy = m.y * h;
       const sw = m.w * w;
-      const grad = ctx.createLinearGradient(sx, sy, sx + sw, sy);
-      grad.addColorStop(0, `rgba(${m.tint}, 0)`);
-      grad.addColorStop(0.5, `rgba(${m.tint}, ${m.alpha})`);
-      grad.addColorStop(1, `rgba(${m.tint}, 0)`);
+      let grad = this._mistGradCache[i];
+      if (!grad) {
+        grad = ctx.createLinearGradient(0, 0, sw, 0);
+        grad.addColorStop(0, `rgba(${m.tint}, 0)`);
+        grad.addColorStop(0.5, `rgba(${m.tint}, ${m.alpha})`);
+        grad.addColorStop(1, `rgba(${m.tint}, 0)`);
+        this._mistGradCache[i] = grad;
+      }
+      ctx.save();
+      ctx.translate(sx, sy - m.h * 0.5);
       ctx.fillStyle = grad;
-      ctx.fillRect(sx, sy - m.h * 0.5, sw, m.h);
+      ctx.fillRect(0, 0, sw, m.h);
+      ctx.restore();
     }
 
     // 2. Vector Hexagonal Monolith Radar Reticle behind the title lockup
@@ -389,13 +408,18 @@ export class BootSplashController {
     }
     ctx.restore();
 
-    // Radar sweep wedge + concentric pulse ring
+    // Radar sweep wedge + concentric pulse ring (cached radial gradient per size)
     const sweepAngle = timeSec * 0.85;
-    const sweepGrad = ctx.createRadialGradient(0, 0, innerR * 0.2, 0, 0, baseR);
-    sweepGrad.addColorStop(0, 'rgba(44, 246, 255, 0.01)');
-    sweepGrad.addColorStop(0.75, 'rgba(44, 246, 255, 0.07)');
-    sweepGrad.addColorStop(1, 'rgba(44, 246, 255, 0.0)');
-    ctx.fillStyle = sweepGrad;
+    const sweepKey = `${innerR}:${baseR}`;
+    if (!this._sweepGradCache || this._sweepGradKey !== sweepKey) {
+      this._sweepGradKey = sweepKey;
+      const sg = ctx.createRadialGradient(0, 0, innerR * 0.2, 0, 0, baseR);
+      sg.addColorStop(0, 'rgba(44, 246, 255, 0.01)');
+      sg.addColorStop(0.75, 'rgba(44, 246, 255, 0.07)');
+      sg.addColorStop(1, 'rgba(44, 246, 255, 0.0)');
+      this._sweepGradCache = sg;
+    }
+    ctx.fillStyle = this._sweepGradCache;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, baseR, sweepAngle - 0.42, sweepAngle);

@@ -74,6 +74,7 @@
   </script>
 
   <link rel="stylesheet" href="./styles/loading.css">
+  <link rel="preload" as="image" href="./assets/loading-bg.jpg" fetchpriority="high">
   <link rel="stylesheet" href="./styles/hud.css">
   <link rel="stylesheet" href="./styles/expansion.css">
   <link rel="stylesheet" href="./styles/hudV2.css">
@@ -83,7 +84,7 @@
   <section id="mobile-gate" class="mobile-gate" aria-labelledby="mobile-gate-title" aria-hidden="true">
     <div class="comic-panel mobile-gate-card">
       <div class="mobile-gate-hero">
-        <img class="mobile-gate-art" src="./assets/og-image.png" alt="MALFUTURE cyberpunk megacity battle artwork" width="1200" height="630">
+        <img class="mobile-gate-art" src="./assets/og-image.png" alt="MALFUTURE cyberpunk megacity battle artwork" width="1200" height="630" loading="lazy" decoding="async">
         <div class="mobile-gate-scrim" aria-hidden="true"></div>
       </div>
       <div class="mobile-gate-body">

@@ -55,6 +55,16 @@ export const placementMethods = {
   },
 
   getInfluenceSources(this: Simulation, team: number): InfluenceSource[] {
+    if (!this._infSourcesCache) this._infSourcesCache = new Array(8);
+    const infVer = this._influenceVersion || 0;
+    let salvageHash = 0;
+    for (let i = 0; i < this.salvageNodes.length; i++) {
+      salvageHash = (salvageHash * 17 + (this.salvageNodes[i]?.owner ?? -1) + 2) | 0;
+    }
+    const cached = this._infSourcesCache[team];
+    if (cached && cached.tick === this.tick && cached.infVer === infVer && cached.salvageHash === salvageHash) {
+      return cached.sources;
+    }
     const sources: InfluenceSource[] = [];
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
@@ -88,6 +98,7 @@ export const placementMethods = {
         sources.push(extraInf[i]);
       }
     }
+    this._infSourcesCache[team] = { tick: this.tick, infVer, salvageHash, sources };
     return sources;
   },
 
@@ -98,7 +109,9 @@ export const placementMethods = {
     const cz = tz + h * 0.5;
     for (let i = 0; i < sources.length; i++) {
       const s = sources[i];
-      if (Math.hypot(cx - s.tx, cz - s.tz) <= s.radiusTiles) {
+      const dx = cx - s.tx;
+      const dz = cz - s.tz;
+      if (dx * dx + dz * dz <= s.radiusTiles * s.radiusTiles) {
         return true;
       }
     }
@@ -208,6 +221,8 @@ export const placementMethods = {
     tz: number
   ): SimBuildingState | null {
     if (type !== 'wallturret' && type !== 'wallgate') return null;
+    if (tx < 0 || tz < 0 || tx >= MAP_SIZE || tz >= MAP_SIZE) return null;
+    if (this.pathfinder?.buildingGrid && this.pathfinder.buildingGrid[tz * MAP_SIZE + tx] === 0) return null;
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
       if (b && b.hp > 0 && b.team === team && b.type === 'wall' && b.tx === tx && b.tz === tz) {
@@ -276,6 +291,32 @@ export const placementMethods = {
     let blockedByExit = false;
     let blockedByTerrain = false;
 
+    if (!this._exitApronGrid) {
+      this._exitApronGrid = new Uint8Array(MAP_SIZE * MAP_SIZE);
+      this._exitApronBuiltVer = -1;
+      this._exitApronBuiltLen = -1;
+    }
+    const bVer = this._bldSpatialVer || 0;
+    const bLen = this.buildings.length;
+    if (this._exitApronBuiltVer !== bVer || this._exitApronBuiltLen !== bLen) {
+      this._exitApronBuiltVer = bVer;
+      this._exitApronBuiltLen = bLen;
+      const apronGrid = this._exitApronGrid;
+      apronGrid.fill(0);
+      for (let bi = 0; bi < bLen; bi++) {
+        const b = this.buildings[bi];
+        if (!b || b.hp <= 0 || !this.hasExitApron(b.type)) continue;
+        const az = b.tz + (b.h || 2);
+        if (az < 0 || az >= MAP_SIZE) continue;
+        const rowOff = az * MAP_SIZE;
+        const bMaxX = Math.min(MAP_SIZE - 1, b.tx + (b.w || 2) - 1);
+        for (let ax = Math.max(0, b.tx); ax <= bMaxX; ax++) {
+          apronGrid[rowOff + ax] = 1;
+        }
+      }
+    }
+    const apronGrid = this._exitApronGrid;
+
     for (let dz = 0; dz < def.h; dz++) {
       for (let dx = 0; dx < def.w; dx++) {
         const cx = tx + dx;
@@ -287,6 +328,8 @@ export const placementMethods = {
 
         if (hasBuilding && (!wallUpgradeTarget || hasGate)) {
           blockedByEntity = true;
+        } else if (!wallUpgradeTarget && apronGrid[idx] !== 0) {
+          blockedByExit = true;
         }
         if (biome === BIOME.SEEP || biome === BIOME.WATER) {
           blockedByTerrain = true;
@@ -305,22 +348,6 @@ export const placementMethods = {
               blockedByEntity = true;
               break;
             }
-          }
-        }
-      }
-    }
-
-    // Reserve south exit/dock apron of unit producers, refineries & smelters
-    if (!blockedByEntity && !wallUpgradeTarget) {
-      for (let bi = 0; bi < this.buildings.length && !blockedByExit; bi++) {
-        const b = this.buildings[bi];
-        if (!b || b.hp <= 0 || !this.hasExitApron(b.type)) continue;
-        const az = b.tz + (b.h || 2);
-        if (tz <= az && tz + def.h > az) {
-          const bMinX = b.tx;
-          const bMaxX = b.tx + (b.w || 2) - 1;
-          if (tx + def.w - 1 >= bMinX && tx <= bMaxX) {
-            blockedByExit = true;
           }
         }
       }
@@ -366,11 +393,33 @@ export const placementMethods = {
     const maxX = (tx + def.w) * TILE_SIZE;
     const minZ = tz * TILE_SIZE;
     const maxZ = (tz + def.h) * TILE_SIZE;
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (u.hp <= 0 || !this.isEnemyTeam(team, u.team) || u.flying) continue;
-      if (u.x >= minX - u.radius && u.x <= maxX + u.radius && u.z >= minZ - u.radius && u.z <= maxZ + u.radius) {
-        return 'BLOCKED_ENTITY';
+    if (this._unitGridBuiltTick === this.tick && this._unitGridCells) {
+      const invCell = 1.0 / this._unitGridCellSize;
+      const maxC = this._unitGridDim - 1;
+      const minCx = clamp(Math.floor((minX - 2.5) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((maxX + 2.5) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((minZ - 2.5) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((maxZ + 2.5) * invCell), 0, maxC);
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const rowOff = cz * this._unitGridDim;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const cell = this._unitGridCells[rowOff + cx];
+          for (let i = 0; i < cell.length; i++) {
+            const u = cell[i];
+            if (u.hp <= 0 || !this.isEnemyTeam(team, u.team) || u.flying) continue;
+            if (u.x >= minX - u.radius && u.x <= maxX + u.radius && u.z >= minZ - u.radius && u.z <= maxZ + u.radius) {
+              return 'BLOCKED_ENTITY';
+            }
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < this.units.length; i++) {
+        const u = this.units[i];
+        if (u.hp <= 0 || !this.isEnemyTeam(team, u.team) || u.flying) continue;
+        if (u.x >= minX - u.radius && u.x <= maxX + u.radius && u.z >= minZ - u.radius && u.z <= maxZ + u.radius) {
+          return 'BLOCKED_ENTITY';
+        }
       }
     }
 
@@ -454,6 +503,7 @@ export const placementMethods = {
       const wIdx = this.buildings.indexOf(upgradeWall);
       if (wIdx >= 0) {
         this.buildings.splice(wIdx, 1);
+        this.buildingById.delete(upgradeWall.id);
       }
       if (wallCreditRefund > 0) {
         this.popups.push({
@@ -736,6 +786,9 @@ export const placementMethods = {
     }
 
     this.buildings.push(building);
+    this.buildingById.set(building.id, building);
+    this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
+    this._influenceVersion = (this._influenceVersion || 0) + 1;
     this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
     if (def.isWall) {
       this._updateWallConnections();

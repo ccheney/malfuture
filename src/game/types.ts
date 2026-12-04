@@ -140,6 +140,7 @@ export interface UnitDef {
   speed: number;
   turnRate: number;
   radius: number;
+  _simIdx?: number;
   sight: number;
   radResist: number;
   weapon: WeaponDef | null;
@@ -298,6 +299,7 @@ export interface UnitState {
   speed: number;
   turnRate: number;
   radius: number;
+  _simIdx?: number;
   sight: number;
   radResist: number;
   weapon: WeaponDef | null;
@@ -675,6 +677,17 @@ export interface SimulationLike {
     bridges?: Array<Record<string, any>>;
     [key: string]: unknown;
   } | null;
+  _unitGridBuiltTick?: number;
+  _unitGridCellSize?: number;
+  _unitGridDim?: number;
+  _unitGridCells?: UnitState[][];
+  _bldGridCells?: BuildingState[][];
+  _bldSpatialVer?: number;
+  _bldSpatialBuiltVer?: number;
+  _bldSpatialBuiltLen?: number;
+  _influenceVersion?: number;
+  unitById?: Map<number, UnitState>;
+  buildingById?: Map<number, BuildingState>;
 }
 
 export interface EntityStatBadge {

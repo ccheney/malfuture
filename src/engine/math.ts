@@ -340,7 +340,8 @@ export function projectToScreen(
   wz: number,
   viewProj: Mat4Like,
   width: number,
-  height: number
+  height: number,
+  out?: ScreenProjection
 ): ScreenProjection | null {
   const clipX = viewProj[0] * wx + viewProj[4] * wy + viewProj[8] * wz + viewProj[12];
   const clipY = viewProj[1] * wx + viewProj[5] * wy + viewProj[9] * wz + viewProj[13];
@@ -350,10 +351,15 @@ export function projectToScreen(
   const ndcX = clipX / clipW;
   const ndcY = clipY / clipW;
   const ndcZ = clipZ / clipW;
-  return {
-    x: (ndcX * 0.5 + 0.5) * width,
-    y: (1.0 - (ndcY * 0.5 + 0.5)) * height,
-    ndcZ,
-    visible: ndcZ >= -1 && ndcZ <= 1,
-  };
+  const x = (ndcX * 0.5 + 0.5) * width;
+  const y = (1.0 - (ndcY * 0.5 + 0.5)) * height;
+  const visible = ndcZ >= -1 && ndcZ <= 1;
+  if (out) {
+    out.x = x;
+    out.y = y;
+    out.ndcZ = ndcZ;
+    out.visible = visible;
+    return out;
+  }
+  return { x, y, ndcZ, visible };
 }

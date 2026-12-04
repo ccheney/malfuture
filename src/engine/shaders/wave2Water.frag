@@ -19,6 +19,18 @@ layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
 void main() {
+  vec2 fogMasks = sampleFogMasks(vWorldPos);
+  vec3 viewN = normalize(vViewNormal);
+  float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+  if (fogMasks.x <= 0.0001) {
+    vec3 cloudEmissive = vec3(0.0);
+    vec3 fogCloudCol = sampleFogCloud(vWorldPos, cloudEmissive);
+    outColor = vec4(clamp(fogCloudCol, 0.0, 1.0), 1.0);
+    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
+    outEmissive = vec4(cloudEmissive, 0.0);
+    return;
+  }
+
   float isFord = clamp(vColor.r, 0.0, 1.0);
   float shoreProx = clamp(vColor.g, 0.0, 1.0);
   float waterDepth = clamp(vColor.b, 0.0, 1.5);
@@ -64,9 +76,11 @@ void main() {
   for (int i = 0; i < 24; i++) {
     if (i >= uWakeCount) break;
     vec4 wk = uWakePoints[i];
-    float d = length(vWorldPos.xz - wk.xy);
+    vec2 dw = vWorldPos.xz - wk.xy;
     float maxR = max(wk.z, 0.4) * 2.5;
-    if (d < maxR) {
+    float d2 = dot(dw, dw);
+    if (d2 < maxR * maxR) {
+      float d = sqrt(d2);
       float normD = d / maxR;
       float ringWave = 0.5 + 0.5 * sin(d * 6.5 - uTime * 7.2);
       float ringMask = smoothstep(0.56, 0.88, ringWave) * (1.0 - smoothstep(0.35, 1.0, normD));
@@ -81,10 +95,10 @@ void main() {
 
   // Comic shadow & specular glint
   vec3 N = normalize(vWorldNormal);
-  vec3 L = normalize(uSunDir);
+  vec3 L = uSunDir;
   vec3 V = normalize(uCameraPos - vWorldPos);
   vec3 H = normalize(L + V);
-  float wShadow = sampleShadowPCF(vWorldPos, N);
+  float wShadow = sampleShadowPCF(vWorldPos, N, max(dot(N, L), 0.0));
   float specStep = smoothstep(0.86, 0.91, max(dot(N, H), 0.0)) * wShadow;
   waterCol *= mix(0.68, 1.04, wShadow);
   waterCol += uSunColor * (specStep * 0.42);
@@ -92,7 +106,6 @@ void main() {
   // Subtle depth darkening in deep channels
   waterCol *= mix(1.06, 0.86, smoothstep(0.15, 1.1, waterDepth) * (1.0 - isFord));
 
-  vec2 fogMasks = sampleFogMasks(vWorldPos);
   waterCol = applyExploredTwilight(waterCol, fogMasks.y);
   waterCol = applyAtmosphericHaze(waterCol, vViewPos);
   vec3 cloudEmissive = vec3(0.0);
@@ -101,8 +114,6 @@ void main() {
 
   vec3 waterGlow = (crestTeal * bandCrest * 0.20 + foamCol * wakeFoam * 0.24) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   waterGlow += cloudEmissive * (1.0 - fogMasks.x);
-  vec3 viewN = normalize(vViewNormal);
-  float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
 
   outColor = vec4(clamp(waterCol, 0.0, 1.0), 1.0);
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);

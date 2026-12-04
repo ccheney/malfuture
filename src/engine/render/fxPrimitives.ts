@@ -106,6 +106,110 @@ export const fxPrimitivesMethods = {
     return this._fxVertCount++;
   },
 
+  _pushFxQuadRaw(
+    this: RendererContext,
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    x3: number,
+    y3: number,
+    z3: number,
+    r: number,
+    g: number,
+    b: number,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth = 0,
+    paramY = 1,
+    paramZ = 0
+  ): void {
+    this._ensureFxCapacity(4, 6);
+    const vBase = this._fxVertCount;
+    let o = vBase * VERTEX_STRIDE_FLOATS;
+    const arr = this._fxVerts;
+
+    arr[o] = x0;
+    arr[o + 1] = y0;
+    arr[o + 2] = z0;
+    arr[o + 3] = skipDepth;
+    arr[o + 4] = paramY;
+    arr[o + 5] = paramZ;
+    arr[o + 6] = 0;
+    arr[o + 7] = 0;
+    arr[o + 8] = r;
+    arr[o + 9] = g;
+    arr[o + 10] = b;
+    arr[o + 11] = emissive;
+    arr[o + 12] = alpha;
+    arr[o + 13] = mode;
+
+    o += VERTEX_STRIDE_FLOATS;
+    arr[o] = x1;
+    arr[o + 1] = y1;
+    arr[o + 2] = z1;
+    arr[o + 3] = skipDepth;
+    arr[o + 4] = paramY;
+    arr[o + 5] = paramZ;
+    arr[o + 6] = 1;
+    arr[o + 7] = 0;
+    arr[o + 8] = r;
+    arr[o + 9] = g;
+    arr[o + 10] = b;
+    arr[o + 11] = emissive;
+    arr[o + 12] = alpha;
+    arr[o + 13] = mode;
+
+    o += VERTEX_STRIDE_FLOATS;
+    arr[o] = x2;
+    arr[o + 1] = y2;
+    arr[o + 2] = z2;
+    arr[o + 3] = skipDepth;
+    arr[o + 4] = paramY;
+    arr[o + 5] = paramZ;
+    arr[o + 6] = 1;
+    arr[o + 7] = 1;
+    arr[o + 8] = r;
+    arr[o + 9] = g;
+    arr[o + 10] = b;
+    arr[o + 11] = emissive;
+    arr[o + 12] = alpha;
+    arr[o + 13] = mode;
+
+    o += VERTEX_STRIDE_FLOATS;
+    arr[o] = x3;
+    arr[o + 1] = y3;
+    arr[o + 2] = z3;
+    arr[o + 3] = skipDepth;
+    arr[o + 4] = paramY;
+    arr[o + 5] = paramZ;
+    arr[o + 6] = 0;
+    arr[o + 7] = 1;
+    arr[o + 8] = r;
+    arr[o + 9] = g;
+    arr[o + 10] = b;
+    arr[o + 11] = emissive;
+    arr[o + 12] = alpha;
+    arr[o + 13] = mode;
+
+    this._fxVertCount = vBase + 4;
+    const idx = this._fxIndices;
+    let ii = this._fxIndexCount;
+    idx[ii++] = vBase;
+    idx[ii++] = vBase + 1;
+    idx[ii++] = vBase + 2;
+    idx[ii++] = vBase;
+    idx[ii++] = vBase + 2;
+    idx[ii++] = vBase + 3;
+    this._fxIndexCount = ii;
+  },
+
   _pushFxQuad(
     this: RendererContext,
     p0: readonly [number, number, number] | number[],
@@ -120,61 +224,19 @@ export const fxPrimitivesMethods = {
     paramY = 1,
     paramZ = 0
   ): void {
-    this._ensureFxCapacity(4, 6);
-    const v0 = this._pushFxVert(
+    this._pushFxQuadRaw(
       p0[0],
       p0[1],
       p0[2],
-      0,
-      0,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
-    const v1 = this._pushFxVert(
       p1[0],
       p1[1],
       p1[2],
-      1,
-      0,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
-    const v2 = this._pushFxVert(
       p2[0],
       p2[1],
       p2[2],
-      1,
-      1,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
-    const v3 = this._pushFxVert(
       p3[0],
       p3[1],
       p3[2],
-      0,
-      1,
       col[0],
       col[1],
       col[2],
@@ -185,13 +247,6 @@ export const fxPrimitivesMethods = {
       paramY,
       paramZ
     );
-    const idx = this._fxIndices;
-    idx[this._fxIndexCount++] = v0;
-    idx[this._fxIndexCount++] = v1;
-    idx[this._fxIndexCount++] = v2;
-    idx[this._fxIndexCount++] = v0;
-    idx[this._fxIndexCount++] = v2;
-    idx[this._fxIndexCount++] = v3;
   },
 
   _pushRadarDisc(
@@ -206,12 +261,22 @@ export const fxPrimitivesMethods = {
     sweepSpeed = 1.25,
     sweepPhase = 0.0
   ): void {
-    this._pushFxQuad(
-      [cx - radius, cy, cz - radius],
-      [cx + radius, cy, cz - radius],
-      [cx + radius, cy, cz + radius],
-      [cx - radius, cy, cz + radius],
-      col,
+    this._pushFxQuadRaw(
+      cx - radius,
+      cy,
+      cz - radius,
+      cx + radius,
+      cy,
+      cz - radius,
+      cx + radius,
+      cy,
+      cz + radius,
+      cx - radius,
+      cy,
+      cz + radius,
+      col[0],
+      col[1],
+      col[2],
       emissive,
       alpha,
       7.0,
@@ -304,12 +369,22 @@ export const fxPrimitivesMethods = {
     const len = Math.hypot(dx, dz) || 1;
     const px = (-dz / len) * halfWidth;
     const pz = (dx / len) * halfWidth;
-    this._pushFxQuad(
-      [ax - px, ay, az - pz],
-      [ax + px, ay, az + pz],
-      [bx + px, by, bz + pz],
-      [bx - px, by, bz - pz],
-      col,
+    this._pushFxQuadRaw(
+      ax - px,
+      ay,
+      az - pz,
+      ax + px,
+      ay,
+      az + pz,
+      bx + px,
+      by,
+      bz + pz,
+      bx - px,
+      by,
+      bz - pz,
+      col[0],
+      col[1],
+      col[2],
       emissive,
       alpha,
       0.0,
@@ -364,12 +439,22 @@ export const fxPrimitivesMethods = {
     py /= pLen;
     pz /= pLen;
 
-    this._pushFxQuad(
-      [ax - px * widthA, ay - py * widthA, az - pz * widthA],
-      [ax + px * widthA, ay + py * widthA, az + pz * widthA],
-      [bx + px * widthB, by + py * widthB, bz + pz * widthB],
-      [bx - px * widthB, by - py * widthB, bz - pz * widthB],
-      col,
+    this._pushFxQuadRaw(
+      ax - px * widthA,
+      ay - py * widthA,
+      az - pz * widthA,
+      ax + px * widthA,
+      ay + py * widthA,
+      az + pz * widthA,
+      bx + px * widthB,
+      by + py * widthB,
+      bz + pz * widthB,
+      bx - px * widthB,
+      by - py * widthB,
+      bz - pz * widthB,
+      col[0],
+      col[1],
+      col[2],
       emissive,
       alpha,
       mode,
@@ -962,12 +1047,22 @@ export const fxPrimitivesMethods = {
     const ux = v[1],
       uy = v[5],
       uz = v[9];
-    this._pushFxQuad(
-      [cx - rx * halfW - ux * halfH, cy - ry * halfW - uy * halfH, cz - rz * halfW - uz * halfH],
-      [cx + rx * halfW - ux * halfH, cy + ry * halfW - uy * halfH, cz + rz * halfW - uz * halfH],
-      [cx + rx * halfW + ux * halfH, cy + ry * halfW + uy * halfH, cz + rz * halfW + uz * halfH],
-      [cx - rx * halfW + ux * halfH, cy - ry * halfW + uy * halfH, cz - rz * halfW + uz * halfH],
-      col,
+    this._pushFxQuadRaw(
+      cx - rx * halfW - ux * halfH,
+      cy - ry * halfW - uy * halfH,
+      cz - rz * halfW - uz * halfH,
+      cx + rx * halfW - ux * halfH,
+      cy + ry * halfW - uy * halfH,
+      cz + rz * halfW - uz * halfH,
+      cx + rx * halfW + ux * halfH,
+      cy + ry * halfW + uy * halfH,
+      cz + rz * halfW + uz * halfH,
+      cx - rx * halfW + ux * halfH,
+      cy - ry * halfW + uy * halfH,
+      cz - rz * halfW + uz * halfH,
+      col[0],
+      col[1],
+      col[2],
       emissive,
       alpha,
       mode,
@@ -993,12 +1088,22 @@ export const fxPrimitivesMethods = {
     const hLen = Math.hypot(rx, rz) || 1;
     const hx = (rx / hLen) * halfW;
     const hz = (rz / hLen) * halfW;
-    this._pushFxQuad(
-      [cx - hx, baseY, cz - hz],
-      [cx + hx, baseY, cz + hz],
-      [cx + hx, baseY + height, cz + hz],
-      [cx - hx, baseY + height, cz - hz],
-      col,
+    this._pushFxQuadRaw(
+      cx - hx,
+      baseY,
+      cz - hz,
+      cx + hx,
+      baseY,
+      cz + hz,
+      cx + hx,
+      baseY + height,
+      cz + hz,
+      cx - hx,
+      baseY + height,
+      cz - hz,
+      col[0],
+      col[1],
+      col[2],
       emissive,
       alpha,
       6.0,
@@ -1423,6 +1528,8 @@ export const fxPrimitivesMethods = {
     gl.uniform2f(u.uResolution, this.width, this.height);
     gl.uniform3fv(u.uInkColor, this.inkColor);
     if (u.uTime) gl.uniform1f(u.uTime, time);
+    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt1);

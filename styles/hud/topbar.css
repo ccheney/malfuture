@@ -12,6 +12,7 @@
   gap: 6px;
   max-width: calc(100vw - 680px);
   pointer-events: none;
+  contain: layout style;
 }
 
 .top-left-hud > * {

@@ -48,8 +48,8 @@
   display: none;
 }
 
-body:has(.hudv2-command-bar:not([hidden])) #holo-comms-panel,
-body:has(.hudv2-command-bar:not([hidden])) .holo-comms-panel {
+body.has-command-bar #holo-comms-panel,
+body.has-command-bar .holo-comms-panel {
   bottom: 64px;
 }
 

@@ -132,6 +132,17 @@ function dist2D(
   return Math.hypot((ax || 0) - (bx || 0), (az || 0) - (bz || 0));
 }
 
+function distSq2D(
+  ax: number | undefined,
+  az: number | undefined,
+  bx: number | undefined,
+  bz: number | undefined
+): number {
+  const dx = (ax || 0) - (bx || 0);
+  const dz = (az || 0) - (bz || 0);
+  return dx * dx + dz * dz;
+}
+
 function getBuildingEdgeDist(wx: number, wz: number, b: { x: number; z: number; w?: number; h?: number }): number {
   const halfW = (b.w || 2) * TILE_SIZE * 0.5;
   const halfH = (b.h || 2) * TILE_SIZE * 0.5;
@@ -222,6 +233,14 @@ export class AISquadCommander {
   relayAvoidUntil: Map<number, number>;
   _exploreLandmarks: ExploreLandmark[] | null;
   _visitedSectors: Map<string, number>;
+  _liveUnitsMap: Map<number, AIUnitState>;
+  _myBuildingsBuf: AIBuildingState[];
+  _myUnitsBuf: AIUnitState[];
+  _visibleUnitsBuf: VisibleEnemyLike[];
+  _visibleBuildingsBuf: VisibleEnemyLike[];
+  _carriersBuf: AIUnitState[];
+  _depotsBuf: AIBuildingState[];
+  _towRigsBuf: AIUnitState[];
 
   constructor(sim: AISimulationLike, teamId = 1, diffConfig: AIDifficultyConfig = {}) {
     this.sim = sim;
@@ -265,6 +284,14 @@ export class AISquadCommander {
 
     this._exploreLandmarks = null;
     this._visitedSectors = new Map();
+    this._liveUnitsMap = new Map();
+    this._myBuildingsBuf = [];
+    this._myUnitsBuf = [];
+    this._visibleUnitsBuf = [];
+    this._visibleBuildingsBuf = [];
+    this._carriersBuf = [];
+    this._depotsBuf = [];
+    this._towRigsBuf = [];
   }
 
   _isEnemy(otherTeam: number | null | undefined): boolean {
@@ -349,8 +376,10 @@ export class AISquadCommander {
     fog: AIFogLike | null,
     perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined
   ): { units: VisibleEnemyLike[]; buildings: VisibleEnemyLike[] } {
-    const units: VisibleEnemyLike[] = [];
-    const buildings: VisibleEnemyLike[] = [];
+    const units = this._visibleUnitsBuf;
+    const buildings = this._visibleBuildingsBuf;
+    units.length = 0;
+    buildings.length = 0;
     const simUnits = this.sim?.units || [];
     for (let i = 0; i < simUnits.length; i++) {
       const u = simUnits[i];
@@ -368,7 +397,9 @@ export class AISquadCommander {
     // Include recently perceived units if sim list didn't yield any (e.g. mocked snap tests)
     if (units.length === 0 && perceptionSnap?.knownEnemyUnits) {
       const now = this.sim?.time || 0;
-      for (const rec of toArray(perceptionSnap.knownEnemyUnits)) {
+      const src = perceptionSnap.knownEnemyUnits;
+      const iter = Array.isArray(src) ? src : src instanceof Map ? src.values() : (src as Iterable<VisibleEnemyLike>);
+      for (const rec of iter) {
         if (!rec || now - (rec.lastSeen ?? now) > 1.5) continue;
         if (fog && typeof fog.isWorldVisible === 'function' && !fog.isWorldVisible(rec.x, rec.z)) continue;
         units.push(rec);
@@ -401,7 +432,8 @@ export class AISquadCommander {
 
   _pruneState(myUnits: AIUnitState[], _myBuildings: AIBuildingState[], visibleUnits: VisibleEnemyLike[]): void {
     const now = this.sim?.time || 0;
-    const liveUnits = new Map<number, AIUnitState>();
+    const liveUnits = this._liveUnitsMap;
+    liveUnits.clear();
     for (let i = 0; i < myUnits.length; i++) {
       liveUnits.set(myUnits[i].id, myUnits[i]);
     }
@@ -414,7 +446,7 @@ export class AISquadCommander {
         this.scoutTargets.delete(id);
         continue;
       }
-      const reached = tgt && dist2D(u.x, u.z, tgt.x, tgt.z) < 6.5;
+      const reached = tgt && distSq2D(u.x, u.z, tgt.x, tgt.z) < 6.5 * 6.5;
       const expired = tgt && now - tgt.assignedAt > 30;
       if (reached || expired || u.state === 'IDLE') {
         if (tgt) {
@@ -539,12 +571,21 @@ export class AISquadCommander {
     this.flankCooldown = Math.max(0, this.flankCooldown - dt);
     this.sapperCooldown = Math.max(0, this.sapperCooldown - dt);
 
-    const myBuildings = Array.isArray(perceptionSnap?.myBuildings)
-      ? perceptionSnap.myBuildings.filter((b) => b && b.hp > 0 && b.team === this.team)
-      : (this.sim.buildings || []).filter((b) => b && b.team === this.team && b.hp > 0);
-    const myUnits = Array.isArray(perceptionSnap?.myUnits)
-      ? perceptionSnap.myUnits.filter((u) => u && u.hp > 0 && u.team === this.team && !u.garrisonedIn)
-      : (this.sim.units || []).filter((u) => u && u.team === this.team && u.hp > 0 && !u.garrisonedIn);
+    const myBuildings = this._myBuildingsBuf;
+    myBuildings.length = 0;
+    const rawBlds = Array.isArray(perceptionSnap?.myBuildings) ? perceptionSnap.myBuildings : this.sim.buildings || [];
+    for (let i = 0; i < rawBlds.length; i++) {
+      const b = rawBlds[i];
+      if (b && b.hp > 0 && b.team === this.team) myBuildings.push(b);
+    }
+
+    const myUnits = this._myUnitsBuf;
+    myUnits.length = 0;
+    const rawUnits = Array.isArray(perceptionSnap?.myUnits) ? perceptionSnap.myUnits : this.sim.units || [];
+    for (let i = 0; i < rawUnits.length; i++) {
+      const u = rawUnits[i];
+      if (u && u.hp > 0 && u.team === this.team && !u.garrisonedIn) myUnits.push(u);
+    }
 
     if (myBuildings.length === 0 && myUnits.length === 0) return;
 
@@ -626,8 +667,19 @@ export class AISquadCommander {
     myUnits: AIUnitState[],
     visibleUnits: VisibleEnemyLike[]
   ): void {
-    const vault = myBuildings.find((b) => (b.buildProgress ?? 1.0) >= 1.0 && (b.type === 'yard' || b.type === 'tech'));
-    const carriers = myUnits.filter((u) => u.hasRelicId != null);
+    let vault: AIBuildingState | undefined;
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if ((b.buildProgress ?? 1.0) >= 1.0 && (b.type === 'yard' || b.type === 'tech')) {
+        vault = b;
+        break;
+      }
+    }
+    const carriers = this._carriersBuf;
+    carriers.length = 0;
+    for (let i = 0; i < myUnits.length; i++) {
+      if (myUnits[i].hasRelicId != null) carriers.push(myUnits[i]);
+    }
 
     for (let i = 0; i < carriers.length; i++) {
       const carrier = carriers[i];
@@ -705,10 +757,18 @@ export class AISquadCommander {
 
   _handleRetreatMicro(myBuildings: AIBuildingState[], myUnits: AIUnitState[]): void {
     if (!this.usesRetreatMicro) return;
-    const depots = myBuildings.filter(
-      (b) => b.type === 'repairbay' && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff
-    );
-    const towRigs = myUnits.filter((u) => u.type === 'towrig' || UNITS[u.type]?.isTowRig);
+    const depots = this._depotsBuf;
+    depots.length = 0;
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (b.type === 'repairbay' && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff) depots.push(b);
+    }
+    const towRigs = this._towRigsBuf;
+    towRigs.length = 0;
+    for (let i = 0; i < myUnits.length; i++) {
+      const u = myUnits[i];
+      if (u.type === 'towrig' || UNITS[u.type]?.isTowRig) towRigs.push(u);
+    }
     if (depots.length === 0 && towRigs.length === 0) {
       this.retreatingUnitIds.clear();
       return;

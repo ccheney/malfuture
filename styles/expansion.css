@@ -486,7 +486,9 @@
   background: linear-gradient(135deg, rgba(58, 18, 16, 0.92) 0%, rgba(20, 13, 18, 0.94) 100%);
   border-color: rgba(255, 102, 66, 0.85);
   border-left-color: var(--amber, #f5b93b);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.66), 0 0 16px rgba(245, 185, 59, 0.42);
   animation: cataclysmAlert 0.85s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
 
 #cataclysm-banner.kind-ion {
@@ -512,8 +514,8 @@
 }
 
 @keyframes cataclysmAlert {
-  from { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62), 0 0 10px rgba(232, 76, 61, 0.25); }
-  to { box-shadow: 0 6px 24px rgba(0, 0, 0, 0.70), 0 0 22px rgba(245, 185, 59, 0.55); }
+  from { opacity: 0.84; transform: translateZ(0) scale(0.996); }
+  to { opacity: 1; transform: translateZ(0) scale(1.01); }
 }
 
 .cataclysm-row {

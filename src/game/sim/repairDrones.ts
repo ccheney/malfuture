@@ -388,12 +388,14 @@ export const repairDronesMethods = {
     for (let i = this.repairDrones.length - 1; i >= 0; i--) {
       const d = this.repairDrones[i];
       if (!d || d.hp <= 0 || d._deadHandled) {
+        if (d) this.repairDroneById.delete(d.id);
         this.repairDrones.splice(i, 1);
         continue;
       }
       const depot = depotMap.get(d.depotId);
       if (!depot) {
         this.killRepairDrone(d, null);
+        this.repairDroneById.delete(d.id);
         this.repairDrones.splice(i, 1);
         continue;
       }
@@ -531,6 +533,7 @@ export const repairDronesMethods = {
         depot.droneDeployed = Math.max(0, (depot.droneDeployed || 0) - 1);
         const cap = Math.max(0, (depot.droneMax || 6) - depot.droneDeployed);
         depot.droneReserve = Math.min(cap, (depot.droneReserve || 0) + 1);
+        this.repairDroneById.delete(d.id);
         this.repairDrones.splice(i, 1);
       }
     }
@@ -548,7 +551,7 @@ export const repairDronesMethods = {
     const desiredCount = Math.max(0, Math.min(unit.selfRepairDrones ?? 0, unit.selfRepairDronesMax ?? 0));
     if (desiredCount <= 0) return;
 
-    const existingSlots = new Set<number>();
+    let existingSlotMask = 0;
     for (let i = 0; i < this.unitRepairDrones.length; i++) {
       const dr = this.unitRepairDrones[i];
       if (!dr || dr.hp <= 0 || dr.ownerUnitId !== unit.id) continue;
@@ -558,13 +561,15 @@ export const repairDronesMethods = {
         dr.phaseTimer = 0.45 + this.rng.next() * 0.45;
         pickMicroDronePerch(this, unit, dr);
       }
-      existingSlots.add(dr.slotIndex);
+      existingSlotMask |= 1 << dr.slotIndex;
     }
 
     const baseY = (unit.y ?? this.map.getHeightAtWorld(unit.x, unit.z)) + (unit.flying ? 0.3 : 0.48);
+    let activeCount = 0;
+    for (let m = existingSlotMask; m !== 0; m &= m - 1) activeCount++;
     for (let slot = 0; slot < desiredCount; slot++) {
-      if (existingSlots.size >= desiredCount) break;
-      if (existingSlots.has(slot)) continue;
+      if (activeCount >= desiredCount) break;
+      if ((existingSlotMask & (1 << slot)) !== 0) continue;
       const microHp = REPAIR_CONFIG.unitMicroDroneHp || 22;
       const drone: SimUnitRepairDrone = {
         id: this.nextEntityId++,
@@ -602,7 +607,9 @@ export const repairDronesMethods = {
       };
       pickMicroDronePerch(this, unit, drone);
       this.unitRepairDrones.push(drone);
-      existingSlots.add(slot);
+      this.unitRepairDroneById.set(drone.id, drone);
+      existingSlotMask |= 1 << slot;
+      activeCount++;
     }
   },
 
@@ -627,7 +634,7 @@ export const repairDronesMethods = {
     drone.hp = 0;
     drone.beamActive = false;
 
-    const owner = this.units.find((u) => u && u.id === drone.ownerUnitId);
+    const owner = this.unitById.get(drone.ownerUnitId);
     if (owner) {
       owner.selfRepairDrones = Math.max(0, (owner.selfRepairDrones ?? 1) - 1);
       if (owner.selfRepairDrones <= 0) {
@@ -664,17 +671,16 @@ export const repairDronesMethods = {
           maxLife: 0.22,
         });
       }
+      this.unitRepairDroneById.delete(dr.id);
       this.unitRepairDrones.splice(i, 1);
     }
   },
 
   _updateUnitRepairDrones(this: Simulation, dt: number): void {
     if (!this.unitRepairDrones || this.unitRepairDrones.length === 0) return;
-    const ownerMap = new Map<number, SimUnitState>();
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (u && u.hp > 0 && !u._deadHandled) {
-        ownerMap.set(u.id, u);
         u.selfRepairActive = false;
       }
     }
@@ -684,10 +690,12 @@ export const repairDronesMethods = {
     for (let i = this.unitRepairDrones.length - 1; i >= 0; i--) {
       const d = this.unitRepairDrones[i];
       if (!d || d.hp <= 0 || d._deadHandled) {
+        if (d) this.unitRepairDroneById.delete(d.id);
         this.unitRepairDrones.splice(i, 1);
         continue;
       }
-      const owner = ownerMap.get(d.ownerUnitId);
+      const rawOwner = this.unitById.get(d.ownerUnitId);
+      const owner = rawOwner && rawOwner.hp > 0 && !rawOwner._deadHandled ? rawOwner : null;
       if (!owner) {
         this.pushEffect({
           type: 'impact',
@@ -699,6 +707,7 @@ export const repairDronesMethods = {
           life: 0.2,
           maxLife: 0.2,
         });
+        this.unitRepairDroneById.delete(d.id);
         this.unitRepairDrones.splice(i, 1);
         continue;
       }
@@ -732,6 +741,7 @@ export const repairDronesMethods = {
           d.yaw = Math.atan2(dx, dz);
         }
         if (dist <= 0.38) {
+          this.unitRepairDroneById.delete(d.id);
           this.unitRepairDrones.splice(i, 1);
         }
         continue;

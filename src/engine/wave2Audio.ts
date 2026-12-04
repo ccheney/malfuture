@@ -69,6 +69,7 @@ interface SynthContextResources {
   warmNoise: AudioBuffer | null;
   brownNoise: AudioBuffer | null;
   driveCurve: Float32Array<ArrayBuffer>;
+  driveByDest?: WeakMap<AudioNode, WaveShaperNode>;
 }
 
 interface ToneOpts {
@@ -256,6 +257,19 @@ function _getContextResources(ctx: BaseAudioContext): SynthContextResources {
   let res = _ctxResources.get(ctx);
   if (res) return res;
 
+  const shared = (ctx as { __mfSharedAudioRes?: Partial<SynthContextResources> }).__mfSharedAudioRes;
+  if (shared && shared.whiteNoise && shared.warmNoise && shared.brownNoise && shared.driveCurve) {
+    res = {
+      whiteNoise: shared.whiteNoise,
+      warmNoise: shared.warmNoise,
+      brownNoise: shared.brownNoise,
+      driveCurve: shared.driveCurve,
+      driveByDest: shared.driveByDest || new WeakMap(),
+    };
+    _ctxResources.set(ctx, res);
+    return res;
+  }
+
   const canBuffer = typeof ctx.createBuffer === 'function';
   const sampleRate = Math.max(8000, ctx.sampleRate || 44100);
   const seconds = 1.6;
@@ -300,19 +314,27 @@ function _getContextResources(ctx: BaseAudioContext): SynthContextResources {
     warmNoise: makeNoise('warm'),
     brownNoise: makeNoise('brown'),
     driveCurve,
+    driveByDest: new WeakMap(),
   };
   _ctxResources.set(ctx, res);
+  if (!shared) {
+    (ctx as { __mfSharedAudioRes?: SynthContextResources }).__mfSharedAudioRes = res;
+  }
   return res;
 }
 
 function _connectOut(ctx: BaseAudioContext, node: AudioNode, dest: AudioNode, drive = false): void {
   if (drive && typeof ctx.createWaveShaper === 'function') {
     const res = _getContextResources(ctx);
-    const shaper = ctx.createWaveShaper();
-    shaper.curve = res.driveCurve;
-    shaper.oversample = 'none';
+    let shaper = res.driveByDest?.get(dest);
+    if (!shaper) {
+      shaper = ctx.createWaveShaper();
+      shaper.curve = res.driveCurve;
+      shaper.oversample = 'none';
+      shaper.connect(dest);
+      res.driveByDest?.set(dest, shaper);
+    }
     node.connect(shaper);
-    shaper.connect(dest);
   } else {
     node.connect(dest);
   }

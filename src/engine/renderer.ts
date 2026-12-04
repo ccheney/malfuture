@@ -273,8 +273,18 @@ export class ComicRenderer {
   _lastFogRef: unknown;
   _lastRootRef: unknown;
   _lastCrystalRef: unknown;
-  _ambientCullBounds: CullBounds | null;
-  _shadowCullBounds: CullBounds | null;
+  _ambientCullBounds: CullBounds;
+  _shadowCullBounds: CullBounds;
+  _boundIsBuildingExplored: (
+    sim: RenderSimulationLike | null | undefined,
+    tx: number,
+    tz: number,
+    w: number,
+    h: number
+  ) => boolean;
+  _boundSampleTerrainHeight: (wx: number, wz: number) => number;
+  _boundBindCommonLightingUniforms: (program: ProgramLike, camera: CameraLike, time: number) => void;
+  _signageDrawOpts: import('./render/signagePass.js').SignageDrawOptions;
   _particles: PooledParticle[];
   _particleCursor: number;
   _particleRng: number;
@@ -528,8 +538,27 @@ export class ComicRenderer {
     this._lastFogRef = null;
     this._lastRootRef = null;
     this._lastCrystalRef = null;
-    this._ambientCullBounds = null;
-    this._shadowCullBounds = null;
+    this._ambientCullBounds = { minX: 0, maxX: this.mapWorldSize, minZ: 0, maxZ: this.mapWorldSize };
+    this._shadowCullBounds = { minX: 0, maxX: this.mapWorldSize, minZ: 0, maxZ: this.mapWorldSize };
+    this._boundIsBuildingExplored = this._isBuildingExplored.bind(this);
+    this._boundSampleTerrainHeight = this.sampleTerrainHeight.bind(this);
+    this._boundBindCommonLightingUniforms = this._bindCommonLightingUniforms.bind(this);
+    this._signageDrawOpts = {
+      program: null,
+      atlas: null,
+      sim: null,
+      camera: null,
+      time: 0,
+      staticProps: this.staticProps,
+      buildings: [],
+      camBounds: this._ambientCullBounds,
+      ignoreFog: false,
+      isBuildingExplored: this._boundIsBuildingExplored,
+      sampleTerrainHeight: this._boundSampleTerrainHeight,
+      bindCommonLightingUniforms: this._boundBindCommonLightingUniforms,
+      hdrEnabled: false,
+      stats: null,
+    };
 
     // Pooled battlefield particle physics system
     this._particles = [];
@@ -1158,22 +1187,37 @@ export class ComicRenderer {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
     gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
-    this.signagePass.draw({
-      program: this.programs.signage,
-      atlas: this.signageAtlas,
-      sim,
-      camera,
-      time,
-      staticProps: this.staticProps,
-      buildings: sim?.buildings ?? [],
-      camBounds,
-      ignoreFog: this.ignoreFog,
-      isBuildingExplored: this._isBuildingExplored?.bind(this),
-      sampleTerrainHeight: this.sampleTerrainHeight.bind(this),
-      bindCommonLightingUniforms: this._bindCommonLightingUniforms.bind(this),
-      hdrEnabled: this.hdrActive,
-      stats: this._stats,
-    });
+    const opts =
+      this._signageDrawOpts ||
+      (this._signageDrawOpts = {
+        program: null,
+        atlas: null,
+        sim: null,
+        camera: null,
+        time: 0,
+        staticProps: this.staticProps,
+        buildings: [],
+        camBounds,
+        ignoreFog: false,
+        isBuildingExplored: this._boundIsBuildingExplored || this._isBuildingExplored?.bind(this),
+        sampleTerrainHeight: this._boundSampleTerrainHeight || this.sampleTerrainHeight?.bind(this),
+        bindCommonLightingUniforms:
+          this._boundBindCommonLightingUniforms || this._bindCommonLightingUniforms?.bind(this),
+        hdrEnabled: false,
+        stats: null,
+      });
+    opts.program = this.programs.signage;
+    opts.atlas = this.signageAtlas;
+    opts.sim = sim;
+    opts.camera = camera;
+    opts.time = time;
+    opts.staticProps = this.staticProps;
+    opts.buildings = sim?.buildings ?? [];
+    opts.camBounds = camBounds;
+    opts.ignoreFog = this.ignoreFog;
+    opts.hdrEnabled = this.hdrActive;
+    opts.stats = this._stats;
+    this.signagePass.draw(opts);
     this._stats.signageQuads = this.signagePass.lastQuadCount;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
@@ -1205,14 +1249,14 @@ export class ComicRenderer {
 
     const camBounds = this._computeAmbientCullBounds(camera);
     const sSpan = this._getShadowHalfSpan(camera) + 10.0;
-    const shadowBounds: CullBounds = {
-      minX: (camera.targetX ?? 0) - sSpan,
-      maxX: (camera.targetX ?? 0) + sSpan,
-      minZ: (camera.targetZ ?? 0) - sSpan,
-      maxZ: (camera.targetZ ?? 0) + sSpan,
-    };
+    const shadowBounds = this._shadowCullBounds || (this._shadowCullBounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 });
+    const tx = camera.targetX ?? 0;
+    const tz = camera.targetZ ?? 0;
+    shadowBounds.minX = tx - sSpan;
+    shadowBounds.maxX = tx + sSpan;
+    shadowBounds.minZ = tz - sSpan;
+    shadowBounds.maxZ = tz + sSpan;
     this._ambientCullBounds = camBounds;
-    this._shadowCullBounds = shadowBounds;
 
     this._syncDynamicProps(sim);
     this._prepareVisiblePropBatches(camBounds, shadowBounds);
@@ -1279,8 +1323,16 @@ export class ComicRenderer {
     this._drawUnitZoomOutlines(drawList, sim, camera, time);
 
     this._buildFxBatch(sim, camera, uiState, time, alpha);
+    this.expansionRenderer?.renderFx?.(sim, {
+      sim,
+      camera,
+      uiState,
+      time,
+      alpha,
+      useRendererFx: true,
+      stats: this._stats,
+    });
     this._drawFxPass(camera, time);
-    this.expansionRenderer?.renderFx?.(sim, { sim, camera, uiState, time, alpha, stats: this._stats });
     this.wave2Renderer?.drawComposite?.(
       { viewProj: camera.viewProj, view: camera.view, camera, width: this.width, height: this.height, time },
       sim,
@@ -1416,35 +1468,6 @@ ComicRenderer.prototype._pushTrafficLightTrailsFx = function (
   const scale = getEffectiveAmbientTrafficScale(this.perfRelief);
   if (scale <= 0.01) return;
   return origPushTrafficLightTrailsFx.call(this, getTrafficScaledSim(sim, scale), camera);
-};
-
-const origDrawFxPass = ComicRenderer.prototype._drawFxPass;
-ComicRenderer.prototype._drawFxPass = function (this: ComicRenderer, camera: CameraLike, time: number): void {
-  const fxProg = this.programs?.fxOverlay;
-  if (!fxProg) return origDrawFxPass.call(this, camera, time);
-  const gl = this.gl;
-  const origUseProgram = gl.useProgram.bind(gl);
-  const hdrVal = this.hdrActive ? 1.0 : 0.0;
-  const p3Val = this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0;
-  gl.useProgram = (program: WebGLProgram | null): void => {
-    origUseProgram(program);
-    if (program === fxProg) {
-      const uniforms = fxProg._uniforms || (fxProg._uniforms = {});
-      if (uniforms.uHdrEnabled === undefined) {
-        uniforms.uHdrEnabled = gl.getUniformLocation(fxProg, 'uHdrEnabled');
-      }
-      if (uniforms.uHdrP3 === undefined) {
-        uniforms.uHdrP3 = gl.getUniformLocation(fxProg, 'uHdrP3');
-      }
-      if (uniforms.uHdrEnabled) gl.uniform1f(uniforms.uHdrEnabled, hdrVal);
-      if (uniforms.uHdrP3) gl.uniform1f(uniforms.uHdrP3, p3Val);
-    }
-  };
-  try {
-    return origDrawFxPass.call(this, camera, time);
-  } finally {
-    gl.useProgram = origUseProgram;
-  }
 };
 
 /**

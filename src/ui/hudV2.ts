@@ -290,6 +290,10 @@ function _formatRatePerMin(val: unknown): string {
  * Draws the tactical minimap lens overlay (`economy`, `threat`, `power`) on top
  * of the base minimap canvas before the camera frustum.
  */
+let _econLensCanvas: HTMLCanvasElement | null = null;
+let _econLensCtx: CanvasRenderingContext2D | null = null;
+let _econLensKey = '';
+
 export function renderMinimapLensOverlay(
   ctx: CanvasRenderingContext2D | null | undefined,
   sim: AnyRecord | null | undefined,
@@ -310,50 +314,94 @@ export function renderMinimapLensOverlay(
     ctx.fillStyle = 'rgba(6, 20, 14, 0.24)';
     ctx.fillRect(0, 0, W, H);
 
-    // Coarse 4x4 Vitrix crystal heat clusters
+    // Coarse 4x4 Vitrix crystal heat clusters (cached offscreen by crystal & fog version)
     const crystals = sim.crystalSim || sim.crystals;
     const amounts = crystals?.amount || sim.crystalAmount;
     const variants = crystals?.variant || crystals?.type || sim.crystalVariant || sim.crystalType;
     if (amounts) {
-      const stride = 4;
-      for (let tz = 0; tz < MAP_SIZE; tz += stride) {
-        for (let tx = 0; tx < MAP_SIZE; tx += stride) {
-          let sum = 0;
-          let hasStar = false;
-          let hasVolt = false;
-          let explored = !fog;
-          for (let dz = 0; dz < stride && tz + dz < MAP_SIZE; dz++) {
-            for (let dx = 0; dx < stride && tx + dx < MAP_SIZE; dx++) {
-              const idx = (tz + dz) * MAP_SIZE + (tx + dx);
-              if (fog && fog[idx] >= 1) explored = true;
-              const a = amounts[idx];
-              if (a > 0 && (!fog || fog[idx] >= 1)) {
-                sum += a;
-                const v = variants ? variants[idx] : 1;
-                if (v === 3 || v === 'starfire') hasStar = true;
-                else if (v === 2 || v === 'voltaic') hasVolt = true;
+      const crystalVer = crystals?.version ?? -1;
+      const fogObj = sim.fog && !(sim.fog instanceof Uint8Array) && !Array.isArray(sim.fog) ? sim.fog : null;
+      const fogVer = fogObj?.version ?? -1;
+      const cacheKey = `${crystalVer}:${fogVer}:${W}x${H}:${playerTeam}`;
+      const hasDoc = typeof document !== 'undefined';
+
+      const drawClusters = (targetCtx: CanvasRenderingContext2D): void => {
+        const stride = 4;
+        for (let tz = 0; tz < MAP_SIZE; tz += stride) {
+          for (let tx = 0; tx < MAP_SIZE; tx += stride) {
+            let sum = 0;
+            let hasStar = false;
+            let hasVolt = false;
+            let explored = !fog;
+            for (let dz = 0; dz < stride && tz + dz < MAP_SIZE; dz++) {
+              for (let dx = 0; dx < stride && tx + dx < MAP_SIZE; dx++) {
+                const idx = (tz + dz) * MAP_SIZE + (tx + dx);
+                if (fog && fog[idx] >= 1) explored = true;
+                const a = amounts[idx];
+                if (a > 0 && (!fog || fog[idx] >= 1)) {
+                  sum += a;
+                  const v = variants ? variants[idx] : 1;
+                  if (v === 3 || v === 'starfire') hasStar = true;
+                  else if (v === 2 || v === 'voltaic') hasVolt = true;
+                }
               }
             }
+            if (!explored || sum <= 15) continue;
+            const px = ((tx + stride * 0.5) / MAP_SIZE) * W;
+            const py = ((tz + stride * 0.5) / MAP_SIZE) * H;
+            const rad = clamp(2.5 + Math.sqrt(sum) * 0.14, 3, 9);
+            targetCtx.fillStyle = hasStar
+              ? 'rgba(255, 224, 102, 0.34)'
+              : hasVolt
+                ? 'rgba(44, 246, 255, 0.30)'
+                : 'rgba(158, 255, 56, 0.28)';
+            targetCtx.beginPath();
+            targetCtx.arc(px, py, rad, 0, Math.PI * 2);
+            targetCtx.fill();
           }
-          if (!explored || sum <= 15) continue;
-          const px = ((tx + stride * 0.5) / MAP_SIZE) * W;
-          const py = ((tz + stride * 0.5) / MAP_SIZE) * H;
-          const rad = clamp(2.5 + Math.sqrt(sum) * 0.14, 3, 9);
-          ctx.fillStyle = hasStar
-            ? 'rgba(255, 224, 102, 0.34)'
-            : hasVolt
-              ? 'rgba(44, 246, 255, 0.30)'
-              : 'rgba(158, 255, 56, 0.28)';
-          ctx.beginPath();
-          ctx.arc(px, py, rad, 0, Math.PI * 2);
-          ctx.fill();
         }
+      };
+
+      if (hasDoc && crystalVer >= 0) {
+        if (!_econLensCanvas) {
+          _econLensCanvas = document.createElement('canvas');
+          _econLensCtx = _econLensCanvas.getContext('2d');
+        }
+        if (_econLensCanvas && _econLensCtx) {
+          if (_econLensKey !== cacheKey || _econLensCanvas.width !== W || _econLensCanvas.height !== H) {
+            _econLensKey = cacheKey;
+            if (_econLensCanvas.width !== W) _econLensCanvas.width = W;
+            if (_econLensCanvas.height !== H) _econLensCanvas.height = H;
+            _econLensCtx.clearRect(0, 0, W, H);
+            drawClusters(_econLensCtx);
+          }
+          ctx.drawImage(_econLensCanvas, 0, 0, W, H);
+        } else {
+          drawClusters(ctx);
+        }
+      } else {
+        drawClusters(ctx);
       }
     }
 
-    // Salvage Relays & Waystations
-    const relays = [...(sim.salvageNodes || []), ...(sim.world?.waystations || sim.map?.waystations || [])];
-    for (const node of relays) {
+    // Salvage Relays & Waystations (without array spread allocation)
+    const salvageNodes = sim.salvageNodes || [];
+    for (let ni = 0; ni < salvageNodes.length; ni++) {
+      const node = salvageNodes[ni];
+      const pos = _entityPos(node);
+      if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+      const px = pos.wx * scaleX;
+      const py = pos.wz * scaleY;
+      const owner = node.owner ?? node.team ?? -1;
+      ctx.strokeStyle = owner === playerTeam ? '#9eff38' : '#f5b93b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(px, py, 5.5 + 1.2 * Math.sin(timeSec * 3.5), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const waystations = sim.world?.waystations || sim.map?.waystations || [];
+    for (let wi = 0; wi < waystations.length; wi++) {
+      const node = waystations[wi];
       const pos = _entityPos(node);
       if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
       const px = pos.wx * scaleX;
@@ -1177,6 +1225,9 @@ export class HudV2 {
       `;
     }
 
+    const dirTipKey = `${meta.id}:${badgeText}:${footerText}:${progressHtml}`;
+    if (this._domCache.lastDirTipKey === dirTipKey) return;
+    this._domCache.lastDirTipKey = dirTipKey;
     card.innerHTML = `
       <div class="info-card-head">
         <h3 class="info-card-title">${meta.label}</h3>
@@ -1204,6 +1255,9 @@ export class HudV2 {
   _renderDoctrineTooltip(title: string, badge: string, desc: string, note: string): void {
     const card = this.infoCardEl;
     if (!card) return;
+    const docTipKey = `${title}:${badge}:${desc}:${note}`;
+    if (this._domCache.lastDocTipKey === docTipKey) return;
+    this._domCache.lastDocTipKey = docTipKey;
     card.innerHTML = `
       <div class="info-card-head">
         <h3 class="info-card-title">${title}</h3>
@@ -1849,6 +1903,12 @@ export class HudV2 {
 
     const commandBarVisible = anyEdictUnlocked || showDoctrineStrip || showDoctrineBadge;
     this._setHidden('cmdBarHide', this.commandBarEl, !commandBarVisible);
+    if (this._domCache.hasCmdBar !== commandBarVisible) {
+      this._domCache.hasCmdBar = commandBarVisible;
+      if (typeof document !== 'undefined') {
+        document.body?.classList?.toggle?.('has-command-bar', commandBarVisible);
+      }
+    }
   }
 
   _updateSquadTabs(sim: AnyRecord, playerTeam: number, uiState: AnyRecord = {}): void {

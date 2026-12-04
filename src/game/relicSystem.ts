@@ -268,6 +268,10 @@ export class RelicSystem {
   dropBunkerCooldowns: Record<string | number, number>;
   ascendance: AscendanceState;
   _revealAnnounced: boolean;
+  _teamBonusCache: Map<
+    number,
+    { coreCount: number; faction: string; dropBunkerCooldown: number; value: RelicTeamBonusesFull }
+  >;
 
   constructor(sim: RelicSimLike) {
     this.sim = sim;
@@ -283,6 +287,7 @@ export class RelicSystem {
       totalCores: 0,
     };
     this._revealAnnounced = false;
+    this._teamBonusCache = new Map();
     this._initInitialRelics();
   }
 
@@ -728,6 +733,16 @@ export class RelicSystem {
     const coreCount = this.getTeamCoreCount(team);
     const faction = String(this.sim?.teams?.[team]?.faction || 'ironbloom');
     const dropBunkerCooldown = Math.max(0, this.dropBunkerCooldowns[team] || 0);
+    const cached = this._teamBonusCache.get(team);
+    if (
+      cached &&
+      cached.coreCount === coreCount &&
+      cached.faction === faction &&
+      cached.dropBunkerCooldown === dropBunkerCooldown
+    ) {
+      return cached.value;
+    }
+
     const tier = coreCount >= 3 ? 3 : coreCount >= 2 ? 2 : coreCount >= 1 ? 1 : 0;
 
     const yieldMult = coreCount >= 2 && faction === 'rustborn' ? 1.3 : coreCount >= 1 ? 1.2 : 1.0;
@@ -759,7 +774,7 @@ export class RelicSystem {
       activeEffects.push('-40% Catalyst Cooldown');
     }
 
-    return {
+    const value: RelicTeamBonusesFull = {
       team,
       faction,
       coreCount,
@@ -785,6 +800,8 @@ export class RelicSystem {
       activeEffects,
       tiers,
     };
+    this._teamBonusCache.set(team, { coreCount, faction, dropBunkerCooldown, value });
+    return value;
   }
 
   triggerDropBunker(team: number, wx: number, wz: number): boolean {
@@ -972,9 +989,7 @@ export class RelicSystem {
     if (!this.sim || dt <= 0) return;
 
     // Tick Ironbloom Drop-Bunker cooldowns
-    const keys = Object.keys(this.dropBunkerCooldowns);
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
+    for (const k in this.dropBunkerCooldowns) {
       if (this.dropBunkerCooldowns[k] > 0) {
         this.dropBunkerCooldowns[k] = Math.max(0, this.dropBunkerCooldowns[k] - dt);
       }
@@ -982,16 +997,18 @@ export class RelicSystem {
 
     const units = this.sim.units || [];
     const buildings = this.sim.buildings || [];
-    const unitById = new Map<number, UnitState>();
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (u) unitById.set(u.id, u);
-    }
-    const bldById = new Map<number, BuildingState>();
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (b) bldById.set(b.id, b);
-    }
+    const simUnitById = (this.sim as { unitById?: Map<number, UnitState> }).unitById;
+    const simBldById = (this.sim as { buildingById?: Map<number, BuildingState> }).buildingById;
+    const getUnitById = (id: number): UnitState | undefined => {
+      if (simUnitById) return simUnitById.get(id);
+      for (let i = 0; i < units.length; i++) if (units[i]?.id === id) return units[i];
+      return undefined;
+    };
+    const getBldById = (id: number): BuildingState | undefined => {
+      if (simBldById) return simBldById.get(id);
+      for (let i = 0; i < buildings.length; i++) if (buildings[i]?.id === id) return buildings[i];
+      return undefined;
+    };
 
     for (let i = 0; i < this.relics.length; i++) {
       const r = this.relics[i];
@@ -1008,7 +1025,7 @@ export class RelicSystem {
       }
 
       if (r.carrierId !== null) {
-        const carrier = unitById.get(r.carrierId);
+        const carrier = getUnitById(r.carrierId);
         if (!carrier || carrier.hp <= 0 || carrier.garrisonedIn) {
           this.dropFromCarrier(carrier || { id: r.carrierId, x: r.x, z: r.z, team: r.carrierTeam }, 'killed');
           continue;
@@ -1033,7 +1050,7 @@ export class RelicSystem {
           }
         }
       } else if (r.socketBuildingId !== null) {
-        const b = bldById.get(r.socketBuildingId);
+        const b = getBldById(r.socketBuildingId);
         if (!b || b.hp <= 0) {
           this.releaseFromBuilding({ id: r.socketBuildingId, x: r.x, z: r.z, team: r.socketTeam }, 'destroyed');
         } else {
@@ -1044,24 +1061,72 @@ export class RelicSystem {
         }
       } else if (r.cooldown <= 0) {
         // Sapper (+35% priority radius) checked before general ground units
-        let picked = false;
-        for (let ui = 0; ui < units.length; ui++) {
-          const u = units[ui];
-          if (!(u?.isEngineer || u?.type === 'engineer')) continue;
-          if (!isEligibleCarrier(u)) continue;
-          if (Math.hypot(u.x - r.x, u.z - r.z) <= 3.0 * 1.35) {
-            if (this.tryPickup(u, r.id)) {
-              picked = true;
-              break;
+        if (this.sim?._unitGridBuiltTick === this.sim?.tick && this.sim?._unitGridCells) {
+          const sapperR = 3.0 * 1.35;
+          const sapperR2 = sapperR * sapperR;
+          const stdR2 = 3.0 * 3.0;
+          const invCell = 1.0 / (this.sim._unitGridCellSize || 10);
+          const dim = this.sim._unitGridDim || 29;
+          const maxC = dim - 1;
+          const minCx = clamp(Math.floor((r.x - sapperR) * invCell), 0, maxC);
+          const maxCx = clamp(Math.floor((r.x + sapperR) * invCell), 0, maxC);
+          const minCz = clamp(Math.floor((r.z - sapperR) * invCell), 0, maxC);
+          const maxCz = clamp(Math.floor((r.z + sapperR) * invCell), 0, maxC);
+          let bestSapper: UnitState | null = null;
+          let bestSapperIdx = Infinity;
+          let bestOther: UnitState | null = null;
+          let bestOtherIdx = Infinity;
+          for (let cz = minCz; cz <= maxCz; cz++) {
+            const rowOff = cz * dim;
+            for (let cx = minCx; cx <= maxCx; cx++) {
+              const cell = this.sim._unitGridCells[rowOff + cx];
+              for (let ui = 0; ui < cell.length; ui++) {
+                const u = cell[ui];
+                if (!isEligibleCarrier(u)) continue;
+                const dx = u.x - r.x;
+                const dz = u.z - r.z;
+                const d2 = dx * dx + dz * dz;
+                const idx = u._simIdx ?? ui;
+                if (u?.isEngineer || u?.type === 'engineer') {
+                  if (d2 <= sapperR2 && idx < bestSapperIdx) {
+                    bestSapperIdx = idx;
+                    bestSapper = u;
+                  } else if (d2 <= stdR2 && idx < bestOtherIdx) {
+                    bestOtherIdx = idx;
+                    bestOther = u;
+                  }
+                } else if (d2 <= stdR2 && idx < bestOtherIdx) {
+                  bestOtherIdx = idx;
+                  bestOther = u;
+                }
+              }
             }
           }
-        }
-        if (!picked) {
+          if (bestSapper) {
+            this.tryPickup(bestSapper, r.id);
+          } else if (bestOther) {
+            this.tryPickup(bestOther, r.id);
+          }
+        } else {
+          let picked = false;
           for (let ui = 0; ui < units.length; ui++) {
             const u = units[ui];
+            if (!(u?.isEngineer || u?.type === 'engineer')) continue;
             if (!isEligibleCarrier(u)) continue;
-            if (Math.hypot(u.x - r.x, u.z - r.z) <= 3.0) {
-              if (this.tryPickup(u, r.id)) break;
+            if (Math.hypot(u.x - r.x, u.z - r.z) <= 3.0 * 1.35) {
+              if (this.tryPickup(u, r.id)) {
+                picked = true;
+                break;
+              }
+            }
+          }
+          if (!picked) {
+            for (let ui = 0; ui < units.length; ui++) {
+              const u = units[ui];
+              if (!isEligibleCarrier(u)) continue;
+              if (Math.hypot(u.x - r.x, u.z - r.z) <= 3.0) {
+                if (this.tryPickup(u, r.id)) break;
+              }
             }
           }
         }
@@ -1144,10 +1209,11 @@ export class RelicSystem {
       if (!u) continue;
       if (u.hasRelicId) this._clearCarrierModifiers(u);
     }
+    const uMap = this.sim?.unitById;
     for (let i = 0; i < this.relics.length; i++) {
       const r = this.relics[i];
       if (r.carrierId !== null) {
-        const carrier = units.find((u) => u && u.id === r.carrierId);
+        const carrier = uMap ? uMap.get(r.carrierId) : units.find((u) => u && u.id === r.carrierId);
         if (carrier) this._applyCarrierModifiers(carrier, r);
       }
     }

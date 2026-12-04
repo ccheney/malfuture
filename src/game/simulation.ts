@@ -153,6 +153,7 @@ export interface SimUnitState extends UnitState {
   _netZ?: number;
   _netYaw?: number;
   _netTurretYaw?: number;
+  _simIdx?: number;
 }
 
 export interface InfluenceSource {
@@ -193,6 +194,8 @@ export interface SimBuildingState extends BuildingState {
   _infSources?: InfluenceSource[];
   _infTick?: number;
   _infVer?: number;
+  _simIdx?: number;
+  _visitSeq?: number;
 }
 
 export interface SimRepairDrone {
@@ -848,6 +851,9 @@ export interface SimCrystalSim {
   rootVariant: Uint8Array;
   seepReserves?: number[];
   _dirty?: boolean;
+  activeCrystalTiles?: Int32Array;
+  activeCrystalCount?: number;
+  invalidateWorldHeights?: (minTx?: number, maxTx?: number, minTz?: number, maxTz?: number) => void;
   canTileGrowCrystal: (
     tx: number,
     tz: number,
@@ -868,6 +874,8 @@ export interface SimPathfinder {
   updateBuildingObstacles: (buildings: SimBuildingState[], teams: SimTeamState[]) => void;
   updatePropObstacles: (props: SimProp[]) => void;
   clearPropTiles: (tiles?: number[]) => void;
+  _isTileWalkableFast: (tx: number, tz: number, teamAlliance: number, moveCode: number) => boolean;
+  isWorldWalkableFast: (wx: number, wz: number, teamAlliance: number, moveCode: number) => boolean;
   isTileWalkable: (tx: number, tz: number, teamAlliance?: number, movementClass?: string) => boolean;
   isWorldWalkable: (
     wx: number,
@@ -898,7 +906,7 @@ export interface SimPathfinder {
 export interface SimFog {
   grid: Uint8Array;
   version: number;
-  update: (sim: Simulation, team: number) => void;
+  update: (sim: Simulation, team: number, maybeTeam?: number, skipSync?: boolean) => void;
   revealCircle: (tx: number, tz: number, radiusTiles: number) => void;
   syncTexData: () => void;
   reset: () => void;
@@ -1160,6 +1168,8 @@ export interface SimulationOptions {
 
 export type WeaponLike = WeaponDef | SimActiveSwarm | SimProjectile;
 
+const CORE_PROD_TYPES = new Set(['yard', 'droidbay', 'factory', 'helipad', 'superweapon']);
+
 export class Simulation {
   isNetClient: boolean;
   mutators: Record<string, unknown>;
@@ -1200,6 +1210,20 @@ export class Simulation {
   _nextSwarmId: number;
   repairDrones: SimRepairDrone[];
   unitRepairDrones: SimUnitRepairDrone[];
+  unitById: Map<number, SimUnitState>;
+  buildingById: Map<number, SimBuildingState>;
+  repairDroneById: Map<number, SimRepairDrone>;
+  unitRepairDroneById: Map<number, SimUnitRepairDrone>;
+  scrapFieldById: Map<number, SimScrapField>;
+  _allyMatrix: Uint8Array;
+  _enemyMatrix: Uint8Array;
+  _victoryEssential: Int32Array;
+  _victoryCoreProd: Int32Array;
+  _victoryTotalUnits: Int32Array;
+  _victoryMcv: Int32Array;
+  _victoryCombatUnits: Int32Array;
+  _victoryCapable: Uint8Array;
+  _victoryAllianceMask: Uint32Array;
   _influenceVersion: number;
   beams: SimBeam[];
   effects: SimEffect[];
@@ -1238,6 +1262,25 @@ export class Simulation {
   _unitGridAirCells: SimUnitState[][];
   _unitGridDirtyCells: number[];
   _unitGridBuiltTick: number;
+  _bldGridCells: SimBuildingState[][];
+  _bldGridDirtyCells: number[];
+  _bldSpatialVer: number;
+  _bldSpatialBuiltVer: number;
+  _bldSpatialBuiltLen: number;
+  _bldVisitSeq: number;
+  _wallBuildings: SimBuildingState[];
+  _sepX: number;
+  _sepZ: number;
+  _groundUnitsBuf: SimUnitState[];
+  _flyingUnitsBuf: SimUnitState[];
+  _aoeUnitsBuf: SimUnitState[];
+  _aoeBuildingsBuf: SimBuildingState[];
+  _infSourcesCache: Array<
+    { tick: number; infVer: number; salvageHash: number; sources: InfluenceSource[] } | undefined
+  >;
+  _exitApronGrid: Uint8Array;
+  _exitApronBuiltVer: number;
+  _exitApronBuiltLen: number;
   _ambientRng: SeededRNG;
   _ambientUnitMask: Uint8Array;
   hoverTraffic: SimHoverTraffic[];
@@ -1446,6 +1489,21 @@ export class Simulation {
     this._nextSwarmId = 1;
     this.repairDrones = [];
     this.unitRepairDrones = [];
+    this.unitById = new Map();
+    this.buildingById = new Map();
+    this.repairDroneById = new Map();
+    this.unitRepairDroneById = new Map();
+    this.scrapFieldById = new Map();
+    this._allyMatrix = new Uint8Array(64);
+    this._enemyMatrix = new Uint8Array(64);
+    const vLen = Math.max(8, this.teams.length);
+    this._victoryEssential = new Int32Array(vLen);
+    this._victoryCoreProd = new Int32Array(vLen);
+    this._victoryTotalUnits = new Int32Array(vLen);
+    this._victoryMcv = new Int32Array(vLen);
+    this._victoryCombatUnits = new Int32Array(vLen);
+    this._victoryCapable = new Uint8Array(vLen);
+    this._victoryAllianceMask = new Uint32Array(vLen);
     this._influenceVersion = 1;
     this.beams = [];
     this.effects = [];
@@ -1487,6 +1545,23 @@ export class Simulation {
     this._unitGridAirCells = Array.from({ length: unitGridTotal }, () => []);
     this._unitGridDirtyCells = [];
     this._unitGridBuiltTick = -1;
+    this._bldGridCells = Array.from({ length: unitGridTotal }, () => []);
+    this._bldGridDirtyCells = [];
+    this._bldSpatialVer = 1;
+    this._bldSpatialBuiltVer = -1;
+    this._bldSpatialBuiltLen = -1;
+    this._bldVisitSeq = 1;
+    this._wallBuildings = [];
+    this._sepX = 0;
+    this._sepZ = 0;
+    this._groundUnitsBuf = [];
+    this._flyingUnitsBuf = [];
+    this._aoeUnitsBuf = [];
+    this._aoeBuildingsBuf = [];
+    this._infSourcesCache = new Array(8);
+    this._exitApronGrid = new Uint8Array(MAP_SIZE * MAP_SIZE);
+    this._exitApronBuiltVer = -1;
+    this._exitApronBuiltLen = -1;
 
     this._ambientRng = new SeededRNG((this.seed ^ 0x9e3779b9) >>> 0);
     this._ambientUnitMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
@@ -1591,6 +1666,8 @@ export class Simulation {
     this.strategy = new StrategySystem(
       this as unknown as ConstructorParameters<typeof StrategySystem>[0]
     ) as unknown as SimStrategySystem;
+    this._rebuildEntityIndexMaps();
+    this._rebuildDiplomacyMatrices();
     this.recalculateEconomy();
     this._rebuildInfluenceField();
     this.teamFogs = this.teams.map((_, ti) =>
@@ -1640,10 +1717,75 @@ export class Simulation {
     }
   }
 
+  _rebuildEntityIndexMaps(): void {
+    this.unitById.clear();
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (u && u.id != null) this.unitById.set(u.id, u);
+    }
+    this.buildingById.clear();
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (b && b.id != null) this.buildingById.set(b.id, b);
+    }
+    this.repairDroneById.clear();
+    for (let i = 0; i < this.repairDrones.length; i++) {
+      const d = this.repairDrones[i];
+      if (d && d.id != null) this.repairDroneById.set(d.id, d);
+    }
+    this.unitRepairDroneById.clear();
+    for (let i = 0; i < this.unitRepairDrones.length; i++) {
+      const d = this.unitRepairDrones[i];
+      if (d && d.id != null) this.unitRepairDroneById.set(d.id, d);
+    }
+    this.scrapFieldById.clear();
+    for (let i = 0; i < this.scrapFields.length; i++) {
+      const sf = this.scrapFields[i];
+      if (sf && sf.id != null) this.scrapFieldById.set(sf.id, sf);
+    }
+  }
+
+  _rebuildDiplomacyMatrices(): void {
+    this._allyMatrix.fill(0);
+    this._enemyMatrix.fill(0);
+    const n = Math.min(8, this.teams.length);
+    const diploMap = this.strategy?.diplomacy;
+    for (let a = 0; a < n; a++) {
+      const ta = this.teams[a];
+      for (let b = 0; b < n; b++) {
+        const idx = (a << 3) | b;
+        if (a === b) {
+          this._allyMatrix[idx] = 1;
+          this._enemyMatrix[idx] = 0;
+          continue;
+        }
+        const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+        const diplo = diploMap?.[key];
+        if (diplo) {
+          this._allyMatrix[idx] = diplo.stance === 'ally' ? 1 : 0;
+          this._enemyMatrix[idx] = diplo.stance === 'war' ? 1 : 0;
+        } else {
+          const tb = this.teams[b];
+          if (ta && tb && ta.allianceTeam !== undefined && tb.allianceTeam !== undefined) {
+            const same = ta.allianceTeam === tb.allianceTeam;
+            this._allyMatrix[idx] = same ? 1 : 0;
+            this._enemyMatrix[idx] = same ? 0 : 1;
+          } else {
+            this._allyMatrix[idx] = 0;
+            this._enemyMatrix[idx] = 1;
+          }
+        }
+      }
+    }
+  }
+
   isEnemyTeam(teamA: number | null | undefined, teamB: number | null | undefined): boolean {
     if (teamA === undefined || teamA === null || teamB === undefined || teamB === null) return false;
     if (teamA < 0 || teamB < 0) return false;
     if (teamA === teamB) return false;
+    if (teamA < 8 && teamB < 8) {
+      return this._enemyMatrix[(teamA << 3) | teamB] === 1;
+    }
     const key = teamA < teamB ? `${teamA}:${teamB}` : `${teamB}:${teamA}`;
     const diplo = this.strategy?.diplomacy?.[key];
     if (diplo) {
@@ -1661,6 +1803,9 @@ export class Simulation {
     if (teamA === undefined || teamA === null || teamB === undefined || teamB === null) return false;
     if (teamA < 0 || teamB < 0) return false;
     if (teamA === teamB) return true;
+    if (teamA < 8 && teamB < 8) {
+      return this._allyMatrix[(teamA << 3) | teamB] === 1;
+    }
     const key = teamA < teamB ? `${teamA}:${teamB}` : `${teamB}:${teamA}`;
     const diplo = this.strategy?.diplomacy?.[key];
     if (diplo) {
@@ -1751,20 +1896,15 @@ export class Simulation {
         const tr = this.worldMechanics?.maglev?.train;
         return tr && tr.hp > 0 ? { ...tr, id, _rawId: 'train', kind: 'maglev' } : null;
       }
+      return null;
     }
-    for (let i = 0; i < this.units.length; i++) {
-      if (this.units[i].id === id) return this.units[i];
-    }
-    for (let i = 0; i < this.buildings.length; i++) {
-      if (this.buildings[i].id === id) return this.buildings[i];
-    }
-    for (let i = 0; i < this.repairDrones.length; i++) {
-      if (this.repairDrones[i].id === id) return this.repairDrones[i];
-    }
-    for (let i = 0; i < this.unitRepairDrones.length; i++) {
-      if (this.unitRepairDrones[i].id === id) return this.unitRepairDrones[i];
-    }
-    return null;
+    return (
+      this.unitById.get(id) ??
+      this.buildingById.get(id) ??
+      this.repairDroneById.get(id) ??
+      this.unitRepairDroneById.get(id) ??
+      null
+    );
   }
 
   update(frameDt: number): void {
@@ -1905,12 +2045,15 @@ export class Simulation {
     let buildingsRemoved = false;
     for (let i = this.buildings.length - 1; i >= 0; i--) {
       if (this.buildings[i].hp <= 0) {
-        if (!this.buildings[i]._deadHandled) this.killBuilding(this.buildings[i]);
+        const b = this.buildings[i];
+        if (!b._deadHandled) this.killBuilding(b);
         this.buildings.splice(i, 1);
+        this.buildingById.delete(b.id);
         buildingsRemoved = true;
       }
     }
     if (buildingsRemoved) {
+      this._bldSpatialVer++;
       this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
       this._updateWallConnections();
       this.recalculateEconomy();
@@ -1919,8 +2062,10 @@ export class Simulation {
 
     for (let i = this.units.length - 1; i >= 0; i--) {
       if (this.units[i].hp <= 0) {
-        if (!this.units[i]._deadHandled) this.killUnit(this.units[i]);
+        const u = this.units[i];
+        if (!u._deadHandled) this.killUnit(u);
         this.units.splice(i, 1);
+        this.unitById.delete(u.id);
       }
     }
   }
@@ -1959,12 +2104,27 @@ export class Simulation {
   _checkVictory(): void {
     if (this.gameOver) return;
     const teamCount = this.teams.length;
-    const CORE_PROD = new Set(['yard', 'droidbay', 'factory', 'helipad', 'superweapon']);
-    const essentialCount = new Int32Array(teamCount);
-    const coreProdCount = new Int32Array(teamCount);
-    const totalUnits = new Int32Array(teamCount);
-    const mcvCount = new Int32Array(teamCount);
-    const combatUnits = new Int32Array(teamCount);
+    if (this._victoryEssential.length < teamCount) {
+      this._victoryEssential = new Int32Array(teamCount);
+      this._victoryCoreProd = new Int32Array(teamCount);
+      this._victoryTotalUnits = new Int32Array(teamCount);
+      this._victoryMcv = new Int32Array(teamCount);
+      this._victoryCombatUnits = new Int32Array(teamCount);
+      this._victoryCapable = new Uint8Array(teamCount);
+      this._victoryAllianceMask = new Uint32Array(teamCount);
+    }
+    const essentialCount = this._victoryEssential;
+    const coreProdCount = this._victoryCoreProd;
+    const totalUnits = this._victoryTotalUnits;
+    const mcvCount = this._victoryMcv;
+    const combatUnits = this._victoryCombatUnits;
+    const capable = this._victoryCapable;
+    essentialCount.fill(0, 0, teamCount);
+    coreProdCount.fill(0, 0, teamCount);
+    totalUnits.fill(0, 0, teamCount);
+    mcvCount.fill(0, 0, teamCount);
+    combatUnits.fill(0, 0, teamCount);
+    capable.fill(0, 0, teamCount);
 
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
@@ -1972,7 +2132,7 @@ export class Simulation {
       const def = BUILDINGS[b.type];
       if (!def || def.nonEssentialForVictory) continue;
       essentialCount[b.team]++;
-      if (CORE_PROD.has(b.type)) coreProdCount[b.team]++;
+      if (CORE_PROD_TYPES.has(b.type)) coreProdCount[b.team]++;
     }
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
@@ -1982,7 +2142,6 @@ export class Simulation {
       else if (u.type !== 'harvester') combatUnits[u.team]++;
     }
 
-    const capable = new Uint8Array(teamCount);
     for (let t = 0; t < teamCount; t++) {
       if (this.teams[t] && !this.teams[t].defeated) {
         if (coreProdCount[t] > 0 || mcvCount[t] > 0 || combatUnits[t] > 0) capable[t] = 1;
@@ -2027,7 +2186,8 @@ export class Simulation {
     let firstAlive: SimTeamState | null = null;
     let anyAliveEnemy = false;
     let firstAliveEnemy: SimTeamState | null = null;
-    const aliveAlliances = new Set<number>();
+    let uniqueAlliances = 0;
+    const seenAlliances = this._victoryAllianceMask;
 
     for (let t = 0; t < teamCount; t++) {
       const ts = this.teams[t];
@@ -2036,7 +2196,15 @@ export class Simulation {
       if (ts.defeated) continue;
       anyAlive = true;
       if (!firstAlive) firstAlive = ts;
-      aliveAlliances.add(ts.allianceTeam ?? t + 1);
+      const ally = ts.allianceTeam ?? t + 1;
+      let seen = false;
+      for (let a = 0; a < uniqueAlliances; a++) {
+        if (seenAlliances[a] === ally) {
+          seen = true;
+          break;
+        }
+      }
+      if (!seen) seenAlliances[uniqueAlliances++] = ally;
       if (t !== lt && !this.isAllyTeam(lt, t)) {
         anyAliveEnemy = true;
         if (!firstAliveEnemy) firstAliveEnemy = ts;
@@ -2046,7 +2214,7 @@ export class Simulation {
     if (!anyAlive || !firstAlive) {
       this.gameOver = true;
       this.winner = -1;
-    } else if (aliveAlliances.size === 1) {
+    } else if (uniqueAlliances === 1) {
       this.gameOver = true;
       if (this.isAllyTeam(lt, firstAlive.id)) {
         this.winner = lt;

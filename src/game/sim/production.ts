@@ -640,6 +640,7 @@ export const productionMethods = {
     };
 
     this.units.push(unit);
+    this.unitById.set(unit.id, unit);
     this.stats[team].unitsBuilt++;
     return unit;
   },

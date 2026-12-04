@@ -12,79 +12,26 @@ in vec3 vFlags;
 in float vSeed;
 in float vStyleIdx;
 in float vObjectId;
+flat in float vSeedRand;
+flat in vec3 vNeonA;
+flat in vec3 vNeonB;
 
 uniform float uHdrEnabled;
 
 // @include ./commonLighting.glsl
-
-void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neonA, out vec3 neonB) {
-  if (idx == 0) {
-    // Neo-Tokyo Magenta
-    hull = vec3(0.24, 0.23, 0.31); trim = vec3(0.56, 0.58, 0.66);
-    neonA = vec3(1.00, 0.18, 0.62); neonB = vec3(0.18, 0.94, 1.00);
-  } else if (idx == 1) {
-    // Brutalist Terracotta
-    hull = vec3(0.56, 0.36, 0.28); trim = vec3(0.28, 0.26, 0.27);
-    neonA = vec3(1.00, 0.66, 0.18); neonB = vec3(1.00, 0.92, 0.62);
-  } else if (idx == 2) {
-    // Bio-Corp Ceramic
-    hull = vec3(0.76, 0.78, 0.74); trim = vec3(0.22, 0.28, 0.30);
-    neonA = vec3(0.20, 0.96, 0.56); neonB = vec3(0.10, 0.80, 0.78);
-  } else if (idx == 3) {
-    // Syndicate Crimson
-    hull = vec3(0.18, 0.19, 0.23); trim = vec3(0.46, 0.20, 0.22);
-    neonA = vec3(1.00, 0.22, 0.28); neonB = vec3(1.00, 0.52, 0.14);
-  } else if (idx == 4) {
-    // Arcology Cobalt
-    hull = vec3(0.32, 0.40, 0.52); trim = vec3(0.68, 0.74, 0.82);
-    neonA = vec3(0.22, 0.60, 1.00); neonB = vec3(0.82, 0.96, 1.00);
-  } else if (idx == 5) {
-    // Acid Ochre Yard
-    hull = vec3(0.64, 0.52, 0.26); trim = vec3(0.25, 0.27, 0.31);
-    neonA = vec3(0.76, 1.00, 0.22); neonB = vec3(1.00, 0.68, 0.14);
-  } else if (idx == 6) {
-    // Ultraviolet Market
-    hull = vec3(0.24, 0.20, 0.36); trim = vec3(0.48, 0.38, 0.30);
-    neonA = vec3(0.68, 0.32, 1.00); neonB = vec3(1.00, 0.36, 0.56);
-  } else if (idx == 7) {
-    // Chalk Solar-Tech
-    hull = vec3(0.74, 0.71, 0.64); trim = vec3(0.34, 0.38, 0.44);
-    neonA = vec3(1.00, 0.82, 0.28); neonB = vec3(0.28, 0.90, 0.88);
-  } else if (idx == 8) {
-    // Verdigris Foundry
-    hull = vec3(0.25, 0.38, 0.36); trim = vec3(0.58, 0.34, 0.22);
-    neonA = vec3(1.00, 0.42, 0.12); neonB = vec3(0.34, 0.95, 0.68);
-  } else {
-    // Stealth Blacknet
-    hull = vec3(0.16, 0.18, 0.21); trim = vec3(0.30, 0.34, 0.39);
-    neonA = vec3(0.95, 0.18, 0.24); neonB = vec3(0.34, 0.72, 1.00);
-  }
-}
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
 void main() {
-  if (uIgnoreFog < 0.5) {
-    vec2 groundUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
-    if (texture(uFogTex, groundUv).r < 0.08) discard;
-  }
+  vec2 fogMasks = sampleFogMasks(vWorldPos);
+  if (fogMasks.x < 0.008) discard;
 
-  float seedRand = fract(sin(vSeed * 12.9898) * 43758.5453);
+  float seedRand = vSeedRand;
   vec3 baseColor = vColor;
-
-  vec3 pHull = baseColor;
-  vec3 pTrim = baseColor;
-  vec3 pNeonA = vec3(0.18, 0.94, 1.00);
-  vec3 pNeonB = vec3(1.00, 0.66, 0.18);
-  if (vStyleIdx >= -0.5 && vFlags.z > 0.5) {
-    resolveBuildingPalette(int(floor(vStyleIdx + 0.5)), pHull, pTrim, pNeonA, pNeonB);
-    if (vFlags.z < 1.5) baseColor = pHull * mix(0.90, 1.10, seedRand);
-    else if (vFlags.z < 2.5) baseColor = pTrim * mix(0.90, 1.10, seedRand);
-    else if (vFlags.z < 3.5) baseColor = pNeonA;
-    else baseColor = pNeonB;
-  }
+  vec3 pNeonA = vNeonA;
+  vec3 pNeonB = vNeonB;
 
   // Procedural multi-floor cyberpunk facade window grids (office blocks, ribbon towers, Kowloon habs, corporate slits)
   vec3 windowGlow = vec3(0.0);
@@ -171,8 +118,8 @@ void main() {
     }
   }
 
-  vec2 fogMasks;
-  vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
+  float unusedShadow;
+  vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks, unusedShadow);
   if (uWeatherLightning > 0.01) {
     litColor += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.16 * fogMasks.x);
   }

@@ -860,6 +860,8 @@ export const netSnapshotApplyMethods = {
       }
     }
 
+    this._rebuildEntityIndexMaps();
+    this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();
     return true;
   },

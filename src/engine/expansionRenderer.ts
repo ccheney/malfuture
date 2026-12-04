@@ -62,6 +62,12 @@ export interface ExpansionRendererHost {
   sampleTerrainHeight?: (wx: number, wz: number) => number;
   _getEntityTeamColors?: (sim: any, entity: { team: number }) => ExpansionTeamColors;
   _computeNormalMat3?: (m: Float32Array) => Float32Array;
+  _ambientCullBounds?: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  } | null;
   _computeAmbientCullBounds?: (camera: any) => {
     minX: number;
     maxX: number;
@@ -75,6 +81,29 @@ export interface ExpansionRendererHost {
     p2: any,
     p3: any,
     col: any,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth?: number,
+    paramY?: number,
+    paramZ?: number
+  ) => void;
+  _pushFxQuadRaw?: (
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    x3: number,
+    y3: number,
+    z3: number,
+    r: number,
+    g: number,
+    b: number,
     emissive: number,
     alpha: number,
     mode: number,
@@ -105,6 +134,7 @@ export interface ExpansionRenderContext {
   stats?: unknown;
   paused?: boolean;
   lightViewProj?: Float32Array;
+  bounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   useRendererFx?: boolean;
   width?: number;
   height?: number;
@@ -760,6 +790,9 @@ export class ExpansionRenderer {
     minZ: number;
     maxZ: number;
   } {
+    if (this.renderer?._ambientCullBounds && !camera) {
+      return this.renderer._ambientCullBounds;
+    }
     if (this.renderer && typeof this.renderer._computeAmbientCullBounds === 'function') {
       return this.renderer._computeAmbientCullBounds(camera);
     }
@@ -807,7 +840,11 @@ export class ExpansionRenderer {
     const time = ctx?.time ?? sim?.time ?? 0;
     const alpha = ctx?.alpha ?? 1;
     const camera = ctx?.camera || null;
-    const bounds = camera ? this._computeCullBounds(camera) : { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
+    const bounds =
+      ctx?.bounds ||
+      (camera
+        ? this._computeCullBounds(camera)
+        : this.renderer?._ambientCullBounds || { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 });
     const { minX, maxX, minZ, maxZ } = bounds;
     const inBounds = (wx: number, wz: number, pad = 6.0): boolean =>
       wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
@@ -875,11 +912,14 @@ export class ExpansionRenderer {
           });
         }
       } else if (r.socketBuildingId != null) {
-        const b = (sim?.buildings || []).find((bd: any) => bd && bd.id === r.socketBuildingId && bd.hp > 0);
-        if (b) {
-          wx = b.x ?? wx;
-          wz = b.z ?? wz;
-          wy = (b.y ?? this._sampleHeight(sim, wx, wz)) + 3.4;
+        const b =
+          sim?.buildingById?.get?.(r.socketBuildingId) ??
+          (sim?.buildings || []).find((bd: any) => bd && bd.id === r.socketBuildingId && bd.hp > 0);
+        const aliveB = b && b.hp > 0 ? b : null;
+        if (aliveB) {
+          wx = aliveB.x ?? wx;
+          wz = aliveB.z ?? wz;
+          wy = (aliveB.y ?? this._sampleHeight(sim, wx, wz)) + 3.4;
         } else {
           wy += 3.0;
         }
@@ -887,7 +927,7 @@ export class ExpansionRenderer {
           pushMesh('singularity_core', wx, wy + Math.sin(time * 2.5 + i) * 0.12, wz, {
             scale: 0.68,
             yaw: time * 0.65,
-            team: r.socketTeam ?? b?.team ?? -1,
+            team: r.socketTeam ?? aliveB?.team ?? -1,
             emissiveBoost: 1.5,
             entity: r,
           });
@@ -1500,6 +1540,86 @@ export class ExpansionRenderer {
     return this._fxVertCount++;
   }
 
+  private _pushFxQuadRaw(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    x3: number,
+    y3: number,
+    z3: number,
+    col: RgbColor,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth = 0,
+    paramY = 1,
+    paramZ = 0
+  ): void {
+    if (this._useRendererFx && this.renderer?._pushFxQuadRaw) {
+      this.renderer._pushFxQuadRaw(
+        x0,
+        y0,
+        z0,
+        x1,
+        y1,
+        z1,
+        x2,
+        y2,
+        z2,
+        x3,
+        y3,
+        z3,
+        col[0],
+        col[1],
+        col[2],
+        emissive,
+        alpha,
+        mode,
+        skipDepth,
+        paramY,
+        paramZ
+      );
+      return;
+    }
+    if (this._useRendererFx && this.renderer?._pushFxQuad) {
+      this.renderer._pushFxQuad(
+        [x0, y0, z0],
+        [x1, y1, z1],
+        [x2, y2, z2],
+        [x3, y3, z3],
+        col,
+        emissive,
+        alpha,
+        mode,
+        skipDepth,
+        paramY,
+        paramZ
+      );
+      return;
+    }
+    this._ensureFxCapacity(4, 6);
+    const cr = col[0];
+    const cg = col[1];
+    const cb = col[2];
+    const v0 = this._pushFxVert(x0, y0, z0, 0, 0, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v1 = this._pushFxVert(x1, y1, z1, 1, 0, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v2 = this._pushFxVert(x2, y2, z2, 1, 1, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v3 = this._pushFxVert(x3, y3, z3, 0, 1, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const idx = this._fxIndices;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v1;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v3;
+  }
+
   private _pushFxQuad(
     p0: readonly [number, number, number],
     p1: readonly [number, number, number],
@@ -1513,68 +1633,20 @@ export class ExpansionRenderer {
     paramY = 1,
     paramZ = 0
   ): void {
-    if (this._useRendererFx && this.renderer?._pushFxQuad) {
-      this.renderer._pushFxQuad(p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth, paramY, paramZ);
-      return;
-    }
-    this._ensureFxCapacity(4, 6);
-    const v0 = this._pushFxVert(
+    this._pushFxQuadRaw(
       p0[0],
       p0[1],
       p0[2],
-      0,
-      0,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
-    const v1 = this._pushFxVert(
       p1[0],
       p1[1],
       p1[2],
-      1,
-      0,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
-    const v2 = this._pushFxVert(
       p2[0],
       p2[1],
       p2[2],
-      1,
-      1,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
-    const v3 = this._pushFxVert(
       p3[0],
       p3[1],
       p3[2],
-      0,
-      1,
-      col[0],
-      col[1],
-      col[2],
+      col,
       emissive,
       alpha,
       mode,
@@ -1582,13 +1654,6 @@ export class ExpansionRenderer {
       paramY,
       paramZ
     );
-    const idx = this._fxIndices;
-    idx[this._fxIndexCount++] = v0;
-    idx[this._fxIndexCount++] = v1;
-    idx[this._fxIndexCount++] = v2;
-    idx[this._fxIndexCount++] = v0;
-    idx[this._fxIndexCount++] = v2;
-    idx[this._fxIndexCount++] = v3;
   }
 
   private _pushGroundLine(
@@ -1610,11 +1675,19 @@ export class ExpansionRenderer {
     const len = Math.hypot(dx, dz) || 1;
     const px = (-dz / len) * halfW;
     const pz = (dx / len) * halfW;
-    this._pushFxQuad(
-      [ax - px, ay, az - pz],
-      [ax + px, ay, az + pz],
-      [bx + px, by, bz + pz],
-      [bx - px, by, bz - pz],
+    this._pushFxQuadRaw(
+      ax - px,
+      ay,
+      az - pz,
+      ax + px,
+      ay,
+      az + pz,
+      bx + px,
+      by,
+      bz + pz,
+      bx - px,
+      by,
+      bz - pz,
       col,
       emissive,
       alpha,
@@ -1658,11 +1731,19 @@ export class ExpansionRenderer {
     } else {
       sx = halfW;
     }
-    this._pushFxQuad(
-      [ax - sx, ay - sy, az - sz],
-      [ax + sx, ay + sy, az + sz],
-      [bx + sx, by + sy, bz + sz],
-      [bx - sx, by - sy, bz - sz],
+    this._pushFxQuadRaw(
+      ax - sx,
+      ay - sy,
+      az - sz,
+      ax + sx,
+      ay + sy,
+      az + sz,
+      bx + sx,
+      by + sy,
+      bz + sz,
+      bx - sx,
+      by - sy,
+      bz - sz,
       col,
       emissive,
       alpha,
@@ -1691,11 +1772,25 @@ export class ExpansionRenderer {
     const ux = v ? v[1] : 0,
       uy = v ? v[5] : 1,
       uz = v ? v[9] : 0;
-    this._pushFxQuad(
-      [cx - rx * hw - ux * hh, cy - ry * hw - uy * hh, cz - rz * hw - uz * hh],
-      [cx + rx * hw - ux * hh, cy + ry * hw - uy * hh, cz + rz * hw - uz * hh],
-      [cx + rx * hw + ux * hh, cy + ry * hw + uy * hh, cz + rz * hw + uz * hh],
-      [cx - rx * hw + ux * hh, cy - ry * hw + uy * hh, cz - rz * hw + uz * hh],
+    const rhwX = rx * hw,
+      rhwY = ry * hw,
+      rhwZ = rz * hw;
+    const uhhX = ux * hh,
+      uhhY = uy * hh,
+      uhhZ = uz * hh;
+    this._pushFxQuadRaw(
+      cx - rhwX - uhhX,
+      cy - rhwY - uhhY,
+      cz - rhwZ - uhhZ,
+      cx + rhwX - uhhX,
+      cy + rhwY - uhhY,
+      cz + rhwZ - uhhZ,
+      cx + rhwX + uhhX,
+      cy + rhwY + uhhY,
+      cz + rhwZ + uhhZ,
+      cx - rhwX + uhhX,
+      cy - rhwY + uhhY,
+      cz - rhwZ + uhhZ,
       col,
       emissive,
       alpha,
@@ -1722,11 +1817,19 @@ export class ExpansionRenderer {
     const hLen = Math.hypot(rx, rz) || 1;
     const hx = (rx / hLen) * halfW;
     const hz = (rz / hLen) * halfW;
-    this._pushFxQuad(
-      [cx - hx, baseY, cz - hz],
-      [cx + hx, baseY, cz + hz],
-      [cx + hx, baseY + height, cz + hz],
-      [cx - hx, baseY + height, cz - hz],
+    this._pushFxQuadRaw(
+      cx - hx,
+      baseY,
+      cz - hz,
+      cx + hx,
+      baseY,
+      cz + hz,
+      cx + hx,
+      baseY + height,
+      cz + hz,
+      cx - hx,
+      baseY + height,
+      cz - hz,
       col,
       emissive,
       alpha,
@@ -1745,11 +1848,19 @@ export class ExpansionRenderer {
     alpha: number,
     skipDepth = 0
   ): void {
-    this._pushFxQuad(
-      [cx - radius, cy, cz - radius],
-      [cx + radius, cy, cz - radius],
-      [cx + radius, cy, cz + radius],
-      [cx - radius, cy, cz + radius],
+    this._pushFxQuadRaw(
+      cx - radius,
+      cy,
+      cz - radius,
+      cx + radius,
+      cy,
+      cz - radius,
+      cx + radius,
+      cy,
+      cz + radius,
+      cx - radius,
+      cy,
+      cz + radius,
       col,
       emissive,
       alpha,
@@ -1771,11 +1882,19 @@ export class ExpansionRenderer {
     paramY = 1,
     paramZ = 0
   ): void {
-    this._pushFxQuad(
-      [cx - radius, cy, cz - radius],
-      [cx + radius, cy, cz - radius],
-      [cx + radius, cy, cz + radius],
-      [cx - radius, cy, cz + radius],
+    this._pushFxQuadRaw(
+      cx - radius,
+      cy,
+      cz - radius,
+      cx + radius,
+      cy,
+      cz - radius,
+      cx + radius,
+      cy,
+      cz + radius,
+      cx - radius,
+      cy,
+      cz + radius,
       col,
       emissive,
       alpha,
@@ -2967,7 +3086,7 @@ export class ExpansionRenderer {
     const time = ctx.time ?? sim?.time ?? 0;
 
     // Option A: batch directly into host ComicRenderer's FX pass when requested
-    if (ctx.useRendererFx && this.renderer?._pushFxQuad) {
+    if (ctx.useRendererFx && (this.renderer?._pushFxQuadRaw || this.renderer?._pushFxQuad)) {
       this._useRendererFx = true;
       this._buildFxGeometry(sim, ctx);
       this._useRendererFx = false;

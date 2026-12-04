@@ -136,6 +136,12 @@ export class CrystalSim {
   instanceData: Float32Array;
   seepReserves: number[];
   fieldMask: Uint8Array;
+  activeCrystalTiles: Int32Array;
+  activeCrystalCount: number;
+  _rowActiveCounts: Uint16Array;
+  _crystalWorldX: Float32Array;
+  _crystalWorldY: Float32Array;
+  _crystalWorldZ: Float32Array;
 
   constructor(map: CrystalMapLike, rng?: unknown) {
     this.map = map;
@@ -169,6 +175,13 @@ export class CrystalSim {
     this._instanceBuffer = new Float32Array(MAX_CRYSTAL_INSTANCES * CRYSTAL_INSTANCE_STRIDE);
     this.instanceCount = 0;
     this.instanceData = this._instanceBuffer.subarray(0, 0);
+    this.activeCrystalTiles = new Int32Array(N);
+    this.activeCrystalCount = 0;
+    this._rowActiveCounts = new Uint16Array(MAP_SIZE);
+    this._crystalWorldX = new Float32Array(N);
+    this._crystalWorldY = new Float32Array(N);
+    this._crystalWorldZ = new Float32Array(N);
+    this._crystalWorldX.fill(NaN);
 
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
@@ -310,12 +323,44 @@ export class CrystalSim {
     };
   }
 
+  invalidateWorldHeights(minTx?: number, maxTx?: number, minTz?: number, maxTz?: number): void {
+    if (minTx === undefined || maxTx === undefined || minTz === undefined || maxTz === undefined) {
+      this._crystalWorldY.fill(NaN);
+      return;
+    }
+    const x0 = Math.max(0, minTx);
+    const x1 = Math.min(MAP_SIZE - 1, maxTx);
+    const z0 = Math.max(0, minTz);
+    const z1 = Math.min(MAP_SIZE - 1, maxTz);
+    for (let tz = z0; tz <= z1; tz++) {
+      const row = tz * MAP_SIZE;
+      for (let tx = x0; tx <= x1; tx++) {
+        this._crystalWorldY[row + tx] = NaN;
+      }
+    }
+  }
+
   getTileCrystalWorldPos(tx: number, tz: number): { x: number; y: number; z: number } {
-    const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.5;
-    const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.5;
-    const wx = (tx + 0.5) * TILE_SIZE + jitterX;
-    const wz = (tz + 0.5) * TILE_SIZE + jitterZ;
-    const wy = this.map.getHeightAtWorld(wx, wz);
+    const idx = tz * MAP_SIZE + tx;
+    let wx = this._crystalWorldX[idx];
+    let wy = this._crystalWorldY[idx];
+    let wz: number;
+    if (Number.isNaN(wx)) {
+      const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.5;
+      const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.5;
+      wx = (tx + 0.5) * TILE_SIZE + jitterX;
+      wz = (tz + 0.5) * TILE_SIZE + jitterZ;
+      wy = this.map.getHeightAtWorld(wx, wz);
+      this._crystalWorldX[idx] = wx;
+      this._crystalWorldY[idx] = wy;
+      this._crystalWorldZ[idx] = wz;
+    } else {
+      wz = this._crystalWorldZ[idx];
+      if (Number.isNaN(wy)) {
+        wy = this.map.getHeightAtWorld(wx, wz);
+        this._crystalWorldY[idx] = wy;
+      }
+    }
     return { x: wx, y: wy, z: wz };
   }
 
@@ -398,6 +443,12 @@ export class CrystalSim {
 
   getTotalCrystalAmount(): number {
     let total = 0;
+    if (this.activeCrystalTiles && !this._dirty) {
+      for (let i = 0; i < this.activeCrystalCount; i++) {
+        total += this.amount[this.activeCrystalTiles[i]];
+      }
+      return total;
+    }
     for (let i = 0; i < this.amount.length; i++) total += this.amount[i];
     return total;
   }
@@ -414,6 +465,12 @@ export class CrystalSim {
     const moisture = this.map.moisture;
     const rootTexData = this.rootTexData;
     const instBuf = this._instanceBuffer;
+    const activeTiles = this.activeCrystalTiles;
+    const rowCounts = this._rowActiveCounts;
+    rowCounts.fill(0);
+    const cwx = this._crystalWorldX;
+    const cwy = this._crystalWorldY;
+    const cwz = this._crystalWorldZ;
     let count = 0;
 
     for (let tz = 0; tz < MAP_SIZE; tz++) {
@@ -447,10 +504,25 @@ export class CrystalSim {
             growthScale[idx] = 0;
             continue;
           }
-          const pos = this.getTileCrystalWorldPos(tx, tz);
-          const wx = pos.x;
-          const wy = pos.y;
-          const wz = pos.z;
+          let wx = cwx[idx];
+          let wy = cwy[idx];
+          let wz: number;
+          if (Number.isNaN(wx)) {
+            const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.5;
+            const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.5;
+            wx = (tx + 0.5) * TILE_SIZE + jitterX;
+            wz = (tz + 0.5) * TILE_SIZE + jitterZ;
+            wy = this.map.getHeightAtWorld(wx, wz);
+            cwx[idx] = wx;
+            cwy[idx] = wy;
+            cwz[idx] = wz;
+          } else {
+            wz = cwz[idx];
+            if (Number.isNaN(wy)) {
+              wy = this.map.getHeightAtWorld(wx, wz);
+              cwy[idx] = wy;
+            }
+          }
 
           // 4 visual growth stages mapped cleanly from amount 1..100
           const stageScale =
@@ -474,11 +546,14 @@ export class CrystalSim {
           instBuf[out + 5] = phaseArr[idx];
           instBuf[out + 6] = v;
           instBuf[out + 7] = 2.0 + (idx % 250);
+          activeTiles[count] = idx;
+          rowCounts[tz]++;
           count++;
         }
       }
     }
 
+    this.activeCrystalCount = count;
     this.instanceCount = count;
     this.instanceData = instBuf.subarray(0, count * CRYSTAL_INSTANCE_STRIDE);
     this._dirty = false;
@@ -837,7 +912,6 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
   const obstructGrid = sim.crystalObstructGrid || (sim.pathfinder ? sim.pathfinder.propGrid || null : null);
   cs._lastBuildingGrid = buildingGrid;
   cs._lastObstructGrid = obstructGrid;
-  const N = MAP_SIZE * MAP_SIZE;
 
   // Always apply radiation / Chitin regen hazards at full 20 Hz
   applyEnvironmentalHazards(sim, dt);
@@ -872,7 +946,8 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
     const amountFrac = cs.amountFrac;
     const moisture = map.moisture;
 
-    for (let i = 0; i < N; i++) {
+    for (let k = 0; k < cs.activeCrystalCount; k++) {
+      const i = cs.activeCrystalTiles[k];
       if (amount[i] > 0 && growthScale[i] < 1.0) {
         growthScale[i] = Math.min(1.0, growthScale[i] + stepDt / 1.2);
         needsRebuild = true;
@@ -882,8 +957,10 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
     // 2. Underground root spread & crystal maturation
     const baseSpreadRate = 0.14 / (CRYSTAL_CONFIG.spreadInterval * 0.625); // ~0.14 root/sec baseline
     const baseMaturationRate = 0.9; // amount/sec
+    const rowCounts = cs._rowActiveCounts;
 
     for (let tz = 0; tz < MAP_SIZE; tz++) {
+      if (rowCounts[tz] === 0) continue;
       const rowOff = tz * MAP_SIZE;
       for (let tx = 0; tx < MAP_SIZE; tx++) {
         const idx = rowOff + tx;
@@ -937,7 +1014,10 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
         const emitStrength = baseSpreadRate * variantMult * densityFactor * stepDt;
 
         for (let d = 0; d < DIRS_8.length; d++) {
-          const [dx, dz, weight] = DIRS_8[d];
+          const dir = DIRS_8[d];
+          const dx = dir[0];
+          const dz = dir[1];
+          const weight = dir[2];
           const nx = tx + dx;
           const nz = tz + dz;
           if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
@@ -972,6 +1052,7 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
               amount[nIdx] = sproutAmt;
               variant[nIdx] = rootVariant[nIdx] || v;
               growthScale[nIdx] = 0.38;
+              rowCounts[nz]++;
               needsRebuild = true;
             }
           }
@@ -1075,7 +1156,8 @@ export function applyEnvironmentalHazards(sim: CrystalSimLike | null | undefined
     const teamState = sim.teams?.[u.team];
     const factionDef = teamState ? FACTIONS[teamState.faction] : null;
 
-    const { tx, tz } = map.worldToTile(u.x, u.z);
+    const tx = clamp(Math.floor(u.x / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(u.z / TILE_SIZE), 0, MAP_SIZE - 1);
     const idx = tz * MAP_SIZE + tx;
 
     // Bio-synthetic Vitrix symbionts (e.g. Chitin Covenant) regenerate HP on Vitrix roots/crystals

@@ -32,6 +32,27 @@ layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
 void main() {
+  vec2 fogMasks = sampleFogMasks(vWorldPos);
+  vec3 viewN = normalize(vViewNormal);
+  float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+  if (fogMasks.x <= 0.0001) {
+    vec3 cloudEmissive = vec3(0.0);
+    vec3 litColor = sampleFogCloud(vWorldPos, cloudEmissive);
+    vec3 outGlow = cloudEmissive;
+    float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
+    litColor /= maxLit;
+    if (uHdrEnabled < 0.5) {
+      float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
+      outGlow /= maxGlow;
+    } else {
+      outGlow = clamp(outGlow, vec3(0.0), vec3(2.6));
+    }
+    outColor = vec4(litColor, 1.0);
+    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
+    outEmissive = vec4(outGlow, 0.0);
+    return;
+  }
+
   float fMask = vFlags.z;
   vec3 baseColor = vColor;
   if (fMask > 0.01) {
@@ -75,12 +96,12 @@ void main() {
     }
   }
 
-  vec2 fogMasks;
-  vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks);
+  float unusedShadow;
+  vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks, unusedShadow);
 
   if (uWeatherWetness > 0.01 && vFlags.x < 0.2) {
     vec3 wv = normalize(uCameraPos - vWorldPos);
-    vec3 wh = normalize(normalize(uSunDir) + wv);
+    vec3 wh = normalize(uSunDir + wv);
     float wetRim = smoothstep(0.74, 0.88, max(dot(normalize(vWorldNormal), wh), 0.0)) * fogMasks.x;
     litColor += vec3(0.74, 0.88, 1.0) * (wetRim * uWeatherWetness * 0.24);
   }
@@ -152,8 +173,6 @@ void main() {
     outGlow = clamp(outGlow, vec3(0.0), vec3(2.6));
   }
 
-  vec3 viewN = normalize(vViewNormal);
-  float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
 
   outColor = vec4(litColor, 1.0);

@@ -6,13 +6,19 @@
 import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
-import { getUnitSecondaryMotion, getUnitVeterancyStyle, getUnitStealthFade } from '../wave2Renderer.js';
+import {
+  getUnitSecondaryMotion,
+  getUnitVeterancyStyle,
+  getUnitStealthFade,
+  type UnitSecondaryMotion,
+} from '../wave2Renderer.js';
 import {
   getUnitVisualScale,
   getFactionColors,
   encodeObjectId,
   type CameraLike,
   type CullBounds,
+  type FactionColorSet,
   type ModelEntryLike,
   type ModelPartLike,
   type RenderEntityData,
@@ -21,6 +27,41 @@ import {
   type RenderableItem,
   type RendererContext,
 } from './programsAndBuffers.js';
+
+const CLEAR_COLOR_0 = new Float32Array([PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);
+const CLEAR_COLOR_1 = new Float32Array([0.5, 0.5, 1.0, 0.0]);
+const CLEAR_COLOR_2 = new Float32Array([0.0, 0.0, 0.0, 0.0]);
+const CLEAR_DEPTH_1 = new Float32Array([1.0]);
+
+const SALVAGE_NEUTRAL_COLORS: FactionColorSet = {
+  primary: PALETTE.metal.gunmetal,
+  secondary: PALETTE.fx.gold,
+  accent: PALETTE.vitrix.voltaicMid,
+};
+
+const SCRAP_COLORS: FactionColorSet = {
+  primary: PALETTE.metal.gunmetal,
+  secondary: PALETTE.fx.explosionCore,
+  accent: PALETTE.fx.gold,
+};
+
+const SEEP_COLORS: FactionColorSet = {
+  primary: PALETTE.vitrix.voltaicMid,
+  secondary: PALETTE.vitrix.viridianCore,
+  accent: PALETTE.terrain.cliff,
+};
+
+const SEC_MOTION_SCRATCH: UnitSecondaryMotion = {
+  barrelRecoil: 0,
+  barrelOffsetZ: 0,
+  barrelPitch: 0,
+  chassisPitch: 0,
+  chassisRoll: 0,
+  chassisBob: 0,
+  antennaWhipX: 0,
+  antennaWhipZ: 0,
+  antennaBob: 0,
+};
 
 function numVal(v: unknown, fallback = 0): number {
   return typeof v === 'number' ? v : fallback;
@@ -142,7 +183,9 @@ export const entityPassMethods = {
     isBuilding: boolean,
     time: number,
     sim: RenderSimulationLike | null | undefined,
-    allParts: ModelPartLike[] | null = null
+    allParts: ModelPartLike[] | null = null,
+    cachedSm: UnitSecondaryMotion | null = null,
+    cachedStateLower: string | null = null
   ): void {
     const role = part.role || 'body';
     const pivot = part.pivot || [0, 0, 0];
@@ -214,8 +257,8 @@ export const entityPassMethods = {
       const walkPhase = numVal(entity.walkPhase, 0);
       const spd = Math.hypot(numVal(entity.vx, 0), numVal(entity.vz, 0));
       const moving = Boolean(entity.moving) || spd > 0.2 || numVal(entity.speedNow, 0) > 0.2;
-      const stateStr = String(entity.state || '').toLowerCase();
-      const sm = getUnitSecondaryMotion(entity, time);
+      const stateStr = cachedStateLower ?? String(entity.state || '').toLowerCase();
+      const sm = cachedSm ?? getUnitSecondaryMotion(entity, time, null, SEC_MOTION_SCRATCH);
 
       if (role === 'chassis' || role === 'body') {
         if (entity.type === 'harvester' && moving) {
@@ -287,8 +330,13 @@ export const entityPassMethods = {
     }
 
     const [px, py, pz] = pivot;
-    if (part.parent && allParts) {
-      const parentPart = allParts.find((p) => p.role === part.parent);
+    if (part.parent && (part._parentPart !== undefined || allParts)) {
+      const parentPart =
+        part._parentPart !== undefined
+          ? part._parentPart
+          : allParts
+            ? (allParts.find((p) => p.role === part.parent) ?? null)
+            : null;
       if (parentPart) {
         const pPivot = parentPart.pivot || [0, 0, 0];
         const buildProg = optNum(entity.buildProgress);
@@ -328,6 +376,66 @@ export const entityPassMethods = {
     Mat4.multiply(out, parentMat, this._localPartMat);
   },
 
+  _ensurePartMats(
+    this: RendererContext,
+    item: RenderableItem,
+    time: number,
+    sim: RenderSimulationLike | null | undefined
+  ): void {
+    if (item._matsReady) return;
+    item._matsReady = true;
+    const parts = item.model.parts;
+    let pMats = item._partMats;
+    if (!pMats) {
+      pMats = [];
+      item._partMats = pMats;
+    }
+    const holder = this as { _partMatPool?: Float32Array[]; _partMatCursor?: number };
+    let pool = holder._partMatPool;
+    if (!pool) {
+      pool = [];
+      holder._partMatPool = pool;
+      holder._partMatCursor = 0;
+    }
+    let cursor = holder._partMatCursor || 0;
+
+    Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
+    let sm: UnitSecondaryMotion | null = null;
+    let stateLower: string | null = null;
+    if (!item.isBuilding) {
+      sm = getUnitSecondaryMotion(item.entity, time, null, SEC_MOTION_SCRATCH);
+      stateLower = String(item.entity?.state || '').toLowerCase();
+    }
+
+    for (let p = 0; p < parts.length; p++) {
+      const part = parts[p];
+      if (this._shouldSkipPart(part, item.entity, item.isBuilding)) {
+        pMats[p] = null;
+        continue;
+      }
+      let out = pool[cursor];
+      if (!out) {
+        out = new Float32Array(16);
+        pool[cursor] = out;
+      }
+      cursor++;
+      this._computePartMatrix(
+        out,
+        this._modelMat,
+        part,
+        item.entity,
+        item.isBuilding,
+        time,
+        sim,
+        parts,
+        sm,
+        stateLower
+      );
+      pMats[p] = out;
+    }
+    holder._partMatCursor = cursor;
+  },
+
   _buildRenderables(
     this: RendererContext,
     sim: RenderSimulationLike | null | undefined,
@@ -336,7 +444,81 @@ export const entityPassMethods = {
     camBounds: CullBounds | null = null,
     shadowBounds: CullBounds | null = null
   ): RenderableItem[] {
-    const drawList: RenderableItem[] = [];
+    const holder = this as {
+      _drawListBuf?: RenderableItem[];
+      _renderablePool?: RenderableItem[];
+      _partMatCursor?: number;
+    };
+    const drawList = holder._drawListBuf || (holder._drawListBuf = []);
+    const itemPool = holder._renderablePool || (holder._renderablePool = []);
+    holder._partMatCursor = 0;
+    let itemCount = 0;
+    const pushItem = (
+      entity: RenderEntityData,
+      model: { parts: ModelPartLike[] },
+      isBuilding: boolean,
+      inCamera: boolean,
+      inShadow: boolean,
+      wx: number,
+      wy: number,
+      wz: number,
+      yaw: number,
+      sx: number,
+      sy: number,
+      sz: number,
+      objectId: number,
+      factionColors: FactionColorSet,
+      emissiveBoost: number,
+      buildProgress: number,
+      hitFlash: number
+    ): void => {
+      let slot = itemPool[itemCount];
+      if (!slot) {
+        slot = {
+          entity,
+          model,
+          isBuilding,
+          inCamera,
+          inShadow,
+          wx,
+          wy,
+          wz,
+          yaw,
+          sx,
+          sy,
+          sz,
+          objectId,
+          factionColors,
+          emissiveBoost,
+          buildProgress,
+          hitFlash,
+          _partMats: [],
+          _matsReady: false,
+        };
+        itemPool[itemCount] = slot;
+      } else {
+        slot.entity = entity;
+        slot.model = model;
+        slot.isBuilding = isBuilding;
+        slot.inCamera = inCamera;
+        slot.inShadow = inShadow;
+        slot.wx = wx;
+        slot.wy = wy;
+        slot.wz = wz;
+        slot.yaw = yaw;
+        slot.sx = sx;
+        slot.sy = sy;
+        slot.sz = sz;
+        slot.objectId = objectId;
+        slot.factionColors = factionColors;
+        slot.emissiveBoost = emissiveBoost;
+        slot.buildProgress = buildProgress;
+        slot.hitFlash = hitFlash;
+        slot._matsReady = false;
+      }
+      drawList[itemCount++] = slot;
+    };
+
     let objCounter = 1;
     const models = this.modelLibrary?.models || {};
     const cMinX = camBounds ? camBounds.minX : -1e9;
@@ -383,34 +565,33 @@ export const entityPassMethods = {
       const bSy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
       const bSz = (isWallB ? 1.0 : 1.2) * tierXZ;
 
-      drawList.push({
-        entity: b,
-        model: { parts: model.parts },
-        isBuilding: true,
+      pushItem(
+        b,
+        model as { parts: ModelPartLike[] },
+        true,
         inCamera,
         inShadow,
         wx,
         wy,
         wz,
-        yaw: numVal(b.yaw, 0),
-        sx: bSx,
-        sy: bSy,
-        sz: bSz,
-        objectId: encodeObjectId(objCounter++),
-        factionColors: this._getEntityTeamColors(sim, b),
-        emissiveBoost:
-          buildProg < 1.0
-            ? 0.7 + 0.45 * Math.sin(time * 7.0 + i)
-            : b.poweredOff
-              ? 0.08
-              : bType === 'obelisk'
-                ? 1.0 + numVal(b.charge, 0) * 1.5
-                : bType === 'yard'
-                  ? 1.0 + (yardTier - 1) * 0.22
-                  : 1.0,
-        buildProgress: buildProg,
-        hitFlash: numVal(b.hitFlash, 0),
-      });
+        numVal(b.yaw, 0),
+        bSx,
+        bSy,
+        bSz,
+        encodeObjectId(objCounter++),
+        this._getEntityTeamColors(sim, b),
+        buildProg < 1.0
+          ? 0.7 + 0.45 * Math.sin(time * 7.0 + i)
+          : b.poweredOff
+            ? 0.08
+            : bType === 'obelisk'
+              ? 1.0 + numVal(b.charge, 0) * 1.5
+              : bType === 'yard'
+                ? 1.0 + (yardTier - 1) * 0.22
+                : 1.0,
+        buildProg,
+        numVal(b.hitFlash, 0)
+      );
 
       // Parked / under-assembly Starlink carrier rocket atop completed Launchpad
       const rocketModel = this.modelLibrary?.ambient?.orbital_rocket;
@@ -427,30 +608,29 @@ export const entityPassMethods = {
       ) {
         const rocketScaleY =
           rocketStage === 'building_rocket' ? clamp(0.25 + numVal(b.rocketProgress, 0) * 0.75, 0.25, 1.0) : 1.0;
-        drawList.push({
-          entity: b,
-          model: { parts: rocketModel.parts },
-          isBuilding: false,
+        pushItem(
+          b,
+          rocketModel as { parts: ModelPartLike[] },
+          false,
           inCamera,
           inShadow,
           wx,
-          wy: wy + 0.56 * bSy,
+          wy + 0.56 * bSy,
           wz,
-          yaw: 0,
-          sx: 1.0,
-          sy: rocketScaleY,
-          sz: 1.0,
-          objectId: encodeObjectId(objCounter++),
-          factionColors: this._getEntityTeamColors(sim, b),
-          emissiveBoost:
-            rocketStage === 'ready_to_launch'
-              ? 1.55 + 0.25 * Math.sin(time * 5.0)
-              : rocketStage === 'building_sat'
-                ? 1.25
-                : 0.95,
-          buildProgress: rocketStage === 'building_rocket' ? numVal(b.rocketProgress, 0) : 1.0,
-          hitFlash: 0,
-        });
+          0,
+          1.0,
+          rocketScaleY,
+          1.0,
+          encodeObjectId(objCounter++),
+          this._getEntityTeamColors(sim, b),
+          rocketStage === 'ready_to_launch'
+            ? 1.55 + 0.25 * Math.sin(time * 5.0)
+            : rocketStage === 'building_sat'
+              ? 1.25
+              : 0.95,
+          rocketStage === 'building_rocket' ? numVal(b.rocketProgress, 0) : 1.0,
+          0
+        );
       }
     }
 
@@ -468,25 +648,25 @@ export const entityPassMethods = {
           const rtx = Math.floor(r.x / TILE_SIZE);
           const rtz = Math.floor(r.z / TILE_SIZE);
           if (!this._isFriendlyTeam(sim, rTeam) && !this._isBuildingExplored(sim, rtx - 1, rtz - 1, 2, 2)) continue;
-          drawList.push({
-            entity: { id: r.id ?? 900000 + rIdx, team: rTeam, yaw: 0 },
-            model: { parts: rocketModel.parts },
-            isBuilding: false,
-            inCamera: true,
-            inShadow: r.y < 24,
-            wx: r.x,
-            wy: r.y,
-            wz: r.z,
-            yaw: numVal(r.age, 0) * 0.45,
-            sx: 1.08,
-            sy: 1.08,
-            sz: 1.08,
-            objectId: encodeObjectId(objCounter++),
-            factionColors: this._getEntityTeamColors(sim, { team: rTeam }),
-            emissiveBoost: 1.9,
-            buildProgress: 1.0,
-            hitFlash: 0,
-          });
+          pushItem(
+            { id: r.id ?? 900000 + rIdx, team: rTeam, yaw: 0 },
+            rocketModel as { parts: ModelPartLike[] },
+            false,
+            true,
+            r.y < 24,
+            r.x,
+            r.y,
+            r.z,
+            numVal(r.age, 0) * 0.45,
+            1.08,
+            1.08,
+            1.08,
+            encodeObjectId(objCounter++),
+            this._getEntityTeamColors(sim, { team: rTeam }),
+            1.9,
+            1.0,
+            0
+          );
         }
       }
     }
@@ -505,32 +685,26 @@ export const entityPassMethods = {
         const snTz = sn.tz ?? Math.floor(sn.z / TILE_SIZE);
         if (!this._isBuildingExplored(sim, snTx, snTz, 1, 1)) continue;
         const factionColors =
-          sn.owner >= 0
-            ? this._getEntityTeamColors(sim, { team: sn.owner })
-            : {
-                primary: PALETTE.metal.gunmetal,
-                secondary: PALETTE.fx.gold,
-                accent: PALETTE.vitrix.voltaicMid,
-              };
-        drawList.push({
-          entity: { id: 90000 + sn.id, yaw: sn.animPhase || 0, animPhase: sn.animPhase || 0, type: 'salvageNode' },
-          model: { parts: salvageModel.parts },
-          isBuilding: true,
+          sn.owner >= 0 ? this._getEntityTeamColors(sim, { team: sn.owner }) : SALVAGE_NEUTRAL_COLORS;
+        pushItem(
+          { id: 90000 + sn.id, yaw: sn.animPhase || 0, animPhase: sn.animPhase || 0, type: 'salvageNode' },
+          salvageModel as { parts: ModelPartLike[] },
+          true,
           inCamera,
           inShadow,
-          wx: sn.x,
-          wy: sn.y ?? this.sampleTerrainHeight(sn.x, sn.z),
-          wz: sn.z,
-          yaw: 0,
-          sx: 1,
-          sy: 1,
-          sz: 1,
-          objectId: encodeObjectId(objCounter++),
+          sn.x,
+          sn.y ?? this.sampleTerrainHeight(sn.x, sn.z),
+          sn.z,
+          0,
+          1,
+          1,
+          1,
+          encodeObjectId(objCounter++),
           factionColors,
-          emissiveBoost: sn.owner >= 0 ? 1.25 : 0.7,
-          buildProgress: 1.0,
-          hitFlash: 0,
-        });
+          sn.owner >= 0 ? 1.25 : 0.7,
+          1.0,
+          0
+        );
       }
     }
 
@@ -554,29 +728,25 @@ export const entityPassMethods = {
         const frac = clamp((sf.amount || 0) / maxAmt, 0, 1);
         const sc = 0.45 + 0.55 * frac;
         const yaw = sf.yaw ?? (i * 1.73) % (Math.PI * 2);
-        drawList.push({
-          entity: { id: 85000 + (sf.id ?? i), yaw, type: 'scrapPile' },
-          model: { parts: scrapModel.parts },
-          isBuilding: true,
+        pushItem(
+          { id: 85000 + (sf.id ?? i), yaw, type: 'scrapPile' },
+          scrapModel as { parts: ModelPartLike[] },
+          true,
           inCamera,
           inShadow,
           wx,
           wy,
           wz,
           yaw,
-          sx: sc,
-          sy: sc,
-          sz: sc,
-          objectId: encodeObjectId(objCounter++),
-          factionColors: {
-            primary: PALETTE.metal.gunmetal,
-            secondary: PALETTE.fx.explosionCore,
-            accent: PALETTE.fx.gold,
-          },
-          emissiveBoost: 0.78 + 0.44 * frac,
-          buildProgress: 1.0,
-          hitFlash: 0,
-        });
+          sc,
+          sc,
+          sc,
+          encodeObjectId(objCounter++),
+          SCRAP_COLORS,
+          0.78 + 0.44 * frac,
+          1.0,
+          0
+        );
       }
     }
 
@@ -616,32 +786,34 @@ export const entityPassMethods = {
       const yaw = lerpAngle(numVal(u.prevYaw, uYaw), uYaw, alpha);
       const uScale = getUnitVisualScale(uType);
 
-      drawList.push({
-        entity: u,
-        model: { parts: model.parts },
-        isBuilding: false,
+      pushItem(
+        u,
+        model as { parts: ModelPartLike[] },
+        false,
         inCamera,
         inShadow,
         wx,
         wy,
         wz,
         yaw,
-        sx: uScale,
-        sy: uScale,
-        sz: uScale,
-        objectId: encodeObjectId(objCounter++),
-        factionColors: this._getEntityTeamColors(sim, u),
-        emissiveBoost: 1.0,
-        buildProgress: 1.0,
-        hitFlash: numVal(u.hitFlash, 0),
-      });
+        uScale,
+        uScale,
+        uScale,
+        encodeObjectId(objCounter++),
+        this._getEntityTeamColors(sim, u),
+        1.0,
+        1.0,
+        numVal(u.hitFlash, 0)
+      );
     }
 
     // Seep Mother Nodes
     const seeps = sim?.seeps || sim?.map?.seepNodes || sim?.map?.seeps || this.map?.seepNodes || this.map?.seeps || [];
     const seepModel = this.modelLibrary?.crystals?.seep;
     if (seepModel) {
-      const parts: ModelPartLike[] = Array.isArray(seepModel.parts) ? seepModel.parts : [seepModel as ModelPartLike];
+      const wrappedSeep = Array.isArray(seepModel.parts)
+        ? (seepModel as { parts: ModelPartLike[] })
+        : { parts: [seepModel as ModelPartLike] };
       for (let i = 0; i < seeps.length; i++) {
         const s = seeps[i];
         if (!s) continue;
@@ -654,29 +826,25 @@ export const entityPassMethods = {
         if (!inCamera && !inShadow) continue;
         if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
         const wy = optNum(s.y) ?? this.sampleTerrainHeight(wx, wz);
-        drawList.push({
-          entity: s as RenderEntityData,
-          model: { parts },
-          isBuilding: true,
+        pushItem(
+          s as RenderEntityData,
+          wrappedSeep,
+          true,
           inCamera,
           inShadow,
           wx,
           wy,
           wz,
-          yaw: numVal(s.yaw, 0),
-          sx: 1,
-          sy: 1,
-          sz: 1,
-          objectId: encodeObjectId(objCounter++),
-          factionColors: {
-            primary: PALETTE.vitrix.voltaicMid,
-            secondary: PALETTE.vitrix.viridianCore,
-            accent: PALETTE.terrain.cliff,
-          },
-          emissiveBoost: 1.15 + 0.25 * Math.sin(time * 2.5 + i),
-          buildProgress: 1.0,
-          hitFlash: 0,
-        });
+          numVal(s.yaw, 0),
+          1,
+          1,
+          1,
+          encodeObjectId(objCounter++),
+          SEEP_COLORS,
+          1.15 + 0.25 * Math.sin(time * 2.5 + i),
+          1.0,
+          0
+        );
       }
     }
 
@@ -684,38 +852,42 @@ export const entityPassMethods = {
     const previewProps = sim?.previewProp ? [sim.previewProp] : sim?.dynamicProps || [];
     if (previewProps.length > 0) {
       const propModels = this.modelLibrary?.props || {};
+      const defaultPropColors = getFactionColors('ironbloom');
       for (let i = 0; i < previewProps.length; i++) {
         const p = previewProps[i];
         if (!p) continue;
         const pm = propModels[p.type] || propModels.rockCrag || propModels.ruin;
         if (!pm) continue;
-        const parts: ModelPartLike[] = Array.isArray(pm.parts) ? pm.parts : [pm as ModelPartLike];
+        const wrappedProp = Array.isArray(pm.parts)
+          ? (pm as { parts: ModelPartLike[] })
+          : { parts: [pm as ModelPartLike] };
         const wx = p.x ?? 0;
         const wz = p.z ?? 0;
         const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
         const sc = p.scale ?? 1.0;
-        drawList.push({
-          entity: p as unknown as RenderEntityData,
-          model: { parts },
-          isBuilding: false,
-          inCamera: true,
-          inShadow: true,
+        pushItem(
+          p as unknown as RenderEntityData,
+          wrappedProp,
+          false,
+          true,
+          true,
           wx,
           wy,
           wz,
-          yaw: p.yaw || 0,
-          sx: sc,
-          sy: sc,
-          sz: sc,
-          objectId: encodeObjectId(objCounter++),
-          factionColors: getFactionColors('ironbloom'),
-          emissiveBoost: 1.0,
-          buildProgress: 1.0,
-          hitFlash: 0,
-        });
+          p.yaw || 0,
+          sc,
+          sc,
+          sc,
+          encodeObjectId(objCounter++),
+          defaultPropColors,
+          1.0,
+          1.0,
+          0
+        );
       }
     }
 
+    drawList.length = itemCount;
     return drawList;
   },
 
@@ -734,33 +906,74 @@ export const entityPassMethods = {
     gl.useProgram(mProg);
     this._bindCommonLightingUniforms(mProg, camera, time);
 
+    gl.uniform3f(u.uTint, 1, 1, 1);
+    let tintIsCargoOverride = false;
+    let lastFactionColors: FactionColorSet | null = null;
+    let lastHitFlash = NaN;
+    let lastEmissive = NaN;
+    let lastBuildProg = NaN;
+    let lastVetRank = NaN;
+    let lastTrimColor: unknown = null;
+    let lastStealth = NaN;
+    let lastSnow = NaN;
+
     for (let i = 0; i < drawList.length; i++) {
       const item = drawList[i];
       if (!item.inCamera) continue;
-      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
 
       gl.uniform1f(u.uObjectId, item.objectId);
-      gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
-      gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
-      gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
-      gl.uniform1f(u.uHitFlash, item.hitFlash);
-      gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
-      gl.uniform1f(u.uBuildProgress, item.buildProgress);
+      if (item.factionColors !== lastFactionColors) {
+        lastFactionColors = item.factionColors;
+        gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
+        gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
+        gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
+      }
+      if (item.hitFlash !== lastHitFlash) {
+        lastHitFlash = item.hitFlash;
+        gl.uniform1f(u.uHitFlash, item.hitFlash);
+      }
+      if (item.emissiveBoost !== lastEmissive) {
+        lastEmissive = item.emissiveBoost;
+        gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
+      }
+      if (item.buildProgress !== lastBuildProg) {
+        lastBuildProg = item.buildProgress;
+        gl.uniform1f(u.uBuildProgress, item.buildProgress);
+      }
       if (!item.isBuilding) {
         const vetStyle = getUnitVeterancyStyle(item.entity);
-        if (u.uVetRank) gl.uniform1f(u.uVetRank, vetStyle.vetRank);
-        if (u.uVetTrimColor) gl.uniform3fv(u.uVetTrimColor, vetStyle.trimColor || [1, 0.84, 0.25]);
-        if (u.uStealthFade)
-          gl.uniform1f(
-            u.uStealthFade,
-            getUnitStealthFade(item.entity, sim as Parameters<typeof getUnitStealthFade>[1])
-          );
+        if (u.uVetRank && vetStyle.vetRank !== lastVetRank) {
+          lastVetRank = vetStyle.vetRank;
+          gl.uniform1f(u.uVetRank, vetStyle.vetRank);
+        }
+        const trimCol = vetStyle.trimColor;
+        if (u.uVetTrimColor && trimCol !== lastTrimColor) {
+          lastTrimColor = trimCol;
+          if (trimCol) gl.uniform3fv(u.uVetTrimColor, trimCol);
+          else gl.uniform3f(u.uVetTrimColor, 1.0, 0.84, 0.25);
+        }
+        if (u.uStealthFade) {
+          const sf = getUnitStealthFade(item.entity, sim as Parameters<typeof getUnitStealthFade>[1]);
+          if (sf !== lastStealth) {
+            lastStealth = sf;
+            gl.uniform1f(u.uStealthFade, sf);
+          }
+        }
       } else {
-        if (u.uVetRank) gl.uniform1f(u.uVetRank, 0.0);
-        if (u.uVetTrimColor) gl.uniform3f(u.uVetTrimColor, 1.0, 0.84, 0.25);
+        if (u.uVetRank && lastVetRank !== 0.0) {
+          lastVetRank = 0.0;
+          gl.uniform1f(u.uVetRank, 0.0);
+        }
+        if (u.uVetTrimColor && lastTrimColor !== null) {
+          lastTrimColor = null;
+          gl.uniform3f(u.uVetTrimColor, 1.0, 0.84, 0.25);
+        }
         if (u.uStealthFade) {
           const sleeperStealth = item.entity?.type === 'sleeper' && item.entity?.stealthed ? 0.72 : 0.0;
-          gl.uniform1f(u.uStealthFade, sleeperStealth);
+          if (sleeperStealth !== lastStealth) {
+            lastStealth = sleeperStealth;
+            gl.uniform1f(u.uStealthFade, sleeperStealth);
+          }
         }
       }
       if (u.uEntitySnow) {
@@ -773,34 +986,33 @@ export const entityPassMethods = {
         if (!item.isBuilding && (item.entity?.inCryoLeak || numVal(item.entity?.cryoChillTimer, 0) > 0)) {
           snowAmt = Math.max(snowAmt, 0.78);
         }
-        gl.uniform1f(u.uEntitySnow, clamp(snowAmt, 0, 1));
+        const clampedSnow = clamp(snowAmt, 0, 1);
+        if (clampedSnow !== lastSnow) {
+          lastSnow = clampedSnow;
+          gl.uniform1f(u.uEntitySnow, clampedSnow);
+        }
       }
 
+      this._ensurePartMats?.(item, time, sim);
       const parts = item.model.parts;
+      const partMats = item._partMats;
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
-        if (this._shouldSkipPart(part, item.entity, item.isBuilding)) continue;
+        const worldMat = partMats ? partMats[p] : null;
+        if (!worldMat) continue;
 
-        this._computePartMatrix(
-          this._worldPartMat,
-          this._modelMat,
-          part,
-          item.entity,
-          item.isBuilding,
-          time,
-          sim,
-          parts
-        );
-        gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
-        gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._worldPartMat));
+        gl.uniformMatrix4fv(u.uModel, false, worldMat);
+        gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(worldMat));
 
         // Cargo color override on Bulk Harvester rear cargo mesh (Salvager keeps metallic scrap vertex colors)
         if (!item.isBuilding && part.role === 'cargo' && item.entity?.type !== 'salvager') {
           const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
           const cCol = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
           gl.uniform3fv(u.uTint, cCol);
-        } else {
+          tintIsCargoOverride = true;
+        } else if (tintIsCargoOverride) {
           gl.uniform3f(u.uTint, 1, 1, 1);
+          tintIsCargoOverride = false;
         }
 
         gl.bindVertexArray(part.vao);
@@ -833,10 +1045,10 @@ export const entityPassMethods = {
     gl.cullFace(gl.BACK);
 
     // Clear each MRT attachment cleanly
-    gl.clearBufferfv(gl.COLOR, 0, [PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);
-    gl.clearBufferfv(gl.COLOR, 1, [0.5, 0.5, 1.0, 0.0]);
-    gl.clearBufferfv(gl.COLOR, 2, [0.0, 0.0, 0.0, 0.0]);
-    gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
+    gl.clearBufferfv(gl.COLOR, 0, CLEAR_COLOR_0);
+    gl.clearBufferfv(gl.COLOR, 1, CLEAR_COLOR_1);
+    gl.clearBufferfv(gl.COLOR, 2, CLEAR_COLOR_2);
+    gl.clearBufferfv(gl.DEPTH, 0, CLEAR_DEPTH_1);
 
     // 1. Terrain
     this._drawTerrainGBuffer(sim, camera, time, uiState);
@@ -923,13 +1135,14 @@ export const entityPassMethods = {
       }
       if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
 
-      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
+      this._ensurePartMats?.(item, time, sim);
       const parts = item.model.parts;
+      const partMats = item._partMats;
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
-        if (this._shouldSkipPart(part, item.entity, false)) continue;
-        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item.entity, false, time, sim, parts);
-        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
+        const worldMat = partMats ? partMats[p] : null;
+        if (!worldMat) continue;
+        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, worldMat);
         gl.bindVertexArray(part.vao);
         gl.drawElementsInstanced(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0, 8);
         this._stats.drawCalls++;

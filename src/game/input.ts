@@ -23,6 +23,9 @@ import type { BuildingDef, BuildingState, SimulationLike, UnitDef, UnitState } f
 
 export type CursorMode = 'normal' | 'attack' | 'attackMove' | 'patrol' | 'place' | 'harvest' | string;
 
+const ATTACK_PROP_CURSOR =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7' fill='none' stroke='%23ff4757' stroke-width='2'/%3E%3Cpath d='M12 2v5M12 17v5M2 12h5M17 12h5' stroke='%23ff4757' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='1.6' fill='%23ffbe2e'/%3E%3C/svg%3E\") 12 12, crosshair";
+
 export interface VirtualCursorState {
   active: boolean;
   x: number;
@@ -345,6 +348,11 @@ export class InputController {
   _lastCursorModeAt = 0;
   _lastPlacementActive = false;
   _rawUpdateActive = false;
+  _moveHoverDirty = false;
+  _lockedHoverDirty = false;
+  _lastPointerWorkAt = 0;
+  _screenWorldCacheKey = '';
+  _screenWorldCacheVal: { wx: number; wy: number; wz: number } | null = null;
   _leftDown: boolean;
   _leftStartX: number;
   _leftStartY: number;
@@ -1198,11 +1206,17 @@ export class InputController {
               return;
             }
             if (!this._leftDown && !this._wallPainting) {
-              const overHud = this._syncLockedHudHover(vx, vy);
-              this._pointerOverHud = overHud;
-              this._lastLockedHudResult = overHud;
-              this._lastLockedHudCheckAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-              if (overHud) {
+              const nowLockedMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              if (!e.isTrusted || !this._lastLockedHudCheckAt || nowLockedMs - this._lastLockedHudCheckAt >= 16) {
+                this._lockedHoverDirty = false;
+                const overHud = this._syncLockedHudHover(vx, vy);
+                this._pointerOverHud = overHud;
+                this._lastLockedHudResult = overHud;
+                this._lastLockedHudCheckAt = nowLockedMs;
+              } else {
+                this._lockedHoverDirty = true;
+              }
+              if (this._pointerOverHud) {
                 this.uiState.hoveredMapObject = null;
                 if (this.uiState.hoverPropId != null) {
                   this._clearPropHover();
@@ -1227,14 +1241,27 @@ export class InputController {
           }
         }
 
+        const nowHoverMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
         if (this.uiState.placement.active) {
-          this._updatePlacementPreview();
+          if (!e.isTrusted || !this._lastPointerWorkAt || nowHoverMs - this._lastPointerWorkAt >= 16) {
+            this._lastPointerWorkAt = nowHoverMs;
+            this._moveHoverDirty = false;
+            this._updatePlacementPreview();
+          } else {
+            this._moveHoverDirty = true;
+          }
           if (this._wallPainting) {
             this._updateWallDragLine();
           }
           this.uiState.hoveredMapObject = null;
         } else if (this.uiState.mode === 'attackMove') {
-          this._updateAttackMoveHover();
+          if (!e.isTrusted || !this._lastPointerWorkAt || nowHoverMs - this._lastPointerWorkAt >= 16) {
+            this._lastPointerWorkAt = nowHoverMs;
+            this._moveHoverDirty = false;
+            this._updateAttackMoveHover();
+          } else {
+            this._moveHoverDirty = true;
+          }
           this.uiState.hoveredMapObject = null;
         } else {
           if (this.uiState.hoverPropId != null) {
@@ -1582,18 +1609,26 @@ export class InputController {
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
     const sim = this.getSim();
+    const cam = this.camera;
+    const camKey = `${sx}|${sy}|${w}|${h}|${cam.targetX ?? 0}|${cam.targetZ ?? 0}|${cam.height ?? 0}|${cam.yaw ?? 0}|${sim?.tick ?? -1}`;
+    if (this._screenWorldCacheKey === camKey) {
+      return this._screenWorldCacheVal;
+    }
     const getHeight = sim?.map?.getHeightAtWorld;
 
-    if (this.camera.invViewProj) {
-      this.camera.setAspect?.(w, h);
+    if (cam.invViewProj) {
       const ndcX = (sx / w) * 2 - 1;
       const ndcY = 1 - (sy / h) * 2;
-      const ray = unprojectRay(ndcX, ndcY, this.camera.invViewProj);
+      const ray = unprojectRay(ndcX, ndcY, cam.invViewProj);
 
       // 5-step ray-height refinement (y = 1.0 initial + 4 terrain height samples)
       const initialY = typeof getHeight === 'function' ? 1.0 : 0;
       let hit = rayIntersectsPlane(ray, initialY);
-      if (!hit) return null;
+      if (!hit) {
+        this._screenWorldCacheKey = camKey;
+        this._screenWorldCacheVal = null;
+        return null;
+      }
 
       if (typeof getHeight === 'function') {
         for (let step = 0; step < 4; step++) {
@@ -1603,13 +1638,21 @@ export class InputController {
           hit = refined;
         }
       }
-      return { wx: hit[0], wy: hit[1], wz: hit[2] };
+      const res = { wx: hit[0], wy: hit[1], wz: hit[2] };
+      this._screenWorldCacheKey = camKey;
+      this._screenWorldCacheVal = res;
+      return res;
     }
 
-    if (typeof this.camera.screenToWorld === 'function') {
-      const res = this.camera.screenToWorld(sx, sy, w, h);
-      if (res) return { wx: res.x ?? res[0], wy: res.y ?? res[1] ?? 0, wz: res.z ?? res[2] };
+    if (typeof cam.screenToWorld === 'function') {
+      const raw = cam.screenToWorld(sx, sy, w, h);
+      const res = raw ? { wx: raw.x ?? raw[0], wy: raw.y ?? raw[1] ?? 0, wz: raw.z ?? raw[2] } : null;
+      this._screenWorldCacheKey = camKey;
+      this._screenWorldCacheVal = res;
+      return res;
     }
+    this._screenWorldCacheKey = camKey;
+    this._screenWorldCacheVal = null;
     return null;
   }
 
@@ -1891,8 +1934,9 @@ export class InputController {
     const prop = world ? sim.pickDestructibleProp(world.wx, world.wz, 2.6) : null;
     if (prop) {
       this.uiState.hoverPropId = prop.propId;
-      this.canvas.style.cursor =
-        "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7' fill='none' stroke='%23ff4757' stroke-width='2'/%3E%3Cpath d='M12 2v5M12 17v5M2 12h5M17 12h5' stroke='%23ff4757' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='1.6' fill='%23ffbe2e'/%3E%3C/svg%3E\") 12 12, crosshair";
+      if (this.canvas.style.cursor !== ATTACK_PROP_CURSOR) {
+        this.canvas.style.cursor = ATTACK_PROP_CURSOR;
+      }
     } else {
       this._clearPropHover();
     }
@@ -3322,8 +3366,20 @@ export class InputController {
       }
     }
 
+    if (this._lockedHoverDirty && this.isPointerLocked() && !this._leftDown && !this._wallPainting) {
+      this._lockedHoverDirty = false;
+      const rect = this._getCanvasRect();
+      const overHud = this._syncLockedHudHover(rect.left + this.pointerClientX, rect.top + this.pointerClientY);
+      this._pointerOverHud = overHud;
+      this._lastLockedHudResult = overHud;
+      this._lastLockedHudCheckAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    }
     if (this.uiState.placement.active) {
+      this._moveHoverDirty = false;
       this._updatePlacementPreview();
+    } else if (this._moveHoverDirty && this.uiState.mode === 'attackMove') {
+      this._moveHoverDirty = false;
+      this._updateAttackMoveHover();
     }
     this._syncVirtualCursorState();
   }

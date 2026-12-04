@@ -368,24 +368,78 @@ export class SleeperSystem {
     }
 
     // 3. Sensor proximity from enemy units / radar / detector buildings
-    const units = sim.units;
-    if (Array.isArray(units)) {
-      for (let i = 0; i < units.length; i++) {
-        const u = units[i];
-        if (!u || u.hp <= 0 || u.garrisonedIn) continue;
-        if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(sleeper.team, u.team)) continue;
-        const sensorR =
-          u.type === 'scout' || u.type === 'empwalker'
-            ? SLEEPER_SENSOR_DETECT_RADIUS * 1.5
-            : SLEEPER_SENSOR_DETECT_RADIUS;
-        if (Math.hypot(u.x - sleeper.x, u.z - sleeper.z) <= sensorR) {
-          return true;
+    const maxSensorR = SLEEPER_SENSOR_DETECT_RADIUS * 1.5;
+    if (sim._unitGridBuiltTick === sim.tick && sim._unitGridCells) {
+      const invCell = 1.0 / (sim._unitGridCellSize || 10);
+      const dim = sim._unitGridDim || 29;
+      const maxC = dim - 1;
+      const minCx = clamp(Math.floor((sleeper.x - maxSensorR) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((sleeper.x + maxSensorR) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((sleeper.z - maxSensorR) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((sleeper.z + maxSensorR) * invCell), 0, maxC);
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const rowOff = cz * dim;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const cell = sim._unitGridCells[rowOff + cx];
+          for (let i = 0; i < cell.length; i++) {
+            const u = cell[i];
+            if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+            if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(sleeper.team, u.team)) continue;
+            const sensorR = u.type === 'scout' || u.type === 'empwalker' ? maxSensorR : SLEEPER_SENSOR_DETECT_RADIUS;
+            const dx = u.x - sleeper.x;
+            const dz = u.z - sleeper.z;
+            if (dx * dx + dz * dz <= sensorR * sensorR) {
+              return true;
+            }
+          }
+        }
+      }
+    } else {
+      const units = sim.units;
+      if (Array.isArray(units)) {
+        for (let i = 0; i < units.length; i++) {
+          const u = units[i];
+          if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+          if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(sleeper.team, u.team)) continue;
+          const sensorR = u.type === 'scout' || u.type === 'empwalker' ? maxSensorR : SLEEPER_SENSOR_DETECT_RADIUS;
+          if (Math.hypot(u.x - sleeper.x, u.z - sleeper.z) <= sensorR) {
+            return true;
+          }
         }
       }
     }
 
     const buildings = sim.buildings;
-    if (Array.isArray(buildings)) {
+    if (
+      sim._bldGridCells &&
+      sim._bldSpatialBuiltVer === (sim._bldSpatialVer || 0) &&
+      sim._bldSpatialBuiltLen === (buildings?.length ?? -1)
+    ) {
+      const invCell = 1.0 / (sim._unitGridCellSize || 10);
+      const dim = sim._unitGridDim || 29;
+      const maxC = dim - 1;
+      const minCx = clamp(Math.floor((sleeper.x - 14.0) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((sleeper.x + 14.0) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((sleeper.z - 14.0) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((sleeper.z + 14.0) * invCell), 0, maxC);
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const rowOff = cz * dim;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const cell = sim._bldGridCells[rowOff + cx];
+          for (let i = 0; i < cell.length; i++) {
+            const b = cell[i];
+            if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+            if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, b.team) : !this._isEnemy(sleeper.team, b.team)) continue;
+            const detectR = b.type === 'radar' && !b.poweredOff ? 14.0 : SLEEPER_SENSOR_DETECT_RADIUS;
+            const dx = b.x - sleeper.x;
+            const dz = b.z - sleeper.z;
+            if (dx * dx + dz * dz <= detectR * detectR) {
+              return true;
+            }
+          }
+        }
+      }
+    } else if (Array.isArray(buildings)) {
       for (let i = 0; i < buildings.length; i++) {
         const b = buildings[i];
         if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
@@ -588,14 +642,47 @@ export class SleeperSystem {
           }
 
           // Check hostile ground/air units within triggerRadius
-          for (let ui = 0; ui < units.length; ui++) {
-            const u = units[ui];
-            if (!u || u.hp <= 0 || u.garrisonedIn) continue;
-            if (!this._isEnemy(s.team, u.team)) continue;
-            if (Math.hypot(u.x - s.x, u.z - s.z) <= s.triggerRadius) {
-              this.springSleeper(s.team, s.id);
-              break;
+          const trigR = s.triggerRadius;
+          const trigR2 = trigR * trigR;
+          let shouldSpring = false;
+          if (sim._unitGridBuiltTick === sim.tick && sim._unitGridCells) {
+            const invCell = 1.0 / (sim._unitGridCellSize || 10);
+            const dim = sim._unitGridDim || 29;
+            const maxC = dim - 1;
+            const minCx = clamp(Math.floor((s.x - trigR) * invCell), 0, maxC);
+            const maxCx = clamp(Math.floor((s.x + trigR) * invCell), 0, maxC);
+            const minCz = clamp(Math.floor((s.z - trigR) * invCell), 0, maxC);
+            const maxCz = clamp(Math.floor((s.z + trigR) * invCell), 0, maxC);
+            for (let cz = minCz; cz <= maxCz && !shouldSpring; cz++) {
+              const rowOff = cz * dim;
+              for (let cx = minCx; cx <= maxCx && !shouldSpring; cx++) {
+                const cell = sim._unitGridCells[rowOff + cx];
+                for (let ui = 0; ui < cell.length; ui++) {
+                  const u = cell[ui];
+                  if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+                  if (!this._isEnemy(s.team, u.team)) continue;
+                  const dx = u.x - s.x;
+                  const dz = u.z - s.z;
+                  if (dx * dx + dz * dz <= trigR2) {
+                    shouldSpring = true;
+                    break;
+                  }
+                }
+              }
             }
+          } else {
+            for (let ui = 0; ui < units.length; ui++) {
+              const u = units[ui];
+              if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+              if (!this._isEnemy(s.team, u.team)) continue;
+              if (Math.hypot(u.x - s.x, u.z - s.z) <= trigR) {
+                shouldSpring = true;
+                break;
+              }
+            }
+          }
+          if (shouldSpring) {
+            this.springSleeper(s.team, s.id);
           }
         }
       } else if (s.state === 'sprung') {

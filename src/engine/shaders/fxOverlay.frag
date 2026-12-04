@@ -435,8 +435,12 @@ void main() {
     // Mode 16: Orbital Downlink Atmospheric Beam Curtain (from space to ground scan bar)
     float horizEnv = smoothstep(0.0, 0.18, vUv.x) * (1.0 - smoothstep(0.82, 1.0, vUv.x));
     float vertEnv = smoothstep(0.0, 0.07, vUv.y) * pow(max(0.0, 1.0 - vUv.y), 1.45);
-    float fil1 = pow(0.5 + 0.5 * sin(vUv.x * 22.0 + uTime * 1.3), 4.0);
-    float fil2 = pow(0.5 + 0.5 * sin(vUv.x * 37.0 - uTime * 1.9 + 1.4), 5.0);
+    float f1Base = 0.5 + 0.5 * sin(vUv.x * 22.0 + uTime * 1.3);
+    float f1Sq = f1Base * f1Base;
+    float fil1 = f1Sq * f1Sq;
+    float f2Base = 0.5 + 0.5 * sin(vUv.x * 37.0 - uTime * 1.9 + 1.4);
+    float f2Sq = f2Base * f2Base;
+    float fil2 = f2Sq * f2Sq * f2Base;
     float curtain = horizEnv * vertEnv * (0.28 + 0.52 * fil1 + 0.38 * fil2);
     col = mix(vColor, vec3(0.84, 0.98, 1.0), clamp(fil1 * 0.45 + (1.0 - vUv.y) * 0.35, 0.0, 1.0)) * (1.0 + emissive * 0.35);
     alpha *= curtain;
@@ -448,7 +452,8 @@ void main() {
     float wavePhase = vRadarParam.x * 6.2831853;
     float naniteWave1 = 0.5 + 0.5 * sin(vUv.y * 22.0 - uTime * 10.5 + wavePhase);
     float naniteWave2 = 0.5 + 0.5 * sin(vUv.y * 37.0 - uTime * 16.0 - wavePhase * 1.7 + crossDist * 5.0);
-    float shimmer = 0.48 + 0.38 * pow(naniteWave1, 2.0) + 0.28 * pow(naniteWave2, 3.0);
+    float nw2Sq = naniteWave2 * naniteWave2;
+    float shimmer = 0.48 + 0.38 * (naniteWave1 * naniteWave1) + 0.28 * (nw2Sq * naniteWave2);
     float filament = exp(-crossDist * crossDist * 7.5) * (0.55 + 0.45 * naniteWave1);
     vec3 spectralIce = vec3(0.84, 1.0, 0.97);
     col = mix(vColor, spectralIce, clamp(filament * 0.8 + 0.16, 0.0, 1.0)) * (1.0 + emissive * 0.55 + filament * 0.45);

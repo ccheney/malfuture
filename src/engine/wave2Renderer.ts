@@ -102,6 +102,7 @@ export interface Wave2TeamColors {
 export interface Wave2RendererHost {
   programs?: Record<string, WebGLProgram | undefined>;
   modelLibrary?: unknown;
+  bounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   camera?: Wave2CameraLike | null;
   width?: number;
   height?: number;
@@ -138,6 +139,7 @@ export interface Wave2Helpers extends Wave2RendererHost {
 
 export interface Wave2PassContext {
   pass?: string;
+  bounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   camera?: Wave2CameraLike | null;
   viewProj?: Float32Array | null;
   lightViewProj?: Float32Array | null;
@@ -402,23 +404,38 @@ function buildFallbackFeatureMeshes() {
  *   antennaBob: number,
  * }}
  */
+const ZERO_SECONDARY_MOTION: UnitSecondaryMotion = Object.freeze({
+  barrelRecoil: 0,
+  barrelOffsetZ: 0,
+  barrelPitch: 0,
+  chassisPitch: 0,
+  chassisRoll: 0,
+  chassisBob: 0,
+  antennaWhipX: 0,
+  antennaWhipZ: 0,
+  antennaBob: 0,
+});
+
 export function getUnitSecondaryMotion(
   unit: any,
   timeSec = 0,
-  motionState: UnitMotionState | null = null
+  motionState: UnitMotionState | null = null,
+  out: UnitSecondaryMotion | null = null
 ): UnitSecondaryMotion {
   if (!unit) {
-    return {
-      barrelRecoil: 0,
-      barrelOffsetZ: 0,
-      barrelPitch: 0,
-      chassisPitch: 0,
-      chassisRoll: 0,
-      chassisBob: 0,
-      antennaWhipX: 0,
-      antennaWhipZ: 0,
-      antennaBob: 0,
-    };
+    if (out) {
+      out.barrelRecoil = 0;
+      out.barrelOffsetZ = 0;
+      out.barrelPitch = 0;
+      out.chassisPitch = 0;
+      out.chassisRoll = 0;
+      out.chassisBob = 0;
+      out.antennaWhipX = 0;
+      out.antennaWhipZ = 0;
+      out.antennaBob = 0;
+      return out;
+    }
+    return ZERO_SECONDARY_MOTION;
   }
 
   const t = Number.isFinite(timeSec) ? timeSec : 0;
@@ -476,6 +493,19 @@ export function getUnitSecondaryMotion(
   const antennaWhipZ = Math.cos(t * 6.4 + phase) * (0.03 + speedNorm * 0.06) - clamp(angVel * 0.1, -0.22, 0.22);
   const antennaBob = Math.sin(t * 10.4 + phase) * (0.012 + speedNorm * 0.026);
 
+  if (out) {
+    out.barrelRecoil = barrelRecoil;
+    out.barrelOffsetZ = barrelOffsetZ;
+    out.barrelPitch = barrelPitch;
+    out.chassisPitch = chassisPitch;
+    out.chassisRoll = chassisRoll;
+    out.chassisBob = chassisBob;
+    out.antennaWhipX = antennaWhipX;
+    out.antennaWhipZ = antennaWhipZ;
+    out.antennaBob = antennaBob;
+    return out;
+  }
+
   return {
     barrelRecoil,
     barrelOffsetZ,
@@ -489,6 +519,37 @@ export function getUnitSecondaryMotion(
   };
 }
 
+const VET_STYLE_STANDARD: UnitVeterancyStyle = Object.freeze({
+  vetRank: 0,
+  tier: 'standard',
+  scaleMult: 1.0,
+  trimColor: null,
+  chevronColor: null,
+  emissiveBoost: 1.0,
+  tint: [1, 1, 1] as [number, number, number],
+});
+
+const VET_STYLE_VETERAN: UnitVeterancyStyle = Object.freeze({
+  vetRank: 1,
+  tier: 'veteran',
+  scaleMult: 1.06,
+  trimColor: VET_GOLD_TRIM,
+  chevronColor: VET_GOLD_CHEVRON,
+  emissiveBoost: 1.18,
+  tint: [1.05, 1.02, 0.92] as [number, number, number],
+});
+
+const VET_ELITE_CACHE = new Map<number, UnitVeterancyStyle>();
+const VET_STYLE_ELITE_2: UnitVeterancyStyle = Object.freeze({
+  vetRank: 2,
+  tier: 'elite',
+  scaleMult: 1.12,
+  trimColor: VET_CHROME_TRIM,
+  chevronColor: VET_CHROME_CHEVRON,
+  emissiveBoost: 1.35,
+  tint: [1.04, 1.08, 1.14] as [number, number, number],
+});
+
 /**
  * Veterancy visual style override for promoted units (vetRank >= 1).
  * Rank 1 -> Gold trim & 1.06x scale.
@@ -497,36 +558,26 @@ export function getUnitSecondaryMotion(
 export function getUnitVeterancyStyle(unit: any): UnitVeterancyStyle {
   const rank = Math.max(0, Math.floor(Number(unit?.vetRank ?? unit?.veterancy ?? 0) || 0));
   if (rank >= 2) {
-    return {
-      vetRank: rank,
-      tier: 'elite',
-      scaleMult: 1.12,
-      trimColor: VET_CHROME_TRIM,
-      chevronColor: VET_CHROME_CHEVRON,
-      emissiveBoost: 1.35,
-      tint: [1.04, 1.08, 1.14],
-    };
+    if (rank === 2) return VET_STYLE_ELITE_2;
+    let cached = VET_ELITE_CACHE.get(rank);
+    if (!cached) {
+      cached = Object.freeze({
+        vetRank: rank,
+        tier: 'elite' as const,
+        scaleMult: 1.12,
+        trimColor: VET_CHROME_TRIM,
+        chevronColor: VET_CHROME_CHEVRON,
+        emissiveBoost: 1.35,
+        tint: [1.04, 1.08, 1.14] as [number, number, number],
+      });
+      VET_ELITE_CACHE.set(rank, cached);
+    }
+    return cached;
   }
   if (rank >= 1) {
-    return {
-      vetRank: 1,
-      tier: 'veteran',
-      scaleMult: 1.06,
-      trimColor: VET_GOLD_TRIM,
-      chevronColor: VET_GOLD_CHEVRON,
-      emissiveBoost: 1.18,
-      tint: [1.05, 1.02, 0.92],
-    };
+    return VET_STYLE_VETERAN;
   }
-  return {
-    vetRank: 0,
-    tier: 'standard',
-    scaleMult: 1.0,
-    trimColor: null,
-    chevronColor: null,
-    emissiveBoost: 1.0,
-    tint: [1, 1, 1],
-  };
+  return VET_STYLE_STANDARD;
 }
 
 /**
@@ -592,6 +643,11 @@ export class Wave2Renderer {
   _particles: Wave2Particle[];
   _particleCursor: number;
   _unitMotion: Map<string | number, UnitMotionState>;
+  _seenUnitIds: Set<string | number>;
+  _fxPropsRef: unknown;
+  _fxPropsLen: number;
+  _lighthouseProps: any[];
+  _mistProps: any[];
   _lastCamera: Wave2CameraLike | null;
   _lastUiState: unknown;
   _lastTime: number | null;
@@ -660,6 +716,11 @@ export class Wave2Renderer {
 
     // Per-unit motion state for secondary motion & track stamping
     this._unitMotion = new Map();
+    this._seenUnitIds = new Set();
+    this._fxPropsRef = null;
+    this._fxPropsLen = -1;
+    this._lighthouseProps = [];
+    this._mistProps = [];
 
     // Cached camera context across passes
     this._lastCamera = null;
@@ -1008,10 +1069,13 @@ export class Wave2Renderer {
   }
 
   _computeCullBounds(camera: Wave2CameraLike | null): { minX: number; maxX: number; minZ: number; maxZ: number } {
+    if (!camera && this.renderer?._ambientCullBounds) {
+      return this.renderer._ambientCullBounds;
+    }
     if (this.renderer && typeof this.renderer._computeAmbientCullBounds === 'function' && camera) {
       return this.renderer._computeAmbientCullBounds(camera);
     }
-    if (!camera && this.renderer?._ambientCullBounds) {
+    if (this.renderer?._ambientCullBounds) {
       return this.renderer._ambientCullBounds;
     }
     const cx = camera?.targetX ?? WORLD_SIZE * 0.5;
@@ -1444,7 +1508,8 @@ export class Wave2Renderer {
 
     // 1. Update unit motion states, tracks, wakes, dust & low-HP damage smoke/sparks
     const units = sim.units || [];
-    const seenIds = new Set();
+    const seenIds = this._seenUnitIds;
+    seenIds.clear();
     let wakeIdx = 0;
 
     for (let i = 0; i < units.length; i++) {
@@ -1772,9 +1837,20 @@ export class Wave2Renderer {
 
   // ---- Shadow & G-Buffer Mesh Collection ----
 
-  _collectWave2MeshItems(sim: any, timeSec: number, camera: Wave2CameraLike | null): Wave2DrawItem[] {
+  _collectWave2MeshItems(
+    sim: any,
+    timeSec: number,
+    camera: Wave2CameraLike | null,
+    explicitBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null
+  ): Wave2DrawItem[] {
     const items: Wave2DrawItem[] = [];
-    const bounds = camera ? this._computeCullBounds(camera) : { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
+    const bounds = explicitBounds ||
+      (camera ? this._computeCullBounds(camera) : this.renderer?._ambientCullBounds) || {
+        minX: -1e9,
+        maxX: 1e9,
+        minZ: -1e9,
+        maxZ: 1e9,
+      };
     const { minX, maxX, minZ, maxZ } = bounds;
     const inBounds = (wx: number, wz: number, pad = 10.0): boolean =>
       wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
@@ -1991,7 +2067,7 @@ export class Wave2Renderer {
     const lightVP = ctxObj?.lightViewProj || this.renderer?._lightViewProj || vp;
     if (!lightVP) return;
 
-    const items = this._collectWave2MeshItems(sim, time, camera);
+    const items = this._collectWave2MeshItems(sim, time, camera, ctxObj?.bounds ?? null);
     if (items.length === 0) return;
 
     const u = prog._uniforms ?? {};
@@ -2150,6 +2226,44 @@ export class Wave2Renderer {
     return this._fxVertCount++;
   }
 
+  _pushFxQuadRaw(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    x3: number,
+    y3: number,
+    z3: number,
+    col: Wave2RgbColor,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth = 0,
+    paramY = 1,
+    paramZ = 0
+  ): void {
+    this._ensureFxCapacity(4, 6);
+    const cr = col[0];
+    const cg = col[1];
+    const cb = col[2];
+    const v0 = this._pushFxVert(x0, y0, z0, 0, 0, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v1 = this._pushFxVert(x1, y1, z1, 1, 0, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v2 = this._pushFxVert(x2, y2, z2, 1, 1, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const v3 = this._pushFxVert(x3, y3, z3, 0, 1, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
+    const idx = this._fxIndices;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v1;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v0;
+    idx[this._fxIndexCount++] = v2;
+    idx[this._fxIndexCount++] = v3;
+  }
+
   _pushFxQuad(
     p0: readonly [number, number, number] | number[],
     p1: readonly [number, number, number] | number[],
@@ -2163,64 +2277,20 @@ export class Wave2Renderer {
     paramY = 1,
     paramZ = 0
   ): void {
-    this._ensureFxCapacity(4, 6);
-    const v0 = this._pushFxVert(
+    this._pushFxQuadRaw(
       p0[0],
       p0[1],
       p0[2],
-      0,
-      0,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
-    const v1 = this._pushFxVert(
       p1[0],
       p1[1],
       p1[2],
-      1,
-      0,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
-    const v2 = this._pushFxVert(
       p2[0],
       p2[1],
       p2[2],
-      1,
-      1,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
-    const v3 = this._pushFxVert(
       p3[0],
       p3[1],
       p3[2],
-      0,
-      1,
-      col[0],
-      col[1],
-      col[2],
+      col,
       emissive,
       alpha,
       mode,
@@ -2228,13 +2298,6 @@ export class Wave2Renderer {
       paramY,
       paramZ
     );
-    const idx = this._fxIndices;
-    idx[this._fxIndexCount++] = v0;
-    idx[this._fxIndexCount++] = v1;
-    idx[this._fxIndexCount++] = v2;
-    idx[this._fxIndexCount++] = v0;
-    idx[this._fxIndexCount++] = v2;
-    idx[this._fxIndexCount++] = v3;
   }
 
   _pushGroundQuad(
@@ -2248,11 +2311,19 @@ export class Wave2Renderer {
     mode: number,
     skipDepth = 0
   ): void {
-    this._pushFxQuad(
-      [cx - radius, cy, cz - radius],
-      [cx + radius, cy, cz - radius],
-      [cx + radius, cy, cz + radius],
-      [cx - radius, cy, cz + radius],
+    this._pushFxQuadRaw(
+      cx - radius,
+      cy,
+      cz - radius,
+      cx + radius,
+      cy,
+      cz - radius,
+      cx + radius,
+      cy,
+      cz + radius,
+      cx - radius,
+      cy,
+      cz + radius,
       col,
       emissive,
       alpha,
@@ -2280,11 +2351,19 @@ export class Wave2Renderer {
     const len = Math.hypot(dx, dz) || 1;
     const px = (-dz / len) * halfW;
     const pz = (dx / len) * halfW;
-    this._pushFxQuad(
-      [ax - px, ay, az - pz],
-      [ax + px, ay, az + pz],
-      [bx + px, by, bz + pz],
-      [bx - px, by, bz - pz],
+    this._pushFxQuadRaw(
+      ax - px,
+      ay,
+      az - pz,
+      ax + px,
+      ay,
+      az + pz,
+      bx + px,
+      by,
+      bz + pz,
+      bx - px,
+      by,
+      bz - pz,
       col,
       emissive,
       alpha,
@@ -2329,11 +2408,19 @@ export class Wave2Renderer {
     } else {
       sx = halfW;
     }
-    this._pushFxQuad(
-      [ax - sx, ay - sy, az - sz],
-      [ax + sx, ay + sy, az + sz],
-      [bx + sx, by + sy, bz + sz],
-      [bx - sx, by - sy, bz - sz],
+    this._pushFxQuadRaw(
+      ax - sx,
+      ay - sy,
+      az - sz,
+      ax + sx,
+      ay + sy,
+      az + sz,
+      bx + sx,
+      by + sy,
+      bz + sz,
+      bx - sx,
+      by - sy,
+      bz - sz,
       col,
       emissive,
       alpha,
@@ -2362,11 +2449,25 @@ export class Wave2Renderer {
     const ux = v ? v[1] : 0,
       uy = v ? v[5] : 1,
       uz = v ? v[9] : 0;
-    this._pushFxQuad(
-      [cx - rx * hw - ux * hh, cy - ry * hw - uy * hh, cz - rz * hw - uz * hh],
-      [cx + rx * hw - ux * hh, cy + ry * hw - uy * hh, cz + rz * hw - uz * hh],
-      [cx + rx * hw + ux * hh, cy + ry * hw + uy * hh, cz + rz * hw + uz * hh],
-      [cx - rx * hw + ux * hh, cy - ry * hw + uy * hh, cz - rz * hw + uz * hh],
+    const rhwX = rx * hw,
+      rhwY = ry * hw,
+      rhwZ = rz * hw;
+    const uhhX = ux * hh,
+      uhhY = uy * hh,
+      uhhZ = uz * hh;
+    this._pushFxQuadRaw(
+      cx - rhwX - uhhX,
+      cy - rhwY - uhhY,
+      cz - rhwZ - uhhZ,
+      cx + rhwX - uhhX,
+      cy + rhwY - uhhY,
+      cz + rhwZ - uhhZ,
+      cx + rhwX + uhhX,
+      cy + rhwY + uhhY,
+      cz + rhwZ + uhhZ,
+      cx - rhwX + uhhX,
+      cy - rhwY + uhhY,
+      cz - rhwZ + uhhZ,
       col,
       emissive,
       alpha,
@@ -2393,11 +2494,19 @@ export class Wave2Renderer {
     const hLen = Math.hypot(rx, rz) || 1;
     const hx = (rx / hLen) * halfW;
     const hz = (rz / hLen) * halfW;
-    this._pushFxQuad(
-      [cx - hx, baseY, cz - hz],
-      [cx + hx, baseY, cz + hz],
-      [cx + hx, baseY + height, cz + hz],
-      [cx - hx, baseY + height, cz - hz],
+    this._pushFxQuadRaw(
+      cx - hx,
+      baseY,
+      cz - hz,
+      cx + hx,
+      baseY,
+      cz + hz,
+      cx + hx,
+      baseY + height,
+      cz + hz,
+      cx - hx,
+      baseY + height,
+      cz - hz,
       col,
       emissive,
       alpha,
@@ -3132,67 +3241,87 @@ export class Wave2Renderer {
       mistIdx++;
     };
 
-    for (let i = 0; i < staticProps.length; i++) {
-      const p = staticProps[i];
-      if (!p || p.state === 'destroyed') continue;
-      const pType = String(p.type || '');
-      if (pType === 'harborBeaconLighthouse') {
-        const px = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-        const pz = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
-        if (!inBounds(px, pz, 28.0) || !this._isExplored(sim, px, pz)) continue;
-        const sc = p.scale ?? 1.0;
-        const py = p.y ?? this._sampleHeight(sim, px, pz);
-        const lanternY = py + 5.2 * sc;
-        const ang = time * 0.82 + (p.seed ?? i * 1.73);
-        const beamLen = 22.0 * sc;
-        const endX = px + Math.cos(ang) * beamLen;
-        const endZ = pz + Math.sin(ang) * beamLen;
-        const endY = this._sampleHeight(sim, endX, endZ) + 0.25;
-        this._pushBeamRibbon(
-          px,
-          lanternY,
-          pz,
-          endX,
-          endY,
-          endZ,
-          2.3 * sc,
-          camera,
-          [0.54, 0.94, 1.0],
-          1.55,
-          0.18 + nightAmt * 0.22,
-          9.0,
-          0
-        );
-        this._pushBeamRibbon(
-          px,
-          lanternY,
-          pz,
-          endX,
-          endY,
-          endZ,
-          0.72 * sc,
-          camera,
-          [0.9, 0.99, 1.0],
-          2.1,
-          0.22 + nightAmt * 0.22,
-          9.0,
-          0
-        );
-        this._pushGroundQuad(endX, endY + 0.08, endZ, 3.2 * sc, [0.58, 0.96, 1.0], 1.45, 0.2 + nightAmt * 0.22, 1.0, 0);
-        this._pushBillboard(px, lanternY, pz, 0.65 * sc, 0.65 * sc, camera, [0.88, 0.99, 1.0], 2.2, 0.85, 1.0, 0);
-      } else {
-        const lower = pType.toLowerCase();
-        if (
-          lower.includes('sluice') ||
-          lower.includes('waterfall') ||
-          lower.includes('spillway') ||
-          lower.includes('weir')
-        ) {
-          const px = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-          const pz = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
-          emitMistHalo(px, pz, p.y, 3.6 * (p.scale ?? 1.0));
+    if (this._fxPropsRef !== staticProps || this._fxPropsLen !== staticProps.length) {
+      this._fxPropsRef = staticProps;
+      this._fxPropsLen = staticProps.length;
+      const lighthouses: any[] = [];
+      const mists: any[] = [];
+      for (let i = 0; i < staticProps.length; i++) {
+        const p = staticProps[i];
+        if (!p) continue;
+        const pType = String(p.type || '');
+        if (pType === 'harborBeaconLighthouse') {
+          lighthouses.push(p);
+        } else {
+          const lower = pType.toLowerCase();
+          if (
+            lower.includes('sluice') ||
+            lower.includes('waterfall') ||
+            lower.includes('spillway') ||
+            lower.includes('weir')
+          ) {
+            mists.push(p);
+          }
         }
       }
+      this._lighthouseProps = lighthouses;
+      this._mistProps = mists;
+    }
+
+    for (let i = 0; i < this._lighthouseProps.length; i++) {
+      const p = this._lighthouseProps[i];
+      if (!p || p.state === 'destroyed') continue;
+      const px = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+      const pz = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(px, pz, 28.0) || !this._isExplored(sim, px, pz)) continue;
+      const sc = p.scale ?? 1.0;
+      const py = p.y ?? this._sampleHeight(sim, px, pz);
+      const lanternY = py + 5.2 * sc;
+      const ang = time * 0.82 + (p.seed ?? i * 1.73);
+      const beamLen = 22.0 * sc;
+      const endX = px + Math.cos(ang) * beamLen;
+      const endZ = pz + Math.sin(ang) * beamLen;
+      const endY = this._sampleHeight(sim, endX, endZ) + 0.25;
+      this._pushBeamRibbon(
+        px,
+        lanternY,
+        pz,
+        endX,
+        endY,
+        endZ,
+        2.3 * sc,
+        camera,
+        [0.54, 0.94, 1.0],
+        1.55,
+        0.18 + nightAmt * 0.22,
+        9.0,
+        0
+      );
+      this._pushBeamRibbon(
+        px,
+        lanternY,
+        pz,
+        endX,
+        endY,
+        endZ,
+        0.72 * sc,
+        camera,
+        [0.9, 0.99, 1.0],
+        2.1,
+        0.22 + nightAmt * 0.22,
+        9.0,
+        0
+      );
+      this._pushGroundQuad(endX, endY + 0.08, endZ, 3.2 * sc, [0.58, 0.96, 1.0], 1.45, 0.2 + nightAmt * 0.22, 1.0, 0);
+      this._pushBillboard(px, lanternY, pz, 0.65 * sc, 0.65 * sc, camera, [0.88, 0.99, 1.0], 2.2, 0.85, 1.0, 0);
+    }
+
+    for (let i = 0; i < this._mistProps.length; i++) {
+      const p = this._mistProps[i];
+      if (!p || p.state === 'destroyed') continue;
+      const px = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+      const pz = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+      emitMistHalo(px, pz, p.y, 3.6 * (p.scale ?? 1.0));
     }
 
     for (const siteList of [mapObj?.waterfalls, mapObj?.sluices, mapObj?.sluiceGates]) {

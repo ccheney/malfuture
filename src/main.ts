@@ -394,10 +394,14 @@ async function main(): Promise<void> {
   };
   let lastVcActive: boolean | null = null;
   let lastVcMode = '';
+  let lastVcX = NaN;
+  let lastVcY = NaN;
   const updateVirtualCursorEl = (vc?: { active?: boolean; x?: number; y?: number; mode?: string } | null) => {
     const active = Boolean(vc?.active);
     if (active !== lastVcActive) {
       lastVcActive = active;
+      lastVcX = NaN;
+      lastVcY = NaN;
       if (typeof document !== 'undefined') {
         document.body?.classList?.toggle?.('rts-fullscreen-cursor', active);
       }
@@ -417,7 +421,13 @@ async function main(): Promise<void> {
         virtualCursorEl.style.borderColor = borderColor;
         virtualCursorEl.style.boxShadow = `0 0 8px ${borderColor}88`;
       }
-      virtualCursorEl.style.transform = `translate3d(${(vc.x ?? 0).toFixed(1)}px, ${(vc.y ?? 0).toFixed(1)}px, 0)`;
+      const vx = vc.x ?? 0;
+      const vy = vc.y ?? 0;
+      if (vx !== lastVcX || vy !== lastVcY) {
+        lastVcX = vx;
+        lastVcY = vy;
+        virtualCursorEl.style.transform = `translate3d(${vx.toFixed(1)}px, ${vy.toFixed(1)}px, 0)`;
+      }
     }
   };
 
@@ -696,6 +706,39 @@ async function main(): Promise<void> {
   let lastDestroyedBridgeCount = 0;
   let lastTickerDisaster = '';
   let lastCapturedRelics = 0;
+  let lastCinKind = '';
+  let lastCinTitle = '';
+  let lastCinSubtitle = '';
+  let lastFrameSimTick = -1;
+  let lastSignageExtractTick = -1;
+  let lastSignageExtractSec = -999;
+  let canvasCssDirty = true;
+  let cachedCanvasCssW = 0;
+  let cachedCanvasCssH = 0;
+  let lastSyncDprCap = -1;
+  let lastAppliedReliefLevel = -1;
+  let lastAppliedReliefDprCap: number | null = -1;
+  let lastAppliedReliefAllowRtGi: boolean | null = null;
+  let lastAppliedReliefShadowCadence = -1;
+  let lastAppliedReliefMaxLights = -1;
+  const renderHoverWorld = { wx: 0, wy: 0 as number | undefined, wz: 0, active: false };
+  const renderSelectedIds = new Set<number>();
+  const renderUiStateObj: Record<string, any> = {
+    ...uiState,
+    selectedIds: renderSelectedIds,
+    placement: null,
+    hoverWorld: null,
+    modalOpen: false,
+  };
+  let cachedLocalStorageCallsign: string | null =
+    typeof localStorage !== 'undefined' ? localStorage.getItem('malfuture_callsign') : null;
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (ev) => {
+      if (ev.key === 'malfuture_callsign') cachedLocalStorageCallsign = ev.newValue;
+    });
+  }
+  let cachedCallsignsKey = '';
+  let cachedCallsignsMap: Record<number, string> = {};
 
   const btnVoicePtt = document.getElementById('btn-voice-ptt');
   const syncVoiceBtnUi = () => {
@@ -786,6 +829,7 @@ async function main(): Promise<void> {
       hdrEnabled: settings.hdrEnabled,
       liveSignage: settings.quality === 'low' ? false : settings.liveSignageEnabled,
     });
+    canvasCssDirty = true;
     renderer?.setCursorLightEnabled?.(settings.cursorLight);
     perfGovernor.setEnabled(settings.perfGovernorEnabled);
     void wakeLock.setEnabled(settings.wakeLockEnabled);
@@ -929,9 +973,23 @@ async function main(): Promise<void> {
   };
 
   const resolvePlayerCallsigns = (): Record<number, string> => {
-    const map: Record<number, string> = {};
     const lobby = netSession.getLobbyState();
     const slots = Array.isArray(lobby?.slots) ? lobby.slots : [];
+    const localTeam = getLocalTeam();
+    const fallbackRaw =
+      netSession.callsign || dialogsRef?.mpCallsignInput?.value || cachedLocalStorageCallsign || 'CMDR';
+    if (dialogsRef?.mpCallsignInput?.value && dialogsRef.mpCallsignInput.value !== cachedLocalStorageCallsign) {
+      cachedLocalStorageCallsign = dialogsRef.mpCallsignInput.value;
+    }
+    let key = `${localTeam}|${fallbackRaw}|${slots.length}`;
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      if (!s || s.type === 'open') continue;
+      key += `|${s.type}:${s.name || ''}`;
+    }
+    if (key === cachedCallsignsKey) return cachedCallsignsMap;
+
+    const map: Record<number, string> = {};
     let teamIdx = 0;
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i];
@@ -941,15 +999,11 @@ async function main(): Promise<void> {
       }
       teamIdx++;
     }
-    const localTeam = getLocalTeam();
     if (!map[localTeam]) {
-      const localRaw =
-        netSession.callsign ||
-        dialogsRef?.mpCallsignInput?.value ||
-        (typeof localStorage !== 'undefined' ? localStorage.getItem('malfuture_callsign') : null) ||
-        'CMDR';
-      map[localTeam] = sanitizeCallsignForSignage(localRaw);
+      map[localTeam] = sanitizeCallsignForSignage(fallbackRaw);
     }
+    cachedCallsignsKey = key;
+    cachedCallsignsMap = map;
     return map;
   };
 
@@ -1469,6 +1523,9 @@ async function main(): Promise<void> {
     lastDestroyedBridgeCount = 0;
     lastTickerDisaster = '';
     lastCapturedRelics = 0;
+    lastFrameSimTick = -1;
+    lastSignageExtractTick = -1;
+    canvasCssDirty = true;
     uiState.selectedMapObject = null;
     uiState.hoveredMapObject = null;
     if (!opts.startPaused) {
@@ -3433,8 +3490,10 @@ async function main(): Promise<void> {
   applySettings();
 
   // Resize WebGL canvas cleanly based on Graphics Quality DPR + temporary PerfGovernor relief cap
-  const syncCanvasSize = () => {
-    if (gameCanvas.clientWidth < 2 || gameCanvas.clientHeight < 2) return;
+  const syncCanvasSize = (force = false) => {
+    const wRaw = cachedCanvasCssW > 1 ? cachedCanvasCssW : gameCanvas.clientWidth;
+    const hRaw = cachedCanvasCssH > 1 ? cachedCanvasCssH : gameCanvas.clientHeight;
+    if (wRaw < 2 || hRaw < 2) return;
     const baseDpr = window.devicePixelRatio || 1;
     const baseQualityDpr =
       settings.quality === 'low'
@@ -3445,8 +3504,11 @@ async function main(): Promise<void> {
     const effectiveDpr = renderer?.getEffectiveDprCap?.(baseQualityDpr);
     const dpr =
       typeof effectiveDpr === 'number' && Number.isFinite(effectiveDpr) ? Math.max(0.5, effectiveDpr) : baseQualityDpr;
-    const w = Math.max(1, gameCanvas.clientWidth);
-    const h = Math.max(1, gameCanvas.clientHeight);
+    if (!force && !canvasCssDirty && dpr === lastSyncDprCap) return;
+    canvasCssDirty = false;
+    lastSyncDprCap = dpr;
+    const w = Math.max(1, Math.round(wRaw));
+    const h = Math.max(1, Math.round(hRaw));
     const pw = Math.max(1, Math.round(w * dpr));
     const ph = Math.max(1, Math.round(h * dpr));
     if (gameCanvas.width !== pw || gameCanvas.height !== ph) {
@@ -3456,7 +3518,24 @@ async function main(): Promise<void> {
     }
     camera.setAspect(w, h);
   };
-  window.addEventListener('resize', syncCanvasSize);
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver((entries) => {
+      for (let i = 0; i < entries.length; i++) {
+        const cr = entries[i].contentRect;
+        if (cr) {
+          cachedCanvasCssW = cr.width;
+          cachedCanvasCssH = cr.height;
+        }
+      }
+      canvasCssDirty = true;
+    }).observe(gameCanvas);
+  }
+  window.addEventListener('resize', () => {
+    cachedCanvasCssW = gameCanvas.clientWidth;
+    cachedCanvasCssH = gameCanvas.clientHeight;
+    canvasCssDirty = true;
+    syncCanvasSize(true);
+  });
 
   const syncLobbyChrome = () => {
     const inLobby = Boolean(dialogs.skirmishDialog?.open || !dialogs.hasActiveMatch);
@@ -4027,7 +4106,7 @@ async function main(): Promise<void> {
       document.body?.classList?.remove('in-lobby');
       startSkirmish({ ...opts, startPaused: false });
       setPaused(false);
-      syncCanvasSize();
+      syncCanvasSize(true);
       ensureFrameLoop();
     },
   };
@@ -4055,21 +4134,36 @@ async function main(): Promise<void> {
     perfGovernor.recordFrameMs(rawFrameMs);
     const relief = perfGovernor.getReliefState();
     metrics.perfGovernor = relief as PerfGovernorState;
-    renderer?.setPerfRelief({
-      level: relief.level,
-      dprCap: relief.dprCap,
-      maxParticles: relief.maxParticles,
-      maxPointLights: relief.maxPointLights,
-      ambientTrafficScale: relief.ambientTrafficScale,
-      disableRtGi: !relief.allowRtGi,
-      shadowSkip: relief.shadowCadence,
-      trimAmbientFx: relief.level > 0,
-      signageIntervalMs: relief.signageIntervalMs,
-      maxEnvLights: relief.maxEnvLights,
-      enableWetCurbSsr: relief.enableWetCurbSsr,
-    });
+    if (
+      relief.level !== lastAppliedReliefLevel ||
+      relief.dprCap !== lastAppliedReliefDprCap ||
+      relief.allowRtGi !== lastAppliedReliefAllowRtGi ||
+      relief.shadowCadence !== lastAppliedReliefShadowCadence ||
+      relief.maxPointLights !== lastAppliedReliefMaxLights
+    ) {
+      lastAppliedReliefLevel = relief.level;
+      lastAppliedReliefDprCap = relief.dprCap;
+      lastAppliedReliefAllowRtGi = relief.allowRtGi;
+      lastAppliedReliefShadowCadence = relief.shadowCadence;
+      lastAppliedReliefMaxLights = relief.maxPointLights;
+      renderer?.setPerfRelief({
+        level: relief.level,
+        dprCap: relief.dprCap,
+        maxParticles: relief.maxParticles,
+        maxPointLights: relief.maxPointLights,
+        ambientTrafficScale: relief.ambientTrafficScale,
+        disableRtGi: !relief.allowRtGi,
+        shadowSkip: relief.shadowCadence,
+        trimAmbientFx: relief.level > 0,
+        signageIntervalMs: relief.signageIntervalMs,
+        maxEnvLights: relief.maxEnvLights,
+        enableWetCurbSsr: relief.enableWetCurbSsr,
+      });
+    }
 
-    syncCanvasSize();
+    if (canvasCssDirty || relief.dprCap !== lastSyncDprCap) {
+      syncCanvasSize();
+    }
     const rawCin = sim?.disasters?.cinematic;
     const activeCin = !sim?.gameOver && rawCin && rawCin.active && rawCin.timeLeft > 0 ? rawCin : null;
     if (activeCin && !wasCinematicActive) {
@@ -4097,19 +4191,31 @@ async function main(): Promise<void> {
       }
       cinematicReturnCam = null;
     }
-    wasCinematicActive = Boolean(activeCin);
     if (activeCin && cataclysmOverlayEl) {
-      cataclysmOverlayEl.hidden = false;
-      cataclysmOverlayEl.setAttribute('aria-hidden', 'false');
-      cataclysmOverlayEl.dataset.kind = activeCin.type || activeCin.kind || 'orbital_crash';
-      cataclysmOverlayEl.classList.add('is-active');
-      const cinTitle = activeCin.label || activeCin.title;
-      if (cataclysmLabelEl && cinTitle) {
+      const cinKind = activeCin.type || activeCin.kind || 'orbital_crash';
+      const cinTitle = activeCin.label || activeCin.title || '';
+      const cinSub = activeCin.subtitle || '';
+      if (!wasCinematicActive || cinKind !== lastCinKind) {
+        cataclysmOverlayEl.hidden = false;
+        cataclysmOverlayEl.setAttribute('aria-hidden', 'false');
+        cataclysmOverlayEl.dataset.kind = cinKind;
+        cataclysmOverlayEl.classList.add('is-active');
+        lastCinKind = cinKind;
+      }
+      if (cataclysmLabelEl && cinTitle && cinTitle !== lastCinTitle) {
+        lastCinTitle = cinTitle;
         cataclysmLabelEl.textContent = cinTitle;
       }
-      if (cataclysmSubtitleEl && activeCin.subtitle) {
-        cataclysmSubtitleEl.textContent = activeCin.subtitle;
+      if (cataclysmSubtitleEl && cinSub && cinSub !== lastCinSubtitle) {
+        lastCinSubtitle = cinSub;
+        cataclysmSubtitleEl.textContent = cinSub;
       }
+    }
+    wasCinematicActive = Boolean(activeCin);
+    if (!activeCin) {
+      lastCinKind = '';
+      lastCinTitle = '';
+      lastCinSubtitle = '';
     }
 
     input.update(rawDt);
@@ -4329,16 +4435,21 @@ async function main(): Promise<void> {
     const renderT0 = performance.now();
     if (sim) {
       const timeSec = now * 0.001;
-      // Sync render-friendly selection/radiation/rally aliases without mutating sim logic
-      for (let i = 0; i < sim.units.length; i++) {
-        const u = sim.units[i] as SimUnitState & { irradiated?: boolean };
-        u.irradiated = Boolean(u.takingRad);
-      }
-      for (let i = 0; i < sim.buildings.length; i++) {
-        const b = sim.buildings[i] as SimBuildingState & { rallyX?: number; rallyZ?: number };
-        if (b.rallyPoint) {
-          b.rallyX = b.rallyPoint.x;
-          b.rallyZ = b.rallyPoint.z;
+      const simTick = sim.tick ?? -1;
+      const tickChanged = simTick !== lastFrameSimTick;
+      if (tickChanged) {
+        lastFrameSimTick = simTick;
+        // Sync render-friendly radiation/rally aliases only when sim advances (20 Hz)
+        for (let i = 0; i < sim.units.length; i++) {
+          const u = sim.units[i] as SimUnitState & { irradiated?: boolean };
+          u.irradiated = Boolean(u.takingRad);
+        }
+        for (let i = 0; i < sim.buildings.length; i++) {
+          const b = sim.buildings[i] as SimBuildingState & { rallyX?: number; rallyZ?: number };
+          if (b.rallyPoint) {
+            b.rallyX = b.rallyPoint.x;
+            b.rallyZ = b.rallyPoint.z;
+          }
         }
       }
 
@@ -4351,35 +4462,53 @@ async function main(): Promise<void> {
       ) {
         const hw = input.screenToWorld(input.pointerClientX, input.pointerClientY);
         if (hw && Number.isFinite(hw.wx) && Number.isFinite(hw.wz)) {
-          hoverWorld = { wx: hw.wx, wy: hw.wy, wz: hw.wz, active: true };
+          renderHoverWorld.wx = hw.wx;
+          renderHoverWorld.wy = hw.wy;
+          renderHoverWorld.wz = hw.wz;
+          renderHoverWorld.active = true;
+          hoverWorld = renderHoverWorld;
         }
       }
-      const renderUiState = {
-        ...uiState,
-        selectedIds: new Set(uiState.selectedIds),
-        placement: uiState.placement.active ? { ...uiState.placement } : null,
-        hoverWorld,
-        modalOpen,
-      };
+      renderSelectedIds.clear();
+      for (let i = 0; i < uiState.selectedIds.length; i++) {
+        renderSelectedIds.add(uiState.selectedIds[i]);
+      }
+      Object.assign(renderUiStateObj, uiState);
+      renderUiStateObj.selectedIds = renderSelectedIds;
+      renderUiStateObj.placement = uiState.placement.active ? uiState.placement : null;
+      renderUiStateObj.hoverWorld = hoverWorld;
+      renderUiStateObj.modalOpen = modalOpen;
       const alpha = uiState.paused ? 1 : clamp(accumulator / SIM_DT, 0, 1);
 
-      const destroyedBridgesNow = (sim.worldMechanics?.bridges || []).filter(
-        (b) => b && b.state === 'destroyed'
-      ).length;
-      const disasterNow = String(
-        (sim.disasters as { activeDisaster?: { type?: string } | null } | undefined)?.activeDisaster?.type ?? ''
-      );
-      const relicsNow = (sim.relics?.relics || []).filter(
-        (r) => r && r.socketTeam != null && Number(r.socketTeam) >= 0
-      ).length;
-      const hasBreakingEvent =
-        destroyedBridgesNow !== lastDestroyedBridgeCount ||
-        disasterNow !== lastTickerDisaster ||
-        relicsNow !== lastCapturedRelics;
-      if (hasBreakingEvent) {
-        lastDestroyedBridgeCount = destroyedBridgesNow;
-        lastTickerDisaster = disasterNow;
-        lastCapturedRelics = relicsNow;
+      let hasBreakingEvent = false;
+      if (tickChanged) {
+        const brs = sim.worldMechanics?.bridges;
+        let destroyedBridgesNow = 0;
+        if (brs) {
+          for (let i = 0; i < brs.length; i++) {
+            if (brs[i]?.state === 'destroyed') destroyedBridgesNow++;
+          }
+        }
+        const disasterNow = String(
+          (sim.disasters as { activeDisaster?: { type?: string } | null } | undefined)?.activeDisaster?.type ?? ''
+        );
+        const rels = sim.relics?.relics;
+        let relicsNow = 0;
+        if (rels) {
+          for (let i = 0; i < rels.length; i++) {
+            const st = rels[i]?.socketTeam;
+            if (st != null && Number(st) >= 0) relicsNow++;
+          }
+        }
+        hasBreakingEvent =
+          destroyedBridgesNow !== lastDestroyedBridgeCount ||
+          disasterNow !== lastTickerDisaster ||
+          relicsNow !== lastCapturedRelics;
+        if (hasBreakingEvent) {
+          lastDestroyedBridgeCount = destroyedBridgesNow;
+          lastTickerDisaster = disasterNow;
+          lastCapturedRelics = relicsNow;
+        }
       }
       if (
         !uiState.paused &&
@@ -4387,7 +4516,9 @@ async function main(): Promise<void> {
       ) {
         refreshSectorNewsTicker(sim, timeSec);
       }
-      if (renderer) {
+      if (renderer && (simTick !== lastSignageExtractTick || timeSec - lastSignageExtractSec >= 0.1)) {
+        lastSignageExtractTick = simTick;
+        lastSignageExtractSec = timeSec;
         const signageState = extractSignageStateFromSim(sim, renderer._envUniforms, timeSec, resolvePlayerCallsigns());
         if (sectorNewsHeadline) {
           signageState.newsHeadline = sectorNewsHeadline;
@@ -4397,7 +4528,7 @@ async function main(): Promise<void> {
       renderer?.render(
         sim as unknown as RenderSimulationLike,
         camera as unknown as RenderCameraLike,
-        renderUiState as unknown as RenderUiStateLike,
+        renderUiStateObj as unknown as RenderUiStateLike,
         timeSec,
         alpha
       );

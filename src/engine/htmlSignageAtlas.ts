@@ -448,6 +448,19 @@ export function extractSignageStateFromSim(
 
   const cleanCallsigns = normalizeCallsignRecord(playerCallsigns);
   const buildings = Array.isArray(sim?.buildings) ? sim.buildings : [];
+  const yardByTeam: Array<Record<string, unknown> | null> = [];
+  const hasSwByTeam: boolean[] = [];
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
+    const bTeam = Number(b.team ?? 0);
+    if (b.type === 'yard' && !yardByTeam[bTeam]) {
+      yardByTeam[bTeam] = b;
+    }
+    if (b.type === 'superweapon' && (b.buildProgress ?? 1) >= 1) {
+      hasSwByTeam[bTeam] = true;
+    }
+  }
 
   const teamSummaries: SignageTeamSummary[] = [];
   const maxTeams = Math.min(6, Math.max(teams.length, Object.keys(cleanCallsigns).length > 0 ? 2 : 0));
@@ -460,19 +473,13 @@ export function extractSignageStateFromSim(
     if (!cleanCallsigns[tid]) cleanCallsigns[tid] = callsign;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let yard: any = null;
-    let hasSw = false;
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0) || b.team !== tid) continue;
-      if (b.type === 'yard' && !yard) yard = b;
-      if (b.type === 'superweapon' && (b.buildProgress ?? 1) >= 1) hasSw = true;
-    }
+    const yard: any = yardByTeam[tid] || null;
 
     const yardTier = clamp(Math.round(Number(yard?.yardTier ?? 1)), 1, 4);
     const yardMaxHp = Math.max(1, Number(yard?.maxHp ?? 1800));
     const yardHpRatio = yard ? clamp(Number(yard.hp ?? yardMaxHp) / yardMaxHp, 0, 1) : 0;
 
+    const hasSw = Boolean(hasSwByTeam[tid]);
     const swCd = Math.max(0, Number(t.powerCooldowns?.catalyst_strike ?? 0));
     const swCharge = hasSw ? clamp(1 - swCd / SUPERWEAPON_COOLDOWN_SEC, 0, 1) : 0;
     const swReady = hasSw && swCd <= 0.05 && !t.lowPower;
@@ -556,18 +563,7 @@ export function extractSignageStateFromSim(
     localLowPower: localSummary?.lowPower ?? Boolean(localTeamObj?.lowPower),
     localSuperweaponCharge: localSummary?.superweaponCharge ?? 0,
     localSuperweaponReady: localSummary?.superweaponReady ?? false,
-    hasSuperweaponBuilding: Boolean(
-      localSummary &&
-      buildings.some(
-        (b: { team?: number; type?: string; dead?: boolean; hp?: number; buildProgress?: number }) =>
-          b &&
-          !b.dead &&
-          (b.hp ?? 1) > 0 &&
-          b.team === localTeam &&
-          b.type === 'superweapon' &&
-          (b.buildProgress ?? 1) >= 1
-      )
-    ),
+    hasSuperweaponBuilding: Boolean(localSummary && hasSwByTeam[localTeam]),
     activeEdict: localSummary?.activeEdict ?? null,
     bridgesDestroyed,
     bridgesHolo,
@@ -1248,6 +1244,10 @@ export class HtmlSignageAtlas {
   ): void {
     if (!this.enabled) return;
 
+    if (Number.isFinite(this._lastUploadMs) && nowMs - this._lastUploadMs < this.updateIntervalMs) {
+      return;
+    }
+
     if (sim || envUniforms) {
       const nextState = extractSignageStateFromSim(sim, envUniforms, timeSec, this._persistedCallsigns);
       if (this._persistedHeadline && !nextState.newsHeadline) {
@@ -1263,7 +1263,7 @@ export class HtmlSignageAtlas {
       this._recordEconomySample(this._state, timeSec);
     }
 
-    if (!this._dirty && nowMs - this._lastUploadMs < this.updateIntervalMs) {
+    if (!this._dirty && Number.isFinite(this._lastUploadMs)) {
       return;
     }
 
@@ -1860,17 +1860,33 @@ export class HtmlSignageAtlas {
     if (dirtyIndices.length === 0) return;
 
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    const canSubRectUpload =
+      typeof gl.pixelStorei === 'function' &&
+      gl.UNPACK_ROW_LENGTH !== undefined &&
+      gl.UNPACK_SKIP_PIXELS !== undefined &&
+      gl.UNPACK_SKIP_ROWS !== undefined;
     if (dirtyIndices.length === SIGNAGE_SLOTS.length) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
+    } else if (canSubRectUpload && dirtyIndices.length <= 2) {
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, this.width);
+      for (let dIdx = 0; dIdx < dirtyIndices.length; dIdx++) {
+        const s = SIGNAGE_SLOTS[dirtyIndices[dIdx]];
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, s.x);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, s.y);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, s.w, s.h, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
+      }
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
     } else if (dirtyIndices.length <= 2 && this._scratchCanvas && this._scratchCtx) {
       for (const idx of dirtyIndices) {
         const s = SIGNAGE_SLOTS[idx];
-        this._scratchCanvas.width = s.w;
-        this._scratchCanvas.height = s.h;
+        if (this._scratchCanvas.width !== s.w) this._scratchCanvas.width = s.w;
+        if (this._scratchCanvas.height !== s.h) this._scratchCanvas.height = s.h;
         this._scratchCtx.drawImage(this._fallbackCanvas, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, gl.RGBA, gl.UNSIGNED_BYTE, this._scratchCanvas);
       }
-    } else if (this._scratchCanvas && this._scratchCtx) {
+    } else if (canSubRectUpload || (this._scratchCanvas && this._scratchCtx)) {
       // Batch contiguous dirty horizontal row spans
       const intervals = dirtyIndices
         .map((idx) => ({ y0: SIGNAGE_SLOTS[idx].y, y1: SIGNAGE_SLOTS[idx].y + SIGNAGE_SLOTS[idx].h }))
@@ -1888,9 +1904,27 @@ export class HtmlSignageAtlas {
         const bandH = band.y1 - band.y0;
         if (band.y0 === 0 && bandH === this.height) {
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
-        } else {
-          this._scratchCanvas.width = this.width;
-          this._scratchCanvas.height = bandH;
+        } else if (canSubRectUpload) {
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, this.width);
+          gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, band.y0);
+          gl.texSubImage2D(
+            gl.TEXTURE_2D,
+            0,
+            0,
+            band.y0,
+            this.width,
+            bandH,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            this._fallbackCanvas
+          );
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+          gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+        } else if (this._scratchCanvas && this._scratchCtx) {
+          if (this._scratchCanvas.width !== this.width) this._scratchCanvas.width = this.width;
+          if (this._scratchCanvas.height !== bandH) this._scratchCanvas.height = bandH;
           this._scratchCtx.drawImage(this._fallbackCanvas, 0, band.y0, this.width, bandH, 0, 0, this.width, bandH);
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, band.y0, gl.RGBA, gl.UNSIGNED_BYTE, this._scratchCanvas);
         }

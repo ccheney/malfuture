@@ -18,11 +18,17 @@ export interface FogOfWarOptions {
   trackTexture?: boolean;
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x04030201]).buffer)[0] === 0x01;
+const PACKED_FOG_UNEXPLORED = 0xff000000 >>> 0;
+const PACKED_FOG_EXPLORED = 0xff737373 >>> 0;
+const PACKED_FOG_VISIBLE = 0xffffffff >>> 0;
+
 export class FogOfWar {
   size: number;
   grid: Uint8Array;
   _trackTexture: boolean;
   texData: Uint8Array | null;
+  texData32: Uint32Array | null;
   version: number;
 
   constructor(size = MAP_SIZE, opts: FogOfWarOptions = {}) {
@@ -31,6 +37,7 @@ export class FogOfWar {
     this.grid = new Uint8Array(N);
     this._trackTexture = opts?.trackTexture !== false;
     this.texData = this._trackTexture ? new Uint8Array(N * 4) : null;
+    this.texData32 = this.texData ? new Uint32Array(this.texData.buffer) : null;
     this.version = 1;
     this.syncTexData();
   }
@@ -44,18 +51,43 @@ export class FogOfWar {
   revealCircle(centerTx: number, centerTz: number, radiusTiles: number): void {
     const r = Math.max(1, radiusTiles);
     const r2 = r * r;
-    const minX = Math.max(0, Math.floor(centerTx - r));
-    const maxX = Math.min(this.size - 1, Math.ceil(centerTx + r));
+    const size = this.size;
+    const maxCoord = size - 1;
     const minZ = Math.max(0, Math.floor(centerTz - r));
-    const maxZ = Math.min(this.size - 1, Math.ceil(centerTz + r));
+    const maxZ = Math.min(maxCoord, Math.ceil(centerTz + r));
+    const grid = this.grid;
 
     for (let tz = minZ; tz <= maxZ; tz++) {
       const dz = tz + 0.5 - centerTz;
-      for (let tx = minX; tx <= maxX; tx++) {
-        const dx = tx + 0.5 - centerTx;
-        if (dx * dx + dz * dz <= r2) {
-          this.grid[tz * this.size + tx] = FOG_VISIBLE;
-        }
+      const rem = r2 - dz * dz;
+      if (rem < 0) continue;
+      const span = Math.sqrt(rem);
+      let sx = Math.max(0, Math.ceil(centerTx - 0.5 - span));
+      let ex = Math.min(maxCoord, Math.floor(centerTx - 0.5 + span));
+      const dz2 = dz * dz;
+      while (sx > 0) {
+        const dx = sx - 0.5 - centerTx;
+        if (dx * dx + dz2 <= r2) sx--;
+        else break;
+      }
+      while (ex < maxCoord) {
+        const dx = ex + 1.5 - centerTx;
+        if (dx * dx + dz2 <= r2) ex++;
+        else break;
+      }
+      while (sx <= ex) {
+        const dx = sx + 0.5 - centerTx;
+        if (dx * dx + dz2 > r2) sx++;
+        else break;
+      }
+      while (ex >= sx) {
+        const dx = ex + 0.5 - centerTx;
+        if (dx * dx + dz2 > r2) ex--;
+        else break;
+      }
+      if (sx <= ex) {
+        const row = tz * size;
+        grid.fill(FOG_VISIBLE, row + sx, row + ex + 1);
       }
     }
   }
@@ -67,7 +99,8 @@ export class FogOfWar {
   update(
     simOrUnits: SimulationLike | UnitState[] | null | undefined,
     buildingsOrTeam: BuildingState[] | number = 0,
-    maybeTeam = 0
+    maybeTeam = 0,
+    skipSync = false
   ): void {
     let units: UnitState[];
     let buildings: BuildingState[];
@@ -83,9 +116,10 @@ export class FogOfWar {
     }
 
     const N = this.grid.length;
+    const grid = this.grid;
     for (let i = 0; i < N; i++) {
-      if (this.grid[i] === FOG_VISIBLE) {
-        this.grid[i] = FOG_EXPLORED;
+      if (grid[i] === FOG_VISIBLE) {
+        grid[i] = FOG_EXPLORED;
       }
     }
 
@@ -103,21 +137,38 @@ export class FogOfWar {
       this.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
     }
 
-    this.syncTexData();
-    this.version++;
+    if (!skipSync) {
+      this.syncTexData();
+      this.version++;
+    }
   }
 
   syncTexData(): void {
     if (!this._trackTexture || !this.texData) return;
     const N = this.grid.length;
+    const grid = this.grid;
+    const tex32 = this.texData32;
+    if (IS_LITTLE_ENDIAN && tex32) {
+      for (let i = 0; i < N; i++) {
+        const state = grid[i];
+        tex32[i] =
+          state === FOG_VISIBLE
+            ? PACKED_FOG_VISIBLE
+            : state === FOG_EXPLORED
+              ? PACKED_FOG_EXPLORED
+              : PACKED_FOG_UNEXPLORED;
+      }
+      return;
+    }
+    const texData = this.texData;
     for (let i = 0; i < N; i++) {
-      const state = this.grid[i];
+      const state = grid[i];
       const v = state === FOG_VISIBLE ? 255 : state === FOG_EXPLORED ? 115 : 0;
       const off = i * 4;
-      this.texData[off] = v;
-      this.texData[off + 1] = v;
-      this.texData[off + 2] = v;
-      this.texData[off + 3] = 255;
+      texData[off] = v;
+      texData[off + 1] = v;
+      texData[off + 2] = v;
+      texData[off + 3] = 255;
     }
   }
 

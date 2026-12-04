@@ -114,26 +114,84 @@ export const combatDamageMethods = {
   ): void {
     const attackerTeam = attacker?.team !== undefined ? attacker.team : -1;
     const canHitAir = Boolean(weaponInfo?.canHitAir);
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (!u || u.hp <= 0 || u.id === excludeId) continue;
-      if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, u.team)) continue;
-      if (u.flying && !canHitAir) continue;
-      const d = Math.hypot(u.x - wx, u.z - wz);
-      if (d <= radius + u.radius) {
-        const falloff = 1.0 - 0.5 * clamp(d / (radius + u.radius), 0, 1);
-        this._applyWeaponDamage(u, splashDmg * falloff, weaponInfo, attacker);
+    if (this._unitGridBuiltTick !== this.tick && this.units.length > 0) {
+      this._rebuildUnitSpatialGrid();
+    }
+    const invCell = 1.0 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const maxC = dim - 1;
+    const uSearchR = radius + 2.5;
+    const uMinCx = clamp(Math.floor((wx - uSearchR) * invCell), 0, maxC);
+    const uMaxCx = clamp(Math.floor((wx + uSearchR) * invCell), 0, maxC);
+    const uMinCz = clamp(Math.floor((wz - uSearchR) * invCell), 0, maxC);
+    const uMaxCz = clamp(Math.floor((wz + uSearchR) * invCell), 0, maxC);
+    const matchedUnits = this._aoeUnitsBuf;
+    matchedUnits.length = 0;
+    const unitGrid = canHitAir ? this._unitGridCells : this._unitGridGroundCells;
+    for (let cz = uMinCz; cz <= uMaxCz; cz++) {
+      const rowOff = cz * dim;
+      for (let cx = uMinCx; cx <= uMaxCx; cx++) {
+        const cell = unitGrid[rowOff + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const u = cell[i];
+          if (!u || u.hp <= 0 || u.id === excludeId) continue;
+          if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, u.team)) continue;
+          const lim = radius + u.radius;
+          const dx = u.x - wx;
+          const dz = u.z - wz;
+          if (dx * dx + dz * dz <= lim * lim) {
+            matchedUnits.push(u);
+          }
+        }
       }
     }
-    for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
-      if (!b || b.hp <= 0 || b.id === excludeId) continue;
-      if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, b.team)) continue;
-      const d = Math.hypot(b.x - wx, b.z - wz);
-      if (d <= radius + Math.max(b.w, b.h)) {
-        const falloff = 1.0 - 0.5 * clamp(d / (radius + Math.max(b.w, b.h)), 0, 1);
-        this._applyWeaponDamage(b, splashDmg * falloff, weaponInfo, attacker);
+    if (matchedUnits.length > 1) {
+      matchedUnits.sort((a, b) => (a._simIdx ?? 0) - (b._simIdx ?? 0));
+    }
+    for (let i = 0; i < matchedUnits.length; i++) {
+      const u = matchedUnits[i];
+      const d = Math.hypot(u.x - wx, u.z - wz);
+      const falloff = 1.0 - 0.5 * clamp(d / (radius + u.radius), 0, 1);
+      this._applyWeaponDamage(u, splashDmg * falloff, weaponInfo, attacker);
+    }
+
+    this._ensureBuildingSpatialGrid();
+    const bSearchR = radius + 5.0;
+    const bMinCx = clamp(Math.floor((wx - bSearchR) * invCell), 0, maxC);
+    const bMaxCx = clamp(Math.floor((wx + bSearchR) * invCell), 0, maxC);
+    const bMinCz = clamp(Math.floor((wz - bSearchR) * invCell), 0, maxC);
+    const bMaxCz = clamp(Math.floor((wz + bSearchR) * invCell), 0, maxC);
+    const bCells = this._bldGridCells;
+    const visitSeq = ++this._bldVisitSeq;
+    const matchedBuildings = this._aoeBuildingsBuf;
+    matchedBuildings.length = 0;
+    for (let cz = bMinCz; cz <= bMaxCz; cz++) {
+      const rowOff = cz * dim;
+      for (let cx = bMinCx; cx <= bMaxCx; cx++) {
+        const cell = bCells[rowOff + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const b = cell[i];
+          if (b._visitSeq === visitSeq) continue;
+          b._visitSeq = visitSeq;
+          if (b.hp <= 0 || b.id === excludeId) continue;
+          if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, b.team)) continue;
+          const lim = radius + Math.max(b.w, b.h);
+          const dx = b.x - wx;
+          const dz = b.z - wz;
+          if (dx * dx + dz * dz <= lim * lim) {
+            matchedBuildings.push(b);
+          }
+        }
       }
+    }
+    if (matchedBuildings.length > 1) {
+      matchedBuildings.sort((a, b) => (a._simIdx ?? 0) - (b._simIdx ?? 0));
+    }
+    for (let i = 0; i < matchedBuildings.length; i++) {
+      const b = matchedBuildings[i];
+      const d = Math.hypot(b.x - wx, b.z - wz);
+      const falloff = 1.0 - 0.5 * clamp(d / (radius + Math.max(b.w, b.h)), 0, 1);
+      this._applyWeaponDamage(b, splashDmg * falloff, weaponInfo, attacker);
     }
     if (canHitAir && this.repairDrones && this.repairDrones.length > 0) {
       for (let i = 0; i < this.repairDrones.length; i++) {
@@ -566,13 +624,38 @@ export const combatDamageMethods = {
     const center = this.map.worldToTile(wx, wz);
     const radius = 4.5;
 
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (!u || u.hp <= 0 || u.flying) continue;
-      const d = Math.hypot(u.x - wx, u.z - wz);
-      if (d <= radius) {
-        this.damageUnit(u, blastDamage * (1 - 0.5 * (d / radius)), null, { isCrystalBlast: true });
+    if (this._unitGridBuiltTick !== this.tick && this.units.length > 0) {
+      this._rebuildUnitSpatialGrid();
+    }
+    const invCell = 1.0 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const maxC = dim - 1;
+    const minCx = clamp(Math.floor((wx - radius) * invCell), 0, maxC);
+    const maxCx = clamp(Math.floor((wx + radius) * invCell), 0, maxC);
+    const minCz = clamp(Math.floor((wz - radius) * invCell), 0, maxC);
+    const maxCz = clamp(Math.floor((wz + radius) * invCell), 0, maxC);
+    const gCells = this._unitGridGroundCells;
+    const matched = this._aoeUnitsBuf;
+    matched.length = 0;
+    const r2 = radius * radius;
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      const rowOff = cz * dim;
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const cell = gCells[rowOff + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const u = cell[i];
+          if (!u || u.hp <= 0) continue;
+          const dx = u.x - wx;
+          const dz = u.z - wz;
+          if (dx * dx + dz * dz <= r2) matched.push(u);
+        }
       }
+    }
+    if (matched.length > 1) matched.sort((a, b) => (a._simIdx ?? 0) - (b._simIdx ?? 0));
+    for (let i = 0; i < matched.length; i++) {
+      const u = matched[i];
+      const d = Math.hypot(u.x - wx, u.z - wz);
+      this.damageUnit(u, blastDamage * (1 - 0.5 * (d / radius)), null, { isCrystalBlast: true });
     }
 
     this.createCrater(wx, wz, 3.4, 0.95);
@@ -645,6 +728,7 @@ export const combatDamageMethods = {
       isWreckagePile: true,
     };
     this.scrapFields.push(pile);
+    this.scrapFieldById.set(pile.id, pile);
     return pile;
   },
 };

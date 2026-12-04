@@ -83,14 +83,6 @@ const FRIENDLY_BUILDING_CONTROL: Record<string, number> = {
   wallturret: 5.5,
 };
 
-function toValues<T>(collection: readonly T[] | Map<unknown, T> | Iterable<T> | null | undefined): T[] {
-  if (!collection) return [];
-  if (Array.isArray(collection)) return collection as T[];
-  if (collection instanceof Map) return Array.from(collection.values());
-  if (typeof (collection as Iterable<T>)[Symbol.iterator] === 'function') return Array.from(collection as Iterable<T>);
-  return [];
-}
-
 function getCrystalValue(variant: number): number {
   if (variant === 3) return 24; // Starfire
   if (variant === 2) return 13; // Voltaic
@@ -118,6 +110,7 @@ export class AIInfluenceMap {
   _cachedWorldSize: number;
   _lastUpdateTime: number;
   _hasUpdated: boolean;
+  _enemyHarvsBuf: KnownEnemyUnit[];
 
   constructor(worldSize?: number) {
     this._autoWorldSize = worldSize === undefined;
@@ -151,6 +144,7 @@ export class AIInfluenceMap {
 
     this._lastUpdateTime = -Infinity;
     this._hasUpdated = false;
+    this._enemyHarvsBuf = [];
   }
 
   get cellSize(): number {
@@ -210,7 +204,8 @@ export class AIInfluenceMap {
     const invTwoSigma2 = 1.0 / (2.0 * sigma * sigma);
     const r2 = r * r;
 
-    const { gx: cx, gz: cz } = this.worldToCell(wx, wz);
+    const cx = clamp(Math.floor(wx / cs), 0, GRID_SIZE - 1);
+    const cz = clamp(Math.floor(wz / cs), 0, GRID_SIZE - 1);
     const rCells = Math.ceil(r / cs);
     const minX = Math.max(0, cx - rCells);
     const maxX = Math.min(GRID_SIZE - 1, cx + rCells);
@@ -241,7 +236,8 @@ export class AIInfluenceMap {
     const invTwoSigma2 = 1.0 / (2.0 * sigma * sigma);
     const r2 = r * r;
 
-    const { gx: cx, gz: cz } = this.worldToCell(wx, wz);
+    const cx = clamp(Math.floor(wx / cs), 0, GRID_SIZE - 1);
+    const cz = clamp(Math.floor(wz / cs), 0, GRID_SIZE - 1);
     const rCells = Math.ceil(r / cs);
     const minX = Math.max(0, cx - rCells);
     const maxX = Math.min(GRID_SIZE - 1, cx + rCells);
@@ -388,45 +384,70 @@ export class AIInfluenceMap {
     if (!perceptionSnapshot) return true;
 
     // 1. Threat layer (strictly from perceptionSnapshot)
-    const enemyUnits = toValues(perceptionSnapshot.knownEnemyUnits);
-    for (let i = 0; i < enemyUnits.length; i++) {
-      const u = enemyUnits[i];
-      if (!u) continue;
-      const age = Math.max(0, now - (u.lastSeen ?? now));
-      const decay = clamp(1.0 - age / 18.0, 0.2, 1.0);
-      const val = (Number.isFinite(u.threatValue) ? u.threatValue : 2.0) * decay;
-      const rad = u.flying ? 18 : 14;
-      this._addGaussian(this.threat, u.x, u.z, val, rad);
+    const enemyUnitsCol = perceptionSnapshot.knownEnemyUnits;
+    const enemyHarvs = this._enemyHarvsBuf;
+    enemyHarvs.length = 0;
+    if (enemyUnitsCol) {
+      const iter = Array.isArray(enemyUnitsCol)
+        ? enemyUnitsCol
+        : enemyUnitsCol instanceof Map
+          ? enemyUnitsCol.values()
+          : (enemyUnitsCol as Iterable<KnownEnemyUnit>);
+      for (const u of iter) {
+        if (!u) continue;
+        const age = Math.max(0, now - (u.lastSeen ?? now));
+        const decay = clamp(1.0 - age / 18.0, 0.2, 1.0);
+        const val = (Number.isFinite(u.threatValue) ? u.threatValue : 2.0) * decay;
+        const rad = u.flying ? 18 : 14;
+        this._addGaussian(this.threat, u.x, u.z, val, rad);
+        if (u.isHarvester || u.type === 'harvester') {
+          enemyHarvs.push(u);
+        }
+      }
     }
 
-    const enemyBuildings = toValues(perceptionSnapshot.knownEnemyBuildings);
-    for (let i = 0; i < enemyBuildings.length; i++) {
-      const b = enemyBuildings[i];
-      if (!b) continue;
-      const def = BUILDINGS[b.type];
-      const baseThreat = ENEMY_BUILDING_THREAT[b.type] ?? (b.isDefense ? 6.5 : 1.5);
-      const rad = def?.weapon?.range ? def.weapon.range + 4.5 : b.isDefense ? 17 : 12;
-      this._addGaussian(this.threat, b.x, b.z, baseThreat, rad);
+    const enemyBuildingsCol = perceptionSnapshot.knownEnemyBuildings;
+    if (enemyBuildingsCol) {
+      const iter = Array.isArray(enemyBuildingsCol)
+        ? enemyBuildingsCol
+        : enemyBuildingsCol instanceof Map
+          ? enemyBuildingsCol.values()
+          : (enemyBuildingsCol as Iterable<AIBuildingState & { isDefense?: boolean }>);
+      for (const b of iter) {
+        if (!b) continue;
+        const def = BUILDINGS[b.type];
+        const baseThreat = ENEMY_BUILDING_THREAT[b.type] ?? (b.isDefense ? 6.5 : 1.5);
+        const rad = def?.weapon?.range ? def.weapon.range + 4.5 : b.isDefense ? 17 : 12;
+        this._addGaussian(this.threat, b.x, b.z, baseThreat, rad);
+      }
     }
 
-    const dmgEvents = toValues(perceptionSnapshot.recentDamageEvents);
-    for (let i = 0; i < dmgEvents.length; i++) {
-      const ev = dmgEvents[i];
-      if (!ev) continue;
-      const age = Math.max(0, now - (ev.time ?? now));
-      const recency = clamp(1.0 - age / 8.0, 0.1, 1.0);
-      this._addGaussian(this.threat, ev.x, ev.z, (ev.severity || 1.5) * 1.8 * recency, 12);
+    const dmgEvents = perceptionSnapshot.recentDamageEvents;
+    if (Array.isArray(dmgEvents)) {
+      for (let i = 0; i < dmgEvents.length; i++) {
+        const ev = dmgEvents[i];
+        if (!ev) continue;
+        const age = Math.max(0, now - (ev.time ?? now));
+        const recency = clamp(1.0 - age / 8.0, 0.1, 1.0);
+        this._addGaussian(this.threat, ev.x, ev.z, (ev.severity || 1.5) * 1.8 * recency, 12);
+      }
     }
 
-    const neutralGuards = toValues(perceptionSnapshot.knownNeutralGuards);
-    for (let i = 0; i < neutralGuards.length; i++) {
-      const g = neutralGuards[i];
-      if (!g || (g.hp !== undefined && g.hp <= 0)) continue;
-      this._addGaussian(this.threat, g.x, g.z, 6.5, 16);
+    const neutralGuardsCol = perceptionSnapshot.knownNeutralGuards;
+    if (neutralGuardsCol) {
+      const iter = Array.isArray(neutralGuardsCol)
+        ? neutralGuardsCol
+        : neutralGuardsCol instanceof Map
+          ? neutralGuardsCol.values()
+          : (neutralGuardsCol as Iterable<{ x: number; z: number; hp?: number }>);
+      for (const g of iter) {
+        if (!g || (g.hp !== undefined && g.hp <= 0)) continue;
+        this._addGaussian(this.threat, g.x, g.z, 6.5, 16);
+      }
     }
 
     // 2. Control & friendly presence mask (strictly from perceptionSnapshot)
-    const myUnits = toValues(perceptionSnapshot.myUnits);
+    const myUnits = perceptionSnapshot.myUnits || [];
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
@@ -443,7 +464,7 @@ export class AIInfluenceMap {
       }
     }
 
-    const myBuildings = toValues(perceptionSnapshot.myBuildings);
+    const myBuildings = perceptionSnapshot.myBuildings || [];
     for (let i = 0; i < myBuildings.length; i++) {
       const b = myBuildings[i];
       if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
@@ -466,12 +487,14 @@ export class AIInfluenceMap {
       }
     }
 
-    for (let i = 0; i < dmgEvents.length; i++) {
-      const ev = dmgEvents[i];
-      if (!ev) continue;
-      const age = Math.max(0, now - (ev.time ?? now));
-      const recency = clamp(1.0 - age / 8.0, 0.1, 1.0);
-      this._addGaussian(this.vulnerability, ev.x, ev.z, 5.5 * (ev.severity || 1.5) * recency, 16);
+    if (Array.isArray(dmgEvents)) {
+      for (let i = 0; i < dmgEvents.length; i++) {
+        const ev = dmgEvents[i];
+        if (!ev) continue;
+        const age = Math.max(0, now - (ev.time ?? now));
+        const recency = clamp(1.0 - age / 8.0, 0.1, 1.0);
+        this._addGaussian(this.vulnerability, ev.x, ev.z, 5.5 * (ev.severity || 1.5) * recency, 16);
+      }
     }
 
     if (perceptionSnapshot.underAttack && perceptionSnapshot.baseThreatPos) {
@@ -483,7 +506,7 @@ export class AIInfluenceMap {
     this._populateResourceLayer(sim, teamId, perceptionSnapshot, myBuildings);
 
     // 5. Flank corridor layer (traversable off-main-lane paths, low threat, water/ford edge bonus)
-    this._populateFlankLayer(sim, teamId, perceptionSnapshot, myBuildings, enemyUnits);
+    this._populateFlankLayer(sim, teamId, perceptionSnapshot, myBuildings, enemyHarvs);
 
     return true;
   }
@@ -495,30 +518,43 @@ export class AIInfluenceMap {
     myBuildings: AIBuildingState[]
   ): void {
     const fog = snap.fog || null;
-    const cs = sim?.crystalSim;
+    const cs = sim?.crystalSim as
+      | (AISimulationLike['crystalSim'] & { activeCrystalTiles?: Int32Array; activeCrystalCount?: number })
+      | undefined;
+    const cellSz = this.cellSize || 1;
+    const invCellSz = 1.0 / cellSz;
     if (cs && cs.amount && cs.variant) {
-      const mapSize = sim.map?.size || MAP_SIZE;
+      const mapSize = sim?.map?.size || MAP_SIZE;
       const amt = cs.amount;
       const variant = cs.variant;
       this._crystalGrid.fill(0);
+      const hasIsExplored = Boolean(fog && typeof fog.isExplored === 'function');
+      const useActive = Boolean(
+        cs.activeCrystalTiles && cs.activeCrystalCount !== undefined && cs.activeCrystalCount >= 0
+      );
 
-      for (let tz = 0; tz < mapSize; tz++) {
-        const row = tz * mapSize;
-        const wz = (tz + 0.5) * TILE_SIZE;
-        for (let tx = 0; tx < mapSize; tx++) {
-          const idx = row + tx;
+      if (useActive) {
+        const activeTiles = cs.activeCrystalTiles!;
+        const activeCount = cs.activeCrystalCount!;
+        for (let k = 0; k < activeCount; k++) {
+          const idx = activeTiles[k];
           const a = amt[idx];
           if (a <= 0) continue;
           const v = variant[idx];
           if (v <= 0) continue;
+          const tx = idx % mapSize;
+          const tz = (idx - tx) / mapSize;
+          const wx = (tx + 0.5) * TILE_SIZE;
+          const wz = (tz + 0.5) * TILE_SIZE;
 
           if (fog) {
-            if (typeof fog.isExplored !== 'function' || !fog.isExplored(tx, tz)) continue;
+            if (!hasIsExplored || !fog.isExplored!(tx, tz)) continue;
           } else {
-            const wx = (tx + 0.5) * TILE_SIZE;
             let nearHome = false;
             for (let bi = 0; bi < myBuildings.length; bi++) {
-              if (Math.hypot(wx - myBuildings[bi].x, wz - myBuildings[bi].z) <= 24) {
+              const dx = wx - myBuildings[bi].x;
+              const dz = wz - myBuildings[bi].z;
+              if (dx * dx + dz * dz <= 24 * 24) {
                 nearHome = true;
                 break;
               }
@@ -526,65 +562,121 @@ export class AIInfluenceMap {
             if (!nearHome) continue;
           }
 
-          const wx = (tx + 0.5) * TILE_SIZE;
-          const cell = this.worldToCell(wx, wz);
+          const gx = clamp(Math.floor(wx * invCellSz), 0, GRID_SIZE - 1);
+          const gz = clamp(Math.floor(wz * invCellSz), 0, GRID_SIZE - 1);
           const val = (a / 100) * getCrystalValue(v);
-          this._crystalGrid[cell.gz * GRID_SIZE + cell.gx] += val * 0.45;
+          this._crystalGrid[gz * GRID_SIZE + gx] += val * 0.45;
+        }
+      } else {
+        for (let tz = 0; tz < mapSize; tz++) {
+          const row = tz * mapSize;
+          const wz = (tz + 0.5) * TILE_SIZE;
+          for (let tx = 0; tx < mapSize; tx++) {
+            const idx = row + tx;
+            const a = amt[idx];
+            if (a <= 0) continue;
+            const v = variant[idx];
+            if (v <= 0) continue;
+
+            const wx = (tx + 0.5) * TILE_SIZE;
+            if (fog) {
+              if (!hasIsExplored || !fog.isExplored!(tx, tz)) continue;
+            } else {
+              let nearHome = false;
+              for (let bi = 0; bi < myBuildings.length; bi++) {
+                const dx = wx - myBuildings[bi].x;
+                const dz = wz - myBuildings[bi].z;
+                if (dx * dx + dz * dz <= 24 * 24) {
+                  nearHome = true;
+                  break;
+                }
+              }
+              if (!nearHome) continue;
+            }
+
+            const gx = clamp(Math.floor(wx * invCellSz), 0, GRID_SIZE - 1);
+            const gz = clamp(Math.floor(wz * invCellSz), 0, GRID_SIZE - 1);
+            const val = (a / 100) * getCrystalValue(v);
+            this._crystalGrid[gz * GRID_SIZE + gx] += val * 0.45;
+          }
         }
       }
 
       // Smooth crystal clusters across neighboring cells for continuous gradients
       for (let gz = 0; gz < GRID_SIZE; gz++) {
+        const wz = (gz + 0.5) * cellSz;
+        const rowOff = gz * GRID_SIZE;
         for (let gx = 0; gx < GRID_SIZE; gx++) {
-          const val = this._crystalGrid[gz * GRID_SIZE + gx];
+          const val = this._crystalGrid[rowOff + gx];
           if (val <= 0.1) continue;
-          const { wx, wz } = this.cellToWorld(gx, gz);
+          const wx = (gx + 0.5) * cellSz;
           this._addGaussian(this.resource, wx, wz, Math.min(28, val), 10);
         }
       }
     }
 
-    const relays = toValues(snap.knownRelays);
-    for (let i = 0; i < relays.length; i++) {
-      const r = relays[i];
-      if (!r) continue;
-      const w = r.owner === teamId ? 5.0 : r.owner < 0 ? 18.0 : 12.0;
-      this._addGaussian(this.resource, r.x, r.z, w, 14);
+    const relays = snap.knownRelays;
+    if (Array.isArray(relays)) {
+      for (let i = 0; i < relays.length; i++) {
+        const r = relays[i];
+        if (!r) continue;
+        const w = r.owner === teamId ? 5.0 : r.owner < 0 ? 18.0 : 12.0;
+        this._addGaussian(this.resource, r.x, r.z, w, 14);
+      }
     }
 
-    const vents = toValues(snap.knownGeoVents);
-    for (let i = 0; i < vents.length; i++) {
-      const v = vents[i];
-      if (!v) continue;
-      const untapped = (v.tappedByTeam ?? -1) < 0 && !v.suppressed;
-      this._addGaussian(this.resource, v.x, v.z, untapped ? 20.0 : 4.0, 12);
+    const vents = snap.knownGeoVents;
+    if (Array.isArray(vents)) {
+      for (let i = 0; i < vents.length; i++) {
+        const v = vents[i];
+        if (!v) continue;
+        const untapped = (v.tappedByTeam ?? -1) < 0 && !v.suppressed;
+        this._addGaussian(this.resource, v.x, v.z, untapped ? 20.0 : 4.0, 12);
+      }
     }
 
-    const caches = toValues(snap.knownCaches);
-    for (let i = 0; i < caches.length; i++) {
-      const c = caches[i];
-      if (!c || c.collected) continue;
-      this._addGaussian(this.resource, c.x, c.z, 14.0, 10);
+    const caches = snap.knownCaches;
+    if (Array.isArray(caches)) {
+      for (let i = 0; i < caches.length; i++) {
+        const c = caches[i];
+        if (!c || c.collected) continue;
+        this._addGaussian(this.resource, c.x, c.z, 14.0, 10);
+      }
     }
 
-    const vaults = toValues(snap.knownVaults);
-    for (let i = 0; i < vaults.length; i++) {
-      const v = vaults[i];
-      if (!v || v.cracked) continue;
-      this._addGaussian(this.resource, v.x, v.z, v.unlocked ? 18.0 : 8.0, 10);
+    const vaults = snap.knownVaults;
+    if (Array.isArray(vaults)) {
+      for (let i = 0; i < vaults.length; i++) {
+        const v = vaults[i];
+        if (!v || v.cracked) continue;
+        this._addGaussian(this.resource, v.x, v.z, v.unlocked ? 18.0 : 8.0, 10);
+      }
     }
 
-    const relicSeen = new Set<number>();
-    const relicLists = [toValues(snap.exposedRelics), toValues(snap.visibleRelics)];
-    for (let li = 0; li < relicLists.length; li++) {
-      const list = relicLists[li];
-      for (let i = 0; i < list.length; i++) {
-        const r = list[i];
-        if (!r || relicSeen.has(r.id)) continue;
-        relicSeen.add(r.id);
-        if (r.carrierId == null && r.socketBuildingId == null) {
+    const expRelics = snap.exposedRelics;
+    if (Array.isArray(expRelics)) {
+      for (let i = 0; i < expRelics.length; i++) {
+        const r = expRelics[i];
+        if (r && r.carrierId == null && r.socketBuildingId == null) {
           this._addGaussian(this.resource, r.x, r.z, 22.0, 11);
         }
+      }
+    }
+    const visRelics = snap.visibleRelics;
+    if (Array.isArray(visRelics)) {
+      for (let i = 0; i < visRelics.length; i++) {
+        const r = visRelics[i];
+        if (!r || r.carrierId != null || r.socketBuildingId != null) continue;
+        let dup = false;
+        if (Array.isArray(expRelics)) {
+          for (let j = 0; j < expRelics.length; j++) {
+            if (expRelics[j]?.id === r.id) {
+              dup = true;
+              break;
+            }
+          }
+        }
+        if (!dup) this._addGaussian(this.resource, r.x, r.z, 22.0, 11);
       }
     }
   }
@@ -594,7 +686,7 @@ export class AIInfluenceMap {
     teamId: number,
     snap: Partial<AIPerceptionSnapshot>,
     myBuildings: AIBuildingState[],
-    enemyUnits: KnownEnemyUnit[]
+    enemyHarvs: KnownEnemyUnit[]
   ): void {
     const yard = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
     let homeX = this.worldSize * 0.2;
@@ -608,22 +700,15 @@ export class AIInfluenceMap {
       homeZ = sp.z !== undefined && Number.isFinite(sp.z) ? sp.z : ((sp.tz ?? 0) + 0.5) * TILE_SIZE;
     }
 
-    const bases = toValues(snap.inferredEnemyBases);
-    const spawns = toValues(snap.inferredEnemySpawns);
-    const primaryTarget = bases[0] || spawns[0] || { x: this.worldSize - homeX, z: this.worldSize - homeZ };
+    const bases = snap.inferredEnemyBases;
+    const spawns = snap.inferredEnemySpawns;
+    const primaryTarget = (Array.isArray(bases) && bases[0]) ||
+      (Array.isArray(spawns) && spawns[0]) || { x: this.worldSize - homeX, z: this.worldSize - homeZ };
 
     const laneDx = primaryTarget.x - homeX;
     const laneDz = primaryTarget.z - homeZ;
     const laneLen2 = laneDx * laneDx + laneDz * laneDz || 1;
     const cs = this.cellSize;
-
-    // Collect known enemy harvester / backline route points
-    const enemyHarvs: KnownEnemyUnit[] = [];
-    for (let i = 0; i < enemyUnits.length; i++) {
-      if (enemyUnits[i]?.isHarvester || enemyUnits[i]?.type === 'harvester') {
-        enemyHarvs.push(enemyUnits[i]);
-      }
-    }
 
     for (let gz = 0; gz < GRID_SIZE; gz++) {
       const wz = (gz + 0.5) * cs;
@@ -675,19 +760,23 @@ export class AIInfluenceMap {
     const rMin2 = rMin * rMin;
     const rMax2 = rMax * rMax;
 
-    let best: SafestTileResult | null = null;
+    let bestGx = -1;
+    let bestGz = -1;
+    let bestThreat = 0;
+    let bestControl = 0;
     let bestScore = -Infinity;
+    const cs = this.cellSize;
 
     for (let gz = 0; gz < GRID_SIZE; gz++) {
-      const cell = this.cellToWorld(0, gz);
-      const dz = cell.wz - cz;
+      const wz = (gz + 0.5) * cs;
+      const dz = wz - cz;
       const dz2 = dz * dz;
       const row = gz * GRID_SIZE;
       for (let gx = 0; gx < GRID_SIZE; gx++) {
         const idx = row + gx;
         if (this._walkable[idx] < 0.25) continue;
-        const p = this.cellToWorld(gx, gz);
-        const dx = p.wx - cx;
+        const wx = (gx + 0.5) * cs;
+        const dx = wx - cx;
         const d2 = dx * dx + dz2;
         if (d2 < rMin2 || d2 > rMax2) continue;
 
@@ -696,12 +785,29 @@ export class AIInfluenceMap {
         const score = control * 0.45 - threat * 1.6 - Math.sqrt(d2) * 0.02;
         if (score > bestScore) {
           bestScore = score;
-          best = { ...p, gx, gz, threat, control, score };
+          bestGx = gx;
+          bestGz = gz;
+          bestThreat = threat;
+          bestControl = control;
         }
       }
     }
 
-    if (best) return best;
+    if (bestGx >= 0) {
+      const bx = (bestGx + 0.5) * cs;
+      const bz = (bestGz + 0.5) * cs;
+      return {
+        wx: bx,
+        wz: bz,
+        x: bx,
+        z: bz,
+        gx: bestGx,
+        gz: bestGz,
+        threat: bestThreat,
+        control: bestControl,
+        score: bestScore,
+      };
+    }
     const fallbackCell = this.worldToCell(cx, cz);
     const fallbackPos = this.cellToWorld(fallbackCell.gx, fallbackCell.gz);
     return {
@@ -721,20 +827,27 @@ export class AIInfluenceMap {
     const minR2 = minR * minR;
     const maxR2 = maxR * maxR;
 
-    let best: AttackEntryResult | null = null;
+    let bestGx = -1;
+    let bestGz = -1;
+    let bestThreat = 0;
+    let bestControl = 0;
+    let bestFlank = 0;
     let bestScore = -Infinity;
+    const cs = this.cellSize;
 
     for (let gz = 0; gz < GRID_SIZE; gz++) {
+      const wz = (gz + 0.5) * cs;
+      const dz = wz - tz;
+      const dz2 = dz * dz;
       const row = gz * GRID_SIZE;
       for (let gx = 0; gx < GRID_SIZE; gx++) {
         const idx = row + gx;
         const trav = preferFlank ? Math.max(this._walkable[idx], this._hoverWalkable[idx]) : this._walkable[idx];
         if (trav < 0.25) continue;
 
-        const p = this.cellToWorld(gx, gz);
-        const dx = p.wx - tx;
-        const dz = p.wz - tz;
-        const d2 = dx * dx + dz * dz;
+        const wx = (gx + 0.5) * cs;
+        const dx = wx - tx;
+        const d2 = dx * dx + dz2;
         if (d2 < minR2 || d2 > maxR2) continue;
 
         const threat = this.threat[idx];
@@ -743,12 +856,31 @@ export class AIInfluenceMap {
         const score = (preferFlank ? flank * 2.2 : flank * 0.6) + control * 0.4 - threat * 1.25;
         if (score > bestScore) {
           bestScore = score;
-          best = { ...p, gx, gz, threat, control, flankCorridor: flank, score };
+          bestGx = gx;
+          bestGz = gz;
+          bestThreat = threat;
+          bestControl = control;
+          bestFlank = flank;
         }
       }
     }
 
-    if (best) return best;
+    if (bestGx >= 0) {
+      const bx = (bestGx + 0.5) * cs;
+      const bz = (bestGz + 0.5) * cs;
+      return {
+        wx: bx,
+        wz: bz,
+        x: bx,
+        z: bz,
+        gx: bestGx,
+        gz: bestGz,
+        threat: bestThreat,
+        control: bestControl,
+        flankCorridor: bestFlank,
+        score: bestScore,
+      };
+    }
     const fallbackCell = this.worldToCell(tx, tz);
     const fallbackPos = this.cellToWorld(fallbackCell.gx, fallbackCell.gz);
     return {

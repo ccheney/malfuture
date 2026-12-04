@@ -266,6 +266,11 @@ export class HazardSystem {
   _nextVentId: number;
   _nextCryoId: number;
   _nextTransformerId: number;
+  _geoTapCacheTick: number;
+  _geoTapCacheInfVer: number;
+  _geoTapCacheBldLen: number;
+  _geoTapPowerByTeam: number[];
+  _geoTapByVent: Array<BuildingState | null>;
 
   constructor(sim: HazardSimLike) {
     this.sim = sim;
@@ -278,6 +283,11 @@ export class HazardSystem {
     this._nextVentId = 1;
     this._nextCryoId = 1;
     this._nextTransformerId = 1;
+    this._geoTapCacheTick = -1;
+    this._geoTapCacheInfVer = -1;
+    this._geoTapCacheBldLen = -1;
+    this._geoTapPowerByTeam = [0, 0, 0, 0, 0, 0, 0, 0];
+    this._geoTapByVent = [];
 
     this._initFeatures();
   }
@@ -554,18 +564,69 @@ export class HazardSystem {
     }
 
     // 3. Adjacent detector (unit or building within 4.5u)
-    const units = sim.units;
-    if (Array.isArray(units)) {
-      for (let i = 0; i < units.length; i++) {
-        const u = units[i];
-        if (!u || u.hp <= 0 || u.garrisonedIn) continue;
-        if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(subjectTeam, u.team)) continue;
-        if (Math.hypot(u.x - x, u.z - z) <= STEALTH_DETECTOR_RADIUS) return true;
+    const detR2 = STEALTH_DETECTOR_RADIUS * STEALTH_DETECTOR_RADIUS;
+    if (sim._unitGridBuiltTick === sim.tick && sim._unitGridCells) {
+      const invCell = 1.0 / (sim._unitGridCellSize || 10);
+      const dim = sim._unitGridDim || 29;
+      const maxC = dim - 1;
+      const minCx = clamp(Math.floor((x - STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((x + STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((z - STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((z + STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const rowOff = cz * dim;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const cell = sim._unitGridCells[rowOff + cx];
+          for (let i = 0; i < cell.length; i++) {
+            const u = cell[i];
+            if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+            if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(subjectTeam, u.team)) continue;
+            const dx = u.x - x;
+            const dz = u.z - z;
+            if (dx * dx + dz * dz <= detR2) return true;
+          }
+        }
+      }
+    } else {
+      const units = sim.units;
+      if (Array.isArray(units)) {
+        for (let i = 0; i < units.length; i++) {
+          const u = units[i];
+          if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+          if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(subjectTeam, u.team)) continue;
+          if (Math.hypot(u.x - x, u.z - z) <= STEALTH_DETECTOR_RADIUS) return true;
+        }
       }
     }
 
     const buildings = sim.buildings;
-    if (Array.isArray(buildings)) {
+    if (
+      sim._bldGridCells &&
+      sim._bldSpatialBuiltVer === (sim._bldSpatialVer || 0) &&
+      sim._bldSpatialBuiltLen === (buildings?.length ?? -1)
+    ) {
+      const invCell = 1.0 / (sim._unitGridCellSize || 10);
+      const dim = sim._unitGridDim || 29;
+      const maxC = dim - 1;
+      const minCx = clamp(Math.floor((x - STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((x + STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((z - STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((z + STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const rowOff = cz * dim;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const cell = sim._bldGridCells[rowOff + cx];
+          for (let i = 0; i < cell.length; i++) {
+            const b = cell[i];
+            if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+            if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, b.team) : !this._isEnemy(subjectTeam, b.team)) continue;
+            const dx = b.x - x;
+            const dz = b.z - z;
+            if (dx * dx + dz * dz <= detR2) return true;
+          }
+        }
+      }
+    } else if (Array.isArray(buildings)) {
       for (let i = 0; i < buildings.length; i++) {
         const b = buildings[i];
         if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
@@ -743,7 +804,50 @@ export class HazardSystem {
     return { destroyed: true, transformer: t, hp: 0, stunnedCount };
   }
 
+  _ensureGeoTapCache(): void {
+    const sim = this.sim;
+    const tick = sim?.tick ?? -1;
+    const infVer = sim?._influenceVersion ?? 0;
+    const bLen = sim?.buildings?.length ?? 0;
+    if (
+      this._geoTapCacheTick === tick &&
+      this._geoTapCacheInfVer === infVer &&
+      this._geoTapCacheBldLen === bLen &&
+      this._geoTapByVent.length === this.geoVents.length
+    ) {
+      return;
+    }
+    this._geoTapCacheTick = tick;
+    this._geoTapCacheInfVer = infVer;
+    this._geoTapCacheBldLen = bLen;
+    this._geoTapPowerByTeam.fill(0);
+    const buildings = sim?.buildings || [];
+    for (let i = 0; i < this.geoVents.length; i++) {
+      const vent = this.geoVents[i];
+      let found: BuildingState | null = null;
+      for (let bi = 0; bi < buildings.length; bi++) {
+        const b = buildings[bi];
+        if (!b || b.type !== 'geotap' || b.hp <= 0 || b.poweredOff) continue;
+        if ((b.buildProgress ?? 1.0) < 1.0) continue;
+        const centerDist = Math.hypot(b.x - vent.x, b.z - vent.z);
+        const edgeDist = getBuildingEdgeDist(vent.x, vent.z, b);
+        if (centerDist <= GEOTAP_SUPPRESS_RADIUS || edgeDist <= GEOTAP_SUPPRESS_RADIUS) {
+          found = b;
+          break;
+        }
+      }
+      this._geoTapByVent[i] = found;
+      if (found && found.team >= 0 && found.team < this._geoTapPowerByTeam.length) {
+        this._geoTapPowerByTeam[found.team] += GEOTAP_POWER_BONUS;
+      }
+    }
+  }
+
   _findTappingGeoTap(vent: GeoVent): BuildingState | null {
+    this._ensureGeoTapCache();
+    for (let i = 0; i < this.geoVents.length; i++) {
+      if (this.geoVents[i] === vent) return this._geoTapByVent[i] || null;
+    }
     const buildings = this.sim?.buildings || [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
@@ -759,10 +863,13 @@ export class HazardSystem {
   }
 
   getGeoTapPowerBonus(team: number): number {
+    this._ensureGeoTapCache();
+    if (team >= 0 && team < this._geoTapPowerByTeam.length) {
+      return this._geoTapPowerByTeam[team];
+    }
     let bonus = 0;
     for (let i = 0; i < this.geoVents.length; i++) {
-      const v = this.geoVents[i];
-      const tap = this._findTappingGeoTap(v);
+      const tap = this._geoTapByVent[i];
       if (tap && tap.team === team) {
         bonus += GEOTAP_POWER_BONUS;
       }
@@ -820,6 +927,8 @@ export class HazardSystem {
       this.stealthParks[i].pulsePhase = (this.stealthParks[i].pulsePhase + dt) % (Math.PI * 2);
     }
 
+    const hasParks = this.stealthParks.length > 0;
+    const hasCryo = this.cryoLeaks.length > 0;
     for (let ui = 0; ui < units.length; ui++) {
       const u = units[ui];
       if (!u || u.hp <= 0) continue;
@@ -837,15 +946,19 @@ export class HazardSystem {
         u.inCryoLeak = false;
         continue;
       }
-      u.inStealthPark = this._isInStealthParkPos(u.x, u.z);
-      u.inSteamCloud = this._isInSteamCloudPos(u.x, u.z);
+      u.inStealthPark = hasParks ? this._isInStealthParkPos(u.x, u.z) : false;
+      u.inSteamCloud = hasCryo ? this._isInSteamCloudPos(u.x, u.z) : false;
       let inCryo = false;
-      if (u.movementClass !== 'hover' && !u.hover) {
+      if (hasCryo && u.movementClass !== 'hover' && !u.hover) {
         for (let ci = 0; ci < this.cryoLeaks.length; ci++) {
           const c = this.cryoLeaks[ci];
-          if (c.steamTimer <= 0 && Math.hypot(u.x - c.x, u.z - c.z) <= c.radius) {
-            inCryo = true;
-            break;
+          if (c.steamTimer <= 0) {
+            const dx = u.x - c.x;
+            const dz = u.z - c.z;
+            if (dx * dx + dz * dz <= c.radius * c.radius) {
+              inCryo = true;
+              break;
+            }
           }
         }
       }

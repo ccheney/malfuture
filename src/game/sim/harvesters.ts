@@ -325,16 +325,14 @@ export const harvesterMethods = {
     }
 
     if (u.state === HARV_STATE.RETURN_REFINERY) {
+      const candRef = u.targetRefineryId != null ? this.buildingById.get(u.targetRefineryId) : undefined;
       let ref =
-        (u.targetRefineryId != null
-          ? this.buildings.find(
-              (b) =>
-                b.id === u.targetRefineryId &&
-                b.team === u.team &&
-                b.hp > 0 &&
-                (b.buildProgress ?? 1.0) >= 1.0 &&
-                b.type === 'refinery'
-            )
+        (candRef &&
+        candRef.team === u.team &&
+        candRef.hp > 0 &&
+        (candRef.buildProgress ?? 1.0) >= 1.0 &&
+        candRef.type === 'refinery'
+          ? candRef
           : null) || this._findNearestRefinery(u);
       if (!ref) return;
       u.targetRefineryId = ref.id;
@@ -345,7 +343,7 @@ export const harvesterMethods = {
       const dxEdge = Math.max(0, Math.abs(u.x - ref.x) - ref.w * TILE_SIZE * 0.5);
       const dzEdge = Math.max(0, Math.abs(u.z - ref.z) - ref.h * TILE_SIZE * 0.5);
       const harvAlliance = this._getAlliance(u.team);
-      const dockWalkable = this.pathfinder.isWorldWalkable(dockX, dockZ, harvAlliance);
+      const dockWalkable = this.pathfinder.isWorldWalkableFast(dockX, dockZ, harvAlliance, 0);
       const southAdjacent = u.z >= ref.z - 0.4 && Math.hypot(dxEdge, dzEdge) <= 2.25;
       if (dist <= 1.25 || (southAdjacent && (!dockWalkable || (u.stuckTimer || 0) > 1.2))) {
         this._clearWorkerPathBlocked(u);
@@ -420,7 +418,8 @@ export const harvesterMethods = {
     }
 
     if (u.state === HARV_STATE.UNLOADING) {
-      const ref = this.buildings.find((b) => b.id === u.targetRefineryId && b.hp > 0) || this._findNearestRefinery(u);
+      const candRef = u.targetRefineryId != null ? this.buildingById.get(u.targetRefineryId) : undefined;
+      const ref = (candRef && candRef.hp > 0 ? candRef : null) || this._findNearestRefinery(u);
       if (!ref) {
         u.state = HARV_STATE.SEEK_CRYSTAL;
         return;
@@ -462,10 +461,37 @@ export const harvesterMethods = {
     let best: { tx: number; tz: number } | null = null;
     let bestScore = Infinity;
 
+    const cs = this.crystalSim;
+    const activeTiles = cs.activeCrystalTiles;
+    const activeCount = cs.activeCrystalCount;
+    if (activeTiles && activeCount !== undefined && activeCount >= 0) {
+      for (let k = 0; k < activeCount; k++) {
+        const idx = activeTiles[k];
+        const amt = cs.amount[idx];
+        if (amt <= 0) continue;
+        const tx = idx % MAP_SIZE;
+        const tz = (idx - tx) / MAP_SIZE;
+        if (!this._isHarvestableCrystalTile(tx, tz)) continue;
+        if (u.badCrystalCooldown.has(idx)) continue;
+
+        const wx = (tx + 0.5) * TILE_SIZE;
+        const wz = (tz + 0.5) * TILE_SIZE;
+        const dUnit = Math.hypot(wx - u.x, wz - u.z);
+        const dRef = Math.hypot(wx - rx, wz - rz);
+        const isVoltaic = cs.variant[idx] === CRYSTAL_VOLTAIC;
+        const score = dUnit * 0.7 + dRef * 0.55 - (isVoltaic ? 6.0 : 0) - amt * 0.05;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { tx, tz };
+        }
+      }
+      return best;
+    }
+
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
         const idx = tz * MAP_SIZE + tx;
-        const amt = this.crystalSim.amount[idx];
+        const amt = cs.amount[idx];
         if (amt <= 0) continue;
         if (!this._isHarvestableCrystalTile(tx, tz)) continue;
         if (u.badCrystalCooldown.has(idx)) continue;
@@ -474,7 +500,7 @@ export const harvesterMethods = {
         const wz = (tz + 0.5) * TILE_SIZE;
         const dUnit = Math.hypot(wx - u.x, wz - u.z);
         const dRef = Math.hypot(wx - rx, wz - rz);
-        const isVoltaic = this.crystalSim.variant[idx] === CRYSTAL_VOLTAIC;
+        const isVoltaic = cs.variant[idx] === CRYSTAL_VOLTAIC;
         const score = dUnit * 0.7 + dRef * 0.55 - (isVoltaic ? 6.0 : 0) - amt * 0.05;
         if (score < bestScore) {
           bestScore = score;
@@ -645,8 +671,9 @@ export const harvesterMethods = {
         u.path = [];
         return;
       }
-      const fieldIdx = (this.scrapFields || []).findIndex((sf) => sf && sf.id === u.targetScrapId && sf.amount > 0);
-      const field = fieldIdx >= 0 ? this.scrapFields[fieldIdx] : null;
+      const candField = u.targetScrapId != null ? this.scrapFieldById.get(u.targetScrapId) : undefined;
+      const field = candField && candField.amount > 0 ? candField : null;
+      const fieldIdx = field ? -2 : -1;
       if (!field) {
         u.targetScrapId = null;
         if (u.waypoints && u.waypoints.length > 0 && this._advanceWaypointOrPatrol(u)) {
@@ -682,7 +709,9 @@ export const harvesterMethods = {
           u.cargo += want;
           field.amount = Math.max(0, field.amount - want);
           if (field.amount <= 0 && field.isWreckagePile) {
-            this.scrapFields.splice(fieldIdx, 1);
+            const removeIdx = fieldIdx >= 0 ? fieldIdx : this.scrapFields.indexOf(field);
+            if (removeIdx >= 0) this.scrapFields.splice(removeIdx, 1);
+            this.scrapFieldById.delete(field.id);
             u.targetScrapId = null;
           }
         }
@@ -716,16 +745,14 @@ export const harvesterMethods = {
     }
 
     if (u.state === SALVAGER_STATE.RETURN_SMELTER) {
+      const candDrop = u.targetSmelterId != null ? this.buildingById.get(u.targetSmelterId) : undefined;
       let drop =
-        (u.targetSmelterId != null
-          ? this.buildings.find(
-              (b) =>
-                b.id === u.targetSmelterId &&
-                b.team === u.team &&
-                b.hp > 0 &&
-                (b.buildProgress ?? 1.0) >= 1.0 &&
-                (b.type === 'extractor' || b.type === 'yard')
-            )
+        (candDrop &&
+        candDrop.team === u.team &&
+        candDrop.hp > 0 &&
+        (candDrop.buildProgress ?? 1.0) >= 1.0 &&
+        (candDrop.type === 'extractor' || candDrop.type === 'yard')
+          ? candDrop
           : null) || this._findNearestAlloyDropoff(u);
       if (!drop) return;
       u.targetSmelterId = drop.id;
@@ -800,10 +827,9 @@ export const harvesterMethods = {
     }
 
     if (u.state === SALVAGER_STATE.UNLOAD_SCRAP) {
+      const candDrop = u.targetSmelterId != null ? this.buildingById.get(u.targetSmelterId) : undefined;
       const drop =
-        (u.targetSmelterId != null
-          ? this.buildings.find((b) => b.id === u.targetSmelterId && b.team === u.team && b.hp > 0)
-          : null) || this._findNearestAlloyDropoff(u);
+        (candDrop && candDrop.team === u.team && candDrop.hp > 0 ? candDrop : null) || this._findNearestAlloyDropoff(u);
       if (!drop) {
         u.state = SALVAGER_STATE.RETURN_SMELTER;
         return;

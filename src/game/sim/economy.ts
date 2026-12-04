@@ -20,7 +20,14 @@ import {
   YARD_TIERS,
 } from '../config.js';
 import type { FactionDef } from '../types.js';
-import type { SimAlertPing, SimBuildingState, SimBusAudioEvent, SimTeamState, Simulation } from '../simulation.js';
+import type {
+  SimAlertPing,
+  SimBuildingState,
+  SimBusAudioEvent,
+  SimTeamState,
+  SimUnitState,
+  Simulation,
+} from '../simulation.js';
 
 export interface CreateTeamMeta {
   allianceTeam?: number;
@@ -164,6 +171,9 @@ export const economyMethods = {
     }
 
     this.buildings.splice(idx, 1);
+    this.buildingById.delete(b.id);
+    this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
+    this._influenceVersion = (this._influenceVersion || 0) + 1;
     this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
     this._updateWallConnections();
     this.recalculateEconomy();
@@ -444,20 +454,57 @@ export const economyMethods = {
 
   _updateSalvageAndAlloy(this: Simulation, dt: number): void {
     // 1. Update neutral/contested Salvage Relay capture points across all 2..6 teams
+    const useGrid = this._unitGridBuiltTick === this.tick && Boolean(this._unitGridCells);
+    const invCell = useGrid ? 1.0 / this._unitGridCellSize : 0;
+    const maxC = useGrid ? this._unitGridDim - 1 : 0;
+    const r2 = 7.5 * 7.5;
     for (let i = 0; i < this.salvageNodes.length; i++) {
       const node = this.salvageNodes[i];
       node.animPhase = (node.animPhase || 0) + dt * 1.4;
       let soleTeam = -1;
+      let soleIdx = Infinity;
       let contested = false;
-      for (let ui = 0; ui < this.units.length; ui++) {
-        const u = this.units[ui];
-        if (!u || u.hp <= 0) continue;
-        if (Math.hypot(u.x - node.x, u.z - node.z) <= 7.5) {
-          if (soleTeam === -1) {
-            soleTeam = u.team;
-          } else if (soleTeam !== u.team && !this.isAllyTeam(soleTeam, u.team)) {
-            contested = true;
-            break;
+      if (useGrid) {
+        const minCx = clamp(Math.floor((node.x - 7.5) * invCell), 0, maxC);
+        const maxCx = clamp(Math.floor((node.x + 7.5) * invCell), 0, maxC);
+        const minCz = clamp(Math.floor((node.z - 7.5) * invCell), 0, maxC);
+        const maxCz = clamp(Math.floor((node.z + 7.5) * invCell), 0, maxC);
+        for (let cz = minCz; cz <= maxCz && !contested; cz++) {
+          const rowOff = cz * this._unitGridDim;
+          for (let cx = minCx; cx <= maxCx && !contested; cx++) {
+            const cell = this._unitGridCells[rowOff + cx];
+            for (let ui = 0; ui < cell.length; ui++) {
+              const u: SimUnitState = cell[ui];
+              if (!u || u.hp <= 0) continue;
+              const dx = u.x - node.x;
+              const dz = u.z - node.z;
+              if (dx * dx + dz * dz <= r2) {
+                const idx = u._simIdx ?? ui;
+                if (soleTeam === -1) {
+                  soleTeam = u.team;
+                  soleIdx = idx;
+                } else if (soleTeam !== u.team && !this.isAllyTeam(soleTeam, u.team)) {
+                  contested = true;
+                  break;
+                } else if (idx < soleIdx) {
+                  soleTeam = u.team;
+                  soleIdx = idx;
+                }
+              }
+            }
+          }
+        }
+      } else {
+        for (let ui = 0; ui < this.units.length; ui++) {
+          const u = this.units[ui];
+          if (!u || u.hp <= 0) continue;
+          if (Math.hypot(u.x - node.x, u.z - node.z) <= 7.5) {
+            if (soleTeam === -1) {
+              soleTeam = u.team;
+            } else if (soleTeam !== u.team && !this.isAllyTeam(soleTeam, u.team)) {
+              contested = true;
+              break;
+            }
           }
         }
       }
@@ -808,6 +855,9 @@ export const economyMethods = {
     });
 
     this.buildings.splice(idx, 1);
+    this.buildingById.delete(b.id);
+    this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
+    this._influenceVersion = (this._influenceVersion || 0) + 1;
     this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
     this._updateWallConnections();
     this.recalculateEconomy();
@@ -817,8 +867,8 @@ export const economyMethods = {
   },
 
   repairBuilding(this: Simulation, team: number, buildingId: number): boolean {
-    const b = this.buildings.find((item) => item.id === buildingId && item.team === team && item.hp > 0);
-    if (!b) return false;
+    const b = this.buildingById.get(buildingId);
+    if (!b || b.team !== team || b.hp <= 0) return false;
     b.repairing = !b.repairing;
     return b.repairing;
   },

@@ -239,6 +239,7 @@ export class CacheVaultSystem {
   nextVaultId: number;
   nextNeutralId: number;
   dropTimer: number;
+  _hasActiveOvershield: boolean;
 
   constructor(sim: CacheVaultSimLike) {
     this.sim = sim;
@@ -249,6 +250,7 @@ export class CacheVaultSystem {
     this.nextVaultId = 1;
     this.nextNeutralId = 1;
     this.dropTimer = ORBITAL_POD_INTERVAL;
+    this._hasActiveOvershield = false;
     this._initInitialCachesAndVaults();
   }
 
@@ -626,6 +628,7 @@ export class CacheVaultSystem {
         break;
       }
       case 'nano_kit': {
+        this._hasActiveOvershield = true;
         let buffed = 0;
         for (let i = 0; i < units.length; i++) {
           const u = units[i];
@@ -837,14 +840,44 @@ export class CacheVaultSystem {
       // Find nearest living unit of any player/AI team within range
       let target: UnitState | null = null;
       let bestDist = e.range || 0;
-      for (let ui = 0; ui < units.length; ui++) {
-        const u = units[ui];
-        if (!u || u.hp <= 0 || u.team < 0 || u.garrisonedIn) continue;
-        if (u.flying && !e.canHitAir) continue;
-        const d = Math.hypot(u.x - e.x, u.z - e.z);
-        if (d <= bestDist) {
-          bestDist = d;
-          target = u;
+      let bestIdx = Infinity;
+      if (sim?._unitGridBuiltTick === sim?.tick && sim?._unitGridCells) {
+        const range = e.range || 0;
+        const invCell = 1.0 / (sim._unitGridCellSize || 10);
+        const dim = sim._unitGridDim || 29;
+        const maxC = dim - 1;
+        const minCx = clamp(Math.floor((e.x - range) * invCell), 0, maxC);
+        const maxCx = clamp(Math.floor((e.x + range) * invCell), 0, maxC);
+        const minCz = clamp(Math.floor((e.z - range) * invCell), 0, maxC);
+        const maxCz = clamp(Math.floor((e.z + range) * invCell), 0, maxC);
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const rowOff = cz * dim;
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            const cell = sim._unitGridCells[rowOff + cx];
+            for (let ui = 0; ui < cell.length; ui++) {
+              const u = cell[ui];
+              if (!u || u.hp <= 0 || u.team < 0 || u.garrisonedIn) continue;
+              if (u.flying && !e.canHitAir) continue;
+              const d = Math.hypot(u.x - e.x, u.z - e.z);
+              const idx = u._simIdx ?? ui;
+              if (d < bestDist || (d === bestDist && idx < bestIdx)) {
+                bestDist = d;
+                bestIdx = idx;
+                target = u;
+              }
+            }
+          }
+        }
+      } else {
+        for (let ui = 0; ui < units.length; ui++) {
+          const u = units[ui];
+          if (!u || u.hp <= 0 || u.team < 0 || u.garrisonedIn) continue;
+          if (u.flying && !e.canHitAir) continue;
+          const d = Math.hypot(u.x - e.x, u.z - e.z);
+          if (d <= bestDist) {
+            bestDist = d;
+            target = u;
+          }
         }
       }
 
@@ -900,20 +933,27 @@ export class CacheVaultSystem {
   update(dt: number): void {
     if (!this.sim || dt <= 0) return;
 
+    const sim = this.sim;
     const mode = this._getMode();
-    const units = this.sim.units || [];
+    const units = sim.units || [];
 
     // 1. Decay unit overshield buffs granted by Nano Kits
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.hp <= 0) continue;
-      const osTimer = typeof u.overshieldTimer === 'number' ? u.overshieldTimer : 0;
-      if (osTimer > 0) {
-        u.overshieldTimer = Math.max(0, osTimer - dt);
-        if ((u.overshieldTimer as number) <= 0) {
-          u.overshield = 0;
+    if (this._hasActiveOvershield) {
+      let anyActive = false;
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (!u || u.hp <= 0) continue;
+        const osTimer = typeof u.overshieldTimer === 'number' ? u.overshieldTimer : 0;
+        if (osTimer > 0) {
+          u.overshieldTimer = Math.max(0, osTimer - dt);
+          if ((u.overshieldTimer as number) <= 0) {
+            u.overshield = 0;
+          } else {
+            anyActive = true;
+          }
         }
       }
+      this._hasActiveOvershield = anyActive;
     }
 
     // 2. Periodic Orbital Drop-Pods (~110s)
@@ -925,7 +965,13 @@ export class CacheVaultSystem {
       }
     }
 
+    const useGrid = sim._unitGridBuiltTick === sim.tick && Boolean(sim._unitGridCells);
+    const invCell = useGrid ? 1.0 / (sim._unitGridCellSize || 10) : 0;
+    const dim = useGrid ? sim._unitGridDim || 29 : 0;
+    const maxC = dim - 1;
+
     // 3. Update caches & trigger pickups / decoy fuses
+    const pickupR2 = CACHE_PICKUP_RADIUS * CACHE_PICKUP_RADIUS;
     for (let i = this.caches.length - 1; i >= 0; i--) {
       const c = this.caches[i];
       if (c.collected) {
@@ -944,22 +990,53 @@ export class CacheVaultSystem {
         continue;
       }
 
-      for (let ui = 0; ui < units.length; ui++) {
-        const u = units[ui];
-        if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
-        if (Math.hypot(u.x - c.x, u.z - c.z) <= CACHE_PICKUP_RADIUS) {
-          if (c.kind === 'voltaic_decoy') {
-            c.armed = true;
-            c.fuseTimer = 1.5;
-            c.triggeredByTeam = u.team;
-            this._emitPopup('⚠ VOLTAIC DECOY!', c.x, c.z, u.team, '#ff4545');
-            this._emitAudio('crate_alarm', { x: c.x, z: c.z, team: u.team });
-          } else {
-            this._applyCacheReward(c, u);
-            c.collected = true;
-            this.caches.splice(i, 1);
+      let triggerUnit: UnitState | null = null;
+      if (useGrid && sim._unitGridCells) {
+        const minCx = clamp(Math.floor((c.x - CACHE_PICKUP_RADIUS) * invCell), 0, maxC);
+        const maxCx = clamp(Math.floor((c.x + CACHE_PICKUP_RADIUS) * invCell), 0, maxC);
+        const minCz = clamp(Math.floor((c.z - CACHE_PICKUP_RADIUS) * invCell), 0, maxC);
+        const maxCz = clamp(Math.floor((c.z + CACHE_PICKUP_RADIUS) * invCell), 0, maxC);
+        let bestIdx = Infinity;
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const rowOff = cz * dim;
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            const cell = sim._unitGridCells[rowOff + cx];
+            for (let ui = 0; ui < cell.length; ui++) {
+              const u = cell[ui];
+              if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
+              const dx = u.x - c.x;
+              const dz = u.z - c.z;
+              if (dx * dx + dz * dz <= pickupR2) {
+                const idx = u._simIdx ?? ui;
+                if (idx < bestIdx) {
+                  bestIdx = idx;
+                  triggerUnit = u;
+                }
+              }
+            }
           }
-          break;
+        }
+      } else {
+        for (let ui = 0; ui < units.length; ui++) {
+          const u = units[ui];
+          if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
+          if (Math.hypot(u.x - c.x, u.z - c.z) <= CACHE_PICKUP_RADIUS) {
+            triggerUnit = u;
+            break;
+          }
+        }
+      }
+      if (triggerUnit) {
+        if (c.kind === 'voltaic_decoy') {
+          c.armed = true;
+          c.fuseTimer = 1.5;
+          c.triggeredByTeam = triggerUnit.team;
+          this._emitPopup('⚠ VOLTAIC DECOY!', c.x, c.z, triggerUnit.team, '#ff4545');
+          this._emitAudio('crate_alarm', { x: c.x, z: c.z, team: triggerUnit.team });
+        } else {
+          this._applyCacheReward(c, triggerUnit);
+          c.collected = true;
+          this.caches.splice(i, 1);
         }
       }
     }
@@ -975,13 +1052,46 @@ export class CacheVaultSystem {
       }
       if (!v.unlocked) continue;
 
-      for (let ui = 0; ui < units.length; ui++) {
-        const u = units[ui];
-        if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
-        if (Math.hypot(u.x - v.x, u.z - v.z) <= Math.max(v.radius || 0, VAULT_CRACK_RADIUS)) {
-          this._crackVault(v, u);
-          break;
+      const vR = Math.max(v.radius || 0, VAULT_CRACK_RADIUS);
+      const vR2 = vR * vR;
+      let crackUnit: UnitState | null = null;
+      if (useGrid && sim._unitGridCells) {
+        const minCx = clamp(Math.floor((v.x - vR) * invCell), 0, maxC);
+        const maxCx = clamp(Math.floor((v.x + vR) * invCell), 0, maxC);
+        const minCz = clamp(Math.floor((v.z - vR) * invCell), 0, maxC);
+        const maxCz = clamp(Math.floor((v.z + vR) * invCell), 0, maxC);
+        let bestIdx = Infinity;
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const rowOff = cz * dim;
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            const cell = sim._unitGridCells[rowOff + cx];
+            for (let ui = 0; ui < cell.length; ui++) {
+              const u = cell[ui];
+              if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
+              const dx = u.x - v.x;
+              const dz = u.z - v.z;
+              if (dx * dx + dz * dz <= vR2) {
+                const idx = u._simIdx ?? ui;
+                if (idx < bestIdx) {
+                  bestIdx = idx;
+                  crackUnit = u;
+                }
+              }
+            }
+          }
         }
+      } else {
+        for (let ui = 0; ui < units.length; ui++) {
+          const u = units[ui];
+          if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
+          if (Math.hypot(u.x - v.x, u.z - v.z) <= vR) {
+            crackUnit = u;
+            break;
+          }
+        }
+      }
+      if (crackUnit) {
+        this._crackVault(v, crackUnit);
       }
     }
   }

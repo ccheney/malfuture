@@ -25,7 +25,7 @@ import {
   getDefDesc,
 } from '../game/config.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
-import { TILE_SIZE, clamp, projectToScreen } from '../engine/math.js';
+import { TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
 import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary } from '../game/entityStats.js';
@@ -470,6 +470,22 @@ export class HUDController {
   _expBadgesEl: HTMLElement | null = null;
   _expActionsEl: HTMLElement | null = null;
   _lastExpKey: string = '';
+  _lastHudSimTick: number = -1;
+  _lastHudUpdateMs: number = 0;
+  _lastHudSelKey: string = '';
+  _lastBuildInfoKey: string = '';
+  _lastMapObjKey: string = '';
+  _overlaySelectedSet: Set<number> = new Set();
+  _inspectorSelectedSet: Set<number> = new Set();
+  _cmdPackKeySpan: HTMLSpanElement | null = null;
+  _cmdPackTextNode: Text | null = null;
+  _cmdPowerLedSpan: HTMLSpanElement | null = null;
+  _cmdPowerTextSpan: HTMLSpanElement | null = null;
+  _lastPackYardState: boolean | null = null;
+  _lastPowerToggleOff: boolean | null = null;
+  _cachedDialogs: HTMLDialogElement[] | null = null;
+  _projScratch: ScreenProjection = { x: 0, y: 0, ndcZ: 0, visible: false };
+  _projScratch2: ScreenProjection = { x: 0, y: 0, ndcZ: 0, visible: false };
 
   expansionHud: ExpansionHud;
   hudV2: HudV2;
@@ -1710,6 +1726,39 @@ export class HUDController {
   ): void {
     if (!sim) return;
     this._lastSim = sim;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const selIds = uiState.selectedIds as number[] | undefined;
+    const selKey = `${selIds?.length || 0}:${selIds?.[0] ?? ''}:${uiState.selectedMapObject?.id ?? ''}:${uiState.mode || ''}:${uiState.placement?.active ? uiState.placement.type : ''}:${uiState.paused ? 1 : 0}:${uiState.simSpeed || 1}:${uiState.muted ? 1 : 0}:${uiState.musicMuted ? 1 : 0}`;
+    const tick = sim.tick;
+    const infoOpen = Boolean(this._activeInfoTrigger && this._activeInfoMeta && isPopoverOpen(this.buildInfoCard));
+    if (!infoOpen) this._lastBuildInfoKey = '';
+
+    const heavyDue =
+      tick === undefined ||
+      tick !== this._lastHudSimTick ||
+      selKey !== this._lastHudSelKey ||
+      nowMs - this._lastHudUpdateMs >= 80;
+
+    if (!heavyDue) {
+      this._updateCursorAndModeBanner(uiState, sim);
+      if (uiState.showDebug && this.debugPanel && !this.debugPanel.hidden) {
+        this._updateDebugPanel(sim, uiState, metrics);
+      }
+      if (infoOpen && this._activeInfoMeta) {
+        this._renderBuildInfoCard(
+          this._activeInfoMeta.kind,
+          this._activeInfoMeta.def,
+          sim,
+          this._activeInfoMeta.key || ''
+        );
+      }
+      return;
+    }
+
+    this._lastHudSimTick = tick ?? -1;
+    this._lastHudUpdateMs = nowMs;
+    this._lastHudSelKey = selKey;
+
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const team = sim.teams?.[playerTeam] || sim.players?.[playerTeam] || {};
 
@@ -1725,7 +1774,7 @@ export class HUDController {
     if (metrics && metrics.perfGovernor) {
       this.updatePerfGovernorPill(metrics.perfGovernor as PerfGovernorState);
     }
-    if (this._activeInfoTrigger && this._activeInfoMeta && isPopoverOpen(this.buildInfoCard)) {
+    if (infoOpen && this._activeInfoMeta) {
       this._renderBuildInfoCard(
         this._activeInfoMeta.kind,
         this._activeInfoMeta.def,
@@ -1744,6 +1793,9 @@ export class HUDController {
     const card = this.buildInfoCard;
     if (!card || !def) return;
     if (kind === 'dock') {
+      const dockKey = `dock:${def.id}:${def.name}:${def.tierText || hotkey || ''}`;
+      if (this._lastBuildInfoKey === dockKey) return;
+      this._lastBuildInfoKey = dockKey;
       card.innerHTML = `
         <div class="info-card-head">
           <h3 class="info-card-title">${def.name}</h3>
@@ -1769,6 +1821,10 @@ export class HUDController {
       const onlineMet = prereqs.every((p) => onlineTypes.has(p));
       const cd =
         typeof sim?.getPowerCooldown === 'function' ? Math.max(0, sim.getPowerCooldown(playerTeam, def.id)) : 0;
+      const cdBucket = cd > 0.05 ? Math.ceil(cd) : 0;
+      const pwrKey = `power:${def.id}:${hotkey}:${prereqsMet ? 1 : 0}:${onlineMet ? 1 : 0}:${team.lowPower ? 1 : 0}:${cdBucket}:${ownedTypes.size}`;
+      if (this._lastBuildInfoKey === pwrKey) return;
+      this._lastBuildInfoKey = pwrKey;
       const stats: Array<[string, string]> = [];
       stats.push(['COOLDOWN', `${def.cooldown}s`]);
       if (def.radiusTiles || def.radius) stats.push(['RADIUS', `${def.radiusTiles || def.radius} TILES`]);
@@ -1810,6 +1866,9 @@ export class HUDController {
     for (const b of sim?.buildings || []) {
       if (b && !b.dead && b.hp > 0 && b.team === playerTeam) ownedTypes.add(b.type);
     }
+    const cardKey = `${kind}:${def.id}:${hotkey}:${factionDef?.id || ''}:${Math.floor(credits)}:${Math.floor(alloy)}:${ownedTypes.size}:${team.research?.size || 0}:${(sim?.buildings || []).length}`;
+    if (this._lastBuildInfoKey === cardKey) return;
+    this._lastBuildInfoKey = cardKey;
 
     const stats: Array<[string, string]> = [];
     if (def.hp) stats.push(['HP', String(def.hp)]);
@@ -2131,7 +2190,18 @@ export class HUDController {
     }
     if (this.pauseBanner) {
       const paused = Boolean(uiState.paused || sim.paused);
-      const modalOpen = Boolean(document.querySelector('dialog[open]'));
+      let modalOpen = Boolean(uiState.modalOpen);
+      if (!modalOpen && typeof document !== 'undefined') {
+        if (!this._cachedDialogs || this._cachedDialogs.length === 0) {
+          this._cachedDialogs = Array.from(document.querySelectorAll('dialog'));
+        }
+        for (let i = 0; i < this._cachedDialogs.length; i++) {
+          if (this._cachedDialogs[i].open) {
+            modalOpen = true;
+            break;
+          }
+        }
+      }
       this._setHidden('pauseBanner', this.pauseBanner, !paused || modalOpen);
     }
     if (this.btnMute) {
@@ -2692,12 +2762,15 @@ export class HUDController {
       this._lastInspectorKey = '';
       this._lastSquadKey = '';
       this._lastStatsKey = '';
+      this._lastMapObjKey = '';
       return;
     }
 
     const selectedUnits: Array<Record<string, any>> = [];
     const selectedBuildings: Array<Record<string, any>> = [];
-    const idSet = new Set(ids);
+    const idSet = this._inspectorSelectedSet;
+    idSet.clear();
+    for (let i = 0; i < ids.length; i++) idSet.add(ids[i]);
 
     for (const u of sim.units || []) {
       if (u && !u.dead && u.hp > 0 && idSet.has(u.id)) selectedUnits.push(u);
@@ -2719,6 +2792,8 @@ export class HUDController {
       return;
     }
 
+    if (this.inspectorCard) this.inspectorCard.classList.remove('is-map-object');
+    this._lastMapObjKey = '';
     if (this.inspectorHpRow) this.inspectorHpRow.hidden = false;
     if (this.inspectorHpLabel) this.inspectorHpLabel.textContent = 'HP';
     if (this.inspectorEmblem) {
@@ -3059,9 +3134,22 @@ export class HUDController {
     if (this.cmdPackYard) {
       this.cmdPackYard.hidden = !selectedYard;
       if (selectedYard) {
-        this.cmdPackYard.innerHTML = selectedYard.packing
-          ? '<span class="cmd-key">U</span> CANCEL PACK'
-          : '<span class="cmd-key">U</span> PACK TO MCV';
+        const isPacking = Boolean(selectedYard.packing);
+        if (this._lastPackYardState !== isPacking || !this._cmdPackTextNode) {
+          this._lastPackYardState = isPacking;
+          if (!this._cmdPackKeySpan || !this._cmdPackTextNode) {
+            this.cmdPackYard.replaceChildren();
+            const k = document.createElement('span');
+            k.className = 'cmd-key';
+            k.textContent = 'U';
+            const t = document.createTextNode(isPacking ? ' CANCEL PACK' : ' PACK TO MCV');
+            this.cmdPackYard.append(k, t);
+            this._cmdPackKeySpan = k;
+            this._cmdPackTextNode = t;
+          } else {
+            this._cmdPackTextNode.textContent = isPacking ? ' CANCEL PACK' : ' PACK TO MCV';
+          }
+        }
       }
     }
     if (this.cmdDeployMcv) {
@@ -3082,9 +3170,24 @@ export class HUDController {
       this.cmdPowerToggle.hidden = !hasOwnBuilding;
       if (hasOwnBuilding) {
         const isOff = Boolean(primary.powerDisabled || primary.poweredOff);
-        this.cmdPowerToggle.innerHTML = `<span class="power-led" aria-hidden="true"></span><span>${isOff ? 'POWER: OFF' : 'POWER: ON'}</span>`;
-        this.cmdPowerToggle.classList.toggle('power-off', isOff);
-        this.cmdPowerToggle.setAttribute('aria-pressed', String(isOff));
+        if (this._lastPowerToggleOff !== isOff || !this._cmdPowerTextSpan) {
+          this._lastPowerToggleOff = isOff;
+          if (!this._cmdPowerLedSpan || !this._cmdPowerTextSpan) {
+            this.cmdPowerToggle.replaceChildren();
+            const led = document.createElement('span');
+            led.className = 'power-led';
+            led.setAttribute('aria-hidden', 'true');
+            const lbl = document.createElement('span');
+            lbl.textContent = isOff ? 'POWER: OFF' : 'POWER: ON';
+            this.cmdPowerToggle.append(led, lbl);
+            this._cmdPowerLedSpan = led;
+            this._cmdPowerTextSpan = lbl;
+          } else {
+            this._cmdPowerTextSpan.textContent = isOff ? 'POWER: OFF' : 'POWER: ON';
+          }
+          this.cmdPowerToggle.classList.toggle('power-off', isOff);
+          this.cmdPowerToggle.setAttribute('aria-pressed', String(isOff));
+        }
       }
     }
     if (this.cmdCancelConstruction) {
@@ -3445,6 +3548,13 @@ export class HUDController {
       return;
     }
 
+    const accent = info.accentColor || '#f5c438';
+    const emblemKey = `mapobj:${info.emblemKey || info.kind}`;
+    const pct = clamp(Number(info.barRatio ?? 1) * 100, 0, 100);
+    const mapObjKey = `${emblemKey}|${info.title || ''}|${info.subtitle || ''}|${accent}|${info.barLabel || ''}|${info.barText || ''}|${info.barClass || ''}|${pct.toFixed(1)}|${(info.badges || []).join(',')}|${info.ringBadge || ''}|${info.benefit || ''}|${info.howToUse || ''}`;
+    if (this._lastMapObjKey === mapObjKey) return;
+    this._lastMapObjKey = mapObjKey;
+
     if (this.inspectorCard) {
       this.inspectorCard.hidden = false;
       this.inspectorCard.classList.add('is-map-object');
@@ -3452,8 +3562,6 @@ export class HUDController {
     this._lastSquadKey = '';
     this._lastExpKey = '';
 
-    const accent = info.accentColor || '#f5c438';
-    const emblemKey = `mapobj:${info.emblemKey || info.kind}`;
     if (this._lastInspectorKey !== emblemKey && this.inspectorEmblem) {
       this._lastInspectorKey = emblemKey;
       this.inspectorEmblem.innerHTML =
@@ -3478,7 +3586,6 @@ export class HUDController {
       if (info.barText || info.barLabel) {
         this.inspectorHpRow.hidden = false;
         if (this.inspectorHpLabel) this.inspectorHpLabel.textContent = info.barLabel || 'INFO';
-        const pct = clamp(Number(info.barRatio ?? 1) * 100, 0, 100);
         if (this.inspectorHpFill) {
           this.inspectorHpFill.style.width = `${pct.toFixed(1)}%`;
           this.inspectorHpFill.className = `bar-fill ${info.barClass || 'hp-fill'}`;
@@ -3728,7 +3835,10 @@ export class HUDController {
     w: number,
     h: number
   ): void {
-    const selectedSet = new Set(uiState.selectedIds || []);
+    const selectedSet = this._overlaySelectedSet;
+    selectedSet.clear();
+    const selIds = uiState.selectedIds || [];
+    for (let i = 0; i < selIds.length; i++) selectedSet.add(selIds[i]);
     if (selectedSet.size === 0) return;
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
 
@@ -3829,7 +3939,10 @@ export class HUDController {
     w: number,
     h: number
   ): void {
-    const selectedSet = new Set(uiState.selectedIds || []);
+    const selectedSet = this._overlaySelectedSet;
+    selectedSet.clear();
+    const selIds = uiState.selectedIds || [];
+    for (let i = 0; i < selIds.length; i++) selectedSet.add(selIds[i]);
     const groupLookup = uiState.unitToGroup || new Map();
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const isVisibleWorld = (wx: number, wz: number): boolean =>
@@ -3862,7 +3975,7 @@ export class HUDController {
         continue;
 
       const wy = (u.wy ?? u.y ?? 0) + (UNITS[u.type]?.flying ? 3.2 : 1.8);
-      const scr = projectToScreen(wx, wy, wz, viewProj, w, h);
+      const scr = projectToScreen(wx, wy, wz, viewProj, w, h, this._projScratch);
       if (!scr || !scr.visible) continue;
 
       if (showAiLock) {
@@ -4024,7 +4137,7 @@ export class HUDController {
       const wx = b.wx ?? b.x ?? 0;
       const wy = (b.wy ?? b.y ?? 0) + 3.0;
       const wz = b.wz ?? b.z ?? 0;
-      const scr = projectToScreen(wx, wy, wz, viewProj, w, h);
+      const scr = projectToScreen(wx, wy, wz, viewProj, w, h, this._projScratch);
       if (scr && scr.visible) {
         const bw = isConstructing ? 56 : 42;
         const bx = Math.round(scr.x - bw / 2);
@@ -4094,8 +4207,16 @@ export class HUDController {
 
       const rally = b.rallyPoint || b.rally;
       if (isSelected && b.team === playerTeam && rally) {
-        const startScr = projectToScreen(wx, b.y ?? b.wy ?? 0.4, wz, viewProj, w, h);
-        const endScr = projectToScreen(rally.x ?? rally.wx, 0.3, rally.z ?? rally.wz, viewProj, w, h);
+        const startScr = projectToScreen(wx, b.y ?? b.wy ?? 0.4, wz, viewProj, w, h, this._projScratch);
+        const endScr = projectToScreen(
+          rally.x ?? rally.wx,
+          0.3,
+          rally.z ?? rally.wz,
+          viewProj,
+          w,
+          h,
+          this._projScratch2
+        );
         if (startScr && endScr) {
           ctx.save();
           ctx.setLineDash([6, 4]);
@@ -4129,7 +4250,7 @@ export class HUDController {
       const dr = repDrones[i];
       if (!dr || dr.hp <= 0 || dr.hp >= (dr.maxHp || 65)) continue;
       if (dr.team !== playerTeam && !isVisibleWorld(dr.x, dr.z)) continue;
-      const scr = projectToScreen(dr.x, (dr.y || 2.4) + 0.55, dr.z, viewProj, w, h);
+      const scr = projectToScreen(dr.x, (dr.y || 2.4) + 0.55, dr.z, viewProj, w, h, this._projScratch);
       if (!scr || !scr.visible) continue;
       const bw = 18;
       const bx = Math.round(scr.x - bw / 2);
@@ -4159,7 +4280,7 @@ export class HUDController {
         continue;
       }
       const t = clamp(age / 0.85, 0, 1);
-      const scr = projectToScreen(m.wx, m.wy ?? 0.2, m.wz, viewProj, w, h);
+      const scr = projectToScreen(m.wx, m.wy ?? 0.2, m.wz, viewProj, w, h, this._projScratch);
       if (!scr || !scr.visible) continue;
 
       const color =
@@ -4229,7 +4350,7 @@ export class HUDController {
       const age = p.age ?? (p.maxLife ? p.maxLife - life : 0);
       const frac = p.maxLife ? clamp(age / p.maxLife, 0, 1) : clamp(1 - life / 1.4, 0, 1);
       const wy = (p.wy ?? p.y ?? 1.5) + frac * 2.2;
-      const scr = projectToScreen(wx, wy, wz, viewProj, w, h);
+      const scr = projectToScreen(wx, wy, wz, viewProj, w, h, this._projScratch);
       if (!scr || !scr.visible) continue;
 
       ctx.globalAlpha = clamp(1 - Math.pow(frac, 2), 0, 1);
@@ -4259,7 +4380,7 @@ export class HUDController {
     if (sel) {
       const info = describeMapObject(sim as unknown as SimulationLike, sel, playerTeam);
       if (info) {
-        const scr = projectToScreen(info.x, info.y + 0.6, info.z, viewProj, w, h);
+        const scr = projectToScreen(info.x, info.y + 0.6, info.z, viewProj, w, h, this._projScratch);
         if (scr && scr.visible) {
           const r = 24 + Math.sin(timeSec * 5) * 2.5;
           const b = 8;
@@ -4287,7 +4408,7 @@ export class HUDController {
     if (hov && (!sel || hov.kind !== sel.kind || hov.id !== sel.id)) {
       const info = describeMapObject(sim as unknown as SimulationLike, hov, playerTeam);
       if (info) {
-        const scr = projectToScreen(info.x, info.y + 1.8, info.z, viewProj, w, h);
+        const scr = projectToScreen(info.x, info.y + 1.8, info.z, viewProj, w, h, this._projScratch);
         if (scr && scr.visible) {
           const label = info.title;
           ctx.save();

@@ -270,8 +270,7 @@ export const environmentAndFogMethods = {
 
   _updateFog(this: Simulation): void {
     const lt = this.localTeam ?? 0;
-    this.fog.update(this, lt);
-    let extraReveal = false;
+    this.fog.update(this, lt, 0, true);
 
     // Shared allied Fog of War vision for localTeam's alliance partners
     for (let i = 0; i < this.buildings.length; i++) {
@@ -279,14 +278,12 @@ export const environmentAndFogMethods = {
       if (!b || b.hp <= 0 || b.team === lt || !this.isAllyTeam(lt, b.team)) continue;
       const sight = b.sight || BUILDINGS[b.type]?.sight || 8;
       this.fog.revealCircle(b.tx + b.w * 0.5, b.tz + b.h * 0.5, sight);
-      extraReveal = true;
     }
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u || u.hp <= 0 || u.team === lt || !this.isAllyTeam(lt, u.team)) continue;
       const sight = u.sight || UNITS[u.type]?.sight || 8;
       this.fog.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
-      extraReveal = true;
     }
 
     if (this.orbitalSats && this.orbitalSats.length > 0) {
@@ -298,7 +295,6 @@ export const environmentAndFogMethods = {
         for (let k = 0; k < nodes.length; k++) {
           this.fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
         }
-        extraReveal = true;
       }
     } else if (this.orbitalSat?.active) {
       const satR = this.teams[lt]?.research?.has('upg_sat_optics')
@@ -308,7 +304,6 @@ export const environmentAndFogMethods = {
       for (let k = 0; k < nodes.length; k++) {
         this.fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
       }
-      extraReveal = true;
     }
 
     if (this.reconZones.length > 0) {
@@ -316,7 +311,6 @@ export const environmentAndFogMethods = {
         const rz = this.reconZones[i];
         if (rz.life <= 0 || !this.isAllyTeam(lt, rz.team)) continue;
         this.fog.revealCircle(rz.tx + 0.5, rz.tz + 0.5, rz.radiusTiles);
-        extraReveal = true;
       }
     }
     const stormActive = this.disasters?.activeDisaster?.type === 'ion_storm';
@@ -325,7 +319,6 @@ export const environmentAndFogMethods = {
         const lm = this.worldMechanics.techLandmarks[i];
         if (lm && lm.type === 'overwatch_spire' && lm.owner >= 0 && this.isAllyTeam(lt, lm.owner)) {
           this.fog.revealCircle(lm.x / TILE_SIZE, lm.z / TILE_SIZE, stormActive ? 12 : lm.visionRadius || 24);
-          extraReveal = true;
         }
       }
     }
@@ -334,7 +327,6 @@ export const environmentAndFogMethods = {
         const g = this.worldMechanics.garrisons[i];
         if (g && !g.destroyed && g.owner >= 0 && this.isAllyTeam(lt, g.owner)) {
           this.fog.revealCircle(g.x / TILE_SIZE, g.z / TILE_SIZE, 7);
-          extraReveal = true;
         }
       }
     }
@@ -343,7 +335,6 @@ export const environmentAndFogMethods = {
         const r = this.relics.relics[i];
         if (r && (r.exposed || r.carrierId != null)) {
           this.fog.revealCircle(r.x / TILE_SIZE, r.z / TILE_SIZE, 3);
-          extraReveal = true;
         }
       }
     }
@@ -351,13 +342,10 @@ export const environmentAndFogMethods = {
     const cin = this.disasters?.cinematic;
     if (cin && cin.active && cin.timeLeft > 0) {
       this.fog.revealCircle(cin.focusX / TILE_SIZE, cin.focusZ / TILE_SIZE, cin.revealRadius || 18);
-      extraReveal = true;
     }
 
-    if (extraReveal) {
-      this.fog.syncTexData();
-      this.fog.version++;
-    }
+    this.fog.syncTexData();
+    this.fog.version++;
 
     // Enemy Detected radar ping: trigger when hostile units/buildings first enter live local vision
     if (this._simInitialized) {

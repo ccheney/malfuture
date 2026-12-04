@@ -278,6 +278,7 @@ export interface StrategySimLike extends Omit<SimulationLike, 'teams' | 'buildin
   winner?: number;
   isEnemyTeam?: (a: number, b: number) => boolean;
   isAllyTeam?: (a: number, b: number) => boolean;
+  _rebuildDiplomacyMatrices?: () => void;
   _getAlliance?: (team: number) => number;
   pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
   _emitAudioEvent?: (ev: Record<string, unknown>) => void;
@@ -663,6 +664,16 @@ export class StrategySystem {
   marketTime: number;
   diplomacy: Record<string, DiplomacyEntry>;
   bounties: Record<string, BountyPool>;
+  _adjCache: Map<number, StrategyAdjacencyResult>;
+  _adjCacheInfVer: number;
+  _doctrineCache: Map<number, StrategyDoctrineResult>;
+  _directiveCache: Map<number, StrategyDirectiveResult>;
+  _blueprintCache: Map<number, BlueprintBuff>;
+  _activeLeviathans: StrategyUnitLike[];
+  _levSyncTick: number;
+  _levSyncLen: number;
+  _domeSyncTick: number;
+  _domeSyncLen: number;
 
   constructor(sim: StrategySimLike) {
     this.sim = sim;
@@ -693,6 +704,17 @@ export class StrategySystem {
 
     this.diplomacy = {}; // "a:b" -> { stance: 'war'|'ceasefire'|'ally', cooldown: 0 }
     this.bounties = {}; // targetTeam -> { total: number, contributors: { [team]: amount } }
+
+    this._adjCache = new Map();
+    this._adjCacheInfVer = -1;
+    this._doctrineCache = new Map();
+    this._directiveCache = new Map();
+    this._blueprintCache = new Map();
+    this._activeLeviathans = [];
+    this._levSyncTick = -999;
+    this._levSyncLen = -1;
+    this._domeSyncTick = -999;
+    this._domeSyncLen = -1;
 
     this._initDiplomacy();
   }
@@ -778,17 +800,28 @@ export class StrategySystem {
   // 1. Adjacency District Bonuses
   // -------------------------------------------------------------------------
   getAdjacencyBonus(building: StrategyBuildingLike | null | undefined): StrategyAdjacencyResult {
-    const empty: StrategyAdjacencyResult = {
-      powerBonus: 0,
-      prodSpeedMult: 1.0,
-      bastionFireRateMult: 1.0,
-      bastionArmorMult: 1.0,
-      wallBastionBonus: false,
-      neighborCount: 0,
-      tags: [],
-    };
     if (!building || building.hp <= 0 || (building.buildProgress ?? 1.0) < 1.0) {
-      return empty;
+      return {
+        powerBonus: 0,
+        prodSpeedMult: 1.0,
+        bastionFireRateMult: 1.0,
+        bastionArmorMult: 1.0,
+        wallBastionBonus: false,
+        neighborCount: 0,
+        tags: [],
+      };
+    }
+
+    const infVer = this.sim?._influenceVersion as number | undefined;
+    const canCache = typeof infVer === 'number';
+    if (canCache) {
+      if (this._adjCacheInfVer !== infVer) {
+        this._adjCache.clear();
+        this._adjCacheInfVer = infVer;
+      } else {
+        const cached = this._adjCache.get(building.id);
+        if (cached) return cached;
+      }
     }
 
     const buildings = this.sim?.buildings || [];
@@ -839,7 +872,7 @@ export class StrategySystem {
       tags.push('wall_bastion');
     }
 
-    return {
+    const result: StrategyAdjacencyResult = {
       powerBonus,
       prodSpeedMult,
       bastionFireRateMult,
@@ -848,6 +881,10 @@ export class StrategySystem {
       neighborCount: hubNeighbors + powerNeighbors + wallNeighbors,
       tags,
     };
+    if (canCache) {
+      this._adjCache.set(building.id, result);
+    }
+    return result;
   }
 
   getTeamPowerBonus(team: number): number {
@@ -992,6 +1029,8 @@ export class StrategySystem {
 
   _syncShieldDomes(dt: number): void {
     const buildings = this.sim?.buildings || [];
+    this._domeSyncTick = (this.sim?.tick as number | undefined) ?? -1;
+    this._domeSyncLen = buildings.length;
     const aliveDomeIds = new Set<number>();
 
     for (let i = 0; i < buildings.length; i++) {
@@ -1046,43 +1085,50 @@ export class StrategySystem {
     if (!buildingOrUnit || !Number.isFinite(dmg) || dmg <= 0) {
       return { absorbed: 0, remainingDmg: Math.max(0, dmg || 0), domeId: null, shieldHp: 0 };
     }
-    this._syncShieldDomes(0);
-
     const buildings = this.sim?.buildings || [];
-    let bestDome: { dome: ShieldDomeState; building: StrategyBuildingLike } | null = null;
-    let bestPool = 0;
-
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.type !== 'aegis_dome' || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
-      if (b.poweredOff || (b.empTimer || 0) > 1.5) continue;
-      if (!this._isAlly(b.team, buildingOrUnit.team)) continue;
-
-      const dome = this.shieldDomes.get(b.id);
-      if (!dome || dome.shieldHp <= 0) continue;
-
-      const isSelf = buildingOrUnit === b || buildingOrUnit.id === b.id;
-      const dist = isSelf ? 0 : Math.hypot((buildingOrUnit.x ?? 0) - b.x, (buildingOrUnit.z ?? 0) - b.z);
-      if (dist <= AEGIS_SHIELD_RADIUS && dome.shieldHp > bestPool) {
-        bestPool = dome.shieldHp;
-        bestDome = { dome, building: b };
-      }
+    const tick = (this.sim?.tick as number | undefined) ?? -1;
+    if (this._domeSyncTick !== tick || this._domeSyncLen !== buildings.length) {
+      this._syncShieldDomes(0);
     }
-
-    if (!bestDome) {
+    if (this.shieldDomes.size === 0) {
       return { absorbed: 0, remainingDmg: dmg, domeId: null, shieldHp: 0 };
     }
 
-    const absorbed = Math.min(bestDome.dome.shieldHp, dmg);
-    bestDome.dome.shieldHp -= absorbed;
-    bestDome.dome.rechargeDelay = AEGIS_RECHARGE_DELAY;
-    bestDome.building.shieldHp = bestDome.dome.shieldHp;
+    const bMap = this.sim?.buildingById as Map<number, StrategyBuildingLike> | undefined;
+    let bestDome: ShieldDomeState | null = null;
+    let bestBuilding: StrategyBuildingLike | null = null;
+    let bestPool = 0;
+
+    for (const dome of this.shieldDomes.values()) {
+      if (dome.shieldHp <= 0) continue;
+      if (!this._isAlly(dome.team, buildingOrUnit.team)) continue;
+      const b = bMap ? bMap.get(dome.buildingId) : buildings.find((item) => item && item.id === dome.buildingId);
+      if (!b || b.type !== 'aegis_dome' || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+      if (b.poweredOff || (b.empTimer || 0) > 1.5) continue;
+
+      const isSelf = buildingOrUnit === b || buildingOrUnit.id === b.id;
+      const distSq = isSelf ? 0 : ((buildingOrUnit.x ?? 0) - b.x) ** 2 + ((buildingOrUnit.z ?? 0) - b.z) ** 2;
+      if (distSq <= AEGIS_SHIELD_RADIUS * AEGIS_SHIELD_RADIUS && dome.shieldHp > bestPool) {
+        bestPool = dome.shieldHp;
+        bestDome = dome;
+        bestBuilding = b;
+      }
+    }
+
+    if (!bestDome || !bestBuilding) {
+      return { absorbed: 0, remainingDmg: dmg, domeId: null, shieldHp: 0 };
+    }
+
+    const absorbed = Math.min(bestDome.shieldHp, dmg);
+    bestDome.shieldHp -= absorbed;
+    bestDome.rechargeDelay = AEGIS_RECHARGE_DELAY;
+    bestBuilding.shieldHp = bestDome.shieldHp;
 
     return {
       absorbed,
       remainingDmg: dmg - absorbed,
-      domeId: bestDome.building.id,
-      shieldHp: bestDome.dome.shieldHp,
+      domeId: bestBuilding.id,
+      shieldHp: bestDome.shieldHp,
     };
   }
 
@@ -1129,6 +1175,7 @@ export class StrategySystem {
     state.activeTimer = def.duration;
     state.cooldownTimer = def.cooldown;
     this.directives[team] = state;
+    this._directiveCache.delete(team);
 
     this.sim?.recalculateEconomy?.();
     this._emitAudio('directive_activated', { team, edictId: def.id });
@@ -1144,11 +1191,22 @@ export class StrategySystem {
 
   getDirectiveBonuses(team: number): StrategyDirectiveResult {
     const state = this.directives[team];
-    if (!state || !state.activeId || state.activeTimer <= 0) {
-      return {
+    const activeId = state && state.activeId && state.activeTimer > 0 ? state.activeId : null;
+    const activeTimer = activeId ? state!.activeTimer : 0;
+    const cooldownTimer = state?.cooldownTimer || 0;
+
+    let cached = this._directiveCache.get(team);
+    if (cached && cached.activeId === activeId) {
+      cached.activeTimer = activeTimer;
+      cached.cooldownTimer = cooldownTimer;
+      return cached;
+    }
+
+    if (!activeId) {
+      cached = {
         activeId: null,
         activeTimer: 0,
-        cooldownTimer: state?.cooldownTimer || 0,
+        cooldownTimer,
         speedMult: 1.0,
         rofMult: 1.0,
         prodSpeedMult: 1.0,
@@ -1158,21 +1216,24 @@ export class StrategySystem {
         siegeDmgMult: 1.0,
         volatileWrecks: false,
       };
+    } else {
+      const def = (DIRECTIVES as Record<string, DirectiveDef>)[activeId];
+      cached = {
+        activeId: def.id,
+        activeTimer,
+        cooldownTimer,
+        speedMult: def.speedMult,
+        rofMult: def.rofMult,
+        prodSpeedMult: def.prodSpeedMult,
+        powerEffMult: def.powerEffMult,
+        detectRadiusMult: def.detectRadiusMult,
+        researchCostMult: def.researchCostMult,
+        siegeDmgMult: def.siegeDmgMult,
+        volatileWrecks: def.volatileWrecks,
+      };
     }
-    const def = (DIRECTIVES as Record<string, DirectiveDef>)[state.activeId];
-    return {
-      activeId: def.id,
-      activeTimer: state.activeTimer,
-      cooldownTimer: state.cooldownTimer,
-      speedMult: def.speedMult,
-      rofMult: def.rofMult,
-      prodSpeedMult: def.prodSpeedMult,
-      powerEffMult: def.powerEffMult,
-      detectRadiusMult: def.detectRadiusMult,
-      researchCostMult: def.researchCostMult,
-      siegeDmgMult: def.siegeDmgMult,
-      volatileWrecks: def.volatileWrecks,
-    };
+    this._directiveCache.set(team, cached);
+    return cached;
   }
 
   // -------------------------------------------------------------------------
@@ -1283,6 +1344,7 @@ export class StrategySystem {
     if (!hasTechLab) return false;
 
     this.doctrines[team] = doc.id;
+    this._doctrineCache.delete(team);
     this.sim?.recalculateEconomy?.();
     this._emitAudio('doctrine_chosen', { team, doctrineId: doc.id });
     this.sim?.pushAlert?.('doctrine', `DOCTRINE: ${doc.name.toUpperCase()}`, WORLD_SIZE * 0.5, WORLD_SIZE * 0.5, team);
@@ -1291,41 +1353,46 @@ export class StrategySystem {
 
   getDoctrineBonuses(team: number): StrategyDoctrineResult {
     const id = this.doctrines[team];
-    const doc = id ? (DOCTRINES as Record<string, DoctrineDef>)[id] : null;
-    if (!doc) {
-      return {
-        doctrineId: null,
-        branch: null,
-        name: null,
-        damageMult: 1.0,
-        armorMult: 1.0,
-        speedMult: 1.0,
-        hpMult: 1.0,
-        buildSpeedMult: 1.0,
-        powerMult: 1.0,
-        salvageMult: 1.0,
-        shieldMult: 1.0,
-        rangeMult: 1.0,
-        regenMult: 1.0,
-        costMult: 1.0,
-      };
+    const cached = this._doctrineCache.get(team);
+    if (cached && cached.doctrineId === (id || null)) {
+      return cached;
     }
-    return {
-      doctrineId: doc.id,
-      branch: doc.branch,
-      name: doc.name,
-      damageMult: doc.damageMult,
-      armorMult: doc.armorMult,
-      speedMult: doc.speedMult,
-      hpMult: doc.hpMult,
-      buildSpeedMult: doc.buildSpeedMult,
-      powerMult: doc.powerMult,
-      salvageMult: doc.salvageMult,
-      shieldMult: doc.shieldMult,
-      rangeMult: doc.rangeMult,
-      regenMult: doc.regenMult,
-      costMult: doc.costMult,
-    };
+    const doc = id ? (DOCTRINES as Record<string, DoctrineDef>)[id] : null;
+    const res: StrategyDoctrineResult = !doc
+      ? {
+          doctrineId: null,
+          branch: null,
+          name: null,
+          damageMult: 1.0,
+          armorMult: 1.0,
+          speedMult: 1.0,
+          hpMult: 1.0,
+          buildSpeedMult: 1.0,
+          powerMult: 1.0,
+          salvageMult: 1.0,
+          shieldMult: 1.0,
+          rangeMult: 1.0,
+          regenMult: 1.0,
+          costMult: 1.0,
+        }
+      : {
+          doctrineId: doc.id,
+          branch: doc.branch,
+          name: doc.name,
+          damageMult: doc.damageMult,
+          armorMult: doc.armorMult,
+          speedMult: doc.speedMult,
+          hpMult: doc.hpMult,
+          buildSpeedMult: doc.buildSpeedMult,
+          powerMult: doc.powerMult,
+          salvageMult: doc.salvageMult,
+          shieldMult: doc.shieldMult,
+          rangeMult: doc.rangeMult,
+          regenMult: doc.regenMult,
+          costMult: doc.costMult,
+        };
+    this._doctrineCache.set(team, res);
+    return res;
   }
 
   // -------------------------------------------------------------------------
@@ -1499,7 +1566,7 @@ export class StrategySystem {
     }
 
     // Decay blueprint buffs
-    for (const teamKey of Object.keys(this.blueprintBuffs)) {
+    for (const teamKey in this.blueprintBuffs) {
       const buff = this.blueprintBuffs[teamKey];
       if (!buff) continue;
       buff.timer = Math.max(0, buff.timer - dt);
@@ -1511,8 +1578,34 @@ export class StrategySystem {
 
   getBlueprintBuff(team: number): BlueprintBuff {
     const b = this.blueprintBuffs[team];
-    if (!b || b.timer <= 0) return { active: false, timer: 0, damageMult: 1.0 };
-    return { active: true, timer: b.timer, damageMult: b.damageMult || BLUEPRINT_DAMAGE_MULT };
+    const active = Boolean(b && b.timer > 0);
+    let slot = this._blueprintCache.get(team);
+    if (!slot) {
+      slot = { active: false, timer: 0, damageMult: 1.0 };
+      this._blueprintCache.set(team, slot);
+    }
+    if (!active) {
+      slot.active = false;
+      slot.timer = 0;
+      slot.damageMult = 1.0;
+    } else {
+      slot.active = true;
+      slot.timer = b!.timer;
+      slot.damageMult = b!.damageMult || BLUEPRINT_DAMAGE_MULT;
+    }
+    return slot;
+  }
+
+  _syncActiveLeviathans(units: StrategyUnitLike[], tick: number, len: number): void {
+    this._levSyncTick = tick;
+    this._levSyncLen = len;
+    this._activeLeviathans.length = 0;
+    for (let i = 0; i < len; i++) {
+      const u = units[i];
+      if (u && (u.type === 'leviathan' || u.isLeviathan)) {
+        this._activeLeviathans.push(u);
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1523,12 +1616,22 @@ export class StrategySystem {
       return { active: false, damageMult: 1.0, armorMult: 1.0, sourceId: null };
     }
     const units = this.sim?.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const cand = units[i];
+    const tick = (this.sim?.tick as number | undefined) ?? -1;
+    if (this._levSyncTick !== tick || this._levSyncLen !== units.length) {
+      this._syncActiveLeviathans(units, tick, units.length);
+    }
+    const levs = this._activeLeviathans;
+    if (levs.length === 0) {
+      return { active: false, damageMult: 1.0, armorMult: 1.0, sourceId: null };
+    }
+    const rSq = LEVIATHAN_AURA_RADIUS * LEVIATHAN_AURA_RADIUS;
+    for (let i = 0; i < levs.length; i++) {
+      const cand = levs[i];
       if (!cand || cand.hp <= 0 || (cand.empTimer || 0) > 1.5) continue;
-      if (cand.type !== 'leviathan' && !cand.isLeviathan) continue;
       if (!this._isAlly(cand.team, unit.team)) continue;
-      if (Math.hypot(cand.x - unit.x, cand.z - unit.z) <= LEVIATHAN_AURA_RADIUS) {
+      const dx = cand.x - unit.x;
+      const dz = cand.z - unit.z;
+      if (dx * dx + dz * dz <= rSq) {
         return {
           active: true,
           damageMult: LEVIATHAN_AURA_MULT,
@@ -1781,6 +1884,8 @@ export class StrategySystem {
       }
     }
 
+    this.sim?._rebuildDiplomacyMatrices?.();
+
     const faction = this.sim?.teams?.[team]?.faction;
     const targetFaction = this.sim?.teams?.[targetTeam]?.faction;
     this._emitAudio('diplomacy_changed', {
@@ -1857,7 +1962,7 @@ export class StrategySystem {
     const units = sim.units || [];
     const buildings = sim.buildings || [];
 
-    for (const targetKey of Object.keys(this.bounties)) {
+    for (const targetKey in this.bounties) {
       const targetTeam = Number(targetKey);
       const pool = this.bounties[targetTeam];
       if (!pool || pool.total <= 0) continue;
@@ -1904,7 +2009,7 @@ export class StrategySystem {
     this._recomputeMarketPrice();
 
     // Update Directives
-    for (const teamKey of Object.keys(this.directives)) {
+    for (const teamKey in this.directives) {
       const d = this.directives[teamKey];
       if (!d) continue;
       if (d.activeTimer > 0) {
@@ -1919,15 +2024,23 @@ export class StrategySystem {
       }
     }
 
-    // Update Lockdowns
-    const buildings = this.sim?.buildings || [];
-    const bldById = new Map(buildings.map((b) => [b.id, b]));
-    for (const bIdKey of Object.keys(this.lockdowns)) {
+    // Update Lockdowns & Sabotages without allocating per-tick Map when empty
+    const bMap = this.sim?.buildingById as Map<number, StrategyBuildingLike> | undefined;
+    const getBld = (id: number): StrategyBuildingLike | undefined => {
+      if (bMap) return bMap.get(id);
+      const buildings = this.sim?.buildings || [];
+      for (let i = 0; i < buildings.length; i++) {
+        if (buildings[i]?.id === id) return buildings[i];
+      }
+      return undefined;
+    };
+
+    for (const bIdKey in this.lockdowns) {
       const ld = this.lockdowns[bIdKey];
       if (!ld) continue;
       ld.timer = Math.max(0, ld.timer - dt);
       ld.cooldown = Math.max(0, ld.cooldown - dt);
-      const b = bldById.get(Number(bIdKey));
+      const b = getBld(Number(bIdKey));
       if (b) {
         b.lockedDown = ld.timer > 0;
         b.lockdownTimer = ld.timer;
@@ -1939,11 +2052,11 @@ export class StrategySystem {
     }
 
     // Update Sabotages & Sapper Cooldowns
-    for (const bIdKey of Object.keys(this.sabotages)) {
+    for (const bIdKey in this.sabotages) {
       const sab = this.sabotages[bIdKey];
       if (!sab) continue;
       sab.timer = Math.max(0, sab.timer - dt);
-      const b = bldById.get(Number(bIdKey));
+      const b = getBld(Number(bIdKey));
       if (b) {
         b.sabotaged = sab.timer > 0;
         b.sabotageTimer = sab.timer;
@@ -1952,13 +2065,13 @@ export class StrategySystem {
         delete this.sabotages[bIdKey];
       }
     }
-    for (const uIdKey of Object.keys(this.sapperCooldowns)) {
+    for (const uIdKey in this.sapperCooldowns) {
       this.sapperCooldowns[uIdKey] = Math.max(0, this.sapperCooldowns[uIdKey] - dt);
       if (this.sapperCooldowns[uIdKey] <= 0) delete this.sapperCooldowns[uIdKey];
     }
 
     // Update Diplomacy Cooldowns
-    for (const k of Object.keys(this.diplomacy)) {
+    for (const k in this.diplomacy) {
       const entry = this.diplomacy[k];
       if (entry && entry.cooldown > 0) {
         entry.cooldown = Math.max(0, entry.cooldown - dt);
@@ -2066,6 +2179,13 @@ export class StrategySystem {
     this.marketTime = s.marketTime !== undefined && Number.isFinite(s.marketTime) ? s.marketTime : 0;
     this.diplomacy = s.diplomacy ? (JSON.parse(JSON.stringify(s.diplomacy)) as Record<string, DiplomacyEntry>) : {};
     this.bounties = s.bounties ? (JSON.parse(JSON.stringify(s.bounties)) as Record<string, BountyPool>) : {};
+    this._doctrineCache.clear();
+    this._directiveCache.clear();
+    this._blueprintCache.clear();
+    this._adjCache.clear();
+    this._levSyncTick = -999;
+    this._domeSyncTick = -999;
+    this.sim?._rebuildDiplomacyMatrices?.();
     return true;
   }
 
@@ -2154,7 +2274,12 @@ export class StrategySystem {
         };
       }
     }
-    if (d.doctrines) this.doctrines = { ...d.doctrines };
+    if (d.doctrines) {
+      this.doctrines = { ...d.doctrines };
+      this._doctrineCache.clear();
+    }
+    this._directiveCache.clear();
+    this._blueprintCache.clear();
     if (d.wonderStages) this.wonderStages = { ...d.wonderStages };
     if (Array.isArray(d.wonderVictory)) {
       if (d.wonderVictory[0]) {
@@ -2181,6 +2306,7 @@ export class StrategySystem {
         const row = d.diplomacy[i];
         this.diplomacy[row[0]] = { stance: row[1], cooldown: row[2] || 0 };
       }
+      this.sim?._rebuildDiplomacyMatrices?.();
     }
     return true;
   }

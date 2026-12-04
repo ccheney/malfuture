@@ -45,6 +45,13 @@ export const CAMERA_DEFAULTS = {
   damping: 14.0,
 };
 
+const FRUSTUM_NDC_CORNERS: readonly [number, number][] = [
+  [-1, 1],
+  [1, 1],
+  [1, -1],
+  [-1, -1],
+];
+
 const DEG2RAD = Math.PI / 180;
 
 export class RTSCamera {
@@ -281,26 +288,54 @@ export class RTSCamera {
     return projectToScreen(wx, wy, wz, this.viewProj, width, height);
   }
 
+  private _frustumQuad: Array<[number, number]> = [
+    [0, 0],
+    [0, 0],
+    [0, 0],
+    [0, 0],
+  ];
+
   /**
    * Return 4 [wx, wz] points representing the viewport frustum projected onto y=planeY
    * in corner order [topLeft, topRight, bottomRight, bottomLeft] for minimap rendering.
    */
   getFrustumGroundQuad(planeY = 0): Array<[number, number]> {
-    const corners: ReadonlyArray<[number, number]> = [
-      [-1, 1],
-      [1, 1],
-      [1, -1],
-      [-1, -1],
-    ];
-    return corners.map(([ndcX, ndcY]) => {
-      const ray = unprojectRay(ndcX, ndcY, this.invViewProj);
-      const hit = rayIntersectsPlane(ray, planeY);
-      if (hit) {
-        return [hit[0], hit[2]];
+    const m = this.invViewProj;
+    const ndcCoords: readonly [number, number][] = FRUSTUM_NDC_CORNERS;
+    for (let i = 0; i < 4; i++) {
+      const ndcX = ndcCoords[i][0];
+      const ndcY = ndcCoords[i][1];
+      const nw = m[3] * ndcX + m[7] * ndcY - m[11] + m[15] || 1;
+      const ox = (m[0] * ndcX + m[4] * ndcY - m[8] + m[12]) / nw;
+      const oy = (m[1] * ndcX + m[5] * ndcY - m[9] + m[13]) / nw;
+      const oz = (m[2] * ndcX + m[6] * ndcY - m[10] + m[14]) / nw;
+
+      const fw = m[3] * ndcX + m[7] * ndcY + m[11] + m[15] || 1;
+      const fx = (m[0] * ndcX + m[4] * ndcY + m[8] + m[12]) / fw;
+      const fy = (m[1] * ndcX + m[5] * ndcY + m[9] + m[13]) / fw;
+      const fz = (m[2] * ndcX + m[6] * ndcY + m[10] + m[14]) / fw;
+
+      const rx = fx - ox;
+      const ry = fy - oy;
+      const rz = fz - oz;
+      const len = Math.hypot(rx, ry, rz) || 1;
+      const dx = rx / len;
+      const dy = ry / len;
+      const dz = rz / len;
+
+      const out = this._frustumQuad[i];
+      if (Math.abs(dy) >= 1e-5) {
+        const t = (planeY - oy) / dy;
+        if (t >= 0) {
+          out[0] = ox + dx * t;
+          out[1] = oz + dz * t;
+          continue;
+        }
       }
-      // Safe fallback if ray is nearly parallel to horizon
-      return [this.targetX + ray.dx * 80, this.targetZ + ray.dz * 80];
-    });
+      out[0] = this.targetX + dx * 80;
+      out[1] = this.targetZ + dz * 80;
+    }
+    return this._frustumQuad;
   }
 }
 

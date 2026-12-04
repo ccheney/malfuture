@@ -99,6 +99,19 @@ interface CrystalLightCandidate {
   score: number;
 }
 
+interface PointLightPools {
+  bldgPool: PointLightCandidate[];
+  bldgList: PointLightCandidate[];
+  objPool: PointLightCandidate[];
+  objList: PointLightCandidate[];
+  cityPool: CityLightCandidate[];
+  cityList: CityLightCandidate[];
+  envPool: Array<{ x: number; z: number }>;
+  envCount: number;
+  crystalPool: CrystalLightCandidate[];
+  crystalList: CrystalLightCandidate[];
+}
+
 export const lightingMethods = {
   _isWorldVisible(
     this: RendererContext,
@@ -137,21 +150,45 @@ export const lightingMethods = {
     const faction =
       rawFaction || (typeof teamObj?.faction === 'string' ? teamObj.faction : undefined) || defaultFaction;
 
+    const holder = this as {
+      _teamColorSim?: unknown;
+      _teamColorTeamsLen?: number;
+      _teamColorByTeam?: Array<FactionColorSet | undefined>;
+      _teamColorByKey?: Map<string, FactionColorSet>;
+    };
+    if (holder._teamColorSim !== sim || holder._teamColorTeamsLen !== teams.length) {
+      holder._teamColorSim = sim;
+      holder._teamColorTeamsLen = teams.length;
+      holder._teamColorByTeam = [];
+      holder._teamColorByKey = new Map();
+    }
+
+    if (!rawFaction && teamId >= 0) {
+      const cached = holder._teamColorByTeam![teamId];
+      if (cached) return cached;
+    }
+
     const isTwoPlayerDistinct =
       teams.length <= 2 &&
       (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
 
+    let result: FactionColorSet;
     if (isTwoPlayerDistinct && teamId <= 1) {
-      return getFactionColors(faction);
+      result = getFactionColors(faction);
+    } else {
+      const tc = getTeamColor((typeof teamObj?.colorIndex === 'number' ? teamObj.colorIndex : undefined) ?? teamId);
+      result = {
+        primary: tc.primary,
+        secondary: tc.secondary,
+        accent: tc.accent,
+        glow: tc.glow || tc.secondary,
+      };
     }
 
-    const tc = getTeamColor((typeof teamObj?.colorIndex === 'number' ? teamObj.colorIndex : undefined) ?? teamId);
-    return {
-      primary: tc.primary,
-      secondary: tc.secondary,
-      accent: tc.accent,
-      glow: tc.glow || tc.secondary,
-    };
+    if (!rawFaction && teamId >= 0) {
+      holder._teamColorByTeam![teamId] = result;
+    }
+    return result;
   },
 
   _isBuildingExplored(
@@ -288,9 +325,58 @@ export const lightingMethods = {
     const cz = camera.targetZ ?? 0;
     const nightBoost = 1.0 + (this._envUniforms?.night || 0) * 0.72 + (this._envUniforms?.wetness || 0) * 0.25;
 
+    const lHolder = this as { _pointLightPools?: PointLightPools };
+    let pools = lHolder._pointLightPools;
+    if (!pools) {
+      pools = {
+        bldgPool: [],
+        bldgList: [],
+        objPool: [],
+        objList: [],
+        cityPool: [],
+        cityList: [],
+        envPool: [],
+        envCount: 0,
+        crystalPool: [],
+        crystalList: [],
+      };
+      lHolder._pointLightPools = pools;
+    }
+
     // Priority 2: Illuminated player buildings near camera
     const bldgs = sim?.buildings || [];
-    const bldgLights: PointLightCandidate[] = [];
+    const bldgLights = pools.bldgList;
+    const bldgPool = pools.bldgPool;
+    bldgLights.length = 0;
+    const pushBldgLight = (
+      x: number,
+      y: number,
+      z: number,
+      r: number,
+      g: number,
+      b: number,
+      rad: number,
+      int: number,
+      d2: number
+    ): void => {
+      const idx = bldgLights.length;
+      let slot = bldgPool[idx];
+      if (!slot) {
+        slot = { x, y, z, r, g, b, rad, int, d2 };
+        bldgPool[idx] = slot;
+      } else {
+        slot.x = x;
+        slot.y = y;
+        slot.z = z;
+        slot.r = r;
+        slot.g = g;
+        slot.b = b;
+        slot.rad = rad;
+        slot.int = int;
+        slot.d2 = d2;
+      }
+      bldgLights[idx] = slot;
+    };
     for (let i = 0; i < bldgs.length; i++) {
       const b = bldgs[i];
       if (!b || (b.hp ?? 0) <= 0 || b.poweredOff) continue;
@@ -299,16 +385,15 @@ export const lightingMethods = {
       if (!this._isWorldVisible(sim, bx, bz)) continue;
       const d2 = (bx - cx) * (bx - cx) + (bz - cz) * (bz - cz);
       if (d2 > 54 * 54) continue;
-      let spec: Omit<PointLightCandidate, 'x' | 'z' | 'd2'> | null = null;
-      if (b.type === 'yard') spec = { r: 1.0, g: 0.78, b: 0.34, rad: 15.0, y: 4.5, int: 0.85 };
+      const by = b.y ?? 0;
+      if (b.type === 'yard') pushBldgLight(bx, by + 4.5, bz, 1.0, 0.78, 0.34, 15.0, 0.85, d2);
       else if (b.type === 'power' || b.type === 'reactor' || b.type === 'geotap')
-        spec = { r: 0.28, g: 0.96, b: 1.0, rad: 12.5, y: 3.4, int: 0.85 };
-      else if (b.type === 'refinery') spec = { r: 0.36, g: 1.0, b: 0.56, rad: 12.0, y: 3.2, int: 0.72 };
+        pushBldgLight(bx, by + 3.4, bz, 0.28, 0.96, 1.0, 12.5, 0.85, d2);
+      else if (b.type === 'refinery') pushBldgLight(bx, by + 3.2, bz, 0.36, 1.0, 0.56, 12.0, 0.72, d2);
       else if (b.type === 'obelisk' || b.type === 'emptower' || b.type === 'aegis_dome')
-        spec = { r: 0.55, g: 0.72, b: 1.0, rad: 13.0, y: 4.2, int: 0.9 };
+        pushBldgLight(bx, by + 4.2, bz, 0.55, 0.72, 1.0, 13.0, 0.9, d2);
       else if (b.type === 'wonder' || b.type === 'superweapon')
-        spec = { r: 1.0, g: 0.54, b: 0.22, rad: 18.0, y: 6.0, int: 1.15 };
-      if (spec) bldgLights.push({ ...spec, x: bx, y: (b.y ?? 0) + spec.y, z: bz, d2 });
+        pushBldgLight(bx, by + 6.0, bz, 1.0, 0.54, 0.22, 18.0, 1.15, d2);
     }
     bldgLights.sort((a, b) => a.d2 - b.d2);
     for (let i = 0; i < bldgLights.length && count < 11; i++) {
@@ -337,37 +422,83 @@ export const lightingMethods = {
     }
 
     // Priority 3: Active map objectives & hazards near camera
-    const objLights: PointLightCandidate[] = [];
-    for (const r of sim?.relics?.relics || []) {
+    const objLights = pools.objList;
+    const objPool = pools.objPool;
+    objLights.length = 0;
+    const pushObjLight = (
+      x: number,
+      y: number,
+      z: number,
+      rad: number,
+      r: number,
+      g: number,
+      b: number,
+      int: number,
+      d2: number
+    ): void => {
+      const idx = objLights.length;
+      let slot = objPool[idx];
+      if (!slot) {
+        slot = { x, y, z, rad, r, g, b, int, d2 };
+        objPool[idx] = slot;
+      } else {
+        slot.x = x;
+        slot.y = y;
+        slot.z = z;
+        slot.rad = rad;
+        slot.r = r;
+        slot.g = g;
+        slot.b = b;
+        slot.int = int;
+        slot.d2 = d2;
+      }
+      objLights[idx] = slot;
+    };
+    const relicsList = sim?.relics?.relics || [];
+    for (let i = 0; i < relicsList.length; i++) {
+      const r = relicsList[i];
       if (!r || r.socketBuildingId) continue;
       if (!this._isWorldVisible(sim, r.x, r.z)) continue;
-      const d2 = (r.x - cx) ** 2 + (r.z - cz) ** 2;
-      if (d2 < 56 * 56)
-        objLights.push({ x: r.x, y: (r.y ?? 0) + 1.8, z: r.z, rad: 12.5, r: 0.3, g: 0.96, b: 1.0, int: 1.0, d2 });
+      const dx = r.x - cx;
+      const dz = r.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 56 * 56) pushObjLight(r.x, (r.y ?? 0) + 1.8, r.z, 12.5, 0.3, 0.96, 1.0, 1.0, d2);
     }
-    for (const s of sim?.worldMechanics?.sacredSites || []) {
+    const sacredSites = sim?.worldMechanics?.sacredSites || [];
+    for (let i = 0; i < sacredSites.length; i++) {
+      const s = sacredSites[i];
       if (!s || !this._isWorldVisible(sim, s.x, s.z)) continue;
-      const d2 = (s.x - cx) ** 2 + (s.z - cz) ** 2;
-      if (d2 < 56 * 56)
-        objLights.push({ x: s.x, y: (s.y ?? 0) + 2.4, z: s.z, rad: 13.5, r: 1.0, g: 0.78, b: 0.28, int: 0.95, d2 });
+      const dx = s.x - cx;
+      const dz = s.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 56 * 56) pushObjLight(s.x, (s.y ?? 0) + 2.4, s.z, 13.5, 1.0, 0.78, 0.28, 0.95, d2);
     }
-    for (const gv of sim?.hazards?.geoVents || []) {
+    const geoVents = sim?.hazards?.geoVents || [];
+    for (let i = 0; i < geoVents.length; i++) {
+      const gv = geoVents[i];
       if (!gv || !this._isWorldVisible(sim, gv.x, gv.z)) continue;
-      const d2 = (gv.x - cx) ** 2 + (gv.z - cz) ** 2;
-      if (d2 < 48 * 48)
-        objLights.push({ x: gv.x, y: (gv.y ?? 0) + 1.2, z: gv.z, rad: 11.0, r: 1.0, g: 0.44, b: 0.14, int: 0.85, d2 });
+      const dx = gv.x - cx;
+      const dz = gv.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 48 * 48) pushObjLight(gv.x, (gv.y ?? 0) + 1.2, gv.z, 11.0, 1.0, 0.44, 0.14, 0.85, d2);
     }
-    for (const cl of sim?.hazards?.cryoLeaks || []) {
+    const cryoLeaks = sim?.hazards?.cryoLeaks || [];
+    for (let i = 0; i < cryoLeaks.length; i++) {
+      const cl = cryoLeaks[i];
       if (!cl || !this._isWorldVisible(sim, cl.x, cl.z)) continue;
-      const d2 = (cl.x - cx) ** 2 + (cl.z - cz) ** 2;
-      if (d2 < 48 * 48)
-        objLights.push({ x: cl.x, y: (cl.y ?? 0) + 1.0, z: cl.z, rad: 10.0, r: 0.34, g: 0.88, b: 1.0, int: 0.78, d2 });
+      const dx = cl.x - cx;
+      const dz = cl.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 48 * 48) pushObjLight(cl.x, (cl.y ?? 0) + 1.0, cl.z, 10.0, 0.34, 0.88, 1.0, 0.78, d2);
     }
-    for (const st of sim?.hazards?.streetTransformers || []) {
+    const streetTransformers = sim?.hazards?.streetTransformers || [];
+    for (let i = 0; i < streetTransformers.length; i++) {
+      const st = streetTransformers[i];
       if (!st || st.destroyed || !this._isWorldVisible(sim, st.x, st.z)) continue;
-      const d2 = (st.x - cx) ** 2 + (st.z - cz) ** 2;
-      if (d2 < 48 * 48)
-        objLights.push({ x: st.x, y: (st.y ?? 0) + 1.8, z: st.z, rad: 10.5, r: 0.35, g: 0.82, b: 1.0, int: 0.82, d2 });
+      const dx = st.x - cx;
+      const dz = st.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 48 * 48) pushObjLight(st.x, (st.y ?? 0) + 1.8, st.z, 10.5, 0.35, 0.82, 1.0, 0.82, d2);
     }
     objLights.sort((a, b) => a.d2 - b.d2);
     for (let i = 0; i < objLights.length && count < 15; i++) {
@@ -376,7 +507,38 @@ export const lightingMethods = {
     }
 
     // Priority 4: Glowing city architecture, Wave 6 props, ambientEmitters, tunnels & edge portals
-    const cityPropLights: CityLightCandidate[] = [];
+    const cityPropLights = pools.cityList;
+    const cityPool = pools.cityPool;
+    cityPropLights.length = 0;
+    const pushCityLight = (
+      x: number,
+      y: number,
+      z: number,
+      r: number,
+      g: number,
+      b: number,
+      rad: number,
+      intensity: number,
+      d2: number
+    ): void => {
+      const idx = cityPropLights.length;
+      let slot = cityPool[idx];
+      if (!slot) {
+        slot = { x, y, z, r, g, b, rad, intensity, d2 };
+        cityPool[idx] = slot;
+      } else {
+        slot.x = x;
+        slot.y = y;
+        slot.z = z;
+        slot.r = r;
+        slot.g = g;
+        slot.b = b;
+        slot.rad = rad;
+        slot.intensity = intensity;
+        slot.d2 = d2;
+      }
+      cityPropLights[idx] = slot;
+    };
     const sProps = this.staticProps || [];
     const pStride = Math.max(1, Math.floor(sProps.length / 420));
     for (let i = 0; i < sProps.length && cityPropLights.length < 48; i += pStride) {
@@ -389,7 +551,7 @@ export const lightingMethods = {
       const d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
       if (d2 > 46 * 46) continue;
       if (!this._isWorldVisible(sim, px, pz)) continue;
-      cityPropLights.push({ ...spec, x: px, y: (p.y ?? 0) + spec.y, z: pz, d2 });
+      pushCityLight(px, (p.y ?? 0) + spec.y, pz, spec.r, spec.g, spec.b, spec.rad, spec.intensity, d2);
     }
 
     const activeMap = sim?.map || this.map;
@@ -421,17 +583,7 @@ export const lightingMethods = {
             ? parsedColor[2]
             : (ae.b ?? (warm ? 0.22 : 1.0));
         const ay = ae.y ?? this.sampleTerrainHeight(ax, az) + 1.8;
-        cityPropLights.push({
-          x: ax,
-          y: ay,
-          z: az,
-          r,
-          g,
-          b,
-          rad: ae.rad ?? ae.radius ?? 10.5,
-          intensity: ae.intensity ?? 0.78,
-          d2,
-        });
+        pushCityLight(ax, ay, az, r, g, b, ae.rad ?? ae.radius ?? 10.5, ae.intensity ?? 0.78, d2);
       }
     }
 
@@ -440,34 +592,21 @@ export const lightingMethods = {
       for (let i = 0; i < tunnels.length && cityPropLights.length < 72; i++) {
         const tun = tunnels[i];
         if (!tun) continue;
-        const endpoints: Array<[number | undefined, number | undefined]> = [
-          [
-            typeof tun.ax === 'number' ? (tun.ax + 0.5) * TILE_SIZE : undefined,
-            typeof tun.az === 'number' ? (tun.az + 0.5) * TILE_SIZE : undefined,
-          ],
-          [
-            typeof tun.bx === 'number' ? (tun.bx + 0.5) * TILE_SIZE : undefined,
-            typeof tun.bz === 'number' ? (tun.bz + 0.5) * TILE_SIZE : undefined,
-          ],
-        ];
-        for (let e = 0; e < endpoints.length; e++) {
-          const [ex, ez] = endpoints[e];
-          if (ex === undefined || ez === undefined || !Number.isFinite(ex) || !Number.isFinite(ez)) continue;
+        if (typeof tun.ax === 'number' && typeof tun.az === 'number') {
+          const ex = (tun.ax + 0.5) * TILE_SIZE;
+          const ez = (tun.az + 0.5) * TILE_SIZE;
           const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
-          if (d2 > 48 * 48) continue;
-          if (!this._isWorldVisible(sim, ex, ez)) continue;
-          const ey = this.sampleTerrainHeight(ex, ez) + 2.4;
-          cityPropLights.push({
-            x: ex,
-            y: ey,
-            z: ez,
-            r: 1.0,
-            g: 0.6,
-            b: 0.2,
-            rad: 10.5,
-            intensity: 0.76,
-            d2,
-          });
+          if (d2 <= 48 * 48 && this._isWorldVisible(sim, ex, ez)) {
+            pushCityLight(ex, this.sampleTerrainHeight(ex, ez) + 2.4, ez, 1.0, 0.6, 0.2, 10.5, 0.76, d2);
+          }
+        }
+        if (typeof tun.bx === 'number' && typeof tun.bz === 'number' && cityPropLights.length < 72) {
+          const ex = (tun.bx + 0.5) * TILE_SIZE;
+          const ez = (tun.bz + 0.5) * TILE_SIZE;
+          const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
+          if (d2 <= 48 * 48 && this._isWorldVisible(sim, ex, ez)) {
+            pushCityLight(ex, this.sampleTerrainHeight(ex, ez) + 2.4, ez, 1.0, 0.6, 0.2, 10.5, 0.76, d2);
+          }
         }
       }
     }
@@ -484,17 +623,7 @@ export const lightingMethods = {
         if (d2 > 48 * 48) continue;
         if (!this._isWorldVisible(sim, ex, ez)) continue;
         const ey = this.sampleTerrainHeight(ex, ez) + 2.5;
-        cityPropLights.push({
-          x: ex,
-          y: ey,
-          z: ez,
-          r: 0.36,
-          g: 0.88,
-          b: 1.0,
-          rad: 11.5,
-          intensity: 0.82,
-          d2,
-        });
+        pushCityLight(ex, ey, ez, 0.36, 0.88, 1.0, 11.5, 0.82, d2);
       }
     }
 
@@ -506,29 +635,40 @@ export const lightingMethods = {
 
     cityPropLights.sort((a, b) => a.d2 - b.d2);
     const minEnvLightDist2 = 8.0 * 8.0;
-    const acceptedEnvLights: Array<{ x: number; z: number }> = [];
+    const acceptedEnvPool = pools.envPool;
+    let acceptedEnvCount = 0;
     let envLightsAdded = 0;
     for (let i = 0; i < cityPropLights.length && envLightsAdded < maxEnvLights && count < MAX_POINT_LIGHTS - 4; i++) {
       const cl = cityPropLights[i];
       let tooClose = false;
-      for (let j = 0; j < acceptedEnvLights.length; j++) {
-        const dx = cl.x - acceptedEnvLights[j].x;
-        const dz = cl.z - acceptedEnvLights[j].z;
+      for (let j = 0; j < acceptedEnvCount; j++) {
+        const dx = cl.x - acceptedEnvPool[j].x;
+        const dz = cl.z - acceptedEnvPool[j].z;
         if (dx * dx + dz * dz < minEnvLightDist2) {
           tooClose = true;
           break;
         }
       }
       if (tooClose) continue;
-      acceptedEnvLights.push({ x: cl.x, z: cl.z });
+      let slot = acceptedEnvPool[acceptedEnvCount];
+      if (!slot) {
+        slot = { x: cl.x, z: cl.z };
+        acceptedEnvPool[acceptedEnvCount] = slot;
+      } else {
+        slot.x = cl.x;
+        slot.z = cl.z;
+      }
+      acceptedEnvCount++;
       pushLight(cl.x, cl.y, cl.z, cl.rad, cl.r, cl.g, cl.b, cl.intensity * nightBoost);
       envLightsAdded++;
     }
 
     // Priority 5: Brightest crystal clusters closest to camera target
+    const candidates = pools.crystalList;
+    const crystalPool = pools.crystalPool;
     const addCrystalLights = (buf: Float32Array, bufCount: number): void => {
       if (bufCount <= 0 || count >= MAX_POINT_LIGHTS) return;
-      const candidates: CrystalLightCandidate[] = [];
+      candidates.length = 0;
       const step = Math.max(1, Math.floor(bufCount / 40));
       for (let i = 0; i < bufCount; i += step) {
         const o = i * 8;
@@ -539,7 +679,20 @@ export const lightingMethods = {
         const type = buf[o + 6];
         const d2 = (wx - cx) * (wx - cx) + (wz - cz) * (wz - cz);
         if (d2 < 38 * 38) {
-          candidates.push({ wx, wy, wz, scale, type, score: d2 - scale * 40 });
+          const idx = candidates.length;
+          let slot = crystalPool[idx];
+          if (!slot) {
+            slot = { wx, wy, wz, scale, type, score: d2 - scale * 40 };
+            crystalPool[idx] = slot;
+          } else {
+            slot.wx = wx;
+            slot.wy = wy;
+            slot.wz = wz;
+            slot.scale = scale;
+            slot.type = type;
+            slot.score = d2 - scale * 40;
+          }
+          candidates[idx] = slot;
         }
       }
       candidates.sort((a, b) => a.score - b.score);
@@ -740,22 +893,14 @@ export const lightingMethods = {
     for (let i = 0; i < drawList.length; i++) {
       const item = drawList[i];
       if (!item.inShadow) continue;
-      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
+      this._ensurePartMats?.(item, time, sim);
       const parts = item.model.parts;
+      const partMats = item._partMats;
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
-        if (this._shouldSkipPart(part, item.entity, item.isBuilding)) continue;
-        this._computePartMatrix(
-          this._worldPartMat,
-          this._modelMat,
-          part,
-          item.entity,
-          item.isBuilding,
-          time,
-          sim,
-          parts
-        );
-        gl.uniformMatrix4fv(prog._uniforms.uModel, false, this._worldPartMat);
+        const worldMat = partMats ? partMats[p] : null;
+        if (!worldMat) continue;
+        gl.uniformMatrix4fv(prog._uniforms.uModel, false, worldMat);
         gl.bindVertexArray(part.vao);
         gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
         this._stats.drawCalls++;
@@ -802,8 +947,14 @@ export const lightingMethods = {
     }
 
     // Skip instanced crystal shadow casting so translucent/emissive crystal clusters don't turn pitch black
-    this.expansionRenderer?.renderShadow?.(sim, { sim, time, stats: this._stats, lightViewProj: this._lightViewProj });
-    this.wave2Renderer?.drawShadow?.(this._lightViewProj, sim, time);
+    this.expansionRenderer?.renderShadow?.(sim, {
+      sim,
+      time,
+      stats: this._stats,
+      lightViewProj: this._lightViewProj,
+      bounds: this._shadowCullBounds,
+    });
+    this.wave2Renderer?.drawShadow?.({ lightViewProj: this._lightViewProj, bounds: this._shadowCullBounds }, sim, time);
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

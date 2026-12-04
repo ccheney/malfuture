@@ -462,11 +462,13 @@ body.in-lobby #app > *:not(#game-canvas) {
 .boot-eq-bars span {
   display: block;
   width: 3px;
-  height: 4px;
+  height: 14px;
+  transform-origin: center bottom;
   background: #2cf6ff;
   border-radius: 1px;
   box-shadow: 0 0 6px rgba(44, 246, 255, 0.55);
   animation: bootEqBounce 0.95s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
 
 .boot-eq-bars span:nth-child(1) { animation-delay: 0.00s; animation-duration: 0.85s; }
@@ -475,13 +477,13 @@ body.in-lobby #app > *:not(#game-canvas) {
 .boot-eq-bars span:nth-child(4) { animation-delay: 0.15s; animation-duration: 0.76s; }
 
 @keyframes bootEqBounce {
-  0% { height: 3px; opacity: 0.55; }
-  100% { height: 14px; opacity: 1; }
+  0% { transform: scaleY(0.22); opacity: 0.55; }
+  100% { transform: scaleY(1); opacity: 1; }
 }
 
 .boot-audio-btn.is-locked .boot-eq-bars span {
   animation-play-state: paused;
-  height: 6px;
+  transform: scaleY(0.43);
   opacity: 0.65;
 }
 
@@ -492,7 +494,7 @@ body.in-lobby #app > *:not(#game-canvas) {
 
 .boot-audio-btn.is-muted .boot-eq-bars span {
   animation: none;
-  height: 2px;
+  transform: scaleY(0.15);
   background: #ff4757;
   box-shadow: none;
   opacity: 0.75;

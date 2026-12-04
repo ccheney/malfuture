@@ -152,14 +152,39 @@ export const weaponsAndProjectilesMethods = {
       const gy = this.map.getHeightAtWorld(attacker.x, attacker.z);
       const killed = this._interceptProjectilesInRadius(attacker.x, attacker.z, pulseR, attacker.team);
 
-      for (let i = this.units.length - 1; i >= 0; i--) {
-        const u = this.units[i];
-        if (!u || u.hp <= 0 || !this.isEnemyTeam(attacker.team, u.team)) continue;
-        const d = Math.hypot(u.x - attacker.x, u.z - attacker.z);
-        if (d <= pulseR + (u.radius || 0.5)) {
-          u.empTimer = Math.max(u.empTimer || 0, weapon.empDuration || 3.5);
-          this._applyWeaponDamage(u, dmg, weapon, attacker);
+      if (this._unitGridBuiltTick !== this.tick && this.units.length > 0) {
+        this._rebuildUnitSpatialGrid();
+      }
+      const invCell = 1.0 / this._unitGridCellSize;
+      const dim = this._unitGridDim;
+      const maxC = dim - 1;
+      const searchR = pulseR + 2.5;
+      const minCx = clamp(Math.floor((attacker.x - searchR) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((attacker.x + searchR) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((attacker.z - searchR) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((attacker.z + searchR) * invCell), 0, maxC);
+      const allCells = this._unitGridCells;
+      const matched = this._aoeUnitsBuf;
+      matched.length = 0;
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const rowOff = cz * dim;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const cell = allCells[rowOff + cx];
+          for (let i = 0; i < cell.length; i++) {
+            const u = cell[i];
+            if (!u || u.hp <= 0 || !this.isEnemyTeam(attacker.team, u.team)) continue;
+            const lim = pulseR + (u.radius || 0.5);
+            const dx = u.x - attacker.x;
+            const dz = u.z - attacker.z;
+            if (dx * dx + dz * dz <= lim * lim) matched.push(u);
+          }
         }
+      }
+      if (matched.length > 1) matched.sort((a, b) => (b._simIdx ?? 0) - (a._simIdx ?? 0));
+      for (let i = 0; i < matched.length; i++) {
+        const u = matched[i];
+        u.empTimer = Math.max(u.empTimer || 0, weapon.empDuration || 3.5);
+        this._applyWeaponDamage(u, dmg, weapon, attacker);
       }
 
       this.pushEffect({
@@ -528,18 +553,58 @@ export const weaponsAndProjectilesMethods = {
       const empR = Math.max(2.6, p.splash || 3.2);
       const empDur = p.empDuration || 3.0;
       this._interceptProjectilesInRadius(p.tx, p.tz, empR + 1.5, p.team);
-      for (let i = 0; i < this.units.length; i++) {
-        const u = this.units[i];
-        if (!u || u.hp <= 0 || !this.isEnemyTeam(p.team, u.team)) continue;
-        if (Math.hypot(u.x - p.tx, u.z - p.tz) <= empR + (u.radius || 0.5)) {
-          u.empTimer = Math.max(u.empTimer || 0, empDur);
+      if (this._unitGridBuiltTick !== this.tick && this.units.length > 0) {
+        this._rebuildUnitSpatialGrid();
+      }
+      const invCell = 1.0 / this._unitGridCellSize;
+      const dim = this._unitGridDim;
+      const maxC = dim - 1;
+      const searchR = empR + 2.5;
+      const uMinCx = clamp(Math.floor((p.tx - searchR) * invCell), 0, maxC);
+      const uMaxCx = clamp(Math.floor((p.tx + searchR) * invCell), 0, maxC);
+      const uMinCz = clamp(Math.floor((p.tz - searchR) * invCell), 0, maxC);
+      const uMaxCz = clamp(Math.floor((p.tz + searchR) * invCell), 0, maxC);
+      const allCells = this._unitGridCells;
+      for (let cz = uMinCz; cz <= uMaxCz; cz++) {
+        const rowOff = cz * dim;
+        for (let cx = uMinCx; cx <= uMaxCx; cx++) {
+          const cell = allCells[rowOff + cx];
+          for (let i = 0; i < cell.length; i++) {
+            const u = cell[i];
+            if (!u || u.hp <= 0 || !this.isEnemyTeam(p.team, u.team)) continue;
+            const lim = empR + (u.radius || 0.5);
+            const dx = u.x - p.tx;
+            const dz = u.z - p.tz;
+            if (dx * dx + dz * dz <= lim * lim) {
+              u.empTimer = Math.max(u.empTimer || 0, empDur);
+            }
+          }
         }
       }
-      for (let i = 0; i < this.buildings.length; i++) {
-        const b = this.buildings[i];
-        if (!b || b.hp <= 0 || !this.isEnemyTeam(p.team, b.team)) continue;
-        if (Math.hypot(b.x - p.tx, b.z - p.tz) <= empR + Math.max(b.w, b.h) * 0.6) {
-          b.empTimer = Math.max(b.empTimer || 0, empDur * 0.7);
+      this._ensureBuildingSpatialGrid();
+      const bSearchR = empR + 4.0;
+      const bMinCx = clamp(Math.floor((p.tx - bSearchR) * invCell), 0, maxC);
+      const bMaxCx = clamp(Math.floor((p.tx + bSearchR) * invCell), 0, maxC);
+      const bMinCz = clamp(Math.floor((p.tz - bSearchR) * invCell), 0, maxC);
+      const bMaxCz = clamp(Math.floor((p.tz + bSearchR) * invCell), 0, maxC);
+      const bCells = this._bldGridCells;
+      const visitSeq = ++this._bldVisitSeq;
+      for (let cz = bMinCz; cz <= bMaxCz; cz++) {
+        const rowOff = cz * dim;
+        for (let cx = bMinCx; cx <= bMaxCx; cx++) {
+          const cell = bCells[rowOff + cx];
+          for (let i = 0; i < cell.length; i++) {
+            const b = cell[i];
+            if (b._visitSeq === visitSeq) continue;
+            b._visitSeq = visitSeq;
+            if (b.hp <= 0 || !this.isEnemyTeam(p.team, b.team)) continue;
+            const lim = empR + Math.max(b.w, b.h) * 0.6;
+            const dx = b.x - p.tx;
+            const dz = b.z - p.tz;
+            if (dx * dx + dz * dz <= lim * lim) {
+              b.empTimer = Math.max(b.empTimer || 0, empDur * 0.7);
+            }
+          }
         }
       }
       this.pushEffect({

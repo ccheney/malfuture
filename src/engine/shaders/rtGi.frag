@@ -20,8 +20,12 @@ out vec4 outColor;
 vec3 decodeViewNormal(vec2 enc) {
   vec2 xy = enc * 2.0 - 1.0;
   float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
-  return normalize(vec3(xy, z));
+  return vec3(xy, z);
 }
+
+const mat2 ROT_GOLDEN = mat2(-0.73736888, 0.67549029, -0.67549029, -0.73736888);
+const float STEP_T2[5] = float[5](0.0169, 0.1089, 0.2809, 0.5329, 0.8649);
+const float STEP_FALLOFF[5] = float[5](0.939655, 0.707303, 0.483696, 0.330576, 0.233284);
 
 float ignHash(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
@@ -38,22 +42,22 @@ void main() {
 
   vec3 viewN = decodeViewNormal(centerG.xy);
   float isTerrain = 1.0 - step(0.002, centerId);
-  float surfaceReflect = texture(uEmissiveTex, vUv).a;
   vec2 invRes = 1.0 / max(uResolution, vec2(1.0));
-  float baseAngle = ignHash(floor(gl_FragCoord.xy)) * 6.2831853;
+  float ign = ignHash(floor(gl_FragCoord.xy));
+  float baseAngle = ign * 6.2831853;
 
   // 8 golden-angle screen-space rays x 5 depth-aware steps -> localized indirect neon bounce GI
   vec3 giAccum = vec3(0.0);
   float weightSum = 0.0;
   float radiusPx = mix(52.0, 20.0, smoothstep(0.08, 0.62, centerD));
 
+  vec2 dir = vec2(cos(baseAngle), sin(baseAngle));
   for (int r = 0; r < 8; r++) {
-    float ang = baseAngle + float(r) * 2.3999632;
-    vec2 dir = vec2(cos(ang), sin(ang));
-    for (int s = 1; s <= 5; s++) {
-      float t = (float(s) - 0.35) / 5.0;
-      float distPx = t * t * radiusPx + 4.0;
-      vec2 sUv = vUv + dir * (distPx * invRes);
+    vec2 dirInvRes = dir * invRes;
+    for (int s = 0; s < 5; s++) {
+      float t2 = STEP_T2[s];
+      float distPx = t2 * radiusPx + 4.0;
+      vec2 sUv = vUv + dirInvRes * distPx;
       if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) continue;
 
       vec4 sg = texture(uNormalDepthIdTex, sUv);
@@ -62,7 +66,7 @@ void main() {
       // Depth-aware occlusion weighting: reject far background sky/chasm bleed
       float depthWeight = exp(-abs(dDelta) * 26.0);
       float elevBias = dDelta < 0.01 ? 1.15 : 0.72;
-      float falloff = 1.0 / (1.0 + t * t * 3.8);
+      float falloff = STEP_FALLOFF[s];
 
       vec3 sEmissive = texture(uEmissiveTex, sUv).rgb;
       vec3 sAlbedo = texture(uColorTex, sUv).rgb;
@@ -72,6 +76,7 @@ void main() {
       giAccum += bounce * w;
       weightSum += w;
     }
+    dir = ROT_GOLDEN * dir;
   }
 
   vec3 indirectGI = giAccum / max(weightSum, 7.5);
@@ -79,6 +84,7 @@ void main() {
   indirectGI *= mix(vec3(0.30), centerAlbedo * 1.25, 0.62);
 
   // Localized emissive-only puddle shimmer (no solid mirror reflections on dry asphalt/concrete)
+  float surfaceReflect = isTerrain > 0.5 ? texture(uEmissiveTex, vUv).a : 0.0;
   vec3 ssrAccum = vec3(0.0);
   if (isTerrain > 0.5 && surfaceReflect > 0.04 && viewN.y > 0.25) {
     vec2 ssrDir = normalize(vec2(viewN.x * 0.42, 0.85));
@@ -114,7 +120,7 @@ void main() {
 
       // 12-step screen-space ray-marched occlusion test toward cursor light
       float visibility = 1.0;
-      float jitterStep = (ignHash(floor(gl_FragCoord.xy)) - 0.5) * 0.035;
+      float jitterStep = (ign - 0.5) * 0.035;
       for (int k = 1; k <= 12; k++) {
         float t = clamp((float(k) + 0.35) / 13.0 + jitterStep, 0.04, 0.96);
         vec2 sUv = mix(vUv, cursorUv, t);
@@ -147,7 +153,10 @@ void main() {
       if (isTerrain > 0.5 && (surfaceReflect > 0.04 || uWeatherWetness > 0.05) && viewN.y > 0.2) {
         vec3 halfVec = normalize(toCursorView + vec3(0.0, 0.0, 1.0));
         float wetAmount = max(surfaceReflect, uWeatherWetness * 0.32);
-        float spec = pow(max(dot(viewN, halfVec), 0.0), 12.0) * wetAmount;
+        float sp = max(dot(viewN, halfVec), 0.0);
+        float sp2 = sp * sp;
+        float sp4 = sp2 * sp2;
+        float spec = sp4 * sp4 * sp4 * wetAmount;
         float shimmer = 0.84 + 0.16 * sin(vUv.x * 52.0 + vUv.y * 44.0 - uTime * 3.6);
         cursorSpec = uCursorLightColor * (spec * radialFalloff * visibility * shimmer * (0.36 + uWeatherNight * 0.40) * (1.0 - uWeatherSnow * 0.85));
       }

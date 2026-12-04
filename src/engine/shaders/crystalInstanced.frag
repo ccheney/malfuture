@@ -26,7 +26,7 @@ void main() {
   float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
 
   vec3 N = normalize(vWorldNormal);
-  vec3 L = normalize(uSunDir);
+  vec3 L = uSunDir;
   vec3 V = normalize(-vViewPos);
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
@@ -35,15 +35,15 @@ void main() {
   if (vFlags.x < 0.1) {
     float toneSeed = fract(vPhase * 0.6180339);
     vec3 rockTint = mix(vec3(0.92, 0.88, 0.84), vec3(1.10, 1.02, 0.94), toneSeed);
-    vec2 baseFog;
-    vec3 baseLit = computeComicLighting(clamp(vColor * rockTint, 0.0, 1.0), vWorldPos, N, vViewPos, vFlags.y, baseFog);
+    float unusedShadow;
+    vec3 baseLit = computeComicLighting(clamp(vColor * rockTint, 0.0, 1.0), vWorldPos, N, vViewPos, vFlags.y, fogMasks, unusedShadow);
     vec3 rockCloudEmissive = vec3(0.0);
-    vec3 rockCloudCol = baseFog.x < 0.999 ? sampleFogCloud(vWorldPos, rockCloudEmissive) : vec3(0.0);
-    baseLit = mix(rockCloudCol, baseLit, baseFog.x);
+    vec3 rockCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, rockCloudEmissive) : vec3(0.0);
+    baseLit = mix(rockCloudCol, baseLit, fogMasks.x);
     float edgeId = (vLocalY > 0.36 ? vObjectId : 0.0) * fogIdFade;
     outColor = vec4(clamp(baseLit, 0.0, 1.0), 1.0);
     outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, edgeId);
-    outEmissive = vec4(rockCloudEmissive * (1.0 - baseFog.x), 0.0);
+    outEmissive = vec4(rockCloudEmissive * (1.0 - fogMasks.x), 0.0);
     return;
   }
 

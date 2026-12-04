@@ -115,6 +115,7 @@ export interface ModelPartLike {
   role?: string;
   pivot?: [number, number, number] | number[];
   parent?: string | null;
+  _parentPart?: ModelPartLike | null;
   bounds?: MeshBounds | null;
   vertices?: Float32Array | number[] | null;
   indices?: Uint32Array | number[] | null;
@@ -496,6 +497,8 @@ export interface RenderableItem {
   emissiveBoost: number;
   buildProgress: number;
   hitFlash: number;
+  _partMats?: Array<Float32Array | null>;
+  _matsReady?: boolean;
 }
 
 export interface CameraLike {
@@ -970,7 +973,11 @@ export interface ExpansionRendererLike {
 export interface Wave2RendererLike {
   initialized?: boolean;
   setModels?: (modelLibrary: ModelLibraryLike) => void;
-  drawShadow?: (lightViewProj: Float32Array, sim: RenderSimulationLike | null | undefined, time: number) => void;
+  drawShadow?: (
+    lightViewProj: Float32Array | { lightViewProj?: Float32Array; bounds?: CullBounds | null },
+    sim: RenderSimulationLike | null | undefined,
+    time: number
+  ) => void;
   drawGBuffer?: (
     viewProj: Float32Array | { viewProj: Float32Array; view?: Float32Array; camera?: CameraLike; time?: number },
     sim: RenderSimulationLike | null | undefined,
@@ -1166,6 +1173,7 @@ export interface RendererContext {
     camera: CameraLike,
     time: number
   ) => void;
+  _ensurePartMats?: (item: RenderableItem, time: number, sim: RenderSimulationLike | null | undefined) => void;
   _drawUnitZoomOutlines: (
     drawList: RenderableItem[],
     sim: RenderSimulationLike | null | undefined,
@@ -1185,7 +1193,9 @@ export interface RendererContext {
     isBuilding: boolean,
     time: number,
     sim: RenderSimulationLike | null | undefined,
-    allParts?: ModelPartLike[] | null
+    allParts?: ModelPartLike[] | null,
+    cachedSm?: import('../wave2Renderer.js').UnitSecondaryMotion | null,
+    cachedStateLower?: string | null
   ) => void;
   _randP: () => number;
   _randRange: (min: number, max: number) => number;
@@ -1240,6 +1250,29 @@ export interface RendererContext {
     p2: readonly [number, number, number] | number[],
     p3: readonly [number, number, number] | number[],
     col: RgbTuple,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    skipDepth?: number,
+    paramY?: number,
+    paramZ?: number
+  ) => void;
+  _pushFxQuadRaw: (
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    x3: number,
+    y3: number,
+    z3: number,
+    r: number,
+    g: number,
+    b: number,
     emissive: number,
     alpha: number,
     mode: number,
@@ -1696,6 +1729,20 @@ export const programsAndBuffersMethods = {
       return { minX, minY, minZ, maxX, maxY, maxZ };
     };
 
+    const resolveParentRefs = (parts: ModelPartLike[]): void => {
+      const byRole = new Map<string, ModelPartLike>();
+      for (let i = 0; i < parts.length; i++) {
+        const pr = parts[i];
+        if (pr && pr.role) byRole.set(pr.role, pr);
+      }
+      for (let i = 0; i < parts.length; i++) {
+        const pr = parts[i];
+        if (pr) {
+          pr._parentPart = pr.parent ? (byRole.get(pr.parent) ?? null) : null;
+        }
+      }
+    };
+
     const normalizeParts = (item: ModelEntryLike | null | undefined): ModelEntryLike | null => {
       if (!item) return null;
       if (Array.isArray(item.parts)) {
@@ -1707,6 +1754,7 @@ export const programsAndBuffersMethods = {
           if (!uploaded.vertices && base.vertices) uploaded.vertices = base.vertices;
           return uploaded;
         });
+        resolveParentRefs(parts);
         const bounds = item.bounds || computeBoundsFromParts(parts);
         return { ...item, parts, bounds };
       }
@@ -1740,6 +1788,7 @@ export const programsAndBuffersMethods = {
             parent: part.parent || null,
           };
         });
+        resolveParentRefs(parts);
         const bounds = item.bounds || computeBoundsFromParts(parts);
         return { ...item, parts, bounds };
       }

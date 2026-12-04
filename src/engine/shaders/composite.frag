@@ -47,65 +47,68 @@ void main() {
   float centerId = center.w;
 
   // Responsive 1.0-1.25px Sobel ink line thickness: crisp foreground silhouettes, clean distant detail
-  float resScale = clamp(min(uResolution.x, uResolution.y) / 900.0, 1.0, 1.25);
-  float depthThick = mix(1.22, 1.0, smoothstep(0.18, 0.58, centerDepth));
-  vec2 texel = (1.0 / uResolution) * max(resScale, depthThick);
+  float edge = 0.0;
+  if (uOutlineStrength > 0.001) {
+    float resScale = clamp(min(uResolution.x, uResolution.y) / 900.0, 1.0, 1.25);
+    float depthThick = mix(1.22, 1.0, smoothstep(0.18, 0.58, centerDepth));
+    vec2 texel = (1.0 / uResolution) * max(resScale, depthThick);
 
-  // 3x3 neighborhood samples from RT1
-  vec4 sTL = texture(uNormalDepthIdTex, vUv + vec2(-texel.x,  texel.y));
-  vec4 sTC = texture(uNormalDepthIdTex, vUv + vec2(     0.0,  texel.y));
-  vec4 sTR = texture(uNormalDepthIdTex, vUv + vec2( texel.x,  texel.y));
-  vec4 sML = texture(uNormalDepthIdTex, vUv + vec2(-texel.x,      0.0));
-  vec4 sMR = texture(uNormalDepthIdTex, vUv + vec2( texel.x,      0.0));
-  vec4 sBL = texture(uNormalDepthIdTex, vUv + vec2(-texel.x, -texel.y));
-  vec4 sBC = texture(uNormalDepthIdTex, vUv + vec2(     0.0, -texel.y));
-  vec4 sBR = texture(uNormalDepthIdTex, vUv + vec2( texel.x, -texel.y));
+    // 3x3 neighborhood samples from RT1
+    vec4 sTL = texture(uNormalDepthIdTex, vUv + vec2(-texel.x,  texel.y));
+    vec4 sTC = texture(uNormalDepthIdTex, vUv + vec2(     0.0,  texel.y));
+    vec4 sTR = texture(uNormalDepthIdTex, vUv + vec2( texel.x,  texel.y));
+    vec4 sML = texture(uNormalDepthIdTex, vUv + vec2(-texel.x,      0.0));
+    vec4 sMR = texture(uNormalDepthIdTex, vUv + vec2( texel.x,      0.0));
+    vec4 sBL = texture(uNormalDepthIdTex, vUv + vec2(-texel.x, -texel.y));
+    vec4 sBC = texture(uNormalDepthIdTex, vUv + vec2(     0.0, -texel.y));
+    vec4 sBR = texture(uNormalDepthIdTex, vUv + vec2( texel.x, -texel.y));
 
-  // Sobel depth gradient
-  float gxD = -sTL.z - 2.0 * sML.z - sBL.z + sTR.z + 2.0 * sMR.z + sBR.z;
-  float gyD = -sTL.z - 2.0 * sTC.z - sTR.z + sBL.z + 2.0 * sBC.z + sBR.z;
-  float depthGrad = abs(gxD) + abs(gyD);
+    // Sobel depth gradient
+    float gxD = -sTL.z - 2.0 * sML.z - sBL.z + sTR.z + 2.0 * sMR.z + sBR.z;
+    float gyD = -sTL.z - 2.0 * sTC.z - sTR.z + sBL.z + 2.0 * sBC.z + sBR.z;
+    float depthGrad = abs(gxD) + abs(gyD);
 
-  // Sobel view-normal gradient
-  vec3 nTL = decodeNormal(sTL.xy);
-  vec3 nTC = decodeNormal(sTC.xy);
-  vec3 nTR = decodeNormal(sTR.xy);
-  vec3 nML = decodeNormal(sML.xy);
-  vec3 nMR = decodeNormal(sMR.xy);
-  vec3 nBL = decodeNormal(sBL.xy);
-  vec3 nBC = decodeNormal(sBC.xy);
-  vec3 nBR = decodeNormal(sBR.xy);
+    // Sobel view-normal gradient
+    vec3 nTL = decodeNormal(sTL.xy);
+    vec3 nTC = decodeNormal(sTC.xy);
+    vec3 nTR = decodeNormal(sTR.xy);
+    vec3 nML = decodeNormal(sML.xy);
+    vec3 nMR = decodeNormal(sMR.xy);
+    vec3 nBL = decodeNormal(sBL.xy);
+    vec3 nBC = decodeNormal(sBC.xy);
+    vec3 nBR = decodeNormal(sBR.xy);
 
-  vec3 gxN = -nTL - 2.0 * nML - nBL + nTR + 2.0 * nMR + nBR;
-  vec3 gyN = -nTL - 2.0 * nTC - nTR + nBL + 2.0 * nBC + nBR;
-  float normalGrad = length(gxN) + length(gyN);
+    vec3 gxN = -nTL - 2.0 * nML - nBL + nTR + 2.0 * nMR + nBR;
+    vec3 gyN = -nTL - 2.0 * nTC - nTR + nBL + 2.0 * nBC + nBR;
+    float normalGrad = length(gxN) + length(gyN);
 
-  // Object ID boundary check (works cleanly in both RGBA16F and RGBA8)
-  float idDiff = 0.0;
-  idDiff = max(idDiff, abs(sTC.w - centerId));
-  idDiff = max(idDiff, abs(sBC.w - centerId));
-  idDiff = max(idDiff, abs(sML.w - centerId));
-  idDiff = max(idDiff, abs(sMR.w - centerId));
-  float idEdge = smoothstep(0.002, 0.004, idDiff);
+    // Object ID boundary check (works cleanly in both RGBA16F and RGBA8)
+    float idDiff = 0.0;
+    idDiff = max(idDiff, abs(sTC.w - centerId));
+    idDiff = max(idDiff, abs(sBC.w - centerId));
+    idDiff = max(idDiff, abs(sML.w - centerId));
+    idDiff = max(idDiff, abs(sMR.w - centerId));
+    float idEdge = smoothstep(0.002, 0.004, idDiff);
 
-  // Terrain noise suppression: objectId == 0.0 keeps smooth ground & curved banks free of tile staircases
-  float isTerrain = 1.0 - step(0.002, centerId);
-  float depthThreshLow = mix(0.011, 0.042, isTerrain);
-  float depthThreshHigh = mix(0.030, 0.095, isTerrain);
-  float normalThreshLow = mix(0.38, 1.48, isTerrain);
-  float normalThreshHigh = mix(0.88, 2.35, isTerrain);
+    // Terrain noise suppression: objectId == 0.0 keeps smooth ground & curved banks free of tile staircases
+    float isTerrain = 1.0 - step(0.002, centerId);
+    float depthThreshLow = mix(0.011, 0.042, isTerrain);
+    float depthThreshHigh = mix(0.030, 0.095, isTerrain);
+    float normalThreshLow = mix(0.38, 1.48, isTerrain);
+    float normalThreshHigh = mix(0.88, 2.35, isTerrain);
 
-  float relDepthEdge = smoothstep(depthThreshLow, depthThreshHigh, depthGrad / max(centerDepth, 0.05));
-  float normalEdge = smoothstep(normalThreshLow, normalThreshHigh, normalGrad);
+    float relDepthEdge = smoothstep(depthThreshLow, depthThreshHigh, depthGrad / max(centerDepth, 0.05));
+    float normalEdge = smoothstep(normalThreshLow, normalThreshHigh, normalGrad);
 
-  float distFade = smoothstep(0.96, 0.48, centerDepth);
-  float edge = max(idEdge, max(relDepthEdge, normalEdge) * distFade);
-  edge = clamp(edge, 0.0, 0.94) * uOutlineStrength;
+    float distFade = smoothstep(0.96, 0.48, centerDepth);
+    edge = max(idEdge, max(relDepthEdge, normalEdge) * distFade);
+    edge = clamp(edge, 0.0, 0.94) * uOutlineStrength;
+  }
 
   vec3 inked = mix(baseColor, uInkColor, edge);
 
   // Selective bloom + Screen-Space Ray-Traced Neon GI & Reflections over inked cel scene
-  vec3 bloom = texture(uBloomTex, vUv).rgb * uBloomStrength;
+  vec3 bloom = uBloomStrength > 0.001 ? texture(uBloomTex, vUv).rgb * uBloomStrength : vec3(0.0);
   vec3 sharpEmissive = texture(uEmissiveTex, vUv).rgb * 0.24;
   vec3 emissiveAdd = (bloom + sharpEmissive) * mix(1.0, 0.45, edge);
   vec3 rtAdd = vec3(0.0);

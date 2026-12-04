@@ -304,9 +304,11 @@ function getInfluenceTint(sim: RenderSimulationLike | null | undefined, wx: numb
         (typeof b.type === 'string' ? BUILDINGS[b.type]?.influenceRadius : undefined) ??
         BUILD_RADIUS_TILES;
       const rWorld = Math.max(TILE_SIZE, rTiles * TILE_SIZE);
-      const dist = Math.hypot(wx - bx, wz - bz);
-      if (dist <= rWorld) {
-        const normDist = dist / rWorld;
+      const dx = wx - bx;
+      const dz = wz - bz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 <= rWorld * rWorld) {
+        const normDist = Math.sqrt(d2) / rWorld;
         if (normDist < bestScore) {
           bestScore = normDist;
           bestTeam = b.team;
@@ -320,17 +322,20 @@ function getInfluenceTint(sim: RenderSimulationLike | null | undefined, wx: numb
 
   const salvageNodes = sim?.salvageNodes;
   if (Array.isArray(salvageNodes) && salvageNodes.length > 0) {
-    let bestDist = Infinity;
+    let bestDistSq = Infinity;
     let bestOwner = -1;
     const salvageRad = 10 * TILE_SIZE;
+    const salvageRadSq = salvageRad * salvageRad;
     for (let i = 0; i < salvageNodes.length; i++) {
       const sn = salvageNodes[i];
       if (!sn || sn.owner === undefined || sn.owner < 0) continue;
       const sx = sn.x ?? ((sn.tx ?? 0) + 0.5) * TILE_SIZE;
       const sz = sn.z ?? ((sn.tz ?? 0) + 0.5) * TILE_SIZE;
-      const dist = Math.hypot(wx - sx, wz - sz);
-      if (dist <= salvageRad && dist < bestDist) {
-        bestDist = dist;
+      const dx = wx - sx;
+      const dz = wz - sz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 <= salvageRadSq && d2 < bestDistSq) {
+        bestDistSq = d2;
         bestOwner = sn.owner;
       }
     }
@@ -340,6 +345,63 @@ function getInfluenceTint(sim: RenderSimulationLike | null | undefined, wx: numb
   }
 
   return null;
+}
+
+const SIGNAGE_CHUNK_GRID = 8;
+
+interface SignageSpatialIndex {
+  len: number;
+  worldSize: number;
+  chunkSize: number;
+  chunks: Array<Array<{ prop: PropInstanceLike; idx: number }>>;
+  flat: Array<{ prop: PropInstanceLike; idx: number }>;
+  tintVer: number;
+  tintSim: RenderSimulationLike | null | undefined;
+  tintCache: Map<PropInstanceLike, RgbTuple | null>;
+}
+
+const _signageSpatialCache = new WeakMap<PropInstanceLike[], SignageSpatialIndex>();
+
+function getSignageSpatialIndex(
+  staticProps: PropInstanceLike[],
+  sim: RenderSimulationLike | null | undefined
+): SignageSpatialIndex {
+  const mapTiles = (sim?.map as { size?: number } | undefined)?.size ?? 128;
+  const worldSize = mapTiles * TILE_SIZE;
+  let index = _signageSpatialCache.get(staticProps);
+  if (!index || index.len !== staticProps.length || index.worldSize !== worldSize) {
+    const chunkSize = Math.max(1, worldSize / SIGNAGE_CHUNK_GRID);
+    const chunks: Array<Array<{ prop: PropInstanceLike; idx: number }>> = Array.from(
+      { length: SIGNAGE_CHUNK_GRID * SIGNAGE_CHUNK_GRID },
+      () => []
+    );
+    const flat: Array<{ prop: PropInstanceLike; idx: number }> = [];
+    for (let i = 0; i < staticProps.length; i++) {
+      const p = staticProps[i];
+      if (!p) continue;
+      const mounts = PROP_SIGNAGE_MOUNTS[p.type];
+      if (!mounts || mounts.length === 0) continue;
+      const entry = { prop: p, idx: i };
+      flat.push(entry);
+      const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+      const cx = clamp(Math.floor(wx / chunkSize), 0, SIGNAGE_CHUNK_GRID - 1);
+      const cz = clamp(Math.floor(wz / chunkSize), 0, SIGNAGE_CHUNK_GRID - 1);
+      chunks[cz * SIGNAGE_CHUNK_GRID + cx].push(entry);
+    }
+    index = {
+      len: staticProps.length,
+      worldSize,
+      chunkSize,
+      chunks,
+      flat,
+      tintVer: -1,
+      tintSim: null,
+      tintCache: new Map(),
+    };
+    _signageSpatialCache.set(staticProps, index);
+  }
+  return index;
 }
 
 /**
@@ -379,107 +441,156 @@ export function collectVisibleSignageQuads({
     return true;
   };
 
-  const emitFromList = (list: PropInstanceLike[], isExpansionEntity: boolean): void => {
-    for (let i = 0; i < list.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
-      const p = list[i];
-      if (!p || p.state === 'destroyed') continue;
-      if (p.hp !== undefined && p.hp <= 0) continue;
+  const infVer = (sim as { _influenceVersion?: number } | null | undefined)?._influenceVersion;
+  const canCacheInf = typeof infVer === 'number';
+  const staticIndex = staticProps.length > 0 ? getSignageSpatialIndex(staticProps, sim) : null;
+  if (staticIndex && canCacheInf && (staticIndex.tintVer !== infVer || staticIndex.tintSim !== sim)) {
+    staticIndex.tintVer = infVer;
+    staticIndex.tintSim = sim;
+    staticIndex.tintCache.clear();
+  }
 
-      const type = isExpansionEntity ? 'rail_waystation' : p.type;
-      const mounts = PROP_SIGNAGE_MOUNTS[type];
-      if (!mounts || mounts.length === 0) continue;
+  const emitProp = (
+    p: PropInstanceLike,
+    i: number,
+    isExpansionEntity: boolean,
+    infCache: Map<PropInstanceLike, RgbTuple | null> | null
+  ): void => {
+    if (!p || p.state === 'destroyed') return;
+    if (p.hp !== undefined && p.hp <= 0) return;
 
-      const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-      const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+    const type = isExpansionEntity ? 'rail_waystation' : p.type;
+    const mounts = PROP_SIGNAGE_MOUNTS[type];
+    if (!mounts || mounts.length === 0) return;
 
-      if (camBounds) {
-        if (wx + 6 < camBounds.minX || wx - 6 > camBounds.maxX || wz + 6 < camBounds.minZ || wz - 6 > camBounds.maxZ) {
-          continue;
-        }
+    const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+    const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+
+    if (camBounds) {
+      if (wx + 6 < camBounds.minX || wx - 6 > camBounds.maxX || wz + 6 < camBounds.minZ || wz - 6 > camBounds.maxZ) {
+        return;
       }
-      const dx = wx - camTargetX;
-      const dz = wz - camTargetZ;
-      if (dx * dx + dz * dz > maxD2) continue;
-      if (!isExplored(wx, wz)) continue;
+    }
+    const dx = wx - camTargetX;
+    const dz = wz - camTargetZ;
+    if (dx * dx + dz * dz > maxD2) return;
+    if (!isExplored(wx, wz)) return;
 
-      const wy =
-        typeof p.y === 'number' && Number.isFinite(p.y)
-          ? p.y
-          : typeof sampleTerrainHeight === 'function'
-            ? sampleTerrainHeight(wx, wz)
-            : (sim?.map?.getHeightAtWorld?.(wx, wz) ?? sim?.map?.getHeightAt?.(wx, wz) ?? 0);
-      const baseScale = p.scale ?? 1.0;
-      const propScaleMult = !isExpansionEntity && isCityBuildingProp(type) ? 1.2 : 1.0;
-      const heightScale = !isExpansionEntity && isCityBuildingProp(type) ? 1.18 : 1.0;
-      const sc = baseScale * propScaleMult;
-      const yaw = p.yaw ?? 0;
-      const cosP = Math.cos(yaw);
-      const sinP = Math.sin(yaw);
+    const wy =
+      typeof p.y === 'number' && Number.isFinite(p.y)
+        ? p.y
+        : typeof sampleTerrainHeight === 'function'
+          ? sampleTerrainHeight(wx, wz)
+          : (sim?.map?.getHeightAtWorld?.(wx, wz) ?? sim?.map?.getHeightAt?.(wx, wz) ?? 0);
+    const baseScale = p.scale ?? 1.0;
+    const propScaleMult = !isExpansionEntity && isCityBuildingProp(type) ? 1.2 : 1.0;
+    const heightScale = !isExpansionEntity && isCityBuildingProp(type) ? 1.18 : 1.0;
+    const sc = baseScale * propScaleMult;
+    const yaw = p.yaw ?? 0;
+    const cosP = Math.cos(yaw);
+    const sinP = Math.sin(yaw);
 
-      const maxHp = p.maxHp ?? p.hpMax ?? 0;
-      const hpRatio = maxHp > 0 && p.hp !== undefined ? clamp(p.hp / maxHp, 0, 1) : 1.0;
-      const glitchAmt = hpRatio < 0.6 ? clamp((0.6 - hpRatio) / 0.6, 0.18, 1.0) : 0.0;
+    const maxHp = p.maxHp ?? p.hpMax ?? 0;
+    const hpRatio = maxHp > 0 && p.hp !== undefined ? clamp(p.hp / maxHp, 0, 1) : 1.0;
+    const glitchAmt = hpRatio < 0.6 ? clamp((0.6 - hpRatio) / 0.6, 0.18, 1.0) : 0.0;
 
-      const ownerTeam = (p as { owner?: number; team?: number }).owner ?? (p as { team?: number }).team;
-      const infTint =
-        getInfluenceTint(sim, wx, wz) ||
-        (typeof ownerTeam === 'number' && ownerTeam >= 0 ? resolveTeamInfluenceTint(sim, ownerTeam) : null);
-      const tint = infTint || PALETTE.vitrix.voltaicMid;
-      const seedBase = Math.round((p.seed ?? i * 7 + wx * 0.3 + wz * 0.5) * 10);
-
-      for (let m = 0; m < mounts.length && quads.length < MAX_SIGNAGE_QUADS; m++) {
-        const mt = mounts[m];
-        const slotIndex = selectSlotIndex(mt.slotType, seedBase + m);
-        const uv = getAtlasSlotUv(slotIndex) as [number, number, number, number];
-
-        // Apply exact propInstanced.vert transform:
-        // scaled = (x, y * heightScale, z) * sc; rotY(yaw): x' = x*c + z*s, z' = -x*s + z*c
-        const lx = mt.x * sc;
-        const ly = mt.y * heightScale * sc;
-        const lz = mt.z * sc;
-        const cx = wx + lx * cosP + lz * sinP;
-        const cy = wy + ly;
-        const cz = wz - lx * sinP + lz * cosP;
-
-        const mYaw = mt.yaw || 0;
-        const cosM = Math.cos(mYaw);
-        const sinM = Math.sin(mYaw);
-        // Local quad right (+X) and normal (+Z) rotated by mt.yaw, then by prop yaw
-        const rLx = cosM;
-        const rLz = -sinM;
-        const nLx = sinM;
-        const nLz = cosM;
-
-        const rx = rLx * cosP + rLz * sinP;
-        const rz = -rLx * sinP + rLz * cosP;
-        const nx = nLx * cosP + nLz * sinP;
-        const nz = -nLx * sinP + nLz * cosP;
-
-        const hw = mt.w * 0.5 * sc;
-        const hh = mt.h * 0.5 * heightScale * sc;
-
-        quads.push({
-          cx,
-          cy,
-          cz,
-          rx,
-          rz,
-          nx,
-          nz,
-          hw,
-          hh,
-          uv,
-          tint,
-          glitchAmt,
-          emissive: isExpansionEntity ? 1.35 : 1.25,
-          seed: (seedBase + m) * 0.13,
-        });
+    const ownerTeam = (p as { owner?: number; team?: number }).owner ?? (p as { team?: number }).team;
+    let infTint: RgbTuple | null;
+    if (infCache && canCacheInf) {
+      const cached = infCache.get(p);
+      if (cached !== undefined) {
+        infTint = cached;
+      } else {
+        infTint = getInfluenceTint(sim, wx, wz);
+        infCache.set(p, infTint);
       }
+    } else {
+      infTint = getInfluenceTint(sim, wx, wz);
+    }
+    const tint =
+      infTint ||
+      (typeof ownerTeam === 'number' && ownerTeam >= 0 ? resolveTeamInfluenceTint(sim, ownerTeam) : null) ||
+      PALETTE.vitrix.voltaicMid;
+    const seedBase = Math.round((p.seed ?? i * 7 + wx * 0.3 + wz * 0.5) * 10);
+
+    for (let m = 0; m < mounts.length && quads.length < MAX_SIGNAGE_QUADS; m++) {
+      const mt = mounts[m];
+      const slotIndex = selectSlotIndex(mt.slotType, seedBase + m);
+      const uv = getAtlasSlotUv(slotIndex) as [number, number, number, number];
+
+      // Apply exact propInstanced.vert transform:
+      // scaled = (x, y * heightScale, z) * sc; rotY(yaw): x' = x*c + z*s, z' = -x*s + z*c
+      const lx = mt.x * sc;
+      const ly = mt.y * heightScale * sc;
+      const lz = mt.z * sc;
+      const cx = wx + lx * cosP + lz * sinP;
+      const cy = wy + ly;
+      const cz = wz - lx * sinP + lz * cosP;
+
+      const mYaw = mt.yaw || 0;
+      const cosM = Math.cos(mYaw);
+      const sinM = Math.sin(mYaw);
+      // Local quad right (+X) and normal (+Z) rotated by mt.yaw, then by prop yaw
+      const rLx = cosM;
+      const rLz = -sinM;
+      const nLx = sinM;
+      const nLz = cosM;
+
+      const rx = rLx * cosP + rLz * sinP;
+      const rz = -rLx * sinP + rLz * cosP;
+      const nx = nLx * cosP + nLz * sinP;
+      const nz = -nLx * sinP + nLz * cosP;
+
+      const hw = mt.w * 0.5 * sc;
+      const hh = mt.h * 0.5 * heightScale * sc;
+
+      quads.push({
+        cx,
+        cy,
+        cz,
+        rx,
+        rz,
+        nx,
+        nz,
+        hw,
+        hh,
+        uv,
+        tint,
+        glitchAmt,
+        emissive: isExpansionEntity ? 1.35 : 1.25,
+        seed: (seedBase + m) * 0.13,
+      });
     }
   };
 
-  emitFromList(staticProps, false);
-  emitFromList(waystations, true);
+  if (staticIndex) {
+    if (camBounds) {
+      const cs = staticIndex.chunkSize;
+      const cx0 = clamp(Math.floor((camBounds.minX - 6) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
+      const cx1 = clamp(Math.floor((camBounds.maxX + 6) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
+      const cz0 = clamp(Math.floor((camBounds.minZ - 6) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
+      const cz1 = clamp(Math.floor((camBounds.maxZ + 6) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
+      for (let cz = cz0; cz <= cz1 && quads.length < MAX_SIGNAGE_QUADS; cz++) {
+        for (let cx = cx0; cx <= cx1 && quads.length < MAX_SIGNAGE_QUADS; cx++) {
+          const bucket = staticIndex.chunks[cz * SIGNAGE_CHUNK_GRID + cx];
+          for (let i = 0; i < bucket.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
+            const entry = bucket[i];
+            emitProp(entry.prop, entry.idx, false, staticIndex.tintCache);
+          }
+        }
+      }
+    } else {
+      const flat = staticIndex.flat;
+      for (let i = 0; i < flat.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
+        const entry = flat[i];
+        emitProp(entry.prop, entry.idx, false, staticIndex.tintCache);
+      }
+    }
+  }
+
+  for (let i = 0; i < waystations.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
+    emitProp(waystations[i], i, true, null);
+  }
 
   if (Array.isArray(buildings) && buildings.length > 0) {
     for (let i = 0; i < buildings.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
@@ -657,32 +768,81 @@ export class SignagePass {
       const tr = q.tint[0];
       const tg = q.tint[1];
       const tb = q.tint[2];
+      const nx = q.nx;
+      const nz = q.nz;
+      const glitchAmt = q.glitchAmt;
+      const emissive = q.emissive;
+      const seed = q.seed;
+      const xL = q.cx - dx;
+      const xR = q.cx + dx;
+      const zL = q.cz - dz;
+      const zR = q.cz + dz;
+      const yT = q.cy + q.hh;
+      const yB = q.cy - q.hh;
 
-      // 4 corners: TL (u0,v0), TR (u1,v0), BR (u1,v1), BL (u0,v1)
-      const corners: Array<[number, number, number, number, number]> = [
-        [q.cx - dx, q.cy + q.hh, q.cz - dz, u0, v0],
-        [q.cx + dx, q.cy + q.hh, q.cz + dz, u1, v0],
-        [q.cx + dx, q.cy - q.hh, q.cz + dz, u1, v1],
-        [q.cx - dx, q.cy - q.hh, q.cz - dz, u0, v1],
-      ];
+      // TL (u0, v0)
+      verts[vFloat++] = xL;
+      verts[vFloat++] = yT;
+      verts[vFloat++] = zL;
+      verts[vFloat++] = nx;
+      verts[vFloat++] = 0;
+      verts[vFloat++] = nz;
+      verts[vFloat++] = u0;
+      verts[vFloat++] = v0;
+      verts[vFloat++] = tr;
+      verts[vFloat++] = tg;
+      verts[vFloat++] = tb;
+      verts[vFloat++] = glitchAmt;
+      verts[vFloat++] = emissive;
+      verts[vFloat++] = seed;
 
-      for (let c = 0; c < 4; c++) {
-        const [px, py, pz, cu, cv] = corners[c];
-        verts[vFloat++] = px;
-        verts[vFloat++] = py;
-        verts[vFloat++] = pz;
-        verts[vFloat++] = q.nx;
-        verts[vFloat++] = 0;
-        verts[vFloat++] = q.nz;
-        verts[vFloat++] = cu;
-        verts[vFloat++] = cv;
-        verts[vFloat++] = tr;
-        verts[vFloat++] = tg;
-        verts[vFloat++] = tb;
-        verts[vFloat++] = q.glitchAmt;
-        verts[vFloat++] = q.emissive;
-        verts[vFloat++] = q.seed;
-      }
+      // TR (u1, v0)
+      verts[vFloat++] = xR;
+      verts[vFloat++] = yT;
+      verts[vFloat++] = zR;
+      verts[vFloat++] = nx;
+      verts[vFloat++] = 0;
+      verts[vFloat++] = nz;
+      verts[vFloat++] = u1;
+      verts[vFloat++] = v0;
+      verts[vFloat++] = tr;
+      verts[vFloat++] = tg;
+      verts[vFloat++] = tb;
+      verts[vFloat++] = glitchAmt;
+      verts[vFloat++] = emissive;
+      verts[vFloat++] = seed;
+
+      // BR (u1, v1)
+      verts[vFloat++] = xR;
+      verts[vFloat++] = yB;
+      verts[vFloat++] = zR;
+      verts[vFloat++] = nx;
+      verts[vFloat++] = 0;
+      verts[vFloat++] = nz;
+      verts[vFloat++] = u1;
+      verts[vFloat++] = v1;
+      verts[vFloat++] = tr;
+      verts[vFloat++] = tg;
+      verts[vFloat++] = tb;
+      verts[vFloat++] = glitchAmt;
+      verts[vFloat++] = emissive;
+      verts[vFloat++] = seed;
+
+      // BL (u0, v1)
+      verts[vFloat++] = xL;
+      verts[vFloat++] = yB;
+      verts[vFloat++] = zL;
+      verts[vFloat++] = nx;
+      verts[vFloat++] = 0;
+      verts[vFloat++] = nz;
+      verts[vFloat++] = u0;
+      verts[vFloat++] = v1;
+      verts[vFloat++] = tr;
+      verts[vFloat++] = tg;
+      verts[vFloat++] = tb;
+      verts[vFloat++] = glitchAmt;
+      verts[vFloat++] = emissive;
+      verts[vFloat++] = seed;
 
       // Double-triangle CCW winding facing outward (+normal)
       indices[iIdx++] = vBase;

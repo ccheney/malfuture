@@ -116,6 +116,14 @@ export class MinimapController {
   private _influenceImage: ImageData;
   private _lastInfSim: MinimapSimLike | null;
   private _lastInfVer: number;
+  private _bezelCanvas: HTMLCanvasElement;
+  private _bezelCtx: CanvasRenderingContext2D;
+  private _bezelSizeKey: string;
+  private _cachedMaglevRaw: unknown;
+  private _cachedMaglevLen: number;
+  private _cachedMaglevPts: Array<{ x: number; z: number }>;
+  private _unitDotBuckets: Map<string, number[]>;
+  private _unitColorPool: number[][];
   private _appEl: HTMLElement | null;
   private _draggingLeft: boolean;
 
@@ -160,6 +168,14 @@ export class MinimapController {
     this._influenceImage = this._influenceCtx.createImageData(MAP_SIZE, MAP_SIZE);
     this._lastInfSim = null;
     this._lastInfVer = -1;
+    this._bezelCanvas = document.createElement('canvas');
+    this._bezelCtx = this._bezelCanvas.getContext('2d')!;
+    this._bezelSizeKey = '';
+    this._cachedMaglevRaw = null;
+    this._cachedMaglevLen = -1;
+    this._cachedMaglevPts = [];
+    this._unitDotBuckets = new Map();
+    this._unitColorPool = [];
     this._appEl = typeof document !== 'undefined' ? document.getElementById('app') : null;
 
     this._draggingLeft = false;
@@ -402,26 +418,36 @@ export class MinimapController {
       ctx.drawImage(this._fogCanvas, 0, 0, W, H);
     }
 
-    // Subtle 4x4 tactical grid + soft inner radar bezel vignette
-    ctx.save();
-    ctx.strokeStyle = 'rgba(44, 246, 255, 0.055)';
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    for (let q = 1; q < 4; q++) {
-      const pos = (q / 4) * W;
-      ctx.moveTo(pos, 0);
-      ctx.lineTo(pos, H);
-      ctx.moveTo(0, pos);
-      ctx.lineTo(W, pos);
-    }
-    ctx.stroke();
+    // Subtle 4x4 tactical grid + soft inner radar bezel vignette (cached offscreen)
+    const bezelKey = `${W}x${H}:${this._dpr}`;
+    if (this._bezelSizeKey !== bezelKey && this._bezelCtx) {
+      this._bezelSizeKey = bezelKey;
+      this._bezelCanvas.width = Math.max(1, Math.round(W * this._dpr));
+      this._bezelCanvas.height = Math.max(1, Math.round(H * this._dpr));
+      const bctx = this._bezelCtx;
+      bctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
+      bctx.clearRect(0, 0, W, H);
+      bctx.strokeStyle = 'rgba(44, 246, 255, 0.055)';
+      bctx.lineWidth = 0.7;
+      bctx.beginPath();
+      for (let q = 1; q < 4; q++) {
+        const pos = (q / 4) * W;
+        bctx.moveTo(pos, 0);
+        bctx.lineTo(pos, H);
+        bctx.moveTo(0, pos);
+        bctx.lineTo(W, pos);
+      }
+      bctx.stroke();
 
-    const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.36, W * 0.5, H * 0.5, W * 0.72);
-    vig.addColorStop(0, 'rgba(5, 8, 14, 0)');
-    vig.addColorStop(1, 'rgba(5, 8, 14, 0.42)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, W, H);
-    ctx.restore();
+      const vig = bctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.36, W * 0.5, H * 0.5, W * 0.72);
+      vig.addColorStop(0, 'rgba(5, 8, 14, 0)');
+      vig.addColorStop(1, 'rgba(5, 8, 14, 0.42)');
+      bctx.fillStyle = vig;
+      bctx.fillRect(0, 0, W, H);
+    }
+    if (this._bezelCtx) {
+      ctx.drawImage(this._bezelCanvas, 0, 0, W, H);
+    }
 
     // Unified Base Influence Frontier contour (subtle unless actively placing a structure)
     const infField = sim.influenceField;
@@ -551,8 +577,12 @@ export class MinimapController {
       ctx.fillRect(px, py, pw, ph);
     }
 
-    // Tier 1: Units (clean anti-aliased dots, gold diamonds for Harvesters/Salvagers, chevrons for Gunships)
+    // Tier 1: Units (clean anti-aliased dots batched by color, gold diamonds for Harvesters/Salvagers, chevrons for Gunships)
     const units = sim.units || [];
+    for (const bucket of this._unitDotBuckets.values()) {
+      bucket.length = 0;
+    }
+    let hasStandardDots = false;
     for (const u of units) {
       if (!u || u.hp <= 0 || u.dead) continue;
       const wx = Number(u.wx ?? u.x ?? 0);
@@ -602,14 +632,41 @@ export class MinimapController {
         continue;
       }
 
+      const col = this._teamColorHex(sim, u.team);
+      let bucket = this._unitDotBuckets.get(col);
+      if (!bucket) {
+        bucket = [];
+        this._unitDotBuckets.set(col, bucket);
+      }
+      bucket.push(px, py);
+      hasStandardDots = true;
+    }
+
+    if (hasStandardDots) {
       ctx.beginPath();
-      ctx.arc(px, py, 2.35, 0, Math.PI * 2);
+      for (const bucket of this._unitDotBuckets.values()) {
+        for (let i = 0; i < bucket.length; i += 2) {
+          const px = bucket[i];
+          const py = bucket[i + 1];
+          ctx.moveTo(px + 2.35, py);
+          ctx.arc(px, py, 2.35, 0, Math.PI * 2);
+        }
+      }
       ctx.fillStyle = '#080c12';
       ctx.fill();
-      ctx.beginPath();
-      ctx.arc(px, py, 1.75, 0, Math.PI * 2);
-      ctx.fillStyle = this._teamColorHex(sim, u.team);
-      ctx.fill();
+
+      for (const [col, bucket] of this._unitDotBuckets.entries()) {
+        if (bucket.length === 0) continue;
+        ctx.beginPath();
+        for (let i = 0; i < bucket.length; i += 2) {
+          const px = bucket[i];
+          const py = bucket[i + 1];
+          ctx.moveTo(px + 1.75, py);
+          ctx.arc(px, py, 1.75, 0, Math.PI * 2);
+        }
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
     }
 
     // Active Recon Sweep Tactical Phosphor Radar Discs
@@ -882,12 +939,18 @@ export class MinimapController {
     const rawRoute = worldSys?.maglevRoute || worldSys?.maglev?.waypoints || sim.maglevRoute || sim.map?.maglevRoute;
     const rawRoutePts = Array.isArray(rawRoute) ? rawRoute : rawRoute?.points || rawRoute?.waypoints || null;
     if (Array.isArray(rawRoutePts) && rawRoutePts.length >= 2) {
-      const worldPts = rawRoutePts
-        .map((pt: AnyRecord | number[]) => this._entityWorldPos(pt))
-        .filter((p): p is { wx: number; wz: number } => Boolean(p))
-        .map((p) => ({ x: p.wx, z: p.wz }));
-      const splinePts = buildFilletedMaglevPath(worldPts, 8.0, 6).points;
-      const drawPts = splinePts.length >= 2 ? splinePts : worldPts;
+      if (this._cachedMaglevRaw !== rawRoutePts || this._cachedMaglevLen !== rawRoutePts.length) {
+        this._cachedMaglevRaw = rawRoutePts;
+        this._cachedMaglevLen = rawRoutePts.length;
+        const worldPts: Array<{ x: number; z: number }> = [];
+        for (let pi = 0; pi < rawRoutePts.length; pi++) {
+          const p = this._entityWorldPos(rawRoutePts[pi]);
+          if (p) worldPts.push({ x: p.wx, z: p.wz });
+        }
+        const splinePts = buildFilletedMaglevPath(worldPts, 8.0, 6).points;
+        this._cachedMaglevPts = splinePts.length >= 2 ? splinePts : worldPts;
+      }
+      const drawPts = this._cachedMaglevPts;
       const closed = rawRoute?.closed !== false;
       const segLimit = closed ? drawPts.length : drawPts.length - 1;
       let started = false;
@@ -1313,14 +1376,28 @@ export class MinimapController {
     const relics = relicSys?.relics || relicSys?.cores || [];
     if (!Array.isArray(relics) || relics.length === 0) return;
 
-    const unitById = new Map<number, AnyRecord>();
-    for (const u of sim.units || []) {
-      if (u && !u.dead) unitById.set(u.id, u);
-    }
-    const bldgById = new Map<number, AnyRecord>();
-    for (const b of sim.buildings || []) {
-      if (b && !b.dead) bldgById.set(b.id, b);
-    }
+    const unitMap = sim.unitById instanceof Map ? sim.unitById : null;
+    const bldgMap = sim.buildingById instanceof Map ? sim.buildingById : null;
+    const getUnitById = (id: number): AnyRecord | undefined => {
+      if (unitMap) {
+        const u = unitMap.get(id);
+        return u && !u.dead ? u : undefined;
+      }
+      for (const u of sim.units || []) {
+        if (u && !u.dead && u.id === id) return u;
+      }
+      return undefined;
+    };
+    const getBldgById = (id: number): AnyRecord | undefined => {
+      if (bldgMap) {
+        const b = bldgMap.get(id);
+        return b && !b.dead ? b : undefined;
+      }
+      for (const b of sim.buildings || []) {
+        if (b && !b.dead && b.id === id) return b;
+      }
+      return undefined;
+    };
 
     for (let i = 0; i < relics.length; i++) {
       const r = relics[i];
@@ -1330,9 +1407,9 @@ export class MinimapController {
       const isSocketed = r.socketBuildingId != null;
 
       if (isCarried) {
-        pos = this._entityWorldPos(unitById.get(r.carrierId)) || this._entityWorldPos(r);
+        pos = this._entityWorldPos(getUnitById(r.carrierId)) || this._entityWorldPos(r);
       } else if (isSocketed) {
-        pos = this._entityWorldPos(bldgById.get(r.socketBuildingId)) || this._entityWorldPos(r);
+        pos = this._entityWorldPos(getBldgById(r.socketBuildingId)) || this._entityWorldPos(r);
       } else {
         pos = this._entityWorldPos(r);
       }
@@ -1352,7 +1429,7 @@ export class MinimapController {
       if (isCarried) {
         // Expanding carrier beacon visible through Fog of War ONLY while actively carried
         const ringPhase = (timeSec * 1.15 + i * 0.25) % 1;
-        const cTeam = r.carrierTeam ?? unitById.get(r.carrierId)?.team ?? -1;
+        const cTeam = r.carrierTeam ?? getUnitById(r.carrierId)?.team ?? -1;
         const ringCol = cTeam >= 0 ? this._teamColorHex(sim, cTeam) : '#2cf6ff';
         ctx.strokeStyle = ringCol;
         ctx.lineWidth = 1.6;

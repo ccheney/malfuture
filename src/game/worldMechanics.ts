@@ -263,6 +263,7 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
   beams?: Array<Record<string, unknown>>;
   teams?: TeamState[];
   units?: UnitState[];
+  unitById?: Map<number, UnitState>;
   isEnemyTeam?: (teamA: number, teamB: number) => boolean;
   _getAlliance?: (team: number) => number;
   recalculateEconomy?: () => void;
@@ -429,14 +430,29 @@ export function buildFilletedMaglevPath(
 
 export function sampleClosedPath(
   path: FilletedClosedPath | null | undefined,
-  dist: number
+  dist: number,
+  out?: { x: number; z: number; yaw: number }
 ): { x: number; z: number; yaw: number } {
   const pts = path?.points;
   const total = path?.totalLen || 0;
   if (!pts || pts.length === 0 || total <= 0) {
+    if (out) {
+      out.x = WORLD_SIZE * 0.5;
+      out.z = WORLD_SIZE * 0.5;
+      out.yaw = 0;
+      return out;
+    }
     return { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5, yaw: 0 };
   }
-  if (pts.length === 1) return { x: pts[0].x, z: pts[0].z, yaw: pts[0].yaw };
+  if (pts.length === 1) {
+    if (out) {
+      out.x = pts[0].x;
+      out.z = pts[0].z;
+      out.yaw = pts[0].yaw;
+      return out;
+    }
+    return { x: pts[0].x, z: pts[0].z, yaw: pts[0].yaw };
+  }
 
   const d = ((dist % total) + total) % total;
   const n = pts.length;
@@ -457,12 +473,31 @@ export function sampleClosedPath(
   const nextDist = idx === n - 1 ? total : b.cumDist;
   const segLen = Math.max(1e-4, nextDist - a.cumDist);
   const t = clamp((d - a.cumDist) / segLen, 0, 1);
-  return {
-    x: a.x + (b.x - a.x) * t,
-    z: a.z + (b.z - a.z) * t,
-    yaw: Math.atan2(b.x - a.x, b.z - a.z),
-  };
+  const x = a.x + (b.x - a.x) * t;
+  const z = a.z + (b.z - a.z) * t;
+  const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+  if (out) {
+    out.x = x;
+    out.z = z;
+    out.yaw = yaw;
+    return out;
+  }
+  return { x, z, yaw };
 }
+
+const _leadSampleScratch = { x: 0, z: 0, yaw: 0 };
+const FLAT_HIGH_GROUND_BONUS = Object.freeze({
+  hasHighGround: false,
+  rangeMult: 1.0,
+  damageMult: 1.0,
+  sightBonus: 0,
+  elevDiff: 0,
+});
+
+const _bridgeObbCache = new WeakMap<
+  ReadonlyArray<Record<string, any>>,
+  { mask: number; len: number; obbs: BridgeObb[] }
+>();
 
 export interface BridgeObb {
   cx: number;
@@ -478,6 +513,14 @@ export interface BridgeObb {
 
 export function getBridgeObbList(bridges: ReadonlyArray<Record<string, any>> | undefined | null): BridgeObb[] {
   if (!Array.isArray(bridges) || bridges.length === 0) return [];
+  const len = bridges.length;
+  let mask = 0;
+  for (let i = 0; i < len; i++) {
+    const br = bridges[i];
+    if (br && br.state !== 'destroyed') mask |= 1 << (i & 30);
+  }
+  const cached = _bridgeObbCache.get(bridges);
+  if (cached && cached.len === len && cached.mask === mask) return cached.obbs;
   const out: BridgeObb[] = [];
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
@@ -511,6 +554,7 @@ export function getBridgeObbList(bridges: ReadonlyArray<Record<string, any>> | u
       deckY: typeof br.y === 'number' && Number.isFinite(br.y) ? br.y : 0.22,
     });
   }
+  _bridgeObbCache.set(bridges, { mask, len, obbs: out });
   return out;
 }
 
@@ -1370,6 +1414,7 @@ export class WorldMechanics {
     if (Array.isArray(units)) {
       const idx = units.findIndex((item) => item && item.id === unit.id);
       if (idx >= 0) units.splice(idx, 1);
+      this.sim?.unitById?.delete?.(unit.id);
     }
 
     this._emitPopup(`GARRISONED (${sp.occupants.length}/${MAX_GARRISON_OCCUPANTS})`, sp.x, sp.z, unit.team, '#a8ff4a');
@@ -1390,7 +1435,12 @@ export class WorldMechanics {
       if (typeof this.sim?.spawnUnit === 'function') {
         const spawned = this.sim.spawnUnit(occ.team, occ.type, pos.x, pos.z, occ.yaw || 0);
         if (spawned) {
+          const tempId = spawned.id;
           spawned.id = occ.id;
+          if (this.sim.unitById) {
+            this.sim.unitById.delete(tempId);
+            this.sim.unitById.set(occ.id, spawned);
+          }
           spawned.hp = Math.min(spawned.maxHp, Math.max(1, occ.hp));
           spawned.kills = occ.kills || 0;
           spawned.vetRank = occ.vetRank || 0;
@@ -1400,6 +1450,7 @@ export class WorldMechanics {
       } else {
         const fallback = { ...occ, x: pos.x, z: pos.z, garrisonedIn: null };
         this.sim?.units?.push(fallback as unknown as UnitState);
+        this.sim?.unitById?.set?.(occ.id, fallback as unknown as UnitState);
         restored = fallback;
       }
       if (restored) ejected.push(restored);
@@ -1466,7 +1517,7 @@ export class WorldMechanics {
     target: { x: number; y?: number; z: number } | null | undefined
   ): { hasHighGround: boolean; rangeMult: number; damageMult: number; sightBonus: number; elevDiff: number } {
     if (!attacker || !target) {
-      return { hasHighGround: false, rangeMult: 1.0, damageMult: 1.0, sightBonus: 0, elevDiff: 0 };
+      return FLAT_HIGH_GROUND_BONUS;
     }
     const aElev =
       typeof this.sim?.map?.getHeightAtWorld === 'function'
@@ -1487,13 +1538,7 @@ export class WorldMechanics {
         elevDiff,
       };
     }
-    return {
-      hasHighGround: false,
-      rangeMult: 1.0,
-      damageMult: 1.0,
-      sightBonus: 0,
-      elevDiff,
-    };
+    return FLAT_HIGH_GROUND_BONUS;
   }
 
   // ---- 7. COLLAPSIBLE URBAN CHOKEPOINTS ----
@@ -1601,14 +1646,50 @@ export class WorldMechanics {
 
       // Sapper instant proximity capture, or ground combat unit capture hold (3.5s)
       let capturedBySapper = false;
-      for (let ui = 0; ui < units.length; ui++) {
-        const u = units[ui];
-        if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
-        if (u.team === lm.owner) continue;
-        if (Math.hypot(u.x - lm.x, u.z - lm.z) <= 4.2) {
-          this.captureLandmark(u, lm.id);
+      if (sim?._unitGridBuiltTick === sim?.tick && sim?._unitGridCells) {
+        const invCell = 1.0 / (sim._unitGridCellSize || 10);
+        const dim = sim._unitGridDim || 29;
+        const maxC = dim - 1;
+        const minCx = clamp(Math.floor((lm.x - 4.2) * invCell), 0, maxC);
+        const maxCx = clamp(Math.floor((lm.x + 4.2) * invCell), 0, maxC);
+        const minCz = clamp(Math.floor((lm.z - 4.2) * invCell), 0, maxC);
+        const maxCz = clamp(Math.floor((lm.z + 4.2) * invCell), 0, maxC);
+        let bestSapper: UnitState | null = null;
+        let bestIdx = Infinity;
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const rowOff = cz * dim;
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            const cell = sim._unitGridCells[rowOff + cx];
+            for (let ui = 0; ui < cell.length; ui++) {
+              const u = cell[ui];
+              if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
+              if (u.team === lm.owner) continue;
+              const dx = u.x - lm.x;
+              const dz = u.z - lm.z;
+              if (dx * dx + dz * dz <= 4.2 * 4.2) {
+                const idx = u._simIdx ?? ui;
+                if (idx < bestIdx) {
+                  bestIdx = idx;
+                  bestSapper = u;
+                }
+              }
+            }
+          }
+        }
+        if (bestSapper) {
+          this.captureLandmark(bestSapper, lm.id);
           capturedBySapper = true;
-          break;
+        }
+      } else {
+        for (let ui = 0; ui < units.length; ui++) {
+          const u = units[ui];
+          if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
+          if (u.team === lm.owner) continue;
+          if (Math.hypot(u.x - lm.x, u.z - lm.z) <= 4.2) {
+            this.captureLandmark(u, lm.id);
+            capturedBySapper = true;
+            break;
+          }
         }
       }
       if (!capturedBySapper) {
@@ -1618,17 +1699,8 @@ export class WorldMechanics {
         }
       }
 
-      if (lm.owner >= 0) {
-        if (lm.type === 'overwatch_spire') {
-          const lt = sim?.localTeam ?? 0;
-          if (lm.owner === lt || sim?.isAllyTeam?.(lt, lm.owner)) {
-            sim?.fog?.revealCircle?.(lm.tx + 0.5, lm.tz + 0.5, 24);
-          }
-          const ownerFog = sim?.teamFogs?.[lm.owner];
-          ownerFog?.revealCircle?.(lm.tx + 0.5, lm.tz + 0.5, 24);
-        } else if (lm.type === 'nano_gantry') {
-          activeRepairTeams.add(lm.owner);
-        }
+      if (lm.owner >= 0 && lm.type === 'nano_gantry') {
+        activeRepairTeams.add(lm.owner);
       }
     }
 
@@ -1660,18 +1732,56 @@ export class WorldMechanics {
     captureSec: number,
     dt: number
   ): { captured: boolean; prevOwner?: number; newOwner?: number } {
-    const units = this.sim?.units || [];
+    const sim = this.sim;
+    const units = sim?.units || [];
     let soleTeam = -1;
+    let soleIdx = Infinity;
     let contested = false;
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.hp <= 0 || u.team < 0 || u.flying || u.garrisonedIn) continue;
-      if (Math.hypot(u.x - point.x, u.z - point.z) <= radius) {
-        if (soleTeam === -1) {
-          soleTeam = u.team;
-        } else if (soleTeam !== u.team && !this.sim?.isAllyTeam?.(soleTeam, u.team)) {
-          contested = true;
-          break;
+    const r2 = radius * radius;
+    if (sim?._unitGridBuiltTick === sim?.tick && sim?._unitGridCells) {
+      const invCell = 1.0 / (sim._unitGridCellSize || 10);
+      const dim = sim._unitGridDim || 29;
+      const maxC = dim - 1;
+      const minCx = clamp(Math.floor((point.x - radius) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((point.x + radius) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((point.z - radius) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((point.z + radius) * invCell), 0, maxC);
+      for (let cz = minCz; cz <= maxCz && !contested; cz++) {
+        const rowOff = cz * dim;
+        for (let cx = minCx; cx <= maxCx && !contested; cx++) {
+          const cell = sim._unitGridCells[rowOff + cx];
+          for (let i = 0; i < cell.length; i++) {
+            const u = cell[i];
+            if (!u || u.hp <= 0 || u.team < 0 || u.flying || u.garrisonedIn) continue;
+            const dx = u.x - point.x;
+            const dz = u.z - point.z;
+            if (dx * dx + dz * dz <= r2) {
+              const idx = u._simIdx ?? i;
+              if (soleTeam === -1) {
+                soleTeam = u.team;
+                soleIdx = idx;
+              } else if (soleTeam !== u.team && !sim?.isAllyTeam?.(soleTeam, u.team)) {
+                contested = true;
+                break;
+              } else if (idx < soleIdx) {
+                soleTeam = u.team;
+                soleIdx = idx;
+              }
+            }
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (!u || u.hp <= 0 || u.team < 0 || u.flying || u.garrisonedIn) continue;
+        if (Math.hypot(u.x - point.x, u.z - point.z) <= radius) {
+          if (soleTeam === -1) {
+            soleTeam = u.team;
+          } else if (soleTeam !== u.team && !sim?.isAllyTeam?.(soleTeam, u.team)) {
+            contested = true;
+            break;
+          }
         }
       }
     }
@@ -1781,12 +1891,17 @@ export class WorldMechanics {
     arcDist = (arcDist + train.speed * dt) % totalLen;
     train.arcDist = arcDist;
 
-    const lead = sampleClosedPath(spline, arcDist);
+    const lead = sampleClosedPath(spline, arcDist, _leadSampleScratch);
     train.x = lead.x;
     train.z = lead.z;
     train.y = computeMaglevBridgeClearanceY(sim, lead.x, lead.z, getGroundY(sim, lead.x, lead.z) + 1.08);
     train.yaw = lerpAngle(train.yaw, lead.yaw, clamp(dt * 12, 0, 1));
-    train.cars = [sampleClosedPath(spline, arcDist - 4.8), sampleClosedPath(spline, arcDist - 9.6)];
+    if (!Array.isArray(train.cars) || train.cars.length !== 2) {
+      train.cars = [sampleClosedPath(spline, arcDist - 4.8), sampleClosedPath(spline, arcDist - 9.6)];
+    } else {
+      sampleClosedPath(spline, arcDist - 4.8, train.cars[0]);
+      sampleClosedPath(spline, arcDist - 9.6, train.cars[1]);
+    }
 
     // Stop & dock at Waystations, delivering freight payouts to controlling team
     for (let i = 0; i < this.maglev.waystations.length; i++) {
@@ -1822,17 +1937,53 @@ export class WorldMechanics {
   }
 
   _updateBridges(_dt: number): void {
-    const units = this.sim?.units || [];
+    const sim = this.sim;
+    const units = sim?.units || [];
+    const useGrid = sim?._unitGridBuiltTick === sim?.tick && Boolean(sim?._unitGridCells);
+    const invCell = useGrid ? 1.0 / (sim?._unitGridCellSize || 10) : 0;
+    const dim = useGrid ? sim?._unitGridDim || 29 : 0;
+    const maxC = dim - 1;
     for (let i = 0; i < this.bridges.length; i++) {
       const b = this.bridges[i];
       if (b.state !== 'destroyed') continue;
       // Auto-hack if friendly Sapper stands at Kiosk
-      for (let ui = 0; ui < units.length; ui++) {
-        const u = units[ui];
-        if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
-        if (Math.hypot(u.x - b.kioskX, u.z - b.kioskZ) <= 2.8) {
-          this.hackBridge(u, b.id);
-          break;
+      if (useGrid && sim?._unitGridCells) {
+        const minCx = clamp(Math.floor((b.kioskX - 2.8) * invCell), 0, maxC);
+        const maxCx = clamp(Math.floor((b.kioskX + 2.8) * invCell), 0, maxC);
+        const minCz = clamp(Math.floor((b.kioskZ - 2.8) * invCell), 0, maxC);
+        const maxCz = clamp(Math.floor((b.kioskZ + 2.8) * invCell), 0, maxC);
+        let bestSapper: UnitState | null = null;
+        let bestIdx = Infinity;
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const rowOff = cz * dim;
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            const cell = sim._unitGridCells[rowOff + cx];
+            for (let ui = 0; ui < cell.length; ui++) {
+              const u = cell[ui];
+              if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
+              const dx = u.x - b.kioskX;
+              const dz = u.z - b.kioskZ;
+              if (dx * dx + dz * dz <= 2.8 * 2.8) {
+                const idx = u._simIdx ?? ui;
+                if (idx < bestIdx) {
+                  bestIdx = idx;
+                  bestSapper = u;
+                }
+              }
+            }
+          }
+        }
+        if (bestSapper) {
+          this.hackBridge(bestSapper, b.id);
+        }
+      } else {
+        for (let ui = 0; ui < units.length; ui++) {
+          const u = units[ui];
+          if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
+          if (Math.hypot(u.x - b.kioskX, u.z - b.kioskZ) <= 2.8) {
+            this.hackBridge(u, b.id);
+            break;
+          }
         }
       }
     }
@@ -1841,6 +1992,10 @@ export class WorldMechanics {
   _updateGarrisons(dt: number): void {
     const sim = this.sim;
     const units = sim?.units || [];
+    const useGrid = sim?._unitGridBuiltTick === sim?.tick && Boolean(sim?._unitGridCells);
+    const invCell = useGrid ? 1.0 / (sim?._unitGridCellSize || 10) : 0;
+    const dim = useGrid ? sim?._unitGridDim || 29 : 0;
+    const maxC = dim - 1;
     for (let i = 0; i < this.garrisons.length; i++) {
       const g = this.garrisons[i];
       if (g.destroyed || g.occupants.length === 0 || g.owner < 0) continue;
@@ -1859,15 +2014,42 @@ export class WorldMechanics {
 
       let target: UnitState | null = null;
       let bestDist = range;
-      for (let ui = 0; ui < units.length; ui++) {
-        const u = units[ui];
-        if (!u || u.hp <= 0) continue;
-        if (!sim?.isEnemyTeam?.(g.owner, u.team)) continue;
-        if (u.flying && !canHitAir) continue;
-        const d = Math.hypot(u.x - g.x, u.z - g.z);
-        if (d <= bestDist) {
-          bestDist = d;
-          target = u;
+      let bestIdx = Infinity;
+      if (useGrid && sim?._unitGridCells) {
+        const minCx = clamp(Math.floor((g.x - range) * invCell), 0, maxC);
+        const maxCx = clamp(Math.floor((g.x + range) * invCell), 0, maxC);
+        const minCz = clamp(Math.floor((g.z - range) * invCell), 0, maxC);
+        const maxCz = clamp(Math.floor((g.z + range) * invCell), 0, maxC);
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const rowOff = cz * dim;
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            const cell = sim._unitGridCells[rowOff + cx];
+            for (let ui = 0; ui < cell.length; ui++) {
+              const u = cell[ui];
+              if (!u || u.hp <= 0) continue;
+              if (!sim?.isEnemyTeam?.(g.owner, u.team)) continue;
+              if (u.flying && !canHitAir) continue;
+              const d = Math.hypot(u.x - g.x, u.z - g.z);
+              const idx = u._simIdx ?? ui;
+              if (d < bestDist || (d === bestDist && idx < bestIdx)) {
+                bestDist = d;
+                bestIdx = idx;
+                target = u;
+              }
+            }
+          }
+        }
+      } else {
+        for (let ui = 0; ui < units.length; ui++) {
+          const u = units[ui];
+          if (!u || u.hp <= 0) continue;
+          if (!sim?.isEnemyTeam?.(g.owner, u.team)) continue;
+          if (u.flying && !canHitAir) continue;
+          const d = Math.hypot(u.x - g.x, u.z - g.z);
+          if (d <= bestDist) {
+            bestDist = d;
+            target = u;
+          }
         }
       }
 

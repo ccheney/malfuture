@@ -597,8 +597,29 @@ export const terrainPassMethods = {
     }
 
     gl.bindVertexArray(this.terrainMesh.vao);
-    gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
-    this._stats.drawCalls++;
-    this._stats.triangles += this.terrainMesh.indexCount / 3;
+    const size = this.mapSize;
+    const expectedTotal = size * size * 6;
+    const b = this._ambientCullBounds;
+    if (
+      b &&
+      size > 0 &&
+      this.terrainMesh.indexCount === expectedTotal &&
+      b.maxZ > b.minZ &&
+      Number.isFinite(b.minZ) &&
+      Number.isFinite(b.maxZ)
+    ) {
+      const tzMin = clamp(Math.floor(b.minZ / TILE_SIZE) - 3, 0, size - 1);
+      const tzMax = clamp(Math.ceil(b.maxZ / TILE_SIZE) + 3, 0, size - 1);
+      const rowIndices = size * 6;
+      const drawCount = (tzMax - tzMin + 1) * rowIndices;
+      const offsetBytes = tzMin * rowIndices * 4;
+      gl.drawElements(gl.TRIANGLES, drawCount, gl.UNSIGNED_INT, offsetBytes);
+      this._stats.drawCalls++;
+      this._stats.triangles += drawCount / 3;
+    } else {
+      gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
+      this._stats.drawCalls++;
+      this._stats.triangles += this.terrainMesh.indexCount / 3;
+    }
   },
 };

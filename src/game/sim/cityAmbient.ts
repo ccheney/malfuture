@@ -15,6 +15,21 @@ const CARDINAL_DIRS: ReadonlyArray<[number, number]> = [
 ];
 const GROUND_LANE_OFFSET = 0.3 * TILE_SIZE; // 0.60 world units right-of-center for clean two-way passing
 
+function isAsphaltTile(
+  biomes: Uint8Array,
+  walkGrid: Uint8Array,
+  buildingGrid: Uint8Array,
+  tx: number,
+  tz: number
+): boolean {
+  if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
+  const idx = tz * MAP_SIZE + tx;
+  return biomes[idx] === BIOME.ASPHALT && walkGrid[idx] === 1 && buildingGrid[idx] === 0;
+}
+
+const _dirtyAmbientMaskTiles = new Int32Array(MAP_SIZE * MAP_SIZE);
+let _dirtyAmbientMaskCount = 0;
+
 export const cityAmbientMethods = {
   _initAmbientCity(this: Simulation): void {
     const rng = this._ambientRng;
@@ -416,19 +431,37 @@ export const cityAmbientMethods = {
     const craterDepth = this.map.craterDepth;
     const unitMask = this._ambientUnitMask;
 
-    // Stamp live ground units into O(1) occupancy mask once per tick (zero nested loops!)
-    unitMask.fill(0);
+    // Clear only tiles stamped last tick (plus fallback full zero if sim/mask instance changed)
+    const simMeta = this as { _ambientMaskSimRef?: Uint8Array; _ambientDirtyLen?: number };
+    if (simMeta._ambientMaskSimRef !== unitMask) {
+      unitMask.fill(0);
+      simMeta._ambientMaskSimRef = unitMask;
+      _dirtyAmbientMaskCount = 0;
+    } else {
+      for (let k = 0; k < _dirtyAmbientMaskCount; k++) {
+        unitMask[_dirtyAmbientMaskTiles[k]] = 0;
+      }
+      _dirtyAmbientMaskCount = 0;
+    }
+    const stampMask = (idx: number): void => {
+      if (unitMask[idx] === 0) {
+        unitMask[idx] = 1;
+        if (_dirtyAmbientMaskCount < _dirtyAmbientMaskTiles.length) {
+          _dirtyAmbientMaskTiles[_dirtyAmbientMaskCount++] = idx;
+        }
+      }
+    };
     for (let uIdx = 0; uIdx < this.units.length; uIdx++) {
       const u = this.units[uIdx];
       if (!u || u.hp <= 0 || u.flying) continue;
       const utx = clamp(Math.floor(u.x / TILE_SIZE), 1, MAP_SIZE - 2);
       const utz = clamp(Math.floor(u.z / TILE_SIZE), 1, MAP_SIZE - 2);
       const base = utz * MAP_SIZE + utx;
-      unitMask[base] = 1;
-      unitMask[base - 1] = 1;
-      unitMask[base + 1] = 1;
-      unitMask[base - MAP_SIZE] = 1;
-      unitMask[base + MAP_SIZE] = 1;
+      stampMask(base);
+      stampMask(base - 1);
+      stampMask(base + 1);
+      stampMask(base - MAP_SIZE);
+      stampMask(base + MAP_SIZE);
     }
 
     // 1. Multi-plane city-center flying hover-cars + sparse inter-city commuter airways (zero allocations)
@@ -485,11 +518,9 @@ export const cityAmbientMethods = {
     }
 
     // 2. Two-way lane-offset ground cars following BIOME.ASPHALT network (O(1) unit yielding, zero allocations)
-    const isAsphalt = (tx: number, tz: number): boolean => {
-      if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
-      const idx = tz * MAP_SIZE + tx;
-      return biomes[idx] === BIOME.ASPHALT && walkGrid[idx] === 1 && buildingGrid[idx] === 0;
-    };
+    const ch = this.map.cornerHeights;
+    const stride = MAP_SIZE + 1;
+    const tVer = this.terrainVersion ?? 0;
 
     for (let i = 0; i < this.groundTraffic.length; i++) {
       const car = this.groundTraffic[i];
@@ -506,7 +537,7 @@ export const cityAmbientMethods = {
           for (let d = 0; d < 4; d++) {
             const nx = rtx + CARDINAL_DIRS[d][0];
             const nz = rtz + CARDINAL_DIRS[d][1];
-            if (isAsphalt(nx, nz)) {
+            if (isAsphaltTile(biomes, walkGrid, buildingGrid, nx, nz)) {
               car.nextTx = nx;
               car.nextTz = nz;
               break;
@@ -527,14 +558,17 @@ export const cityAmbientMethods = {
 
       // Check for deep crater ahead -> reverse cleanly
       const nextIdx = car.nextTz * MAP_SIZE + car.nextTx;
-      if ((craterDepth && craterDepth[nextIdx] > 0.35) || !isAsphalt(car.nextTx, car.nextTz)) {
+      if (
+        (craterDepth && craterDepth[nextIdx] > 0.35) ||
+        !isAsphaltTile(biomes, walkGrid, buildingGrid, car.nextTx, car.nextTz)
+      ) {
         const prevTx = car.tx;
         const prevTz = car.tz;
         car.tx = car.nextTx;
         car.tz = car.nextTz;
         car.nextTx = prevTx;
         car.nextTz = prevTz;
-        if (!isAsphalt(car.nextTx, car.nextTz)) {
+        if (!isAsphaltTile(biomes, walkGrid, buildingGrid, car.nextTx, car.nextTz)) {
           car.nextTx = car.tx;
           car.nextTz = car.tz;
         }
@@ -579,7 +613,7 @@ export const cityAmbientMethods = {
           const ddz = CARDINAL_DIRS[d][1];
           const ntx = curTx + ddx;
           const ntz = curTz + ddz;
-          if (!isAsphalt(ntx, ntz)) continue;
+          if (!isAsphaltTile(biomes, walkGrid, buildingGrid, ntx, ntz)) continue;
           const nIdx = ntz * MAP_SIZE + ntx;
           if (craterDepth && craterDepth[nIdx] > 0.35) continue;
           if (ddx === dirX && ddz === dirZ) {
@@ -645,7 +679,7 @@ export const cityAmbientMethods = {
                 for (let d = 0; d < 4; d++) {
                   const candX = dest.tx + CARDINAL_DIRS[d][0];
                   const candZ = dest.tz + CARDINAL_DIRS[d][1];
-                  if (isAsphalt(candX, candZ)) {
+                  if (isAsphaltTile(biomes, walkGrid, buildingGrid, candX, candZ)) {
                     ntx = candX;
                     ntz = candZ;
                     break;
@@ -684,7 +718,25 @@ export const cityAmbientMethods = {
         const step = Math.min(dist, car.speed * dt);
         car.x = clamp(car.x + (dx / dist) * step, 2.0, WORLD_SIZE - 2.0);
         car.z = clamp(car.z + (dz / dist) * step, 2.0, WORLD_SIZE - 2.0);
-        car.y = this.map.getHeightAtWorld(car.x, car.z);
+        const cTx = clamp(Math.floor(car.x / TILE_SIZE), 0, MAP_SIZE - 1);
+        const cTz = clamp(Math.floor(car.z / TILE_SIZE), 0, MAP_SIZE - 1);
+        const cCache = car as { _hTileIdx?: number; _hVer?: number };
+        const tIdx = cTz * MAP_SIZE + cTx;
+        if (ch && cCache._hTileIdx === tIdx && cCache._hVer === tVer) {
+          // Flat tile height cached from same tile & terrain version
+        } else {
+          car.y = this.map.getHeightAtWorld(car.x, car.z);
+          if (ch) {
+            const c0 = cTz * stride + cTx;
+            const y00 = ch[c0];
+            if (y00 === ch[c0 + 1] && y00 === ch[c0 + stride] && y00 === ch[c0 + stride + 1]) {
+              cCache._hTileIdx = tIdx;
+              cCache._hVer = tVer;
+            } else {
+              cCache._hTileIdx = -1;
+            }
+          }
+        }
         const desiredYaw = Math.atan2(dx, dz);
         car.yaw = lerpAngle(car.yaw, desiredYaw, clamp(10.0 * dt, 0, 1));
       }
@@ -721,12 +773,27 @@ export const cityAmbientMethods = {
       const nIdx = nTz * MAP_SIZE + nTx;
       const nBiome = biomes[nIdx];
       const canStep =
-        this.pathfinder.isTileWalkable(nTx, nTz) && nBiome !== BIOME.SEEP && (c.panicking || nBiome !== BIOME.ASPHALT);
+        this.pathfinder._isTileWalkableFast(nTx, nTz, -1, 0) &&
+        nBiome !== BIOME.SEEP &&
+        (c.panicking || nBiome !== BIOME.ASPHALT);
 
       if (canStep) {
         c.x = nx;
         c.z = nz;
-        c.y = this.map.getHeightAtWorld(c.x, c.z);
+        const pCache = c as { _hTileIdx?: number; _hVer?: number };
+        if (!(ch && pCache._hTileIdx === nIdx && pCache._hVer === tVer)) {
+          c.y = this.map.getHeightAtWorld(c.x, c.z);
+          if (ch) {
+            const c0 = nTz * stride + nTx;
+            const y00 = ch[c0];
+            if (y00 === ch[c0 + 1] && y00 === ch[c0 + stride] && y00 === ch[c0 + stride + 1]) {
+              pCache._hTileIdx = nIdx;
+              pCache._hVer = tVer;
+            } else {
+              pCache._hTileIdx = -1;
+            }
+          }
+        }
       } else {
         const turnAng = c.yaw + (rng.next() < 0.5 ? 1.57 : -1.57) + rng.range(-0.4, 0.4);
         c.vx = Math.sin(turnAng) * c.speed;
