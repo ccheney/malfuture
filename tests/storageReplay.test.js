@@ -438,12 +438,14 @@ test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve sub
   const wps = simA.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
   const ruins = simA.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
   const tunnels = simA.worldMechanics.collapsibleChokes.filter((c) => c.kind === 'tunnel');
-  const causeways = simA.worldMechanics.bridges.filter((b) => b.kind === 'causeway');
+  // Since the Phase 1 span rule, the short spans here are built as bridges; causeway kind parity is
+  // checked on shattered_causeway in the net snapshot test. Any span works for the round trip.
+  const causeways = simA.worldMechanics.bridges.filter((b) => b.kind === 'causeway' || b.kind === 'bridge');
   assert.ok(subs.length >= 2, 'Expected multiple substations with unique IDs');
   assert.ok(wps.length >= 2, 'Expected multiple watch_posts with unique IDs');
   assert.ok(ruins.length >= 1, 'Expected fortified_ruin garrison');
   assert.ok(tunnels.length >= 1, 'Expected tunnel choke');
-  assert.ok(causeways.length >= 1, 'Expected causeway crossing');
+  assert.ok(causeways.length >= 1, 'Expected a bridge or causeway span');
   assert.equal(new Set(subs.map((s) => s.id)).size, subs.length, 'Substation IDs must be unique');
   assert.equal(new Set(wps.map((w) => w.id)).size, wps.length, 'Watch Post IDs must be unique');
 
@@ -558,7 +560,7 @@ test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve sub
   const causewayB = simB.worldMechanics.bridges.find((b) => b.id === causeway.id);
   const viaductB = simB.worldMechanics.bridges.find((b) => b.id === 'viaduct_test');
   const tunnelB = simB.worldMechanics.collapsibleChokes.find((c) => c.id === tunnel.id);
-  assert.equal(causewayB?.kind, 'causeway');
+  assert.equal(causewayB?.kind, causeway.kind);
   assert.equal(causewayB?.state, 'destroyed');
   assert.equal(viaductB?.kind, 'viaduct');
   assert.equal(viaductB?.state, 'destroyed');

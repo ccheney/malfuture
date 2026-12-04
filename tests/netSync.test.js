@@ -1372,7 +1372,9 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   const wps = host.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
   const ruins = host.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
   const tunnels = host.worldMechanics.collapsibleChokes.filter((c) => c.kind === 'tunnel');
-  const causeways = host.worldMechanics.bridges.filter((b) => b.kind === 'causeway');
+  // Since the Phase 1 span rule, the short spans here are built as bridges; causeway kind parity is
+  // checked on shattered_causeway below. Any span works for the sync round trip.
+  const causeways = host.worldMechanics.bridges.filter((b) => b.kind === 'causeway' || b.kind === 'bridge');
   assert.ok(subs.length >= 2 && wps.length >= 2 && ruins.length >= 1 && tunnels.length >= 1 && causeways.length >= 1);
 
   // Add a viaduct on both host and guest matching a clean road link (with no other crossings) in worldGraph
@@ -1501,7 +1503,7 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   const gCauseway = guest.worldMechanics.bridges.find((b) => b.id === causeway.id);
   const gViaduct = guest.worldMechanics.bridges.find((b) => b.id === 'viaduct_sync');
   const gTunnel = guest.worldMechanics.collapsibleChokes.find((c) => c.id === tunnel.id);
-  assert.equal(gCauseway?.kind, 'causeway');
+  assert.equal(gCauseway?.kind, causeway.kind);
   assert.equal(gCauseway?.state, 'destroyed');
   assert.equal(gViaduct?.kind, 'viaduct');
   assert.equal(gViaduct?.state, 'destroyed');
