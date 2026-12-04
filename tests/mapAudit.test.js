@@ -124,6 +124,13 @@ function summarizeReports(label, reports) {
     pipelineLinksTotal: sum((r) => r.pipelineLinksCount),
     utilityLinksMissingPlaceTotal: sum((r) => r.utilityLinksMissingPlaceCount),
     powerPylonsNotOnLinkTotal: sum((r) => r.powerPylonsNotOnLink),
+    linkEndsOutsidePlaceReachTotal: sum((r) => r.linkEndsOutsidePlaceReach),
+    linksSharingPathTotal: sum((r) => r.linksSharingPath),
+    selfLinksTotal: sum((r) => r.selfLinks),
+    pipelineCrossingsWithoutBridgeTotal: sum((r) => r.pipelineCrossingsWithoutBridge),
+    pipeBridgesWithoutPipeOnBothApproachesTotal: sum((r) => r.pipeBridgesWithoutPipeOnBothApproaches),
+    powerLinksWithFewerThanTwoPylonsTotal: sum((r) => r.powerLinksWithFewerThanTwoPylons),
+    crystalTilesOnAsphaltTotal: sum((r) => r.crystalTilesOnAsphalt),
     standaloneFrontierOutpostPropsTotal: sum((r) => r.standaloneFrontierOutpostPropsCount),
     avgOutskirtsInScene: +(sum((r) => r.outskirtsStructuresInScene) / n).toFixed(1),
     avgOutskirtsOutsideScene: +(sum((r) => r.outskirtsStructuresOutsideScene) / n).toFixed(1),
@@ -343,6 +350,12 @@ function assertPhase1Rows(key, report) {
   );
   assert.equal(report.roadEndsNotAtPlace, 0, `${key}: expected 0 unexplained road ends (#42)`);
   assert.equal(report.orphanAsphaltFragments, 0, `${key}: expected 0 orphan asphalt fragments (#42)`);
+  assert.equal(
+    report.linkEndsOutsidePlaceReach,
+    0,
+    `${key}: expected every link to end within reach of its places (#38/#41), got ${report.linkEndsOutsidePlaceReach}`
+  );
+  assert.equal(report.selfLinks, 0, `${key}: expected no self links, got ${report.selfLinks}`);
 }
 
 test('Phase 1 Map Audit: all 21 presets enforce the infrastructure checks and paved worldGraph connectivity (#46)', () => {

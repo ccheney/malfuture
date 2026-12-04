@@ -9,6 +9,184 @@ export type { Crossing, CrossingKind, Link, LinkClass, Place, PlaceKind, WorldGr
 
 export const ROAD_LINK_CLASSES: ReadonlySet<LinkClass> = new Set(['highway', 'arterial', 'track']);
 
+/**
+ * A base counts as reached by a road when an asphalt tile lies within this Chebyshev distance of
+ * its spawn tile. Highways stop at the edge of the 21x21 spawn build zone (`getSpawnZoneBounds`,
+ * ±10 tiles), so a road can arrive 10 tiles out on a side or ~14 tiles out at a corner. The reach is
+ * that half-width plus a 2-tile approach, measured as a square so corners count like sides.
+ */
+export const BASE_ROAD_REACH = 12;
+
+/** A district counts as reached by a road when an asphalt tile lies within `radius + 2` of its centre. */
+export const DISTRICT_ROAD_MARGIN = 2;
+
+/** A bridge or tunnel end links to the asphalt components within this many tiles of it. */
+export const CROSSING_END_REACH = 4;
+
+/**
+ * Reach of a place for link ends: a link's first and last path points must lie within the reach of
+ * its `from` and `to` places. The values are the audit's road reaches: a base reaches `BASE_ROAD_REACH`
+ * tiles as a square, a district `radius + DISTRICT_ROAD_MARGIN`, and every other place
+ * `CROSSING_END_REACH`.
+ */
+export function isWithinPlaceReach(place: Place, x: number, z: number, districtRadius: number | undefined): boolean {
+  const dx = x - place.tx;
+  const dz = z - place.tz;
+  if (place.kind === 'base') {
+    return Math.abs(dx) <= BASE_ROAD_REACH && Math.abs(dz) <= BASE_ROAD_REACH;
+  }
+  const r = place.kind === 'district' ? (districtRadius ?? 0) + DISTRICT_ROAD_MARGIN : CROSSING_END_REACH;
+  return dx * dx + dz * dz <= r * r;
+}
+
+/** District radius by district place, keyed on the district centre `tz * 4096 + tx`. */
+export function districtRadiusLookup(
+  districts: ReadonlyArray<{ cx: number; cz: number; radius: number }>
+): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let i = 0; i < districts.length; i++) {
+    const d = districts[i];
+    out.set(Math.round(d.cz) * 4096 + Math.round(d.cx), d.radius);
+  }
+  return out;
+}
+
+/** Reach test for a link end, looking the district radius up in `radii` (see `districtRadiusLookup`). */
+export function linkEndWithinPlaceReach(
+  place: Place,
+  pt: readonly [number, number],
+  radii: ReadonlyMap<number, number>
+): boolean {
+  return isWithinPlaceReach(place, pt[0], pt[1], radii.get(place.tz * 4096 + place.tx));
+}
+
+/** Cumulative arc length at every vertex of a polyline (`cum[0] === 0`). */
+export function polylineCumulative(pts: ReadonlyArray<readonly [number, number]>): Float64Array {
+  const cum = new Float64Array(pts.length);
+  for (let i = 1; i < pts.length; i++) {
+    cum[i] = cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  }
+  return cum;
+}
+
+/** Closest point on a polyline to `(x, z)`: arc length `s`, the point, and its distance `d`. */
+export function projectOntoPolyline(
+  pts: ReadonlyArray<readonly [number, number]>,
+  cum: Float64Array,
+  x: number,
+  z: number
+): { s: number; x: number; z: number; d: number } {
+  let best = { s: 0, x: pts[0][0], z: pts[0][1], d: Math.hypot(x - pts[0][0], z - pts[0][1]) };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const px = ax + dx * t;
+    const pz = az + dz * t;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < best.d) best = { s: cum[i] + Math.sqrt(l2) * t, x: px, z: pz, d };
+  }
+  return best;
+}
+
+/** The point at arc length `s` on a polyline. */
+export function pointAtArcLength(
+  pts: ReadonlyArray<readonly [number, number]>,
+  cum: Float64Array,
+  s: number
+): [number, number] {
+  if (s <= 0) return [pts[0][0], pts[0][1]];
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (s <= cum[i + 1]) {
+      const segL = cum[i + 1] - cum[i];
+      const t = segL > 0 ? (s - cum[i]) / segL : 0;
+      return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t];
+    }
+  }
+  const last = pts[pts.length - 1];
+  return [last[0], last[1]];
+}
+
+/**
+ * The stretch of a polyline between arc lengths `s0 < s1`, rounded to tiles: the start point, every
+ * vertex strictly between, and the end point, with repeated tiles removed.
+ */
+export function subPolyline(
+  pts: ReadonlyArray<readonly [number, number]>,
+  cum: Float64Array,
+  s0: number,
+  s1: number
+): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const push = (x: number, z: number): void => {
+    const rx = Math.round(x);
+    const rz = Math.round(z);
+    const last = out[out.length - 1];
+    if (!last || last[0] !== rx || last[1] !== rz) out.push([rx, rz]);
+  };
+  const a = pointAtArcLength(pts, cum, s0);
+  push(a[0], a[1]);
+  for (let i = 0; i < pts.length; i++) {
+    if (cum[i] > s0 && cum[i] < s1) push(pts[i][0], pts[i][1]);
+  }
+  const b = pointAtArcLength(pts, cum, s1);
+  push(b[0], b[1]);
+  return out;
+}
+
+/** Order-independent key of a link path, used to keep two links from sharing one path. */
+export function linkPathKey(path: ReadonlyArray<readonly [number, number]>): string {
+  const fwd = path.map((p) => `${Math.round(p[0])},${Math.round(p[1])}`).join(';');
+  const rev = path
+    .slice()
+    .reverse()
+    .map((p) => `${Math.round(p[0])},${Math.round(p[1])}`)
+    .join(';');
+  return fwd < rev ? fwd : rev;
+}
+
+/**
+ * Split `link` at the path point closest to `(x, z)`: `link` keeps the stretch up to the split and a
+ * new link with the same `cls` and `state` carries the rest. Each crossing stays on the half that holds
+ * its midpoint. Returns the new `'junction'` place at the split.
+ * Returns null when the split point lies within `minEndGap` tiles (along the path) of either end.
+ */
+export function splitLinkAt(
+  graph: WorldGraph,
+  link: Link,
+  x: number,
+  z: number,
+  name: string,
+  minEndGap = 2
+): Place | null {
+  if (link.path.length < 2) return null;
+  const cum = polylineCumulative(link.path);
+  const total = cum[cum.length - 1];
+  const proj = projectOntoPolyline(link.path, cum, x, z);
+  if (proj.s < minEndGap || total - proj.s < minEndGap) return null;
+  const firstHalf = subPolyline(link.path, cum, 0, proj.s);
+  const secondHalf = subPolyline(link.path, cum, proj.s, total);
+  if (firstHalf.length < 2 || secondHalf.length < 2) return null;
+  const junction = addPlace(graph, 'junction', proj.x, proj.z, name);
+  const firstCrossings: Crossing[] = [];
+  const secondCrossings: Crossing[] = [];
+  for (let i = 0; i < link.crossings.length; i++) {
+    const c = link.crossings[i];
+    const mid = projectOntoPolyline(link.path, cum, (c.a[0] + c.b[0]) * 0.5, (c.a[1] + c.b[1]) * 0.5);
+    (mid.s <= proj.s ? firstCrossings : secondCrossings).push(c);
+  }
+  const oldTo = link.to;
+  link.to = junction.id;
+  link.path = firstHalf;
+  link.crossings = firstCrossings;
+  addLink(graph, link.cls, junction.id, oldTo, secondHalf, secondCrossings, link.state);
+  return junction;
+}
+
 export interface RoadLinkHit {
   link: Link;
   distance: number;
@@ -85,7 +263,7 @@ export function findPlaceNear(
   return best;
 }
 
-/** Clone and append a link between two place IDs to the world graph. */
+/** Clone and append a link between two place IDs to the world graph. Throws on a self link (`from === to`). */
 export function addLink(
   graph: WorldGraph,
   cls: LinkClass,
@@ -95,6 +273,9 @@ export function addLink(
   crossings: readonly Crossing[] = [],
   state: 'intact' | 'severed' = 'intact'
 ): Link {
+  if (from === to) {
+    throw new Error(`worldGraph: a ${cls} link may not join place ${from} to itself`);
+  }
   const cleanPath: Array<[number, number]> = new Array(path.length);
   for (let i = 0; i < path.length; i++) {
     cleanPath[i] = [Math.round(path[i][0]), Math.round(path[i][1])];
@@ -859,7 +1040,8 @@ export function isBridgePropOnValidGraphSite(
   if (!graph || !Array.isArray(graph.links) || !Array.isArray(graph.places)) return false;
 
   if (propType === 'highwayCloverleaf') {
-    const junctions = cached?.junctions ?? findHighwayJunctions(graph);
+    // Any junction is a valid site: the spacing that thins cloverleaf placement is not a rule.
+    const junctions = cached?.junctions ?? findHighwayJunctions(graph, { minSpacing: 0 });
     const maxDistSq = 6.5 * 6.5;
     for (let i = 0; i < junctions.length; i++) {
       const dx = tx - junctions[i].tx;

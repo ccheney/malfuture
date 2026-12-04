@@ -5,8 +5,16 @@
 
 import type { MapDataFields, MapGenerationMetrics } from './constants.js';
 import {
+  BASE_ROAD_REACH,
+  CROSSING_END_REACH,
+  DISTRICT_ROAD_MARGIN,
   countPavedConnectedBases,
   distanceToPath,
+  districtRadiusLookup,
+  linkEndWithinPlaceReach,
+  linkPathKey,
+  polylineCumulative,
+  projectOntoPolyline,
   findHighwayJunctions,
   findPipelineCrossings,
   getPlaceById,
@@ -42,19 +50,15 @@ const NATURE_AND_AMBIENT_PROPS = new Set([
   'cyberPineGrove',
 ]);
 
-/**
- * A base counts as reached by a road when an asphalt tile lies within this Chebyshev distance of
- * its spawn tile. Highways stop at the edge of the 21x21 spawn build zone (`getSpawnZoneBounds`,
- * ±10 tiles), so a road can arrive 10 tiles out on a side or ~14 tiles out at a corner. The reach is
- * that half-width plus a 2-tile approach, measured as a square so corners count like sides.
- */
-export const BASE_ROAD_REACH = 12;
+// The reach constants live in worldGraph.ts so the router and this audit share one definition.
+export { BASE_ROAD_REACH, DISTRICT_ROAD_MARGIN, CROSSING_END_REACH } from './worldGraph.js';
 
-/** A district counts as reached by a road when an asphalt tile lies within `radius + 2` of its centre. */
-export const DISTRICT_ROAD_MARGIN = 2;
-
-/** A bridge or tunnel end links to the asphalt components within this many tiles of it. */
-export const CROSSING_END_REACH = 4;
+/** A pipeline crossing counts as bridged when a `pipeBridge` stands within this many tiles of it. */
+export const PIPE_BRIDGE_SITE_REACH = 5.5;
+/** Pipe approach pieces must lie within this many tiles of the pipeline path. */
+export const PIPE_APPROACH_OFFSET = 4;
+/** ...and within this much path length of the bridge, on each side. */
+export const PIPE_APPROACH_REACH = 12;
 
 const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -168,6 +172,33 @@ export interface MapAuditReport {
   utilityLinksMissingPlaceCount: number;
   /** `utilityPowerPylon` props more than 5.5 tiles from every power link path. Enforced at 0 (#45). */
   powerPylonsNotOnLink: number;
+  /**
+   * Links whose first path point is not within reach of `from`, or whose last path point is not
+   * within reach of `to`. Reach: a base `BASE_ROAD_REACH` (square), a district
+   * `radius + DISTRICT_ROAD_MARGIN`, any other place `CROSSING_END_REACH` (see `isWithinPlaceReach`).
+   * Enforced at 0 (#38, #41).
+   */
+  linkEndsOutsidePlaceReach: number;
+  /** Links whose path (in either direction) equals another link's path; every member counts. Enforced at 0. */
+  linksSharingPath: number;
+  /** Links with `from === to`. Enforced at 0. */
+  selfLinks: number;
+  /**
+   * Pipeline crossings (`findPipelineCrossings`: a pipeline over a road or water) with no `pipeBridge`
+   * within `PIPE_BRIDGE_SITE_REACH` tiles. Enforced at 0 (#44, #45).
+   */
+  pipelineCrossingsWithoutBridge: number;
+  /**
+   * `pipeBridge` props without a pipe piece (`pipelineSegmentRun` or `pipelineJunctionValve`) on both
+   * approaches: along the nearest pipeline link, a pipe piece within `PIPE_APPROACH_OFFSET` tiles of
+   * the path and within `PIPE_APPROACH_REACH` tiles of path length before the bridge, and another
+   * after it. Enforced at 0 (#45).
+   */
+  pipeBridgesWithoutPipeOnBothApproaches: number;
+  /** Power links with fewer than two `utilityPowerPylon` props within 4 tiles of the path. Enforced at 0 (#45). */
+  powerLinksWithFewerThanTwoPylons: number;
+  /** `initialCrystals` tiles whose biome is asphalt. Enforced at 0. */
+  crystalTilesOnAsphalt: number;
   /** All props on the map. */
   totalPropsCount: number;
   /**
@@ -975,7 +1006,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     return false;
   };
 
-  const cachedJunctions = mapData.worldGraph ? findHighwayJunctions(mapData.worldGraph) : [];
+  // Every junction (no placement spacing), so a cloverleaf placed at any junction is on a valid site.
+  const cachedJunctions = mapData.worldGraph ? findHighwayJunctions(mapData.worldGraph, { minSpacing: 0 }) : [];
   const cachedPipeCrossings = mapData.worldGraph ? findPipelineCrossings(mapData.worldGraph, biomes, size) : [];
   const cachedSiteData = { junctions: cachedJunctions, pipeCrossings: cachedPipeCrossings };
   const powerLinks = (mapData.worldGraph?.links || []).filter((l) => l.cls === 'power');
@@ -1094,6 +1126,92 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     }
   }
 
+  let linkEndsOutsidePlaceReach = 0;
+  let linksSharingPath = 0;
+  let selfLinks = 0;
+  let pipelineCrossingsWithoutBridge = 0;
+  let pipeBridgesWithoutPipeOnBothApproaches = 0;
+  let powerLinksWithFewerThanTwoPylons = 0;
+  if (mapData.worldGraph) {
+    const wg = mapData.worldGraph;
+    const radii = districtRadiusLookup(districts);
+    const pathCounts = new Map<string, number>();
+    for (let i = 0; i < wg.links.length; i++) {
+      const link = wg.links[i];
+      if (link.from === link.to) selfLinks++;
+      const pFrom = getPlaceById(wg, link.from);
+      const pTo = getPlaceById(wg, link.to);
+      if (
+        !pFrom ||
+        !pTo ||
+        link.path.length === 0 ||
+        !linkEndWithinPlaceReach(pFrom, link.path[0], radii) ||
+        !linkEndWithinPlaceReach(pTo, link.path[link.path.length - 1], radii)
+      ) {
+        linkEndsOutsidePlaceReach++;
+      }
+      const key = linkPathKey(link.path);
+      pathCounts.set(key, (pathCounts.get(key) || 0) + 1);
+    }
+    for (const n of pathCounts.values()) if (n > 1) linksSharingPath += n;
+
+    const pipeBridgeTiles = indexedProps.filter((ip) => ip.type === 'pipeBridge');
+    const pipePieces = indexedProps.filter(
+      (ip) => ip.type === 'pipelineSegmentRun' || ip.type === 'pipelineJunctionValve'
+    );
+    const bridgeReach2 = PIPE_BRIDGE_SITE_REACH * PIPE_BRIDGE_SITE_REACH;
+    for (let i = 0; i < cachedPipeCrossings.length; i++) {
+      const c = cachedPipeCrossings[i];
+      if (!pipeBridgeTiles.some((b) => (b.tx - c.tx) ** 2 + (b.tz - c.tz) ** 2 <= bridgeReach2)) {
+        pipelineCrossingsWithoutBridge++;
+      }
+    }
+    const pipeLinks = wg.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
+    for (let i = 0; i < pipeBridgeTiles.length; i++) {
+      const b = pipeBridgeTiles[i];
+      let best: (typeof pipeLinks)[number] | null = null;
+      let bestD = PIPE_BRIDGE_SITE_REACH;
+      for (let li = 0; li < pipeLinks.length; li++) {
+        const d = distanceToPath(b.tx, b.tz, pipeLinks[li].path);
+        if (d <= bestD) {
+          bestD = d;
+          best = pipeLinks[li];
+        }
+      }
+      if (!best) {
+        pipeBridgesWithoutPipeOnBothApproaches++;
+        continue;
+      }
+      const cum = polylineCumulative(best.path);
+      const sb = projectOntoPolyline(best.path, cum, b.tx, b.tz).s;
+      let before = false;
+      let after = false;
+      for (let k = 0; k < pipePieces.length && !(before && after); k++) {
+        const pp = pipePieces[k];
+        const proj = projectOntoPolyline(best.path, cum, pp.tx, pp.tz);
+        if (proj.d > PIPE_APPROACH_OFFSET) continue;
+        const ds = proj.s - sb;
+        if (ds < 0 && ds >= -PIPE_APPROACH_REACH) before = true;
+        if (ds > 0 && ds <= PIPE_APPROACH_REACH) after = true;
+      }
+      if (!before || !after) pipeBridgesWithoutPipeOnBothApproaches++;
+    }
+    const pylonTiles = indexedProps.filter((ip) => ip.type === 'utilityPowerPylon');
+    for (let li = 0; li < powerLinks.length; li++) {
+      let n = 0;
+      for (let k = 0; k < pylonTiles.length && n < 2; k++) {
+        if (distanceToPath(pylonTiles[k].tx, pylonTiles[k].tz, powerLinks[li].path) <= 4) n++;
+      }
+      if (n < 2) powerLinksWithFewerThanTwoPylons++;
+    }
+  }
+  let crystalTilesOnAsphalt = 0;
+  const crystals = mapData.initialCrystals || [];
+  for (let i = 0; i < crystals.length; i++) {
+    const c = crystals[i];
+    if (biomes[c.tz * size + c.tx] === AUDIT_BIOME.ASPHALT) crystalTilesOnAsphalt++;
+  }
+
   const { connectedBases: worldGraphPavedConnectedSpawns, totalBases } = countPavedConnectedBases(mapData.worldGraph);
   const allSpawnsConnectedByPavedLinks =
     totalBases === spawns.length && worldGraphPavedConnectedSpawns === spawns.length;
@@ -1127,6 +1245,13 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     pipelineLinksCount,
     utilityLinksMissingPlaceCount,
     powerPylonsNotOnLink,
+    linkEndsOutsidePlaceReach,
+    linksSharingPath,
+    selfLinks,
+    pipelineCrossingsWithoutBridge,
+    pipeBridgesWithoutPipeOnBothApproaches,
+    powerLinksWithFewerThanTwoPylons,
+    crystalTilesOnAsphalt,
     totalPropsCount: props.length,
     outskirtsStructuresTotal,
     outskirtsStructuresInScene,
