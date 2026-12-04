@@ -5,6 +5,7 @@ import path from 'node:path';
 import { MAP_CATALOG } from '../src/game/config.js';
 import { generateMap, MAPGEN_VERSION } from '../src/game/mapGen.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
+import { Simulation } from '../src/game/simulation.js';
 
 const PRESETS = MAP_CATALOG.filter((m) => m.id !== 'procedural');
 
@@ -123,17 +124,39 @@ function collectReports() {
   const presets = [];
   const sweep = [];
   const wallMs = new Map();
+  const propIdProblems = [];
+  // Props from populateRichProps carry a generator id; district buildings get theirs from the
+  // simulation (stage 'sim_prop', anchor tile, slot). Check both: generator ids are unique, and the
+  // simulation, which throws on a duplicate, assigns every prop a unique positive id.
+  const checkPropIds = (key, map) => {
+    const seen = new Set();
+    for (const p of map.props) {
+      if (p.id === undefined) continue;
+      if (!(Number.isSafeInteger(p.id) && p.id > 0)) propIdProblems.push(`${key}: ${p.type} has invalid id ${p.id}`);
+      else if (seen.has(p.id)) propIdProblems.push(`${key}: duplicate generator prop id ${p.id} (${p.type})`);
+      seen.add(p.id);
+    }
+    const sim = new Simulation(map, { mapId: map.id, enableAI: false });
+    const simIds = new Set();
+    for (const p of sim.map.props) {
+      if (!(Number.isSafeInteger(p.id) && p.id > 0)) propIdProblems.push(`${key}: ${p.type} has no id in the sim`);
+      else if (simIds.has(p.id)) propIdProblems.push(`${key}: duplicate sim prop id ${p.id} (${p.type})`);
+      simIds.add(p.id);
+    }
+  };
   for (const preset of PRESETS) {
     const { map, ms } = timedGenerate(preset.id);
     presets.push(auditMap(map));
+    checkPropIds(preset.id, map);
     wallMs.set(preset.id, ms);
   }
   for (const cfg of PROCEDURAL_SWEEP) {
     const { map, ms } = timedGenerate('procedural', cfg.seed, cfg);
     sweep.push({ key: sweepKey(cfg), report: auditMap(map) });
+    checkPropIds(sweepKey(cfg), map);
     wallMs.set(sweepKey(cfg), ms);
   }
-  collected = { presets, sweep, wallMs };
+  collected = { presets, sweep, wallMs, propIdProblems };
   return collected;
 }
 
@@ -186,6 +209,19 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
     '[mapAudit] Presets wall-clock ms (not committed):',
     JSON.stringify(Object.fromEntries(reports.map((r) => [r.mapId, +(wallMs.get(r.mapId) ?? 0).toFixed(1)])))
   );
+});
+
+test('Phase 0 Map Audit: every prop on every preset and sweep map has a unique stable id (#31)', () => {
+  const { propIdProblems } = collectReports();
+  assert.deepEqual(propIdProblems.slice(0, 10), [], `${propIdProblems.length} prop id problems`);
+
+  // The simulation refuses a duplicate id instead of silently renumbering it.
+  const map = generateMap('rustbasin', 1337, { previewOnly: true });
+  map.props = [
+    { type: 'jerseyBarrierRun', x: 100, z: 100, id: 42, stage: 'test' },
+    { type: 'jerseyBarrierRun', x: 120, z: 100, id: 42, stage: 'test' },
+  ];
+  assert.throws(() => new Simulation(map, { mapId: 'rustbasin', enableAI: false }), /Duplicate prop id 42/);
 });
 
 test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, determinism & work counters', () => {
